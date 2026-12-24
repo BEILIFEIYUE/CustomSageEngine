@@ -30,7 +30,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 
 #include <algorithm>
@@ -100,7 +100,7 @@ void CC3SuppressionUpdate::setModifier(const AsciiString &name, Bool &on, Bool w
 {
 	if (on == want || name.isEmpty())
 		return;
-	RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject());
+	SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject());
 	if (pool == nullptr)
 		return;
 	if (want)
@@ -138,8 +138,8 @@ UpdateSleepTime CC3SuppressionUpdate::update()
 	else
 	{
 		Real takes = d->m_suppressability;
-		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
-			takes *= pool->multiplier(RA3AttributeModifierPool::SUPPRESSABILITY);
+		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
+			takes *= pool->multiplier(SageAttributeModifierPool::SUPPRESSABILITY);
 		if (!m_given.empty() && total > takes)
 			m_suppressedUntil = now + std::max(d->m_suppressionDuration, 1u);
 	}

@@ -17,7 +17,7 @@
 */
 
 #include "GameClient/RA3FXList/RA3LaserFXNugget.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 
 #include "GameLogic/Object.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleBaseModule.h"
@@ -37,7 +37,7 @@ void RA3LaserFXNugget::initFromAsset(const Sage::Asset &a, uint32_t offset, cons
 
 void RA3LaserFXNugget::doFX(const RA3FXPlayContext &ctx) const
 {
-	if (!ctx.where || !TheRA3FXListStore)
+	if (!ctx.where || !TheSageFXListStore)
 		return;
 
 	float sPos[3] = {ctx.where->t[0], ctx.where->t[1], ctx.where->t[2]};
@@ -61,5 +61,5 @@ void RA3LaserFXNugget::doFX(const RA3FXPlayContext &ctx) const
 			std::swap(sPos[k], ePos[k]);
 	}
 
-	TheRA3FXListStore->addClientBeam(sPos, ePos, ctx.clockSec, ctx.clockSec + m_durationSec, m_width, m_color, m_texture);
+	TheSageFXListStore->addClientBeam(sPos, ePos, ctx.clockSec, ctx.clockSec + m_durationSec, m_width, m_color, m_texture);
 }

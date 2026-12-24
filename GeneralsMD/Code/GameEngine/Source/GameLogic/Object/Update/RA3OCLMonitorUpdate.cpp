@@ -21,7 +21,7 @@
 
 #include "GameLogic/Module/RA3OCLMonitorUpdate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -54,7 +54,7 @@ static const Object *ra3MasterTarget(const Object *master)
 static Bool ra3MonitorWeaponTargetOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONITOR_WEAPON_TARGET_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static const Object *ra3WeaponsTarget(const Object *master, ObjectID kept)
@@ -92,7 +92,7 @@ RA3OCLMonitorUpdate::~RA3OCLMonitorUpdate() {}
 Bool RA3OCLMonitorUpdate::ra3MonitorOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_OCLMONITOR_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3OCLMonitorUpdate::ra3MonitorTake(Object *owner, Object *made)

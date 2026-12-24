@@ -57,17 +57,15 @@ void RA3DOTNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 	m_removeIfHealed = spec.removeIfHealed ? TRUE : FALSE;
 }
 
-void RA3DOTNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
+/// (7AD9F0) the hit itself is the damage nugget's (7AD680); this is its record: again every interval, from an interval on
+void RA3DOTNugget::beforeDealt(Object *victim, Real amount, ObjectID creditID) const
 {
-	forEachVictim(hit, m_radius, m_specialObjectFilter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID creditID, const Coord3D *)
-	{
-		// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; R44C-16, 7ADAAF / 7ADB0F E2) its frames truncated (0.1 s: 1, before 2)
-		const Bool r4 = nuggetFramesOn();
-		const UnsignedInt interval = r4 && m_intervalFrames > 0 ? (UnsignedInt)m_intervalFrames : m_interval;
-		const UnsignedInt duration = r4 && m_durationFrames >= 0 ? (UnsignedInt)m_durationFrames : m_duration;
-		if (nuggetLog())
-			fprintf(stderr, "[nugget] frame %u DOT on %s %u: every %u frames for %u\n", TheGameLogic->getFrame(),
-					victim->getTemplate()->getName().str(), (unsigned)victim->getID(), interval, duration);
-		RA3DOTManager::addDamageOverTime(victim, m_amount, interval, duration, creditID, (Int)m_damageType, (Int)m_deathType, m_removeIfHealed);
-	});
+	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; R44C-16, 7ADAAF / 7ADB0F E2) its frames truncated (0.1 s: 1, before 2)
+	const Bool r4 = nuggetFramesOn();
+	const UnsignedInt interval = r4 && m_intervalFrames > 0 ? (UnsignedInt)m_intervalFrames : m_interval;
+	const UnsignedInt duration = r4 && m_durationFrames >= 0 ? (UnsignedInt)m_durationFrames : m_duration;
+	if (nuggetLog())
+		fprintf(stderr, "[nugget] frame %u DOT on %s %u: every %u frames for %u\n", TheGameLogic->getFrame(),
+				victim->getTemplate()->getName().str(), (unsigned)victim->getID(), interval, duration);
+	RA3DOTManager::addDamageOverTime(victim, amount, interval, duration, creditID, (Int)m_damageType, (Int)m_deathType, m_removeIfHealed, m_damageFXType);
 }

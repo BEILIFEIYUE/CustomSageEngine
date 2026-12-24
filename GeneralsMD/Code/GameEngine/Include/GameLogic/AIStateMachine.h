@@ -195,6 +195,9 @@ private:
 	Doesn't clear or reset the state machine, so it goes back to doing what it was doing.  jba. */
 	State									*m_temporaryState;
 	UnsignedInt						m_temporaryStateFramEnd; ///< Last frame to run m_temporaryState.
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType setTemporaryStateSage( StateID newStateID, Int frameLimitCoount );
 };
 
 
@@ -230,7 +233,7 @@ private:
 	UnsignedShort m_initialSleepOffset;
 	Bool m_shouldLookForTargets;
 	Bool m_inited;
-	Bool m_ra3NoEnterDraw;		///< OpenCNC (rules 4): no random offset drawn on enter (Red Alert 3's native idle)
+	Bool m_noEnterDraw;		///< OpenCNC (rules 4): no random offset drawn on enter (Red Alert 3's native idle)
 
 	void doInitIdleState();
 
@@ -244,7 +247,7 @@ public:
 	AIIdleState( StateMachine *machine, AIIdleTargetingType shouldLookForTargets);
 	/// OpenCNC (rules 4): enter without drawing the look's random initial offset (Red Alert 3's idle enter 7EEE50 draws
 	/// nothing; RA3UnitIdleState)
-	void setRA3NoEnterDraw( Bool on ) { m_ra3NoEnterDraw = on; }
+	void setNoEnterDraw( Bool on ) { m_noEnterDraw = on; }
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
 
@@ -254,6 +257,11 @@ protected:
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType onEnterSage();
+	void doInitIdleStateSage();
+	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIIdleState)
 
@@ -320,6 +328,12 @@ private:
 protected:
 	Bool					m_waitingForPath;										///< If we are waiting for a path.
 	Bool					m_tryOneMoreRepath;									///< If true, after we complete movement do another compute path.
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType onEnterSage();
+	void startMoveSoundSage();
+	void onExitSage( StateExitType status );
+	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIInternalMoveToState)
 
@@ -384,6 +398,9 @@ public:
 	virtual StateReturnType onEnter() override;
 	virtual void onExit( StateExitType status ) override;
 	virtual StateReturnType update() override;
+
+	// the later SAGE games' (SageAIStates.cpp)
+	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIMoveToState)
 
@@ -402,6 +419,9 @@ public:
 protected:
 	virtual Bool computePath() override;												///< compute the path
 
+
+	// the later SAGE games' (SageAIStates.cpp)
+	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIMoveOutOfTheWayState)
 
@@ -499,6 +519,12 @@ private:
 	Bool					m_stopIfInRange;									///< If true, we check and stop as soon we can fire.  Used when we have to path to the object instead of to a firing position.
 	Bool					m_isInitialApproach;							///< If true, we can attack other units along the way. We will check for them every N frames (N specified in AI.ini)
 	Bool					m_isForceAttacking;
+
+	// the later SAGE games' (SageAIStates.cpp)
+	Bool computePathSage();
+	StateReturnType onEnterSage();
+	StateReturnType updateInternalSage();
+	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIAttackApproachTargetState)
 
@@ -548,6 +574,10 @@ private:
 	Bool					m_stopIfInRange;									///< If true, we check and stop as soon we can fire.  Used when we have to path to the object instead of to a firing position.
 	Bool					m_isInitialApproach;							///< If true, we can attack other units along the way. We will check for them every N frames (N specified in AI.ini)
 	Bool					m_isForceAttacking;
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType onEnterSage();
+	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIAttackPursueTargetState)
 
@@ -612,6 +642,11 @@ protected:
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType onEnterSage();
+	void onExitSage( StateExitType status );
+	StateReturnType updateSage();
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -850,6 +885,11 @@ private:
 	Bool m_adjustFinal;
 	Bool m_adjustFinalOverride;
 	Int m_retryCount;
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType onEnterSage();
+	void onExitSage( StateExitType status );
+	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIFollowPathState)
 
@@ -876,6 +916,9 @@ protected:
 
 private:
 	Coord3D m_origin;													///< current position - set as goal on exit in case we follow with MoveToAndDelete.
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIMoveAndEvacuateState)
 
@@ -932,7 +975,12 @@ private:
 	Bool m_canTurnInPlace;
 	Bool m_setLocomotor;
 	Bool m_isForceAttacking;
-	Int m_ra3KeptSet = -1;	///< OpenCNC (rules 4, LC-3): the locomotor set kept at the enter (-1, LOCOMOTORSET_INVALID: none); not saved
+	Int m_keptLocomotorSet = -1;	///< OpenCNC (rules 4, LC-3): the locomotor set kept at the enter (-1, LOCOMOTORSET_INVALID: none); not saved
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType onEnterSage();
+	StateReturnType updateSage();
+	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIAttackAimAtTargetState)
 
@@ -964,21 +1012,11 @@ public:
 	/// "allowed to fire" after the weapons' machines), so it fires on the frame it is ready when it was let fire the
 	/// frame before, and the frame after when it is let fire for the first time. TRUE (once): this aim's check passed
 	/// the frame before too, so the Fire state fires as it is entered
-	virtual Bool ra3FiresOnEntry() { return FALSE; }
+	virtual Bool firesOnEntry() { return FALSE; }
 	/// (S3-2) the check passed this frame (the aim, or the shot itself)
-	virtual void ra3NotePermitted() {}
+	virtual void notePermitted() {}
 };
 
-/// OpenCNC (S3-2): Red Alert 3's "allowed to fire a frame ahead" (ra3FiresOnEntry) for this object (its rule set);
-/// GGC_RA3_FSM_PERMIT_OLD=1: as Generals (the aim and the fire states take turns while the weapon reloads, so a shot
-/// waits for every other frame)
-Bool ra3WeaponPermit(const Object *obj);
-/// (S3-2) an aim's check passed this frame: FALSE while the weapon is between shots or reloading (it keeps aiming);
-/// fireOnEntry: whether it passed the frame before too (permitFrame: the last frame it passed)
-Bool ra3AimPermits(const Weapon *weapon, UnsignedInt &permitFrame, Bool &fireOnEntry);
-/// (S3-2, IDA round 13 §13.6.1) Red Alert 3's attack turns the body towards the target while the turret aims;
-/// GGC_RA3_FSM_BODYAIM_OLD=1: not (Generals)
-Bool ra3BodyAims(const Object *obj);
 
 //-----------------------------------------------------------------------------------------------------------
 class AIAttackFireWeaponState : public State
@@ -1001,6 +1039,11 @@ protected:
 	virtual void loadPostProcess() override {};
 private:
 	NotifyWeaponFiredInterface *const m_att;		// this is NOT owned by us and should not be freed
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType onEnterSage();
+	StateReturnType updateSage();
+	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIAttackFireWeaponState)
 
@@ -1029,8 +1072,8 @@ public:
 	virtual void notifyNewVictimChosen(Object* victim) override;
 	virtual const Coord3D* getOriginalVictimPos() const override { return &m_originalVictimPos; }
 	virtual Bool isWeaponSlotOkToFire(WeaponSlotType wslot) const override { return true; }
-	virtual Bool ra3FiresOnEntry() override;		///< (S3-2) the owner's body aim (AIUpdateInterface)
-	virtual void ra3NotePermitted() override;
+	virtual Bool firesOnEntry() override;		///< (S3-2) the owner's body aim (AIUpdateInterface)
+	virtual void notePermitted() override;
 	virtual Bool isAttackingObject() const override { return m_isAttackingObject; }
 	virtual Bool isForceAttacking() const { return m_isForceAttacking; }
 #ifdef STATE_MACHINE_DEBUG
@@ -1055,6 +1098,10 @@ private:
 	const Bool							m_follow;
 	const Bool							m_isAttackingObject;								// if false, attacking position
 	const Bool							m_isForceAttacking;
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType updateSage();
+	void onExitSage( StateExitType status );
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -1147,6 +1194,9 @@ public:
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
 	virtual void onExit( StateExitType status ) override;
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIEnterState)
 
@@ -1218,6 +1268,9 @@ protected:
 
 private:
 	AIGuardMachine *m_guardMachine;					///< state sub-machine for guard behavior
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType updateSage();
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -1245,6 +1298,9 @@ protected:
 
 private:
 	AIGuardRetaliateMachine *m_guardRetaliateMachine;					///< state sub-machine for retaliate behavior
+
+	// the later SAGE games' (SageAIStates.cpp)
+	StateReturnType updateSage();
 };
 
 //-----------------------------------------------------------------------------------------------------------

@@ -23,7 +23,7 @@
 #include "Common/GlobalData.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -47,7 +47,7 @@ static RA3HitReactionBehavior *findHitReactionModule(const Object *obj)
 static Bool ra3HitWakeOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HITREACT_WAKE_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static UnsignedInt ra3HitDue(UnsignedInt until)
@@ -94,7 +94,7 @@ RA3HitReactionBehavior::~RA3HitReactionBehavior() {}
 Bool RA3HitReactionBehavior::ra3HitReactionOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIT_REACTION_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 UnsignedInt RA3HitReactionBehavior::ra3HitUntil(const Object *obj)
@@ -117,6 +117,24 @@ Bool RA3HitReactionBehavior::ra3HitTurnPending(const Object *obj)
 {
 	const RA3HitReactionBehavior *mod = findHitReactionModule(obj);
 	return mod != nullptr && mod->m_hitKeepTurn && ra3HitReactionOn();
+}
+
+/// 72C4F0 / 703EC0: HIT_REACTION with HIT_LEVEL_1..3 while it reacts; 0: none of them
+static void showHitLevel(Object *obj, Int level)
+{
+	if (!RA3WeaponStatuses::setsReactionStates())
+		return;
+	ModelConditionFlags clear, set;
+	clear.set(MODELCONDITION_HIT_REACTION);
+	clear.set(MODELCONDITION_HIT_LEVEL_1);
+	clear.set(MODELCONDITION_HIT_LEVEL_2);
+	clear.set(MODELCONDITION_HIT_LEVEL_3);
+	if (level > 0)
+	{
+		set.set(MODELCONDITION_HIT_REACTION);
+		set.set(MODELCONDITION_HIT_LEVEL_1 + level - 1);
+	}
+	obj->clearAndSetModelConditionFlags(clear, set);
 }
 
 void RA3HitReactionBehavior::ra3HitReaction(Object *obj, const DamageInfo *damageInfo)
@@ -146,6 +164,7 @@ void RA3HitReactionBehavior::ra3HitReaction(Object *obj, const DamageInfo *damag
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (!(now > mod->m_hitUntil))
 		return;
+	showHitLevel(obj, 0);
 	const Real amount = damageInfo->in.m_amount;
 	Int level = 0;
 	Int frames = 0;
@@ -168,6 +187,7 @@ void RA3HitReactionBehavior::ra3HitReaction(Object *obj, const DamageInfo *damag
 		return;
 	if (frames == 0)
 		return;
+	showHitLevel(obj, level);
 	mod->m_hitUntil = now + (UnsignedInt)frames;
 	AIUpdateInterface *ai = obj->getAI();
 	Bool turned = FALSE;
@@ -205,7 +225,10 @@ UpdateSleepTime RA3HitReactionBehavior::update()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_hitUntil != 0 && ra3HitDue(m_hitUntil) <= now)
+	{
 		m_hitUntil = 0;
+		showHitLevel(getObject(), 0);
+	}
 	if (m_hitUntil == 0)
 		return UPDATE_SLEEP_FOREVER;
 	const UnsignedInt due = ra3HitDue(m_hitUntil);

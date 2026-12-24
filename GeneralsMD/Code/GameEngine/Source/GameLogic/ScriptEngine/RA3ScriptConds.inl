@@ -580,7 +580,7 @@ Bool condPowerPoints(const RA3ScriptCondition *c)
 {
 	for (const Player *p : playersOf(c, 0))
 	{
-		const RA3PlayerTechManager *tm = p->getRA3PlayerTechManager();
+		const RA3PlayerTechManager *tm = RA3Player::techManagerOf(p);
 		if (compareInts(tm ? tm->getTechPoints() : 0, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0)))
 			return TRUE;
 	}

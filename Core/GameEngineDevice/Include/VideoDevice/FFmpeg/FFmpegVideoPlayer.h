@@ -104,7 +104,7 @@ class FFmpegVideoPlayer : public VideoPlayer
 	protected:
 
 		VideoStreamInterface* createStream( File* file, File* soundtrack = nullptr );
-		VideoStreamInterface* openRA3Movie( const AsciiString &movieTitle );	///< OpenCNC: Red Alert 3's movies (-ra3game)
+		VideoStreamInterface* openSageMovie( const AsciiString &movieTitle );	///< OpenCNC: Red Alert 3's movies (-ra3game)
 
 	public:
 

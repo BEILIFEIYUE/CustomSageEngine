@@ -42,15 +42,13 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/Line2D.h"
 
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// (OpenCNC e4_grid20: GGC_LOGIC_ENV)
 #include "Common/SageSettings/SageUnitAISettings.h"
-#include "Common/RA3GlobalSettings1C.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/OverchargeBehavior.h"
@@ -62,20 +60,7 @@
 #include "GameLogic/ObjectIter.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
-// OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 B 8.1, rules 4): a unit the 20-unit search serves
-// (Pathfinder::ra3Grid20On) gets the asked point as it is; its move snaps it once (adjustGoalNearestRA3, 690F20).
-// GGC_RA3_GROUP_PREADJUST_OLD=1: Generals' adjustDestination here first, as before
-// (e8_deck, rules 4) asked as a search asks (ra3Grid20On's forSearch): a unit on a bridge's layer is served by the 20-unit
-// search too once the layers are built, so it skips the pre-adjust as a unit on the ground does (t30_bridge in message
-// mode: the move on bridge 1's deck kept at 981,3601, not moved to 980.5,3610.5 and then 981,3621).
-// GGC_RA3_GROUP_DECK_OLD=1: asked as before (a unit off the ground got Generals' adjustDestination)
-static Bool ra3GroupAdjustSkipped( Object *obj, AIUpdateInterface *ai )
-{
-	if (GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD")[0] == '1')
-		return FALSE;
-	const Bool deckOld = GGC_LOGIC_ENV("GGC_RA3_GROUP_DECK_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_DECK_OLD")[0] == '1';
-	return ai != nullptr && TheAI->pathfinder()->ra3Grid20On(obj, ai->getLocomotorSetValidSurfaces(), !deckOld);
-}
+
 
 
 /**
@@ -562,10 +547,10 @@ void AIGroup::computeIndividualDestination( Coord3D *dest, const Coord3D *groupD
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 	if (ai && ai->isDoingGroundMovement()) {
 		if (isFormation) {
-			if (!ra3GroupAdjustSkipped(obj, ai))
+			if (!GameLogicExtension::current().adjustsOwnDestination(obj, ai))
 				TheAI->pathfinder()->adjustDestination(obj, ai->getPathfindLocoProps(), dest, nullptr);
 		}	else {
-			if (!ra3GroupAdjustSkipped(obj, ai))
+			if (!GameLogicExtension::current().adjustsOwnDestination(obj, ai))
 				TheAI->pathfinder()->adjustDestination(obj, ai->getPathfindLocoProps(), dest, groupDest);
 		}
 		TheAI->pathfinder()->updateGoal(obj, dest, LAYER_GROUND);
@@ -1083,7 +1068,7 @@ Bool AIGroup::friend_moveInfantryToPos( const Coord3D *pos, CommandSourceType cm
 			}
 		}
 		clampToMap(&dest, controllingPlayerType);
-		if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getPathfindLocoProps(), &dest, nullptr);
+		if (!GameLogicExtension::current().adjustsOwnDestination(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getPathfindLocoProps(), &dest, nullptr);
 		TheAI->pathfinder()->updateGoal(theUnit, &dest, LAYER_GROUND);
 		path.push_back(dest);
 		ai->aiFollowPath( &path, nullptr, cmdSource );
@@ -1182,7 +1167,7 @@ void AIGroup::friend_moveFormationToPos( const Coord3D *pos, CommandSourceType c
 			dest.x += offset.x;
 			dest.y += offset.y;
 
-			if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getPathfindLocoProps(), &dest, nullptr);
+			if (!GameLogicExtension::current().adjustsOwnDestination(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getPathfindLocoProps(), &dest, nullptr);
 			TheAI->pathfinder()->updateGoal(theUnit, &dest, LAYER_GROUND);
 			path.push_back(dest);
 			ai->aiFollowPath( &path, nullptr, cmdSource );
@@ -1566,7 +1551,7 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			}
 		}
 		clampToMap(&dest, controllingPlayerType);
-		if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getPathfindLocoProps(), &dest, nullptr);
+		if (!GameLogicExtension::current().adjustsOwnDestination(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getPathfindLocoProps(), &dest, nullptr);
 		TheAI->pathfinder()->updateGoal(theUnit, &dest, LAYER_GROUND);
 		path.push_back(dest);
 		ai->aiFollowPath( &path, nullptr, cmdSource );
@@ -1874,12 +1859,7 @@ void AIGroup::groupScatter( CommandSourceType cmdSource )
 		delta.y = unitPos.y - center.y;
 		delta.normalize();
 		Real scatterDist = 4.0f * theUnit->getGeometryInfo().getBoundingCircleRadius();
-		if (Pathfinder::ra3Rules4Game() &&
-		    !(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1') &&
-		    SageUnitAISettings::get().m_scatterDistance > 0.0f)
-		{
-			scatterDist = SageUnitAISettings::get().m_scatterDistance;
-		}
+		scatterDist = GameLogicExtension::current().getScatterDistance( scatterDist );
 		dest.x += delta.x * scatterDist;
 		dest.y += delta.y * scatterDist;
 		ai->aiMoveToPosition( &dest, cmdSource );
@@ -2852,11 +2832,8 @@ void AIGroup::groupCheer( CommandSourceType cmdSource )
 	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
 	{
 		Object *object = (*i);
-		if( RA3GlobalSettings1C::emotionTrackerOn() )
-		{
-			RA3EmotionTrackerUpdate::ra3TriggerEmotion( object, RA3GlobalSettings1C::EMOTION_TYPE_CHEER );
+		if( GameLogicExtension::current().cheers( object ) )
 			continue;
-		}
 		//This allows all special conditions states to reset after a specified delay. Assume
 		//only one works at a time (it'll clear any others).
 		object->setSpecialModelConditionState( MODELCONDITION_SPECIAL_CHEERING, LOGICFRAMES_PER_SECOND * 3 );

@@ -31,11 +31,11 @@
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
 #include "Common/ThingTemplate.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 
@@ -78,7 +78,7 @@ void RA3ParalyzeNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 	m_remove = paralyzeType(spec.removeParalyzeType);
 	m_onlyAffectOwner = spec.onlyAffectOwner ? TRUE : FALSE;
 	if (!spec.targetName.empty())
-		m_fx = TheRA3FXListStore ? TheRA3FXListStore->findFXList(spec.targetName.c_str()) : nullptr;
+		m_fx = TheSageFXListStore ? TheSageFXListStore->findFXList(spec.targetName.c_str()) : nullptr;
 }
 
 UnsignedInt RA3ParalyzeNugget::duration() const
@@ -109,7 +109,7 @@ void RA3ParalyzeNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 				if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(victim))
 					ai->ra3StartFreeze(until);
 				if (m_fx)
-					RA3FXList::doFXObj(m_fx, victim);
+					SageFXList::doFXObj(m_fx, victim);
 			}
 			return;
 		}
@@ -126,18 +126,18 @@ void RA3ParalyzeNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 				victim->setTeam(ThePlayerList->getNeutralPlayer()->getDefaultTeam());
 			}
 			if (m_fx)
-				RA3FXList::doFXObj(m_fx, victim);
+				SageFXList::doFXObj(m_fx, victim);
 			return;
 		}
 		if (m_type < 0 || m_duration == 0)
 			return;
 		// OpenCNC (rules 4, E92 11-30, AM-12; R42B-22: 7CFA60, E1) an EMP does nothing (no disable, no FX) to one whose
 		// RESIST_EMP fold is over 0 (the Nanoswarm Hive's 100 %). GGC_RA3_ATTRMOD_RESIST_EMP_OLD=1: disabled, as before
-		if (m_type == DISABLED_EMP && RA3AttributeModifierPool::resistEmpOn())
-			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(victim))
+		if (m_type == DISABLED_EMP && SageAttributeModifierPool::resistEmpOn())
+			if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(victim))
 			{
 				Real fold = 0.0f;
-				if (pool->fold(RA3AttributeModifierPool::RESIST_EMP, fold) && fold > 0.0f)
+				if (pool->fold(SageAttributeModifierPool::RESIST_EMP, fold) && fold > 0.0f)
 					return;
 			}
 		// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; NUG-2, 7CFA60 E1) trunc(15 x DurationSeconds) frames (ra3Duration)
@@ -148,7 +148,7 @@ void RA3ParalyzeNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		if (victim->getDisabledUntil((DisabledType)m_type) < until)
 			victim->setDisabledUntil((DisabledType)m_type, until);
 		if (m_fx)
-			RA3FXList::doFXObj(m_fx, victim);
+			SageFXList::doFXObj(m_fx, victim);
 	};
 	if (m_onlyAffectOwner)
 	{

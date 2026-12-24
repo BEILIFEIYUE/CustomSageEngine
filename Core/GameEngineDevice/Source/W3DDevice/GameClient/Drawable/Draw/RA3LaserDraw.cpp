@@ -34,7 +34,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -419,7 +419,7 @@ struct Beam
 bool laserTargetBoneOrderingOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 void resolveBeamVictimTarget(const Beam &b, const Object *victim, const Coord3D *from, Coord3D &to)
@@ -458,7 +458,7 @@ void resolveBeamVictimTarget(const Beam &b, const Object *victim, const Coord3D 
 	// structures/vehicles), project the laser impact point onto the outer front hull surface facing `from` so LaserEndParticleSystem
 	// (Sov_Apoc_TB_End/End02/End03/Light/EndDust/Glow) renders visibly on the target armor instead of buried inside opaque meshes!
 	const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
-	if (from != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	if (from != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(apocOld != nullptr && apocOld[0] == '1'))
 	{
 		const Real dx = from->x - to.x, dy = from->y - to.y;
@@ -938,7 +938,7 @@ bool drawBeam(const LaserLook &look, const float from[3], const float to[3], con
 			frameBase[k] = (float)curFrame * frameScale[k];
 		}
 	const char *laserUvOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
-	const bool retailLaserV = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const bool retailLaserV = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(laserUvOld != nullptr && laserUvOld[0] == '1');
 	LaserVertex v[4];
 	for (int c = 0; c < 4; ++c)
@@ -1083,7 +1083,7 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	if (laserId >= 0)
 	{
 		const char *laserFrameOld = GGC_LOGIC_ENV("GGC_RA3_LASER_CLIENT_FRAME_OLD");
-		const bool seamlessRenew = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const bool seamlessRenew = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(laserFrameOld != nullptr && laserFrameOld[0] == '1');
 		if (!r.beams.empty() && r.beams.back().on &&
 		    (seamlessRenew && !onlyIfInactive ? (now <= r.beams.back().end) : (now < r.beams.back().end)))
@@ -1147,7 +1147,7 @@ Bool RA3LaserDraw::getActiveLaserTarget(Int laserId, Coord3D& outTarget) const
 		return FALSE;
 	const char *laserFrameOld = GGC_LOGIC_ENV("GGC_RA3_LASER_CLIENT_FRAME_OLD");
 	const bool useClientFrame = TheGameClient != nullptr && TheGlobalData && TheGlobalData->m_ra3Only &&
-		Pathfinder::ra3Rules4Game() && !(laserFrameOld != nullptr && laserFrameOld[0] == '1');
+		RA3Pathfinder::ra3Rules4Game() && !(laserFrameOld != nullptr && laserFrameOld[0] == '1');
 	const UnsignedInt now = useClientFrame ? TheGameClient->getFrame() : TheGameLogic->getFrame();
 	for (const Beam &b : r->beams)
 	{
@@ -1176,7 +1176,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 	// than post-incremented TheGameLogic->getFrame() (already 102 before tick 102 runs), preventing 50%-duty-cycle 7.5 Hz strobe flicker.
 	const char *laserFrameOld = GGC_LOGIC_ENV("GGC_RA3_LASER_CLIENT_FRAME_OLD");
 	const bool useClientFrame = TheGameClient != nullptr && TheGlobalData && TheGlobalData->m_ra3Only &&
-		Pathfinder::ra3Rules4Game() && !(laserFrameOld != nullptr && laserFrameOld[0] == '1');
+		RA3Pathfinder::ra3Rules4Game() && !(laserFrameOld != nullptr && laserFrameOld[0] == '1');
 	const UnsignedInt now = useClientFrame ? TheGameClient->getFrame() : TheGameLogic->getFrame();
 	for (RA3LaserDraw *d = s_firstLaser; d; d = d->m_next)
 	{
@@ -1265,7 +1265,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		// laser on what it locks on to, the original test2 f8248-8392, all the time it attacks the ground there)
 		const bool rauStreamSlave = !(getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 			!(getenv("GGC_RAU_STREAM_SLAVE_OLD") && getenv("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
-		const bool laserRangeGate = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const bool laserRangeGate = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
 		// Retail LaserStateModule (0x7C3A40 / 0x7C3B30) only lights when activated by ActivateLaserNugget (or Sweeping/Converging);
 		// never pre-light during PreAttackDelay (e.g. Javelin RadarLock 3.5s lock-on or Spectrum Tower 1.0s charge).
@@ -1328,7 +1328,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			// frame; when RequiredStatus (e.g. IS_FIRING_WEAPON) clears, it destroys start/end particle systems and
 			// hides the beam immediately so an active sweep never drags along when the unit walks/jumps away.
 			const char *laserUvOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
-			const bool ra3LaserGate = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			const bool ra3LaserGate = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(laserUvOld != nullptr && laserUvOld[0] == '1');
 			if ((rauStrict || ra3LaserGate) && !allowed)
 			{
@@ -1352,7 +1352,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			if (victim)
 				resolveBeamVictimTarget(b, victim, &from, to);
 			// OpenCNC (rules 4, Phase 1B-2: LaserState::EndOffset 0x72C790, client-only 0-CRC)
-			if (r->look.hasEndOffset && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			if (r->look.hasEndOffset && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD") && GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD")[0] == '1'))
 			{
 				const float edx = to.x - from.x, edy = to.y - from.y, edz = to.z - from.z;
@@ -1481,7 +1481,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			end.y = t[1];
 			end.z = t[2];
 			const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
-			const bool orientBeamEnds = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			const bool orientBeamEnds = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(apocOld != nullptr && apocOld[0] == '1');
 			const Coord3D toFrom = {from.x - end.x, from.y - end.y, from.z - end.z};
 			const Coord3D toEnd = {end.x - from.x, end.y - from.y, end.z - from.z};

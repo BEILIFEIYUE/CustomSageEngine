@@ -23,7 +23,7 @@
 
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-11: BROADCAST_RANGE)
+#include "GameLogic/Module/SageAttributeModifierPool.h"	// (rules 4, E92 11-30, AM-11: BROADCAST_RANGE)
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/WeaponSetType.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -82,11 +82,11 @@ UpdateSleepTime RA3InvisibilityBroadcastUpdate::update()
 	// OpenCNC (rules 4, E92 11-30, AM-11; R42B-21: 6F2800, E1) its radius times its BROADCAST_RANGE fold when it has one (the
 	// Shrink ray's 0.5). GGC_RA3_ATTRMOD_BROADCAST_OLD=1: BroadcastRange alone, as before
 	Real range = d->m_range;
-	if (RA3AttributeModifierPool::broadcastOn())
-		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+	if (SageAttributeModifierPool::broadcastOn())
+		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
 		{
 			Real fold = 1.0f;
-			if (pool->fold(RA3AttributeModifierPool::BROADCAST_RANGE, fold))
+			if (pool->fold(SageAttributeModifierPool::BROADCAST_RANGE, fold))
 				range = fold * d->m_range;
 		}
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, range, FROM_CENTER_2D, nullptr);

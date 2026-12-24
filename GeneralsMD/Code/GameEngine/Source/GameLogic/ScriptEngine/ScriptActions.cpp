@@ -64,6 +64,7 @@
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/Snow.h"
 
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/Locomotor.h"
@@ -585,6 +586,7 @@ void ScriptActions::doCreateReinforcements(const AsciiString& team, const AsciiS
 				obj = TheThingFactory->newObject( unitTemplate, theTeam );
 				if( obj )
 				{
+					GameLogicExtension::current().onStartObjectMade( obj, obj->getControllingPlayer() );
 					/// @todo - have better positioning for reinforcement units.
 					pos.x = origin.x + 2.25*(j)*obj->getGeometryInfo().getMajorRadius();
 					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
@@ -1005,6 +1007,7 @@ void ScriptActions::doCreateObject(const AsciiString& objectName, const AsciiStr
 		Object *obj = TheThingFactory->newObject( thingTemplate, theTeam );
 		if( obj )
 		{
+			GameLogicExtension::current().onStartObjectMade( obj, obj->getControllingPlayer() );
 			if (objectName != m_unnamedUnit) {
 				obj->setName(objectName);
 				if (pOldObj || TheScriptEngine->didUnitExist(objectName)) {
@@ -1196,6 +1199,7 @@ void ScriptActions::createUnitOnTeamAt(const AsciiString& unitName, const AsciiS
 		Object *obj = TheThingFactory->newObject( thingTemplate, theTeam );
 		if( obj )
 		{
+			GameLogicExtension::current().onStartObjectMade( obj, obj->getControllingPlayer() );
 			if (unitName != m_unnamedUnit) {
 				obj->setName(unitName);
 				if (pOldObj || TheScriptEngine->didUnitExist(unitName)) {
@@ -4072,6 +4076,7 @@ void ScriptActions::doSetMoney(const AsciiString& playerName, Int money)
 	if (!m)
 		return;
 
+	const GameLogicExtension::ScriptedMoneyScope scriptedMoney;
 	m->withdraw(m->countMoney());
 	m->deposit(money, FALSE, FALSE);
 }
@@ -4091,6 +4096,7 @@ void ScriptActions::doGiveMoney(const AsciiString& playerName, Int money)
 	if (!m)
 		return;
 
+	const GameLogicExtension::ScriptedMoneyScope scriptedMoney;
 	if (money < 0)
 		m->withdraw(-money);
 	else
@@ -5193,6 +5199,8 @@ void ScriptActions::doSetWarehouseValue( const AsciiString& warehouseName, Int c
 		return;
 	}
 
+	if ( GameLogicExtension::current().setStoredCash( obj, cashValue ) )
+		return;
 	static const NameKeyType warehouseModuleKey = TheNameKeyGenerator->nameToKey( "SupplyWarehouseDockUpdate" );
 	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate *)obj->findUpdateModule( warehouseModuleKey );
 	if( warehouseModule == nullptr )
@@ -6611,6 +6619,8 @@ void ScriptActions::doNamedSetTrainHeld( const AsciiString &locoName, const Bool
 //-------------------------------------------------------------------------------------------------
 void ScriptActions::executeAction( ScriptAction *pAction )
 {
+	// OpenCNC (S-B step 2): a script action's unit orders go through the repeated-command filter (the original's 787500)
+	const GameLogicExtension::MessageScope orderScope( &GameLogicExtension::current(), GameMessage::MSG_DO_MOVETO );
 	switch (pAction->getActionType()) {
 		default:
 			DEBUG_CRASH(("Unknown ScriptAction type %d", pAction->getActionType())); return;

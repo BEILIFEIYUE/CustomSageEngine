@@ -31,7 +31,7 @@
 #include "Common/SageEnums.h"
 #include "Common/SageTokenized.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 #include <cmath>
 #include <cstdio>
@@ -45,7 +45,7 @@ namespace
 
 Bool ra3ArmorPart(const char *old)
 {
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Real quantizePercent(Real raw)

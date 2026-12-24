@@ -32,7 +32,7 @@
 #include "GameClient/Anim2D.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AutoHealBehavior.h"
@@ -77,7 +77,7 @@ void checkForRA3AutoHeal(Object *testObj, void *userData)
 Bool ra3AutoHealTruncOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUTOHEAL_TRUNC_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 } // namespace
 
@@ -283,7 +283,7 @@ void RA3AutoHealBehavior::pulseHealObject(Object *obj)
 		return;
 
 	const RA3AutoHealBehaviorModuleData *data = getRA3AutoHealBehaviorModuleData();
-	const Bool ra3BehaviorsNew = Pathfinder::ra3Rules4Game() &&
+	const Bool ra3BehaviorsNew = RA3Pathfinder::ra3Rules4Game() &&
 		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1');
 	if (ra3BehaviorsNew && data->m_healOnlyIfNotInCombat && obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
 		return;

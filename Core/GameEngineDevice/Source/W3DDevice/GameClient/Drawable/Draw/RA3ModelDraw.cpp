@@ -53,7 +53,7 @@
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/View.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "Common/INI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -62,7 +62,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
@@ -79,7 +79,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/AIPathfind.h"	// (rules 4, E148 12-04: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Pathfinder.h"	// (rules 4, E148 12-04: RA3Pathfinder::ra3Rules4Game)
 #include "GameLogic/RA3Scripts.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
@@ -344,7 +344,7 @@ bool luaDrawScripts()
 bool ra3DrawXsdBonesOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DRAW_XSD_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (R5.12) a sound at frames of an animation (the GameObject's AnimationSoundClientBehavior: footsteps, a body falling)
@@ -1853,14 +1853,14 @@ const RestPose *restPose(uint32_t containerId)
 bool ra3PristineFrameOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PRISTINEFRAME_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (rules 4, E148 12-04, DRW-3: 8F40F0 / 90A790) GGC_RA3_LAUNCHBONE_SLOT_OLD=1, or not rules 4: the bone lists as before
 bool ra3LaunchSlotOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LAUNCHBONE_SLOT_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (rules 4, E154 12-05, the package 10 A1: DRWD-2 / DRWP2; 8EDC30 / 9A4310, E1; R46T-9 / -10, E3) GGC_RA3_RESTBONE_FRAME_OLD=1, or not
@@ -1868,7 +1868,7 @@ bool ra3LaunchSlotOn()
 bool ra3RestBoneFrameOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_RESTBONE_FRAME_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0 / 9000E0, E1) GGC_RA3_PUBLIC_BONES_OLD=1, or not rules 4: any bone of the
@@ -1876,7 +1876,7 @@ bool ra3RestBoneFrameOn()
 bool ra3PublicBonesOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PUBLIC_BONES_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// OpenCNC (rules 4, E243 12-13, the third cycle's group 2 no. 16 V1 TURRET_MERGE: R47-11 (a), 9099C0, E1 + E2) GGC_RA3_TURRET_MERGE_OLD=1,
@@ -1885,7 +1885,7 @@ bool ra3PublicBonesOn()
 bool ra3TurretMergeOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_TURRET_MERGE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (A3) GGC_RA3_PUBLIC_LOG=1: each bone a logic query finds in the skeleton that is not public (once per module, state and bone; any
@@ -2021,7 +2021,7 @@ ModelConditionFlags stateConditions(const ModelConditionFlags &flags)
 bool ra3UnpackDrawOn()
 {
 	static const bool old = getenv("GGC_RA3_UNPACK_DRAW_OLD") && getenv("GGC_RA3_UNPACK_DRAW_OLD")[0] == '1';
-	return !old && Pathfinder::ra3Rules4Game();
+	return !old && RA3Pathfinder::ra3Rules4Game();
 }
 
 ModelConditionFlags ra3UnpackAsData(const ModelConditionFlags &flags)
@@ -2056,17 +2056,17 @@ const RestPose *logicPose(const DrawStates &ds, const ModelState &ms, const Mode
 static bool ra3OwnWeaponStateOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_WEAPON_STATE_MC_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 static bool ra3OwnEngagedOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENGAGED_MC_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 static bool ra3OwnAimOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AIM_WEAPON_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (rules 4, E148 12-05, DRW-1 / DRW-5; a1 cal: the Javelin fired in its default state) the conditions the logic's animation state is
@@ -2409,8 +2409,8 @@ bool modelInView(const RA3Render::View &view, const RA3Render::Model &model, con
 static float drawnScaleOf(const Object *obj)
 {
 	static const bool off = getenv("GGC_RA3_SHRINK") && getenv("GGC_RA3_SHRINK")[0] == '0';
-	const RA3AttributeModifierPool *pool = off ? nullptr : RA3AttributeModifierPool::of(obj);
-	const Real s = pool ? pool->multiplier(RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT) : 1.0f;
+	const SageAttributeModifierPool *pool = off ? nullptr : SageAttributeModifierPool::of(obj);
+	const Real s = pool ? pool->multiplier(SageAttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT) : 1.0f;
 	return s > 0.05f && s < 20.0f ? (float)s : 1.0f;
 }
 
@@ -2436,7 +2436,7 @@ void lookOf(const Drawable *draw, const DrawStates *ds, RA3Render::DrawOptions &
 	if (!draw)
 		return;
 	// (R10.15, the user's issue 18) frozen, the Iron Curtain, the Chronal Rift: its attribute modifiers' Shader
-	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(draw->getObject()))
+	if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(draw->getObject()))
 		options.shaderOverride = RA3Render::shaderOverride(pool->shaderOverride());
 	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87, 539060 / R52-33 520460, E2) out of time in the Chronal Rift
 	// (or a placement ghost's BuildPlacementShader): against an attribute modifier's by Priority, the higher (of equal ones the later-pushed)
@@ -2597,7 +2597,7 @@ void startAnimation(Runtime &r, bool keepTime)
 static bool unpackSmoothAnimOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_SMOOTH_ANIM_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
 
@@ -2946,7 +2946,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 				Coord3D pos = {x, y, z};
 				Matrix3D mtx(true);
 				mtx.Set_Translation(Vector3(x, y, z));
-				RA3FXListStore::playFXListById(fx, &pos, &mtx, nullptr, nullptr, nullptr);
+				SageFXListStore::playFXListById(fx, &pos, &mtx, nullptr, nullptr, nullptr);
 			}
 		};
 		for (int sub = 0; sub < subSteps; ++sub)
@@ -3399,7 +3399,7 @@ void buildStateRecoils(Runtime &r, const ModelState *m)
 void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData *d, const ModelConditionFlags &now)
 {
 	const char *mirageFadeOld = GGC_LOGIC_ENV("GGC_RA3_MIRAGE_FIELD_FADE_OLD");
-	const bool mirageFadeOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const bool mirageFadeOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(mirageFadeOld != nullptr && mirageFadeOld[0] == '1');
 	const RA3Render::Model *prevModel = r.model;
 	bool clearedModelThisStep = false;
@@ -3456,7 +3456,7 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 		}
 	}
 	const char *animFirstOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
-	const bool animFirstOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const bool animFirstOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(animFirstOld != nullptr && animFirstOld[0] == '1');
 	const int as = animFirstOn
 		? firstMatch(r.states->anims, now, r.states->defaultAnim)
@@ -3748,7 +3748,7 @@ void playFXEventList(Runtime &r, const Drawable *draw, const std::vector<FXEvent
 			if (e.onlyOnLand && overWater)
 				continue;
 		}
-		RA3FXListStore::playFXListById(e.fx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
+		SageFXListStore::playFXListById(e.fx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
 	}
 }
 
@@ -4432,7 +4432,7 @@ void RA3ModelDraw::poseNow()
 			Coord3D pos = *draw->getPosition();
 			for (uint32_t efx : r.pendingEnteringFX)
 				if (efx)
-					RA3FXListStore::playFXListById(efx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
+					SageFXListStore::playFXListById(efx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
 		}
 		r.pendingEnteringFX.clear();
 	}
@@ -4444,7 +4444,7 @@ void RA3ModelDraw::poseNow()
 		// when Orbital Refuse consumes a stored victim template from StoreTemplateIDBehavior, swap the empty
 		// ModuleTag_RandomDraw model to the popped unit's default model!
 		const char *orbOld = GGC_LOGIC_ENV("GGC_RA3_ORBITAL_STORE_MODEL_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(orbOld != nullptr && orbOld[0] == '1'))
+		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(orbOld != nullptr && orbOld[0] == '1'))
 		{
 			const ModelState *ms = currentModelState(r);
 			const bool isRandomDraw = (r.states && _stricmp(r.states->moduleTag.c_str(), "ModuleTag_RandomDraw") == 0) ||
@@ -4522,7 +4522,7 @@ void RA3ModelDraw::poseNow()
 	// OpenCNC (rules 4, E273 12-18, ANIM_POWER_FLAG: R52-32 = R52C-7, 51E010 -> 8EED80, E2) 8EED80 skips toggling pause when the current
 	// AnimationState lacks bit 9 DO_NOT_PLAY_WHEN_UNPOWERED and the object has EMP (2) or UNDERPOWERED (6); GGC_RA3_ANIM_POWER_FLAG_OLD=1: HEAD
 	static const bool animPowerFlagOld = getenv("GGC_RA3_ANIM_POWER_FLAG_OLD") && getenv("GGC_RA3_ANIM_POWER_FLAG_OLD")[0] == '1';
-	if (!animPowerFlagOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	if (!animPowerFlagOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
 		const bool mayAnim = !draw || !r.states || RA3DrawableExtension::mayAnimate(draw, r.states->animRequiresPower) != FALSE;
 		const bool wantPaused = !mayAnim;
@@ -4638,7 +4638,7 @@ void RA3ModelDraw::poseNow()
 		frame = animationFrame(r, obj, done);
 	}
 	// Check weapon shots for per-barrel recoil & WeaponMuzzleFlash (0x0090B7C0)
-	const bool modelRecoilFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const bool modelRecoilFix = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
 	if (obj && !r.recoils.empty() && TheGameLogic)
 	{
@@ -5364,7 +5364,7 @@ void RA3ModelDraw::poseNow()
 		// OpenCNC (rules 4, E273 12-18 + Allied Playtest-17 #15, BLACKHOLE_SCALE: 798CE0 / 757010 -> 527650, E1 + E2)
 		// scale ScaledBoneName (TORUS01) on ScalableDrawModuleId (ModuleTag_ShieldDraw) by (active ? Radius : 0) / max(1, model->sphereRadius)
 		static const bool bhScaleOld = getenv("GGC_RA3_BLACKHOLE_SCALE_OLD") && getenv("GGC_RA3_BLACKHOLE_SCALE_OLD")[0] == '1';
-		if (!bhScaleOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && r.states && !r.states->moduleTag.empty())
+		if (!bhScaleOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && r.states && !r.states->moduleTag.empty())
 		{
 			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 				if (const RA3MagneticEffectUpdate *mag = dynamic_cast<const RA3MagneticEffectUpdate *>(*m))
@@ -5892,7 +5892,7 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 					color[k] *= color[3];
 			}
 			const char *uiInputCamOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
-			const bool fullCellUv = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			const bool fullCellUv = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(uiInputCamOld != nullptr && uiInputCamOld[0] == '1');
 			const bool halfTileUv = RA3PlacementGrid::footprintExitGridOn() && !fullCellUv;
 			const float uBase = halfTileUv && (c.gj & 1) ? 0.5f : 0.0f;
@@ -5980,7 +5980,7 @@ static bool stateDecalOn()
 static bool drawSmoothDecalR3On()
 {
 	const char *v = getenv("GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 /// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) GGC_RA3_AIM_CURSOR_WATER_OLD=1: the radius cursor on the ground under
 /// the sea, as before
@@ -6451,7 +6451,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 	// OpenCNC (rules 4, Allied Playtest-17 #14: ConnectionLineManager 0x5F7260 -> 0x5F3D40 + FX_TechStream, E1 + E2)
 	// Draw TechUpgrade -> TechUpgradeReceiver connection stream between FXLineBoneName (fx_bone_upgrade_dish) bones.
 	if (camera && TheGameLogic && ThePlayerList && RA3Render::ready() && TheGlobalData && TheGlobalData->m_ra3Only &&
-	    Pathfinder::ra3Rules4Game() && !(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1'))
+	    RA3Pathfinder::ra3Rules4Game() && !(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1'))
 	{
 		std::vector<RA3TechUpgradeReceiver::TechConnectionLine> techLines;
 		RA3TechUpgradeReceiver::collectActiveConnectionLines(techLines);
@@ -6469,7 +6469,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 						if (!md)
 							continue;
 						const char *techLineOld = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
-						const bool fixTechBoneSpace = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+						const bool fixTechBoneSpace = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 							!(techLineOld != nullptr && techLineOld[0] == '1');
 						if (fixTechBoneSpace)
 						{
@@ -6834,7 +6834,7 @@ void RA3ModelDraw::renderShadowCasters(const void *view)
 static Bool ra3DrawPickableOn()
 {
 	static const char *v = getenv("GGC_RA3_DRAW_PICKABLE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -6843,7 +6843,7 @@ static Bool ra3DrawPickableOn()
 static UnsignedInt pickTypes(const Drawable *draw, const Object *obj)
 {
 	const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(riftColOld != nullptr && riftColOld[0] == '1') &&
 	    obj->getStatusBits().test(OBJECT_STATUS_NO_COLLISIONS) && obj->getStatusBits().test(OBJECT_STATUS_MASKED))
 		return 0;
@@ -6925,7 +6925,7 @@ static Bool ghostPickable(Drawable *draw, UnsignedInt pickType)
 /// OpenCNC (rules 4, E272 12-18, PICK_COLBOX: R52-34 = R52C-10 / -12, pkt52 9AE2C0 -> 9A3190 -> 9A2270 & 5E5E60 / 8EF5B0, E2)
 static Bool ra3PickColBoxOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = getenv("GGC_RA3_PICK_COLBOX_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -7174,7 +7174,7 @@ Int RA3ModelDraw::engineSlotNow(const RA3ModelDrawModuleData *d, const Object *o
 		return -1;
 	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const char *sickleOld = GGC_LOGIC_ENV("GGC_RA3_SICKLE_MULTITURRET_OLD");
-	const bool exactSlotId = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const bool exactSlotId = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(sickleOld != nullptr && sickleOld[0] == '1');
 	if (exactSlotId && slotId > 0)
 	{
@@ -7451,7 +7451,7 @@ Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, con
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9) see WeaponBoneDrawInterface */
 //-------------------------------------------------------------------------------------------------
-Int RA3ModelDraw::getRA3DrawIndex() const
+Int RA3ModelDraw::getDrawIndex() const
 {
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
 	return d->m_gameObject.isEmpty() ? -1 : d->m_drawModule;
@@ -7755,7 +7755,7 @@ void destructionVisualRA3(Drawable *draw, Int drawIndex, const char *name, Bool 
 			RA3ModelDraw *md = static_cast<RA3ModelDraw *>(wi);
 			if (!fallback)
 				fallback = md;
-			if (drawIndex >= 0 && md->getRA3DrawIndex() == drawIndex)
+			if (drawIndex >= 0 && md->getDrawIndex() == drawIndex)
 			{
 				target = md;
 				break;
@@ -7787,7 +7787,7 @@ Int destructionBoneQueryRA3(const Drawable *draw, Int drawIndex, const char *bon
 			const RA3ModelDraw *md = static_cast<const RA3ModelDraw *>(wi);
 			if (!fallback)
 				fallback = md;
-			if (drawIndex >= 0 && md->getRA3DrawIndex() == drawIndex)
+			if (drawIndex >= 0 && md->getDrawIndex() == drawIndex)
 				return md->destructionBoneShown(boneName);
 		}
 	return fallback ? fallback->destructionBoneShown(boneName) : -1;
@@ -7900,7 +7900,7 @@ Bool RA3ModelDraw::hasSubObject(const char *name) const
 //-------------------------------------------------------------------------------------------------
 /** A weapon's FireFX at its WeaponFireFXBone (else its launch bone). */
 //-------------------------------------------------------------------------------------------------
-Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const RA3FXList* fxl, Real weaponSpeed,
+Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const SageFXList* fxl, Real weaponSpeed,
 	const Coord3D* victimPos, Real damageRadius)
 {
 	Matrix3D where;
@@ -7910,7 +7910,7 @@ Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelTo
 	pos.x = where.Get_X_Translation();
 	pos.y = where.Get_Y_Translation();
 	pos.z = where.Get_Z_Translation();
-	RA3FXList::doFXPos(fxl, &pos, &where, weaponSpeed, victimPos, damageRadius);
+	SageFXList::doFXPos(fxl, &pos, &where, weaponSpeed, victimPos, damageRadius);
 	return TRUE;
 }
 

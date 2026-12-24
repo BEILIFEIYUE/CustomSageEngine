@@ -39,7 +39,6 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Locomotor.h"
-#include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -739,7 +738,6 @@ Locomotor::Locomotor(const LocomotorTemplate* tmpl)
 	m_brakingFactor = 1.0f;
 	m_maxLift = BIGNUM;
 	m_maxSpeed = BIGNUM;
-	m_speedMultiplier = 1.0f;
 	m_maxAccel = BIGNUM;
 	m_maxBraking = BIGNUM;
 	m_maxTurnRate = BIGNUM;
@@ -767,7 +765,6 @@ Locomotor::Locomotor(const Locomotor& that)
 	m_brakingFactor = that.m_brakingFactor;
 	m_maxLift = that.m_maxLift;
 	m_maxSpeed = that.m_maxSpeed;
-	m_speedMultiplier = that.m_speedMultiplier;
 	m_maxAccel = that.m_maxAccel;
 	m_maxBraking = that.m_maxBraking;
 	m_maxTurnRate = that.m_maxTurnRate;
@@ -792,7 +789,6 @@ Locomotor& Locomotor::operator=(const Locomotor& that)
 		m_brakingFactor = that.m_brakingFactor;
 		m_maxLift = that.m_maxLift;
 		m_maxSpeed = that.m_maxSpeed;
-		m_speedMultiplier = that.m_speedMultiplier;
 		m_maxAccel = that.m_maxAccel;
 		m_maxBraking = that.m_maxBraking;
 		m_maxTurnRate = that.m_maxTurnRate;
@@ -880,9 +876,6 @@ Real Locomotor::getMaxSpeedForCondition(BodyDamageType condition) const
 	else
 		speed = m_template->getActualMaxSpeedDamaged();
 
-	if (m_speedMultiplier != 1.0f)
-		speed *= m_speedMultiplier;
-
 	Real maxSpeed = getMaxSpeedOverride();
 	if (speed > maxSpeed)
 		speed = maxSpeed;
@@ -899,8 +892,6 @@ Real Locomotor::getMaxSpeedOverride() const
 //-------------------------------------------------------------------------------------------------
 Real Locomotor::getMinSpeed() const
 {
-	if (LogicPhysics::wingsGoVerticalOnPad(nullptr) && m_template->m_appearance == LOCO_WINGS && getFlag(ULTRA_ACCURATE))
-		return 0.0f;
 	return m_template->getActualMinSpeed();
 }
 
@@ -1128,11 +1119,6 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	Bool treatAsAirborne = false;
 	Coord3D pos = *obj->getPosition();
 	Real heightAboveSurface = pos.z - TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer());
-	Real seaZ;
-	if (getSeaLevelZ(pos.x, pos.y, &seaZ) && obj->getLayer() == LAYER_GROUND)
-	{
-		heightAboveSurface = pos.z - seaZ;
-	}
 
 	if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
 	{
@@ -1181,7 +1167,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 // srj sez: I don't know why we didn't want HOVERs to allow to "brake".
 // we actually really want them to, because it allows much more precise destination positioning.
 //			m_template->m_appearance == LOCO_HOVER ||
-				(m_template->m_appearance == LOCO_WINGS && !(LogicPhysics::wingsGoVerticalOnPad(nullptr) && getFlag(ULTRA_ACCURATE))))
+				m_template->m_appearance == LOCO_WINGS)
 	{
 		setFlag(IS_BRAKING, false);
 	}
@@ -1210,10 +1196,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 					moveTowardsPositionHover(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
 					break;
 			case LOCO_WINGS:
-					if (LogicPhysics::wingsGoVerticalOnPad(nullptr) && getFlag(ULTRA_ACCURATE))
-						moveTowardsPositionHover(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
-					else
-						moveTowardsPositionWings(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
+					moveTowardsPositionWings(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
 					break;
 			case LOCO_THRUST:
 					moveTowardsPositionThrust(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
@@ -1224,23 +1207,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 					break;
 		}
 	}
-	if (getAllowMotiveForceWhileAirborne() || !treatAsAirborne)
-	{
-		if (LogicPhysics::showsOverWater(obj) && m_template->m_appearance != LOCO_HOVER)
-		{
-			const Coord3D *at = obj->getPosition();
-			const Bool underwater = TheTerrainLogic->isUnderwater(at->x, at->y);
-			if ((m_template->m_surfaces & LOCOMOTORSURFACE_WATER) != 0)
-			{
-				if (underwater)
-					obj->setModelConditionState(MODELCONDITION_OVER_WATER);
-				else
-					obj->clearModelConditionState(MODELCONDITION_OVER_WATER);
-			}
-			else if (!underwater)
-				obj->clearModelConditionState(MODELCONDITION_OVER_WATER);
-		}
-	}
+
 
 	handleBehaviorZ(obj, physics, goalPos);
 	// Objects that are braking don't follow the normal physics, so they end up at their destination exactly.
@@ -1283,8 +1250,6 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 				Real vel = fabs(physics->getForwardSpeed2D());
 				if (vel < MIN_VEL)
 					vel = MIN_VEL;
-				if (LogicPhysics::brakesWithoutCrawl(obj) && getBraking() >= maxSpeed && vel < maxSpeed)
-					vel = maxSpeed;
 				if (vel > dist)
 					vel = dist;	// do not overcompensate!
 				dist = 1.0f / dist;
@@ -2163,18 +2128,6 @@ void Locomotor::moveTowardsPositionThrust(Object* obj, PhysicsBehavior *physics,
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Locomotor::getSeaLevelZ(Real x, Real y, Real *z) const
-{
-	if (!LogicPhysics::seaLevelLocomotors(nullptr) || m_template->m_behaviorZ != Z_SEA_LEVEL)
-		return FALSE;
-	Real waterZ, terrainZ;
-	if (!TheTerrainLogic->isUnderwater(x, y, &waterZ, &terrainZ))
-		return FALSE;
-	*z = max(waterZ + m_preferredHeight, terrainZ);
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
 Real Locomotor::getSurfaceHtAtPt(Real x, Real y)
 {
 	Real ht = 0;
@@ -2201,7 +2154,7 @@ Real Locomotor::calcLiftToUseAtPt(Object* obj, PhysicsBehavior *physics, Real cu
 	*/
 	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
 	Real maxGrossLift = getMaxLift(bdt);
-	const Real gravity = physics->getGravity();
+	const Real gravity = TheGlobalData->m_gravity;
 	Real maxNetLift = maxGrossLift + gravity;	// note that gravity is always negative.
 	if (maxNetLift < 0)
 		maxNetLift = 0;
@@ -2255,19 +2208,7 @@ Real Locomotor::calcLiftToUseAtPt(Object* obj, PhysicsBehavior *physics, Real cu
 	{
 		desiredAccel = 0.0f;
 	}
-	if (LogicPhysics::liftReachesHeightNextFrame(obj))
-	{
-		const Bool ultra = getFlag(ULTRA_ACCURATE);
-		const Real deltaZ = preferredHeight - curZ;
-		if (deltaZ <= 0.0f && curZ <= surfaceAtPt + 0.01f && fabs(curVelZ) < 0.01f)
-			return 0.0f;
-		const Real mostUp = (ultra ? 3.0f * maxGrossLift : maxGrossLift) + gravity;
-		const Real mostDown = (ultra ? -maxGrossLift : 0.0f) + gravity;
-		desiredAccel = deltaZ - curVelZ;
-		if (m_template->m_speedLimitZ > 0.0f)
-			desiredAccel = clamp(-m_template->m_speedLimitZ - curVelZ, desiredAccel, m_template->m_speedLimitZ - curVelZ);
-		desiredAccel = clamp(mostDown, desiredAccel, max(mostDown, mostUp));
-	}
+
 	Real liftToUse = desiredAccel - gravity;
 	if (getFlag(ULTRA_ACCURATE))
 	{
@@ -2397,9 +2338,7 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 			{
 				Coord3D pos = *obj->getPosition();
 				Real waterZ;
-				if (getSeaLevelZ(pos.x, pos.y, &waterZ)) {
-					pos.z = waterZ;
-				} else if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ)) {
+				if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ)) {
 					pos.z = waterZ;
 				} else {
 					pos.z = TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer());
@@ -2647,10 +2586,7 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 			requiresConstantCalling = TRUE;
 			break;
 		case LOCO_WINGS:
-			if (LogicPhysics::wingsGoVerticalOnPad(nullptr) && getFlag(ULTRA_ACCURATE))
-				maintainCurrentPositionHover(obj, physics);
-			else
-				maintainCurrentPositionWings(obj, physics);
+			maintainCurrentPositionWings(obj, physics);
 			requiresConstantCalling = TRUE;
 			break;
 		case LOCO_OTHER:

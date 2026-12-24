@@ -34,10 +34,10 @@
 #include "GameClient/DrawableInfo.h"
 
 class Object;
+class ClientGhostSnapshot;
 class W3DGhostObjectManager;
 class W3DRenderObjectSnapshot;
 class PartitionData;
-class RA3GhostSnapshot;
 
 class W3DGhostObject: public GhostObject
 {
@@ -64,10 +64,10 @@ protected:
 	void freeAllSnapShots();				///< used to free all snapshots from all players.
 
 	W3DRenderObjectSnapshot *m_parentSnapshots[MAX_PLAYER_COUNT];
-	/// (OpenCNC, R11.4) Red Alert 3's models are no render objects: what each player last saw of them
-	RA3GhostSnapshot *m_ra3Snapshots[MAX_PLAYER_COUNT];
+	/// (OpenCNC, R11.4) of what is no render object: what each player last saw
+	ClientGhostSnapshot *m_clientSnapshots[MAX_PLAYER_COUNT];
 	/// a snapshot of either kind for the player
-	Bool hasSnapshot(int playerIndex) const { return m_parentSnapshots[playerIndex] != nullptr || m_ra3Snapshots[playerIndex] != nullptr; }
+	Bool hasSnapshot(int playerIndex) const { return m_parentSnapshots[playerIndex] != nullptr || m_clientSnapshots[playerIndex] != nullptr; }
 	DrawableInfo	m_drawableInfo;
 
 	///@todo this list should really be part of the device independent base class (CBD 12-3-2002)

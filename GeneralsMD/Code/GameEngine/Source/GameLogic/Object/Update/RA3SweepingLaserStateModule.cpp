@@ -21,7 +21,7 @@
 #include "GameLogic/Module/RA3SweepingLaserStateModule.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -51,8 +51,8 @@ void RA3SweepingLaserStateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "SweepAngle", INI::parseAngleReal, nullptr, offsetof(RA3SweepingLaserStateModuleData, m_sweepAngle) },
 		{ "SweepOptions", INI::parseUnsignedInt, nullptr, offsetof(RA3SweepingLaserStateModuleData, m_sweepOptions) },
 		{ "FollowTerrain", INI::parseBool, nullptr, offsetof(RA3SweepingLaserStateModuleData, m_followTerrain) },
-		{ "SweepFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3SweepingLaserStateModuleData, m_sweepFX) },
-		{ "VeteranSweepFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3SweepingLaserStateModuleData, m_veteranSweepFX) },
+		{ "SweepFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3SweepingLaserStateModuleData, m_sweepFX) },
+		{ "VeteranSweepFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3SweepingLaserStateModuleData, m_veteranSweepFX) },
 		{ "FXTimeout", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SweepingLaserStateModuleData, m_sweepFXTimeout) },
 		{ "SweepWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SweepingLaserStateModuleData, m_sweepWeapon) },
 		{ nullptr, nullptr, nullptr, 0 }

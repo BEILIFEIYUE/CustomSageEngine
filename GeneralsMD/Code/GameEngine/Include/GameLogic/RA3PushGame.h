@@ -58,7 +58,7 @@
 // spiral; 0: 6ACF10's 3 x 3, which fails test12 H / B windows); GGC_RA3_FOOTPRINT_YIELD_ON=1 (item 7, off by default:
 // the footprint give-way instead of ra3ForwardYield, from rules 3 on; it loses test11 S2's step-aside);
 // GGC_RA3_FOOTPRINT_YIELD_ANYPATH=1 (a test, with _ON): every new path scanned.
-// Push E rewrite 3 + IDA round 28 A section 6 (e4_r28; rules 4 on Red Alert 3's 20-unit cells: Pathfinder::ra3E1R4 and
+// Push E rewrite 3 + IDA round 28 A section 6 (e4_r28; rules 4 on Red Alert 3's 20-unit cells: RA3Pathfinder::ra3E1R4 and
 // ra3Grid20On; each =1: as before): GGC_RA3_DETOUR76F_OLD (76F200 as round 28 reads it: the point along the path or its end,
 // the type-10 way round (a STAND-IN search), the splice, 6B0AE0's optimizer, the scan), GGC_RA3_AVOIDREC_OLD (76F100's
 // record: 30 AI updates, no older one of the ID taken out); GGC_RA3_PAUSE_EARLYEND=1 (a diagnosis switch, off by default
@@ -147,11 +147,11 @@ Bool rules3Up( const Object *obj );
 Int pathPriority( const Object *obj );
 /// (push E change 1, round 24 A: 6DD350 -> 68C030) it stands at its goal cell (its pathfinding goal cell is its cell)
 Bool standsAtGoal( const Object *obj );
-/// (M3 commit D2, IDA round 21 B D-4) the goal adjust is 6ACF10's (Pathfinder::adjustGoalRA3, 3 x 3 cells) for this
+/// (M3 commit D2, IDA round 21 B D-4) the goal adjust is 6ACF10's (RA3Pathfinder::adjustGoalRA3, 3 x 3 cells) for this
 /// object: the push part on and not GGC_RA3_GOAL_ADJUST_OLD=1 (=0: the 3 x 3; unset: the default, RA3PushGame.cpp)
 Bool goalAdjust3x3( const Object *obj );
-/// (rules 4, IDA round 23 23.2.4) the goal adjust is the original's as round 23 reads it (Pathfinder::adjustGoalRA3v23:
-/// 6ACF10 with 69FCF0's test; Pathfinder::adjustGoalNearestRA3: 690F20, first where the original's 817C90 has it) for this
+/// (rules 4, IDA round 23 23.2.4) the goal adjust is the original's as round 23 reads it (RA3Pathfinder::adjustGoalRA3v23:
+/// 6ACF10 with 69FCF0's test; RA3Pathfinder::adjustGoalNearestRA3: 690F20, first where the original's 817C90 has it) for this
 /// object: Red Alert 3's rule set with rules 4's physics or state machine on, and not GGC_RA3_GOAL_ADJUST23_OLD=1. It
 /// comes before D-4 (goalAdjust3x3) and Generals' spiral
 Bool goalAdjust23( const Object *obj );

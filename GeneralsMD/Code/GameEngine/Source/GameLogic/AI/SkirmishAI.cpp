@@ -23,14 +23,11 @@
 #include "PreRTS.h"
 
 #include "Common/GlobalData.h"
-#include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "Common/Team.h"
-#include "GameLogic/AIPathfind.h"
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3EngineAIPlayer.h"
-#include "GameLogic/RA3Orders.h"
 #include "GameLogic/SkirmishAI.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -62,22 +59,4 @@ SkirmishAI *SkirmishAI::create( Player *p )
 	if (TheGlobalData->m_ra3Only && RA3AIPlayer::wantedFor(p))
 		return newInstance(RA3AIPlayer)( p );
 	return nullptr;
-}
-
-//-------------------------------------------------------------------------------------------------
-// OpenCNC (the AI timing package; IDA round 33 R33-12 (1), r33_results_B_p2.md 3-1, E2 4F81F0 + E3 t19m3: segment 5
-// runs TheAI's update (7EF530 -> ThePlayerList::update 859E10, return 4F8914) before the second batch (6B4F90, return
-// 4F8921), every frame of the game) the players' updates before the pathfinding queue's second batch, so that an AI player
-// decides without the paths that batch hands out. With RA3Orders' list (GGC_RA3_AI_ORDERLIST_OLD unset) its orders still
-// wait for the next frame's command segment. SAGE 2.0 only; GGC_RA3_AI_PHASE_OLD=1: after it, as before
-Bool SkirmishAI::playersBeforePathfinding()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_PHASE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
-//-------------------------------------------------------------------------------------------------
-void SkirmishAI::clearPendingOrders()
-{
-	RA3Orders::clearAIPlayerOrders();
 }

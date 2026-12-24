@@ -35,7 +35,7 @@
 #include <string>
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 class RA3UpgradeTemplate;
 struct RA3FixedVictim;
 namespace Sage { struct BinaryRA3NuggetSpec; struct BinaryWeaponEffectSpec; }
@@ -78,7 +78,7 @@ public:
 
 	/// a weapon's nuggets where its shot lands, in the data's order
 	/// then its impact FX (nullptr: none); FALSE: none of them does anything there (the weapon's own damage instead)
-	static Bool runAll(const RA3WeaponTemplate *weapon, const std::vector<const RA3WeaponEffectNugget *> &nuggets, const RA3FXList *impactFX,
+	static Bool runAll(const RA3WeaponTemplate *weapon, const std::vector<const RA3WeaponEffectNugget *> &nuggets, const SageFXList *impactFX,
 		const RA3WeaponHitContext &hit);
 	/// one of them is legal against `victim` and counts as an attack (no nugget at all: it can)
 	static Bool allowTarget(const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *victim, const Object *source, Int depth, Bool isForced);

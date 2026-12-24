@@ -106,7 +106,7 @@ inline Radar *Win32GameEngine::createRadar(Bool dummy)
 {
 	if (dummy)
 		return NEW RadarDummy;
-	return NEW W3DRadar;
+	return W3DRadar::create();
 }
 inline WebBrowser *Win32GameEngine::createWebBrowser() { return NEW CComObject<W3DWebBrowser>; }
 inline AudioManager *Win32GameEngine::createAudioManager(Bool dummy)

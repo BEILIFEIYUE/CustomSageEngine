@@ -101,12 +101,12 @@ namespace PerfStats
 		SUB_COMMANDS,	///< the recorder, the command list carried out
 		SUB_DESTROY,	///< the objects destroyed at the end of the frame
 		SUB_STORES,		///< the weapon and locomotor stores, the victory conditions, the disabled statuses
-		SUB_RA3GAME,	///< RA3Game, TestSkirmish, DebugMode::watch
+		SUB_GAMETOOLS,	///< GameLogicExtension::atFrameEnd, TestSkirmish, DebugMode::watch
 		SUB_STEERING,	///< the new pathfinding's steering pass
 		SUB_NAVMESH,	///< the navmesh built
 		SUB_RECORDER,	///< (2026-11-02) the recorder alone (in "commands": the replay written, flushed)
-		SUB_GOALSNAP,	///< (c51) the goal snap (Pathfinder::adjustGoalNearestRA3: 690F20 / Goal_pickPoint's)
-		SUB_REACHCHAIN,	///< (GZ2) 6AF3A0 (Pathfinder::ra3PointFindChainCore)
+		SUB_GOALSNAP,	///< (c51) the goal snap (RA3Pathfinder::adjustGoalNearestRA3: 690F20 / Goal_pickPoint's)
+		SUB_REACHCHAIN,	///< (GZ2) 6AF3A0 (RA3Pathfinder::ra3PointFindChainCore)
 		SUB_QUICKPATH,	///< (GZ2) Generals' zones' quick path (Pathfinder::clientSafeQuickDoesPathExist)
 		SUB_COUNT
 	};

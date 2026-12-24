@@ -18,13 +18,13 @@
 
 #pragma once
 
-#include "GameLogic/Module/RA3ChronoSpecialPower.h"
+#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 class RA3SpecialPowerTemplate;
 class RA3StoreObjectsSpecialPower;
 class RA3TeleportStoredObjectsSpecialPower;
@@ -45,8 +45,8 @@ public:
 	WeaponObjectFilter m_instaKill;
 	WeaponObjectFilter m_collidesWith;
 	AsciiString m_ra3RiftShader;
-	const RA3FXList *m_ra3TriggerFX = nullptr;
-	const RA3FXList *m_ra3TargetFX = nullptr;
+	const SageFXList *m_ra3TriggerFX = nullptr;
+	const SageFXList *m_ra3TargetFX = nullptr;
 
 	RA3TeleportStoredObjectsUpdateModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);

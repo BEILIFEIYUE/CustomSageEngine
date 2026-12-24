@@ -17,7 +17,7 @@
 */
 
 #include "GameClient/RA3FXList/RA3FXListAtBonePosFXNugget.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 
 #include "GameClient/Drawable.h"
 #include "GameLogic/Object.h"
@@ -58,11 +58,11 @@ void RA3FXListAtBonePosFXNugget::doFX(const RA3FXPlayContext &ctx) const
 				bw.t[1] = wp.y;
 				bw.t[2] = wp.z;
 				RA3FXUtil::matrixToQuat(wm, bw.q);
-				RA3FXListStore::playFXListAtXform(m_childFxListId, bw, ctx.depth + 1, ctx.target, ctx.primary, ctx.secondaryObj);
+				SageFXListStore::playFXListAtXform(m_childFxListId, bw, ctx.depth + 1, ctx.target, ctx.primary, ctx.secondaryObj);
 				playedAtBone = true;
 			}
 		}
 	}
 	if (!playedAtBone)
-		RA3FXListStore::playFXListAtXform(m_childFxListId, *ctx.where, ctx.depth + 1, ctx.target, ctx.primary, ctx.secondaryObj);
+		SageFXListStore::playFXListAtXform(m_childFxListId, *ctx.where, ctx.depth + 1, ctx.target, ctx.primary, ctx.secondaryObj);
 }

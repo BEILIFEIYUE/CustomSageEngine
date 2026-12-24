@@ -36,10 +36,10 @@
 #include "Common/SageEnums.h"	// (rules 4, E134: KindOf ACTIVATE_AFTER_UNPACK in the current game's table)
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
+#include "GameClient/RA3Eva.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -131,7 +131,7 @@ const char *RA3RepairUpdate::toggle()
 	// (0x006F52E0: costPercent[state] / 100 * (1 - curHealth / maxHealth) * buildCost under !GGC_RA3_REPAIR_SPEED_OLD)
 	static auto ra3RepairSpeedOn = []() -> Bool
 	{
-		if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 			return FALSE;
 		const char *v = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
 		return !(v && v[0] == '1');
@@ -162,13 +162,13 @@ const char *RA3RepairUpdate::toggle()
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 	// (R6.9 (3)) the announcer: repairing (its EvaEventArray)
 	if (TheEva)
-		TheEva->playRA3Of(obj->getTemplate(), "repairingOwner", player);
+		RA3Eva::get()->playRA3Of(obj->getTemplate(), "repairingOwner", player);
 	return nullptr;
 }
 
 DisabledMaskType RA3RepairUpdate::getDisabledTypesToProcess() const
 {
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
 		const char *v = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
 		if (!(v && v[0] == '1'))
@@ -205,7 +205,7 @@ UpdateSleepTime RA3RepairUpdate::update()
 		return UPDATE_SLEEP_FOREVER;
 	}
 	const char *repairOld = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(repairOld && repairOld[0] == '1'))
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(repairOld && repairOld[0] == '1'))
 	{
 		// Retail 0x00772480: accumulate credit debt and pending HP per frame; only apply healing when >= 1 credit is withdrawn
 		// (or when m_cost == 0 / reaching full health).

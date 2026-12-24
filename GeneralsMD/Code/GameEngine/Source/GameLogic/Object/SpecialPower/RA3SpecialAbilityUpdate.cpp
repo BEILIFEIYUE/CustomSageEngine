@@ -31,9 +31,9 @@
 #include "Common/ThingFactory.h"
 #include "Common/DrawModule.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
+#include "GameClient/RA3Eva.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
@@ -67,9 +67,9 @@
 #include "GameLogic/PartitionManager.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/TerrainLogic.h"
-#include "GameLogic/TurretAI.h"
+#include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
@@ -139,7 +139,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ExitClearStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_exitClearStatus) },
 		{ "DominateRadius", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominateRadius) },
 		{ "DominateFilter", parseFilter, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominateFilter) },
-		{ "DominatedFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominatedFX) },
+		{ "DominatedFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominatedFX) },
 		{ "ReplaceWith", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceWith) },
 		{ "ProjectileReplaceOCL", RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_projectileReplaceOCL) },
 		{ "ReplaceUnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceUnpackTime) },
@@ -218,7 +218,7 @@ void RA3SpecialAbilityUpdateModuleData::parseAbilityOptions(INI *ini, void *, vo
 //-------------------------------------------------------------------------------------------------
 static Bool abilitySwitchOn(const char *value)	// (GGC_LOGIC_ENV reads a literal name at each site)
 {
-	return Pathfinder::ra3Rules4Game() && !(value != nullptr && value[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(value != nullptr && value[0] == '1');
 }
 static Bool busyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_BUSY_OLD")); }
 static Bool freezeOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_FREEZE_OLD")); }
@@ -549,7 +549,7 @@ Bool RA3SpecialAbilityUpdate::ra3CanRetriggerReplace() const
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_REPLACE_RETRIGGER_OLD");
 	if (old != nullptr && old[0] == '1')
 		return FALSE;
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
 	if (d->m_replaceWith.empty() && d->m_assemble.empty())
@@ -829,7 +829,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			fprintf(stderr, "[ra3ability] frame %u %s: no room, its PackTime over: the announcer, the end (REPLACE_NOROOM_PACK)\n", now,
 				obj->getTemplate()->getName().str());
 		if (TheEva)
-			TheEva->playRA3Of(obj->getTemplate(), "placementFailed", obj->getControllingPlayer());
+			RA3Eva::get()->playRA3Of(obj->getTemplate(), "placementFailed", obj->getControllingPlayer());
 		finish();
 		return UPDATE_SLEEP_FOREVER;
 	}
@@ -987,7 +987,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		// the unit's attack state across the ability's busy window rather than skipping BusyForDuration altogether.
 		const char *akulaOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_SUPERTORPEDO_OLD");
 		const Bool instantUntargetedShot = !(akulaOld != nullptr && akulaOld[0] == '1') &&
-			TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!m_atPos && m_target == INVALID_ID && !m_moving && !d->m_faceTarget &&
 			d->m_unpackTime == 0 && d->m_packTime == 0 && d->m_beamDuration == 0 &&
 			d->m_replaceWith.empty() && d->m_assemble.empty() && d->m_weapon != nullptr &&
@@ -1026,7 +1026,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 					unpackFrames = minLeft;
 			}
 			m_stateEnd = now + unpackFrames;
-			if (TurretAI::ra3AbilityActiveOn() && unpackFrames > 0)
+			if (RA3TurretAI::ra3AbilityActiveOn() && unpackFrames > 0)
 				RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
 			startUnpackBusy(now);	// (S-A1 v3, B4)
 		}
@@ -1083,7 +1083,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				unpackFrames = minLeft;
 		}
 		m_stateEnd = now + unpackFrames;
-		if (TurretAI::ra3AbilityActiveOn() && unpackFrames > 0)
+		if (RA3TurretAI::ra3AbilityActiveOn() && unpackFrames > 0)
 			RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
 		startUnpackBusy(now);	// (S-A1 v3, B4)
 	}
@@ -1099,7 +1099,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (now < m_stateEnd)
 			return UPDATE_SLEEP_NONE;
 		obj->clearModelConditionFlags(d->m_unpackingConditions);
-		if (TurretAI::ra3AbilityActiveOn())
+		if (RA3TurretAI::ra3AbilityActiveOn())
 		{
 			RA3WeaponStatuses::set(obj, "USING_ABILITY", TRUE);
 			RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
@@ -1184,7 +1184,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			}
 			// (R6.10 (3)) the announcer: not here (its EvaEventArray: the nanocores, the MCVs)
 			if (TheEva)
-				TheEva->playRA3Of(obj->getTemplate(), "placementFailed", obj->getControllingPlayer());
+				RA3Eva::get()->playRA3Of(obj->getTemplate(), "placementFailed", obj->getControllingPlayer());
 			finish();
 			return UPDATE_SLEEP_FOREVER;
 		}
@@ -1204,7 +1204,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			// (R6.10 (3)) the announcer: not there (the building's)
 			if (TheEva)
 				if (const ThingTemplate *b = TheThingFactory->findTemplate(d->m_assemble.front()))
-					TheEva->playRA3Of(b, "placementFailed", obj->getControllingPlayer());
+					RA3Eva::get()->playRA3Of(b, "placementFailed", obj->getControllingPlayer());
 			finish();
 			return UPDATE_SLEEP_FOREVER;
 		}
@@ -1251,7 +1251,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				if (AIUpdateInterface *ai = o->getAI())
 					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 				if (d->m_dominatedFX)
-					RA3FXList::doFXObj(d->m_dominatedFX, o);
+					SageFXList::doFXObj(d->m_dominatedFX, o);
 			}
 		}
 		++s_ownCalls;	// (S-A2, K) to the chained power's end
@@ -1789,7 +1789,7 @@ void RA3SpecialAbilityUpdate::onCommand(Object *obj)
 Bool RA3SpecialAbilityUpdate::spMinRangeCursorOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SP_MIN_RANGE_CURSOR_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1799,7 +1799,7 @@ Bool RA3SpecialAbilityUpdate::isValidTargetLocation( const Object *caster, const
 	if (caster == nullptr || sp == nullptr)
 		return TRUE;
 	const char *bfOld = GGC_LOGIC_ENV("GGC_RA3_BULLFROG_FACE_WATER_OLD");
-	if (!(bfOld != nullptr && bfOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	if (!(bfOld != nullptr && bfOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
 		if (!sp->ra3WaterOK() && TheTerrainLogic && TheTerrainLogic->isUnderwater(targetPos.x, targetPos.y))
 			return FALSE;
@@ -2084,7 +2084,7 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 static Bool bunkerGridAngleOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_BUNKER_GRID_ANGLE_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3SpecialAbilityUpdate::canAssembleThere() const
@@ -2279,7 +2279,7 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 		n->setPosition(&pos);
 		const char *platOld = GGC_LOGIC_ENV("GGC_RA3_JAPAN_WATER_PLATFORM_OLD");
-		if (!(platOld != nullptr && platOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+		if (!(platOld != nullptr && platOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 			RA3BuildabilityGrid::settleOnWater(n);
 		TheAI->pathfinder()->addObjectToPathfindMap(n);
 		player->onStructureCreated(obj, n);
@@ -2486,15 +2486,15 @@ Bool RA3SpecialAbilityUpdate::ra3TargetMoved( const Coord3D &aim ) const
 	target object's position or the ability's place), dir = T - O normalized (3D; none: no spot), the line O -> O + 300 dir on Red
 	Alert 3's 20-unit cells ((Int)(p x 0.05): truncated), Bresenham's integer walk (80E7F0: n = |long| + 1 cells, d = 2 short - long, a
 	diagonal step while d >= 0) from its own cell: a cell off the map ends it (none); a cell its locomotor may not enter or its
-	footprint does not fit (7F4310: Cell_gateIsZero, 6A6E40; ours Pathfinder::ra3Spot20Fits, as SPOT20's attack spot) ends it (+49:
-	none); else the cell's place (68D0F0: Pathfinder::ra3Spot20Point, 20X + 1 for an even footprint, the centre for an odd one) in its
+	footprint does not fit (7F4310: Cell_gateIsZero, 6A6E40; ours RA3Pathfinder::ra3Spot20Fits, as SPOT20's attack spot) ends it (+49:
+	none); else the cell's place (68D0F0: RA3Pathfinder::ra3Spot20Point, 20X + 1 for an even footprint, the centre for an odd one) in its
 	start range of T (7F23F0 -> 7745E0: ra3InStartRangeAt) is the spot. STAND-IN: no spot without Red Alert 3's 20-unit cells (the
 	place, as before); the layer as the attack spot's (initAttackSpot's L) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialAbilityUpdate::ra3ApproachSpot( const Coord3D &aim, Coord3D &spot ) const
 {
 	const Object *obj = getObject();
-	Pathfinder *pathfinder = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
+	RA3Pathfinder *pathfinder = RA3Pathfinder::get();
 	if (pathfinder == nullptr || !pathfinder->ra3Spot20Cells() || const_cast<Object *>(obj)->getAI() == nullptr)
 		return FALSE;
 	Coord3D o = *obj->getPosition();
@@ -2727,7 +2727,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::ra3ReplaceStage( UnsignedInt now )
 			m_failWhy = 0;
 		}
 		if (TheEva)
-			TheEva->playRA3Of(obj->getTemplate(), "placementFailed", obj->getControllingPlayer());
+			RA3Eva::get()->playRA3Of(obj->getTemplate(), "placementFailed", obj->getControllingPlayer());
 		finish();
 		return UPDATE_SLEEP_FOREVER;
 	}

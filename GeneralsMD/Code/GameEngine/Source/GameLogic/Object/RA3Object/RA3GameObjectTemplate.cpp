@@ -28,7 +28,7 @@
 #include "Common/Player.h"
 #include "Common/SageEnums.h"
 #include "Common/ThingFactory.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
@@ -225,7 +225,7 @@ Bool RA3GameObjectTemplate::namesEquivalent(const AsciiString &name) const
 	if (m_equivalentTo.empty())
 		return FALSE;
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_EQUIV_OLD") && GGC_LOGIC_ENV("GGC_RA3_EQUIV_OLD")[0] == '1';
-	if (old || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (old || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	for (const AsciiString &other : m_equivalentTo)
 		if (other.compareNoCase(name) == 0)

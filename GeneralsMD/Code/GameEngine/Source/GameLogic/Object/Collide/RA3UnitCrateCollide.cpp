@@ -33,7 +33,7 @@
 #include "Common/Player.h"
 #include "Common/ThingFactory.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 
@@ -54,7 +54,7 @@ Bool RA3UnitCrateCollide::executeCrateBehavior(Object *other)
 	const UnsignedInt unitCount = getRA3UnitCrateCollideModuleData()->m_unitCount;
 	const ThingTemplate *unitType = TheThingFactory->findTemplate(getRA3UnitCrateCollideModuleData()->m_unitType);
 	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
-	const Bool ra3Crate = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
+	const Bool ra3Crate = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
 	if (unitType == nullptr && ra3Crate && other != nullptr)
 		unitType = other->getTemplate();
 

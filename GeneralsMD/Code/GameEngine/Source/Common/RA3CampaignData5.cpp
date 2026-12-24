@@ -44,7 +44,7 @@
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Scripts.h"
@@ -153,7 +153,7 @@ void ensureLoaded()
 
 Bool campaignData5On()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_DATA_P5_OLD");
 	if (old && old[0] == '1')
@@ -163,7 +163,7 @@ Bool campaignData5On()
 
 Bool campaignMissionR3On()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_MISSION_R3_OLD");
 	if (old && old[0] == '1')

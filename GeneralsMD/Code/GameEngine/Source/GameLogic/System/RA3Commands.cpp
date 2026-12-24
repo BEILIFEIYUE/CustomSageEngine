@@ -38,7 +38,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
-#include "GameLogic/Module/RA3ChronoSpecialPower.h"
+#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
@@ -395,7 +395,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			what = nameOf(o->getTemplate());
 			if (!o->isKindOf(KINDOF_STRUCTURE))
 				why = "not a building";
-			else if (!BuildAssistant::isSellable(o))
+			else if (!TheBuildAssistant->isSellable(o))
 				why = "not to be sold (NOT_SELLABLE: BuildAssistant::isSellable)";
 			else
 				TheBuildAssistant->sellObject(o);
@@ -423,7 +423,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					why = !sp ? "no such power" : "it has not got it";
 				else if (RA3StoreObjectsSpecialPower *storeSp = dynamic_cast<RA3StoreObjectsSpecialPower *>(spm))
 					storeSp->ra3Refund();
-				else if (RA3ChronoSpecialPower *chronoSp = dynamic_cast<RA3ChronoSpecialPower *>(spm))
+				else if (SageChronoSpecialPower *chronoSp = dynamic_cast<SageChronoSpecialPower *>(spm))
 					chronoSp->ra3Refund();
 				break;
 			}

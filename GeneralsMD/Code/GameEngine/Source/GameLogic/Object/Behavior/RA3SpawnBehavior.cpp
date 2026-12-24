@@ -28,7 +28,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "Common/LogicSwitch.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3SpawnBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "Common/SageAssetManager.h"
@@ -123,7 +123,7 @@ bool ra3SpawnLog()
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpawnBehavior::killOn()
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_KILL_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_KILL_OLD" )[0] == '1' );
 }
 
@@ -584,7 +584,7 @@ Bool RA3SpawnBehavior::createSpawn()
 	ExitDoorType exitDoor = DOOR_NONE_NEEDED;
 	if ( exitInterface == nullptr )
 	{
-		const Bool ra3AllowNoExit = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const Bool ra3AllowNoExit = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" )[0] == '1' );
 		if ( !ra3AllowNoExit && ( !TheGlobalData->m_ra3Only ||
 			SageAssetManager::gameForEngineName( parent->getTemplate()->getName().str() ) != Sage::Game::Uprising ) )
@@ -617,7 +617,7 @@ Bool RA3SpawnBehavior::createSpawn()
 		{
 			if ( RA3ObjectExtension::purchasePriceOn() && md->m_setPurchasePrice && parent->getControllingPlayer() != nullptr )
 				RA3ObjectExtension::setPurchasePrice(newSpawn, (Real)m_spawnTemplate->calcCostToBuild( parent->getControllingPlayer() ) );
-			if ( TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			if ( TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" )[0] == '1' ) &&
 				md->m_fadeInFrames > 0 )
 			{
@@ -704,7 +704,7 @@ Bool RA3SpawnBehavior::createSpawn()
 		else
 		{
 			exitInterface->exitObjectViaDoor( newSpawn, exitDoor );
-			if ( md->m_spawnInsideBuilding && Pathfinder::ra3Rules4Game() &&
+			if ( md->m_spawnInsideBuilding && RA3Pathfinder::ra3Rules4Game() &&
 				!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_INSIDE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_INSIDE_OLD" )[0] == '1' ) )
 			{
 				Coord3D at = *parent->getPosition();

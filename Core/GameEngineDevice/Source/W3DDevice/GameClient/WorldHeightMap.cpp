@@ -43,15 +43,10 @@
 #include "Common/WellKnownKeys.h"
 
 #include "GameLogic/PolygonTrigger.h"
-#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/SidesList.h"
 
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/WorldHeightMap.h"
-#include "W3DDevice/GameClient/RA3/RA3Terrain.h"
-#include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
-#include "W3DDevice/GameClient/RA3/RA3WaterRender.h"
-#include "W3DDevice/GameClient/RA3/RA3Particles.h"
-#include "W3DDevice/GameClient/RA3/RA3Shadows.h"
 
 #include "W3DDevice/GameClient/TileData.h"
 #include "W3DDevice/GameClient/HeightMap.h"
@@ -61,9 +56,6 @@
 #include "Common/file.h"
 #include "Utility/stringex.h"
 
-// (OpenCNC: Red Alert 3's EnvironmentData chunk, below)
-static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
-static Bool ParseRA3PostEffectsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
 
 
 #define K_OBSOLETE_HEIGHT_MAP_VERSION 8
@@ -508,7 +500,6 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 	DataChunkInput file( pStrm );
 
 	if (logicalDataOnly) {
-		RA3Scripts::beginLogicalMapLoad();
 		file.registerParser( "HeightMapData", AsciiString::TheEmptyString, ParseSizeOnlyInChunk );
 		file.registerParser( "WorldInfo", AsciiString::TheEmptyString, ParseWorldDictDataChunk );
 		file.registerParser( "ObjectsList", AsciiString::TheEmptyString, ParseObjectsDataChunk );
@@ -517,16 +508,11 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 		PolygonTrigger::deleteTriggers(); // just in case.
 		TheSidesList->emptySides();
 		file.registerParser("SidesList", AsciiString::TheEmptyString,	SidesList::ParseSidesDataChunk );
-		// OpenCNC: Red Alert 3 keeps the teams, trigger areas, scripts, libraries, objectives, hotspots, cameras and water areas in top-level chunks
+		// OpenCNC: the later SAGE games keep the teams, trigger areas and water areas in top-level chunks
 		file.registerParser("Teams", AsciiString::TheEmptyString, SidesList::ParseTeamsListDataChunk );
 		file.registerParser("StandingWaterAreas", AsciiString::TheEmptyString, PolygonTrigger::ParseStandingWaterAreasDataChunk );
 		file.registerParser("TriggerAreas", AsciiString::TheEmptyString, PolygonTrigger::ParseTriggerAreasDataChunk );
-		file.registerParser("PlayerScriptsList", AsciiString::TheEmptyString, RA3Scripts::ParseTopLevelPlayerScriptsChunk );
-		file.registerParser("LibraryMapLists", AsciiString::TheEmptyString, RA3Scripts::ParseLibraryMapListsChunk );
-		file.registerParser("MissionObjectives", AsciiString::TheEmptyString, RA3Scripts::ParseMissionObjectivesChunk );
-		file.registerParser("MissionHotSpots", AsciiString::TheEmptyString, RA3Scripts::ParseMissionHotSpotsChunk );
-		file.registerParser("NamedCameras", AsciiString::TheEmptyString, RA3Scripts::ParseNamedCamerasChunk );
-		file.registerParser("BuildLists", AsciiString::TheEmptyString, RA3Scripts::ParseBuildListsChunk );
+		W3DWorldExtension::get().beginLogicalLoad( file );
 	}	else {
 		file.registerParser( "HeightMapData", AsciiString::TheEmptyString, ParseHeightMapDataChunk );
 		file.registerParser( "BlendTileData", AsciiString::TheEmptyString, ParseBlendTileDataChunk );
@@ -534,21 +520,14 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 		file.registerParser( "FUNKY_TILING", AsciiString::TheEmptyString, ParseFunkyTilingDataChunk );
 #endif
 		file.registerParser( "GlobalLighting", AsciiString::TheEmptyString, ParseLightingDataChunk );
-		// OpenCNC: a Red Alert 3 map's environment textures (RA3/RA3Terrain.h)
-		RA3Terrain::reset();
-		RA3TerrainRender::reset();
-		RA3Particles::reset();
-		RA3WaterRender::reset();
-		RA3Shadows::reset();
-		file.registerParser( "EnvironmentData", AsciiString::TheEmptyString, ParseRA3EnvironmentDataChunk );
-		file.registerParser( "PostEffectsChunk", AsciiString::TheEmptyString, ParseRA3PostEffectsChunk );
+		W3DWorldExtension::get().beginLoad( file );
 	}
 	if (!file.parse(this)) {
 
 		throw(ERROR_CORRUPT_FILE_FORMAT);
 	}
 	if (logicalDataOnly) {
-		RA3Scripts::finishLogicalMapLoad();
+		W3DWorldExtension::get().finishLogicalLoad();
 	}
 	// patch bad maps.
 	if (!logicalDataOnly) {
@@ -805,84 +784,6 @@ Bool WorldHeightMap::ParseWorldDictDataChunk(DataChunkInput &file, DataChunkInfo
 }
 
 /**
-* OpenCNC: Red Alert 3's EnvironmentData chunk (version 5 in the original maps): water max alpha depth
-* and deep water alpha (version 3 on), a "macro texture stretched" flag (before version 5), the macro
-* and cloud texture names, then the environment cube map's name (version 4 on).
-*/
-/// (R10.5) A Red Alert 3 map's PostEffectsChunk (version 2): a count, then each effect: its name, a count of parameters,
-/// each a name, a type name ("Float", "Float4", "Texture", ...) and its value. The engine takes "LookupTable"
-/// (BlendFactor, LookupTexture) and "Bloom" (Intensity); the others (Distortion) are skipped.
-static Bool ParseRA3PostEffectsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
-{
-	RA3Terrain::MapPostEffects fx;
-	if (info->version < 2)
-		return true;	// (an older layout; none of Red Alert 3's maps)
-	const Int effects = file.readInt();
-	for (Int e = 0; e < effects && e < 64 && !file.atEndOfChunk(); ++e)
-	{
-		const AsciiString effect = file.readAsciiString();
-		const Int params = file.readInt();
-		if (effect.compareNoCase("LookupTable") == 0)
-			fx.lookupTable = true;
-		else if (effect.compareNoCase("Bloom") == 0)
-			fx.bloom = true;
-		for (Int i = 0; i < params && i < 64; ++i)
-		{
-			const AsciiString name = file.readAsciiString();
-			const AsciiString type = file.readAsciiString();
-			Real values[4] = {0, 0, 0, 0};
-			AsciiString text;
-			if (type.compareNoCase("Float") == 0 || type.compareNoCase("Float2") == 0 || type.compareNoCase("Float3") == 0 ||
-			    type.compareNoCase("Float4") == 0)
-			{
-				const Int n = type.getLength() > 5 ? type.getCharAt(5) - '0' : 1;
-				for (Int k = 0; k < n && k < 4; ++k)
-					values[k] = file.readReal();
-			}
-			else if (type.compareNoCase("Int") == 0)
-				values[0] = (Real)file.readInt();
-			else if (type.compareNoCase("Bool") == 0)
-				values[0] = file.readByte() ? 1.0f : 0.0f;
-			else if (type.compareNoCase("Texture") == 0)
-				text = file.readAsciiString();
-			else
-			{
-				DEBUG_LOG(("PostEffectsChunk: %s.%s of type %s is not known; the rest is skipped", effect.str(), name.str(), type.str()));
-				RA3Terrain::mapPostEffects() = fx;
-				return true;
-			}
-			if (effect.compareNoCase("LookupTable") == 0 && name.compareNoCase("BlendFactor") == 0)
-				fx.lookupBlend = values[0];
-			else if (effect.compareNoCase("LookupTable") == 0 && name.compareNoCase("LookupTexture") == 0)
-				fx.lookupTexture = text.str();
-			else if (effect.compareNoCase("Bloom") == 0 && name.compareNoCase("Intensity") == 0)
-				fx.bloomIntensity = values[0];
-		}
-	}
-	fx.valid = true;
-	RA3Terrain::mapPostEffects() = fx;
-	return true;
-}
-
-static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
-{
-	RA3Terrain::MapEnvironment env;
-	if (info->version >= 3) {
-		env.waterMaxAlphaDepth = file.readReal();
-		env.deepWaterAlpha = file.readReal();
-	}
-	if (info->version < 5)
-		file.readByte();
-	env.macroTexture = file.readAsciiString().str();
-	env.cloudTexture = file.readAsciiString().str();
-	if (info->version >= 4)
-		env.environmentMap = file.readAsciiString().str();
-	env.valid = true;
-	RA3Terrain::mapEnvironment() = env;
-	return true;
-}
-
-/**
 * WorldHeightMap::ParseLightingDataChunk - read a global lights chunk.
 * Format is the newer CHUNKY format.
 *	See WHeightMapEdit.cpp for the writer.
@@ -892,7 +793,7 @@ static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *in
 Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
 	if (info->version > K_LIGHTING_VERSION_3 && info->version != K_LIGHTING_VERSION_CNC3) {
-		// OpenCNC: Red Alert 3 (version 11; Tiberian Twilight: 12): the time of day, then for each of the four times of day (morning,
+		// OpenCNC: Red Alert 3's maps (version 11; Tiberian Twilight: 12): the time of day, then for each of the four times of day (morning,
 		// afternoon, evening, night) three lights -- the sun and two accent lights, each an ambient and a diffuse
 		// colour and the direction it shines in -- for the ground and the objects alike; then a shadow colour and more.
 		// (R10.5: read before as one set of three terrain and three object lights: the morning's for the ground, the
@@ -1037,14 +938,14 @@ static Bool isValidHeightDataSize(DataChunkInput &file, Int dataSize, Int width,
 
 /// the in-game boundaries: (x, y) pairs; Red Alert 3 (version 6) writes a corner before each
 static void readBoundaries(DataChunkInput &file, Int version, std::vector<ICoord2D> &boundaries,
-                           std::vector<IRegion2D> *ra3Regions = nullptr)
+                           std::vector<IRegion2D> *regions = nullptr)
 {
 	Int numBorders = file.readInt();
 	if (numBorders < 0 || (UnsignedInt)numBorders * (version >= K_HEIGHT_MAP_VERSION_6 ? 16 : 8) > file.getChunkDataSizeLeft())
 		throw ERROR_CORRUPT_FILE_FORMAT;
 	boundaries.resize(numBorders);
-	if (ra3Regions)
-		ra3Regions->resize(numBorders);
+	if (regions)
+		regions->resize(numBorders);
 	for (int i = 0; i < numBorders; ++i) {
 		Int cornerX = 0, cornerY = 0;
 		if (version >= K_HEIGHT_MAP_VERSION_6) {
@@ -1056,11 +957,11 @@ static void readBoundaries(DataChunkInput &file, Int version, std::vector<ICoord
 		// the engine's boundaries start at the origin; a corner elsewhere keeps the size
 		boundaries[i].x = maxX - cornerX;
 		boundaries[i].y = maxY - cornerY;
-		if (ra3Regions) {
-			(*ra3Regions)[i].lo.x = cornerX;
-			(*ra3Regions)[i].lo.y = cornerY;
-			(*ra3Regions)[i].hi.x = maxX;
-			(*ra3Regions)[i].hi.y = maxY;
+		if (regions) {
+			(*regions)[i].lo.x = cornerX;
+			(*regions)[i].lo.y = cornerY;
+			(*regions)[i].hi.x = maxX;
+			(*regions)[i].hi.y = maxY;
 		}
 	}
 }
@@ -1150,7 +1051,7 @@ Bool WorldHeightMap::ParseHeightMapData(DataChunkInput &file, DataChunkInfo *inf
 
 
 	// OpenCNC (rules 4, P-E PF-11): a 16-bit map keeps its samples as read too (the logic's heights: BaseHeightMap's
-	// ra3FineHeights)
+	// fineHeights)
 	delete[](m_fineData);
 	m_fineData = nullptr;
 	if (info->version >= K_HEIGHT_MAP_VERSION_5)
@@ -1206,9 +1107,9 @@ Bool WorldHeightMap::ParseSizeOnly(DataChunkInput &file, DataChunkInfo *info, vo
 	}
 
 	if (info->version >= K_HEIGHT_MAP_VERSION_4) {
-		std::vector<IRegion2D> ra3Regions;
-		readBoundaries(file, info->version, m_boundaries, &ra3Regions);
-		RA3Scripts::setMapBorders(ra3Regions);
+		std::vector<IRegion2D> regions;
+		readBoundaries(file, info->version, m_boundaries, &regions);
+		W3DWorldExtension::get().onMapBorders( regions );
 	} else {
 		m_boundaries.resize(1);
 		m_boundaries[0].x = m_width - 2 * m_borderSize;
@@ -1261,15 +1162,14 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 	// get the file from the description in TheTerrainTypes
 	TerrainType *terrain = TheTerrainTypes->findTerrain( texClass->name );
 	char texturePath[ _MAX_PATH ];
-	if (terrain==nullptr && TheGlobalData && TheGlobalData->m_ra3Only)
+	if (terrain==nullptr && W3DWorldExtension::get().hasMapTextures())
 	{
-		// OpenCNC: a Red Alert 3 map names its textures; the pictures are in the map's atlas
-		// (W3DDevice/GameClient/RA3/RA3Terrain.h): width x width tiles of 64x64, bottom row first
+		// OpenCNC: the map names its textures, the pictures are the game's own: width x width tiles of 64x64, bottom row first
 		const Int width = texClass->width;
 		std::vector<uint8_t> px;
 		if (width > 0 && width <= 10 && texClass->firstTile >= 0 && texClass->numTiles >= width*width &&
 		    texClass->firstTile + width*width <= NUM_SOURCE_TILES &&
-		    RA3Terrain::texturePixels(texClass->name.str(), width*TILE_PIXEL_EXTENT, px))
+		    W3DWorldExtension::get().readMapTexture(texClass->name, width*TILE_PIXEL_EXTENT, px))
 		{
 			const Int rowBytes = width*TILE_PIXEL_EXTENT*TILE_BYTES_PER_PIXEL;
 			for (Int t = 0; t < width*width; t++)
@@ -1288,7 +1188,7 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 		}
 		else
 		{
-			DEBUG_LOG(("Red Alert 3 terrain texture %s not found", texClass->name.str()));
+			DEBUG_LOG(("terrain texture %s not found", texClass->name.str()));
 		}
 		return;
 	}
@@ -1377,7 +1277,7 @@ Bool WorldHeightMap::ParseBlendTileData(DataChunkInput &file, DataChunkInfo *inf
 		// bit planes and a byte plane in version 24, 7 and one in 25 (a few of Uprising's library maps) and 27
 		// (tools/sage/ra3map.py blend_planes; every map of the five games reads to the chunk's end so). The
 		// rest has the layout of version 8.
-		if (info->version != K_BLEND_TILE_VERSION_CNC3 && info->version != 25 && info->version != K_BLEND_TILE_VERSION_RA3) {
+		if (info->version != K_BLEND_TILE_VERSION_CNC3 && info->version != 25 && info->version != K_BLEND_TILE_VERSION_27) {
 			DEBUG_LOG(("BlendTileData version %d is not supported", info->version));
 			throw ERROR_CORRUPT_FILE_FORMAT;
 		}

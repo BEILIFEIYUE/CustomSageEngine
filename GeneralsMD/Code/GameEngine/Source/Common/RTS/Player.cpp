@@ -81,15 +81,10 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/Module/RA3ConstructionQueue.h"
-#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "Common/LogicSwitch.h"	// (XSD fixes package 1)
 #include "Common/SageEnums.h"	// (rules 4, GD-1) the current game's tables
-#include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, GD-1)
-#include "GameClient/RA3ObjectScripts.h"	// (rules 4, result-A package 3 D: OnPowerOutage / OnPowerRestore)
-#include "GameLogic/AIPlayer.h"
+#include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/SkirmishAI.h"
-#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Object.h"
@@ -103,28 +98,14 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
-#include "GameLogic/Module/RA3AutoDepositUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
-#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/BattlePlanUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
-#include "GameLogic/RA3GameDependency.h"
-#include "GameLogic/RA3PlayerTech.h"
-#include "GameLogic/RA3PlayerTechManager.h"
-#include "GameLogic/RA3PlayerTemplate.h"
-#include "GameLogic/RA3RedAlertManager.h"
-#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/VictoryConditions.h"
 
 #include "GameNetwork/GameInfo.h"
-#include "GameLogic/RA3Weapon/RA3Weapon.h"
-#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
-#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
-#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
-#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 
 //Grey for neutral.
@@ -368,9 +349,6 @@ Player::Player( Int playerIndex )
 		m_attackedBy[i] = false;
 	}
 	m_attackedFrame = 0;
-	m_ra3PlayerTechManager = nullptr;
-	m_ra3RedAlertManager = nullptr;
-
 	m_unitsShouldHunt = FALSE;
 	init( nullptr );
 
@@ -383,26 +361,6 @@ void Player::init(const PlayerTemplate* pt)
 	DEBUG_ASSERTCRASH(m_playerTeamPrototypes.empty(), ("Player::m_playerTeamPrototypes is not empty at game start!"));
 	m_skillPointsModifier = 1.0f;
 	m_attackedFrame = 0;
-	m_ra3RadarFrozen = 0;
-	m_ra3IncomeMultiplier = 1.0f;
-	m_ra3ShareResources = FALSE;
-	m_ra3HandicapPercent = 0;
-
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
-	{
-		if (!m_ra3PlayerTechManager)
-			m_ra3PlayerTechManager = NEW RA3PlayerTechManager(this);
-		if (!m_ra3RedAlertManager)
-			m_ra3RedAlertManager = NEW RA3RedAlertManager(this);
-	}
-	else
-	{
-		delete m_ra3PlayerTechManager;
-		m_ra3PlayerTechManager = nullptr;
-		delete m_ra3RedAlertManager;
-		m_ra3RedAlertManager = nullptr;
-	}
-
 	m_isPreorder = FALSE;
 	m_isPlayerDead = FALSE;
 
@@ -546,31 +504,11 @@ void Player::init(const PlayerTemplate* pt)
 	//Always off at the beginning of a game! Only GameLogic::update has
 	//the power to turn it on. Don't want to cause desyncs!
 	m_logicalRetaliationModeEnabled = FALSE;
-
-	if (m_ra3PlayerTechManager || m_ra3RedAlertManager)
-	{
-		const RA3PlayerTemplate *ra3Pt = nullptr;
-		if (pt && TheRA3PlayerTemplateStore)
-		{
-			ra3Pt = TheRA3PlayerTemplateStore->findByName(pt->getName());
-			if (!ra3Pt)
-				ra3Pt = TheRA3PlayerTemplateStore->findBySide(pt->getSide());
-		}
-		if (m_ra3RedAlertManager)
-			m_ra3RedAlertManager->init(ra3Pt ? ra3Pt->getRedAlertTemplate() : nullptr);
-		if (m_ra3PlayerTechManager)
-			m_ra3PlayerTechManager->init(ra3Pt);
-	}
 }
 
 //=============================================================================
 Player::~Player()
 {
-	delete m_ra3PlayerTechManager;
-	m_ra3PlayerTechManager = nullptr;
-	delete m_ra3RedAlertManager;
-	m_ra3RedAlertManager = nullptr;
-
 	m_defaultTeam = nullptr;
 	m_playerTemplate = nullptr;
 
@@ -802,118 +740,27 @@ void Player::update()
 #endif
 
 	m_money.updateIncomeBucket();
-
-	if (TheGlobalData && TheGlobalData->m_ra3Only && m_ra3PlayerTechManager)
-		m_ra3PlayerTechManager->update();
 }
 
-//=============================================================================
-Bool Player::hasRA3Tech(const RA3PlayerTech *tech) const
-{
-	return m_ra3PlayerTechManager ? m_ra3PlayerTechManager->hasTech(tech) : FALSE;
-}
 
-Bool Player::hasRA3UpgradeComplete(const RA3UpgradeTemplate *upgradeTemplate) const
-{
-	return m_ra3PlayerTechManager ? m_ra3PlayerTechManager->hasUpgradeComplete(upgradeTemplate) : FALSE;
-}
 
-Bool Player::hasRA3UpgradeInProduction(const RA3UpgradeTemplate *upgradeTemplate) const
-{
-	return m_ra3PlayerTechManager ? m_ra3PlayerTechManager->hasUpgradeInProduction(upgradeTemplate) : FALSE;
-}
 
-void Player::addRA3Upgrade(const RA3UpgradeTemplate *upgradeTemplate, RA3UpgradeStatusType status)
-{
-	if (m_ra3PlayerTechManager)
-		m_ra3PlayerTechManager->addUpgrade(upgradeTemplate, status);
-}
 
-void Player::removeRA3Upgrade(const RA3UpgradeTemplate *upgradeTemplate)
-{
-	if (m_ra3PlayerTechManager)
-		m_ra3PlayerTechManager->removeUpgrade(upgradeTemplate);
-}
 
-Real Player::getRA3Threat() const
-{
-	return m_ra3RedAlertManager ? m_ra3RedAlertManager->getThreat() : 0.0f;
-}
 
-Int Player::getRA3ThreatLevel() const
-{
-	return m_ra3RedAlertManager ? m_ra3RedAlertManager->getThreatLevel() : 0;
-}
 
-void Player::addRA3Threat(Real amount)
-{
-	if (m_ra3RedAlertManager)
-		m_ra3RedAlertManager->addThreat(amount);
-}
 
-void Player::setRA3Threat(Real threat)
-{
-	if (m_ra3RedAlertManager)
-		m_ra3RedAlertManager->setThreat(threat);
-}
 
-ObjectID Player::getRA3SpellBook() const
-{
-	return m_ra3PlayerTechManager ? m_ra3PlayerTechManager->getSpellBookID() : INVALID_ID;
-}
 
-void Player::setRA3SpellBook(ObjectID id)
-{
-	if (m_ra3PlayerTechManager)
-		m_ra3PlayerTechManager->setSpellBookID(id);
-}
 
-Real Player::getRA3ThreatModifier(Int attribute) const
-{
-	return m_ra3RedAlertManager ? m_ra3RedAlertManager->getThreatModifier(attribute) : 1.0f;
-}
 
-Real Player::getRA3RedAlertModifier(Int attribute) const
-{
-	return m_ra3RedAlertManager ? m_ra3RedAlertManager->getRedAlertModifier(attribute) : 1.0f;
-}
 
-Real Player::getRA3ProductionCostScale() const
-{
-	return m_ra3RedAlertManager ? m_ra3RedAlertManager->getProductionCostScale() : 1.0f;
-}
 
-void Player::activateRA3RedAlert()
-{
-	if (m_ra3RedAlertManager)
-		m_ra3RedAlertManager->activateRedAlert();
-}
 
-Bool Player::isRA3RedAlert() const
-{
-	return m_ra3RedAlertManager ? m_ra3RedAlertManager->isRedAlertActive() : FALSE;
-}
 
-void Player::ra3StorePush(const AsciiString &name)
-{
-	if (m_ra3PlayerTechManager)
-		m_ra3PlayerTechManager->storePush(name);
-}
 
-UnsignedInt Player::ra3StoreCount() const
-{
-	return m_ra3PlayerTechManager ? m_ra3PlayerTechManager->storeCount() : 0u;
-}
 
-AsciiString Player::ra3StorePop()
-{
-	return m_ra3PlayerTechManager ? m_ra3PlayerTechManager->storePop() : AsciiString::TheEmptyString;
-}
 
-Real Player::getRA3ProductionBonus(Int which) const
-{
-	return m_ra3PlayerTechManager ? m_ra3PlayerTechManager->getProductionBonus(which) : 0.0f;
-}
 
 //=============================================================================
 void Player::newMap()
@@ -931,11 +778,18 @@ void Player::setPlayerType(PlayerType t, Bool skirmish)
 
 	if (t == PLAYER_COMPUTER)
 	{
-		// create AIPlayer and attach to this Player
-		m_ai = SkirmishAI::createEngineAI(this, skirmish || TheAI->getAiData()->m_forceSkirmishAI);
+		m_ai = createAI(skirmish || TheAI->getAiData()->m_forceSkirmishAI);
 		// OpenCNC (844850): the game's own skirmish AI beside it, when he has one
-		m_skirmishAI = SkirmishAI::create(this);
+		m_skirmishAI = createSkirmishAI();
 	}
+}
+
+//=============================================================================
+AIPlayer *Player::createAI(Bool skirmish)
+{
+	if (skirmish)
+		return newInstance(AISkirmishPlayer)( this );
+	return newInstance(AIPlayer)( this );
 }
 
 //=============================================================================
@@ -1222,8 +1076,8 @@ void Player::becomingTeamMember(Object *obj, Bool yes)
 		AutoDepositUpdate *adu = (AutoDepositUpdate *)obj->findUpdateModule(key_AutoDepositUpdate);
 		if (adu != nullptr) {
 			adu->awardInitialCaptureBonus( this );
-		} else if (RA3AutoDepositUpdate *radu = RA3AutoDepositUpdate::of(obj)) {
-			radu->awardInitialCaptureBonus( this );
+		} else {
+			onObjectCaptured( obj );
 		}
 	}
 
@@ -1744,9 +1598,7 @@ void Player::onUnitCreated( Object *factory, Object *unit )
 	// increment our scorekeeper
 	m_scoreKeeper.addObjectBuilt(unit);
 
-	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts() &&
-	    (factory != nullptr || (TheGameLogic && TheGameLogic->getFrame() >= 1)))
-		RA3Scripts::notifyObjectBuilt(this, unit);
+	onObjectBuilt(unit, factory != nullptr);
 
 	// ai notification callback
 	if( m_ai )
@@ -1840,9 +1692,7 @@ void Player::onStructureConstructionComplete( Object *builder, Object *structure
 		m_scoreKeeper.addMoneySpent(structure->getTemplate()->calcCostToBuild(this));
 	}
 
-	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts() &&
-	    (builder != nullptr || (TheGameLogic && TheGameLogic->getFrame() >= 1)))
-		RA3Scripts::notifyObjectBuilt(this, structure);
+	onObjectBuilt(structure, builder != nullptr);
 
 	structure->friend_adjustPowerForPlayer(TRUE);
 
@@ -1984,94 +1834,11 @@ void Player::countObjectsByThingTemplate(Int numTmplates, const ThingTemplate* c
 	}
 }
 
-//=============================================================================
-/** OpenCNC (rules 4, GD-1): see the header */
-Bool Player::ra3DepHasObjOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEP_HASOBJ_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
-}
+
 
 //=============================================================================
-/** OpenCNC (rules 4, GD-1): see the header */
-Bool Player::ra3DepCounts( const Object *obj )
-{
-	// the bit and the statuses' indices once for each game's tables (Sage::KindOfNames / ObjectStatusNames: the current game's)
-	static const Sage::EnumName *s_kinds = nullptr;
-	static const Sage::EnumName *s_statuses = nullptr;
-	static Int s_activateAfterUnpack = -1, s_unpacking = -1, s_userPoweredDown = -1, s_notInWorld = -1, s_userParalyzed = -1;
-	if (s_kinds != Sage::KindOfNames)
-	{
-		s_kinds = Sage::KindOfNames;
-		s_activateAfterUnpack = RA3GameObjectTemplate::kindOfBit("ACTIVATE_AFTER_UNPACK");
-	}
-	if (s_statuses != Sage::ObjectStatusNames)
-	{
-		s_statuses = Sage::ObjectStatusNames;
-		s_unpacking = RA3WeaponStatuses::statusIndex("UNPACKING");
-		s_userPoweredDown = RA3WeaponStatuses::statusIndex("USER_POWERED_DOWN");
-		s_notInWorld = RA3WeaponStatuses::statusIndex("NOT_IN_WORLD");
-		s_userParalyzed = RA3WeaponStatuses::statusIndex("USER_PARALYZED");
-	}
-	if (obj->isEffectivelyDead())
-		return FALSE;
-	const Bool unpacking = RA3WeaponStatuses::isOn(obj, s_unpacking);
-	if (obj->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION) && !unpacking)
-		return FALSE;
-	if (RA3WeaponStatuses::isOn(obj, s_userPoweredDown))
-		return FALSE;
-	if (unpacking && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(s_activateAfterUnpack))
-		return FALSE;
-	if (RA3WeaponStatuses::isOn(obj, s_notInWorld))
-		return FALSE;
-	if (obj->isDisabledByType(DISABLED_EMP))
-		return FALSE;
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) a frozen one (type 1, 145) not either
-	if (RA3WeaponStatuses::isOn(obj, s_userParalyzed) || obj->isDisabledByType(DISABLED_PARALYZED) ||
-		(obj->isDisabledByType(DISABLED_SUBDUED) && RA3ObjectExtension::freezeTypeOn()))
-		return FALSE;
-	return TRUE;
-}
 
-//=============================================================================
-struct Ra3DepCountArgs
-{
-	Int n;
-	const ThingTemplate* const *things;
-	Int *counts;
-};
 
-static void ra3DepCountOne( Object *obj, void *userData )
-{
-	Ra3DepCountArgs *a = (Ra3DepCountArgs *)userData;
-	Bool tested = FALSE, counts = FALSE;
-	for (Int i = 0; i < a->n; ++i)
-	{
-		if (!a->things[i] || !obj->getTemplate()->isEquivalentTo(a->things[i]))
-			continue;
-		if (!tested)
-		{
-			counts = Player::ra3DepCounts(obj);
-			tested = TRUE;
-		}
-		if (counts)
-			a->counts[i] += 1;
-	}
-}
-
-/** OpenCNC (rules 4, GD-1): see the header */
-void Player::ra3DepCountObjects( Int numTmplates, const ThingTemplate* const * things, Int *counts, Bool oldIgnoreDead, Bool oldIgnoreUnderConstruction ) const
-{
-	if (!ra3DepHasObjOn())
-	{
-		countObjectsByThingTemplate(numTmplates, things, oldIgnoreDead, counts, oldIgnoreUnderConstruction);
-		return;
-	}
-	for (Int i = 0; i < numTmplates; ++i)
-		counts[i] = 0;
-	Ra3DepCountArgs a = { numTmplates, things, counts };
-	iterateObjects(ra3DepCountOne, &a);
-}
 
 //=============================================================================
 Int Player::countBuildings()
@@ -2330,7 +2097,7 @@ void Player::killPlayer()
 		}
 	}
 	if (TheGameLogic->isInSinglePlayerGame()) {
-		if (getPlayerType()==PLAYER_COMPUTER && !(TheGlobalData->m_ra3Only && RA3Scripts::killedForGood())) {
+		if (getPlayerType()==PLAYER_COMPUTER && !staysDead()) {
 			// This is an AI player in a solo mission - leave him alive so he can be used later. jba.
 			m_isPlayerDead = FALSE; // this is so we can later spawn useful units for us.
 			return;
@@ -2649,12 +2416,6 @@ Bool Player::allowedToBuild(const ThingTemplate *tmplate) const
 		return false;
 	}
 
-	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
-	{
-		if (!RA3Scripts::isBuildingAllowedForPlayer(this, tmplate))
-			return false;
-	}
-
 	return true;
 }
 
@@ -2828,20 +2589,6 @@ Bool Player::addSkillPointsForKill(const Object* killer, const Object* victim)
 	// srj sez: per dustin, no experience (et al) for killing things under construction.
 	if (victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return false;
-
-	// OpenCNC (Red Alert 3, R6.7): a kill gives no rank points, it adds to the threat of both sides (what the object cost,
-	// times KillThreatMultiplier for the killer, DeathThreatMultiplier for the loser): the fights make the rank points
-	// come faster
-	if (TheGlobalData->m_ra3Only)
-	{
-		if (m_ra3RedAlertManager)
-		{
-			Player *loser = victim->getControllingPlayer();
-			const Real cost = (Real)victim->getTemplate()->friend_getBuildCost();
-			m_ra3RedAlertManager->onUnitKilled(loser, cost);
-		}
-		return false;
-	}
 
 	Int victimLevel = victim->getVeterancyLevel();
 	Int skillValue = victim->getTemplate()->getSkillPointValue(victimLevel);
@@ -3192,23 +2939,9 @@ namespace
     const ThingTemplate *type;
     NameKeyType linkKey;
     Bool        checkProductionInterface;
-    Bool        checkRA3Construction;	// (XSD fixes package 1, M-01) the construction yards' queues too
   };
 }
 
-// ------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01): the data's MaxSimultaneousOfType (ThingTemplate::
-/// getRA3MaxSimultaneousOfType: the commandos, the superweapons, the Japanese superweapons' cores, 1 each) limits what a
-/// player starts, under rules 4 only (Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_MAXSIMUL_OLD=1: no limit, as
-/// before. STAND-IN until IDA R34-11: each template counts by itself (a core and its building not together); what is in a
-/// factory's queue and in a construction yard's (being built, or built and not yet put down) counts
-static Bool ra3MaxSimultaneousNew()
-{
-	if ( !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAXSIMUL_OLD");
-	return !( old != nullptr && old[0] == '1' );
-}
 
 // ------------------------------------------------------------------------------------------------
 /** Count all the units of a given type that exist or are in any production queues for a player */
@@ -3239,18 +2972,6 @@ static void countExisting( Object *obj, void *userData )
     }
   }
 
-  // OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01) a structure in a construction yard's queue, being built or
-  // built and waiting to be put down, counts as one (RA3ConstructionQueue; STAND-IN until IDA R34-11)
-  if ( typeCountData->checkRA3Construction )
-  {
-    const RA3ConstructionQueue *cq = RA3ConstructionQueue::of( obj );
-    for ( Int i = 0; cq != nullptr && i < cq->queueCount(); ++i )
-    {
-      const ThingTemplate *what = cq->queueWhat( i );
-      if ( what != nullptr && typeCountData->type->isEquivalentTo( what ) )
-        typeCountData->count++;
-    }
-  }
 }
 
 //=============================================================================
@@ -3259,10 +2980,6 @@ Bool Player::canBuildMoreOfType( const ThingTemplate *whatToBuild ) const
 {
   // make sure we're not maxed out for this type of unit.
   UnsignedInt maxSimultaneousOfType = whatToBuild->getMaxSimultaneousOfType();
-  // OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01): the data's own limit (ra3MaxSimultaneousNew)
-  const Bool ra3Max = RA3GameObjectTemplate::of(whatToBuild).getMaxSimultaneousOfType() != 0 && ra3MaxSimultaneousNew();
-  if ( ra3Max )
-    maxSimultaneousOfType = RA3GameObjectTemplate::of(whatToBuild).getMaxSimultaneousOfType();
   if (maxSimultaneousOfType != 0)
   {
 
@@ -3276,13 +2993,25 @@ Bool Player::canBuildMoreOfType( const ThingTemplate *whatToBuild ) const
     // buildings, we'll have to change this ;-)
     // Remember: To ASSUME makes an ASS out of U and ME.
     typeCountData.checkProductionInterface = !whatToBuild->isKindOf( KINDOF_STRUCTURE );
-    typeCountData.checkRA3Construction = ra3Max && whatToBuild->isKindOf( KINDOF_STRUCTURE );	// (XSD fixes package 1, M-01)
 
     iterateObjects( countExisting, &typeCountData );
     if( typeCountData.count >= maxSimultaneousOfType )
       return false;
   }
   return true;
+}
+
+//=============================================================================
+Bool Player::hasPrerequisitesFor(const ThingTemplate *tmplate) const
+{
+	Bool prereqsOK = true;
+	for (Int i = 0; i < tmplate->getPrereqCount(); i++)
+	{
+		const ProductionPrerequisite *pre = tmplate->getNthPrereq(i);
+		if (pre->isSatisfied(this) == false )
+			prereqsOK = false;
+	}
+	return prereqsOK;
 }
 
 //=============================================================================
@@ -3308,23 +3037,7 @@ Bool Player::canBuild(const ThingTemplate *tmplate) const
 
 		// we must satisfy all of the prereqs
 		Bool prereqsOK = true;
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
-		{
-			if (const RA3GameDependency *dep = RA3GameDependency::findForTemplate(tmplate))
-			{
-				if (!dep->evaluateForPlayer(this))
-					prereqsOK = false;
-			}
-		}
-		else
-		{
-			for (Int i = 0; i < tmplate->getPrereqCount(); i++)
-			{
-				const ProductionPrerequisite *pre = tmplate->getNthPrereq(i);
-				if (pre->isSatisfied(this) == false )
-					prereqsOK = false;
-			}
-		}
+		prereqsOK = hasPrerequisitesFor(tmplate);
 
 #if defined(RTS_DEBUG)
 		if (ignoresPrereqs())
@@ -3522,26 +3235,7 @@ void Player::removeUpgrade( const UpgradeTemplate *upgradeTemplate )
 		m_upgradesCompleted.clear( oldMask );
 
 		if( upgrade->getStatus() == UPGRADE_STATUS_COMPLETE )
-		{
 			onUpgradeRemoved();
-			if (RA3WeaponSet::ra3NativeWeaponSlotsOn())
-			{
-				for (PlayerTeamList::iterator it = m_playerTeamPrototypes.begin(); it != m_playerTeamPrototypes.end(); ++it)
-				{
-					for (DLINK_ITERATOR<Team> iter = (*it)->iterate_TeamInstanceList(); !iter.done(); iter.advance())
-					{
-						Team *team = iter.cur();
-						if (!team)
-							continue;
-						for (DLINK_ITERATOR<Object> iterObj = team->iterate_TeamMemberList(); !iterObj.done(); iterObj.advance())
-						{
-							if (Object *obj = iterObj.cur())
-								RA3ObjectExtension::refreshNativeWeaponSet(obj);
-						}
-					}
-				}
-			}
-		}
 
 		deleteInstance(upgrade);
 
@@ -3645,10 +3339,6 @@ void Player::enableRadar()
 //-------------------------------------------------------------------------------------------------
 Bool Player::hasRadar() const
 {
-	// OpenCNC (Red Alert 3, R6.9 (2)): a spy froze it
-	if( m_ra3RadarFrozen > 0 )
-		return FALSE;
-
 	if( m_radarDisabled  && (m_disableProofRadarCount == 0) )
 		return FALSE;// Nope, no matter how many you have, if I say no, you don't have it
 
@@ -3656,93 +3346,12 @@ Bool Player::hasRadar() const
 	return m_radarCount > 0;
 }
 
-//-------------------------------------------------------------------------------------------------
-//------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, result-A package 3 D) GGC_RA3_POWERED_KIND_OLD=1: not (doPowerDisable as before)
-static Bool ra3PoweredKindOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_POWERED_KIND_OLD");
-	return Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
-}
 
-static Bool ra3UnpackLowPowerOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
-}
 
-Real Player::ra3PowerRate() const
-{
-	Real ratio = 1.0f;
-	if( m_energy.hasRA3EnergyDisablers() || TheGameLogic->getFrame() < m_energy.getPowerSabotagedTillFrame() )
-		ratio = 0.0f;
-	else if( m_energy.getConsumption() != 0 )
-	{
-		ratio = INT_TO_REAL( m_energy.getProduction() ) / INT_TO_REAL( m_energy.getConsumption() );
-		if( ratio > 1.0f )
-			ratio = 1.0f;
-	}
-	Real rate = 1.0f - ( 1.0f - ratio ) * TheGlobalData->m_LowEnergyPenaltyModifier;
-	if( rate <= TheGlobalData->m_MinLowEnergyProductionSpeed )
-		rate = TheGlobalData->m_MinLowEnergyProductionSpeed;
-	if( ratio < 1.0f && TheGlobalData->m_MaxLowEnergyProductionSpeed <= rate )
-		rate = TheGlobalData->m_MaxLowEnergyProductionSpeed;
-	if( rate <= 0.0f )
-		return 0.01f;
-	return rate;
-}
 
-/// OpenCNC (rules 4, result-A package 3 D; KO-3 / R41B-8: mc40.c 841E40, E1 + E2) the low-power callback for one object, its player
-/// low on power or not: (1) one its player switched off (Red Alert 3's status 107 USER_POWERED_DOWN; nothing of the data or the
-/// commands sets it) is left alone; (2) POWERED: disabled UNDERPOWERED (7C2E60 = 7AE860(6, FOREVER); Object::setDisabledUntil
-/// lifts it again for status 200) and the object scripts' OnPowerOutage (Lua event 19: the table at 558E00's order, E2), or
-/// enabled (745A50(6)) and OnPowerRestore (20) unless EMP'd; (3) else POWERED_POWERS_ONLY (166: the two airfields) keeps "low"
-/// (the original's object byte +0x300, its reader E0: RA3WeaponStatuses::setRA3PowersOnlyLow, kept only); (4) (Phase 1B-3,
-/// GGC_RA3_UNPACK_LOWPOWER_OLD) ACTIVATE_AFTER_UNPACK (149) recomputes an unpack in progress by the player's power (6F6E80 / 6F6F20 / 83B0C0).
-static void ra3PowerDisable( Object *obj, Bool low )
-{
-	static const Sage::EnumName *s_kinds = nullptr;
-	static Int s_powersOnly = -1;
-	static Int s_activateAfterUnpack = -1;
-	if( s_kinds != Sage::KindOfNames )
-	{
-		s_kinds = Sage::KindOfNames;
-		s_powersOnly = RA3GameObjectTemplate::kindOfBit( "POWERED_POWERS_ONLY" );
-		s_activateAfterUnpack = RA3GameObjectTemplate::kindOfBit( "ACTIVATE_AFTER_UNPACK" );
-	}
-	if( !RA3WeaponStatuses::isOn( obj, "USER_POWERED_DOWN" ) )
-	{
-		if( obj->isKindOf( KINDOF_POWERED ) )
-		{
-			if( low )
-			{
-				obj->setDisabled( DISABLED_UNDERPOWERED );
-				if( TheGlobalData->m_ra3Only )
-					RA3ObjectScripts::powerChanged( obj, FALSE );
-			}
-			else
-			{
-				obj->clearDisabled( DISABLED_UNDERPOWERED );
-				if( TheGlobalData->m_ra3Only && !obj->isDisabledByType( DISABLED_EMP ) )
-					RA3ObjectScripts::powerChanged( obj, TRUE );
-			}
-		}
-		else if( RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( s_powersOnly ) )
-			RA3WeaponStatuses::setRA3PowersOnlyLow( obj, low );
-	}
-	if( ra3UnpackLowPowerOn() && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( s_activateAfterUnpack ) )
-		if( RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of( obj ) )
-			u->ra3RecomputeForPower();
-}
-static void doPowerDisable( Object *obj, void *userData )
+void Player::doPowerDisable( Object *obj, void *userData )
 {
 	Bool disabling = *((Bool*)userData);
-	// OpenCNC (rules 4, result-A package 3 D) as the original's callback (ra3PowerDisable); GGC_RA3_POWERED_KIND_OLD=1: as before
-	if( obj && ra3PoweredKindOn() )
-	{
-		ra3PowerDisable( obj, disabling );
-		return;
-	}
 	if( obj && obj->isKindOf(KINDOF_POWERED) )
 	{
 		if( disabling )
@@ -3752,20 +3361,6 @@ static void doPowerDisable( Object *obj, void *userData )
 	}
 }
 
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-02): the player's template says a power outage leaves the radar on
-/// (PowerOutageTurnsOffRadar false: RA3PowerOutageKeepsRadar, the three factions'), under rules 4 only
-/// (Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_OUTAGE_RADAR_OLD=1: the outage turns it off, as before
-static Bool ra3OutageKeepsRadar( const Player *player )
-{
-	const RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
-	const RA3PlayerTemplate *pt = ptm ? ptm->getPlayerTemplate() : nullptr;
-	if ( pt == nullptr || !pt->isPowerOutageKeepsRadar() || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_OUTAGE_RADAR_OLD");
-	return !( old != nullptr && old[0] == '1' );
-}
 
 //-------------------------------------------------------------------------------------------------
 void Player::onPowerBrownOutChange( Bool brownOut )
@@ -3773,30 +3368,15 @@ void Player::onPowerBrownOutChange( Bool brownOut )
 	// Everything that changes due to Player's power supply goes in here.
 	if( brownOut )
 	{
-		// OpenCNC (XSD fixes package 1, M-02) not when the faction's outage keeps the radar (rules 4)
-		if( !ra3OutageKeepsRadar( this ) )
+		if( powerOutageStopsRadar() )
 			disableRadar();
 	}
 	else
 		enableRadar(); //This doesn't give radar necessarily, it just removes the restriction
 
-	iterateObjects( doPowerDisable, &brownOut );// This function is so cool.
+	iterateObjects( getPowerDisableFunc(), &brownOut );// This function is so cool.
 }
 
-//-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, t47t f9307 / 9639 / 9957 / 10384: 992 / 994 / 996 UNDERPOWERED in one
-/// frame, caller 7C2E6F, E3; r44_result_B LUA-9: 845320(player, low) first calls 841E40 on each object of its group 15, then looks at its
-/// low byte's flip, E1) RA3WeaponStatuses' notify tail (7C4400: not disabled, its player low, no status 200) as 845320(player, 1): the
-/// low-power callback (doPowerDisable: 841E40, ra3PowerDisable) on each of the player's objects; the flip's part (EVA, radar) not: the
-/// player was low already. STAND-IN: the player's object list's order for the group's (E0). Red Alert 3, rules 4 only (else nothing:
-/// Generals' and rules 3's players never call it)
-void Player::ra3PowerDownAll()
-{
-	if( !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
-		return;
-	Bool low = TRUE;
-	iterateObjects( doPowerDisable, &low );
-}
 
 
 
@@ -4519,18 +4099,6 @@ void Player::crc( Xfer *xfer )
 	xfer->xferInt( &m_skillPoints );
 	xfer->xferInt( &m_sciencePurchasePoints );
 
-	// OpenCNC (R8.2): in Red Alert 3 mode its AI's and standalone RA3 player managers' state too
-	if( TheGlobalData->m_ra3Only )
-	{
-		if( m_ai )
-			xfer->xferSnapshot( m_ai );
-		if( m_skirmishAI )
-			xfer->xferSnapshot( m_skirmishAI );
-		if( m_ra3PlayerTechManager )
-			xfer->xferSnapshot( m_ra3PlayerTechManager );
-		if( m_ra3RedAlertManager )
-			xfer->xferSnapshot( m_ra3RedAlertManager );
-	}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -4544,17 +4112,14 @@ void Player::crc( Xfer *xfer )
 	* 6: Store m_unitsShouldHunt, set to true after the script "Tell player to hunt" is called.
 	* 7: added Preorder flag
 	* 8: Save m_disabledSciences & m_hiddenSciences. jba.
-	* 12: OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the store m_ra3Store (written in a Red Alert 3 game of rules 4 only)
+	* 9 and up: a derived player's (getXferVersion, xferExtension)
 	*/
 // ------------------------------------------------------------------------------------------------
 void Player::xfer( Xfer *xfer )
 {
 
-	// version (OpenCNC: in Red Alert 3 mode 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; 11,
-	// R6.9 (4): the red alert; the engine's games stay at 8)
-	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) 12: the player's store, written in a Red Alert 3 game of rules 4 only (a rules 2 / 3
-	// save byte for byte as before: 11); a Red Alert 3 game reads 9 .. 12 back
-	const XferVersion currentVersion = TheGlobalData->m_ra3Only ? 14 : 8;
+	// version
+	const XferVersion currentVersion = getXferVersion();
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -5091,69 +4656,7 @@ void Player::xfer( Xfer *xfer )
 	else
 		m_unitsShouldHunt = FALSE;
 
-	if (version >= 14)
-	{
-		xfer->xferInt(&m_ra3RadarFrozen);
-		xfer->xferBool(&m_ra3ShareResources);
-		xfer->xferInt(&m_ra3HandicapPercent);
-		Bool hasTechMgr = m_ra3PlayerTechManager != nullptr;
-		xfer->xferBool(&hasTechMgr);
-		if (hasTechMgr && m_ra3PlayerTechManager)
-			xfer->xferSnapshot(m_ra3PlayerTechManager);
-		Bool hasRedAlertMgr = m_ra3RedAlertManager != nullptr;
-		xfer->xferBool(&hasRedAlertMgr);
-		if (hasRedAlertMgr && m_ra3RedAlertManager)
-			xfer->xferSnapshot(m_ra3RedAlertManager);
-	}
-	else
-	{
-		if (version >= 9)
-		{
-			Real legacyThreat = 0.0f;
-			Real legacyCarry = 0.0f;
-			ObjectID legacySpellBook = INVALID_ID;
-			xfer->xferReal(&legacyThreat);
-			xfer->xferReal(&legacyCarry);
-			xfer->xferObjectID(&legacySpellBook);
-			if (xfer->getXferMode() == XFER_LOAD)
-			{
-				setRA3Threat(legacyThreat);
-				setRA3SpellBook(legacySpellBook);
-			}
-		}
-		if (version >= 10)
-			xfer->xferInt(&m_ra3RadarFrozen);
-		else
-			m_ra3RadarFrozen = 0;
-		if (version >= 11)
-		{
-			UnsignedInt legacyRedAlertFrame = 0;
-			xfer->xferUnsignedInt(&legacyRedAlertFrame);
-		}
-		if (version >= 12)
-		{
-			UnsignedShort n = 0;
-			xfer->xferUnsignedShort(&n);
-			for (UnsignedShort k = 0; k < n; ++k)
-			{
-				AsciiString name;
-				xfer->xferAsciiString(&name);
-				if (xfer->getXferMode() == XFER_LOAD)
-					ra3StorePush(name);
-			}
-		}
-		if (version >= 13)
-		{
-			xfer->xferBool(&m_ra3ShareResources);
-			xfer->xferInt(&m_ra3HandicapPercent);
-		}
-		else if (xfer->getXferMode() == XFER_LOAD)
-		{
-			m_ra3ShareResources = FALSE;
-			m_ra3HandicapPercent = 0;
-		}
-	}
-
+	xferExtension( xfer, version );
 }
 
 // ------------------------------------------------------------------------------------------------

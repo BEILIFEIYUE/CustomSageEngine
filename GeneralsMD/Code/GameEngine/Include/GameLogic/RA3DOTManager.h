@@ -18,7 +18,7 @@
 
 // ---------------------------------------------------------------------------
 // RA3DOTManager.h -- Standalone 1:1 Red Alert 3 / Uprising Damage-Over-Time
-// manager (retail DOTManager, decoupled from RA3AttributeModifierPool).
+// manager (retail DOTManager, decoupled from SageAttributeModifierPool).
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -44,8 +44,8 @@ public:
 		ObjectID source = INVALID_ID;
 		Int damageType = 0;
 		Int deathType = 0;
+		Int damageFXType = -1;
 		Bool removeIfHealed = FALSE;
-		Real health = 0.0f;
 	};
 
 	RA3DOTManager();
@@ -55,20 +55,26 @@ public:
 	virtual void reset() override;
 	virtual void update() override;
 
+	/// (7AD9F0, 4F7320) the first hit is the caller's, at the impact; these from an interval after it. One for each victim: another
+	/// replaces it only if its next hit's frames times damage are more (4D4EC0)
 	void addDOT(Object *victim, Real damage, UnsignedInt interval, UnsignedInt frames,
-		ObjectID sourceID, Int damageType, Int deathType, Bool removeIfHealed);
+		ObjectID sourceID, Int damageType, Int deathType, Bool removeIfHealed, Int damageFXType = -1);
 	Bool hasDOT(const Object *victim) const;
 	void clearForObject(ObjectID victimID);
-	void tickObject(Object *victim, UnsignedInt now);
+	void onHealed(const Object *victim);	///< (764E20) its health went up: one with RemoveIfHealed is over
 
-	void xferObjectDOTs(Xfer *xfer, ObjectID victimID);
+	void xferObjectDOTs(Xfer *xfer, ObjectID victimID);	///< (loading only: the list the attribute modifier pool's versions 3-5 kept)
+	void xferAll(Xfer *xfer);
 
 	static void addDamageOverTime(Object *victim, Real damage, UnsignedInt interval, UnsignedInt frames,
-		ObjectID sourceID, Int damageType, Int deathType, Bool removeIfHealed);
+		ObjectID sourceID, Int damageType, Int deathType, Bool removeIfHealed, Int damageFXType = -1);
 	static Bool hasDamageOverTime(const Object *victim);
 
 private:
-	std::map<ObjectID, std::vector<Entry> > m_entriesByObject;
+	void put(ObjectID victimID, const Entry &entry);
+	static void hit(Object *victim, const Entry &entry, UnsignedInt now);
+
+	std::map<ObjectID, Entry> m_entriesByObject;
 };
 
 extern RA3DOTManager *TheRA3DOTManager;

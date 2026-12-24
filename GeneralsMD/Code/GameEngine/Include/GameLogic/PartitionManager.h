@@ -977,36 +977,6 @@ protected:
 
 //=====================================
 /**
- * OpenCNC (rules 4, the auto-acquire KindOf package, KQ-3 / R41C-1; IDA round 41 C: 836A80 / 717540, E1; 6FE340 / 6DE760 /
- * 7E51A0, E2) Red Alert 3's rule for what a unit takes by itself (the scans of its target chooser, 836A80, and 8361E0 /
- * 8058D0 / the scripts' find-enemy actions): a target whose template has KindOf 128 NOT_AUTOACQUIRABLE is refused unless it
- * also has 230 AUTO_ACQUIRABLE_BY_AI and the shooter may take it (717540: its StancesBehavior on AGGRESSIVE, its status 143
- * FORCE_ATTACK_MOVING, or a script's ALLOW_AI_AUTOACQUIRE on it, its team or its player: we have none of those scripts,
- * STAND-IN false); any other target is let through, whoever's the shooter is (836A80 does not look at the player's type:
- * 813AE0's human / computer branch is never reached). For a shooter whose template has Red Alert 3's KindOfs (appliesTo) it
- * stands for Generals' PartitionFilterRejectBuildings (AI::findClosestEnemy, AIGuardRetaliateMachine::lookForInnerTarget).
- * GGC_RA3_AUTOACQ_KIND_OLD=1 (or not rules 4): appliesTo false, as before
- */
-class PartitionFilterRA3AutoAcquire : public PartitionFilter
-{
-private:
-	Bool m_on;					///< appliesTo(the shooter)
-	Bool m_shooterMay;			///< 717540's allowance (230 let through)
-	Int m_notAutoBit;			///< 128 and 230 in the current game's KindOf table
-	Int m_byAIBit;
-public:
-	PartitionFilterRA3AutoAcquire(const Object *shooter);
-	Bool on() const { return m_on; }
-	static Bool appliesTo(const Object *shooter);
-protected:
-	virtual Bool allow( Object *other ) override;
-#if defined(RTS_DEBUG)
-	virtual const char* debugGetName() override { return "PartitionFilterRA3AutoAcquire"; }
-#endif
-};
-
-//=====================================
-/**
  * Accept/Reject Insignificant buildings
  * Note: This will allow things that
  */
@@ -1339,6 +1309,23 @@ protected:
 
 	void processPendingUndoShroudRevealQueue(Bool considerTimestamp = TRUE);				///< keep popping and processing until you get to one that is in the future
 	void resetPendingUndoShroudRevealQueue();					///< Just delete everything in the queue without doing anything with them
+
+public:
+
+	static PartitionManager *create();		///< OpenCNC: the current game's
+
+	// OpenCNC: what a game changes; Zero Hour's here
+	/// a filter for what shooter may take as a target by itself, in the place of PartitionFilterRejectBuildings (NEW, the caller's);
+	/// nullptr: that one
+	virtual PartitionFilter *newAutoAcquireFilter( const Object *shooter ) const { return nullptr; }
+	virtual Bool isNearContact( Object *a, Object *b ) const { return FALSE; }	///< their shapes apart, a contact all the same
+	virtual void onNearContact( Object *a, Object *b ) const { }
+	virtual void onContact( Object *a, Object *b ) const { }								///< before the two onCollides
+
+protected:
+	virtual void afterContacts() const { }													///< the frame's contacts are handled
+	virtual Bool isNoBlocker( const Object *obj ) const { return FALSE; }					///< (findPositionAround)
+	virtual Bool mayReach( const Object *obj, const AIUpdateInterface *ai, const Coord3D &pos ) const;	///< (findPositionAround)
 
 public:
 

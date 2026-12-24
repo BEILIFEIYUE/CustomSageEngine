@@ -48,9 +48,4 @@ public:
 	static AIPlayer *createEngineAI( Player *p, Bool skirmish );
 	/// the game's own skirmish AI for a computer player; nullptr: he has none
 	static SkirmishAI *create( Player *p );
-
-	/// whether the players are updated before the pathfinding queue in AI::update (Zero Hour: after it)
-	static Bool playersBeforePathfinding();
-	/// AI::reset: the orders the skirmish AIs still have waiting are dropped
-	static void clearPendingOrders();
 };

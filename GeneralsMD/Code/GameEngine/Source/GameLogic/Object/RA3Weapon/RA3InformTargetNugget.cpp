@@ -30,9 +30,9 @@
 #include "Common/SageObjectImport.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3AIData.h"
@@ -71,7 +71,7 @@ void RA3InformTargetNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 static Bool ra3InformTargetExactOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFORM_TARGET_EXACT_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 void RA3InformTargetNugget::onWeaponFired(const RA3WeaponTemplate *w, const Object *source, Object *victim, const Coord3D *pos, const WeaponBonus &bonus) const
@@ -108,11 +108,11 @@ void RA3InformTargetNugget::onWeaponFired(const RA3WeaponTemplate *w, const Obje
 	if (exact)
 	{
 		radius = m_radius;
-		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(source))
+		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(source))
 		{
-			radius *= pool->multiplier(RA3AttributeModifierPool::AREA_OF_EFFECT);
+			radius *= pool->multiplier(SageAttributeModifierPool::AREA_OF_EFFECT);
 			if (w->getDamageDealtAtSelfPosition())
-				radius *= pool->multiplier(RA3AttributeModifierPool::RANGE) * SageUnitAISettings::get().garrisonedRange(source);
+				radius *= pool->multiplier(SageAttributeModifierPool::RANGE) * SageUnitAISettings::get().garrisonedRange(source);
 		}
 		if (radius <= 1.0e-4f)
 			return;

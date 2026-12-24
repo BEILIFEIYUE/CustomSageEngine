@@ -67,7 +67,6 @@
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "Common/BitFlagsIO.h"
-#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -727,7 +726,7 @@ void ModelConditionInfo::validateWeaponBarrelInfo() const
 
 	setFPMode();
 
-	for (int wslot = 0; wslot < RA3_WEAPONSLOT_COUNT; ++wslot)
+	for (int wslot = 0; wslot < MAX_DRAWN_WEAPONSLOTS; ++wslot)
 	{
 		m_weaponBarrelInfoVec[wslot].clear();
 		m_hasRecoilBonesOrMuzzleFlashes[wslot] = false;
@@ -994,7 +993,7 @@ void ModelConditionInfo::clear()
 		m_turrets[i].clear();
 	}
 	m_hideShowVec.clear();
-	for (i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+	for (i = 0; i < MAX_DRAWN_WEAPONSLOTS; ++i)
 	{
 		m_weaponFireFXBoneName[i].clear();
 		m_weaponRecoilBoneName[i].clear();
@@ -1208,7 +1207,7 @@ void W3DModelDrawModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "AnimationsRequirePower",	INI::parseBool, nullptr, offsetof(W3DModelDrawModuleData, m_animationsRequirePower) },
 		{ "ParticlesAttachedToAnimatedBones",	INI::parseBool, nullptr, offsetof(W3DModelDrawModuleData, m_particlesAttachedToAnimatedBones) },
 		{ "MinLODRequired",		INI::parseStaticGameLODLevel,	nullptr,	offsetof(W3DModelDrawModuleData, m_minLODRequired) },
-		{ "ProjectileBoneFeedbackEnabledSlots", INI::parseBitString32, TheRA3WeaponSlotTypeNames, offsetof(W3DModelDrawModuleData, m_projectileBoneFeedbackEnabledSlots) },
+		{ "ProjectileBoneFeedbackEnabledSlots", INI::parseBitString32, TheWeaponSlotTypeNames, offsetof(W3DModelDrawModuleData, m_projectileBoneFeedbackEnabledSlots) },
 		{ "DefaultConditionState", W3DModelDrawModuleData::parseConditionState, (void*)PARSE_DEFAULT, 0 },
 		{ "ConditionState", W3DModelDrawModuleData::parseConditionState, (void*)PARSE_NORMAL, 0 },
 		{ "AliasConditionState", W3DModelDrawModuleData::parseConditionState, (void*)PARSE_ALIAS, 0 },
@@ -1339,7 +1338,7 @@ static void parseWeaponBoneName(INI* ini, void *instance, void * store, const vo
 	ModelConditionInfo* self = (ModelConditionInfo*)instance;
 	AsciiString* arr = (AsciiString*)store;
 
-	WeaponSlotType wslot = (WeaponSlotType)INI::scanIndexList(ini->getNextToken(), TheRA3WeaponSlotTypeNames);
+	WeaponSlotType wslot = (WeaponSlotType)INI::scanIndexList(ini->getNextToken(), TheWeaponSlotTypeNames);
 	arr[wslot] = ini->getNextAsciiString();
 	arr[wslot].toLower();
 	if (arr[wslot].isNone())
@@ -1658,7 +1657,7 @@ void W3DModelDrawModuleData::parseConditionState(INI* ini, void *instance, void 
 	}
 
 	info.m_validStuff &= ~ModelConditionInfo::HAS_PROJECTILE_BONES;
-	for (int wslot = 0; wslot < RA3_WEAPONSLOT_COUNT; ++wslot)
+	for (int wslot = 0; wslot < MAX_DRAWN_WEAPONSLOTS; ++wslot)
 	{
 		if (info.m_weaponProjectileLaunchBoneName[wslot].isNotEmpty())
 		{
@@ -1737,7 +1736,7 @@ W3DModelDraw::W3DModelDraw(Thing *thing, const ModuleData* moduleData) : DrawMod
 	m_whichAnimInCurState = -1;
 	m_nextState = nullptr;
 	m_nextStateAnimLoopDuration = NO_NEXT_DURATION;
-	for (i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+	for (i = 0; i < MAX_DRAWN_WEAPONSLOTS; ++i)
 	{
 		m_weaponRecoilInfoVec[i].clear();
 	}
@@ -2504,7 +2503,7 @@ void W3DModelDraw::handleClientRecoil()
 	const W3DModelDrawModuleData* d = getW3DModelDrawModuleData();
 
 	// do recoil, if any
-	for (int wslot = 0; wslot < RA3_WEAPONSLOT_COUNT; ++wslot)
+	for (int wslot = 0; wslot < MAX_DRAWN_WEAPONSLOTS; ++wslot)
 	{
 		if (!m_curState->m_hasRecoilBonesOrMuzzleFlashes[wslot])
 			continue;
@@ -2868,7 +2867,7 @@ void W3DModelDraw::hideAllMuzzleFlashes(const ModelConditionInfo* state, RenderO
 		return;
 	}
 
-	for (int wslot = 0; wslot < RA3_WEAPONSLOT_COUNT; ++wslot)
+	for (int wslot = 0; wslot < MAX_DRAWN_WEAPONSLOTS; ++wslot)
 	{
 		if (!state->m_hasRecoilBonesOrMuzzleFlashes[wslot])
 			continue;
@@ -3875,14 +3874,14 @@ void W3DModelDraw::rebuildWeaponRecoilInfo(const ModelConditionInfo* state)
 
 	if (state == nullptr)
 	{
-		for (wslot = 0; wslot < RA3_WEAPONSLOT_COUNT; ++wslot)
+		for (wslot = 0; wslot < MAX_DRAWN_WEAPONSLOTS; ++wslot)
 		{
 			m_weaponRecoilInfoVec[wslot].clear();
 		}
 	}
 	else
 	{
-		for (wslot = 0; wslot < RA3_WEAPONSLOT_COUNT; ++wslot)
+		for (wslot = 0; wslot < MAX_DRAWN_WEAPONSLOTS; ++wslot)
 		{
 			Int ncount = state->m_weaponBarrelInfoVec[wslot].size();
 			if (m_weaponRecoilInfoVec[wslot].size() != ncount)
@@ -4039,7 +4038,7 @@ void W3DModelDraw::xfer( Xfer *xfer )
 	// weapon recoil info vectors
 	UnsignedByte recoilInfoCount;
 	WeaponRecoilInfo weaponRecoilInfo;
-	for( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
+	for( Int i = 0; i < MAX_DRAWN_WEAPONSLOTS; ++i )
 	{
 
 		// count of data here
@@ -4303,7 +4302,7 @@ void W3DModelDrawModuleData::xfer( Xfer *x )
 			}
 			Int i=0;
 			// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM) the two INI turrets (Turret / AltTurret) as before: MAX_TURRETS' third (TURRET_3,
-			// a Red Alert 3 slot turret's) has no bone here; its CRC (crc() = this xfer) and its save as the HEAD's
+			// a slot turret's) has no bone here; its CRC (crc() = this xfer) and its save as the HEAD's
 			for (; i<TURRET_3; ++i)
 			{
 				x->xferInt(&(info->m_turrets[i].m_turretAngleBone));

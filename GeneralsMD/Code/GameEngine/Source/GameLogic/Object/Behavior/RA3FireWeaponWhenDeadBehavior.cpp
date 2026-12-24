@@ -23,11 +23,12 @@
 #include "Common/INI.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
 #include "Common/Thing.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3FireWeaponWhenDeadBehavior.h"
@@ -46,7 +47,7 @@ namespace
 Bool ra3DeathWeaponChanceOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATHWEAPON_CHANCE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 }
 
@@ -119,8 +120,8 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 
 	if (RA3ObjectExtension::completedUpgrades(obj).testForAny(conflicting))
 		return;
-	if (obj->getControllingPlayer() && obj->getControllingPlayer()->getRA3PlayerTechManager() &&
-	    obj->getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask().testForAny(conflicting))
+	if (obj->getControllingPlayer() && RA3Player::techManagerOf(obj->getControllingPlayer()) &&
+	    RA3Player::techManagerOf(obj->getControllingPlayer())->getCompletedUpgradeMask().testForAny(conflicting))
 		return;
 
 	if (!d->m_deathWeapon)
@@ -175,7 +176,7 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 	}
 
 	Coord3D groundPos;
-	if (d->m_fireAtGround && TheTerrainLogic && Pathfinder::ra3Rules4Game() &&
+	if (d->m_fireAtGround && TheTerrainLogic && RA3Pathfinder::ra3Rules4Game() &&
 	    !(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 	{
 		groundPos = *at;

@@ -80,12 +80,6 @@ class TunnelTracker;
 class Upgrade;
 class UpgradeTemplate;
 class SpecialPowerModule;
-class RA3PlayerTech;
-class RA3PlayerTechManager;
-class RA3RedAlertManager;
-class RA3SpecialPowerTemplate;
-class RA3UpgradeTemplate;
-enum RA3UpgradeStatusType CPP_11(: Int);
 
 struct BattlePlanBonusesData;
 class BattlePlanBonuses;
@@ -217,12 +211,14 @@ public:
 
 	Player( Int playerIndex );
 	virtual ~Player();
+	static Player *create( Int playerIndex );							///< the current game's kind of player
+	virtual Bool hasExtendedPlayer() const { return FALSE; }			///< an RA3Player
 
-	void update();			///< player update opportunity
+	virtual void update();			///< player update opportunity
 
 	void newMap();			///< player after map loaded opportunity
 
-	void init(const PlayerTemplate* pt);
+	virtual void init(const PlayerTemplate* pt);
 	void initFromDict(const Dict* d);
 	void setDefaultTeam();
 
@@ -249,6 +245,12 @@ public:
 	const Energy *getEnergy() const { return &m_energy; }
 
 	// adds a power bonus to this player because of energy upgrade at his power plants
+	/// a stealthed and undetected object this player's units may see all the same
+	virtual Bool seesStealthed( const Object *obj ) const { return FALSE; }
+
+	/// what of an income goes to this player (Money::deposit)
+	virtual UnsignedInt scaleIncome( UnsignedInt amount ) { return amount; }
+
 	void addPowerBonus(Object *obj) { m_energy.addPowerBonus(obj); }
 	void removePowerBonus(Object *obj) { m_energy.removePowerBonus(obj); }
 
@@ -268,7 +270,7 @@ public:
 
 	/// a convenience function to test the ThingTemplate against the players canBuild flags
 	/// called by canBuild
-	Bool allowedToBuild(const ThingTemplate *tmplate) const;
+	virtual Bool allowedToBuild(const ThingTemplate *tmplate) const;
 
 	/// true if we have the prereqs for this item
 	Bool canBuild(const ThingTemplate *tmplate) const;
@@ -277,7 +279,7 @@ public:
 	Bool canAffordBuild( const ThingTemplate *whatToBuild ) const;
 
   // Check MaxSimultaneousOfType
-  Bool canBuildMoreOfType( const ThingTemplate *whatToBuild ) const;
+  virtual Bool canBuildMoreOfType( const ThingTemplate *whatToBuild ) const;
 
 	/// Difficulty level for this player.
 	GameDifficulty getPlayerDifficulty() const;
@@ -331,7 +333,7 @@ public:
 	Upgrade *findUpgrade( const UpgradeTemplate *upgradeTemplate );
 
 	void onUpgradeCompleted( const UpgradeTemplate *upgradeTemplate );				///< An upgrade just finished, do things like tell all objects to recheck UpgradeModules
-	void onUpgradeRemoved(){}					///< An upgrade just got removed, this doesn't do anything now.
+	virtual void onUpgradeRemoved(){}					///< An upgrade just got removed, this doesn't do anything now.
 
 #if defined(RTS_DEBUG)
 	/// Prereq disabling cheat key
@@ -356,9 +358,6 @@ public:
 	///< Power just changed at all.  Didn't make two functions so you can't forget to undo something you didin one of them.
 	///< @todo Can't do edge trigger until after demo; make things check for power on creation
 	void onPowerBrownOutChange( Bool brownOut );
-	/// OpenCNC (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, E3; 845320 -> 841E40, E1) a Tesla coil's notify tail powers the player's
-	/// objects down again (the low-power callback on each); Red Alert 3, rules 4 only (else nothing)
-	void ra3PowerDownAll();
 
 
 	///< one of my command centers just fired a special power, let us reset timers for all command centers.
@@ -373,7 +372,7 @@ public:
 	void removeRadar( Bool disableProof );///< One less thing produces radar
 	void disableRadar();	///< No matter how many radar producers I have, I do not have radar
 	void enableRadar();	///< remove the restriction imposed by disableRadar
-	Bool hasRadar() const;///< A positive number of radar producers, plus my radar is not disabled
+	virtual Bool hasRadar() const;///< A positive number of radar producers, plus my radar is not disabled
 	Bool okToPlayRadarEdgeSound();///< just like it "sounds"
 	//Battle plans effect the players abilities... so may as well add it here. Also
 	//it's possible for multiple strategy centers to have the same plan, so we need
@@ -488,20 +487,6 @@ public:
 		the player's list-of-objects only once.
 	*/
 	void countObjectsByThingTemplate(Int numTmplates, const ThingTemplate* const * things, Bool ignoreDead, Int *counts, Bool ignoreUnderConstruction = TRUE ) const;
-	/**
-	    OpenCNC (rules 4, GD-1; IDA 4D7D70 -> 83B740, E2; the user 11-28 20:23 from the original) GameDependency's "does the player
-	    have it" (RequiredObject: the objects' prerequisites, the upgrades' and the abilities' RA3RequiredObjects): each template's
-	    count on its own (83B740 is asked once for each), of the player's objects equivalent to it (7E43F0: isEquivalentTo) that
-	    count (ra3DepCounts). GGC_RA3_DEP_HASOBJ_OLD=1 (or not rules 4: ra3DepHasObjOn): countObjectsByThingTemplate with
-	    oldIgnoreDead / oldIgnoreUnderConstruction, as before
-	*/
-	void ra3DepCountObjects( Int numTmplates, const ThingTemplate* const * things, Int *counts, Bool oldIgnoreDead, Bool oldIgnoreUnderConstruction ) const;
-	static Bool ra3DepHasObjOn();
-	/// (GD-1) 83B740's tests: not about to die (+0x471 bit 0), not under construction (UNDER_CONSTRUCTION 2: ours without Red
-	/// Alert 3's UNPACKING; ours marks a building unpacking where it was put down under construction too), not powered down by
-	/// its player (107, the context's byte 0: every caller's), not unpacking with KindOf ACTIVATE_AFTER_UNPACK (162 / 149), not
-	/// out of the world (55), not disabled by EMP (+0x26C bit 2, E0), not USER_PARALYZED (145; ours the PARALYZED disable too)
-	static Bool ra3DepCounts( const Object *obj );
 
 	/**
 		simply returns the number of buildings owned by this player
@@ -697,7 +682,7 @@ public:
 	Bool isLogicalRetaliationModeEnabled() const { return m_logicalRetaliationModeEnabled; }
 	void setLogicalRetaliationModeEnabled( Bool set ) { m_logicalRetaliationModeEnabled = set; }
 
-private:
+protected:
 
 	/** give the science. doesn't check prereqs, nor charge to purchase points...
 	 just grants it! so be careful! NOTE that this is private to Player,
@@ -724,53 +709,12 @@ public:
 	Bool addSkillPoints(Int delta);
 
 	/// returns TRUE if the player gained/lost levels as a result.
-	Bool addSkillPointsForKill(const Object* killer, const Object* victim);
+	virtual Bool addSkillPointsForKill(const Object* killer, const Object* victim);
 
 	void addSciencePurchasePoints(Int delta);
 
 	void setSkillPointsModifier(Real expMod) { m_skillPointsModifier = expMod; }
 	Real getSkillPointsModifier() const { return m_skillPointsModifier; }
-
-	/// Standalone Red Alert 3 / Uprising PlayerTechManager & RedAlertManager
-	RA3PlayerTechManager *getRA3PlayerTechManager() { return m_ra3PlayerTechManager; }
-	const RA3PlayerTechManager *getRA3PlayerTechManager() const { return m_ra3PlayerTechManager; }
-	RA3RedAlertManager *getRA3RedAlertManager() { return m_ra3RedAlertManager; }
-	const RA3RedAlertManager *getRA3RedAlertManager() const { return m_ra3RedAlertManager; }
-
-	Bool hasRA3Tech(const RA3PlayerTech *tech) const;
-	Bool hasRA3UpgradeComplete(const RA3UpgradeTemplate *upgradeTemplate) const;
-	Bool hasRA3UpgradeInProduction(const RA3UpgradeTemplate *upgradeTemplate) const;
-	void addRA3Upgrade(const RA3UpgradeTemplate *upgradeTemplate, RA3UpgradeStatusType status);
-	void removeRA3Upgrade(const RA3UpgradeTemplate *upgradeTemplate);
-
-	Real getRA3Threat() const;
-	Int getRA3ThreatLevel() const;
-	void addRA3Threat(Real amount);
-	void setRA3Threat(Real threat);
-	ObjectID getRA3SpellBook() const;
-	/// OpenCNC (Red Alert 3, R6.9 (2)): a spy's radar freeze on him (counted: while any lasts he has no radar)
-	void freezeRA3Radar(Bool on) { m_ra3RadarFrozen += on ? 1 : (m_ra3RadarFrozen > 0 ? -1 : 0); }
-	void setRA3SpellBook(ObjectID id);
-	Real getRA3ThreatModifier(Int attribute) const;
-	void activateRA3RedAlert();
-	Bool isRA3RedAlert() const;
-	void ra3StorePush(const AsciiString &name);
-	UnsignedInt ra3StoreCount() const;
-	AsciiString ra3StorePop();
-	Real getRA3RedAlertModifier(Int attribute) const;
-	Real getRA3ProductionCostScale() const;
-	Real getRA3ProductionBonus(Int which) const;
-	/// OpenCNC (Red Alert 3, R8.2): what the ore his miners bring is multiplied by (a skirmish AI's ResourceMultiplierCheat;
-	/// 1 otherwise). Not saved: his AI sets it again (RA3AIPlayer)
-	Real getRA3IncomeMultiplier() const { return m_ra3IncomeMultiplier; }
-	void setRA3IncomeMultiplier(Real m) { m_ra3IncomeMultiplier = m; }
-	/// OpenCNC (rules 4, E83 / Phase 1B-3; 83B0C0, E1 + E2) the player's low-power build/unpack speed rate
-	Real ra3PowerRate() const;
-	/// OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings 0x841590, SkirmishSettings 0x7DF870 / 0x79DCC0, E1 + E2)
-	Bool isRA3ShareResources() const { return m_ra3ShareResources; }
-	void setRA3ShareResources(Bool on) { m_ra3ShareResources = on; }
-	Int getRA3HandicapPercent() const { return m_ra3HandicapPercent; }
-	void setRA3HandicapPercent(Int pct) { m_ra3HandicapPercent = pct; }
 
 	/// reset the sciences to just the intrinsic ones from the playertemplate, if any.
 	void resetSciences();
@@ -804,7 +748,20 @@ protected:
 
 	void deleteUpgradeList();															///< delete all our upgrades
 
-private:
+	// what a game's own player does differently
+	virtual AIPlayer *createAI( Bool skirmish );											///< the engine's AI of a computer player
+	virtual SkirmishAI *createSkirmishAI() { return nullptr; }						///< the game's own skirmish AI beside it; nullptr: none
+	virtual Bool hasPrerequisitesFor( const ThingTemplate *tmplate ) const;			///< canBuild's prerequisites
+	virtual Bool powerOutageStopsRadar() const { return TRUE; }
+	virtual ObjectIterateFunc getPowerDisableFunc() const { return doPowerDisable; }	///< a brown out's change, for each object
+	static void doPowerDisable( Object *obj, void *userData );
+	virtual Bool staysDead() const { return FALSE; }									///< a mission's computer player, once killed
+	virtual void onObjectCaptured( Object *obj ) { }									///< it joined one of our teams (no AutoDepositUpdate)
+	virtual void onObjectBuilt( Object *obj, Bool byProducer ) { }						///< a unit or structure is ready
+	virtual XferVersion getXferVersion() const { return 8; }
+	virtual void xferExtension( Xfer *xfer, XferVersion version ) { }					///< after the rest, versions 9 and up
+
+protected:
 
 	const PlayerTemplate*				m_playerTemplate;			///< Pointer back to the Player Template
 
@@ -863,13 +820,6 @@ private:
 	Bool									m_observer;
 	Bool									m_isPreorder;
 	Real									m_skillPointsModifier;	///< Multiplied by skill points before they are applied
-	RA3PlayerTechManager *m_ra3PlayerTechManager;	///< Standalone RA3 / Uprising PlayerTechManager (nullptr in ZH)
-	RA3RedAlertManager *m_ra3RedAlertManager;	///< Standalone RA3 / Uprising RedAlertManager (nullptr in ZH)
-	Int										m_ra3RadarFrozen;				///< (SAVE) OpenCNC (Red Alert 3, R6.9): freezeRA3Radar
-	Real									m_ra3IncomeMultiplier;	///< OpenCNC (Red Alert 3, R8.2): getRA3IncomeMultiplier
-	Bool									m_ra3ShareResources = FALSE;	///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x841590)
-	Int										m_ra3HandicapPercent = 0;		///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x7DF870 / 0x79DCC0)
-
 	Bool									m_listInScoreScreen;	///< should this player be listed in the score screen or not.
 	Bool									m_unitsShouldHunt;
 

@@ -22,11 +22,12 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Xfer.h"
-#include "GameClient/Eva.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3Eva.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
@@ -99,7 +100,7 @@ void RA3InfiltratorContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "InfiltratorFilter", parseInfFilter, nullptr, offsetof(RA3InfiltratorContainModuleData, m_infiltratorFilter) },
 		{ "InfiltrateBlocked", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3InfiltratorContainModuleData, m_infiltrateBlocked) },
-		{ "InfiltrateFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3InfiltratorContainModuleData, m_infiltrateFX) },
+		{ "InfiltrateFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3InfiltratorContainModuleData, m_infiltrateFX) },
 		{ "InfiltrateEva", parseInfEva, nullptr, 0 },
 		{ "Infiltrate", INI::parseIndexList, InfiltrateEffectNames, offsetof(RA3InfiltratorContainModuleData, m_effect) },
 		{ "InfiltrateDuration", parseInfDuration, nullptr, 0 },
@@ -123,7 +124,7 @@ RA3InfiltratorContain::~RA3InfiltratorContain() {}
 
 Bool RA3InfiltratorContain::ra3InfiltrateContainExactOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -208,14 +209,14 @@ Bool RA3InfiltratorContain::infiltrate( Object *spy, Bool playSharedFeedback )
 	m_blockedUntil = now + d->m_infiltrateBlocked;
 	if (playSharedFeedback)
 	{
-		RA3FXList::doFXObj(d->m_infiltrateFX, us);
+		SageFXList::doFXObj(d->m_infiltrateFX, us);
 		if (TheEva && TheGlobalData->m_ra3Only)
 		{
 			Player *local = rts::getObservedOrLocalPlayer();
 			if (local == thief)
-				TheEva->playRA3(d->m_evaInfiltrating);
+				RA3Eva::get()->playRA3(d->m_evaInfiltrating);
 			else if (local == victim)
-				TheEva->playRA3(d->m_evaInfiltrated);
+				RA3Eva::get()->playRA3(d->m_evaInfiltrated);
 		}
 	}
 	if (RA3WeaponStatuses::engineStatuses())
@@ -254,7 +255,7 @@ Bool RA3InfiltratorContain::applySingleEffect( Object *spy, Bool &spyFlungKilled
 	switch (d->m_effect)
 	{
 		case RA3InfiltratorContainModuleData::RADAR_FREEZE:
-			victim->freezeRA3Radar(TRUE);
+			RA3Player::of(victim)->freezeRA3Radar(TRUE);
 			m_lasting.push_back(l);
 			break;
 		case RA3InfiltratorContainModuleData::DISABLE:
@@ -389,7 +390,7 @@ void RA3InfiltratorContain::endInfiltration( size_t i )
 	m_lasting.erase(m_lasting.begin() + i);
 	if (d->m_effect == RA3InfiltratorContainModuleData::RADAR_FREEZE)
 		if (Player *victim = ThePlayerList->getNthPlayer(l.victim))
-			victim->freezeRA3Radar(FALSE);
+			RA3Player::of(victim)->freezeRA3Radar(FALSE);
 	for (ObjectID id : l.spied)
 		if (Object *o = TheGameLogic->findObjectByID(id))
 			o->setVisionSpied(FALSE, l.spy);

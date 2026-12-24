@@ -47,7 +47,7 @@
 #include "GameClient/Eva.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -283,7 +283,7 @@ void addShape(GeometryType type, Real major, Real minor, const Coord3D &at, Real
 /// classification and the object overlap test keep the Shapes
 Bool placeShapeOn()
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PLACESHAPE_OLD");
 	return !(v && v[0] == '1');
@@ -659,9 +659,9 @@ void cells20(Int i, Int j, Real tx, Cells &out)
 /// 1), the cell's bit 0x40000 (never set in our cells: R31-1), its type 0 / 3 / 9 without land, 1 without water, 7 without
 /// deep water, 2 always; the other types go on to the objects' part (ours: the object overlap test, STAND-IN). A cell off the
 /// pathfinder's cells: not looked at
-Bool cell20Refuses(const Pathfinder *pf, Int X, Int Y, UnsignedInt buildOn, Bool plane)
+Bool cell20Refuses(const RA3Pathfinder *pf, Int X, Int Y, UnsignedInt buildOn, Bool plane)
 {
-	const Pathfinder::RA3Cell *c = pf->ra3Cell(X, Y);
+	const RA3Pathfinder::RA3Cell *c = pf->ra3Cell(X, Y);
 	if (!c)
 		return FALSE;
 	if (plane && TheTerrainLogic->isNoBuildCell((Real)(20 * X), (Real)(20 * Y)))
@@ -689,7 +689,7 @@ Bool cell20Refuses(const Pathfinder *pf, Int X, Int Y, UnsignedInt buildOn, Bool
 /// at without the pathfinder's cells (4DD250's gate: TheAI's pathfinder with its map made)
 Bool terrain30(Int i, Int j, Real tx, UnsignedInt buildOn, Bool plane, Int *X, Int *Y)
 {
-	const Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+	const RA3Pathfinder *pf = RA3Pathfinder::get();
 	if (!pf || !pf->ra3Spot20Cells())
 		return FALSE;
 	Cells c20;
@@ -711,20 +711,20 @@ Bool terrain30(Int i, Int j, Real tx, UnsignedInt buildOn, Bool plane, Int *X, I
 Bool takesCells(const Object *o)
 {
 	const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(o, "NOT_IN_WORLD"))
 		return FALSE;
 	// (rules 4, E88 11-29, R41C-4; 79ECB0, E1) a dead one of KEEP_CLASSIFIED_WHEN_DEAD (129) too, until it is deleted
 	if (!((!o->isEffectivelyDead() || RA3BuildabilityGrid::keepsClassifiedWhenDead(o)) && o->isKindOf(KINDOF_STRUCTURE) &&
 	      !o->isKindOf(KINDOF_CLEARED_BY_BUILD)))
 		return FALSE;
-	if (Pathfinder::ra3WaterStructObstacleOn() && TheTerrainLogic != nullptr)
+	if (RA3Pathfinder::ra3WaterStructObstacleOn() && TheTerrainLogic != nullptr)
 	{
 		const Coord3D *pos = o->getPosition();
 		Real waterZ = 0.0f, terrainZ = 0.0f;
 		if (pos != nullptr && TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ, &terrainZ))
 		{
-			const Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+			const RA3Pathfinder *pf = RA3Pathfinder::get();
 			const Real wadeDepth = pf ? pf->ra3WadeWaterDepth() : 0.0f;
 			const Real deepDepth = pf ? pf->ra3DeepWaterDepth() : 35.0f;
 			const ThingTemplate *t = o->getTemplate();
@@ -1022,7 +1022,7 @@ void RA3BuildabilityGrid::snapToGrid(Coord3D &pos, Real &angle)
 /// OpenCNC (Allied Playtest-17 #2, GGC_RA3_FOOTPRINT_EXIT_GRID_OLD: 0x004D9430 / 0x004F6940 / 0x004F6490 / 0x004E0720, E1 + E2)
 Bool RA3BuildabilityGrid::footprintExitGridOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_EXIT_GRID_OLD");
 	return !(v && v[0] == '1');
@@ -1077,7 +1077,7 @@ static Bool ra3ExitBoxOf(const ThingTemplate *what, const Coord3D &pos, Real ang
 const Object *RA3BuildabilityGrid::restrictedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
 {
 	const bool zoneOld = GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD")[0] == '1';
-	if (zoneOld || !what || !Pathfinder::ra3Rules4Game() || RA3BuildGrid::oldRule() || !ThePartitionManager)
+	if (zoneOld || !what || !RA3Pathfinder::ra3Rules4Game() || RA3BuildGrid::oldRule() || !ThePartitionManager)
 		return nullptr;
 	const Real tx = RA3BuildGrid::translation();
 	RA3BuildGrid::Cells mine, theirs;
@@ -1092,7 +1092,7 @@ const Object *RA3BuildabilityGrid::restrictedBy(const ThingTemplate *what, const
 		if (o->isEffectivelyDead())
 			continue;
 		const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(o, "NOT_IN_WORLD"))
 			continue;
 		theirs.clear();
@@ -1130,7 +1130,7 @@ const Object *RA3BuildabilityGrid::restrictedBy(const ThingTemplate *what, const
 const Object *RA3BuildabilityGrid::restrictedCellAt(const Coord3D &pos)
 {
 	const bool zoneOld = GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD")[0] == '1';
-	if (zoneOld || !Pathfinder::ra3Rules4Game() || RA3BuildGrid::oldRule() || !ThePartitionManager)
+	if (zoneOld || !RA3Pathfinder::ra3Rules4Game() || RA3BuildGrid::oldRule() || !ThePartitionManager)
 		return nullptr;
 	const Real tx = RA3BuildGrid::translation();
 	Real qx, qy;
@@ -1145,7 +1145,7 @@ const Object *RA3BuildabilityGrid::restrictedCellAt(const Coord3D &pos)
 		if (o->isEffectivelyDead())
 			continue;
 		const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(o, "NOT_IN_WORLD"))
 			continue;
 		theirs.clear();
@@ -1190,14 +1190,14 @@ Bool switchOld(const char *v)
 /// GGC_RA3_ORE_BLOCKED_OLD=1: not, as before)
 Bool oreBlockedOn()
 {
-	return Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_ORE_BLOCKED_OLD"));
+	return RA3Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_ORE_BLOCKED_OLD"));
 }
 
 /// (R40C-17) the structures' footprint cells keep the next building out (rules 4, the grid rule; GGC_RA3_FOOTPRINT_BLOCK_OLD=1:
 /// not, as before)
 Bool footprintBlockOn()
 {
-	return Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_BLOCK_OLD"));
+	return RA3Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_BLOCK_OLD"));
 }
 
 /// (R40C-3) the 30 -> 20 step reads the map's buildability plane (GGC_RA3_BUILD_PLANE_OLD=1: not)
@@ -1212,7 +1212,7 @@ Bool planeOn()
 
 Bool RA3BuildabilityGrid::cell20On()
 {
-	return Pathfinder::ra3Rules4Game() && gridGroundRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_BUILD_CELL20_OLD"));
+	return RA3Pathfinder::ra3Rules4Game() && gridGroundRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_BUILD_CELL20_OLD"));
 }
 
 void RA3BuildabilityGrid::footprintCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
@@ -1384,7 +1384,7 @@ Int RA3BuildabilityGrid::terrainCells(const ThingTemplate *what, const Coord3D &
 
 Bool RA3BuildabilityGrid::keepsClassifiedWhenDead(const Object *obj)
 {
-	return obj != nullptr && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(129) && Pathfinder::ra3Rules4Game() &&
+	return obj != nullptr && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(129) && RA3Pathfinder::ra3Rules4Game() &&
 	       !switchOld(GGC_LOGIC_ENV("GGC_RA3_KEEP_CLASSIFIED_OLD"));
 }
 
@@ -1544,10 +1544,10 @@ Bool RA3BuildabilityGrid::clearOfObjects(const ThingTemplate *what, const Coord3
 	for (Object *them = iter->first(); them; them = iter->next())
 	{
 		const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(them, "NOT_IN_WORLD"))
 			continue;
-		if ((yardOld && them == builder) || TheBuildAssistant->ra3IsRemovableForConstruction(them) || them->isKindOf(KINDOF_MINE) ||
+		if ((yardOld && them == builder) || TheBuildAssistant->isRemovableForConstruction(them) || them->isKindOf(KINDOF_MINE) ||
 		    them->isKindOf(KINDOF_INERT))
 			continue;
 		const Relationship rel = builder ? builder->getRelationship(them) : NEUTRAL;

@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 
 #include "GameClient/RA3FXList/RA3AttachedModelFXNugget.h"
 #include "GameClient/RA3FXList/RA3CameraShakerVolumeFXNugget.h"
@@ -56,7 +56,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-RA3FXListStore *TheRA3FXListStore = nullptr;
+SageFXListStore *TheSageFXListStore = nullptr;
 
 namespace
 {
@@ -174,14 +174,14 @@ std::unique_ptr<RA3FXNugget> createPolymorphicFXNugget(const Sage::Asset &a, uin
 
 void onMapAssetsUnloading(const std::unordered_set<const Sage::Asset *> &going)
 {
-	if (TheRA3FXListStore)
-		TheRA3FXListStore->forgetUnloadedAssets(going);
+	if (TheSageFXListStore)
+		TheSageFXListStore->forgetUnloadedAssets(going);
 }
 const bool s_registeredUnloadHook = (RA3Render::whenMapAssetsGo(&onMapAssetsUnloading), true);
 
 } // namespace
 
-void RA3FXList::initFromAsset(const Sage::Asset &a)
+void SageFXList::initFromAsset(const Sage::Asset &a)
 {
 	m_asset = &a;
 	m_instanceId = a.instanceId;
@@ -217,7 +217,7 @@ void RA3FXList::initFromAsset(const Sage::Asset &a)
 	}
 }
 
-void RA3FXList::playAtXform(const RA3Render::Xform &where, int depth, const float *target,
+void SageFXList::playAtXform(const RA3Render::Xform &where, int depth, const float *target,
                             const Object *primary, const Object *secondaryObj) const
 {
 	if (!m_asset || depth > 4)
@@ -249,9 +249,9 @@ void RA3FXList::playAtXform(const RA3Render::Xform &where, int depth, const floa
 	}
 
 	const double nowClock = RA3FXParticleSystemManager::instance().getClock();
-	if (m_cullTrackingSec > 0.0f && TheRA3FXListStore)
+	if (m_cullTrackingSec > 0.0f && TheSageFXListStore)
 	{
-		if (!TheRA3FXListStore->checkAndRecordCullTracking(m_instanceId, m_cullTrackingSec, m_cullTrackingMin, m_cullTrackingMax, nowClock))
+		if (!TheSageFXListStore->checkAndRecordCullTracking(m_instanceId, m_cullTrackingSec, m_cullTrackingMin, m_cullTrackingMax, nowClock))
 			return;
 	}
 
@@ -278,7 +278,7 @@ void RA3FXList::playAtXform(const RA3Render::Xform &where, int depth, const floa
 	}
 }
 
-void RA3FXList::doFXPosInstance(const Coord3D *primary, const Matrix3D *primaryMtx,
+void SageFXList::doFXPosInstance(const Coord3D *primary, const Matrix3D *primaryMtx,
                                 Real /*primarySpeed*/, const Coord3D *secondary,
                                 Real /*overrideRadius*/) const
 {
@@ -295,7 +295,7 @@ void RA3FXList::doFXPosInstance(const Coord3D *primary, const Matrix3D *primaryM
 	playAtXform(where, 0, secondary ? at : nullptr, nullptr, nullptr);
 }
 
-void RA3FXList::doFXObjInstance(const Object *primary, const Object *secondary) const
+void SageFXList::doFXObjInstance(const Object *primary, const Object *secondary) const
 {
 	if (!primary)
 		return;
@@ -315,29 +315,29 @@ void RA3FXList::doFXObjInstance(const Object *primary, const Object *secondary) 
 }
 
 // ---------------------------------------------------------------------------
-// RA3FXListStore
+// SageFXListStore
 // ---------------------------------------------------------------------------
 
-RA3FXListStore::RA3FXListStore() = default;
+SageFXListStore::SageFXListStore() = default;
 
-RA3FXListStore::~RA3FXListStore()
+SageFXListStore::~SageFXListStore()
 {
 	clear();
 }
 
-void RA3FXListStore::reset()
+void SageFXListStore::reset()
 {
 	resetClientVisuals();
 }
 
-void RA3FXListStore::clear()
+void SageFXListStore::clear()
 {
 	resetClientVisuals();
 	m_byLowerName.clear();
 	m_byAsset.clear();
 }
 
-std::string RA3FXListStore::normalizeKey(const char *s)
+std::string SageFXListStore::normalizeKey(const char *s)
 {
 	if (!s || !*s)
 		return std::string();
@@ -347,15 +347,15 @@ std::string RA3FXListStore::normalizeKey(const char *s)
 	return out;
 }
 
-const RA3FXList *RA3FXListStore::getOrBuildFromAsset(const Sage::Asset &a)
+const SageFXList *SageFXListStore::getOrBuildFromAsset(const Sage::Asset &a)
 {
 	auto it = m_byAsset.find(&a);
 	if (it != m_byAsset.end())
 		return it->second.get();
 
-	std::unique_ptr<RA3FXList> fx(new RA3FXList());
+	std::unique_ptr<SageFXList> fx(new SageFXList());
 	fx->initFromAsset(a);
-	const RA3FXList *ptr = fx.get();
+	const SageFXList *ptr = fx.get();
 	m_byAsset[&a] = std::move(fx);
 	if (!ptr->getName().empty())
 	{
@@ -366,7 +366,7 @@ const RA3FXList *RA3FXListStore::getOrBuildFromAsset(const Sage::Asset &a)
 	return ptr;
 }
 
-void RA3FXListStore::loadFromAssetManager(SageAssetManager *mgr)
+void SageFXListStore::loadFromAssetManager(SageAssetManager *mgr)
 {
 	if (!mgr)
 		return;
@@ -379,7 +379,7 @@ void RA3FXListStore::loadFromAssetManager(SageAssetManager *mgr)
 		const Sage::Asset *a = mgr->find(listed->typeId, listed->instanceId);
 		if (!a || !a->data)
 			continue;
-		const RA3FXList *fx = getOrBuildFromAsset(*a);
+		const SageFXList *fx = getOrBuildFromAsset(*a);
 		if (fx && !fx->getName().empty() && !pfx.empty())
 		{
 			const std::string tagged = pfx + "FX_" + fx->getName();
@@ -388,16 +388,16 @@ void RA3FXListStore::loadFromAssetManager(SageAssetManager *mgr)
 	}
 }
 
-void RA3FXListStore::bindAlias(const char *aliasName, uint32_t fxListId)
+void SageFXListStore::bindAlias(const char *aliasName, uint32_t fxListId)
 {
 	if (!aliasName || !*aliasName || !fxListId)
 		return;
 	Sage::ScopedGame sg(Sage::isDualRauEngineName(aliasName) ? Sage::Game::Uprising : Sage::currentGame());
-	if (const RA3FXList *fx = findFXListById(fxListId))
+	if (const SageFXList *fx = findFXListById(fxListId))
 		m_byLowerName[normalizeKey(aliasName)] = fx;
 }
 
-const RA3FXList *RA3FXListStore::findFXListById(uint32_t instanceId)
+const SageFXList *SageFXListStore::findFXListById(uint32_t instanceId)
 {
 	if (!instanceId)
 		return nullptr;
@@ -406,7 +406,7 @@ const RA3FXList *RA3FXListStore::findFXListById(uint32_t instanceId)
 	return nullptr;
 }
 
-const RA3FXList *RA3FXListStore::findFXList(const char *name)
+const SageFXList *SageFXListStore::findFXList(const char *name)
 {
 	if (!name || !*name || _stricmp(name, "None") == 0)
 		return nullptr;
@@ -441,7 +441,7 @@ const RA3FXList *RA3FXListStore::findFXList(const char *name)
 		bare += 4;
 		if (_strnicmp(bare, "FX_", 3) == 0)
 		{
-			if (const RA3FXList *found = findFXListById(Sage::instanceHash(bare)))
+			if (const SageFXList *found = findFXListById(Sage::instanceHash(bare)))
 			{
 				m_byLowerName[key] = found;
 				return found;
@@ -454,7 +454,7 @@ const RA3FXList *RA3FXListStore::findFXList(const char *name)
 		bare += 3;
 		if (_strnicmp(bare, "FX_", 3) == 0)
 		{
-			if (const RA3FXList *found = findFXListById(Sage::instanceHash(bare)))
+			if (const SageFXList *found = findFXListById(Sage::instanceHash(bare)))
 			{
 				m_byLowerName[key] = found;
 				return found;
@@ -462,7 +462,7 @@ const RA3FXList *RA3FXListStore::findFXList(const char *name)
 			bare += 3;
 		}
 	}
-	if (const RA3FXList *found = findFXListById(Sage::instanceHash(bare)))
+	if (const SageFXList *found = findFXListById(Sage::instanceHash(bare)))
 	{
 		m_byLowerName[key] = found;
 		return found;
@@ -470,22 +470,22 @@ const RA3FXList *RA3FXListStore::findFXList(const char *name)
 	return nullptr;
 }
 
-void RA3FXListStore::parseRA3FXList(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+void SageFXListStore::parseRA3FXList(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
 {
 	const char *token = ini->getNextToken();
-	if (!TheRA3FXListStore)
-		TheRA3FXListStore = new RA3FXListStore();
-	*(const RA3FXList **)store = TheRA3FXListStore->findFXList(token);
+	if (!TheSageFXListStore)
+		TheSageFXListStore = new SageFXListStore();
+	*(const SageFXList **)store = TheSageFXListStore->findFXList(token);
 }
 
-void RA3FXListStore::playFXListById(uint32_t fxListId, const Coord3D *pos, const Matrix3D *mtx,
+void SageFXListStore::playFXListById(uint32_t fxListId, const Coord3D *pos, const Matrix3D *mtx,
                                     const Object *primary, const Coord3D *target, const Object *secondaryObj)
 {
 	if (!pos || !fxListId)
 		return;
-	if (!TheRA3FXListStore)
-		TheRA3FXListStore = new RA3FXListStore();
-	const RA3FXList *fx = TheRA3FXListStore->findFXListById(fxListId);
+	if (!TheSageFXListStore)
+		TheSageFXListStore = new SageFXListStore();
+	const SageFXList *fx = TheSageFXListStore->findFXListById(fxListId);
 	if (!fx)
 		return;
 
@@ -500,23 +500,23 @@ void RA3FXListStore::playFXListById(uint32_t fxListId, const Coord3D *pos, const
 	fx->playAtXform(where, 0, target ? at : nullptr, primary, secondaryObj);
 }
 
-void RA3FXListStore::playFXListAtXform(uint32_t fxListId, const RA3Render::Xform &where, int depth,
+void SageFXListStore::playFXListAtXform(uint32_t fxListId, const RA3Render::Xform &where, int depth,
                                        const float *target, const Object *primary, const Object *secondaryObj)
 {
 	if (!fxListId)
 		return;
-	if (!TheRA3FXListStore)
-		TheRA3FXListStore = new RA3FXListStore();
-	if (const RA3FXList *fx = TheRA3FXListStore->findFXListById(fxListId))
+	if (!TheSageFXListStore)
+		TheSageFXListStore = new SageFXListStore();
+	if (const SageFXList *fx = TheSageFXListStore->findFXListById(fxListId))
 		fx->playAtXform(where, depth, target, primary, secondaryObj);
 }
 
-void RA3FXListStore::getParticleDebugStats(RA3ParticleDebugStats &out, Bool resetCounters)
+void SageFXListStore::getParticleDebugStats(RA3ParticleDebugStats &out, Bool resetCounters)
 {
 	RA3FXParticleSystemManager::instance().fillDebugStats(out, resetCounters != FALSE);
 }
 
-bool RA3FXListStore::checkAndRecordCullTracking(uint32_t instanceId, float windowSec, int cullMin, int cullMax, double nowSec)
+bool SageFXListStore::checkAndRecordCullTracking(uint32_t instanceId, float windowSec, int cullMin, int cullMax, double nowSec)
 {
 	std::deque<double> &hist = m_cullTimes[instanceId];
 	while (!hist.empty() && nowSec - hist.front() > (double)windowSec)
@@ -534,7 +534,7 @@ bool RA3FXListStore::checkAndRecordCullTracking(uint32_t instanceId, float windo
 	return true;
 }
 
-void RA3FXListStore::addAttachedModel(DrawableID drawableId, const RA3Render::Model *model,
+void SageFXListStore::addAttachedModel(DrawableID drawableId, const RA3Render::Model *model,
                                       const float localPos[3], const float localQuat[4],
                                       const RA3Render::Xform &worldWhere, double expireClock, unsigned teamRGB)
 {
@@ -558,7 +558,7 @@ void RA3FXListStore::addAttachedModel(DrawableID drawableId, const RA3Render::Mo
 	m_attachedModels.push_back(am);
 }
 
-void RA3FXListStore::addClientBeam(const float start[3], const float end[3], double startClock, double expireClock,
+void SageFXListStore::addClientBeam(const float start[3], const float end[3], double startClock, double expireClock,
                                    float width, const float color[4], const Sage::Asset *texture)
 {
 	if (m_fxBeams.size() >= 128)
@@ -574,7 +574,7 @@ void RA3FXListStore::addClientBeam(const float start[3], const float end[3], dou
 	m_fxBeams.push_back(bm);
 }
 
-void RA3FXListStore::renderClientVisuals(const RA3Render::View &view, double clockSec)
+void SageFXListStore::renderClientVisuals(const RA3Render::View &view, double clockSec)
 {
 	{
 		size_t keepM = 0;
@@ -707,14 +707,14 @@ void RA3FXListStore::renderClientVisuals(const RA3Render::View &view, double clo
 	}
 }
 
-void RA3FXListStore::resetClientVisuals()
+void SageFXListStore::resetClientVisuals()
 {
 	m_cullTimes.clear();
 	m_attachedModels.clear();
 	m_fxBeams.clear();
 }
 
-void RA3FXListStore::forgetUnloadedAssets(const std::unordered_set<const Sage::Asset *> &going)
+void SageFXListStore::forgetUnloadedAssets(const std::unordered_set<const Sage::Asset *> &going)
 {
 	resetClientVisuals();
 	if (going.empty())

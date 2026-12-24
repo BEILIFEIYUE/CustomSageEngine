@@ -70,7 +70,7 @@ protected:
 	UnsignedInt m_closed:1;												///< place for marking this cell as on the closed list
 
 	UnsignedInt m_lineStamp;	///< OpenCNC (R9.5): PathfindCell::isLineChecked
-	Int m_ra3Progress;			///< OpenCNC (aiwalls step 1): PathfindCell::getRA3Progress
+	Int m_routeProgress;			///< OpenCNC (aiwalls step 1): PathfindCell::getRouteProgress
 
 #if RETAIL_COMPATIBLE_PATHFINDING
 	// OpenCNC (R9.5): the block of the open list's index holding this cell (PathfindCell.cpp, PathfindOpenIndex); it

@@ -29,7 +29,7 @@
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
@@ -60,7 +60,7 @@ void RA3FireOnObjectsNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 static Bool ra3FireOnVictimObjOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREON_VICTIM_OBJ_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
 void RA3FireOnObjectsNugget::executeOnImpact(const RA3WeaponHitContext &hit) const

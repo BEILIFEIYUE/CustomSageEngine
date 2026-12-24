@@ -1,0 +1,89 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: RA3Path.h
+// Desc: Red Alert 3's path: its cursor, its raw chain under the curve, ring 2's state
+
+#pragma once
+
+#include "GameLogic/Pathfinder/Path.h"
+
+//-------------------------------------------------------------------------------------------------
+class RA3Path : public Path
+{
+public:
+	RA3Path();
+
+	/// (every path of a Red Alert 3 game is one: Path::create)
+	static RA3Path *of( Path *path ) { return static_cast<RA3Path *>( path ); }
+	static const RA3Path *of( const Path *path ) { return static_cast<const RA3Path *>( path ); }
+
+	/// OpenCNC (rules 4, the four-switch package B; r32 B R32-06, E1 + E2) Red Alert 3's cursor on the path (+0x24 the node,
+	/// +0x28 its t), moved on by 69D770 only (each move step: AIUpdateInterface::ra3PathStepped); a new path: none (the head),
+	/// t 0. Not saved (as the path's other rules-4 state: a loaded game's cursor is the head)
+	PathNode *ra3CursorNode() { return m_ra3Cursor != nullptr ? m_ra3Cursor : m_path; }
+	Real ra3CursorT() const { return m_ra3CursorT; }
+	void ra3ResetCursor() { m_ra3Cursor = m_path; m_ra3CursorT = 0.0f; }
+	/// 691A70: the point R on along the optimized chain from the cursor (no special nodes here: STAND-IN, as the mover's)
+	void ra3Lookahead( Real R, Coord3D &out );
+	/// 69D770 without its tail (the 600 rule / ring 2: the caller's): the cursor to P's segment, from the cursor on only
+	/// (a tie: the later segment); opt: along the optimized chain (else the nodes)
+	Bool ra3UpdateCursor( const Coord3D &P, Bool opt );
+	/// 698960's 68C720: from P to the cursor's next optimized node, then along the optimized chain, each piece max + min / 4
+	Real ra3LenFromCursor( const Coord3D &P );
+	/// (B; r32 B section 6, E1 + E3) the seed cursor: the original's path +0x44 (6AD3A0's copy of the raw chain, made before
+	/// the curve; its next and nextOpt linear) and its cursor. Ours: this path's raw chain (getNext: the curve is the mover's
+	/// own), a new path's from its head. 6B4830 before an extend: 69D770 with the unit's position, speed 0, on that chain
+	/// from the seed cursor (ra3UpdateSeedCursor); the seeds from the node it gives (an extend that finds none keeps it)
+	/// (P-D PF-04) the raw chain: the +0x44 copy once the curve went into the path (ra3TakeCurve), else the path's own
+	PathNode *ra3SeedCursorNode() { return m_ra3SeedCursor != nullptr ? m_ra3SeedCursor : ( m_ra3Raw != nullptr && m_ra3Raw->m_path != nullptr ? m_ra3Raw->m_path : m_path ); }
+	Bool ra3UpdateSeedCursor( const Coord3D &P );
+	/// (B, 6B1F50 / 695BE0) path +0x1E: ring 2 found no more to do (no more pushes); where its last window ended
+	Bool ra3Ring2Done() const { return m_ra3Ring2Done; }
+	void ra3SetRing2Done() { m_ra3Ring2Done = TRUE; }
+	PathNode *ra3Ring2From() const { return m_ra3Ring2From; }
+	void ra3SetRing2From( PathNode *n ) { m_ra3Ring2From = n; }
+	/// OpenCNC (rules 4, P-D PF-04; RA3Pathfinder::ra3Ring2CurveOn, GGC_RA3_RING2_CURVE_OLD) 6AD3A0 (goal20.c) builds the curve in
+	/// the path itself: the nodes before it become the +0x40 / +0x44 copy (698B70 along +0; here the nodes themselves, their
+	/// links kept: the seed cursor's and the seeds' raw chain), the path's chain the curve's points (698A40 / 6967B0: +0 and
+	/// +8 linear, +28 = canOpt), the cursor the head, ring 2's state anew. out: the nodes made, in order. Again on a curved
+	/// path: its curve replaced, the copy kept
+	void ra3TakeCurve( const Coord3D *pos, const Int *layer, const unsigned char *canOpt, Int count, PathNode **out );
+	Bool ra3Curved() const { return m_ra3Curved; }
+	/// (P-D PF-04) bumped when the chain or its cursor changes in place (ring 2, 6B1F50): the mover takes them again
+	UnsignedInt ra3Serial() const { return m_ra3Serial; }
+	void ra3NoteChanged() { ++m_ra3Serial; }
+	/// (P-D PF-04) the cursor put on a node of the path (the mover's: one cursor, AIUpdateInterface::ra3PathStepped)
+	void ra3SetCursor( PathNode *n, Real t ) { m_ra3Cursor = n; m_ra3CursorT = t; }
+
+protected:
+	virtual XferVersion getXferVersion( Bool load ) const override;
+	virtual void xferExtension( Xfer *xfer, XferVersion version ) override;
+
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3Path, "RA3Path" );
+
+	PathNode*								m_ra3Cursor;					///< OpenCNC (B) +0x24 (nullptr: the head)
+	Real										m_ra3CursorT;					///< +0x28
+	Bool										m_ra3Ring2Done;				///< +0x1E
+	PathNode*								m_ra3Ring2From;
+	PathNode*								m_ra3SeedCursor;			///< (B) the raw chain's cursor (nullptr: the head)
+	Real										m_ra3SeedT;
+	RA3Path*								m_ra3Raw;					///< (P-D PF-04) the +0x40 / +0x44 copy, owned (nullptr: none: the path is its own)
+	Bool										m_ra3Curved;				///< (P-D PF-04) its chain is the curve (saved: version 2)
+	UnsignedInt							m_ra3Serial;				///< (P-D PF-04) ra3NoteChanged
+};

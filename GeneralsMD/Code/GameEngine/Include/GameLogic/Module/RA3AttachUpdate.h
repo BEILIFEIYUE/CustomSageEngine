@@ -112,7 +112,7 @@
 
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -148,8 +148,8 @@ public:
 	std::vector<AsciiString> m_forbiddenParentStatus;
 	std::vector<AsciiString> m_ignoreForbiddenParentStatus;
 	UnsignedInt m_flags = STICK_TO_PARENT;
-	const RA3FXList *m_attachFX = nullptr;
-	const RA3FXList *m_detachFX = nullptr;
+	const SageFXList *m_attachFX = nullptr;
+	const SageFXList *m_detachFX = nullptr;
 	// (R6.6 (3)) finding its parents itself
 	std::vector<AsciiString> m_parentStatusAttached;
 	std::vector<AsciiString> m_parentStatusToPrefer;

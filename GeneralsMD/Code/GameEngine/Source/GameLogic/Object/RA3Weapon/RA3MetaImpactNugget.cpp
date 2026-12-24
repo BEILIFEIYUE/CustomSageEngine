@@ -32,12 +32,12 @@
 #include "Common/SageTokenized.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Object.h"
@@ -59,35 +59,35 @@ using namespace RA3WeaponVictims;
 static Bool ra3ShockKindsOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_KINDS_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 static Bool ra3ShockSourceOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_SOURCE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 static Bool ra3ShockResistOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_RESIST_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 static Bool ra3ShockFaceOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_FACE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 /// (rules 4, E154 12-05, the package 10 B4: NUG-11 / R44C-14; 7BEF50) GGC_RA3_SHOCK_ARC_OLD=1: the arc about the shooter's facing, as before
 static Bool ra3ShockArcOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_ARC_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 /// OpenCNC (rules 4, E244 12-13, the third cycle's group 2 no. 19 SHOCK_CENTRE: R50T-2) GGC_RA3_SHOCK_CENTRE_OLD=1: a MetaImpact fired straight
 /// takes its victims about where it hit, as before
 static Bool ra3ShockCentreOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_CENTRE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 /// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SHOCK_QUERY: R51-68) under SHOCK_CENTRE's new way, GGC_RA3_SHOCK_QUERY_OLD=1: the
 /// victims about the shooter alone, as SHOCK_CENTRE before
@@ -383,7 +383,7 @@ void RA3MetaImpactNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 				return;
 			}
 			Real fold = 0.0f;
-			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(victim))
+			if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(victim))
 				if (pool->fold(RA3_RESIST_KNOCKBACK, fold))
 				{
 					ra3Resist = fold;
@@ -430,7 +430,7 @@ void RA3MetaImpactNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			(victim->getContainedBy() != nullptr && ra3ShockResistanceOf(victim->getContainedBy()) >= 100.0f)))
 			return;
 		const char *shockThreshOld = GGC_LOGIC_ENV("GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(shockThreshOld != nullptr && shockThreshOld[0] == '1') &&
 		    (ra3ShockResistanceOf(victim) > m_amount ||
 		     (victim->getContainedBy() != nullptr && ra3ShockResistanceOf(victim->getContainedBy()) > m_amount)))

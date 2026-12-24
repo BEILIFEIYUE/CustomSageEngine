@@ -40,7 +40,7 @@
 #include "GameClient/Eva.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -95,7 +95,7 @@ RA3WallPiece::~RA3WallPiece()
 
 Bool RA3WallPiece::wallBuilderConnectOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_WALL_BUILDER_CONNECT_OLD");
 	return !(v && v[0] == '1');
@@ -204,7 +204,7 @@ void ra3SnapWallCorner(const ThingTemplate *t, Coord3D &pos, Real angle)
 	Real a = g.getMajorRadius() * scale;
 	Real b = (g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius()) * scale;
 	const char *specSnapOld = GGC_LOGIC_ENV("GGC_RA3_SPECTRUM_SNAP_OLD");
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(specSnapOld && specSnapOld[0] == '1'))
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(specSnapOld && specSnapOld[0] == '1'))
 	{
 		if (const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g))
 		{

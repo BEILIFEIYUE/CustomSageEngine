@@ -69,19 +69,12 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
-#include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, the auto-acquire KindOf package)
-#include "GameLogic/RA3Scripts.h"
-#include "Common/LogicSwitch.h"	// (rules 4, the auto-acquire KindOf package) GGC_LOGIC_ENV
-#include "Common/SageEnums.h"	// (rules 4, the auto-acquire KindOf package) the current game's tables
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
-#include "GameLogic/RA3PushGame.h"	// (OpenCNC, IDA round 28 A 6.6: RA3Push::contactBound)
-#include "GameLogic/Module/RA3MovementSpecialPower.h"	// (OpenCNC, rules 4, E258 12-14, RAM_COLLIDE_FIRE: a ram's contacts)
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/GhostObject.h"
@@ -89,8 +82,6 @@
 #include "GameClient/Line2D.h"
 #include "GameClient/ControlBar.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
-#include "GameLogic/RA3Object/RA3GeometryInfo.h"
-#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #ifdef RTS_DEBUG
 //#include "GameClient/InGameUI.h"	// for debugHints
@@ -964,7 +955,6 @@ PartitionManager *ThePartitionManager = nullptr;  ///< the object manager single
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 
 class PartitionContactListNode : public MemoryPoolObject
 {
@@ -1042,7 +1032,6 @@ public:
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 
 #ifdef FASTER_GCO
 // nothing
@@ -1106,7 +1095,6 @@ try_again:
 }
 #endif
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
@@ -1202,7 +1190,6 @@ void CellAndObjectIntersection::removeAllCoverage()
 	m_module = nullptr;
 }
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
@@ -1519,7 +1506,6 @@ void PartitionCell::loadPostProcess()
 
 }
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
@@ -1996,24 +1982,23 @@ void PartitionData::addPossibleCollisions(PartitionContactList *ctList)
 }
 
 //-----------------------------------------------------------------------------
-/* OpenCNC (Red Alert 3, R11.5 (5); IDA round 5, 4.4.2a, 4.4.3: the original's 0x9881D0): two geometries meet when any of
+/* OpenCNC (GeometryExtension's shapes): two geometries meet when any of
 	the shapes of one meets any of the other's, each where it is (its offset turning with its object). aboveOnly: the
 	height test of geomCollidesWithGeom (from the position up), else that of collidesWith (its extent above and below) */
-static Bool ra3ShapesCollide(const Coord3D *posA, const GeometryInfo &geomA, Real angleA, const Coord3D *posB,
+static Bool shapesCollide(const Coord3D *posA, const GeometryInfo &geomA, Real angleA, const Coord3D *posB,
 	const GeometryInfo &geomB, Real angleB, CollideLocAndNormal *cinfo, Bool aboveOnly)
 {
-	const size_t na = RA3GeometryInfo::shapesOf(geomA) ? RA3GeometryInfo::shapesOf(geomA)->size() : 1;
-	const size_t nb = RA3GeometryInfo::shapesOf(geomB) ? RA3GeometryInfo::shapesOf(geomB)->size() : 1;
+	const Int na = geomA.getShapeCount(), nb = geomB.getShapeCount();
 	GeometryInfo ga = geomA, gb = geomB;
 	Coord3D pa = *posA, pb = *posB;
-	for (size_t i = 0; i < na; ++i)
+	for (Int i = 0; i < na; ++i)
 	{
-		if (RA3GeometryInfo::shapesOf(geomA))
-			RA3GeometryInfo::placeShape(geomA, i, *posA, angleA, ga, pa);
-		for (size_t j = 0; j < nb; ++j)
+		if (geomA.getShapes())
+			geomA.placeShape(i, *posA, angleA, ga, pa);
+		for (Int j = 0; j < nb; ++j)
 		{
-			if (RA3GeometryInfo::shapesOf(geomB))
-				RA3GeometryInfo::placeShape(geomB, j, *posB, angleB, gb, pb);
+			if (geomB.getShapes())
+				geomB.placeShape(j, *posB, angleB, gb, pb);
 			CollideInfo a(&pa, ga, angleA);
 			CollideInfo b(&pb, gb, angleB);
 			Bool heights;
@@ -2042,9 +2027,9 @@ Bool PartitionData::collidesWith(const PartitionData *that, CollideLocAndNormal 
 	if( thisObj->isKindOf( KINDOF_NO_COLLIDE )  ||  thatObj->isKindOf( KINDOF_NO_COLLIDE ) )
 		return FALSE; // A collision extent of zero size is still a point and can collide, but we don't always want to.
 
-	// OpenCNC (Red Alert 3, R11.5 (5)): with all their shapes
-	if (RA3GeometryInfo::shapesOf(thisObj->getGeometryInfo()) || RA3GeometryInfo::shapesOf(thatObj->getGeometryInfo()))
-		return ra3ShapesCollide(thisObj->getPosition(), thisObj->getGeometryInfo(), thisObj->getOrientation(),
+	// OpenCNC (GeometryExtension): with all their shapes
+	if (thisObj->getGeometryInfo().getShapes() || thatObj->getGeometryInfo().getShapes())
+		return shapesCollide(thisObj->getPosition(), thisObj->getGeometryInfo(), thisObj->getOrientation(),
 		                        thatObj->getPosition(), thatObj->getGeometryInfo(), thatObj->getOrientation(), cinfo, FALSE);
 
 	CollideInfo thisInfo(thisObj->getPosition(), thisObj->getGeometryInfo(), thisObj->getOrientation());
@@ -2083,11 +2068,11 @@ Bool PartitionManager::geomCollidesWithGeom(const Coord3D* pos1,
 		const GeometryInfo& geom2,
 		Real angle2) const
 {
-	// OpenCNC (Red Alert 3, R11.5 (5)): with all their shapes
-	if (RA3GeometryInfo::shapesOf(geom1) || RA3GeometryInfo::shapesOf(geom2))
+	// OpenCNC (GeometryExtension): with all their shapes
+	if (geom1.getShapes() || geom2.getShapes())
 	{
 		CollideLocAndNormal cloc;
-		return ra3ShapesCollide(pos1, geom1, angle1, pos2, geom2, angle2, &cloc, TRUE);
+		return shapesCollide(pos1, geom1, angle1, pos2, geom2, angle2, &cloc, TRUE);
 	}
 	CollideInfo thisInfo(pos1, geom1, angle1);
 	CollideInfo thatInfo(pos2, geom2, angle2);
@@ -2465,7 +2450,6 @@ inline UnsignedInt hash2ints(Int a, Int b)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 void PartitionContactList::addToContactList( PartitionData *obj, PartitionData *other )
@@ -2597,36 +2581,13 @@ void PartitionContactList::processContactList()
 		CollideLocAndNormal cinfo;
 		if (!cd->m_obj->friend_collidesWith(cd->m_other, &cinfo))
 		{
-			// OpenCNC (rules 4; IDA round 28 A 6.6, e4_r28): Red Alert 3's contact manager reports the pair from farther off
-			// (RA3Push::contactBound: the shapes swept along their steps); their shapes apart, only their physics' onCollide
-			// (the push's response, RA3Push::onCollide), each way. GGC_RA3_CONTACT_BOUND_OLD=1: not
-			Object *ra = cd->m_obj->getObject(), *rb = cd->m_other->getObject();
-			if (ra != nullptr && rb != nullptr && !ra->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS )
-				&& !rb->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) && RA3Push::contactBound( ra, rb ))
+			Object *a = cd->m_obj->getObject(), *b = cd->m_other->getObject();
+			if (a != nullptr && b != nullptr && !a->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS )
+				&& !b->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) && ThePartitionManager->isNearContact( a, b ))
 			{
 				cd->m_obj = nullptr;
 				cd->m_other = nullptr;
-				Coord3D loc = *ra->getPosition(), nrm = *rb->getPosition();
-				loc.x = (loc.x + nrm.x) * 0.5f;
-				loc.y = (loc.y + nrm.y) * 0.5f;
-				loc.z = (loc.z + nrm.z) * 0.5f;
-				nrm.x -= ra->getPosition()->x;
-				nrm.y -= ra->getPosition()->y;
-				nrm.z = 0.0f;
-				const Real len = (Real)sqrt( (double)(nrm.x * nrm.x + nrm.y * nrm.y) );
-				if (len > 0.0f)
-				{
-					nrm.x /= len;
-					nrm.y /= len;
-				}
-				// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE: R51-68, 7C8940 the MovementSpecialPower's collide interface, E2) a ram's
-				// contact, each way (nothing unless a ram is armed: RA3MovementAbilityUpdate::ra3OnContact)
-				RA3MovementSpecialPower::ra3OnContact( ra, rb );
-				RA3MovementSpecialPower::ra3OnContact( rb, ra );
-				ra->getPhysics()->onCollide( rb, &loc, &nrm );
-				flipCoord3D( &nrm );
-				if (!ra->isDestroyed() && !rb->isDestroyed() && rb->getPhysics() != nullptr)
-					rb->getPhysics()->onCollide( ra, &loc, &nrm );
+				ThePartitionManager->onNearContact( a, b );
 			}
 			continue;
 		}
@@ -2647,9 +2608,7 @@ void PartitionContactList::processContactList()
 		cd->m_obj = nullptr;
 		cd->m_other = nullptr;
 
-		// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE) a ram's contact, each way (nothing unless a ram is armed)
-		RA3MovementSpecialPower::ra3OnContact( obj, other );
-		RA3MovementSpecialPower::ra3OnContact( other, obj );
+		ThePartitionManager->onContact( obj, other );
 		obj->onCollide(other, &cinfo.loc, &cinfo.normal);
 		flipCoord3D(&cinfo.normal);
 
@@ -2681,7 +2640,6 @@ void PartitionContactList::processContactList()
 	}
 }
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
@@ -2910,9 +2868,7 @@ void PartitionManager::update()
 		if (perfContactsStart != 0)
 			PerfStats::addSub(PerfStats::SUB_CONTACTS, perfCollideStart - perfContactsStart);
 		ctList.processContactList();
-		// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_CONTACT_PAIR; R52A-7, D0_result 3-B) the armed rams' own pairs the
-		// cells did not bring into the list (nothing while no ram is armed, or with GGC_RA3_RAM_CONTACT_PAIR_OLD=1)
-		RA3MovementSpecialPower::ra3SweepRams();
+		afterContacts();
 		if (perfCollideStart != 0)
 			PerfStats::addSub(PerfStats::SUB_COLLIDE, PerfStats::now() - perfCollideStart);
 #ifdef INTENSE_DEBUG
@@ -3868,17 +3824,16 @@ SimpleObjectIterator *PartitionManager::iterateAllObjects(PartitionFilter **filt
 }
 
 // ------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E88 11-29, R41C-5; 8642C0's filter (refuses KindOf 105), E2; 72E6C0, E1) findPositionAround's object test does
-	* not see an object of IGNORED_IN_FINDPOSITIONAROUND (105: the Nanoswarm Hive's dome). GGC_RA3_FINDPOS_IGNORE_OLD=1: it does,
-	* as before */
 // ------------------------------------------------------------------------------------------------
-static Bool ra3FindPosIgnore105()
+/** OpenCNC (findPositionAround) whether obj, with its ai, may find a path to pos */
+// ------------------------------------------------------------------------------------------------
+Bool PartitionManager::mayReach( const Object *obj, const AIUpdateInterface *ai, const Coord3D &pos ) const
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_FINDPOS_IGNORE_OLD");
-	return !(v != nullptr && v[0] == '1') && Pathfinder::ra3Rules4Game();
+	Pathfinder::GZTag gzTag( Pathfinder::GZT_PARTITION );	// (GZ5 gzreads)
+	TheAI->pathfinder()->gzNoted( "PartitionManager::findPositionAround's quick path" );
+	return TheAI->pathfinder()->clientSafeQuickDoesPathExist( ai->getPathfindLocoProps(), obj->getPosition(), &pos );
 }
 
-// ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 Bool PartitionManager::tryPosition( const Coord3D *center,
 																		Real dist,
@@ -3962,7 +3917,6 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 		// iterate the potential collisions at this location using a
 		// very small sphere geometry around the point
 		//
-		const Bool ignore105 = ra3FindPosIgnore105();	// (rules 4, E88 11-29, R41C-5)
 		GeometryInfo geometry( GEOMETRY_SPHERE, TRUE, 5.0f, 5.0f, 5.0f );
 		ObjectIterator *iter = iteratePotentialCollisions( &pos, geometry, angle, true );
 		MemoryPoolObjectHolder hold( iter );
@@ -3975,8 +3929,7 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 			if( them == options->ignoreObject )
 				continue;  // continue in the object iterator for loop
 
-			// OpenCNC (rules 4, E88 11-29, R41C-5) an object of KindOf 105 IGNORED_IN_FINDPOSITIONAROUND is no blocker
-			if( ignore105 && RA3GameObjectTemplate::of(them->getTemplate()).hasKindOfBit( 105 ) )
+			if( isNoBlocker( them ) )
 				continue;
 
 			// relationship checks
@@ -4035,27 +3988,9 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 	{
 		const AIUpdateInterface *ai = options->sourceToPathToDest->getAIUpdateInterface();
 
-		// OpenCNC (rules 4, the dock package) its last rules-4 user, the dock's line, takes its bones now: noted once if a
-		// rules-4 game still gets here (a contact weapon's spot, after isPathAvailable; Generals' dozers)
-		// (GZ5 B, rules 4) by 6AF940 (STAND-IN: how the original's contact weapon finds its spot is not known, a round 32
-		// question); GGC_RA3_GZ_QUICK2_OLD=1: Generals' zones' quick path, noted once
-		if( ai && Pathfinder::ra3GZQuick2New() )
-		{
-			if( !TheAI->pathfinder()->ra3QuickReach( "findPositionAround", options->sourceToPathToDest, ai->getPathfindLocoProps(),
-				options->sourceToPathToDest->getPosition(), &pos ) )
-				return FALSE;
-		}
-		else
-		{
-		Pathfinder::GZTag gzTag( Pathfinder::GZT_PARTITION );	// (GZ5 gzreads)
-		if( ai )
-			TheAI->pathfinder()->gzNoted( "PartitionManager::findPositionAround's quick path" );
 		// check for path existence
-		if( ai && TheAI->pathfinder()->clientSafeQuickDoesPathExist( ai->getPathfindLocoProps(),
-																									options->sourceToPathToDest->getPosition(),
-																									&pos ) == FALSE )
-				return FALSE;
-		}
+		if( ai && !mayReach( options->sourceToPathToDest, ai, pos ) )
+			return FALSE;
 
 	}
 
@@ -5111,7 +5046,6 @@ void PartitionManager::restoreFoggedCells(const ShroudStatusStoreRestore &inPart
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 PartitionFilterRejectBuildings::PartitionFilterRejectBuildings(const Object *o) :
@@ -5172,67 +5106,12 @@ Bool PartitionFilterRejectBuildings::allow( Object *other )
 }
 
 //-----------------------------------------------------------------------------
-/** OpenCNC (rules 4, the auto-acquire KindOf package): see the header */
-Bool PartitionFilterRA3AutoAcquire::appliesTo(const Object *shooter)
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUTOACQ_KIND_OLD");
-	return shooter != nullptr && RA3GameObjectTemplate::of(shooter->getTemplate()).hasKindOf() && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
-}
-
-//-----------------------------------------------------------------------------
-PartitionFilterRA3AutoAcquire::PartitionFilterRA3AutoAcquire(const Object *shooter) :
-	m_on(appliesTo(shooter)),
-	m_shooterMay(false),
-	m_notAutoBit(-1),
-	m_byAIBit(-1)
-{
-	if (!m_on)
-		return;
-	// the bits and the status's index, once for each game's tables (Sage::KindOfNames / ObjectStatusNames are the current
-	// game's: Common/SageGame.h selectGame)
-	static const Sage::EnumName *s_kinds = nullptr;
-	static const Sage::EnumName *s_statuses = nullptr;
-	static Int s_notAuto = -1, s_byAI = -1, s_forceAttackMoving = -1;
-	if (s_kinds != Sage::KindOfNames)
-	{
-		s_kinds = Sage::KindOfNames;
-		s_notAuto = RA3GameObjectTemplate::kindOfBit("NOT_AUTOACQUIRABLE");
-		s_byAI = RA3GameObjectTemplate::kindOfBit("AUTO_ACQUIRABLE_BY_AI");
-	}
-	if (s_statuses != Sage::ObjectStatusNames)
-	{
-		s_statuses = Sage::ObjectStatusNames;
-		s_forceAttackMoving = RA3WeaponStatuses::statusIndex("FORCE_ATTACK_MOVING");
-	}
-	m_notAutoBit = s_notAuto;
-	m_byAIBit = s_byAI;
-	// 717540: AGGRESSIVE (the StancesBehavior's +0x38 == 1: our AI keeps the stance its StancesBehavior sets, GUARD without
-	// one) or status 143 (STAND-IN: nothing sets it yet, r41_result_C part 2, 5-1: the force attack-move) or the scripts' allowance
-	// (Object +0x4DD, the player's +0x109)
-	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(shooter);
-	m_shooterMay = (ai != nullptr && ai->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
-		|| RA3WeaponStatuses::isOn(shooter, s_forceAttackMoving) || RA3Scripts::mayAutoAcquire(shooter);
-}
-
-//-----------------------------------------------------------------------------
-Bool PartitionFilterRA3AutoAcquire::allow( Object *other )
-{
-	// C1CC34 (6FE340: KindOf 128 not set -> taken) or, with the allowance, BEF940 (6DE760: 230 set -> taken, else 128 set ->
-	// refused)
-	const ThingTemplate *t = other->getTemplate();
-	if (!RA3GameObjectTemplate::of(t).hasKindOfBit(m_notAutoBit))
-		return true;
-	return m_shooterMay && RA3GameObjectTemplate::of(t).hasKindOfBit(m_byAIBit);
-}
-
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 Bool PartitionFilterFreeOfFog::allow( Object *other )
 {
 	return other->getShroudedStatus(m_comparisonIndex) == OBJECTSHROUD_CLEAR;
 }
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 Bool PartitionFilterInsignificantBuildings::allow( Object *other )
 {
@@ -5256,7 +5135,6 @@ Bool PartitionFilterInsignificantBuildings::allow( Object *other )
 	return false;
 }
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
@@ -5306,7 +5184,6 @@ Bool PartitionFilterRepulsor::allow( Object *other )
 	return true;
 }
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
@@ -5404,7 +5281,6 @@ Bool PartitionFilterValidCommandButtonTarget::allow( Object *other )
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 Bool PartitionFilterIsFlying::allow(Object *objOther)
@@ -5412,7 +5288,6 @@ Bool PartitionFilterIsFlying::allow(Object *objOther)
 	return objOther->isUsingAirborneLocomotor();
 }
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
@@ -5429,11 +5304,11 @@ PartitionFilterWouldCollide::PartitionFilterWouldCollide(const Coord3D& pos, con
 
 Bool PartitionFilterWouldCollide::allow(Object *objOther)
 {
-	// OpenCNC (Red Alert 3, R11.5 (5)): with all their shapes
-	if (RA3GeometryInfo::shapesOf(m_geom) || RA3GeometryInfo::shapesOf(objOther->getGeometryInfo()))
+	// OpenCNC (GeometryExtension): with all their shapes
+	if (m_geom.getShapes() || objOther->getGeometryInfo().getShapes())
 	{
 		CollideLocAndNormal cloc;
-		return ra3ShapesCollide(&m_position, m_geom, m_angle, objOther->getPosition(), objOther->getGeometryInfo(),
+		return shapesCollide(&m_position, m_geom, m_angle, objOther->getPosition(), objOther->getGeometryInfo(),
 		                        objOther->getOrientation(), &cloc, TRUE) == m_desiredCollisionResult;
 	}
 	CollideInfo thisInfo(&m_position, m_geom, m_angle);
@@ -5467,7 +5342,6 @@ Bool PartitionFilterWouldCollide::allow(Object *objOther)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 Bool PartitionFilterSamePlayer::allow(Object *objOther)
@@ -5478,7 +5352,6 @@ Bool PartitionFilterSamePlayer::allow(Object *objOther)
 	return false;
 }
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
@@ -5495,8 +5368,6 @@ Bool PartitionFilterRelationship::allow(Object *objOther)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 PartitionFilterAcceptOnTeam::PartitionFilterAcceptOnTeam(const Team *team) : m_team(team)
 {
 }
@@ -5508,8 +5379,6 @@ Bool PartitionFilterAcceptOnTeam::allow(Object *objOther)
 	return (objOther->getTeam() == m_team);
 }
 
-//-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 PartitionFilterAcceptOnSquad::PartitionFilterAcceptOnSquad(const Squad *squad) : m_squad(squad)
@@ -5525,16 +5394,12 @@ Bool PartitionFilterAcceptOnSquad::allow(Object *objOther)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 Bool PartitionFilterSameMapStatus::allow(Object* objOther)
 {
 	// objOther is guaranteed to be non-null, so we don't need to check (srj)
 	return objOther->isOffMap() == m_obj->isOffMap();
 }
 
-//-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 Bool PartitionFilterOnMap::allow(Object* objOther)
@@ -5545,15 +5410,11 @@ Bool PartitionFilterOnMap::allow(Object* objOther)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 Bool PartitionFilterAlive::allow( Object *objOther )
 {
 	return !objOther->isEffectivelyDead();
 }
 
-//-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 PartitionFilterRejectBehind::PartitionFilterRejectBehind( Object *obj )
@@ -5608,7 +5469,6 @@ Bool PartitionFilterLineOfSight::allow(Object *objOther)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 PartitionFilterPossibleToAttack::PartitionFilterPossibleToAttack(AbleToAttackType t, const Object *obj, CommandSourceType commandSource) :
@@ -5635,7 +5495,6 @@ Bool PartitionFilterPossibleToAttack::allow(Object *objOther)
 }
 
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 PartitionFilterPossibleToEnter::PartitionFilterPossibleToEnter(const Object *obj, CommandSourceType commandSource) :
 	m_obj(obj),
 	m_commandSource(commandSource)
@@ -5656,7 +5515,6 @@ Bool PartitionFilterPossibleToEnter::allow(Object *objOther)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 PartitionFilterPossibleToHijack::PartitionFilterPossibleToHijack(const Object *obj, CommandSourceType commandSource) :
 	m_obj(obj),
 	m_commandSource(commandSource)
@@ -5675,7 +5533,6 @@ Bool PartitionFilterPossibleToHijack::allow(Object *objOther)
 		return FALSE;
 }
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
@@ -5702,7 +5559,6 @@ Bool PartitionFilterLastAttackedBy::allow(Object *other)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 Bool PartitionFilterAcceptByObjectStatus::allow(Object *objOther)
@@ -5712,7 +5568,6 @@ Bool PartitionFilterAcceptByObjectStatus::allow(Object *objOther)
 }
 
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
@@ -5727,7 +5582,6 @@ Bool PartitionFilterRejectByObjectStatus::allow(Object *objOther)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 Bool PartitionFilterAcceptByKindOf::allow(Object *objOther)
@@ -5738,7 +5592,6 @@ Bool PartitionFilterAcceptByKindOf::allow(Object *objOther)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 Bool PartitionFilterRejectByKindOf::allow(Object *objOther)
@@ -5747,7 +5600,6 @@ Bool PartitionFilterRejectByKindOf::allow(Object *objOther)
 }
 
 
-//-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
@@ -5765,7 +5617,8 @@ Bool PartitionFilterStealthedAndUndetected::allow( Object *objOther )
 		if( !objOther->isKindOf( KINDOF_DISGUISER ) )
 		{
 			//We have a stealthed & undetected object.
-			return m_allow;
+			const Player *viewer = m_obj->getControllingPlayer();
+			return viewer != nullptr && viewer->seesStealthed( objOther ) ? !m_allow : m_allow;
 		}
 		else if( disguised )
 		{
@@ -5823,7 +5676,6 @@ Bool PartitionFilterStealthedAndUndetected::allow( Object *objOther )
 }
 
 
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 static int cellValueProc(PartitionCell* cell, void* userData)
@@ -6030,7 +5882,6 @@ void hLineRemoveValue(Int x1, Int x2, Int y, void *threatValueParms)
 }
 
 // ------------------------------------------------------------------------------------------------
-// ------------------------------------------------------------------------------------------------
 SightingInfo::SightingInfo()
 {
 	reset();
@@ -6047,7 +5898,6 @@ void SightingInfo::reset()
 	m_data = 0;
 }
 
-// ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 Bool SightingInfo::isInvalid() const
 {

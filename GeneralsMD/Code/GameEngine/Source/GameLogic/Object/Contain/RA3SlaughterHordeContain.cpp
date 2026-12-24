@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"
 
+#include "GameClient/RA3InGameUI.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/Module/RA3SlaughterHordeContain.h"
 #include "Common/GlobalData.h"
@@ -25,14 +26,14 @@
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/InGameUI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>
@@ -55,7 +56,7 @@ Bool slaughterHordeLog()
 Bool slaughterHordeFrozenOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_FROZEN_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 } // namespace
 
@@ -74,7 +75,7 @@ void RA3SlaughterHordeContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "RA3SlaughterFilter", parseSlaughterHordeFilter, nullptr, 0 },
 		{ "RA3CashBackPercent", INI::parseReal, nullptr, offsetof(RA3SlaughterHordeContainModuleData, m_cashBackPercent) },
-		{ "RA3SlaughterFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3SlaughterHordeContainModuleData, m_slaughterFX) },
+		{ "RA3SlaughterFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3SlaughterHordeContainModuleData, m_slaughterFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -91,7 +92,7 @@ RA3SlaughterHordeContain::~RA3SlaughterHordeContain() {}
 Bool RA3SlaughterHordeContain::ra3On()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool RA3SlaughterHordeContain::isVictim( const Object *obj ) const
@@ -146,9 +147,9 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 		back = (Real)(Int)ceilf((Real)price * d->m_cashBackPercent);
 		if (Money *money = owner->getMoney())
 		{
-			const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(us);
+			const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(us);
 			Real f = 1.0f;
-			if (pool != nullptr && pool->fold(RA3AttributeModifierPool::PRODUCTION, f))
+			if (pool != nullptr && pool->fold(SageAttributeModifierPool::PRODUCTION, f))
 			{
 				back = f * back;
 				fold = f;
@@ -158,7 +159,7 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 			{
 				money->deposit((UnsignedInt)cash, TRUE, FALSE);
 				if (TheInGameUI)
-					TheInGameUI->addRA3CashFloatingText(us, cash, owner);
+					RA3InGameUI::addCashFloatingText(us, cash, owner);
 			}
 		}
 		experience = (Int)ceilf(back);
@@ -173,7 +174,7 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 			TheGameLogic->getFrame(), us->getTemplate()->getName().str(), (unsigned)us->getID(), obj->getTemplate()->getName().str(),
 			(unsigned)obj->getID(), (int)owner->getPlayerIndex(), obj->getBodyModule() ? obj->getBodyModule()->getHealth() : 0.0f, price,
 			d->m_cashBackPercent, fold, cash, experience, d->m_slaughterFX ? "yes" : "none");
-	RA3FXList::doFXPos(d->m_slaughterFX, us->getPosition());
+	SageFXList::doFXPos(d->m_slaughterFX, us->getPosition());
 	if (obj->getBodyModule() != nullptr)
 		obj->kill(DAMAGE_UNRESISTABLE, DEATH_EXTRA_7);
 	TheGameLogic->destroyObject(obj);

@@ -36,6 +36,16 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-23：合并 main（分离阶段 12–14）和红警 3 地图脚本六组
+
+- **原因**：两边都在把红警 3 的内容搬出将军的文件，搬到的地方不同，12 个文件冲突。
+- **修改**：
+  - `Scripts.h/.cpp` 用脚本分支的版本（已没有红警 3 的字段，main 只是给它们改名）；`ScriptActions`、`ScriptConditions` 用 main 的中性钩子，红警 3 的脚本不调用它们。
+  - `ScriptEngine` 经 `GameLogicExtension` 调用：`runScripts`，新增 `runSequentialScripts`；去掉 `onSpecialPowerTriggered`，`RA3SpecialPowerModule` 直接通知红警 3 的脚本。
+  - main 搬走的代码，改动补到新位置：脚本说话时 EVA 等待（`RA3Eva`）、自动索敌许可（`RA3PartitionManager`）、金钱上限（`RA3Player::scaleIncome`，加成部分拆成 `cheatScaled`，盟友分账仍按封顶前的数算）、任务电脑死后不复活（`Player::staysDead`）。
+  - `Object.cpp`、`Team.cpp`、`GameState.cpp` 里还有直接判断 `m_ra3Only` 的脚本代码，没有改成钩子。
+- **验证**：编译 0 错误；将军 5 个回放 0 差；57 个场景旧开关和 main 的 CRC 全部相同，新做法没有新的不过项（3 个 CC3 场景崩溃，原有）；27 关战役全部存活、0 项不过；典型 12 个场景只有原有的 `mining` 1 处，`pf_survey3` 的 CRC 变化来自 `GGC_RA3_AI_ENEMY_PRIO_OLD` / `GGC_RA3_AI_MICRO_TARGET_OLD` 的新做法；教程菜单 14 项、教程载入 26 项全过。
+
 ## 2026-12-23：红警 3 地图脚本第六组：换主人、换小队（2 个）
 
 - **现象**：脚本把单位交给别的玩家或小队时，单位停下手上的事；新主人多记一笔占领分；新主人是电脑时，阵营建筑被卖掉。
@@ -107,6 +117,19 @@
 - **存档**：红警 3 存档多一块 `CHUNK_RA3Scripts`，只在红警 3 下写；`RA3PlayerTechManager` 升到 2，`RA3StructureUnpackUpdate` 升到 7（只在需要时写）。将军存档不变。红警 3 读档崩溃是早就有的问题，所以新存档块还没有端到端验证过。
 - **还没做**：核对出的不同里有 72 个影响大、140 个影响小的条件和动作还没改。日本 7 开局约 290 帧时，盟友电脑的百合子会打死玩家的百合子（双方关系是盟友），原因待查。建造中状态只在脚本计数里照原版，遭遇战其他地方还是老样子。
 - **验证**：将军 5 个回放 0 差（741 个检查点）。57 个场景（红警 3、起义时刻、CC3）新旧两档和改动前比，CRC 0 差、没有新的不过项（3 个 CC3 场景崩溃，改动前也一样）。27 关战役每关约 900 帧、没人操作：改动前 14 关存活，现在 26 关存活，只剩日本 7。教程载入 26 项、教程菜单 14 项全过；教程通关测试新旧两版在 105 秒时限内都是 8 项过、0 项不过，没有跑完。
+
+## 2026-12-23：合并 jing（分离阶段 12–14）和 main（遭遇战 AI 拆分）
+
+- **现象**：GitHub 上 PR 17（`jing` → `main`）有 7 个文件冲突。
+- **原因**：两边从 733578fea 起各自改了电脑玩家：`jing` 把红警 3 的内容从 `Player` 搬到 `RA3Player`，`RA3AIPlayer` 仍继承 `AIPlayer`；`main` 让 `RA3AIPlayer` 改继承 `SkirmishAI`，和引擎的 AI 并列。
+- **修改**：
+  - `Player` 以 `jing` 的虚函数为准：`createAI` 建引擎的 AI，新增 `createSkirmishAI` 建并列的那个；`RA3Player` 覆盖两者，用 `SkirmishAI.cpp` 里的入口。
+  - `RA3Player::crc` 补上 `m_skirmishAI`。git 不会报这处，漏掉的话红警 3 电脑的状态就不在 CRC 里了。
+  - 电脑玩家和寻路的先后、待发命令的清理只留 `RA3GameLogic` 一份，删掉 `SkirmishAI::playersBeforePathfinding` 和 `clearPendingOrders`。
+  - 补给点和精炼厂的判断用 `main` 的 `AIPlayer` 虚函数。
+  - 命名内存池 961 个（`main` 加 2 个，`jing` 加 11 个）。
+  - `RA3Apt.cpp` 用 `main` 的版本：`jing` 只改了它的行尾。
+- **验证**：编译 0 错误；将军 5 个回放 0 差；红警 3 典型的 12 个场景只有原有的 `mining` 1 处不过；57 个 AI 场景的失败数和拆分分支的结果相同，CC3 的 3 个崩溃是原有的；其中 21 个和单独编译的 `jing`（加上 main 的弹跳修复）比，CRC 全部相同，`GGC_RA3_ENGINE_AI_OLD` 设不设都一样。
 
 ## 2026-12-23：主菜单选中子栏目时文字不再抖动
 

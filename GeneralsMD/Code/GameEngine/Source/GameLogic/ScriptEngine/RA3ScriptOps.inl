@@ -76,7 +76,7 @@ public:
 	static Int s_scriptMoney;
 
 private:
-	const Money::RA3NoCheatScope m_noCheat;
+	const RA3Player::NoCheatScope m_noCheat;
 };
 Int ScriptMoney::s_scriptMoney = 0;
 
@@ -108,7 +108,7 @@ void opGiveMoney(const RA3ScriptAction *a)
 void opSetMaxPowerPoints(const RA3ScriptAction *a)
 {
 	for (Player *p : playersOf(a, 0))
-		if (RA3PlayerTechManager *tm = p->getRA3PlayerTechManager())
+		if (RA3PlayerTechManager *tm = RA3Player::techManagerOf(p))
 			tm->setMaxTechPoints(actInt(a, 1, 0));
 }
 
@@ -117,7 +117,7 @@ void opSetPowerPoints(const RA3ScriptAction *a)
 {
 	const Int points = actInt(a, 1, 0);
 	for (Player *p : playersOf(a, 0))
-		if (RA3PlayerTechManager *tm = p->getRA3PlayerTechManager())
+		if (RA3PlayerTechManager *tm = RA3Player::techManagerOf(p))
 		{
 			const Int most = tm->getMaxTechPoints();
 			tm->setTechPoints(most <= 0 || points + tm->getTechPoints() <= most ? points : most);
@@ -131,7 +131,7 @@ void opGrantSpecialPower(const RA3ScriptAction *a)
 	if (!sp || !sp->getRequiredPlayerTech())
 		return;
 	for (Player *p : playersOf(a, 1))
-		if (RA3PlayerTechManager *tm = p->getRA3PlayerTechManager())
+		if (RA3PlayerTechManager *tm = RA3Player::techManagerOf(p))
 			tm->grantTech(sp->getRequiredPlayerTech());
 }
 
@@ -140,7 +140,7 @@ RA3SpecialPowerModule *scriptPowerOf(const Player *p, const RA3SpecialPowerTempl
 {
 	if (!p || !sp || !TheGameLogic)
 		return nullptr;
-	if (const Object *book = TheGameLogic->findObjectByID(p->getRA3SpellBook()))
+	if (const Object *book = TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook()))
 		if (RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(book, sp))
 			return power;
 	RA3SpecialPowerModule *oldest = nullptr;
@@ -686,7 +686,7 @@ void opPlayerPowerCountdown(const RA3ScriptAction *a)
 {
 	const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
 	const Player *p = resolvePlayer(actStr(a, 0));
-	const Object *book = p && sp ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
+	const Object *book = p && sp ? TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook()) : nullptr;
 	if (RA3SpecialPowerModule *power = book ? RA3ObjectExtension::specialPowerModule(book, sp) : nullptr)
 		power->setReadyFrame(TheGameLogic->getFrame() + static_cast<UnsignedInt>(std::max(0, actInt(a, 2, 0)) * LOGICFRAMES_PER_SECOND));
 }
@@ -697,7 +697,7 @@ void opGivePlayerUpgrade(const RA3ScriptAction *a)
 	const RA3UpgradeTemplate *upgrade = resolveUpgradeTemplate(actStr(a, 1).str());
 	if (upgrade && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
 		for (Player *p : playersOf(a, 0))
-			p->addRA3Upgrade(upgrade, RA3_UPGRADE_STATUS_COMPLETE);
+			RA3Player::of(p)->addRA3Upgrade(upgrade, RA3_UPGRADE_STATUS_COMPLETE);
 }
 
 /// 0x57AFF0, 0x847F90: the passengers get out first
@@ -1056,7 +1056,7 @@ void opTeamTransferToPlayer(const RA3ScriptAction *a)
 	{
 		const Player *owner = m->getControllingPlayer();
 		if (m->getContainedBy() || RA3StructureUnpackUpdate::ra3UnderConstruction(m) || m->testStatus(OBJECT_STATUS_SOLD)
-			|| (owner && (owner->getDefaultTeam() == to || owner->getRA3SpellBook() == m->getID())))
+			|| (owner && (owner->getDefaultTeam() == to || RA3Player::of(owner)->getRA3SpellBook() == m->getID())))
 			continue;
 		m->setTeam(to);
 		refreshObjectTeamAppearance(m);
@@ -1075,8 +1075,8 @@ void opPlayerTransfer(const RA3ScriptAction *a)
 		return;
 	if (TheRA3UpgradeCenter)
 		for (const RA3UpgradeTemplate *upgrade : TheRA3UpgradeCenter->getAllUpgrades())
-			if (upgrade && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && from->hasRA3UpgradeComplete(upgrade))
-				to->addRA3Upgrade(upgrade, RA3_UPGRADE_STATUS_COMPLETE);
+			if (upgrade && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && RA3Player::of(from)->hasRA3UpgradeComplete(upgrade))
+				RA3Player::of(to)->addRA3Upgrade(upgrade, RA3_UPGRADE_STATUS_COMPLETE);
 	{
 		const ScriptMoney notAnIncome;
 		const UnsignedInt money = from->getMoney()->countMoney();
@@ -1085,7 +1085,7 @@ void opPlayerTransfer(const RA3ScriptAction *a)
 	}
 	std::vector<Object *> things;
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
-		if (obj->getControllingPlayer() == from && obj->getID() != from->getRA3SpellBook() && !obj->isKindOf(KINDOF_INERT)
+		if (obj->getControllingPlayer() == from && obj->getID() != RA3Player::of(from)->getRA3SpellBook() && !obj->isKindOf(KINDOF_INERT)
 			&& !objectMatchesKindOfName(obj, "IGNORED_IN_GUI") && !objectMatchesKindOfName(obj, "MOVE_ONLY"))
 			things.push_back(obj);
 	for (Object *obj : things)

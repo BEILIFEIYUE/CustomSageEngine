@@ -23,11 +23,11 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/AIPathfind.h"	// (S-E2a: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Pathfinder.h"	// (S-E2a: RA3Pathfinder::ra3Rules4Game)
 #include "GameLogic/RA3Mover.h"	// (S-E1: RA3Mover::wingsOn)
 #include "GameLogic/SageFsm.h"	// (F10 third: ra3NativeAircraft)
 #include "GameLogic/Module/BodyModule.h"
@@ -105,7 +105,7 @@ void RA3PassiveAreaEffectModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ContainerFilter", parseFilter, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_containerFilter) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_requiredStatus) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_forbiddenStatus) },
-		{ "HealFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_healFX) },
+		{ "HealFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_healFX) },
 		{ "DisabledTypesToProcess", DisabledMaskType::parseFromINI, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_disabledTypesToProcess) },
 		{ "SurveyDelayFrames", INI::parseUnsignedInt, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_surveyDelayFrames) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -139,7 +139,7 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 	// 983 0, 981 10, 982 5 (mod 20)), each time healing (HealingPercentPerSecond x the maximum + HealingPointsPerSecond) / 15
 	// x that (the repair drone's 26.67 a pulse); AffectAttached only a parent within CloseEnoughRange (73B730).
 	// GGC_RA3_PASSIVE_PULSE_OLD=1: every HEAL_FRAMES (5), as before
-	const Bool pulseNew = !aligned && Pathfinder::ra3Rules4Game() &&
+	const Bool pulseNew = !aligned && RA3Pathfinder::ra3Rules4Game() &&
 		!(GGC_LOGIC_ENV("GGC_RA3_PASSIVE_PULSE_OLD") && GGC_LOGIC_ENV("GGC_RA3_PASSIVE_PULSE_OLD")[0] == '1');
 	const UnsignedInt local = pulseNew ? std::max<UnsignedInt>(d->m_surveyDelayFrames, 1) : HEAL_FRAMES;
 	const UnsignedInt frames = aligned ? MAP_HEAL_FRAMES : local;
@@ -175,7 +175,7 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 		}
 		// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) HealingPercentPerSecond as the data holds it;
 		// GGC_RA3_RAWPCT_HEALPCT_OLD=1: the percent read back, as before
-		const Bool rawPct = d->m_ra3PercentRaw >= 0.0f && Pathfinder::ra3Rules4Game() &&
+		const Bool rawPct = d->m_ra3PercentRaw >= 0.0f && RA3Pathfinder::ra3Rules4Game() &&
 			!(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_HEALPCT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_HEALPCT_OLD")[0] == '1');
 		const Real amount = (d->m_pointsPerSecond + (rawPct ? d->m_ra3PercentRaw : d->m_percentPerSecond) * body->getMaxHealth()) * (Real)frames / (Real)LOGICFRAMES_PER_SECOND;
 		if (amount <= 0)
@@ -184,7 +184,7 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 			return;
 		target->attemptHealing(amount, obj);
 		if (fx)
-			RA3FXList::doFXObj(d->m_healFX, target);
+			SageFXList::doFXObj(d->m_healFX, target);
 	};
 	// (R6.9 (4)) the whole map: its player's (not the neutral one's) and his allies' that the filter takes, also inside
 	// what the container filter takes

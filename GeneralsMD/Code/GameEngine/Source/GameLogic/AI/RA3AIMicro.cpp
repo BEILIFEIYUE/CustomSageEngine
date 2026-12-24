@@ -93,13 +93,13 @@
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/LogicSwitch.h"	// (c50) GGC_LOGIC_ENV
 #include "Common/OpenCNCRules.h"	// (c50) rules 4
-#include "GameLogic/AIPathfind.h"	// (S-A2) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"	// (S-A2) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (c50) the miners' forced wanting
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (E89) the micromanager's statuses
 #include "GameLogic/LogicRandomValue.h"	// (E89) TimeToKeepTarget
 #include "GameLogic/WeaponEffect.h"    // (E132 12-01) a power's ObjectFilter
 #include "WWMath/DetMath.h"    // (E132 12-01) the logic's cos, sin
-#include "GameLogic/Module/RA3AttributeModifierPool.h"    // (E152 12-05) the damage rate's RATE_OF_FIRE (86E5F0's modifier 22)
+#include "GameLogic/Module/SageAttributeModifierPool.h"    // (E152 12-05) the damage rate's RATE_OF_FIRE (86E5F0's modifier 22)
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
@@ -158,7 +158,7 @@ Bool atObjectOf(const RA3AI::AbilityDef &a)
 		return TRUE;
 	if (a.targetType != 2 && a.targetType != 3)
 		return FALSE;
-	return Pathfinder::ra3Rules4Game() &&
+	return RA3Pathfinder::ra3Rules4Game() &&
 	       !(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_TARGETTYPE_OLD") && GGC_LOGIC_ENV("GGC_RA3_AI_POWER_TARGETTYPE_OLD")[0] == '1');
 }
 
@@ -177,7 +177,7 @@ Bool atPositionOf(const RA3AI::AbilityDef &a)
 		return TRUE;
 	if (a.targetType != 0 && a.targetType != 1)
 		return FALSE;
-	return Pathfinder::ra3Rules4Game() &&
+	return RA3Pathfinder::ra3Rules4Game() &&
 		   !(GGC_LOGIC_ENV("GGC_RA3_SP_OBJFILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_SP_OBJFILTER_OLD")[0] == '1');
 }
 
@@ -275,7 +275,7 @@ struct KindNamed
 /// the original's way, under rules 4 only): the switch's value read
 Bool r4On(const char *v)
 {
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 /// (R44B-2 / R44B-10, STP-18: 8970C0 / 8B8FC0 / 8C7240) sent as the power's TargetType says; AOE_ATTACK as the original's
 Bool aoeSpotNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_AOE_SPOT_OLD")); }
@@ -522,8 +522,8 @@ public:
 				else
 				{
 					Real k = 1.0f;
-					if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(a))
-						k = pool->multiplier(RA3AttributeModifierPool::RATE_OF_FIRE);
+					if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(a))
+						k = pool->multiplier(SageAttributeModifierPool::RATE_OF_FIRE);
 					if (k <= 0.0f)
 						k = 1.0f;
 					const Real hp = healthNow(t);
@@ -1314,7 +1314,7 @@ void RA3AIPlayer::updateDodge()
 	{
 		const char *xsdOld1 = GGC_LOGIC_ENV("GGC_RA3_GAMEOBJECT_XSD_OLD");
 		const char *xsdOld2 = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-		if (!dodgers.empty() && Pathfinder::ra3Rules4Game() && !(xsdOld1 && xsdOld1[0] == '1') && !(xsdOld2 && xsdOld2[0] == '1'))
+		if (!dodgers.empty() && RA3Pathfinder::ra3Rules4Game() && !(xsdOld1 && xsdOld1[0] == '1') && !(xsdOld2 && xsdOld2[0] == '1'))
 		{
 			static const Int s_dodgeBit = RA3GameObjectTemplate::kindOfBit("SKIRMISH_AI_ATTEMPT_TO_DODGE");
 			if (s_dodgeBit >= 0)
@@ -1487,7 +1487,7 @@ void RA3AIPlayer::updateDodge()
 Bool RA3AIPlayer::microStateNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_STATE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// OpenCNC (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md) the combat states' switches (each unset: the original's
@@ -1700,7 +1700,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	{
 		if (o->getPosition()->z - m->getPosition()->z <= 35.0f || m->isAirborneTarget() || o->isAirborneTarget())
 			return TRUE;
-		Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
+		RA3Pathfinder *pf = RA3Pathfinder::get();
 		return pf == nullptr || pf->ra3QuickReach("aimicro", m, m->getAI()->getPathfindLocoProps(), m->getPosition(), o->getPosition());
 	};
 	MicroDps conquer;
@@ -1886,7 +1886,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		}
 	}
 	// the walls' test (8A4CB0: the free members of the last time; only with walls seen, else the last result kept)
-	Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
+	RA3Pathfinder *pf = RA3Pathfinder::get();
 	if (ms.wallsSeen)
 	{
 		Object *x = ms.target != INVALID_ID ? TheGameLogic->findObjectByID(ms.target) : tacticalRaw;
@@ -2481,7 +2481,7 @@ void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, 
 	// team's records each time it thinks, before its state's handler (8CE590). GGC_RA3_AI_USED_CLEAR_OLD=1: the STAND-IN below
 	{
 		const char *usedOld = GGC_LOGIC_ENV("GGC_RA3_AI_USED_CLEAR_OLD");
-		if (Pathfinder::ra3Rules4Game() && !(usedOld != nullptr && usedOld[0] == '1'))
+		if (RA3Pathfinder::ra3Rules4Game() && !(usedOld != nullptr && usedOld[0] == '1'))
 			ms.used.clear();
 	}
 	// (STAND-IN) a use's mark off once its user's power is ready again (or the user gone); the blocks past their time dropped

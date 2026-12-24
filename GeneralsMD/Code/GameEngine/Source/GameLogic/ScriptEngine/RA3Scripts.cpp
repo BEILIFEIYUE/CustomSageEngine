@@ -46,6 +46,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/ObjectStatusTypes.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3CampaignData5.h"
 #include "Common/RA3Game.h"
@@ -74,7 +75,7 @@
 #include "GameClient/RA3UIData.h"
 #include "GameClient/View.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3LogicCommandSet.h"
@@ -1476,8 +1477,8 @@ void updateTrackedPathsAndAreas()
 		for (const auto &kv : st.maxPlayerPowerPoints)
 		{
 			Player *p = ThePlayerList->getNthPlayer(kv.first);
-			if (p && p->getRA3PlayerTechManager() && p->getRA3PlayerTechManager()->getTechPoints() > kv.second)
-				p->getRA3PlayerTechManager()->setTechPoints(kv.second);
+			if (p && RA3Player::techManagerOf(p) && RA3Player::techManagerOf(p)->getTechPoints() > kv.second)
+				RA3Player::techManagerOf(p)->setTechPoints(kv.second);
 		}
 		for (const auto &kv : st.playerMoneyCap)
 		{
@@ -1559,7 +1560,7 @@ Bool isSpecialPowerReadyForPlayer(Player *p, const AsciiString &powerName)
 	if (specialPowerAvailabilityForPlayer(p, sp->getName().str()) != POWER_AVAIL_AVAILABLE)
 		return FALSE;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if (Object *book = TheGameLogic->findObjectByID(p->getRA3SpellBook()))
+	if (Object *book = TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook()))
 		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(book, sp))
 			return (spm->isReady() || now >= spm->getReadyFrame()) ? TRUE : FALSE;
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
@@ -1821,7 +1822,7 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 			return FALSE;
 		if (RA3ObjectExtension::hasUpgrade(u, upg))
 			return TRUE;
-		if (upg->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && u->getControllingPlayer() && u->getControllingPlayer()->hasRA3UpgradeComplete(upg))
+		if (upg->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && u->getControllingPlayer() && RA3Player::of(u->getControllingPlayer())->hasRA3UpgradeComplete(upg))
 			return TRUE;
 		return FALSE;
 	}
@@ -1906,7 +1907,7 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 		const AsciiString side = p->getSide();
 		if (side.compareNoCase(wantFac.str()) == 0)
 			return TRUE;
-		const RA3PlayerTemplate *ra3Pt = p->getRA3PlayerTechManager() ? p->getRA3PlayerTechManager()->getPlayerTemplate() : nullptr;
+		const RA3PlayerTemplate *ra3Pt = RA3Player::techManagerOf(p) ? RA3Player::techManagerOf(p)->getPlayerTemplate() : nullptr;
 		if (ra3Pt && ra3Pt->getSide().compareNoCase(wantFac.str()) == 0)
 			return TRUE;
 		return FALSE;
@@ -1925,7 +1926,7 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 	{
 		Player *p = resolvePlayer(paramStr(c, 0));
 		const RA3PlayerTech *tech = resolvePlayerTech(paramStr(c, 1).str());
-		return (p && tech && p->hasRA3Tech(tech)) ? TRUE : FALSE;
+		return (p && tech && RA3Player::of(p)->hasRA3Tech(tech)) ? TRUE : FALSE;
 	}
 
 	if (sym == "PLAYER_TRIGGERED_SPECIAL_POWER")
@@ -2072,7 +2073,7 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 		{
 			if (obj->getControllingPlayer() != p || obj->isEffectivelyDead())
 				continue;
-			if (obj->isKindOf(KINDOF_INERT) || obj->isKindOf(KINDOF_SHRUBBERY) || obj->getID() == p->getRA3SpellBook())
+			if (obj->isKindOf(KINDOF_INERT) || obj->isKindOf(KINDOF_SHRUBBERY) || obj->getID() == RA3Player::of(p)->getRA3SpellBook())
 				continue;
 			if (isPointInsideTrigger(effectiveObjectPosition(obj), trig))
 				return TRUE;
@@ -2606,7 +2607,7 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 			Player *p = resolvePlayer(paramStr(c, 0));
 			const Int cmp = paramInt(c, 1, RA3ScriptParameter::GREATER_EQUAL);
 			const Int rhs = paramInt(c, 2, 0);
-			const Int lhs = (p && p->getRA3PlayerTechManager()) ? p->getRA3PlayerTechManager()->getTechPoints() : 0;
+			const Int lhs = (p && RA3Player::techManagerOf(p)) ? RA3Player::techManagerOf(p)->getTechPoints() : 0;
 			return compareInts(lhs, cmp, rhs);
 		}
 
@@ -2676,7 +2677,7 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 			const RA3UpgradeTemplate *upg = resolveUpgradeTemplate(paramStr(c, 2).str());
 			if (!p || !upg || !TheGameLogic)
 				return FALSE;
-			if (upg->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && p->hasRA3UpgradeComplete(upg))
+			if (upg->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && RA3Player::of(p)->hasRA3UpgradeComplete(upg))
 				return (minCount <= 1) ? TRUE : FALSE;
 			Int count = 0;
 			for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
@@ -4900,7 +4901,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 	if (sym == "LOCK_CAMERA_SCROLL")
 	{
 		st.cameraScrollLocked = actBool(a, 0);
-		if (st.cameraScrollLocked && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+		if (st.cameraScrollLocked && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 		{
 			const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 			if (!(uiOld != nullptr && uiOld[0] == '1'))
@@ -5318,7 +5319,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		if (srcPlayer && dstPlayer && srcPlayer != dstPlayer)
 		{
 			// Preserve per-player RA3SpellBook while transferring units and buildings
-			const ObjectID srcSpellBook = srcPlayer->getRA3SpellBook();
+			const ObjectID srcSpellBook = RA3Player::of(srcPlayer)->getRA3SpellBook();
 			if (dstPlayer->getDefaultTeam() && TheGameLogic)
 			{
 				std::vector<Object *> toTransfer;
@@ -6080,8 +6081,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		if (tech)
 		{
 			for (Player *p : players)
-				if (p && p->getRA3PlayerTechManager())
-					p->getRA3PlayerTechManager()->setTechDisabled(tech, lock);
+				if (p && RA3Player::techManagerOf(p))
+					RA3Player::techManagerOf(p)->setTechDisabled(tech, lock);
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -6094,8 +6095,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		for (Player *p : players)
 		{
 			st.maxPlayerPowerPoints[p->getPlayerIndex()] = maxPts;
-			if (p->getRA3PlayerTechManager() && p->getRA3PlayerTechManager()->getTechPoints() > maxPts)
-				p->getRA3PlayerTechManager()->setTechPoints(maxPts);
+			if (RA3Player::techManagerOf(p) && RA3Player::techManagerOf(p)->getTechPoints() > maxPts)
+				RA3Player::techManagerOf(p)->setTechPoints(maxPts);
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -6107,7 +6108,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		const Int pts = std::max(0, actInt(a, 1, 0));
 		for (Player *p : players)
 		{
-			RA3PlayerTechManager *tm = p->getRA3PlayerTechManager();
+			RA3PlayerTechManager *tm = RA3Player::techManagerOf(p);
 			if (!tm)
 				continue;
 			Int capped = pts;
@@ -6135,10 +6136,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		{
 			for (Player *p : players)
 			{
-				if (sp->getRequiredPlayerTech() && p->getRA3PlayerTechManager())
-					p->getRA3PlayerTechManager()->grantTech(sp->getRequiredPlayerTech());
+				if (sp->getRequiredPlayerTech() && RA3Player::techManagerOf(p))
+					RA3Player::techManagerOf(p)->grantTech(sp->getRequiredPlayerTech());
 				st.specialPowerAvail[p->getPlayerIndex()][RA3Tutorial::normalizeName(sp->getName().str())] = POWER_AVAIL_AVAILABLE;
-				if (Object *book = TheGameLogic ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr)
+				if (Object *book = TheGameLogic ? TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook()) : nullptr)
 					if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(book, sp))
 						spm->setReadyFrame(0);
 			}
@@ -6169,9 +6170,9 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 2)) : nullptr;
 		if (p && sp && wp && TheGameLogic)
 		{
-			if (sp->getRequiredPlayerTech() && !p->hasRA3Tech(sp->getRequiredPlayerTech()) && p->getRA3PlayerTechManager())
-				p->getRA3PlayerTechManager()->grantTech(sp->getRequiredPlayerTech());
-			Object *source = TheGameLogic->findObjectByID(p->getRA3SpellBook());
+			if (sp->getRequiredPlayerTech() && !RA3Player::of(p)->hasRA3Tech(sp->getRequiredPlayerTech()) && RA3Player::techManagerOf(p))
+				RA3Player::techManagerOf(p)->grantTech(sp->getRequiredPlayerTech());
+			Object *source = TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook());
 			RA3SpecialPowerModule *spm = source ? RA3ObjectExtension::specialPowerModule(source, sp) : nullptr;
 			if (!spm)
 			{
@@ -7484,7 +7485,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 						continue;
 					if (p && obj->getControllingPlayer() != p)
 						continue;
-					if (p && obj->getID() == p->getRA3SpellBook())
+					if (p && obj->getID() == RA3Player::of(p)->getRA3SpellBook())
 						continue;
 					if (isPointInsideTrigger(effectiveObjectPosition(obj), trig))
 						victims.push_back(obj);
@@ -7589,7 +7590,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			Player *p = resolvePlayer(actStr(a, 0));
 			const RA3UpgradeTemplate *ut = resolveUpgradeTemplate(actStr(a, 1).str());
 			if (p && ut)
-				p->addRA3Upgrade(ut, RA3_UPGRADE_STATUS_COMPLETE);
+				RA3Player::of(p)->addRA3Upgrade(ut, RA3_UPGRADE_STATUS_COMPLETE);
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -8273,7 +8274,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			const Bool share = actBool(a, 1);
 			for (Player *p : players)
 				if (p)
-					p->setRA3ShareResources(share);
+					RA3Player::of(p)->setRA3ShareResources(share);
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -8383,7 +8384,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			if (p && sp && TheGameLogic)
 			{
 				const UnsignedInt targetFrame = now + static_cast<UnsignedInt>(sec * LOGICFRAMES_PER_SECOND);
-				if (Object *book = TheGameLogic->findObjectByID(p->getRA3SpellBook()))
+				if (Object *book = TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook()))
 					if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(book, sp))
 						spm->setReadyFrame(targetFrame);
 				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
@@ -8429,7 +8430,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 						}
 				if (targetObj)
 				{
-					Object *book = TheGameLogic->findObjectByID(p->getRA3SpellBook());
+					Object *book = TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook());
 					RA3SpecialPowerModule *spm = book ? RA3ObjectExtension::specialPowerModule(book, sp) : nullptr;
 					if (!spm)
 					{
@@ -8478,7 +8479,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 				}
 				if (targetObj)
 				{
-					Object *book = TheGameLogic->findObjectByID(caster->getRA3SpellBook());
+					Object *book = TheGameLogic->findObjectByID(RA3Player::of(caster)->getRA3SpellBook());
 					RA3SpecialPowerModule *spm = book ? RA3ObjectExtension::specialPowerModule(book, sp) : nullptr;
 					if (!spm)
 					{
@@ -8503,8 +8504,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			Player *p = resolvePlayer(actStr(a, 2));
 			if (sp && p && actBool(a, 3, TRUE))
 			{
-				if (sp->getRequiredPlayerTech() && p->getRA3PlayerTechManager())
-					p->getRA3PlayerTechManager()->grantTech(sp->getRequiredPlayerTech());
+				if (sp->getRequiredPlayerTech() && RA3Player::techManagerOf(p))
+					RA3Player::techManagerOf(p)->grantTech(sp->getRequiredPlayerTech());
 				st.specialPowerAvail[p->getPlayerIndex()][RA3Tutorial::normalizeName(sp->getName().str())] = POWER_AVAIL_AVAILABLE;
 			}
 			return ActiveSeqRun::WAIT_NONE;
@@ -9775,7 +9776,7 @@ Int specialPowerAvailabilityForPlayer(const Player *player, const char *powerNam
 
 Bool campaignScriptsP5On()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD");
 	if (old && old[0] == '1')

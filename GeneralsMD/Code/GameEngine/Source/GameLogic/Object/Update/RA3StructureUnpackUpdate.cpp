@@ -30,6 +30,7 @@
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3OriginalReplay.h"
 #include "Common/ThingFactory.h"
@@ -37,10 +38,10 @@
 #include "Common/SageEnums.h"	// (rules 4, E134: KindOf ACTIVATE_AFTER_UNPACK in the current game's table)
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
+#include "GameClient/RA3Eva.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -74,7 +75,7 @@
 /// sum of 100 / N a frame, as before (a frame more where it falls short of 100: 23, 38, 45, 60, 150, 450)
 static Bool ra3UnpackFramesOn()
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FRAMES_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -85,7 +86,7 @@ static Bool ra3UnpackFramesOn()
 /// GGC_RA3_TIME_TRUNC_OLD=1; not given (~0u): as before
 static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
 {
-	if (r4 == ~0u || !Pathfinder::ra3Rules4Game())
+	if (r4 == ~0u || !RA3Pathfinder::ra3Rules4Game())
 		return before;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIME_TRUNC_OLD");
 	return (old != nullptr && old[0] == '1') ? before : r4;
@@ -96,7 +97,7 @@ static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
 /// disabled type processed, no pause, the four construction model conditions)
 static Bool ra3UnpackPauseOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_PAUSE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -108,7 +109,7 @@ static Bool ra3UnpackPauseOn()
 /// full health / its frames, as before (Generals' dozer construction)
 static Bool ra3UnpackFullHpOn()
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FULLHP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -119,7 +120,7 @@ static Bool ra3UnpackFullHpOn()
 /// no InitialHealth in the data (E2). Not the wall pieces nor the bunker (E0). GGC_RA3_UNPACK_FULLHP_ALL_OLD=1: as before
 static Bool ra3UnpackFullHpAllOn()
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FULLHP_ALL_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -132,7 +133,7 @@ static Bool ra3UnpackFullHpAllOn()
 /// bunker full as it comes up, no one let in while it is built) E1 -> E3 (the comment only)
 static Bool ra3AssembleFullHpOn()
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_FULLHP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -145,7 +146,7 @@ static Bool ra3AssembleFullHpOn()
 /// they are put down) E1 -> E3 (the comment only)
 static Bool ra3WallFullHpOn()
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_WALL_FULLHP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -495,7 +496,7 @@ void RA3StructureUnpackUpdate::ra3YardResume()
 void RA3StructureUnpackUpdate::ra3RecomputeForPower()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
-	if (!m_active || m_paused || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+	if (!m_active || m_paused || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return;
 	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
 	if (isUnitUnpack())
@@ -505,7 +506,7 @@ void RA3StructureUnpackUpdate::ra3RecomputeForPower()
 		return;
 	Object *obj = getObject();
 	const Player *p = obj ? obj->getControllingPlayer() : nullptr;
-	const Real rate = p ? p->ra3PowerRate() : 1.0f;
+	const Real rate = p ? RA3Player::of(p)->ra3PowerRate() : 1.0f;
 	const Real fraction = ra3Fraction();
 	const UnsignedInt newFrames = (UnsignedInt)((double)baseFrames + (1.0 - (double)rate) * (double)baseFrames);
 	m_frames = newFrames;
@@ -568,9 +569,9 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 			const char *tname = obj->getTemplate() ? obj->getTemplate()->getName().str() : "";
 			const Bool isEmpireEggStructure = (builder == nullptr && RA3ConstructionQueue::of(obj) == nullptr &&
 			                                   (_strnicmp(tname, "Japan", 5) == 0 || _strnicmp(tname, "RAU_Japan", 9) == 0));
-			if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			    !(evaOld != nullptr && evaOld[0] == '1') && obj->isKindOf(KINDOF_STRUCTURE) && isEmpireEggStructure)
-				TheEva->playRA3Of(obj->getTemplate(), "productionComplete", player);
+				RA3Eva::get()->playRA3Of(obj->getTemplate(), "productionComplete", player);
 		}
 	}
 	if (const RA3StructureUnpackUpdate *u = of(obj))
@@ -587,7 +588,7 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 	// free miners 3/3 at the placing + 300, E3) the spawners woken here, not at their next 7-frame poll (ours 3/3 at +304);
 	// MR-12b: their check run here at once (7B1AC0 in the same frame), not left to the modules' order in the frame.
 	// GGC_RA3_SPAWN_UNPACK_WAKE_OLD=1 (and rules 2 / 3): as before
-	if (Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_SPAWN_UNPACK_WAKE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_UNPACK_WAKE_OLD")[0] == '1'))
+	if (RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_SPAWN_UNPACK_WAKE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_UNPACK_WAKE_OLD")[0] == '1'))
 		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 			if (RA3SpawnBehavior *spawn = dynamic_cast<RA3SpawnBehavior *>(*m))
 				spawn->wakeOnUnpack(TheGameLogic->getFrame());
@@ -608,7 +609,7 @@ void RA3StructureUnpackUpdate::crc( Xfer *xfer )
 void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
 	const char *lowPowOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
-	const Bool lowPowOn = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(lowPowOld != nullptr && lowPowOld[0] == '1');
+	const Bool lowPowOn = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(lowPowOld != nullptr && lowPowOld[0] == '1');
 	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || m_ra3StatusCleared) ? 7 : (lowPowOn && m_ra3BaseFrames > 0) ? 6 : 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );

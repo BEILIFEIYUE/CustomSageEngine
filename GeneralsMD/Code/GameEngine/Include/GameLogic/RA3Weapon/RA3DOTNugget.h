@@ -29,8 +29,7 @@ public:
 	virtual const char *getTypeName() const override { return "DOT"; }
 	virtual Bool fixesVictims() const override { return FALSE; }
 	virtual Bool recordsWhole() const override { return FALSE; }
-	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
-	
+
 	UnsignedInt m_interval = 1;	///< DamageInterval, logic frames
 	UnsignedInt m_duration = 0;	///< DamageDuration, logic frames; 0: until healed or dead
 	Int m_intervalFrames = -1;		///< (NUGGET_FRAMES) the original's frames, trunc(15 x s); -1 none
@@ -38,5 +37,6 @@ public:
 	Bool m_removeIfHealed = FALSE;
 
 protected:
+	virtual void beforeDealt(Object *victim, Real amount, ObjectID creditID) const override;
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
 };

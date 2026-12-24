@@ -23,6 +23,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/RA3GlobalSettings1C.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectResourceInfo.h"
@@ -36,7 +37,7 @@
 /// (0x0083EFD0) 1 and a player's bonuses for the cost (0) or the time (1), never under 0
 static Real productionFactor(const Player *player, Int which)
 {
-	const Real factor = player->getRA3ProductionBonus(which) + 1.0f;
+	const Real factor = RA3Player::of(player)->getRA3ProductionBonus(which) + 1.0f;
 	return factor < 0.0f ? 0.0f : factor;
 }
 
@@ -47,7 +48,7 @@ Int RA3ObjectResourceInfo::calcCost(const Player *player, Producer producer, Int
 		base = m_buildCost;
 	if (!player || producer == NO_PRODUCER)
 		return base;
-	const Real factor = productionFactor(player, 0) * player->getRA3ProductionCostScale();	// the red alert's
+	const Real factor = productionFactor(player, 0) * RA3Player::of(player)->getRA3ProductionCostScale();	// the red alert's
 	return (Int)(Real)((Real)base * factor);
 }
 
@@ -59,6 +60,6 @@ Int RA3ObjectResourceInfo::calcSeconds(const Player *player, Producer producer) 
 		return seconds;
 	if (producer == WITH_PRODUCER)
 		seconds = (Int)((double)productionFactor(player, 1) * (double)seconds);
-	seconds = (Int)((Real)seconds / player->ra3PowerRate());
+	seconds = (Int)((Real)seconds / RA3Player::of(player)->ra3PowerRate());
 	return RA3GlobalSettings1C::applyHandicapBuildSpeed(seconds, player);
 }

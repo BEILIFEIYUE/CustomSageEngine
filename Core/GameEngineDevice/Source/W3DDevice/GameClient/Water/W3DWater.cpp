@@ -32,6 +32,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
@@ -63,7 +64,6 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptEngine.h"
-#include "W3DDevice/GameClient/RA3/RA3WaterRender.h"
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "W3DDevice/GameClient/W3DDisplay.h"
 #include "W3DDevice/GameClient/W3DPoly.h"
@@ -1566,13 +1566,8 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 		return;
 	}
 
-	// OpenCNC: the water areas of a Red Alert 3 map, with Red Alert 3's water effect
-	if (TheGlobalData->m_ra3Only)
-	{
-		PerfStats::PartScope perf(PerfStats::PART_WATER);	// (R7.8 (4) -perfReport)
-		if (RA3WaterRender::draw(&rinfo.Camera))
-			return;
-	}
+	if (W3DWorldExtension::get().drawWater(rinfo.Camera))	// OpenCNC
+		return;
 
 	switch(m_waterType)
 	{

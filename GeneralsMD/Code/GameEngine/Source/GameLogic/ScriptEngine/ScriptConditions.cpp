@@ -45,6 +45,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/View.h"
 
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -2245,11 +2246,12 @@ Bool ScriptConditions::evaluateSkirmishSuppliesWithinDistancePerimeter(Parameter
 	for (Object *them = iter->first(); them; them = iter->next()) {
 		static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 		SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*) them->findUpdateModule( key_warehouseUpdate );
-		if (!warehouseModule) {
+		const Int ownStore = GameLogicExtension::current().getStoredSupplies( them );
+		if (!warehouseModule && ownStore < 0) {
 			continue;
 		}
 
-		Real value = player->getSupplyBoxValue() * warehouseModule->getBoxesStored();
+		Real value = player->getSupplyBoxValue() * (ownStore >= 0 ? ownStore : warehouseModule->getBoxesStored());
 		if (value > maxValue) {
 			maxValue = value;
 		}

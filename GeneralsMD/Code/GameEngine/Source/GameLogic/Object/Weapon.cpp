@@ -39,6 +39,7 @@
 #define DEFINE_WEAPONPREFIRE_NAMES
 
 #include "Common/crc.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/WeaponEffect.h"
 #include "Common/CRCDebug.h"
 #include "Common/GameAudio.h"
@@ -3208,7 +3209,8 @@ void Weapon::processRequestAssistance( const Object *requestingObject, Object *v
 	projectile->getDrawable()->setDrawableHidden(false);
 	projectile->setTransformMatrix(&worldTransform);
 	projectile->setPosition(&worldPos);
-	projectile->getExperienceTracker()->setExperienceSink( launcher->getID() );
+	if( !GameLogicExtension::current().sinksExperience( projectile, launcher ) )	// OpenCNC
+		projectile->getExperienceTracker()->setExperienceSink( launcher->getID() );
 
 	const PhysicsBehavior* launcherPhys = launcher->getPhysics();
 	PhysicsBehavior* missilePhys = projectile->getPhysics();

@@ -51,10 +51,10 @@
 //Since there can't be more than 1 mouse, might as well keep these static.
 static CriticalSectionClass mutex;
 static Bool isThread;
-static TextureClass *cursorTextures[Mouse::NUM_MOUSE_CURSORS][MAX_2D_CURSOR_ANIM_FRAMES];	///<Textures for each cursor type
-static const Image *cursorImages[Mouse::NUM_MOUSE_CURSORS];			///<Images for use with the RM_POLYGON method.
-static RenderObjClass *cursorModels[Mouse::NUM_MOUSE_CURSORS];	///< W3D models for each cursor type
-static HAnimClass			*cursorAnims[Mouse::NUM_MOUSE_CURSORS];		///< W3D animations for each cursor type
+static TextureClass *cursorTextures[Mouse::MAX_MOUSE_CURSORS][MAX_2D_CURSOR_ANIM_FRAMES];	///<Textures for each cursor type
+static const Image *cursorImages[Mouse::MAX_MOUSE_CURSORS];			///<Images for use with the RM_POLYGON method.
+static RenderObjClass *cursorModels[Mouse::MAX_MOUSE_CURSORS];	///< W3D models for each cursor type
+static HAnimClass			*cursorAnims[Mouse::MAX_MOUSE_CURSORS];		///< W3D animations for each cursor type
 
 ///Mouse polling/update thread function
 static class MouseThreadClass : public ThreadClass
@@ -85,7 +85,7 @@ void MouseThreadClass::Thread_Function()
 W3DMouse::W3DMouse()
 {
 	// zero our event list
-	for (Int i=0; i<NUM_MOUSE_CURSORS; i++)
+	for (Int i=0; i<Mouse::getCursorCount(); i++)
 	{
 		for (Int j=0; j<MAX_2D_CURSOR_ANIM_FRAMES; j++)
 			cursorTextures[i][j]=nullptr;
@@ -135,7 +135,7 @@ void W3DMouse::initPolygonAssets()
 	//Check if texture assets already loaded
 	if (m_currentRedrawMode == RM_POLYGON && cursorImages[1] == nullptr)
 	{
-		for (Int i=0; i<NUM_MOUSE_CURSORS; i++)
+		for (Int i=0; i<Mouse::getCursorCount(); i++)
 		{
 			m_currentPolygonCursor = m_currentCursor;
 			if (!m_cursorInfo[i].imageName.isEmpty())
@@ -147,7 +147,7 @@ void W3DMouse::initPolygonAssets()
 void W3DMouse::freePolygonAssets()
 {
 
-	for (Int i=0; i<NUM_MOUSE_CURSORS; i++)
+	for (Int i=0; i<Mouse::getCursorCount(); i++)
 	{
 		cursorImages[i]=nullptr;
 	}
@@ -226,7 +226,7 @@ void W3DMouse::initGfxAssets()
 	//Check if texture assets already loaded
 	if (m_currentRedrawMode == RM_GFX && cursorTextures[1] == nullptr && am)
 	{
-		for (Int i=0; i<NUM_MOUSE_CURSORS; i++)
+		for (Int i=0; i<Mouse::getCursorCount(); i++)
 		{
 			for (Int j=0; j < MAX_2D_CURSOR_ANIM_FRAMES; j++)
 			{
@@ -247,7 +247,7 @@ void W3DMouse::freeGfxAssets()
 		REF_PTR_RELEASE(m_currentGfxSurface[i]);
 
 	//free textures.
-	for (i=0; i<NUM_MOUSE_CURSORS; i++)
+	for (i=0; i<Mouse::getCursorCount(); i++)
 	{
 		for (Int j=0; j<MAX_2D_CURSOR_ANIM_FRAMES; j++)
 			REF_PTR_RELEASE(cursorTextures[i][j]);
@@ -267,7 +267,7 @@ void W3DMouse::initW3DAssets()
 	//Check if model assets already loaded
 	if ((cursorModels[1] == nullptr && W3DDisplay::m_assetManager))
 	{
-		for (Int i=1; i<NUM_MOUSE_CURSORS; i++)
+		for (Int i=1; i<Mouse::getCursorCount(); i++)
 		{
 			if (!m_cursorInfo[i].W3DModelName.isEmpty())
 			{
@@ -285,7 +285,7 @@ void W3DMouse::initW3DAssets()
 	}
 	if ((cursorAnims[1] == nullptr && W3DDisplay::m_assetManager))
 	{
-		for (Int i=1; i<NUM_MOUSE_CURSORS; i++)
+		for (Int i=1; i<Mouse::getCursorCount(); i++)
 		{
 			if (!m_cursorInfo[i].W3DAnimName.isEmpty())
 			{
@@ -313,7 +313,7 @@ void W3DMouse::initW3DAssets()
 void W3DMouse::freeW3DAssets()
 {
 
-	for (Int i=0; i<NUM_MOUSE_CURSORS; i++)
+	for (Int i=0; i<Mouse::getCursorCount(); i++)
 	{
 		if (W3DDisplay::m_3DInterfaceScene && cursorModels[i])
 		{

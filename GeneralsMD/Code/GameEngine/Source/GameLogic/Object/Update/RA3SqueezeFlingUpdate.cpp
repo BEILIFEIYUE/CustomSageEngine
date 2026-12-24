@@ -43,7 +43,7 @@
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
 #include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
@@ -78,7 +78,7 @@ Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
 /// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
 Bool ra3HdAfterStepOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -88,7 +88,7 @@ Bool ra3HdAfterStepOn()
 /// only under HEIGHT_DIE)
 Bool ra3HdTopOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -98,7 +98,7 @@ Bool ra3HdTopOn()
 /// only under HEIGHT_DIE)
 Bool ra3HdCircleOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -348,7 +348,7 @@ void RA3SqueezeFlingUpdate::loadPostProcess()
 Bool RA3SqueezeFlingUpdate::ra3SqueezeOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_KILL_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 static Bool ra3SqueezeLog()
@@ -391,7 +391,7 @@ static Bool ra3SqueezeBaseSpeedOn()
 	return !(v != nullptr && v[0] == '1');
 }
 
-/// (E257) SQUEEZE_STEP_TEST (R51-15 = R51B-49 / -50: 740A10 = 690C20 and 6A7380): ra3Pull (Pathfinder::ra3SqueezeStepFits)
+/// (E257) SQUEEZE_STEP_TEST (R51-15 = R51B-49 / -50: 740A10 = 690C20 and 6A7380): ra3Pull (RA3Pathfinder::ra3SqueezeStepFits)
 static Bool ra3SqueezeStepTestOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_STEP_TEST_OLD");
@@ -645,7 +645,7 @@ void RA3SqueezeFlingUpdate::ra3Dispatch(const RA3SqueezeFlingUpdateModuleData *d
 /// getActualMaxSpeed x 15 (the importer's Speed / 15 back; a float's last bit aside); =1 the damaged / modified / capped one. The group's
 /// 7435B0 (way 3) is no stand-in (R51B-48, E1 + E2 data): only an aircraft that circles (CirclingRadius > 0) is in such a group and the
 /// singularity's Filter leaves the airborne out, so "not done" is the original's. "May it step there" (R51-15 = R51B-49 / -50, E2 + E1):
-/// SQUEEZE_STEP_TEST asks Pathfinder::ra3SqueezeStepFits (690C20's footprint test and 6A7380's 0x3E line query; 740A10's second half returns 0
+/// SQUEEZE_STEP_TEST asks RA3Pathfinder::ra3SqueezeStepFits (690C20's footprint test and 6A7380's 0x3E line query; 740A10's second half returns 0
 /// both ways: never "yes", not done), and after the step its goal claim follows (6B1B40, R49-08 E1; its place's claims are setPosition's);
 /// =1 validMovementPosition, as before
 void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra3Record &r, Object *victim)
@@ -692,7 +692,7 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 			return TRUE;
 		// OpenCNC (rules 4, E257 12-14, SQUEEZE_STEP_TEST: 740A10 = 690C20 && 6A7380(0x3E), R51-15, E2 + E1) the footprint and the line
 		if (ra3SqueezeStepTestOn())
-			return TheAI->pathfinder()->ra3SqueezeStepFits(victim, at);
+			return RA3Pathfinder::get()->ra3SqueezeStepFits(victim, at);
 		return TheAI->pathfinder()->validMovementPosition(victim->getCrusherLevel() > 0, victim->getLayer(), ai->getPathfindLocoProps(), &at);
 	};
 	Coord3D side = r.pos;
@@ -728,7 +728,7 @@ void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 	arm->setPosition(&at);
 	arm->setOrientation(DETMATH_atan2f(r.pos.y - at.y, r.pos.x - at.x));
 	const char *visOld = GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD");
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1'))
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1'))
 	{
 		const RA3SqueezeFlingUpdateModuleData *d = getRA3SqueezeFlingUpdateModuleData();
 		if (Drawable *armDraw = arm->getDrawable())

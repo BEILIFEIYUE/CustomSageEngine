@@ -42,7 +42,7 @@
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
 #include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
@@ -78,7 +78,7 @@ Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
 /// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
 Bool ra3HdAfterStepOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -88,7 +88,7 @@ Bool ra3HdAfterStepOn()
 /// only under HEIGHT_DIE)
 Bool ra3HdTopOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -98,7 +98,7 @@ Bool ra3HdTopOn()
 /// only under HEIGHT_DIE)
 Bool ra3HdCircleOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -318,7 +318,7 @@ UpdateSleepTime RA3ParabolicCurveUpdate::update()
 Bool RA3ParabolicCurveUpdate::ra3CurveOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PP_CURVE_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 namespace
@@ -426,7 +426,7 @@ namespace
 Bool ra3CurveHandOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PP_CURVE_HAND_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// OpenCNC (rules 4, E247 12-13) GGC_RA3_PP_CURVE_HAND_LOG=1: [curvehand] its hand and the updates it may fire in (prints only)
@@ -643,7 +643,7 @@ void RA3ParabolicCurveUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3ParabolicCurveUpdate::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 3 : 2);	// (rules 4, E146 12-04: 2; E259 12-14: 3)
+	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || RA3Pathfinder::ra3Rules4Game()) ? 3 : 2);	// (rules 4, E146 12-04: 2; E259 12-14: 3)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );

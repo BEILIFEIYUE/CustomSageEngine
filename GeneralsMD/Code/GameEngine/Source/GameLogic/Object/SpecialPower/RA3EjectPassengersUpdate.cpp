@@ -25,7 +25,7 @@
 
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -43,7 +43,7 @@
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E179 12-06, M-13's rest) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"	// OpenCNC (rules 4, E179 12-06, M-13's rest) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -57,7 +57,7 @@
 static Bool ra3EjectRestore( const RA3EjectPassengersUpdateModuleData *d )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_EJECT_RESTORE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && RA3SpecialAbilityUpdate::optParseOn() &&
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && RA3SpecialAbilityUpdate::optParseOn() &&
 		((d->m_abilityOptions[0] >> 26) & 1u) != 0;
 }
 
@@ -74,7 +74,7 @@ void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Height", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_height) },
 		{ "ApexHeight", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_apexHeight) },
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_radius) },
-		{ "EjectionFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionFX) },
+		{ "EjectionFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionFX) },
 		{ "EjectionBoneName", INI::parseAsciiString, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionBoneName) },
 		{ "EjectionBoneOffset", INI::parseCoord3D, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionBoneOffset) },
 		{ "RunOffMapWhenDone", INI::parseBool, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_runOffMapWhenDone) },
@@ -236,7 +236,7 @@ Bool RA3EjectPassengersUpdate::hiddenFlight()
 //-------------------------------------------------------------------------------------------------
 void RA3EjectPassengersUpdate::callOffOnCommand()
 {
-	if (!Pathfinder::ra3EjectSurfaceFifoOn() || m_state == STATE_IDLE)
+	if (!RA3Pathfinder::ra3EjectSurfaceFifoOn() || m_state == STATE_IDLE)
 		return;
 	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
 	if (RA3SpecialAbilityUpdate::optParseOn() && ((d->m_abilityOptions[0] >> 12) & 1u) != 0)
@@ -251,7 +251,7 @@ void RA3EjectPassengersUpdate::callOffOnCommand()
 static void setFlying( Object *passenger, Bool on )
 {
 	const Bool selOld = GGC_LOGIC_ENV("GGC_RA3_PARACHUTE_SELECT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PARACHUTE_SELECT_OLD")[0] == '1';
-	if (!Pathfinder::ra3Rules4Game() || selOld)
+	if (!RA3Pathfinder::ra3Rules4Game() || selOld)
 	{
 		passenger->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), on);
 		if (on)
@@ -328,7 +328,7 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 		return FALSE;
 	Object *passenger = items->front();
 	const UnsignedInt now = TheGameLogic->getFrame();
-	const Bool fifoGate = Pathfinder::ra3EjectSurfaceFifoOn();
+	const Bool fifoGate = RA3Pathfinder::ra3EjectSurfaceFifoOn();
 	Coord3D land = m_targeted ? m_targetPos : *obj->getPosition();
 	if (fifoGate)
 	{
@@ -345,13 +345,13 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 		}
 		m_ejectAngle += m_stepAngle;
 		land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
-		if (Pathfinder::ra3LandingSurfaceKillOn())
+		if (RA3Pathfinder::ra3LandingSurfaceKillOn())
 		{
 			Real waterZ = 0.0f;
 			if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
 				land.z = waterZ;
 		}
-		if (TheAI && !TheAI->pathfinder()->ra3EjectDropCellLegal(obj, passenger, land))
+		if (TheAI && !RA3Pathfinder::get()->ra3EjectDropCellLegal(obj, passenger, land))
 			return FALSE;
 		contain->removeFromContain(passenger, TRUE);
 	}
@@ -366,7 +366,7 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 			land.y += r * DETMATH_sinf(angle);
 		}
 		land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
-		if (Pathfinder::ra3LandingSurfaceKillOn())
+		if (RA3Pathfinder::ra3LandingSurfaceKillOn())
 		{
 			Real waterZ = 0.0f;
 			if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
@@ -385,7 +385,7 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 	else
 		flight = (UnsignedInt)(d->m_height / 2.5f) + 1;
 	const char *manCannonOld = GGC_LOGIC_ENV("GGC_RA3_MANCANNON_FX_BONE_OLD");
-	const Bool exactBoneFX = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool exactBoneFX = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(manCannonOld != nullptr && manCannonOld[0] == '1');
 	Matrix3D ejectMtx = *obj->getTransformMatrix();
 	Coord3D bonePos = *obj->getPosition();
@@ -398,9 +398,9 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 	if (d->m_ejectionFX)
 	{
 		if (exactBoneFX && hasEjectBone)
-			RA3FXList::doFXPos(d->m_ejectionFX, &bonePos, &ejectMtx);
+			SageFXList::doFXPos(d->m_ejectionFX, &bonePos, &ejectMtx);
 		else
-			RA3FXList::doFXObj(d->m_ejectionFX, obj);
+			SageFXList::doFXObj(d->m_ejectionFX, obj);
 	}
 	setFlying(passenger, TRUE);
 	Flying f;
@@ -455,7 +455,7 @@ void RA3EjectPassengersUpdate::landPassenger( Object *passenger, const Coord3D &
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	// OpenCNC (rules 4, IDA displacement package 1: 0x7D3E80 -> 0x757840 -> 0x7BA340 -> 0x70CEB0, E1 + E2)
 	if (TheAI && !passenger->isEffectivelyDead())
-		TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(passenger, launcherId, TRUE);
+		RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(passenger, launcherId, TRUE);
 }
 
 void RA3EjectPassengersUpdate::land( Object *passenger, const Coord3D &pos )
@@ -551,7 +551,7 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 		m_moving = FALSE;
 		const char *bfOld = GGC_LOGIC_ENV("GGC_RA3_BULLFROG_FACE_WATER_OLD");
 		const Bool faceTargetFirst = !(bfOld != nullptr && bfOld[0] == '1') &&
-			TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			m_targeted && !d->m_ignoreTargetLocation &&
 			!obj->isKindOf(KINDOF_IMMOBILE) && !obj->isKindOf(KINDOF_STRUCTURE) && !obj->isKindOf(KINDOF_AIRCRAFT) &&
 			obj->getAI() != nullptr;

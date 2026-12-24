@@ -33,6 +33,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageObjectImport.h"
@@ -40,9 +41,9 @@
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/ParticleSys.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LocomotorSet.h"
 #include "GameLogic/LogicRandomValue.h"
@@ -76,14 +77,14 @@
 
 namespace
 {
-Bool ra3OclMoveOn()     { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_MOVE_OLD");     return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclBusyOn()     { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_BUSY_OLD");     return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclInheritOn()  { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_INHERIT_OLD");  return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclAngleOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_ANGLE_OLD");    return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclForceOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_FORCE_OLD");    return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclDrawsOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_DRAWS_OLD");    return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclLayerOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_LAYER_OLD");    return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclProducerOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_PRODUCER_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclMoveOn()     { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_MOVE_OLD");     return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclBusyOn()     { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_BUSY_OLD");     return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclInheritOn()  { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_INHERIT_OLD");  return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclAngleOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_ANGLE_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclForceOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_FORCE_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclDrawsOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_DRAWS_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclLayerOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_LAYER_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclProducerOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_PRODUCER_OLD"); return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 
 const char *const kRA3DispositionNames[] =
 {
@@ -177,7 +178,7 @@ Bool RA3CreateObjectNugget::upgradesAllow(const Object *sourceObj) const
 		if (!ut)
 			return FALSE;
 		if (ut->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
-			return player != nullptr && player->hasRA3UpgradeComplete(ut);
+			return player != nullptr && RA3Player::of(player)->hasRA3UpgradeComplete(ut);
 		return RA3ObjectExtension::hasUpgrade(sourceObj, ut);
 	};
 
@@ -741,7 +742,7 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		if (m_inheritScriptingName && m_count == 1 && sourceObj != nullptr && !sourceObj->getName().isEmpty() && TheScriptEngine)
 			RA3Scripts::transferObjectName(sourceObj->getName(), obj);
 		if (m_createFX != nullptr)
-			RA3FXList::doFXObj(m_createFX, obj, sourceObj);
+			SageFXList::doFXObj(m_createFX, obj, sourceObj);
 	}
 }
 
@@ -968,7 +969,7 @@ void RA3CreateObjectNugget::parse(INI *ini, void *instance, void * /*store*/, co
 		{ "RA3NoProducer",              INI::parseBool,                    nullptr, offsetof(RA3CreateObjectNugget, m_noProducer) },
 		{ "RA3MinForceYaw",             INI::parseAngleReal,               nullptr, offsetof(RA3CreateObjectNugget, m_minForceYaw) },
 		{ "RA3MaxForceYaw",             INI::parseAngleReal,               nullptr, offsetof(RA3CreateObjectNugget, m_maxForceYaw) },
-		{ "RA3CreateFX",                RA3FXListStore::parseRA3FXList,    nullptr, offsetof(RA3CreateObjectNugget, m_createFX) },
+		{ "RA3CreateFX",                SageFXListStore::parseRA3FXList,    nullptr, offsetof(RA3CreateObjectNugget, m_createFX) },
 		{ "RA3MoveTargetUsesOffset",    INI::parseBool,                    nullptr, offsetof(RA3CreateObjectNugget, m_moveTargetUsesOffset) },
 		{ "RA3MoveEvacuate",            INI::parseBool,                    nullptr, offsetof(RA3CreateObjectNugget, m_moveEvacuate) },
 		{ "RA3FireSpecialPower",        INI::parseAsciiString,             nullptr, offsetof(RA3CreateObjectNugget, m_fireSpecialPower) },
@@ -1014,7 +1015,7 @@ void RA3CreateObjectNugget::bindFromSageBinary(const Sage::BinaryOCLCreateObject
 	if (!cn.putInContainer.empty())
 		m_putInContainer.set(cn.putInContainer.c_str());
 	if (!cn.ra3CreateFX.empty())
-		m_createFX = TheRA3FXListStore ? TheRA3FXListStore->findFXList(cn.ra3CreateFX.c_str()) : nullptr;
+		m_createFX = TheSageFXListStore ? TheSageFXListStore->findFXList(cn.ra3CreateFX.c_str()) : nullptr;
 	m_count = cn.count;
 	if (cn.hasOffset)
 	{

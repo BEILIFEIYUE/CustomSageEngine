@@ -41,10 +41,10 @@
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -106,8 +106,8 @@ void RA3SpecialDisguiseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "TerrainDisguise", parseTerrainDisguise, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_terrainDisguise) },
 		{ "AutoDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_autoDelay) },
 		{ "PreventStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_preventStatus) },
-		{ "DisguiseFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseFX) },
-		{ "DisguiseRevealFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseRevealFX) },
+		{ "DisguiseFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseFX) },
+		{ "DisguiseRevealFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseRevealFX) },
 		{ "FriendlyOpacityMin", INI::parsePercentToReal, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_friendlyOpacityMin) },
 		{ "DisguiseTransitionTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseTransitionFrames) },
 		{ "DisguiseRevealTransitionTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseRevealTransitionFrames) },
@@ -154,7 +154,7 @@ Bool RA3SpecialDisguiseUpdate::disguiseInstantOn() const
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DISGUISE_INSTANT_OLD");
 	const Object *self = getObject();
-	return getRA3SpecialDisguiseUpdateModuleData()->m_disguiseInstant && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return getRA3SpecialDisguiseUpdateModuleData()->m_disguiseInstant && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!( v != nullptr && v[0] == '1' ) && !self->isEffectivelyDead() && !self->testStatus( OBJECT_STATUS_DESTROYED );
 }
 
@@ -354,7 +354,7 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguise()
 			}
 		}
 
-		if ( !keepOwn && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if ( !keepOwn && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!( GGC_LOGIC_ENV("GGC_RA3_DISGUISE_LUA_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISGUISE_LUA_OLD")[0] == '1' ) )
 		{
 			char id[16];
@@ -366,7 +366,7 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguise()
 		sound.setObjectID( self->getID() );
 		TheAudio->addAudioEvent( &sound );
 
-		RA3FXList::doFXPos( data->m_disguiseFX, self->getPosition() );
+		SageFXList::doFXPos( data->m_disguiseFX, self->getPosition() );
 
 		m_disguised = TRUE;
 		self->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
@@ -420,7 +420,7 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguise()
 		sound.setObjectID( self->getID() );
 		TheAudio->addAudioEvent( &sound );
 
-		RA3FXList::doFXPos( data->m_disguiseRevealFX, self->getPosition() );
+		SageFXList::doFXPos( data->m_disguiseRevealFX, self->getPosition() );
 		m_disguised = FALSE;
 		self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
 		self->clearModelConditionState( MODELCONDITION_DISGUISED );
@@ -744,7 +744,7 @@ void RA3SpecialDisguiseUpdate::loadPostProcess()
 void RA3SpecialDisguiseUpdate::ra3NoteDisabled( Object *obj, DisabledType type )
 {
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD" );
-	if ( obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
+	if ( obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
 		return;
 	const Bool typeReveals = type == DISABLED_PARALYZED || type == DISABLED_EMP || type == DISABLED_UNMANNED ||
 		( type == DISABLED_SUBDUED && RA3ObjectExtension::freezeTypeOn() );

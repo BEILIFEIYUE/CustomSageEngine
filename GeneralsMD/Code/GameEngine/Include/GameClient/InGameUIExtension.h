@@ -1,0 +1,75 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// InGameUIExtension.h -- OpenCNC: what a game changes in the engine's in-game interface (InGameUI). The class itself is Zero Hour's
+// way: each hook here does and changes nothing. Client only.
+
+#pragma once
+
+#include "Common/AsciiString.h"
+#include "Common/MessageStream.h"
+#include "GameClient/Color.h"
+#include "GameClient/Mouse.h"
+
+class CommandButton;
+class DisplayString;
+class Drawable;
+class GameWindow;
+class Object;
+class Player;
+
+//-------------------------------------------------------------------------------------------------
+class InGameUIExtension
+{
+public:
+	virtual ~InGameUIExtension() { }
+	static InGameUIExtension &get();		///< the current game's
+
+	// ---- the cursor
+	virtual Bool takesCursor( Mouse::MouseCursor &cursor ) const { return FALSE; }	///< (setMouseCursor) it may change it; TRUE: it has set its own
+	virtual void updateCursor() { }													///< each frame
+	virtual Bool mouseIsOnInterface() const { return FALSE; }						///< on an interface that is no GameWindow
+	/// with several selected: the one an order's hint is for (nullptr: none)
+	virtual void pickOfSeveral( const Drawable *&draw, const Object *&obj ) const { }
+	/// TRUE: cursor is the one for this hint (obj: what is under the mouse; source: the one selected)
+	virtual Bool hintCursor( GameMessage::Type hint, const Object *obj, Bool selectable, const Object *source, GameWindow *window, Mouse::MouseCursor &cursor ) const { return FALSE; }
+
+	// ---- the client (GameClient)
+	virtual void beforeMouseMade() { }
+	virtual void onMouseMade() { }			///< Mouse.ini is read, no cursor is loaded yet
+	virtual void onEvaMade() { }
+	virtual void onClientUpdate() { }		///< each client frame
+
+	// ---- modes
+	virtual void onModesCleared() { }
+	virtual void onInputDisabled() { }
+	virtual void onTargetPicking( const CommandButton *command ) { }				///< a command's target is to be picked now
+
+	// ---- what is shown
+	virtual Bool showsOwnTexts() const { return FALSE; }				///< the subtitle and the timers, not here
+	virtual Bool showsObjectTooltips() const { return TRUE; }
+	virtual Bool showsPlayerInfoList() const { return TRUE; }
+	virtual Int storedSupplies( const Object *obj ) const { return -1; }			///< boxes in a store that is no supply warehouse; -1: none
+	/// a message's look; TRUE: size is the one to use, not adjusted to the resolution
+	virtual Bool styleMessage( Color &color1, Color &color2, AsciiString &font, Int &size, Bool &bold ) const { return FALSE; }
+	virtual Bool placeMessages( Int &x, Int &y ) const { return TRUE; }				///< FALSE: not shown now
+	virtual void styleFloatingText( DisplayString &string, Int &frames ) const { }
+	virtual Real floatingTextRise( Real perFrame ) const { return perFrame; }
+	virtual void rankOf( const Player *player, UnsignedInt &rank, UnsignedInt &points ) const { }
+	virtual void onControlBarMade() { }									///< made again
+};

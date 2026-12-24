@@ -29,12 +29,8 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
-#include "Common/LogicSwitch.h"
 
-#include <algorithm>
 #include <cstdio>
-#include <map>
-#include <vector>
 
 #include "Common/CRCDebug.h"
 #include "Common/FramePacer.h"
@@ -58,25 +54,17 @@
 
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/ObjectIter.h"
-#include "GameLogic/RA3Commands.h"
 //#include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
-#include "GameLogic/RA3OrderChain.h"
-#include "GameLogic/RA3Formation.h"
-#include "GameLogic/RA3PlayerTech.h"
-#include "GameLogic/RA3PlayerTechManager.h"
-#include "GameLogic/RA3PushGame.h"
-#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/VictoryConditions.h"
@@ -108,82 +96,6 @@ static Bool theBuildPlan = false;
 static Object *thePlanSubject[ MAX_PATH_SUBJECTS ];
 static int thePlanSubjectCount = 0;
 //static WindowLayout *background = nullptr;
-
-// ------------------------------------------------------------------------------------------------
-/** OpenCNC (IDA round 14, 14.6.1): Red Alert 3's plain move of several units (the original's 532 order: 82B410 lays
-	out an auto formation, 832C20, when the order has more than one participant and no places yet; RA3Formation::
-	layoutMove). Each unit is sent to its place (one no cell took: the place itself). A kept order (RA3OrderChain) is laid
-	out once, for all its participants alive then, and each later carrying out uses those places. FALSE (the group move
-	as before): not Red Alert 3's, a unit in a container among them, fewer than two that move, GGC_RA3_AUTOFORM_OLD=1 */
-// ------------------------------------------------------------------------------------------------
-static Bool ra3AutoFormationMove( GameLogic *logic, const Coord3D &dest, Bool reverse, AIGroupPtr &group )
-{
-	if (!group || !RA3Formation::on())
-		return FALSE;
-	auto mover = [logic](ObjectID id, Bool &contained) -> Object * {
-		Object *obj = logic->findObjectByID(id);
-		if (!obj || obj->isEffectivelyDead())
-			return nullptr;
-		if (obj->getContainedBy())
-			contained = TRUE;
-		return obj->getAI() && !obj->isKindOf(KINDOF_IMMOBILE) && !obj->getContainedBy() ? obj : nullptr;
-	};
-	Bool contained = FALSE;
-	std::vector<Object *> movers;
-	const VecObjectID &ids = group->getAllIDs();
-	for (VecObjectID::const_iterator it = ids.begin(); it != ids.end(); ++it)
-		if (Object *obj = mover(*it, contained))
-			movers.push_back(obj);
-	if (contained || movers.empty())
-		return FALSE;
-	const std::vector<ObjectID> *participants = nullptr;
-	std::map<ObjectID, Coord3D> *kept = nullptr;
-	Bool *laidOut = nullptr;
-	const Bool fromChain = RA3OrderChain::carryingOrder(participants, kept, laidOut);
-	std::map<ObjectID, Coord3D> now;
-	std::map<ObjectID, Coord3D> &places = fromChain ? *kept : now;
-	// (rules 4, M3 commit D; round 21 B 21.5.4) each member's AI+324, its slot's row priority, kept with the order as the
-	// places are (the original: on the group order, 54E780)
-	std::map<ObjectID, Int> nowPrio;
-	std::map<ObjectID, Int> *keptPrio = fromChain ? RA3OrderChain::carryingFormationPriorities() : nullptr;
-	std::map<ObjectID, Int> &prios = keptPrio ? *keptPrio : nowPrio;
-	if (!fromChain || !*laidOut)
-	{
-		std::vector<Object *> all;
-		if (fromChain)
-		{
-			Bool ignored = FALSE;
-			for (ObjectID id : *participants)
-				if (Object *obj = mover(id, ignored))
-					all.push_back(obj);
-			*laidOut = TRUE;
-		}
-		else
-			all = movers;
-		std::vector<Coord3D> out;
-		std::vector<Int> prio;
-		if (RA3Formation::layoutMove(all, dest, reverse, out, &prio))
-			for (size_t i = 0; i < all.size(); ++i)
-			{
-				places[all[i]->getID()] = out[i];
-				prios[all[i]->getID()] = prio[i];
-			}
-	}
-	if (places.empty())
-		return FALSE;
-	for (Object *obj : movers)
-	{
-		std::map<ObjectID, Coord3D>::const_iterator p = places.find(obj->getID());
-		Coord3D at = p != places.end() ? p->second : dest;
-		obj->getAI()->aiMoveToPosition(&at, CMD_FROM_PLAYER);
-		// (rules 4, M3 commit D; IDA round 20 A 20.2.1, round 21 B 21.5.4) AI+324, the formation slot priority: 54E780 gives
-		// each member its slot's value (rows + 1 - r) as the layout is made; ours after the move is issued (issuing it ends
-		// the old move, 6D9320, which clears it; 82AD10 keeps it round a re-issued move). A member without a slot: 0
-		std::map<ObjectID, Int>::const_iterator q = prios.find(obj->getID());
-		RA3Push::setFormationPriority(obj, q != prios.end() ? q->second : 0);
-	}
-	return TRUE;
-}
 
 // ------------------------------------------------------------------------------------------------
 /** Issue the movement command to the object */
@@ -239,7 +151,7 @@ static void doSetRallyPoint( Object *obj, const Coord3D& pos )
 	//
 	NameKeyType key = NAMEKEY( "BasicHumanLocomotor" );
 	LocomotorSet locomotorSet;
-	// OpenCNC (R10.11): Red Alert 3's data has no BasicHumanLocomotor (the user's issue 14: a Locomotor made of none
+	// OpenCNC (R10.11): a game's data may have no BasicHumanLocomotor (the user's issue 14: a Locomotor made of none
 	// crashed the game at every rally point); without it the point is set wherever it is put (Zero Hour's has it: as
 	// before)
 	const LocomotorTemplate *human = TheLocomotorStore->findLocomotorTemplate( key );
@@ -366,8 +278,7 @@ void GameLogic::clearGameData( Bool showScoreScreen )
 	TheScriptActions->closeWindows(FALSE); // Close victory or defeat windows.
 
 	Bool shellGame = FALSE;
-	// (OpenCNC, R7.7: Red Alert 3 mode shows its own post-game screen, Data\Lua\main.lua)
-	if ((!isInShellGame() || !isInGame()) && showScoreScreen && !TheGlobalData->m_headless && !TheGlobalData->m_ra3Only)
+	if ((!isInShellGame() || !isInGame()) && showScoreScreen && !TheGlobalData->m_headless && m_extension->showsScoreScreen())
 	{
 		shellGame = TRUE;
 		TheTransitionHandler->setGroup("FadeWholeScreen");
@@ -447,39 +358,6 @@ void GameLogic::prepareNewGame( GameMode gameMode, GameDifficulty diff, Int rank
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (S-B step 2 = SM-04 W-3a): a player's unit order, one of the original's 787500 commands (filtered by
-  * AIUpdateInterface::ra3DupDrops): the order chain's kinds but an ability (RA3OrderChain; MSG_RA3_POWER not), and
-  * waypoints, guard, stop, evacuate, repair / heal (GameClient/RA3Plan's list). STAND-IN: the others (a stance, an
-  * ability, exit, scatter, Generals' own) not filtered, their way in the original not read */
-//-------------------------------------------------------------------------------------------------
-static Bool ra3DupOrderMessage( GameMessage::Type t )
-{
-	switch (t)
-	{
-		case GameMessage::MSG_DO_MOVETO:
-		case GameMessage::MSG_RA3_MOVE_FACING:
-		case GameMessage::MSG_DO_ATTACKMOVETO:
-		case GameMessage::MSG_DO_FORCEMOVETO:
-		case GameMessage::MSG_ADD_WAYPOINT:
-		case GameMessage::MSG_RA3_REVERSE_MOVE:
-		case GameMessage::MSG_DO_ATTACK_OBJECT:
-		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
-		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND:
-		case GameMessage::MSG_ENTER:
-		case GameMessage::MSG_DOCK:
-		case GameMessage::MSG_GET_REPAIRED:
-		case GameMessage::MSG_GET_HEALED:
-		case GameMessage::MSG_DO_GUARD_POSITION:
-		case GameMessage::MSG_DO_GUARD_OBJECT:
-		case GameMessage::MSG_EVACUATE:
-		case GameMessage::MSG_DO_STOP:
-			return TRUE;
-		default:
-			return FALSE;
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
 /** This message handles dispatches object command messages to the
   * appropriate objects.
 	* @todo Rename this to "CommandProcessor", or similar. */
@@ -523,14 +401,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 					}
 				}
 				CRCGEN_LOG(( "Creating AIGroup %d in GameLogic::logicMessageDispatcher()", currentlySelectedGroup?currentlySelectedGroup->getID():0 ));
-				// OpenCNC (S3-1): a kept order of Red Alert 3's order chain is for the objects it was kept for, not the selection
-				if (RA3OrderChain::carrying())
-#if RETAIL_COMPATIBLE_AIGROUP
-					RA3OrderChain::fillGroup(currentlySelectedGroup);
-#else
-					RA3OrderChain::fillGroup(currentlySelectedGroup.Peek());
-#endif
-				else
+				if (!m_extension->fillGroup(currentlySelectedGroup))
 #if RETAIL_COMPATIBLE_AIGROUP
 				msgPlayer->getCurrentSelectionAsAIGroup(currentlySelectedGroup);
 #else
@@ -553,7 +424,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 					if (currentlySelectedGroup->removeAnyObjectsNotOwnedByPlayer(msgPlayer))
 						currentlySelectedGroup = nullptr;
 
-				if(TheStatsCollector && !RA3OrderChain::carrying())
+				if(TheStatsCollector && !m_extension->carriesKeptOrder())
 					TheStatsCollector->collectMsgStats(msg);
 			}
 		}
@@ -582,20 +453,11 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 
 	// process the message
 	GameMessage::Type msgType = msg->getType();
-	// OpenCNC (S3-1): Red Alert 3's order chain takes the order mode message, and the unit orders of a player in queue or
-	// planning mode (they are kept, and carried out later through here: GameLogic/RA3OrderChain.h)
-	if (!RA3OrderChain::carrying())
-	{
-#if RETAIL_COMPATIBLE_AIGROUP
-		AIGroup *groupForChain = currentlySelectedGroup;
-#else
-		AIGroup *groupForChain = currentlySelectedGroup.Peek();
-#endif
-		if (RA3OrderChain::takeMessage(msg, msgPlayer, groupForChain))
-			msgType = GameMessage::MSG_INVALID;	// (no case below: nothing carried out now)
-	}
-	// OpenCNC (S-B step 2): a player's unit order goes through the repeated-command filter (the original's 787500 -> 6EFC50)
-	RA3AIUpdateInterface::Ra3DupOrderScope ra3DupScope( ra3DupOrderMessage( msgType ) );
+	if (m_extension->takeMessage(msg, msgPlayer, currentlySelectedGroup))
+		msgType = GameMessage::MSG_INVALID;	// (no case below: nothing carried out now)
+	const GameLogicExtension::MessageScope messageScope( m_extension, msgType );
+	if (m_extension->executeMessage(msgType, msg, msgPlayer, currentlySelectedGroup))
+		msgType = GameMessage::MSG_INVALID;
 	switch( msgType )
 	{
 		case GameMessage::MSG_NEW_GAME:
@@ -658,43 +520,6 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 			onEnableRetaliationMode(msg);
 			break;
 		}
-		// OpenCNC (Red Alert 3, R7.5): Red Alert 3's commands
-		case GameMessage::MSG_RA3_CONSTRUCT:
-		case GameMessage::MSG_RA3_CANCEL_CONSTRUCT:
-		case GameMessage::MSG_RA3_PLACE:
-		case GameMessage::MSG_RA3_PLACE_LINE:
-		case GameMessage::MSG_RA3_HOLD:
-		case GameMessage::MSG_RA3_PRODUCE:
-		case GameMessage::MSG_RA3_CANCEL_PRODUCE:
-		case GameMessage::MSG_RA3_RESEARCH:
-		case GameMessage::MSG_RA3_CANCEL_RESEARCH:
-		case GameMessage::MSG_RA3_SELL:
-		case GameMessage::MSG_RA3_REPAIR:
-		case GameMessage::MSG_RA3_STANCE:
-		case GameMessage::MSG_RA3_POWER:
-		case GameMessage::MSG_RA3_RALLY:
-		{
-			RA3Commands::execute(msg, msgPlayer);
-			break;
-		}
-		// OpenCNC (Red Alert 3, R11.3): the reverse move order: what is selected moves there, as MSG_DO_MOVETO; the ones whose
-		// locomotor can (CanReverseMove) drive backwards all the way
-		case GameMessage::MSG_RA3_REVERSE_MOVE:
-		{
-			Coord3D dest = msg->getArgument( 0 )->location;
-			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
-			    && RA3Scripts::isPositionHumanImpassable(dest))
-				break;
-			if( currentlySelectedGroup )
-			{
-				currentlySelectedGroup->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);	// release any temporary locks.
-				// (IDA round 14, 14.6.1) several: Red Alert 3's auto formation, facing away from the place
-				if (!ra3AutoFormationMove( this, dest, TRUE, currentlySelectedGroup ))
-					currentlySelectedGroup->groupMoveToPosition( &dest, false, CMD_FROM_PLAYER );
-				RA3Commands::startReverseMoves( currentlySelectedGroup->getAllIDs() );
-			}
-			break;
-		}
 		case GameMessage::MSG_DO_WEAPON_AT_LOCATION:
 		{
 			onDoWeaponAtLocation(msg, currentlySelectedGroup);
@@ -717,17 +542,11 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		}
 		case GameMessage::MSG_DO_ATTACKMOVETO:
 		{
-			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
-			    && msg->getArgumentCount() > 0 && RA3Scripts::isPositionHumanImpassable(msg->getArgument(0)->location))
-				break;
 			onDoAttackmoveto(msg, currentlySelectedGroup);
 			break;
 		}
 		case GameMessage::MSG_DO_FORCEMOVETO:
 		{
-			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
-			    && msg->getArgumentCount() > 0 && RA3Scripts::isPositionHumanImpassable(msg->getArgument(0)->location))
-				break;
 			onDoForcemoveto(msg, currentlySelectedGroup);
 			break;
 		}
@@ -735,83 +554,12 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		case GameMessage::MSG_DO_SALVAGE:
 		case GameMessage::MSG_DO_MOVETO:
 		{
-			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
-			    && msg->getArgumentCount() > 0 && RA3Scripts::isPositionHumanImpassable(msg->getArgument(0)->location))
-				break;
 			onDoMoveto(msg, currentlySelectedGroup);
 			break;
 		}
 		case GameMessage::MSG_ADD_WAYPOINT:
 		{
-			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
-			    && msg->getArgumentCount() > 0 && RA3Scripts::isPositionHumanImpassable(msg->getArgument(0)->location))
-				break;
 			onAddWaypoint(msg, currentlySelectedGroup);
-			break;
-		}
-		// OpenCNC (Red Alert 3, S3): a move dragged to face (the original's command 2C): as MSG_DO_MOVETO, then each unit
-		// turns to the angle once there (AIUpdateInterface::setRA3FinalFacing). A unit whose locomotor can drive backwards
-		// (CanReverseMove) and whose way there is more than 90 degrees from the facing drives there backwards, so it gets
-		// there facing about the right way (test8 f6574: the original's Hammer backs east, its gun to the west, then
-		// drives on at once; the rule is a guess from the video, to ask the original). GGC_RA3_FACING_REVERSE_OLD=1: no
-		// backing. The original also lays the group out across the facing; not yet (the group keeps its formation)
-		case GameMessage::MSG_RA3_MOVE_FACING:
-		{
-			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
-			    && msg->getArgumentCount() > 0 && RA3Scripts::isPositionHumanImpassable(msg->getArgument(0)->location))
-				break;
-			// (IDA round 13, 13.3.2) Red Alert 3's formation: each unit to its own place (GameLogic/RA3Formation.h);
-			// GGC_RA3_FORMATION_OLD=1: a group move, as before
-			Bool formed = FALSE;
-			if( currentlySelectedGroup && RA3Formation::on() )
-			{
-				std::vector<Object *> objs;
-				const VecObjectID &ids = currentlySelectedGroup->getAllIDs();
-				for (VecObjectID::const_iterator it = ids.begin(); it != ids.end(); ++it)
-					if (Object *obj = findObjectByID(*it))
-						if (obj->getAI())
-							objs.push_back(obj);
-				std::vector<Coord3D> places;
-				std::vector<Int> prios;	// (rules 4, M3 commit D) AI+324 per member (round 21 B 21.5.4)
-				const Int formation = msg->getArgumentCount() > 3 ? msg->getArgument( 3 )->integer : -1;
-				if (!objs.empty() && RA3Formation::layout(objs, msg->getArgument( 0 )->location, msg->getArgument( 1 )->real, formation, places, &prios))
-				{
-					currentlySelectedGroup->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
-					for (size_t i = 0; i < objs.size(); ++i)
-					{
-						objs[i]->getAI()->aiMoveToPosition(&places[i], CMD_FROM_PLAYER);
-						RA3Push::setFormationPriority(objs[i], i < prios.size() ? prios[i] : 0);	// (M3 commit D: after the move, as above)
-					}
-					formed = TRUE;
-				}
-			}
-			if (!formed)
-				onDoMoveto(msg, currentlySelectedGroup);
-			if( currentlySelectedGroup && msg->getArgumentCount() > 1 )
-			{
-				// (IDA round 13, 13.1 / 13.3) the original's 556: position, angle, formation, flagA, flagB. It drives
-				// backwards only when flagB says so (and it can: Locomotor CanReverseMove, RA3Commands::startReverseMoves);
-				// the final facing is not a wish to reverse. GGC_RA3_FACING_REVERSE_OLD=2: as from 2026-10-31 to 11-01,
-				// backwards also when the goal is behind the final facing (our guess from test8's video)
-				const char *reverseEnv = GGC_LOGIC_ENV("GGC_RA3_FACING_REVERSE_OLD");
-				static const Int reverseOld = reverseEnv ? atoi(reverseEnv) : 0;
-				const Coord3D dest = msg->getArgument( 0 )->location;
-				const Real angle = msg->getArgument( 1 )->real;
-				const Bool flagB = msg->getArgumentCount() > 2 && msg->getArgument( 2 )->boolean;
-				std::vector<ObjectID> backing;
-				const VecObjectID &ids = currentlySelectedGroup->getAllIDs();
-				for (VecObjectID::const_iterator it = ids.begin(); it != ids.end(); ++it)
-					if (Object *obj = findObjectByID(*it))
-						if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
-						{
-							ai->setRA3FinalFacing(angle);
-							const Real dx = dest.x - obj->getPosition()->x, dy = dest.y - obj->getPosition()->y;
-							const Bool guessed = reverseOld == 2 && dx * Cos(angle) + dy * Sin(angle) < 0;
-							if (flagB || guessed)
-								backing.push_back(*it);
-						}
-				RA3Commands::startReverseMoves( backing );
-			}
 			break;
 		}
 		case GameMessage::MSG_DO_GUARD_POSITION:
@@ -1107,7 +855,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 #endif
 
 	/**/ /// @todo: multiplayer semantics
-	if (currentlySelectedGroup && !RA3OrderChain::carrying() && TheRecorder->isPlaybackMode() && TheGlobalData->m_useCameraInReplay && TheControlBar->getObserverLookAtPlayer() == msgPlayer /*&& !TheRecorder->isMultiplayer()*/)
+	if (currentlySelectedGroup && !m_extension->carriesKeptOrder() && TheRecorder->isPlaybackMode() && TheGlobalData->m_useCameraInReplay && TheControlBar->getObserverLookAtPlayer() == msgPlayer /*&& !TheRecorder->isMultiplayer()*/)
 	{
 		const VecObjectID& selectedObjects = currentlySelectedGroup->getAllIDs();
 		TheInGameUI->deselectAllDrawables();
@@ -1602,9 +1350,8 @@ bool GameLogic::onDoMoveto(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &currentlyS
 	{
 		//DEBUG_LOG(("GameLogicDispatch - got a MSG_DO_MOVETO command"));
 		currentlySelectedGroup->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);	// release any temporary locks.
-		// OpenCNC (IDA round 14, 14.6.1): several units of Red Alert 3's: its auto formation
-		if (msg->getType() != GameMessage::MSG_DO_MOVETO || !ra3AutoFormationMove( this, dest, FALSE, currentlySelectedGroup ))
-		currentlySelectedGroup->groupMoveToPosition( &dest, false, CMD_FROM_PLAYER );
+		if (!m_extension->moveGroup( dest, currentlySelectedGroup ))
+			currentlySelectedGroup->groupMoveToPosition( &dest, false, CMD_FROM_PLAYER );
 	}
 
 	return true;
@@ -2031,10 +1778,7 @@ bool GameLogic::onDoForceAttackGround(MAYBE_UNUSED GameMessage *msg, AIGroupPtr 
 		//      the new lock. In this case, the temp lock attempt will fail whenever
 		//      a permanent lock is in effect, thus fixing the ranger and scud and
 		//      allowing the tox tractor to work as well.
-		const char *banzaiOverrideOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_OVERRIDE_OLD");
-		const Bool ra3NoPrimaryGroundLock = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-			!(banzaiOverrideOld != nullptr && banzaiOverrideOld[0] == '1');
-		Bool forceAttackRequiresPrimaryWeapon = !ra3NoPrimaryGroundLock && !currentlySelectedGroup->isIdle();
+		Bool forceAttackRequiresPrimaryWeapon = !currentlySelectedGroup->isIdle() && m_extension->forceAttackKeepsToPrimaryWeapon();
 		if ( forceAttackRequiresPrimaryWeapon )
 		{
 			currentlySelectedGroup->setWeaponLockForGroup( PRIMARY_WEAPON, LOCKED_TEMPORARILY );
@@ -2307,28 +2051,11 @@ bool GameLogic::onCreateSelectedGroup(MAYBE_UNUSED GameMessage *msg)
 	Player *msgPlayer = getMessagePlayer(msg);
 	Bool createNewGroup = msg->getArgument( 0 )->boolean;
 	Bool firstObject = TRUE;
-	std::vector<ObjectID> squads;	///< (1.3.4) the squads selected by this message
 
 	for (Int i = 1; i < msg->getArgumentCount(); ++i) {
 		Object *obj = findObjectByID( msg->getArgument( i )->objectID );
 		if (!obj) {
 			continue;
-		}
-
-		// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member is selected as its squad, each squad once
-		// (an order to a member alone would take it out of its squad's formation). The interface sends the squads; this
-		// is for whatever else names a member (a script, a scenario's messages). Only these games' squads have the
-		// modules: nothing else changes.
-		if (TheGlobalData->m_ra3Only)
-		{
-			if (Object *squad = CC3HordeMemberUpdate::squadOf(obj))
-				obj = squad;
-			if (CC3HordeContain::of(obj))
-			{
-				if (std::find(squads.begin(), squads.end(), obj->getID()) != squads.end())
-					continue;
-				squads.push_back(obj->getID());
-			}
 		}
 
 		selectObject(obj, createNewGroup && firstObject, msgPlayer->getPlayerMask());
@@ -2348,11 +2075,6 @@ bool GameLogic::onRemoveFromSelectedGroup(MAYBE_UNUSED GameMessage *msg)
 		if (!objToRemove) {
 			continue;
 		}
-
-		// OpenCNC (multi-game 1.3.4): a squad's member: its squad
-		if (TheGlobalData->m_ra3Only)
-			if (Object *squad = CC3HordeMemberUpdate::squadOf(objToRemove))
-				objToRemove = squad;
 
 		deselectObject(objToRemove, msgPlayer->getPlayerMask());
 	}
@@ -2739,17 +2461,9 @@ bool GameLogic::onPurchaseScience(MAYBE_UNUSED GameMessage *msg)
 	if (!msgPlayer)
 		return false;
 
-	if (TheGlobalData && TheGlobalData->m_ra3Only)
-	{
-		const NameKeyType techKey = static_cast<NameKeyType>(msg->getArgument(0)->integer);
-		const RA3PlayerTech *tech = (techKey != NAMEKEY_INVALID && TheRA3PlayerTechStore)
-			? TheRA3PlayerTechStore->findPlayerTechByKey(techKey)
-			: nullptr;
-		if (!tech || !msgPlayer->getRA3PlayerTechManager())
-			return false;
-		msgPlayer->getRA3PlayerTechManager()->purchaseTech(tech);
-		return true;
-	}
+	Bool purchased = FALSE;
+	if (m_extension->purchaseTech( msg, msgPlayer, purchased ))
+		return purchased;
 
 	ScienceType science = (ScienceType)msg->getArgument( 0 )->integer;
 

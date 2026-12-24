@@ -24,7 +24,7 @@
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
@@ -98,7 +98,7 @@ namespace
 
 Bool RA3ParkingPlaceBehavior::parkingDoorsFilterOn()
 {
-	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_PARKING_DOORS_FILTER_OLD" );
 	return !( v != nullptr && v[0] == '1' );
@@ -487,7 +487,7 @@ Bool RA3ParkingPlaceBehavior::aircraftSpotsFull( const Player *player, const Thi
 {
 	if ( player == nullptr || thing == nullptr || !RA3GameObjectTemplate::of(thing).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
 		return FALSE;
-	if ( !Pathfinder::ra3Rules4Game() ||
+	if ( !RA3Pathfinder::ra3Rules4Game() ||
 		( GGC_LOGIC_ENV( "GGC_RA3_AIRCRAFT_SPOTS_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_AIRCRAFT_SPOTS_OLD" )[0] == '1' ) )
 		return FALSE;
 	RA3AircraftSpotsCount n = { 0, 0 };
@@ -1149,7 +1149,7 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 	{
 		CRCDEBUG_LOG( ( "Produced at helipad (door = %d)", exitDoor ) );
 		DEBUG_ASSERTCRASH( exitDoor == DOOR_NONE_NEEDED, ( "Hmm, unlikely" ) );
-		const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!( GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" )[0] == '1' );
 		const Bool producedFromAbove = rauGunshipFsmOn() && RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 300 );
 		Matrix3D mtx( 1 );
@@ -1244,7 +1244,7 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 				movedToRallyPoint = TRUE;
 			}
 		}
-		if ( !movedToRallyPoint && ju != nullptr && getRA3ParkingPlaceBehaviorModuleData()->m_bones && Pathfinder::ra3Rules4Game() &&
+		if ( !movedToRallyPoint && ju != nullptr && getRA3ParkingPlaceBehaviorModuleData()->m_bones && RA3Pathfinder::ra3Rules4Game() &&
 			!( GGC_LOGIC_ENV( "GGC_RA3_AIRFIELD_RALLY_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_AIRFIELD_RALLY_OLD" )[0] == '1' ) )
 		{
 			const Coord3D *rallyPoint = getRallyPoint();
@@ -1266,7 +1266,7 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 		Bool enteredAirfield = FALSE;
 		if ( !movedToRallyPoint && ju != nullptr && !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) &&
 			getRA3ParkingPlaceBehaviorModuleData()->m_bones && getObject()->isKindOf( KINDOF_FS_AIRFIELD ) &&
-			Pathfinder::ra3Rules4Game() &&
+			RA3Pathfinder::ra3Rules4Game() &&
 			!( GGC_LOGIC_ENV( "GGC_RA3_EXIT_CMD61_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_EXIT_CMD61_OLD" )[0] == '1' ) )
 		{
 			ju->ra3TakeProducerLocation();
@@ -1283,7 +1283,7 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 			else
 			{
 				const Bool heliExitOld = GGC_LOGIC_ENV( "GGC_RA3_HELI_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_HELI_EXIT_OLD" )[0] == '1';
-				const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 					!( GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" )[0] == '1' );
 				const Bool leaveOnComplete = !ra3HelipadExitExact ||
 					( rauGunshipFsmOn() && RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 300 ) ) ||

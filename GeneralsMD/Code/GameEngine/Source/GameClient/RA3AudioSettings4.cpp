@@ -32,6 +32,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageAssetManager.h"
 #include "GameLogic/RA3PlayerTechManager.h"
@@ -46,7 +47,7 @@
 #include "GameClient/Module/RA3ModelConditionAudioLoopClientBehavior.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/View.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -840,7 +841,7 @@ bool evalCondition(uint32_t condId, UnsignedInt nowFrame, const Player *observed
 
 bool pathMusicDecodeOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return false;
 	const char *env = std::getenv("GGC_RA3_PATHMUSIC_DECODE_OLD");
 	return !(env && env[0] == '1');
@@ -859,7 +860,7 @@ std::string lookupPlayerFactionMusicEvent(const Player *p)
 		return std::string();
 	Sage::AssetDatabase &db = mgr->database();
 
-	const RA3PlayerTemplate *ra3Pt = p->getRA3PlayerTechManager() ? p->getRA3PlayerTechManager()->getPlayerTemplate() : nullptr;
+	const RA3PlayerTemplate *ra3Pt = RA3Player::techManagerOf(p) ? RA3Player::techManagerOf(p)->getPlayerTemplate() : nullptr;
 	AsciiString side = p->getSide();
 	if (side.isEmpty() && ra3Pt)
 		side = ra3Pt->getSide();
@@ -1310,7 +1311,7 @@ void stepLargeGroupAudio()
 
 Bool pathMusicDynamicOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PATH_MUSIC_DYNAMIC_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -1318,7 +1319,7 @@ Bool pathMusicDynamicOn()
 
 Bool audioSettingsOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AUDIO_SETTINGS_P4_OLD");
 	return !(v != nullptr && v[0] == '1');

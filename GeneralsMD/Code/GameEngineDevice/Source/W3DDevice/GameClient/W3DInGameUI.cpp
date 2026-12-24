@@ -42,7 +42,7 @@
 #include "GameClient/GadgetSlider.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/DebugMode.h"
-#include "GameClient/RA3TacticalUIData.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DGUICallbacks.h"
 #include "W3DDevice/GameClient/W3DInGameUI.h"
@@ -456,15 +456,7 @@ void W3DInGameUI::drawSelectionRegion()
 {
 	Real width = 2.0f;
 	UnsignedInt color = 0x9933FF33;  //0xAARRGGBB
-	if (RA3TacticalUIData::tacticalUIDataOn())
-	{
-		const RA3TacticalUIData::DragSelectionData &drag = RA3TacticalUIData::dragSelection();
-		if (drag.valid)
-		{
-			width = drag.boxEdgeWidth;
-			color = drag.boxColorARGB;
-		}
-	}
+	W3DWorldExtension::get().styleDragBox( width, color );	// OpenCNC
 
 	TheDisplay->drawOpenRect( m_dragSelectRegion.lo.x,
 														m_dragSelectRegion.lo.y,
@@ -505,23 +497,16 @@ void W3DInGameUI::drawMoveHints( View *view )
 				HAnimClass *anim;
 
 				// create hint object
-				const char *hintModelName = TheGlobalData->m_moveHintName.str();
-				hint = nullptr;
-				if (RA3TacticalUIData::tacticalUIDataOn())
-				{
-					const RA3TacticalUIData::DestinationMarkerData &dm = RA3TacticalUIData::destinationMarker();
-					if (dm.valid && !dm.defaultRender.model.empty())
-					{
-						hint = W3DDisplay::m_assetManager->Create_Render_Obj(dm.defaultRender.model.c_str());
-						if (hint != nullptr)
-							hintModelName = dm.defaultRender.model.c_str();
-					}
-				}
+				AsciiString hintModelName = W3DWorldExtension::get().getMoveHintModel();	// OpenCNC
+				hint = hintModelName.isEmpty() ? nullptr : W3DDisplay::m_assetManager->Create_Render_Obj(hintModelName.str());
 				if (hint == nullptr)
-					hint = W3DDisplay::m_assetManager->Create_Render_Obj(TheGlobalData->m_moveHintName.str());
+				{
+					hintModelName = TheGlobalData->m_moveHintName;
+					hint = W3DDisplay::m_assetManager->Create_Render_Obj(hintModelName.str());
+				}
 
 				AsciiString animName;
-				animName.format("%s.%s", hintModelName, hintModelName);
+				animName.format("%s.%s", hintModelName.str(), hintModelName.str());
 				anim = W3DDisplay::m_assetManager->Get_HAnim(animName.str());
 
 				// sanity

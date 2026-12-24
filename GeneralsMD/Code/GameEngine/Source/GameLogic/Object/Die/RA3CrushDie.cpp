@@ -26,7 +26,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/LogicPhysics.h"
+#include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3CrushDie.h"
@@ -46,7 +46,7 @@ CrushEnum ra3CrushLocationCheck(Object *crusherObject, Object *victimObject)
 	const Coord3D *pos = crusherObject->getPosition();
 	const Coord3D *otherPos = victimObject->getPosition();
 	Coord3D crusherAt = *pos;
-	if (TheGlobalData->m_ra3Only && crusherObject->getPhysics() && !LogicPhysics::crushesOnContact(crusherObject, victimObject))
+	if (crusherObject->getPhysics() && !RA3Crush::crushesOnContact(crusherObject, victimObject))
 	{
 		const Coord3D *vel = crusherObject->getPhysics()->getVelocity();
 		crusherAt.x -= 0.5f * vel->x;

@@ -33,7 +33,7 @@
 
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 class Player;
 class RA3SpecialPowerTemplate;
 class ThingTemplate;
@@ -49,8 +49,8 @@ public:
 	std::vector<std::pair<Int, AsciiString>> m_terrainDisguise;
 	UnsignedInt m_autoDelay = 30;           ///< frames
 	std::vector<AsciiString> m_preventStatus;
-	const RA3FXList *m_disguiseFX = nullptr;
-	const RA3FXList *m_disguiseRevealFX = nullptr;
+	const SageFXList *m_disguiseFX = nullptr;
+	const SageFXList *m_disguiseRevealFX = nullptr;
 	Real m_friendlyOpacityMin = 0.5f;
 	UnsignedInt m_disguiseTransitionFrames = LOGICFRAMES_PER_SECOND / 2;
 	UnsignedInt m_disguiseRevealTransitionFrames = LOGICFRAMES_PER_SECOND / 2;

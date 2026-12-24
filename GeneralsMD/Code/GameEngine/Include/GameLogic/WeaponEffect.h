@@ -42,7 +42,7 @@
 //                 Duration ms, or no longer (Remove = type); Radius, Arc, Filter, FX (on each one)
 //   AttributeModifier  Red Alert 3 AttributeModifierNugget: a modifier (Modifier = name of the AttributeModifier
 //                 asset) on each object within Radius (or the target) that Arc and Filter take, OwnerModifier on
-//                 the shooter when it reached one (RA3AttributeModifierPool)
+//                 the shooter when it reached one (SageAttributeModifierPool)
 //   OCL           Red Alert 3 WeaponOCLNugget: an ObjectCreationList (OCL = name) at the shooter, or AtTarget
 //                 (the target's middle); what it makes gives its experience to the shooter, a Prism node
 //                 (RA3ScatterUpdate) does not fire again at the target
@@ -152,6 +152,8 @@ public:
 	static const WeaponObjectFilter *parseFilter(INI *ini);
 	/// builds a filter from a space-separated string (kept until deleteAll())
 	static const WeaponObjectFilter *createFilterFromSageString(const char *text);
+	/// effect is kept until deleteAll()
+	static void keep(WeaponEffect *effect);
 	/// frees every parsed effect and filter (WeaponStore teardown)
 	static void deleteAll();
 };

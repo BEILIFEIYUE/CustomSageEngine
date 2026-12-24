@@ -28,7 +28,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/DamageModule.h"
 #include "GameLogic/Module/RA3ActiveBody.h"
@@ -44,7 +44,7 @@ constexpr Real kPropFullHealth = 100.0f;
 
 Bool ra3PropBodyKillOnlyOn(const Object *obj)
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return TRUE;
 	if (obj && obj->isKindOf(KINDOF_PROJECTILE))
 	{
@@ -108,7 +108,7 @@ void RA3PropBody::doDamageFX(const DamageInfo *damageInfo)
 		Coord3D hitPt;
 		const Coord3D *fallbackHit = nullptr;
 		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-		if (!source && Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1') &&
+		if (!source && RA3Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1') &&
 		    RA3BuildingDestruction::HitScope::hitPointFor(damageInfo, hitPt))
 		{
 			fallbackHit = &hitPt;
@@ -205,7 +205,7 @@ void RA3PropBody::attemptDamage(DamageInfo *damageInfo)
 		}
 
 		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-		if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1'))
+		if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1'))
 		{
 			doDamageFX(damageInfo);
 			damageFxDone = TRUE;

@@ -31,7 +31,6 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "Common/Debug.h"
-#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
@@ -42,7 +41,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
-#include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/Module/W3DModelDraw.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DDisplay.h"
@@ -304,7 +303,7 @@ W3DGhostObject::W3DGhostObject()
 	for (Int i = 0; i < MAX_PLAYER_COUNT; i++)
 	{
 		m_parentSnapshots[i] = nullptr;
-		m_ra3Snapshots[i] = nullptr;
+		m_clientSnapshots[i] = nullptr;
 	}
 
 	m_drawableInfo.m_drawable = nullptr;
@@ -322,8 +321,8 @@ W3DGhostObject::~W3DGhostObject()
 {
 	for (Int i = 0; i < MAX_PLAYER_COUNT; i++)
 	{
-		delete m_ra3Snapshots[i];
-		m_ra3Snapshots[i] = nullptr;
+		delete m_clientSnapshots[i];
+		m_clientSnapshots[i] = nullptr;
 	}
 #ifdef DEBUG_CRASHING
 	if (TheGhostObjectManager->trackAllPlayers())
@@ -407,23 +406,15 @@ void W3DGhostObject::snapShot(int playerIndex)
 		}
 	}
 
-	// OpenCNC (R11.4): Red Alert 3's models are no render objects: what the player sees of them now, drawn in their place
-	// while they are in the fog (RA3GhostSnapshot). GGC_RA3_GHOSTS_OLD=1: none, the building itself drawn in the fog as
-	// before (R10.10)
-	Bool ra3Captured = FALSE;
-	const Bool ra3GhostsOld = (GGC_LOGIC_ENV("GGC_RA3_GHOSTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_GHOSTS_OLD")[0] == '1');
-	if (TheGlobalData->m_ra3Only && !ra3GhostsOld)
-	{
-		RA3GhostSnapshot *ra3 = RA3GhostSnapshot::capture(draw, playerIndex);
-		delete m_ra3Snapshots[playerIndex];
-		m_ra3Snapshots[playerIndex] = ra3;
-		if (ra3 && playerIndex == TheGhostObjectManager->getLocalPlayerIndex())
-			ra3->setShown(TRUE);
-		ra3Captured = ra3 != nullptr;
-	}
+	// OpenCNC (R11.4): what is no render object: what the player sees of it now, drawn in its place while it is in the fog
+	delete m_clientSnapshots[playerIndex];
+	m_clientSnapshots[playerIndex] = W3DWorldExtension::get().captureGhost(draw, playerIndex);
+	const Bool captured = m_clientSnapshots[playerIndex] != nullptr;
+	if (captured && playerIndex == TheGhostObjectManager->getLocalPlayerIndex())
+		m_clientSnapshots[playerIndex]->setShown(TRUE);
 
 	//Check if we captured at least one snapshot
-	if (snap != m_parentSnapshots[playerIndex] || ra3Captured)
+	if (snap != m_parentSnapshots[playerIndex] || captured)
 	{
 		//save off other info we may need in case the parent object is destroyed.
 		///@todo: We're going to ignore the case where each player index could be
@@ -562,8 +553,8 @@ void W3DGhostObject::freeSnapShot(int playerIndex)
 			snap = nextSnap;
 		}
 		m_parentSnapshots[playerIndex] = nullptr;
-		delete m_ra3Snapshots[playerIndex];
-		m_ra3Snapshots[playerIndex] = nullptr;
+		delete m_clientSnapshots[playerIndex];
+		m_clientSnapshots[playerIndex] = nullptr;
 	}
 }
 
@@ -571,13 +562,13 @@ void W3DGhostObject::freeSnapShot(int playerIndex)
 // ------------------------------------------------------------------------------------------------
 Bool W3DGhostObject::hasClientSnapshot(int playerIndex, Bool *wasNeutral, UnsignedInt *color) const
 {
-	const RA3GhostSnapshot *ra3 = playerIndex >= 0 && playerIndex < MAX_PLAYER_COUNT ? m_ra3Snapshots[playerIndex] : nullptr;
-	if (!ra3)
+	const ClientGhostSnapshot *client = playerIndex >= 0 && playerIndex < MAX_PLAYER_COUNT ? m_clientSnapshots[playerIndex] : nullptr;
+	if (!client)
 		return FALSE;
 	if (wasNeutral)
-		*wasNeutral = ra3->wasNeutral();
+		*wasNeutral = client->wasNeutral();
 	if (color)
-		*color = ra3->color();
+		*color = client->color();
 	return TRUE;
 }
 
@@ -585,10 +576,10 @@ Bool W3DGhostObject::hasClientSnapshot(int playerIndex, Bool *wasNeutral, Unsign
 // ------------------------------------------------------------------------------------------------
 Bool W3DGhostObject::getClientSnapshot(int playerIndex, GhostClientInfo &info) const
 {
-	const RA3GhostSnapshot *ra3 = playerIndex >= 0 && playerIndex < MAX_PLAYER_COUNT ? m_ra3Snapshots[playerIndex] : nullptr;
-	if (!ra3)
+	const ClientGhostSnapshot *client = playerIndex >= 0 && playerIndex < MAX_PLAYER_COUNT ? m_clientSnapshots[playerIndex] : nullptr;
+	if (!client)
 		return FALSE;
-	info = ra3->info();
+	info = client->info();
 	return TRUE;
 }
 
@@ -616,9 +607,9 @@ Bool W3DGhostObject::removeFromScene(int playerIndex)
 	}
 
 	// OpenCNC (R11.4)
-	if (m_ra3Snapshots[playerIndex] && m_ra3Snapshots[playerIndex]->isShown())
+	if (m_clientSnapshots[playerIndex] && m_clientSnapshots[playerIndex]->isShown())
 	{
-		m_ra3Snapshots[playerIndex]->setShown(FALSE);
+		m_clientSnapshots[playerIndex]->setShown(FALSE);
 		removed = true;
 	}
 
@@ -641,9 +632,9 @@ Bool W3DGhostObject::addToScene(int playerIndex)
 	}
 
 	// OpenCNC (R11.4)
-	if (m_ra3Snapshots[playerIndex] && !m_ra3Snapshots[playerIndex]->isShown())
+	if (m_clientSnapshots[playerIndex] && !m_clientSnapshots[playerIndex]->isShown())
 	{
-		m_ra3Snapshots[playerIndex]->setShown(TRUE);
+		m_clientSnapshots[playerIndex]->setShown(TRUE);
 		added = true;
 	}
 

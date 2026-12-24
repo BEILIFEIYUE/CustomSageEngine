@@ -33,8 +33,8 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3FXListBehavior.h"
@@ -246,7 +246,7 @@ static void logDetonation(const Object *projectile, const char *why, const Objec
 static Bool ra3DetonateKillFlag()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3LineBoneAxisOld()
@@ -257,7 +257,7 @@ static Bool ra3LineBoneAxisOld()
 
 static Bool ra3StraightProjOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_PROJ_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -272,7 +272,7 @@ static Bool ra3LineLog()
 static Bool ra3ContactEndOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_END_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -546,7 +546,7 @@ void RA3ProjectileUpdate::detonate()
 
 	Object *obj = getObject();
 	const char *hitLifeOldEnv = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-	const Bool ra3HitLifeNew = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool ra3HitLifeNew = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
 
 	if (m_detonationWeaponTmpl)
@@ -828,7 +828,7 @@ void RA3ProjectileUpdate::goOff7ABC50(const Coord3D &at, const char *why, const 
 		where = m_lineOn ? m_lineGoal : m_flightPathEnd;
 		const Object *victim = TheGameLogic->findObjectByID(m_victimID);
 		const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-		if (victim != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (victim != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(victim, "NOT_IN_WORLD"))
 			victim = nullptr;
 		if (victim != nullptr)
@@ -971,7 +971,7 @@ void RA3ProjectileUpdate::ra3MagnetRelease()
 //-------------------------------------------------------------------------------------------------
 Bool RA3ProjectileUpdate::bombFallOn() const
 {
-	if (!getRA3ProjectileUpdateModuleData()->m_bombFall || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!getRA3ProjectileUpdateModuleData()->m_bombFall || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_BOMB_FALL_OLD");
 	return !(old != nullptr && old[0] == '1');

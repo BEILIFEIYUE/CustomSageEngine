@@ -23,7 +23,7 @@
 
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
 
-class RA3FXList;
+class SageFXList;
 
 class RA3ActivateLaserNugget : public RA3WeaponEffectNugget
 {
@@ -37,7 +37,7 @@ public:
 	UnsignedInt m_lifetime = 0;				///< Lifetime, logic frames
 	Real m_overShoot = 0.0f;					///< OverShootDistance
 	Bool m_onlyIfInactive = FALSE;			///< (Uprising) OnlyIfInactive
-	const RA3FXList *m_hitGroundFX = nullptr;	///< HitGroundFX
+	const SageFXList *m_hitGroundFX = nullptr;	///< HitGroundFX
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
