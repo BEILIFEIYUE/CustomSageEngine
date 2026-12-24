@@ -1392,7 +1392,8 @@ void drawCounterRows(RA3AptCanvas &canvas, float x0, float y0, float y1, unsigne
 	static UnsignedInt s_changed = 0;
 	static bool s_normal = true;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	const UnsignedInt period = static_cast<UnsignedInt>(look.flashDurationSec * LOGICFRAMES_PER_SECOND);
+	// the original's oversight: the seconds of the data (0.5) are taken for frames (0xA81780), so it changes each time it is drawn
+	const UnsignedInt period = static_cast<UnsignedInt>(look.flashDurationSec);
 	float y = std::floor(y0 + 0.5f);
 	for (const CounterRow &row : g_state.counterRows)
 	{

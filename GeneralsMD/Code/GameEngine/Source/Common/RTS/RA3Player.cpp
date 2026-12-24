@@ -689,6 +689,20 @@ static void ra3PowerDisable( Object *obj, Bool low )
 			u->ra3RecomputeForPower();
 }
 
+/// (0x850350, 0x7C2E80, E1) off: status 107, disabled as without power, the object scripts' OnPowerOutage; on again: the other way
+/// round, and OnPowerRestored unless an EMP holds it. Not here: the announcement of its owner (its EvaEventArray's types 28 / 29)
+void RA3Player::switchPowerOf( Object *building )
+{
+	const Bool off = !RA3WeaponStatuses::isOn( building, "USER_POWERED_DOWN" );
+	RA3WeaponStatuses::set( building, "USER_POWERED_DOWN", off );
+	if( off )
+		building->setDisabled( DISABLED_UNDERPOWERED );
+	else
+		building->clearDisabled( DISABLED_UNDERPOWERED );
+	if( off || !building->isDisabledByType( DISABLED_EMP ) )
+		RA3ObjectScripts::powerChanged( building, !off );
+}
+
 static void ra3DoPowerDisable( Object *obj, void *userData )
 {
 	if( obj )

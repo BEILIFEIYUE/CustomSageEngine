@@ -52,6 +52,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3AIData.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
@@ -1970,6 +1971,18 @@ Bool setDynamicStateSet(const char *stateSetName)
 		return FALSE;
 
 	g_cache.activeStateSetId = it->first;
+	if (RA3Scripts::checkedOpsOn())
+	{
+		// (0x916860, E1) from the start again, in the same set too
+		g_cache.currentStateId = 0;
+		for (auto &state : g_cache.states)
+		{
+			state.second.everEntered = state.second.everExited = false;
+			state.second.lastEnterFrame = state.second.lastExitFrame = 0;
+		}
+		g_cache.musicEnabled = true;
+		return TRUE;
+	}
 	// If the current state is not in the newly bound state set, reset currentStateId to 0 so
 	// stepDynamicMusic enters states[0] of the new state set (0x9167A0 / 0x916830).
 	if (g_cache.currentStateId != 0 &&
@@ -2002,7 +2015,7 @@ Bool enableDefaultDynamicSystem()
 	if (!pathMusicDynamicOn())
 		return FALSE;
 	ensureLoaded();
-	if (g_cache.activeStateSetId == 0)
+	if (g_cache.activeStateSetId == 0 || RA3Scripts::checkedOpsOn())		// (0x56EA10: the standard one, whatever was on)
 		setDynamicStateSet("Standard_Full");
 	g_cache.musicEnabled = (g_cache.activeStateSetId != 0);
 	return g_cache.musicEnabled ? TRUE : FALSE;

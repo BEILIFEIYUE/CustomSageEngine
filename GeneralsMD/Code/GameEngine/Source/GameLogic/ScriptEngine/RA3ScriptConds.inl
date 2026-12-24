@@ -603,6 +603,31 @@ Bool condKindInArea(const RA3ScriptCondition *c)
 	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
 }
 
+/// 0x57EF70: one with nothing to do was hurt in the last 5 seconds by something still there that its weapons are no use against,
+/// or that it can neither reach from where it stands nor get to
+Bool condTeamCannotRetaliate(const RA3ScriptCondition *c)
+{
+	const TeamMembers team(paramStr(c, 0));
+	for (Object *m : team.all)
+	{
+		const AIUpdateInterface *ai = m->getAI();
+		const BodyModuleInterface *body = m->getBodyModule();
+		if (!ai || !ai->isIdle() || !body || !body->getLastDamageInfo() || !body->getLastDamageTimestamp()
+			|| *body->getLastDamageTimestamp() + 5 * LOGICFRAMES_PER_SECOND < TheGameLogic->getFrame())
+			continue;
+		const Object *by = TheGameLogic->findObjectByID(body->getLastDamageInfo()->in.m_sourceID);
+		if (!by || by->isEffectivelyDead())
+			continue;
+		const CanAttackResult can = m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, by, CMD_FROM_SCRIPT);
+		if (can == ATTACKRESULT_POSSIBLE)
+			continue;
+		RA3Pathfinder *pf = RA3Pathfinder::get();
+		if (can != ATTACKRESULT_POSSIBLE_AFTER_MOVING || !pf || !pf->ra3QuickReach("script", m, ai->getPathfindLocoProps(), m->getPosition(), by->getPosition()))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /// What of a player's own the scripts count (set 15).
 template <class F> Int countSelectable(const RA3ScriptCondition *c, const F &fits)
 {
@@ -690,6 +715,24 @@ Bool condPlayerAttacked(const RA3ScriptCondition *c)
 		for (const Player *attacker : attackers)
 			if (by->second.count(attacker->getPlayerIndex()) != 0)
 				return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x588C10: his own that can be garrisoned and are
+Bool condNumGarrisoned(const RA3ScriptCondition *c)
+{
+	for (Player *p : playersOf(c, 0))
+	{
+		Int n = 0;
+		forEachInSet({ p }, RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
+		{
+			const ContainModuleInterface *contain = obj->getContain();
+			if (contain && contain->isGarrisonable() && contain->getContainCount() > 0)
+				++n;
+		});
+		if (compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0)))
+			return TRUE;
 	}
 	return FALSE;
 }
@@ -871,6 +914,8 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "PLAYER_EXCESS_POWER_COMPARE_VALUE", condExcessPower },
 		{ "SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER", condPlayerAttacked },
 		{ "TYPE_SELECTED", condTypeSelected },
+		{ "SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED", condNumGarrisoned },
+		{ "TEAM_IS_ATTACKED_AND_CANNOT_RETALIATE_ANY", condTeamCannotRetaliate },
 		{ "TEAM_DESTROYED", condTeamDestroyed },
 		{ "TEAM_HAS_UNITS", condTeamHasUnits },
 		{ "TEAM_CREATED", condTeamCreated },

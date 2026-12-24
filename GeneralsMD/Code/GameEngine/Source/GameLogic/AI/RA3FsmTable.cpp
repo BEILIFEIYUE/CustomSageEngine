@@ -164,6 +164,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3StateMachine.h"	// (only to check the copy of its translation)
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3Mover.h"	// (F2 part 3: 37's speed 0, RA3_APP_WINGS)
@@ -5874,12 +5875,20 @@ Bool guardPathLeaves( State *state, Int arg )
 }
 
 /// 7F2370 (fsurvey.c, E1; 802BC0's 10 -> 1): the AI's guard area (AI vt+564) and the victim (Alt_or892) not in it
-/// (Cell_boundsAt16). Ours (stand-in 5): the victim further than 6FCA80 from the machine's point
+/// (Cell_boundsAt16 85AB60 -> 99AD30: the area itself). Without one (GGC_RA3_SCRIPT_OPS_OLD=1): further than 6FCA80 from the point
 Bool guardVictimOutside( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
 	const AIUpdateInterface *ai = obj->getAI();
 	const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
+	if ( victim != nullptr && ai->getAreaToGuard() != nullptr )
+	{
+		ICoord3D at;
+		at.x = REAL_TO_INT_FLOOR( victim->getPosition()->x );
+		at.y = REAL_TO_INT_FLOOR( victim->getPosition()->y );
+		at.z = 0;
+		return !ai->getAreaToGuard()->pointInTrigger( at );
+	}
 	const Real range = guardRange( obj );
 	return victim != nullptr && fromGuardPoint2( state, victim->getPosition() ) > range * range;
 }

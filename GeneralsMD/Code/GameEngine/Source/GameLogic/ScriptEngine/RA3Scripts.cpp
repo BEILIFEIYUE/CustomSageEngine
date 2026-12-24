@@ -331,6 +331,7 @@ struct MapScriptState
 	std::map<TeamPrototypeID, ProtoScripts> protoScripts;
 	Bool cameraScrollLocked = FALSE;
 	std::set<std::string> activeImpassableAreas;
+	Bool closeAreasAgain = FALSE;		///< (a loaded game) the pathfinder does not know them yet
 	std::map<std::string, NamedShroudReveal> namedReveals;
 
 	std::map<std::string, bool> flags;
@@ -377,6 +378,7 @@ struct MapScriptState
 	std::map<ObjectID, UnsignedInt> customModelConditionExpirations;
 	std::map<ObjectID, unsigned> scriptOutlines;
 	std::map<ObjectID, UnsignedInt> scriptFlashUntil;
+	std::set<ObjectID> unpowered;		///< the scripts turned their power off (UNIT_AFFECT_OBJECT_PANEL_FLAGS)
 	struct Flash { Int left; Color color; };
 	std::map<ObjectID, Flash> scriptFlashes;		///< (GGC_RA3_SCRIPT_OPS_OLD=1: scriptFlashUntil) a look only, not saved
 	std::map<ObjectID, std::pair<Coord3D, UnsignedInt> > lastScriptMoveGoals;
@@ -482,6 +484,7 @@ void clearRuntimeState(MapScriptState &st)
 	st.cameraAreas.clear();
 	st.cameraScrollLocked = FALSE;
 	st.activeImpassableAreas.clear();
+	st.closeAreasAgain = FALSE;
 	st.namedReveals.clear();
 	st.flags.clear();
 	st.counters.clear();
@@ -512,6 +515,7 @@ void clearRuntimeState(MapScriptState &st)
 	st.scriptOutlines.clear();
 	st.scriptFlashUntil.clear();
 	st.scriptFlashes.clear();
+	st.unpowered.clear();
 	st.lastScriptMoveGoals.clear();
 	st.disallowedBuildings.clear();
 	st.disallowedUpgrades.clear();
@@ -2602,6 +2606,8 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 			const Int cmp = paramInt(c, 1, RA3ScriptParameter::GREATER_EQUAL);
 			const Int rhs = paramInt(c, 2, 1);
 			const AsciiString &typeOrList = paramStr(c, 3);
+			if (opsOn() && !unitOrRemains(rawUnit))		// 0x594DA0
+				return FALSE;
 			std::string unitKey = normalizeScriptKey(rawUnit);
 			if (Object *u = resolveUnit(rawUnit))
 				if (u->getName().isNotEmpty())
@@ -3766,7 +3772,16 @@ void applyPanelFlagToSingleObject(Object *obj, const AsciiString &flagName, Bool
 	}
 	else if (flagName.compareNoCase("Powered") == 0)
 	{
-		obj->setScriptStatus(OBJECT_STATUS_SCRIPT_UNPOWERED, !enable);
+		if (!opsOn())
+			obj->setScriptStatus(OBJECT_STATUS_SCRIPT_UNPOWERED, !enable);
+		else if (enable == (state().unpowered.count(obj->getID()) != 0))		// 0x75CC80: only a change switches it
+		{
+			if (enable)
+				state().unpowered.erase(obj->getID());
+			else
+				state().unpowered.insert(obj->getID());
+			RA3Player::switchPowerOf(obj);
+		}
 	}
 	else if (flagName.compareNoCase("Indestructible") == 0)
 	{
@@ -3838,6 +3853,13 @@ void applyStatusChangeToObject(Object *obj, const AsciiString &statusName, Bool 
 		if (bit >= 0)
 			obj->setStatus(MAKE_OBJECT_STATUS_MASK(static_cast<ObjectStatusTypes>(bit)), on);
 	}
+}
+
+/// 0x59AB00
+void closeAreaToHumans(const AsciiString &name, Bool closed)
+{
+	if (const PolygonTrigger *area = resolveTriggerArea(name))
+		static_cast<RA3Pathfinder *>(TheAI->pathfinder())->closeToHumans(area, closed);
 }
 
 /// (0x6DDED0, 0x6D92D0) before an order of its own a unit leaves its group, and forgets the rest of its way
@@ -4686,7 +4708,17 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			RA3CampaignData5::notifyMissionVictory();
 		if (RA3Tutorial::isActive() && RA3Tutorial::state().lesson >= 1)
 			RA3Tutorial::setLessonCompleted(RA3Tutorial::state().lesson, true, false);
-		if (st.pendingExitFrame == 0)
+		if (opsOn())		// 0x58D3E0: it does not end the game; nothing stays selected, EVA is quiet, the computers stop
+		{
+			if (TheInGameUI)
+				TheInGameUI->deselectAllDrawables();
+			if (TheEva)
+				TheEva->setEvaEnabled(FALSE);
+			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				if (RA3AIPlayer *computer = RA3AIPlayer::of(ThePlayerList->getNthPlayer(i)))
+					computer->setSkirmishAIPaused(TRUE);
+		}
+		else if (st.pendingExitFrame == 0)
 			st.pendingExitFrame = now + 50; // ~3.3s fallback in case QUICKVICTORY does not follow
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -5150,6 +5182,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 				st.activeImpassableAreas.insert(area.str());
 			else
 				st.activeImpassableAreas.erase(area.str());
+			if (opsOn())
+				closeAreaToHumans(area, actBool(a, 1));
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -7234,6 +7268,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			const AsciiString &typeOrList = actStr(a, 1);
 			const std::string cKey = variableKey(actStr(a, 2));
 			Int count = 0;
+			if (!killer && opsOn())		// 0x591D60
+				return ActiveSeqRun::WAIT_NONE;
 			if (killer && typeOrList.isNotEmpty())
 			{
 				auto it = st.killedTypesByPlayer.find(killer->getPlayerIndex());
@@ -9992,7 +10028,7 @@ const NamedCamera *findNamedCamera(const AsciiString &name)
 Bool isPositionHumanImpassable(const Coord3D &pos)
 {
 	const MapScriptState &st = state();
-	if (st.activeImpassableAreas.empty())
+	if (st.activeImpassableAreas.empty() || opsOn())		// (0x696FC0: the paths themselves do not go there)
 		return FALSE;
 	for (const std::string &areaName : st.activeImpassableAreas)
 	{
@@ -10155,6 +10191,12 @@ void update()
 
 	updateExpiredCustomModelConditions();
 	updateScriptFlashes();
+	if (state().closeAreasAgain && opsOn())
+	{
+		state().closeAreasAgain = FALSE;
+		for (const std::string &area : state().activeImpassableAreas)
+			closeAreaToHumans(AsciiString(area.c_str()), TRUE);
+	}
 	updateCameraDistances();
 	updateCameraAreas();
 	updateSpeeches();
@@ -10225,6 +10267,62 @@ void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, O
 	}
 }
 
+namespace
+{
+Bool kindOf(const Object *obj, Int bit)
+{
+	return bit >= 0 && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(bit);
+}
+
+/// (0x857890, E1; its mask 0xCE8DC8 filled by 0x8538F0, E2) what the score counts: a base's buildings and what is SCORE
+Bool isScored(const Object *victim)
+{
+	static std::vector<Int> s_buildings;
+	static Int s_unpacks = -1, s_score = -1;
+	if (s_buildings.empty())
+	{
+		for (const char *kind : { "FS_POWER", "FS_FACTORY", "FS_BASE_DEFENSE", "FS_TECHNOLOGY", "FS_CASH_PRODUCER", "FS_MONEY_STORAGE", "FS_WAR_FACTORY",
+				"FS_BARRACKS", "FS_RADAR", "FS_AIR_FIELD", "FS_TECH_CENTER", "SUPER_WEAPON", "OUTPOST" })
+			s_buildings.push_back(RA3GameObjectTemplate::kindOfBit(kind));
+		s_unpacks = RA3GameObjectTemplate::kindOfBit("UNPACKS_INTO_BUILDING");
+		s_score = RA3GameObjectTemplate::kindOfBit("SCORE");
+	}
+	if (RA3WeaponStatuses::isOn(victim, "DO_NOT_SCORE") || !TheGameLogic->isScoringEnabled())
+		return FALSE;
+	if (kindOf(victim, s_score))
+		return TRUE;
+	return !kindOf(victim, s_unpacks) && std::any_of(s_buildings.begin(), s_buildings.end(), [&](Int bit) { return kindOf(victim, bit) != FALSE; });
+}
+
+/** (0x75D230, E1) who is credited with a kill: a drone's is its producer's. Only an enemy's death is one, of another player, and
+	* neither a clone's nor that of what the interface ignores; of anyone's bridge the score counts the segments */
+void creditKill(MapScriptState &st, const Object *victim, const Object *killer, const std::string &type)
+{
+	static const Int s_passes = RA3GameObjectTemplate::kindOfBit("PASS_EXPERIENCE_TO_PRODUCER");
+	static const Int s_segment = RA3GameObjectTemplate::kindOfBit("BRIDGE_SEGMENT");
+	while (kindOf(killer, s_passes) && killer->getProducerID() != killer->getID())
+	{
+		const Object *producer = TheGameLogic->findObjectByID(killer->getProducerID());
+		if (!producer)
+			break;
+		killer = producer;
+	}
+	const Player *owner = killer->getControllingPlayer();
+	if (!owner || RA3WeaponStatuses::isOn(victim, "CLONED") || victim->isKindOf(KINDOF_IGNORED_IN_GUI))
+		return;
+	const Bool enemy = killer->getRelationship(victim) == ENEMIES;
+	if (enemy ? owner == victim->getControllingPlayer() : !kindOf(victim, s_segment))
+		return;
+	if (enemy && victim->getName().isNotEmpty())
+		st.killedNamedUnitsByPlayer[owner->getPlayerIndex()].insert(normalizeScriptKey(victim->getName()));
+	if (!isScored(victim))
+		return;
+	st.killedTypesByPlayer[owner->getPlayerIndex()][type] += 1;
+	if (killer->getName().isNotEmpty())
+		st.killedTypesByNamedUnit[normalizeScriptKey(killer->getName())][type] += 1;
+}
+}	// namespace
+
 void notifyObjectKilled(Object *victim, Object *killer)
 {
 	if (!victim || !victim->getTemplate())
@@ -10259,7 +10357,9 @@ void notifyObjectKilled(Object *victim, Object *killer)
 
 		if (campaignScriptsP5On())
 		{
-			if (kilOwner >= 0)
+			if (opsOn())
+				creditKill(st, victim, killer, vicNorm);
+			else if (kilOwner >= 0)
 			{
 				st.killedTypesByPlayer[kilOwner][vicNorm] += 1;
 				if (victim->getName().isNotEmpty())
@@ -10275,6 +10375,8 @@ void notifyObjectKilled(Object *victim, Object *killer)
 			for (const auto &refKv : st.unitRefs)
 				if (refKv.second == victim->getID())
 					st.namedDestroyedByTypes[refKv.first].insert(kilNorm);
+			if (opsOn())
+				return;
 			if (killer->getName().isNotEmpty())
 				st.killedTypesByNamedUnit[normalizeScriptKey(killer->getName())][vicNorm] += 1;
 			for (const auto &refKv : st.unitRefs)
@@ -11075,7 +11177,7 @@ protected:
 	virtual void loadPostProcess() override {}
 	virtual void xfer(Xfer *xfer) override
 	{
-		const XferVersion currentVersion = 5;
+		const XferVersion currentVersion = 6;
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
@@ -11172,8 +11274,13 @@ protected:
 			x.item(st.coopPartners);
 			x.item(st.nextPartnerLook);
 		}
+		if (version >= 6)
+			x.item(st.unpowered);
 		if (xfer->getXferMode() == XFER_LOAD)
+		{
 			st.nameIndexCounter = INVALID_ID;
+			st.closeAreasAgain = !st.activeImpassableAreas.empty();
+		}
 	}
 
 private:

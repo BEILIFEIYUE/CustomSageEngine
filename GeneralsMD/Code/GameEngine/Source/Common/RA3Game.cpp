@@ -2470,6 +2470,23 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u squad %s: %d %s around %.0f %.0f", t, w[1].c_str(), count, w[3].c_str(), pos.x, pos.y);
 		return;
 	}
+	// area <name> <x0> <y0> <x1> <y1>: a trigger area for the map scripts (campaign5 act / cond)
+	if (w[0] == "area" && w.size() >= 6)
+	{
+		const Int x[2] = {atoi(w[2].c_str()), atoi(w[4].c_str())}, y[2] = {atoi(w[3].c_str()), atoi(w[5].c_str())};
+		PolygonTrigger *area = newInstance(PolygonTrigger)(4);
+		area->setTriggerName(AsciiString(w[1].c_str()));
+		for (Int i = 0; i < 4; ++i)
+		{
+			ICoord3D corner;
+			corner.x = x[i == 1 || i == 2 ? 1 : 0];
+			corner.y = y[i / 2];
+			corner.z = 0;
+			area->addPoint(corner);
+		}
+		PolygonTrigger::addPolygonTrigger(area);
+		return;
+	}
 	if (w[0] == "lua" && w.size() >= 2)
 	{
 		// (R7.5) the scenario's Lua (see openScenarioModule)
