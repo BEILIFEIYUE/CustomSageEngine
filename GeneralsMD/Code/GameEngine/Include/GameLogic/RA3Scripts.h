@@ -137,6 +137,8 @@ Bool mayAutoAcquire(const Object *obj);
 Bool revealsToAll(const Object *obj);
 /// PLAYER_KILL (0x84D4E0): a mission's computer player stays dead and loses his money
 Bool killedForGood();
+/// a script gives something to a player or a team right now: no capture (0x7AE280, not 0x7AEDB0): its orders go on, no score, no sale
+Bool handingOver();
 /// DISABLE_INPUT (0x584540, 0x8C34E0): the computers use no player powers while a scene runs
 Bool computerPowersPaused();
 /// a line or a film of the scripts' is on: EVA waits for its end (0x539760)

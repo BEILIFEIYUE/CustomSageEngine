@@ -984,6 +984,19 @@ void createOnTeam(const AsciiString &name, const AsciiString &type, const AsciiS
 		st.createdTeamProtos.insert(team->getPrototype());
 }
 
+/// 0x58D880, 0x58F5C0: to a team as it is, whatever it does; a garrisoned building stays with it when it is empty again (0x6D67D0)
+void handOver(Object *obj, Team *team)
+{
+	if (!obj || !team)
+		return;
+	if (RA3GarrisonContain *garrison = dynamic_cast<RA3GarrisonContain *>(obj->getContain()))
+		garrison->setOriginalTeam(team);
+	++s_handingOver;
+	obj->setTeam(team);
+	--s_handingOver;
+	refreshObjectTeamAppearance(obj);
+}
+
 /// 0x7AECB0: what is inside goes along; it stops, unless it garrisons
 void handPassengersTo(Object *container, Team *team)
 {
@@ -1557,6 +1570,10 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "TEAM_SET_OVERRIDE_RELATION_TO_TEAM", opTeamRelationToTeam },
 		{ "TEAM_TRANSFER_TO_PLAYER", opTeamTransferToPlayer },
 		{ "PLAYER_TRANSFER_OWNERSHIP_PLAYER", opPlayerTransfer },
+		{ "UNIT_SET_TEAM", [](const RA3ScriptAction *a) { handOver(resolveUnit(actStr(a, 0)), resolveTeam(actStr(a, 1))); } },
+		{ "NAMED_TRANSFER_OWNERSHIP_PLAYER", [](const RA3ScriptAction *a) {
+			if (Player *p = resolvePlayer(actStr(a, 1)))
+				handOver(resolveUnit(actStr(a, 0)), p->getDefaultTeam()); } },
 		{ "NAMED_HUNT", opNamedHunt },
 		{ "UNIT_KILL_ALL_IN_AREA", opKillAllInArea },
 		{ "TEAM_TELEPORT_TO_WAYPOINT", opTeamTeleport },

@@ -93,6 +93,7 @@
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3GarrisonContain.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -174,6 +175,8 @@ Bool scopeOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SCOPE_OLD")
 Bool firstEvalOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_FIRSTEVAL_OLD")); }
 Bool sequenceOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SEQ_OLD")); }
 Bool disabledRuleOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_DISABLED_OLD")); }
+Int s_handingOver = 0;	///< inside handOver (RA3ScriptOps.inl)
+
 Bool opsOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OPS_OLD")); }
 Bool teamScriptsOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TEAM_OLD")); }
 
@@ -10254,6 +10257,11 @@ Bool speaking()
 Bool computerPowersPaused()
 {
 	return state().computerPowersPaused;
+}
+
+Bool handingOver()
+{
+	return s_handingOver > 0;
 }
 
 Bool killedForGood()
