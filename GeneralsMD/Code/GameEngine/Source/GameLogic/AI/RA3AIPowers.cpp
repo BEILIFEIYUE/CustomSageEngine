@@ -95,6 +95,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Scripts.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -458,7 +459,7 @@ void RA3AIPlayer::updatePowers()
 	if (now >= m_nextPowers)
 	{
 		m_nextPowers = now + (playerPowerSpotNew() ? PLAYER_POWER_FRAMES_R4 : POWER_FRAMES);    // (E132 12-01)
-		if (m_personality->usePlayerPowers)
+		if (m_personality->usePlayerPowers && !RA3Scripts::computerPowersPaused())
 			usePlayerPowers();
 		// OpenCNC (rules 4, E230 12-12, the third cycle's L4 AI_UPDATABLE_BEAT: R49-27 (1) = R46A-17, r49_result_C 4 (1); R50-41,
 		// r50_result_D (cont.): 8C34E0 sets +0x8A4 = now + trunc(15 x G) and calls 8B8ED0 (its only caller), which sends this beat's powers
@@ -918,6 +919,17 @@ void RA3AIPlayer::ra3EnemyTable( Bool first )
 {
 	if (!pairOrderNew() || m_personality == nullptr)
 		return;
+	if (RA3AI::enemyPrioNew() && m_ra3ScriptedEnemyOverride)
+	{
+		// (8BD910) only who is out of the game leaves the scripts' table
+		m_ra3EnemyTable.erase(std::remove_if(m_ra3EnemyTable.begin(), m_ra3EnemyTable.end(), [](const RA3EnemyRank &e)
+											 {
+												 const Player *p = ThePlayerList->getNthPlayer(e.player);
+												 return p == nullptr || !p->isPlayerActive();
+											 }),
+							  m_ra3EnemyTable.end());
+		return;
+	}
 	if (RA3AI::campaignSkirmishAINew() && m_ra3ScriptedEnemyOverride)
 	{
 		m_ra3EnemyTable.erase(std::remove_if(m_ra3EnemyTable.begin(), m_ra3EnemyTable.end(),
@@ -930,7 +942,7 @@ void RA3AIPlayer::ra3EnemyTable( Bool first )
 		static const char *const FIELDS[] = {"EnemySortingEasyDifficulty", "EnemySortingMediumDifficulty", "EnemySortingHardDifficulty",
 											 "EnemySortingBrutalDifficulty"};
 		const Int level = m_level >= 0 && m_level < 4 ? m_level : 2;
-		m_ra3EnemyMode = m_personality->view.integer(FIELDS[level], 2);
+		m_ra3EnemyMode = RA3AI::enemyPrioNew() && m_campaignMode ? 2 : m_personality->view.integer(FIELDS[level], 2);	// (880720)
 		ra3MakeEnemyTable();
 		return;
 	}

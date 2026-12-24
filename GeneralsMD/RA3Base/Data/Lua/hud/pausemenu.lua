@@ -210,7 +210,7 @@ local function populateMapMarkers(screen, tut)
   end
   local minX = tut.mapMinX or 0
   local minY = tut.mapMinY or 0
-  for i, obj in ipairs(s.objectives or {}) do
+  for i, obj in ipairs(require("hud.objectives").perPlace(s.objectives)) do
     if obj.status == "active" and obj.hasPos and obj.x and obj.y then
       local rx = math.max(0, math.min(1, (obj.x - minX) / mapW))
       local ry = math.max(0, math.min(1, 1 - (obj.y - minY) / mapH))

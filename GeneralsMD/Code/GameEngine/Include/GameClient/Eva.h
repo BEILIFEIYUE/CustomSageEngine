@@ -200,6 +200,8 @@ class Eva : public SubsystemInterface
 
 		void setShouldPlay(EvaMessage messageToPlay);
 
+		Bool isEvaEnabled() const { return m_enabled; }
+		Bool isSpeaking() const { return m_evaSpeech.isCurrentlyPlaying(); }
 		void setEvaEnabled(Bool enabled);
 
     // Parse EvaMessage enum name in INI

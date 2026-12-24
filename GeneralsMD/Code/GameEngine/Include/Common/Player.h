@@ -755,6 +755,7 @@ protected:
 	virtual Bool powerOutageStopsRadar() const { return TRUE; }
 	virtual ObjectIterateFunc getPowerDisableFunc() const { return doPowerDisable; }	///< a brown out's change, for each object
 	static void doPowerDisable( Object *obj, void *userData );
+	virtual Bool staysDead() const { return FALSE; }									///< a mission's computer player, once killed
 	virtual void onObjectCaptured( Object *obj ) { }									///< it joined one of our teams (no AutoDepositUpdate)
 	virtual void onObjectBuilt( Object *obj, Bool byProducer ) { }						///< a unit or structure is ready
 	virtual XferVersion getXferVersion() const { return 8; }

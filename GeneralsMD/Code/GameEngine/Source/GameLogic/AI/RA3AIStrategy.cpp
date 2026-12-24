@@ -222,6 +222,12 @@ Bool RA3AIPlayer::baseOf( const Player *p, Coord3D &pos ) const
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::sortEnemies()
 {
+	if (RA3AI::enemyPrioNew() && m_ra3ScriptedEnemyOverride)
+	{
+		ra3EnemyTable(FALSE);
+		ra3SyncScriptedPriorities();
+		return;
+	}
 	if (RA3AI::campaignSkirmishAINew() && m_ra3ScriptedEnemyOverride)
 	{
 		// Preserve scripted priorities (SKIRMISH_AI_SET_ENEMY_PLAYER_PRIORITY / SET_FAVORED_ENEMY), pruning only dead/inactive players
@@ -278,6 +284,10 @@ void RA3AIPlayer::sortEnemies()
 	static const char *const FIELDS[] = {"EnemySortingEasyDifficulty", "EnemySortingMediumDifficulty",
 	                                     "EnemySortingHardDifficulty", "EnemySortingBrutalDifficulty"};
 	const char *how = m_level >= 0 && m_level < 4 ? m_personality->view.enumName(FIELDS[m_level]) : "";
+	static const char *const MODES[] = {"NearestFirst_AllowTies", "NearestFirst_BreakTies", "Flat", "StrongestFirst_AllowTies",
+	                                    "StrongestFirst_BreakTies"};
+	if (RA3AI::enemyPrioNew() && m_campaignMode)	// (one mode for both tables)
+		how = MODES[m_ra3EnemyMode >= 0 && m_ra3EnemyMode < 5 ? m_ra3EnemyMode : 2];
 	const Bool strongest = strstr(how, "Strongest") != nullptr;
 	const Bool flat = strcmp(how, "Flat") == 0;
 	const Bool ties = strstr(how, "AllowTies") != nullptr;

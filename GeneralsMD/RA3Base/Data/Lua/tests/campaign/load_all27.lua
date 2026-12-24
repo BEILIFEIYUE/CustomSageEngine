@@ -7,7 +7,9 @@ local ui = require("ui")
 require("main")
 local shell = require("shell.shell")
 
-local function runRange(firstArg, lastArg, forcedDiff)
+-- minFrames: how long each mission runs (30: the opening scripts only)
+local function runRange(firstArg, lastArg, forcedDiff, minFrames)
+  minFrames = minFrames or 30
   local passed, failed = 0, 0
   local function expect(ok, text)
     if ok then
@@ -56,12 +58,13 @@ local function runRange(firstArg, lastArg, forcedDiff)
   local idx = firstSeq
   local phase = "start"
   local waitTicks = 0
+  local lastFrame = 0
   local totalTicks = 0
   local timerId
 
   timerId = ui.every(50, function()
     totalTicks = totalTicks + 1
-    if totalTicks > 24000 then
+    if totalTicks > 24000 + 27 * minFrames * 2 then
       expect(false, string.format("global timeout at mission #%d phase=%s mode=%s", idx, tostring(phase), tostring(game.mode())))
       ui.cancel(timerId)
       ui.quit()
@@ -92,9 +95,20 @@ local function runRange(firstArg, lastArg, forcedDiff)
         string.format("[%02d/27] campaignMission active state (%s M%d)", item.seq, tostring(cm.faction), tonumber(cm.mission or 0)))
       phase = "wait_game"
       waitTicks = 0
+      lastFrame = 0
     elseif phase == "wait_game" then
       waitTicks = waitTicks + 1
-      if mode == "game" and game.frame() >= 30 then
+      if mode == "game" then
+        lastFrame = game.frame()
+      end
+      if mode == "shell" and lastFrame > 0 then
+        -- the mission's own scripts ended it (nobody plays the units here)
+        local item = queue[idx]
+        expect(false, string.format("[%02d/27] %s M%d over by itself after frame %d",
+          item.seq, item.faction, item.mission, lastFrame))
+        idx = idx + 1
+        phase = "start"
+      elseif mode == "game" and game.frame() >= minFrames then
         local item = queue[idx]
         local p = game.player()
         local tut = game.tutorial()
@@ -135,7 +149,7 @@ local function runRange(firstArg, lastArg, forcedDiff)
         game.exitGame()
         idx = idx + 1
         phase = "start"
-      elseif waitTicks > 1800 then
+      elseif waitTicks > 1800 + minFrames * 2 then
         local item = queue[idx]
         expect(false, string.format("[%02d/27] timeout waiting for %s M%d to enter game (mode=%s)",
           item and item.seq or idx, item and item.faction or "?", item and item.mission or 0, tostring(mode)))

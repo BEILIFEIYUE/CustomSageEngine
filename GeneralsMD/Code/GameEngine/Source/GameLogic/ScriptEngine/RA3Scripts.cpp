@@ -23,11 +23,14 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "GameLogic/RA3ScriptData.h"
 #include "GameLogic/RA3Scripts.h"
 
 #include "Common/AudioAffect.h"
 #include "Common/AudioEventRTS.h"
+#include "Common/ActionManager.h"
 #include "Common/BuildAssistant.h"
+#include "Common/GameState.h"
 #include "Common/DataChunk.h"
 #include "Common/DisabledTypes.h"
 #include "Common/Energy.h"
@@ -47,6 +50,7 @@
 #include "Common/PlayerList.h"
 #include "Common/RA3CampaignData5.h"
 #include "Common/RA3Game.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Tutorial.h"
 #include "Common/Radar.h"
 #include "Common/RandomValue.h"
@@ -57,6 +61,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/WellKnownKeys.h"
+#include "Common/Xfer.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
@@ -82,11 +87,15 @@
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3RunOffMapBehavior.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3GarrisonContain.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -96,9 +105,7 @@
 #include "GameLogic/RA3PlayerTemplate.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
-#include "GameLogic/ScriptConditions.h"
 #include "GameLogic/ScriptEngine.h"
-#include "GameLogic/Scripts.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/TerrainLogic.h"
@@ -111,9 +118,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace RA3Scripts
@@ -157,6 +167,94 @@ std::string normalizeLibraryVfsPath(const AsciiString &rawPath)
 	return p;
 }
 
+// ---- the switches of the corrections of 12-23 (proposed.txt); not set: as the original
+Bool scriptSwitchOn(const char *oldSwitch)
+{
+	return !(oldSwitch && oldSwitch[0] == '1');
+}
+Bool scopeOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SCOPE_OLD")); }
+Bool firstEvalOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_FIRSTEVAL_OLD")); }
+Bool sequenceOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SEQ_OLD")); }
+Bool disabledRuleOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_DISABLED_OLD")); }
+Int s_handingOver = 0;	///< inside handOver (RA3ScriptOps.inl)
+
+Bool opsOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OPS_OLD")); }
+Bool teamScriptsOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TEAM_OLD")); }
+
+/// GGC_RA3_SCRIPT_TRACE=1 (a diagnostic): says which scripts run, and every step of the sequential ones
+void trace(const char *what, const std::string &owner, const AsciiString &name, Int step = -1)
+{
+	static const bool s_on = getenv("GGC_RA3_SCRIPT_TRACE") != nullptr;
+	if (!s_on)
+		return;
+	fprintf(stderr, "[ra3script] f%u %s %s/%s", TheGameLogic ? TheGameLogic->getFrame() : 0u, what, owner.c_str(), name.str());
+	if (step >= 0)
+		fprintf(stderr, " #%d", step);
+	fputc('\n', stderr);
+}
+
+/// A counter or a countdown timer: one table for both (0x58A820). A running one loses 1 a frame down to -1 (0x5AF510).
+struct ScriptCounter
+{
+	Int value = 0;
+	Bool running = FALSE;
+	Bool seconds = FALSE;		///< set as a time in seconds (what is displayed of it)
+	Int duration = 0;			///< GGC_RA3_SCRIPT_SCOPE_OLD=1 only: what RESTART_TIMER starts again
+};
+
+/// A script being executed one action at a time by an object or a team (SequentialScript, 0x56F160).
+struct SequentialScript
+{
+	RA3Script *script = nullptr;
+	ObjectID objectID = INVALID_ID;
+	TeamID teamID = TEAM_ID_INVALID;
+	std::string owner;			///< the player whose script it is: the scope of the names in it
+	Int instruction = -1;
+	Int timesToLoop = 0;		///< -1: for good
+	Int framesToWait = -1;
+	Bool dontAdvance = FALSE;
+
+	Bool sameTarget(const SequentialScript &o) const
+	{
+		return (objectID != INVALID_ID && objectID == o.objectID) || (teamID != TEAM_ID_INVALID && teamID == o.teamID);
+	}
+};
+typedef std::vector<SequentialScript> SequentialChain;	///< what one object or team has to do, one script after the other
+
+/// A team's generic script (0x842D90): still to be tried, and when next.
+struct TeamHook
+{
+	Bool attempt = TRUE;
+	UnsignedInt nextFrame = 0;
+};
+/// A team prototype's copy of one of its generic scripts (0x840250) or of its production condition (0x8432B0).
+struct ProtoScript
+{
+	RA3Script *script = nullptr;
+	std::string owner;
+	Bool active = FALSE;
+	Bool looked = FALSE;		///< looked for already
+	Bool alwaysFalse = FALSE;
+	UnsignedInt nextFrame = 0;
+};
+struct ProtoScripts
+{
+	Bool retrieved = FALSE;
+	ProtoScript generic[MAX_GENERIC_SCRIPTS];
+	ProtoScript production;
+};
+
+/// A use of a special power, until a condition asks for it (0x593E40).
+struct PowerUse
+{
+	std::string power;
+	ObjectID source = INVALID_ID;
+	Bool hasTarget = FALSE;
+	Coord3D target = {0.0f, 0.0f, 0.0f};
+};
+
+enum CameraAreaState { CAMERA_AREA_WAITS = 1, CAMERA_AREA_ENTERED = 2 };
+
 struct LibraryListsBuffer
 {
 	std::vector<std::vector<AsciiString> > perSide;
@@ -173,11 +271,11 @@ struct KillRecordRule
 
 struct ActiveSeqRun
 {
-	Script *script = nullptr;
+	RA3Script *script = nullptr;
 	Player *sidePlayer = nullptr;
 	AsciiString unitName;
 	Team *team = nullptr;
-	ScriptAction *nextAction = nullptr;
+	const RA3ScriptAction *nextAction = nullptr;
 	enum WaitKind
 	{
 		WAIT_NONE = 0,
@@ -218,16 +316,35 @@ struct MapScriptState
 	unsigned librariesMerged = 0;
 	unsigned libraryScriptsMerged = 0;
 	unsigned libraryScriptsOverridden = 0;
+	std::vector<std::unique_ptr<RA3ScriptList> > sideScripts;	///< by the map's players; SidesInfo's list is Zero Hour's
 
 	// Runtime script execution state (cleared on reset / onNewMap)
 	Player *currentSidePlayer = nullptr;
+	std::string scope;			///< the player whose script runs: the owner of a name without a '/' (+97632)
+	Team *callingTeam = nullptr;		///< the team a script was called for (+97636)
+	TeamID conditionTeam = TEAM_ID_INVALID;		///< the team a sequential script runs on (+97644)
+	ObjectID conditionObject = INVALID_ID;		///< the object a sequential script runs on (+97648)
+	std::vector<SequentialChain> sequences;
+	std::map<TeamID, std::vector<TeamHook> > teamHooks;
+	std::map<TeamPrototypeID, ProtoScripts> protoScripts;
 	Bool cameraScrollLocked = FALSE;
 	std::set<std::string> activeImpassableAreas;
 	std::map<std::string, NamedShroudReveal> namedReveals;
 
 	std::map<std::string, bool> flags;
-	std::map<std::string, Int> counters;
-	std::map<std::string, UnsignedInt> timers;			// normalized timer key -> expiration frame
+	std::map<std::string, ScriptCounter> counters;		// counterKey -> counters and countdown timers
+	struct Speech		///< a line or a film the scripts want, in EVA's queue (Eva +140, 0x53C500)
+	{
+		AsciiString name;
+		AsciiString subtitle;
+		Real subtitleSeconds = 0.0f;
+		Bool movie = FALSE;
+	};
+	std::vector<Speech> speeches;			///< waiting, the first comes next
+	Speech speech;							///< the one that runs now (no name: none)
+	UnsignedInt speechStart = 0;
+	UnsignedInt speechHandle = 0;			///< its sound (not saved)
+	Bool speechHeard = FALSE;				///< its sound was playing once (not saved)
 	std::map<std::string, UnsignedInt> audioEndFrames;	// normalized audio event -> completion frame
 	std::map<std::string, ObjectID> unitRefs;			// normalized ref name -> ObjectID
 	std::map<std::string, std::set<std::string> > objectLists; // normalized _OBJECT LIST_* -> normalized template names
@@ -246,7 +363,7 @@ struct MapScriptState
 	Real cumScrollDist = 0.0f;
 	Real cumRotateDeg = 0.0f;
 	Real cumZoomDist = 0.0f;
-	std::map<const Condition *, Real> condCamBaseline;
+	std::map<const RA3ScriptCondition *, Real> condCamBaseline;
 
 	std::map<Int, std::set<std::string> > triggeredPowers;
 	std::map<std::pair<Int, ObjectID>, std::set<std::string> > triggeredPowersFromUnit;
@@ -282,16 +399,17 @@ struct MapScriptState
 	std::string scriptResult;		// "victory" or "defeat"
 	UnsignedInt pendingExitFrame = 0;
 	Bool exitTriggered = FALSE;
+	std::set<ObjectID> autoAcquireUnits;	///< who may pick AUTO_ACQUIRABLE_BY_AI targets by himself (Object +0x4DD)
+	std::set<Int> autoAcquirePlayers;		///< all of these players' units too (+0x109)
+	Bool computerPowersPaused = FALSE;		///< while a scene has the input off
+	Bool scriptsStopped = FALSE;		///< the end of a lost mission: the scripts and their timers stand still
 	std::set<const Team *> populatedTeams;
 
-	std::map<const Script *, UnsignedInt> nextEvalFrame;
 	std::vector<ActiveSeqRun> activeSeqRuns;
 
 	// Phase 5 campaign script runtime state (GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD)
 	AsciiString currentSeqUnitName;
 	Team *currentSeqTeam = nullptr;
-	std::map<std::string, UnsignedInt> timerDurations;
-	std::set<std::string> stoppedTimers;
 	std::map<Int, Int> playerBasePower;
 	std::map<Int, Int> playerMoneyCap;
 	std::set<Int> threatBonusDisabledPlayers;
@@ -318,6 +436,16 @@ struct MapScriptState
 	std::map<Int, std::string> testPlayerPersonalities;
 	Int subroutineDepth = 0;
 
+	// named objects, looked up again when objects were created or names given since (0x5954C0)
+	std::unordered_map<std::string, ObjectID> nameIndex;
+	ObjectID nameIndexCounter = INVALID_ID;
+	std::set<std::string> namesSeen;		///< the names objects had (+97652): NAMED_DESTROYED needs that there was one
+
+	std::map<Int, std::vector<PowerUse> > powerUses;		///< by player
+	std::map<std::pair<Int, std::string>, Int> lastTypeCounts;	///< PLAYER_LOST_OBJECT_TYPE: player and type
+	std::map<std::string, Int> cameraAreas;		///< CameraAreaState by area
+	UnsignedInt nameIndexFrame = 0;
+
 	std::set<std::string> loggedUnknownConditions;
 	std::set<std::string> loggedUnknownActions;
 };
@@ -332,13 +460,29 @@ void clearRuntimeState(MapScriptState &st)
 {
 	st.activeBorder = 0;
 	st.currentSidePlayer = nullptr;
+	st.scope.clear();
+	st.callingTeam = nullptr;
+	st.conditionTeam = TEAM_ID_INVALID;
+	st.conditionObject = INVALID_ID;
+	st.sequences.clear();
+	st.teamHooks.clear();
+	st.protoScripts.clear();
+	st.nameIndexCounter = INVALID_ID;
+	st.namesSeen.clear();
+	st.powerUses.clear();
+	st.lastTypeCounts.clear();
+	st.cameraAreas.clear();
 	st.cameraScrollLocked = FALSE;
 	st.activeImpassableAreas.clear();
 	st.namedReveals.clear();
 	st.flags.clear();
 	st.counters.clear();
-	st.timers.clear();
 	st.audioEndFrames.clear();
+	st.speeches.clear();
+	st.speech = MapScriptState::Speech();
+	st.speechStart = 0;
+	st.speechHandle = 0;
+	st.speechHeard = FALSE;
 	st.unitRefs.clear();
 	st.objectLists.clear();
 	st.unitWasInsideArea.clear();
@@ -378,13 +522,14 @@ void clearRuntimeState(MapScriptState &st)
 	st.scriptResult.clear();
 	st.pendingExitFrame = 0;
 	st.exitTriggered = FALSE;
+	st.scriptsStopped = FALSE;
+	st.autoAcquireUnits.clear();
+	st.autoAcquirePlayers.clear();
+	st.computerPowersPaused = FALSE;
 	st.populatedTeams.clear();
-	st.nextEvalFrame.clear();
 	st.activeSeqRuns.clear();
 	st.currentSeqUnitName.clear();
 	st.currentSeqTeam = nullptr;
-	st.timerDurations.clear();
-	st.stoppedTimers.clear();
 	st.playerBasePower.clear();
 	st.playerMoneyCap.clear();
 	st.threatBonusDisabledPlayers.clear();
@@ -415,27 +560,169 @@ void clearRuntimeState(MapScriptState &st)
 }
 
 // ---------------------------------------------------------------------------
+// Names and variables
+// ---------------------------------------------------------------------------
+
+/// 0x85D2A0: "owner/name" names a flag, a counter, a timer or a script of that player's; without a '/' it is one of
+/// the player's whose script runs; "/name" is player 0's, who has no name.
+void splitName(const char *raw, std::string &owner, std::string &name)
+{
+	const char *slash = strchr(raw, '/');
+	if (slash)
+	{
+		owner.assign(raw, static_cast<size_t>(slash - raw));
+		name = slash + 1;
+	}
+	else
+	{
+		owner = state().scope;
+		name = raw;
+	}
+}
+
+std::string variableKey(const AsciiString &raw)
+{
+	if (!scopeOn())
+		return normalizeScriptKey(raw);
+	std::string owner, name;
+	splitName(raw.str(), owner, name);
+	owner += '/';
+	return owner + name;
+}
+
+Int randomBetween(Int lo, Int hi)
+{
+	if (lo > hi)
+		std::swap(lo, hi);
+	return lo == hi && !scopeOn() ? lo : GameLogicRandomValue(lo, hi);
+}
+
+/// GGC_RA3_SCRIPT_SCOPE_OLD=1: the timers were a table of their own
+std::string timerKey(const AsciiString &raw)
+{
+	return scopeOn() ? variableKey(raw) : "\001" + variableKey(raw);
+}
+
+Int counterValue(const AsciiString &raw)
+{
+	const std::map<std::string, ScriptCounter> &counters = state().counters;
+	const auto it = counters.find(variableKey(raw));
+	return it != counters.end() ? it->second.value : 0;
+}
+
+/// 0x58B390, 0x58AF90: a time in seconds is whole frames, rounded up
+Int secondsToFrames(Real seconds)
+{
+	return static_cast<Int>(std::ceil(seconds * LOGICFRAMES_PER_SECOND));
+}
+
+void startTimer(const AsciiString &raw, Int frames, Bool seconds)
+{
+	ScriptCounter &c = state().counters[timerKey(raw)];
+	c.value = frames;
+	c.running = TRUE;
+	c.seconds = seconds;
+	c.duration = frames;
+}
+
+/// 0x5AF510, before the scripts of the frame
+void countTimersDown()
+{
+	for (auto &kv : state().counters)
+		if (kv.second.running && kv.second.value >= 0)
+			--kv.second.value;
+}
+
+/// Runs a script's conditions and actions as a player's: the scope of the names, for as long as it lives (0x571180).
+class ScopeOfNames
+{
+public:
+	explicit ScopeOfNames(const std::string &owner) : m_saved(state().scope) { state().scope = owner; }
+	~ScopeOfNames() { state().scope = m_saved; }
+	ScopeOfNames(const ScopeOfNames &) = delete;
+	ScopeOfNames &operator=(const ScopeOfNames &) = delete;
+
+private:
+	std::string m_saved;
+};
+
+/// the name of the map's player i ("" for player 0)
+std::string sideName(Int i)
+{
+	SidesInfo *si = TheSidesList && i < TheSidesList->getNumSides() ? TheSidesList->getSideInfo(i) : nullptr;
+	return si ? si->getDict()->getAsciiString(TheKey_playerName).str() : "";
+}
+
+RA3ScriptList *sideScriptList(Int i)
+{
+	std::vector<std::unique_ptr<RA3ScriptList> > &lists = state().sideScripts;
+	return i >= 0 && i < static_cast<Int>(lists.size()) ? lists[static_cast<size_t>(i)].get() : nullptr;
+}
+
+/// the map's player whose scripts are 'owner''s (0x56F0D0), or -1
+Int sideOfOwner(const std::string &owner)
+{
+	for (Int i = 0; i < static_cast<Int>(state().sideScripts.size()); ++i)
+		if (sideName(i) == owner)
+			return i;
+	return -1;
+}
+
+std::string nameOfPlayer(const Player *player)
+{
+	return player && TheNameKeyGenerator ? TheNameKeyGenerator->keyToName(player->getPlayerNameKey()).str() : "";
+}
+
+/// A script or a group of scripts by its name, among the scripts of the player the name says (0x58AE30, 0x58ADA0).
+struct FoundScript
+{
+	RA3Script *script = nullptr;
+	RA3ScriptGroup *group = nullptr;
+	std::string owner;
+};
+
+void findScriptIn(RA3Script *first, RA3ScriptGroup *groups, const std::string &name, FoundScript &found)
+{
+	for (RA3Script *s = first; s && !found.script; s = s->getNext())
+		if (name == s->getName().str())
+			found.script = s;
+	for (RA3ScriptGroup *g = groups; g; g = g->getNext())
+	{
+		if (!found.group && name == g->getName().str())
+			found.group = g;
+		findScriptIn(g->getScript(), g->getFirstChildGroup(), name, found);
+	}
+}
+
+FoundScript findScoped(const AsciiString &raw)
+{
+	FoundScript found;
+	std::string name;
+	splitName(raw.str(), found.owner, name);
+	if (RA3ScriptList *sl = sideScriptList(sideOfOwner(found.owner)))
+		findScriptIn(sl->getScript(), sl->getScriptGroup(), name, found);
+	return found;
+}
+
+// ---------------------------------------------------------------------------
 // Parameter & Comparison Helpers
 // ---------------------------------------------------------------------------
 
-const AsciiString &paramStr(const Condition *c, Int idx)
+const AsciiString &paramStr(const RA3ScriptCondition *c, Int idx)
 {
-	Condition *nc = const_cast<Condition *>(c);
-	const Parameter *p = (nc && idx >= 0 && idx < nc->getNumParameters()) ? nc->getParameter(idx) : nullptr;
+	const RA3ScriptParameter *p = c ? c->getParameter(idx) : nullptr;
 	return p ? p->getString() : AsciiString::TheEmptyString;
 }
 
-Int paramInt(const Condition *c, Int idx, Int defVal = 0)
+Int paramInt(const RA3ScriptCondition *c, Int idx, Int defVal = 0)
 {
-	Condition *nc = const_cast<Condition *>(c);
-	const Parameter *p = (nc && idx >= 0 && idx < nc->getNumParameters()) ? nc->getParameter(idx) : nullptr;
+	const RA3ScriptParameter *p = c ? c->getParameter(idx) : nullptr;
 	return p ? p->getInt() : defVal;
 }
 
-Real paramReal(const Condition *c, Int idx, Real defVal = 0.0f)
+Real paramReal(const RA3ScriptCondition *c, Int idx, Real defVal = 0.0f)
 {
-	Condition *nc = const_cast<Condition *>(c);
-	const Parameter *p = (nc && idx >= 0 && idx < nc->getNumParameters()) ? nc->getParameter(idx) : nullptr;
+	const RA3ScriptParameter *p = c ? c->getParameter(idx) : nullptr;
 	return p ? p->getReal() : defVal;
 }
 
@@ -443,12 +730,12 @@ Bool compareInts(Int lhs, Int cmpType, Int rhs)
 {
 	switch (cmpType)
 	{
-		case Parameter::LESS_THAN:     return lhs < rhs;
-		case Parameter::LESS_EQUAL:    return lhs <= rhs;
-		case Parameter::EQUAL:         return lhs == rhs;
-		case Parameter::GREATER_EQUAL: return lhs >= rhs;
-		case Parameter::GREATER:       return lhs > rhs;
-		case Parameter::NOT_EQUAL:     return lhs != rhs;
+		case RA3ScriptParameter::LESS_THAN:     return lhs < rhs;
+		case RA3ScriptParameter::LESS_EQUAL:    return lhs <= rhs;
+		case RA3ScriptParameter::EQUAL:         return lhs == rhs;
+		case RA3ScriptParameter::GREATER_EQUAL: return lhs >= rhs;
+		case RA3ScriptParameter::GREATER:       return lhs > rhs;
+		case RA3ScriptParameter::NOT_EQUAL:     return lhs != rhs;
 		default:                       return lhs == rhs;
 	}
 }
@@ -563,8 +850,6 @@ Player *resolvePlayer(const AsciiString &rawName)
 		return ThePlayerList->getLocalPlayer();
 	}
 
-	if (TheScriptEngine)
-		return TheScriptEngine->getPlayerFromAsciiString(rawName);
 	return nullptr;
 }
 
@@ -655,24 +940,47 @@ void resolveTargetPlayers(const AsciiString &rawName, std::vector<Player *> &out
 		out.push_back(p);
 }
 
-Object *findObjectByNameFallback(const char *wanted)
+/// The living object of a name (0x57F8E0's second look, over 0x5954C0's list of the named objects).
+Object *findObjectByName(const char *wanted)
 {
 	if (!wanted || !*wanted || !TheGameLogic)
 		return nullptr;
-	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	MapScriptState &st = state();
+	const std::string key = toLowerStr(wanted);
+	const ObjectID created = TheGameLogic->getObjectIDCounter();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Int pass = 0; pass < 2; ++pass)
 	{
-		if (!obj->isEffectivelyDead() && obj->getName().compareNoCase(wanted) == 0)
-			return obj;
-		if (ContainModuleInterface *cm = obj->getContain())
+		if (st.nameIndexCounter != created || st.nameIndexFrame != now)
 		{
-			const ContainedItemsList *items = cm->getContainedItemsList();
-			if (items)
+			st.nameIndex.clear();
+			const auto add = [&st](const Object *obj)
 			{
-				for (Object *sub : *items)
-					if (sub && !sub->isEffectivelyDead() && sub->getName().compareNoCase(wanted) == 0)
-						return sub;
+				if (obj && !obj->isEffectivelyDead() && obj->getName().isNotEmpty())
+				{
+					const std::string name = toLowerStr(obj->getName().str());
+					st.nameIndex.emplace(name, obj->getID());
+					st.namesSeen.insert(name);
+				}
+			};
+			for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			{
+				add(obj);
+				if (ContainModuleInterface *cm = obj->getContain())
+					if (const ContainedItemsList *items = cm->getContainedItemsList())
+						for (Object *sub : *items)
+							add(sub);
 			}
+			st.nameIndexCounter = created;
+			st.nameIndexFrame = now;
 		}
+		const auto it = st.nameIndex.find(key);
+		if (it == st.nameIndex.end())
+			return nullptr;
+		Object *obj = TheGameLogic->findObjectByID(it->second);
+		if (obj && !obj->isEffectivelyDead() && obj->getName().compareNoCase(wanted) == 0)
+			return obj;
+		st.nameIndexCounter = INVALID_ID;	// died or renamed since: another may have the name
 	}
 	return nullptr;
 }
@@ -684,6 +992,8 @@ Object *resolveUnit(const AsciiString &rawName)
 	MapScriptState &st = state();
 	if (rawName.compareNoCase("<This Object>") == 0)
 	{
+		if (sequenceOn())
+			return st.conditionObject != INVALID_ID ? TheGameLogic->findObjectByID(st.conditionObject) : nullptr;
 		if (st.currentSeqUnitName.isNotEmpty() && st.currentSeqUnitName.compareNoCase("<This Object>") != 0)
 			return resolveUnit(st.currentSeqUnitName);
 		return nullptr;
@@ -701,13 +1011,7 @@ Object *resolveUnit(const AsciiString &rawName)
 			if (refObj && !refObj->isEffectivelyDead())
 				return refObj;
 		}
-		if (TheScriptEngine)
-		{
-			if (Object *named = TheScriptEngine->getUnitNamed(AsciiString(str)))
-				if (!named->isEffectivelyDead())
-					return named;
-		}
-		return findObjectByNameFallback(str);
+		return findObjectByName(str);
 	};
 
 	if (Object *found = tryLookup(rawName.str()))
@@ -795,6 +1099,19 @@ Team *resolveTeam(const AsciiString &rawName)
 	if (rawName.isEmpty() || !TheTeamFactory)
 		return nullptr;
 	MapScriptState &st = state();
+	Team *const conditionTeam = st.conditionTeam != TEAM_ID_INVALID ? TheTeamFactory->findTeamByID(st.conditionTeam) : nullptr;
+	if (teamScriptsOn() || sequenceOn())
+	{
+		// 0x573F90: the team a script was called for, then the one a sequential script runs on; also for their names, so
+		// that a team with several instances means the one at hand
+		if (rawName.compareNoCase("<This Team>") == 0)
+			return st.callingTeam ? st.callingTeam : conditionTeam;
+		std::string owner, name;
+		splitName(rawName.str(), owner, name);
+		for (Team *t : { st.callingTeam, conditionTeam })
+			if (t && name == t->getName().str() && owner == nameOfPlayer(t->getControllingPlayer()))
+				return t;
+	}
 	if (rawName.compareNoCase("<This Team>") == 0)
 	{
 		if (st.currentSeqTeam)
@@ -870,12 +1187,18 @@ const RA3PlayerTech *resolvePlayerTech(const char *rawName)
 	return nullptr;
 }
 
+/// The maps write the lists' names both ways ("_Object List_..." and "_OBJECT LIST_..."), and mean the same list.
+Bool isObjectListName(const AsciiString &name)
+{
+	return opsOn() ? name.startsWithNoCase("_OBJECT LIST_") : name.startsWith("_OBJECT LIST_");
+}
+
 Bool objectMatchesTypeOrList(const Object *obj, const AsciiString &typeOrList)
 {
 	if (!obj || !obj->getTemplate() || typeOrList.isEmpty())
 		return FALSE;
 	const std::string objNorm = RA3Tutorial::normalizeName(obj->getTemplate()->getName().str());
-	if (typeOrList.startsWith("_OBJECT LIST_"))
+	if (isObjectListName(typeOrList))
 	{
 		const std::string listKey = toLowerStr(typeOrList.str());
 		const MapScriptState &st = state();
@@ -1148,8 +1471,8 @@ void updateTrackedPathsAndAreas()
 		}
 	}
 
-	// Enforce maxPlayerPowerPoints and playerMoneyCap if set on any player
-	if (ThePlayerList)
+	// GGC_RA3_SCRIPT_OPS_OLD=1: enforce maxPlayerPowerPoints and playerMoneyCap if set on any player
+	if (ThePlayerList && !opsOn())
 	{
 		for (const auto &kv : st.maxPlayerPowerPoints)
 		{
@@ -1224,7 +1547,7 @@ Bool doesUnitSightTarget(const Object *spotter, const Object *target)
 	return (dx * dx + dy * dy <= vis * vis) ? TRUE : FALSE;
 }
 
-Relationship parseScriptRelation(const Parameter *p);
+Relationship parseScriptRelation(const RA3ScriptParameter *p);
 const RA3SpecialPowerTemplate *resolveSpecialPowerTemplate(const char *rawName);
 
 Bool isSpecialPowerReadyForPlayer(Player *p, const AsciiString &powerName)
@@ -1255,14 +1578,21 @@ Bool isSpecialPowerReadyForPlayer(Player *p, const AsciiString &powerName)
 // Phase T2: All 39 RA3 Symbolic Condition Evaluators
 // ---------------------------------------------------------------------------
 
-Bool evaluateRawRA3Condition(Condition *c)
+Relationship parseScriptRelation(const RA3ScriptParameter *p);
+
+#include "RA3ScriptConds.inl"
+
+Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 {
 	if (!c)
 		return FALSE;
 	MapScriptState &st = state();
-	const AsciiString &sym = c->getSymbolName();
+	const AsciiString &sym = c->getRA3Name();
+	Bool answer = FALSE;
 	if (sym.isEmpty())
-		return TheScriptConditions ? TheScriptConditions->evaluateCondition(c) : FALSE;
+		return FALSE;
+	if (checkedCondition(c, answer))
+		return answer;
 
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
 
@@ -1274,7 +1604,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 
 	if (sym == "FLAG")
 	{
-		const std::string key = normalizeScriptKey(paramStr(c, 0));
+		const std::string key = variableKey(paramStr(c, 0));
 		const bool want = (paramInt(c, 1, 1) != 0);
 		auto it = st.flags.find(key);
 		const bool cur = (it != st.flags.end()) ? it->second : false;
@@ -1283,21 +1613,16 @@ Bool evaluateRawRA3Condition(Condition *c)
 
 	if (sym == "TIMER_EXPIRED")
 	{
-		const std::string key = normalizeScriptKey(paramStr(c, 0));
-		if (st.stoppedTimers.count(key) != 0)
-			return FALSE;
-		auto it = st.timers.find(key);
-		return (it != st.timers.end() && now >= it->second) ? TRUE : FALSE;
+		// 0x58B810 case 4
+		const auto it = st.counters.find(timerKey(paramStr(c, 0)));
+		return (it != st.counters.end() && it->second.running && it->second.value < 1) ? TRUE : FALSE;
 	}
 
 	if (sym == "COUNTER")
 	{
-		const std::string key = normalizeScriptKey(paramStr(c, 0));
-		const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+		const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 		const Int rhs = paramInt(c, 2, 0);
-		auto it = st.counters.find(key);
-		const Int lhs = (it != st.counters.end()) ? it->second : 0;
-		return compareInts(lhs, cmp, rhs);
+		return compareInts(counterValue(paramStr(c, 0)), cmp, rhs);
 	}
 
 	if (sym == "HAS_FINISHED_AUDIO")
@@ -1310,9 +1635,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 	if (sym == "HAS_FINISHED_VIDEO")
 	{
 		const AsciiString &vid = paramStr(c, 0);
-		if (RA3Tutorial::hasFinishedVideo(vid.str()))
-			return TRUE;
-		return (TheScriptEngine && TheScriptEngine->isVideoComplete(vid, FALSE)) ? TRUE : FALSE;
+		return RA3Tutorial::hasFinishedVideo(vid.str()) ? TRUE : FALSE;
 	}
 
 	if (sym == "MISSION_HOT_SPOT_ACTIVE")
@@ -1455,7 +1778,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 	if (sym == "UNIT_HEALTH")
 	{
 		Object *u = resolveUnit(paramStr(c, 0));
-		const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+		const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 		const Int rhsPct = paramInt(c, 2, 100);
 		if (!u || u->isEffectivelyDead() || !u->getBodyModule())
 			return compareInts(0, cmp, rhsPct);
@@ -1569,7 +1892,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 	{
 		std::vector<Object *> members;
 		collectTeamOrAITeam(paramStr(c, 0), members);
-		const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+		const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 		const Int rhs = paramInt(c, 2, 0);
 		return compareInts(static_cast<Int>(members.size()), cmp, rhs);
 	}
@@ -1593,7 +1916,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 	if (sym == "PLAYER_HAS_CREDITS")
 	{
 		Player *p = resolvePlayer(paramStr(c, 0));
-		const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+		const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 		const Int rhs = paramInt(c, 2, 0);
 		const Int lhs = (p && p->getMoney()) ? static_cast<Int>(p->getMoney()->countMoney()) : 0;
 		return compareInts(lhs, cmp, rhs);
@@ -1636,7 +1959,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 		auto it = st.lostObjectTypes.find(p->getPlayerIndex());
 		if (it == st.lostObjectTypes.end())
 			return FALSE;
-		if (typeOrList.startsWith("_OBJECT LIST_"))
+		if (isObjectListName(typeOrList))
 		{
 			auto listIt = st.objectLists.find(toLowerStr(typeOrList.str()));
 			if (listIt != st.objectLists.end())
@@ -1651,7 +1974,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 	if (sym == "PLAYER_HAS_OBJECT_COMPARISON")
 	{
 		Player *p = resolvePlayer(paramStr(c, 0));
-		const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+		const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 		const Int rhs = paramInt(c, 2, 0);
 		const AsciiString &typeOrList = paramStr(c, 3);
 		Int count = 0;
@@ -1667,7 +1990,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 	if (sym == "PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA")
 	{
 		Player *p = resolvePlayer(paramStr(c, 0));
-		const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+		const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 		const Int rhs = paramInt(c, 2, 0);
 		const AsciiString &typeOrList = paramStr(c, 3);
 		PolygonTrigger *trig = resolveTriggerArea(paramStr(c, 4));
@@ -1687,7 +2010,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 	if (sym == "PLAYER_HAS_NUMBER_OBJECTS_WITH_MODELCONDITION")
 	{
 		Player *p = resolvePlayer(paramStr(c, 0));
-		const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+		const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 		const Int rhs = paramInt(c, 2, 0);
 		const AsciiString &condStr = paramStr(c, 3);
 		Int count = 0;
@@ -1703,7 +2026,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 	if (sym == "PLAYER_HAS_COMPARISON_UNIT_KIND")
 	{
 		Player *p = resolvePlayer(paramStr(c, 0));
-		const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+		const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 		const Int rhs = paramInt(c, 2, 0);
 		const AsciiString &kindStr = paramStr(c, 3);
 		Int count = 0;
@@ -1879,26 +2202,14 @@ Bool evaluateRawRA3Condition(Condition *c)
 		if (sym == "COUNTER_COUNTER")
 		{
 			// IDA 0x589440
-			const std::string k1 = normalizeScriptKey(paramStr(c, 0));
-			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
-			const std::string k2 = normalizeScriptKey(paramStr(c, 2));
-			const auto it1 = st.counters.find(k1);
-			const auto it2 = st.counters.find(k2);
-			const Int lhs = (it1 != st.counters.end()) ? it1->second : 0;
-			const Int rhs = (it2 != st.counters.end()) ? it2->second : 0;
-			return compareInts(lhs, cmp, rhs);
+			return compareInts(counterValue(paramStr(c, 0)), paramInt(c, 1, RA3ScriptParameter::EQUAL), counterValue(paramStr(c, 2)));
 		}
 
 		if (sym == "COUNTER_SECONDS")
 		{
 			// IDA 0x589530: compares counter frame count against ceil(seconds * 15.0f)
-			const std::string k1 = normalizeScriptKey(paramStr(c, 0));
-			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
-			const Real sec = paramReal(c, 2, 0.0f);
-			const auto it1 = st.counters.find(k1);
-			const Int lhs = (it1 != st.counters.end()) ? it1->second : 0;
-			const Int rhs = static_cast<Int>(std::ceil(sec * static_cast<Real>(LOGICFRAMES_PER_SECOND)));
-			return compareInts(lhs, cmp, rhs);
+			return compareInts(counterValue(paramStr(c, 0)), paramInt(c, 1, RA3ScriptParameter::EQUAL),
+			                   secondsToFrames(paramReal(c, 2, 0.0f)));
 		}
 
 		if (sym == "BUILT_BY_PLAYER")
@@ -2225,7 +2536,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 		if (sym == "NAMED_HAS_KILLED_COMPARISON_UNIT_TYPE")
 		{
 			const AsciiString &rawUnit = paramStr(c, 0);
-			const Int cmp = paramInt(c, 1, Parameter::GREATER_EQUAL);
+			const Int cmp = paramInt(c, 1, RA3ScriptParameter::GREATER_EQUAL);
 			const Int rhs = paramInt(c, 2, 1);
 			const AsciiString &typeOrList = paramStr(c, 3);
 			std::string unitKey = normalizeScriptKey(rawUnit);
@@ -2284,7 +2595,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 		if (sym == "PLAYER_EXCESS_POWER_COMPARE_VALUE")
 		{
 			Player *p = resolvePlayer(paramStr(c, 0));
-			const Int cmp = paramInt(c, 1, Parameter::GREATER_EQUAL);
+			const Int cmp = paramInt(c, 1, RA3ScriptParameter::GREATER_EQUAL);
 			const Int rhs = paramInt(c, 2, 0);
 			const Int excess = (p && p->getEnergy()) ? (p->getEnergy()->getProduction() - p->getEnergy()->getConsumption()) : 0;
 			return compareInts(excess, cmp, rhs);
@@ -2294,7 +2605,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 		{
 			// IDA 0x58A5C0: compares player tech/protocol points
 			Player *p = resolvePlayer(paramStr(c, 0));
-			const Int cmp = paramInt(c, 1, Parameter::GREATER_EQUAL);
+			const Int cmp = paramInt(c, 1, RA3ScriptParameter::GREATER_EQUAL);
 			const Int rhs = paramInt(c, 2, 0);
 			const Int lhs = (p && RA3Player::techManagerOf(p)) ? RA3Player::techManagerOf(p)->getTechPoints() : 0;
 			return compareInts(lhs, cmp, rhs);
@@ -2303,7 +2614,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 		if (sym == "PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA")
 		{
 			Player *p = resolvePlayer(paramStr(c, 0));
-			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+			const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 			const Int rhs = paramInt(c, 2, 0);
 			const AsciiString &kindStr = paramStr(c, 3);
 			PolygonTrigger *trig = resolveTriggerArea(paramStr(c, 4));
@@ -2324,7 +2635,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 		if (sym == "PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA_COMPLETELY_BUILT")
 		{
 			Player *p = resolvePlayer(paramStr(c, 0));
-			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+			const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 			const Int rhs = paramInt(c, 2, 0);
 			const AsciiString &typeOrList = paramStr(c, 3);
 			PolygonTrigger *trig = resolveTriggerArea(paramStr(c, 4));
@@ -2346,7 +2657,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 		if (sym == "PLAYER_HAS_NUMBER_OBJECTS_WITH_OBJECT_STATUS")
 		{
 			Player *p = resolvePlayer(paramStr(c, 0));
-			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+			const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 			const Int rhs = paramInt(c, 2, 0);
 			const AsciiString &statusStr = paramStr(c, 3);
 			Int count = 0;
@@ -2396,7 +2707,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 		if (sym == "SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED")
 		{
 			Player *p = resolvePlayer(paramStr(c, 0));
-			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+			const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
 			const Int rhs = paramInt(c, 2, 0);
 			Int count = 0;
 			if (p && TheGameLogic)
@@ -2570,36 +2881,36 @@ Bool evaluateRawRA3Condition(Condition *c)
 	return FALSE;
 }
 
-Bool evaluateRA3Condition(Condition *c)
+Bool evaluateRA3Condition(const RA3ScriptCondition *c)
 {
 	if (!c)
 		return FALSE;
-	if (!c->isSymbolEnabled())
+	if (!c->isRA3Enabled())
 		return TRUE;
 	Bool val = evaluateRawRA3Condition(c);
-	if (c->isSymbolInverted())
+	if (c->isRA3Inverted())
 		val = !val;
 	return val;
 }
 
-Bool evaluateScriptOrConditions(Script *s)
+Bool evaluateScriptOrConditions(RA3Script *s)
 {
 	if (!s)
 		return FALSE;
-	OrCondition *orHead = s->getOrCondition();
+	const RA3ScriptOrCondition *orHead = s->getOrCondition();
 	if (!orHead)
 		return FALSE; // Empty IF list in SAGE/RA3 (e.g. Lib_End_Mission OVERRIDE ME placeholders) is FALSE
 
-	for (OrCondition *orC = orHead; orC; orC = orC->getNextOrCondition())
+	for (const RA3ScriptOrCondition *orC = orHead; orC; orC = orC->getNextOrCondition())
 	{
-		Condition *andHead = orC->getFirstAndCondition();
+		const RA3ScriptCondition *andHead = orC->getFirstAndCondition();
 		if (!andHead)
 			continue; // An empty OrCondition clause has 0 conditions -> FALSE
 		bool allTrue = true;
 		bool anyEnabled = false;
-		for (Condition *c = andHead; c; c = c->getNext())
+		for (const RA3ScriptCondition *c = andHead; c; c = c->getNext())
 		{
-			if (!c->isSymbolEnabled())
+			if (!c->isRA3Enabled())
 				continue;
 			anyEnabled = true;
 			if (!evaluateRA3Condition(c))
@@ -2615,13 +2926,52 @@ Bool evaluateScriptOrConditions(Script *s)
 }
 
 // Forward declaration for Phase T3 action execution (returns wait kind if sequential script should pause on this action)
-ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitGoal);
+ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D *outWaitGoal);
 
-void executeActionChainImmediate(ScriptAction *head)
+/// Whether an action is executed: not a disabled one, but for those the script engine does itself (0x5AE1A0), before
+/// anything looks at the mark; the others go through 0x5A2B40, which does (0x5A2B50).
+Bool actionRuns(const RA3ScriptAction *a)
 {
-	for (ScriptAction *a = head; a; a = a->getNext())
+	if (a->isRA3Enabled())
+		return TRUE;
+	if (!disabledRuleOn())
+		return FALSE;
+	switch (a->getTemplateId())
 	{
-		if (!a->isSymbolEnabled())
+		case 1:			// SET_FLAG
+		case 2:			// SET_COUNTER
+		case 6:			// SET_TIMER
+		case 8:			// ENABLE_SCRIPT
+		case 9:			// DISABLE_SCRIPT
+		case 10:		// CALL_SUBROUTINE
+		case 15:		// INCREMENT_COUNTER
+		case 16:		// DECREMENT_COUNTER
+		case 21:		// SET_MILLISECOND_TIMER
+		case 110:		// SET_ATTACK_PRIORITY_THING
+		case 111:		// SET_ATTACK_PRIORITY_KIND_OF
+		case 112:		// SET_DEFAULT_ATTACK_PRIORITY
+		case 121:		// SET_RANDOM_TIMER
+		case 122:		// SET_RANDOM_MSEC_TIMER
+		case 123:		// STOP_TIMER
+		case 124:		// RESTART_TIMER
+		case 125:		// ADD_TO_MSEC_TIMER
+		case 126:		// SUB_FROM_MSEC_TIMER
+		case 275:		// SET_RANDOM_COUNTER
+		case 276:		// SET_COUNTER_TO_COUNTER
+		case 277:		// SET_FLAG_TO_FLAG
+		case 310:		// SET_COUNTER_IN_SECONDS
+		case 311:		// SET_RANDOM_COUNTER_IN_SECONDS
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
+void executeActionChainImmediate(const RA3ScriptAction *head)
+{
+	for (const RA3ScriptAction *a = head; a; a = a->getNext())
+	{
+		if (!actionRuns(a))
 			continue;
 		executeSingleRA3Action(a, nullptr);
 	}
@@ -2726,9 +3076,9 @@ void advanceSequentialRun(ActiveSeqRun &run)
 			run.waitKind = ActiveSeqRun::WAIT_NONE;
 		}
 
-		ScriptAction *act = run.nextAction;
+		const RA3ScriptAction *act = run.nextAction;
 		run.nextAction = act->getNext();
-		if (!act->isSymbolEnabled())
+		if (!actionRuns(act))
 			continue;
 		Coord3D goal = {0.0f, 0.0f, 0.0f};
 		const ActiveSeqRun::WaitKind wk = executeSingleRA3Action(act, &goal);
@@ -2761,13 +3111,15 @@ void updateSequentialRuns()
 	}
 }
 
-Bool scriptMatchesDifficulty(const Script *s)
+Bool scriptMatchesDifficulty(const RA3Script *s)
 {
-	// IDA 0x5959F0 + 0x56F720 + 0x599960: Script stores m_easy(+39), m_normal(+40), m_hard(+41)
-	// checked against ScriptEngine::getGlobalDifficulty() during script & subroutine evaluation.
+	// 0x56D5C0: the easy / normal / hard marks against the difficulty of the player whose script it is, and of the game's
+	// when no player runs it. The game's setting itself is the map start's, not Zero Hour's scripts'.
 	if (!s || !RA3CampaignData5::campaignMissionR3On())
 		return TRUE;
-	const GameDifficulty diff = TheScriptEngine ? TheScriptEngine->getGlobalDifficulty() : DIFFICULTY_NORMAL;
+	GameDifficulty diff = TheScriptEngine ? TheScriptEngine->getGlobalDifficulty() : DIFFICULTY_NORMAL;
+	if (scopeOn() && state().currentSidePlayer)
+		diff = state().currentSidePlayer->getPlayerDifficulty();
 	switch (diff)
 	{
 		case DIFFICULTY_EASY:
@@ -2780,70 +3132,344 @@ Bool scriptMatchesDifficulty(const Script *s)
 	}
 }
 
-void evaluateAndRunScriptList(Script *head)
+/// 0x82C830 with 1: a team stops what it does, so that a sequential script starts at once
+void idleTeam(Team *team)
 {
-	if (!TheGameLogic)
+	if (!team)
 		return;
-	MapScriptState &st = state();
-	const UnsignedInt now = TheGameLogic->getFrame();
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+		if (Object *m = it.cur())
+			if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+				ai->aiIdle(CMD_FROM_SCRIPT);
+}
 
-	for (Script *s = head; s; s = s->getNext())
+/// 0x598EF0: behind what the object or the team already has to do
+void appendSequence(const SequentialScript &what)
+{
+	SequentialScript next = what;
+	next.script->m_sequential = TRUE;
+	trace("queue", next.owner, next.script->getName(), next.timesToLoop < 0 ? 0 : next.timesToLoop);
+	next.instruction = -1;
+	std::vector<SequentialChain> &sequences = state().sequences;
+	for (SequentialChain &chain : sequences)
+		if (!chain.empty() && chain.front().sameTarget(next))
+		{
+			chain.push_back(next);
+			return;
+		}
+	sequences.push_back(SequentialChain(1, next));
+}
+
+/// 0x59E310: a script marked as sequential whose conditions hold (or not)
+void startSequentialScript(RA3Script *s)
+{
+	if (!evaluateScriptOrConditions(s))
 	{
-		if (!s->isActive() || s->isSubroutine() || !scriptMatchesDifficulty(s))
-			continue;
-
-		if (s->getDelayEvalSeconds() > 0)
+		if (s->getFalseAction())
+			s->setActive(FALSE);
+		return;
+	}
+	MapScriptState &st = state();
+	if (st.currentSidePlayer)
+	{
+		SequentialScript run;
+		run.script = s;
+		run.owner = st.scope;
+		run.timesToLoop = s->m_sequentialLoopCount;
+		if (s->m_sequentialOnUnit)
 		{
-			auto it = st.nextEvalFrame.find(s);
-			if (it == st.nextEvalFrame.end())
+			const Object *obj = resolveUnit(s->getRA3SequentialUnit());
+			if (!obj)
 			{
-				const UnsignedInt target = now + static_cast<UnsignedInt>(s->getDelayEvalSeconds() * LOGICFRAMES_PER_SECOND);
-				st.nextEvalFrame[s] = target;
-				if (now < target)
-					continue;
+				s->setActive(FALSE);
+				return;
 			}
-			else if (now < it->second)
-			{
-				continue;
-			}
-			st.nextEvalFrame[s] = now + static_cast<UnsignedInt>(s->getDelayEvalSeconds() * LOGICFRAMES_PER_SECOND);
+			run.objectID = obj->getID();
 		}
-
-		if (evaluateScriptOrConditions(s))
+		else
 		{
+			Team *team = resolveTeam(s->getRA3SequentialUnit());
+			if (!team)
+			{
+				s->setActive(FALSE);
+				return;
+			}
+			idleTeam(team);
+			run.teamID = team->getID();
+		}
+		appendSequence(run);
+	}
+	if (s->isOneShot())
+		s->setActive(FALSE);
+}
+
+/// 0x594FC0: a script that runs once is switched off after its actions (GGC_RA3_SCRIPT_FIRSTEVAL_OLD=1: before them)
+void runActionsOnce(RA3Script *s, const RA3ScriptAction *actions)
+{
+	if (s->isOneShot() && !firstEvalOn())
+		s->setActive(FALSE);
+	trace(actions == s->getAction() ? "run" : "else", state().scope, s->getName());
+	executeActionChainImmediate(actions);
+	if (s->isOneShot())
+		s->setActive(FALSE);
+}
+
+/// 0x5A1D60: a script whose turn it is
+void runScript(RA3Script *s)
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (!s->isActive() || !scriptMatchesDifficulty(s) || now < s->m_nextEvalFrame)
+		return;
+	if (s->getDelayEvalSeconds() > 0)
+		s->m_nextEvalFrame = now + static_cast<UnsignedInt>(s->getDelayEvalSeconds() * LOGICFRAMES_PER_SECOND);
+	if (sequenceOn() && s->isRA3Sequential())
+	{
+		startSequentialScript(s);
+		return;
+	}
+	// 0x594FC0
+	if (evaluateScriptOrConditions(s))
+	{
+		if (!sequenceOn() && s->isRA3Sequential() && s->getRA3SequentialUnit().isNotEmpty() && s->getAction() != nullptr)
+		{
+			MapScriptState &st = state();
 			if (s->isOneShot())
-				s->setActive(false);
-
-			if (s->isSequential() && s->getSequentialUnit().isNotEmpty() && s->getAction() != nullptr)
-			{
-				ActiveSeqRun run;
-				run.script = s;
-				run.sidePlayer = st.currentSidePlayer;
-				run.unitName = s->getSequentialUnit();
-				if (resolveUnit(run.unitName) == nullptr)
-					run.team = resolveTeam(run.unitName);
-				run.nextAction = s->getAction();
-				advanceSequentialRun(run);
-				if (run.nextAction != nullptr || run.waitKind != ActiveSeqRun::WAIT_NONE)
-					st.activeSeqRuns.push_back(run);
-			}
-			else
-			{
-				executeActionChainImmediate(s->getAction());
-			}
+				s->setActive(FALSE);
+			ActiveSeqRun run;
+			run.script = s;
+			run.sidePlayer = st.currentSidePlayer;
+			run.unitName = s->getRA3SequentialUnit();
+			if (resolveUnit(run.unitName) == nullptr)
+				run.team = resolveTeam(run.unitName);
+			run.nextAction = s->getAction();
+			advanceSequentialRun(run);
+			if (run.nextAction != nullptr || run.waitKind != ActiveSeqRun::WAIT_NONE)
+				st.activeSeqRuns.push_back(run);
+			return;
 		}
-		else if (s->getFalseAction() != nullptr)
-		{
-			if (s->isOneShot())
-				s->setActive(false);
-			executeActionChainImmediate(s->getFalseAction());
-		}
+		runActionsOnce(s, s->getAction());
+	}
+	else if (s->getFalseAction() != nullptr)
+	{
+		runActionsOnce(s, s->getFalseAction());
 	}
 }
 
-void evaluateAndRunScriptGroupTree(ScriptGroup *grpHead)
+/// 0x5A1E00: the scripts of a list, without the subroutines
+void evaluateAndRunScriptList(RA3Script *head)
 {
-	for (ScriptGroup *g = grpHead; g; g = g->getNext())
+	if (!TheGameLogic)
+		return;
+	for (RA3Script *s = head; s; s = s->getNext())
+	{
+		if (s->isSubroutine())
+			continue;
+		if (!firstEvalOn() && s->m_nextEvalFrame == 0 && s->getDelayEvalSeconds() > 0 && s->isActive() && scriptMatchesDifficulty(s))
+			s->m_nextEvalFrame = TheGameLogic->getFrame() + static_cast<UnsignedInt>(s->getDelayEvalSeconds() * LOGICFRAMES_PER_SECOND);
+		runScript(s);
+	}
+}
+
+/// 0x5ADFD0, 0x5ADDA0: a subroutine, or a group that is one; the names in it are its owner's
+void callSubroutine(const AsciiString &rawName)
+{
+	MapScriptState &st = state();
+	if (st.subroutineDepth >= 64)		// the original has no end to a subroutine that calls itself
+		return;
+	const FoundScript found = findScoped(rawName);
+	const ScopeOfNames scope(found.owner);
+	++st.subroutineDepth;
+	if (found.group)
+	{
+		if (found.group->isSubroutine() && found.group->isActive())
+			evaluateAndRunScriptList(found.group->getScript());
+	}
+	else if (found.script && found.script->isSubroutine())
+	{
+		runScript(found.script);
+	}
+	--st.subroutineDepth;
+}
+
+/// what of a sequential script's target can act, as 0x5AE550 looks at it
+struct SequenceTarget
+{
+	Object *obj = nullptr;
+	Team *team = nullptr;
+
+	explicit SequenceTarget(const SequentialScript &run)
+	{
+		if (run.objectID != INVALID_ID)
+			obj = TheGameLogic->findObjectByID(run.objectID);
+		if (run.teamID != TEAM_ID_INVALID)
+			team = TheTeamFactory->findTeamByID(run.teamID);
+	}
+	/// 0x805410 / 0x805460: the dead ones do not count
+	Bool teamIdle() const
+	{
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+			if (it.cur() && !it.cur()->isEffectivelyDead() && isUnitBusyInSequentialScript(it.cur()))
+				return FALSE;
+		return TRUE;
+	}
+	/// 0x8054A0
+	Bool teamDead() const
+	{
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+			if (it.cur() && !it.cur()->isEffectivelyDead())
+				return FALSE;
+		return TRUE;
+	}
+	Bool objectHasAI() const { return obj && obj->getAIUpdateInterface() != nullptr; }
+	Bool objectIdle() const { return obj->isEffectivelyDead() || !isUnitBusyInSequentialScript(obj); }
+};
+
+/// 0x5AE550, after the scripts of the frame: every object and team with sequential scripts goes on with the first of
+/// them, action by action for as long as it stays idle.
+void advanceSequences()
+{
+	enum { MAX_SPIN = 20 };
+	const size_t none = ~static_cast<size_t>(0);
+	MapScriptState &st = state();
+	std::vector<SequentialChain> &sequences = st.sequences;
+	size_t last = none;
+	Int spins = 0;
+	Int restarts = 0;		// the original can hang on a looping script of instant actions; here it goes on next frame
+	for (size_t i = 0; i < sequences.size();)
+	{
+		if (i == last)
+		{
+			if (++spins > MAX_SPIN)
+			{
+				++i;
+				restarts = 0;
+				continue;
+			}
+		}
+		else
+			spins = 0;
+		last = i;
+
+		if (sequences[i].empty())
+		{
+			sequences.erase(sequences.begin() + static_cast<ptrdiff_t>(i));
+			last = none;
+			restarts = 0;
+			continue;
+		}
+		const SequenceTarget target(sequences[i].front());
+		if (!target.obj && !target.team)
+		{
+			sequences[i].erase(sequences[i].begin());
+			last = none;
+			continue;
+		}
+		if (!target.objectHasAI() && !target.team)
+		{
+			++i;
+			restarts = 0;
+			continue;
+		}
+		SequentialScript &run = sequences[i].front();
+		if (run.framesToWait > 0 || (target.objectHasAI() && !target.objectIdle()) || (target.team && !target.teamIdle()))
+		{
+			if (run.framesToWait > 0)
+				--run.framesToWait;
+			++i;
+			restarts = 0;
+			continue;
+		}
+		if (run.dontAdvance)
+			run.dontAdvance = FALSE;
+		else
+			++run.instruction;
+		const RA3ScriptAction *action = run.script->getAction();
+		for (Int k = run.instruction; action && k > 0; --k)
+			action = action->getNext();
+		if (!action)
+		{
+			// the end: once more, behind the others, or the next
+			SequentialScript again = run;
+			if (again.timesToLoop != 0)
+			{
+				if (again.timesToLoop != -1)
+					--again.timesToLoop;
+				again.framesToWait = -1;
+				again.dontAdvance = FALSE;
+				again.instruction = -1;
+				sequences[i].push_back(again);
+			}
+			sequences[i].erase(sequences[i].begin());
+			last = none;
+			if (++restarts > MAX_SPIN)
+			{
+				++i;
+				restarts = 0;
+			}
+			continue;
+		}
+
+		run.framesToWait = -1;
+		const SequentialScript current = run;	// what an action starts can move the vectors
+		trace(action->getRA3Name().str(), current.owner, current.script->getName(), current.instruction);
+		st.currentSidePlayer = target.obj ? target.obj->getControllingPlayer() : target.team->getControllingPlayer();
+		st.conditionTeam = current.teamID;
+		st.conditionObject = current.objectID;
+		{
+			const ScopeOfNames scope(current.owner);
+			if (actionRuns(action))
+				executeSingleRA3Action(action, nullptr);
+		}
+		if (i >= sequences.size() || sequences[i].empty() || !sequences[i].front().sameTarget(current))
+		{
+			last = none;		// the action stopped it
+			continue;
+		}
+		const SequenceTarget after(current);
+		const Bool goesOn = (after.objectHasAI() && after.objectIdle()) || (after.team && after.teamIdle());
+		if (!goesOn)
+		{
+			++i;
+			restarts = 0;
+			continue;
+		}
+		const Player *owner = st.currentSidePlayer;
+		if ((after.obj && after.obj->isEffectivelyDead())
+			|| (after.team && after.teamDead() && (!owner || owner->getDefaultTeam() != after.team)))
+		{
+			sequences.erase(sequences.begin() + static_cast<ptrdiff_t>(i));
+			last = none;
+			restarts = 0;
+		}
+	}
+	st.currentSidePlayer = nullptr;
+	st.conditionTeam = TEAM_ID_INVALID;
+	st.conditionObject = INVALID_ID;
+}
+
+/// 0x56D670, 0x56D6C0: the first script of an object or a team waits so many frames after this action
+void setSequenceTimer(const SequentialScript &target, Int frames)
+{
+	for (SequentialChain &chain : state().sequences)
+		if (!chain.empty() && chain.front().sameTarget(target))
+		{
+			chain.front().framesToWait = frames;
+			return;
+		}
+}
+
+/// 0x598280, 0x595690
+void stopSequences(const SequentialScript &target)
+{
+	std::vector<SequentialChain> &sequences = state().sequences;
+	for (size_t i = sequences.size(); i-- > 0;)
+		if (sequences[i].empty() || sequences[i].front().sameTarget(target))
+			sequences.erase(sequences.begin() + static_cast<ptrdiff_t>(i));
+}
+
+void evaluateAndRunScriptGroupTree(RA3ScriptGroup *grpHead)
+{
+	for (RA3ScriptGroup *g = grpHead; g; g = g->getNext())
 	{
 		if (!g->isActive() || g->isSubroutine())
 			continue;
@@ -2857,15 +3483,15 @@ void evaluateAndRunScriptGroupTree(ScriptGroup *grpHead)
 // Phase T3: All 134 Symbolic RA3 Script Actions & Helpers
 // ---------------------------------------------------------------------------
 
-const AsciiString &actStr(ScriptAction *a, Int idx)
+const AsciiString &actStr(const RA3ScriptAction *a, Int idx)
 {
-	const Parameter *p = (a && idx >= 0 && idx < a->getNumParameters()) ? a->getParameter(idx) : nullptr;
+	const RA3ScriptParameter *p = (a && idx >= 0 && idx < a->getNumParameters()) ? a->getParameter(idx) : nullptr;
 	return p ? p->getString() : AsciiString::TheEmptyString;
 }
 
-Int actInt(ScriptAction *a, Int idx, Int defVal = 0)
+Int actInt(const RA3ScriptAction *a, Int idx, Int defVal = 0)
 {
-	const Parameter *p = (a && idx >= 0 && idx < a->getNumParameters()) ? a->getParameter(idx) : nullptr;
+	const RA3ScriptParameter *p = (a && idx >= 0 && idx < a->getNumParameters()) ? a->getParameter(idx) : nullptr;
 	if (!p)
 		return defVal;
 	if (p->getInt() != 0 || p->getReal() == 0.0f)
@@ -2873,9 +3499,9 @@ Int actInt(ScriptAction *a, Int idx, Int defVal = 0)
 	return static_cast<Int>(p->getReal());
 }
 
-Real actReal(ScriptAction *a, Int idx, Real defVal = 0.0f)
+Real actReal(const RA3ScriptAction *a, Int idx, Real defVal = 0.0f)
 {
-	const Parameter *p = (a && idx >= 0 && idx < a->getNumParameters()) ? a->getParameter(idx) : nullptr;
+	const RA3ScriptParameter *p = (a && idx >= 0 && idx < a->getNumParameters()) ? a->getParameter(idx) : nullptr;
 	if (!p)
 		return defVal;
 	if (p->getReal() != 0.0f || p->getInt() == 0)
@@ -2883,28 +3509,73 @@ Real actReal(ScriptAction *a, Int idx, Real defVal = 0.0f)
 	return static_cast<Real>(p->getInt());
 }
 
-Bool actBool(ScriptAction *a, Int idx, Bool defVal = FALSE)
+Bool actBool(const RA3ScriptAction *a, Int idx, Bool defVal = FALSE)
 {
-	const Parameter *p = (a && idx >= 0 && idx < a->getNumParameters()) ? a->getParameter(idx) : nullptr;
+	const RA3ScriptParameter *p = (a && idx >= 0 && idx < a->getNumParameters()) ? a->getParameter(idx) : nullptr;
 	if (!p)
 		return defVal;
 	return (p->getInt() != 0 || p->getReal() != 0.0f) ? TRUE : FALSE;
 }
 
-void setScriptOrGroupEnabledRecursive(ScriptGroup *grpHead, const std::string &targetKey, bool enable)
+/// 0x58D8E0: the upgrades and the rank the team's entry asks for (teamUnitUpgradeList1.., teamUnitExperienceLevel1..)
+void equipReinforcement(Object *obj, const AsciiString &teamName, Int entry)
+{
+	TeamsInfo *info = TheSidesList ? TheSidesList->findTeamInfo(teamName) : nullptr;
+	if (!info || !TheNameKeyGenerator)
+		return;
+	AsciiString key;
+	Bool exists = FALSE;
+	key.format("teamUnitUpgradeList%d", entry + 1);
+	AsciiString upgrades = info->getDict()->getAsciiString(TheNameKeyGenerator->nameToKey(key), &exists);
+	AsciiString name;
+	while (exists && upgrades.nextToken(&name))
+		if (const RA3UpgradeTemplate *upgrade = resolveUpgradeTemplate(name.str()))
+			RA3ObjectExtension::giveUpgrade(obj, upgrade);
+	key.format("teamUnitExperienceLevel%d", entry + 1);
+	const Int level = info->getDict()->getInt(TheNameKeyGenerator->nameToKey(key), &exists);
+	if (exists && level > 1)
+		if (RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(obj))
+			tracker->setMinVeterancyLevel(static_cast<VeterancyLevel>(level - 1), FALSE);
+}
+
+/// 0x842FD0: the same script among the generic scripts of the team it was called for
+void enableTeamScripts(const std::string &owner, const AsciiString &rawName, Bool enable)
 {
 	MapScriptState &st = state();
-	for (ScriptGroup *g = grpHead; g; g = g->getNext())
+	if (!st.callingTeam || !st.callingTeam->getPrototype())
+		return;
+	const TeamPrototype *proto = st.callingTeam->getPrototype();
+	const auto it = st.protoScripts.find(proto->getID());
+	if (it == st.protoScripts.end() || !it->second.retrieved)
+		return;
+	std::string ignored, name;
+	splitName(rawName.str(), ignored, name);
+	std::vector<TeamHook> &hooks = st.teamHooks[st.callingTeam->getID()];
+	hooks.resize(MAX_GENERIC_SCRIPTS);
+	for (Int i = 0; i < MAX_GENERIC_SCRIPTS; ++i)
+	{
+		ProtoScript &ps = it->second.generic[i];
+		if (ps.script && ps.owner == owner && name == ps.script->getName().str())
+		{
+			hooks[static_cast<size_t>(i)].attempt = enable;
+			ps.active = TRUE;
+		}
+	}
+}
+
+void setScriptOrGroupEnabledRecursive(RA3ScriptGroup *grpHead, const std::string &targetKey, bool enable)
+{
+	for (RA3ScriptGroup *g = grpHead; g; g = g->getNext())
 	{
 		if (normalizeScriptKey(g->getName()) == targetKey)
 			g->setActive(enable);
-		for (Script *s = g->getScript(); s; s = s->getNext())
+		for (RA3Script *s = g->getScript(); s; s = s->getNext())
 		{
 			if (normalizeScriptKey(s->getName()) == targetKey)
 			{
 				s->setActive(enable);
-				if (enable)
-					st.nextEvalFrame.erase(s);
+				if (enable && !firstEvalOn())
+					s->m_nextEvalFrame = 0;
 			}
 		}
 		if (g->getFirstChildGroup())
@@ -2912,32 +3583,42 @@ void setScriptOrGroupEnabledRecursive(ScriptGroup *grpHead, const std::string &t
 	}
 }
 
-void setScriptOrGroupEnabledAllSides(const AsciiString &rawName, bool enable)
+void setScriptOrGroupEnabledAllSides(const AsciiString &rawName, Bool enable)
 {
 	if (!TheSidesList || rawName.isEmpty())
 		return;
-	MapScriptState &st = state();
+	if (scopeOn())
+	{
+		// 0x58B6B0, 0x58B760
+		const FoundScript found = findScoped(rawName);
+		if (found.group)
+			found.group->setActive(enable);
+		if (found.script)
+			found.script->setActive(enable);
+		enableTeamScripts(found.owner, rawName, enable);
+		return;
+	}
 	const std::string targetKey = normalizeScriptKey(rawName);
 	for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
 	{
 		SidesInfo *si = TheSidesList->getSideInfo(i);
-		ScriptList *sl = si ? si->getScriptList() : nullptr;
+		RA3ScriptList *sl = si ? sideScriptList(i) : nullptr;
 		if (!sl)
 			continue;
-		for (Script *s = sl->getScript(); s; s = s->getNext())
+		for (RA3Script *s = sl->getScript(); s; s = s->getNext())
 		{
 			if (normalizeScriptKey(s->getName()) == targetKey)
 			{
 				s->setActive(enable);
-				if (enable)
-					st.nextEvalFrame.erase(s);
+				if (enable && !firstEvalOn())
+					s->m_nextEvalFrame = 0;
 			}
 		}
 		setScriptOrGroupEnabledRecursive(sl->getScriptGroup(), targetKey, enable);
 	}
 }
 
-Relationship parseScriptRelation(const Parameter *p)
+Relationship parseScriptRelation(const RA3ScriptParameter *p)
 {
 	if (!p)
 		return NEUTRAL;
@@ -2953,9 +3634,9 @@ Relationship parseScriptRelation(const Parameter *p)
 	}
 	switch (p->getInt())
 	{
-		case Parameter::REL_ENEMY:   return ENEMIES;
-		case Parameter::REL_FRIEND:  return ALLIES;
-		case Parameter::REL_NEUTRAL:
+		case RA3ScriptParameter::REL_ENEMY:   return ENEMIES;
+		case RA3ScriptParameter::REL_FRIEND:  return ALLIES;
+		case RA3ScriptParameter::REL_NEUTRAL:
 		default:                     return NEUTRAL;
 	}
 }
@@ -3068,6 +3749,8 @@ void applyStatusChangeToObject(Object *obj, const AsciiString &statusName, Bool 
 		st.customObjectStatuses[obj->getID()].erase(low);
 
 	RA3WeaponStatuses::set(obj, statusName.str(), on != FALSE);
+	if (opsOn() && statusName.compareNoCase("SHROUD_REVEAL_TO_ALL") == 0)	// (0x727370, its case 190: at once)
+		obj->handlePartitionCellMaintenance();
 
 	if (statusName.compareNoCase("CANNOT_BE_SOLD") == 0)
 	{
@@ -3699,12 +4382,14 @@ void updateCoOpAI()
 	dispatchCoOpAIUnitsNow(FALSE);
 }
 
-ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitGoal)
+#include "RA3ScriptOps.inl"
+
+ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D *outWaitGoal)
 {
 	if (!a)
 		return ActiveSeqRun::WAIT_NONE;
-	const AsciiString &sym = a->getSymbolName();
-	if (sym.isEmpty())
+	const AsciiString &sym = a->getRA3Name();
+	if (sym.isEmpty() || runCheckedAction(a))
 		return ActiveSeqRun::WAIT_NONE;
 
 	MapScriptState &st = state();
@@ -3717,44 +4402,36 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 
 	if (sym == "SET_FLAG")
 	{
-		st.flags[normalizeScriptKey(actStr(a, 0))] = (actBool(a, 1) != FALSE);
+		st.flags[variableKey(actStr(a, 0))] = (actBool(a, 1) != FALSE);
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "SET_TIMER")
 	{
-		const std::string key = normalizeScriptKey(actStr(a, 0));
-		const UnsignedInt frames = static_cast<UnsignedInt>(std::max(0, actInt(a, 1, 0)));
-		st.timers[key] = now + frames;
-		st.timerDurations[key] = frames;
-		st.stoppedTimers.erase(key);
+		startTimer(actStr(a, 0), actInt(a, 1, 0), FALSE);
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "SET_MILLISECOND_TIMER")
 	{
-		const std::string key = normalizeScriptKey(actStr(a, 0));
-		const Real sec = std::max(0.0f, actReal(a, 1, 0.0f));
-		const UnsignedInt frames = static_cast<UnsignedInt>(std::ceil(sec * LOGICFRAMES_PER_SECOND));
-		st.timers[key] = now + frames;
-		st.timerDurations[key] = frames;
-		st.stoppedTimers.erase(key);
+		startTimer(actStr(a, 0), secondsToFrames(actReal(a, 1, 0.0f)), TRUE);
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "SET_COUNTER")
 	{
-		st.counters[normalizeScriptKey(actStr(a, 0))] = actInt(a, 1, 0);
+		// 0x58AF90: a running timer goes on from the new value
+		ScriptCounter &counter = st.counters[variableKey(actStr(a, 0))];
+		counter.value = actInt(a, 1, 0);
+		counter.seconds = FALSE;
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "COUNTER_MATH_COUNTER")
 	{
-		const std::string dstKey = normalizeScriptKey(actStr(a, 0));
 		const Int op = actInt(a, 1, 0);
-		const std::string srcKey = normalizeScriptKey(actStr(a, 2));
-		const Int srcVal = st.counters[srcKey];
-		Int &dstVal = st.counters[dstKey];
+		const Int srcVal = counterValue(actStr(a, 2));
+		Int &dstVal = st.counters[variableKey(actStr(a, 0))].value;
 		switch (op)
 		{
 			case 0: dstVal += srcVal; break;
@@ -3794,7 +4471,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		Player *kp = resolvePlayer(actStr(a, 1));
 		const std::string vNorm = RA3Tutorial::normalizeName(actStr(a, 2).str());
 		Player *vp = resolvePlayer(actStr(a, 3));
-		const std::string cKey = normalizeScriptKey(actStr(a, 4));
+		const std::string cKey = variableKey(actStr(a, 4));
 		const Int kIdx = kp ? kp->getPlayerIndex() : -1;
 		const Int vIdx = vp ? vp->getPlayerIndex() : -1;
 		Int total = 0;
@@ -3804,7 +4481,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			    && r.killerTemplateNorm == kNorm && r.victimTemplateNorm == vNorm)
 				total += r.count;
 		}
-		st.counters[cKey] = total;
+		st.counters[cKey].value = total;
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -4098,20 +4775,20 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				if (ms <= 50)
 				{
 					TheTacticalView->lookAt(&nc->lookAt);
-					TheTacticalView->setAngle(nc->yaw2);
-					if (nc->zoom > 0.0f)
-						TheTacticalView->setZoom(nc->zoom);
+					TheTacticalView->setAngle(nc->zoom);
+					if (nc->pitch > 0.0f)
+						TheTacticalView->setZoom(nc->pitch);
 				}
 				else
 				{
 					TheTacticalView->moveCameraTo(&nc->lookAt, ms, shutterMs, FALSE, easeInMs, easeOutMs);
 					Coord3D lookDirPt;
-					lookDirPt.x = nc->lookAt.x - std::sin(nc->yaw2) * 100000.0f;
-					lookDirPt.y = nc->lookAt.y + std::cos(nc->yaw2) * 100000.0f;
+					lookDirPt.x = nc->lookAt.x - std::sin(nc->zoom) * 100000.0f;
+					lookDirPt.y = nc->lookAt.y + std::cos(nc->zoom) * 100000.0f;
 					lookDirPt.z = 0.0f;
 					TheTacticalView->cameraModLookToward(&lookDirPt);
-					if (nc->zoom > 0.0f)
-						TheTacticalView->zoomCamera(nc->zoom, ms, easeInMs, easeOutMs);
+					if (nc->pitch > 0.0f)
+						TheTacticalView->zoomCamera(nc->pitch, ms, easeInMs, easeOutMs);
 				}
 			}
 			else if (TheTerrainLogic)
@@ -4171,11 +4848,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				{
 					TheTacticalView->lookAt(loc);
 					if (nc)
-						TheTacticalView->setAngle(nc->yaw2);
+						TheTacticalView->setAngle(nc->zoom);
 					else
 						TheTacticalView->setAngleToDefault();
-					if (nc && nc->zoom > 0.0f)
-						TheTacticalView->setZoom(nc->zoom);
+					if (nc && nc->pitch > 0.0f)
+						TheTacticalView->setZoom(nc->pitch);
 					else
 						TheTacticalView->setZoomToDefault();
 				}
@@ -4464,8 +5141,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			if (best)
 			{
 				st.unitRefs[normalizeScriptKey(refName)] = best->getID();
-				if (best->getName().isEmpty() && TheScriptEngine)
-					TheScriptEngine->transferObjectName(refName, best);
+				if (best->getName().isEmpty())
+					transferObjectName(refName, best);
 			}
 		}
 		return ActiveSeqRun::WAIT_NONE;
@@ -5288,7 +5965,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		const Bool allow = actBool(a, 2);
 
 		std::vector<std::string> targets;
-		if (typeOrList.startsWith("_OBJECT LIST_"))
+		if (isObjectListName(typeOrList))
 		{
 			auto lIt = st.objectLists.find(toLowerStr(typeOrList.str()));
 			if (lIt != st.objectLists.end())
@@ -5656,38 +6333,38 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	// --- 7. Phase 5 Campaign, Reinforcement, Subroutine, HUD, Power & PathMusic Actions (185: 0x5A2B40) ---
 	if (campaignScriptsP5On())
 	{
-		auto findScriptInGroupTree = [](ScriptGroup *grpHead, const std::string &targetKey, auto &selfRef) -> Script *
+		auto findScriptInGroupTree = [](RA3ScriptGroup *grpHead, const std::string &targetKey, auto &selfRef) -> RA3Script *
 		{
-			for (ScriptGroup *g = grpHead; g; g = g->getNext())
+			for (RA3ScriptGroup *g = grpHead; g; g = g->getNext())
 			{
-				for (Script *s = g->getScript(); s; s = s->getNext())
+				for (RA3Script *s = g->getScript(); s; s = s->getNext())
 					if (normalizeScriptKey(s->getName()) == targetKey)
 						return s;
 				if (g->getFirstChildGroup())
-					if (Script *found = selfRef(g->getFirstChildGroup(), targetKey, selfRef))
+					if (RA3Script *found = selfRef(g->getFirstChildGroup(), targetKey, selfRef))
 						return found;
 			}
 			return nullptr;
 		};
 
-		auto findScriptByNameAllSides = [&](const AsciiString &rawName, Player **outOwnerSide) -> Script *
+		auto findScriptByNameAllSides = [&](const AsciiString &rawName, Player **outOwnerSide) -> RA3Script *
 		{
 			if (!TheSidesList || rawName.isEmpty())
 				return nullptr;
 			const std::string targetKey = normalizeScriptKey(rawName);
-			Script *fallback = nullptr;
+			RA3Script *fallback = nullptr;
 			Player *fallbackOwner = nullptr;
 			for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
 			{
 				SidesInfo *si = TheSidesList->getSideInfo(i);
-				ScriptList *sl = si ? si->getScriptList() : nullptr;
+				RA3ScriptList *sl = si ? sideScriptList(i) : nullptr;
 				if (!sl)
 					continue;
 				Player *sideP = resolvePlayer(si->getDict()->getAsciiString(TheKey_playerName));
 				if (!sideP && ThePlayerList && i < ThePlayerList->getPlayerCount())
 					sideP = ThePlayerList->getNthPlayer(i);
-				Script *hit = nullptr;
-				for (Script *s = sl->getScript(); s; s = s->getNext())
+				RA3Script *hit = nullptr;
+				for (RA3Script *s = sl->getScript(); s; s = s->getNext())
 				{
 					if (normalizeScriptKey(s->getName()) == targetKey)
 					{
@@ -5745,9 +6422,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			{
 				const char *slash = strchr(unitName.str(), '/');
 				const AsciiString cleanName((slash && slash[1] != '\0') ? (slash + 1) : unitName.str());
-				obj->setName(cleanName);
-				if (TheScriptEngine)
-					TheScriptEngine->transferObjectName(cleanName, obj);
+				transferObjectName(cleanName, obj);
 				st.unitRefs[normalizeScriptKey(unitName)] = obj->getID();
 				st.unitRefs[normalizeScriptKey(cleanName)] = obj->getID();
 			}
@@ -5843,6 +6518,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 						else if (obj->getExperienceTracker())
 							obj->getExperienceTracker()->setMinVeterancyLevel(pInfo->m_veterancy, FALSE);
 					}
+					if (opsOn())
+						equipReinforcement(obj, proto->getName(), i);
 					spawnedMembers.push_back(obj);
 					lastInRow = obj;
 				}
@@ -5947,10 +6624,15 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		// --- 7A. Subroutines, Sequential Scripts, Counters & Timers ---
 		if (sym == "CALL_SUBROUTINE")
 		{
+			if (scopeOn())
+			{
+				callSubroutine(actStr(a, 0));
+				return ActiveSeqRun::WAIT_NONE;
+			}
 			if (st.subroutineDepth < 16)
 			{
 				Player *subOwner = nullptr;
-				Script *sub = findScriptByNameAllSides(actStr(a, 0), &subOwner);
+				RA3Script *sub = findScriptByNameAllSides(actStr(a, 0), &subOwner);
 				if (sub && sub->isActive() && scriptMatchesDifficulty(sub))
 				{
 					Player *savedSide = st.currentSidePlayer;
@@ -5975,27 +6657,27 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				else if (!sub && RA3CampaignData5::campaignMissionR3On() && TheSidesList)
 				{
 					const std::string targetKey = normalizeScriptKey(actStr(a, 0));
-					auto findGroupInTree = [&](ScriptGroup *head, auto &&selfRef) -> ScriptGroup *
+					auto findGroupInTree = [&](RA3ScriptGroup *head, auto &&selfRef) -> RA3ScriptGroup *
 					{
-						for (ScriptGroup *g = head; g; g = g->getNext())
+						for (RA3ScriptGroup *g = head; g; g = g->getNext())
 						{
 							if (normalizeScriptKey(g->getName()) == targetKey)
 								return g;
 							if (g->getFirstChildGroup())
-								if (ScriptGroup *found = selfRef(g->getFirstChildGroup(), selfRef))
+								if (RA3ScriptGroup *found = selfRef(g->getFirstChildGroup(), selfRef))
 									return found;
 						}
 						return nullptr;
 					};
-					ScriptGroup *grp = nullptr;
+					RA3ScriptGroup *grp = nullptr;
 					Player *grpOwner = nullptr;
 					for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
 					{
 						SidesInfo *si = TheSidesList->getSideInfo(i);
-						ScriptList *sl = si ? si->getScriptList() : nullptr;
+						RA3ScriptList *sl = si ? sideScriptList(i) : nullptr;
 						if (!sl)
 							continue;
-						if (ScriptGroup *hit = findGroupInTree(sl->getScriptGroup(), findGroupInTree))
+						if (RA3ScriptGroup *hit = findGroupInTree(sl->getScriptGroup(), findGroupInTree))
 						{
 							Player *sideP = resolvePlayer(si->getDict()->getAsciiString(TheKey_playerName));
 							if (!sideP && ThePlayerList && i < ThePlayerList->getPlayerCount())
@@ -6015,7 +6697,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 						if (grpOwner)
 							st.currentSidePlayer = grpOwner;
 						++st.subroutineDepth;
-						for (Script *gs = grp->getScript(); gs; gs = gs->getNext())
+						for (RA3Script *gs = grp->getScript(); gs; gs = gs->getNext())
 						{
 							if (!gs->isActive() || !scriptMatchesDifficulty(gs))
 								continue;
@@ -6043,8 +6725,23 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		if (sym == "UNIT_EXECUTE_SEQUENTIAL_SCRIPT")
 		{
 			const AsciiString &unitName = actStr(a, 0);
+			if (sequenceOn())
+			{
+				// 0x59A8E0
+				const Object *obj = resolveUnit(unitName);
+				const FoundScript found = findScoped(actStr(a, 1));
+				if (obj && found.script)
+				{
+					SequentialScript run;
+					run.script = found.script;
+					run.owner = found.owner;
+					run.objectID = obj->getID();
+					appendSequence(run);
+				}
+				return ActiveSeqRun::WAIT_NONE;
+			}
 			Player *subOwner = nullptr;
-			Script *seq = findScriptByNameAllSides(actStr(a, 1), &subOwner);
+			RA3Script *seq = findScriptByNameAllSides(actStr(a, 1), &subOwner);
 			if (seq && seq->getAction() != nullptr)
 			{
 				ActiveSeqRun run;
@@ -6062,6 +6759,16 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 
 		if (sym == "UNIT_STOP_SEQUENTIAL_SCRIPT")
 		{
+			if (sequenceOn())
+			{
+				if (const Object *obj = resolveUnit(actStr(a, 0)))
+				{
+					SequentialScript target;
+					target.objectID = obj->getID();
+					stopSequences(target);
+				}
+				return ActiveSeqRun::WAIT_NONE;
+			}
 			const std::string wantKey = normalizeScriptKey(actStr(a, 0));
 			for (size_t i = st.activeSeqRuns.size(); i-- > 0;)
 				if (normalizeScriptKey(st.activeSeqRuns[i].unitName) == wantKey)
@@ -6072,8 +6779,23 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		if (sym == "TEAM_EXECUTE_SEQUENTIAL_SCRIPT")
 		{
 			Team *t = resolveTeam(actStr(a, 0));
+			if (sequenceOn())
+			{
+				// 0x59A9C0
+				const FoundScript found = findScoped(actStr(a, 1));
+				if (t && found.script)
+				{
+					idleTeam(t);
+					SequentialScript run;
+					run.script = found.script;
+					run.owner = found.owner;
+					run.teamID = t->getID();
+					appendSequence(run);
+				}
+				return ActiveSeqRun::WAIT_NONE;
+			}
 			Player *subOwner = nullptr;
-			Script *seq = findScriptByNameAllSides(actStr(a, 1), &subOwner);
+			RA3Script *seq = findScriptByNameAllSides(actStr(a, 1), &subOwner);
 			if (t && seq && seq->getAction() != nullptr)
 			{
 				ActiveSeqRun run;
@@ -6092,11 +6814,49 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		if (sym == "TEAM_STOP_SEQUENTIAL_SCRIPT")
 		{
 			Team *t = resolveTeam(actStr(a, 0));
+			if (sequenceOn())
+			{
+				if (t)
+				{
+					SequentialScript target;
+					target.teamID = t->getID();
+					stopSequences(target);
+				}
+				return ActiveSeqRun::WAIT_NONE;
+			}
 			const std::string wantKey = normalizeScriptKey(actStr(a, 0));
 			for (size_t i = st.activeSeqRuns.size(); i-- > 0;)
 			{
 				if ((t && st.activeSeqRuns[i].team == t) || normalizeScriptKey(st.activeSeqRuns[i].unitName) == wantKey)
 					st.activeSeqRuns.erase(st.activeSeqRuns.begin() + static_cast<ptrdiff_t>(i));
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sequenceOn() && (sym == "UNIT_IDLE_FOR_FRAMECOUNT" || sym == "UNIT_IDLE_FOR_SECONDS"))
+		{
+			// 0x590DE0
+			Object *u = resolveUnit(actStr(a, 0));
+			AIUpdateInterface *ai = u ? u->getAIUpdateInterface() : nullptr;
+			if (ai)
+			{
+				ai->aiIdle(CMD_FROM_SCRIPT);
+				SequentialScript target;
+				target.objectID = u->getID();
+				setSequenceTimer(target, sym == "UNIT_IDLE_FOR_SECONDS" ? actInt(a, 1, 0) * LOGICFRAMES_PER_SECOND : actInt(a, 1, 0));
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sequenceOn() && (sym == "TEAM_IDLE_FOR_FRAMECOUNT" || sym == "TEAM_IDLE_FOR_SECONDS"))
+		{
+			// 0x57BC30
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				idleTeam(t);
+				SequentialScript target;
+				target.teamID = t->getID();
+				setSequenceTimer(target, sym == "TEAM_IDLE_FOR_SECONDS" ? actInt(a, 1, 0) * LOGICFRAMES_PER_SECOND : actInt(a, 1, 0));
 			}
 			return ActiveSeqRun::WAIT_NONE;
 		}
@@ -6154,7 +6914,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		{
 			// Parameter order in RA3 .map: p0 = INT delta, p1 = COUNTER name
 			const Int delta = actInt(a, 0, 1);
-			st.counters[normalizeScriptKey(actStr(a, 1))] += delta;
+			st.counters[variableKey(actStr(a, 1))].value += delta;
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -6162,24 +6922,22 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		{
 			// Parameter order in RA3 .map: p0 = INT delta, p1 = COUNTER name
 			const Int delta = actInt(a, 0, 1);
-			st.counters[normalizeScriptKey(actStr(a, 1))] -= delta;
+			st.counters[variableKey(actStr(a, 1))].value -= delta;
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
 		if (sym == "SET_COUNTER_TO_COUNTER")
 		{
-			const std::string dstKey = normalizeScriptKey(actStr(a, 0));
-			const std::string srcKey = normalizeScriptKey(actStr(a, 1));
-			st.counters[dstKey] = st.counters[srcKey];
+			const Int value = counterValue(actStr(a, 1));
+			st.counters[variableKey(actStr(a, 0))].value = value;
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
 		if (sym == "COUNTER_MATH_VALUE")
 		{
-			const std::string dstKey = normalizeScriptKey(actStr(a, 0));
 			const Int op = actInt(a, 1, 0);
 			const Int val = actInt(a, 2, 0);
-			Int &dstVal = st.counters[dstKey];
+			Int &dstVal = st.counters[variableKey(actStr(a, 0))].value;
 			switch (op)
 			{
 				case 0: dstVal += val; break;
@@ -6194,70 +6952,51 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 
 		if (sym == "SET_RANDOM_COUNTER")
 		{
-			const std::string dstKey = normalizeScriptKey(actStr(a, 0));
-			Int lo = actInt(a, 1, 0);
-			Int hi = actInt(a, 2, 0);
-			if (lo > hi)
-				std::swap(lo, hi);
-			st.counters[dstKey] = (lo == hi) ? lo : GameLogicRandomValue(lo, hi);
+			ScriptCounter &counter = st.counters[variableKey(actStr(a, 0))];
+			counter.value = randomBetween(actInt(a, 1, 0), actInt(a, 2, 0));
+			counter.seconds = FALSE;
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
 		if (sym == "SET_RANDOM_TIMER")
 		{
-			const std::string dstKey = normalizeScriptKey(actStr(a, 0));
-			Int lo = std::max(0, actInt(a, 1, 0));
-			Int hi = std::max(0, actInt(a, 2, 0));
-			if (lo > hi)
-				std::swap(lo, hi);
-			const UnsignedInt frames = static_cast<UnsignedInt>((lo == hi) ? lo : GameLogicRandomValue(lo, hi));
-			st.timers[dstKey] = now + frames;
-			st.timerDurations[dstKey] = frames;
-			st.stoppedTimers.erase(dstKey);
+			startTimer(actStr(a, 0), randomBetween(actInt(a, 1, 0), actInt(a, 2, 0)), FALSE);
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
 		if (sym == "SET_RANDOM_MSEC_TIMER")
 		{
-			const std::string dstKey = normalizeScriptKey(actStr(a, 0));
-			Real loSec = std::max(0.0f, actReal(a, 1, 0.0f));
-			Real hiSec = std::max(0.0f, actReal(a, 2, 0.0f));
-			if (loSec > hiSec)
-				std::swap(loSec, hiSec);
-			const Int loFrames = static_cast<Int>(std::ceil(loSec * LOGICFRAMES_PER_SECOND));
-			const Int hiFrames = static_cast<Int>(std::ceil(hiSec * LOGICFRAMES_PER_SECOND));
-			const UnsignedInt frames = static_cast<UnsignedInt>((loFrames == hiFrames) ? loFrames : GameLogicRandomValue(loFrames, hiFrames));
-			st.timers[dstKey] = now + frames;
-			st.timerDurations[dstKey] = frames;
-			st.stoppedTimers.erase(dstKey);
+			// 0x58B390: a whole number of seconds
+			const Int lo = static_cast<Int>(actReal(a, 1, 0.0f));
+			const Int hi = static_cast<Int>(actReal(a, 2, 0.0f));
+			if (scopeOn())
+				startTimer(actStr(a, 0), secondsToFrames(static_cast<Real>(randomBetween(lo, hi))), TRUE);
+			else
+				startTimer(actStr(a, 0), randomBetween(secondsToFrames(actReal(a, 1, 0.0f)), secondsToFrames(actReal(a, 2, 0.0f))), TRUE);
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
 		if (sym == "STOP_TIMER")
 		{
-			st.stoppedTimers.insert(normalizeScriptKey(actStr(a, 0)));
+			st.counters[timerKey(actStr(a, 0))].running = FALSE;		// 0x58B510
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
 		if (sym == "RESTART_TIMER")
 		{
-			const std::string key = normalizeScriptKey(actStr(a, 0));
-			auto dIt = st.timerDurations.find(key);
-			const UnsignedInt dur = (dIt != st.timerDurations.end()) ? dIt->second : 0u;
-			st.timers[key] = now + dur;
-			st.stoppedTimers.erase(key);
+			// 0x58B540: goes on with what was left of it
+			ScriptCounter &counter = st.counters[timerKey(actStr(a, 0))];
+			if (!scopeOn())
+				counter.value = counter.duration;
+			if (counter.value > 0 || !scopeOn())
+				counter.running = TRUE;
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
 		if (sym == "SUB_FROM_MSEC_TIMER")
 		{
 			// Parameter order in RA3 .map: p0 = REAL seconds, p1 = COUNTER timer
-			const Real sec = std::max(0.0f, actReal(a, 0, 0.0f));
-			const std::string key = normalizeScriptKey(actStr(a, 1));
-			const UnsignedInt subFrames = static_cast<UnsignedInt>(std::ceil(sec * LOGICFRAMES_PER_SECOND));
-			auto it = st.timers.find(key);
-			if (it != st.timers.end())
-				it->second = (it->second > subFrames) ? (it->second - subFrames) : 0u;
+			st.counters[timerKey(actStr(a, 1))].value += secondsToFrames(-actReal(a, 0, 0.0f));		// 0x58B580
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -6265,7 +7004,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		{
 			// IDA 0x5927A0: 0 if dead/<=0, else max(1, (Int)(curHp / maxHp * 100.0f))
 			Object *u = resolveUnit(actStr(a, 0));
-			const std::string cKey = normalizeScriptKey(actStr(a, 1));
+			const std::string cKey = variableKey(actStr(a, 1));
 			Int pct = 0;
 			if (u && !u->isEffectivelyDead() && u->getBodyModule())
 			{
@@ -6274,15 +7013,15 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				if (maxHp > 0.0f && curHp > 0.0f)
 					pct = std::max(1, static_cast<Int>((curHp / maxHp) * 100.0f));
 			}
-			st.counters[cKey] = pct;
+			st.counters[cKey].value = pct;
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
 		if (sym == "SET_PLAYER_MONEY_TO_COUNTER")
 		{
 			Player *p = resolvePlayer(actStr(a, 0));
-			const std::string cKey = normalizeScriptKey(actStr(a, 1));
-			st.counters[cKey] = (p && p->getMoney()) ? static_cast<Int>(p->getMoney()->countMoney()) : 0;
+			const std::string cKey = variableKey(actStr(a, 1));
+			st.counters[cKey].value = (p && p->getMoney()) ? static_cast<Int>(p->getMoney()->countMoney()) : 0;
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -6290,7 +7029,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		{
 			Player *killer = resolvePlayer(actStr(a, 0));
 			const AsciiString &typeOrList = actStr(a, 1);
-			const std::string cKey = normalizeScriptKey(actStr(a, 2));
+			const std::string cKey = variableKey(actStr(a, 2));
 			Int count = 0;
 			if (killer && typeOrList.isNotEmpty())
 			{
@@ -6316,7 +7055,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 					}
 				}
 			}
-			st.counters[cKey] = count;
+			st.counters[cKey].value = count;
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -6324,7 +7063,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		{
 			const AsciiString &typeOrList = actStr(a, 0);
 			Player *p = resolvePlayer(actStr(a, 1));
-			const std::string cKey = normalizeScriptKey(actStr(a, 2));
+			const std::string cKey = variableKey(actStr(a, 2));
 			const bool includeDead = (sym == "SET_PLAYER_OWNERSHIP_OF_TYPE_COUNTER_INCLUDE_DEAD");
 			Int count = 0;
 			if (p && typeOrList.isNotEmpty() && TheGameLogic)
@@ -6367,7 +7106,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 					}
 				}
 			}
-			st.counters[cKey] = count;
+			st.counters[cKey].value = count;
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -6615,8 +7354,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				if (best)
 				{
 					st.unitRefs[normalizeScriptKey(refName)] = best->getID();
-					if (best->getName().isEmpty() && TheScriptEngine)
-						TheScriptEngine->transferObjectName(refName, best);
+					if (best->getName().isEmpty())
+						transferObjectName(refName, best);
 				}
 			}
 			return ActiveSeqRun::WAIT_NONE;
@@ -6635,8 +7374,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				if (Object *best = findNearestMatchingObject(hasAnchor ? &anchor : nullptr, typeOrList, owner))
 				{
 					st.unitRefs[normalizeScriptKey(refName)] = best->getID();
-					if (best->getName().isEmpty() && TheScriptEngine)
-						TheScriptEngine->transferObjectName(refName, best);
+					if (best->getName().isEmpty())
+						transferObjectName(refName, best);
 				}
 			}
 			return ActiveSeqRun::WAIT_NONE;
@@ -7975,8 +8714,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
-		if (sym == "SKIRMISH_AI_USE_AUTOMATIC_ENEMY_PLAYER_PRIORITY_SCHEME"
-		    || sym == "SKIRMISH_AI_USE_DEFAULT_ENEMY_PLAYER_PRIORITY_SCHEME")
+		if (sym == "SKIRMISH_AI_USE_AUTOMATIC_ENEMY_PLAYER_PRIORITY_SCHEME")
 		{
 			if (Player *aiP = resolvePlayer(actStr(a, 0)))
 			{
@@ -7984,7 +8722,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				if (RA3AI::campaignSkirmishAINew())
 				{
 					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
-						ra3ai->useAutomaticEnemyPriorityScheme();
+					{
+						const Int mode = RA3AI::enemyPrioNew() ? RA3AIPlayer::ra3EnemyModeOf(actStr(a, 1).str()) : -1;
+						if (mode >= 0 || !RA3AI::enemyPrioNew())	// (583EA0: an unknown scheme changes nothing)
+							ra3ai->useAutomaticEnemyPriorityScheme(mode);
+					}
 				}
 			}
 			return ActiveSeqRun::WAIT_NONE;
@@ -8003,17 +8745,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
-		if (sym == "SKIRMISH_AI_CONSIDER_ALL_ENEMIES_WHEN_BUILDING" || sym == "SKIRMISH_AI_CONSIDER_NO_ENEMIES_WHEN_BUILDING")
+		if (sym == "SKIRMISH_AI_CONSIDER_ALL_ENEMIES_WHEN_BUILDING")
 		{
 			if (RA3AI::campaignSkirmishAINew())
 			{
 				if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(resolvePlayer(actStr(a, 0))))
-				{
-					if (sym == "SKIRMISH_AI_CONSIDER_ALL_ENEMIES_WHEN_BUILDING")
-						ra3ai->considerAllEnemiesWhenBuilding();
-					else
-						ra3ai->considerNoEnemiesWhenBuilding();
-				}
+					ra3ai->considerAllEnemiesWhenBuilding();
 			}
 			return ActiveSeqRun::WAIT_NONE;
 		}
@@ -8021,8 +8758,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		if (sym == "PLAYER_AI_CHANGEBASEBUILDER" || sym == "PLAYER_AI_CHANGEUNITBUILDER"
 		    || sym == "PLAYER_AI_CHANGETEAMBUILDER" || sym == "PLAYER_AI_CHANGE_ECONOMY_MANAGER"
 		    || sym == "PLAYER_AI_CHANGESCIENCEUPGRADER" || sym == "PLAYER_AI_CHANGEUNITUPGRADER"
-		    || sym == "PLAYER_AI_CHANGEWALLBUILDER" || sym == "PLAYER_AI_CHANGETACTICAL"
-		    || sym == "PLAYER_AI_CHANGEOPENINGMOVER")
+		    || sym == "PLAYER_AI_CHANGEWALLBUILDER" || sym == "PLAYER_AI_CHANGETACTICAL")
 		{
 			if (RA3AI::campaignSkirmishAINew())
 			{
@@ -8031,7 +8767,6 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 					Int mgr = -1;
 					if (sym == "PLAYER_AI_CHANGEBASEBUILDER") mgr = RA3AIPlayer::MGR_BASE_BUILDER;
 					else if (sym == "PLAYER_AI_CHANGE_ECONOMY_MANAGER") mgr = RA3AIPlayer::MGR_ECONOMY_BUILDER;
-					else if (sym == "PLAYER_AI_CHANGEOPENINGMOVER") mgr = RA3AIPlayer::MGR_OPENING_MOVER;
 					else if (sym == "PLAYER_AI_CHANGEUNITUPGRADER") mgr = RA3AIPlayer::MGR_UNIT_UPGRADER;
 					else if (sym == "PLAYER_AI_CHANGESCIENCEUPGRADER") mgr = RA3AIPlayer::MGR_SCIENCE_UPGRADER;
 					else if (sym == "PLAYER_AI_CHANGETACTICAL") mgr = RA3AIPlayer::MGR_TACTICAL;
@@ -8167,9 +8902,9 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 					if (ms <= 50)
 					{
 						TheTacticalView->lookAt(&nc->lookAt);
-						TheTacticalView->setAngle(nc->yaw2);
-						if (nc->zoom > 0.0f)
-							TheTacticalView->setZoom(nc->zoom);
+						TheTacticalView->setAngle(nc->zoom);
+						if (nc->pitch > 0.0f)
+							TheTacticalView->setZoom(nc->pitch);
 					}
 					else
 					{
@@ -8544,24 +9279,24 @@ Bool ParseSingleLibraryMapsSubChunk(DataChunkInput &file, DataChunkInfo *info, v
 	return TRUE;
 }
 
-void collectGroupScriptNames(ScriptGroup *grp, std::set<std::string> &names, Bool *foundRA3 = nullptr)
+void collectGroupScriptNames(RA3ScriptGroup *grp, std::set<std::string> &names, Bool *foundRA3 = nullptr)
 {
-	for (ScriptGroup *g = grp; g; g = g->getNext())
+	for (RA3ScriptGroup *g = grp; g; g = g->getNext())
 	{
-		for (Script *s = g->getScript(); s; s = s->getNext())
+		for (RA3Script *s = g->getScript(); s; s = s->getNext())
 		{
 			names.insert(toLowerStr(s->getName().str()));
 			if (foundRA3)
 			{
-				for (OrCondition *orC = s->getOrCondition(); orC && !*foundRA3; orC = orC->getNextOrCondition())
-					for (Condition *c = orC->getFirstAndCondition(); c; c = c->getNext())
-						if (c->getSymbolName().isNotEmpty())
+				for (const RA3ScriptOrCondition *orC = s->getOrCondition(); orC && !*foundRA3; orC = orC->getNextOrCondition())
+					for (const RA3ScriptCondition *c = orC->getFirstAndCondition(); c; c = c->getNext())
+						if (c->getRA3Name().isNotEmpty())
 						{
 							*foundRA3 = TRUE;
 							break;
 						}
-				for (ScriptAction *a = s->getAction(); a && !*foundRA3; a = a->getNext())
-					if (a->getSymbolName().isNotEmpty())
+				for (const RA3ScriptAction *a = s->getAction(); a && !*foundRA3; a = a->getNext())
+					if (a->getRA3Name().isNotEmpty())
 						*foundRA3 = TRUE;
 			}
 		}
@@ -8570,69 +9305,80 @@ void collectGroupScriptNames(ScriptGroup *grp, std::set<std::string> &names, Boo
 	}
 }
 
-void collectListScriptNames(ScriptList *sl, std::set<std::string> &names, Bool *foundRA3 = nullptr)
+void collectListScriptNames(RA3ScriptList *sl, std::set<std::string> &names, Bool *foundRA3 = nullptr)
 {
 	if (!sl)
 		return;
-	for (Script *s = sl->getScript(); s; s = s->getNext())
+	for (RA3Script *s = sl->getScript(); s; s = s->getNext())
 	{
 		names.insert(toLowerStr(s->getName().str()));
 		if (foundRA3)
 		{
-			for (OrCondition *orC = s->getOrCondition(); orC && !*foundRA3; orC = orC->getNextOrCondition())
-				for (Condition *c = orC->getFirstAndCondition(); c; c = c->getNext())
-					if (c->getSymbolName().isNotEmpty())
+			for (const RA3ScriptOrCondition *orC = s->getOrCondition(); orC && !*foundRA3; orC = orC->getNextOrCondition())
+				for (const RA3ScriptCondition *c = orC->getFirstAndCondition(); c; c = c->getNext())
+					if (c->getRA3Name().isNotEmpty())
 					{
 						*foundRA3 = TRUE;
 						break;
 					}
-			for (ScriptAction *a = s->getAction(); a && !*foundRA3; a = a->getNext())
-				if (a->getSymbolName().isNotEmpty())
+			for (const RA3ScriptAction *a = s->getAction(); a && !*foundRA3; a = a->getNext())
+				if (a->getRA3Name().isNotEmpty())
 					*foundRA3 = TRUE;
 		}
 	}
 	collectGroupScriptNames(sl->getScriptGroup(), names, foundRA3);
 }
 
-ScriptGroup *cloneGroupFiltered(ScriptGroup *src, std::set<std::string> &existingNames,
-                                const AsciiString &newPlayerName, unsigned &mergedCount, unsigned &overriddenCount)
+/// Takes a library's scripts out of its lists into the side's, but for those the side has a script of the same name of
+/// already: that is how a map replaces a library's "(OVERRIDE ME)" scripts.
+void takeScripts(std::unique_ptr<RA3Script> from, std::set<std::string> &existingNames, const std::function<void(std::unique_ptr<RA3Script>)> &add)
 {
-	if (!src)
-		return nullptr;
-	ScriptGroup *dst = newInstance(ScriptGroup)();
-	dst->setName(src->getName());
-	dst->setActive(src->isActive());
-	dst->setSubroutine(src->isSubroutine());
-
-	for (Script *s = src->getScript(); s; s = s->getNext())
+	MapScriptState &st = state();
+	while (from)
 	{
-		const std::string key = toLowerStr(s->getName().str());
-		if (existingNames.count(key) != 0)
+		std::unique_ptr<RA3Script> one = std::move(from);
+		from = std::move(one->m_next);
+		if (existingNames.insert(toLowerStr(one->getName().str())).second)
 		{
-			++overriddenCount;
-			continue;
+			++st.libraryScriptsMerged;
+			add(std::move(one));
 		}
-		existingNames.insert(key);
-		Script *copy = s->duplicateAndQualify(AsciiString::TheEmptyString, AsciiString("Player"), newPlayerName);
-		dst->addScript(copy, AT_END_NDX);
-		++mergedCount;
-	}
-
-	for (ScriptGroup *child = src->getFirstChildGroup(); child; child = child->getNext())
-	{
-		ScriptGroup *childCopy = cloneGroupFiltered(child, existingNames, newPlayerName, mergedCount, overriddenCount);
-		if (childCopy && (childCopy->getScript() != nullptr || childCopy->getFirstChildGroup() != nullptr))
-			dst->addChildGroup(childCopy);
 		else
-			deleteInstance(childCopy);
+			++st.libraryScriptsOverridden;
 	}
-	return dst;
 }
+
+std::unique_ptr<RA3ScriptGroup> filterGroup(std::unique_ptr<RA3ScriptGroup> group, std::set<std::string> &existingNames)
+{
+	std::unique_ptr<RA3Script> scripts = std::move(group->m_script);
+	takeScripts(std::move(scripts), existingNames, [&group](std::unique_ptr<RA3Script> one) { group->addScript(std::move(one)); });
+	std::unique_ptr<RA3ScriptGroup> child = std::move(group->m_firstChild);
+	while (child)
+	{
+		std::unique_ptr<RA3ScriptGroup> one = std::move(child);
+		child = std::move(one->m_next);
+		one = filterGroup(std::move(one), existingNames);
+		if (one->getScript() || one->getFirstChildGroup())
+			group->addChildGroup(std::move(one));
+	}
+	return group;
+}
+
+struct LibraryContents
+{
+	LibraryListsBuffer *libraries;
+	std::vector<std::unique_ptr<RA3ScriptList> > *scripts;
+};
 
 Bool ParseNestedLibraryMapListsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
 	file.registerParser("LibraryMaps", info->label, ParseSingleLibraryMapsSubChunk);
-	return file.parse(userData);
+	return file.parse(static_cast<LibraryContents *>(userData)->libraries);
+}
+
+Bool ParseLibraryScriptsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
+{
+	return RA3ScriptList::ParsePlayerScriptsList(file, info, static_cast<LibraryContents *>(userData)->scripts);
 }
 
 void mergeLibraryIntoSide(Int sideIndex, const AsciiString &rawLibPath, std::set<std::string> &visitedLibs,
@@ -8650,26 +9396,22 @@ void mergeLibraryIntoSide(Int sideIndex, const AsciiString &rawLibPath, std::set
 	}
 
 	LibraryListsBuffer nestedLibs;
-	ScriptList *libScripts[MAX_PLAYER_COUNT] = {nullptr};
-	Int libListCount = 0;
-
+	std::vector<std::unique_ptr<RA3ScriptList> > libScripts;
 	try
 	{
 		DataChunkInput libFile(&libStream);
 		if (libFile.isValidFileType())
 		{
 			libFile.registerParser("LibraryMapLists", AsciiString::TheEmptyString, ParseNestedLibraryMapListsChunk);
-			libFile.registerParser("PlayerScriptsList", AsciiString::TheEmptyString, ScriptList::ParseScriptsDataChunk);
-			if (libFile.parse(&nestedLibs))
-				libListCount = ScriptList::getReadScripts(libScripts);
+			libFile.registerParser("PlayerScriptsList", AsciiString::TheEmptyString, ParseLibraryScriptsChunk);
+			LibraryContents contents{ &nestedLibs, &libScripts };
+			libFile.parse(&contents);
 		}
 		libStream.close();
 	}
 	catch (...)
 	{
 		libStream.close();
-		for (Int k = 0; k < MAX_PLAYER_COUNT; ++k)
-			deleteInstance(libScripts[k]);
 		fprintf(stderr, "[ra3scripts] exception while reading library map: %s\n", vfsPath.c_str());
 		return;
 	}
@@ -8678,88 +9420,57 @@ void mergeLibraryIntoSide(Int sideIndex, const AsciiString &rawLibPath, std::set
 		for (const AsciiString &nestedPath : sideLibs)
 			mergeLibraryIntoSide(sideIndex, nestedPath, visitedLibs, existingNames);
 
-	SidesInfo *sideInfo = TheSidesList->getSideInfo(sideIndex);
-	if (!sideInfo)
-	{
-		for (Int k = 0; k < libListCount; ++k)
-			deleteInstance(libScripts[k]);
-		return;
-	}
-	ScriptList *dstList = sideInfo->getScriptList();
+	RA3ScriptList *dstList = sideScriptList(sideIndex);
 	if (!dstList)
+		return;
+	++state().librariesMerged;
+	for (std::unique_ptr<RA3ScriptList> &srcList : libScripts)
 	{
-		dstList = newInstance(ScriptList)();
-		sideInfo->setScriptList(dstList);
-	}
-	const AsciiString sidePlayerName = sideInfo->getDict()->getAsciiString(TheKey_playerName);
-
-	MapScriptState &st = state();
-	++st.librariesMerged;
-
-	for (Int k = 0; k < libListCount; ++k)
-	{
-		ScriptList *srcList = libScripts[k];
-		if (!srcList)
-			continue;
-		for (Script *s = srcList->getScript(); s; s = s->getNext())
+		takeScripts(std::move(srcList->m_script), existingNames, [dstList](std::unique_ptr<RA3Script> one) { dstList->addScript(std::move(one)); });
+		std::unique_ptr<RA3ScriptGroup> group = std::move(srcList->m_group);
+		while (group)
 		{
-			const std::string key = toLowerStr(s->getName().str());
-			if (existingNames.count(key) != 0)
-			{
-				++st.libraryScriptsOverridden;
-				continue;
-			}
-			existingNames.insert(key);
-			Script *copy = s->duplicateAndQualify(AsciiString::TheEmptyString, AsciiString("Player"), sidePlayerName);
-			dstList->addScript(copy, AT_END_NDX);
-			++st.libraryScriptsMerged;
+			std::unique_ptr<RA3ScriptGroup> one = std::move(group);
+			group = std::move(one->m_next);
+			one = filterGroup(std::move(one), existingNames);
+			if (one->getScript() || one->getFirstChildGroup())
+				dstList->addGroup(std::move(one));
 		}
-		for (ScriptGroup *g = srcList->getScriptGroup(); g; g = g->getNext())
-		{
-			ScriptGroup *gCopy = cloneGroupFiltered(g, existingNames, sidePlayerName,
-			                                        st.libraryScriptsMerged, st.libraryScriptsOverridden);
-			if (gCopy && (gCopy->getScript() != nullptr || gCopy->getFirstChildGroup() != nullptr))
-				dstList->addGroup(gCopy, AT_END_NDX);
-			else
-				deleteInstance(gCopy);
-		}
-		deleteInstance(srcList);
-		libScripts[k] = nullptr;
 	}
 }
 
-void scanScriptAssets(Script *s, std::set<std::string> &objs, std::set<std::string> &upgrades)
+void scanScriptAssets(RA3Script *s, std::set<std::string> &objs, std::set<std::string> &upgrades)
 {
 	for (; s; s = s->getNext())
 	{
-		for (OrCondition *orC = s->getOrCondition(); orC; orC = orC->getNextOrCondition())
-			for (Condition *c = orC->getFirstAndCondition(); c; c = c->getNext())
+		for (const RA3ScriptOrCondition *orC = s->getOrCondition(); orC; orC = orC->getNextOrCondition())
+			for (const RA3ScriptCondition *c = orC->getFirstAndCondition(); c; c = c->getNext())
 				for (Int i = 0; i < c->getNumParameters(); ++i)
-					if (Parameter *p = c->getParameter(i))
+					if (const RA3ScriptParameter *p = c->getParameter(i))
 					{
 						const Int pt = static_cast<Int>(p->getParameterType());
-						if ((pt == Parameter::OBJECT_TYPE || pt == 61) && p->getString().isNotEmpty()
-						    && !p->getString().startsWith("_OBJECT LIST_"))
+						if ((pt == RA3ScriptParameter::OBJECT_TYPE || pt == 61) && p->getString().isNotEmpty()
+						    && !isObjectListName(p->getString()))
 							objs.insert(p->getString().str());
-						else if (pt == Parameter::UPGRADE && p->getString().isNotEmpty())
+						else if (pt == RA3ScriptParameter::UPGRADE && p->getString().isNotEmpty())
 							upgrades.insert(p->getString().str());
 					}
-		for (ScriptAction *actHead : {s->getAction(), s->getFalseAction()})
-			for (ScriptAction *a = actHead; a; a = a->getNext())
+		for (const RA3ScriptAction *actHead : {s->getAction(), s->getFalseAction()})
+			for (const RA3ScriptAction *a = actHead; a; a = a->getNext())
 				for (Int i = 0; i < a->getNumParameters(); ++i)
-					if (Parameter *p = a->getParameter(i))
+					if (const RA3ScriptParameter *p = a->getParameter(i))
 					{
 						const Int pt = static_cast<Int>(p->getParameterType());
-						if ((pt == Parameter::OBJECT_TYPE || pt == 61) && p->getString().isNotEmpty()
-						    && !p->getString().startsWith("_OBJECT LIST_"))
+						if ((pt == RA3ScriptParameter::OBJECT_TYPE || pt == 61) && p->getString().isNotEmpty()
+						    && !isObjectListName(p->getString()))
 							objs.insert(p->getString().str());
-						else if (pt == Parameter::UPGRADE && p->getString().isNotEmpty())
+						else if (pt == RA3ScriptParameter::UPGRADE && p->getString().isNotEmpty())
 							upgrades.insert(p->getString().str());
 					}
 	}
 }
 
-void scanGroupAssets(ScriptGroup *g, std::set<std::string> &objs, std::set<std::string> &upgrades)
+void scanGroupAssets(RA3ScriptGroup *g, std::set<std::string> &objs, std::set<std::string> &upgrades)
 {
 	for (; g; g = g->getNext())
 	{
@@ -8785,6 +9496,7 @@ void beginLogicalMapLoad()
 	MapScriptState &st = state();
 	st.namedCameras.clear();
 	st.libraryLists.perSide.clear();
+	st.sideScripts.clear();
 	st.borders.clear();
 	st.hasRA3 = FALSE;
 	st.librariesMerged = 0;
@@ -8803,7 +9515,7 @@ void finishLogicalMapLoad()
 	{
 		std::set<std::string> existingNames;
 		Bool foundRA3 = FALSE;
-		collectListScriptNames(TheSidesList->getSideInfo(i)->getScriptList(), existingNames, &foundRA3);
+		collectListScriptNames(sideScriptList(i), existingNames, &foundRA3);
 		if (foundRA3)
 			st.hasRA3 = TRUE;
 		if (i < static_cast<Int>(st.libraryLists.perSide.size()) && !st.libraryLists.perSide[i].empty())
@@ -8811,7 +9523,7 @@ void finishLogicalMapLoad()
 			std::set<std::string> visitedLibs;
 			for (const AsciiString &libPath : st.libraryLists.perSide[i])
 				mergeLibraryIntoSide(i, libPath, visitedLibs, existingNames);
-			collectListScriptNames(TheSidesList->getSideInfo(i)->getScriptList(), existingNames, &foundRA3);
+			collectListScriptNames(sideScriptList(i), existingNames, &foundRA3);
 			if (foundRA3)
 				st.hasRA3 = TRUE;
 		}
@@ -8823,33 +9535,12 @@ void finishLogicalMapLoad()
 
 Bool ParseTopLevelPlayerScriptsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
-	if (!ScriptList::ParseScriptsDataChunk(file, info, userData))
+	(void)userData;
+	state().sideScripts.clear();
+	if (!RA3ScriptList::ParsePlayerScriptsList(file, info, &state().sideScripts))
 		return FALSE;
-	ScriptList *scripts[MAX_PLAYER_COUNT] = {nullptr};
-	const Int count = ScriptList::getReadScripts(scripts);
 	if (TheSidesList)
-	{
-		for (Int i = 0; i < count; ++i)
-		{
-			if (i < TheSidesList->getNumSides())
-			{
-				deleteInstance(TheSidesList->getSideInfo(i)->getScriptList());
-				TheSidesList->getSideInfo(i)->setScriptList(scripts[i]);
-				scripts[i] = nullptr;
-			}
-			else
-			{
-				deleteInstance(scripts[i]);
-				scripts[i] = nullptr;
-			}
-		}
 		TheSidesList->validateSides();
-	}
-	else
-	{
-		for (Int i = 0; i < count; ++i)
-			deleteInstance(scripts[i]);
-	}
 	return TRUE;
 }
 
@@ -8936,10 +9627,10 @@ Bool ParseNamedCamerasChunk(DataChunkInput &file, DataChunkInfo *info, void *use
 		cam.lookAt.y = file.readReal();
 		cam.lookAt.z = file.readReal();
 		cam.name = file.readAsciiString();
+		cam.pitch = file.readReal();	// (0x5D5BB0: this order)
+		cam.roll = file.readReal();
+		cam.yaw = file.readReal();
 		cam.zoom = file.readReal();
-		cam.pitch = file.readReal();
-		cam.yaw1 = file.readReal();
-		cam.yaw2 = file.readReal();
 		cam.fovRadians = file.readReal();
 		cam.height = file.readReal();
 		st.namedCameras.push_back(cam);
@@ -9102,7 +9793,7 @@ void collectReferencedAssets(std::vector<AsciiString> &outObjects, std::vector<A
 	std::set<std::string> objs, upgrades;
 	for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
 	{
-		ScriptList *sl = TheSidesList->getSideInfo(i)->getScriptList();
+		RA3ScriptList *sl = sideScriptList(i);
 		if (!sl)
 			continue;
 		scanScriptAssets(sl->getScript(), objs, upgrades);
@@ -9165,6 +9856,16 @@ void update()
 	if (!st.hasRA3)
 		return;
 
+	if (st.scriptsStopped)
+	{
+		if (!st.exitTriggered && TheGameLogic->getFrame() >= st.pendingExitFrame)
+		{
+			st.exitTriggered = TRUE;
+			TheGameLogic->exitGame();
+		}
+		return;
+	}
+
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 		if (!obj->isEffectivelyDead() && obj->getTeam())
 			st.populatedTeams.insert(obj->getTeam());
@@ -9172,8 +9873,12 @@ void update()
 	updateExpiredCustomModelConditions();
 	updateScriptFlashes();
 	updateCameraDistances();
+	updateCameraAreas();
+	updateSpeeches();
 	updateTrackedPathsAndAreas();
-	updateSequentialRuns();
+	countTimersDown();
+	if (!sequenceOn())
+		updateSequentialRuns();
 	updateActiveTeamAttacks();
 	updateCoOpAI();
 
@@ -9181,7 +9886,8 @@ void update()
 	for (Int i = 0; i < numSides; ++i)
 	{
 		SidesInfo *si = TheSidesList->getSideInfo(i);
-		if (!si || !si->getScriptList())
+		RA3ScriptList *sl = si ? sideScriptList(i) : nullptr;
+		if (!sl)
 			continue;
 		const AsciiString sidePlayerName = si->getDict()->getAsciiString(TheKey_playerName);
 		Player *sidePlayer = nullptr;
@@ -9191,7 +9897,7 @@ void update()
 			sidePlayer = ThePlayerList->getNthPlayer(i);
 
 		st.currentSidePlayer = sidePlayer;
-		ScriptList *sl = si->getScriptList();
+		const ScopeOfNames scope(sidePlayerName.str());
 		evaluateAndRunScriptList(sl->getScript());
 		evaluateAndRunScriptGroupTree(sl->getScriptGroup());
 	}
@@ -9211,6 +9917,13 @@ void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, O
 	MapScriptState &st = state();
 	const std::string norm = RA3Tutorial::normalizeName(powerName.str());
 	const Int pIdx = player->getPlayerIndex();
+	PowerUse use;
+	use.power = norm;
+	use.source = sourceID;
+	use.hasTarget = targetPos != nullptr;
+	if (targetPos)
+		use.target = *targetPos;
+	st.powerUses[pIdx].push_back(use);
 	st.triggeredPowers[pIdx].insert(norm);
 	if (sourceID != INVALID_ID)
 		st.triggeredPowersFromUnit[std::make_pair(pIdx, sourceID)].insert(norm);
@@ -9235,6 +9948,8 @@ void notifyObjectKilled(Object *victim, Object *killer)
 	MapScriptState &st = state();
 	const std::string vicNorm = RA3Tutorial::normalizeName(victim->getTemplate()->getName().str());
 	const Int vicOwner = victim->getControllingPlayer() ? victim->getControllingPlayer()->getPlayerIndex() : -1;
+	if (victim->getName().isNotEmpty())
+		st.namesSeen.insert(toLowerStr(victim->getName().str()));
 	if (vicOwner >= 0)
 		st.lostObjectTypes[vicOwner].insert(vicNorm);
 	if (victim->isKindOf(KINDOF_STRUCTURE) && RA3AI::campaignSkirmishAINew())
@@ -9321,6 +10036,261 @@ void notifyObjectBuilt(Player *builderPlayer, Object *createdObj)
 	}
 }
 
+void updateSequences()
+{
+	if (sequenceOn() && state().hasRA3 && !state().scriptsStopped && TheGameLogic && TheTeamFactory)
+		advanceSequences();
+}
+
+// ---------------------------------------------------------------------------
+// The teams' scripts: Zero Hour's Team asks these when the map's scripts are Red Alert 3's
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+/// Runs something as a team's script: the names are 'owner''s, <This Team> the team, <This Player> its player (0x5ADDA0).
+class TeamContext
+{
+public:
+	TeamContext(const std::string &owner, Team *team, Player *player) : m_scope(owner)
+	{
+		MapScriptState &st = state();
+		m_team = st.callingTeam;
+		m_player = st.currentSidePlayer;
+		m_conditionTeam = st.conditionTeam;
+		m_conditionObject = st.conditionObject;
+		st.callingTeam = team;
+		st.currentSidePlayer = team ? team->getControllingPlayer() : player;
+		st.conditionTeam = TEAM_ID_INVALID;
+		st.conditionObject = INVALID_ID;
+	}
+	~TeamContext()
+	{
+		MapScriptState &st = state();
+		st.callingTeam = m_team;
+		st.currentSidePlayer = m_player;
+		st.conditionTeam = m_conditionTeam;
+		st.conditionObject = m_conditionObject;
+	}
+	TeamContext(const TeamContext &) = delete;
+	TeamContext &operator=(const TeamContext &) = delete;
+
+private:
+	ScopeOfNames m_scope;
+	Team *m_team;
+	Player *m_player;
+	TeamID m_conditionTeam;
+	ObjectID m_conditionObject;
+};
+
+void findProtoScript(const std::string &teamOwner, const AsciiString &name, ProtoScript &out)
+{
+	if (name.isEmpty())
+		return;
+	const ScopeOfNames scope(teamOwner);
+	const FoundScript found = findScoped(name);
+	out.script = found.script;
+	out.owner = found.owner;
+	out.active = found.script && found.script->isActive();
+}
+
+/// 0x840250
+ProtoScripts &genericScriptsOf(const TeamPrototype *proto)
+{
+	ProtoScripts &scripts = state().protoScripts[proto->getID()];
+	if (!scripts.retrieved)
+	{
+		scripts.retrieved = TRUE;
+		const std::string owner = nameOfPlayer(proto->getControllingPlayer());
+		for (Int i = 0; i < MAX_GENERIC_SCRIPTS; ++i)
+			findProtoScript(owner, proto->getTemplateInfo()->m_teamGenericScripts[i], scripts.generic[i]);
+	}
+	return scripts;
+}
+
+} // namespace
+
+Bool ownsTeamScripts()
+{
+	return TheGlobalData && TheGlobalData->m_ra3Only && state().hasRA3;
+}
+
+void runTeamScript(const AsciiString &scriptName, Team *team)
+{
+	if (scriptName.isEmpty() || scriptName == "<none>" || !team || !team->getPrototype() || !teamScriptsOn())
+		return;
+	const TeamContext context(nameOfPlayer(team->getPrototype()->getControllingPlayer()), team, nullptr);
+	trace("team", state().scope, scriptName);
+	callSubroutine(scriptName);
+}
+
+// 0x842D90
+void updateGenericScripts(Team *team)
+{
+	if (!team || !team->getPrototype() || !TheGameLogic || !teamScriptsOn())
+		return;
+	MapScriptState &st = state();
+	ProtoScripts &scripts = genericScriptsOf(team->getPrototype());
+	const TeamID id = team->getID();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	st.teamHooks[id].resize(MAX_GENERIC_SCRIPTS);
+	for (size_t i = 0; i < MAX_GENERIC_SCRIPTS; ++i)
+	{
+		if (!st.teamHooks[id][i].attempt)
+			continue;
+		ProtoScript &ps = scripts.generic[i];
+		if (!ps.script || !ps.active)
+		{
+			st.teamHooks[id][i].attempt = FALSE;
+			continue;
+		}
+		const Int delay = ps.script->getDelayEvalSeconds();
+		if (delay > 0 && st.teamHooks[id][i].nextFrame > now)
+			continue;
+		const TeamContext context(ps.owner, team, nullptr);
+		if (evaluateScriptOrConditions(ps.script))
+		{
+			if (ps.script->isOneShot())
+				st.teamHooks[id][i].attempt = FALSE;
+			if (!ps.script->isRA3Sequential())
+			{
+				trace("generic", ps.owner, ps.script->getName());
+				executeActionChainImmediate(ps.script->getAction());
+			}
+			else if (ps.script->isOneShot() && sequenceOn())
+			{
+				SequentialScript run;
+				run.script = ps.script;
+				run.owner = ps.owner;
+				run.teamID = id;
+				run.timesToLoop = ps.script->m_sequentialLoopCount;
+				appendSequence(run);
+			}
+		}
+		if (delay > 0)
+			st.teamHooks[id][i].nextFrame = now + static_cast<UnsignedInt>(delay * LOGICFRAMES_PER_SECOND);
+	}
+}
+
+// 0x8432B0
+Bool evaluateProductionCondition(const TeamPrototype *proto)
+{
+	if (!proto || !TheGameLogic || !teamScriptsOn())
+		return FALSE;
+	ProtoScript &ps = state().protoScripts[proto->getID()].production;
+	if (ps.alwaysFalse)
+		return FALSE;
+	Player *player = proto->getControllingPlayer();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (ps.looked)
+	{
+		if (now < ps.nextFrame)
+			return FALSE;
+		if (ps.script->getDelayEvalSeconds() > 0)
+			ps.nextFrame = now + static_cast<UnsignedInt>(ps.script->getDelayEvalSeconds() * LOGICFRAMES_PER_SECOND);
+	}
+	else
+	{
+		ps.looked = TRUE;
+		findProtoScript(nameOfPlayer(player), proto->getTemplateInfo()->m_productionCondition, ps);
+		const GameDifficulty difficulty = player ? player->getPlayerDifficulty() : DIFFICULTY_NORMAL;
+		if (!ps.script || (difficulty == DIFFICULTY_EASY && !ps.script->isEasy())
+			|| (difficulty == DIFFICULTY_NORMAL && !ps.script->isNormal()) || (difficulty == DIFFICULTY_HARD && !ps.script->isHard()))
+		{
+			ps.alwaysFalse = TRUE;
+			return FALSE;
+		}
+	}
+	const TeamContext context(ps.owner, nullptr, player);
+	return evaluateScriptOrConditions(ps.script);
+}
+
+Bool productionConditionHasActions(const TeamPrototype *proto)
+{
+	if (!proto || !teamScriptsOn())
+		return FALSE;
+	ProtoScript ps;
+	findProtoScript(nameOfPlayer(proto->getControllingPlayer()), proto->getTemplateInfo()->m_productionCondition, ps);
+	return ps.script && ps.script->getAction();
+}
+
+void runProductionActions(const TeamPrototype *proto, Team *team)
+{
+	if (!productionConditionHasActions(proto))
+		return;
+	ProtoScript ps;
+	findProtoScript(nameOfPlayer(proto->getControllingPlayer()), proto->getTemplateInfo()->m_productionCondition, ps);
+	const TeamContext context(ps.owner, team, proto->getControllingPlayer());
+	executeActionChainImmediate(ps.script->getAction());
+}
+
+// 0x8493A0
+UnsignedInt incomeUnderCap(Int playerIndex, UnsignedInt money, UnsignedInt income)
+{
+	if (!ownsTeamScripts() || !opsOn() || ScriptMoney::s_scriptMoney > 0)
+		return income;
+	const auto it = state().playerMoneyCap.find(playerIndex);
+	if (it == state().playerMoneyCap.end())
+		return income;
+	const UnsignedInt cap = static_cast<UnsignedInt>(it->second);
+	return cap > money ? std::min(income, cap - money) : 0u;
+}
+
+Bool mayAutoAcquire(const Object *obj)
+{
+	const MapScriptState &st = state();
+	return st.autoAcquireUnits.count(obj->getID()) != 0
+		|| (obj->getControllingPlayer() && st.autoAcquirePlayers.count(obj->getControllingPlayer()->getPlayerIndex()) != 0);
+}
+
+Bool revealsToAll(const Object *obj)
+{
+	static const Int s_status = RA3WeaponStatuses::statusIndex("SHROUD_REVEAL_TO_ALL");
+	return opsOn() && RA3WeaponStatuses::isOn(obj, s_status);
+}
+
+Bool speaking()
+{
+	return state().speech.name.isNotEmpty();
+}
+
+Bool computerPowersPaused()
+{
+	return state().computerPowersPaused;
+}
+
+Bool handingOver()
+{
+	return s_handingOver > 0;
+}
+
+Bool killedForGood()
+{
+	return hasRA3Scripts() && opsOn();
+}
+
+Bool threatBonusDisabled(Int playerIndex)
+{
+	return ownsTeamScripts() && opsOn() && state().threatBonusDisabledPlayers.count(playerIndex) != 0;
+}
+
+void transferObjectName(const AsciiString &name, Object *to)
+{
+	if (!to || name.isEmpty())
+		return;
+	if (const Object *from = findObjectByName(name.str()))
+		if (from != to)
+		{
+			if (from->hasCustomIndicatorColor())
+				to->setCustomIndicatorColor(from->getIndicatorColor());
+			else
+				to->removeCustomIndicatorColor();
+		}
+	to->setName(name);
+	state().nameIndexCounter = INVALID_ID;
+}
+
 void setHasRA3ScriptsForTest(Bool on)
 {
 	state().hasRA3 = on;
@@ -9328,17 +10298,15 @@ void setHasRA3ScriptsForTest(Bool on)
 
 Int getCounterValue(const char *counterName)
 {
-	const MapScriptState &st = state();
-	const auto it = st.counters.find(normalizeScriptKey(counterName));
-	return (it != st.counters.end()) ? it->second : 0;
+	return counterValue(AsciiString(counterName ? counterName : ""));
 }
 
-Bool evaluateConditionForTest(Condition *c)
+Bool evaluateConditionForTest(const RA3ScriptCondition *c)
 {
 	return evaluateRA3Condition(c);
 }
 
-void executeActionForTest(ScriptAction *a)
+void executeActionForTest(const RA3ScriptAction *a)
 {
 	executeSingleRA3Action(a, nullptr);
 }
@@ -9348,7 +10316,7 @@ Bool isScriptFlagSet(const char *flagName)
 	if (!flagName || !*flagName)
 		return FALSE;
 	const MapScriptState &st = state();
-	const auto it = st.flags.find(normalizeScriptKey(AsciiString(flagName)));
+	const auto it = st.flags.find(variableKey(AsciiString(flagName)));
 	return (it != st.flags.end() && it->second) ? TRUE : FALSE;
 }
 
@@ -9378,14 +10346,12 @@ void setSidePersonalityForTest(const char *playerName, const char *personality)
 
 Bool evalDifficultyScriptForTest(Bool easy, Bool normal, Bool hard)
 {
-	Script *s = newInstance(Script);
-	s->setActive(true);
-	s->setEasy(easy != FALSE);
-	s->setNormal(normal != FALSE);
-	s->setHard(hard != FALSE);
-	const Bool matches = scriptMatchesDifficulty(s);
-	deleteInstance(s);
-	return matches;
+	RA3Script s;
+	s.setActive(TRUE);
+	s.setEasy(easy != FALSE);
+	s.setNormal(normal != FALSE);
+	s.setHard(hard != FALSE);
+	return scriptMatchesDifficulty(&s);
 }
 
 void notifyObjectReplaced(Object *oldObj, Object *newObj)
@@ -9589,7 +10555,7 @@ void notifyHotSpotActivated(const AsciiString &id)
 
 namespace
 {
-void countGroupStats(ScriptGroup *g, unsigned &groups, unsigned &nestedGroups, unsigned &scripts,
+void countGroupStats(RA3ScriptGroup *g, unsigned &groups, unsigned &nestedGroups, unsigned &scripts,
                      unsigned &conds, unsigned &acts, bool nested)
 {
 	for (; g; g = g->getNext())
@@ -9598,15 +10564,15 @@ void countGroupStats(ScriptGroup *g, unsigned &groups, unsigned &nestedGroups, u
 			++nestedGroups;
 		else
 			++groups;
-		for (Script *s = g->getScript(); s; s = s->getNext())
+		for (RA3Script *s = g->getScript(); s; s = s->getNext())
 		{
 			++scripts;
-			for (OrCondition *orC = s->getOrCondition(); orC; orC = orC->getNextOrCondition())
-				for (Condition *c = orC->getFirstAndCondition(); c; c = c->getNext())
+			for (const RA3ScriptOrCondition *orC = s->getOrCondition(); orC; orC = orC->getNextOrCondition())
+				for (const RA3ScriptCondition *c = orC->getFirstAndCondition(); c; c = c->getNext())
 					++conds;
-			for (ScriptAction *a = s->getAction(); a; a = a->getNext())
+			for (const RA3ScriptAction *a = s->getAction(); a; a = a->getNext())
 				++acts;
-			for (ScriptAction *a = s->getFalseAction(); a; a = a->getNext())
+			for (const RA3ScriptAction *a = s->getFalseAction(); a; a = a->getNext())
 				++acts;
 		}
 		if (g->getFirstChildGroup())
@@ -9622,18 +10588,18 @@ void reportLoadedScripts()
 	unsigned groups = 0, nestedGroups = 0, scripts = 0, conds = 0, acts = 0, triggers = 0;
 	for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
 	{
-		ScriptList *sl = TheSidesList->getSideInfo(i)->getScriptList();
+		RA3ScriptList *sl = sideScriptList(i);
 		if (!sl)
 			continue;
-		for (Script *s = sl->getScript(); s; s = s->getNext())
+		for (RA3Script *s = sl->getScript(); s; s = s->getNext())
 		{
 			++scripts;
-			for (OrCondition *orC = s->getOrCondition(); orC; orC = orC->getNextOrCondition())
-				for (Condition *c = orC->getFirstAndCondition(); c; c = c->getNext())
+			for (const RA3ScriptOrCondition *orC = s->getOrCondition(); orC; orC = orC->getNextOrCondition())
+				for (const RA3ScriptCondition *c = orC->getFirstAndCondition(); c; c = c->getNext())
 					++conds;
-			for (ScriptAction *a = s->getAction(); a; a = a->getNext())
+			for (const RA3ScriptAction *a = s->getAction(); a; a = a->getNext())
 				++acts;
-			for (ScriptAction *a = s->getFalseAction(); a; a = a->getNext())
+			for (const RA3ScriptAction *a = s->getFalseAction(); a; a = a->getNext())
 				++acts;
 		}
 		countGroupStats(sl->getScriptGroup(), groups, nestedGroups, scripts, conds, acts, false);
@@ -9647,6 +10613,301 @@ void reportLoadedScripts()
 	        (int)TheSidesList->getNumSides(), groups, nestedGroups, scripts, st.libraryScriptsMerged, st.librariesMerged,
 	        st.libraryScriptsOverridden, conds, acts, triggers, (unsigned)st.namedCameras.size(), (unsigned)st.borders.size());
 	fflush(stderr);
+}
+
+// ---------------------------------------------------------------------------
+// Saved games (the original's: ScriptEngine 0x59E510, SequentialScript 0x598FE0)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+/// The values of the state by one overload each, and the containers of them.
+class StateXfer
+{
+public:
+	explicit StateXfer(Xfer *xfer) : m_xfer(xfer), m_loading(xfer->getXferMode() == XFER_LOAD) {}
+
+	void item(Bool &v) { m_xfer->xferBool(&v); }
+	void item(Int &v) { m_xfer->xferInt(&v); }
+	void item(UnsignedInt &v) { m_xfer->xferUnsignedInt(&v); }
+	void item(ObjectID &v) { m_xfer->xferObjectID(&v); }
+	void item(Real &v) { m_xfer->xferReal(&v); }
+	void item(Coord3D &v) { m_xfer->xferCoord3D(&v); }
+	void item(AsciiString &v) { m_xfer->xferAsciiString(&v); }
+	void item(std::string &v)
+	{
+		AsciiString text(v.c_str());
+		m_xfer->xferAsciiString(&text);
+		if (m_loading)
+			v = text.str();
+	}
+	void item(PowerUse &v) { item(v.power); item(v.source); item(v.hasTarget); item(v.target); }
+	void item(MapScriptState::Speech &v) { item(v.name); item(v.subtitle); item(v.subtitleSeconds); item(v.movie); }
+	void item(ScriptCounter &v) { item(v.value); item(v.running); item(v.seconds); item(v.duration); }
+	void item(NamedShroudReveal &v) { item(v.x); item(v.y); item(v.radius); m_xfer->xferPlayerMask(&v.playerMask); }
+	void item(KillRecordRule &v)
+	{
+		item(v.killerPlayerIndex);
+		item(v.victimPlayerIndex);
+		item(v.killerTemplateNorm);
+		item(v.victimTemplateNorm);
+		item(v.count);
+	}
+	void item(ActiveWaypointFollow &v) { item(v.finalPos); item(v.startedFrame); }
+	void item(TeamHook &v) { item(v.attempt); item(v.nextFrame); }
+	void item(ProtoScript &v) { item(v.active); item(v.looked); item(v.nextFrame); }
+	void item(SequentialScript &v)
+	{
+		std::string name = v.script ? v.script->getName().str() : "";
+		item(v.owner);
+		item(name);
+		item(v.objectID);
+		item(v.teamID);
+		item(v.instruction);
+		item(v.timesToLoop);
+		item(v.framesToWait);
+		item(v.dontAdvance);
+		if (m_loading)
+			v.script = findScoped(AsciiString((v.owner + '/' + name).c_str())).script;
+	}
+	template <class A, class B> void item(std::pair<A, B> &v) { item(v.first); item(v.second); }
+	template <class T> void item(std::vector<T> &v)
+	{
+		UnsignedInt n = static_cast<UnsignedInt>(v.size());
+		m_xfer->xferUnsignedInt(&n);
+		if (m_loading)
+			v.assign(n, T());
+		for (T &one : v)
+			item(one);
+	}
+	template <class T> void item(std::set<T> &v)
+	{
+		std::vector<T> all(v.begin(), v.end());
+		item(all);
+		if (m_loading)
+			v = std::set<T>(all.begin(), all.end());
+	}
+	template <class K, class T> void item(std::map<K, T> &v)
+	{
+		std::vector<std::pair<K, T> > all(v.begin(), v.end());
+		item(all);
+		if (m_loading)
+			v = std::map<K, T>(all.begin(), all.end());
+	}
+	/// flags: std::vector<bool>-like pairs do not go through item()
+	void flags(std::map<std::string, bool> &v)
+	{
+		std::map<std::string, Int> all;
+		for (const auto &kv : v)
+			all[kv.first] = kv.second ? 1 : 0;
+		item(all);
+		if (m_loading)
+		{
+			v.clear();
+			for (const auto &kv : all)
+				v[kv.first] = kv.second != 0;
+		}
+	}
+	/// what of the map's scripts changes in a game; the scripts themselves come with the map
+	void script(RA3Script *s)
+	{
+		for (; s; s = s->getNext())
+		{
+			item(s->m_active);
+			item(s->m_sequential);
+			item(s->m_nextEvalFrame);
+			for (const RA3ScriptOrCondition *any = s->getOrCondition(); any; any = any->getNextOrCondition())
+				for (const RA3ScriptCondition *c = any->getFirstAndCondition(); c; c = c->getNext())
+					item(c->m_asked);
+		}
+	}
+	void group(RA3ScriptGroup *g)
+	{
+		for (; g; g = g->getNext())
+		{
+			item(g->m_active);
+			script(g->getScript());
+			group(g->getFirstChildGroup());
+		}
+	}
+
+private:
+	Xfer *m_xfer;
+	const bool m_loading;
+};
+
+UnsignedInt countScripts(const RA3Script *s, const RA3ScriptGroup *g)
+{
+	UnsignedInt n = 0;
+	for (; s; s = s->getNext())
+		++n;
+	for (; g; g = g->getNext())
+		n += 1 + countScripts(g->getScript(), g->getFirstChildGroup());
+	return n;
+}
+
+class ScriptStateSnapshot : public Snapshot
+{
+protected:
+	virtual void crc(Xfer *) override {}
+	virtual void loadPostProcess() override {}
+	virtual void xfer(Xfer *xfer) override
+	{
+		const XferVersion currentVersion = 3;
+		XferVersion version = currentVersion;
+		xfer->xferVersion(&version, currentVersion);
+		MapScriptState &st = state();
+		UnsignedInt scripts = 0;
+		for (const std::unique_ptr<RA3ScriptList> &list : st.sideScripts)
+			scripts += countScripts(list->getScript(), list->getScriptGroup());
+		UnsignedInt saved = scripts;
+		xfer->xferUnsignedInt(&saved);
+		if (saved != scripts)
+		{
+			DEBUG_CRASH(("Red Alert 3 scripts: the save has %u scripts, the map %u", saved, scripts));
+			throw SC_INVALID_DATA;
+		}
+		StateXfer x(xfer);
+		for (std::unique_ptr<RA3ScriptList> &list : st.sideScripts)
+		{
+			x.script(list->getScript());
+			x.group(list->getScriptGroup());
+		}
+		x.item(st.activeBorder);
+		x.item(st.cameraScrollLocked);
+		x.item(st.activeImpassableAreas);
+		x.item(st.namedReveals);
+		x.flags(st.flags);
+		x.item(st.counters);
+		x.item(st.audioEndFrames);
+		x.item(st.unitRefs);
+		x.item(st.objectLists);
+		x.item(st.unitWasInsideArea);
+		x.item(st.unitExitedArea);
+		x.item(st.activePaths);
+		x.item(st.completedPaths);
+		x.item(st.triggeredPowers);
+		x.item(st.triggeredPowersFromUnit);
+		x.item(st.lostObjectTypes);
+		x.item(st.killRules);
+		x.item(st.customObjectStatuses);
+		x.item(st.customModelConditions);
+		x.item(st.customModelConditionExpirations);
+		x.item(st.scriptOutlines);
+		x.item(st.scriptFlashUntil);
+		x.item(st.disallowedBuildings);
+		x.item(st.disallowedUpgrades);
+		x.item(st.specialPowerAvail);
+		x.item(st.maxPlayerPowerPoints);
+		x.item(st.activeAIBeacons);
+		x.item(st.aiMakeBasePlayers);
+		x.item(st.activeTeamAttacks);
+		x.item(st.scriptResult);
+		x.item(st.pendingExitFrame);
+		x.item(st.scriptsStopped);
+		if (version >= 2)
+		{
+			x.item(st.autoAcquireUnits);
+			x.item(st.autoAcquirePlayers);
+			x.item(st.computerPowersPaused);
+		}
+		if (version >= 3)
+		{
+			x.item(st.speeches);
+			x.item(st.speech);
+			x.item(st.speechStart);
+		}
+		x.item(st.playerBasePower);
+		x.item(st.playerMoneyCap);
+		x.item(st.threatBonusDisabledPlayers);
+		x.item(st.builtTypesByPlayer);
+		x.item(st.builtCountsByPlayer);
+		x.item(st.unitAttackedByPlayers);
+		x.item(st.unitAttackedByTypes);
+		x.item(st.playerAttackedByPlayers);
+		x.item(st.attackedUnits);
+		x.item(st.killedNamedUnitsByPlayer);
+		x.item(st.killedTypesByPlayer);
+		x.item(st.killedTypesByNamedUnit);
+		x.item(st.namedDestroyedByTypes);
+		x.item(st.destroyedBuildingsByPlayerPair);
+		x.item(st.triggeredPowersAtPos);
+		x.item(st.disabledSoundEvents);
+		x.item(st.aiEnemyPriorities);
+		x.item(st.aiPrioritySchemes);
+		x.item(st.coopAllowedPlayers);
+		x.item(st.skirmishAIActivePlayers);
+		x.item(st.namesSeen);
+		x.item(st.powerUses);
+		x.item(st.lastTypeCounts);
+		x.item(st.cameraAreas);
+		x.item(st.sequences);
+		x.item(st.teamHooks);
+		xferTeams(x);
+		if (xfer->getXferMode() == XFER_LOAD)
+			st.nameIndexCounter = INVALID_ID;
+	}
+
+private:
+	/// the teams' marks, kept by pointer, by the teams' ids
+	static void xferTeams(StateXfer &x)
+	{
+		MapScriptState &st = state();
+		std::set<TeamID> populated;
+		std::set<TeamPrototypeID> created;
+		for (const Team *t : st.populatedTeams)
+			if (t)
+				populated.insert(t->getID());
+		for (const TeamPrototype *p : st.createdTeamProtos)
+			if (p)
+				created.insert(p->getID());
+		x.item(populated);
+		x.item(created);
+		std::map<TeamPrototypeID, std::vector<ProtoScript> > protos;
+		for (const auto &kv : st.protoScripts)
+		{
+			std::vector<ProtoScript> &all = protos[kv.first];
+			all.assign(kv.second.generic, kv.second.generic + MAX_GENERIC_SCRIPTS);
+			all.push_back(kv.second.production);
+		}
+		x.item(protos);
+		if (!TheTeamFactory)
+			return;
+		st.populatedTeams.clear();
+		for (const TeamID id : populated)
+			if (const Team *t = TheTeamFactory->findTeamByID(id))
+				st.populatedTeams.insert(t);
+		st.createdTeamProtos.clear();
+		for (const TeamPrototypeID id : created)
+			if (const TeamPrototype *p = TheTeamFactory->findTeamPrototypeByID(id))
+				st.createdTeamProtos.insert(p);
+		for (auto &kv : protos)
+		{
+			const TeamPrototype *proto = TheTeamFactory->findTeamPrototypeByID(kv.first);
+			if (!proto || kv.second.size() != MAX_GENERIC_SCRIPTS + 1)
+				continue;
+			ProtoScripts &scripts = genericScriptsOf(proto);
+			for (size_t i = 0; i < MAX_GENERIC_SCRIPTS; ++i)
+				scripts.generic[i].active = kv.second[i].active;
+			ProtoScript &production = scripts.production;
+			production.looked = FALSE;
+			production.alwaysFalse = FALSE;
+			if (kv.second.back().looked)
+			{
+				evaluateProductionCondition(proto);
+				production.nextFrame = kv.second.back().nextFrame;
+			}
+		}
+	}
+};
+
+} // namespace
+
+Snapshot *stateSnapshot()
+{
+	static ScriptStateSnapshot s_snapshot;
+	return &s_snapshot;
 }
 
 } // namespace RA3Scripts

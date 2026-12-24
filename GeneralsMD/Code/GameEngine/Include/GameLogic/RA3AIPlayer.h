@@ -209,7 +209,8 @@ public:
 	void setAllEnemyPriorities( Int priority );
 	void clearAllEnemyPriorities();
 	void setFavoredEnemy( Int playerIndex );
-	void useAutomaticEnemyPriorityScheme();
+	void useAutomaticEnemyPriorityScheme( Int mode = -1 );	///< the mode: ra3EnemyModeOf (-1: the personality's)
+	static Int ra3EnemyModeOf( const char *scheme );	///< (583EA0) -1: no such scheme
 	void useDefaultEnemyPriorityScheme();
 	Bool hasScriptedEnemyPriorities() const { return m_ra3ScriptedEnemyOverride; }
 	void setConsiderEnemyWhenBuilding( Int playerIndex, Bool consider );
@@ -663,6 +664,8 @@ private:
 	UnsignedInt ra3EnemyScore( Player *p, Int mode ) const;
 	/// (E259) 8BD690's / 8BD910's test: an enemy player still in play (not itself, not the neutral one, not "PlyrCreeps")
 	Bool ra3EnemyValid( const Player *p ) const;
+	void ra3ScriptEnemy( Int playerIndex, Int score );	///< (8BDB50) a script's score for one player of the table
+	void ra3SyncScriptedPriorities();	///< the scripted scores and the target players, as the table has them
 	std::vector<Int> m_enemies;			///< the enemy players (indexes), the first the ones it goes for first
 	Int m_primaryEnemies;				///< how many of them are first
 	UnsignedInt m_nextStrategy;			///< when the strategy is looked at next

@@ -49,6 +49,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptActions.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameNetwork/GameInfo.h"	// (merge 12-14) TheGameInfo
 
@@ -340,6 +341,7 @@ Team *TeamFactory::findTeamByID( TeamID teamID )
 
 }
 
+
 // ------------------------------------------------------------------------
 /** Creates an inactive team, suitable for adding members to as they are built.
 Call team->setActive() when all members are added. */
@@ -357,10 +359,7 @@ Team *TeamFactory::createInactiveTeam(const AsciiString& name)
 		t = tp->getFirstItemIn_TeamInstanceList();
 		if (t) {
 			if (tp->getTemplateInfo()->m_executeActions) {
-				const Script *script = TheScriptEngine->findScriptByName(tp->getTemplateInfo()->m_productionCondition);
-				if (script) {
-					TheScriptEngine->friend_executeAction(script->getAction());
-				}
+				tp->runProductionActions();
 			}
 			return t;
 		}
@@ -368,10 +367,7 @@ Team *TeamFactory::createInactiveTeam(const AsciiString& name)
 
 	t = newInstance(Team)(tp, ++m_uniqueTeamID );
 	if (tp->getTemplateInfo()->m_executeActions) {
-		const Script *script = TheScriptEngine->findScriptByName(tp->getTemplateInfo()->m_productionCondition);
-		if (script) {
-			TheScriptEngine->friend_executeAction(script->getAction());
-		}
+		tp->runProductionActions();
 	}
 
 	return t;
@@ -1134,8 +1130,32 @@ void TeamPrototype::moveTeamTo(Coord3D destination)
 }
 
 // ------------------------------------------------------------------------
+Bool TeamPrototype::hasProductionActions()
+{
+	if (RA3Scripts::ownsTeamScripts())
+		return RA3Scripts::productionConditionHasActions(this);
+	const Script *script = TheScriptEngine->findScriptByName(m_teamTemplate.m_productionCondition);
+	return script && script->getAction();
+}
+
+// ------------------------------------------------------------------------
+void TeamPrototype::runProductionActions(Team *team)
+{
+	if (RA3Scripts::ownsTeamScripts()) {
+		RA3Scripts::runProductionActions(this, team);
+		return;
+	}
+	const Script *script = TheScriptEngine->findScriptByName(m_teamTemplate.m_productionCondition);
+	if (script) {
+		TheScriptEngine->friend_executeAction(script->getAction(), team);
+	}
+}
+
+// ------------------------------------------------------------------------
 Bool TeamPrototype::evaluateProductionCondition()
 {
+	if (RA3Scripts::ownsTeamScripts())
+		return RA3Scripts::evaluateProductionCondition(this);
 	if (m_productionConditionAlwaysFalse) {
 		// Set if we don't have a script.
 		return false;
@@ -1817,6 +1837,16 @@ Bool Team::hasAnyObjects() const
 }
 
 // ------------------------------------------------------------------------
+/** Runs one of a team's scripts: by Red Alert 3's script engine (RA3Scripts.cpp) if the map's scripts are its. */
+static void runTeamScript(const AsciiString &scriptName, Team *team)
+{
+	if (RA3Scripts::ownsTeamScripts())
+		RA3Scripts::runTeamScript(scriptName, team);
+	else
+		TheScriptEngine->runScript(scriptName, team);
+}
+
+// ------------------------------------------------------------------------
 /** Clears m_enteredExited, checks & clears m_created. */
 void Team::updateState()
 {
@@ -1831,7 +1861,7 @@ void Team::updateState()
 		// Run the on create script, if any.
 		if (!pInfo->m_scriptOnCreate.isEmpty())
 		{
-			TheScriptEngine->runScript(pInfo->m_scriptOnCreate, this);
+			runTeamScript(pInfo->m_scriptOnCreate, this);
 		}
 
 		// Set up info for the onDestroyed script, if needed.
@@ -1880,10 +1910,10 @@ void Team::updateState()
 				if (m_seeEnemy)
 				{
 					// fire onEnemySighted
-					TheScriptEngine->runScript(pInfo->m_scriptOnEnemySighted, this);
+					runTeamScript(pInfo->m_scriptOnEnemySighted, this);
 				} else {
 					// fire on all clear.
-					TheScriptEngine->runScript(pInfo->m_scriptOnAllClear, this);
+					runTeamScript(pInfo->m_scriptOnAllClear, this);
 				}
 			}
 		}
@@ -1903,7 +1933,7 @@ void Team::updateState()
 		}
 		if (m_curUnits != prevUnits && m_curUnits <= m_destroyThreshold)
 		{
-			TheScriptEngine->runScript(pInfo->m_scriptOnDestroyed, this);
+			runTeamScript(pInfo->m_scriptOnDestroyed, this);
 			m_destroyThreshold = -1; // don't trigger again.
 		}
 	}
@@ -1927,7 +1957,7 @@ void Team::updateState()
 		}
 		if (anyAliveInTeam && isIdle && m_wasIdle)
 		{
-			TheScriptEngine->runScript(pInfo->m_scriptOnIdle, this);
+			runTeamScript(pInfo->m_scriptOnIdle, this);
 		}
 		m_wasIdle = isIdle;
 	}
@@ -1945,7 +1975,7 @@ void Team::notifyTeamOfObjectDeath()
 		return;
 	}
 
-	TheScriptEngine->runScript(pInfo->m_scriptOnUnitDestroyed, this);
+	runTeamScript(pInfo->m_scriptOnUnitDestroyed, this);
 }
 
 // ------------------------------------------------------------------------
@@ -2525,6 +2555,10 @@ Bool Team::hasAnyBuildFacility() const
 void Team::updateGenericScripts()
 {
 	//USE_PERF_TIMER(updateGenericScripts)
+	if (RA3Scripts::ownsTeamScripts()) {
+		RA3Scripts::updateGenericScripts(this);
+		return;
+	}
 	for (Int i = 0; i < MAX_GENERIC_SCRIPTS; ++i) {
 		if (m_shouldAttemptGenericScript[i]) {
 			// Does the condition succeed? If so, run it. If it is a run once script, also mark that we

@@ -96,7 +96,7 @@ public:
 	virtual void setBreeze( BreezeInfo &breeze ) const override;
 	virtual void onScriptsNewMap() override;
 	virtual Bool runScripts() override;
-	virtual void onSpecialPowerTriggered( Int playerIndex, const AsciiString &power, ObjectID source ) override;
+	virtual Bool runSequentialScripts() override;
 	virtual void beginScriptedMoney() override;
 	virtual void endScriptedMoney() override;
 	virtual Int getStoredSupplies( const Object *obj ) const override;

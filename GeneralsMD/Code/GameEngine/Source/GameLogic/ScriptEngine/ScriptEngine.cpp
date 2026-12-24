@@ -5616,7 +5616,8 @@ void ScriptEngine::update()
 	m_uiInteractions.clear();
 
 	// update all sequential stuff.
-	evaluateAndProgressAllSequentialScripts();
+	if (!GameLogicExtension::current().runSequentialScripts())
+		evaluateAndProgressAllSequentialScripts();
 
 	// Script debugger stuff
 	st_CurrentFrame++;
@@ -7243,7 +7244,6 @@ void ScriptEngine::notifyOfCompletedVideo( const AsciiString& completedVideo )
 void ScriptEngine::notifyOfTriggeredSpecialPower( Int playerIndex, const AsciiString& completedPower, ObjectID sourceObj )
 {
 	m_triggeredSpecialPowers[playerIndex].push_back(AsciiStringObjectIDPair(completedPower, sourceObj));
-	GameLogicExtension::current().onSpecialPowerTriggered( playerIndex, completedPower, sourceObj );
 }
 
 //-------------------------------------------------------------------------------------------------

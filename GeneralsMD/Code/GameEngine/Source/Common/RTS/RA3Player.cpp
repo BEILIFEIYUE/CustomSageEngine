@@ -199,6 +199,12 @@ SkirmishAI *RA3Player::createSkirmishAI()
 }
 
 //=============================================================================
+Bool RA3Player::staysDead() const
+{
+	return RA3Scripts::killedForGood();
+}
+
+//=============================================================================
 void RA3Player::onObjectCaptured( Object *obj )
 {
 	if (RA3AutoDepositUpdate *radu = RA3AutoDepositUpdate::of(obj))
@@ -737,7 +743,7 @@ void RA3Player::depositRA3Category(UnsignedInt amountToDeposit, Int category, Bo
 		m_money.deposit(amountToDeposit, playSound, trackIncome);
 		return;
 	}
-	amountToDeposit = scaleIncome(amountToDeposit);
+	amountToDeposit = cheatScaled(amountToDeposit);
 	if (amountToDeposit == 0)
 		return;
 	const NoCheatScope noCheat;
@@ -800,6 +806,11 @@ UnsignedInt RA3Player::ra3Whole( Real amount )
 	* transaction types: the types kept out are the calls NoCheatScope names. =1: as before. GGC_RA3_AI_CHEAT_LOG=1: [aicheat] (prints only) */
 // ------------------------------------------------------------------------------------------------
 UnsignedInt RA3Player::scaleIncome( UnsignedInt amount )
+{
+	return RA3Scripts::incomeUnderCap( m_playerIndex, m_money.countMoney(), cheatScaled( amount ) );
+}
+
+UnsignedInt RA3Player::cheatScaled( UnsignedInt amount )
 {
 	if( amount == 0 || s_ra3NoCheat > 0 || TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return amount;

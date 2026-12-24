@@ -50,7 +50,8 @@ public:
 	virtual void onUpgradeRemoved() override;
 	virtual Bool addSkillPointsForKill( const Object *killer, const Object *victim ) override;
 	virtual Bool hasRadar() const override;
-	virtual UnsignedInt scaleIncome( UnsignedInt amount ) override;
+	virtual UnsignedInt scaleIncome( UnsignedInt amount ) override;		///< cheatScaled, then the scripts' money cap
+	UnsignedInt cheatScaled( UnsignedInt amount );
 	virtual Bool seesStealthed( const Object *obj ) const override;
 
 	/// Standalone Red Alert 3 / Uprising PlayerTechManager & RedAlertManager
@@ -142,6 +143,7 @@ protected:
 	virtual Bool hasPrerequisitesFor( const ThingTemplate *tmplate ) const override;
 	virtual Bool powerOutageStopsRadar() const override;
 	virtual ObjectIterateFunc getPowerDisableFunc() const override;
+	virtual Bool staysDead() const override;
 	virtual void onObjectCaptured( Object *obj ) override;
 	virtual void onObjectBuilt( Object *obj, Bool byProducer ) override;
 	virtual XferVersion getXferVersion() const override { return 15; }

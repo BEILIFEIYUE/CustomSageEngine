@@ -67,6 +67,7 @@
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 
@@ -460,7 +461,7 @@ void RA3CreateObjectNugget::configureCreatedObject(
 			{
 				ra3Xp->setVeterancyLevel(sourceObj->getVeterancyLevel(), FALSE);
 				if (TheScriptEngine)
-					TheScriptEngine->transferObjectName(sourceObj->getName(), obj);
+					RA3Scripts::transferObjectName(sourceObj->getName(), obj);
 			}
 		}
 	}
@@ -739,7 +740,7 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		if (m_useUpgradedLocomotor && obj->getAI() != nullptr)
 			obj->getAI()->chooseLocomotorSet(LOCOMOTORSET_NORMAL_UPGRADED);
 		if (m_inheritScriptingName && m_count == 1 && sourceObj != nullptr && !sourceObj->getName().isEmpty() && TheScriptEngine)
-			TheScriptEngine->transferObjectName(sourceObj->getName(), obj);
+			RA3Scripts::transferObjectName(sourceObj->getName(), obj);
 		if (m_createFX != nullptr)
 			SageFXList::doFXObj(m_createFX, obj, sourceObj);
 	}

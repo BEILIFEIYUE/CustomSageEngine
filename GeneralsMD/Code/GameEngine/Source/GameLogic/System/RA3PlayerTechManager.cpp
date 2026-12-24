@@ -66,6 +66,8 @@ RA3PlayerTechManager::RA3PlayerTechManager(Player *owner)
 	  m_prevRankPoints(0),
 	  m_nextRankPoints(INT_MAX),
 	  m_techPoints(0),
+	  m_maxTechPoints(-1),
+	  m_rankTechPointsGiven(0),
 	  m_rankPointCarry(0.0f),
 	  m_spellBookID(INVALID_ID)
 {
@@ -87,6 +89,8 @@ void RA3PlayerTechManager::init(const RA3PlayerTemplate *tmpl)
 	m_prevRankPoints = 0;
 	m_nextRankPoints = INT_MAX;
 	m_techPoints = 0;
+	m_maxTechPoints = -1;
+	m_rankTechPointsGiven = 0;
 	m_rankPointCarry = 0.0f;
 	m_acquiredTechs.clear();
 	m_disabledTechs.clear();
@@ -176,7 +180,17 @@ Bool RA3PlayerTechManager::setRankLevel(Int newRankLevel)
 			const RA3PlayerTechRank *rank = ranks[r - 1];
 			if (!rank)
 				continue;
-			m_techPoints += (Int)rank->getTechPointsGranted();
+			// 0x854850: under a maximum of the scripts' (PLAYER_SET_MAX_PLAYER_POWER_POINTS) the ranks give no more in all
+			Int given = (Int)rank->getTechPointsGranted();
+			if (m_maxTechPoints >= 0)
+			{
+				if (m_rankTechPointsGiven >= m_maxTechPoints)
+					given = 0;
+				else if (m_techPoints + given > m_maxTechPoints)
+					given = m_maxTechPoints - m_techPoints;
+			}
+			m_rankTechPointsGiven += given;
+			m_techPoints += given;
 			if (m_techPoints < 0)
 				m_techPoints = 0;
 
@@ -695,9 +709,14 @@ void RA3PlayerTechManager::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3PlayerTechManager::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// 2: the maximum of the ranks' points and what they gave
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
+	if (version >= 2)
+	{
+		xfer->xferInt(&m_maxTechPoints);
+		xfer->xferInt(&m_rankTechPointsGiven);
+	}
 
 	xfer->xferInt(&m_rankLevel);
 	xfer->xferInt(&m_rankPoints);

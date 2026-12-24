@@ -38,6 +38,7 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Scripts.h"
 
 //-------------------------------------------------------------------------------------------------
 RA3RedAlertManager::RA3RedAlertManager(Player *owner)
@@ -112,6 +113,8 @@ void RA3RedAlertManager::onUnitKilled(Player *loser, Real victimBuildCost)
 Real RA3RedAlertManager::getThreatModifier(Int attribute) const
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !m_template)
+		return 1.0f;
+	if (m_owner && RA3Scripts::threatBonusDisabled(m_owner->getPlayerIndex()))
 		return 1.0f;
 	const AsciiString &name = m_template->getAreaEffect(getThreatLevel());
 	return name.isEmpty() ? 1.0f : SageAttributeModifierPool::modifierValue(name, attribute);

@@ -113,7 +113,6 @@ protected:
 
 protected:
 	Script			*m_firstScript;
-	ScriptGroup	*m_firstChildGroup;
 	AsciiString m_groupName;
 	Bool				m_isGroupActive;
 	Bool				m_isGroupSubroutine;
@@ -141,16 +140,13 @@ public:
 	Bool isSubroutine() const { return m_isGroupSubroutine;}
 	Bool hasWarnings() const { return m_hasWarnings;}
 	ScriptGroup *getNext() const {return m_nextGroup;};
-	ScriptGroup *getFirstChildGroup() const { return m_firstChildGroup; }
 	Script *getScript() {return m_firstScript;};
 
 	void addScript(Script *pScr, Int ndx);
 	void deleteScript(Script *pScr);
-	void addChildGroup(ScriptGroup *pGrp);
 
 	static void WriteGroupDataChunk(DataChunkOutput &chunkWriter, ScriptGroup *pGroup);
 	static Bool ParseGroupDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
-	static Bool ParseNestedGroupDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -566,14 +562,9 @@ protected:
 	Parameter *				m_parms[MAX_PARMS];
 	ScriptAction *		m_nextAction;
 	Bool							m_hasWarnings; ///< Runtime flag used by the editor only.
-	AsciiString				m_symbolName;
-	Bool							m_isEnabled;
 
 public:
 	void setActionType(ScriptActionType type);
-	const AsciiString& getSymbolName() const { return m_symbolName; }
-	Bool isSymbolEnabled() const { return m_isEnabled; }
-	void friend_setSymbolForTest(const char *symbolName, Int numParms, Parameter *const *parms);
 
 public:
 	void setNextAction(ScriptAction *pAct) {m_nextAction = pAct;}
@@ -641,8 +632,6 @@ protected:	// Note - If you add any member vars, you must take them into account
 	Real				m_conditionTime;		///< Amount of time (cum) to evaluate conditions.
 	Real				m_curTime;		///< Amount of time (cum) to evaluate conditions.
 	Int					m_conditionExecutedCount; ///< Number of times conditions evaluated.
-	Bool				m_isSequential;
-	AsciiString	m_sequentialUnit;
 
 public:
 	Script();
@@ -650,9 +639,6 @@ public:
 	Script *duplicate() const;	// note, duplicates just this node, not the full list.
 	Script *duplicateAndQualify(const AsciiString& qualifier,
 			const AsciiString& playerTemplateName, const AsciiString& newPlayerName) const;
-
-	Bool isSequential() const { return m_isSequential; }
-	const AsciiString& getSequentialUnit() const { return m_sequentialUnit; }
 
 public:
 	void setName(AsciiString name) { m_scriptName = name;}
@@ -855,20 +841,6 @@ public:
 };
 EMPTY_DTOR(Parameter)
 
-inline void ScriptAction::friend_setSymbolForTest(const char *symbolName, Int numParms, Parameter *const *parms)
-{
-	for (Int i = 0; i < m_numParms; ++i)
-	{
-		deleteInstance(m_parms[i]);
-		m_parms[i] = nullptr;
-	}
-	m_symbolName = symbolName ? symbolName : "";
-	m_isEnabled = TRUE;
-	m_numParms = (numParms > MAX_PARMS) ? MAX_PARMS : (numParms < 0 ? 0 : numParms);
-	for (Int i = 0; i < m_numParms; ++i)
-		m_parms[i] = parms[i];
-}
-
 extern const char* const TheObjectFlagsNames[];
 
 //-------------------------------------------------------------------------------------------------
@@ -1023,29 +995,9 @@ private:
 	Int				m_hasWarnings; ///< Runtime flag used by the editor only.
 	Int				m_customData;  ///< Custom data for cacheing.
 	UnsignedInt m_customFrame; ///< Custom frame count for cacheing.
-	AsciiString m_symbolName;
-	Bool			m_isEnabled;
-	Bool			m_isInverted;
 
 public:
 	void setConditionType(enum ConditionType type);
-	const AsciiString& getSymbolName() const { return m_symbolName; }
-	Bool isSymbolEnabled() const { return m_isEnabled; }
-	Bool isSymbolInverted() const { return m_isInverted; }
-	void friend_setSymbolForTest(const char *symbolName, Int numParms, Parameter *const *parms, Bool inverted = FALSE)
-	{
-		for (Int i = 0; i < m_numParms; ++i)
-		{
-			deleteInstance(m_parms[i]);
-			m_parms[i] = nullptr;
-		}
-		m_symbolName = symbolName ? symbolName : "";
-		m_isEnabled = TRUE;
-		m_isInverted = inverted;
-		m_numParms = (numParms > MAX_PARMS) ? MAX_PARMS : (numParms < 0 ? 0 : numParms);
-		for (Int i = 0; i < m_numParms; ++i)
-			m_parms[i] = parms[i];
-	}
 
 public:
 	void setNextCondition(Condition *pScr) {m_nextAndCondition = pScr;}

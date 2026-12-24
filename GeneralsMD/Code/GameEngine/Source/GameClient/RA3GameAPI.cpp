@@ -1740,6 +1740,11 @@ int gLaunch(lua_State *L)
 		lua_setfield(L, -2, "startPending");
 		lua_pushboolean(L, getenv("GGC_RA3_UI_MODE_LOG") != nullptr);
 		lua_setfield(L, -2, "modeLog");
+		// (tests/campaign/one.lua) which campaign mission to test, and for how many frames
+		if (const char *mission = getenv("CAMPAIGN_MISSION"))
+			setInteger(L, "testMission", atoi(mission));
+		if (const char *frames = getenv("CAMPAIGN_FRAMES"))
+			setInteger(L, "testFrames", atoi(frames));
 	}
 	return 1;
 }
@@ -6131,6 +6136,19 @@ static void pushResolvedCoord(lua_State *L, ObjectID objectId, bool hasPos, cons
 	}
 }
 
+/// links: every place of an objective or a hot spot (x, y, z, topZ, hasPos)
+static void pushMissionLinks(lua_State *L, const std::vector<RA3Tutorial::MissionLink> &links)
+{
+	lua_createtable(L, static_cast<int>(links.size()), 0);
+	for (size_t i = 0; i < links.size(); ++i)
+	{
+		lua_createtable(L, 0, 6);
+		pushResolvedCoord(L, links[i].objectId, links[i].hasPos, links[i].pos);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	lua_setfield(L, -2, "links");
+}
+
 static void pushStringSet(lua_State *L, const char *field, const std::set<std::string> &items)
 {
 	lua_createtable(L, 0, static_cast<int>(items.size()));
@@ -6428,6 +6446,7 @@ int gTutorial(lua_State *L)
 		setString(L, "status", objectiveStatusName(obj.status));
 		setInteger(L, "ordinal", obj.ordinal);
 		pushResolvedCoord(L, obj.objectId, obj.hasPos, obj.pos);
+		pushMissionLinks(L, obj.links);
 		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
 	}
 	lua_setfield(L, -2, "objectives");
@@ -6460,6 +6479,7 @@ int gTutorial(lua_State *L)
 		setBool(L, "visible", hs.visible);
 		setBool(L, "active", hs.active);
 		pushResolvedCoord(L, hs.objectId, hs.hasPos, hs.pos);
+		pushMissionLinks(L, hs.links);
 		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
 	}
 	lua_setfield(L, -2, "hotSpots");

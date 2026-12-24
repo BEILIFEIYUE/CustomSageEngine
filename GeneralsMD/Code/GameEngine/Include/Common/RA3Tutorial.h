@@ -79,6 +79,19 @@ enum ObjectiveStatus
 	OBJECTIVE_FAILED = 3,
 };
 
+/// where a mission objective or a hot spot is: an object, or a place on the map
+struct MissionLink
+{
+	ObjectID objectId = INVALID_ID;
+	bool hasPos = false;
+	Coord3D pos = {0.0f, 0.0f, 0.0f};
+
+	bool operator==(const MissionLink &other) const
+	{
+		return objectId == other.objectId && hasPos == other.hasPos && (!hasPos || (pos.x == other.pos.x && pos.y == other.pos.y));
+	}
+};
+
 struct Objective
 {
 	std::string id;				///< mission objective ID ("Obj_1", ...)
@@ -90,6 +103,7 @@ struct Objective
 	ObjectID objectId = INVALID_ID;
 	bool hasPos = false;
 	Coord3D pos = {0.0f, 0.0f, 0.0f};
+	std::vector<MissionLink> links;	///< all its places (0x4EA670); objectId / pos: the last of them
 	int ordinal = 1;			///< 1-based display number among shown objectives
 	int activationOrder = 0;	///< monotonic 1-based order assigned when first shown
 };
@@ -114,6 +128,7 @@ struct HotSpot
 	ObjectID objectId = INVALID_ID;
 	bool hasPos = false;
 	Coord3D pos = {0.0f, 0.0f, 0.0f};
+	std::vector<MissionLink> links;	///< all its places (0x4E7100); objectId / pos: the last of them
 };
 
 struct AbilityRef
@@ -226,6 +241,8 @@ bool isHotKeySlotBlocked(const char *slot);
 bool hasProposition(const char *name);
 bool hasTriggeredEvent(const char *name);
 bool hasFinishedVideo(const char *movieName);
+/// as hasFinishedVideo, and it is not so again until the film has played again (0x573820)
+bool takeFinishedVideo(const char *movieName);
 bool isHotSpotActive(const char *id);
 
 // --- Script / UI mutators (used by T3 script actions and T4 Lua hooks/tests) ---
@@ -268,6 +285,11 @@ void setHotSpotActiveness(const char *id, bool active);
 void linkHotSpotObject(const char *id, ObjectID objectId);
 void linkHotSpotPosition(const char *id, const Coord3D &pos);
 void unlinkHotSpot(const char *id);
+/// one place more or less, the others stay; nothing for an id the map does not have (0x4DFC60, 0x4E7200)
+void setObjectiveLink(const char *id, const MissionLink &link, bool on);
+void setHotSpotLink(const char *id, const MissionLink &link, bool on);
+/// 0x4F5F50: seen or not, its activation stays
+void showHotSpot(const char *id, bool visible);
 bool activateHotSpot(const char *id);
 void deactivateHotSpot(const char *id);
 

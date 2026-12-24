@@ -70,16 +70,18 @@ void RA3GameLogic::onScriptsNewMap()
 
 Bool RA3GameLogic::runScripts()
 {
-	if (!RA3Scripts::hasRA3Scripts())
+	if (!RA3Scripts::ownsTeamScripts())
 		return FALSE;
 	RA3Scripts::update();
 	return TRUE;
 }
 
-void RA3GameLogic::onSpecialPowerTriggered( Int playerIndex, const AsciiString &power, ObjectID source )
+Bool RA3GameLogic::runSequentialScripts()
 {
-	if (RA3Scripts::hasRA3Scripts() && ThePlayerList)
-		RA3Scripts::notifySpecialPowerTriggered(ThePlayerList->getNthPlayer(playerIndex), power, source);
+	if (!RA3Scripts::ownsTeamScripts())
+		return FALSE;
+	RA3Scripts::updateSequences();
+	return TRUE;
 }
 
 void RA3GameLogic::setBreeze( BreezeInfo &breeze ) const

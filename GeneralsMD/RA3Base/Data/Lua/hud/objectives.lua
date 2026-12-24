@@ -10,6 +10,28 @@ local ui = require("ui")
 
 local objectives = {}
 
+-- one entry for each place of an objective or a hot spot (obj.links); the first keeps the id, one without a place stays as it is
+local function perPlace(list)
+  local out = {}
+  for _, obj in ipairs(list or {}) do
+    local n = 0
+    for _, place in ipairs(obj.links or {}) do
+      if place.hasPos and place.x and place.y then
+        n = n + 1
+        out[#out + 1] = setmetatable({
+          id = n == 1 and obj.id or (obj.id .. "_place" .. n), target = obj.id, hasPos = true,
+          x = place.x, y = place.y, z = place.z, topZ = place.topZ,
+        }, { __index = obj })
+      end
+    end
+    if n == 0 then
+      out[#out + 1] = obj
+    end
+  end
+  return out
+end
+objectives.perPlace = perPlace
+
 local COLOR_PRIMARY = 0xB6FEFA -- 11993018
 local COLOR_BONUS = 0xFFF282   -- 16772674
 local BANNER_DEPTH = 200
@@ -323,7 +345,7 @@ local function updateIndicators(tut)
   local viewMaxX = w - sidebarPx
 
   local seen = {}
-  local list = tut and tut.objectives or {}
+  local list = perPlace(tut and tut.objectives)
   local mapW = (tut and tut.mapWidth and tut.mapWidth > 0) and tut.mapWidth or nil
   local mapH = (tut and tut.mapHeight and tut.mapHeight > 0) and tut.mapHeight or nil
   local minX = tut and tut.mapMinX or 0
@@ -540,7 +562,7 @@ local function createHotSpotClip(hs, idx)
       hit:on("click", function()
         ui.sound("GuiFixedButtonClick")
         if game.activateHotSpot then
-          game.activateHotSpot(hs.id)
+          game.activateHotSpot(hs.target or hs.id)
         end
       end)
     end
@@ -553,7 +575,7 @@ local function updateHotSpots(tut)
     return
   end
   local seen = {}
-  for i, hs in ipairs(tut and tut.hotSpots or {}) do
+  for i, hs in ipairs(perPlace(tut and tut.hotSpots)) do
     if hs.visible and not hs.active then
       seen[hs.id] = true
       local entry = s.hotSpots[hs.id]

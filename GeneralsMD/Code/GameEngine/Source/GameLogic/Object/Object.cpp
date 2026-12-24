@@ -117,6 +117,7 @@
 #include "Common/AudioEventInfo.h"
 #include "Common/DynamicAudioEventInfo.h"
 #include "GameLogic/ObjectExtension.h"
+#include "GameLogic/RA3Scripts.h"
 
 
 #ifdef DEBUG_OBJECT_ID_EXISTS
@@ -4906,7 +4907,9 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 {
 	// Everybody chills when they captured so they don't keep doing something the new player might not want him to be doing
 	// TheSuperHackers @tweak Stubbjax 19/11/2025 Except when the new owner is an ally, so that Hackers keep on hacking, etc.
-	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) )
+	// OpenCNC (Red Alert 3): not when a map script gives it away
+	const Bool ra3HandedOver = TheGlobalData->m_ra3Only && RA3Scripts::handingOver();
+	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) && !ra3HandedOver )
 	{
 #if RETAIL_COMPATIBLE_CRC
 		if (m_extension)
@@ -4931,7 +4934,8 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	}
 
 	// this gets the new owner some points
-	newOwner->getScoreKeeper()->addObjectCaptured(this);
+	if (!ra3HandedOver)
+		newOwner->getScoreKeeper()->addObjectCaptured(this);
 
 	// rip through the behavior modules and call the onCapture for any modules that care
 	for( BehaviorModule **module = m_behaviors; *module; ++module )
@@ -4952,7 +4956,7 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	// mark the command bar to redraw
 	TheControlBar->markUIDirty();
 
-	if (oldOwner!=newOwner && newOwner->isSkirmishAIPlayer()) {
+	if (oldOwner!=newOwner && newOwner->isSkirmishAIPlayer() && !ra3HandedOver) {
 		// The skirmish ai doesn't know what to do with captured faction buildings except sell them.
 		if (isFactionStructure()) {
 			TheBuildAssistant->sellObject( this );
@@ -5402,7 +5406,7 @@ void Object::look()
 			{
 				PlayerMaskType lookingMask = 0;
 
-				if ( isKindOf(KINDOF_REVEAL_TO_ALL) )
+				if ( isKindOf(KINDOF_REVEAL_TO_ALL) || (TheGlobalData->m_ra3Only && RA3Scripts::revealsToAll(this)) )
 				{
 					lookingMask = PLAYERMASK_ALL;
 				}

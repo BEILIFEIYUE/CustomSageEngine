@@ -129,7 +129,7 @@ public:
 	virtual void setBreeze( BreezeInfo &breeze ) const { }		///< the wind a map starts with
 	virtual void onScriptsNewMap() { }
 	virtual Bool runScripts() { return FALSE; }		///< TRUE: it has run the map's scripts, not Generals'
-	virtual void onSpecialPowerTriggered( Int playerIndex, const AsciiString &power, ObjectID source ) { }
+	virtual Bool runSequentialScripts() { return FALSE; }		///< ... and the sequential ones, after the teams' updates
 	virtual void beginScriptedMoney() { }
 	virtual void endScriptedMoney() { }
 	virtual Int getStoredSupplies( const Object *obj ) const { return -1; }		///< boxes in a store that is no supply warehouse; -1: none

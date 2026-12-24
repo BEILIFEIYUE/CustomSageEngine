@@ -85,6 +85,11 @@ public:
 	/// (E134, STAND-IN) the health it would have now undamaged: ours grows from 1 as it unpacks (the original's 758F70 / 775270
 	/// do not touch it, r35 B R35-07); the cancel's health ratio against it (7ABA60's current / full)
 	Real ra3UndamagedHealth() const;
+	/// (7D8FA0, E1) what a ReplaceSelf with NewObjectUnpackTime > 0 puts down loses status 2 UNDER_CONSTRUCTION at once (a construction
+	/// yard out of its MCV); ours keeps the engine's until it has unpacked, and says so here
+	void ra3NoteStatusCleared() { m_ra3StatusCleared = TRUE; }
+	/// whether the original's object would have UNDER_CONSTRUCTION now (the map scripts' counts, 83B280)
+	static Bool ra3UnderConstruction(const Object *obj);
 
 private:
 	Bool m_active;
@@ -96,6 +101,7 @@ private:
 	Real m_ra3RampHealth = 0.0f;	///< (E134) its health undamaged: 1 at the begin, the steps added
 	Bool m_ra3FullHealth = FALSE;	///< (rules 4, E147 RP11 12) this unpack at its full health (begin's ra3FullHealth, its switch on)
 	UnsignedInt m_ra3BaseFrames = 0;	///< (Phase 1B-3: 6F6F20) unscaled base unpack frames
+	Bool m_ra3StatusCleared = FALSE;	///< ra3NoteStatusCleared, for this unpack
 
 public:
 	static UnsignedInt truncTime(UnsignedInt before, UnsignedInt r4);

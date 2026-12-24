@@ -2097,7 +2097,7 @@ void Player::killPlayer()
 		}
 	}
 	if (TheGameLogic->isInSinglePlayerGame()) {
-		if (getPlayerType()==PLAYER_COMPUTER) {
+		if (getPlayerType()==PLAYER_COMPUTER && !staysDead()) {
 			// This is an AI player in a solo mission - leave him alive so he can be used later. jba.
 			m_isPlayerDead = FALSE; // this is so we can later spawn useful units for us.
 			return;

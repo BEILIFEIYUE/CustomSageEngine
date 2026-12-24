@@ -113,7 +113,9 @@ faction: Allies Soviet
 13: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_EXCESS_POWER_COMPARE_VALUE @me 3 500 = 1
 13: money 10000
 13: campaign5 act PLAYER_SET_MONEY_CAP @me 4000
-13: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect money = 4000
+# the cap only holds back what comes in; the money above it stays (0x8493A0)
+13: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect money = 10000
+13: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4old GGC_RA3_SCRIPT_OPS_OLD expect money = 4000
 13: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect money = 10000
 13: expect campaign5 share_me = 0
 13: campaign5 act PLAYER_TOGGLE_RESOURCE_SHARING @me 1

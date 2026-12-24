@@ -93,7 +93,7 @@ faction: Allies Soviet
 8: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_enemy_prio_me = 85
 8: campaign5 act SKIRMISH_AI_SET_FAVORED_ENEMY @enemy @me
 8: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_enemy_prio_me = 10
-8: campaign5 act SKIRMISH_AI_USE_DEFAULT_ENEMY_PLAYER_PRIORITY_SCHEME @enemy NearestFirst_AllowTies
+8: campaign5 act SKIRMISH_AI_USE_AUTOMATIC_ENEMY_PLAYER_PRIORITY_SCHEME @enemy NearestFirst_AllowTies
 8: expect campaign5 ai_has_enemy_prio = 0
 8: expect campaign5 ai_consider_me = 1
 8: campaign5 act SKIRMISH_AI_DONT_CONSIDER_ENEMY_WHEN_BUILDING @enemy @me

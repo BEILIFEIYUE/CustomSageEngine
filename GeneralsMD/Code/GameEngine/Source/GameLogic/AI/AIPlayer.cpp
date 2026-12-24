@@ -2573,10 +2573,7 @@ void AIPlayer::buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBuild
 			TheScriptEngine->AppendDebugMessage(teamName, false);
 			m_teamDelay = 0;
 			if (team->m_team->getPrototype()->getTemplateInfo()->m_executeActions) {
-				const Script *script = TheScriptEngine->findScriptByName(team->m_team->getPrototype()->getTemplateInfo()->m_productionCondition);
-				if (script && script->getAction()) {
-					TheScriptEngine->friend_executeAction(script->getAction(), team->m_team);
-				}
+				teamProto->runProductionActions(team->m_team);
 			}
 		} else {
 			if (TheGlobalData->m_debugAI) {
@@ -2834,8 +2831,7 @@ void AIPlayer::checkReadyTeams()
 				}
 			}
 			if (anyIdle && team->m_team->getPrototype()->getTemplateInfo()->m_executeActions) {
-				const Script *script = TheScriptEngine->findScriptByName(team->m_team->getPrototype()->getTemplateInfo()->m_productionCondition);
-				if (script && script->getAction()) {
+				if (const_cast<TeamPrototype *>(team->m_team->getPrototype())->hasProductionActions()) {
 					// we have a start action.  So don't wait for allIdle as the team may be guarding.
 					allIdle = true;
 				}
@@ -2943,10 +2939,7 @@ void AIPlayer::checkQueuedTeams()
 			}
 			if (anyIdle) {
 				if (team->m_team->getPrototype()->getTemplateInfo()->m_executeActions) {
-					const Script *script = TheScriptEngine->findScriptByName(team->m_team->getPrototype()->getTemplateInfo()->m_productionCondition);
-					if (script) {
-						TheScriptEngine->friend_executeAction(script->getAction(), team->m_team);
-					}
+					const_cast<TeamPrototype *>(team->m_team->getPrototype())->runProductionActions(team->m_team);
 				}
 			}
 		}
