@@ -36,6 +36,15 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：CC3 基地车、工程车、前哨车能展开，建造场和战斗基地能打包
+
+- **现象**：CC3 的基地车按"展开"没有反应，GDI 工程车和三方的前哨车也一样；建造场不能打包。`ReplaceSelfUpgrade` 和 `GiveOrRestoreUpgradeSpecialPower` 两种模块导入器都没读。
+- **证据**（CC3 1.9 / 红警 3 1.12）：技能 0x6306C8、没地方就不能用 0x5F139D、0x5E6929 / 0x76A8A0；能不能放 0x6249AC、0x5DD15E；换成新物体 0x636E4A / 0x7CF420、0x7BD650：退还生产队列，原地原朝向，带走名字、造价、经验和血量比例；NewObjectUnpackTime 期间 UNPACKING，DisabledDuringUnpack 时不能动；没有这个时间的（前哨）按自己的 StructureUnpackUpdate 建起来。
+- **修改**：`RA3ReplaceSelfUpgrade`、`RA3GiveOrRestoreUpgradeSpecialPower`，CC3 各自继承。内存池 1009。
+- **开关**：GGC_CC3_REPLACESELF_OLD、GGC_RA3_REPLACESELFUPGRADE_OLD，设 1 和以前一样。
+- **没做**：替换时不计入建造统计（0x4A7A33）；红警 3 多出来的一步"先转到格子朝向"（0x7BDA90，时间常量没查）和 COPY_TARGET_OBJECT。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_deploy 16/16；CC3 其余只有 cc3_all_gdi 的 CRC 变，是导入次序变了（基地车会带出建造场），六种 GDI 单位逐个单独比全部相同；红警 3 典型 12 个相同；开关设 1 时全部相同。
+
 ## 2026-12-24：CC3 升级类小模块和采矿车"回厂"
 
 - **现象**：老兵小队没有自带等级，母舰可以造不止一艘，火鹰的两种挂载可以同时有，采矿车没有"回厂"按钮：这四种模块导入器都没读。

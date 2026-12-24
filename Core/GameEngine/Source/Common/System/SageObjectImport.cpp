@@ -541,6 +541,14 @@ static bool upgradeModulesOn()
 	return sage2Game() && !(old != nullptr && old[0] == '1');
 }
 
+/// (replaceModule) Command & Conquer 3's and Red Alert 3's; GGC_CC3_REPLACESELF_OLD=1, GGC_RA3_REPLACESELFUPGRADE_OLD=1: not
+/// read, as before
+static bool replaceModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_REPLACESELF_OLD") : GGC_LOGIC_ENV("GGC_RA3_REPLACESELFUPGRADE_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
 class Importer
 {
 public:
@@ -756,6 +764,7 @@ private:
 	bool cc3TeleportModule(std::string &behaviors, const TokenObject &m);
 	bool combineModule(std::string &behaviors, const TokenObject &m);
 	bool upgradeModule(std::string &behaviors, const TokenObject &m);
+	bool replaceModule(std::string &behaviors, const TokenObject &m);
 	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
 	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
@@ -4710,6 +4719,65 @@ bool Importer::combineModule(std::string &behaviors, const TokenObject &m)
 	return true;
 }
 
+/// ReplaceSelfUpgrade, GiveOrRestoreUpgradeSpecialPower (RA3ReplaceSelfUpgrade.h; CC3Modules: Command & Conquer 3's own)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::replaceModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool replace = m.isType("ReplaceSelfUpgrade");
+	if ((!replace && !m.isType("GiveOrRestoreUpgradeSpecialPower")) || !replaceModulesOn())
+		return false;
+	const char *name = replace ? "RA3ReplaceSelfUpgrade" : "RA3GiveOrRestoreUpgradeSpecialPower";
+	int n = 1;
+	while (behaviors.find(std::string("ModuleTag_") + name + std::to_string(n) + "\n") != std::string::npos)
+		++n;
+	std::string s = std::string("  Behavior = ") + name + " ModuleTag_" + name + std::to_string(n) + "\n";
+	if (replace)
+	{
+		std::string with;
+		for (const uint32_t off : m.valueList("ReplacementTemplate"))
+			if (const Asset *go = opt.find ? opt.find("GameObject", m.u32At(off)) : nullptr)
+				with += " " + createdObject(*go);
+		if (with.empty())
+		{
+			res.skipped.push_back("Behaviors/ReplaceSelfUpgrade (nothing to become)");
+			return true;
+		}
+		s += upgradeMux(m) + "    ReplacementTemplate =" + with + "\n";
+		s += "    NewObjectUnpackTime = " + num(m.getFloat("NewObjectUnpackTime")) + "\n";
+		// (Red Alert 3: Options, bit 1 IGNORE_TERRAIN_RESTRICTIONS, 2 COPY_UPGRADES, 3 DISABLE_DURING_UNPACK, 4 CHECK_BUILD_ASSISTANT)
+		const bool cc3 = structuredGame(currentGame());
+		const uint32_t o = cc3 ? 0 : m.getU32("Options");
+		if (o & 2u)
+			s += "    IgnoreTerrainRestrictions = Yes\n";
+		if (o & 4u)
+			s += "    CopyUpgrades = Yes\n";
+		if (cc3 ? m.getBool("DisabledDuringUnpack", true) : (o & 8u) != 0)
+			s += "    DisabledDuringUnpack = Yes\n";
+		if (cc3 ? m.getBool("CheckBuildAssistant") : (o & 16u) != 0)
+			s += "    CheckBuildAssistant = Yes\n";
+	}
+	else
+	{
+		const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate"), id = refId(m, "UpgradeToGive", "UpgradeTemplate");
+		if (!spId || !id)
+			return true;
+		auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+		s += ra3ParalyzeAbortLine(m);
+		s += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+		s += abilityOptionsLine(m);
+		s += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+		if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
+			s += "    FaceTarget = No\n";
+		s += "    UnpackTime = " + ms("UnpackTime") + "\n";
+		s += "    PackTime = " + ms("PackTime") + "\n";
+		s += "    UpgradeToGive = " + upgrade(id) + "\n";
+	}
+	behaviors += s + "  End\n";
+	return true;
+}
+
 /// GrantUpgradeCreate, UpgradeDie, RemoveUpgradeUpgrade (RA3UpgradeGrantModules.h), ReturnToDockSpecialPower
 /// (RA3ReturnToDockSpecialPower); CC3Modules: Command & Conquer 3's own classes
 #if defined(_MSC_VER)
@@ -4831,7 +4899,8 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	const char *mindOld = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
-	if (cc3TeleportModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m))
+	if (cc3TeleportModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+	    replaceModule(behaviors, m))
 		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
 		if (m.isType(k))
@@ -11794,7 +11863,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			}
 		}
 		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) :
-		         cc3TeleportModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m)))
+		         cc3TeleportModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+		         replaceModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)
 		}

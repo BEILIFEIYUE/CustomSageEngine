@@ -340,6 +340,7 @@
 #include "GameLogic/Module/CC3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportToCasterSpecialPower.h"
 #include "GameLogic/Module/CC3TeleportToCasterSpecialPower.h"
+#include "GameLogic/Module/CC3ReplaceSelfUpgrade.h"
 #include "GameLogic/Module/CC3UpgradeGrantModules.h"
 #include "GameLogic/Module/CC3ReturnToDockSpecialPower.h"
 #include "GameLogic/Module/CC3CombineSpecialPowerModule.h"
@@ -967,6 +968,10 @@ void ModuleFactory::init()
 	addModule( CC3StoreObjectsSpecialPower );
 	addModule( RA3TeleportToCasterSpecialPower );
 	addModule( CC3TeleportToCasterSpecialPower );
+	addModule( RA3ReplaceSelfUpgrade );
+	addModule( RA3GiveOrRestoreUpgradeSpecialPower );
+	addModule( CC3ReplaceSelfUpgrade );
+	addModule( CC3GiveOrRestoreUpgradeSpecialPower );
 	addModule( RA3GrantUpgradeCreate );
 	addModule( RA3UpgradeDie );
 	addModule( RA3RemoveUpgradeUpgrade );
