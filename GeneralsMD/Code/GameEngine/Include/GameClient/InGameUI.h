@@ -488,6 +488,7 @@ public:  // ********************************************************************
 	virtual VideoBuffer* cameoVideoBuffer();
 
   // mouse over information
+	void setMousedOverDrawableID( DrawableID id )	{ m_mousedOverDrawableID = id; }
 	virtual DrawableID getMousedOverDrawableID() const;	///< Get drawble ID of drawable under cursor
 
 	/// Set the ingame flag as to if we have the Quit menu up or not
@@ -527,8 +528,6 @@ public:  // ********************************************************************
 
 	// Floating Test Methods
 	virtual void addFloatingText(const UnicodeString& text,const Coord3D * pos, Color color);
-	/// OpenCNC (Soviet Playtest-20 S16/S20: 0x0086A630 / 0x007A6B00 / 0x007524C0, 0-CRC client UI floating "+$%d" callout)
-	void addRA3CashFloatingText(const Object *whereObj, Int amount, const Player *cashOwner);
 	const FloatingTextList &getFloatingTextList() const { return m_floatingTextList; }
 
 	// Drawable caption stuff
@@ -556,10 +555,6 @@ public:  // ********************************************************************
 	Bool isInAttackMoveToMode() const		{ return m_attackMoveToMode; }
 	void clearAttackMoveToMode()				{ m_attackMoveToMode = FALSE; }
 
-	Bool isInRA3ReverseMoveMode() const		{ return m_ra3ReverseMoveMode; }
-	void setRA3ReverseMoveMode( Bool enabled )	{ m_ra3ReverseMoveMode = enabled; }
-	static Bool ra3TacticalCursorChainOn();
-	void refreshRA3WorldCursor();
 	void setMouseCursor(Mouse::MouseCursor c);
 
 	void setCameraRotateLeft( Bool set )		{ m_cameraRotatingLeft = set; }
@@ -965,7 +960,6 @@ protected:
 	Bool												m_forceAttackMode;		///< are we in force attack mode?
 	Bool												m_forceMoveToMode;		///< are we in force move mode?
 	Bool												m_attackMoveToMode;	///< are we in attack move mode?
-	Bool												m_ra3ReverseMoveMode;	///< OpenCNC: are we in RA3 reverse move mode?
 	Bool												m_preferSelection;		///< the shift key has been depressed.
 
 	Bool												m_cameraRotatingLeft;

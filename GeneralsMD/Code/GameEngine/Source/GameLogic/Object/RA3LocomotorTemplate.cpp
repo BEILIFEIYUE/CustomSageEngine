@@ -33,7 +33,7 @@
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageTokenized.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 
 #include <algorithm>
 #include <cmath>
@@ -306,8 +306,8 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 	}
 
 	const bool hasWaterFx = waterTransitionFxName != nullptr && waterTransitionFxName[0] != '\0';
-	if (hasWaterFx && TheRA3FXListStore)
-		m_ra3WaterTransitionFX = TheRA3FXListStore->findFXList( waterTransitionFxName );
+	if (hasWaterFx && TheSageFXListStore)
+		m_ra3WaterTransitionFX = TheSageFXListStore->findFXList( waterTransitionFxName );
 	if ((b( "EasingTakeOffAndLanding" ) || (hasWaterFx && air)) && f( "TakeOffAndLandingSpeed" ) > 0.0f && engineZ != Z_SEA_LEVEL)
 	{
 		m_takeOffAndLandingSpeed = SageBinaryBinder::velocityToPerFrame( f( "TakeOffAndLandingSpeed" ) * 15.0f );

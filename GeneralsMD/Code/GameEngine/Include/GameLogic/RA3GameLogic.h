@@ -1,0 +1,159 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: RA3GameLogic.h
+// Desc: Red Alert 3's part of the game logic: its map start, its update order, its steps of a frame
+
+#pragma once
+
+#include <vector>
+#include "GameLogic/GameLogicExtension.h"
+
+class RA3PlayerTemplate;
+
+//-------------------------------------------------------------------------------------------------
+class RA3GameLogic : public GameLogicExtension
+{
+public:
+	RA3GameLogic();
+	virtual ~RA3GameLogic() override;
+
+	static RA3GameLogic *get() { return s_instance; }		///< nullptr: Generals
+
+	/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md) Red Alert 3's update order is on: runUpdates
+	/// runs the fire round after phase 2 (fireRound)
+	Bool fireRoundRuns() const { return m_updateOrder; }
+	/// (FIRE_ROUND) an object whose AI update noted firing for this frame's round (RA3AIUpdateInterface::ra3RunFireRound)
+	void fireQueuePush( ObjectID id ) { m_fireQueue.push_back( id ); }
+
+	virtual void reset() override;
+	virtual void resetObjects() override;
+	virtual void clearUpdates() override;
+
+	virtual void onGameRules( Bool nothingRegistered ) override;
+	virtual Bool positionsBeforeSides() const override;
+	virtual Int randomStartIndex( Int count ) const override;
+	virtual void onStartDrawn( GameInfo *game ) override;
+	virtual void beforeMapLoad( const AsciiString &mapName ) override;
+	virtual void afterMapLoad( const AsciiString &mapName ) override;
+	virtual void beforeMapObjects( Bool loadingSaveGame ) override;
+	virtual Int getMapObjectPasses() const override;
+	virtual void beginMapObjectPass( Int pass ) override;
+	virtual MapObjectUse useMapObject( MapObject *mapObject, const ThingTemplate *tt, Int pass, Bool useTrees, Bool forceFluffToProp ) override;
+	virtual void onMapPropMade( Bool insteadOfObject ) override;
+	virtual void onStartObjectMade( Object *obj, Player *owner ) override;
+	virtual void onLoadedFromMap( Object *obj ) override;
+	virtual void onMapObjectsMade() override;
+	virtual void afterMapObjects( Bool loadingSaveGame ) override;
+	virtual void beforeStartingBuilding( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos ) override;
+	virtual void onStartingBuilding( Int slotNum, Object *building ) override;
+	virtual void placeWithoutGameInfo() override;
+	virtual void onStartPlaced() override;
+
+	virtual Bool ownsUpdateOrder() const override { return m_updateOrder; }
+	virtual void registerUpdate( UpdateModulePtr u ) override;
+	virtual void wakeUpdate( UpdateModulePtr u, UnsignedInt when, Bool registered ) override;
+	virtual void removeUpdatesOf( Object *obj ) override;
+	virtual void runUpdates( UnsignedInt now, UpdateModulePtr &current ) override;
+	virtual void beforeSleepyUpdates( UnsignedInt now ) override;
+	virtual void noteSleepyUpdate( UpdateModulePtr u, UnsignedInt now ) override;
+	virtual void afterSleepyUpdates( UnsignedInt now ) override;
+
+	virtual void afterCommands() override;
+	virtual void beforeUpdates( UnsignedInt now ) override;
+	virtual void afterUpdates() override;
+	virtual void afterAI() override;
+	virtual Bool checksDisabled( const Object *obj ) const override;
+	virtual void atFrameEnd() override;
+
+	virtual Bool fillGroup( AIGroupPtr &group ) override;
+	virtual Bool carriesKeptOrder() const override;
+	virtual Bool takeMessage( GameMessage *msg, Player *player, AIGroupPtr &group ) override;
+	virtual Bool beginMessage( GameMessage::Type type ) override;
+	virtual void endMessage() override;
+	virtual Bool executeMessage( GameMessage::Type type, GameMessage *msg, Player *player, AIGroupPtr &group ) override;
+	virtual Bool moveGroup( const Coord3D &dest, AIGroupPtr &group ) override;
+	virtual Bool forceAttackKeepsToPrimaryWeapon() const override;
+	virtual Bool purchaseTech( GameMessage *msg, Player *player, Bool &purchased ) override;
+	virtual Bool showsScoreScreen() const override { return FALSE; }		///< (R7.7) its own post-game screen, Data\Lua\main.lua
+
+	virtual void onScriptsReset() override;
+	virtual void setBreeze( BreezeInfo &breeze ) const override;
+	virtual void onScriptsNewMap() override;
+	virtual Bool runScripts() override;
+	virtual void onSpecialPowerTriggered( Int playerIndex, const AsciiString &power, ObjectID source ) override;
+	virtual void beginScriptedMoney() override;
+	virtual void endScriptedMoney() override;
+	virtual Int getStoredSupplies( const Object *obj ) const override;
+	virtual Bool hasSupplies( const Object *obj ) const override;
+	virtual Bool setStoredCash( Object *obj, Int cash ) override;
+	virtual Bool takesSupplies( const Object *obj ) const override;
+	virtual Bool adjustsOwnDestination( Object *obj, AIUpdateInterface *ai ) const override;
+	virtual Real getScatterDistance( Real distance ) const override;
+	virtual Bool cheers( Object *obj ) override;
+	virtual void beginGuardReturn( AIUpdateInterface *ai ) override;
+	virtual void endGuardReturn( AIUpdateInterface *ai ) override;
+	virtual Bool ignoresDockItself() const override;
+	virtual Bool drivesOnInDock( const Object *dock ) const override;
+	virtual void onAIReset() override;
+	virtual Bool updatesPlayersBeforePaths() const override;
+	virtual Bool chooseEnemy( const Object *me, Real range, PartitionFilter **filters, Object *&enemy ) const override;
+	virtual Bool beforeObjectMade() override;
+	virtual void onObjectMade( Object *obj, Bool rollSkipped ) override;
+	virtual void onShotFired( Object *shooter, const Weapon *weapon ) override;
+	virtual Real getSurfaceToDieAt( const Coord3D &pos, Real ground ) const override;
+	virtual Bool sinksExperience( Object *projectile, const Object *launcher ) const override;
+	virtual Bool drawsForOneValue() const override;
+	/** OpenCNC (rules 4, E131 2026-12-01, SD-4 / R44A-3 of claude_docs/r44_result_A.md 2 (b), seed_1130.md 4.3): the original's
+		draw for each object it makes (4DB930: Rand_rangeInt(1, 999) at the start of 79DCC0, in Object_create 4D8420 between the
+		create modules' loop and the second one; its value goes to the object's looks; E2, t44s E3: 976 / 978 while the map
+		loads, then one for each object made): newObject draws it after the onCreate loop. rollKeptID: the draw of an
+		object the original makes where ours only keeps its ID (a spell book, made later; a bridge part's first copy);
+		skipNextRoll(TRUE): the next newObject draws none (its draw came with its kept ID). GGC_RA3_OBJ_ROLL_OLD=1: none */
+	static void rollKeptID();						///< (E131 SD-4) the draw of an object made later with an ID kept now
+	void skipNextRoll( Bool skip ) { m_skipNextRoll = skip; }	///< ... that object draws none then
+	static Bool objectRollOn();						///< GGC_RA3_OBJ_ROLL_OLD=1: no draw for an object
+
+	virtual void onPaused() override;
+	virtual void onReplayEnd() override;		///< (R11.1) the gap log of the replay that ends
+	virtual void xferCRC( Xfer *xfer ) override;
+	virtual XferVersion getXferVersion( Xfer *xfer, XferVersion version ) const override;
+	virtual void xferSaved( Xfer *xfer, XferVersion version ) override;
+
+private:
+	/// OpenCNC (rules 4, round 25 C (a)) the phase arrays: append to array a (-1: the forever list), take out
+	void appendUpdate( UpdateModulePtr u, Int a );
+	void removeUpdate( UpdateModulePtr u );
+	void fireRound();						///< OpenCNC (rules 4, E192 12-07, FIRE_ROUND) the fire round, after phase 2
+	void reserveSpellBookIDs();
+
+	static RA3GameLogic *s_instance;
+
+	// OpenCNC (rules 4, IDA round 25 C (a), E1: 4F81F0 / 4EDEC0 / 4EE040): Red Alert 3's update order, four phase arrays
+	// run in turn and a forever list, instead of the heap (runUpdates). Fixed for a game at its start
+	Bool m_skipNextRoll = FALSE;	///< skipNextRoll: the next object made draws none
+	Bool m_updateOrder = FALSE;
+	std::vector<UpdateModulePtr> m_phase[4];
+	std::vector<UpdateModulePtr> m_forever;
+	std::vector<ObjectID> m_fireQueue;		///< (FIRE_ROUND) this frame's, filled in phase 0, emptied by the round (not saved: empty between frames)
+
+	// the map's start
+	ObjectID m_spellBookID[MAX_SLOTS];		///< (3): the ID kept for each slot's player's spell book (INVALID_ID: none)
+	UnsignedInt m_idStart = 0, m_idBridges = 0, m_idWalls = 0, m_idBooks = 0, m_idMapObjects = 0;	///< the IDs at each step (the "[ra3ids]" line)
+	Int m_sounds = 0, m_soundObjects = 0, m_props = 0, m_propsWereObjects = 0;							///< (the same line)
+};

@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3AttributeModifierPool.h -- Red Alert 3 / Uprising AttributeModifierPoolUpdate
+// SageAttributeModifierPool.h -- Red Alert 3 / Uprising AttributeModifierPoolUpdate
 // (retail 0x004ECC60 / 0x004E5C10 / 0x004E8C40 / 0x004DAA10).
 // Decoupled from Zero Hour ArmorSet.h, backed by standalone RA3AttributeModifierStore,
 // and cleanly separated from RA3DOTManager.
@@ -52,10 +52,10 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3AttributeModifierPool : public UpdateModule
+class SageAttributeModifierPool : public UpdateModule
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AttributeModifierPool, "RA3AttributeModifierPool" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3AttributeModifierPool, RA3AttributeModifierPoolModuleData )
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAttributeModifierPool, "SageAttributeModifierPool" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( SageAttributeModifierPool, RA3AttributeModifierPoolModuleData )
 
 public:
 	enum Attribute
@@ -90,10 +90,10 @@ public:
 		RADIATION_ARMOR = RA3_ATTR_RADIATION_ARMOR
 	};
 
-	RA3AttributeModifierPool( Thing *thing, const ModuleData *moduleData );
+	SageAttributeModifierPool( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	static RA3AttributeModifierPool *of(const Object *obj);
+	static SageAttributeModifierPool *of(const Object *obj);
 
 	Bool add(const AsciiString &name, Int frames = -1);
 	void remove(const AsciiString &name);

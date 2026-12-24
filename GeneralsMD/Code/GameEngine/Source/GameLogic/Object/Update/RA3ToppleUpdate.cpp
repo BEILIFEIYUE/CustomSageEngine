@@ -32,10 +32,10 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/Module/SwayClientUpdate.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -58,7 +58,7 @@ Real angleClosestTo(Real a1, Real a2, Real desired)
 Bool ra3ToppleParityOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_UPDATE_PARITY_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
 void deathByToppling(Object *obj)
@@ -98,8 +98,8 @@ void RA3ToppleUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "ToppleFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ToppleUpdateModuleData, m_toppleFX) },
-		{ "BounceFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ToppleUpdateModuleData, m_bounceFX) },
+		{ "ToppleFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ToppleUpdateModuleData, m_toppleFX) },
+		{ "BounceFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ToppleUpdateModuleData, m_bounceFX) },
 		{ "StumpName", INI::parseAsciiString, nullptr, offsetof(RA3ToppleUpdateModuleData, m_stumpName) },
 		{ "KillWhenStartToppling", INI::parseBool, nullptr, offsetof(RA3ToppleUpdateModuleData, m_killWhenStartToppled) },
 		{ "KillWhenFinishedToppling", INI::parseBool, nullptr, offsetof(RA3ToppleUpdateModuleData, m_killWhenToppled) },
@@ -216,7 +216,7 @@ void RA3ToppleUpdate::applyTopplingForce(const Coord3D *toppleDirection, Real to
 
 	if (draw)
 		draw->setModelConditionState(MODELCONDITION_TOPPLED);
-	RA3FXList::doFXObj(d->m_toppleFX, getObject());
+	SageFXList::doFXObj(d->m_toppleFX, getObject());
 
 	if (!d->m_stumpName.isEmpty())
 	{
@@ -325,7 +325,7 @@ UpdateSleepTime RA3ToppleUpdate::update()
 		else if (fabs(m_angularVelocity) >= VELOCITY_BOUNCE_SOUND_LIMIT)
 		{
 			if (BitIsSet(m_options, TOPPLE_OPTIONS_NO_FX) == FALSE)
-				RA3FXList::doFXObj(d->m_bounceFX, obj);
+				SageFXList::doFXObj(d->m_bounceFX, obj);
 		}
 	}
 	else

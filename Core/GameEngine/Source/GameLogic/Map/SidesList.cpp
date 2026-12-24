@@ -66,7 +66,7 @@ static const Int K_SIDES_DATA_VERSION_6 = 6;	// (Red Alert 3) a flag before the 
 	imported (Common/SageGameData.h). The neutral and civilian sides become civilians, the commentator
 	an observer; the rest (Null, Random; Tiberian Twilight's Manager) are left without a faction. (Command &
 	Conquer 3's and Kane's Wrath's maps name the engine's templates themselves: "FactionGDI".) */
-static void convertRA3SideDict(Dict &d)
+static void convertSageSideDict(Dict &d)
 {
 	AsciiString faction = d.getAsciiString(TheKey_playerFaction);
 	const char *prefix = "PlayerTemplate:";
@@ -299,7 +299,7 @@ Bool SidesList::ParseSidesDataChunk(DataChunkInput &file, DataChunkInfo *info, v
 		if (i >= MAX_PLAYER_COUNT) break;
 		Dict d =  file.readDict();
 		if (info->version >= K_SIDES_DATA_VERSION_4)
-			convertRA3SideDict(d);
+			convertSageSideDict(d);
 		TheSidesList->addSide(&d);
 		BuildListInfo* pBuildList;
 		Int count = file.readInt();

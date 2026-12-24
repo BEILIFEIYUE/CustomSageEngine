@@ -51,6 +51,7 @@
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
@@ -280,7 +281,7 @@ void RA3AIPlayer::updateEmergencies()
 	const Int was = m_emergency;
 	m_emergency = 0;
 	const Bool campNew = m_campaignMode && RA3AI::campaignSkirmishAINew();
-	if (!m_army || (!m_openingDone && !campNew) || m_player->isRA3RedAlert())
+	if (!m_army || (!m_openingDone && !campNew) || RA3Player::of(m_player)->isRA3RedAlert())
 		return;
 	look();
 	const RA3AI::Personality &p = *m_personality;

@@ -156,17 +156,6 @@ public:
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge's quadrangle (the original's 7923D0 188-257), from its
-/// shell's BridgeBuilder (RA3BridgeBuilderBehavior::registerLayer): Bridge(const RA3BridgeGeom &) builds its Bridge
-struct RA3BridgeGeom
-{
-	Coord3D from, to;		///< the axis: the shell's position, and from + direction x (2 E + nA LA + nB LB); z: the deck's
-	Coord3D corners[4];		///< from-left, from-right, to-right, to-left (RA3BridgeView::getQuad), z: the deck's
-	Real width;				///< Width
-	ObjectID shellID;		///< the shell: the bridge's object
-	AsciiString templateName;	///< the shell's template
-};
-
 //-------------------------------------------------------------------------------------------------
 class Bridge : public MemoryPoolObject
 {
@@ -178,9 +167,6 @@ public:
 public: // ctor/dtor.
 	Bridge(BridgeInfo &theInfo, Dict *props, AsciiString bridgeTemplateName);
 	Bridge(Object *bridgeObj);
-	/// OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge from its BridgeBuilder's quadrangle: no towers, no
-	/// TerrainRoads template, no W3DBridgeBuffer model; the only constructor that sets m_ra3
-	Bridge(const RA3BridgeGeom &geom);
 	//~Bridge();
 
 protected:
@@ -189,8 +175,8 @@ protected:
 	BridgeInfo				m_bridgeInfo;
 	Region2D					m_bounds; /// 2d bounds for quick screening.
 	PathfindLayerEnum	m_layer;  ///< Pathfind layer for this bridge.
-	Bool						m_ra3 = FALSE;	///< OpenCNC (bridges, commit 3): a Red Alert 3 bridge (Bridge(const RA3BridgeGeom &))
-	std::vector<Real>			m_ra3Gaps;	///< OpenCNC (bridges, commit 4): the broken stretches (ra3SetGaps)
+
+	Bridge() : m_next(nullptr), m_layer(LAYER_GROUND) { }		///< for a derived bridge, which fills in the rest
 
 public:
 	// should be protected, but friendly access needed (srj)
@@ -218,21 +204,11 @@ public:
 	Bool isCellOnEnd(const Region2D *cell);	 // Is pathfind cell on the sides of the bridge
 	Bool isCellOnSide(const Region2D *cell); // Is pathfind cell on the end of the bridge
 	Bool isCellEntryPoint(const Region2D *cell); // Is pathfind cell an entry point to the bridge
-	/// OpenCNC (Red Alert 3, bridges, commit 3): built from a Red Alert 3 BridgeBuilder's quadrangle
-	Bool isRA3() const { return m_ra3; }
-	/// OpenCNC (bridges, commit 3): does the segment from-to (two-dimensional) touch the quadrangle: an end on it, or
-	/// across one of its sides
-	Bool ra3CrossesLine(const Coord3D *from, const Coord3D *to);
-	/// OpenCNC (Red Alert 3, bridges, commit 4): the broken stretches along the axis from `from`, (lo, hi) pairs
-	/// (RA3BridgeBuilderBehavior's breakPiece): a point over one is not on the bridge (isPointOnBridge)
-	void ra3SetGaps(const std::vector<Real> &gaps) { m_ra3Gaps = gaps; }
-	/// OpenCNC (e6_r30: the 20-unit cells' bridge layers, 85B5C0) the broken stretches as they stand (read only)
-	const std::vector<Real> &ra3Gaps() const { return m_ra3Gaps; }
-	/// OpenCNC (bridges, commit 4): is the point (two-dimensional) over one of the broken stretches
-	Bool ra3InGap(const Coord3D *pLoc) const;
-	/// OpenCNC (bridges, commit 4): is the point on the quadrangle, broken stretches or not (PathfindLayer: the cells
-	/// under the bridge that are its)
-	Bool ra3OnQuad(const Coord3D *pLoc);
+
+	virtual Bool hasExtendedBridge() const { return FALSE; }						///< an RA3Bridge
+	virtual Bool isBrokenAt(const Coord3D *pLoc) const { return FALSE; }			///< (two-dimensional) over a broken stretch
+	/// the ground cell under a cell of its layer (PathfindLayer::classifyLayerMapCell); FALSE: not done, as Generals' bridges
+	virtual Bool classifyGroundUnder(Int i, Int j, class PathfindCell *cell, const Coord3D &topLeftCorner, const Coord3D &center) { return FALSE; }
 
 	void setBridgeObjectID( ObjectID id ) { m_bridgeInfo.bridgeObjectID = id; }
 	void setTowerObjectID( ObjectID id, BridgeTowerType which ) { m_bridgeInfo.towerObjectID[ which ] = id; }
@@ -328,17 +304,7 @@ public:
 
 	virtual void addBridgeToLogic(BridgeInfo *pInfo, Dict *props, AsciiString bridgeTemplateName); ///< Adds a bridge's logical info.
 	virtual void addLandmarkBridgeToLogic(Object *bridgeObj); ///< Adds a bridge's logical info.
-	/// OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge (RA3BridgeBuilderBehavior::registerLayer): its
-	/// Bridge and its pathfinding layer (Pathfinder::addRA3Bridge); the layer, LAYER_GROUND: none free
-	PathfindLayerEnum addRA3BridgeToLogic(const RA3BridgeGeom &geom);
-	/// OpenCNC (bridges, commit 3): does the segment from-to touch a Red Alert 3 bridge's quadrangle (the navmesh,
-	/// which has no bridge layer, leaves such a query to the grid: NavMeshSystem::findPath)
-	Bool lineCrossesRA3Bridge(const Coord3D *from, const Coord3D *to) const;
-	/// OpenCNC (Red Alert 3, bridges, commit 4): the broken stretches of the Red Alert 3 bridge whose shell this is
-	/// (Bridge::ra3SetGaps), and its layer's cells classified again (Pathfinder::reclassifyRA3Bridge)
-	void setRA3BridgeGaps(ObjectID shellID, const std::vector<Real> &gaps);
-	/// OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): is there a Red Alert 3 bridge on the map (NavMeshSystem::findPath)
-	Bool hasRA3Bridge() const;
+	void linkBridge( Bridge *bridge ) { bridge->setNext(m_bridgeListHead); m_bridgeListHead = bridge; }	///< a bridge made elsewhere
 	virtual void deleteBridge( Bridge *bridge );	///< remove a bridge
 
 	virtual void updateBridgeDamageStates(); ///< Updates bridge's damage info.

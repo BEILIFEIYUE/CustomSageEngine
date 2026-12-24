@@ -566,14 +566,14 @@ protected:
 	Parameter *				m_parms[MAX_PARMS];
 	ScriptAction *		m_nextAction;
 	Bool							m_hasWarnings; ///< Runtime flag used by the editor only.
-	AsciiString				m_ra3Name;
-	Bool							m_ra3Enabled;
+	AsciiString				m_symbolName;
+	Bool							m_isEnabled;
 
 public:
 	void setActionType(ScriptActionType type);
-	const AsciiString& getRA3Name() const { return m_ra3Name; }
-	Bool isRA3Enabled() const { return m_ra3Enabled; }
-	void friend_setRA3ForTest(const char *ra3Name, Int numParms, Parameter *const *parms);
+	const AsciiString& getSymbolName() const { return m_symbolName; }
+	Bool isSymbolEnabled() const { return m_isEnabled; }
+	void friend_setSymbolForTest(const char *symbolName, Int numParms, Parameter *const *parms);
 
 public:
 	void setNextAction(ScriptAction *pAct) {m_nextAction = pAct;}
@@ -641,8 +641,8 @@ protected:	// Note - If you add any member vars, you must take them into account
 	Real				m_conditionTime;		///< Amount of time (cum) to evaluate conditions.
 	Real				m_curTime;		///< Amount of time (cum) to evaluate conditions.
 	Int					m_conditionExecutedCount; ///< Number of times conditions evaluated.
-	Bool				m_ra3Sequential;
-	AsciiString	m_ra3SequentialUnit;
+	Bool				m_isSequential;
+	AsciiString	m_sequentialUnit;
 
 public:
 	Script();
@@ -651,8 +651,8 @@ public:
 	Script *duplicateAndQualify(const AsciiString& qualifier,
 			const AsciiString& playerTemplateName, const AsciiString& newPlayerName) const;
 
-	Bool isRA3Sequential() const { return m_ra3Sequential; }
-	const AsciiString& getRA3SequentialUnit() const { return m_ra3SequentialUnit; }
+	Bool isSequential() const { return m_isSequential; }
+	const AsciiString& getSequentialUnit() const { return m_sequentialUnit; }
 
 public:
 	void setName(AsciiString name) { m_scriptName = name;}
@@ -855,15 +855,15 @@ public:
 };
 EMPTY_DTOR(Parameter)
 
-inline void ScriptAction::friend_setRA3ForTest(const char *ra3Name, Int numParms, Parameter *const *parms)
+inline void ScriptAction::friend_setSymbolForTest(const char *symbolName, Int numParms, Parameter *const *parms)
 {
 	for (Int i = 0; i < m_numParms; ++i)
 	{
 		deleteInstance(m_parms[i]);
 		m_parms[i] = nullptr;
 	}
-	m_ra3Name = ra3Name ? ra3Name : "";
-	m_ra3Enabled = TRUE;
+	m_symbolName = symbolName ? symbolName : "";
+	m_isEnabled = TRUE;
 	m_numParms = (numParms > MAX_PARMS) ? MAX_PARMS : (numParms < 0 ? 0 : numParms);
 	for (Int i = 0; i < m_numParms; ++i)
 		m_parms[i] = parms[i];
@@ -1023,25 +1023,25 @@ private:
 	Int				m_hasWarnings; ///< Runtime flag used by the editor only.
 	Int				m_customData;  ///< Custom data for cacheing.
 	UnsignedInt m_customFrame; ///< Custom frame count for cacheing.
-	AsciiString m_ra3Name;
-	Bool			m_ra3Enabled;
-	Bool			m_ra3Inverted;
+	AsciiString m_symbolName;
+	Bool			m_isEnabled;
+	Bool			m_isInverted;
 
 public:
 	void setConditionType(enum ConditionType type);
-	const AsciiString& getRA3Name() const { return m_ra3Name; }
-	Bool isRA3Enabled() const { return m_ra3Enabled; }
-	Bool isRA3Inverted() const { return m_ra3Inverted; }
-	void friend_setRA3ForTest(const char *ra3Name, Int numParms, Parameter *const *parms, Bool inverted = FALSE)
+	const AsciiString& getSymbolName() const { return m_symbolName; }
+	Bool isSymbolEnabled() const { return m_isEnabled; }
+	Bool isSymbolInverted() const { return m_isInverted; }
+	void friend_setSymbolForTest(const char *symbolName, Int numParms, Parameter *const *parms, Bool inverted = FALSE)
 	{
 		for (Int i = 0; i < m_numParms; ++i)
 		{
 			deleteInstance(m_parms[i]);
 			m_parms[i] = nullptr;
 		}
-		m_ra3Name = ra3Name ? ra3Name : "";
-		m_ra3Enabled = TRUE;
-		m_ra3Inverted = inverted;
+		m_symbolName = symbolName ? symbolName : "";
+		m_isEnabled = TRUE;
+		m_isInverted = inverted;
 		m_numParms = (numParms > MAX_PARMS) ? MAX_PARMS : (numParms < 0 ? 0 : numParms);
 		for (Int i = 0; i < m_numParms; ++i)
 			m_parms[i] = parms[i];

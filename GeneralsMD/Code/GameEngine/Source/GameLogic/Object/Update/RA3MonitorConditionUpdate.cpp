@@ -25,7 +25,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
@@ -86,7 +86,7 @@ void RA3MonitorConditionUpdate::onObjectCreated()
 {
 	UpdateModule::onObjectCreated();
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DUMP_ORE_OLD");
-	m_off = !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
+	m_off = !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
 }
 
 /// (51CC70) all of its conditions on: CARRYING by its load (boxes > 0, as the look shows it), the others on its drawable

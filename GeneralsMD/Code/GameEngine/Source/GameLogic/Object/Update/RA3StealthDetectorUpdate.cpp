@@ -38,7 +38,7 @@
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
@@ -176,7 +176,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::update()
 	Bool foundSomeone = FALSE;
 
 	const char *ra3DetectOld = GGC_LOGIC_ENV("GGC_RA3_CANNOT_DETECT_OLD");
-	const Bool ra3Skip229 = !(ra3DetectOld != nullptr && ra3DetectOld[0] == '1') && Pathfinder::ra3Rules4Game();
+	const Bool ra3Skip229 = !(ra3DetectOld != nullptr && ra3DetectOld[0] == '1') && RA3Pathfinder::ra3Rules4Game();
 
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(self, visionRange, FROM_CENTER_2D, filters);
 	MemoryPoolObjectHolder hold(iter);

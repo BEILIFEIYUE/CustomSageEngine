@@ -33,8 +33,10 @@
 #include "Common/ThingTemplate.h"
 #include "Common/WellKnownKeys.h"
 #include "Common/Xfer.h"
+#include "GameLogic/RA3GameLogic.h"
+#include "GameLogic/RA3Bridge.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "Common/RA3Game.h"
 #include "GameLogic/Damage.h"
@@ -43,7 +45,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3ActiveBody.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3FreefallUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -278,7 +280,7 @@ void RA3BridgeBuilderBehavior::buildAll(Bool afterMapObjects)
 		shell->setPosition(&from);
 		builder->buildParts(to, team, afterMapObjects);
 		// (commit 3) its layer in the old pathfinder (before the pathfinder's newMap: newMap classifies it; after it:
-		// Pathfinder::addRA3Bridge does)
+		// RA3Pathfinder::addRA3Bridge does)
 		builder->registerLayer();
 		// 78EC20: the map's properties to the shell once its parts are there (its name: 72B800)
 		shell->updateObjValuesFromMapProperties(props);
@@ -332,7 +334,7 @@ void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool a
 			m_burnt[i] = doubleOff ? INVALID_ID : TheGameLogic->allocateObjectID();
 			// OpenCNC (rules 4, E131 12-01, SD-4 / R44A-3; RI-4): the original's first copy is an object, with its draw
 			if (!doubleOff)
-				ThingFactory::ra3RollKeptID();
+				RA3GameLogic::rollKeptID();
 		}
 		Bool turned = FALSE;
 		const AsciiString &name = partTemplateName(i, &turned);
@@ -502,7 +504,7 @@ void RA3BridgeBuilderBehavior::registerLayer()
 	geom.width = d->m_width;
 	geom.shellID = shell->getID();
 	geom.templateName = shell->getTemplate()->getName();
-	const PathfindLayerEnum layer = TheTerrainLogic->addRA3BridgeToLogic(geom);
+	const PathfindLayerEnum layer = RA3Bridge::addToLogic(geom);
 	m_layer = layer > LAYER_GROUND ? (Int)layer : 0;
 	fprintf(stderr, "[ra3bridge] %s shell %u: pathfinding layer %d (%.1f %.1f)-(%.1f %.1f), width %.1f, deck z %.1f\n",
 			shell->getTemplate()->getName().str(), (unsigned)shell->getID(), (int)m_layer, geom.from.x, geom.from.y,
@@ -671,7 +673,7 @@ RA3BridgeBuilderBehavior *RA3BridgeBuilderBehavior::ownerOf(const Object *part, 
 	const ObjectID id = part->getID();
 	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b; b = b->getNext())
 	{
-		if (!b->isRA3())
+		if (!RA3Bridge::of(b))
 			continue;
 		RA3BridgeBuilderBehavior *builder = of(TheGameLogic->findObjectByID(b->peekBridgeInfo()->bridgeObjectID));
 		if (builder == nullptr)
@@ -1001,7 +1003,7 @@ void RA3BridgeBuilderBehavior::updateDeathModifiers()
 	for (Int i = 0; i < 4 && i < (Int)m_parts.size(); ++i)
 	{
 		Object *o = m_parts[i] != INVALID_ID ? TheGameLogic->findObjectByID(m_parts[i]) : nullptr;
-		RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o);
+		SageAttributeModifierPool *pool = SageAttributeModifierPool::of(o);
 		if (pool == nullptr)
 			continue;
 		AsciiString modName = d->m_partRangeModifier;
@@ -1074,7 +1076,7 @@ void RA3BridgeBuilderBehavior::breakPiece(Int index, ObjectID killer)
 	m_gaps.push_back(t - 0.5f * r - 1.0f);
 	m_gaps.push_back(t + 0.5f * r + 1.0f);
 	if (TheTerrainLogic != nullptr)
-		TheTerrainLogic->setRA3BridgeGaps(shell->getID(), m_gaps);
+		RA3Bridge::setGapsOf(shell->getID(), m_gaps);
 	fprintf(stderr, "[ra3bridge] frame %u: %s shell %u: part %d broke (killer %u): %.1f-%.1f along it is no bridge\n",
 			TheGameLogic->getFrame(), shell->getTemplate()->getName().str(), (unsigned)shell->getID(), (int)index,
 			(unsigned)killer, t - 0.5f * r - 1.0f, t + 0.5f * r + 1.0f);
@@ -1188,7 +1190,7 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 	// over for NO_COLLIDE / UNATTACKABLE / INERT and is killed (KNOCKBACK) as the rest; one born in this segment's kills is
 	// not in this segment's list: a later segment's query takes it, as M2's IDs order them. STAND-IN: the mechanism (E1:
 	// the original's filter not read). GGC_RA3_BRIDGE_DEBRIS_OLD=1: passed over, as before
-	const Bool debrisOn = Pathfinder::ra3Rules4Game() && !bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DEBRIS_OLD"));
+	const Bool debrisOn = RA3Pathfinder::ra3Rules4Game() && !bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DEBRIS_OLD"));
 	if (ThePartitionManager == nullptr)
 		return;
 	std::vector<ObjectID> found;
@@ -1515,7 +1517,7 @@ void RA3BridgeBuilderBehavior::restoreGaps()
 		if (inDeathRange(i))
 			m_rangeOn = (UnsignedByte)(m_rangeOn | (1u << i));
 	if (!m_gaps.empty() && TheTerrainLogic != nullptr)
-		TheTerrainLogic->setRA3BridgeGaps(getObject()->getID(), m_gaps);
+		RA3Bridge::setGapsOf(getObject()->getID(), m_gaps);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1634,7 +1636,7 @@ void RA3BridgeBuilderBehavior::repair()
 	m_scored = FALSE;
 	m_gaps.clear();
 	if (TheTerrainLogic != nullptr)
-		TheTerrainLogic->setRA3BridgeGaps(shell->getID(), m_gaps);
+		RA3Bridge::setGapsOf(shell->getID(), m_gaps);
 	const UnsignedInt until = TheGameLogic->getFrame() + (UnsignedInt)(3 * LOGICFRAMES_PER_SECOND);
 	for (size_t k = 0; k < rebuilt.size(); ++k)
 	{

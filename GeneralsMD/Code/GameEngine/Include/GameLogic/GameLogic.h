@@ -87,6 +87,8 @@ typedef std::vector<Object*> ObjectPtrVector;
 /**
  * The implementation of GameLogic
  */
+class GameLogicExtension;
+
 class GameLogic : public SubsystemInterface, public Snapshot
 {
 
@@ -254,11 +256,8 @@ public:
 
 	// this should be called only by UpdateModule, thanks.
 	void friend_awakenUpdateModule(Object* obj, UpdateModulePtr update, UnsignedInt whenToWakeUp);
-	/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md) Red Alert 3's update order is on: ra3UpdatePhases
-	/// runs the fire round after phase 2 (ra3FireRound)
-	Bool ra3FireRoundRuns() const { return m_ra3UpdateOrder; }
-	/// (FIRE_ROUND) an object whose AI update noted firing for this frame's round (AIUpdateInterface::ra3RunFireRound)
-	void ra3FireQueuePush(ObjectID id) { m_ra3FireQueue.push_back(id); }
+	/// what the current game's logic does beside Generals'
+	GameLogicExtension *getExtension() const { return m_extension; }
 
 	Bool isQuitToDesktopRequested() const { return m_quitToDesktopAfterMatch; }
 
@@ -281,12 +280,6 @@ private:
 	void pauseGameInput(Bool paused);
 
 	void pushSleepyUpdate(UpdateModulePtr u);
-	/// OpenCNC (rules 4, round 25 C (a)) the phase arrays: append to array a (-1: the forever list), take out, a frame's run
-	void ra3AppendUpdate(UpdateModulePtr u, Int a);
-	void ra3RemoveUpdate(UpdateModulePtr u);
-	void ra3UpdatePhases(UnsignedInt now);
-	void ra3ClearUpdateArrays();
-	void ra3FireRound(UnsignedInt now);	///< OpenCNC (rules 4, E192 12-07, FIRE_ROUND) the fire round, after phase 2
 	UpdateModulePtr peekSleepyUpdate() const;
 	void popSleepyUpdate();
 	void eraseSleepyUpdate(Int i);
@@ -424,12 +417,7 @@ private:
 	// (for an excellent discussion of priority queues, please see:
 	// http://dogma.net/markn/articles/pq_stl/priority.htm)
 	std::vector<UpdateModulePtr> m_sleepyUpdates;
-	// OpenCNC (rules 4, IDA round 25 C (a), E1: 4F81F0 / 4EDEC0 / 4EE040): Red Alert 3's update order, four phase arrays
-	// run in turn and a forever list, instead of the heap (GameLogic.cpp, ra3UpdatePhases). Fixed for a game at its start
-	Bool m_ra3UpdateOrder = FALSE;
-	std::vector<UpdateModulePtr> m_ra3Phase[4];
-	std::vector<UpdateModulePtr> m_ra3Forever;
-	std::vector<ObjectID> m_ra3FireQueue;	///< (FIRE_ROUND) this frame's, filled in phase 0, emptied by the round (not saved: empty between frames)
+	GameLogicExtension *m_extension;
 
 #ifdef ALLOW_NONSLEEPY_UPDATES
 	// this is a plain old list, not a pq.

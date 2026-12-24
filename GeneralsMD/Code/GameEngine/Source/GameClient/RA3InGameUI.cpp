@@ -1,0 +1,588 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3InGameUI.cpp -- see RA3InGameUI.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include <algorithm>
+#include <cmath>
+#include <cwchar>
+
+#include "Common/GameUtility.h"
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/RA3Game.h"
+#include "Common/RA3Player.h"
+#include "Common/Radar.h"
+
+#include "GameClient/CommandXlat.h"
+#include "GameClient/ControlBar.h"
+#include "GameClient/Display.h"
+#include "GameClient/DisplayString.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/GameClient.h"
+#include "GameClient/GameFont.h"
+#include "GameClient/GameText.h"
+#include "GameClient/InGameUI.h"
+#include "GameClient/LookAtXlat.h"
+#include "GameClient/RA3Eva.h"
+#include "GameClient/RA3GameAPI.h"
+#include "GameClient/RA3InGameUI.h"
+#include "GameClient/RA3MouseCursors.h"
+#include "GameClient/RA3Lan.h"
+#include "GameClient/RA3TacticalUIData.h"
+#include "GameClient/RA3UI.h"
+#include "GameClient/SelectionInfo.h"
+#include "GameClient/SelectionXlat.h"
+#include "GameClient/View.h"
+
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/TerrainLogic.h"
+
+static RA3InGameUI s_ra3InGameUI;
+
+//-------------------------------------------------------------------------------------------------
+InGameUIExtension &InGameUIExtension::get()
+{
+	static InGameUIExtension s_zeroHour;
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+		return s_ra3InGameUI;
+	return s_zeroHour;
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3InGameUI *RA3InGameUI::get()
+{
+	return TheGlobalData && TheGlobalData->m_ra3Only ? &s_ra3InGameUI : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3InGameUI::cursorChainOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *env = getenv("GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD");
+	return (env && env[0] == '1') ? FALSE : TRUE;
+}
+
+static Bool ra3UiSelCursorOverlayOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+	return (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
+}
+
+void RA3InGameUI::refreshWorldCursor()
+{
+	if (!cursorChainOn() || !TheMouse || !TheGameClient || !TheInGameUI || TheInGameUI->isScrolling() || TheInGameUI->isSelecting())
+		return;
+	if (RA3UI::mouseOverInterface())
+	{
+		TheInGameUI->setMouseCursor(Mouse::ARROW);
+		return;
+	}
+	if (RA3AimCursor::aiming() || RA3AimCursor::placing())
+	{
+		TheInGameUI->setMouseCursor(Mouse::ARROW);
+		return;
+	}
+
+	const Bool selCurFix = ra3UiSelCursorOverlayOn();
+	const MouseIO *io = TheMouse->getMouseStatus();
+	Coord3D worldPos = {0.0f, 0.0f, 0.0f};
+	if (!TheGlobalData || !TheGlobalData->m_headless)
+	{
+		Drawable *draw = nullptr;
+		if (io && TheTacticalView)
+		{
+			if (selCurFix)
+			{
+				const Bool forceAtk = TheInGameUI->isInForceAttackMode();
+				draw = TheTacticalView->pickDrawable(&io->pos, forceAtk, (PickType)getPickTypesForContext(forceAtk));
+				const Object *pickedObj = draw ? draw->getObject() : nullptr;
+				if (!pickedObj || (pickedObj->isEffectivelyDead() && !pickedObj->isKindOf(KINDOF_ALWAYS_SELECTABLE)))
+					draw = nullptr;
+			}
+			else
+			{
+				draw = TheTacticalView->pickDrawable(&io->pos, FALSE, PICK_TYPE_SELECTABLE);
+			}
+			TheTacticalView->screenToTerrain(&io->pos, &worldPos);
+		}
+		if (draw)
+		{
+			const Object *dObj = draw->getObject();
+			TheInGameUI->setMousedOverDrawableID(dObj && dObj->isKindOf(KINDOF_IGNORED_IN_GUI) ? INVALID_DRAWABLE_ID : draw->getID());
+		}
+		else
+		{
+			TheInGameUI->setMousedOverDrawableID(INVALID_DRAWABLE_ID);
+		}
+	}
+
+	const Drawable * effDraw = TheGameClient->findDrawableByID(TheInGameUI->getMousedOverDrawableID());
+	const Object *effObj = effDraw ? effDraw->getObject() : nullptr;
+	const GameMessage::Type cmdType = TheGameClient->evaluateContextCommand(
+		const_cast<Drawable *>(effDraw),
+		effDraw ? effDraw->getPosition() : &worldPos,
+		CommandTranslator::EVALUATE_ONLY);
+
+	GameMessage::Type hintType = GameMessage::MSG_INVALID;
+	switch (cmdType)
+	{
+	case GameMessage::MSG_DO_MOVETO:
+	case GameMessage::MSG_DO_FORCEMOVETO:
+	case GameMessage::MSG_RA3_REVERSE_MOVE:
+		hintType = GameMessage::MSG_DO_MOVETO_HINT;
+		break;
+	case GameMessage::MSG_DO_ATTACKMOVETO:
+		hintType = GameMessage::MSG_DO_ATTACKMOVETO_HINT;
+		break;
+	case GameMessage::MSG_ADD_WAYPOINT:
+		hintType = GameMessage::MSG_ADD_WAYPOINT_HINT;
+		break;
+	case GameMessage::MSG_DO_ATTACK_OBJECT:
+		hintType = GameMessage::MSG_DO_ATTACK_OBJECT_HINT;
+		break;
+	case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
+		hintType = GameMessage::MSG_DO_FORCE_ATTACK_OBJECT_HINT;
+		break;
+	case GameMessage::MSG_DO_FORCE_ATTACK_GROUND:
+		hintType = GameMessage::MSG_DO_FORCE_ATTACK_GROUND_HINT;
+		break;
+	case GameMessage::MSG_ENTER:
+		hintType = GameMessage::MSG_ENTER_HINT;
+		break;
+	case GameMessage::MSG_DOCK:
+		hintType = GameMessage::MSG_DOCK_HINT;
+		break;
+	case GameMessage::MSG_GET_REPAIRED:
+		hintType = GameMessage::MSG_GET_REPAIRED_HINT;
+		break;
+	case GameMessage::MSG_GET_HEALED:
+		hintType = GameMessage::MSG_GET_HEALED_HINT;
+		break;
+	case GameMessage::MSG_DO_REPAIR:
+		hintType = GameMessage::MSG_DO_REPAIR_HINT;
+		break;
+	case GameMessage::MSG_RESUME_CONSTRUCTION:
+		hintType = GameMessage::MSG_RESUME_CONSTRUCTION_HINT;
+		break;
+	case GameMessage::MSG_CAPTUREBUILDING:
+		hintType = GameMessage::MSG_CAPTUREBUILDING_HINT;
+		break;
+	case GameMessage::MSG_SET_RALLY_POINT:
+		hintType = GameMessage::MSG_SET_RALLY_POINT_HINT;
+		break;
+	default:
+		break;
+	}
+
+	if (selCurFix && hintType == GameMessage::MSG_DO_MOVETO_HINT &&
+	    !TheInGameUI->isInAttackMoveToMode() && !TheInGameUI->isInForceMoveToMode() && !m_reverseMoveMode)
+	{
+		if (effDraw && CanSelectDrawable(effDraw, FALSE) && effObj && effObj->isLocallyControlled() && !effObj->isKindOf(KINDOF_MINE))
+		{
+			TheInGameUI->setMouseCursor(Mouse::SELECTING);
+			return;
+		}
+		Bool anyLocal = FALSE, anyMobile = FALSE;
+		if (const DrawableList *selList = TheInGameUI->getAllSelectedDrawables())
+		{
+			for (const Drawable *d : *selList)
+			{
+				const Object *u = d ? d->getObject() : nullptr;
+				if (!u || !u->isLocallyControlled())
+					continue;
+				anyLocal = TRUE;
+				if (!u->isKindOf(KINDOF_STRUCTURE))
+				{
+					anyMobile = TRUE;
+					break;
+				}
+			}
+		}
+		if (anyLocal && !anyMobile)
+		{
+			TheInGameUI->setMouseCursor((effDraw && CanSelectDrawable(effDraw, FALSE)) ? Mouse::SELECTING : Mouse::ARROW);
+			return;
+		}
+	}
+
+	if (hintType != GameMessage::MSG_INVALID && RA3TacticalUIData::tacticalCursorsOn())
+	{
+		Mouse::MouseCursor ra3Cur = Mouse::INVALID_MOUSE_CURSOR;
+		if (RA3TacticalUIData::resolveTacticalHintCursor(hintType, effObj, ra3Cur))
+		{
+			TheInGameUI->setMouseCursor(ra3Cur);
+			return;
+		}
+	}
+	if (selCurFix && hintType != GameMessage::MSG_INVALID)
+	{
+		switch (hintType)
+		{
+		case GameMessage::MSG_DO_MOVETO_HINT: TheInGameUI->setMouseCursor(Mouse::MOVETO); return;
+		case GameMessage::MSG_DO_ATTACKMOVETO_HINT: TheInGameUI->setMouseCursor(Mouse::ATTACKMOVETO); return;
+		case GameMessage::MSG_ADD_WAYPOINT_HINT: TheInGameUI->setMouseCursor(Mouse::WAYPOINT); return;
+		case GameMessage::MSG_DO_ATTACK_OBJECT_HINT: TheInGameUI->setMouseCursor(Mouse::ATTACK_OBJECT); return;
+		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT_HINT: TheInGameUI->setMouseCursor(Mouse::FORCE_ATTACK_OBJECT); return;
+		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND_HINT: TheInGameUI->setMouseCursor(Mouse::FORCE_ATTACK_GROUND); return;
+		case GameMessage::MSG_ENTER_HINT: TheInGameUI->setMouseCursor(Mouse::ENTER_FRIENDLY); return;
+		case GameMessage::MSG_DOCK_HINT: TheInGameUI->setMouseCursor(Mouse::DOCK); return;
+		case GameMessage::MSG_GET_REPAIRED_HINT: TheInGameUI->setMouseCursor(Mouse::GET_REPAIRED); return;
+		case GameMessage::MSG_GET_HEALED_HINT: TheInGameUI->setMouseCursor(Mouse::GET_HEALED); return;
+		case GameMessage::MSG_DO_REPAIR_HINT: TheInGameUI->setMouseCursor(Mouse::DO_REPAIR); return;
+		case GameMessage::MSG_RESUME_CONSTRUCTION_HINT: TheInGameUI->setMouseCursor(Mouse::RESUME_CONSTRUCTION); return;
+		case GameMessage::MSG_CAPTUREBUILDING_HINT: TheInGameUI->setMouseCursor(Mouse::CAPTUREBUILDING); return;
+		case GameMessage::MSG_SET_RALLY_POINT_HINT: TheInGameUI->setMouseCursor(Mouse::SET_RALLY_POINT); return;
+		default: break;
+		}
+	}
+	if (effDraw && CanSelectDrawable(effDraw, FALSE))
+		TheInGameUI->setMouseCursor(Mouse::SELECTING);
+	else
+		TheInGameUI->setMouseCursor(Mouse::ARROW);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3InGameUI::mouseIsOnInterface() const
+{
+	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !(hudResetOld != nullptr && hudResetOld[0] == '1') && RA3UI::mouseOverInterface();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3InGameUI::takesCursor( Mouse::MouseCursor &c ) const
+{
+	if (mouseIsOnInterface() && c != Mouse::SCROLL)
+	{
+		const Mouse::MouseCursor savedOverride = TheMouse->getCursorOverride();
+		TheMouse->setCursorOverride(Mouse::INVALID_MOUSE_CURSOR);
+		TheMouse->setCursor(Mouse::ARROW);
+		TheMouse->setCursorOverride(savedOverride);
+		return TRUE;
+	}
+
+	// OpenCNC (Red Alert 3, 2026-10-29): a power or an ability aimed through the interface (game.aimCursor): its button's
+	// cursors over the world, the valid one over what it can be aimed at, else the invalid one (the stop sign)
+	if (RA3AimCursor::aiming() && c != Mouse::SCROLL && !RA3UI::mouseOverInterface() && TheGameClient)
+	{
+		const Drawable *hovered = nullptr;
+		Coord3D aimWorldPos = {0.0f, 0.0f, 0.0f};
+		Bool hasAimWorldPos = FALSE;
+		if (cursorChainOn() && TheTacticalView && (!TheGlobalData || !TheGlobalData->m_headless))
+		{
+			const MouseIO *mio = TheMouse->getMouseStatus();
+			if (mio)
+			{
+				const Drawable *picked = TheTacticalView->pickDrawable(&mio->pos, FALSE, PICK_TYPE_SELECTABLE);
+				hovered = picked;
+				if (TheTacticalView->screenToTerrain(&mio->pos, &aimWorldPos))
+				{
+					Real waterZ = 0.0f;
+					if (TheTerrainLogic && TheTerrainLogic->isUnderwater(aimWorldPos.x, aimWorldPos.y, &waterZ) && waterZ > aimWorldPos.z)
+						aimWorldPos.z = waterZ;
+					hasAimWorldPos = TRUE;
+				}
+			}
+		}
+		else
+		{
+			hovered = TheGameClient->findDrawableByID(TheInGameUI->getMousedOverDrawableID());
+		}
+		const Int p = RA3AimCursor::pointer(hovered ? hovered->getObject() : nullptr, hasAimWorldPos ? &aimWorldPos : nullptr);
+		if (p > Mouse::NONE && p < Mouse::getCursorCount())
+			c = (Mouse::MouseCursor)p;
+		// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) none while a radius cursor is drawn (RA3AimCursor::pointer's
+		// Mouse::NONE; GGC_RA3_AIM_HIDE_POINTER_OLD=1: never)
+		else if (p == Mouse::NONE)
+			c = Mouse::NONE;
+	}
+	// OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) the ghost
+	// shown (RA3AimCursor::placing: game.ghost's, a wall line's) and the mouse over the world: none. Over the interface its own
+	// (STAND-IN, as E229's; the original's E0). GGC_RA3_PLACE_HIDE_POINTER_OLD=1: placing() never, as before
+	else if (RA3AimCursor::placing() && c != Mouse::SCROLL && !RA3UI::mouseOverInterface())
+		c = Mouse::NONE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3InGameUI::updateCursor()
+{
+	// OpenCNC (Red Alert 3, 2026-10-29): while something is aimed through the interface (game.aimCursor), its cursor each
+	// frame: over the world setMouseCursor makes it the aim's, over the interface the pointer
+	if (RA3AimCursor::aiming() && TheMouse)
+		TheInGameUI->setMouseCursor(RA3UI::mouseOverInterface() ? Mouse::ARROW : TheMouse->getMouseCursor());
+	// OpenCNC (E262 12-14: the tester's report 8) while a building is being placed (the interface has the mouse: nothing else sets
+	// the cursor) each frame: none over the world, the pointer over the interface; placed no more: a cursor hidden for it comes back
+	// (nothing else sets one until the mouse moves). GGC_RA3_PLACE_HIDE_POINTER_OLD=1: placing() never, nothing done
+	else if (TheMouse)
+	{
+		if (RA3AimCursor::placing())
+		{
+			m_hidForPlacing = TRUE;
+			TheInGameUI->setMouseCursor(RA3UI::mouseOverInterface() ? Mouse::ARROW : TheMouse->getMouseCursor());
+		}
+		else if (m_hidForPlacing)
+		{
+			m_hidForPlacing = FALSE;
+			if (TheMouse->getMouseCursor() == Mouse::NONE)
+				TheMouse->setCursor(Mouse::ARROW);
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD) a unit of the player's, not a structure where there is one
+void RA3InGameUI::pickOfSeveral( const Drawable *&draw, const Object *&obj ) const
+{
+	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+	if (!ra3UiSelCursorOverlayOn() || TheInGameUI->getSelectCount() <= 1 || !selected)
+		return;
+	for (const Drawable *d : *selected)
+	{
+		const Object *u = d ? d->getObject() : nullptr;
+		if (u && u->isLocallyControlled() && (!obj || (obj->isKindOf(KINDOF_STRUCTURE) && !u->isKindOf(KINDOF_STRUCTURE))))
+		{
+			draw = d;
+			obj = u;
+		}
+	}
+}
+
+/// source: pickOfSeveral's (a structure only when all of the player's are) or the only one
+static Bool allSelectedAreStructures( const Object *source )
+{
+	return source == nullptr ? TheInGameUI->getSelectCount() != 1 : source->isKindOf(KINDOF_STRUCTURE);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3InGameUI::hintCursor( GameMessage::Type hint, const Object *obj, Bool selectable, const Object *source, GameWindow *window, Mouse::MouseCursor &cursor ) const
+{
+	if (RA3TacticalUIData::tacticalCursorsOn())
+	{
+		const Bool inGroundOrderMode = cursorChainOn() &&
+			(TheInGameUI->isInAttackMoveToMode() || TheInGameUI->isInForceMoveToMode() || m_reverseMoveMode);
+		const Bool skipForLocalSelect =
+			(hint == GameMessage::MSG_DO_MOVETO_HINT && !inGroundOrderMode && !selectable && source && source->isLocallyControlled() && allSelectedAreStructures( source )) ||
+			(hint == GameMessage::MSG_DO_MOVETO_HINT && !inGroundOrderMode && selectable && obj->isLocallyControlled() && !obj->isKindOf(KINDOF_MINE)) ||
+			(hint == GameMessage::MSG_DO_MOVETO_HINT && TheRadar->isRadarWindow(window) && !rts::localPlayerHasRadar()) ||
+			(hint == GameMessage::MSG_DO_ATTACKMOVETO_HINT && !inGroundOrderMode && selectable && obj->isLocallyControlled());
+		return !skipForLocalSelect && RA3TacticalUIData::resolveTacticalHintCursor(hint, obj, cursor);
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3InGameUI::onInputDisabled()
+{
+	const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+	if (TheLookAtTranslator && RA3Pathfinder::ra3Rules4Game() && !(uiOld != nullptr && uiOld[0] == '1'))
+		TheLookAtTranslator->stopScrolling();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, R6.8 (2)): a power's announcement when its target is to be picked
+/// (EvaEventToPlayWhenSelectingTarget), when it was not being picked already
+void RA3InGameUI::onTargetPicking( const CommandButton *command )
+{
+	const AsciiString &name = command->getTextLabel();
+	const RA3SpecialPowerTemplate *power = (TheEva && TheRA3SpecialPowerStore && name.isNotEmpty())
+		? TheRA3SpecialPowerStore->findSpecialPowerTemplate(name) : nullptr;
+	if (power)
+		RA3Eva::get()->playRA3( power->getRA3EvaSelectingTarget() );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3InGameUI::showsOwnTexts() const
+{
+	return RA3UI::instance() != nullptr;	// (TacticalHUDSpecialPowerTimers renders the public timers)
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3InGameUI::storedSupplies( const Object *obj ) const
+{
+	const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj );
+	return oreNode != nullptr ? oreNode->getBoxesStored() : -1;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3InGameUI::styleMessage( Color &color1, Color &color2, AsciiString &font, Int &size, Bool &bold ) const
+{
+	Bool direct = FALSE;
+	if (RA3TacticalUIData::tacticalUIDataOn())
+	{
+		const RA3TacticalUIData::MessageDisplayDataSpec &md = RA3TacticalUIData::messageDisplay();
+		if (md.valid)
+		{
+			color1 = GameMakeColor(md.color1[0], md.color1[1], md.color1[2], 255);
+			color2 = GameMakeColor(md.color2[0], md.color2[1], md.color2[2], 255);
+			if (!md.font.name.empty())
+				font = md.font.name.c_str();
+			const char *fontScaleOld = GGC_LOGIC_ENV("GGC_RA3_MSG_FONT_SCALE_OLD");
+			if (RA3Pathfinder::ra3Rules4Game() &&
+			    !(fontScaleOld != nullptr && fontScaleOld[0] == '1'))
+			{
+				size = RA3TacticalUIData::scaledMessageFontPointSize();
+				direct = TRUE;
+			}
+			else
+			{
+				size = static_cast<Int>(md.font.size);
+			}
+			bold = md.font.bold ? TRUE : FALSE;
+		}
+	}
+	return direct;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3InGameUI::placeMessages( Int &x, Int &y ) const
+{
+	if (!cursorChainOn())
+		return TRUE;
+	Int aptX = 0, aptY = 0;
+	Bool aptHidden = FALSE;
+	if (RA3UI::tacticalMessagePosition(aptX, aptY, aptHidden))
+	{
+		x = aptX;
+		y = aptY;
+		return !aptHidden;
+	}
+	if (TheDisplay)
+	{
+		// TacticalHUD.apt (1365 x 768) places main.messageSurface at (10.0, 523.0).
+		const Real scale = static_cast<Real>(TheDisplay->getHeight()) / 768.0f;
+		x = std::max(10, static_cast<Int>(floorf(10.0f * scale + 0.5f)));
+		y = static_cast<Int>(floorf(523.0f * scale + 0.5f));
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3InGameUI::styleFloatingText( DisplayString &string, Int &frames ) const
+{
+	if (RA3TacticalUIData::tacticalUIDataOn())
+	{
+		const RA3TacticalUIData::FloatingTextDataSpec &ft = RA3TacticalUIData::floatingText();
+		if (ft.valid)
+		{
+			if (!ft.font.name.empty() && TheFontLibrary)
+				string.setFont(TheFontLibrary->getFont(AsciiString(ft.font.name.c_str()),
+				                                                   static_cast<Int>(ft.font.size),
+				                                                   ft.font.bold ? TRUE : FALSE));
+			frames = std::max(1, REAL_TO_INT(ft.timeOutSec * LOGICFRAMES_PER_SECOND));
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3InGameUI::floatingTextRise( Real perFrame ) const
+{
+	if (RA3TacticalUIData::tacticalUIDataOn())
+	{
+		const RA3TacticalUIData::FloatingTextDataSpec &ft = RA3TacticalUIData::floatingText();
+		if (ft.valid && ft.moveUpSpeed > 0.0f)
+			return std::max(1.0f, ft.moveUpSpeed / (Real)LOGICFRAMES_PER_SECOND);
+	}
+	return perFrame;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3InGameUI::addCashFloatingText(const Object *whereObj, Int amount, const Player *cashOwner)
+{
+	if (whereObj == nullptr || cashOwner == nullptr || amount <= 0 || !TheInGameUI || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+		return;
+	const char *cashOld = GGC_LOGIC_ENV("GGC_RA3_CASH_FLOATING_TEXT_OLD");
+	if (cashOld != nullptr && cashOld[0] == '1')
+		return;
+	// 0-CRC visibility guard (0x0086A630): show when local player is the earner, or when the object is visible to the observed/local player
+	const Player *localP = rts::getObservedOrLocalPlayer();
+	if (localP != nullptr && localP != cashOwner)
+	{
+		const Int pIdx = localP->getPlayerIndex();
+		if (whereObj->getShroudedStatus(pIdx) > OBJECTSHROUD_PARTIAL_CLEAR)
+			return;
+		if (whereObj->testStatus(OBJECT_STATUS_STEALTHED) && !whereObj->testStatus(OBJECT_STATUS_DETECTED) &&
+		    localP->getRelationship(whereObj->getTeam()) != ALLIES)
+			return;
+	}
+	UnicodeString text;
+	UnicodeString fmt = TheGameText ? TheGameText->fetch("GUI:AddCash") : UnicodeString::TheEmptyString;
+	if (!fmt.isEmpty() && wcschr(fmt.str(), L'%') != nullptr)
+		text.format(fmt.str(), amount);
+	else
+		text.format(L"+$%d", amount);
+	Coord3D pos = *whereObj->getPosition();
+	whereObj->getGeometryInfo().getCenterPosition(*whereObj->getPosition(), pos);
+	pos.z = whereObj->getPosition()->z + whereObj->getGeometryInfo().getMaxHeightAbovePosition() + 10.0f;
+	const Color rawCol = cashOwner->getPlayerColor();
+	UnsignedByte r = 255, g = 220, b = 64, a = 230;
+	GameGetColorComponents(rawCol, &r, &g, &b, &a);
+	TheInGameUI->addFloatingText(text, &pos, GameMakeColor(r, g, b, 230));
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3InGameUI::rankOf( const Player *player, UnsignedInt &rank, UnsignedInt &points ) const
+{
+	if (const RA3PlayerTechManager *manager = RA3Player::techManagerOf(player))
+	{
+		rank = static_cast<UnsignedInt>(manager->getRankLevel());
+		points = static_cast<UnsignedInt>(manager->getRankPoints());
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (R6.3) the imported objects' command sets again
+void RA3InGameUI::onControlBarMade()
+{
+	RA3Game::importCommands(true);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3InGameUI::beforeMouseMade()
+{
+	RA3Cursor::add();
+}
+
+/// OpenCNC (R10.1): its cursors
+void RA3InGameUI::onMouseMade()
+{
+	RA3Game::importMouse();
+}
+
+/// OpenCNC (R6.8 (2)): its announcements, when its data is loaded
+void RA3InGameUI::onEvaMade()
+{
+	RA3Game::importEva();
+}
+
+/// OpenCNC (R9.1) the local network's lobby and game setup (GameClient/RA3Lan.h)
+void RA3InGameUI::onClientUpdate()
+{
+	RA3Lan::update();
+}

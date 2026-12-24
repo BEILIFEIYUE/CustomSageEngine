@@ -504,6 +504,7 @@ public:
 	Real getLargestWeaponRange() const;
 	UnsignedInt getMostPercentReadyToFireAnyWeapon() const;
 
+	Int getWeaponSlotCount() const { return m_weaponSet->getSlotCount(); }		///< OpenCNC: how many slots its weapon set has
 	Weapon* getWeaponInWeaponSlot(WeaponSlotType wslot) const { return m_weaponSet->getWeaponInWeaponSlot(wslot); }
 	WeaponSet *getWeaponSet() const { return m_weaponSet; }
 	UnsignedInt getWeaponInWeaponSlotCommandSourceMask( WeaponSlotType wSlot ) const { return m_weaponSet->getNthCommandSourceMask( wSlot ); }

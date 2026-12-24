@@ -30,29 +30,15 @@
 
 #include "Common/Module.h"
 #include "Common/Player.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AIDock.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
-
-//----------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, e14_s56: S5; IDA round 31 A 31.1.3 (2), E2: 8214C0 / 821570 / 821700, the enters of the three moves
-	* inside a dock, C58450 / C584A8 / C58500) Red Alert 3's moves to the entry, the dock and the exit ignore the dock in
-	* their path whatever its passthrough (Generals': a passthrough dock only; its "do not adjust" stays so); its approach
-	* (C58390) sets none (ours clears it, as Generals: a stand-in, the original's C583F8 whose enter clears it is not
-	* placed). Not mapped: the two cleanups that clear it (814D80 / 814E90). GGC_RA3_DOCK_IGNORE_OLD=1: as before */
-//----------------------------------------------------------------------------------------------
-static Bool ra3DockIgnoreAlways()
-{
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD")[0] == '1';
-	return !old && TheGlobalData->m_ra3Only && ( OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS )
-		|| OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) );
-}
 
 //----------------------------------------------------------------------------------------------------------
 /**
@@ -440,7 +426,7 @@ StateReturnType AIDockMoveToEntryState::onEnter()
 	}
 
 	AIUpdateInterface *ai = getMachineOwner()->getAIUpdateInterface();
-	if( ai  &&  ( dock->isAllowPassthroughType() || ra3DockIgnoreAlways() ) )
+	if( ai  &&  ( dock->isAllowPassthroughType() || GameLogicExtension::current().ignoresDockItself() ) )
 	{
 		ai->ignoreObstacle( getMachineGoalObject() );
 	}
@@ -528,7 +514,7 @@ StateReturnType AIDockMoveToDockState::onEnter()
 		ai->ignoreObstacle( getMachineGoalObject() );
 		setAdjustsDestination(false);
 	}
-	else if( ai  &&  ra3DockIgnoreAlways() )
+	else if( ai  &&  GameLogicExtension::current().ignoresDockItself() )
 	{
 		ai->ignoreObstacle( getMachineGoalObject() );
 	}
@@ -536,15 +522,8 @@ StateReturnType AIDockMoveToDockState::onEnter()
 	// since we are moving inside the dock, disallow interruptions
 	getMachine()->lock("AIDockMoveToDockState::onEnter");
 
-	// OpenCNC (Red Alert 3, the miner module): a turntable dock's miner drives on from its entry at once (its path to the
-	// entry was just made, which would hold the next one back a second)
-	{
-		AsciiString table;
-		Real angle = 0.0f;
-		const RA3QueueDockBehavior *qDock = getMachineGoalObject() ? RA3QueueDockBehavior::of( getMachineGoalObject() ) : nullptr;
-		if( ai && qDock && qDock->getTurnTable( table, 0.0f, angle ) )
-			ai->friend_forgetPathTime();
-	}
+	if( ai && getMachineGoalObject() && GameLogicExtension::current().drivesOnInDock( getMachineGoalObject() ) )
+		ai->friend_forgetPathTime();
 
 	// this behavior is an extension of basic MoveTo
 	return AIInternalMoveToState::onEnter();
@@ -758,7 +737,7 @@ StateReturnType AIDockMoveToExitState::onEnter()
 		ai->ignoreObstacle( getMachineGoalObject() );
 		setAdjustsDestination(false);
 	}
-	else if( ai  &&  ra3DockIgnoreAlways() )
+	else if( ai  &&  GameLogicExtension::current().ignoresDockItself() )
 	{
 		ai->ignoreObstacle( getMachineGoalObject() );
 	}

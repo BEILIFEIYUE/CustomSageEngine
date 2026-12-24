@@ -252,6 +252,7 @@ public:  // height map info.
 
 	HeightSampleType *getDataPtr() {return m_data;}
 	HeightSampleType *getFineDataPtr() {return m_fineData;}	///< OpenCNC (rules 4, P-E PF-11): null but for a 16-bit map
+	const HeightSampleType *getFineDataPtr() const { return m_fineData; }
 
 
 	Int getXExtent() const {return m_width;}	///<number of vertices in x

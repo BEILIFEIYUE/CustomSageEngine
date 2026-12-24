@@ -24,7 +24,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -37,7 +37,7 @@
 //-------------------------------------------------------------------------------------------------
 static UnsignedInt exitDelayOf( const RA3QueueProductionExitUpdateModuleData *d )
 {
-	if ( d->m_exitDelayR4 == ~0u || !Pathfinder::ra3Rules4Game() )
+	if ( d->m_exitDelayR4 == ~0u || !RA3Pathfinder::ra3Rules4Game() )
 		return d->m_exitDelayData;
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TIME_TRUNC_OLD" );
 	return ( old != nullptr && old[0] == '1' ) ? d->m_exitDelayData : d->m_exitDelayR4;
@@ -48,17 +48,17 @@ static Bool ra3ExitOld( const char *v ) { return v != nullptr && v[0] == '1'; }
 
 static Bool ra3ExpansionGateOn()
 {
-	return Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_EXPANSION_GATE_OLD" ) );
+	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_EXPANSION_GATE_OLD" ) );
 }
 
 static Bool ra3ExitHeldClearOn()
 {
-	return Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_HELD_CLEAR_OLD" ) );
+	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_HELD_CLEAR_OLD" ) );
 }
 
 static Bool ra3RallyOffset40On()
 {
-	return Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_RALLY_OFFSET40_OLD" ) );
+	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_RALLY_OFFSET40_OLD" ) );
 }
 
 static Bool ra3IdleAsExitGate( const Object *obj, AIUpdateInterface *ai )
@@ -78,7 +78,7 @@ static Bool ra3ExitPathHeld( const Object *obj, AIUpdateInterface *ai )
 
 static void ra3SnapExitPoint( const Object *obj, Coord3D *pos )
 {
-	const Bool odd = ( Pathfinder::ra3FootprintN( obj ) & 1 ) != 0;
+	const Bool odd = ( RA3Pathfinder::ra3FootprintN( obj ) & 1 ) != 0;
 	const Int X = odd ? (Int)( pos->x * 0.05f ) : (Int)( pos->x * 0.05f + 0.5f );
 	const Int Y = odd ? (Int)( pos->y * 0.05f ) : (Int)( pos->y * 0.05f + 0.5f );
 	pos->x = ( (Real)X + ( odd ? 0.5f : 0.05f ) ) * 20.0f;
@@ -128,7 +128,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 		Bool creationInAir = FALSE;
 		Real waterZ = 0.0f;
 		const char *akulaDiveOld = GGC_LOGIC_ENV( "GGC_RA3_AKULA_EXIT_DIVE_OLD" );
-		const Bool ra3WaterSurfaceExit = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const Bool ra3WaterSurfaceExit = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!( akulaDiveOld != nullptr && akulaDiveOld[0] == '1' );
 		if ( ra3WaterSurfaceExit && TheTerrainLogic && TheTerrainLogic->isUnderwater( loc.X, loc.Y, &waterZ ) && !md->m_allowAirborneCreationData )
 		{
@@ -196,24 +196,24 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 				fprintf( stderr, "[exit] f%u %u %s: HELD cleared at its exit (EXIT_HELD_CLEAR)\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
 					(unsigned)newObj->getID(), newObj->getTemplate()->getName().str() );
 		}
-		if ( Pathfinder::ra3ExitRallyReachOn() )
+		if ( RA3Pathfinder::ra3ExitRallyReachOn() )
 		{
 			const Bool hasRally = m_rallyPointExists && !RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE );
 			Bool rallyReach = TRUE;
 			if ( hasRally )
 			{
 				if ( ai != nullptr )
-					rallyReach = TheAI->pathfinder()->ra3QuickReach( "exit_rally", newObj, ai->getPathfindLocoProps(),
+					rallyReach = RA3Pathfinder::get()->ra3QuickReach( "exit_rally", newObj, ai->getPathfindLocoProps(),
 						&exitPath.front(), &m_rallyPoint, creationObject->getID() );
 				exitPath.push_back( m_rallyPoint );
 			}
 			if ( ai != nullptr && !newObj->isKindOf( KINDOF_HARVESTER ) )
 			{
-				if ( !TheAI->pathfinder()->ra3ExitPackAdjust( exitPath, hasRally, newObj, ai->getPathfindLocoProps(), creationObject->getID() )
+				if ( !RA3Pathfinder::get()->ra3ExitPackAdjust( exitPath, hasRally, newObj, ai->getPathfindLocoProps(), creationObject->getID() )
 					&& hasRally && !rallyReach )
 				{
 					exitPath.pop_back();
-					TheAI->pathfinder()->ra3ExitPackAdjust( exitPath, FALSE, newObj, ai->getPathfindLocoProps(), creationObject->getID() );
+					RA3Pathfinder::get()->ra3ExitPackAdjust( exitPath, FALSE, newObj, ai->getPathfindLocoProps(), creationObject->getID() );
 				}
 			}
 			if ( !hasRally && exitPath.size() == 1 )

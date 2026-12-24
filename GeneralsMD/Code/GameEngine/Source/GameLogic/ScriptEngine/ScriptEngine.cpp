@@ -45,16 +45,15 @@
 #include "Common/Xfer.h"
 
 #include "GameClient/MessageBox.h"
-#include "GameClient/RA3VisualSettings6.h"
 #include "GameClient/Shell.h"
 #include "GameClient/View.h"
 #include "GameClient/CampaignManager.h"
 
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/ObjectTypes.h"
 #include "GameLogic/PartitionManager.h"
-#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptConditions.h"
 #include "GameLogic/ScriptEngine.h"
@@ -5275,7 +5274,7 @@ void ScriptEngine::reset()
 	if (TheScriptConditions) {
 		TheScriptConditions->reset();
 	}
-	RA3Scripts::reset();
+	GameLogicExtension::current().onScriptsReset();
 	m_numCounters = 1;
 	m_numAttackInfo = 1;
 	m_numFlags = 1;
@@ -5312,18 +5311,7 @@ void ScriptEngine::reset()
 	m_breezeInfo.m_breezePeriod = LOGICFRAMES_PER_SECOND * 5;
 	m_breezeInfo.m_randomness = 0.2f;
 	m_breezeInfo.m_breezeVersion = 0;
-	if (RA3VisualSettings6::visualSettingsOn() && RA3VisualSettings6::breezeInfo().valid)
-	{
-		const RA3VisualSettings6::BreezeInfoSpec &bz = RA3VisualSettings6::breezeInfo();
-		m_breezeInfo.m_direction = bz.direction;
-		m_breezeInfo.m_directionVec.x = Sin(m_breezeInfo.m_direction);
-		m_breezeInfo.m_directionVec.y = Cos(m_breezeInfo.m_direction);
-		m_breezeInfo.m_intensity = bz.intensity;
-		m_breezeInfo.m_lean = bz.lean;
-		const Int periodFrames = static_cast<Int>(bz.breezePeriodSec * static_cast<Real>(LOGICFRAMES_PER_SECOND) + 0.5f);
-		m_breezeInfo.m_breezePeriod = static_cast<Short>(periodFrames > 1 ? periodFrames : 1);
-		m_breezeInfo.m_randomness = bz.randomness;
-	}
+	GameLogicExtension::current().setBreeze( m_breezeInfo );
 
 	m_freezeByScript = FALSE;
 	m_objectsShouldReceiveDifficultyBonus = TRUE;
@@ -5454,18 +5442,7 @@ void ScriptEngine::newMap()
 		m_breezeInfo.m_lean = 0.07f*PI/4;
 		m_breezeInfo.m_breezePeriod = LOGICFRAMES_PER_SECOND * 5;
 		m_breezeInfo.m_randomness = 0.2f;
-		if (RA3VisualSettings6::visualSettingsOn() && RA3VisualSettings6::breezeInfo().valid)
-		{
-			const RA3VisualSettings6::BreezeInfoSpec &bz = RA3VisualSettings6::breezeInfo();
-			m_breezeInfo.m_direction = bz.direction;
-			m_breezeInfo.m_directionVec.x = Sin(m_breezeInfo.m_direction);
-			m_breezeInfo.m_directionVec.y = Cos(m_breezeInfo.m_direction);
-			m_breezeInfo.m_intensity = bz.intensity;
-			m_breezeInfo.m_lean = bz.lean;
-			const Int periodFrames = static_cast<Int>(bz.breezePeriodSec * static_cast<Real>(LOGICFRAMES_PER_SECOND) + 0.5f);
-			m_breezeInfo.m_breezePeriod = static_cast<Short>(periodFrames > 1 ? periodFrames : 1);
-			m_breezeInfo.m_randomness = bz.randomness;
-		}
+		GameLogicExtension::current().setBreeze( m_breezeInfo );
 	}
 	m_numCounters = 1;
 	Int i;
@@ -5519,7 +5496,7 @@ void ScriptEngine::newMap()
 		}
 	}
 	m_firstUpdate = true;
-	RA3Scripts::onNewMap();
+	GameLogicExtension::current().onScriptsNewMap();
 
 	m_fade = FADE_MULTIPLY; //default to a fade in from black.
 	m_curFadeFrame = 0;
@@ -5611,9 +5588,7 @@ void ScriptEngine::update()
 	}
 
 	// Evaluate the scripts.
-	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts()) {
-		RA3Scripts::update();
-	} else {
+	if (!GameLogicExtension::current().runScripts()) {
 		for (i=0; i<TheSidesList->getNumSides(); i++) {
 			m_currentPlayer = ThePlayerList->getNthPlayer(i);
 			ScriptList *pSL = TheSidesList->getSideInfo(i)->getScriptList();
@@ -7268,8 +7243,7 @@ void ScriptEngine::notifyOfCompletedVideo( const AsciiString& completedVideo )
 void ScriptEngine::notifyOfTriggeredSpecialPower( Int playerIndex, const AsciiString& completedPower, ObjectID sourceObj )
 {
 	m_triggeredSpecialPowers[playerIndex].push_back(AsciiStringObjectIDPair(completedPower, sourceObj));
-	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts() && ThePlayerList)
-		RA3Scripts::notifySpecialPowerTriggered(ThePlayerList->getNthPlayer(playerIndex), completedPower, sourceObj);
+	GameLogicExtension::current().onSpecialPowerTriggered( playerIndex, completedPower, sourceObj );
 }
 
 //-------------------------------------------------------------------------------------------------

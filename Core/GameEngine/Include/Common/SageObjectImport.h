@@ -133,7 +133,7 @@ struct ImportOptions
 	/// imported with it) and the parts' ManagerBody / ManagedActiveBody / ManagedImmortalBody; false: left out as
 	/// before (the rules' "bridge" off: a bridge map's templates keep their numbers)
 	bool ra3Bridges = false;
-	/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4) a rules-4 game (Pathfinder::ra3Rules4Game, RA3Game's importOptions; set before
+	/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4) a rules-4 game (RA3Pathfinder::ra3Rules4Game, RA3Game's importOptions; set before
 	/// prepareMap imports the map's objects and the later ones, not when the powers' objects are imported): an update module more only
 	/// then (the rising balloon's RA3FlungUpdate: it changes the order of the updates due in a frame, GameLogic's heap)
 	bool ra3Rules4 = false;
@@ -629,7 +629,7 @@ struct BinaryWeaponItem
 
 	std::vector<BinaryWeaponEffectSpec> effects;
 	std::vector<BinaryRA3NuggetSpec> ra3Nuggets;	///< (ra3NuggetsGiven) instead of the effects
-	std::string ra3ImpactFX;					///< a warhead's FireFX: an RA3FXList where it hits, after its nuggets
+	std::string ra3ImpactFX;					///< a warhead's FireFX: an SageFXList where it hits, after its nuggets
 };
 
 struct BinaryDrawModuleSpec
@@ -3206,7 +3206,7 @@ struct ImportResult
 	std::string projectileIni;      ///< "Object ..." blocks of the weapons' projectiles
 	std::string createdIni;         ///< "Object ..." blocks of what the weapons' ObjectCreationLists make (R5.4)
 	std::string oclIni;             ///< "ObjectCreationList ..." blocks (R5.4)
-	std::string fxListIni;          ///< "FXList ..." blocks: Red Alert 3 FXLists, played by RA3FXList nuggets
+	std::string fxListIni;          ///< "FXList ..." blocks: Red Alert 3 FXLists, played by SageFXList nuggets
 	std::string upgradeIni;         ///< "Upgrade ..." blocks: the upgrades its modules wait for (R5.7)
 	std::string specialPowerIni;    ///< "SpecialPower ..." blocks: its abilities' templates (R5.9)
 	std::string commandIni;         ///< "CommandButton ..." and "CommandSet ..." blocks (R6.3), after the objects they name

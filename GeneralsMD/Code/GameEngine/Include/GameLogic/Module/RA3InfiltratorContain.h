@@ -23,7 +23,7 @@
 
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 //-------------------------------------------------------------------------------------------------
 // RA3InfiltratorContain -- 1:1 module for InfiltratorContain.xsd (IDA 0x007DFDC0 / 0x006E86F0)
 //-------------------------------------------------------------------------------------------------
@@ -41,7 +41,7 @@ public:
 	WeaponObjectFilter m_structures;
 	WeaponObjectFilter m_infiltratorFilter;
 	UnsignedInt m_infiltrateBlocked = 0;
-	const RA3FXList *m_infiltrateFX = nullptr;
+	const SageFXList *m_infiltrateFX = nullptr;
 	AsciiString m_evaInfiltrating;
 	AsciiString m_evaInfiltrated;
 	std::vector<AsciiString> m_infiltrateStatus;

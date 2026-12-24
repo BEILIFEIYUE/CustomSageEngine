@@ -26,6 +26,7 @@
 // The Artificial Intelligence system
 // Author: Michael S. Booth, November 2000
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include <memory>
 
 #include "Common/CRCDebug.h"
 #include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
@@ -38,6 +39,7 @@
 #include "Common/Xfer.h"
 #include "Common/XferCRC.h"
 
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -45,11 +47,10 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Orders.h"	// (AI timing package) the AI players' waiting orders
-#include "GameLogic/TurretAI.h"
+#include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/Weapon.h"
-#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 extern void addIcon(const Coord3D *pos, Real width, Int numFramesDuration, RGBColor color);
@@ -309,7 +310,7 @@ AI *TheAI = nullptr;
 AI::AI()
 {
 	m_aiData = NEW TAiData;
-	m_pathfinder = NEW Pathfinder;
+	m_pathfinder = RA3Pathfinder::create();
 	m_nextFormationID = NO_FORMATION_ID;
 }
 
@@ -327,7 +328,7 @@ void AI::init()
 void AI::reset()
 {
 	m_pathfinder->reset();
-	RA3Orders::clearAIPlayerOrders();	// (AI timing package)
+	GameLogicExtension::current().onAIReset();
 	while (m_aiData && m_aiData->m_next) {
 		TAiData *cur = m_aiData;
 		m_aiData = m_aiData->m_next;
@@ -361,20 +362,9 @@ void AI::reset()
 /**
  * Update the AI system
  */
-// OpenCNC (rules 4, the AI timing package; IDA round 33 R33-12 (1), r33_results_B_p2.md 3-1, E2 4F81F0 + E3 t19m3: segment 5
-// runs TheAI's update (7EF530 -> ThePlayerList::update 859E10, return 4F8914) before the second batch (6B4F90, return
-// 4F8921), every frame of the game) the players' updates before the pathfinding queue's second batch, so that an AI player
-// decides without the paths that batch hands out. With RA3Orders' list (GGC_RA3_AI_ORDERLIST_OLD unset) its orders still
-// wait for the next frame's command segment. Rules 4 only (a rules-4 game); GGC_RA3_AI_PHASE_OLD=1: after it, as before
-static Bool ra3AIPhaseOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_PHASE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
 void AI::update()
 {
-	const Bool playersFirst = ra3AIPhaseOn();
+	const Bool playersFirst = GameLogicExtension::current().updatesPlayersBeforePaths();	// OpenCNC
 	if (playersFirst)
 	{
 		PerfStats::Scope perf(PerfStats::PLAYERS);
@@ -600,7 +590,7 @@ public:
 
 	virtual Bool allow(Object* objOther) override
 	{
-		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT;	i++ )
+		for (Int i = 0; i < m_obj->getWeaponSlotCount();	i++ )
 		{
 			// ignore empty slots.
 			const Weapon* w = m_obj->getWeaponInWeaponSlot((WeaponSlotType)i);
@@ -664,11 +654,7 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 	// never target buildings (unless they can attack)
 	PartitionFilterRejectBuildings filterBldgs(me);
-	// OpenCNC (rules 4, the auto-acquire KindOf package, KQ-3; 836A80 / 717540, E1) a shooter with Red Alert 3's KindOfs: Red
-	// Alert 3's rule (NOT_AUTOACQUIRABLE unless AUTO_ACQUIRABLE_BY_AI and AGGRESSIVE), whoever's it is, for filterBldgs. Here
-	// the scans of the targeting (getNextMoodTarget's) and the hunts (8361E0 / the scripts' find-enemy actions, the same
-	// rule). GGC_RA3_AUTOACQ_KIND_OLD=1: filterBldgs, as before
-	PartitionFilterRA3AutoAcquire filterRA3Acquire(me);
+	const std::unique_ptr<PartitionFilter> filterAcquire(ThePartitionManager->newAutoAcquireFilter(me));	// OpenCNC: a game's own rule for it
 
 	// and only stuff that isn't stealthed (and not detected)
 	// (note that stealthed allies aren't hidden from us, but we're only looking for enemies here)
@@ -709,7 +695,7 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 	filters[numFilters++] = &filterObvious;
 
 	if( !(qualifiers & ATTACK_BUILDINGS) )
-		filters[numFilters++] = filterRA3Acquire.on() ? (PartitionFilter *)&filterRA3Acquire : (PartitionFilter *)&filterBldgs;
+		filters[numFilters++] = filterAcquire ? filterAcquire.get() : (PartitionFilter *)&filterBldgs;
 
 	if (qualifiers & WITHIN_ATTACK_RANGE)
 		filters[numFilters++] = &filterWithinAttackRange;
@@ -737,105 +723,9 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 	if (info == nullptr || info == TheScriptEngine->getDefaultAttackInfo())
 	{
-		const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
-		const RA3AIUpdateInterface *meAi = RA3AIUpdateInterface::of(me);
-		const char *cmpSpec = (meAi != nullptr && Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1'))
-			? meAi->ra3ActiveCompareList() : nullptr;
-		if (cmpSpec != nullptr && cmpSpec[0] != '\0')
-		{
-			auto chainPref = [](Int uA, Int uB, Int p1, Int p2) -> Int
-			{
-				// Exact native 0x00800030: returns 1 if A preferred, 2 if B preferred, 0 if tie
-				auto rank = [p1, p2](Int u) -> Int { return u == p1 ? 0 : (u == p2 ? 1 : 2); };
-				const Int rA = rank(uA), rB = rank(uB);
-				return rA < rB ? 1 : (rB < rA ? 2 : 0);
-			};
-			auto combatChainCompare = [&chainPref](const Object *shooter, const Object *a, const Object *b) -> Int
-			{
-				const Int wCat = RA3GameObjectTemplate::of(shooter->getTemplate()).getWeaponCategory();
-				const Int uA = RA3GameObjectTemplate::of(a->getTemplate()).getUnitCategory();
-				const Int uB = RA3GameObjectTemplate::of(b->getTemplate()).getUnitCategory();
-				if (uA == uB)
-					return 0;
-				switch (wCat)
-				{
-					case 0: return chainPref(uA, uB, 1, 3); // GUN: INFANTRY > AIRCRAFT
-					case 1: return chainPref(uA, uB, 0, 1); // BLAST: STRUCTURE > INFANTRY
-					case 2: return chainPref(uA, uB, 2, 0); // CANNON: VEHICLE > STRUCTURE
-					case 3: return chainPref(uA, uB, 3, 2); // MISSILE: AIRCRAFT > VEHICLE
-					case 5: return chainPref(uA, uB, 1, 2); // RADIATION (EP1 Desolator): INFANTRY > VEHICLE
-					default: return 0;
-				}
-			};
-			auto inTurretArcCompare = [meAi](const Object *shooter, const Object *a, const Object *b) -> Int
-			{
-				const TurretAI *tur = meAi->ra3ActiveScanTurret();
-				const Real angA = ThePartitionManager->getRelativeAngle2D(shooter, a->getPosition());
-				const Real angB = ThePartitionManager->getRelativeAngle2D(shooter, b->getPosition());
-				const Bool inA = tur != nullptr ? tur->isRA3InArc(angA) : meAi->ra3AnyTurretInArc(angA);
-				const Bool inB = tur != nullptr ? tur->isRA3InArc(angB) : meAi->ra3AnyTurretInArc(angB);
-				if (inA == inB)
-					return 0;
-				return inA ? 1 : 2;
-			};
-			auto distanceCompare = [](const Object *shooter, const Object *a, const Object *b, Real tol) -> Int
-			{
-				if (tol <= 0.001f)
-					tol = 30.0f;
-				const Real invTolSq = 1.0f / (tol * tol);
-				const Coord3D *sp = shooter->getPosition();
-				const Coord3D *ap = a->getPosition();
-				const Coord3D *bp = b->getPosition();
-				const Real dxa = sp->x - ap->x, dya = sp->y - ap->y, dza = sp->z - ap->z;
-				const Real dxb = sp->x - bp->x, dyb = sp->y - bp->y, dzb = sp->z - bp->z;
-				const Int ba = (Int)((dxa * dxa + dya * dya + dza * dza) * invTolSq);
-				const Int bb = (Int)((dxb * dxb + dyb * dyb + dzb * dzb) * invTolSq);
-				if (ba == bb)
-					return 0;
-				return ba < bb ? 1 : 2;
-			};
-			auto betterCandidate = [&](const Object *cand, const Object *best) -> Bool
-			{
-				const char *p = cmpSpec;
-				while (*p)
-				{
-					while (*p == ' ' || *p == '+' || *p == ',')
-						++p;
-					if (!*p)
-						break;
-					const char *q = p;
-					while (*q && *q != ' ' && *q != '+' && *q != ',')
-						++q;
-					const size_t len = (size_t)(q - p);
-					Int res = 0;
-					if (len == 12 && strncmp(p, "COMBAT_CHAIN", 12) == 0)
-						res = combatChainCompare(me, cand, best);
-					else if (len == 13 && strncmp(p, "IN_TURRET_ARC", 13) == 0)
-						res = inTurretArcCompare(me, cand, best);
-					else if (len >= 8 && strncmp(p, "DISTANCE", 8) == 0)
-					{
-						Real tol = 30.0f;
-						if (len > 9 && p[8] == ':')
-							tol = (Real)atof(p + 9);
-						res = distanceCompare(me, cand, best, tol);
-					}
-					if (res != 0)
-						return res == 1;
-					p = q;
-				}
-				return ThePartitionManager->getDistanceSquared(me, cand, FROM_BOUNDINGSPHERE_2D) <
-					ThePartitionManager->getDistanceSquared(me, best, FROM_BOUNDINGSPHERE_2D);
-			};
-			ObjectIterator *cIter = ThePartitionManager->iterateObjectsInRange(me, range, FROM_BOUNDINGSPHERE_2D, filters, ITER_SORTED_NEAR_TO_FAR);
-			MemoryPoolObjectHolder cHolder(cIter);
-			Object *best = nullptr;
-			for (Object *cand = cIter->first(); cand; cand = cIter->next())
-			{
-				if (best == nullptr || betterCandidate(cand, best))
-					best = cand;
-			}
-			return best;
-		}
+		Object *chosen = nullptr;
+		if( GameLogicExtension::current().chooseEnemy( me, range, filters, chosen ) )	// OpenCNC
+			return chosen;
 		// No additional attack info, so just return the closest one.
 		Object* o = ThePartitionManager->getClosestObject( me, range, FROM_BOUNDINGSPHERE_2D, filters );
 		return o;

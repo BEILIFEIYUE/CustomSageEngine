@@ -25,6 +25,7 @@
 
 #include "Common/INI.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3PlayerUpgradeSpecialPower.h"
 #include "GameLogic/Object.h"
@@ -71,8 +72,8 @@ void RA3PlayerUpgradeSpecialPower::onTriggerSpecialPower( const Coord3D * /*loca
 	for (const AsciiString &uName : md->m_upgradeNames)
 	{
 		const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter->findUpgrade(uName);
-		if (ut != nullptr && !p->hasRA3UpgradeComplete(ut))
-			p->addRA3Upgrade(ut, RA3_UPGRADE_STATUS_COMPLETE);
+		if (ut != nullptr && !RA3Player::of(p)->hasRA3UpgradeComplete(ut))
+			RA3Player::of(p)->addRA3Upgrade(ut, RA3_UPGRADE_STATUS_COMPLETE);
 	}
 }
 

@@ -34,9 +34,9 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -123,24 +123,24 @@ bool bezierOld()
 Bool ra3BezierTargetOffsetOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_BEZIER_TARGET_OFFSET_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
 Bool ra3DetonateKillFlag()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3MaxDistOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJ_MAXDIST_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3BezierAdjustOn(const RA3BezierProjectileUpdateModuleData *d)
 {
-	if (d->m_ra3FlightPathAdjustRaw < 0.0f || !Pathfinder::ra3Rules4Game())
+	if (d->m_ra3FlightPathAdjustRaw < 0.0f || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_BEZIER_ADJUST_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -148,7 +148,7 @@ Bool ra3BezierAdjustOn(const RA3BezierProjectileUpdateModuleData *d)
 
 Bool ra3SelfAdjustOn(const RA3BezierProjectileUpdateModuleData *d)
 {
-	if (d->m_ra3FlightPathAdjustRaw < 0.0f || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (d->m_ra3FlightPathAdjustRaw < 0.0f || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELF_ADJUST_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -157,7 +157,7 @@ Bool ra3SelfAdjustOn(const RA3BezierProjectileUpdateModuleData *d)
 Bool ra3ContactEndOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_END_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3BezierAdjustLog()
@@ -257,10 +257,10 @@ void RA3BezierProjectileUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "OnlyOnCollision", INI::parseBool, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_onlyOnCollision) },
 		{ "MaxDistanceToTravel", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceToTravel) },
 		{ "RA3MaxDistanceToTravel", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceToTravel) },
-		{ "MaxDistanceReachedFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceReachedFX) },
-		{ "RA3MaxDistanceReachedFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceReachedFX) },
-		{ "GroundHitFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundHitFX) },
-		{ "RA3GroundHitFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundHitFX) },
+		{ "MaxDistanceReachedFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceReachedFX) },
+		{ "RA3MaxDistanceReachedFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceReachedFX) },
+		{ "GroundHitFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundHitFX) },
+		{ "RA3GroundHitFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundHitFX) },
 		{ "GroundHitWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundHitWeapon) },
 		{ "BounceCount", INI::parseInt, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_bounceCount) },
 		{ "BounceDistance", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_bounceDistance) },
@@ -268,14 +268,14 @@ void RA3BezierProjectileUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "BounceSecondHeight", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_bounceSecondHeight) },
 		{ "BounceFirstPercentIndent", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_bounceFirstPercentIndent) },
 		{ "BounceSecondPercentIndent", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_bounceSecondPercentIndent) },
-		{ "GroundBounceFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundBounceFX) },
+		{ "GroundBounceFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundBounceFX) },
 		{ "GroundBounceWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundBounceWeapon) },
 		{ "FinalStuckTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_finalStuckTime) },
 		{ "PreLandingStateTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_preLandingStateTime) },
 		{ "GarrisonHitKillRequiredKindOf", KindOfMaskType::parseFromINI, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_garrisonHitKillKindof) },
 		{ "GarrisonHitKillForbiddenKindOf", KindOfMaskType::parseFromINI, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_garrisonHitKillKindofNot) },
 		{ "GarrisonHitKillCount", INI::parseUnsignedInt, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_garrisonHitKillCount) },
-		{ "GarrisonHitKillFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_garrisonHitKillFX) },
+		{ "GarrisonHitKillFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_garrisonHitKillFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -332,14 +332,14 @@ DisabledMaskType RA3BezierProjectileUpdate::getDisabledTypesToProcess() const
 Bool RA3BezierProjectileUpdate::ra3BiteSplitOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_BITE_SPLIT_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3BezierProjectileUpdate::ra3SelfWarheadNowOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELF_WARHEAD_NOW_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -493,7 +493,7 @@ void RA3BezierProjectileUpdate::projectileFireAtObjectOrPosition(
 	}
 
 	// IDA 0x0077B6C0: CRUSH_STYLE (0x8) snaps ground height on land
-	if (d->m_crushStyle && !victim && TheTerrainLogic && Pathfinder::ra3Rules4Game() && !bezierOld() &&
+	if (d->m_crushStyle && !victim && TheTerrainLogic && RA3Pathfinder::ra3Rules4Game() && !bezierOld() &&
 		!TheTerrainLogic->isUnderwater(victimPosToUse.x, victimPosToUse.y))
 	{
 		victimPosToUse.z = TheTerrainLogic->getGroundHeight(victimPosToUse.x, victimPosToUse.y);
@@ -613,14 +613,14 @@ Bool RA3BezierProjectileUpdate::calcFlightPath(Bool recalcNumSegments)
 	else
 	{
 		const Bool rawIndent = d->m_ra3FirstPercentIndentRaw >= 0.0f && d->m_ra3SecondPercentIndentRaw >= 0.0f &&
-			Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD")[0] == '1');
+			RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD")[0] == '1');
 		firstIndent = rawIndent ? d->m_ra3FirstPercentIndentRaw : d->m_firstPercentIndent;
 		secondIndent = rawIndent ? d->m_ra3SecondPercentIndentRaw : d->m_secondPercentIndent;
 	}
 
 	// IDA 0x00760FB0: FIRE_STRAIGHT_THEN_CURVE (0x10000) projects P1 along launcher heading
 	if (recalcNumSegments && m_bounceCount == 0 && d->m_fireStraightThenCurve && m_fireStraightActive &&
-		Pathfinder::ra3Rules4Game() && !bezierOld())
+		RA3Pathfinder::ra3Rules4Game() && !bezierOld())
 	{
 		const Object *dirObj = TheGameLogic->findObjectByID(m_launcherID);
 		if (!dirObj)
@@ -641,7 +641,7 @@ Bool RA3BezierProjectileUpdate::calcFlightPath(Bool recalcNumSegments)
 	controlPoints[2].y = secondPointAlongLine.Y + controlPoints[0].y;
 
 	// IDA 0x00760FB0: IGNORE_TERRAIN_HEIGHT (0x40) interpolates Z via FirstPercentHeight / SecondPercentHeight
-	if (d->m_ignoreTerrainHeight && Pathfinder::ra3Rules4Game() && !bezierOld())
+	if (d->m_ignoreTerrainHeight && RA3Pathfinder::ra3Rules4Game() && !bezierOld())
 	{
 		const Real dz = controlPoints[3].z - controlPoints[0].z;
 		controlPoints[1].z = controlPoints[0].z + dz * d->m_firstPercentHeight;
@@ -747,7 +747,7 @@ Bool RA3BezierProjectileUpdate::projectileHandleCollision(Object *other)
 	// IDA 0x007D8670 -> 0x006E0E70: Type == MISSILE (!m_torpedo) ignores terrain/water mid-curve;
 	// Type == TORPEDO only detonates if !isUnderwater.
 	const char *bezierGroundOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD");
-	const Bool ra3BezierGroundNew = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool ra3BezierGroundNew = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(bezierGroundOld != nullptr && bezierGroundOld[0] == '1');
 	if (other == nullptr && ra3BezierGroundNew && d->m_ra3FlightPathAdjustRaw >= 0.0f && !m_flightPath.empty())
 	{
@@ -796,7 +796,7 @@ Bool RA3BezierProjectileUpdate::projectileHandleCollision(Object *other)
 				}
 				if (numKilled > 0)
 				{
-					RA3FXList::doFXObj(d->m_garrisonHitKillFX, other, nullptr);
+					SageFXList::doFXObj(d->m_garrisonHitKillFX, other, nullptr);
 					getObject()->getControllingPlayer()->getAcademyStats()->recordClearedGarrisonedBuilding();
 					TheGameLogic->destroyObject(getObject());
 					return true;
@@ -847,7 +847,7 @@ Bool RA3BezierProjectileUpdate::bounceProjectile()
 	if (isNearSurface20(obj))
 	{
 		if (d->m_groundBounceFX)
-			RA3FXList::doFXPos(d->m_groundBounceFX, &curPos);
+			SageFXList::doFXPos(d->m_groundBounceFX, &curPos);
 		if (d->m_groundBounceWeapon)
 			TheWeaponStore->createAndFireTempWeapon(d->m_groundBounceWeapon, obj, &curPos);
 	}
@@ -883,7 +883,7 @@ void RA3BezierProjectileUpdate::finishProjectileNoDetonate()
 	if (isNearSurface20(obj))
 	{
 		if (d->m_groundHitFX)
-			RA3FXList::doFXObj(d->m_groundHitFX, obj);
+			SageFXList::doFXObj(d->m_groundHitFX, obj);
 		if (d->m_groundHitWeapon)
 			TheWeaponStore->createAndFireTempWeapon(d->m_groundHitWeapon, obj, obj->getPosition());
 	}
@@ -919,26 +919,26 @@ void RA3BezierProjectileUpdate::detonateProjectile()
 	const RA3BezierProjectileUpdateModuleData *d = getRA3BezierProjectileUpdateModuleData();
 	Object *obj = getObject();
 	const char *hitLifeOldEnv = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-	const Bool ra3HitLifeNew = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool ra3HitLifeNew = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
 
 	const Bool nearSurface = !ra3HitLifeNew || isNearSurface20(obj);
 	if (nearSurface)
 	{
-		if (const RA3FXList *groundFX = d->m_groundHitFX)
+		if (const SageFXList *groundFX = d->m_groundHitFX)
 		{
 			const Bool isRauObj = SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising;
 			if (isRauObj)
 			{
 				const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 				if (!(rauCompatOld != nullptr && rauCompatOld[0] == '1'))
-					ra3HitLifeNew ? RA3FXList::doFXObj(groundFX, obj) : RA3FXList::doFXPos(groundFX, obj->getPosition());
+					ra3HitLifeNew ? SageFXList::doFXObj(groundFX, obj) : SageFXList::doFXPos(groundFX, obj->getPosition());
 			}
 			else
 			{
 				const char *bezierGroundOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD");
-				if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(bezierGroundOld != nullptr && bezierGroundOld[0] == '1'))
-					ra3HitLifeNew ? RA3FXList::doFXObj(groundFX, obj) : RA3FXList::doFXPos(groundFX, obj->getPosition());
+				if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(bezierGroundOld != nullptr && bezierGroundOld[0] == '1'))
+					ra3HitLifeNew ? SageFXList::doFXObj(groundFX, obj) : SageFXList::doFXPos(groundFX, obj->getPosition());
 			}
 		}
 		if (d->m_groundHitWeapon)
@@ -1245,7 +1245,7 @@ UpdateSleepTime RA3BezierProjectileUpdate::updateProjectileFlight()
 			if (distVictimMovedSqr > 0.1f)
 			{
 				// IDA 0x007D8670: ADJUST_STRAIGHT_ONLY (0x100) projects delta onto (P3 - P0)
-				if (d->m_adjustStraightOnly && Pathfinder::ra3Rules4Game() && !bezierOld())
+				if (d->m_adjustStraightOnly && RA3Pathfinder::ra3Rules4Game() && !bezierOld())
 				{
 					const Real sx = m_flightPathEnd.x - m_flightPathStart.x;
 					const Real sy = m_flightPathEnd.y - m_flightPathStart.y;
@@ -1402,7 +1402,7 @@ UpdateSleepTime RA3BezierProjectileUpdate::updateProjectileFlight()
 		if (m_ra3Travelled > d->m_maxDistanceToTravel)
 		{
 			if (d->m_maxDistanceReachedFX)
-				RA3FXList::doFXPos(d->m_maxDistanceReachedFX, &at);
+				SageFXList::doFXPos(d->m_maxDistanceReachedFX, &at);
 			if (d->m_onlyOnCollision || d->m_noDetonate)
 			{
 				finishProjectileNoDetonate();
@@ -1489,13 +1489,13 @@ Bool RA3BezierProjectileUpdate::launch(const WeaponTemplate *weapon, const Objec
 		m_ra3HasTargetVecOffset = TRUE;
 	}
 
-	if (target && RA3WeaponTemplate::of(weapon).isRA3ProjectileSelfUsesPathfinder() && Pathfinder::ra3Rules4Game() &&
+	if (target && RA3WeaponTemplate::of(weapon).isRA3ProjectileSelfUsesPathfinder() && RA3Pathfinder::ra3Rules4Game() &&
 		!target->isKindOf(KINDOF_INFANTRY) && !target->isAirborneTarget() && TheAI && TheAI->pathfinder() && obj->getAI())
 	{
 		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 		const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
 		if (!(rauCompatOld && rauCompatOld[0] == '1') && !(rauWpnOld && rauWpnOld[0] == '1'))
-			TheAI->pathfinder()->adjustGoalNearestRA3(obj, obj->getAI()->getPathfindLocoProps(), &m_flightPathEnd, FALSE);
+			RA3Pathfinder::get()->adjustGoalNearestRA3(obj, obj->getAI()->getPathfindLocoProps(), &m_flightPathEnd, FALSE);
 	}
 
 	m_flightPathEnd.z = surfaceAt(m_flightPathEnd.x, m_flightPathEnd.y);
@@ -1566,7 +1566,7 @@ void RA3BezierProjectileUpdate::selfControlPoints(Coord3D p[4]) const
 	else
 	{
 		const Bool rawIndent = d->m_ra3FirstPercentIndentRaw >= 0.0f && d->m_ra3SecondPercentIndentRaw >= 0.0f &&
-			Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD")[0] == '1');
+			RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD")[0] == '1');
 		first = rawIndent ? d->m_ra3FirstPercentIndentRaw : d->m_firstPercentIndent;
 		second = rawIndent ? d->m_ra3SecondPercentIndentRaw : d->m_secondPercentIndent;
 	}
@@ -1576,7 +1576,7 @@ void RA3BezierProjectileUpdate::selfControlPoints(Coord3D p[4]) const
 	p[2].x = m_flightPathStart.x + (m_flightPathEnd.x - m_flightPathStart.x) * second;
 	p[2].y = m_flightPathStart.y + (m_flightPathEnd.y - m_flightPathStart.y) * second;
 
-	if (d->m_ignoreTerrainHeight && Pathfinder::ra3Rules4Game() && !bezierOld())
+	if (d->m_ignoreTerrainHeight && RA3Pathfinder::ra3Rules4Game() && !bezierOld())
 	{
 		const Real dz = m_flightPathEnd.z - m_flightPathStart.z;
 		p[1].z = m_flightPathStart.z + dz * d->m_firstPercentHeight;
@@ -1586,7 +1586,7 @@ void RA3BezierProjectileUpdate::selfControlPoints(Coord3D p[4]) const
 	{
 		const Real top = m_flightPathStart.z > m_flightPathEnd.z ? m_flightPathStart.z : m_flightPathEnd.z;
 		Real flatten = 1.0f;
-		if (d->m_curveFlattenMinDist > 0.0f && Pathfinder::ra3Rules4Game() && !bezierOld())
+		if (d->m_curveFlattenMinDist > 0.0f && RA3Pathfinder::ra3Rules4Game() && !bezierOld())
 		{
 			const Real dx = m_flightPathEnd.x - m_flightPathStart.x;
 			const Real dy = m_flightPathEnd.y - m_flightPathStart.y;
@@ -1612,7 +1612,7 @@ Bool RA3BezierProjectileUpdate::bounceSelf()
 	obj->setPosition(&curPos);
 
 	if (d->m_groundBounceFX)
-		RA3FXList::doFXPos(d->m_groundBounceFX, &curPos);
+		SageFXList::doFXPos(d->m_groundBounceFX, &curPos);
 	if (d->m_groundBounceWeapon)
 		TheWeaponStore->createAndFireTempWeapon(d->m_groundBounceWeapon, obj, &curPos);
 
@@ -1645,7 +1645,7 @@ void RA3BezierProjectileUpdate::landSelf(Bool releaseNow)
 	if (d->m_groundHitWeapon)
 		TheWeaponStore->createAndFireTempWeapon(d->m_groundHitWeapon, obj, &pos);
 	if (d->m_groundHitFX)
-		RA3FXList::doFXPos(d->m_groundHitFX, &pos);
+		SageFXList::doFXPos(d->m_groundHitFX, &pos);
 	if (logSelfFlight())
 		fprintf(stderr, "[ra3ability] frame %u %s lands at %.1f %.1f\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), pos.x, pos.y);
 	if (d->m_dieOnImpact)
@@ -1759,7 +1759,7 @@ UpdateSleepTime RA3BezierProjectileUpdate::updateSelfFlight()
 		const Real moved = sqrtf(dx * dx + dy * dy);
 		if (moved > 0.01f)
 		{
-			if (d->m_adjustStraightOnly && Pathfinder::ra3Rules4Game() && !bezierOld())
+			if (d->m_adjustStraightOnly && RA3Pathfinder::ra3Rules4Game() && !bezierOld())
 			{
 				const Real sx = m_flightPathEnd.x - m_flightPathStart.x;
 				const Real sy = m_flightPathEnd.y - m_flightPathStart.y;

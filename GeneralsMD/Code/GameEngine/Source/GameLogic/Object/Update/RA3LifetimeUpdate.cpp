@@ -29,7 +29,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3LifetimeUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
@@ -85,7 +85,7 @@ RA3LifetimeUpdate::RA3LifetimeUpdate(Thing *thing, const ModuleData *moduleData)
 	else
 	{
 		const char *lifetimeTruncOld = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_TRUNC_OLD");
-		if (d->m_minFramesR4 != UINT_MAX && d->m_maxFramesR4 != UINT_MAX && Pathfinder::ra3Rules4Game() &&
+		if (d->m_minFramesR4 != UINT_MAX && d->m_maxFramesR4 != UINT_MAX && RA3Pathfinder::ra3Rules4Game() &&
 			!(lifetimeTruncOld != nullptr && lifetimeTruncOld[0] == '1'))
 			delay = calcSleepDelay(d->m_minFramesR4, d->m_maxFramesR4);
 		else
@@ -115,7 +115,7 @@ void RA3LifetimeUpdate::setLifetimeRange(UnsignedInt minFrames, UnsignedInt maxF
 {
 	const RA3LifetimeUpdateModuleData *d = getRA3LifetimeUpdateModuleData();
 	UnsignedInt delay = calcSleepDelay(minFrames, maxFrames);
-	const Bool countdownOn = Pathfinder::ra3Rules4Game() &&
+	const Bool countdownOn = RA3Pathfinder::ra3Rules4Game() &&
 		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1');
 	m_countdownRemaining = countdownOn ? d->m_countdownPlays : 0;
 	m_nextCountdownFrame = 0;
@@ -210,7 +210,7 @@ UpdateSleepTime RA3LifetimeUpdate::update()
 		}
 	}
 
-	if (!ld->m_ignoreProjectileState && Pathfinder::ra3Rules4Game() &&
+	if (!ld->m_ignoreProjectileState && RA3Pathfinder::ra3Rules4Game() &&
 		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 	{
 		if (const RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(getObject()))
@@ -219,7 +219,7 @@ UpdateSleepTime RA3LifetimeUpdate::update()
 	}
 
 	DeathType ra3Death = ld->m_deathType;
-	if (ld->m_deathNone && Pathfinder::ra3Rules4Game())
+	if (ld->m_deathNone && RA3Pathfinder::ra3Rules4Game())
 	{
 		const char *noneOld = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_NONE_OLD");
 		if (!(noneOld != nullptr && noneOld[0] == '1'))

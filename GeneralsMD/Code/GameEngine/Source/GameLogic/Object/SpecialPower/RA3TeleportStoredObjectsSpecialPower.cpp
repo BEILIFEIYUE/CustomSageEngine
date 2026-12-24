@@ -25,8 +25,8 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Object.h"
@@ -43,7 +43,7 @@ void parseTpFilter(INI *ini, void *, void *store, const void *)
 
 Bool ra3TpChronoSwitch(const char *v)
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 } // namespace
 
@@ -57,7 +57,7 @@ void RA3TeleportStoredObjectsSpecialPowerModuleData::buildFieldParse(MultiIniFie
 		{ "Filter", parseTpFilter, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_filter) },
 		{ "OCL", RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_ocl) },
 		{ "RA3TeleportOCL", INI::parseAsciiString, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_teleportOCL) },
-		{ "RA3InitiateFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_initiateFX) },
+		{ "RA3InitiateFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_initiateFX) },
 		{ "RA3RiftTeleport", INI::parseBool, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_riftTeleport) },
 		{ "SwapDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_swapDelay) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -116,7 +116,7 @@ void RA3TeleportStoredObjectsSpecialPower::doSpecialPowerAtObject( Object *obj, 
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
 	if (ra3TpChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_initiateFX)
-		RA3FXList::doFXPos(d->m_initiateFX, obj->getPosition());
+		SageFXList::doFXPos(d->m_initiateFX, obj->getPosition());
 	RA3TeleportStoredObjectsUpdate *chrono = linkedUpdate();
 	if (RA3StoreObjectsSpecialPower::ra3TimeOn() && chrono && chrono->ra3HasTeleportData())
 	{
@@ -138,7 +138,7 @@ void RA3TeleportStoredObjectsSpecialPower::doSpecialPowerAtLocation( const Coord
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);
 	if (ra3TpChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_initiateFX)
-		RA3FXList::doFXPos(d->m_initiateFX, loc);
+		SageFXList::doFXPos(d->m_initiateFX, loc);
 	RA3TeleportStoredObjectsUpdate *chrono = linkedUpdate();
 	if (RA3StoreObjectsSpecialPower::ra3TimeOn() && chrono && chrono->ra3HasTeleportData())
 	{

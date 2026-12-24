@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"
 
+#include "GameClient/RA3InGameUI.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/Module/RA3MoneyGainAttachUpdate.h"
 #include "Common/Money.h"
@@ -87,7 +88,7 @@ void RA3MoneyGainAttachUpdate::onParentDiedPayout( Object *parent )
 		{
 			obj->getControllingPlayer()->getMoney()->deposit(amount);
 			if (TheInGameUI)
-				TheInGameUI->addRA3CashFloatingText(parent, (Int)amount, obj->getControllingPlayer());
+				RA3InGameUI::addCashFloatingText(parent, (Int)amount, obj->getControllingPlayer());
 		}
 	}
 }

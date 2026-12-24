@@ -37,7 +37,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
@@ -45,7 +45,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include <algorithm>
@@ -90,7 +90,7 @@ RA3GateOpenAndCloseBehavior::~RA3GateOpenAndCloseBehavior() {}
 static Bool ra3GateClosedGeomOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_GATE_CLOSED_GEOM_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
 void RA3GateOpenAndCloseBehavior::onObjectCreated()

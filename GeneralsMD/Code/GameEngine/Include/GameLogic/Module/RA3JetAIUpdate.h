@@ -95,6 +95,10 @@ public:
 	virtual void aiDoCommand(const AICommandParms *parms) override;
 	virtual Bool chooseLocomotorSet(LocomotorSetType wst) override;
 	virtual void setLocomotorGoalNone() override;
+	// a goal ends the hover
+	virtual void setLocomotorGoalPositionOnPath() override { ra3SetHover( FALSE, nullptr ); RA3AIUpdateInterface::setLocomotorGoalPositionOnPath(); }
+	virtual void setLocomotorGoalPositionExplicit( const Coord3D &newPos ) override { ra3SetHover( FALSE, nullptr ); RA3AIUpdateInterface::setLocomotorGoalPositionExplicit( newPos ); }
+	virtual void setLocomotorGoalOrientation( Real angle ) override { ra3SetHover( FALSE, nullptr ); RA3AIUpdateInterface::setLocomotorGoalOrientation( angle ); }
 	virtual Bool isIdle() const override;
 	virtual Bool isTaxiingToParking() const override;
 	virtual Bool isReloading() const;

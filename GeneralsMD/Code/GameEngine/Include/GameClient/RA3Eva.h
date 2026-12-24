@@ -1,0 +1,114 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: RA3Eva.h
+// Desc: Red Alert 3's announcer: its EvaEvents by name, what the local player sees and can build
+
+#pragma once
+
+#include <map>
+#include <set>
+#include "GameClient/Eva.h"
+
+//--------------------------------------------------------------------------------- RA3EvaCheckInfo
+class RA3EvaCheckInfo : public EvaCheckInfo
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3EvaCheckInfo, "RA3EvaCheckInfo")
+
+public:
+	AsciiString									m_ra3Name;
+	UnsignedInt									m_framesToWait = 0;		///< TimeToWaitBeforePlaying: not before so long after it was asked for
+	UnsignedInt									m_framesQuiet = 0;		///< QuietTime: nothing else plays for so long after it
+	std::vector<AsciiString>		m_ra3Blocks;			///< OtherEvaEventToBlock: these, waiting, are dropped when it plays
+};
+EMPTY_DTOR(RA3EvaCheckInfo)
+
+//------------------------------------------------------------------------------------------ RA3Eva
+class RA3Eva : public Eva
+{
+	public:
+		RA3Eva();
+		virtual ~RA3Eva() override;
+
+		static RA3Eva *get();			///< TheEva; nullptr: Generals'
+
+		virtual void reset() override;
+
+		/// OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement (EvaEvent) defined from its data; nullptr when there
+		/// is one of that name already
+		RA3EvaCheckInfo *newRA3Event(const AsciiString &name);
+		/// ... the announcement Red Alert 3 makes for one of the engine's messages (MiscEvaEvents: LowPower...)
+		void setRA3Event(EvaMessage message, const AsciiString &name) { if (message >= EVA_FIRST && message < EVA_COUNT) m_ra3ForMessage[message] = name; }
+		/// ... asks for one, to the local player: it plays when it is its turn (the highest priority waiting, once
+		/// nothing else is being said), unless it waited too long (ExpirationTime); asked for again while it waits or
+		/// sooner than TimeBetweenEvents after it played, it is not asked for twice
+		void playRA3(const AsciiString &name);
+		Bool hasRA3Event(const AsciiString &name) const { return m_ra3Events.find(name) != m_ra3Events.end(); }
+		RA3EvaCheckInfo *findRA3Event(const AsciiString &name) { std::map<AsciiString, RA3EvaCheckInfo *>::iterator it = m_ra3Events.find(name); return it != m_ra3Events.end() ? it->second : nullptr; }
+		/// (R6.9 (1)) ... the announcement Red Alert 3 makes for its other events, by their MiscEvaEvents names
+		/// ("EnemyDefeated", "LocalPlayerVictorious"...); and asks for it
+		void setRA3Misc(const AsciiString &event, const AsciiString &name) { m_ra3Misc[event] = name; }
+		void playRA3Misc(const char *event)
+		{
+			std::map<AsciiString, AsciiString>::const_iterator it = m_ra3Misc.find(AsciiString(event));
+			if (it != m_ra3Misc.end())
+				playRA3(it->second);
+		}
+		/// (R6.9 (3)) ... an object's own (its EvaEventArray, ThingTemplate::getRA3Eva) of a type, to the local player
+		/// when he is `owner` (nullptr: whoever)
+		void playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner);
+		/// OpenCNC (GGC_RA3_UPGRADE_UI_EVA_BAR_OLD: 0x007898A0 / 0x006F49F0 / 0x00799250, E1 + E2) an upgrade's start / hold / cancel EVA
+		void playRA3Upgrade(const class RA3UpgradeTemplate *upgrade, const char *type, const Player *owner);
+		/// ... by what the local player is to the object's owner: himself, an ally, an enemy (a type each; nullptr: none)
+		void playRA3About(const Object *obj, const char *ownerType, const char *allyType, const char *enemyType);
+		void markRA3Sighted(ObjectID id) { m_ra3Sighted.insert(id); }
+
+	protected:
+		virtual void playMessage(EvaMessage messageToTest, UnsignedInt currentFrame) override;
+		virtual void processPlayingMessages(UnsignedInt currentFrame) override;
+		/// OpenCNC (Red Alert 3, R6.10 (3)): twice a second, the objects' announcements for what the local player sees and
+		/// can build: an enemy object seen for the first time (enemyObjectSighted), an enemy stealth unit he now sees
+		/// detected (detectedEnemy), something he can build now that he could not at the last look
+		/// (availableForProduction). Nothing about what he sees and can build at the first look.
+		virtual void updateLooks(UnsignedInt currentFrame) override;
+
+		// OpenCNC (Red Alert 3, R6.8 (2)): Red Alert 3's announcements by name, the one Red Alert 3 has for each of the
+		// engine's messages (in Red Alert 3 mode only these play), and when something may play again after a quiet one
+		std::map<AsciiString, RA3EvaCheckInfo *> m_ra3Events;
+		AsciiString m_ra3ForMessage[EVA_COUNT];
+		std::map<AsciiString, AsciiString> m_ra3Misc;
+		UnsignedInt m_quietUntil;
+		// OpenCNC (Red Alert 3, R6.10 (3)): what the local player has been told he sees and can build: the enemy objects he
+		// has seen, the enemy stealth units he sees detected now, what he could build at the last look (and the
+		// templates with an availableForProduction announcement), and when that look was and for whom
+		std::set<ObjectID> m_ra3Sighted;
+		std::set<ObjectID> m_ra3Detected;
+		std::set<const ThingTemplate *> m_ra3Available;
+		std::set<AsciiString> m_ra3AvailablePowers;
+		std::vector<const ThingTemplate *> m_ra3AvailableEva;
+		Bool m_ra3AvailableEvaKnown;
+		UnsignedInt m_ra3LastLook;
+		const Player *m_ra3LookedFor;
+		Coord3D m_ra3FirstDamagePos;
+		UnsignedInt m_ra3FirstDamageFrame;
+		Bool m_ra3HasFirstDamage;
+};
+
+/// OpenCNC (Red Alert 3, R6.8 (2)): the scenarios' "expect eva" -- an announcement asked for (played FALSE: it waits for
+/// its turn now; or there is no such announcement) and played
+extern void (*TheRA3EvaObserver)(const AsciiString &name, Bool played);

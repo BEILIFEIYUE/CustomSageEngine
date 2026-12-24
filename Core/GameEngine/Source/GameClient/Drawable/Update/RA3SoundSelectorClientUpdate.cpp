@@ -25,6 +25,7 @@
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -131,7 +132,7 @@ Bool objectHasSelectorUpgrade(const Object *obj, const AsciiString &upName)
 	if (RA3ObjectExtension::hasUpgrade(obj, ut))
 		return TRUE;
 	const Player *p = obj->getControllingPlayer();
-	return p && p->hasRA3UpgradeComplete(ut) ? TRUE : FALSE;
+	return p && RA3Player::of(p)->hasRA3UpgradeComplete(ut) ? TRUE : FALSE;
 }
 
 Bool overrideMatchesObject(const Object *obj, const ModelConditionFlags &now,

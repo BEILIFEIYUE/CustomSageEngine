@@ -27,7 +27,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/AIPathfind.h"	// (S-E2a: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Pathfinder.h"	// (S-E2a: RA3Pathfinder::ra3Rules4Game)
 #include "GameLogic/RA3Mover.h"	// (S-E1: RA3Mover::wingsOn)
 #include "GameLogic/SageFsm.h"	// (F10 third: ra3NativeAircraft)
 #include "GameLogic/Module/BodyModule.h"
@@ -99,7 +99,7 @@ RA3SlaveWatcher *RA3SlaveWatcher::of(const Object *obj)
 static Bool ra3SlaveWatcherOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_WATCHER_RA3_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static void ra3SyncSlaveUpgrades( const Object *master, Object *slave )

@@ -377,8 +377,8 @@ const char *slotState(const GameSlot *slot)
 	default:
 		break;
 	}
-	if (slot->getRA3AILevel() >= 0)
-		return RA3AI::difficultyName(slot->getRA3AILevel());
+	if (slot->getAILevel() >= 0)
+		return RA3AI::difficultyName(slot->getAILevel());
 	return slot->getState() == SLOT_EASY_AI ? "easy" : slot->getState() == SLOT_MED_AI ? "medium" : "hard";
 }
 
@@ -632,7 +632,7 @@ bool RA3Lan::setup(Setup &out)
 		Slot s;
 		s.state = slotState(slot);
 		s.name = utf8(slot->getName());
-		s.personality = slot->isAI() ? slot->getRA3AIPersonality().str() : "";
+		s.personality = slot->isAI() ? slot->getAIPersonality().str() : "";
 		s.faction = slot->getPlayerTemplate();
 		s.color = slot->getColor();
 		s.team = slot->getTeamNumber();
@@ -737,7 +737,7 @@ bool RA3Lan::setSlot(int index, const char *state, const char *personality, Asci
 		slot->setState(to);
 	if (level >= 0)
 	{
-		slot->setRA3AI(level, AsciiString(personality ? personality : ""));
+		slot->setAIProfile(level, AsciiString(personality ? personality : ""));
 		AsciiString key;
 		key.format("GUI:%sAI", RA3AI::difficultyName(level));
 		Bool exists = FALSE;
@@ -746,7 +746,7 @@ bool RA3Lan::setSlot(int index, const char *state, const char *personality, Asci
 			slot->setName(name);
 	}
 	else
-		slot->setRA3AI(-1, AsciiString::TheEmptyString);
+		slot->setAIProfile(-1, AsciiString::TheEmptyString);
 	sendSetup(game);
 	return true;
 }

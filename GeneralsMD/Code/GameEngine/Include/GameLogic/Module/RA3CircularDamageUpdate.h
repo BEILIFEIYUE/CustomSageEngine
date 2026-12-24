@@ -24,7 +24,7 @@
 
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -38,7 +38,7 @@ public:
 	UnsignedInt m_fxTimeout = 0;
 	Bool m_onlyOnWater = FALSE;
 	const WeaponTemplate *m_sweepWeapon = nullptr;
-	const RA3FXList *m_sweepFX = nullptr;
+	const SageFXList *m_sweepFX = nullptr;
 	WeaponObjectFilter m_filter;
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;

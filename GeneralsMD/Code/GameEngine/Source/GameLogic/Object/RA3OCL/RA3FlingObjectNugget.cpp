@@ -32,7 +32,7 @@
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageObjectImport.h"
 #include "Common/ThingFactory.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
@@ -49,7 +49,7 @@ namespace
 Bool ra3FlingPrimaryOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_FLING_PRIMARY_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 } // namespace
 

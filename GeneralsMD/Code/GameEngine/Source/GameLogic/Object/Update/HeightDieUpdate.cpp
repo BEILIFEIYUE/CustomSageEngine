@@ -35,6 +35,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -150,15 +151,8 @@ UpdateSleepTime HeightDieUpdate::update()
 
 		}
 
-		// get the terrain height (OpenCNC Phase 1B-3, 7AAAE0, E1 + E2: over water use water surface z unless GGC_RA3_HEIGHTDIE_WATER_OLD=1)
-		Real terrainHeightAtPos = TheTerrainLogic->getGroundHeight( pos->x, pos->y );
-		const char *hdWaterOld = GGC_LOGIC_ENV("GGC_RA3_HEIGHTDIE_WATER_OLD");
-		if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(hdWaterOld != nullptr && hdWaterOld[0] == '1'))
-		{
-			Real waterZ = 0.0f;
-			if (TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ ))
-				terrainHeightAtPos = waterZ;
-		}
+		// get the terrain height
+		Real terrainHeightAtPos = GameLogicExtension::current().getSurfaceToDieAt( *pos, TheTerrainLogic->getGroundHeight( pos->x, pos->y ) );
 
 		// if including structures, check for bridges
 		if (modData->m_targetHeightIncludesStructures)

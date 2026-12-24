@@ -89,7 +89,7 @@ struct HouseColorScope
 };
 
 /// plays a Red Alert 3 FXList (asset instance id) at a place: its particle systems, sounds and view
-/// shakes (the engine's RA3FXList nugget, through TheRA3FXListPlayer)
+/// shakes (the engine's SageFXList nugget, through TheRA3FXListPlayer)
 void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth = 0, const float *target = nullptr,
                 const Object *primary = nullptr, const Object *secondaryObj = nullptr);
 

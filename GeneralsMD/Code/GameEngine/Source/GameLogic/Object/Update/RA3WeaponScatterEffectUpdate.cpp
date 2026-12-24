@@ -27,7 +27,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
@@ -74,7 +74,7 @@ Bool ra3NodeSees(Object *node, Object *o)
 
 Bool ra3ScatterLineOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_LINE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -196,7 +196,7 @@ RA3WeaponScatterEffectUpdate *RA3WeaponScatterEffectUpdate::of( const Object *ob
 Bool RA3WeaponScatterEffectUpdate::ra3PickOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCATTER_PICK_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 void RA3WeaponScatterEffectUpdate::activateBeamTo(Object *target, const Coord3D &fallbackPos)

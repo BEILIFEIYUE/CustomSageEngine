@@ -44,7 +44,7 @@
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3LogicCommand.h"
 #include "GameLogic/RA3LogicCommandSet.h"
-#include "GameLogic/AIPathfind.h"	// OpenCNC (E260 12-14, HEALTHBAR_SCALE) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"	// OpenCNC (E260 12-14, HEALTHBAR_SCALE) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/GarrisonContain.h"
@@ -871,7 +871,7 @@ float clamp01(float v)
 static bool uiPlaceQueueR3On()
 {
 	const char *v = getenv("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 
 /// how far the item of a queue type of an object is (5282A0 -> 717A60 -> 70F350: the queue's current item, else the one put
@@ -881,19 +881,19 @@ static bool uiPlaceQueueR3On()
 bool upgradeUiEvaBarOn()
 {
 	const char *v = getenv("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 
 bool unpackProgressBarOn()
 {
 	const char *v = getenv("GGC_RA3_UNPACK_PROGRESS_BAR_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 
 bool eggQueueUiOn()
 {
 	const char *v = getenv("GGC_RA3_EGG_QUEUE_UI_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 
 float queueProgress(const Object *o, int queue, size_t types, bool hasUpgradeQueue, int firstQueue)
@@ -1182,7 +1182,7 @@ bool RA3UIData::panelAmmo(const Object *o, int &clip, int &left)
 bool RA3UIData::overlayPipsTypeIconOn()
 {
 	const char *v = getenv("GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 bool RA3UIData::unitTypeIconOf(const Object *o, const Sage::Asset *&outImage, float &outOffX, float &outOffY)
@@ -1212,7 +1212,7 @@ bool RA3UIData::containPipsOf(const Object *o, bool &outIsGarrison, std::vector<
 	if ((!ra3Oc && !zhOc) || (ra3Oc && !ra3Oc->showsPips()))
 		return false;
 	const char *pipsOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
-	const bool pipsParityOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const bool pipsParityOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(pipsOld != nullptr && pipsOld[0] == '1');
 	if (pipsParityOn && (RA3OpenContain::isEngineerContain(contain) || RA3OpenContain::isInfiltratorContain(contain)))
 		return false;
@@ -1428,7 +1428,7 @@ int RA3UIData::healthBarLength(const Object *o)
 static bool healthBarScaleOn()
 {
 	static const bool old = getenv("GGC_RA3_HEALTHBAR_SCALE_OLD") && getenv("GGC_RA3_HEALTHBAR_SCALE_OLD")[0] == '1';
-	return !old && Pathfinder::ra3Rules4Game();
+	return !old && RA3Pathfinder::ra3Rules4Game();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1468,7 +1468,7 @@ bool RA3UIData::hoverOutlined(const Object *o)
 	// OpenCNC (rules 4, E273 12-18, HOVER_ENEMY: R52-52 = R52C-24, test29-1-p40 E3) any selectable object under the mouse gets a hover
 	// outline (white, or red when attackable); GGC_RA3_HOVER_ENEMY_OLD=1: local and neutral only, as before
 	static const bool hoverEnemyOld = getenv("GGC_RA3_HOVER_ENEMY_OLD") && getenv("GGC_RA3_HOVER_ENEMY_OLD")[0] == '1';
-	if (!hoverEnemyOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	if (!hoverEnemyOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 		return true;
 	static const bool old = getenv("GGC_RA3_OUTLINE_NEUTRAL_OLD") && getenv("GGC_RA3_OUTLINE_NEUTRAL_OLD")[0] == '1';
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
@@ -1491,7 +1491,7 @@ bool RA3UIData::selectionFlash(const Drawable *d, float out[3])
 	const Real p[3] = {peak.red * f - f * 0.5f, peak.green * f - f * 0.5f, peak.blue * f - f * 0.5f};
 	const Real peakRgb[3] = {peak.red, peak.green, peak.blue};
 	const Real v[3] = {c->X, c->Y, c->Z};
-	const bool linearMult = !multOld && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+	const bool linearMult = !multOld && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 	bool any = false;
 	for (int k = 0; k < 3; ++k)
 	{

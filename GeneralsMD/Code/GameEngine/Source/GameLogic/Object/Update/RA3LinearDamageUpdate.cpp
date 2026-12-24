@@ -23,11 +23,11 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -81,7 +81,7 @@ Real rauBlockerRayDist(const Coord3D &origin, const Coord3D &dir, Real maxLen, R
 Bool ra3WaterSweepShoreStopOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
-	return (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
 }
 
@@ -106,7 +106,7 @@ void RA3LinearDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Speed", INI::parseVelocityReal, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_speed) },
 		{ "FollowTerrain", INI::parseBool, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_followTerrain) },
 		{ "SweepWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_sweepWeapon) },
-		{ "SweepFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_sweepFX) },
+		{ "SweepFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_sweepFX) },
 		{ "Filter", parseLinFilter, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_filter) },
 		{ "BlockingFilter", parseLinFilter, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_blockingFilter) },
 		{ "SweepLocomotorNoWater", INI::parseBool, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_locomotorNoWater) },
@@ -186,10 +186,10 @@ void RA3LinearDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 	const Bool rauLin = rauLinearFilterOn();
 	Real rangeMult = 1.0f;
 	if (rauLin)
-		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
 		{
 			Real fold = 1.0f;
-			if (pool->fold(RA3AttributeModifierPool::RANGE, fold) && fold > 0.01f)
+			if (pool->fold(SageAttributeModifierPool::RANGE, fold) && fold > 0.01f)
 				rangeMult = fold;
 		}
 	const Real effLength = d->m_length * rangeMult;
@@ -269,10 +269,10 @@ void RA3LinearDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 			Matrix3D mtx(1);
 			mtx.Rotate_Z(DETMATH_atan2f(m_dir.y, m_dir.x));
 			mtx.Set_Translation(Vector3(m_origin.x, m_origin.y, m_origin.z));
-			RA3FXList::doFXPos(d->m_sweepFX, &m_origin, &mtx);
+			SageFXList::doFXPos(d->m_sweepFX, &m_origin, &mtx);
 		}
 		else
-			RA3FXList::doFXPos(d->m_sweepFX, &m_origin);
+			SageFXList::doFXPos(d->m_sweepFX, &m_origin);
 	}
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
@@ -297,7 +297,7 @@ void RA3LinearDamageUpdate::playFront(Real reach) const
 	Matrix3D mtx(1);
 	mtx.Rotate_Z(DETMATH_atan2f(m_dir.y, m_dir.x));
 	mtx.Set_Translation(Vector3(at.x, at.y, at.z));
-	RA3FXList::doFXPos(d->m_sweepFX, &at, &mtx);
+	SageFXList::doFXPos(d->m_sweepFX, &at, &mtx);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -331,10 +331,10 @@ UpdateSleepTime RA3LinearDamageUpdate::update()
 	const Bool shoreBlock = ra3WaterSweepShoreStopOn();
 	Real rangeMult = 1.0f;
 	if (rauLin)
-		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
 		{
 			Real fold = 1.0f;
-			if (pool->fold(RA3AttributeModifierPool::RANGE, fold) && fold > 0.01f)
+			if (pool->fold(SageAttributeModifierPool::RANGE, fold) && fold > 0.01f)
 				rangeMult = fold;
 		}
 	const Real effLength = d->m_length * rangeMult;

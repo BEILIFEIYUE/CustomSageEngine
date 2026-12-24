@@ -23,7 +23,7 @@
 #include "GameLogic/RA3PushGame.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Push.h"
@@ -208,7 +208,7 @@ Int react( Object *obj, Object *other, Int r )
 /// 690680's two `id != a8`, headon.c 4056; round 19 A correction 1, E1); its fallback AI+0x184 is not mapped
 Bool pointFree( const Object *obj, const Coord3D &p, Bool skipIgnored = FALSE )
 {
-	Pathfinder *pf = TheAI->pathfinder();
+	RA3Pathfinder *pf = RA3Pathfinder::get();
 	const RA3PushState &st = RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3PushState();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Int radius = 0;
@@ -237,7 +237,7 @@ Bool pointFree( const Object *obj, const Coord3D &p, Bool skipIgnored = FALSE )
 			if (u != INVALID_ID && u != obj->getID() && !(skipIgnored && st.ignoring( (unsigned int)u, now )) &&
 				!(st.queryExcept != 0 && (unsigned int)u == st.queryExcept))
 			{
-				if (Pathfinder::ra3Rules4Game() &&
+				if (RA3Pathfinder::ra3Rules4Game() &&
 					!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_PATH_OLD") ) &&
 					!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") ))
 					if (const Object *uo = TheGameLogic->findObjectByID( u ))
@@ -387,7 +387,7 @@ Path *detourPath( Object *obj, const Object *other, const Coord3D &to )
 				after = n->getNext();
 			}
 		}
-		Path *way = newInstance(Path);
+		Path *way = Path::create();
 		way->markOptimized();	// (first: appendNode links each node as the path to follow, Path::computePointOnPath)
 		Coord3D p = to;
 		p.z = TheTerrainLogic->getGroundHeight( p.x, p.y );
@@ -412,11 +412,11 @@ Path *detourPath( Object *obj, const Object *other, const Coord3D &to )
 struct PrePos { UnsignedInt frame; Real x, y; };
 std::map<ObjectID, PrePos> s_prePos;
 
-/// (IDA round 28 A section 6, e4_r28) rules 4 (Pathfinder::ra3E1R4) for a unit on Red Alert 3's 20-unit cells (ra3Grid20On)
+/// (IDA round 28 A section 6, e4_r28) rules 4 (RA3Pathfinder::ra3E1R4) for a unit on Red Alert 3's 20-unit cells (ra3Grid20On)
 Bool onGrid20R4( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAI();
-	return ai != nullptr && Pathfinder::ra3E1R4( obj ) && TheAI->pathfinder()->ra3Grid20On( obj, ai->getLocomotorSetValidSurfaces() );
+	return ai != nullptr && RA3Pathfinder::ra3E1R4( obj ) && RA3Pathfinder::get()->ra3Grid20On( obj, ai->getLocomotorSetValidSurfaces() );
 }
 
 /// (IDA round 28 A 6.1) 76F200 as round 28 reads it (repath76F) under onGrid20R4; GGC_RA3_DETOUR76F_OLD=1: repath's
@@ -453,7 +453,7 @@ void addAvoid( Object *obj, RA3PushState &st, const Object *other, UnsignedInt n
 
 /// (IDA round 28 A 6.4; E1: 7D9F10 7DA19C-7DA1DF) a pause's early end: the point a footprint ahead (6EF670: aheadPoint) where
 /// it may stand: no other unit on our cells there (pointFree), as before. 7D9F10 asks 69D240 (with 1, the avoid records'
-/// units left out); our stand-in of it (Pathfinder::ra3CanStandAt) lacks 690680's rule for a moving unit coming there
+/// units left out); our stand-in of it (RA3Pathfinder::ra3CanStandAt) lacks 690680's rule for a moving unit coming there
 /// (its arrival time: not exported, asked in round 29) and so ends a pause where the original's goes on (t12_merge 34 in
 /// the p / o sets: A crawls on where test12's A stops ~14 frames; the user's decision of 11-12). OFF until 690680 is read:
 /// GGC_RA3_PAUSE_EARLYEND=1 (a diagnosis switch, PENDING 690680'S EXPORT) takes ra3CanStandAt under onGrid20R4
@@ -465,22 +465,22 @@ Bool aheadFree( Object *obj )
 {
 	const Bool on = !envOn( GGC_LOGIC_ENV("GGC_RA3_PAUSE_EARLYEND_OLD") ) || envOn( GGC_LOGIC_ENV("GGC_RA3_PAUSE_EARLYEND") );
 	if (on && onGrid20R4( obj ))
-		return TheAI->pathfinder()->ra3CanStandAt( obj, aheadPoint( obj ), TRUE );
+		return RA3Pathfinder::get()->ra3CanStandAt( obj, aheadPoint( obj ), TRUE );
 	return pointFree( obj, aheadPoint( obj ), TRUE );
 }
 
 /** (IDA round 28 A 6.1; E1: 76F200, r27 gp27.c 12383-12550; e4_r28) after the latch (AI+0x1A9: gaveUp) and the 15-frame
 	throttle (AI+416: lastRepathFrame), both repath's as before: no path -> 2 (no status 201, the throttle not written);
 	along its path from the cursor (691A70: the mover's sampleAhead) at 40, 60, 80 ... the first point it may stand on
-	(69D240 with 0: Pathfinder::ra3CanStandAt), or past the path's end its end, not tested; no node -> 1. Then the way round
-	to that point (6B4E90 type 10, 69E810, 6B0AE0: Pathfinder::ra3Detour76F, its search a STAND-IN): found -> the avoid
+	(69D240 with 0: RA3Pathfinder::ra3CanStandAt), or past the path's end its end, not tested; no node -> 1. Then the way round
+	to that point (6B4E90 type 10, 69E810, 6B0AE0: RA3Pathfinder::ra3Detour76F, its search a STAND-IN): found -> the avoid
 	record (76F100: addAvoid), the path handed over (its curve made anew, 6AD3A0, and the scan, 70CD00: ra3SetDetourPath),
 	the blocked count and mark cleared, the throttle written, 4; none -> status 201 (its path made again), the throttle
 	written, 2 (no stalled-on ignore: that stand-in for test12 H is not the original's, round 20 A 20.1.3; r28 A 6.8).
 	3 (the frame's budget refusing the search) never */
 Int repath76F( Object *obj, Object *other, AIUpdateInterface *ai, RA3PushState &st, UnsignedInt now )
 {
-	Pathfinder *pf = TheAI->pathfinder();
+	RA3Pathfinder *pf = RA3Pathfinder::get();
 	if (ai->getPath() == nullptr)
 	{
 		st.obstacle = 0;
@@ -610,7 +610,7 @@ Int repath( Object *obj, Object *other )
 		// (the push package P-C; t20p1_decode_p3 6-4, E3: after a pause the contacts go on as before, no ignore) rules 4: off
 		// unless GGC_RA3_STALL_IGNORE_OLD=1; GGC_RA3_STALL_IGNORE_OFF=1 still turns it off (rules 3: as before)
 		const Bool stallOff = (GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OFF") && GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OFF")[0] == '1')
-			|| (Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OLD") ));
+			|| (RA3Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OLD") ));
 		if (!stallOff)
 			st.stalledOn = (unsigned int)other->getID();
 		return 2;
@@ -703,10 +703,10 @@ void follow( Object *obj, Object *other, Int cls )
 /// Pathfinder::updatePos lays it); the distance test holds then already (not done)
 Bool onGoalOf( const Object *x, const Object *y )
 {
-	// (e9_stand; IDA round 30 B 30.3.3, E1 + E2) rules 4: 694AA0 on Red Alert 3's cells (Pathfinder::ra3OnGoalOf: x's position
+	// (e9_stand; IDA round 30 B 30.3.3, E1 + E2) rules 4: 694AA0 on Red Alert 3's cells (RA3Pathfinder::ra3OnGoalOf: x's position
 	// claim, the distance gate, its footprint, y's goal claim by x's layer). GGC_RA3_CANSTAND_OLD=1: as below, as before
-	if (!Pathfinder::ra3CanStandOld() && Pathfinder::ra3E1R4( x ))
-		return TheAI->pathfinder()->ra3OnGoalOf( x, y );
+	if (!RA3Pathfinder::ra3CanStandOld() && RA3Pathfinder::ra3E1R4( x ))
+		return RA3Pathfinder::get()->ra3OnGoalOf( x, y );
 	const AIUpdateInterface *ax = x->getAI(), *ay = y->getAI();
 	if (ax == nullptr || ay == nullptr)
 		return FALSE;
@@ -825,12 +825,12 @@ Real arrivalSpeed( const Object *obj )
 /// (the push package P-C, POSCLAIM; the coordinator 11-18) rules 4 unless GGC_RA3_POSCLAIM_OLD=1
 Bool posClaimOn()
 {
-	return Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_POSCLAIM_OLD") );
+	return RA3Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_POSCLAIM_OLD") );
 }
 /// (the push package P-C, CLAIM_OBST; R34-42) rules 4 unless GGC_RA3_CLAIM_OBST_OLD=1
 Bool claimObstOn()
 {
-	return Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_CLAIM_OBST_OLD") );
+	return RA3Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_CLAIM_OBST_OLD") );
 }
 /// (the push package P-C, POSCLAIM; r32 B R32-12 1, E1 w27.c + E2; t20p1_decode 2-2: 732 / 732 steps false, E3) 6EFAC0: a
 /// locomotor (AI+0x21C), AI+0x224 1 or 4 (ours: the path's goal, not while a path is asked for), a path with nodes, a cursor
@@ -954,7 +954,7 @@ Int classify( const Object *obj, const Object *other )
 	// 0; 716850 (rushPass76) -> 0; other with an AI that cannot go on the ground (6EFC10) or whose AI is dead (AI+1086) ->
 	// 0; my locomotor backing up (+64 0x80: RA3_LOCO_BACKWARDS) -> 0, no locomotor going on. GGC_RA3_CLASSIFY76C_OLD=1:
 	// as before (our cells of 10, 716850 not, the dead AI alone, no locomotor -> 0)
-	const Bool c76 = !envOn( GGC_LOGIC_ENV("GGC_RA3_CLASSIFY76C_OLD") ) && Pathfinder::ra3E1R4( obj );
+	const Bool c76 = !envOn( GGC_LOGIC_ENV("GGC_RA3_CLASSIFY76C_OLD") ) && RA3Pathfinder::ra3E1R4( obj );
 	const Coord3D *pos = obj->getPosition();
 	const Coord3D *goal = ai->getGoalPosition();
 	if (c76)
@@ -1033,7 +1033,7 @@ Int classify( const Object *obj, const Object *other )
 ///   LOCOMOTORSURFACE_AIR (e.g. Jet Tengu / Chopper VX / Sky-Wing in air mode), skipping all ground push/crush/detour.
 Bool airborneTransformCollideNew()
 {
-	return Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") );
+	return RA3Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") );
 }
 
 Bool isAirLocomotorOrAircraft( const Object *u )
@@ -1079,7 +1079,7 @@ Bool onCollide( Object *obj, Object *other )
 			(double)obj->getGeometryInfo().getMajorRadius(), (double)other->getGeometryInfo().getMajorRadius());
 	}
 	// 7B78D0
-	if (Pathfinder::ra3Rules4Game() &&
+	if (RA3Pathfinder::ra3Rules4Game() &&
 		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_PATH_OLD") ) &&
 		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") ))
 	{
@@ -1269,7 +1269,7 @@ Bool onCollide( Object *obj, Object *other )
 	two frames from where it stood at the frame's start; a pair meets when the swept shapes overlap.) Ours, at the
 	collision pass (after the step; the step v = where it is less where its AI update began, s_prePos): each shape at
 	p + t v for t in [-1, 1] (9 samples each, every pair of samples), a still unit's BOX by its facing; both still: no.
-	STAND-IN (the original's narrow phase, 9980E0's A vt+32, not read). Only two units under rules 4 (Pathfinder::ra3E1R4)
+	STAND-IN (the original's narrow phase, 9980E0's A vt+32, not read). Only two units under rules 4 (RA3Pathfinder::ra3E1R4)
 	with the push (active) and an AI and physics, on the ground, neither IMMOBILE nor NO_COLLIDE nor aircraft: then
 	PartitionContactList::processContactList gives a pair whose shapes do not meet to their physics' onCollide (the push's
 	response: nothing of Generals' bounce, no other collide module). GGC_RA3_CONTACT_BOUND_OLD=1: the shapes alone, as
@@ -1279,7 +1279,7 @@ Bool contactBound( Object *a, Object *b )
 	if (a == nullptr || b == nullptr || a == b)
 		return FALSE;
 	const Bool old = envOn( GGC_LOGIC_ENV("GGC_RA3_CONTACT_BOUND_OLD") );
-	if (old || !active( a ) || !active( b ) || !Pathfinder::ra3E1R4( a ) || !Pathfinder::ra3E1R4( b ))
+	if (old || !active( a ) || !active( b ) || !RA3Pathfinder::ra3E1R4( a ) || !RA3Pathfinder::ra3E1R4( b ))
 		return FALSE;
 	if (a->getAI() == nullptr || b->getAI() == nullptr || a->getPhysics() == nullptr || b->getPhysics() == nullptr)
 		return FALSE;
@@ -1306,7 +1306,7 @@ Bool contactBound( Object *a, Object *b )
 		if (zaMax < zbMin || zbMax < zaMin)
 			return FALSE;
 	}
-	if (Pathfinder::ra3Rules4Game() &&
+	if (RA3Pathfinder::ra3Rules4Game() &&
 		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_PATH_OLD") ) &&
 		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") ))
 	{
@@ -1476,7 +1476,7 @@ Bool stillMoving( const Object *obj, Bool lv1 )
 
 //-------------------------------------------------------------------------------------------------
 /** (M3 commit D2, round 21 B D-4) GGC_RA3_GOAL_ADJUST_OLD: 1 Generals' spiral (Pathfinder::adjustDestination), 0 6ACF10's
-	3 x 3 (Pathfinder::adjustGoalRA3); unset: the default (chosen after the steer / push / t11 runs, DEVLOG) */
+	3 x 3 (RA3Pathfinder::adjustGoalRA3); unset: the default (chosen after the steer / push / t11 runs, DEVLOG) */
 Bool goalAdjust3x3( const Object *obj )
 {
 	const char *e = GGC_LOGIC_ENV("GGC_RA3_GOAL_ADJUST_OLD");
@@ -1486,7 +1486,7 @@ Bool goalAdjust3x3( const Object *obj )
 
 //-------------------------------------------------------------------------------------------------
 /** (rules 4, IDA round 23 23.2.4) GGC_RA3_GOAL_ADJUST23_OLD: unset, the original's goal adjust as round 23 reads it
-	(Pathfinder::adjustGoalRA3v23: 6ACF10 with 69FCF0's test; Pathfinder::adjustGoalNearestRA3: 690F20, before it where the
+	(RA3Pathfinder::adjustGoalRA3v23: 6ACF10 with 69FCF0's test; RA3Pathfinder::adjustGoalNearestRA3: 690F20, before it where the
 	original's AIInternalMoveToState enter 817C90 has it) for Red Alert 3's rule set with rules 4's physics or state machine
 	on; it comes before D-4 (goalAdjust3x3) and Generals' spiral. =1: those, as before */
 Bool goalAdjust23( const Object *obj )
@@ -1511,7 +1511,7 @@ Bool goalAdjust23Nearest()
 //-------------------------------------------------------------------------------------------------
 /** (rules 4; IDA round 23 23.2.3: the goal test 69FCF0, sh23.c 1382, E1; 75CE20 / 75CD30: round 18 push.c 2172 / 2383, E1;
 	the crush levels 716690 / 716700, capstone on the original's code, E2) 75CE20(obj, other, 2), "obj may crush other", as
-	the goal test (69FCF0: Pathfinder::ra3GoalFits), the collision's classifier (76CEB0: classify) and its response (796AA0:
+	the goal test (69FCF0: RA3Pathfinder::ra3GoalFits), the collision's classifier (76CEB0: classify) and its response (796AA0:
 	onCollide) ask it:
 	- 75CD30: other not inside a container (its statuses 61 INSIDE_GARRISON / 64 ENCLOSED; ours: contained); obj's crusher
 	  level above 0 and above other's crushable level. Both levels with ExtraCrushLevels, as Object::getCrusherLevel /
@@ -1543,7 +1543,7 @@ Bool crushes( const Object *obj, const Object *other, Bool squishToo )
 	if (ai == nullptr)
 		return FALSE;
 	const Bool onPath = stillMoving( obj ) && ai->getPath() != nullptr;
-	if (!onPath && !TheAI->pathfinder()->ra3QuickReach( "crushes", obj, ai->getPathfindLocoProps(), obj->getPosition(), other->getPosition() ))
+	if (!onPath && !RA3Pathfinder::get()->ra3QuickReach( "crushes", obj, ai->getPathfindLocoProps(), obj->getPosition(), other->getPosition() ))
 		return FALSE;
 	// (round 24 C 24.6.1, E1: 75CE20 = 75CD30 && (an UNMANNED VEHICLE || 6FB8D0 == 0)): an UNMANNED vehicle too (rules 4's
 	// push part; GGC_RA3_CRUSH_ALLY_OLD=1: enemies only, as before)
@@ -1732,12 +1732,12 @@ void aiUpdateAfter( Object *obj )
 		// (e9_stand; IDA round 29 B 29.2.3 (1), E2: 7DA1E4-7DA240) rules 4: template +0xC0 bit 14 (KindOf 14 AIRCRAFT) lets go
 		// at once, else 69D240(obj, the point ahead, 1) (ra3CanStandAt, on Red Alert 3's cells); GGC_RA3_CANSTAND_OLD=1:
 		// pointFree, as before
-		const Bool standNew = !Pathfinder::ra3CanStandOld() && Pathfinder::ra3E1R4( obj );
+		const Bool standNew = !RA3Pathfinder::ra3CanStandOld() && RA3Pathfinder::ra3E1R4( obj );
 		Bool freeAhead;
 		if (standNew && obj->isKindOf( KINDOF_AIRCRAFT ))
 			freeAhead = TRUE;
 		else if (standNew && onGrid20R4( obj ))
-			freeAhead = TheAI->pathfinder()->ra3CanStandAt( obj, aheadPoint( obj ), TRUE );
+			freeAhead = RA3Pathfinder::get()->ra3CanStandAt( obj, aheadPoint( obj ), TRUE );
 		else
 			freeAhead = pointFree( obj, aheadPoint( obj ), TRUE );
 		if (!freeAhead)

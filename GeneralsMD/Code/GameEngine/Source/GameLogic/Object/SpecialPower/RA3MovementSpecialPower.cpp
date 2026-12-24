@@ -31,7 +31,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -74,7 +74,7 @@ void parseMovementCanAffectFilter(INI *ini, void *instance, void *store, const v
 
 Bool ra3ExitParalyzeOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVE_EXIT_PARALYZE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -154,25 +154,25 @@ std::vector<ObjectID> RA3MovementSpecialPower::s_ra3RamIDs;
 Bool RA3MovementSpecialPower::ra3RamCollideFireOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_COLLIDE_FIRE_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3MovementSpecialPower::ra3RamMoveObjectOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_MOVE_OBJECT_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3MovementSpecialPower::ra3RamBounceOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_BOUNCE_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3MovementSpecialPower::ra3RamContactPairOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_CONTACT_PAIR_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -243,7 +243,7 @@ void RA3MovementSpecialPower::ra3Bounce()
 	to.x -= (Real)cos((double)ang) * d->m_ra3BounceDistance;
 	to.y -= (Real)sin((double)ang) * d->m_ra3BounceDistance;
 	if (TheAI != nullptr && TheAI->pathfinder() != nullptr)
-		TheAI->pathfinder()->adjustGoalNearestRA3(obj, ai->getPathfindLocoProps(), &to, FALSE);
+		RA3Pathfinder::get()->adjustGoalNearestRA3(obj, ai->getPathfindLocoProps(), &to, FALSE);
 	const Real groundHere = TheTerrainLogic->getGroundHeight(here.x, here.y);
 	to.z = here.z - groundHere > 1.0f ? here.z : TheTerrainLogic->getGroundHeight(to.x, to.y);
 	Real speed = d->m_ra3BounceSpeedScalar * 99999.0f;

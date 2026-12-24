@@ -26,12 +26,12 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/WeaponSet.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29, GD-5: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Pathfinder.h"	// (rules 4, E91 11-29, GD-5: RA3Pathfinder::ra3Rules4Game)
 #include "Common/LogicSwitch.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>
@@ -43,7 +43,7 @@ namespace
 static Bool ra3TechRotatedRangeLinesOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
-	return (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
 }
 
@@ -217,7 +217,7 @@ Bool cannotSource(const Object *src)
 Bool RA3TechUpgradeReceiver::ra3TechSourceOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_TECH_SOURCE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 const RA3UpgradeTemplate *RA3TechUpgradeReceiver::ra3Upgrade() const
@@ -276,7 +276,7 @@ void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnec
 	//   * 0x005F3D40 skips lines if either object is missing/dead (+1137 & 1) or source is under construction (+152 & 0x4000)
 	//     or sold (+144 & 0x2000).
 	const char *selectOnlyOldEnv = GGC_LOGIC_ENV("GGC_RA3_TECH_LINE_SELECT_ONLY_OLD");
-	const Bool selectOnly = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool selectOnly = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(selectOnlyOldEnv != nullptr && selectOnlyOldEnv[0] == '1');
 	struct PairCollector
 	{
@@ -363,7 +363,7 @@ Bool RA3TechUpgradeReceiver::stepRadarForDrawModule( const Object *obj, const ch
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_TECH_RADAR_TURN_OLD");
 	if (!obj || !drawModuleTag || !drawModuleTag[0] || !TheGlobalData || !TheGlobalData->m_ra3Only ||
-	    !Pathfinder::ra3Rules4Game() || !TheGameLogic || (v != nullptr && v[0] == '1'))
+	    !RA3Pathfinder::ra3Rules4Game() || !TheGameLogic || (v != nullptr && v[0] == '1'))
 		return FALSE;
 
 	RA3TechUpgradeReceiver *holder = nullptr;

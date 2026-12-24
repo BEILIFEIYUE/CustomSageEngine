@@ -23,7 +23,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -68,7 +68,7 @@ UpdateSleepTime RA3AnimalAIUpdate::update()
 {
 	Object *obj = getObject();
 	const Bool fsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1';
-	if (!fsmOld && Pathfinder::ra3Rules4Game() && obj != nullptr && !obj->isEffectivelyDead())
+	if (!fsmOld && RA3Pathfinder::ra3Rules4Game() && obj != nullptr && !obj->isEffectivelyDead())
 	{
 		const RA3AnimalAIUpdateModuleData *d = getRA3AnimalAIUpdateModuleData();
 		const UnsignedInt now = TheGameLogic->getFrame();

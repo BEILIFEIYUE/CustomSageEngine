@@ -24,7 +24,7 @@
 
 #include "Common/INI.h"
 #include "Common/Xfer.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -57,7 +57,7 @@ Bool RA3AttributeCrateCollide::executeCrateBehavior(Object *other)
 	const RA3AttributeCrateCollideModuleData *d = getRA3AttributeCrateCollideModuleData();
 	Object *target = d->m_applyToSelf ? getObject() : other;
 	if (target && !d->m_attributeModifier.isEmpty())
-		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(target))
+		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(target))
 			pool->add(d->m_attributeModifier);
 	return TRUE;
 }

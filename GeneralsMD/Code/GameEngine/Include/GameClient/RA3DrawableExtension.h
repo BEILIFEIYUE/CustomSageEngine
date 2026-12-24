@@ -27,7 +27,7 @@
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 
 class RA3AIUpdateInterface;
-class RA3FXList;
+class SageFXList;
 class RA3Locomotor;
 namespace Sage { struct Asset; }
 
@@ -62,7 +62,7 @@ public:
 	// weapons and bones ----------------------------------------------------------------------------
 	/// Drawable::handleWeaponFireFX with SAGE 2 effects for the draw modules that play them
 	static Bool handleWeaponFireFX(Drawable *draw, WeaponSlotType wslot, Int specificBarrelToUse, const FXList *fxl, Real weaponSpeed,
-		Real recoilAmount, Real recoilAngle, const Coord3D *victimPos, Real damageRadius, const RA3FXList *ra3Fxl);
+		Real recoilAmount, Real recoilAngle, const Coord3D *victimPos, Real damageRadius, const SageFXList *ra3Fxl);
 	/// (Red Alert 3, 2026-10-29) the barrel the slot's last shot came from (0 before any): the tracers and beams start there
 	/// (WeaponFireFXBone BONE_MUZZLE_: BONE_MUZZLE_01, 02 in turn)
 	static Int lastFiredBarrel(const Drawable *draw, WeaponSlotType wslot);

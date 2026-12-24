@@ -26,7 +26,7 @@
 #include "GameLogic/Module/CollideModule.h"
 
 class Thing;
-class RA3FXList;
+class SageFXList;
 class RA3PlayerTech;
 
 //-------------------------------------------------------------------------------------------------
@@ -40,7 +40,7 @@ public:
 	Bool m_isHumanOnlyPickup;
 	Bool m_allowMultiPickup;
 	const RA3PlayerTech *m_pickupScience;
-	const RA3FXList *m_executeFX;
+	const SageFXList *m_executeFX;
 	AsciiString m_executeAudioEvent;
 	Bool m_killOnPickup;
 	AsciiString m_executionAnimationTemplate;

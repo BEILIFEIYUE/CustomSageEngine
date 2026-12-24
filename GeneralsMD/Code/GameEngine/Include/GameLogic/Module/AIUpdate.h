@@ -203,6 +203,7 @@ class AIUpdateModuleData : public UpdateModuleData
 public:
 	LocomotorTemplateMap	m_locomotorTemplates;					///< locomotors for object
 	const TurretAIData*		m_turretData[MAX_TURRETS];
+	virtual TurretAIData *newTurretData() const;	///< new data for one of its turrets
 	UnsignedInt						m_moodAttackCheckRate;				///< how frequently we should recheck for enemies due to moods, when idle
 	Bool									m_forbidPlayerCommands;				///< Should isAllowedToRespondToAiCommands() filter out commands from the player, thus making it ai-controllable only?
 	Bool									m_turretsLinked;							///< Turrets are linked together and attack together.
@@ -483,14 +484,14 @@ public:
 	// Pathfinding ---------------------------------------------------------------------------------------
 protected:
 	virtual Bool computePath( PathfindServicesInterface *pathfinder, Coord3D *destination );	///< computes path to destination, returns false if no path
-	Bool computeAttackPath(PathfindServicesInterface *pathfinder, const Object *victim, const Coord3D* victimPos );	///< computes path to attack the current target, returns false if no path
+	virtual Bool computeAttackPath(PathfindServicesInterface *pathfinder, const Object *victim, const Coord3D* victimPos );	///< computes path to attack the current target, returns false if no path
 #ifdef ALLOW_SURRENDER
 	void doSurrenderUpdateStuff();
 #endif
 
 public:
-	void doPathfind( PathfindServicesInterface *pathfinder );
-	void requestPath( Coord3D *destination, Bool isGoalDestination, Bool mayAdjustDestination = TRUE );	///< Queues a request to pathfind to destination.
+	virtual void doPathfind( PathfindServicesInterface *pathfinder );
+	virtual void requestPath( Coord3D *destination, Bool isGoalDestination, Bool mayAdjustDestination = TRUE );	///< Queues a request to pathfind to destination.
 	void requestAttackPath( ObjectID victimID, const Coord3D* victimPos );	///< computes path to attack the current target, returns false if no path
 	void requestApproachPath( Coord3D *destination );	///< computes path to attack the current target, returns false if no path
 	void requestSafePath( ObjectID repulsor1 );	///< computes path to attack the current target, returns false if no path
@@ -500,9 +501,9 @@ public:
 	void cancelPath(); ///< Called if we no longer need the path.
 	Path* getPath() { return m_path; }				///< return the agent's current path
 	const Path* getPath() const { return m_path; }				///< return the agent's current path
-	void destroyPath();												///< destroy the current path, setting it to null
+	virtual void destroyPath();												///< destroy the current path, setting it to null
 	UnsignedInt getPathAge() const { return TheGameLogic->getFrame() - m_pathTimestamp; }	///< return the "age" of the path
-	Bool isPathAvailable( const Coord3D *destination ) const; ///< does a path exist between us and the destination
+	virtual Bool isPathAvailable( const Coord3D *destination ) const; ///< does a path exist between us and the destination
 	Bool isQuickPathAvailable( const Coord3D *destination ) const;  ///< does a path (using quick pathfind) exist between us and the destination
 	Int getNumFramesBlocked() const {return m_blockedFrames;}
 	Bool isBlockedAndStuck() const {return m_isBlockedAndStuck;}
@@ -510,14 +511,14 @@ public:
 	Bool computeQuickPath(const Coord3D *destination); ///< Computes a quick path to the destination.
 
 	Bool isMoving() const;
-	Bool isMovingAwayFrom(Object *obj) const;
+	virtual Bool isMovingAwayFrom(Object *obj) const;
 
 	// the following routines should only be called by the AIInternalMoveToState.
 	// They are used to determine when we are really through moving.  Due to the nature of the beast,
 	// we often exit one move state & immediately enter another.  This should not cause a "stop start".
 	// jba.
-	void friend_startingMove();
-	void friend_endingMove();
+	virtual void friend_startingMove();
+	virtual void friend_endingMove();
 	void friend_forgetPathTime() { m_pathTimestamp = 0; }
 
 	void friend_setPath(Path *newPath);
@@ -568,18 +569,18 @@ public:
 	virtual void notifyVictimIsDead() { }
 
 	// if we are attacking a position (and NOT an object), return it. otherwise return null.
-	const Coord3D *getCurrentVictimPos() const;
+	virtual const Coord3D *getCurrentVictimPos() const;
 
 	void setLocomotorUpgrade(Bool set);
 
 	// This function is used to notify the unit that it may have a target of opportunity to attack.
-	void wakeUpAndAttemptToTarget();
+	virtual void wakeUpAndAttemptToTarget();
 	void wakeAIUpNow() { wakeUpNow(); }
 
-	void resetNextMoodCheckTime();
+	virtual void resetNextMoodCheckTime();
 	void setNextMoodCheckTime( UnsignedInt frame );
 
-	Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real customScanRadius = 0.0f, PartitionFilter *extraFilter = nullptr );
+	virtual Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real customScanRadius = 0.0f, PartitionFilter *extraFilter = nullptr );
 	UnsignedInt getNextMoodCheckTime() const { return m_nextMoodCheckTime; }
 
 	// This function will return a combination of MoodMatrixParameter flags.
@@ -632,7 +633,7 @@ public:
 
 	Bool canAutoAcquire() const { return getAIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle; }
 
-	Bool canAutoAcquireWhileStealthed() const;
+	virtual Bool canAutoAcquireWhileStealthed() const;
 
 
 protected:
@@ -660,13 +661,25 @@ protected:
 	Real calculateMaxBlockedSpeed(Object *other) const;
 
 	virtual UpdateSleepTime doLocomotor();	// virtual so subclasses can override
-	UpdateSleepTime updateAttackingLocomotorSet();
+	virtual UpdateSleepTime updateAttackingLocomotorSet();
 	virtual void chooseGoodLocomotorFromCurrentSet();
 
 	void setLastCommandSource( CommandSourceType source );
 
 	// subclasses may want to override this, to use a subclass of AIStateMachine.
 	virtual AIStateMachine* makeStateMachine();
+
+	// what a game's own AI module may answer differently
+	virtual Bool canMoveWhileHeld() const { return FALSE; }				///< DISABLED_HELD does not stop its ground movement now
+	virtual Bool givesWayWhenAsked() const { return FALSE; }			///< its own order to give way; not at a collision
+	virtual Bool isNewOrderFromAI() const { return FALSE; }				///< this CMD_FROM_AI move is an order of its own, not a detour
+	virtual Bool subduedHoldsPassengers() const { return TRUE; }		///< DISABLED_SUBDUED keeps what is inside
+	virtual Bool firesOtherSlots() { return FALSE; }						///< OpenCNC: (attacking) the weapon slots that fire beside the current one; TRUE: it has some
+	virtual Bool evacuationStopsAttack() const { return FALSE; }			///< OpenCNC: the player's order to let the passengers out
+	virtual void onStopOrder( CommandSourceType cmdSource ) { }			///< the root is AI_IDLE again by privateIdle
+	virtual void attackVictimNearPosition( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource ) { aiAttackObject( victim, maxShotsToFire, cmdSource ); }
+	virtual void chooseWeaponForPosition( CommandSourceType cmdSource ) { }
+	virtual void startEntering() { getStateMachine()->setState( AI_ENTER ); }
 
 	virtual Bool getTreatAsAircraftForLocoDistToGoal() const;
 

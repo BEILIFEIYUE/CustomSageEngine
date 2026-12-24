@@ -25,7 +25,6 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -36,7 +35,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
@@ -46,7 +45,7 @@ const Real MAX_HEIGHT = 25.0f;   ///< (an air target above 30)
 Real groundUnder(const Object *o)
 {
 	Real z = TheTerrainLogic->getGroundHeight(o->getPosition()->x, o->getPosition()->y);
-	if (Pathfinder::ra3LandingSurfaceKillOn())
+	if (RA3Pathfinder::ra3LandingSurfaceKillOn())
 	{
 		Real waterZ = 0.0f;
 		if (TheTerrainLogic->isUnderwater(o->getPosition()->x, o->getPosition()->y, &waterZ) && waterZ > z)
@@ -68,7 +67,7 @@ bool liftOld()
 bool liftAaFlailOld()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LIFT_AA_FLAIL_OLD");
-	return liftOld() || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
+	return liftOld() || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
 }
 
 /// OpenCNC (Empire Playtest-2 E4, IDA 0x007D6100 + JapanCommandoTech1.xml:577-591, 692-702 + Weapon.xml:372-441):
@@ -354,8 +353,28 @@ void RA3LiftObjectUpdate::takeAllLifted(std::vector<ObjectID> &out)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7CD840: which of its three attacks the holder shows, by what it takes hold of: REACT_3 for a structure, REACT_1 for
+	infantry, REACT_2 for the rest, none for one that crashes. They stay till the next one is taken */
+//-------------------------------------------------------------------------------------------------
+static void showHoldOf(Object *holder, const Object *victim, Bool crashes)
+{
+	if (!RA3WeaponStatuses::setsReactionStates())
+		return;
+	ModelConditionFlags clear, set;
+	clear.set(MODELCONDITION_REACT_1);
+	clear.set(MODELCONDITION_REACT_2);
+	clear.set(MODELCONDITION_REACT_3);
+	if (!crashes)
+		set.set(victim->isKindOf(KINDOF_STRUCTURE) ? MODELCONDITION_REACT_3 :
+			victim->isKindOf(KINDOF_INFANTRY) ? MODELCONDITION_REACT_1 : MODELCONDITION_REACT_2);
+	holder->clearAndSetModelConditionFlags(clear, set);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3LiftObjectUpdate::lift( Object *victim, UnsignedInt lifetime )
 {
+	if (victim && !victim->isEffectivelyDead() && m_victim != victim->getID())
+		showHoldOf(getObject(), victim, isAirborneCrashTarget(victim));
 	const Bool isCrash = !liftAaFlailOld() && isAirborneCrashTarget(victim);
 	const Bool allowAirborne = !liftAaFlailOld() &&
 		victim != nullptr && (isCrash || RA3WeaponStatuses::isOn(victim, "LIFTED_INTO_AIR"));
@@ -591,7 +610,7 @@ UpdateSleepTime RA3LiftObjectUpdate::update()
 						av->clearDisabled(DISABLED_HELD);
 						setLifted(av, FALSE);
 						if (TheAI && !av->isEffectivelyDead())
-							TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(av, obj->getID(), TRUE);
+							RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(av, obj->getID(), TRUE);
 					}
 				}
 			}
@@ -643,7 +662,7 @@ void RA3LiftObjectUpdate::onDelete()
 			o->clearDisabled(DISABLED_HELD);
 			setLifted(o, FALSE);
 			if (TheAI && !o->isEffectivelyDead())
-				TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(o, getObject()->getID(), TRUE);
+				RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(o, getObject()->getID(), TRUE);
 		}
 	for (const AreaLiftedEntry &e : m_areaVictims)
 		if (Object *o = TheGameLogic->findObjectByID(e.id))
@@ -655,7 +674,7 @@ void RA3LiftObjectUpdate::onDelete()
 			o->clearDisabled(DISABLED_HELD);
 			setLifted(o, FALSE);
 			if (TheAI && !o->isEffectivelyDead())
-				TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(o, getObject()->getID(), TRUE);
+				RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(o, getObject()->getID(), TRUE);
 		}
 	m_areaVictims.clear();
 	m_victim = m_lowering = INVALID_ID;

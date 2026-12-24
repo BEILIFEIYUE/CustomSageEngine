@@ -25,14 +25,14 @@
 #include "GameLogic/ArmorSet.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3ArmorTemplateSet.h"
 #include "Common/GlobalData.h"	// (rules 4, E187 12-07, NBM-7: the entering effects)
 #include "Common/LogicSwitch.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
@@ -55,7 +55,7 @@ bool logCold()
 bool ra3SdtEnterOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SDT_ENTER_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 // (rules 4, E187 12-07, NBM-7; 727AC0 -> 6F6040, E1 + E2: every module of the SpecialAbilityUpdate family shares them) the object's abilities
@@ -156,7 +156,7 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		return;
 	const RA3SecondaryDamageTrackerModuleData *d = getRA3SecondaryDamageTrackerModuleData();
 	Object *obj = getObject();
-	RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj);
+	SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj);
 	if (m_level >= 0 && m_level < (Int)d->m_effects.size())
 	{
 		const RA3SecondaryDamageTrackerModuleData::Effect &old = d->m_effects[m_level];
@@ -230,7 +230,7 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 Bool RA3SecondaryDamageTracker::ra3ColdLeechOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLD_LEECH_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// (E238, COLD_LEECH) the parent's +0x34 = drone (INVALID_ID: cleared); nothing without a tracker on it or with the switch at 1
@@ -347,7 +347,7 @@ void RA3SecondaryDamageTracker::crc( Xfer *xfer )
 void RA3SecondaryDamageTracker::xfer( Xfer *xfer )
 {
 	// (E238, COLD_LEECH) version 3 saved in a rules-4 game only, read back from any; the HEAD's 2 saved (and crc'd) elsewhere
-	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 3 : 2);
+	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || RA3Pathfinder::ra3Rules4Game()) ? 3 : 2);
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );

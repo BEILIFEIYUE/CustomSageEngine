@@ -35,12 +35,13 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
@@ -122,7 +123,7 @@ void RA3PlayerTechManager::init(const RA3PlayerTemplate *tmpl)
 void RA3PlayerTechManager::applyInitialFactionUpgrades()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_FACTION_UPGRADE_OLD");
-	if (!m_playerTemplate || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() ||
+	if (!m_playerTemplate || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() ||
 	    (old != nullptr && old[0] == '1'))
 		return;
 
@@ -342,19 +343,6 @@ void RA3PlayerTechManager::notifyObjectsOfTechGranted(const RA3PlayerTech *tech,
 	if (!TheGameLogic || !m_owner || !tech)
 		return;
 
-	if (playEffects && tech->getGrantFXId() != 0)
-	{
-		// EP1 GrantFX (e.g. FX_YurikoPowerUp on Yuriko's 9 skill protocols)
-		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
-		{
-			if (o->getControllingPlayer() == m_owner && !o->isEffectivelyDead() && o->getID() != m_spellBookID &&
-			    RA3GameObjectTemplate::isNamedKindOf(o->getTemplate(), "COMMANDO"))
-			{
-				RA3FXListStore::playFXListById(tech->getGrantFXId(), o->getPosition(), o->getTransformMatrix(), o, nullptr, nullptr);
-			}
-		}
-	}
-
 	const Bool leechOn = RA3SpecialPowerModule::ra3LeechOn();
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
@@ -368,6 +356,10 @@ void RA3PlayerTechManager::notifyObjectsOfTechGranted(const RA3PlayerTech *tech,
 			if (spm->getRequiredPlayerTech() == tech)
 			{
 				spm->onPlayerTechUnlocked();
+				// Uprising (862A80 -> 848240 -> each module's 71D580 -> 6FE050, E1): the GrantFX at the object whose power needs the
+				// technology, whatever kind it is (FX_YurikoPowerUp: Yuriko's nine skills)
+				if (tech->getGrantFXId() != 0)
+					SageFXListStore::playFXListById(tech->getGrantFXId(), o->getPosition(), o->getTransformMatrix(), o, nullptr, nullptr);
 			}
 			if (leechOn)
 			{
@@ -387,7 +379,7 @@ Real RA3PlayerTechManager::getProductionBonus(Int which) const
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 	{
 		const Player *p = ThePlayerList->getNthPlayer(i);
-		const RA3PlayerTechManager *ptm = p ? p->getRA3PlayerTechManager() : nullptr;
+		const RA3PlayerTechManager *ptm = p ? RA3Player::techManagerOf(p) : nullptr;
 		const RA3PlayerTemplate *pt = ptm ? ptm->getPlayerTemplate() : nullptr;
 		if (!pt || pt->getTechProductionBonuses().empty())
 			continue;
@@ -655,7 +647,7 @@ void RA3PlayerTechManager::update()
 	if (TheGameLogic->getFrame() == 0 || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)
 		return;
 
-	RA3RedAlertManager *ram = m_owner->getRA3RedAlertManager();
+	RA3RedAlertManager *ram = RA3Player::of(m_owner)->getRA3RedAlertManager();
 	const Real techMult = ram ? ram->getTechPointMultiplier() : 1.0f;
 	if (ram)
 		ram->updateOneSecond();

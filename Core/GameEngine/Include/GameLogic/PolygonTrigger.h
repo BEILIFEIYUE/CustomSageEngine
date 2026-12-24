@@ -63,7 +63,7 @@ public:
 /** OpenCNC: how a Red Alert 3 water area looks (StandingWaterAreas). Only the renderer reads it;
 	* it is not part of the game logic (not saved, not in the CRC). */
 // ------------------------------------------------------------------------------------------------
-struct RA3WaterLook
+struct SageWaterLook
 {
 	AsciiString shader;			///< the water's W3DMesh (its effect and material), e.g. FXOceanRA3
 	AsciiString bump;
@@ -98,7 +98,7 @@ protected:
 	AsciiString			m_layerName;  ///< Used to specify the layer in the World Builder.
 	Bool				m_shouldRender;
 	Bool				m_selected;
-	RA3WaterLook		m_ra3WaterLook;	///< (Red Alert 3 water areas only)
+	SageWaterLook		m_waterLook;	///< (Red Alert 3 water areas only)
 
 	static PolygonTrigger* ThePolygonTriggerListPtr;
 	static Int s_currentID; ///< Current id for new triggers.
@@ -168,6 +168,6 @@ public:
 	Int getRiverStart() const {return m_riverStart;}
 	void setRiverStart(Int val) {m_riverStart = val;}
 	const WaterHandle* getWaterHandle() const;
-	const RA3WaterLook &getRA3WaterLook() const {return m_ra3WaterLook;}
+	const SageWaterLook &getWaterLook() const {return m_waterLook;}
 	Bool isValid() const;
 };

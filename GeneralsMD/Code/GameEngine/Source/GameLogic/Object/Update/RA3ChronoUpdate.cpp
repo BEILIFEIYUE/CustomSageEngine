@@ -19,12 +19,12 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3ChronoUpdate.h"
-#include "GameLogic/Module/RA3ChronoSpecialPower.h"
+#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -43,7 +43,7 @@
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "Common/SageAssetManager.h"	// OpenCNC (E260 12-14, RIFT_SHADER) the ShaderOverride by name
 #include "GameClient/RA3DrawableExtension.h"
 
@@ -71,7 +71,7 @@ void hurt(Object *victim, const Object *by, Real amount)
 		return;
 	DamageInfo di;
 	const char *crushOld = GGC_LOGIC_ENV("GGC_RA3_RIFT_CRUSH_OLD");	// (E238 RIFT_CRUSH)
-	const Bool crush = RA3ChronoSpecialPower::ra3TimeOn() && !(crushOld != nullptr && crushOld[0] == '1');
+	const Bool crush = SageChronoSpecialPower::ra3TimeOn() && !(crushOld != nullptr && crushOld[0] == '1');
 	di.in.m_damageType = crush ? DAMAGE_CRUSH : DAMAGE_UNRESISTABLE;
 	di.in.m_deathType = crush ? DEATH_CRUSHED : DEATH_NORMAL;
 	di.in.m_sourceID = by ? by->getID() : INVALID_ID;
@@ -87,7 +87,7 @@ void parseFilter(INI *ini, void *, void *store, const void *)
 /// OpenCNC (rules 4, E146 12-04) a Red Alert 3 game of rules 4, the switch (its value: GGC_LOGIC_ENV) not 1
 Bool ra3ChronoSwitch(const char *v)
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (rules 4, E146 12-04: 7D4740 / 6F3F00) where it stands: the water's top there, else the ground
@@ -158,7 +158,7 @@ void RA3ChronoUpdate::setOutOfTime(Object *o, Bool on)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoUpdate::startRift(const std::vector<ObjectID> &ids, UnsignedInt delay, UnsignedInt duration, const RA3ChronoSpecialPower *by)
+void RA3ChronoUpdate::startRift(const std::vector<ObjectID> &ids, UnsignedInt delay, UnsignedInt duration, const SageChronoSpecialPower *by)
 {
 	Job j;
 	j.kind = RIFT_LEAVE;
@@ -173,7 +173,7 @@ void RA3ChronoUpdate::startRift(const std::vector<ObjectID> &ids, UnsignedInt de
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoUpdate::startSwap(ObjectID a, ObjectID b, UnsignedInt delay, const RA3ChronoSpecialPower *by)
+void RA3ChronoUpdate::startSwap(ObjectID a, ObjectID b, UnsignedInt delay, const SageChronoSpecialPower *by)
 {
 	Job j;
 	j.kind = SWAP;
@@ -188,7 +188,7 @@ void RA3ChronoUpdate::startSwap(ObjectID a, ObjectID b, UnsignedInt delay, const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoUpdate::startMove(ObjectID a, const Coord3D &to, UnsignedInt delay, const RA3ChronoSpecialPower *by)
+void RA3ChronoUpdate::startMove(ObjectID a, const Coord3D &to, UnsignedInt delay, const SageChronoSpecialPower *by)
 {
 	Job j;
 	j.kind = MOVE;
@@ -330,13 +330,13 @@ UpdateSleepTime RA3ChronoUpdate::update()
 	for (const Arrival &a : arrivals)
 		arrived(a.ids, a.link, a.mode, a.sent);
 	// OpenCNC (rules 4, E146 12-04, r45 2.1 / spec D) the stores' markers kept on their objects (killed when theirs are gone) each frame
-	// while there are any (RA3ChronoSpecialPower::ra3TendMarkers; none unless GGC_RA3_PP_CHRONOMARKER_OLD is not 1)
+	// while there are any (SageChronoSpecialPower::ra3TendMarkers; none unless GGC_RA3_PP_CHRONOMARKER_OLD is not 1)
 	Bool tend = FALSE;
-	if (RA3ChronoSpecialPower::ra3MarkerOn())
+	if (SageChronoSpecialPower::ra3MarkerOn())
 	{
-		static const NameKeyType powerKey = NAMEKEY("RA3ChronoSpecialPower");
+		static const NameKeyType powerKey = NAMEKEY("SageChronoSpecialPower");
 		for (BehaviorModule **m = getObject()->getBehaviorModules(); *m; ++m)
-			if ((*m)->getModuleNameKey() == powerKey && static_cast<RA3ChronoSpecialPower *>(*m)->ra3TendMarkers())
+			if ((*m)->getModuleNameKey() == powerKey && static_cast<SageChronoSpecialPower *>(*m)->ra3TendMarkers())
 				tend = TRUE;
 	}
 	m_ra3InUpdate = FALSE;
@@ -356,7 +356,7 @@ UpdateSleepTime RA3ChronoUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3ChronoUpdate::arrived(const std::vector<ObjectID> &ids, Int link, Int mode, Bool sent)
 {
-	const RA3ChronoSpecialPower *by = RA3ChronoSpecialPower::find(getObject(), link, mode);
+	const SageChronoSpecialPower *by = SageChronoSpecialPower::find(getObject(), link, mode);
 	if (!by)
 		return;
 	const RA3ChronoSpecialPowerModuleData *d = by->data();
@@ -402,7 +402,7 @@ void RA3ChronoUpdate::arrived(const std::vector<ObjectID> &ids, Int link, Int mo
 			if (d->m_telefrag == RA3_TELEFRAG_INSTANT_DEATH_TELEPORTER_ONLY)
 			{
 				// (rules 4, E146 12-04, r45 2-(a): 7D4740's 79EA50(it, 1, 2, its owner)) CRUSH / CRUSHED from the power's object
-				if (RA3ChronoSpecialPower::ra3TimeOn())
+				if (SageChronoSpecialPower::ra3TimeOn())
 					ra3Kill(a, getObject());
 				else
 					a->kill();
@@ -423,7 +423,7 @@ void RA3ChronoUpdate::arrived(const std::vector<ObjectID> &ids, Int link, Int mo
 /** OpenCNC (rules 4, E146 12-04, the chrono package: claude_docs/chronopkg_1204.md; r45_result_A 2-(a), r46_result_A 2-(c); t26a_decode
 	5: the Chrono Swap's two gone at T, back at T + 15) the original's teleport (76BD10 / 7B62D0 -> 6ED260; 7D9E50 -> 7D4ED0 / 7D4740) */
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoUpdate::ra3StartTeleport(const Coord3D &a, const Coord3D &b, const RA3ChronoSpecialPower *by)
+void RA3ChronoUpdate::ra3StartTeleport(const Coord3D &a, const Coord3D &b, const SageChronoSpecialPower *by)
 {
 	Job j;
 	j.kind = RA3_TELEPORT;
@@ -451,13 +451,13 @@ void RA3ChronoUpdate::ra3WakeNow()
 static Bool ra3RiftShaderOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_RIFT_SHADER_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 static Bool ra3ChronoRiftPhaseCollideOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (E260, RIFT_SHADER: R51-87 = R51C-87; 7CAA70 7CABC7-7CABE1, E2: with its data's Shader the drawable 75D0B0 has just hidden is shown again
@@ -480,8 +480,8 @@ static void ra3ShowInRift(const std::vector<ObjectID> &ids, const AsciiString &s
 
 Bool RA3ChronoUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 {
-	RA3ChronoSpecialPower *by = const_cast<RA3ChronoSpecialPower *>(RA3ChronoSpecialPower::find(getObject(), j.link, j.mode));
-	RA3ChronoSpecialPower *store = j.mode == 0 ? by : const_cast<RA3ChronoSpecialPower *>(RA3ChronoSpecialPower::find(getObject(), j.link, 0));
+	SageChronoSpecialPower *by = const_cast<SageChronoSpecialPower *>(SageChronoSpecialPower::find(getObject(), j.link, j.mode));
+	SageChronoSpecialPower *store = j.mode == 0 ? by : const_cast<SageChronoSpecialPower *>(SageChronoSpecialPower::find(getObject(), j.link, 0));
 	if (!by || !store)
 		return FALSE;	// (7D4ED0's 1, no store: STAND-IN, nothing)
 	const RA3ChronoSpecialPowerModuleData *d = by->data();
@@ -489,7 +489,7 @@ Bool RA3ChronoUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 	// public timer; not the rift's, whose store is its button), then its list made anew at A
 	if (d->m_ra3GetObjectsAtStore)
 	{
-		if (store != by && RA3ChronoSpecialPower::ra3RestoreOn())
+		if (store != by && SageChronoSpecialPower::ra3RestoreOn())
 			store->ra3UseAgain();
 		store->ra3StoreAt(j.from);
 	}
@@ -533,15 +533,15 @@ Bool RA3ChronoUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 			j.partner = partner->getID();
 			if (ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
 			{
-				RA3FXList::doFXPos(d->m_ra3TriggerFX, partner->getPosition());
-				RA3FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
+				SageFXList::doFXPos(d->m_ra3TriggerFX, partner->getPosition());
+				SageFXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
 			}
 			ra3Vanish(j, partner);
 			ra3Vanish(j, o);
 			break;
 		}
 		if (ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
-			RA3FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
+			SageFXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
 		ra3Vanish(j, o);
 	}
 	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87 = R51C-87, 7CAA70, E2 + E1; the rift's data
@@ -559,8 +559,8 @@ Bool RA3ChronoUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 
 void RA3ChronoUpdate::ra3SecondWake(Job &j)
 {
-	const RA3ChronoSpecialPower *by = RA3ChronoSpecialPower::find(getObject(), j.link, j.mode);
-	RA3ChronoSpecialPower *store = const_cast<RA3ChronoSpecialPower *>(j.mode == 0 ? by : RA3ChronoSpecialPower::find(getObject(), j.link, 0));
+	const SageChronoSpecialPower *by = SageChronoSpecialPower::find(getObject(), j.link, j.mode);
+	SageChronoSpecialPower *store = const_cast<SageChronoSpecialPower *>(j.mode == 0 ? by : SageChronoSpecialPower::find(getObject(), j.link, 0));
 	// 7D4740: their fade-in (PARALYZED that long): FadeInTime, times ceil(|A - B| / Scale) with a Scale; cut to frames
 	Real secs = by ? by->data()->m_ra3FadeInTime : 0.0f;
 	if (by && by->data()->m_ra3FadeScale != 0.0f)
@@ -577,7 +577,7 @@ void RA3ChronoUpdate::ra3SecondWake(Job &j)
 	std::vector<size_t> order;
 	for (size_t k = 0; k < j.ids.size(); ++k)
 		order.push_back(k);
-	if (j.partner != INVALID_ID && RA3ChronoSpecialPower::ra3AppearOrderOn())
+	if (j.partner != INVALID_ID && SageChronoSpecialPower::ra3AppearOrderOn())
 		std::stable_partition(order.begin(), order.end(), [&j](size_t k) { return j.ids[k] != j.partner; });
 	for (size_t n = 0; n < order.size(); ++n)
 	{
@@ -597,7 +597,7 @@ void RA3ChronoUpdate::ra3SecondWake(Job &j)
 		to.z = ra3SurfaceZ(to);
 		ra3Appear(o, to, frames, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
 		if (by && by->data()->m_ra3TargetFX && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")))
-			RA3FXList::doFXPos(by->data()->m_ra3TargetFX, &to);
+			SageFXList::doFXPos(by->data()->m_ra3TargetFX, &to);
 		if (logArrivals())	// (E219) the order they come back in
 			fprintf(stderr, "[ra3chrono] frame %u appears %s %u\n", TheGameLogic->getFrame(), o->getTemplate()->getName().str(), (unsigned)o->getID());
 		// (multi-game 1.3.17b) a squad: its members there too, in formation
@@ -614,7 +614,7 @@ void RA3ChronoUpdate::ra3SecondWake(Job &j)
 	// placement, each arrived unit runs 0x7A7FC0 (Pack_call440 cell gate on its 20-unit cell, KINDOF_HARVESTER exempted on
 	// ground cell type 4; for Swap, partner first at 500 then first pick at 514), dying by 0x79EA50(o, 1, 2, ownerID)
 	// (CRUSH / CRUSHED) when its destination terrain/water/obstacle is illegal. GGC_RA3_CHRONO_TERRAIN_KILL_OLD=1: HEAD.
-	if (!back.empty() && Pathfinder::ra3ChronoTerrainKillOn())
+	if (!back.empty() && RA3Pathfinder::ra3ChronoTerrainKillOn())
 	{
 		std::vector<ObjectID> checkOrder = back;
 		if (j.partner != INVALID_ID)
@@ -622,7 +622,7 @@ void RA3ChronoUpdate::ra3SecondWake(Job &j)
 		for (ObjectID id : checkOrder)
 		{
 			Object *o = TheGameLogic->findObjectByID(id);
-			if (o && !o->isEffectivelyDead() && !TheAI->pathfinder()->ra3ChronoArrivalLegal(o))
+			if (o && !o->isEffectivelyDead() && !RA3Pathfinder::get()->ra3ChronoArrivalLegal(o))
 			{
 				if (logArrivals())
 					fprintf(stderr, "[ra3chrono] frame %u %s %u crushed by illegal arrival terrain at %.1f %.1f\n",

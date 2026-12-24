@@ -304,7 +304,6 @@ public:
 	Int getAirborneTargetingHeight() const { return m_template->m_airborneTargetingHeight; }
 	Bool getLocomotorWorksWhenDead() const { return m_template->m_locomotorWorksWhenDead; }
 	Bool getStickToGround() const { return m_template->m_stickToGround; }
-	Bool getSeaLevelZ(Real x, Real y, Real *z) const;
 	Real getCloseEnoughDist() const { return m_closeEnoughDist; }
 	Bool isCloseEnoughDist3D() const { return getFlag(IS_CLOSE_ENOUGH_DIST_3D); }
 	Bool hasSuspension() const {return m_template->m_hasSuspension;}
@@ -333,8 +332,6 @@ public:
 		m_maxSpeed = speed;
 	}
 	void setMaxSpeedToMinSpeed() { setMaxSpeed(m_template->m_minSpeed); }
-	void setSpeedMultiplier(Real m) { m_speedMultiplier = m; }
-	Real getSpeedMultiplier() const { return m_speedMultiplier; }
 	void setMaxAcceleration(Real accel) { m_maxAccel = accel; }
 	void setMaxBraking(Real braking) { m_maxBraking = braking; }
 	void setMaxTurnRate(Real turn) { m_maxTurnRate = turn; }
@@ -472,7 +469,6 @@ private:
 	Real				m_brakingFactor;
 	Real				m_maxLift;
 	Real				m_maxSpeed;
-	Real				m_speedMultiplier;
 	Real				m_maxAccel;
 	Real				m_maxBraking;
 	Real				m_maxTurnRate;

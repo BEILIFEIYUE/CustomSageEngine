@@ -27,6 +27,7 @@
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAssetStream.h"
@@ -37,17 +38,17 @@
 #include "Common/Xfer.h"
 
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3Eva.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/DeletionUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3MovementSpecialPower.h"
@@ -228,7 +229,7 @@ void RA3SpecialPowerModule::setReadyFrame( UnsignedInt frame )
 	m_availableOnFrame = frame;
 	if( getSpecialPowerTemplate() && getSpecialPowerTemplate()->ra3SharedSync() && getObject()->getControllingPlayer() )
 	{
-		if (RA3PlayerTechManager *ptm = getObject()->getControllingPlayer()->getRA3PlayerTechManager())
+		if (RA3PlayerTechManager *ptm = RA3Player::techManagerOf(getObject()->getControllingPlayer()))
 			ptm->expressSpecialPowerReadyFrame( getSpecialPowerTemplate(), frame );
 	}
 	m_pausedOnFrame = TheGameLogic->getFrame();
@@ -243,7 +244,7 @@ void RA3SpecialPowerModule::onSpecialPowerCreation()
 	if ( getSpecialPowerTemplate() && getSpecialPowerTemplate()->isSharedNSync() )
 	{
 		Player *player = getObject()->getControllingPlayer();
-		RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+		RA3PlayerTechManager *ptm = player ? RA3Player::techManagerOf(player) : nullptr;
 		if ( ptm )
 		{
 			ptm->expressSpecialPowerReadyFrame( getSpecialPowerTemplate(), TheGameLogic->getFrame() );
@@ -304,7 +305,7 @@ Bool RA3SpecialPowerModule::isReady() const
 	if ( obj && modData && modData->m_specialPowerTemplate )
 	{
 		Player *player = getObject()->getControllingPlayer();
-		RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+		RA3PlayerTechManager *ptm = player ? RA3Player::techManagerOf(player) : nullptr;
 		if ( ptm )
 		{
 			if ( modData->m_specialPowerTemplate->ra3SharedSync() && ra3SharedBuiltOn() &&
@@ -328,7 +329,7 @@ Bool RA3SpecialPowerModule::isCountdownPaused() const
 	const RA3SpecialPowerTemplate *sp = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
 	const Object *obj = getObject();
 	const Player *player = obj ? obj->getControllingPlayer() : nullptr;
-	const RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+	const RA3PlayerTechManager *ptm = player ? RA3Player::techManagerOf(player) : nullptr;
 	if (sp && sp->ra3SharedSync() && ptm && ra3SharedPauseOn())
 	{
 		if (ra3SharedBuiltOn() && !ptm->hasSharedPowerTimer(sp))
@@ -373,7 +374,7 @@ Real RA3SpecialPowerModule::getPercentReady() const
 	if ( obj )
 	{
 		Player *player = getObject()->getControllingPlayer();
-		RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+		RA3PlayerTechManager *ptm = player ? RA3Player::techManagerOf(player) : nullptr;
 		if ( ptm )
 		{
 			if ( modData->m_specialPowerTemplate->ra3SharedSync() && ra3SharedBuiltOn() &&
@@ -429,19 +430,19 @@ void RA3SpecialPowerModule::startPowerRecharge()
 		return;
 
 	Player *player = getObject()->getControllingPlayer();
-	RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+	RA3PlayerTechManager *ptm = player ? RA3Player::techManagerOf(player) : nullptr;
 
 	if ( modData->m_specialPowerTemplate->ra3SharedSync() )
 	{
 		if (!player || !ptm)
 			return;
 		Int frames = ra3ReloadFrames();
-		if (modData->m_specialPowerTemplate->ra3RespectRechargeDiscount() && Pathfinder::ra3Rules4Game() &&
+		if (modData->m_specialPowerTemplate->ra3RespectRechargeDiscount() && RA3Pathfinder::ra3Rules4Game() &&
 			!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 		{
-			Real scale = player->isRA3RedAlert() ? player->getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME) : 1.0f;
-			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
-				scale *= pool->multiplier(RA3AttributeModifierPool::RECHARGE_TIME);
+			Real scale = RA3Player::of(player)->isRA3RedAlert() ? RA3Player::of(player)->getRA3RedAlertModifier(SageAttributeModifierPool::RECHARGE_TIME) : 1.0f;
+			if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
+				scale *= pool->multiplier(SageAttributeModifierPool::RECHARGE_TIME);
 			if (scale != 1.0f)
 				frames = (Int)(scale * (Real)frames);
 		}
@@ -461,9 +462,9 @@ void RA3SpecialPowerModule::startPowerRecharge()
 		UnsignedInt reload = getSpecialPowerTemplate()->getReloadTime();
 		if (TheGlobalData->m_ra3Only)
 		{
-			Real scale = (player && player->isRA3RedAlert()) ? player->getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME) : 1.0f;
-			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
-				scale *= pool->multiplier(RA3AttributeModifierPool::RECHARGE_TIME);
+			Real scale = (player && RA3Player::of(player)->isRA3RedAlert()) ? RA3Player::of(player)->getRA3RedAlertModifier(SageAttributeModifierPool::RECHARGE_TIME) : 1.0f;
+			if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
+				scale *= pool->multiplier(SageAttributeModifierPool::RECHARGE_TIME);
 			if (scale != 1.0f)
 				reload = (UnsignedInt)REAL_TO_INT_CEIL(reload * scale);
 			if (ra3ReloadTruncOn(modData->m_specialPowerTemplate))
@@ -583,7 +584,7 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 		if (const UnsignedInt fx = ra3LookupTriggerFX(getObject(), getRA3SpecialPowerModuleData()->m_specialPowerTemplate))
 		{
 			const Bool turnOld = GGC_LOGIC_ENV("GGC_RA3_TRIGGERFX_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TRIGGERFX_TURN_OLD")[0] == '1';
-			RA3FXListStore::playFXListById(fx, location ? location : getObject()->getPosition(), turnOld ? nullptr : getObject()->getTransformMatrix(),
+			SageFXListStore::playFXListById(fx, location ? location : getObject()->getPosition(), turnOld ? nullptr : getObject()->getTransformMatrix(),
 			                               getObject(), nullptr, nullptr);
 		}
 
@@ -599,7 +600,7 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 
 	const AsciiString &selfModifier = getRA3SpecialPowerModuleData()->m_selfAttributeModifier;
 	if (selfModifier.isNotEmpty())
-		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject()))
 			pool->add(selfModifier);
 
 	if (getRA3SpecialPowerModuleData()->m_idleWhenStarting && RA3WeaponEffectNugget::powerNuggetOn())
@@ -615,7 +616,7 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	const RA3SpecialPowerModuleData *md = getRA3SpecialPowerModuleData();
 
 	const char *laserOrdOld = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
-	const Bool spTimedMcOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool spTimedMcOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(laserOrdOld != nullptr && laserOrdOld[0] == '1');
 	if (spTimedMcOn && md->m_setModelConditionTime > 0 && md->m_setModelCondition.isNotEmpty())
 		if (Drawable *draw = getObject()->getDrawable())
@@ -637,7 +638,7 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 		}
 		const Coord3D *at = location ? location : getObject()->getPosition();
 		const char *distOld = GGC_LOGIC_ENV("GGC_RA3_SP_FILTER_DISTTYPE_OLD");
-		const Bool useDistType = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const Bool useDistType = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(distOld && distOld[0] == '1');
 		const DistanceCalculationType distType = (useDistType && md->m_objectFilterDistType == 1)
 			? FROM_BOUNDINGSPHERE_2D : FROM_CENTER_2D;
@@ -652,13 +653,13 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 				if (!md->m_areaModifierFilter.matches(o, getObject()) ||
 					(o->testStatus(OBJECT_STATUS_STEALTHED) && !o->testStatus(OBJECT_STATUS_DETECTED)))
 					continue;
-				if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o))
+				if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(o))
 					pool->add(md->m_areaModifier);
 				continue;
 			}
 			const Relationship r = getObject()->getRelationship(o);
 			if ((r == ALLIES && allies) || (r == ENEMIES && enemies) || (r == NEUTRAL && neutral))
-				if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o))
+				if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(o))
 					pool->add(md->m_areaModifier);
 		}
 	}
@@ -725,9 +726,9 @@ void RA3SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 		const RA3SpecialPowerTemplate *spt = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
 		const Int toWhom = localPlayer == getObject()->getControllingPlayer() ? 0 : relationship == ALLIES ? 1 : relationship == ENEMIES ? 2 : -1;
 		if (spt && toWhom >= 0)
-			TheEva->playRA3(spt->getRA3EvaInitiate(toWhom));
+			RA3Eva::get()->playRA3(spt->getRA3EvaInitiate(toWhom));
 		if (spt && toWhom == 0)
-			TheEva->playRA3(spt->getRA3EvaSuccess());
+			RA3Eva::get()->playRA3(spt->getRA3EvaSuccess());
 	}
 
 	const RA3SpecialPowerModuleData *modData = getRA3SpecialPowerModuleData();
@@ -767,7 +768,7 @@ void RA3SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 //-------------------------------------------------------------------------------------------------
 static Bool ra3SPPpSwitch( const char *v )
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 Bool RA3SpecialPowerModule::ra3DisablePauseOn() { return ra3SPPpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_DISABLEPAUSE_OLD" ) ); }
 Bool RA3SpecialPowerModule::ra3LeechOn() { return ra3SPPpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_LEECH_OLD" ) ); }
@@ -891,7 +892,7 @@ template <class F> Bool ra3AnyInCircle( const Coord3D &p, Real r, Real step, F f
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerModule::ra3ReloadTruncOn( const RA3SpecialPowerTemplate *sp )
 {
-	return sp != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && sp->getRA3ReloadSeconds() >= 0.0f &&
+	return sp != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && sp->getRA3ReloadSeconds() >= 0.0f &&
 		   !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_RELOAD_TRUNC_OLD" ) );
 }
 
@@ -912,15 +913,15 @@ Bool RA3SpecialPowerModule::ra3SharedSyncOnCreation()
 	if( ra3SharedBuiltOn() && getObject()->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 		return TRUE;
 	Player *player = getObject()->getControllingPlayer();
-	RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+	RA3PlayerTechManager *ptm = player ? RA3Player::techManagerOf(player) : nullptr;
 	if( ptm != nullptr && !ptm->hasSharedPowerTimer( sp ) )
 	{
 		Int frames = ra3ReloadFrames();
 		if( sp->ra3RespectRechargeDiscount() )
 		{
-			Real scale = player->isRA3RedAlert() ? player->getRA3RedAlertModifier( RA3AttributeModifierPool::RECHARGE_TIME ) : 1.0f;
-			if( const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of( getObject() ) )
-				scale *= pool->multiplier( RA3AttributeModifierPool::RECHARGE_TIME );
+			Real scale = RA3Player::of(player)->isRA3RedAlert() ? RA3Player::of(player)->getRA3RedAlertModifier( SageAttributeModifierPool::RECHARGE_TIME ) : 1.0f;
+			if( const SageAttributeModifierPool *pool = SageAttributeModifierPool::of( getObject() ) )
+				scale *= pool->multiplier( SageAttributeModifierPool::RECHARGE_TIME );
 			if( scale != 1.0f )
 				frames = (Int)( scale * (Real)frames );
 		}
@@ -941,7 +942,7 @@ Bool RA3SpecialPowerModule::ra3SharedBuiltOn()
 Bool RA3SpecialPowerModule::ra3SharedPauseOn()
 {
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PP_SHAREDPAUSE_OLD" );
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
 Bool RA3SpecialPowerModule::ra3SharedTimerLog()
@@ -960,7 +961,7 @@ Bool RA3SpecialPowerModule::ra3SharedSourceUsable() const
 Bool RA3SpecialPowerModule::ra3BuiltChargeOn()
 {
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_BUILT_POWER_CHARGE_OLD" );
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -976,7 +977,7 @@ void RA3SpecialPowerModule::ra3ChargeOnBuilt( Object *obj )
 		if( sp != nullptr && sp->ra3SharedSync() && ra3SharedBuiltOn() )
 		{
 			Player *ra3Player = obj->getControllingPlayer();
-			RA3PlayerTechManager *ptm = ra3Player ? ra3Player->getRA3PlayerTechManager() : nullptr;
+			RA3PlayerTechManager *ptm = ra3Player ? RA3Player::techManagerOf(ra3Player) : nullptr;
 			if( ptm != nullptr && !ptm->hasSharedPowerTimer( sp ) )
 			{
 				const Int ra3Frames = spm->ra3ReloadFrames();
@@ -1008,7 +1009,7 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 	static char s_why[192];
 	if( why != nullptr )
 		*why = nullptr;
-	if( user == nullptr || sp == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || sp->getRA3TargetType() < 0 )
+	if( user == nullptr || sp == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || sp->getRA3TargetType() < 0 )
 		return TRUE;
 	const Bool shroudOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_SHROUD_OLD" ) );
 	const Bool swarmOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_NANOSWARM_OLD" ) );
@@ -1234,12 +1235,12 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerModule::ra3PathLineOn()
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SWEEP_PATHLINE_OLD" ) );
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SWEEP_PATHLINE_OLD" ) );
 }
 
 Bool RA3SpecialPowerModule::ra3PointsUncheckedOn()
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_MULTIPOINT_OLD" ) );
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_MULTIPOINT_OLD" ) );
 }
 
 Bool RA3SpecialPowerModule::s_ra3FromAI = FALSE;
@@ -1361,7 +1362,7 @@ UnsignedInt RA3SpecialPowerModule::getReadyFrame() const
 		if ( obj )
 		{
 			Player *player = getObject()->getControllingPlayer();
-			RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+			RA3PlayerTechManager *ptm = player ? RA3Player::techManagerOf(player) : nullptr;
 			if ( ptm && getSpecialPowerTemplate()->ra3SharedSync() && ra3SharedBuiltOn() &&
 			     !ptm->hasSharedPowerTimer( getSpecialPowerTemplate() ) )
 			{

@@ -22,18 +22,19 @@
 #include "Common/LogicSwitch.h"
 #include "Common/PerfStats.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/ResourceGatheringManager.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AssistedPlacementBehavior.h"
 #include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3OreMinerBehavior.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3QueueDockBehavior.h"
@@ -56,7 +57,7 @@ enum
 
 Bool queueDockBonesOn()
 {
-	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_QUEUEDOCK_BONES_OLD");
 	return !( v != nullptr && v[0] == '1' );
@@ -614,7 +615,7 @@ void RA3QueueDockBehavior::finishTurn()
 		docker->setPosition( &middle );
 		docker->setOrientation( normalizeAngle( m_turnFrom + m_turnBy ) );
 	}
-	const Bool tableReset = Pathfinder::ra3Rules4Game() &&
+	const Bool tableReset = RA3Pathfinder::ra3Rules4Game() &&
 		!( GGC_LOGIC_ENV("GGC_RA3_TABLE_RESET_OLD") && GGC_LOGIC_ENV("GGC_RA3_TABLE_RESET_OLD")[0] == '1' );
 	if ( tableReset && p < 1.0f )
 		m_tableShown = normalizeAngle( m_tableAngle + tableTurn() * p );
@@ -679,7 +680,7 @@ Coord3D RA3QueueDockBehavior::computeApproachPosition( Int positionIndex, Object
 	}
 	PerfStats::count( PerfStats::CNT_DOCK_LINE );
 	const char *lineBonesOld = GGC_LOGIC_ENV("GGC_RA3_DOCK_LINE_BONES_OLD");
-	if ( Pathfinder::ra3Rules4Game() && !( lineBonesOld && lineBonesOld[0] == '1' ) )
+	if ( RA3Pathfinder::ra3Rules4Game() && !( lineBonesOld && lineBonesOld[0] == '1' ) )
 		return workingPosition;
 	PerfStats::count( PerfStats::CNT_DOCK_LINE_FIND );
 	FindPositionOptions fpOptions;
@@ -752,12 +753,12 @@ static Int ra3QueueDockIncomeScaled( const Object *refinery, Int load )
 	if ( RA3QueueDockBehavior::ra3RefineNoFoldOn() )
 		return load;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_INCOME_OLD");
-	if ( load <= 0 || !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
+	if ( load <= 0 || !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
 		return load;
-	const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of( refinery );
-	if ( pool == nullptr || !pool->has( RA3AttributeModifierPool::PRODUCTION ) )
+	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of( refinery );
+	if ( pool == nullptr || !pool->has( SageAttributeModifierPool::PRODUCTION ) )
 		return load;
-	const double scaled = (double)load * (double)pool->multiplier( RA3AttributeModifierPool::PRODUCTION );
+	const double scaled = (double)load * (double)pool->multiplier( SageAttributeModifierPool::PRODUCTION );
 	return (Int)(Real)( 1.0 * scaled );
 }
 
@@ -765,13 +766,13 @@ static Int ra3QueueDockIncomeScaled( const Object *refinery, Int load )
 Bool RA3QueueDockBehavior::ra3RefineStepOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_STEP_OLD");
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 Bool RA3QueueDockBehavior::ra3RefineNoFoldOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_NOFOLD_OLD");
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 Bool RA3QueueDockBehavior::ra3RefineLog()
@@ -783,7 +784,7 @@ Bool RA3QueueDockBehavior::ra3RefineLog()
 static Bool ra3QueueDockRefineCarryingOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_CARRYING_OLD");
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -826,13 +827,13 @@ void RA3QueueDockBehavior::ra3PayStep( Object *docker, Int units )
 	UnsignedInt paid = 0;
 	if ( taken > 0 )
 	{
-		const Real bonus = owner->getRA3ProductionBonus( 2 );
-		const Real cheat = owner->getRA3IncomeMultiplier();
-		paid = owner->getMoney()->ra3Whole( (Real)taken * ( 1.0f + bonus ) * cheat );
+		const Real bonus = RA3Player::of(owner)->getRA3ProductionBonus( 2 );
+		const Real cheat = RA3Player::of(owner)->getRA3IncomeMultiplier();
+		paid = RA3Player::of(owner)->ra3Whole( (Real)taken * ( 1.0f + bonus ) * cheat );
 		if ( paid > 0 )
 		{
-			const Money::RA3NoCheatScope ra3NoCheat;
-			owner->getMoney()->depositRA3Category( paid, 2 );
+			const RA3Player::NoCheatScope ra3NoCheat;
+			RA3Player::of(owner)->depositRA3Category( paid, 2 );
 			owner->getScoreKeeper()->addMoneyEarned( paid );
 		}
 	}
@@ -869,8 +870,8 @@ Bool RA3QueueDockBehavior::action( Object *docker, Object * /*drone*/ )
 	{
 		while ( supplyTruckAI->loseOneBox() )
 			;
-		const Real bonus = ownerPlayer->getRA3ProductionBonus( 2 );
-		const Real cheat = ownerPlayer->getRA3IncomeMultiplier();
+		const Real bonus = RA3Player::of(ownerPlayer)->getRA3ProductionBonus( 2 );
+		const Real cheat = RA3Player::of(ownerPlayer)->getRA3IncomeMultiplier();
 		const Int ra3Load = ra3QueueDockIncomeScaled( getObject(), ra3Cargo );
 		value += bonus != 0.0f || cheat != 1.0f ? (UnsignedInt)floorf( ra3Load * ( 1.0f + bonus ) * cheat ) : (UnsignedInt)ra3Load;
 		if ( ra3RefineLog() )
@@ -883,8 +884,8 @@ Bool RA3QueueDockBehavior::action( Object *docker, Object * /*drone*/ )
 
 	if ( value > 0 )
 	{
-		const Money::RA3NoCheatScope ra3NoCheat;
-		ownerPlayer->getMoney()->depositRA3Category( value, 2 );
+		const RA3Player::NoCheatScope ra3NoCheat;
+		RA3Player::of(ownerPlayer)->depositRA3Category( value, 2 );
 		ownerPlayer->getScoreKeeper()->addMoneyEarned( value );
 	}
 	return FALSE;

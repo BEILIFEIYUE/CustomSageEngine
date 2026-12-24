@@ -18,7 +18,7 @@
 
 #pragma once
 
-#include "GameLogic/Module/RA3ChronoSpecialPower.h"
+#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
@@ -44,16 +44,16 @@ public:
 	static RA3ChronoUpdate *of(const Object *obj);
 	/// these leave play after `delay` frames and come back `duration` frames later (`by`: the power, for what happens
 	/// when they arrive)
-	void startRift(const std::vector<ObjectID> &ids, UnsignedInt delay, UnsignedInt duration, const RA3ChronoSpecialPower *by);
+	void startRift(const std::vector<ObjectID> &ids, UnsignedInt delay, UnsignedInt duration, const SageChronoSpecialPower *by);
 	/// a and b change places after `delay` frames
-	void startSwap(ObjectID a, ObjectID b, UnsignedInt delay, const RA3ChronoSpecialPower *by);
+	void startSwap(ObjectID a, ObjectID b, UnsignedInt delay, const SageChronoSpecialPower *by);
 	/// a goes to `to` after `delay` frames (the ones sent in the same frame by the same power arrive together)
-	void startMove(ObjectID a, const Coord3D &to, UnsignedInt delay, const RA3ChronoSpecialPower *by);
+	void startMove(ObjectID a, const Coord3D &to, UnsignedInt delay, const SageChronoSpecialPower *by);
 	/// OpenCNC (rules 4, E146 12-04, r45 2.2: 76BD10 / 7B62D0 -> 6ED260) the original's teleport: A (where from), B (where to), `by` the
 	/// power whose data it is; its first wake InitialDelay later (7D4ED0: the store's list gone), the second DelayTime after (7D4740:
 	/// back at their places - A + B)
-	void ra3StartTeleport(const Coord3D &a, const Coord3D &b, const RA3ChronoSpecialPower *by);
-	/// awake now (a store of its object has markers to keep: RA3ChronoSpecialPower::ra3TendMarkers)
+	void ra3StartTeleport(const Coord3D &a, const Coord3D &b, const SageChronoSpecialPower *by);
+	/// awake now (a store of its object has markers to keep: SageChronoSpecialPower::ra3TendMarkers)
 	void ra3WakeNow();
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
@@ -70,7 +70,7 @@ private:
 		std::vector<ObjectID> ids;
 		std::vector<Bool> wasIndestructible;
 		Coord3D to;
-		Int link = 0;                  ///< the power's LinkID and Mode (RA3ChronoSpecialPower::find)
+		Int link = 0;                  ///< the power's LinkID and Mode (SageChronoSpecialPower::find)
 		Int mode = 0;
 		Coord3D from;                  ///< (RA3_TELEPORT) A
 		Int stage = 0;                 ///< (RA3_TELEPORT) 0: the first wake to come, 1: the second

@@ -21,7 +21,7 @@
 #include "Common/ModelState.h"
 #include "GameLogic/Module/RA3LaserStateModule.h"
 
-class RA3FXList;
+class SageFXList;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -33,8 +33,8 @@ public:
 	Real m_convergingAngle = 0.0f;
 	Real m_angleRotation = 0.0f;
 	Real m_radius = 10.0f;
-	const RA3FXList *m_sweepFX = nullptr;
-	const RA3FXList *m_veteranSweepFX = nullptr;
+	const SageFXList *m_sweepFX = nullptr;
+	const SageFXList *m_veteranSweepFX = nullptr;
 	UnsignedInt m_sweepFXTimeout = 0;
 	const WeaponTemplate *m_sweepWeapon = nullptr;
 	ModelConditionFlags m_modelConditions;

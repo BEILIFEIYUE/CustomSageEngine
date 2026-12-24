@@ -264,7 +264,7 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 		Int id = file.readInt();
 		AsciiString name = file.readAsciiString();
 		AsciiString layerName = file.readAsciiString();
-		RA3WaterLook look;	// (for the renderer only)
+		SageWaterLook look;	// (for the renderer only)
 		look.uvScrollSpeed = file.readReal();
 		look.additive = file.readByte() != 0;
 		look.bump = file.readAsciiString();
@@ -296,7 +296,7 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 		pTrig->setTriggerName(name);
 		pTrig->setLayerName(layerName);
 		pTrig->setWaterArea(true);
-		pTrig->m_ra3WaterLook = look;
+		pTrig->m_waterLook = look;
 		pTrig->m_triggerID = 1000 + id;	// (kept apart from the ids of the trigger areas)
 		if (pTrig->m_triggerID > maxTriggerId)
 			maxTriggerId = pTrig->m_triggerID;

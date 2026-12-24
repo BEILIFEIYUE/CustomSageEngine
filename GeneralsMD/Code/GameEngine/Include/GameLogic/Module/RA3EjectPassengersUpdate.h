@@ -41,7 +41,7 @@
 
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -55,7 +55,7 @@ public:
 	Real m_height = 100.0f;
 	Real m_apexHeight = 0.0f;           ///< (the man-cannon) how much higher it goes on its way up
 	Real m_radius = 0.0f;               ///< OpenCNC (0x7D3E80 md+248 Radius)
-	const RA3FXList *m_ejectionFX = nullptr;
+	const SageFXList *m_ejectionFX = nullptr;
 	AsciiString m_ejectionBoneName;     ///< OpenCNC (RAU +276 EjectionBoneName)
 	Coord3D m_ejectionBoneOffset = { 0.0f, 0.0f, 0.0f }; ///< OpenCNC (RAU +284 EjectionBoneOffset)
 	Bool m_runOffMapWhenDone = FALSE;   ///< OpenCNC (RAU +288 RunOffMapWhenDone)

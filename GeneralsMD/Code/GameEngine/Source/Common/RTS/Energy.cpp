@@ -61,12 +61,13 @@ Energy::Energy()
 	m_energyConsumption = 0;
 	m_owner = nullptr;
 	m_powerSabotagedTillFrame = 0;
+	m_shutOff = FALSE;
 }
 
 //-----------------------------------------------------------------------------
 Int Energy::getProduction() const
 {
-	if( !m_ra3EnergyDisablers.empty() || TheGameLogic->getFrame() < m_powerSabotagedTillFrame )
+	if( m_shutOff || TheGameLogic->getFrame() < m_powerSabotagedTillFrame )
 	{
 		//Power sabotaged, therefore no power.
 		return 0;
@@ -79,7 +80,7 @@ Real Energy::getEnergySupplyRatio() const
 {
 	DEBUG_ASSERTCRASH(m_energyProduction >= 0 && m_energyConsumption >= 0, ("neg Energy numbers"));
 
-	if( !m_ra3EnergyDisablers.empty() || TheGameLogic->getFrame() < m_powerSabotagedTillFrame )
+	if( m_shutOff || TheGameLogic->getFrame() < m_powerSabotagedTillFrame )
 	{
 		//Power sabotaged, therefore no power, no ratio.
 		return 0.0f;
@@ -94,7 +95,7 @@ Real Energy::getEnergySupplyRatio() const
 //-------------------------------------------------------------------------------------------------
 Bool Energy::hasSufficientPower() const
 {
-	if( !m_ra3EnergyDisablers.empty() || TheGameLogic->getFrame() < m_powerSabotagedTillFrame )
+	if( m_shutOff || TheGameLogic->getFrame() < m_powerSabotagedTillFrame )
 	{
 		//Power sabotaged, therefore no power.
 		return FALSE;
@@ -102,29 +103,7 @@ Bool Energy::hasSufficientPower() const
 	return m_energyProduction >= m_energyConsumption;
 }
 
-//-------------------------------------------------------------------------------------------------
-void Energy::addRA3EnergyDisabler( UnsignedInt id )
-{
-	if( id != 0 )
-		m_ra3EnergyDisablers.push_back( id );
-	if( m_owner != nullptr )
-		m_owner->onPowerBrownOutChange( TRUE );
-}
 
-//-------------------------------------------------------------------------------------------------
-void Energy::removeRA3EnergyDisabler( UnsignedInt id )
-{
-	for( size_t i = 0; i < m_ra3EnergyDisablers.size(); ++i )
-	{
-		if( m_ra3EnergyDisablers[i] == id )
-		{
-			m_ra3EnergyDisablers.erase( m_ra3EnergyDisablers.begin() + i );
-			break;
-		}
-	}
-	if( m_owner != nullptr )
-		m_owner->onPowerBrownOutChange( !hasSufficientPower() );
-}
 
 //-------------------------------------------------------------------------------------------------
 void Energy::adjustPower(Int powerDelta, Bool adding)
@@ -292,7 +271,7 @@ void Energy::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || !m_ra3EnergyDisablers.empty()) ? 4 : 3;
+	XferVersion currentVersion = xfer->getXferMode() == XFER_LOAD ? 4 : 3;	// 4: read only (the disablers are the derived player's now)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -321,16 +300,13 @@ void Energy::xfer( Xfer *xfer )
 	}
 	if( version >= 4 )
 	{
-		UnsignedShort count = (UnsignedShort)m_ra3EnergyDisablers.size();
+		UnsignedShort count = 0;
 		xfer->xferUnsignedShort( &count );
-		if( xfer->getXferMode() == XFER_LOAD )
-			m_ra3EnergyDisablers.resize( count );
 		for( UnsignedShort i = 0; i < count; ++i )
-			xfer->xferUnsignedInt( &m_ra3EnergyDisablers[i] );
-	}
-	else if( xfer->getXferMode() == XFER_LOAD )
-	{
-		m_ra3EnergyDisablers.clear();
+		{
+			UnsignedInt id = 0;
+			xfer->xferUnsignedInt( &id );
+		}
 	}
 
 }

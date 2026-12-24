@@ -25,11 +25,11 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/WeaponSet.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29, GD-5: Pathfinder::ra3Rules4Game)
+#include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29, GD-5: RA3Pathfinder::ra3Rules4Game)
 #include "Common/LogicSwitch.h"
 #include <cmath>
 #include <cstdio>
@@ -60,7 +60,7 @@ RA3AttributeModifierUpgrade::~RA3AttributeModifierUpgrade()
 //-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierUpgrade::upgradeImplementation()
 {
-	if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+	if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject()))
 		pool->add(getRA3AttributeModifierUpgradeModuleData()->m_attributeModifier);
 }
 
@@ -70,7 +70,7 @@ void RA3AttributeModifierUpgrade::undoUpgrade()
 	// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14: 79AAF0, E1: run -> its model condition cleared, the modifier (data +0x24)
 	// taken off by name (Obj_slot472OrFallback; STAND-IN our pool's remove: one layer under GGC_RA3_ATTRMOD_FOLD_OLD's new
 	// way), not run). Object::removeUpgrade calls it only after a true resetUpgrade (it was run)
-	if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+	if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject()))
 		pool->remove(getRA3AttributeModifierUpgradeModuleData()->m_attributeModifier);
 }
 

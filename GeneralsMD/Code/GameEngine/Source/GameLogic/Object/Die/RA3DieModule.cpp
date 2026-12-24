@@ -21,6 +21,7 @@
 #include "PreRTS.h"
 
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3DieModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -41,7 +42,7 @@ Bool ra3DieHasUpgrade(const Object *obj, const AsciiString &name)
 	if (!u)
 		return FALSE;
 	if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
-		return obj->getControllingPlayer() && obj->getControllingPlayer()->hasRA3UpgradeComplete(u);
+		return obj->getControllingPlayer() && RA3Player::of(obj->getControllingPlayer())->hasRA3UpgradeComplete(u);
 	return RA3ObjectExtension::hasUpgrade(obj, u);
 }
 }

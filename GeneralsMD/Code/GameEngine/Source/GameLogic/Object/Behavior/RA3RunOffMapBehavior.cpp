@@ -24,7 +24,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"	// (rules 4, E47: initialStance)
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
@@ -79,7 +79,7 @@ UpdateSleepTime RA3RunOffMapBehavior::update()
 	Object *obj = getObject();
 	if (!m_triggered || obj == nullptr || obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
-	if (!Pathfinder::ra3Rules4Game() || (GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1'))
+	if (!RA3Pathfinder::ra3Rules4Game() || (GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1'))
 		return UPDATE_SLEEP_FOREVER;
 
 	const RA3RunOffMapBehaviorModuleData *d = getRA3RunOffMapBehaviorModuleData();

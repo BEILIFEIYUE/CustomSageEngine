@@ -178,7 +178,7 @@ public:
 	// ----------------------------------------------------------------------------------------------
 	/** If you update this enum make sure you update CursorININames[] */
 	// ----------------------------------------------------------------------------------------------
-	enum MouseCursor
+	enum MouseCursor : Int
 	{
 
 		// ***** dont forget to update CursorININames[] *****
@@ -242,43 +242,10 @@ public:
 		PLACE_CHARGE_INVALID,
 		HACK,
 		PARTICLE_UPLINK_CANNON,
-		// OpenCNC (R10.2): Red Alert 3's command modes (the command mode bar's sell and repair), by faction
-		SELL_ALLIES,
-		SELL_SOVIET,
-		SELL_JAPAN,
-		CANT_SELL_ALLIES,
-		CANT_SELL_SOVIET,
-		CANT_SELL_JAPAN,
-		CANT_REPAIR,
-		// OpenCNC (Red Alert 3, 2026-10-29): the Chrono Swap's two picks (its button's AdditionalValidTargetCursor)
-		RA3_CHRONO_SWAP_SELECT,
-		RA3_CHRONO_SWAP_TELEPORT,
-		// OpenCNC (Red Alert 3, Phase 3 Tactical UI & Cursors): full retail MouseCursors.xml table
-		RA3_CLEAR_GARRISON,
-		RA3_CALL_AIRSTRIKE,
-		RA3_GET_CRATE,
-		RA3_MINE_ORE,
-		RA3_FORCE_MOVETO,
-		RA3_FORCE_ATTACKMOVETO,
-		RA3_REVERSE_MOVETO,
-		RA3_CHARGE_DEFENSES,
-		RA3_TELESTRATOR_DRAW,
-		RA3_PING_RADAR,
-		RA3_ENTER_TEXT,
-		RA3_PLACE_MP_BEACON_ATTACHED,
-		RA3_PLACE_ASSAULT_BEACON,
-		RA3_PLACE_ASSAULT_BEACON_ATTACHED,
-		RA3_PLACE_HOLD_BEACON,
-		RA3_PLACE_HOLD_BEACON_ATTACHED,
-		RA3_INFILTRATE_VISION_STRUCTURE,
-		RA3_INFILTRATE_ENERGY,
-		RA3_INFILTRATE_STEAL_MONEY,
-		RA3_INFILTRATE_VISION_UNITS,
-		RA3_INFILTRATE_RESET_TIMER,
-
-
 		// ***** dont forget to update CursorININames[] *****
-		NUM_MOUSE_CURSORS
+		NUM_MOUSE_CURSORS,
+
+		MAX_MOUSE_CURSORS = NUM_MOUSE_CURSORS + 32	///< with a game's own, after Generals' (addGameCursors)
 
 	};
 
@@ -296,7 +263,14 @@ public:
 	static const char *const CursorCaptureBlockReasonNames[];
 	static const char *const RedrawModeName[];
 
-	CursorInfo m_cursorInfo[NUM_MOUSE_CURSORS];
+	/// how many cursors the current game has: Generals', and its own after them
+	static Int getCursorCount() { return NUM_MOUSE_CURSORS + s_gameCursorCount; }
+	/// a game's own cursors, numbered from NUM_MOUSE_CURSORS on, by their INI names (kept, not copied)
+	static void addGameCursors( const char *const *names, Int count );
+	static const char *const *s_gameCursorNames;
+	static Int s_gameCursorCount;
+
+	CursorInfo m_cursorInfo[MAX_MOUSE_CURSORS];
 
 public:
 

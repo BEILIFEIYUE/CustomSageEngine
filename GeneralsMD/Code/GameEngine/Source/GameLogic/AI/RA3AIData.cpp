@@ -34,7 +34,7 @@
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"    // (KO-1) GGC_LOGIC_ENV
-#include "GameLogic/AIPathfind.h"    // (KO-1) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"    // (KO-1) RA3Pathfinder::ra3Rules4Game
 #include "Common/SageEnums.h"    // (E132 12-01, AIK-4) KindOfNames
 #include "GameLogic/GameLogic.h"    // (E132 12-01) the frame
 #include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01, AIK-3) Red Alert 3's statuses
@@ -358,7 +358,7 @@ void tokenStatuses(const Sage::TokenObject &o, const char *field, RA3Statuses &r
 Bool aiKindOfNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_KINDOF_OLD");
-	return !(v != nullptr && v[0] == '1') && Pathfinder::ra3Rules4Game();
+	return !(v != nullptr && v[0] == '1') && RA3Pathfinder::ra3Rules4Game();
 }
 
 Bool ra3KindsFor(const ThingTemplate *t)
@@ -388,7 +388,7 @@ Bool RA3Kinds::allOf(const ThingTemplate *t) const
 //-------------------------------------------------------------------------------------------------
 Bool ra3StatusesFor(const Object *o)
 {
-	if (o == nullptr || RA3ObjectExtension::weaponStatuses(o) == nullptr || !Pathfinder::ra3Rules4Game())
+	if (o == nullptr || RA3ObjectExtension::weaponStatuses(o) == nullptr || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_STATUSNAMES_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -570,7 +570,7 @@ void ObjectFilter::compileToken(const Sage::TokenObject &filter)
 static Bool aiFilterNoneNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_FILTER_NONE_OLD");
-	return !(v != nullptr && v[0] == '1') && Pathfinder::ra3Rules4Game();
+	return !(v != nullptr && v[0] == '1') && RA3Pathfinder::ra3Rules4Game();
 }
 
 Bool ObjectFilter::ra3KindsRule(Int rule, const RA3Kinds &include, const RA3Kinds &exclude, const ThingTemplate *t)
@@ -1010,7 +1010,7 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 	// and 886010 returns the FIRST entry matching the difficulty, so skirmish personalities inherit CoopBasePersonality's
 	// Brutal 200% income -- already active -- and 53 campaign coop personalities keep Easy 100% / Brutal 200%. =1: last entry)
 	const char *cheatFirstOld = GGC_LOGIC_ENV("GGC_RA3_AI_CHEAT_FIRST_OLD");
-	const Bool cheatFirst = Pathfinder::ra3Rules4Game() && !(cheatFirstOld != nullptr && cheatFirstOld[0] == '1');
+	const Bool cheatFirst = RA3Pathfinder::ra3Rules4Game() && !(cheatFirstOld != nullptr && cheatFirstOld[0] == '1');
 	for (const Sage::XmlView &e : v.list("ResourceMultiplierCheat"))
 		if (e.flag("Difficulty", difficulty))
 		{
@@ -1578,13 +1578,13 @@ void sweepTracked(UnsignedInt now)
 Bool informTargetNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_INFORM_TARGET_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool campaignSkirmishAINew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 const DamageTracking &damageTrackingOf(const ThingTemplate *t)

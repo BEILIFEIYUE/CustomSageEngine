@@ -30,7 +30,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/LogicPhysics.h"
+#include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -89,8 +89,13 @@ void RA3SquishCollide::onCollide( Object *other, const Coord3D *, const Coord3D 
 		return;
 
 	Object *self = getObject();
-	const Int ra3Rel = LogicPhysics::ra3CrushRelation(other, self);
+	const Int ra3Rel = RA3Crush::relation(other, self);
 	static const Bool s_crushLog = getenv("GGC_RA3_CRUSH_LOG") != nullptr && getenv("GGC_RA3_CRUSH_LOG")[0] == '1';
+	// (7A34E0) with its rules the crush is one, RA3PhysicsBehavior's (the level, the statuses, the direction, the crush weapon): this one
+	// is for the games without them. GGC_RA3_SQUISH_TWICE_OLD=1: a level 0 victim killed here too, whatever they say, as before
+	const char *twiceOld = GGC_LOGIC_ENV("GGC_RA3_SQUISH_TWICE_OLD");
+	if (ra3Rel >= 0 && !(twiceOld != nullptr && twiceOld[0] == '1'))
+		return;
 	if (s_crushLog && ra3Rel >= 0 && other->getCrusherLevel() > 0 && (ra3Rel == 1) != (other->getRelationship(self) != ALLIES))
 		fprintf(stderr, "[crushrule] f%u squish %u %s -> %u %s: rel %d\n", TheGameLogic->getFrame(), (unsigned)other->getID(),
 			other->getTemplate()->getName().str(), (unsigned)self->getID(), self->getTemplate()->getName().str(), ra3Rel);
@@ -99,7 +104,7 @@ void RA3SquishCollide::onCollide( Object *other, const Coord3D *, const Coord3D 
 		PhysicsBehavior *otherPhysics = other->getPhysics();
 		if (otherPhysics == nullptr)
 			return;
-		const Bool onContact = LogicPhysics::crushesOnContact(other, self);
+		const Bool onContact = RA3Crush::crushesOnContact(other, self);
 		GeometryInfo myGeom = self->getGeometryInfo();
 		myGeom.setMajorRadius(1.0f);
 		myGeom.setMinorRadius(1.0f);
@@ -117,11 +122,11 @@ void RA3SquishCollide::onCollide( Object *other, const Coord3D *, const Coord3D 
 
 		const Bool squish = onContact ?
 			((fabs(vel->x) >= 0.01f || fabs(vel->y) >= 0.01f || fabs(vel->z) >= 0.01f) &&
-			 LogicPhysics::crushDirectionPasses(other, self, *vel, otherPhysics->getForwardSpeed2D() < 0.0f)) :
+			 RA3Crush::directionPasses(other, self, *vel, otherPhysics->getForwardSpeed2D() < 0.0f)) :
 			(to.x * vel->x + to.y * vel->y > 0.0f);
-		if (squish && LogicPhysics::ra3CrushFastEnough(other))
+		if (squish && RA3Crush::fastEnough(other))
 		{
-			if (LogicPhysics::crusherPlaysCrushingSound(other) && !self->isEffectivelyDead())
+			if (!self->isEffectivelyDead())
 			{
 				AudioEventRTS crushing = *other->getTemplate()->getPerUnitSound("SoundCrushing");
 				crushing.setObjectID(other->getID());

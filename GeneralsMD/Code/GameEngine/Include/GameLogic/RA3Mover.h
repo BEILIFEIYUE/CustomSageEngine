@@ -84,7 +84,7 @@ public:
 
 	/// does the new mover move this object (physics' mover part on for it, its locomotor of the first batch)
 	static Bool handles( const Object *obj, const RA3Locomotor *loco );
-	/// (rules 4, S-E1 = r26 D W-1) a winged one on the new mover: a Red Alert 3 game of rules 4 (Pathfinder::ra3Rules4Game),
+	/// (rules 4, S-E1 = r26 D W-1) a winged one on the new mover: a Red Alert 3 game of rules 4 (RA3Pathfinder::ra3Rules4Game),
 	/// the native aircraft path (a SageMachine of an aircraft mode, F10), in the air; GGC_RA3_WINGS_MOVER_OLD=1: never
 	/// (Zero Hour's physics, as before)
 	static Bool wingsOn( const Object *obj );
@@ -136,7 +136,7 @@ public:
 	/// curve (6AD3A0, as 6B20A0 and its kin after a path result)
 	void newPath( Object *obj, const RA3Locomotor *loco, Path *path );
 	Bool madeFrom( const Path *path ) const;
-	/// OpenCNC (rules 4, P-D PF-04; Pathfinder::ra3Ring2CurveOn) one chain: the curve written into the pathfinder's path
+	/// OpenCNC (rules 4, P-D PF-04; RA3Pathfinder::ra3Ring2CurveOn) one chain: the curve written into the pathfinder's path
 	/// (Path::ra3TakeCurve). A curved path changed in place (ring 2, 6B1F50) or not seen yet (a loaded game): taken as it
 	/// is (no curve again: the original makes one only at a delivery), its cursor the path's
 	Bool ra3TakesAsIs( const Path *path ) const;

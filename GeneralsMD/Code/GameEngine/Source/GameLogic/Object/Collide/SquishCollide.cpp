@@ -37,7 +37,6 @@
 #include "Common/ThingFactory.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Damage.h"
-#include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/SquishCollide.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -94,28 +93,17 @@ void SquishCollide::onCollide( Object *other, const Coord3D *loc, const Coord3D 
 	}
 
 	// order matters: we want to know if IT considers ME to be an ally (a reversal of the usual situation)
-	// OpenCNC (rules 4, round 24 C 24.6.2, E1: 7A34E0's ally rule, LogicPhysics::ra3CrushRelation): a neutral or a friend
-	// only by its exceptions; Generals' (not a friend) otherwise
-	const Int ra3Rel = LogicPhysics::ra3CrushRelation(other, getObject());
-	static const Bool s_crushLog = getenv("GGC_RA3_CRUSH_LOG") != nullptr && getenv("GGC_RA3_CRUSH_LOG")[0] == '1';
-	if (s_crushLog && ra3Rel >= 0 && other->getCrusherLevel() > 0 && (ra3Rel == 1) != (other->getRelationship(getObject()) != ALLIES))
-		fprintf(stderr, "[crushrule] f%u squish %u %s -> %u %s: rel %d\n", TheGameLogic->getFrame(), (unsigned)other->getID(),
-			other->getTemplate()->getName().str(), (unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), ra3Rel);
-	if( other->getCrusherLevel() > 0 && (ra3Rel >= 0 ? ra3Rel == 1 : other->getRelationship(getObject()) != ALLIES))
+	if( other->getCrusherLevel() > 0 && other->getRelationship(getObject()) != ALLIES)
 	{
 		PhysicsBehavior *otherPhysics = other->getPhysics();
 		if (otherPhysics == nullptr)
 			return;
 
-		// OpenCNC (rules 4; IDA round 23 reader C, 23.6.5: SquishCollide's onCollide 7A34E0, E1 + E2): Red Alert 3's squish
-		// is this contact itself, the victim not behind the crusher (LogicPhysics::crushDirectionPasses), the crusher on the
-		// move (as PhysicsBehavior's crush). GGC_RA3_CRUSH_CONTACT_OLD=1: Generals' 1.0 radius and "moving toward", as before
-		const Bool onContact = LogicPhysics::crushesOnContact(other, self);
 		// use a 1.0 crush radius so the tank has to actually hit the infantry.
  		GeometryInfo myGeom = self->getGeometryInfo();
 		myGeom.setMajorRadius(1.0f);
 		myGeom.setMinorRadius(1.0f);
-		if (!onContact && !ThePartitionManager->geomCollidesWithGeom(other->getPosition(), other->getGeometryInfo(), other->getOrientation(),
+		if (!ThePartitionManager->geomCollidesWithGeom(other->getPosition(), other->getGeometryInfo(), other->getOrientation(),
 			self->getPosition(), myGeom, self->getOrientation())) {
 			return;
 		}
@@ -130,19 +118,8 @@ void SquishCollide::onCollide( Object *other, const Coord3D *loc, const Coord3D 
 		to.y = myPos->y - pos->y;
 		to.z = myPos->z - pos->z;
 
-		const Bool squish = onContact ?
-			((fabs(vel->x) >= 0.01f || fabs(vel->y) >= 0.01f || fabs(vel->z) >= 0.01f) &&
-			 LogicPhysics::crushDirectionPasses(other, self, *vel, otherPhysics->getForwardSpeed2D() < 0.0f)) :
-			(to.x * vel->x + to.y * vel->y > 0.0f);
-		if (squish && LogicPhysics::ra3CrushFastEnough(other))	// (24.6.3: 78E220's MinCrushVelocityPercent)
+		if (to.x * vel->x + to.y * vel->y > 0.0f)
 		{
-			// OpenCNC (Red Alert 3, R5.12): the crusher's crushing sound (its SoundCrushing), as it crushes
-			if (LogicPhysics::crusherPlaysCrushingSound(other) && !getObject()->isEffectivelyDead())
-			{
-				AudioEventRTS crushing = *other->getTemplate()->getPerUnitSound("SoundCrushing");
-				crushing.setObjectID(other->getID());
-				TheAudio->addAudioEvent(&crushing);
-			}
 			DamageInfo damageInfo;
 			damageInfo.in.m_damageType = DAMAGE_CRUSH;
 			damageInfo.in.m_deathType = DEATH_CRUSHED;

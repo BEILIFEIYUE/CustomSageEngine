@@ -38,7 +38,7 @@
 #include "GameClient/RA3Options.h"
 #include "GameClient/LookAtXlat.h"
 #include "Common/LogicSwitch.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/VictoryConditions.h"
@@ -1329,7 +1329,7 @@ void setLetterbox(bool on, bool withRadar)
 {
 	g_state.letterbox = on;
 	g_state.letterboxRadar = on && withRadar;
-	if (on && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	if (on && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
 		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 		if (!(uiOld != nullptr && uiOld[0] == '1'))
@@ -1365,7 +1365,7 @@ void setFadeImmediate(float alpha)
 void setInputDisabled(bool disabled)
 {
 	g_state.inputDisabled = disabled;
-	if (disabled && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	if (disabled && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
 		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 		if (!(uiOld != nullptr && uiOld[0] == '1'))

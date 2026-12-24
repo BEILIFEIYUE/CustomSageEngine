@@ -47,9 +47,9 @@ public:
 	GameMessage::Type evaluateContextCommand( Drawable *draw, const Coord3D *pos, CommandEvaluateType type );
 	/// OpenCNC (P-F PF-10, the scenario tool's "uimove"): the default move order on the ground at pos for the current
 	/// selection (handleDefaultMoveCommand), as a click (DO_COMMAND) or its cursor (DO_HINT), the team taken as there
-	GameMessage::Type ra3ScenarioMoveOrder( const Coord3D *pos, CommandEvaluateType type );
+	GameMessage::Type scenarioMoveOrder( const Coord3D *pos, CommandEvaluateType type );
 	/// OpenCNC (E272 12-18, the scenario tool's "uiclick"): a right-click context order on draw/pos for the current selection
-	GameMessage::Type ra3ScenarioContextOrder( Drawable *draw, const Coord3D *pos, CommandEvaluateType type );
+	GameMessage::Type scenarioContextOrder( Drawable *draw, const Coord3D *pos, CommandEvaluateType type );
 
 private:
 
@@ -143,20 +143,18 @@ enum FilterModes CPP_11(: Int)
 
 };
 
-class RA3SpecialPowerTemplate;
-
 class PickAndPlayInfo
 {
 public:
 	PickAndPlayInfo(); //INITIALIZE THE CONSTRUCTOR IN CPP
+	virtual ~PickAndPlayInfo() { }
 
 	Bool						m_air;					//Are we attacking an airborned target?
 	Drawable				*m_drawTarget;	//Do we have an override draw target?
 	WeaponSlotType	*m_weaponSlot;	//Are we forcing a specific weapon slot? nullptr if unspecified.
 	SpecialPowerType m_specialPowerType; //Which special power are use using? SPECIAL_INVALID if unspecified.
 	const Coord3D		*m_destination;	// OpenCNC (R5.12): where a move goes (nullptr if unspecified)
-	const SpecialPowerTemplate *m_specialPowerTemplate;	// ZH special power template
-	const RA3SpecialPowerTemplate *m_ra3SpecialPowerTemplate;	// OpenCNC (R5.12): standalone RA3 special power template
+	const SpecialPowerTemplate *m_specialPowerTemplate;	///< (nullptr if unspecified)
 };
 
 extern void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type msgType, PickAndPlayInfo *info = nullptr );

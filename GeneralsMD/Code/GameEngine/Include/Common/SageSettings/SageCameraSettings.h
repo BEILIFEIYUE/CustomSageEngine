@@ -3,9 +3,8 @@
 // Tiberian Twilight; ra3_1.12.game: CE1360). Command & Conquer 3 and Kane's Wrath have theirs in gamedata.ini
 // (SageGameData, setFromGameDataIni).
 // Not held, as the engine's view has nothing of the kind: DefaultScrollSpeedScalar +20 (5B7240),
-// DefaultHeightMapSmoothnessScalar +24 (540860), ScrollPitchMultiplier +32 (5C3000), CameraLockHeightDelta +72,
-// CameraEaseFactor +80 (5EB7D0), CameraTerrainSampleRadiusForHeight +76 (5C2930: the highest ground of the point and four
-// about it).
+// DefaultHeightMapSmoothnessScalar +24 (540860), CameraTerrainSampleRadiusForHeight +76 (5C2930: the highest ground of
+// the point and four about it). ScrollPitchMultiplier +32: 5C3000 works out a value from it that nothing reads.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -33,6 +32,8 @@ public:
 	Real m_shake[6] = { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };	///< +40..+60: 5C42B0: subtle, normal, strong, severe, cine extreme, cine insane
 	Real m_maxShakeIntensity = -1.0f;	///< +64: 5C42B0
 	Real m_maxShakeRange = -1.0f;		///< +68: 5C42B0
+	Real m_lockHeightDelta = -1.0f;		///< +72: 5EB7D0, the camera over what it is locked to
+	Real m_easeFactor = -1.0f;			///< +80: 5EB7D0, how much of the way a tethered camera goes a frame
 
 private:
 	Bool m_loaded = FALSE;

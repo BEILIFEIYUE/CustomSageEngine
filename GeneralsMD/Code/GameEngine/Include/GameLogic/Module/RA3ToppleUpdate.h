@@ -28,13 +28,13 @@
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 
-class RA3FXList;
+class SageFXList;
 //-------------------------------------------------------------------------------------------------
 class RA3ToppleUpdateModuleData : public UpdateModuleData
 {
 public:
-	const RA3FXList *m_toppleFX;
-	const RA3FXList *m_bounceFX;
+	const SageFXList *m_toppleFX;
+	const SageFXList *m_bounceFX;
 	AsciiString m_stumpName;
 	Real m_initialVelocityPercent;
 	Real m_initialAccelPercent;

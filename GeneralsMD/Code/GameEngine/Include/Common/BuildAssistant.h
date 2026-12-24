@@ -118,13 +118,14 @@ public:
 		NO_ENEMY_OBJECT_OVERLAP	= 0x00000020,	///< Can't overlap enemy objects only.
 		IGNORE_STEALTHED				= 0x00000040, ///< Units that we can't see are legal to "build" on. (when moving mouse around)
 		FAIL_STEALTHED_WITHOUT_FEEDBACK = 0x00000080, ///< USE WITH IGNORE_STEALTHED except it will fail without BIB feedback (when clicking to place).
-		IGNORE_BUILDER					= 0x00000100  ///< (OpenCNC, Red Alert 3) the builder is not in its own way: it becomes the building
+		IGNORE_BUILDER					= 0x00000100  ///< (OpenCNC) the builder is not in its own way: it becomes the building
 	};
 
 public:
 
 	BuildAssistant();
 	virtual ~BuildAssistant() override;
+	static BuildAssistant *create();		///< OpenCNC: the current game's
 
 	virtual void init() override;					///< for subsytem
 	virtual void reset() override;					///< for subsytem
@@ -188,24 +189,33 @@ public:
 
 	/// sell an object
 	virtual void sellObject( Object *obj );
-	/// (OpenCNC, Red Alert 3, R10.14) whether a structure can be sold at all: not what the game marks NOT_SELLABLE (its
-	/// tech buildings, civilian buildings, ore nodes, capture points); GGC_RA3_SELLALL=1: all, as before (to compare)
-	static Bool isSellable( const Object *obj );
+	virtual Bool isSellable( const Object *obj ) const { return TRUE; }		///< (OpenCNC) can it be sold at all
 
 	void xferTheSellList(Xfer *xfer );
 
-	/// (OpenCNC, Red Alert 3) clears a building's place as for a dozer's building: what a building removes (shrubs,
+	/// (OpenCNC) clears a building's place as for a dozer's building: what a building removes (shrubs,
 	/// rubble) goes, the player's and neutral units are told to move off; 'ignore' (the unit becoming the building) is
 	/// left alone. FALSE when something could not be moved
 	Bool clearForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle, Player *playerToBuild,
 	                           const Object *ignore = nullptr );
-	/// (OpenCNC, Red Alert 3) isRemovableForConstruction for the Red Alert 3 placement check (RA3Construction)
-	Bool ra3IsRemovableForConstruction( Object *obj ) { return isRemovableForConstruction( obj ); }
+	/// some objects will be "cleared" automatically when constructing
+	Bool isRemovableForConstruction( Object *obj );
+
+	/// (OpenCNC, checkSampleBuildLocation) TRUE: allows says whether build may stand on this ground; z: how high it stands there
+	virtual Bool judgesGround( const ThingTemplate *build, const Coord3D &at, Int cellType, Real &z, Bool &allows ) const { return FALSE; }
 
 protected:
 
-	/// some objects will be "cleared" automatically when constructing
-	Bool isRemovableForConstruction( Object *obj );
+	// OpenCNC: what a game changes of these rules; Zero Hour's here
+	virtual void onBuilt( Object *obj, Player *owner ) const { }										///< buildObjectNow's: made, not placed yet
+	virtual void fitFootprint( GeometryInfo &geom ) const { }											///< the box tested against what is there
+	virtual void placeOnSurface( Coord3D &pos ) const { }												///< how high a building stands there
+	virtual Bool testsGround( const ThingTemplate *build, const Coord3D &pos, Real angle, LegalBuildCode &result ) const { return FALSE; }	///< TRUE: result, no samples
+	virtual Bool standsOnWater( const ThingTemplate *build ) const { return FALSE; }
+	virtual Bool judgesFlatness( const ThingTemplate *build, const Coord3D &pos, Real angle, Bool &flat ) const { return FALSE; }	///< TRUE: flat, not the samples' heights
+	virtual Bool isFactoryBusy( const Object *factory ) const { return FALSE; }
+	virtual Bool paysAsBuilt( const Object *factory, const ThingTemplate *what ) const { return FALSE; }	///< the money is not asked for when it is queued
+	virtual Bool sellsItself( Object *obj, Bool &begun ) const { return FALSE; }							///< TRUE: begun or not, no sell list
 
 	/// clear the area of removable objects for construction
 	void clearRemovableForConstruction( const ThingTemplate *whatToBuild,

@@ -25,7 +25,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
 
-class RA3FXList;
+class SageFXList;
 class RA3Weapon;
 class RA3WeaponTemplate;
 class WeaponObjectFilter;
@@ -133,7 +133,7 @@ public:
 	{
 		return m_clipReloadTimeMax > m_clipReloadTime ? 0.5f * (m_clipReloadTime + m_clipReloadTimeMax) : static_cast<Real>(m_clipReloadTime);
 	}
-	const RA3FXList* getRA3FireFX() const { return m_ra3FireFX; }
+	const SageFXList* getRA3FireFX() const { return m_ra3FireFX; }
 	// OpenCNC (Red Alert 3, R5.12)
 	const AudioEventRTS& getRA3FireSoundPerClip() const { return m_ra3FireSoundPerClip; }
 	/// OpenCNC (Red Alert 3, 2026-10-29): its FiringDuration (the middle of its range, logic frames): how long a shot is
@@ -169,7 +169,7 @@ public:
 	/// RA3IncompatibleModifier; GGC_RA3_WEAPON_INCOMPAT_MOD_OLD)
 	const std::vector<AsciiString> &getRA3IncompatibleModifiers() const { return m_ra3IncompatibleModifiers; }
 	/// OpenCNC (rules 4, r28 B 8.10): Flags IGNORE_WALL_RELATIONSHIP (the template's +172 bit 10): 713950 item 4 lets a wall
-	/// victim through whatever the relationship (LogicPhysics.cpp, ra3WeaponAffectsVictim)
+	/// victim through whatever the relationship (RA3CrushRules.cpp, ra3WeaponAffectsVictim)
 	Bool isRA3IgnoreWallRelationship() const { return m_ra3IgnoreWallRelationship; }
 	/// OpenCNC (rules 4, result-A package 2 A; R40A-2 / R41B-1, E1 + E2): HoldDuringReload (the template's +297): its unit
 	/// frozen while it reloads (7BDF60; Weapon::reloadWithBonus, AIUpdateInterface::ra3StartFreezeFrom)
@@ -269,12 +269,12 @@ public:
 	static const std::vector<AsciiString> &ra3VetProjectileNames();
 
 private:
-	const RA3FXList* m_ra3FireFX = nullptr;														///< Red Alert 3 / Uprising standalone FireFX (Stage 8 -> RA3WeaponTemplate)
+	const SageFXList* m_ra3FireFX = nullptr;														///< Red Alert 3 / Uprising standalone FireFX (Stage 8 -> RA3WeaponTemplate)
 	Int m_clipReloadTimeMax;								///< OpenCNC: the longest reload (frames); the same as m_clipReloadTime but for Red Alert 3's weapons
 	Int m_forbiddenAntiMask;								///< OpenCNC (R11.2 (3)): Red Alert 3's ForbiddenAntiMask
 	/// Red Alert 3's nuggets in the data's order (not owned; RA3Weapon/RA3WeaponEffectNugget.h), and a warhead's FX where it hits
 	std::vector<const class RA3WeaponEffectNugget*> m_nuggets;
-	const class RA3FXList *m_ra3ImpactFX = nullptr;
+	const class SageFXList *m_ra3ImpactFX = nullptr;
 	Bool m_ra3NuggetsGiven;
 	Bool m_ra3MeleeWeapon;
 	/// OpenCNC: Red Alert 3's ScatterRadiusVsType: the scatter radius against the objects a filter takes, instead of

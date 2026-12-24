@@ -28,9 +28,10 @@
 #include "Common/BitFlagsIO.h"
 #include "Common/GameAudio.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/Xfer.h"
 #include "GameClient/Anim2D.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
@@ -78,7 +79,7 @@ void RA3CrateCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "HumanOnly", INI::parseBool, nullptr, offsetof(RA3CrateCollideModuleData, m_isHumanOnlyPickup) },
 		{ "AllowMultiPickup", INI::parseBool, nullptr, offsetof(RA3CrateCollideModuleData, m_allowMultiPickup) },
 		{ "PickupScience", parsePickupPlayerTech, nullptr, offsetof(RA3CrateCollideModuleData, m_pickupScience) },
-		{ "ExecuteFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3CrateCollideModuleData, m_executeFX) },
+		{ "ExecuteFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3CrateCollideModuleData, m_executeFX) },
 		{ "ExecuteAudioEvent", INI::parseAsciiString, nullptr, offsetof(RA3CrateCollideModuleData, m_executeAudioEvent) },
 		{ "KillOnPickup", INI::parseBool, nullptr, offsetof(RA3CrateCollideModuleData, m_killOnPickup) },
 		{ "ExecuteAnimation", INI::parseAsciiString, nullptr, offsetof(RA3CrateCollideModuleData, m_executionAnimationTemplate) },
@@ -110,7 +111,7 @@ void RA3CrateCollide::onCollide(Object *other, const Coord3D *, const Coord3D *)
 		if (executeCrateBehavior(other))
 		{
 			if (modData->m_executeFX != nullptr)
-				RA3FXList::doFXObj(modData->m_executeFX, other);
+				SageFXList::doFXObj(modData->m_executeFX, other);
 
 			if (!modData->m_executeAudioEvent.isEmpty() &&
 			    modData->m_executeAudioEvent.compareNoCase("nosound") != 0 &&
@@ -169,7 +170,7 @@ Bool RA3CrateCollide::isValidToExecute(const Object *other) const
 		return FALSE;
 	if (md->m_isHumanOnlyPickup && other->getControllingPlayer() && (other->getControllingPlayer()->getPlayerType() != PLAYER_HUMAN))
 		return FALSE;
-	if ((md->m_pickupScience != nullptr) && other->getControllingPlayer() && !other->getControllingPlayer()->hasRA3Tech(md->m_pickupScience))
+	if ((md->m_pickupScience != nullptr) && other->getControllingPlayer() && !RA3Player::of(other->getControllingPlayer())->hasRA3Tech(md->m_pickupScience))
 		return FALSE;
 	if (other->isKindOf(KINDOF_PARACHUTE))
 		return FALSE;

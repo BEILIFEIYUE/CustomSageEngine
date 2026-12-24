@@ -31,7 +31,6 @@
 #include "Common/Player.h"
 #include "Common/GlobalData.h"
 #include "Common/GameEngine.h"
-#include "Common/RA3Game.h"
 #include "GameClient/ClientInstance.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/MessageBox.h"
@@ -45,6 +44,7 @@
 #include "GameNetwork/GameMessageParser.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
 #include "GameNetwork/networkutil.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/GameLogic.h"
 #include "Common/RandomValue.h"
 #include "Common/CRCDebug.h"
@@ -479,7 +479,7 @@ void RecorderClass::updatePlayback() {
 void RecorderClass::stopPlayback() {
 	// OpenCNC (R11.1): the gap log of the replay that ends
 	if (m_file != nullptr && !m_doingAnalysis)
-		RA3Game::gapReport("replay end");
+		GameLogicExtension::current().onReplayEnd();
 	if (m_file != nullptr) {
 		m_file->close();
 		m_file = nullptr;

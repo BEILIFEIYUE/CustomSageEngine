@@ -98,6 +98,9 @@ public:
 	virtual void calcBounds(const GeometryInfo &g, Real &circleRadius, Real &sphereRadius, Real &centerZ) const = 0;
 	/// saves or loads the shapes; the ones the geometry has then
 	virtual const GeometryShapes *xferShapes(Xfer *xfer, const GeometryShapes *shapes) const = 0;
+	virtual Int getShapeCount(const GeometryInfo &g) const = 0;
+	/// one of the shapes as a geometry of its own and where it is, for an object at pos facing angle
+	virtual void placeShape(const GeometryInfo &g, Int i, const Coord3D &pos, Real angle, GeometryInfo &geom, Coord3D &at) const = 0;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -141,6 +144,8 @@ public:
 	static void setExtension(const GeometryExtension *extension) { s_extension = extension; }
 	const GeometryShapes *getShapes() const { return m_shapes; }
 	void setShapes(const GeometryShapes *shapes);
+	Int getShapeCount() const { return m_shapes ? s_extension->getShapeCount(*this) : 1; }
+	void placeShape(Int i, const Coord3D &pos, Real angle, GeometryInfo &geom, Coord3D &at) const { s_extension->placeShape(*this, i, pos, angle, geom, at); }	///< (with shapes only)
 
 	GeometryInfo(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius)
 	{
