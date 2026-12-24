@@ -881,6 +881,50 @@ void updateCameraAreas()
 
 typedef Bool (*CheckedCondition)(const RA3ScriptCondition *c);
 
+/// 0x593870, 0x9977E0: one of that type of those players within the unit's sight and both their sizes, on the same side of the map's
+/// border and not invisible to it. A player there is none of: no
+Bool condTypeSighted(const RA3ScriptCondition *c)
+{
+	const Object *spotter = unitOrRemains(paramStr(c, 0));
+	const std::vector<Player *> owners = playersOf(c, 2);
+	if (!spotter || owners.empty())
+		return FALSE;
+	const Coord3D &from = *spotter->getPosition();
+	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (obj == spotter || obj->isEffectivelyDead() || obj->isOffMap() != spotter->isOffMap()
+			|| std::find(owners.begin(), owners.end(), obj->getControllingPlayer()) == owners.end())
+			continue;
+		if (obj->testStatus(OBJECT_STATUS_STEALTHED) && !obj->testStatus(OBJECT_STATUS_DETECTED))
+			continue;
+		const Real reach = spotter->getVisionRange() + spotter->getGeometryInfo().getBoundingCircleRadius() + obj->getGeometryInfo().getBoundingCircleRadius();
+		if (sqr(obj->getPosition()->x - from.x) + sqr(obj->getPosition()->y - from.y) <= sqr(reach) && isExactlyOfType(obj, paramStr(c, 1)))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x593D00: not in a network game
+Bool condNamedSelected(const RA3ScriptCondition *c)
+{
+	return !TheGameLogic->isInMultiplayerGame() && isUnitSelectedByLocalPlayer(resolveUnit(paramStr(c, 0)));
+}
+
+/** 0x556C40, 0x556D00, 0x556D70: the way the camera went since the map began (kind 0 scrolled, 1 turned, 2 its height), told
+	* once when it is more than what the condition asked last asks for; a condition's first look takes back what was told */
+Bool cameraMoved(const RA3ScriptCondition *c, Int kind)
+{
+	MapScriptState::CameraWay &way = state().cameraWays[kind];
+	const Real wanted = paramReal(c, 0, 0.0f);
+	if (state().condCamBaseline.emplace(c, 0.0f).second)
+	{
+		way.told = 0.0f;
+		way.wanted = wanted;
+		way.waiting = TRUE;
+	}
+	return way.told > wanted;
+}
+
 const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 {
 	static const std::unordered_map<std::string, CheckedCondition> s_conditions = {
@@ -941,6 +985,11 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "PLAYER_TRIGGERED_SPECIAL_POWER_IN_AREA", condTriggeredPowerInArea },
 		{ "SKIRMISH_SPECIAL_POWER_READY", condPowerReady },
 		{ "TEAM_CAN_PATH_TO_WAYPOINT", condTeamCanPath },
+		{ "TYPE_SIGHTED", condTypeSighted },
+		{ "NAMED_SELECTED", condNamedSelected },
+		{ "CAMERA_SCROLL_DISTANCE", [](const RA3ScriptCondition *c) { return cameraMoved(c, 0); } },
+		{ "CAMERA_ROTATE_DISTANCE", [](const RA3ScriptCondition *c) { return cameraMoved(c, 1); } },
+		{ "CAMERA_ZOOM_DISTANCE", [](const RA3ScriptCondition *c) { return cameraMoved(c, 2); } },
 		{ "HAS_FINISHED_VIDEO", condFinishedVideo },
 		{ "CAMERA_ENTERED_AREA", condCameraEnteredArea },
 	};

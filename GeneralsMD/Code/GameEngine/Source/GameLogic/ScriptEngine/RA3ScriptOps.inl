@@ -600,6 +600,69 @@ void runUnitCommand(Object *u, const AsciiString &name, Object *target, const Co
 	}
 }
 
+/// 0x5982B0: so many of a hundred of the members that can use it
+void opTeamPartCommand(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 1));
+	if (!team || !TheRA3LogicCommandSetStore)
+		return;
+	const std::string wanted = RA3Tutorial::normalizeName(actStr(a, 2).str());
+	std::vector<Object *> able;
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+	{
+		Object *u = it.cur();
+		const RA3LogicCommandSet *set = u && !u->isDisabled() ? TheRA3LogicCommandSetStore->findForObject(u) : nullptr;
+		if (!set)
+			continue;
+		for (const RA3LogicCommand *command : set->getCommands())
+		{
+			RA3UIData::Command rc;
+			if (!command || RA3Tutorial::normalizeName(command->getRawName().str()) != wanted || !RA3UIData::command(command->getRawName().str(), rc))
+				continue;
+			const RA3SpecialPowerTemplate *sp = rc.type == "SPECIAL_POWER" ? resolveSpecialPowerTemplate(rc.power.c_str()) : nullptr;
+			if (rc.type != "SPECIAL_POWER" || (sp && RA3ObjectExtension::specialPowerModule(u, sp)))
+			{
+				able.push_back(u);
+				break;
+			}
+		}
+	}
+	const size_t count = static_cast<size_t>(std::max(0.0f, std::ceil(able.size() * actReal(a, 0, 100.0f) * 0.01f)));
+	for (size_t i = 0; i < able.size() && i < count; ++i)
+		runUnitCommand(able[i], actStr(a, 2), nullptr, nullptr);
+}
+
+/// 0x59A700, 0x597690: where the other one is, facing east; none when there is one of that name, or no such team
+void opSpawnAtNamed(const RA3ScriptAction *a)
+{
+	const AsciiString &name = actStr(a, 0);
+	const Object *at = unitOrRemains(actStr(a, 3));
+	const ThingTemplate *what = resolveThingTemplate(actStr(a, 1).str());
+	Team *team = resolveTeam(actStr(a, 2));
+	if (!at || !what || !team || (name.isNotEmpty() && resolveUnit(name)))
+		return;
+	Object *obj = TheThingFactory->newObject(what, team);
+	if (!obj)
+		return;
+	if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+		RA3ObjectExtension::setPurchasePrice(obj, static_cast<Real>(what->calcCostToBuild(obj->getControllingPlayer())));
+	obj->setPosition(at->getPosition());
+	obj->setOrientation(0.0f);
+	obj->setProducer(nullptr);
+	MapScriptState &st = state();
+	if (name.isNotEmpty() && name.compareNoCase("<This Object>") != 0)
+	{
+		const char *slash = strchr(name.str(), '/');
+		const AsciiString own(slash && slash[1] ? slash + 1 : name.str());
+		transferObjectName(own, obj);
+		st.unitRefs[normalizeScriptKey(name)] = obj->getID();
+		st.unitRefs[normalizeScriptKey(own)] = obj->getID();
+	}
+	st.populatedTeams.insert(team);
+	if (team->getPrototype())
+		st.createdTeamProtos.insert(team->getPrototype());
+}
+
 void opNamedCommand(const RA3ScriptAction *a)
 {
 	runUnitCommand(resolveUnit(actStr(a, 0)), actStr(a, 1), nullptr, nullptr);
@@ -2340,6 +2403,8 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "SELECT_OBJECT", opSelect },
 		{ "MAP_REVEAL_ALL", opRevealAll },
 		{ "CAMPAIGN_CREATE_AUTO_SAVE", opAutoSave },
+		{ "TEAM_PARTIAL_USE_COMMANDBUTTON", opTeamPartCommand },
+		{ "UNIT_SPAWN_NAMED_OBJECT_ON_TEAM_AT_NAMED_OBJECT_LOCATION", opSpawnAtNamed },
 		{ "MOVE_CAMERA_TO_NAMED", [](const RA3ScriptAction *a) { cameraTo(unitOrRemains(actStr(a, 0)), a, 1); } },
 		{ "PLAYER_CAMERA_MOVE_TO_NAMED", opPlayerCameraToNamed },
 		{ "ZOOM_CAMERA", opZoomCamera },

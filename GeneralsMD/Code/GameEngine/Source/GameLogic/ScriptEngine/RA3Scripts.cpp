@@ -365,6 +365,13 @@ struct MapScriptState
 	Real lastCamAngle = 0.0f;
 	Real lastCamHeight = 0.0f;
 	Real lastCamZoom = 1.0f;
+	struct CameraWay		///< (0x4F23E0) what the view told of the way it went
+	{
+		Real told = 0.0f;
+		Real wanted = 0.0f;
+		Bool waiting = FALSE;
+	};
+	CameraWay cameraWays[3];				///< scrolled, turned, its height
 	Real cumScrollDist = 0.0f;
 	Real cumRotateDeg = 0.0f;
 	Real cumZoomDist = 0.0f;
@@ -504,6 +511,8 @@ void clearRuntimeState(MapScriptState &st)
 	st.activePaths.clear();
 	st.completedPaths.clear();
 	st.hasLastCam = false;
+	for (MapScriptState::CameraWay &way : st.cameraWays)
+		way = MapScriptState::CameraWay();
 	st.cumScrollDist = 0.0f;
 	st.cumRotateDeg = 0.0f;
 	st.cumZoomDist = 0.0f;
@@ -1445,6 +1454,15 @@ void updateCameraDistances()
 		const Real dHeight = std::fabs(height - st.lastCamHeight);
 		const Real dZoomScaled = std::fabs(zoom - st.lastCamZoom) * 550.0f;
 		st.cumZoomDist += (dHeight > dZoomScaled ? dHeight : dZoomScaled);
+
+		const Real went[3] = { std::sqrt(dx * dx + dy * dy), dAng, dHeight > dZoomScaled ? dHeight : dZoomScaled };
+		const Real all[3] = { st.cumScrollDist, st.cumRotateDeg, st.cumZoomDist };
+		for (Int kind = 0; kind < 3; ++kind)
+			if (MapScriptState::CameraWay &way = st.cameraWays[kind]; way.waiting && went[kind] > 0.0f && all[kind] > way.wanted)
+			{
+				way.told = all[kind];
+				way.waiting = FALSE;
+			}
 	}
 
 	st.lastCamPos = pos;
