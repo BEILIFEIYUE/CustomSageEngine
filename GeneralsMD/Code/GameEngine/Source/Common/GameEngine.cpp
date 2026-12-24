@@ -551,9 +551,9 @@ void GameEngine::init()
 				? TheGlobalData->m_ra3GameDir
 				: TheGlobalData->m_rauGameDir;
 			// Switch 3 (-ra3game + -cc4game): Tiberian Twilight in TheRauAssetManager instead (one second game at a time)
-			const Bool dualCC4 = !dualRau && TheGlobalData->m_ra3GameDir.isNotEmpty() && TheGlobalData->m_cc4GameDir.isNotEmpty() && Sage::cc4Sage2();
+			const Bool dualCC4 = !dualRau && TheGlobalData->m_ra3GameDir.isNotEmpty() && TheGlobalData->m_cc4GameDir.isNotEmpty();
 			if (TheGlobalData->m_cc4GameDir.isNotEmpty() && !dualCC4)
-				fprintf(stderr, "[ra3] -cc4game is not loaded: it needs -ra3game, no -raugame and GGC_CC4_SAGE2_OLD not set\n");
+				fprintf(stderr, "[ra3] -cc4game is not loaded: it needs -ra3game and no -raugame\n");
 			Sage::setDualGame(dualRau ? Sage::Game::Uprising : Sage::Game::RedAlert3);
 			if (TheGlobalData->m_ra3Language.isEmpty() && primaryDir.isNotEmpty())
 			{

@@ -2460,8 +2460,8 @@ void RA3SpecialAbilityUpdate::setNamedStatus( Object *obj, const char *status, B
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialAbilityUpdate::cc3TargetRefused() const
 {
-	if (!optBit(0) || m_target == INVALID_ID || (m_state != STATE_APPROACH && m_state != STATE_FACE && m_state != STATE_UNPACK && m_state != STATE_PREPARE) ||
-		!Sage::structuredGame(Sage::currentGame()) || !Sage::sage2Game())
+	if (!optBit(0) || m_target == INVALID_ID  || (m_state != STATE_APPROACH && m_state != STATE_FACE && m_state != STATE_UNPACK && m_state != STATE_PREPARE)  ||
+		!Sage::structuredGame(Sage::currentGame()))
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
 	if (old != nullptr && old[0] == '1')

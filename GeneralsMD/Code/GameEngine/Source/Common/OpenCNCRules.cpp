@@ -287,9 +287,7 @@ const char *ruleSetName(RuleSet ruleSet)
 	switch (ruleSet)
 	{
 	case RULESET_GENERALS: return "Generals";
-	case RULESET_RA3: return "Red Alert 3";
-	case RULESET_CC3: return "C&C 3";
-	case RULESET_CC4: return "C&C 4";
+	case RULESET_RA3: return "SAGE 2.0";
 	}
 	return "?";
 }
@@ -298,18 +296,6 @@ RuleSet ruleSetOf(const Object *)
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only)
 		return RULESET_GENERALS;
-	switch (Sage::currentGame())
-	{
-	case Sage::Game::RedAlert3:
-	case Sage::Game::Uprising:
-		return RULESET_RA3;
-	case Sage::Game::TiberiumWars:
-		return Sage::cc3Sage2() ? RULESET_RA3 : RULESET_CC3;	// (SAGE 2.0's: SageGame.h)
-	case Sage::Game::KanesWrath:
-		return Sage::kwSage2() ? RULESET_RA3 : RULESET_CC3;	// (SAGE 2.0's: SageGame.h)
-	case Sage::Game::TiberianTwilight:
-		return Sage::cc4Sage2() ? RULESET_RA3 : RULESET_CC4;	// (SAGE 2.0's: SageGame.h)
-	}
 	return RULESET_RA3;
 }
 

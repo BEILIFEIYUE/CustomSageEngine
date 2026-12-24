@@ -294,7 +294,7 @@ void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 	// it): a bomb on the ground does not hurt what flies over it, the Desolator's radiation not a submerged
 	// submarine. GGC_RA3_AREAANTI_OLD=1: everyone in its radius, as before
 	const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
-	const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && Sage::sage2Game();
+	const Bool byAnti = !areaAntiOld && hit.weapon  && TheGlobalData->m_ra3Only;
 	// (rules 4, e11_dmg) the original's DamageNugget's ways (RA3DamageWays, ra3TaperedDamage)
 	RA3DamageWays ways;
 	const Bool rules4 = ra3DamageRules4();

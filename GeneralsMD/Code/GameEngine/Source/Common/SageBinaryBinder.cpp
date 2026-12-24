@@ -504,19 +504,16 @@ void SageBinaryBinder::bindUpgrades(const Sage::ImportResult &r)
 {
 	if (!TheNameKeyGenerator || r.binaryUpgrades.empty())
 		return;
-	if (Sage::sage2Game())
-	{
-		if (!TheRA3UpgradeCenter)
-			return;
-		for (const Sage::BinaryUpgradeItem &item : r.binaryUpgrades)
-		{
-			const Sage::Game game = SageAssetManager::gameForEngineName(item.name.c_str());
-			RA3UpgradeTemplate *upg = TheRA3UpgradeCenter->createOrGet(item.name.c_str(), game);
-			if (upg && item.asset && item.asset->data && upg->getInstanceId() == 0)
-				upg->initFromAsset(*item.asset, game, item.name.c_str());
-		}
+	if (!TheRA3UpgradeCenter)
 		return;
+	for (const Sage::BinaryUpgradeItem &item : r.binaryUpgrades)
+	{
+		const Sage::Game game = SageAssetManager::gameForEngineName(item.name.c_str());
+		RA3UpgradeTemplate *upg = TheRA3UpgradeCenter->createOrGet(item.name.c_str(), game);
+		if (upg && item.asset && item.asset->data && upg->getInstanceId() == 0)
+			upg->initFromAsset(*item.asset, game, item.name.c_str());
 	}
+	return;
 	if (!TheUpgradeCenter)
 		return;
 	for (const Sage::BinaryUpgradeItem &item : r.binaryUpgrades)
@@ -548,19 +545,16 @@ void SageBinaryBinder::bindSpecialPowers(const Sage::ImportResult &r, const Sage
 	(void)opt;
 	if (r.binarySpecialPowers.empty())
 		return;
-	if (Sage::sage2Game())
-	{
-		if (!TheRA3SpecialPowerStore)
-			return;
-		for (const Sage::BinarySpecialPowerItem &item : r.binarySpecialPowers)
-		{
-			const Sage::Game game = SageAssetManager::gameForEngineName(item.name.c_str());
-			RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore->createOrGet(item.name.c_str(), game);
-			if (sp && item.asset && item.asset->data && sp->getInstanceId() == 0)
-				sp->initFromAsset(*item.asset, game, item.name.c_str());
-		}
+	if (!TheRA3SpecialPowerStore)
 		return;
+	for (const Sage::BinarySpecialPowerItem &item : r.binarySpecialPowers)
+	{
+		const Sage::Game game = SageAssetManager::gameForEngineName(item.name.c_str());
+		RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore->createOrGet(item.name.c_str(), game);
+		if (sp && item.asset && item.asset->data && sp->getInstanceId() == 0)
+			sp->initFromAsset(*item.asset, game, item.name.c_str());
 	}
+	return;
 	if (!TheSpecialPowerStore)
 		return;
 	for (const Sage::BinarySpecialPowerItem &item : r.binarySpecialPowers)
@@ -614,7 +608,7 @@ void SageBinaryBinder::bindArmors(const Sage::ImportResult &r)
 		if (!item.asset)
 			continue;
 		const Sage::Game game = SageAssetManager::gameForEngineName(item.name.c_str());
-		if (Sage::sage2Game(game) && TheRA3ArmorTemplateStore)
+		if (TheRA3ArmorTemplateStore)
 		{
 			RA3ArmorTemplate &ra3Tmpl = TheRA3ArmorTemplateStore->createOrReplace(item.name.c_str());
 			ra3Tmpl.initFromAsset(*item.asset, game);
@@ -817,14 +811,11 @@ void SageBinaryBinder::bindOCLs(const Sage::ImportResult &r)
 {
 	if (r.binaryOCLs.empty())
 		return;
-	if (Sage::sage2Game())
-	{
-		if (!TheRA3ObjectCreationListStore)
-			return;
-		for (const Sage::BinaryOCLItem &item : r.binaryOCLs)
-			TheRA3ObjectCreationListStore->bindFromSageBinary(item);
+	if (!TheRA3ObjectCreationListStore)
 		return;
-	}
+	for (const Sage::BinaryOCLItem &item : r.binaryOCLs)
+		TheRA3ObjectCreationListStore->bindFromSageBinary(item);
+	return;
 	if (!TheObjectCreationListStore)
 		return;
 	for (const Sage::BinaryOCLItem &item : r.binaryOCLs)
@@ -1286,8 +1277,7 @@ void bindRA3SpecialPowerBaseData(const Sage::BinarySpecialPowerBaseSpec &src, RA
 UnsignedInt abilityMsToFrames(uint32_t ms)
 {
 	const bool timingOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_TIMING_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_TIMING_OLD")[0] == '1';
-	if (!timingOld && TheGlobalData && TheGlobalData->m_ra3Only &&
-		Sage::sage2Game())
+	if (!timingOld && TheGlobalData  && TheGlobalData->m_ra3Only)
 	{
 		return ((UnsignedInt)ms * 15u / 1000u) * (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15);
 	}
@@ -1683,8 +1673,7 @@ void bindUpgradeFamilyData(const Sage::BinaryUpgradeModuleSpec &src, const std::
 		return;
 	}
 
-	if (src.subKind == Sage::BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER && Sage::structuredGame(Sage::currentGame()) &&
-	    Sage::sage2Game())
+	if (src.subKind == Sage::BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER && Sage::structuredGame(Sage::currentGame()))
 	{
 		CC3UnpauseSpecialPowerUpgradeModuleData *u = static_cast<CC3UnpauseSpecialPowerUpgradeModuleData *>(md);
 		bindRA3UpgradeMuxData(src.mux, u->m_upgradeMuxData);
@@ -3839,7 +3828,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 	}
 }
 
-/// the special powers over Red Alert 3's (Sage::cc3Sage2): their data from its stores; FALSE: not one of them
+/// the special powers over Red Alert 3's: their data from its stores; FALSE: not one of them
 bool bindCC3Sage2Power(const Sage::BinaryCC3ModuleSpec &src, ModuleData *md)
 {
 	switch (src.subKind)
@@ -3885,7 +3874,7 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 			d->m_slaveStatus.push_back(AsciiString(s.c_str()));
 		return;
 	}
-	if (Sage::structuredGame(Sage::currentGame()) && Sage::sage2Game() && bindCC3Sage2Power(src, md))
+	if (Sage::structuredGame(Sage::currentGame()) && bindCC3Sage2Power(src, md))
 		return;
 	switch (src.subKind)
 	{
@@ -4393,7 +4382,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		// 6. Prerequisites, Energy, Vision
 		{
 			const Sage::Game objGame = SageAssetManager::gameForEngineName(item.name.c_str());
-			if (Sage::sage2Game(objGame) && TheNameKeyGenerator)
+			if (TheNameKeyGenerator)
 			{
 				const NameKeyType objKey = TheNameKeyGenerator->nameToKey(tt->getName());
 				RA3GameDependency::clearForTemplate(objKey);
@@ -4506,8 +4495,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		// 7. ArmorSets, RA3WeaponSlots, WeaponSets
 		if (!item.armorSets.empty())
 		{
-			const Sage::Game objGame = SageAssetManager::gameForEngineName(item.name.c_str());
-			if (Sage::sage2Game(objGame) && TheRA3ArmorTemplateStore && TheNameKeyGenerator)
+			if (TheRA3ArmorTemplateStore && TheNameKeyGenerator)
 			{
 				const NameKeyType objKey = TheNameKeyGenerator->nameToKey(tt->getName());
 				TheRA3ArmorTemplateStore->clearTemplateArmorSets(objKey);

@@ -6966,26 +6966,16 @@ static bool importProjectileOne(const std::string &name, Sage::ImportOptions &op
 	try
 	{
 		SageBinaryBinder::bindUpgrades(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
 		SageBinaryBinder::bindFXLists(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".fx", r.fxListIni);
 		SageBinaryBinder::bindArmors(r);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		SageBinaryBinder::bindLocomotors(r, opt);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		SageBinaryBinder::bindWeapons(r);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
 		SageBinaryBinder::bindProjectiles(r);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
 		SageBinaryBinder::bindOCLs(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".ocl", r.oclIni);
 		SageBinaryBinder::bindCreatedObjects(r);
 		loadIni("RA3:" + name + ".created", r.createdIni);
 		SageBinaryBinder::bindObjects(r);
@@ -7013,26 +7003,16 @@ static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, s
 	try
 	{
 		SageBinaryBinder::bindUpgrades(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
 		SageBinaryBinder::bindFXLists(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".fx", r.fxListIni);
 		SageBinaryBinder::bindArmors(r);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		SageBinaryBinder::bindLocomotors(r, opt);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		SageBinaryBinder::bindWeapons(r);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
 		SageBinaryBinder::bindProjectiles(r);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
 		SageBinaryBinder::bindOCLs(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".ocl", r.oclIni);
 		SageBinaryBinder::bindCreatedObjects(r);
 		loadIni("RA3:" + name + ".created", r.createdIni);
 		SageBinaryBinder::bindObjects(r);
@@ -7096,24 +7076,14 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	{
 		part = "upgrade";
 		SageBinaryBinder::bindUpgrades(r);
-		if (!Sage::sage2Game())
-			load("upgrade", r.upgradeIni);
 		part = "specialpower";
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		if (!Sage::sage2Game())
-			load("specialpower", r.specialPowerIni);
 		part = "fx";
 		SageBinaryBinder::bindFXLists(r);
-		if (!Sage::sage2Game())
-			load("fx", r.fxListIni);
 		part = "armor";
 		SageBinaryBinder::bindArmors(r);
-		if (!Sage::sage2Game())
-			load("armor", r.armorIni);
 		part = "locomotor";
 		SageBinaryBinder::bindLocomotors(r, opt);
-		if (!Sage::sage2Game())
-			load("locomotor", r.locomotorIni);
 		part = "weapon";
 		SageBinaryBinder::bindWeapons(r);
 		load("weapon", r.weaponIni);
@@ -7124,8 +7094,6 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		// an OCL names its objects, found when it runs)
 		part = "ocl";
 		SageBinaryBinder::bindOCLs(r);
-		if (!Sage::sage2Game())
-			load("ocl", r.oclIni);
 		part = "created";
 		SageBinaryBinder::bindCreatedObjects(r);
 		load("created", r.createdIni);
@@ -7543,7 +7511,7 @@ void loadRA3StandaloneStoresFrom(SageAssetManager *mgr)
 
 void RA3Game::importObjects()
 {
-	if (TheSageAssetManager && Sage::sage2Game())
+	if (TheSageAssetManager)
 	{
 		static bool s_standaloneStoresLoaded = false;
 		if (!s_standaloneStoresLoaded)
@@ -7744,7 +7712,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		return;
 	const DWORD start = GetTickCount();
 	SageAssetManager *mapMgr = SageAssetManager::mapManager();
-	if (mapMgr && Sage::sage2Game())
+	if (mapMgr)
 		loadRA3StandaloneStoresFrom(mapMgr);
 
 	// the kinds of objects the map places that the engine does not know yet, in a fixed order (the
@@ -7892,7 +7860,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	// OpenCNC (rules 4 data, E128 12-01, OC-1) what the OCL nuggets kept for rules 4 make (RA3OrdersR4Only: the rising balloon)
 	// that the engine has not got yet, last too, as the debris above (the others' template numbers stay). GGC_RA3_OCL_MOVE_OLD=1:
 	// none (the importer drops those nuggets, as before)
-	if (Sage::sage2Game() && TheRA3ObjectCreationListStore)
+	if (TheRA3ObjectCreationListStore)
 	{
 		std::vector<AsciiString> names;
 		TheRA3ObjectCreationListStore->laterObjects(names);

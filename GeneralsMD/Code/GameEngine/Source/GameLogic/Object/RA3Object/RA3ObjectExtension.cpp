@@ -249,7 +249,7 @@ Bool RA3ObjectExtension::isPhysicsModule(const Module *made) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::createExperienceTracker(const Player *controller)
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
+	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
 	m_experienceTracker = newInstance(RA3ExperienceTracker)(m_object);
 	if (controller)
@@ -416,7 +416,7 @@ void RA3ObjectExtension::applyMapRecruitable(Bool recruitable)
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::applyMapUpgrade(const AsciiString &name)
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
+	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
 	if (const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(name) : nullptr)
 		giveUpgrade(m_object, ut);
@@ -442,7 +442,7 @@ void RA3ObjectExtension::applyMapUpgrades(Dict *properties)
 			if (p > start)
 			{
 				std::string tok(start, static_cast<size_t>(p - start));
-				if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::sage2Game())
+				if (TheGlobalData && TheGlobalData->m_ra3Only)
 				{
 					const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(AsciiString(tok.c_str())) : nullptr;
 					if (ut)
@@ -612,7 +612,7 @@ void RA3ObjectExtension::statusChanged()
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::updateUpgradeModules()
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
+	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
 	RA3UpgradeMaskType ra3Mask;
 	ra3Mask.clear();
@@ -635,7 +635,7 @@ Bool RA3ObjectExtension::updateUpgradeModules()
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::refreshSubObjectUpgrades()
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
+	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
 	for (BehaviorModule** module = m_object->getBehaviorModules(); *module; ++module)
 	{
@@ -1976,7 +1976,7 @@ Bool RA3ObjectExtension::getDisguise(Bool &disguised, const ThingTemplate *&as, 
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::crcUpgrades(Xfer *xfer)
 {
-	if (TheGlobalData->m_ra3Only && Sage::sage2Game())
+	if (TheGlobalData->m_ra3Only)
 		xfer->xferUser(&m_upgradesCompleted, sizeof(m_upgradesCompleted));
 }
 
@@ -1989,7 +1989,7 @@ Snapshot *RA3ObjectExtension::getExperienceSnapshot()
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::xferUpgrades(Xfer *xfer)
 {
-	if (TheGlobalData->m_ra3Only && Sage::sage2Game())
+	if (TheGlobalData->m_ra3Only)
 		RA3UpgradeCenter::xferUpgradeMask( xfer, &m_upgradesCompleted );
 }
 

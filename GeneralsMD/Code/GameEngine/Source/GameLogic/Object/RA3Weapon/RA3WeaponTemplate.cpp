@@ -388,7 +388,7 @@ Bool RA3WeaponTemplate::ra3HasSplitEffects() const
 Bool ra3RangeRules()
 {
 	const Bool old = (GGC_LOGIC_ENV("GGC_RA3_RANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_RANGE_OLD")[0] == '1');
-	return !old && TheGlobalData->m_ra3Only && Sage::sage2Game();
+	return !old && TheGlobalData->m_ra3Only;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2596,8 +2596,8 @@ Bool RA3WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *sou
 	const Bool hoverClickGate = RA3WeaponSet::ra3ForceAttackHoverClickOn() && !(source != nullptr && source->isKindOf(KINDOF_PROJECTILE));
 	const Bool forced = hoverClickGate ? (RA3WeaponSet::ra3ForceAttackFriendOn() && isForced)
 	                                   : RA3WeaponSet::ra3IsSourceForceAttacking(source, isForced);
-	if (m_ra3NuggetsGiven && !legalOld && victim && depth <= 8 && !RA3WeaponSet::ra3ReachOld() &&
-	    TheGlobalData->m_ra3Only && Sage::sage2Game())
+	if (m_ra3NuggetsGiven && !legalOld  && victim  && depth <= 8  && !RA3WeaponSet::ra3ReachOld()  &&
+	    TheGlobalData->m_ra3Only)
 	{
 		if (!affectsOld && depth == 0 && source)
 		{
@@ -2623,7 +2623,7 @@ Bool RA3WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *sou
 	}
 	if (!victim || m_nuggets.empty() || depth > 8 || RA3WeaponSet::ra3ReachOld())
 		return FALSE;
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
+	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
 	return RA3WeaponEffectNugget::allRefuse(m_nuggets, victim, source, depth);
 }

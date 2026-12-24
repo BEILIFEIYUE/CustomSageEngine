@@ -36,6 +36,15 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：所有 SAGE 游戏只剩一套规则，导入器里的绝命时刻分支删掉（分支 work-c）
+
+用户定：把红警 3 这边和绝命时刻（ZH）的关联逐个切断。凯恩之怒归到 SAGE 2.0 以后，`sage2Game()` 对每个游戏都为真，为假才走的代码再也走不到。
+
+- **删掉**：`GGC_CC3_SAGE2_OLD`、`GGC_KW_SAGE2_OLD`、`GGC_CC4_SAGE2_OLD` 三个开关；`cc3Sage2`、`kwSage2`、`cc4Sage2`、`sage2Game`；RULESET_CC3、RULESET_CC4；导入器和各处"不是 SAGE 2.0"的分支，其中有写 AIUpdateInterface、JetAIUpdate、DumbProjectileBehavior、ProductionUpdate 等绝命时刻模块的；随之没人用的 `rauSpecialAbilityLocoLine`、`collectLocomotorSetsFromLines`。30 个文件净减 816 行。
+- CC3 和凯恩之怒共同的判断改叫 `Sage::tiberiumGame()`。五个游戏的帧率依据合写在 `SageGame.h`。
+- **还留着的**：导入器仍写 8 种不带前缀的模块名（SpecialAbility、SupplyWarehouseDockUpdate、SupplyWarehouseCreate、SupplyCenterDockUpdate、SupplyCenterCreate、StealthUpdate、MinefieldBehavior、SupplyTruckAIUpdate，多为 CC3 / KW 用），以及 InactiveBody、UnpauseSpecialPowerUpgrade；它们还在起作用，要先有自己的类。
+- **验证**：CC3 39 个、凯恩之怒 48 个场景 CRC 0 差，载入日志只有打印的内存地址不同；红警 3 14 个场景 0 差；将军 5 个回放 0 差。
+
 ## 2026-12-24：凯恩之怒归到 SAGE 2.0，和 CC3 同一套规则和类（分支 work-c）
 
 用户定：先把凯恩之怒像 CC3 一样挪到 SAGE 2.0，再把和绝命时刻的关联逐个切断。

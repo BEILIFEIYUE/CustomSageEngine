@@ -36,7 +36,7 @@ struct ClassPair
 
 bool cc3Game()
 {
-	return Sage::tiberiumSage2();
+	return Sage::tiberiumGame();
 }
 
 const ClassPair s_core[] =

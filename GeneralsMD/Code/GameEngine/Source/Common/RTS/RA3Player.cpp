@@ -142,20 +142,10 @@ void RA3Player::resetExtension()
 	m_ra3EnergyDisablers.clear();
 	m_ra3Fraction = 0.0f;
 
-	if (Sage::sage2Game())
-	{
-		if (!m_ra3PlayerTechManager)
-			m_ra3PlayerTechManager = NEW RA3PlayerTechManager(this);
-		if (!m_ra3RedAlertManager)
-			m_ra3RedAlertManager = NEW RA3RedAlertManager(this);
-	}
-	else
-	{
-		delete m_ra3PlayerTechManager;
-		m_ra3PlayerTechManager = nullptr;
-		delete m_ra3RedAlertManager;
-		m_ra3RedAlertManager = nullptr;
-	}
+	if (!m_ra3PlayerTechManager)
+		m_ra3PlayerTechManager = NEW RA3PlayerTechManager(this);
+	if (!m_ra3RedAlertManager)
+		m_ra3RedAlertManager = NEW RA3RedAlertManager(this);
 }
 
 //=============================================================================
@@ -290,8 +280,6 @@ Bool RA3Player::addSkillPointsForKill( const Object *killer, const Object *victi
 //=============================================================================
 Bool RA3Player::hasPrerequisitesFor( const ThingTemplate *tmplate ) const
 {
-	if (!Sage::sage2Game())
-		return Player::hasPrerequisitesFor( tmplate );
 	const RA3GameDependency *dep = RA3GameDependency::findForTemplate(tmplate);
 	return dep == nullptr || dep->evaluateForPlayer(this);
 }

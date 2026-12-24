@@ -2345,7 +2345,7 @@ Bool RA3Locomotor::cc3KeepsHeight( const Object *obj ) const
 {
 	if (m_template->m_behaviorZ != Z_SURFACE_RELATIVE_HEIGHT && m_template->m_behaviorZ != Z_ABSOLUTE_HEIGHT)
 		return FALSE;
-	if (!Sage::tiberiumSage2() || !m_template->m_ra3HasRawVerticalStep)
+	if (!Sage::tiberiumGame() || !m_template->m_ra3HasRawVerticalStep)
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_FLY_Z_OLD");
 	return !(old != nullptr && old[0] == '1') && !obj->isEffectivelyDead() && !obj->isDisabledByType( DISABLED_HELD );

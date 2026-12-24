@@ -599,7 +599,7 @@ Bool RA3ObjectFilter::matches(const Object *victim, const Object *source, Bool i
 	if (!victim)
 		return FALSE;
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD")[0] == '1';
-	if (!old && TheGlobalData->m_ra3Only && Sage::sage2Game())
+	if (!old && TheGlobalData->m_ra3Only)
 		return matchesRA3(victim, source, ignoreRelationship);
 	const AsciiString &name = victim->getTemplate()->getName();
 	for (const AsciiString &t : m_excludeThings)
@@ -704,7 +704,7 @@ Bool RA3ObjectFilter::matchesForPlayer(const Object *victim, const Player *sourc
 	if (!victim)
 		return FALSE;
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD")[0] == '1';
-	if (!old && TheGlobalData->m_ra3Only && Sage::sage2Game())
+	if (!old && TheGlobalData->m_ra3Only)
 		return matchesRA3Player(victim, sourcePlayer);
 	const AsciiString &name = victim->getTemplate()->getName();
 	for (const AsciiString &t : m_excludeThings)

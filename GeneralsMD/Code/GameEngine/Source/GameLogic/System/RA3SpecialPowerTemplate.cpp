@@ -213,7 +213,7 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 	// (Command & Conquer 3's list has IS_TAINTABLE at 8: its 9..18 are our 8..17, and no NOT_IN_NANOSWARM; its code asks by its own
 	// numbers: 61A452 10 for the fog, 5D5272 9 for cliffs, 5D5509 12 for the target's statuses). GGC_CC3_SPFLAGS_OLD=1: as they are
 	const char *flagsOld = GGC_LOGIC_ENV("GGC_CC3_SPFLAGS_OLD");
-	const Bool ownFlags = Sage::tiberiumSage2() && !(flagsOld != nullptr && flagsOld[0] == '1');
+	const Bool ownFlags = Sage::tiberiumGame() && !(flagsOld != nullptr && flagsOld[0] == '1');
 	// (Kane's Wrath: Command & Conquer 3's to 23, 677EE2 asks for 10, 19 and 20 alike; then USE_CASTER_RANGE, CAN_PATH_TO,
 	// RECHARGE_ALL_OBJECT_POWERS_ON_USE, SCALE_AOI_RADIUS, SPECIAL_TRAVEL_POWER, which Red Alert 3 has not, and
 	// USE_CHAINED_COMMAND_MONEY at 29, our 24)
@@ -396,8 +396,8 @@ Bool RA3SpecialPowerTemplate::ra3ScrambleAbilityOld()
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerTemplate::ra3ScrambleBlocks(const Object *user) const
 {
-	if (user == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::sage2Game() ||
-	    !RA3Pathfinder::ra3Rules4Game() || ra3ScrambleAbilityOld())
+	if (user == nullptr || !TheGlobalData  || !TheGlobalData->m_ra3Only  ||
+	    !RA3Pathfinder::ra3Rules4Game()  || ra3ScrambleAbilityOld())
 		return FALSE;
 	if (RA3WeaponStatuses::isOn(user, "NO_SPECIAL_ABILITY"))
 		return TRUE;
@@ -409,7 +409,7 @@ Bool RA3SpecialPowerTemplate::ra3UserAllows(const Object *user) const
 {
 	if (ra3ScrambleBlocks(user))
 		return FALSE;
-	if (user == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::sage2Game() || ra3ConditionsOld())
+	if (user == nullptr || !TheGlobalData  || !TheGlobalData->m_ra3Only  || ra3ConditionsOld())
 		return TRUE;
 	for (size_t i = 0; i < m_preventConditions.size(); ++i)
 		if (RA3WeaponStatuses::isOn(user, m_preventConditions[i].str()))
@@ -425,8 +425,8 @@ Bool RA3SpecialPowerTemplate::ra3UserAllows(const Object *user) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerTemplate::ra3TargetAllows(const Object *target) const
 {
-	if (target == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::sage2Game() ||
-	    ra3ConditionsOld() || !targetNeedsObjectStatus())
+	if (target == nullptr || !TheGlobalData  || !TheGlobalData->m_ra3Only  ||
+	    ra3ConditionsOld()  || !targetNeedsObjectStatus())
 		return TRUE;
 	for (size_t i = 0; i < m_requiredTargetStatus.size(); ++i)
 		if (!RA3WeaponStatuses::isOn(target, m_requiredTargetStatus[i].str()))

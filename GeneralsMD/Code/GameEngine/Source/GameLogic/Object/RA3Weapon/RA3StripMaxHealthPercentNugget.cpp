@@ -61,7 +61,7 @@ void RA3StripMaxHealthPercentNugget::bind(const Sage::BinaryWeaponEffectSpec &sp
 void RA3StripMaxHealthPercentNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
-	const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && Sage::sage2Game();
+	const Bool byAnti = !areaAntiOld && hit.weapon  && TheGlobalData->m_ra3Only;
 	// the target alone (it has no radius), by the original's ways
 	RA3DamageWays ways;
 	const Bool rules4 = ra3DamageRules4();

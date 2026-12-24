@@ -713,7 +713,7 @@ static Real ra3ShapeExactDist( GeometryType type, Real height, Real major, Real 
 // 18.41 / 23.72 ms, game 777f4b7b); =1 the way before (until e17 the default, and =0 the original's)
 Bool ra3DamageRules4()
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
+	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
 	return OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
 }
