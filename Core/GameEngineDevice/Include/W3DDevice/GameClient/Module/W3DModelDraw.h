@@ -29,7 +29,6 @@
 
 #pragma once
 
-#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "Common/ModelState.h"
 #include "Common/DrawModule.h"
@@ -140,6 +139,9 @@ typedef std::map< NameKeyType, PristineBoneInfo, std::less<NameKeyType>/**/> Pri
 
 //-------------------------------------------------------------------------------------------------
 
+/// OpenCNC: room for the weapon slots of any game's objects (Generals' have WEAPONSLOT_COUNT)
+const Int MAX_DRAWN_WEAPONSLOTS = 12;
+
 struct ModelConditionInfo
 {
 	struct HideShowSubObjInfo
@@ -207,11 +209,11 @@ struct ModelConditionInfo
 	AsciiString												m_modelName;
 	std::vector<HideShowSubObjInfo>		m_hideShowVec;
 	mutable std::vector<AsciiString>	m_publicBones;
-	AsciiString												m_weaponFireFXBoneName[RA3_WEAPONSLOT_COUNT];
-	AsciiString												m_weaponRecoilBoneName[RA3_WEAPONSLOT_COUNT];
-	AsciiString												m_weaponMuzzleFlashName[RA3_WEAPONSLOT_COUNT];
-	AsciiString												m_weaponProjectileLaunchBoneName[RA3_WEAPONSLOT_COUNT];
-	AsciiString												m_weaponProjectileHideShowName[RA3_WEAPONSLOT_COUNT];
+	AsciiString												m_weaponFireFXBoneName[MAX_DRAWN_WEAPONSLOTS];
+	AsciiString												m_weaponRecoilBoneName[MAX_DRAWN_WEAPONSLOTS];
+	AsciiString												m_weaponMuzzleFlashName[MAX_DRAWN_WEAPONSLOTS];
+	AsciiString												m_weaponProjectileLaunchBoneName[MAX_DRAWN_WEAPONSLOTS];
+	AsciiString												m_weaponProjectileHideShowName[MAX_DRAWN_WEAPONSLOTS];
 	W3DAnimationVector								m_animations;
 	NameKeyType												m_transitionKey;
 	NameKeyType												m_allowToFinishKey;
@@ -225,8 +227,8 @@ struct ModelConditionInfo
 
 	mutable PristineBoneInfoMap				m_pristineBones;
 	mutable TurretInfo								m_turrets[MAX_TURRETS];
-	mutable WeaponBarrelInfoVec				m_weaponBarrelInfoVec[RA3_WEAPONSLOT_COUNT];
-	mutable Bool											m_hasRecoilBonesOrMuzzleFlashes[RA3_WEAPONSLOT_COUNT];
+	mutable WeaponBarrelInfoVec				m_weaponBarrelInfoVec[MAX_DRAWN_WEAPONSLOTS];
+	mutable Bool											m_hasRecoilBonesOrMuzzleFlashes[MAX_DRAWN_WEAPONSLOTS];
 	mutable Byte											m_validStuff;
 
 	enum
@@ -495,7 +497,7 @@ private:
 	UnsignedInt										m_nextStateAnimLoopDuration;
 	Int														m_hexColor;
 	Int														m_whichAnimInCurState;						///< the index of the currently playing anim in cur state (if any)
-	WeaponRecoilInfoVec						m_weaponRecoilInfoVec[RA3_WEAPONSLOT_COUNT];
+	WeaponRecoilInfoVec						m_weaponRecoilInfoVec[MAX_DRAWN_WEAPONSLOTS];
 	Bool													m_needRecalcBoneParticleSystems;
 	Bool													m_fullyObscuredByShroud;
 	Bool													m_shadowEnabled;	///< cached state of shadow.  Used to determine if shadows should be enabled via options screen.

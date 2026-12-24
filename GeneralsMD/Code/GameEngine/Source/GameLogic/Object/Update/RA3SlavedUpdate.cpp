@@ -28,7 +28,7 @@
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/AIPathfind.h"	// (S-E2a: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Pathfinder.h"	// (S-E2a: RA3Pathfinder::ra3Rules4Game)
 #include "GameLogic/RA3Mover.h"	// (S-E1: RA3Mover::wingsOn)
 #include "GameLogic/SageFsm.h"	// (F10 third: ra3NativeAircraft)
 #include "GameLogic/Module/BodyModule.h"
@@ -150,7 +150,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// GGC_RA3_DRONE_WANDER_OLD=1 (or GGC_RA3_SLAVE_FOLLOW_OLD=1): on a vehicle it repairs, its attach module leads it (as
 	// before: no look for SLAVE_FRAMES)
 	const Bool followOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD")[0] == '1';
-	const Bool wanderNew = Pathfinder::ra3Rules4Game() && !followOld &&
+	const Bool wanderNew = RA3Pathfinder::ra3Rules4Game() && !followOld &&
 		!(GGC_LOGIC_ENV("GGC_RA3_DRONE_WANDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DRONE_WANDER_OLD")[0] == '1');
 	const RA3AttachUpdate *attach = RA3AttachUpdate::of(me);
 	const Bool busy102 = attach != nullptr && attach->ra3HasParent();
@@ -205,7 +205,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// the jets' 33, S-1 (b)), else by a move. STAND-IN: 73F160's AI+384 = its master (with command 0) not written (no
 	// reader of ours). GGC_RA3_SLAVE_CMD15_OLD=1: a move always
 	const Bool cmd15Old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_CMD15_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_CMD15_OLD")[0] == '1';
-	const Bool attackBack = native && Pathfinder::ra3Rules4Game() && !cmd15Old && me->hasAnyWeapon();
+	const Bool attackBack = native && RA3Pathfinder::ra3Rules4Game() && !cmd15Old && me->hasAnyWeapon();
 	auto backTo = [&](const Coord3D *to)
 	{
 		if (attackBack)

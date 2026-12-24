@@ -44,7 +44,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
-#include "GameLogic/LogicPhysics.h"
+#include "GameLogic/AI/Steering/SteeringSystem.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -654,7 +654,12 @@ UpdateSleepTime PhysicsBehavior::update()
 			mtx.Rotate_Z(yawRateToUse);
 		}
 
-		const Real groundZ = LogicPhysics::floorHeight(obj, mtx.Get_X_Translation(), mtx.Get_Y_Translation(), oldPosZ);
+		// do not allow object to pass through the ground
+		Real groundZ = TheTerrainLogic->getLayerHeight(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), obj->getLayer());
+		if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
+		{
+			groundZ += obj->getCarrierDeckHeight();
+		}
 		gotBounceForce = handleBounce(oldPosZ, mtx.Get_Z_Translation(), groundZ, &bounceForce);
 
 		activeVelZ = m_vel.z;
@@ -812,7 +817,7 @@ Real PhysicsBehavior::getVelocityMagnitude() const
 Bool PhysicsBehavior::useLegacyForwardSpeed()
 {
 #if USE_RETAIL_PHYSICS_FORWARD_SPEED_DISCREPANCY()
-	return !LogicPhysics::forwardSpeedIsProjection(nullptr);
+	return true;
 #elif USE_RETAIL_PHYSICS_FORWARD_SPEED_DISCREPANCY_IN_CINEMATICS()
 	return useLegacyForwardSpeedInCinematics();
 #else
@@ -828,7 +833,7 @@ Real PhysicsBehavior::getForwardSpeed2D() const
 	Real vy = m_vel.y * dir->y;
 	Real dot = vx + vy;
 
-	if (useLegacyForwardSpeed())
+	if (hasLegacyForwardSpeed())
 	{
 		Real speed = (Real)sqrtf( vx*vx + vy*vy );
 		if (dot >= 0.0f)
@@ -848,7 +853,7 @@ Real PhysicsBehavior::getForwardSpeed3D() const
 	Real vz = m_vel.z * dir.Z;
 	Real dot = vx + vy + vz;
 
-	if (useLegacyForwardSpeed())
+	if (hasLegacyForwardSpeed())
 	{
 		Real speed = (Real)sqrtf( vx*vx + vy*vy + vz*vz );
 		if (dot >= 0.0f)
@@ -1145,7 +1150,8 @@ void PhysicsBehavior::pushApart( Object *other, Bool otherImmobile )
 
 	if (getAllowCollideForce())
 	{
-		if (LogicPhysics::steeringReplacesPush(getObject(), otherImmobile))
+		// OpenCNC (nav redesign P1): a unit the steering drives avoids the others through it, not by the push (but off immobile ones)
+		if (!otherImmobile && TheSteering != nullptr && TheSteering->isSteered(getObject()->getID()))
 		{
 			return;
 		}
@@ -1510,7 +1516,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			dy = comparisonCoord.y - crusherPos->y;
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
-			if( LogicPhysics::crushPointPassed(crusherMe, dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
+			if( (dot < 0) && (distanceSquared < distanceTooFarSquared) )
 				crushIt = TRUE;
 		}
 		else if( crushTarget == FRONT_END_CRUSH )
@@ -1522,7 +1528,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			dy = comparisonCoord.y - crusherPos->y;
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
-			if( LogicPhysics::crushPointPassed(crusherMe, dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
+			if( (dot < 0) && (distanceSquared < distanceTooFarSquared) )
 				crushIt = TRUE;
 		}
 		else if( crushTarget == BACK_END_CRUSH )
@@ -1534,7 +1540,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			dy = comparisonCoord.y - crusherPos->y;
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
-			if( LogicPhysics::crushPointPassed(crusherMe, dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
+			if( (dot < 0) && (distanceSquared < distanceTooFarSquared) )
 				crushIt = TRUE;
 		}
 

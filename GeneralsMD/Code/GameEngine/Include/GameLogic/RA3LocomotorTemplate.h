@@ -48,7 +48,7 @@ struct Asset;
 struct ImportOptions;
 }
 
-class RA3FXList;
+class SageFXList;
 class RA3Locomotor;
 class RA3LocomotorTemplateStore;
 
@@ -277,7 +277,7 @@ private:
 	Bool m_ra3UseTerrainSmoothing = FALSE;
 	Real m_ra3WalkDistance = 0.0f;
 	Real m_ra3CirclingRadius = 0.0f;
-	const RA3FXList *m_ra3WaterTransitionFX = nullptr;
+	const SageFXList *m_ra3WaterTransitionFX = nullptr;
 	Bool m_hasSuspension = FALSE;
 	Real m_maximumWheelExtension = 0.0f;
 	Real m_maximumWheelCompression = 0.0f;

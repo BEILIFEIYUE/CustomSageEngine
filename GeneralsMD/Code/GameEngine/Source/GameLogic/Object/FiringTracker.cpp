@@ -37,7 +37,7 @@
 #include "Common/Xfer.h"
 
 #include "Common/GlobalData.h"
-#include "GameLogic/RA3WeaponSounds.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/ObjectHelper.h"
@@ -176,9 +176,7 @@ void FiringTracker::shotFired(const Weapon* weaponFired, ObjectID victimID)
 		m_frameToStopLoopingSound = 0;
 	}
 
-	// OpenCNC (Red Alert 3, R5.12): its sound once a clip, its sound while it fires (sounds only)
-	if (TheGlobalData->m_ra3Only)
-		RA3WeaponSounds::shotFired(me, weaponFired);
+	GameLogicExtension::current().onShotFired( me, weaponFired );	// OpenCNC
 
 
 	setWakeFrame(me, calcTimeToSleep());

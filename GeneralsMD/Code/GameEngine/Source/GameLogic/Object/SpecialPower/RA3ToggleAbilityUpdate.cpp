@@ -31,11 +31,11 @@
 #include "GameLogic/RA3ArmorTemplateSet.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/AIPathfind.h"	// (rules 4, R40D-5) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"	// (rules 4, R40D-5) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3SwitchLocomotorUpdate.h"
 #include "GameLogic/Module/RA3LoseHealthUpdate.h"	// (rules 4, E153 12-05, package 9 Kirov: BHR-5) its Module list's wake
@@ -192,7 +192,7 @@ void RA3ToggleAbilityUpdate::luaEventsOf( const Object *obj, std::vector<AsciiSt
 static Bool ra3SpiderNoCollOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SPIDER_NOCOLL_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -202,7 +202,7 @@ static Bool rauToggleOn()
 {
 	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 	const char *toggleOld = GGC_LOGIC_ENV("GGC_RAU_TOGGLE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(compatOld && compatOld[0] == '1') && !(toggleOld && toggleOld[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(compatOld && compatOld[0] == '1') && !(toggleOld && toggleOld[0] == '1');
 }
 
 static Bool rauForceIdleOn(const RA3ToggleAbilityUpdateModuleData *d)
@@ -290,7 +290,7 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on, AIUpdateInterface *
 			ai->wakeAIUpNow();
 		}
 	if (st.modifier.isNotEmpty())
-		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
 		{
 			if (on)
 				pool->add(st.modifier);
@@ -398,7 +398,7 @@ void RA3ToggleAbilityUpdate::giveCommandBack()
 static Bool toggleFlowOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_FLOW_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// OpenCNC (rules 4, Route 1 R1-1 TOGGLE_STATUS_EXACT: 0x73F6E0 sets 25 NO_AUTO_ACQUIRE & 153 SPECIALABILITY_ACTIVE on non-INSTANT AI units,
@@ -457,7 +457,7 @@ static Bool ra3CommandsKeptNow( const Object *obj, const AIUpdateInterface *ai )
 	not applied to it). -1 = its own: GGC_RA3_TRIGGER_MODDUR_OLD=1, not rules 4, or no key */
 static Int ra3TriggerFrames( const RA3ToggleAbilityUpdateModuleData *d )
 {
-	if (d->m_ra3TriggerModFrames < 0 || !Pathfinder::ra3Rules4Game())
+	if (d->m_ra3TriggerModFrames < 0 || !RA3Pathfinder::ra3Rules4Game())
 		return -1;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TRIGGER_MODDUR_OLD");
 	return (old != nullptr && old[0] == '1') ? -1 : d->m_ra3TriggerModFrames;
@@ -468,7 +468,7 @@ void RA3ToggleAbilityUpdate::ra3Triggered()
 {
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
 	if (d->m_triggerModifier.isNotEmpty())
-		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject()))
 			pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
 	if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(getObject(), d->m_specialPowerTemplate))
 		spm->markSpecialPowerTriggered(nullptr);
@@ -872,7 +872,7 @@ void RA3ToggleAbilityUpdate::onObjectCreated()
 Bool RA3ToggleAbilityUpdate::ra3BirthReloadOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
@@ -947,7 +947,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPow
 		m_pending = -1;
 		getObject()->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_PACKING, MODELCONDITION_UNPACKING));
 		if (d->m_triggerModifier.isNotEmpty())
-			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+			if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject()))
 				pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
 		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(getObject(), specialPowerTemplate))
 			spm->markSpecialPowerTriggered(nullptr);
@@ -1003,7 +1003,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPow
 		}
 	}
 	if (d->m_triggerModifier.isNotEmpty())
-		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject()))
 			pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
 	if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(getObject(), specialPowerTemplate))
 		spm->markSpecialPowerTriggered(nullptr);

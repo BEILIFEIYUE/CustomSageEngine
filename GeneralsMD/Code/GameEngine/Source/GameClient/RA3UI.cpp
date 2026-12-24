@@ -19,6 +19,7 @@
 // RA3UI.cpp -- OpenCNC (Red Alert 3, R7.4): see RA3UI.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameClient/RA3InGameUI.h"
 #include "GameClient/RA3UI.h"
 
 #include "Common/AudioEventRTS.h"
@@ -44,7 +45,7 @@
 #include "GameClient/RA3Music.h"
 #include "Common/RA3Tutorial.h"
 #include "GameLogic/GameLogic.h"	// (E263 12-14)
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "Common/LogicSwitch.h"
 
 #include "lua.h"
@@ -962,10 +963,10 @@ int aMouse(lua_State *L)
 	const Bool over = playerOf(L).mouseMove(static_cast<int>(floor(x)), static_cast<int>(floor(y))) ? TRUE : FALSE;
 	g_mouseOverInterface = over;
 	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(hudResetOld != nullptr && hudResetOld[0] == '1') && TheInGameUI)
 	{
-		TheInGameUI->refreshRA3WorldCursor();
+		RA3InGameUI::get()->refreshWorldCursor();
 	}
 	lua_pushboolean(L, over != FALSE);
 	return 1;
@@ -1222,18 +1223,18 @@ int aCursor(lua_State *L)
 		return 1;
 	}
 	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
-	const Bool hudResetOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool hudResetOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hudResetOld != nullptr && hudResetOld[0] == '1');
 	if (lua_isnoneornil(L, 1))
 	{
 		TheMouse->setCursorOverride(Mouse::INVALID_MOUSE_CURSOR);
 		if (hudResetOn && TheInGameUI)
-			TheInGameUI->refreshRA3WorldCursor();
+			RA3InGameUI::get()->refreshWorldCursor();
 		lua_pushboolean(L, 1);
 		return 1;
 	}
 	const Int index = TheMouse->getCursorIndex(AsciiString(luaL_checkstring(L, 1)));
-	if (index <= Mouse::NONE || index >= Mouse::NUM_MOUSE_CURSORS)
+	if (index <= Mouse::NONE || index >= Mouse::getCursorCount())
 	{
 		lua_pushboolean(L, 0);
 		return 1;
@@ -1394,7 +1395,7 @@ public:
 				}
 				used = ui->mouseRightButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP, shiftArg);
 				if (used && msg->getType() == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP && TheLookAtTranslator &&
-					TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+					TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 				{
 					const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 					if (!(uiOld != nullptr && uiOld[0] == '1'))
@@ -1657,10 +1658,10 @@ Bool RA3UI::mouseMove(Int x, Int y)
 	lua_pop(L, 1);
 	g_mouseOverInterface = used;
 	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(hudResetOld != nullptr && hudResetOld[0] == '1') && TheInGameUI)
 	{
-		TheInGameUI->refreshRA3WorldCursor();
+		RA3InGameUI::get()->refreshWorldCursor();
 	}
 	return g_mouseOverInterface;
 }

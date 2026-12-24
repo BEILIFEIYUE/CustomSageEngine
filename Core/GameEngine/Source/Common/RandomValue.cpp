@@ -32,8 +32,7 @@
 #include "Common/crc.h"
 #include "Common/Debug.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/AIPathfind.h"	// OpenCNC (E131 12-01, RI-1): Pathfinder::ra3Rules4Game
-#include "Common/LogicSwitch.h"		// GGC_LOGIC_ENV
+#include "GameLogic/GameLogicExtension.h"
 
 #undef DEBUG_RANDOM_AUDIO
 #undef DEBUG_RANDOM_CLIENT
@@ -66,7 +65,7 @@ static UnsignedInt theGameLogicSeed[6] =
 static UnsignedInt theGameLogicBaseSeed = 0;
 
 // OpenCNC (diagnosis, E113 2026-11-30, SD-8 of claude_docs/seed_1130.md): GGC_RANDOM_LOG=<last frame> with
-// GGC_RANDOM_LOG_WORDS=1: each logic draw's "[rnd]" line (logRA3LogicRandom) also has its kind and range, its number since
+// GGC_RANDOM_LOG_WORDS=1: each logic draw's "[rnd]" line (logLogicRandom) also has its kind and range, its number since
 // the last seeding (n=, from 0) and the six words of the logic stream before it (w=, hex, comma-separated); each seeding
 // writes "[rndseed] <seed, unsigned> w=<the six words after it>" (whatever the frame), each logic frame up to the last one
 // "[rndf] f<frame> n=<draws so far> w=<the six words>" (GameLogic::update). For claude_docs/seed_tools/cmp_draws.py and
@@ -315,7 +314,7 @@ Real GetGameClientRandomValueReal( Real lo, Real hi, const char *file, int line 
 // ("[rnd] f<frame> <file>:<line>"), to see where two runs' sequences part. Changes nothing
 // (E113, SD-8) with GGC_RANDOM_LOG_WORDS=1 (randomLogSwitches above): "[rnd] f<frame> <file>:<line> int|real <lo> <hi>
 // n=<the draw's number since the seeding> w=<the six words before it>"; before: those words (nullptr: the line as before)
-static void logRA3LogicRandom(const char *file, int line, const UnsignedInt *before, UnsignedInt n, const char *range)
+static void logLogicRandom(const char *file, int line, const UnsignedInt *before, UnsignedInt n, const char *range)
 {
 	const UnsignedInt s_last = randomLogSwitches().last;
 	if (s_last == 0u)
@@ -386,31 +385,18 @@ Int GetGameLogicRandomModulo( UnsignedInt n, const char *file, int line )
 {
 	if (n == 0)
 		n = 1;
-	UnsignedInt ra3Before[6];
-	const Bool ra3Words = randomLogSwitches().words;
-	if (ra3Words)
-		memcpy(ra3Before, theGameLogicSeed, sizeof(ra3Before));
-	const UnsignedInt ra3Draw = theGameLogicDrawCount++;
+	UnsignedInt before[6];
+	const Bool logWords = randomLogSwitches().words;
+	if (logWords)
+		memcpy(before, theGameLogicSeed, sizeof(before));
+	const UnsignedInt draw = theGameLogicDrawCount++;
 	const Int rval = (Int)(randomValue(theGameLogicSeed) % n);
-	char ra3Range[64];
-	ra3Range[0] = 0;
-	if (ra3Words)
-		snprintf(ra3Range, sizeof(ra3Range), "int 0 %u", n - 1);
-	logRA3LogicRandom(file, line, ra3Words ? ra3Before : nullptr, ra3Draw, ra3Range);
+	char range[64];
+	range[0] = 0;
+	if (logWords)
+		snprintf(range, sizeof(range), "int 0 %u", n - 1);
+	logLogicRandom(file, line, logWords ? before : nullptr, draw, range);
 	return rval;
-}
-
-// OpenCNC (rules 4, E131 2026-12-01, RI-1 of claude_docs/randint_audit_1130.md 6.2; the user's 11-30 decision): Red Alert 3's
-// Rand_rangeInt (600A80, E2: cmp lo, hi; jl draw; else return lo) draws nothing when lo >= hi and gives lo (t44s E3: 7F042F,
-// 6AD561, 774284 with lo = hi, no draw). Only asked when lo >= hi (the common case pays one compare). The real version is
-// the original's already (600B10: hi - lo <= 0 draws nothing, gives hi). GGC_RA3_RANDINT_EQ_OLD=1: as before (a draw even
-// for (n, n))
-static Bool ra3RandIntEqNoDraw()
-{
-	if (!Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANDINT_EQ_OLD");
-	return !(old != nullptr && old[0] == '1');
 }
 
 //
@@ -419,8 +405,8 @@ static Bool ra3RandIntEqNoDraw()
 Int GetGameLogicRandomValue( int lo, int hi, const char *file, int line )
 {
 #if RETAIL_COMPATIBLE_CRC
-	// (E131 12-01, RI-1) rules 4: the original's 600A80 (above)
-	if (lo >= hi && ra3RandIntEqNoDraw())
+	// OpenCNC: where one value is no draw in the game's rules
+	if (lo >= hi && TheGameLogic != nullptr && !GameLogicExtension::current().drawsForOneValue())
 		return lo;
 	const UnsignedInt delta = hi - lo + 1;
 	if (delta == 0)
@@ -433,17 +419,17 @@ Int GetGameLogicRandomValue( int lo, int hi, const char *file, int line )
 #endif
 
 	// (E113, SD-8) the draw's number since the seeding and the words before it, for the log
-	UnsignedInt ra3Before[6];
-	const Bool ra3Words = randomLogSwitches().words;
-	if (ra3Words)
-		memcpy(ra3Before, theGameLogicSeed, sizeof(ra3Before));
-	const UnsignedInt ra3Draw = theGameLogicDrawCount++;
+	UnsignedInt before[6];
+	const Bool logWords = randomLogSwitches().words;
+	if (logWords)
+		memcpy(before, theGameLogicSeed, sizeof(before));
+	const UnsignedInt draw = theGameLogicDrawCount++;
 	const Int rval = ((Int)(randomValue(theGameLogicSeed) % delta)) + lo;
-	char ra3Range[64];
-	ra3Range[0] = 0;
-	if (ra3Words)
-		snprintf(ra3Range, sizeof(ra3Range), "int %d %d", lo, hi);
-	logRA3LogicRandom(file, line, ra3Words ? ra3Before : nullptr, ra3Draw, ra3Range);
+	char range[64];
+	range[0] = 0;
+	if (logWords)
+		snprintf(range, sizeof(range), "int %d %d", lo, hi);
+	logLogicRandom(file, line, logWords ? before : nullptr, draw, range);
 
 #ifdef DEBUG_RANDOM_LOGIC
 	DEBUG_LOG(( "%d: GetGameLogicRandomValue = %d (%d - %d), %s line %d",
@@ -471,17 +457,17 @@ Real GetGameLogicRandomValueReal( Real lo, Real hi, const char *file, int line )
 #endif
 
 	// (E113, SD-8) the draw's number since the seeding and the words before it, for the log
-	UnsignedInt ra3Before[6];
-	const Bool ra3Words = randomLogSwitches().words;
-	if (ra3Words)
-		memcpy(ra3Before, theGameLogicSeed, sizeof(ra3Before));
-	const UnsignedInt ra3Draw = theGameLogicDrawCount++;
+	UnsignedInt before[6];
+	const Bool logWords = randomLogSwitches().words;
+	if (logWords)
+		memcpy(before, theGameLogicSeed, sizeof(before));
+	const UnsignedInt draw = theGameLogicDrawCount++;
 	const Real rval = ((Real)(randomValue(theGameLogicSeed)) * theMultFactor) * delta + lo;
-	char ra3Range[64];
-	ra3Range[0] = 0;
-	if (ra3Words)
-		snprintf(ra3Range, sizeof(ra3Range), "real %.9g %.9g", (double)lo, (double)hi);
-	logRA3LogicRandom(file, line, ra3Words ? ra3Before : nullptr, ra3Draw, ra3Range);
+	char range[64];
+	range[0] = 0;
+	if (logWords)
+		snprintf(range, sizeof(range), "real %.9g %.9g", (double)lo, (double)hi);
+	logLogicRandom(file, line, logWords ? before : nullptr, draw, range);
 
 #ifdef DEBUG_RANDOM_LOGIC
 	DEBUG_LOG(( "%d: GetGameLogicRandomValueReal = %f, %s line %d",

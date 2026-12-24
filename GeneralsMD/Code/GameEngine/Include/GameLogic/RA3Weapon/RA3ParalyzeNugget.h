@@ -23,7 +23,7 @@
 
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
 
-class RA3FXList;
+class SageFXList;
 
 class RA3ParalyzeNugget : public RA3WeaponEffectNugget
 {
@@ -37,7 +37,7 @@ public:
 	Int m_durationFrames = -1;			///< (NUGGET_FRAMES) the original's, trunc(15 x s); -1 none
 	Int m_type = -1;					///< ParalyzeType: a DisabledType (EMP, PARALYZED, UNMANNED, HELD), kTypeTemporarilyBusy, or -1 none
 	Int m_remove = -1;				///< RemoveParalyzeType: the one it ends instead
-	const RA3FXList *m_fx = nullptr;	///< ParalyzeFX: on each one it paralyses
+	const SageFXList *m_fx = nullptr;	///< ParalyzeFX: on each one it paralyses
 	Bool m_onlyAffectOwner = FALSE;	///< (Uprising) OnlyAffectOwnerWhenTriggered
 
 protected:

@@ -24,7 +24,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
@@ -57,7 +57,7 @@ RA3AimWeaponBehavior::~RA3AimWeaponBehavior() {}
 Bool RA3AimWeaponBehavior::ra3AimWeaponOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AIM_WEAPON_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 void RA3AimWeaponBehavior::onObjectCreated()

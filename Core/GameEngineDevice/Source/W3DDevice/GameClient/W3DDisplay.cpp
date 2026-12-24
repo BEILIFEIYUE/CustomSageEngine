@@ -67,6 +67,7 @@ static void drawFramerateBar();
 #include "GameNetwork/NetworkInterface.h"
 #include "Common/ModelState.h"
 #include "Lib/BaseType.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/Common/W3DConvert.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DGameClient.h"
@@ -114,8 +115,6 @@ static void drawFramerateBar();
 #endif
 
 #include "WinMain.h"
-#include "W3DDevice/GameClient/RA3/RA3ModelPreview.h"
-#include "W3DDevice/GameClient/RA3/RA3AptRender.h"
 
 
 // DEFINE AND ENUMS ///////////////////////////////////////////////////////////
@@ -1098,9 +1097,7 @@ void W3DDisplay::init()
 		{
 			SortingRendererClass::SetMinVertexBufferSize(1);
 		}
-		// OpenCNC (R11): Red Alert 3's scene in linear colours of 16-bit floats, as its HDR frame target
-		// (GGC_RA3_HDR_OLD=1: the window's format with the screen's colours, as before)
-		GfxSetHdrScene(TheGlobalData->m_ra3Only && !(getenv("GGC_RA3_HDR_OLD") && getenv("GGC_RA3_HDR_OLD")[0] == '1'));
+		GfxSetHdrScene(W3DWorldExtension::get().usesFloatScene());	// OpenCNC (R11)
 		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 			throw ERROR_INVALID_GFX;	//failed to initialize.  User probably doesn't have DX 8.1
 
@@ -2363,8 +2360,7 @@ AGAIN:
 				if(TheGlobalData->m_loadScreenRender == TRUE)
 				{
 					TheInGameUI->draw();
-					// OpenCNC (R7.7): Red Alert 3's load screen is one of its interface's (only in its mode)
-					RA3AptRender::draw(getWidth(), getHeight());
+					W3DWorldExtension::get().drawInterface(getWidth(), getHeight());
 					if( TheMouse )
 						TheMouse->draw();	//keep applying the current cursor style so it remains hidden if needed.
 					WW3D::End_Render();
@@ -2408,8 +2404,7 @@ AGAIN:
 						TheGameClient->DRAW();
 					}
 
-					// Red Alert 3's interface movies (R7.3)
-					RA3AptRender::draw(getWidth(), getHeight());
+					W3DWorldExtension::get().drawInterface(getWidth(), getHeight());
 
 					// draw the mouse
 					if( TheMouse )
@@ -2488,8 +2483,7 @@ AGAIN:
 					m_profilerFrameCapture->Capture(getWidth(), getHeight());
 				}
 #endif
-				// Red Alert 3 model preview (-ra3view), drawn over everything else
-				RA3ModelPreview::render(getWidth(), getHeight());
+				W3DWorldExtension::get().drawOverAll(getWidth(), getHeight());
 
 				}
 				// render is all done!

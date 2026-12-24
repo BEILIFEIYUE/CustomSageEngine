@@ -70,6 +70,8 @@ protected:
 	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
 	/// (0x75B330) its damage on one victim
 	void deal(const RA3WeaponHitContext &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges = TRUE) const;
+	/// (vt+92's place) before one victim's damage, whole but for its armour: the damage over time's record
+	virtual void beforeDealt(Object *victim, Real amount, ObjectID creditID) const {}
 	/// after the damage: what the shooter gets of it (the leech nuggets)
 	virtual void onDealt(ObjectID creditID, Real dealt, Real victimMaxHealth) const {}
 };

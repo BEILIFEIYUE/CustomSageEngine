@@ -34,7 +34,6 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
-#include "Common/LogicSwitch.h"
 
 #include "Common/ActionManager.h"
 #include "Common/BuildAssistant.h"
@@ -51,19 +50,14 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
-#include "GameLogic/Module/RA3OpenContain.h"
-#include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RailroadGuideAIUpdate.h"
 #include "GameLogic/Module/RailedTransportDockUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
-#include "GameLogic/Module/RA3OreNodeBehavior.h"
-#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -71,8 +65,6 @@
 #include "GameLogic/Weapon.h"
 
 #include "GameLogic/ExperienceTracker.h"//LORENZEN
-#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
-#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 
 // GLOBAL /////////////////////////////////////////////////////////////////////////////////////////
@@ -116,17 +108,11 @@ static Bool isObjectShroudedForAction ( const Object *source, const Object *targ
 	// the asking impetus is not from a script
 	// and the target object is Fogged or worse
 
-	// OpenCNC (R10.11): Red Alert 3's player sees the buildings in the fog (they are drawn there: GameClient, R10.10) and
-	// may send his units to them (an engineer to a tech building: the user's issue 4, nothing happened): only the
-	// shroud keeps a target out of reach. (Units in the fog are not drawn: nothing to click.)
-	// GGC_RA3_FOGACTIONS=0: as Zero Hour's (to compare).
-	const Bool fogActions = !GGC_LOGIC_ENV("GGC_RA3_FOGACTIONS") || GGC_LOGIC_ENV("GGC_RA3_FOGACTIONS")[0] != '0';
-	const ObjectShroudStatus outOfReach = TheGlobalData->m_ra3Only && fogActions ? OBJECTSHROUD_SHROUDED : OBJECTSHROUD_FOGGED;
 	if( source && target && source->getControllingPlayer() )
 	{
 		if( source->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN &&
 			commandSource != CMD_FROM_SCRIPT &&
-			target->getShroudedStatus( source->getControllingPlayer()->getPlayerIndex() ) >= outOfReach
+			target->getShroudedStatus( source->getControllingPlayer()->getPlayerIndex() ) >= TheActionManager->getShroudOutOfReach()
 			)
 		{
 			return TRUE;
@@ -252,26 +238,25 @@ Bool ActionManager::canTransferSuppliesAt( const Object *obj, const Object *tran
 	// If it is a warehouse, it must have boxes left and not be an enemy
 	static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)transferDest->findUpdateModule( key_warehouseUpdate );
-	const RA3OreNodeBehavior *ra3OreNode = RA3OreNodeBehavior::of( transferDest );
-	const RA3QueueDockBehavior *ra3QueueDock = RA3QueueDockBehavior::of( transferDest );
 	if( warehouseModule )
 		if( !warehouseModule->hasSupplies() || transferDest->getRelationship( obj ) == ENEMIES )
-			return FALSE;
-	if( ra3OreNode )
-		if( !ra3OreNode->hasSupplies() || transferDest->getRelationship( obj ) == ENEMIES )
 			return FALSE;
 
 	// if it is a supply center, I must have boxes, and must be controlled by the same player
 	// (not merely an ally... otherwise you may find yourself funding your allies. ick.)
 	static const NameKeyType key_centerUpdate = NAMEKEY("SupplyCenterDockUpdate");
 	SupplyCenterDockUpdate *centerModule = (SupplyCenterDockUpdate*)transferDest->findUpdateModule( key_centerUpdate );
-	const Bool isRA3Refinery = ra3QueueDock != nullptr && ra3OreNode == nullptr;
-	if( centerModule || isRA3Refinery )
+	if( centerModule )
 		if( supplyTruck->getNumberBoxes() == 0  || transferDest->getControllingPlayer() != obj->getControllingPlayer() )
 			return FALSE;
 
+	Bool dockAllows = FALSE;
+	const Bool otherDock = isOtherSupplyDock( obj, transferDest, supplyTruck->getNumberBoxes(), dockAllows );
+	if( otherDock && !dockAllows )
+		return FALSE;
+
 	// if he is not a warehouse or a center, then shut the hell up
-	if( (warehouseModule == nullptr)  &&  (centerModule == nullptr) && (ra3QueueDock == nullptr) )
+	if( (warehouseModule == nullptr)  &&  (centerModule == nullptr) && !otherDock )
 		return FALSE;
 
 	// We do not check ClearToApproach, as it is a temporary failure that is handled
@@ -582,11 +567,8 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 	// Can't enter something being sold
 	if( objectToEnter->testStatus(OBJECT_STATUS_SOLD) )
 		return FALSE;
-	// (OpenCNC, multi-game 1.3.8: a Command & Conquer 3 squad gets into what takes squads, its members with it)
-	const Bool cc3Squad = TheGlobalData->m_ra3Only && obj->isKindOf( KINDOF_MOB_NEXUS ) && CC3HordeContain::of( obj ) &&
-		CC3HordeContain::takesSquads( objectToEnter );
 	if ( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) ||  //As in, Angry Mob Members, Cargo Planes
-		( obj->isKindOf( KINDOF_MOB_NEXUS ) && !cc3Squad ) ||
+		obj->isKindOf( KINDOF_MOB_NEXUS ) ||
 		objectToEnter->isKindOf( KINDOF_IGNORED_IN_GUI ) )  // As in Cargo Planes
 	{
 
@@ -594,7 +576,7 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 	}
 
 
-  if (objectToEnter->isDisabledByType( DISABLED_SUBDUED ) && !RA3ObjectExtension::freezeTypeOn())	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze
+  if (objectToEnter->isDisabledByType( DISABLED_SUBDUED ) && subduedShutsDoors())
     return FALSE; // a microwave tank has soldered the doors shut
 
 
@@ -625,31 +607,9 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 		if (!obj->isAboveTerrain())
 			return FALSE;
 
-		if (RA3ParkingPlaceBehavior::parkingDoorsFilterOn())
-		{
-			for (BehaviorModule** i = objectToEnter->getBehaviorModules(); *i; ++i)
-			{
-				ParkingPlaceBehaviorInterface* pp = (*i)->getParkingPlaceBehaviorInterface();
-				if (pp == nullptr)
-					continue;
-				if (const RA3ParkingPlaceBehavior *ppb = dynamic_cast<const RA3ParkingPlaceBehavior *>(pp))
-				{
-					if (!ppb->canParkObject(obj))
-						continue;
-					if (ppb->hasReservedSpace(obj->getID()) || ppb->hasEmptySpace())
-						return TRUE;
-					continue;
-				}
-				if (obj->getControllingPlayer() == objectToEnter->getControllingPlayer())
-				{
-					if (pp->hasReservedSpace(obj->getID()))
-						return TRUE;
-					if (pp->shouldReserveDoorWhenQueued(obj->getTemplate()) && pp->hasAvailableSpaceFor(obj->getTemplate()))
-						return TRUE;
-				}
-			}
-			return FALSE;
-		}
+		Bool parks = FALSE;
+		if (judgesParking( obj, objectToEnter, parks ))
+			return parks;
 
 		if( obj->getControllingPlayer() == objectToEnter->getControllingPlayer() )
 		{
@@ -714,9 +674,8 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 		return FALSE;
 	}
 
-	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's CanAlwaysEnterObjectFilter (RA3SlaughterContain: the Soviet crane's): one it
-	// takes may be told in whatever the container holds and its own transport slots (a vehicle has none); the container's own rules only
-	if( RA3OpenContain::canAlwaysEnter( contain, obj ) )
+	// only the container's own rules
+	if( alwaysMayEnter( contain, obj ) )
 		return contain->isValidContainerFor( obj, FALSE );
 
 	if( contain->isHealContain() )
@@ -752,8 +711,7 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 				return FALSE;
 
 			// faction structure... can't do it.
-			// (OpenCNC, Red Alert 3: an engineer capturing one or a spy infiltrating one)
-			if (objectToEnter->isFactionStructure() && !RA3OpenContain::isEngineerContain(contain) && !RA3OpenContain::isInfiltratorContain(contain))
+			if (objectToEnter->isFactionStructure() && !entersFactionStructures(contain))
 				return FALSE;
 
 			// it's stealth-garrisoned... ignore check-cap and fall thru to
@@ -796,27 +754,6 @@ CanAttackResult ActionManager::getCanAttackObject( const Object *obj, const Obje
 		return ATTACKRESULT_NOT_POSSIBLE;
 	}
 
-	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad attacks with its members (its own weapon only says how near
-	// it goes, doing no damage): it can attack what one of them can; another squad: one of that squad's members
-	if( TheGlobalData->m_ra3Only )
-		if( const CC3HordeContain *horde = CC3HordeContain::of( obj ) )
-		{
-			const Object *target = objectToAttack;
-			if( const CC3HordeContain *enemy = CC3HordeContain::of( objectToAttack ) )
-				target = enemy->getNearestMember( obj );
-			CanAttackResult best = ATTACKRESULT_NOT_POSSIBLE;
-			for( Int i = 0; target && i < horde->getMemberCount(); ++i )
-			{
-				const Object *member = TheGameLogic->findObjectByID( horde->getMember( i ) );
-				const CanAttackResult r = member ? getCanAttackObject( member, target, commandSource, attackType ) : ATTACKRESULT_NOT_POSSIBLE;
-				if( r == ATTACKRESULT_POSSIBLE )
-					return r;
-				if( r == ATTACKRESULT_POSSIBLE_AFTER_MOVING || (r == ATTACKRESULT_INVALID_SHOT && best == ATTACKRESULT_NOT_POSSIBLE) )
-					best = r;
-			}
-			return best;
-		}
-
 	//has any weapons that are capable of inflicting damage. Special damage types are rejected
 	//such as hack weapons... others can be added.
 	CanAttackResult result = obj->getAbleToAttackSpecificObject( attackType, objectToAttack, commandSource );
@@ -830,7 +767,7 @@ CanAttackResult ActionManager::getCanAttackObject( const Object *obj, const Obje
 		{
 			//Check if it's got any weapons that can be used.
 			Bool anyValidWeapon = FALSE;
-			for( Int i = 0; i < RA3_WEAPONSLOT_COUNT;	i++ )
+			for( Int i = 0; i < obj->getWeaponSlotCount();	i++ )
 			{
 				UnsignedInt cmdSourceMask = obj->getWeaponInWeaponSlotCommandSourceMask( (WeaponSlotType)i );
 				if( cmdSourceMask )

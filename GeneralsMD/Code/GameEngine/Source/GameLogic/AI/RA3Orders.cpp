@@ -24,10 +24,11 @@
 
 #include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/BuildAssistant.h"	// (S-C2) canMakeUnit
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"	// (AI timing package) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"	// (AI timing package) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -425,7 +426,7 @@ const char *originName(Origin origin)
 Bool aiOrderListOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_ORDERLIST_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 AIOrderNow::AIOrderNow(Bool on) : m_on(on)
@@ -443,13 +444,13 @@ AIOrderNow::~AIOrderNow()
 Bool aiBoardNowOld()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_BOARDNOW_OLD");
-	return !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
+	return !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
 }
 
 Bool aiSourceOld()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_SOURCE_OLD");
-	return !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
+	return !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
 }
 
 Bool aiDeployBusyOn()
@@ -514,7 +515,7 @@ Bool aiSweepTwoPointOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_SWEEP_TWOPOINT_OLD");
 	const char *spot = GGC_LOGIC_ENV("GGC_RA3_AI_PLAYERPOWER_SPOT_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && !(spot != nullptr && spot[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && !(spot != nullptr && spot[0] == '1');
 }
 
 Bool aiOtherListOn()
@@ -557,7 +558,7 @@ Bool aiQueueUpgrade(Object *building, const RA3UpgradeTemplate *u)
 		    !RA3ObjectExtension::canProduceUpgrade(building, u) || !u->allows(building))
 			return FALSE;
 		if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && (!TheRA3UpgradeCenter->canAffordUpgrade(player, u) ||
-		    player->hasRA3UpgradeComplete(u) || player->hasRA3UpgradeInProduction(u)))
+		    RA3Player::of(player)->hasRA3UpgradeComplete(u) || RA3Player::of(player)->hasRA3UpgradeInProduction(u)))
 			return FALSE;
 		if (u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && (RA3ObjectExtension::hasUpgrade(building, u) || !RA3ObjectExtension::affectedByUpgrade(building, u)))
 			return FALSE;

@@ -34,7 +34,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
@@ -178,7 +178,7 @@ static std::vector<ObjectID> s_activeObjectIds;
 
 static Bool abilityWeaponSetOn()
 {
-	return Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ABILITY_WEAPONSET_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_WEAPONSET_OLD")[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ABILITY_WEAPONSET_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_WEAPONSET_OLD")[0] == '1');
 }
 
 static const char *statusNameOf(Int index)
@@ -580,6 +580,12 @@ Bool RA3WeaponStatuses::has(const Object *obj, const char *status)
 	return bit >= 0 && obj->getStatusBits().test((ObjectStatusTypes)bit);
 }
 
+Bool RA3WeaponStatuses::setsReactionStates()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_REACTION_STATES_OLD");
+	return TheGlobalData->m_ra3Only && !(old != nullptr && old[0] == '1');
+}
+
 Bool RA3WeaponStatuses::isOn(const Object *obj, const char *status)
 {
 	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -753,13 +759,13 @@ Bool fieldReinvisRuleOn(const Object *obj)
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_REINVIS_OLD");
 	const Real delay = (obj && obj->getTemplate()) ? RA3GameObjectTemplate::of(obj->getTemplate()).getReinvisibilityDelay() : -1.0f;
-	return delay >= 0.0f && !(v != nullptr && v[0] == '1') && Pathfinder::ra3Rules4Game();
+	return delay >= 0.0f && !(v != nullptr && v[0] == '1') && RA3Pathfinder::ra3Rules4Game();
 }
 
 Bool fieldFireStatusRuleOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_FIELD_FIRESTATUS_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 void fieldInvisLog(const Object *self, const char *what, UnsignedInt reinvisFrame)

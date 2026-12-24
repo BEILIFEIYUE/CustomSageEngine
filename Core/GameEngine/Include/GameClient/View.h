@@ -233,7 +233,7 @@ public:
 
 	virtual void setUserControlled(Bool value) { m_isUserControlled = value; }
 	Bool isUserControlLocked() const;
-	Bool isUserScrollLocked() const;
+	virtual Bool isUserScrollLocked() const { return isUserControlLocked(); }
 
 	// for debugging
 	virtual Real getTerrainHeightAtPivot() { return m_terrainHeightAtPivot; }

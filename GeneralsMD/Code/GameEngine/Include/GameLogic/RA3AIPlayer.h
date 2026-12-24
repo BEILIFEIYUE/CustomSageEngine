@@ -22,8 +22,8 @@
 //
 // In Red Alert 3 mode every computer player is one (Player::setPlayerType). It is part of the logic: it reads the
 // game's state and acts on the logic directly, the same on every machine (its random choices are the logic's), so a
-// network game or a replay needs nothing from it. What it plays by comes from its slot (GameSlot::getRA3AILevel,
-// getRA3AIPersonality, in the game's slot list: replays have it):
+// network game or a replay needs nothing from it. What it plays by comes from its slot (GameSlot::getAILevel,
+// getAIPersonality, in the game's slot list: replays have it):
 //   - the difficulty (easy, medium, hard, brutal): which of the personality's states, openings, caps ... it uses;
 //   - the personality (AIPersonalityDefinition; none: one of its side's skirmish personalities, at random).
 // Only a slot with them makes one (a test scenario's computer players, a game recorded before R8 keep the engine's
@@ -124,7 +124,7 @@ class RA3AIPlayer : public SkirmishAI
 public:
 	RA3AIPlayer( Player *p );
 
-	/// a player whose slot has a Red Alert 3 AI's difficulty (GameSlot::getRA3AILevel): SkirmishAI::create makes one of
+	/// a player whose slot has a Red Alert 3 AI's difficulty (GameSlot::getAILevel): SkirmishAI::create makes one of
 	/// these for it, beside the engine's AI (the others have only that one)
 	static Bool wantedFor( const Player *p );
 
@@ -593,7 +593,7 @@ private:
 		std::vector<Team> teams;
 	};
 	std::vector<Operation> m_ops;
-	/// OpenCNC (rules 4, E89 11-29, R42A-2) GGC_RA3_AI_MICRO_STATE_OLD unset and rules 4 (Pathfinder::ra3Rules4Game)
+	/// OpenCNC (rules 4, E89 11-29, R42A-2) GGC_RA3_AI_MICRO_STATE_OLD unset and rules 4 (RA3Pathfinder::ra3Rules4Game)
 	static Bool microStateNew();
 	/// OpenCNC (rules 4, E152 12-05, package 8B) the combat states' switches (each: rules 4 and its GGC_RA3_AI_MICRO_*_OLD not 1):
 	/// COMBAT, CLEANUP, SIEGE, GATHER, ALPHA_STRIKE's rules, the strength ratio, the query

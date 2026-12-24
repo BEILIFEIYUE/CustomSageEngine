@@ -45,6 +45,7 @@
 //-----------------------------------------------------------------------------
 //         Includes
 //-----------------------------------------------------------------------------
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 
 #ifndef USE_FLAT_HEIGHT_MAP // Flat height map uses flattened textures. jba. [3/20/2003]
@@ -1871,12 +1872,6 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera, const Vector3 *c
 	m_updating = false;
 }
 
-// OpenCNC: the terrain's height for RA3Shadows (where the view meets the ground)
-static float ra3GroundHeight(float x, float y)
-{
-	return TheTerrainRenderObject ? TheTerrainRenderObject->getHeightMapHeight(x, y, nullptr) : 0.0f;
-}
-
 //=============================================================================
 // HeightMapRenderObjClass::Render
 //=============================================================================
@@ -2032,42 +2027,15 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
 	}
 
-	// OpenCNC: Red Alert 3's effects darken with the shroud themselves (Terrain.Shroud): the
-	// engine's shroud texture, laid as the engine's shroud pass lays it (ShroudTextureShader)
-	if (TheGlobalData->m_ra3Only && !ShaderClass::Is_Backface_Culling_Inverted())
+	// OpenCNC: a game that draws its terrain itself: not in reflections
+	Bool ownTerrain = FALSE;
+	if (!ShaderClass::Is_Backface_Culling_Inverted())
 	{
-		unsigned long long shroudTexture = 0;
-		float shroudUV[4] = {1, 1, 0, 0};
-		if (m_shroud && rinfo.Additional_Pass_Count() && m_shroud->getShroudTexture() &&
-		    m_shroud->getTextureWidth() > 0 && m_shroud->getTextureHeight() > 0)
-		{
-			const Real cellW = m_shroud->getTextureCellWidth(), cellH = m_shroud->getTextureCellHeight();
-			shroudUV[0] = 1.0f / (cellW * m_shroud->getTextureWidth());
-			shroudUV[1] = 1.0f / (cellH * m_shroud->getTextureHeight());
-			shroudUV[2] = -m_shroud->getDrawOriginX() + cellW;
-			shroudUV[3] = -m_shroud->getDrawOriginY() + cellH;
-			shroudTexture = RA3Render::engineTexture(m_shroud->getShroudTexture());
-		}
-		RA3Render::setShroud(shroudTexture, shroudUV);
+		W3DWorldExtension::get().beforeTerrain(rinfo, m_shroud, !doMultiPassWireFrame && !m_disableTextures);
+		if (!doMultiPassWireFrame && !m_disableTextures)
+			ownTerrain = W3DWorldExtension::get().drawTerrain(m_map, rinfo.Camera);
 	}
-
-	// OpenCNC: the sun's shadows (RA3/RA3Shadows.h): the terrain and the Red Alert 3 models in view
-	// draw their depth from the sun into the shadow map before they are drawn; the effects take it
-	if (TheGlobalData->m_ra3Only && !doMultiPassWireFrame && !m_disableTextures && !ShaderClass::Is_Backface_Culling_Inverted())
-	{
-		PerfStats::PartScope perf(PerfStats::PART_SHADOWS);	// (R7.8 (4) -perfReport)
-		RA3Shadows::render(&rinfo.Camera, ra3GroundHeight);
-	}
-
-	// OpenCNC: a Red Alert 3 map's terrain is drawn with Red Alert 3's own terrain shader
-	// (RA3/RA3TerrainRender.h): its tiles, blends, normal maps and lights. Not in reflections.
-	Bool ra3Terrain = FALSE;
-	if (TheGlobalData->m_ra3Only && !doMultiPassWireFrame && !m_disableTextures && !ShaderClass::Is_Backface_Culling_Inverted())
-	{
-		PerfStats::PartScope perf(PerfStats::PART_TERRAIN);
-		ra3Terrain = RA3TerrainRender::draw(m_map, &rinfo.Camera);
-	}
-	if (ra3Terrain)
+	if (ownTerrain)
 		devicePasses = 0;
 
 	Int pass;
@@ -2118,11 +2086,11 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
  			W3DShaderManager::resetShader(st);
 
 		//Draw feathered shorelines
-		if (!ra3Terrain)
+		if (!ownTerrain)
 			renderShoreLines(&rinfo.Camera);
 
 		//Do additional pass over any tiles that have 3 textures blended together.
-		if (TheGlobalData->m_use3WayTerrainBlends && !ra3Terrain)
+		if (TheGlobalData->m_use3WayTerrainBlends && !ownTerrain)
 			renderExtraBlendTiles();
 
 		Int yCoordMin = m_map->getDrawOrgY();
@@ -2165,7 +2133,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		if (TheTerrainTracksRenderObjClassSystem)
 			TheTerrainTracksRenderObjClassSystem->flush();
 
-		if (m_shroud && rinfo.Additional_Pass_Count() && !ra3Terrain)    // (Red Alert 3: in its effects)
+		if (m_shroud && rinfo.Additional_Pass_Count() && !ownTerrain)	// (else in its own effects)
 		{
 			rinfo.Peek_Additional_Pass(0)->Install_Materials();
 			renderTerrainPass(&rinfo.Camera);

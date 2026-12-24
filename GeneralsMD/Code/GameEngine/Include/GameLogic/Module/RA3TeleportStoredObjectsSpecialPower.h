@@ -22,7 +22,7 @@ class Waypoint;
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/WeaponEffect.h"
 
-class RA3FXList;
+class SageFXList;
 class RA3ObjectCreationList;
 class RA3StoreObjectsSpecialPower;
 class RA3TeleportStoredObjectsUpdate;
@@ -37,7 +37,7 @@ public:
 	WeaponObjectFilter m_filter;      ///< CanAffectObjectFilter
 	const RA3ObjectCreationList *m_ocl = nullptr;
 	AsciiString m_teleportOCL;        ///< Deferred beacon OCL name for Chronal Rift
-	const RA3FXList *m_initiateFX = nullptr;
+	const SageFXList *m_initiateFX = nullptr;
 	Bool m_riftTeleport = FALSE;      ///< Chronal Rift stage-2 power (inert when GGC_RA3_PP_RIFT_TELEPORT_OLD=1)
 	UnsignedInt m_swapDelay = 0;      ///< Legacy rules-3 fallback delay frames
 

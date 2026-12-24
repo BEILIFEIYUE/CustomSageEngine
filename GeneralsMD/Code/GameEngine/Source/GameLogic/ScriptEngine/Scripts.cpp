@@ -987,7 +987,7 @@ m_condition(nullptr),
 m_action(nullptr),
 m_actionFalse(nullptr),
 m_curTime(0.0f),
-m_ra3Sequential(false)
+m_isSequential(false)
 {
 }
 
@@ -1080,8 +1080,8 @@ Script *Script::duplicate() const
 	pNew->m_normal = m_normal;
 	pNew->m_hard = m_hard;
 	pNew->m_delayEvaluationSeconds = m_delayEvaluationSeconds;
-	pNew->m_ra3Sequential = m_ra3Sequential;
-	pNew->m_ra3SequentialUnit = m_ra3SequentialUnit;
+	pNew->m_isSequential = m_isSequential;
+	pNew->m_sequentialUnit = m_sequentialUnit;
 
 	if (m_condition) {
 		pNew->m_condition = m_condition->duplicate();
@@ -1118,8 +1118,8 @@ Script *Script::duplicateAndQualify(const AsciiString& qualifier,
 	pNew->m_normal = m_normal;
 	pNew->m_hard = m_hard;
 	pNew->m_delayEvaluationSeconds = m_delayEvaluationSeconds;
-	pNew->m_ra3Sequential = m_ra3Sequential;
-	pNew->m_ra3SequentialUnit = m_ra3SequentialUnit;
+	pNew->m_isSequential = m_isSequential;
+	pNew->m_sequentialUnit = m_sequentialUnit;
 
 	if (m_condition) {
 		pNew->m_condition = m_condition->duplicateAndQualify(qualifier, playerTemplateName, newPlayerName);
@@ -1152,8 +1152,8 @@ void Script::updateFrom(Script *pSrc)
 	this->m_easy = pSrc->m_easy;
 	this->m_normal = pSrc->m_normal;
 	this->m_hard = pSrc->m_hard;
-	this->m_ra3Sequential = pSrc->m_ra3Sequential;
-	this->m_ra3SequentialUnit = pSrc->m_ra3SequentialUnit;
+	this->m_isSequential = pSrc->m_isSequential;
+	this->m_sequentialUnit = pSrc->m_sequentialUnit;
 
 	deleteInstance(this->m_condition);
 	this->m_condition = pSrc->m_condition;
@@ -1347,10 +1347,10 @@ Script *Script::ParseScript(DataChunkInput &file, unsigned short version)
 	}
 	if (version >= 4) {
 		// OpenCNC (T1): Red Alert 3 Script v4: sequential flag + 6 header bytes, sequential target unit name, difficulty string ("X" / "ALL")
-		pScript->m_ra3Sequential = (file.readByte() != 0);
+		pScript->m_isSequential = (file.readByte() != 0);
 		for (Int k = 0; k < 6; ++k)
 			file.readByte();
-		pScript->m_ra3SequentialUnit = file.readAsciiString();
+		pScript->m_sequentialUnit = file.readAsciiString();
 		/* AsciiString difficultyStr = */ file.readAsciiString();
 	}
 	if (version >= 5) {
@@ -1595,8 +1595,8 @@ m_customData(0),
 m_customFrame(0),
 m_numParms(0),
 m_nextAndCondition(nullptr),
-m_ra3Enabled(true),
-m_ra3Inverted(false)
+m_isEnabled(true),
+m_isInverted(false)
 {
 	Int i;
 	for (i = 0; i < MAX_PARMS; i++)
@@ -1612,8 +1612,8 @@ m_customData(0),
 m_customFrame(0),
 m_numParms(0),
 m_nextAndCondition(nullptr),
-m_ra3Enabled(true),
-m_ra3Inverted(false)
+m_isEnabled(true),
+m_isInverted(false)
 {
 	Int i;
 	for (i=0; i<MAX_PARMS; i++) {
@@ -1640,11 +1640,11 @@ void Condition::setConditionType(enum ConditionType type)
 Condition *Condition::duplicate() const
 {
 	auto copySingle = [](const Condition *src) -> Condition * {
-		Condition *dst = src->m_ra3Name.isNotEmpty() ? newInstance(Condition)() : newInstance(Condition)(src->m_conditionType);
+		Condition *dst = src->m_symbolName.isNotEmpty() ? newInstance(Condition)() : newInstance(Condition)(src->m_conditionType);
 		dst->m_conditionType = src->m_conditionType;
-		dst->m_ra3Name = src->m_ra3Name;
-		dst->m_ra3Enabled = src->m_ra3Enabled;
-		dst->m_ra3Inverted = src->m_ra3Inverted;
+		dst->m_symbolName = src->m_symbolName;
+		dst->m_isEnabled = src->m_isEnabled;
+		dst->m_isInverted = src->m_isInverted;
 		if (dst->m_numParms != src->m_numParms) {
 			for (Int i = 0; i < dst->m_numParms; ++i) {
 				deleteInstance(dst->m_parms[i]);
@@ -1774,11 +1774,11 @@ Bool Condition::ParseConditionDataChunk(DataChunkInput &file, DataChunkInfo *inf
 	OrCondition *pOr = (OrCondition *)userData;
 	pCondition->m_conditionType = (enum ConditionType)file.readInt();
 	const ConditionTemplate* ct = TheScriptEngine->getConditionTemplate(pCondition->m_conditionType);
-	const Bool isRA3Cond = (info->version >= 6);
+	const Bool isSymbolCond = (info->version >= 6);
 	if (info->version >= K_SCRIPT_CONDITION_VERSION_4) {
 		NameKeyType key = file.readNameKey();
-		if (isRA3Cond)
-			pCondition->m_ra3Name = KEYNAME(key);
+		if (isSymbolCond)
+			pCondition->m_symbolName = KEYNAME(key);
 		Bool match = false;
 		if (ct && ct->m_internalNameKey == key) {
 			match = TRUE; // All good. jba. [3/20/2003]
@@ -1797,7 +1797,7 @@ Bool Condition::ParseConditionDataChunk(DataChunkInput &file, DataChunkInfo *inf
 			}
 		}
 		if (!match) {
-			if (!isRA3Cond)
+			if (!isSymbolCond)
 				DEBUG_CRASH(("Invalid script condition.  Making it false. jba."));
 			pCondition->m_conditionType = CONDITION_FALSE;
 			pCondition->m_numParms = 0;
@@ -1811,12 +1811,12 @@ Bool Condition::ParseConditionDataChunk(DataChunkInput &file, DataChunkInfo *inf
 	{
 		pCondition->m_parms[i] = Parameter::ReadParameter(file);
 	}
-	if (isRA3Cond) {
-		pCondition->m_ra3Enabled = (file.readInt() != 0);
-		pCondition->m_ra3Inverted = (file.readInt() != 0);
+	if (isSymbolCond) {
+		pCondition->m_isEnabled = (file.readInt() != 0);
+		pCondition->m_isInverted = (file.readInt() != 0);
 	}
 
-	if (!isRA3Cond && file.getChunkVersion() < K_SCRIPT_CONDITION_VERSION_2) {
+	if (!isSymbolCond && file.getChunkVersion() < K_SCRIPT_CONDITION_VERSION_2) {
 		for (int j = 0; ParameterChangesVer2[j] != -1; ++j) {
 			if (pCondition->m_conditionType == ParameterChangesVer2[j]) {
 				pCondition->m_parms[pCondition->m_numParms] = newInstance(Parameter)(Parameter::SURFACES_ALLOWED, 3);
@@ -1825,7 +1825,7 @@ Bool Condition::ParseConditionDataChunk(DataChunkInput &file, DataChunkInfo *inf
 		}
 	}
 	// heal old files.
-	if (!isRA3Cond)
+	if (!isSymbolCond)
 	{
 		switch (pCondition->getConditionType())
 		{
@@ -1845,7 +1845,7 @@ Bool Condition::ParseConditionDataChunk(DataChunkInput &file, DataChunkInfo *inf
 	conT->m_numTimesUsed++;
 	conT->m_firstMapUsed = TheGlobalData->m_mapName;
 #endif
-	if (!isRA3Cond && ct->getNumParameters() != pCondition->getNumParameters()) {
+	if (!isSymbolCond && ct->getNumParameters() != pCondition->getNumParameters()) {
 		// Invalid script [3/20/2003]
 		DEBUG_CRASH(("Invalid script condition.  Making it false. jba."));
 		pCondition->m_conditionType = ConditionType::CONDITION_FALSE;
@@ -2379,7 +2379,7 @@ m_actionType(NO_OP),
 m_hasWarnings(false),
 m_numParms(0),
 m_nextAction(nullptr),
-m_ra3Enabled(true)
+m_isEnabled(true)
 {
 	for (Int i = 0; i < MAX_PARMS; ++i)
 		m_parms[i] = nullptr;
@@ -2390,7 +2390,7 @@ m_actionType(type),
 m_numParms(0),
 m_nextAction(nullptr),
 m_hasWarnings(false),
-m_ra3Enabled(true)
+m_isEnabled(true)
 {
 	Int i;
 	for (i=0; i<MAX_PARMS; i++) {
@@ -2417,10 +2417,10 @@ void ScriptAction::setActionType(enum ScriptActionType type)
 ScriptAction *ScriptAction::duplicate() const
 {
 	auto copySingle = [](const ScriptAction *src) -> ScriptAction * {
-		ScriptAction *dst = src->m_ra3Name.isNotEmpty() ? newInstance(ScriptAction)() : newInstance(ScriptAction)(src->m_actionType);
+		ScriptAction *dst = src->m_symbolName.isNotEmpty() ? newInstance(ScriptAction)() : newInstance(ScriptAction)(src->m_actionType);
 		dst->m_actionType = src->m_actionType;
-		dst->m_ra3Name = src->m_ra3Name;
-		dst->m_ra3Enabled = src->m_ra3Enabled;
+		dst->m_symbolName = src->m_symbolName;
+		dst->m_isEnabled = src->m_isEnabled;
 		if (dst->m_numParms != src->m_numParms) {
 			for (Int i = 0; i < dst->m_numParms; ++i) {
 				deleteInstance(dst->m_parms[i]);
@@ -2550,12 +2550,12 @@ ScriptAction *ScriptAction::ParseAction(DataChunkInput &file, DataChunkInfo *inf
 
 	pScriptAction->m_actionType = (enum ScriptActionType)file.readInt();
 
-	const Bool isRA3Act = (info->version >= 3);
+	const Bool isSymbolAct = (info->version >= 3);
 	const ActionTemplate* at = TheScriptEngine->getActionTemplate(pScriptAction->m_actionType);
 	if (info->version >= K_SCRIPT_ACTION_VERSION_2) {
 		NameKeyType key = file.readNameKey();
-		if (isRA3Act)
-			pScriptAction->m_ra3Name = KEYNAME(key);
+		if (isSymbolAct)
+			pScriptAction->m_symbolName = KEYNAME(key);
 		Bool match = false;
 		if (at && at->m_internalNameKey == key) {
 			match = TRUE; // All good. jba. [3/20/2003]
@@ -2573,7 +2573,7 @@ ScriptAction *ScriptAction::ParseAction(DataChunkInput &file, DataChunkInfo *inf
 				}
 			}
 			if (!match) {
-				if (!isRA3Act)
+				if (!isSymbolAct)
 					DEBUG_CRASH(("Invalid script action.  Making it noop. jba."));
 				pScriptAction->m_actionType = ScriptAction::NO_OP;
 				pScriptAction->m_numParms = 0;
@@ -2582,7 +2582,7 @@ ScriptAction *ScriptAction::ParseAction(DataChunkInput &file, DataChunkInfo *inf
 	}
 #ifdef DEBUG_CRASHING
 	Script *pScript = (Script *)userData;
-	if (!isRA3Act && at && (at->getName().isEmpty() || (at->getName().compareNoCase("(placeholder)") == 0))) {
+	if (!isSymbolAct && at && (at->getName().isEmpty() || (at->getName().compareNoCase("(placeholder)") == 0))) {
 		DEBUG_CRASH(("Invalid Script Action found in script '%s'", pScript->getName().str()));
 	}
 #endif
@@ -2599,8 +2599,8 @@ ScriptAction *ScriptAction::ParseAction(DataChunkInput &file, DataChunkInfo *inf
 	{
 		pScriptAction->m_parms[i] = Parameter::ReadParameter(file);
 	}
-	if (isRA3Act) {
-		pScriptAction->m_ra3Enabled = (file.readInt() != 0);
+	if (isSymbolAct) {
+		pScriptAction->m_isEnabled = (file.readInt() != 0);
 		DEBUG_ASSERTCRASH(file.atEndOfChunk(), ("Unexpected data left over."));
 		return pScriptAction;
 	}

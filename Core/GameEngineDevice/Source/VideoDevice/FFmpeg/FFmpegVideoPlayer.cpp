@@ -281,19 +281,19 @@ VideoStreamInterface*	FFmpegVideoPlayer::open( AsciiString movieTitle )
 	}
 	else
 	{
-		stream = openRA3Movie( movieTitle );
+		stream = openSageMovie( movieTitle );
 	}
 
 	return stream;
 }
 
 //============================================================================
-// FFmpegVideoPlayer::openRA3Movie -- OpenCNC: Red Alert 3 keeps its movies as loose
+// FFmpegVideoPlayer::openSageMovie -- OpenCNC: Red Alert 3 keeps its movies as loose
 // files, <game>\Data\Movies\<name>.vp6 (EA's VP6 container), and their sound in the
 // archives, data\movies\<name>.snd (<Language>MovieAudio.big, EA SCHl).
 //============================================================================
 
-VideoStreamInterface* FFmpegVideoPlayer::openRA3Movie( const AsciiString &movieTitle )
+VideoStreamInterface* FFmpegVideoPlayer::openSageMovie( const AsciiString &movieTitle )
 {
 	if ( movieTitle.isEmpty() || (TheGlobalData->m_ra3GameDir.isEmpty() && TheGlobalData->m_rauGameDir.isEmpty()) )
 		return nullptr;

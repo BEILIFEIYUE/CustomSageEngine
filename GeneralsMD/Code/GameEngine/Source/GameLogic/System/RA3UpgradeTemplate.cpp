@@ -31,6 +31,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Money.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageTokenized.h"
@@ -39,7 +40,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/InGameUI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Object.h"
 
 #include <cctype>
@@ -239,9 +240,9 @@ Int RA3UpgradeTemplate::calcTimeToBuild(const Player *player) const
 		return 1;
 #endif
 	const char *powerOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_POWER_OLD");
-	if (player != nullptr && Pathfinder::ra3Rules4Game() && !(powerOld != nullptr && powerOld[0] == '1'))
+	if (player != nullptr && RA3Pathfinder::ra3Rules4Game() && !(powerOld != nullptr && powerOld[0] == '1'))
 	{
-		const Real seconds = m_buildTime / player->ra3PowerRate();
+		const Real seconds = m_buildTime / RA3Player::of(player)->ra3PowerRate();
 		const Real frames = seconds * (1.0f * LOGICFRAMES_PER_SECOND);
 		return (Int)frames;
 	}
@@ -261,11 +262,11 @@ Int RA3UpgradeTemplate::calcCostToBuild(const Player *player) const
 			return RA3ObjectResourceInfo::of(tt).calcCost(player, RA3ObjectResourceInfo::WITH_PRODUCER, m_buildCost);
 	}
 
-	Real scale = player->getRA3ProductionCostScale();
+	Real scale = RA3Player::of(player)->getRA3ProductionCostScale();
 	// Retail IDA 0x00547140: OBJECT upgrade without NO_UPGRADE_DISCOUNT (& 2) receives player production cost bonus
 	if (m_type == RA3_UPGRADE_TYPE_OBJECT && (m_options & 2) == 0)
 	{
-		const Real bonus = player->getRA3ProductionBonus(0);
+		const Real bonus = RA3Player::of(player)->getRA3ProductionBonus(0);
 		if (bonus != 0.0f)
 		{
 			Real mult = 1.0f + bonus;

@@ -37,7 +37,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
@@ -45,7 +45,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include <algorithm>
@@ -97,7 +97,7 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt freq = std::max<UnsignedInt>(1, d->m_createFrequency);
 	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
-	const Bool ra3Crate = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
+	const Bool ra3Crate = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
 
 	for (size_t i = 0; i < m_crates.size();)
 	{
@@ -139,7 +139,7 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 				if (TheAI && TheAI->pathfinder())
 				{
 					Coord3D cellCtr;
-					if (!TheAI->pathfinder()->ra3NearestStand20(LOCOMOTORSURFACE_GROUND, 1u, pos, 0.0f, cellCtr))
+					if (!RA3Pathfinder::get()->ra3NearestStand20(LOCOMOTORSURFACE_GROUND, 1u, pos, 0.0f, cellCtr))
 						blocked = TRUE;
 				}
 				else if (TheTerrainLogic->isCliffCell(pos.x, pos.y) || TheTerrainLogic->isUnderwater(pos.x, pos.y))

@@ -54,7 +54,7 @@ class LaserDrawInterface;
 class WeaponBoneDrawInterface;
 class LaserBeamDrawInterface;
 class FXList;
-class RA3FXList;
+class SageFXList;
 enum TerrainDecalType CPP_11(: Int);
 enum ShadowType CPP_11(: Int);
 
@@ -164,7 +164,7 @@ class WeaponBoneDrawInterface
 {
 public:
 	virtual Bool getProjectileLaunchOffset(const ModelConditionFlags& condition, WeaponSlotType wslot, Int specificBarrelToUse, Matrix3D* launchPos, WhichTurretType tur, Coord3D* turretRotPos, Coord3D* turretPitchPos) const = 0;
-	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const RA3FXList* fxl, Real weaponSpeed, const Coord3D* victimPos, Real damageRadius) = 0;
+	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const SageFXList* fxl, Real weaponSpeed, const Coord3D* victimPos, Real damageRadius) = 0;
 	virtual Int getBarrelCount(WeaponSlotType wslot) const = 0;
 	/// (R5.8) bones named <prefix>01, <prefix>02... up to the first one missing (<prefix> alone for startIndex 0) in the
 	/// rest pose of the model for these conditions, in the object's space, as ObjectDrawInterface's
@@ -178,7 +178,7 @@ public:
 	virtual Int getLaunchTurretPivot(const ModelConditionFlags& condition, WeaponSlotType wslot, Coord3D* turretPos) const { return -1; }
 	/// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1) its place in the GameObject's Draws (the module a
 	/// BuildingDestruction's AssociatedModule names; -1: not known)
-	virtual Int getRA3DrawIndex() const { return -1; }
+	virtual Int getDrawIndex() const { return -1; }
 	/// (A2) as getRestBonePositions, for the conditions exactly as given (all-zero: the default states; not the drawable's derived
 	/// ones): a building's debris pieces (703200)
 	virtual Int getRestBonePositionsFor(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,

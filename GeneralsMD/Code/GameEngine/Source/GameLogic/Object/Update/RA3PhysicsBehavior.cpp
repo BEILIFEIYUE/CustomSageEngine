@@ -35,12 +35,13 @@
 #include "Common/UnitTrace.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3Locomotor.h"
-#include "GameLogic/LogicPhysics.h"
+#include "GameLogic/RA3CrushRules.h"
+#include "Common/OpenCNCRules.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -78,7 +79,7 @@ static Bool ra3StopDriftOld()
 static Bool ra3TimedHeldMoves(const Object *obj)
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && obj->getDisabledUntil(DISABLED_HELD) != FOREVER &&
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && obj->getDisabledUntil(DISABLED_HELD) != FOREVER &&
 		   obj->getContainedBy() == nullptr && obj->getDrawable() != nullptr &&
 		   obj->getDrawable()->getModelConditionFlags().test(MODELCONDITION_JUST_BUILT);
 }
@@ -88,7 +89,7 @@ static Bool ra3StopKeepOn(Object *obj)
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_STOP_KEEP_OLD");
 	if (v != nullptr && v[0] == '1')
 		return FALSE;
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const AIUpdateInterface *ai = obj->getAI();
 	return ai != nullptr && ai->getPath() == nullptr;
@@ -152,8 +153,8 @@ void RA3PhysicsBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "BallisticAllowBouncing", INI::parseBool, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_ra3AllowBouncing ) },
 		{ "BounceCount", INI::parseInt, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_bounceCount ) },
 		{ "BounceDistance", INI::parseReal, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_bounceDistance ) },
-		{ "GroundHitFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_groundHitFX ) },
-		{ "GroundBounceFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_groundBounceFX ) },
+		{ "GroundHitFX", SageFXListStore::parseRA3FXList, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_groundHitFX ) },
+		{ "GroundBounceFX", SageFXListStore::parseRA3FXList, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_groundBounceFX ) },
 		{ "ShockStunnedTimeLow", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_shockStunnedTimeLow ) },
 		{ "ShockStunnedTimeHigh", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_shockStunnedTimeHigh ) },
 		{ "ShockStandingTime", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_shockStandingTime ) },
@@ -316,9 +317,20 @@ const RA3PhysicsBehavior *RA3PhysicsBehavior::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (P2) Red Alert 3's ballistic flight: what is thrown (a shock wave, Yuriko's lift let go, the Magnetic Satellite, a
+/// FlingObject) goes along a precomputed cubic Bezier, a sample a logic frame (ra3LaunchCurve; the spec
+/// claude/P2弹道运动规格.md). Red Alert 3's objects only (C&C 3 and 4 not checked yet). GGC_RA3_BALLISTIC_OLD=1: as before
+/// (straight FlingObjects, the satellite's steady lift, the 225 units/s^2 fall, the shock wave's integrated velocity)
+static Bool ballisticFlight(const Object *obj)
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_BALLISTIC_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_BALLISTIC_OLD")[0] == '1';
+	return !old && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3PhysicsBehavior::ra3Ballistic(const Object *obj)
 {
-	return obj != nullptr && LogicPhysics::ballisticFlight(obj);
+	return obj != nullptr && ballisticFlight(obj);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -457,7 +469,7 @@ static Real ra3Step6FAF10(Real d, Real speed, Real delta, Real time, Real easing
 
 static Bool ra3HdAfterStepOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -697,7 +709,7 @@ UpdateSleepTime RA3PhysicsBehavior::ra3SpecialFlightUpdate()
 static void ra3KnockCancelAbilities(Object *obj)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCK_CANCEL_ABILITY_OLD");
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return;
 	const Bool sa = RA3SpecialAbilityUpdate::ra3CancelForFreeze(obj);
 	const Bool tg = RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze(obj);
@@ -837,7 +849,7 @@ void RA3PhysicsBehavior::ra3CurveEnd()
 		return;
 	const RA3PhysicsBehaviorModuleData *d = getRA3PhysicsBehaviorModuleData();
 	if (d->m_groundHitFX)
-		RA3FXList::doFXPos(d->m_groundHitFX, getObject()->getPosition());
+		SageFXList::doFXPos(d->m_groundHitFX, getObject()->getPosition());
 	if ((f.forceBounce || d->m_ra3AllowBouncing) && f.bounces < d->m_bounceCount)
 		ra3Bounce();
 	else
@@ -903,7 +915,7 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 		obj->clearDisabled(DISABLED_HELD);
 		RA3WeaponStatuses::set(obj, "LIFTED_INTO_AIR", FALSE);
 		const char *flailClearOld = GGC_LOGIC_ENV("GGC_RA3_YURIKO_DROP_FLAIL_CLEAR_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(flailClearOld != nullptr && flailClearOld[0] == '1'))
 		{
 			obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
@@ -917,7 +929,7 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 	}
 	setFlag(ALLOW_TO_FALL, false);
 	if (getFlag(IS_STUNNED) ||
-	    (LogicPhysics::liesUntilStandUp(obj) && RA3ObjectExtension::standUpFrame(obj) && RA3ObjectExtension::knockLies(obj)))
+	    (RA3ObjectExtension::standUpFrame(obj) && RA3ObjectExtension::knockLies(obj)))
 	{
 		obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 		obj->setModelConditionState(MODELCONDITION_STUNNED);
@@ -933,7 +945,7 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 			TheWeaponStore->createAndFireTempWeapon(w, from ? from : obj, obj);
 	}
 	if (TheAI && !obj->isDestroyed() && !obj->isEffectivelyDead())
-		TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(obj, f.launcher, TRUE);
+		RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(obj, f.launcher, TRUE);
 	f.launcher = INVALID_ID;
 }
 
@@ -1000,26 +1012,88 @@ void RA3PhysicsBehavior::ra3XferFlight(Xfer *xfer)
 }
 
 //-------------------------------------------------------------------------------------------------
+Real RA3PhysicsBehavior::floorHeight(Object *obj, Real x, Real y, Real oldZ)
+{
+	// do not allow object to pass through the ground
+	Real groundZ = TheTerrainLogic->getLayerHeight(x, y, obj->getLayer());
+	if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
+	{
+		groundZ += obj->getCarrierDeckHeight();
+	}
+	// OpenCNC (Red Alert 3): a ship's floor is the sea (the submarines' under its surface); a sunk one goes down.
+	// Below that height (a submarine coming up, at its locomotor's pace), the floor is where it is
+	if (obj->getLayer() == LAYER_GROUND && !obj->isEffectivelyDead())
+	{
+		const AIUpdateInterface *ai = obj->getAI();
+		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+		const RA3Locomotor *ra3Loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
+		Real seaZ;
+		// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; 744630 changes z directly, t33c E's steps exact: E3) one stepping as
+		// the original's (RA3Locomotor::ra3SeaStepOn) stands where it is above the sea's level too (no fall to it); else as before
+		if (ra3Loco && ra3Loco->getSeaLevelZ(x, y, &seaZ) && seaZ > groundZ)
+		{
+			if (RA3Locomotor::ra3LocoXsdOn(obj))
+				seaZ += ra3Loco->getRA3SpeedHeightOffset();
+			groundZ = ra3Loco->ra3SeaStepOn() ? max(oldZ, groundZ) : min(seaZ, max(oldZ, groundZ));
+		}
+		// (R7.8 (2)) a building floating on the sea (RA3BuildabilityGrid::settleOnWater) stays on it
+		else if (!ra3Loco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
+		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
+			groundZ = seaZ;
+		// Falling aircraft wrecks (KillWhenRestingOnGround, e.g. SovietAntiGroundAircraft_Dying) impact at the water surface
+		else if (!ra3Loco && RA3Pathfinder::ra3Rules4Game() &&
+		         !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1') &&
+		         obj->getPhysics() != nullptr && obj->getPhysics()->getKillWhenRestingOnGround() &&
+		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
+			groundZ = seaZ;
+		// (V3 of the comparison with the original) an aircraft down at its airfield stands on its pad: the pad's bone
+		// (Runway<c>Park<r>Han, 5 over the airfield's floor). It fell to the ground under it -- on a floating airfield
+		// the sea's floor, under the water: the parked aircraft were not seen, a landing one sank out of sight, one
+		// taking off came up through the water 10-19 frames late (the original's test2). GGC_RA3_PAD_OLD=1: as before
+		const char *kirovZOld = GGC_LOGIC_ENV("GGC_RA3_KIROV_KINEMATIC_Z_OLD");
+		const LocomotorSurfaceTypeMask legalSurf = ai ? ai->getCurLocomotorLegalSurfaces() : NO_SURFACES;
+		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+		    !(kirovZOld != nullptr && kirovZOld[0] == '1') &&
+		    ra3Loco && (legalSurf & LOCOMOTORSURFACE_AIR) != 0 &&
+		    (legalSurf & LOCOMOTORSURFACE_WATER) == 0 &&
+		    TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
+			groundZ = seaZ;
+		const Bool padOld = GGC_LOGIC_ENV("GGC_RA3_PAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAD_OLD")[0] == '1';
+		if (!padOld && ai && obj->isKindOf(KINDOF_AIRCRAFT) && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
+			if (Object *producer = TheGameLogic->findObjectByID(obj->getProducerID()))
+				for (BehaviorModule **m = producer->getBehaviorModules(); *m; ++m)
+					if (ParkingPlaceBehaviorInterface *pp = (*m)->getParkingPlaceBehaviorInterface())
+					{
+						if (pp->hasReservedSpace(obj->getID()))
+						{
+							ParkingPlaceBehaviorInterface::PPInfo info;
+							pp->calcPPInfo(obj->getID(), &info);
+							const Real dx = info.parkingSpace.x - x, dy = info.parkingSpace.y - y;
+							if (dx * dx + dy * dy < 30.0f * 30.0f && info.parkingSpace.z > groundZ)
+								groundZ = info.parkingSpace.z;
+						}
+						break;
+					}
+	}
+	return groundZ;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3PhysicsBehavior::applyMotiveForce(const Coord3D *force)
 {
 	m_motiveForceExpires = 0;
-	if (LogicPhysics::replacesPendingMotiveForce(getObject()))
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_motiveFrame != now)
 	{
-		const UnsignedInt now = TheGameLogic->getFrame();
-		if (m_motiveFrame != now)
-		{
-			m_accel.sub(m_motiveAccel);
-			m_motiveAccel.zero();
-			m_motiveFrame = now;
-		}
-		const Coord3D before = m_accel;
-		applyForce(force);
-		m_motiveAccel.x += m_accel.x - before.x;
-		m_motiveAccel.y += m_accel.y - before.y;
-		m_motiveAccel.z += m_accel.z - before.z;
+		m_accel.sub(m_motiveAccel);
+		m_motiveAccel.zero();
+		m_motiveFrame = now;
 	}
-	else
-		applyForce(force);
+	const Coord3D before = m_accel;
+	applyForce(force);
+	m_motiveAccel.x += m_accel.x - before.x;
+	m_motiveAccel.y += m_accel.y - before.y;
+	m_motiveAccel.z += m_accel.z - before.z;
 	m_motiveForceExpires = TheGameLogic->getFrame() + RA3_MOTIVE_FRAMES;
 }
 
@@ -1095,7 +1169,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 		m_crushKillFrame = 0;
 		Object *victim = getObject();
 		if (!victim->isEffectivelyDead()
-			&& !LogicPhysics::ra3CrushKill(TheGameLogic->findObjectByID(m_crushKiller), m_crushKiller, victim, FALSE))
+			&& !RA3Crush::kill(TheGameLogic->findObjectByID(m_crushKiller), m_crushKiller, victim, FALSE))
 		{
 			DamageInfo damageInfo;
 			damageInfo.in.m_damageType = DAMAGE_CRUSH;
@@ -1177,7 +1251,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 			    obj->isSignificantlyAboveTerrain() == FALSE)
 			{
 				setStunned(false);
-				if (!LogicPhysics::liesUntilStandUp(obj) || !RA3ObjectExtension::knockLies(getObject()))
+				if (!RA3ObjectExtension::knockLies(getObject()))
 					getObject()->clearModelConditionState(MODELCONDITION_STUNNED);
 			}
 		}
@@ -1204,7 +1278,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 
 		ra3MoverPose(mtx, prevPos);
 
-		const Real groundZ = LogicPhysics::floorHeight(obj, mtx.Get_X_Translation(), mtx.Get_Y_Translation(), oldPosZ);
+		const Real groundZ = floorHeight(obj, mtx.Get_X_Translation(), mtx.Get_Y_Translation(), oldPosZ);
 		gotBounceForce = handleBounce(oldPosZ, mtx.Get_Z_Translation(), groundZ, &bounceForce);
 
 		activeVelZ = m_vel.z;
@@ -1217,7 +1291,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 			m_velMag = RA3_INVALID_VEL_MAG;
 			mtx.Set_Z_Translation(groundZ);
 
-			if (d->m_killWhenRestingOnGround && Pathfinder::ra3Rules4Game() &&
+			if (d->m_killWhenRestingOnGround && RA3Pathfinder::ra3Rules4Game() &&
 			    !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1'))
 			{
 				Real seaZ = 0.0f;
@@ -1237,7 +1311,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 				obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 				obj->setModelConditionState(MODELCONDITION_STUNNED);
 			}
-			else if (LogicPhysics::liesUntilStandUp(obj) && RA3ObjectExtension::standUpFrame(obj) && RA3ObjectExtension::knockLies(obj))
+			else if (RA3ObjectExtension::standUpFrame(obj) && RA3ObjectExtension::knockLies(obj))
 			{
 				obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 				obj->setModelConditionState(MODELCONDITION_STUNNED);
@@ -1253,7 +1327,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 			else if (getFlag(STICK_TO_GROUND) && !getFlag(ALLOW_TO_FALL))
 			{
 				mtx.Set_Z_Translation(groundZ);
-				if (d->m_killWhenRestingOnGround && Pathfinder::ra3Rules4Game() &&
+				if (d->m_killWhenRestingOnGround && RA3Pathfinder::ra3Rules4Game() &&
 				    !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1'))
 				{
 					Real seaZ = 0.0f;
@@ -1281,7 +1355,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 			obj->setTransformMatrix(&mtx);
 		}
 	}
-	else if (Pathfinder::ra3Rules4Game() &&
+	else if (RA3Pathfinder::ra3Rules4Game() &&
 	         !(GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD") && GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD")[0] == '1') &&
 	         !RA3Mover::wingSpeedCarry(obj))
 	{
@@ -1298,7 +1372,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 		applyForce(&bounceForce);
 
 	Bool airborneAtEnd = obj->isAboveTerrain();
-	const Bool ra3Flyer = LogicPhysics::flyersTakeNoFallingDamage(obj) && obj->isKindOf(KINDOF_AIRCRAFT);
+	const Bool ra3Flyer = obj->isKindOf(KINDOF_AIRCRAFT);
 	if (getFlag(WAS_AIRBORNE_LAST_FRAME) && !airborneAtEnd && !getFlag(IMMUNE_TO_FALLING_DAMAGE) && !ra3Flyer)
 	{
 		doBounceSound(prevPos);
@@ -1308,7 +1382,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 		obj->onCollide(nullptr, obj->getPosition(), &normal);
 
 		Real netSpeed = -activeVelZ - d->m_minFallSpeedForDamage;
-		const Bool ra3NoFallDamage = Pathfinder::ra3Rules4Game() && LogicPhysics::sage(obj) &&
+		const Bool ra3NoFallDamage = RA3Pathfinder::ra3Rules4Game() &&
 			!(GGC_LOGIC_ENV("GGC_RA3_FALLDAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLDAMAGE_OLD")[0] == '1');
 		if (netSpeed > 0.0f && m_pui == nullptr && !ra3NoFallDamage)
 		{
@@ -1401,10 +1475,10 @@ void RA3PhysicsBehavior::onCollide(Object *other, const Coord3D *loc, const Coor
 	Bool immobile = obj->isKindOf(KINDOF_IMMOBILE);
 	Bool otherImmobile = other->isKindOf(KINDOF_IMMOBILE);
 
-	if (immobile && LogicPhysics::immobileIsNotPushed(obj))
+	if (immobile)
 		return;
 
-	if (!immobile && !otherImmobile && Pathfinder::ra3Rules4Game() &&
+	if (!immobile && !otherImmobile && RA3Pathfinder::ra3Rules4Game() &&
 	    !(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1'))
 	{
 		const Bool mySub = RA3WeaponStatuses::isOn(obj, "SUBMERGED") && !RA3WeaponStatuses::isOn(obj, "SURFACED");
@@ -1413,7 +1487,7 @@ void RA3PhysicsBehavior::onCollide(Object *other, const Coord3D *loc, const Coor
 			return;
 	}
 
-	if (Pathfinder::ra3Rules4Game() &&
+	if (RA3Pathfinder::ra3Rules4Game() &&
 	    !(GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD")[0] == '1'))
 	{
 		auto isAirMode = [](const Object *u) -> Bool
@@ -1464,21 +1538,27 @@ void RA3PhysicsBehavior::onCollide(Object *other, const Coord3D *loc, const Coor
 //-------------------------------------------------------------------------------------------------
 Bool RA3PhysicsBehavior::checkForRA3OverlapCollision(Object *other)
 {
-	if (isRA3VerySmall3D(*getVelocity()) && !LogicPhysics::ra3CrushesStationary(getObject()))
+	if (isRA3VerySmall3D(*getVelocity()) && !RA3Crush::crushesStationary(getObject()))
 		return false;
 
 	Object *crusherMe = getObject();
 	Object *crusheeOther = other;
 
-	Bool selfCrushingOther = LogicPhysics::ra3MayCrush(crusherMe, crusheeOther, crusherMe->canCrushOrSquish(crusheeOther, TEST_CRUSH_ONLY));
-	Bool selfBeingCrushed = LogicPhysics::ra3MayCrush(crusheeOther, crusherMe, crusheeOther->canCrushOrSquish(crusherMe, TEST_CRUSH_ONLY));
-	const char *apocRewriteOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(apocRewriteOld != nullptr && apocRewriteOld[0] == '1'))
+	Bool selfCrushingOther = RA3Crush::mayCrush(crusherMe, crusheeOther, crusherMe->canCrushOrSquish(crusheeOther, TEST_CRUSH_ONLY));
+	Bool selfBeingCrushed = RA3Crush::mayCrush(crusheeOther, crusherMe, crusheeOther->canCrushOrSquish(crusherMe, TEST_CRUSH_ONLY));
+	// GGC_RA3_CRUSH_STATUS_OLD=1: a grappler crushes nothing and a dragged one is crushed by nobody, as before
+	const char *statusOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_STATUS_OLD");
+	if (statusOld != nullptr && statusOld[0] == '1')
 	{
 		if (RA3WeaponStatuses::isOn(crusherMe, "GRAPPLE_UPDATE_ACTIVE") || RA3WeaponStatuses::isOn(crusheeOther, "IS_BEING_DRAGGED"))
 			selfCrushingOther = FALSE;
 		if (RA3WeaponStatuses::isOn(crusheeOther, "GRAPPLE_UPDATE_ACTIVE") || RA3WeaponStatuses::isOn(crusherMe, "IS_BEING_DRAGGED"))
 			selfBeingCrushed = FALSE;
+	}
+	else if (RA3Pathfinder::ra3Rules4Game())
+	{
+		selfCrushingOther = selfCrushingOther && !RA3Crush::statusForbids(crusherMe, crusheeOther);
+		selfBeingCrushed = selfBeingCrushed && !RA3Crush::statusForbids(crusheeOther, crusherMe);
 	}
 
 	if (selfCrushingOther && selfBeingCrushed)
@@ -1521,7 +1601,7 @@ Bool RA3PhysicsBehavior::checkForRA3OverlapCollision(Object *other)
 		Real dx, dy;
 
 		CrushEnum crushTarget = NO_CRUSH;
-		const Bool byDistance = LogicPhysics::crushSegmentByDistance(crusherMe);
+		const Bool byDistance = RA3Crush::segmentByDistance();
 		if (frontCrushed || backCrushed)
 		{
 			if (byDistance)
@@ -1631,55 +1711,49 @@ Bool RA3PhysicsBehavior::checkForRA3OverlapCollision(Object *other)
 			dy = comparisonCoord.y - crusherPos->y;
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
-			if (LogicPhysics::crushPointPassed(crusherMe, dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()))
+			if (RA3Crush::pointPassed(dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()))
 				crushIt = TRUE;
 		}
 
-		if (LogicPhysics::crushesOnContact(crusherMe, crusheeOther))
-			crushIt = LogicPhysics::crushDirectionPasses(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f);
+		if (RA3Crush::crushesOnContact(crusherMe, crusheeOther))
+			crushIt = RA3Crush::directionPasses(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f);
 
-		if (LogicPhysics::vehicleStyleCrush(crusherMe, crusheeOther))
+		if (RA3Crush::vehicleStyleCrush(crusherMe, crusheeOther))
 		{
 			RA3PhysicsBehavior *victimPhysics = RA3PhysicsBehavior::of(crusheeOther);
 			if (victimPhysics != nullptr
-				&& LogicPhysics::crushDirectionPasses(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f)
+				&& RA3Crush::directionPasses(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f)
 				&& victimPhysics->ra3StartVehicleCrush(crusherMe))
 			{
-				LogicPhysics::ra3ApplyCrushDeceleration(crusherMe, crusheeOther);
-				if (LogicPhysics::crusherPlaysCrushingSound(crusherMe))
-				{
-					AudioEventRTS crushing = *crusherMe->getTemplate()->getPerUnitSound("SoundCrushing");
-					crushing.setObjectID(crusherMe->getID());
-					TheAudio->addAudioEvent(&crushing);
-				}
+				RA3Crush::applyDeceleration(crusherMe, crusheeOther);
+				AudioEventRTS crushing = *crusherMe->getTemplate()->getPerUnitSound("SoundCrushing");
+				crushing.setObjectID(crusherMe->getID());
+				TheAudio->addAudioEvent(&crushing);
 			}
 			else if (crusheeOther->getPhysics() == nullptr
-				&& LogicPhysics::ra3StartPendingCrush(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f))
+				&& RA3Crush::startPending(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f))
 			{
-				LogicPhysics::ra3ApplyCrushDeceleration(crusherMe, crusheeOther);
-				if (LogicPhysics::crusherPlaysCrushingSound(crusherMe))
-				{
-					AudioEventRTS crushing = *crusherMe->getTemplate()->getPerUnitSound("SoundCrushing");
-					crushing.setObjectID(crusherMe->getID());
-					TheAudio->addAudioEvent(&crushing);
-				}
+				RA3Crush::applyDeceleration(crusherMe, crusheeOther);
+				AudioEventRTS crushing = *crusherMe->getTemplate()->getPerUnitSound("SoundCrushing");
+				crushing.setObjectID(crusherMe->getID());
+				TheAudio->addAudioEvent(&crushing);
 			}
 			crushIt = FALSE;
 		}
 
-		if (crushIt && !LogicPhysics::ra3CrushFastEnough(crusherMe))
+		if (crushIt && !RA3Crush::fastEnough(crusherMe))
 			crushIt = FALSE;
 
 		if (crushIt)
 		{
-			LogicPhysics::ra3ApplyCrushDeceleration(crusherMe, crusheeOther);
-			if (LogicPhysics::crusherPlaysCrushingSound(crusherMe) && !crusheeOther->isEffectivelyDead())
+			RA3Crush::applyDeceleration(crusherMe, crusheeOther);
+			if (!crusheeOther->isEffectivelyDead())
 			{
 				AudioEventRTS crushing = *crusherMe->getTemplate()->getPerUnitSound("SoundCrushing");
 				crushing.setObjectID(crusherMe->getID());
 				TheAudio->addAudioEvent(&crushing);
 			}
-			if (!LogicPhysics::ra3CrushKill(crusherMe, crusherMe->getID(), crusheeOther, TRUE))
+			if (!RA3Crush::kill(crusherMe, crusherMe->getID(), crusheeOther, TRUE))
 			{
 				DamageInfo damageInfo;
 				damageInfo.in.m_damageType = DAMAGE_CRUSH;
@@ -1702,7 +1776,7 @@ Bool RA3PhysicsBehavior::ra3StartVehicleCrush(Object *crusher)
 		return FALSE;
 	victim->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IMMOBILE));
 	RA3WeaponStatuses::setByEngine(victim, "IMMOBILE", TRUE);
-	m_crushKillFrame = TheGameLogic->getFrame() + LogicPhysics::vehicleCrushKillDelay(crusher, victim);
+	m_crushKillFrame = TheGameLogic->getFrame() + RA3Crush::killDelay(crusher, victim);
 	m_crushKiller = crusher->getID();
 	setWakeFrame(victim, UPDATE_SLEEP_NONE);
 	return TRUE;

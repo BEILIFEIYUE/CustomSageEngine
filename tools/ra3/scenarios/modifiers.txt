@@ -1,5 +1,5 @@
 # Attribute modifiers (R5.4 (4)): Red Alert 3's AttributeModifierNugget and the objects' AttributeModifierPoolUpdate
-# (RA3AttributeModifierPool). The Guardian tank's target painter (its other mode: fired with the scenario command
+# (SageAttributeModifierPool). The Guardian tank's target painter (its other mode: fired with the scenario command
 # fire) marks a Hammer tank (AttributeMod_TargetPainted: ARMOR 150% for 1.1 s): its cannon then does half as much
 # again to it as to another one. The mark is gone after 1.1 s. The Terror Drone's paralyze weapon stops a tank
 # (AttributeMod_SovietScoutParalyzeWeapon: SPEED 0 for 1.2 s): ordered to move, it stays while another one goes

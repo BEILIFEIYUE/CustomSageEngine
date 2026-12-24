@@ -21,7 +21,7 @@
 #include "Common/GameUtility.h"
 #include "Common/Player.h"
 #include "Common/Team.h"
-#include "GameClient/Eva.h"
+#include "GameClient/RA3Eva.h"
 #include "GameLogic/Object.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleBaseModule.h"
 
@@ -54,5 +54,5 @@ void RA3EvaEventFXNugget::doFX(const RA3FXPlayContext &ctx) const
 		}
 	}
 	if (selected && selected->isNotEmpty())
-		TheEva->playRA3(*selected);
+		RA3Eva::get()->playRA3(*selected);
 }

@@ -73,7 +73,7 @@ PlayerList::PlayerList() :
 {
 	// we only allocate a few of these, so don't bother pooling 'em
 	for (Int i = 0; i < MAX_PLAYER_COUNT; i++)
-		m_players[ i ] = NEW Player( i );
+		m_players[ i ] = Player::create( i );
 	init();
 }
 

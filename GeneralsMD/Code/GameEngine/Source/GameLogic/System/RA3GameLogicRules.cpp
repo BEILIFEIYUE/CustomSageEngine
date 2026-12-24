@@ -1,0 +1,415 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3GameLogicRules.cpp -- RA3GameLogic's part of the scripts, the AI and the making of objects.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include <cstdlib>
+#include <cstring>
+
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/OpenCNCRules.h"
+#include "Common/PlayerList.h"
+#include "Common/RA3GlobalSettings1C.h"
+#include "Common/RA3Game.h"
+#include "Common/RA3Player.h"
+#include "Common/RandomValue.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
+#include "Common/ThingTemplate.h"
+#include "GameClient/RA3VisualSettings6.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/ObjectIter.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/Module/RA3BuildingDestruction.h"
+#include "GameLogic/RA3ExperienceTracker.h"
+#include "GameLogic/RA3GameLogic.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Orders.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Scripts.h"
+#include "GameLogic/RA3TurretAI.h"
+#include "GameLogic/RA3WeaponSounds.h"
+#include "GameLogic/ScriptEngine.h"
+#include "GameLogic/TerrainLogic.h"
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::onScriptsReset()
+{
+	RA3Scripts::reset();
+}
+
+void RA3GameLogic::onScriptsNewMap()
+{
+	RA3Scripts::onNewMap();
+}
+
+Bool RA3GameLogic::runScripts()
+{
+	if (!RA3Scripts::hasRA3Scripts())
+		return FALSE;
+	RA3Scripts::update();
+	return TRUE;
+}
+
+void RA3GameLogic::onSpecialPowerTriggered( Int playerIndex, const AsciiString &power, ObjectID source )
+{
+	if (RA3Scripts::hasRA3Scripts() && ThePlayerList)
+		RA3Scripts::notifySpecialPowerTriggered(ThePlayerList->getNthPlayer(playerIndex), power, source);
+}
+
+void RA3GameLogic::setBreeze( BreezeInfo &breeze ) const
+{
+	if (RA3VisualSettings6::visualSettingsOn() && RA3VisualSettings6::breezeInfo().valid)
+	{
+		const RA3VisualSettings6::BreezeInfoSpec &bz = RA3VisualSettings6::breezeInfo();
+		breeze.m_direction = bz.direction;
+		breeze.m_directionVec.x = Sin(breeze.m_direction);
+		breeze.m_directionVec.y = Cos(breeze.m_direction);
+		breeze.m_intensity = bz.intensity;
+		breeze.m_lean = bz.lean;
+		const Int periodFrames = static_cast<Int>(bz.breezePeriodSec * static_cast<Real>(LOGICFRAMES_PER_SECOND) + 0.5f);
+		breeze.m_breezePeriod = static_cast<Short>(periodFrames > 1 ? periodFrames : 1);
+		breeze.m_randomness = bz.randomness;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: 841250 leaves out 20 SCRIPTED_MONEY_ACTION, E2)
+void RA3GameLogic::beginScriptedMoney()
+{
+	RA3Player::holdCheat( TRUE );
+}
+
+void RA3GameLogic::endScriptedMoney()
+{
+	RA3Player::holdCheat( FALSE );
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3GameLogic::getStoredSupplies( const Object *obj ) const
+{
+	const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj );
+	return oreNode ? oreNode->getBoxesStored() : -1;
+}
+
+Bool RA3GameLogic::hasSupplies( const Object *obj ) const
+{
+	const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj );
+	return oreNode && oreNode->hasSupplies();
+}
+
+Bool RA3GameLogic::setStoredCash( Object *obj, Int cash )
+{
+	RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj );
+	if (oreNode)
+		oreNode->setCashValue( cash );
+	return oreNode != nullptr;
+}
+
+/// a refinery
+Bool RA3GameLogic::takesSupplies( const Object *obj ) const
+{
+	return RA3QueueDockBehavior::of( obj ) != nullptr && RA3OreNodeBehavior::of( obj ) == nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 B 8.1, rules 4): a unit the 20-unit search serves
+/// (RA3Pathfinder::ra3Grid20On) gets the asked point as it is; its move snaps it once (adjustGoalNearestRA3, 690F20).
+/// GGC_RA3_GROUP_PREADJUST_OLD=1: Generals' adjustDestination here first, as before
+/// (e8_deck, rules 4) asked as a search asks (ra3Grid20On's forSearch): a unit on a bridge's layer is served by the 20-unit
+/// search too once the layers are built, so it skips the pre-adjust as a unit on the ground does (t30_bridge in message
+/// mode: the move on bridge 1's deck kept at 981,3601, not moved to 980.5,3610.5 and then 981,3621).
+/// GGC_RA3_GROUP_DECK_OLD=1: asked as before (a unit off the ground got Generals' adjustDestination)
+Bool RA3GameLogic::adjustsOwnDestination( Object *obj, AIUpdateInterface *ai ) const
+{
+	if (GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD")[0] == '1')
+		return FALSE;
+	const Bool deckOld = GGC_LOGIC_ENV("GGC_RA3_GROUP_DECK_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_DECK_OLD")[0] == '1';
+	return ai != nullptr && RA3Pathfinder::get() != nullptr && RA3Pathfinder::get()->ra3Grid20On(obj, ai->getLocomotorSetValidSurfaces(), !deckOld);
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3GameLogic::getScatterDistance( Real distance ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || (old && old[0] == '1') || SageUnitAISettings::get().m_scatterDistance <= 0.0f)
+		return distance;
+	return SageUnitAISettings::get().m_scatterDistance;
+}
+
+Bool RA3GameLogic::cheers( Object *obj )
+{
+	if (!RA3GlobalSettings1C::emotionTrackerOn())
+		return FALSE;
+	RA3EmotionTrackerUpdate::ra3TriggerEmotion( obj, RA3GlobalSettings1C::EMOTION_TYPE_CHEER );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, IDA round 15, 15.6.2): the guard turns back at once: the way back queued now, not held back
+/// because the chase's last path came within 3 frames (the Guardian of test9.1 drove on up to 2 frames more).
+/// GGC_RA3_GUARD_RETURN_OLD=1: held back, as before
+static RA3AIUpdateInterface *returnsAtOnce( AIUpdateInterface *ai )
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GUARD_RETURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_GUARD_RETURN_OLD")[0] == '1';
+	return old ? nullptr : RA3AIUpdateInterface::fromAI( ai );
+}
+
+void RA3GameLogic::beginGuardReturn( AIUpdateInterface *ai )
+{
+	if (RA3AIUpdateInterface *ra3Ai = returnsAtOnce( ai ))
+		ra3Ai->setRA3PathAtOnce(TRUE);
+}
+
+void RA3GameLogic::endGuardReturn( AIUpdateInterface *ai )
+{
+	if (RA3AIUpdateInterface *ra3Ai = returnsAtOnce( ai ))
+		ra3Ai->setRA3PathAtOnce(FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, e14_s56: S5; IDA round 31 A 31.1.3 (2), E2: 8214C0 / 821570 / 821700, the enters of the three moves
+	* inside a dock, C58450 / C584A8 / C58500) Red Alert 3's moves to the entry, the dock and the exit ignore the dock in
+	* their path whatever its passthrough (Generals': a passthrough dock only; its "do not adjust" stays so); its approach
+	* (C58390) sets none (ours clears it, as Generals: a stand-in, the original's C583F8 whose enter clears it is not
+	* placed). Not mapped: the two cleanups that clear it (814D80 / 814E90). GGC_RA3_DOCK_IGNORE_OLD=1: as before */
+Bool RA3GameLogic::ignoresDockItself() const
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD")[0] == '1';
+	return !old && ( OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) );
+}
+
+/// OpenCNC (Red Alert 3, the miner module): a turntable dock's miner drives on from its entry at once (its path to the
+/// entry was just made, which would hold the next one back a second)
+Bool RA3GameLogic::drivesOnInDock( const Object *dock ) const
+{
+	AsciiString table;
+	Real angle = 0.0f;
+	const RA3QueueDockBehavior *queueDock = RA3QueueDockBehavior::of( dock );
+	return queueDock && queueDock->getTurnTable( table, 0.0f, angle );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::onAIReset()
+{
+	RA3Orders::clearAIPlayerOrders();	// (AI timing package)
+}
+
+/// OpenCNC (rules 4, the AI timing package; IDA round 33 R33-12 (1), r33_results_B_p2.md 3-1, E2 4F81F0 + E3 t19m3: segment 5
+/// runs TheAI's update (7EF530 -> ThePlayerList::update 859E10, return 4F8914) before the second batch (6B4F90, return
+/// 4F8921), every frame of the game) the players' updates before the pathfinding queue's second batch, so that an AI player
+/// decides without the paths that batch hands out. With RA3Orders' list (GGC_RA3_AI_ORDERLIST_OLD unset) its orders still
+/// wait for the next frame's command segment. Rules 4 only (a rules-4 game); GGC_RA3_AI_PHASE_OLD=1: after it, as before
+Bool RA3GameLogic::updatesPlayersBeforePaths() const
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_PHASE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// by the unit's own compare list (its target chooser's: COMBAT_CHAIN, IN_TURRET_ARC, DISTANCE)
+Bool RA3GameLogic::chooseEnemy( const Object *me, Real range, PartitionFilter **filters, Object *&enemy ) const
+{
+	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	const RA3AIUpdateInterface *meAi = RA3AIUpdateInterface::of(me);
+	const char *cmpSpec = (meAi != nullptr && RA3Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1'))
+		? meAi->ra3ActiveCompareList() : nullptr;
+	if (cmpSpec == nullptr || cmpSpec[0] == '\0')
+		return FALSE;
+	auto chainPref = [](Int uA, Int uB, Int p1, Int p2) -> Int
+	{
+		// Exact native 0x00800030: returns 1 if A preferred, 2 if B preferred, 0 if tie
+		auto rank = [p1, p2](Int u) -> Int { return u == p1 ? 0 : (u == p2 ? 1 : 2); };
+		const Int rA = rank(uA), rB = rank(uB);
+		return rA < rB ? 1 : (rB < rA ? 2 : 0);
+	};
+	auto combatChainCompare = [&chainPref](const Object *shooter, const Object *a, const Object *b) -> Int
+	{
+		const Int wCat = RA3GameObjectTemplate::of(shooter->getTemplate()).getWeaponCategory();
+		const Int uA = RA3GameObjectTemplate::of(a->getTemplate()).getUnitCategory();
+		const Int uB = RA3GameObjectTemplate::of(b->getTemplate()).getUnitCategory();
+		if (uA == uB)
+			return 0;
+		switch (wCat)
+		{
+			case 0: return chainPref(uA, uB, 1, 3); // GUN: INFANTRY > AIRCRAFT
+			case 1: return chainPref(uA, uB, 0, 1); // BLAST: STRUCTURE > INFANTRY
+			case 2: return chainPref(uA, uB, 2, 0); // CANNON: VEHICLE > STRUCTURE
+			case 3: return chainPref(uA, uB, 3, 2); // MISSILE: AIRCRAFT > VEHICLE
+			case 5: return chainPref(uA, uB, 1, 2); // RADIATION (EP1 Desolator): INFANTRY > VEHICLE
+			default: return 0;
+		}
+	};
+	auto inTurretArcCompare = [meAi](const Object *shooter, const Object *a, const Object *b) -> Int
+	{
+		const RA3TurretAI *tur = meAi->ra3ActiveScanTurret();
+		const Real angA = ThePartitionManager->getRelativeAngle2D(shooter, a->getPosition());
+		const Real angB = ThePartitionManager->getRelativeAngle2D(shooter, b->getPosition());
+		const Bool inA = tur != nullptr ? tur->isRA3InArc(angA) : meAi->ra3AnyTurretInArc(angA);
+		const Bool inB = tur != nullptr ? tur->isRA3InArc(angB) : meAi->ra3AnyTurretInArc(angB);
+		if (inA == inB)
+			return 0;
+		return inA ? 1 : 2;
+	};
+	auto distanceCompare = [](const Object *shooter, const Object *a, const Object *b, Real tol) -> Int
+	{
+		if (tol <= 0.001f)
+			tol = 30.0f;
+		const Real invTolSq = 1.0f / (tol * tol);
+		const Coord3D *sp = shooter->getPosition();
+		const Coord3D *ap = a->getPosition();
+		const Coord3D *bp = b->getPosition();
+		const Real dxa = sp->x - ap->x, dya = sp->y - ap->y, dza = sp->z - ap->z;
+		const Real dxb = sp->x - bp->x, dyb = sp->y - bp->y, dzb = sp->z - bp->z;
+		const Int ba = (Int)((dxa * dxa + dya * dya + dza * dza) * invTolSq);
+		const Int bb = (Int)((dxb * dxb + dyb * dyb + dzb * dzb) * invTolSq);
+		if (ba == bb)
+			return 0;
+		return ba < bb ? 1 : 2;
+	};
+	auto betterCandidate = [&](const Object *cand, const Object *best) -> Bool
+	{
+		const char *p = cmpSpec;
+		while (*p)
+		{
+			while (*p == ' ' || *p == '+' || *p == ',')
+				++p;
+			if (!*p)
+				break;
+			const char *q = p;
+			while (*q && *q != ' ' && *q != '+' && *q != ',')
+				++q;
+			const size_t len = (size_t)(q - p);
+			Int res = 0;
+			if (len == 12 && strncmp(p, "COMBAT_CHAIN", 12) == 0)
+				res = combatChainCompare(me, cand, best);
+			else if (len == 13 && strncmp(p, "IN_TURRET_ARC", 13) == 0)
+				res = inTurretArcCompare(me, cand, best);
+			else if (len >= 8 && strncmp(p, "DISTANCE", 8) == 0)
+			{
+				Real tol = 30.0f;
+				if (len > 9 && p[8] == ':')
+					tol = (Real)atof(p + 9);
+				res = distanceCompare(me, cand, best, tol);
+			}
+			if (res != 0)
+				return res == 1;
+			p = q;
+		}
+		return ThePartitionManager->getDistanceSquared(me, cand, FROM_BOUNDINGSPHERE_2D) <
+			ThePartitionManager->getDistanceSquared(me, best, FROM_BOUNDINGSPHERE_2D);
+	};
+	ObjectIterator *cIter = ThePartitionManager->iterateObjectsInRange(me, range, FROM_BOUNDINGSPHERE_2D, filters, ITER_SORTED_NEAR_TO_FAR);
+	MemoryPoolObjectHolder cHolder(cIter);
+	Object *best = nullptr;
+	for (Object *cand = cIter->first(); cand; cand = cIter->next())
+	{
+		if (best == nullptr || betterCandidate(cand, best))
+			best = cand;
+	}
+	enemy = best;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E131 2026-12-01, SD-4 / R44A-3): the original's draw for each object
+Bool RA3GameLogic::objectRollOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_OBJ_ROLL_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+void RA3GameLogic::rollKeptID()
+{
+	if (objectRollOn())
+		GameLogicRandomValue(1, 999);	// (the original's value goes to the object's looks: not used)
+}
+
+/// (SD-4) an object's draw that came with its kept ID (skipNextRoll) is taken here, before any object made inside this one
+Bool RA3GameLogic::beforeObjectMade()
+{
+	const Bool skipped = m_skipNextRoll;
+	m_skipNextRoll = FALSE;
+	return skipped;
+}
+
+void RA3GameLogic::onObjectMade( Object *obj, Bool rollSkipped )
+{
+	// OpenCNC (rules 4, E131 12-01, SD-4 / R44A-3): the original's draw for the object (4DB930 at the start of 79DCC0: after the
+	// first module loop, our create modules', before the second one, setUpPieces below; E2, t44s E3); its value goes to
+	// the object's looks: not used
+	if (!rollSkipped && objectRollOn())
+		GameLogicRandomValue(1, 999);
+
+	// OpenCNC (rules 4 data, E48 11-27, M-31; R39-02 (a), E1 + t39b E3: 703200 in Object_create 4D8420's second module loop,
+	// after the create modules, once for each object as it is made) a building's pieces (nothing for others)
+	RA3BuildingDestruction::setUpPieces( obj );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (R5.12): its sound once a clip, its sound while it fires (sounds only)
+void RA3GameLogic::onShotFired( Object *shooter, const Weapon *weapon )
+{
+	RA3WeaponSounds::shotFired( shooter, weapon );
+}
+
+/// (OpenCNC Phase 1B-3, 7AAAE0, E1 + E2: over water the water's surface unless GGC_RA3_HEIGHTDIE_WATER_OLD=1)
+Real RA3GameLogic::getSurfaceToDieAt( const Coord3D &pos, Real ground ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHTDIE_WATER_OLD");
+	Real waterZ = 0.0f;
+	if (RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && TheTerrainLogic->isUnderwater( pos.x, pos.y, &waterZ ))
+		return waterZ;
+	return ground;
+}
+
+Bool RA3GameLogic::sinksExperience( Object *projectile, const Object *launcher ) const
+{
+	RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker( projectile );
+	if (tracker)
+		tracker->setExperienceSink( launcher->getID() );
+	return tracker != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E131 2026-12-01, RI-1 of claude_docs/randint_audit_1130.md 6.2; the user's 11-30 decision): Red Alert 3's
+/// Rand_rangeInt (600A80, E2: cmp lo, hi; jl draw; else return lo) draws nothing when lo >= hi and gives lo (t44s E3: 7F042F,
+/// 6AD561, 774284 with lo = hi, no draw). Only asked when lo >= hi (the common case pays one compare). The real version is
+/// the original's already (600B10: hi - lo <= 0 draws nothing, gives hi). GGC_RA3_RANDINT_EQ_OLD=1: as before (a draw even
+/// for (n, n))
+Bool RA3GameLogic::drawsForOneValue() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANDINT_EQ_OLD");
+	return !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::onReplayEnd()
+{
+	RA3Game::gapReport("replay end");
+}

@@ -22,7 +22,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -56,7 +56,7 @@ void RA3CircularDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "FXTimeout", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_fxTimeout) },
 		{ "OnlyOnWater", INI::parseBool, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_onlyOnWater) },
 		{ "SweepWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_sweepWeapon) },
-		{ "SweepFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_sweepFX) },
+		{ "SweepFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_sweepFX) },
 		{ "Filter", parseCircFilter, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_filter) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_requiredStatus) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_forbiddenStatus) },
@@ -125,7 +125,7 @@ void RA3CircularDamageUpdate::start(UnsignedInt lifetime)
 	m_done = 0.0f;
 	m_hit.clear();
 	if (d->m_sweepFX)
-		RA3FXList::doFXPos(d->m_sweepFX, &m_origin);
+		SageFXList::doFXPos(d->m_sweepFX, &m_origin);
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
@@ -150,7 +150,7 @@ void RA3CircularDamageUpdate::playRing(Real radius) const
 		Matrix3D mtx(1);
 		mtx.Rotate_Z(angle);
 		mtx.Set_Translation(Vector3(at.x, at.y, at.z));
-		RA3FXList::doFXPos(d->m_sweepFX, &at, &mtx);
+		SageFXList::doFXPos(d->m_sweepFX, &at, &mtx);
 	}
 }
 

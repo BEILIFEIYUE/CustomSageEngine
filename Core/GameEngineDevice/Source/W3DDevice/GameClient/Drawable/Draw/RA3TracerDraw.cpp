@@ -34,7 +34,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -444,7 +444,7 @@ void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
 bool tracerTargetLossOn()
 {
 	const char *v = getenv("GGC_RA3_TRACER_TARGET_LOSS_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 bool resolveTracerTarget(const Object *obj, const Weapon *w, Coord3D &to, float &targetSweepRadius)
@@ -713,7 +713,7 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 		// never fall back to baked r.look.engineSlot when engineSlotNow returns -1 for an inactive weapon ordering (e.g. Sea-Wing in water).
 		r.slotNow = TheGlobalData->m_ra3Only ? RA3ModelDraw::engineSlotNow(d->getRA3ModelDrawModuleData(), obj, r.look.slotId, r.look.ordering) : -1;
 		const char *seawingTracerOld = GGC_LOGIC_ENV("GGC_RA3_SEAWING_TRACER_SLOT_OLD");
-		const bool strictRa3Slot = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const bool strictRa3Slot = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			d->getRA3ModelDrawModuleData()->m_gameObject.isNotEmpty() && !(seawingTracerOld != nullptr && seawingTracerOld[0] == '1');
 		const Int slot = r.slotNow >= 0 ? r.slotNow : (strictRa3Slot ? -1 : r.look.engineSlot);
 		const bool strictLoss = tracerTargetLossOn();
@@ -744,7 +744,7 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 			r.lastShot = shot;
 			const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
 			const bool gateReload = !(hammerMgOld != nullptr && hammerMgOld[0] == '1') &&
-				TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+				TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 			const bool stillFiring = !strictLoss ||
 				(hasLiveTarget && !RA3Weapon::orNone(w).ra3TargetLost() && !(gateReload && RA3Weapon::orNone(w).ra3MachineStateNow() == 5) &&
 				 (RA3Weapon::orNone(w).ra3MachineStateNow() == 2 || obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || obj->testStatus(OBJECT_STATUS_IS_ATTACKING)));

@@ -30,7 +30,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -101,7 +101,7 @@ RA3SwitchLocomotorUpdate::~RA3SwitchLocomotorUpdate()
 Bool RA3SwitchLocomotorUpdate::ra3SwitchLocoOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWITCHLOCO_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------

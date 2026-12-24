@@ -92,3 +92,14 @@ public:
 	virtual StateID machineStateFor( StateID aiStateType ) const override { return RA3States::fromGenerals( aiStateType ); }
 	virtual StateID aiStateTypeOf( StateID machineState ) const override { return RA3States::toGenerals( machineState ); }
 };
+
+/// OpenCNC (S3-2): Red Alert 3's "allowed to fire a frame ahead" (firesOnEntry) for this object (its rule set);
+/// GGC_RA3_FSM_PERMIT_OLD=1: as Generals (the aim and the fire states take turns while the weapon reloads, so a shot
+/// waits for every other frame)
+Bool ra3WeaponPermit(const Object *obj);
+/// (S3-2) an aim's check passed this frame: FALSE while the weapon is between shots or reloading (it keeps aiming);
+/// fireOnEntry: whether it passed the frame before too (permitFrame: the last frame it passed)
+Bool ra3AimPermits(const Weapon *weapon, UnsignedInt &permitFrame, Bool &fireOnEntry);
+/// (S3-2, IDA round 13 §13.6.1) Red Alert 3's attack turns the body towards the target while the turret aims;
+/// GGC_RA3_FSM_BODYAIM_OLD=1: not (Generals)
+Bool ra3BodyAims(const Object *obj);

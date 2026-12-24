@@ -378,7 +378,7 @@
 { "RA3WeaponScatterEffectUpdate", 32, 16 }, // Red Alert 3 WeaponScatterEffectUpdate (RA3WeaponScatterEffectUpdate.h)
 { "RA3LaserScatterUpdate", 32, 16 }, // Red Alert 3 LaserScatterUpdate (RA3LaserScatterUpdate.h)
 { "RA3FireWeaponUpdate", 32, 16 }, // Red Alert 3 effect objects' weapons (RA3FireWeaponUpdate.h)
-{ "RA3AttributeModifierPool", 256, 32 }, // Red Alert 3 attribute modifiers (RA3AttributeModifierPool.h)
+{ "SageAttributeModifierPool", 256, 32 }, // Red Alert 3 attribute modifiers (SageAttributeModifierPool.h)
 { "RA3LevelUpUpgrade", 256, 32 }, // Red Alert 3 veterancy from upgrades (RA3Upgrades.h)
 { "RA3AttributeModifierUpgrade", 128, 32 }, // Red Alert 3 attribute modifiers from upgrades (RA3Upgrades.h)
 { "RA3StatusBitsUpgrade", 256, 32 }, // Red Alert 3 statuses from upgrades (RA3Upgrades.h)
@@ -467,7 +467,7 @@
 { "RA3DestroyObjectsUpdate", 32, 16 }, // Red Alert 3 objects taken off the map round an object (RA3PlayerPowers.h)
 { "RA3ParabolicCurveUpdate", 32, 16 }, // Red Alert 3 an airstrike's bomber (RA3PlayerPowers.h)
 { "RA3StrafeAreaUpdate", 32, 16 }, // Red Alert 3 a plane sent at a place (RA3PlayerPowers.h)
-{ "RA3ChronoSpecialPower", 32, 16 }, // C&C3 Mastermind teleport (RA3ChronoSpecialPower.h)
+{ "SageChronoSpecialPower", 32, 16 }, // C&C3 Mastermind teleport (SageChronoSpecialPower.h)
 { "RA3ChronoUpdate", 32, 16 }, // C&C3 Mastermind teleport timer (RA3ChronoUpdate.h)
 { "RA3StoreObjectsSpecialPower", 32, 16 }, // Red Alert 3 StoreObjectsSpecialPower (RA3StoreObjectsSpecialPower.h)
 { "RA3TeleportStoredObjectsSpecialPower", 32, 16 }, // Red Alert 3 TeleportStoredObjectsSpecialPower (RA3TeleportStoredObjectsSpecialPower.h)
@@ -644,8 +644,6 @@
 { "TurretAIAimTurretState", 600, 32 },
 { "TurretAIRecenterTurretState", 600, 32 },
 { "TurretAIHoldTurretState", 600, 32 },
-{ "TurretAIRA3BusyState", 600, 32 },	// OpenCNC (rules 4, r26 D S-6): the turret's busy wait
-{ "TurretAIRA3BusyFireState", 600, 32 },	// OpenCNC (rules 4, r27 D S-6b): the turret's busy 10 (it stays)
 { "JetOrHeliTaxiState", 64, 32 },
 { "JetTakeoffOrLandingState", 64, 32 },
 { "JetPauseBeforeTakeoffState", 64, 32 },
@@ -718,6 +716,16 @@
 { "Anim2DTemplate", 32, 32 },
 { "ObjectTypes", 32, 32 },
 { "NetCommandList", 512, 32 },
+{ "RA3TurretAI", 256, 32 },
+{ "RA3TurretStateMachine", 128, 32 },
+{ "RA3TurretAIIdleState", 600, 32 },
+{ "RA3TurretAIIdleScanState", 600, 32 },
+{ "RA3TurretAIAimTurretState", 600, 32 },
+{ "RA3TurretAIRecenterTurretState", 600, 32 },
+{ "RA3TurretAIHoldTurretState", 600, 32 },
+{ "RA3TurretAIBusyState", 600, 32 },
+{ "RA3TurretAIBusyFireState", 600, 32 },
+{ "RA3TurretAIData", 256, 32 },
 { "TurretAIData", 256, 32 },
 { "NetCommandMsg", 32, 32 },
 { "NetGameCommandMsg", 64, 32 },
@@ -951,3 +959,6 @@
 { "RA3SpecialPowerAssistResponseBehavior", 128, 32 },
 { "RA3LocomotorTemplate", 256, 64 },
 { "RA3Locomotor", 1024, 256 },
+{ "RA3EvaCheckInfo", 256, 64 },
+{ "RA3Bridge", 16, 8 },
+{ "RA3Path", 256, 16 },

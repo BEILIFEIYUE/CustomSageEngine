@@ -46,6 +46,7 @@
 #include "Common/Energy.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
@@ -69,7 +70,7 @@
 #include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
-#include "GameLogic/AIPathfind.h"	// (rules 4, BASE1-4) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"	// (rules 4, BASE1-4) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/PartitionManager.h"	// (rules 4, R41B-11) a refinery place's footprint
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, E104 R42A-13) SKIRMISH_AI_DO_NOT_TAKE
 
@@ -723,7 +724,7 @@ Real RA3AIPlayer::structureNeed( const RA3AI::BuildEntry &e, Real seconds )
 			const RA3UpgradeTemplate *u = e.upgrade;
 			if (!u)
 				return 0.0f;
-			if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && m_player->hasRA3UpgradeComplete(u))
+			if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && RA3Player::of(m_player)->hasRA3UpgradeComplete(u))
 				return 0.0f;
 			Bool can = FALSE;
 			for (const Seen &s : m_seen)
@@ -909,7 +910,7 @@ Bool RA3AIPlayer::placeAllowed( const ThingTemplate *t, const Object *builder, B
 static Bool ra3RefinerySpotOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_REFINERY_SPOT_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool RA3AIPlayer::ra3SuggestedSpot( const ThingTemplate *t, const Object *node, Coord3D &at, Real &angle ) const
@@ -1039,7 +1040,7 @@ Bool RA3AIPlayer::ra3RefinerySpot( const ThingTemplate *t, const Object *builder
 static Bool ra3RefineryOrderOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_REFINERY_ORDER_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool RA3AIPlayer::ra3RefineryOrdered( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
@@ -1187,7 +1188,7 @@ Bool RA3AIPlayer::ra3OnRefinerySpot( const ThingTemplate *refinery, const std::v
 Bool RA3AI::deploySpotOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_DEPLOY_SPOT_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool RA3AI::deployPoint( Object *unit, const AbilityDef &a, Coord3D &out, const char **how )
@@ -1307,7 +1308,7 @@ Bool RA3AIPlayer::unpackSpot( Object *user, const RA3SpecialPowerTemplate *power
 							  Real &angle )
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_UNPACK_SPOT_OLD");
-	if (!Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || user == nullptr || building == nullptr)
+	if (!RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || user == nullptr || building == nullptr)
 		return FALSE;
 	look();
 	const Coord3D from = pos;

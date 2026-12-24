@@ -30,7 +30,7 @@
 #include "Common/SageObjectImport.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
@@ -164,7 +164,7 @@ Object *RA3StrafeAreaOCNugget::create(const Object *primaryObj, const Coord3D *p
 			if (RA3StrafeAreaUpdate::ra3SquadClaimOn() && TheAI != nullptr && TheAI->pathfinder() != nullptr)
 			{
 				Coord3D ra3Pick = p2;
-				if (TheAI->pathfinder()->ra3AirGoalSpread(obj, &ra3Pick))
+				if (RA3Pathfinder::get()->ra3AirGoalSpread(obj, &ra3Pick))
 				{
 					aim.x = ra3Pick.x;
 					aim.y = ra3Pick.y;

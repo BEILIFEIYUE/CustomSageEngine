@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3FXList.h -- Standalone 1:1 Red Alert 3 / Uprising FXList & RA3FXListStore
+// SageFXList.h -- Standalone 1:1 Red Alert 3 / Uprising FXList & SageFXListStore
 // (AssetTypeFXList.xsd, TypeId = 0x86682E78, retail factory = 0x0053C5E0,
 // ctor = 0x00533C30, vtable = 0x00BED06C, sizeof = 32B).
 // Completely decoupled from Zero Hour FXList / FXListStore.
@@ -52,13 +52,13 @@ struct RA3ParticleDebugStats
 	UnsignedInt liveParticles = 0;
 };
 
-class RA3FXList
+class SageFXList
 {
 public:
 	static constexpr uint32_t kTypeId = 0x86682E78u;
 
-	RA3FXList() = default;
-	~RA3FXList() = default;
+	SageFXList() = default;
+	~SageFXList() = default;
 
 	void initFromAsset(const Sage::Asset &a);
 
@@ -81,14 +81,14 @@ public:
 
 	void doFXObjInstance(const Object *primary, const Object *secondary = nullptr) const;
 
-	static inline void doFXPos(const RA3FXList *fx, const Coord3D *primary, const Matrix3D *primaryMtx = nullptr,
+	static inline void doFXPos(const SageFXList *fx, const Coord3D *primary, const Matrix3D *primaryMtx = nullptr,
 	                           Real primarySpeed = 0.0f, const Coord3D *secondary = nullptr, Real overrideRadius = 0.0f)
 	{
 		if (fx)
 			fx->doFXPosInstance(primary, primaryMtx, primarySpeed, secondary, overrideRadius);
 	}
 
-	static inline void doFXObj(const RA3FXList *fx, const Object *primary, const Object *secondary = nullptr)
+	static inline void doFXObj(const SageFXList *fx, const Object *primary, const Object *secondary = nullptr)
 	{
 		if (fx)
 			fx->doFXObjInstance(primary, secondary);
@@ -106,11 +106,11 @@ private:
 	std::vector<std::unique_ptr<RA3FXNugget>> m_nuggets;
 };
 
-class RA3FXListStore : public SubsystemInterface
+class SageFXListStore : public SubsystemInterface
 {
 public:
-	RA3FXListStore();
-	virtual ~RA3FXListStore() override;
+	SageFXListStore();
+	virtual ~SageFXListStore() override;
 
 	virtual void init() override {}
 	virtual void reset() override;
@@ -120,8 +120,8 @@ public:
 	void loadFromAssetManager(SageAssetManager *mgr);
 	void bindAlias(const char *aliasName, uint32_t fxListId);
 
-	const RA3FXList *findFXList(const char *name);
-	const RA3FXList *findFXListById(uint32_t instanceId);
+	const SageFXList *findFXList(const char *name);
+	const SageFXList *findFXListById(uint32_t instanceId);
 
 	/// INI FieldParse helper for RA3 module data tables
 	static void parseRA3FXList(INI *ini, void *instance, void *store, const void *userData);
@@ -176,14 +176,14 @@ private:
 		const Sage::Asset *texture = nullptr;
 	};
 
-	const RA3FXList *getOrBuildFromAsset(const Sage::Asset &a);
+	const SageFXList *getOrBuildFromAsset(const Sage::Asset &a);
 	static std::string normalizeKey(const char *s);
 
-	std::unordered_map<const Sage::Asset *, std::unique_ptr<RA3FXList>> m_byAsset;
-	std::unordered_map<std::string, const RA3FXList *> m_byLowerName;
+	std::unordered_map<const Sage::Asset *, std::unique_ptr<SageFXList>> m_byAsset;
+	std::unordered_map<std::string, const SageFXList *> m_byLowerName;
 	std::map<uint32_t, std::deque<double>> m_cullTimes;
 	std::vector<AttachedModelEntry> m_attachedModels;
 	std::vector<ClientBeamEntry> m_fxBeams;
 };
 
-extern RA3FXListStore *TheRA3FXListStore;
+extern SageFXListStore *TheSageFXListStore;

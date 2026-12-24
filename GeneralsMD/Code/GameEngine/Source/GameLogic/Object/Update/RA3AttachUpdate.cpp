@@ -30,8 +30,8 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3Eva.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/InGameUI.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/Damage.h"
@@ -48,10 +48,10 @@
 #include <cstdlib>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/LogicSwitch.h"	// (M-36) the rules-4 switches
-#include "GameLogic/AIPathfind.h"	// (M-36: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Pathfinder.h"	// (M-36: RA3Pathfinder::ra3Rules4Game)
 #include "GameLogic/RA3Locomotor.h"	// (M-36: the follow's height)
 #include "GameLogic/TerrainLogic.h"	// (M-36: the follow's height)
-#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
+#include "GameLogic/Module/SageAttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: the parent's +0x34)
 #include "GameLogic/Module/SpawnBehavior.h"	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: the slaves' list)
 #include "Common/GlobalData.h"	// (rules 4, E214 12-08, 9-2a: m_ra3Only)
@@ -175,19 +175,19 @@ bool ra3AttachLog()
 Bool ra3AttachParity1B3On()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_PARITY_1B3_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3AttachSparkEvaOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_SPARK_EVA_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3AttachGeometryTopOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_GEOMETRY_TOP_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 void ra3ComputeStickPos(const RA3AttachUpdateModuleData *d, const Object *parent, Coord3D &out)
@@ -265,7 +265,7 @@ void playAttachParentEva(const Object *parent, const AsciiString &ownerEv, const
 	else if (localP->getDefaultTeam() && parentP->getRelationship(localP->getDefaultTeam()) == ENEMIES)
 		chosen = &enemyEv;
 	if (chosen && chosen->isNotEmpty())
-		TheEva->playRA3(*chosen);
+		RA3Eva::get()->playRA3(*chosen);
 }
 } // namespace
 
@@ -281,8 +281,8 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ForbiddenParentStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_forbiddenParentStatus) },
 		{ "IgnoreForbiddenParentStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_ignoreForbiddenParentStatus) },
 		{ "Flags", parseFlags, nullptr, offsetof(RA3AttachUpdateModuleData, m_flags) },
-		{ "AttachFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3AttachUpdateModuleData, m_attachFX) },
-		{ "DetachFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3AttachUpdateModuleData, m_detachFX) },
+		{ "AttachFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3AttachUpdateModuleData, m_attachFX) },
+		{ "DetachFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3AttachUpdateModuleData, m_detachFX) },
 		{ "ParentStatusAttached", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_parentStatusAttached) },
 		{ "ParentStatusToPrefer", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_parentStatusToPrefer) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3AttachUpdateModuleData, m_filter) },
@@ -358,7 +358,7 @@ RA3AttachUpdate *RA3AttachUpdate::ofId(const Object *obj, const AsciiString &sou
 	if (!obj)
 		return nullptr;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREON_VICTIM_OBJ_OLD");
-	if (sourceId.isNotEmpty() && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1'))
+	if (sourceId.isNotEmpty() && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1'))
 	{
 		for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
 		{
@@ -405,6 +405,14 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 			untouchable = TRUE;
 	if (untouchable)
 		obj->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), on);
+	// 73B690 / 7A9BE0: the state ATTACHED itself, whatever the data adds to it (the burst drone's hold)
+	if (RA3WeaponStatuses::setsReactionStates())
+	{
+		if (on)
+			obj->setModelConditionState(MODELCONDITION_ATTACHED);
+		else
+			obj->clearModelConditionState(MODELCONDITION_ATTACHED);
+	}
 	if (d->m_attachedConditions.any())
 	{
 		if (on)
@@ -473,7 +481,7 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 		obj->setPosition(&stickAt);
 	}
 	if (d->m_attachFX)
-		RA3FXList::doFXObj(d->m_attachFX, obj);
+		SageFXList::doFXObj(d->m_attachFX, obj);
 	playAttachParentEva(parent, d->m_ra3ParentOwnerAttachEva, d->m_ra3ParentAllyAttachEva, d->m_ra3ParentEnemyAttachEva);
 	// one that fights its parent from inside (the terror drone: its weapon once ATTACHED)
 	// (rules 4, M-36; R39B-19 (5), E1 + E3: 7A9D30) a scanning one's attach gives no order (GGC_RA3_ATTACH_SCAN_OLD)
@@ -513,7 +521,7 @@ void RA3AttachUpdate::detach( Object *parent )
 		obj->setPosition(&pos);
 	}
 	if (d->m_detachFX)
-		RA3FXList::doFXObj(d->m_detachFX, obj);
+		SageFXList::doFXObj(d->m_detachFX, obj);
 	// (rules 4, S-B3 B3-1 / B3-3; r35 R35-05, E1 + E2: 7A9BE0 -> 71BB40 cmd 0x59, +88 = 0, source 2) 7A9BE0 sends aiIdle only
 	// when +78 (m_ra3ParentAirborne) is set and the template has KindOf 275 ATTACH_ATTACK (+224 & 0x80000), else resets locomotor
 	// preferred height only (Phase 1B-3: GGC_RA3_ATTACH_PARITY_1B3_OLD; =1: always idles, as before)
@@ -903,7 +911,7 @@ Bool RA3AttachUpdate::ra3ScanOn() const
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	return (d->m_flags & RA3AttachUpdateModuleData::SCAN_FOR_NEW_PARENT_WHEN_DETACHED) && !(d->m_flags & RA3AttachUpdateModuleData::TELEPORT) &&
-	       Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_SCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_SCAN_OLD")[0] == '1');
+	       RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_SCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_SCAN_OLD")[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -914,7 +922,7 @@ Bool RA3AttachUpdate::ra3GateOn() const
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	return (d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) && !(d->m_flags & RA3AttachUpdateModuleData::TELEPORT) &&
-	       Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_MOVEGATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_MOVEGATE_OLD")[0] == '1');
+	       RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_MOVEGATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_MOVEGATE_OLD")[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -927,11 +935,11 @@ Bool RA3AttachUpdate::ra3GateOn() const
 void RA3AttachUpdate::ra3Leech(Object *parent)
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
-	if (d->m_ra3LeechModifiers.empty() || parent == nullptr || !Pathfinder::ra3Rules4Game() ||
+	if (d->m_ra3LeechModifiers.empty() || parent == nullptr || !RA3Pathfinder::ra3Rules4Game() ||
 		(GGC_LOGIC_ENV("GGC_RA3_ATTACH_LEECHMOD_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_LEECHMOD_OLD")[0] == '1'))
 		return;
-	RA3AttributeModifierPool *mine = RA3AttributeModifierPool::of(getObject());
-	const RA3AttributeModifierPool *theirs = RA3AttributeModifierPool::of(parent);
+	SageAttributeModifierPool *mine = SageAttributeModifierPool::of(getObject());
+	const SageAttributeModifierPool *theirs = SageAttributeModifierPool::of(parent);
 	if (mine == nullptr || theirs == nullptr)
 		return;
 	for (const AsciiString &name : d->m_ra3LeechModifiers)
@@ -1265,13 +1273,13 @@ Bool RA3AttachUpdate::trapKeepsOut( Object *container, const Object *rider )
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttachUpdate::ra3AbsorbOn()
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		   !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_ABSORB_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_ABSORB_OLD")[0] == '1');
 }
 
 Bool RA3AttachUpdate::ra3Flags2On() const
 {
-	return getRA3AttachUpdateModuleData()->m_ra3HasFlags && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return getRA3AttachUpdateModuleData()->m_ra3HasFlags && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		   !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_FLAGS2_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_FLAGS2_OLD")[0] == '1');
 }
 
@@ -1330,7 +1338,7 @@ Bool RA3AttachUpdate::activeAbsorbDroneRatioOf(const Object *obj, Real &outRatio
 	outRatio = 0.0f;
 	const char *pddOld = GGC_LOGIC_ENV("GGC_RA3_PDD_HEALTH_BAR_OLD");
 	if (!obj || obj->isEffectivelyDead() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
-	    !Pathfinder::ra3Rules4Game() || (pddOld != nullptr && pddOld[0] == '1'))
+	    !RA3Pathfinder::ra3Rules4Game() || (pddOld != nullptr && pddOld[0] == '1'))
 		return FALSE;
 	const std::vector<ObjectID> *list = RA3WeaponStatuses::ra3Leechers(obj);
 	if (!list || list->empty())
@@ -1363,7 +1371,7 @@ Bool RA3AttachUpdate::activeAbsorbDroneRatioOf(const Object *obj, Real &outRatio
 /// taken whole, its parent healed nothing). No Red Alert 3 data reaches it. =1: the HEAD's (not leeched)
 static Bool ra3LeechHealOn()
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		   !(GGC_LOGIC_ENV("GGC_RA3_LEECH_HEAL_OLD") && GGC_LOGIC_ENV("GGC_RA3_LEECH_HEAL_OLD")[0] == '1');
 }
 
@@ -1672,7 +1680,7 @@ void RA3AttachUpdate::ra3PickAssigned()
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3TransferOnReplace( Object *oldObj, Object *newObj )
 {
-	if (oldObj == nullptr || newObj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (oldObj == nullptr || newObj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
@@ -1687,7 +1695,7 @@ void RA3AttachUpdate::ra3TransferOnReplace( Object *oldObj, Object *newObj )
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttachUpdate::ra3AttachDieSyncOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_DIE_SYNC_OLD");
 	return !(old != nullptr && old[0] == '1');

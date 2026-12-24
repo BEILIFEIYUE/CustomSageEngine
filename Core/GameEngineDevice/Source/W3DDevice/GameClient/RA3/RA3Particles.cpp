@@ -19,7 +19,7 @@
 // ---------------------------------------------------------------------------
 // RA3Particles.cpp -- Thin facade delegating FXParticleSystemTemplate &
 // polymorphic particle submodules to standalone RA3FXParticleSystem* classes
-// and FXList / 15 FXNugget classes to standalone RA3FXListStore.
+// and FXList / 15 FXNugget classes to standalone SageFXListStore.
 // ---------------------------------------------------------------------------
 
 #include <windows.h>
@@ -28,7 +28,7 @@
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleSystem.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleSystemTemplate.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 
 #include <unordered_set>
 
@@ -41,13 +41,13 @@ namespace
 void onParticleEventFX(uint32_t fxListId, const RA3Render::Xform &where, int houseRGB)
 {
 	HouseColorScope hc(houseRGB);
-	RA3FXListStore::playFXListAtXform(fxListId, where, 1);
+	SageFXListStore::playFXListAtXform(fxListId, where, 1);
 }
 
 void drawPostSceneFXVisuals(const RA3Render::View &view, double clockSec)
 {
-	if (TheRA3FXListStore)
-		TheRA3FXListStore->renderClientVisuals(view, clockSec);
+	if (TheSageFXListStore)
+		TheSageFXListStore->renderClientVisuals(view, clockSec);
 }
 
 void forgetTemplates(const std::unordered_set<const Sage::Asset *> &)
@@ -117,12 +117,12 @@ bool alive(SystemId id)
 void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, const float *target,
                 const Object *primary, const Object *secondaryObj)
 {
-	RA3FXListStore::playFXListAtXform(fxListId, where, depth, target, primary, secondaryObj);
+	SageFXListStore::playFXListAtXform(fxListId, where, depth, target, primary, secondaryObj);
 }
 
 void render(CameraClass *camera)
 {
-	const bool hasExtra = TheRA3FXListStore != nullptr && TheRA3FXListStore->hasClientVisuals();
+	const bool hasExtra = TheSageFXListStore != nullptr && TheSageFXListStore->hasClientVisuals();
 	RA3FXParticleSystemManager::instance().stepAndRender(camera, &onParticleEventFX, &drawPostSceneFXVisuals, hasExtra);
 }
 
@@ -138,8 +138,8 @@ void drawDisplacement(const RA3Render::Mat &toTarget, float texel)
 
 void reset()
 {
-	if (TheRA3FXListStore)
-		TheRA3FXListStore->resetClientVisuals();
+	if (TheSageFXListStore)
+		TheSageFXListStore->resetClientVisuals();
 	RA3FXParticleSystemManager::instance().reset();
 }
 

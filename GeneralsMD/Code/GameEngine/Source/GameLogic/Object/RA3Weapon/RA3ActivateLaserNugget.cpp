@@ -31,8 +31,8 @@
 #include "Common/SageObjectImport.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3LaserStateModule.h"
 #include "GameLogic/Object.h"
@@ -59,14 +59,14 @@ void RA3ActivateLaserNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 		m_overShoot = SageBinaryBinder::iniQuantizeNum(spec.overShoot);
 	m_onlyIfInactive = spec.onlyIfInactive ? TRUE : FALSE;
 	if (!spec.hitGroundFX.empty())
-		m_hitGroundFX = TheRA3FXListStore ? TheRA3FXListStore->findFXList(spec.hitGroundFX.c_str()) : nullptr;
+		m_hitGroundFX = TheSageFXListStore ? TheSageFXListStore->findFXList(spec.hitGroundFX.c_str()) : nullptr;
 }
 
 /// a weapon with a projectile: its beam as it fires (the shot itself lands elsewhere, later)
 void RA3ActivateLaserNugget::onWeaponFired(const RA3WeaponTemplate *weapon, const Object *source, Object *victim, const Coord3D *targetPos, const WeaponBonus &bonus) const
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
-	if (weapon->getProjectileTemplate() == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+	if (weapon->getProjectileTemplate() == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return;
 	RA3WeaponHitContext hit;
 	hit.weapon = weapon;
@@ -84,7 +84,7 @@ void RA3ActivateLaserNugget::executeOnImpact(const RA3WeaponHitContext &hit) con
 		return;
 	Object *victim = hit.primaryVictimID ? TheGameLogic->findObjectByID(hit.primaryVictimID) : nullptr;
 	const char *laserOrdOld = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
-	const Bool laserTargetNew = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool laserTargetNew = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(laserOrdOld != nullptr && laserOrdOld[0] == '1');
 	const char *targetBone = nullptr;
 	Coord3D localTarget = {0.0f, 0.0f, 0.0f};
@@ -127,7 +127,7 @@ void RA3ActivateLaserNugget::executeOnImpact(const RA3WeaponHitContext &hit) con
 	{
 		target = *hit.impactPos;
 		if (m_hitGroundFX)
-			RA3FXList::doFXPos(m_hitGroundFX, hit.impactPos);
+			SageFXList::doFXPos(m_hitGroundFX, hit.impactPos);
 	}
 	else
 		return;

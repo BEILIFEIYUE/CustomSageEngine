@@ -36,15 +36,12 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
-#include "Common/LogicSwitch.h"
-#include "GameLogic/AIPathfind.h"
 
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
@@ -56,9 +53,8 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/Keyboard.h"
 #include "GameClient/SelectionInfo.h"
-#include "GameClient/RA3GameAPI.h"	// OpenCNC (E262 12-14) RA3AimCursor::placing
-#include "GameClient/RA3UI.h"	// OpenCNC (E262 12-14) RA3UI::mouseOverInterface
 #include "GameClient/SelectionXlat.h"
+#include "GameClient/CommandXlatExtension.h"
 #include "GameClient/TerrainVisual.h"
 
 
@@ -627,10 +623,6 @@ GameMessageDisposition SelectionTranslator::onMouseLeftDoubleClick(MAYBE_UNUSED 
 	if (picked == nullptr)
 		return KEEP_MESSAGE;
 
-	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member: its squad (and the squads like it)
-	if (TheGlobalData->m_ra3Only)
-		picked = CC3HordeMemberUpdate::standIn(picked);
-
 	if (!picked->isMassSelectable())
 		return KEEP_MESSAGE;
 
@@ -693,12 +685,8 @@ GameMessageDisposition SelectionTranslator::onMouseoverDrawableHint(MAYBE_UNUSED
 		return KEEP_MESSAGE;
 	}
 
-	if (InGameUI::ra3TacticalCursorChainOn() &&
-	    (TheInGameUI->isInForceAttackMode() || TheInGameUI->isInAttackMoveToMode() ||
-	     TheInGameUI->isInForceMoveToMode() || TheInGameUI->isInRA3ReverseMoveMode()))
-	{
+	if (CommandXlatExtension::get().hintsOrderFirst())
 		return KEEP_MESSAGE;
-	}
 
 	GameMessage::Type msgType = TheGameClient->evaluateContextCommand(draw, draw->getPosition(), CommandTranslator::EVALUATE_ONLY);
 	if( msgType != GameMessage::MSG_INVALID )
@@ -726,24 +714,15 @@ GameMessageDisposition SelectionTranslator::onMouseoverDrawableHint(MAYBE_UNUSED
 	{
 		if( CanSelectDrawable( draw, FALSE ) )
 		{
-			if (InGameUI::ra3TacticalCursorChainOn())
-				TheInGameUI->setMouseCursor(Mouse::SELECTING);
-			else
-				TheMouse->setCursor(Mouse::SELECTING);
+			CommandXlatExtension::get().setCursor(Mouse::SELECTING);
 		}
 		else
 		{
-			if (InGameUI::ra3TacticalCursorChainOn())
-				TheInGameUI->setMouseCursor(Mouse::ARROW);
-			else
-				TheMouse->setCursor( Mouse::ARROW );
+			CommandXlatExtension::get().setCursor(Mouse::ARROW);
 		}
 	}
 
-	// OpenCNC (E262 12-14: the tester's report 8; the calibration e262c1: with the real mouse over a building or a unit this hint's
-	// "Select" / arrow came after InGameUI's each-frame hook, the cursor was drawn) while a building is being placed (Red Alert 3's
-	// ghost: RA3AimCursor::placing, never under GGC_RA3_PLACE_HIDE_POINTER_OLD=1) and the mouse is over the world: none here too
-	if (RA3AimCursor::placing() && !RA3UI::mouseOverInterface())
+	if (CommandXlatExtension::get().hidesPointer())
 		TheMouse->setCursor(Mouse::NONE);
 
 	return DESTROY_MESSAGE;
@@ -1036,12 +1015,7 @@ GameMessageDisposition SelectionTranslator::onMouseLeftClick(MAYBE_UNUSED const 
 	}
 
 	TheInGameUI->clearAttackMoveToMode();
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
-	{
-		const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
-		if (!(selCurOld != nullptr && selCurOld[0] == '1'))
-			TheInGameUI->refreshRA3WorldCursor();
-	}
+	CommandXlatExtension::get().onSelectionChanged();
 
 	return DESTROY_MESSAGE;
 }
@@ -1091,12 +1065,7 @@ GameMessageDisposition SelectionTranslator::onRawMouseLeftButtonUp(MAYBE_UNUSED 
 				{
 					TheInGameUI->deselectAllDrawables();
 					m_lastGroupSelGroup = -1;
-					if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
-					{
-						const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
-						if (!(selCurOld != nullptr && selCurOld[0] == '1'))
-							TheInGameUI->refreshRA3WorldCursor();
-					}
+					CommandXlatExtension::get().onSelectionChanged();
 				}
 				else
 				{
@@ -1130,12 +1099,8 @@ GameMessageDisposition SelectionTranslator::onRawMouseRightButtonUp(MAYBE_UNUSED
 	const UnsignedInt timeMs = (UnsignedInt) msg->getArgument( 2 )->integer;
 	const Coord3D cameraPos = TheTacticalView->getPosition();
 
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
-	{
-		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
-		if (!(uiOld != nullptr && uiOld[0] == '1'))
-			return KEEP_MESSAGE;
-	}
+	if (CommandXlatExtension::get().ignoresWorldClicks())
+		return KEEP_MESSAGE;
 
 	// right click behavior (not right drag)
 	if (TheMouse->isClick(

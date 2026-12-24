@@ -32,10 +32,10 @@
 #include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) its switch
 #include "Common/NameKeyGenerator.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "WWMath/DetMath.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
@@ -184,7 +184,7 @@ void RA3FireWeaponCollide::onCollide( Object *other, const Coord3D *, const Coor
 Bool RA3FireWeaponCollide::ra3OwnOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_BALLOON_COLLIDE_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool RA3FireWeaponCollide::rauGrinderCollideOn()
@@ -231,7 +231,7 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		// OpenCNC (rules 4, Route 1 R1-2 COLLIDE_MOVING_LOCO: 0x7A3350 TARGET_MUST_BE_MOVING checks AI + CurLocomotor + *(float*)(loco+56) > 0.1f, E1)
 		const Bool rauWay = SageAssetManager::gameForEngineName(me->getTemplate()->getName().str()) == Sage::Game::Uprising;
 		const char *locoOld = GGC_LOGIC_ENV("GGC_RA3_COLLIDE_MOVING_LOCO_OLD");
-		const Bool ra3LocoSpeed = !rauWay && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(locoOld != nullptr && locoOld[0] == '1');
+		const Bool ra3LocoSpeed = !rauWay && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(locoOld != nullptr && locoOld[0] == '1');
 		const Bool otherMoving = ra3LocoSpeed
 			? (RA3AIUpdateInterface::of(other) != nullptr && RA3AIUpdateInterface::of(other)->ra3LocomotorSpeedAbove(0.1f))
 			: ((rauWay && (RA3WeaponStatuses::isOn(other, "IS_MOVING") ||
@@ -300,10 +300,10 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 	if (rauExt && baseInterval > 0)
 	{
 		Real rofMult = 1.0f;
-		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(me))
+		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(me))
 		{
 			Real fold = 1.0f;
-			if (pool->fold(RA3AttributeModifierPool::RATE_OF_FIRE, fold) && fold > 0.01f)
+			if (pool->fold(SageAttributeModifierPool::RATE_OF_FIRE, fold) && fold > 0.01f)
 				rofMult = fold;
 		}
 		const UnsignedInt effInterval = std::max<UnsignedInt>(1u, (UnsignedInt)((Real)baseInterval / rofMult));

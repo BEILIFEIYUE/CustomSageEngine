@@ -22,7 +22,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
@@ -32,7 +32,7 @@ namespace
 Bool ra3StoreStateTruncOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_TRUNC_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 } // namespace
 

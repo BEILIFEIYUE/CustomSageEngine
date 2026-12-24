@@ -22,12 +22,12 @@
 #include "GameLogic/Module/RA3StoreCurrentStateUpdate.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Orders.h"
@@ -38,7 +38,7 @@ namespace
 Bool ra3ReconstituteRestoreOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_RESTORE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 } // namespace
 
@@ -50,8 +50,8 @@ void RA3ReconstituteStateSpecialAbilityModuleData::buildFieldParse(MultiIniField
 		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_specialPowerTemplate) },
 		{ "UpdateModuleId", INI::parseAsciiString, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_updateModuleId) },
 		{ "TimeStepsBack", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_stepsBack) },
-		{ "LeaveFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_leaveFX) },
-		{ "ReturnFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_returnFX) },
+		{ "LeaveFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_leaveFX) },
+		{ "ReturnFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_returnFX) },
 		{ "Modifier", INI::parseAsciiString, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_modifier) },
 		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_abilityOptions) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -86,7 +86,7 @@ Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const R
 		if (AIUpdateInterface *ai = obj->getAI())
 			RA3AIUpdateInterface::fromAI(ai)->ra3StoreCommand();
 	if (d->m_leaveFX)
-		RA3FXList::doFXObj(d->m_leaveFX, obj);
+		SageFXList::doFXObj(d->m_leaveFX, obj);
 	obj->setPosition(&back.pos);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		if (back.health > 0.0f && back.health != body->getHealth())
@@ -94,9 +94,9 @@ Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const R
 	if (AIUpdateInterface *ai = obj->getAI())
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	if (d->m_returnFX)
-		RA3FXList::doFXObj(d->m_returnFX, obj);
+		SageFXList::doFXObj(d->m_returnFX, obj);
 	if (d->m_modifier.isNotEmpty())
-		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
 			pool->add(d->m_modifier);
 	if (ra3Restore)
 		RA3SpecialAbilityUpdate::ra3GiveBackStored(obj);

@@ -39,6 +39,6 @@ faction: Allies Soviet
 56: ifr4old GGC_RA3_NUGGET_FRAMES_OLD expect h1 disabled EMP
 58: expect h1 enabled
 60: tt fire RA3_PlayerPowerIrradiateTargetWeapon w1
-70: ifr4new GGC_RA3_NUGGET_FRAMES_OLD expect w1 health = 50   # (10 a frame)
-70: ifr4old GGC_RA3_NUGGET_FRAMES_OLD expect w1 health = 100   # (10 every 2 frames)
+70: ifr4new GGC_RA3_NUGGET_FRAMES_OLD expect w1 health = 40   # (the hit at 60, then 10 a frame: 7AD9F0)
+70: ifr4old GGC_RA3_NUGGET_FRAMES_OLD expect w1 health = 90   # (the hit at 60, then 10 every 2 frames)
 90: quit

@@ -30,6 +30,7 @@
 #include "Common/GameState.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3CampaignData5.h"
 #include "Common/RA3Tutorial.h"
@@ -40,7 +41,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3LocomotorTemplate.h"
@@ -270,7 +271,7 @@ Bool onSurface(UnsignedInt flags, const Coord3D &pos)
 /// a place near pos where a unit with that locomotor set can be (rings out to maxRadius); FALSE: none
 Bool nearestValid(const PathfindLocoProps &set, const Coord3D &pos, Real maxRadius, Coord3D &out)
 {
-	Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+	RA3Pathfinder *pf = RA3Pathfinder::get();
 	if (!pf)
 		return FALSE;
 	for (Real r = 0.0f; r <= maxRadius; r += 40.0f)
@@ -394,7 +395,7 @@ Bool RA3AIPlayer::wantedFor( const Player *p )
 {
 	const Int slot = p ? slotOf(p) : -1;
 	const GameSlot *gs = TheGameInfo && slot >= 0 && slot < MAX_SLOTS ? TheGameInfo->getConstSlot(slot) : nullptr;
-	if (gs && gs->isAI() && gs->getRA3AILevel() >= 0 && gs->getRA3AILevel() < RA3AI::DIFFICULTY_COUNT)
+	if (gs && gs->isAI() && gs->getAILevel() >= 0 && gs->getAILevel() < RA3AI::DIFFICULTY_COUNT)
 		return TRUE;
 	// OpenCNC (rules 4, Phase 2: 0x00844850 / 0x008D5650) Single-player / campaign computer sides with an ArmyDefinition
 	// (Tutorial lessons 1..6 keep the engine's AIPlayer so scripted tutorial drills remain untouched)
@@ -627,7 +628,7 @@ void RA3AIPlayer::start()
 	}
 	else
 	{
-		m_level = gs && gs->isAI() ? gs->getRA3AILevel() : -1;
+		m_level = gs && gs->isAI() ? gs->getAILevel() : -1;
 	}
 	if (m_level < 0 || m_level >= RA3AI::DIFFICULTY_COUNT)
 	{
@@ -723,7 +724,7 @@ void RA3AIPlayer::choosePersonality()
 		}
 		else
 		{
-			const AsciiString wanted = gs ? gs->getRA3AIPersonality() : AsciiString::TheEmptyString;
+			const AsciiString wanted = gs ? gs->getAIPersonality() : AsciiString::TheEmptyString;
 			if (!wanted.isEmpty())
 				asset = RA3AI::find("AIPersonalityDefinition", wanted.str()).asset();
 			if (asset)
@@ -748,7 +749,7 @@ void RA3AIPlayer::choosePersonality()
 		    side.str());
 		return;
 	}
-	m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+	RA3Player::of(m_player)->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
 	m_army = RA3AI::army(side.str());
 	m_buildOn.resize(m_personality->buildStates.size(), FALSE);
 	m_strategicOn.resize(m_personality->strategicStates.size(), FALSE);
@@ -1055,7 +1056,7 @@ Bool RA3AIPlayer::findPath( const ThingTemplate *tester ) const
 	const RA3AIUpdateModuleData *ra3Ai = dynamic_cast<const RA3AIUpdateModuleData *>(ai);
 	const RA3LocomotorSetTemplateVector *ra3Locos = ra3Ai ? ra3Ai->findRA3LocomotorSetVector(LOCOMOTORSET_NORMAL) : nullptr;
 	const LocomotorTemplateVector *locos = (!ra3Locos && ai) ? ai->findLocomotorTemplateVector(LOCOMOTORSET_NORMAL) : nullptr;
-	Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+	RA3Pathfinder *pf = RA3Pathfinder::get();
 	if ((ra3Locos || locos) && pf && !m_structures.empty())
 	{
 		LocomotorSurfaceTypeMask validSurfaces = NO_SURFACES;
@@ -1095,14 +1096,14 @@ Bool RA3AIPlayer::findPath( const ThingTemplate *tester ) const
 					continue;
 				tried.push_back(p);
 				Coord3D to;
-				// (GZ5 A, rules 4) on Red Alert 3's zones: Pathfinder::ra3AIReach (GGC_RA3_AI_REACH_OLD=1: Generals' zones)
+				// (GZ5 A, rules 4) on Red Alert 3's zones: RA3Pathfinder::ra3AIReach (GGC_RA3_AI_REACH_OLD=1: Generals' zones)
 				if (nearestValid(set, *s.obj->getPosition(), 1500.0f, to))
 				{
-					if (Pathfinder::ra3AIReachNew())
+					if (RA3Pathfinder::ra3AIReachNew())
 						exists = pf->ra3AIReach(set, from, to);
 					else
 					{
-						Pathfinder::GZTag gzTag(Pathfinder::GZT_RA3AIPLAYER);	// (GZ5 gzreads)
+						Pathfinder::GZTag gzTag(Pathfinder::GZT_AIPLAYER);	// (GZ5 gzreads)
 						exists = pf->clientSafeQuickDoesPathExist(set, &from, &to);
 					}
 				}
@@ -1470,7 +1471,7 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 			return (m_strategicDirective == wantDir) == d.boolean("On", TRUE) ? 1.0f : 0.0f;
 		}
 		case RA3AI::H_RED_ALERT:
-			return m_player->isRA3RedAlert() == d.boolean("On", TRUE) ? 1.0f : 0.0f;
+			return RA3Player::of(m_player)->isRA3RedAlert() == d.boolean("On", TRUE) ? 1.0f : 0.0f;
 		case RA3AI::H_LINEAR_COMBINATION:
 		{
 			Real sum = 0.0f;
@@ -1673,7 +1674,7 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 	const Bool wantV9 = xfer->getXferMode() == XFER_LOAD ||
 		(RA3AI::campaignSkirmishAINew() && (m_campaignMode || m_ra3ScriptedEnemyOverride || !m_scriptedBases.empty() ||
 		                                    m_useRebuildSystem || m_strategicDirective != DIR_NORMAL || m_hasBeacon));
-	const XferVersion currentVersion = (XferVersion)(wantV9 ? 9 : (Pathfinder::ra3Rules4Game() ? 8 : 7));
+	const XferVersion currentVersion = (XferVersion)(wantV9 ? 9 : (RA3Pathfinder::ra3Rules4Game() ? 8 : 7));
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1939,7 +1940,7 @@ void RA3AIPlayer::loadPostProcess()
 		m_personality = RA3AI::personality(asset, m_level);
 		if (m_personality)
 		{
-			m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+			RA3Player::of(m_player)->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
 			m_army = RA3AI::army(m_player->getSide().str());
 			m_buildOn.resize(m_personality->buildStates.size(), FALSE);
 			m_strategicOn.resize(m_personality->strategicStates.size(), FALSE);
@@ -2048,7 +2049,7 @@ void RA3AIPlayer::setPersonalityOverride( const char *personalityName )
 		if (np)
 		{
 			m_personality = np;
-			m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+			RA3Player::of(m_player)->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
 			m_buildOn.assign(m_personality->buildStates.size(), FALSE);
 			m_strategicOn.assign(m_personality->strategicStates.size(), FALSE);
 			m_ops.clear();

@@ -28,15 +28,16 @@
 
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingTemplate.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
@@ -97,7 +98,7 @@ static const std::vector<RA3FixedVictim> *s_ra3FixIn = nullptr;
 //-------------------------------------------------------------------------------------------------
 static Bool switchOn(const char *old)
 {
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 /// a Red Alert 3 game of rules 4 with GGC_RA3_NUGGET_FRAMES_OLD not 1: the nuggets' times as the original's frames
 Bool RA3WeaponEffectNugget::nuggetFramesOn() { return switchOn(GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD")); }
@@ -107,7 +108,7 @@ Bool RA3WeaponEffectNugget::powerNuggetOn() { return switchOn(GGC_LOGIC_ENV("GGC
 Bool RA3WeaponEffectNugget::leechCrushOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_LEECHCRUSH_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 Bool RA3WeaponEffectNugget::forbiddenUpgradesOn() { return switchOn(GGC_LOGIC_ENV("GGC_RA3_FORBIDDEN_UPG_OLD")); }
 /// (DELAY_VICTIMS) a delayed nugget's victims are fixed at the hit
@@ -263,7 +264,7 @@ static Bool holdsOne(const std::vector<const RA3UpgradeTemplate *> &upgrades, co
 		return FALSE;
 	const Player *player = source->getControllingPlayer();
 	for (const RA3UpgradeTemplate *u : upgrades)
-		if (RA3ObjectExtension::hasUpgrade(source, u) || (player != nullptr && player->hasRA3UpgradeComplete(u)))
+		if (RA3ObjectExtension::hasUpgrade(source, u) || (player != nullptr && RA3Player::of(player)->hasRA3UpgradeComplete(u)))
 			return TRUE;
 	return FALSE;
 }
@@ -365,7 +366,7 @@ Bool RA3WeaponEffectNugget::splits(const std::vector<const RA3WeaponEffectNugget
 	return warhead && other;
 }
 
-Bool RA3WeaponEffectNugget::runAll(const RA3WeaponTemplate *weapon, const std::vector<const RA3WeaponEffectNugget *> &nuggets, const RA3FXList *impactFX,
+Bool RA3WeaponEffectNugget::runAll(const RA3WeaponTemplate *weapon, const std::vector<const RA3WeaponEffectNugget *> &nuggets, const SageFXList *impactFX,
 	const RA3WeaponHitContext &hit)
 {
 	if (impactFX == nullptr && std::none_of(nuggets.begin(), nuggets.end(), [](const RA3WeaponEffectNugget *n) { return n->m_acts != FALSE; }))
@@ -409,7 +410,7 @@ Bool RA3WeaponEffectNugget::runAll(const RA3WeaponTemplate *weapon, const std::v
 		n->run(hit);
 	}
 	if (impactFX != nullptr && split != 2 && hit.impactPos != nullptr)
-		RA3FXList::doFXPos(impactFX, hit.impactPos);
+		SageFXList::doFXPos(impactFX, hit.impactPos);
 	return TRUE;
 }
 
@@ -752,12 +753,12 @@ Bool ra3HeightsAllow(Real maxHeight, Real maxAboveTerrain, const Object *source,
 Real ra3BlastRadius(const RA3WeaponHitContext &hit, Real radius)
 {
 	const Object *owner = TheGameLogic->findObjectByID(hit.sourceID);
-	const RA3AttributeModifierPool *pool = owner ? RA3AttributeModifierPool::of(owner) : nullptr;
+	const SageAttributeModifierPool *pool = owner ? SageAttributeModifierPool::of(owner) : nullptr;
 	if (pool == nullptr)
 		return radius;
-	Real r = radius * pool->multiplier(RA3AttributeModifierPool::AREA_OF_EFFECT);
+	Real r = radius * pool->multiplier(SageAttributeModifierPool::AREA_OF_EFFECT);
 	if (hit.weapon && hit.weapon->getDamageDealtAtSelfPosition())
-		r *= pool->multiplier(RA3AttributeModifierPool::RANGE) * SageUnitAISettings::get().garrisonedRange(owner);
+		r *= pool->multiplier(SageAttributeModifierPool::RANGE) * SageUnitAISettings::get().garrisonedRange(owner);
 	return r;
 }
 

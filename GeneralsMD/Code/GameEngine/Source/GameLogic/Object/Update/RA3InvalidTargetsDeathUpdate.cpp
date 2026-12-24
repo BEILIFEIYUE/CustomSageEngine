@@ -21,7 +21,7 @@
 
 #include "GameLogic/Module/RA3InvalidTargetsDeathUpdate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -60,7 +60,7 @@ RA3InvalidTargetsDeathUpdate::~RA3InvalidTargetsDeathUpdate() {}
 Bool RA3InvalidTargetsDeathUpdate::ra3BeaconDeathOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PP_BEACONDEATH_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 void RA3InvalidTargetsDeathUpdate::ra3BeaconTake(Object *beacon, const std::vector<ObjectID> &targets)

@@ -31,8 +31,8 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -55,7 +55,7 @@ void parseRA3SlowDeathFX(INI *ini, void *instance, void *, const void *)
 	const SlowDeathPhaseType sdphase = (SlowDeathPhaseType)INI::scanIndexList(ini->getNextToken(), TheSlowDeathPhaseNames);
 	for (const char *token = ini->getNextToken(); token; token = ini->getNextTokenOrNull())
 	{
-		const RA3FXList *fxl = TheRA3FXListStore->findFXList(token);
+		const SageFXList *fxl = TheSageFXListStore->findFXList(token);
 		self->m_fx[sdphase].push_back(fxl);
 		if (fxl)
 			self->m_maskOfLoadedEffects |= RA3SlowDeathBehaviorModuleData::HAS_FX;
@@ -116,13 +116,13 @@ void calcRandomForce(Real minMag, Real maxMag, Real minPitch, Real maxPitch, Coo
 Bool ra3SlowDeathTruncOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOWDEATH_TRUNC_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3SinkRateOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOWDEATH_SINKRATE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 }
 
@@ -327,7 +327,7 @@ void RA3SlowDeathBehavior::doPhaseStuff(SlowDeathPhaseType sdphase)
 	if (listSize > 0)
 	{
 		const Int idx = GameLogicRandomValue(0, listSize - 1);
-		RA3FXList::doFXObj(d->m_fx[sdphase][idx], getObject(), nullptr);
+		SageFXList::doFXObj(d->m_fx[sdphase][idx], getObject(), nullptr);
 	}
 
 	listSize = (Int)d->m_ocls[sdphase].size();

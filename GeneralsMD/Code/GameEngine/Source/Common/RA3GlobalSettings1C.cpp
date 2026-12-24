@@ -27,6 +27,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/ModelState.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3Game.h"
 #include "Common/SageAssetManager.h"
@@ -37,9 +38,9 @@
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/WeaponEffect.h"
@@ -275,19 +276,19 @@ void removeFromPlayerSets(ObjectID id)
 Bool registeredObjSetOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_REGISTERED_OBJSET_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool globalSettings1COn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_GLOBAL_SETTINGS_1C_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool emotionTrackerOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_EMOTION_TRACKER_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 void loadFromDatabase()
@@ -644,7 +645,7 @@ Int applyHandicapBuildSpeed(Int buildTime, const Player *player)
 {
 	if (!player || !globalSettings1COn())
 		return buildTime;
-	const Int h = -player->getRA3HandicapPercent();
+	const Int h = -RA3Player::of(player)->getRA3HandicapPercent();
 	if ((UnsignedInt)(h - 1) <= 99u && (h % 5) == 0)
 	{
 		const Int idx = h / 5 - 1;
@@ -664,10 +665,10 @@ void applyObjectHandicapModifier(Object *obj)
 	const Player *controller = obj->getControllingPlayer();
 	if (!controller)
 		return;
-	const Int h = -controller->getRA3HandicapPercent();
+	const Int h = -RA3Player::of(controller)->getRA3HandicapPercent();
 	if ((UnsignedInt)(h - 1) > 99u || (h % 5) != 0)
 		return;
-	RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj);
+	SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj);
 	if (!pool)
 		return;
 	char modName[32];

@@ -39,7 +39,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -77,7 +77,7 @@ Bool matchesFilterThingHash(const std::vector<UnsignedInt> &hashes, const AsciiS
 Bool ra3KindOfNew()
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_KINDOF_OLD") && GGC_LOGIC_ENV("GGC_RA3_KINDOF_OLD")[0] == '1';
-	return !old && Pathfinder::ra3Rules4Game();
+	return !old && RA3Pathfinder::ra3Rules4Game();
 }
 
 void resolveHashTemplates(const std::vector<UnsignedInt> &hashes,

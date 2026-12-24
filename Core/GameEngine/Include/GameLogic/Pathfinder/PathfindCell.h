@@ -131,9 +131,9 @@ public:
 	void setLineChecked() { m_info->m_lineStamp = s_lineStamp; }
 	static void newLineSearch() { ++s_lineStamp; }
 	/// OpenCNC (aiwalls step 1, round 24 C 24.4.2: the NORMAL class's +16): its progress along the search's hierarchical
-	/// route (segment x 64 + the share along it x 64), -1: none (Pathfinder::ra3RouteProgress)
-	Int getRA3Progress() const { return m_info != nullptr ? m_info->m_ra3Progress : -1; }
-	void setRA3Progress( Int p ) { if (m_info) m_info->m_ra3Progress = p; }
+	/// route (segment x 64 + the share along it x 64), -1: none (RA3Pathfinder::ra3RouteProgress)
+	Int getRouteProgress() const { return m_info != nullptr ? m_info->m_routeProgress : -1; }
+	void setRouteProgress( Int p ) { if (m_info) m_info->m_routeProgress = p; }
 
 	PathfindCell *getNextOpen() {return m_info->m_nextOpen?m_info->m_nextOpen->m_cell: nullptr;}
 	PathfindCell *getPrevOpen() {return m_info->m_prevOpen?m_info->m_prevOpen->m_cell: nullptr;}
@@ -146,10 +146,10 @@ public:
 
 	Bool getOpen() const {return m_info->m_open;}
 	Bool getClosed() const {return m_info->m_closed;}
-	/// OpenCNC (push E change 1, round 25 A 25.1.2 (1)): Red Alert 3's open list is a heap (Pathfinder::ra3HeapPush): a
+	/// OpenCNC (push E change 1, round 25 A 25.1.2 (1)): Red Alert 3's open list is a heap (RA3Pathfinder::ra3HeapPush): a
 	/// cell in it is marked open, not linked
-	void ra3MarkOpen() { m_info->m_open = true; m_info->m_closed = false; }
-	void ra3UnmarkOpen() { m_info->m_open = false; }
+	void markOpen() { m_info->m_open = true; m_info->m_closed = false; }
+	void unmarkOpen() { m_info->m_open = false; }
 	UnsignedInt getCostSoFar() const {return m_info->m_costSoFar;}
 	UnsignedInt getTotalCost() const {return m_info->m_totalCost;}
 

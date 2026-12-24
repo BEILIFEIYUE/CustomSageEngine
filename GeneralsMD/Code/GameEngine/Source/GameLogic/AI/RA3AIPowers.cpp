@@ -57,6 +57,7 @@
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
@@ -87,7 +88,7 @@
 #include <string>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/LogicSwitch.h"    // (E132 12-01) GGC_LOGIC_ENV
-#include "GameLogic/AIPathfind.h"    // (E132 12-01) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"    // (E132 12-01) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01) the stealthed
 #include "GameLogic/PartitionManager.h"    // (E230 12-12) the beam's nearest target (FROM_BOUNDINGSPHERE_2D)
 #include "GameLogic/RA3Locomotor.h"    // (E257 12-14, NOPHYS_LOCO) the beam's way as its velocity
@@ -174,7 +175,7 @@ const char *nameOf(const Player *p)
 /// original's way, under rules 4 only)
 Bool r4On(const char *v)
 {
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 /// (STP-19 / STP-21, R44B-4 / R44B-11) the player's powers every second, the original's choice of where
 Bool playerPowerSpotNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_PLAYERPOWER_SPOT_OLD")); }
@@ -319,9 +320,11 @@ Bool kindsAllow(const RA3AI::AbilityDef &a, const Object *o)
 }
 
 /// (E132 12-01) 7185B0 as RA3FsmTable.cpp's hiddenFromUs (E1): stealthed (STEALTHED, CAN_STEALTH_FROM_PRODUCER) and not detected
-/// (INVISIBLE_DETECTED, INVISIBLE_DETECTED_BY_FRIEND, DETECTED). STAND-IN: the computer's "fired lately: seen" (7183F0) not made
-Bool hiddenFromUs(const Object *target)
+/// (INVISIBLE_DETECTED, INVISIBLE_DETECTED_BY_FRIEND, DETECTED). The computer's "fired lately: seen" (7183F0): RA3Player::seesStealthed
+Bool hiddenFromUs(const Object *target, const Player *us)
 {
+	if (us != nullptr && us->seesStealthed(target))
+		return FALSE;
 	static const Int invisibleDetected = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED");
 	static const Int detectedByFriend = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED_BY_FRIEND");
 	static const Int detected = RA3WeaponStatuses::statusIndex("DETECTED");
@@ -400,7 +403,7 @@ const AbilityDef *playerPowerOf(const Object *source, const RA3SpecialPowerTempl
 			return &a;
 	// (a superweapon's: in its player's spell book's command set)
 	const Player *p = source->getControllingPlayer();
-	const Object *book = p ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
+	const Object *book = p ? TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook()) : nullptr;
 	if (book && book != source)
 		for (const AbilityDef &a : abilitiesOf(book->getTemplate()))
 			if (a.power == power)
@@ -471,7 +474,7 @@ void RA3AIPlayer::updatePowers()
 			look();
 			const Bool beat = updatableBeatNew();
 			const Bool steer = magsatSteerNew() && updatableLifeNew();
-			Object *book = TheGameLogic->findObjectByID(m_player->getRA3SpellBook());
+			Object *book = TheGameLogic->findObjectByID(RA3Player::of(m_player)->getRA3SpellBook());
 			for (size_t k = 0; k < m_updatables.size();)
 			{
 				Updatable &e = m_updatables[k];
@@ -522,7 +525,7 @@ void RA3AIPlayer::updatePowers()
 					for (const Seen *s : m_foes)
 					{
 						Object *o = s->obj;
-						if (o->isEffectivelyDead() || o->getContainedBy() != nullptr || hiddenFromUs(o) || (a != nullptr && !kindsAllow(*a, o)))
+						if (o->isEffectivelyDead() || o->getContainedBy() != nullptr || hiddenFromUs(o, m_player) || (a != nullptr && !kindsAllow(*a, o)))
 							continue;
 						const Real d2 = ThePartitionManager->getDistanceSquared(beam, o, FROM_BOUNDINGSPHERE_2D);
 						if (d2 > MAGSAT_FIND_RADIUS * MAGSAT_FIND_RADIUS || (target != nullptr && d2 >= best))
@@ -564,7 +567,7 @@ void RA3AIPlayer::updatePowers()
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::buyProtocols()
 {
-	RA3PlayerTechManager *tm = m_player ? m_player->getRA3PlayerTechManager() : nullptr;
+	RA3PlayerTechManager *tm = m_player ? RA3Player::techManagerOf(m_player) : nullptr;
 	if (!TheRA3PlayerTechStore || !tm)
 		return;
 	if (!m_protocolsFound)
@@ -1048,9 +1051,9 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 				// data's three ranks have it, E2: imported now, RA3Game::prepareMap; the STAND-IN above gone). =1: not asked, as before
 				if (weaponNonuggetNew() && a.weapon == nullptr)
 					return FALSE;
-				auto passes = [&a](const Object *o)
+				auto passes = [&a, this](const Object *o)
 				{
-					return !o->isEffectivelyDead() && o->getContainedBy() == nullptr && !hiddenFromUs(o) && kindsAllow(a, o);
+					return !o->isEffectivelyDead() && o->getContainedBy() == nullptr && !hiddenFromUs(o, m_player) && kindsAllow(a, o);
 				};
 				const Real r = a.searchRadius;
 				Object *best = nullptr;
@@ -1102,7 +1105,7 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 			for (const Seen *s : m_foes)
 			{
 				Object *o = s->obj;
-				if (o->isEffectivelyDead() || o->getContainedBy() != nullptr || hiddenFromUs(o) || speedOf(o) > a.maxTargetSpeed + 0.01f)
+				if (o->isEffectivelyDead() || o->getContainedBy() != nullptr || hiddenFromUs(o, m_player) || speedOf(o) > a.maxTargetSpeed + 0.01f)
 					continue;
 				if (a.targetType == 2)
 				{
@@ -1181,7 +1184,7 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 			const Int me = m_player->getPlayerIndex();
 			std::vector<Object *> c;
 			for (const Seen &s : m_seen)
-				if (s.obj->getControllingPlayer() == enemy && s.obj->isKindOf(KINDOF_STRUCTURE) && !hiddenFromUs(s.obj) &&
+				if (s.obj->getControllingPlayer() == enemy && s.obj->isKindOf(KINDOF_STRUCTURE) && !hiddenFromUs(s.obj, m_player) &&
 					s.obj->getShroudedStatus(me) != OBJECTSHROUD_CLEAR)
 					c.push_back(s.obj);
 			if (byTable)
@@ -1194,7 +1197,7 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 						continue;
 					const size_t from = c.size();
 					for (const Seen &s : m_seen)
-						if (s.obj->getControllingPlayer() == p && s.obj->isKindOf(KINDOF_STRUCTURE) && !hiddenFromUs(s.obj) &&
+						if (s.obj->getControllingPlayer() == p && s.obj->isKindOf(KINDOF_STRUCTURE) && !hiddenFromUs(s.obj, m_player) &&
 							s.obj->getShroudedStatus(me) != OBJECTSHROUD_CLEAR)
 							c.push_back(s.obj);
 					std::sort(c.begin() + from, c.end(), [](const Object *x, const Object *y) { return x->getID() < y->getID(); });
@@ -1265,7 +1268,7 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 void RA3AIPlayer::usePlayerPowers()
 {
 	look();
-	Object *book = TheGameLogic->findObjectByID(m_player->getRA3SpellBook());
+	Object *book = TheGameLogic->findObjectByID(RA3Player::of(m_player)->getRA3SpellBook());
 	// what may carry out its powers: its spell book, its buildings (a superweapon's)
 	std::vector<Object *> sources;
 	if (book)
@@ -1412,7 +1415,7 @@ void RA3AIPlayer::updateRedAlert()
 	look();
 	if (m_redAlertFrame == 0)
 	{
-		if (!m_openingDone || m_player->isRA3RedAlert())
+		if (!m_openingDone || RA3Player::of(m_player)->isRA3RedAlert())
 			return;
 		// weak, no income, (almost) nothing to make anything with
 		RA3AI::Heuristic all;
@@ -1436,8 +1439,8 @@ void RA3AIPlayer::updateRedAlert()
 		if (advantage >= p.view.real("RedAlertPowerAdvantage", 0.5f) || income >= p.view.real("RedAlertIncome", 50.0f) ||
 		    production >= p.view.integer("RedAlertProductionBuildings", 2))
 			return;
-		m_player->activateRA3RedAlert();
-		if (!m_player->isRA3RedAlert())
+		RA3Player::of(m_player)->activateRA3RedAlert();
+		if (!RA3Player::of(m_player)->isRA3RedAlert())
 			return;
 		m_redAlertFrame = now;
 		if (reportFrames())

@@ -25,7 +25,6 @@
 // JetAIUpdate.cpp //////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
-#include "Common/LogicSwitch.h"
 
 #define DEFINE_LOCOMOTORSET_NAMES
 
@@ -33,31 +32,22 @@
 #include "Common/GlobalData.h"
 #include "Common/MiscAudio.h"
 #include "Common/ThingFactory.h"
-#include <map>
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
 #include "GameLogic/Module/JetAIUpdate.h"
-#include "Common/OpenCNCRules.h"
-#include "GameLogic/SageFsm.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
-#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
-#include "GameLogic/RA3Weapon/RA3Weapon.h"
-#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
-#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 
 const Real BIGNUM = 99999.0f;
 
@@ -89,7 +79,6 @@ enum JetAIStateType CPP_11(: Int)
 	RETURNING_FOR_LANDING,
 	RETURN_TO_DEAD_AIRFIELD,
 	CIRCLING_DEAD_AIRFIELD,
-	CC3_LAND_HERE,
 
 	JETAISTATETYPE_LAST
 };
@@ -119,7 +108,7 @@ Bool JetAIUpdate::isOutOfSpecialReloadAmmo() const
 	// return true.
 	Int specials = 0;
 	Int out = 0;
-	for( Int i = 0; i < RA3_WEAPONSLOT_COUNT;	i++ )
+	for( Int i = 0; i < WEAPONSLOT_COUNT;	i++ )
 	{
 		const Weapon* weapon = jet->getWeaponInWeaponSlot((WeaponSlotType)i);
 		if (weapon == nullptr || weapon->getReloadType() != RETURN_TO_BASE_TO_RELOAD)
@@ -279,7 +268,7 @@ public:
 
 				jetAI->destroyPath();
 				Path *movePath;
-				movePath = newInstance(Path);
+				movePath = Path::create();
 				Coord3D pos = *jet->getPosition();
 				movePath->prependNode( &pos, LAYER_GROUND );
 				movePath->markOptimized();
@@ -420,97 +409,6 @@ EMPTY_DTOR(JetOrHeliCirclingDeadAirfieldState)
 
 //-------------------------------------------------------------------------------------------------
 /*
-	OpenCNC (Red Alert 3, R6.6): a transport helicopter (the Twinblade) lands where it is, on the nearest clear ground,
-	for its passengers to get in or out (as the engine's Chinook does).
-	Success: it is down (no longer flying)
-	Failure: reset
-*/
-class CC3LandHereState : public State
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(CC3LandHereState, "CC3LandHereState")
-protected:
-	virtual void crc( Xfer *xfer ) override {}
-	virtual void xfer( Xfer *xfer ) override
-	{
-		XferVersion currentVersion = 1;
-		XferVersion version = currentVersion;
-		xfer->xferVersion( &version, currentVersion );
-		xfer->xferCoord3D(&m_dest);
-	}
-	virtual void loadPostProcess() override {}
-
-private:
-	Coord3D m_dest;
-
-public:
-	CC3LandHereState( StateMachine *machine ) : State( machine, "CC3LandHereState" ) { m_dest.zero(); }
-
-	virtual StateReturnType onEnter() override
-	{
-		Object* jet = getMachineOwner();
-		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
-		if( !jetAI )
-			return STATE_FAILURE;
-		jetAI->friend_setLandingInProgress(true);
-		jet->setModelConditionState(MODELCONDITION_LANDING);
-		jet->getPhysics()->scrubVelocity2D(0);
-		jetAI->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-		Locomotor* loco = jetAI->getCurLocomotor();
-		if (loco)
-		{
-			loco->setUsePreciseZPos(true);
-			loco->setUltraAccurate(true);
-		}
-		// the nearest clear ground under it
-		m_dest = *jet->getPosition();
-		Coord3D clear;
-		FindPositionOptions options;
-		options.maxRadius = jet->getGeometryInfo().getBoundingCircleRadius() * 10.0f;
-		if (ThePartitionManager->findPositionAround(&m_dest, &options, &clear))
-			m_dest = clear;
-		PathfindLayerEnum layer = TheTerrainLogic->getHighestLayerForDestination(&m_dest, true);
-		m_dest.z = TheTerrainLogic->getLayerHeight(m_dest.x, m_dest.y, layer);
-		return STATE_CONTINUE;
-	}
-
-	virtual StateReturnType update() override
-	{
-		Object* jet = getMachineOwner();
-		if (jet->isEffectivelyDead())
-			return STATE_FAILURE;
-		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
-		jetAI->setLocomotorGoalPositionExplicit(m_dest);
-		const Real THRESH = 3.0f;
-		const Coord3D *at = jet->getPosition();
-		const Real dx = at->x - m_dest.x, dy = at->y - m_dest.y, dz = at->z - m_dest.z;
-		if (dx * dx + dy * dy + dz * dz <= THRESH * THRESH)
-			return STATE_SUCCESS;
-		return STATE_CONTINUE;
-	}
-
-	virtual void onExit( StateExitType status ) override
-	{
-		Object* jet = getMachineOwner();
-		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
-		if (!jetAI)
-			return;
-		jet->clearModelConditionState(MODELCONDITION_LANDING);
-		jetAI->friend_setLandingInProgress(false);
-		Locomotor* loco = jetAI->getCurLocomotor();
-		if (loco)
-		{
-			loco->setUsePreciseZPos(false);
-			loco->setUltraAccurate(false);
-		}
-		// down: on its ground locomotor till it flies again
-		if (status == EXIT_NORMAL && !jet->isEffectivelyDead())
-			jetAI->friend_cc3SetLandedHere();
-	}
-};
-EMPTY_DTOR(CC3LandHereState)
-
-//-------------------------------------------------------------------------------------------------
-/*
 	Success: we returned to the dead-airfield location
 	Failure: shouldn't normally happen
 */
@@ -633,7 +531,7 @@ public:
 
 		jetAI->destroyPath();
 		Path *movePath;
-		movePath = newInstance(Path);
+		movePath = Path::create();
 		Coord3D pos = *jet->getPosition();
 		movePath->prependNode( &pos, LAYER_GROUND );
 		movePath->markOptimized();
@@ -1195,19 +1093,10 @@ public:
 		jet->setOrientation(m_parkingOrientation);
 #endif
 
-		// OpenCNC (Red Alert 3, V4 5): an aircraft takes off straight up out of its pad (the original's test2 f4294-4306):
-		// the point over the pad keeps its height (adjustDestination put it on the ground, so the takeoff ended at once and
-		// it climbed slowly on its way, flying off from the pad sideways); up there once it is within
-		// TakeOffAndLandingSlowDownDelta (25) of it. GGC_RA3_TAKEOFF_UP=0: as before
-		const Bool ra3Up = !GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_UP") || GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_UP")[0] != '0';
-		const Bool straightUp = ra3Up && TheGlobalData->m_ra3Only && !m_landing && m_index == 1;
 		if (jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD) || !m_landing)
 		{
-			const Real height = m_path[m_index].z;
 			TheAI->pathfinder()->adjustDestination(jet, jetAI->getLocomotorSet(), &m_path[m_index]);
 			TheAI->pathfinder()->updateGoal(jet, &m_path[m_index], LAYER_GROUND);
-			if (straightUp)
-				m_path[m_index].z = height;
 		}
 
 		jetAI->setLocomotorGoalPositionExplicit(m_path[m_index]);
@@ -1217,8 +1106,7 @@ public:
 		const Coord3D* a = jet->getPosition();
 		const Coord3D* b = &m_path[m_index];
 		Real distSqr = calcDistSqr(*a, *b);
-		const Real RA3_UP_THERE = 25.0f;
-		if (distSqr <= THRESH_SQR || (straightUp && a->z >= b->z - RA3_UP_THERE))
+		if (distSqr <= THRESH_SQR)
 			++m_index;
 
 		if (m_index >= 2)
@@ -1253,26 +1141,10 @@ public:
 
 		jetAI->ignoreObstacleID(INVALID_ID);
 		ParkingPlaceBehaviorInterface* pp = getPP(jet->getProducerID());
-		static const Bool parkLog = getenv("GGC_RA3_PARKLOG") != nullptr;
-		if (parkLog)
-			fprintf(stderr, "[park] %u %s %u: %s, orient %.1f (parking %.1f)\n", TheGameLogic->getFrame(),
-			        jet->getTemplate()->getName().str(), (unsigned)jet->getID(), m_landing ? "landed" : "took off",
-			        jet->getOrientation() * 180 / PI, m_parkingOrientation * 180 / PI);
 		if (m_landing)
 		{
 			jetAI->friend_setAllowAirLoco(false);
 			jetAI->chooseLocomotorSet(LOCOMOTORSET_TAXIING);
-			// OpenCNC (R10.11): a Red Alert 3 aircraft down in its hangar faces as the hangar says (the original: toward
-			// the runway; the user's issue 7). It turned there in the air (JetOrHeliParkOrientState), drifted on the way
-			// down, and on its taxiing locomotor then turned to face its goal, its own place: always 0
-			// (GGC_RA3_PARKFACE=0: as before, to compare)
-			const Bool parkFace = !GGC_LOGIC_ENV("GGC_RA3_PARKFACE") || GGC_LOGIC_ENV("GGC_RA3_PARKFACE")[0] != '0';
-			if (parkFace && TheGlobalData->m_ra3Only && status == EXIT_NORMAL && !jet->isEffectivelyDead() &&
-			    !jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
-			{
-				jet->setOrientation(m_parkingOrientation);
-				jetAI->setLocomotorGoalOrientation(m_parkingOrientation);
-			}
 		}
 		else
 		{
@@ -1337,18 +1209,7 @@ public:
 			return STATE_FAILURE;
 
 		const Real THRESH = 0.001f;
-		// (R10.11) GGC_RA3_PARKLOG=1: how it turns before it lands
-		static const Bool parkLog = getenv("GGC_RA3_PARKLOG") != nullptr;
-		if (parkLog)
-			fprintf(stderr, "[park] %u %s %u: orient %.1f, wanted %.1f\n", TheGameLogic->getFrame(),
-			        jet->getTemplate()->getName().str(), (unsigned)jet->getID(), jet->getOrientation() * 180 / PI,
-			        ppinfo.parkingOrientation * 180 / PI);
-		// OpenCNC (V3 of the comparison with the original): in Red Alert 3 an aircraft that stopped short of its pad goes
-		// the rest of the way at its top speed instead of jumping there (the Vindicator jumped 150-400 world units in one
-		// frame back over its airfield: the original's test2). GGC_RA3_PARKJUMP=1: as before
-		const Bool parkJump = GGC_LOGIC_ENV("GGC_RA3_PARKJUMP") && GGC_LOGIC_ENV("GGC_RA3_PARKJUMP")[0] == '1';
-		const Bool slide = TheGlobalData->m_ra3Only && !parkJump;
-		if (fabs(stdAngleDiff(jet->getOrientation(), ppinfo.parkingOrientation)) <= THRESH && !slide)
+		if (fabs(stdAngleDiff(jet->getOrientation(), ppinfo.parkingOrientation)) <= THRESH)
 			return STATE_SUCCESS;
 
 		// magically position it correctly.
@@ -1360,23 +1221,7 @@ public:
 		}
 
 		hoverloc.z = jet->getPosition()->z;
-		Bool there = TRUE;
-		if (slide)
-		{
-			const Coord3D *pos = jet->getPosition();
-			const Real dx = hoverloc.x - pos->x, dy = hoverloc.y - pos->y, d = sqrtf(dx * dx + dy * dy);
-			const Locomotor *loco = jetAI->getCurLocomotor();
-			const Real step = loco ? loco->getMaxSpeedForCondition(BODY_PRISTINE) : 0.0f;   // (a frame's way)
-			if (step > 0.0f && d > step)
-			{
-				hoverloc.x = pos->x + dx * step / d;
-				hoverloc.y = pos->y + dy * step / d;
-				there = FALSE;
-			}
-		}
 		jet->setPosition(&hoverloc);
-		if (slide && there && fabs(stdAngleDiff(jet->getOrientation(), ppinfo.parkingOrientation)) <= THRESH)
-			return STATE_SUCCESS;
 
 		jetAI->setLocomotorGoalOrientation(ppinfo.parkingOrientation);
 
@@ -1723,9 +1568,12 @@ protected:
 
 	virtual void xfer( Xfer *xfer ) override
 	{
+		// version
 		XferVersion currentVersion = 1;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
+
+		// set on create. xfer->xferBool(&m_landing);
 		xfer->xferUnsignedInt(&m_reloadTime);
 		xfer->xferUnsignedInt(&m_reloadDoneFrame);
 	}
@@ -1749,48 +1597,20 @@ public:
 		jetAI->friend_setUseSpecialReturnLoco(false);
 
 		m_reloadTime = 0;
-		const char *rtbOldEnv = GGC_LOGIC_ENV("GGC_RA3_RELOAD_1014_RTB_OLD");
-		const Bool rtb1014 = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
-		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT;	++i)
+		for (Int i = 0; i < WEAPONSLOT_COUNT;	++i)
 		{
 			const Weapon* w = jet->getWeaponInWeaponSlot((WeaponSlotType)i);
 			if (w == nullptr)
 				continue;
-			// (rules 4, E274 12-18, RELOAD_1014_RTB: R52TA-16 = R52-09, 713020 / 7ECBA0, E2 + t52a 1006 3460->3610 E3) only
-			// RETURN_TO_BASE weapons count toward 1014's duration, with t0 = (ceil(min*15) + ceil(max*15) + 1) >> 1 and
-			// unsigned integer division (t0 * (clip - rounds)) / clip. =1: all weapons and signed rt, as before
-			if (rtb1014 && w->getReloadType() != RETURN_TO_BASE_TO_RELOAD)
-				continue;
 
-			// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: 713020 reads +0x1C, full while it reloads, R51A-9, E2; t51b + t52a E3:
-			// BIRTH_RELOAD_ALL confirmed final by R52-09) the clip's rounds (Weapon::ra3ReadsClipRounds); =1: as before
-			Int remaining = RA3Weapon::ra3ReadsClipRounds(jet) ? (Int)RA3Weapon::orNone(w).ra3ClipRounds() : (Int)w->getRemainingAmmo();
+			Int remaining = w->getRemainingAmmo();
 			Int clipSize = w->getClipSize();
-			Int rt = 0;
-			if (rtb1014 && RA3WeaponTemplate::of(w->getTemplate()).hasRA3Times())
+			Int rt = w->getClipReloadTime(jet);
+			if (clipSize > 0)
 			{
-				const UnsignedInt a = RA3WeaponTemplate::of(w->getTemplate()).getRA3TimeMin(RA3WeaponTemplate::RA3_TIME_RELOAD);
-				const UnsignedInt b = RA3WeaponTemplate::of(w->getTemplate()).getRA3TimeMax(RA3WeaponTemplate::RA3_TIME_RELOAD);
-				const UnsignedInt t0 = (a + b + 1u) >> 1;
-				if (clipSize > 0)
-				{
-					const UnsignedInt needed = remaining < clipSize ? (UnsignedInt)(clipSize - remaining) : 0u;
-					rt = (Int)((t0 * needed) / (UnsignedInt)clipSize);
-				}
-				else
-				{
-					rt = (Int)t0;
-				}
-			}
-			else
-			{
-				rt = w->getClipReloadTime(jet);
-				if (clipSize > 0)
-				{
-					// bias by amount empty.
-					Int needed = clipSize - remaining;
-					rt = (rt * needed) / clipSize;
-				}
+				// bias by amount empty.
+				Int needed = clipSize - remaining;
+				rt = (rt * needed) / clipSize;
 			}
 			if (rt > m_reloadTime)
 				m_reloadTime = rt;
@@ -1813,26 +1633,19 @@ public:
 #endif
 
 		UnsignedInt now = TheGameLogic->getFrame();
-		// (OpenCNC, rules 4, S-11) the frames frozen since the enter put the end off (ra3FreezeStopsReload)
-		UnsignedInt doneFrame = m_reloadDoneFrame;
-		const char *rtbOldEnv = GGC_LOGIC_ENV("GGC_RA3_RELOAD_1014_RTB_OLD");
-		const Bool rtb1014 = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
 		Bool allDone = true;
-		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT;	++i)
+		for (Int i = 0; i < WEAPONSLOT_COUNT;	++i)
 		{
 			Weapon* w = jet->getWeaponInWeaponSlot((WeaponSlotType)i);
 			if (w == nullptr)
 				continue;
-			if (rtb1014 && w->getReloadType() != RETURN_TO_BASE_TO_RELOAD)
-				continue;
 
-			if (now >= doneFrame)
+			if (now >= m_reloadDoneFrame)
 				w->setClipPercentFull(1.0f, false);
 			else
-				w->setClipPercentFull((Real)(m_reloadTime - (doneFrame - now)) / m_reloadTime, false);
+				w->setClipPercentFull((Real)(m_reloadTime - (m_reloadDoneFrame - now)) / m_reloadTime, false);
 
-			// (E253, BIRTH_RELOAD_ALL) the clip's rounds as above; =1: as before
-			if ((RA3Weapon::ra3ReadsClipRounds(jet) ? (Int)RA3Weapon::orNone(w).ra3ClipRounds() : (Int)w->getRemainingAmmo()) != w->getClipSize())
+			if (w->getRemainingAmmo() != w->getClipSize())
 				allDone = false;
 		}
 
@@ -1975,8 +1788,6 @@ HeliAIStateMachine::HeliAIStateMachine(Object *owner, AsciiString name) : AIStat
 	defineState( RETURN_TO_DEAD_AIRFIELD, newInstance(JetOrHeliReturningToDeadAirfieldState)( this ), CIRCLING_DEAD_AIRFIELD, RETURN_TO_DEAD_AIRFIELD );
 	defineState( CIRCLING_DEAD_AIRFIELD, newInstance(JetOrHeliCirclingDeadAirfieldState)( this ), AI_IDLE, AI_IDLE );
 	defineState( TAXI_FROM_HANGAR, newInstance(JetOrHeliTaxiState)( this, FROM_HANGAR ), AI_IDLE, AI_IDLE );
-	// OpenCNC (Red Alert 3, R6.6)
-	defineState( CC3_LAND_HERE, newInstance(CC3LandHereState)( this ), AI_IDLE, AI_IDLE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2009,7 +1820,6 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 	m_lockonFreq = 0.5;
 	m_lockonAngleSpin = 720;
 	m_returnToBaseIdleTime = 0;
-	m_cc3TransportHelicopter = false;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2038,7 +1848,6 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 		{ "LockonAngleSpin",							INI::parseAngleReal, nullptr, offsetof( JetAIUpdateModuleData, m_lockonAngleSpin ) },
 		{ "LockonBlinky",									INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_lockonBlinky ) },
 		{ "ReturnToBaseIdleTime",					INI::parseDurationUnsignedInt, nullptr, offsetof( JetAIUpdateModuleData, m_returnToBaseIdleTime ) },
-		{ "CC3TransportHelicopter",	INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_cc3TransportHelicopter ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -2051,13 +1860,6 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 //-------------------------------------------------------------------------------------------------
 AIStateMachine* JetAIUpdate::makeStateMachine()
 {
-	// OpenCNC (rules 4, F0): with fsm on, the machine of the object's game table (SageFsm) when it builds one for jets (F10; F0: none);
-	// otherwise as before
-	if (const SageFsm::GameTable *fsm = OpenCNCRules::fsmTable(getObject()))
-	{
-		if (AIStateMachine *machine = SageFsm::makeMachine(fsm, SageFsm::SITE_JET, getObject(), getJetAIUpdateModuleData()->m_stateMachineMode, "JetAIStateMachine"))
-			return machine;
-	}
 	if (getJetAIUpdateModuleData()->m_needsRunway)
 		return newInstance(JetAIStateMachine)( getObject(), "JetAIStateMachine");
 	else
@@ -2079,7 +1881,6 @@ JetAIUpdate::JetAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdat
 
 	m_producerLocation.zero();
 	m_enginesOn = TRUE;
-	m_cc3LandedHere = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2106,7 +1907,7 @@ Bool JetAIUpdate::isIdle() const
 //-------------------------------------------------------------------------------------------------
 Bool JetAIUpdate::isReloading() const
 {
-	StateID stateID = getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() );	// (F10) in Generals' numbers
+	StateID stateID = getStateMachine()->getCurrentStateID();
 	if( stateID == RELOAD_AMMO )
 	{
 		return TRUE;
@@ -2117,7 +1918,7 @@ Bool JetAIUpdate::isReloading() const
 //-------------------------------------------------------------------------------------------------
 Bool JetAIUpdate::isTaxiingToParking() const
 {
-	StateID stateID = getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() );	// (F10) in Generals' numbers
+	StateID stateID = getStateMachine()->getCurrentStateID();
 	switch( stateID )
 	{
 		case TAXI_FROM_HANGAR:
@@ -2186,23 +1987,8 @@ void JetAIUpdate::getProducerLocation()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E148 12-05, the launch-point and garrison package B: JET_ATTACKLOCO; R45B-10, r44_result_B-cont 8-2: Red
-/// Alert 3's JetAIUpdate has AIUpdateInterface's table slot for slot, no attack locomotor, E2) whether an attack leaves the
-/// locomotor set alone (ours took AttackLocomotorType, default NORMAL, every frame of an attack: the Sea-wing's water
-/// locomotor in the air, AIR2-4). GGC_RA3_JET_ATTACKLOCO_OLD=1: as before
-static Bool ra3JetAttackLocoOff()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_JET_ATTACKLOCO_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
-//-------------------------------------------------------------------------------------------------
 UpdateSleepTime JetAIUpdate::update()
 {
-	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 722700 / 7AF220) not its object's AI (the Sea-wing on the water): asleep, its machine as
-	// it is. An object with one AI module: never
-	if (getObject()->getAI() != this && getObject()->getAI() != nullptr)
-		return UPDATE_SLEEP_FOREVER;
 	const JetAIUpdateModuleData* d = getJetAIUpdateModuleData();
 
 	getProducerLocation();
@@ -2216,50 +2002,15 @@ UpdateSleepTime JetAIUpdate::update()
 	// when we have a pending command...
 	UnsignedInt now = TheGameLogic->getFrame();
 
-	// (R10.11) GGC_RA3_PARKLOG=1: a parked one's facing when it changes, and its state
-	{
-		static const Bool parkLog = getenv("GGC_RA3_PARKLOG") != nullptr;
-		if (parkLog && pp && !getFlag(ALLOW_AIR_LOCO))
-		{
-			static std::map<ObjectID, Real> lastOrient;
-			Real &last = lastOrient[jet->getID()];
-			if (fabs(last - jet->getOrientation()) > 0.01f)
-			{
-				fprintf(stderr, "[park] %u %s %u: on the ground, orient %.1f, state %u\n", now, jet->getTemplate()->getName().str(),
-				        (unsigned)jet->getID(), jet->getOrientation() * 180 / PI, (unsigned)getStateMachine()->getCurrentStateID());
-				last = jet->getOrientation();
-			}
-		}
-	}
-
-	// OpenCNC (Red Alert 3, R6.6): a transport helicopter with nothing to do lands where it is while passengers want to
-	// get in or out, and flies again when none do
-	if (d->m_cc3TransportHelicopter && AIUpdateInterface::isIdle() && !getFlag(HAS_PENDING_COMMAND) &&
-	    !getFlag(TAKEOFF_IN_PROGRESS) && !getFlag(LANDING_IN_PROGRESS))
-	{
-		const ContainModuleInterface* contain = jet->getContain();
-		const Bool waiting = contain && contain->hasObjectsWantingToEnterOrExit();
-		if (waiting && getFlag(ALLOW_AIR_LOCO))
-		{
-			setLastCommandSource( CMD_FROM_AI );
-			getStateMachine()->setState( CC3_LAND_HERE );
-		}
-		else if (!waiting && m_cc3LandedHere)
-		{
-			friend_setAllowAirLoco(true);
-			chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-		}
-	}
-
 	// srj sez: not 100% sure on this. calling RELOAD_AMMO "idle" allows us to get healed while reloading,
 	// but might have other side effects we didn't want. if this does prove to cause a bug, be sure
 	// that jets (and ESPECIALLY comanches) are still getting healed at airfields.
-	if (AIUpdateInterface::isIdle() || getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ) == RELOAD_AMMO)	// (F10)
+	if (AIUpdateInterface::isIdle() || getStateMachine()->getCurrentStateID() == RELOAD_AMMO)
 	{
 		if (pp != nullptr)
 		{
 			if (!getFlag(ALLOW_AIR_LOCO) &&
-					!getFlag(HAS_PENDING_COMMAND) && !m_cc3LandedHere &&
+					!getFlag(HAS_PENDING_COMMAND) &&
 						jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD) &&
 						jet->getBodyModule()->getHealth() == jet->getBodyModule()->getMaxHealth())
 			{
@@ -2304,7 +2055,7 @@ UpdateSleepTime JetAIUpdate::update()
 		}
 		else if (getFlag(HAS_PENDING_COMMAND) &&
 			// srj sez: if we are reloading ammo, wait will we are done before processing the pending command.
-			getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ) != RELOAD_AMMO)	// (F10)
+			getStateMachine()->getCurrentStateID() != RELOAD_AMMO)
 		{
 			m_returnToBaseFrame = 0;
 
@@ -2354,7 +2105,7 @@ UpdateSleepTime JetAIUpdate::update()
 	Drawable* draw = jet->getDrawable();
 	if (draw != nullptr)
 	{
-		StateID id = getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() );	// (F10) in Generals' numbers
+		StateID id = getStateMachine()->getCurrentStateID();
 		Bool needToCheckMinHeight = (id >= JETAISTATETYPE_FIRST && id <= JETAISTATETYPE_LAST) ||
 																	!jet->isAboveTerrain() ||
 																	!getFlag(ALLOW_AIR_LOCO);
@@ -2386,8 +2137,7 @@ UpdateSleepTime JetAIUpdate::update()
 
 	if (jet->testStatus(OBJECT_STATUS_IS_ATTACKING))
 	{
-		if (!ra3JetAttackLocoOff())	// (rules 4, E148 12-05, 4B JET_ATTACKLOCO: see ra3JetAttackLocoOff)
-			m_attackLocoExpireFrame = now + d->m_attackLocoPersistTime;
+		m_attackLocoExpireFrame = now + d->m_attackLocoPersistTime;
 		m_attackersMissExpireFrame = now + d->m_attackersMissPersistTime;
 	}
 	else
@@ -2760,7 +2510,6 @@ void JetAIUpdate::doLandingCommand(Object *airfield, CommandSourceType cmdSource
 //----------------------------------------------------------------------------------------
 void JetAIUpdate::notifyVictimIsDead()
 {
-	// OpenCNC (Red Alert 3, R6.6): an aircraft without a runway goes back too when its data says so
 	if (getJetAIUpdateModuleData()->m_needsRunway)
 		m_returnToBaseFrame = TheGameLogic->getFrame();
 }
@@ -2832,28 +2581,13 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 	// note that we always store this, even if nothing will be "pending".
 	m_mostRecentCommand.store(*parms);
 
-	if (getFlag(LANDING_IN_PROGRESS) &&
-	    getJetAIUpdateModuleData()->m_cc3TransportHelicopter &&
-	    getStateMachine()->aiStateTypeOf(getStateMachine()->getCurrentStateID()) == CC3_LAND_HERE &&
-	    parms->m_cmdSource == CMD_FROM_PLAYER &&
-	    parms->m_cmd != AICMD_EVACUATE && parms->m_cmd != AICMD_EXIT && parms->m_cmd != AICMD_IDLE &&
-	    Pathfinder::ra3Rules4Game() &&
-	    !(GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') &&
-	    !(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1'))
-	{
-		getStateMachine()->clear();
-		friend_setLandingInProgress(false);
-		friend_setAllowAirLoco(true);
-		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-	}
-
 	if (getFlag(TAKEOFF_IN_PROGRESS) || getFlag(LANDING_IN_PROGRESS))
 	{
 		// have to wait for takeoff or landing to complete, just store the sucker
 		setFlag(HAS_PENDING_COMMAND, true);
 		return;
 	}
-	else if (parms->m_cmd == AICMD_IDLE && getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ) == RELOAD_AMMO)	// (F10)
+	else if (parms->m_cmd == AICMD_IDLE && getStateMachine()->getCurrentStateID() == RELOAD_AMMO)
 	{
 		// uber-special-case... if we are told to idle, but are reloading ammo, ignore it for now,
 		// since we're already doing "nothing" and responding to this will cease our reload...
@@ -2868,48 +2602,8 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 		getStateMachine()->setState( RETURNING_FOR_LANDING );
 		return;
 	}
-	// OpenCNC (Red Alert 3, R6.6): a transport helicopter told to let its passengers out while flying lands first
-	else if (getJetAIUpdateModuleData()->m_cc3TransportHelicopter && getFlag(ALLOW_AIR_LOCO) &&
-	         (parms->m_cmd == AICMD_EVACUATE || parms->m_cmd == AICMD_EXIT))
+	else if (!getFlag(ALLOW_AIR_LOCO))
 	{
-		m_mostRecentCommand.store(*parms);
-		setFlag(HAS_PENDING_COMMAND, true);
-		getStateMachine()->clear();
-		setLastCommandSource( CMD_FROM_AI );
-		getStateMachine()->setState( CC3_LAND_HERE );
-		return;
-	}
-	// (rules 4, F10; round 24 B A4 / 24.2.4, air24 E1: 787500 stores an order only while the machine is locked or the
-	// unit disabled) an aircraft whose machine is Red Alert 3's (its 54 native) takes a move or an attack on its pad as in
-	// the air: those rows' children begin with 1002, which takes it off; not Generals' take-off first with the order
-	// pending. The orders into Generals' states (guard-retaliate, hunt, ...: no 1002) still take off first
-	else if (!getFlag(ALLOW_AIR_LOCO) && !(m_cc3LandedHere && (parms->m_cmd == AICMD_EVACUATE || parms->m_cmd == AICMD_EXIT)))
-	{
-#if RETAIL_COMPATIBLE_CRC
-		// RA3 (as the tweak below, which retail-compatible builds leave out): a parked aircraft out of ammo keeps an
-		// offensive command till it has reloaded, instead of taking off and coming straight back.
-		if (TheGlobalData->m_ra3Only && isOutOfSpecialReloadAmmo())
-		{
-			switch (parms->m_cmd)
-			{
-				case AICMD_ATTACKMOVE_TO_POSITION:
-				case AICMD_ATTACK_AREA:
-				case AICMD_ATTACK_OBJECT:
-				case AICMD_ATTACK_POSITION:
-				case AICMD_ATTACK_TEAM:
-				case AICMD_FORCE_ATTACK_OBJECT:
-				case AICMD_GUARD_AREA:
-				case AICMD_GUARD_OBJECT:
-				case AICMD_GUARD_POSITION:
-				case AICMD_GUARD_RETALIATE:
-				case AICMD_HUNT:
-					setFlag(HAS_PENDING_COMMAND, true);
-					return;
-				default:
-					break;
-			}
-		}
-#endif
 		switch (parms->m_cmd)
 		{
 			case AICMD_IDLE:
@@ -2986,36 +2680,6 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 void JetAIUpdate::friend_setAllowAirLoco(Bool allowAirLoco)
 {
 	setFlag(ALLOW_AIR_LOCO, allowAirLoco);
-	// (OpenCNC: flying again, from wherever it landed)
-	if (allowAirLoco)
-		m_cc3LandedHere = FALSE;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.6): a transport helicopter down where it was (CC3LandHereState): on its ground locomotor */
-void JetAIUpdate::friend_cc3SetLandedHere()
-{
-	setFlag(ALLOW_AIR_LOCO, false);
-	if (!chooseLocomotorSet(LOCOMOTORSET_TAXIING))
-		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-	m_cc3LandedHere = TRUE;
-	const Bool heliBoardOld = (GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') ||
-		(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1');
-	if (!heliBoardOld && Pathfinder::ra3Rules4Game())
-	{
-		Object *obj = getObject();
-		obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_AIRBORNE_TARGET));
-		RA3WeaponStatuses::setByEngine(obj, "AIRBORNE_TARGET", FALSE);
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.6): a transport helicopter's passengers get out only once it is down */
-AIFreeToExitType JetAIUpdate::getAiFreeToExit(const Object* exiter) const
-{
-	if (getJetAIUpdateModuleData()->m_cc3TransportHelicopter && getFlag(ALLOW_AIR_LOCO))
-		return WAIT_TO_EXIT;
-	return AIUpdateInterface::getAiFreeToExit(exiter);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3078,9 +2742,6 @@ void JetAIUpdate::crc( Xfer *xfer )
 	* 1: Initial version
 	* 2: Save engine on/off state.
 	* 3: TheSuperHackers @bugfix Save landing position.
-	* 4: OpenCNC (Red Alert 3, R6.6): the source it comes back to (Red Alert 3's games only).
-	* 5: OpenCNC (Red Alert 3, R6.6): a transport helicopter landed where it was (Red Alert 3's games only).
-	* 6: OpenCNC (rules 4, F10; round 24 B A1): Red Alert 3's FLYING (Red Alert 3's games only).
 	*/
 // ------------------------------------------------------------------------------------------------
 void JetAIUpdate::xfer( Xfer *xfer )
@@ -3092,8 +2753,6 @@ void JetAIUpdate::xfer( Xfer *xfer )
 #else
 	XferVersion currentVersion = 3;
 #endif
-	if (TheGlobalData->m_ra3Only)
-		currentVersion = 4;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -3148,11 +2807,6 @@ void JetAIUpdate::xfer( Xfer *xfer )
 	if (version >= 3)
 	{
 		xfer->xferCoord3D(&m_landingPosForHelipadStuff);
-	}
-
-	if (version >= 4)
-	{
-		xfer->xferBool(&m_cc3LandedHere);
 	}
 }
 

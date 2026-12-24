@@ -54,7 +54,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Mover.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
@@ -358,7 +358,7 @@ public:
 
 				jetAI->destroyPath();
 				Path *movePath;
-				movePath = newInstance(Path);
+				movePath = Path::create();
 				Coord3D pos = *jet->getPosition();
 				movePath->prependNode( &pos, LAYER_GROUND );
 				movePath->markOptimized();
@@ -565,9 +565,9 @@ public:
 		const Bool heliBoardOld = (GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') ||
 			(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1');
 		const char *twinVehOld = GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_VEHICLE_OLD");
-		const Bool exactDescent = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const Bool exactDescent = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(twinVehOld != nullptr && twinVehOld[0] == '1');
-		if (!heliBoardOld && Pathfinder::ra3Rules4Game())
+		if (!heliBoardOld && RA3Pathfinder::ra3Rules4Game())
 		{
 			const ContainModuleInterface *contain = jet->getContain();
 			const Bool waiting = contain && contain->hasObjectsWantingToEnterOrExit();
@@ -775,7 +775,7 @@ public:
 
 		jetAI->destroyPath();
 		Path *movePath;
-		movePath = newInstance(Path);
+		movePath = Path::create();
 		Coord3D pos = *jet->getPosition();
 		movePath->prependNode( &pos, LAYER_GROUND );
 		movePath->markOptimized();
@@ -1917,7 +1917,7 @@ public:
 
 		m_reloadTime = 0;
 		const char *rtbOldEnv = GGC_LOGIC_ENV("GGC_RA3_RELOAD_1014_RTB_OLD");
-		const Bool rtb1014 = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
+		const Bool rtb1014 = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
 		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT;	++i)
 		{
 			const Weapon* w = jet->getWeaponInWeaponSlot((WeaponSlotType)i);
@@ -1986,7 +1986,7 @@ public:
 		if (ra3FreezeStopsReload(jet))
 			doneFrame += RA3SecondaryDamageTracker::frozenFrames(jet) - m_ra3FrozenAtEnter;
 		const char *rtbOldEnv = GGC_LOGIC_ENV("GGC_RA3_RELOAD_1014_RTB_OLD");
-		const Bool rtb1014 = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
+		const Bool rtb1014 = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
 		Bool allDone = true;
 		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT;	++i)
 		{
@@ -2213,7 +2213,7 @@ Bool RA3JetAIUpdate::ra3PadPosition( Coord3D *pos )
 	if ( jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
 	{
 		const char *recallOld = GGC_LOGIC_ENV( "GGC_RA3_RECALL_PARKABLE_ONLY_OLD" );
-		if ( TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(recallOld != nullptr && recallOld[0] == '1') &&
+		if ( TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(recallOld != nullptr && recallOld[0] == '1') &&
 			m_landingPosForHelipadStuff.x == 0.0f && m_landingPosForHelipadStuff.y == 0.0f && m_landingPosForHelipadStuff.z == 0.0f )
 			*pos = *jet->getPosition();
 		else
@@ -2265,7 +2265,7 @@ Bool RA3JetAIUpdate::ra3TryPad()
 	GGC_RA3_LANDING_QUEUE_OLD=1 (ra3TryPad's STAND-IN) */
 Bool RA3JetAIUpdate::ra3LandingQueueOn()
 {
-	return Pathfinder::ra3Rules4Game() &&
+	return RA3Pathfinder::ra3Rules4Game() &&
 		!( GGC_LOGIC_ENV("GGC_RA3_PAD_KEPT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAD_KEPT_OLD")[0] == '1' ) &&
 		!( GGC_LOGIC_ENV("GGC_RA3_LANDING_QUEUE_OLD") && GGC_LOGIC_ENV("GGC_RA3_LANDING_QUEUE_OLD")[0] == '1' );
 }
@@ -2296,12 +2296,12 @@ void RA3JetAIUpdate::ra3LeaveLandingQueue()
 /// OpenCNC (rules 4, T38-11 / AIR3-3 / AIR3-4; IDA round 32 C R32-22 and round 36 R36-09, E1: 6FAF10, the locomotor's
 /// vertical step; 8006A0 / 8007F0 / 7F3980, UnitAITakeOffState; 81EB30 / 800410 / 7F3980 / 7F3660, UnitAILandState; the
 /// original's t38w (the carrier's drones) and t38k (the Vindicators 1398 / 1401), E3) in a rules-4 game
-/// (Pathfinder::ra3Rules4Game) the step is 6FAF10's (ra3VerticalStep) and every 1002 / 1010 goes to 7F3980's two points,
+/// (RA3Pathfinder::ra3Rules4Game) the step is 6FAF10's (ra3VerticalStep) and every 1002 / 1010 goes to 7F3980's two points,
 /// each reached within its tolerance (RA3AirVerticalState: takeOffStep / returnLandStep). GGC_RA3_VSTEP_6FAF10_OLD=1: as
 /// before (our slow-down; the slide over the pad, then exactly to the end)
 static Bool ra3Vstep6FAF10()
 {
-	return Pathfinder::ra3Rules4Game() &&
+	return RA3Pathfinder::ra3Rules4Game() &&
 		!( GGC_LOGIC_ENV("GGC_RA3_VSTEP_6FAF10_OLD") && GGC_LOGIC_ENV("GGC_RA3_VSTEP_6FAF10_OLD")[0] == '1' );
 }
 
@@ -2417,10 +2417,10 @@ static Bool ra3PadOf( Object *jet, RA3JetAIUpdate *jetAI, Coord3D *pad, Real *fa
 
 /// OpenCNC (rules 4, F-18; IDA round 37 B R37-18 (b), E1) this landing is mode 14's 54 ReturnToSourceAndEnter's 1010
 /// (804220: the carrier's drone going in): the root machine is mode 14's (StrafingRunAIStateMachine) in its 54, in a
-/// rules-4 game (Pathfinder::ra3Rules4Game). GGC_RA3_RETURN_NOBRAKE_OLD=1: never
+/// rules-4 game (RA3Pathfinder::ra3Rules4Game). GGC_RA3_RETURN_NOBRAKE_OLD=1: never
 static Bool ra3Return14( Object *jet )
 {
-	if ( !Pathfinder::ra3Rules4Game() ||
+	if ( !RA3Pathfinder::ra3Rules4Game() ||
 	     ( GGC_LOGIC_ENV("GGC_RA3_RETURN_NOBRAKE_OLD") && GGC_LOGIC_ENV("GGC_RA3_RETURN_NOBRAKE_OLD")[0] == '1' ) )
 		return FALSE;
 	AIUpdateInterface *ai = jet->getAI();
@@ -2980,7 +2980,7 @@ State *RA3JetAIUpdate::ra3MakeT16State( StateMachine *machine, Int jetState )
 Real RA3JetAIUpdate::friend_getParkingOffset() const
 {
 	const RA3JetAIUpdateModuleData *d = getRA3JetAIUpdateModuleData();
-	if (d->m_ra3ParkingOffset != 0.0f && Pathfinder::ra3Rules4Game() &&
+	if (d->m_ra3ParkingOffset != 0.0f && RA3Pathfinder::ra3Rules4Game() &&
 		!(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1'))
 	{
 		return d->m_ra3ParkingOffset;
@@ -3056,7 +3056,7 @@ void RA3JetAIUpdate::ra3TakingOver()
 	getProducerLocation();
 	const Bool airMoverOld = (GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD")[0] == '1') ||
 		(GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1');
-	if (airMoverOld || !Pathfinder::ra3Rules4Game())
+	if (airMoverOld || !RA3Pathfinder::ra3Rules4Game())
 		return;
 	Object *obj = getObject();
 	m_ra3Hover = FALSE;
@@ -3148,7 +3148,7 @@ void RA3JetAIUpdate::onDelete()
 /// from test18-1). GGC_RA3_W_HOVER_OLD=1: not
 static void ra3BornHover( RA3JetAIUpdate *self, Object *jet, const Object *producer )
 {
-	if ( producer == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || RA3SlavedUpdate::of( jet ) == nullptr )
+	if ( producer == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || RA3SlavedUpdate::of( jet ) == nullptr )
 		return;
 	if ( GGC_LOGIC_ENV("GGC_RA3_W_HOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_HOVER_OLD")[0] == '1' )
 		return;
@@ -3272,7 +3272,7 @@ void RA3JetAIUpdate::getProducerLocation()
 static Bool ra3JetAttackLocoOff()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_JET_ATTACKLOCO_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3361,7 +3361,7 @@ UpdateSleepTime RA3JetAIUpdate::update()
 			chooseLocomotorSet(LOCOMOTORSET_NORMAL);
 		}
 	}
-	if (Pathfinder::ra3Rules4Game() && !m_ra3Flying && !m_ra3LandedHere &&
+	if (RA3Pathfinder::ra3Rules4Game() && !m_ra3Flying && !m_ra3LandedHere &&
 	    !getFlag(TAKEOFF_IN_PROGRESS) && !getFlag(LANDING_IN_PROGRESS) &&
 	    getFlag(ALLOW_AIR_LOCO) && jet->isSignificantlyAboveTerrain() &&
 	    !(GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD")[0] == '1') &&
@@ -3854,7 +3854,7 @@ void RA3JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 	    getStateMachine()->aiStateTypeOf(getStateMachine()->getCurrentStateID()) == RA3_LAND_HERE &&
 	    parms->m_cmdSource == CMD_FROM_PLAYER &&
 	    parms->m_cmd != AICMD_EVACUATE && parms->m_cmd != AICMD_EXIT && parms->m_cmd != AICMD_IDLE &&
-	    Pathfinder::ra3Rules4Game() &&
+	    RA3Pathfinder::ra3Rules4Game() &&
 	    !(GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') &&
 	    !(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1'))
 	{
@@ -4020,7 +4020,7 @@ void RA3JetAIUpdate::friend_ra3SetLandedHere()
 	m_ra3LandedHere = TRUE;
 	const Bool heliBoardOld = (GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') ||
 		(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1');
-	if (!heliBoardOld && Pathfinder::ra3Rules4Game())
+	if (!heliBoardOld && RA3Pathfinder::ra3Rules4Game())
 	{
 		ra3SetFlying(FALSE);
 		Object *obj = getObject();

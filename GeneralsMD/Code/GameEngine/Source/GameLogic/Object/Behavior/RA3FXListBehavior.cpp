@@ -26,8 +26,8 @@
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 
@@ -43,8 +43,8 @@ void parseEvent(INI *ini, void *, void *store, const void *)
 	RA3FXListBehaviorModuleData::Event ev;
 	ev.index = INI::scanInt(ini->getNextToken());
 	const char *fxName = ini->getNextToken();
-	if (TheRA3FXListStore != nullptr && fxName != nullptr)
-		ev.fx = TheRA3FXListStore->findFXList(fxName);
+	if (TheSageFXListStore != nullptr && fxName != nullptr)
+		ev.fx = TheSageFXListStore->findFXList(fxName);
 	ev.orientToObject = INI::scanBool(ini->getNextToken());
 	if (const char *minTok = INI::getNextTokenOrNull())
 	{
@@ -96,9 +96,9 @@ void RA3FXListBehavior::onDie( const DamageInfo *damageInfo )
 		if (ev.index != RA3FXListBehaviorModuleData::EVENT_ON_DEATH || ev.fx == nullptr)
 			continue;
 		if (ev.orientToObject)
-			RA3FXList::doFXObj(ev.fx, obj, damageDealer);
+			SageFXList::doFXObj(ev.fx, obj, damageDealer);
 		else
-			RA3FXList::doFXPos(ev.fx, obj->getPosition());
+			SageFXList::doFXPos(ev.fx, obj->getPosition());
 	}
 }
 
@@ -120,9 +120,9 @@ void RA3FXListBehavior::onDamage( DamageInfo *damageInfo )
 		if (ev.maxThreshold > 0.0f && dealt > ev.maxThreshold)
 			continue;
 		if (ev.orientToObject)
-			RA3FXList::doFXObj(ev.fx, obj, damageDealer);
+			SageFXList::doFXObj(ev.fx, obj, damageDealer);
 		else
-			RA3FXList::doFXPos(ev.fx, obj->getPosition());
+			SageFXList::doFXPos(ev.fx, obj->getPosition());
 	}
 }
 
@@ -130,7 +130,7 @@ void RA3FXListBehavior::onDamage( DamageInfo *damageInfo )
 Int RA3FXListBehavior::playCreateFX( const Object *obj )
 {
 	static const Bool s_old = getenv("GGC_RA3_CREATE_FX_OLD") != nullptr && getenv("GGC_RA3_CREATE_FX_OLD")[0] == '1';
-	if (s_old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (s_old || obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return 1;
 	static const NameKeyType key = NAMEKEY("RA3FXListBehavior");
 	Int played = 1;
@@ -145,9 +145,9 @@ Int RA3FXListBehavior::playCreateFX( const Object *obj )
 			if (ev.index != RA3FXListBehaviorModuleData::EVENT_ON_CREATE || ev.fx == nullptr)
 				continue;
 			if (ev.orientToObject)
-				RA3FXList::doFXObj(ev.fx, obj);
+				SageFXList::doFXObj(ev.fx, obj);
 			else
-				RA3FXList::doFXPos(ev.fx, obj->getPosition());
+				SageFXList::doFXPos(ev.fx, obj->getPosition());
 			played = 2;
 		}
 	}

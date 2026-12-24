@@ -52,8 +52,8 @@
 //         Includes
 //-----------------------------------------------------------------------------
 
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/W3DWaypointBuffer.h"
-#include "GameClient/RA3Plan.h"
 
 #include <WW3D2/assetmgr.h>
 #include <WW3D2/texture.h>
@@ -598,13 +598,10 @@ void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 
 	}
 
-	// OpenCNC (R11.3): Red Alert 3's planning mode: each planned unit's line, from it through its steps' places
-	// (GameClient/RA3Plan.h), in light yellow dashes (how the original draws a plan has not been checked). (S3-1) The
-	// orders kept in the logic's chains, planned or queued, whenever there are any
-	if( TheGlobalData->m_ra3Only && ( RA3Plan::planning() || RA3Plan::executing() || RA3Plan::chainMode() ) )
+	// OpenCNC (R11.3): the units' planned orders: each one's line, from it through its steps' places, in light yellow dashes
 	{
 		std::vector<std::vector<Coord3D> > lines;
-		RA3Plan::lines( lines );
+		W3DWorldExtension::get().getPlannedLines( lines );
 		if( !lines.empty() )
 		{
 			LightEnvironmentClass lightEnv;

@@ -104,7 +104,7 @@
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3LogicCommand.h"
 #include "GameLogic/RA3LogicCommandSet.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/RA3LocomotorTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -691,7 +691,7 @@ void GameEngine::init()
 		initSubsystem(TheRA3AttributeModifierStore,"TheRA3AttributeModifierStore", MSGNEW("GameEngineSubsystem") RA3AttributeModifierStore(), nullptr);
 		initSubsystem(TheRA3ExperienceLevelStore,"TheRA3ExperienceLevelStore", MSGNEW("GameEngineSubsystem") RA3ExperienceLevelStore(), nullptr);
 		initSubsystem(TheRA3DOTManager,"TheRA3DOTManager", MSGNEW("GameEngineSubsystem") RA3DOTManager(), nullptr);
-		initSubsystem(TheBuildAssistant,"TheBuildAssistant", MSGNEW("GameEngineSubsystem") BuildAssistant, nullptr);
+		initSubsystem(TheBuildAssistant,"TheBuildAssistant", BuildAssistant::create(), nullptr);
 
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
@@ -730,7 +730,7 @@ void GameEngine::init()
 		initSubsystem(TheRA3SpecialPowerStore,"TheRA3SpecialPowerStore", MSGNEW("GameEngineSubsystem") RA3SpecialPowerStore(), nullptr);
 		initSubsystem(TheRA3LogicCommandStore,"TheRA3LogicCommandStore", MSGNEW("GameEngineSubsystem") RA3LogicCommandStore(), nullptr);
 		initSubsystem(TheRA3LogicCommandSetStore,"TheRA3LogicCommandSetStore", MSGNEW("GameEngineSubsystem") RA3LogicCommandSetStore(), nullptr);
-		initSubsystem(TheRA3FXListStore,"TheRA3FXListStore", MSGNEW("GameEngineSubsystem") RA3FXListStore(), nullptr);
+		initSubsystem(TheSageFXListStore,"TheSageFXListStore", MSGNEW("GameEngineSubsystem") SageFXListStore(), nullptr);
 		initSubsystem(TheRA3ObjectCreationListStore,"TheRA3ObjectCreationListStore", MSGNEW("GameEngineSubsystem") RA3ObjectCreationListStore(), nullptr);
 		initSubsystem(TheRA3LocomotorTemplateStore,"TheRA3LocomotorTemplateStore", MSGNEW("GameEngineSubsystem") RA3LocomotorTemplateStore(), nullptr);
 		initSubsystem(TheRA3GameObjectStore,"TheRA3GameObjectStore", MSGNEW("GameEngineSubsystem") RA3GameObjectStore(), nullptr);
@@ -789,7 +789,7 @@ void GameEngine::init()
 		TheMetaMap->verifyMetaMap();
 
 
-		initSubsystem(TheActionManager,"TheActionManager", MSGNEW("GameEngineSubsystem") ActionManager(), nullptr);
+		initSubsystem(TheActionManager,"TheActionManager", ActionManager::create(), nullptr);
 		//initSubsystem((CComObject<WebBrowser> *)TheWebBrowser,"(CComObject<WebBrowser> *)TheWebBrowser", (CComObject<WebBrowser> *)createWebBrowser(), nullptr);
 		initSubsystem(TheGameStateMap,"TheGameStateMap", MSGNEW("GameEngineSubsystem") GameStateMap, nullptr );
 		initSubsystem(TheGameState,"TheGameState", MSGNEW("GameEngineSubsystem") GameState, nullptr );

@@ -454,7 +454,7 @@ public:
 	void reconstitute(AICommandParms& parms) const;
 	void doXfer(Xfer *xfer);
 	AICommandType getCommandType() const { return m_cmd; }
-	ObjectID ra3ObjectID() const { return m_obj; }	///< OpenCNC (rules 4, E148 12-05, 4B SWITCH_CMD): the command's object
+	ObjectID getCommandObjectID() const { return m_obj; }	///< OpenCNC (rules 4, E148 12-05, 4B SWITCH_CMD): the command's object
 };
 
 /**

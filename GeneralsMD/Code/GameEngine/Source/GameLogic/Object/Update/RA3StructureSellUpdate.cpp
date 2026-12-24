@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"
 
+#include "GameClient/RA3InGameUI.h"
 #include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
@@ -38,10 +39,10 @@
 #include "Common/SageEnums.h"	// (rules 4, E134: KindOf ACTIVATE_AFTER_UNPACK in the current game's table)
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
+#include "GameClient/RA3Eva.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -107,7 +108,7 @@ Bool RA3StructureSellUpdate::begin()
 	m_doneFrame = TheGameLogic->getFrame() + (sellTime > 0 ? sellTime : 1);
 	// (R6.9 (3)) the announcer: sold (its EvaEventArray)
 	if (TheEva)
-		TheEva->playRA3Of(getObject()->getTemplate(), "soldOwner", getObject()->getControllingPlayer());
+		RA3Eva::get()->playRA3Of(getObject()->getTemplate(), "soldOwner", getObject()->getControllingPlayer());
 	const Int bit = d->m_activeCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_activeCondition.str());
 	if (bit >= 0)
 		obj->setModelConditionState((ModelConditionFlagType)bit);
@@ -122,11 +123,11 @@ Bool RA3StructureSellUpdate::begin()
 
 /// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-08): a sale gives back the data's RefundValue when it has one
 /// (ThingTemplate::getRA3RefundValue: the refineries 500 / 300 / 550, the Soviet bunker 250), under rules 4 only
-/// (Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_REFUND_OLD=1: the SellPercentage of its cost, as before. First
+/// (RA3Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_REFUND_OLD=1: the SellPercentage of its cost, as before. First
 /// version: the value as it is (IDA R34-12: whether the original scales it)
 static Bool ra3RefundValueNew()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_REFUND_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -140,7 +141,7 @@ static Bool ra3RefundValueNew()
 /// (the whole of it at the end, as before)
 static Bool ra3RefundHealthOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_REFUND_HEALTH_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -167,7 +168,7 @@ static Bool ra3RefundHealthPay( Object *obj )
 	player->getMoney()->deposit(refund, TRUE, FALSE);
 	// OpenCNC (Soviet Playtest-20 S20b: retail 0x0054E400 -> 0x007524C0 -> 0x0086A630 "+$%d" floating callout on structure sell)
 	if (refund > 0 && TheInGameUI)
-		TheInGameUI->addRA3CashFloatingText(obj, (Int)refund, player);
+		RA3InGameUI::addCashFloatingText(obj, (Int)refund, player);
 	return TRUE;
 }
 
@@ -193,7 +194,7 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 			refund = RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue();
 		player->getMoney()->deposit(refund, TRUE, FALSE);
 		if (refund > 0 && TheInGameUI)
-			TheInGameUI->addRA3CashFloatingText(obj, (Int)refund, player);
+			RA3InGameUI::addCashFloatingText(obj, (Int)refund, player);
 	}
 	if (ProductionUpdateInterface *pui = obj->getProductionUpdateInterface())
 		pui->cancelAndRefundAllProduction();

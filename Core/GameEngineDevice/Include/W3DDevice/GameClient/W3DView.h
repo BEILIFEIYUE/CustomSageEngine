@@ -162,7 +162,6 @@ public:
 
 	virtual void setWidth( Int width ) override;
 	virtual void setHeight( Int height ) override;
-	void applyRA3FieldOfView();	///< OpenCNC (V2): Red Alert 3's field of view (W3DView.cpp)
 	virtual void setOrigin( Int x, Int y) override;			///< Sets location of top-left view corner on display
 
 	virtual void scrollBy( const Coord2D *delta ) override;  ///< Shift the view by the given delta
@@ -251,7 +250,21 @@ public:
 
 	virtual void setGuardBandBias( const Coord2D *gb ) override { m_guardBandBias.x = gb->x; m_guardBandBias.y = gb->y; }
 
-private:
+	static W3DView *create();		///< OpenCNC: the current game's
+
+protected:
+
+	// OpenCNC: what a game changes of the view; Zero Hour's here
+	virtual void applyFieldOfView() { }						///< the view's size has changed
+	virtual Real getDefaultPitch() const;					///< the pitch the camera's height is over the ground at
+	virtual Bool canConstrainCamera() const { return TRUE; }
+	virtual void measureCameraArea(const Region3D &mapRegion) { }	///< with the camera where the constraints are asked
+	virtual void constrainCameraArea(const Region3D &mapRegion, Real offset);	///< m_cameraAreaConstraints
+	virtual void widenViewRegion(const Region3D &mapExtent, Region3D &region) { }	///< getAxisAlignedViewRegion's
+	virtual void drawDrawablesIn(Region3D &region);
+	virtual void renderScene();
+	virtual Drawable *pickOther(const Vector3 &rayStart, const Vector3 &rayEnd, PickType pickType, Real &fraction) { return nullptr; }
+
 
 	CameraClass *m_3DCamera;												///< camera representation for 3D scene
 	CameraClass *m_2DCamera;												///< camera for UI overlayed on top of 3D scene
@@ -300,8 +313,10 @@ private:
 	Bool m_recalcCameraConstraintsAfterScrolling; ///< Recalculates the camera area constraints after the user has moved the camera
 	Bool m_recalcCamera; ///< Recalculates the camera transform in the next render update
 
-	Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize = TERRAIN_SAMPLE_SIZE) const;
+	virtual Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize = TERRAIN_SAMPLE_SIZE) const;
 	Real getCameraOffsetZ() const;
+	virtual Real getTetherEase() const { return 0.5f; }	///< how much of the way a tethered camera goes a frame
+	virtual void onLockedTo(const Coord3D &pos) {}	///< the camera has moved with the object it is locked to
 	Real getDesiredHeight(Real x, Real y) const;
 	Real getDesiredZoom(Real x, Real y) const;
 	Real getMaxHeight(Real x, Real y) const;
@@ -316,7 +331,6 @@ private:
 	void updateCameraAreaConstraints();
 	void calcCameraAreaConstraints(); ///< Recalculates the camera area constraints
 	Real calcCameraAreaOffset(Real maxEdgeZ);
-	Bool calcCameraAreaOnMap(Region3D &out);	///< OpenCNC: Red Alert 3 mode's camera bounds
 	void clipCameraIntoAreaConstraints();
 	Bool isWithinCameraAreaConstraints() const;
 	Bool isWithinCameraHeightConstraints() const;
@@ -331,9 +345,6 @@ private:
 	void zoomCameraOneFrame();							///< Do one frame of a zoom camera movement.
 	void pitchCameraOneFrame();							///< Do one frame of a pitch camera movement.
 	void getAxisAlignedViewRegion(Region3D &axisAlignedRegion);	///< Find 3D Region enclosing all possible drawables.
-	static Bool ra3ViewRegionWanted();	///< OpenCNC (R10.11): Red Alert 3's region (GGC_RA3_VIEWREGION)
-	static void logRA3ViewRegion(const Region3D &zeroHour, const Region3D &region);	///< OpenCNC (R10.11): GGC_RA3_VIEWREGION_LOG
-	Region3D m_ra3InnerRegion;	///< OpenCNC (R10.11): Zero Hour's part of the last region (getAxisAlignedViewRegion)
 	void calcDeltaScroll(Coord2D &screenDelta);
 	bool getDesiredTerrainDrawSize(ICoord2D &dimensions) const;
 	void updateTerrain();

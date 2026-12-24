@@ -44,7 +44,7 @@
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
 #include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
@@ -82,7 +82,7 @@ Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
 /// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
 Bool ra3HdAfterStepOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -92,7 +92,7 @@ Bool ra3HdAfterStepOn()
 /// only under HEIGHT_DIE)
 Bool ra3HdTopOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -102,7 +102,7 @@ Bool ra3HdTopOn()
 /// only under HEIGHT_DIE)
 Bool ra3HdCircleOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -255,7 +255,7 @@ Bool RA3StrafeAreaUpdate::ra3DiveOn()
 {
 	// OpenCNC (rules 4, E212 12-08, the 12-07 order's 9-5: R48B-4 fsq48 4-6, E1)
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_DIVE_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -263,7 +263,7 @@ Bool RA3StrafeAreaUpdate::ra3ChooserOn()
 {
 	// OpenCNC (rules 4, E212 12-08, the 12-07 order's 9-5: R48B-4 fsq48 3, E1)
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_CHOOSER_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -271,7 +271,7 @@ Bool RA3StrafeAreaUpdate::ra3SquadOn()
 {
 	// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 STRAFE_SQUAD: R51-74 = R51TE-1..-3, E3)
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_SQUAD_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -313,7 +313,7 @@ static Bool ra3StrafeFireFrameOn()
 static Bool ra3StrafeDiveFlightOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_DIVE_FLIGHT_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3StrafeAreaUpdate::ra3DiveOn() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && RA3StrafeAreaUpdate::ra3DiveOn() && !(old != nullptr && old[0] == '1');
 }
 
 namespace
@@ -352,7 +352,7 @@ Real ra3TemplateReach(const WeaponTemplate *w, Real dz)
 //-------------------------------------------------------------------------------------------------
 Bool RA3StrafeAreaUpdate::ra3IgnoresIdle(const Object *obj)
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_NOIDLE_OLD");
 	if (old != nullptr && old[0] == '1')
@@ -913,7 +913,7 @@ void RA3StrafeAreaUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 5 : 3);	// (E247 12-13; E259 12-14: 5)
+	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || RA3Pathfinder::ra3Rules4Game()) ? 5 : 3);	// (E247 12-13; E259 12-14: 5)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );

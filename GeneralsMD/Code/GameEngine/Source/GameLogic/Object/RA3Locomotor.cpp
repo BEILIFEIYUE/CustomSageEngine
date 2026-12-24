@@ -32,18 +32,17 @@
 #include "Common/ThingTemplate.h"
 #include "Common/UnitTrace.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/LogicPhysics.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -189,7 +188,7 @@ void calcDirectionToApplyThrust( const Object *obj, const PhysicsBehavior *physi
 Bool ra3LocoNoDraws()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOCO_DRAWS_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3WingsRadiusOn( const RA3Locomotor *loco )
@@ -202,13 +201,13 @@ Bool ra3WingsRadiusOn( const RA3Locomotor *loco )
 Bool ra3KirovKinematicZOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_KIROV_KINEMATIC_Z_OLD");
-	return (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
 }
 
 Bool ra3TakeoffKeepsFacing( Object *obj, const Coord3D &goalPos )
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( obj );
 	if (jet == nullptr || !jet->friend_ra3TakingOff())
@@ -230,7 +229,7 @@ Bool ra3TakeoffKeepsFacing( Object *obj, const Coord3D &goalPos )
 Bool ra3LocoStopSpeedZeroOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Real ra3MatchTargetsSpeed( const Object *obj, Real top )
@@ -344,10 +343,10 @@ void RA3Locomotor::computeDerivedKinematics()
 Real RA3Locomotor::scaleSpeed( Real speed ) const
 {
 #if USE_RETAIL_PHYSICS_FORWARD_SPEED_AVERAGE()
-	if (!PhysicsBehavior::useLegacyForwardSpeed())
-		return speed * m_speedScale;
-#endif
+	return speed * m_speedScale;
+#else
 	return speed;
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -502,7 +501,7 @@ void RA3Locomotor::loadPostProcess()
 //-------------------------------------------------------------------------------------------------
 Bool RA3Locomotor::ra3LocoXsdOn( const Object *obj )
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	if (GGC_LOGIC_ENV("GGC_RA3_LOCO_XSD_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_XSD_OLD")[0] == '1')
 		return FALSE;
@@ -606,8 +605,8 @@ Real RA3Locomotor::ra3WingsTurnRadius( const Object *obj, Real speed ) const
 	if (ra3LocoXsdOn( obj ))
 	{
 		Real sizeScale = 1.0f;
-		if (const RA3AttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj))
-			pool->fold( RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
+		if (const SageAttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj))
+			pool->fold( SageAttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
 		base *= sizeScale;
 	}
 	return base;
@@ -624,8 +623,8 @@ void RA3Locomotor::ra3NewPath( Object *obj, Path *path )
 		if (ra3LocoXsdOn( obj ))
 		{
 			Real sizeScale = 1.0f;
-			if (const RA3AttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj))
-				pool->fold( RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
+			if (const SageAttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj))
+				pool->fold( SageAttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
 			base *= sizeScale;
 		}
 		const Real scale = GameLogicRandomValueReal( m_template->m_ra3MinRandomTurnRadiusScale, m_template->m_ra3MaxRandomTurnRadiusScale );
@@ -683,16 +682,16 @@ Real RA3Locomotor::getRA3TopSpeed( BodyDamageType condition ) const
 		? getActualMaxSpeed()
 		: getActualMaxSpeedDamaged();
 
-	if (RA3AttributeModifierPool::zeroOn())
+	if (SageAttributeModifierPool::zeroOn())
 	{
 		const Real cap = getMaxSpeedOverride();
 		if (speed > cap)
 			speed = cap;
 		if (m_ra3SpeedFrom != INVALID_ID)
-			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of( TheGameLogic->findObjectByID( m_ra3SpeedFrom ) ))
+			if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of( TheGameLogic->findObjectByID( m_ra3SpeedFrom ) ))
 			{
 				Real fold = 1.0f;
-				if (pool->fold( RA3AttributeModifierPool::SPEED, fold ))
+				if (pool->fold( SageAttributeModifierPool::SPEED, fold ))
 					speed = fold * speed;
 			}
 		return speed;
@@ -725,7 +724,7 @@ Real RA3Locomotor::getMinSpeed() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3Locomotor::isRA3Vertical() const
 {
-	return LogicPhysics::wingsGoVerticalOnPad( nullptr ) && m_template->m_appearance == LOCO_WINGS && getFlag( ULTRA_ACCURATE );
+	return m_template->m_appearance == LOCO_WINGS && getFlag( ULTRA_ACCURATE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -944,11 +943,11 @@ void RA3Locomotor::locoUpdate_moveTowardsPosition( Object *obj, const Coord3D &g
 		const Bool subMoveOld = (GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD")[0] == '1') ||
 			(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1');
 		Real waterZ = seaZ;
-		if (!subMoveOld && Pathfinder::ra3Rules4Game() && TheTerrainLogic->isUnderwater( pos.x, pos.y, &waterZ ) && waterZ > seaZ)
+		if (!subMoveOld && RA3Pathfinder::ra3Rules4Game() && TheTerrainLogic->isUnderwater( pos.x, pos.y, &waterZ ) && waterZ > seaZ)
 			seaZ = waterZ;
 		heightAboveSurface = pos.z - (seaZ + (ra3LocoXsdOn( obj ) ? m_ra3SpeedHeightOffset : 0.0f));
 	}
-	else if (m_template->m_ra3StandsOnWater && LogicPhysics::surfaceRelativeOverWater( obj ) && obj->getLayer() == LAYER_GROUND)
+	else if (m_template->m_ra3StandsOnWater && obj->getLayer() == LAYER_GROUND)
 	{
 		const Bool surfaceRelOld = GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD")[0] == '1';
 		Real waterZ, floorZ;
@@ -1044,9 +1043,9 @@ void RA3Locomotor::locoUpdate_moveTowardsPosition( Object *obj, const Coord3D &g
 	}
 	if (getAllowMotiveForceWhileAirborne() || !treatAsAirborne)
 	{
-		if (ra3OverWater744On() && LogicPhysics::showsOverWater( obj ) && m_template->m_appearance != LOCO_HOVER)
+		if (ra3OverWater744On() && m_template->m_appearance != LOCO_HOVER)
 			ra3OverWater744( obj );
-		else if (LogicPhysics::showsOverWater( obj ) && m_template->m_appearance != LOCO_HOVER)
+		else if (m_template->m_appearance != LOCO_HOVER)
 		{
 			const Coord3D *at = obj->getPosition();
 			const Bool underwater = TheTerrainLogic->isUnderwater( at->x, at->y );
@@ -1095,7 +1094,7 @@ void RA3Locomotor::locoUpdate_moveTowardsPosition( Object *obj, const Coord3D &g
 			if (vel < kMinVel)
 				vel = kMinVel;
 			const Bool crawlOld = GGC_LOGIC_ENV("GGC_RA3_BRAKE_CRAWL_OLD") && GGC_LOGIC_ENV("GGC_RA3_BRAKE_CRAWL_OLD")[0] == '1';
-			if (LogicPhysics::brakesWithoutCrawl( obj ) && !crawlOld && !RA3Mover::handles( obj, this ) &&
+			if (!crawlOld && !RA3Mover::handles( obj, this ) &&
 			    getBraking() >= maxSpeed && vel < maxSpeed)
 				vel = maxSpeed;
 			if (vel > dist)
@@ -1114,7 +1113,7 @@ void RA3Locomotor::locoUpdate_moveTowardsPosition( Object *obj, const Coord3D &g
 Bool RA3Locomotor::ra3NoPhysicsMoveOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOPHYS_LOCO_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1194,11 +1193,11 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 			const Bool subMoveOld = (GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD")[0] == '1') ||
 				(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1');
 			Real waterZ = seaZ;
-			if (!subMoveOld && Pathfinder::ra3Rules4Game() && TheTerrainLogic->isUnderwater( pos.x, pos.y, &waterZ ) && waterZ > seaZ)
+			if (!subMoveOld && RA3Pathfinder::ra3Rules4Game() && TheTerrainLogic->isUnderwater( pos.x, pos.y, &waterZ ) && waterZ > seaZ)
 				seaZ = waterZ;
 			heightAboveSurface = pos.z - (seaZ + (ra3LocoXsdOn( obj ) ? m_ra3SpeedHeightOffset : 0.0f));
 		}
-		else if (m_template->m_ra3StandsOnWater && LogicPhysics::surfaceRelativeOverWater( obj ) && obj->getLayer() == LAYER_GROUND)
+		else if (m_template->m_ra3StandsOnWater && obj->getLayer() == LAYER_GROUND)
 		{
 			RA3Mover::countShared( RA3Mover::SHARED_SURFACE_REL );
 			const Bool surfaceRelOld = GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD")[0] == '1';
@@ -1254,8 +1253,8 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 		if (ra3LocoXsdOn( obj ))
 		{
 			Real sizeScale = 1.0f;
-			if (const RA3AttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj))
-				pool->fold( RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
+			if (const SageAttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj))
+				pool->fold( SageAttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
 			p.turnSizeScale = sizeScale;
 			p.ignoreLowSpeedAngleMultiplier = m_template->m_ra3IgnoreLowSpeedAngleMultiplier != FALSE;
 			p.brakeBeforeReorienting = m_template->m_ra3BrakeBeforeReorienting != FALSE;
@@ -1296,12 +1295,12 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 			}
 		}
 
-		if (ra3OverWater744On() && LogicPhysics::showsOverWater( obj ))
+		if (ra3OverWater744On())
 		{
 			RA3Mover::countShared( RA3Mover::SHARED_OVER_WATER );
 			ra3OverWater744( obj );
 		}
-		else if (LogicPhysics::showsOverWater( obj ) && m_template->m_appearance != LOCO_HOVER)
+		else if (m_template->m_appearance != LOCO_HOVER)
 		{
 			RA3Mover::countShared( RA3Mover::SHARED_OVER_WATER );
 			const Coord3D *at = obj->getPosition();
@@ -1952,7 +1951,7 @@ void RA3Locomotor::moveTowardsPositionThrust( Object *obj, PhysicsBehavior *phys
 //-------------------------------------------------------------------------------------------------
 Bool RA3Locomotor::getSeaLevelZ( Real x, Real y, Real *z ) const
 {
-	if (!LogicPhysics::seaLevelLocomotors( nullptr ) || m_template->m_behaviorZ != Z_SEA_LEVEL)
+	if (m_template->m_behaviorZ != Z_SEA_LEVEL)
 		return FALSE;
 	Real waterZ, terrainZ;
 	if (!TheTerrainLogic->isUnderwater( x, y, &waterZ, &terrainZ ))
@@ -1966,13 +1965,13 @@ Bool RA3Locomotor::getSeaLevelZ( Real x, Real y, Real *z ) const
 Bool RA3Locomotor::ra3LocoDeadOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOCODEAD_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Real RA3Locomotor::ra3Easing( Real pct ) const
 {
-	if (pct <= 0.0f || m_template->m_ra3EasingRaw < 0.0f || !Pathfinder::ra3Rules4Game())
+	if (pct <= 0.0f || m_template->m_ra3EasingRaw < 0.0f || !RA3Pathfinder::ra3Rules4Game())
 		return pct;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAWPCT_EASING_OLD");
 	return (old != nullptr && old[0] == '1') ? pct : m_template->m_ra3EasingRaw;
@@ -1989,15 +1988,35 @@ Bool RA3Locomotor::ra3SubmergeOld()
 Bool RA3Locomotor::ra3ResubmergeHoldOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_RESUBMERGE_HOLD_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; claude_docs/r47_result_C.md 4, r48_result_C.md 1: 744630 / 6FAF10, E1 + E2;
+/// t33c E, E3) GGC_RA3_SEA_Z744_OLD=1: a SEA_LEVEL_SMOOTH_Z locomotor goes up and down on the sea at SeaLevelZSpeed's even pace, and its
+/// physics lets it fall to the sea's level below it, as before; unset (a Red Alert 3 game of rules 4): 744630's step
+/// (ra3SeaStepOn / ra3SeaStep) and the floor where it is (RA3PhysicsBehavior::floorHeight)
+static Bool seaZ744Old()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SEA_Z744_OLD");
+	return v != nullptr && v[0] == '1';
+}
+/// OpenCNC (rules 4, E210 12-08, the coordinator's sub-switch of SEA_Z744) GGC_RA3_SEA_Z744_AKULA_OLD=1: the sea-level locomotors without
+/// EasingTakeOffAndLanding (the Akula's and the Yari's sets: NORMAL / LeavingFactory TakeOffAndLandingSpeed 0 -> 6FAF10's what is left /
+/// 30 a frame, ATTACKING 1.5 halved within 1; E1 + E2 only, no recording) step as before (at once / SeaLevelZSpeed, the HEAD's floor);
+/// the Sea-Wing's (with it; t33c E, E3) still 744630's. Asked only under SEA_Z744 (ra3SeaStepOn)
+static Bool seaZ744AkulaOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SEA_Z744_AKULA_OLD");
+	return v != nullptr && v[0] == '1';
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3Locomotor::ra3SeaStepOn() const
 {
-	if (!m_template->m_ra3SmoothZ || m_template->m_ra3SeaStepTime < 0.0f || !Pathfinder::ra3Rules4Game() || LogicPhysics::seaZ744Old())
+	if (!m_template->m_ra3SmoothZ || m_template->m_ra3SeaStepTime < 0.0f || !RA3Pathfinder::ra3Rules4Game() || seaZ744Old())
 		return FALSE;
-	return !(m_template->m_ra3SeaStepEasing < 0.0f && LogicPhysics::seaZ744AkulaOld());
+	return !(m_template->m_ra3SeaStepEasing < 0.0f && seaZ744AkulaOld());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2121,7 +2140,7 @@ Real RA3Locomotor::calcLiftToUseAtPt( Object *obj, PhysicsBehavior *physics, Rea
 	}
 
 	const Bool liftOld = GGC_LOGIC_ENV("GGC_RA3_LIFT_OLD") && GGC_LOGIC_ENV("GGC_RA3_LIFT_OLD")[0] == '1';
-	if (LogicPhysics::liftReachesHeightNextFrame( obj ) && !liftOld)
+	if (!liftOld)
 	{
 		const Bool ultra = getFlag( ULTRA_ACCURATE );
 		const Real deltaZ = preferredHeight - curZ;
@@ -2245,12 +2264,12 @@ Bool RA3Locomotor::handleRA3TakeOffAndLanding( Object *obj, PhysicsBehavior *phy
 
 	const Bool easingOld = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_EASING_OLD") && GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_EASING_OLD")[0] == '1';
 	const char *slowEnv = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD");
-	const Bool slowDownNew = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(slowEnv != nullptr && slowEnv[0] == '1');
+	const Bool slowDownNew = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(slowEnv != nullptr && slowEnv[0] == '1');
 	const Bool droneZ = (RA3Mover::droneHoverMoverOn( obj, this ) || (ra3KirovKinematicZOn() && RA3Mover::hoverFlyOn( obj, this ))) &&
 	                    m_template->m_ra3TakeOffAndLandingSpeed > 0.0f;
 	const Real tolSpeed = droneZ ? m_template->m_ra3TakeOffAndLandingSpeed : m_template->m_takeOffAndLandingSpeed;
 	if (!easingOld && (m_template->m_takeOffAndLandingEasing > 0.0f || (slowDownNew && tolSpeed > 0.0f)) &&
-		Pathfinder::ra3Rules4Game())
+		RA3Pathfinder::ra3Rules4Game())
 	{
 		const Real left = fabs( d );
 		Real v = tolSpeed;
@@ -2312,7 +2331,7 @@ void RA3Locomotor::ra3WaterCrossing( const Object *obj )
 	{
 		Coord3D at = *pos;
 		at.z = waterZ;
-		RA3FXList::doFXPos( m_template->m_ra3WaterTransitionFX, &at );
+		SageFXList::doFXPos( m_template->m_ra3WaterTransitionFX, &at );
 	}
 	m_ra3WaterSide = side;
 }
@@ -2322,10 +2341,10 @@ Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const
 {
 	Bool requiresConstantCalling = TRUE;
 
-	if (m_template->m_ra3WaterTransitionFX && LogicPhysics::waterCrossingFX( obj ))
+	if (m_template->m_ra3WaterTransitionFX)
 		ra3WaterCrossing( obj );
 
-	if (((m_template->m_takeOffAndLandingSpeed > 0.0f && LogicPhysics::ownTakeOffAndLanding( obj )) ||
+	if ((m_template->m_takeOffAndLandingSpeed > 0.0f ||
 		 ((RA3Mover::droneHoverMoverOn( obj, this ) || (ra3KirovKinematicZOn() && RA3Mover::hoverFlyOn( obj, this ))) &&
 		  m_template->m_ra3TakeOffAndLandingSpeed > 0.0f)) &&
 		(m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT || m_template->m_behaviorZ == Z_NO_Z_MOTIVE_FORCE) &&
@@ -3082,7 +3101,7 @@ void RA3Locomotor::maintainCurrentPositionOther( Object * /*obj*/, PhysicsBehavi
 Bool RA3Locomotor::ra3OverWater744On()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_OVER_WATER_744_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------

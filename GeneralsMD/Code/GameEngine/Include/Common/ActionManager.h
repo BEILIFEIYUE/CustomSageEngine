@@ -55,6 +55,7 @@ enum CanEnterType CPP_11(: Int)
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+class ContainModuleInterface;
 class ActionManager : public SubsystemInterface
 {
 
@@ -62,6 +63,7 @@ public:
 
 	ActionManager();
 	virtual ~ActionManager() override;
+	static ActionManager *create();		///< OpenCNC: the current game's
 
 	virtual void init() override { };							///< subsystem interface
 	virtual void reset() override { };							///< subsystem interface
@@ -102,7 +104,17 @@ public:
 	//Player to unit check
 	Bool canPlayerGarrison( const Player *player, const Object *target, CommandSourceType commandSource );
 
+	// OpenCNC: what a game changes of these rules; Zero Hour's here
+	virtual ObjectShroudStatus getShroudOutOfReach() const { return OBJECTSHROUD_FOGGED; }	///< as shrouded as this a human player's target is out of reach
+
 protected:
+
+	/// TRUE: dest is a place for supplies that is neither a supply warehouse nor a supply center; allows: obj may transfer there
+	virtual Bool isOtherSupplyDock( const Object *obj, const Object *dest, Int boxes, Bool &allows ) const { return FALSE; }
+	virtual Bool subduedShutsDoors() const { return TRUE; }
+	virtual Bool judgesParking( const Object *aircraft, const Object *airfield, Bool &parks ) const { return FALSE; }	///< TRUE: parks says it
+	virtual Bool alwaysMayEnter( const ContainModuleInterface *contain, const Object *obj ) const { return FALSE; }
+	virtual Bool entersFactionStructures( const ContainModuleInterface *contain ) const { return FALSE; }
 
 };
 

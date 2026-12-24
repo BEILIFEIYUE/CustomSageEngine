@@ -1,0 +1,26 @@
+# dot_ticks: Irradiate Target's damage over time (RA3DOTManager) by the original's rules: 7AD9F0 (the hit itself at the impact, then
+# the record: again from an interval on), 4F7320 / 4D4EC0 (one record for each victim), 4E91F0 (every frame, till dead),
+# 764E20 (any healing ends it: RemoveIfHealed). 10 a frame (0.1 s = 1 frame at 15); Peacekeepers, 150.
+#  w1: hit once: 11 hits by 30, then dead; w2: hit again at 22: only that hit more, not 20 a frame; w3: healed at 25: no more after it.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit. GGC_RA3_DAMAGE=1: each hit in the log.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+5: spawn tt enemy SovietHeavyAntiVehicleInfantry near start -420 300 facing 0
+5: spawn w1 me AlliedAntiInfantryInfantry near start 300 300 facing 180
+5: spawn w2 me AlliedAntiInfantryInfantry near start 400 300 facing 180
+5: spawn w3 me AlliedAntiInfantryInfantry near start 500 300 facing 180
+8: everyone stance HOLD_FIRE
+8: all stop
+20: tt fire RA3_PlayerPowerIrradiateTargetWeapon w1
+20: tt fire RA3_PlayerPowerIrradiateTargetWeapon w2
+20: tt fire RA3_PlayerPowerIrradiateTargetWeapon w3
+22: tt fire RA3_PlayerPowerIrradiateTargetWeapon w2
+25: w3 heal
+30: expect w1 health = 40
+30: expect w2 health = 30
+30: expect w3 health = 150
+45: expect w1 dead
+45: expect w2 dead
+45: expect w3 health = 150
+50: quit

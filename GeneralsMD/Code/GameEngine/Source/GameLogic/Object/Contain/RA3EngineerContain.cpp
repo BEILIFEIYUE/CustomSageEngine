@@ -25,9 +25,9 @@
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameClient/Eva.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3Eva.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -65,8 +65,8 @@ void RA3EngineerContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 	RA3OpenContainModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "FXForCapture", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForCapture) },
-		{ "FXForRepair", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForRepair) },
+		{ "FXForCapture", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForCapture) },
+		{ "FXForRepair", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForRepair) },
 		{ "EvaForCapture", INI::parseAsciiString, nullptr, offsetof(RA3EngineerContainModuleData, m_evaForCapture) },
 		{ "EvaForRepair", INI::parseAsciiString, nullptr, offsetof(RA3EngineerContainModuleData, m_evaForRepair) },
 		{ "CaptureStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3EngineerContainModuleData, m_captureStatus) },
@@ -91,7 +91,7 @@ Bool RA3EngineerContain::isFriendly( const Object *engineer ) const
 
 Bool RA3EngineerContain::ra3EngineerContainExactOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -136,9 +136,9 @@ UpdateSleepTime RA3EngineerContain::update()
 			if (bridge->needsRepair())
 			{
 				bridge->repair();
-				RA3FXList::doFXObj(d->m_fxForRepair, us);
+				SageFXList::doFXObj(d->m_fxForRepair, us);
 				if (TheEva && TheGlobalData->m_ra3Only && engineer->getControllingPlayer() == rts::getObservedOrLocalPlayer())
-					TheEva->playRA3(d->m_evaForRepair);
+					RA3Eva::get()->playRA3(d->m_evaForRepair);
 				removeFromContain(engineer);
 				TheGameLogic->destroyObject(engineer);
 			}
@@ -159,15 +159,15 @@ UpdateSleepTime RA3EngineerContain::update()
 					heal.in.m_amount = body->getMaxHealth();
 					body->attemptHealing(&heal);
 				}
-				RA3FXList::doFXObj(d->m_fxForRepair, us);
+				SageFXList::doFXObj(d->m_fxForRepair, us);
 				if (TheEva && TheGlobalData->m_ra3Only && engineer->getControllingPlayer() == rts::getObservedOrLocalPlayer())
-					TheEva->playRA3(d->m_evaForRepair);
+					RA3Eva::get()->playRA3(d->m_evaForRepair);
 			}
 			else if (Player *p = engineer->getControllingPlayer())
 			{
 				Player *was = us->getControllingPlayer();
 				us->defect(p->getDefaultTeam(), 0);
-				RA3FXList::doFXObj(d->m_fxForCapture, us);
+				SageFXList::doFXObj(d->m_fxForCapture, us);
 				if (RA3WeaponStatuses::engineStatuses())
 					for (const AsciiString &st : d->m_captureStatus)
 						RA3WeaponStatuses::set(us, st.str(), TRUE);
@@ -177,12 +177,12 @@ UpdateSleepTime RA3EngineerContain::update()
 					if (local == p)
 					{
 						if (RA3GameObjectTemplate::of(us->getTemplate()).hasEva("defectingTowards"))
-							TheEva->playRA3Of(us->getTemplate(), "defectingTowards", nullptr);
+							RA3Eva::get()->playRA3Of(us->getTemplate(), "defectingTowards", nullptr);
 						else
-							TheEva->playRA3(d->m_evaForCapture);
+							RA3Eva::get()->playRA3(d->m_evaForCapture);
 					}
 					else if (local == was)
-						TheEva->playRA3Of(us->getTemplate(), "defectingAway", nullptr);
+						RA3Eva::get()->playRA3Of(us->getTemplate(), "defectingAway", nullptr);
 				}
 			}
 		}

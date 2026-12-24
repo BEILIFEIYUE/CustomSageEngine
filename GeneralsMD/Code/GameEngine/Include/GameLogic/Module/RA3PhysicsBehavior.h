@@ -24,7 +24,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/RA3Ballistic.h"
 
-class RA3FXList;
+class SageFXList;
 class Object;
 class WeaponTemplate;
 
@@ -40,8 +40,8 @@ public:
 	Bool m_ra3AllowBouncing;                ///< AllowBouncing (RA3 ballistic curve bounce)
 	Int m_bounceCount;                      ///< BounceCount (default 2)
 	Real m_bounceDistance;                  ///< BounceDistance (default 5.0)
-	const RA3FXList *m_groundHitFX;            ///< GroundHitFX
-	const RA3FXList *m_groundBounceFX;         ///< GroundBounceFX
+	const SageFXList *m_groundHitFX;            ///< GroundHitFX
+	const SageFXList *m_groundBounceFX;         ///< GroundBounceFX
 	UnsignedInt m_shockStunnedTimeLow;      ///< ShockStunnedTimeLow
 	UnsignedInt m_shockStunnedTimeHigh;     ///< ShockStunnedTimeHigh
 	UnsignedInt m_shockStandingTime;        ///< ShockStandingTime
@@ -71,9 +71,17 @@ public:
 	virtual void applyMotiveForce( const Coord3D *force ) override;
 	virtual void resetDynamicPhysics() override;
 	virtual Real getGravity() const override;
+	/// the velocity's projection on the facing (Generals' measure understates it on the diagonals: R5.13)
+	virtual Bool hasLegacyForwardSpeed() const override { return FALSE; }
 
 	// Red Alert 3 ballistic flight (P2, 1.12 PhysicsBehavior) & FlingObject / FALL_TO_GROUND descent
 	static Bool ra3Ballistic(const Object *obj);
+	/// where this object's physics may stand at (x, y) this frame: its layer's height (with a carrier deck's offset) and, in
+	/// the SAGE games, the sea, a floating building's water or its airfield pad. oldZ: its height before this frame's move
+	/// (a submarine coming up keeps its floor where it is, below the sea's, rising at its locomotor's pace)
+	/// (rules 4, E210 12-08, SEA_Z744: Locomotor::ra3SeaStepOn) and a sea-level locomotor stepping as the original's 744630 keeps its floor
+	/// where it is above the sea's level too: the step changes z directly, without a velocity (no fall to the sea's level below)
+	static Real floorHeight(Object *obj, Real x, Real y, Real oldZ);
 	Bool ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher = nullptr, const WeaponTemplate *landWeapon = nullptr);
 	Coord3D ra3LaunchWithVelocity(const Coord3D &v, Object *launcher, const WeaponTemplate *landWeapon, Bool randomYaw);
 	void ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames = 0, Bool straightOnly = FALSE);

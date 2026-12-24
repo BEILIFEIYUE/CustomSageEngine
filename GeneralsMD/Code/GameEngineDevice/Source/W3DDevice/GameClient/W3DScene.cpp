@@ -47,6 +47,7 @@
 #include "GameClient/ParticleSys.h"
 #include "GameClient/Color.h"
 #include "GameClient/View.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/W3DScene.h"
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
@@ -66,10 +67,6 @@
 #include "WW3D2/colorspace.h"
 
 #include "WW3D2/shdlib.h"
-#include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
-#include "W3DDevice/GameClient/Module/RA3LaserDraw.h"
-#include "W3DDevice/GameClient/Module/RA3TracerDraw.h"
-#include "W3DDevice/GameClient/RA3/RA3Particles.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // DEFINITIONS ////////////////////////////////////////////////////////////////
@@ -871,11 +868,7 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	// (gth) CNC3 Flush the shader meshes
 	SHD_FLUSH;
 
-	// Red Alert 3 models (not W3D render objects): their opaque parts with the rest of the opaque scene
-	{
-		PerfStats::PartScope perf(PerfStats::PART_MODELS);	// (R7.8 (4) -perfReport)
-		RA3ModelDraw::renderPass(&rinfo.Camera, RA3ModelDraw::RENDER_OPAQUE);
-	}
+	W3DWorldExtension::get().drawOpaque(rinfo.Camera);	// OpenCNC: what is no W3D render object
 
 	// Draw the trees last so they alpha blend onto everything correctly.
 	DoTrees(rinfo);
@@ -892,27 +885,7 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	{
 		//USE_PERF_TIMER(translucentRender)
 
-		// (R10.12) Red Alert 3's placement grid on the ground and the sea, under the building being placed
-		// (R10.15) and the radius cursor of a power being aimed, under the mouse
-		if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
-		{
-			RA3ModelDraw::renderPlacementGrid(&rinfo.Camera);
-			RA3ModelDraw::renderRadiusCursor(&rinfo.Camera);
-		}
-		// Red Alert 3 models' blended parts, before the sorted translucent polygons drawn over them
-		{
-			PerfStats::PartScope perf(PerfStats::PART_BLENDED);
-			RA3ModelDraw::renderPass(&rinfo.Camera, RA3ModelDraw::RENDER_BLENDED);
-		}
-		// and Red Alert 3's particles (GPU particles: client only)
-		if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
-		{
-			PerfStats::PartScope perf(PerfStats::PART_PARTICLES);	// (with the beams and tracers)
-			RA3Particles::render(&rinfo.Camera);
-			// and their beams and tracers (R5.3)
-			RA3LaserDraw::renderAll(&rinfo.Camera);
-			RA3TracerDraw::renderAll(&rinfo.Camera);
-		}
+		W3DWorldExtension::get().drawBlended(rinfo.Camera, m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE);	// OpenCNC
 
 		//don't draw transparent in this mode because they interfere with destination alpha
 		if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)

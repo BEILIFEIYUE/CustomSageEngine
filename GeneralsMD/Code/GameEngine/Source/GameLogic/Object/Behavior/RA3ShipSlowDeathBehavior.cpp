@@ -25,7 +25,7 @@
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3ShipSlowDeathBehavior.h"
@@ -41,7 +41,7 @@ namespace
 Bool ra3WreckDetonateOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_WRECK_DETONATE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3WreckLog()
@@ -110,7 +110,7 @@ RA3ShipSlowDeathBehavior::~RA3ShipSlowDeathBehavior()
 Bool RA3ShipSlowDeathBehavior::ra3ShipOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIP_SLOWDEATH_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------

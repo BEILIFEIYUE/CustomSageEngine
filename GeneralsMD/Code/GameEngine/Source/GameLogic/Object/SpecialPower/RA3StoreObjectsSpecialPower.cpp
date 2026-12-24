@@ -29,8 +29,8 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3Horde.h"
@@ -56,7 +56,7 @@ void parseStoreFilter(INI *ini, void *, void *store, const void *)
 
 Bool ra3StoreChronoSwitch(const char *v)
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 } // namespace
 
@@ -71,7 +71,7 @@ void RA3StoreObjectsSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &
 		{ "Filter", parseStoreFilter, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_filter) },
 		{ "OCL", RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_ocl) },
 		{ "RA3TargetMarker", INI::parseAsciiString, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_targetMarker) },
-		{ "RA3InitiateFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_initiateFX) },
+		{ "RA3InitiateFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_initiateFX) },
 		{ "RiftDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_riftDelay) },
 		{ "RiftDuration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_riftDuration) },
 		{ "RA3TeleportOCL", INI::parseAsciiString, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_legacyRiftBeaconOCL) },
@@ -156,7 +156,7 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedI
 	const Bool stage1CancelFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
 	const Bool chronoSwapFxFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
 	if (chronoSwapFxFix && d->m_initiateFX)
-		RA3FXList::doFXPos(d->m_initiateFX, obj->getPosition());
+		SageFXList::doFXPos(d->m_initiateFX, obj->getPosition());
 	if (ra3NewWay())
 	{
 		ra3AtObject(obj);
@@ -180,7 +180,7 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, 
 	const Bool stage1CancelFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
 	const Bool chronoSwapFxFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
 	if (chronoSwapFxFix && d->m_initiateFX)
-		RA3FXList::doFXPos(d->m_initiateFX, loc);
+		SageFXList::doFXPos(d->m_initiateFX, loc);
 	if (ra3NewWay())
 	{
 		const RA3TeleportStoredObjectsUpdate *upd = linkedTeleportUpdate();
@@ -369,7 +369,7 @@ void RA3StoreObjectsSpecialPower::ra3AtLocation(const Coord3D &loc)
 	if (!rift)
 	{
 		const char *chronoSnapOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_OCL_SNAP_OLD");
-		const Bool keepSphere = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(chronoSnapOld != nullptr && chronoSnapOld[0] == '1');
+		const Bool keepSphere = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(chronoSnapOld != nullptr && chronoSnapOld[0] == '1');
 		if (!keepSphere)
 		{
 			m_ra3Fx = INVALID_ID;

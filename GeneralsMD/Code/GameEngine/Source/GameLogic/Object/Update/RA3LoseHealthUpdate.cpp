@@ -31,7 +31,7 @@
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"	// (rules 4, E153 12-05, package 9 Kirov: BHR-5)
 #include "Common/Player.h"
-#include "GameLogic/AIPathfind.h"	// (rules 4, E153 12-05) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"	// (rules 4, E153 12-05) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/BodyModule.h"	// (rules 4, E153 12-05) HealthTrigger's ratio
 
 namespace
@@ -99,7 +99,7 @@ UpdateSleepTime RA3LoseHealthUpdate::update()
 Bool RA3LoseHealthUpdate::ra3TickOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOSEHEALTH_TICK_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -34,7 +34,7 @@
 #include "GameLogic/Object.h"
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E178 12-06) the shields and black hole armors package
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
@@ -99,7 +99,7 @@ Bool ra3SegmentSphere(const Coord3D &c, Real r, const Coord3D &p0, const Coord3D
 /// OpenCNC (rules 4, E235 12-12, the third cycle's P2 SHIELD_IMMOBILE: R50-52 / R50C-6) rules 4 and GGC_RA3_SHIELD_IMMOBILE_OLD not 1
 Bool ra3ShieldImmobileOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_IMMOBILE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -216,7 +216,7 @@ Bool RA3ShieldSphereUpdate::activeShieldRatioOf(const Object *obj, Real &outRati
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SHIELD_BAR_OLD");
 	if (!obj || obj->isEffectivelyDead() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
-	    !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1'))
+	    !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1'))
 		return FALSE;
 	const RA3ShieldSphereUpdate *s = findActiveShieldOn(const_cast<Object *>(obj));
 	if (!s || !s->isActive())
@@ -500,7 +500,7 @@ Bool RA3ShieldSphereUpdate::ra3SweepHit(const Object *projectile, const Coord3D 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3SweepOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_SWEEP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -508,7 +508,7 @@ Bool RA3ShieldSphereUpdate::ra3SweepOn()
 
 Bool RA3ShieldSphereUpdate::ra3AbsorbOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_ABSORB_OLD");
 	return !(old != nullptr && old[0] == '1');

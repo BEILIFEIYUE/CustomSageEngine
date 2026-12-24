@@ -22,7 +22,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -59,7 +59,7 @@ namespace
 Bool ra3ContestGarrisonEnabled()
 {
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_CONTEST_GARRISON_OLD" );
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old && old[0] == '1' );
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old && old[0] == '1' );
 }
 
 Bool ra3ContestHasStatusName( const Object *obj, const AsciiString &st )

@@ -23,7 +23,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"	// (rules 4, E47: initialStance)
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
@@ -77,7 +77,7 @@ Int RA3StancesBehavior::initialStance() const
 {
 	const std::vector<AsciiString> &list = getRA3StancesBehaviorModuleData()->m_stances;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRUCT_STANCE_OLD");
-	if (Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && !list.empty())
+	if (RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && !list.empty())
 	{
 		const Int first = RA3AIUpdateInterface::ra3StanceByName(list.front().str());
 		return allows(RA3AIUpdateInterface::RA3_STANCE_GUARD) || first < 0 ? (Int)RA3AIUpdateInterface::RA3_STANCE_GUARD : first;
@@ -122,7 +122,7 @@ Int RA3StancesBehavior::currentStance() const
 Bool RA3StancesBehavior::ra3PlacedFrame(const Object *obj)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRUCT_STANCE_OLD");
-	return obj != nullptr && obj->isKindOf(KINDOF_STRUCTURE) && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return obj != nullptr && obj->isKindOf(KINDOF_STRUCTURE) && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 UpdateSleepTime RA3StancesBehavior::update()

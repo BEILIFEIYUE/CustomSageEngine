@@ -26,6 +26,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
 #include "Common/Team.h"
@@ -37,7 +38,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
@@ -45,7 +46,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include <algorithm>
@@ -67,7 +68,7 @@ void RA3EnergyDisablingBehavior::applyDisable(Player *p, Bool disable)
 	if (!p || !p->getEnergy())
 		return;
 	const char *infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD");
-	const Bool ra3Inf = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
+	const Bool ra3Inf = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
 	const UnsignedInt myId = getObject() ? (UnsignedInt)getObject()->getID() : 0u;
 	if (ra3Inf)
 	{
@@ -76,12 +77,12 @@ void RA3EnergyDisablingBehavior::applyDisable(Player *p, Bool disable)
 			if (m_disabledPlayerIdx == p->getPlayerIndex())
 				return;
 			m_disabledPlayerIdx = p->getPlayerIndex();
-			p->getEnergy()->addRA3EnergyDisabler(myId);
+			RA3Player::of(p)->addEnergyDisabler(myId);
 		}
 		else if (m_disabledPlayerIdx == p->getPlayerIndex())
 		{
 			m_disabledPlayerIdx = -1;
-			p->getEnergy()->removeRA3EnergyDisabler(myId);
+			RA3Player::of(p)->removeEnergyDisabler(myId);
 		}
 		return;
 	}

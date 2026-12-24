@@ -34,7 +34,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
 
@@ -62,6 +62,11 @@ class RA3GeometryInfo::Extension : public GeometryExtension
 {
 public:
 	Extension() { GeometryInfo::setExtension(this); }
+	virtual Int getShapeCount(const GeometryInfo &g) const override { return (Int)shapesOf(g)->size(); }
+	virtual void placeShape(const GeometryInfo &g, Int i, const Coord3D &pos, Real angle, GeometryInfo &geom, Coord3D &at) const override
+	{
+		RA3GeometryInfo::placeShape(g, (size_t)i, pos, angle, geom, at);
+	}
 	virtual Bool usesShapeBounds() const override;
 	virtual void calcBounds(const GeometryInfo &g, Real &circleRadius, Real &sphereRadius, Real &centerZ) const override;
 	virtual const GeometryShapes *xferShapes(Xfer *xfer, const GeometryShapes *shapes) const override;
@@ -77,7 +82,7 @@ const RA3GeometryInfo::Extension RA3GeometryInfo::Extension::s_instance;
 //-------------------------------------------------------------------------------------------------
 Bool RA3GeometryInfo::Extension::usesShapeBounds() const
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	// (GGC_LOGIC_ENV keeps each site's answer for the game: as cheap as a const)
 	return !(GGC_LOGIC_ENV("GGC_RA3_GEOM_SPHERE_OLD") && GGC_LOGIC_ENV("GGC_RA3_GEOM_SPHERE_OLD")[0] == '1');

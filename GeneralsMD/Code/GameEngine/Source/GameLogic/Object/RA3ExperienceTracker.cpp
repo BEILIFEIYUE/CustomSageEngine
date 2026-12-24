@@ -34,11 +34,11 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3Eva.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3ExperienceLevelTemplate.h"
@@ -111,7 +111,7 @@ void applyTemplateModelConditions(Object *obj, const RA3ExperienceLevelTemplate 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ExperienceTracker::floatXPOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_FLOAT_XP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -120,7 +120,7 @@ Bool RA3ExperienceTracker::floatXPOn()
 //-------------------------------------------------------------------------------------------------
 Bool RA3ExperienceTracker::grantDeferOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_GRANT_DEFER_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -149,7 +149,7 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 	const Bool isSP = RA3ExperienceLevelStore::isCurrentGameSinglePlayer();
 	const std::vector<const RA3ExperienceLevelTemplate *> *levels =
 		TheRA3ExperienceLevelStore ? TheRA3ExperienceLevelStore->findLevelsForTemplate(tt) : nullptr;
-	RA3AttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj);
+	SageAttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj);
 
 	if (levels && !levels->empty())
 	{
@@ -199,14 +199,14 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 	if (provideFeedback && newRank > oldRank && (!isDeferredFlush || now >= 10))
 	{
 		if (TheEva)
-			TheEva->playRA3Of(tt, "promotedOwner", obj->getControllingPlayer());
+			RA3Eva::get()->playRA3Of(tt, "promotedOwner", obj->getControllingPlayer());
 
 		if (TheRA3ExperienceLevelStore)
 		{
 			if (const RA3ExperienceLevelTemplate *granted = TheRA3ExperienceLevelStore->findLevelByRank(tt, newRank, isSP))
 			{
 				if (granted->getLevelUpFX())
-					RA3FXListStore::playFXListById(granted->getLevelUpFX(), obj->getPosition(), obj->getTransformMatrix(), obj, nullptr, nullptr);
+					SageFXListStore::playFXListById(granted->getLevelUpFX(), obj->getPosition(), obj->getTransformMatrix(), obj, nullptr, nullptr);
 
 				if (now >= 10)
 				{
@@ -364,7 +364,7 @@ Int RA3ExperienceTracker::getRankOneStartExperience() const
 //-------------------------------------------------------------------------------------------------
 Int RA3ExperienceTracker::computeVetLevelCap() const
 {
-	if (!m_parent || !m_parent->getTemplate() || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!m_parent || !m_parent->getTemplate() || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return -1;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_MISSING_RANK_OLD");
 	if (old != nullptr && old[0] == '1')

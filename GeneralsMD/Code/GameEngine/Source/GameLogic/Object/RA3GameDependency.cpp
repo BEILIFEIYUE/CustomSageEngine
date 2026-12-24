@@ -31,6 +31,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
@@ -40,7 +41,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -290,14 +291,14 @@ void RA3GameDependency::initFromTokenObject(const Sage::TokenObject &dep, Sage::
 Bool RA3GameDependency::ra3DepFullOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_FORBIDMC_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3GameDependency::ra3DepObjFilterOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_OBJFILTER_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -313,7 +314,7 @@ Int RA3GameDependency::evaluateNeededUpgrades(const Player *player, const Object
 			return DEP_MISSING_NEEDED_UPGRADE;
 		if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
 		{
-			if (!player || !player->hasRA3UpgradeComplete(u))
+			if (!player || !RA3Player::of(player)->hasRA3UpgradeComplete(u))
 				return DEP_MISSING_NEEDED_UPGRADE;
 			continue;
 		}
@@ -413,7 +414,7 @@ Int RA3GameDependency::evaluate(const Object *contextObj, const Player *explicit
 			if (!u)
 				continue;
 			const Bool had = (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
-				? (player && player->hasRA3UpgradeComplete(u))
+				? (player && RA3Player::of(player)->hasRA3UpgradeComplete(u))
 				: (contextObj && RA3ObjectExtension::hasUpgrade(contextObj, u));
 			if (had)
 				return DEP_FORBIDDEN_UPGRADE;
@@ -435,7 +436,7 @@ Int RA3GameDependency::evaluate(const Object *contextObj, const Player *explicit
 			const ThingTemplate *tt = TheThingFactory->findTemplate(m_requiredObjects[i], FALSE);
 			Int count = 0;
 			if (tt)
-				player->ra3DepCountObjects(1, &tt, &count, FALSE, !TheGlobalData->m_ra3Only);
+				RA3Player::of(player)->ra3DepCountObjects(1, &tt, &count, FALSE, !TheGlobalData->m_ra3Only);
 			if (count == 0)
 				return DEP_MISSING_REQUIRED_OBJECT;
 		}
@@ -468,7 +469,7 @@ Bool RA3GameDependency::evaluateForPlayer(const Player *player) const
 		for (size_t i = 0; i < m_forbiddenUpgrades.size(); ++i)
 		{
 			if (const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(m_forbiddenUpgrades[i]))
-				if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && player->hasRA3UpgradeComplete(u))
+				if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && RA3Player::of(player)->hasRA3UpgradeComplete(u))
 					return FALSE;
 		}
 	}
@@ -480,7 +481,7 @@ Bool RA3GameDependency::evaluateForPlayer(const Player *player) const
 			const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(m_neededUpgrades[i]);
 			if (!u)
 				return FALSE;
-			if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && !player->hasRA3UpgradeComplete(u))
+			if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && !RA3Player::of(player)->hasRA3UpgradeComplete(u))
 				return FALSE;
 		}
 	}
@@ -494,7 +495,7 @@ Bool RA3GameDependency::evaluateForPlayer(const Player *player) const
 			const ThingTemplate *tt = TheThingFactory->findTemplate(m_requiredObjects[i], FALSE);
 			Int count = 0;
 			if (tt)
-				player->ra3DepCountObjects(1, &tt, &count, FALSE, !TheGlobalData->m_ra3Only);
+				RA3Player::of(player)->ra3DepCountObjects(1, &tt, &count, FALSE, !TheGlobalData->m_ra3Only);
 			if (count == 0)
 				return FALSE;
 		}

@@ -72,7 +72,7 @@ public:
 		m_energyProduction = 0;
 		m_energyConsumption = 0;
 		m_powerSabotagedTillFrame = 0;
-		m_ra3EnergyDisablers.clear();
+		m_shutOff = FALSE;
 		m_owner = owner;
 	}
 
@@ -99,10 +99,9 @@ public:
 
 	void setPowerSabotagedTillFrame( UnsignedInt frame ) { m_powerSabotagedTillFrame = frame; }
 	UnsignedInt getPowerSabotagedTillFrame() const { return m_powerSabotagedTillFrame; }
-	/// OpenCNC (Phase 1B-3, GGC_RA3_INFILTRATE_HELPER_OLD: 8503C0 / 849150 / 83B0C0, E1 + E2) active EnergyDisabler object IDs (+0x20 list)
-	void addRA3EnergyDisabler( UnsignedInt id );
-	void removeRA3EnergyDisabler( UnsignedInt id );
-	Bool hasRA3EnergyDisablers() const { return !m_ra3EnergyDisablers.empty(); }
+	/// no power at all while something holds it off (not saved: its holder sets it again)
+	void setShutOff( Bool on ) { m_shutOff = on; }
+	Bool isShutOff() const { return m_shutOff; }
 
 	/**
 		return the percentage of energy needed that we actually produce, as a 0.0 ... 1.0 fraction.
@@ -124,6 +123,6 @@ private:
 	Int		m_energyProduction;		///< level of energy production, in kw
 	Int		m_energyConsumption;	///< level of energy consumption, in kw
 	UnsignedInt m_powerSabotagedTillFrame; ///< If power is sabotaged, the frame will be greater than now.
-	std::vector<UnsignedInt> m_ra3EnergyDisablers; ///< Active EnergyDisabler IDs (Phase 1B-3)
+	Bool m_shutOff;							///< setShutOff
 	Player *m_owner;						///< Tight pointer to the Player I am intrinsic to.
 };

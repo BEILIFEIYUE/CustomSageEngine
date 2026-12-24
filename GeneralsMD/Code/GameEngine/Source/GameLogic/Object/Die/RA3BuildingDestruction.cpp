@@ -37,10 +37,10 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -87,7 +87,7 @@ void RA3BuildingDestructionModuleData::parseItem(INI *ini, void * /*instance*/, 
 	Item item;
 	item.bonePrefix = ini->getNextToken();
 	if (const char *fx = ini->getNextTokenOrNull())
-		item.fx = TheRA3FXListStore ? TheRA3FXListStore->findFXList(fx) : nullptr;
+		item.fx = TheSageFXListStore ? TheSageFXListStore->findFXList(fx) : nullptr;
 	items->push_back(item);
 }
 
@@ -120,7 +120,7 @@ void RA3BuildingDestructionModuleData::parseDebris(INI *ini, void * /*instance*/
 static Bool debrisNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_BUILDING_DEBRIS_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 /// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1; claude_docs/pkg10_1205.md) the pieces' bones from the
 /// draw module the AssociatedModule names (RA3DebrisDraw; none: the first) in its default states (all-zero conditions), in the logic's
@@ -128,7 +128,7 @@ static Bool debrisNew()
 static Bool debrisBonesNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEBRIS_BONES_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 /// GGC_RA3_DESTRUCTION=1: the pieces set up ([ra3pieces]), broken, healed and their debris ([ra3destruction])
 static Bool logDestruction()
@@ -224,7 +224,7 @@ void RA3BuildingDestruction::onDie( const DamageInfo *damageInfo )
 			at.x = world.X;
 			at.y = world.Y;
 			at.z = world.Z;
-			RA3FXList::doFXPos(item.fx, &at);
+			SageFXList::doFXPos(item.fx, &at);
 		}
 	}
 }

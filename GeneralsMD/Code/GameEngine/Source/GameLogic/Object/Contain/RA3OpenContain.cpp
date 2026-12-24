@@ -33,7 +33,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/ControlBar.h"
 
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
@@ -681,7 +681,7 @@ void RA3OpenContain::onCollide( Object *other, const Coord3D * /*loc*/, const Co
 		return;
 
 	const char *contestOld = GGC_LOGIC_ENV( "GGC_RA3_CONTEST_GARRISON_OLD" );
-	const Bool ra3StealthEvictOnly = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( contestOld && contestOld[0] == '1' );
+	const Bool ra3StealthEvictOnly = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( contestOld && contestOld[0] == '1' );
 	for ( ContainedItemsList::iterator it = m_containList.begin(); it != m_containList.end(); )
 	{
 		Object *rider = *it;
@@ -713,7 +713,7 @@ void RA3OpenContain::onCollide( Object *other, const Coord3D * /*loc*/, const Co
 	const Bool heliBoardOld = ( GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_TRANSPORT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_TRANSPORT_OLD" )[0] == '1' ) ||
 		( GGC_LOGIC_ENV( "GGC_RA3_HELI_TRANSPORT_BOARD_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_HELI_TRANSPORT_BOARD_OLD" )[0] == '1' );
 	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
-	if ( !heliBoardOld && Pathfinder::ra3Rules4Game() && getObject()->isKindOf( KINDOF_AIRCRAFT ) &&
+	if ( !heliBoardOld && RA3Pathfinder::ra3Rules4Game() && getObject()->isKindOf( KINDOF_AIRCRAFT ) &&
 		!( parked >= 0 && RA3WeaponStatuses::isOn( getObject(), parked ) ) &&
 		( getObject()->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || getObject()->isSignificantlyAboveTerrain() ) )
 		return;
@@ -755,7 +755,7 @@ static Bool ra3GarrisonParkedBarsForContain( const Object *us )
 	if ( !RA3GameObjectTemplate::of(us->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED ) )
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_GARRISON_PARKED_OLD" );
-	if ( !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
+	if ( !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
 		return FALSE;
 	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
 	return !( parked >= 0 && RA3WeaponStatuses::isOn( us, parked ) );
@@ -763,7 +763,7 @@ static Bool ra3GarrisonParkedBarsForContain( const Object *us )
 
 Bool RA3OpenContain::isSlingRider( const Object *obj ) const
 {
-	if ( obj == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+	if ( obj == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_VEHICLE_OLD" );
 	if ( old != nullptr && old[0] == '1' )
@@ -778,7 +778,7 @@ Bool RA3OpenContain::isValidContainerFor( const Object *obj, Bool checkCapacity 
 	const Object *us = getObject();
 	const RA3OpenContainModuleData *modData = getRA3OpenContainModuleData();
 	const char *twinVehOld = GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_VEHICLE_OLD" );
-	const Bool ra3FilterOverridesAllowKind = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool ra3FilterOverridesAllowKind = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!( twinVehOld != nullptr && twinVehOld[0] == '1' ) && modData->m_passengerFilter.isSet();
 
 	if ( ( !ra3FilterOverridesAllowKind && obj->isAnyKindOf( modData->m_allowInsideKindOf ) == FALSE ) ||

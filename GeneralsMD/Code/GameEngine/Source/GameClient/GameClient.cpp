@@ -36,7 +36,6 @@
 #include "Common/FramePacer.h"
 #include "Common/GameEngine.h"
 #include "Common/TestSkirmish.h"
-#include "GameClient/RA3Lan.h"
 #include "Common/GameState.h"
 #include "Common/Recorder.h"
 #include "Common/GameUtility.h"
@@ -58,7 +57,6 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/DrawGroupInfo.h"
 #include "GameClient/Eva.h"
-#include "Common/RA3Game.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/GraphDraw.h"
@@ -68,6 +66,7 @@
 #include "GameClient/HotKey.h"
 #include "GameClient/IMEManager.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/InGameUIExtension.h"
 #include "GameClient/Intro.h"
 #include "GameClient/Keyboard.h"
 #include "GameClient/LanguageFilter.h"
@@ -328,9 +327,10 @@ void GameClient::init()
 		TheFontLibrary->init();
 
 	// create the mouse
+	InGameUIExtension::get().beforeMouseMade();	// OpenCNC
 	TheMouse = TheGlobalData->m_headless ? NEW MouseDummy : createMouse();
 	TheMouse->parseIni();
-	RA3Game::importMouse();	// OpenCNC (R10.1): in Red Alert 3 mode its cursors
+	InGameUIExtension::get().onMouseMade();	// OpenCNC
 	TheMouse->initCursorResources();
  	TheMouse->setName("TheMouse");
 
@@ -436,11 +436,10 @@ void GameClient::init()
 	TheCampaignManager = MSGNEW("GameClientSubsystem") CampaignManager;
 	TheCampaignManager->init();
 
-	TheEva = MSGNEW("GameClientSubsystem") Eva;
+	TheEva = Eva::create();
 	TheEva->init();
  	TheEva->setName("TheEva");
-	// OpenCNC (Red Alert 3, R6.8 (2)): its announcements, when its data is loaded
-	RA3Game::importEva();
+	InGameUIExtension::get().onEvaMade();	// OpenCNC
 
 	TheDisplayStringManager->postProcessLoad();
 
@@ -564,9 +563,7 @@ void GameClient::update()
 		}
 	}
 
-	// OpenCNC (R9.1) Red Alert 3 mode: the local network's lobby and game setup (GameClient/RA3Lan.h)
-	if (TheGlobalData->m_ra3Only)
-		RA3Lan::update();
+	InGameUIExtension::get().onClientUpdate();	// OpenCNC
 
 	// OpenCNC test hooks (-testSaveAtFrame, -testResaveAfterLoad, -testQuitAtFrame)
 	TestSkirmish::clientUpdate();

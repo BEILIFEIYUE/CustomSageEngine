@@ -34,11 +34,13 @@
 class RA3JetAIUpdate;
 class RA3Mover;
 class RA3SpecialPowerTemplate;
+class RA3TurretAI;
 
 //-------------------------------------------------------------------------------------------------
 class RA3AIUpdateModuleData : public AIUpdateModuleData
 {
 public:
+	virtual TurretAIData *newTurretData() const override;
 	Real m_ra3IdleScanDelay;
 	Real m_ra3ReacquireDelay;
 	Real m_ra3StartupDelay;
@@ -114,6 +116,21 @@ public:
 	virtual UpdateSleepTime update() override;
 	virtual void aiDoCommand(const AICommandParms *parms) override;
 
+	virtual SupplyTruckAIInterface *getSupplyTruckAIInterface() override;
+	virtual const SupplyTruckAIInterface *getSupplyTruckAIInterface() const override;
+	virtual void doPathfind( PathfindServicesInterface *pathfinder ) override;
+	virtual void requestPath( Coord3D *destination, Bool isGoalDestination, Bool mayAdjustDestination = TRUE ) override;
+	virtual void destroyPath() override;
+	virtual Bool isPathAvailable( const Coord3D *destination ) const override;
+	virtual Bool isMovingAwayFrom( Object *obj ) const override;
+	virtual void friend_startingMove() override;
+	virtual void friend_endingMove() override;
+	virtual const Coord3D *getCurrentVictimPos() const override;
+	virtual void wakeUpAndAttemptToTarget() override;
+	virtual void resetNextMoodCheckTime() override;
+	virtual Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real customScanRadius = 0.0f, PartitionFilter *extraFilter = nullptr ) override;
+	virtual Bool canAutoAcquireWhileStealthed() const override;
+
 	// Standalone 1:1 RA3 locomotor set & current locomotor
 	const RA3LocomotorSet &getRA3LocomotorSet() const { return m_ra3LocomotorSet; }
 	RA3LocomotorSet &friend_getRA3LocomotorSet() { return m_ra3LocomotorSet; }
@@ -148,7 +165,7 @@ public:
 	virtual Bool chooseLocomotorSet(LocomotorSetType wst) override;
 
 	// Turret & weapon slot targeting
-	const TurretAI *ra3SlotTurretFor(WeaponSlotType wslot) const;
+	const RA3TurretAI *ra3SlotTurretFor(WeaponSlotType wslot) const;
 	Bool isTurretRA3Busy(WhichTurretType tur) const;
 	Bool isTurretRA3InArc(WhichTurretType tur, Real bodyAngle) const;
 	Bool ra3TurretForcesBodyRotate(WhichTurretType tur) const;
@@ -228,13 +245,13 @@ public:
 	Real getRA3ComboLocoAttackDistance() const { return getRA3AIUpdateModuleData()->m_ra3ComboLocoAttackDistance; }
 	const AsciiString &getRA3CompareList() const { return getRA3AIUpdateModuleData()->m_ra3CompareList; }
 	Real ra3VisionMultiplierFor( const Object *candidate ) const;
-	void ra3SetActiveTurretScan( const TurretAI *tur, Bool allowInAbility, const char *compareList )
+	void ra3SetActiveTurretScan( const RA3TurretAI *tur, Bool allowInAbility, const char *compareList )
 	{
 		m_ra3ActiveScanTurret = tur;
 		m_ra3ActiveTurretAllowInAbility = allowInAbility;
 		m_ra3ActiveTurretCompareList = compareList ? compareList : "";
 	}
-	const TurretAI *ra3ActiveScanTurret() const { return m_ra3ActiveScanTurret; }
+	const RA3TurretAI *ra3ActiveScanTurret() const { return m_ra3ActiveScanTurret; }
 	const char *ra3ActiveCompareList() const
 	{
 		if ( m_ra3ActiveScanTurret != nullptr && !m_ra3ActiveTurretCompareList.isEmpty() )
@@ -395,6 +412,23 @@ protected:
 	virtual Bool chooseLocomotorSetExplicit( LocomotorSetType wst ) override;
 	virtual void chooseGoodLocomotorFromCurrentSet() override;
 	virtual UpdateSleepTime doLocomotor() override;
+
+	// the orders, path requests and target choice (RA3AIUpdateOrders.cpp)
+	virtual Bool computeAttackPath( PathfindServicesInterface *pathfinder, const Object *victim, const Coord3D *victimPos ) override;
+	virtual UpdateSleepTime updateAttackingLocomotorSet() override;
+	virtual void privateIdle( CommandSourceType cmdSource ) override;
+	virtual void privateDock( Object *obj, CommandSourceType cmdSource ) override;
+	virtual void privateMoveAwayFromUnit( Object *unit, CommandSourceType cmdSource ) override;
+	virtual Bool canMoveWhileHeld() const override;
+	virtual Bool givesWayWhenAsked() const override;
+	virtual Bool isNewOrderFromAI() const override;
+	virtual Bool subduedHoldsPassengers() const override;
+	virtual Bool firesOtherSlots() override;
+	virtual Bool evacuationStopsAttack() const override;
+	virtual void onStopOrder( CommandSourceType cmdSource ) override;
+	virtual void attackVictimNearPosition( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource ) override;
+	virtual void chooseWeaponForPosition( CommandSourceType cmdSource ) override;
+	virtual void startEntering() override;
 	void ra3FireRoundClear();
 	void ra3FireRoundEnqueue();
 
@@ -467,7 +501,7 @@ protected:
 	RA3OrderClear m_ra3Oc;
 	UnsignedInt m_ra3EngagedUntil = 0;
 	UnsignedInt m_ra3MovingPersistUntil = 0;
-	const TurretAI *m_ra3ActiveScanTurret = nullptr;
+	const RA3TurretAI *m_ra3ActiveScanTurret = nullptr;
 	Bool m_ra3ActiveTurretAllowInAbility = FALSE;
 	AsciiString m_ra3ActiveTurretCompareList;
 	UnsignedInt m_ra3BusyClipUntil = 0;

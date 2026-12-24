@@ -16,12 +16,12 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AttributeModifierPool.cpp -- Standalone RA3 AttributeModifierPoolUpdate
+// SageAttributeModifierPool.cpp -- Standalone RA3 AttributeModifierPoolUpdate
 // (retail 0x004ECC60 / 0x004E5C10 / 0x004E8C40 / 0x004DAA10).
 
 #include "PreRTS.h"
 
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 
 #include "Common/Energy.h"
 #include "Common/GlobalData.h"
@@ -32,8 +32,8 @@
 #include "Common/SageTokenized.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3FXList/SageFXList.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Locomotor.h"
@@ -104,7 +104,7 @@ void RA3AttributeModifierPoolModuleData::parseLevelThing(INI *ini, void * /*inst
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3AttributeModifierPool::RA3AttributeModifierPool(Thing *thing, const ModuleData *moduleData)
+SageAttributeModifierPool::SageAttributeModifierPool(Thing *thing, const ModuleData *moduleData)
 	: UpdateModule(thing, moduleData),
 	  m_healthMult(1.0f),
 	  m_visionMult(1.0f),
@@ -116,7 +116,7 @@ RA3AttributeModifierPool::RA3AttributeModifierPool(Thing *thing, const ModuleDat
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3AttributeModifierPool::~RA3AttributeModifierPool()
+SageAttributeModifierPool::~SageAttributeModifierPool()
 {
 	if (m_appliedPowerBoost != 0 && getObject() && getObject()->getControllingPlayer() && getObject()->getControllingPlayer()->getEnergy())
 	{
@@ -130,24 +130,24 @@ RA3AttributeModifierPool::~RA3AttributeModifierPool()
 //-------------------------------------------------------------------------------------------------
 static Bool ra3AttrModPart(const char *old)
 {
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
-Bool RA3AttributeModifierPool::foldOn()      { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FOLD_OLD")); }
-Bool RA3AttributeModifierPool::framesOn()    { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FRAMES_OLD")); }
-Bool RA3AttributeModifierPool::zeroOn()      { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_ZERO_OLD")); }
-Bool RA3AttributeModifierPool::armorStepOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_ARMORSTEP_OLD")); }
-Bool RA3AttributeModifierPool::broadcastOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_BROADCAST_OLD")); }
-Bool RA3AttributeModifierPool::resistEmpOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_RESIST_EMP_OLD")); }
+Bool SageAttributeModifierPool::foldOn()      { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FOLD_OLD")); }
+Bool SageAttributeModifierPool::framesOn()    { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FRAMES_OLD")); }
+Bool SageAttributeModifierPool::zeroOn()      { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_ZERO_OLD")); }
+Bool SageAttributeModifierPool::armorStepOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_ARMORSTEP_OLD")); }
+Bool SageAttributeModifierPool::broadcastOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_BROADCAST_OLD")); }
+Bool SageAttributeModifierPool::resistEmpOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_RESIST_EMP_OLD")); }
 
 //-------------------------------------------------------------------------------------------------
-RA3AttributeModifierPool *RA3AttributeModifierPool::of(const Object *obj)
+SageAttributeModifierPool *SageAttributeModifierPool::of(const Object *obj)
 {
 	return obj ? RA3ObjectExtension::attributeModifierPool(obj) : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3AttributeModifierPool::add(const AsciiString &name, Int frames)
+Bool SageAttributeModifierPool::add(const AsciiString &name, Int frames)
 {
 	const RA3AttributeModifier *d = lookupModifier(name);
 	if (!d)
@@ -190,7 +190,7 @@ Bool RA3AttributeModifierPool::add(const AsciiString &name, Int frames)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3AttributeModifierPool::addFold(const AsciiString &name, const RA3AttributeModifier *d, Int frames)
+Bool SageAttributeModifierPool::addFold(const AsciiString &name, const RA3AttributeModifier *d, Int frames)
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt category = (UnsignedInt)d->getCategory();
@@ -261,7 +261,7 @@ Bool RA3AttributeModifierPool::addFold(const AsciiString &name, const RA3Attribu
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::flatHealthLayer(const RA3AttributeModifier *d, Bool on)
+void SageAttributeModifierPool::flatHealthLayer(const RA3AttributeModifier *d, Bool on)
 {
 	if (!d)
 		return;
@@ -293,7 +293,7 @@ void RA3AttributeModifierPool::flatHealthLayer(const RA3AttributeModifier *d, Bo
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::healthLayer(const RA3AttributeModifier *d, Bool on)
+void SageAttributeModifierPool::healthLayer(const RA3AttributeModifier *d, Bool on)
 {
 	if (!d)
 		return;
@@ -316,7 +316,7 @@ void RA3AttributeModifierPool::healthLayer(const RA3AttributeModifier *d, Bool o
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::remove(const AsciiString &name)
+void SageAttributeModifierPool::remove(const AsciiString &name)
 {
 	if (foldOn())
 	{
@@ -365,15 +365,15 @@ void RA3AttributeModifierPool::remove(const AsciiString &name)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::playFX(const Sage::Asset *fx) const
+void SageAttributeModifierPool::playFX(const Sage::Asset *fx) const
 {
 	const Object *obj = getObject();
 	if (fx && obj)
-		RA3FXListStore::playFXListById(fx->instanceId, obj->getPosition(), obj->getTransformMatrix(), obj, nullptr, nullptr);
+		SageFXListStore::playFXListById(fx->instanceId, obj->getPosition(), obj->getTransformMatrix(), obj, nullptr, nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
-const Sage::Asset *RA3AttributeModifierPool::shaderOverride() const
+const Sage::Asset *SageAttributeModifierPool::shaderOverride() const
 {
 	const Sage::Asset *best = nullptr;
 	UnsignedInt bestPriority = 0;
@@ -393,7 +393,7 @@ const Sage::Asset *RA3AttributeModifierPool::shaderOverride() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3AttributeModifierPool::multiplier(Int attribute) const
+Real SageAttributeModifierPool::multiplier(Int attribute) const
 {
 	if (foldOn())
 	{
@@ -414,7 +414,7 @@ Real RA3AttributeModifierPool::multiplier(Int attribute) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3AttributeModifierPool::multiplier(Int attribute, const std::vector<Int> &excludedCategories) const
+Real SageAttributeModifierPool::multiplier(Int attribute, const std::vector<Int> &excludedCategories) const
 {
 	Real m = 1.0f;
 	if (foldOn())
@@ -435,7 +435,7 @@ Real RA3AttributeModifierPool::multiplier(Int attribute, const std::vector<Int> 
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3AttributeModifierPool::fold(Int attribute, Real &value) const
+Bool SageAttributeModifierPool::fold(Int attribute, Real &value) const
 {
 	if (!foldOn())
 	{
@@ -450,7 +450,7 @@ Bool RA3AttributeModifierPool::fold(Int attribute, Real &value) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3AttributeModifierPool::additiveSum(Int attribute) const
+Real SageAttributeModifierPool::additiveSum(Int attribute) const
 {
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	Real sum = 0.0f;
@@ -474,7 +474,7 @@ Real RA3AttributeModifierPool::additiveSum(Int attribute) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3AttributeModifierPool::foldOf(Int attribute, const std::vector<Int> *excluded, Bool *any) const
+Real SageAttributeModifierPool::foldOf(Int attribute, const std::vector<Int> *excluded, Bool *any) const
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Real sum = 0.0f, product = 1.0f;
@@ -511,7 +511,7 @@ Real RA3AttributeModifierPool::foldOf(Int attribute, const std::vector<Int> *exc
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3AttributeModifierPool::liveAt(const Active &a, UnsignedInt now) const
+Bool SageAttributeModifierPool::liveAt(const Active &a, UnsignedInt now) const
 {
 	if (a.until != 0 && now >= a.until)
 		return FALSE;
@@ -520,7 +520,7 @@ Bool RA3AttributeModifierPool::liveAt(const Active &a, UnsignedInt now) const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::holdCategories(UnsignedInt categoryMask, UnsignedInt untilFrame)
+void SageAttributeModifierPool::holdCategories(UnsignedInt categoryMask, UnsignedInt untilFrame)
 {
 	for (UnsignedInt c = 0; c < 15u; ++c)
 		if ((categoryMask >> c) & 1u)
@@ -528,21 +528,21 @@ void RA3AttributeModifierPool::holdCategories(UnsignedInt categoryMask, Unsigned
 }
 
 //-------------------------------------------------------------------------------------------------
-Int RA3AttributeModifierPool::modifierCategory(const AsciiString &name)
+Int SageAttributeModifierPool::modifierCategory(const AsciiString &name)
 {
 	const RA3AttributeModifier *d = lookupModifier(name);
 	return d ? d->getCategory() : -1;
 }
 
 //-------------------------------------------------------------------------------------------------
-Int RA3AttributeModifierPool::modifierFrames(const AsciiString &name)
+Int SageAttributeModifierPool::modifierFrames(const AsciiString &name)
 {
 	const RA3AttributeModifier *d = lookupModifier(name);
 	return d ? (Int)d->getDurationFrames(framesOn()) : -1;
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3AttributeModifierPool::modifierValue(const AsciiString &name, Int attribute)
+Real SageAttributeModifierPool::modifierValue(const AsciiString &name, Int attribute)
 {
 	const RA3AttributeModifier *d = lookupModifier(name);
 	Real m = 1.0f;
@@ -554,14 +554,14 @@ Real RA3AttributeModifierPool::modifierValue(const AsciiString &name, Int attrib
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::scaleDamageFor(Real scale, UnsignedInt frames)
+void SageAttributeModifierPool::scaleDamageFor(Real scale, UnsignedInt frames)
 {
 	m_damageScale = scale;
 	m_damageScaleUntil = TheGameLogic->getFrame() + frames;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3AttributeModifierPool::hasModifier(const AsciiString &name) const
+Bool SageAttributeModifierPool::hasModifier(const AsciiString &name) const
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	for (const Active &a : m_active)
@@ -571,7 +571,7 @@ Bool RA3AttributeModifierPool::hasModifier(const AsciiString &name) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3AttributeModifierPool::has(Int attribute) const
+Bool SageAttributeModifierPool::has(Int attribute) const
 {
 	if (foldOn())
 	{
@@ -588,7 +588,7 @@ Bool RA3AttributeModifierPool::has(Int attribute) const
 }
 
 //-------------------------------------------------------------------------------------------------
-AsciiString RA3AttributeModifierPool::describe() const
+AsciiString SageAttributeModifierPool::describe() const
 {
 	AsciiString s;
 	const Bool ra3Fold = foldOn();
@@ -610,7 +610,7 @@ AsciiString RA3AttributeModifierPool::describe() const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::onVeterancyLevelChanged(Int newLevel)
+void SageAttributeModifierPool::onVeterancyLevelChanged(Int newLevel)
 {
 	const RA3AttributeModifierPoolModuleData *d = getRA3AttributeModifierPoolModuleData();
 	for (const RA3AttributeModifierPoolModuleData::LevelThing &m : d->m_levelModifiers)
@@ -632,7 +632,7 @@ void RA3AttributeModifierPool::onVeterancyLevelChanged(Int newLevel)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::purgeDisabledModifiers()
+void SageAttributeModifierPool::purgeDisabledModifiers()
 {
 	const UnsignedInt ra3DisMask = mapEngineDisabledToRA3Mask(getObject());
 	if (!ra3DisMask || m_active.empty())
@@ -670,7 +670,7 @@ void RA3AttributeModifierPool::purgeDisabledModifiers()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::onDisabledEdge(Bool becomingDisabled)
+void SageAttributeModifierPool::onDisabledEdge(Bool becomingDisabled)
 {
 	UpdateModule::onDisabledEdge(becomingDisabled);
 	if (becomingDisabled)
@@ -680,7 +680,7 @@ void RA3AttributeModifierPool::onDisabledEdge(Bool becomingDisabled)
 }
 
 //-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3AttributeModifierPool::nextWake() const
+UpdateSleepTime SageAttributeModifierPool::nextWake() const
 {
 	if (m_speedMult != 1.0f || has(SPEED))
 		return UPDATE_SLEEP_NONE;
@@ -695,7 +695,7 @@ UpdateSleepTime RA3AttributeModifierPool::nextWake() const
 }
 
 //-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3AttributeModifierPool::update()
+UpdateSleepTime SageAttributeModifierPool::update()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	purgeDisabledModifiers();
@@ -733,7 +733,7 @@ UpdateSleepTime RA3AttributeModifierPool::update()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::apply()
+void SageAttributeModifierPool::apply()
 {
 	Object *obj = getObject();
 
@@ -939,13 +939,11 @@ void RA3AttributeModifierPool::apply()
 	{
 		if (RA3Locomotor *ra3Loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor())
 			ra3Loco->setSpeedMultiplier(speed);
-		else if (Locomotor *loco = ai->getCurLocomotor())
-			loco->setSpeedMultiplier(speed);
 	}
 	m_speedMult = speed;
 
 	const Bool geomScaleOld = GGC_LOGIC_ENV("GGC_RA3_GEOM_SCALE_OLD") && GGC_LOGIC_ENV("GGC_RA3_GEOM_SCALE_OLD")[0] == '1';
-	if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !geomScaleOld)
+	if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !geomScaleOld)
 	{
 		Real g = multiplier(COLLISION_GEOMETRY_SIZE_MULT);
 		if (g <= 0.0f)
@@ -959,13 +957,13 @@ void RA3AttributeModifierPool::apply()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::crc(Xfer *xfer)
+void SageAttributeModifierPool::crc(Xfer *xfer)
 {
 	UpdateModule::crc(xfer);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::xfer(Xfer *xfer)
+void SageAttributeModifierPool::xfer(Xfer *xfer)
 {
 	XferVersion currentVersion = 6;
 	XferVersion version = currentVersion;
@@ -1017,7 +1015,7 @@ void RA3AttributeModifierPool::xfer(Xfer *xfer)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierPool::loadPostProcess()
+void SageAttributeModifierPool::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
 }

@@ -26,8 +26,8 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameClient/RA3Eva.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
@@ -281,18 +281,18 @@ Object *RA3OreNodeBehavior::ra3RecentUser() const
 static Bool ra3OreRecentUserOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LOCATENODE_OLD");
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3OreDockRegisterOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DOCK_REGISTER_OLD");
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3OreNotifyOn()
 {
-	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_ORENODE_NOTIFY_OLD");
 	return !( v != nullptr && v[0] == '1' );
@@ -341,7 +341,7 @@ void RA3OreNodeBehavior::advanceGatheredAndNotify( Bool wasEmpty )
 		if ( (double)d->m_lowNotificationPercent >= rem )
 		{
 			if ( TheEva && d->m_lowNotificationEva.isNotEmpty() )
-				TheEva->playRA3( d->m_lowNotificationEva );
+				RA3Eva::get()->playRA3( d->m_lowNotificationEva );
 			m_notifyState = 1;
 		}
 	}
@@ -350,7 +350,7 @@ void RA3OreNodeBehavior::advanceGatheredAndNotify( Bool wasEmpty )
 		if ( (UnsignedInt)m_gatheredValue >= (UnsignedInt)d->m_maxGatheredValue )
 		{
 			if ( TheEva && d->m_depletedNotificationEva.isNotEmpty() )
-				TheEva->playRA3( d->m_depletedNotificationEva );
+				RA3Eva::get()->playRA3( d->m_depletedNotificationEva );
 			if ( TheAudio && d->m_depletedAudio.isNotEmpty() )
 			{
 				AudioEventRTS ev( d->m_depletedAudio );

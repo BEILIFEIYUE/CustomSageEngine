@@ -28,6 +28,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
 #include "Common/Thing.h"
 #include "Common/ThingTemplate.h"
@@ -36,7 +37,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -49,7 +50,7 @@ namespace
 {
 Bool ra3AutoDepositParityOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AUTODEPOSIT_PARITY_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -145,7 +146,7 @@ UpdateSleepTime RA3AutoDepositUpdate::update()
 
 		if (modData->m_isActualMoney)
 		{
-			us->getControllingPlayer()->getMoney()->depositRA3Category(moneyAmount, 4);
+			RA3Player::of(us->getControllingPlayer())->depositRA3Category(moneyAmount, 4);
 			us->getControllingPlayer()->getScoreKeeper()->addMoneyEarned(modData->m_depositAmount);
 		}
 		if (ra3Parity && !modData->m_giveNoXP)
@@ -194,7 +195,7 @@ Int RA3AutoDepositUpdate::getUpgradedSupplyBoost() const
 	for (std::list<upgradePair>::const_iterator it = d->m_upgradeBoost.begin(); it != d->m_upgradeBoost.end(); ++it)
 	{
 		const RA3UpgradeTemplate *upgradeTemplate = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(it->type.c_str()) : nullptr;
-		if (upgradeTemplate && player->hasRA3UpgradeComplete(upgradeTemplate))
+		if (upgradeTemplate && RA3Player::of(player)->hasRA3UpgradeComplete(upgradeTemplate))
 			return it->amount;
 	}
 

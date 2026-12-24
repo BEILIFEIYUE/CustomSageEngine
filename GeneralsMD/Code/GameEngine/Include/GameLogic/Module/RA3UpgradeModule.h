@@ -28,7 +28,7 @@
 #include "Common/INI.h"
 #include "Common/Module.h"
 #include "Common/STLTypedefs.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 
@@ -67,7 +67,7 @@ public:
 	mutable std::vector<AsciiString> m_conflictingUpgradeNames;
 	mutable std::vector<AsciiString> m_removalUpgradeNames;
 
-	mutable const RA3FXList *m_fxListUpgrade;
+	mutable const SageFXList *m_fxListUpgrade;
 	mutable RA3UpgradeMaskType m_activationMask;
 	mutable RA3UpgradeMaskType m_conflictingMask;
 	mutable Bool m_requiresAllTriggers;
@@ -94,7 +94,7 @@ public:
 			{ "TriggeredBy", INI::parseAsciiStringVector, nullptr, offsetof(RA3UpgradeMuxData, m_activationUpgradeNames) },
 			{ "ConflictsWith", INI::parseAsciiStringVector, nullptr, offsetof(RA3UpgradeMuxData, m_conflictingUpgradeNames) },
 			{ "RemovesUpgrades", INI::parseAsciiStringVector, nullptr, offsetof(RA3UpgradeMuxData, m_removalUpgradeNames) },
-			{ "FXListUpgrade", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3UpgradeMuxData, m_fxListUpgrade) },
+			{ "FXListUpgrade", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3UpgradeMuxData, m_fxListUpgrade) },
 			{ "RequiresAllTriggers", INI::parseBool, nullptr, offsetof(RA3UpgradeMuxData, m_requiresAllTriggers) },
 			{ "Permanent", INI::parseBool, nullptr, offsetof(RA3UpgradeMuxData, m_permanent) },
 			{ "RA3Permanent", INI::parseBool, nullptr, offsetof(RA3UpgradeMuxData, m_permanent) },

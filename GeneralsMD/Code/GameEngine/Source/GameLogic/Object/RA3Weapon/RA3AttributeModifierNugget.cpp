@@ -32,7 +32,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3ActiveBody.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 
@@ -70,7 +70,7 @@ void RA3AttributeModifierNugget::executeOnImpact(const RA3WeaponHitContext &hit)
 		{
 			if (victim->isEffectivelyDead())
 				return;
-			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(victim))
+			if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(victim))
 				any |= pool->add(m_modifier);
 			if (m_damageFXType >= 0 && victim->getBodyModule())
 			{
@@ -86,6 +86,6 @@ void RA3AttributeModifierNugget::executeOnImpact(const RA3WeaponHitContext &hit)
 		RA3ActiveBody::playGroundDamageFX(m_damageFXType, 0.0f, TheGameLogic->findObjectByID(hit.sourceID), *hit.impactPos);
 	// the shooter's own (the dog holding on, the drone in the tank): when it reached one
 	if (m_ownerModifier.isNotEmpty() && (any || m_modifier.isEmpty()))
-		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(TheGameLogic->findObjectByID(hit.sourceID)))
+		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(TheGameLogic->findObjectByID(hit.sourceID)))
 			pool->add(m_ownerModifier);
 }

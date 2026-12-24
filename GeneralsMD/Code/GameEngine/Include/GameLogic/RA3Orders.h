@@ -118,7 +118,7 @@ void aiFacePosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, Co
 /// commands ([CE2FBC]; 4F23E0 from 4F862C), so its path request goes into that frame's first batch after the players'.
 /// Ours: each such order kept, in the order given, and carried out by runAIPlayerOrders (GameLogic::update, after
 /// processCommandList, before the first batch); a unit or a target gone by then: dropped. Rules 4 only (a rules-4 game,
-/// Pathfinder::ra3Rules4Game); GGC_RA3_AI_ORDERLIST_OLD=1: at once, as before. STAND-IN: only the unit orders given here
+/// RA3Pathfinder::ra3Rules4Game); GGC_RA3_AI_ORDERLIST_OLD=1: at once, as before. STAND-IN: only the unit orders given here
 /// wait (the AI player's production and building go at once: the original's message types 516 / 518 / 522 / 556 ... not
 /// known; its powers wait too: aiPowerListOn); no AIGroup (the original's 501 select + 532 move, its group helpers 82AD10 / 82B180): unit by unit
 Bool aiOrderListOn();
