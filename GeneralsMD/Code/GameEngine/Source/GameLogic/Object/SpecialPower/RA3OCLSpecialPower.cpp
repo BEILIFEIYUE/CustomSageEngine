@@ -32,6 +32,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3InvalidTargetsDeathUpdate.h"
 #include "GameLogic/Module/RA3OCLMonitorUpdate.h"
+#include "GameLogic/Module/RA3OCLMonitorSpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3OCLSpecialPower.h"
 #include "GameLogic/Module/RA3ParabolicCurveUpdate.h"
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
@@ -66,6 +67,7 @@ const char *const TheRA3OCLCreateLocTypeNames[] =
 	"CREATE_ABOVE_LOCATION",
 	"CREATE_AT_EDGE_FARTHEST_FROM_TARGET",
 	"RA3_CREATE_AT_EDGE_ALONG_PATH_LINE",
+	"CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheRA3OCLCreateLocTypeNames) == RA3_OCL_CREATE_LOC_COUNT + 1, "Incorrect array size");
@@ -243,11 +245,16 @@ void RA3OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 	{
 		case RA3_OCL_CREATE_AT_EDGE_NEAR_SOURCE:
 			creationCoord = TheTerrainLogic->findClosestEdgePoint( getObject()->getPosition() );
+			snapEdgePlace( &creationCoord );
 			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
 		case RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET:
+		case RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE:
+			// (7C8BB0: 1 and 2) only the second tells what it makes where the target is
 			creationCoord = TheTerrainLogic->findClosestEdgePoint(&targetCoord);
-			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+			snapEdgePlace( &creationCoord );
+			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord,
+				modData->m_createLoc == RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET ? nullptr : &targetCoord, angle );
 			break;
 		case RA3_OCL_CREATE_AT_EDGE_FARTHEST_FROM_TARGET:
 			creationCoord = TheTerrainLogic->findFarthestEdgePoint(&targetCoord);
@@ -320,12 +327,17 @@ void RA3OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 	}
 
 	std::vector<ObjectID> ra3Made;
-	if( RA3InvalidTargetsDeathUpdate::ra3BeaconDeathOn() || RA3OCLMonitorUpdate::ra3MonitorOn() )
+	// (784940) its ability of the same power keeps them, if it has one that does; else its monitor
+	RA3OCLMonitorSpecialAbilityUpdate *const keeper = RA3OCLMonitorSpecialAbilityUpdate::of( getObject(), modData->m_specialPowerTemplate );
+	if( keeper != nullptr || RA3InvalidTargetsDeathUpdate::ra3BeaconDeathOn() || RA3OCLMonitorUpdate::ra3MonitorOn() )
 		for( ObjectID id = ra3First; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
 			if( Object *made = TheGameLogic->findObjectByID( id ) )
 			{
 				ra3Made.push_back( id );
-				RA3OCLMonitorUpdate::ra3MonitorTake( getObject(), made );
+				if( keeper != nullptr )
+					keeper->take( made );
+				else
+					RA3OCLMonitorUpdate::ra3MonitorTake( getObject(), made );
 			}
 	const ObjectID ra3DestFirst = TheGameLogic->getObjectIDCounter();
 	if( modData->m_destinationOCL )
@@ -539,7 +551,12 @@ void RA3OCLSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 	RA3SpecialPowerModule::doSpecialPowerAtLocation( &creationCoord, INVALID_ANGLE, commandOptions );
 
 	const RA3ObjectCreationList *ocl = findOCL();
+	const ObjectID first = TheGameLogic->getObjectIDCounter();
 	RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &creationCoord, false );
+	if( RA3OCLMonitorSpecialAbilityUpdate *keeper = RA3OCLMonitorSpecialAbilityUpdate::of( getObject(), getRA3OCLSpecialPowerModuleData()->m_specialPowerTemplate ) )
+		for( ObjectID id = first; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
+			if( const Object *made = TheGameLogic->findObjectByID( id ) )
+				keeper->take( made );
 }
 
 //-------------------------------------------------------------------------------------------------

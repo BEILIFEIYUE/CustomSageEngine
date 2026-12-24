@@ -25,6 +25,7 @@
 #include "Common/RA3Game.h"
 #include "Common/GameUtility.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageAssetDatabase.h"
 #include "Common/SageAssetManager.h"
@@ -338,6 +339,19 @@ void RA3Radar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 	Player *player = rts::getObservedOrLocalPlayer();
 	if( player == nullptr )
 		return;
+	// (B198A0; 7D32C1, A19DAC) hacked: not drawn anew
+	if( RA3Player::of( player )->isRA3RadarHacked() )
+	{
+		for( const Dot &d : m_ra3Dots )
+			TheDisplay->drawFillRect( ul.x + d.x, ul.y + d.y, d.w, d.h, d.color );
+		return;
+	}
+	m_ra3Dots.clear();
+	const auto dot = [&]( Int x, Int y, Int w, Int h, Color color )
+	{
+		m_ra3Dots.push_back( Dot{ x - ul.x, y - ul.y, w, h, color } );
+		TheDisplay->drawFillRect( x, y, w, h, color );
+	};
 	const Int playerIndex = player->getPlayerIndex();
 	const Real perWorld = m_mapExtent.width() > 0 ? width / m_mapExtent.width() : 0.0f;
 	// (UIRadarObjectsLayer: MinUnitDotSize 3, MinStructureDotSize 5)
@@ -392,11 +406,11 @@ void RA3Radar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 				const Int side = (std::max)( structures ? (Int)MIN_STRUCTURE : (Int)MIN_UNIT, (Int)REAL_TO_INT( across + 0.5f ) ) +
 												 (bracketed ? 4 : 0);
 				const Int x0 = REAL_TO_INT_FLOOR( x - side * 0.5f + 0.5f ), y0 = REAL_TO_INT_FLOOR( y - side * 0.5f + 0.5f );
-				TheDisplay->drawFillRect( x0 - 1, y0 - 1, side + 2, side + 2, black );
+				dot( x0 - 1, y0 - 1, side + 2, side + 2, black );
 				Color color = selected ? white : ((ghost ? (Color)ghost->color() : rObj->getColor()) | 0xff000000);
 				if( unseen )
 					color = 0xff000000 | ((color >> 1) & 0x007f7f7f);
-				TheDisplay->drawFillRect( x0, y0, side, side, color );
+				dot( x0, y0, side, side, color );
 				if( bracketed )
 				{
 					// in four brackets just outside its edge
@@ -408,16 +422,16 @@ void RA3Radar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 						{
 							const Int hx = xs[ c ], vy = ys[ r ];
 							const Int hy = r == 0 ? by0 : by1, vx = c == 0 ? bx0 : bx1;
-							TheDisplay->drawFillRect( hx - 1, hy - 1, arm + 2, thick + 2, black );
-							TheDisplay->drawFillRect( vx - 1, vy - 1, thick + 2, arm + 2, black );
+							dot( hx - 1, hy - 1, arm + 2, thick + 2, black );
+							dot( vx - 1, vy - 1, thick + 2, arm + 2, black );
 						}
 					for( Int c = 0; c < 2; ++c )
 						for( Int r = 0; r < 2; ++r )
 						{
 							const Int hx = xs[ c ], vy = ys[ r ];
 							const Int hy = r == 0 ? by0 : by1, vx = c == 0 ? bx0 : bx1;
-							TheDisplay->drawFillRect( hx, hy, arm, thick, bracket );
-							TheDisplay->drawFillRect( vx, vy, thick, arm, bracket );
+							dot( hx, hy, arm, thick, bracket );
+							dot( vx, vy, thick, arm, bracket );
 						}
 				}
 			}
@@ -534,7 +548,10 @@ Bool RA3Radar::drawOwnLook( const ICoord2D &ul, const ICoord2D &lr )
 	const Int pixelX = m_drawRegion.lo.x, pixelY = m_drawRegion.lo.y;
 	const Int width = m_drawRegion.hi.x - pixelX, height = m_drawRegion.hi.y - pixelY;
 	const Int scaledWidth = lr.x - ul.x, scaledHeight = lr.y - ul.y;
-	m_ra3Pictures.clear();
+	Player *seenBy = rts::getObservedOrLocalPlayer();
+	const Bool hacked = seenBy != nullptr && RA3Player::of( seenBy )->isRA3RadarHacked();
+	if( !hacked )
+		m_ra3Pictures.clear();
 	if( scaledWidth <= 0 || scaledHeight <= 0 )
 		return TRUE;
 
@@ -567,7 +584,7 @@ Bool RA3Radar::drawOwnLook( const ICoord2D &ul, const ICoord2D &lr )
 		m_ra3SpecialFrame = frame;
 	}
 	Player *player = rts::getObservedOrLocalPlayer();
-	if( player == nullptr || ThePartitionManager == nullptr )
+	if( player == nullptr || ThePartitionManager == nullptr || hacked )
 		return TRUE;
 	for( UnsignedInt id : m_ra3Special )
 	{

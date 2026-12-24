@@ -18,8 +18,8 @@
 
 // CC3CreateAndEnterObjectSpecialPower.h -- Command & Conquer 3: what the list makes, its user gets into (the foxhole)
 // (CreateAndEnterObjectSpecialPower, an OCLSpecialPower; 1.9: 6549D7 / 654AB7, the made object 640CD6).
-// (Not here: an object with an AI of its own is entered later, DELAYED_ENTER_STRUCTURE, by the AI's update 61CBC5, whose
-// conditions are not all read yet: it is made and not entered.)
+// One with an AI of its own (a transport) is entered later (DELAYED_ENTER_STRUCTURE), by the user's AI once idle (61CBC5:
+// CC3AIUpdateInterface). GGC_CC3_CALLTRANSPORT_OLD=1: it is made and not entered
 
 #pragma once
 
@@ -39,7 +39,16 @@ public:
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
 
+	/// one of obj's (a squad has two: the foxhole and the transport); waiting: the one that has something to be entered later
+	static CC3CreateAndEnterObjectSpecialPower *of( const Object *obj, Bool waiting );
+	static Bool entersLater();
+	/// (AI+1028) what is to be entered later
+	ObjectID getCalled() const { return m_called; }
+	void setCalled( ObjectID id ) { m_called = id; }
+
 private:
+	ObjectID m_called = INVALID_ID;
+
 	/// the user into what was made since that id
 	void enterMade( ObjectID first );
 };

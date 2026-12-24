@@ -313,6 +313,9 @@ struct BinaryOCLCreateObjectNugget
 	bool ra3OrientToMoveDest = false;
 	bool ra3MoveTargetUsesOffset = false;
 	bool ra3MoveEvacuate = false;
+	bool cc3SpawnAround = false;	///< (Command & Conquer 3's lists: RA3CreateObjectNugget.h)
+	bool cc3MoveTargetUsesDisposition = false;
+	bool cc3EvacuateAndExit = false;
 	std::string ra3FireSpecialPower;
 	bool ra3ReflectToSource = false;
 	bool hasStartBusy = false;
@@ -595,6 +598,7 @@ struct BinaryWeaponItem
 	int preAttackType = 0;
 	int ra3PreAttackPer = 0;
 	bool ra3FinishAttackOnceStarted = false;
+	std::string combinedAttackFilter;	// (CombinedAttackObjectFilter)
 	bool ra3AttackNeedsLineOfSight = false;
 	bool ra3LineOfSightFlag = false;
 	bool ra3IgnoreWallRelationship = false;
@@ -1133,6 +1137,7 @@ struct BinaryAIUpdateSpec
 	std::vector<std::string> ra3CanPickDynamicTargetTypes;
 	bool ra3CanAutoAcquireNonAutoAcquirable = false;
 	bool ra3FirstAIModule = false;
+	int ra3MaxCombineChildren = 1;
 	bool ra3RotateToTarget = false;
 	bool ra3NoChooser = false;
 	bool ra3HasWeaponSetActiveSpec = false;
@@ -1744,6 +1749,12 @@ struct BinarySpecialAbilityUpdateSpec
 	bool hasBeamDamageInterval = false;
 	uint32_t beamDamageIntervalMs = 0;
 	uint32_t beamOptions = 0;
+	float cc3Radius = 0.0f;	// (CC3StoreObjectsSpecialPower, RA3TeleportToCasterSpecialPower)
+	float teleportMinRadius = 0.0f;
+	float teleportMaxRadius = 0.0f;
+	std::string teleportTriggerFX;
+	std::string teleportTargetFX;
+	bool teleportKillInBadSpot = false;
 	std::vector<int> beamLaserIds;
 	bool beamDissipateOnDead = false;
 	bool hasMinimumUnpackTime = false;

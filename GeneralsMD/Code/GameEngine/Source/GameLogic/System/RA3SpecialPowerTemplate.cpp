@@ -210,6 +210,11 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 	// Native 32-bit Flags mask (+28)
 	const std::vector<uint32_t> flagWords = t.getFlags("Flags", 1);
 	m_flags = flagWords.empty() ? 0u : flagWords[0];
+	// (Command & Conquer 3's list has IS_TAINTABLE at 8: its 9..18 are our 8..17, and no NOT_IN_NANOSWARM; its code asks by its own
+	// numbers: 61A452 10 for the fog, 5D5272 9 for cliffs, 5D5509 12 for the target's statuses). GGC_CC3_SPFLAGS_OLD=1: as they are
+	const char *flagsOld = GGC_LOGIC_ENV("GGC_CC3_SPFLAGS_OLD");
+	if (Sage::currentGame() == Sage::Game::TiberiumWars && Sage::cc3Sage2() && !(flagsOld != nullptr && flagsOld[0] == '1'))
+		m_flags = (m_flags & 0xFFu) | ((m_flags >> 1) & 0x3FF00u) | (m_flags & ~0x7FFFFu);
 
 	m_reloadSeconds = t.getFloat("ReloadTime", 0.0f);
 	bindAudioRef(t, "InitiateSound", m_initiateSound, mgr);

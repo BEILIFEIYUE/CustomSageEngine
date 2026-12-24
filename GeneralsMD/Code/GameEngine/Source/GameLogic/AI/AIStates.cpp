@@ -65,6 +65,7 @@
 #include "Common/OpenCNCRules.h"	// OpenCNC (S3-2)
 
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/JetAIUpdate.h"
@@ -74,7 +75,6 @@
 #include "Common/PerfStats.h"	// OpenCNC (e14_s56) -perfReport's counts (reads only)
 
 
-static Bool cannotPossiblyAttackObject( State *thisState, void* userData );
 
 //----------------------------------------------------------------------------------------------------------
 AICommandParms::AICommandParms(AICommandType cmd, CommandSourceType cmdSource) :
@@ -1285,7 +1285,7 @@ Bool outOfWeaponRangePosition( State *thisState, void* userData )
 /**
  * Return true if the machine's owner's cannot attack in any way
  */
-static Bool cannotPossiblyAttackObject( State *thisState, void* userData )
+Bool cannotPossiblyAttackObject( State *thisState, void* userData )
 {
 	AbleToAttackType attackType = (AbleToAttackType)(UnsignedInt)(intptr_t)userData;
 	Object *obj = thisState->getMachineOwner();
@@ -5591,6 +5591,8 @@ void AIAttackState::xfer( Xfer *xfer )
 
 	if (hasMachine && m_attackMachine==nullptr)	{
 		// create new state machine for attack behavior
+		m_attackMachine = CC3DeployStyleAIUpdate::makeAttackMachine(getMachineOwner(), this, m_follow, m_isAttackingObject, m_isForceAttacking);
+		if (m_attackMachine == nullptr)
 		m_attackMachine = newInstance(AttackStateMachine)(getMachineOwner(), this, "AIAttackMachine", m_follow, m_isAttackingObject, m_isForceAttacking  );
 	}
 	if (hasMachine) {
@@ -5700,6 +5702,8 @@ StateReturnType AIAttackState::onEnter()
 
 	// create new state machine for attack behavior
 	//CRCDEBUG_LOG(("AIAttackState::onEnter() - constructing state machine for object %d", getMachineOwner()->getID()));
+	m_attackMachine = CC3DeployStyleAIUpdate::makeAttackMachine(source, this, m_follow, m_isAttackingObject, m_isForceAttacking);
+	if (m_attackMachine == nullptr)
 	m_attackMachine = newInstance(AttackStateMachine)(source, this, "AIAttackMachine", m_follow, m_isAttackingObject, m_isForceAttacking  );
 
 #ifdef STATE_MACHINE_DEBUG

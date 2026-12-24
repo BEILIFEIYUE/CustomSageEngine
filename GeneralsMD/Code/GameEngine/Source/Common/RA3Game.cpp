@@ -29,6 +29,7 @@
 #include "Common/SageSettings/SageCameraSettings.h"
 #include "Common/SageSettings/SageMultiplayerSettings.h"
 #include "Common/SageSettings/SageSettingsSource.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/RA3Profile.h"
 #include "Common/RA3Tutorial.h"
 
@@ -671,6 +672,7 @@ void report(UnsignedInt frame)
 //   expect <unit> moved | displacement <|<=|=|>=|> <value>   (of its measurement so far: the way it went; how far it
 //                                                (straight) from where it was)
 //   measure <unit> [vs <unit2>]         (from now on: its movement, turning, shots and the damage unit2 takes)
+//   radarjam|radarhack <seconds>        (12-24) the player's radar taken, or stopped, as by an enemy's power; expect radarhacked|radarfree
 //   measure <unit> report               (one "[ra3measure]" line: speeds, turn rate, shot intervals, damage)
 //   quit
 // <where> is "at <x> <y>" or "near <unit>|start <dx> <dy>" (start: the local player's first unit).
@@ -3540,7 +3542,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	// (R6.9 (1)) expect defeated|notdefeated|victorious|radar|noradar [enemy]: the player (the local one, or the enemy) is
 	// out by the rule (VictoryConditions), has won, has radar
 	if (w[0] == "expect" && w.size() >= 2 && (w[1] == "defeated" || w[1] == "notdefeated" || w[1] == "victorious" ||
-	                                          w[1] == "radar" || w[1] == "noradar"))
+	                                          w[1] == "radar" || w[1] == "noradar" || w[1] == "radarhacked" || w[1] == "radarfree"))
 	{
 		Player *me = scenarioPlayer();
 		Player *p = w.size() >= 3 && w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
@@ -3550,10 +3552,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		else if (p && TheVictoryConditions && w[1] == "victorious")
 			v = TheVictoryConditions->hasAchievedVictory(p);
 		else if (p)
-			v = p->hasRadar() == (w[1] == "radar");
+			v = w[1] == "radarhacked" || w[1] == "radarfree" ? RA3Player::of(p)->isRA3RadarHacked() == (w[1] == "radarhacked") :
+			    p->hasRadar() == (w[1] == "radar");
 		char text[128];
 		snprintf(text, sizeof(text), "%s%s%s", w[1].c_str(), w.size() >= 3 ? " " : "", w.size() >= 3 ? w[2].c_str() : "");
 		expectResult(c, v, text);
+		return;
+	}
+	// (12-24) radarjam|radarhack <seconds>: as the enemy's power would (none of Red Alert 3's units has them)
+	if ((w[0] == "radarjam" || w[0] == "radarhack") && w.size() >= 2)
+	{
+		Player *me = scenarioPlayer();
+		const Player *from = me ? enemyOf(me) : nullptr;
+		const UnsignedInt until = TheGameLogic->getFrame() + (UnsignedInt)(atoi(w[1].c_str()) * LOGICFRAMES_PER_SECOND);
+		if (from && w[0] == "radarjam")
+			RA3Player::jamRA3Radar(from, until, Coord3D(), -1.0f);
+		else if (from)
+			RA3Player::hackRA3Radar(from, until);
+		scn("t=%u %s %s seconds", t, w[0].c_str(), w[1].c_str());
 		return;
 	}
 	// (R6.8 (2)) expect eva|evaasked <EvaEvent> <cmp> <n>: how many times the announcement played to the local player
@@ -7240,6 +7256,7 @@ void RA3Game::importGameData()
 	                       iniFactions ? &playerTemplateIni : nullptr, iniFactions ? &gameDataIni : nullptr);
 	for (const std::string &n : gd.notes)
 		say("game data: %s", n.c_str());
+	SageUnitAISettings::get().setFromGameDataIni(gd.gameData);
 	if (!SageCameraSettings::get().isLoaded())
 	{
 		SageCameraSettings::get().setFromGameDataIni(gd.camera);

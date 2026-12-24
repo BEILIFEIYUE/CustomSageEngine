@@ -97,6 +97,9 @@
 #include "GameLogic/Module/CC3ShieldBody.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
+#include "GameLogic/Module/CC3StoreObjectsSpecialPower.h"
+#include "GameLogic/Module/RA3TeleportToCasterSpecialPower.h"
+#include "GameLogic/Module/CC3TeleportToCasterSpecialPower.h"
 #include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3TransportPowers.h"
@@ -1516,6 +1519,7 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 		}
 		if (src.ra3CanAutoAcquireNonAutoAcquirable)
 			ra3ai->m_ra3CanAutoAcquireNonAutoAcquirable = TRUE;
+		ra3ai->m_ra3MaxCombineChildren = src.ra3MaxCombineChildren;
 		if (src.ra3FirstAIModule)
 			ra3ai->m_ra3FirstAIModule = TRUE;
 		if (src.ra3RotateToTarget)
@@ -6165,6 +6169,19 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				sa->m_beamDissipateOnDead = src.beamDissipateOnDead ? TRUE : FALSE;
 				if (src.hasMinimumUnpackTime)
 					sa->m_minimumUnpackTime = msToFramesDuration(src.minimumUnpackTimeMs);
+				if (ms.className == "CC3StoreObjectsSpecialPower")
+					static_cast<CC3StoreObjectsSpecialPowerModuleData *>(sa)->m_radius = iniQuantizeNum(src.cc3Radius);
+				else if (ms.className == "RA3TeleportToCasterSpecialPower")
+				{
+					RA3TeleportToCasterSpecialPowerModuleData *tp = static_cast<RA3TeleportToCasterSpecialPowerModuleData *>(sa);
+					tp->m_minRadius = iniQuantizeNum(src.teleportMinRadius);
+					tp->m_maxRadius = iniQuantizeNum(src.teleportMaxRadius);
+					tp->m_killInBadSpot = src.teleportKillInBadSpot ? TRUE : FALSE;
+					if (!src.teleportTriggerFX.empty() && TheSageFXListStore)
+						tp->m_triggerFX = TheSageFXListStore->findFXList(src.teleportTriggerFX.c_str());
+					if (!src.teleportTargetFX.empty() && TheSageFXListStore)
+						tp->m_targetFX = TheSageFXListStore->findFXList(src.teleportTargetFX.c_str());
+				}
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_SPECIAL_POWER_MODULE:
@@ -6174,6 +6191,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					throw INI_INVALID_DATA;
 				const auto &src = *static_cast<const Sage::BinarySpecialPowerModuleSpec *>(ms.ext.get());
 				const bool isRA3SP = (ms.className == "RA3SpecialPowerModule" ||
+				                      ms.className == "RA3CombineSpecialPower" || ms.className == "RA3UncombineSpecialPower" ||
 				                      ms.className == "RA3ActivateModuleSpecialPower" ||
 				                      ms.className == "RA3ReturnToProducerSpecialPower" ||
 				                      ms.className == "RA3RecallUnitsSpecialPower" ||
@@ -6205,7 +6223,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 						static const char *const kRA3OCLCreateLocNames[] = {
 							"CREATE_AT_EDGE_NEAR_SOURCE", "CREATE_AT_EDGE_NEAR_TARGET", "CREATE_AT_LOCATION",
 							"USE_OWNER_OBJECT", "CREATE_ABOVE_LOCATION", "CREATE_AT_EDGE_FARTHEST_FROM_TARGET",
-							"RA3_CREATE_AT_EDGE_ALONG_PATH_LINE", nullptr
+							"RA3_CREATE_AT_EDGE_ALONG_PATH_LINE", "CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION", nullptr
 						};
 						for (const auto &uo : src.upgradeOCLs)
 						{

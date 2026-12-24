@@ -236,6 +236,7 @@ TurretAIData *RA3AIUpdateModuleData::newTurretData() const
 		{ "RA3CanPickDynamicTargets", INI::parseBool, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3CanPickDynamicTargets) },
 		{ "RA3CanPickDynamicTargetType", INI::parseBitString32, TheRA3DynamicTargetTypeNames, offsetof(RA3AIUpdateModuleData, m_ra3CanPickDynamicTargetType) },
 		{ "RA3CanAutoAcquireNonAutoAcquirable", INI::parseBool, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3CanAutoAcquireNonAutoAcquirable) },
+		{ "RA3MaxCombineChildren", INI::parseInt, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3MaxCombineChildren) },
 		{ "RA3FirstAIModule", INI::parseBool, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3FirstAIModule) },
 		{ "RA3RotateToTargetWhenAiming", INI::parseBool, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3RotateToTarget) },
 		{ "RA3NoTargetChooser", INI::parseBool, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3NoChooser) },
@@ -369,7 +370,7 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	if (xfer->getXferMode() == XFER_CRC)
 		return;
 
-	XferVersion currentVersion = 18;
+	XferVersion currentVersion = 19;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	if (version >= 18)
@@ -544,6 +545,17 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	}
 	if (version >= 17)
 		xfer->xferReal( &m_explicitGoalDistance );
+	if (version >= 19)
+	{
+		xfer->xferObjectID( &m_combineParent );
+		xfer->xferObjectID( &m_combineTarget );
+		xfer->xferBool( &m_combineFought );
+		UnsignedInt count = (UnsignedInt)m_combineChildren.size();
+		xfer->xferUnsignedInt( &count );
+		m_combineChildren.resize( count, INVALID_ID );
+		for (ObjectID &id : m_combineChildren)
+			xfer->xferObjectID( &id );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2829,6 +2841,11 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	}
 
 	m_isInUpdate = FALSE;
+
+	if (m_combineParent != INVALID_ID && isIdle())
+		updateCombined();
+	if (m_combineParent != INVALID_ID)
+		subMachineSleep = UPDATE_SLEEP_NONE;
 
 	if (ra3Miner != nullptr)
 	{
@@ -5234,6 +5251,9 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	} ra3MinerCmdGuard = { ra3Miner, this, ra3MinerWasInExit };
 	if (parms->m_cmdSource == CMD_FROM_PLAYER && RA3EmotionTrackerUpdate::ra3IsEmotionPreventingPlayerCommands(getObject()))
 		return;
+	// (Command & Conquer 3, 60B99D) one that is with another is not any more once the player tells it something
+	if (parms->m_cmdSource == CMD_FROM_PLAYER && m_combineParent != INVALID_ID)
+		uncombine();
 	// (Command & Conquer 3, 61BD26) a squad: its members hear of it first
 	if (getObject()->isKindOf(KINDOF_MOB_NEXUS))
 		if (CC3HordeContain *horde = CC3HordeContain::of(getObject()))
@@ -6343,6 +6363,20 @@ Bool RA3AIUpdateInterface::ra3MayPickDynamic() const
 	if ( ( d->m_ra3CanPickDynamicTargetType & 0x4 ) != 0 && ra3StancesApply() && m_unitStance == RA3_STANCE_AGGRESSIVE )
 		return TRUE;
 	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIUpdateInterface::moveToAndDelete( const Coord3D &to, CommandSourceType cmdSource )
+{
+	if (!getObject()->isMobile())
+		return;
+	getStateMachine()->clear();
+	getStateMachine()->setGoalPosition( &to );
+	m_blockedFrames = 0;
+	m_isBlocked = FALSE;
+	m_isBlockedAndStuck = FALSE;
+	setLastCommandSource( cmdSource );
+	getStateMachine()->setState( AI_MOVE_AND_DELETE );
 }
 
 //-------------------------------------------------------------------------------------------------

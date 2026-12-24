@@ -108,6 +108,16 @@ static void parseAbilityTime(INI *ini, void *, void *store, const void *);   // 
 /// (multi-game 1.3.10b) at most this long coming down (then its own locomotor set all the same)
 #define LAND_PATIENCE ((UnsignedInt)(10 * LOGICFRAMES_PER_SECOND))
 
+/// ActivatePower = <power> <0 its own place, 1 the target's, 2 the target>
+static void parseActivated(INI *ini, void *, void *store, const void *)
+{
+	RA3SpecialAbilityUpdateModuleData::Activated a = { nullptr, 1 };
+	RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI(ini, nullptr, &a.power, nullptr);
+	a.at = INI::scanInt(ini->getNextToken());
+	if (a.power != nullptr)
+		static_cast<std::vector<RA3SpecialAbilityUpdateModuleData::Activated> *>(store)->push_back(a);
+}
+
 static void parseIntVectorAppend(INI *ini, void *, void *store, const void *)
 {
 	std::vector<Int> *vec = static_cast<std::vector<Int> *>(store);
@@ -125,6 +135,9 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "StartAbilityRange", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_startAbilityRange) },
 		{ "UnpackTime", parseAbilityTime, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackTime) },
 		{ "PackTime", parseAbilityTime, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_packTime) },
+		{ "PreparationTime", parseAbilityTime, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_prepTime) },
+		{ "StartRechargeOnExit", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_rechargeOnExit) },
+		{ "ActivatePower", parseActivated, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_activated) },
 		{ "BusyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyTime) },
 		{ "UnpackConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackConditions) },
 		{ "ActiveConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_activeConditions) },
@@ -690,6 +703,7 @@ Bool RA3SpecialAbilityUpdate::aimPoint( Coord3D &out ) const
 void RA3SpecialAbilityUpdate::finish()
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	onEnded();
 	// OpenCNC (rules 4, E218 12-08, 10'-c REPLACE_TRIGGER_BUSY; 784C90 (+0x90, the end / abort) clears 162, E1) the UNPACKING its
 	// stage's trigger put on its unit, off. GGC_RA3_REPLACE_TRIGGER_BUSY_OLD=1: none was put on
 	if (m_state == STATE_REPLACE_STAGE && replaceTriggerBusyOn())
@@ -1090,7 +1104,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
 		startUnpackBusy(now);	// (S-A1 v3, B4)
 	}
-	if (m_state == STATE_UNPACK)
+	if (m_state == STATE_UNPACK || m_state == STATE_PREPARE)
 	{
 		// OpenCNC (rules 4, E103 11-30, the ability leftovers package MC1-8; R42A-12: 76C540, E1) while its unit flies itself the
 		// step stands still: its end one frame on (the original's count not taken down). GGC_RA3_THROWN_HOLD_OLD=1: not
@@ -1102,6 +1116,17 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (now < m_stateEnd)
 			return UPDATE_SLEEP_NONE;
 		obj->clearModelConditionFlags(d->m_unpackingConditions);
+		if (m_state == STATE_UNPACK && d->m_prepTime > 0)
+		{
+			m_state = STATE_PREPARE;
+			m_stateEnd = now + d->m_prepTime;
+			if (RA3TurretAI::ra3AbilityActiveOn())
+			{
+				RA3WeaponStatuses::set(obj, "USING_ABILITY", TRUE);
+				RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
+			}
+			return UPDATE_SLEEP_NONE;
+		}
 		if (RA3TurretAI::ra3AbilityActiveOn())
 		{
 			RA3WeaponStatuses::set(obj, "USING_ABILITY", TRUE);
@@ -1322,7 +1347,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (logAbility())
 			fprintf(stderr, "[ra3ability] frame %u %s: triggered%s\n", now, obj->getTemplate()->getName().str(), d->m_weapon ? ", fired" : "");
 		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPowerTemplate))
-			spm->markSpecialPowerTriggered(&aim);
+			spm->markSpecialPowerTriggered(&aim, !d->m_rechargeOnExit);
 		if (d->m_triggerSound.isNotEmpty() && TheAudio)
 		{
 			AudioEventRTS ev(d->m_triggerSound);
@@ -1340,6 +1365,17 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				else
 					next->doSpecialPower(0);
 			}
+		for (const RA3SpecialAbilityUpdateModuleData::Activated &a : d->m_activated)
+			if (RA3SpecialPowerModule *next = RA3ObjectExtension::specialPowerModule(obj, a.power))
+			{
+				if (a.at == 0)
+					next->doSpecialPowerAtLocation(obj->getPosition(), INVALID_ANGLE, 0);
+				else if (a.at == 1)
+					next->doSpecialPowerAtLocation(&aim, INVALID_ANGLE, 0);
+				else if (target)
+					next->doSpecialPowerAtObject(target, 0);
+			}
+		onTriggered( target, aim );
 		--s_ownCalls;	// (S-A2, K)
 		// (multi-game 1.3.17a) a teleport: there now
 		if (d->m_teleport)
@@ -1656,6 +1692,11 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		}
 		if (now < m_stateEnd)
 			return UPDATE_SLEEP_NONE;
+		if (packHeld())
+			return UPDATE_SLEEP_NONE;
+		if (d->m_rechargeOnExit)
+			if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPowerTemplate))
+				spm->startPowerRecharge();
 		const Bool replace = !d->m_replaceWith.empty();
 		finish();
 		if (replace)
@@ -1846,7 +1887,7 @@ Bool RA3SpecialAbilityUpdate::ra3CancelForFreeze(Object *obj)
 			// 6F6040: the machine in 99 .. 102 (ours: unpacking to the trigger, packing up; not the approach, the turn (87), our stages)
 			// (E256 12-14, REPLACE_NOROOM_PACK) the no-room wait (STATE_NOROOM_PACK, only with that switch on) is its machine's 102 Pack too
 			const Bool ra3Packing = a->m_state == STATE_PACK || a->m_state == STATE_NOROOM_PACK;
-			if (a->m_state != STATE_UNPACK && !ra3Packing)
+			if (a->m_state != STATE_UNPACK && a->m_state != STATE_PREPARE && !ra3Packing)
 				continue;
 			// and not packing up (+56 1 / 3) with no reload (839C50 0)
 			const RA3SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
@@ -2419,7 +2460,7 @@ void RA3SpecialAbilityUpdate::setNamedStatus( Object *obj, const char *status, B
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialAbilityUpdate::cc3TargetRefused() const
 {
-	if (!optBit(0) || m_target == INVALID_ID || (m_state != STATE_APPROACH && m_state != STATE_FACE && m_state != STATE_UNPACK) ||
+	if (!optBit(0) || m_target == INVALID_ID || (m_state != STATE_APPROACH && m_state != STATE_FACE && m_state != STATE_UNPACK && m_state != STATE_PREPARE) ||
 		!Sage::structuredGame(Sage::currentGame()) || !Sage::sage2Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");

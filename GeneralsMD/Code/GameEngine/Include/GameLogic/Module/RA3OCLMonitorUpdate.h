@@ -40,6 +40,8 @@ class RA3OCLMonitorUpdate : public UpdateModule
 
 public:
 	RA3OCLMonitorUpdate( Thing *thing, const ModuleData *moduleData );
+	/// let go: OCLMONITOR_MONITOR_RELEASED; dead at once if its own monitor has KILL_WHEN_RELEASED
+	static void ra3Release( Object *o );
 
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;

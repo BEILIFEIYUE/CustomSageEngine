@@ -312,6 +312,7 @@
 #include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
 #include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
 #include "GameLogic/Module/CC3SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/CC3UnpauseSpecialPowerUpgrade.h"
 #include "GameLogic/Module/CC3SpecialPowerDispatchSpecialPower.h"
@@ -337,6 +338,21 @@
 #include "GameLogic/Module/CC3TunnelContain.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPowerModule.h"
+#include "GameLogic/Module/CC3StoreObjectsSpecialPower.h"
+#include "GameLogic/Module/CC3OCLSpecialPower.h"
+#include "GameLogic/Module/CC3OCLMonitorSpecialAbilityUpdate.h"
+#include "GameLogic/Module/CC3RadarJamSpecialPower.h"
+#include "GameLogic/Module/CC3RadarHackSpecialPower.h"
+#include "GameLogic/Module/CC3StrafeAreaUpdate.h"
+#include "GameLogic/Module/CC3TransportHelicopterAIUpdate.h"
+#include "GameLogic/Module/CC3CloneStoredObjectsSpecialPower.h"
+#include "GameLogic/Module/RA3TeleportToCasterSpecialPower.h"
+#include "GameLogic/Module/CC3TeleportToCasterSpecialPower.h"
+#include "GameLogic/Module/CC3CloakModules.h"
+#include "GameLogic/Module/CC3ReplaceSelfUpgrade.h"
+#include "GameLogic/Module/CC3UpgradeGrantModules.h"
+#include "GameLogic/Module/CC3ReturnToDockSpecialPower.h"
+#include "GameLogic/Module/CC3CombineSpecialPowerModule.h"
 #include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3Combine.h"
 #include "GameLogic/Module/CC3Tiberium.h"
@@ -930,6 +946,8 @@ void ModuleFactory::init()
 	addModule( CC3TiberiumCrystalBehavior );
 	addModule( CC3TiberiumFieldBehavior );
 	addModule( CC3SupplyTruckAIUpdate );
+	addModule( RA3DeployStyleAIUpdate );
+	addModule( CC3DeployStyleAIUpdate );
 	addModule( CC3SupplyCenterDockUpdate );
 	addModule( CC3UnpauseSpecialPowerUpgrade );
 	addModule( CC3SpecialPowerDispatchSpecialPower );
@@ -958,6 +976,39 @@ void ModuleFactory::init()
 	addModule( CC3TunnelContain );
 	addModule( CC3TemporaryOwnerSpecialPower );
 	addModule( CC3TemporaryOwnerSpecialPowerModule );
+	addModule( CC3StoreObjectsSpecialPower );
+	addModule( CC3OCLSpecialPower );
+	addModule( RA3OCLMonitorSpecialAbilityUpdate );
+	addModule( CC3OCLMonitorSpecialAbilityUpdate );
+	addModule( RA3RadarJamSpecialPower );
+	addModule( CC3RadarJamSpecialPower );
+	addModule( RA3RadarHackSpecialPower );
+	addModule( CC3RadarHackSpecialPower );
+	addModule( CC3StrafeAreaUpdate );
+	addModule( CC3TransportHelicopterAIUpdate );
+	addModule( RA3CloneStoredObjectsSpecialPower );
+	addModule( CC3CloneStoredObjectsSpecialPower );
+	addModule( RA3TeleportToCasterSpecialPower );
+	addModule( CC3TeleportToCasterSpecialPower );
+	addModule( RA3GrantUpgradeAreaSpecialPower );
+	addModule( CC3GrantUpgradeAreaSpecialPower );
+	addModule( CC3StealthUpgrade );
+	addModule( RA3ReplaceSelfUpgrade );
+	addModule( RA3GiveOrRestoreUpgradeSpecialPower );
+	addModule( CC3ReplaceSelfUpgrade );
+	addModule( CC3GiveOrRestoreUpgradeSpecialPower );
+	addModule( RA3GrantUpgradeCreate );
+	addModule( RA3UpgradeDie );
+	addModule( RA3RemoveUpgradeUpgrade );
+	addModule( RA3ReturnToDockSpecialPower );
+	addModule( CC3GrantUpgradeCreate );
+	addModule( CC3UpgradeDie );
+	addModule( CC3RemoveUpgradeUpgrade );
+	addModule( CC3ReturnToDockSpecialPower );
+	addModule( RA3CombineSpecialPower );
+	addModule( RA3UncombineSpecialPower );
+	addModule( CC3CombineSpecialPowerModule );
+	addModule( CC3UncombineSpecialPowerModule );
 	addModule( RA3TemporaryOwnerSpecialPower );
 	addModule( CC3CombineUpdate );
 	addModule( CC3UncombineSpecialPower );

@@ -43,6 +43,7 @@
 #include "Common/SageAssetDatabase.h"
 
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,8 @@ struct GameDataIni
 		float shake[6] = {};                ///< subtle, normal, strong, severe, cine extreme, cine insane
 		float maxShakeIntensity = 0, maxShakeRange = 0;
 	} camera;
+	/// every number of the GameData block of their gamedata.ini by its name (50% is 50): Common/SageSettings/SageUnitAISettings.h
+	std::map<std::string, float> gameData;
 	std::vector<std::string> startingBuildings;   ///< GameObjects the factions start with
 	/// (R6.7) the secret protocols: every PlayerTech as a "Science" block (named RA3_<PlayerTech>, the ones it needs first),
 	/// the ranks of the first playable faction's TechRank as "Rank" blocks (the engine's ranks are the same for everyone)

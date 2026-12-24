@@ -1332,7 +1332,7 @@ Real RA3Weapon::getAttackRange(const Object *source) const
 	// its clip (the Century bomber: its range falls as it drops its bombs)
 	if (ra3Template()->isRA3ScaleRangeByAmmo() && ra3Template()->getClipSize() > 0 && ra3RangeRules())
 		return ra3Template()->getAttackRange(bonus) * (Real)m_ammoInClip / (Real)ra3Template()->getClipSize();
-	return ra3Template()->getAttackRange(bonus);
+	return SageUnitAISettings::get().garrisonedReach(source, bonus.getField(WeaponBonus::RANGE), ra3Template()->getAttackRange(bonus));
 
 	//Contained objects have longer ranges.
 	//const Object *container = source->getContainedBy();
@@ -1366,6 +1366,7 @@ Real RA3Weapon::getRA3Reach(const Object *source, Real dz) const
 	if ((restricted > 0.0f && fabs(dz) > restricted) || reach < 0.0f)
 		reach = 0.0f;
 	reach = reach * bonus.getField(WeaponBonus::RANGE);
+	reach = SageUnitAISettings::get().garrisonedReach(source, bonus.getField(WeaponBonus::RANGE), reach);
 	if (ra3Template()->isRA3ScaleRangeByAmmo() && ra3Template()->getClipSize() > 0)
 		return reach * (Real)m_ammoInClip / (Real)ra3Template()->getClipSize();
 	return reach;

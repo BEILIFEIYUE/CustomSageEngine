@@ -2448,6 +2448,8 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 			if (item.ra3PreAttackPer != 0)
 				weapon->m_ra3PreAttackPer = item.ra3PreAttackPer;
 		}
+		if (!item.combinedAttackFilter.empty())
+			weapon->m_combinedAttackFilter = WeaponEffect::createFilterFromSageString(item.combinedAttackFilter.c_str());
 		if (item.ra3FinishAttackOnceStarted)
 			weapon->m_ra3FinishAttack = TRUE;
 		if (item.ra3AttackNeedsLineOfSight)
@@ -2560,6 +2562,15 @@ Bool RA3WeaponTemplate::ra3FiringStatusAllows( const Object *source ) const
 		if (!RA3WeaponStatuses::isOnForWeaponSlot(source, m_ra3RequiredFiringStatuses[r].str()))
 			return FALSE;
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponTemplate::ra3ChoiceStatusAllows( const Object *source ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_DEPLOYSTYLE_OLD");
+	if (!m_ra3CheckStatusFlagsInRangeChecks && !(old != nullptr && old[0] == '1'))
+		return TRUE;
+	return ra3FiringStatusAllows( source );
 }
 
 //-------------------------------------------------------------------------------------------------

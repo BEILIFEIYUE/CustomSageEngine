@@ -75,6 +75,12 @@ public:
 	ObjectID getRA3SpellBook() const;
 	/// OpenCNC (Red Alert 3, R6.9 (2)): a spy's radar freeze on him (counted: while any lasts he has no radar)
 	void freezeRA3Radar(Bool on) { m_ra3RadarFrozen += on ? 1 : (m_ra3RadarFrozen > 0 ? -1 : 0); }
+	/// (6EB030, 7C9890, 839170 with 12) from's enemies and the neutral players: their radars jammed there, or stopped, to that frame
+	static void jamRA3Radar(const Player *from, UnsignedInt until, const Coord3D &at, Real radius);
+	static void hackRA3Radar(const Player *from, UnsignedInt until);
+	Bool isRA3RadarHacked() const { return m_ra3RadarHacked != 0; }
+	/// (4DBFA0, B198A0) the seconds left of the first jam, rounded up; 0: no radar taken by one
+	UnsignedInt ra3RadarJamSeconds() const;
 	void setRA3SpellBook(ObjectID id);
 	Real getRA3ThreatModifier(Int attribute) const;
 	void activateRA3RedAlert();
@@ -149,7 +155,7 @@ protected:
 	virtual Bool staysDead() const override;
 	virtual void onObjectCaptured( Object *obj ) override;
 	virtual void onObjectBuilt( Object *obj, Bool byProducer ) override;
-	virtual XferVersion getXferVersion() const override { return 15; }
+	virtual XferVersion getXferVersion() const override { return 16; }
 	virtual void xferExtension( Xfer *xfer, XferVersion version ) override;
 
 private:
@@ -159,6 +165,11 @@ private:
 	RA3PlayerTechManager *m_ra3PlayerTechManager;	///< Standalone RA3 / Uprising PlayerTechManager (nullptr in ZH)
 	RA3RedAlertManager *m_ra3RedAlertManager;	///< Standalone RA3 / Uprising RedAlertManager (nullptr in ZH)
 	Int										m_ra3RadarFrozen;				///< (SAVE) OpenCNC (Red Alert 3, R6.9): freezeRA3Radar
+	struct RadarJam { UnsignedInt until; Real x, y, radius; };
+	Bool ra3RadarJammed() const;
+	void ra3RadarEdge(Bool had);					///< (7D31AE) the radar's sound, if it has come or gone
+	std::vector<RadarJam> m_ra3RadarJams;			///< (SAVE, version 16) jamRA3Radar
+	UnsignedInt m_ra3RadarHacked = 0;				///< (SAVE, version 16) hackRA3Radar: the last frame of it; 0: none
 	Real									m_ra3IncomeMultiplier;	///< OpenCNC (Red Alert 3, R8.2): getRA3IncomeMultiplier
 	Bool									m_ra3ShareResources = FALSE;	///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x841590)
 	Int										m_ra3HandicapPercent = 0;		///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x7DF870 / 0x79DCC0)

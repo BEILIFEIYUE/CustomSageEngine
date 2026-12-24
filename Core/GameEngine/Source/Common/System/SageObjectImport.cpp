@@ -515,6 +515,93 @@ bool hasHordeMembers(const TokenObject &t)
 	return false;
 }
 
+/// Command & Conquer 3's stored teleport by its own modules (cc3TeleportModule). GGC_CC3_TELEPORT_OLD=1: Red Alert 3's
+/// chronosphere ones, which do nothing with its data
+static bool cc3TeleportOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_TELEPORT_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+static std::string abilityOptionsLine(const TokenObject &m);
+static std::string ra3ParalyzeAbortLine(const TokenObject &m);
+
+/// a unit that unpacks to fight has its own AI (RA3DeployStyleAIUpdate; CC3Modules: its CC3 one). GGC_CC3_DEPLOYSTYLE_OLD=1,
+/// GGC_RA3_DEPLOYSTYLE_OLD=1: a plain one, without its own values, as before
+static bool deployStyleOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_DEPLOYSTYLE_OLD") : GGC_LOGIC_ENV("GGC_RA3_DEPLOYSTYLE_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// units that are one with another (combineModule): Command & Conquer 3's (GGC_CC3_COMBINE_OLD=1: its own CC3CombineUpdate as
+/// before), Red Alert 3's (none of its units; GGC_RA3_COMBINE_OLD=1: not read, as before)
+static bool combineOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_COMBINE_OLD") : GGC_LOGIC_ENV("GGC_RA3_COMBINE_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (upgradeModule) Command & Conquer 3's and Red Alert 3's; GGC_CC3_UPGRADEMODULES_OLD=1, GGC_RA3_UPGRADEMODULES_OLD=1: not
+/// read, as before
+static bool upgradeModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_UPGRADEMODULES_OLD") : GGC_LOGIC_ENV("GGC_RA3_UPGRADEMODULES_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (replaceModule) Command & Conquer 3's and Red Alert 3's; GGC_CC3_REPLACESELF_OLD=1, GGC_RA3_REPLACESELFUPGRADE_OLD=1: not
+/// read, as before
+static bool replaceModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_REPLACESELF_OLD") : GGC_LOGIC_ENV("GGC_RA3_REPLACESELFUPGRADE_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (cloakModule) Command & Conquer 3's and Red Alert 3's; GGC_CC3_CLOAKFIELD_OLD=1, GGC_RA3_GRANTAREA_OLD=1: not read, as before
+static bool cloakModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_CLOAKFIELD_OLD") : GGC_LOGIC_ENV("GGC_RA3_GRANTAREA_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (radarModule, activateModule) GGC_CC3_RADARJAM_OLD=1, GGC_RA3_RADARJAM_OLD=1: not read, as before
+static bool radarJamOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_RADARJAM_OLD") : GGC_LOGIC_ENV("GGC_RA3_RADARJAM_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (monitorModule, activateModule) GGC_CC3_OCLMONITORABILITY_OLD=1, GGC_RA3_OCLMONITORABILITY_OLD=1: not read, as before
+static bool monitorAbilityOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_OCLMONITORABILITY_OLD") : GGC_LOGIC_ENV("GGC_RA3_OCLMONITORABILITY_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// Command & Conquer 3's powers whose things come from the edge of the map, or are made at their own building (OCLSpecialPower:
+/// 64A948), and its lists' SPAWN_AROUND and evacuate and exit (6461F6). GGC_CC3_OCLEDGE_OLD=1: not read, as before
+/// Command & Conquer 3's transport helicopters by their own AI (CC3TransportHelicopterAIUpdate). GGC_CC3_TRANSPORTAI_OLD=1: Red
+/// Alert 3's aircraft's, whose machine for them has no landing
+static bool cc3TransportAIOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_TRANSPORTAI_OLD");
+	return currentGame() == Game::TiberiumWars && cc3Sage2() && !(old != nullptr && old[0] == '1');
+}
+static bool cc3EdgePowersOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_OCLEDGE_OLD");
+	return cc3Sage2() && !(old != nullptr && old[0] == '1');
+}
+static bool cc3EdgePlace(const char *where)
+{
+	static const char *const PLACES[] = {"CREATE_AT_EDGE_NEAR_SOURCE", "CREATE_AT_EDGE_NEAR_TARGET",
+	    "CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION", "USE_OWNER_OBJECT"};
+	for (const char *p : PLACES)
+		if (strcmp(where, p) == 0)
+			return cc3EdgePowersOn();
+	return false;
+}
+
 class Importer
 {
 public:
@@ -610,6 +697,8 @@ private:
 	/// Kane's Wrath's StoreObjectsSpecialPowerUpdate, TeleportToCasterSpecialPower: the Mastermind's teleport)
 	bool chronoPower(const TokenObject &t, uint32_t spId)
 	{
+		if (sage2Game() && cc3TeleportOn())
+			return false;	// (its plain SpecialPower module is one like any other's)
 		if (!structuredGame(currentGame()) || !spId)
 			return false;
 		for (const TokenObject &m : t.list("Behaviors"))
@@ -725,6 +814,15 @@ private:
 	std::string powerFilter(uint32_t spId);
 	/// a behaviour of Command & Conquer 3's that has its own module (or none yet); false: not one of those
 	bool cc3Sage2Module(std::string &behaviors, const TokenObject &m);
+	bool cc3TeleportModule(std::string &behaviors, const TokenObject &m);
+	bool monitorModule(std::string &behaviors, const TokenObject &m);
+	bool radarModule(std::string &behaviors, const TokenObject &m);
+	bool activateModule(std::string &behaviors, const TokenObject &t, const TokenObject &m);
+	bool cloneModule(std::string &behaviors, const TokenObject &m);
+	bool combineModule(std::string &behaviors, const TokenObject &m);
+	bool upgradeModule(std::string &behaviors, const TokenObject &m);
+	bool replaceModule(std::string &behaviors, const TokenObject &m);
+	bool cloakModule(std::string &behaviors, const TokenObject &m);
 	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
 	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
@@ -814,6 +912,7 @@ private:
 	std::string ra3CompareListSpec(const TokenObject &chooser, bool isTurret);
 	void ra3EmitChooserLines(std::string &s, const TokenObject &aiMod, float turretScan, float turretReacquire, float turretStartup);
 	void ra3EmitFirstAIModuleBlock(std::string &s, const TokenObject &t, const TokenObject &aiModule, const std::string &turret, float turretScan, float turretReacquire, float turretStartup, bool curvedOne, const std::vector<TokenObject> &weaponSetUpdates);
+	void cc3TransportHelicopterAI(std::string &s, const TokenObject &ai, const std::string &turret, float turretScan, float turretReacquire, float turretStartup, const std::vector<TokenObject> &weaponSetUpdates);
 public:
 	void ra3EmitTurretExtraChooserLines(std::string &turret, const TokenObject &ts);
 private:
@@ -2851,6 +2950,9 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		}
 	}
 	item.ra3FinishAttackOnceStarted = ra3Rules && t.getBool("FinishAttackOnceStarted");
+	const TokenObject combined = combineOn() ? t.object("CombinedAttackObjectFilter") : TokenObject();
+	if (combined.valid())
+		item.combinedAttackFilter = objectFilter(combined);
 	item.ra3AttackNeedsLineOfSight = ra3Rules && t.flagNamed("Flags", "ATTACK_NEEDS_LINE_OF_SIGHT");
 	const std::vector<uint32_t> wFlags = ra3Rules ? t.getFlags("Flags", 1) : std::vector<uint32_t>();
 	item.ra3LineOfSightFlag = ra3Rules && flagSet(wFlags, 4);
@@ -4651,6 +4753,361 @@ std::string Importer::ra3MindChain(const TokenObject &t, const TokenObject &m)
 	return std::string();
 }
 
+/// CombineSpecialPower and UncombineSpecialPower (RA3CombineSpecialPower, RA3UncombineSpecialPower; CC3Modules: its CC3 ones)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::combineModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool combine = m.isType("CombineSpecialPower");
+	if ((!combine && !m.isType("UncombineSpecialPower")) || !combineOn())
+		return false;
+	const std::string name = combine ? "RA3CombineSpecialPower" : "RA3UncombineSpecialPower";
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+	{
+		res.skipped.push_back("Behaviors/" + name + " (no template)");
+		return true;
+	}
+	behaviors += "  Behavior = " + name + " ModuleTag_" + name + "\n";
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += std::string("    UpdateModuleStartsAttack = ") + (m.getBool("UpdateModuleStartsAttack", false) ? "Yes" : "No") + "\n";
+	if (m.getBool("AvailableAtStart", true))
+		behaviors += "    StartsReady = Yes\n";
+	behaviors += "  End\n";
+	return true;
+}
+
+/// GrantUpgradeAreaOfEffectSpecialPower (RA3GrantUpgradeAreaSpecialPower; CC3Modules: its CC3 class) and Command & Conquer
+/// 3's StealthUpgrade (CC3StealthUpgrade)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cloakModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool grant = m.isType("GrantUpgradeAreaOfEffectSpecialPower");
+	if ((!grant && !(m.isType("StealthUpgrade") && structuredGame(currentGame()))) || !cloakModulesOn())
+		return false;
+	const char *name = grant ? "RA3GrantUpgradeAreaSpecialPower" : "CC3StealthUpgrade";
+	int n = 1;
+	while (behaviors.find(std::string("ModuleTag_") + name + std::to_string(n) + "\n") != std::string::npos)
+		++n;
+	std::string s = std::string("  Behavior = ") + name + " ModuleTag_" + name + std::to_string(n) + "\n";
+	if (!grant)
+		s += upgradeMux(m);
+	else
+	{
+		const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+		std::string names;
+		for (const uint32_t off : m.valueList("UpgradeTemplate"))
+			if (const uint32_t given = refIdAt(m, off, "UpgradeTemplate"))
+				names += " " + upgrade(given);
+		if (!spId || names.empty())
+			return true;
+		s += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+		if (m.getBool("UpdateModuleStartsAttack"))
+			s += "    UpdateModuleStartsAttack = Yes\n";
+		if (m.getBool("AvailableAtStart", true))
+			s += "    StartsReady = Yes\n";
+		s += "    Radius = " + num(m.getFloat("Radius")) + "\n";
+		const TokenObject f = m.object("AcceptObjectFilter");
+		s += "    AcceptObjectFilter = " + (f.valid() ? objectFilter(f) : std::string("ALL")) + "\n";
+		s += "    UpgradeTemplate =" + names + "\n";
+	}
+	behaviors += s + "  End\n";
+	return true;
+}
+
+/// ReplaceSelfUpgrade, GiveOrRestoreUpgradeSpecialPower (RA3ReplaceSelfUpgrade.h; CC3Modules: Command & Conquer 3's own)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::replaceModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool replace = m.isType("ReplaceSelfUpgrade");
+	if ((!replace && !m.isType("GiveOrRestoreUpgradeSpecialPower")) || !replaceModulesOn())
+		return false;
+	const char *name = replace ? "RA3ReplaceSelfUpgrade" : "RA3GiveOrRestoreUpgradeSpecialPower";
+	int n = 1;
+	while (behaviors.find(std::string("ModuleTag_") + name + std::to_string(n) + "\n") != std::string::npos)
+		++n;
+	std::string s = std::string("  Behavior = ") + name + " ModuleTag_" + name + std::to_string(n) + "\n";
+	if (replace)
+	{
+		std::string with;
+		for (const uint32_t off : m.valueList("ReplacementTemplate"))
+			if (const Asset *go = opt.find ? opt.find("GameObject", m.u32At(off)) : nullptr)
+				with += " " + createdObject(*go);
+		if (with.empty())
+		{
+			res.skipped.push_back("Behaviors/ReplaceSelfUpgrade (nothing to become)");
+			return true;
+		}
+		s += upgradeMux(m) + "    ReplacementTemplate =" + with + "\n";
+		s += "    NewObjectUnpackTime = " + num(m.getFloat("NewObjectUnpackTime")) + "\n";
+		// (Red Alert 3: Options, bit 1 IGNORE_TERRAIN_RESTRICTIONS, 2 COPY_UPGRADES, 3 DISABLE_DURING_UNPACK, 4 CHECK_BUILD_ASSISTANT)
+		const bool cc3 = structuredGame(currentGame());
+		const uint32_t o = cc3 ? 0 : m.getU32("Options");
+		if (o & 2u)
+			s += "    IgnoreTerrainRestrictions = Yes\n";
+		if (o & 4u)
+			s += "    CopyUpgrades = Yes\n";
+		if (cc3 ? m.getBool("DisabledDuringUnpack", true) : (o & 8u) != 0)
+			s += "    DisabledDuringUnpack = Yes\n";
+		if (cc3 ? m.getBool("CheckBuildAssistant") : (o & 16u) != 0)
+			s += "    CheckBuildAssistant = Yes\n";
+	}
+	else
+	{
+		const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate"), id = refId(m, "UpgradeToGive", "UpgradeTemplate");
+		if (!spId || !id)
+			return true;
+		auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+		s += ra3ParalyzeAbortLine(m);
+		s += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+		s += abilityOptionsLine(m);
+		s += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+		if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
+			s += "    FaceTarget = No\n";
+		s += "    UnpackTime = " + ms("UnpackTime") + "\n";
+		s += "    PackTime = " + ms("PackTime") + "\n";
+		s += "    UpgradeToGive = " + upgrade(id) + "\n";
+	}
+	behaviors += s + "  End\n";
+	return true;
+}
+
+/// GrantUpgradeCreate, UpgradeDie, RemoveUpgradeUpgrade (RA3UpgradeGrantModules.h), ReturnToDockSpecialPower
+/// (RA3ReturnToDockSpecialPower); CC3Modules: Command & Conquer 3's own classes
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::upgradeModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool grant = m.isType("GrantUpgradeCreate"), die = m.isType("UpgradeDie"), remove = m.isType("RemoveUpgradeUpgrade");
+	if ((!grant && !die && !remove && !m.isType("ReturnToDockSpecialPower")) || !upgradeModulesOn())
+		return false;
+	// (more than one in an object: its own number in the tag)
+	auto tag = [&](const char *name) {
+		int n = 1;
+		while (behaviors.find(std::string("ModuleTag_") + name + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		return std::string("  Behavior = ") + name + " ModuleTag_" + name + std::to_string(n) + "\n";
+	};
+	if (grant)
+	{
+		const uint32_t id = refId(m, "UpgradeToGrant", "UpgradeTemplate");
+		if (!id)
+			return true;
+		behaviors += tag("RA3GrantUpgradeCreate") + "    UpgradeToGrant = " + upgrade(id) + "\n";
+		if ((" " + flagNames(m.getFlags("ExemptStatus", ObjectStatusWords), ObjectStatusNames) + " ").find(" UNDER_CONSTRUCTION ") != std::string::npos)
+			behaviors += "    ExemptUnderConstruction = Yes\n";
+		if (m.getBool("GiveOnBuildComplete"))
+			behaviors += "    GiveOnBuildComplete = Yes\n";
+	}
+	else if (die)
+	{
+		const uint32_t id = refId(m, "UpgradeId", "UpgradeTemplate");
+		const std::string mux = dieMux(m.object("DieMuxData"));
+		if (!id || mux.empty())
+			return true;
+		behaviors += tag("RA3UpgradeDie") + mux + "    UpgradeId = " + upgrade(id) + "\n";
+	}
+	else if (remove)
+	{
+		std::string names;
+		for (uint32_t off : m.valueList("UpgradeToRemove"))
+			names += " " + upgrade(m.u32At(off));
+		behaviors += tag("RA3RemoveUpgradeUpgrade") + upgradeMux(m);
+		if (!names.empty())
+			behaviors += "    UpgradeToRemove =" + names + "\n";
+		if (m.getBool("RemoveFromAllPlayerObjects"))
+			behaviors += "    RemoveFromAllPlayerObjects = Yes\n";
+	}
+	else
+	{
+		const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+		if (!spId)
+			return true;
+		behaviors += tag("RA3ReturnToDockSpecialPower") + "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+		if (m.getBool("AvailableAtStart", true))
+			behaviors += "    StartsReady = Yes\n";
+	}
+	behaviors += "  End\n";
+	return true;
+}
+
+/// Command & Conquer 3's two powers of a teleport (CC3StoreObjectsSpecialPower, 631AB1; CC3TeleportToCasterSpecialPower,
+/// 660922); of Red Alert 3's data the second (RA3TeleportToCasterSpecialPower, 7CAE30: none of its own units has it; its
+/// StoreObjectsSpecialPower is the chronosphere's, as it was). GGC_RA3_TELEPORT_CASTER_OLD=1: not read, as before
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cc3TeleportModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool store = m.isType("StoreObjectsSpecialPower");
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TELEPORT_CASTER_OLD");
+	if ((!store && !m.isType("TeleportToCasterSpecialPower")) || !sage2Game() ||
+	    !(structuredGame(currentGame()) ? cc3TeleportOn() : !store && !(old != nullptr && old[0] == '1')))
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+	{
+		res.skipped.push_back(std::string("Behaviors/") + (store ? "StoreObjectsSpecialPower" : "TeleportToCasterSpecialPower") + " (no template)");
+		return true;
+	}
+	auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+	const std::string name = store ? "CC3StoreObjectsSpecialPower" : "RA3TeleportToCasterSpecialPower";	// (CC3Modules: its CC3 class)
+	behaviors += "  Behavior = " + name + " ModuleTag_" + name + std::to_string(spId) + "\n";
+	behaviors += ra3ParalyzeAbortLine(m);
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += abilityOptionsLine(m);
+	behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+	if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
+		behaviors += "    FaceTarget = No\n";
+	behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	behaviors += "    PackTime = " + ms("PackTime") + "\n";
+	if (const Asset *snd = m.getRef("TriggerSound"))
+		behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
+	behaviors += chainedPower(m);
+	if (store)
+		behaviors += "    CC3Radius = " + num(m.getFloat("Radius")) + "\n";
+	else
+	{
+		behaviors += "    TeleportMinRadius = " + num(m.getFloat("MinDestinationRadius")) + "\n";
+		behaviors += "    TeleportMaxRadius = " + num(m.getFloat("MaxDestinationRadius")) + "\n";
+		if (const Asset *fx = ref(m, "TriggerFX", "FXList"))
+			behaviors += "    TeleportTriggerFX = " + fxList(*fx) + "\n";
+		if (const Asset *fx = ref(m, "TargetFX", "FXList"))
+			behaviors += "    TeleportTargetFX = " + fxList(*fx) + "\n";
+		if (m.getBool("KillObjectsIfPlacedInBadSpot"))
+			behaviors += "    TeleportKillInBadSpot = Yes\n";
+	}
+	behaviors += "  End\n";
+	return true;
+}
+
+/// CloneStoredObjectsSpecialPowerUpdate (RA3CloneStoredObjectsSpecialPower; CC3Modules: its CC3 one). GGC_CC3_CLONES_OLD=1,
+/// GGC_RA3_CLONES_OLD=1: not read, as before
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cloneModule(std::string &behaviors, const TokenObject &m)
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_CLONES_OLD") : GGC_LOGIC_ENV("GGC_RA3_CLONES_OLD");
+	if (!m.isType("CloneStoredObjectsSpecialPowerUpdate") || !sage2Game() || (old != nullptr && old[0] == '1'))
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+		return true;
+	auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+	behaviors += "  Behavior = RA3CloneStoredObjectsSpecialPower ModuleTag_RA3CloneStoredObjects" + std::to_string(spId) + "\n";
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+	behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	behaviors += "    PackTime = " + ms("PackTime") + "\n";
+	behaviors += "    CloneMinRadius = " + num(m.getFloat("MinDestinationRadius")) + "\n";
+	behaviors += "    CloneMaxRadius = " + num(m.getFloat("MaxDestinationRadius")) + "\n";
+	behaviors += "    CloneLifetime = " + num(m.getFloat("ClonedObjectLifetime")) + "\n";
+	if (const Asset *mod = ref(m, "TriggerAttributeModifierOnClones", "AttributeModifier"))
+		behaviors += "    CloneModifier = " + Sage::modifierName(mod->instanceName()) + "\n";
+	if (const Asset *fx = ref(m, "TriggerFX", "FXList"))
+		behaviors += "    CloneTriggerFX = " + fxList(*fx) + "\n";
+	if (const Asset *fx = ref(m, "TargetFX", "FXList"))
+		behaviors += "    CloneTargetFX = " + fxList(*fx) + "\n";
+	behaviors += "  End\n";
+	return true;
+}
+
+/// RadarJamSpecialPower, RadarHackSpecialPower (RA3RadarJamSpecialPower, RA3RadarHackSpecialPower; CC3Modules: the CC3 ones)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::radarModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool jam = m.isType("RadarJamSpecialPower");
+	if ((!jam && !m.isType("RadarHackSpecialPower")) || !radarJamOn())
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+		return true;
+	const std::string kind = jam ? "Jam" : "Hack";
+	behaviors += "  Behavior = RA3Radar" + kind + "SpecialPower ModuleTag_RA3Radar" + kind + std::to_string(spId) + "\n";
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	if (m.getBool("StartsPaused", false))
+		behaviors += "    StartsPaused = Yes\n";
+	behaviors += "    " + kind + "Duration = " + num(roundf(m.getFloat((kind + "Duration").c_str()) * 1000)) + "\n";
+	if (jam)
+		behaviors += "    JamRadius = " + num(m.getFloat("JamRadius")) + "\n";
+	behaviors += "  End\n";
+	return true;
+}
+
+/// OCLMonitorSpecialAbilityUpdate (RA3OCLMonitorSpecialAbilityUpdate; CC3Modules: its CC3 one)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::monitorModule(std::string &behaviors, const TokenObject &m)
+{
+	if (!m.isType("OCLMonitorSpecialAbilityUpdate") || !monitorAbilityOn())
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+		return true;
+	auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+	behaviors += "  Behavior = RA3OCLMonitorSpecialAbilityUpdate ModuleTag_RA3OCLMonitorAbility" + std::to_string(spId) + "\n";
+	behaviors += ra3ParalyzeAbortLine(m);
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += abilityOptionsLine(m);
+	behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+	if (!m.getBool("FaceTarget", true))
+		behaviors += "    FaceTarget = No\n";
+	behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	behaviors += "    PreparationTime = " + ms("PreparationTime") + "\n";
+	behaviors += "    PackTime = " + ms("PackTime") + "\n";
+	if (m.getBool("StartRechargeOnExit"))
+		behaviors += "    StartRechargeOnExit = Yes\n";
+	if (const Asset *snd = m.getRef("TriggerSound"))
+		behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
+	behaviors += chainedPower(m);
+	behaviors += "  End\n";
+	return true;
+}
+
+/// Command & Conquer 3's ActivateModuleSpecialPower (5FCBC2) whose modules are powers that make things (the snipers' airstrike):
+/// an ability's update, into StartAbilityRange, that sets them off as it triggers
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::activateModule(std::string &behaviors, const TokenObject &t, const TokenObject &m)
+{
+	if (!m.isType("ActivateModuleSpecialPower") || !structuredGame(currentGame()))
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	std::string activated;
+	for (const TokenObject &info : m.list("SpecialPowerModules"))
+		for (const TokenObject &b : t.list("Behaviors"))
+			if (b.getU32("id") != 0 && b.getU32("id") == info.getU32("ModuleId") &&
+			    ((b.isType("OCLSpecialPower") && monitorAbilityOn()) || (b.isType("RadarJamSpecialPower") && radarJamOn())))
+				if (const uint32_t power = refId(b, "SpecialPowerTemplate", "SpecialPowerTemplate"))
+					activated += "    ActivatePower = " + specialPower(power) + " " + std::to_string(info.getInt("TriggerType", 1)) + "\n";
+	if (!spId || activated.empty())
+		return false;
+	auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+	behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3Activate" + std::to_string(spId) + "\n";
+	behaviors += ra3ParalyzeAbortLine(m);
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += abilityOptionsLine(m);
+	behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+	if (!m.getBool("FaceTarget", true))
+		behaviors += "    FaceTarget = No\n";
+	behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	behaviors += "    PreparationTime = " + ms("PreparationTime") + "\n";
+	behaviors += "    PackTime = " + ms("PackTime") + "\n";
+	behaviors += activated + "  End\n";
+	return true;
+}
+
 /// Command & Conquer 3's Tiberium fields, their crystals and its refineries' docks (CC3TiberiumFieldBehavior,
 /// CC3TiberiumCrystalBehavior, CC3SupplyCenterDockUpdate): their fields as they are, times in seconds
 #if defined(_MSC_VER)
@@ -4662,6 +5119,9 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	const char *mindOld = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
+	if (cc3TeleportModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+	    replaceModule(behaviors, m) || cloakModule(behaviors, m))
+		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
 		if (m.isType(k))
 		{
@@ -5400,6 +5860,17 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 			{
 				cn.hasMaxForceYaw = true;
 				cn.ra3MaxForceYawDeg = n.getFloat("MaxForceYaw") * 180.0f / kPi;
+			}
+			if (cc3EdgePowersOn())
+			{
+				cn.cc3SpawnAround = disp("SPAWN_AROUND");
+				cn.cc3MoveTargetUsesDisposition = option("MOVE_TARGET_USES_DISPOSITION_OFFSET");
+				cn.cc3EvacuateAndExit = option("ISSUE_MOVE_AFTER_CREATION") && option("MOVE_USES_EVACUATE_AND_EXIT");
+				if (cn.cc3SpawnAround)
+				{
+					cn.hasDispositionAngle = true;
+					cn.ra3DispositionAngleDeg = n.getFloat("DispositionAngle") * 180.0f / kPi;
+				}
 			}
 			if (!disp("LIKE_EXISTING") && !disp("SPAWN_AROUND"))
 			{
@@ -7448,6 +7919,9 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	const TokenObject pf = m.object("PassengerFilter");
 	if (pf.valid())
 		s += "    PassengerFilter = " + objectFilter(pf) + "\n";
+	// (Command & Conquer 3's: its filter alone says who; Generals' transports take infantry only when nothing is said)
+	if (pf.valid() && cc3TransportAIOn() && !strcmp(engineModule, "CC3HordeTransportContain"))
+		s += "    AllowInsideKindOf = INFANTRY VEHICLE\n";
 	s += std::string("    AllowAlliesInside = ") + (m.getBool("AllowAlliesInside", true) ? "Yes" : "No") + "\n";
 	s += std::string("    AllowEnemiesInside = ") + (m.getBool("AllowEnemiesInside", true) ? "Yes" : "No") + "\n";
 	s += std::string("    AllowNeutralInside = ") + (m.getBool("AllowNeutralInside", true) ? "Yes" : "No") + "\n";
@@ -7545,7 +8019,12 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 			s += "    HealthRegen%PerSec = " + num(m.getFloat("HealthRegenPercentPerSec")) + "\n";
 		if (m.getU32("ExitDelay"))
 			s += "    ExitDelay = " + std::to_string(m.getU32("ExitDelay")) + "\n";
-		if (m.object("InitialPayload").valid() || !m.list("InitialPayload").empty())
+		// (Command & Conquer 3 1.9: 617DD2) what it is made with: the support powers' V-35s (none has more than one kind)
+		const std::vector<TokenObject> payload = m.list("InitialPayload");
+		const Asset *rider = payload.size() == 1 && cc3EdgePowersOn() && opt.find ? opt.find("GameObject", payload[0].getId("Name")) : nullptr;
+		if (rider && payload[0].getInt("Count") > 0)
+			s += "    InitialPayload = " + createdObject(*rider) + " " + std::to_string(payload[0].getInt("Count")) + "\n";
+		else if (m.object("InitialPayload").valid() || !payload.empty())
 			res.skipped.push_back("Behaviors/" + std::string(engineModule) + " (InitialPayload)");
 		// (R5.8 (3): the weapon by who is inside, TypeOneForWeaponState...)
 	}
@@ -11622,7 +12101,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				}
 			}
 		}
-		else if (structuredGame(currentGame()) && sage2Game() && cc3Sage2Module(behaviors, m))
+		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) || activateModule(behaviors, t, m) :
+		         cc3TeleportModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+		         replaceModule(behaviors, m) || cloakModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)
 		}
@@ -14004,7 +14485,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			         strcmp(where, "CREATE_AT_EDGE_NEAR_SECONDARY_TARGET") != 0 &&
 			         strcmp(where, "CREATE_AT_OFFSET_FROM_TARGET") != 0 &&
 			         strcmp(where, "CREATE_AT_OFFSET_FROM_TARGET_AND_MOVE_TO_TARGET") != 0 &&
-			         strcmp(where, "CREATE_AT_OFFSET_FROM_TARGET_ALONG_SECONDARY_OBJECT_VECTOR_AND_MOVE_TO_TARGET") != 0)
+			         strcmp(where, "CREATE_AT_OFFSET_FROM_TARGET_ALONG_SECONDARY_OBJECT_VECTOR_AND_MOVE_TO_TARGET") != 0 &&
+			         !cc3EdgePlace(where))
 				res.skipped.push_back(std::string("Behaviors/OCLSpecialPower (") + where + ": not yet)");
 			else
 			{
@@ -14018,7 +14500,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += ra3OclOffsetLines(m, loc);	// OpenCNC (rules 4, E270 12-16, PP_SECONDARY: R52B-3; a helper, not inlined)
 				// (R6.7 (5)) the Surveillance Sweep from the map's edge; the Final Squadron's planes find their own way in
 				behaviors += std::string("    CreateLocation = ") + (strcmp(where, "CREATE_AT_EDGE_ALONG_PATH_LINE") == 0 ?
-				             "RA3_CREATE_AT_EDGE_ALONG_PATH_LINE" : "CREATE_AT_LOCATION") + "\n";
+				             "RA3_CREATE_AT_EDGE_ALONG_PATH_LINE" : cc3EdgePlace(where) ? where : "CREATE_AT_LOCATION") + "\n";
+				if (cc3EdgePowersOn() && m.getBool("UpdateModuleStartsAttack"))
+					behaviors += "    UpdateModuleStartsAttack = Yes\n";
 				if (m.getBool("AvailableAtStart", true))
 					behaviors += "    StartsReady = Yes\n";
 				if (const Asset *d = ref(m, "DestinationOCL", "ObjectCreationList"))
@@ -14973,6 +15457,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			;
 		else if (a.isType("HordeAIUpdate") && sage2Game())
 			aiModule = a;
+		else if (a.isType("DeployStyleAIUpdate") && deployStyleOn())
+			aiModule = a;
 		else if (!a.isType("AIUpdate"))
 		{
 			res.skipped.push_back("AI/" + moduleName(a.type()));
@@ -14998,6 +15484,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		s += "    CC3StartsGathering = Yes\n";
 		s += "  End\n";
 	}
+	else if (jet.valid() && transportHelicopterAI(jet) && cc3TransportAIOn())
+		cc3TransportHelicopterAI(s, jet, turret, turretScan, turretReacquire, turretStartup, weaponSetUpdates);
 	else if (jet.valid())
 	{
 		const bool isRA3Jet = sage2Game();
@@ -15044,10 +15532,15 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		const bool isRA3Horde = isRA3Plain && isRedAlert3Family() && !hordeFormOn() && aiModule.valid() && aiModule.isType("HordeAIUpdate");
 		s += isRA3Horde ? "  Behavior = RA3HordeAIUpdate ModuleTag_RA3AI\n"
 		   : isCC3Harvester ? "  Behavior = CC3SupplyTruckAIUpdate ModuleTag_RA3AI\n"
+		   : aiModule.valid() && aiModule.isType("DeployStyleAIUpdate") ? "  Behavior = RA3DeployStyleAIUpdate ModuleTag_RA3AI\n"
 		   : (isRA3Plain ? "  Behavior = RA3AIUpdateInterface ModuleTag_RA3AI\n" : "  Behavior = AIUpdateInterface ModuleTag_RA3AI\n");
 		if (isCC3Harvester)
 			cc3HarvesterLines(s, aiModule);
+		else if (aiModule.valid() && aiModule.isType("DeployStyleAIUpdate"))
+			s += "    UnpackTime = " + num(aiModule.getFloat("UnpackTime")) + "\n    PackTime = " + num(aiModule.getFloat("PackTime")) + "\n";
 		s += turret;
+		if (aiModule.valid() && combineOn() && aiModule.getInt("MaxCombineChildren", 1) != 1)
+			s += "    RA3MaxCombineChildren = " + std::to_string(aiModule.getInt("MaxCombineChildren", 1)) + "\n";
 		if (aiModule.valid())
 			s += machineMode(aiModule);
 		if (isRA3Plain)
@@ -17157,6 +17650,7 @@ static bool tryConvertAIModuleSpec(BinaryModuleSpec &ms, const std::string &inne
 				ai->ra3CanPickDynamicTargetTypes.push_back(toks[i]);
 		}
 		else if (k == "RA3CanAutoAcquireNonAutoAcquirable") { ai->ra3CanAutoAcquireNonAutoAcquirable = parseYesNoBool(toks[2]); }
+		else if (k == "RA3MaxCombineChildren") { ai->ra3MaxCombineChildren = atoi(toks[2].c_str()); }
 		else if (k == "RA3FirstAIModule") { ai->ra3FirstAIModule = parseYesNoBool(toks[2]); }
 		else if (k == "RA3RotateToTargetWhenAiming") { ai->ra3RotateToTarget = parseYesNoBool(toks[2]); }
 		else if (k == "RA3NoTargetChooser") { ai->ra3NoChooser = parseYesNoBool(toks[2]); }
@@ -18044,6 +18538,8 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 	    ms.className == "RA3ProjectileReplaceSelfSpecialAbility" ||
 	    ms.className == "RA3AssembleStructureSpecialAbilityUpdate" ||
 	    ms.className == "RA3DominateEnemySpecialPower" ||
+	    ms.className == "CC3StoreObjectsSpecialPower" ||
+	    ms.className == "RA3TeleportToCasterSpecialPower" ||
 	    ms.className == "RA3BeamSpecialAbilityUpdate")
 	{
 		auto sa = std::make_shared<BinarySpecialAbilityUpdateSpec>();
@@ -18122,6 +18618,12 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 			else if (k == "BeamDamageInterval") { sa->hasBeamDamageInterval = true; sa->beamDamageIntervalMs = parseU32Ms(toks[2]); }
 			else if (k == "BeamOptions") sa->beamOptions = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 			else if (k == "BeamLaserIds") { for (size_t i = 2; i < toks.size(); ++i) sa->beamLaserIds.push_back(atoi(toks[i].c_str())); }
+			else if (k == "CC3Radius") sa->cc3Radius = (float)atof(toks[2].c_str());
+			else if (k == "TeleportMinRadius") sa->teleportMinRadius = (float)atof(toks[2].c_str());
+			else if (k == "TeleportMaxRadius") sa->teleportMaxRadius = (float)atof(toks[2].c_str());
+			else if (k == "TeleportTriggerFX") sa->teleportTriggerFX = toks[2];
+			else if (k == "TeleportTargetFX") sa->teleportTargetFX = toks[2];
+			else if (k == "TeleportKillInBadSpot") sa->teleportKillInBadSpot = parseYesNoBool(toks[2]);
 			else if (k == "BeamDissipateWhenTargetDead") sa->beamDissipateOnDead = parseYesNoBool(toks[2]);
 			else if (k == "MinimumUnpackTime") { sa->hasMinimumUnpackTime = true; sa->minimumUnpackTimeMs = parseU32Ms(toks[2]); }
 			else return false;
@@ -18132,6 +18634,7 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 	}
 	if (ms.className == "SpecialAbility" || ms.className == "OCLSpecialPower" ||
 	    ms.className == "RA3SpecialPowerModule" || ms.className == "RA3ActivateModuleSpecialPower" ||
+	    ms.className == "RA3CombineSpecialPower" || ms.className == "RA3UncombineSpecialPower" ||
 	    ms.className == "RA3ReturnToProducerSpecialPower" || ms.className == "RA3RecallUnitsSpecialPower" ||
 	    ms.className == "RA3OCLSpecialPower")
 	{
@@ -21129,11 +21632,31 @@ bool Importer::ra3EmitWeaponStatusSplitModule(std::string &behaviors, const Toke
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
+void Importer::cc3TransportHelicopterAI(std::string &s, const TokenObject &ai, const std::string &turret, float turretScan,
+	float turretReacquire, float turretStartup, const std::vector<TokenObject> &weaponSetUpdates)
+{
+	s += "  Behavior = CC3TransportHelicopterAIUpdate ModuleTag_RA3AI\n";
+	s += turret;
+	s += std::string("    FlyOffMapOnUnload = ") + (ai.getBool("FlyOffMapOnUnload") ? "Yes" : "No") + "\n";
+	s += "    FlyOffMap = " + std::to_string(ai.getInt("FlyOffMap", 1)) + "\n";
+	s += "    DelayAfterLoadingOrUnloading = " + num(ai.getFloat("DelayAFterLoadingOrUnloading")) + "\n";
+	ra3RotateAimLine(s, ai);
+	rauWeaponSetActiveLine(s, weaponSetUpdates);
+	if (ra3LocoXsdImportOn())
+		ra3DefaultLocomotorSetLine(s, ai);
+	ra3EmitChooserLines(s, ai, turretScan, turretReacquire, turretStartup);
+	s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n  End\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
 bool Importer::ra3EmitBehaviorP2Module(std::string &behaviors, const TokenObject &m)
 {
 	if (!sage2Game())
 		return false;
-	if (!opt.ra3Rules4 && currentGame() != Game::Uprising)
+	// (Command & Conquer 3's bombers of the support powers are imported before the rules are set: OCL_*'s planes leave with it)
+	if (!opt.ra3Rules4 && currentGame() != Game::Uprising && !(m.isType("RunOffMapBehavior") && cc3EdgePowersOn()))
 		return false;
 	if (GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1')
 		return false;

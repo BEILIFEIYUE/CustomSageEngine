@@ -8,6 +8,8 @@
 0: anchor at 1200 1000
 0: reveal
 0: money 3000
+0: spawn at me GDIAirTower at 600 1300 facing 0
+0: spawn pp me GDIPowerPlant at 600 1500 facing 0
 0: spawn r me GDIRifleSoldierSquad at 1200 1000 facing 0
 0: spawn r2 me GDIRifleSoldierSquad at 1200 800 facing 0
 0: spawn r3 me GDIRifleSoldierSquad at 1000 1200 facing 0

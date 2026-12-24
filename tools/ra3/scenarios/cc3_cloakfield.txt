@@ -1,0 +1,30 @@
+# Command & Conquer 3 (12-24): Nod's cloaking field: its Operations Center gives the vehicles round a place (ours, not
+# aircraft, no infantry: AcceptObjectFilter) Upgrade_CloakingFieldInvisibility (GrantUpgradeAreaOfEffectSpecialPower:
+# 630A9B), and that lets them hide (StealthUpgrade: 603158, status CAN_STEALTH). One out of its radius, and an enemy's in
+# it, do not. GGC_CC3_CLOAKFIELD_OLD=1: nothing happens, as before.
+timebase: 15
+0: anchor at 1200 1000
+0: reveal
+0: money 20000
+0: spawn pp1 me NODPowerPlant at 500 1200 facing 0
+0: spawn pp2 me NODPowerPlant at 500 800 facing 0
+0: spawn o me NODOperationsCenter at 700 1000 facing 0
+0: spawn b me NODScorpionBuggy at 1200 1000 facing 0
+0: spawn f me NODScorpionBuggy at 1900 1000 facing 0
+0: spawn e enemy GDIPredator at 1240 1040 facing 0
+0: b stance HOLD_FIRE
+0: f stance HOLD_FIRE
+0: e stance HOLD_FIRE
+10: o charge CC3_SpecialPower_CloakingField
+12: expect b notupgraded CC3_Upgrade_CloakingFieldInvisibility
+20: o ability CC3_SpecialPower_CloakingField at 1210 1010
+90: ifr4new GGC_CC3_CLOAKFIELD_OLD expect b upgraded CC3_Upgrade_CloakingFieldInvisibility
+90: ifr4new GGC_CC3_CLOAKFIELD_OLD expect b status CAN_STEALTH
+90: ifr4new GGC_CC3_CLOAKFIELD_OLD expect b status STEALTHED
+90: ifr4old GGC_CC3_CLOAKFIELD_OLD expect b nostatus STEALTHED
+90: expect f nostatus STEALTHED
+90: expect e nostatus STEALTHED
+90: expect e notupgraded CC3_Upgrade_CloakingFieldInvisibility
+every 30: report b f e o
+300: ifr4new GGC_CC3_CLOAKFIELD_OLD expect b status CAN_STEALTH
+310: quit

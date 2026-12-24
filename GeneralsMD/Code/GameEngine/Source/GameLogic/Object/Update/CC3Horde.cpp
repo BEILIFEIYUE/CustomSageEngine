@@ -49,6 +49,7 @@
 #include "GameLogic/Module/CC3TunnelContain.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 
@@ -303,6 +304,15 @@ CC3HordeContain *CC3HordeContain::of(const Object *obj)
 {
 	static const NameKeyType key = NAMEKEY("CC3HordeContain");
 	return obj ? static_cast<CC3HordeContain *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+std::vector<ObjectID> CC3HordeContain::getMemberIDs() const
+{
+	std::vector<ObjectID> ids;
+	for (const Slot &slot : m_members)
+		ids.push_back(slot.id);
+	return ids;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -841,6 +851,11 @@ Bool CC3HordeContain::takesSquads(const Object *container)
 //-------------------------------------------------------------------------------------------------
 void CC3HordeContain::membersTeleport(const Coord3D &to, Real heading)
 {
+	// (62DCBF, from 6271B2) places taken anew, then each member at its place as it is
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_TELEPORT_OLD");
+	const Bool exact = hordeFormOn() && !(old != nullptr && old[0] == '1');
+	if (exact)
+		rerank();
 	for (const Slot &slot : m_members)
 	{
 		Object *member = TheGameLogic->findObjectByID(slot.id);
@@ -848,7 +863,9 @@ void CC3HordeContain::membersTeleport(const Coord3D &to, Real heading)
 			continue;
 		Coord3D place = placeAt(to, slot.place, heading);
 		AIUpdateInterface *mai = member->getAI();
-		if (mai != nullptr)
+		if (exact)
+			place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
+		else if (mai != nullptr)
 			TheAI->pathfinder()->adjustToPossibleDestination(member, mai->getPathfindLocoProps(), &place);
 		member->setPosition(&place);
 		member->setOrientation(heading);
@@ -887,6 +904,22 @@ Bool CC3HordeContain::mayEnter(const Object *container) const
 	const Object *squad = getObject();
 	const ContainModuleInterface *contain = container ? container->getContainFor(squad, TRUE) : nullptr;
 	return contain != nullptr && squad->getContainedBy() == nullptr && contain->isValidContainerFor(squad, TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::isMemberWithin(const Coord3D &place, Real radius) const
+{
+	for (const Slot &slot : m_members)
+	{
+		const Object *member = TheGameLogic->findObjectByID(slot.id);
+		if (member == nullptr || member->isEffectivelyDead())
+			continue;
+		const Coord3D &pos = *member->getPosition();
+		const Real dx = pos.x - place.x, dy = pos.y - place.y, dz = pos.z - place.z;
+		if (radius * radius >= dx * dx + dy * dy + dz * dz)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1465,6 +1498,16 @@ Bool CC3HordeTransportContain::isSquadMember(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// status 58 of whoever is in a building or a vehicle for squads, a squad or a member of one alike: the longer range of
+/// SageUnitAISettings (buildings 61751F, 62E245, 65ECAC; vehicles 653F7A, 649589)
+static void markInside(Object *obj, Bool in)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_GAMEDATA_OLD");
+	if (obj != nullptr && Sage::currentGame() == Sage::Game::TiberiumWars && !(old != nullptr && old[0] == '1'))
+		RA3WeaponStatuses::setByEngine(obj, "INSIDE_GARRISON", in);
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt CC3HordeTransportContain::getContainCount() const
 {
 	return countWithoutMembers(getContainList());
@@ -1475,6 +1518,7 @@ void CC3HordeTransportContain::onContaining( Object *obj, Bool wasSelected )
 {
 	// (a member takes TransportSlotCount - 1 = 0 extra slots, and is not counted: its squad takes the slots)
 	TransportContain::onContaining( obj, wasSelected );
+	markInside( obj, TRUE );
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersIn(getObject());
 	else if (CC3HordeContain *squad = CC3HordeContain::of(CC3HordeMemberUpdate::squadOf(obj)))
@@ -1527,6 +1571,7 @@ void CC3HordeTransportContain::exitObjectViaDoor( Object *exitObj, ExitDoorType 
 void CC3HordeTransportContain::onRemoving( Object *obj )
 {
 	TransportContain::onRemoving( obj );
+	markInside( obj, FALSE );
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersOut(getObject());
 }
@@ -1595,6 +1640,7 @@ UnsignedInt CC3HordeGarrisonContain::getContainCount() const
 void CC3HordeGarrisonContain::onContaining( Object *obj, Bool wasSelected )
 {
 	GarrisonContain::onContaining( obj, wasSelected );
+	markInside( obj, TRUE );
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersIn(getObject());
 	else if (CC3HordeContain *squad = CC3HordeContain::of(CC3HordeMemberUpdate::squadOf(obj)))
@@ -1643,6 +1689,7 @@ void CC3HordeGarrisonContain::onRemoving( Object *obj )
 	// (a squad out: the building is empty by its count already; its members out after it, each one leaving it empty
 	// again: GarrisonContain gives it back to its own team each time, the one it noted again, no harm)
 	GarrisonContain::onRemoving( obj );
+	markInside( obj, FALSE );
 	// (6660D1)
 	m_exitBusyUntil = TheGameLogic->getFrame() + getCC3HordeGarrisonContainModuleData()->m_exitDelay;
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))

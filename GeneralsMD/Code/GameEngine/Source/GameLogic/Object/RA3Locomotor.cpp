@@ -27,6 +27,7 @@
 
 #include "Common/SageAssetManager.h"
 #include "Common/SageBinaryBinder.h"
+#include "Common/SageObjectImport.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/TerrainTypes.h"
 #include "Common/ThingTemplate.h"
@@ -2337,9 +2338,67 @@ void RA3Locomotor::ra3WaterCrossing( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Command & Conquer 3's (1.9: 6390DA, its cases 2 to 4): what flies is put at its height, step by step; its Lift plays no part.
+/// (A dead one falls as before: the original's way down for it, the GameData's gravity a frame, is not done.)
+/// GGC_CC3_FLY_Z_OLD=1: held up by its Lift against the gravity, as before
+Bool RA3Locomotor::cc3KeepsHeight( const Object *obj ) const
+{
+	if (m_template->m_behaviorZ != Z_SURFACE_RELATIVE_HEIGHT && m_template->m_behaviorZ != Z_ABSOLUTE_HEIGHT)
+		return FALSE;
+	if (Sage::currentGame() != Sage::Game::TiberiumWars || !Sage::cc3Sage2() || !m_template->m_ra3HasRawVerticalStep)
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_FLY_Z_OLD");
+	return !(old != nullptr && old[0] == '1') && !obj->isEffectivelyDead() && !obj->isDisabledByType( DISABLED_HELD );
+}
+
+void RA3Locomotor::cc3KeepHeight( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos )
+{
+	if (m_preferredHeight == 0.0f && !m_template->m_ra3ZeroHeightToo && !getFlag( PRECISE_Z_POS ))
+		return;
+	Coord3D pos = *obj->getPosition();
+	const Real surface = m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT ? getSurfaceHtAtPt( pos.x, pos.y ) : 0.0f;
+	Real wanted = goalPos.z;
+	if (!getFlag( PRECISE_Z_POS ))
+		wanted = surface + (ra3LocoXsdOn( obj ) ? ra3EffectivePreferredHeight( obj, pos, surface ) : m_preferredHeight);
+	const Real left = (wanted - pos.z) * getPreferredHeightDamping();
+	// (5CAAEA) TakeOffAndLandingSpeed a frame; within TakeOffAndLandingSlowDownDelta, or with no such speed, what is left over
+	// the frames of TakeOffAndLandingSlowDownTime (cut, at least 1)
+	const Real speed = m_template->m_ra3RawTakeOffSpeed;
+	Real step;
+	if (speed == 0.0f || fabs( left ) <= m_template->m_ra3RawSlowDownDelta)
+	{
+		const Int frames = (Int)(m_template->m_ra3RawSlowDownTime * (Real)LOGICFRAMES_PER_SECOND);
+		step = left / (Real)max( frames, 1 );
+	}
+	else
+	{
+		step = left < 0.0f ? -speed : speed;
+	}
+	if (step != 0.0f)
+	{
+		pos.z = max( pos.z + step, m_template->m_ra3AbsoluteMinHeightWorldSpace );
+		obj->setPosition( &pos );
+	}
+	physics->scrubVelocityZ( 0.0f );
+	Coord3D hold = { 0.0f, 0.0f, -physics->getGravity() * physics->getMass() };
+	physics->applyMotiveForce( &hold );
+	obj->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2( MODELCONDITION_CLIMBING, MODELCONDITION_RAPPELLING ),
+		step > 0.5f ? MAKE_MODELCONDITION_MASK( MODELCONDITION_CLIMBING ) :
+		step < -0.5f ? MAKE_MODELCONDITION_MASK( MODELCONDITION_RAPPELLING ) : ModelConditionFlags() );
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos )
 {
 	Bool requiresConstantCalling = TRUE;
+
+	if (cc3KeepsHeight( obj ))
+	{
+		if (m_template->m_ra3WaterTransitionFX)
+			ra3WaterCrossing( obj );
+		cc3KeepHeight( obj, physics, goalPos );
+		return TRUE;
+	}
 
 	if (m_template->m_ra3WaterTransitionFX)
 		ra3WaterCrossing( obj );

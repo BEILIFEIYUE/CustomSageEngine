@@ -20,7 +20,101 @@
 
 #include "PreRTS.h"
 
+#include "Common/ActionManager.h"
+#include "Common/OpenCNCRules.h"
+#include "Common/Xfer.h"
+#include "GameLogic/AIStateMachine.h"
+#include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3AIUpdateInterface.h"
+#include "GameLogic/Module/CC3CreateAndEnterObjectSpecialPower.h"
+#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3TransportHelicopterAIUpdate.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/RA3Orders.h"
+#include "GameLogic/SageFsm.h"
+
+#include <vector>
+
+//-------------------------------------------------------------------------------------------------
+/// 56 AIMoveToPositionAndEnterState (59155D, 5A48B0, 598E69): it tells the transport that it wants to get in, goes there, and gets
+/// in once that has landed. (Not here: letting an enemy's passengers out of it first)
+class CC3MoveToPositionAndEnterState : public AIMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3MoveToPositionAndEnterState, "CC3MoveToPositionAndEnterState" )
+public:
+	enum { ID = 56 };
+	CC3MoveToPositionAndEnterState( StateMachine *machine ) : AIMoveToState( machine ), m_told( INVALID_ID ) { }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+
+protected:
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		AIMoveToState::xfer( xfer );
+		xfer->xferObjectID( &m_told );
+	}
+
+private:
+	ObjectID m_told;	///< whom it has told
+};
+CC3MoveToPositionAndEnterState::~CC3MoveToPositionAndEnterState() { }
+
+StateReturnType CC3MoveToPositionAndEnterState::onEnter()
+{
+	Object *obj = getMachineOwner(), *target = getMachineGoalObject();
+	if (target == nullptr || target->getContain() == nullptr)
+		return STATE_FAILURE;
+	obj->getAI()->ignoreObstacle( target );
+	const StateReturnType status = AIMoveToState::onEnter();
+	target->getContain()->onObjectWantsToEnterOrExit( obj, WANTS_TO_ENTER );
+	m_told = target->getID();
+	return status == STATE_SUCCESS ? STATE_CONTINUE : status;
+}
+
+StateReturnType CC3MoveToPositionAndEnterState::update()
+{
+	Object *obj = getMachineOwner(), *target = getMachineGoalObject();
+	AIUpdateInterface *ai = obj->getAI();
+	if (target == nullptr || target->isEffectivelyDead() ||
+	    !TheActionManager->canEnterObject( obj, target, ai->getLastCommandSource(), CHECK_CAPACITY ))
+		return STATE_FAILURE;
+	StateReturnType status = AIMoveToState::update();
+	const CC3TransportHelicopterAIUpdate *flies = CC3TransportHelicopterAIUpdate::of( target );
+	if (flies != nullptr && !flies->isLanded())
+		return STATE_CONTINUE;
+	CC3HordeContain *horde = CC3HordeContain::of( obj );
+	if (status == STATE_CONTINUE && horde != nullptr && horde->isMemberWithin( *target->getPosition(), target->getGeometryInfo().getBoundingCircleRadius() ))
+		status = STATE_SUCCESS;
+	if (status != STATE_SUCCESS)
+		return status;
+	const CommandSourceType source = ai->getLastCommandSource();
+	if (horde != nullptr)
+		horde->enter( target, source );
+	else
+		RA3Orders::aiEnter( ai, RA3Orders::ORIGIN_TRANSPORT, target, source );
+	return STATE_SUCCESS;
+}
+
+void CC3MoveToPositionAndEnterState::onExit( StateExitType status )
+{
+	Object *obj = getMachineOwner();
+	RA3WeaponStatuses::set( obj, "CAN_ENTER_ANYTHING", FALSE );
+	if (AIUpdateInterface *ai = obj->getAI())
+		ai->ignoreObstacle( nullptr );
+	const Object *target = TheGameLogic->findObjectByID( m_told );
+	if (target != nullptr && target->getContain() != nullptr)
+		target->getContain()->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
+	m_told = INVALID_ID;
+	AIMoveToState::onExit( status );
+}
+
+static State *makeMoveAndEnter( StateMachine *machine, const SageFsm::StateDef & ) { return newInstance(CC3MoveToPositionAndEnterState)( machine ); }
 
 //-------------------------------------------------------------------------------------------------
 CC3AIUpdateInterface::CC3AIUpdateInterface( Thing *thing, const ModuleData *moduleData )
@@ -31,4 +125,48 @@ CC3AIUpdateInterface::CC3AIUpdateInterface( Thing *thing, const ModuleData *modu
 //-------------------------------------------------------------------------------------------------
 CC3AIUpdateInterface::~CC3AIUpdateInterface()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+/// one that calls a transport has 56 too
+AIStateMachine *CC3AIUpdateInterface::makeStateMachine()
+{
+	m_calls = CC3CreateAndEnterObjectSpecialPower::of( getObject(), FALSE ) != nullptr;
+	const SageFsm::GameTable *table = OpenCNCRules::fsmTable( getObject() );
+	if (!m_calls || !CC3CreateAndEnterObjectSpecialPower::entersLater() || table == nullptr || table->root[0] == nullptr ||
+	    static_cast<const RA3AIUpdateModuleData *>( getModuleData() )->m_stateMachineMode != 0)
+		return RA3AIUpdateInterface::makeStateMachine();
+	static std::vector<SageFsm::StateDef> s_rows;
+	static SageFsm::MachineDef s_machine;
+	if (s_rows.empty())
+	{
+		const SageFsm::StateDef enter = { CC3MoveToPositionAndEnterState::ID, "AIMoveToPositionAndEnterState", makeMoveAndEnter, 0, 0, 0, nullptr, 0, nullptr, 0 };
+		s_rows.assign( table->root[0]->rows, table->root[0]->rows + table->root[0]->count );
+		s_rows.push_back( enter );
+		s_machine = *table->root[0];
+		s_machine.rows = &s_rows[0];
+		s_machine.count = (UnsignedShort)s_rows.size();
+	}
+	return newInstance(SageMachine)( getObject(), table, 0, &s_machine, "AIUpdateInterfaceMachine" );
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime CC3AIUpdateInterface::update()
+{
+	const UpdateSleepTime sleep = RA3AIUpdateInterface::update();
+	CC3CreateAndEnterObjectSpecialPower *power = m_calls ? CC3CreateAndEnterObjectSpecialPower::of( getObject(), TRUE ) : nullptr;
+	if (power == nullptr)
+		return sleep;
+	if (!isIdle() || getObject()->isEffectivelyDead())
+		return UPDATE_SLEEP_NONE;
+	Object *called = TheGameLogic->findObjectByID( power->getCalled() );
+	power->setCalled( INVALID_ID );
+	SageMachine *machine = dynamic_cast<SageMachine *>( getStateMachine() );
+	if (called == nullptr || machine == nullptr)
+		return sleep;
+	machine->clear();
+	machine->setGoalObject( called );
+	setLastCommandSource( CMD_FROM_PLAYER );
+	machine->enterGameState( CC3MoveToPositionAndEnterState::ID );
+	return UPDATE_SLEEP_NONE;
 }

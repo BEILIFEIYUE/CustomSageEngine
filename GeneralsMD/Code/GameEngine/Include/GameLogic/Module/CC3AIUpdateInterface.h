@@ -24,6 +24,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
 class CC3AIUpdateInterface : public RA3AIUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3AIUpdateInterface, "CC3AIUpdateInterface" )
@@ -31,4 +32,13 @@ class CC3AIUpdateInterface : public RA3AIUpdateInterface
 
 public:
 	CC3AIUpdateInterface( Thing *thing, const ModuleData *moduleData );
+
+	/// (61CBC5) once idle, into what its power has called (CC3CreateAndEnterObjectSpecialPower)
+	virtual UpdateSleepTime update() override;
+
+protected:
+	virtual AIStateMachine *makeStateMachine() override;
+
+private:
+	Bool m_calls = FALSE;	///< it has a power that makes what it gets into
 };

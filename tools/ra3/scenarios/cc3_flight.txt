@@ -1,0 +1,28 @@
+# Command & Conquer 3 (12-24): how high its aircraft fly and when they are there. Its locomotor puts them at their height step by
+# step (1.9: 6390DA, 5CAAEA: TakeOffAndLandingSpeed, or what is left over TakeOffAndLandingSlowDownTime), its Lift plays no
+# part: the mine laying bomber, with a Lift of 20%, keeps its PreferredHeight (140) too, and one that stops stays there. A
+# move is over CloseEnoughDist (1) from its end (582FC3), not two frames before it.
+# GGC_CC3_FLY_Z_OLD=1: the bomber sinks to the ground; GGC_CC3_ARRIVE_OLD=1: it stops 39 short, as before.
+timebase: 15
+0: anchor at 1200 1000
+0: reveal
+0: money 20000
+0: spawn b me NODVertigo_DeployMines at 500 1000 facing 0
+0: spawn o me GDIOrca_BombingRun at 500 1300 facing 0
+0: spawn t me GDIPredator at 500 1600 facing 0
+10: b move at 1700 1000
+10: o move at 1700 1300
+10: t move at 700 1600
+60: ifr4new GGC_CC3_FLY_Z_OLD expect o height > 137
+every 20: report b o
+160: ifr4new GGC_CC3_FLY_Z_OLD expect b height > 135
+160: ifr4new GGC_CC3_FLY_Z_OLD expect b height < 141
+160: ifr4new GGC_CC3_FLY_Z_OLD expect o height > 139
+160: ifr4new GGC_CC3_FLY_Z_OLD expect o height < 141
+160: ifr4old GGC_CC3_FLY_Z_OLD expect b height < 5
+160: ifr4new GGC_CC3_ARRIVE_OLD expect b distance at 1700 1000 < 21
+160: ifr4new GGC_CC3_ARRIVE_OLD expect o distance at 1700 1300 < 14
+200: ifr4new GGC_CC3_FLY_Z_OLD expect o height > 139
+200: ifr4new GGC_CC3_FLY_Z_OLD expect o height < 141
+200: expect t distance at 700 1600 < 15
+200: quit

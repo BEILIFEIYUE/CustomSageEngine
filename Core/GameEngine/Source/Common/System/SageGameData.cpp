@@ -240,6 +240,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 				if (end != f.second.c_str())
 					v[f.first] = x;
 			}
+		out.gameData = v;
 		static const char *const NEEDED[] = {"DefaultCameraMinHeight", "DefaultCameraMaxHeight", "DefaultCameraPitchAngle"};
 		bool all = true;
 		for (const char *k : NEEDED)
