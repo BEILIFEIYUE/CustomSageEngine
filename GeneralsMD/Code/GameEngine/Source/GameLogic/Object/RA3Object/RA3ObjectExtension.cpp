@@ -1364,6 +1364,7 @@ void RA3ObjectExtension::damaged(const DamageInfo *damageInfo)
 		if (Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
 			RA3Scripts::notifyObjectDamaged(m_object, source);
 	}
+	RA3Scripts::notifyObjectHit(m_object);
 }
 
 /// (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, dev52 79ECB0 79F1CC-79F29C, E2) see died below
@@ -1433,6 +1434,7 @@ void RA3ObjectExtension::died(const DamageInfo *damageInfo)
 			RA3Eva::get()->playRA3About(m_object, "dieOwner", "dieAlly", "dieEnemy");
 		}
 	}
+	RA3Scripts::notifyObjectDied(m_object);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -542,6 +542,14 @@ void GameLogic::reset()
 }
 
 
+AsciiString GameLogicExtension::getSlotPlayerName( const GameInfo &game, Int slot ) const
+{
+	AsciiString name;
+	name.format("player%d", slot);
+	return name;
+}
+
+//-------------------------------------------------------------------------------------------------
 Object *GameLogicExtension::placeObjectAtPosition(Int slotNum, AsciiString objectTemplateName, Coord3D& pos, Player *pPlayer,
 																	const PlayerTemplate *pTemplate)
 {
@@ -573,6 +581,7 @@ Object *GameLogicExtension::placeObjectAtPosition(Int slotNum, AsciiString objec
 				continue;
 			create->onBuildComplete();
 		}
+		TheGameLogic->getExtension()->onStartObjectReady(obj);
 
 		// Since the team now has members, activate it.
 		// srj sez: team should not be null, but could be for ill-formed user maps. so don't crash.
@@ -1523,6 +1532,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		{
 			// Saves off any player, and resets the sides to 0 players so we can add the skirmish players.
 			TheSidesList->prepareForMP_or_Skirmish();
+			m_extension->onSidesPrepared();
 		}
 
 		//DEBUG_LOG(("Starting LAN game with %d players", game->getNumPlayers()));
@@ -1542,8 +1552,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 			Dict d;
 			d.clear();
-			AsciiString playerName;
-			playerName.format("player%d", i);
+			const AsciiString playerName = m_extension->getSlotPlayerName(*TheGameInfo, i);
 			d.setAsciiString(TheKey_playerName, playerName);
 			d.setBool(TheKey_playerIsHuman, slot->isHuman());
 			d.setUnicodeString(TheKey_playerDisplayName, slot->getName());
@@ -1574,8 +1583,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 				DEBUG_LOG(("Player %d is team %d", j, teamSlot->getTeamNumber()));
 
-				AsciiString teamPlayerName;
-				teamPlayerName.format("player%d", j);
+				const AsciiString teamPlayerName = m_extension->getSlotPlayerName(*TheGameInfo, j);
 				// if our team is None, or our team is not equal to their team,
 				// then their our enemy
 				Bool isEnemy = FALSE;
@@ -1692,6 +1700,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		TheSidesList->addTeam(&d);
 	//}
 	TheSidesList->validateSides();
+	if (TheGameInfo && (TheGameEngine->isMultiplayerSession() || isSkirmishOrSkirmishReplay))
+		m_extension->onSlotSidesMade();
 
 	// update the loadscreen
 	updateLoadProgress(LOAD_PROGRESS_POST_SIDE_LIST_INIT);
@@ -2138,6 +2148,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 						continue;
 					create->onBuildComplete();
 				}
+				m_extension->onStartObjectReady(obj);
 
 				// Since the team now has members, activate it.
 				team->setActive();

@@ -172,6 +172,8 @@ public:
 	virtual void set3DWireFrameMode(Bool enable) { };
 
  	virtual void resetCamera(const Coord3D *location, Int frames, Real easeIn=0.0f, Real easeOut=0.0f) {}; ///< Move camera to location, and reset to default angle & zoom.
+	virtual void setBloomIntensity(Real intensity) {}				///< of the map's post effects, when it has that one
+	virtual void setLookupTexture(const AsciiString &name) {}		///< of the map's colour lookup table, when it has one
  	virtual void rotateCamera(Real rotations, Int frames, Real easeIn=0.0f, Real easeOut=0.0f) {}; ///< Rotate camera about current viewpoint.
 	virtual void rotateCameraTowardObject(ObjectID id, Int milliseconds, Int holdMilliseconds, Real easeIn=0.0f, Real easeOut=0.0f) {};	///< Rotate camera to face an object, and hold on it
 	virtual void rotateCameraTowardPosition(const Coord3D *pLoc, Int milliseconds, Real easeIn=0.0f, Real easeOut=0.0f, Bool reverseRotation=FALSE) {};	///< Rotate camera to face a location.
@@ -263,6 +265,8 @@ public:
 	virtual void snapToCameraLock() { m_snapImmediate = TRUE; }
 	enum CameraLockType { LOCK_FOLLOW, LOCK_TETHER };
 	virtual void setSnapMode( CameraLockType lockType, Real lockDist ) { m_lockType = lockType; m_lockDist = lockDist; }
+	virtual void followAtHeight( Real height ) {}							///< OpenCNC: the locked camera goes there from where it is, that high over the object (0: as high as ever)
+	virtual void setFarClipScale( Real scale ) {}							///< OpenCNC: of the original's distance
 
 	virtual Drawable *getCameraLockDrawable() const { return m_cameraLockDrawable; }
 	virtual void setCameraLockDrawable(Drawable *drawable) { m_cameraLockDrawable = drawable; m_lockDist = 0.0f; }

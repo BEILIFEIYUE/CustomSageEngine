@@ -121,6 +121,7 @@
 #include "GameLogic/RA3LogicCommand.h"
 #include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "Common/LatchRestore.h"	// OpenCNC (E161 12-06, PT6-8) uimoveclient: the logic's in-update flag off while it asks
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Locomotor.h"
@@ -321,8 +322,7 @@ Player *scenarioPlayer()
 		if (const GameInfo *info = TheRecorder->getGameInfo())
 			if (info->getLocalSlotNum() >= 0)
 			{
-				AsciiString name;
-				name.format("player%d", info->getLocalSlotNum());
+				const AsciiString name = GameLogicExtension::current().getSlotPlayerName(*info, info->getLocalSlotNum());
 				if (Player *p = ThePlayerList->findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(name)))
 					return p;
 			}
@@ -351,9 +351,9 @@ Player *ownerNamed(const std::string &word, Player *me)
 		return ThePlayerList->getNeutralPlayer();
 	if (word.size() >= 2 && word[0] == 'p' && isdigit((unsigned char)word[1]))
 	{
-		// its name is "player<slot>" (GameLogic::startNewGame)
-		AsciiString name;
-		name.format("player%d", atoi(word.c_str() + 1) - 1);
+		if (!TheGameInfo)
+			return nullptr;
+		const AsciiString name = GameLogicExtension::current().getSlotPlayerName(*TheGameInfo, atoi(word.c_str() + 1) - 1);
 		return ThePlayerList->findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(name));
 	}
 	return nullptr;
@@ -377,6 +377,18 @@ std::string scienceName(const std::string &name)
 	return name.compare(0, prefix.size(), prefix) == 0 ? name : prefix + name;
 }
 
+/// a script's parameter in a scenario line: @me, @enemy, and ~ for a space
+std::string scriptWord(const std::string &w)
+{
+	if (w == "@me")
+		return "<Local Player>";
+	if (w == "@enemy")
+		return "<This Player's Enemy>";
+	std::string word = w;
+	std::replace(word.begin(), word.end(), '~', ' ');
+	return word;
+}
+
 Object *create(const char *templateName, Player *owner, const Coord3D &where, Real angle)
 {
 	const ThingTemplate *tt = findThing(templateName);
@@ -396,6 +408,7 @@ Object *create(const char *templateName, Player *owner, const Coord3D &where, Re
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 		if (CreateModuleInterface *cm = (*m)->getCreate())
 			cm->onBuildComplete();
+	RA3Scripts::notifyObjectReady(obj);
 	return obj;
 }
 
@@ -702,6 +715,7 @@ struct Scenario
 	// (R8.2) "ai: <difficulty> [<personality>]", "ai p<k>: ...": how the computers play (none: passive, as before);
 	// by slot (0: all)
 	std::map<int, std::pair<int, std::string> > ai;
+	std::string challenge;               // "challenge: Scenario_08": the skirmish is that Commander's Challenge of Uprising
 	bool observe = false;                // (R8.2) "observe: on": the local player watches; the players are all computers
 	std::vector<int> teams;              // (R8.4) "teams: 1 2 1 2 ...": the players' teams (none, 0: each alone)
 	std::vector<int> colors;             // (R11) "colors: 3 0 ...": the players' colours (none: 0, 1, 2 ...)
@@ -1133,6 +1147,13 @@ bool loadScenario(const char *path)
 			g_scn.teams.clear();
 			for (const std::string &w : splitWords(s.substr(colon + 1)))
 				g_scn.teams.push_back(atoi(w.c_str()));
+			continue;
+		}
+		// "challenge: Scenario_08": the game counts as that Commander's Challenge (its map, players and teams are not set)
+		if (head.size() == 1 && head[0] == "challenge")
+		{
+			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
+			g_scn.challenge = v.empty() ? std::string() : v[0];
 			continue;
 		}
 		// (R8.2) "observe: on": the local player watches
@@ -4325,8 +4346,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			std::vector<RA3ScriptParameter> parms;
 			for (size_t pi = 3; pi < w.size(); ++pi)
 			{
-				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : (w[pi] == "@enemyteam") ? enemyTeam.str() : w[pi].c_str();
-				parms.push_back(RA3ScriptParameter(tok));
+				const std::string tok = w[pi] == "@enemyteam" ? std::string(enemyTeam.str()) : scriptWord(w[pi]);
+				parms.push_back(RA3ScriptParameter(tok.c_str()));
 			}
 			const RA3ScriptAction act(w[2].c_str(), parms);
 			RA3Scripts::executeActionForTest(&act);
@@ -4342,8 +4363,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			std::vector<RA3ScriptParameter> parms;
 			for (size_t pi = 4; pi < opIdx; ++pi)
 			{
-				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : (w[pi] == "@enemyteam") ? enemyTeam.str() : w[pi].c_str();
-				parms.push_back(RA3ScriptParameter(tok));
+				const std::string tok = w[pi] == "@enemyteam" ? std::string(enemyTeam.str()) : scriptWord(w[pi]);
+				parms.push_back(RA3ScriptParameter(tok.c_str()));
 			}
 			const RA3ScriptCondition cond(w[3].c_str(), parms);
 			const Real got = RA3Scripts::evaluateConditionForTest(&cond) ? 1.0f : 0.0f;
@@ -7354,6 +7375,7 @@ void RA3Game::importAudio()
 		return;
 	// (R5.12) which sounds are asked for: the scenarios' "expect <unit> sound", GGC_RA3_SOUNDS=1
 	TheAudioRequestObserver = &soundRequested;
+	TheAudioRequestFilter = &RA3Scripts::soundAllowed;
 	// GGC_RA3_JUMPS=<distance>: objects that move further than that in a frame (1: 100)
 	if (const char *jumps = getenv("GGC_RA3_JUMPS"))
 	{
@@ -8038,10 +8060,21 @@ void RA3Game::checkStartDraws(GameInfo *game)
 	}
 }
 
+namespace
+{
+std::string g_challenge;		///< the Commander's Challenge the last skirmish was started as
+}
+
+const char *RA3Game::activeChallenge()
+{
+	return TheGameLogic && TheGameLogic->isInSkirmishGame() ? g_challenge.c_str() : "";
+}
+
 void RA3Game::startSkirmish()
 {
 	if (!TheGlobalData || TheGlobalData->m_ra3Skirmish.isEmpty())
 		return;
+	g_challenge = g_scn.challenge;
 	AsciiString map = TheGlobalData->m_ra3Skirmish;
 	const MapMetaData *md = findSkirmishMap(map);
 	if (!md)
@@ -8251,7 +8284,8 @@ void RA3Game::startSkirmish()
 	RA3Game::noteStartPending();	// (E263 12-14)
 }
 
-bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why)
+bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why,
+	const char *challenge)
 {
 	// (R7.7) the front end's skirmish screen: as the original's %StartGame, the game it set up starts
 	AsciiString map = mapName ? mapName : "";
@@ -8296,6 +8330,7 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 		why.format("%d players on a map for %d", playing, md->m_numPlayers);
 		return false;
 	}
+	g_challenge = challenge ? challenge : "";
 	if (!TheSkirmishGameInfo)
 		TheSkirmishGameInfo = NEW SkirmishGameInfo;
 	TheSkirmishGameInfo->init();

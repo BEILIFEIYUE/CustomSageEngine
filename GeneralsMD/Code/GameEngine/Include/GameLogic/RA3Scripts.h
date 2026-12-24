@@ -124,6 +124,12 @@ void updateSequences();
 /// a unit of his is told to attack on its way (0x598E40 from 0x6F0290, 0x76EDD0, 0x76EE90): the script event 0, until the pass ends
 void noteAttackMoveOrder(const Player *player);
 
+/// What only Uprising has of the map scripts, for its maps (GGC_RAU_SCRIPTS_OLD=1: not)
+Bool uprisingRules();
+/// (Uprising) the map's lists of scripts put to TheSidesList's sides as they are now; mapSides: the names of the map's own, in
+/// its order
+void arrangeSideScripts(const std::vector<AsciiString> &mapSides);
+
 /// Whether the teams' scripts are Red Alert 3's; Zero Hour's Team then asks the functions below instead of its own engine
 Bool ownsTeamScripts();
 /// a team's "on create", "on destroyed", "enemy sighted"... script (0x5ADDA0)
@@ -173,6 +179,11 @@ void notifyObjectKilled(Object *victim, Object *killer);
 void notifyObjectDamaged(Object *victim, Object *attacker);
 void notifyObjectBuilt(Player *builderPlayer, Object *createdObj);
 void notifyObjectReplaced(Object *oldObj, Object *newObj);
+/// (Uprising) what the event scripts of its maps wait for: an object was hit (0x7E1A60), is made and at its place (0x73B510:
+/// a building though it still unpacks), has died (0x7E4F40). Nothing for the maps of the other games
+void notifyObjectHit(Object *victim);
+void notifyObjectReady(Object *obj);
+void notifyObjectDied(Object *victim);
 void notifyAudioPlayed(const AsciiString &eventName);
 void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3D *targetPos);
 void notifyHotSpotActivated(const AsciiString &id);
@@ -190,6 +201,13 @@ void reportLoadedScripts();
 
 /// Whether the scripts go by what was checked against the original (GGC_RA3_SCRIPT_OPS_OLD=1: not)
 Bool checkedOpsOn();
+/// UNIT_ENABLE_HOUSE_COLOR (0x585950)
+Bool showsHouseColor(const Object *obj);
+/// a model condition the engine has no bit for, that UNIT_HAS_MODELCONDITION asks for (0x5940A0): for so many frames, 0 for good
+void setBuildingState(const Object *obj, const char *condition, UnsignedInt frames);
+void clearBuildingStates(const Object *obj);
+/// whether the scripts let a sound of that name start (SOUND_DISABLE_TYPE, 0x518400)
+Bool soundAllowed(const AsciiString &name);
 void makeAskedSave();						///< between two frames: the saved game a script asked for
 Int counterOf(const std::string &key);		///< the scripts' counter (a timer's: its frames left), by the key they keep it under
 

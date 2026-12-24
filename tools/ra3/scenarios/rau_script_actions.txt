@@ -1,0 +1,66 @@
+# rau_script_actions (Uprising, ra3ep1_1.0.game): script actions and conditions only Uprising has, one by one (the handlers'
+# addresses are in RAUScriptOps.inl and RAUScriptConds.inl), and the players' names Player_<start position> (0x62D830).
+# GGC_RAU_SCRIPTS_OLD=1 (the way before): the names are not known and nothing below happens.
+#   generalszh.exe ... -raugame <Uprising dir> -headless -noFPSLimit -ra3skirmish map_mp_2_feasel1_ep1 -ra3scenario <this file>
+timebase: 15
+faction: Allies Soviet
+
+0: everyone stance HOLD_FIRE
+10: spawn a1 me AlliedAntiVehicleVehicleTech1 near start 150 0 facing 0
+10: spawn a2 me AlliedAntiVehicleVehicleTech1 near start 150 80 facing 0
+10: spawn b1 me AlliedAntiInfantryInfantry near start 150 -200 facing 0
+10: spawn s1 enemy SovietScoutInfantry near start 1500 1500 facing 0
+12: campaign5 name_unit a1 Mover
+12: campaign5 name_unit a2 Stayer
+12: campaign5 name_unit b1 Place
+14: expect campaign5 cond GAME_TYPE_IS_COMMANDERS_CHALLENGE = 0
+14: expect campaign5 cond NAMED_OWNED_BY_PLAYER Player_1 Mover = 1
+14: expect campaign5 cond NAMED_OWNED_BY_PLAYER Player_2 Mover = 0
+14: expect campaign5 cond IS_OBJECT_OF_TYPE Place AlliedAntiInfantryInfantry = 1
+14: expect campaign5 cond IS_OBJECT_OF_TYPE Place AlliedAntiVehicleVehicleTech1 = 0
+14: expect campaign5 cond OBJECT_IS_DISGUISED_AS_TYPE Mover AlliedAntiVehicleVehicleTech1 = 0
+# 0x597380
+15: campaign5 act MOVE_NAMED_UNIT_TO_UNIT Mover Place 0
+# 0x5A5820, 0x5A1970, 0x59B3D0: what a script made last; a list of scripts later there is none and the reference stays
+16: campaign5 act CREATE_UNNAMED_ON_TEAM_AT_NAMED_OBJECT_LOCATION SovietScoutInfantry teamPlayer_2 Place
+16: campaign5 act SET_LAST_CREATED_UNIT_TO_REFERENCE Bear
+18: campaign5 act SET_LAST_CREATED_UNIT_TO_REFERENCE Mover
+18: expect campaign5 cond IS_OBJECT_OF_TYPE Bear SovietScoutInfantry = 1
+18: expect campaign5 cond NAMED_OWNED_BY_PLAYER Player_2 Bear = 1
+18: expect campaign5 cond IS_OBJECT_OF_TYPE Mover AlliedAntiVehicleVehicleTech1 = 1
+# 0x59B460: one of the team; of a team that is not there: nothing
+20: campaign5 act SET_REFERENCE_TO_RANDOM_TEAM_MEMBER Somebody teamPlayer_2
+20: expect campaign5 cond NAMED_OWNED_BY_PLAYER Player_2 Somebody = 1
+20: campaign5 act SET_REFERENCE_TO_RANDOM_TEAM_MEMBER Bear Player_2/no~such~team
+20: expect campaign5 cond NAMED_OWNED_BY_PLAYER Player_2 Bear = 0
+21: remove SovietScoutInfantry
+# 0x58F360: all of the player's, and off again
+25: campaign5 act PLAYER_SET_DISABLED Player_1 HELD 1
+26: expect a2 disabled HELD
+26: expect b1 disabled HELD
+30: campaign5 act PLAYER_SET_DISABLED Player_1 HELD 0
+31: expect a2 enabled HELD
+# 0x587540
+32: campaign5 act TEAM_SET_DISABLED teamPlayer_1 EMP 1
+33: expect a2 disabled EMP
+34: campaign5 act TEAM_SET_DISABLED teamPlayer_1 EMP 0
+35: expect a2 enabled EMP
+# the move was given before the player was held: it goes on
+36: campaign5 act MOVE_NAMED_UNIT_TO_UNIT Mover Place 0
+150: expect a1 distance near b1 0 0 < 90
+150: expect a2 distance near b1 0 0 > 200
+# 0x597130
+150: campaign5 act MOVE_TEAM_TO_UNIT teamPlayer_1 Place
+260: expect a2 distance near b1 0 0 < 120
+# 0x59C270: to the waypoint; a given angle to the nearest of 45 + 90 k degrees (0.6 = 34 degrees: 45), or its own
+262: spawn c1 me SovietPowerPlant near start 600 0 facing 0
+263: campaign5 name_unit c1 Plant
+264: campaign5 act TELEPORT_STRUCTURE Plant Player_2_Start 0.6 0
+265: expect c1 facing = 45
+265: expect c1 distance near start 0 0 > 700
+# 0x59CD20: drawn with a ShaderOverride, and not
+266: campaign5 act TOGGLE_SHADER_OVERRIDE Mover ShaderOverride_ObjectsWithoutXrayEffect 1
+267: expect a1 riftshader yes
+268: campaign5 act TOGGLE_SHADER_OVERRIDE Mover ShaderOverride_ObjectsWithoutXrayEffect 0
+269: expect a1 riftshader no
+272: quit

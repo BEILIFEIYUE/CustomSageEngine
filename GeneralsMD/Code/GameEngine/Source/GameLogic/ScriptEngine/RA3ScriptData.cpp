@@ -35,6 +35,7 @@ namespace
 {
 
 #include "RA3ScriptTables.inl"
+#include "RAUScriptTables.inl"
 
 typedef std::unordered_map<std::string, const RA3ScriptTemplate *> TemplateMap;
 
@@ -100,13 +101,17 @@ enum { MAX_RA3_SCRIPT_PARMS = 12 };
 const RA3ScriptTemplate *RA3ScriptTemplate::findCondition(const AsciiString &name)
 {
 	static const TemplateMap s_map = makeMap(s_conditions);
-	return findIn(s_map, name);
+	static const TemplateMap s_rauMap = makeMap(s_rauConditions);
+	const RA3ScriptTemplate *found = findIn(s_map, name);
+	return found || !Sage::isUprisingData() ? found : findIn(s_rauMap, name);
 }
 
 const RA3ScriptTemplate *RA3ScriptTemplate::findAction(const AsciiString &name)
 {
 	static const TemplateMap s_map = makeMap(s_actions);
-	return findIn(s_map, name);
+	static const TemplateMap s_rauMap = makeMap(s_rauActions);
+	const RA3ScriptTemplate *found = findIn(s_map, name);
+	return found || !Sage::isUprisingData() ? found : findIn(s_rauMap, name);
 }
 
 RA3ScriptParameter::RA3ScriptParameter(const char *text)
@@ -278,7 +283,7 @@ std::unique_ptr<RA3Script> RA3Script::read(DataChunkInput &file, UnsignedShort v
 		/* read and dropped by the original too = */ file.readAsciiString();
 	if (version >= 5)
 	{
-		file.readInt();
+		s->m_event = file.readInt();
 		file.readAsciiString();
 	}
 	file.registerParser("OrCondition", "Script", RA3ScriptOrCondition::Parse);

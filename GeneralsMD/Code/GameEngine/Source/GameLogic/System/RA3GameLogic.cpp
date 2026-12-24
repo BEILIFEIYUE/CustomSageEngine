@@ -312,6 +312,105 @@ void RA3GameLogic::onStartObjectMade( Object *obj, Player *owner )
 /// at the finish without it, one start each, 720300 the same: ours the constructor, a building put down at its finish, E248 12-13
 /// BUILT_POWER_CHARGE).
 /// GGC_RA3_LOADED_FROM_MAP_OLD=1 (and rules 2 / 3, Generals): none of it, as before
+/// (Uprising 0x62D830; Red Alert 3's 0x6229B0 is the same, and not done: its maps' scripts do not run in a skirmish yet)
+/// a player has the name of the map's side for his start position
+AsciiString RA3GameLogic::getSlotPlayerName( const GameInfo &game, Int slot ) const
+{
+	const GameSlot *s = game.getConstSlot(slot);
+	if (!RA3Scripts::uprisingRules() || !s)
+		return GameLogicExtension::getSlotPlayerName(game, slot);
+	AsciiString name;
+	if (s->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER || s->getStartPos() < 0)
+		name.format("Observer_%d", slot + 1);
+	else
+		name.format("Player_%d", s->getStartPos() + 1);
+	return name;
+}
+
+/// (Uprising 0x876C70) of the map's sides only the neutral one, PlyrCivilian and PlyrCreeps stay
+void RA3GameLogic::onSidesPrepared()
+{
+	if (!RA3Scripts::uprisingRules())
+		return;
+	const Int before = TheSidesList->getNumSides();
+	for (Int i = 0; i < TheSidesList->getNumSkirmishSides(); ++i)
+	{
+		Dict d = *TheSidesList->getSkirmishSideInfo(i)->getDict();
+		const AsciiString name = d.getAsciiString(TheKey_playerName);
+		if (name.isNotEmpty() && name != "PlyrCivilian" && name != "PlyrCreeps")
+			continue;
+		d.setBool(TheKey_playerIsHuman, FALSE);
+		TheSidesList->addSide(&d);
+	}
+	for (Int i = 0; i < before; ++i)
+		TheSidesList->removeSide(0);
+}
+
+/// (Uprising 0x858050) a player gets the teams and the scripts of the map's side that has his name; those of the sides that
+/// stayed stay too
+void RA3GameLogic::onSlotSidesMade()
+{
+	if (!RA3Scripts::uprisingRules())
+		return;
+	for (Int i = 0; i < TheSidesList->getNumSkirmishTeams(); ++i)
+	{
+		Dict d = *TheSidesList->getSkirmishTeamInfo(i)->getDict();
+		const AsciiString owner = d.getAsciiString(TheKey_teamOwner);
+		if (owner.isEmpty() || !TheSidesList->findSideInfo(owner))
+			continue;
+		AsciiString name = d.getAsciiString(TheKey_teamName);
+		AsciiString defaultName("team");
+		defaultName.concat(owner);
+		if (name != defaultName && !strchr(name.str(), '/'))
+		{
+			// (as ParseTeamsListDataChunk's: how the objects and the scripts call it)
+			AsciiString fullName(owner);
+			fullName.concat('/');
+			fullName.concat(name);
+			name = fullName;
+			d.setAsciiString(TheKey_teamName, name);
+		}
+		if (TeamsInfo *existing = TheSidesList->findTeamInfo(name))
+			existing->init(&d);
+		else
+			TheSidesList->addTeam(&d);
+	}
+	TheSidesList->validateSides();
+	std::vector<AsciiString> mapSides;
+	for (Int i = 0; i < TheSidesList->getNumSkirmishSides(); ++i)
+		mapSides.push_back(TheSidesList->getSkirmishSideInfo(i)->getDict()->getAsciiString(TheKey_playerName));
+	RA3Scripts::arrangeSideScripts(mapSides);
+}
+
+/// (Uprising 0x864D20: the default team of his faction's skirmish side is his own, and the maps' have no others)
+Bool RA3GameLogic::ownsSlotTeams() const
+{
+	return RA3Scripts::uprisingRules();
+}
+
+/// (Uprising 0x621F40) what the map gives to a Player_N who does not play is not made, but for the KindOf NEVER_CULL_FOR_MP
+static Bool ownerIsMissing( const MapObject *mapObject, const ThingTemplate *tt )
+{
+	if (!RA3Scripts::uprisingRules() || !TheGameInfo)
+		return FALSE;
+	Bool exists = FALSE;
+	const AsciiString owner = const_cast<MapObject *>(mapObject)->getProperties()->getAsciiString(TheKey_originalOwner, &exists);
+	if (!exists || strncmp(owner.str(), "Player_", 7) != 0 || TheTeamFactory->findTeam(owner))
+		return FALSE;
+	return !RA3GameObjectTemplate::isNamedKindOf(tt, "NEVER_CULL_FOR_MP");
+}
+
+/// (Uprising 0x57E7C0, 0x57EC80) PlyrCreeps, who has a playable faction, is not one of those who are left, and never beaten
+Bool RA3GameLogic::countsForVictory( const Player *player ) const
+{
+	return !RA3Scripts::uprisingRules() || player == nullptr || TheNameKeyGenerator->keyToName(player->getPlayerNameKey()) != "PlyrCreeps";
+}
+
+void RA3GameLogic::onStartObjectReady( Object *obj )
+{
+	RA3Scripts::notifyObjectReady( obj );
+}
+
 void RA3GameLogic::onLoadedFromMap( Object *obj )
 {
 	if (obj == nullptr || !RA3Pathfinder::ra3Rules4Game())
@@ -425,6 +524,8 @@ static Bool createAmbientDrawable(const ThingTemplate *tt, MapObject *pMapObj)
 // unless the map gives it a sound of its own); the branches below (trees, props, fluff, no trees) are not asked
 GameLogicExtension::MapObjectUse RA3GameLogic::useMapObject( MapObject *mapObject, const ThingTemplate *tt, Int pass, Bool useTrees, Bool forceFluffToProp )
 {
+	if (ownerIsMissing(mapObject, tt))
+		return MAP_OBJECT_SKIPPED;
 	if (!mapStartRule())
 		return MAP_OBJECT_BY_KIND;
 	if ((pass == 0) != (tt->isKindOf(KINDOF_WALK_ON_TOP_OF_WALL) != 0))

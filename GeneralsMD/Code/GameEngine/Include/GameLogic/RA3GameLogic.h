@@ -60,6 +60,12 @@ public:
 	virtual void onMapPropMade( Bool insteadOfObject ) override;
 	virtual void onStartObjectMade( Object *obj, Player *owner ) override;
 	virtual void onLoadedFromMap( Object *obj ) override;
+	virtual void onStartObjectReady( Object *obj ) override;
+	virtual Bool countsForVictory( const Player *player ) const override;
+	virtual AsciiString getSlotPlayerName( const GameInfo &game, Int slot ) const override;
+	virtual void onSidesPrepared() override;
+	virtual void onSlotSidesMade() override;
+	virtual Bool ownsSlotTeams() const override;
 	virtual void onMapObjectsMade() override;
 	virtual void afterMapObjects( Bool loadingSaveGame ) override;
 	virtual void beforeStartingBuilding( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos ) override;

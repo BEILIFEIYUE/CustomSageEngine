@@ -63,6 +63,7 @@ public:
 	virtual UpdateSleepTime update() override;
 	virtual Bool isValidContainerFor( const Object *obj, Bool checkCapacity ) const override;
 	virtual Bool isInfiltratorContain() const override { return TRUE; }
+	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 	virtual Bool isKickOutOnCapture() override { return FALSE; }
 	virtual void onDelete() override;
 
@@ -74,6 +75,7 @@ private:
 	Bool infiltrate( Object *spy, Bool playSharedFeedback );
 	Bool applySingleEffect( Object *spy, Bool &spyFlungKilled );
 	void updateInfiltrations();
+	UnsignedInt energyFrames() const;
 	void endInfiltration( size_t i );
 
 	struct Lasting

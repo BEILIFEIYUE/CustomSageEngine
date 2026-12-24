@@ -64,6 +64,7 @@
 #include "WWMath/DetMath.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Scripts.h"
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ConstructionQueue::ra3YardPayOn()
@@ -394,6 +395,7 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	obj->setPosition(&ground);
 	TheAI->pathfinder()->addObjectToPathfindMap(obj);
 	player->onStructureCreated(yard, obj);
+	RA3Scripts::notifyObjectReady(obj);
 	if (ra3YardUnpackOn() && what->calcTimeToBuild(player) <= 0)
 	{
 		slot->ra3Placed = obj->getID();
@@ -607,6 +609,7 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 		obj->setPosition(&pos);
 		TheAI->pathfinder()->addObjectToPathfindMap(obj);
 		player->onStructureCreated(yard, obj);
+		RA3Scripts::notifyObjectReady(obj);
 		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(obj))
 			unpack->begin(yard, 0, RA3StructureUnpackUpdate::RA3_FULLHP_WALL);
 		else

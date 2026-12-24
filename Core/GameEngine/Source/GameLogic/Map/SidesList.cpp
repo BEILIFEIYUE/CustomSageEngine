@@ -305,11 +305,23 @@ Bool SidesList::ParseSidesDataChunk(DataChunkInput &file, DataChunkInfo *info, v
 		Int count = file.readInt();
 		if (count > 0 && info->version >= K_SIDES_DATA_VERSION_4)
 		{
-			// the build lists of the later games are a chunk of their own (BuildLists); none of the
-			// Red Alert 3 maps has one here, and their layout is not known: stop reading the sides
-			DEBUG_LOG(("SidesList version %d: side %d has a build list of %d entries; the remaining sides are not read",
-				info->version, i, count));
-			break;
+			// the build lists of the later games are a chunk of their own (BuildLists), and one here is only read past. Of the
+			// original maps only Uprising's map_mp_4_feasel2_ep1 has one. (ra3ep1_1.0.game 0x875D60: Generals' and one byte more)
+			for (j=0; j<count; j++)
+			{
+				file.readAsciiString();		// name
+				file.readAsciiString();		// template
+				for (Int k = 0; k < 4; k++)
+					file.readReal();		// place, angle
+				file.readByte();			// initially built
+				file.readByte();
+				file.readInt();				// rebuilds
+				file.readAsciiString();		// script
+				file.readInt();				// health
+				for (Int k = 0; k < 3; k++)
+					file.readByte();		// whiner, unsellable, repairable
+			}
+			continue;
 		}
 		for (j=0; j<count; j++)
 		{

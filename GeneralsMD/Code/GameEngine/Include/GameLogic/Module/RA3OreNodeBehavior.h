@@ -80,6 +80,9 @@ public:
 	Int ra3ValueGiven() const { return m_valueGiven; }
 	void setBoxesStored( Int boxes ) { m_boxesStored = boxes; }
 	void setCashValue( Int cashValue );
+	/// (Uprising, ORE_NODE_SET_MAX_GATHER_VALUE 0x59CDB0: +40, from the data at first) what can be gathered here in all
+	void setMaxGatheredValue( Int value );
+	Int getMaxGatheredValue() const { return m_maxGathered >= 0 ? m_maxGathered : getRA3OreNodeBehaviorModuleData()->m_maxGatheredValue; }
 	Bool hasSupplies() const { return m_boxesStored > 0 || getRA3OreNodeBehaviorModuleData()->m_deliveryAmountWhenEmpty > 0; }
 	UnsignedInt getRA3ActionTime() const { return getRA3OreNodeBehaviorModuleData()->m_actionTime; }
 	Bool hasRA3Crane() const { return getRA3OreNodeBehaviorModuleData()->m_deliveryTime > 0; }
@@ -138,4 +141,5 @@ private:
 	Bool m_giving = FALSE;
 	Int m_gatheredValue = 0;
 	Int m_notifyState = 0;
+	Int m_maxGathered = -1;			///< a script's maximum; -1: the data's
 };

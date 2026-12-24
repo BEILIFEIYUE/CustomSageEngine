@@ -586,13 +586,14 @@ Bool RA3SpecialPowerStore::canUseSpecialPower(Object *obj, const RA3SpecialPower
 	// Retail IDA 0x0070A610
 	if (!obj || !specialPowerTemplate)
 		return FALSE;
-	if (RA3ObjectExtension::specialPowerModule(obj, specialPowerTemplate) == nullptr)
+	const RA3SpecialPowerModule *module = RA3ObjectExtension::specialPowerModule(obj, specialPowerTemplate);
+	if (module == nullptr)
 		return FALSE;
 
 	const Player *player = obj->getControllingPlayer();
 	if (!specialPowerTemplate->playerTechAllows(player))
 		return FALSE;
-	if (!specialPowerTemplate->ra3DepAllows(obj))
+	if (!module->ignoresRequirements() && !specialPowerTemplate->ra3DepAllows(obj))
 		return FALSE;
 	if (!specialPowerTemplate->ra3UserAllows(obj))
 		return FALSE;

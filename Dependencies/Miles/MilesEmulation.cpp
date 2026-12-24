@@ -101,6 +101,7 @@ struct Voice
 	bool endNotified = false;     // end callback already sent ahead of the real end
 	ma_uint64 endTime = 0;        // engine time (frames) at which the current sound ends
 	bool chainPending = false;    // next start continues seamlessly at endTime
+	double endNotice = 0.030;     // seconds before its end the game is told of it
 
 	float volume = 1.0f;
 	float pan = 0.5f;
@@ -756,7 +757,7 @@ void serviceThread()
 					const double srcRate = double(v->playbackRate > 0 ? v->playbackRate : v->nativeRate);
 					const double engRate = double(ma_engine_get_sample_rate(&g_engine));
 					const double remaining = cursor < total ? double(total - cursor) * engRate / srcRate : 0.0;
-					if (!ma_sound_is_playing(&v->pb().sound) || remaining > engRate * 0.030)
+					if (!ma_sound_is_playing(&v->pb().sound) || remaining > engRate * v->endNotice)
 						continue;
 					v->endNotified = true;
 					v->endTime = ma_engine_get_time_in_pcm_frames(&g_engine) + ma_uint64(remaining);
@@ -1052,6 +1053,20 @@ void AIL_end_sample(HSAMPLE sample)
 	}
 }
 
+bool AIL_sample_started(HSAMPLE sample)
+{
+	Lock lock(mutex());
+	const Voice *v = sampleOf(sample);
+	return v != nullptr && v->started;
+}
+
+void AIL_set_sample_end_notice(HSAMPLE sample, S32 milliseconds)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample))
+		v->endNotice = milliseconds / 1000.0;
+}
+
 void AIL_set_sample_volume_pan(HSAMPLE sample, F32 volume, F32 pan)
 {
 	Lock lock(mutex());
@@ -1273,6 +1288,20 @@ void AIL_end_3D_sample(H3DSAMPLE sample)
 	}
 }
 
+bool AIL_3D_sample_started(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	const Voice *v = sample3DOf(sample);
+	return v != nullptr && v->started;
+}
+
+void AIL_set_3D_sample_end_notice(H3DSAMPLE sample, S32 milliseconds)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample))
+		v->endNotice = milliseconds / 1000.0;
+}
+
 void AIL_set_3D_sample_volume(H3DSAMPLE sample, F32 volume)
 {
 	Lock lock(mutex());
@@ -1456,6 +1485,13 @@ void AIL_close_stream(HSTREAM stream)
 	Lock lock(mutex());
 	if (Voice *v = streamOf(stream))
 		closeVoice(v);
+}
+
+bool AIL_stream_started(HSTREAM stream)
+{
+	Lock lock(mutex());
+	const Voice *v = streamOf(stream);
+	return v != nullptr && v->started;
 }
 
 void AIL_start_stream(HSTREAM stream)

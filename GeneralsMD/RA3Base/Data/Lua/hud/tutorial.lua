@@ -963,7 +963,7 @@ local function updatePresentation(tut)
 
   -- 4. HIDE_UI / SHOW_UI & Letterbox HUD fade (retail 0x00AB5470 calls TacticalHUD.FadeOut() on letterbox entry,
   -- hiding main and upperSidebarLayer unless CAMERA_LETTERBOX_BEGIN_WITH_RADAR or radar movie keeps radar visible)
-  local uiHidden = active and (tut.uiHidden == true or inLetterbox)
+  local uiHidden = active and (tut.uiHidden == true or (inLetterbox and tut.uiShown ~= true))
   local keepRadar = active and ((inLetterbox and tut.letterboxRadar == true) or tut.radarMoviePlaying == true)
   local main = screen:child("main")
   local upper = screen:child("upperSidebarLayer")
@@ -1115,7 +1115,12 @@ function tutorial.update(ms)
     return
   end
 
-  updateTutorialPrompt(tut.tutorialText)
+  -- (0xAC4CB0) SHOW_MILITARY_CAPTION: the same box, on the same stage
+  local prompt = tut.tutorialText
+  if not prompt or prompt == "" then
+    prompt = tut.caption
+  end
+  updateTutorialPrompt(prompt)
   updateInfoBoxes(tut.infoBoxes)
   updateCoopPanel(tut)
   updateFlashes(tut.flashes)
