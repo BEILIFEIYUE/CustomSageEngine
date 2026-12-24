@@ -71,6 +71,7 @@
 #include "Common/LogicSwitch.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3Movie.h"
+#include "GameClient/RA3Eva.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3UIData.h"
 #include "GameClient/View.h"
@@ -376,6 +377,8 @@ struct MapScriptState
 	std::map<ObjectID, UnsignedInt> customModelConditionExpirations;
 	std::map<ObjectID, unsigned> scriptOutlines;
 	std::map<ObjectID, UnsignedInt> scriptFlashUntil;
+	struct Flash { Int left; Color color; };
+	std::map<ObjectID, Flash> scriptFlashes;		///< (GGC_RA3_SCRIPT_OPS_OLD=1: scriptFlashUntil) a look only, not saved
 	std::map<ObjectID, std::pair<Coord3D, UnsignedInt> > lastScriptMoveGoals;
 
 	std::map<Int, std::set<std::string> > disallowedBuildings;
@@ -508,6 +511,7 @@ void clearRuntimeState(MapScriptState &st)
 	st.customModelConditionExpirations.clear();
 	st.scriptOutlines.clear();
 	st.scriptFlashUntil.clear();
+	st.scriptFlashes.clear();
 	st.lastScriptMoveGoals.clear();
 	st.disallowedBuildings.clear();
 	st.disallowedUpgrades.clear();
@@ -3909,6 +3913,27 @@ void updateScriptFlashes()
 	MapScriptState &st = state();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const bool pulseFrame = (now % LOGICFRAMES_PER_SECOND) == 0;
+	if (opsOn())
+	{
+		if (!pulseFrame && now % LOGICFRAMES_PER_SECOND != LOGICFRAMES_PER_SECOND / 2)
+			return;
+		for (auto it = st.scriptFlashes.begin(); it != st.scriptFlashes.end();)
+		{
+			const Object *obj = it->second.left > 0 ? TheGameLogic->findObjectByID(it->first) : nullptr;
+			if (!obj)
+			{
+				it = st.scriptFlashes.erase(it);
+				continue;
+			}
+			RGBColor color;
+			color.setFromInt(it->second.color);
+			if (Drawable *d = obj->getDrawable())
+				d->colorFlash(&color);
+			--it->second.left;
+			++it;
+		}
+		return;
+	}
 
 	for (auto it = st.scriptFlashUntil.begin(); it != st.scriptFlashUntil.end();)
 	{
@@ -4787,6 +4812,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 
 	if (sym == "SET_MISSION_OBJECTIVE_STATUS")
 	{
+		if (opsOn() && (actInt(a, 1, 0) < 0 || actInt(a, 1, 0) > 3))		// 0x559FA0
+			return ActiveSeqRun::WAIT_NONE;
 		const Int stCode = std::max(0, std::min(3, actInt(a, 1, 0)));
 		// Retail MissionObjective::setStatus (0x004DFB30) suppresses intro/EVA announcements on frames <= 3
 		const bool emitPopup = TheGameLogic && TheGameLogic->getFrame() > 3;
@@ -5012,6 +5039,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 						TheTacticalView->setZoom(nc->pitch);
 					else
 						TheTacticalView->setZoomToDefault();
+					if (opsOn())		// 0x5ECF00: all of it, the pitch too, and it follows nobody
+					{
+						TheTacticalView->setPitchToDefault();
+						TheTacticalView->setCameraLock(INVALID_ID);
+					}
 				}
 				else
 				{
@@ -10250,6 +10282,13 @@ void notifyObjectKilled(Object *victim, Object *killer)
 					st.killedTypesByNamedUnit[refKv.first][vicNorm] += 1;
 		}
 	}
+}
+
+Int counterOf(const std::string &key)
+{
+	const MapScriptState &st = state();
+	const auto it = st.counters.find(key);
+	return it != st.counters.end() ? it->second.value : 0;
 }
 
 Bool checkedOpsOn()

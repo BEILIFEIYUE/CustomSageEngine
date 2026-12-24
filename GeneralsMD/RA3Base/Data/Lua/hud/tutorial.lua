@@ -1060,6 +1060,11 @@ function tutorial.attach(screen, skin)
     subSurf.surface = "subtitles"
     subSurf.visible = false
   end
+  -- the scripts' countdowns and counters (RA3Tutorial::drawCounterRows)
+  local counterSurf = screen:find("main.timerSurface")
+  if counterSurf then
+    counterSurf.surface = "counters"
+  end
 
   s = {
     screen = screen,

@@ -2027,6 +2027,20 @@ Bool resumeDynamicSystem()
 	return TRUE;
 }
 
+void suspendDynamicMusic()
+{
+	if (g_cache.activeStateSetId == 0 || !g_cache.musicEnabled)
+		return;
+	g_cache.musicEnabled = false;
+	g_cache.currentStateId = 0;
+}
+
+void letDynamicMusicGoOn()
+{
+	if (g_cache.activeStateSetId != 0)
+		g_cache.musicEnabled = true;
+}
+
 void stopDynamicMusic(unsigned fadeMs)
 {
 	if (pathMusicDynamicOn())

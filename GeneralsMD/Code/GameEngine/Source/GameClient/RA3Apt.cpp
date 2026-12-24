@@ -2295,6 +2295,8 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 				RA3Tutorial::drawSubtitles(canvas, x0, y0, x1, y1, color);
 				popTextClip(canvas);
 			}
+			else if (o.surface == "counters")
+				RA3Tutorial::drawCounterRows(canvas, x0, y0, y1, color);
 			else
 			{
 				canvas.surface(o.surface, x0, y0, x1, y1);

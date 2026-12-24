@@ -924,6 +924,7 @@ void importEvaEvents()
 		// +32 LocalPlayerVictorious, +100 ObservedPlayerDefeated
 		static const struct { uint32_t off; const char *event; } MISC[] = {
 			{20, "AllyDefeated"}, {24, "EnemyDefeated"}, {28, "LocalPlayerDefeated"}, {32, "LocalPlayerVictorious"},
+			{64, "NewMissionObjective"}, {68, "CompletedMissionObjective"}, {72, "NewBonusObjective"}, {76, "CompletedBonusMissionObjective"},	// (0x4DFB30)
 			{100, "ObservedPlayerDefeated"}};
 		for (const auto &e : MISC)
 			if (const Sage::Asset *ev = m->size >= e.off + 4 ? m->reference(e.off) : nullptr)

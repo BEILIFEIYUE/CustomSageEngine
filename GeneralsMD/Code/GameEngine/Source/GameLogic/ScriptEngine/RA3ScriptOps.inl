@@ -1149,23 +1149,27 @@ void opKillAllInArea(const RA3ScriptAction *a)
 				obj->kill();
 }
 
+/// 0x592330, 0x745940
+void teleport(Object *obj, const Waypoint *wp)
+{
+	if (!obj || !wp)
+		return;
+	obj->setPosition(wp->getLocation());
+	if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
+	{
+		ai->aiIdle(CMD_FROM_AI);
+		ai->destroyPath();
+	}
+	if (PhysicsBehavior *physics = obj->getPhysics())
+		physics->resetDynamicPhysics();
+}
+
 /// 0x745940: all at the very place
 void opTeamTeleport(const RA3ScriptAction *a)
 {
 	const Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
-	if (!wp)
-		return;
 	for (Object *m : membersOf(resolveTeam(actStr(a, 0))))
-	{
-		m->setPosition(wp->getLocation());
-		if (AIUpdateInterface *ai = m->getAIUpdateInterface())
-		{
-			ai->aiIdle(CMD_FROM_AI);
-			ai->destroyPath();
-		}
-		if (PhysicsBehavior *physics = m->getPhysics())
-			physics->resetDynamicPhysics();
-	}
+		teleport(m, wp);
 }
 
 /// (LocomotorTemplate +104) whether a unit keeps its place when its team attacks together
@@ -1785,6 +1789,180 @@ void opStartComputer(const RA3ScriptAction *a)
 	}
 }
 
+/// 0x58E350: straight to where the object is, however high (all the maps' are at once)
+void cameraTo(const Object *obj, const RA3ScriptAction *a, Int first)
+{
+	if (!obj || !TheTacticalView)
+		return;
+	TheTacticalView->stopDoingScriptedCamera();
+	TheTacticalView->setCameraLock(INVALID_ID);
+	TheTacticalView->moveCameraTo(obj->getPosition(), milliseconds(actReal(a, first, 0.0f)), 0, FALSE,
+		std::max(0.0f, actReal(a, first + 2, 0.0f)) * 1000.0f, std::max(0.0f, actReal(a, first + 3, 0.0f)) * 1000.0f);
+}
+
+/// 0x58E3E0
+void opPlayerCameraToNamed(const RA3ScriptAction *a)
+{
+	for (const Player *p : playersOf(a, 0))
+		if (p->isLocalPlayer())
+			cameraTo(unitOrRemains(actStr(a, 1)), a, 2);
+}
+
+/// 0x555FA0, 0x5C3320: at once is a zoom like any other, and the camera's other movements go on
+void opZoomCamera(const RA3ScriptAction *a)
+{
+	if (TheTacticalView)
+		TheTacticalView->zoomCamera(actReal(a, 0, 1.0f), milliseconds(actReal(a, 1, 0.0f)), actReal(a, 2, 0.0f) * 1000.0f, actReal(a, 3, 0.0f) * 1000.0f);
+}
+
+/// 0x5D3ED0: with all the camera was doing
+void opCameraStopFollow(const RA3ScriptAction *)
+{
+	if (!TheTacticalView)
+		return;
+	TheTacticalView->setCameraLock(INVALID_ID);
+	TheTacticalView->setCameraLockDrawable(nullptr);
+	TheTacticalView->stopDoingScriptedCamera();
+}
+
+/// 0x559B30, 0x5C42B0
+void opShake(const RA3ScriptAction *a)
+{
+	const Int strength = actInt(a, 0, 1);
+	if (!TheTacticalView || strength < 0 || strength >= View::SHAKE_COUNT)
+		return;
+	const Coord3D at = TheTacticalView->getPosition();
+	TheTacticalView->shake(&at, static_cast<View::CameraShakeType>(strength));
+}
+
+/// 0x597400, 0x5974A0, 0x597D10: a sound there is, that the scripts have not turned off
+Bool playable(const AsciiString &name)
+{
+	if (name.isEmpty() || state().disabledSoundEvents.count(toLowerStr(name.str())) != 0)
+		return FALSE;
+	const Bool known = (TheAudio && TheAudio->findAudioEventInfo(name)) || (TheSageAssetManager && (TheSageAssetManager->find("DialogEvent", name.str())
+		|| TheSageAssetManager->find("AudioEvent", name.str()) || TheSageAssetManager->find("Multisound", name.str())));
+	if (!known)
+		trace("no such sound", "", name);
+	return known;
+}
+
+/// heard as the player (of that index) does
+void play(AudioEventRTS &sound, const AsciiString &name, const Player *as)
+{
+	notifyAudioPlayed(name);
+	if (as)
+		sound.setPlayerIndex(as->getPlayerIndex());
+	if (TheAudio)
+		TheAudio->addAudioEvent(&sound);
+}
+
+void opPlaySound(const RA3ScriptAction *a)
+{
+	if (!playable(actStr(a, 0)))
+		return;
+	AudioEventRTS sound(actStr(a, 0));
+	sound.setIsLogicalAudio(TRUE);
+	play(sound, actStr(a, 0), ThePlayerList->getLocalPlayer());
+}
+
+void opPlaySoundAt(const RA3ScriptAction *a)
+{
+	const Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
+	if (!wp || !playable(actStr(a, 0)))
+		return;
+	AudioEventRTS sound(actStr(a, 0), wp->getLocation());
+	play(sound, actStr(a, 0), ThePlayerList->getLocalPlayer());
+}
+
+void opPlaySoundOf(const RA3ScriptAction *a)
+{
+	const Object *u = unitOrRemains(actStr(a, 1));
+	if (!u || !playable(actStr(a, 0)))
+		return;
+	AudioEventRTS sound(actStr(a, 0), u->getID());
+	play(sound, actStr(a, 0), u->getControllingPlayer());
+}
+
+/// 0x556800, 0x529CF0: what waits to be said is dropped when it is turned off
+void opEvaEnabled(const RA3ScriptAction *a)
+{
+	if (!TheEva || TheEva->isEvaEnabled() == actBool(a, 0))
+		return;
+	TheEva->setEvaEnabled(actBool(a, 0));
+	if (!actBool(a, 0) && RA3Eva::get())
+		RA3Eva::get()->dropWaiting();
+}
+
+/// 0x56E9D0, 0x916420: the music the game chooses itself stands back until a script lets it go on
+void opPathMusic(const RA3ScriptAction *a)
+{
+	if (actStr(a, 0).isEmpty())
+		return;
+	RA3AudioSettings4::suspendDynamicMusic();
+	if (!RA3AudioSettings4::triggerPathMusicEvent(actStr(a, 0).str()))
+		RA3Music::event(actStr(a, 0).str());
+}
+
+/// 0x58F3E0: once for each second, half a second apart (0x53A730), in the owner's colour if it is not said
+void flash(const Object *obj, Int seconds, const Color *color)
+{
+	if (obj && obj->getDrawable() && seconds > 0)
+		state().scriptFlashes[obj->getID()] = MapScriptState::Flash{ seconds, color ? *color : obj->getIndicatorColor() };
+}
+
+/// 0x57B020
+void opTeamFlash(const RA3ScriptAction *a)
+{
+	const std::vector<Object *> members = membersOf(resolveTeam(actStr(a, 0)));
+	if (std::any_of(members.begin(), members.end(), [](const Object *m) { return isThing(m) != FALSE; }))
+		for (const Object *m : members)
+		{
+			if (!m->getDrawable())
+				return;
+			flash(m, actInt(a, 1, 0), nullptr);
+		}
+}
+
+/// 0x597CA0: flashes twice, then keeps its outline until another is set; a word there is not changes none
+void opNamedOutline(const RA3ScriptAction *a)
+{
+	static const struct { const char *word; unsigned mark; } s_marks[] = { { "NONE", 0u }, { "SELECTED", 0x40u }, { "HOVER_SELECT", 0x80u }, { "HOVER_ATTACK", 0xC0u } };
+	const Object *u = unitOrRemains(actStr(a, 0));
+	if (!u)
+		return;
+	for (const auto &m : s_marks)
+		if (actStr(a, 1).compareNoCase(m.word) == 0)
+		{
+			if (m.mark == 0)
+			{
+				state().scriptOutlines.erase(u->getID());
+				return;
+			}
+			state().scriptOutlines[u->getID()] = m.mark;
+		}
+	flash(u, 2, nullptr);
+}
+
+/// 0x57B890, 0x57B790 (0xAAD150, 0xAAD1E0)
+void showCounter(const RA3ScriptAction *a, Bool timer)
+{
+	const char *name = actStr(a, 0).str(), *label = actStr(a, 1).str();
+	if (timer)
+		RA3Tutorial::showCountdownTimer(name, label);
+	else
+		RA3Tutorial::showCounter(name, label);
+	RA3Tutorial::showCounterRow(name, label, timer ? timerKey(actStr(a, 0)) : variableKey(actStr(a, 0)), timer != FALSE);
+}
+
+/// 0x57B910, 0xAA89E0: both are kept under their names in one table
+void opHideCounter(const RA3ScriptAction *a)
+{
+	RA3Tutorial::hideCountdownTimer(actStr(a, 0).str());
+	RA3Tutorial::hideCounter(actStr(a, 0).str());
+	RA3Tutorial::hideCounterRow(actStr(a, 0).str());
+}
+
 /// 0x57B200, 0x83CE30, 0x84F0C0: only for a team with something other than buildings; in the middle of those one can select
 void opTeamRadarEvent(const RA3ScriptAction *a)
 {
@@ -1906,6 +2084,40 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "PLAYER_AI_CHANGETEAMBUILDER", opNothing },
 		{ "TEAM_CREATE_RADAR_EVENT", opTeamRadarEvent },
 		{ "MAP_REVEAL_ALL", opRevealAll },
+		{ "MOVE_CAMERA_TO_NAMED", [](const RA3ScriptAction *a) { cameraTo(unitOrRemains(actStr(a, 0)), a, 1); } },
+		{ "PLAYER_CAMERA_MOVE_TO_NAMED", opPlayerCameraToNamed },
+		{ "ZOOM_CAMERA", opZoomCamera },
+		{ "CAMERA_STOP_FOLLOW", opCameraStopFollow },
+		{ "CAMERA_STOP_TETHER_NAMED", opCameraStopFollow },
+		{ "SCREEN_SHAKE", opShake },
+		{ "PLAY_SOUND_EFFECT", opPlaySound },
+		{ "PLAY_SOUND_EFFECT_AT", opPlaySoundAt },
+		{ "SOUND_PLAY_NAMED", opPlaySoundOf },
+		{ "EVA_SET_ENABLED_DISABLED", opEvaEnabled },
+		{ "PATH_MUSIC_PLAY_EVENT", opPathMusic },
+		{ "PATH_MUSIC_STOP_MUSIC", [](const RA3ScriptAction *) { RA3Music::stop(0); } },		// 0x556610: the game's own may start again
+		{ "PATH_MUSIC_FADE_OUT_MUSIC", [](const RA3ScriptAction *a) {		// 0x556620
+			if (actReal(a, 0, 1.0f) > 0.0f)
+				RA3Music::stop(static_cast<unsigned>(milliseconds(actReal(a, 0, 1.0f)))); } },
+		{ "PATH_MUSIC_ENABLE_RESUME_SYSTEM", [](const RA3ScriptAction *) { RA3AudioSettings4::letDynamicMusicGoOn(); } },		// 0x556600
+		{ "SUSPEND_BACKGROUND_SOUNDS", [](const RA3ScriptAction *) { if (TheAudio) TheAudio->pauseAudio(AudioAffect_Sound); } },		// 0x5AE1A0
+		{ "RESUME_BACKGROUND_SOUNDS", [](const RA3ScriptAction *) { if (TheAudio) TheAudio->resumeAudio(AudioAffect_Sound); } },
+		{ "UNIT_TELEPORT_TO_WAYPOINT", [](const RA3ScriptAction *a) {
+			teleport(resolveUnit(actStr(a, 0)), TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr); } },
+		{ "NAMED_FLASH", [](const RA3ScriptAction *a) { flash(unitOrRemains(actStr(a, 0)), actInt(a, 1, 0), nullptr); } },
+		{ "NAMED_FLASH_WHITE", [](const RA3ScriptAction *a) {
+			const Color white = 0xFFFFFFFF;
+			flash(unitOrRemains(actStr(a, 0)), actInt(a, 1, 0), &white); } },
+		{ "TEAM_FLASH", opTeamFlash },
+		{ "NAMED_OUTLINE", opNamedOutline },
+		{ "FLASH_UI_UNIT_ABILITY_BUTTON", [](const RA3ScriptAction *a) {		// 0x57E160, 0xA9F240: whoever has the button, not the unit the script names
+			RA3Tutorial::setFlashAbilityButton("", INVALID_ID, actStr(a, 1).str(), actBool(a, 2) != FALSE); } },
+		{ "DISABLE_UI_UNIT_ABILITY_BUTTON", [](const RA3ScriptAction *a) {		// 0x57E230, 0xA9EFF0
+			RA3Tutorial::setDisableAbilityButton("", INVALID_ID, actStr(a, 1).str(), actBool(a, 2) != FALSE); } },
+		{ "DISPLAY_COUNTDOWN_TIMER", [](const RA3ScriptAction *a) { showCounter(a, TRUE); } },
+		{ "DISPLAY_COUNTER", [](const RA3ScriptAction *a) { showCounter(a, FALSE); } },
+		{ "HIDE_COUNTDOWN_TIMER", opHideCounter },
+		{ "HIDE_COUNTER", opHideCounter },
 		{ "CREATE_NAMED_ON_TEAM_AT_WAYPOINT", [](const RA3ScriptAction *a) {
 			createOnTeam(actStr(a, 0), actStr(a, 1), actStr(a, 2), actStr(a, 3), 0.0f); } },
 		{ "CREATE_NAMED_ON_TEAM_AT_WAYPOINT_WITH_ORIENTATION", [](const RA3ScriptAction *a) {

@@ -129,7 +129,9 @@ faction: Allies Soviet
 14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 hotspot_is_active:HotSpot_A = 1
 14: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 hotspot_is_active:HotSpot_A = 0
 14: campaign5 act SHOW_MISSION_OBJECTIVE Obj_Beachhead
-14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 objective_status:Obj_Beachhead = 1
+# (4DFC60) as the original: the map has no such objective; GGC_RA3_SCRIPT_OPS_OLD=1: as before
+14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 objective_status:Obj_Beachhead = 0
+14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 objective_status:Obj_Beachhead = 1
 14: campaign5 act LINK_MISSION_OBJECTIVE_TO_OBJECT_WITH_CATEGORY Obj_Beachhead Unit_Miner1 1 Defend
 14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5_str objective_cat:Obj_Beachhead Protect
 14: campaign5 act MARK_MISSION_OBJECTIVE_COMPLETED Obj_Beachhead
@@ -147,7 +149,9 @@ faction: Allies Soviet
 15: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic stateset ThreatAndCombat_NoLeadIn
 15: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect audiop4 pm_enabled = 1
 15: campaign5 act PATH_MUSIC_STOP_MUSIC
-15: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect audiop4 pm_enabled = 0
+# (556610) as the original: only what plays stops, the game may choose the next; GGC_RA3_SCRIPT_OPS_OLD=1: as before
+15: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect audiop4 pm_enabled = 1
+15: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4old GGC_RA3_SCRIPT_OPS_OLD expect audiop4 pm_enabled = 0
 
 # 3. Switch 2 (GGC_RA3_VICTORY_KEEPALIVE_OLD): 0x570FF0 Mode 3 StructureTable + SET_UNITS + 0x838E60 isPlayerDead
 16: expect campaign5 defeated_me = 0
