@@ -110,7 +110,7 @@ public:
 	{
 		return (i >= 0 && i < getNumParameters()) ? &m_parms[static_cast<size_t>(i)] : nullptr;
 	}
-	/// the id in the original's table; -1: a name the table does not have (Uprising's additions)
+	/// the id in the original's table; -1: a name the table does not have (Uprising's additions, in a map of another game)
 	Int getTemplateId() const { return m_template ? m_template->id : -1; }
 
 	AsciiString m_name;
@@ -187,6 +187,8 @@ public:
 	const RA3ScriptAction *getAction() const { return m_action.get(); }
 	const RA3ScriptAction *getFalseAction() const { return m_falseAction.get(); }
 	RA3Script *getNext() const { return m_next.get(); }
+	/// (Uprising) the event it waits for instead of being asked every frame: 0 damage, 1 made, 2 died; -1: none
+	Int getEvent() const { return m_event; }
 
 	static std::unique_ptr<RA3Script> read(DataChunkInput &file, UnsignedShort version);
 	static Bool ParseInList(DataChunkInput &file, DataChunkInfo *info, void *userData);
@@ -207,6 +209,7 @@ public:
 	Int m_sequentialLoopCount = 0;
 	Bool m_sequentialOnUnit = TRUE;
 	AsciiString m_sequentialTarget;
+	Int m_event = -1;				///< getEvent
 	std::unique_ptr<RA3ScriptOrCondition> m_or;
 	std::unique_ptr<RA3ScriptAction> m_action;
 	std::unique_ptr<RA3ScriptAction> m_falseAction;

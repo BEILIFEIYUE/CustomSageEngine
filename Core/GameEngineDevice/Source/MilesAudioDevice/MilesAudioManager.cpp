@@ -487,6 +487,7 @@ void MilesAudioManager::reset()
 #endif
 
 	AudioManager::reset();
+	m_ambientPaused = FALSE;
 	stopAllAudioImmediately();
   removeAllAudioRequests();
   // This must come after stopAllAudioImmediately() and removeAllAudioRequests(), to ensure that
@@ -498,6 +499,7 @@ void MilesAudioManager::reset()
 void MilesAudioManager::update()
 {
 	AudioManager::update();
+	processCompleted();
 	setDeviceListenerPosition();
 	processRequestList();
 	processPlayingList();
@@ -665,7 +667,33 @@ void MilesAudioManager::resumeAudio( AudioAffect which )
 //-------------------------------------------------------------------------------------------------
 void MilesAudioManager::pauseAmbient( Bool shouldPause )
 {
+	// (Red Alert 3's 0x512480, 0x5126D0 with the ambient streams' kind, E1) only SAGE 2.0's data has them
+	if (m_ambientPaused == shouldPause)
+		return;
+	m_ambientPaused = shouldPause;
+	for (PlayingAudio *playing : m_playingSounds)
+		pauseAmbientStream(playing);
+	for (PlayingAudio *playing : m_playing3DSounds)
+		pauseAmbientStream(playing);
+}
 
+//-------------------------------------------------------------------------------------------------
+void MilesAudioManager::pauseAmbientStream( PlayingAudio *playing )
+{
+	const AudioEventInfo *info = playing->m_audioEventRTS->getAudioEventInfo();
+	if (!info || !info->m_isAmbientStream || !playing->isPlaying())
+		return;
+	if (playing->m_type == PAT_3DSample)
+	{
+		if (m_ambientPaused)
+			AIL_stop_3D_sample(playing->m_3DSample);
+		else
+			AIL_resume_3D_sample(playing->m_3DSample);
+	}
+	else if (m_ambientPaused)
+		AIL_stop_sample(playing->m_sample);
+	else
+		AIL_resume_sample(playing->m_sample);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -814,6 +842,8 @@ void MilesAudioManager::playAudioEvent( AudioRequest* req )
 				{
 					CriticalSectionClass::LockClass lock(m_playing3DSoundsCS);
 					m_playing3DSounds.push_back(newPlaying);
+					if (m_ambientPaused)
+						pauseAmbientStream(newPlaying);
 					newPlaying = nullptr;
 					#ifdef INTENSIVE_AUDIO_DEBUG
 						DEBUG_LOG((" Playing."));
@@ -877,6 +907,8 @@ void MilesAudioManager::playAudioEvent( AudioRequest* req )
 				} else {
 					CriticalSectionClass::LockClass lock(m_playingSoundsCS);
 					m_playingSounds.push_back(newPlaying);
+					if (m_ambientPaused)
+						pauseAmbientStream(newPlaying);
 					newPlaying = nullptr;
 					#ifdef INTENSIVE_AUDIO_DEBUG
 						DEBUG_LOG((" Playing."));
@@ -1516,6 +1548,7 @@ void MilesAudioManager::closeDevice()
 			freeAllMilesHandles();
 			unselectProvider();
 			AIL_shutdown();
+			m_completed.clear();
 			m_milesLoaded = false;
 		}
 		MilesLoader::unload();
@@ -1570,6 +1603,34 @@ Bool MilesAudioManager::isCurrentlyPlaying( AudioHandle handle )
 	}
 
 	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+void MilesAudioManager::audioCompleted( uintptr_t handle, UnsignedInt flags )
+{
+	CriticalSectionClass::LockClass lock(m_completedCS);
+	m_completed.push_back(Completed{ handle, flags });
+}
+
+//-------------------------------------------------------------------------------------------------
+void MilesAudioManager::processCompleted()
+{
+	std::vector<Completed> completed;
+	{
+		CriticalSectionClass::LockClass lock(m_completedCS);
+		completed.swap(m_completed);
+	}
+	for (const Completed &c : completed)
+	{
+		const PlayingAudio *playing = findPlayingAudioFrom(c.handle, c.flags);
+		// (stopped meanwhile; or the handle plays another sound already)
+		if (playing == nullptr
+			|| (c.flags == PAT_Sample && MilesEmu::AIL_sample_started((HSAMPLE)c.handle))
+			|| (c.flags == PAT_3DSample && MilesEmu::AIL_3D_sample_started((H3DSAMPLE)c.handle))
+			|| (c.flags == PAT_Stream && MilesEmu::AIL_stream_started((HSTREAM)c.handle)))
+			continue;
+		notifyOfAudioCompletion(c.handle, c.flags);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2896,6 +2957,8 @@ Real MilesAudioManager::getEffectiveVolume(AudioEventRTS *event) const
 		sliderGain *= (factor < 0.0f ? 0.0f : factor);
 	}
 	volume *= sliderGain;
+	if (TheAudioLevel && info->m_submixSlider != AVS_NONE)
+		volume *= TheAudioLevel(event->getEventName());
 
 	if (info->m_soundType == AT_SoundEffect && event->isPositionalAudio())
 	{
@@ -2996,6 +3059,14 @@ void MilesAudioManager::playStream( AudioEventRTS *event, HSTREAM stream )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC: how long before its end a sound is told of: one that goes on for ever has its next loop ready after a slow frame too
+static S32 endNotice( const AudioEventRTS *event )
+{
+	const AudioEventInfo *info = event->getAudioEventInfo();
+	return info && BitIsSet(info->m_control, AC_LOOP) && info->m_loopCount == 0 ? 120 : 30;
+}
+
+//-------------------------------------------------------------------------------------------------
 void *MilesAudioManager::playSample( AudioEventRTS *event, HSAMPLE sample )
 {
 	AIL_init_sample(sample);
@@ -3011,6 +3082,7 @@ void *MilesAudioManager::playSample( AudioEventRTS *event, HSAMPLE sample )
 		AIL_set_sample_file(sample, fileBuffer, 0);
 
 		// Start playback
+		MilesEmu::AIL_set_sample_end_notice(sample, endNotice(event));
 		AIL_start_sample(sample);
 	}
 
@@ -3058,6 +3130,7 @@ void *MilesAudioManager::playSample3D( AudioEventRTS *event, H3DSAMPLE sample3D 
 			initFilters3D(sample3D, event, pos);
 
 			// Start playback
+			MilesEmu::AIL_set_3D_sample_end_notice(sample3D, endNotice(event));
 			AIL_start_3D_sample(sample3D);
 		}
 		return fileBuffer;
@@ -3265,19 +3338,19 @@ void MilesAudioManager::friend_forcePlayAudioEventRTS(const AudioEventRTS* event
 //-------------------------------------------------------------------------------------------------
 void AILCALLBACK setSampleCompleted( HSAMPLE sampleCompleted )
 {
-	TheAudio->notifyOfAudioCompletion((uintptr_t) sampleCompleted, PAT_Sample);
+	static_cast<MilesAudioManager *>(TheAudio)->audioCompleted((uintptr_t) sampleCompleted, PAT_Sample);
 }
 
 //-------------------------------------------------------------------------------------------------
 void AILCALLBACK set3DSampleCompleted( H3DSAMPLE sample3DCompleted )
 {
-	TheAudio->notifyOfAudioCompletion((uintptr_t) sample3DCompleted, PAT_3DSample);
+	static_cast<MilesAudioManager *>(TheAudio)->audioCompleted((uintptr_t) sample3DCompleted, PAT_3DSample);
 }
 
 //-------------------------------------------------------------------------------------------------
 void AILCALLBACK setStreamCompleted( HSTREAM streamCompleted )
 {
-	TheAudio->notifyOfAudioCompletion((uintptr_t) streamCompleted, PAT_Stream);
+	static_cast<MilesAudioManager *>(TheAudio)->audioCompleted((uintptr_t) streamCompleted, PAT_Stream);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -49,6 +49,7 @@
 #include "GameClient/MessageBox.h"
 #include "GameClient/GameClient.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptActions.h"
@@ -379,7 +380,8 @@ void VictoryConditions::cachePlayerPtrs()
 	{
 		Player *player = ThePlayerList->getNthPlayer(i);
 		DEBUG_LOG(("Checking whether to cache player %d - [%ls], house [%ls]", i, player?player->getPlayerDisplayName().str():L"<NOBODY>", (player&&player->getPlayerTemplate())?player->getPlayerTemplate()->getDisplayName().str():L"<NONE>"));
-		if (player && player != ThePlayerList->getNeutralPlayer() && player->getPlayerTemplate() && player->getPlayerTemplate() != civTemplate && !player->isPlayerObserver())
+		if (player && player != ThePlayerList->getNeutralPlayer() && player->getPlayerTemplate() && player->getPlayerTemplate() != civTemplate && !player->isPlayerObserver()
+			&& TheGameLogic->getExtension()->countsForVictory(player))
 		{
 			DEBUG_LOG(("Caching player"));
 			m_players[playerCount] = player;

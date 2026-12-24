@@ -1404,7 +1404,7 @@ void RA3SpecialPowerModule::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialPowerModule::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1414,6 +1414,8 @@ void RA3SpecialPowerModule::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt( &m_pausedOnFrame );
 	xfer->xferReal( &m_pausedPercent );
 	xfer->xferUnsignedInt( &m_chargeFrames );
+	if( version >= 2 )
+		xfer->xferBool( &m_ignoreRequirements );
 }
 
 //-------------------------------------------------------------------------------------------------

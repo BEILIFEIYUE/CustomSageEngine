@@ -1,0 +1,23 @@
+# rau_script_events (Uprising, ra3ep1_1.0.game): the scripts of a map that wait for an event, on Commander's Challenge 8's
+# map (map_mp_2_feasel2_ep1). Its scripts "Text - Add One (You)" (event 1: made, 0x73B510) and "Text - Minus One (You)"
+# (event 2: died, 0x7E4F40) count the player's tanks in "COUNTER - Your Tanks" (0x59F950, 0x5BB540, 0x57C550, 0x5AD9A0), with
+# IS_OBJECT_OF_TYPE (0x59D2B0) of <This Object>; "Activate Commanders Challenge Scripts" needs GAME_TYPE_IS_COMMANDERS_CHALLENGE
+# (0x5A8829) to switch them on.
+# GGC_RAU_SCRIPTS_OLD=1 (the way before): neither condition is known, nothing is counted.
+#   generalszh.exe ... -raugame <Uprising dir> -headless -noFPSLimit -ra3skirmish map_mp_2_feasel2_ep1 -ra3scenario <this file>
+timebase: 15
+challenge: Scenario_08
+faction: Allies Allies
+0: anchor at 1500 1500
+20: expect campaign5 cond GAME_TYPE_IS_COMMANDERS_CHALLENGE = 1
+30: spawn t1 me AlliedAntiVehicleVehicleTech1 at 1500 1500 facing 0
+30: spawn t2 me AlliedAntiVehicleVehicleTech1 at 1560 1500 facing 0
+30: spawn i1 me AlliedAntiInfantryInfantry at 1500 1560 facing 0
+30: spawn e1 enemy AlliedAntiVehicleVehicleTech1 at 2600 2600 facing 0
+# two of the player's; neither the infantry nor the enemy's
+40: expect campaign5 cond COUNTER /COUNTER~-~Your~Tanks 2 2 = 1
+41: t1 damage 9999 UNRESISTABLE NORMAL
+41: i1 damage 9999 UNRESISTABLE NORMAL
+41: e1 damage 9999 UNRESISTABLE NORMAL
+50: expect campaign5 cond COUNTER /COUNTER~-~Your~Tanks 2 1 = 1
+55: quit

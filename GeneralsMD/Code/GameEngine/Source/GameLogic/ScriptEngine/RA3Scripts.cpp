@@ -26,6 +26,8 @@
 #include "GameLogic/RA3ScriptData.h"
 #include "GameLogic/RA3Scripts.h"
 
+#include "Common/PartitionSolver.h"
+#include "Common/AudioHandleSpecialValues.h"
 #include "Common/AudioAffect.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/ActionManager.h"
@@ -71,8 +73,12 @@
 #include "Common/LogicSwitch.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3Movie.h"
+#include "GameClient/Display.h"
+#include "GameClient/RA3DrawableExtension.h"
+#include "GameClient/RA3GameAPI.h"
 #include "GameClient/ClientInstance.h"
 #include "GameClient/RA3Eva.h"
+#include "Common/FramePacer.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3UIData.h"
 #include "GameClient/View.h"
@@ -88,8 +94,10 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3RunOffMapBehavior.h"
+#include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -97,6 +105,7 @@
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3GarrisonContain.h"
+#include "GameLogic/Module/RA3GateOpenAndCloseBehavior.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -181,6 +190,11 @@ Bool disabledRuleOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_DISA
 Int s_handingOver = 0;	///< inside handOver (RA3ScriptOps.inl)
 
 Bool opsOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OPS_OLD")); }
+/// what only Uprising's scripts have (the RAUScript*.inl), for its maps
+Bool rauScriptsOn()
+{
+	return Sage::isUprisingData() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")) && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RAU_SCRIPTS_OLD"));
+}
 Bool teamScriptsOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TEAM_OLD")); }
 
 /// GGC_RA3_SCRIPT_TRACE=1 (a diagnostic): says which scripts run, and every step of the sequential ones
@@ -327,8 +341,12 @@ struct MapScriptState
 	Team *callingTeam = nullptr;		///< the team a script was called for (+97636)
 	TeamID conditionTeam = TEAM_ID_INVALID;		///< the team a sequential script runs on (+97644)
 	ObjectID conditionObject = INVALID_ID;		///< the object a sequential script runs on (+97648)
+	ObjectID callingObject = INVALID_ID;		///< the object a script was called for (+97640); only Uprising sets it
+	ObjectID lastCreated = INVALID_ID;			///< (Uprising) the last unit a script made, until its list of scripts ends (0x57C550)
+	std::map<std::string, AsciiString> areaRefs;	///< (Uprising) SET_AREA_REFERENCE: normalized name -> area
 	std::vector<SequentialChain> sequences;
 	std::map<TeamID, std::vector<TeamHook> > teamHooks;
+	std::map<TeamID, std::set<ObjectID> > teamGates;	///< the gates a team needs open (its +1240)
 	std::map<TeamPrototypeID, ProtoScripts> protoScripts;
 	Bool cameraScrollLocked = FALSE;
 	std::set<std::string> activeImpassableAreas;
@@ -444,6 +462,18 @@ struct MapScriptState
 	std::set<std::pair<const Team *, std::string> > teamWasInsideArea;
 	std::set<std::pair<const Team *, std::string> > teamEnteredArea;
 	std::set<std::string> disabledSoundEvents;
+	std::map<ObjectID, std::map<std::string, UnsignedInt> > buildingStates;	///< until when, 0 for good
+	std::set<ObjectID> noHouseColor;		///< (drawable +317, 0x51AD20)
+	/// (the audio manager's 0x4FE560) AUDIO_FADE_VOLUME: times in seconds
+	struct VolumeFade
+	{
+		Real level = 1.0f, from = 1.0f, to = 1.0f, in = 0.0f, hold = 0.0f, out = 0.0f, at = 0.0f;
+		Bool running = FALSE;
+	};
+	VolumeFade volumeFade;
+	std::set<std::string> soundsNotFaded;	///< AUDIO_MAKE_SOUND_IMMUNE_TO_FADE
+	Bool terrainHidden = FALSE;				///< (the terrain's +0x1434) TERRAIN_RENDER_DISABLE
+	Bool clientFrozen = FALSE;				///< (+0x182E8) what is seen stands still, the logic goes on
 	std::map<Int, std::map<Int, Int> > aiEnemyPriorities;
 	std::map<Int, std::string> aiPrioritySchemes;
 	std::set<Int> coopAllowedPlayers;
@@ -483,8 +513,12 @@ void clearRuntimeState(MapScriptState &st)
 	st.callingTeam = nullptr;
 	st.conditionTeam = TEAM_ID_INVALID;
 	st.conditionObject = INVALID_ID;
+	st.callingObject = INVALID_ID;
+	st.lastCreated = INVALID_ID;
+	st.areaRefs.clear();
 	st.sequences.clear();
 	st.teamHooks.clear();
+	st.teamGates.clear();
 	st.protoScripts.clear();
 	st.nameIndexCounter = INVALID_ID;
 	st.namesSeen.clear();
@@ -574,6 +608,14 @@ void clearRuntimeState(MapScriptState &st)
 	st.teamWasInsideArea.clear();
 	st.teamEnteredArea.clear();
 	st.disabledSoundEvents.clear();
+	st.buildingStates.clear();
+	st.noHouseColor.clear();
+	st.clientFrozen = FALSE;
+	st.volumeFade = MapScriptState::VolumeFade();
+	st.soundsNotFaded.clear();
+	st.terrainHidden = FALSE;
+	if (TheFramePacer)
+		TheFramePacer->setClientFrozen(FALSE);
 	st.aiEnemyPriorities.clear();
 	st.aiPrioritySchemes.clear();
 	st.coopAllowedPlayers.clear();
@@ -804,6 +846,12 @@ PolygonTrigger *resolveTriggerArea(const AsciiString &areaName)
 {
 	if (areaName.isEmpty())
 		return nullptr;
+	if (!state().areaRefs.empty())
+	{
+		const auto ref = state().areaRefs.find(normalizeScriptKey(areaName));
+		if (ref != state().areaRefs.end())
+			return PolygonTrigger::getPolygonTriggerByName(ref->second);
+	}
 	if (PolygonTrigger *t = PolygonTrigger::getPolygonTriggerByName(areaName))
 		return t;
 	for (PolygonTrigger *p = PolygonTrigger::getFirstPolygonTrigger(); p; p = p->getNext())
@@ -1021,6 +1069,8 @@ Object *resolveUnit(const AsciiString &rawName)
 	MapScriptState &st = state();
 	if (rawName.compareNoCase("<This Object>") == 0)
 	{
+		if (st.callingObject != INVALID_ID)
+			return TheGameLogic->findObjectByID(st.callingObject);
 		if (sequenceOn())
 			return st.conditionObject != INVALID_ID ? TheGameLogic->findObjectByID(st.conditionObject) : nullptr;
 		if (st.currentSeqUnitName.isNotEmpty() && st.currentSeqUnitName.compareNoCase("<This Object>") != 0)
@@ -1649,6 +1699,7 @@ Bool isSpecialPowerReadyForPlayer(Player *p, const AsciiString &powerName)
 Relationship parseScriptRelation(const RA3ScriptParameter *p);
 
 #include "RA3ScriptConds.inl"
+#include "RAUScriptConds.inl"
 
 Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 {
@@ -1659,7 +1710,7 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 	Bool answer = FALSE;
 	if (sym.isEmpty())
 		return FALSE;
-	if (checkedCondition(c, answer))
+	if (checkedCondition(c, answer) || rauCondition(c, answer))
 		return answer;
 
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
@@ -1874,6 +1925,13 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 		else if (const AIUpdateInterface *ai = u->getAI())
 			curStance = RA3AIUpdateInterface::fromAI(ai)->getRA3Stance();
 		return curStance == wantStance;
+	}
+
+	// 0x593180: open all the way; what is no gate is not open
+	if (sym == "GATE_IS_OPEN")
+	{
+		const RA3GateOpenAndCloseBehavior *gate = opsOn() ? RA3GateOpenAndCloseBehavior::of(resolveUnit(paramStr(c, 0))) : nullptr;
+		return gate && gate->isOpen();
 	}
 
 	if (sym == "UNIT_HAS_MODELCONDITION")
@@ -3233,11 +3291,12 @@ void idleTeam(Team *team)
 				ai->aiIdle(CMD_FROM_SCRIPT);
 }
 
-/// 0x598EF0: behind what the object or the team already has to do
-void appendSequence(const SequentialScript &what)
+/// 0x598EF0: behind what the object or the team already has to do. copy (Uprising): of the script, which stays as it is
+void appendSequence(const SequentialScript &what, Bool copy = FALSE)
 {
 	SequentialScript next = what;
-	next.script->m_sequential = TRUE;
+	if (!copy)
+		next.script->m_sequential = TRUE;
 	trace("queue", next.owner, next.script->getName(), next.timesToLoop < 0 ? 0 : next.timesToLoop);
 	next.instruction = -1;
 	std::vector<SequentialChain> &sequences = state().sequences;
@@ -3350,14 +3409,16 @@ void evaluateAndRunScriptList(RA3Script *head)
 {
 	if (!TheGameLogic)
 		return;
+	const Bool events = rauScriptsOn();
 	for (RA3Script *s = head; s; s = s->getNext())
 	{
-		if (s->isSubroutine())
+		if (s->isSubroutine() || (events && s->getEvent() != -1))
 			continue;
 		if (!firstEvalOn() && s->m_nextEvalFrame == 0 && s->getDelayEvalSeconds() > 0 && s->isActive() && scriptMatchesDifficulty(s))
 			s->m_nextEvalFrame = TheGameLogic->getFrame() + static_cast<UnsignedInt>(s->getDelayEvalSeconds() * LOGICFRAMES_PER_SECOND);
 		runScript(s);
 	}
+	state().lastCreated = INVALID_ID;
 }
 
 /// 0x5ADFD0, 0x5ADDA0: a subroutine, or a group that is one; the names in it are its owner's
@@ -3379,6 +3440,25 @@ void callSubroutine(const AsciiString &rawName)
 		runScript(found.script);
 	}
 	--st.subroutineDepth;
+}
+
+const AsciiString &actStr(const RA3ScriptAction *a, Int idx);
+
+/// 0x84BD30: a team wants a gate open, or no longer; the gate counts those that do (once each)
+void setTeamNeedsGate(TeamID team, ObjectID gateID, Bool needed)
+{
+	std::set<ObjectID> &gates = state().teamGates[team];
+	if (needed ? !gates.insert(gateID).second : gates.erase(gateID) == 0)
+		return;
+	if (RA3GateOpenAndCloseBehavior *gate = RA3GateOpenAndCloseBehavior::of(TheGameLogic->findObjectByID(gateID)))
+		gate->requestOpen(needed);
+}
+
+/// 0x593FC0: GATE_READY, asked by 0x5AE550 for the step itself: a gate that is not on its way, and open if teams need it to be
+Bool isGateReadyForScript(const RA3ScriptAction *a)
+{
+	const RA3GateOpenAndCloseBehavior *gate = RA3GateOpenAndCloseBehavior::of(resolveUnit(actStr(a, 0)));
+	return gate && gate->isReady() && (!gate->hasOpenRequests() || gate->isOpen());
 }
 
 /// what of a sequential script's target can act, as 0x5AE550 looks at it
@@ -3413,6 +3493,8 @@ struct SequenceTarget
 	Bool objectHasAI() const { return obj && obj->getAIUpdateInterface() != nullptr; }
 	Bool objectIdle() const { return obj->isEffectivelyDead() || !isUnitBusyInSequentialScript(obj); }
 };
+
+Bool evaluatesNow(const SequentialScript &run, Player *player);	// RAUScriptEvents.inl
 
 /// 0x5AE550, after the scripts of the frame: every object and team with sequential scripts goes on with the first of
 /// them, action by action for as long as it stays idle.
@@ -3461,7 +3543,8 @@ void advanceSequences()
 			continue;
 		}
 		SequentialScript &run = sequences[i].front();
-		if (run.framesToWait > 0 || (target.objectHasAI() && !target.objectIdle()) || (target.team && !target.teamIdle()))
+		if (!evaluatesNow(run, target.obj ? target.obj->getControllingPlayer() : target.team->getControllingPlayer())
+			&& (run.framesToWait > 0 || (target.objectHasAI() && !target.objectIdle()) || (target.team && !target.teamIdle())))
 		{
 			if (run.framesToWait > 0)
 				--run.framesToWait;
@@ -3507,7 +3590,10 @@ void advanceSequences()
 		st.conditionObject = current.objectID;
 		{
 			const ScopeOfNames scope(current.owner);
-			if (actionRuns(action))
+			// (0x5AEA1E) no action: the same step again until the gate is ready; the step's own mark (disabled) is not asked
+			if (action->getTemplateId() == 373 && opsOn())
+				run.dontAdvance = !isGateReadyForScript(action);
+			else if (actionRuns(action))
 				executeSingleRA3Action(action, nullptr);
 		}
 		if (i >= sequences.size() || sequences[i].empty() || !sequences[i].front().sameTarget(current))
@@ -4603,14 +4689,42 @@ void updateCoOpAI()
 	dispatchCoOpAIUnitsNow(FALSE);
 }
 
+/// RESET_CAMERA (and Uprising's RESET_CAMERA_AT_OBJECT): there in arguments 1 .. 3 seconds (all of it, easing in, easing out);
+/// nc: with that camera's angle and zoom
+static void resetCameraTo(const Coord3D *loc, const NamedCamera *nc, const RA3ScriptAction *a)
+{
+	const Real sec = std::max(0.0f, actReal(a, 1, 0.0f));
+	const Int ms = static_cast<Int>(std::round(sec * 1000.0f));
+	if (ms > 50)
+	{
+		TheTacticalView->resetCamera(loc, ms, std::max(0.0f, actReal(a, 2, 0.0f)) * 1000.0f, std::max(0.0f, actReal(a, 3, 0.0f)) * 1000.0f);
+		return;
+	}
+	TheTacticalView->lookAt(loc);
+	if (nc)
+		TheTacticalView->setAngle(nc->zoom);
+	else
+		TheTacticalView->setAngleToDefault();
+	if (nc && nc->pitch > 0.0f)
+		TheTacticalView->setZoom(nc->pitch);
+	else
+		TheTacticalView->setZoomToDefault();
+	if (opsOn())		// 0x5ECF00: all of it, the pitch too, and it follows nobody
+	{
+		TheTacticalView->setPitchToDefault();
+		TheTacticalView->setCameraLock(INVALID_ID);
+	}
+}
+
 #include "RA3ScriptOps.inl"
+#include "RAUScriptOps.inl"
 
 ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D *outWaitGoal)
 {
 	if (!a)
 		return ActiveSeqRun::WAIT_NONE;
 	const AsciiString &sym = a->getRA3Name();
-	if (sym.isEmpty() || runCheckedAction(a))
+	if (sym.isEmpty() || runCheckedAction(a) || runRauAction(a))
 		return ActiveSeqRun::WAIT_NONE;
 
 	MapScriptState &st = state();
@@ -4784,6 +4898,29 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		RA3Tutorial::showInfoBox(unitName.str(), u ? u->getID() : INVALID_ID,
 		                         u ? u->getPosition() : nullptr,
 		                         actStr(a, 1).str(), actReal(a, 2, 0.0f), actStr(a, 3).str());
+		return ActiveSeqRun::WAIT_NONE;
+	}
+
+	// 0x5916F0, 0x591670: nothing for one that is on its way
+	if (sym == "GATE_OPEN" || sym == "GATE_CLOSE")
+	{
+		if (RA3GateOpenAndCloseBehavior *gate = opsOn() ? RA3GateOpenAndCloseBehavior::of(resolveUnit(actStr(a, 0))) : nullptr)
+		{
+			if (sym == "GATE_OPEN")
+				gate->open();
+			else
+				gate->close();
+		}
+		return ActiveSeqRun::WAIT_NONE;
+	}
+
+	// 0x591770
+	if (sym == "TEAM_NEEDS_OPEN_GATE")
+	{
+		const Team *team = opsOn() ? resolveTeam(actStr(a, 0)) : nullptr;
+		const Object *gate = team ? resolveUnit(actStr(a, 1)) : nullptr;
+		if (gate)
+			setTeamNeedsGate(team->getID(), gate->getID(), actBool(a, 2));
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -5065,45 +5202,13 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 
 	if (sym == "RESET_CAMERA")
 	{
-		if (TheTacticalView)
-		{
-			const AsciiString &targetName = actStr(a, 0);
-			const Real sec = std::max(0.0f, actReal(a, 1, 0.0f));
-			const Int ms = static_cast<Int>(std::round(sec * 1000.0f));
-			const Real easeInMs = std::max(0.0f, actReal(a, 2, 0.0f)) * 1000.0f;
-			const Real easeOutMs = std::max(0.0f, actReal(a, 3, 0.0f)) * 1000.0f;
-			const Coord3D *loc = nullptr;
-			const NamedCamera *nc = findNamedCamera(targetName);
-			if (nc)
-				loc = &nc->lookAt;
-			else if (TheTerrainLogic)
-				if (Waypoint *wp = TheTerrainLogic->getWaypointByName(targetName))
-					loc = wp->getLocation();
-			if (loc)
-			{
-				if (ms <= 50)
-				{
-					TheTacticalView->lookAt(loc);
-					if (nc)
-						TheTacticalView->setAngle(nc->zoom);
-					else
-						TheTacticalView->setAngleToDefault();
-					if (nc && nc->pitch > 0.0f)
-						TheTacticalView->setZoom(nc->pitch);
-					else
-						TheTacticalView->setZoomToDefault();
-					if (opsOn())		// 0x5ECF00: all of it, the pitch too, and it follows nobody
-					{
-						TheTacticalView->setPitchToDefault();
-						TheTacticalView->setCameraLock(INVALID_ID);
-					}
-				}
-				else
-				{
-					TheTacticalView->resetCamera(loc, ms, easeInMs, easeOutMs);
-				}
-			}
-		}
+		const AsciiString &targetName = actStr(a, 0);
+		const NamedCamera *nc = TheTacticalView ? findNamedCamera(targetName) : nullptr;
+		if (nc)
+			resetCameraTo(&nc->lookAt, nc, a);
+		else if (TheTacticalView && TheTerrainLogic)
+			if (Waypoint *wp = TheTerrainLogic->getWaypointByName(targetName))
+				resetCameraTo(wp->getLocation(), nullptr, a);
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -5328,6 +5433,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 							owner->onUnitCreated(nullptr, obj);
 						}
 					}
+					notifyObjectReady(obj);	// (Uprising 0x5A1750's 75B950)
 				}
 			}
 		}
@@ -6699,10 +6805,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			st.populatedTeams.insert(team);
 			if (team->getPrototype())
 				st.createdTeamProtos.insert(team->getPrototype());
+			notifyObjectReady(obj);	// (Uprising 0x5A1750's 75B950)
 			return obj;
 		};
 
-		auto spawnReinforcementTeamAt = [&](const AsciiString &teamName, const Coord3D &destination)
+		auto spawnReinforcementTeamAt = [&](const AsciiString &teamName, const Coord3D &destination, Bool atStructure = FALSE)
 		{
 			if (!TheTeamFactory || !TheThingFactory)
 				return;
@@ -6744,6 +6851,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 							tPos.z = TheTerrainLogic->getGroundHeight(tPos.x, tPos.y);
 						transport->setPosition(&tPos);
 						transport->setOrientation(0.0f);
+						notifyObjectReady(transport);	// (Uprising 0x5975D0's 75B950)
 					}
 				}
 			}
@@ -6764,11 +6872,17 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 					if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
 						RA3ObjectExtension::setPurchasePrice(obj, static_cast<Real>(unitTmpl->calcCostToBuild(obj->getControllingPlayer())));
 					Coord3D pos = rowOrigin;
-					pos.x = rowOrigin.x + 2.25f * static_cast<Real>(j) * std::max(8.0f, obj->getGeometryInfo().getMajorRadius());
+					const Real radius = opsOn() ? obj->getGeometryInfo().getMajorRadius() : std::max(8.0f, obj->getGeometryInfo().getMajorRadius());
+					pos.x = rowOrigin.x + 2.25f * static_cast<Real>(j) * radius;
+					// (0x58D8E0, 0x691120) in a building: the nearest place it may stand
+					if (atStructure && !moveAfterSpawn && RA3Pathfinder::get())
+						if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
+							RA3Pathfinder::get()->adjustGoalNearestRA3(obj, ai->getPathfindLocoProps(), &pos, FALSE);
 					if (TheTerrainLogic)
 						pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 					obj->setPosition(&pos);
 					obj->setOrientation(0.0f);
+					notifyObjectReady(obj);	// (Uprising 0x5975D0's 75B950: before its rank)
 					if (pInfo->m_veterancy > LEVEL_REGULAR)
 					{
 						if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(obj))
@@ -6782,7 +6896,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 					lastInRow = obj;
 				}
 				if (lastInRow)
-					rowOrigin.y += 2.0f * std::max(8.0f, lastInRow->getGeometryInfo().getMajorRadius());
+					rowOrigin.y += 2.0f * (opsOn() ? lastInRow->getGeometryInfo().getMajorRadius() : std::max(8.0f, lastInRow->getGeometryInfo().getMajorRadius()));
 			}
 
 			if (pInfo->m_teamStartsFull)
@@ -7539,7 +7653,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 
 		if (sym == "CREATE_REINFORCEMENT_TEAM_AT_UNIT_POSITION")
 		{
-			if (Object *u = resolveUnit(actStr(a, 1)))
+			if (opsOn())
+			{
+				if (const Object *at = unitOrRemains(actStr(a, 1)))
+					spawnReinforcementTeamAt(actStr(a, 0), *at->getPosition(), at->isKindOf(KINDOF_STRUCTURE));
+			}
+			else if (Object *u = resolveUnit(actStr(a, 1)))
 				spawnReinforcementTeamAt(actStr(a, 0), effectiveObjectPosition(u));
 			return ActiveSeqRun::WAIT_NONE;
 		}
@@ -10186,6 +10305,69 @@ void onNewMap()
 	if (RA3AI::coopPartnerOn() && RA3Tutorial::state().lesson == 0)
 		RA3Tutorial::setCoopAIEnabled(true);
 	clearRuntimeState(state());
+	RA3Music::setLevel(1.0f);		// 0x9169A0
+	if (TheTacticalView)
+		TheTacticalView->setFarClipScale(1.0f);
+}
+
+void setBuildingState(const Object *obj, const char *condition, UnsignedInt frames)
+{
+	if (hasRA3Scripts() && obj)
+		state().buildingStates[obj->getID()][toLowerStr(condition)] = frames != 0 ? TheGameLogic->getFrame() + frames : 0;
+}
+
+void clearBuildingStates(const Object *obj)
+{
+	if (obj)
+		state().buildingStates.erase(obj->getID());
+}
+
+Bool showsHouseColor(const Object *obj)
+{
+	const std::set<ObjectID> &none = state().noHouseColor;
+	return none.empty() || none.count(obj->getID()) == 0;
+}
+
+/// 0x503980: the level AUDIO_FADE_VOLUME leaves a sound of that name
+Real soundLevel(const AsciiString &name)
+{
+	const MapScriptState &st = state();
+	return st.volumeFade.level == 1.0f || st.soundsNotFaded.count(toLowerStr(name.str())) != 0 ? 1.0f : st.volumeFade.level;
+}
+
+/// 0x4FE560: there, a rest, and back to where it began; it stands still with the game
+void updateSoundLevel(Real seconds)
+{
+	MapScriptState::VolumeFade &fade = state().volumeFade;
+	if (!fade.running)
+		return;
+	fade.at += seconds;
+	Real at = fade.at;
+	if (at <= fade.in)
+		fade.level = fade.from + (fade.to - fade.from) * (at / fade.in);
+	else if ((at -= fade.in) <= fade.hold)
+		fade.level = fade.to;
+	else if ((at -= fade.hold) <= fade.out)
+		fade.level = fade.to + (fade.from - fade.to) * (at / fade.out);
+	else
+	{
+		fade.level = fade.from;
+		fade.running = FALSE;
+	}
+	if (TheAudio)
+		TheAudio->refreshVolumes();
+}
+
+/// Only Uprising's program looks at the mark (0x5FB6B0: its ground is not drawn at all); Red Alert 3's 1.12 sets it and never asks
+Bool terrainHidden()
+{
+	return state().terrainHidden && Sage::isUprisingData();
+}
+
+Bool soundAllowed(const AsciiString &name)
+{
+	const std::set<std::string> &off = state().disabledSoundEvents;
+	return off.empty() || !opsOn() || off.count(toLowerStr(name.str())) == 0;
 }
 
 void update()
@@ -10560,6 +10742,8 @@ private:
 	ObjectID m_conditionObject;
 };
 
+#include "RAUScriptEvents.inl"
+
 void findProtoScript(const std::string &teamOwner, const AsciiString &name, ProtoScript &out)
 {
 	if (name.isEmpty())
@@ -10587,6 +10771,31 @@ ProtoScripts &genericScriptsOf(const TeamPrototype *proto)
 
 } // namespace
 
+// 0x7E1A60, at its end: whatever the damage did; 0x73B510, at its end; 0x7E4F40, at its end
+void notifyObjectHit(Object *victim) { postEvent(victim, 0); }
+void notifyObjectReady(Object *obj) { postEvent(obj, 1); }
+void notifyObjectDied(Object *victim) { postEvent(victim, 2); }
+
+Bool uprisingRules()
+{
+	return rauScriptsOn();
+}
+
+void arrangeSideScripts(const std::vector<AsciiString> &mapSides)
+{
+	std::vector<std::unique_ptr<RA3ScriptList> > &lists = state().sideScripts;
+	std::vector<std::unique_ptr<RA3ScriptList> > arranged(static_cast<size_t>(TheSidesList->getNumSides()));
+	for (size_t i = 0; i < arranged.size(); ++i)
+	{
+		const std::string name = sideName(static_cast<Int>(i));
+		for (size_t k = 0; k < mapSides.size() && k < lists.size() && !arranged[i]; ++k)
+			if (name == mapSides[k].str())
+				arranged[i] = std::move(lists[k]);
+		trace("side", name, arranged[i] ? "has a list of scripts" : "has none", static_cast<Int>(i));
+	}
+	lists = std::move(arranged);
+}
+
 Bool ownsTeamScripts()
 {
 	return TheGlobalData && TheGlobalData->m_ra3Only && state().hasRA3;
@@ -10599,6 +10808,19 @@ void runTeamScript(const AsciiString &scriptName, Team *team)
 	const TeamContext context(nameOfPlayer(team->getPrototype()->getControllingPlayer()), team, nullptr);
 	trace("team", state().scope, scriptName);
 	callSubroutine(scriptName);
+}
+
+// 0x84EAE0
+void notifyTeamDestroyed(const Team *team)
+{
+	MapScriptState &st = state();
+	const auto it = st.teamGates.find(team->getID());
+	if (it == st.teamGates.end() || !TheGameLogic)
+		return;
+	const std::set<ObjectID> gates = it->second;
+	for (const ObjectID gate : gates)
+		setTeamNeedsGate(team->getID(), gate, FALSE);
+	st.teamGates.erase(team->getID());
 }
 
 // 0x842D90
@@ -10795,6 +11017,17 @@ Bool evaluateConditionForTest(const RA3ScriptCondition *c)
 void executeActionForTest(const RA3ScriptAction *a)
 {
 	executeSingleRA3Action(a, nullptr);
+}
+
+void runSequenceForTest(const Object *obj, std::unique_ptr<RA3ScriptAction> first)
+{
+	static std::vector<std::unique_ptr<RA3Script> > s_scripts;	// (what runs points at them)
+	s_scripts.push_back(std::make_unique<RA3Script>());
+	s_scripts.back()->m_action = std::move(first);
+	SequentialScript run;
+	run.script = s_scripts.back().get();
+	run.objectID = obj->getID();
+	appendSequence(run);
 }
 
 Bool isScriptFlagSet(const char *flagName)
@@ -11199,6 +11432,10 @@ public:
 	}
 	void item(ActiveWaypointFollow &v) { item(v.finalPos); item(v.startedFrame); }
 	void item(TeamHook &v) { item(v.attempt); item(v.nextFrame); }
+	void item(MapScriptState::VolumeFade &v)
+	{
+		item(v.level); item(v.from); item(v.to); item(v.in); item(v.hold); item(v.out); item(v.at); item(v.running);
+	}
 	void item(ProtoScript &v) { item(v.active); item(v.looked); item(v.nextFrame); }
 	void item(SequentialScript &v)
 	{
@@ -11297,13 +11534,14 @@ protected:
 	virtual void loadPostProcess() override {}
 	virtual void xfer(Xfer *xfer) override
 	{
-		const XferVersion currentVersion = 7;
+		const XferVersion currentVersion = 10;
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
 		UnsignedInt scripts = 0;
 		for (const std::unique_ptr<RA3ScriptList> &list : st.sideScripts)
-			scripts += countScripts(list->getScript(), list->getScriptGroup());
+			if (list)		// (Uprising: a side may have none, arrangeSideScripts)
+				scripts += countScripts(list->getScript(), list->getScriptGroup());
 		UnsignedInt saved = scripts;
 		xfer->xferUnsignedInt(&saved);
 		if (saved != scripts)
@@ -11315,6 +11553,8 @@ protected:
 		x.m_version = version;
 		for (std::unique_ptr<RA3ScriptList> &list : st.sideScripts)
 		{
+			if (!list)
+				continue;
 			x.script(list->getScript());
 			x.group(list->getScriptGroup());
 		}
@@ -11398,10 +11638,29 @@ protected:
 			x.item(st.unpowered);
 		if (version >= 7)
 			x.shown(RA3Tutorial::savedState());
+		if (version >= 8)
+		{
+			x.item(st.buildingStates);
+			x.item(st.noHouseColor);
+			x.item(st.clientFrozen);
+			x.item(RA3Tutorial::savedState().uiShown);
+		}
+		if (version >= 9)
+			x.item(st.areaRefs);
+		if (version >= 10)
+		{
+			x.item(st.teamGates);
+			x.item(st.volumeFade);
+			x.item(st.soundsNotFaded);
+			x.item(st.terrainHidden);
+		}
 		if (xfer->getXferMode() == XFER_LOAD)
 		{
 			// (0x91E740, 0x91E230) a film that had not played to its end is queued again, from its beginning
 			RA3Tutorial::savedState().radarMoviePlaying = false;
+			if (version < 8)
+				RA3Tutorial::showMilitaryCaption("", 0.0f);
+			TheFramePacer->setClientFrozen(st.clientFrozen);
 			if (st.speech.movie && st.speech.name.isNotEmpty())
 			{
 				st.speeches.insert(st.speeches.begin(), st.speech);

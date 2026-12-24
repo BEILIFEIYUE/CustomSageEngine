@@ -19267,6 +19267,7 @@ static bool tryConvertPart5AndCrateSpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "SoundFinishedClosingGate") sp->soundFinishedClose = toks[2];
 		else if (k == "GeometriesForOpen") appendVec(toks, sp->geometriesForOpen);
 		else if (k == "GeometriesForClosed") appendVec(toks, sp->geometriesForClosed);
+		else if (k == "ShapeNames") appendVec(toks, sp->shapeNames);
 		else if (k == "HasDamage") sp->hasDamage = parseYesNoBool(toks[2]);
 		else if (k == "MaxMagnitude") sp->maxMagnitude = (float)atof(toks[2].c_str());
 		else if (k == "DamageAmount") sp->damageAmount = (float)atof(toks[2].c_str());
@@ -22232,7 +22233,10 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 	{
 		std::string e = "  Behavior = RA3GateOpenAndCloseBehavior ModuleTag_RA3Gate_" + tagSuf + "\n";
 		e += "    ResetFrames = " + std::to_string(std::max(1, m.getInt("ResetFrames", 30))) + "\n";
-		e += "    PercentOpenForPathing = " + num(m.getFloat("PercentOpenForPathing", 50.0f)) + "\n";
+		// (a whole number, 7A1120; read as a float it was 0. GGC_RA3_GATE_MODULE_OLD=1: as before)
+		const char *gateOld = GGC_LOGIC_ENV("GGC_RA3_GATE_MODULE_OLD");
+		e += "    PercentOpenForPathing = " + (gateOld && gateOld[0] == '1' ? num(m.getFloat("PercentOpenForPathing", 50.0f))
+			: std::to_string(m.getU32("PercentOpenForPathing"))) + "\n";
 		e += std::string("    OpenByDefault = ") + (m.getBool("OpenByDefault", false) ? "Yes" : "No") + "\n";
 		e += std::string("    RepelCollidingUnits = ") + (m.getBool("RepelCollidingUnits", true) ? "Yes" : "No") + "\n";
 		for (const char *sndField : {"SoundOpeningGateLoop", "SoundClosingGateLoop", "SoundFinishedOpeningGate", "SoundFinishedClosingGate"})
@@ -22253,6 +22257,17 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 			e += "    GeometriesForOpen =" + openGeoms + "\n";
 		if (!closedGeoms.empty())
 			e += "    GeometriesForClosed =" + closedGeoms + "\n";
+		// the shapes' names in their order, which the lists above speak of (the geometry itself is imported without them)
+		std::string shapeNames;
+		for (const TokenObject &shape : t.object("Geometry").valid() ? t.object("Geometry").list("Shape") : std::vector<TokenObject>())
+		{
+			if (!shape.getBool("Active", true))
+				continue;
+			const std::string name = shape.getString("Name");
+			shapeNames += name.empty() ? std::string(" -") : " " + name;
+		}
+		if (!shapeNames.empty())
+			e += "    ShapeNames =" + shapeNames + "\n";
 		behaviors += e + "  End\n";
 		return true;
 	}

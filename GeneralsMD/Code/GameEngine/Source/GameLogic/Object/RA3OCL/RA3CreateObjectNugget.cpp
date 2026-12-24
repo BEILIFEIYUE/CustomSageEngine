@@ -896,6 +896,7 @@ Object *RA3CreateObjectNugget::reallyCreate(
 			if (created->getDrawable())
 				created->getDrawable()->fadeOut(m_fadeFrames);
 		}
+		RA3Scripts::notifyObjectReady(created);
 	}
 
 #if !(RETAIL_COMPATIBLE_CRC || PRESERVE_NO_XP_FROM_OCL_KILLS)

@@ -330,6 +330,8 @@ public:
 	static Bool ra3FirstModuleOn();
 	Bool ra3IsFirstAIModule() const;
 	void ra3SleepForGood();
+	void ra3SetAsleep(Bool asleep);		///< (0x722700, 0x722730: +0x258 = -2) asleep: it takes no orders and is not updated until something wakes it
+	virtual Bool isAllowedToRespondToAiCommands(const AICommandParms* parms) const override;
 	void ra3BecomeObjectsAI();
 	void ra3SwapTo( AIUpdateInterface *newAI, Int set );
 	virtual void ra3TakingOver() { }
@@ -478,6 +480,7 @@ protected:
 	Real m_explicitGoalDistance = 0.0f;
 	const RA3LocomotorTemplate *m_ra3AppliedLocomotorTemplate = nullptr;
 	Bool m_ra3HasFinalFacing = FALSE;
+	Bool m_ra3Asleep = FALSE;
 	Real m_ra3FinalFacing = 0.0f;
 	Coord3D m_ra3GuardPoint;
 	Bool m_ra3HasGuardPoint = FALSE;

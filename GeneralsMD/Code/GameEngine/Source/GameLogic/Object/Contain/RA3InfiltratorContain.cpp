@@ -17,6 +17,8 @@
 */
 
 #include "PreRTS.h"
+#include "GameLogic/RA3Scripts.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/Module/RA3InfiltratorContain.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
@@ -230,6 +232,17 @@ Bool RA3InfiltratorContain::infiltrate( Object *spy, Bool playSharedFeedback )
 	return spyFlungKilled;
 }
 
+/// 0x7B4770: Amount seconds for each unit of energy the building makes (not the EnergyDisabler's own lifetime, which it sets)
+UnsignedInt RA3InfiltratorContain::energyFrames() const
+{
+	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_ENERGY_OLD");
+	if (old != nullptr && old[0] == '1')
+		return std::max(d->m_duration, 1u);
+	const Int seconds = (Int)(RA3GameObjectTemplate::of(getObject()->getTemplate()).getEnergyProduction() * d->m_amount);
+	return std::max(seconds, 0) * LOGICFRAMES_PER_SECOND + (seconds <= 0 ? 1u : 0u);
+}
+
 Bool RA3InfiltratorContain::applySingleEffect( Object *spy, Bool &spyFlungKilled )
 {
 	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
@@ -271,6 +284,7 @@ Bool RA3InfiltratorContain::applySingleEffect( Object *spy, Bool &spyFlungKilled
 		}
 		case RA3InfiltratorContainModuleData::VISION:
 			us->setVisionSpied(TRUE, l.spy);
+			RA3Scripts::setBuildingState(us, "INFILTRATED_VISION", d->m_forever ? 0 : std::max(d->m_duration, 1u));		// 0x7508C0
 			l.spied.push_back(us->getID());
 			m_lasting.push_back(l);
 			break;
@@ -278,8 +292,13 @@ Bool RA3InfiltratorContain::applySingleEffect( Object *spy, Bool &spyFlungKilled
 		{
 			std::vector<Object *> plants;
 			his(d->m_structures, TRUE, plants);
+			const UnsignedInt frames = energyFrames();
+			RA3Scripts::setBuildingState(us, "INFILTRATED_ENERGY", frames);
 			for (Object *o : plants)
-				o->setDisabledUntil(DISABLED_HACKED, now + std::max(d->m_duration, 1u));
+			{
+				o->setDisabledUntil(DISABLED_HACKED, now + frames);
+				RA3Scripts::setBuildingState(o, "INFILTRATED_ENERGY", frames);
+			}
 			break;
 		}
 		case RA3InfiltratorContainModuleData::RESET:
@@ -346,6 +365,13 @@ Bool RA3InfiltratorContain::applySingleEffect( Object *spy, Bool &spyFlungKilled
 			break;
 	}
 	return spyFlungKilled;
+}
+
+/// 0x750E00: whoever takes it has none of it
+void RA3InfiltratorContain::onCapture( Player *oldOwner, Player *newOwner )
+{
+	RA3OpenContain::onCapture( oldOwner, newOwner );
+	RA3Scripts::clearBuildingStates( getObject() );
 }
 
 void RA3InfiltratorContain::updateInfiltrations()

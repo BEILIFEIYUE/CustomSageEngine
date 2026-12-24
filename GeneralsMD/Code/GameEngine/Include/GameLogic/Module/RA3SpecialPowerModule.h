@@ -146,6 +146,9 @@ public:
 	Bool ra3PausesFor( const DisabledMaskType &flags ) const;
 	void ra3Leech( const RA3PlayerTech *tech );
 	UnsignedInt ra3TotalFrames() const;
+	/// (0x6EBA20, 0x70A610) its GameDependency is not asked for (PLAYER_UNIT_TYPE_SPECIAL_POWER_IGNORE_REQUIREMENTS)
+	void setIgnoreRequirements( Bool ignore ) { m_ignoreRequirements = ignore; }
+	Bool ignoresRequirements() const { return m_ignoreRequirements; }
 
 	static Bool s_ra3FromAI;
 
@@ -169,4 +172,5 @@ protected:
 	UnsignedInt m_pausedOnFrame = 0;
 	Real m_pausedPercent = 0.0f;
 	UnsignedInt m_chargeFrames = 0;
+	Bool m_ignoreRequirements = FALSE;
 };

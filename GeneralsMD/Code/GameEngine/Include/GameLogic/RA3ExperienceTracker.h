@@ -57,6 +57,7 @@ public:
 	Bool gainExpForLevel(Int levelsToGain, Bool canScaleForBonus = TRUE);
 	Bool canGainExpForLevel(Int levelsToGain) const;
 	void setExperienceAndLevel(Int experienceIn, Bool provideFeedback = TRUE);
+	void setExperienceAndRaiseLevel(Int experience);	///< (0x743A10, 0x6DCD20) the rank stays where the points are too few for it
 
 	void setExperienceSink(ObjectID sink) { m_experienceSink = sink; }
 	ObjectID getExperienceSink() const { return m_experienceSink; }

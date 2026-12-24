@@ -36,6 +36,12 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：合并 main 到 cc3数据导入
+
+- **内容**：在对话 A 的 f6e794a5a（振动扫描）上合入 main 的 588c048ba。冲突只有 `DEVLOG.md`，两边都保留。代码等于 main 加上振动扫描那一个提交。
+- **注意**：`RA3AIUpdateInterface` 的存档现在是第 19 版（18 是睡眠，19 是合体单位）。以前用第 18 版存的 CC3 存档读不了，要重新存。
+- **验证**：编译 0 错误；将军 5 个回放 0 差；另外 75 局全部正常退出。CC3 43 个场景、红警 3 典型 12 个，CRC 和合并前相同；`cc3_scanmap` 13 过，关掉开关也和合并前相同；红警 3 和起义时刻的脚本场景和 main 相同；战役和挑战抽了 8 关，全过；红警 3、CC3 各一次存档、读回、再存都正常。
+
 ## 2026-12-24 CC3 思金泰伯利亚振动扫描
 
 **现象**：思金控制中心的泰伯利亚振动扫描按了没有反应。
@@ -52,6 +58,216 @@
 **没做**：发动者屏幕上被扫到的东西会染成黄色（1.0, 0.8, 0），淡入淡出的时间是运行时才算出来的（0xCDBC50、0xBEA534），没有证据，先不染。
 
 **测试**：将军 5 个回放 0 差；红警 3 典型 12 个 0 差；新场景 `cc3_scanmap` 开关两档都过；CC3 没有新的不过项；开关设 1 和以前相同；扫描中存档、读档正常。
+
+## 2026-12-24：合并 cc3数据导入 到 main：CC3 基地车、雷达干扰、运输直升机等 16 个提交
+
+- **内容**：在 main 的 01a7566cf（PR 24）上合入对话 A 的 `cc3数据导入`，到 66f1aea0f。
+- **冲突**：只有 `DEVLOG.md`，两边都保留。
+- **git 没有提示的**：`RA3AIUpdateInterface` 的存档，两边都用了第 18 版，内容不同（对话 B 是睡眠，对话 A 是合体单位）。睡眠仍是第 18 版，合体改成第 19 版。对话 A 的程序存的第 18 版存档，合并后的版本读不了，要重新存。
+- **验证**：
+  - 编译 0 错误。将军 5 个回放 0 差。另外 357 局全部正常退出。
+  - CC3 42 个场景新旧两档、红警 3 典型 12 个：CRC 和对话 A 提交前那一轮（rp2、rp2o）完全相同。
+  - 红警 3 场景新旧两档各 70 个：和 main 相同，只有 `cc3_capture`、`cc3_combat`、`cc3_tiberium` 不同，是对话 A 的 CC3 改动（这 3 个和对话 A 的结果相同）。
+  - `radarjam` 11 过，`tech_line` 8 过；红警 3 战役 27 关开局全过。
+  - 起义时刻：场景 CRC 和 main 相同；挑战 50 关全过（600 帧）；战役 10 关过，百合子 3 关没过（和合并前相同）。
+  - 存档、读回、再存一次：起义时刻 2 张图、红警 3 1 张图、CC3 1 张图（蜂群附在坦克上时存）都正常。
+- **没有测**：窗口里的画面和声音，没有在合并后的版本里重新看过、听过。
+- 以后合并不用再跑这么多：红警 3 典型的一组，加上改到的部分，战役和挑战抽几关。
+
+## 2026-12-24：合并 skirmishai-split 到 main：红警 3 地图脚本第二十四、二十五组
+
+- **内容**：在 main 的 f580deb5c（PR 22）上合入对话 B 的 036651d2c。分支 `merge-b-gates`。
+- **冲突**（3 个文件，两边的内容全部保留）：
+  - `RA3Game.cpp`：`campaign5 act / cond` 的参数，`~` 代表空格和 `@myteam` 都认。
+  - `RA3Scripts.cpp`：脚本存档当前版本 10；第 9 版（区域别名）在前，第 10 版（门、声音淡出、隐藏地面）在后。
+  - `DEVLOG.md`。
+- **git 不会提示的**：查过，两边没有重复实现同一条脚本；对话 B 的新脚本找区域、找单位用的是同一套函数，起义时刻的区域别名和 `<This Object>` 对它们也有效。
+- **验证**：
+  - 编译 0 错误。将军 5 个回放 0 差。另外 331 局全部正常退出。
+  - 红警 3 场景新旧两档，CRC 和对话 B 的 g26 相同；只有 5 个 `rau_*` 不同，是玩家改名造成的：`GGC_RAU_SCRIPTS_OLD=1` 时 11 个旧场景和 `rau_script_gates` 都和对话 B 的程序相同。`rau_script_gates` 24 项全过。
+  - `script_shared` 24 过，`script_loads` 3 过，`script_spies_ranks` 15 过，`spy` 35 过；红警 3 战役 27 关开局全过。
+  - CC3 的 31 个场景，CRC 和对话 B 的程序完全相同。
+  - 起义时刻：13 个场景 CRC 和上一次合并相同；挑战 50 关全过（600 帧）；战役 10 关过，百合子 3 关没过（1、2 是本地玩家变成观察者，已知；3 见下）。
+  - 存档、读回、再存一次：起义时刻 2 张图、红警 3 1 张图都正常，第 10 版，区域别名还在。
+- **百合子第 3 关变了**：以前跑到 600 帧，现在百合子第 230 帧左右被冲进来的步兵打死，任务判负。两边的东西合在一起才会这样，各跑两次结果一致：
+  - 对话 B 的程序：开局四个入口的门打开（第 135 帧关上），但入口的敌人不执行冲锋脚本（“造好”事件只有 main 有），她活着。
+  - 合并后关掉门（`GGC_RA3_SCRIPT_OPS_OLD=1` 或 `GGC_RA3_GATE_MODULE_OLD=1`）：敌人执行冲锋脚本，但门不开，她活着。
+  - 合并后：门开着，敌人也冲锋。测试里没有人操控她。原版里没人操控时会不会也死，没有证据，记在 DEFERRED 的 RAU-Y03-1。
+- **没有测**：声音淡出、起义时刻隐藏地面、窗口里的读档界面，没有在合并后的版本里重新看过、听过。
+
+## 2026-12-24 红警 3 也有、只有起义时刻用到的地图脚本 30 条（第二十五组，对话 B）
+
+来源：起义时刻那边整理的《跳过的红警 3 共有脚本》表。表里 35 条：3 条门的在第二十四组，2 条不用做，其余 30 条在这里。证据 E1（地址写在每个函数上），旧做法 `GGC_RA3_SCRIPT_OPS_OLD=1`。红警 3 的官方地图都不用它们。
+
+**和名字、说明不一样的几条**
+- EVAL_TEAM_HEALTH（0x57EE50）：名字是小队血量百分比，原版两个计数器一起加，有成员就是 100，没有就是 0。原版的错误，照做。
+- SKIRMISH_COMMAND_BUTTON_READY_PARTIAL（0x57E930）：命令既没有技能也没有升级时永远不成立。唯一的用处（盟军 3 的 Command_DisguisedEvacuate）正是这种，所以在原版里也从不成立。
+- TERRAIN_RENDER_DISABLE（0x556710）：红警 3 1.12 只写标记（地形 +0x1434），整个程序没有地方读；起义时刻的地形绘制（0x5FB6B0）读到就整个不画。所以只在起义时刻数据下生效。百合子第 1 关原来满地的绿色占位地面没有了（有截图对比）。
+- UNIT_ATTACK_MOVE_TOWARDS_NEAREST_OBJECT_TYPE（0x591210）：命令 69，走向目标当时的位置（0x76EE90），不跟着它；不认物体列表。
+- NAMED / TEAM_SET_SLEEP_STATUS（0x722700、0x722730、0x755AF0）：睡着的单位不更新，谁的命令都不听。AI 模块存档第 18 版。
+- TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT（0x57C080）：先看队里第一个有这个技能的人能不能用，再全队对最近的敌人用。
+
+**声音淡出**（AUDIO_FADE_VOLUME 0x4FFB40、0x4FE560，AUDIO_MAKE_SOUND_IMMUNE_TO_FADE 0x508AA0、0x503980）：从一个音量到另一个，停一段，再回来；SubmixSlider 是 NONE 的和点名不受影响的除外，音乐也算。公共代码 `GameAudio` 多了 `TheAudioLevel` 和 `refreshVolumes`（不设就和以前一样）。
+
+其余：SET_UNIT_REFERENCE、UNIT_EXECUTE_SEQUENTIAL_SCRIPT_LOOPING、DISTANCE_BETWEEN_OBJ / TEAM、UNIT_SPECIAL_POWER_READY、TEAM_OWNED_BY_PLAYER、TEAM_EXITED_AREA_PARTIALLY、SET_COUNTER_TO_NUMBER_OBJECTS_PLAYER_OWNS_WITH_KINDOF、NAMED_GARRISON_NEAREST_BUILDING、TEAM_MOVE_TO_NEAREST_OBJECT_OF_KINDOF / TYPE_OWNED_BY_PLAYER、TEAM_LOAD_TRANSPORTS、UNIT_GUARD_OBJECT、UNIT_GUARD_AREA_FROM_POSITION、TEAM_WANDER、TEAM_DELETE_LIVING、TEAM_CLEAR_MODELCONDITION、UNIT_GAIN_LEVEL、UNIT_SET_EXPERIENCE_POINTS、CAMERA_TETHER_NAMED、TEAM_FLASH_WHITE、PLAY_SOUND_EFFECT_AT_TEAM。
+
+脚本存档块仍是第 10 版（和第二十四组一起）。场景 `script_shared.txt`、`script_loads.txt`；场景命令多一个词 `@myteam`。
+
+**验证**（两组一起）：将军 5 个回放 0 差；70 个场景新旧两档和改动前比 CRC 0 差，没有新的不过项；新场景 rau_script_gates 24 项、script_shared 24 项、script_loads 3 项全过；27 关开局、第 600 帧存档再读档全过；起义时刻一扇开着的门存了再读回来仍是开着、可以通过。起义时刻 13 关用遭遇战方式载入，11 关跑满 900 帧，盟军 1、苏联 2 在同一处判负（改动前也一样）。没有单独测：顺序脚本循环、镜头牵引、小队闪白、小队处放声音、声音淡出、游荡、对最近敌人用技能、离开区域、技能就绪、清模型状态、从路径点守卫区域。
+
+## 2026-12-24 门的地图脚本（第二十四组）和门的模块照原版重写（对话 B）
+
+官方红警 3 战役没有用到门的脚本，1.12 的数据里也没有带门模块的物体。**起义时刻有**：RM_AlliedBlastDoor、SS_Door、GenericDoor；战役 s01、y01、y03 三关共用 GATE_OPEN 33 次、GATE_CLOSE 12 次、GATE_IS_OPEN 8 次，以前执行了都没有效果。
+
+证据 E1 / E2，地址是红警 3 1.12。起义时刻的 ra3ep1_1.0.game 里，下面打 * 的函数除重定位外逐字节相同（0x762760、0x7627B0、0x6F3330、0x59B5F0、0x59B570、0x59D220、0x59E1E0、0x85A430）；每帧更新、让路、碰撞三个函数因为物体字段偏移不同没有对上，按红警 3 的做。
+
+**脚本**（旧做法 `GGC_RA3_SCRIPT_OPS_OLD=1`）
+- GATE_OPEN 353（0x5916F0*）、GATE_CLOSE 354（0x591670*）：门正在动时不理会。
+- GATE_IS_OPEN 97（0x593180*）：全部打开才算；不是门就算没开。
+- GATE_READY 373（0x5AEA1E、0x593FC0*）：只有顺序脚本认得，门没动完、或有小队要它开而它还没开，就停在这一步。
+- TEAM_NEEDS_OPEN_GATE 374（0x591770、0x84BD30*）：门数有几个小队要它开；有就开着，最后一个不要了就关上，小队没了也算不要（0x84EAE0）。
+- 脚本存档块第 10 版（第 9 版是 `jing` 的区域别名）。
+
+**门的模块**（`GGC_RA3_GATE_MODULE_OLD=1`：以前的做法）。以前有几处是猜的，和原版不同：
+- 盟友碰到门会自动打开、过一会自己关上：原版没有，只有脚本和小队的要求能开关（0x7A1120）。
+- 开关时播放数据里的四个声音：原版只会停掉一个从来没有人播放的声音；门的声音来自 ModelConditionAudioLoopClientBehavior。
+- 关门时把单位直接挪开：原版是命令单位自己让路（0x77C090，命令 48），范围是门正前方的一个方框，后面的不管。开始开、开始关、形状切换时各一次。
+- 关着的门被撞到（0x72C3A0）：RepelCollidingUnits 时叫地面单位让开，目标就是这扇门的除外；以前是每次挪 2 格。
+- 形状：GeometriesForOpen / GeometriesForClosed 按名字开关门上的单个形状（0x989730），以前整扇门一起变。我们的几何不能为空，一个形状都不剩时改用 NO_COLLISIONS。
+- 打开以后模型一直是 DOOR_1_OPENING，关上以后一直是 DOOR_1_CLOSING（0x701F90）；开着时有 UNBESIEGEABLE 护甲标记；死了就算打开。
+- **导入错误**：PercentOpenForPathing 是整数，以前当小数读，读出来是 0（数据是 50），门刚动就能通过。
+- 模块存档第 2 版。
+
+没做：GateProxyBehavior、AIGateUpdate（两个游戏的数据都不用）；HORDE_MEMBER 状态（我们没有）。
+
+测试命令：场景里 `campaign5 sequence <单位> <动作> <参数> ; <动作> ...` 让单位执行一段顺序脚本。场景 `rau_script_gates.txt`（要用 -raugame）。
+
+## 2026-12-24：合并 skirmishai-split 到 merge-jing-scripts：红警 3 地图脚本第二十一到二十三组、偶发崩溃的修复
+
+- **内容**：在 5ad83f50b（jing + main）上合入对话 B 的 8943039d3、662614432、6cd6e14cb。合并提交 f007d151d。
+- **冲突**（两边在同一位置各加了内容，全部保留）：
+  - `RA3View.h`：起义时刻的泛光、调色，和对话 B 的镜头跟随高度、远裁剪。
+  - `RA3Scripts.cpp`：脚本存档的第 8 版（建筑状态、阵营色、冻结、字幕）在前，第 9 版（区域别名）在后，当前版本 9。
+  - `DEVLOG.md`。
+- **验证**：
+  - 编译 0 错误。将军 5 个回放 0 差。另外 324 局全部正常退出。
+  - 红警 3 场景新旧两档，CRC 和对话 B 的 g24 完全相同；`script_spies_ranks` 15 过，`spy` 35 过；红警 3 战役 27 关开局全过。
+  - CC3 的 31 个场景，CRC 和对话 B 的程序完全相同。
+  - 起义时刻：13 个场景 CRC 和上一次合并相同；`GGC_RAU_SCRIPTS_OLD=1` 时 11 个旧场景和对话 B 的程序相同；挑战 50 关全过（600 帧）；战役 10 关过，百合子 3 关没过（本地玩家是观察者，已知）。
+  - 存档、读回、再存一次：起义时刻 2 张图、红警 3 1 张图都正常，区域别名还在。
+- **没有测**：窗口里的读档界面；音乐淡入淡出、字幕等画面和声音没有在合并后的版本里重新看过、听过。
+- **注意**：只用上一次合并（5ad83f50b）的程序存的第 9 版存档，里面没有第 8 版的内容，这个版本读不了，要重新存。
+
+## 2026-12-24：合并 origin/main 到 jing：起义时刻地图脚本 + 红警 3 地图脚本第七到二十组
+
+- **现象**：`jing` 的 688ed5467 和 `main` 的 527603530（PR 21）有 4 个文件冲突：`RA3Game.cpp`、`RA3OreNodeBehavior.cpp`、`RA3Scripts.cpp`、`DEVLOG.md`。
+- **修改**（冲突）：
+  - `RA3Game.cpp`：`campaign5 act / cond` 的参数写法，`@enemyteam` 和 `~` 两种都认。
+  - `RA3OreNodeBehavior.cpp`：存档用 `jing` 的第 5 版，读档时按第 5 版读。
+  - `RA3Scripts.cpp`：RESET_CAMERA 用 `jing` 的 `resetCameraTo`，里面补上 `main` 的俯仰复位和取消跟随（0x5ECF00）。
+- **修改**（git 没有提示的）：
+  - `arrangeSideScripts` 会留下空的脚本列表，`ScriptStateSnapshot::xfer` 没有判空，起义时刻一存档就会崩。加了判空。
+  - SET_AREA_REFERENCE 的区域别名没有存档。加进脚本存档，第 9 版；第 8 版留给对话 B 的 `skirmishai-split`（它已经用了 8），两边再合并时 8、9 两段都要保留。
+- **验证**：
+  - 编译 0 错误。将军 5 个回放 0 差。
+  - 红警 3 场景的新旧两档，CRC 和 main 完全相同；红警 3 战役 27 关全过。
+  - CC3 的 31 个场景没有新的失败；和上一轮参照 CRC 不同的 6 个，用 main 的程序重跑后完全相同。
+  - 起义时刻：`rau_script_actions` 23 过，`rau_script_events` 3 过；挑战 50 关全过（600 帧）；战役 10 关过，百合子 3 关没过（本地玩家是观察者，已知）。
+  - 起义时刻 11 个旧场景 CRC 和 main 不同，是玩家改名造成的；`GGC_RAU_SCRIPTS_OLD=1` 时和 main 完全相同。
+  - 起义时刻存档：3 张图第 150 帧存档、读回、再存一次，都接着跑到第 400 帧；脚本数据块只差一个数值（4 字节），区域别名还在。
+- **没有测**：窗口里的读档界面；存档读回后和没中断的局逐帧比较。
+- **没有做**：`main` 的 `opSpawnAtNamed`（0x59A700）造的物体没有发起义时刻的“造好”事件，没有起义时刻的 IDA 证据，记在 DEFERRED 的 RAU-SPAWNAT-1。
+
+## 2026-12-24：起义时刻独有的地图脚本，50 关挑战和 13 关战役归类
+
+- **现象**：起义时刻的 50 张指挥官挑战图能载入（03 除外），但关卡专用的脚本从来不运行。
+- **原因**：
+  - 起义时刻比红警 3 多 4 个条件、28 个动作名和“事件脚本”，引擎都不认识。46 关靠 GAME_TYPE_IS_COMMANDERS_CHALLENGE 打开自己的脚本，不认识就一直当作假。
+  - 参战玩家没有叫 `Player_<出生点>`，地图给 `Player_N` 的脚本和小队没人接。
+  - 03 关载入失败：`SidesList` 读第 4 版以后的建造列表时少读了几项。
+- **修改**（只对起义时刻的数据生效，`GGC_RAU_SCRIPTS_OLD=1` 关掉；将军一侧只有默认什么都不做的虚函数；地址是 ra3ep1_1.0.game）：
+  - 4 个条件、24 个动作，每个函数上写了地址：`RAUScriptConds.inl`、`RAUScriptOps.inl`。
+  - 事件脚本：受伤、造好、死亡（0x7E1A60、0x73B510、0x7E4F40；执行 0x5AD9A0）。增援队伍和脚本造的物体也发“造好”（0x5975D0、0x5A1750）。
+  - 玩家名字（0x62D830），同名阵营的脚本和小队归他（0x858050、0x850270），地图阵营只留中立、PlyrCivilian、PlyrCreeps（0x876C70），不参战的 `Player_N` 的物体不摆（0x621F40）。
+  - PlyrCreeps 用的是苏联、日本模板，会被当成对手，打败敌人也不结束。照原版不算它（0x57E7C0、0x57EC80）。
+  - `SidesList` 的建造列表按 0x875D60 读完。
+- **验证**：编译 0 错误。场景 `rau_script_actions` 23 过、`rau_script_events` 3 过。50 关挑战和 13 关战役的载入结果：50 关全部通过（600 帧）；战役 10 关通过，百合子 3 关的本地玩家是观察者，改动前就这样。战役苏联 3、盟军 2、盟军 3 在机器满载时超时过一次，单独重跑通过。
+  - 红警 3 的 27 关战役新旧版结果相同：26 关全过，苏联 3 新旧版都在 240 秒内没跑完。窗口战役测试的 CRC 不能比：旧版同一个种子跑两次，第 400 帧也会不同。
+  - 将军回放 test1、6v6、6v6m2 的终值不变（66226C94、FE2CCB12、D711AC60）；红警 3 回放 ra3、ra3m3 不变；Lua 66 过；红警 3 的 69 个场景 CRC 全部不变。
+  - 起义时刻的 11 个旧场景期望不变，CRC 从第 0 帧就不同（玩家改名）；`GGC_RAU_SCRIPTS_OLD=1` 时 CRC 和改动前相同。
+- **没有测**：
+  - CC3：本机目录只有 1.0 的 SkuDef，改动前后的版本都停在载入处。`SidesList` 和 `RESET_CAMERA` 的改动 CC3 也会走到。
+  - 将军 test1x、6v6x。
+  - 关卡后半段才触发的脚本；SOUND_3D_ONLY_SET_VOLUME、BORDER_SHROUD_SET_OPACITY、SET_TEXTURE_LOOKUP_TABLE、SET_BLOOM_INTENSITY、RESET_CAMERA_AT_OBJECT 的实际效果。
+- **没有实现**：TOGGLE_RADAR_UI、TOGGLE_LOCK_CURRENT_SELECTION、OVERRIDE_GLOBAL_TERRAIN_HEIGHT、AUDIO_SET_SOUNDEFFECTS_SLIDER_FADEABLE，只有战役图用，证据不全。
+- **只记录、没有改**：引擎缺 35 个红警 3 也有的脚本（挑战图 05、18、38 用到其中 5 个）；百合子 3 关的本地玩家变成观察者。清单见 `RAU-MAP-SCRIPTS.md`。
+
+## 2026-12-24 偶发崩溃：声音放完的通知不再在音频线程里处理（对话 B）
+
+现象：满载时偶发的访问越界，见过三次（苏联第 4 关第 245 帧左右、苏联第 9 关、盟军第 9 关退出时），没有调用栈（追踪器先载入符号，自己出错；已改成先写地址）。
+
+原因：声音快放完时，声音层自己的线程（`MilesEmulation.cpp` 的 serviceThread）直接调用 `MilesAudioManager::notifyOfAudioCompletion`。它在里面
+- 查到播放记录（PlayingAudio）后就放开了锁，主线程可能正好把这条记录删掉；
+- 接着放下一段时去查声音属于哪个单位（`TheGameLogic->findObjectByID`、`findDrawableByID`），还读声音文件，这些都只能在主线程做；
+- 退出时各子系统倒着删，游戏逻辑先没了，声音最后才停。
+
+证据：旧代码照常跑两关各 32 次没有碰到。临时在查到记录之后停 40 毫秒（诊断用，没有提交），两关各 8 次，苏联第 4 关崩了 2 次，都在音频线程的 `notifyOfAudioCompletion` 里：一次读已释放的记录（`getAudioEventInfo` 里的 strcmp），一次读 0x44。
+
+改法：音频线程只把句柄放进队列，`MilesAudioManager::update` 在主线程里处理；处理前核对这个句柄没有已经在放别的声音。一直循环的声音提前 120 毫秒通知（其余仍是 30 毫秒），慢帧里也接得上。将军的声音走同一段代码，游戏逻辑不受影响。
+
+**验证**：将军 5 个回放 0 差；67 个场景新旧两档 0 差；27 关开局全过；苏联第 4 关、盟军第 9 关各 32 次没有崩。盟军第 9 关按正常速度跑 450 帧，改前改后听到的声音种类和数量基本一样（21 种 116 条对 20 种 119 条）。退出时的那种崩溃没有直接重现，按代码是同一个原因。
+
+## 2026-12-24 红警 3 地图脚本第二十三组：间谍留下的状态、无视条件的技能等；崩溃追踪先写地址（对话 B）
+
+证据 E1 / E2，旧做法 `GGC_RA3_SCRIPT_OPS_OLD=1`（停电时间另有开关）。
+
+**盟军第 2 关原来打不通**：目标"派出间谍"要等四个船坞有 `INFILTRATED_VISION`，第 1 关等地的信息框等 `INFILTRATED_ENERGY`，而我们没有任何代码设置它们。原版的 InfiltratorContain 自己设：
+- VISION（0x7508C0）：有时长就只在那段时间里有，时长为负就一直有（戛纳的船坞是 -1 秒）。
+- ENERGY（0x7B4770）：电厂自己和他所有符合 StructureFilter 的建筑都有，时长 = 这座建筑的 EnergyProduction（模板 +140，哈希 0xA66B9F26）x Amount 秒。以前停电用的是 EnergyDisabler 自己的寿命（10 秒），现在苏联电厂 100 x 0.2 = 20 秒，开关 `GGC_RA3_INFILTRATE_ENERGY_OLD`。
+- 建筑换主人时全部清掉（0x750E00）。
+- `UNIT_HAS_MODELCONDITION`（0x5940A0）：死了还没移走的也算；只看它自己有没有这个状态，不再用别的状态代替。
+
+其他：
+- `PLAYER_UNIT_TYPE_SPECIAL_POWER_IGNORE_REQUIREMENTS`（0x5850F0、0x559BA0、0x6EBA20，读在 0x70A6AE）：给这种单位的技能模块做标记，技能的 GameDependency 不再检查；需要的科技照样检查。以前是直接把科技发给玩家。（以前没找到谁读这个标记，是因为按接口的位置去找了；在整个模块里它是 +73。）
+- `TEAM_SET_EXPERIENCE_POINTS`（0x57D110、0x6DCD20）：等级只升不降。
+- `CREATE_REINFORCEMENT_TEAM_AT_UNIT_POSITION`（0x58D8E0、0x691120）：在建筑处时，每个单位放在最近的能站的地方；死了还没移走的物体也能用。
+- `PLAYER_EXIT_ALL_BUILDINGS`（0x584740、0x842020、0x854639、0x84B74E）：只管电脑玩家，只管建筑（不管车辆），只管 `teamBuildFromOldBuildSystem` 为真（地图没写就是真）的小队。
+- `NAMED_REMOVE_INFOBOX`（0x592BC0）：没有这个单位就不做。
+- `PLAYER_AI_CHANGEUNITBUILDER`（0x880E40）：原版同时开关两个管理器，地图里只用来"打开"，本来就是开的，不用改。
+
+**原版 bug（先照原版做，以后另立规则消除）**
+- `NAMED_DESTROYED_BY_OBJECTTYPE`（0x594350）从不成立。它拿凶手模板的"类型 + 名字"（模板 +4 是 GameObject 的类型 0x942FFF2D，0x7ECCF7、0x7ED610）去和名单比，名单里的类型都是 0（0x482AE0）；同类的条件 0x593210 等会先把类型清零，这一个漏了。触发：盟军第 4 关用谭雅 / 娜塔莎打死鬼王。后果：奖励箱子不会出现。
+
+**崩溃追踪**（`GGC_CRASH_TRACE=1`）：先直接写出错的地址和栈上属于游戏的返回地址，再去载入符号。以前先载入符号，载入时又出错就什么都没留下。
+
+存档：技能模块升到版本 2。脚本块仍是 8。
+
+**验证**：将军 5 个回放 0 差；27 关各存一次、读一次都正常；67 个场景新旧两档都没有新的不过项（和上一组比 0 差）；27 关开局测试全过；新场景 `script_spies_ranks`（船坞和电厂的状态、停电 20 秒、等级只升不降、关掉的声音、0 秒的字幕）新旧两档都过；`spy.txt` 两行期望按 E1 拆行（记在代批期望清单）。
+没有专门测过：无视条件的技能（苏联第 7 关）、在建筑处造援军、电脑玩家撤出建筑。盟军第 2 关没有从头打到尾。
+
+## 2026-12-24 红警 3 地图脚本第二十一、二十二组：声音、镜头、任务字幕（对话 B）
+
+都在 `GGC_RA3_SCRIPT_OPS_OLD` 后面（=1：和以前一样），证据 E1 / E2。
+
+**任务字幕以前从来没有画出来**：`SHOW_MILITARY_CAPTION`（地图里 40 处，启用的约 26 处：失败原因、提示、目标说明）只记了状态。原版（0x5777C0、0xAC4CB0、0xA7A260、0xA78110、0xAE2660）用的是屏幕上方的通知框 `NotificationPopUp`，和教程文字同一个组件。现在接上；时间按真实毫秒算，暂停时不走（0xA78170），0 秒就一直留着；`DIALOGEVENT:` 的文字要以星号开头才显示（0xAC4BF0）。
+
+声音：
+- `SOUND_DISABLE_TYPE`、`SOUND_ENABLE_TYPE`、`SOUND_ENABLE_ALL`（0x56EC50、0x508AC0、0x56EBE0、0x504670、0x5046D0、0x518400）：对所有来源都有效，正在放的停掉。以前只挡住脚本自己放的声音。（以前记的"对象类型不明"是看错了：0xCDD308 就是声音管理器，表里的位置当时按十六进制去数了。）
+- `PATH_MUSIC_FADE_OUT_MUSIC` / `PATH_MUSIC_FADE_IN_MUSIC`（0x4FC060、0x5013C0、0x4FED70、0x9169A0）：是一个一直留着的音量级别。淡出后音量停在 0，后面放的音乐也没有声音，直到淡入或换地图。
+- `SOUND_AMBIENT_PAUSE` / `SOUND_AMBIENT_RESUME`（0x5AE1A0、0x512480、0x5126D0）：只管 AmbientStream，暂停期间新开始的也等着。
+- `MUSIC_SET_TRACK`、`MUSIC_PLAY_TRACK_FINITE_TIMES`（0x5A2970）：没有这首曲子就什么都不做，官方地图写的都是红警 3 里没有的。`AUDIO_POP_MUSIC`（0x512BF0）没有先压入的就不做。`AUDIO_MAKE_SOUND_IMMUNE_TO_FADE`（0x508AA0、0x503980）：只对 `AUDIO_FADE_VOLUME` 有意义，官方地图不用。
+
+镜头和画面：
+- 黑边（0x577700、0x577760、0x5EB2F0、0x5232B0）：黑边期间镜头不受地图边界限制；没有黑边时，脚本移动的镜头也受限制。
+- `CAMERA_FOLLOW_NAMED`（0x58D7E0、0x51C960、0x5B9590、0x5EB7D0）：第三个参数是比单位高多少，按跟随的快慢过渡过去；跟飞机时镜头不再跟着转（原版没有这一段，那是将军的）。
+- `FREEZE_TIME` / `UNFREEZE_TIME`（0x5571E0、0x54300C、0x5FD418）：只冻结画面（单位动画、特效），逻辑和脚本照走。
+- `UNIT_ENABLE_HOUSE_COLOR` / `TEAM_ENABLE_HOUSE_COLOR`（0x51AD20、0x99EE30）：关掉时着色器的 `HasRecolorColors` 为 0。
+- `SET_CAMERA_CLIP_DEPTH_MULTIPLIER`（0x5EB2F0）：远裁剪 = 1800 乘以它。`CAMERA_BLOOM_EFFECT_BEGIN`（0x5569C0）：标记一开始就是 1，也没有地方读，没有作用。`DISABLE_BORDER_SHROUD`（0x556560）。`SHOW_UI`（0x577A20）：黑边期间也把界面请回来。
+
+脚本存档块升到版本 8（字幕剩余时间、冻结、阵营色）。
+
+**验证**：将军 5 个回放 0 差；65 个场景新旧两档都是 0 差、没有新的不过项；27 关开局测试全过。字幕在苏联第 3 关里截图看过。音乐淡入淡出、环境声暂停、跟随镜头的高度、冻结画面和去掉阵营色没有专门的场景，没有用眼睛看过。
+没做：黑边和 `OPTIONS_SET_OCCLUSION_MODE` 里"被挡住的单位画剪影"的开关（我们的渲染还没有剪影）；`CAMERA_LOOK_TOWARD_OBJECT` 的高度（官方战役不用）。
 
 ## 2026-12-24 CC3 雷达干扰和黑入
 

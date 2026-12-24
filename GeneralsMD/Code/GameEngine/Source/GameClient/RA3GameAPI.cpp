@@ -93,6 +93,7 @@
 #include "GameLogic/RA3PlayerTemplate.h"
 #include "GameLogic/RA3RedAlertManager.h"
 #include "GameLogic/RA3RedAlertTemplate.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
@@ -694,7 +695,7 @@ int gPlayers(lua_State *L)
 	for (Int i = 0; ThePlayerList && i < ThePlayerList->getPlayerCount(); ++i)
 	{
 		Player *p = ThePlayerList->getNthPlayer(i);
-		if (!p || !p->isPlayableSide())
+		if (!p || !p->isPlayableSide() || !TheGameLogic->getExtension()->countsForVictory(p))
 			continue;
 		pushPlayer(L, p);
 		lua_rawseti(L, -2, ++n);
@@ -2341,7 +2342,7 @@ int gSkirmishRules(lua_State *L)
 int gStartSkirmish(lua_State *L)
 {
 	// game.startSkirmish{ map, money, slots = { { state = "player"|"easy"|"medium"|"hard"|"brutal"|"closed", faction,
-	// color, team, position, personality }, ... } } -> true, or false and why
+	// color, team, position, personality }, ... }, scenario = "Scenario_08" (a Commander's Challenge) } -> true, or false and why
 	luaL_checktype(L, 1, LUA_TTABLE);
 	lua_getfield(L, 1, "map");
 	const std::string map = luaL_optstring(L, -1, "");
@@ -2394,9 +2395,12 @@ int gStartSkirmish(lua_State *L)
 			lua_pop(L, 1);
 		}
 	lua_pop(L, 1);
+	lua_getfield(L, 1, "scenario");
+	const std::string challenge = luaL_optstring(L, -1, "");
+	lua_pop(L, 1);
 	AsciiString why;
 	if (!RA3Game::startSkirmish(map.c_str(), static_cast<unsigned>(money > 0 ? money : 0), slots.data(),
-	                            static_cast<int>(slots.size()), why))
+	                            static_cast<int>(slots.size()), why, challenge.c_str()))
 		return fail(L, why.str());
 	lua_pushboolean(L, 1);
 	return 1;
@@ -6491,6 +6495,7 @@ int gTutorial(lua_State *L)
 		setNumber(L, "fadeAlpha", RA3Tutorial::currentFadeAlpha());
 		setBool(L, "inputDisabled", st.inputDisabled);
 		setBool(L, "uiHidden", st.uiHidden);
+		setBool(L, "uiShown", st.uiShown);
 		setString(L, "radarMovie", st.radarMovie.c_str());
 		setBool(L, "radarMoviePlaying", st.radarMoviePlaying);
 		pushStringSet(L, "finishedVideos", st.finishedVideos);
@@ -6499,6 +6504,7 @@ int gTutorial(lua_State *L)
 		return 1;
 
 	setString(L, "tutorialText", st.tutorialText.c_str());
+	setString(L, "caption", RA3Scripts::checkedOpsOn() ? st.militaryCaption.c_str() : "");
 
 	// infoBoxes
 	lua_createtable(L, static_cast<int>(st.infoBoxes.size()), 0);
@@ -6704,6 +6710,11 @@ int gTutorialConfigure(lua_State *L)
 		RA3Tutorial::showTutorialText(lua_tostring(L, -1));
 	else if (lua_type(L, -1) == LUA_TBOOLEAN && !lua_toboolean(L, -1))
 		RA3Tutorial::hideTutorialText();
+	lua_pop(L, 1);
+
+	lua_getfield(L, 1, "caption");
+	if (lua_type(L, -1) == LUA_TSTRING)
+		RA3Tutorial::showMilitaryCaption(lua_tostring(L, -1), 0.0f);
 	lua_pop(L, 1);
 
 	lua_getfield(L, 1, "subtitle");

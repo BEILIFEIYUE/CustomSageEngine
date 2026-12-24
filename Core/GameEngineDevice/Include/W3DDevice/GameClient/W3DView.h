@@ -316,7 +316,11 @@ protected:
 	virtual Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize = TERRAIN_SAMPLE_SIZE) const;
 	Real getCameraOffsetZ() const;
 	virtual Real getTetherEase() const { return 0.5f; }	///< how much of the way a tethered camera goes a frame
-	virtual void onLockedTo(const Coord3D &pos) {}	///< the camera has moved with the object it is locked to
+	virtual void onLockedTo(const Coord3D &pos, Bool atOnce) {}	///< the camera has moved with the object it is locked to
+	virtual Bool turnsWithAircraft() const { return TRUE; }	///< the one it follows
+	virtual Bool isKeptOnMap(Bool scriptedMovement) const { return !scriptedMovement; }
+	virtual Real getFarClip(Real farZ) const { return farZ; }
+	Real m_followFactor = -1.0f;	///< how much of the way to the object it follows it goes a frame; below 0: it starts
 	Real getDesiredHeight(Real x, Real y) const;
 	Real getDesiredZoom(Real x, Real y) const;
 	Real getMaxHeight(Real x, Real y) const;

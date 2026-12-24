@@ -260,6 +260,32 @@ const GeometryShapes *RA3GeometryInfo::Extension::xferShapes(Xfer *xfer, const G
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3GeometryInfo::withShapes(const GeometryInfo &g, const std::vector<Bool> &kept, GeometryInfo &out)
+{
+	out = g;
+	const std::vector<RA3GeometryShape> *own = shapesOf(g);
+	if (own == nullptr || own->empty())
+		return kept.empty() || kept[0];	// the one of the engine's fields
+	static std::map<std::pair<const void *, std::vector<Bool> >, const ShapeList *> s_kept;	// each made once (nullptr: none left)
+	const std::pair<const void *, std::vector<Bool> > key(own, kept);
+	std::map<std::pair<const void *, std::vector<Bool> >, const ShapeList *>::const_iterator it = s_kept.find(key);
+	if (it == s_kept.end())
+	{
+		std::vector<RA3GeometryShape> shapes;
+		for (size_t i = 0; i < own->size(); ++i)
+			if (i >= kept.size() || kept[i])
+				shapes.push_back((*own)[i]);
+		it = s_kept.insert(std::make_pair(key, shapes.empty() ? nullptr : keep(shapes))).first;
+	}
+	if (it->second == nullptr)
+		return FALSE;
+	const RA3GeometryShape &first = it->second->shapes[0];
+	out.set(first.type, g.getIsSmall(), first.height, first.majorRadius, first.minorRadius);
+	out.setShapes(it->second);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ void RA3GeometryInfo::parseShape(INI *ini, GeometryInfo &g)
 {
 	RA3GeometryShape shape;

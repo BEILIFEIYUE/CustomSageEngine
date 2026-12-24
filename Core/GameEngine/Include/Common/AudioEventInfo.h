@@ -195,6 +195,7 @@ public:
 
 	std::vector<AudioLimitGroupEntry> m_limitGroups;
 	Int m_submixSlider = AVS_DEFAULT;
+	Bool m_isAmbientStream = FALSE;		///< a SAGE 2.0 AmbientStream asset
 	std::vector<AudioVolumeSliderMultiplierEntry> m_volumeSliderMultipliers;
 
 	Real m_zoomedInOffscreenVolumePercent = 0.5f;

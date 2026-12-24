@@ -1,0 +1,29 @@
+# script_loads: TEAM_LOAD_TRANSPORTS (58E800): who fits goes into the team's transports; TEAM_SET_SLEEP_STATUS (57A1F0).
+# GGC_RA3_SCRIPT_OPS_OLD=1: neither does anything.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+ai: medium
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn van enemy JapanLightTransportVehicle at 1700 2150 facing 0
+0: spawn i1 enemy SovietAntiInfantryInfantry at 1640 2150 facing 0
+0: spawn i2 enemy SovietAntiInfantryInfantry at 1640 2180 facing 0
+0: everyone stance HOLD_FIRE
+2: campaign5 scripts_on
+2: campaign5 ai_init_campaign @enemy 1 SovietBalanced
+3: campaign5 name_unit van Unit_Van
+3: campaign5 name_unit i1 Unit_I1
+3: campaign5 name_unit i2 Unit_I2
+4: campaign5 act UNIT_AI_TRANSFER Unit_Van 0
+4: campaign5 act UNIT_AI_TRANSFER Unit_I1 0
+4: campaign5 act UNIT_AI_TRANSFER Unit_I2 0
+6: campaign5 act TEAM_LOAD_TRANSPORTS @enemyteam
+120: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect i1 inside van
+120: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect i2 inside van
+120: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect i1 outside
+121: campaign5 act TEAM_SET_SLEEP_STATUS @enemyteam 1
+122: van move at 1700 2400
+180: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect van distance at 1700 2150 < 15
+180: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect van distance at 1700 2150 > 40
+185: quit

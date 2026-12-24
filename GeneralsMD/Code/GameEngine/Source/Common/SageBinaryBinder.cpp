@@ -2815,6 +2815,7 @@ void bindPart5AndCrateData(const Sage::BinaryPart5AndCrateSpec &src, const std::
 		if (!src.soundFinishedClose.empty()) d->m_soundFinishedClose = src.soundFinishedClose.c_str();
 		if (!src.geometriesForOpen.empty()) assignAsciiVec(src.geometriesForOpen, d->m_geometriesForOpen);
 		if (!src.geometriesForClosed.empty()) assignAsciiVec(src.geometriesForClosed, d->m_geometriesForClosed);
+		if (!src.shapeNames.empty()) assignAsciiVec(src.shapeNames, d->m_shapeNames);
 		break;
 	}
 	case Sage::BinaryPart5AndCrateSpec::P5C_ENABLE_DYNAMICS_COLLIDE:

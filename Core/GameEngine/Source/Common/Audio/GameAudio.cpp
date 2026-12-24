@@ -142,6 +142,8 @@ static const FieldParse audioSettingsFieldParseTable[] =
 // Singleton TheAudio /////////////////////////////////////////////////////////////////////////////
 AudioManager *TheAudio = nullptr;
 void (*TheAudioRequestObserver)(const AudioEventRTS *event) = nullptr;
+Bool (*TheAudioRequestFilter)(const AsciiString &eventName) = nullptr;
+Real (*TheAudioLevel)(const AsciiString &eventName) = nullptr;
 
 const char *const AudioManager::MuteAudioReasonNames[] =
 {
@@ -388,6 +390,9 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 	if (eventToAdd->getEventName().isEmpty() || eventToAdd->getEventName() == "NoSound") {
 		return AHSV_NoSound;
 	}
+
+	if (TheAudioRequestFilter && !TheAudioRequestFilter(eventToAdd->getEventName()))
+		return AHSV_NoSound;
 
 	if (TheAudioRequestObserver)
 		TheAudioRequestObserver(eventToAdd);
@@ -738,6 +743,23 @@ void AudioManager::setAudioEventVolumeOverride( AsciiString eventToAffect, Real 
 void AudioManager::removeAudioEvent( AsciiString eventToRemove )
 {
 	removePlayingAudio( eventToRemove );
+}
+
+//-------------------------------------------------------------------------------------------------
+void AudioManager::dropAudioEvent( const AsciiString &eventToDrop )
+{
+	for (std::list<AudioRequest*>::iterator it = m_audioRequests.begin(); it != m_audioRequests.end(); )
+	{
+		AudioRequest *req = *it;
+		if (req->m_request == AR_Play && req->m_pendingEvent && req->m_pendingEvent->getEventName().compareNoCase(eventToDrop) == 0)
+		{
+			deleteInstance(req);
+			it = m_audioRequests.erase(it);
+		}
+		else
+			++it;
+	}
+	removePlayingAudio( eventToDrop );
 }
 
 //-------------------------------------------------------------------------------------------------

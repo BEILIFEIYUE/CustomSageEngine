@@ -147,6 +147,7 @@ Bool fill( const Asset &a, AudioEventInfo &e )
 	const Bool isDialog = a.typeId == hash( "DialogEvent" ) || a.typeId == hash( "MP3DialogEvent" );
 	const Bool isMusic = a.typeId == hash( "MusicTrack" ) || a.typeId == hash( "MP3MusicTrack" );
 	const Bool stream = isAmbient || isDialog || isMusic;
+	e.m_isAmbientStream = isAmbient;
 	if (stream)
 	{
 		const Asset *r = t.getRef( "Filename" );

@@ -618,6 +618,18 @@ void RA3ExperienceTracker::setExperienceAndLevel(Int experienceIn, Bool provideF
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3ExperienceTracker::setExperienceAndRaiseLevel(Int experience)
+{
+	if (m_experienceSink == INVALID_ID && computeHighestLevelForXP(experience) + 1 < m_currentRank)
+	{
+		m_currentExperience = experience;
+		m_currentExperienceFloat = (Real)experience;
+		return;
+	}
+	setExperienceAndLevel(experience, FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ExperienceTracker::resetToRankOne()
 {
 	const VeterancyLevel oldLevel = m_currentLevel;

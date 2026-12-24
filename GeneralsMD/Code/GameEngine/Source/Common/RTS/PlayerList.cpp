@@ -56,6 +56,7 @@
 #include "Common/Xfer.h"
 #include "Common/XferCRC.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GameLogicExtension.h"
 #ifdef RTS_DEBUG
 #include "GameLogic/Object.h"
 #endif
@@ -561,15 +562,13 @@ Player *PlayerList::getPlayerFromSlotIndex(Int slotIndex) const
 //-----------------------------------------------------------------------------
 void PlayerList::assignSlotIndices(const GameInfo& gameInfo)
 {
-	AsciiString playerName;
-
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
 		const GameSlot* slot = gameInfo.getConstSlot(i);
 		if (!slot || !slot->isOccupied())
 			continue;
 
-		playerName.format("player%d", i);
+		const AsciiString playerName = GameLogicExtension::current().getSlotPlayerName(gameInfo, i);
 
 		if (Player* player = findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(playerName)))
 		{

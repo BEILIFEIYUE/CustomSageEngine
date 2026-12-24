@@ -55,6 +55,7 @@
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Scripts.h"
 
 //-------------------------------------------------------------------------------------------------
 static const ModelConditionFlagType theOpeningFlags[DOOR_COUNT_MAX] =
@@ -1010,6 +1011,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 									continue;
 								create->onBuildComplete();
 							}
+							RA3Scripts::notifyObjectReady( newObj );
 
 							if ( production->getProductionQuantity() == production->getProductionQuantityRemaining() )
 							{

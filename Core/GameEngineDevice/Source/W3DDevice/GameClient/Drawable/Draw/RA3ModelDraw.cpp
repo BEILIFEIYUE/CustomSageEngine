@@ -5327,6 +5327,8 @@ void RA3ModelDraw::poseNow()
 	const Player *local = obj || !ThePlayerList ? nullptr : ThePlayerList->getLocalPlayer();
 	r.rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF)
 	            : local ? ((unsigned)local->getPlayerColor() & 0xFFFFFF) : 0x2060FF;
+	if (obj && !RA3Scripts::showsHouseColor(obj))
+		r.rgb |= RA3Render::NO_TEAM_COLOR;
 	const Bool firing = cond.test(MODELCONDITION_FIRING_A) || cond.test(MODELCONDITION_FIRING_B) ||
 	                    cond.test(MODELCONDITION_FIRING_C);
 	// GGC_RA3_FLASHES=0 hides the muzzle flash meshes (to check what is drawn while firing)

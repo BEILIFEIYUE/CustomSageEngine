@@ -93,11 +93,16 @@ Bool countsInArea(const Object *obj, Int surface)
 }
 
 /// The exact type, or one of an object list's (0x6FE120); not what is equivalent to it.
-Bool isExactlyOfType(const Object *obj, const AsciiString &typeOrList)
+Bool isTypeOrListed(const ThingTemplate *type, const AsciiString &typeOrList)
 {
-	const std::string name = RA3Tutorial::normalizeName(obj->getTemplate()->getName().str());
+	const std::string name = RA3Tutorial::normalizeName(type->getName().str());
 	const auto list = state().objectLists.find(toLowerStr(typeOrList.str()));
 	return list != state().objectLists.end() ? list->second.count(name) != 0 : name == RA3Tutorial::normalizeName(typeOrList.str());
+}
+
+Bool isExactlyOfType(const Object *obj, const AsciiString &typeOrList)
+{
+	return isTypeOrListed(obj->getTemplate(), typeOrList);
 }
 
 Bool typeIsKnown(const AsciiString &typeOrList)
@@ -169,6 +174,36 @@ Bool condNamedOwnedByPlayer(const RA3ScriptCondition *c)
 		for (const Player *p : playersOf(c, 0))
 			if (u->getControllingPlayer() == p)
 				return TRUE;
+	return FALSE;
+}
+
+/// 0x5940A0: its own model conditions, dead or not; those the engine has no bit for are kept by name
+Bool condUnitHasModelCondition(const RA3ScriptCondition *c)
+{
+	const Object *u = unitOrRemains(paramStr(c, 0));
+	if (!u || paramStr(c, 1).isEmpty())
+		return FALSE;
+	const std::string name = toLowerStr(paramStr(c, 1).str());
+	const MapScriptState &st = state();
+	const auto kept = st.buildingStates.find(u->getID());
+	if (kept != st.buildingStates.end())
+	{
+		const auto until = kept->second.find(name);
+		if (until != kept->second.end() && (until->second == 0 || TheGameLogic->getFrame() < until->second))
+			return TRUE;
+	}
+	const auto own = st.customModelConditions.find(u->getID());
+	if (own != st.customModelConditions.end() && own->second.count(name) != 0)
+		return TRUE;
+	const int bit = ModelConditionFlags::getSingleBitFromName(paramStr(c, 1).str());
+	const Drawable *d = bit >= 0 ? u->getDrawable() : nullptr;
+	return d && d->getModelConditionFlags().test(static_cast<ModelConditionFlagType>(bit));
+}
+
+/** 0x594350: never. The original compares the killer's template by the type and the name both (0x6FE0E0: ThingTemplate +4 is
+	* GameObject's, 0x7ECCF7) with a list whose types are 0 (0x482AE0); 0x593210 and the others set the type to 0 first */
+Bool condDestroyedByType(const RA3ScriptCondition *)
+{
 	return FALSE;
 }
 
@@ -925,6 +960,117 @@ Bool cameraMoved(const RA3ScriptCondition *c, Int kind)
 	return way.told > wanted;
 }
 
+// ---- those only Uprising's maps ask (its table has them under the same numbers)
+
+/// 0x594130, 0x57EBE0
+Bool compareDistance(const Coord3D &from, const Coord3D &to, const RA3ScriptCondition *c)
+{
+	Coord3D d = from;
+	d.sub(to);
+	const Real distance = d.length(), wanted = paramReal(c, 3, 0.0f);
+	switch (paramInt(c, 2, 0))
+	{
+		case RA3ScriptParameter::LESS_THAN:		return distance < wanted;
+		case RA3ScriptParameter::LESS_EQUAL:	return distance <= wanted;
+		case RA3ScriptParameter::EQUAL:				return distance == wanted;
+		case RA3ScriptParameter::GREATER_EQUAL:	return distance >= wanted;
+		case RA3ScriptParameter::GREATER:			return distance > wanted;
+		case RA3ScriptParameter::NOT_EQUAL:		return distance != wanted;
+	}
+	return FALSE;
+}
+
+/// 0x594130: as the crow flies, heights too
+Bool condDistanceOfUnits(const RA3ScriptCondition *c)
+{
+	const Object *from = unitOrRemains(paramStr(c, 0)), *to = unitOrRemains(paramStr(c, 1));
+	return from && to && compareDistance(*from->getPosition(), *to->getPosition(), c);
+}
+
+/// 0x83CA00: the middle of the living ones, whatever they are; FALSE: no unit nor building among them (0x83CFC0)
+Bool middleOfLiving(const TeamMembers &team, Coord3D &middle)
+{
+	if (std::none_of(team.all.begin(), team.all.end(), isThing))
+		return FALSE;
+	Int n = 0;
+	middle.zero();
+	for (const Object *m : team.all)
+		if (!m->isEffectivelyDead() && !m->isDestroyed())
+		{
+			middle.add(*m->getPosition());
+			++n;
+		}
+	middle.scale(1.0f / static_cast<Real>(n));
+	return TRUE;
+}
+
+/// 0x57EBE0
+Bool condDistanceOfTeams(const RA3ScriptCondition *c)
+{
+	Coord3D from, to;
+	return middleOfLiving(TeamMembers(paramStr(c, 0)), from) && middleOfLiving(TeamMembers(paramStr(c, 1)), to)
+		&& compareDistance(from, to, c);
+}
+
+Bool canUsePowerNow(const Object *obj, const RA3SpecialPowerTemplate *sp)
+{
+	const RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(obj, sp);
+	return power && power->isReady() && RA3SpecialPowerModule::ra3TargetValid(obj, sp, nullptr, nullptr, nullptr, TRUE);
+}
+
+/// 0x594BA0 (without its rest of 10 seconds after a look at one that has no such power: it answers the same)
+Bool condUnitPowerReady(const RA3ScriptCondition *c)
+{
+	const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(paramStr(c, 1).str());
+	const Object *u = unitOrRemains(paramStr(c, 0));
+	return sp && u && !u->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !u->isDisabled() && canUsePowerNow(u, sp);
+}
+
+/// 0x57E930, 0x4D8C80: one that can use the command's power, or take its upgrade, now; a command with neither is ready for no one
+Bool condTeamCommandReady(const RA3ScriptCondition *c)
+{
+	RA3UIData::Command command;
+	if (!RA3UIData::command(paramStr(c, 2).str(), command))
+		return FALSE;
+	const RA3SpecialPowerTemplate *sp = command.power.empty() ? nullptr : resolveSpecialPowerTemplate(command.power.c_str());
+	const RA3UpgradeTemplate *upgrade = command.upgrade.empty() ? nullptr : resolveUpgradeTemplate(command.upgrade.c_str());
+	for (const Object *m : TeamMembers(paramStr(c, 1)).all)
+		if (sp ? canUsePowerNow(m, sp) : upgrade && RA3ObjectExtension::affectedByUpgrade(m, upgrade) && !RA3ObjectExtension::hasUpgrade(m, upgrade))
+			return TRUE;
+	return FALSE;
+}
+
+/// 0x587750
+Bool condTeamOwnedByPlayer(const RA3ScriptCondition *c)
+{
+	const Team *team = teamOf(paramStr(c, 1));
+	const std::vector<Player *> players = playersOf(c, 0);
+	return team && std::find(players.begin(), players.end(), team->getControllingPlayer()) != players.end();
+}
+
+/// 0x587CB0, 0x83D2D0
+Bool condTeamExitedPartially(const RA3ScriptCondition *c)
+{
+	const PolygonTrigger *area = resolveTriggerArea(paramStr(c, 1));
+	if (area)
+		for (const Object *m : TeamMembers(paramStr(c, 0)).all)
+			if (countsInArea(m, paramInt(c, 2, 0)) && m->didExit(area))
+				return TRUE;
+	return FALSE;
+}
+
+/** 0x57EE50: it asks for the health in per cent, but counts every member in both numbers it divides, the dead too: 100 as long
+	* as there is one, 0 for none. The original's mistake, as it is */
+Bool condTeamHealth(const RA3ScriptCondition *c)
+{
+	const TeamMembers team(paramStr(c, 0));
+	if (!team.found)
+		return FALSE;
+	const Bool any = std::any_of(team.all.begin(), team.all.end(), [](const Object *m) {
+		return !m->isKindOf(KINDOF_INERT) && !objectMatchesKindOfName(m, "IGNORED_IN_GUI") && !objectMatchesKindOfName(m, "HORDE"); });
+	return compareInts(any ? 100 : 0, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
+}
+
 const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 {
 	static const std::unordered_map<std::string, CheckedCondition> s_conditions = {
@@ -948,6 +1094,8 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "PLAYER_DESTROYED_N_BUILDINGS_PLAYER", condNever },
 		{ "TEAM_ALL_HAS_OBJECT_STATUS", condTeamAllHaveStatus },
 		{ "UNIT_HAS_OBJECT_STATUS", condUnitHasStatus },
+		{ "UNIT_HAS_MODELCONDITION", condUnitHasModelCondition },
+		{ "NAMED_DESTROYED_BY_OBJECTTYPE", condDestroyedByType },
 		{ "TEAM_SOME_HAVE_OBJECT_STATUS", condTeamSomeHaveStatus },
 		{ "BUILDING_GARRISONNED_BY_OBJECT_TYPE", condGarrisonedByType },
 		{ "PLAYER_HAS_NUMBER_OBJECTS_WITH_MODELCONDITION", condNumWithModelCondition },
@@ -991,6 +1139,13 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "CAMERA_ROTATE_DISTANCE", [](const RA3ScriptCondition *c) { return cameraMoved(c, 1); } },
 		{ "CAMERA_ZOOM_DISTANCE", [](const RA3ScriptCondition *c) { return cameraMoved(c, 2); } },
 		{ "HAS_FINISHED_VIDEO", condFinishedVideo },
+		{ "DISTANCE_BETWEEN_OBJ", condDistanceOfUnits },
+		{ "DISTANCE_BETWEEN_TEAM", condDistanceOfTeams },
+		{ "UNIT_SPECIAL_POWER_READY", condUnitPowerReady },
+		{ "SKIRMISH_COMMAND_BUTTON_READY_PARTIAL", condTeamCommandReady },
+		{ "TEAM_OWNED_BY_PLAYER", condTeamOwnedByPlayer },
+		{ "TEAM_EXITED_AREA_PARTIALLY", condTeamExitedPartially },
+		{ "EVAL_TEAM_HEALTH", condTeamHealth },
 		{ "CAMERA_ENTERED_AREA", condCameraEnteredArea },
 	};
 	return s_conditions;
