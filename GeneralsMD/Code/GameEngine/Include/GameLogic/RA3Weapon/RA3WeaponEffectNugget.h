@@ -126,7 +126,7 @@ protected:
 	static void bindDeathType(const std::string &name, DeathType &dst);
 
 private:
-	Bool requiredUpgradeHeld(const Object *source) const;
+	Bool requiredUpgradeHeld(const Object *source) const;	///< and its RequiredObjectStatus (Kane's Wrath)
 	Bool forbiddenUpgradeHeld(const Object *source) const;
 	void resolveUpgrades() const;
 	void run(const RA3WeaponHitContext &hit) const;
@@ -137,6 +137,7 @@ private:
 	Bool m_alwaysLegal = FALSE;					///< LuaEventNugget
 	Bool m_requiresUpgrade = FALSE;				///< RequiredUpgrade given (also when the game has none of them)
 	std::vector<AsciiString> m_requiredUpgradeNames;
+	std::vector<AsciiString> m_requiredStatuses;		///< RequiredObjectStatus (Kane's Wrath)
 	std::vector<AsciiString> m_forbiddenUpgradeNames;
 	Bool m_forbiddenLeechHeld = FALSE;			///< forbidden by Crush Puppies, whose leech nugget runs instead: only when that one runs
 	mutable Bool m_upgradesResolved = FALSE;

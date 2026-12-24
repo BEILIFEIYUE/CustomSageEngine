@@ -36,7 +36,7 @@ struct ClassPair
 
 bool cc3Game()
 {
-	return Sage::currentGame() == Sage::Game::TiberiumWars && Sage::cc3Sage2();
+	return Sage::tiberiumSage2();
 }
 
 const ClassPair s_core[] =

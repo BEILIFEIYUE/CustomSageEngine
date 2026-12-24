@@ -513,6 +513,7 @@ struct BinaryRA3NuggetSpec
 	bool alwaysLegal = false;				///< LuaEventNugget
 	bool requiresUpgrade = false;			///< RequiredUpgrade given
 	std::vector<std::string> requiredUpgrades;	///< any of them (none known: never)
+	std::vector<std::string> requiredStatuses;	///< RequiredObjectStatus (Kane's Wrath): the shooter has them all
 	std::vector<std::string> forbiddenUpgrades;	///< none of them
 	bool forbiddenLeechHeld = false;		///< forbidden by the upgrade of a LeechPercentMaxHealthDamageNugget beside it
 	std::string filter;						///< SpecialObjectFilter

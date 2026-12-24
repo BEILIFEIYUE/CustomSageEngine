@@ -306,7 +306,7 @@ RuleSet ruleSetOf(const Object *)
 	case Sage::Game::TiberiumWars:
 		return Sage::cc3Sage2() ? RULESET_RA3 : RULESET_CC3;	// (SAGE 2.0's: SageGame.h)
 	case Sage::Game::KanesWrath:
-		return RULESET_CC3;
+		return Sage::kwSage2() ? RULESET_RA3 : RULESET_CC3;	// (SAGE 2.0's: SageGame.h)
 	case Sage::Game::TiberianTwilight:
 		return Sage::cc4Sage2() ? RULESET_RA3 : RULESET_CC4;	// (SAGE 2.0's: SageGame.h)
 	}

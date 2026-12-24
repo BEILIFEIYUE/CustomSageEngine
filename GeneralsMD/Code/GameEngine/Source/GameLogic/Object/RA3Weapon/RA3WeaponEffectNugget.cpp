@@ -24,6 +24,7 @@
 #include "Common/OpenCNCRules.h"
 #define DEFINE_DEATH_NAMES
 #include "GameLogic/Damage.h"
+#include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
 
 #include "Common/GlobalData.h"
@@ -186,6 +187,8 @@ RA3WeaponEffectNugget *RA3WeaponEffectNugget::create(const Sage::BinaryRA3Nugget
 	n->m_requiresUpgrade = spec.requiresUpgrade ? TRUE : FALSE;
 	for (const std::string &name : spec.requiredUpgrades)
 		n->m_requiredUpgradeNames.push_back(AsciiString(name.c_str()));
+	for (const std::string &name : spec.requiredStatuses)
+		n->m_requiredStatuses.push_back(AsciiString(name.c_str()));
 	for (const std::string &name : spec.forbiddenUpgrades)
 		n->m_forbiddenUpgradeNames.push_back(AsciiString(name.c_str()));
 	n->m_forbiddenLeechHeld = spec.forbiddenLeechHeld ? TRUE : FALSE;
@@ -271,6 +274,11 @@ static Bool holdsOne(const std::vector<const RA3UpgradeTemplate *> &upgrades, co
 
 Bool RA3WeaponEffectNugget::requiredUpgradeHeld(const Object *source) const
 {
+	// (Kane's Wrath 1.2: 637503, +116, 4B9B3C) the shooter, if there is one, has every status of RequiredObjectStatus
+	if (source != nullptr)
+		for (const AsciiString &status : m_requiredStatuses)
+			if (!RA3WeaponStatuses::isOn(source, status.str()))
+				return FALSE;
 	if (!m_requiresUpgrade)
 		return TRUE;
 	resolveUpgrades();

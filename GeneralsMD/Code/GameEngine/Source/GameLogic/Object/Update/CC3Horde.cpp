@@ -1503,7 +1503,7 @@ Bool CC3HordeTransportContain::isSquadMember(const Object *obj)
 static void markInside(Object *obj, Bool in)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_GAMEDATA_OLD");
-	if (obj != nullptr && Sage::currentGame() == Sage::Game::TiberiumWars && !(old != nullptr && old[0] == '1'))
+	if (obj != nullptr && (Sage::currentGame() == Sage::Game::TiberiumWars || (Sage::currentGame() == Sage::Game::KanesWrath && Sage::kwSage2())) && !(old != nullptr && old[0] == '1'))
 		RA3WeaponStatuses::setByEngine(obj, "INSIDE_GARRISON", in);
 }
 

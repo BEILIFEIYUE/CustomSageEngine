@@ -115,6 +115,14 @@ inline bool cc3Sage2()
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_SAGE2_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
+/// Kane's Wrath 1.2 is built from the same code: 15 frames a second (B72ADC, read at the 88 places paired with Command &
+/// Conquer 3's of B7E748, written nowhere), the same turning, height and arrival (5F569C, 472FBB, 60E544, 5F5971, 5ABF4A),
+/// and every module type of Command & Conquer 3's. GGC_KW_SAGE2_OLD=1: Zero Hour's rules and stores, as before
+inline bool kwSage2()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_KW_SAGE2_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
 /// Tiberian Twilight is a SAGE 2.0 game too: 15 frames a second (E31168, read by the static initializer CB1A80; Red Alert
 /// 3's CAF9D0, BB3090) and all of Red Alert 3's 350 module types among its 434 (registered by 846F80, Red Alert 3's
 /// 7E2000-7EC000). GGC_CC4_SAGE2_OLD=1: Zero Hour's rules and stores at 30 frames a second, as before
@@ -123,10 +131,19 @@ inline bool cc4Sage2()
 	const char *old = GGC_LOGIC_ENV("GGC_CC4_SAGE2_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
+/// Command & Conquer 3 or Kane's Wrath, by the SAGE 2.0 rules: the CC3* classes and Command & Conquer 3's own rules
+inline bool tiberiumSage2(Game g)
+{
+	return (g == Game::TiberiumWars && cc3Sage2()) || (g == Game::KanesWrath && kwSage2());
+}
+inline bool tiberiumSage2()
+{
+	return tiberiumSage2(currentGame());
+}
 /// whether the game's data goes to the SAGE 2.0 stores and modules
 inline bool sage2Game(Game g)
 {
-	return isRedAlert3Family(g) || (g == Game::TiberiumWars && cc3Sage2()) ||
+	return isRedAlert3Family(g) || tiberiumSage2(g) ||
 	       (g == Game::TiberianTwilight && cc4Sage2());
 }
 inline bool sage2Game()

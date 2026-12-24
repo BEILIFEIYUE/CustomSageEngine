@@ -107,7 +107,7 @@ void SageUnitAISettings::applyToEngine() const
 void SageUnitAISettings::setFromGameDataIni(const std::map<std::string, float> &values)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_GAMEDATA_OLD");
-	if (m_loaded || values.empty() || !TheWritableGlobalData || Sage::currentGame() != Sage::Game::TiberiumWars ||
+	if (m_loaded || values.empty() || !TheWritableGlobalData || (Sage::currentGame() != Sage::Game::TiberiumWars && !(Sage::currentGame() == Sage::Game::KanesWrath && Sage::kwSage2())) ||
 	    (old != nullptr && old[0] == '1'))
 		return;
 	m_fromGameDataIni = TRUE;

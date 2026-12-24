@@ -585,12 +585,12 @@ static bool monitorAbilityOn()
 static bool cc3TransportAIOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_TRANSPORTAI_OLD");
-	return currentGame() == Game::TiberiumWars && cc3Sage2() && !(old != nullptr && old[0] == '1');
+	return tiberiumSage2() && !(old != nullptr && old[0] == '1');
 }
 static bool cc3EdgePowersOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_OCLEDGE_OLD");
-	return cc3Sage2() && !(old != nullptr && old[0] == '1');
+	return (currentGame() == Game::KanesWrath ? kwSage2() : cc3Sage2()) && !(old != nullptr && old[0] == '1');
 }
 static bool cc3EdgePlace(const char *where)
 {
@@ -1981,6 +1981,13 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			BinaryRA3NuggetSpec nug;
 			nug.typeId = n.type();
 			nug.alwaysLegal = n.isType("LuaEventNugget");
+			if (currentGame() == Game::KanesWrath)
+			{
+				const std::vector<uint32_t> need = n.getFlags("RequiredObjectStatus", ObjectStatusWords);
+				for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+					if (flagSet(need, e->value))
+						nug.requiredStatuses.push_back(e->name);
+			}
 			if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
 			{
 				nug.requiresUpgrade = true;
