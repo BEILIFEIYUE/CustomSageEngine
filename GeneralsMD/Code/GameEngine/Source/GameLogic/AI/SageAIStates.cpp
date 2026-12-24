@@ -20,6 +20,7 @@
 // Desc: the later SAGE games' (Command & Conquer 3, Red Alert 3) versions of Generals' AI states; ZH's are in AIStates.cpp
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/SageGame.h"
 #include "Common/LogicSwitch.h"
 #include "Common/ActionManager.h"
 #include "Common/AudioHandleSpecialValues.h"
@@ -849,7 +850,11 @@ StateReturnType AIInternalMoveToState::updateSage()
 		// dead 10 short (test9.1's Guardian home 10.7 from its guard point). GGC_RA3_ARRIVE18_OLD=1: round 14's reading
 		const Bool arrive18Old = GGC_LOGIC_ENV("GGC_RA3_ARRIVE18_OLD") && GGC_LOGIC_ENV("GGC_RA3_ARRIVE18_OLD")[0] == '1';
 		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
-		if (!arrive18Old && ra3Ai != nullptr && RA3Mover::handles(obj, ra3Ai->getRA3CurLocomotor()))
+		// Command & Conquer 3's (1.9: 582FC3, and 58EDAD, the way on 0 as a move begins) is the same, whatever moves it.
+		// GGC_CC3_ARRIVE_OLD=1: round 14's reading for what RA3Mover does not move, as before
+		const Bool cc3ArriveOld = GGC_LOGIC_ENV("GGC_CC3_ARRIVE_OLD") && GGC_LOGIC_ENV("GGC_CC3_ARRIVE_OLD")[0] == '1';
+		const Bool cc3 = Sage::currentGame() == Sage::Game::TiberiumWars && Sage::cc3Sage2() && !cc3ArriveOld;
+		if (!arrive18Old && ra3Ai != nullptr && (cc3 || RA3Mover::handles(obj, ra3Ai->getRA3CurLocomotor())))
 			ra3There = ai->getPathExtraDistance() > v && onPathDistToGoal < 2.0f * v;
 		else
 			ra3There = v > 0.0f && ai->getDesiredSpeed() > v && onPathDistToGoal < 2.0f * v;

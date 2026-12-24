@@ -36,6 +36,20 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24 CC3 飞行高度和移动到达
+
+**现象**：布雷机（Lift 20%）贴着地面飞；轰炸机停下时在 36 到 310 之间上下晃；没用红警 3 新移动器的单位离目标还差两帧路程就停（布雷机差 39，轰炸机差 24）。
+
+**原版**（CC3 1.9，E1 + E2）：
+- 高度：0x6390DA 的 2、3、4 号（SURFACE_RELATIVE_HEIGHT_ALLOW_ZERO_HEIGHT、SURFACE_RELATIVE_HEIGHT、ABSOLUTE_HEIGHT）走 0x639550：想要的高度减现在的高度，乘 PreferredHeightDamping，再由 0x5CAAEA 定这一帧走多少：有 TakeOffAndLandingSpeed 且剩下的超过 TakeOffAndLandingSlowDownDelta 就走一个速度，否则走剩下的 ÷ TakeOffAndLandingSlowDownTime 的帧数（至少 1）。直接加到 z 上，Lift 不参与。上升超过 0.5 加 CLIMBING，下降超过 0.5 加 RAPPELLING。
+- 到达：0x582FC3：剩下的路 < CloseEnoughDist；或者终点之后还要走的距离（AI+376）比现在的速度大、且剩下不到两帧。普通移动开始时 AI+376 清 0（0x58EDAD）。
+
+**修改**：`RA3Locomotor::cc3KeepHeight`；`AIInternalMoveToState::updateSage` 对 CC3 一律用上面的判定。开关 `GGC_CC3_FLY_Z_OLD`、`GGC_CC3_ARRIVE_OLD`。存档格式不变。
+
+**没做**：死了以后按 GameData 的重力落下（仍是以前的做法）。
+
+**测试**：将军 5 个回放 0 差；红警 3 典型 12 个 0 差；新场景 `cc3_flight` 两档都过；CC3 有 9 个场景 CRC 变了（都有飞行单位或没用新移动器的单位），没有新的不过项，`cc3_squadglide` 的老不过项从 8 个降到 6 个；开关全设 1 和以前相同。
+
 ## 2026-12-24：CC3 分支合并对话 B 的红警 3 地图脚本第七到二十组和存读档修复
 
 - **范围**：`skirmishai-split`（35af44486，12 个提交）合进 `cc3数据导入`。只有本日志有冲突，两边的条目都保留。9 个文件两边都改过，逐个看过：没有互相影响。命名内存池仍是 1019 个；两边的开关没有重名。

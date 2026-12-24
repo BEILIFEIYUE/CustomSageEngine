@@ -254,6 +254,8 @@ protected:
 private:
 	Bool handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
 	Bool handleRA3TakeOffAndLanding( Object *obj, PhysicsBehavior *physics );
+	Bool cc3KeepsHeight( const Object *obj ) const;
+	void cc3KeepHeight( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
 	void ra3WaterCrossing( const Object *obj );
 	Bool ra3SeaStep( Object *obj, Coord3D &pos, Real target );
 	Real ra3SeaStepOf( Real d ) const;
