@@ -51,6 +51,7 @@
 #include "GameLogic/RA3PlayerTech.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Scripts.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -543,6 +544,11 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 
 	// If we're currently playing some audio, we're done.
 	if (m_evaSpeech.isCurrentlyPlaying()) {
+		return;
+	}
+
+	// OpenCNC (Red Alert 3): nor while a line of the map scripts' is
+	if (TheGlobalData->m_ra3Only && RA3Scripts::speaking()) {
 		return;
 	}
 

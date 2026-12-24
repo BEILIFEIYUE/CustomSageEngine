@@ -329,6 +329,18 @@ struct MapScriptState
 
 	std::map<std::string, bool> flags;
 	std::map<std::string, ScriptCounter> counters;		// counterKey -> counters and countdown timers
+	struct Speech		///< a line or a film the scripts want, in EVA's queue (Eva +140, 0x53C500)
+	{
+		AsciiString name;
+		AsciiString subtitle;
+		Real subtitleSeconds = 0.0f;
+		Bool movie = FALSE;
+	};
+	std::vector<Speech> speeches;			///< waiting, the first comes next
+	Speech speech;							///< the one that runs now (no name: none)
+	UnsignedInt speechStart = 0;
+	UnsignedInt speechHandle = 0;			///< its sound (not saved)
+	Bool speechHeard = FALSE;				///< its sound was playing once (not saved)
 	std::map<std::string, UnsignedInt> audioEndFrames;	// normalized audio event -> completion frame
 	std::map<std::string, ObjectID> unitRefs;			// normalized ref name -> ObjectID
 	std::map<std::string, std::set<std::string> > objectLists; // normalized _OBJECT LIST_* -> normalized template names
@@ -462,6 +474,11 @@ void clearRuntimeState(MapScriptState &st)
 	st.flags.clear();
 	st.counters.clear();
 	st.audioEndFrames.clear();
+	st.speeches.clear();
+	st.speech = MapScriptState::Speech();
+	st.speechStart = 0;
+	st.speechHandle = 0;
+	st.speechHeard = FALSE;
 	st.unitRefs.clear();
 	st.objectLists.clear();
 	st.unitWasInsideArea.clear();
@@ -9853,6 +9870,7 @@ void update()
 	updateScriptFlashes();
 	updateCameraDistances();
 	updateCameraAreas();
+	updateSpeeches();
 	updateTrackedPathsAndAreas();
 	countTimersDown();
 	if (!sequenceOn())
@@ -10226,6 +10244,11 @@ Bool revealsToAll(const Object *obj)
 {
 	static const Int s_status = RA3WeaponStatuses::statusIndex("SHROUD_REVEAL_TO_ALL");
 	return opsOn() && RA3WeaponStatuses::isOn(obj, s_status);
+}
+
+Bool speaking()
+{
+	return state().speech.name.isNotEmpty();
 }
 
 Bool computerPowersPaused()
@@ -10611,6 +10634,7 @@ public:
 			v = text.str();
 	}
 	void item(PowerUse &v) { item(v.power); item(v.source); item(v.hasTarget); item(v.target); }
+	void item(MapScriptState::Speech &v) { item(v.name); item(v.subtitle); item(v.subtitleSeconds); item(v.movie); }
 	void item(ScriptCounter &v) { item(v.value); item(v.running); item(v.seconds); item(v.duration); }
 	void item(NamedShroudReveal &v) { item(v.x); item(v.y); item(v.radius); m_xfer->xferPlayerMask(&v.playerMask); }
 	void item(KillRecordRule &v)
@@ -10721,7 +10745,7 @@ protected:
 	virtual void loadPostProcess() override {}
 	virtual void xfer(Xfer *xfer) override
 	{
-		const XferVersion currentVersion = 2;
+		const XferVersion currentVersion = 3;
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
@@ -10778,6 +10802,12 @@ protected:
 			x.item(st.autoAcquireUnits);
 			x.item(st.autoAcquirePlayers);
 			x.item(st.computerPowersPaused);
+		}
+		if (version >= 3)
+		{
+			x.item(st.speeches);
+			x.item(st.speech);
+			x.item(st.speechStart);
 		}
 		x.item(st.playerBasePower);
 		x.item(st.playerMoneyCap);

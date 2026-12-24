@@ -226,6 +226,8 @@ class Eva : public SubsystemInterface
 
 		void setShouldPlay(EvaMessage messageToPlay);
 
+		Bool isEvaEnabled() const { return m_enabled; }
+		Bool isSpeaking() const { return m_evaSpeech.isCurrentlyPlaying(); }
 		void setEvaEnabled(Bool enabled);
 
 		/// OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement (EvaEvent) defined from its data; nullptr when there

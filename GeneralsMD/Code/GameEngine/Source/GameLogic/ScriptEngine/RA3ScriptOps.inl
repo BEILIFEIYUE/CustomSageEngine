@@ -1383,6 +1383,101 @@ void linkHotSpot(const RA3ScriptAction *a, Bool waypoint)
 		RA3Tutorial::setHotSpotLink(actStr(a, 0).str(), link, actBool(a, 2, TRUE) != FALSE);
 }
 
+// ---- what is said and shown, one after the other
+
+/// 0x53C500, 0x536060: at the end of EVA's queue, which is switched on for it; a sound that does not exist is not queued
+void queueSpeech(const AsciiString &name, Bool movie, const AsciiString &subtitle = AsciiString::TheEmptyString, Real subtitleSeconds = 0.0f)
+{
+	if (name.isEmpty() || (!movie && TheAudio && !TheAudio->findAudioEventInfo(name)))
+		return;
+	if (TheEva && !TheEva->isEvaEnabled())
+		TheEva->setEvaEnabled(TRUE);
+	MapScriptState &st = state();
+	MapScriptState::Speech speech;
+	speech.name = name;
+	speech.subtitle = subtitle;
+	speech.subtitleSeconds = subtitleSeconds;
+	speech.movie = movie;
+	st.speeches.push_back(speech);
+	if (!movie)
+		st.audioEndFrames[toLowerStr(name.str())] = 0xFFFFFFFFu;	// (0x5958E0: not finished from now on)
+}
+
+/// whether the line or the film that is on goes on. Without a sound to hear (no graphics, no device) for its length
+Bool speechGoesOn()
+{
+	MapScriptState &st = state();
+	if (st.speech.movie)
+		return RA3Tutorial::state().radarMoviePlaying;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (st.speechHandle != 0 && TheAudio && TheAudio->isCurrentlyPlaying(st.speechHandle))
+	{
+		st.speechHeard = TRUE;
+		return TRUE;
+	}
+	return !st.speechHeard && now < st.audioEndFrames[toLowerStr(st.speech.name.str())];
+}
+
+/// 0x539760, once a frame: the next one when EVA is on and nobody speaks
+void updateSpeeches()
+{
+	MapScriptState &st = state();
+	if (st.speech.name.isNotEmpty())
+	{
+		if (speechGoesOn())
+			return;
+		if (!st.speech.movie)
+			st.audioEndFrames[toLowerStr(st.speech.name.str())] = TheGameLogic->getFrame();
+		st.speech = MapScriptState::Speech();
+	}
+	if (st.speeches.empty() || (TheEva && (!TheEva->isEvaEnabled() || TheEva->isSpeaking())))
+		return;
+	st.speech = st.speeches.front();
+	st.speeches.erase(st.speeches.begin());
+	st.speechStart = TheGameLogic->getFrame();
+	st.speechHandle = 0;
+	st.speechHeard = FALSE;
+	const AsciiString name = st.speech.name;
+	trace(st.speech.movie ? "movie" : "speech", "", name);
+	if (st.speech.movie)
+	{
+		RA3Tutorial::playRadarMovie(name.str());
+		return;
+	}
+	notifyAudioPlayed(name);
+	RA3AudioSettings4::notifyEvaEventPlayed(name.str(), nullptr);
+	if (st.speech.subtitle.isNotEmpty())
+	{
+		// (SettingsCommon.xml, UISubtitleDisplay: HoldTime 20 s)
+		const Real seconds = st.speech.subtitleSeconds > 0.0f ? st.speech.subtitleSeconds : 20.0f;
+		RA3Tutorial::showSubtitle(st.speech.subtitle.str(), static_cast<UnsignedInt>(std::ceil(seconds * LOGICFRAMES_PER_SECOND)));
+	}
+	if (TheAudio)
+	{
+		AudioEventRTS sound(name);
+		sound.setIsLogicalAudio(TRUE);
+		if (ThePlayerList && ThePlayerList->getLocalPlayer())
+			sound.setPlayerIndex(ThePlayerList->getLocalPlayer()->getPlayerIndex());
+		st.speechHandle = TheAudio->addAudioEvent(&sound);
+	}
+}
+
+void opSpeech(const RA3ScriptAction *a)
+{
+	queueSpeech(actStr(a, 0), FALSE);
+}
+
+void opSpeechWithSubtitle(const RA3ScriptAction *a)
+{
+	queueSpeech(actStr(a, 0), FALSE, actStr(a, 1), actReal(a, 2, 0.0f));
+}
+
+/// 0x59A7D0, 0x5563F0
+void opMovie(const RA3ScriptAction *a)
+{
+	queueSpeech(actStr(a, 0), TRUE);
+}
+
 typedef void (*CheckedAction)(const RA3ScriptAction *a);
 
 const std::unordered_map<std::string, CheckedAction> &checkedActions()
@@ -1472,6 +1567,12 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "UNIT_ALLOW_AI_AUTOACQUIRE", opUnitAllowAutoAcquire },
 		{ "TEAM_ALLOW_AI_AUTOACQUIRE", opTeamAllowAutoAcquire },
 		{ "PLAYER_ALLOW_AI_AUTOACQUIRE", opPlayerAllowAutoAcquire },
+		{ "PLAY_SOUND_AS_IF_IT_WAS_AN_EVA_EVENT", opSpeech },
+		{ "PLAY_SOUND_AS_IF_IT_WAS_AN_EVA_EVENT_WITH_SUBTITLE", opSpeechWithSubtitle },
+		{ "PLAY_SOUND_AS_AI_COCOMMANDER_DIALOG", opSpeech },
+		{ "PLAY_SOUND_AS_AI_COCOMMANDER_DIALOG_WITH_SUBTITLE", opSpeechWithSubtitle },
+		{ "MOVIE_PLAY_RADAR", opMovie },
+		{ "MOVIE_PLAY_FULLSCREEN", opMovie },
 		{ "MOVE_CAMERA_TO", opMoveCamera },
 		{ "PLAYER_CAMERA_MOVE_TO", opPlayerMoveCamera },
 		{ "SETUP_CAMERA", opSetupCamera },

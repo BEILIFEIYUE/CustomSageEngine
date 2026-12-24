@@ -139,6 +139,8 @@ Bool revealsToAll(const Object *obj);
 Bool killedForGood();
 /// DISABLE_INPUT (0x584540, 0x8C34E0): the computers use no player powers while a scene runs
 Bool computerPowersPaused();
+/// a line or a film of the scripts' is on: EVA waits for its end (0x539760)
+Bool speaking();
 
 /// gives an object a name, and with it the player colour the scripts gave the one that had it
 void transferObjectName(const AsciiString &name, Object *to);

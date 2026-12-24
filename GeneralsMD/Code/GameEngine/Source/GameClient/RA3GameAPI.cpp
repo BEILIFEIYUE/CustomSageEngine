@@ -1737,6 +1737,11 @@ int gLaunch(lua_State *L)
 		lua_setfield(L, -2, "startPending");
 		lua_pushboolean(L, getenv("GGC_RA3_UI_MODE_LOG") != nullptr);
 		lua_setfield(L, -2, "modeLog");
+		// (tests/campaign/one.lua) which campaign mission to test, and for how many frames
+		if (const char *mission = getenv("CAMPAIGN_MISSION"))
+			setInteger(L, "testMission", atoi(mission));
+		if (const char *frames = getenv("CAMPAIGN_FRAMES"))
+			setInteger(L, "testFrames", atoi(frames));
 	}
 	return 1;
 }
