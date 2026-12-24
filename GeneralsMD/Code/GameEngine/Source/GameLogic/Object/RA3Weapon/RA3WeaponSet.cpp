@@ -632,7 +632,7 @@ void RA3WeaponSet::evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet 
 			const RA3GameObjectTemplate::WeaponSlotEntry &entry = spec.entries[e];
 			if (entry.upgradeName.isNotEmpty())
 			{
-				if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+				if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::sage2Game())
 				{
 					const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(entry.upgradeName) : nullptr;
 					if (ut == nullptr || (!RA3ObjectExtension::hasUpgrade(obj, ut) && !(controller && RA3Player::of(controller)->hasRA3UpgradeComplete(ut))))

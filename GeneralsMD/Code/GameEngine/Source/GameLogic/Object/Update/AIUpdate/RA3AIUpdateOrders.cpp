@@ -98,6 +98,7 @@
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include <map>
 #include <cstring>	// (S-C1) strcmp
 
@@ -1366,4 +1367,28 @@ Bool RA3AIUpdateInterface::firesOtherSlots()
 Bool RA3AIUpdateInterface::evacuationStopsAttack() const
 {
 	return !(GGC_LOGIC_ENV("GGC_RA3_EVACFIRE") && GGC_LOGIC_ENV("GGC_RA3_EVACFIRE")[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (Command & Conquer 3, 5F2C13) a squad: it goes in itself, its members on their way after it
+void RA3AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSource )
+{
+	Object *me = getObject();
+	CC3HordeContain *horde = CC3HordeContain::of( me );
+	if (horde == nullptr || !me->isMobile() || !CC3HordeContain::enterOn() || !CC3HordeContain::takesSquads( obj )
+		|| !TheActionManager->canEnterObject( me, obj, cmdSource, DONT_CHECK_CAPACITY ))
+	{
+		AIUpdateInterface::privateEnter( obj, cmdSource );
+		return;
+	}
+	if (!horde->mayEnter( obj ))
+		return;
+	getStateMachine()->clear();
+	getStateMachine()->setState( AI_IDLE );
+	setLastCommandSource( cmdSource );
+	horde->enter( obj, cmdSource );
+	// (52's success: 79, inside)
+	SageMachine *sage = dynamic_cast<SageMachine *>( getStateMachine() );
+	if (me->getContainedBy() != nullptr && sage != nullptr && sage->isNative( RA3States::GARRISONED ))
+		sage->enterGameState( RA3States::GARRISONED );
 }

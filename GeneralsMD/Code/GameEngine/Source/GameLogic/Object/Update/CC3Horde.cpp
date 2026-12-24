@@ -22,8 +22,10 @@
 
 
 #include "Common/INI.h"
+#include "Common/ActionManager.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "GameLogic/LogicRandomValue.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
@@ -38,6 +40,9 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3DispatchSpecialPower.h"
+#include "Common/LogicSwitch.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
@@ -68,6 +73,32 @@ const Real SPARE_RADIUS = 15.0f;
 const Real PLACE_TOLERANCE = 6.0f;
 const Real FACING_TOLERANCE = 0.45f;		// (radians, about 25 degrees)
 const Real GOAL_TOLERANCE = 5.0f;
+// (63EC5F) at its place within this; its last step at most this part of its speed; it turns first when it is off by more (10 degrees)
+const Real STANDS = 0.5f;
+const Real STEP_OF_SPEED = 0.2f;
+const Real TURNS_FIRST = 0.17453294f;
+// (565398, 56539E: MaxNumMembersToForceToImmediatelyEnter, WaitToForceMemberToEnterDelay; Command & Conquer 3's data sets
+// neither) so many members a frame are put into the container from where they are, this long after the last one got in
+const Int FORCED_IN_AT_ONCE = 1;
+const UnsignedInt FORCED_IN_AFTER = 5;
+// (62D25D: A34448) out of a container, the squad goes to where it can stand when that is farther than this, but not too far
+const Real STANDS_FARTHER = 10.0f;
+const Real STANDS_AT_MOST = 150.0f;
+
+/// the squad drives its members itself. GGC_CC3_HORDE_FORM_OLD=1: a move order to each
+Bool hordeFormOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_FORM_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// whether one may be given that target (599A03: PartitionFilterPossibleToAttack's 3 or 2; asked anew every time, the
+/// original's answer stands for 12 frames)
+Bool canAttack(const Object *attacker, const Object *target, CommandSourceType source)
+{
+	const CanAttackResult r = TheActionManager->getCanAttackObject(attacker, target, source, ATTACK_NEW_TARGET);
+	return r == ATTACKRESULT_POSSIBLE || r == ATTACKRESULT_POSSIBLE_AFTER_MOVING;
+}
 
 /// a place (x forward, y to the left) around a middle, turned to a heading
 Coord3D placeAt(const Coord3D &middle, const Coord2D &place, Real heading)
@@ -117,6 +148,63 @@ Bool insideOf(const Object *container, const Object *obj)
 	return contain != nullptr && CC3TunnelContain::of(container) != nullptr && contain->isContained(obj);
 }
 
+/// a point in an object's own frame, in the world (5C1EE6)
+Coord3D pointOf(const Object *obj, const Coord3D &offset)
+{
+	const Real c = Cos(obj->getOrientation()), s = Sin(obj->getOrientation());
+	Coord3D at = *obj->getPosition();
+	at.x += offset.x * c - offset.y * s;
+	at.y += offset.x * s + offset.y * c;
+	at.z += offset.z;
+	return at;
+}
+
+/// (62E46A) one out of a building: at its entry, turned as it is; a unit or a squad walks to its way out, a squad's member
+/// gets no order (its squad drives it: 6054EE). Not here: the object it was told to go to while inside (its AI's +1024)
+void outOfBuilding(OpenContain *contain, Object *me, Object *obj, const Coord3D &entry, const Coord3D &exit)
+{
+	const Bool member = CC3HordeTransportContain::isSquadMember(obj);
+	contain->removeFromContain(obj, FALSE);
+	Coord3D start = pointOf(me, entry);
+	AIUpdateInterface *ai = obj->getAI();
+	if (ai != nullptr && ai->hasCurLocomotor())
+	{
+		const LocomotorSurfaceTypeMask surfaces = ai->getCurLocomotorLegalSurfaces();
+		const Real c = Cos(me->getOrientation()), s = Sin(me->getOrientation());
+		const Real radius = me->getGeometryInfo().getBoundingCircleRadius();
+		if (!TheAI->pathfinder()->validMovementTerrain(LAYER_GROUND, surfaces, &start))
+		{
+			start.x -= c * radius;
+			start.y -= s * radius;
+			if (!TheAI->pathfinder()->validMovementTerrain(LAYER_GROUND, surfaces, &start))
+			{
+				start.x += 2 * c * radius;
+				start.y += 2 * s * radius;
+				if (!TheAI->pathfinder()->validMovementTerrain(LAYER_GROUND, surfaces, &start))
+					start = *me->getPosition();
+			}
+		}
+	}
+	start.z = TheTerrainLogic->getGroundHeight(start.x, start.y);
+	obj->setPosition(&start);
+	obj->setOrientation(me->getOrientation());
+	TheAI->pathfinder()->addObjectToPathfindMap(obj);
+	if (ai == nullptr || member)
+		return;
+	Coord3D end;
+	if (const Coord3D *rally = contain->getRallyPoint())
+		end = *rally;
+	else
+	{
+		end = pointOf(me, exit);
+		TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getPathfindLocoProps(), &end);
+	}
+	std::vector<Coord3D> path;
+	path.push_back(end);
+	ai->aiFollowPath(&path, me, CMD_FROM_AI);
+	TheAI->pathfinder()->updateGoal(obj, &end, TheTerrainLogic->getLayerForDestination(&end));
+}
+
 /// (1.3.8, 1.3.9) everyone out of a container that takes squads (as OpenContain's, the members left out: they go with
 /// their squads; who first: a squad that goes out at once takes its members out of the list)
 void orderOutWithoutMembers(Object *container, const ContainedItemsList &list, CommandSourceType commandSource, Bool instantly)
@@ -130,7 +218,8 @@ void orderOutWithoutMembers(Object *container, const ContainedItemsList &list, C
 		Object *rider = TheGameLogic->findObjectByID(id);
 		if (rider == nullptr || !insideOf(container, rider) || rider->getAI() == nullptr)
 			continue;
-		if (instantly)
+		// (75 is 53's class: a squad goes out as its door lets its members)
+		if (instantly && !(CC3HordeContain::enterOn() && CC3HordeContain::of(rider) != nullptr))
 			RA3Orders::aiExitInstantly(rider->getAI(), RA3Orders::ORIGIN_SQUAD, container, commandSource );
 		else
 			RA3Orders::aiExit(rider->getAI(), RA3Orders::ORIGIN_SQUAD, container, commandSource );
@@ -151,6 +240,7 @@ void CC3HordeContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Member", CC3HordeContainModuleData::parseMember, nullptr, offsetof(CC3HordeContainModuleData, m_members) },
 		{ "Rank", CC3HordeContainModuleData::parseRank, nullptr, offsetof(CC3HordeContainModuleData, m_ranks) },
 		{ "ReleaseRanks", CC3HordeContainModuleData::parseInts, nullptr, offsetof(CC3HordeContainModuleData, m_releaseRanks) },
+		{ "MeleeAttackLeashDistance", INI::parseReal, nullptr, offsetof(CC3HordeContainModuleData, m_leashDistance) },
 		{ "SlowHordeMovement", INI::parseBool, nullptr, offsetof(CC3HordeContainModuleData, m_slowHordeMovement) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -194,7 +284,7 @@ void CC3HordeContainModuleData::parseInts(INI *ini, void * /*instance*/, void *s
 
 //-------------------------------------------------------------------------------------------------
 CC3HordeContain::CC3HordeContain( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
-	m_made(FALSE), m_goalSent(FALSE), m_outUntil(0)
+	m_made(FALSE), m_goalSent(FALSE), m_lastIn(0), m_outUntil(0)
 {
 	m_goal.zero();
 	// (1.3.3) nobody sees it and it cannot be hurt: the AI takes its members for targets, not it
@@ -304,6 +394,274 @@ void CC3HordeContain::makeMembers()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Places are taken from the front: the first gap, by the nearest of the first rank behind it that has one */
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::fillGap()
+{
+	auto indexOf = [this]( const Slot &slot ) -> Int
+	{
+		Int n = 0;
+		for (const CC3HordeContainModuleData::Rank &r : getCC3HordeContainModuleData()->m_ranks)
+			for (const Coord2D &p : r.places)
+			{
+				if (r.id == slot.rank && p.x == slot.place.x && p.y == slot.place.y)
+					return n;
+				++n;
+			}
+		return n;
+	};
+	size_t first = m_gaps.size();
+	for (size_t i = 0; i < m_gaps.size(); ++i)
+		if (first == m_gaps.size() || indexOf(m_gaps[i]) < indexOf(m_gaps[first]))
+			first = i;
+	if (first == m_gaps.size())
+		return FALSE;
+	const Slot gap = m_gaps[first];
+	const Int at = indexOf(gap);
+	Slot *best = nullptr;
+	Int rank = 99;
+	Real nearest = 99999.0f;
+	for (Slot &slot : m_members)
+	{
+		if (indexOf(slot) <= at || slot.rank > rank || slot.rank <= gap.rank)
+			continue;
+		const Real dx = gap.place.x - slot.place.x, dy = gap.place.y - slot.place.y;
+		if (dx * dx + dy * dy < nearest)
+		{
+			nearest = dx * dx + dy * dy;
+			rank = slot.rank;
+			best = &slot;
+		}
+	}
+	if (best == nullptr)
+		return FALSE;
+	m_gaps[first].rank = best->rank;
+	m_gaps[first].place = best->place;
+	best->rank = gap.rank;
+	best->place = gap.place;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::driveMember( Object *member, const Coord3D &place, Real angle )
+{
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(member->getAI());
+	AIUpdateInterface *squadAI = getObject()->getAI();
+	if (ai == nullptr || squadAI == nullptr || !ai->hasCurLocomotor())
+		return;
+	const Bool squadMoves = squadAI->isMoving();
+	const Coord3D pos = *member->getPosition();
+	const Real dist = distance2D(place, pos);
+	const BodyDamageType condition = member->getBodyModule()->getDamageState();
+	const Real off = angleBetween(angle, member->getOrientation());
+	if (dist <= STANDS)
+	{
+		// there: round to its angle, as fast as it turns
+		const Real turn = ai->getRA3CurLocomotor()->getMaxTurnRate(condition);
+		ai->setLocomotorGoalNone();
+		if (off != 0.0f)
+			member->setOrientation(normalizeAngle(member->getOrientation() + std::max(-turn, std::min(turn, off))));
+		return;
+	}
+	const Real step = std::min(ai->getRA3CurLocomotor()->getMaxAcceleration(condition), ai->getRA3CurLocomotor()->getMaxSpeedForCondition(condition) * STEP_OF_SPEED);
+	if (step > dist)
+	{
+		if (fabs(off) > TURNS_FIRST)
+		{
+			ai->setLocomotorGoalOrientation(angle);
+			ai->wakeAIUpNow();
+		}
+		else
+		{
+			ai->setLocomotorGoalNone();
+			if (!squadMoves)
+			{
+				Coord3D to = place;
+				to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
+				member->setPosition(&to);
+			}
+		}
+		return;
+	}
+	// (it goes on as far as its squad does; not here: what the original takes off that, its locomotor's +64)
+	ai->setExplicitGoalDistance(dist + ( squadMoves ? squadAI->getLocomotorDistanceToGoal() : 0.0f ));
+	ai->setLocomotorGoalPositionExplicit(place);
+	// (its AI sleeps while it is idle: not an order, so nothing else wakes it)
+	ai->wakeAIUpNow();
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::placeMembers()
+{
+	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
+	Object *squad = getObject();
+	AIUpdateInterface *ai = squad->getAI();
+	if (ai == nullptr)
+		return;
+	const Bool squadMoves = ai->isMoving();
+	const Real heading = squad->getOrientation();
+	const Real c = Cos(heading), s = Sin(heading);
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		AIUpdateInterface *mai = member ? member->getAI() : nullptr;
+		if (mai == nullptr || member->isEffectivelyDead() || member->isDisabledByType(DISABLED_HELD))
+			continue;
+		const Coord3D place = placeAt(*squad->getPosition(), slot.place, heading);
+		const Coord3D pos = *member->getPosition();
+		// on the move no one stays behind to fight: too far from the squad and from its place, it gives up what it does
+		const Bool busy = attackOn();	// (496, 45: busy, looking for no targets of its own)
+		if (squadMoves && ( busy ? !mai->isBusy() : !mai->isIdle() ))
+		{
+			const Real apart = std::max(0.0f, distance2D(pos, *squad->getPosition()) - member->getGeometryInfo().getBoundingCircleRadius() -
+				squad->getGeometryInfo().getBoundingCircleRadius());
+			if (std::min(apart, distance2D(pos, place)) > d->m_leashDistance)
+			{
+				if (busy)
+					RA3Orders::aiBusy(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+				else
+					RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+			}
+		}
+		if (mai->isAttacking())
+			continue;
+		// (63EC5F) in formation it is the squad that looks for targets
+		if (busy && !mai->isBusy() && ( squadMoves || mai->isIdle() ))
+			RA3Orders::aiBusy(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+		// one ahead of its place waits for the squad
+		if (squadMoves && d->m_slowHordeMovement && ( place.x - pos.x ) * c + ( place.y - pos.y ) * s < 0.0f)
+		{
+			mai->setLocomotorGoalNone();
+			continue;
+		}
+		driveMember(member, place, heading);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::attackOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_ATTACK_OLD");
+	return hordeFormOn() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::onOrder( AICommandType command, const Object *target )
+{
+	// (10, 48; not one in a container: 61BD26)
+	if (!attackOn() || command == AICMD_FOLLOW_EXITPRODUCTION_PATH || command == AICMD_MOVE_AWAY_FROM_UNIT ||
+	    getObject()->getContainedBy() != nullptr)
+		return;
+	if (command != AICMD_ATTACK_OBJECT && command != AICMD_FORCE_ATTACK_OBJECT)
+		target = nullptr;
+	const Object *targetSquad = CC3HordeMemberUpdate::squadOf(target);
+	for (const Slot &slot : m_members)
+	{
+		Object *member = slot.away ? nullptr : TheGameLogic->findObjectByID(slot.id);
+		AIUpdateInterface *mai = member && !member->isEffectivelyDead() && !member->isDisabledByType(DISABLED_HELD) ? member->getAI() : nullptr;
+		if (mai == nullptr || mai->isBusy())
+			continue;
+		// (608E49) at it already, or at one of the same squad
+		const Object *mine = mai->isAttacking() ? mai->getCurrentVictim() : nullptr;
+		const Object *mineSquad = CC3HordeMemberUpdate::squadOf(mine);
+		if (target != nullptr && mine != nullptr && ( mine == target || mineSquad == target || ( mineSquad != nullptr && mineSquad == targetSquad ) ))
+			continue;
+		RA3Orders::aiBusy(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *CC3HordeContain::pickFor( const Object *attacker, CommandSourceType source ) const
+{
+	std::vector<Object *> left;
+	for (const Slot &slot : m_members)
+		if (Object *member = TheGameLogic->findObjectByID(slot.id))
+			if (!member->isEffectivelyDead())
+				left.push_back(member);
+	while (!left.empty())
+	{
+		const Int i = GameLogicRandomValue(0, (Int)left.size() - 1);
+		if (canAttack(attacker, left[i], source))
+			return left[i];
+		left[i] = left.back();
+		left.pop_back();
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *CC3HordeContain::getSpeaker() const
+{
+	// (its members outside are a map by object id, the first one speaks; the melee's longest reach is dead code: +360)
+	Object *first = nullptr;
+	for (const Slot &slot : m_members)
+		if (Object *member = TheGameLogic->findObjectByID(slot.id))
+			if (!member->isEffectivelyDead() && (first == nullptr || member->getID() < first->getID()))
+				first = member;
+	return first;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::aimsAt( const Object *victim ) const
+{
+	const Object *squad = getObject();
+	const Weapon *weapon = squad->getCurrentWeapon();
+	// (its approach, 201, over: not its isMoving, which stays on while it hits back at someone)
+	if (weapon == nullptr || !weapon->isWithinAttackRange(squad, victim))
+		return FALSE;
+	const Real aim = std::max(0.035f, weapon->getAimDelta());
+	const Coord3D *from = squad->getPosition(), *to = victim->getPosition();
+	return fabs(angleBetween(DETMATH_atan2f(to->y - from->y, to->x - from->x), squad->getOrientation())) <= aim;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::attackWith( Object *victim )
+{
+	const CommandSourceType source = getObject()->getAI()->getLastCommandSource();
+	const CC3HordeContain *enemySquad = CC3HordeContain::of(victim);
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		AIUpdateInterface *mai = member ? member->getAI() : nullptr;
+		if (mai == nullptr || member->isEffectivelyDead() || member->isDisabledByType(DISABLED_HELD))
+			continue;
+		Object *mine = mai->getCurrentVictim();
+		if (mine != nullptr && mine->isEffectivelyDead())
+			mine = nullptr;
+		Object *target = nullptr;
+		if (enemySquad == nullptr)
+			target = canAttack(member, victim, source) ? victim : nullptr;
+		else if (mine != nullptr && CC3HordeMemberUpdate::squadOf(mine) == victim && canAttack(member, mine, source))
+			target = mine;	// (599BA3, 59E3B8) the one it has, while it can
+		else
+			target = enemySquad->pickFor(member, source);
+		if (target == nullptr)
+		{
+			// (6158EA) free to find one of its own
+			if (mai->isBusy())
+				RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+			continue;
+		}
+		// ((1.3.11) with the source of the squad's order)
+		if (target != mine || !mai->isAttacking())
+			RA3Orders::aiAttackObject(mai, RA3Orders::ORIGIN_SQUAD, target, NO_MAX_SHOTS_LIMIT, source);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::setSlowest()
+{
+	Real slowest = FAST_AS_POSSIBLE;
+	for (const Slot &slot : m_members)
+		if (const Object *member = TheGameLogic->findObjectByID(slot.id))
+			if (const AIUpdateInterface *mai = member->getAI())
+				if (mai->hasCurLocomotor())
+					slowest = std::min(slowest, mai->getCurLocomotorSpeed());
+	if (slowest < FAST_AS_POSSIBLE)
+		getObject()->getAI()->setDesiredSpeed(slowest);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool CC3HordeContain::formUp()
 {
 	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
@@ -316,6 +674,7 @@ Bool CC3HordeContain::formUp()
 	if (Object *victim = ai->getCurrentVictim())
 		if (!victim->isEffectivelyDead())
 		{
+			const Object *aimedAt = victim;
 			// (1.3.4) one of another squad's members: that squad is the target (the interface shows the squad under the
 			// mouse; the AI picks members, the squads being nobody's target by the AI). An order (the player's, a
 			// script's) is turned on the squad itself, so that it goes on until the squad is gone; a target the AI
@@ -328,6 +687,19 @@ Bool CC3HordeContain::formUp()
 					victim = victimSquad;
 				}
 			m_goalSent = FALSE;
+			if (attackOn())
+			{
+				// (6158EA) let go once it stands within its reach, turned to it; till then they come along
+				if (aimsAt(aimedAt))
+				{
+					attackWith(victim);
+					return TRUE;
+				}
+				if (ai->isMoving() && d->m_slowHordeMovement)
+					setSlowest();
+				placeMembers();
+				return TRUE;
+			}
 			const CC3HordeContain *enemySquad = CC3HordeContain::of(victim);
 			for (const Slot &slot : m_members)
 			{
@@ -356,15 +728,11 @@ Bool CC3HordeContain::formUp()
 	const Bool moving = ai->isMoving();
 	// (SlowHordeMovement) as fast as its slowest member (a move sets the speed it wants anew: kept while it moves)
 	if (moving && d->m_slowHordeMovement)
+		setSlowest();
+	if (hordeFormOn())
 	{
-		Real slowest = FAST_AS_POSSIBLE;
-		for (const Slot &slot : m_members)
-			if (const Object *member = TheGameLogic->findObjectByID(slot.id))
-				if (const AIUpdateInterface *mai = member->getAI())
-					if (mai->getCurLocomotor() != nullptr)
-						slowest = std::min(slowest, mai->getCurLocomotorSpeed());
-		if (slowest < FAST_AS_POSSIBLE)
-			ai->setDesiredSpeed(slowest);
+		placeMembers();
+		return moving;
 	}
 	if (moving)
 	{
@@ -481,13 +849,203 @@ void CC3HordeContain::membersTeleport(const Coord3D &to, Real heading)
 		Coord3D place = placeAt(to, slot.place, heading);
 		AIUpdateInterface *mai = member->getAI();
 		if (mai != nullptr)
-			TheAI->pathfinder()->adjustToPossibleDestination(member, mai->getLocomotorSet(), &place);
+			TheAI->pathfinder()->adjustToPossibleDestination(member, mai->getPathfindLocoProps(), &place);
 		member->setPosition(&place);
 		member->setOrientation(heading);
 		if (mai != nullptr)
 			RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
 	}
 	m_goalSent = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::enterOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_ENTER_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::isMemberOfOneInside(const Object *obj, const Object *container)
+{
+	const Object *squad = CC3HordeMemberUpdate::squadOf(obj);
+	return squad != nullptr && container != nullptr && insideOf(container, squad);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::anyAway() const
+{
+	for (const Slot &slot : m_members)
+		if (slot.away)
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::mayEnter(const Object *container) const
+{
+	const Object *squad = getObject();
+	const ContainModuleInterface *contain = container ? container->getContainFor(squad, TRUE) : nullptr;
+	return contain != nullptr && squad->getContainedBy() == nullptr && contain->isValidContainerFor(squad, TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::enter(Object *container, CommandSourceType cmdSource)
+{
+	Object *squad = getObject();
+	ContainModuleInterface *contain = container->getContainFor(squad, TRUE);
+	for (Slot &slot : m_members)
+		slot.away = TRUE;
+	m_lastIn = 0;
+	m_goalSent = FALSE;
+	contain->addToContain(squad);
+	if (squad->getContainedBy() == nullptr)
+	{
+		for (Slot &slot : m_members)
+			slot.away = FALSE;
+		return;
+	}
+	for (const Slot &slot : m_members)
+		if (Object *member = TheGameLogic->findObjectByID(slot.id))
+			if (AIUpdateInterface *mai = member->getAI())
+				if (!member->isEffectivelyDead())
+					RA3Orders::aiEnter(mai, RA3Orders::ORIGIN_SQUAD, container, cmdSource);
+	setWakeFrame(squad, UPDATE_SLEEP(1));
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::onMemberIn(ObjectID member)
+{
+	for (Slot &slot : m_members)
+		if (slot.id == member && slot.away)
+		{
+			slot.away = FALSE;
+			m_lastIn = anyAway() ? TheGameLogic->getFrame() : 0;
+			return;
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::sendIn(Object *container)
+{
+	ContainModuleInterface *contain = container->getContain();
+	if (contain == nullptr || container->isEffectivelyDead())
+		return;
+	Int forced = 0;
+	for (size_t i = 0; i < m_members.size(); ++i)
+	{
+		Object *member = m_members[i].away ? TheGameLogic->findObjectByID(m_members[i].id) : nullptr;
+		if (member == nullptr || member->isEffectivelyDead())
+			continue;
+		if (member->getContainedBy() != nullptr)
+		{
+			if (insideOf(container, member))
+				onMemberIn(member->getID());
+			continue;
+		}
+		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(member->getAI());
+		if (ai == nullptr)
+			continue;
+		// (5C1CCD) as near its middle as its locomotor stops
+		const Real dx = member->getPosition()->x - container->getPosition()->x, dy = member->getPosition()->y - container->getPosition()->y;
+		const RA3Locomotor *loco = ai->getRA3CurLocomotor();
+		if (loco != nullptr && dx * dx + dy * dy < loco->getCloseEnoughDist() * loco->getCloseEnoughDist())
+			contain->addToContain(member);
+		else if (m_lastIn != 0 && forced < FORCED_IN_AT_ONCE && TheGameLogic->getFrame() - m_lastIn > FORCED_IN_AFTER)
+		{
+			++forced;
+			contain->addToContain(member);
+		}
+		else if (ai->isIdle())
+			RA3Orders::aiEnter(ai, RA3Orders::ORIGIN_SQUAD, container, CMD_FROM_AI);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *CC3HordeContain::nextInside(const Object *container) const
+{
+	for (const Slot &slot : m_members)
+		if (!slot.away)
+			if (Object *member = TheGameLogic->findObjectByID(slot.id))
+				if (!member->isEffectivelyDead() && insideOf(container, member))
+					return member;
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::letOut(ObjectID member)
+{
+	for (Slot &slot : m_members)
+		if (slot.id == member)
+			slot.away = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::rerank()
+{
+	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
+	const Object *squad = getObject();
+	auto takes = [d](Int rank, const Object *member) -> Bool
+	{
+		for (const CC3HordeContainModuleData::Rank &r : d->m_ranks)
+			if (r.id == rank)
+				return r.thing.compareNoCase(member->getTemplate()->getName()) == 0;
+		return TRUE;
+	};
+	std::vector<Slot> places = m_gaps;
+	std::vector<size_t> who;
+	for (size_t i = 0; i < m_members.size(); ++i)
+		if (TheGameLogic->findObjectByID(m_members[i].id) != nullptr)
+		{
+			Slot place = m_members[i];
+			place.id = INVALID_ID;
+			place.away = FALSE;
+			places.push_back(place);
+			who.push_back(i);
+		}
+	while (!who.empty())
+	{
+		size_t pick = 0, to = 0;
+		Real farthest = -1.0f;
+		for (size_t w = 0; w < who.size(); ++w)
+		{
+			const Object *member = TheGameLogic->findObjectByID(m_members[who[w]].id);
+			size_t best = places.size();
+			Real nearest = 1.0e10f;
+			for (size_t p = 0; p < places.size(); ++p)
+			{
+				if (!takes(places[p].rank, member))
+					continue;
+				const Coord3D at = placeAt(*squad->getPosition(), places[p].place, squad->getOrientation());
+				const Real dx = member->getPosition()->x - at.x, dy = member->getPosition()->y - at.y;
+				if (dx * dx + dy * dy < nearest)
+				{
+					nearest = dx * dx + dy * dy;
+					best = p;
+				}
+			}
+			if (best == places.size())
+			{
+				best = 0;
+				nearest = 0;
+			}
+			if (nearest > farthest)
+			{
+				farthest = nearest;
+				pick = w;
+				to = best;
+			}
+		}
+		Slot &slot = m_members[who[pick]];
+		slot.rank = places[to].rank;
+		slot.place = places[to].place;
+		places.erase(places.begin() + to);
+		who[pick] = who.back();
+		who.pop_back();
+	}
+	m_gaps = places;
+	while (fillGap())
+		;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -501,7 +1059,7 @@ void CC3HordeContain::membersIn(Object *container)
 	for (const Slot &slot : m_members)
 	{
 		Object *member = TheGameLogic->findObjectByID(slot.id);
-		if (member == nullptr || member->isEffectivelyDead() || member->isDestroyed() || member->getContainedBy() != nullptr)
+		if (member == nullptr || member->isEffectivelyDead() || member->isDestroyed() || member->getContainedBy() != nullptr || slot.away)
 			continue;
 		if (AIUpdateInterface *mai = member->getAI())
 			RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
@@ -523,6 +1081,41 @@ void CC3HordeContain::membersOut(Object *container)
 	// one its loop is on from under it (with a squad in a player's own building, the dig-in, the game never ended).
 	if (container->isDestroyed())
 		return;
+	if (enterOn())
+	{
+		// (62D25D) the squad is out: whoever is still inside comes with it (its door has let the others out before it), all
+		// are its own again, their places given out anew; it stands where it can
+		for (const Slot &slot : m_members)
+		{
+			Object *member = slot.away ? nullptr : TheGameLogic->findObjectByID(slot.id);
+			if (member != nullptr && insideOf(container, member))
+				contain->removeFromContain(member);
+		}
+		for (Slot &slot : m_members)
+			slot.away = FALSE;
+		m_lastIn = 0;
+		rerank();
+		Object *squad = getObject();
+		AIUpdateInterface *ai = squad->getAI();
+		Bool onGround = squad->getLayer() == LAYER_GROUND;
+		for (const Slot &slot : m_members)
+			if (const Object *member = TheGameLogic->findObjectByID(slot.id))
+				onGround = onGround && member->getLayer() == LAYER_GROUND;
+		if (ai != nullptr && onGround)
+		{
+			const Coord3D from = *squad->getPosition();
+			Coord3D to = from;
+			TheAI->pathfinder()->adjustDestination(squad, ai->getPathfindLocoProps(), &to);	// (713486)
+			const Real dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+			const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
+			if (dist > STANDS_FARTHER && dist < STANDS_AT_MOST)
+				squad->setPosition(&to);
+		}
+		m_goalSent = FALSE;
+		m_outUntil = 0;
+		setWakeFrame(squad, UPDATE_SLEEP(1));
+		return;
+	}
 	ExitInterface *exit = contain->getContainExitInterface();
 	Bool sent = FALSE;
 	for (const Slot &slot : m_members)
@@ -585,9 +1178,13 @@ void CC3HordeContain::onMemberDeath( ObjectID member, const DamageInfo *damageIn
 	for (size_t i = 0; i < m_members.size(); ++i)
 		if (m_members[i].id == member)
 		{
+			if (hordeFormOn())
+				m_gaps.push_back(m_members[i]);
 			m_members.erase(m_members.begin() + i);
 			break;
 		}
+	while (hordeFormOn() && fillGap())
+		;
 	Object *squad = getObject();
 	if (!m_made || !m_members.empty() || squad->isDestroyed())
 		return;
@@ -631,6 +1228,13 @@ UpdateSleepTime CC3HordeContain::update()
 	// (1.3.8) in a transport: its members in it too (one made there, one left out), no formation, no targets of its giving
 	if (Object *container = squad->getContainedBy())
 	{
+		if (enterOn() && anyAway())
+		{
+			// (57E647; on the way out its door does the rest)
+			if (squad->getAI() == nullptr || squad->getAI()->getCurrentStateID() != AI_EXIT)
+				sendIn(container);
+			return UPDATE_SLEEP_NONE;
+		}
 		membersIn(container);
 		return UPDATE_SLEEP(SQUAD_FRAMES);
 	}
@@ -638,7 +1242,8 @@ UpdateSleepTime CC3HordeContain::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_outUntil)
 		return UPDATE_SLEEP(m_outUntil - now);
-	return UPDATE_SLEEP(formUp() ? MOVING_FRAMES : SQUAD_FRAMES);
+	const Bool moves = formUp();
+	return hordeFormOn() ? UPDATE_SLEEP_NONE : UPDATE_SLEEP(moves ? MOVING_FRAMES : SQUAD_FRAMES);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -658,11 +1263,13 @@ void CC3HordeContain::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version: whether its members are made; each member, its rank and place
 	* 2: (1.3.2) where it is going, whether its members were sent there
-	* 3: (1.3.9) until when its members are on their way out of a container */
+	* 3: (1.3.9) until when its members are on their way out of a container
+	* 4: the places of its dead
+	* 5: which members are on their own (into its container or out of it), when the last one got in */
 //-------------------------------------------------------------------------------------------------
 void CC3HordeContain::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -685,6 +1292,25 @@ void CC3HordeContain::xfer( Xfer *xfer )
 	}
 	if (version >= 3)
 		xfer->xferUnsignedInt( &m_outUntil );
+	if (version >= 4)
+	{
+		UnsignedShort gaps = (UnsignedShort)m_gaps.size();
+		xfer->xferUnsignedShort( &gaps );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_gaps.assign(gaps, Slot());
+		for (Slot &slot : m_gaps)
+		{
+			xfer->xferInt( &slot.rank );
+			xfer->xferReal( &slot.place.x );
+			xfer->xferReal( &slot.place.y );
+		}
+	}
+	if (version >= 5)
+	{
+		for (Slot &slot : m_members)
+			xfer->xferBool( &slot.away );
+		xfer->xferUnsignedInt( &m_lastIn );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -851,6 +1477,50 @@ void CC3HordeTransportContain::onContaining( Object *obj, Bool wasSelected )
 	TransportContain::onContaining( obj, wasSelected );
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersIn(getObject());
+	else if (CC3HordeContain *squad = CC3HordeContain::of(CC3HordeMemberUpdate::squadOf(obj)))
+		squad->onMemberIn(obj->getID());
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeTransportContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
+{
+	if (CC3HordeContain::enterOn() && isSquadMember(obj))
+		return CC3HordeContain::isMemberOfOneInside(obj, getObject()) && TransportContain::isValidContainerFor(obj, FALSE);
+	return TransportContain::isValidContainerFor( obj, checkCapacity );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeTransportContain::isSpecificRiderFreeToExit( Object *obj )
+{
+	if (!CC3HordeContain::enterOn())
+		return TransportContain::isSpecificRiderFreeToExit( obj );
+	if (obj == nullptr)
+		return TRUE;
+	// (5D323E: the engine's, with the locomotor the rider has)
+	const Object *me = getObject();
+	const AIUpdateInterface *ai = me->getAI();
+	if (ai != nullptr && ai->getAiFreeToExit(obj) != FREE_TO_EXIT)
+		return FALSE;
+	if (me->isUsingAirborneLocomotor())
+		return TRUE;
+	const AIUpdateInterface *his = obj->getAI();
+	return his != nullptr && his->hasCurLocomotor() &&
+	       TheAI->pathfinder()->validMovementTerrain(me->getLayer(), his->getCurLocomotorLegalSurfaces(), me->getPosition());
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeTransportContain::exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor )
+{
+	// (63FB68) a squad's members first, each its way out, then the squad; a member gets no order there (62EB9B, 6054EE)
+	CC3HordeContain *horde = CC3HordeContain::enterOn() ? CC3HordeContain::of(exitObj) : nullptr;
+	while (Object *member = horde ? horde->nextInside(getObject()) : nullptr)
+	{
+		horde->letOut(member->getID());
+		TransportContain::exitObjectViaDoor( member, exitDoor );
+		if (AIUpdateInterface *mai = member->getAI())
+			RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+	}
+	TransportContain::exitObjectViaDoor( exitObj, exitDoor );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -898,7 +1568,7 @@ void CC3HordeTransportContain::loadPostProcess()
 
 //-------------------------------------------------------------------------------------------------
 CC3HordeGarrisonContain::CC3HordeGarrisonContain( Thing *thing, const ModuleData *moduleData ) :
-	GarrisonContain( thing, moduleData )
+	GarrisonContain( thing, moduleData ), m_exitBusyUntil(0)
 {
 }
 
@@ -927,6 +1597,44 @@ void CC3HordeGarrisonContain::onContaining( Object *obj, Bool wasSelected )
 	GarrisonContain::onContaining( obj, wasSelected );
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersIn(getObject());
+	else if (CC3HordeContain *squad = CC3HordeContain::of(CC3HordeMemberUpdate::squadOf(obj)))
+		squad->onMemberIn(obj->getID());
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeGarrisonContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
+{
+	if (CC3HordeContain::enterOn() && CC3HordeTransportContain::isSquadMember(obj))
+		return CC3HordeContain::isMemberOfOneInside(obj, getObject()) && GarrisonContain::isValidContainerFor(obj, FALSE);
+	return GarrisonContain::isValidContainerFor( obj, checkCapacity );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeGarrisonContain::isExitBusy() const
+{
+	// (5C1ED3)
+	return CC3HordeContain::enterOn() && TheGameLogic->getFrame() < m_exitBusyUntil;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeGarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor )
+{
+	if (!CC3HordeContain::enterOn())
+	{
+		GarrisonContain::exitObjectViaDoor( exitObj, exitDoor );
+		return;
+	}
+	// (63F996) a squad's members first, then the squad; with an ExitDelay one of them each time (the squad's 53 asks again)
+	const CC3HordeGarrisonContainModuleData *d = getCC3HordeGarrisonContainModuleData();
+	CC3HordeContain *horde = CC3HordeContain::of(exitObj);
+	while (Object *member = horde ? horde->nextInside(getObject()) : nullptr)
+	{
+		horde->letOut(member->getID());
+		outOfBuilding(this, getObject(), member, d->m_entryPosition, d->m_exitOffset);
+		if (d->m_exitDelay > 0 && horde->nextInside(getObject()) != nullptr)
+			return;
+	}
+	outOfBuilding(this, getObject(), exitObj, d->m_entryPosition, d->m_exitOffset);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -935,6 +1643,8 @@ void CC3HordeGarrisonContain::onRemoving( Object *obj )
 	// (a squad out: the building is empty by its count already; its members out after it, each one leaving it empty
 	// again: GarrisonContain gives it back to its own team each time, the one it noted again, no harm)
 	GarrisonContain::onRemoving( obj );
+	// (6660D1)
+	m_exitBusyUntil = TheGameLogic->getFrame() + getCC3HordeGarrisonContainModuleData()->m_exitDelay;
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersOut(getObject());
 }
@@ -954,14 +1664,17 @@ void CC3HordeGarrisonContain::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version (nothing of its own: GarrisonContain's) */
+	* 1: Initial version (nothing of its own: GarrisonContain's)
+	* 2: until when its exit is busy */
 //-------------------------------------------------------------------------------------------------
 void CC3HordeGarrisonContain::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	GarrisonContain::xfer( xfer );
+	if (version >= 2)
+		xfer->xferUnsignedInt( &m_exitBusyUntil );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -976,7 +1689,7 @@ void CC3HordeGarrisonContain::loadPostProcess()
 
 //-------------------------------------------------------------------------------------------------
 CC3TunnelContain::CC3TunnelContain( Thing *thing, const ModuleData *moduleData ) :
-	TunnelContain( thing, moduleData )
+	TunnelContain( thing, moduleData ), m_exitBusyUntil(0)
 {
 }
 
@@ -1001,6 +1714,8 @@ Bool CC3TunnelContain::isValidContainerFor( const Object *obj, Bool checkCapacit
 		return FALSE;
 	if (!OpenContain::isValidContainerFor( obj, FALSE ))
 		return FALSE;
+	if (CC3HordeContain::enterOn() && CC3HordeTransportContain::isSquadMember(obj))
+		return CC3HordeContain::isMemberOfOneInside(obj, getObject());
 	// (how many: its own ContainMax, the squads' members not counted: they get in with their squads)
 	if (checkCapacity && !CC3HordeTransportContain::isSquadMember(obj) && (Int)getContainCount() >= getContainMax())
 		return FALSE;
@@ -1026,6 +1741,15 @@ void CC3TunnelContain::onContaining( Object *obj, Bool wasSelected )
 	TunnelContain::onContaining( obj, wasSelected );
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersIn(getObject());
+	else if (CC3HordeContain *squad = CC3HordeContain::of(CC3HordeMemberUpdate::squadOf(obj)))
+		squad->onMemberIn(obj->getID());
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3TunnelContain::isExitBusy() const
+{
+	// (5C1ED3: HordeGarrisonContain's)
+	return CC3HordeContain::enterOn() ? TheGameLogic->getFrame() < m_exitBusyUntil : TunnelContain::isExitBusy();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1033,6 +1757,7 @@ void CC3TunnelContain::onRemoving( Object *obj )
 {
 	// (a squad out of this station: its members, in the network wherever they got in, out of this one after it)
 	TunnelContain::onRemoving( obj );
+	m_exitBusyUntil = TheGameLogic->getFrame() + getCC3TunnelContainModuleData()->m_exitDelay;
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersOut(getObject());
 }
@@ -1065,7 +1790,7 @@ void CC3TunnelContain::walkOut( Object *obj )
 	// place of its own there)
 	ai->ignoreObstacle(me);
 	ai->setIgnoreCollisionTime(LOGICFRAMES_PER_SECOND);
-	TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getLocomotorSet(), &out);
+	TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getPathfindLocoProps(), &out);
 	RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SQUAD, &out, CMD_FROM_AI);
 }
 
@@ -1073,6 +1798,21 @@ void CC3TunnelContain::walkOut( Object *obj )
 void CC3TunnelContain::exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor )
 {
 	(void)exitDoor;
+	if (CC3HordeContain::enterOn())
+	{
+		// (63F996, as a garrison's)
+		const CC3TunnelContainModuleData *d = getCC3TunnelContainModuleData();
+		CC3HordeContain *horde = CC3HordeContain::of(exitObj);
+		while (Object *member = horde ? horde->nextInside(getObject()) : nullptr)
+		{
+			horde->letOut(member->getID());
+			outOfBuilding(this, getObject(), member, d->m_entryPosition, d->m_exitOffset);
+			if (d->m_exitDelay > 0 && horde->nextInside(getObject()) != nullptr)
+				return;
+		}
+		outOfBuilding(this, getObject(), exitObj, d->m_entryPosition, d->m_exitOffset);
+		return;
+	}
 	// (in the world at its middle: TunnelContain::onRemoving)
 	removeFromContain( exitObj );
 	TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
@@ -1154,14 +1894,17 @@ void CC3TunnelContain::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version (nothing of its own: TunnelContain's) */
+	* 1: Initial version (nothing of its own: TunnelContain's)
+	* 2: until when its exit is busy */
 //-------------------------------------------------------------------------------------------------
 void CC3TunnelContain::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	TunnelContain::xfer( xfer );
+	if (version >= 2)
+		xfer->xferUnsignedInt( &m_exitBusyUntil );
 }
 
 //-------------------------------------------------------------------------------------------------

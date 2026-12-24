@@ -1,0 +1,103 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// CC3Modules.cpp -- the modules Command & Conquer 3 has of their own (SageCC3Modules.h)
+
+#include "PreRTS.h"
+
+#include <cstring>
+#include <string>
+
+#include "Common/SageCC3Modules.h"
+
+namespace
+{
+
+struct ClassPair
+{
+	const char *ra3;
+	const char *cc3;
+};
+
+bool cc3Game()
+{
+	return Sage::currentGame() == Sage::Game::TiberiumWars && Sage::cc3Sage2();
+}
+
+const ClassPair s_core[] =
+{
+	{ "RA3ActiveBody", "CC3ActiveBody" },
+	{ "RA3ImmortalBody", "CC3ImmortalBody" },
+	{ "RA3HighlanderBody", "CC3HighlanderBody" },
+	{ "RA3SlowDeathBehavior", "CC3SlowDeathBehavior" },
+	{ "RA3FXListBehavior", "CC3FXListBehavior" },
+	{ "RA3FireWeaponWhenDeadBehavior", "CC3FireWeaponWhenDeadBehavior" },
+	{ "RA3AutoHealBehavior", "CC3AutoHealBehavior" },
+	{ "RA3DestroyDie", "CC3DestroyDie" },
+	{ "RA3CrushDie", "CC3CrushDie" },
+	{ "RA3CreateObjectDie", "CC3CreateObjectDie" },
+	{ "RA3LifetimeUpdate", "CC3LifetimeUpdate" },
+	{ "RA3PhysicsBehavior", "CC3PhysicsBehavior" },
+	{ "RA3SquishCollide", "CC3SquishCollide" },
+	{ "RA3AIUpdateInterface", "CC3AIUpdateInterface" },
+	{ "RA3JetAIUpdate", "CC3JetAIUpdate" },
+	{ "UnpauseSpecialPowerUpgrade", "CC3UnpauseSpecialPowerUpgrade" },
+	// the names the importer writes, Zero Hour's special powers, to the ones over Red Alert 3's
+	{ "CC3DispatchSpecialPower", "CC3SpecialPowerDispatchSpecialPower" },
+	{ "CC3HordeDispatchSpecialPower", "CC3HordeDispatchSpecialPowerModule" },
+	{ "CC3MoveAndEvacuateSpecialPower", "CC3MoveToPositionAndEvacuateSpecialPower" },
+	{ "CC3CreateAndEnterSpecialPower", "CC3CreateAndEnterObjectSpecialPower" },
+	{ "CC3TemporaryOwnerSpecialPower", "CC3TemporaryOwnerSpecialPowerModule" },
+};
+
+}
+
+//-------------------------------------------------------------------------------------------------
+const char *CC3Modules::engineClass(const char *className)
+{
+	if (className == nullptr || !cc3Game())
+		return className;
+	for (const ClassPair &p : s_core)
+		if (strcmp(p.ra3, className) == 0)
+			return p.cc3;
+	return className;
+}
+
+//-------------------------------------------------------------------------------------------------
+std::string CC3Modules::engineIni(const std::string &text)
+{
+	if (!cc3Game())
+		return text;
+	static const char *const LINES[] = { "\n  Behavior = ", "\n  Body = " };
+	std::string out = text;
+	for (const char *line : LINES)
+	{
+		const size_t len = strlen(line);
+		for (size_t at = out.find(line); at != std::string::npos; at = out.find(line, at + len))
+		{
+			const size_t end = out.find(' ', at + len);
+			if (end == std::string::npos)
+				break;
+			const std::string name = out.substr(at + len, end - at - len);
+			const char *own = engineClass(name.c_str());
+			if (name != own)
+				out.replace(at + len, name.size(), own);
+		}
+	}
+	return out;
+}

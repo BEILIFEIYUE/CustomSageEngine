@@ -2051,9 +2051,13 @@ bool GameLogic::onCreateSelectedGroup(MAYBE_UNUSED GameMessage *msg)
 	Player *msgPlayer = getMessagePlayer(msg);
 	Bool createNewGroup = msg->getArgument( 0 )->boolean;
 	Bool firstObject = TRUE;
+	std::vector<ObjectID> taken;
 
 	for (Int i = 1; i < msg->getArgumentCount(); ++i) {
 		Object *obj = findObjectByID( msg->getArgument( i )->objectID );
+		if (obj) {
+			obj = m_extension->selectedFor(obj, taken);
+		}
 		if (!obj) {
 			continue;
 		}
@@ -2072,6 +2076,10 @@ bool GameLogic::onRemoveFromSelectedGroup(MAYBE_UNUSED GameMessage *msg)
 	for (Int i = 0; i < msg->getArgumentCount(); ++i) {
 		ObjectID objID = msg->getArgument(i)->objectID;
 		Object *objToRemove = findObjectByID(objID);
+		if (objToRemove) {
+			std::vector<ObjectID> taken;
+			objToRemove = m_extension->selectedFor(objToRemove, taken);
+		}
 		if (!objToRemove) {
 			continue;
 		}

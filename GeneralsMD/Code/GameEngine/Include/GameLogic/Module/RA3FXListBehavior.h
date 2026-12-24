@@ -39,6 +39,11 @@ public:
 		EVENT_ON_DEATH = 0,
 		EVENT_ON_DAMAGED = 1,
 		EVENT_ON_CREATE = 2,
+		// (Command & Conquer 3, 5E349E..5E34F8: mind control)
+		EVENT_ON_BECOMING_TEMPORARY_SLAVE = 6,
+		EVENT_ON_BECOMING_TEMPORARY_OWNER = 7,
+		EVENT_ON_ENDING_TEMPORARY_SLAVE = 8,
+		EVENT_ON_ENDING_TEMPORARY_OWNER = 9,
 	};
 
 	struct Event
@@ -82,4 +87,6 @@ public:
 	/// Plays all onCreate (Index == 2) events across all RA3FXListBehavior modules on obj (called once after placement).
 	/// Returns 2 if any FX played, 1 otherwise.
 	static Int playCreateFX( const Object *obj );
+	/// (Command & Conquer 3) the effects of that event on obj
+	static void playEventFX( const Object *obj, Int index );
 };

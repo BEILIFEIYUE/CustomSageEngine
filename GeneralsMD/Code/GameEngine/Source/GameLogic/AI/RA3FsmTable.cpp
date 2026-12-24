@@ -185,6 +185,7 @@
 #include "WWMath/DetMath.h"	// (F2 part 3: 7F7400's atan2)
 #include "Common/ActionManager.h"	// (F6: canEnterObject)
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"	// (bridge drop: takesNoDamage)
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"	// (F6)
 #include "Common/Player.h"	// (F11: the miner's player's gathering manager)
 #include "Common/ResourceGatheringManager.h"
@@ -7864,6 +7865,9 @@ public:
 		const StateID me = getID();
 		door->exitObjectViaDoor( obj, exitDoor );
 		if ( machine->getCurrentStateID() != me )
+			return STATE_CONTINUE;
+		// (Command & Conquer 3, 5988F7) a squad whose members come out one after another: not all out yet
+		if ( obj->getContainedBy() != nullptr && CC3HordeContain::enterOn() && CC3HordeContain::of( obj ) != nullptr )
 			return STATE_CONTINUE;
 		m_exited = TRUE;
 		machine->setGoalPosition( obj->getPosition() );

@@ -97,8 +97,8 @@ public:
 	static Int getInterfaceMask() { return 0; }
 
 	virtual Bool isModuleForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const;
-	Bool isReady() const;
-	Real getPercentReady() const;
+	virtual Bool isReady() const;
+	virtual Real getPercentReady() const;
 	UnsignedInt getReadyFrame() const;
 	UnsignedInt getReadyFrame() { return m_availableOnFrame; }
 	AsciiString getPowerName() const;

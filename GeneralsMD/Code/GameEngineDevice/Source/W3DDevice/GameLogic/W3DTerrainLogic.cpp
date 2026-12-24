@@ -353,6 +353,12 @@ Bool W3DTerrainLogic::isNoBuildCell( Real x, Real y ) const
 	return TheTerrainRenderObject ? TheTerrainRenderObject->isNoBuildCell(x,y) : FALSE;
 }
 
+//-------------------------------------------------------------------------------------------------
+Bool W3DTerrainLogic::isNoTiberiumCell( Real x, Real y ) const
+{
+	return TheTerrainRenderObject ? TheTerrainRenderObject->isNoTiberiumCell(x,y) : FALSE;
+}
+
 // ------------------------------------------------------------------------------------------------
 /** CRC */
 // ------------------------------------------------------------------------------------------------

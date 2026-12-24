@@ -55,6 +55,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
@@ -367,7 +368,7 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	if (xfer->getXferMode() == XFER_CRC)
 		return;
 
-	XferVersion currentVersion = 16;
+	XferVersion currentVersion = 17;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -538,6 +539,8 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	{
 		m_ra3AssistDropped = INVALID_ID;
 	}
+	if (version >= 17)
+		xfer->xferReal( &m_explicitGoalDistance );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1568,7 +1571,7 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 						if (speed == FAST_AS_POSSIBLE || speed > myMaxSpeed)
 							speed = myMaxSpeed;
 						m_ra3CurLocomotor->locoUpdate_moveTowardsPosition(getObject(),
-							m_locomotorGoalData, 0.0f, speed, &blocked);
+							m_locomotorGoalData, m_explicitGoalDistance, speed, &blocked);
 						m_doFinalPosition = FALSE;
 					}
 					break;
@@ -5195,6 +5198,10 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	} ra3MinerCmdGuard = { ra3Miner, this, ra3MinerWasInExit };
 	if (parms->m_cmdSource == CMD_FROM_PLAYER && RA3EmotionTrackerUpdate::ra3IsEmotionPreventingPlayerCommands(getObject()))
 		return;
+	// (Command & Conquer 3, 61BD26) a squad: its members hear of it first
+	if (getObject()->isKindOf(KINDOF_MOB_NEXUS))
+		if (CC3HordeContain *horde = CC3HordeContain::of(getObject()))
+			horde->onOrder(parms->m_cmd, parms->m_obj);
 	m_ra3AssistDropped = INVALID_ID;	// (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: a new command; only ever set with the switch on)
 	if (parms->m_cmdSource == CMD_FROM_AI)
 		PerfStats::count(PerfStats::CNT_AI_COMMANDS);	// (e12_ai) -perfReport (reads only)

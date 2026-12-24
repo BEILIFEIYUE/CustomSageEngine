@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "Common/SageCC3Modules.h"
 
 #include "Common/RA3Game.h"
 #include "Common/RA3GlobalSettings1C.h"
@@ -128,6 +129,7 @@
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
 #include "GameLogic/Module/CC3Tiberium.h"
+#include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -142,6 +144,7 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the test aids
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
+#include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3MonitorConditionUpdate.h"
 #include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
@@ -272,7 +275,7 @@ void loadIni(const std::string &name, const std::string &textIn)
 	if (textIn.empty())
 		return;
 	// RA3_IMPORT_SKIP=<module>[,<module>...]: the imported objects without those modules (finding what breaks)
-	std::string text = textIn;
+	std::string text = CC3Modules::engineIni(textIn);
 	if (const char *skip = GGC_LOGIC_ENV("RA3_IMPORT_SKIP"))
 	{
 		std::string list = std::string(",") + skip + ",";
@@ -1605,6 +1608,8 @@ void reportUnit(const std::string &name, UnsignedInt t)
 		disabled += b2;
 	}
 	// (multi-game 1.4.1) a Tiberium field's crystals, what a storage building keeps, a harvester's load
+	if (const CC3TiberiumFieldBehavior *field = CC3TiberiumFieldBehavior::of(o))
+		disabled += " TIBERIUM " + std::to_string(field->getCrystalMoney()) + " in " + std::to_string(field->getCrystalCount()) + " crystals";
 	if (const CC3TiberiumField *field = CC3TiberiumField::of(o))
 		disabled += " TIBERIUM " + std::to_string(field->getCrystalMoney()) + " in " + std::to_string(field->getCrystalCount()) +
 		            " crystals, " + std::to_string(field->getBudget()) + " to grow";
@@ -5169,6 +5174,38 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, horde && compare(n, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		// expect <unit> linked <other>|none: whether a connection line runs from it to that one (none: to no one)
+		if (what == "linked" && w.size() >= 4)
+		{
+			std::vector<RA3TechUpgradeReceiver::TechConnectionLine> lines;
+			RA3TechUpgradeReceiver::collectActiveConnectionLines(lines);
+			RA3TemporaryOwnerSpecialPower::addConnectionLines(lines);
+			const Object *other = w[3] == "none" ? nullptr : unitByName(w[3]);
+			Int from = 0;
+			Bool to = FALSE;
+			for (const RA3TechUpgradeReceiver::TechConnectionLine &l : lines)
+				if (l.sourceID == o->getID())
+				{
+					++from;
+					to = to || ( other != nullptr && l.receiverID == other->getID() );
+				}
+			snprintf(text, sizeof(text), "%s linked %s (%d lines)", w[1].c_str(), w[3].c_str(), (int)from);
+			expectResult(c, w[3] == "none" ? from == 0 : to, text);
+			return;
+		}
+		// expect <squad> targets <op> <n>: how many different ones its members attack now
+		if (what == "targets" && w.size() >= 5)
+		{
+			const CC3HordeContain *horde = CC3HordeContain::of(o);
+			std::set<ObjectID> at;
+			for (Int i = 0; horde && i < horde->getMemberCount(); ++i)
+				if (const Object *m = TheGameLogic->findObjectByID(horde->getMember(i)))
+					if (m->getAI() && m->getAI()->isAttacking() && m->getAI()->getCurrentVictim())
+						at.insert(m->getAI()->getCurrentVictim()->getID());
+			snprintf(text, sizeof(text), "%s targets %d %s %s", w[1].c_str(), (int)at.size(), w[3].c_str(), w[4].c_str());
+			expectResult(c, horde && compare((Real)at.size(), w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "formed")
 		{
 			const CC3HordeContain *horde = CC3HordeContain::of(o);
@@ -5474,6 +5511,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			Real v = -1.0f;
 			if (what == "tiberium" || what == "crystals")
 			{
+				if (const CC3TiberiumFieldBehavior *f = CC3TiberiumFieldBehavior::of(o))
+					v = what == "tiberium" ? (Real)f->getCrystalMoney() : (Real)f->getCrystalCount();
 				if (const CC3TiberiumField *f = CC3TiberiumField::of(o))
 					v = what == "tiberium" ? (Real)f->getCrystalMoney() : (Real)f->getCrystalCount();
 			}
@@ -6587,6 +6626,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			RA3AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
 			if (w[1] == "stop")
 				ai->aiIdle(CMD_FROM_SCRIPT);
+			else if (w[1] == "playerstop")
+				ai->aiIdle(CMD_FROM_PLAYER);	// (as the player's own order: a harvester then does not go to work by itself)
+			else if (w[1] == "playerdock" && w.size() >= 3)
+			{
+				if (Object *dock = unitByName(w[2]))
+					ai->aiDock(dock, CMD_FROM_PLAYER);
+			}
+			else if (w[1] == "playermove" && (i = 2, parseWhere(w, i, pos)))
+			{
+				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+				ai->aiMoveToPosition(&pos, CMD_FROM_PLAYER);
+			}
 			else if (w[1] == "enter" && w.size() >= 3)
 			{
 				// (R5.8) into a transport or building
@@ -6828,25 +6879,25 @@ static bool importProjectileOne(const std::string &name, Sage::ImportOptions &op
 	try
 	{
 		SageBinaryBinder::bindUpgrades(r);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
 		SageBinaryBinder::bindFXLists(r);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			loadIni("RA3:" + name + ".fx", r.fxListIni);
 		SageBinaryBinder::bindArmors(r);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		SageBinaryBinder::bindLocomotors(r, opt);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		SageBinaryBinder::bindWeapons(r);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
 		SageBinaryBinder::bindProjectiles(r);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
 		SageBinaryBinder::bindOCLs(r);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			loadIni("RA3:" + name + ".ocl", r.oclIni);
 		SageBinaryBinder::bindCreatedObjects(r);
 		loadIni("RA3:" + name + ".created", r.createdIni);
@@ -6875,25 +6926,25 @@ static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, s
 	try
 	{
 		SageBinaryBinder::bindUpgrades(r);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
 		SageBinaryBinder::bindFXLists(r);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			loadIni("RA3:" + name + ".fx", r.fxListIni);
 		SageBinaryBinder::bindArmors(r);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		SageBinaryBinder::bindLocomotors(r, opt);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		SageBinaryBinder::bindWeapons(r);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
 		SageBinaryBinder::bindProjectiles(r);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
 		SageBinaryBinder::bindOCLs(r);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			loadIni("RA3:" + name + ".ocl", r.oclIni);
 		SageBinaryBinder::bindCreatedObjects(r);
 		loadIni("RA3:" + name + ".created", r.createdIni);
@@ -6958,23 +7009,23 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	{
 		part = "upgrade";
 		SageBinaryBinder::bindUpgrades(r);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			load("upgrade", r.upgradeIni);
 		part = "specialpower";
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			load("specialpower", r.specialPowerIni);
 		part = "fx";
 		SageBinaryBinder::bindFXLists(r);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			load("fx", r.fxListIni);
 		part = "armor";
 		SageBinaryBinder::bindArmors(r);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			load("armor", r.armorIni);
 		part = "locomotor";
 		SageBinaryBinder::bindLocomotors(r, opt);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			load("locomotor", r.locomotorIni);
 		part = "weapon";
 		SageBinaryBinder::bindWeapons(r);
@@ -6986,7 +7037,7 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		// an OCL names its objects, found when it runs)
 		part = "ocl";
 		SageBinaryBinder::bindOCLs(r);
-		if (!Sage::isRedAlert3Family())
+		if (!Sage::sage2Game())
 			load("ocl", r.oclIni);
 		part = "created";
 		SageBinaryBinder::bindCreatedObjects(r);
@@ -7399,7 +7450,7 @@ void loadRA3StandaloneStoresFrom(SageAssetManager *mgr)
 
 void RA3Game::importObjects()
 {
-	if (TheSageAssetManager && Sage::isRedAlert3Family())
+	if (TheSageAssetManager && Sage::sage2Game())
 	{
 		static bool s_standaloneStoresLoaded = false;
 		if (!s_standaloneStoresLoaded)
@@ -7592,7 +7643,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		return;
 	const DWORD start = GetTickCount();
 	SageAssetManager *mapMgr = SageAssetManager::mapManager();
-	if (mapMgr && Sage::isRedAlert3Family())
+	if (mapMgr && Sage::sage2Game())
 		loadRA3StandaloneStoresFrom(mapMgr);
 
 	// the kinds of objects the map places that the engine does not know yet, in a fixed order (the
@@ -7740,7 +7791,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	// OpenCNC (rules 4 data, E128 12-01, OC-1) what the OCL nuggets kept for rules 4 make (RA3OrdersR4Only: the rising balloon)
 	// that the engine has not got yet, last too, as the debris above (the others' template numbers stay). GGC_RA3_OCL_MOVE_OLD=1:
 	// none (the importer drops those nuggets, as before)
-	if (Sage::isRedAlert3Family() && TheRA3ObjectCreationListStore)
+	if (Sage::sage2Game() && TheRA3ObjectCreationListStore)
 	{
 		std::vector<AsciiString> names;
 		TheRA3ObjectCreationListStore->laterObjects(names);

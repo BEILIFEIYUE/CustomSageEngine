@@ -139,6 +139,8 @@ public:
 	static void applyStructureRubbleTransition( Object *obj );
 
 protected:
+	/// what is left of `amount` for its health (CC3ShieldBody: its shield takes some first)
+	virtual Real absorbDamage( const DamageInfo * /*damageInfo*/, Real amount ) { return amount; }
 	void validateArmorAndDamageFX() const;
 	void doDamageFX( const DamageInfo *damageInfo );
 	void createParticleSystems( const AsciiString &boneBaseName, const ParticleSystemTemplate *systemTemplate, Int maxSystems );

@@ -100,6 +100,13 @@ Bool PartitionFilterRA3AutoAcquire::allow( Object *other )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3PartitionManager::isTiberium( const Object *obj ) const
+{
+	const RA3GameObjectTemplate &t = RA3GameObjectTemplate::of( obj->getTemplate() );
+	return t.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HARVESTABLE ) || t.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_TIBERIUM_FIELD );
+}
+
+//-------------------------------------------------------------------------------------------------
 PartitionFilter *RA3PartitionManager::newAutoAcquireFilter( const Object *shooter ) const
 {
 	return PartitionFilterRA3AutoAcquire::appliesTo( shooter ) ? NEW PartitionFilterRA3AutoAcquire( shooter ) : nullptr;

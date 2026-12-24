@@ -49,6 +49,7 @@ static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_TH
 	"ORE_NODE",	// (the miner package 2, M2) 696E40's: a miner leaving its factory passes its structure cells
 	"LIMITED_PRODUCTION_AIRCRAFT",	// (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
 	"PATH_THROUGH_ENEMY_VEHICLES",
+	"HARVESTABLE", "TIBERIUM_FIELD",	// Command & Conquer 3's 686B90: no obstacles where a harvester looks for a place
 	"AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED",	// (E266 12-16, GARRISON_PARKED; R52TA-9) 71F570's: no one in while not parked
 	nullptr };
 

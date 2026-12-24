@@ -1,0 +1,66 @@
+# Command & Conquer 3 (squads, package 2; CC3 1.9: 5F2C13, 615A4F, 5859F0, 57E647, 616237, 63FB68, 63F996, 62D25D): how a
+# squad gets in and out, step by step. Headless. Told to garrison a building, the squad is in it at once; its members walk
+# there and get in one after another. Everyone out before the last is in: all six are the squad's again, outside. Then in to
+# the last man, out, and in formation. The same with an APC. The
+# building destroyed while they are on their way: the squad is out of it with all of them, and
+# can be told to go on. (Not here: where it stands till then, in the ruins its members do not walk into; open question.) (The frames here are 30 a second, the game's 15: halved.)
+0: anchor at 1200 1000
+0: reveal
+0: spawn h neutral Eastern_Europe_Apartment_Building_01 at 1320 1000 facing 0
+0: spawn r me GDIRifleSoldierSquad at 1100 1000 facing 0
+0: spawn a me GDIAPC at 1200 1400 facing 0
+0: spawn q me GDIRifleSoldierSquad at 1050 1400 facing 0
+5: member r1 r 1
+5: member r6 r 6
+5: member q1 q 1
+5: member q6 q 6
+10: r enter h
+10: q enter a
+every 20: report r r1 r6 q q1 q6
+14: expect r inside h
+14: expect r1 outside
+14: expect r6 outside
+14: expect h owner me
+14: expect h passengers = 1
+14: expect q inside a
+14: expect q1 outside
+14: expect q6 outside
+40: h evacuate
+60: expect r outside
+60: expect r1 outside
+60: expect r6 outside
+60: expect h owner neutral
+200: expect r members = 6
+200: expect r formed
+200: expect q1 inside a
+200: expect q6 inside a
+210: r enter h
+500: expect r inside h
+500: expect r1 inside h
+500: expect r6 inside h
+510: h evacuate
+510: a evacuate
+520: expect r outside
+520: expect r1 outside
+520: expect r6 outside
+520: expect h passengers = 0
+520: expect q outside
+520: expect q1 outside
+520: expect q6 outside
+520: expect a passengers = 0
+700: expect r members = 6
+700: expect r formed
+700: expect q members = 6
+700: expect q formed
+710: r move at 1100 1000
+900: r enter h
+910: expect r inside h
+910: expect r1 outside
+916: h kill
+960: expect r outside
+960: expect r members = 6
+960: expect r1 alive
+960: expect r6 alive
+1000: r move at 1100 1000
+1400: expect r formed
+1410: quit

@@ -552,6 +552,9 @@ void ensureLoaded()
 				g_ui.connLineMgr.shaderName = fx.string("ShaderName");
 				g_ui.connLineMgr.techniqueName = fx.string("TechniqueName");
 				g_ui.connLineMgr.techniqueIndex = static_cast<uint8_t>(fx.integer("TechniqueIndex", 0));
+				for (const Sage::XmlView &c : fx.list("Constants"))
+					if (c.string("Name") == "LineTexture")
+						g_ui.connLineMgr.lineTexture = refInstanceName(db, c, "Value");
 			}
 		}
 	}

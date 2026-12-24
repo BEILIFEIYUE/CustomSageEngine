@@ -201,6 +201,7 @@ public:
 	Bool getMaximumVisibleBox(const FrustumClass &frustum,  AABoxClass *box, Bool ignoreMaxHeight);	///<3d extent of visible terrain.
 	Real getHeightMapHeight(Real x, Real y, Coord3D* normal) const;	///<return height and normal at given point
 	Bool isCliffCell(Real x, Real y);	///<return height and normal at given point
+	Bool isNoTiberiumCell(Real x, Real y);	///< no Tiberium crystal may stand there (WorldHeightMap::getNoTiberiumState)
 	Bool isNoBuildCell(Real x, Real y);	///< OpenCNC (terrain package R40C-3) the buildability plane's bit at the point's vertex
 	Real getMinHeight() const {return m_minHeight;}	///<return minimum height of entire terrain
 	Real getMaxHeight() const {return m_maxHeight;}	///<return maximum height of entire terrain

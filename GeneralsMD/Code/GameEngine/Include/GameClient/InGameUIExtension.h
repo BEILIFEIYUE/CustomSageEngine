@@ -55,6 +55,10 @@ public:
 	virtual void onEvaMade() { }
 	virtual void onClientUpdate() { }		///< each client frame
 
+	// ---- the selection
+	/// the one that is selected and under the mouse for draw (itself, or what it is a part of)
+	virtual const Drawable *standIn( const Drawable *draw ) const { return draw; }
+
 	// ---- modes
 	virtual void onModesCleared() { }
 	virtual void onInputDisabled() { }

@@ -47,6 +47,7 @@
 #include "GameClient/RA3PickAndPlayInfo.h"
 #include "GameClient/RA3UI.h"
 
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
@@ -482,6 +483,8 @@ class RA3CommandXlat : public CommandXlatExtension
 {
 public:
 	virtual const DrawableList *voiceOrder( const DrawableList *list, DrawableList &reordered ) const override;
+	virtual Object *speakerOf( Object *obj ) const override;
+	virtual Bool refineTarget( const Coord3D *pos, Drawable *&draw, Object *&obj ) const override;
 	virtual GameMessage::Type voiceTypeOf( GameMessage::Type msgType ) const override
 	{
 		return msgType == GameMessage::MSG_DO_FORCEMOVETO || msgType == GameMessage::MSG_RA3_REVERSE_MOVE ? GameMessage::MSG_DO_MOVETO : msgType;
@@ -579,7 +582,12 @@ const DrawableList *RA3CommandXlat::voiceOrder( const DrawableList *list, Drawab
 	for( DrawableListCIt it = list->begin(); it != list->end(); ++it )
 	{
 		const Object *cand = (*it) ? (*it)->getObject() : nullptr;
-		if( !cand || cand->isKindOf( KINDOF_IGNORED_IN_GUI ) || !cand->getTemplate() )
+		if( !cand || cand->isKindOf( KINDOF_IGNORED_IN_GUI ) )
+			continue;
+		if( const CC3HordeContain *horde = CC3HordeContain::of( cand ) )
+			if( const Object *member = horde->getNearestMember( nullptr ) )
+				cand = member;
+		if( !cand->getTemplate() )
 			continue;
 		const Int pri = RA3SoundSelectorClientUpdate::voicePriorityOf( cand, ra3VoiceAttrsOf( cand->getTemplate() ).voicePriority );
 		if( !bestDraw || pri > bestPri )
@@ -595,6 +603,35 @@ const DrawableList *RA3CommandXlat::voiceOrder( const DrawableList *list, Drawab
 		if( *it != bestDraw )
 			reordered.push_back( *it );
 	return &reordered;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad answers with a member's voice (its voices are its members': the
+/// squad has none), from where that member is
+Object *RA3CommandXlat::speakerOf( Object *obj ) const
+{
+	if( const CC3HordeContain *horde = CC3HordeContain::of( obj ) )
+		if( Object *member = horde->getNearestMember( nullptr ) )
+			return member;
+	return obj;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (multi-game 1.3.4): another player's Command & Conquer 3 squad (its box under the mouse): its member nearest
+/// the point stands for it (the orders go to members: a unit shoots that one; a squad told to attack a member attacks
+/// the whole squad, CC3HordeContain)
+Bool RA3CommandXlat::refineTarget( const Coord3D *pos, Drawable *&draw, Object *&obj ) const
+{
+	if( obj && pos && !obj->isLocallyControlled() )
+		if( const CC3HordeContain *horde = CC3HordeContain::of( obj ) )
+			if( Object *member = horde->getNearestMemberTo( *pos ) )
+				if( member->getDrawable() )
+				{
+					obj = member;
+					draw = member->getDrawable();
+					return TRUE;
+				}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

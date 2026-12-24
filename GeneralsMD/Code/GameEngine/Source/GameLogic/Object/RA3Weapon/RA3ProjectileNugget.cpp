@@ -100,7 +100,7 @@ void RA3ProjectileNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 	// (HitStoredTarget), or where the projectile is (RA3ProjectileEnd)
 	const Bool hitStoredOld = (GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD") && GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD")[0] == '1');
 	const RA3ProjectileEnd *end = hit.warheadDepth == 0 ? RA3ProjectileEnd::current() : nullptr;
-	if (end && !hitStoredOld && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+	if (end && !hitStoredOld && TheGlobalData->m_ra3Only && Sage::sage2Game())
 	{
 		Object *stored = end->m_storedTarget != INVALID_ID ? TheGameLogic->findObjectByID(end->m_storedTarget) : nullptr;
 		if (stored && stored->isEffectivelyDead())

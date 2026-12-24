@@ -2621,6 +2621,12 @@ void InGameUI::createMouseoverHint( const GameMessage *msg )
  							// if this fails, not to worry... it has already defaulted to INVALID_DRAWABLE_ID, above
  					}
  				}
+				else
+				{
+					const Drawable *whole = InGameUIExtension::get().standIn( draw );
+					if ( whole != draw )
+						m_mousedOverDrawableID = whole->getID();
+				}
  			}
  			else
  				m_mousedOverDrawableID = draw->getID();
@@ -3510,6 +3516,7 @@ Real InGameUI::getPlacementAngle()
 //-------------------------------------------------------------------------------------------------
 void InGameUI::selectDrawable( Drawable *draw )
 {
+	draw = const_cast<Drawable *>( InGameUIExtension::get().standIn( draw ) );
 
 	if( draw->isSelected() == FALSE )
 	{

@@ -114,7 +114,7 @@ void RA3LineDamageNugget::applyExact(const RA3WeaponHitContext &hit) const
 	const Real w2 = m_width * 0.5f * chargeWidthScale;
 	const ObjectID creditID = creditOf(source, hit.sourceID);
 	const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
-	const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family();
+	const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && Sage::sage2Game();
 	const Real blastRadius = ra3BlastRadius(hit, m_radius);
 	static const bool logVictims = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '2';
 	Coord3D mid;

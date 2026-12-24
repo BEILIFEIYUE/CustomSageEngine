@@ -20,6 +20,8 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include <algorithm>
+
 #include <map>
 #include <vector>
 
@@ -32,6 +34,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Commands.h"
@@ -355,4 +358,20 @@ Bool RA3GameLogic::purchaseTech( GameMessage *msg, Player *player, Bool &purchas
 	if (purchased)
 		RA3Player::techManagerOf(player)->purchaseTech(tech);
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member is selected as its squad, each squad once (an order to a
+/// member alone would take it out of its squad's formation). The interface sends the squads; this is for whatever else names
+/// a member (a script, a scenario's messages)
+Object *RA3GameLogic::selectedFor( Object *obj, std::vector<ObjectID> &taken ) const
+{
+	if (Object *squad = CC3HordeMemberUpdate::squadOf( obj ))
+		obj = squad;
+	if (CC3HordeContain::of( obj ) == nullptr)
+		return obj;
+	if (std::find( taken.begin(), taken.end(), obj->getID() ) != taken.end())
+		return nullptr;
+	taken.push_back( obj->getID() );
+	return obj;
 }

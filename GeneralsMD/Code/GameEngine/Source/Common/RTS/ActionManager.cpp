@@ -567,8 +567,8 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 	// Can't enter something being sold
 	if( objectToEnter->testStatus(OBJECT_STATUS_SOLD) )
 		return FALSE;
-	if ( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) ||  //As in, Angry Mob Members, Cargo Planes
-		obj->isKindOf( KINDOF_MOB_NEXUS ) ||
+	if ( ( ( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) ||  //As in, Angry Mob Members, Cargo Planes
+		obj->isKindOf( KINDOF_MOB_NEXUS ) ) && !squadMayEnter( obj, objectToEnter ) ) ||
 		objectToEnter->isKindOf( KINDOF_IGNORED_IN_GUI ) )  // As in Cargo Planes
 	{
 
@@ -753,6 +753,10 @@ CanAttackResult ActionManager::getCanAttackObject( const Object *obj, const Obje
 	{
 		return ATTACKRESULT_NOT_POSSIBLE;
 	}
+
+	CanAttackResult ownResult = ATTACKRESULT_NOT_POSSIBLE;
+	if( judgesAttack( obj, objectToAttack, commandSource, attackType, ownResult ) )
+		return ownResult;
 
 	//has any weapons that are capable of inflicting damage. Special damage types are rejected
 	//such as hack weapons... others can be added.

@@ -54,6 +54,7 @@
 #include "GameClient/SelectionXlat.h"
 #include "GameClient/View.h"
 
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Object.h"
@@ -135,7 +136,15 @@ void RA3InGameUI::refreshWorldCursor()
 		if (draw)
 		{
 			const Object *dObj = draw->getObject();
-			TheInGameUI->setMousedOverDrawableID(dObj && dObj->isKindOf(KINDOF_IGNORED_IN_GUI) ? INVALID_DRAWABLE_ID : draw->getID());
+			if (dObj && dObj->isKindOf(KINDOF_IGNORED_IN_GUI))
+			{
+				const Drawable *squadDraw = CC3HordeMemberUpdate::standIn(static_cast<const Drawable *>(draw));
+				TheInGameUI->setMousedOverDrawableID((squadDraw != draw && squadDraw) ? squadDraw->getID() : INVALID_DRAWABLE_ID);
+			}
+			else
+			{
+				TheInGameUI->setMousedOverDrawableID(draw->getID());
+			}
 		}
 		else
 		{
@@ -300,6 +309,8 @@ Bool RA3InGameUI::takesCursor( Mouse::MouseCursor &c ) const
 			if (mio)
 			{
 				const Drawable *picked = TheTacticalView->pickDrawable(&mio->pos, FALSE, PICK_TYPE_SELECTABLE);
+				if (picked && picked->getObject() && picked->getObject()->isKindOf(KINDOF_IGNORED_IN_GUI))
+					picked = CC3HordeMemberUpdate::standIn(picked);
 				hovered = picked;
 				if (TheTacticalView->screenToTerrain(&mio->pos, &aimWorldPos))
 				{
@@ -585,4 +596,11 @@ void RA3InGameUI::onEvaMade()
 void RA3InGameUI::onClientUpdate()
 {
 	RA3Lan::update();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member is selected as its squad (whatever selects it)
+const Drawable *RA3InGameUI::standIn( const Drawable *draw ) const
+{
+	return CC3HordeMemberUpdate::standIn( draw );
 }

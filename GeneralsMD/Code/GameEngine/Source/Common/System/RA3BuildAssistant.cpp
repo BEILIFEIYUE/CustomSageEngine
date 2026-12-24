@@ -25,6 +25,7 @@
 #include "Common/Player.h"
 #include "Common/RA3BuildAssistant.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
@@ -50,6 +51,8 @@ BuildAssistant *BuildAssistant::create()
 //-------------------------------------------------------------------------------------------------
 Bool RA3BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate *whatToBuild ) const
 {
+	if( !Sage::sage2Game() )	// (Kane's Wrath: Generals' command sets)
+		return BuildAssistant::isPossibleToMakeUnit( builder, whatToBuild );
 	if( builder == nullptr || whatToBuild == nullptr )
 		return FALSE;
 	const RA3LogicCommandSet *ra3Set = TheRA3LogicCommandSetStore ? TheRA3LogicCommandSetStore->findForObject( builder ) : nullptr;

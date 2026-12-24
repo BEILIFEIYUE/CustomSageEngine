@@ -97,6 +97,7 @@ public:
 	virtual void onScriptsNewMap() override;
 	virtual Bool runScripts() override;
 	virtual Bool runSequentialScripts() override;
+	virtual Object *selectedFor( Object *obj, std::vector<ObjectID> &taken ) const override;
 	virtual void beginScriptedMoney() override;
 	virtual void endScriptedMoney() override;
 	virtual Int getStoredSupplies( const Object *obj ) const override;

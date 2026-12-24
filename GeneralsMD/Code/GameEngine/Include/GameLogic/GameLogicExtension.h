@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include "Common/GameType.h"
 #include "Common/Xfer.h"
 #include "Common/MessageStream.h"
@@ -121,6 +123,8 @@ public:
 	virtual Bool executeMessage( GameMessage::Type type, GameMessage *msg, Player *player, AIGroupPtr &group ) { return FALSE; }	///< TRUE: done or refused
 	virtual Bool moveGroup( const Coord3D &dest, AIGroupPtr &group ) { return FALSE; }	///< a plain move; TRUE: it has sent them
 	virtual Bool forceAttackKeepsToPrimaryWeapon() const { return TRUE; }	///< a busy group's forced attack on the ground
+	/// what is selected when obj is named (nullptr: nothing); taken: the ones of the same message, for its own use
+	virtual Object *selectedFor( Object *obj, std::vector<ObjectID> &taken ) const { return obj; }
 	virtual Bool purchaseTech( GameMessage *msg, Player *player, Bool &purchased ) { return FALSE; }	///< TRUE: answered, not a science
 	virtual Bool showsScoreScreen() const { return TRUE; }
 

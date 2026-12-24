@@ -259,6 +259,7 @@ struct ConnectionLineManagerSpec
 	std::string shaderName;
 	std::string techniqueName;
 	uint8_t techniqueIndex = 0;
+	std::string lineTexture;	///< its shader's LineTexture (Red Alert 3: FX_TechStream, Command & Conquer 3: FXBeam)
 };
 
 struct BasicMouseCursorsSpec

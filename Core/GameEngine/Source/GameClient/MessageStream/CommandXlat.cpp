@@ -473,6 +473,7 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 
 		if (obj->isKindOf( KINDOF_IGNORED_IN_GUI ))
 			continue;
+		obj = CommandXlatExtension::get().speakerOf( obj );
 
 		// Use the object instead of the drawable to get the thing template from. This way, we get the
 		// sounds even if the thing is disguised as something else. (Ala bomb truck.)
@@ -2455,6 +2456,8 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 	Drawable *drawableInWay = draw;
 	resolveContextTarget( draw, obj, drawableInWay );
 	const CommandXlatExtension::WeighingScope weighing( obj );
+	if( CommandXlatExtension::get().refineTarget( pos, draw, obj ) )
+		drawableInWay = draw;
 
 	// Then we should determine if the game currently prefers selection events. If it does, then return
 	// the invalid message.

@@ -152,6 +152,7 @@ protected:
 	/// plane of a map of Red Alert 3 or Uprising (BlendTileData versions 25 / 27: the 6th plane), bits as m_cellCliffState's;
 	/// null for the others
 	UnsignedByte *m_cellNoBuildState = nullptr;
+	UnsignedByte *m_cellNoTiberiumState = nullptr;	///< the extra passability and Tiberium growth planes together
 
 
 	/// Texture indices.
@@ -330,6 +331,7 @@ public:  // tile and texture info.
 	void setFlipState(Int xIndex, Int yIndex, Bool value);
 	void clearFlipStates();
 	Bool getCliffState(Int xIndex, Int yIndex) const;
+	Bool getNoTiberiumState(Int xIndex, Int yIndex) const;
 	Bool getNoBuildState(Int xIndex, Int yIndex) const;	///< OpenCNC (R40C-3) the buildability plane's bit (false without it)
 	Bool getExtraAlphaUVData(Int xIndex, Int yIndex, float U[4], float V[4], UnsignedByte alpha[4], Bool *flip, Bool *cliff);
 	/// UV mapping data for a cell to map into the alpha terrain texture.

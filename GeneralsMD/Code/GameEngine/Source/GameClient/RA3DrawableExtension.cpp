@@ -338,7 +338,7 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 	// quarter each (none: empty). The mine's states drain its pile a quarter at a time (AMOUNT_4 its first frame: full,
 	// the original's test3 f736; AMOUNT_3 to AMOUNT_1: NBOreNode1_VAL4..VAL2 to their ends; none: VAL1, empty); a miner
 	// shows its load in any of them (Ore_Gold_AHIDL)
-	if (obj && TheGlobalData->m_ra3Only && (Sage::currentGame() == Sage::Game::RedAlert3 || Sage::currentGame() == Sage::Game::Uprising))
+	if (obj && TheGlobalData->m_ra3Only && Sage::sage2Game())
 	{
 		Real full = -1;
 		static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
@@ -395,7 +395,7 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 				now.set(MODELCONDITION_LOCOMOTOR_NORMAL_UPGRADED);
 		}
 	}
-	if (obj && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+	if (obj && TheGlobalData->m_ra3Only && Sage::sage2Game())
 	{
 		if (const AIUpdateInterface *ai = obj->getAI())
 		{

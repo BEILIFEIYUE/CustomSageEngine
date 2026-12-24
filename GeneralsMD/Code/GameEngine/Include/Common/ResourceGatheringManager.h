@@ -50,6 +50,9 @@ public:
 	void addSupplyCenter( Object *newCenter );					///< I captured or built a Supply Center, so record it
 	void removeSupplyCenter( Object *oldCenter );				///< Lost a supply center
 
+	/// the player's refineries (Command & Conquer 3's harvesters choose among them themselves)
+	const std::list<ObjectID> &getSupplyCenters() const { return m_supplyCenters; }
+
 	void addSupplyWarehouse( Object *newWarehouse );		///< Warehouse created, or this is start of game recording
 	void removeSupplyWarehouse( Object *oldWarehouse );	///< Warehouse that doesn't replenish has run out of Supply
 

@@ -114,6 +114,8 @@ protected:
 	virtual Bool subduedShutsDoors() const { return TRUE; }
 	virtual Bool judgesParking( const Object *aircraft, const Object *airfield, Bool &parks ) const { return FALSE; }	///< TRUE: parks says it
 	virtual Bool alwaysMayEnter( const ContainModuleInterface *contain, const Object *obj ) const { return FALSE; }
+	virtual Bool squadMayEnter( const Object *obj, const Object *container ) const { return FALSE; }		///< a mob's nexus or member may, all the same
+	virtual Bool judgesAttack( const Object *obj, const Object *target, CommandSourceType commandSource, AbleToAttackType type, CanAttackResult &result ) const { return FALSE; }	///< TRUE: result says it
 	virtual Bool entersFactionStructures( const ContainModuleInterface *contain ) const { return FALSE; }
 
 };

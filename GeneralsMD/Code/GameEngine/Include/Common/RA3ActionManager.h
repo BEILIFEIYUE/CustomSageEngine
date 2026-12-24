@@ -32,5 +32,7 @@ protected:
 	virtual Bool subduedShutsDoors() const override;
 	virtual Bool judgesParking( const Object *aircraft, const Object *airfield, Bool &parks ) const override;
 	virtual Bool alwaysMayEnter( const ContainModuleInterface *contain, const Object *obj ) const override;
+	virtual Bool squadMayEnter( const Object *obj, const Object *container ) const override;
+	virtual Bool judgesAttack( const Object *obj, const Object *target, CommandSourceType commandSource, AbleToAttackType type, CanAttackResult &result ) const override;
 	virtual Bool entersFactionStructures( const ContainModuleInterface *contain ) const override;
 };

@@ -24,7 +24,12 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3ActionManager.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
+#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3OpenContain.h"
@@ -57,6 +62,12 @@ ObjectShroudStatus RA3ActionManager::getShroudOutOfReach() const
 /// an ore node (it must have ore and not be an enemy's), or a refinery (his own, with something to bring)
 Bool RA3ActionManager::isOtherSupplyDock( const Object *obj, const Object *dest, Int boxes, Bool &allows ) const
 {
+	// (Command & Conquer 3: a crystal, for a harvester)
+	if( CC3TiberiumCrystalBehavior::of( dest ) != nullptr )
+	{
+		allows = CC3SupplyTruckAIUpdate::of( obj ) != nullptr;
+		return TRUE;
+	}
 	const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( dest );
 	const RA3QueueDockBehavior *dock = RA3QueueDockBehavior::of( dest );
 	if( oreNode )
@@ -116,4 +127,47 @@ Bool RA3ActionManager::alwaysMayEnter( const ContainModuleInterface *contain, co
 Bool RA3ActionManager::entersFactionStructures( const ContainModuleInterface *contain ) const
 {
 	return RA3OpenContain::isEngineerContain(contain) || RA3OpenContain::isInfiltratorContain(contain);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (OpenCNC, multi-game 1.3.8) a Command & Conquer 3 squad gets into what takes squads, its members after it when it is in
+/// (CC3HordeContain::enter)
+Bool RA3ActionManager::squadMayEnter( const Object *obj, const Object *container ) const
+{
+	if( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) &&
+			!( CC3HordeContain::enterOn() && CC3HordeContain::isMemberOfOneInside( obj, container ) ) )
+		return FALSE;
+	return !obj->isKindOf( KINDOF_MOB_NEXUS ) || ( CC3HordeContain::of( obj ) && CC3HordeContain::takesSquads( container ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad attacks with its members (its own weapon only says how near
+/// it goes, doing no damage): it can attack what one of them can; another squad: one of that squad's members
+Bool RA3ActionManager::judgesAttack( const Object *obj, const Object *target, CommandSourceType commandSource, AbleToAttackType type, CanAttackResult &result ) const
+{
+	const CC3HordeContain *horde = CC3HordeContain::of( obj );
+	if( horde == nullptr )
+		return FALSE;
+	if( const CC3HordeContain *enemy = CC3HordeContain::of( target ) )
+		target = enemy->getNearestMember( obj );
+	// (645BDF, 615F9D, 5FA46E) one of its members speaks for it. GGC_CC3_HORDE_ATTACK_OLD=1: any of them, as before
+	if( CC3HordeContain::attackOn() )
+	{
+		result = TheActionManager->getCanAttackObject( horde->getSpeaker(), target, commandSource, type );
+		return TRUE;
+	}
+	result = ATTACKRESULT_NOT_POSSIBLE;
+	for( Int i = 0; target && i < horde->getMemberCount(); ++i )
+	{
+		const Object *member = TheGameLogic->findObjectByID( horde->getMember( i ) );
+		const CanAttackResult r = member ? TheActionManager->getCanAttackObject( member, target, commandSource, type ) : ATTACKRESULT_NOT_POSSIBLE;
+		if( r == ATTACKRESULT_POSSIBLE )
+		{
+			result = r;
+			return TRUE;
+		}
+		if( r == ATTACKRESULT_POSSIBLE_AFTER_MOVING || (r == ATTACKRESULT_INVALID_SHOT && result == ATTACKRESULT_NOT_POSSIBLE) )
+			result = r;
+	}
+	return TRUE;
 }

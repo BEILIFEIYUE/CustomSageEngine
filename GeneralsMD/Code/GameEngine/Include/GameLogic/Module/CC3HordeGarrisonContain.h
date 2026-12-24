@@ -44,10 +44,38 @@
 #include "GameLogic/Module/GarrisonContain.h"
 
 //-------------------------------------------------------------------------------------------------
+class CC3HordeGarrisonContainModuleData : public GarrisonContainModuleData
+{
+public:
+	Coord3D m_entryPosition;		///< (5D27B4) where one gets in and comes out at, from its middle, turned as it is
+	Coord3D m_exitOffset;			///< (5D2826) where one that comes out walks to
+	UnsignedInt m_exitDelay;		///< (5C1ED3) frames between two that come out (0: all at once)
+
+	CC3HordeGarrisonContainModuleData() : m_exitDelay(0)
+	{
+		m_entryPosition.zero();
+		m_exitOffset.zero();
+	}
+
+	static void buildFieldParse( MultiIniFieldParse &p )
+	{
+		GarrisonContainModuleData::buildFieldParse( p );
+		static const FieldParse dataFieldParse[] =
+		{
+			{ "EntryPosition", INI::parseCoord3D, nullptr, offsetof( CC3HordeGarrisonContainModuleData, m_entryPosition ) },
+			{ "ExitOffset", INI::parseCoord3D, nullptr, offsetof( CC3HordeGarrisonContainModuleData, m_exitOffset ) },
+			{ "ExitDelayFrames", INI::parseUnsignedInt, nullptr, offsetof( CC3HordeGarrisonContainModuleData, m_exitDelay ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		p.add( dataFieldParse );
+	}
+};
+
+//-------------------------------------------------------------------------------------------------
 class CC3HordeGarrisonContain : public GarrisonContain
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3HordeGarrisonContain, "CC3HordeGarrisonContain" )
-	MAKE_STANDARD_MODULE_MACRO( CC3HordeGarrisonContain )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3HordeGarrisonContain, CC3HordeGarrisonContainModuleData )
 
 public:
 	CC3HordeGarrisonContain( Thing *thing, const ModuleData *moduleData );
@@ -58,8 +86,16 @@ public:
 
 	/// what is inside, the squads' members left out
 	virtual UnsignedInt getContainCount() const override;
+	/// a member: when its squad is in it (5FB86A)
+	virtual Bool isValidContainerFor( const Object *obj, Bool checkCapacity ) const override;
+	virtual Bool isExitBusy() const override;
+	/// a squad: its members first (63F996)
+	virtual void exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor ) override;
 	virtual void onContaining( Object *obj, Bool wasSelected ) override;
 	virtual void onRemoving( Object *obj ) override;
 	/// everyone out: the squads and the units of their own (the members go with their squads)
 	virtual void orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly ) override;
+
+private:
+	UnsignedInt m_exitBusyUntil;
 };

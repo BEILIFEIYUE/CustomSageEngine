@@ -39,6 +39,7 @@ public:
 	// ---- a unit's answer (pickAndPlayUnitVoiceResponse)
 	/// the selected ones, the one that speaks first in front (reordered: room for a list of its own)
 	virtual const DrawableList *voiceOrder( const DrawableList *list, DrawableList &reordered ) const { return list; }
+	virtual Object *speakerOf( Object *obj ) const { return obj; }				///< the one that answers for it
 	/// the message whose voice answers msgType
 	virtual GameMessage::Type voiceTypeOf( GameMessage::Type msgType ) const { return msgType; }
 	/// TRUE: it has answered for this special power, with sound (or none: sound unchanged)
@@ -49,6 +50,8 @@ public:
 	virtual GameMessage::Type moveVoiceType( GameMessage::Type msgType ) const { return GameMessage::MSG_DO_MOVETO; }
 
 	// ---- orders
+	/// an order at pos on obj (its drawable draw): on the part of it that is meant; TRUE: both are changed
+	virtual Bool refineTarget( const Coord3D *pos, Drawable *&draw, Object *&obj ) const { return FALSE; }
 	/// TRUE: the move, attack move or force move to pos is not given
 	virtual Bool refusesMove( GameMessage::Type msgType, const Coord3D *pos ) const { return FALSE; }
 	/// TRUE: the selected ones take no order on the ground; result: what the evaluation returns

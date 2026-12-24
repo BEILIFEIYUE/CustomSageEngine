@@ -89,6 +89,9 @@ void RA3SpecialPowerNugget::executeOnImpact(const RA3WeaponHitContext &hit) cons
 					spm ? "its module used" : "no module");
 		if (!spm)
 			return;
+		// (Command & Conquer 3: 5EE0C2 / 5DFC74 ask first, 49B09E -> 619A96 -> 5E757E: ready)
+		if (Sage::structuredGame(Sage::currentGame()) && !spm->isReady())
+			return;
 		if (at)
 			spm->doSpecialPowerAtObject(at, 0);
 		else if (hit.impactPos)

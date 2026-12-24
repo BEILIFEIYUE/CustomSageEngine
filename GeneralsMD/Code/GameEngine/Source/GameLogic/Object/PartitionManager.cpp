@@ -3935,6 +3935,8 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 			// relationship checks
 			if( options->relationshipObject )
 			{
+				if( BitIsSet( options->flags, FPF_IGNORE_TIBERIUM ) && options->relationshipObject->getRelationship( them ) != ENEMIES && isTiberium( them ) )
+					continue;
 
 				// if this is an ally/neutral unit and we ignore those, do so
 				if( BitIsSet( options->flags, FPF_IGNORE_ALLY_OR_NEUTRAL_UNITS ) == TRUE &&

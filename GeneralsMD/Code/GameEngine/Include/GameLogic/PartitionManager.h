@@ -115,6 +115,7 @@ enum FindPositionFlags CPP_11(: Int)
 	FPF_IGNORE_ENEMY_STRUCTURES						= 0x00000040,		// ignore enemy structures (requires relationshipObject)
 	FPF_USE_HIGHEST_LAYER									= 0x00000080,		// examine pos on highest layer at given xy (rather than on ground layer)
 	FPF_CLEAR_CELLS_ONLY									= 0x00000100,		// Reject anything that is not PathFindCell::Clear
+	FPF_IGNORE_TIBERIUM										= 0x00000200,		// Command & Conquer 3 (686B90): HARVESTABLE and TIBERIUM_FIELD objects not the relationshipObject's enemies are no obstacles
 };
 // ----------------------------------------------------------------------------------------------
 
@@ -1315,6 +1316,7 @@ public:
 	static PartitionManager *create();		///< OpenCNC: the current game's
 
 	// OpenCNC: what a game changes; Zero Hour's here
+	virtual Bool isTiberium( const Object *obj ) const { return FALSE; }	///< FPF_IGNORE_TIBERIUM leaves it out
 	/// a filter for what shooter may take as a target by itself, in the place of PartitionFilterRejectBuildings (NEW, the caller's);
 	/// nullptr: that one
 	virtual PartitionFilter *newAutoAcquireFilter( const Object *shooter ) const { return nullptr; }

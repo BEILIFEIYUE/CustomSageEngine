@@ -249,7 +249,7 @@ Bool RA3ObjectExtension::isPhysicsModule(const Module *made) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::createExperienceTracker(const Player *controller)
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family())
+	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
 		return FALSE;
 	m_experienceTracker = newInstance(RA3ExperienceTracker)(m_object);
 	if (controller)
@@ -322,6 +322,8 @@ void RA3ObjectExtension::removed()
 void RA3ObjectExtension::teamSet(const Team *oldTeam)
 {
 	RA3GlobalSettings1C::onObjectTeamChanged(m_object);
+	if (oldTeam == nullptr && m_firstOwner < 0 && m_object->getControllingPlayer() != nullptr)
+		m_firstOwner = m_object->getControllingPlayer()->getPlayerIndex();
 	// (rules 4, E256 12-14, the fourth cycle's no. 6 CAPTURE_UPGRADES; R51-37 = R51C-37-1, r51_result_C-cont R51-37: 7AEDB0 -> 7AE280
 	// (its 31 callers: every team change) -> 7AE3BF call 779220 with the new team valid = the upgrade modules again, mask = the player's
 	// +0x58 with the object's +0x3F8, one done skipped, E2 call + E1 body; corrects round 50's "no upgrades at a capture") a team change, not
@@ -414,7 +416,7 @@ void RA3ObjectExtension::applyMapRecruitable(Bool recruitable)
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::applyMapUpgrade(const AsciiString &name)
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family())
+	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
 		return FALSE;
 	if (const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(name) : nullptr)
 		giveUpgrade(m_object, ut);
@@ -440,7 +442,7 @@ void RA3ObjectExtension::applyMapUpgrades(Dict *properties)
 			if (p > start)
 			{
 				std::string tok(start, static_cast<size_t>(p - start));
-				if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+				if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::sage2Game())
 				{
 					const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(AsciiString(tok.c_str())) : nullptr;
 					if (ut)
@@ -603,7 +605,7 @@ void RA3ObjectExtension::statusChanged()
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::updateUpgradeModules()
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family())
+	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
 		return FALSE;
 	RA3UpgradeMaskType ra3Mask;
 	ra3Mask.clear();
@@ -626,7 +628,7 @@ Bool RA3ObjectExtension::updateUpgradeModules()
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::refreshSubObjectUpgrades()
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family())
+	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
 		return FALSE;
 	for (BehaviorModule** module = m_object->getBehaviorModules(); *module; ++module)
 	{
@@ -1962,7 +1964,7 @@ Bool RA3ObjectExtension::getDisguise(Bool &disguised, const ThingTemplate *&as, 
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::crcUpgrades(Xfer *xfer)
 {
-	if (TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+	if (TheGlobalData->m_ra3Only && Sage::sage2Game())
 		xfer->xferUser(&m_upgradesCompleted, sizeof(m_upgradesCompleted));
 }
 
@@ -1975,7 +1977,7 @@ Snapshot *RA3ObjectExtension::getExperienceSnapshot()
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::xferUpgrades(Xfer *xfer)
 {
-	if (TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+	if (TheGlobalData->m_ra3Only && Sage::sage2Game())
 		RA3UpgradeCenter::xferUpgradeMask( xfer, &m_upgradesCompleted );
 }
 
@@ -1993,7 +1995,7 @@ void RA3ObjectExtension::crc(Xfer *xfer)
 	* frame, the pose history and the view cells are not saved, as the original's */
 void RA3ObjectExtension::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// 2: its first owner
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2017,5 +2019,7 @@ void RA3ObjectExtension::xfer(Xfer *xfer)
 	xfer->xferBool(&unsettled);
 	if (xfer->getXferMode() == XFER_LOAD)
 		RA3BuildabilityGrid::setUnsettled(m_object, unsettled);
+	if (version >= 2)
+		xfer->xferInt(&m_firstOwner);
 }
 

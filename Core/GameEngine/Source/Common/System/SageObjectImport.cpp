@@ -116,7 +116,7 @@ std::string antiLines(const TokenObject &t)
 			s += std::string("  ") + a.engine + " = Yes\n";
 	// (R11.2 (3)) what it must not target (ForbiddenAntiMask: the dolphin's sonar and the Naginata's torpedoes
 	// at what is on land), Red Alert 3 and Uprising
-	if (Sage::isRedAlert3Family() && t.has("ForbiddenAntiMask"))
+	if (Sage::sage2Game() && t.has("ForbiddenAntiMask"))
 	{
 		const std::vector<uint32_t> forbidden = t.getFlags("ForbiddenAntiMask", WeaponAntiWords);
 		for (const auto &a : ANTI)
@@ -366,7 +366,7 @@ const char *engineDeath(const char *ra3)
 		// engine DEATH_EXTRA_2 so repairing an irradiated unit detaches cleanly without firing SovietRadiationSecondaryWeapon!
 		const char *irradRepairOld = GGC_LOGIC_ENV("GGC_RA3_IRRADIATE_REPAIR_DEATH_OLD");
 		if (strcmp(ra3, "EXTRA_1") == 0 && !(irradRepairOld != nullptr && irradRepairOld[0] == '1') &&
-		    (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		    sage2Game())
 			return "EXTRA_2";
 	}
 	return nullptr;
@@ -447,7 +447,7 @@ std::string dieMux(const TokenObject &mux)
 	{
 		const std::string exempt = flagNames(mux.getFlags("ExemptStatus", ObjectStatusWords), ObjectStatusNames);
 		const std::string required = flagNames(mux.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
-		if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+		if (sage2Game())
 		{
 			if (!exempt.empty())
 				s += "    RA3ExemptStatus = " + exempt + "\n";
@@ -723,6 +723,10 @@ private:
 	std::string objectFilterAsset(const Asset &a);
 	std::string nuggetFilter(const TokenObject &n);
 	std::string powerFilter(uint32_t spId);
+	/// a behaviour of Command & Conquer 3's that has its own module (or none yet); false: not one of those
+	bool cc3Sage2Module(std::string &behaviors, const TokenObject &m);
+	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
+	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
 	std::string fxList(const Asset &fx);
 	std::string commandSet(const Asset &cs);
@@ -868,7 +872,7 @@ std::string Importer::upgrade(uint32_t id)
 			const TokenObject t = TokenObject::root(*u);
 			const TokenObject dep = t.object("GameDependency");
 			const bool prereqOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD")[0] == '1';
-			if (dep.valid() && !prereqOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			if (dep.valid() && !prereqOld && sage2Game())
 			{
 				for (const uint32_t off : dep.valueList("RequiredObject"))
 				{
@@ -889,7 +893,7 @@ std::string Importer::upgrade(uint32_t id)
 					}
 				}
 			}
-			if (dep.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			if (dep.valid() && sage2Game())
 			{
 				collectDependencyData(dep, name, "[ra3upgrade]", item.dep);
 				for (const uint32_t off : dep.valueList("NeededUpgrade"))
@@ -921,11 +925,11 @@ std::string Importer::upgrade(uint32_t id)
 		type = t.getU32("Type", 1);
 		buildTime = t.getFloat("BuildTime");
 		cost = t.getInt("BuildCost");
-		if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+		if (sage2Game())
 			options = t.getU32("Options", 0);
 		const TokenObject dep = t.object("GameDependency");
 		const bool prereqOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD")[0] == '1';
-		if (dep.valid() && !prereqOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		if (dep.valid() && !prereqOld && sage2Game())
 		{
 			for (const uint32_t off : dep.valueList("RequiredObject"))
 				if (const Asset *o = opt.find ? opt.find("GameObject", dep.u32At(off)) : nullptr)
@@ -937,7 +941,7 @@ std::string Importer::upgrade(uint32_t id)
 		// OpenCNC (rules 4, MC-1 L1: GD-3 / GD-8; R41A-8, E2: the compiled Upgrade_AlliedTech2 / 3 keep STRUCTURE_UNPACKING) its
 		// GameDependency's other fields (dependencyKeys), whatever GGC_RA3_UPGRADE_PREREQ_OLD; a NeededUpgrade naming itself (left
 		// out above; the original's 4D7C00 asks it as it is: never researched; the data has none): RA3DepNeedsItself
-		if (dep.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		if (dep.valid() && sage2Game())
 		{
 			depKeys = dependencyKeys(dep, name, "[ra3upgrade]");
 			for (const uint32_t off : dep.valueList("NeededUpgrade"))
@@ -1008,7 +1012,7 @@ std::string Importer::specialPower(uint32_t id)
 				}
 			}
 		}
-		if (t.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		if (t.valid() && sage2Game())
 		{
 			const TokenObject dep = t.object("GameDependency");
 			if (dep.valid())
@@ -1147,7 +1151,7 @@ std::string Importer::specialPower(uint32_t id)
 	// (dependencyKeys), its NeededUpgrade (RA3DepNeededUpgrades; the data has none) and its RequiredObject when it has no
 	// RequiredPlayerTech (RA3DepRequiredObjects: the original reads it either way; every one in the data has one: RA3RequiredObjects
 	// above), read only under rules 4 (SpecialPowerTemplate::ra3DepAllows)
-	if (t.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	if (t.valid() && sage2Game())
 	{
 		const TokenObject dep = t.object("GameDependency");
 		if (dep.valid())
@@ -1210,7 +1214,7 @@ std::string Importer::specialPower(uint32_t id)
 	// only while one of RequiredConditions is (when it has any; the original's 0x83FA00); its target's, only with
 	// TARGET_NEEDS_OBJECT_STATUS among its Flags: all of RequiredTargetObjectStatus, none of DisallowedTargetObjectStatus
 	// (0x6EC6D0). ObjectStatusBitFlags, by name (Red Alert 3's statuses: RA3WeaponStatuses)
-	if (t.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	if (t.valid() && sage2Game())
 	{
 		auto statuses = [&](const char *field, const char *engine)
 		{
@@ -1290,6 +1294,14 @@ std::string Importer::specialPower(uint32_t id)
 	return name;
 }
 
+/// Command & Conquer 3's SpecialPowerNugget uses the shooter's module of the power (603FF8, 604049 -> 5EE0C2, 5DFC74), as Red
+/// Alert 3's does. GGC_CC3_MINDCONTROL_OLD=1: nothing, as before
+static bool cc3NuggetPower()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
+	return structuredGame(currentGame()) && sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
 /// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT: OCP2-11 / CHR-R1 plan A, the coordinator 12-08) whether a Chronal Rift's teleport
 /// (TeleportStoredObjectsSpecialPower with a GetObjectsCurrentlyAtStorePosition update and a DelayTime: the human's button) is imported as
 /// its own module (Importer::ra3RiftTeleportModule): Red Alert 3, Uprising, GGC_RA3_PP_RIFT_TELEPORT_OLD not 1 (=1: skipped, as the HEAD:
@@ -1299,7 +1311,7 @@ __declspec(noinline)
 #endif
 bool ra3RiftTeleportImport()
 {
-	return (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
+	return sage2Game() &&
 		!(GGC_LOGIC_ENV("GGC_RA3_PP_RIFT_TELEPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PP_RIFT_TELEPORT_OLD")[0] == '1');
 }
 
@@ -1313,7 +1325,7 @@ __declspec(noinline)
 #endif
 std::string ra3RiftShaderLine(const TokenObject &update)
 {
-	if (!update.valid() || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	if (!update.valid() || (!sage2Game()))
 		return std::string();
 	const Asset *s = update.has("Shader") ? update.getRef("Shader") : nullptr;
 	return s ? std::string("    RA3RiftShader = ") + s->instanceName() + "\n" : std::string();
@@ -1498,7 +1510,7 @@ __declspec(noinline)
 #endif
 void Importer::appendObjectDepConditions(std::string &pre, const TokenObject &dep)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	static const struct { const char *field, *key; } MC[] = {
 		{"ForbiddenModelConditions", "RA3DepForbiddenConditions"},
@@ -1626,7 +1638,7 @@ std::string Importer::upgradeMux(const TokenObject &m)
 	// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14: the module data's byte +0x1E, E1) Permanent: its effects stay when the
 	// upgrade is taken away (UpgradeMuxData::m_ra3Permanent, read under rules 4 only; in the data only the two CC3 flags'
 	// SubObjectsUpgrade, below)
-	if (!s.empty() && m.getBool("Permanent") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	if (!s.empty() && m.getBool("Permanent") && sage2Game())
 		s += "    RA3Permanent = Yes\n";
 	return s;
 }
@@ -1682,7 +1694,7 @@ static void antiMaskBits(const TokenObject &t, uint32_t &outAnti, uint32_t &outF
 	for (const auto &a : ANTI_BITS)
 		if (flagSet(anti, enumValue(WeaponAntiNames, a.ra3)))
 			outAnti |= a.bit;
-	if (Sage::isRedAlert3Family() && t.has("ForbiddenAntiMask"))
+	if (Sage::sage2Game() && t.has("ForbiddenAntiMask"))
 	{
 		const std::vector<uint32_t> forbidden = t.getFlags("ForbiddenAntiMask", WeaponAntiWords);
 		for (const auto &a : ANTI_BITS)
@@ -1710,7 +1722,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 	auto filteredPower = [&](const TokenObject &n)
 	{
 		if (disguiseNuggetOld || !n.isType("SpecialPowerNugget") ||
-		    !(currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		    !sage2Game())
 			return false;
 		const Asset *spa = ref(n, "SpecialPowerTemplate", "SpecialPowerTemplate");
 		return spa && spa->data && TokenObject::root(*spa).flagNamed("Flags", "NEEDS_OBJECT_FILTER");
@@ -1724,7 +1736,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			if (const Asset *hint = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate"))
 				damageOf(*hint, damage, radius, dtype, death, 1);
 		const bool zeroOld = GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
-		const bool ra3Holds = !zeroOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool ra3Holds = !zeroOld && sage2Game();
 		const bool hinted = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
 		for (const TokenObject &n : t.list("Nuggets"))
 		{
@@ -1796,7 +1808,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 	std::string upgradeNamesKey;
 	std::vector<std::string> upgradeNamesVec;
 
-	const bool r4Weapon = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
+	const bool r4Weapon = sage2Game();
 	const bool r4NugFrames = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD") && GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD")[0] == '1');
 	const bool r4VetProj = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD") && GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD")[0] == '1');
 	const bool r4TestType = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_NUGGET_TESTTYPE_OLD") && GGC_LOGIC_ENV("GGC_RA3_NUGGET_TESTTYPE_OLD")[0] == '1');
@@ -1819,7 +1831,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		upgradeNamesVec.clear();
 	};
 
-	const bool ra3Rules = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
+	const bool ra3Rules = sage2Game();
 	const bool powerNuggetsOld = GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
 	const bool hintedPower = ra3Rules && !powerNuggetsOld &&
 	                         ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
@@ -2438,7 +2450,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		else if (n.isType("TintObjectsNugget"))
 		{
 			const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");
-			if (!(tintOld != nullptr && tintOld[0] == '1') && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			if (!(tintOld != nullptr && tintOld[0] == '1') && sage2Game())
 			{
 				BinaryWeaponEffectSpec e;
 				e.type = BinaryWeaponEffectSpec::EFF_TINTOBJECTS;
@@ -2479,6 +2491,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 				BinaryWeaponEffectSpec e;
 				e.type = BinaryWeaponEffectSpec::EFF_SPECIALPOWER;
 				e.targetName = specialPower(sp);
+				e.ra3NuggetPower = cc3NuggetPower();
 				e.filter = structuredGame(currentGame()) || filteredPower(n) ? powerFilter(sp) : nuggetFilter(n);
 				binEffects.push_back(std::move(e));
 			}
@@ -2901,7 +2914,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 std::string Importer::weapon(const Asset &w, int depth)
 {
 	// (Red Alert 3's nuggets have no text form: always from the compiled data)
-	if (opt.directBinaryTemplates || currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (opt.directBinaryTemplates || sage2Game())
 		return weaponBinary(w, depth);
 	const std::string name = opt.prefix + w.instanceName();
 	if (done.count("W:" + name) || depth > 4)
@@ -2921,7 +2934,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	auto filteredPower = [&](const TokenObject &n)
 	{
 		if (disguiseNuggetOld || !n.isType("SpecialPowerNugget") ||
-		    !(currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		    !sage2Game())
 			return false;
 		const Asset *spa = ref(n, "SpecialPowerTemplate", "SpecialPowerTemplate");
 		return spa && spa->data && TokenObject::root(*spa).flagNamed("Flags", "NEEDS_OBJECT_FILTER");
@@ -2941,7 +2954,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 		// would not use it with none. (R5.10) Likewise the harpoon's, the molotov's in a garrison, and a part of the
 		// full health (Yuriko's psychic crush, 4%: as of a 1000 one)
 		const bool zeroOld = GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
-		const bool ra3Holds = !zeroOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool ra3Holds = !zeroOld && sage2Game();
 		const bool hinted = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
 		for (const TokenObject &n : t.list("Nuggets"))
 		{
@@ -3032,7 +3045,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// UPGNUG_ORDER: a nugget needing an upgrade run where it is in the list (75A5D0), its delay kept; VET_PROJECTILE: the veteran
 	// projectiles; NUGGET_TESTTYPE: AttributeModifier's / FireOnObjects' PartitionFilterTestType; POWER_NUGGET: a SpecialPowerNugget
 	// of the shooter's own power
-	const bool r4Weapon = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
+	const bool r4Weapon = sage2Game();
 	const bool r4NugFrames = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD") && GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD")[0] == '1');
 	const bool r4UpgOrder = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_UPGNUG_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPGNUG_ORDER_OLD")[0] == '1');
 	const bool r4VetProj = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD") && GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD")[0] == '1');
@@ -3081,7 +3094,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	};
 	// (R11.2 (4)) Red Alert 3, Uprising: every nugget as the original checks them to choose targets (WeaponEffect.h,
 	// WeaponNuggetCheck): its kind, its upgrades and filter, a damage nugget's damage, a projectile's warhead
-	const bool ra3Rules = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
+	const bool ra3Rules = sage2Game();
 	std::string nuggetChecks;
 	// (2026-10-29) Red Alert 3, Uprising: a SpecialPowerNugget of a weapon whose AI hint names a warhead (Natasha's laser:
 	// the bombing run's) calls that power at what it hits, as Command & Conquer 3's (SpecialPower: her OCLSpecialPower's
@@ -3759,7 +3772,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 		else if (n.isType("TintObjectsNugget"))
 		{
 			const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");
-			if (!(tintOld != nullptr && tintOld[0] == '1') && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			if (!(tintOld != nullptr && tintOld[0] == '1') && sage2Game())
 			{
 				float tr = 0.5f, tg = 0.0f, tb = 0.5f;
 				const TokenObject col = n.object("Color");
@@ -3804,6 +3817,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			{
 				effects += "  Effect = SpecialPower\n";
 				effects += "    Power = " + specialPower(sp) + "\n";
+				if (cc3NuggetPower())
+					effects += "    RA3NuggetPower = Yes\n";
 				// (Red Alert 3's: the nugget's own filter)
 				const std::string filter = structuredGame(currentGame()) || filteredPower(n) ? powerFilter(sp) : nuggetFilter(n);
 				if (!filter.empty())
@@ -4359,6 +4374,34 @@ static bool cc3Economy()
 	return structuredGame(currentGame()) && !old;
 }
 
+/// the squads that drive their members themselves (CC3HordeContain), in every game with squads
+static bool hordeFormOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_FORM_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// Command & Conquer 3's harvesters, fields and refineries by their own modules. GGC_CC3_HARVEST_OLD=1: the harvesters only
+/// drive, the older field and dock
+static bool cc3HarvestOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_HARVEST_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// Command & Conquer 3's harvester's own fields (CC3SupplyTruckAIUpdate), as they are; times in seconds
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void cc3HarvesterLines(std::string &s, const TokenObject &a)
+{
+	s += "    MaxBoxes = " + std::to_string(a.getU32("MaxBoxes")) + "\n";
+	for (const char *k : {"SupplyCenterActionDelay", "SupplyWarehouseScanDistance", "HarvestActivationRange", "HarvestPreparationTime", "HarvestActionTime"})
+		s += std::string("    ") + k + " = " + num(a.getFloat(k)) + "\n";
+	s += std::string("    HarvestsFromRearEnd = ") + (a.getBool("HarvestsFromRearEnd") ? "Yes" : "No") + "\n";
+	s += std::string("    CanPathThroughUnitsWhileHarvesting = ") + (a.getBool("CanPathThroughUnitsWhileHarvesting", true) ? "Yes" : "No") + "\n";
+}
+
 /// (multi-game 1.3.17c2) a KindOf name in a filter as the engine knows it: Command & Conquer 3's, Kane's Wrath's NEUTRAL_TECH is
 /// the engine's TECH_BUILDING, as their objects' (kindOf; Red Alert 3's filters as before)
 static const char *filterKindName(const char *name)
@@ -4566,6 +4609,115 @@ std::string Importer::powerFilter(uint32_t spId)
 	return s;
 }
 
+/// GGC_RA3_MINDCONTROL_OLD=1: Red Alert 3's TemporaryOwnerSpecialPower not read, as before
+static bool ra3MindOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MINDCONTROL_OLD");
+	return !structuredGame(currentGame()) && sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// Red Alert 3's mind control (7CB280, 7B6410): a SpecialPower module like the others, with a SlaveStatus. None of its own
+/// units has it
+static bool ra3MindPower(const TokenObject &m)
+{
+	return m.isType("TemporaryOwnerSpecialPower") && ra3MindOn();
+}
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3MindStatusLine(std::string &behaviors, const TokenObject &m)
+{
+	const std::string status = ra3MindPower(m) ? flagNames(m.getFlags("SlaveStatus", ObjectStatusWords), ObjectStatusNames) : std::string();
+	if (!status.empty())
+		behaviors += "    SlaveStatus = " + status + "\n";
+}
+
+/// (735320) a module named with TriggerType TARGET_OBJECT (2; its default is TARGET_POSITION) gets the target
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+std::string Importer::ra3MindChain(const TokenObject &t, const TokenObject &m)
+{
+	if (!m.isType("ActivateModuleSpecialAbilityUpdate") || !ra3MindOn())
+		return std::string();
+	for (const TokenObject &mod : m.list("SpecialPowerModules"))
+		if (mod.getInt("TriggerType", 1) == 2 && mod.getU32("ModuleId") != 0)
+			for (const TokenObject &b : t.list("Behaviors"))
+				if (b.getU32("id") == mod.getU32("ModuleId") && b.isType("TemporaryOwnerSpecialPower"))
+				{
+					const uint32_t sp = refId(b, "SpecialPowerTemplate", "SpecialPowerTemplate");
+					return sp ? "    ChainedPower = " + specialPower(sp) + "\n" : std::string();
+				}
+	return std::string();
+}
+
+/// Command & Conquer 3's Tiberium fields, their crystals and its refineries' docks (CC3TiberiumFieldBehavior,
+/// CC3TiberiumCrystalBehavior, CC3SupplyCenterDockUpdate): their fields as they are, times in seconds
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
+{
+	// (mind control: CC3TemporaryOwnerSpecialPowerModule, 6664DE / 660B84; written below. GGC_CC3_MINDCONTROL_OLD=1: none)
+	const char *mindOld = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
+	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
+		return false;
+	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
+		if (m.isType(k))
+		{
+			res.skipped.push_back(std::string("Behaviors/") + k + " (not read from the binary yet)");
+			return true;
+		}
+	if ((!m.isType("TiberiumField") && !m.isType("TiberiumCrystal") && !m.isType("SupplyCenterDockUpdate")) || !cc3HarvestOn())
+		return false;
+	auto real = [&](const char *k, float d) { behaviors += std::string("    ") + k + " = " + num(m.getFloat(k, d)) + "\n"; };
+	auto whole = [&](const char *k, int d) { behaviors += std::string("    ") + k + " = " + std::to_string(m.getInt(k, d)) + "\n"; };
+	auto yes = [&](const char *k) { behaviors += std::string("    ") + k + " = " + (m.getBool(k, false) ? "Yes" : "No") + "\n"; };
+	if (m.isType("TiberiumField"))
+	{
+		const Asset *crystal = ref(m, "ThingToSpawn", "GameObject");
+		if (!crystal && opt.find)
+			crystal = opt.find("GameObject", m.getId("ThingToSpawn"));
+		if (!crystal)
+		{
+			res.skipped.push_back("Behaviors/TiberiumField (no crystal to grow)");
+			return true;
+		}
+		behaviors += "  Behavior = CC3TiberiumFieldBehavior ModuleTag_CC3TiberiumField\n";
+		behaviors += "    ThingToSpawn = " + createdObject(*crystal) + "\n";
+		for (const char *k : {"Radius", "SpawnOffset"})
+			real(k, 0.0f);
+		for (const char *k : {"ClusterScaleFactor", "ClusterPowerFactor"})
+			real(k, 1.0f);
+		whole("FieldResolution", 40);
+		for (const char *k : {"MaxFieldMoney", "StartingFieldMoney", "CrystalGrowthRate", "LifetimeFieldMoney"})
+			whole(k, 0);
+		yes("KillWhenEmptyAndFinishedSpawning");
+		yes("AllowStartingFieldCrystalsToGrow");
+	}
+	else if (m.isType("TiberiumCrystal"))
+	{
+		behaviors += "  Behavior = CC3TiberiumCrystalBehavior ModuleTag_CC3TiberiumCrystal\n";
+		whole("NumBoxes", 0);
+		whole("ValuePerBox", 0);
+		whole("GrowthStages", 1);
+		real("TimeBetweenGrowthStages", 5.0f);
+		real("GrowthTimePerStage", 3.0f);
+	}
+	else
+	{
+		behaviors += "  Behavior = CC3SupplyCenterDockUpdate ModuleTag_CC3Dock\n";
+		whole("NumberApproachPositions", 0);
+		yes("AllowsPassthrough");
+		real("MinDockTime", 0.0f);
+		real("ObjectsInLineWeight", 13.0f);
+		real("ValueMultiplier", 1.0f);
+		yes("DistributedDeposit");
+	}
+	behaviors += "  End\n";
+	return true;
+}
+
 /// (multi-game 1.3.17c1) Command & Conquer 3's, Kane's Wrath's special power's TargetType (SpecialPowerTemplateTargetType,
 /// in the schema's order): LOCATION, OBJECT, OBJECT_OR_LOCATION, NONE; empty: not known
 std::string Importer::powerTargets(uint32_t spId)
@@ -4598,7 +4750,7 @@ std::string Importer::commandSet(const Asset &cs)
 	// In Red Alert 3 / Uprising, LogicCommand and LogicCommandSet are loaded directly into standalone
 	// RA3LogicCommandStore / RA3LogicCommandSetStore without touching Zero Hour CommandButton / CommandSet.
 	// We still traverse Cmd references so buildable objects are pulled into partial imports and Construction Yards are tagged.
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 	{
 		for (uint32_t off : t.valueList("Cmd"))
 		{
@@ -5031,7 +5183,7 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		// before
 		const bool oclMoveOld = GGC_LOGIC_ENV("GGC_RA3_OCL_MOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_OCL_MOVE_OLD")[0] == '1';
 		const bool fireSpecialPower = option("FIRE_SPECIAL_POWER");
-		const bool ordersR4Only = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
+		const bool ordersR4Only = sage2Game() &&
 								  ((option("ISSUE_MOVE_AFTER_CREATION") && !strafeMove && !moveInPlace) || fireSpecialPower) &&
 								  !oclMoveOld && !((attackReturn || attach) && !orders);
 		if (!ordersR4Only && ((option("ISSUE_MOVE_AFTER_CREATION") && !strafeMove && !moveInPlace) || fireSpecialPower ||
@@ -5519,7 +5671,7 @@ const float RA3_LOGIC_FPS = 15.0f;
 static bool ra3TimesOn()
 {
 	const bool old = GGC_LOGIC_ENV("GGC_RA3_TIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_TIME_OLD")[0] == '1';
-	return !old && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	return !old && sage2Game();
 }
 static std::string ra3TruncatedMs(float seconds, int minFrames = 0)
 {
@@ -5547,7 +5699,7 @@ static uint32_t ra3TruncatedMsU32(float seconds, int minFrames = 0)
 /// GGC_RA3_ABILITY_OPTPARSE_OLD=1. The old keys of each option stay as they were (where they were)
 static std::string abilityOptionsLine(const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return std::string();
 	const std::vector<uint32_t> words = m.getFlags("Options", 2);
 	std::string bits;
@@ -5567,7 +5719,7 @@ static std::string ra3WholeSecondsMs(float seconds)
 /// RA3SpecialAbilityUpdate's ParalyzeAbortTime, only when set (Red Alert 3, Uprising)
 static std::string ra3ParalyzeAbortLine(const TokenObject &m)
 {
-	if ((currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising) || !(m.getFloat("ParalyzeDurationWhenAborted") > 0.0f))
+	if ((!sage2Game()) || !(m.getFloat("ParalyzeDurationWhenAborted") > 0.0f))
 		return std::string();
 	return "    ParalyzeAbortTime = " + ra3TruncatedMs(m.getFloat("ParalyzeDurationWhenAborted")) + "\n";
 }
@@ -5692,7 +5844,7 @@ std::string Importer::projectile(const Asset &go)
 		break;
 	}
 	{
-		const bool isRA3Proj = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool isRA3Proj = sage2Game();
 		const bool projBodyOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD") && GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD")[0] == '1';
 		std::string projBodyCls = isRA3Proj ? "RA3ActiveBody" : "ActiveBody";
 		float projMaxHp = 100.0f;
@@ -5735,7 +5887,7 @@ std::string Importer::projectile(const Asset &go)
 			s += "    MaxHealth = " + num(projMaxHp) + "\n    InitialHealth = " + num(projInitHp) + "\n";
 		s += "  End\n";
 	}
-	const bool isRA3Game = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3Game = sage2Game();
 	s += std::string("  Behavior = ") + (isRA3Game ? "RA3DestroyDie" : "DestroyDie") + " ModuleTag_RA3Die\n  End\n";
 	std::string flight, others;
 	bool isBezierFlight = false;
@@ -5762,7 +5914,7 @@ std::string Importer::projectile(const Asset &go)
 				flight += "    DetonateCallsKill = No\n";
 			if (projectileSpeed(go) <= 0)
 				res.notes.push_back(name + ": ProjectileUpdate without a speed, flies at the weapon's");
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				const TokenObject move = m.object("Movement");
 				if (move.isType("ProjectileMoveInStraightLine") && move.getFloat("Acceleration") <= 0)
@@ -5848,7 +6000,7 @@ std::string Importer::projectile(const Asset &go)
 		}
 		else if (m.isType("FXListBehavior"))
 		{
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				std::string evLines;
 				for (const TokenObject &ev : m.list("Event"))
@@ -5929,7 +6081,7 @@ std::string Importer::armor(const Asset &a)
 			continue;
 		s += std::string("  Armor = ") + damageType(e.getInt("Damage")) + " " + num(e.getFloat("Percent", 1) * 100) + "%\n";
 	}
-	const bool isRA3Family = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3Family = sage2Game();
 	if (isRA3Family)
 	{
 		if (t.getFloat("DamageScalar", 1) != 1)
@@ -6010,7 +6162,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3LocoXsdLines(std::string &s, const TokenObject &t)
 {
-	if ((currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising) || !ra3LocoXsdImportOn())
+	if ((!sage2Game()) || !ra3LocoXsdImportOn())
 		return;
 	const float accelPitchDeg = t.getFloat("AccelPitchLimit") * 180.0f / kPi;
 	if (accelPitchDeg != 0.0f)
@@ -6226,7 +6378,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// a frame), so the rate that makes that a frame at 15 a second. Before: a half turn's time, half as fast
 	// (GGC_RA3_TURNTIME_OLD=1; and the other SAGE games, not checked)
 	const bool turnOld = GGC_LOGIC_ENV("GGC_RA3_TURNTIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURNTIME_OLD")[0] == '1';
-	const bool wholeTurn = !turnOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool wholeTurn = !turnOld && sage2Game();
 	auto rateOf = [wholeTurn](float seconds, float fallback) -> float
 	{
 		if (seconds <= 0.01f)
@@ -6244,7 +6396,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// Hammer's 0.01 s: all of it in one frame; 0.5 s: in 8); none of BrakingSeconds: at once (the engine's default).
 	// GGC_RA3_MOVE14_OLD=1: speed / BrakingSeconds (at least 0.05 s), as before
 	const bool move14Old = GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD")[0] == '1';
-	const bool brakeSteps = !move14Old && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool brakeSteps = !move14Old && sage2Game();
 	if (brakeSteps)
 	{
 		const float steps = ceilf(brakeS * 15.0f);
@@ -6282,7 +6434,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 			s += "  ResubmergeDelay = " + num(f("ResubmergeDelay") * 1000) + "\n";
 		// OpenCNC (rules 4, R42C-3; 744630, E1) and its seconds as they are, for the lock of the sea-level step against going
 		// down (Locomotor.cpp, read only under rules 4: trunc(15 x 3 s) = 45 frames)
-		if (t.has("ResubmergeDelay") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		if (t.has("ResubmergeDelay") && sage2Game())
 			s += "  RA3ResubmergeDelaySeconds = " + rawNum(f("ResubmergeDelay")) + "\n";
 		// (R11.2 (6)) where the surface counts as (WaterSurfaceHeightOffset: the Akula attacking, 9 under the water), and
 		// whether it sets its object's SUBMERGED / SURFACED by it (SEA_LEVEL_SMOOTH_Z: Locomotor::handleBehaviorZ)
@@ -6291,7 +6443,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		if (zName && !strcmp(zName, "SEA_LEVEL_SMOOTH_Z"))
 			s += "  RA3SmoothZ = Yes\n";
 		// OpenCNC (rules 4, E210 12-08, SEA_Z744) and its own step's numbers as the data holds them (ra3SeaStepLines; Locomotor::ra3SeaStep)
-		if (zName && !strcmp(zName, "SEA_LEVEL_SMOOTH_Z") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		if (zName && !strcmp(zName, "SEA_LEVEL_SMOOTH_Z") && sage2Game())
 			ra3SeaStepLines(s, t);
 		// (2026-10-29, test4) on the sea it has friction as on the ground: high over the sea floor the engine counts it as
 		// in the air, where there is none (no AerodynamicFriction), so whatever pushed it sideways (stopping after a turn,
@@ -6395,7 +6547,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// turns it on the spot to its path before it moves (RotateToPath; within 9 degrees it takes the heading at once:
 	// Locomotor::ra3StartTurn). GGC_RA3_STARTTURN_OLD=1: it turns as it goes, as before
 	const bool startTurnOld = GGC_LOGIC_ENV("GGC_RA3_STARTTURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_STARTTURN_OLD")[0] == '1';
-	if (!startTurnOld && !air && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
+	if (!startTurnOld && !air && sage2Game() &&
 	    b("ReorientIfTurnTooSharp") && f("SlowTurnRadius") == 0)
 	{
 		s += "  RA3ReorientAtStart = Yes\n";
@@ -6405,7 +6557,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// Appearance its own (ships and four-wheelers apart). Read by nothing yet but RA3FastTurnRadius, which
 	// Locomotor::ra3NewPath uses only with RA3ReorientAtStart (IDA round 14, 14.4.1: the turning radius it has when it moves
 	// faster than a quarter of its top speed: a new path is then a curve, else it keeps its straight lines)
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 	{
 		// (e7_surf) Red Alert 3's surface bits as they are (the engine's Surfaces above keeps five): 696FC0's gate (CB122C) and
 		// 688C70's surface class read them (RA3Pathfinder::ra3SurfMask, rules 4)
@@ -6479,7 +6631,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// OpenCNC (E194 12-07, the playtest package: PT7-1 / PT6-B1; 525AA0's template +0x17C, E1 + E2) UseTerrainSmoothing (33 templates,
 	// FOUR_WHEELS / TREADS): the client's pose from the body's four corners, a corner over the water at the water's surface
 	// (Drawable's ra3TerrainSmoothGround, GGC_RA3_WATER_WHEELS_OLD; read by no logic)
-	if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && b("UseTerrainSmoothing"))
+	if (sage2Game() && b("UseTerrainSmoothing"))
 		s += "  RA3UseTerrainSmoothing = Yes\n";
 	s += std::string("  CanMoveBackwards = ") + (b("CanMoveBackward") ? "Yes" : "No") + "\n";
 	// OpenCNC (rules 4, E153 12-05, package 9: LC-5 / M-20 / R37-32; 7DCFD0's gate on the current locomotor's +371, E1 dlayer37)
@@ -6529,7 +6681,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// Alert 3 locomotor its AirborneTargetingHeight (73AEA0 reads it for every one: the compiled data's 30, 2, 5, -10; the
 	// engine's key above only for what flies) and its ForbiddenObjectStatus (796890: the Sea-Wing's water locomotors
 	// forbid AIRBORNE_TARGET), read only under rules 4 (AIUpdate.cpp ra3AirborneTargetStep, ra3LocomotorForbidden)
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 	{
 		if (t.has("AirborneTargetingHeight"))
 			s += "  RA3AirborneTargetingHeight = " + std::to_string(t.getInt("AirborneTargetingHeight")) + "\n";
@@ -6550,7 +6702,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 std::string Importer::modelDraw(const TokenObject &t)
 {
 	std::string out;
-	const bool isRA3 = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3 = sage2Game();
 	const std::vector<TokenObject> draws = t.list("Draws");
 	for (size_t i = 0; i < draws.size(); ++i)
 	{
@@ -6858,7 +7010,7 @@ std::string Importer::soundClientBehaviors(const TokenObject &t)
 {
 	std::string s;
 	int loops = 0, selectors = 0, animSounds = 0;
-	const bool isRA3 = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3 = sage2Game();
 	// For C&C3 / KW (not RA3/Uprising, where Drawable::updateDrawable plays SoundMoveLoop natively):
 	if (!isRA3)
 	{
@@ -7143,7 +7295,7 @@ void Importer::ra3EmitSlaughterContainModule(std::string &behaviors, const Token
 											 bool multiContainImport, int &slaughterContains, bool &hasContainer)
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_OLD");
-	if ((currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising) || (v != nullptr && v[0] == '1'))
+	if ((!sage2Game()) || (v != nullptr && v[0] == '1'))
 	{
 		res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 		return;
@@ -7308,7 +7460,7 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	// IgnoreDisabledBitsForRiders names (default UNDERPOWERED EMP), as the engine's: USER_PARALYZED as PARALYZED, INFILTRATED as
 	// HACKED, TEMPORARILY_BUSY none (not a type of ours: never passed, STAND-IN). EngineerContain / InfiltratorContain never
 	// (7A8B80): not made here
-	if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && m.getBool("PassDisabilityToRiders", false))
+	if (sage2Game() && m.getBool("PassDisabilityToRiders", false))
 	{
 		std::string ignore;
 		if (m.has("IgnoreDisabledBitsForRiders"))
@@ -7410,7 +7562,7 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	}
 	// the upgrades a passenger gives (the object's SecondaryObjectListenerModule)
 	s += passengerUpgrades;
-	if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && m.isType("ContestableGarrisonContain"))
+	if (sage2Game() && m.isType("ContestableGarrisonContain"))
 	{
 		s += "    RA3Contestable = Yes\n";
 		const std::string reqClear = flagNames(m.getFlags("RequiredClearingObjectStatus", ObjectStatusWords), ObjectStatusNames);
@@ -7426,6 +7578,25 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	s += "  End\n";
 	(void)id;
 	return s;
+}
+
+/// Command & Conquer 3's HordeGarrisonContain and TunnelContain (62E46A, 5C1ED3): where one gets in and comes out, how long
+/// between two. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+std::string cc3WayOut(const TokenObject &m, std::string c, bool exitOffset)
+{
+	std::string s;
+	for (const char *key : {"EntryPosition", "ExitOffset"})
+		if (exitOffset || strcmp(key, "ExitOffset") != 0)
+			if (const uint32_t off = m.offset(key))
+				s += std::string("    ") + key + " = X:" + num(m.floatAt(off)) + " Y:" + num(m.floatAt(off + 4)) + " Z:" +
+				     num(m.floatAt(off + 8)) + "\n";
+	if (m.getU32("ExitDelay"))
+		s += "    ExitDelayFrames = " + std::to_string(m.getU32("ExitDelay")) + "\n";
+	c.insert(c.size() - std::string("  End\n").size(), s);
+	return c;
 }
 
 /// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6; 7CB660 -> 70B170 E1 + E2; claude_docs/pkg9_1205.md) a
@@ -7464,7 +7635,7 @@ __declspec(noinline)
 #endif
 void ra3AutoHealR4Lines(std::string &behaviors, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	behaviors += "    HealingDelayR4 = " + ra3TruncatedMs(m.getFloat("HealingDelay", 1)) + "\n";
 	behaviors += "    StartHealingDelayR4 = " + ra3TruncatedMs(m.getFloat("StartHealingDelay")) + "\n";
@@ -7479,7 +7650,7 @@ __declspec(noinline)
 #endif
 void ra3LifetimeNoneLine(std::string &out, int deathType)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	if (deathType <= 0)	// not written (-1) or NONE (0)
 		out += "    RA3LifetimeDeathNone = Yes\n";
@@ -7495,7 +7666,7 @@ __declspec(noinline)
 #endif
 void ra3DisguiseInstantLine(std::string &out)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	out += "    RA3DisguiseInstant = Yes\n";
 }
@@ -7511,7 +7682,7 @@ __declspec(noinline)
 #endif
 void ra3FieldFireStatusLine(std::string &out)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	out += "    RA3FieldFireStatus = Yes\n";
 }
@@ -7525,7 +7696,7 @@ __declspec(noinline)
 #endif
 void ra3IdleWhenStartingLine(std::string &out, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	if (GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD")[0] == '1')
 		return;
@@ -7543,7 +7714,7 @@ __declspec(noinline)
 #endif
 void ra3MinerCapacityLine(std::string &out, const TokenObject &miner)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	out += "    RA3DeliveryCapacity = " + std::to_string(miner.getU32("DeliveryCapacity", 1000)) + "\n";
 }
@@ -7559,7 +7730,7 @@ __declspec(noinline)
 #endif
 static void ra3ReloadEntryLines(std::string &out, const TokenObject &t, const ImportOptions &opt)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	const bool slotIdOrder = currentGame() == Game::RedAlert3 &&
 		!(GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD")[0] == '1');
@@ -7615,7 +7786,7 @@ __declspec(noinline)
 #endif
 void ra3TriggerModFramesLine(std::string &out, const TokenObject &m, bool hasTrigger)
 {
-	if (!hasTrigger || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	if (!hasTrigger || (!sage2Game()))
 		return;
 	const float s = m.getFloat("AttributeModifierDuration");
 	const int frames = (int)((float)(int)s * 15.0f);
@@ -7631,7 +7802,7 @@ __declspec(noinline)
 #endif
 void ra3LifetimeR4Lines(std::string &out, float minSeconds, float maxSeconds)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	out += "    MinLifetimeR4 = " + ra3TruncatedMs(minSeconds) + "\n";
 	out += "    MaxLifetimeR4 = " + ra3TruncatedMs(maxSeconds) + "\n";
@@ -7646,7 +7817,7 @@ __declspec(noinline)
 #endif
 void ra3SlowDeathR4Lines(std::string &e, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	e += "    RA3SinkDelayR4 = " + ra3TruncatedMs(m.getFloat("SinkDelay")) + "\n";
 	e += "    RA3DestructionDelayR4 = " + ra3TruncatedMs(m.getFloat("DestructionDelay")) + "\n";
@@ -7663,7 +7834,7 @@ __declspec(noinline)
 #endif
 void ra3TimeBeltR4Line(std::string &behaviors, float interval)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	behaviors += "    SnapshotIntervalR4 = " + ra3TruncatedMs(interval, 1) + "\n";
 }
@@ -8044,7 +8215,7 @@ __declspec(noinline)
 #endif
 void ra3FillerMeshLine(std::string &pieces, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	std::string name;
 	if (m.has("FillerMesh"))
@@ -8093,7 +8264,7 @@ __declspec(noinline)
 #endif
 void ra3SpawnKillLines(std::string &out, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	if (currentGame() == Game::RedAlert3)
 	{
@@ -8136,7 +8307,7 @@ __declspec(noinline)
 #endif
 bool ra3AssignSlavesImport()
 {
-	return (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
+	return sage2Game() &&
 		!(GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD") && GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD")[0] == '1');
 }
 
@@ -8175,7 +8346,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3SqueezeKillLines(std::string &behaviors, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	behaviors += "    RA3ScanTime = " + num(m.getFloat("ScanTime", 0.2f)) + "\n";
 	behaviors += "    RA3DelayTime = " + num(m.getFloat("DelayBetweenVictimsTime", 0.3f)) + "\n";
@@ -8240,7 +8411,7 @@ void ra3AttachFlagsLines(std::string &behaviors, const TokenObject &m)
 {
 	const bool absorbOld = GGC_LOGIC_ENV("GGC_RA3_ATTACH_ABSORB_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_ABSORB_OLD")[0] == '1';
 	const bool flags2Old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_FLAGS2_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_FLAGS2_OLD")[0] == '1';
-	if ((absorbOld && flags2Old) || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	if ((absorbOld && flags2Old) || (!sage2Game()))
 		return;
 	uint32_t bits = (1u << 4) | (1u << 5) | (1u << 6);
 	if (m.has("Flags"))
@@ -8313,7 +8484,7 @@ __declspec(noinline)
 #endif
 bool ra3TwoAIModules(const TokenObject &t)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return false;
 	if (GGC_LOGIC_ENV("GGC_RA3_AI_FIRSTMODULE_OLD") && GGC_LOGIC_ENV("GGC_RA3_AI_FIRSTMODULE_OLD")[0] == '1')
 		return false;
@@ -8556,7 +8727,7 @@ __declspec(noinline)
 #endif
 static void ra3BombardDelayFrames(std::string &behaviors, const TokenObject &delay)
 {
-	if ((currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising) || !delay.valid())
+	if ((!sage2Game()) || !delay.valid())
 		return;
 	const float lo = (float)delay.getFloat("Low"), hi = (float)delay.getFloat("High");
 	behaviors += "    RA3DelayFramesMin = " + std::to_string((int)(RA3_LOGIC_FPS * lo)) + "\n";
@@ -8572,7 +8743,7 @@ __declspec(noinline)
 #endif
 static void ra3BombardPlayerStore(std::string &behaviors, const TokenObject &m)
 {
-	if ((currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising) || !m.getBool("UsePlayerStore"))
+	if ((!sage2Game()) || !m.getBool("UsePlayerStore"))
 		return;
 	behaviors += "    RA3UsePlayerStore = Yes\n";
 }
@@ -8637,7 +8808,7 @@ __declspec(noinline)
 void Importer::ra3StrafeChooserModule(std::string &behaviors, const TokenObject &m)
 {
 	const bool old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_CHOOSER_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRAFE_CHOOSER_OLD")[0] == '1';
-	if (old || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	if (old || (!sage2Game()))
 	{
 		res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 		return;
@@ -8666,7 +8837,7 @@ __declspec(noinline)
 void Importer::ra3HeightDieModule(std::string &behaviors, const TokenObject &m, int &seq)
 {
 	const bool old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_OLD") && GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_OLD")[0] == '1';
-	if (old || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	if (old || (!sage2Game()))
 	{
 		res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 		return;
@@ -8697,7 +8868,7 @@ bool Importer::ra3OwnCollideModule(std::string &behaviors, const TokenObject &m)
 {
 	const bool old = GGC_LOGIC_ENV("GGC_RA3_BALLOON_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_BALLOON_COLLIDE_OLD")[0] == '1';
 	const Asset *cw = ref(m, "CollideWeapon", "WeaponTemplate");
-	if (old || !cw || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	if (old || !cw || (!sage2Game()))
 		return false;
 	const std::vector<uint32_t> flags = m.getFlags("Flags", FireWeaponFlagsWords);
 	auto flag = [&](const char *f) { return flagSet(flags, enumValue(FireWeaponFlagsNames, f)); };
@@ -9089,7 +9260,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3QueueDockBoneLines(std::string &out, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	const std::string startBone = m.getString("DockStartBoneName");
 	const std::string actionBone = m.getString("DockActionBoneName");
@@ -9110,7 +9281,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3OreNodeNotifyLines(std::string &out, const TokenObject &node)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	out += "    MaxGatheredValue = " + std::to_string(node.getInt("MaximumGatheredValue", 20000)) + "\n";
 	if (node.has("LowNotificationPercentage"))
@@ -9157,7 +9328,7 @@ void Importer::ra3AutoDepositBlock(std::string &behaviors, const TokenObject &m,
 		skipped.push_back("Behaviors/AutoDepositUpdate (only when garrisoned)");
 		return;
 	}
-	const bool isRA3Deposit = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3Deposit = sage2Game();
 	behaviors += std::string("  Behavior = ") + (isRA3Deposit ? "RA3AutoDepositUpdate" : "AutoDepositUpdate") + " ModuleTag_RA3AutoDeposit\n";
 	const float interval = m.getFloat("DepositInterval", 0.0f);
 	behaviors += "    DepositTiming = " + num(roundf(interval * 1000)) + "\n";
@@ -9571,7 +9742,7 @@ __declspec(noinline)
 #endif
 static void ra3SlotOfLine(std::string &weaponSet, const char *slot, uint32_t id, bool turretSlot)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	weaponSet += std::string("    RA3SlotOf = ") + slot + " " + std::to_string(id) + (turretSlot ? " TURRET\n" : " HARDPOINT\n");
 }
@@ -9615,7 +9786,7 @@ __declspec(noinline)
 #endif
 static void ra3ChooserArcLine(std::string &turret, const TokenObject &ts, Importer *imp = nullptr, bool emitDefaultDelay = false)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	const TokenObject chooser = ts.object("TurretAITargetChooserData");
 	if (chooser.valid() && chooser.getBool("CanPickTargetsOutOfTurretAngle"))
@@ -9768,7 +9939,7 @@ __declspec(noinline)
 static void ra3SlotTurretBlocks(std::string &turret, const std::string &notes, const std::vector<TokenObject> &weaponSetUpdates,
 	std::vector<std::string> &skipped, Importer *imp = nullptr)
 {
-	if (turret.empty() || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	if (turret.empty() || (!sage2Game()))
 		return;
 	std::string mainId;
 	std::vector<std::string> ids, slotsOf;
@@ -9877,7 +10048,7 @@ __declspec(noinline)
 #endif
 static void ra3RotateAimLine(std::string &s, const TokenObject &aiModule)
 {
-	if (!aiModule.valid() || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	if (!aiModule.valid() || (!sage2Game()))
 		return;
 	const TokenObject own = aiModule.object("UnitAITargetChooserData");
 	// OpenCNC (rules 4 in use, E267 12-16, AIM_HELD_SLOT: R52A-24, 6D93A0 returns 1 without a chooser, E2; the STAND-IN above gone)
@@ -9904,7 +10075,7 @@ __declspec(noinline)
 void Importer::ra3CreateFXBlock(std::string &s, const TokenObject &t)
 {
 	// Retired for RA3/Uprising: onCreate events are now owned directly by 1:1 RA3FXListBehavior modules!
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 		return;
 	if (GGC_LOGIC_ENV("GGC_RA3_CREATE_FX_OLD") && GGC_LOGIC_ENV("GGC_RA3_CREATE_FX_OLD")[0] == '1')
 		return;
@@ -9939,7 +10110,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	// other games' objects name their own label (DisplayName: Command & Conquer 3's Name:GDIPredatorTank), and a
 	// label without text is left out (the engine does not accept it)
 	std::string label = "NAME:" + id;
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 	{
 		const std::string own = t.getString("DisplayName");
 		if (!own.empty())
@@ -10106,7 +10277,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	// superweapons' two cores: 1) and RefundValue (the refineries 500 / 300 / 550, the Soviet bunker 250) as keys of Red Alert
 	// 3's own: the engine's MaxSimultaneousOfType / RefundValue stay unwritten, so rules 3 is as before; Player::canBuildMoreOfType
 	// and RA3StructureSellUpdate read them under rules 4. Both SageUnsignedShort: the value's low 16 bits
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 	{
 		auto u16 = [&](const char *field) -> uint32_t
 		{
@@ -10237,7 +10408,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			if (!set.empty())
 				s += "  CommandSet = " + set + "\n";
 			// (R6.4) a C&C3 / KW construction yard: its queues (RA3/Uprising uses 1:1 RA3ProductionUpdate queues directly)
-			if (constructionSets.count(set) && currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+			if (constructionSets.count(set) && !sage2Game())
 			{
 				std::string queues;
 				for (const TokenObject &m : t.list("Behaviors"))
@@ -10325,7 +10496,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// (rules 4, terrain package R40C-5 / M-42; IDA round 40 4F6940 / 98C300, E1) Geometry's PlacementShape (12 of the
 			// factions' buildings, all BOX: AlliedBaseDefense 15 x 15, the superweapons 60 x 45, ...): RA3PlacementShape = <type>
 			// <major> <minor> <height> <x> <y> <z>, read under rules 4 only (RA3BuildGrid::footprint, GGC_RA3_PLACESHAPE_OLD)
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				const TokenObject geo = t.object("Geometry");
 				const TokenObject ps = geo.valid() ? geo.object("PlacementShape") : TokenObject();
@@ -10366,7 +10537,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				// OpenCNC (rules 4, E91 11-29, GD-6 / R42C-13; 4DB800, E1) and the filter as a whole when the original asks it (Rule ALL or
 				// ANY, or NONE with an Include or an IncludeThing; else it passes): RA3DepObjectFilter, read under rules 4 instead of
 				// counting the things (ProductionPrerequisite; GGC_RA3_DEP_OBJFILTER_OLD=1: not read). Red Alert 3 and Uprising
-				if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				if (sage2Game())
 				{
 					const int rule = filter.has("Rule") ? filter.getInt("Rule", 3) : 3;
 					bool included = !filter.valueList("IncludeThing").empty();
@@ -10402,7 +10573,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	// --- armor: every set, with its conditions (R5.5: the engine has Red Alert 3's by the same names, GameLogic/ArmorSet.h;
 	// a set with others is left out); the first of each combination ---
 	{
-		const bool isRA3Family = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool isRA3Family = sage2Game();
 		static const char *const ZH_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES"};
 		static const char *const RA3_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES",
 		                                             "PLAYER_UPGRADE_2", "PLAYER_UPGRADE_3", "AIRBORNE", "SECONDARY_DAMAGE",
@@ -10462,7 +10633,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	for (const TokenObject &m : t.list("Behaviors"))
 		if (m.isType("Physics") || m.isType("PhysicsBehavior"))
 			gravityMult = m.getFloat("GravityMultiplier", 1);
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 	{
 		std::vector<BinaryRA3LocomotorSetEntrySpec> normalEntries, attackEntries, upgradedEntries, supersonicEntries, taxiEntries, exitEntries;
 		for (const TokenObject &ls : t.list("LocomotorSet"))
@@ -10477,6 +10648,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				(EXITING >= 0 && condition == EXITING) ? &exitEntries : nullptr;
 			if (!dst)
 				continue;
+			// (Command & Conquer 3: a condition's later set is the object's own, after the one it inherits, and replaces it, as below)
+			if (structuredGame(currentGame()))
+				dst->clear();
 			if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
 				dst->push_back({ra3Locomotor(*l), ls.getFloat("Speed", 30.0f), gravityMult});
 		}
@@ -10619,7 +10793,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				}
 		// Retail 0x0079A2D0: WeaponSetTemplate::WeaponSlot entries are indexed/sorted by WeaponSlot ID (PRIMARY_WEAPON=1, SECONDARY_WEAPON=2, ...)
 		const bool slotOrderOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD")[0] == '1';
-		if (!slotOrderOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		if (!slotOrderOld && sage2Game())
 			std::stable_sort(out.begin(), out.end(), [](const RA3Slot &a, const RA3Slot &b) { return a.id < b.id; });
 		return out;
 	};
@@ -10668,7 +10842,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	int secondaryListeners = 0;
 	int productionUpdates = 0;
 	bool isRA3ConYard = false;
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 		if (const uint32_t setId = refId(t, "CommandSet", "LogicCommandSet"))
 			if (const Asset *cs = opt.find ? opt.find("LogicCommandSet", setId) : nullptr)
 				isRA3ConYard = constructionSets.count(commandSet(*cs)) != 0;
@@ -10786,7 +10960,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				res.skipped.push_back("Behaviors/DestroyDie (a death the engine does not have)");
 			else
 			{
-				const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+				const bool isRA3Mod = sage2Game();
 				behaviors += std::string("  Behavior = ") + (isRA3Mod ? "RA3DestroyDie" : "DestroyDie") + " ModuleTag_RA3Die" + std::to_string(++destroyDies) + "\n" + mux + "  End\n";
 			}
 		}
@@ -10796,7 +10970,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			const std::string mux = dieMux(m.object("DieMuxData"));
 			if (!mux.empty())
 			{
-				const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+				const bool isRA3Mod = sage2Game();
 				behaviors += std::string("  Behavior = ") + (isRA3Mod ? "RA3CrushDie" : "CrushDie") + " ModuleTag_RA3CrushDie\n" + mux + "  End\n";
 			}
 		}
@@ -10807,7 +10981,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("CreateObjectDie"))
 		{
-			const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Mod = sage2Game();
 			const Asset *list = ref(m, "CreationList", "ObjectCreationList");
 			const std::string mux = dieMux(m.object("DieMuxData"));
 			bool atTarget = false;
@@ -10828,7 +11002,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("SlowDeathBehavior") || m.isType("ShipSlowDeathBehavior"))
 		{
-			const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Mod = sage2Game();
 			const std::string mux = dieMux(m.object("DieMuxData"));
 			if (mux.empty())
 			{
@@ -10936,7 +11110,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("FireWeaponWhenDeadBehavior"))
 		{
-			const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Mod = sage2Game();
 			const Asset *dw = ref(m, "DeathWeapon", "WeaponTemplate");
 			const std::string deaths = dieMux(m.object("DieMuxData"));
 			const std::string mux = upgradeMux(m);
@@ -10978,7 +11152,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("FXListBehavior"))
 		{
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				const std::string mux = dieMux(m.object("DieMuxData"));
 				std::string evLines;
@@ -11032,7 +11206,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			res.skipped.push_back("Behaviors/LifetimeUpdate (woken by a power of its own: not yet)");
 		else if (m.isType("LifetimeUpdate"))
 		{
-			const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Mod = sage2Game();
 			behaviors += std::string("  Behavior = ") + (isRA3Mod ? "RA3LifetimeUpdate" : "LifetimeUpdate") + " ModuleTag_RA3Lifetime\n";
 			behaviors += "    MinLifetime = " + num(roundf(m.getFloat("MinLifetime") * 1000)) + "\n";
 			behaviors += "    MaxLifetime = " + num(roundf(m.getFloat("MaxLifetime") * 1000)) + "\n";
@@ -11127,7 +11301,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			const int killDelayMs = (int)roundf(m.getFloat("CrushKillDelay", 0.5f) * 1000);
 			const bool dirCheckVal = m.getBool("UseDirectionCheck", true);
 			const bool allowAllyVal = m.getBool("AllowAllyCrush", false);
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				behaviors += "  Behavior = RA3SquishCollide ModuleTag_RA3Squish\n";
 				behaviors += "    CrushAnimTime = " + std::to_string((int)roundf(m.getFloat("CrushAnimTime", 1.0f) * 1000)) + "\n";
@@ -11188,7 +11362,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				res.skipped.push_back("Behaviors/AutoHealBehavior (a status starts it)");
 			else
 			{
-				const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+				const bool isRA3Mod = sage2Game();
 				behaviors += std::string("  Behavior = ") + (isRA3Mod ? "RA3AutoHealBehavior" : "AutoHealBehavior") + " ModuleTag_RA3AutoHeal" + std::to_string(++autoHeals) + "\n";
 				behaviors += std::string("    StartsActive = ") + (m.getBool("InitiallyActive") ? "Yes" : "No") + "\n";
 				if (isRA3Mod && !required.empty())
@@ -11256,6 +11430,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			{
 				behaviors += "  Behavior = UnpauseSpecialPowerUpgrade ModuleTag_CC3Unpause" + std::to_string(++unpauseUpgrades) + "\n" + upgradeMux(m);
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				if (sage2Game() && m.getBool("ObeyRechageOnTrigger"))
+					behaviors += "    ObeyRechageOnTrigger = Yes\n";
 				behaviors += "  End\n";
 			}
 		}
@@ -11264,7 +11440,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			const std::string add = flagNames(m.getFlags("AddConditionFlags", ModelConditionWords), ModelConditionNames);
 			const std::string rem = flagNames(m.getFlags("RemoveConditionFlags", ModelConditionWords), ModelConditionNames);
 			const std::string mux = upgradeMux(m);
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				auto filterKnown = [&](const std::string &flagsStr) {
 					std::string out;
@@ -11325,7 +11501,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("OpenContain") || m.isType("TransportContain"))
 		{
-			const bool isRA3Contain = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Contain = sage2Game();
 			const bool isTransport = m.isType("TransportContain");
 			const char *cntCls = isTransport ? (isRA3Contain ? "RA3TransportContain" : "TransportContain")
 			                                 : (isRA3Contain ? "RA3OpenContain" : "OpenContain");
@@ -11344,25 +11520,25 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// (multi-game 1.3.9) Command & Conquer 3, Kane's Wrath: a building infantry squads garrison (their members
 			// with them; the civilian buildings, the bunkers): GarrisonContain's fields, CC3HordeGarrisonContain.
 			// (Command & Conquer 4's few: with its rules, 3.2)
-			behaviors += container(m, id, "CC3HordeGarrisonContain", false, passengerUpgrades);
+			behaviors += cc3WayOut(m, container(m, id, "CC3HordeGarrisonContain", false, passengerUpgrades), true);
 			hasContainer = true;
 		}
 		else if (m.isType("TunnelContain") && structuredGame(currentGame()))
 		{
 			// (multi-game 1.3.16b) Command & Conquer 3, Kane's Wrath: a subway station (all of a player's stations one
 			// network: in at one, out at any): the engine's tunnels the games' way, CC3TunnelContain; where they come out,
-			// ExitOffset. (TunnelMasterObject, DeleteRemoved, EntryPosition: not yet)
+			// ExitOffset. (TunnelMasterObject, DeleteRemoved: not yet)
 			std::string c = container(m, id, "CC3TunnelContain", false, passengerUpgrades);
 			if (const uint32_t off = m.offset("ExitOffset"))
 				c.insert(c.size() - std::string("  End\n").size(), "    ExitOffset = X:" + num(m.floatAt(off)) + " Y:" +
 				         num(m.floatAt(off + 4)) + " Z:" + num(m.floatAt(off + 8)) + "\n");
-			behaviors += c;
+			behaviors += cc3WayOut(m, c, false);
 			hasContainer = true;
 		}
 		else if (m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain"))
 		{
 			// (R5.8) a garrison: RA3GarrisonContain / RA3ContestableGarrisonContain (RA3/Uprising) or GarrisonContain (ZH/CC3)
-			const bool isRA3Contain = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Contain = sage2Game();
 			const char *garCls = !isRA3Contain ? "GarrisonContain"
 			                                   : (m.isType("ContestableGarrisonContain") ? "RA3ContestableGarrisonContain" : "RA3GarrisonContain");
 			behaviors += container(m, id, garCls, false, passengerUpgrades);
@@ -11433,6 +11609,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				rauMinimumUnpackLine(behaviors, m);
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    ChainedPower = " + specialPower(chained) + "\n";
+				if (cc3NuggetPower() && m.flagNamed("Options", "CHECK_SPECIALPOWER_REQUIREMENTS_DURING_UPDATE"))
+					behaviors += "    AbilityOptions = 0\n";
 				behaviors += "  End\n";
 				if (!plainPower(t, spId).valid())
 				{
@@ -11443,6 +11621,10 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "  End\n";
 				}
 			}
+		}
+		else if (structuredGame(currentGame()) && sage2Game() && cc3Sage2Module(behaviors, m))
+		{
+			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)
 		}
 		else if (m.isType("TemporaryOwnerSpecialPower") && structuredGame(currentGame()))
 		{
@@ -11507,7 +11689,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// power's module (below)
 		}
 		else if (m.isType("SpecialPower") || m.isType("ActivateModuleSpecialPower") || m.isType("MovementSpecialPower") ||
-		         m.isType("ReturnToProducerSpecialPower") || m.isType("RecallUnitsSpecialPower"))
+		         m.isType("ReturnToProducerSpecialPower") || m.isType("RecallUnitsSpecialPower") || ra3MindPower(m))
 		{
 			// (R5.9) an ability: the engine's SpecialAbility, a SpecialPowerModule (its reload, ready from the start: AvailableAtStart); what
 			// it does: its update module (UpdateModuleStartsAttack), e.g. RA3ToggleAbilityUpdate. (R5.9 (4)) Its attribute
@@ -11517,7 +11699,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// cannon's shield) are not switched on
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			const bool movement = m.isType("MovementSpecialPower");
-			const bool isRA3Game = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Game = sage2Game();
 			if (!spId)
 				res.skipped.push_back("Behaviors/SpecialPower (no template)");
 			else
@@ -11534,6 +11716,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 						spClassAndTag = "RA3ReturnToProducerSpecialPower ModuleTag_RA3ReturnToProducerPower";
 					else if (m.isType("RecallUnitsSpecialPower"))
 						spClassAndTag = "RA3RecallUnitsSpecialPower ModuleTag_RA3RecallUnitsPower";
+					else if (ra3MindPower(m))
+						spClassAndTag = "RA3TemporaryOwnerSpecialPower ModuleTag_RA3TemporaryOwner";
 					else
 						spClassAndTag = "RA3SpecialPowerModule ModuleTag_RA3SpecialPower";
 				}
@@ -11612,6 +11796,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 						behaviors += "    RA3DisabledTypesToIgnore =" + (ignore.empty() ? std::string(" NONE") : ignore) + "\n";
 					rauSpecialPowerBusyIgnoreLine(behaviors, m);
 				}
+				ra3MindStatusLine(behaviors, m);
 				if (m.getBool("StartsPaused", false))
 					behaviors += "    StartsPaused = Yes\n";
 				if (m.getBool("AvailableAtStart", true))
@@ -11676,7 +11861,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			if (const Asset *w2 = ref(m, "ContinuousFireWeapon", "WeaponTemplate"))
 				behaviors += "    ContinuousFireWeapon = " + weapon(*w2) + "\n";
 			const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
-			const std::string contDelay = (!(apocOld != nullptr && apocOld[0] == '1') && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			const std::string contDelay = (!(apocOld != nullptr && apocOld[0] == '1') && sage2Game())
 				? num(roundf(m.getFloat("ContinuousFireWeaponDelay", 0.5f) * 1000.0f))
 				: ra3TruncatedMs(m.getFloat("ContinuousFireWeaponDelay", 0.5f));
 			behaviors += "    ContinuousFireWeaponDelay = " + contDelay + "\n";
@@ -12180,7 +12365,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("ProductionUpdate"))
 		{
-			const bool isRA3Prod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Prod = sage2Game();
 			if (isRA3Prod)
 			{
 				++productionUpdates;
@@ -12241,7 +12426,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				return off ? "X:" + num(m.floatAt(off)) + " Y:" + num(m.floatAt(off + 4)) + " Z:" + num(m.floatAt(off + 8))
 				           : std::string("X:0 Y:0 Z:0");
 			};
-			const bool isRA3Exit = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Exit = sage2Game();
 			behaviors += std::string("  Behavior = ") + (isRA3Exit ? "RA3QueueProductionExitUpdate" : "QueueProductionExitUpdate") + " ModuleTag_RA3Exit\n";
 			behaviors += "    UnitCreatePoint = " + point("UnitCreatePoint") + "\n";
 			behaviors += "    NaturalRallyPoint = " + point("NaturalRallyPoint") + "\n";
@@ -12257,7 +12442,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("HordeContain") && hasHordeMembers(t))
 		{
-			const bool isRA3Horde = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			// (CC3HordeContain, which the members look for: Red Alert 3's squads too, though none of its units is one)
+			const bool isRA3Horde = isRedAlert3Family() && !hordeFormOn();
 			behaviors += std::string("  Behavior = ") + (isRA3Horde ? "RA3HordeContain ModuleTag_RA3Horde\n" : "CC3HordeContain ModuleTag_CC3Horde\n");
 			for (const TokenObject &p : m.list("InitialPayload"))
 				if (const Asset *mg = opt.find && p.getInt("Count") > 0 ? opt.find("GameObject", p.getId("Name")) : nullptr)
@@ -12278,8 +12464,10 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				release += " " + std::to_string((int)m.u32At(off));
 			if (!release.empty())
 				behaviors += "    ReleaseRanks =" + release + "\n";
-			if (m.getBool("UseSlowHordeMovement"))
+			if (m.getBool("UseSlowHordeMovement", hordeFormOn()))
 				behaviors += "    SlowHordeMovement = Yes\n";
+			if (!isRA3Horde && hordeFormOn())
+				behaviors += "    MeleeAttackLeashDistance = " + num(m.getFloat("MeleeAttackLeashDistance", 60.0f)) + "\n";
 			behaviors += "  End\n";
 		}
 		// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 asl48) the factories' Repair Vehicle button: RA3AssignSlavesPower (not
@@ -12297,7 +12485,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				res.skipped.push_back("Behaviors/SpawnBehavior (no SpawnTemplate)");
 			else
 			{
-				const bool isRA3Spawn = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+				const bool isRA3Spawn = sage2Game();
 				const std::string spawnTag = oneShot ? std::string("ModuleTag_RA3Spawn")
 				                                     : ("ModuleTag_RA3SpawnSlaves" + std::to_string(++spawnSlaves));
 				behaviors += std::string("  Behavior = ") + (isRA3Spawn ? "RA3SpawnBehavior " : "SpawnBehavior ") + spawnTag + "\n";
@@ -12326,7 +12514,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("SubObjectsUpgrade"))
 		{
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				const bool removeOld = GGC_LOGIC_ENV("GGC_RA3_SUBOBJECTS_REMOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBOBJECTS_REMOVE_OLD")[0] == '1';
 				const std::string mux = upgradeMux(m);
@@ -12385,7 +12573,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("ParkingPlaceBehavior"))
 		{
-			const bool isRA3Park = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Park = sage2Game();
 			behaviors += std::string("  Behavior = ") + (isRA3Park ? "RA3ParkingPlaceBehavior" : "ParkingPlaceBehavior") + " ModuleTag_RA3Parking\n";
 			behaviors += "    NumRows = " + std::to_string(m.getInt("NumRows")) + "\n";
 			behaviors += "    NumCols = " + std::to_string(m.getInt("NumCols")) + "\n";
@@ -12419,7 +12607,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				res.skipped.push_back("Behaviors/CommandSetUpgrade (no TriggeredBy or command set)");
 			else
 			{
-				const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+				const bool isRA3Mod = sage2Game();
 				behaviors += std::string("  Behavior = ") + (isRA3Mod ? "RA3CommandSetUpgrade" : "CommandSetUpgrade") + " ModuleTag_RA3CommandSetUpgrade" + std::to_string(++commandSetUpgrades) + "\n" + mux +
 				             "    CommandSet = " + set + "\n  End\n";
 			}
@@ -12461,7 +12649,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				res.skipped.push_back("Behaviors/PowerUpgrade (no TriggeredBy)");
 			else
 			{
-				const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+				const bool isRA3Mod = sage2Game();
 				behaviors += std::string("  Behavior = ") + (isRA3Mod ? "RA3PowerUpgrade" : "PowerPlantUpgrade") + " ModuleTag_RA3PowerUpgrade\n" + mux + "  End\n";
 			}
 		}
@@ -12517,7 +12705,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("StealthDetectorUpdate"))
 		{
-			const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Mod = sage2Game();
 			behaviors += std::string("  Behavior = ") + (isRA3Mod ? "RA3StealthDetectorUpdate" : "StealthDetectorUpdate") + " ModuleTag_RA3StealthDetector\n";
 			behaviors += "    DetectionRate = " + ra3TruncatedMs(m.getFloat("DetectionRate", 0.4f)) + "\n";
 			behaviors += "    DetectionRange = " + num(m.getFloat("DetectionRange", 0)) + "\n";
@@ -12616,7 +12804,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				const uint32_t h = refId(m, field, "AttributeModifier");
 				return h ? hex(h) : std::string();
 			};
-			const bool isRA3Sup = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Sup = sage2Game();
 			behaviors += std::string("  Behavior = ") + (isRA3Sup ? "RA3SuppressionUpdate ModuleTag_RA3Suppression\n" : "CC3SuppressionUpdate ModuleTag_CC3Suppression\n");
 			behaviors += "    Suppressability = " + num(m.getFloat("Suppressability", 0)) + "\n";
 			behaviors += "    UpdateDelay = " + ms(m.getFloat("UpdateDelay", 1)) + "\n";
@@ -13085,7 +13273,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				res.skipped.push_back("Behaviors/ObjectCreationUpgrade (no TriggeredBy or nothing the engine can make)");
 			else
 			{
-				const bool isRA3Mod = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+				const bool isRA3Mod = sage2Game();
 				behaviors += std::string("  Behavior = ") + (isRA3Mod ? "RA3ObjectCreationUpgrade" : "ObjectCreationUpgrade") + " ModuleTag_RA3ObjectCreationUpgrade" + std::to_string(++objectCreationUpgrades) +
 				             "\n" + mux + "    UpgradeObject = " + oclName + "\n  End\n";
 			}
@@ -13265,7 +13453,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("SpecialAbilityUpdate") ||
+		else if (m.isType("SpecialAbilityUpdate") || !ra3MindChain(t, m).empty() ||
 		         (m.isType("SwitchLocomotorsSpecialAbilityUpdate") && structuredGame(currentGame()) &&
 		          (m.getBool("TriggersFlight") || m.getBool("TriggersLanding"))))
 		{
@@ -13300,11 +13488,11 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				// (IDA round 13, 13.5) Options RECONSTITUTE_STORED_COMMAND (bit 26, 0x04000000): done normally, it gives the
 				// unit's command from before it back (Red Alert 3, Uprising; the other games' option lists not checked)
-				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && flagSet(m.getFlags("Options", 1), 26))
+				if (sage2Game() && flagSet(m.getFlags("Options", 1), 26))
 					behaviors += "    ReconstituteStoredCommand = Yes\n";
 				// (S3-3, IDA round 11 11.6) MUST_FINISH_ABILITY (bit 12): a command does not call it off; BUSY_DURING_UNPACK
 				// (bit 28), BUSY_DURING_PACK (bit 29): not while it unpacks / packs (Red Alert 3, Uprising)
-				if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				if (sage2Game())
 				{
 					const std::vector<uint32_t> options = m.getFlags("Options", 1);
 					if (flagSet(options, 12))
@@ -13322,7 +13510,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "    ExitClearStatus = " + off + "\n";
 				if (const Asset *snd = m.getRef("TriggerSound"))
 					behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
-				behaviors += chainedPower(m);
+				behaviors += chainedPower(m) + ra3MindChain(t, m);
 				if (m.isType("SwitchLocomotorsSpecialAbilityUpdate"))
 				{
 					// (the model condition SAGE's abilities have while they unpack: the Shadows open their gliders)
@@ -13455,11 +13643,11 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "    PackTime = " + num(roundf(m.getFloat("PackTime") * 1000)) + "\n";
 				// (test11b T3 / T4) Options RECONSTITUTE_STORED_COMMAND (bit 26, as the abilities' above): the unit's command
 				// given back after each switch (the Tank Bounty Hunter's dig in and out)
-				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && flagSet(m.getFlags("Options", 1), 26))
+				if (sage2Game() && flagSet(m.getFlags("Options", 1), 26))
 					behaviors += "    ReconstituteStoredCommand = Yes\n";
 				// (S-A4 = SM-08 (2); t33cE, E3) a state with its own AI module (AIUpdateModuleId: the Sea-wing's ModuleTag_AI /
 				// ModuleTag_JetAI): the switch hands the unit's command to the new module there and then (7AF220)
-				if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				if (sage2Game())
 				{
 					bool aiModule = false;
 					for (const TokenObject &ts : states)
@@ -13471,7 +13659,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				// (rules 4, E145 12-04, the weapon package one: BHR-1; R45C-1 / R45C-2, 7CB660 -> 7A8420 E1 + E2, test26 E3)
 				// ReloadAllWeaponsOnToggle (the module's +0xF8, the schema's default true; false for the Tesla trooper's only): each
 				// switch reloads its unit's weapons (RA3ToggleAbilityUpdate::ra3ReloadAll)
-				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && !m.getBool("ReloadAllWeaponsOnToggle", true))
+				if (sage2Game() && !m.getBool("ReloadAllWeaponsOnToggle", true))
 					behaviors += "    RA3ReloadAllOnToggle = No\n";
 				if (currentGame() == Game::Uprising && m.getBool("ForceIdleAfterToggle"))
 					behaviors += "    ForceIdleAfterToggle = Yes\n";
@@ -13535,11 +13723,11 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				}
 				// (IDA round 13, 13.5) Options RECONSTITUTE_STORED_COMMAND (bit 26, 0x04000000): done normally, it gives the
 				// unit's command from before it back (Red Alert 3, Uprising; the other games' option lists not checked)
-				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && flagSet(m.getFlags("Options", 1), 26))
+				if (sage2Game() && flagSet(m.getFlags("Options", 1), 26))
 					behaviors += "    ReconstituteStoredCommand = Yes\n";
 				// (S3-3, IDA round 11 11.6) MUST_FINISH_ABILITY (bit 12): a command does not call it off; BUSY_DURING_UNPACK
 				// (bit 28), BUSY_DURING_PACK (bit 29): not while it unpacks / packs (Red Alert 3, Uprising)
-				if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				if (sage2Game())
 				{
 					const std::vector<uint32_t> options = m.getFlags("Options", 1);
 					if (flagSet(options, 12))
@@ -13820,7 +14008,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				res.skipped.push_back(std::string("Behaviors/OCLSpecialPower (") + where + ": not yet)");
 			else
 			{
-				const bool isRA3Game = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+				const bool isRA3Game = sage2Game();
 				behaviors += std::string("  Behavior = ") + (isRA3Game ? "RA3OCLSpecialPower" : "OCLSpecialPower") + " ModuleTag_RA3OCLPower" + std::to_string(++oclPowers) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    OCL = " + list + "\n";
@@ -13846,7 +14034,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		else if (m.isType("StoreObjectsSpecialPower") || m.isType("TeleportStoredObjectsSpecialPower") ||
 		         (m.isType("TeleportToCasterSpecialPower") && structuredGame(currentGame())))
 		{
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				ra3EmitChronoPowerModule(behaviors, m, t, chronoPowers, riftBeacons);
 				continue;
@@ -13917,7 +14105,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				// E1 + E2) the rest of its fields, read only under rules 4 (RA3AttributeModifierAuraUpdate): AffectContainedOnly,
 				// AffectAttacheeOnly, AffectHordeMembersOnly, RequiredObjectStatusFlags (Red Alert 3's status names), RunWhileDead,
 				// MaxActiveRank, AntiCategory (its bits), RefreshDelay in seconds as the data holds it
-				if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				if (sage2Game())
 				{
 					if (m.getBool("AffectContainedOnly"))
 						behaviors += "    RA3ContainedOnly = Yes\n";
@@ -14028,7 +14216,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("TeleportStoredObjectsUpdate"))
 		{
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 				ra3EmitTeleportStoredUpdateModule(behaviors, m, chronoUpdates);
 		}
 		else if (m.isType("StancesBehavior"))
@@ -14095,7 +14283,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			else
 				res.skipped.push_back("Behaviors/BridgeBuilder (a part it needs is not in the data)");
 		}
-		else if (m.isType("MonitorConditionUpdate") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		else if (m.isType("MonitorConditionUpdate") && sage2Game())
 		{
 			// OpenCNC (rules 4, E82 11-29, MT-9 / R41B-16; 757220 / 723E30, E1) the Japanese miners' ore dump (JapanMiner.xml
 			// 835-841: CARRYING WEAPONSTATE_ONE, DUMP_ORE, OCL_DroppedOrePile, 0.5 s / 5 s): RA3MonitorConditionUpdate
@@ -14343,7 +14531,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	float turretScan = -1;          // (IDA round 15, 15.6.1) its turrets' target choosers' IdleScanDelay, the shortest; -1: none
 	float turretReacquire = 60.0f, turretStartup = 0.0f;	// (S-C3) of the chooser the shortest comes from
 	const bool choiceOldForNative = GGC_LOGIC_ENV("GGC_RA3_CHOICE_OLD") && GGC_LOGIC_ENV("GGC_RA3_CHOICE_OLD")[0] == '1';
-	const bool slotChoiceForNative = !choiceOldForNative && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool slotChoiceForNative = !choiceOldForNative && sage2Game();
 	if (nativeWeaponSlots && !weaponSetUpdates.empty())
 		ra3EmitNativeWeaponSlots(nativeSlotLines, ra3TurretLater, turretSlotWeapons, hardpointAt, weaponSetUpdates,
 			maxEngineSlots, slotChoiceForNative, skipComboWeaponSets);
@@ -14401,7 +14589,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		// (R11.2 (5)) Red Alert 3, Uprising: each engine slot's RA3 slot and that slot's WeaponChoiceCriteria (a later slot's
 		// alternatives too, while there are engine slots: the Riptide's torpedo for bridges); GGC_RA3_CHOICE_OLD=1: as before
 		const bool choiceOld = GGC_LOGIC_ENV("GGC_RA3_CHOICE_OLD") && GGC_LOGIC_ENV("GGC_RA3_CHOICE_OLD")[0] == '1';
-		const bool slotChoice = !choiceOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool slotChoice = !choiceOld && sage2Game();
 		std::string slotGroups, slotCriteria;
 		int groupIdx = -1, lastGroupK = -1;
 		for (size_t k = 0; k < slots.size(); ++k)
@@ -14515,7 +14703,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				// (MaxDeflectionClockwise / AntiClockwise, RecenterWhenOutOfTurnRange); with an InvalidIdleScanObjectStatus (the
 				// busy branch) no idle scan. GGC_RA3_TURRETDATA_OLD=1: only the turn rate and pitch, as before
 				const bool turretDataOld = GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD")[0] == '1';
-				if (!turretDataOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+				if (!turretDataOld && sage2Game())
 				{
 					const float scanTime = ts.getFloat("MaxIdleScanTime"), scanAngle = ts.getFloat("MaxIdleScanAngle");
 					if (scanTime > 0 || scanAngle > 0)
@@ -14585,7 +14773,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					ra3MainTurretNote(turret, ra3TurretLater, rs.id, ts, this, ra3BaseMultiTurretObjectOn(weaponSetUpdates) || rauMultiTurretSlotsOn());
 					turret += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
 					const bool turretDataOld = GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD")[0] == '1';
-					if (!turretDataOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+					if (!turretDataOld && sage2Game())
 					{
 						const float scanTime = ts.getFloat("MaxIdleScanTime"), scanAngle = ts.getFloat("MaxIdleScanAngle");
 						if (scanTime > 0 || scanAngle > 0)
@@ -14673,7 +14861,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	}
 	else
 	{
-	const bool isRA3BodyGame = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3BodyGame = sage2Game();
 	bool hasBody = false;
 	for (const TokenObject &b : modules(t, "Body"))
 	{
@@ -14686,6 +14874,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				engineBody = "RA3ActiveBody";
 			else if (b.isType("PropBody"))
 				engineBody = "RA3PropBody";
+			else if (b.isType("ShieldBody") && structuredGame(currentGame()))
+				engineBody = "CC3ShieldBody";
 			else if (b.isType("HighlanderBody"))
 				engineBody = "RA3HighlanderBody";
 			else if (b.isType("ImmortalBody"))
@@ -14773,12 +14963,15 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		if (a.isType("JetAIUpdate") || transportHelicopterAI(a))
 			jet = a;
 		// (multi-game 1.4.1) Command & Conquer 3's, Kane's Wrath's harvesters (below)
-		else if (a.isType("SupplyTruckAIUpdate") && cc3Economy() && a.getBool("HarvestTiberium"))
+		else if (a.isType("SupplyTruckAIUpdate") && cc3Economy() && a.getBool("HarvestTiberium") && !sage2Game())
 			harvester = a;
+		// (Command & Conquer 3's: CC3SupplyTruckAIUpdate, over the plain AI)
+		else if (a.isType("SupplyTruckAIUpdate") && structuredGame(currentGame()) && sage2Game())
+			aiModule = a;
 		else if (a.isType("AnimalAIUpdate") && (opt.ra3Rules4 || currentGame() == Game::Uprising) &&
 		         !(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1'))
 			;
-		else if (a.isType("HordeAIUpdate") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		else if (a.isType("HordeAIUpdate") && sage2Game())
 			aiModule = a;
 		else if (!a.isType("AIUpdate"))
 		{
@@ -14807,7 +15000,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	}
 	else if (jet.valid())
 	{
-		const bool isRA3Jet = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool isRA3Jet = sage2Game();
 		s += isRA3Jet ? "  Behavior = RA3JetAIUpdate ModuleTag_RA3AI\n" : "  Behavior = JetAIUpdate ModuleTag_RA3AI\n";
 		s += turret;
 		s += machineMode(jet);
@@ -14845,10 +15038,15 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	}
 	else if (ai || !weaponSet.empty())
 	{
-		const bool isRA3Plain = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
-		const bool isRA3Horde = isRA3Plain && aiModule.valid() && aiModule.isType("HordeAIUpdate");
+		const bool isRA3Plain = sage2Game();
+		const bool isCC3Harvester = isRA3Plain && structuredGame(currentGame()) && aiModule.valid() && aiModule.isType("SupplyTruckAIUpdate") &&
+			aiModule.getBool("HarvestTiberium") && cc3HarvestOn();
+		const bool isRA3Horde = isRA3Plain && isRedAlert3Family() && !hordeFormOn() && aiModule.valid() && aiModule.isType("HordeAIUpdate");
 		s += isRA3Horde ? "  Behavior = RA3HordeAIUpdate ModuleTag_RA3AI\n"
+		   : isCC3Harvester ? "  Behavior = CC3SupplyTruckAIUpdate ModuleTag_RA3AI\n"
 		   : (isRA3Plain ? "  Behavior = RA3AIUpdateInterface ModuleTag_RA3AI\n" : "  Behavior = AIUpdateInterface ModuleTag_RA3AI\n");
+		if (isCC3Harvester)
+			cc3HarvesterLines(s, aiModule);
 		s += turret;
 		if (aiModule.valid())
 			s += machineMode(aiModule);
@@ -14874,7 +15072,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	// Range); 836A80's second scan reaches the vision times it) its own target chooser's, as an object key of Red Alert
 	// 3's (1.0 when not written: Generals' INI never has it). guardVictim reads it under rules 4 unless
 	// GGC_RA3_VISION_MULT_OLD=1
-	if ((aiModule.valid() || jet.valid()) && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	if ((aiModule.valid() || jet.valid()) && sage2Game())
 	{
 		const TokenObject chooser = (aiModule.valid() ? aiModule : jet).object("UnitAITargetChooserData");
 		float multiple = 1.0f;
@@ -14977,7 +15175,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			bool offset = false;
 			for (const TokenObject &other : shapes)
 				offset |= offsetOf(other, 0) != 0 || offsetOf(other, 1) != 0 || offsetOf(other, 2) != 0;
-			if (!shapesOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && (shapes.size() > 1 || offset))
+			if (!shapesOld && sage2Game() && (shapes.size() > 1 || offset))
 				for (const TokenObject &other : shapes)
 				{
 					if (!other.getBool("Active", true))
@@ -15003,7 +15201,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// ContactPointGeneration is not NONE, its centre in the object's frame (Offset; z + half its height, a sphere's
 			// its Offset). The original's points are the asset compiler's, made from ContactPointGeneration (no making in
 			// game.dat, E1): to be read from the compiled assets (step 2). Red Alert 3 and Uprising
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 				for (const TokenObject &other : shapes)
 				{
 					if (!other.getBool("Active", true))
@@ -15037,7 +15235,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				}
 			// (R10.2) the health bar over the highest of the shapes (the engine's geometry is the first one only). (R11.5 (5)
 			// its offset's Z: read as a Vector3 now, before always 0)
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				float top = 0.0f;
 				for (const TokenObject &other : shapes)
@@ -15064,7 +15262,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	// (rules 4, IDA round 30 C 30.4.2, E1 + E2, correcting round 29 C's "no shapes") a template without a Geometry: none
 	// written, so the engine's default, a sphere of radius 1 (ThingTemplate); the original's at run time is the same, one
 	// SPHERE of height 1 and radius 1, active (7EC920 / 98C240), with no contact points (a bridge's shell, BaseBridge)
-	if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && t.has("HealthBoxHeightOffset"))
+	if (sage2Game() && t.has("HealthBoxHeightOffset"))
 		s += "  RA3HealthBoxOffset = " + num(t.getFloat("HealthBoxHeightOffset", 10.0f)) + "\n";
 	// (R5.12) their sounds
 	s += soundClientBehaviors(t);
@@ -15165,7 +15363,7 @@ __declspec(noinline)
 #endif
 void Importer::collectModelDraws(const TokenObject &t, std::vector<BinaryDrawModuleSpec> &out)
 {
-	const bool isRA3 = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3 = sage2Game();
 	const std::vector<TokenObject> draws = t.list("Draws");
 	for (size_t i = 0; i < draws.size(); ++i)
 	{
@@ -15336,7 +15534,7 @@ std::string Importer::projectileBinary(const Asset &go)
 	}
 
 	{
-		const bool isRA3Proj = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool isRA3Proj = sage2Game();
 		const bool projBodyOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD") && GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD")[0] == '1';
 		BinaryModuleSpec bodyMod;
 		bodyMod.kind = BinaryModuleSpec::MOD_BODY;
@@ -15383,7 +15581,7 @@ std::string Importer::projectileBinary(const Asset &go)
 	}
 
 	{
-		const bool isRA3Proj = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool isRA3Proj = sage2Game();
 		BinaryModuleSpec dieMod;
 		dieMod.kind = BinaryModuleSpec::MOD_EMPTY;
 		dieMod.moduleType = 0;
@@ -15480,7 +15678,7 @@ std::string Importer::projectileBinary(const Asset &go)
 		}
 		else if (m.isType("LifetimeUpdate") && runsIntoThings)
 		{
-			const bool isRA3Proj = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+			const bool isRA3Proj = sage2Game();
 			BinaryModuleSpec lm;
 			lm.kind = BinaryModuleSpec::MOD_LIFETIME;
 			lm.moduleType = 0;
@@ -15490,7 +15688,7 @@ std::string Importer::projectileBinary(const Asset &go)
 			const float maxS = m.getFloat("MaxLifetime", minS);
 			lm.lifetime.minLifetimeMs = clampMsU32(minS);
 			lm.lifetime.maxLifetimeMs = clampMsU32(maxS);
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				lm.lifetime.hasR4 = true;
 				lm.lifetime.minLifetimeR4Ms = ra3TruncatedMsU32(minS, 0);
@@ -15530,7 +15728,7 @@ std::string Importer::projectileBinary(const Asset &go)
 			const bool muxOk = collectDieMux(m.object("DieMuxData"), dmux);
 			if (dw && muxOk && m.getBool("InitiallyActive"))
 			{
-				const bool isRA3Proj = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+				const bool isRA3Proj = sage2Game();
 				BinaryModuleSpec dm;
 				dm.kind = BinaryModuleSpec::MOD_FIRE_WEAPON_WHEN_DEAD;
 				dm.moduleType = 0;
@@ -15549,7 +15747,7 @@ std::string Importer::projectileBinary(const Asset &go)
 		}
 		else if (m.isType("FXListBehavior"))
 		{
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				BinaryModuleSpec fm;
 				fm.kind = BinaryModuleSpec::MOD_RA3_FXLIST_BEHAVIOR;
@@ -15615,7 +15813,7 @@ std::string Importer::projectileBinary(const Asset &go)
 		ra3ProjSpec.detonateCallsKill = false;
 	}
 
-	const bool isRA3Game = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3Game = sage2Game();
 	if (isBezierFlight)
 	{
 		BinaryModuleSpec pm;
@@ -15797,7 +15995,7 @@ void Importer::collectObjectHeaderAndCrush(const Asset &go, const TokenObject &t
 	bin.hasBuildTime = true;
 	bin.buildTime = t.getFloat("BuildTime", 1.0f);
 
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 	{
 		auto u16 = [&](const char *field) -> uint32_t
 		{
@@ -15842,7 +16040,7 @@ void Importer::collectObjectHeaderAndCrush(const Asset &go, const TokenObject &t
 			bin.hasRA3PathPriority = true;
 			bin.ra3PathPriority = t.getInt("PathPriority", 25);
 		}
-		if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
+		if (sage2Game() &&
 		    !(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1'))
 		{
 			const int uCat = t.getInt("UnitCategory", -1);
@@ -15954,7 +16152,7 @@ void Importer::collectCommandSetAndBuildability(const TokenObject &t, BinaryObje
 			const std::string set = commandSet(*cs);
 			if (!set.empty())
 				bin.commandSet = set;
-			if (constructionSets.count(set) && currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+			if (constructionSets.count(set) && !sage2Game())
 			{
 				auto cqSpec = std::make_shared<BinaryConstructionQueueSpec>();
 				for (const TokenObject &m : t.list("Behaviors"))
@@ -16049,7 +16247,7 @@ void Importer::collectCommandSetAndBuildability(const TokenObject &t, BinaryObje
 			bSpec->hasBuildOn = true;
 			bSpec->buildOnMask = buildOnMask;
 		}
-		if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+		if (sage2Game())
 		{
 			const TokenObject geo = t.object("Geometry");
 			const TokenObject ps = geo.valid() ? geo.object("PlacementShape") : TokenObject();
@@ -16095,7 +16293,7 @@ void Importer::collectPrereqsVisionArmor(const TokenObject &t, BinaryObjectItem 
 				if (const Asset *o = opt.find ? opt.find("GameObject", filter.u32At(off)) : nullptr)
 					anyVec.push_back(objectName(o->instanceName()));
 			std::string depFilterStr;
-			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			if (sage2Game())
 			{
 				const int rule = filter.has("Rule") ? filter.getInt("Rule", 3) : 3;
 				bool included = !filter.valueList("IncludeThing").empty();
@@ -16134,7 +16332,7 @@ void Importer::collectPrereqsVisionArmor(const TokenObject &t, BinaryObjectItem 
 			p.names.push_back(upgrade(dep.u32At(off)));
 			bin.prerequisites.push_back(std::move(p));
 		}
-		if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+		if (sage2Game())
 		{
 			{
 				bool ok = true;
@@ -16184,7 +16382,7 @@ void Importer::collectPrereqsVisionArmor(const TokenObject &t, BinaryObjectItem 
 		bin.shroudClearingRange = vision.getFloat("ShroudClearingRange");
 	}
 
-	const bool isRA3Family = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3Family = sage2Game();
 	static const char *const ZH_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES"};
 	static const char *const RA3_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES",
 	                                             "PLAYER_UPGRADE_2", "PLAYER_UPGRADE_3", "AIRBORNE", "SECONDARY_DAMAGE",
@@ -16430,7 +16628,7 @@ __declspec(noinline)
 #endif
 void Importer::collectBodyModule(const TokenObject &t, bool spellBook, BinaryObjectItem &bin)
 {
-	const bool isRA3BodyGame = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3BodyGame = sage2Game();
 	bool hasBody = false;
 	for (const TokenObject &b : modules(t, "Body"))
 	{
@@ -16443,6 +16641,8 @@ void Importer::collectBodyModule(const TokenObject &t, bool spellBook, BinaryObj
 				engineBody = "RA3ActiveBody";
 			else if (b.isType("PropBody"))
 				engineBody = "RA3PropBody";
+			else if (b.isType("ShieldBody") && structuredGame(currentGame()))
+				engineBody = "CC3ShieldBody";
 			else if (b.isType("HighlanderBody"))
 				engineBody = "RA3HighlanderBody";
 			else if (b.isType("ImmortalBody"))
@@ -17411,6 +17611,8 @@ static bool tryConvertPoolStatusesStancesUpgradeSpec(BinaryModuleSpec &ms, const
 				up->upgradeObjectOCL = toks[2];
 			else if (subKind == BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER && k == "SpecialPowerTemplate")
 				up->specialPowerName = toks[2];
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER && k == "ObeyRechageOnTrigger")
+				up->obeyRecharge = parseYesNoBool(toks[2]);
 			else if (subKind == BinaryUpgradeModuleSpec::UPG_ARMOR && k == "ArmorSetFlag")
 				up->armorSetFlag = toks[2];
 			else if (subKind == BinaryUpgradeModuleSpec::UPG_ARMOR && k == "KillArmorUpgrade")
@@ -17974,7 +18176,9 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		subKind = BinaryContainFamilySpec::CNT_OPEN;
 	else if (ms.className == "TransportContain" || ms.className == "CC3HordeTransportContain" || ms.className == "RA3TransportContain")
 		subKind = BinaryContainFamilySpec::CNT_TRANSPORT;
-	else if (ms.className == "GarrisonContain" || ms.className == "CC3HordeGarrisonContain" ||
+	else if (ms.className == "CC3HordeGarrisonContain")
+		subKind = BinaryContainFamilySpec::CNT_CC3_GARRISON;
+	else if (ms.className == "GarrisonContain" ||
 	         ms.className == "RA3GarrisonContain" || ms.className == "RA3ContestableGarrisonContain")
 		subKind = BinaryContainFamilySpec::CNT_GARRISON;
 	else if (ms.className == "CC3TunnelContain")
@@ -18028,6 +18232,8 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 				sp->hasSlowHordeMovement = true;
 				sp->slowHordeMovement = parseYesNoBool(toks[2]);
 			}
+			else if (k == "MeleeAttackLeashDistance")
+				sp->hordeLeash = (float)atof(toks[2].c_str());
 			else
 				return false;
 		}
@@ -18114,6 +18320,8 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "IsEnclosingContainer") { sp->hasIsEnclosingContainer = true; sp->isEnclosingContainer = parseYesNoBool(toks[2]); }
 		else if (k == "PassengersHoldFire") { sp->hasPassengersHoldFire = true; sp->passengersHoldFire = parseYesNoBool(toks[2]); }
 		else if (k == "ExitOffset") { sp->hasExitOffset = true; parseCoord3DTokens(toks, 2, sp->exitOffsetX, sp->exitOffsetY, sp->exitOffsetZ); }
+		else if (k == "EntryPosition") { sp->hasEntryPosition = true; parseCoord3DTokens(toks, 2, sp->entryX, sp->entryY, sp->entryZ); }
+		else if (k == "ExitDelayFrames") sp->exitDelayFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "RA3Contestable") sp->ra3Contestable = parseYesNoBool(toks[2]);
 		else if (k == "RA3RequiredClearingStatus") replaceVec(toks, sp->ra3RequiredClearingStatus);
 		else if (k == "RA3ForbiddenContainerStatus") replaceVec(toks, sp->ra3ForbiddenContainerStatus);
@@ -19071,6 +19279,7 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 	else if (ms.className == "CC3FindCoverBehavior") subKind = BinaryCC3ModuleSpec::CC3_FIND_COVER;
 	else if (ms.className == "CC3SuppressionUpdate" || ms.className == "RA3SuppressionUpdate") subKind = BinaryCC3ModuleSpec::CC3_SUPPRESSION;
 	else if (ms.className == "CC3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
+	else if (ms.className == "RA3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
 	else return false;
 
 	auto sp = std::make_shared<BinaryCC3ModuleSpec>();
@@ -19088,6 +19297,7 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 		else if (k == "SlavedCaptureObject") sp->slavedCaptureObject = toks[2];
 		else if (k == "SpecialPowerTemplate") sp->specialPowerTemplate = toks[2];
 		else if (k == "Filter") sp->filter = joinRestTokens(toks, 2);
+		else if (k == "SlaveStatus") sp->slaveStatus.assign(toks.begin() + 2, toks.end());
 		else if (k == "CloseEnough") { sp->hasCloseEnough = true; sp->closeEnough = (float)atof(toks[2].c_str()); }
 		else if (k == "UpgradeOCL" && toks.size() >= 4) sp->upgradeOCLs.push_back(std::make_pair(toks[2], toks[3]));
 		else if (k == "OCL") sp->defaultOCL = toks[2];
@@ -19394,7 +19604,7 @@ __declspec(noinline)
 void Importer::collectSoundClientUpdates(const TokenObject &t, BinaryObjectItem &bin)
 {
 	int loops = 0, selectors = 0, animSounds = 0;
-	const bool isRA3 = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3 = sage2Game();
 	if (!isRA3)
 	{
 		std::vector<std::pair<std::string, std::string> > named;
@@ -19744,7 +19954,7 @@ __declspec(noinline)
 #endif
 void Importer::collectCreateFX(const TokenObject &t, BinaryObjectItem &bin)
 {
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 		return;
 	if (GGC_LOGIC_ENV("GGC_RA3_CREATE_FX_OLD") && GGC_LOGIC_ENV("GGC_RA3_CREATE_FX_OLD")[0] == '1')
 		return;
@@ -19768,7 +19978,7 @@ __declspec(noinline)
 #endif
 void Importer::collectGeometry(const TokenObject &t, const std::string &id, BinaryObjectItem &bin)
 {
-	if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && t.has("HealthBoxHeightOffset"))
+	if (sage2Game() && t.has("HealthBoxHeightOffset"))
 	{
 		bin.hasRA3HealthBoxOffset = true;
 		bin.ra3HealthBoxOffset = t.getFloat("HealthBoxHeightOffset", 10.0f);
@@ -19798,7 +20008,7 @@ void Importer::collectGeometry(const TokenObject &t, const std::string &id, Bina
 	bool offset = false;
 	for (const TokenObject &other : shapes)
 		offset |= offsetOf(other, 0) != 0 || offsetOf(other, 1) != 0 || offsetOf(other, 2) != 0;
-	if (!shapesOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && (shapes.size() > 1 || offset))
+	if (!shapesOld && sage2Game() && (shapes.size() > 1 || offset))
 		for (const TokenObject &other : shapes)
 		{
 			if (!other.getBool("Active", true))
@@ -19824,7 +20034,7 @@ void Importer::collectGeometry(const TokenObject &t, const std::string &id, Bina
 			}
 			bin.ra3Shapes.push_back(std::move(gs));
 		}
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 		for (const TokenObject &other : shapes)
 		{
 			if (!other.getBool("Active", true))
@@ -19857,7 +20067,7 @@ void Importer::collectGeometry(const TokenObject &t, const std::string &id, Bina
 			}
 			fprintf(stderr, "\n");
 		}
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	if (sage2Game())
 	{
 		float top = 0.0f;
 		for (const TokenObject &other : shapes)
@@ -20591,7 +20801,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3EmitChooserLines(std::string &s, const TokenObject &aiMod, float turretScan, float turretReacquire, float turretStartup)
 {
-	if (!aiMod.valid() || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	if (!aiMod.valid() || (!sage2Game()))
 		return;
 	const bool idleScanOld = GGC_LOGIC_ENV("GGC_RA3_IDLESCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_IDLESCAN_OLD")[0] == '1';
 	const bool fsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1';
@@ -20683,7 +20893,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3EmitTurretExtraChooserLines(std::string &turret, const TokenObject &ts)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	if (GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1')
 		return;
@@ -20708,7 +20918,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3EmitCategoryLines(std::string &s, const TokenObject &t)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	if (GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1')
 		return;
@@ -20740,7 +20950,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3EmitRecallExtraLines(std::string &behaviors, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	if (GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1')
 		return;
@@ -20800,7 +21010,7 @@ bool Importer::ra3EmitWeaponStatusSplitModule(std::string &behaviors, const Toke
 		behaviors += "  End\n";
 		return true;
 	}
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return false;
 	if (m.isType("HitReactionBehavior"))
 	{
@@ -20920,7 +21130,7 @@ __declspec(noinline)
 #endif
 bool Importer::ra3EmitBehaviorP2Module(std::string &behaviors, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return false;
 	if (!opt.ra3Rules4 && currentGame() != Game::Uprising)
 		return false;
@@ -20973,7 +21183,7 @@ __declspec(noinline)
 #endif
 bool Importer::ra3EmitAnimalAI(std::string &s, const TokenObject &t, const std::string &turret, bool &ai)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return false;
 	if (!opt.ra3Rules4 && currentGame() != Game::Uprising)
 		return false;
@@ -21011,7 +21221,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3EmitLifetimePart5Lines(std::string &behaviors, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	if (GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1')
 		return;
@@ -21037,7 +21247,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3EmitFireWhenDeadPart5Lines(std::string &behaviors, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	if (GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1')
 		return;
@@ -21050,7 +21260,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3EmitAutoHealPart5Lines(std::string &behaviors, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	if (GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1')
 		return;
@@ -21065,7 +21275,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3EmitLiftObjectPart5Lines(std::string &behaviors, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	if (GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1')
 		return;
@@ -21149,7 +21359,7 @@ void Importer::ra3TechUpgradeExtraLines(std::string &e, const TokenObject &m)
 	const std::string bone = nameOrHash(m, "FXLineBoneName");
 	if (!bone.empty())
 		e += "    FXLineBoneName = " + bone + "\n";
-	if (m.isType("TechUpgradeReceiver") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	if (m.isType("TechUpgradeReceiver") && sage2Game())
 	{
 		const std::string drawMod = nameOrHash(m, "RadarDrawModule");
 		if (!drawMod.empty())
@@ -21221,7 +21431,7 @@ __declspec(noinline)
 #endif
 void Importer::ra3SpecialPowerCanAffectLine(std::string &behaviors, const TokenObject &m)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return;
 	const uint32_t filterId = refId(m, "CanAffectObjectFilter", "ObjectFilterAsset");
 	const Asset *fa = filterId && opt.find ? opt.find("ObjectFilterAsset", filterId) : ref(m, "CanAffectObjectFilter", "ObjectFilterAsset");
@@ -21261,7 +21471,7 @@ __declspec(noinline)
 #endif
 bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObject &m, const TokenObject &t, int &part5Seq)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	if (!sage2Game())
 		return false;
 	const bool bootSafeRa3Part5 = currentGame() == Game::RedAlert3 && (
 		m.isType("HealCrateCollide") || m.isType("MoneyCrateCollide") || m.isType("VeterancyCrateCollide") ||
@@ -21748,7 +21958,7 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 	// 17. ToppleUpdate (RAU 0x007F1930 / 0x007F6590; gated on GGC_RAU_TOPPLE_OLD != 1)
 	if (m.isType("ToppleUpdate") && !(GGC_LOGIC_ENV("GGC_RAU_TOPPLE_OLD") && GGC_LOGIC_ENV("GGC_RAU_TOPPLE_OLD")[0] == '1'))
 	{
-		const bool isRA3Topple = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool isRA3Topple = sage2Game();
 		std::string e = std::string("  Behavior = ") + (isRA3Topple ? "RA3ToppleUpdate" : "ToppleUpdate") + " ModuleTag_RA3Topple_" + tagSuf + "\n";
 		if (const Asset *tfx = ref(m, "ToppleFX", "FXList"))
 			e += "    ToppleFX = " + fxList(*tfx) + "\n";
@@ -21780,7 +21990,7 @@ __declspec(noinline)
 #endif
 bool Importer::ra3EmitBehaviorStageD1Module(std::string &behaviors, const TokenObject &m, int &seq)
 {
-	const bool isRA3 = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	const bool isRA3 = sage2Game();
 	const uint32_t mid = m.getU32("id");
 	char modIdBuf[16];
 	snprintf(modIdBuf, sizeof(modIdBuf), "%08x", (unsigned)mid);

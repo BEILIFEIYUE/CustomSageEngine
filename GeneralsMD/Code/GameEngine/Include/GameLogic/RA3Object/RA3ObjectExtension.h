@@ -109,6 +109,8 @@ public:
 	// price, place, sight --------------------------------------------------------------------------
 	/// (rules 4, Phase 1B-1 PURCHASE_PRICE: Object+0x430 / +1072, 7C1C90 / 7BA770 / 754B70 / 77CC40, E1 + E2)
 	/// purchase price recorded at creation/production/spawn (0.0f by default; saved)
+	/// (Command & Conquer 3, 5CC361) the index of the player it was made for; -1: none
+	static Int firstOwner(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_firstOwner : -1; }
 	static void setPurchasePrice(Object *obj, Real price) { make(obj).m_purchasePrice = price; }
 	static Real purchasePrice(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_purchasePrice : 0.0f; }
 	static Bool purchasePriceOn();
@@ -254,6 +256,7 @@ private:
 	RA3WeaponStatuses *m_weaponStatuses = nullptr;
 	UnsignedInt m_standUpFrame = 0;				///< setStandUpFrame
 	UnsignedInt m_knockdownUntil = 0;			///< setKnockdownUntil
+	Int m_firstOwner = -1;							///< (Command & Conquer 3, 6584CC) the index of the player it was made for
 	Real m_purchasePrice = 0.0f;					///< (Phase 1B-1 PURCHASE_PRICE) Object+0x430 (+1072)
 	Coord3D m_poseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) savePose: the position saved (+0x1E8)
 	Coord3D m_poseLast = { 0.0f, 0.0f, 0.0f };	///< (E178, SYS-2) the one saved before it (+0x21C)

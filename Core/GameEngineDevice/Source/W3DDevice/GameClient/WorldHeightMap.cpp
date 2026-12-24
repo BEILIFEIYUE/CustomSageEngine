@@ -408,6 +408,8 @@ WorldHeightMap::~WorldHeightMap()
 
 	delete[](m_cellNoBuildState);
 	m_cellNoBuildState = nullptr;
+	delete[](m_cellNoTiberiumState);
+	m_cellNoTiberiumState = nullptr;
 
 	int i;
 	for (i=0; i<NUM_SOURCE_TILES; i++) {
@@ -748,6 +750,14 @@ Bool WorldHeightMap::getNoBuildState(Int xIndex, Int yIndex) const
 	if (xIndex>=m_width) return false;
 	if (!m_cellNoBuildState) return false;
 	return (m_cellNoBuildState[yIndex*m_flipStateWidth + (xIndex >> 3)] & (1<<(xIndex&0x7))) != 0;
+}
+
+/** whether no Tiberium crystal may stand at the vertex (false without the planes) */
+Bool WorldHeightMap::getNoTiberiumState(Int xIndex, Int yIndex) const
+{
+	if (xIndex<0 || yIndex<0 || yIndex>=m_height || xIndex>=m_width || !m_cellNoTiberiumState)
+		return false;
+	return (m_cellNoTiberiumState[yIndex*m_flipStateWidth + (xIndex >> 3)] & (1<<(xIndex&0x7))) != 0;
 }
 
 //=============================================================================
@@ -1285,9 +1295,21 @@ Bool WorldHeightMap::ParseBlendTileData(DataChunkInput &file, DataChunkInfo *inf
 		file.readArrayOfBytes((char*)m_cellCliffState, planeSize);
 		const Int moreBitPlanes = info->version == K_BLEND_TILE_VERSION_CNC3 ? 8 : 7;
 		std::vector<char> skipped(m_dataSize > planeSize ? m_dataSize : planeSize);
+		// (Command & Conquer 3's Tiberium fields: no crystal where the extra passability plane or the last, Tiberium growth, is
+		// set; 1.9: 5F867C, by 75DFA8 and 75E14D)
+		delete[] m_cellNoTiberiumState;
+		m_cellNoTiberiumState = MSGNEW("WorldHeightMap_ParseBlendTileData") UnsignedByte[planeSize];
+		memset(m_cellNoTiberiumState, 0, planeSize);
+		const Int extraPassability = info->version == K_BLEND_TILE_VERSION_CNC3 ? 3 : 2;
 		for (i = 0; i < moreBitPlanes; i++)
 		{
+			// (version 24: flammability's bytes are the fifth of these planes)
+			if (i == 4 && info->version == K_BLEND_TILE_VERSION_CNC3)
+				file.readArrayOfBytes(skipped.data(), m_dataSize);
 			file.readArrayOfBytes(skipped.data(), planeSize);
+			if (i == extraPassability || i == moreBitPlanes - 1)
+				for (Int b = 0; b < planeSize; ++b)
+					m_cellNoTiberiumState[b] |= (UnsignedByte)skipped[b];
 			// OpenCNC (rules 4, terrain package R40C-3; IDA round 40 4D9550 / 8E5530, E1; R31-1's order, E2) versions 25 / 27: the
 			// 6th plane (the 5th of these) is the buildability plane: kept (TerrainLogic::isNoBuildCell)
 			if (i == 4 && info->version != K_BLEND_TILE_VERSION_CNC3)
@@ -1297,7 +1319,8 @@ Bool WorldHeightMap::ParseBlendTileData(DataChunkInput &file, DataChunkInfo *inf
 				memcpy(m_cellNoBuildState, skipped.data(), planeSize);
 			}
 		}
-		file.readArrayOfBytes(skipped.data(), m_dataSize);
+		if (info->version != K_BLEND_TILE_VERSION_CNC3)
+			file.readArrayOfBytes(skipped.data(), m_dataSize);
 	} else
 	if (info->version >= K_BLEND_TILE_VERSION_7) {
 		if (info->version==K_BLEND_TILE_VERSION_7) {

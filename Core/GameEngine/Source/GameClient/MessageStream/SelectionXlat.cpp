@@ -46,6 +46,7 @@
 #include "GameLogic/Module/UpdateModule.h"
 
 #include "GameClient/ControlBar.h"
+#include "GameClient/InGameUIExtension.h"
 #include "GameClient/Display.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
@@ -622,6 +623,8 @@ GameMessageDisposition SelectionTranslator::onMouseLeftDoubleClick(MAYBE_UNUSED 
 	// If there wasn't anyone to pick, then we want to propagate this double click.
 	if (picked == nullptr)
 		return KEEP_MESSAGE;
+
+	picked = const_cast<Drawable *>( InGameUIExtension::get().standIn( picked ) );	// OpenCNC: (and the ones like it)
 
 	if (!picked->isMassSelectable())
 		return KEEP_MESSAGE;
