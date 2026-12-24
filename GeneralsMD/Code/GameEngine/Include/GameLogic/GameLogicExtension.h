@@ -62,6 +62,11 @@ public:
 	virtual Bool positionsBeforeSides() const { return FALSE; }				///< the random start positions are drawn first
 	virtual Int randomStartIndex( Int count ) const;		///< a random slot's position, side or colour: 0 .. count - 1
 	virtual void onStartDrawn( GameInfo *game ) { }			///< ... all drawn (with positionsBeforeSides)
+	/// the name of a slot's player: its side's in TheSidesList (and "team" + it its default team's)
+	virtual AsciiString getSlotPlayerName( const GameInfo &game, Int slot ) const;
+	virtual void onSidesPrepared() { }						///< the map's own sides are put aside, the slots' are not added yet
+	virtual void onSlotSidesMade() { }						///< ... added; the players and the teams are not made yet
+	virtual Bool ownsSlotTeams() const { return FALSE; }	///< a computer player keeps the teams his side has, not those of his faction's skirmish side
 	virtual void beforeMapLoad( const AsciiString &mapName ) { }
 	virtual void afterMapLoad( const AsciiString &mapName ) { }
 	virtual void beforeMapObjects( Bool loadingSaveGame ) { }
@@ -78,6 +83,8 @@ public:
 	virtual void onMapPropMade( Bool insteadOfObject ) { }
 	virtual void onStartObjectMade( Object *obj, Player *owner ) { }		///< one of the map's or of a player's start: not placed yet
 	virtual void onLoadedFromMap( Object *obj ) { }							///< ... placed; before its onBuildComplete
+	virtual void onStartObjectReady( Object *obj ) { }						///< ... after its onBuildComplete
+	virtual Bool countsForVictory( const Player *player ) const { return TRUE; }	///< FALSE: neither to be beaten nor one who can win
 	virtual void onMapObjectsMade() { }
 	virtual void afterMapObjects( Bool loadingSaveGame ) { }
 	virtual void beforeStartingBuilding( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos ) { }

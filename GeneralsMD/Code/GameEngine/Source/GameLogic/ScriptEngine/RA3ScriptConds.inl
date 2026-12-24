@@ -93,11 +93,16 @@ Bool countsInArea(const Object *obj, Int surface)
 }
 
 /// The exact type, or one of an object list's (0x6FE120); not what is equivalent to it.
-Bool isExactlyOfType(const Object *obj, const AsciiString &typeOrList)
+Bool isTypeOrListed(const ThingTemplate *type, const AsciiString &typeOrList)
 {
-	const std::string name = RA3Tutorial::normalizeName(obj->getTemplate()->getName().str());
+	const std::string name = RA3Tutorial::normalizeName(type->getName().str());
 	const auto list = state().objectLists.find(toLowerStr(typeOrList.str()));
 	return list != state().objectLists.end() ? list->second.count(name) != 0 : name == RA3Tutorial::normalizeName(typeOrList.str());
+}
+
+Bool isExactlyOfType(const Object *obj, const AsciiString &typeOrList)
+{
+	return isTypeOrListed(obj->getTemplate(), typeOrList);
 }
 
 Bool typeIsKnown(const AsciiString &typeOrList)

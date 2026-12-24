@@ -34,6 +34,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
+#include "W3DDevice/GameClient/RA3/RA3Terrain.h"
 #include "W3DDevice/GameClient/RA3View.h"
 #include "W3DDevice/GameClient/W3DDisplay.h"
 #include "W3DDevice/GameClient/W3DScene.h"
@@ -49,6 +50,21 @@ W3DView *W3DView::create()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (Uprising 0x587640, 0x58F8F0: nothing on a map without the effect)
+void RA3View::setBloomIntensity(Real intensity)
+{
+	RA3Terrain::MapPostEffects &fx = RA3Terrain::mapPostEffects();
+	if (fx.bloom)
+		fx.bloomIntensity = intensity;
+}
+
+void RA3View::setLookupTexture(const AsciiString &name)
+{
+	RA3Terrain::MapPostEffects &fx = RA3Terrain::mapPostEffects();
+	if (fx.lookupTable)
+		fx.lookupTexture = name.str();
+}
+
 Bool RA3View::isUserScrollLocked() const
 {
 	return W3DView::isUserScrollLocked() || RA3Scripts::isCameraScrollLocked();

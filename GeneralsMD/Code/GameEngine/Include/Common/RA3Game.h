@@ -132,8 +132,11 @@ struct SkirmishSlot
 	char personality[64] = {};		///< an AI's: an AIPersonalityDefinition ("" the faction's own; R8)
 };
 /// starts a skirmish on a map (its map cache name, or its short name: "map_mp_2_feasel1") with these slots and starting
-/// money, as the skirmish screen does (MSG_NEW_GAME); false and why if it cannot
-bool startSkirmish(const char *map, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why);
+/// money, as the skirmish screen does (MSG_NEW_GAME); false and why if it cannot. challenge: the Commander's Challenge of
+/// Uprising it is ("Scenario_08"; RA3Profile::scenarioCatalog), nullptr: none
+bool startSkirmish(const char *map, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why, const char *challenge = nullptr);
+/// the Commander's Challenge that is played (0x4F8BA0 +24); "": none
+const char *activeChallenge();
 /// (R8) the difficulty and personality the front end chose for a slot's AI ("": none)
 const char *skirmishAIDifficulty(int slot);
 const char *skirmishAIPersonality(int slot);

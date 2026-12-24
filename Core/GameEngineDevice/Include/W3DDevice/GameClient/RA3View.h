@@ -26,6 +26,8 @@ class RA3View : public W3DView
 {
 public:
 	virtual Bool isUserScrollLocked() const override;
+	virtual void setBloomIntensity(Real intensity) override;
+	virtual void setLookupTexture(const AsciiString &name) override;
 
 protected:
 	virtual Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize) const override;

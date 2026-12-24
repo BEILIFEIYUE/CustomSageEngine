@@ -41,6 +41,7 @@
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Scripts.h"
 
 #define RA3_NONE_SPAWNED_YET (0xffffffff)
 #define RA3_SPAWN_DELAY_MIN_FRAMES (16)
@@ -716,6 +717,7 @@ Bool RA3SpawnBehavior::createSpawn()
 				}
 			}
 		}
+		RA3Scripts::notifyObjectReady( newSpawn );
 	}
 	else if ( exitInterface != nullptr )
 	{

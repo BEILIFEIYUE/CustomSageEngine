@@ -197,13 +197,8 @@ void opSetUserModelCondition(const RA3ScriptAction *a)
 }
 
 /// 0x592AE0: the words are the original's own list of disabled types; one it does not know is DEFAULT
-void opSetDisabled(const RA3ScriptAction *a)
+void setDisabledByWord(Object *u, const AsciiString &word, Bool on)
 {
-	Object *u = resolveUnit(actStr(a, 0));
-	if (!u)
-		return;
-	const AsciiString &word = actStr(a, 1);
-	const Bool on = actBool(a, 2);
 	if (word.compareNoCase("TEMPORARILY_BUSY") == 0)
 	{
 		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(u->getAIUpdateInterface()))
@@ -234,6 +229,12 @@ void opSetDisabled(const RA3ScriptAction *a)
 		u->setDisabled(type);
 	else
 		u->clearDisabled(type);
+}
+
+void opSetDisabled(const RA3ScriptAction *a)
+{
+	if (Object *u = resolveUnit(actStr(a, 0)))
+		setDisabledByWord(u, actStr(a, 1), actBool(a, 2));
 }
 
 /// 0x585FA0, 0x79F420: off the map by the units' own way; one that has none dies
@@ -872,6 +873,7 @@ Object *buildNow(const ThingTemplate *what, Coord3D pos, Real angle, Player *own
 		unpack->begin(nullptr, 0, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);
 	else
 		RA3StructureUnpackUpdate::complete(obj, nullptr);
+	notifyObjectReady(obj);
 	return obj;
 }
 
@@ -936,11 +938,9 @@ Object *nearestOfType(const Coord3D &from, const AsciiString &typeOrList, const 
 	return best;
 }
 
-/// 0x5978B0: nothing for a name someone alive has, nor without the team; a place that is no waypoint is a type of thing
-void createOnTeam(const AsciiString &name, const AsciiString &type, const AsciiString &teamName, const AsciiString &place, Real angle)
+/// 0x5978B0: nothing for a name someone alive has, nor without the team
+void createOnTeamAt(const AsciiString &name, const ThingTemplate *what, Team *team, const Coord3D &pos, Real angle)
 {
-	const ThingTemplate *what = resolveThingTemplate(type.str());
-	Team *team = resolveTeam(teamName);
 	Player *owner = team ? team->getControllingPlayer() : nullptr;
 	if (!what || !owner || !TheTerrainLogic)
 		return;
@@ -950,13 +950,6 @@ void createOnTeam(const AsciiString &name, const AsciiString &type, const AsciiS
 		if (holder && !holder->isEffectivelyDead())
 			return;
 	}
-	Coord3D pos;
-	if (const Waypoint *wp = TheTerrainLogic->getWaypointByName(place))
-		pos = *wp->getLocation();
-	else if (const Object *at = nearestOfType(middleOf(membersOf(team)), place))
-		pos = *at->getPosition();
-	else
-		return;
 	Object *obj = nullptr;
 	if (what->isKindOf(KINDOF_STRUCTURE))
 		obj = buildNow(what, pos, angle, owner);
@@ -982,6 +975,23 @@ void createOnTeam(const AsciiString &name, const AsciiString &type, const AsciiS
 	st.populatedTeams.insert(obj->getTeam());
 	if (team->getPrototype())
 		st.createdTeamProtos.insert(team->getPrototype());
+	if (!what->isKindOf(KINDOF_STRUCTURE))
+	{
+		notifyObjectReady(obj);
+		st.lastCreated = obj->getID();		// (Uprising, 0x5A1CB2)
+	}
+}
+
+/// ... a place that is no waypoint is a type of thing
+void createOnTeam(const AsciiString &name, const AsciiString &type, const AsciiString &teamName, const AsciiString &place, Real angle)
+{
+	Team *team = resolveTeam(teamName);
+	if (!team || !TheTerrainLogic)
+		return;
+	if (const Waypoint *wp = TheTerrainLogic->getWaypointByName(place))
+		createOnTeamAt(name, resolveThingTemplate(type.str()), team, *wp->getLocation(), angle);
+	else if (const Object *at = nearestOfType(middleOf(membersOf(team)), place))
+		createOnTeamAt(name, resolveThingTemplate(type.str()), team, *at->getPosition(), angle);
 }
 
 /// 0x58D880, 0x58F5C0: to a team as it is, whatever it does; a garrisoned building stays with it when it is empty again (0x6D67D0)

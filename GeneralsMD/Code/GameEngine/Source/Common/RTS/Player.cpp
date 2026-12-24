@@ -79,6 +79,7 @@
 #include "GameClient/GameClient.h"
 #include "GameClient/GameText.h"
 
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// (XSD fixes package 1)
@@ -933,7 +934,7 @@ void Player::initFromDict(const Dict* d)
 		if (!found)
 		{
 			DEBUG_CRASH(("Could not find skirmish player for side %s", mySide.str()));
-		} else {
+		} else if (!GameLogicExtension::current().ownsSlotTeams()) {
 			m_playerName = qualTemplatePlayerName;
 			AsciiString qualifier;
 			qualifier.format("%d", m_mpStartIndex);

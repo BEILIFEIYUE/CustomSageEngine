@@ -92,6 +92,7 @@
 #include "GameLogic/RA3PlayerTemplate.h"
 #include "GameLogic/RA3RedAlertManager.h"
 #include "GameLogic/RA3RedAlertTemplate.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
@@ -692,7 +693,7 @@ int gPlayers(lua_State *L)
 	for (Int i = 0; ThePlayerList && i < ThePlayerList->getPlayerCount(); ++i)
 	{
 		Player *p = ThePlayerList->getNthPlayer(i);
-		if (!p || !p->isPlayableSide())
+		if (!p || !p->isPlayableSide() || !TheGameLogic->getExtension()->countsForVictory(p))
 			continue;
 		pushPlayer(L, p);
 		lua_rawseti(L, -2, ++n);
@@ -2338,7 +2339,7 @@ int gSkirmishRules(lua_State *L)
 int gStartSkirmish(lua_State *L)
 {
 	// game.startSkirmish{ map, money, slots = { { state = "player"|"easy"|"medium"|"hard"|"brutal"|"closed", faction,
-	// color, team, position, personality }, ... } } -> true, or false and why
+	// color, team, position, personality }, ... }, scenario = "Scenario_08" (a Commander's Challenge) } -> true, or false and why
 	luaL_checktype(L, 1, LUA_TTABLE);
 	lua_getfield(L, 1, "map");
 	const std::string map = luaL_optstring(L, -1, "");
@@ -2391,9 +2392,12 @@ int gStartSkirmish(lua_State *L)
 			lua_pop(L, 1);
 		}
 	lua_pop(L, 1);
+	lua_getfield(L, 1, "scenario");
+	const std::string challenge = luaL_optstring(L, -1, "");
+	lua_pop(L, 1);
 	AsciiString why;
 	if (!RA3Game::startSkirmish(map.c_str(), static_cast<unsigned>(money > 0 ? money : 0), slots.data(),
-	                            static_cast<int>(slots.size()), why))
+	                            static_cast<int>(slots.size()), why, challenge.c_str()))
 		return fail(L, why.str());
 	lua_pushboolean(L, 1);
 	return 1;

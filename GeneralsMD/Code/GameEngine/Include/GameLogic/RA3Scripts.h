@@ -116,6 +116,12 @@ void update();
 /// after the teams' own updates: the sequential scripts (0x5AE550)
 void updateSequences();
 
+/// What only Uprising has of the map scripts, for its maps (GGC_RAU_SCRIPTS_OLD=1: not)
+Bool uprisingRules();
+/// (Uprising) the map's lists of scripts put to TheSidesList's sides as they are now; mapSides: the names of the map's own, in
+/// its order
+void arrangeSideScripts(const std::vector<AsciiString> &mapSides);
+
 /// Whether the teams' scripts are Red Alert 3's; Zero Hour's Team then asks the functions below instead of its own engine
 Bool ownsTeamScripts();
 /// a team's "on create", "on destroyed", "enemy sighted"... script (0x5ADDA0)
@@ -163,6 +169,11 @@ void notifyObjectKilled(Object *victim, Object *killer);
 void notifyObjectDamaged(Object *victim, Object *attacker);
 void notifyObjectBuilt(Player *builderPlayer, Object *createdObj);
 void notifyObjectReplaced(Object *oldObj, Object *newObj);
+/// (Uprising) what the event scripts of its maps wait for: an object was hit (0x7E1A60), is made and at its place (0x73B510:
+/// a building though it still unpacks), has died (0x7E4F40). Nothing for the maps of the other games
+void notifyObjectHit(Object *victim);
+void notifyObjectReady(Object *obj);
+void notifyObjectDied(Object *victim);
 void notifyAudioPlayed(const AsciiString &eventName);
 void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3D *targetPos);
 void notifyHotSpotActivated(const AsciiString &id);

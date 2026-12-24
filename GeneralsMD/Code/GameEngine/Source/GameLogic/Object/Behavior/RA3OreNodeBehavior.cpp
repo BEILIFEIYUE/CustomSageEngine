@@ -133,6 +133,19 @@ void RA3OreNodeBehavior::setCashValue( Int cashValue )
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3OreNodeBehavior::setMaxGatheredValue( Int value )
+{
+	// the trips the maximum is good for, as the data's own (ceil(maximum / a trip's)); those made count
+	const Int amount = max( 1, getDeliveryAmount() );
+	const auto trips = []( Int maximum, Int a ) { return maximum > 0 ? ( maximum + a - 1 ) / a : 0; };
+	const Int made = max( 0, trips( getMaxGatheredValue(), amount ) - m_boxesStored );
+	m_maxGathered = max( 0, value );
+	m_boxesStored = max( 0, trips( m_maxGathered, amount ) - made );
+	if ( Drawable *draw = getObject()->getDrawable() )
+		draw->updateDrawableSupplyStatus( getRA3OreNodeBehaviorModuleData()->m_startingBoxesData, m_boxesStored );
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3OreNodeBehavior::onDockReached( Object * /*docker*/ )
 {
 	if ( hasRA3Crane() )
@@ -325,19 +338,20 @@ void RA3OreNodeBehavior::advanceGatheredAndNotify( Bool wasEmpty )
 	if ( !ra3OreNotifyOn() )
 		return;
 	const RA3OreNodeBehaviorModuleData *d = getRA3OreNodeBehaviorModuleData();
-	if ( d->m_maxGatheredValue <= 0 )
+	const Int maximum = getMaxGatheredValue();
+	if ( maximum <= 0 )
 		return;
 	if ( !wasEmpty && d->m_deliveryAmount > 0 )
 		m_gatheredValue += d->m_deliveryAmount;
-	if ( d->m_startingBoxesData > 0 && d->m_deliveryAmount > 0 && m_boxesStored >= 0 && m_boxesStored <= d->m_startingBoxesData )
+	if ( m_maxGathered < 0 && d->m_startingBoxesData > 0 && d->m_deliveryAmount > 0 && m_boxesStored >= 0 && m_boxesStored <= d->m_startingBoxesData )
 	{
 		const Int fromBoxes = ( d->m_startingBoxesData - m_boxesStored ) * d->m_deliveryAmount;
 		if ( fromBoxes > m_gatheredValue )
-			m_gatheredValue = fromBoxes > d->m_maxGatheredValue ? d->m_maxGatheredValue : fromBoxes;
+			m_gatheredValue = fromBoxes > maximum ? maximum : fromBoxes;
 	}
 	if ( m_notifyState == 0 )
 	{
-		const double rem = 1.0 - (double)(UnsignedInt)m_gatheredValue / (double)(UnsignedInt)d->m_maxGatheredValue;
+		const double rem = 1.0 - (double)(UnsignedInt)m_gatheredValue / (double)(UnsignedInt)maximum;
 		if ( (double)d->m_lowNotificationPercent >= rem )
 		{
 			if ( TheEva && d->m_lowNotificationEva.isNotEmpty() )
@@ -347,7 +361,7 @@ void RA3OreNodeBehavior::advanceGatheredAndNotify( Bool wasEmpty )
 	}
 	else if ( m_notifyState == 1 )
 	{
-		if ( (UnsignedInt)m_gatheredValue >= (UnsignedInt)d->m_maxGatheredValue )
+		if ( (UnsignedInt)m_gatheredValue >= (UnsignedInt)maximum )
 		{
 			if ( TheEva && d->m_depletedNotificationEva.isNotEmpty() )
 				RA3Eva::get()->playRA3( d->m_depletedNotificationEva );
@@ -513,6 +527,8 @@ void RA3OreNodeBehavior::xfer( Xfer *xfer )
 		currentVersion = 3;
 	if ( xfer->getXferMode() != XFER_CRC && ( m_gatheredValue != 0 || m_notifyState != 0 ) )
 		currentVersion = 4;
+	if ( xfer->getXferMode() != XFER_CRC && m_maxGathered >= 0 )
+		currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -541,6 +557,8 @@ void RA3OreNodeBehavior::xfer( Xfer *xfer )
 		xfer->xferInt( &m_gatheredValue );
 		xfer->xferInt( &m_notifyState );
 	}
+	if ( version >= 5 )
+		xfer->xferInt( &m_maxGathered );
 }
 
 //-------------------------------------------------------------------------------------------------

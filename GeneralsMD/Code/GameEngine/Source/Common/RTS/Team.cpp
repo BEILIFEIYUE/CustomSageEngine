@@ -280,7 +280,7 @@ TeamPrototype *TeamFactory::findTeamPrototype(const AsciiString& name)
 		return it->second;
 
 	// (merge 12-14) Red Alert 3's maps without a game info only (SidesList::ParseTeamsListDataChunk)
-	const char *slash = (TheGlobalData && TheGlobalData->m_ra3Only && TheGameInfo == nullptr) ? strchr(name.str(), '/') : nullptr;
+	const char *slash = (TheGlobalData && TheGlobalData->m_ra3Only && (TheGameInfo == nullptr || RA3Scripts::uprisingRules())) ? strchr(name.str(), '/') : nullptr;
 	if (slash && slash[1] != '\0')
 	{
 		AsciiString shortName(slash + 1);
