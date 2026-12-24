@@ -53,6 +53,8 @@ public:
 	virtual UnsignedInt scaleIncome( UnsignedInt amount ) override;		///< cheatScaled, then the scripts' money cap
 	UnsignedInt cheatScaled( UnsignedInt amount );
 	virtual Bool seesStealthed( const Object *obj ) const override;
+	virtual void setDefaultTeam() override;
+	Team *getScriptTeam() const;		///< "team<Name>": the map scripts' (a computer player's default team is its AI's)
 
 	/// Standalone Red Alert 3 / Uprising PlayerTechManager & RedAlertManager
 	RA3PlayerTechManager *getRA3PlayerTechManager() { return m_ra3PlayerTechManager; }
@@ -97,6 +99,7 @@ public:
 
 	/// OpenCNC (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, E3; 845320 -> 841E40, E1) a Tesla coil's notify tail powers the player's
 	/// objects down again (the low-power callback on each); Red Alert 3, rules 4 only (else nothing)
+	static void switchPowerOf( Object *building );		///< its player turns it off, or on again (0x850350)
 	void ra3PowerDownAll();
 
 	/**

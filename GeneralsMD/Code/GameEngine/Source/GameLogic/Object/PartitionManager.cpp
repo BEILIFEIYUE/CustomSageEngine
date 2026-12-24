@@ -2694,6 +2694,12 @@ static void calcHeights(const Region3D& world, Real cellSize, Int x, Int y, Real
 #endif
 
 //-----------------------------------------------------------------------------
+void PartitionManager::getGridExtent( Region3D *extent ) const
+{
+	TheTerrainLogic->getExtent( extent );
+}
+
+//-----------------------------------------------------------------------------
 void PartitionManager::init()
 {
 	m_cellSize = TheGlobalData->m_partitionCellSize;
@@ -2706,7 +2712,7 @@ void PartitionManager::init()
 
 	if (TheTerrainLogic)
 	{
-		TheTerrainLogic->getExtent(&m_worldExtents);
+		getGridExtent(&m_worldExtents);
 		//DEBUG_ASSERTLOG(m_worldExtents.width() > 0 && m_worldExtents.height() > 0, ("TheTerrainLogic must be loaded before ThePartitionManager"));
 		// you'd think it wouldn't be legal for terrainlogic to have zero area, but apparently
 		// that's what it resets itself to. let's just make the world a simple place and pretend

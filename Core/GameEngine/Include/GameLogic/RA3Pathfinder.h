@@ -69,7 +69,8 @@ public:
 	/// 0x800000 the deep water's edge band), made with the map (classifyMap: 6891F0 / 6895E0 / 689A00) and kept by the
 	/// structures (classifyObjectFootprint: 6A8EB0), read under rules 4 (ra3E1R4) by the NORMAL search, the optimizer's line
 	/// test, the box count and the MOVE AWAY FROM search. Our cells (walkability) are not changed by it (a stand-in)
-	enum { RA3_CELL_PINCHED = 0x10000, RA3_CELL_SCALEABLE = 0x400000, RA3_CELL_WATER_EDGE = 0x800000 };
+	enum : UnsignedInt { RA3_SURF_HUMAN = 0x80000000u };	///< in ra3SurfMask: a human player's unit, while a script closes ground to them
+	enum { RA3_CELL_HUMAN_CLOSED = 0x40000, RA3_CELL_PINCHED = 0x10000, RA3_CELL_SCALEABLE = 0x400000, RA3_CELL_WATER_EDGE = 0x800000 };
 	struct RA3Cell
 	{
 		UnsignedByte type;			///< the cell type (above)
@@ -539,6 +540,10 @@ public:
 	static Bool ra3ZL1Lazy();		///< GGC_RA3_ZL1_LAZY_OLD unset
 	static Int ra3ZoneClassMask( UnsignedInt ra3Surfaces );	///< 688C70 on Red Alert 3's surface bits (e7_surf)
 	void ra3ZoneMarkCell( Int X, Int Y );
+public:
+	void closeToHumans( const PolygonTrigger *area, Bool closed );
+private:
+	Bool m_humanClosed = FALSE;		///< some cell has RA3_CELL_HUMAN_CLOSED, or had
 	void ra3ZoneRebuild();
 	void ra3ZoneLabelBlock( Int b );
 	void ra3ZoneEdges( Int b );

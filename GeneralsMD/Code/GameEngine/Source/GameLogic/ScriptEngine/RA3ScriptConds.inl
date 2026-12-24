@@ -356,6 +356,34 @@ Bool condTeamAllHaveStatus(const RA3ScriptCondition *c)
 	return TRUE;
 }
 
+/// 0x594050: a dead one still has its statuses
+Bool condUnitHasStatus(const RA3ScriptCondition *c)
+{
+	return hasRA3ObjectStatus(unitOrRemains(paramStr(c, 0)), paramStr(c, 1));
+}
+
+/// 0x57E880, the same
+Bool condTeamSomeHaveStatus(const RA3ScriptCondition *c)
+{
+	const TeamMembers team(paramStr(c, 0));
+	return std::any_of(team.all.begin(), team.all.end(), [&](const Object *m) { return hasRA3ObjectStatus(m, paramStr(c, 1)) != FALSE; });
+}
+
+/// 0x594CE0
+Bool condGarrisonedByType(const RA3ScriptCondition *c)
+{
+	const Object *building = unitOrRemains(paramStr(c, 0));
+	const ContainModuleInterface *contain = building ? building->getContain() : nullptr;
+	const ContainedItemsList *inside = contain ? contain->getContainedItemsList() : nullptr;
+	if (!inside)
+		return FALSE;
+	const std::vector<Player *> players = playersOf(c, 2);
+	for (const Object *obj : *inside)
+		if (obj && isExactlyOfType(obj, paramStr(c, 1)) && std::find(players.begin(), players.end(), obj->getControllingPlayer()) != players.end())
+			return TRUE;
+	return FALSE;
+}
+
 /// 0x588450: the original never finished this one: it is always false
 Bool condNever(const RA3ScriptCondition *)
 {
@@ -580,6 +608,149 @@ Bool condKindInArea(const RA3ScriptCondition *c)
 	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
 }
 
+/// 0x57EF70: one with nothing to do was hurt in the last 5 seconds by something still there that its weapons are no use against,
+/// or that it can neither reach from where it stands nor get to
+Bool condTeamCannotRetaliate(const RA3ScriptCondition *c)
+{
+	const TeamMembers team(paramStr(c, 0));
+	for (Object *m : team.all)
+	{
+		const AIUpdateInterface *ai = m->getAI();
+		const BodyModuleInterface *body = m->getBodyModule();
+		if (!ai || !ai->isIdle() || !body || !body->getLastDamageInfo() || !body->getLastDamageTimestamp()
+			|| *body->getLastDamageTimestamp() + 5 * LOGICFRAMES_PER_SECOND < TheGameLogic->getFrame())
+			continue;
+		const Object *by = TheGameLogic->findObjectByID(body->getLastDamageInfo()->in.m_sourceID);
+		if (!by || by->isEffectivelyDead())
+			continue;
+		const CanAttackResult can = m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, by, CMD_FROM_SCRIPT);
+		if (can == ATTACKRESULT_POSSIBLE)
+			continue;
+		RA3Pathfinder *pf = RA3Pathfinder::get();
+		if (can != ATTACKRESULT_POSSIBLE_AFTER_MOVING || !pf || !pf->ra3QuickReach("script", m, ai->getPathfindLocoProps(), m->getPosition(), by->getPosition()))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// What of a player's own the scripts count (set 15).
+template <class F> Int countSelectable(const RA3ScriptCondition *c, const F &fits)
+{
+	Int n = 0;
+	forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
+	{
+		if (!obj->isEffectivelyDead() && fits(obj))
+			++n;
+	});
+	return n;
+}
+
+/// 0x5863C0
+Bool condNumWithModelCondition(const RA3ScriptCondition *c)
+{
+	const Int n = countSelectable(c, [&](const Object *obj) { return unitHasRA3ModelCondition(obj, paramStr(c, 3)); });
+	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
+}
+
+/// 0x58A320
+Bool condNumWithStatus(const RA3ScriptCondition *c)
+{
+	const Int n = countSelectable(c, [&](const Object *obj) { return hasRA3ObjectStatus(obj, paramStr(c, 3)); });
+	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
+}
+
+/// 0x589D50: the objects' own upgrades, and of one player only
+Bool condNumWithUpgrade(const RA3ScriptCondition *c)
+{
+	const RA3UpgradeTemplate *upgrade = resolveUpgradeTemplate(paramStr(c, 2).str());
+	return upgrade && playersOf(c, 0).size() == 1
+		&& countSelectable(c, [&](const Object *obj) { return RA3ObjectExtension::hasUpgrade(obj, upgrade); }) >= paramInt(c, 1, 1);
+}
+
+/// 0x5866B0: of the kind, whoever has it (see condKindInArea), finished or not; the beacon of a computer player counts too
+Bool condNumOfKind(const RA3ScriptCondition *c)
+{
+	const std::vector<Player *> players = playersOf(c, 0);
+	Int n = 0;
+	if (paramStr(c, 3).compareNoCase("BEACON") == 0)
+		for (const Player *p : players)
+		{
+			const auto beacons = state().activeAIBeacons.find(p->getPlayerIndex());
+			if (beacons != state().activeAIBeacons.end() && beacons->second > 0)
+				++n;
+		}
+	forEachInSet(players, RA3GlobalSettings1C::SET_PLAYER_EVERYTHING, [&](const Object *obj)
+	{
+		if (!obj->isEffectivelyDead() && objectMatchesKindOfName(obj, paramStr(c, 3)))
+			++n;
+	});
+	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
+}
+
+/// 0x587910: also so for a player there is not
+Bool condNoPower(const RA3ScriptCondition *c)
+{
+	for (const Player *p : playersOf(c, 0))
+		if (p->getEnergy() && p->getEnergy()->hasSufficientPower())
+			return FALSE;
+	return TRUE;
+}
+
+/// 0x588040
+Bool condExcessPower(const RA3ScriptCondition *c)
+{
+	for (const Player *p : playersOf(c, 0))
+	{
+		const Energy *energy = p->getEnergy();
+		if (energy && compareInts(energy->getProduction() - energy->getConsumption(), paramInt(c, 1, RA3ScriptParameter::GREATER_EQUAL), paramInt(c, 2, 0)))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x589180
+Bool condPlayerAttacked(const RA3ScriptCondition *c)
+{
+	const std::vector<Player *> attackers = playersOf(c, 1);
+	for (const Player *victim : playersOf(c, 0))
+	{
+		const auto by = state().playerAttackedByPlayers.find(victim->getPlayerIndex());
+		if (by == state().playerAttackedByPlayers.end())
+			continue;
+		for (const Player *attacker : attackers)
+			if (by->second.count(attacker->getPlayerIndex()) != 0)
+				return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x588C10: his own that can be garrisoned and are
+Bool condNumGarrisoned(const RA3ScriptCondition *c)
+{
+	for (Player *p : playersOf(c, 0))
+	{
+		Int n = 0;
+		forEachInSet({ p }, RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
+		{
+			const ContainModuleInterface *contain = obj->getContain();
+			if (contain && contain->isGarrisonable() && contain->getContainCount() > 0)
+				++n;
+		});
+		if (compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0)))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x56EEF0
+Bool condTypeSelected(const RA3ScriptCondition *c)
+{
+	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		if (isExactlyOfType(obj, paramStr(c, 0)) && isUnitSelectedByLocalPlayer(obj))
+			return TRUE;
+	return FALSE;
+}
+
 /// 0x58A5C0
 Bool condPowerPoints(const RA3ScriptCondition *c)
 {
@@ -629,6 +800,60 @@ Bool condTriggeredPowerInArea(const RA3ScriptCondition *c)
 }
 
 /// 0x573820: a film that has ended answers once
+/// 0x588100 with 0x83FA00: a power that is not ready is looked at again when it will be, or in 10 seconds
+Bool condPowerReady(const RA3ScriptCondition *c)
+{
+	const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(paramStr(c, 1).str());
+	if (!sp)
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	UnsignedInt &next = state().powerLooks[c];
+	if (next > now)
+		return FALSE;
+	UnsignedInt look = now + 10 * LOGICFRAMES_PER_SECOND;
+	const auto usable = [sp](const Object *obj)
+	{
+		return RA3SpecialPowerModule::ra3TargetValid(obj, sp, nullptr, nullptr, nullptr, TRUE);
+	};
+	for (const Player *p : playersOf(c, 0))
+	{
+		const Object *book = TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook());
+		if (const RA3SpecialPowerModule *own = book ? RA3ObjectExtension::specialPowerModule(book, sp) : nullptr)
+		{
+			if (own->isReady() && usable(book))
+				return TRUE;
+			look = std::min(look, own->getReadyFrame());
+			continue;
+		}
+		for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(p->getPlayerIndex(), 15))
+		{
+			const Object *obj = TheGameLogic->findObjectByID(id);
+			if (!obj || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->isDisabled())
+				continue;
+			const RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(obj, sp);
+			if (power && power->isReady() && usable(obj))
+				return TRUE;
+		}
+	}
+	next = look;
+	return FALSE;
+}
+
+/// 0x57EDC0: whether the team's first member could get there
+Bool condTeamCanPath(const RA3ScriptCondition *c)
+{
+	Team *team = teamOf(paramStr(c, 0));
+	const Waypoint *wp = TheTerrainLogic->getWaypointByName(paramStr(c, 1));
+	const Object *unit = nullptr;
+	if (team)
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done() && !unit; it.advance())
+			unit = it.cur();
+	if (!unit || !unit->getAI() || !wp)
+		return FALSE;
+	RA3Pathfinder *pf = RA3Pathfinder::get();
+	return pf && pf->ra3QuickReach("script", unit, unit->getAI()->getPathfindLocoProps(), unit->getPosition(), wp->getLocation());
+}
+
 Bool condFinishedVideo(const RA3ScriptCondition *c)
 {
 	return RA3Tutorial::takeFinishedVideo(paramStr(c, 0).str()) ? TRUE : FALSE;
@@ -661,6 +886,50 @@ void updateCameraAreas()
 
 typedef Bool (*CheckedCondition)(const RA3ScriptCondition *c);
 
+/// 0x593870, 0x9977E0: one of that type of those players within the unit's sight and both their sizes, on the same side of the map's
+/// border and not invisible to it. A player there is none of: no
+Bool condTypeSighted(const RA3ScriptCondition *c)
+{
+	const Object *spotter = unitOrRemains(paramStr(c, 0));
+	const std::vector<Player *> owners = playersOf(c, 2);
+	if (!spotter || owners.empty())
+		return FALSE;
+	const Coord3D &from = *spotter->getPosition();
+	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (obj == spotter || obj->isEffectivelyDead() || obj->isOffMap() != spotter->isOffMap()
+			|| std::find(owners.begin(), owners.end(), obj->getControllingPlayer()) == owners.end())
+			continue;
+		if (obj->testStatus(OBJECT_STATUS_STEALTHED) && !obj->testStatus(OBJECT_STATUS_DETECTED))
+			continue;
+		const Real reach = spotter->getVisionRange() + spotter->getGeometryInfo().getBoundingCircleRadius() + obj->getGeometryInfo().getBoundingCircleRadius();
+		if (sqr(obj->getPosition()->x - from.x) + sqr(obj->getPosition()->y - from.y) <= sqr(reach) && isExactlyOfType(obj, paramStr(c, 1)))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x593D00: not in a network game
+Bool condNamedSelected(const RA3ScriptCondition *c)
+{
+	return !TheGameLogic->isInMultiplayerGame() && isUnitSelectedByLocalPlayer(resolveUnit(paramStr(c, 0)));
+}
+
+/** 0x556C40, 0x556D00, 0x556D70: the way the camera went since the map began (kind 0 scrolled, 1 turned, 2 its height), told
+	* once when it is more than what the condition asked last asks for; a condition's first look takes back what was told */
+Bool cameraMoved(const RA3ScriptCondition *c, Int kind)
+{
+	MapScriptState::CameraWay &way = state().cameraWays[kind];
+	const Real wanted = paramReal(c, 0, 0.0f);
+	if (state().condCamBaseline.emplace(c, 0.0f).second)
+	{
+		way.told = 0.0f;
+		way.wanted = wanted;
+		way.waiting = TRUE;
+	}
+	return way.told > wanted;
+}
+
 const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 {
 	static const std::unordered_map<std::string, CheckedCondition> s_conditions = {
@@ -683,6 +952,19 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "ENEMY_SIGHTED_BY_TEAM", condEnemySightedByTeam },
 		{ "PLAYER_DESTROYED_N_BUILDINGS_PLAYER", condNever },
 		{ "TEAM_ALL_HAS_OBJECT_STATUS", condTeamAllHaveStatus },
+		{ "UNIT_HAS_OBJECT_STATUS", condUnitHasStatus },
+		{ "TEAM_SOME_HAVE_OBJECT_STATUS", condTeamSomeHaveStatus },
+		{ "BUILDING_GARRISONNED_BY_OBJECT_TYPE", condGarrisonedByType },
+		{ "PLAYER_HAS_NUMBER_OBJECTS_WITH_MODELCONDITION", condNumWithModelCondition },
+		{ "PLAYER_HAS_NUMBER_OBJECTS_WITH_OBJECT_STATUS", condNumWithStatus },
+		{ "PLAYER_HAS_NUM_UNITS_WITH_UPGRADE", condNumWithUpgrade },
+		{ "PLAYER_HAS_COMPARISON_UNIT_KIND", condNumOfKind },
+		{ "PLAYER_HAS_NO_POWER", condNoPower },
+		{ "PLAYER_EXCESS_POWER_COMPARE_VALUE", condExcessPower },
+		{ "SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER", condPlayerAttacked },
+		{ "TYPE_SELECTED", condTypeSelected },
+		{ "SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED", condNumGarrisoned },
+		{ "TEAM_IS_ATTACKED_AND_CANNOT_RETALIATE_ANY", condTeamCannotRetaliate },
 		{ "TEAM_DESTROYED", condTeamDestroyed },
 		{ "TEAM_HAS_UNITS", condTeamHasUnits },
 		{ "TEAM_CREATED", condTeamCreated },
@@ -706,6 +988,13 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "PLAYER_TRIGGERED_SPECIAL_POWER", condTriggeredPower },
 		{ "PLAYER_TRIGGERED_SPECIAL_POWER_FROM_NAMED", condTriggeredPowerFromNamed },
 		{ "PLAYER_TRIGGERED_SPECIAL_POWER_IN_AREA", condTriggeredPowerInArea },
+		{ "SKIRMISH_SPECIAL_POWER_READY", condPowerReady },
+		{ "TEAM_CAN_PATH_TO_WAYPOINT", condTeamCanPath },
+		{ "TYPE_SIGHTED", condTypeSighted },
+		{ "NAMED_SELECTED", condNamedSelected },
+		{ "CAMERA_SCROLL_DISTANCE", [](const RA3ScriptCondition *c) { return cameraMoved(c, 0); } },
+		{ "CAMERA_ROTATE_DISTANCE", [](const RA3ScriptCondition *c) { return cameraMoved(c, 1); } },
+		{ "CAMERA_ZOOM_DISTANCE", [](const RA3ScriptCondition *c) { return cameraMoved(c, 2); } },
 		{ "HAS_FINISHED_VIDEO", condFinishedVideo },
 		{ "CAMERA_ENTERED_AREA", condCameraEnteredArea },
 	};

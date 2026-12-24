@@ -32,6 +32,7 @@ class DataChunkInput;
 struct DataChunkInfo;
 class Object;
 class Player;
+class RA3AIPlayer;
 class RA3UpgradeTemplate;
 class RA3ScriptAction;
 class RA3ScriptCondition;
@@ -85,6 +86,11 @@ void setMapBorders(const std::vector<IRegion2D> &borders);
 void switchMapBorder(Int borderIndex);
 Int activeMapBorderIndex();
 Bool activeMapBorderWorldRegion(Region3D &out);
+/// the map's borders are areas anywhere on it, and MAP_SWITCH_BORDER changes the one that is played in (GGC_RA3_MAP_BORDER_OLD)
+Bool mapBordersOn();
+Bool placeMapArea(Region3D &extent, Bool all);
+/// a border by its number; FALSE: there is none
+Bool mapBorderWorldRegion(Int index, Region3D &out);
 
 /// Named cameras (NamedCameras v2)
 const NamedCamera *findNamedCamera(const AsciiString &name);
@@ -115,6 +121,8 @@ void onNewMap();
 void update();
 /// after the teams' own updates: the sequential scripts (0x5AE550)
 void updateSequences();
+/// a unit of his is told to attack on its way (0x598E40 from 0x6F0290, 0x76EDD0, 0x76EE90): the script event 0, until the pass ends
+void noteAttackMoveOrder(const Player *player);
 
 /// What only Uprising has of the map scripts, for its maps (GGC_RAU_SCRIPTS_OLD=1: not)
 Bool uprisingRules();
@@ -147,6 +155,8 @@ Bool killedForGood();
 Bool handingOver();
 /// DISABLE_INPUT (0x584540, 0x8C34E0): the computers use no player powers while a scene runs
 Bool computerPowersPaused();
+/// the computer that takes this human player's orders (0x83B330); nullptr: he has none
+RA3AIPlayer *coopPartnerOf(const Player *human);
 /// a line or a film of the scripts' is on: EVA waits for its end (0x539760)
 Bool speaking();
 
@@ -188,5 +198,10 @@ Bool evalDifficultyScriptForTest(Bool easy, Bool normal, Bool hard);
 
 /// Audit summary of loaded scripts (sides, groups, scripts, conditions, actions, libraries, triggers, cameras)
 void reportLoadedScripts();
+
+/// Whether the scripts go by what was checked against the original (GGC_RA3_SCRIPT_OPS_OLD=1: not)
+Bool checkedOpsOn();
+void makeAskedSave();						///< between two frames: the saved game a script asked for
+Int counterOf(const std::string &key);		///< the scripts' counter (a timer's: its frames left), by the key they keep it under
 
 } // namespace RA3Scripts

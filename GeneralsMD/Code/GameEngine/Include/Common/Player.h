@@ -220,7 +220,7 @@ public:
 
 	virtual void init(const PlayerTemplate* pt);
 	void initFromDict(const Dict* d);
-	void setDefaultTeam();
+	virtual void setDefaultTeam();
 
 	void deletePlayerAI();
 

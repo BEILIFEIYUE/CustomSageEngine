@@ -58,6 +58,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
@@ -596,6 +597,8 @@ void RA3InGameUI::onEvaMade()
 void RA3InGameUI::onClientUpdate()
 {
 	RA3Lan::update();
+	RA3Scripts::makeAskedSave();
+	RA3SavedGames::loadAsked();
 }
 
 //-------------------------------------------------------------------------------------------------

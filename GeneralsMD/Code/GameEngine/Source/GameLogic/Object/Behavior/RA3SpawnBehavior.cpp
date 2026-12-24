@@ -83,7 +83,7 @@ RA3SpawnBehavior::~RA3SpawnBehavior()
 //-------------------------------------------------------------------------------------------------
 void RA3SpawnBehavior::wakeOnUnpack( UnsignedInt now )
 {
-	if ( !getRA3SpawnBehaviorModuleData()->m_spawnOnUnpack )
+	if ( !getRA3SpawnBehaviorModuleData()->m_spawnOnUnpack || TheGameLogic->isLoadingSave() )		// (a saved game has them)
 		return;
 	m_framesToWait = 0;
 	if ( !m_initialBurstTimesInited )
@@ -979,6 +979,8 @@ void RA3SpawnBehavior::xfer( Xfer *xfer )
 #else
 	XferVersion currentVersion = 3;
 #endif
+	if (xfer->getXferMode() != XFER_CRC)		// (Zero Hour reads none of Red Alert 3's saved games)
+		currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1014,6 +1016,8 @@ void RA3SpawnBehavior::xfer( Xfer *xfer )
 		m_replacementTimes.clear();
 	xfer->xferSTLIntList( &m_replacementTimes );
 
+	if ( xfer->getXferMode() == XFER_LOAD )
+		m_spawnIDs.clear();
 	xfer->xferSTLObjectIDList( &m_spawnIDs );
 	xfer->xferBool( &m_active );
 	xfer->xferBool( &m_aggregateHealth );

@@ -56,6 +56,7 @@
 #include "Common/Recorder.h"	// OpenCNC (the recorder's writes): the replay flushed before a save
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/PartitionManager.h"
+#include "Common/RA3CampaignData5.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
@@ -311,6 +312,8 @@ void GameState::init()
 	// add all the snapshot objects to our list of data blocks for save game files
 	addSnapshotBlock( GAME_STATE_BLOCK_STRING,				TheGameState,							SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( CAMPAIGN_BLOCK_STRING,					TheCampaignManager,				SNAPSHOT_SAVELOAD );
+	if( TheGlobalData->m_ra3Only )	// OpenCNC: which of Red Alert 3's missions it is, known before the map is read
+		addSnapshotBlock( "CHUNK_RA3Campaign",					RA3CampaignData5::missionSnapshot(),	SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_GameStateMap",						TheGameStateMap,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TerrainLogic",						TheTerrainLogic,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TeamFactory",						TheTeamFactory,						SNAPSHOT_SAVELOAD );
@@ -1541,6 +1544,7 @@ void GameState::xferSaveData( Xfer *xfer, SnapshotType which )
 				catch( ... )
 				{
 
+					fprintf( stderr, "[savegame] %s could not be loaded\n", blockInfo->blockName.str() );
 					DEBUG_CRASH(( "Error loading block '%s' in file '%s'",
 												blockInfo->blockName.str(), xfer->getIdentifier().str() ));
 					throw;

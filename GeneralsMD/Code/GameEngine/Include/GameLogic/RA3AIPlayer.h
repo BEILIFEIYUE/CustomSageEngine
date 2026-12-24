@@ -188,7 +188,7 @@ public:
 	void setCampaignModeForTest( Bool enable, Int level = -1, const char *personality = nullptr );
 	Bool isBuildStarted() const { return m_buildStarted; }
 	Bool isSkirmishAIPaused() const { return m_paused; }
-	void startSkirmishAI();
+	void startSkirmishAI( Bool restart = FALSE );	///< restart: its opening times count from now again
 	void setSkirmishAIPaused( Bool paused );
 	void setManagerEnabled( Int mgr, Bool enabled );
 	Bool isManagerEnabled( Int mgr ) const;
@@ -202,6 +202,12 @@ public:
 	void transferTeam( ::Team *team, Bool toAI );
 	void transferAll( Bool toAI, Bool alsoStart );
 	void onObjectReplaced( Object *oldObj, Object *newObj );
+	void dropFromOperations( ObjectID unit );
+	void rebind( Object *thing, Bool toAI );
+	/// TEAM_HUNT (57AA00): the members of this team that have nothing to do go for the nearest enemy, until it is gone
+	void huntWith( ::Team *team );
+	void updateScriptHunts();
+	Object *nearestHunted( const Object *unit ) const;
 
 	/// AIEnemyManager scripted priority overrides (515..520, 459) & build-enemy mask (523..526)
 	void setEnemyPriority( Int playerIndex, Int priority );
@@ -220,6 +226,8 @@ public:
 
 	/// scripted base centers (472 SKIRMISH_AI_MAKE_BASE) & structure rebuild system (460, 501)
 	void makeBaseAt( const Coord3D &pos );
+	const Coord3D *scriptedMainBase() const;
+	Bool mainBaseForTest( Coord3D &pos ) const { return baseCenter(pos); }
 	void setUseRebuildSystem( Bool enable );
 	Bool isUsingRebuildSystem() const { return m_useRebuildSystem; }
 	void scanRebuildSystem();
@@ -237,7 +245,7 @@ public:
 	Bool collectOwnAITeamMembers( const char *teamName, std::vector<Object *> &out ) const;
 	static Bool collectAITeamMembers( const char *teamName, std::vector<Object *> &out );
 	Int runningOperationCount() const { return static_cast<Int>(m_ops.size()); }
-	Int recruitableUnitCount() const { return static_cast<Int>(m_recruitableUnits.size()); }
+	Int recruitableUnitCount() const;
 	Int scriptedEnemyPriority( Int playerIndex ) const
 	{
 		auto it = m_scriptedEnemyPriorities.find(playerIndex);
@@ -653,6 +661,7 @@ private:
 		Int player;
 	};
 	std::vector<RA3EnemyRank> m_ra3EnemyTable;
+	std::vector<UnsignedInt> m_scriptHunts;	///< the teams of huntWith
 	Int m_ra3EnemyMode = -1;
 	UnsignedInt m_ra3EnemyRemake = 0;
 	/// (E259, AI_PAIR_ORDER) first: the mode taken, the table made now (8C9F10, at its start); else 8BD910 (each update): the players no
@@ -782,6 +791,7 @@ private:
 	Bool m_ra3ScriptedEnemyOverride = FALSE;
 	std::map<Int, Int> m_scriptedEnemyPriorities;	///< playerIndex -> priority (>0 active; highest = primary)
 	UnsignedInt m_buildEnemyMask = 0xFFFFFFFFu;		///< bit playerIndex: CONSIDER_ENEMY_WHEN_BUILDING
+	std::vector<ObjectID> m_scriptedBaseOf;			///< of each: the oldest building of the base it was before; INVALID_ID: a new one
 	std::vector<Coord3D> m_scriptedBases;			///< SKIRMISH_AI_MAKE_BASE anchor positions
 	Bool m_useRebuildSystem = FALSE;				///< SKIRMISH_AI_USE_REBUILD_SYSTEM
 	struct RebuildSlot

@@ -394,6 +394,8 @@ void RA3TurretStateMachine::xfer( Xfer *xfer )
 #else
 	XferVersion currentVersion = 2;
 #endif
+	if (xfer->getXferMode() != XFER_CRC)		// (Zero Hour reads none of Red Alert 3's saved games)
+		currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

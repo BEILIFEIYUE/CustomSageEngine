@@ -30,6 +30,7 @@
 #include "Common/GameState.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3CampaignData5.h"
@@ -455,6 +456,7 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	// (AIPlayer turns the player's unit production off, for Zero Hour's scripts to turn on; this one makes its units
 	// itself, as AISkirmishPlayer)
 	p->setCanBuildUnits(true);
+	m_coopAllowed = RA3AI::coopPartnerOn();	// (8D5760, E2) until a script forbids it
 	if (RA3AI::campaignSkirmishAINew() && p && slotOf(p) < 0 && TheGameLogic && TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER)
 	{
 		m_campaignMode = TRUE;
@@ -528,7 +530,10 @@ void RA3AIPlayer::update()
 		return;
 	if (campNew)
 		updateCoopMonitor();
+	const Bool hunts = !m_scriptHunts.empty();
 	ra3EnemyTable(FALSE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8BD910 from 8C9F80, each update) its target players' table kept
+	if (hunts)
+		updateScriptHunts();
 	updateBank();
 	{
 		// (what it sees: once a frame, whichever part asks first; here, to time it apart)
@@ -646,7 +651,7 @@ void RA3AIPlayer::start()
 	}
 	if (m_campaignMode && RA3AI::campaignSkirmishAINew())
 	{
-		if (m_personality->coopPersonality)
+		if (m_personality->coopPersonality && !RA3AI::coopPartnerOn())
 			m_coopAllowed = TRUE;
 		if (!m_mgrEnabled[MGR_OPENING_MOVER])
 		{
@@ -1668,13 +1673,15 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* 7: the powers, the emergencies, the red alert (R8.8)
 	* 8: (rules 4 games only, E259 12-14, AI_PAIR_ORDER) AIEnemyManager's table (m_ra3EnemyTable, its mode, when it may be made again)
 	* 9: (rules 4 games only, Phase 2) Campaign & Co-Op SkirmishAI state (only written when campaign/scripted state is active)
+	* 10: the teams that hunt for the scripts (only written when there are any)
+	* 11: what the scripts' bases were before (only written when there are any)
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
 	const Bool wantV9 = xfer->getXferMode() == XFER_LOAD ||
 		(RA3AI::campaignSkirmishAINew() && (m_campaignMode || m_ra3ScriptedEnemyOverride || !m_scriptedBases.empty() ||
 		                                    m_useRebuildSystem || m_strategicDirective != DIR_NORMAL || m_hasBeacon));
-	const XferVersion currentVersion = (XferVersion)(wantV9 ? 9 : (RA3Pathfinder::ra3Rules4Game() ? 8 : 7));
+	const XferVersion currentVersion = (XferVersion)(xfer->getXferMode() == XFER_LOAD || !m_scriptedBaseOf.empty() ? 11 : !m_scriptHunts.empty() ? 10 : wantV9 ? 9 : (RA3Pathfinder::ra3Rules4Game() ? 8 : 7));
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1928,6 +1935,21 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 			xfer->xferInt(&op.beaconKind);
 		}
 	}
+	if (version >= 10)
+	{
+		UnsignedShort hunts = static_cast<UnsignedShort>(m_scriptHunts.size());
+		xfer->xferUnsignedShort(&hunts);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_scriptHunts.assign(hunts, TEAM_ID_INVALID);
+		for (UnsignedInt &id : m_scriptHunts)
+			xfer->xferUnsignedInt(&id);
+	}
+	if (version >= 11)
+	{
+		m_scriptedBaseOf.resize(m_scriptedBases.size(), INVALID_ID);
+		for (ObjectID &id : m_scriptedBaseOf)
+			xfer->xferObjectID(&id);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1985,11 +2007,13 @@ void RA3AIPlayer::setCampaignModeForTest( Bool enable, Int level, const char *pe
 	}
 }
 
-void RA3AIPlayer::startSkirmishAI()
+void RA3AIPlayer::startSkirmishAI( Bool restart )
 {
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
 	g_preStartFlags[this].buildStartedOverridden = TRUE;
+	if (restart && m_buildStarted && TheGameLogic)
+		m_startFrame = TheGameLogic->getFrame();
 	if (!m_buildStarted)
 	{
 		m_buildStarted = TRUE;
@@ -2055,7 +2079,7 @@ void RA3AIPlayer::setPersonalityOverride( const char *personalityName )
 			m_ops.clear();
 			m_protocols.clear();
 			m_protocolsFound = FALSE;
-			if (m_personality->coopPersonality)
+			if (m_personality->coopPersonality && !RA3AI::coopPartnerOn())
 				m_coopAllowed = TRUE;
 			if (m_mgrEnabled[MGR_OPENING_MOVER])
 				chooseOpening();
@@ -2072,6 +2096,9 @@ Bool RA3AIPlayer::isUnitRecruitable( const Object *unit ) const
 		return FALSE;
 	if (!m_campaignMode || !RA3AI::campaignSkirmishAINew())
 		return TRUE;
+	// (8B0550 with A81660: the unit's team has the mark at +36, E1; 84E7E4: a team is made without, 854FDC: the AI's own with, E2)
+	if (RA3AI::skirmishTeamOn())
+		return m_player && unit->getTeam() == m_player->getDefaultTeam();
 	if (m_recruitableUnits.count(unit->getID()) > 0)
 		return TRUE;
 	// Also allow teams whose WorldBuilder TeamPrototype explicitly marked m_isAIRecruitable = true (provided unit wasn't excluded)
@@ -2086,10 +2113,130 @@ Bool RA3AIPlayer::isUnitRecruitable( const Object *unit ) const
 	return FALSE;
 }
 
+Int RA3AIPlayer::recruitableUnitCount() const
+{
+	if (!RA3AI::skirmishTeamOn())
+		return static_cast<Int>(m_recruitableUnits.size());
+	Int count = 0;
+	if (m_player && m_player->getDefaultTeam())
+		for (DLINK_ITERATOR<Object> it = m_player->getDefaultTeam()->iterate_TeamMemberList(); !it.done(); it.advance())
+			if (it.cur()->getAI() && !it.cur()->isKindOf(KINDOF_STRUCTURE))
+				++count;
+	return count;
+}
+
+/// (83E920, E1) a side whose ScriptedHuntTactic (its player template's) has no tactic does not hunt; which one it is drawn for
+/// only counts for the logic's random numbers
+void RA3AIPlayer::huntWith( ::Team *team )
+{
+	const Sage::XmlView side = RA3AI::findOther("PlayerTemplate", Sage::baseSideName(m_player->getSide().str()));
+	const Sage::Asset *state = side.valid() ? side.ref("ScriptedHuntTactic") : nullptr;
+	const Int tactics = state ? static_cast<Int>(RA3AI::find("AIStrategicStateDefinition", state->instanceId).list("Tactic").size()) : 0;
+	if (tactics <= 0)
+		return;
+	GameLogicRandomValue(0, tactics - 1);
+	if (std::find(m_scriptHunts.begin(), m_scriptHunts.end(), team->getID()) == m_scriptHunts.end())
+		m_scriptHunts.push_back(team->getID());
+}
+
+/// (89BF30, E1) of the enemies it goes for first the nearest unit or building, else of the next ones
+Object *RA3AIPlayer::nearestHunted( const Object *unit ) const
+{
+	static const Int s_sets[] = { 13, 10 };		// UNITS, STRUCTURES
+	const Int ignored = RA3GameObjectTemplate::kindOfBit("IGNORE_IN_AI_HUNT_TACTIC");
+	Object *best = nullptr;
+	Real nearest = 0.0f;
+	for (size_t i = m_ra3EnemyTable.size(); i-- > 0;)
+	{
+		for (const Int set : s_sets)
+			for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(m_ra3EnemyTable[i].player, set))
+			{
+				Object *o = TheGameLogic->findObjectByID(id);
+				if (!o || o->isEffectivelyDead() || RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(ignored) ||
+				    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) == ATTACKRESULT_NOT_POSSIBLE)
+					continue;
+				const Coord3D *a = unit->getPosition(), *b = o->getPosition();
+				const Real distance = (a->x - b->x) * (a->x - b->x) + (a->y - b->y) * (a->y - b->y) + (a->z - b->z) * (a->z - b->z);
+				if (!best || nearest > distance)
+				{
+					best = o;
+					nearest = distance;
+				}
+			}
+		if (best && (i == 0 || m_ra3EnemyTable[i - 1].score != m_ra3EnemyTable[i].score))
+			break;
+	}
+	return best;
+}
+
+/// (8C8E60, E1)
+void RA3AIPlayer::updateScriptHunts()
+{
+	for (size_t i = 0; i < m_scriptHunts.size();)
+	{
+		::Team *team = TheTeamFactory->findTeamByID(m_scriptHunts[i]);
+		if (!team || !team->hasAnyObjects())
+		{
+			m_scriptHunts.erase(m_scriptHunts.begin() + i);
+			continue;
+		}
+		++i;
+		std::vector<Object *> idle;
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+			if (it.cur()->getAI() && it.cur()->getAI()->isIdle() && !it.cur()->isEffectivelyDead() && it.cur()->isAbleToAttack())
+				idle.push_back(it.cur());
+		for (Object *unit : idle)
+			if (Object *target = nearestHunted(unit))
+				unit->getAI()->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+	}
+}
+
+void RA3AIPlayer::dropFromOperations( ObjectID unit )
+{
+	for (Operation &op : m_ops)
+	{
+		op.lifted.erase(std::remove(op.lifted.begin(), op.lifted.end(), unit), op.lifted.end());
+		for (Team &t : op.teams)
+			t.members.erase(std::remove(t.members.begin(), t.members.end(), unit), t.members.end());
+	}
+}
+
+namespace
+{
+/// (84B72C-84B756, 854639-85464F, E2) a map team the scripts hold; without the key too
+Bool isScriptsTeam(const TeamPrototype *proto)
+{
+	const TeamsInfo *info = TheSidesList ? TheSidesList->findTeamInfo(proto->getName()) : nullptr;
+	Bool exists = FALSE;
+	const Bool held = info ? const_cast<TeamsInfo *>(info)->getDict()->getBool(NAMEKEY("teamBuildFromOldBuildSystem"), &exists) : TRUE;
+	return !exists || held;
+}
+}	// namespace
+
+/** To the skirmish AI, or back to the scripts: a change of team and no order (838820, 850BD0, 850C10 with 84DBF0 and 8460C0, E1),
+	* whatever the thing is */
+void RA3AIPlayer::rebind( Object *thing, Bool toAI )
+{
+	::Team *to = toAI ? m_player->getDefaultTeam() : RA3Player::of(m_player)->getScriptTeam();
+	if (!to)
+		return;
+	if (thing->getTeam() != to)
+		thing->setTeam(to);
+	if (!toAI)
+		dropFromOperations(thing->getID());
+	else if (TheGameLogic)
+		m_nextStrategy = TheGameLogic->getFrame();
+}
+
 void RA3AIPlayer::transferUnit( Object *unit, Bool toAI )
 {
 	if (!RA3AI::campaignSkirmishAINew() || !unit || unit->getControllingPlayer() != m_player)
 		return;
+	if (RA3AI::skirmishTeamOn())
+	{
+		rebind(unit, toAI);
+		return;
+	}
 	if (unit->isKindOf(KINDOF_STRUCTURE) || unit->isKindOf(KINDOF_PROJECTILE))
 		return;
 	if (AIUpdateInterface *ai = unit->getAI())
@@ -2103,12 +2250,7 @@ void RA3AIPlayer::transferUnit( Object *unit, Bool toAI )
 	else
 	{
 		m_recruitableUnits.erase(unit->getID());
-		for (Operation &op : m_ops)
-		{
-			op.lifted.erase(std::remove(op.lifted.begin(), op.lifted.end(), unit->getID()), op.lifted.end());
-			for (Team &t : op.teams)
-				t.members.erase(std::remove(t.members.begin(), t.members.end(), unit->getID()), t.members.end());
-		}
+		dropFromOperations(unit->getID());
 	}
 }
 
@@ -2116,6 +2258,16 @@ void RA3AIPlayer::transferTeam( ::Team *team, Bool toAI )
 {
 	if (!RA3AI::campaignSkirmishAINew() || !team)
 		return;
+	if (RA3AI::skirmishTeamOn())
+	{
+		// (850BD0) all of them, whoever has them
+		std::vector<Object *> members;
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+			members.push_back(it.cur());
+		for (Object *m : members)
+			rebind(m, toAI);
+		return;
+	}
 	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
 	{
 		Object *obj = it.cur();
@@ -2128,6 +2280,29 @@ void RA3AIPlayer::transferAll( Bool toAI, Bool alsoStart )
 {
 	if (!RA3AI::campaignSkirmishAINew() || !TheGameLogic)
 		return;
+	if (RA3AI::skirmishTeamOn())
+	{
+		// (850C10) all of the one side's own team, and of its map teams those that are no scenery
+		const ::Team *from = toAI ? RA3Player::of(m_player)->getScriptTeam() : m_player->getDefaultTeam();
+		const ::Team *to = toAI ? m_player->getDefaultTeam() : RA3Player::of(m_player)->getScriptTeam();
+		std::vector<Object *> things;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			::Team *team = o->getTeam();
+			const TeamPrototype *proto = team ? team->getPrototype() : nullptr;
+			if (!proto || team == to || proto->getControllingPlayer() != m_player)
+				continue;
+			if (team == from || (isScriptsTeam(proto) == toAI && !o->isKindOf(KINDOF_INERT) && !o->isKindOf(KINDOF_IGNORED_IN_GUI)
+				&& !RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(RA3GameObjectTemplate::kindOfBit("MOVE_ONLY"))))
+				things.push_back(o);
+		}
+		for (Object *o : things)
+			rebind(o, toAI);
+		// (583AB0 with 880E00, E1) with either value, and again when it runs already
+		if (alsoStart)
+			startSkirmishAI(TRUE);
+		return;
+	}
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (!o->isEffectivelyDead() && o->getControllingPlayer() == m_player && !o->isKindOf(KINDOF_STRUCTURE) &&
@@ -2284,7 +2459,7 @@ void RA3AIPlayer::setAllEnemyPriorities( Int priority )
 			Player *p = ThePlayerList->getNthPlayer(i);
 			if (!p || p == m_player || p == ThePlayerList->getNeutralPlayer() || !p->isPlayerActive())
 				continue;
-			if (m_player->getRelationship(p->getDefaultTeam()) == ENEMIES)
+			if (RA3Scripts::checkedOpsOn() ? ra3EnemyValid(p) : m_player->getRelationship(p->getDefaultTeam()) == ENEMIES)		// 0x583DF0
 				m_scriptedEnemyPriorities[p->getPlayerIndex()] = priority;
 		}
 	}
@@ -2307,7 +2482,7 @@ void RA3AIPlayer::setFavoredEnemy( Int playerIndex )
 		return;
 	m_ra3ScriptedEnemyOverride = TRUE;
 	m_scriptedEnemyPriorities.clear();
-	if (playerIndex >= 0)
+	if (playerIndex >= 0 && (!RA3Scripts::checkedOpsOn() || ra3EnemyValid(ThePlayerList->getNthPlayer(playerIndex))))		// 0x583C80
 		m_scriptedEnemyPriorities[playerIndex] = 10;
 	std::vector<std::pair<UnsignedInt, Int>> ranks;
 	syncScriptedEnemyLists(this, m_player, m_ra3ScriptedEnemyOverride, m_scriptedEnemyPriorities, m_enemies, m_primaryEnemies, ranks);
@@ -2353,6 +2528,12 @@ void RA3AIPlayer::considerAllEnemiesWhenBuilding()
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
 	m_buildEnemyMask = 0xFFFFFFFFu;
+	if (!RA3Scripts::checkedOpsOn())
+		return;
+	m_buildEnemyMask = 0;		// (0x584050, 0x89D1B0) those who are enemies now
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+		if (ra3EnemyValid(ThePlayerList->getNthPlayer(i)))
+			m_buildEnemyMask |= ThePlayerList->getNthPlayer(i)->getPlayerMask();
 }
 
 void RA3AIPlayer::considerNoEnemiesWhenBuilding()
@@ -2370,10 +2551,116 @@ Bool RA3AIPlayer::considersEnemyWhenBuilding( const Player *enemy ) const
 	return idx < 0 || idx >= 32 || (m_buildEnemyMask & (1u << idx)) != 0;
 }
 
+namespace
+{
+/// (7DF7D0) the radius of the first area a building lets its player build in; 0: none
+Real buildRadius(const Object *building)
+{
+	const RA3ProjectedBuildabilityInfo *info = RA3GameObjectTemplate::of(building->getTemplate()).getProjectedBuildability();
+	return info && !info->m_areas.empty() ? info->m_areas.front().radiusX : 0.0f;
+}
+
+/// (882080, 8B5770, E1) how far a base's building reaches: what its data says (the first ProjectedBuildabilityInfo's radius,
+/// template +708), at least 350, 600 for a construction yard
+Real baseReach(const Object *building)
+{
+	const RA3GameObjectTemplate &data = RA3GameObjectTemplate::of(building->getTemplate());
+	const Real least = data.hasKindOfBit(RA3GameObjectTemplate::kindOfBit("CONSTRUCTION_YARD")) ? 600.0f : 350.0f;
+	return std::max(least, buildRadius(building));
+}
+
+Bool reaches(const Object *building, const Coord3D &to, Real size)
+{
+	const Coord3D *from = building->getPosition();
+	const Real reach = baseReach(building) + size;
+	return sqr(from->x - to.x) + sqr(from->y - to.y) + sqr(from->z - to.z) <= reach * reach;
+}
+}	// namespace
+
+/** (8B5770, E1) the scripts' main base at pos: the base one of whose buildings reaches it is moved there and is a main one from
+	* now on (those with a construction yard first, then the nearest); none: a new one. A base is the buildings that reach one another
+	* (8B5200, 882080), defences alone are none; its middle is that of its building with a build area, the nearest to them all (8ABED0) */
 void RA3AIPlayer::makeBaseAt( const Coord3D &pos )
 {
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
+	if (RA3AI::skirmishTeamOn())
+	{
+		if (pos.x == 0.0f && pos.y == 0.0f && pos.z == 0.0f)	// (8B4620)
+			return;
+		std::vector<const Object *> left;
+		for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(m_player->getPlayerIndex(), 10))
+			if (const Object *o = TheGameLogic->findObjectByID(id))
+				if (!o->isEffectivelyDead())
+					left.push_back(o);
+		ObjectID chosen = INVALID_ID;
+		Bool chosenMain = FALSE;
+		Real nearest = 0.0f;
+		while (!left.empty())
+		{
+			std::vector<const Object *> base(1, left.back());
+			left.pop_back();
+			for (size_t i = 0; i < base.size(); ++i)
+				for (size_t k = 0; k < left.size();)
+				{
+					const Object *a = base[i], *b = left[k];
+					if (reaches(a, *b->getPosition(), b->getGeometryInfo().getBoundingCircleRadius())
+						|| reaches(b, *a->getPosition(), a->getGeometryInfo().getBoundingCircleRadius()))
+					{
+						base.push_back(b);
+						left.erase(left.begin() + k);
+					}
+					else
+						++k;
+				}
+			const Int defence = RA3GameObjectTemplate::kindOfBit("FS_BASE_DEFENSE"), yardBit = RA3GameObjectTemplate::kindOfBit("CONSTRUCTION_YARD");
+			Bool only = TRUE, main = FALSE, covers = FALSE;
+			ObjectID oldest = base.front()->getID();
+			Coord3D middle = {0.0f, 0.0f, 0.0f};
+			for (const Object *o : base)
+			{
+				const RA3GameObjectTemplate &data = RA3GameObjectTemplate::of(o->getTemplate());
+				only = only && data.hasKindOfBit(defence);
+				main = main || data.hasKindOfBit(yardBit);
+				covers = covers || reaches(o, pos, o->getGeometryInfo().getBoundingSphereRadius());
+				oldest = std::min(oldest, o->getID());
+				middle.x += o->getPosition()->x / static_cast<Real>(base.size());
+				middle.y += o->getPosition()->y / static_cast<Real>(base.size());
+				middle.z += o->getPosition()->z / static_cast<Real>(base.size());
+			}
+			const Bool scripted = std::any_of(m_scriptedBaseOf.begin(), m_scriptedBaseOf.end(), [&base](ObjectID id) {
+				return id != INVALID_ID && std::any_of(base.begin(), base.end(), [id](const Object *o) { return o->getID() == id; });
+			});
+			if (only || !covers || scripted)
+				continue;
+			const Object *seat = nullptr;
+			Int seatRank = 3;
+			Real seatDistance = 0.0f;
+			for (const Object *o : base)
+			{
+				const RA3GameObjectTemplate &data = RA3GameObjectTemplate::of(o->getTemplate());
+				const Int rank = data.hasKindOfBit(defence) ? 2 : buildRadius(o) > 0.0f ? 0 : 1;
+				const Real d = distance2(*o->getPosition(), middle);
+				if (!seat || rank < seatRank || (rank == seatRank && d < seatDistance))
+				{
+					seat = o;
+					seatRank = rank;
+					seatDistance = d;
+				}
+			}
+			const Real d = distance2(*seat->getPosition(), pos);
+			if (chosen == INVALID_ID || (main && !chosenMain) || (main == chosenMain && d < nearest))
+			{
+				chosen = oldest;
+				chosenMain = main;
+				nearest = d;
+			}
+		}
+		m_scriptedBases.push_back(pos);
+		m_scriptedBaseOf.push_back(chosen);
+		m_basesFrame = ~0u;
+		return;
+	}
 	for (const Coord3D &c : m_scriptedBases)
 		if (distance2(c, pos) <= 25.0f * 25.0f)
 			return;
@@ -2381,9 +2668,32 @@ void RA3AIPlayer::makeBaseAt( const Coord3D &pos )
 	m_basesFrame = ~0u;
 }
 
+/** (887A70, E1) its first main base, if that is one of the scripts': the one that was there before its oldest construction yard, or,
+	* without a yard, the first */
+const Coord3D *RA3AIPlayer::scriptedMainBase() const
+{
+	if (!RA3AI::skirmishTeamOn() || m_scriptedBases.empty() || m_scriptedBaseOf.size() != m_scriptedBases.size())
+		return nullptr;
+	const std::vector<Object *> &b = bases();
+	const Object *yard = !b.empty() && RA3ConstructionQueue::of(b.front()) ? b.front() : nullptr;
+	const Coord3D *first = nullptr;
+	ObjectID oldest = INVALID_ID;
+	for (size_t i = 0; i < m_scriptedBases.size(); ++i)
+		if (m_scriptedBaseOf[i] != INVALID_ID && (!first || m_scriptedBaseOf[i] < oldest))
+		{
+			first = &m_scriptedBases[i];
+			oldest = m_scriptedBaseOf[i];
+		}
+	if (first)
+		return !yard || oldest <= yard->getID() ? first : nullptr;
+	return yard ? nullptr : &m_scriptedBases.front();
+}
+
 void RA3AIPlayer::setUseRebuildSystem( Bool enable )
 {
 	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	if (RA3AI::skirmishTeamOn() && m_useRebuildSystem == enable)	// (8C0CC0, E1) no second look at what stands
 		return;
 	m_useRebuildSystem = enable;
 	if (enable)
@@ -2399,7 +2709,7 @@ void RA3AIPlayer::scanRebuildSystem()
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->isEffectivelyDead() || o->getControllingPlayer() != m_player || !o->isKindOf(KINDOF_STRUCTURE) ||
-		    RA3WallPiece::of(o) || o->isKindOf(KINDOF_TECH_BUILDING))
+		    (!RA3AI::skirmishTeamOn() && (RA3WallPiece::of(o) || o->isKindOf(KINDOF_TECH_BUILDING))))	// (8B17E0, E1) every structure
 			continue;
 		Bool exists = FALSE;
 		for (RebuildSlot &s : m_rebuildSlots)

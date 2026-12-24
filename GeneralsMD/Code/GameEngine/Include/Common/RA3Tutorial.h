@@ -152,6 +152,15 @@ struct DisplayedCounter
 	std::string labelKey;		///< CSF localized label ("SCRIPT:A01_Javelin_Counter")
 };
 
+/// a countdown or a counter the scripts show, in the order they came (0xA92E60)
+struct CounterRow
+{
+	std::string name;			///< the scripts', normalized
+	std::string labelKey;
+	std::string counterKey;		///< the scripts' counter it shows
+	bool timer = false;			///< frames, shown as minutes and seconds
+};
+
 struct SubtitleLine
 {
 	std::string keyOrText;		///< CSF key or literal subtitle text
@@ -169,6 +178,7 @@ struct State
 	std::string tutorialText;	///< current DISPLAY_TUTORIAL_TEXT string key/text ("" = hidden)
 	std::string subtitle;		///< latest dialog subtitle CSF key or literal text ("" = hidden)
 	unsigned subtitleExpireFrame = 0;
+	std::vector<CounterRow> counterRows;
 	std::vector<SubtitleLine> subtitleLines; ///< UISubtitleDisplay scrolling history (up to LineCount=8, HoldTime=20s)
 	int nextObjectiveOrder = 1;
 	std::vector<InfoBox> infoBoxes;
@@ -232,6 +242,7 @@ void onGameReset();
 
 // --- Read access ---
 const State &state();
+State &savedState();			///< (saved games: RA3Scripts' ScriptStateSnapshot)
 bool isActive();
 bool wasTutorial();
 float currentFadeAlpha();
@@ -255,6 +266,9 @@ void hideTutorialText();
 void showSubtitle(const char *keyOrText, unsigned durationFrames);
 void clearSubtitle();
 bool hasVisibleSubtitles();
+void showCounterRow(const char *name, const char *labelKey, const std::string &counterKey, bool timer);
+void hideCounterRow(const char *name);
+void drawCounterRows(RA3AptCanvas &canvas, float x0, float y0, float y1, unsigned int color);
 void drawSubtitles(RA3AptCanvas &canvas, float x0, float y0, float x1, float y1, unsigned int color);
 
 void showInfoBox(const char *key, ObjectID objectId, const Coord3D *pos, const char *message, float durationSec, const char *image);

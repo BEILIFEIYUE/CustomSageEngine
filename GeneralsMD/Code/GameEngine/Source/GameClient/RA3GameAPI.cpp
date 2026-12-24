@@ -48,6 +48,7 @@
 #include "Common/SageXmlView.h"
 #include "Common/Energy.h"
 #include "Common/FileSystem.h"
+#include "Common/GameState.h"
 #include "Common/GlobalData.h"
 #include "Common/Money.h"
 #include "Common/PerfStats.h"
@@ -1746,6 +1747,7 @@ int gLaunch(lua_State *L)
 			setInteger(L, "testMission", atoi(mission));
 		if (const char *frames = getenv("CAMPAIGN_FRAMES"))
 			setInteger(L, "testFrames", atoi(frames));
+		setBool(L, "testPictures", getenv("VK8_DUMP_DIR") != nullptr);
 	}
 	return 1;
 }
@@ -2617,6 +2619,102 @@ int gReplays(lua_State *L)
 	return 1;
 }
 
+AsciiString s_savedGameToLoad;		///< game.loadSavedGame
+
+/// the saved games this one makes (RA3_*.sav): Zero Hour keeps its own in the same folder
+bool savedGameNameOK(const char *name)
+{
+	const AsciiString file = name;
+	return replayNameOK(name) && file.startsWithNoCase("RA3_") && file.endsWithNoCase(".sav");
+}
+
+int gSavedGames(lua_State *L)
+{
+	// { { file, name, mapName, date ("YYYY-MM-DD"), time ("HH:MM") }, ... }, the newest first; one that cannot be read is left out
+	lua_newtable(L);
+	if (!TheGameState || !TheFileSystem)
+		return 1;
+	FilenameList files;
+	TheFileSystem->getFileListInDirectory(TheGameState->getSaveDirectory(), "RA3_*.sav", files, FALSE);
+	std::vector<std::pair<AsciiString, SaveGameInfo>> found;
+	for (FilenameListIter it = files.begin(); it != files.end(); ++it)
+	{
+		const char *slash = (*it).reverseFind('\\');
+		const AsciiString file = slash ? slash + 1 : (*it).str();
+		try
+		{
+			SaveGameInfo info;
+			TheGameState->getSaveGameInfoFromFile(file, &info);
+			found.emplace_back(file, info);
+		}
+		catch (...)
+		{
+		}
+	}
+	std::stable_sort(found.begin(), found.end(), [](const std::pair<AsciiString, SaveGameInfo> &a, const std::pair<AsciiString, SaveGameInfo> &b)
+	{
+		SaveDate other = b.second.date;
+		SaveDate mine = a.second.date;
+		return mine.isNewerThan(&other) != 0;
+	});
+	const std::vector<RA3Profile::CampaignFaction> missions = RA3Profile::campaigns();
+	lua_Integer n = 0;
+	for (const std::pair<AsciiString, SaveGameInfo> &one : found)
+	{
+		const SaveGameInfo &info = one.second;
+		lua_createtable(L, 0, 5);
+		setString(L, "file", one.first.str());
+		setUtf8(L, "name", info.description);
+		// (its label is the map's file name: a mission's own name by it)
+		std::string title = info.mapLabel.str();
+		const std::string leaf = title.substr(0, title.find_last_of('.'));
+		for (const RA3Profile::CampaignFaction &side : missions)
+			for (const RA3Profile::CampaignMission &mission : side.missions)
+			{
+				const size_t cut = mission.mapName.find_last_of("\\/");
+				std::string its = cut == std::string::npos ? mission.mapName : mission.mapName.substr(cut + 1);
+				its = its.substr(0, its.find_last_of('.'));
+				if (_stricmp(its.c_str(), leaf.c_str()) == 0 && !mission.displayName.empty())
+					title = mission.displayName;
+			}
+		setString(L, "mapName", title.c_str());
+		char text[32];
+		snprintf(text, sizeof(text), "%04u-%02u-%02u", info.date.year, info.date.month, info.date.day);
+		setString(L, "date", text);
+		snprintf(text, sizeof(text), "%02u:%02u", info.date.hour, info.date.minute);
+		setString(L, "time", text);
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+int gLoadSavedGame(lua_State *L)
+{
+	// game.loadSavedGame(file) -> true, or false and why: goes on with a saved game (from the front end), when this frame is done
+	const char *name = luaL_checkstring(L, 1);
+	if (!TheGameState || !TheGameLogic)
+		return fail(L, "no saved games");
+	if (TheGameLogic->isInGame() || TheGameLogic->isLoadingMap())
+		return fail(L, "a game is going on");
+	if (!savedGameNameOK(name) || !TheGameState->doesSaveGameExist(name))
+		return fail(L, "there is no such saved game");
+	s_savedGameToLoad = name;
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gDeleteSavedGame(lua_State *L)
+{
+	// game.deleteSavedGame(file) -> true, or false and why
+	const char *name = luaL_checkstring(L, 1);
+	if (!TheGameState || !savedGameNameOK(name) || !TheGameState->doesSaveGameExist(name))
+		return fail(L, "there is no such saved game");
+	if (!DeleteFileA(TheGameState->getFilePathInSaveDirectory(name).str()))
+		return fail(L, "it cannot be deleted");
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
 int gPlayReplay(lua_State *L)
 {
 	// game.playReplay(file) -> true, or false and why: plays a replay back (from the front end)
@@ -2934,7 +3032,7 @@ int gLoadInfo(lua_State *L)
 		}
 		if (TheGlobalData && TheGlobalData->m_mapName.isNotEmpty())
 		{
-			const AsciiString mapFile = TheGlobalData->m_mapName;
+			const AsciiString mapFile = RA3Game::originalMap(TheGlobalData->m_mapName);
 			const MapMetaData *md = TheMapCache ? TheMapCache->findMap(mapFile) : nullptr;
 			lua_createtable(L, 0, 3);
 			setString(L, "mapFile", mapFile.str());
@@ -3620,8 +3718,8 @@ int gRadarToWorld(lua_State *L)
 		return 1;
 	}
 	const lua_Number fx = (px - ul.x) / (lr.x - ul.x), fy = (py - ul.y) / (lr.y - ul.y);
-	lua_pushnumber(L, fx * extent.width());
-	lua_pushnumber(L, (1 - fy) * extent.height());
+	lua_pushnumber(L, extent.lo.x + fx * extent.width());
+	lua_pushnumber(L, extent.lo.y + (1 - fy) * extent.height());
 	return 2;
 }
 
@@ -6503,7 +6601,13 @@ int gTutorial(lua_State *L)
 	{
 		Player *local = ThePlayerList->getLocalPlayer();
 		const RA3AIPlayer *coopAI = nullptr;
-		for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
+		if (RA3AI::coopPartnerOn())
+		{
+			// (AB7DC0, E1) the panel is there while he has a partner; the scripts only turn its buttons off
+			coopAI = RA3Scripts::coopPartnerOf(local);
+			setBool(L, "coopAIPresent", coopAI != nullptr);
+		}
+		else for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
 		{
 			Player *cand = ThePlayerList->getNthPlayer(pi);
 			if (!cand || cand == local || cand->getPlayerType() != PLAYER_COMPUTER)
@@ -7284,7 +7388,7 @@ int gCampaignMission(lua_State *L)
 			const RA3AIPlayer *ai = p ? RA3AIPlayer::of(p) : nullptr;
 			if (!ai)
 				continue;
-			lua_createtable(L, 0, 10);
+			lua_createtable(L, 0, 11);
 			const AsciiString pName = TheNameKeyGenerator ? TheNameKeyGenerator->keyToName(p->getPlayerNameKey()) : AsciiString::TheEmptyString;
 			setString(L, "name", pName.str());
 			setString(L, "side", p->getSide().str());
@@ -7293,6 +7397,7 @@ int gCampaignMission(lua_State *L)
 			setBool(L, "active", ai->isActive() != FALSE);
 			setBool(L, "campaignMode", ai->isCampaignMode() != FALSE);
 			setBool(L, "coopAllowed", ai->isCoopAllowed() != FALSE);
+			setBool(L, "partner", RA3Scripts::coopPartnerOf(ThePlayerList->getLocalPlayer()) == ai);
 			setBool(L, "buildStarted", ai->isBuildStarted() != FALSE);
 			setBool(L, "paused", ai->isSkirmishAIPaused() != FALSE);
 			setInteger(L, "directive", ai->strategicDirective());
@@ -7611,6 +7716,9 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"testDefeatEnemies", gTestDefeatEnemies},
 	{"replays", gReplays},
 	{"playReplay", gPlayReplay},
+	{"savedGames", gSavedGames},
+	{"loadSavedGame", gLoadSavedGame},
+	{"deleteSavedGame", gDeleteSavedGame},
 	{"saveReplay", gSaveReplay},
 	{"deleteReplay", gDeleteReplay},
 	{"replay", gReplay},
@@ -8908,4 +9016,14 @@ void RA3GameAPI::open(lua_State *L)
 	luaL_setfuncs(L, LAN_FUNCTIONS, 0);
 	lua_setfield(L, -2, "lan");
 	lua_setglobal(L, "game");
+}
+
+/// between two frames: the interface that asked for it is not running then
+void RA3SavedGames::loadAsked()
+{
+	if (s_savedGameToLoad.isEmpty() || !TheGameState)
+		return;
+	TheWritableGlobalData->m_loadSaveGame = s_savedGameToLoad;
+	s_savedGameToLoad.clear();
+	TheGameState->loadQueuedSaveGame();
 }
