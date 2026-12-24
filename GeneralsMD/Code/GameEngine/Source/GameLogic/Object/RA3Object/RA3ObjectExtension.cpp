@@ -550,6 +550,13 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ void RA3ObjectExtension::giveUpgradesOf(Object *obj, const Object *from)
+{
+	make(obj).m_upgradesCompleted.set( make(const_cast<Object *>(from)).m_upgradesCompleted );
+	obj->updateUpgradeModules();
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ void RA3ObjectExtension::removeUpgrade(Object *obj, const RA3UpgradeTemplate *upgradeT)
 {
 	if (!upgradeT)

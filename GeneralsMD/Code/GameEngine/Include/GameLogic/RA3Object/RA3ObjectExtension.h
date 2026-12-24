@@ -49,6 +49,8 @@ public:
 	static RA3ExperienceTracker *experienceTracker(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_experienceTracker : nullptr; }
 	static const RA3UpgradeMaskType &completedUpgrades(const Object *obj);	///< its own (OBJECT upgrades)
 	static Bool hasUpgrade(const Object *obj, const RA3UpgradeTemplate *upgradeT);
+	/// (Command & Conquer 3 49D80B, 60FDBD) the object upgrades another one has, added to its own
+	static void giveUpgradesOf(Object *obj, const Object *from);
 	static Bool affectedByUpgrade(const Object *obj, const RA3UpgradeTemplate *upgradeT);
 	static void giveUpgrade(Object *obj, const RA3UpgradeTemplate *upgradeT);
 	static void removeUpgrade(Object *obj, const RA3UpgradeTemplate *upgradeT);

@@ -307,6 +307,15 @@ CC3HordeContain *CC3HordeContain::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+std::vector<ObjectID> CC3HordeContain::getMemberIDs() const
+{
+	std::vector<ObjectID> ids;
+	for (const Slot &slot : m_members)
+		ids.push_back(slot.id);
+	return ids;
+}
+
+//-------------------------------------------------------------------------------------------------
 void CC3HordeContain::makeMembers()
 {
 	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();

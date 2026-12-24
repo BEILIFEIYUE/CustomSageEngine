@@ -149,6 +149,9 @@ public:
 	static Bool takesSquads(const Object *container);
 	/// (1.3.17a) the squad teleported (a blink pack): each member there too, at its place (turned that way), at once
 	void membersTeleport(const Coord3D &to, Real heading);
+	/// its members at once, not at its first update
+	void makeNow() { if (!m_made) makeMembers(); }
+	std::vector<ObjectID> getMemberIDs() const;
 	/// (1.3.8) its members into the container it is in (each stops what it does), out of the one it left (each where the
 	/// container is, then back to its place)
 	void membersIn(Object *container);

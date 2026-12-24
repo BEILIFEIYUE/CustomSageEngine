@@ -777,6 +777,7 @@ private:
 	/// a behaviour of Command & Conquer 3's that has its own module (or none yet); false: not one of those
 	bool cc3Sage2Module(std::string &behaviors, const TokenObject &m);
 	bool cc3TeleportModule(std::string &behaviors, const TokenObject &m);
+	bool cloneModule(std::string &behaviors, const TokenObject &m);
 	bool combineModule(std::string &behaviors, const TokenObject &m);
 	bool upgradeModule(std::string &behaviors, const TokenObject &m);
 	bool replaceModule(std::string &behaviors, const TokenObject &m);
@@ -4944,6 +4945,38 @@ bool Importer::cc3TeleportModule(std::string &behaviors, const TokenObject &m)
 	return true;
 }
 
+/// CloneStoredObjectsSpecialPowerUpdate (RA3CloneStoredObjectsSpecialPower; CC3Modules: its CC3 one). GGC_CC3_CLONES_OLD=1,
+/// GGC_RA3_CLONES_OLD=1: not read, as before
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cloneModule(std::string &behaviors, const TokenObject &m)
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_CLONES_OLD") : GGC_LOGIC_ENV("GGC_RA3_CLONES_OLD");
+	if (!m.isType("CloneStoredObjectsSpecialPowerUpdate") || !sage2Game() || (old != nullptr && old[0] == '1'))
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+		return true;
+	auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+	behaviors += "  Behavior = RA3CloneStoredObjectsSpecialPower ModuleTag_RA3CloneStoredObjects" + std::to_string(spId) + "\n";
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+	behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	behaviors += "    PackTime = " + ms("PackTime") + "\n";
+	behaviors += "    CloneMinRadius = " + num(m.getFloat("MinDestinationRadius")) + "\n";
+	behaviors += "    CloneMaxRadius = " + num(m.getFloat("MaxDestinationRadius")) + "\n";
+	behaviors += "    CloneLifetime = " + num(m.getFloat("ClonedObjectLifetime")) + "\n";
+	if (const Asset *mod = ref(m, "TriggerAttributeModifierOnClones", "AttributeModifier"))
+		behaviors += "    CloneModifier = " + Sage::modifierName(mod->instanceName()) + "\n";
+	if (const Asset *fx = ref(m, "TriggerFX", "FXList"))
+		behaviors += "    CloneTriggerFX = " + fxList(*fx) + "\n";
+	if (const Asset *fx = ref(m, "TargetFX", "FXList"))
+		behaviors += "    CloneTargetFX = " + fxList(*fx) + "\n";
+	behaviors += "  End\n";
+	return true;
+}
+
 /// Command & Conquer 3's Tiberium fields, their crystals and its refineries' docks (CC3TiberiumFieldBehavior,
 /// CC3TiberiumCrystalBehavior, CC3SupplyCenterDockUpdate): their fields as they are, times in seconds
 #if defined(_MSC_VER)
@@ -4955,7 +4988,7 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	const char *mindOld = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
-	if (cc3TeleportModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+	if (cc3TeleportModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
 	    replaceModule(behaviors, m) || cloakModule(behaviors, m))
 		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
@@ -11919,7 +11952,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			}
 		}
 		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) :
-		         cc3TeleportModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+		         cc3TeleportModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
 		         replaceModule(behaviors, m) || cloakModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)

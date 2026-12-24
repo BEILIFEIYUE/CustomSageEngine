@@ -514,6 +514,8 @@
 { "CC3HordeDispatchSpecialPowerModule", 128, 64 }, // Command & Conquer 3 (CC3HordeDispatchSpecialPowerModule.h)
 { "CC3TemporaryOwnerSpecialPowerModule", 16, 16 }, // Command & Conquer 3 (CC3TemporaryOwnerSpecialPowerModule.h)
 { "CC3StoreObjectsSpecialPower", 32, 16 }, // Command & Conquer 3 (CC3StoreObjectsSpecialPower.h)
+{ "RA3CloneStoredObjectsSpecialPower", 16, 16 }, // (RA3CloneStoredObjectsSpecialPower.h)
+{ "CC3CloneStoredObjectsSpecialPower", 16, 16 }, // Command & Conquer 3 (CC3CloneStoredObjectsSpecialPower.h)
 { "RA3TeleportToCasterSpecialPower", 16, 16 }, // Red Alert 3 (RA3TeleportToCasterSpecialPower.h)
 { "CC3TeleportToCasterSpecialPower", 16, 16 }, // Command & Conquer 3 (CC3TeleportToCasterSpecialPower.h)
 { "RA3GrantUpgradeAreaSpecialPower", 16, 16 }, // (RA3GrantUpgradeAreaSpecialPower.h)

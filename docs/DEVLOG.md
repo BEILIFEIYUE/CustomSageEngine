@@ -36,6 +36,15 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：CC3 Nod 诱饵部队
+
+- **现象**：行动中心的"诱饵部队"选得了部队，放不出来：`CloneStoredObjectsSpecialPowerUpdate` 导入器没读。
+- **证据**（CC3 1.9 / 红警 3 1.12）：触发 0x640C22 / 0x7C75F0；逐个再造一份 0x640A67 / 0x795130；设置 0x630282：状态 CLONED，在 MinDestinationRadius 到 MaxDestinationRadius 之间找位置并朝外，带上原单位的升级（0x49D80B、0x60FDBD），EmptyCommandSet，属性修正（小队的每个成员都加，0x5FAE9B）；特效 0x618BAE；到 ClonedObjectLifetime 或建筑死了全部杀掉（0x66987A、0x6663F5、0x6602F9）。
+- **修改**：`RA3CloneStoredObjectsSpecialPower`（先按红警 3 写）、`CC3CloneStoredObjectsSpecialPower`（用自己的储存模块）。内存池 1019。
+- **开关**：GGC_CC3_CLONES_OLD、GGC_RA3_CLONES_OLD，设 1 和以前一样。
+- **没做**：出现时的淡入（0x46D18B、0x472FF4 没看）。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_decoys 17/17（59 秒寿命，车和 9 人小队各一份，血量 1%，能听命令，敌方的不复制）；CC3 其余 36 个、红警 3 典型 12 个全部相同；开关设 1 时全部相同。
+
 ## 2026-12-24：CC3 主宰坦克展开开火
 
 - **现象**：GDI 主宰坦克（Juggernaut）一炮都打不出来。它的炮要求 RequiredFiringObjectStatus = DEPLOYED，而 `DeployStyleAIUpdate` 导入器没读，没有东西会给它这个状态。
