@@ -564,6 +564,13 @@ static bool cloakModulesOn()
 	return sage2Game() && !(old != nullptr && old[0] == '1');
 }
 
+/// (monitorModule, activateModule) GGC_CC3_OCLMONITORABILITY_OLD=1, GGC_RA3_OCLMONITORABILITY_OLD=1: not read, as before
+static bool monitorAbilityOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_OCLMONITORABILITY_OLD") : GGC_LOGIC_ENV("GGC_RA3_OCLMONITORABILITY_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
 /// Command & Conquer 3's powers whose things come from the edge of the map, or are made at their own building (OCLSpecialPower:
 /// 64A948), and its lists' SPAWN_AROUND and evacuate and exit (6461F6). GGC_CC3_OCLEDGE_OLD=1: not read, as before
 /// Command & Conquer 3's transport helicopters by their own AI (CC3TransportHelicopterAIUpdate). GGC_CC3_TRANSPORTAI_OLD=1: Red
@@ -801,6 +808,8 @@ private:
 	/// a behaviour of Command & Conquer 3's that has its own module (or none yet); false: not one of those
 	bool cc3Sage2Module(std::string &behaviors, const TokenObject &m);
 	bool cc3TeleportModule(std::string &behaviors, const TokenObject &m);
+	bool monitorModule(std::string &behaviors, const TokenObject &m);
+	bool activateModule(std::string &behaviors, const TokenObject &t, const TokenObject &m);
 	bool cloneModule(std::string &behaviors, const TokenObject &m);
 	bool combineModule(std::string &behaviors, const TokenObject &m);
 	bool upgradeModule(std::string &behaviors, const TokenObject &m);
@@ -5002,6 +5011,70 @@ bool Importer::cloneModule(std::string &behaviors, const TokenObject &m)
 	return true;
 }
 
+/// OCLMonitorSpecialAbilityUpdate (RA3OCLMonitorSpecialAbilityUpdate; CC3Modules: its CC3 one)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::monitorModule(std::string &behaviors, const TokenObject &m)
+{
+	if (!m.isType("OCLMonitorSpecialAbilityUpdate") || !monitorAbilityOn())
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+		return true;
+	auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+	behaviors += "  Behavior = RA3OCLMonitorSpecialAbilityUpdate ModuleTag_RA3OCLMonitorAbility" + std::to_string(spId) + "\n";
+	behaviors += ra3ParalyzeAbortLine(m);
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += abilityOptionsLine(m);
+	behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+	if (!m.getBool("FaceTarget", true))
+		behaviors += "    FaceTarget = No\n";
+	behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	behaviors += "    PreparationTime = " + ms("PreparationTime") + "\n";
+	behaviors += "    PackTime = " + ms("PackTime") + "\n";
+	if (m.getBool("StartRechargeOnExit"))
+		behaviors += "    StartRechargeOnExit = Yes\n";
+	if (const Asset *snd = m.getRef("TriggerSound"))
+		behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
+	behaviors += chainedPower(m);
+	behaviors += "  End\n";
+	return true;
+}
+
+/// Command & Conquer 3's ActivateModuleSpecialPower (5FCBC2) whose modules are powers that make things (the snipers' airstrike):
+/// an ability's update, into StartAbilityRange, that sets them off as it triggers
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::activateModule(std::string &behaviors, const TokenObject &t, const TokenObject &m)
+{
+	if (!m.isType("ActivateModuleSpecialPower") || !structuredGame(currentGame()) || !monitorAbilityOn())
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	std::string activated;
+	for (const TokenObject &info : m.list("SpecialPowerModules"))
+		for (const TokenObject &b : t.list("Behaviors"))
+			if (b.getU32("id") != 0 && b.getU32("id") == info.getU32("ModuleId") && b.isType("OCLSpecialPower"))
+				if (const uint32_t power = refId(b, "SpecialPowerTemplate", "SpecialPowerTemplate"))
+					activated += "    ActivatePower = " + specialPower(power) + " " + std::to_string(info.getInt("TriggerType", 1)) + "\n";
+	if (!spId || activated.empty())
+		return false;
+	auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+	behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3Activate" + std::to_string(spId) + "\n";
+	behaviors += ra3ParalyzeAbortLine(m);
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += abilityOptionsLine(m);
+	behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+	if (!m.getBool("FaceTarget", true))
+		behaviors += "    FaceTarget = No\n";
+	behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	behaviors += "    PreparationTime = " + ms("PreparationTime") + "\n";
+	behaviors += "    PackTime = " + ms("PackTime") + "\n";
+	behaviors += activated + "  End\n";
+	return true;
+}
+
 /// Command & Conquer 3's Tiberium fields, their crystals and its refineries' docks (CC3TiberiumFieldBehavior,
 /// CC3TiberiumCrystalBehavior, CC3SupplyCenterDockUpdate): their fields as they are, times in seconds
 #if defined(_MSC_VER)
@@ -5013,7 +5086,7 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	const char *mindOld = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
-	if (cc3TeleportModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+	if (cc3TeleportModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
 	    replaceModule(behaviors, m) || cloakModule(behaviors, m))
 		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
@@ -11995,8 +12068,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				}
 			}
 		}
-		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) :
-		         cc3TeleportModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) || activateModule(behaviors, t, m) :
+		         cc3TeleportModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
 		         replaceModule(behaviors, m) || cloakModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)

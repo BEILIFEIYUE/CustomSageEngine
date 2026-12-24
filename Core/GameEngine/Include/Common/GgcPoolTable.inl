@@ -515,6 +515,8 @@
 { "CC3TemporaryOwnerSpecialPowerModule", 16, 16 }, // Command & Conquer 3 (CC3TemporaryOwnerSpecialPowerModule.h)
 { "CC3StoreObjectsSpecialPower", 32, 16 }, // Command & Conquer 3 (CC3StoreObjectsSpecialPower.h)
 { "CC3OCLSpecialPower", 64, 32 }, // Command & Conquer 3 (CC3OCLSpecialPower.h)
+{ "RA3OCLMonitorSpecialAbilityUpdate", 16, 16 }, // (RA3OCLMonitorSpecialAbilityUpdate.h)
+{ "CC3OCLMonitorSpecialAbilityUpdate", 32, 16 }, // Command & Conquer 3 (CC3OCLMonitorSpecialAbilityUpdate.h)
 { "CC3StrafeAreaUpdate", 32, 16 }, // Command & Conquer 3 (CC3StrafeAreaUpdate.h)
 { "CC3TransportHelicopterAIUpdate", 32, 16 }, // Command & Conquer 3 (CC3TransportHelicopterAIUpdate.h)
 { "CC3TakeoffOrLandingState", 32, 16 }, // Command & Conquer 3 (CC3TransportHelicopterAIUpdate.cpp)

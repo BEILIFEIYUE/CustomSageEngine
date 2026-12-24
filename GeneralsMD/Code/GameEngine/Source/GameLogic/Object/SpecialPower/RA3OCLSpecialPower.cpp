@@ -32,6 +32,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3InvalidTargetsDeathUpdate.h"
 #include "GameLogic/Module/RA3OCLMonitorUpdate.h"
+#include "GameLogic/Module/RA3OCLMonitorSpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3OCLSpecialPower.h"
 #include "GameLogic/Module/RA3ParabolicCurveUpdate.h"
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
@@ -326,12 +327,17 @@ void RA3OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 	}
 
 	std::vector<ObjectID> ra3Made;
-	if( RA3InvalidTargetsDeathUpdate::ra3BeaconDeathOn() || RA3OCLMonitorUpdate::ra3MonitorOn() )
+	// (784940) its ability of the same power keeps them, if it has one that does; else its monitor
+	RA3OCLMonitorSpecialAbilityUpdate *const keeper = RA3OCLMonitorSpecialAbilityUpdate::of( getObject(), modData->m_specialPowerTemplate );
+	if( keeper != nullptr || RA3InvalidTargetsDeathUpdate::ra3BeaconDeathOn() || RA3OCLMonitorUpdate::ra3MonitorOn() )
 		for( ObjectID id = ra3First; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
 			if( Object *made = TheGameLogic->findObjectByID( id ) )
 			{
 				ra3Made.push_back( id );
-				RA3OCLMonitorUpdate::ra3MonitorTake( getObject(), made );
+				if( keeper != nullptr )
+					keeper->take( made );
+				else
+					RA3OCLMonitorUpdate::ra3MonitorTake( getObject(), made );
 			}
 	const ObjectID ra3DestFirst = TheGameLogic->getObjectIDCounter();
 	if( modData->m_destinationOCL )
@@ -545,7 +551,12 @@ void RA3OCLSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 	RA3SpecialPowerModule::doSpecialPowerAtLocation( &creationCoord, INVALID_ANGLE, commandOptions );
 
 	const RA3ObjectCreationList *ocl = findOCL();
+	const ObjectID first = TheGameLogic->getObjectIDCounter();
 	RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &creationCoord, false );
+	if( RA3OCLMonitorSpecialAbilityUpdate *keeper = RA3OCLMonitorSpecialAbilityUpdate::of( getObject(), getRA3OCLSpecialPowerModuleData()->m_specialPowerTemplate ) )
+		for( ObjectID id = first; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
+			if( const Object *made = TheGameLogic->findObjectByID( id ) )
+				keeper->take( made );
 }
 
 //-------------------------------------------------------------------------------------------------

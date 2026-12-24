@@ -113,7 +113,8 @@ public:
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions );
 	virtual void doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions );
 	virtual void doSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions );
-	void markSpecialPowerTriggered( const Coord3D *location );
+	/// recharge: FALSE: its ability starts it at its end (StartRechargeOnExit)
+	void markSpecialPowerTriggered( const Coord3D *location, Bool recharge = TRUE );
 	void startPowerRecharge();
 	const AudioEventRTS &getInitiateSound() const;
 	Bool startsReady() const;
@@ -152,7 +153,7 @@ protected:
 	virtual void onTriggerSpecialPower( const Coord3D *location ) { (void)location; }
 
 	Bool initiateIntentToDoSpecialPower( const Object *targetObj, const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions );
-	void triggerSpecialPower( const Coord3D *location );
+	void triggerSpecialPower( const Coord3D *location, Bool recharge = TRUE );
 	Bool ra3CanAfford() const;
 	Bool isBlockedByDisabled() const;
 	Bool ra3GateBlocks() const;

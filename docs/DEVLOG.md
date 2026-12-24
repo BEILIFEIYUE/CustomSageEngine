@@ -36,6 +36,23 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24 CC3 离子风暴随母舰走
+
+**现象**：行星突击母舰放出离子风暴后走开，风暴永远留在原地。狙击小队呼叫空袭没有反应。
+
+**原版**（红警 3 1.12 / CC3 1.9，E1）：
+- OCLMonitorSpecialAbilityUpdate：红警 3 也有这个类（虚表 0xC45500，原版单位都不用），所以先写红警 3 的。更新 0x7894B0、开始 0x757460、放掉 0x757370、名单空不空 0x771110；造出来的东西由 OCLSpecialPower 交给同一个技能的它（0x784940，CC3 0x6310DE）。名单不空时收起停在最后一帧（0x774230）。放掉时加状态 OCLMONITOR_MONITOR_RELEASED，KILL_WHEN_RELEASED 的（离子风暴）就死（0x662F66）。
+- PreparationTime 0x740440；StartRechargeOnExit：正常结束才充能（0x773E10），被取消不充。
+- ActivateModuleSpecialPower 的启动 0x5FCBC2：在自己的位置、目标位置或对目标物体触发别的技能模块。
+
+**修改**：`RA3OCLMonitorSpecialAbilityUpdate`（`CC3OCLMonitorSpecialAbilityUpdate` 继承），`RA3SpecialAbilityUpdate` 加准备阶段、按结束充能、触发别的技能。开关 `GGC_CC3_OCLMONITORABILITY_OLD`、`GGC_RA3_OCLMONITORABILITY_OLD`。
+
+**原版砍掉的功能**：狙击小队的呼叫空袭（SpecialPowerCallAirstrike）没有任何命令面板引用；它的飞机 GDIOrca_Airstrike 的 PreattackDistance 是 0，也没有 RunOffMapBehavior，按原版代码飞到目标上空就停住。照原样，不补。战役白宫一关用另一套数据（SpecialPowerCallAirstrikeSPWashington），没测。
+
+**没做**：PreTriggerUnstealthTime（0x6230D5 → 0x4EFB44，对小队成员怎么生效没读）。
+
+**测试**：将军 5 个回放 0 差；红警 3 典型 12 个 0 差；新场景 `cc3_ionstorm` 开关两档都过；CC3 没有新的不过项；开关设 1 和以前相同。
+
 ## 2026-12-24 CC3 小队登上自己呼叫来的运输机
 
 **现象**：步兵小队呼叫运输机，飞机来了，小队不上去。

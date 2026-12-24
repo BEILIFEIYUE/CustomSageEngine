@@ -126,6 +126,14 @@ void RA3OCLMonitorUpdate::ra3MonitorFiringOff(Object *master)
 	mod->m_monitorDue = mod->monitorStep();
 }
 
+void RA3OCLMonitorUpdate::ra3Release(Object *o)
+{
+	RA3WeaponStatuses::set(o, "OCLMONITOR_MONITOR_RELEASED", TRUE);
+	const RA3OCLMonitorUpdate *omod = findOCLMonitorModule(o);
+	if (omod != nullptr && (omod->getRA3OCLMonitorUpdateModuleData()->m_options & 2u) != 0 && !o->isEffectivelyDead())
+		o->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+}
+
 UnsignedInt RA3OCLMonitorUpdate::monitorStep()
 {
 	Object *master = getObject();
@@ -157,12 +165,7 @@ UnsignedInt RA3OCLMonitorUpdate::monitorStep()
 	{
 		for (ObjectID id : m_watched)
 			if (Object *o = TheGameLogic->findObjectByID(id))
-			{
-				RA3WeaponStatuses::set(o, "OCLMONITOR_MONITOR_RELEASED", TRUE);
-				const RA3OCLMonitorUpdate *omod = findOCLMonitorModule(o);
-				if (omod != nullptr && (omod->getRA3OCLMonitorUpdateModuleData()->m_options & 2u) != 0 && !o->isEffectivelyDead())
-					o->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
-			}
+				ra3Release(o);
 		m_watched.clear();
 		return 0;
 	}

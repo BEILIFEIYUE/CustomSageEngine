@@ -1,0 +1,40 @@
+# Command & Conquer 3 (12-24): powers that last as long as what they have made (OCLMonitorSpecialAbilityUpdate, 1.9: 64369B, 6349A0;
+# Red Alert 3's 7894B0, 757370). The Planetary Assault Carrier's ion storm: its button (DeployIonStormStart) sets off the storm
+# itself (ChainedButton); it strikes what is near; it stays till the carrier is told something else, and is gone then
+# (KILL_WHEN_RELEASED); called off, its power does not reload (StartRechargeOnExit, 773E10). Another works the same.
+# The sniper squad's airstrike (no button of the game gives it: cut): it walks to within 400 (StartAbilityRange), and two
+# Orcas come. GGC_CC3_OCLMONITORABILITY_OLD=1: the storm never goes, no Orcas, as before.
+timebase: 15
+0: anchor at 1200 1000
+0: reveal
+0: money 60000
+0: spawn at me GDIAirTower at 500 1000 facing 0
+0: spawn pp me GDIPowerPlant at 500 1300 facing 0
+0: spawn sn me GDISniperSquad at 1000 1000 facing 0
+0: spawn pc me AlienPlanetaryAssaultCarrier at 900 1700 facing 0
+0: spawn t1 enemy NODPowerPlant at 1700 1000 facing 0
+0: spawn t2 enemy NODRaiderTank at 1000 1750 facing 0
+0: t2 stance HOLD_FIRE
+0: sn stance HOLD_FIRE
+0: pc stance HOLD_FIRE
+10: sn charge CC3_SpecialPowerCallAirstrike
+10: pc charge CC3_SpecialPower_DeployIonStormStart
+10: pc charge CC3_SpecialPower_DeployIonStorm
+20: sn ability CC3_SpecialPowerCallAirstrike at 1700 1000
+20: pc ability CC3_SpecialPower_DeployIonStormStart
+100: find is CC3_PlanetaryAssaultCarrierIonStorm at 900 1700
+100: expect is distance at 900 1700 < 30
+every 20: report sn pc is t2
+105: ifr4new GGC_CC3_OCLMONITORABILITY_OLD expect objects CC3_GDIOrca_Airstrike = 0
+160: ifr4new GGC_CC3_OCLMONITORABILITY_OLD expect sn distance at 1700 1000 < 402
+160: ifr4new GGC_CC3_OCLMONITORABILITY_OLD expect objects CC3_GDIOrca_Airstrike = 2
+160: ifr4old GGC_CC3_OCLMONITORABILITY_OLD expect objects CC3_GDIOrca_Airstrike = 0
+140: expect t2 health < 2400
+500: ifr4new GGC_CC3_OCLMONITORABILITY_OLD expect objects CC3_PlanetaryAssaultCarrierIonStorm = 1
+505: pc move at 1300 1700
+520: ifr4new GGC_CC3_OCLMONITORABILITY_OLD expect objects CC3_PlanetaryAssaultCarrierIonStorm = 0
+520: ifr4old GGC_CC3_OCLMONITORABILITY_OLD expect objects CC3_PlanetaryAssaultCarrierIonStorm = 1
+520: ifr4new GGC_CC3_OCLMONITORABILITY_OLD expect pc ready CC3_SpecialPower_DeployIonStorm
+800: ifr4new GGC_CC3_OCLMONITORABILITY_OLD pc ability CC3_SpecialPower_DeployIonStorm
+900: ifr4new GGC_CC3_OCLMONITORABILITY_OLD expect objects CC3_PlanetaryAssaultCarrierIonStorm = 1
+900: quit
