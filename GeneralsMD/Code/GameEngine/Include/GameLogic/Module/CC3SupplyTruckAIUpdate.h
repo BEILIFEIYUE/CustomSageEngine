@@ -87,6 +87,8 @@ public:
 	UnsignedInt getUnloadMoney() const { return m_unloadMoney; }
 	UnsignedInt getUnloadPerBox() const { return m_unloadPerBox; }
 	void setUnload( UnsignedInt money, UnsignedInt perBox ) { m_unloadMoney = money; m_unloadPerBox = perBox; }
+	/// (49F69C) the refinery to go to; empty: with nothing to unload too (496BF1's last argument)
+	Object *findRefinery( Bool empty = FALSE ) const;
 
 	virtual void aiDoCommand( const AICommandParms *parms ) override;
 	virtual UpdateSleepTime update() override;
@@ -103,7 +105,6 @@ private:
 	void updateSupply();
 	/// TRUE: it has given itself an order
 	Bool lookForWork();
-	Object *findRefinery() const;
 	Object *findCrystal();
 
 	void startHarvest( Object *crystal );

@@ -36,6 +36,15 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：CC3 升级类小模块和采矿车"回厂"
+
+- **现象**：老兵小队没有自带等级，母舰可以造不止一艘，火鹰的两种挂载可以同时有，采矿车没有"回厂"按钮：这四种模块导入器都没读。
+- **证据**（CC3 1.9 / 红警 3 1.12）：GrantUpgradeCreate 0x6182B2、0x618316 / 0x783640、0x7836B0；UpgradeDie 0x64065F / 0x7692A0；RemoveUpgradeUpgrade 0x644817、0x636E32 / 0x79ADA0、0x79B0C0；ReturnToDockSpecialPower 0x63150E、0x49F69C、0x496BF1 / 0x7C9EB0。
+- **修改**：`RA3UpgradeGrantModules`、`RA3ReturnToDockSpecialPower`（先按红警 3 写），CC3 各自继承；CC3 回代价最小的矿厂，红警 3 回造它的那座。内存池 1005。
+- **开关**：GGC_CC3_UPGRADEMODULES_OLD、GGC_RA3_UPGRADEMODULES_OLD，设 1 和以前一样。
+- **没做**：RemoveUpgradeUpgrade 的 UpradesGroupsToRemove（没有数据用）。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_upgrademodules 11/11；CC3 其余场景只有 cc3_all_gdi、cc3_all_nod 的 CRC 变（单位多了自带的升级，没有不过项）；红警 3 典型 12 个相同；开关设 1 时全部相同。
+
 ## 2026-12-24：CC3 技能标志位按自己的编号读
 
 - **现象**：CC3 的技能模板 Flags 比红警 3 多一位（8 号 IS_TAINTABLE），我们按红警 3 的编号读，9–18 号整体错一位。

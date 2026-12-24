@@ -1,0 +1,34 @@
+# Command & Conquer 3 (12-24): upgrades that come with a unit, go as it dies, or push each other out, and the harvester's
+# "return to refinery" button. The veteran rifle squad of a called transport has its upgrade, and with it a level
+# (GrantUpgradeCreate: 6182B2, 618316); a Mothership's player has Upgrade_MotherShipBuilt until it dies (UpgradeDie: 64065F);
+# a Firehawk has one of its two loads (RemoveUpgradeUpgrade: 644817). An empty harvester goes to where it would dock
+# (63150E); a loaded one unloads. GGC_CC3_UPGRADEMODULES_OLD=1: none of it, as before.
+timebase: 15
+0: anchor at 1200 1000
+0: reveal
+0: money 0
+0: spawn v me GDIRifleSoldierSquad_Veteran at 1200 700 facing 0
+0: spawn w me GDIRifleSoldierSquad at 1300 700 facing 0
+0: spawn m me AlienMothership at 1800 1000 facing 0
+0: spawn f me GDIFireHawk at 1200 1300 facing 0
+0: spawn rb me GDIRefinery at 600 1450 facing 0
+0: spawn tb neutral TiberiumFieldBlue at 1000 1500 facing 0
+5: find hb CC3_GDIHarvester at 600 1450
+10: ifr4new GGC_CC3_UPGRADEMODULES_OLD expect v upgraded CC3_Upgrade_CallSupportUpgrade
+10: ifr4new GGC_CC3_UPGRADEMODULES_OLD expect v level = 1
+10: expect w notupgraded CC3_Upgrade_CallSupportUpgrade
+10: expect w level = 0
+10: ifr4new GGC_CC3_UPGRADEMODULES_OLD expect m upgraded CC3_Upgrade_MotherShipBuilt
+10: ifr4new GGC_CC3_UPGRADEMODULES_OLD expect rb upgraded CC3_Upgrade_MotherShipBuilt
+12: f upgrade CC3_Upgrade_SelectLoad_01
+14: expect f upgraded CC3_Upgrade_SelectLoad_01
+16: f upgrade CC3_Upgrade_SelectLoad_02
+18: expect f upgraded CC3_Upgrade_SelectLoad_02
+18: ifr4new GGC_CC3_UPGRADEMODULES_OLD expect f notupgraded CC3_Upgrade_SelectLoad_01
+20: m kill
+30: ifr4new GGC_CC3_UPGRADEMODULES_OLD expect rb notupgraded CC3_Upgrade_MotherShipBuilt
+every 30: report hb rb
+90: hb move at 1400 1200
+240: hb ability CC3_SpecialPower_ReturnToDock
+500: ifr4new GGC_CC3_UPGRADEMODULES_OLD expect hb distance rb < 160
+510: quit
