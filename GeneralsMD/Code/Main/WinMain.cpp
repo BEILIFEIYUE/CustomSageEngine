@@ -835,6 +835,27 @@ static LONG WINAPI crashTraceHandler(EXCEPTION_POINTERS *e)
 		return EXCEPTION_CONTINUE_SEARCH;
 	if (InterlockedIncrement(&g_crashTraces) > 3)
 		return EXCEPTION_CONTINUE_SEARCH;
+	char line[1024];
+	// (first without DbgHelp, that may fault itself: where it was, and the return addresses in the game's own module)
+	{
+		const DWORD64 game = (DWORD64)GetModuleHandleW(nullptr);
+		const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(game + ((const IMAGE_DOS_HEADER *)game)->e_lfanew);
+		int used = _snprintf_s(line, sizeof(line), _TRUNCATE, "[crashtrace] raw 0x%08lx at 0x%llx (game+0x%llx) data 0x%llx thread %lu:",
+			(unsigned long)e->ExceptionRecord->ExceptionCode, (unsigned long long)e->ContextRecord->Rip,
+			(unsigned long long)(e->ContextRecord->Rip - game), (unsigned long long)e->ExceptionRecord->ExceptionInformation[1],
+			(unsigned long)GetCurrentThreadId());
+		const DWORD64 *stack = (const DWORD64 *)e->ContextRecord->Rsp;
+		MEMORY_BASIC_INFORMATION mbi;
+		const DWORD64 *end = VirtualQuery(stack, &mbi, sizeof(mbi)) ? (const DWORD64 *)((const char *)mbi.BaseAddress + mbi.RegionSize) : stack;
+		for (int n = 0; stack < end && n < 24 && used > 0 && used < 960; ++stack)
+			if (*stack > game + 0x1000 && *stack < game + nt->OptionalHeader.SizeOfCode)
+			{
+				used += _snprintf_s(line + used, sizeof(line) - used, _TRUNCATE, " %llx", (unsigned long long)(*stack - game));
+				++n;
+			}
+		exitTraceWrite(line);
+		exitTraceWrite("\n");
+	}
 	typedef BOOL (WINAPI *SymInitializeFn)(HANDLE, PCSTR, BOOL);
 	typedef BOOL (WINAPI *SymFromAddrFn)(HANDLE, DWORD64, PDWORD64, void *);
 	typedef BOOL (WINAPI *SymGetLineFromAddr64Fn)(HANDLE, DWORD64, PDWORD, void *);
@@ -851,7 +872,6 @@ static LONG WINAPI crashTraceHandler(EXCEPTION_POINTERS *e)
 			symSetOptions(0x00000002 | 0x00000010);   // SYMOPT_UNDNAME | SYMOPT_LOAD_LINES
 		symbols = symInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;
 	}
-	char line[1024];
 	_snprintf_s(line, sizeof(line), _TRUNCATE, "[crashtrace] exception 0x%08lx (%s 0x%llx), frame %u\n",
 		(unsigned long)e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading",
 		(unsigned long long)e->ExceptionRecord->ExceptionInformation[1], TheGameLogic ? (unsigned)TheGameLogic->getFrame() : 0u);

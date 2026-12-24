@@ -6490,6 +6490,7 @@ int gTutorial(lua_State *L)
 		setNumber(L, "fadeAlpha", RA3Tutorial::currentFadeAlpha());
 		setBool(L, "inputDisabled", st.inputDisabled);
 		setBool(L, "uiHidden", st.uiHidden);
+		setBool(L, "uiShown", st.uiShown);
 		setString(L, "radarMovie", st.radarMovie.c_str());
 		setBool(L, "radarMoviePlaying", st.radarMoviePlaying);
 		pushStringSet(L, "finishedVideos", st.finishedVideos);
@@ -6704,6 +6705,11 @@ int gTutorialConfigure(lua_State *L)
 		RA3Tutorial::showTutorialText(lua_tostring(L, -1));
 	else if (lua_type(L, -1) == LUA_TBOOLEAN && !lua_toboolean(L, -1))
 		RA3Tutorial::hideTutorialText();
+	lua_pop(L, 1);
+
+	lua_getfield(L, 1, "caption");
+	if (lua_type(L, -1) == LUA_TSTRING)
+		RA3Tutorial::showMilitaryCaption(lua_tostring(L, -1), 0.0f);
 	lua_pop(L, 1);
 
 	lua_getfield(L, 1, "subtitle");

@@ -1523,6 +1523,7 @@ void showMilitaryCaption(const char *keyOrText, float durationSec)
 void setLetterbox(bool on, bool withRadar)
 {
 	g_state.letterbox = on;
+	g_state.uiShown = false;
 	g_state.letterboxRadar = on && withRadar;
 	if (!on && RA3Scripts::checkedOpsOn())
 		g_state.uiHidden = false;		// (0xAB54B0, E1) the panel comes back, whatever hid it
@@ -1573,6 +1574,7 @@ void setInputDisabled(bool disabled)
 void setUIHidden(bool hidden)
 {
 	g_state.uiHidden = hidden;
+	g_state.uiShown = !hidden && RA3Scripts::checkedOpsOn();
 }
 
 void setCoopAIEnabled(bool enabled)

@@ -2034,6 +2034,59 @@ void opCameraStopFollow(const RA3ScriptAction *)
 	TheTacticalView->stopDoingScriptedCamera();
 }
 
+/// 0x5850F0, 0x559BA0: each he has now of that type, or of that list
+void opIgnoreRequirements(const RA3ScriptAction *a)
+{
+	const RA3SpecialPowerTemplate *power = resolveSpecialPowerTemplate(actStr(a, 0).str());
+	if (!power)
+		return;
+	const std::vector<Player *> owners = playersOf(a, 2);
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		if (std::find(owners.begin(), owners.end(), obj->getControllingPlayer()) != owners.end() && objectMatchesTypeOrList(obj, actStr(a, 1)))
+			if (RA3SpecialPowerModule *module = RA3ObjectExtension::specialPowerModule(obj, power))
+				module->setIgnoreRequirements(actBool(a, 3));
+}
+
+/// 0x57D110, 0x4D5260: the rank goes up to where the points are, never down; the dying too
+void opTeamExperience(const RA3ScriptAction *a)
+{
+	if (Team *team = resolveTeam(actStr(a, 0)))
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+			if (RA3ExperienceTracker *tracker = it.cur() ? RA3ObjectExtension::experienceTracker(it.cur()) : nullptr)
+				tracker->setExperienceAndRaiseLevel(actInt(a, 1, 0));
+}
+
+/** 0x584740, 0x842020, 0x854639: the buildings of the teams a computer player builds in the old way (teamBuildFromOldBuildSystem,
+	* yes where the map says nothing, 0x84B74E); no human's, and no vehicles */
+void opExitAllBuildings(const RA3ScriptAction *a)
+{
+	static const NameKeyType s_oldWay = TheNameKeyGenerator->nameToKey("teamBuildFromOldBuildSystem");
+	for (Player *p : playersOf(a, 0))
+	{
+		if (!RA3AIPlayer::of(p))
+			continue;
+		for (TeamPrototype *proto : *p->getPlayerTeams())
+		{
+			TeamsInfo *info = TheSidesList ? TheSidesList->findTeamInfo(proto->getName()) : nullptr;
+			Bool exists = FALSE;
+			if (info && !info->getDict()->getBool(s_oldWay, &exists) && exists)
+				continue;
+			for (DLINK_ITERATOR<Team> team = proto->iterate_TeamInstanceList(); !team.done(); team.advance())
+				for (DLINK_ITERATOR<Object> it = team.cur()->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (it.cur()->isKindOf(KINDOF_STRUCTURE) && it.cur()->getAIUpdateInterface())
+						it.cur()->getAIUpdateInterface()->aiEvacuate(FALSE, CMD_FROM_SCRIPT);
+		}
+	}
+}
+
+/// 0x592BC0: of a unit there is
+void opRemoveInfoBox(const RA3ScriptAction *a)
+{
+	const Object *u = unitOrRemains(actStr(a, 0));
+	if (u && u->getDrawable())
+		RA3Tutorial::removeInfoBox(actStr(a, 0).str(), u->getID());
+}
+
 /// 0x58D7E0
 void opCameraFollow(const RA3ScriptAction *a)
 {
@@ -2478,6 +2531,10 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "CAMERA_STOP_TETHER_NAMED", opCameraStopFollow },
 		{ "SCREEN_SHAKE", opShake },
 		{ "CAMERA_FOLLOW_NAMED", opCameraFollow },
+		{ "PLAYER_UNIT_TYPE_SPECIAL_POWER_IGNORE_REQUIREMENTS", opIgnoreRequirements },
+		{ "TEAM_SET_EXPERIENCE_POINTS", opTeamExperience },
+		{ "PLAYER_EXIT_ALL_BUILDINGS", opExitAllBuildings },
+		{ "NAMED_REMOVE_INFOBOX", opRemoveInfoBox },
 		{ "FREEZE_TIME", [](const RA3ScriptAction *) { freezeClient(TRUE); } },
 		{ "UNFREEZE_TIME", [](const RA3ScriptAction *) { freezeClient(FALSE); } },
 		{ "SET_CAMERA_CLIP_DEPTH_MULTIPLIER", [](const RA3ScriptAction *a) {

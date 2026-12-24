@@ -1,0 +1,53 @@
+# script_spies_ranks: UNIT_HAS_MODELCONDITION (5940A0) of what a spy leaves on a building: INFILTRATED_VISION for good on Cannes' docks
+# (7508C0, Duration -1 s), INFILTRATED_ENERGY on the power plants for EnergyProduction x Amount seconds (7B4770: 100 x 0.2 = 20 s);
+# TEAM_SET_EXPERIENCE_POINTS (57D110, 6DCD20) only raises the rank; NAMED_DESTROYED_BY_OBJECTTYPE (594350) is never true;
+# SOUND_DISABLE_TYPE / SOUND_ENABLE_TYPE (56EC50, 56EBE0); SHOW_MILITARY_CAPTION for 0 s stays (AC4CB0, A78170).
+# GGC_RA3_SCRIPT_OPS_OLD=1: as before.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+ai: medium
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn dock enemy CA_PortStructure at 1400 1800 facing 0 nosolid
+0: spawn plant enemy SovietPowerPlant near start 700 -250 facing 180
+0: spawn other enemy SovietPowerPlant near start 700 -100 facing 180
+0: spawn s1 me AlliedInfiltrationInfantry near dock 0 160 facing 0
+0: spawn s2 me AlliedInfiltrationInfantry near start 520 -250 facing 0
+0: spawn tank me AlliedAntiVehicleVehicleTech1 at 1500 2150 facing 90
+0: spawn foe enemy SovietAntiVehicleVehicleTech1 at 1900 2250 facing 90
+0: everyone stance HOLD_FIRE
+3: campaign5 scripts_on
+3: campaign5 name_unit dock Unit_Dock
+3: campaign5 name_unit plant Unit_Plant
+3: campaign5 name_unit other Unit_Other
+3: campaign5 name_unit tank Unit_Tank
+3: campaign5 name_unit foe Unit_Foe
+4: campaign5 act UNIT_SET_TEAM Unit_Foe @enemyteam
+4: expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Dock INFILTRATED_VISION = 0
+4: expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Plant INFILTRATED_ENERGY = 0
+5: s1 enter dock
+5: s2 enter plant
+10: campaign5 act SHOW_MILITARY_CAPTION SCRIPT:A01_HELPTEXT_06 0
+11: expect campaign5 caption = SCRIPT:A01_HELPTEXT_06
+10: campaign5 act SOUND_DISABLE_TYPE FootstepDirt
+11: campaign5 act SOUND_PLAY_NAMED FootstepDirt Unit_Tank
+14: expect tank nosound FootstepDirt
+15: campaign5 act SOUND_ENABLE_TYPE FootstepDirt
+16: campaign5 act SOUND_PLAY_NAMED FootstepDirt Unit_Tank
+19: expect tank sound FootstepDirt
+20: campaign5 act TEAM_SET_EXPERIENCE_POINTS @enemyteam 6000
+21: expect foe level = 2
+22: campaign5 act TEAM_SET_EXPERIENCE_POINTS @enemyteam 0
+23: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect foe level = 2
+23: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect foe level = 0
+250: expect s1 gone
+250: expect s2 gone
+250: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Dock INFILTRATED_VISION = 1
+250: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Plant INFILTRATED_ENERGY = 1
+250: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Other INFILTRATED_ENERGY = 1
+250: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Dock INFILTRATED_VISION = 0
+255: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 caption = SCRIPT:A01_HELPTEXT_06
+570: expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Plant INFILTRATED_ENERGY = 0
+570: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Dock INFILTRATED_VISION = 1
+575: quit

@@ -207,6 +207,7 @@ struct State
 
 	bool inputDisabled = false;
 	bool uiHidden = false;
+	bool uiShown = false;	///< (0xAB54F0) SHOW_UI after the bars came: the panel is there with them
 
 	bool coopAIEnabled = false;
 	std::string coopAIOrder = "normal";		///< "normal", "assault", "holdObject", "holdPosition"
