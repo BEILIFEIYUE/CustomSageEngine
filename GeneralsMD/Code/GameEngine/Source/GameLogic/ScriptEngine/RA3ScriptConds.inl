@@ -624,6 +624,60 @@ Bool condTriggeredPowerInArea(const RA3ScriptCondition *c)
 }
 
 /// 0x573820: a film that has ended answers once
+/// 0x588100 with 0x83FA00: a power that is not ready is looked at again when it will be, or in 10 seconds
+Bool condPowerReady(const RA3ScriptCondition *c)
+{
+	const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(paramStr(c, 1).str());
+	if (!sp)
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	UnsignedInt &next = state().powerLooks[c];
+	if (next > now)
+		return FALSE;
+	UnsignedInt look = now + 10 * LOGICFRAMES_PER_SECOND;
+	const auto usable = [sp](const Object *obj)
+	{
+		return RA3SpecialPowerModule::ra3TargetValid(obj, sp, nullptr, nullptr, nullptr, TRUE);
+	};
+	for (const Player *p : playersOf(c, 0))
+	{
+		const Object *book = TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook());
+		if (const RA3SpecialPowerModule *own = book ? RA3ObjectExtension::specialPowerModule(book, sp) : nullptr)
+		{
+			if (own->isReady() && usable(book))
+				return TRUE;
+			look = std::min(look, own->getReadyFrame());
+			continue;
+		}
+		for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(p->getPlayerIndex(), 15))
+		{
+			const Object *obj = TheGameLogic->findObjectByID(id);
+			if (!obj || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->isDisabled())
+				continue;
+			const RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(obj, sp);
+			if (power && power->isReady() && usable(obj))
+				return TRUE;
+		}
+	}
+	next = look;
+	return FALSE;
+}
+
+/// 0x57EDC0: whether the team's first member could get there
+Bool condTeamCanPath(const RA3ScriptCondition *c)
+{
+	Team *team = teamOf(paramStr(c, 0));
+	const Waypoint *wp = TheTerrainLogic->getWaypointByName(paramStr(c, 1));
+	const Object *unit = nullptr;
+	if (team)
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done() && !unit; it.advance())
+			unit = it.cur();
+	if (!unit || !unit->getAI() || !wp)
+		return FALSE;
+	RA3Pathfinder *pf = RA3Pathfinder::get();
+	return pf && pf->ra3QuickReach("script", unit, unit->getAI()->getPathfindLocoProps(), unit->getPosition(), wp->getLocation());
+}
+
 Bool condFinishedVideo(const RA3ScriptCondition *c)
 {
 	return RA3Tutorial::takeFinishedVideo(paramStr(c, 0).str()) ? TRUE : FALSE;
@@ -701,6 +755,8 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "PLAYER_TRIGGERED_SPECIAL_POWER", condTriggeredPower },
 		{ "PLAYER_TRIGGERED_SPECIAL_POWER_FROM_NAMED", condTriggeredPowerFromNamed },
 		{ "PLAYER_TRIGGERED_SPECIAL_POWER_IN_AREA", condTriggeredPowerInArea },
+		{ "SKIRMISH_SPECIAL_POWER_READY", condPowerReady },
+		{ "TEAM_CAN_PATH_TO_WAYPOINT", condTeamCanPath },
 		{ "HAS_FINISHED_VIDEO", condFinishedVideo },
 		{ "CAMERA_ENTERED_AREA", condCameraEnteredArea },
 	};

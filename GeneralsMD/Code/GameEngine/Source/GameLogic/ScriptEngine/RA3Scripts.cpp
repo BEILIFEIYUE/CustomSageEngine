@@ -303,6 +303,7 @@ struct NamedShroudReveal
 	Real y = 0.0f;
 	Real radius = 0.0f;
 	PlayerMaskType playerMask = 0;
+	AsciiString area;		///< MAP_REVEAL_PERMANENTLY_IN_TRIGGER: the area itself, and no circle
 };
 
 struct MapScriptState
@@ -436,6 +437,8 @@ struct MapScriptState
 	std::map<Int, UnsignedInt> nextPartnerLook;	///< (+152)
 	std::set<Int> skirmishAIActivePlayers;
 	std::map<Int, std::string> testPlayerPersonalities;
+	std::map<Int, UnsignedInt> scriptEvents;		///< PLAYER_TRIGGERED_SCRIPT_EVENT: a player's, since the last pass (0x598E40)
+	std::map<const RA3ScriptCondition *, UnsignedInt> powerLooks;	///< SKIRMISH_SPECIAL_POWER_READY: when it looks again (0x588100)
 	Int subroutineDepth = 0;
 
 	// named objects, looked up again when objects were created or names given since (0x5954C0)
@@ -554,6 +557,8 @@ void clearRuntimeState(MapScriptState &st)
 	st.aiEnemyPriorities.clear();
 	st.aiPrioritySchemes.clear();
 	st.coopAllowedPlayers.clear();
+	st.scriptEvents.clear();
+	st.powerLooks.clear();
 	st.coopPartners.clear();
 	st.nextPartnerLook.clear();
 	st.skirmishAIActivePlayers.clear();
@@ -1554,6 +1559,30 @@ Bool doesUnitSightTarget(const Object *spotter, const Object *target)
 Relationship parseScriptRelation(const RA3ScriptParameter *p);
 const RA3SpecialPowerTemplate *resolveSpecialPowerTemplate(const char *rawName);
 
+/// 0x9929F0: the cells whose middle is in the area; seen by those players (or no longer)
+void lookAtArea(const NamedShroudReveal &reveal, Bool on)
+{
+	PolygonTrigger *area = resolveTriggerArea(reveal.area);
+	if (!area || !ThePartitionManager)
+		return;
+	for (Int y = 0; y < ThePartitionManager->getCellCountY(); ++y)
+		for (Int x = 0; x < ThePartitionManager->getCellCountX(); ++x)
+		{
+			Coord3D middle = {0.0f, 0.0f, 0.0f};
+			ThePartitionManager->getCellCenterPos(x, y, middle.x, middle.y);
+			if (!isPointInsideTrigger(middle, area))
+				continue;
+			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				if (BitIsSet(reveal.playerMask, ThePlayerList->getNthPlayer(i)->getPlayerMask()))
+				{
+					if (on)
+						ThePartitionManager->getCellAt(x, y)->addLooker(i);
+					else
+						ThePartitionManager->getCellAt(x, y)->removeLooker(i);
+				}
+		}
+}
+
 Bool isSpecialPowerReadyForPlayer(Player *p, const AsciiString &powerName)
 {
 	if (!p || powerName.isEmpty() || !TheGameLogic)
@@ -1651,6 +1680,12 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 	if (sym == "PLAYER_TRIGGERED_SCRIPT_EVENT")
 	{
 		const AsciiString &ev = paramStr(c, 1);
+		if (opsOn() && ev.compareNoCase("ATTACK_MOVE_ISSUED") == 0)	// (0x59AEB0) the event 0
+		{
+			const Player *p = resolvePlayer(paramStr(c, 0));
+			const auto has = p ? st.scriptEvents.find(p->getPlayerIndex()) : st.scriptEvents.end();
+			return has != st.scriptEvents.end() && (has->second & 1) != 0;
+		}
 		if (RA3Tutorial::hasTriggeredEvent(ev.str()))
 			return TRUE;
 		if (ev.compareNoCase("CONTROL_GROUP_CREATED") == 0)
@@ -5120,7 +5155,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		{
 			const std::string key = toLowerStr(actStr(a, 0).str());
 			auto it = st.namedReveals.find(key);
-			if (it != st.namedReveals.end())
+			if (it != st.namedReveals.end() && it->second.area.isNotEmpty())
+			{
+				lookAtArea(it->second, FALSE);
+				st.namedReveals.erase(it);
+			}
+			else if (it != st.namedReveals.end())
 			{
 				ThePartitionManager->undoShroudReveal(it->second.x, it->second.y, it->second.radius, it->second.playerMask);
 				st.namedReveals.erase(it);
@@ -8959,7 +8999,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			{
 				const std::string key = toLowerStr(actStr(a, 0).str());
 				auto it = st.namedReveals.find(key);
-				if (it != st.namedReveals.end())
+				if (it != st.namedReveals.end() && it->second.area.isNotEmpty())
+				{
+					lookAtArea(it->second, FALSE);
+					st.namedReveals.erase(it);
+				}
+				else if (it != st.namedReveals.end())
 				{
 					ThePartitionManager->undoShroudReveal(it->second.x, it->second.y, it->second.radius, it->second.playerMask);
 					st.namedReveals.erase(it);
@@ -10130,6 +10175,13 @@ void updateSequences()
 {
 	if (sequenceOn() && state().hasRA3 && !state().scriptsStopped && TheGameLogic && TheTeamFactory)
 		advanceSequences();
+	state().scriptEvents.clear();	// (0x5AF510) the end of the pass
+}
+
+void noteAttackMoveOrder(const Player *player)
+{
+	if (player && ownsTeamScripts())
+		state().scriptEvents[player->getPlayerIndex()] |= 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -10752,7 +10804,8 @@ public:
 	void item(PowerUse &v) { item(v.power); item(v.source); item(v.hasTarget); item(v.target); }
 	void item(MapScriptState::Speech &v) { item(v.name); item(v.subtitle); item(v.subtitleSeconds); item(v.movie); }
 	void item(ScriptCounter &v) { item(v.value); item(v.running); item(v.seconds); item(v.duration); }
-	void item(NamedShroudReveal &v) { item(v.x); item(v.y); item(v.radius); m_xfer->xferPlayerMask(&v.playerMask); }
+	void item(NamedShroudReveal &v) { item(v.x); item(v.y); item(v.radius); m_xfer->xferPlayerMask(&v.playerMask); if (m_version >= 5) item(v.area); }
+	XferVersion m_version = 0;		///< of the block
 	void item(KillRecordRule &v)
 	{
 		item(v.killerPlayerIndex);
@@ -10861,7 +10914,7 @@ protected:
 	virtual void loadPostProcess() override {}
 	virtual void xfer(Xfer *xfer) override
 	{
-		const XferVersion currentVersion = 4;
+		const XferVersion currentVersion = 5;
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
@@ -10876,6 +10929,7 @@ protected:
 			throw SC_INVALID_DATA;
 		}
 		StateXfer x(xfer);
+		x.m_version = version;
 		for (std::unique_ptr<RA3ScriptList> &list : st.sideScripts)
 		{
 			x.script(list->getScript());

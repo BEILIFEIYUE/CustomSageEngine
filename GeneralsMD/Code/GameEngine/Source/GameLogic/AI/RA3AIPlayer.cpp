@@ -2553,6 +2553,8 @@ void RA3AIPlayer::setUseRebuildSystem( Bool enable )
 {
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
+	if (RA3AI::skirmishTeamOn() && m_useRebuildSystem == enable)	// (8C0CC0, E1) no second look at what stands
+		return;
 	m_useRebuildSystem = enable;
 	if (enable)
 		scanRebuildSystem();
@@ -2567,7 +2569,7 @@ void RA3AIPlayer::scanRebuildSystem()
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->isEffectivelyDead() || o->getControllingPlayer() != m_player || !o->isKindOf(KINDOF_STRUCTURE) ||
-		    RA3WallPiece::of(o) || o->isKindOf(KINDOF_TECH_BUILDING))
+		    (!RA3AI::skirmishTeamOn() && (RA3WallPiece::of(o) || o->isKindOf(KINDOF_TECH_BUILDING))))	// (8B17E0, E1) every structure
 			continue;
 		Bool exists = FALSE;
 		for (RebuildSlot &s : m_rebuildSlots)

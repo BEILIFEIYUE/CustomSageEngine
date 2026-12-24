@@ -51,6 +51,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AI/Steering/SteeringSystem.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -5522,6 +5523,7 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			privateAttackPosition(&parms->m_pos, parms->m_intValue, parms->m_cmdSource);
 			break;
 		case AICMD_ATTACKMOVE_TO_POSITION:
+			RA3Scripts::noteAttackMoveOrder(getObject()->getControllingPlayer());
 			privateAttackMoveToPosition(&parms->m_pos, parms->m_intValue, parms->m_cmdSource);
 			break;
 		case AICMD_ATTACKFOLLOW_WAYPOINT_PATH:

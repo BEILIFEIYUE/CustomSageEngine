@@ -116,6 +116,8 @@ void onNewMap();
 void update();
 /// after the teams' own updates: the sequential scripts (0x5AE550)
 void updateSequences();
+/// a unit of his is told to attack on its way (0x598E40 from 0x6F0290, 0x76EDD0, 0x76EE90): the script event 0, until the pass ends
+void noteAttackMoveOrder(const Player *player);
 
 /// Whether the teams' scripts are Red Alert 3's; Zero Hour's Team then asks the functions below instead of its own engine
 Bool ownsTeamScripts();

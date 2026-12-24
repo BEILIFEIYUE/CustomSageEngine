@@ -827,6 +827,16 @@ void opRevealPermanently(const RA3ScriptAction *a)
 	ThePartitionManager->doShroudReveal(first.x, first.y, first.radius, first.playerMask);
 }
 
+/// 0x598440, 0x5957E0: an area is seen from now on; a name used again shows the first area once more
+void opRevealAreaPermanently(const RA3ScriptAction *a)
+{
+	NamedShroudReveal reveal;
+	reveal.area = actStr(a, 0);
+	reveal.playerMask = maskOf(playersOf(a, 1));
+	if (reveal.playerMask != 0 && resolveTriggerArea(reveal.area))
+		lookAtArea(state().namedReveals.emplace(toLowerStr(actStr(a, 2).str()), reveal).first->second, TRUE);
+}
+
 /// 0x5564C0: how long a place stays seen after the last who saw it
 void opReshroudTime(const RA3ScriptAction *a)
 {
@@ -1156,6 +1166,74 @@ void opTeamTeleport(const RA3ScriptAction *a)
 		if (PhysicsBehavior *physics = m->getPhysics())
 			physics->resetDynamicPhysics();
 	}
+}
+
+/// (LocomotorTemplate +104) whether a unit keeps its place when its team attacks together
+Bool keepsFormation(const Object *obj)
+{
+	const RA3Locomotor *how = RA3AIUpdateInterface::of(obj) ? RA3AIUpdateInterface::of(obj)->getRA3CurLocomotor() : nullptr;
+	const Sage::XmlView data = how ? RA3AI::findOther("LocomotorTemplate", how->getTemplateName().str()) : Sage::XmlView();
+	return data.valid() && data.integer("FormationPriority") != 0;
+}
+
+/// 0x579F90: one goes there; several (0x82C290) with one that keeps its place among them go as they stand, the places turned
+/// by the way they go (0x805040); else (0x82CCD0) all to the point, those that cannot attack without looking for targets
+void opTeamAttackMove(const RA3ScriptAction *a)
+{
+	const Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
+	const std::vector<Object *> members = commandableMembers(resolveTeam(actStr(a, 0)));
+	if (!wp || members.empty())
+		return;
+	const Coord3D to = *wp->getLocation();
+	const Coord3D middle = middleOf(members);
+	const Bool together = members.size() > 1 && std::any_of(members.begin(), members.end(), keepsFormation);
+	const Real dx = to.x - middle.x, dy = to.y - middle.y;
+	const Real length = sqrtf(dx * dx + dy * dy);
+	const Real along = length > 0.01f ? dx / length : 1.0f, across = length > 0.01f ? dy / length : 0.0f;
+	for (Object *m : members)
+	{
+		Coord3D place = to;
+		if (together && keepsFormation(m))
+		{
+			const Real x = m->getPosition()->x - middle.x, y = m->getPosition()->y - middle.y;
+			place.x += x * along - y * across;
+			place.y += x * across + y * along;
+		}
+		if (m->isAbleToAttack())
+			m->getAIUpdateInterface()->aiAttackMoveToPosition(&place, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+		else
+			m->getAIUpdateInterface()->aiMoveToPosition(&place, CMD_FROM_SCRIPT);
+	}
+}
+
+/// 0x584D80: from where the team's first member stands, one of exactly that type (or of the list's), of these players
+void opTeamAttackMoveToNearest(const RA3ScriptAction *a)
+{
+	const std::vector<Object *> members = membersOf(resolveTeam(actStr(a, 0)));
+	const std::vector<Player *> owners = playersOf(a, 2);
+	if (members.empty() || (owners.empty() && actStr(a, 2).isNotEmpty()))
+		return;
+	const Coord3D from = *members.front()->getPosition();
+	const Object *best = nullptr;
+	Real nearest = 0.0f;
+	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (obj->getContainedBy() || obj->isDestroyed() || !isExactlyOfType(obj, actStr(a, 1))
+			|| (actStr(a, 2).isNotEmpty() && std::find(owners.begin(), owners.end(), obj->getControllingPlayer()) == owners.end()))
+			continue;
+		const Real dx = obj->getPosition()->x - from.x, dy = obj->getPosition()->y - from.y;
+		if (!best || dx * dx + dy * dy < nearest)
+		{
+			best = obj;
+			nearest = dx * dx + dy * dy;
+		}
+	}
+	if (!best)
+		return;
+	const Coord3D to = *best->getPosition();
+	for (Object *m : members)
+		if (m->getAIUpdateInterface())
+			m->getAIUpdateInterface()->aiAttackMoveToPosition(&to, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 }
 
 /// 0x57D700
@@ -1568,6 +1646,7 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "SET_REF_TO_NEREST_TEAM_OF_UNNAMED_TYPE_OWNED_BY_PLAYER", [](const RA3ScriptAction *a) { setNearestReference(a, TRUE); } },
 		{ "MAP_REVEAL_AT_WAYPOINT", opRevealAtWaypoint },
 		{ "MAP_REVEAL_PERMANENTLY_AT_WAYPOINT", opRevealPermanently },
+		{ "MAP_REVEAL_PERMANENTLY_IN_TRIGGER", opRevealAreaPermanently },
 		{ "MAP_SHROUD_SET_RESHROUD_TIME", opReshroudTime },
 		{ "DEFEAT", opDefeat },
 		{ "CREATE_NAMED_ON_TEAM_AT_WAYPOINT", [](const RA3ScriptAction *a) {
@@ -1591,6 +1670,8 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "UNIT_KILL_ALL_IN_AREA", opKillAllInArea },
 		{ "TEAM_TELEPORT_TO_WAYPOINT", opTeamTeleport },
 		{ "TEAM_MOVE_TO_NEAREST_OBJECT_OF_TYPE", opTeamMoveToNearest },
+		{ "ATTACK_MOVE_TEAM_TO", opTeamAttackMove },
+		{ "ATTACK_MOVE_TEAM_TO_NEAREST_OBJECT_OF_TYPE_OF_PLAYER", opTeamAttackMoveToNearest },
 		{ "TEAM_GARRISON_NEAREST_BUILDING", opTeamGarrisonNearest },
 		{ "TEAM_SET_PLAYERS_NEAREST_UNIT_OF_TYPE_TO_REFERENCE", opTeamNearestToReference },
 		{ "SET_PLAYER_OWNERSHIP_OF_TYPE_COUNTER_INCLUDE_DEAD", opOwnershipWithDeadToCounter },
