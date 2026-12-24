@@ -226,6 +226,8 @@ public:
 
 	/// scripted base centers (472 SKIRMISH_AI_MAKE_BASE) & structure rebuild system (460, 501)
 	void makeBaseAt( const Coord3D &pos );
+	const Coord3D *scriptedMainBase() const;
+	Bool mainBaseForTest( Coord3D &pos ) const { return baseCenter(pos); }
 	void setUseRebuildSystem( Bool enable );
 	Bool isUsingRebuildSystem() const { return m_useRebuildSystem; }
 	void scanRebuildSystem();
@@ -789,6 +791,7 @@ private:
 	Bool m_ra3ScriptedEnemyOverride = FALSE;
 	std::map<Int, Int> m_scriptedEnemyPriorities;	///< playerIndex -> priority (>0 active; highest = primary)
 	UnsignedInt m_buildEnemyMask = 0xFFFFFFFFu;		///< bit playerIndex: CONSIDER_ENEMY_WHEN_BUILDING
+	std::vector<ObjectID> m_scriptedBaseOf;			///< of each: the oldest building of the base it was before; INVALID_ID: a new one
 	std::vector<Coord3D> m_scriptedBases;			///< SKIRMISH_AI_MAKE_BASE anchor positions
 	Bool m_useRebuildSystem = FALSE;				///< SKIRMISH_AI_USE_REBUILD_SYSTEM
 	struct RebuildSlot

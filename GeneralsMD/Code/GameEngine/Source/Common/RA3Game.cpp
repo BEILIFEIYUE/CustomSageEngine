@@ -4412,6 +4412,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					val = ai->isUsingRebuildSystem() ? 1.0f : 0.0f;
 				else if (key == "ai_rebuild_slots")
 					val = (Real)ai->rebuildSlotCount();
+				else if (key == "ai_base_x" || key == "ai_base_y")
+				{
+					Coord3D at = {0.0f, 0.0f, 0.0f};
+					if (ai->mainBaseForTest(at))
+						val = key == "ai_base_x" ? at.x : at.y;
+				}
 				else if (key == "ai_bases")
 					val = (Real)ai->scriptedBaseCount();
 				else if (key == "ai_recruit_count")

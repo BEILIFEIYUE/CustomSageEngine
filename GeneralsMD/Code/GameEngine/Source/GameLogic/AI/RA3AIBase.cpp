@@ -228,6 +228,13 @@ Bool RA3AIPlayer::baseCenter( Coord3D &pos, const Object **yard ) const
 {
 	// (R8.7) the main base: its oldest construction yard (else its oldest base, else scripted base, else its oldest structure)
 	const std::vector<Object *> &b = bases();
+	if (const Coord3D *scripted = scriptedMainBase())
+	{
+		pos = *scripted;
+		if (yard)
+			*yard = !b.empty() && RA3ConstructionQueue::of(b.front()) ? b.front() : nullptr;
+		return TRUE;
+	}
 	if (!b.empty())
 	{
 		pos = *b.front()->getPosition();
