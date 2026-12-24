@@ -71,6 +71,7 @@
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
@@ -1591,6 +1592,18 @@ CanAttackResult Object::getAbleToAttackSpecificObject( AbleToAttackType t, const
 	// If we can't attack at all, then we cannot attack this
 	//if (!isAbleToAttack())
 	//	return FALSE;
+
+	// OpenCNC (Command & Conquer 3, 645BDF) a squad: up to the weapons of the member that speaks for it (its own weapon does no
+	// damage). GGC_CC3_HORDE_ATTACK_OLD=1: up to its own, as before
+	if (TheGlobalData->m_ra3Only && isKindOf(KINDOF_MOB_NEXUS) && CC3HordeContain::attackOn())
+		if (const CC3HordeContain *horde = CC3HordeContain::of(this))
+		{
+			const CC3HordeContain *enemy = CC3HordeContain::of(target);
+			const Object *speaker = horde->getSpeaker();
+			if (enemy)
+				target = enemy->getNearestMember(this);
+			return speaker && target ? speaker->getAbleToAttackSpecificObject( t, target, commandSource, specificSlot ) : ATTACKRESULT_NOT_POSSIBLE;
+		}
 
 	// Otherwise leave it up to our weapons.
 	return m_weaponSet->getAbleToAttackSpecificObject( t, this, target, commandSource, specificSlot );

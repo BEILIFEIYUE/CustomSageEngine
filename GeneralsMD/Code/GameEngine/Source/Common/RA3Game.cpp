@@ -5169,6 +5169,19 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, horde && compare(n, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		// expect <squad> targets <op> <n>: how many different ones its members attack now
+		if (what == "targets" && w.size() >= 5)
+		{
+			const CC3HordeContain *horde = CC3HordeContain::of(o);
+			std::set<ObjectID> at;
+			for (Int i = 0; horde && i < horde->getMemberCount(); ++i)
+				if (const Object *m = TheGameLogic->findObjectByID(horde->getMember(i)))
+					if (m->getAI() && m->getAI()->isAttacking() && m->getAI()->getCurrentVictim())
+						at.insert(m->getAI()->getCurrentVictim()->getID());
+			snprintf(text, sizeof(text), "%s targets %d %s %s", w[1].c_str(), (int)at.size(), w[3].c_str(), w[4].c_str());
+			expectResult(c, horde && compare((Real)at.size(), w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "formed")
 		{
 			const CC3HordeContain *horde = CC3HordeContain::of(o);

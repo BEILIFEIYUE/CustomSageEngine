@@ -72,6 +72,7 @@
 
 #pragma once
 
+#include "GameLogic/AI.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
@@ -133,6 +134,12 @@ public:
 	ObjectID getMember(Int i) const { return m_members[i].id; }
 	/// (1.3.2) how far the member farthest from its place (around the squad as it stands, turned as it faces) is
 	Real getFarthestFromPlace() const;
+	/// how it attacks (GGC_CC3_HORDE_ATTACK_OLD=1: each member the nearest, on its way too; the released ranks as they like)
+	static Bool attackOn();
+	/// (61BD26, 615845) the squad's AI is given a command: a member that is not at that target stops what it does
+	void onOrder(AICommandType command, const Object *target);
+	/// (645BDF, 615F9D, 5FA46E) the member whose weapons say what the squad can attack: the one with the lowest id
+	Object *getSpeaker() const;
 	/// (1.3.3) its member nearest that object (nullptr: none alive)
 	Object *getNearestMember(const Object *from) const;
 	/// (1.3.4) its member nearest that place (nullptr: none alive)
@@ -184,8 +191,16 @@ private:
 	void rerank();
 	/// (1.3.2) the members to their places, the squad as fast as its slowest; whether it is moving
 	Bool formUp();
+	/// (SlowHordeMovement) the squad as fast as its slowest member
+	void setSlowest();
 	/// (1.9: 62C90E, 65273A) each member driven by the squad towards its place, every frame
 	void placeMembers();
+	/// (state 202, 584BC5) within its weapon's reach of its target, and turned to it as far as that weapon wants it
+	Bool aimsAt( const Object *victim ) const;
+	/// each member at the squad's target, or at one of that squad's members
+	void attackWith( Object *victim );
+	/// (599DB7) one of its members that one can attack, drawn at random (nullptr: none)
+	Object *pickFor( const Object *attacker, CommandSourceType source ) const;
 	/// (63EC5F) one member: there, turning, one step away, or still on its way
 	void driveMember( Object *member, const Coord3D &place, Real angle );
 	/// (62C64B) a free place in front taken by the nearest member of the next rank behind it; FALSE: none to take

@@ -13,7 +13,7 @@
 5: expect f members = 5
 10: f attack t
 every 30: report f f1 t
-60: expect f1 moving
+60: expect f moving
 60: expect f1 distance at 1020 1000 > 50
 120: expect f members = 5
 120: expect f formed 30

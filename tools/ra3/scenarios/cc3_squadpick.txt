@@ -1,0 +1,29 @@
+# Command & Conquer 3 (squads, package 3; CC3 1.9: 61BD26, 615845, 6158EA, 599DB7, 59E3B8): how a squad attacks. Headless. Sent
+# at an enemy squad 500 away its members come along in formation, no one shooting on his own; once the squad stands within
+# its reach each takes one of the enemy squad's members drawn at random (several of them are shot at, not all at the
+# nearest). Told to stop, they all stop and go back to their places. A tank: all at it. A squad left alone finds an enemy
+# within its reach by itself. (The frames here are 30 a second, the game's 15: halved.)
+0: anchor at 1200 1000
+0: reveal
+0: spawn r me GDIRifleSoldierSquad at 1100 1000 facing 0
+0: spawn n enemy NODMilitantSquad at 1600 1000 facing 180
+0: spawn s me GDIRifleSoldierSquad at 1100 1400 facing 0
+0: spawn t enemy GDIPredator at 1240 1400 facing 180
+0: spawn g me GDIRifleSoldierSquad at 1100 600 facing 0
+2: n stance HOLD_FIRE
+2: t stance HOLD_FIRE
+2: s stance HOLD_FIRE
+10: r attack n
+every 30: report r n s t g
+60: expect r moving
+60: expect r targets = 0
+200: expect r targets >= 2
+200: expect r still
+202: r stop
+206: expect r targets = 0
+210: s attack t
+260: expect s targets = 1
+300: spawn m enemy NODMilitantSquad at 1240 600 facing 180
+302: m stance HOLD_FIRE
+420: expect g targets >= 1
+430: quit

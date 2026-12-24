@@ -22,8 +22,10 @@
 
 
 #include "Common/INI.h"
+#include "Common/ActionManager.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "GameLogic/LogicRandomValue.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
@@ -88,6 +90,14 @@ Bool hordeFormOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_FORM_OLD");
 	return !(old != nullptr && old[0] == '1');
+}
+
+/// whether one may be given that target (599A03: PartitionFilterPossibleToAttack's 3 or 2; asked anew every time, the
+/// original's answer stands for 12 frames)
+Bool canAttack(const Object *attacker, const Object *target, CommandSourceType source)
+{
+	const CanAttackResult r = TheActionManager->getCanAttackObject(attacker, target, source, ATTACK_NEW_TARGET);
+	return r == ATTACKRESULT_POSSIBLE || r == ATTACKRESULT_POSSIBLE_AFTER_MOVING;
 }
 
 /// a place (x forward, y to the left) around a middle, turned to a heading
@@ -500,15 +510,24 @@ void CC3HordeContain::placeMembers()
 		const Coord3D place = placeAt(*squad->getPosition(), slot.place, heading);
 		const Coord3D pos = *member->getPosition();
 		// on the move no one stays behind to fight: too far from the squad and from its place, it gives up what it does
-		if (squadMoves && !mai->isIdle())
+		const Bool busy = attackOn();	// (496, 45: busy, looking for no targets of its own)
+		if (squadMoves && ( busy ? !mai->isBusy() : !mai->isIdle() ))
 		{
 			const Real apart = std::max(0.0f, distance2D(pos, *squad->getPosition()) - member->getGeometryInfo().getBoundingCircleRadius() -
 				squad->getGeometryInfo().getBoundingCircleRadius());
 			if (std::min(apart, distance2D(pos, place)) > d->m_leashDistance)
-				RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+			{
+				if (busy)
+					RA3Orders::aiBusy(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+				else
+					RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+			}
 		}
 		if (mai->isAttacking())
 			continue;
+		// (63EC5F) in formation it is the squad that looks for targets
+		if (busy && !mai->isBusy() && ( squadMoves || mai->isIdle() ))
+			RA3Orders::aiBusy(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
 		// one ahead of its place waits for the squad
 		if (squadMoves && d->m_slowHordeMovement && ( place.x - pos.x ) * c + ( place.y - pos.y ) * s < 0.0f)
 		{
@@ -517,6 +536,129 @@ void CC3HordeContain::placeMembers()
 		}
 		driveMember(member, place, heading);
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::attackOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_ATTACK_OLD");
+	return hordeFormOn() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::onOrder( AICommandType command, const Object *target )
+{
+	// (10, 48; not one in a container: 61BD26)
+	if (!attackOn() || command == AICMD_FOLLOW_EXITPRODUCTION_PATH || command == AICMD_MOVE_AWAY_FROM_UNIT ||
+	    getObject()->getContainedBy() != nullptr)
+		return;
+	if (command != AICMD_ATTACK_OBJECT && command != AICMD_FORCE_ATTACK_OBJECT)
+		target = nullptr;
+	const Object *targetSquad = CC3HordeMemberUpdate::squadOf(target);
+	for (const Slot &slot : m_members)
+	{
+		Object *member = slot.away ? nullptr : TheGameLogic->findObjectByID(slot.id);
+		AIUpdateInterface *mai = member && !member->isEffectivelyDead() && !member->isDisabledByType(DISABLED_HELD) ? member->getAI() : nullptr;
+		if (mai == nullptr || mai->isBusy())
+			continue;
+		// (608E49) at it already, or at one of the same squad
+		const Object *mine = mai->isAttacking() ? mai->getCurrentVictim() : nullptr;
+		const Object *mineSquad = CC3HordeMemberUpdate::squadOf(mine);
+		if (target != nullptr && mine != nullptr && ( mine == target || mineSquad == target || ( mineSquad != nullptr && mineSquad == targetSquad ) ))
+			continue;
+		RA3Orders::aiBusy(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *CC3HordeContain::pickFor( const Object *attacker, CommandSourceType source ) const
+{
+	std::vector<Object *> left;
+	for (const Slot &slot : m_members)
+		if (Object *member = TheGameLogic->findObjectByID(slot.id))
+			if (!member->isEffectivelyDead())
+				left.push_back(member);
+	while (!left.empty())
+	{
+		const Int i = GameLogicRandomValue(0, (Int)left.size() - 1);
+		if (canAttack(attacker, left[i], source))
+			return left[i];
+		left[i] = left.back();
+		left.pop_back();
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *CC3HordeContain::getSpeaker() const
+{
+	// (its members outside are a map by object id, the first one speaks; the melee's longest reach is dead code: +360)
+	Object *first = nullptr;
+	for (const Slot &slot : m_members)
+		if (Object *member = TheGameLogic->findObjectByID(slot.id))
+			if (!member->isEffectivelyDead() && (first == nullptr || member->getID() < first->getID()))
+				first = member;
+	return first;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::aimsAt( const Object *victim ) const
+{
+	const Object *squad = getObject();
+	const Weapon *weapon = squad->getCurrentWeapon();
+	// (its approach, 201, over: not its isMoving, which stays on while it hits back at someone)
+	if (weapon == nullptr || !weapon->isWithinAttackRange(squad, victim))
+		return FALSE;
+	const Real aim = std::max(0.035f, weapon->getAimDelta());
+	const Coord3D *from = squad->getPosition(), *to = victim->getPosition();
+	return fabs(angleBetween(DETMATH_atan2f(to->y - from->y, to->x - from->x), squad->getOrientation())) <= aim;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::attackWith( Object *victim )
+{
+	const CommandSourceType source = getObject()->getAI()->getLastCommandSource();
+	const CC3HordeContain *enemySquad = CC3HordeContain::of(victim);
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		AIUpdateInterface *mai = member ? member->getAI() : nullptr;
+		if (mai == nullptr || member->isEffectivelyDead() || member->isDisabledByType(DISABLED_HELD))
+			continue;
+		Object *mine = mai->getCurrentVictim();
+		if (mine != nullptr && mine->isEffectivelyDead())
+			mine = nullptr;
+		Object *target = nullptr;
+		if (enemySquad == nullptr)
+			target = canAttack(member, victim, source) ? victim : nullptr;
+		else if (mine != nullptr && CC3HordeMemberUpdate::squadOf(mine) == victim && canAttack(member, mine, source))
+			target = mine;	// (599BA3, 59E3B8) the one it has, while it can
+		else
+			target = enemySquad->pickFor(member, source);
+		if (target == nullptr)
+		{
+			// (6158EA) free to find one of its own
+			if (mai->isBusy())
+				RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+			continue;
+		}
+		// ((1.3.11) with the source of the squad's order)
+		if (target != mine || !mai->isAttacking())
+			RA3Orders::aiAttackObject(mai, RA3Orders::ORIGIN_SQUAD, target, NO_MAX_SHOTS_LIMIT, source);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::setSlowest()
+{
+	Real slowest = FAST_AS_POSSIBLE;
+	for (const Slot &slot : m_members)
+		if (const Object *member = TheGameLogic->findObjectByID(slot.id))
+			if (const AIUpdateInterface *mai = member->getAI())
+				if (mai->hasCurLocomotor())
+					slowest = std::min(slowest, mai->getCurLocomotorSpeed());
+	if (slowest < FAST_AS_POSSIBLE)
+		getObject()->getAI()->setDesiredSpeed(slowest);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -532,6 +674,7 @@ Bool CC3HordeContain::formUp()
 	if (Object *victim = ai->getCurrentVictim())
 		if (!victim->isEffectivelyDead())
 		{
+			const Object *aimedAt = victim;
 			// (1.3.4) one of another squad's members: that squad is the target (the interface shows the squad under the
 			// mouse; the AI picks members, the squads being nobody's target by the AI). An order (the player's, a
 			// script's) is turned on the squad itself, so that it goes on until the squad is gone; a target the AI
@@ -544,6 +687,19 @@ Bool CC3HordeContain::formUp()
 					victim = victimSquad;
 				}
 			m_goalSent = FALSE;
+			if (attackOn())
+			{
+				// (6158EA) let go once it stands within its reach, turned to it; till then they come along
+				if (aimsAt(aimedAt))
+				{
+					attackWith(victim);
+					return TRUE;
+				}
+				if (ai->isMoving() && d->m_slowHordeMovement)
+					setSlowest();
+				placeMembers();
+				return TRUE;
+			}
 			const CC3HordeContain *enemySquad = CC3HordeContain::of(victim);
 			for (const Slot &slot : m_members)
 			{
@@ -572,16 +728,7 @@ Bool CC3HordeContain::formUp()
 	const Bool moving = ai->isMoving();
 	// (SlowHordeMovement) as fast as its slowest member (a move sets the speed it wants anew: kept while it moves)
 	if (moving && d->m_slowHordeMovement)
-	{
-		Real slowest = FAST_AS_POSSIBLE;
-		for (const Slot &slot : m_members)
-			if (const Object *member = TheGameLogic->findObjectByID(slot.id))
-				if (const AIUpdateInterface *mai = member->getAI())
-					if (mai->hasCurLocomotor())
-						slowest = std::min(slowest, mai->getCurLocomotorSpeed());
-		if (slowest < FAST_AS_POSSIBLE)
-			ai->setDesiredSpeed(slowest);
-	}
+		setSlowest();
 	if (hordeFormOn())
 	{
 		placeMembers();

@@ -813,6 +813,9 @@ CanAttackResult ActionManager::getCanAttackObject( const Object *obj, const Obje
 			const Object *target = objectToAttack;
 			if( const CC3HordeContain *enemy = CC3HordeContain::of( objectToAttack ) )
 				target = enemy->getNearestMember( obj );
+			// (645BDF, 615F9D, 5FA46E) one of its members speaks for it. GGC_CC3_HORDE_ATTACK_OLD=1: any of them, as before
+			if( CC3HordeContain::attackOn() )
+				return getCanAttackObject( horde->getSpeaker(), target, commandSource, attackType );
 			CanAttackResult best = ATTACKRESULT_NOT_POSSIBLE;
 			for( Int i = 0; target && i < horde->getMemberCount(); ++i )
 			{
