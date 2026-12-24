@@ -151,7 +151,9 @@ public:
 	/// the step on the path this frame (7DCFD0's goal and rest of the way, then 7D7BA0): Locomotor::locoUpdate_ra3Mover.
 	/// desiredSpeed: 7DCFD0's (the AI's, held down when blocked); blocked: 7DCFD0's (+400 > 0); turning: the object's
 	/// TURN_LEFT / TURN_RIGHT (6FAD50)
-	void step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning );
+	/// point: a place given instead of a path (7DCFD0's cases 2 and 4), extraDistance the whole way left then
+	void step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning,
+		const Coord3D *point = nullptr );
 	const Coord3D &getGoal() const { return m_goal; }
 
 	/// PhysicsBehavior::update: the pose its step made this frame (its x axis: cos, sin of its facing)

@@ -36,6 +36,14 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：红警 3 物理按原版重写 2b 第 2 步：所有移动走原版移动器，不再用推力（分支 work-c）
+
+- **原版**（E1）：0x7DCFD0 每帧按目标种类分派：沿路径、指定坐标（2、4 号，剩余距离取三维距离加 AI +392）、原地转向（0x7DB200）、没有目标（0x7D8120，除 WINGS 外速度清零；WINGS 盘旋 0x7D02D0），走的都是 0x7D7BA0 那一组函数，没有一处用力。没有路径时（0x777DC0 的另一支）朝目标直走，步长取速度和每秒 20 里大的，不超过剩余。CC3 1.9 的 0x66CBE6 是同样的分派。
+- **修改**：`RA3Mover::step` 可以给一个点代替路径；`RA3AIUpdateInterface::doLocomotor` 的四种情况都走移动器；转向时的最低速度取数据的 MinSpeed 除以每秒帧数（0x75CC10）。外形 OTHER 走 WINGS 的函数（0x7D7BA0 的缺省支）。`GGC_RA3_MOVE_PHYS_OLD=1`：和以前一样（临时，2c 一起删）。
+- **还不是原版的**：飞机降落前对正停机位的状态（RA3JetParkOrientState）是绝命时刻的，它每帧把飞机按在原位，所以起降过程中让它原地转。
+- **影响**：红警 3 只有 9 个带飞机的场景变了，没有新的不过项，还好了 2 条（air_divebomb 1 条，air_jet33_reload 1 条）；CC3 39 个场景 28 个变了，好了 7 条，另有 2 条差几个到二十几个单位，说不清对错，留红（DEFERRED PHYS-2B2-1）。
+- **验证**：开关设 1 和改动前红警 3 32 个场景全同；将军 5 个回放 0 差。
+
 ## 2026-12-24：红警 3 物理按原版重写 2b 第 1 步：飞行高度不再靠升力和重力（分支 work-c）
 
 - **原版**（E1）：0x78D510 按高度方式分派，每帧直接算出新的 z。SURFACE_RELATIVE_HEIGHT、ABSOLUTE_HEIGHT 走 0x744BA0，SMOOTH_RELATIVE_TO_HIGHEST_LAYER 走 0x6FB020；一帧走多少由 0x6FAF10 定：TakeOffAndLandingSpeed，有 EasingTakeOffAndLanding 时不超过剩余的 EasingPercentage；剩余不大于 SlowDownDelta（或没有速度）时，剩余除以 SlowDownTime 的帧数。成了空中目标、不在攻击时，剩余先乘 PreferredHeightDamping（0x7449C0 那支）。字段偏移 +308、+312、+316、+320、+336、+371、+392 和 XSD 的次序对得上。

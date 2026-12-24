@@ -1033,7 +1033,7 @@ inline void RA3MoverPath::buildCurve(const RA3CurveParams &prm, RA3MoverEnv &env
 enum
 {
 	RA3_APP_TWO_LEGS = 0, RA3_APP_FOUR_WHEELS = 1, RA3_APP_HOVER = 2, RA3_APP_HOVER_TANK = 3, RA3_APP_WINGS = 4,
-	RA3_APP_HORDE = 5, RA3_APP_HUGE_TWO_LEGS = 6, RA3_APP_TREADS = 7, RA3_APP_SHIP = 8
+	RA3_APP_HORDE = 5, RA3_APP_HUGE_TWO_LEGS = 6, RA3_APP_TREADS = 7, RA3_APP_SHIP = 8, RA3_APP_OTHER = 9
 };
 
 enum
@@ -1090,6 +1090,7 @@ struct RA3StepParams
 	float turnSizeScale = 1.0f;		///< 0x0070C700: COLLISION_GEOMETRY_SIZE_MULT (33) divides turnPerStep
 	bool ignoreLowSpeedAngleMultiplier = false;	///< EP1 +392 (0x007B36E0)
 	bool brakeBeforeReorienting = false;	///< +391 (0x00798760)
+	bool toPoint = false;			///< no path: straight to the goal (777DC0's branch without AI+336)
 };
 
 /// the object as the step sees it (its values at the step's start)
@@ -1136,6 +1137,7 @@ public:
 		case RA3_APP_HOVER_TANK:
 			hover(path, loco, p, obj, goal, remaining, a5, env);
 			break;
+		case RA3_APP_OTHER:	// (7D7BA0's default is the winged ones' 7C1C30)
 		case RA3_APP_WINGS:	// (rules 4, S-E3 = r26 D W-2: the native aircraft on the mover, RA3Mover::wingsOn)
 			wings(path, loco, p, obj, goal, remaining, a5, env);
 			break;
@@ -1334,6 +1336,25 @@ public:
 			loco.candidate.x = st.candidate.pos.x;
 			loco.candidate.y = st.candidate.pos.y;
 			loco.candidate.z = obj.pos.z;
+			loco.hasCandidate = true;
+			loco.moved = true;
+		}
+		else if (p.toPoint)
+		{
+			// (777DC0 without a path) straight at the goal: the speed, 20 a second at least, the way left at most
+			const float gx = goal.x - obj.pos.x, gy = goal.y - obj.pos.y;
+			const float way = (float)sqrt((double)(gx * gx + gy * gy));
+			float len = 20.0f / p.stepsPerSecond;
+			if (len < loco.speed)
+				len = loco.speed;
+			if (len > way)
+				len = way;
+			if (way > 0.001f)
+			{
+				loco.pos.x = obj.pos.x + gx / way * len;
+				loco.pos.y = obj.pos.y + gy / way * len;
+			}
+			loco.candidate = obj.pos;
 			loco.hasCandidate = true;
 			loco.moved = true;
 		}

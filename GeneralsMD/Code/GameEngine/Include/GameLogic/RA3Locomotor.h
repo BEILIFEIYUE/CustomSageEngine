@@ -209,7 +209,11 @@ public:
 
 	void ra3NewPath( Object *obj, Path *path );
 	Real ra3WingsTurnRadius( const Object *obj, Real speed ) const;
-	void locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desiredSpeed, Real extraDistance, Bool blocked );
+	void locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desiredSpeed, Real extraDistance, Bool blocked ,
+		const Coord3D *point = nullptr );	///< point: a place given instead of a path (7DCFD0's cases 2 and 4)
+	/// every move goes by the original's mover (7DCFD0 -> 7D7BA0). GGC_RA3_MOVE_PHYS_OLD=1: a place given, the hold and the turn by
+	/// Zero Hour's motive forces, as before (for comparing only: it goes with them)
+	static Bool ra3MoveAllOn();
 
 protected:
 	void computeDerivedKinematics();

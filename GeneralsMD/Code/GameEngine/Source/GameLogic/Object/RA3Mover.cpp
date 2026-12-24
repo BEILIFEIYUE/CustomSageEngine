@@ -242,6 +242,8 @@ Bool RA3Mover::handles( const Object *obj, const RA3Locomotor *loco )
 	const Bool off = GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF") && GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF")[0] == '1';
 	if (off || !obj || !loco || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ))
 		return FALSE;
+	if (RA3Locomotor::ra3MoveAllOn())	// (7DCFD0: everything moves by 7D7BA0)
+		return TRUE;
 	if (RA3Pathfinder::ra3Rules4Game() && loco->getLocomotorTemplate()->getRA3Appearance() == RA3_APP_WINGS && wingsOn( obj ))
 		return !( GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD")[0] == '1' );
 	if (hoverFlyOn( obj, loco ))
@@ -736,7 +738,8 @@ static Bool wingsAirNoEndBrake( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning )
+void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning,
+	const Coord3D *point )
 {
 	const UnsignedInt frame = TheGameLogic->getFrame();
 	static Bool told = FALSE;
@@ -789,8 +792,16 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	RA3MoverGameEnv env;
 	// 7DCFD0: the goal is the point the speed it wants ahead on the path (691A70), the rest of the way measured from there
 	// (68C720) plus the AI's extra (AI392)
-	const RA3PathSample goal = m_path.sampleAhead( desiredSpeed, env );
-	const Real remaining = RA3MoverStep::lenWalk( m_path, goal ) + extraDistance;
+	static RA3MoverPath s_noPath;
+	RA3MoverPath &path = point != nullptr ? s_noPath : m_path;
+	RA3PathSample goal = path.sampleAhead( desiredSpeed, env );
+	if (point != nullptr)
+	{
+		goal.pos.x = point->x;
+		goal.pos.y = point->y;
+		goal.pos.z = point->z;
+	}
+	const Real remaining = (point != nullptr ? 0.0f : RA3MoverStep::lenWalk( m_path, goal )) + extraDistance;
 	RA3StepObject o;
 	const Coord3D *pos = obj->getPosition();
 	const Coord3D *dir = obj->getUnitDirectionVector2D();
@@ -831,7 +842,7 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	if (logs(obj))
 		fprintf(stderr, "[moverh0] f%u %u held %d h0 %.9g facing %.9g renew %d pathframe %u\n", frame, (unsigned)obj->getID(),
 			(m_loco.flags & RA3_LOCO_START_ANGLE) ? 1 : 0, m_loco.startAngle, o.angle, (int)m_h0Renew, m_pathFrame);
-	RA3MoverStep::run( m_path, m_loco, p, o, goal.pos, remaining, desiredSpeed, env );
+	RA3MoverStep::run( path, m_loco, p, o, goal.pos, remaining, desiredSpeed, env );
 	if (queued > 0 && RA3Push::logs( obj ))
 		RA3Push::logConsume( obj, queued, queue->count(), m_loco.disturbance );
 	m_goal.x = goal.pos.x;

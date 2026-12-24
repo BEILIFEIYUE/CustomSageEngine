@@ -814,12 +814,28 @@ void RA3Locomotor::locoUpdate_moveTowardsAngle( Object *obj, Real goalAngle )
 	if (physics->getIsStunned())
 		return;
 
-	const Real minSpeed = getMinSpeed();
+	Real minSpeed = getMinSpeed();
+	if (ra3MoveAllOn())
+	{
+		// (7DB200) the data's MinSpeed over the frames a second (75CC10); while it attacks it turns where it is. So does one lining up
+		// with its pad: that state (RA3JetParkOrientState) is Zero Hour's and holds it there; the original has none like it
+		const AIUpdateInterface *turnAi = obj->getAI();
+		const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( obj );
+		minSpeed = m_template->m_ra3MinSpeed / (Real)LOGICFRAMES_PER_SECOND;
+		if ((turnAi != nullptr && turnAi->isAttacking()) || (jet != nullptr && jet->friend_isTakeoffOrLandingInProgress()))
+			minSpeed = 0.0f;
+	}
 	if (minSpeed > 0.0f)
 	{
 		Coord3D desiredPos = *obj->getPosition();
 		desiredPos.x += Cos( goalAngle ) * minSpeed * 2.0f;
 		desiredPos.y += Sin( goalAngle ) * minSpeed * 2.0f;
+		RA3AIUpdateInterface *ai = ra3MoveAllOn() ? RA3AIUpdateInterface::of( obj ) : nullptr;
+		if (ai != nullptr)
+		{
+			locoUpdate_ra3Mover( obj, ai->ra3MoverForHold(), minSpeed, 99999.0f, FALSE, &desiredPos );
+			return;
+		}
 		Bool blocked = FALSE;
 		locoUpdate_moveTowardsPosition( obj, desiredPos, 99999.0f, minSpeed, &blocked );
 		return;
@@ -1171,7 +1187,15 @@ Real RA3Locomotor::ra3BrakePerStep( const Object *obj ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desiredSpeed, Real extraDistance, Bool blocked )
+Bool RA3Locomotor::ra3MoveAllOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVE_PHYS_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desiredSpeed, Real extraDistance, Bool blocked,
+	const Coord3D *point )
 {
 	setFlag( MAINTAIN_POS_IS_VALID, FALSE );
 	ra3HoldLeave();
@@ -1260,7 +1284,8 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 			p.ignoreLowSpeedAngleMultiplier = m_template->m_ra3IgnoreLowSpeedAngleMultiplier != FALSE;
 			p.brakeBeforeReorienting = m_template->m_ra3BrakeBeforeReorienting != FALSE;
 		}
-		mover->step( obj, p, desiredSpeed, extraDistance, blocked, turning );
+		p.toPoint = point != nullptr;
+		mover->step( obj, p, desiredSpeed, extraDistance, blocked, turning, point );
 		goalPos = mover->getGoal();
 		if (physics != nullptr)
 		{
@@ -2749,6 +2774,19 @@ Bool RA3Locomotor::locoUpdate_maintainCurrentPosition( Object *obj )
 	}
 
 	Bool requiresConstantCalling = TRUE;
+	if (ra3MoveAllOn() && !(m_template->m_appearance == LOCO_WINGS && !isRA3Vertical()))
+	{
+		// (7D8120) all but the winged ones stand: the speed 0
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
+			ai->ra3MoverForHold()->ra3HoverStop();
+		physics->setTurning( TURN_NONE );
+		physics->scrubVelocity2D( 0.0f );
+		requiresConstantCalling = m_template->m_appearance == LOCO_HOVER || m_template->m_appearance == LOCO_WINGS ||
+			m_template->m_appearance == LOCO_OTHER;
+		if (handleBehaviorZ( obj, physics, m_maintainPos ))
+			requiresConstantCalling = TRUE;
+		return requiresConstantCalling;
+	}
 	switch (m_template->m_appearance)
 	{
 	case LOCO_THRUST:
@@ -3083,7 +3121,7 @@ void RA3Locomotor::maintainCurrentPositionWings( Object *obj, PhysicsBehavior *p
 		physics->applyMotiveForce( &nullAccel );
 		return;
 	}
-	if (RA3Mover::wingsOn( obj ))
+	if (ra3MoveAllOn() ? obj->isAboveTerrain() : RA3Mover::wingsOn( obj ))	// (7D02D0: above 0.0001, else it stands)
 	{
 		RA3AIUpdateInterface *wai = RA3AIUpdateInterface::of( obj );
 		RA3Mover *mover = wai != nullptr ? wai->ra3MoverForHold() : nullptr;
@@ -3141,6 +3179,12 @@ void RA3Locomotor::maintainCurrentPositionWings( Object *obj, PhysicsBehavior *p
 				ra3Phys->ra3WakeForMoverPose();
 			return;
 		}
+	}
+	if (ra3MoveAllOn())
+	{
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
+			ai->ra3MoverForHold()->ra3HoverStop();
+		return;
 	}
 	if (physics->isMotive() && obj->isAboveTerrain())
 	{

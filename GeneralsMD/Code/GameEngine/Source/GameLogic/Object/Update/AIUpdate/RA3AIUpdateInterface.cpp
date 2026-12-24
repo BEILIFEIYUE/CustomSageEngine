@@ -1585,8 +1585,17 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 						Real myMaxSpeed = m_ra3CurLocomotor->getMaxSpeedForCondition(getObject()->getBodyModule()->getDamageState());
 						if (speed == FAST_AS_POSSIBLE || speed > myMaxSpeed)
 							speed = myMaxSpeed;
-						m_ra3CurLocomotor->locoUpdate_moveTowardsPosition(getObject(),
-							m_locomotorGoalData, m_explicitGoalDistance, speed, &blocked);
+						if (RA3Locomotor::ra3MoveAllOn())
+						{
+							// (7DCFD0's cases 2 and 4) straight there by the same step, the whole way in space left
+							const Coord3D *at = getObject()->getPosition();
+							const Real gx = at->x - m_locomotorGoalData.x, gy = at->y - m_locomotorGoalData.y, gz = at->z - m_locomotorGoalData.z;
+							m_ra3CurLocomotor->locoUpdate_ra3Mover(getObject(), ra3MoverForHold(), speed,
+								sqrtf(gx * gx + gy * gy + gz * gz) + getPathExtraDistance(), FALSE, &m_locomotorGoalData);
+						}
+						else
+							m_ra3CurLocomotor->locoUpdate_moveTowardsPosition(getObject(),
+								m_locomotorGoalData, m_explicitGoalDistance, speed, &blocked);
 						m_doFinalPosition = FALSE;
 					}
 					break;
@@ -1595,7 +1604,7 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 					{
 						const Bool ra3WingsPath = !isDoingGroundMovement() && RA3Mover::wingsOn(getObject()) &&
 							!(GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD")[0] == '1');
-						if (getPath() && !isDoingGroundMovement() && RA3Mover::hoverFlyOn(getObject(), m_ra3CurLocomotor))
+						if (getPath() && (RA3Locomotor::ra3MoveAllOn() || (!isDoingGroundMovement() && RA3Mover::hoverFlyOn(getObject(), m_ra3CurLocomotor))))
 						{
 							doRA3MoverStep(blocked);
 							m_doFinalPosition = FALSE;
