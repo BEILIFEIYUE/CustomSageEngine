@@ -36,6 +36,15 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：CC3 Nod 隐形力场
+
+- **现象**：行动中心的"隐形力场"放出去没有效果，`GrantUpgradeAreaOfEffectSpecialPower` 和车辆身上的 `StealthUpgrade` 导入器都没读。
+- **证据**（CC3 1.9 / 红警 3 1.12）：对地点放 0x630A9B / 0x7C7E80：半径内（圆心到圆心的平面距离）活着、过滤器通过的物体，逐个给还没有的升级 0x61927C / 0x7848C0；对物体放 0x640F30 / 0x7C7E50。StealthUpgrade 0x603158 / 0x603165：设清状态 18 CAN_STEALTH；红警 3 没有这个模块。
+- **修改**：`RA3GrantUpgradeAreaSpecialPower`（先按红警 3 写，CC3 继承）、`CC3StealthUpgrade`。内存池 1012。
+- **开关**：GGC_CC3_CLOAKFIELD_OLD、GGC_RA3_GRANTAREA_OLD，设 1 和以前一样。
+- **没做**：隐形本身还是将军的 StealthUpdate 顶着，没换成 CC3 的 InvisibilityUpdate（0x4C7042、0x630D08、0x64106F）。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_cloakfield 8/8；CC3 其余 34 个、红警 3 典型 12 个全部相同；开关设 1 时全部相同。
+
 ## 2026-12-24：CC3 基地车、工程车、前哨车能展开，建造场和战斗基地能打包
 
 - **现象**：CC3 的基地车按"展开"没有反应，GDI 工程车和三方的前哨车也一样；建造场不能打包。`ReplaceSelfUpgrade` 和 `GiveOrRestoreUpgradeSpecialPower` 两种模块导入器都没读。

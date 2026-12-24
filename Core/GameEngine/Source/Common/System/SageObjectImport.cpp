@@ -549,6 +549,13 @@ static bool replaceModulesOn()
 	return sage2Game() && !(old != nullptr && old[0] == '1');
 }
 
+/// (cloakModule) Command & Conquer 3's and Red Alert 3's; GGC_CC3_CLOAKFIELD_OLD=1, GGC_RA3_GRANTAREA_OLD=1: not read, as before
+static bool cloakModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_CLOAKFIELD_OLD") : GGC_LOGIC_ENV("GGC_RA3_GRANTAREA_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
 class Importer
 {
 public:
@@ -765,6 +772,7 @@ private:
 	bool combineModule(std::string &behaviors, const TokenObject &m);
 	bool upgradeModule(std::string &behaviors, const TokenObject &m);
 	bool replaceModule(std::string &behaviors, const TokenObject &m);
+	bool cloakModule(std::string &behaviors, const TokenObject &m);
 	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
 	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
@@ -4719,6 +4727,46 @@ bool Importer::combineModule(std::string &behaviors, const TokenObject &m)
 	return true;
 }
 
+/// GrantUpgradeAreaOfEffectSpecialPower (RA3GrantUpgradeAreaSpecialPower; CC3Modules: its CC3 class) and Command & Conquer
+/// 3's StealthUpgrade (CC3StealthUpgrade)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cloakModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool grant = m.isType("GrantUpgradeAreaOfEffectSpecialPower");
+	if ((!grant && !(m.isType("StealthUpgrade") && structuredGame(currentGame()))) || !cloakModulesOn())
+		return false;
+	const char *name = grant ? "RA3GrantUpgradeAreaSpecialPower" : "CC3StealthUpgrade";
+	int n = 1;
+	while (behaviors.find(std::string("ModuleTag_") + name + std::to_string(n) + "\n") != std::string::npos)
+		++n;
+	std::string s = std::string("  Behavior = ") + name + " ModuleTag_" + name + std::to_string(n) + "\n";
+	if (!grant)
+		s += upgradeMux(m);
+	else
+	{
+		const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+		std::string names;
+		for (const uint32_t off : m.valueList("UpgradeTemplate"))
+			if (const uint32_t given = refIdAt(m, off, "UpgradeTemplate"))
+				names += " " + upgrade(given);
+		if (!spId || names.empty())
+			return true;
+		s += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+		if (m.getBool("UpdateModuleStartsAttack"))
+			s += "    UpdateModuleStartsAttack = Yes\n";
+		if (m.getBool("AvailableAtStart", true))
+			s += "    StartsReady = Yes\n";
+		s += "    Radius = " + num(m.getFloat("Radius")) + "\n";
+		const TokenObject f = m.object("AcceptObjectFilter");
+		s += "    AcceptObjectFilter = " + (f.valid() ? objectFilter(f) : std::string("ALL")) + "\n";
+		s += "    UpgradeTemplate =" + names + "\n";
+	}
+	behaviors += s + "  End\n";
+	return true;
+}
+
 /// ReplaceSelfUpgrade, GiveOrRestoreUpgradeSpecialPower (RA3ReplaceSelfUpgrade.h; CC3Modules: Command & Conquer 3's own)
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -4900,7 +4948,7 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
 	if (cc3TeleportModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
-	    replaceModule(behaviors, m))
+	    replaceModule(behaviors, m) || cloakModule(behaviors, m))
 		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
 		if (m.isType(k))
@@ -11864,7 +11912,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) :
 		         cc3TeleportModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
-		         replaceModule(behaviors, m)))
+		         replaceModule(behaviors, m) || cloakModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)
 		}
