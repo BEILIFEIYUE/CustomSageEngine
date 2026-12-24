@@ -74,7 +74,7 @@ public:
 	/// line (s_ra3PathLineMade) with FLEE_STRAIGHT_AHEAD, its way out ends where the line from there through its point leaves
 	/// the playable area (ra3ClipRayToPlayable(a = from, b = aim)), and it is taken away there (STAND-IN: how the original's goes
 	/// then, E0); else (a squad's planes, one made as before) as before
-	void strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index, const Coord3D *from = nullptr);
+	virtual void strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index, const Coord3D *from = nullptr);
 	/// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.4; W3DTerrainLogic +0x44 85BC70, 5C61A0, E1 + E2) where
 	/// the ray from b away from a leaves the playable area (the union of the map's boundaries x 10; ours TerrainLogic::getExtent,
 	/// the boundary in use: the same for a map of one boundary, STAND-IN for more): b strictly inside it, else FALSE; single

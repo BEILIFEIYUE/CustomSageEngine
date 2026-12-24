@@ -6222,7 +6222,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 						static const char *const kRA3OCLCreateLocNames[] = {
 							"CREATE_AT_EDGE_NEAR_SOURCE", "CREATE_AT_EDGE_NEAR_TARGET", "CREATE_AT_LOCATION",
 							"USE_OWNER_OBJECT", "CREATE_ABOVE_LOCATION", "CREATE_AT_EDGE_FARTHEST_FROM_TARGET",
-							"RA3_CREATE_AT_EDGE_ALONG_PATH_LINE", nullptr
+							"RA3_CREATE_AT_EDGE_ALONG_PATH_LINE", "CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION", nullptr
 						};
 						for (const auto &uo : src.upgradeOCLs)
 						{

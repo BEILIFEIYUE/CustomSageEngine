@@ -6352,6 +6352,20 @@ Bool RA3AIUpdateInterface::ra3MayPickDynamic() const
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3AIUpdateInterface::moveToAndDelete( const Coord3D &to, CommandSourceType cmdSource )
+{
+	if (!getObject()->isMobile())
+		return;
+	getStateMachine()->clear();
+	getStateMachine()->setGoalPosition( &to );
+	m_blockedFrames = 0;
+	m_isBlocked = FALSE;
+	m_isBlockedAndStuck = FALSE;
+	setLastCommandSource( cmdSource );
+	getStateMachine()->setState( AI_MOVE_AND_DELETE );
+}
+
+//-------------------------------------------------------------------------------------------------
 Real RA3AIUpdateInterface::getRA3SympathyRange() const
 {
 	return getRA3AIUpdateModuleData()->m_ra3SympathyRange;

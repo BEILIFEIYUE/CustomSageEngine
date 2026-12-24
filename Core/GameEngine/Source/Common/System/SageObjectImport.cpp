@@ -564,6 +564,30 @@ static bool cloakModulesOn()
 	return sage2Game() && !(old != nullptr && old[0] == '1');
 }
 
+/// Command & Conquer 3's powers whose things come from the edge of the map, or are made at their own building (OCLSpecialPower:
+/// 64A948), and its lists' SPAWN_AROUND and evacuate and exit (6461F6). GGC_CC3_OCLEDGE_OLD=1: not read, as before
+/// Command & Conquer 3's transport helicopters by their own AI (CC3TransportHelicopterAIUpdate). GGC_CC3_TRANSPORTAI_OLD=1: Red
+/// Alert 3's aircraft's, whose machine for them has no landing
+static bool cc3TransportAIOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_TRANSPORTAI_OLD");
+	return currentGame() == Game::TiberiumWars && cc3Sage2() && !(old != nullptr && old[0] == '1');
+}
+static bool cc3EdgePowersOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_OCLEDGE_OLD");
+	return cc3Sage2() && !(old != nullptr && old[0] == '1');
+}
+static bool cc3EdgePlace(const char *where)
+{
+	static const char *const PLACES[] = {"CREATE_AT_EDGE_NEAR_SOURCE", "CREATE_AT_EDGE_NEAR_TARGET",
+	    "CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION", "USE_OWNER_OBJECT"};
+	for (const char *p : PLACES)
+		if (strcmp(where, p) == 0)
+			return cc3EdgePowersOn();
+	return false;
+}
+
 class Importer
 {
 public:
@@ -871,6 +895,7 @@ private:
 	std::string ra3CompareListSpec(const TokenObject &chooser, bool isTurret);
 	void ra3EmitChooserLines(std::string &s, const TokenObject &aiMod, float turretScan, float turretReacquire, float turretStartup);
 	void ra3EmitFirstAIModuleBlock(std::string &s, const TokenObject &t, const TokenObject &aiModule, const std::string &turret, float turretScan, float turretReacquire, float turretStartup, bool curvedOne, const std::vector<TokenObject> &weaponSetUpdates);
+	void cc3TransportHelicopterAI(std::string &s, const TokenObject &ai, const std::string &turret, float turretScan, float turretReacquire, float turretStartup, const std::vector<TokenObject> &weaponSetUpdates);
 public:
 	void ra3EmitTurretExtraChooserLines(std::string &turret, const TokenObject &ts);
 private:
@@ -5730,6 +5755,17 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 				cn.hasMaxForceYaw = true;
 				cn.ra3MaxForceYawDeg = n.getFloat("MaxForceYaw") * 180.0f / kPi;
 			}
+			if (cc3EdgePowersOn())
+			{
+				cn.cc3SpawnAround = disp("SPAWN_AROUND");
+				cn.cc3MoveTargetUsesDisposition = option("MOVE_TARGET_USES_DISPOSITION_OFFSET");
+				cn.cc3EvacuateAndExit = option("ISSUE_MOVE_AFTER_CREATION") && option("MOVE_USES_EVACUATE_AND_EXIT");
+				if (cn.cc3SpawnAround)
+				{
+					cn.hasDispositionAngle = true;
+					cn.ra3DispositionAngleDeg = n.getFloat("DispositionAngle") * 180.0f / kPi;
+				}
+			}
 			if (!disp("LIKE_EXISTING") && !disp("SPAWN_AROUND"))
 			{
 				cn.ra3AngleMode = disp("ABSOLUTE_ANGLE") ? 1 : disp("RELATIVE_ANGLE") ? 2 : 3;
@@ -7777,6 +7813,9 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	const TokenObject pf = m.object("PassengerFilter");
 	if (pf.valid())
 		s += "    PassengerFilter = " + objectFilter(pf) + "\n";
+	// (Command & Conquer 3's: its filter alone says who; Generals' transports take infantry only when nothing is said)
+	if (pf.valid() && cc3TransportAIOn() && !strcmp(engineModule, "CC3HordeTransportContain"))
+		s += "    AllowInsideKindOf = INFANTRY VEHICLE\n";
 	s += std::string("    AllowAlliesInside = ") + (m.getBool("AllowAlliesInside", true) ? "Yes" : "No") + "\n";
 	s += std::string("    AllowEnemiesInside = ") + (m.getBool("AllowEnemiesInside", true) ? "Yes" : "No") + "\n";
 	s += std::string("    AllowNeutralInside = ") + (m.getBool("AllowNeutralInside", true) ? "Yes" : "No") + "\n";
@@ -7874,7 +7913,12 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 			s += "    HealthRegen%PerSec = " + num(m.getFloat("HealthRegenPercentPerSec")) + "\n";
 		if (m.getU32("ExitDelay"))
 			s += "    ExitDelay = " + std::to_string(m.getU32("ExitDelay")) + "\n";
-		if (m.object("InitialPayload").valid() || !m.list("InitialPayload").empty())
+		// (Command & Conquer 3 1.9: 617DD2) what it is made with: the support powers' V-35s (none has more than one kind)
+		const std::vector<TokenObject> payload = m.list("InitialPayload");
+		const Asset *rider = payload.size() == 1 && cc3EdgePowersOn() && opt.find ? opt.find("GameObject", payload[0].getId("Name")) : nullptr;
+		if (rider && payload[0].getInt("Count") > 0)
+			s += "    InitialPayload = " + createdObject(*rider) + " " + std::to_string(payload[0].getInt("Count")) + "\n";
+		else if (m.object("InitialPayload").valid() || !payload.empty())
 			res.skipped.push_back("Behaviors/" + std::string(engineModule) + " (InitialPayload)");
 		// (R5.8 (3): the weapon by who is inside, TypeOneForWeaponState...)
 	}
@@ -14335,7 +14379,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			         strcmp(where, "CREATE_AT_EDGE_NEAR_SECONDARY_TARGET") != 0 &&
 			         strcmp(where, "CREATE_AT_OFFSET_FROM_TARGET") != 0 &&
 			         strcmp(where, "CREATE_AT_OFFSET_FROM_TARGET_AND_MOVE_TO_TARGET") != 0 &&
-			         strcmp(where, "CREATE_AT_OFFSET_FROM_TARGET_ALONG_SECONDARY_OBJECT_VECTOR_AND_MOVE_TO_TARGET") != 0)
+			         strcmp(where, "CREATE_AT_OFFSET_FROM_TARGET_ALONG_SECONDARY_OBJECT_VECTOR_AND_MOVE_TO_TARGET") != 0 &&
+			         !cc3EdgePlace(where))
 				res.skipped.push_back(std::string("Behaviors/OCLSpecialPower (") + where + ": not yet)");
 			else
 			{
@@ -14349,7 +14394,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += ra3OclOffsetLines(m, loc);	// OpenCNC (rules 4, E270 12-16, PP_SECONDARY: R52B-3; a helper, not inlined)
 				// (R6.7 (5)) the Surveillance Sweep from the map's edge; the Final Squadron's planes find their own way in
 				behaviors += std::string("    CreateLocation = ") + (strcmp(where, "CREATE_AT_EDGE_ALONG_PATH_LINE") == 0 ?
-				             "RA3_CREATE_AT_EDGE_ALONG_PATH_LINE" : "CREATE_AT_LOCATION") + "\n";
+				             "RA3_CREATE_AT_EDGE_ALONG_PATH_LINE" : cc3EdgePlace(where) ? where : "CREATE_AT_LOCATION") + "\n";
+				if (cc3EdgePowersOn() && m.getBool("UpdateModuleStartsAttack"))
+					behaviors += "    UpdateModuleStartsAttack = Yes\n";
 				if (m.getBool("AvailableAtStart", true))
 					behaviors += "    StartsReady = Yes\n";
 				if (const Asset *d = ref(m, "DestinationOCL", "ObjectCreationList"))
@@ -15331,6 +15378,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		s += "    CC3StartsGathering = Yes\n";
 		s += "  End\n";
 	}
+	else if (jet.valid() && transportHelicopterAI(jet) && cc3TransportAIOn())
+		cc3TransportHelicopterAI(s, jet, turret, turretScan, turretReacquire, turretStartup, weaponSetUpdates);
 	else if (jet.valid())
 	{
 		const bool isRA3Jet = sage2Game();
@@ -21476,11 +21525,31 @@ bool Importer::ra3EmitWeaponStatusSplitModule(std::string &behaviors, const Toke
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
+void Importer::cc3TransportHelicopterAI(std::string &s, const TokenObject &ai, const std::string &turret, float turretScan,
+	float turretReacquire, float turretStartup, const std::vector<TokenObject> &weaponSetUpdates)
+{
+	s += "  Behavior = CC3TransportHelicopterAIUpdate ModuleTag_RA3AI\n";
+	s += turret;
+	s += std::string("    FlyOffMapOnUnload = ") + (ai.getBool("FlyOffMapOnUnload") ? "Yes" : "No") + "\n";
+	s += "    FlyOffMap = " + std::to_string(ai.getInt("FlyOffMap", 1)) + "\n";
+	s += "    DelayAfterLoadingOrUnloading = " + num(ai.getFloat("DelayAFterLoadingOrUnloading")) + "\n";
+	ra3RotateAimLine(s, ai);
+	rauWeaponSetActiveLine(s, weaponSetUpdates);
+	if (ra3LocoXsdImportOn())
+		ra3DefaultLocomotorSetLine(s, ai);
+	ra3EmitChooserLines(s, ai, turretScan, turretReacquire, turretStartup);
+	s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n  End\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
 bool Importer::ra3EmitBehaviorP2Module(std::string &behaviors, const TokenObject &m)
 {
 	if (!sage2Game())
 		return false;
-	if (!opt.ra3Rules4 && currentGame() != Game::Uprising)
+	// (Command & Conquer 3's bombers of the support powers are imported before the rules are set: OCL_*'s planes leave with it)
+	if (!opt.ra3Rules4 && currentGame() != Game::Uprising && !(m.isType("RunOffMapBehavior") && cc3EdgePowersOn()))
 		return false;
 	if (GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1')
 		return false;

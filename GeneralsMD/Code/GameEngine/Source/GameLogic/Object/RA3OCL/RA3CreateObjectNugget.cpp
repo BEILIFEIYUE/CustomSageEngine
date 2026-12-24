@@ -279,6 +279,19 @@ Object *RA3CreateObjectNugget::create(const Object *primaryObj, const Coord3D *p
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3CreateObjectNugget::aroundOffset(Int number, Coord3D &offset, Real &angle) const
+{
+	offset.zero();
+	angle = 0.0f;
+	if (m_dispositionAngle == 0.0f || m_ra3DispositionIntensity == 0.0f)
+		return FALSE;
+	angle = number * m_dispositionAngle;
+	offset.x = m_ra3DispositionIntensity * DETMATH_cosf(angle);
+	offset.y = m_ra3DispositionIntensity * DETMATH_sinf(angle);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3CreateObjectNugget::sendCreated(Object *obj, const Coord3D &from, const Coord3D &to) const
 {
 	if (m_strafeMove)
@@ -312,8 +325,10 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 		? TheRA3SpecialPowerStore->findSpecialPowerTemplate(m_fireSpecialPower)
 		: nullptr;
 
+	Int number = -1;
 	for (Object *obj : made)
 	{
+		++number;
 		if (obj == nullptr || obj->isDestroyed())
 			continue;
 		if (copy)
@@ -324,7 +339,14 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 			continue;
 
 		Coord3D goal = target;
-		if (m_moveTargetUsesOffset)
+		if (m_moveTargetUsesDisposition && m_spawnAround)
+		{
+			Coord3D offset;
+			Real angle;
+			if (aroundOffset(number, offset, angle))
+				goal.add( offset );
+		}
+		else if (m_moveTargetUsesOffset)
 		{
 			goal.x += m_offset.x;
 			goal.y += m_offset.y;
@@ -373,7 +395,10 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 				goal = *obj->getPosition();
 				goal.z = TheTerrainLogic->getGroundHeight(goal.x, goal.y);
 			}
-			ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
+			if (m_evacuateAndExit)
+				ai->aiMoveToAndEvacuateAndExit(&goal, CMD_FROM_AI);
+			else
+				ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
 		}
 		if (m_orientToMoveDest)
 			obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
@@ -840,6 +865,14 @@ Object *RA3CreateObjectNugget::reallyCreate(
 			ThePartitionManager->findPositionAround(pos, &fpOptions, &resultPos);
 			configureCreatedObject(created, &resultPos, mtx, orientation, sourceObj, lifetimeFrames);
 		}
+		else if (m_spawnAround)
+		{
+			Coord3D spot;
+			Real angle;
+			aroundOffset(nn, spot, angle);
+			spot.add( *pos );
+			configureCreatedObject(created, &spot, nullptr, angle, sourceObj, lifetimeFrames);
+		}
 		else
 		{
 			configureCreatedObject(created, pos, mtx, orientation, sourceObj, lifetimeFrames);
@@ -1068,6 +1101,9 @@ void RA3CreateObjectNugget::bindFromSageBinary(const Sage::BinaryOCLCreateObject
 		m_moveTargetUsesOffset = TRUE;
 	if (cn.ra3MoveEvacuate)
 		m_moveEvacuate = TRUE;
+	m_spawnAround = cn.cc3SpawnAround ? TRUE : FALSE;
+	m_moveTargetUsesDisposition = cn.cc3MoveTargetUsesDisposition ? TRUE : FALSE;
+	m_evacuateAndExit = cn.cc3EvacuateAndExit ? TRUE : FALSE;
 	if (!cn.ra3FireSpecialPower.empty())
 		m_fireSpecialPower.set(cn.ra3FireSpecialPower.c_str());
 	if (cn.ra3ReflectToSource)

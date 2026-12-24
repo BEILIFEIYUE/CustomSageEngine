@@ -76,6 +76,8 @@ public:
 private:
 	Bool upgradesAllow(const Object *sourceObj) const;
 	void sendCreated(Object *obj, const Coord3D &from, const Coord3D &to) const;
+	/// (610779) how far from the place the one of that number is, and which way; FALSE: no angle or no distance
+	Bool aroundOffset(Int number, Coord3D &offset, Real &angle) const;
 	void giveOrders(const std::vector<Object *> &made, const Object *primaryObj, const Coord3D &from, const Coord3D &target) const;
 	void configureCreatedObject(Object *obj, const Coord3D *pos, const Matrix3D *mtx, Real orientation, const Object *sourceObj, UnsignedInt lifetimeFrames) const;
 	Object *reallyCreate(const Coord3D *pos, const Matrix3D *mtx, Real orientation, const Object *sourceObj, UnsignedInt lifetimeFrames, std::vector<Object *> *madeOut = nullptr) const;
@@ -112,6 +114,12 @@ private:
 	Int m_objectCount = 0;
 
 	Bool m_strafeMove = FALSE;
+	/// (Command & Conquer 3 1.9: 610779, 627ECA, 6461F6) SPAWN_AROUND: each DispositionIntensity from the place, DispositionAngle
+	/// on from the one before, facing out; MOVE_TARGET_USES_DISPOSITION_OFFSET: sent as far beside the target too;
+	/// MOVE_USES_EVACUATE_AND_EXIT: puts down what it carries there and goes
+	Bool m_spawnAround = FALSE;
+	Bool m_moveTargetUsesDisposition = FALSE;
+	Bool m_evacuateAndExit = FALSE;
 	Real m_fallSpeed = 0.0f;
 	Bool m_useWaterSurface = FALSE;
 	Bool m_issueMove = FALSE;

@@ -110,6 +110,9 @@ public:
 		return obj != nullptr ? fromAI( obj->getAI() ) : nullptr;
 	}
 
+	/// (AI command 52; Command & Conquer 3 1.9: 61D4E6) it moves there, off the map too, and is taken away
+	void moveToAndDelete( const Coord3D &to, CommandSourceType cmdSource );
+
 	virtual RA3JetAIUpdate *getRA3JetAIUpdate() { return nullptr; }
 	virtual const RA3JetAIUpdate *getRA3JetAIUpdate() const { return nullptr; }
 

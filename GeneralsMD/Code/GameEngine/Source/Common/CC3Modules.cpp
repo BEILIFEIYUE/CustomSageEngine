@@ -64,6 +64,8 @@ const ClassPair s_core[] =
 	{ "CC3MoveAndEvacuateSpecialPower", "CC3MoveToPositionAndEvacuateSpecialPower" },
 	{ "CC3CreateAndEnterSpecialPower", "CC3CreateAndEnterObjectSpecialPower" },
 	{ "RA3TeleportToCasterSpecialPower", "CC3TeleportToCasterSpecialPower" },
+	{ "RA3OCLSpecialPower", "CC3OCLSpecialPower" },
+	{ "RA3StrafeAreaUpdate", "CC3StrafeAreaUpdate" },
 	{ "RA3CloneStoredObjectsSpecialPower", "CC3CloneStoredObjectsSpecialPower" },
 	{ "RA3GrantUpgradeAreaSpecialPower", "CC3GrantUpgradeAreaSpecialPower" },
 	{ "RA3ReplaceSelfUpgrade", "CC3ReplaceSelfUpgrade" },

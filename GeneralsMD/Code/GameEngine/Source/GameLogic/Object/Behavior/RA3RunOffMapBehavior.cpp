@@ -22,6 +22,8 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"	// (rules 4, E47: initialStance)
 #include "GameLogic/RA3Pathfinder.h"
@@ -72,6 +74,15 @@ void RA3RunOffMapBehavior::triggerRunOffMap()
 	m_triggered = TRUE;
 	m_orderIssued = FALSE;
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+void RA3RunOffMapBehavior::runOffMapTo( const Coord3D &to )
+{
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( getObject() );
+	if (ai == nullptr)
+		return;
+	ai->moveToAndDelete( to, CMD_FROM_AI );
+	RA3WeaponStatuses::set( getObject(), "FLEE_OFF_MAP", TRUE );
 }
 
 UpdateSleepTime RA3RunOffMapBehavior::update()

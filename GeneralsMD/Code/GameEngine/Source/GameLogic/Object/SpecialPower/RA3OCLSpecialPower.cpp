@@ -66,6 +66,7 @@ const char *const TheRA3OCLCreateLocTypeNames[] =
 	"CREATE_ABOVE_LOCATION",
 	"CREATE_AT_EDGE_FARTHEST_FROM_TARGET",
 	"RA3_CREATE_AT_EDGE_ALONG_PATH_LINE",
+	"CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheRA3OCLCreateLocTypeNames) == RA3_OCL_CREATE_LOC_COUNT + 1, "Incorrect array size");
@@ -243,11 +244,16 @@ void RA3OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 	{
 		case RA3_OCL_CREATE_AT_EDGE_NEAR_SOURCE:
 			creationCoord = TheTerrainLogic->findClosestEdgePoint( getObject()->getPosition() );
+			snapEdgePlace( &creationCoord );
 			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
 		case RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET:
+		case RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE:
+			// (7C8BB0: 1 and 2) only the second tells what it makes where the target is
 			creationCoord = TheTerrainLogic->findClosestEdgePoint(&targetCoord);
-			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+			snapEdgePlace( &creationCoord );
+			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord,
+				modData->m_createLoc == RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET ? nullptr : &targetCoord, angle );
 			break;
 		case RA3_OCL_CREATE_AT_EDGE_FARTHEST_FROM_TARGET:
 			creationCoord = TheTerrainLogic->findFarthestEdgePoint(&targetCoord);

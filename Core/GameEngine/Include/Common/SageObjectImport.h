@@ -313,6 +313,9 @@ struct BinaryOCLCreateObjectNugget
 	bool ra3OrientToMoveDest = false;
 	bool ra3MoveTargetUsesOffset = false;
 	bool ra3MoveEvacuate = false;
+	bool cc3SpawnAround = false;	///< (Command & Conquer 3's lists: RA3CreateObjectNugget.h)
+	bool cc3MoveTargetUsesDisposition = false;
+	bool cc3EvacuateAndExit = false;
 	std::string ra3FireSpecialPower;
 	bool ra3ReflectToSource = false;
 	bool hasStartBusy = false;

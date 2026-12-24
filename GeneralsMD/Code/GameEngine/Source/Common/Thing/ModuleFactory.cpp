@@ -339,6 +339,9 @@
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPowerModule.h"
 #include "GameLogic/Module/CC3StoreObjectsSpecialPower.h"
+#include "GameLogic/Module/CC3OCLSpecialPower.h"
+#include "GameLogic/Module/CC3StrafeAreaUpdate.h"
+#include "GameLogic/Module/CC3TransportHelicopterAIUpdate.h"
 #include "GameLogic/Module/CC3CloneStoredObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportToCasterSpecialPower.h"
 #include "GameLogic/Module/CC3TeleportToCasterSpecialPower.h"
@@ -971,6 +974,9 @@ void ModuleFactory::init()
 	addModule( CC3TemporaryOwnerSpecialPower );
 	addModule( CC3TemporaryOwnerSpecialPowerModule );
 	addModule( CC3StoreObjectsSpecialPower );
+	addModule( CC3OCLSpecialPower );
+	addModule( CC3StrafeAreaUpdate );
+	addModule( CC3TransportHelicopterAIUpdate );
 	addModule( RA3CloneStoredObjectsSpecialPower );
 	addModule( CC3CloneStoredObjectsSpecialPower );
 	addModule( RA3TeleportToCasterSpecialPower );
