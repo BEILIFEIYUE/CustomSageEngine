@@ -84,6 +84,16 @@ public:
 	static Real floorHeight(Object *obj, Real x, Real y, Real oldZ);
 	Bool ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher = nullptr, const WeaponTemplate *landWeapon = nullptr);
 	Coord3D ra3LaunchWithVelocity(const Coord3D &v, Object *launcher, const WeaponTemplate *landWeapon, Bool randomYaw);
+	/// whether what is thrown goes along the original's flight (771420) instead of Zero Hour's forces. GGC_RA3_THROW_PHYS_OLD=1:
+	/// as before (for comparing only: it goes with those forces)
+	static Bool ra3ThrowOn();
+	/// (777400) a throw by a velocity, distance a frame, of an object whose physics carries it: 771420. FALSE: it has no such
+	/// physics, or a projectile module moves it
+	static Bool ra3Throw(Object *obj, const Coord3D &v);
+	/// the current locomotor's speed, distance a frame, 0 or more (AI +540 -> +56, as 7BF320 and 7B6A00 read it)
+	static Real ra3CarrierSpeed(const Object *obj);
+	/// (7E30A0) where the object's front points, a unit vector
+	static Coord3D ra3Facing(const Object *obj);
 	void ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames = 0, Bool straightOnly = FALSE);
 	Bool ra3FlungTo(Coord3D &out) const;
 	Bool ra3CanLocomotorDescend() const;

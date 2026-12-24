@@ -765,6 +765,51 @@ Coord3D RA3PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *laun
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3PhysicsBehavior::ra3ThrowOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_THROW_PHYS_OLD");
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3PhysicsBehavior::ra3Throw(Object *obj, const Coord3D &v)
+{
+	RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(obj);
+	if (phys == nullptr || !ra3Ballistic(obj))
+		return FALSE;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if ((*m)->getProjectileUpdateInterface() != nullptr)
+			return FALSE;
+	phys->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3PhysicsBehavior::ra3CarrierSpeed(const Object *obj)
+{
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+	if (ra3Ai == nullptr || ra3Ai->getRA3CurLocomotor() == nullptr)
+		return 0.0f;
+	const RA3Mover *mover = ra3Ai->getRA3Mover();
+	const Real speed = mover != nullptr ? mover->getLoco().speed : (obj->getPhysics() != nullptr ? obj->getPhysics()->getForwardSpeed2D() : 0.0f);
+	return speed > 0.0f ? speed : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+Coord3D RA3PhysicsBehavior::ra3Facing(const Object *obj)
+{
+	const Vector3 x = obj->getTransformMatrix()->Get_X_Vector();
+	const Real l2 = x.X * x.X + x.Y * x.Y + x.Z * x.Z;
+	const Real inv = l2 == 0.0f ? 0.0f : 1.0f / sqrtf(l2);
+	Coord3D out;
+	out.x = x.X * inv;
+	out.y = x.Y * inv;
+	out.z = x.Z * inv;
+	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3PhysicsBehavior::ra3FlightUpdate()
 {
 	RA3Flight &f = *m_flight;

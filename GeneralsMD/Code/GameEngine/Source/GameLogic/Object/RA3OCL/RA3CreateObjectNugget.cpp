@@ -472,11 +472,30 @@ void RA3CreateObjectNugget::configureCreatedObject(
 
 	const Bool ra3Force = ra3OclForceOn();
 	const Real ra3Intensity = ra3Force ? m_ra3DispositionIntensity : m_dispositionIntensity;
+	// (7BF320 -> 777400 -> 771420) the parts of its velocity, distance a frame, added up and given to it once, at the end. What
+	// has no physics (the pieces drawn as rigid bodies: DynamicsDraw) or is moved by a projectile module is as before
+	Bool ra3Throws = ra3Force && RA3PhysicsBehavior::ra3ThrowOn() && RA3PhysicsBehavior::of(obj) != nullptr;
+	for (BehaviorModule **m = obj->getBehaviorModules(); ra3Throws && *m; ++m)
+		if ((*m)->getProjectileUpdateInterface() != nullptr)
+			ra3Throws = FALSE;
+	Coord3D ra3Vel;
+	ra3Vel.zero();
 	if (BitIsSet(m_disposition, RA3_DISP_INHERIT_VELOCITY) && sourceObj)
 	{
 		const PhysicsBehavior *sourcePhysics = sourceObj->getPhysics();
 		PhysicsBehavior *objectPhysics = obj->getPhysics();
-		if (sourcePhysics && objectPhysics)
+		if (ra3Throws)
+		{
+			// (7BF320) along its front, VelocityScale times its locomotor's speed (0.1 when that is nothing)
+			Real scale = m_velocityScale * RA3PhysicsBehavior::ra3CarrierSpeed(sourceObj);
+			if (scale == 0.0f)
+				scale = 0.1f;
+			const Coord3D front = RA3PhysicsBehavior::ra3Facing(sourceObj);
+			ra3Vel.x += front.x * scale;
+			ra3Vel.y += front.y * scale;
+			ra3Vel.z += front.z * scale;
+		}
+		else if (sourcePhysics && objectPhysics)
 			objectPhysics->applyForce(sourcePhysics->getVelocity());
 		RA3ShipSlowDeathBehavior::ra3WreckInherit(obj, sourceObj);
 	}
@@ -540,13 +559,20 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		obj->setPosition(&chunkPos);
 		if (PhysicsBehavior *objUp = obj->getPhysics())
 		{
-			objUp->setExtraFriction(m_extraFriction);
+			if (!ra3Throws)
+				objUp->setExtraFriction(m_extraFriction);
 			Coord3D force;
-			const Real horizForce = 4.0f * m_dispositionIntensity;
+			const Real horizForce = 4.0f * (ra3Throws ? ra3Intensity : m_dispositionIntensity);
 			force.x = GameLogicRandomValueReal(-horizForce, horizForce);
 			force.y = GameLogicRandomValueReal(-horizForce, horizForce);
 			force.z = 0.0f;
-			objUp->applyForce(&force);
+			if (ra3Throws)
+			{
+				ra3Vel.x += force.x;
+				ra3Vel.y += force.y;
+			}
+			else
+				objUp->applyForce(&force);
 			if (m_orientInForceDirection)
 				orientation = DETMATH_atan2(force.y, force.x);
 		}
@@ -559,10 +585,13 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		obj->setPosition(&chunkPos);
 		if (PhysicsBehavior *objUp = obj->getPhysics())
 		{
-			objUp->setExtraBounciness(m_extraBounciness);
-			objUp->setExtraFriction(m_extraFriction);
-			objUp->setAllowBouncing(true);
-			objUp->setBounceSound(&m_bounceSound);
+			if (!ra3Throws)
+			{
+				objUp->setExtraBounciness(m_extraBounciness);
+				objUp->setExtraFriction(m_extraFriction);
+				objUp->setAllowBouncing(true);
+				objUp->setBounceSound(&m_bounceSound);
+			}
 
 			const Real spinRate = m_spinRate >= 0.0f ? m_spinRate : (PI / 32.0f) * m_dispositionIntensity;
 			const Real yawRate = m_yawRate >= 0.0f ? m_yawRate : spinRate;
@@ -603,13 +632,24 @@ void RA3CreateObjectNugget::configureCreatedObject(
 				}
 			}
 
-			objUp->applyForce(&force);
-			if (m_orientInForceDirection)
-				orientation = DETMATH_atan2(force.y, force.x);
-			objUp->setAngles(orientation, 0.0f, 0.0f);
-			objUp->setYawRate(yaw);
-			objUp->setRollRate(roll);
-			objUp->setPitchRate(pitch);
+			if (ra3Throws)
+			{
+				ra3Vel.x += force.x;
+				ra3Vel.y += force.y;
+				ra3Vel.z += force.z;
+				if (m_orientInForceDirection)
+					obj->setOrientation(DETMATH_atan2(force.y, force.x));
+			}
+			else
+			{
+				objUp->applyForce(&force);
+				if (m_orientInForceDirection)
+					orientation = DETMATH_atan2(force.y, force.x);
+				objUp->setAngles(orientation, 0.0f, 0.0f);
+				objUp->setYawRate(yaw);
+				objUp->setRollRate(roll);
+				objUp->setPitchRate(pitch);
+			}
 		}
 	}
 
@@ -644,6 +684,9 @@ void RA3CreateObjectNugget::configureCreatedObject(
 			TheGameLogic->destroyObject(obj);
 		}
 	}
+
+	if (ra3Throws && !obj->isDestroyed() && ra3Vel.x * ra3Vel.x + ra3Vel.y * ra3Vel.y + ra3Vel.z * ra3Vel.z > 0.0f)
+		RA3PhysicsBehavior::ra3Throw(obj, ra3Vel);
 
 	if (m_diesOnBadLand && obj)
 	{

@@ -24,6 +24,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3ContestableGarrisonContain.h"
@@ -148,6 +149,13 @@ void RA3ContestableGarrisonContain::addToContain( Object *rider )
 				}
 				ejPos.z += us->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
 				u->setPosition( &ejPos );
+				// (782700 -> 771420) thrown by that velocity
+				Coord3D ejVel;
+				ejVel.x = vx;
+				ejVel.y = vy;
+				ejVel.z = vz;
+				if ( RA3PhysicsBehavior::ra3ThrowOn() && RA3PhysicsBehavior::ra3Throw( u, ejVel ) )
+					return;
 				if ( PhysicsBehavior *phys = u->getPhysics() )
 				{
 					Coord3D force;
