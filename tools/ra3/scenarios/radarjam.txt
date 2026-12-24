@@ -1,0 +1,21 @@
+# The radar jammed and hacked (RadarJamSpecialPower, RadarHackSpecialPower; Red Alert 3 1.12: 7C9930, 7C9890, 845B10, B198A0).
+# None of its units has the powers: the scenario's commands do what they do (Command & Conquer 3's: cc3_radarjam). In a window
+# (-win -ra3skirmish map_mp_2_feasel1; Data/Lua/tests/game/radarjam.lua reads the interface, without one too): jammed, the radar is shut with "Back Online In: 0:10"; hacked, the tank stays where
+# it was on it.
+timebase: 15
+0: anchor near start 0 0
+0: reveal
+0: spawn a me AlliedAntiVehicleVehicleTech1 near start 300 200 facing 0
+0: lua tests.game.radarjam
+30: expect radar
+110: radarjam 10
+115: expect noradar
+259: expect noradar
+265: expect radar
+500: radarhack 15
+505: a move near start 1500 900
+510: expect radarhacked
+510: expect radar
+724: expect radarhacked
+730: expect radarfree
+760: quit

@@ -8,7 +8,7 @@
 --   "coverMC"        the cover: shut at its first frame; "_opening" opens it (it stops at frame 25), "_closing" shuts
 --                    it again (it stops at its last frame)
 --   "inputShield"    over it all: takes the mouse while the cover is not open
---   "jammedMessage"  hidden (a jammed radar: not yet)
+--   "jammedMessage"  shown over the shut cover while the radar is jammed: GUI:RadarJammedMessage with the time left
 -- Here the game draws the whole radar on terrainSurface (obj.surface = "radar": W3DRadar's terrain, objects, shroud,
 -- events and the view's box, in the map's proportions); the other surfaces and stages are empty for now, hidden. The
 -- cover opens when the player has a radar (every player has one from the start; a spy freezes it, low power turns it
@@ -199,12 +199,29 @@ function radar.detach()
   s = nil
 end
 
+-- (12-24; AE5FE0, A7A120, AEF1C0) the radar jammed: "Back Online In: 0:10" by the game's own text, minutes and seconds
+local function jammedFor(seconds)
+  local mc = child("jammedMessage")
+  if not mc or s.jam == seconds then
+    return
+  end
+  s.jam = seconds
+  mc.visible = seconds > 0
+  local field = seconds > 0 and mc:children()[1]
+  local text = field and ui.string("GUI:RadarJammedMessage")
+  if text then
+    local left = string.format("%d:%02d", seconds // 60, seconds % 60)
+    field.text = (text:gsub("%%s", left))
+  end
+end
+
 function radar.update(ms)
   if not s or not s.root.alive or not game.inGame() then
     return
   end
   local p = game.player()
   cover(s.movieMode == true or (p ~= nil and p.radar == true))
+  jammedFor(not s.movieMode and p and p.radarJam or 0)
   if s.dragging then
     if s.open then
       lookAtMouse()

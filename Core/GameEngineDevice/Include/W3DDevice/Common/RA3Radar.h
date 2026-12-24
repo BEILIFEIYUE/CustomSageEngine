@@ -57,6 +57,8 @@ protected:
 	AsciiString m_ra3ArtMap;								///< the map it is of
 	std::vector<UnsignedInt> m_ra3Special;					///< ObjectIDs of the objects shown by an icon
 	UnsignedInt m_ra3SpecialFrame;							///< (client frame) when they were last looked for
+	struct Dot { Int x, y, w, h; Color color; };
+	std::vector<Dot> m_ra3Dots;							///< the objects as last drawn, from the map's corner: they stay there while it is hacked (B198A0)
 	std::vector<Picture> m_ra3Pictures;						///< where draw() last put the icons
 	std::set<UnsignedInt> m_ra3Seen;						///< ObjectIDs of the objects the player has seen
 };

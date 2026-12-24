@@ -591,6 +591,7 @@ void pushPlayer(lua_State *L, Player *p)
 	setNumber(L, "threatMax", rat ? rat->getMaxAllowedThreat() : 0);	// (R7.6)
 	setInteger(L, "threatLevel", RA3Player::of(p)->getRA3ThreatLevel());
 	setBool(L, "radar", p->hasRadar() != FALSE);
+	setInteger(L, "radarJam", static_cast<lua_Integer>(RA3Player::of(p)->ra3RadarJamSeconds()));	// (B198A0)
 	setBool(L, "active", p->isPlayerActive() != FALSE);
 	setInteger(L, "spellBook", static_cast<lua_Integer>(RA3Player::of(p)->getRA3SpellBook()));
 	setInteger(L, "color", static_cast<lua_Integer>(static_cast<UnsignedInt>(p->getPlayerColor())));	// (R7.6) ARGB

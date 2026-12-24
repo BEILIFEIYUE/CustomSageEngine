@@ -667,6 +667,41 @@ public:
 					t.leading = leading;
 				}
 			}
+			// (12-24, the jammed radar's message) a text with line ends of its own, each of its lines within the field: each aligned by
+			// itself (they were placed by the width of all in one line). GGC_RA3_APT_LINES_OLD=1: as before
+			static const bool linesOld = getenv("GGC_RA3_APT_LINES_OLD") && getenv("GGC_RA3_APT_LINES_OLD")[0] == '1';
+			if (!linesOld && !t.broken && align != 0 && wcschr(text.str(), L'\n') != nullptr)
+			{
+				UnicodeString line;
+				bool fits = true;
+				t.leading = leading;
+				for (const WideChar *p = text.str(); ; ++p)
+				{
+					if (*p != L'\n' && *p != 0)
+					{
+						if (*p != L'\r')
+							line.concat(*p);
+						continue;
+					}
+					DisplayString *ls = TheDisplayStringManager->newDisplayString();
+					if (!ls)
+						break;
+					ls->setFont(TheFontLibrary->getFont(face, points, bold));
+					ls->setAlignLineStart(FALSE);
+					ls->setText(line);
+					t.lines.push_back(ls);
+					fits = fits && (wrapWidth <= 0 || ls->getWidth() <= wrapWidth);
+					line.clear();
+					if (*p == 0)
+						break;
+				}
+				if (!fits)
+				{
+					for (DisplayString *ls : t.lines)
+						TheDisplayStringManager->freeDisplayString(ls);
+					t.lines.clear();
+				}
+			}
 			it = m_texts.insert(std::make_pair(k, t)).first;
 		}
 		it->second.used = m_frame;

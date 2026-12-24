@@ -564,6 +564,13 @@ static bool cloakModulesOn()
 	return sage2Game() && !(old != nullptr && old[0] == '1');
 }
 
+/// (radarModule, activateModule) GGC_CC3_RADARJAM_OLD=1, GGC_RA3_RADARJAM_OLD=1: not read, as before
+static bool radarJamOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_RADARJAM_OLD") : GGC_LOGIC_ENV("GGC_RA3_RADARJAM_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
 /// (monitorModule, activateModule) GGC_CC3_OCLMONITORABILITY_OLD=1, GGC_RA3_OCLMONITORABILITY_OLD=1: not read, as before
 static bool monitorAbilityOn()
 {
@@ -809,6 +816,7 @@ private:
 	bool cc3Sage2Module(std::string &behaviors, const TokenObject &m);
 	bool cc3TeleportModule(std::string &behaviors, const TokenObject &m);
 	bool monitorModule(std::string &behaviors, const TokenObject &m);
+	bool radarModule(std::string &behaviors, const TokenObject &m);
 	bool activateModule(std::string &behaviors, const TokenObject &t, const TokenObject &m);
 	bool cloneModule(std::string &behaviors, const TokenObject &m);
 	bool combineModule(std::string &behaviors, const TokenObject &m);
@@ -5011,6 +5019,30 @@ bool Importer::cloneModule(std::string &behaviors, const TokenObject &m)
 	return true;
 }
 
+/// RadarJamSpecialPower, RadarHackSpecialPower (RA3RadarJamSpecialPower, RA3RadarHackSpecialPower; CC3Modules: the CC3 ones)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::radarModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool jam = m.isType("RadarJamSpecialPower");
+	if ((!jam && !m.isType("RadarHackSpecialPower")) || !radarJamOn())
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+		return true;
+	const std::string kind = jam ? "Jam" : "Hack";
+	behaviors += "  Behavior = RA3Radar" + kind + "SpecialPower ModuleTag_RA3Radar" + kind + std::to_string(spId) + "\n";
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	if (m.getBool("StartsPaused", false))
+		behaviors += "    StartsPaused = Yes\n";
+	behaviors += "    " + kind + "Duration = " + num(roundf(m.getFloat((kind + "Duration").c_str()) * 1000)) + "\n";
+	if (jam)
+		behaviors += "    JamRadius = " + num(m.getFloat("JamRadius")) + "\n";
+	behaviors += "  End\n";
+	return true;
+}
+
 /// OCLMonitorSpecialAbilityUpdate (RA3OCLMonitorSpecialAbilityUpdate; CC3Modules: its CC3 one)
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -5049,13 +5081,14 @@ __declspec(noinline)
 #endif
 bool Importer::activateModule(std::string &behaviors, const TokenObject &t, const TokenObject &m)
 {
-	if (!m.isType("ActivateModuleSpecialPower") || !structuredGame(currentGame()) || !monitorAbilityOn())
+	if (!m.isType("ActivateModuleSpecialPower") || !structuredGame(currentGame()))
 		return false;
 	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 	std::string activated;
 	for (const TokenObject &info : m.list("SpecialPowerModules"))
 		for (const TokenObject &b : t.list("Behaviors"))
-			if (b.getU32("id") != 0 && b.getU32("id") == info.getU32("ModuleId") && b.isType("OCLSpecialPower"))
+			if (b.getU32("id") != 0 && b.getU32("id") == info.getU32("ModuleId") &&
+			    ((b.isType("OCLSpecialPower") && monitorAbilityOn()) || (b.isType("RadarJamSpecialPower") && radarJamOn())))
 				if (const uint32_t power = refId(b, "SpecialPowerTemplate", "SpecialPowerTemplate"))
 					activated += "    ActivatePower = " + specialPower(power) + " " + std::to_string(info.getInt("TriggerType", 1)) + "\n";
 	if (!spId || activated.empty())
@@ -5086,7 +5119,7 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	const char *mindOld = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
-	if (cc3TeleportModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+	if (cc3TeleportModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
 	    replaceModule(behaviors, m) || cloakModule(behaviors, m))
 		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
@@ -12069,7 +12102,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			}
 		}
 		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) || activateModule(behaviors, t, m) :
-		         cc3TeleportModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+		         cc3TeleportModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
 		         replaceModule(behaviors, m) || cloakModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)
