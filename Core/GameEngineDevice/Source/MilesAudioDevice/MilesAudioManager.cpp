@@ -2957,6 +2957,8 @@ Real MilesAudioManager::getEffectiveVolume(AudioEventRTS *event) const
 		sliderGain *= (factor < 0.0f ? 0.0f : factor);
 	}
 	volume *= sliderGain;
+	if (TheAudioLevel && info->m_submixSlider != AVS_NONE)
+		volume *= TheAudioLevel(event->getEventName());
 
 	if (info->m_soundType == AT_SoundEffect && event->isPositionalAudio())
 	{

@@ -1387,6 +1387,8 @@ Team::~Team()
 //	DEBUG_ASSERTCRASH(getFirstItemIn_TeamMemberList() == nullptr, ("Team still has members in existence"));
 
 	TheScriptEngine->notifyOfTeamDestruction(this);
+	if (RA3Scripts::ownsTeamScripts())
+		RA3Scripts::notifyTeamDestroyed(this);
 
 	// Tell the players a team is going away.
 	Int i;

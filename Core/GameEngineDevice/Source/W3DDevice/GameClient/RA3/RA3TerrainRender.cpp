@@ -20,6 +20,7 @@
 
 #include <windows.h>
 
+#include "GameLogic/RA3Scripts.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 
 #include "Common/MapObject.h"
@@ -647,6 +648,8 @@ bool draw(WorldHeightMap *map, CameraClass *camera)
 	}
 	if (g.failed)
 		return false;
+	if (RA3Scripts::terrainHidden())
+		return true;
 	RA3Render::View view;
 	makeView(camera, view);
 	// GGC_RA3_BURST=<from>,<count>[,<every>]: count of the frames drawn from the from-th on (every every-th) saved as
@@ -673,7 +676,7 @@ bool draw(WorldHeightMap *map, CameraClass *camera)
 
 void drawReflection(const RA3Render::View &view)
 {
-	if (g.map && !g.failed && !g.chunks.empty())
+	if (g.map && !g.failed && !g.chunks.empty() && !RA3Scripts::terrainHidden())
 		drawView(g.map, view, true);
 }
 
@@ -992,7 +995,7 @@ bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 
 void drawUnderwater(const RA3Render::View &view, unsigned long long depthLut, unsigned long long caustics)
 {
-	if (g.failed || g.chunks.empty())
+	if (g.failed || g.chunks.empty() || RA3Scripts::terrainHidden())
 		return;
 	static const float WATER_LEVEL = 200;   // (CommonUnderwater.fxh: a constant)
 	static const RA3Render::Attribute ATTRIBUTES[] = {
@@ -1035,7 +1038,7 @@ void drawUnderwater(const RA3Render::View &view, unsigned long long depthLut, un
 
 void drawShadowCasters(const RA3Render::View &view)
 {
-	if (!g.map || g.failed || g.chunks.empty())
+	if (!g.map || g.failed || g.chunks.empty() || RA3Scripts::terrainHidden())
 		return;
 	RA3Render::EffectDraw fx;
 	if (!fx.begin("Terrain", "_CreateShadowMap", view, true))

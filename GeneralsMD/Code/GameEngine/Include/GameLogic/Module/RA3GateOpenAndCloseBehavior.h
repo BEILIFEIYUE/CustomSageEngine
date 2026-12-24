@@ -52,6 +52,7 @@ public:
 	AsciiString m_soundFinishedClose;
 	std::vector<AsciiString> m_geometriesForOpen;
 	std::vector<AsciiString> m_geometriesForClosed;
+	std::vector<AsciiString> m_shapeNames;		///< the names of the object's shapes, in their order ("-": it has none)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -67,6 +68,15 @@ public:
 	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | MODULEINTERFACE_COLLIDE; }
 	virtual CollideModuleInterface *getCollide() override { return this; }
 
+	/// an object's gate; none as well with GGC_RA3_GATE_MODULE_OLD=1, where no script reaches it
+	static RA3GateOpenAndCloseBehavior *of(const Object *obj);
+	Bool isOpen() const { return m_state == GATE_IS_OPEN; }	///< (6D47A0) all the way
+	Bool isReady() const { return m_ready; }	///< (6D47C0) not on its way, alive, built
+	void open();		///< (7929C0) if it is ready and not open
+	void close();		///< (792A10) if it is ready and open
+	void requestOpen(Bool wanted);	///< (6D47F0) one team more, or one less, wants it open
+	Bool hasOpenRequests() const { return m_openRequests > 0; }
+
 	void setGateWantOpen(Bool wantOpen);
 	Bool isGatePassable() const { return m_passable; }
 
@@ -75,7 +85,7 @@ public:
 
 	// CollideModuleInterface
 	virtual void onCollide(Object *other, const Coord3D *loc, const Coord3D *normal) override;
-	virtual Bool wouldLikeToCollideWith(const Object *) const override { return FALSE; }
+	virtual Bool wouldLikeToCollideWith(const Object *other) const override;
 	virtual Bool isHijackedVehicleCrateCollide() const override { return FALSE; }
 	virtual Bool isCarBombCrateCollide() const override { return FALSE; }
 	virtual Bool isRailroad() const override { return FALSE; }
@@ -83,6 +93,26 @@ public:
 	virtual Bool isSabotageBuildingCrateCollide() const override { return FALSE; }
 
 private:
+	enum GateState CPP_11(: Int) { GATE_IS_OPENING = 0, GATE_IS_OPEN = 1, GATE_IS_CLOSING = 2, GATE_IS_CLOSED = 3 };	///< +44
+	enum GateShapes CPP_11(: Int) { SHAPES_AS_BUILT = 0, SHAPES_CLOSED = 1, SHAPES_OPEN = 2 };	///< +48
+
+	void updateGate();
+	void start(GateState state);
+	void takeShapes(GateShapes wanted);
+	Bool setShapesOfState();
+	void clearTheWay() const;
+	void showDoor(Bool opening);
+
+	GateState m_state = GATE_IS_CLOSED;
+	GateShapes m_shapes = SHAPES_AS_BUILT;
+	Bool m_ready = TRUE;						///< +52
+	UnsignedInt m_startFrame = 0;		///< +64: when it began to open or close
+	Int m_openRequests = -1;				///< +68: the teams that want it open; -1: none has asked
+	Bool m_justLoaded = FALSE;
+
+	// GGC_RA3_GATE_MODULE_OLD=1
+	UpdateSleepTime updateOld();
+	void onCollideOld(Object *other);
 	void applyPassableState(Bool passable);
 	void playSound(const AsciiString &sndName);
 

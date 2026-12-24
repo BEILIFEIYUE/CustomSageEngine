@@ -83,6 +83,8 @@ public:
 	static GeometryInfo scaled(const GeometryInfo &g, Real scale);
 	/// Uprising's ActiveGeometry (0x7D42D0 -> 0x6FEBF0): a copy with the unnamed shapes and those of these names
 	static GeometryInfo filteredByNames(const GeometryInfo &g, const std::vector<Int> &activeNameKeys);
+	/// (989730: a shape's Active) a copy with the shapes whose place in kept is TRUE (beyond its end: TRUE); none left: FALSE, out as g
+	static Bool withShapes(const GeometryInfo &g, const std::vector<Bool> &kept, GeometryInfo &out);
 	/// "RA3GeometryShape = <SPHERE | CYLINDER | BOX> <height> <major> <minor> <x> <y> <z> [name]", one for each shape
 	static void parseShape(INI *ini, GeometryInfo &g);
 

@@ -2257,6 +2257,7 @@ struct BinaryPart5AndCrateSpec
 	std::string soundFinishedClose;
 	std::vector<std::string> geometriesForOpen;
 	std::vector<std::string> geometriesForClosed;
+	std::vector<std::string> shapeNames;
 
 	// DynamicsCollide
 	bool hasDamage = false;

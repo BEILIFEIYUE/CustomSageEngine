@@ -36,6 +36,53 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24 红警 3 也有、只有起义时刻用到的地图脚本 30 条（第二十五组，对话 B）
+
+来源：起义时刻那边整理的《跳过的红警 3 共有脚本》表。表里 35 条：3 条门的在第二十四组，2 条不用做，其余 30 条在这里。证据 E1（地址写在每个函数上），旧做法 `GGC_RA3_SCRIPT_OPS_OLD=1`。红警 3 的官方地图都不用它们。
+
+**和名字、说明不一样的几条**
+- EVAL_TEAM_HEALTH（0x57EE50）：名字是小队血量百分比，原版两个计数器一起加，有成员就是 100，没有就是 0。原版的错误，照做。
+- SKIRMISH_COMMAND_BUTTON_READY_PARTIAL（0x57E930）：命令既没有技能也没有升级时永远不成立。唯一的用处（盟军 3 的 Command_DisguisedEvacuate）正是这种，所以在原版里也从不成立。
+- TERRAIN_RENDER_DISABLE（0x556710）：红警 3 1.12 只写标记（地形 +0x1434），整个程序没有地方读；起义时刻的地形绘制（0x5FB6B0）读到就整个不画。所以只在起义时刻数据下生效。百合子第 1 关原来满地的绿色占位地面没有了（有截图对比）。
+- UNIT_ATTACK_MOVE_TOWARDS_NEAREST_OBJECT_TYPE（0x591210）：命令 69，走向目标当时的位置（0x76EE90），不跟着它；不认物体列表。
+- NAMED / TEAM_SET_SLEEP_STATUS（0x722700、0x722730、0x755AF0）：睡着的单位不更新，谁的命令都不听。AI 模块存档第 18 版。
+- TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT（0x57C080）：先看队里第一个有这个技能的人能不能用，再全队对最近的敌人用。
+
+**声音淡出**（AUDIO_FADE_VOLUME 0x4FFB40、0x4FE560，AUDIO_MAKE_SOUND_IMMUNE_TO_FADE 0x508AA0、0x503980）：从一个音量到另一个，停一段，再回来；SubmixSlider 是 NONE 的和点名不受影响的除外，音乐也算。公共代码 `GameAudio` 多了 `TheAudioLevel` 和 `refreshVolumes`（不设就和以前一样）。
+
+其余：SET_UNIT_REFERENCE、UNIT_EXECUTE_SEQUENTIAL_SCRIPT_LOOPING、DISTANCE_BETWEEN_OBJ / TEAM、UNIT_SPECIAL_POWER_READY、TEAM_OWNED_BY_PLAYER、TEAM_EXITED_AREA_PARTIALLY、SET_COUNTER_TO_NUMBER_OBJECTS_PLAYER_OWNS_WITH_KINDOF、NAMED_GARRISON_NEAREST_BUILDING、TEAM_MOVE_TO_NEAREST_OBJECT_OF_KINDOF / TYPE_OWNED_BY_PLAYER、TEAM_LOAD_TRANSPORTS、UNIT_GUARD_OBJECT、UNIT_GUARD_AREA_FROM_POSITION、TEAM_WANDER、TEAM_DELETE_LIVING、TEAM_CLEAR_MODELCONDITION、UNIT_GAIN_LEVEL、UNIT_SET_EXPERIENCE_POINTS、CAMERA_TETHER_NAMED、TEAM_FLASH_WHITE、PLAY_SOUND_EFFECT_AT_TEAM。
+
+脚本存档块仍是第 10 版（和第二十四组一起）。场景 `script_shared.txt`、`script_loads.txt`；场景命令多一个词 `@myteam`。
+
+**验证**（两组一起）：将军 5 个回放 0 差；70 个场景新旧两档和改动前比 CRC 0 差，没有新的不过项；新场景 rau_script_gates 24 项、script_shared 24 项、script_loads 3 项全过；27 关开局、第 600 帧存档再读档全过；起义时刻一扇开着的门存了再读回来仍是开着、可以通过。起义时刻 13 关用遭遇战方式载入，11 关跑满 900 帧，盟军 1、苏联 2 在同一处判负（改动前也一样）。没有单独测：顺序脚本循环、镜头牵引、小队闪白、小队处放声音、声音淡出、游荡、对最近敌人用技能、离开区域、技能就绪、清模型状态、从路径点守卫区域。
+
+## 2026-12-24 门的地图脚本（第二十四组）和门的模块照原版重写（对话 B）
+
+官方红警 3 战役没有用到门的脚本，1.12 的数据里也没有带门模块的物体。**起义时刻有**：RM_AlliedBlastDoor、SS_Door、GenericDoor；战役 s01、y01、y03 三关共用 GATE_OPEN 33 次、GATE_CLOSE 12 次、GATE_IS_OPEN 8 次，以前执行了都没有效果。
+
+证据 E1 / E2，地址是红警 3 1.12。起义时刻的 ra3ep1_1.0.game 里，下面打 * 的函数除重定位外逐字节相同（0x762760、0x7627B0、0x6F3330、0x59B5F0、0x59B570、0x59D220、0x59E1E0、0x85A430）；每帧更新、让路、碰撞三个函数因为物体字段偏移不同没有对上，按红警 3 的做。
+
+**脚本**（旧做法 `GGC_RA3_SCRIPT_OPS_OLD=1`）
+- GATE_OPEN 353（0x5916F0*）、GATE_CLOSE 354（0x591670*）：门正在动时不理会。
+- GATE_IS_OPEN 97（0x593180*）：全部打开才算；不是门就算没开。
+- GATE_READY 373（0x5AEA1E、0x593FC0*）：只有顺序脚本认得，门没动完、或有小队要它开而它还没开，就停在这一步。
+- TEAM_NEEDS_OPEN_GATE 374（0x591770、0x84BD30*）：门数有几个小队要它开；有就开着，最后一个不要了就关上，小队没了也算不要（0x84EAE0）。
+- 脚本存档块第 10 版（第 9 版是 `jing` 的区域别名）。
+
+**门的模块**（`GGC_RA3_GATE_MODULE_OLD=1`：以前的做法）。以前有几处是猜的，和原版不同：
+- 盟友碰到门会自动打开、过一会自己关上：原版没有，只有脚本和小队的要求能开关（0x7A1120）。
+- 开关时播放数据里的四个声音：原版只会停掉一个从来没有人播放的声音；门的声音来自 ModelConditionAudioLoopClientBehavior。
+- 关门时把单位直接挪开：原版是命令单位自己让路（0x77C090，命令 48），范围是门正前方的一个方框，后面的不管。开始开、开始关、形状切换时各一次。
+- 关着的门被撞到（0x72C3A0）：RepelCollidingUnits 时叫地面单位让开，目标就是这扇门的除外；以前是每次挪 2 格。
+- 形状：GeometriesForOpen / GeometriesForClosed 按名字开关门上的单个形状（0x989730），以前整扇门一起变。我们的几何不能为空，一个形状都不剩时改用 NO_COLLISIONS。
+- 打开以后模型一直是 DOOR_1_OPENING，关上以后一直是 DOOR_1_CLOSING（0x701F90）；开着时有 UNBESIEGEABLE 护甲标记；死了就算打开。
+- **导入错误**：PercentOpenForPathing 是整数，以前当小数读，读出来是 0（数据是 50），门刚动就能通过。
+- 模块存档第 2 版。
+
+没做：GateProxyBehavior、AIGateUpdate（两个游戏的数据都不用）；HORDE_MEMBER 状态（我们没有）。
+
+测试命令：场景里 `campaign5 sequence <单位> <动作> <参数> ; <动作> ...` 让单位执行一段顺序脚本。场景 `rau_script_gates.txt`（要用 -raugame）。
+
 ## 2026-12-24 偶发崩溃：声音放完的通知不再在音频线程里处理（对话 B）
 
 现象：满载时偶发的访问越界，见过三次（苏联第 4 关第 245 帧左右、苏联第 9 关、盟军第 9 关退出时），没有调用栈（追踪器先载入符号，自己出错；已改成先写地址）。

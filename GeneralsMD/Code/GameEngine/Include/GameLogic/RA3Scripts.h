@@ -23,6 +23,7 @@
 
 #pragma once
 
+#include <memory>
 #include "Common/AsciiString.h"
 #include "Common/GameType.h"
 
@@ -130,6 +131,8 @@ Bool ownsTeamScripts();
 void runTeamScript(const AsciiString &scriptName, Team *team);
 /// a team's generic scripts, every frame (0x842D90)
 void updateGenericScripts(Team *team);
+/// a team goes (0x84EAE0): the gates it needed open are told
+void notifyTeamDestroyed(const Team *team);
 /// whether a computer player may make a team (0x8432B0), and the actions of that script
 Bool evaluateProductionCondition(const TeamPrototype *proto);
 Bool productionConditionHasActions(const TeamPrototype *proto);
@@ -182,6 +185,8 @@ void setHasRA3ScriptsForTest(Bool on);
 Int getCounterValue(const char *counterName);
 Bool evaluateConditionForTest(const RA3ScriptCondition *c);
 void executeActionForTest(const RA3ScriptAction *a);
+/// these actions one after the other, as a sequential script of that object
+void runSequenceForTest(const Object *obj, std::unique_ptr<RA3ScriptAction> first);
 void setSidePersonalityForTest(const char *playerName, const char *personality);
 Bool evalDifficultyScriptForTest(Bool easy, Bool normal, Bool hard);
 
@@ -197,6 +202,11 @@ void setBuildingState(const Object *obj, const char *condition, UnsignedInt fram
 void clearBuildingStates(const Object *obj);
 /// whether the scripts let a sound of that name start (SOUND_DISABLE_TYPE, 0x518400)
 Bool soundAllowed(const AsciiString &name);
+/// how loud the scripts let a sound of that name be (AUDIO_FADE_VOLUME, 0x503980): 0 to 1
+Real soundLevel(const AsciiString &name);
+void updateSoundLevel(Real seconds);
+/// TERRAIN_RENDER_DISABLE, in Uprising
+Bool terrainHidden();
 void makeAskedSave();						///< between two frames: the saved game a script asked for
 Int counterOf(const std::string &key);		///< the scripts' counter (a timer's: its frames left), by the key they keep it under
 
