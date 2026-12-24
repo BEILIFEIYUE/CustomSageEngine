@@ -1519,6 +1519,7 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 		}
 		if (src.ra3CanAutoAcquireNonAutoAcquirable)
 			ra3ai->m_ra3CanAutoAcquireNonAutoAcquirable = TRUE;
+		ra3ai->m_ra3MaxCombineChildren = src.ra3MaxCombineChildren;
 		if (src.ra3FirstAIModule)
 			ra3ai->m_ra3FirstAIModule = TRUE;
 		if (src.ra3RotateToTarget)
@@ -6184,6 +6185,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					throw INI_INVALID_DATA;
 				const auto &src = *static_cast<const Sage::BinarySpecialPowerModuleSpec *>(ms.ext.get());
 				const bool isRA3SP = (ms.className == "RA3SpecialPowerModule" ||
+				                      ms.className == "RA3CombineSpecialPower" || ms.className == "RA3UncombineSpecialPower" ||
 				                      ms.className == "RA3ActivateModuleSpecialPower" ||
 				                      ms.className == "RA3ReturnToProducerSpecialPower" ||
 				                      ms.className == "RA3RecallUnitsSpecialPower" ||

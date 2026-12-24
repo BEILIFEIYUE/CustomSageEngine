@@ -6358,6 +6358,151 @@ const SageFsm::StateDef GARRISON_ROW =
 };
 
 //-------------------------------------------------------------------------------------------------
+// 81 UnitAICombinedUnitState (Red Alert 3 7F4F10 / 81FF90 / 7F4F90, child 813450; Command & Conquer 3's 83: 580A79 / 593C69 /
+// 580AFA): with the unit it is told to join. 1 the way there (801ED0 / 59B4B4: a move to it that does not see it as an
+// obstacle), then 0 being there. Each frame: the other one gone, or another player's: over (it is with none then).
+// Gaps: the flag of the targeting module meanwhile (AI+1F4 +54 bit 3: not known); a place by CombinedInfoModule
+//-------------------------------------------------------------------------------------------------
+
+/// 1 UnitAICombinedUnitMoveToState
+class RA3CombinedMoveState : public RA3UnitMoveToGoalState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CombinedMoveState, "RA3CombinedMoveState" )
+public:
+	RA3CombinedMoveState( StateMachine *machine, const SageFsm::StateDef &def ) : RA3UnitMoveToGoalState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *goal = getMachineGoalObject();
+		if ( goal == nullptr )
+			return STATE_FAILURE;
+		getMachineOwner()->getAI()->ignoreObstacle( goal );
+		return RA3UnitMoveToGoalState::onEnter();
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		getMachineOwner()->getAI()->ignoreObstacle( nullptr );
+		RA3UnitMoveToGoalState::onExit( status );
+	}
+};
+RA3CombinedMoveState::~RA3CombinedMoveState() { }
+
+/// 0 UnitAICombinedUnitIdleState (801CD0 / 820050 / 801D90; 5870DB / 58CD09 / 587192): UNATTACKABLE and not to be hurt, where
+/// the other one is. One its weapon takes for it (CombinedAttackObjectFilter) within reach: off to fight it
+class RA3CombinedIdleState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CombinedIdleState, "RA3CombinedIdleState" )
+public:
+	RA3CombinedIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *parent = getMachineGoalObject();
+		if ( parent == nullptr )
+			return STATE_FAILURE;
+		Object *obj = getMachineOwner();
+		untouchable( obj, TRUE );
+		RA3WeaponStatuses::set( obj, "COMBINED_CHILD", TRUE );
+		RA3WeaponStatuses::set( parent, "COMBINED_PARENT", TRUE );
+		obj->setModelConditionState( MODELCONDITION_COMBINED_CHILD );
+		parent->setModelConditionState( MODELCONDITION_COMBINED_PARENT );
+		RA3WeaponStatuses::set( obj, "COMBINED_ATTACHED", TRUE );
+		return STATE_CONTINUE;
+	}
+	virtual StateReturnType update() override
+	{
+		Object *obj = getMachineOwner();
+		const Object *parent = getMachineGoalObject();
+		if ( parent == nullptr )
+			return STATE_FAILURE;
+		const Weapon *weapon = obj->getCurrentWeapon();
+		const RA3ObjectFilter *takes = weapon ? RA3WeaponTemplate::of( weapon->getTemplate() ).getCombinedAttackFilter() : nullptr;
+		if ( takes != nullptr )
+		{
+			const Object *victim = lookRound( obj, TRUE );
+			if ( victim != nullptr && takes->matches( victim, obj ) && weapon->isWithinAttackRange( obj, victim ) )
+			{
+				RA3AIUpdateInterface::of( obj )->combinedAttack( victim->getID() );
+				return STATE_FAILURE;
+			}
+		}
+		const Coord3D *at = parent->getPosition(), *is = obj->getPosition();
+		if ( at->x != is->x || at->y != is->y || at->z != is->z )
+			obj->setPosition( at );
+		return STATE_CONTINUE;
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		Object *obj = getMachineOwner();
+		untouchable( obj, FALSE );
+		obj->clearModelConditionState( MODELCONDITION_COMBINED_CHILD );
+		RA3WeaponStatuses::set( obj, "COMBINED_ATTACHED", FALSE );
+		// (EXITING_COMBINED: for a second)
+		static const Int exiting = RA3WeaponStatuses::statusIndex( "EXITING_COMBINED" );
+		const UnsignedInt now = TheGameLogic->getFrame();
+		RA3WeaponStatuses::setTimedStatus( obj, exiting, now, now + LOGICFRAMES_PER_SECOND );
+		if ( Object *parent = getMachineGoalObject() )
+			parent->clearModelConditionState( MODELCONDITION_COMBINED_PARENT );
+	}
+private:
+	static void untouchable( Object *obj, Bool on )
+	{
+		RA3WeaponStatuses::set( obj, "UNATTACKABLE", on );
+		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ), on );	// (ours of that)
+		obj->getBodyModule()->setIndestructible( on );
+	}
+};
+RA3CombinedIdleState::~RA3CombinedIdleState() { }
+
+/// 81
+class RA3UnitCombinedState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitCombinedState, "RA3UnitCombinedState" )
+public:
+	RA3UnitCombinedState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		const StateReturnType result = getMachineGoalObject() ? enterChild() : STATE_FAILURE;
+		if ( result == STATE_FAILURE )
+			RA3AIUpdateInterface::of( getMachineOwner() )->uncombine();
+		return result;
+	}
+	virtual StateReturnType update() override
+	{
+		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( getMachineOwner() );
+		const Object *parent = TheGameLogic->findObjectByID( ai->getCombineParent() );
+		if ( parent == nullptr )
+			return STATE_FAILURE;
+		if ( parent->getControllingPlayer() != getMachineOwner()->getControllingPlayer() )
+		{
+			ai->uncombine();
+			return STATE_FAILURE;
+		}
+		return updateChild();
+	}
+	virtual void onExit( StateExitType status ) override { releaseChild(); }
+};
+RA3UnitCombinedState::~RA3UnitCombinedState() { }
+
+State *makeCombined( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitCombinedState)( machine, def ); }
+State *makeCombinedMove( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3CombinedMoveState)( machine, def ); }
+State *makeCombinedIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3CombinedIdleState)( machine, def ); }
+
+/// 813450 AICombinedUnitStateMachine (state_defs: 1 first, so the default)
+const SageFsm::StateDef COMBINED_ROWS[] =
+{
+	{ 1, "UnitAICombinedUnitMoveToState", &makeCombinedMove, 0, 0, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 0, "UnitAICombinedUnitIdleState",   &makeCombinedIdle, 0, EXIT_MACHINE_WITH_FAILURE, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef COMBINED_MACHINE =
+{
+	"AICombinedUnitStateMachine", 0x813450, COMBINED_ROWS, (UnsignedShort)( sizeof(COMBINED_ROWS) / sizeof(COMBINED_ROWS[0]) )
+};
+const SageFsm::StateDef COMBINED_ROW =
+{
+	RA3States::COMBINED_UNIT, "UnitAICombinedUnitState", &makeCombined, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ),
+	nullptr, 0, &COMBINED_MACHINE, 0
+};
+
+//-------------------------------------------------------------------------------------------------
 // (rules 4, F8) the stances' roots: mode 7's 93 AIAggressiveState (child 8016A0 AggressiveStateMachine), 94
 // UnitAIHoldGroundState (child 820760 HoldGroundStateMachine) and 95 UnitAIHoldFireState (no child), where an idle unit
 // goes on its stance (0's 7F23C0(1 / 2 / 3): IDLE_CONDS) as on GUARD to 16 (F5). IDA: the rows state_defs_r20.tsv and
@@ -9585,9 +9730,13 @@ const UnsignedShort ROOT_COUNT = (UnsignedShort)( sizeof(ROOT_ROWS) / sizeof(ROO
 /// AIStateMachine: AIMoveToState, success and failure 76; the helicopters' and jets' modes: JetAIMoveToGoalState with
 /// 812610). (F2 part 2) Mode 3 (Horde) has these rows too; the miners' 9 / 10 only 1 (MINER_ROOT)
 /// (F4) and after them, mode 7's roots Generals has no AIStateType for (addUnitRootRow)
-const UnsignedShort RA3_ONLY_ROOTS = 20;	// 59 (F4), 79 (F5), 77 (F9), 93 / 94 / 95 (F8), 96 (F7), 54 (S-C1), JET_ROWS (11)
+const UnsignedShort RA3_ONLY_ROOTS = 20;	// 59 (F4), 79 (F5), 77 (F9), 81, 93 / 94 / 95 (F8), 96 (F7), 54 (S-C1), JET_ROWS (11)
 SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + RA3_ONLY_ROOTS ];
 SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
+
+/// mode 0 (AIStateMachine, 816990; every unit of Command & Conquer 3's, 59CE30): ROOT's rows, then 81 (buildPlainRoot)
+SageFsm::StateDef s_plainRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + 1 ];
+SageFsm::MachineDef PLAIN_ROOT = { "RA3Root", 0, s_plainRootRows, ROOT_COUNT };
 
 //-------------------------------------------------------------------------------------------------
 // (S-D, SM-11; IDA round 34 R34-34, smroot34.c E1 + the condition tables E2; RA3FsmTable.inl 380-384 / 754-763 the same)
@@ -9907,6 +10056,14 @@ void addUnitRootRow( const SageFsm::StateDef &row )
 	DEBUG_ASSERTCRASH( UNIT_ROOT.count < ROOT_COUNT + RA3_ONLY_ROOTS, ( "UNIT_ROOT: no room for row %u", (unsigned)row.id ) );
 	if ( UNIT_ROOT.count < ROOT_COUNT + RA3_ONLY_ROOTS )
 		s_unitRootRows[UNIT_ROOT.count++] = row;
+}
+
+/// 81 in mode 0's root as in mode 7's
+void buildPlainRoot()
+{
+	std::copy( ROOT_ROWS, ROOT_ROWS + ROOT_COUNT, s_plainRootRows );
+	s_plainRootRows[ROOT_COUNT] = COMBINED_ROW;
+	PLAIN_ROOT.count = (UnsignedShort)( ROOT_COUNT + 1 );
 }
 
 /// (F4) 33 / 34 / 35 native and 59 added in UNIT_ROOT (modes 7 and 3), unless GGC_RA3_ATTACKMOVE_OLD=1
@@ -10719,7 +10876,7 @@ const SageFsm::GameTable s_ra3Table =
 		// (F10) the aircraft's: aircraftRoot (1 / 2 / 13 helicopters, 4 / 15 jets, 16 gunship, 14 strafing runs)
 		// (S-D) 5 / 6: the structures' own roots (buildStructureRoots; GGC_RA3_STRUCT_ROOT_OLD=1: ROOT's rows)
 		// OpenCNC (rules 4, M4) 8: the ore mine's own root (buildOreNodeRoot; GGC_RA3_ORENODE_OLD=1: ROOT's rows)
-		&ROOT, aircraftRoot( 1 ), aircraftRoot( 2 ), &UNIT_ROOT, aircraftRoot( 4 ), &OFFENSIVE_STRUCTURE_ROOT, &STRUCTURE_ROOT, &UNIT_ROOT,
+		&PLAIN_ROOT, aircraftRoot( 1 ), aircraftRoot( 2 ), &UNIT_ROOT, aircraftRoot( 4 ), &OFFENSIVE_STRUCTURE_ROOT, &STRUCTURE_ROOT, &UNIT_ROOT,
 		&ORE_NODE_ROOT, &s_oreMinerRoot, &s_oreMinerOffensiveRoot, &ROOT, &s_disguiseRoot, aircraftRoot( 13 ), aircraftRoot( 14 ), aircraftRoot( 15 ),	// (12: round 24 D (c))
 		aircraftRoot( 16 ),
 	},
@@ -10842,6 +10999,8 @@ void SageFsm::registerRA3Tables()
 	buildAttackMoveRows();	// (F4)
 	buildGuardRows();	// (F5)
 	buildGarrisonRows();	// (F9: after F6's 15)
+	addUnitRootRow( COMBINED_ROW );	// (nothing but the combining powers starts it)
+	buildPlainRoot();
 	buildEnter54Rows();	// (S-C1: after F9's 77; before mode 12 copies UNIT_ROOT)
 	buildStanceRows();	// (F8)
 	if ( !specialPower96Old() && !rauAiFsmOld() )

@@ -2448,6 +2448,8 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 			if (item.ra3PreAttackPer != 0)
 				weapon->m_ra3PreAttackPer = item.ra3PreAttackPer;
 		}
+		if (!item.combinedAttackFilter.empty())
+			weapon->m_combinedAttackFilter = WeaponEffect::createFilterFromSageString(item.combinedAttackFilter.c_str());
 		if (item.ra3FinishAttackOnceStarted)
 			weapon->m_ra3FinishAttack = TRUE;
 		if (item.ra3AttackNeedsLineOfSight)

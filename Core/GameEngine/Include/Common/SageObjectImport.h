@@ -595,6 +595,7 @@ struct BinaryWeaponItem
 	int preAttackType = 0;
 	int ra3PreAttackPer = 0;
 	bool ra3FinishAttackOnceStarted = false;
+	std::string combinedAttackFilter;	// (CombinedAttackObjectFilter)
 	bool ra3AttackNeedsLineOfSight = false;
 	bool ra3LineOfSightFlag = false;
 	bool ra3IgnoreWallRelationship = false;
@@ -1133,6 +1134,7 @@ struct BinaryAIUpdateSpec
 	std::vector<std::string> ra3CanPickDynamicTargetTypes;
 	bool ra3CanAutoAcquireNonAutoAcquirable = false;
 	bool ra3FirstAIModule = false;
+	int ra3MaxCombineChildren = 1;
 	bool ra3RotateToTarget = false;
 	bool ra3NoChooser = false;
 	bool ra3HasWeaponSetActiveSpec = false;

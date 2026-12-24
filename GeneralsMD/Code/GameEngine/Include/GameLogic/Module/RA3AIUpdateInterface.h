@@ -56,6 +56,7 @@ public:
 	Bool m_ra3CanOnlyAttackTargetsInFront = FALSE;
 	Real m_ra3ComboLocoAttackDistance = 80.0f;
 	Real m_ra3StopChaseDistance = 500.0f;
+	Int m_ra3MaxCombineChildren = 1;	///< (5D82DC) how many may be one with it (the schema's 1)
 	AsciiString m_ra3CompareList;
 	struct RA3VisionRangeRule
 	{
@@ -113,6 +114,8 @@ public:
 	virtual const RA3JetAIUpdate *getRA3JetAIUpdate() const { return nullptr; }
 
 	virtual void onObjectCreated() override;
+	virtual void onDelete() override;
+	virtual Bool processCollision( PhysicsBehavior *physics, Object *other ) override;
 	virtual UpdateSleepTime update() override;
 	virtual void aiDoCommand(const AICommandParms *parms) override;
 
@@ -347,6 +350,17 @@ public:
 	void ra3OrderClearDone() { m_ra3Oc.clearAt = 0; }
 	Bool ra3OrderKeeps( ObjectID aimed, UnsignedInt begun );
 	void ra3NoteAssistDropped( ObjectID id ) { m_ra3AssistDropped = id; }
+
+	// (RA3AIUpdateCombine.cpp) units that are one with another
+	Bool mayCombineWith( const Object *obj ) const;
+	void combineWith( Object *obj );
+	void uncombine();
+	void uncombineAll();
+	void combinedDefect( Team *team );
+	ObjectID getCombineParent() const { return m_combineParent; }
+	const std::vector<ObjectID> &getCombineChildren() const { return m_combineChildren; }
+	/// (820050) it goes off to fight that one
+	void combinedAttack( ObjectID target ) { m_combineTarget = target; }
 	Bool ra3AssistDropped( const Object *victim ) const;
 	static Bool ra3FiringStatusOn();
 	static Bool ra3FireRoundOn( const Object *obj );
@@ -483,6 +497,11 @@ protected:
 	UnsignedInt m_ra3Firing14Until = 0;
 	Bool m_ra3Firing14Owns = FALSE;
 	ObjectID m_ra3AssistDropped = INVALID_ID;
+	void updateCombined();
+	ObjectID m_combineParent = INVALID_ID;	///< (+4F4)
+	std::vector<ObjectID> m_combineChildren;	///< (+4F8)
+	ObjectID m_combineTarget = INVALID_ID;	///< (+400)
+	Bool m_combineFought = FALSE;	///< (+408)
 	struct RA3OrderClear
 	{
 		UnsignedInt clearAt = 0;

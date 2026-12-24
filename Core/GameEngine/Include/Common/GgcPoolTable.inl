@@ -516,6 +516,13 @@
 { "CC3StoreObjectsSpecialPower", 32, 16 }, // Command & Conquer 3 (CC3StoreObjectsSpecialPower.h)
 { "RA3TeleportToCasterSpecialPower", 16, 16 }, // Red Alert 3 (RA3TeleportToCasterSpecialPower.h)
 { "CC3TeleportToCasterSpecialPower", 16, 16 }, // Command & Conquer 3 (CC3TeleportToCasterSpecialPower.h)
+{ "RA3CombineSpecialPower", 16, 16 }, // Red Alert 3 (RA3CombineSpecialPower.h)
+{ "RA3UncombineSpecialPower", 32, 32 }, // Red Alert 3 (RA3CombineSpecialPower.h)
+{ "CC3CombineSpecialPowerModule", 32, 32 }, // Command & Conquer 3 (CC3CombineSpecialPowerModule.h)
+{ "CC3UncombineSpecialPowerModule", 64, 32 }, // Command & Conquer 3 (CC3CombineSpecialPowerModule.h)
+{ "RA3UnitCombinedState", 32, 32 }, // root 81 and its child's 1 and 0 (RA3FsmTable.cpp)
+{ "RA3CombinedMoveState", 32, 32 },
+{ "RA3CombinedIdleState", 32, 32 },
 { "RA3TemporaryOwnerSpecialPower", 16, 16 }, // Red Alert 3 mind control (RA3TemporaryOwnerSpecialPower.h)
 { "CC3MoveToPositionAndEvacuateSpecialPower", 32, 16 }, // Command & Conquer 3 (CC3MoveToPositionAndEvacuateSpecialPower.h)
 { "CC3CreateAndEnterObjectSpecialPower", 128, 64 }, // Command & Conquer 3 (CC3CreateAndEnterObjectSpecialPower.h)

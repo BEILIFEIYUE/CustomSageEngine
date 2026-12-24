@@ -158,6 +158,8 @@ public:
 	static Bool ra3TargetObstacleOn();
 	/// OpenCNC (IDA round 14, 14.2.1): FinishAttackOnceStarted (Weapon::ra3Finishing)
 	Bool isRA3FinishAttackOnceStarted() const { return m_ra3FinishAttack; }
+	/// (+134 / Red Alert 3 +10C) CombinedAttackObjectFilter: what a unit that is one with another leaves it for (nullptr: nothing)
+	const RA3ObjectFilter *getCombinedAttackFilter() const { return m_combinedAttackFilter; }
 	/// OpenCNC (F3-3, IDA round 22 A 22.1.5): Flags ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4): the attack
 	/// view test of Red Alert 3's attack states (RA3FsmTable.cpp, 69FED0)
 	Bool isRA3AttackNeedsLineOfSight() const { return m_ra3NeedsLineOfSight; }
@@ -335,6 +337,7 @@ private:
 	UnsignedInt m_ra3Times[RA3_TIME_COUNT][2] = {};	///< (S3-2) frames: hasRA3Times
 	Bool m_ra3TimesGiven = FALSE;
 	Int m_ra3PreAttackPer = 0;				///< (IDA round 14) getRA3PreAttackPer
+	const RA3ObjectFilter *m_combinedAttackFilter = nullptr;	///< getCombinedAttackFilter
 	Bool m_ra3FinishAttack = FALSE;		///< (IDA round 14) isRA3FinishAttackOnceStarted
 	Bool m_ra3NeedsLineOfSight = FALSE;	///< (F3-3) isRA3AttackNeedsLineOfSight
 	Bool m_ra3LineOfSightFlag = FALSE;	///< (E89) isRA3LineOfSightFlag

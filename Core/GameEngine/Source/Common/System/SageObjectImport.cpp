@@ -525,6 +525,14 @@ static bool cc3TeleportOn()
 static std::string abilityOptionsLine(const TokenObject &m);
 static std::string ra3ParalyzeAbortLine(const TokenObject &m);
 
+/// units that are one with another (combineModule): Command & Conquer 3's (GGC_CC3_COMBINE_OLD=1: its own CC3CombineUpdate as
+/// before), Red Alert 3's (none of its units; GGC_RA3_COMBINE_OLD=1: not read, as before)
+static bool combineOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_COMBINE_OLD") : GGC_LOGIC_ENV("GGC_RA3_COMBINE_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
 class Importer
 {
 public:
@@ -738,6 +746,7 @@ private:
 	/// a behaviour of Command & Conquer 3's that has its own module (or none yet); false: not one of those
 	bool cc3Sage2Module(std::string &behaviors, const TokenObject &m);
 	bool cc3TeleportModule(std::string &behaviors, const TokenObject &m);
+	bool combineModule(std::string &behaviors, const TokenObject &m);
 	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
 	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
@@ -2864,6 +2873,9 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		}
 	}
 	item.ra3FinishAttackOnceStarted = ra3Rules && t.getBool("FinishAttackOnceStarted");
+	const TokenObject combined = combineOn() ? t.object("CombinedAttackObjectFilter") : TokenObject();
+	if (combined.valid())
+		item.combinedAttackFilter = objectFilter(combined);
 	item.ra3AttackNeedsLineOfSight = ra3Rules && t.flagNamed("Flags", "ATTACK_NEEDS_LINE_OF_SIGHT");
 	const std::vector<uint32_t> wFlags = ra3Rules ? t.getFlags("Flags", 1) : std::vector<uint32_t>();
 	item.ra3LineOfSightFlag = ra3Rules && flagSet(wFlags, 4);
@@ -4664,6 +4676,31 @@ std::string Importer::ra3MindChain(const TokenObject &t, const TokenObject &m)
 	return std::string();
 }
 
+/// CombineSpecialPower and UncombineSpecialPower (RA3CombineSpecialPower, RA3UncombineSpecialPower; CC3Modules: its CC3 ones)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::combineModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool combine = m.isType("CombineSpecialPower");
+	if ((!combine && !m.isType("UncombineSpecialPower")) || !combineOn())
+		return false;
+	const std::string name = combine ? "RA3CombineSpecialPower" : "RA3UncombineSpecialPower";
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+	{
+		res.skipped.push_back("Behaviors/" + name + " (no template)");
+		return true;
+	}
+	behaviors += "  Behavior = " + name + " ModuleTag_" + name + "\n";
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += std::string("    UpdateModuleStartsAttack = ") + (m.getBool("UpdateModuleStartsAttack", false) ? "Yes" : "No") + "\n";
+	if (m.getBool("AvailableAtStart", true))
+		behaviors += "    StartsReady = Yes\n";
+	behaviors += "  End\n";
+	return true;
+}
+
 /// Command & Conquer 3's two powers of a teleport (CC3StoreObjectsSpecialPower, 631AB1; CC3TeleportToCasterSpecialPower,
 /// 660922); of Red Alert 3's data the second (RA3TeleportToCasterSpecialPower, 7CAE30: none of its own units has it; its
 /// StoreObjectsSpecialPower is the chronosphere's, as it was). GGC_RA3_TELEPORT_CASTER_OLD=1: not read, as before
@@ -4725,7 +4762,7 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	const char *mindOld = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
-	if (cc3TeleportModule(behaviors, m))
+	if (cc3TeleportModule(behaviors, m) || combineModule(behaviors, m))
 		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
 		if (m.isType(k))
@@ -11687,7 +11724,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				}
 			}
 		}
-		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) : cc3TeleportModule(behaviors, m)))
+		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) : cc3TeleportModule(behaviors, m) || combineModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)
 		}
@@ -15113,6 +15150,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		if (isCC3Harvester)
 			cc3HarvesterLines(s, aiModule);
 		s += turret;
+		if (aiModule.valid() && combineOn() && aiModule.getInt("MaxCombineChildren", 1) != 1)
+			s += "    RA3MaxCombineChildren = " + std::to_string(aiModule.getInt("MaxCombineChildren", 1)) + "\n";
 		if (aiModule.valid())
 			s += machineMode(aiModule);
 		if (isRA3Plain)
@@ -17222,6 +17261,7 @@ static bool tryConvertAIModuleSpec(BinaryModuleSpec &ms, const std::string &inne
 				ai->ra3CanPickDynamicTargetTypes.push_back(toks[i]);
 		}
 		else if (k == "RA3CanAutoAcquireNonAutoAcquirable") { ai->ra3CanAutoAcquireNonAutoAcquirable = parseYesNoBool(toks[2]); }
+		else if (k == "RA3MaxCombineChildren") { ai->ra3MaxCombineChildren = atoi(toks[2].c_str()); }
 		else if (k == "RA3FirstAIModule") { ai->ra3FirstAIModule = parseYesNoBool(toks[2]); }
 		else if (k == "RA3RotateToTargetWhenAiming") { ai->ra3RotateToTarget = parseYesNoBool(toks[2]); }
 		else if (k == "RA3NoTargetChooser") { ai->ra3NoChooser = parseYesNoBool(toks[2]); }
@@ -18205,6 +18245,7 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 	}
 	if (ms.className == "SpecialAbility" || ms.className == "OCLSpecialPower" ||
 	    ms.className == "RA3SpecialPowerModule" || ms.className == "RA3ActivateModuleSpecialPower" ||
+	    ms.className == "RA3CombineSpecialPower" || ms.className == "RA3UncombineSpecialPower" ||
 	    ms.className == "RA3ReturnToProducerSpecialPower" || ms.className == "RA3RecallUnitsSpecialPower" ||
 	    ms.className == "RA3OCLSpecialPower")
 	{
