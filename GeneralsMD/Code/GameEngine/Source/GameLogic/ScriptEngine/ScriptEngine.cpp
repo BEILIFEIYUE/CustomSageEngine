@@ -5611,7 +5611,7 @@ void ScriptEngine::update()
 	}
 
 	// Evaluate the scripts.
-	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts()) {
+	if (RA3Scripts::ownsTeamScripts()) {
 		RA3Scripts::update();
 	} else {
 		for (i=0; i<TheSidesList->getNumSides(); i++) {
@@ -5641,7 +5641,10 @@ void ScriptEngine::update()
 	m_uiInteractions.clear();
 
 	// update all sequential stuff.
-	evaluateAndProgressAllSequentialScripts();
+	if (RA3Scripts::ownsTeamScripts())
+		RA3Scripts::updateSequences();
+	else
+		evaluateAndProgressAllSequentialScripts();
 
 	// Script debugger stuff
 	st_CurrentFrame++;
@@ -7268,8 +7271,6 @@ void ScriptEngine::notifyOfCompletedVideo( const AsciiString& completedVideo )
 void ScriptEngine::notifyOfTriggeredSpecialPower( Int playerIndex, const AsciiString& completedPower, ObjectID sourceObj )
 {
 	m_triggeredSpecialPowers[playerIndex].push_back(AsciiStringObjectIDPair(completedPower, sourceObj));
-	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts() && ThePlayerList)
-		RA3Scripts::notifySpecialPowerTriggered(ThePlayerList->getNthPlayer(playerIndex), completedPower, sourceObj);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -56,6 +56,7 @@
 #include "Common/Recorder.h"	// OpenCNC (the recorder's writes): the replay flushed before a save
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/TerrainLogic.h"
@@ -318,6 +319,8 @@ void GameState::init()
 	addSnapshotBlock( "CHUNK_Radar",									TheRadar,									SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_ScriptEngine",						TheScriptEngine,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_SidesList",							TheSidesList,							SNAPSHOT_SAVELOAD );
+	if( TheGlobalData->m_ra3Only )	// OpenCNC: Red Alert 3's map scripts have a state of their own (RA3Scripts.cpp)
+		addSnapshotBlock( "CHUNK_RA3Scripts",						RA3Scripts::stateSnapshot(),	SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TacticalView",						TheTacticalView,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_GameClient",							TheGameClient,						SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_InGameUI",								TheInGameUI,							SNAPSHOT_SAVELOAD );

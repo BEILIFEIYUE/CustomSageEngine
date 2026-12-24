@@ -2319,7 +2319,7 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	// chrono marker, the vision observer, the kickback helper) told to take the new object. GGC_RA3_ATTACH_FLAGS2_OLD=1: nothing
 	RA3AttachUpdate::ra3TransferOnReplace(obj, n);
 	if (obj->getName().isNotEmpty() && TheScriptEngine)
-		TheScriptEngine->transferObjectName(obj->getName(), n);
+		RA3Scripts::transferObjectName(obj->getName(), n);
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
 		RA3Scripts::notifyObjectReplaced(obj, n);
 	if (rauProjReplaceOn() && d->m_projectileReplaceOCL != nullptr)
@@ -2329,7 +2329,11 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	if (structure || hasUnitUnpack)
 	{
 		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(n))
+		{
 			unpack->begin(nullptr, unpackFrames, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, RP11 12: GGC_RA3_UNPACK_FULLHP_ALL_OLD)
+			if (unpackFrames > 0)
+				unpack->ra3NoteStatusCleared();	// (7D8FA0, E1)
+		}
 		else
 			RA3StructureUnpackUpdate::complete(n, nullptr);
 	}

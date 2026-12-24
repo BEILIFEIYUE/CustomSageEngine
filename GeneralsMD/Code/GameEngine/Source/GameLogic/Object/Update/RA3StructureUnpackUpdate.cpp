@@ -275,6 +275,7 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 	if (ra3UnpackPauseOn() && (m_paused || ra3UnpackHeld(getObject())))
 		return;
 	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	m_ra3StatusCleared = FALSE;
 	m_frames = frames;
 	m_ra3BaseFrames = frames > 0 ? frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
 	m_startFrame = TheGameLogic->getFrame();	// (S-A3b)
@@ -608,7 +609,7 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
 	const char *lowPowOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
 	const Bool lowPowOn = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(lowPowOld != nullptr && lowPowOld[0] == '1');
-	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || (lowPowOn && m_ra3BaseFrames > 0)) ? 6 : 5;
+	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || m_ra3StatusCleared) ? 7 : (lowPowOn && m_ra3BaseFrames > 0) ? 6 : 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -643,6 +644,19 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_ra3BaseFrames );
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_ra3BaseFrames = m_frames;
+	// (7: only one whose status the original has cleared)
+	if (version >= 7)
+		xfer->xferBool( &m_ra3StatusCleared );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3StatusCleared = FALSE;
+}
+
+Bool RA3StructureUnpackUpdate::ra3UnderConstruction(const Object *obj)
+{
+	if (!obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return FALSE;
+	const RA3StructureUnpackUpdate *unpack = of(obj);
+	return !(unpack && unpack->m_active && unpack->m_ra3StatusCleared);
 }
 
 void RA3StructureUnpackUpdate::loadPostProcess()

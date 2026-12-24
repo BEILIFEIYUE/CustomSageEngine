@@ -36,6 +36,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 
+#include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameClient/RA3FXList/RA3FXList.h"
@@ -65,6 +66,7 @@
 #include "GameLogic/RA3PlayerTech.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
@@ -712,10 +714,9 @@ void RA3SpecialPowerModule::markSpecialPowerTriggered( const Coord3D *location )
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 {
-	TheScriptEngine->notifyOfTriggeredSpecialPower(
-		getObject()->getControllingPlayer()->getPlayerIndex(),
-		getRA3SpecialPowerModuleData()->m_specialPowerTemplate->getName(),
-		getObject()->getID());
+	if (RA3Scripts::ownsTeamScripts())
+		RA3Scripts::notifySpecialPowerTriggered(getObject()->getControllingPlayer(),
+			getRA3SpecialPowerModuleData()->m_specialPowerTemplate->getName(), getObject()->getID(), location);
 
 	Player *localPlayer = rts::getObservedOrLocalPlayer();
 	Relationship relationship = localPlayer->getRelationship(getObject()->getTeam());
@@ -1260,13 +1261,22 @@ static Bool ra3SPHeldWhileLeaving( Object *me, const RA3SpecialPowerTemplate *po
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 0x7B5F30: what a map script fires, option 8, is not asked whether it is ready, disabled, paid for or allowed. */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3FiredByScript( UnsignedInt commandOptions )
+{
+	return BitIsSet( commandOptions, COMMAND_FIRED_BY_SCRIPT );
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 {
-	if (ra3GateBlocks())
+	const Bool byScript = ra3FiredByScript( commandOptions );
+	if (!byScript && ra3GateBlocks())
 		return;
 	if (ra3SPHeldWhileLeaving( getObject(), getRA3SpecialPowerModuleData()->m_specialPowerTemplate, nullptr, nullptr, INVALID_ANGLE, commandOptions ))
 		return;
-	if (m_pausedCount > 0 || !ra3CanAfford() || !ra3ConditionsAllow( nullptr ))
+	if (!byScript && (m_pausedCount > 0 || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )))
 		return;
 
 	initiateIntentToDoSpecialPower( nullptr, nullptr, nullptr, commandOptions );
@@ -1278,11 +1288,12 @@ void RA3SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
-	if (ra3GateBlocks() || !obj)
+	const Bool byScript = ra3FiredByScript( commandOptions );
+	if (!obj || (!byScript && ra3GateBlocks()))
 		return;
 	if (ra3SPHeldWhileLeaving( getObject(), getRA3SpecialPowerModuleData()->m_specialPowerTemplate, obj, nullptr, INVALID_ANGLE, commandOptions ))
 		return;
-	if (m_pausedCount > 0 || !ra3CanAfford() || !ra3ConditionsAllow( obj ))
+	if (!byScript && (m_pausedCount > 0 || !ra3CanAfford() || !ra3ConditionsAllow( obj )))
 		return;
 
 	if (TheGlobalData->m_ra3Only)
@@ -1297,11 +1308,12 @@ void RA3SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt com
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
-	if (ra3GateBlocks() || loc == nullptr)
+	const Bool byScript = ra3FiredByScript( commandOptions );
+	if (loc == nullptr || (!byScript && ra3GateBlocks()))
 		return;
 	if (ra3SPHeldWhileLeaving( getObject(), getRA3SpecialPowerModuleData()->m_specialPowerTemplate, nullptr, loc, angle, commandOptions ))
 		return;
-	if (m_pausedCount > 0 || !ra3CanAfford() || !ra3ConditionsAllow( nullptr ))
+	if (!byScript && (m_pausedCount > 0 || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )))
 		return;
 
 	if (TheGlobalData->m_ra3Only)

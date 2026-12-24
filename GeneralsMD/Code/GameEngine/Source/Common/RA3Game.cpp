@@ -90,6 +90,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3BridgeView.h"
+#include "GameLogic/RA3ScriptData.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3HitReactionBehavior.h"
@@ -4162,7 +4163,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				u->setName(AsciiString(w[3].c_str()));
 				if (TheScriptEngine)
-					TheScriptEngine->transferObjectName(AsciiString(w[3].c_str()), u);
+					RA3Scripts::transferObjectName(AsciiString(w[3].c_str()), u);
 			}
 		}
 		else if (w[1] == "kill_player" && w.size() >= 3 && ThePlayerList)
@@ -4276,21 +4277,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		else if (w[1] == "act" && w.size() >= 3)
 		{
-			Parameter *parms[MAX_PARMS] = {nullptr};
-			Int np = 0;
-			for (size_t pi = 3; pi < w.size() && np < MAX_PARMS; ++pi)
+			std::vector<RA3ScriptParameter> parms;
+			for (size_t pi = 3; pi < w.size(); ++pi)
 			{
 				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : w[pi].c_str();
-				Parameter *p = newInstance(Parameter)(Parameter::TEXT_STRING, 0);
-				p->friend_setString(AsciiString(tok));
-				p->friend_setInt(atoi(tok));
-				p->friend_setReal((Real)atof(tok));
-				parms[np++] = p;
+				parms.push_back(RA3ScriptParameter(tok));
 			}
-			ScriptAction *act = newInstance(ScriptAction)(ScriptAction::NO_OP);
-			act->friend_setRA3ForTest(w[2].c_str(), np, parms);
-			RA3Scripts::executeActionForTest(act);
-			deleteInstance(act);
+			const RA3ScriptAction act(w[2].c_str(), parms);
+			RA3Scripts::executeActionForTest(&act);
 		}
 		return;
 	}
@@ -4300,21 +4294,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (w[2] == "cond" && w.size() >= 6)
 		{
 			const size_t opIdx = w.size() - 2;
-			Parameter *parms[MAX_PARMS] = {nullptr};
-			Int np = 0;
-			for (size_t pi = 4; pi < opIdx && np < MAX_PARMS; ++pi)
+			std::vector<RA3ScriptParameter> parms;
+			for (size_t pi = 4; pi < opIdx; ++pi)
 			{
 				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : w[pi].c_str();
-				Parameter *p = newInstance(Parameter)(Parameter::TEXT_STRING, 0);
-				p->friend_setString(AsciiString(tok));
-				p->friend_setInt(atoi(tok));
-				p->friend_setReal((Real)atof(tok));
-				parms[np++] = p;
+				parms.push_back(RA3ScriptParameter(tok));
 			}
-			Condition *cond = newInstance(Condition)(Condition::CONDITION_TRUE);
-			cond->friend_setRA3ForTest(w[3].c_str(), np, parms, FALSE);
-			const Real got = RA3Scripts::evaluateConditionForTest(cond) ? 1.0f : 0.0f;
-			deleteInstance(cond);
+			const RA3ScriptCondition cond(w[3].c_str(), parms);
+			const Real got = RA3Scripts::evaluateConditionForTest(&cond) ? 1.0f : 0.0f;
 			char text[192];
 			snprintf(text, sizeof(text), "campaign5 cond %s %.0f %s %s", w[3].c_str(), got, w[opIdx].c_str(), w[opIdx + 1].c_str());
 			expectResult(c, compare(got, w[opIdx], (Real)atof(w[opIdx + 1].c_str())), text);

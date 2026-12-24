@@ -52,6 +52,7 @@
 #include "Common/PlayerList.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: Pathfinder::ra3Rules4Game, the save's version)
 #include "Common/GlobalData.h"	// (E234: m_ra3Only, the save's version read back)
 #include "Common/LogicSwitch.h"	// (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: GGC_LOGIC_ENV)
@@ -89,6 +90,8 @@ UnsignedInt Money::withdraw(UnsignedInt amountToWithdraw, Bool playSound)
 void Money::deposit(UnsignedInt amountToDeposit, Bool playSound, Bool trackIncome)
 {
 	amountToDeposit = ra3CheatScaled(amountToDeposit);	// OpenCNC (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) the AI's cheat on every income
+	if (TheGlobalData->m_ra3Only)
+		amountToDeposit = RA3Scripts::incomeUnderCap(m_playerIndex, m_money, amountToDeposit);
 	if (amountToDeposit == 0)
 		return;
 

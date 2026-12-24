@@ -56,6 +56,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/RA3PushGame.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
@@ -1385,7 +1386,7 @@ void RA3PhysicsBehavior::onCollide(Object *other, const Coord3D *loc, const Coor
 			other->clearDisabled(DISABLED_UNMANNED);
 			other->setCaptured(true);
 			other->defect(obj->getTeam(), 0);
-			TheScriptEngine->transferObjectName(obj->getName(), other);
+			RA3Scripts::transferObjectName(obj->getName(), other);
 			TheGameLogic->destroyObject(obj);
 		}
 		return;

@@ -616,6 +616,14 @@ bool hasFinishedVideo(const char *movieName)
 	return g_state.finishedVideos.find(toLowerAscii(movieName)) != g_state.finishedVideos.end();
 }
 
+bool takeFinishedVideo(const char *movieName)
+{
+	if (!hasFinishedVideo(movieName))
+		return false;
+	g_state.finishedVideos.erase(toLowerAscii(movieName));
+	return true;
+}
+
 bool isHotSpotActive(const char *id)
 {
 	const HotSpot *hs = findHotSpot(id);

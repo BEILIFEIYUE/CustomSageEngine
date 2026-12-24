@@ -226,6 +226,8 @@ bool isHotKeySlotBlocked(const char *slot);
 bool hasProposition(const char *name);
 bool hasTriggeredEvent(const char *name);
 bool hasFinishedVideo(const char *movieName);
+/// as hasFinishedVideo, and it is not so again until the film has played again (0x573820)
+bool takeFinishedVideo(const char *movieName);
 bool isHotSpotActive(const char *id);
 
 // --- Script / UI mutators (used by T3 script actions and T4 Lua hooks/tests) ---

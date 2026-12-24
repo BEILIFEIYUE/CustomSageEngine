@@ -30,11 +30,14 @@
 
 class DataChunkInput;
 struct DataChunkInfo;
-class Condition;
 class Object;
 class Player;
 class RA3UpgradeTemplate;
-class ScriptAction;
+class RA3ScriptAction;
+class RA3ScriptCondition;
+class Snapshot;
+class Team;
+class TeamPrototype;
 class ThingTemplate;
 
 namespace RA3Scripts
@@ -110,6 +113,30 @@ const char *scriptVictoryResult();
 /// Per-newMap and per-frame RA3 script engine hooks (called from ScriptEngine::newMap / ScriptEngine::update)
 void onNewMap();
 void update();
+/// after the teams' own updates: the sequential scripts (0x5AE550)
+void updateSequences();
+
+/// Whether the teams' scripts are Red Alert 3's; Zero Hour's Team then asks the functions below instead of its own engine
+Bool ownsTeamScripts();
+/// a team's "on create", "on destroyed", "enemy sighted"... script (0x5ADDA0)
+void runTeamScript(const AsciiString &scriptName, Team *team);
+/// a team's generic scripts, every frame (0x842D90)
+void updateGenericScripts(Team *team);
+/// whether a computer player may make a team (0x8432B0), and the actions of that script
+Bool evaluateProductionCondition(const TeamPrototype *proto);
+Bool productionConditionHasActions(const TeamPrototype *proto);
+void runProductionActions(const TeamPrototype *proto, Team *team);
+
+/// how much of an income a player may keep under his money cap (PLAYER_SET_MONEY_CAP, 0x8493A0)
+UnsignedInt incomeUnderCap(Int playerIndex, UnsignedInt money, UnsignedInt income);
+/// REDALERT_DISABLE_THREAT_LEVEL_BONUS (0x585C40): the threat level gives this player's units nothing
+Bool threatBonusDisabled(Int playerIndex);
+
+/// gives an object a name, and with it the player colour the scripts gave the one that had it
+void transferObjectName(const AsciiString &name, Object *to);
+
+/// the scripts' part of a saved game
+Snapshot *stateSnapshot();
 
 /// Whether Phase 5 campaign script extensions are active (!GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD under RA3 rules 4)
 Bool campaignScriptsP5On();
@@ -131,8 +158,8 @@ void notifyHotSpotActivated(const AsciiString &id);
 /// Scenario / test helpers for deterministic condition & action verification
 void setHasRA3ScriptsForTest(Bool on);
 Int getCounterValue(const char *counterName);
-Bool evaluateConditionForTest(Condition *c);
-void executeActionForTest(ScriptAction *a);
+Bool evaluateConditionForTest(const RA3ScriptCondition *c);
+void executeActionForTest(const RA3ScriptAction *a);
 void setSidePersonalityForTest(const char *playerName, const char *personality);
 Bool evalDifficultyScriptForTest(Bool easy, Bool normal, Bool hard);
 
