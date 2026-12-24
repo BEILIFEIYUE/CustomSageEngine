@@ -191,7 +191,8 @@ class MilesAudioManager : public AudioManager
 		///< NOTE NOTE NOTE !!DO NOT USE THIS IN FOR GAMELOGIC PURPOSES!! NOTE NOTE NOTE
 		virtual Bool isCurrentlyPlaying( AudioHandle handle ) override;
 
-		virtual void notifyOfAudioCompletion( uintptr_t handle, UnsignedInt flags ) override; ///< Is called on MSS Timer thread
+		void audioCompleted( uintptr_t handle, UnsignedInt flags );		///< from the audio's own thread
+		virtual void notifyOfAudioCompletion( uintptr_t handle, UnsignedInt flags ) override; ///< (on the main thread: audioCompleted, processCompleted)
 		virtual PlayingAudio *findPlayingAudioFrom( uintptr_t handle, UnsignedInt flags );
 
 		virtual UnsignedInt getProviderCount() const override;
@@ -337,6 +338,13 @@ class MilesAudioManager : public AudioManager
 		CriticalSectionClass m_playing3DSoundsCS;
 		CriticalSectionClass m_playingStreamsCS;
 		CriticalSectionClass m_fadingAudioCS;
+
+		// OpenCNC: the sounds the audio's own thread told the end of. What follows (the next loop's file, where its object
+		// is) belongs to the main thread: that thread only leaves the handle here, update() does the rest.
+		struct Completed { uintptr_t handle; UnsignedInt flags; };
+		std::vector<Completed> m_completed;
+		CriticalSectionClass m_completedCS;
+		void processCompleted();
 
 		AudioFileCache *m_audioCache;
 		PlayingAudio *m_binkHandle;

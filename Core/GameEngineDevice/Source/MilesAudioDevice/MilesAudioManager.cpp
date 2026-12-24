@@ -499,6 +499,7 @@ void MilesAudioManager::reset()
 void MilesAudioManager::update()
 {
 	AudioManager::update();
+	processCompleted();
 	setDeviceListenerPosition();
 	processRequestList();
 	processPlayingList();
@@ -1547,6 +1548,7 @@ void MilesAudioManager::closeDevice()
 			freeAllMilesHandles();
 			unselectProvider();
 			AIL_shutdown();
+			m_completed.clear();
 			m_milesLoaded = false;
 		}
 		MilesLoader::unload();
@@ -1601,6 +1603,34 @@ Bool MilesAudioManager::isCurrentlyPlaying( AudioHandle handle )
 	}
 
 	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+void MilesAudioManager::audioCompleted( uintptr_t handle, UnsignedInt flags )
+{
+	CriticalSectionClass::LockClass lock(m_completedCS);
+	m_completed.push_back(Completed{ handle, flags });
+}
+
+//-------------------------------------------------------------------------------------------------
+void MilesAudioManager::processCompleted()
+{
+	std::vector<Completed> completed;
+	{
+		CriticalSectionClass::LockClass lock(m_completedCS);
+		completed.swap(m_completed);
+	}
+	for (const Completed &c : completed)
+	{
+		const PlayingAudio *playing = findPlayingAudioFrom(c.handle, c.flags);
+		// (stopped meanwhile; or the handle plays another sound already)
+		if (playing == nullptr
+			|| (c.flags == PAT_Sample && MilesEmu::AIL_sample_started((HSAMPLE)c.handle))
+			|| (c.flags == PAT_3DSample && MilesEmu::AIL_3D_sample_started((H3DSAMPLE)c.handle))
+			|| (c.flags == PAT_Stream && MilesEmu::AIL_stream_started((HSTREAM)c.handle)))
+			continue;
+		notifyOfAudioCompletion(c.handle, c.flags);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3027,6 +3057,14 @@ void MilesAudioManager::playStream( AudioEventRTS *event, HSTREAM stream )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC: how long before its end a sound is told of: one that goes on for ever has its next loop ready after a slow frame too
+static S32 endNotice( const AudioEventRTS *event )
+{
+	const AudioEventInfo *info = event->getAudioEventInfo();
+	return info && BitIsSet(info->m_control, AC_LOOP) && info->m_loopCount == 0 ? 120 : 30;
+}
+
+//-------------------------------------------------------------------------------------------------
 void *MilesAudioManager::playSample( AudioEventRTS *event, HSAMPLE sample )
 {
 	AIL_init_sample(sample);
@@ -3042,6 +3080,7 @@ void *MilesAudioManager::playSample( AudioEventRTS *event, HSAMPLE sample )
 		AIL_set_sample_file(sample, fileBuffer, 0);
 
 		// Start playback
+		MilesEmu::AIL_set_sample_end_notice(sample, endNotice(event));
 		AIL_start_sample(sample);
 	}
 
@@ -3089,6 +3128,7 @@ void *MilesAudioManager::playSample3D( AudioEventRTS *event, H3DSAMPLE sample3D 
 			initFilters3D(sample3D, event, pos);
 
 			// Start playback
+			MilesEmu::AIL_set_3D_sample_end_notice(sample3D, endNotice(event));
 			AIL_start_3D_sample(sample3D);
 		}
 		return fileBuffer;
@@ -3296,19 +3336,19 @@ void MilesAudioManager::friend_forcePlayAudioEventRTS(const AudioEventRTS* event
 //-------------------------------------------------------------------------------------------------
 void AILCALLBACK setSampleCompleted( HSAMPLE sampleCompleted )
 {
-	TheAudio->notifyOfAudioCompletion((uintptr_t) sampleCompleted, PAT_Sample);
+	static_cast<MilesAudioManager *>(TheAudio)->audioCompleted((uintptr_t) sampleCompleted, PAT_Sample);
 }
 
 //-------------------------------------------------------------------------------------------------
 void AILCALLBACK set3DSampleCompleted( H3DSAMPLE sample3DCompleted )
 {
-	TheAudio->notifyOfAudioCompletion((uintptr_t) sample3DCompleted, PAT_3DSample);
+	static_cast<MilesAudioManager *>(TheAudio)->audioCompleted((uintptr_t) sample3DCompleted, PAT_3DSample);
 }
 
 //-------------------------------------------------------------------------------------------------
 void AILCALLBACK setStreamCompleted( HSTREAM streamCompleted )
 {
-	TheAudio->notifyOfAudioCompletion((uintptr_t) streamCompleted, PAT_Stream);
+	static_cast<MilesAudioManager *>(TheAudio)->audioCompleted((uintptr_t) streamCompleted, PAT_Stream);
 }
 
 //-------------------------------------------------------------------------------------------------
