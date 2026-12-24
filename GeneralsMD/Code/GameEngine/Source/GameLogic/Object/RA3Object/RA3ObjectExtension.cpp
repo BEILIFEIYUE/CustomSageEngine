@@ -550,6 +550,13 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ void RA3ObjectExtension::giveUpgradesOf(Object *obj, const Object *from)
+{
+	make(obj).m_upgradesCompleted.set( make(const_cast<Object *>(from)).m_upgradesCompleted );
+	obj->updateUpgradeModules();
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ void RA3ObjectExtension::removeUpgrade(Object *obj, const RA3UpgradeTemplate *upgradeT)
 {
 	if (!upgradeT)
@@ -1379,6 +1386,9 @@ static Bool ra3DeathEvaOn()
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::dying(const DamageInfo *damageInfo)
 {
+	// (Command & Conquer 3, 61EB48 -> 60C1D1) one that is with another, or those with it, are not any more
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(m_object))
+		ai->uncombineAll();
 	// (0x0079ECB0) killed on the move: DYING_WASMOVING, for its death's look (AIDeadState takes MOVING off)
 	if (const Drawable *draw = m_object->getDrawable())
 		if (draw->getModelConditionFlags().test(MODELCONDITION_MOVING))

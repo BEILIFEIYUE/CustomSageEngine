@@ -218,6 +218,7 @@ private:
 	Real m_ra3SeaMinZ = -1.0e9f;
 
 	Bool m_ra3HasRawVerticalStep = FALSE;
+	Bool m_ra3ZeroHeightToo = FALSE;	///< SURFACE_RELATIVE_HEIGHT_ALLOW_ZERO_HEIGHT
 	Real m_ra3RawTakeOffSpeed = 0.0f;
 	Real m_ra3RawSlowDownDelta = 0.0f;
 	Real m_ra3RawSlowDownTime = 2.0f;

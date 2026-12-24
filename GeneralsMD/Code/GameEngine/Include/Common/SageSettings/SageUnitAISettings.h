@@ -11,6 +11,9 @@
 
 #include "GameLogic/RA3ObjectFilter.h"
 
+#include <map>
+#include <string>
+
 class Object;
 class SageAssetManager;
 
@@ -25,6 +28,13 @@ public:
 	Bool isLoaded() const { return m_loaded; }
 	/// what the code shared with Zero Hour reads, into GlobalData
 	void applyToEngine() const;
+
+	/// Command & Conquer 3 has no such asset: the same values in the GameData block of its data\ini\gamedata.ini (1.9: parse
+	/// table A63D20..), into GlobalData too. GGC_CC3_GAMEDATA_OLD=1: the engine's, as before
+	void setFromGameDataIni(const std::map<std::string, float> &values);
+	/// (Command & Conquer 3, 5DD99B) with a range multiplied by more than 1 inside a garrison: no farther than it sees, plus
+	/// its bounding circle (57AFA2)
+	Real garrisonedReach(const Object *obj, Real multiplier, Real reach) const;
 
 	/// 6F9260: a weapon's range (and a blast from the shooter) inside a garrison
 	Real garrisonedRange(const Object *obj) const;
@@ -71,5 +81,6 @@ public:
 
 private:
 	Bool m_loaded = FALSE;
+	Bool m_fromGameDataIni = FALSE;	///< (setFromGameDataIni)
 	Bool m_ownPlacement = FALSE;	///< Red Alert 3's or Uprising's: the fields the engine had from its INI files too
 };

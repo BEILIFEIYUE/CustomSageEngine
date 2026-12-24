@@ -255,6 +255,196 @@
 **验证**：将军 5 个回放 0 差；65 个场景新旧两档都是 0 差、没有新的不过项；27 关开局测试全过。字幕在苏联第 3 关里截图看过。音乐淡入淡出、环境声暂停、跟随镜头的高度、冻结画面和去掉阵营色没有专门的场景，没有用眼睛看过。
 没做：黑边和 `OPTIONS_SET_OCCLUSION_MODE` 里"被挡住的单位画剪影"的开关（我们的渲染还没有剪影）；`CAMERA_LOOK_TOWARD_OBJECT` 的高度（官方战役不用）。
 
+## 2026-12-24 CC3 雷达干扰和黑入
+
+**现象**：Nod 行动中心的雷达干扰导弹、毒液的信号发生器按了没有反应。
+
+**原版**（红警 3 1.12 / CC3 1.9，E1；两边一样，红警 3 原版单位都不用，所以先写红警 3 的）：
+- 干扰 RadarJamSpecialPower（0x7C9930 → 0x6EB030；CC3 0x631225）：给发动者的敌对和中立玩家（0x839170，掩码 12）记一条：到期帧、地点、半径。半径为负就没有雷达（0x4DBF50、0x845B10；CC3 0x4BB11B、0x49EC97），原版数据是 -1。电脑玩家永远有雷达，不受影响。
+- 黑入 RadarHackSpecialPower（0x7C9890；CC3 0x66054C）：雷达还在，物体层不再刷新，点停在原处（0xB198A0；CC3 0x7D32C1、0xA19DAC）。
+- 时长去尾取整（0x46BD8F）；到期帧小于当前帧才删（0x4C6E2E、0x4B0F35）。
+- 界面：盖子合上，GUI:RadarJammedMessage 加剩余时间，分和秒（0xAE5FE0、0xA7A120、0xAEF1C0）；雷达没了、回来各响一声（0x7D31AE）。
+
+**修改**：`RA3RadarJamSpecialPower`、`RA3RadarHackSpecialPower`（CC3 继承），记录放在 `RA3Player`（存档版本 16）；ActivateModuleSpecialPower 能触发干扰模块；`hud/radar.lua` 显示提示。`RA3AptRender`：自己带换行、每行都放得下的居中文字逐行对齐（以前按所有字排成一行的宽度算，偏到框外）。开关 `GGC_CC3_RADARJAM_OLD`、`GGC_RA3_RADARJAM_OLD`、`GGC_RA3_APT_LINES_OLD`。
+
+**没做**：
+- 半径为正的干扰（圈内的东西不上雷达，0x4BB0B4）：没有数据用。
+- 干扰和黑入开始时 0.25 秒的雪花画面（0x4DBEBD、0x4DBF93）：画法没查。
+- 黑入的假信号（0x76AB50、0x654B41）：两个游戏里只找到写入，没找到读取。
+- 黑入期间新的雷达事件圈：原版不更新，我们照画。
+
+**测试**：将军 5 个回放 0 差；红警 3 典型 12 个 0 差；新场景 `cc3_radarjam` 开关两档都过，`radarjam`（红警 3，含界面）11 项都过，开窗口看过截图；CC3 没有新的不过项；开关设 1 和以前相同。CC3 自己的界面还没接，CC3 局里看不到提示。
+
+## 2026-12-24 CC3 离子风暴随母舰走
+
+**现象**：行星突击母舰放出离子风暴后走开，风暴永远留在原地。狙击小队呼叫空袭没有反应。
+
+**原版**（红警 3 1.12 / CC3 1.9，E1）：
+- OCLMonitorSpecialAbilityUpdate：红警 3 也有这个类（虚表 0xC45500，原版单位都不用），所以先写红警 3 的。更新 0x7894B0、开始 0x757460、放掉 0x757370、名单空不空 0x771110；造出来的东西由 OCLSpecialPower 交给同一个技能的它（0x784940，CC3 0x6310DE）。名单不空时收起停在最后一帧（0x774230）。放掉时加状态 OCLMONITOR_MONITOR_RELEASED，KILL_WHEN_RELEASED 的（离子风暴）就死（0x662F66）。
+- PreparationTime 0x740440；StartRechargeOnExit：正常结束才充能（0x773E10），被取消不充。
+- ActivateModuleSpecialPower 的启动 0x5FCBC2：在自己的位置、目标位置或对目标物体触发别的技能模块。
+
+**修改**：`RA3OCLMonitorSpecialAbilityUpdate`（`CC3OCLMonitorSpecialAbilityUpdate` 继承），`RA3SpecialAbilityUpdate` 加准备阶段、按结束充能、触发别的技能。开关 `GGC_CC3_OCLMONITORABILITY_OLD`、`GGC_RA3_OCLMONITORABILITY_OLD`。
+
+**原版砍掉的功能**：狙击小队的呼叫空袭（SpecialPowerCallAirstrike）没有任何命令面板引用；它的飞机 GDIOrca_Airstrike 的 PreattackDistance 是 0，也没有 RunOffMapBehavior，按原版代码飞到目标上空就停住。照原样，不补。战役白宫一关用另一套数据（SpecialPowerCallAirstrikeSPWashington），没测。
+
+**没做**：PreTriggerUnstealthTime（0x6230D5 → 0x4EFB44，对小队成员怎么生效没读）。
+
+**测试**：将军 5 个回放 0 差；红警 3 典型 12 个 0 差；新场景 `cc3_ionstorm` 开关两档都过；CC3 没有新的不过项；开关设 1 和以前相同。
+
+## 2026-12-24 CC3 小队登上自己呼叫来的运输机
+
+**现象**：步兵小队呼叫运输机，飞机来了，小队不上去。
+
+**原版**（CC3 1.9，E1）：造出来的东西有 AI 时（0x640CD6）使用者加状态 133 DELAYED_ENTER_STRUCTURE，记下它；使用者空闲时（0x61CBC5）下命令 62 → 0x61D5C2 → 状态 56 AIMoveToPositionAndEnterState：进 0x59155D 走过去并告诉对方要上来，每帧 0x5A48B0 等运输直升机落稳（0x5C5478），到了或有成员够近就整队上去，出 0x598E69 告诉对方不上了。
+
+**修改**：`CC3AIUpdateInterface` 的更新和状态机（只给有 `CC3CreateAndEnterObjectSpecialPower` 的单位加 56），`CC3CreateAndEnterObjectSpecialPower` 存档版本 2（记着要上的东西）。步兵小队有两个这种技能（散兵坑、运输机），取正在等的那个。开关 `GGC_CC3_CALLTRANSPORT_OLD`。
+
+**没做**：路上先打敌人再上（AI+1024）；对方运着敌人时先让他们下来；玩家直接命令小队上一架在天上的运输机，仍是一下令就算进去（原版怎么做没查）。
+
+**测试**：将军 5 个回放 0 差；红警 3 典型 12 个 0 差；`cc3_transport` 17 项全过（以前 4 个不过）；开关设 1 和以前相同。
+
+## 2026-12-24 CC3 从地图边缘来的支援技能
+
+**现象**：GDI 的轰炸、空降、猎犬、猎杀小队，Nod 的布雷、播撒泰矿、泰矿蒸汽弹、红影突击队，思金的修理无人机，按了没有效果：导入器不认识这些造法（CreateLocation），整个跳过，共 21 处。
+
+**原版**（CC3 1.9，E1）：
+- 在哪造 0x64A948：源或目标附近的地图边，再挪到最近的可走格（0x6FF8D7、0x6FDB04）。
+- 造物表 0x6461F6：SPAWN_AROUND 0x610779、目标偏移、扫射、到了就卸兵离开。
+- 扫射机：开始 0x6245F1，接近 0x602C95，投弹 0x62466D（俯冲 0x5DC0BB、抖动 0x5C85F9），拉起 0x5EB3D5，离开 0x5EB45C。
+- 离开地图 0x65BCDE：AI 命令 52（0x61D4E6、0x59083B），把目标接在路径末尾，到了就删。
+- 载员 0x617DD2。
+
+**修改**：`CC3OCLSpecialPower`、`CC3StrafeAreaUpdate`、`RA3RunOffMapBehavior::runOffMapTo`、`RA3AIUpdateInterface::moveToAndDelete`，造物表和导入器读新的字段。开关 `GGC_CC3_OCLEDGE_OLD`。
+
+**没做**：狙击空袭和离子风暴（下一个包）；模型状态 RUNNING_OFF_MAP（引擎没有）；载员的 Upgrade 条件和一架多种载员（原版数据没有用到）。
+
+**测试**：将军 5 个回放 0 差；红警 3 典型 12 个 0 差；CC3 没有新的不过项；新场景 `cc3_edgepowers` 开关两档都过；开关全设 1 和以前相同。
+
+## 2026-12-24 CC3 运输直升机自己的状态机
+
+**现象**：V-35、Nod 运输机到了地方一直悬停，不降落，放不下人也接不了人。CC3 的数据没有 StateMachineMode，它们落到 0 号根状态机，里面没有降落；车也上不了 V-35（将军的运输模块默认只许步兵）。
+
+**原版**（CC3 1.9，E1）：
+- 状态机 ChinookAIStateMachine 0x5C5169，和将军的 ChinookAIUpdate 同一血统：1001 起飞、1002 降落、1003 飞到再降落、1004 到 1006 飞到、降落、放人、起飞，1007 到 1011 再加 1015 等人下完、起飞、飞出地图。失败一律回 0。
+- 命令 0x61C3ED：移动并卸兵；带 FlyOffMapOnUnload 时和"移动、卸兵、离开"一样；在地上收到别的命令先起飞；起降中收到的命令留着。
+- 每帧 0x66C845：有人要上下就降落；地上没人要上下，等 DelayAFterLoadingOrUnloading（0x5C548B）后起飞。
+- 起降 0x5FF629、0x5E87CB、0x5E88D3；放人 0x5E866D；等人下完 0x5E86A1、0x5E86DF；飞出地图 0x5D70B9（FlyOffMap：直走、掉头、最近的边）、0x5C5008（出了带边框的地图就删）。
+
+**修改**：新类 `CC3TransportHelicopterAIUpdate`（继承 `RA3AIUpdateInterface`），状态表 = 平常的 0 号表加它自己的 12 个。它代替 `CC3FlyOffAfterUnloadUpdate`。CC3 运输机收谁只看 PassengerFilter。开关 `GGC_CC3_TRANSPORTAI_OLD`。
+
+**没做**：机场维修（0x5FF99B）；1012 到 1014 把人放进另一个容器；离开时不再让人上（0x61773B）；呼叫来的运输机接小队（DELAYED_ENTER_STRUCTURE，0x640CD6、0x61CBC5、命令 62 的状态 56，证据已读全，下一个包做），所以 `cc3_transport` 还有 4 个不过项。
+
+**测试**：将军 5 个回放 0 差；红警 3 典型 12 个 0 差；CC3 没有新的不过项；新场景 `cc3_airlift` 开关两档都过；开关全设 1 和以前相同。
+
+## 2026-12-24 CC3 飞行高度和移动到达
+
+**现象**：布雷机（Lift 20%）贴着地面飞；轰炸机停下时在 36 到 310 之间上下晃；没用红警 3 新移动器的单位离目标还差两帧路程就停（布雷机差 39，轰炸机差 24）。
+
+**原版**（CC3 1.9，E1 + E2）：
+- 高度：0x6390DA 的 2、3、4 号（SURFACE_RELATIVE_HEIGHT_ALLOW_ZERO_HEIGHT、SURFACE_RELATIVE_HEIGHT、ABSOLUTE_HEIGHT）走 0x639550：想要的高度减现在的高度，乘 PreferredHeightDamping，再由 0x5CAAEA 定这一帧走多少：有 TakeOffAndLandingSpeed 且剩下的超过 TakeOffAndLandingSlowDownDelta 就走一个速度，否则走剩下的 ÷ TakeOffAndLandingSlowDownTime 的帧数（至少 1）。直接加到 z 上，Lift 不参与。上升超过 0.5 加 CLIMBING，下降超过 0.5 加 RAPPELLING。
+- 到达：0x582FC3：剩下的路 < CloseEnoughDist；或者终点之后还要走的距离（AI+376）比现在的速度大、且剩下不到两帧。普通移动开始时 AI+376 清 0（0x58EDAD）。
+
+**修改**：`RA3Locomotor::cc3KeepHeight`；`AIInternalMoveToState::updateSage` 对 CC3 一律用上面的判定。开关 `GGC_CC3_FLY_Z_OLD`、`GGC_CC3_ARRIVE_OLD`。存档格式不变。
+
+**没做**：死了以后按 GameData 的重力落下（仍是以前的做法）。
+
+**测试**：将军 5 个回放 0 差；红警 3 典型 12 个 0 差；新场景 `cc3_flight` 两档都过；CC3 有 9 个场景 CRC 变了（都有飞行单位或没用新移动器的单位），没有新的不过项，`cc3_squadglide` 的老不过项从 8 个降到 6 个；开关全设 1 和以前相同。
+
+## 2026-12-24：CC3 分支合并对话 B 的红警 3 地图脚本第七到二十组和存读档修复
+
+- **范围**：`skirmishai-split`（35af44486，12 个提交）合进 `cc3数据导入`。只有本日志有冲突，两边的条目都保留。9 个文件两边都改过，逐个看过：没有互相影响。命名内存池仍是 1019 个；两边的开关没有重名。
+- **CC3 的变化**：5 个场景的 CRC 变了（cc3_all_gdi、cc3_all_nod、cc3_all_scrin、cc3_squadglide、cc3_tiberium），不过项数量不变；只把 `GGC_RA3_IMPORT_TWICE_OLD=1` 设回旧做法，37 个全部和合并前相同。原因是 CC3 有的类型以前也被装了两遍模块。
+- **验证**：编译通过；将军 5 个回放 0 差；红警 3 典型 12 个 CRC 0 差；B 的 9 个新场景和 tech_line 在开关两档都过；CC3 37 个场景没有新的不过项。
+
+## 2026-12-24：CC3 Nod 诱饵部队
+
+- **现象**：行动中心的"诱饵部队"选得了部队，放不出来：`CloneStoredObjectsSpecialPowerUpdate` 导入器没读。
+- **证据**（CC3 1.9 / 红警 3 1.12）：触发 0x640C22 / 0x7C75F0；逐个再造一份 0x640A67 / 0x795130；设置 0x630282：状态 CLONED，在 MinDestinationRadius 到 MaxDestinationRadius 之间找位置并朝外，带上原单位的升级（0x49D80B、0x60FDBD），EmptyCommandSet，属性修正（小队的每个成员都加，0x5FAE9B）；特效 0x618BAE；到 ClonedObjectLifetime 或建筑死了全部杀掉（0x66987A、0x6663F5、0x6602F9）。
+- **修改**：`RA3CloneStoredObjectsSpecialPower`（先按红警 3 写）、`CC3CloneStoredObjectsSpecialPower`（用自己的储存模块）。内存池 1019。
+- **开关**：GGC_CC3_CLONES_OLD、GGC_RA3_CLONES_OLD，设 1 和以前一样。
+- **没做**：出现时的淡入（0x46D18B、0x472FF4 没看）。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_decoys 17/17（59 秒寿命，车和 9 人小队各一份，血量 1%，能听命令，敌方的不复制）；CC3 其余 36 个、红警 3 典型 12 个全部相同；开关设 1 时全部相同。
+
+## 2026-12-24：CC3 主宰坦克展开开火
+
+- **现象**：GDI 主宰坦克（Juggernaut）一炮都打不出来。它的炮要求 RequiredFiringObjectStatus = DEPLOYED，而 `DeployStyleAIUpdate` 导入器没读，没有东西会给它这个状态。
+- **证据**（CC3 1.9）：攻击机 AttackDeployMachine 0x59C537：100 / 101 接近 → 102 展开 → 104 开火 → 106 收起；由 0x59D9E3 按单位有没有这个 AI 来选。展开 0x58C272 / 0x58C2FF，收起 0x58C368 / 0x58C42C，计时 0x57F806（时间取整帧 0x5C4077、0x5C408F）。展开着时下别的命令先收起（0x61B22D、0x5E7FC1），收起期间命令存着（0x60B7B9、0x60BFC4）。目标死了攻击机继续走，自己收起（0x59838D）。选武器和算射程只在 CheckStatusFlagsInRangeChecks 时才看开火状态（0x60E44B；红警 3 0x7421B0），全库只有主宰坦克这一把炮关掉了它。
+  红警 3 1.12 有同名模块（0xC4AB58）和两个状态，但没有任何地方建 AIDeployState，行为和普通 AI 一样。
+- **修改**：`RA3DeployStyleAIUpdate`（普通 AI 加两个时间）、`CC3DeployStyleAIUpdate`（攻击机、两个状态、命令处理）；0 号根状态机加 82（CC3 的 84）；`RA3WeaponTemplate::ra3ChoiceStatusAllows`。共用的 `AttackStateMachine` 加了一个空构造函数，建攻击机的两处先问 CC3 这边。内存池 1017。
+- **开关**：GGC_CC3_DEPLOYSTYLE_OLD、GGC_RA3_DEPLOYSTYLE_OLD，设 1 和以前一样。
+- **没做**：警戒机自己的 102 / 106（0x59BBDE），我们的警戒走同一个攻击状态；快速目标快要跑出射程时先去追的条件（0x595B9A）。TurretsMustCenterBeforePacking、MustDeployToAttack、DeployedAttributeModifierName 等字段原版没有代码读，没有导入。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_deploystyle 18/18（1 秒展开、三发打掉 2250 血、下移动命令先收 1 秒再走、目标没了自己收起）；CC3 其余只有摆着主宰坦克的 cc3_all_gdi、cc3_lineup 的 CRC 变；红警 3 典型 12 个相同；开关设 1 时全部相同。
+
+## 2026-12-24：CC3 Nod 隐形力场
+
+- **现象**：行动中心的"隐形力场"放出去没有效果，`GrantUpgradeAreaOfEffectSpecialPower` 和车辆身上的 `StealthUpgrade` 导入器都没读。
+- **证据**（CC3 1.9 / 红警 3 1.12）：对地点放 0x630A9B / 0x7C7E80：半径内（圆心到圆心的平面距离）活着、过滤器通过的物体，逐个给还没有的升级 0x61927C / 0x7848C0；对物体放 0x640F30 / 0x7C7E50。StealthUpgrade 0x603158 / 0x603165：设清状态 18 CAN_STEALTH；红警 3 没有这个模块。
+- **修改**：`RA3GrantUpgradeAreaSpecialPower`（先按红警 3 写，CC3 继承）、`CC3StealthUpgrade`。内存池 1012。
+- **开关**：GGC_CC3_CLOAKFIELD_OLD、GGC_RA3_GRANTAREA_OLD，设 1 和以前一样。
+- **没做**：隐形本身还是将军的 StealthUpdate 顶着，没换成 CC3 的 InvisibilityUpdate（0x4C7042、0x630D08、0x64106F）。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_cloakfield 8/8；CC3 其余 34 个、红警 3 典型 12 个全部相同；开关设 1 时全部相同。
+
+## 2026-12-24：CC3 基地车、工程车、前哨车能展开，建造场和战斗基地能打包
+
+- **现象**：CC3 的基地车按"展开"没有反应，GDI 工程车和三方的前哨车也一样；建造场不能打包。`ReplaceSelfUpgrade` 和 `GiveOrRestoreUpgradeSpecialPower` 两种模块导入器都没读。
+- **证据**（CC3 1.9 / 红警 3 1.12）：技能 0x6306C8、没地方就不能用 0x5F139D、0x5E6929 / 0x76A8A0；能不能放 0x6249AC、0x5DD15E；换成新物体 0x636E4A / 0x7CF420、0x7BD650：退还生产队列，原地原朝向，带走名字、造价、经验和血量比例；NewObjectUnpackTime 期间 UNPACKING，DisabledDuringUnpack 时不能动；没有这个时间的（前哨）按自己的 StructureUnpackUpdate 建起来。
+- **修改**：`RA3ReplaceSelfUpgrade`、`RA3GiveOrRestoreUpgradeSpecialPower`，CC3 各自继承。内存池 1009。
+- **开关**：GGC_CC3_REPLACESELF_OLD、GGC_RA3_REPLACESELFUPGRADE_OLD，设 1 和以前一样。
+- **没做**：替换时不计入建造统计（0x4A7A33）；红警 3 多出来的一步"先转到格子朝向"（0x7BDA90，时间常量没查）和 COPY_TARGET_OBJECT。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_deploy 16/16；CC3 其余只有 cc3_all_gdi 的 CRC 变，是导入次序变了（基地车会带出建造场），六种 GDI 单位逐个单独比全部相同；红警 3 典型 12 个相同；开关设 1 时全部相同。
+
+## 2026-12-24：CC3 升级类小模块和采矿车"回厂"
+
+- **现象**：老兵小队没有自带等级，母舰可以造不止一艘，火鹰的两种挂载可以同时有，采矿车没有"回厂"按钮：这四种模块导入器都没读。
+- **证据**（CC3 1.9 / 红警 3 1.12）：GrantUpgradeCreate 0x6182B2、0x618316 / 0x783640、0x7836B0；UpgradeDie 0x64065F / 0x7692A0；RemoveUpgradeUpgrade 0x644817、0x636E32 / 0x79ADA0、0x79B0C0；ReturnToDockSpecialPower 0x63150E、0x49F69C、0x496BF1 / 0x7C9EB0。
+- **修改**：`RA3UpgradeGrantModules`、`RA3ReturnToDockSpecialPower`（先按红警 3 写），CC3 各自继承；CC3 回代价最小的矿厂，红警 3 回造它的那座。内存池 1005。
+- **开关**：GGC_CC3_UPGRADEMODULES_OLD、GGC_RA3_UPGRADEMODULES_OLD，设 1 和以前一样。
+- **没做**：RemoveUpgradeUpgrade 的 UpradesGroupsToRemove（没有数据用）。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_upgrademodules 11/11；CC3 其余场景只有 cc3_all_gdi、cc3_all_nod 的 CRC 变（单位多了自带的升级，没有不过项）；红警 3 典型 12 个相同；开关设 1 时全部相同。
+
+## 2026-12-24：CC3 技能标志位按自己的编号读
+
+- **现象**：CC3 的技能模板 Flags 比红警 3 多一位（8 号 IS_TAINTABLE），我们按红警 3 的编号读，9–18 号整体错一位。
+- **证据**：CC3 1.9 自己按编号查：0x61A452 查 10（迷雾）、0x5D5272 查 9（悬崖）、0x5D5509 查 12（目标状态）；两边的名字表见 `SageEnums.h`（E2）。
+- **修改**：`RA3SpecialPowerTemplate.cpp` 读入时只对 CC3 把 9–18 移到红警 3 的 8–17。开关 GGC_CC3_SPFLAGS_OLD=1 和以前一样。
+- **验证**：将军 5 个回放 0 差；CC3 32 个、红警 3 典型 12 个场景全部相同。现有场景没有一个会走到这几条判断，效果本身没有专门的场景。
+
+## 2026-12-24：CC3 蜂群结合和分离，照 IDA 重做
+
+- **现象**：蜂群对搜索者用"结合"不起作用；旧代码里的靠近距离、分离位置、姿态都是猜的。
+- **证据**（CC3 1.9，地址见 CC3模块施工列表"蜂群结合 / 分离"）：能不能用 0x5F125A / 0x5D82DC；下令 0x640CB0 → 0x61EB99；状态 83 = 先移动过去（0x59B4B4），再贴在母车位置上（0x5870DB / 0x58CD09 / 0x587192）；附近有 CombinedAttackObjectFilter 认的目标就离开去打，打完离母车不超过视野 × 1.25 再打下一个，否则回去（0x61CBC5）；分离 0x60036F、0x61AE58；死亡和删除 0x61EB48 / 0x61EB53 → 0x60C1D1；易主 0x655CEB；互不挡路 0x655A83；玩家直接下令就分离 0x60B99D。红警 3 同名：0x813450、0x820050。
+- **修改**：`RA3CombineSpecialPower` / `RA3UncombineSpecialPower`，CC3 继承；`RA3AIUpdateCombine.cpp`；状态 81 加进 0 号和 7 号根状态机（CC3 单位都用 0 号，原版 0x59CE30）；武器读 CombinedAttackObjectFilter；AI 读 MaxCombineChildren。AI 存档版本 18，内存池 997。
+- **开关**：GGC_CC3_COMBINE_OLD、GGC_RA3_COMBINE_OLD，设 1 和以前一样。
+- **没做**：按 CombinedInfoModule 排位置（0x5C2915）、造出来就结合（0x62B5BA），行星突击舰和蜂巢用。
+- **验证**：将军 5 个回放 0 差；cc3_combine 34 过 2 不过（以前 13 个不过）；CC3 其余 31 个、红警 3 典型 12 个相同；开关设 1 时和改动前相同。
+- **遗留**（改动前就有）：搜索者移动停在离目标 40 处；Orca 的粘性探测器不跟着目标走（待办 CC3-STICKYPOD-1）。
+
+## 2026-12-24：CC3 自己的 gamedata.ini 数值；驻守射程
+
+- **现象**：CC3 的步兵进楼、进车以后射程没有变长；视野消失的延迟、受损模型的界限、点击集结的比例等用的是引擎缺省值。
+- **证据**：GameData 解析表 0xA63D20 起（E2），数值在 CC3 1.9 的 data\ini\gamedata.ini 里。射程：0x5DD926 对"在建筑里"（状态 58）的单位乘 GarrisonedRangeMultiplier（1.25）；0x5DD99B 倍率大于 1 时不超过视野加碰撞半径（0x57AFA2）。状态 58 由班驻守容器 0x61751F / 0x62E245 / 0x65ECAC 和班运输容器 0x653F7A / 0x649589 设清，班本体和每个成员都有。视野延迟 0x4DF9E5（30 秒 = 450 帧）。
+- **修改**：`SageUnitAISettings::setFromGameDataIni`、`garrisonedReach`；`CC3Horde.cpp` 的 `markInside`。开关 GGC_CC3_GAMEDATA_OLD=1 和以前一样。
+- **没做**：gamedata.ini 里其余的数值和胜负判定过滤器（待办 CC3-GDINI-1）；红警 3 的同一个射程上限（RA3-GARRISON-CAP）。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_garrisonrange 8/8（步枪兵 255 → 318.75）；CC3 29 个场景的 CRC 因视野延迟而变，但场景里的位置、血量、期望逐行相同；红警 3 典型 12 个相同；开关设 1 时和改动前相同。
+
+## 2026-12-24：CC3 主脑传送照原版；红警 3 先有 RA3TeleportToCasterSpecialPower
+
+- **现象**：主脑把圈里的单位送走后，单位按出发时的相对位置落下；原版是各自找一个目标点附近的位置，背对目标点。以前靠红警 3 超时空传送仪的模块代读，它对 CC3 的数据不起作用。
+- **证据**：记下单位 0x631AB1；放下单位 0x660922、0x6606EA（以目标点为中心，在 MinDestinationRadius 到 MaxDestinationRadius 之间找位置，朝外）；小队 0x6271B2 → 0x62DCBF（重新排位，队员直接落在自己的位置上）。红警 3 1.12 里同名模块是 0x7CAE30，它自己的单位都不用。
+- **修改**：`CC3StoreObjectsSpecialPower`（新）、`RA3TeleportToCasterSpecialPower`（新，先按红警 3 写）、`CC3TeleportToCasterSpecialPower`（继承它）；`RA3SpecialAbilityUpdate` 加 `onTriggered` 钩子；导入器 `cc3TeleportModule`。内存池 990。
+- **开关**：GGC_CC3_TELEPORT_OLD、GGC_RA3_TELEPORT_CASTER_OLD，设 1 和以前一样。
+- **没做**：传送时的催化伤害（待办 CC3-TELE-1）。
+- **验证**：将军 5 个回放 0 差；cc3_mastermind 38/38（改了传送后位置的期望，见代批期望清单；以前 5 个不过）；CC3 31 个场景里只有 cc3_mastermind、cc3_teleport 的 CRC 变（后者是队员精确落位），红警 3 典型 12 个相同；开关全设 1 时两个场景和改动前相同。
+- **遗留**：cc3_teleport 的 23、34 行（火鹰没瞬移过去、闪电兵第二次闪现的过程）改动前就不过，待查。
+
+## 2026-12-24：红警 3 科技线：什么时候不画，照原版
+
+- **现象**：盟军基地正在变卖时，选中工厂或基地看不到科技线；基地被 EMP 瘫痪或冻住时线还在。
+- **原因**：0x005F3D40（5F3E01–5F3E48，E2）只在三种情况跳过一条线：任一端不在或已死，或者起点有状态 206 UNDER_FROZEN（+152 & 0x4000）、141 POWERED_DOWN_EMP（+144 & 0x2000）。以前把这两位当成了"建造中"和"变卖中"。
+- **修改**：`RA3TechUpgradeReceiver::collectActiveConnectionLines` 按上面的条件判断；开关 GGC_RA3_TECH_LINE_HIDE_OLD=1 和以前一样。新场景 `tools/ra3/scenarios/tech_line.txt`。
+- **验证**：将军 5 个回放 0 差；tech_line 8/8、tech_source 25/25、playtest_bugs6_parity 10/10（开关设不设都过）；CC3 31 个 + 红警 3 典型 12 个场景 CRC 和改动前相同。
+
 ## 2026-12-24 红警 3 地图脚本第二十组：看见某类单位、镜头移动量等（对话 B）
 
 按 IDA 核对表（E1）改 7 个，都在 `GGC_RA3_SCRIPT_OPS_OLD` 后面（=1：和以前一样）：

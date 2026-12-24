@@ -235,6 +235,14 @@ public:
 
 	// returns true iff there are objects currently waiting to enter.
 	virtual Bool hasObjectsWantingToEnterOrExit() const override;
+	/// (Command & Conquer 3 1.9: 5F0D69) someone wants to get in
+	Bool hasObjectsWantingToEnter() const
+	{
+		for (const auto &one : m_objectEnterExitInfo)
+			if (one.second == WANTS_TO_ENTER)
+				return TRUE;
+		return FALSE;
+	}
 
 	virtual void processDamageToContained(Real percentDamage) override; ///< Do our % damage to units now.
 #if RETAIL_COMPATIBLE_CRC

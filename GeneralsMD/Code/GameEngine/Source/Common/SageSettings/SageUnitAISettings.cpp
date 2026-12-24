@@ -104,6 +104,60 @@ void SageUnitAISettings::applyToEngine() const
 	g.m_movementPenaltyDamageState = (BodyDamageType)m_movementPenaltyDamageState;
 }
 
+void SageUnitAISettings::setFromGameDataIni(const std::map<std::string, float> &values)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_GAMEDATA_OLD");
+	if (m_loaded || values.empty() || !TheWritableGlobalData || Sage::currentGame() != Sage::Game::TiberiumWars ||
+	    (old != nullptr && old[0] == '1'))
+		return;
+	m_fromGameDataIni = TRUE;
+	GlobalData &g = *TheWritableGlobalData;
+	auto get = [&values](const char *name, Real &to, Real scale) {
+		const auto it = values.find(name);
+		if (it == values.end())
+			return FALSE;
+		to = it->second * scale;
+		return TRUE;
+	};
+	// (A65530, +12EC: 5DD926; below 0: no adjustment)
+	if (get("GarrisonedRangeMultiplier", m_garrisonedRangeMultiplier, 1.0f) && m_garrisonedRangeMultiplier < 0.0f)
+		m_garrisonedRangeMultiplier = 1.0f;
+	// (A64BE0, +CDC: 4DF9E5 to the shroud's manager; milliseconds, 40A953 rounds the frames up)
+	Real unlook = 0.0f;
+	if (get("UnlookPersistDuration", unlook, 1.0f))
+	{
+		m_unlookPersistDuration = unlook * 0.001f;
+		g.m_unlookPersistDuration = (UnsignedInt)ceil((double)unlook * (double)((Real)LOGICFRAMES_PER_SECOND * 0.001f));
+	}
+	// (A63DE0, A63DF0, +F8, +FC: 665BDD)
+	get("UnitDamagedThreshold", g.m_unitDamagedThresh, 1.0f);
+	get("UnitReallyDamagedThreshold", g.m_unitReallyDamagedThresh, 1.0f);
+	// (A64A10, +C60: 5A111F, 5A5A7F)
+	if (get("GroupMoveClickToGatherAreaFactor", m_groupMoveClickToGatherAreaFactor, 1.0f))
+		g.m_groupMoveClickToGatherFactor = m_groupMoveClickToGatherAreaFactor;
+	// (+C54: 609F4F)
+	if (get("SelectionFlashSaturationFactor", m_selectionFlashSaturationFactor, 1.0f))
+		g.m_selectionFlashSaturationFactor = m_selectionFlashSaturationFactor;
+	// (A64AB0, +C98: 566FDD)
+	if (get("SellPercentage", m_sellPercentage, 0.01f))
+		g.m_sellPercentage = m_sellPercentage;
+	// (A64700.., +AD4, +AD8, +ADC: 673099)
+	if (get("MinLowEnergyProductionSpeed", m_minLowEnergyProductionSpeed, 1.0f))
+		g.m_MinLowEnergyProductionSpeed = m_minLowEnergyProductionSpeed;
+	if (get("MaxLowEnergyProductionSpeed", m_maxLowEnergyProductionSpeed, 1.0f))
+		g.m_MaxLowEnergyProductionSpeed = m_maxLowEnergyProductionSpeed;
+	if (get("LowEnergyPenaltyModifier", m_lowEnergyPenaltyModifier, 1.0f))
+		g.m_LowEnergyPenaltyModifier = m_lowEnergyPenaltyModifier;
+}
+
+Real SageUnitAISettings::garrisonedReach(const Object *obj, Real multiplier, Real reach) const
+{
+	if (!m_fromGameDataIni || multiplier <= 1.0f || obj == nullptr || !RA3WeaponStatuses::isOn(obj, "INSIDE_GARRISON"))
+		return reach;
+	const Real sees = obj->getVisionRange() + obj->getGeometryInfo().getBoundingCircleRadius();
+	return reach > sees ? sees : reach;
+}
+
 Real SageUnitAISettings::garrisonedRange(const Object *obj) const
 {
 	if (m_garrisonedRangeMultiplier == 1.0f || obj == nullptr || !RA3WeaponStatuses::isOn(obj, "INSIDE_GARRISON"))

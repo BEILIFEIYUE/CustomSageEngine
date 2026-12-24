@@ -158,6 +158,17 @@ public:
 	UnsignedInt m_beamOptions = 0;          ///< bit 0: SWEEP_CRISSCROSS, bit 1: DIAGONAL_SWEEPING, bit 2: FIRES_MULTIPLE_LASERS
 	std::vector<Int> m_beamLaserIds;        ///< LaserState IDs lit during sweep (e.g. 101 102)
 	Bool m_beamDissipateOnDead = FALSE;     ///< DissapateWhenTargetDead
+	/// (740440, 6DB1E0) PreparationTime: between its unpacking and its trigger, frames (written for the monitored abilities only)
+	UnsignedInt m_prepTime = 0;
+	/// (7BBFD0, 773E10) StartRechargeOnExit: its power reloads from its end, not its trigger; called off: it does not
+	Bool m_rechargeOnExit = FALSE;
+	/// (Command & Conquer 3's ActivateModuleSpecialPower, 5FCBC2) the powers of its object it sets off as it triggers, and where
+	struct Activated
+	{
+		const RA3SpecialPowerTemplate *power;
+		Int at;	///< 0 SELF_POSITION, 1 TARGET_POSITION, 2 TARGET_OBJECT
+	};
+	std::vector<Activated> m_activated;
 	UnsignedInt m_minimumUnpackTime = 0;    ///< Uprising RU1-17 (0x0076E7E0): MinimumUnpackTimeAfterSpecialPowerInitiation frames
 
 	enum
@@ -285,12 +296,21 @@ public:
 	/// it around initiateIntentToDoSpecialPower; INVALID_ANGLE otherwise): the way the building a nanocore becomes faces
 	static Real s_orderAngle;
 
+protected:
+	/// (Command & Conquer 3) it has triggered: at that object (nullptr: none), at that place
+	virtual void onTriggered( Object *target, const Coord3D &at ) { (void)target; (void)at; }
+	/// (758550) its packing's last frame does not end yet
+	virtual Bool packHeld() const { return FALSE; }
+	/// (773E10) it is over, or called off
+	virtual void onEnded() { }
+
 private:
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE,
 	             STATE_LAND,	///< (multi-game 1.3.10b) coming down (SWITCH_LAND)
 	             STATE_REPLACE_STAGE,	///< OpenCNC (rules 4, E147 RP11 (a)) a ReplaceSelf triggered: to its place, turned, replaced
 	             STATE_NOROOM_PACK,	///< OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK) a ReplaceSelf with no room: its PackTime, then the end
-	             STATE_BEAM };	///< Uprising BeamSpecialAbilityUpdate active sweep stage
+	             STATE_BEAM,	///< Uprising BeamSpecialAbilityUpdate active sweep stage
+	             STATE_PREPARE };	///< (740440) unpacked, not ready yet: m_prepTime
 
 	/// where it is aimed now (the target's position, the place, or its own); FALSE when the target is gone
 	Bool aimPoint( Coord3D &out ) const;

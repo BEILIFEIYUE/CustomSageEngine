@@ -40,6 +40,7 @@ enum RA3OCLCreateLocType CPP_11(: Int)
 	RA3_OCL_CREATE_ABOVE_LOCATION,
 	RA3_OCL_CREATE_AT_EDGE_FARTHEST_FROM_TARGET,
 	RA3_OCL_CREATE_AT_EDGE_ALONG_PATH_LINE,
+	RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE,	///< (7C8BB0, 64A948: 2) as near the target, and what is made is told of it
 
 	RA3_OCL_CREATE_LOC_COUNT
 };
@@ -86,6 +87,8 @@ public:
 protected:
 	const RA3ObjectCreationList *findOCL() const;
 	static void ra3SnapToPathCell( Coord3D *p );
+	/// (7C8BB0: 6940E0; Command & Conquer 3's 64A948: 6FF8D7) a place on the map's edge, to a free path cell near it
+	virtual void snapEdgePlace( Coord3D *p ) const { ra3SnapToPathCell( p ); }
 	static Bool ra3SecondaryOn();
 	Bool ra3OffsetStart( const Coord3D &target, Coord3D *start ) const;
 };

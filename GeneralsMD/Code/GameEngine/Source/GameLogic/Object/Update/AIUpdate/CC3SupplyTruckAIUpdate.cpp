@@ -320,10 +320,19 @@ Bool CC3SupplyTruckAIUpdate::lookForWork()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (496BF1) as ActionManager::canTransferSuppliesAt, but with nothing on it
+static Bool mayDockEmpty( const Object *me, const Object *refinery )
+{
+	return !refinery->isEffectivelyDead() && !me->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+		!refinery->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION) && !refinery->testStatus(OBJECT_STATUS_SOLD) &&
+		refinery->getControllingPlayer() == me->getControllingPlayer();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (49F69C, 49AEDA) the one the player sent it to, else the
 	* one it costs least: twice the time to drive there, and the line at it */
 //-------------------------------------------------------------------------------------------------
-Object *CC3SupplyTruckAIUpdate::findRefinery() const
+Object *CC3SupplyTruckAIUpdate::findRefinery( Bool empty ) const
 {
 	Object *me = const_cast<Object *>(getObject());
 	Player *player = me->getControllingPlayer();
@@ -333,7 +342,8 @@ Object *CC3SupplyTruckAIUpdate::findRefinery() const
 	auto cost = [&]( Object *refinery ) -> Real
 	{
 		const CC3SupplyCenterDockUpdate *dock = CC3SupplyCenterDockUpdate::of(refinery);
-		if (dock == nullptr || !TheActionManager->canTransferSuppliesAt(me, refinery) || !dock->isClearToApproach(me))
+		if (dock == nullptr || !( empty && getNumberBoxes() == 0 ? mayDockEmpty(me, refinery) :
+		    TheActionManager->canTransferSuppliesAt(me, refinery) ) || !dock->isClearToApproach(me))
 			return FLT_MAX;
 		Real way = 2.0f * sqrtf(ThePartitionManager->getDistanceSquared(me, refinery, FROM_CENTER_3D));
 		const Real speed = hasCurLocomotor() ? getCurLocomotorSpeed() : 0.0f;

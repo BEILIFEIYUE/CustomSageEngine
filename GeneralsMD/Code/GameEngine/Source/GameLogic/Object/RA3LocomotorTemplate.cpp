@@ -177,7 +177,8 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 	LocomotorBehaviorZ engineZ = seaLevel ? Z_SEA_LEVEL : Z_NO_Z_MOTIVE_FORCE;
 	if (air && zName)
 	{
-		if (strcmp( zName, "SURFACE_RELATIVE_HEIGHT" ) == 0 || strcmp( zName, "SURFACE_RELATIVE_HEIGHT_ALLOW_ZERO_HEIGHT" ) == 0)
+		m_ra3ZeroHeightToo = strcmp( zName, "SURFACE_RELATIVE_HEIGHT_ALLOW_ZERO_HEIGHT" ) == 0;
+		if (strcmp( zName, "SURFACE_RELATIVE_HEIGHT" ) == 0 || m_ra3ZeroHeightToo)
 			engineZ = Z_SURFACE_RELATIVE_HEIGHT;
 		else if (strcmp( zName, "ABSOLUTE_HEIGHT" ) == 0)
 			engineZ = Z_ABSOLUTE_HEIGHT;

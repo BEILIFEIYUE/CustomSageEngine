@@ -578,7 +578,7 @@ static UnsignedInt ra3LookupTriggerFX(const Object *obj, const RA3SpecialPowerTe
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
+void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location, Bool recharge )
 {
 	aboutToDoSpecialPower( location );
 
@@ -669,7 +669,8 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	onTriggerSpecialPower(location);
 
 	createViewObject(location);
-	startPowerRecharge();
+	if (recharge)
+		startPowerRecharge();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -707,9 +708,9 @@ void RA3SpecialPowerModule::createViewObject( const Coord3D *location )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3SpecialPowerModule::markSpecialPowerTriggered( const Coord3D *location )
+void RA3SpecialPowerModule::markSpecialPowerTriggered( const Coord3D *location, Bool recharge )
 {
-	triggerSpecialPower( location );
+	triggerSpecialPower( location, recharge );
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -1,0 +1,26 @@
+# tech_line (Red Alert 3, the Allied tech line's hiding; IDA 5F3E01-5F3E48, E2; GGC_RA3_TECH_LINE_HIDE_OLD): the line from the yard
+# to the war factory that has its clearance from it is there while one of them is selected; not while the yard is EMP'd
+# (status 141 POWERED_DOWN_EMP; the factory EMP'd: it stays); there while the yard is being sold; gone with the yard.
+# =1: not while the yard is being sold (the ifr4old line). Headless, map_mp_2_feasel1.
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn ay me AlliedConstructionYard near start -150 450 facing 270
+0: spawn wf me AlliedWarFactory near start 300 650 facing 270
+0: spawn pp1 me AlliedPowerPlant near start 950 -450 facing 270
+0: spawn pp2 me AlliedPowerPlant near start 1100 -450 facing 270
+1: ay upgrade RA3_Upgrade_AlliedTech2
+3: expect wf upgraded RA3_Upgrade_AlliedTech2
+5: expect ay linked none
+6: select wf
+8: expect ay linked wf
+10: ay disable EMP 30
+12: expect ay linked none
+50: expect ay linked wf
+52: wf disable EMP 30
+54: expect ay linked wf
+90: ay sell
+93: ifr4new GGC_RA3_TECH_LINE_HIDE_OLD expect ay linked wf
+93: ifr4old GGC_RA3_TECH_LINE_HIDE_OLD expect ay linked none
+300: expect ay dead
+310: quit

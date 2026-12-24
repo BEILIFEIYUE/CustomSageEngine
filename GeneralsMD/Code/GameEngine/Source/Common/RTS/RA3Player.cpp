@@ -34,6 +34,8 @@
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
+#include "GameLogic/GameLogic.h"
+#include <algorithm>
 #include "Common/PlayerTemplate.h"
 #include "Common/ProductionPrerequisite.h"
 #include "Common/Radar.h"
@@ -133,6 +135,8 @@ void RA3Player::resetExtension()
 {
 	m_ra3RadarFrozen = 0;
 	m_ra3IncomeMultiplier = 1.0f;
+	m_ra3RadarJams.clear();
+	m_ra3RadarHacked = 0;
 	m_ra3ShareResources = FALSE;
 	m_ra3HandicapPercent = 0;
 	m_ra3EnergyDisablers.clear();
@@ -184,6 +188,17 @@ void RA3Player::update()
 	Player::update();
 	if (m_ra3PlayerTechManager)
 		m_ra3PlayerTechManager->update();
+	// (4C6E2E, 4B0F35) the radar's records whose last frame is past go
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3RadarHacked != 0 && m_ra3RadarHacked < now)
+		m_ra3RadarHacked = 0;
+	if (!m_ra3RadarJams.empty())
+	{
+		const Bool had = hasRadar();
+		m_ra3RadarJams.erase(std::remove_if(m_ra3RadarJams.begin(), m_ra3RadarJams.end(),
+			[now](const RadarJam &j) { return j.until < now; }), m_ra3RadarJams.end());
+		ra3RadarEdge(had);
+	}
 }
 
 //=============================================================================
@@ -307,7 +322,66 @@ void RA3Player::onUpgradeRemoved()
 Bool RA3Player::hasRadar() const
 {
 	// OpenCNC (Red Alert 3, R6.9 (2)): a spy froze it
-	return m_ra3RadarFrozen <= 0 && Player::hasRadar();
+	return m_ra3RadarFrozen <= 0 && !ra3RadarJammed() && Player::hasRadar();
+}
+
+//=============================================================================
+/** (845B10, 4DBF50; 49EC97, 4BB11B) a jam with a negative radius: no radar at all; the computer's players always have one */
+Bool RA3Player::ra3RadarJammed() const
+{
+	if (m_ra3RadarJams.empty() || getPlayerType() == PLAYER_COMPUTER)
+		return FALSE;
+	for (const RadarJam &j : m_ra3RadarJams)
+		if (j.radius < 0.0f)
+			return TRUE;
+	return FALSE;
+}
+
+//=============================================================================
+UnsignedInt RA3Player::ra3RadarJamSeconds() const
+{
+	// (not while he would have none anyway: 845B10 looks at the jams last)
+	if (!ra3RadarJammed() || m_ra3RadarFrozen > 0 || !Player::hasRadar())
+		return 0;
+	const UnsignedInt now = TheGameLogic->getFrame(), until = m_ra3RadarJams.front().until;
+	return until > now ? (until - now + LOGICFRAMES_PER_SECOND - 1) / LOGICFRAMES_PER_SECOND : 0;
+}
+
+//=============================================================================
+void RA3Player::ra3RadarEdge(Bool had)
+{
+	const Bool has = hasRadar();
+	if (had == has || !okToPlayRadarEdgeSound())
+		return;
+	AudioEventRTS sound = has ? TheAudio->getMiscAudio()->m_radarOnlineSound : TheAudio->getMiscAudio()->m_radarOfflineSound;
+	sound.setPlayerIndex(getPlayerIndex());
+	TheAudio->addAudioEvent(&sound);
+}
+
+//=============================================================================
+/// (839170 with 12; 4A284D) whether p is an enemy of from's, or neutral to him
+static Bool radarVictim(const Player *from, Player *p)
+{
+	return p != nullptr && p != from && p->getDefaultTeam() != nullptr && from->getRelationship(p->getDefaultTeam()) != ALLIES;
+}
+
+void RA3Player::jamRA3Radar(const Player *from, UnsignedInt until, const Coord3D &at, Real radius)
+{
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+		if (Player *p = ThePlayerList->getNthPlayer(i); radarVictim(from, p))
+		{
+			RA3Player *v = RA3Player::of(p);
+			const Bool had = v->hasRadar();
+			v->m_ra3RadarJams.push_back(RadarJam{ until, at.x, at.y, radius });
+			v->ra3RadarEdge(had);
+		}
+}
+
+void RA3Player::hackRA3Radar(const Player *from, UnsignedInt until)
+{
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+		if (Player *p = ThePlayerList->getNthPlayer(i); radarVictim(from, p))
+			RA3Player::of(p)->m_ra3RadarHacked = (std::max)(RA3Player::of(p)->m_ra3RadarHacked, until);
 }
 
 //=============================================================================
@@ -896,6 +970,22 @@ void RA3Player::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 {
+	if (version >= 16)
+	{
+		xfer->xferUnsignedInt(&m_ra3RadarHacked);
+		UnsignedShort jams = (UnsignedShort)m_ra3RadarJams.size();
+		xfer->xferUnsignedShort(&jams);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3RadarJams.resize(jams);
+		for (RadarJam &j : m_ra3RadarJams)
+		{
+			xfer->xferUnsignedInt(&j.until);
+			xfer->xferReal(&j.x);
+			xfer->xferReal(&j.y);
+			xfer->xferReal(&j.radius);
+		}
+	}
+
 	if (version >= 15)
 	{
 		xfer->xferReal(&m_ra3Fraction);
