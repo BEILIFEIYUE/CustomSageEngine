@@ -80,6 +80,73 @@
 - **没有实现**：TOGGLE_RADAR_UI、TOGGLE_LOCK_CURRENT_SELECTION、OVERRIDE_GLOBAL_TERRAIN_HEIGHT、AUDIO_SET_SOUNDEFFECTS_SLIDER_FADEABLE，只有战役图用，证据不全。
 - **只记录、没有改**：引擎缺 35 个红警 3 也有的脚本（挑战图 05、18、38 用到其中 5 个）；百合子 3 关的本地玩家变成观察者。清单见 `RAU-MAP-SCRIPTS.md`。
 
+## 2026-12-24 偶发崩溃：声音放完的通知不再在音频线程里处理（对话 B）
+
+现象：满载时偶发的访问越界，见过三次（苏联第 4 关第 245 帧左右、苏联第 9 关、盟军第 9 关退出时），没有调用栈（追踪器先载入符号，自己出错；已改成先写地址）。
+
+原因：声音快放完时，声音层自己的线程（`MilesEmulation.cpp` 的 serviceThread）直接调用 `MilesAudioManager::notifyOfAudioCompletion`。它在里面
+- 查到播放记录（PlayingAudio）后就放开了锁，主线程可能正好把这条记录删掉；
+- 接着放下一段时去查声音属于哪个单位（`TheGameLogic->findObjectByID`、`findDrawableByID`），还读声音文件，这些都只能在主线程做；
+- 退出时各子系统倒着删，游戏逻辑先没了，声音最后才停。
+
+证据：旧代码照常跑两关各 32 次没有碰到。临时在查到记录之后停 40 毫秒（诊断用，没有提交），两关各 8 次，苏联第 4 关崩了 2 次，都在音频线程的 `notifyOfAudioCompletion` 里：一次读已释放的记录（`getAudioEventInfo` 里的 strcmp），一次读 0x44。
+
+改法：音频线程只把句柄放进队列，`MilesAudioManager::update` 在主线程里处理；处理前核对这个句柄没有已经在放别的声音。一直循环的声音提前 120 毫秒通知（其余仍是 30 毫秒），慢帧里也接得上。将军的声音走同一段代码，游戏逻辑不受影响。
+
+**验证**：将军 5 个回放 0 差；67 个场景新旧两档 0 差；27 关开局全过；苏联第 4 关、盟军第 9 关各 32 次没有崩。盟军第 9 关按正常速度跑 450 帧，改前改后听到的声音种类和数量基本一样（21 种 116 条对 20 种 119 条）。退出时的那种崩溃没有直接重现，按代码是同一个原因。
+
+## 2026-12-24 红警 3 地图脚本第二十三组：间谍留下的状态、无视条件的技能等；崩溃追踪先写地址（对话 B）
+
+证据 E1 / E2，旧做法 `GGC_RA3_SCRIPT_OPS_OLD=1`（停电时间另有开关）。
+
+**盟军第 2 关原来打不通**：目标"派出间谍"要等四个船坞有 `INFILTRATED_VISION`，第 1 关等地的信息框等 `INFILTRATED_ENERGY`，而我们没有任何代码设置它们。原版的 InfiltratorContain 自己设：
+- VISION（0x7508C0）：有时长就只在那段时间里有，时长为负就一直有（戛纳的船坞是 -1 秒）。
+- ENERGY（0x7B4770）：电厂自己和他所有符合 StructureFilter 的建筑都有，时长 = 这座建筑的 EnergyProduction（模板 +140，哈希 0xA66B9F26）x Amount 秒。以前停电用的是 EnergyDisabler 自己的寿命（10 秒），现在苏联电厂 100 x 0.2 = 20 秒，开关 `GGC_RA3_INFILTRATE_ENERGY_OLD`。
+- 建筑换主人时全部清掉（0x750E00）。
+- `UNIT_HAS_MODELCONDITION`（0x5940A0）：死了还没移走的也算；只看它自己有没有这个状态，不再用别的状态代替。
+
+其他：
+- `PLAYER_UNIT_TYPE_SPECIAL_POWER_IGNORE_REQUIREMENTS`（0x5850F0、0x559BA0、0x6EBA20，读在 0x70A6AE）：给这种单位的技能模块做标记，技能的 GameDependency 不再检查；需要的科技照样检查。以前是直接把科技发给玩家。（以前没找到谁读这个标记，是因为按接口的位置去找了；在整个模块里它是 +73。）
+- `TEAM_SET_EXPERIENCE_POINTS`（0x57D110、0x6DCD20）：等级只升不降。
+- `CREATE_REINFORCEMENT_TEAM_AT_UNIT_POSITION`（0x58D8E0、0x691120）：在建筑处时，每个单位放在最近的能站的地方；死了还没移走的物体也能用。
+- `PLAYER_EXIT_ALL_BUILDINGS`（0x584740、0x842020、0x854639、0x84B74E）：只管电脑玩家，只管建筑（不管车辆），只管 `teamBuildFromOldBuildSystem` 为真（地图没写就是真）的小队。
+- `NAMED_REMOVE_INFOBOX`（0x592BC0）：没有这个单位就不做。
+- `PLAYER_AI_CHANGEUNITBUILDER`（0x880E40）：原版同时开关两个管理器，地图里只用来"打开"，本来就是开的，不用改。
+
+**原版 bug（先照原版做，以后另立规则消除）**
+- `NAMED_DESTROYED_BY_OBJECTTYPE`（0x594350）从不成立。它拿凶手模板的"类型 + 名字"（模板 +4 是 GameObject 的类型 0x942FFF2D，0x7ECCF7、0x7ED610）去和名单比，名单里的类型都是 0（0x482AE0）；同类的条件 0x593210 等会先把类型清零，这一个漏了。触发：盟军第 4 关用谭雅 / 娜塔莎打死鬼王。后果：奖励箱子不会出现。
+
+**崩溃追踪**（`GGC_CRASH_TRACE=1`）：先直接写出错的地址和栈上属于游戏的返回地址，再去载入符号。以前先载入符号，载入时又出错就什么都没留下。
+
+存档：技能模块升到版本 2。脚本块仍是 8。
+
+**验证**：将军 5 个回放 0 差；27 关各存一次、读一次都正常；67 个场景新旧两档都没有新的不过项（和上一组比 0 差）；27 关开局测试全过；新场景 `script_spies_ranks`（船坞和电厂的状态、停电 20 秒、等级只升不降、关掉的声音、0 秒的字幕）新旧两档都过；`spy.txt` 两行期望按 E1 拆行（记在代批期望清单）。
+没有专门测过：无视条件的技能（苏联第 7 关）、在建筑处造援军、电脑玩家撤出建筑。盟军第 2 关没有从头打到尾。
+
+## 2026-12-24 红警 3 地图脚本第二十一、二十二组：声音、镜头、任务字幕（对话 B）
+
+都在 `GGC_RA3_SCRIPT_OPS_OLD` 后面（=1：和以前一样），证据 E1 / E2。
+
+**任务字幕以前从来没有画出来**：`SHOW_MILITARY_CAPTION`（地图里 40 处，启用的约 26 处：失败原因、提示、目标说明）只记了状态。原版（0x5777C0、0xAC4CB0、0xA7A260、0xA78110、0xAE2660）用的是屏幕上方的通知框 `NotificationPopUp`，和教程文字同一个组件。现在接上；时间按真实毫秒算，暂停时不走（0xA78170），0 秒就一直留着；`DIALOGEVENT:` 的文字要以星号开头才显示（0xAC4BF0）。
+
+声音：
+- `SOUND_DISABLE_TYPE`、`SOUND_ENABLE_TYPE`、`SOUND_ENABLE_ALL`（0x56EC50、0x508AC0、0x56EBE0、0x504670、0x5046D0、0x518400）：对所有来源都有效，正在放的停掉。以前只挡住脚本自己放的声音。（以前记的"对象类型不明"是看错了：0xCDD308 就是声音管理器，表里的位置当时按十六进制去数了。）
+- `PATH_MUSIC_FADE_OUT_MUSIC` / `PATH_MUSIC_FADE_IN_MUSIC`（0x4FC060、0x5013C0、0x4FED70、0x9169A0）：是一个一直留着的音量级别。淡出后音量停在 0，后面放的音乐也没有声音，直到淡入或换地图。
+- `SOUND_AMBIENT_PAUSE` / `SOUND_AMBIENT_RESUME`（0x5AE1A0、0x512480、0x5126D0）：只管 AmbientStream，暂停期间新开始的也等着。
+- `MUSIC_SET_TRACK`、`MUSIC_PLAY_TRACK_FINITE_TIMES`（0x5A2970）：没有这首曲子就什么都不做，官方地图写的都是红警 3 里没有的。`AUDIO_POP_MUSIC`（0x512BF0）没有先压入的就不做。`AUDIO_MAKE_SOUND_IMMUNE_TO_FADE`（0x508AA0、0x503980）：只对 `AUDIO_FADE_VOLUME` 有意义，官方地图不用。
+
+镜头和画面：
+- 黑边（0x577700、0x577760、0x5EB2F0、0x5232B0）：黑边期间镜头不受地图边界限制；没有黑边时，脚本移动的镜头也受限制。
+- `CAMERA_FOLLOW_NAMED`（0x58D7E0、0x51C960、0x5B9590、0x5EB7D0）：第三个参数是比单位高多少，按跟随的快慢过渡过去；跟飞机时镜头不再跟着转（原版没有这一段，那是将军的）。
+- `FREEZE_TIME` / `UNFREEZE_TIME`（0x5571E0、0x54300C、0x5FD418）：只冻结画面（单位动画、特效），逻辑和脚本照走。
+- `UNIT_ENABLE_HOUSE_COLOR` / `TEAM_ENABLE_HOUSE_COLOR`（0x51AD20、0x99EE30）：关掉时着色器的 `HasRecolorColors` 为 0。
+- `SET_CAMERA_CLIP_DEPTH_MULTIPLIER`（0x5EB2F0）：远裁剪 = 1800 乘以它。`CAMERA_BLOOM_EFFECT_BEGIN`（0x5569C0）：标记一开始就是 1，也没有地方读，没有作用。`DISABLE_BORDER_SHROUD`（0x556560）。`SHOW_UI`（0x577A20）：黑边期间也把界面请回来。
+
+脚本存档块升到版本 8（字幕剩余时间、冻结、阵营色）。
+
+**验证**：将军 5 个回放 0 差；65 个场景新旧两档都是 0 差、没有新的不过项；27 关开局测试全过。字幕在苏联第 3 关里截图看过。音乐淡入淡出、环境声暂停、跟随镜头的高度、冻结画面和去掉阵营色没有专门的场景，没有用眼睛看过。
+没做：黑边和 `OPTIONS_SET_OCCLUSION_MODE` 里"被挡住的单位画剪影"的开关（我们的渲染还没有剪影）；`CAMERA_LOOK_TOWARD_OBJECT` 的高度（官方战役不用）。
+
 ## 2026-12-24 红警 3 地图脚本第二十组：看见某类单位、镜头移动量等（对话 B）
 
 按 IDA 核对表（E1）改 7 个，都在 `GGC_RA3_SCRIPT_OPS_OLD` 后面（=1：和以前一样）：

@@ -106,12 +106,16 @@ public:
 	int findEvent(const char *name) const;
 	bool run(int event, const char *name, bool always);
 	void stop(unsigned fadeMs);
+	void fadeLevel(bool up, float seconds);
+	void setLevel(float level);
 	void update();
 	void shutdown();
 	RA3Music::Status status() const;
 
 private:
 	void startPath(int node, const char *event);
+	void updateLevel();
+	float heardVolume() const { return m_volume < 0 ? 0.0f : m_volume * m_level; }
 	void feed(const Sage::MusicOutput *out);
 	bool schedule(int node);
 	void collect(const Sage::MusicOutput *out);
@@ -144,6 +148,10 @@ private:
 	int m_waiting = 0;
 	int m_played = 0;
 	float m_volume = -1.0f;
+	float m_level = 1.0f;
+	float m_levelRate = 0.0f;   ///< a millisecond; 0: it stays
+	bool m_levelChanged = false;
+	unsigned m_levelTime = 0;
 	bool m_wasInGame = false;
 
 	std::thread m_thread;
@@ -293,7 +301,7 @@ void Music::startPath(int node, const char *event)
 	}
 	m_sink = out ? out->open() : nullptr;
 	if (m_sink)
-		out->volume(m_sink, m_volume < 0 ? 0.0f : m_volume);
+		out->volume(m_sink, heardVolume());
 	{
 		std::lock_guard<std::mutex> g(m_lock);
 		++m_generation;
@@ -455,8 +463,44 @@ void Music::work()
 	}
 }
 
+void Music::fadeLevel(bool up, float seconds)
+{
+	if (seconds <= 0.0f)
+		return;
+	m_levelRate = (up ? 1.0f : -1.0f) / (seconds * 1000.0f);
+	m_levelTime = timeGetTime();
+}
+
+void Music::setLevel(float level)
+{
+	m_levelChanged = m_levelChanged || level != m_level;
+	m_level = level;
+	m_levelRate = 0.0f;
+}
+
+void Music::updateLevel()
+{
+	if (m_levelRate == 0.0f)
+		return;
+	const unsigned now = timeGetTime();
+	const float level = m_level + m_levelRate * static_cast<float>(now - m_levelTime);
+	const bool up = m_levelRate > 0.0f;
+	m_levelTime = now;
+	m_levelChanged = true;
+	if (up ? level < 1.0f : level > 0.0f)
+	{
+		m_level = level;
+		return;
+	}
+	m_level = up ? 1.0f : 0.0f;
+	m_levelRate = 0.0f;
+	if (!up)
+		stop(0);
+}
+
 void Music::update()
 {
+	updateLevel();
 	if (!m_loaded)
 		return;
 	const Sage::MusicOutput *out = Sage::musicOutput();
@@ -471,16 +515,19 @@ void Music::update()
 	const bool inGame = TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame();
 	if (inGame && !m_wasInGame && !m_event.empty() && !RA3AudioSettings4::pathMusicDynamicOn())
 		stop(FADE_MS);
+	if (m_wasInGame && !inGame)
+		setLevel(1.0f);
 	m_wasInGame = inGame;
 
 	float volume = 0.0f;
 	if (TheAudio && TheAudio->isOn(AudioAffect_Music))
 		volume = TheAudio->getVolume(AudioAffect_Music);
-	if (volume != m_volume)
+	if (volume != m_volume || m_levelChanged)
 	{
 		m_volume = volume;
+		m_levelChanged = false;
 		if (m_sink)
-			out->volume(m_sink, volume);
+			out->volume(m_sink, heardVolume());
 	}
 
 	const UnsignedInt now = timeGetTime();
@@ -582,6 +629,16 @@ bool event(const char *event)
 void stop(unsigned fadeMs)
 {
 	g_music.stop(fadeMs);
+}
+
+void fadeLevel(bool up, float seconds)
+{
+	g_music.fadeLevel(up, seconds);
+}
+
+void setLevel(float level)
+{
+	g_music.setLevel(level);
 }
 
 Status status()

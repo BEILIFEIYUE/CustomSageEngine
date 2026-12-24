@@ -177,6 +177,36 @@ Bool condNamedOwnedByPlayer(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
+/// 0x5940A0: its own model conditions, dead or not; those the engine has no bit for are kept by name
+Bool condUnitHasModelCondition(const RA3ScriptCondition *c)
+{
+	const Object *u = unitOrRemains(paramStr(c, 0));
+	if (!u || paramStr(c, 1).isEmpty())
+		return FALSE;
+	const std::string name = toLowerStr(paramStr(c, 1).str());
+	const MapScriptState &st = state();
+	const auto kept = st.buildingStates.find(u->getID());
+	if (kept != st.buildingStates.end())
+	{
+		const auto until = kept->second.find(name);
+		if (until != kept->second.end() && (until->second == 0 || TheGameLogic->getFrame() < until->second))
+			return TRUE;
+	}
+	const auto own = st.customModelConditions.find(u->getID());
+	if (own != st.customModelConditions.end() && own->second.count(name) != 0)
+		return TRUE;
+	const int bit = ModelConditionFlags::getSingleBitFromName(paramStr(c, 1).str());
+	const Drawable *d = bit >= 0 ? u->getDrawable() : nullptr;
+	return d && d->getModelConditionFlags().test(static_cast<ModelConditionFlagType>(bit));
+}
+
+/** 0x594350: never. The original compares the killer's template by the type and the name both (0x6FE0E0: ThingTemplate +4 is
+	* GameObject's, 0x7ECCF7) with a list whose types are 0 (0x482AE0); 0x593210 and the others set the type to 0 first */
+Bool condDestroyedByType(const RA3ScriptCondition *)
+{
+	return FALSE;
+}
+
 /// 0x592F80
 Bool condNamedInsideArea(const RA3ScriptCondition *c)
 {
@@ -953,6 +983,8 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "PLAYER_DESTROYED_N_BUILDINGS_PLAYER", condNever },
 		{ "TEAM_ALL_HAS_OBJECT_STATUS", condTeamAllHaveStatus },
 		{ "UNIT_HAS_OBJECT_STATUS", condUnitHasStatus },
+		{ "UNIT_HAS_MODELCONDITION", condUnitHasModelCondition },
+		{ "NAMED_DESTROYED_BY_OBJECTTYPE", condDestroyedByType },
 		{ "TEAM_SOME_HAVE_OBJECT_STATUS", condTeamSomeHaveStatus },
 		{ "BUILDING_GARRISONNED_BY_OBJECT_TYPE", condGarrisonedByType },
 		{ "PLAYER_HAS_NUMBER_OBJECTS_WITH_MODELCONDITION", condNumWithModelCondition },

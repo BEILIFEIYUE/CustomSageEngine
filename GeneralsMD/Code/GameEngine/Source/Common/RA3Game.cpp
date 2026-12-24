@@ -7375,6 +7375,7 @@ void RA3Game::importAudio()
 		return;
 	// (R5.12) which sounds are asked for: the scenarios' "expect <unit> sound", GGC_RA3_SOUNDS=1
 	TheAudioRequestObserver = &soundRequested;
+	TheAudioRequestFilter = &RA3Scripts::soundAllowed;
 	// GGC_RA3_JUMPS=<distance>: objects that move further than that in a frame (1: 100)
 	if (const char *jumps = getenv("GGC_RA3_JUMPS"))
 	{

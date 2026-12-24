@@ -265,6 +265,8 @@ public:
 	virtual void snapToCameraLock() { m_snapImmediate = TRUE; }
 	enum CameraLockType { LOCK_FOLLOW, LOCK_TETHER };
 	virtual void setSnapMode( CameraLockType lockType, Real lockDist ) { m_lockType = lockType; m_lockDist = lockDist; }
+	virtual void followAtHeight( Real height ) {}							///< OpenCNC: the locked camera goes there from where it is, that high over the object (0: as high as ever)
+	virtual void setFarClipScale( Real scale ) {}							///< OpenCNC: of the original's distance
 
 	virtual Drawable *getCameraLockDrawable() const { return m_cameraLockDrawable; }
 	virtual void setCameraLockDrawable(Drawable *drawable) { m_cameraLockDrawable = drawable; m_lockDist = 0.0f; }

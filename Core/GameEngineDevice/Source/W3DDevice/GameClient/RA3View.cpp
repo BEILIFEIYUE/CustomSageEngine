@@ -26,6 +26,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/SageSettings/SageCameraSettings.h"
+#include "Common/RA3Tutorial.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
@@ -125,12 +126,61 @@ Real RA3View::getTetherEase() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 5EB7D0, 5C3130: the camera is CameraLockHeightDelta over what it is locked to
-void RA3View::onLockedTo(const Coord3D &pos)
+/// 5EB7D0, 5C3130: the camera is CameraLockHeightDelta over what it is locked to, or on its way to the height the scripts gave
+void RA3View::onLockedTo(const Coord3D &pos, Bool atOnce)
 {
-	const Real delta = SageCameraSettings::get().m_lockHeightDelta;
+	Real delta = SageCameraSettings::get().m_lockHeightDelta;
+	if (m_followHeight > 0.0f)
+	{
+		if (atOnce)
+			m_followHeightNow = m_followHeight;
+		else if (m_lockType != LOCK_TETHER)
+			m_followHeightNow += (m_followHeight - m_followHeightNow) * m_followFactor;
+		delta = m_followHeightNow;
+	}
 	if (!cameraOld() && delta >= 0.0f && getCameraOffsetZ() > 0.0f)
 		m_zoom = (pos.z + delta) / getCameraOffsetZ();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 5D3ED0: what was said of the one it followed goes with it
+void RA3View::setCameraLock(ObjectID id)
+{
+	W3DView::setCameraLock(id);
+	if (id == INVALID_ID)
+		m_followHeight = m_followHeightNow = 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 51C960, 5B9590
+void RA3View::followAtHeight(Real height)
+{
+	m_followHeightNow = m_followHeight == 0.0f ? m_heightAboveGround : m_followHeight;
+	m_followHeight = height;
+	m_followFactor = -1.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 5EB7D0 turns with nothing it follows
+Bool RA3View::turnsWithAircraft() const
+{
+	return !RA3Scripts::checkedOpsOn();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 5EB2F0: wherever the camera is sent, but not while the bars are up (577700, 577760: +72)
+Bool RA3View::isKeptOnMap(Bool scriptedMovement) const
+{
+	if (!RA3Scripts::checkedOpsOn() || !RA3Scripts::hasRA3Scripts())
+		return W3DView::isKeptOnMap(scriptedMovement);
+	return !RA3Tutorial::state().letterbox;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 5EB2F0: 1800 times what the scripts say; ours ends with the ground that is drawn while they say nothing
+Real RA3View::getFarClip(Real farZ) const
+{
+	return m_farClipScale == 1.0f ? farZ : 1800.0f * m_farClipScale;
 }
 
 //-------------------------------------------------------------------------------------------------

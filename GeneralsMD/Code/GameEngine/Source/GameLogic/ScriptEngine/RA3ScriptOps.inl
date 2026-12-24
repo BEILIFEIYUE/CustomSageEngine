@@ -2044,6 +2044,98 @@ void opCameraStopFollow(const RA3ScriptAction *)
 	TheTacticalView->stopDoingScriptedCamera();
 }
 
+/// 0x5850F0, 0x559BA0: each he has now of that type, or of that list
+void opIgnoreRequirements(const RA3ScriptAction *a)
+{
+	const RA3SpecialPowerTemplate *power = resolveSpecialPowerTemplate(actStr(a, 0).str());
+	if (!power)
+		return;
+	const std::vector<Player *> owners = playersOf(a, 2);
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		if (std::find(owners.begin(), owners.end(), obj->getControllingPlayer()) != owners.end() && objectMatchesTypeOrList(obj, actStr(a, 1)))
+			if (RA3SpecialPowerModule *module = RA3ObjectExtension::specialPowerModule(obj, power))
+				module->setIgnoreRequirements(actBool(a, 3));
+}
+
+/// 0x57D110, 0x4D5260: the rank goes up to where the points are, never down; the dying too
+void opTeamExperience(const RA3ScriptAction *a)
+{
+	if (Team *team = resolveTeam(actStr(a, 0)))
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+			if (RA3ExperienceTracker *tracker = it.cur() ? RA3ObjectExtension::experienceTracker(it.cur()) : nullptr)
+				tracker->setExperienceAndRaiseLevel(actInt(a, 1, 0));
+}
+
+/** 0x584740, 0x842020, 0x854639: the buildings of the teams a computer player builds in the old way (teamBuildFromOldBuildSystem,
+	* yes where the map says nothing, 0x84B74E); no human's, and no vehicles */
+void opExitAllBuildings(const RA3ScriptAction *a)
+{
+	static const NameKeyType s_oldWay = TheNameKeyGenerator->nameToKey("teamBuildFromOldBuildSystem");
+	for (Player *p : playersOf(a, 0))
+	{
+		if (!RA3AIPlayer::of(p))
+			continue;
+		for (TeamPrototype *proto : *p->getPlayerTeams())
+		{
+			TeamsInfo *info = TheSidesList ? TheSidesList->findTeamInfo(proto->getName()) : nullptr;
+			Bool exists = FALSE;
+			if (info && !info->getDict()->getBool(s_oldWay, &exists) && exists)
+				continue;
+			for (DLINK_ITERATOR<Team> team = proto->iterate_TeamInstanceList(); !team.done(); team.advance())
+				for (DLINK_ITERATOR<Object> it = team.cur()->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (it.cur()->isKindOf(KINDOF_STRUCTURE) && it.cur()->getAIUpdateInterface())
+						it.cur()->getAIUpdateInterface()->aiEvacuate(FALSE, CMD_FROM_SCRIPT);
+		}
+	}
+}
+
+/// 0x592BC0: of a unit there is
+void opRemoveInfoBox(const RA3ScriptAction *a)
+{
+	const Object *u = unitOrRemains(actStr(a, 0));
+	if (u && u->getDrawable())
+		RA3Tutorial::removeInfoBox(actStr(a, 0).str(), u->getID());
+}
+
+/// 0x58D7E0
+void opCameraFollow(const RA3ScriptAction *a)
+{
+	const Object *u = unitOrRemains(actStr(a, 0));
+	if (!TheTacticalView || !u)
+		return;
+	TheTacticalView->setCameraLock(u->getID());
+	if (actBool(a, 1))
+		TheTacticalView->snapToCameraLock();
+	TheTacticalView->followAtHeight(actReal(a, 2, 0.0f));
+	TheTacticalView->setSnapMode(View::LOCK_FOLLOW, 0.0f);
+}
+
+/// 0x5A2B40, 0x5571E0: units, effects and what is drawn; the logic and the scripts go on
+void freezeClient(Bool frozen)
+{
+	state().clientFrozen = frozen;
+	TheFramePacer->setClientFrozen(frozen);
+}
+
+/// 0x51AD20
+void enableHouseColor(const Object *obj, Bool on)
+{
+	if (!obj)
+		return;
+	if (on)
+		state().noHouseColor.erase(obj->getID());
+	else
+		state().noHouseColor.insert(obj->getID());
+}
+
+/// 0x57DEA0
+void opTeamHouseColor(const RA3ScriptAction *a)
+{
+	if (Team *team = resolveTeam(actStr(a, 0)))
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+			enableHouseColor(it.cur(), actBool(a, 1));
+}
+
 /// 0x559B30, 0x5C42B0
 void opShake(const RA3ScriptAction *a)
 {
@@ -2054,16 +2146,43 @@ void opShake(const RA3ScriptAction *a)
 	TheTacticalView->shake(&at, static_cast<View::CameraShakeType>(strength));
 }
 
-/// 0x597400, 0x5974A0, 0x597D10: a sound there is, that the scripts have not turned off
+/// 0x5069C0: a sound there is
 Bool playable(const AsciiString &name)
 {
-	if (name.isEmpty() || state().disabledSoundEvents.count(toLowerStr(name.str())) != 0)
+	if (name.isEmpty())
 		return FALSE;
 	const Bool known = (TheAudio && TheAudio->findAudioEventInfo(name)) || (TheSageAssetManager && (TheSageAssetManager->find("DialogEvent", name.str())
 		|| TheSageAssetManager->find("AudioEvent", name.str()) || TheSageAssetManager->find("Multisound", name.str())));
 	if (!known)
 		trace("no such sound", "", name);
 	return known;
+}
+
+/// 0x56EC50, 0x508AC0, 0x56EBE0, 0x504670: whoever asks for it (0x518400); what plays of it stops
+void opSoundAllowed(const RA3ScriptAction *a, Bool allowed)
+{
+	const AsciiString &name = actStr(a, 0);
+	if (!playable(name))
+		return;
+	if (allowed)
+	{
+		state().disabledSoundEvents.erase(toLowerStr(name.str()));
+		return;
+	}
+	state().disabledSoundEvents.insert(toLowerStr(name.str()));
+	if (TheAudio)
+		TheAudio->dropAudioEvent(name);
+}
+
+/// 0x5A2970: a track there is none of leaves everything as it is; the official maps name only such ones (CNC3_SUCCESS, TEMP_RA2_Sco)
+void opMusicTrack(const RA3ScriptAction *a, Bool fadeOut, Bool fadeIn)
+{
+	if (!TheAudio || !playable(actStr(a, 0)))
+		return;
+	TheAudio->removeAudioEvent(fadeOut ? AHSV_StopTheMusicFade : AHSV_StopTheMusic);
+	AudioEventRTS track(actStr(a, 0));
+	track.setShouldFade(fadeIn);
+	TheAudio->addAudioEvent(&track);
 }
 
 /// heard as the player (of that index) does
@@ -2421,6 +2540,22 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "CAMERA_STOP_FOLLOW", opCameraStopFollow },
 		{ "CAMERA_STOP_TETHER_NAMED", opCameraStopFollow },
 		{ "SCREEN_SHAKE", opShake },
+		{ "CAMERA_FOLLOW_NAMED", opCameraFollow },
+		{ "PLAYER_UNIT_TYPE_SPECIAL_POWER_IGNORE_REQUIREMENTS", opIgnoreRequirements },
+		{ "TEAM_SET_EXPERIENCE_POINTS", opTeamExperience },
+		{ "PLAYER_EXIT_ALL_BUILDINGS", opExitAllBuildings },
+		{ "NAMED_REMOVE_INFOBOX", opRemoveInfoBox },
+		{ "FREEZE_TIME", [](const RA3ScriptAction *) { freezeClient(TRUE); } },
+		{ "UNFREEZE_TIME", [](const RA3ScriptAction *) { freezeClient(FALSE); } },
+		{ "SET_CAMERA_CLIP_DEPTH_MULTIPLIER", [](const RA3ScriptAction *a) {
+			if (TheTacticalView) TheTacticalView->setFarClipScale(actReal(a, 0, 1.0f)); } },
+		{ "CAMERA_BLOOM_EFFECT_BEGIN", opNothing },		// 0x5569C0: a flag that is on from the start (0x6C97A0) and that nothing reads
+		{ "DISABLE_BORDER_SHROUD", [](const RA3ScriptAction *) {		// 0x556560
+			TheDisplay->setBorderShroudLevel(static_cast<CellShroudStatus>(TheGlobalData->m_clearAlpha)); } },
+		{ "SHOW_MILITARY_CAPTION", [](const RA3ScriptAction *a) {		// 0x5777C0, 0xAC4CB0
+			RA3Tutorial::showMilitaryCaption(actStr(a, 0).str(), actReal(a, 1, 0.0f)); } },
+		{ "UNIT_ENABLE_HOUSE_COLOR", [](const RA3ScriptAction *a) { enableHouseColor(unitOrRemains(actStr(a, 0)), actBool(a, 1)); } },
+		{ "TEAM_ENABLE_HOUSE_COLOR", opTeamHouseColor },
 		{ "PLAY_SOUND_EFFECT", opPlaySound },
 		{ "PLAY_SOUND_EFFECT_AT", opPlaySoundAt },
 		{ "SOUND_PLAY_NAMED", opPlaySoundOf },
@@ -2428,8 +2563,17 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "PATH_MUSIC_PLAY_EVENT", opPathMusic },
 		{ "PATH_MUSIC_STOP_MUSIC", [](const RA3ScriptAction *) { RA3Music::stop(0); } },		// 0x556610: the game's own may start again
 		{ "PATH_MUSIC_FADE_OUT_MUSIC", [](const RA3ScriptAction *a) {		// 0x556620
-			if (actReal(a, 0, 1.0f) > 0.0f)
-				RA3Music::stop(static_cast<unsigned>(milliseconds(actReal(a, 0, 1.0f)))); } },
+			RA3Music::fadeLevel(false, actReal(a, 0, 1.0f)); } },
+		{ "PATH_MUSIC_FADE_IN_MUSIC", [](const RA3ScriptAction *a) { RA3Music::fadeLevel(true, actReal(a, 0, 1.0f)); } },		// 0x556640
+		{ "SOUND_DISABLE_TYPE", [](const RA3ScriptAction *a) { opSoundAllowed(a, FALSE); } },
+		{ "SOUND_ENABLE_TYPE", [](const RA3ScriptAction *a) { opSoundAllowed(a, TRUE); } },
+		{ "SOUND_ENABLE_ALL", [](const RA3ScriptAction *) { state().disabledSoundEvents.clear(); } },		// 0x5567C0, 0x5046D0
+		{ "MUSIC_SET_TRACK", [](const RA3ScriptAction *a) { opMusicTrack(a, actBool(a, 1), actBool(a, 2)); } },
+		{ "MUSIC_PLAY_TRACK_FINITE_TIMES", [](const RA3ScriptAction *a) { opMusicTrack(a, actBool(a, 2), actBool(a, 3)); } },
+		{ "AUDIO_POP_MUSIC", opNothing },		// 0x512BF0: nothing was pushed (no official map does)
+		{ "AUDIO_MAKE_SOUND_IMMUNE_TO_FADE", opNothing },		// 0x503980: only AUDIO_FADE_VOLUME lowers the others, no official map uses it
+		{ "SOUND_AMBIENT_PAUSE", [](const RA3ScriptAction *) { if (TheAudio) TheAudio->pauseAmbient(TRUE); } },		// 0x5AE1A0
+		{ "SOUND_AMBIENT_RESUME", [](const RA3ScriptAction *) { if (TheAudio) TheAudio->pauseAmbient(FALSE); } },
 		{ "PATH_MUSIC_ENABLE_RESUME_SYSTEM", [](const RA3ScriptAction *) { RA3AudioSettings4::letDynamicMusicGoOn(); } },		// 0x556600
 		{ "SUSPEND_BACKGROUND_SOUNDS", [](const RA3ScriptAction *) { if (TheAudio) TheAudio->pauseAudio(AudioAffect_Sound); } },		// 0x5AE1A0
 		{ "RESUME_BACKGROUND_SOUNDS", [](const RA3ScriptAction *) { if (TheAudio) TheAudio->resumeAudio(AudioAffect_Sound); } },

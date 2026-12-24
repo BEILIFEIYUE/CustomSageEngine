@@ -42,6 +42,11 @@ bool play(const char *event);
 bool event(const char *event);
 /// fades the music out
 void stop(unsigned fadeMs = 1000);
+/// Red Alert 3's 0x4FC060, 0x5013C0: the level all its music is heard at goes up to 1, or down to 0 where the music stops;
+/// it stays there, for the next music too, until it is sent the other way or set
+void fadeLevel(bool up, float seconds);
+/// 0x4FED70: at once
+void setLevel(float level);
 
 struct Status
 {

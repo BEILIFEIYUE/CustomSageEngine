@@ -201,6 +201,13 @@ void reportLoadedScripts();
 
 /// Whether the scripts go by what was checked against the original (GGC_RA3_SCRIPT_OPS_OLD=1: not)
 Bool checkedOpsOn();
+/// UNIT_ENABLE_HOUSE_COLOR (0x585950)
+Bool showsHouseColor(const Object *obj);
+/// a model condition the engine has no bit for, that UNIT_HAS_MODELCONDITION asks for (0x5940A0): for so many frames, 0 for good
+void setBuildingState(const Object *obj, const char *condition, UnsignedInt frames);
+void clearBuildingStates(const Object *obj);
+/// whether the scripts let a sound of that name start (SOUND_DISABLE_TYPE, 0x518400)
+Bool soundAllowed(const AsciiString &name);
 void makeAskedSave();						///< between two frames: the saved game a script asked for
 Int counterOf(const std::string &key);		///< the scripts' counter (a timer's: its frames left), by the key they keep it under
 

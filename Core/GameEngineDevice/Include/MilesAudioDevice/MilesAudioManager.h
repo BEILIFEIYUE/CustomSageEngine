@@ -183,6 +183,7 @@ class MilesAudioManager : public AudioManager
 		virtual void pauseAudio( AudioAffect which ) override;
 		virtual void resumeAudio( AudioAffect which ) override;
 		virtual void pauseAmbient( Bool shouldPause ) override;
+		void pauseAmbientStream( PlayingAudio *playing );		///< as m_ambientPaused says
 
 		virtual void killAudioEventImmediately( AudioHandle audioEvent ) override;
 
@@ -190,7 +191,8 @@ class MilesAudioManager : public AudioManager
 		///< NOTE NOTE NOTE !!DO NOT USE THIS IN FOR GAMELOGIC PURPOSES!! NOTE NOTE NOTE
 		virtual Bool isCurrentlyPlaying( AudioHandle handle ) override;
 
-		virtual void notifyOfAudioCompletion( uintptr_t handle, UnsignedInt flags ) override; ///< Is called on MSS Timer thread
+		void audioCompleted( uintptr_t handle, UnsignedInt flags );		///< from the audio's own thread
+		virtual void notifyOfAudioCompletion( uintptr_t handle, UnsignedInt flags ) override; ///< (on the main thread: audioCompleted, processCompleted)
 		virtual PlayingAudio *findPlayingAudioFrom( uintptr_t handle, UnsignedInt flags );
 
 		virtual UnsignedInt getProviderCount() const override;
@@ -323,6 +325,7 @@ class MilesAudioManager : public AudioManager
 		// This should rarely if ever happen, as we mirror this in Sounds, and attempt to
 		// keep preemption from taking place here.
 		std::list<PlayingAudio *> m_playingSounds;
+		Bool m_ambientPaused = FALSE;
 		std::list<PlayingAudio *> m_playing3DSounds;
 		std::list<PlayingAudio *> m_playingStreams;
 
@@ -335,6 +338,13 @@ class MilesAudioManager : public AudioManager
 		CriticalSectionClass m_playing3DSoundsCS;
 		CriticalSectionClass m_playingStreamsCS;
 		CriticalSectionClass m_fadingAudioCS;
+
+		// OpenCNC: the sounds the audio's own thread told the end of. What follows (the next loop's file, where its object
+		// is) belongs to the main thread: that thread only leaves the handle here, update() does the rest.
+		struct Completed { uintptr_t handle; UnsignedInt flags; };
+		std::vector<Completed> m_completed;
+		CriticalSectionClass m_completedCS;
+		void processCompleted();
 
 		AudioFileCache *m_audioCache;
 		PlayingAudio *m_binkHandle;

@@ -26,6 +26,7 @@
 #include "GameLogic/RA3ScriptData.h"
 #include "GameLogic/RA3Scripts.h"
 
+#include "Common/AudioHandleSpecialValues.h"
 #include "Common/AudioAffect.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/ActionManager.h"
@@ -76,6 +77,7 @@
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/ClientInstance.h"
 #include "GameClient/RA3Eva.h"
+#include "Common/FramePacer.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3UIData.h"
 #include "GameClient/View.h"
@@ -457,6 +459,9 @@ struct MapScriptState
 	std::set<std::pair<const Team *, std::string> > teamWasInsideArea;
 	std::set<std::pair<const Team *, std::string> > teamEnteredArea;
 	std::set<std::string> disabledSoundEvents;
+	std::map<ObjectID, std::map<std::string, UnsignedInt> > buildingStates;	///< until when, 0 for good
+	std::set<ObjectID> noHouseColor;		///< (drawable +317, 0x51AD20)
+	Bool clientFrozen = FALSE;				///< (+0x182E8) what is seen stands still, the logic goes on
 	std::map<Int, std::map<Int, Int> > aiEnemyPriorities;
 	std::map<Int, std::string> aiPrioritySchemes;
 	std::set<Int> coopAllowedPlayers;
@@ -590,6 +595,11 @@ void clearRuntimeState(MapScriptState &st)
 	st.teamWasInsideArea.clear();
 	st.teamEnteredArea.clear();
 	st.disabledSoundEvents.clear();
+	st.buildingStates.clear();
+	st.noHouseColor.clear();
+	st.clientFrozen = FALSE;
+	if (TheFramePacer)
+		TheFramePacer->setClientFrozen(FALSE);
 	st.aiEnemyPriorities.clear();
 	st.aiPrioritySchemes.clear();
 	st.coopAllowedPlayers.clear();
@@ -6731,7 +6741,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			return obj;
 		};
 
-		auto spawnReinforcementTeamAt = [&](const AsciiString &teamName, const Coord3D &destination)
+		auto spawnReinforcementTeamAt = [&](const AsciiString &teamName, const Coord3D &destination, Bool atStructure = FALSE)
 		{
 			if (!TheTeamFactory || !TheThingFactory)
 				return;
@@ -6794,7 +6804,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 					if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
 						RA3ObjectExtension::setPurchasePrice(obj, static_cast<Real>(unitTmpl->calcCostToBuild(obj->getControllingPlayer())));
 					Coord3D pos = rowOrigin;
-					pos.x = rowOrigin.x + 2.25f * static_cast<Real>(j) * std::max(8.0f, obj->getGeometryInfo().getMajorRadius());
+					const Real radius = opsOn() ? obj->getGeometryInfo().getMajorRadius() : std::max(8.0f, obj->getGeometryInfo().getMajorRadius());
+					pos.x = rowOrigin.x + 2.25f * static_cast<Real>(j) * radius;
+					// (0x58D8E0, 0x691120) in a building: the nearest place it may stand
+					if (atStructure && !moveAfterSpawn && RA3Pathfinder::get())
+						if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
+							RA3Pathfinder::get()->adjustGoalNearestRA3(obj, ai->getPathfindLocoProps(), &pos, FALSE);
 					if (TheTerrainLogic)
 						pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 					obj->setPosition(&pos);
@@ -6813,7 +6828,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 					lastInRow = obj;
 				}
 				if (lastInRow)
-					rowOrigin.y += 2.0f * std::max(8.0f, lastInRow->getGeometryInfo().getMajorRadius());
+					rowOrigin.y += 2.0f * (opsOn() ? lastInRow->getGeometryInfo().getMajorRadius() : std::max(8.0f, lastInRow->getGeometryInfo().getMajorRadius()));
 			}
 
 			if (pInfo->m_teamStartsFull)
@@ -7570,7 +7585,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 
 		if (sym == "CREATE_REINFORCEMENT_TEAM_AT_UNIT_POSITION")
 		{
-			if (Object *u = resolveUnit(actStr(a, 1)))
+			if (opsOn())
+			{
+				if (const Object *at = unitOrRemains(actStr(a, 1)))
+					spawnReinforcementTeamAt(actStr(a, 0), *at->getPosition(), at->isKindOf(KINDOF_STRUCTURE));
+			}
+			else if (Object *u = resolveUnit(actStr(a, 1)))
 				spawnReinforcementTeamAt(actStr(a, 0), effectiveObjectPosition(u));
 			return ActiveSeqRun::WAIT_NONE;
 		}
@@ -10217,6 +10237,33 @@ void onNewMap()
 	if (RA3AI::coopPartnerOn() && RA3Tutorial::state().lesson == 0)
 		RA3Tutorial::setCoopAIEnabled(true);
 	clearRuntimeState(state());
+	RA3Music::setLevel(1.0f);		// 0x9169A0
+	if (TheTacticalView)
+		TheTacticalView->setFarClipScale(1.0f);
+}
+
+void setBuildingState(const Object *obj, const char *condition, UnsignedInt frames)
+{
+	if (hasRA3Scripts() && obj)
+		state().buildingStates[obj->getID()][toLowerStr(condition)] = frames != 0 ? TheGameLogic->getFrame() + frames : 0;
+}
+
+void clearBuildingStates(const Object *obj)
+{
+	if (obj)
+		state().buildingStates.erase(obj->getID());
+}
+
+Bool showsHouseColor(const Object *obj)
+{
+	const std::set<ObjectID> &none = state().noHouseColor;
+	return none.empty() || none.count(obj->getID()) == 0;
+}
+
+Bool soundAllowed(const AsciiString &name)
+{
+	const std::set<std::string> &off = state().disabledSoundEvents;
+	return off.empty() || !opsOn() || off.count(toLowerStr(name.str())) == 0;
 }
 
 void update()
@@ -11459,12 +11506,22 @@ protected:
 			x.item(st.unpowered);
 		if (version >= 7)
 			x.shown(RA3Tutorial::savedState());
+		if (version >= 8)
+		{
+			x.item(st.buildingStates);
+			x.item(st.noHouseColor);
+			x.item(st.clientFrozen);
+			x.item(RA3Tutorial::savedState().uiShown);
+		}
 		if (version >= 9)
 			x.item(st.areaRefs);
 		if (xfer->getXferMode() == XFER_LOAD)
 		{
 			// (0x91E740, 0x91E230) a film that had not played to its end is queued again, from its beginning
 			RA3Tutorial::savedState().radarMoviePlaying = false;
+			if (version < 8)
+				RA3Tutorial::showMilitaryCaption("", 0.0f);
+			TheFramePacer->setClientFrozen(st.clientFrozen);
 			if (st.speech.movie && st.speech.name.isNotEmpty())
 			{
 				st.speeches.insert(st.speeches.begin(), st.speech);
