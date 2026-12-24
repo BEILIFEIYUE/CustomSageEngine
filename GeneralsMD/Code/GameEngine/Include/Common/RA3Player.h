@@ -81,6 +81,10 @@ public:
 	Bool isRA3RadarHacked() const { return m_ra3RadarHacked != 0; }
 	/// (4DBFA0, B198A0) the seconds left of the first jam, rounded up; 0: no radar taken by one
 	UnsignedInt ra3RadarJamSeconds() const;
+	/// (8388A0; 494E48, 494E41) how long the last scan of the map takes; 0: he has never scanned. As the original's it is never
+	/// cleared: who has scanned once also sees what another's later scan has found (an original bug, kept)
+	void setRA3ScanTime(UnsignedInt frames) { m_ra3ScanTime = frames; }
+	UnsignedInt getRA3ScanTime() const { return m_ra3ScanTime; }
 	void setRA3SpellBook(ObjectID id);
 	Real getRA3ThreatModifier(Int attribute) const;
 	void activateRA3RedAlert();
@@ -155,7 +159,7 @@ protected:
 	virtual Bool staysDead() const override;
 	virtual void onObjectCaptured( Object *obj ) override;
 	virtual void onObjectBuilt( Object *obj, Bool byProducer ) override;
-	virtual XferVersion getXferVersion() const override { return 16; }
+	virtual XferVersion getXferVersion() const override { return 17; }
 	virtual void xferExtension( Xfer *xfer, XferVersion version ) override;
 
 private:
@@ -169,6 +173,7 @@ private:
 	Bool ra3RadarJammed() const;
 	void ra3RadarEdge(Bool had);					///< (7D31AE) the radar's sound, if it has come or gone
 	std::vector<RadarJam> m_ra3RadarJams;			///< (SAVE, version 16) jamRA3Radar
+	UnsignedInt m_ra3ScanTime = 0;					///< (SAVE, version 17) setRA3ScanTime
 	UnsignedInt m_ra3RadarHacked = 0;				///< (SAVE, version 16) hackRA3Radar: the last frame of it; 0: none
 	Real									m_ra3IncomeMultiplier;	///< OpenCNC (Red Alert 3, R8.2): getRA3IncomeMultiplier
 	Bool									m_ra3ShareResources = FALSE;	///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x841590)

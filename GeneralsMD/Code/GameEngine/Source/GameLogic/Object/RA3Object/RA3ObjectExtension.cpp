@@ -371,6 +371,13 @@ static Bool ra3TimedHeldMoves( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (Command & Conquer 3 5DF0FE) TIBERIUM_VIBRATING (only CC3RadarScanMapSpecialAbilityUpdate sets it), to a player who has scanned
+Bool RA3ObjectExtension::seenThroughFog(Int playerIndex) const
+{
+	const Player *p = ThePlayerList->getNthPlayer(playerIndex);
+	return p != nullptr && RA3Player::of(p)->getRA3ScanTime() != 0 && RA3WeaponStatuses::isOn(m_object, "TIBERIUM_VIBRATING");
+}
+
 Bool RA3ObjectExtension::canMoveWhenDisabled() const
 {
 	return ra3TimedHeldMoves( m_object );

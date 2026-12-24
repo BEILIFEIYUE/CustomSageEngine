@@ -564,6 +564,13 @@ static bool cloakModulesOn()
 	return sage2Game() && !(old != nullptr && old[0] == '1');
 }
 
+/// (scanModule) GGC_CC3_SCANMAP_OLD=1, GGC_RA3_SCANMAP_OLD=1: not read, as before
+static bool scanMapOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_SCANMAP_OLD") : GGC_LOGIC_ENV("GGC_RA3_SCANMAP_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
 /// (radarModule, activateModule) GGC_CC3_RADARJAM_OLD=1, GGC_RA3_RADARJAM_OLD=1: not read, as before
 static bool radarJamOn()
 {
@@ -817,6 +824,7 @@ private:
 	bool cc3TeleportModule(std::string &behaviors, const TokenObject &m);
 	bool monitorModule(std::string &behaviors, const TokenObject &m);
 	bool radarModule(std::string &behaviors, const TokenObject &m);
+	bool scanModule(std::string &behaviors, const TokenObject &m);
 	bool activateModule(std::string &behaviors, const TokenObject &t, const TokenObject &m);
 	bool cloneModule(std::string &behaviors, const TokenObject &m);
 	bool combineModule(std::string &behaviors, const TokenObject &m);
@@ -5019,6 +5027,46 @@ bool Importer::cloneModule(std::string &behaviors, const TokenObject &m)
 	return true;
 }
 
+/// RadarScanMapSpecialAbilityUpdate (RA3RadarScanMapSpecialAbilityUpdate; CC3Modules: its CC3 one)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::scanModule(std::string &behaviors, const TokenObject &m)
+{
+	if (!m.isType("RadarScanMapSpecialAbilityUpdate") || !scanMapOn())
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+		return true;
+	auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+	behaviors += "  Behavior = RA3RadarScanMapSpecialAbilityUpdate ModuleTag_RA3ScanMap" + std::to_string(spId) + "\n";
+	behaviors += ra3ParalyzeAbortLine(m);
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += abilityOptionsLine(m);
+	behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+	if (!m.getBool("FaceTarget", true))
+		behaviors += "    FaceTarget = No\n";
+	behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	behaviors += "    PreparationTime = " + ms("PreparationTime") + "\n";
+	behaviors += "    PackTime = " + ms("PackTime") + "\n";
+	for (const TokenObject &f : m.list("IntersectionFlagsFilter"))
+	{
+		behaviors += std::string("    ScanFilter = ") + (f.getBool("UseLocalPlayerFilter", true) ? "1" : "0");
+		auto add = [&](const std::vector<uint32_t> &words, const EnumName *names, const char *sign, bool number)
+		{
+			for (const EnumName *e = names; e->name; ++e)
+				if (flagSet(words, e->value))
+					behaviors += std::string(" ") + sign + (number ? std::to_string(e->value) : std::string(e->name));
+		};
+		add(f.getFlags("KindOf", KindOfWords), KindOfNames, "K:", true);
+		add(f.getFlags("ObjectStatus", ObjectStatusWords), ObjectStatusNames, "S:", false);
+		add(f.getFlags("ModelCondition", ModelConditionWords), ModelConditionNames, "C:", false);
+		behaviors += "\n";
+	}
+	behaviors += "  End\n";
+	return true;
+}
+
 /// RadarJamSpecialPower, RadarHackSpecialPower (RA3RadarJamSpecialPower, RA3RadarHackSpecialPower; CC3Modules: the CC3 ones)
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -5119,7 +5167,7 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	const char *mindOld = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
-	if (cc3TeleportModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+	if (cc3TeleportModule(behaviors, m) || scanModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
 	    replaceModule(behaviors, m) || cloakModule(behaviors, m))
 		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
@@ -12102,7 +12150,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			}
 		}
 		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) || activateModule(behaviors, t, m) :
-		         cc3TeleportModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
+		         cc3TeleportModule(behaviors, m) || scanModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
 		         replaceModule(behaviors, m) || cloakModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)

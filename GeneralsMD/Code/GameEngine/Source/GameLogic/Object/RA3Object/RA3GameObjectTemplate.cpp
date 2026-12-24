@@ -352,8 +352,13 @@ void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
 	m_kindOfExtra = 0;
 	for (UnsignedInt &word : m_kindOf)
 		word = 0;
+	for (UnsignedInt &word : m_gameKindOf)
+		word = 0;
 	for (const AsciiString &name : names)
 	{
+		const Int own = kindOfBit(name.str());
+		if (own >= 0 && own < KINDOF_WORDS * 32)
+			m_gameKindOf[own >> 5] |= 1u << (own & 31);
 		const Int bit = m_hasKindOf ? kindOfBit(name.str()) : -1;
 		if (bit >= 0 && bit < KINDOF_WORDS * 32)
 			m_kindOf[bit >> 5] |= 1u << (bit & 31);

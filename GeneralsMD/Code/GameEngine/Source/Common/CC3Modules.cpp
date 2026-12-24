@@ -68,6 +68,7 @@ const ClassPair s_core[] =
 	{ "RA3StrafeAreaUpdate", "CC3StrafeAreaUpdate" },
 	{ "RA3OCLMonitorSpecialAbilityUpdate", "CC3OCLMonitorSpecialAbilityUpdate" },
 	{ "RA3RadarJamSpecialPower", "CC3RadarJamSpecialPower" },
+	{ "RA3RadarScanMapSpecialAbilityUpdate", "CC3RadarScanMapSpecialAbilityUpdate" },
 	{ "RA3RadarHackSpecialPower", "CC3RadarHackSpecialPower" },
 	{ "RA3CloneStoredObjectsSpecialPower", "CC3CloneStoredObjectsSpecialPower" },
 	{ "RA3GrantUpgradeAreaSpecialPower", "CC3GrantUpgradeAreaSpecialPower" },

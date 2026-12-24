@@ -1,0 +1,34 @@
+# Command & Conquer 3 (12-24): the Scrin's Tiberium vibration scan (RadarScanMapSpecialAbilityUpdate; 1.9: 631303, 619840, 631414,
+# 5DF0FE; Red Alert 3's 7C9990, 76AF80, 784A40). The Control Center's power, for 10 s (PackTime): the harvesters, refineries, silos,
+# Tiberium and units upgraded with it are seen through the fog, wherever they are; a tank is not; then none is again.
+# GGC_CC3_SCANMAP_OLD=1: the power does nothing, as before.
+timebase: 15
+0: anchor at 1200 1000
+0: money 60000
+0: spawn cc me AlienControlCenter at 500 700 facing 0
+0: spawn pp me AlienPowerPlant at 500 1000 facing 0
+0: spawn p2 me AlienPowerPlant at 700 1000 facing 0
+0: spawn h enemy NODHarvester at 2100 1500 facing 0
+0: spawn r enemy NODRefinery at 2100 1100 facing 0
+0: spawn t enemy NODRaiderTank at 2300 1500 facing 0
+0: spawn f enemy NODPowerPlant at 2300 800 facing 0
+0: h stance HOLD_FIRE
+0: t stance HOLD_FIRE
+10: cc charge CC3_SpecialPower_TiberiumVibrationScan
+15: expect h unspotted
+15: expect r unspotted
+15: expect t unspotted
+20: cc ability CC3_SpecialPower_TiberiumVibrationScan
+every 20: report cc h r t
+40: ifr4new GGC_CC3_SCANMAP_OLD expect h spotted
+40: ifr4new GGC_CC3_SCANMAP_OLD expect r spotted
+40: ifr4new GGC_CC3_SCANMAP_OLD expect r seen
+40: expect h unseen
+40: ifr4old GGC_CC3_SCANMAP_OLD expect h unspotted
+40: expect t unspotted
+40: expect f unspotted
+160: ifr4new GGC_CC3_SCANMAP_OLD expect h spotted
+190: expect h unspotted
+190: expect r unseen
+190: expect t unspotted
+200: quit

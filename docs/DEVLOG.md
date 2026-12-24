@@ -36,6 +36,23 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24 CC3 思金泰伯利亚振动扫描
+
+**现象**：思金控制中心的泰伯利亚振动扫描按了没有反应。
+
+**原版**（红警 3 1.12 / CC3 1.9，E1；红警 3 原版单位都不用，先写红警 3 的）：
+- RadarScanMapSpecialAbilityUpdate 触发（0x7C9990、0x76AF80；CC3 0x631303、0x619840）：全图找过滤器选中的东西，丢掉发动者对它的迷雾残影；IMMOBILE 的（KindOf 第 4 位）揭开脚下那一格（半径 0，0x7FB74E）。技能结束（PreparationTime + PackTime）全部收回（0x784A40；CC3 0x631414）。
+- 过滤器 IntersectionFlagsFilter：KindOf、状态、模型状态里写了的每一项都要有一个对上（0x6FE620；CC3 0x5E0E0D、0x4B159D、0x47007A、0x4962F9）；UseLocalPlayerFilter 时不能是自己的（0x6FE690；CC3 0x5E0E7D）；几条之间满足一条就行（0x719960；CC3 0x5EE9DA）。
+- 只有 CC3：选中的东西加状态 TIBERIUM_VIBRATING（71），扫描过的玩家直接看得见它（0x5DF0FE）。
+
+**原版 bug（照原样保留）**：玩家"扫描过"的记号（CC3 玩家 +552，0x494E48 写、0x494E41 读）只在触发时写，从不清零。扫描过一次的玩家，以后别人扫描时也看得见被扫到的东西。
+
+**修改**：`RA3RadarScanMapSpecialAbilityUpdate`，`CC3RadarScanMapSpecialAbilityUpdate` 继承并加状态；`Object::getShroudedStatus` 问扩展 `seenThroughFog`（将军的物体没有扩展，不受影响）；`RA3Player` 存档版本 17。物体模板给每个游戏都留一份自己编号的完整 KindOf（`hasGameKindOfBit`；`hasKindOfBit` 仍只有红警 3 / 起义时刻有，读它的地方用的是红警 3 的编号）。场景工具加 `expect <单位> spotted|unspotted`（看物体本身）。开关 `GGC_CC3_SCANMAP_OLD`、`GGC_RA3_SCANMAP_OLD`。
+
+**没做**：发动者屏幕上被扫到的东西会染成黄色（1.0, 0.8, 0），淡入淡出的时间是运行时才算出来的（0xCDBC50、0xBEA534），没有证据，先不染。
+
+**测试**：将军 5 个回放 0 差；红警 3 典型 12 个 0 差；新场景 `cc3_scanmap` 开关两档都过；CC3 没有新的不过项；开关设 1 和以前相同；扫描中存档、读档正常。
+
 ## 2026-12-24 CC3 雷达干扰和黑入
 
 **现象**：Nod 行动中心的雷达干扰导弹、毒液的信号发生器按了没有反应。

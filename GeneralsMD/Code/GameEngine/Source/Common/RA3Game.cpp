@@ -642,6 +642,7 @@ void report(UnsignedInt frame)
 //   <yard or factory> hold|resume <building, unit or upgrade>   (R6.10 (3): building or making the first of them on
 //                                       hold, or not)
 //   expect <factory> making <unit or upgrade> <|<=|=|>=|> <percent>   (R6.10 (3): how far the first of them is; -1 none)
+//   expect <unit> spotted|unspotted       (12-24: the local player sees it, through the fog too; seen: the ground where it is)
 //   expect <unit> maxhealth|vision|shroud|range [<weapon>] <|<=|=|>=|> <value>   (R6.10 (4): full health, vision and
 //                                       shroud clearing ranges, a weapon's range, with its attribute modifiers)
 //   expect <unit> modifier <ATTRIBUTE> <|<=|=|>=|> <value>   (R6.10 (4): its active attribute modifiers' product)
@@ -4983,6 +4984,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			snprintf(text, sizeof(text), "%s %s%s%s (in %s)", w[1].c_str(), what.c_str(), want ? " " : "", want ? w[3].c_str() : "",
 			         in ? in->getTemplate()->getName().str() : "nothing");
 			expectResult(c, what == "inside" ? in && (!want || in == want) : !in, text);
+			return;
+		}
+		if (what == "spotted" || what == "unspotted")
+		{
+			// (12-24) the local player sees the thing itself (its own state in the fog, not the ground's under it)
+			const Player *me = scenarioPlayer();
+			const bool spotted = me && o->getShroudedStatus(me->getPlayerIndex()) <= OBJECTSHROUD_PARTIAL_CLEAR;
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "spotted" ? spotted : !spotted, text);
 			return;
 		}
 		if (what == "seen" || what == "unseen")

@@ -518,6 +518,8 @@
 { "RA3OCLMonitorSpecialAbilityUpdate", 16, 16 }, // (RA3OCLMonitorSpecialAbilityUpdate.h)
 { "CC3OCLMonitorSpecialAbilityUpdate", 32, 16 }, // Command & Conquer 3 (CC3OCLMonitorSpecialAbilityUpdate.h)
 { "RA3RadarJamSpecialPower", 16, 16 }, // (RA3RadarJamSpecialPower.h)
+{ "RA3RadarScanMapSpecialAbilityUpdate", 16, 16 }, // (RA3RadarScanMapSpecialAbilityUpdate.h)
+{ "CC3RadarScanMapSpecialAbilityUpdate", 32, 16 }, // Command & Conquer 3 (CC3RadarScanMapSpecialAbilityUpdate.h)
 { "CC3RadarJamSpecialPower", 32, 16 }, // (CC3RadarJamSpecialPower.h)
 { "RA3RadarHackSpecialPower", 16, 16 }, // (RA3RadarHackSpecialPower.h)
 { "CC3RadarHackSpecialPower", 32, 16 }, // (CC3RadarHackSpecialPower.h)
