@@ -478,6 +478,10 @@ Real healthNow(const Object *o)
 	return b != nullptr ? b->getHealth() : 0.0f;
 }
 
+/// GGC_RA3_AI_MICRO_TARGET_OLD: a team's target is one its members do damage to (8886D0: 86E880 > 0), and that rate asks as for a
+/// player's order (86E5F0: 7AE610's last argument 0), which looks at the relation (7AC770): none at an ally it only follows
+static Bool microTargetNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_TARGET_OLD")); }
+
 /// (E152, R43C-7: 86E880 / 86E5F0 / 86EDC0 / 86F030, E1 + E2) the micromanager's damage rates and times to kill, the rates kept for one
 /// think (86E880's cache is a frame's)
 class MicroDps
@@ -509,7 +513,7 @@ public:
 		}
 		else
 		{
-			const CanAttackResult can = a->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, t, CMD_FROM_AI);
+			const CanAttackResult can = a->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, t, microTargetNew() ? CMD_FROM_PLAYER : CMD_FROM_AI);
 			if (can == ATTACKRESULT_POSSIBLE || can == ATTACKRESULT_POSSIBLE_AFTER_MOVING)
 			{
 				const RA3AI::SkAIInfo &sk = RA3AI::skaiOf(a->getTemplate());
@@ -1699,7 +1703,8 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
 		return pf == nullptr || pf->ra3QuickReach("aimicro", m, m->getAI()->getPathfindLocoProps(), m->getPosition(), o->getPosition());
 	};
-	// 8886D0: a member can attack it (STAND-IN for the damage estimate 86E880 > 0), get in, or pick it up
+	MicroDps conquer;
+	// 8886D0: a member does damage to it (86E880 > 0), can get in, or pick it up
 	auto canEnter = [](Object *m, Object *o) -> Bool
 	{
 		ContainModuleInterface *c = o->getContain();
@@ -1711,7 +1716,8 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			return FALSE;
 		for (Object *m : members)
 			if ((crate.of(o) && !m->isAirborneTarget()) || canEnter(m, o) ||
-			    m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
+			    (microTargetNew() ? conquer.dps(m, o) > 0.0f
+			                      : m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE))
 				return TRUE;
 		return FALSE;
 	};
@@ -1977,7 +1983,6 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	for (ObjectID id : ms.army)
 		if (Object *o = TheGameLogic->findObjectByID(id))
 			armyObjs.push_back(o);
-	MicroDps conquer;
 	// (8A4DB0's first half, 8968D0) a living crusher of the team has it
 	auto crushedBy = [&](const Object *h) -> Bool
 	{

@@ -915,6 +915,17 @@ void RA3AIPlayer::ra3EnemyTable( Bool first )
 {
 	if (!pairOrderNew() || m_personality == nullptr)
 		return;
+	if (RA3AI::enemyPrioNew() && m_ra3ScriptedEnemyOverride)
+	{
+		// (8BD910) only who is out of the game leaves the scripts' table
+		m_ra3EnemyTable.erase(std::remove_if(m_ra3EnemyTable.begin(), m_ra3EnemyTable.end(), [](const RA3EnemyRank &e)
+											 {
+												 const Player *p = ThePlayerList->getNthPlayer(e.player);
+												 return p == nullptr || !p->isPlayerActive();
+											 }),
+							  m_ra3EnemyTable.end());
+		return;
+	}
 	if (RA3AI::campaignSkirmishAINew() && m_ra3ScriptedEnemyOverride)
 	{
 		m_ra3EnemyTable.erase(std::remove_if(m_ra3EnemyTable.begin(), m_ra3EnemyTable.end(),
@@ -927,7 +938,7 @@ void RA3AIPlayer::ra3EnemyTable( Bool first )
 		static const char *const FIELDS[] = {"EnemySortingEasyDifficulty", "EnemySortingMediumDifficulty", "EnemySortingHardDifficulty",
 											 "EnemySortingBrutalDifficulty"};
 		const Int level = m_level >= 0 && m_level < 4 ? m_level : 2;
-		m_ra3EnemyMode = m_personality->view.integer(FIELDS[level], 2);
+		m_ra3EnemyMode = RA3AI::enemyPrioNew() && m_campaignMode ? 2 : m_personality->view.integer(FIELDS[level], 2);	// (880720)
 		ra3MakeEnemyTable();
 		return;
 	}

@@ -8692,7 +8692,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 				if (RA3AI::campaignSkirmishAINew())
 				{
 					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
-						ra3ai->useAutomaticEnemyPriorityScheme();
+					{
+						const Int mode = RA3AI::enemyPrioNew() ? RA3AIPlayer::ra3EnemyModeOf(actStr(a, 1).str()) : -1;
+						if (mode >= 0 || !RA3AI::enemyPrioNew())	// (583EA0: an unknown scheme changes nothing)
+							ra3ai->useAutomaticEnemyPriorityScheme(mode);
+					}
 				}
 			}
 			return ActiveSeqRun::WAIT_NONE;

@@ -2187,10 +2187,72 @@ static void syncScriptedEnemyLists( RA3AIPlayer *self, const Player *me, Bool &o
 	}
 }
 
+/** (GGC_RA3_AI_ENEMY_PRIO_OLD) the scripts change the table of the target players and leave the rest of it alone (8BDB50), only a
+	* player hostile at that moment comes in (88FDE0); a campaign's table starts with all the enemies alike (880720) */
+Bool RA3AI::enemyPrioNew()
+{
+	static const char *s_old = getenv("GGC_RA3_AI_ENEMY_PRIO_OLD");
+	return campaignSkirmishAINew() && !(s_old != nullptr && s_old[0] == '1');
+}
+
+void RA3AIPlayer::ra3SyncScriptedPriorities()
+{
+	m_scriptedEnemyPriorities.clear();
+	m_enemies.clear();
+	m_primaryEnemies = 0;
+	for (size_t i = m_ra3EnemyTable.size(); i-- > 0;)	// (read from its end)
+	{
+		const RA3EnemyRank &e = m_ra3EnemyTable[i];
+		m_scriptedEnemyPriorities[e.player] = static_cast<Int>(e.score);
+		m_enemies.push_back(e.player);
+		if (e.score == m_ra3EnemyTable.back().score)
+			++m_primaryEnemies;
+	}
+}
+
+void RA3AIPlayer::ra3ScriptEnemy( Int playerIndex, Int score )
+{
+	if (!m_ra3ScriptedEnemyOverride && (m_campaignMode || m_ra3EnemyTable.empty()))
+	{
+		// (the table as it starts in a campaign: every enemy with 1)
+		m_ra3EnemyTable.clear();
+		for (Int i = ThePlayerList->getPlayerCount(); i-- > 0;)
+			if (ra3EnemyValid(ThePlayerList->getNthPlayer(i)))
+				m_ra3EnemyTable.push_back(RA3EnemyRank{1, i});
+	}
+	m_ra3ScriptedEnemyOverride = TRUE;
+	m_ra3EnemyTable.erase(std::remove_if(m_ra3EnemyTable.begin(), m_ra3EnemyTable.end(),
+										 [playerIndex](const RA3EnemyRank &e) { return e.player == playerIndex; }),
+						  m_ra3EnemyTable.end());
+	if (score > 0 && ra3EnemyValid(ThePlayerList->getNthPlayer(playerIndex)))
+	{
+		size_t at = 0;
+		while (at < m_ra3EnemyTable.size() && m_ra3EnemyTable[at].score < static_cast<UnsignedInt>(score))
+			++at;
+		m_ra3EnemyTable.insert(m_ra3EnemyTable.begin() + at, RA3EnemyRank{static_cast<UnsignedInt>(score), playerIndex});
+	}
+	ra3SyncScriptedPriorities();
+}
+
+Int RA3AIPlayer::ra3EnemyModeOf( const char *scheme )
+{
+	static const char *const NAMES[] = {"NearestFirst_AllowTies", "NearestFirst_BreakTies", "Flat", "StrongestFirst_AllowTies",
+										"StrongestFirst_BreakTies"};
+	for (Int i = 0; i < 5; ++i)
+		if (_stricmp(scheme, NAMES[i]) == 0)
+			return i;
+	return -1;
+}
+
 void RA3AIPlayer::setEnemyPriority( Int playerIndex, Int priority )
 {
 	if (!RA3AI::campaignSkirmishAINew() || playerIndex < 0)
 		return;
+	if (RA3AI::enemyPrioNew())
+	{
+		ra3ScriptEnemy(playerIndex, priority);
+		return;
+	}
 	m_ra3ScriptedEnemyOverride = TRUE;
 	if (priority <= 0)
 		m_scriptedEnemyPriorities.erase(playerIndex);
@@ -2253,13 +2315,19 @@ void RA3AIPlayer::setFavoredEnemy( Int playerIndex )
 		m_ra3EnemyTable.push_back({r.first, r.second});
 }
 
-void RA3AIPlayer::useAutomaticEnemyPriorityScheme()
+void RA3AIPlayer::useAutomaticEnemyPriorityScheme( Int mode )
 {
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
 	m_ra3ScriptedEnemyOverride = FALSE;
 	m_scriptedEnemyPriorities.clear();
 	m_nextEnemySort = 0;
+	if (RA3AI::enemyPrioNew() && mode >= 0 && m_personality)	// (8BDBC0)
+	{
+		m_ra3EnemyMode = mode;
+		ra3MakeEnemyTable();
+		return;
+	}
 	if (m_personality)
 		ra3EnemyTable(TRUE);
 }

@@ -132,6 +132,7 @@ Bool aiKindOfNew();
 /// explicit AI recruitable pool, scripted enemy priorities & base/rebuild/repair controls, AIScriptedTactic,
 /// Co-Commander strategic directives & beacons, and remaining XML data fields
 Bool campaignSkirmishAINew();
+Bool enemyPrioNew();	///< GGC_RA3_AI_ENEMY_PRIO_OLD (RA3AIPlayer.cpp)
 /// (rules 4, KO-1) whether the AI's KindOf lists judge this template by Red Alert 3's bits (aiKindOfNew, it has RA3KindOf)
 Bool ra3KindsFor(const ThingTemplate *t);
 /// (rules 4, KO-1) a flag set of the data (a KindOf list: its names) by Red Alert 3's bits
