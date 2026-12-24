@@ -62,6 +62,7 @@ const ClassPair s_core[] =
 	{ "CC3HordeDispatchSpecialPower", "CC3HordeDispatchSpecialPowerModule" },
 	{ "CC3MoveAndEvacuateSpecialPower", "CC3MoveToPositionAndEvacuateSpecialPower" },
 	{ "CC3CreateAndEnterSpecialPower", "CC3CreateAndEnterObjectSpecialPower" },
+	{ "CC3TemporaryOwnerSpecialPower", "CC3TemporaryOwnerSpecialPowerModule" },
 };
 
 }

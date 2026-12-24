@@ -97,6 +97,7 @@
 #include "GameLogic/Module/CC3ShieldBody.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
+#include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3TransportPowers.h"
 #include "GameLogic/Module/CC3TunnelContain.h"
@@ -3842,6 +3843,7 @@ bool bindCC3Sage2Power(const Sage::BinaryCC3ModuleSpec &src, ModuleData *md)
 	{
 	case Sage::BinaryCC3ModuleSpec::CC3_MOVE_AND_EVACUATE:
 	case Sage::BinaryCC3ModuleSpec::CC3_HORDE_DISPATCH:
+	case Sage::BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER:	// (its Filter: the power's template has it)
 		bindRA3SpecialPowerBaseData(src.spBase, static_cast<RA3SpecialPowerModuleData *>(md));
 		return true;
 	case Sage::BinaryCC3ModuleSpec::CC3_DISPATCH:
@@ -3872,6 +3874,14 @@ bool bindCC3Sage2Power(const Sage::BinaryCC3ModuleSpec &src, ModuleData *md)
 
 void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &className, ModuleData *md)
 {
+	if (className == "RA3TemporaryOwnerSpecialPower")
+	{
+		RA3TemporaryOwnerSpecialPowerModuleData *d = static_cast<RA3TemporaryOwnerSpecialPowerModuleData *>(md);
+		bindRA3SpecialPowerBaseData(src.spBase, d);
+		for (const std::string &s : src.slaveStatus)
+			d->m_slaveStatus.push_back(AsciiString(s.c_str()));
+		return;
+	}
 	if (Sage::structuredGame(Sage::currentGame()) && Sage::sage2Game() && bindCC3Sage2Power(src, md))
 		return;
 	switch (src.subKind)

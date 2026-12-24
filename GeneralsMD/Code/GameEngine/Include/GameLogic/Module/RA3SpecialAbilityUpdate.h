@@ -339,6 +339,8 @@ private:
 	/// (rules 4, F-13) its unit may not use its power now (SpecialPowerTemplate::ra3ScrambleBlocks), not an aircraft (their 96
 	/// row has no 7EDA50)
 	Bool ra3PowerRefused() const;
+	/// (Command & Conquer 3) its options have it ask, and its power may not have its target now
+	Bool cc3TargetRefused() const;
 	/// (rules 4, F-13; 773E10(0, 1)) aborted: whatever MUST_FINISH / BUSY_DURING_*, no give-back, not back to idle, its walk
 	/// stopped; ParalyzeDurationWhenAborted's busy time now, or (inMachine: its unit's machine is leaving 96) later this frame
 	/// in its own update. FALSE: one of our stages that go on (becoming a building, putting one up, coming down)

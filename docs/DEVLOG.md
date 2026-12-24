@@ -36,6 +36,20 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-23：心灵控制和它的连线（红警 3 基类，CC3 继承）
+
+- **现象**：CC3 主脑不能控制单位；红警 3 的同名模块 `TemporaryOwnerSpecialPower` 没有导入；连线只有盟军科技升级能用。
+- **原因**：归还部分以前缺证据，功能一直空着。主脑的武器是用 `SpecialPowerNugget` 触发技能的，CC3 数据的这一项也没有读。
+- **修改**：
+  - 新模块 `RA3TemporaryOwnerSpecialPower`（红警 3 1.12：0x7CB280、0x7B6410、0x6D7B50），CC3 薄子类 `CC3TemporaryOwnerSpecialPowerModule`（1.9：0x6664DE、0x660B84、0x5C3E0E）。一次控制一个，控制新的先归还旧的；控制成员等于控制整队；建筑里的人先出来；控制者死亡或消失就归还，原主已出局则目标死亡；目标叛变给别人时断开；本来就属于自己的单位不再归还（每个物体记住最初的主人，`RA3ObjectExtension` 存档升到 2）。
+  - 红警 3 多一项 `SlaveStatus`：控制时加、归还时去；被别人夺走时不清，和原版一致（0x6D7B50）。由 `ActivateModuleSpecialAbilityUpdate` 触发（0x735320），`ActivateModuleSpecialPower` 不传目标（0x7C6670）。
+  - 连线接到已有的科技线画法上，不看选中状态，两头在单位半高处（0x5B7440、0x5F3D40）。红警 3 的控制者有 UNDER_FROZEN 或 POWERED_DOWN_EMP 时不画；CC3 没有这个判断（0x7A9B37）。贴图从 `ConnectionLineManager` 的 LineTexture 读，红警 3 是 FX_TechStream，CC3 是 FXBeam。
+  - CC3：武器的 `SpecialPowerNugget` 使用本体的技能，先问是否就绪（0x603FF8、0x5EE0C2）；选项 CHECK_SPECIALPOWER_REQUIREMENTS_DURING_UPDATE 在触发前复查目标（0x63556F、0x5E78BF、0x6358F5）。
+  - 开关 `GGC_CC3_MINDCONTROL_OLD`、`GGC_RA3_MINDCONTROL_OLD`、`GGC_RA3_CONNLINE_TEXTURE_OLD`。
+- **验证**：cc3_mastermind 32 项过、5 项不过，5 项都是主脑的传送（下一包）；之前 13 项不过。其余 30 个 CC3 场景 CRC 不变；开关设 1 时和改动前相同。将军 5 个回放对录像和基线 0 差，12 个典型红警 3 场景 0 差。截图确认控制时有线、主脑死后线消失、坦克归还。
+- **没有测**：红警 3 的夺取、SlaveStatus 和连线（原版没有单位用这个模块，只编译通过）；隐藏连线的两个状态；存读档；Mod 覆盖贴图。
+- **没查清**：单位变身换编号时由谁通知（0x6D7AD0、0x5C3DCB）；对地点的复查（0x635642）和触发后的复查没有做。
+
 ## 2026-12-23：CC3 小队包三：攻击流程和选人
 
 - **现象**：小队奉命攻击时，成员在路上就各自跑去打；全队都打最近的那一个；小队走到位后，小队本体的攻击命令当帧就断了。

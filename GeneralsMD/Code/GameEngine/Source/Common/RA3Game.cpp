@@ -139,6 +139,7 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the test aids
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
+#include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3MonitorConditionUpdate.h"
 #include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
@@ -5167,6 +5168,25 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const Real n = horde ? (Real)horde->getMemberCount() : 0;
 			snprintf(text, sizeof(text), "%s members %.0f %s %s", w[1].c_str(), n, w[3].c_str(), w[4].c_str());
 			expectResult(c, horde && compare(n, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		// expect <unit> linked <other>|none: whether a connection line runs from it to that one (none: to no one)
+		if (what == "linked" && w.size() >= 4)
+		{
+			std::vector<RA3TechUpgradeReceiver::TechConnectionLine> lines;
+			RA3TechUpgradeReceiver::collectActiveConnectionLines(lines);
+			RA3TemporaryOwnerSpecialPower::addConnectionLines(lines);
+			const Object *other = w[3] == "none" ? nullptr : unitByName(w[3]);
+			Int from = 0;
+			Bool to = FALSE;
+			for (const RA3TechUpgradeReceiver::TechConnectionLine &l : lines)
+				if (l.sourceID == o->getID())
+				{
+					++from;
+					to = to || ( other != nullptr && l.receiverID == other->getID() );
+				}
+			snprintf(text, sizeof(text), "%s linked %s (%d lines)", w[1].c_str(), w[3].c_str(), (int)from);
+			expectResult(c, w[3] == "none" ? from == 0 : to, text);
 			return;
 		}
 		// expect <squad> targets <op> <n>: how many different ones its members attack now

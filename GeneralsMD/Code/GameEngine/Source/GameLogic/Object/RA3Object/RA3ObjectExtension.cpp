@@ -321,6 +321,8 @@ void RA3ObjectExtension::removed()
 void RA3ObjectExtension::teamSet(const Team *oldTeam)
 {
 	RA3GlobalSettings1C::onObjectTeamChanged(m_object);
+	if (oldTeam == nullptr && m_firstOwner < 0 && m_object->getControllingPlayer() != nullptr)
+		m_firstOwner = m_object->getControllingPlayer()->getPlayerIndex();
 	// (rules 4, E256 12-14, the fourth cycle's no. 6 CAPTURE_UPGRADES; R51-37 = R51C-37-1, r51_result_C-cont R51-37: 7AEDB0 -> 7AE280
 	// (its 31 callers: every team change) -> 7AE3BF call 779220 with the new team valid = the upgrade modules again, mask = the player's
 	// +0x58 with the object's +0x3F8, one done skipped, E2 call + E1 body; corrects round 50's "no upgrades at a capture") a team change, not
@@ -1992,7 +1994,7 @@ void RA3ObjectExtension::crc(Xfer *xfer)
 	* frame, the pose history and the view cells are not saved, as the original's */
 void RA3ObjectExtension::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// 2: its first owner
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2016,5 +2018,7 @@ void RA3ObjectExtension::xfer(Xfer *xfer)
 	xfer->xferBool(&unsettled);
 	if (xfer->getXferMode() == XFER_LOAD)
 		RA3BuildabilityGrid::setUnsettled(m_object, unsettled);
+	if (version >= 2)
+		xfer->xferInt(&m_firstOwner);
 }
 

@@ -69,6 +69,7 @@
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
+#include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "Common/FramePacer.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -6455,6 +6456,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 	{
 		std::vector<RA3TechUpgradeReceiver::TechConnectionLine> techLines;
 		RA3TechUpgradeReceiver::collectActiveConnectionLines(techLines);
+		RA3TemporaryOwnerSpecialPower::addConnectionLines(techLines);	// (mind control: 7CB280 -> 5B7440)
 		if (!techLines.empty())
 		{
 			auto resolveTechBone = [](const Object *obj, const AsciiString &boneName, Coord3D &out)
@@ -6519,7 +6521,13 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			RA3Render::View lineView;
 			viewOf(camera, lineView);
 			SageAssetManager *mgr = SageAssetManager::active();
-			const Sage::Asset *streamAsset = mgr ? mgr->find("Texture", "FX_TechStream") : nullptr;
+			// (5D8DE0: the ConnectionLineManager asset's shader) its LineTexture; GGC_RA3_CONNLINE_TEXTURE_OLD=1: FX_TechStream
+			const char *lineTexOld = getenv("GGC_RA3_CONNLINE_TEXTURE_OLD");
+			const std::string &lineTexture = RA3TacticalUIData::connectionLineManager().lineTexture;
+			const Sage::Asset *streamAsset = mgr && !lineTexture.empty() && !(lineTexOld && lineTexOld[0] == '1') ?
+				mgr->find("Texture", lineTexture.c_str()) : nullptr;
+			if (!streamAsset)
+				streamAsset = mgr ? mgr->find("Texture", "FX_TechStream") : nullptr;
 			if (!streamAsset)
 				streamAsset = SageAssetManager::findAny(Sage::hash("Texture"), Sage::hash("FX_TechStream"));
 			const unsigned long long streamTex = streamAsset ? RA3Render::assetTexture(streamAsset) : 0;

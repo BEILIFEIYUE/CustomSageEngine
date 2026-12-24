@@ -510,6 +510,8 @@
 { "CC3JetAIUpdate", 64, 32 }, // Command & Conquer 3 (CC3JetAIUpdate.h)
 { "CC3SpecialPowerDispatchSpecialPower", 64, 32 }, // Command & Conquer 3 (CC3SpecialPowerDispatchSpecialPower.h)
 { "CC3HordeDispatchSpecialPowerModule", 128, 64 }, // Command & Conquer 3 (CC3HordeDispatchSpecialPowerModule.h)
+{ "CC3TemporaryOwnerSpecialPowerModule", 16, 16 }, // Command & Conquer 3 (CC3TemporaryOwnerSpecialPowerModule.h)
+{ "RA3TemporaryOwnerSpecialPower", 16, 16 }, // Red Alert 3 mind control (RA3TemporaryOwnerSpecialPower.h)
 { "CC3MoveToPositionAndEvacuateSpecialPower", 32, 16 }, // Command & Conquer 3 (CC3MoveToPositionAndEvacuateSpecialPower.h)
 { "CC3CreateAndEnterObjectSpecialPower", 128, 64 }, // Command & Conquer 3 (CC3CreateAndEnterObjectSpecialPower.h)
 { "CC3UnpauseSpecialPowerUpgrade", 32, 32 }, // Command & Conquer 3 (CC3UnpauseSpecialPowerUpgrade.h)

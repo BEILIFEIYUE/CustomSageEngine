@@ -336,6 +336,8 @@
 #include "GameLogic/Module/CC3TransportPowers.h"
 #include "GameLogic/Module/CC3TunnelContain.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
+#include "GameLogic/Module/CC3TemporaryOwnerSpecialPowerModule.h"
+#include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3Combine.h"
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
@@ -955,6 +957,8 @@ void ModuleFactory::init()
 	addModule( CC3FlyOffAfterUnloadUpdate );
 	addModule( CC3TunnelContain );
 	addModule( CC3TemporaryOwnerSpecialPower );
+	addModule( CC3TemporaryOwnerSpecialPowerModule );
+	addModule( RA3TemporaryOwnerSpecialPower );
 	addModule( CC3CombineUpdate );
 	addModule( CC3UncombineSpecialPower );
 	addModule( CC3TiberiumField );

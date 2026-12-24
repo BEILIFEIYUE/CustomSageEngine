@@ -155,6 +155,26 @@ Int RA3FXListBehavior::playCreateFX( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3FXListBehavior::playEventFX( const Object *obj, Int index )
+{
+	static const NameKeyType keys[] = { NAMEKEY("RA3FXListBehavior"), NAMEKEY("CC3FXListBehavior") };
+	for (BehaviorModule **m = obj ? obj->getBehaviorModules() : nullptr; m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != keys[0] && (*m)->getModuleNameKey() != keys[1])
+			continue;
+		for (const RA3FXListBehaviorModuleData::Event &ev : static_cast<const RA3FXListBehavior *>(*m)->getRA3FXListBehaviorModuleData()->m_events)
+		{
+			if (ev.index != index || ev.fx == nullptr)
+				continue;
+			if (ev.orientToObject)
+				RA3FXList::doFXObj(ev.fx, obj);
+			else
+				RA3FXList::doFXPos(ev.fx, obj->getPosition());
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3FXListBehavior::crc( Xfer *xfer )
 {
 	RA3DieModule::crc( xfer );

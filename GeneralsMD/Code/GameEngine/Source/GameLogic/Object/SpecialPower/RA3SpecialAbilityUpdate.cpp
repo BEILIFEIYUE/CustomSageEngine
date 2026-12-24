@@ -812,6 +812,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 	// to 0). STAND-IN: looked at in its own update (the original's in its unit's AI update). GGC_RA3_SCRAMBLE96_OLD=1: not
 	if (scramble96On() && ra3PowerRefused() && ra3Abort(FALSE))
 		return UPDATE_SLEEP_FOREVER;
+	// (Command & Conquer 3) CHECK_SPECIALPOWER_REQUIREMENTS_DURING_UPDATE
+	if (cc3TargetRefused() && ra3Abort(FALSE))
+		return UPDATE_SLEEP_FOREVER;
 	// OpenCNC (rules 4, E147 12-04, RP11 (b); 7D9670 calls 70A300 first in each of its updates, E2) CLEAR_LOCATION's early clearing.
 	// GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1: none
 	if (replaceEarlyClearOn())
@@ -2403,6 +2406,24 @@ void RA3SpecialAbilityUpdate::startUnpackBusy( UnsignedInt now )
 void RA3SpecialAbilityUpdate::setNamedStatus( Object *obj, const char *status, Bool on )
 {
 	setStatus(obj, AsciiString(status), on);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Command & Conquer 3's option 0, CHECK_SPECIALPOWER_REQUIREMENTS_DURING_UPDATE (63556F-6355AE): each of its updates asks whether
+	its power may still have that object (5E78BF, not whether it is ready); not: aborted (6358F5: +4C(0, 1)). Asked here until it
+	triggers. (A place: 635642, not here.) GGC_CC3_MINDCONTROL_OLD=1: not asked, as before */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::cc3TargetRefused() const
+{
+	if (!optBit(0) || m_target == INVALID_ID || (m_state != STATE_APPROACH && m_state != STATE_FACE && m_state != STATE_UNPACK) ||
+		!Sage::structuredGame(Sage::currentGame()) || !Sage::sage2Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	const Object *target = TheGameLogic->findObjectByID(m_target);
+	return target != nullptr && !RA3SpecialPowerModule::ra3TargetValid(getObject(),
+		getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate, nullptr, target, nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

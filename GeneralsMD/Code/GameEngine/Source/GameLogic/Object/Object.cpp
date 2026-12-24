@@ -72,6 +72,7 @@
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
@@ -6629,6 +6630,10 @@ void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 	}
 
 	// Before switch ////////////////////////////////////////
+
+	// OpenCNC (Red Alert 3, 7AEDB0: 86B340; Command & Conquer 3, 650DC4: 72197C) whoever controls its mind loses it
+	if (TheGlobalData->m_ra3Only)
+		RA3TemporaryOwnerSpecialPower::onDefecting( this );
 
 	//Design says:
 	ProductionUpdateInterface *production = getProductionUpdateInterface();

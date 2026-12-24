@@ -2897,6 +2897,9 @@ struct BinaryCC3ModuleSpec
 	uint32_t ra3UpdateDelayR4 = 15;
 	uint32_t ra3SuppressionDurationR4 = 45;
 	std::string ra3SuppressedModifier;
+
+	// RA3TemporaryOwnerSpecialPower
+	std::vector<std::string> slaveStatus;
 };
 
 struct BinaryModuleSpec

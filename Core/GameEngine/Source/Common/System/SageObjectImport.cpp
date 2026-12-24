@@ -725,6 +725,8 @@ private:
 	std::string powerFilter(uint32_t spId);
 	/// a behaviour of Command & Conquer 3's that has its own module (or none yet); false: not one of those
 	bool cc3Sage2Module(std::string &behaviors, const TokenObject &m);
+	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
+	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
 	std::string fxList(const Asset &fx);
 	std::string commandSet(const Asset &cs);
@@ -1290,6 +1292,14 @@ std::string Importer::specialPower(uint32_t id)
 	}
 	res.specialPowerIni += "End\n\n";
 	return name;
+}
+
+/// Command & Conquer 3's SpecialPowerNugget uses the shooter's module of the power (603FF8, 604049 -> 5EE0C2, 5DFC74), as Red
+/// Alert 3's does. GGC_CC3_MINDCONTROL_OLD=1: nothing, as before
+static bool cc3NuggetPower()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
+	return structuredGame(currentGame()) && sage2Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT: OCP2-11 / CHR-R1 plan A, the coordinator 12-08) whether a Chronal Rift's teleport
@@ -2481,6 +2491,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 				BinaryWeaponEffectSpec e;
 				e.type = BinaryWeaponEffectSpec::EFF_SPECIALPOWER;
 				e.targetName = specialPower(sp);
+				e.ra3NuggetPower = cc3NuggetPower();
 				e.filter = structuredGame(currentGame()) || filteredPower(n) ? powerFilter(sp) : nuggetFilter(n);
 				binEffects.push_back(std::move(e));
 			}
@@ -3806,6 +3817,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			{
 				effects += "  Effect = SpecialPower\n";
 				effects += "    Power = " + specialPower(sp) + "\n";
+				if (cc3NuggetPower())
+					effects += "    RA3NuggetPower = Yes\n";
 				// (Red Alert 3's: the nugget's own filter)
 				const std::string filter = structuredGame(currentGame()) || filteredPower(n) ? powerFilter(sp) : nuggetFilter(n);
 				if (!filter.empty())
@@ -4596,6 +4609,48 @@ std::string Importer::powerFilter(uint32_t spId)
 	return s;
 }
 
+/// GGC_RA3_MINDCONTROL_OLD=1: Red Alert 3's TemporaryOwnerSpecialPower not read, as before
+static bool ra3MindOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MINDCONTROL_OLD");
+	return !structuredGame(currentGame()) && sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// Red Alert 3's mind control (7CB280, 7B6410): a SpecialPower module like the others, with a SlaveStatus. None of its own
+/// units has it
+static bool ra3MindPower(const TokenObject &m)
+{
+	return m.isType("TemporaryOwnerSpecialPower") && ra3MindOn();
+}
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3MindStatusLine(std::string &behaviors, const TokenObject &m)
+{
+	const std::string status = ra3MindPower(m) ? flagNames(m.getFlags("SlaveStatus", ObjectStatusWords), ObjectStatusNames) : std::string();
+	if (!status.empty())
+		behaviors += "    SlaveStatus = " + status + "\n";
+}
+
+/// (735320) a module named with TriggerType TARGET_OBJECT (2; its default is TARGET_POSITION) gets the target
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+std::string Importer::ra3MindChain(const TokenObject &t, const TokenObject &m)
+{
+	if (!m.isType("ActivateModuleSpecialAbilityUpdate") || !ra3MindOn())
+		return std::string();
+	for (const TokenObject &mod : m.list("SpecialPowerModules"))
+		if (mod.getInt("TriggerType", 1) == 2 && mod.getU32("ModuleId") != 0)
+			for (const TokenObject &b : t.list("Behaviors"))
+				if (b.getU32("id") == mod.getU32("ModuleId") && b.isType("TemporaryOwnerSpecialPower"))
+				{
+					const uint32_t sp = refId(b, "SpecialPowerTemplate", "SpecialPowerTemplate");
+					return sp ? "    ChainedPower = " + specialPower(sp) + "\n" : std::string();
+				}
+	return std::string();
+}
+
 /// Command & Conquer 3's Tiberium fields, their crystals and its refineries' docks (CC3TiberiumFieldBehavior,
 /// CC3TiberiumCrystalBehavior, CC3SupplyCenterDockUpdate): their fields as they are, times in seconds
 #if defined(_MSC_VER)
@@ -4603,6 +4658,10 @@ __declspec(noinline)
 #endif
 bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 {
+	// (mind control: CC3TemporaryOwnerSpecialPowerModule, 6664DE / 660B84; written below. GGC_CC3_MINDCONTROL_OLD=1: none)
+	const char *mindOld = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
+	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
+		return false;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
 		if (m.isType(k))
 		{
@@ -11550,6 +11609,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				rauMinimumUnpackLine(behaviors, m);
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    ChainedPower = " + specialPower(chained) + "\n";
+				if (cc3NuggetPower() && m.flagNamed("Options", "CHECK_SPECIALPOWER_REQUIREMENTS_DURING_UPDATE"))
+					behaviors += "    AbilityOptions = 0\n";
 				behaviors += "  End\n";
 				if (!plainPower(t, spId).valid())
 				{
@@ -11628,7 +11689,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// power's module (below)
 		}
 		else if (m.isType("SpecialPower") || m.isType("ActivateModuleSpecialPower") || m.isType("MovementSpecialPower") ||
-		         m.isType("ReturnToProducerSpecialPower") || m.isType("RecallUnitsSpecialPower"))
+		         m.isType("ReturnToProducerSpecialPower") || m.isType("RecallUnitsSpecialPower") || ra3MindPower(m))
 		{
 			// (R5.9) an ability: the engine's SpecialAbility, a SpecialPowerModule (its reload, ready from the start: AvailableAtStart); what
 			// it does: its update module (UpdateModuleStartsAttack), e.g. RA3ToggleAbilityUpdate. (R5.9 (4)) Its attribute
@@ -11655,6 +11716,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 						spClassAndTag = "RA3ReturnToProducerSpecialPower ModuleTag_RA3ReturnToProducerPower";
 					else if (m.isType("RecallUnitsSpecialPower"))
 						spClassAndTag = "RA3RecallUnitsSpecialPower ModuleTag_RA3RecallUnitsPower";
+					else if (ra3MindPower(m))
+						spClassAndTag = "RA3TemporaryOwnerSpecialPower ModuleTag_RA3TemporaryOwner";
 					else
 						spClassAndTag = "RA3SpecialPowerModule ModuleTag_RA3SpecialPower";
 				}
@@ -11733,6 +11796,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 						behaviors += "    RA3DisabledTypesToIgnore =" + (ignore.empty() ? std::string(" NONE") : ignore) + "\n";
 					rauSpecialPowerBusyIgnoreLine(behaviors, m);
 				}
+				ra3MindStatusLine(behaviors, m);
 				if (m.getBool("StartsPaused", false))
 					behaviors += "    StartsPaused = Yes\n";
 				if (m.getBool("AvailableAtStart", true))
@@ -13389,7 +13453,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("SpecialAbilityUpdate") ||
+		else if (m.isType("SpecialAbilityUpdate") || !ra3MindChain(t, m).empty() ||
 		         (m.isType("SwitchLocomotorsSpecialAbilityUpdate") && structuredGame(currentGame()) &&
 		          (m.getBool("TriggersFlight") || m.getBool("TriggersLanding"))))
 		{
@@ -13446,7 +13510,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "    ExitClearStatus = " + off + "\n";
 				if (const Asset *snd = m.getRef("TriggerSound"))
 					behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
-				behaviors += chainedPower(m);
+				behaviors += chainedPower(m) + ra3MindChain(t, m);
 				if (m.isType("SwitchLocomotorsSpecialAbilityUpdate"))
 				{
 					// (the model condition SAGE's abilities have while they unpack: the Shadows open their gliders)
@@ -19215,6 +19279,7 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 	else if (ms.className == "CC3FindCoverBehavior") subKind = BinaryCC3ModuleSpec::CC3_FIND_COVER;
 	else if (ms.className == "CC3SuppressionUpdate" || ms.className == "RA3SuppressionUpdate") subKind = BinaryCC3ModuleSpec::CC3_SUPPRESSION;
 	else if (ms.className == "CC3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
+	else if (ms.className == "RA3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
 	else return false;
 
 	auto sp = std::make_shared<BinaryCC3ModuleSpec>();
@@ -19232,6 +19297,7 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 		else if (k == "SlavedCaptureObject") sp->slavedCaptureObject = toks[2];
 		else if (k == "SpecialPowerTemplate") sp->specialPowerTemplate = toks[2];
 		else if (k == "Filter") sp->filter = joinRestTokens(toks, 2);
+		else if (k == "SlaveStatus") sp->slaveStatus.assign(toks.begin() + 2, toks.end());
 		else if (k == "CloseEnough") { sp->hasCloseEnough = true; sp->closeEnough = (float)atof(toks[2].c_str()); }
 		else if (k == "UpgradeOCL" && toks.size() >= 4) sp->upgradeOCLs.push_back(std::make_pair(toks[2], toks[3]));
 		else if (k == "OCL") sp->defaultOCL = toks[2];

@@ -4,9 +4,11 @@
 # Predator stays. Mind control: told to attack an enemy Predator (which holds its fire), it walks within 200 and takes it;
 # after the reload (30 s) a second Predator: that one is its player's, the first goes back; an enemy commando cannot be
 # taken (the one it holds stays); an enemy rifle squad's member: the squad and its members, the Predator it held goes
-# back; when the Mastermind dies, the squad goes back.
+# back; when the Mastermind dies, the squad goes back. While it holds one, a connection line runs from it to that one
+# (linked), to no other.
 0: anchor at 1200 1000
 0: reveal
+0: loadclips   # (units ready from their making: its weapon reloads for 15 s, which is not tested here)
 0: spawn m me AlienMastermind at 700 1000 facing 0
 0: spawn t me AlienSeekerTank at 1200 990 facing 0
 0: spawn s me AlienShockTrooperSquad at 1210 1040 facing 0
@@ -43,11 +45,13 @@ every 60: report m t s e p1 p2
 60: expect m notready CC3_SpecialPowerMastermindTeleportObject
 100: m charge CC3_SpecialPower_ManipulateObject
 101: expect m ready CC3_SpecialPower_ManipulateObject
+101: expect m linked none
 110: m attack p1
 150: expect t distance at 1600 990 < 10
 150: expect s distance at 1610 1040 < 10
 150: expect s formed 20
 400: expect p1 owner me
+400: expect m linked p1
 400: expect m distance p1 < 220
 400: expect m notready CC3_SpecialPower_ManipulateObject
 400: expect p2 owner enemy
@@ -55,12 +59,14 @@ every 60: report m t s e p1 p2
 1210: m ability CC3_SpecialPower_ManipulateObject p2
 1600: expect p2 owner me
 1600: expect p1 owner enemy
+1600: expect m linked p2
 1610: spawn c enemy GDICommando near m 150 0 facing 180
 1610: c stance HOLD_FIRE
 1620: m charge CC3_SpecialPower_ManipulateObject
 1621: m ability CC3_SpecialPower_ManipulateObject c
 1700: expect c owner enemy
 1700: expect p2 owner me
+1700: expect m linked p2
 1710: spawn r enemy GDIRifleSoldierSquad near m -150 0 facing 0
 1710: r stance HOLD_FIRE
 1715: member r1 r 1
@@ -70,6 +76,7 @@ every 60: report m t s e p1 p2
 1800: expect r owner me
 1800: expect r1 owner me
 1800: expect r2 owner me
+1800: expect m linked r
 1800: expect p2 owner enemy
 1810: m kill
 1820: expect m dead
