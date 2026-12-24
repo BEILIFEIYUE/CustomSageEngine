@@ -19,6 +19,7 @@
 // RA3Music.cpp -- OpenCNC (Red Alert 3, R7.7): Red Alert 3's music from its data. See RA3Music.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameLogic/RA3Scripts.h"
 #include "GameClient/RA3Music.h"
 
 #include "Common/ArchiveFileSystem.h"
@@ -521,7 +522,7 @@ void Music::update()
 
 	float volume = 0.0f;
 	if (TheAudio && TheAudio->isOn(AudioAffect_Music))
-		volume = TheAudio->getVolume(AudioAffect_Music);
+		volume = TheAudio->getVolume(AudioAffect_Music) * RA3Scripts::soundLevel(AsciiString::TheEmptyString);
 	if (volume != m_volume || m_levelChanged)
 	{
 		m_volume = volume;
