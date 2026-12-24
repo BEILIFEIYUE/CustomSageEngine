@@ -242,6 +242,7 @@ void onGameReset();
 
 // --- Read access ---
 const State &state();
+State &savedState();			///< (saved games: RA3Scripts' ScriptStateSnapshot)
 bool isActive();
 bool wasTutorial();
 float currentFadeAlpha();

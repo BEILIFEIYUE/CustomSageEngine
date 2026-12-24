@@ -62,5 +62,8 @@ protected:
 	virtual void xferImplementation( void *data, Int dataSize ) override;		///< the xfer implementation
 
 	FILE * m_fileFP;																					///< pointer to file
+	static Bool checksBlocks();
+	std::vector<long> m_blockEnds;		///< GGC_SAVE_CHECK=1: where the blocks being read end
+	const char *m_lastRead = "";
 
 };

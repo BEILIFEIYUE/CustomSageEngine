@@ -1,7 +1,8 @@
 -- shell/saveload.lua -- OpenCNC (R7.8 (3)): the replays (feg_m_saveLoadMenu in its replay mode, SAVEMODE_REPLAY), the
 -- controller of the screen "saveload": from the main menu (PROFILES > Replay Theater, args { mode = "load" }) the
 -- replays on file, one played back (LOAD) or deleted (DELETE); from the statistics (SAVE, args { mode = "save" }) the last
--- game's replay kept under a name.
+-- game's replay kept under a name; from the campaign (args { mode = "campaign_load" }) the saved games, one gone on with, and
+-- the missions reached, one begun again.
 --
 -- The screen, and what its class (feg_m_saveLoadMenu) did with the game's SAVE_FILES (done here with game.replays()):
 -- - the title bar "titleBarMC": REPLAYS ON FILE (load) or SAVE REPLAY (save);
@@ -65,6 +66,11 @@ end
 local function readFiles()
   if s and s.mode == "campaign_load" then
     local files = {}
+    -- the games the missions' scripts saved (OpenCNC: RA3_*.sav), then the missions to begin again
+    for _, g in ipairs((game.savedGames and game.savedGames()) or {}) do
+      files[#files + 1] = { file = g.file, name = g.name, map = g.mapName, mapName = g.mapName, time = g.time, date = g.date,
+                            game = true, playable = true }
+    end
     for _, cs in ipairs((game.campaignSaves and game.campaignSaves()) or {}) do
       files[#files + 1] = {
         file = cs.id or cs.name,
@@ -167,6 +173,13 @@ local function load()
   if not (r and r.playable) then
     return
   end
+  if r.game then
+    local ok, why = game.loadSavedGame(r.file)
+    if not ok then
+      messagebox.show { title = "APT:HEADERLOADGAME", text = tostring(why), buttons = { { "APT:OK" } } }
+    end
+    return
+  end
   if s.mode == "campaign_load" then
     local shell = require("shell.shell")
     if shell.busy() then
@@ -229,7 +242,9 @@ local function delete()
   messagebox.show { title = "APT:DELETE", text = "APT:DELETEGAMECONFIRMATION", buttons = {
     { "APT:YES", function()
         local ok, why
-        if s and s.mode == "campaign_load" then
+        if r.game then
+          ok, why = game.deleteSavedGame(r.file)
+        elseif s and s.mode == "campaign_load" then
           ok = game.deleteCampaignSave and game.deleteCampaignSave(r.file)
           why = "campaign save delete failed"
         else

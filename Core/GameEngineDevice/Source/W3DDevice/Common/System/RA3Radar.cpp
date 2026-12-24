@@ -22,6 +22,7 @@
 #include "Common/AudioEventRTS.h"
 #include "Common/Debug.h"
 #include "Common/GlobalData.h"
+#include "Common/RA3Game.h"
 #include "Common/GameUtility.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -175,6 +176,7 @@ void RA3Radar::loadMapPicture( TerrainLogic *terrain )
 	AsciiString map = terrain ? terrain->getSourceFilename() : AsciiString::TheEmptyString;
 	if( map.isEmpty() )
 		map = TheGlobalData->m_mapName;
+	map = RA3Game::originalMap( map );
 	if( map == m_ra3ArtMap && m_ra3ArtImage )
 	{
 		ra3PlacePicture( terrain );

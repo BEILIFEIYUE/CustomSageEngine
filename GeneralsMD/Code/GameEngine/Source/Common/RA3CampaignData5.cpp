@@ -43,7 +43,9 @@
 #include "Common/SageXmlView.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
+#include "Common/Snapshot.h"
 #include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -715,6 +717,44 @@ bool startMission(const char *faction, int mission1Based, const char *difficulty
 	        g_activeMission.faction.c_str(), mission1Based, diffName.c_str(), resolved.c_str());
 	fflush(stderr);
 	return true;
+}
+
+/// the mission being played, in a saved game: read before the map is, whose scripts and players ask for it
+class CampaignMissionSnapshot : public Snapshot
+{
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion version = 1;
+		xfer->xferVersion( &version, 1 );
+		ActiveCampaignMission &m = g_activeMission;
+		xfer->xferBool( &m.active );
+		if (!m.active)
+			return;
+		xfer->xferInt( &m.mission );
+		xfer->xferInt( &m.missionCount );
+		for (std::string *s : { &m.faction, &m.difficulty, &m.mapName, &m.displayNameKey, &m.displayName, &m.commanderPortrait,
+				&m.commanderPersonality, &m.commanderOverridePersonality })
+		{
+			AsciiString text = s->c_str();
+			xfer->xferAsciiString( &text );
+			*s = text.str();
+		}
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			m.wasCampaign = false;
+			m.lastWon = false;
+			g_victoryRecorded = false;
+		}
+	}
+	virtual void loadPostProcess() override { }
+};
+
+Snapshot *missionSnapshot()
+{
+	static CampaignMissionSnapshot s_snapshot;
+	return &s_snapshot;
 }
 
 bool restartMission(AsciiString &why)

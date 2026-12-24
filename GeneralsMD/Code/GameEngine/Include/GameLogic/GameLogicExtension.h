@@ -56,6 +56,8 @@ public:
 	virtual void reset() { }									///< first of all
 	virtual void resetObjects() { }							///< the objects, the terrain, the AI and the scripts are reset
 	virtual void clearUpdates() { }							///< no update module is registered any more
+	virtual Bool needTemplate( const AsciiString &name ) { return FALSE; }	///< a saved game names it, it is not there: TRUE: it is now
+	virtual void onObjectsLoaded() { }						///< a saved game's objects are there, with their teams: their updates are registered after it
 
 	// ---- a new game (GameLogic::tryStartNewGame), in this order
 	virtual void onGameRules( Bool nothingRegistered ) { }	///< the game's rules are fixed

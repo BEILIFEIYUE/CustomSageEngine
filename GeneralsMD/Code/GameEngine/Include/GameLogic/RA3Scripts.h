@@ -190,6 +190,7 @@ void reportLoadedScripts();
 
 /// Whether the scripts go by what was checked against the original (GGC_RA3_SCRIPT_OPS_OLD=1: not)
 Bool checkedOpsOn();
+void makeAskedSave();						///< between two frames: the saved game a script asked for
 Int counterOf(const std::string &key);		///< the scripts' counter (a timer's: its frames left), by the key they keep it under
 
 } // namespace RA3Scripts

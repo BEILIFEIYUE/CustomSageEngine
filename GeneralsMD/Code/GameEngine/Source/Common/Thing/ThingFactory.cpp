@@ -34,6 +34,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
+#include "Common/GameState.h"
 #include "Common/MapObject.h"
 #include "Common/ModuleFactory.h"
 #include "Common/RandomValue.h"
@@ -279,6 +280,14 @@ ThingTemplate *ThingFactory::findTemplateInternal( const AsciiString& name, Bool
 
 	if (tIt != m_templateHashMap.end()) {
 		return tIt->second;
+	}
+
+	// OpenCNC: Red Alert 3 brings types in while a game goes on: a saved game of it names some the map has none of
+	if( TheGameState != nullptr && TheGameState->isInLoadGame() && GameLogicExtension::current().needTemplate( name ) )
+	{
+		tIt = m_templateHashMap.find(name);
+		if (tIt != m_templateHashMap.end())
+			return tIt->second;
 	}
 
 #ifdef LOAD_TEST_ASSETS

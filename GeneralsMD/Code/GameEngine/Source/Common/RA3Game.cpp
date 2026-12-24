@@ -183,6 +183,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "lua.h"
 #include "lauxlib.h"
 #include "Common/GameEngine.h"
+#include "Common/GameState.h"
 #include "GameNetwork/GameInfo.h"
 #include "Common/Recorder.h"
 
@@ -7578,10 +7579,18 @@ bool RA3Game::ensureObjectImported(const char *name)
 	return importOne(name, opt, done, false, TheSageAssetManager);
 }
 
-void RA3Game::loadMapAssets(const AsciiString &mapName)
+AsciiString RA3Game::originalMap(const AsciiString &mapName)
+{
+	if (TheGameState && TheGameState->isInSaveDirectory(mapName) && TheGameState->getPristineMapName().isNotEmpty())
+		return TheGameState->getPristineMapName();
+	return mapName;
+}
+
+void RA3Game::loadMapAssets(const AsciiString &loadedMap)
 {
 	if (!TheSageAssetManager || !TheGlobalData || !TheGlobalData->m_ra3Only)
 		return;
+	const AsciiString mapName = originalMap(loadedMap);
 	// the map's own assets: data\maps\official\<name>\map.manifest (its terrain textures are needed
 	// when the terrain is read, its objects' art when they are made)
 	// (a fresh string: AsciiString::set does nothing when given the string's own buffer)

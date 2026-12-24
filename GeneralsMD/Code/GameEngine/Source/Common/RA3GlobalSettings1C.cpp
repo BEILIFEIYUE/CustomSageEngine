@@ -560,6 +560,13 @@ void onObjectAdded(Object *obj)
 	evaluatePlayerSetsForObject(obj);
 }
 
+void registerAllAgain()
+{
+	clearObjectRegistry();
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		onObjectAdded(obj);
+}
+
 void onObjectTeamChanged(Object *obj)
 {
 	if (!obj || !TheGlobalData || !TheGlobalData->m_ra3Only)

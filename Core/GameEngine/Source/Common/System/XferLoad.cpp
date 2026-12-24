@@ -33,6 +33,7 @@
 #include "Common/GameState.h"
 #include "Common/Snapshot.h"
 #include "Common/XferLoad.h"
+#include <typeinfo>
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
@@ -135,9 +136,19 @@ Int XferLoad::beginBlock()
 
 	}
 
+	if( checksBlocks() )
+		m_blockEnds.push_back( ftell( m_fileFP ) + (long)blockSize );
+
 	// return the block size
 	return blockSize;
 
+}
+
+/// OpenCNC (a diagnostic, prints only): GGC_SAVE_CHECK=1: a block of which more or less was read than was written, and what could not be read, on stderr
+Bool XferLoad::checksBlocks()
+{
+	static const Bool s_on = getenv( "GGC_SAVE_CHECK" ) != nullptr;
+	return s_on;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -145,6 +156,14 @@ Int XferLoad::beginBlock()
 // ------------------------------------------------------------------------------------------------
 void XferLoad::endBlock()
 {
+
+	if( m_blockEnds.empty() )
+		return;
+	const long left = m_blockEnds.back() - ftell( m_fileFP );
+	m_blockEnds.pop_back();
+	if( left != 0 )
+		fprintf( stderr, "[savegame] a block ends %ld bytes %s, at %ld; the last snapshot read: %s\n", left < 0 ? -left : left, left < 0 ? "too late" : "too early",
+			ftell( m_fileFP ), m_lastRead );
 
 }
 
@@ -183,7 +202,21 @@ void XferLoad::xferSnapshot( Snapshot *snapshot )
 	}
 
 	// run the xfer function of the snapshot
-	snapshot->xfer( this );
+	if( checksBlocks() )
+	{
+		try
+		{
+			snapshot->xfer( this );
+		}
+		catch( ... )
+		{
+			fprintf( stderr, "[savegame] %s could not be read, at %ld; the last snapshot read: %s\n", typeid( *snapshot ).name(), ftell( m_fileFP ), m_lastRead );
+			throw;
+		}
+		m_lastRead = typeid( *snapshot ).name();
+	}
+	else
+		snapshot->xfer( this );
 
 	// add this snapshot to the game state for later post processing if not restricted
 	if( BitIsSet( getOptions(), XO_NO_POST_PROCESSING ) == FALSE )

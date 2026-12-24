@@ -538,6 +538,11 @@ void onGameReset()
 	}
 }
 
+State &savedState()
+{
+	return g_state;
+}
+
 const State &state()
 {
 	return g_state;

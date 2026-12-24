@@ -32,6 +32,8 @@
 #include <string>
 #include <vector>
 
+class Snapshot;
+
 namespace RA3CampaignData5
 {
 
@@ -114,6 +116,7 @@ SummaryStats summaryStats();
 bool startMission(const char *faction, int mission1Based, const char *difficulty, class AsciiString &why,
                   const char *commanderOverride = nullptr);
 bool restartMission(class AsciiString &why);
+Snapshot *missionSnapshot();		///< (saved games) which mission is being played
 void notifyMissionVictory();
 void clearReturnToMenu();
 bool isMissionActive();

@@ -44,6 +44,8 @@ public:
 	virtual void reset() override;
 	virtual void resetObjects() override;
 	virtual void clearUpdates() override;
+	virtual Bool needTemplate( const AsciiString &name ) override;
+	virtual void onObjectsLoaded() override;
 
 	virtual void onGameRules( Bool nothingRegistered ) override;
 	virtual Bool positionsBeforeSides() const override;
@@ -139,6 +141,7 @@ public:
 
 private:
 	/// OpenCNC (rules 4, round 25 C (a)) the phase arrays: append to array a (-1: the forever list), take out
+	void forgetUpdateOrder();		///< nothing is in the phases' arrays any more
 	void appendUpdate( UpdateModulePtr u, Int a );
 	void removeUpdate( UpdateModulePtr u );
 	void fireRound();						///< OpenCNC (rules 4, E192 12-07, FIRE_ROUND) the fire round, after phase 2

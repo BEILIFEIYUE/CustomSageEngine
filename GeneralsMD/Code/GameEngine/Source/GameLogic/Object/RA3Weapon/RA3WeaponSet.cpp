@@ -268,32 +268,18 @@ void RA3WeaponSet::crc( Xfer *xfer )
 void RA3WeaponSet::xfer( Xfer *xfer )
 {
 	// version
+	// Version 4: OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 WEAPON_CACHE / MAGNET_MARK_WEAPON): and the interleaved slot's
+	// remembered weapon (E240-D5), each weapon's mark (7911D0 saves +0x3C, R51C-72-1, E2), the parked weapons (template, slot, the weapon,
+	// its mark). 5: all 12 weapon slots. 6: the live-evaluated native RA3 weapon slot layout, when m_usingRA3LiveSet is active. 7: the name
+	// of each slot's weapon (one kept from another set, or without a set, is made from it). A saved game is always the latest: Zero
+	// Hour, which RETAIL_COMPATIBLE_XFER_SAVE is for, reads none of Red Alert 3's. The CRC has the version it always had
 #if RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 1;
+	XferVersion currentVersion = 1;
 #else
 	XferVersion currentVersion = 3;
-	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 WEAPON_CACHE / MAGNET_MARK_WEAPON) version 4: and the interleaved slot's remembered
-	// weapon (E240-D5), each weapon's mark (7911D0 saves +0x3C, R51C-72-1, E2), the parked weapons (template, slot, the weapon, its mark);
-	// written only in a rules-4 game with WEAPON_CACHE or MAGNET_MARK_WEAPON on (the others write 3, as before).
-	// Version 5: serializes all 12 weapon slots when slots 3..11 are occupied; XFER_LOAD must accept up to 6.
-	// Version 6: serializes live-evaluated native RA3 weapon slot layout when m_usingRA3LiveSet is active.
-	if (xfer->getXferMode() == XFER_LOAD)
-	{
-		currentVersion = 6;
-	}
-	else if (xfer->getXferMode() == XFER_SAVE)
-	{
-		if (RA3Weapon::ra3WeaponCacheOn() || RA3Weapon::ra3MagnetMarkWeaponOn())
-			currentVersion = 4;
-		Bool hasExtendedSlot = (m_filledWeaponSlotMask & ~0x7u) != 0;
-		for (Int i = 3; i < RA3_WEAPONSLOT_COUNT && !hasExtendedSlot; ++i)
-			hasExtendedSlot = (m_weapons[i] != nullptr);
-		if (hasExtendedSlot)
-			currentVersion = 5;
-		if (m_usingRA3LiveSet)
-			currentVersion = 6;
-	}
 #endif
+	if (xfer->getXferMode() != XFER_CRC)
+		currentVersion = 7;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -382,8 +368,9 @@ void RA3WeaponSet::xfer( Xfer *xfer )
 		wsFlags.xfer( xfer );
 		if (version >= 6)
 		{
-			xfer->xferBool(&m_usingRA3LiveSet);
-			if (m_usingRA3LiveSet && m_curWeaponTemplateSet != nullptr)
+			Bool live = m_usingRA3LiveSet && m_curWeaponTemplateSet != nullptr;
+			xfer->xferBool(&live);
+			if (live)
 			{
 				UnsignedInt hardpointMask = 0;
 				for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
@@ -417,11 +404,21 @@ void RA3WeaponSet::xfer( Xfer *xfer )
 	{
 		Bool hasWeaponInSlot = (m_weapons[i] != nullptr);
 		xfer->xferBool(&hasWeaponInSlot);
+		if (!hasWeaponInSlot && m_weapons[i] != nullptr)		// (loading: the one it was made with)
+		{
+			deleteInstance(m_weapons[i]);
+			m_weapons[i] = nullptr;
+		}
 		if (hasWeaponInSlot)
 		{
+			AsciiString name = m_weapons[i] != nullptr ? m_weapons[i]->getTemplate()->getName() : AsciiString::TheEmptyString;
+			if (version >= 7)
+				xfer->xferAsciiString(&name);
 			if (xfer->getXferMode() == XFER_LOAD && m_weapons[i] == nullptr)
 			{
-				const WeaponTemplate* wt = m_curWeaponTemplateSet->getNth((WeaponSlotType)i);
+				const WeaponTemplate* wt = version >= 7 ? TheWeaponStore->findWeaponTemplate(name) : m_curWeaponTemplateSet->getNth((WeaponSlotType)i);
+				if (wt==nullptr && version >= 7)
+					throw INI_INVALID_DATA;
 				if (wt==nullptr) {
 					DEBUG_CRASH(("xfer backwards compatibility code - old save file??? jba."));
 					wt = m_curWeaponTemplateSet->getNth((WeaponSlotType)0);

@@ -71,6 +71,7 @@
 #include "Common/LogicSwitch.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3Movie.h"
+#include "GameClient/ClientInstance.h"
 #include "GameClient/RA3Eva.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3UIData.h"
@@ -331,6 +332,7 @@ struct MapScriptState
 	std::map<TeamPrototypeID, ProtoScripts> protoScripts;
 	Bool cameraScrollLocked = FALSE;
 	std::set<std::string> activeImpassableAreas;
+	AsciiString saveAsked;			///< the label of the saved game the scripts want made now
 	Bool closeAreasAgain = FALSE;		///< (a loaded game) the pathfinder does not know them yet
 	std::map<std::string, NamedShroudReveal> namedReveals;
 
@@ -485,6 +487,7 @@ void clearRuntimeState(MapScriptState &st)
 	st.cameraScrollLocked = FALSE;
 	st.activeImpassableAreas.clear();
 	st.closeAreasAgain = FALSE;
+	st.saveAsked.clear();
 	st.namedReveals.clear();
 	st.flags.clear();
 	st.counters.clear();
@@ -9810,7 +9813,7 @@ Bool ParseMissionObjectivesChunk(DataChunkInput &file, DataChunkInfo *info, void
 	const Int count = file.readInt();
 	if (count > 0 && TheGlobalData && TheGlobalData->m_ra3Only && !RA3Tutorial::isActive())
 	{
-		const std::string curMap = toLowerStr(TheGlobalData->m_mapName.str());
+		const std::string curMap = toLowerStr(RA3Game::originalMap(TheGlobalData->m_mapName).str());
 		int matched = 0;
 		for (const RA3Tutorial::Lesson &l : RA3Tutorial::lessons(false))
 		{
@@ -10384,6 +10387,56 @@ void notifyObjectKilled(Object *victim, Object *killer)
 					st.killedTypesByNamedUnit[refKv.first][vicNorm] += 1;
 		}
 	}
+}
+
+/** (0x54B120, E1 + E2) the scripts' saved game: ten files in turn, the first there is none of, else the oldest; called by the text
+	* the scripts name, or GUI:AUTOSAVENAME. Not in a network game (the original lets the players save it together). Several
+	* games run at once for the tests share the folder: none then */
+void makeAskedSave()
+{
+	MapScriptState &st = state();
+	if (st.saveAsked.isEmpty() || !TheGameState || !TheGameLogic || !TheGameText)
+		return;
+	const AsciiString label = st.saveAsked;
+	st.saveAsked.clear();
+	if (TheGameLogic->isInMultiplayerGame() || rts::ClientInstance::isMultiInstance())
+	{
+		trace("auto save left out", "", label);
+		return;
+	}
+	Bool known = FALSE;
+	UnicodeString name = TheGameText->fetch(label.str(), &known);
+	if (!known)
+		name = TheGameText->fetch("GUI:AUTOSAVENAME");
+	AsciiString file;
+	SaveDate oldest;
+	for (Int i = 0; i < 10; ++i)
+	{
+		AsciiString slot;
+		slot.format("RA3_CHECKPOINT_SAVE_%d.sav", i);
+		if (!TheGameState->doesSaveGameExist(slot))
+		{
+			file = slot;
+			break;
+		}
+		SaveGameInfo info;
+		try
+		{
+			TheGameState->getSaveGameInfoFromFile(slot, &info);
+		}
+		catch (...)		// (a damaged one is the first to go)
+		{
+			file = slot;
+			break;
+		}
+		if (file.isEmpty() || oldest.isNewerThan(&info.date))
+		{
+			file = slot;
+			oldest = info.date;
+		}
+	}
+	const SaveResult made = TheGameState->saveGame(file, name, SAVE_FILE_TYPE_NORMAL);
+	fprintf(stderr, "[ra3script] f%u saved game %s: %s\n", TheGameLogic->getFrame(), file.str(), made.saveCode == SC_OK ? "made" : "could not be made");
 }
 
 Int counterOf(const std::string &key)
@@ -11066,6 +11119,55 @@ public:
 	}
 	void item(PowerUse &v) { item(v.power); item(v.source); item(v.hasTarget); item(v.target); }
 	void item(MapScriptState::Speech &v) { item(v.name); item(v.subtitle); item(v.subtitleSeconds); item(v.movie); }
+	void item(RA3Tutorial::InfoBox &v)
+	{
+		item(v.key); item(v.objectId); item(v.hasPos); item(v.pos); item(v.message); item(v.image); item(v.expireFrame);
+	}
+	void item(RA3Tutorial::MissionLink &v) { item(v.objectId); item(v.hasPos); item(v.pos); }
+	void item(RA3Tutorial::Objective &v)
+	{
+		item(v.id); item(v.title); item(v.description); item(v.category); item(v.bonus);
+		Int status = v.status;
+		item(status);
+		v.status = static_cast<RA3Tutorial::ObjectiveStatus>(status);
+		item(v.objectId); item(v.hasPos); item(v.pos); item(v.links); item(v.ordinal); item(v.activationOrder);
+	}
+	void item(RA3Tutorial::ObjectivePopup &v)
+	{
+		item(v.serial); item(v.objectiveId); item(v.title); item(v.text); item(v.category); item(v.bonus);
+	}
+	void item(RA3Tutorial::HotSpot &v)
+	{
+		item(v.id); item(v.title); item(v.description); item(v.visible); item(v.active); item(v.objectId); item(v.hasPos); item(v.pos); item(v.links);
+	}
+	void item(RA3Tutorial::AbilityRef &v) { item(v.unitName); item(v.objectId); item(v.command); }
+	void item(RA3Tutorial::DisplayedTimer &v) { item(v.key); item(v.rawName); item(v.labelKey); }
+	void item(RA3Tutorial::DisplayedCounter &v) { item(v.key); item(v.rawName); item(v.labelKey); }
+	void item(RA3Tutorial::CounterRow &v) { item(v.name); item(v.labelKey); item(v.counterKey); item(v.timer); }
+	void item(RA3Tutorial::SubtitleLine &v) { item(v.keyOrText); clock(v.addedMs); item(v.expireFrame); }
+	/// a time on the machine's clock: how long ago it is
+	void clock(unsigned &v)
+	{
+		const unsigned now = static_cast<unsigned>(timeGetTime());
+		UnsignedInt ago = now - v;
+		item(ago);
+		if (m_loading)
+			v = now - ago;
+	}
+	/// what the mission shows: its objectives, hot spots, films seen, counters, what is hidden or refused. (The original's blocks
+	/// CHUNK_MissionObjectives and CHUNK_MissionHotSpots, 0x548750, and the rest of its scripts')
+	void shown(RA3Tutorial::State &v)
+	{
+		item(v.active); item(v.lesson); item(v.tutorialText); item(v.subtitle); item(v.subtitleExpireFrame); item(v.counterRows);
+		item(v.subtitleLines); item(v.nextObjectiveOrder); item(v.infoBoxes);
+		item(v.flashElements); item(v.flashBuilds); item(v.flashAbilities); item(v.flashPowers);
+		item(v.disabledElements); item(v.disabledBuilds); item(v.disabledAbilities); item(v.disabledPowers);
+		item(v.objectives); item(v.popups); item(v.hotSpots); item(v.letterbox); item(v.letterboxRadar);
+		item(v.fadeFrom); item(v.fadeTo); clock(v.fadeStartMs); item(v.fadeDurationMs); item(v.inputDisabled); item(v.uiHidden);
+		item(v.coopAIEnabled); item(v.coopAIOrder); item(v.coopAIHasTarget); item(v.coopAITargetPos); item(v.coopAITargetObject);
+		item(v.finishedVideos); item(v.propositions); item(v.triggeredEvents); item(v.countdownTimerDisplayEnabled);
+		item(v.displayedTimers); item(v.displayedCounters); item(v.militaryCaption); item(v.militaryCaptionExpireFrame);
+	}
 	void item(ScriptCounter &v) { item(v.value); item(v.running); item(v.seconds); item(v.duration); }
 	void item(NamedShroudReveal &v) { item(v.x); item(v.y); item(v.radius); m_xfer->xferPlayerMask(&v.playerMask); if (m_version >= 5) item(v.area); }
 	XferVersion m_version = 0;		///< of the block
@@ -11177,7 +11279,7 @@ protected:
 	virtual void loadPostProcess() override {}
 	virtual void xfer(Xfer *xfer) override
 	{
-		const XferVersion currentVersion = 6;
+		const XferVersion currentVersion = 7;
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
@@ -11276,8 +11378,17 @@ protected:
 		}
 		if (version >= 6)
 			x.item(st.unpowered);
+		if (version >= 7)
+			x.shown(RA3Tutorial::savedState());
 		if (xfer->getXferMode() == XFER_LOAD)
 		{
+			// (0x91E740, 0x91E230) a film that had not played to its end is queued again, from its beginning
+			RA3Tutorial::savedState().radarMoviePlaying = false;
+			if (st.speech.movie && st.speech.name.isNotEmpty())
+			{
+				st.speeches.insert(st.speeches.begin(), st.speech);
+				st.speech = MapScriptState::Speech();
+			}
 			st.nameIndexCounter = INVALID_ID;
 			st.closeAreasAgain = !st.activeImpassableAreas.empty();
 		}

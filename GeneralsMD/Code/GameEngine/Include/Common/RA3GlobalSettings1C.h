@@ -176,6 +176,7 @@ void applyMatchSettings();
 // 1. RegisteredObjectSet (0x4FBD50 / 0x4FBA30 / 0x6FC8A0)
 void clearObjectRegistry();
 void onObjectAdded(Object *obj);
+void registerAllAgain();		///< (a loaded game) all objects, by the numbers and players they have now
 void onObjectTeamChanged(Object *obj);
 void onObjectRemoved(const Object *obj);
 const std::set<ObjectID> &globalObjectSet(Int setId);

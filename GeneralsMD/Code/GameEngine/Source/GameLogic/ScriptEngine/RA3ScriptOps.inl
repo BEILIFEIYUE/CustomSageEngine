@@ -1149,6 +1149,12 @@ void opKillAllInArea(const RA3ScriptAction *a)
 				obj->kill();
 }
 
+/// 0x54B120: once a frame at most; made when the frame is done
+void opAutoSave(const RA3ScriptAction *a)
+{
+	state().saveAsked = actStr(a, 0);
+}
+
 /// 0x592330, 0x745940
 void teleport(Object *obj, const Waypoint *wp)
 {
@@ -2333,6 +2339,7 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "TEAM_ATTACK_MOVE_TOWARDS_NEAREST_OBJECT_TYPE", opTeamAttackMoveTowards },
 		{ "SELECT_OBJECT", opSelect },
 		{ "MAP_REVEAL_ALL", opRevealAll },
+		{ "CAMPAIGN_CREATE_AUTO_SAVE", opAutoSave },
 		{ "MOVE_CAMERA_TO_NAMED", [](const RA3ScriptAction *a) { cameraTo(unitOrRemains(actStr(a, 0)), a, 1); } },
 		{ "PLAYER_CAMERA_MOVE_TO_NAMED", opPlayerCameraToNamed },
 		{ "ZOOM_CAMERA", opZoomCamera },
