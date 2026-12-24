@@ -161,6 +161,7 @@
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -9735,7 +9736,7 @@ SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + RA3
 SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
 
 /// mode 0 (AIStateMachine, 816990; every unit of Command & Conquer 3's, 59CE30): ROOT's rows, then 81 (buildPlainRoot)
-SageFsm::StateDef s_plainRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + 1 ];
+SageFsm::StateDef s_plainRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + 2 ];
 SageFsm::MachineDef PLAIN_ROOT = { "RA3Root", 0, s_plainRootRows, ROOT_COUNT };
 
 //-------------------------------------------------------------------------------------------------
@@ -10058,12 +10059,17 @@ void addUnitRootRow( const SageFsm::StateDef &row )
 		s_unitRootRows[UNIT_ROOT.count++] = row;
 }
 
-/// 81 in mode 0's root as in mode 7's
+State *makeUnDeploy( StateMachine *machine, const SageFsm::StateDef &def ) { return CC3DeployStyleAIUpdate::makeUnDeployState( machine ); }
+
+/// 81 in mode 0's root as in mode 7's, and 82 AIUnDeployState (Command & Conquer 3's 84: 59D2E0; Red Alert 3's 80D7B0). Its
+/// success and failure 9999, the machine's end: ours goes idle
 void buildPlainRoot()
 {
 	std::copy( ROOT_ROWS, ROOT_ROWS + ROOT_COUNT, s_plainRootRows );
 	s_plainRootRows[ROOT_COUNT] = COMBINED_ROW;
-	PLAIN_ROOT.count = (UnsignedShort)( ROOT_COUNT + 1 );
+	s_plainRootRows[ROOT_COUNT + 1] =
+		{ RA3States::UNDEPLOY, "AIUnDeployState", &makeUnDeploy, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr, 0 };
+	PLAIN_ROOT.count = (UnsignedShort)( ROOT_COUNT + 2 );
 }
 
 /// (F4) 33 / 34 / 35 native and 59 added in UNIT_ROOT (modes 7 and 3), unless GGC_RA3_ATTACKMOVE_OLD=1

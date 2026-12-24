@@ -153,6 +153,9 @@ public:
 	const AsciiString& getRA3PreferredTargetBone() const { return m_ra3PreferredTargetBone; }
 	Bool isRA3IgnoreTargetAsObstacle() const { return m_ra3IgnoreTargetAsObstacle; }
 	Bool ra3FiringStatusAllows( const Object *source ) const;
+	/// (Command & Conquer 3 60E44B, Red Alert 3 7421B0) for its choice and its reach they count only with CheckStatusFlagsInRangeChecks;
+	/// the shot itself asks them all the same. (The Juggernaut's alone has it off, in both games.) GGC_CC3_DEPLOYSTYLE_OLD=1: they count
+	Bool ra3ChoiceStatusAllows( const Object *source ) const;
 	static Bool ra3FireStatusOn();
 	static Bool ra3TargetBoneOn();
 	static Bool ra3TargetObstacleOn();

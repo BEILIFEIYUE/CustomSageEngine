@@ -110,6 +110,7 @@ enum AIStateType CPP_11(: Int)
 extern Bool outOfWeaponRangeObject( State *thisState, void* userData );
 extern Bool outOfWeaponRangePosition( State *thisState, void* userData );
 extern Bool wantToSquishTarget( State *thisState, void* userData );
+extern Bool cannotPossiblyAttackObject( State *thisState, void* userData );
 
 //-----------------------------------------------------------------------------------------------------------
 /**
@@ -218,6 +219,9 @@ enum StateType CPP_11(: Int)
 	AttackStateMachine( Object *owner, AIAttackState* att, AsciiString name, Bool follow, Bool attackingObject, Bool forceAttacking );
 
 protected:
+	/// OpenCNC: no states yet, another machine of an attack puts its own (CC3DeployStyleAIUpdate)
+	AttackStateMachine( Object *owner, AsciiString name ) : StateMachine( owner, name ) { }
+
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;

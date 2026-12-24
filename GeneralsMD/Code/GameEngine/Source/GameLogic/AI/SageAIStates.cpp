@@ -59,6 +59,7 @@
 #include "GameLogic/Weapon.h"
 #include "Common/OpenCNCRules.h"	// OpenCNC (S3-2)
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -2599,6 +2600,8 @@ StateReturnType AIAttackState::updateSage()
 				return STATE_CONTINUE;
 			}
 			source->getAI()->notifyVictimIsDead();
+			if (CC3DeployStyleAIUpdate::packsUpAfter(m_attackMachine))
+				return CONVERT_SLEEP_TO_CONTINUE(m_attackMachine->updateStateMachine());
 			return ra3AttackDone(getMachineOwner(), __LINE__);	// my, that was easy
 		}
 

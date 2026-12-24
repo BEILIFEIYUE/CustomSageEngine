@@ -545,6 +545,11 @@
 { "CC3TiberiumCrystalBehavior", 4096, 512 }, // Command & Conquer 3 (CC3TiberiumCrystalBehavior.h)
 { "CC3TiberiumFieldBehavior", 32, 16 }, // Command & Conquer 3 (CC3TiberiumFieldBehavior.h)
 { "CC3SupplyTruckAIUpdate", 64, 32 }, // Command & Conquer 3 (CC3SupplyTruckAIUpdate.h)
+{ "RA3DeployStyleAIUpdate", 16, 16 }, // (RA3DeployStyleAIUpdate.h)
+{ "CC3DeployStyleAIUpdate", 32, 32 }, // Command & Conquer 3 (CC3DeployStyleAIUpdate.h)
+{ "CC3DeployState", 32, 32 },
+{ "CC3UnDeployState", 32, 32 },
+{ "CC3AttackDeployMachine", 32, 32 },
 { "CC3SupplyCenterDockUpdate", 32, 16 }, // Command & Conquer 3 (CC3SupplyCenterDockUpdate.h)
 { "CC3ShieldBody", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Scrin's force field (CC3ShieldBody.h)
 { "CC3ShieldBodyUpdate", 16, 16 }, // Command & Conquer 3, Kane's Wrath the force field's status and recharge (CC3ShieldBody.h)

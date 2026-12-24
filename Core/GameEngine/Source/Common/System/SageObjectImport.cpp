@@ -525,6 +525,14 @@ static bool cc3TeleportOn()
 static std::string abilityOptionsLine(const TokenObject &m);
 static std::string ra3ParalyzeAbortLine(const TokenObject &m);
 
+/// a unit that unpacks to fight has its own AI (RA3DeployStyleAIUpdate; CC3Modules: its CC3 one). GGC_CC3_DEPLOYSTYLE_OLD=1,
+/// GGC_RA3_DEPLOYSTYLE_OLD=1: a plain one, without its own values, as before
+static bool deployStyleOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_DEPLOYSTYLE_OLD") : GGC_LOGIC_ENV("GGC_RA3_DEPLOYSTYLE_OLD");
+	return sage2Game() && !(old != nullptr && old[0] == '1');
+}
+
 /// units that are one with another (combineModule): Command & Conquer 3's (GGC_CC3_COMBINE_OLD=1: its own CC3CombineUpdate as
 /// before), Red Alert 3's (none of its units; GGC_RA3_COMBINE_OLD=1: not read, as before)
 static bool combineOn()
@@ -15263,6 +15271,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			;
 		else if (a.isType("HordeAIUpdate") && sage2Game())
 			aiModule = a;
+		else if (a.isType("DeployStyleAIUpdate") && deployStyleOn())
+			aiModule = a;
 		else if (!a.isType("AIUpdate"))
 		{
 			res.skipped.push_back("AI/" + moduleName(a.type()));
@@ -15334,9 +15344,12 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		const bool isRA3Horde = isRA3Plain && isRedAlert3Family() && !hordeFormOn() && aiModule.valid() && aiModule.isType("HordeAIUpdate");
 		s += isRA3Horde ? "  Behavior = RA3HordeAIUpdate ModuleTag_RA3AI\n"
 		   : isCC3Harvester ? "  Behavior = CC3SupplyTruckAIUpdate ModuleTag_RA3AI\n"
+		   : aiModule.valid() && aiModule.isType("DeployStyleAIUpdate") ? "  Behavior = RA3DeployStyleAIUpdate ModuleTag_RA3AI\n"
 		   : (isRA3Plain ? "  Behavior = RA3AIUpdateInterface ModuleTag_RA3AI\n" : "  Behavior = AIUpdateInterface ModuleTag_RA3AI\n");
 		if (isCC3Harvester)
 			cc3HarvesterLines(s, aiModule);
+		else if (aiModule.valid() && aiModule.isType("DeployStyleAIUpdate"))
+			s += "    UnpackTime = " + num(aiModule.getFloat("UnpackTime")) + "\n    PackTime = " + num(aiModule.getFloat("PackTime")) + "\n";
 		s += turret;
 		if (aiModule.valid() && combineOn() && aiModule.getInt("MaxCombineChildren", 1) != 1)
 			s += "    RA3MaxCombineChildren = " + std::to_string(aiModule.getInt("MaxCombineChildren", 1)) + "\n";

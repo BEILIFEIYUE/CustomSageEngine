@@ -55,6 +55,7 @@ const ClassPair s_core[] =
 	{ "RA3PhysicsBehavior", "CC3PhysicsBehavior" },
 	{ "RA3SquishCollide", "CC3SquishCollide" },
 	{ "RA3AIUpdateInterface", "CC3AIUpdateInterface" },
+	{ "RA3DeployStyleAIUpdate", "CC3DeployStyleAIUpdate" },
 	{ "RA3JetAIUpdate", "CC3JetAIUpdate" },
 	{ "UnpauseSpecialPowerUpgrade", "CC3UnpauseSpecialPowerUpgrade" },
 	// the names the importer writes, Zero Hour's special powers, to the ones over Red Alert 3's

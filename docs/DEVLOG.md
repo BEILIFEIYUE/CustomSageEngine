@@ -36,6 +36,16 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：CC3 主宰坦克展开开火
+
+- **现象**：GDI 主宰坦克（Juggernaut）一炮都打不出来。它的炮要求 RequiredFiringObjectStatus = DEPLOYED，而 `DeployStyleAIUpdate` 导入器没读，没有东西会给它这个状态。
+- **证据**（CC3 1.9）：攻击机 AttackDeployMachine 0x59C537：100 / 101 接近 → 102 展开 → 104 开火 → 106 收起；由 0x59D9E3 按单位有没有这个 AI 来选。展开 0x58C272 / 0x58C2FF，收起 0x58C368 / 0x58C42C，计时 0x57F806（时间取整帧 0x5C4077、0x5C408F）。展开着时下别的命令先收起（0x61B22D、0x5E7FC1），收起期间命令存着（0x60B7B9、0x60BFC4）。目标死了攻击机继续走，自己收起（0x59838D）。选武器和算射程只在 CheckStatusFlagsInRangeChecks 时才看开火状态（0x60E44B；红警 3 0x7421B0），全库只有主宰坦克这一把炮关掉了它。
+  红警 3 1.12 有同名模块（0xC4AB58）和两个状态，但没有任何地方建 AIDeployState，行为和普通 AI 一样。
+- **修改**：`RA3DeployStyleAIUpdate`（普通 AI 加两个时间）、`CC3DeployStyleAIUpdate`（攻击机、两个状态、命令处理）；0 号根状态机加 82（CC3 的 84）；`RA3WeaponTemplate::ra3ChoiceStatusAllows`。共用的 `AttackStateMachine` 加了一个空构造函数，建攻击机的两处先问 CC3 这边。内存池 1017。
+- **开关**：GGC_CC3_DEPLOYSTYLE_OLD、GGC_RA3_DEPLOYSTYLE_OLD，设 1 和以前一样。
+- **没做**：警戒机自己的 102 / 106（0x59BBDE），我们的警戒走同一个攻击状态；快速目标快要跑出射程时先去追的条件（0x595B9A）。TurretsMustCenterBeforePacking、MustDeployToAttack、DeployedAttributeModifierName 等字段原版没有代码读，没有导入。
+- **验证**：将军 5 个回放 0 差；新场景 cc3_deploystyle 18/18（1 秒展开、三发打掉 2250 血、下移动命令先收 1 秒再走、目标没了自己收起）；CC3 其余只有摆着主宰坦克的 cc3_all_gdi、cc3_lineup 的 CRC 变；红警 3 典型 12 个相同；开关设 1 时全部相同。
+
 ## 2026-12-24：CC3 Nod 隐形力场
 
 - **现象**：行动中心的"隐形力场"放出去没有效果，`GrantUpgradeAreaOfEffectSpecialPower` 和车辆身上的 `StealthUpgrade` 导入器都没读。

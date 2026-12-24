@@ -2565,6 +2565,15 @@ Bool RA3WeaponTemplate::ra3FiringStatusAllows( const Object *source ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3WeaponTemplate::ra3ChoiceStatusAllows( const Object *source ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_DEPLOYSTYLE_OLD");
+	if (!m_ra3CheckStatusFlagsInRangeChecks && !(old != nullptr && old[0] == '1'))
+		return TRUE;
+	return ra3FiringStatusAllows( source );
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3WeaponTemplate::ra3Round14On()
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_WEAPON14_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPON14_OLD")[0] == '1';

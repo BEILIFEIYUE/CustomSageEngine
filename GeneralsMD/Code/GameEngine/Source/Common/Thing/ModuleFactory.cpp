@@ -312,6 +312,7 @@
 #include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
 #include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
 #include "GameLogic/Module/CC3SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/CC3UnpauseSpecialPowerUpgrade.h"
 #include "GameLogic/Module/CC3SpecialPowerDispatchSpecialPower.h"
@@ -938,6 +939,8 @@ void ModuleFactory::init()
 	addModule( CC3TiberiumCrystalBehavior );
 	addModule( CC3TiberiumFieldBehavior );
 	addModule( CC3SupplyTruckAIUpdate );
+	addModule( RA3DeployStyleAIUpdate );
+	addModule( CC3DeployStyleAIUpdate );
 	addModule( CC3SupplyCenterDockUpdate );
 	addModule( CC3UnpauseSpecialPowerUpgrade );
 	addModule( CC3SpecialPowerDispatchSpecialPower );
