@@ -455,6 +455,7 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	// (AIPlayer turns the player's unit production off, for Zero Hour's scripts to turn on; this one makes its units
 	// itself, as AISkirmishPlayer)
 	p->setCanBuildUnits(true);
+	m_coopAllowed = RA3AI::coopPartnerOn();	// (8D5760, E2) until a script forbids it
 	if (RA3AI::campaignSkirmishAINew() && p && slotOf(p) < 0 && TheGameLogic && TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER)
 	{
 		m_campaignMode = TRUE;
@@ -646,7 +647,7 @@ void RA3AIPlayer::start()
 	}
 	if (m_campaignMode && RA3AI::campaignSkirmishAINew())
 	{
-		if (m_personality->coopPersonality)
+		if (m_personality->coopPersonality && !RA3AI::coopPartnerOn())
 			m_coopAllowed = TRUE;
 		if (!m_mgrEnabled[MGR_OPENING_MOVER])
 		{
@@ -2057,7 +2058,7 @@ void RA3AIPlayer::setPersonalityOverride( const char *personalityName )
 			m_ops.clear();
 			m_protocols.clear();
 			m_protocolsFound = FALSE;
-			if (m_personality->coopPersonality)
+			if (m_personality->coopPersonality && !RA3AI::coopPartnerOn())
 				m_coopAllowed = TRUE;
 			if (m_mgrEnabled[MGR_OPENING_MOVER])
 				chooseOpening();

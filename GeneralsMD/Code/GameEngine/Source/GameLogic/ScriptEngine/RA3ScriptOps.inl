@@ -1633,10 +1633,29 @@ const std::unordered_map<std::string, CheckedAction> &aiTeamActions()
 	return s_actions;
 }
 
+/// 0x586100: then every human player looks for his partner again
+void opAllowCoop(const RA3ScriptAction *a)
+{
+	for (Player *p : playersOf(a, 0))
+		if (RA3AIPlayer *computer = RA3AIPlayer::of(p))
+			computer->setCoopAllowed(actBool(a, 1));
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		const Player *p = ThePlayerList->getNthPlayer(i);
+		if (plays(p) && p->getPlayerType() == PLAYER_HUMAN && p->getPlayerTemplate())
+			chooseCoopPartner(p);
+	}
+}
+
 Bool runCheckedAction(const RA3ScriptAction *a)
 {
 	if (!opsOn())
 		return FALSE;
+	if (RA3AI::coopPartnerOn() && a->getRA3Name().compareNoCase("PLAYER_ALLOWED_TOBE_COOPAI") == 0)
+	{
+		opAllowCoop(a);
+		return TRUE;
+	}
 	if (RA3AI::skirmishTeamOn())
 	{
 		const auto own = aiTeamActions().find(a->getRA3Name().str());

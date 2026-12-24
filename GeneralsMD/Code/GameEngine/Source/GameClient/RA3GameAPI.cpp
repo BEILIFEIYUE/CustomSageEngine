@@ -6499,7 +6499,13 @@ int gTutorial(lua_State *L)
 	{
 		Player *local = ThePlayerList->getLocalPlayer();
 		const RA3AIPlayer *coopAI = nullptr;
-		for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
+		if (RA3AI::coopPartnerOn())
+		{
+			// (AB7DC0, E1) the panel is there while he has a partner; the scripts only turn its buttons off
+			coopAI = RA3Scripts::coopPartnerOf(local);
+			setBool(L, "coopAIPresent", coopAI != nullptr);
+		}
+		else for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
 		{
 			Player *cand = ThePlayerList->getNthPlayer(pi);
 			if (!cand || cand == local || cand->getPlayerType() != PLAYER_COMPUTER)
@@ -7280,7 +7286,7 @@ int gCampaignMission(lua_State *L)
 			const RA3AIPlayer *ai = p ? RA3AIPlayer::of(p) : nullptr;
 			if (!ai)
 				continue;
-			lua_createtable(L, 0, 10);
+			lua_createtable(L, 0, 11);
 			const AsciiString pName = TheNameKeyGenerator ? TheNameKeyGenerator->keyToName(p->getPlayerNameKey()) : AsciiString::TheEmptyString;
 			setString(L, "name", pName.str());
 			setString(L, "side", p->getSide().str());
@@ -7289,6 +7295,7 @@ int gCampaignMission(lua_State *L)
 			setBool(L, "active", ai->isActive() != FALSE);
 			setBool(L, "campaignMode", ai->isCampaignMode() != FALSE);
 			setBool(L, "coopAllowed", ai->isCoopAllowed() != FALSE);
+			setBool(L, "partner", RA3Scripts::coopPartnerOf(ThePlayerList->getLocalPlayer()) == ai);
 			setBool(L, "buildStarted", ai->isBuildStarted() != FALSE);
 			setBool(L, "paused", ai->isSkirmishAIPaused() != FALSE);
 			setInteger(L, "directive", ai->strategicDirective());

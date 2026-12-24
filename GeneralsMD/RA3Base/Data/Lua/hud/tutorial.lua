@@ -732,7 +732,7 @@ local function showCoopButtonState(b, activeOrder)
   if not b or not b.art or not b.art.alive then
     return
   end
-  local disabled = tutorial.isElementDisabled(b.def.element)
+  local disabled = (s and s.coopOff) or tutorial.isElementDisabled(b.def.element)
                    or (b.def.altElement and tutorial.isElementDisabled(b.def.altElement))
   local frame
   if disabled then
@@ -756,7 +756,7 @@ local function showCoopButtonState(b, activeOrder)
 end
 
 local function activateCoopButton(b)
-  local disabled = tutorial.isElementDisabled(b.def.element)
+  local disabled = (s and s.coopOff) or tutorial.isElementDisabled(b.def.element)
                    or (b.def.altElement and tutorial.isElementDisabled(b.def.altElement))
   if disabled then
     ui.sound("GuiDisabledCommandButtonClick")
@@ -871,6 +871,12 @@ local function updateCoopPanel(tut)
     return
   end
   local want = tut and tut.active and tut.coopAIEnabled == true
+  s.coopOff = false
+  if want ~= nil and tut and tut.coopAIPresent ~= nil then
+    -- a mission's: there while the player has a co-commander; the map's scripts only turn its buttons off
+    want = tut.active and tut.coopAIPresent
+    s.coopOff = tut.coopAIEnabled ~= true
+  end
   if want then
     ensureCoopPanel()
     if s.coopPortraitClip and s.coopPortraitClip.alive then

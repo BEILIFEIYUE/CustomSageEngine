@@ -119,7 +119,11 @@ local function runRange(firstArg, lastArg, forcedDiff, minFrames)
         local aiList = cm.aiPlayers or {}
         local activeAICount = 0
         local coopSummary = "none"
+        local partners = {}
         for _, ai in ipairs(aiList) do
+          if ai.partner then
+            partners[#partners + 1] = tostring(ai.name)
+          end
           if ai.active and ai.campaignMode and tostring(ai.personality or "") ~= "" then
             activeAICount = activeAICount + 1
           end
@@ -134,6 +138,12 @@ local function runRange(firstArg, lastArg, forcedDiff, minFrames)
         expect(p ~= nil and not p.defeated,
           string.format("[%02d/27] %s M%d local player alive at frame %d",
             item.seq, item.faction, item.mission, game.frame()))
+        if tut and tut.coopAIPresent ~= nil then
+          expect(tut.coopAIPresent == (#partners == 1),
+            string.format("[%02d/27] %s M%d co-commander %s, order panel %s, its buttons %s",
+              item.seq, item.faction, item.mission, partners[1] or "none", tut.coopAIPresent and "there" or "gone",
+              tut.coopAIEnabled and "on" or "off"))
+        end
         expect(#objs >= 1,
           string.format("[%02d/27] %s M%d MissionObjectives loaded (%d defined)",
             item.seq, item.faction, item.mission, #objs))

@@ -1587,6 +1587,12 @@ Bool campaignSkirmishAINew()
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+Bool coopPartnerOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_COOP_PARTNER_OLD");
+	return Sage::isRedAlert3Family() && campaignSkirmishAINew() && !(v != nullptr && v[0] == '1');
+}
+
 Bool skirmishTeamOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_TEAM_OLD");

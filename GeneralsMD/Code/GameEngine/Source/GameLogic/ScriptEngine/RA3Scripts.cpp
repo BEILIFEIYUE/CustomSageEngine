@@ -432,6 +432,8 @@ struct MapScriptState
 	std::map<Int, std::map<Int, Int> > aiEnemyPriorities;
 	std::map<Int, std::string> aiPrioritySchemes;
 	std::set<Int> coopAllowedPlayers;
+	std::map<Int, Int> coopPartners;			///< a human player's co-commander, by index (his player's +148)
+	std::map<Int, UnsignedInt> nextPartnerLook;	///< (+152)
 	std::set<Int> skirmishAIActivePlayers;
 	std::map<Int, std::string> testPlayerPersonalities;
 	Int subroutineDepth = 0;
@@ -552,6 +554,8 @@ void clearRuntimeState(MapScriptState &st)
 	st.aiEnemyPriorities.clear();
 	st.aiPrioritySchemes.clear();
 	st.coopAllowedPlayers.clear();
+	st.coopPartners.clear();
+	st.nextPartnerLook.clear();
 	st.skirmishAIActivePlayers.clear();
 	st.testPlayerPersonalities.clear();
 	st.subroutineDepth = 0;
@@ -4045,6 +4049,88 @@ Bool isCoOpCombatUnit(const Object *obj)
 	return TRUE;
 }
 
+/// 0x844B20: his construction yard, else the dearest of his buildings
+const Object *startBuildingOf(const Player *p)
+{
+	const Object *best = nullptr;
+	for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(p->getPlayerIndex(), 10))
+	{
+		const Object *obj = TheGameLogic->findObjectByID(id);
+		if (!obj || obj->isEffectivelyDead())
+			continue;
+		if (objectMatchesKindOfName(obj, "CONSTRUCTION_YARD"))
+			return obj;
+		if (!best || obj->getTemplate()->friend_getBuildCost() > best->getTemplate()->friend_getBuildCost())
+			best = obj;
+	}
+	return best;
+}
+
+/// 0x838E60: one who only looks on is no partner's player
+Bool plays(const Player *p)
+{
+	return p && !p->isPlayerObserver();
+}
+
+/// 0x849940: of his allies' computers that may, with a commander's personality, and that no one has: the nearest
+void chooseCoopPartner(const Player *human)
+{
+	std::map<Int, Int> &partners = state().coopPartners;
+	const Object *home = startBuildingOf(human);
+	const Player *chosen = nullptr;
+	Real nearest = FLT_MAX;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		const RA3AIPlayer *computer = plays(p) ? RA3AIPlayer::of(p) : nullptr;
+		if (!computer || !computer->isCoopAllowed() || !computer->getPersonality() || !computer->getPersonality()->coopPersonality
+			|| human->getRelationship(p->getDefaultTeam()) != ALLIES
+			|| std::any_of(partners.begin(), partners.end(), [i](const std::pair<const Int, Int> &has) { return has.second == i; }))
+			continue;
+		const Object *there = startBuildingOf(p);
+		Real distance = FLT_MAX;
+		if (home && there)
+		{
+			const Coord3D *a = home->getPosition(), *b = there->getPosition();
+			distance = sqr(a->x - b->x) + sqr(a->y - b->y) + sqr(a->z - b->z);
+		}
+		if (!chosen || nearest > distance)
+		{
+			chosen = p;
+			nearest = distance;
+		}
+	}
+	partners[human->getPlayerIndex()] = chosen ? chosen->getPlayerIndex() : -1;
+}
+
+/// 0x844720, 0x859D50: a human player without one looks again every 3 seconds
+void updateCoopPartners()
+{
+	if (!RA3AI::coopPartnerOn())
+		return;
+	MapScriptState &st = state();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (!plays(p) || p->getPlayerType() != PLAYER_HUMAN || !p->getPlayerTemplate())
+			continue;
+		const auto has = st.coopPartners.find(i);
+		if (has != st.coopPartners.end() && has->second >= 0)
+		{
+			Player *partner = ThePlayerList->getNthPlayer(has->second);
+			const RA3AIPlayer *computer = plays(partner) ? RA3AIPlayer::of(partner) : nullptr;
+			if (computer && computer->isCoopAllowed() && p->getRelationship(partner->getDefaultTeam()) == ALLIES)
+				continue;
+		}
+		UnsignedInt &next = st.nextPartnerLook[i];
+		if (next > now)
+			continue;
+		next = now + 3 * LOGICFRAMES_PER_SECOND;
+		chooseCoopPartner(p);
+	}
+}
+
 Player *findCoOpAllyAIPlayer()
 {
 	if (!ThePlayerList)
@@ -4751,7 +4837,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			{
 				if (!allyAI || allyAI->ownerPlayer() == p || !p || !p->getDefaultTeam())
 					continue;
-				if (allyAI->isCoopAllowed() && allyAI->ownerPlayer() && allyAI->ownerPlayer()->getRelationship(p->getDefaultTeam()) == ALLIES)
+				if (allyAI->isCoopAllowed() && (!RA3AI::coopPartnerOn() || (allyAI->getPersonality() && allyAI->getPersonality()->coopPersonality)) && allyAI->ownerPlayer() && allyAI->ownerPlayer()->getRelationship(p->getDefaultTeam()) == ALLIES)
 					allyAI->setStrategicDirective(dir, bType, locPtr, targetId);
 			}
 		}
@@ -9845,6 +9931,9 @@ const char *scriptVictoryResult()
 
 void onNewMap()
 {
+	// (AD14E8, 60D683, E2) a mission's order panel works until the map turns its buttons off
+	if (RA3AI::coopPartnerOn() && RA3Tutorial::state().lesson == 0)
+		RA3Tutorial::setCoopAIEnabled(true);
 	clearRuntimeState(state());
 }
 
@@ -9881,6 +9970,7 @@ void update()
 		updateSequentialRuns();
 	updateActiveTeamAttacks();
 	updateCoOpAI();
+	updateCoopPartners();
 
 	const Int numSides = TheSidesList->getNumSides();
 	for (Int i = 0; i < numSides; ++i)
@@ -10265,6 +10355,16 @@ Bool handingOver()
 	return s_handingOver > 0;
 }
 
+RA3AIPlayer *coopPartnerOf(const Player *human)
+{
+	if (!human || !ThePlayerList)
+		return nullptr;
+	const std::map<Int, Int> &partners = state().coopPartners;
+	const auto has = partners.find(human->getPlayerIndex());
+	Player *partner = has != partners.end() && has->second >= 0 ? ThePlayerList->getNthPlayer(has->second) : nullptr;
+	return partner ? RA3AIPlayer::of(partner) : nullptr;
+}
+
 Bool killedForGood()
 {
 	return hasRA3Scripts() && opsOn();
@@ -10462,6 +10562,13 @@ void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3
 	{
 		if (!RA3AI::campaignSkirmishAINew() || !local || !local->getDefaultTeam())
 			return;
+		// (4F526D, E1) his partner, and no other ally
+		if (RA3AI::coopPartnerOn() && RA3Tutorial::state().lesson == 0)
+		{
+			if (RA3AIPlayer *partner = coopPartnerOf(local))
+				partner->setStrategicDirective(dir, beacon, posPtr, tid);
+			return;
+		}
 		for (RA3AIPlayer *ra3ai : RA3AIPlayer::livePlayers())
 		{
 			if (!ra3ai || !ra3ai->ownerPlayer() || ra3ai->ownerPlayer() == local)
@@ -10754,7 +10861,7 @@ protected:
 	virtual void loadPostProcess() override {}
 	virtual void xfer(Xfer *xfer) override
 	{
-		const XferVersion currentVersion = 3;
+		const XferVersion currentVersion = 4;
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
@@ -10845,6 +10952,11 @@ protected:
 		x.item(st.sequences);
 		x.item(st.teamHooks);
 		xferTeams(x);
+		if (version >= 4)
+		{
+			x.item(st.coopPartners);
+			x.item(st.nextPartnerLook);
+		}
 		if (xfer->getXferMode() == XFER_LOAD)
 			st.nameIndexCounter = INVALID_ID;
 	}

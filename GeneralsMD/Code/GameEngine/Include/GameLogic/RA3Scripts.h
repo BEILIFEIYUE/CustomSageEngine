@@ -32,6 +32,7 @@ class DataChunkInput;
 struct DataChunkInfo;
 class Object;
 class Player;
+class RA3AIPlayer;
 class RA3UpgradeTemplate;
 class RA3ScriptAction;
 class RA3ScriptCondition;
@@ -141,6 +142,8 @@ Bool killedForGood();
 Bool handingOver();
 /// DISABLE_INPUT (0x584540, 0x8C34E0): the computers use no player powers while a scene runs
 Bool computerPowersPaused();
+/// the computer that takes this human player's orders (0x83B330); nullptr: he has none
+RA3AIPlayer *coopPartnerOf(const Player *human);
 /// a line or a film of the scripts' is on: EVA waits for its end (0x539760)
 Bool speaking();
 
