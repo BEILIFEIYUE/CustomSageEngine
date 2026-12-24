@@ -92,6 +92,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -382,6 +383,8 @@ struct MapScriptState
 	std::string scriptResult;		// "victory" or "defeat"
 	UnsignedInt pendingExitFrame = 0;
 	Bool exitTriggered = FALSE;
+	std::set<ObjectID> autoAcquireUnits;	///< who may pick AUTO_ACQUIRABLE_BY_AI targets by himself (Object +0x4DD)
+	std::set<Int> autoAcquirePlayers;		///< all of these players' units too (+0x109)
 	Bool scriptsStopped = FALSE;		///< the end of a lost mission: the scripts and their timers stand still
 	std::set<const Team *> populatedTeams;
 
@@ -498,6 +501,8 @@ void clearRuntimeState(MapScriptState &st)
 	st.pendingExitFrame = 0;
 	st.exitTriggered = FALSE;
 	st.scriptsStopped = FALSE;
+	st.autoAcquireUnits.clear();
+	st.autoAcquirePlayers.clear();
 	st.populatedTeams.clear();
 	st.activeSeqRuns.clear();
 	st.currentSeqUnitName.clear();
@@ -3721,6 +3726,8 @@ void applyStatusChangeToObject(Object *obj, const AsciiString &statusName, Bool 
 		st.customObjectStatuses[obj->getID()].erase(low);
 
 	RA3WeaponStatuses::set(obj, statusName.str(), on != FALSE);
+	if (opsOn() && statusName.compareNoCase("SHROUD_REVEAL_TO_ALL") == 0)	// (0x727370, its case 190: at once)
+		obj->handlePartitionCellMaintenance();
 
 	if (statusName.compareNoCase("CANNOT_BE_SOLD") == 0)
 	{
@@ -10206,6 +10213,24 @@ UnsignedInt incomeUnderCap(Int playerIndex, UnsignedInt money, UnsignedInt incom
 	return cap > money ? std::min(income, cap - money) : 0u;
 }
 
+Bool mayAutoAcquire(const Object *obj)
+{
+	const MapScriptState &st = state();
+	return st.autoAcquireUnits.count(obj->getID()) != 0
+		|| (obj->getControllingPlayer() && st.autoAcquirePlayers.count(obj->getControllingPlayer()->getPlayerIndex()) != 0);
+}
+
+Bool revealsToAll(const Object *obj)
+{
+	static const Int s_status = RA3WeaponStatuses::statusIndex("SHROUD_REVEAL_TO_ALL");
+	return opsOn() && RA3WeaponStatuses::isOn(obj, s_status);
+}
+
+Bool killedForGood()
+{
+	return hasRA3Scripts() && opsOn();
+}
+
 Bool threatBonusDisabled(Int playerIndex)
 {
 	return ownsTeamScripts() && opsOn() && state().threatBonusDisabledPlayers.count(playerIndex) != 0;
@@ -10689,7 +10714,7 @@ protected:
 	virtual void loadPostProcess() override {}
 	virtual void xfer(Xfer *xfer) override
 	{
-		const XferVersion currentVersion = 1;
+		const XferVersion currentVersion = 2;
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
@@ -10741,6 +10766,11 @@ protected:
 		x.item(st.scriptResult);
 		x.item(st.pendingExitFrame);
 		x.item(st.scriptsStopped);
+		if (version >= 2)
+		{
+			x.item(st.autoAcquireUnits);
+			x.item(st.autoAcquirePlayers);
+		}
 		x.item(st.playerBasePower);
 		x.item(st.playerMoneyCap);
 		x.item(st.threatBonusDisabledPlayers);

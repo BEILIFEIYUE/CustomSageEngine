@@ -75,6 +75,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, the auto-acquire KindOf package)
+#include "GameLogic/RA3Scripts.h"
 #include "Common/LogicSwitch.h"	// (rules 4, the auto-acquire KindOf package) GGC_LOGIC_ENV
 #include "Common/SageEnums.h"	// (rules 4, the auto-acquire KindOf package) the current game's tables
 #include "GameLogic/PartitionManager.h"
@@ -5206,11 +5207,11 @@ PartitionFilterRA3AutoAcquire::PartitionFilterRA3AutoAcquire(const Object *shoot
 	m_notAutoBit = s_notAuto;
 	m_byAIBit = s_byAI;
 	// 717540: AGGRESSIVE (the StancesBehavior's +0x38 == 1: our AI keeps the stance its StancesBehavior sets, GUARD without
-	// one) or status 143 (STAND-IN: nothing sets it yet, r41_result_C part 2, 5-1: the force attack-move); the scripts' allowance
-	// (Object +0x4DD, the player's +0x109) STAND-IN false
+	// one) or status 143 (STAND-IN: nothing sets it yet, r41_result_C part 2, 5-1: the force attack-move) or the scripts' allowance
+	// (Object +0x4DD, the player's +0x109)
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(shooter);
 	m_shooterMay = (ai != nullptr && ai->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
-		|| RA3WeaponStatuses::isOn(shooter, s_forceAttackMoving);
+		|| RA3WeaponStatuses::isOn(shooter, s_forceAttackMoving) || RA3Scripts::mayAutoAcquire(shooter);
 }
 
 //-----------------------------------------------------------------------------

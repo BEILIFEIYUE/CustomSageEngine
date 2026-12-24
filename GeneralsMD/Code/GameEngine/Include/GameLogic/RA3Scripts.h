@@ -131,6 +131,12 @@ void runProductionActions(const TeamPrototype *proto, Team *team);
 UnsignedInt incomeUnderCap(Int playerIndex, UnsignedInt money, UnsignedInt income);
 /// REDALERT_DISABLE_THREAT_LEVEL_BONUS (0x585C40): the threat level gives this player's units nothing
 Bool threatBonusDisabled(Int playerIndex);
+/// *_ALLOW_AI_AUTOACQUIRE (717540): it may pick targets with the KindOf AUTO_ACQUIRABLE_BY_AI by itself
+Bool mayAutoAcquire(const Object *obj);
+/// (717F70) every player sees what it sees: the object status SHROUD_REVEAL_TO_ALL
+Bool revealsToAll(const Object *obj);
+/// PLAYER_KILL (0x84D4E0): a mission's computer player stays dead and loses his money
+Bool killedForGood();
 
 /// gives an object a name, and with it the player colour the scripts gave the one that had it
 void transferObjectName(const AsciiString &name, Object *to);

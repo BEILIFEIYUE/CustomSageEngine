@@ -339,6 +339,18 @@ Bool condEnemySightedByTeam(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
+/// 0x57E880: an empty team has it too, a missing one not; the dead count
+Bool condTeamAllHaveStatus(const RA3ScriptCondition *c)
+{
+	const TeamMembers team(paramStr(c, 0));
+	if (!team.found)
+		return FALSE;
+	for (const Object *m : team.all)
+		if (!RA3WeaponStatuses::isOn(m, paramStr(c, 1).str()))
+			return FALSE;
+	return TRUE;
+}
+
 /// 0x588450: the original never finished this one: it is always false
 Bool condNever(const RA3ScriptCondition *)
 {
@@ -665,6 +677,7 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "ENEMY_SIGHTED", condEnemySighted },
 		{ "ENEMY_SIGHTED_BY_TEAM", condEnemySightedByTeam },
 		{ "PLAYER_DESTROYED_N_BUILDINGS_PLAYER", condNever },
+		{ "TEAM_ALL_HAS_OBJECT_STATUS", condTeamAllHaveStatus },
 		{ "TEAM_DESTROYED", condTeamDestroyed },
 		{ "TEAM_HAS_UNITS", condTeamHasUnits },
 		{ "TEAM_CREATED", condTeamCreated },

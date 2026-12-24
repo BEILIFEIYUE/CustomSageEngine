@@ -117,6 +117,7 @@
 #include "Common/AudioEventInfo.h"
 #include "Common/DynamicAudioEventInfo.h"
 #include "GameLogic/ObjectExtension.h"
+#include "GameLogic/RA3Scripts.h"
 
 
 #ifdef DEBUG_OBJECT_ID_EXISTS
@@ -5402,7 +5403,7 @@ void Object::look()
 			{
 				PlayerMaskType lookingMask = 0;
 
-				if ( isKindOf(KINDOF_REVEAL_TO_ALL) )
+				if ( isKindOf(KINDOF_REVEAL_TO_ALL) || (TheGlobalData->m_ra3Only && RA3Scripts::revealsToAll(this)) )
 				{
 					lookingMask = PLAYERMASK_ALL;
 				}

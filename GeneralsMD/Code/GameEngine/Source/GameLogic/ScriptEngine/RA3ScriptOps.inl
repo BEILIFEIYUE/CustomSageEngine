@@ -847,6 +847,409 @@ void opDefeat(const RA3ScriptAction *)
 	}
 }
 
+// ---- things and teams made and handed over
+
+/// 0x552920: a building out of nothing: its player's default team's, and it unpacks by itself
+Object *buildNow(const ThingTemplate *what, Coord3D pos, Real angle, Player *owner)
+{
+	Object *obj = TheThingFactory->newObject(what, owner->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+	if (!obj)
+		return nullptr;
+	if (RA3ObjectExtension::purchasePriceOn())
+		RA3ObjectExtension::setPurchasePrice(obj, static_cast<Real>(what->calcCostToBuild(owner)));
+	obj->setProducer(nullptr);
+	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	obj->setPosition(&pos);
+	obj->setOrientation(angle);
+	RA3WeaponStatuses::set(obj, "PLACED_BY_PLAYER", TRUE);
+	TheTerrainLogic->flattenTerrain(obj);
+	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	obj->setPosition(&pos);
+	RA3BuildabilityGrid::settleOnWater(obj);
+	TheAI->pathfinder()->addObjectToPathfindMap(obj);
+	owner->onStructureCreated(nullptr, obj);
+	if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(obj))
+		unpack->begin(nullptr, 0, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);
+	else
+		RA3StructureUnpackUpdate::complete(obj, nullptr);
+	return obj;
+}
+
+/// 0x84F1C0: the middle of a team, its squads' bodies left out; the map's corner for an empty one
+Coord3D middleOf(const std::vector<Object *> &members)
+{
+	Coord3D middle = {0.0f, 0.0f, 0.0f};
+	Int n = 0;
+	for (const Object *m : members)
+		if (!objectMatchesKindOfName(m, "HORDE"))
+		{
+			middle.x += m->getPosition()->x;
+			middle.y += m->getPosition()->y;
+			middle.z += m->getPosition()->z;
+			++n;
+		}
+	if (n > 0)
+	{
+		middle.x /= static_cast<Real>(n);
+		middle.y /= static_cast<Real>(n);
+		middle.z /= static_cast<Real>(n);
+	}
+	return middle;
+}
+
+/// 0x996960: the nearest of a type on the map (not one inside something); of a list's types, the nearest of each compared (3D)
+Object *nearestOfType(const Coord3D &from, const AsciiString &typeOrList, const Player *owner = nullptr)
+{
+	const auto nearestOne = [&from, owner](const AsciiString &type)
+	{
+		Object *best = nullptr;
+		Real nearest = 0.0f;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		{
+			if (obj->getContainedBy() || obj->isDestroyed() || (owner && obj->getControllingPlayer() != owner) || !objectMatchesTypeOrList(obj, type))
+				continue;
+			const Real dx = obj->getPosition()->x - from.x, dy = obj->getPosition()->y - from.y;
+			if (!best || dx * dx + dy * dy < nearest)
+			{
+				best = obj;
+				nearest = dx * dx + dy * dy;
+			}
+		}
+		return best;
+	};
+	if (!isObjectListName(typeOrList))
+		return nearestOne(typeOrList);
+	Object *best = nullptr;
+	Real nearest = 0.0f;
+	const auto list = state().objectLists.find(toLowerStr(typeOrList.str()));
+	if (list != state().objectLists.end())
+		for (const std::string &type : list->second)
+			if (Object *obj = nearestOne(AsciiString(type.c_str())))
+			{
+				const Real dx = obj->getPosition()->x - from.x, dy = obj->getPosition()->y - from.y, dz = obj->getPosition()->z - from.z;
+				if (!best || dx * dx + dy * dy + dz * dz < nearest)
+				{
+					best = obj;
+					nearest = dx * dx + dy * dy + dz * dz;
+				}
+			}
+	return best;
+}
+
+/// 0x5978B0: nothing for a name someone alive has, nor without the team; a place that is no waypoint is a type of thing
+void createOnTeam(const AsciiString &name, const AsciiString &type, const AsciiString &teamName, const AsciiString &place, Real angle)
+{
+	const ThingTemplate *what = resolveThingTemplate(type.str());
+	Team *team = resolveTeam(teamName);
+	Player *owner = team ? team->getControllingPlayer() : nullptr;
+	if (!what || !owner || !TheTerrainLogic)
+		return;
+	if (name.isNotEmpty())
+	{
+		const Object *holder = resolveUnit(name);
+		if (holder && !holder->isEffectivelyDead())
+			return;
+	}
+	Coord3D pos;
+	if (const Waypoint *wp = TheTerrainLogic->getWaypointByName(place))
+		pos = *wp->getLocation();
+	else if (const Object *at = nearestOfType(middleOf(membersOf(team)), place))
+		pos = *at->getPosition();
+	else
+		return;
+	Object *obj = nullptr;
+	if (what->isKindOf(KINDOF_STRUCTURE))
+		obj = buildNow(what, pos, angle, owner);
+	else if ((obj = TheThingFactory->newObject(what, team)) != nullptr)
+	{
+		if (RA3ObjectExtension::purchasePriceOn())
+			RA3ObjectExtension::setPurchasePrice(obj, static_cast<Real>(what->calcCostToBuild(owner)));
+		obj->setProducer(nullptr);
+		obj->setPosition(&pos);
+		obj->setOrientation(angle);
+	}
+	if (!obj)
+		return;
+	MapScriptState &st = state();
+	if (name.isNotEmpty())
+	{
+		const char *slash = strchr(name.str(), '/');
+		const AsciiString clean(slash && slash[1] ? slash + 1 : name.str());
+		transferObjectName(clean, obj);
+		st.unitRefs[normalizeScriptKey(name)] = obj->getID();
+		st.unitRefs[normalizeScriptKey(clean)] = obj->getID();
+	}
+	st.populatedTeams.insert(obj->getTeam());
+	if (team->getPrototype())
+		st.createdTeamProtos.insert(team->getPrototype());
+}
+
+/// 0x7AECB0: what is inside goes along; it stops, unless it garrisons
+void handPassengersTo(Object *container, Team *team)
+{
+	const ContainModuleInterface *contain = container->getContain();
+	const ContainedItemsList *items = contain ? contain->getContainedItemsList() : nullptr;
+	if (!items)
+		return;
+	const std::vector<Object *> inside(items->begin(), items->end());
+	for (Object *p : inside)
+	{
+		p->setTeam(team);
+		refreshObjectTeamAppearance(p);
+		if (p->getAIUpdateInterface() && !contain->isGarrisonable())
+			p->getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
+		handPassengersTo(p, team);
+	}
+}
+
+/// 0x84EEA0, 0x84ED60
+void teamRelationSet(Team *team)
+{
+	for (Object *m : membersOf(team))
+		if (!m->isEffectivelyDead())
+			handPassengersTo(m, team);
+}
+
+void opTeamRelationToPlayer(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 0));
+	const Player *p = resolvePlayer(actStr(a, 1));
+	if (team && p && a->getNumParameters() >= 3)
+	{
+		team->setOverridePlayerRelationship(p->getPlayerIndex(), parseScriptRelation(a->getParameter(2)));
+		teamRelationSet(team);
+	}
+}
+
+void opTeamRelationToTeam(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 0));
+	const Team *other = resolveTeam(actStr(a, 1));
+	if (team && other && a->getNumParameters() >= 3)
+	{
+		team->setOverrideTeamRelationship(other->getID(), parseScriptRelation(a->getParameter(2)));
+		teamRelationSet(team);
+	}
+}
+
+/// 0x853E90
+void opTeamTransferToPlayer(const RA3ScriptAction *a)
+{
+	Player *p = resolvePlayer(actStr(a, 1));
+	Team *to = p ? p->getDefaultTeam() : nullptr;
+	if (!to)
+		return;
+	for (Object *m : membersOf(resolveTeam(actStr(a, 0))))
+	{
+		const Player *owner = m->getControllingPlayer();
+		if (m->getContainedBy() || RA3StructureUnpackUpdate::ra3UnderConstruction(m) || m->testStatus(OBJECT_STATUS_SOLD)
+			|| (owner && (owner->getDefaultTeam() == to || owner->getRA3SpellBook() == m->getID())))
+			continue;
+		m->setTeam(to);
+		refreshObjectTeamAppearance(m);
+		handPassengersTo(m, to);
+		AIUpdateInterface *ai = m->getAIUpdateInterface();
+		if (ai && !ai->isIdle() && !ai->getSupplyTruckAIInterface() && !objectMatchesKindOfName(m, "SKIP_IDLE_WHEN_CAPTURED"))
+			ai->aiIdle(CMD_FROM_AI);
+	}
+}
+
+/// 0x852670: his upgrades and his money too
+void opPlayerTransfer(const RA3ScriptAction *a)
+{
+	Player *from = resolvePlayer(actStr(a, 0)), *to = resolvePlayer(actStr(a, 1));
+	if (!from || !to || from == to || !to->getDefaultTeam())
+		return;
+	if (TheRA3UpgradeCenter)
+		for (const RA3UpgradeTemplate *upgrade : TheRA3UpgradeCenter->getAllUpgrades())
+			if (upgrade && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && from->hasRA3UpgradeComplete(upgrade))
+				to->addRA3Upgrade(upgrade, RA3_UPGRADE_STATUS_COMPLETE);
+	{
+		const ScriptMoney notAnIncome;
+		const UnsignedInt money = from->getMoney()->countMoney();
+		from->getMoney()->withdraw(money, FALSE);
+		to->getMoney()->deposit(money, FALSE);
+	}
+	std::vector<Object *> things;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		if (obj->getControllingPlayer() == from && obj->getID() != from->getRA3SpellBook() && !obj->isKindOf(KINDOF_INERT)
+			&& !objectMatchesKindOfName(obj, "IGNORED_IN_GUI") && !objectMatchesKindOfName(obj, "MOVE_ONLY"))
+			things.push_back(obj);
+	for (Object *obj : things)
+	{
+		if (TheInGameUI && obj->getDrawable() && obj->getDrawable()->isSelected() && !to->isLocalPlayer())
+			TheInGameUI->deselectDrawable(obj->getDrawable());
+		obj->setTeam(to->getDefaultTeam());
+		refreshObjectTeamAppearance(obj);
+	}
+}
+
+/// 0x58F0B0: no order at all: the player's computer may use it from now on, if he has one
+void opNamedHunt(const RA3ScriptAction *a)
+{
+	Object *u = resolveUnit(actStr(a, 0));
+	Player *owner = u && u->getAIUpdateInterface() ? u->getControllingPlayer() : nullptr;
+	if (RA3AIPlayer *computer = owner ? RA3AIPlayer::of(owner) : nullptr)
+	{
+		u->setTeam(owner->getDefaultTeam());
+		computer->transferUnit(u, TRUE);
+	}
+}
+
+/// 0x592900: what is protected lives on
+void opKillAllInArea(const RA3ScriptAction *a)
+{
+	const std::vector<Player *> players = playersOf(a, 0);
+	PolygonTrigger *area = resolveTriggerArea(actStr(a, 1));
+	if (!area)
+		return;
+	std::vector<ObjectID> ids;
+	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		if (!obj->isEffectivelyDead() && std::find(players.begin(), players.end(), obj->getControllingPlayer()) != players.end()
+			&& isPointInsideTrigger(*obj->getPosition(), area))
+			ids.push_back(obj->getID());
+	for (const ObjectID id : ids)
+		if (Object *obj = TheGameLogic->findObjectByID(id))
+			if (!obj->isEffectivelyDead())
+				obj->kill();
+}
+
+/// 0x745940: all at the very place
+void opTeamTeleport(const RA3ScriptAction *a)
+{
+	const Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
+	if (!wp)
+		return;
+	for (Object *m : membersOf(resolveTeam(actStr(a, 0))))
+	{
+		m->setPosition(wp->getLocation());
+		if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+		{
+			ai->aiIdle(CMD_FROM_AI);
+			ai->destroyPath();
+		}
+		if (PhysicsBehavior *physics = m->getPhysics())
+			physics->resetDynamicPhysics();
+	}
+}
+
+/// 0x57D700
+void opTeamMoveToNearest(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 0));
+	const std::vector<Object *> members = commandableMembers(team);
+	std::vector<Object *> counted;
+	for (Object *m : members)
+		if (!m->isEffectivelyDead() && m->isSelectable())
+			counted.push_back(m);
+	const Object *target = members.empty() ? nullptr : nearestOfType(middleOf(counted), actStr(a, 1));
+	if (target)
+		if (AIGroupPtr group = groupOf(members))
+			group->groupMoveToPosition(target->getPosition(), FALSE, CMD_FROM_SCRIPT);
+}
+
+/// 0x57B3F0: the infantry fills one building after the other, the nearest to the first member first
+void opTeamGarrisonNearest(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 0));
+	const std::vector<Object *> members = membersOf(team);
+	if (members.empty())
+		return;
+	const Coord3D from = *members.front()->getPosition();
+	std::vector<std::pair<Real, Object *>> buildings;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		const ContainModuleInterface *contain = obj->isKindOf(KINDOF_STRUCTURE) && !obj->isEffectivelyDead() ? obj->getContain() : nullptr;
+		if (!contain || !contain->isGarrisonable() || RA3WeaponStatuses::isOn(obj, "NOT_IN_WORLD"))
+			continue;
+		if (obj->getControllingPlayer() != team->getControllingPlayer()
+			&& (contain->getContainCount() != 0 || team->getRelationship(obj->getTeam()) != NEUTRAL))
+			continue;
+		const Real dx = obj->getPosition()->x - from.x, dy = obj->getPosition()->y - from.y;
+		buildings.push_back(std::make_pair(dx * dx + dy * dy, obj));
+	}
+	std::stable_sort(buildings.begin(), buildings.end(),
+		[](const std::pair<Real, Object *> &x, const std::pair<Real, Object *> &y) { return x.first < y.first; });
+	size_t at = 0;
+	Int free = -1;
+	for (Object *m : members)
+	{
+		if (!m->isKindOf(KINDOF_INFANTRY) || objectMatchesKindOfName(m, "NO_GARRISON") || !m->getAIUpdateInterface())
+			continue;
+		while (at < buildings.size())
+		{
+			const ContainModuleInterface *contain = buildings[at].second->getContain();
+			if (free < 0)
+				free = contain->getContainMax() - static_cast<Int>(contain->getContainCount());
+			if (free > 0)
+				break;
+			++at;
+			free = -1;
+		}
+		if (at >= buildings.size())
+			return;
+		m->getAIUpdateInterface()->aiEnter(buildings[at].second, CMD_FROM_SCRIPT);
+		--free;
+	}
+}
+
+/// 0x5984F0: the name stands for it from now on; it is given none
+void opTeamNearestToReference(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 1));
+	const Player *owner = team ? team->getControllingPlayer() : nullptr;
+	if (!owner || actStr(a, 2).isEmpty())
+		return;
+	if (const Object *best = nearestOfType(middleOf(membersOf(team)), actStr(a, 0), owner))
+		state().unitRefs[normalizeScriptKey(actStr(a, 2))] = best->getID();
+}
+
+/// 0x591FA0 with the dead ones that are still there
+void opOwnershipWithDeadToCounter(const RA3ScriptAction *a)
+{
+	if (!typeIsKnown(actStr(a, 0)))
+		return;
+	const std::vector<Player *> players = playersOf(a, 1);
+	Int n = 0;
+	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		if (std::find(players.begin(), players.end(), obj->getControllingPlayer()) != players.end()
+			&& !RA3StructureUnpackUpdate::ra3UnderConstruction(obj) && !RA3WeaponStatuses::isOn(obj, "CLONED") && objectMatchesTypeOrList(obj, actStr(a, 0)))
+			++n;
+	state().counters[variableKey(actStr(a, 2))].value = n;
+}
+
+/// 0x584220, 0x57B170, 0x5841B0: only the permission (717540); the stance stays
+void allowAutoAcquire(std::set<ObjectID> &allowed, ObjectID id, Bool on)
+{
+	if (on)
+		allowed.insert(id);
+	else
+		allowed.erase(id);
+}
+
+void opUnitAllowAutoAcquire(const RA3ScriptAction *a)
+{
+	if (const Object *u = resolveUnit(actStr(a, 0)))
+		allowAutoAcquire(state().autoAcquireUnits, u->getID(), actBool(a, 1, TRUE));
+}
+
+void opTeamAllowAutoAcquire(const RA3ScriptAction *a)
+{
+	for (const Object *m : membersOf(resolveTeam(actStr(a, 0))))
+		allowAutoAcquire(state().autoAcquireUnits, m->getID(), actBool(a, 1, TRUE));
+}
+
+void opPlayerAllowAutoAcquire(const RA3ScriptAction *a)
+{
+	for (const Player *p : playersOf(a, 0))
+	{
+		if (actBool(a, 1, TRUE))
+			state().autoAcquirePlayers.insert(p->getPlayerIndex());
+		else
+			state().autoAcquirePlayers.erase(p->getPlayerIndex());
+	}
+}
+
 typedef void (*CheckedAction)(const RA3ScriptAction *a);
 
 const std::unordered_map<std::string, CheckedAction> &checkedActions()
@@ -914,6 +1317,28 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "MAP_REVEAL_PERMANENTLY_AT_WAYPOINT", opRevealPermanently },
 		{ "MAP_SHROUD_SET_RESHROUD_TIME", opReshroudTime },
 		{ "DEFEAT", opDefeat },
+		{ "CREATE_NAMED_ON_TEAM_AT_WAYPOINT", [](const RA3ScriptAction *a) {
+			createOnTeam(actStr(a, 0), actStr(a, 1), actStr(a, 2), actStr(a, 3), 0.0f); } },
+		{ "CREATE_NAMED_ON_TEAM_AT_WAYPOINT_WITH_ORIENTATION", [](const RA3ScriptAction *a) {
+			createOnTeam(actStr(a, 0), actStr(a, 1), actStr(a, 2), actStr(a, 3), actReal(a, 4, 0.0f)); } },
+		{ "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT", [](const RA3ScriptAction *a) {
+			createOnTeam(AsciiString::TheEmptyString, actStr(a, 0), actStr(a, 1), actStr(a, 2), 0.0f); } },
+		{ "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT_WITH_ORIENTATION", [](const RA3ScriptAction *a) {
+			createOnTeam(AsciiString::TheEmptyString, actStr(a, 0), actStr(a, 1), actStr(a, 2), actReal(a, 3, 0.0f)); } },
+		{ "TEAM_SET_OVERRIDE_RELATION_TO_PLAYER", opTeamRelationToPlayer },
+		{ "TEAM_SET_OVERRIDE_RELATION_TO_TEAM", opTeamRelationToTeam },
+		{ "TEAM_TRANSFER_TO_PLAYER", opTeamTransferToPlayer },
+		{ "PLAYER_TRANSFER_OWNERSHIP_PLAYER", opPlayerTransfer },
+		{ "NAMED_HUNT", opNamedHunt },
+		{ "UNIT_KILL_ALL_IN_AREA", opKillAllInArea },
+		{ "TEAM_TELEPORT_TO_WAYPOINT", opTeamTeleport },
+		{ "TEAM_MOVE_TO_NEAREST_OBJECT_OF_TYPE", opTeamMoveToNearest },
+		{ "TEAM_GARRISON_NEAREST_BUILDING", opTeamGarrisonNearest },
+		{ "TEAM_SET_PLAYERS_NEAREST_UNIT_OF_TYPE_TO_REFERENCE", opTeamNearestToReference },
+		{ "SET_PLAYER_OWNERSHIP_OF_TYPE_COUNTER_INCLUDE_DEAD", opOwnershipWithDeadToCounter },
+		{ "UNIT_ALLOW_AI_AUTOACQUIRE", opUnitAllowAutoAcquire },
+		{ "TEAM_ALLOW_AI_AUTOACQUIRE", opTeamAllowAutoAcquire },
+		{ "PLAYER_ALLOW_AI_AUTOACQUIRE", opPlayerAllowAutoAcquire },
 	};
 	return s_actions;
 }
