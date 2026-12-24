@@ -2388,6 +2388,76 @@ void RA3Locomotor::cc3KeepHeight( Object *obj, PhysicsBehavior *physics, const C
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3Locomotor::ra3FlyZOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FLY_Z_PHYS_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6FAF10, E1) TakeOffAndLandingSpeed a frame, with EasingTakeOffAndLanding at most EasingPercentage of the way left; within
+/// TakeOffAndLandingSlowDownDelta, or with no speed, what is left over the frames of TakeOffAndLandingSlowDownTime
+Real RA3Locomotor::ra3HeightStep( Real left ) const
+{
+	const Real way = fabs( left );
+	Real speed = m_template->m_ra3RawTakeOffSpeed;
+	if (m_template->m_ra3RawTakeOffEasing >= 0.0f)
+	{
+		const Real most = min( m_template->m_ra3RawTakeOffEasing, 1.0f ) * way;
+		if (speed > most)
+			speed = most;
+	}
+	if (speed == 0.0f || way <= m_template->m_ra3RawSlowDownDelta)
+	{
+		const Real frames = ceilf( m_template->m_ra3RawSlowDownTime * (Real)LOGICFRAMES_PER_SECOND );
+		return left / (frames <= 0.0001f ? 1.0f : frames);
+	}
+	return left < 0.0f ? -speed : speed;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (E1) 744BA0: SURFACE_RELATIVE_HEIGHT and ABSOLUTE_HEIGHT; 6FB020: SMOOTH_RELATIVE_TO_HIGHEST_LAYER. The height wanted is the
+	surface's and the preferred one (744170 while it attacks or dismounts, 7449C0 by what lies ahead once it is an airborne
+	target); PreferredHeightDamping only with 7449C0's, and with 6FB020 always. A precise z (the locomotor's +64 bit 3) is the
+	goal's. Never below AbsoluteMinHeightWorldSpace. */
+void RA3Locomotor::ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos )
+{
+	const Bool precise = getFlag( PRECISE_Z_POS );
+	const Bool smooth = m_template->m_behaviorZ == Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER;
+	if (RA3PhysicsBehavior *ra3Phys = dynamic_cast<RA3PhysicsBehavior *>( physics ))
+		ra3Phys->ra3HoldHeight();
+	if (m_preferredHeight == 0.0f && !m_template->m_ra3ZeroHeightToo && !precise)
+		return;
+	Coord3D pos = *obj->getPosition();
+	Real wanted = goalPos.z;
+	Real damping = smooth ? m_template->m_ra3RawPreferredHeightDamping : 1.0f;
+	if (smooth)
+	{
+		PathfindLayerEnum layer = obj->getLayer();
+		if (layer == LAYER_GROUND)
+			layer = TheTerrainLogic->getHighestLayerForDestination( &pos );
+		if (!precise)
+			wanted = m_preferredHeight + TheTerrainLogic->getLayerHeight( pos.x, pos.y, layer, nullptr, FALSE );
+	}
+	else if (!precise)
+	{
+		const Real surface = m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT ? getSurfaceHtAtPt( pos.x, pos.y ) : 0.0f;
+		wanted = surface + (ra3LocoXsdOn( obj ) ? ra3EffectivePreferredHeight( obj, pos, surface ) : m_preferredHeight);
+		const AIUpdateInterface *ai = obj->getAI();
+		if (obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) && m_template->m_ra3LookAheadMult != 0.0f && (ai == nullptr || !ai->isAttacking()))
+			damping = m_template->m_ra3RawPreferredHeightDamping;
+	}
+	const Real step = ra3HeightStep( (wanted - pos.z) * damping );
+	if (step != 0.0f)
+	{
+		pos.z += step;
+		if (!smooth && pos.z < m_template->m_ra3AbsoluteMinHeightWorldSpace)
+			pos.z = m_template->m_ra3AbsoluteMinHeightWorldSpace;
+		obj->setPosition( &pos );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos )
 {
 	Bool requiresConstantCalling = TRUE;
@@ -2402,6 +2472,13 @@ Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const
 
 	if (m_template->m_ra3WaterTransitionFX)
 		ra3WaterCrossing( obj );
+
+	if (ra3FlyZOn() && !obj->isDisabledByType( DISABLED_HELD ) && (m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT ||
+		m_template->m_behaviorZ == Z_ABSOLUTE_HEIGHT || m_template->m_behaviorZ == Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER))
+	{
+		ra3FlyStep( obj, physics, goalPos );
+		return TRUE;
+	}
 
 	if ((m_template->m_takeOffAndLandingSpeed > 0.0f ||
 		 ((RA3Mover::droneHoverMoverOn( obj, this ) || (ra3KirovKinematicZOn() && RA3Mover::hoverFlyOn( obj, this ))) &&

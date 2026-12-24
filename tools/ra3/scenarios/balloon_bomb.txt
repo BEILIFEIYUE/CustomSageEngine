@@ -73,9 +73,10 @@ every 15: report ba bb bc1 bc2 hp hq
 102: s fire RA3_JapanBalloonBombDropWeapon hq
 102: find bc2 JapanBalloonBomb near hq 0 0
 102: report bc2
-274: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 alive
+# (2026-12-24: the Twinblade under it still nears its height by the original's step, the bomb starts so much lower: 3 frames sooner)
+270: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 alive
 277: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 dead
-274: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 height > 100
+270: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 height > 100
 400: ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect hq healthpct < 100
 400: ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect hq healthpct = 100
 460: expect objects JapanBalloonBomb = 0

@@ -253,6 +253,11 @@ protected:
 
 private:
 	Bool handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
+	/// what flies goes to its height by the original's step (78D510's 2 to 4 and 8). GGC_RA3_FLY_Z_PHYS_OLD=1: Zero Hour's lift
+	/// against its gravity, as before (for comparing only: it goes with them)
+	static Bool ra3FlyZOn();
+	Real ra3HeightStep( Real left ) const;	///< (6FAF10) this frame's part of the way
+	void ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
 	Bool handleRA3TakeOffAndLanding( Object *obj, PhysicsBehavior *physics );
 	Bool cc3KeepsHeight( const Object *obj ) const;
 	void cc3KeepHeight( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );

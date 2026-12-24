@@ -1151,6 +1151,16 @@ void RA3PhysicsBehavior::resetDynamicPhysics()
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3PhysicsBehavior::ra3HoldHeight()
+{
+	m_ra3HeightHeld = TRUE;
+	m_vel.z = 0.0f;
+	m_velMag = RA3_INVALID_VEL_MAG;
+	const Coord3D none = { 0.0f, 0.0f, 0.0f };
+	applyMotiveForce(&none);	// (awake this frame; the locomotor moves it)
+}
+
+//-------------------------------------------------------------------------------------------------
 Real RA3PhysicsBehavior::getGravity() const
 {
 	return TheGlobalData->m_gravity * getRA3PhysicsBehaviorModuleData()->m_gravityMultiplier;
@@ -1273,7 +1283,15 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 			}
 		}
 
+		const Bool heightHeld = m_ra3HeightHeld;
+		m_ra3HeightHeld = FALSE;
 		const Real oldPosZ = integrateMotion(mtx);
+		if (heightHeld)
+		{
+			mtx.Set_Z_Translation(oldPosZ);
+			m_vel.z = 0.0f;
+			m_velMag = RA3_INVALID_VEL_MAG;
+		}
 		if (ra3KeepXY)
 		{
 			mtx.Set_X_Translation(ra3KeepX);

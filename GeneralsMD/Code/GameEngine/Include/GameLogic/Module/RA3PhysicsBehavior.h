@@ -107,6 +107,8 @@ public:
 	void ra3SetReleaseHeldOnLand();
 
 	// Red Alert 3 mover pose wakeup & vehicle-style crush timer
+	/// the locomotor put the object at its height this frame (78D510): nothing pulls it down in this frame's update
+	void ra3HoldHeight();
 	void ra3WakeForMoverPose() { setWakeFrame(getObject(), (UpdateSleepTime)0); }
 	Bool ra3StartVehicleCrush(Object *crusher);
 
@@ -136,4 +138,5 @@ private:
 	RA3Flight *m_flight;
 	UnsignedInt m_crushKillFrame;
 	ObjectID m_crushKiller;
+	Bool m_ra3HeightHeld = FALSE;	///< ra3HoldHeight's, until the update
 };

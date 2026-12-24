@@ -36,6 +36,15 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：红警 3 物理按原版重写 2b 第 1 步：飞行高度不再靠升力和重力（分支 work-c）
+
+- **原版**（E1）：0x78D510 按高度方式分派，每帧直接算出新的 z。SURFACE_RELATIVE_HEIGHT、ABSOLUTE_HEIGHT 走 0x744BA0，SMOOTH_RELATIVE_TO_HIGHEST_LAYER 走 0x6FB020；一帧走多少由 0x6FAF10 定：TakeOffAndLandingSpeed，有 EasingTakeOffAndLanding 时不超过剩余的 EasingPercentage；剩余不大于 SlowDownDelta（或没有速度）时，剩余除以 SlowDownTime 的帧数。成了空中目标、不在攻击时，剩余先乘 PreferredHeightDamping（0x7449C0 那支）。字段偏移 +308、+312、+316、+320、+336、+371、+392 和 XSD 的次序对得上。
+- **修改**：`RA3Locomotor::ra3FlyStep`、`ra3HeightStep`，`RA3PhysicsBehavior::ra3HoldHeight`（这一帧物理不再往下拉）。CC3 和凯恩之怒仍用自己的 `cc3KeepHeight`（0x6390DA）。`GGC_RA3_FLY_Z_PHYS_OLD=1`：和以前一样（临时，2c 一起删）。
+- **影响**：只有带飞机的 18 个场景变了；没有飞机的 15 个 0 差；开关设 1 和改动前 33 个全同。看得见的变化：从地面起飞的飞机最后一段越来越慢，约 2 秒走完剩余的 63%。
+- **期望**：`air.txt` 第 90 帧的高度下限（165、165、120 改成 130、130、100）；`balloon_bomb.txt` 的 274 帧改成 270（炸弹从还在爬升的直升机上方扔下，早 3 帧撞上）。
+- **还没做**：0x7449C0 前瞻原版取一条线上的最高点（0x716050），我们只取两个点；死亡飞行物每帧下沉 0.2844 那一支。
+- **验证**：将军 5 个回放 0 差。
+
 ## 2026-12-24：所有 SAGE 游戏只剩一套规则，导入器里的绝命时刻分支删掉（分支 work-c）
 
 用户定：把红警 3 这边和绝命时刻（ZH）的关联逐个切断。凯恩之怒归到 SAGE 2.0 以后，`sage2Game()` 对每个游戏都为真，为假才走的代码再也走不到。
