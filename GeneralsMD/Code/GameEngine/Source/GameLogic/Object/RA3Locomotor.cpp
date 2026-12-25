@@ -27,12 +27,14 @@
 
 #include "Common/SageAssetManager.h"
 #include "Common/SageBinaryBinder.h"
+#include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/TerrainTypes.h"
 #include "Common/ThingTemplate.h"
 #include "Common/UnitTrace.h"
 #include "Common/Xfer.h"
+#include "GameClient/Drawable.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/AI.h"
@@ -46,6 +48,7 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -354,7 +357,7 @@ void RA3Locomotor::crc( Xfer * /*xfer*/ )
 //-------------------------------------------------------------------------------------------------
 void RA3Locomotor::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 1;
+	const XferVersion currentVersion = 2;	// 2: the height it goes over from
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -373,6 +376,12 @@ void RA3Locomotor::xfer( Xfer *xfer )
 	xfer->xferReal( &m_angleOffset );
 	xfer->xferReal( &m_offsetIncrement );
 	xfer->xferUnsignedInt( &m_ra3ResubmergeUntil );
+	if (version >= 2)
+	{
+		xfer->xferReal( &m_ra3BlendFrom );
+		xfer->xferReal( &m_ra3BlendNow );
+		xfer->xferReal( &m_ra3BlendFrames );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -628,6 +637,23 @@ Real RA3Locomotor::getMaxLift( BodyDamageType condition ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 6FDE10 (E1): the object has one of the statuses of the mask CE5A0C, which BB5DC0 fills with 173 PARKED_AT_AIRFIELD and 207
+	LANDING_IN_PROGRESS (E2), or the model condition 165, on while it takes off (8006A0). Asked by 7DB200 (it turns where it is),
+	744BA0 (no look ahead for its height) and 7D02A0. It has nothing to do with an attack, as we had read it: `before` is that answer,
+	kept for Command & Conquer 3's games (theirs not read) and with GGC_RA3_PARKED_TURN_OLD=1 */
+static Bool parkedOrLanding( const Object *obj, Bool before )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PARKED_TURN_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return before;
+	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
+	static const Int landing = RA3WeaponStatuses::statusIndex( "LANDING_IN_PROGRESS" );
+	const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( obj );
+	return (parked >= 0 && RA3WeaponStatuses::isOn( obj, parked )) || (landing >= 0 && RA3WeaponStatuses::isOn( obj, landing )) ||
+		(jet != nullptr && jet->friend_isTakeoffOrLandingInProgress());
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3Locomotor::locoUpdate_moveTowardsAngle( Object *obj, Real goalAngle )
 {
 	setFlag( MAINTAIN_POS_IS_VALID, FALSE );
@@ -655,12 +681,14 @@ void RA3Locomotor::locoUpdate_moveTowardsAngle( Object *obj, Real goalAngle )
 
 	Real minSpeed = getMinSpeed();
 	{
-		// (7DB200) the data's MinSpeed over the frames a second (75CC10); while it attacks it turns where it is. So does one lining up
-		// with its pad: that state (RA3JetParkOrientState) is Zero Hour's and holds it there; the original has none like it
+		// (7DB200) the data's MinSpeed over the frames a second (75CC10); parked, landing (1013 and 1010 too) or taking off it turns where
+		// it is (6FDE10)
 		const AIUpdateInterface *turnAi = obj->getAI();
 		const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( obj );
 		minSpeed = m_template->m_ra3MinSpeed / (Real)LOGICFRAMES_PER_SECOND;
-		if ((turnAi != nullptr && turnAi->isAttacking()) || (jet != nullptr && jet->friend_isTakeoffOrLandingInProgress()))
+		// (CC3 1.9, 669D31 -> 672C28: turned where it is) a glider that comes down too
+		if (parkedOrLanding( obj, (turnAi != nullptr && turnAi->isAttacking()) || (jet != nullptr && jet->friend_isTakeoffOrLandingInProgress()) ) ||
+			RA3SpecialAbilityUpdate::cc3ComingDown( obj ))
 			minSpeed = 0.0f;
 	}
 	if (minSpeed > 0.0f)
@@ -800,7 +828,8 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 		}
 		if (obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ))
 			heightAboveSurface -= obj->getCarrierDeckHeight();
-		if (heightAboveSurface > -(3 * 3) * TheGlobalData->m_gravity)
+		// (7D7BA0 has no such test: a unit in the air is a stunned one or its locomotor's)
+		if (heightAboveSurface > -(3 * 3) * TheGlobalData->m_gravity && !RA3PhysicsBehavior::ra3NewUpdate())
 			treatAsAirborne = TRUE;
 	}
 
@@ -859,6 +888,7 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 		{
 			if (RA3PhysicsBehavior *ra3Phys = dynamic_cast<RA3PhysicsBehavior *>( physics ))
 				ra3Phys->ra3WakeForMoverPose();
+			ra3PlacePose( obj, mover );
 			physics->setTurning( loco.turnDir > 0 ? TURN_POSITIVE : (loco.turnDir < 0 ? TURN_NEGATIVE : TURN_NONE) );
 		}
 		else
@@ -1256,7 +1286,11 @@ void RA3Locomotor::cc3KeepHeight( Object *obj, PhysicsBehavior *physics, const C
 	Coord3D pos = *obj->getPosition();
 	const Real surface = m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT ? getSurfaceHtAtPt( pos.x, pos.y ) : 0.0f;
 	Real wanted = goalPos.z;
-	if (!getFlag( PRECISE_Z_POS ))
+	// (6395B5: 6267AE; Red Alert 3's 744170 the same, E1) coming down to land: none. Not done: only within 3 x PreferredHeight (390) of the
+	// goal it holds, or with none held (LandingRange is 320 in all the data)
+	if (!getFlag( PRECISE_Z_POS ) && RA3SpecialAbilityUpdate::cc3ComingDown( obj ))
+		wanted = surface;
+	else if (!getFlag( PRECISE_Z_POS ))
 		wanted = surface + (ra3LocoXsdOn( obj ) ? ra3EffectivePreferredHeight( obj, pos, surface ) : m_preferredHeight);
 	const Real left = (wanted - pos.z) * getPreferredHeightDamping();
 	// (5CAAEA) TakeOffAndLandingSpeed a frame; within TakeOffAndLandingSlowDownDelta, or with no such speed, what is left over
@@ -1334,7 +1368,8 @@ void RA3Locomotor::ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coor
 		const Real surface = m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT ? getSurfaceHtAtPt( pos.x, pos.y ) : 0.0f;
 		wanted = surface + (ra3LocoXsdOn( obj ) ? ra3EffectivePreferredHeight( obj, pos, surface ) : m_preferredHeight);
 		const AIUpdateInterface *ai = obj->getAI();
-		if (obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) && m_template->m_ra3LookAheadMult != 0.0f && (ai == nullptr || !ai->isAttacking()))
+		if (obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) && m_template->m_ra3LookAheadMult != 0.0f &&
+			!parkedOrLanding( obj, ai != nullptr && ai->isAttacking() ))
 			damping = m_template->m_ra3RawPreferredHeightDamping;
 	}
 	const Real step = ra3HeightStep( (wanted - pos.z) * damping );
@@ -1348,9 +1383,69 @@ void RA3Locomotor::ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coor
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7D7BA0 -> 7C1300) the pose of this frame's step, at once; its height is handleBehaviorZ's (78D510). The old update: its physics did it
+void RA3Locomotor::ra3PlacePose( Object *obj, const RA3Mover *mover ) const
+{
+	Coord3D pose;
+	Real ax = 1.0f, ay = 0.0f;
+	if (!RA3PhysicsBehavior::ra3NewUpdate() || !mover->takePose( TheGameLogic->getFrame(), &pose, &ax, &ay ))
+		return;
+	Matrix3D mtx;
+	mtx.Set( ax, -ay, 0.0f, pose.x,
+	         ay,  ax, 0.0f, pose.y,
+	         0.0f, 0.0f, 1.0f, obj->getPosition()->z );
+	obj->setTransformMatrix( &mtx );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Locomotor::ra3BlendHeightFrom( const RA3Locomotor *was )
+{
+	if (!RA3PhysicsBehavior::ra3NewUpdate() || was == nullptr)
+		return;
+	m_ra3BlendFrom = was->m_ra3BlendNow + (was->m_template->m_ra3NoMotiveZ ? 0.0f : was->m_preferredHeight);
+	m_ra3BlendFrames = (Real)LOGICFRAMES_PER_SECOND * 0.5f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (715ED0) NO_MOTIVE_FORCE: at its layer's height, whatever the slope; more than 40 above a bridge's, once the game runs, it stays where
+	it is. Come from another locomotor, that one's height goes in half a second (73ABC0). Not a held one, nor one that throws itself. The
+	floor: RA3PhysicsBehavior::floorHeight, the layer's height with ours (an airfield's pad, a carrier's deck, the sea under an aircraft).
+	Not done: PreferredHeight (+68), which no NO_MOTIVE_FORCE locomotor of the four games sets */
+void RA3Locomotor::ra3GroundStep( Object *obj )
+{
+	if (obj->isDisabledByType( DISABLED_HELD ))
+		return;
+	if (obj->getDrawable() != nullptr && obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_THROWN_PROJECTILE ))
+		return;
+	const Coord3D pos = *obj->getPosition();
+	Real z = RA3PhysicsBehavior::floorHeight( obj, pos.x, pos.y, pos.z );
+	if ((Int)obj->getLayer() >= 2 && TheGameLogic->getFrame() > (UnsignedInt)LOGICFRAMES_PER_SECOND && pos.z - z > 40.0f)
+		z = pos.z;
+	if (m_ra3BlendFrames != 0.0f)
+	{
+		m_ra3BlendNow = m_ra3BlendFrom / ((Real)LOGICFRAMES_PER_SECOND * 0.5f) * m_ra3BlendFrames;
+		m_ra3BlendFrames -= 1.0f;
+		if (m_ra3BlendFrames <= 0.0f)
+			m_ra3BlendNow = m_ra3BlendFrom = m_ra3BlendFrames = 0.0f;
+	}
+	if (m_template->m_ra3NoMotiveZ)
+		z += m_ra3BlendNow;
+	if (z != pos.z)
+		obj->setPositionZ( z );
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos )
 {
 	Bool requiresConstantCalling = TRUE;
+
+	if (m_template->m_behaviorZ == Z_NO_Z_MOTIVE_FORCE && RA3PhysicsBehavior::ra3NewUpdate())
+	{
+		if (m_template->m_ra3WaterTransitionFX)
+			ra3WaterCrossing( obj );
+		ra3GroundStep( obj );
+		return m_ra3BlendFrames != 0.0f;
+	}
 
 	if (cc3KeepsHeight( obj ))
 	{
@@ -1753,7 +1848,7 @@ Real RA3Locomotor::ra3EffectivePreferredHeight( const Object *obj, const Coord3D
 	}
 
 	if ((m_template->m_surfaces & LOCOMOTORSURFACE_AIR) != 0 && m_template->m_ra3LookAheadMult > 0.0f &&
-		!obj->isEffectivelyDead() && (ai == nullptr || !ai->isAttacking()))
+		!obj->isEffectivelyDead() && !parkedOrLanding( obj, ai != nullptr && ai->isAttacking() ))
 	{
 		const PhysicsBehavior *physics = obj->getPhysics();
 		Real curSpeed = physics != nullptr ? fabs( physics->getForwardSpeed2D() ) : 0.0f;
@@ -1816,7 +1911,8 @@ void RA3Locomotor::maintainCurrentPositionWings( Object *obj, PhysicsBehavior *p
 		physics->applyMotiveForce( &nullAccel );
 		return;
 	}
-	if (obj->isAboveTerrain())	// (7D02D0: above 0.0001, else it stands)
+	// (7D02D0: above 0.0001, else it stands; CC3 1.9's 66465C: nor one that comes down to land)
+	if (obj->isAboveTerrain() && !RA3SpecialAbilityUpdate::cc3ComingDown( obj ))
 	{
 		RA3AIUpdateInterface *wai = RA3AIUpdateInterface::of( obj );
 		RA3Mover *mover = wai != nullptr ? wai->ra3MoverForHold() : nullptr;
@@ -1872,6 +1968,7 @@ void RA3Locomotor::maintainCurrentPositionWings( Object *obj, PhysicsBehavior *p
 			mover->holdStep( obj, spot, want, up, down );
 			if (RA3PhysicsBehavior *ra3Phys = dynamic_cast<RA3PhysicsBehavior *>( physics ))
 				ra3Phys->ra3WakeForMoverPose();
+			ra3PlacePose( obj, mover );
 			return;
 		}
 	}

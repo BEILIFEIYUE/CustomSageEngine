@@ -146,7 +146,7 @@ static Bool ra3ShockLog()
 }
 /// (rules 4, E145 12-04, K-3; GOA-2 / G2-2: the GameObject's +0xE0, 778D00 / 7175A0 E1) the object's ShockwaveResistance (the
 /// schema's default 0; the data: 90 for 70 objects, 120 for the 6 repair drones), from its GameObject (each template once)
-static Real ra3ShockResistanceOf(const Object *obj)
+/*static*/ Real RA3MetaImpactNugget::shockResistanceOf(const Object *obj)
 {
 	if (obj == nullptr || TheSageAssetManager == nullptr)
 		return 0.0f;
@@ -283,8 +283,11 @@ void RA3MetaImpactNugget::throwRecorded(Object *victim, const RA3FixedVictim &r)
 	const Bool wasDisabled = victim->isDisabled();
 	if (!RA3ObjectExtension::knockNoDisableOn() && victim->getDisabledUntil(DISABLED_PARALYZED) < until)
 		victim->setDisabledUntil(DISABLED_PARALYZED, until);
-	RA3ObjectExtension::setStandUpFrame(victim, until > m_standTime ? until - m_standTime : until);
-	RA3ObjectExtension::setKnockdownUntil(victim, until);
+	if (!RA3PhysicsBehavior::ra3NewUpdate())	// (else its physics counts, by its own data: setStunned)
+	{
+		RA3ObjectExtension::setStandUpFrame(victim, until > m_standTime ? until - m_standTime : until);
+		RA3ObjectExtension::setKnockdownUntil(victim, until);
+	}
 	if (ra3DelayRecordLog())
 		fprintf(stderr, "[delayrec] f%u throw %s %u: velocity %.3f %.3f %.3f (fixed at the hit), in the air %u, up at %u\n",
 			TheGameLogic->getFrame(), victim->getTemplate()->getName().str(), (unsigned)victim->getID(), v.x, v.y, v.z,
@@ -410,14 +413,14 @@ void RA3MetaImpactNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		// (its own or its container's: the repair drones' 120) not thrown; RESIST_KNOCKBACK r 1 or more: not either.
 		// (Playtest-19 #38, GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD: IDA 0x0079C240 line 37, E1 + E2) MetaImpactWeaponNugget::testTarget
 		// also rejects any victim whose ShockwaveResistance (+224) > ShockWaveAmount (+40) (e.g. BaseVehicle 90 > Bomb 50..89).
-		if (ra3ResistOn && (ra3ShockResistanceOf(victim) >= 100.0f || ra3Resist >= 1.0f ||
-			(victim->getContainedBy() != nullptr && ra3ShockResistanceOf(victim->getContainedBy()) >= 100.0f)))
+		if (ra3ResistOn && (shockResistanceOf(victim) >= 100.0f || ra3Resist >= 1.0f ||
+			(victim->getContainedBy() != nullptr && shockResistanceOf(victim->getContainedBy()) >= 100.0f)))
 			return;
 		const char *shockThreshOld = GGC_LOGIC_ENV("GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD");
 		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(shockThreshOld != nullptr && shockThreshOld[0] == '1') &&
-		    (ra3ShockResistanceOf(victim) > m_amount ||
-		     (victim->getContainedBy() != nullptr && ra3ShockResistanceOf(victim->getContainedBy()) > m_amount)))
+		    (shockResistanceOf(victim) > m_amount ||
+		     (victim->getContainedBy() != nullptr && shockResistanceOf(victim->getContainedBy()) > m_amount)))
 			return;
 		// OpenCNC (rules 4, E145 12-04, the weapon package one: K-2; R46B-5: 7ADC50 / 742E30 E1) the taper's distance and the
 		// push's way from its source (the firing Weapon's owner: a weapon of the shooter's own its shooter as it is now, a
@@ -530,8 +533,11 @@ void RA3MetaImpactNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		if (!RA3ObjectExtension::knockNoDisableOn() && victim->getDisabledUntil(DISABLED_PARALYZED) < until)
 			victim->setDisabledUntil(DISABLED_PARALYZED, until);
 		// (R5.7) it lies there until it gets up for StandTime (STUNNED, then STUNNED_STANDING_UP)
-		RA3ObjectExtension::setStandUpFrame(victim, until > m_standTime ? until - m_standTime : until);
-		RA3ObjectExtension::setKnockdownUntil(victim, until);
+		if (!RA3PhysicsBehavior::ra3NewUpdate())	// (else its physics counts, by its own data: setStunned)
+		{
+			RA3ObjectExtension::setStandUpFrame(victim, until > m_standTime ? until - m_standTime : until);
+			RA3ObjectExtension::setKnockdownUntil(victim, until);
+		}
 		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(victim))
 			ai->ra3KnockWake();	// (E274 12-18, KNOCK_AI_WAKE: R52A-14 = R52-06, 778D00 -> 6EF560, E2)
 		if (getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1')	// (E226 12-11: prints only)

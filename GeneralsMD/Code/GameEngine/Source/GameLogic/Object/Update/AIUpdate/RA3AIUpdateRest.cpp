@@ -22,15 +22,28 @@
 #include "PreRTS.h"
 
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/SageGame.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3StateMachine.h"
 #include "GameLogic/Weapon.h"
 
+/// as Red Alert 3 1.12 does it, unless this switch says as before; Command & Conquer 3 and Kane's Wrath: not read yet, as before
+static Bool asRedAlert3( const char *old )
+{
+	return !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
 //-------------------------------------------------------------------------------------------------
+/// (76C560) the dead are idle, and so is one without a state. GGC_RA3_IDLE_DEAD_OLD=1: the dead by their state, as before
 Bool RA3AIUpdateInterface::isIdle() const
 {
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_IDLE_DEAD_OLD") ) && getObject()->isEffectivelyDead())
+		return TRUE;
 	const AIStateMachine *machine = getStateMachine();
 	return machine->aiStateTypeOf( machine->getCurrentStateID() ) == AI_IDLE || machine->isInIdleState();
 }
@@ -41,8 +54,13 @@ Bool RA3AIUpdateInterface::isAttacking() const
 	return getStateMachine()->isInAttackState();
 }
 
+/// (6D9540, 7F0300, 601780) its state or its temporary state is busy. GGC_RA3_BUSY_TEMP_OLD=1: its state alone, as before
 Bool RA3AIUpdateInterface::isBusy() const
 {
+	const AIStateMachine *machine = getStateMachine();
+	const StateID temporary = machine->getTemporaryState();
+	if (temporary != INVALID_STATE_ID && machine->aiStateTypeOf( temporary ) == AI_BUSY && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_BUSY_TEMP_OLD") ))
+		return TRUE;
 	return getStateMachine()->isInBusyState();
 }
 
@@ -56,9 +74,23 @@ Bool RA3AIUpdateInterface::isClearingMines() const
 	return weapon != nullptr && (weapon->getAntiMask() & WEAPON_ANTI_MINE) != 0;
 }
 
-/// what it is on its way into
+/// (6F0380) what it is on its way into: its goal, in the states 15, 24, 25, 43, 47, 50 and 54 (the temporary one first) or with the
+/// status ENTERING_GOAL (97). GGC_RA3_ENTER_TARGET_OLD=1: 15 and 24 alone, as before
 Object *RA3AIUpdateInterface::getEnterTarget()
 {
+	if (RA3StateMachine::usedFor( getObject() ) && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ENTER_TARGET_OLD") ))
+	{
+		AIStateMachine *machine = getStateMachine();
+		if (machine == nullptr)
+			return nullptr;
+		StateID state = machine->getTemporaryState();
+		if (state == INVALID_STATE_ID)
+			state = machine->getCurrentStateID();
+		// (2000 + AI_GET_REPAIRED: the engine's own state, not one of the original's)
+		const Bool enters = getAIStateType() == AI_GET_REPAIRED || state == RA3States::ENTER || state == RA3States::GUARD_TUNNEL_NETWORK || state == 25 || state == 43 ||
+			state == 47 || state == 50 || state == RA3States::MOVE_TO_GOAL_AND_ENTER;
+		return enters || RA3WeaponStatuses::isOn( getObject(), "ENTERING_GOAL" ) ? machine->getGoalObject() : nullptr;
+	}
 	const AIStateType state = getAIStateType();
 	if (state != AI_ENTER && state != AI_GUARD_TUNNEL_NETWORK && state != AI_GET_REPAIRED)
 		return nullptr;
@@ -93,8 +125,11 @@ void RA3AIUpdateInterface::setCurrentVictim( const Object *victim )
 	m_currentVictimID = victim != nullptr ? victim->getID() : INVALID_ID;
 }
 
+/// (6FC780) the dead have none. GGC_RA3_DEAD_VICTIM_OLD=1: they keep it, as before
 Object *RA3AIUpdateInterface::getCurrentVictim() const
 {
+	if (getObject()->isEffectivelyDead() && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_DEAD_VICTIM_OLD") ))
+		return nullptr;
 	return m_currentVictimID != INVALID_ID ? TheGameLogic->findObjectByID( m_currentVictimID ) : nullptr;
 }
 
@@ -116,8 +151,13 @@ void RA3AIUpdateInterface::setAttitude( AttitudeType attitude )
 	m_attitude = attitude;
 }
 
+/// asleep or not is all there is of an attitude (AI+258: 722700 writes -2, 722730 and 7AF220 write 0; 837E90, 755AF0 and 7D9F10
+/// ask only for -2). The team's and the map's aggressiveness does not reach the unit, nor does its stance (7640F0). HOLD_FIRE
+/// answers PASSIVE: it takes no target by itself (836840, 7FE520). GGC_RA3_ATTITUDE_OLD=1: Zero Hour's five moods, as before
 AttitudeType RA3AIUpdateInterface::getAttitude() const
 {
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ATTITUDE_OLD") ))
+		return m_ra3Asleep ? ATTITUDE_SLEEP : isHoldFireStance() ? ATTITUDE_PASSIVE : ATTITUDE_NORMAL;
 	return m_attitude;
 }
 

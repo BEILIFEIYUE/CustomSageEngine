@@ -203,6 +203,8 @@ public:
 	Real getRA3BounceKickTerrainMult( const Coord3D *pos ) const;
 
 	void ra3NewPath( Object *obj, Path *path );
+	/// (73ABC0) it takes over from that one: its height goes over from the other's in half a second (ra3GroundStep)
+	void ra3BlendHeightFrom( const RA3Locomotor *was );
 	Real ra3WingsTurnRadius( const Object *obj, Real speed ) const;
 	void locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desiredSpeed, Real extraDistance, Bool blocked,
 		const Coord3D *point = nullptr );	///< point: a place given instead of a path (7DCFD0's cases 2 and 4)
@@ -232,6 +234,8 @@ protected:
 
 private:
 	Bool handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
+	void ra3PlacePose( Object *obj, const RA3Mover *mover ) const;
+	void ra3GroundStep( Object *obj );
 	Real ra3HeightStep( Real left ) const;	///< (6FAF10) this frame's part of the way
 	void ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
 	Bool handleRA3TakeOffAndLanding( Object *obj, PhysicsBehavior *physics );
@@ -318,4 +322,7 @@ private:
 	Coord3D m_ra3HoldCentre;
 	Real m_ra3SpeedHeightOffset = 0.0f;
 	Int m_ra3AttackHeightState = 0;
+	Real m_ra3BlendFrom = 0.0f;		///< (+80) the height it goes over from
+	Real m_ra3BlendNow = 0.0f;		///< (+84) what is left of it in this frame
+	Real m_ra3BlendFrames = 0.0f;	///< (+88)
 };

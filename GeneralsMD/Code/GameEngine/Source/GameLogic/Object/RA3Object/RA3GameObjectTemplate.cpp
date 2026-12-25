@@ -50,7 +50,7 @@ static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_TH
 	"LIMITED_PRODUCTION_AIRCRAFT",	// (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
 	"PATH_THROUGH_ENEMY_VEHICLES",
 	"HARVESTABLE", "TIBERIUM_FIELD",	// Command & Conquer 3's 686B90: no obstacles where a harvester looks for a place
-	"AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED",	// (E266 12-16, GARRISON_PARKED; R52TA-9) 71F570's: no one in while not parked
+	"AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED", "CAN_SHOOT_OVER_WALLS", "LINE_OF_SIGHT_IGNORES_BUILDINGS", "WALL_SEGMENT",	// (E266 12-16, GARRISON_PARKED; R52TA-9) 71F570's: no one in while not parked
 	nullptr };
 
 /// an INI line's value to a member of the object's RA3GameObjectTemplate (the table's instance is the ThingTemplate)
@@ -69,6 +69,7 @@ const FieldParse RA3GameObjectTemplate::s_fieldParseTable[] =
 	RA3_ROW("RA3PathPriority", m_pathPriority, INI::parseInt),
 	RA3_ROW("RA3MaxSimultaneousOfType", m_maxSimultaneousOfType, INI::parseUnsignedInt),
 	RA3_ROW("RA3RefundValue", m_resourceInfo.m_refundValue, INI::parseUnsignedInt),
+	RA3_ROW("RA3ShroudClearingHeight", m_visionInfo.m_shroudClearingHeight, INI::parseReal),
 	RA3_ROW("RA3VisionScanMultiplier", m_visionInfo.m_scanMultiplier, INI::parseReal),
 	RA3_ROW("RA3UnitCategory", m_unitCategory, INI::parseInt),
 	RA3_ROW("RA3WeaponCategory", m_weaponCategory, INI::parseInt),

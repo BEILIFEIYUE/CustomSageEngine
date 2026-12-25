@@ -993,7 +993,6 @@
 { "RA3JetTaxiState", 64, 32 },
 { "RA3JetTakeoffOrLandingState", 64, 32 },
 { "RA3HeliTakeoffOrLandingState", 64, 32 },
-{ "RA3JetParkOrientState", 64, 32 },
 { "RA3JetPauseBeforeTakeoffState", 64, 32 },
 { "RA3JetReloadAmmoState", 64, 32 },
 { "RA3JetReturnForLandingState", 64, 32 },
@@ -1103,3 +1102,4 @@
 { "RA3InactiveBody", 256, 32 },
 { "RA3SupplyCenterCreate", 16, 16 },
 { "CC3SupplyCenterCreate", 32, 32 },
+{ "RA3FaceAngleState", 64, 32 },

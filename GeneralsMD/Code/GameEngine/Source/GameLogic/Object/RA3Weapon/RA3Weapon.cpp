@@ -66,7 +66,7 @@
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/Module/AssistedTargetingUpdate.h"
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3ChargeWeaponUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
@@ -80,6 +80,7 @@
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include <cmath>
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
 #include <cstdio>
@@ -1107,8 +1108,118 @@ void RA3Weapon::onWeaponBonusChange(const Object *source)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 727E90: asked for by 786C80, for what flies only. TRUE: it is there already
+static Bool ra3ApproachPoint(const RA3Weapon *weapon, const Object *source, const Object *target, const Coord3D *pos, Real angleOffset, Coord3D &out)
+{
+	const Coord3D me = *source->getPosition();
+	const Coord3D it = target ? *target->getPosition() : *pos;
+	const GeometryInfo &myGeom = source->getGeometryInfo();
+
+	// from it to me on the map, less both radii
+	Coord3D dir;
+	dir.x = me.x - it.x;
+	dir.y = me.y - it.y;
+	dir.z = 0.0f;
+	const Real radii = myGeom.getBoundingCircleRadius() + (target ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f);
+	const Real apart = sqrtf(dir.x * dir.x + dir.y * dir.y);
+	const Real less = radii < apart ? (apart - radii) / apart : 0.0f;
+	dir.x *= less;
+	dir.y *= less;
+	const Real dist = sqrtf(dir.x * dir.x + dir.y * dir.y);
+
+	auto turn = [&dir, angleOffset]()
+	{
+		if (angleOffset != 0.0f)
+		{
+			const Real angle = DETMATH_atan2(dir.y, dir.x) + angleOffset;
+			dir.x = (Real)Cos(angle);
+			dir.y = (Real)Sin(angle);
+		}
+	};
+
+	const Real minRange = weapon->ra3Template()->getMinimumAttackRange();
+	if (minRange > 20.0f && minRange > dist)
+	{
+		// too near: to halfway between its nearest and its farthest, on the far side when that is ahead
+		dir.x = me.x - it.x;
+		dir.y = me.y - it.y;
+		dir.z = me.z - it.z;
+		dir.normalize();
+		if (source->isAboveTerrain())
+		{
+			Real off = source->getOrientation() - DETMATH_atan2(-dir.y, -dir.x);
+			if (off > 2 * PI)
+				off -= 2 * PI;
+			if (off < -2 * PI)
+				off += 2 * PI;
+			if (fabs(off) < PI / 2)
+			{
+				dir.x = -dir.x;
+				dir.y = -dir.y;
+				dir.z = -dir.z;
+			}
+		}
+		turn();
+		Real range = (weapon->getRA3Reach(source, it.z - me.z) + minRange) * 0.5f;
+		for (Int i = 0; i < 10; ++i)
+		{
+			if (target)
+				range += target->getGeometryInfo().getBoundingSphereRadius();
+			range += myGeom.getBoundingSphereRadius();
+			const Real most = weapon->getRA3Reach(source, -(dir.z * range));
+			if (range <= most)
+				break;
+			range = most;
+		}
+		out.x = dir.x * range + it.x;
+		out.y = dir.y * range + it.y;
+		out.z = dir.z * range + it.z;
+		Region3D extent;
+		TheTerrainLogic->getExtent(&extent);
+		if (extent.lo.x + 20.0f > out.x)
+			out.x = extent.lo.x + 20.0f;
+		if (extent.lo.y + 20.0f > out.y)
+			out.y = extent.lo.y + 20.0f;
+		if (out.x > extent.hi.x - 20.0f)
+			out.x = extent.hi.x - 20.0f;
+		if (out.y > extent.hi.y - 20.0f)
+			out.y = extent.hi.y - 20.0f;
+		return FALSE;
+	}
+	if (dist < 0.001f)
+	{
+		out = me;
+		return TRUE;
+	}
+	if (weapon->ra3Template()->isRA3ContactWeapon())
+	{
+		out = it;
+		return FALSE;
+	}
+	dir.x *= 1.0f / dist;
+	dir.y *= 1.0f / dist;
+	turn();
+	const Real range = weapon->getRA3Reach(source, it.z - me.z) * 0.9f;
+	out.x = dir.x * range + it.x;
+	out.y = dir.y * range + it.y;
+	out.z = it.z;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Weapon::computeApproachTarget(const Object *source, const Object *target, const Coord3D *pos, Real angleOffset, Coord3D& approachTargetPos) const
 {
+	const char *approachOld = GGC_LOGIC_ENV("GGC_RA3_APPROACH_POINT_OLD");
+	if ((target || pos) && Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && ra3RangeRules() && !(approachOld != nullptr && approachOld[0] == '1'))
+	{
+		Coord3D at;
+		const Bool there = ra3ApproachPoint(this, source, target, pos, angleOffset, at);
+		if (source->getAI() && source->getAI()->isAircraftThatAdjustsDestination())
+			TheAI->pathfinder()->adjustTargetDestination(source, target, pos, this, &at);
+		approachTargetPos = at;
+		return there;
+	}
+
 	// compute unit direction vector from us to our victim
 	const Coord3D *targetPos;
 	Coord3D dir;
@@ -2696,7 +2807,8 @@ static Bool ra3LaunchTurretOn()
 	PhysicsBehavior* missilePhys = projectile->getPhysics();
 	if (launcherPhys && missilePhys)
 	{
-		launcherPhys->transferVelocityTo(missilePhys);
+		if (!RA3PhysicsBehavior::ra3NewUpdate())	// (7AF7F0: placed and turned, the launcher's speed not given to it)
+			launcherPhys->transferVelocityTo(missilePhys);
 		missilePhys->setIgnoreCollisionsWith(launcher);
 	}
 }
@@ -2758,9 +2870,107 @@ Bool RA3Weapon::isTooClose( const Object *source, const Coord3D *pos ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3Weapon::ra3GoalRangeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_GOAL_RANGE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && ra3RangeRules() && !(old != nullptr && old[0] == '1');
+}
+
+/// (9860B0, E1) a geometry of one shape, a BOX
+static Bool ra3SingleBox(const GeometryInfo &g)
+{
+	return g.getShapeCount() == 1 && g.getGeomType() == GEOMETRY_BOX;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (725950's 68A3E0 / 7189B0, E1; which: 7259E9-725A44, E2) how far apart the two are in 2D, squared, 0 when they meet: their bounding
+	circles' edges; but from one that is not a single BOX to a target that is: its circle's edge to the box as the target faces */
+static Real ra3EdgeDistSqr(const Object *source, const Coord3D &from, const Object *target)
+{
+	const GeometryInfo &g = target->getGeometryInfo();
+	const Coord3D &to = *target->getPosition();
+	const Real own = source->getGeometryInfo().getBoundingCircleRadius();
+	Real edge;
+	if (ra3SingleBox(source->getGeometryInfo()) || !ra3SingleBox(g))
+	{
+		const Real dx = from.x - to.x, dy = from.y - to.y;
+		edge = sqrtf(dx * dx + dy * dy) - own - g.getBoundingCircleRadius();
+	}
+	else
+	{
+		// (9876D0) the box's middle: its offset turned with the target
+		Real cx = to.x, cy = to.y;
+		const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
+		if (shapes != nullptr && !shapes->empty() && ((*shapes)[0].x != 0.0f || (*shapes)[0].y != 0.0f))
+		{
+			const Real c = Cos(target->getOrientation()), s = Sin(target->getOrientation());
+			cx += c * (*shapes)[0].x - s * (*shapes)[0].y;
+			cy += s * (*shapes)[0].x + c * (*shapes)[0].y;
+		}
+		const Real dx = from.x - cx, dy = from.y - cy;
+		const Vector3 ax = target->getTransformMatrix()->Get_X_Vector(), ay = target->getTransformMatrix()->Get_Y_Vector();
+		const Real x = fabs(dx * ax.X + dy * ax.Y), y = fabs(dx * ay.X + dy * ay.Y);
+		const Real major = g.getMajorRadius(), minor = g.getMinorRadius();
+		if (x < major && y < minor)
+			return 0.0f;
+		if (y < minor)
+			edge = x - major - own;
+		else if (x < major)
+			edge = y - minor - own;
+		else
+		{
+			// past a corner: less the box's reach that way
+			const Real d = sqrtf(dx * dx + dy * dy);
+			const Real nx = dx / d, ny = dy / d;
+			edge = d - (fabs(nx * ax.X + ny * ax.Y) * major + fabs(nx * ay.X + ny * ay.Y) * minor) - own;
+		}
+	}
+	return edge > 0.0f ? edge * edge : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 725950, in its order: a MeleeWeapon (+303) not between two layers more than 10 apart in height (its layer 1 against 18 and above: no
+	such layer here); the distance: with UseCenterForRangeCheck (+325) between the owner's own place (not from) and the target's, else
+	between their edges (a place: the owner's circle, 558CC0); 713770's reach with the height between them, 5 less at a place; the least
+	range, MinimumAttackRange less 5, none for one CONTESTING_BUILDING (+132 bit 7), and 1 of slack on its square; a ContactWeapon (+324) at
+	a STRUCTURE only when the two shapes touch (9881D0, the owner's as if facing 0) */
+Bool RA3Weapon::ra3ReachesFrom(const Object *source, const Coord3D &from, const Object *target, const Coord3D *at) const
+{
+	const RA3WeaponTemplate *t = ra3Template();
+	const Coord3D &own = *source->getPosition();
+	if (target != nullptr)
+		at = target->getPosition();
+	Real distSqr;
+	if (target != nullptr && t->isRA3MeleeWeapon() && source->getLayer() != target->getLayer() && fabs(from.z - at->z) > 10.0f)
+		return FALSE;
+	if (t->isRA3UseCenterForRangeCheck())
+		distSqr = sqr(at->x - own.x) + sqr(at->y - own.y);
+	else if (target != nullptr)
+		distSqr = ra3EdgeDistSqr(source, from, target);
+	else
+	{
+		const Real edge = sqrtf(sqr(from.x - at->x) + sqr(from.y - at->y)) - source->getGeometryInfo().getBoundingCircleRadius();
+		distSqr = edge > 0.0f ? edge * edge : 0.0f;
+	}
+	Real reach = getRA3Reach(source, at->z - from.z);
+	if (target == nullptr)
+		reach -= 5.0f;
+
+	const Real least = RA3WeaponStatuses::isOn(source, "CONTESTING_BUILDING") ? 0.0f : t->getRA3MinimumAttackRange();
+	if (least * least - 1.0f > distSqr || reach * reach < distSqr)
+		return FALSE;
+	if (!t->isRA3ContactWeapon() || target == nullptr || !target->isKindOf(KINDOF_STRUCTURE))
+		return TRUE;
+	return ThePartitionManager->geomCollidesWithGeom(&from, source->getGeometryInfo(), 0.0f, at, target->getGeometryInfo(), target->getOrientation());
+}
+
+//-------------------------------------------------------------------------------------------------
 /// whether it reaches the target from another place of its owner's (a path's end, a cell)
 Bool RA3Weapon::isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const
 {
+	// (804620: the attack's places are asked with 725950 from each. GGC_RA3_GOAL_RANGE_OLD=1: a quarter of a cell off either end, as below)
+	if (ra3GoalRangeOn() && !(target != nullptr && target->isKindOf(KINDOF_BRIDGE)))
+		return ra3ReachesFrom(source, *goalPos, target, targetPos);
 	Real distSqr;
 	// undersized by 1/4 of a pathfind cell, so that the goal is not teetering on the edge of firing range
 	const Real attackRangeSqr = sqr(getAttackRange(source)-(PATHFIND_CELL_SIZE_F*0.25f));
@@ -2787,6 +2997,8 @@ Bool RA3Weapon::isGoalPosWithinAttackRange(const Object *source, const Coord3D* 
 /// the same for one in a garrison, from the window it would fire at
 Bool RA3Weapon::isSourceObjectWithGoalPositionWithinAttackRange( const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos ) const
 {
+	if (ra3GoalRangeOn() && (target != nullptr || targetPos != nullptr) && !(target != nullptr && target->isKindOf(KINDOF_BRIDGE)))
+		return ra3ReachesFrom(source, *goalPos, target, targetPos);
 	Real distSqr;
 	if( target )
 		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, target, ATTACK_RANGE_CALC_TYPE );
@@ -2810,6 +3022,8 @@ Real RA3Weapon::getAttackDistance(const Object *source, const Object *victimObj,
 		range += source->getGeometryInfo().getBoundingCircleRadius();
 		range += victimObj->getGeometryInfo().getBoundingCircleRadius();
 	}
+	else if (ra3GoalRangeOn())	// (725950 at a place: 5 less, from its circle's edge)
+		range = max(0.0f, range - 5.0f) + source->getGeometryInfo().getBoundingCircleRadius();
 	return range;
 }
 

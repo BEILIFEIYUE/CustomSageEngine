@@ -33,10 +33,13 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3CrushRules.h"
+#include "GameLogic/RA3Mover.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -560,7 +563,8 @@ Bool fastEnough(const Object *crusher)
 	if (ai == nullptr || !ai->hasCurLocomotor() || phys == nullptr)
 		return TRUE;
 	const Real top = ai->getCurLocomotorMaxSpeedForCondition(BODY_PRISTINE);
-	return phys->getVelocityMagnitude() >= top * RA3CrusherInfo::of(crusher->getTemplate()).getMinCrushVelocity();
+	const Real speed = RA3PhysicsBehavior::ra3NewUpdate() ? RA3PhysicsBehavior::ra3CarrierSpeed(crusher) : phys->getVelocityMagnitude();	// (6DDA50)
+	return speed >= top * RA3CrusherInfo::of(crusher->getTemplate()).getMinCrushVelocity();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -628,6 +632,13 @@ void applyDeceleration(Object *crusher, const Object *victim)
 		return;
 	const BodyDamageType dmgState = crusher->getBodyModule() ? crusher->getBodyModule()->getDamageState() : BODY_PRISTINE;
 	const Real maxSpeed = ai->getCurLocomotorMaxSpeedForCondition(dmgState);
+	if (RA3PhysicsBehavior::ra3NewUpdate())
+	{
+		// (78DE40) its locomotor's speed cut, and no faster for a second. Not done: the attribute modifiers 9, 19 and 27, a HORDE's share
+		if (RA3Mover *mover = RA3AIUpdateInterface::of(crusher) != nullptr ? RA3AIUpdateInterface::of(crusher)->getRA3Mover() : nullptr)
+			mover->ra3SlowTo(std::max(0.0f, mover->ra3SlowedTo(maxSpeed) - maxSpeed * decelPct), TheGameLogic->getFrame() + LOGICFRAMES_PER_SECOND);
+		return;
+	}
 	const Real curSpeed = phys->getVelocityMagnitude();
 	const Real newSpeed = std::max(0.0f, curSpeed - maxSpeed * decelPct);
 	if (curSpeed > newSpeed)

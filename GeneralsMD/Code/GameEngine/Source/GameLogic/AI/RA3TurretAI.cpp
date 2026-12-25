@@ -216,6 +216,41 @@ static Bool ra3TurretPollOn( const Object *owner )
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_TURRET_POLL_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRET_POLL_OLD")[0] == '1';
 	return !old && ra3TurretRules4( owner );
 }
+// OpenCNC (SAGE 2, 12-24: the turret cut from Zero Hour's; claude_docs 01_turret_weaponset.md) where Red Alert 3's turret is not Zero
+// Hour's; each =1: as before
+// TURRET_ALIGNED: 80DE60 first asks whether its angle is already within the threshold of the goal (not folded): then it stays as it is,
+// TURRET_ROTATE too; and 831410 then asks 7F2940, the target in its arc. Before: the last 0.035 turned in a step, and an end of the arc
+// within 0.035 of a target outside it was aimed
+static Bool ra3TurretAlignedOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_ALIGNED_OLD" );
+	return RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+// TURRET_RECENTER_RATE: 8335E0 makes the state 8 with +0x20 = 0, 812FD0 then turns at 1.0. Before: at IdleTurnRateModifier, as 4 and 6
+static Bool ra3TurretRecenterRateOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_RECENTER_RATE_OLD" );
+	return RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+// TURRET_CONSTRUCT: 812F20 (IdleScan) ends as done while its owner has the status 73 (+0x88 & 0x200) and 812FD0 (Recenter) asks no
+// status. Before: Zero Hour's, both stand still while UNDER_CONSTRUCTION
+static Bool ra3TurretConstructOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_CONSTRUCT_OLD" );
+	return RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+// TURRET_PITCHHEIGHT: 831410 reckons the pitch from PitchHeight (+0x0C) of its owner's height. Before: half of it, as Zero Hour
+static Bool ra3TurretPitchHeightOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_PITCHHEIGHT_OLD" );
+	return RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+// TURRET_SCAN_TIME: 7EE450 (Idle) never scans when its MinIdleScanTime or its MaxIdleScanTime is 0 frames. Before: it scans at once
+static Bool ra3TurretScanTimeOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_SCAN_TIME_OLD" );
+	return RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
 static Bool isRA3BusyState( StateID sid )
 {
 	return sid == TURRETAI_BUSY_RECENTER || sid == TURRETAI_BUSY || sid == TURRETAI_BUSY_RECENTER_AIM ||
@@ -329,7 +364,7 @@ RA3TurretStateMachine::RA3TurretStateMachine( RA3TurretAI* tai, Object *obj, Asc
 	defineState( TURRETAI_HOLD,					newInstance(RA3TurretAIHoldTurretState)( this ), TURRETAI_RECENTER, TURRETAI_RECENTER, busyToRecenter );
 	defineState( TURRETAI_BUSY_RECENTER,		newInstance(RA3TurretAIRecenterTurretState)( this ), TURRETAI_BUSY, TURRETAI_BUSY, busyEnds );
 	defineState( TURRETAI_BUSY,					newInstance(RA3TurretAIBusyState)( this ), TURRETAI_IDLE, TURRETAI_BUSY_AIM, busyWaits );
-	defineState( TURRETAI_BUSY_RECENTER_AIM,	newInstance(RA3TurretAIRecenterTurretState)( this ), TURRETAI_BUSY_AIM, TURRETAI_BUSY_AIM, busyEnds );
+	defineState( TURRETAI_BUSY_RECENTER_AIM,	newInstance(RA3TurretAIRecenterTurretState)( this, FALSE ), TURRETAI_BUSY_AIM, TURRETAI_BUSY_AIM, busyEnds );
 	defineState( TURRETAI_BUSY_AIM,			newInstance(RA3TurretAIAimTurretState)( this, TRUE ), TURRETAI_BUSY_FIRE, TURRETAI_BUSY, busyEnds );
 	defineState( TURRETAI_BUSY_FIRE,			newInstance(RA3TurretAIBusyFireState)( this, tai ), TURRETAI_BUSY_AIM, TURRETAI_BUSY_AIM, busyFires );
 }
@@ -509,6 +544,7 @@ void RA3TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RecenterTime",						INI::parseDurationUnsignedInt,				nullptr, offsetof( RA3TurretAIData, m_recenterTime ) },
 		{ "InitiallyDisabled",			INI::parseBool,												nullptr, offsetof( RA3TurretAIData, m_initiallyDisabled ) },
 		{ "FiresWhileTurning",			INI::parseBool,												nullptr, offsetof( RA3TurretAIData, m_firesWhileTurning ) },
+		{ "RA3PitchHeight",	INI::parseReal,											nullptr, offsetof( RA3TurretAIData, m_ra3PitchHeight ) },
 		{ "RA3IdleTurnRateModifier",	INI::parseReal,											nullptr, offsetof( RA3TurretAIData, m_ra3IdleTurnRate ) },
 		{ "RA3MaxDeflection",				RA3TurretAIData::parseRA3Deflection,			nullptr, 0 },
 		{ "RA3RecenterWhenOutOfTurnRange", INI::parseBool,									nullptr, offsetof( RA3TurretAIData, m_ra3RecenterOutOfRange ) },
@@ -812,7 +848,10 @@ StateReturnType RA3TurretAI::ra3SlotAimUpdate()
 				ThePartitionManager->getDistanceSquared(obj, &info.attackPoint2, FROM_BOUNDINGSPHERE_3D) ? info.attackPoint2 : info.attackPoint1;
 		}
 	}
-	const Bool turned = friend_turnTowardsAngle(ThePartitionManager->getRelativeAngle2D(obj, &at), 1.0f, 0.035f);
+	const Real bearing = ThePartitionManager->getRelativeAngle2D(obj, &at);
+	Bool turned = friend_turnTowardsAngle(bearing, 1.0f, 0.035f);
+	if (turned && ra3TurretAlignedOn())
+		turned = isRA3InArc(bearing);	// (831410 -> 7F2940)
 	Bool pitched = TRUE;
 	if (isAllowsPitch())
 		pitched = friend_turnTowardsPitch(ra3AimPitch(at), 1.0f);
@@ -1164,6 +1203,9 @@ Bool RA3TurretAI::friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, 
 {
 	desiredAngle = normalizeAngle(desiredAngle);
 
+	if (ra3TurretAlignedOn() && fabs(m_angle - desiredAngle) <= relThresh)	// (80DE60: there already)
+		return TRUE;
+
 	// OpenCNC (S3-2, Red Alert 3's MaxDeflection*): it turns only within its range about its natural angle, never through
 	// the rest (the long way round when need be); a goal out of range: the nearest end, or its natural angle when it
 	// recenters out of range (RecenterWhenOutOfTurnRange). Aligned only on the goal itself.
@@ -1281,7 +1323,7 @@ Real RA3TurretAI::ra3AimPitch(const Coord3D &at) const
 {
 	Coord3D v;
 	ThePartitionManager->getVectorTo(m_owner, &at, FROM_CENTER_3D, v);
-	v.z -= m_owner->getGeometryInfo().getMaxHeightAbovePosition() / 2;
+	v.z -= m_owner->getGeometryInfo().getMaxHeightAbovePosition() * (ra3TurretPitchHeightOn() ? m_data->m_ra3PitchHeight : 0.5f);
 	const Real pitch = v.length() > 0 ? ASin(v.z / v.length()) : 0.0f;
 	return pitch < getMinPitch() ? getMinPitch() : pitch;
 }
@@ -2067,6 +2109,9 @@ StateReturnType RA3TurretAIAimTurretState::update()
 	Bool turnAlignedToNemesis = m_ra3Busy ? ((turret->m_ra3BusyAimed && !ra3Busy10On(obj)) || fabs(relAngle) <= 0.1f)
 		: turret->friend_turnTowardsAngle(aimAngle, turnSpeedModifier, REL_THRESH);
 
+	if (turnAlignedToNemesis && !m_ra3Busy && ra3TurretAlignedOn())
+		turnAlignedToNemesis = turret->isRA3InArc(relAngle);	// (831410 -> 7F2940)
+
 	// this section we do even if sweep is "disabled", so that we can start firing
 	// once we get into sweep "range"
 	if (sweep > 0.0f && !m_ra3Busy)
@@ -2184,13 +2229,13 @@ StateReturnType RA3TurretAIRecenterTurretState::update()
 	//DEBUG_LOG(("TurretAIRecenterTurretState frame %d: %08lx",TheGameLogic->getFrame(),getTurretAI()->getOwner()));
 
 
-  if( getMachineOwner()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION))
-    return STATE_CONTINUE;//ML so that under-construction base-defenses do not re-center while under construction
-
+	if (!ra3TurretConstructOn() && getMachineOwner()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ))
+		return STATE_CONTINUE;//ML so that under-construction base-defenses do not re-center while under construction
 
 	RA3TurretAI* turret = getTurretAI();
-	Bool angleAligned = turret->friend_turnTowardsAngle(turret->getNaturalTurretAngle(), turret->getIdleTurnRateModifier(), 0.0f);
-	Bool pitchAligned = turret->friend_turnTowardsPitch(turret->getNaturalTurretPitch(), turret->getIdleTurnRateModifier());
+	const Real rate = m_idleRate || !ra3TurretRecenterRateOn() ? turret->getIdleTurnRateModifier() : 1.0f;
+	Bool angleAligned = turret->friend_turnTowardsAngle(turret->getNaturalTurretAngle(), rate, 0.0f);
+	Bool pitchAligned = turret->friend_turnTowardsPitch(turret->getNaturalTurretPitch(), rate);
 
 	if( angleAligned && pitchAligned )
 		return STATE_SUCCESS;
@@ -2271,7 +2316,8 @@ StateReturnType RA3TurretAIIdleState::update()
 	//DEBUG_LOG(("TurretAIIdleState frame %d: %08lx",TheGameLogic->getFrame(),getTurretAI()->getOwner()));
 
 	UnsignedInt now = TheGameLogic->getFrame();
-	if (now >= m_nextIdleScan)
+	const Bool noScan = ra3TurretScanTimeOn() && (getTurretAI()->getMinIdleScanInterval() == 0 || getTurretAI()->getMaxIdleScanInterval() == 0);
+	if (now >= m_nextIdleScan && !noScan)
 	{
 		// this is redundant, since we're exiting the state, and will reset
 		// it again in onEnter next time (srj)
@@ -2351,8 +2397,13 @@ StateReturnType RA3TurretAIIdleScanState::update()
 {
 	//DEBUG_LOG(("TurretAIIdleScanState frame %d: %08lx",TheGameLogic->getFrame(),getTurretAI()->getOwner()));
 
-  if( getMachineOwner()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION))
-    return STATE_CONTINUE;//ML so that under-construction base-defenses do not idle-scan while under construction
+	if (ra3TurretConstructOn())
+	{
+		if (RA3WeaponStatuses::isOn( getMachineOwner(), "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" ))
+			return STATE_SUCCESS;
+	}
+	else if (getMachineOwner()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ))
+		return STATE_CONTINUE;//ML so that under-construction base-defenses do not idle-scan while under construction
 
 	Bool angleAligned = getTurretAI()->friend_turnTowardsAngle(getTurretAI()->getNaturalTurretAngle() + m_desiredAngle, getTurretAI()->getIdleTurnRateModifier(), 0.0f);
 	Bool pitchAligned = getTurretAI()->friend_turnTowardsPitch(getTurretAI()->getNaturalTurretPitch(), getTurretAI()->getIdleTurnRateModifier());

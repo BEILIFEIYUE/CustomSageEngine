@@ -291,6 +291,9 @@ static Bool replaceSlideOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REP
 static Bool replaceEarlyClearOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_EARLY_CLEAR_OLD")); }
 static Bool walkAtOrderOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_WALK_AT_ORDER_OLD")); }
 static Bool rangePoseOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_RANGE_POSE_OLD")); }
+/// (CC3 1.9: 635840 asks isIdle; Red Alert 3's 8107C0 its walk's own state, E1) see update's approach. GGC_RA3_ABILITY_CIRCLER_WALK_OLD=1:
+/// isMoving, as before: always yes for one that circles (755BD0)
+static Bool circlerWalkOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_CIRCLER_WALK_OLD")); }
 // OpenCNC (rules 4, E208 12-08, the 12-07 order's 9-9; r47_trace346_result.md 1-2 / 1-5, R47T3-1..-4: 81F990 -> 81F800, E1 + E2; t47p
 // E3) GGC_RA3_ABILITY_APPROACH_SPOT_OLD: the walk into range (ra3Walk) goes to 81F800's approach spot (ra3ApproachSpot), not to the
 // place itself; =1: to the place, as before
@@ -611,6 +614,8 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPo
 	m_angle = m_atPos && !angleOld ? s_orderAngle : INVALID_ANGLE;
 	m_moving = FALSE;
 	m_state = STATE_APPROACH;
+	m_landWalks = 0;
+	m_landPathSeen = m_landSpotSet = FALSE;
 	// OpenCNC (rules 4, E147 12-04, RP11 (a) / (b)) a new order: its stage's turn and its early clearing not yet, its frame
 	m_stageTurning = FALSE;
 	m_earlyCleared = FALSE;
@@ -703,6 +708,8 @@ Bool RA3SpecialAbilityUpdate::aimPoint( Coord3D &out ) const
 void RA3SpecialAbilityUpdate::finish()
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	const Bool cc3Land = d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND && m_state != STATE_IDLE && cc3GlideLandOn();
+	const Bool cc3LandDone = m_state == STATE_PACK && TheGameLogic->getFrame() >= m_stateEnd && !getObject()->isEffectivelyDead();
 	onEnded();
 	// OpenCNC (rules 4, E218 12-08, 10'-c REPLACE_TRIGGER_BUSY; 784C90 (+0x90, the end / abort) clears 162, E1) the UNPACKING its
 	// stage's trigger put on its unit, off. GGC_RA3_REPLACE_TRIGGER_BUSY_OLD=1: none was put on
@@ -752,6 +759,8 @@ void RA3SpecialAbilityUpdate::finish()
 		if (AIUpdateInterface *ai = getObject()->getAI())
 			RA3AIUpdateInterface::fromAI(ai)->ra3GiveKeptCommand();
 	}
+	if (cc3Land)
+		cc3LandEnded(!cc3LandDone);
 	// (S3-3) the unit it made wait: idle again (unless something else has it now; (F7) in 96 its update ends it, 7EEA00:
 	// -2 -> 0)
 	if (m_madeBusy)
@@ -911,7 +920,14 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		}
 		// (multi-game 1.3.10b) landing (the Shadows' gliders): within LandingRange it glides down towards the place, at its
 		// start range at the ground
-		if (d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND && d->m_landingRange > range)
+		const Bool cc3Land = d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND && cc3GlideLandOn();
+		if (cc3Land)
+		{
+			const Int cc3Way = cc3LandApproach(aim, range, now);
+			if (cc3Way != CC3_LAND_THERE)
+				return cc3Way == CC3_LAND_OVER ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
+		}
+		if (!cc3Land && d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND && d->m_landingRange > range)
 			if (AIUpdateInterface *ai = obj->getAI())
 			{
 				if (RA3Locomotor *ra3Loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor())
@@ -939,7 +955,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		// is there" (R6.10's). STAND-IN: the walk is over when its AI no longer moves (nor waits for a path) a second at least
 		// after it was given, arrived or not (the original's walk failing goes to 9999 whatever bit 30); status 157
 		// (RESET_GOAL_POSITION) not set. GGC_RA3_ABILITY_RANGEBITS_OLD=1: as before
-		if (rangeBits && !ra3InStartRange(aim, range))
+		if (!cc3Land && rangeBits && !ra3InStartRange(aim, range))
 		{
 			AIUpdateInterface *ai = obj->getAI();
 			if (!ai)
@@ -952,7 +968,11 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				ra3Walk(ai, aim, now);
 				return UPDATE_SLEEP_NONE;
 			}
-			if (ai->isMoving() || ai->isWaitingForPath() || now < m_stateEnd)
+			// (one whose locomotor circles is always "moving", 755BD0: its walk is over when it is idle)
+			const RA3Locomotor *circler = circlerWalkOn() ? RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() : nullptr;
+			const Bool walks = circler != nullptr && circler->getLocomotorTemplate()->getRA3CirclingRadius() > 0.0f ? !ai->isIdle()
+				: ai->isMoving() || ai->isWaitingForPath();
+			if (walks || now < m_stateEnd)
 				return UPDATE_SLEEP_NONE;
 			if (optBit(30))
 			{
@@ -973,7 +993,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				fprintf(stderr, "[ra3ability] frame %u %s: its walk over %.1f from it, not in range: on where it stands\n", now,
 					obj->getTemplate()->getName().str(), dist);
 		}
-		if (!rangeBits && dx * dx + dy * dy > range * range && !stoppedNear)
+		if (!cc3Land && !rangeBits && dx * dx + dy * dy > range * range && !stoppedNear)
 		{
 			// into range first
 			AIUpdateInterface *ai = obj->getAI();
@@ -1021,7 +1041,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		// superweapons: they cannot turn, they waited the 3 s; GGC_RA3_FACE_OLD=1: as before)
 		const Bool faceOld = GGC_LOGIC_ENV("GGC_RA3_FACE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FACE_OLD")[0] == '1';
 		const Bool cannotTurn = !faceOld && (obj->isKindOf(KINDOF_IMMOBILE) || obj->isKindOf(KINDOF_STRUCTURE));
-		if (d->m_faceTarget && !cannotTurn && (m_atPos || m_target != INVALID_ID) && obj->getAI())
+		// (6357A3: IGNORE_FACING_CHECK, the Shadows' members: at once)
+		if (d->m_faceTarget && !cannotTurn && (m_atPos || m_target != INVALID_ID) && obj->getAI() && !(cc3Land && optBit(19)))
 		{
 			m_state = STATE_FACE;
 			m_stateEnd = now + 3 * LOGICFRAMES_PER_SECOND;
@@ -1386,6 +1407,19 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		{
 			if (AIUpdateInterface *ai = obj->getAI())
 				ai->setLocomotorUpgrade(TRUE);
+		}
+		else if (d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND && cc3GlideLandOn())
+		{
+			// (631CA4) its own locomotors at once, wherever it is by now: they put it on the ground. Awake for that (ours)
+			if (AIUpdateInterface *ai = obj->getAI())
+			{
+				ai->setLocomotorUpgrade(FALSE);
+				ai->wakeAIUpNow();
+			}
+			RA3WeaponStatuses::set(obj, "MOVING_TO_DISMOUNT", FALSE);
+			if (logAbility())
+				fprintf(stderr, "[ra3ability] frame %u %s: lands at %.1f %.1f, %.1f above the ground\n", now, obj->getTemplate()->getName().str(),
+					obj->getPosition()->x, obj->getPosition()->y, obj->getHeightAboveTerrain());
 		}
 		else if (d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND)
 		{
@@ -2664,6 +2698,141 @@ Bool RA3SpecialAbilityUpdate::ra3InStartRangeAt( const Coord3D &at, const Coord3
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::cc3GlideLandOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_GLIDE_LAND_OLD"), *heightOld = GGC_LOGIC_ENV("GGC_CC3_FLY_Z_OLD");
+	return Sage::tiberiumGame() && !(old != nullptr && old[0] == '1') && !(heightOld != nullptr && heightOld[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::cc3ComingDown( const Object *obj )
+{
+	if (!Sage::tiberiumGame())
+		return FALSE;
+	static const Int status = RA3WeaponStatuses::statusIndex("MOVING_TO_DISMOUNT");
+	return status >= 0 && RA3WeaponStatuses::isOn(obj, status) && cc3GlideLandOn();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (602553, at a place) coming down: the distance in three dimensions (602689: 49689C). Else over the ground: a squad's with
+	APPROACH_UNTIL_MEMBERS_IN_RANGE from its middle, any other's less its own radius (4F53BB) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::cc3LandInRange( const Coord3D &at, const Coord3D &aim, Real range ) const
+{
+	const Object *obj = getObject();
+	const Real dx = at.x - aim.x, dy = at.y - aim.y, dz = at.z - aim.z;
+	Real distSqr = dx * dx + dy * dy;
+	if (cc3ComingDown(obj))
+		distSqr += dz * dz;
+	else if (!(CC3HordeContain::of(obj) != nullptr && optBit(18)))
+	{
+		const Real d = sqrtf(distSqr) - obj->getGeometryInfo().getBoundingCircleRadius();
+		distSqr = d > 0.0f ? d * d : 0.0f;
+	}
+	return distSqr <= range * range;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6411DE) nearer than LandingRange (over the ground): it comes down. Then the ability's own update (6354C6): in range it goes on; not
+	while its AI is at something; idle (635840: isIdle, not isMoving) it is sent to the place again (623740), but gives up when it stands
+	where a path that does not reach the range ended (63584A), or after more than 2 seconds' frames of times to the same place (623753) */
+//-------------------------------------------------------------------------------------------------
+Int RA3SpecialAbilityUpdate::cc3LandApproach( Coord3D aim, Real range, UnsignedInt now )
+{
+	const Real landing = getRA3SpecialAbilityUpdateModuleData()->m_landingRange;
+	Object *obj = getObject();
+	const Coord3D at = *obj->getPosition();
+	aim.z = TheTerrainLogic->getGroundHeight(aim.x, aim.y);
+	const Real dx = at.x - aim.x, dy = at.y - aim.y;
+	if (landing * landing > dx * dx + dy * dy && !cc3ComingDown(obj))
+	{
+		RA3WeaponStatuses::set(obj, "MOVING_TO_DISMOUNT", TRUE);
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: comes down, %.1f from its place\n", now, obj->getTemplate()->getName().str(),
+				sqrtf(dx * dx + dy * dy));
+	}
+	if (cc3LandInRange(at, aim, range))
+		return CC3_LAND_THERE;
+	AIUpdateInterface *ai = obj->getAI();
+	Bool gone = ai == nullptr;
+	if (!gone && m_moving && !ai->isIdle())
+	{
+		Path *path = m_landPathSeen ? nullptr : ai->getPath();
+		if (path != nullptr && path->getLastNode() != nullptr)
+		{
+			Coord3D end = *path->getLastNode()->getPosition();
+			end.z = TheTerrainLogic->getGroundHeight(end.x, end.y);
+			m_landPathSeen = TRUE;
+			if (!cc3LandInRange(end, aim, range))
+			{
+				m_landSpot = end;
+				m_landSpotSet = TRUE;
+			}
+		}
+		return CC3_LAND_WAITS;
+	}
+	if (!gone && m_moving)
+	{
+		const Real sx = at.x - m_landSpot.x, sy = at.y - m_landSpot.y, radius = obj->getGeometryInfo().getBoundingCircleRadius();
+		const Real gx = aim.x - m_walkGoal.x, gy = aim.y - m_walkGoal.y, gz = aim.z - m_walkGoal.z;
+		gone = (m_landSpotSet && radius * radius > sx * sx + sy * sy) ||
+			(m_landWalks > (UnsignedInt)(2 * LOGICFRAMES_PER_SECOND) && 5.0f > sqrtf(gx * gx + gy * gy + gz * gz));
+	}
+	if (gone)
+	{
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: cannot land there (sent %u times)\n", now, obj->getTemplate()->getName().str(), m_landWalks);
+		finish();
+		return CC3_LAND_OVER;
+	}
+	++m_landWalks;
+	m_landPathSeen = FALSE;
+	ra3Walk(ai, aim, now);
+	return CC3_LAND_WAITS;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (631D60) it comes down no more. Given up: what ClearObjectStatusOnExit took off is on again, and its upgraded locomotors with it, but
+	not a squad member's (6054EE). A squad's members have the squad's locomotors either way.
+	Not done: a squad that gives up ends its members' landing too (631E4A, HordeMembersSpecialPowerTemplate: not imported) */
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdate::cc3LandEnded( Bool aborted )
+{
+	Object *obj = getObject();
+	RA3WeaponStatuses::set(obj, "MOVING_TO_DISMOUNT", FALSE);
+	AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr)
+		return;
+	if (aborted)
+	{
+		// (5E7BD9: one that does not fly never begins)
+		if (m_state != STATE_PACK && ai->getCurLocomotorSetType() != LOCOMOTORSET_NORMAL_UPGRADED)
+			return;
+		const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+		for (const AsciiString &st : d->m_exitClearStatus)
+			setStatus(obj, st, TRUE);
+		for (const AsciiString &st : d->m_exitClearStatusR4)
+			setStatus(obj, st, TRUE);
+		if (CC3HordeMemberUpdate::squadOf(obj) != nullptr)
+			return;
+		ai->setLocomotorUpgrade(TRUE);
+	}
+	const CC3HordeContain *horde = CC3HordeContain::of(obj);
+	if (horde == nullptr)
+		return;
+	const Bool flies = ai->getCurLocomotorSetType() == LOCOMOTORSET_NORMAL_UPGRADED;
+	for (const ObjectID id : horde->getMemberIDs())
+	{
+		Object *member = TheGameLogic->findObjectByID(id);
+		if (AIUpdateInterface *mai = member != nullptr ? member->getAI() : nullptr)
+		{
+			mai->setLocomotorUpgrade(flies);
+			mai->wakeAIUpNow();
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (rules 4, SM-17) its walk into range, to aim on the ground (as the old way's: a miner at work stopped first; an order,
 	RA3Orders::aiAbilityApproach), its goal kept for ra3TargetMoved; not over for a second at least */
 //-------------------------------------------------------------------------------------------------
@@ -2677,7 +2846,9 @@ void RA3SpecialAbilityUpdate::ra3Walk( AIUpdateInterface *ai, Coord3D aim, Unsig
 	// before (81F990's +124 = 1, the goal as it is). Its goal for ra3TargetMoved stays the place (7FDC60 reads the machine's +56;
 	// Goal_setPoint writes +44 / +72, E1). GGC_RA3_ABILITY_APPROACH_SPOT_OLD=1: the place
 	Coord3D spot;
-	const Bool toSpot = approachSpotOn() && ra3ApproachSpot(aim, spot);
+	// (623740: a glider's goes to the place itself)
+	const Bool cc3Land = getRA3SpecialAbilityUpdateModuleData()->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND && cc3GlideLandOn();
+	const Bool toSpot = !cc3Land && approachSpotOn() && ra3ApproachSpot(aim, spot);
 	aim.z = TheTerrainLogic->getGroundHeight(aim.x, aim.y);
 	if (m_offWork && !ai->isIdle())
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
@@ -2880,7 +3051,7 @@ void RA3SpecialAbilityUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 6;
+	XferVersion currentVersion = 7;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -2910,6 +3081,14 @@ void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 		xfer->xferReal( &m_stageDelta );
 		xfer->xferBool( &m_earlyCleared );
 		xfer->xferUnsignedInt( &m_orderFrame );
+	}
+	if( version >= 7 )
+	{
+		xfer->xferUnsignedInt( &m_landWalks );
+		xfer->xferBool( &m_landPathSeen );
+		xfer->xferBool( &m_landSpotSet );
+		xfer->xferCoord3D( &m_landSpot );
+		xfer->xferCoord3D( &m_walkGoal );
 	}
 }
 

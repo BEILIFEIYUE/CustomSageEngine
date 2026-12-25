@@ -85,7 +85,6 @@ RA3PhysicsOldStepsData::RA3PhysicsOldStepsData()
 	m_centerOfMassOffset = 0.0f;
 	m_allowBouncing = false;
 	m_allowCollideForce = true;
-	m_killWhenRestingOnGround = false;
 	m_minFallSpeedForDamage = heightToSpeed(40.0f);
 	m_fallHeightDamageFactor = 1.0f;
 	m_pitchRollYawFactor = 2.0f;
@@ -109,10 +108,8 @@ static void parseFrictionPerSec( INI* ini, void * /*instance*/, void *store, con
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void RA3PhysicsOldStepsData::buildFieldParse(MultiIniFieldParse& p)
+/*static*/ const FieldParse *RA3PhysicsOldStepsData::getFieldParse()
 {
-  UpdateModuleData::buildFieldParse(p);
-
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "Mass",								INI::parsePositiveNonZeroReal,		nullptr, offsetof( RA3PhysicsOldStepsData, m_mass ) },
@@ -130,7 +127,6 @@ static void parseFrictionPerSec( INI* ini, void * /*instance*/, void *store, con
 		{ "CenterOfMassOffset",	INI::parseReal,		nullptr, offsetof( RA3PhysicsOldStepsData, m_centerOfMassOffset ) },
 		{ "AllowBouncing",			INI::parseBool,		nullptr, offsetof( RA3PhysicsOldStepsData, m_allowBouncing ) },
 		{ "AllowCollideForce",	INI::parseBool,		nullptr, offsetof( RA3PhysicsOldStepsData, m_allowCollideForce ) },
-		{ "KillWhenRestingOnGround", INI::parseBool, nullptr, offsetof( RA3PhysicsOldStepsData, m_killWhenRestingOnGround) },
 
 		{ "MinFallHeightForDamage",			parseHeightToSpeed,		nullptr, offsetof( RA3PhysicsOldStepsData, m_minFallSpeedForDamage) },
 		{ "FallHeightDamageFactor",			INI::parseReal,		nullptr, offsetof( RA3PhysicsOldStepsData, m_fallHeightDamageFactor) },
@@ -141,14 +137,15 @@ static void parseFrictionPerSec( INI* ini, void * /*instance*/, void *store, con
 
 		{ nullptr, nullptr, nullptr, 0 }
 	};
-  p.add(dataFieldParse);
+	return dataFieldParse;
 }
 
 //-------------------------------------------------------------------------------------------------
 const Real INVALID_VEL_MAG = -1.0f;
 
 //-------------------------------------------------------------------------------------------------
-RA3PhysicsOldSteps::RA3PhysicsOldSteps( Thing *thing, const ModuleData* moduleData ) : PhysicsBehavior( thing, moduleData )
+RA3PhysicsOldSteps::RA3PhysicsOldSteps( Thing *thing, const ModuleData* moduleData, const RA3PhysicsOldStepsData* old ) :
+	PhysicsBehavior( thing, moduleData ), m_oldData( old )
 {
 	m_accel.zero();
 	m_prevAccel = m_accel;

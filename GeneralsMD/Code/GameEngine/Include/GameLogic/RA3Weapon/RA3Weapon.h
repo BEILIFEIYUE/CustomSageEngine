@@ -88,6 +88,10 @@ public:
 	virtual Bool isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const override;
 	virtual Bool isSourceObjectWithGoalPositionWithinAttackRange(const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos) const override;
 	virtual Real getAttackDistance(const Object *source, const Object *victim, const Coord3D* victimPos) const override;
+	/// (725950, E1 + E2) whether its owner, standing at from, has the target (or, without one, the place at) within its range, the least
+	/// range asked too (747220 / 7471E0 pass 1). A bridge: not here (its two attack points)
+	Bool ra3ReachesFrom(const Object *source, const Coord3D &from, const Object *target, const Coord3D *at) const;
+	static Bool ra3GoalRangeOn();	///< a SAGE 2 game with its own ranges unless GGC_RA3_GOAL_RANGE_OLD=1
 	virtual WeaponStatus getStatus() const override;
 	virtual Real getPercentReadyToFire() const override;
 	virtual Bool isDamageWeapon() const override;

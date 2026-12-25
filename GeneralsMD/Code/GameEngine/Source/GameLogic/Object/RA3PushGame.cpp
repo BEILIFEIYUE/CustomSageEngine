@@ -1262,6 +1262,12 @@ Bool onCollide( Object *obj, Object *other )
 }
 
 //-------------------------------------------------------------------------------------------------
+Real locomotorSpeed( const Object *obj )
+{
+	return currentSpeed( obj );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (IDA round 28 A 6.6; E3: trace 20261111T215126Z, every 796AA0 / 7B78D0 of the three windows: H-c7 from f24724, c3-c5
 	from f25610, none for H with c6 / c2 / c4 passing 24.9-27.0 off nor in A's window; the model E0 (r28 A's reader,
 	r28_tools_A/r28_contact_A.py, K = 2): each unit's shape oriented by its velocity (a BOX: half its MajorRadius forward,

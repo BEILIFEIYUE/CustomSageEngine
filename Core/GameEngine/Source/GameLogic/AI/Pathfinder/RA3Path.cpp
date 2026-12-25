@@ -22,6 +22,8 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -479,8 +481,11 @@ Real RA3Path::computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos )
 		goalPos.z = 0.0f;
 		return 0.0f;
 	}
+	const char *flightOld = GGC_LOGIC_ENV("GGC_RA3_FLIGHTDIST_OLD");
+	// (691F30; Command & Conquer 3's not read: 5E93D8, the distance's own code there, is only a jump)
+	const Bool fromHead = RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(flightOld != nullptr && flightOld[0] == '1');
 	const PathNode *curNode = getFirstNode();
-	if (m_cpopRecentStart) {
+	if (!fromHead && m_cpopRecentStart) {
 		curNode = m_cpopRecentStart;
 	} else {
 		m_cpopRecentStart = curNode;
@@ -508,15 +513,16 @@ Real RA3Path::computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos )
 		pathVector.x = endPos.x - startPos.x;
 		pathVector.y = endPos.y - startPos.y;
 
+		const Bool noLength = pathVector.x*pathVector.x + pathVector.y*pathVector.y <= 0.0001f;
 		// Normalize pathVector
 		pathVector.normalize();
 
 		// Dot product is the posToGoal vector projected onto the path vector.
-		Real dotProduct = posToGoalVector.x*pathVector.x	+ posToGoalVector.y*pathVector.y;
+		const Real dotProduct = fromHead && noLength ? 0.0f : posToGoalVector.x*pathVector.x	+ posToGoalVector.y*pathVector.y;
 		if (dotProduct>=0) {
 			distance += dotProduct;
 			useNext = false;
-		}	else if (useNext) {
+		}	else if (useNext && !fromHead) {
 			m_cpopRecentStart = nextNode;
 		}
 		curNode = nextNode;
@@ -567,6 +573,34 @@ void RA3Path::ra3Lookahead( Real R, Coord3D &out )
 }
 
 // (B; r32 B R32-06 4, E1 + E2: gp27.asm 69D770, 1e10 / 0.1 / 0.2) the cursor to P's segment: from the cursor on only
+Bool RA3Path::ra3PassesWithin( const Coord3D &p, Real r )
+{
+	const PathNode *a = ra3CursorNode();
+	if (a == nullptr)
+		return FALSE;
+	for (const PathNode *b = a->getNextOptimized(); b != nullptr; a = b, b = b->getNextOptimized())
+	{
+		const Coord3D &s = *a->getPosition();
+		Real ux = b->getPosition()->x - s.x, uy = b->getPosition()->y - s.y, uz = b->getPosition()->z - s.z;
+		const Real l2 = ux * ux + uy * uy + uz * uz;
+		if (l2 < 0.0001f)
+			continue;
+		const Real len = sqrtf( l2 );
+		ux /= len;
+		uy /= len;
+		uz /= len;
+		Real t = (p.x - s.x) * ux + (p.y - s.y) * uy + (p.z - s.z) * uz;
+		if (t < 0.0f)
+			t = 0.0f;
+		else if (t > len)
+			t = len;
+		const Real dx = s.x + ux * t - p.x, dy = s.y + uy * t - p.y, dz = s.z + uz * t - p.z;
+		if (dx * dx + dy * dy + dz * dz <= r * r)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 Bool RA3Path::ra3UpdateCursor( const Coord3D &P, Bool opt )
 {
 	if (m_path == nullptr)

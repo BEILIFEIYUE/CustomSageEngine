@@ -256,6 +256,10 @@ public:
 
 	UnsignedInt			m_data;			// Threat and value use as the value.  Sighting uses it for a Timestamp
 
+	/// OpenCNC: the eye height (PartitionManager::getEyeHeight) of a look, for its undo; CIRCLE_SIGHT: a circle as Zero Hour's
+	static constexpr Real CIRCLE_SIGHT = -3.4028235e38f;
+	Real						m_eyeHeight;
+
 protected:
 
 	// snapshot method
@@ -397,6 +401,7 @@ private:
 	ObjectShroudStatus					m_shroudednessPrevious[MAX_PLAYER_COUNT];	///<previous frames value of m_shroudedness
 	Bool												m_everSeenByPlayer[MAX_PLAYER_COUNT];		///<whether this object has ever been seen by a given player.
 	const PartitionCell					*m_lastCell;							///< The last cell I thought my center was in.
+	void												*m_indexEntry;						///< OpenCNC: see friend_getIndexEntry
 
 	/**
 		Given a shape's geometry and size parameters, calculate the maximum number of COIs
@@ -545,6 +550,10 @@ public:
 	void friend_setGhostObject(GhostObject *object) {m_ghostObject=object;}	///<used by ghost object manager to free link to partition data.
 	void friend_setShroudednessPrevious(Int playerIndex,ObjectShroudStatus status); ///<only used to restore state after map border resizing and/or xfer!
 	ObjectShroudStatus friend_getShroudednessPrevious(Int playerIndex) {return m_shroudednessPrevious[playerIndex];}
+
+	/// OpenCNC: its place in what the game's manager keeps besides the cells (nullptr: none, as in Zero Hour)
+	void *friend_getIndexEntry() const { return m_indexEntry; }
+	void friend_setIndexEntry( void *entry ) { m_indexEntry = entry; }
 
 	void friend_removeAllTouchedCells() { removeAllTouchedCells(); }	///< this is only for use by PartitionManager
 	void friend_updateCellsTouched()	{ updateCellsTouched(); } ///< this is only for use by PartitionManager
@@ -1264,9 +1273,22 @@ protected:
 
 protected:
 
+	/// OpenCNC: from obj, else pos, every object within maxDist that the filters let through, into iter in the game's order
+	virtual void findInRange( const Object *obj, const Coord3D *pos, Real maxDist, DistanceCalculationType dc, PartitionFilter **filters,
+		IterOrderType order, SimpleObjectIterator *iter );
+	/// OpenCNC: the nearest of them, how far and which way it is (nullptr: not wanted)
+	virtual Object *findClosest( const Object *obj, const Coord3D *pos, Real maxDist, DistanceCalculationType dc, PartitionFilter **filters,
+		Real *closestDist, Coord3D *closestVec );
+	/// OpenCNC: whether the cells find the objects that may collide
+	virtual Bool findsContactsByCells() const { return TRUE; }
+	/// OpenCNC: a look's time is over
+	virtual void undoSight( const SightingInfo &sight );
+
 	/**
 		This is an internal function that is used to implement the public
 		getClosestObject and iterateObjects calls.
+
+		OpenCNC: with calcRadiusVec Zero Hour's alone once GGC_RA3_PART_QUERY_OLD is gone
 	*/
 	Object *getClosestObjects(
 		const Object *obj,
@@ -1313,6 +1335,20 @@ protected:
 public:
 
 	static PartitionManager *create();		///< OpenCNC: the current game's
+
+	/// OpenCNC: for what a game keeps besides the cells: an object has come, goes, has moved, may have another owner
+	virtual void onRegistered( PartitionData *data ) { }
+	virtual void onUnregister( PartitionData *data ) { }
+	virtual void onMoved( PartitionData *data ) { }
+	virtual void onOwnerMayChange( PartitionData *data ) { }
+
+	/// OpenCNC: whether the player does not even see what obj was when he last looked there, with all its cells in the fog
+	virtual Bool isHiddenInFog( const Object *obj, Int playerIndex, Bool everSeen ) const;
+
+	/// OpenCNC: how high obj's eyes are over the ground, for doShroudReveal: a cell higher than that over the middle one is not seen
+	static constexpr Real UNLIMITED_EYE_HEIGHT = 3.4028235e38f;
+	virtual Real getEyeHeight( const Object *obj ) const { return SightingInfo::CIRCLE_SIGHT; }
+
 	virtual void getGridExtent( Region3D *extent ) const = 0;	///< what the cells cover
 
 	/// a filter for what shooter may take as a target by itself, in the place of PartitionFilterRejectBuildings (NEW, the caller's);
@@ -1362,16 +1398,18 @@ public:
 
 	/// A convenience function to reveal shroud at some location
 	// Queuing does not give you control of the timestamp to enforce the queue.  I own the delay, you don't.
-	void doShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask);
-	void undoShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask);
-	void queueUndoShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask );
+	// OpenCNC: an undo wants the eye height of its reveal. Here circles without one
+	virtual void doShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight = UNLIMITED_EYE_HEIGHT );
+	virtual void undoShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight = UNLIMITED_EYE_HEIGHT );
+	virtual void queueUndoShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight = UNLIMITED_EYE_HEIGHT );
 
 	void doShroudCover( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask);
 	void undoShroudCover( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask);
 
 	/// Perform threat map and value map updates.
-	void doThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask);
-	void undoThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask);
+	// OpenCNC: nothing asks for the threat; the cells of Red Alert 3's shroud (52 bytes, 98FEB0) have neither
+	virtual void doThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask) { }
+	virtual void undoThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask) { }
 	void doValueAffect( Real centerX, Real centerY, Real radius, UnsignedInt valueVal, PlayerMaskType playerMask);
 	void undoValueAffect( Real centerX, Real centerY, Real radius, UnsignedInt valueVal, PlayerMaskType playerMask);
 
@@ -1441,7 +1479,7 @@ public:
 		IterOrderType order = ITER_FASTEST
 	);
 
-	SimpleObjectIterator *iterateAllObjects(PartitionFilter **filters = nullptr);
+	virtual SimpleObjectIterator *iterateAllObjects(PartitionFilter **filters = nullptr);
 
 	/**
 		return the Objects that would (or would not) collide with the given
@@ -1454,10 +1492,10 @@ public:
 		Bool use2D = false
 	);
 
-	Bool isColliding( const Object *a, const Object *b ) const;
+	virtual Bool isColliding( const Object *a, const Object *b ) const;
 
 	/// Checks a geometry against an arbitrary geometry.
-	Bool geomCollidesWithGeom( const Coord3D* pos1,
+	virtual Bool geomCollidesWithGeom( const Coord3D* pos1,
 							const GeometryInfo& geom1,
 							Real angle1,
 							const Coord3D* pos2,
@@ -1481,7 +1519,7 @@ public:
 		this only takes terrain into account; it does not consider objects, units,
 		trees, buildings, etc.
 	*/
-	Bool isClearLineOfSightTerrain(const Object* obj, const Coord3D& objPos, const Object* other, const Coord3D& otherPos);
+	virtual Bool isClearLineOfSightTerrain(const Object* obj, const Coord3D& objPos, const Object* other, const Coord3D& otherPos);
 
 	Bool isInListDirtyModules(PartitionData* o) const
 	{

@@ -601,6 +601,11 @@ UpdateSleepTime RA3LiftObjectUpdate::update()
 						Coord3D none;
 						none.zero();
 						phys->ra3LaunchWithVelocity(none, obj, nullptr, TRUE);
+						if (!phys->ra3InFlight())	// (771420: an aircraft alive is not thrown; letGo looks as well)
+						{
+							av->clearDisabled(DISABLED_HELD);
+							setLifted(av, FALSE);
+						}
 					}
 					else
 					{

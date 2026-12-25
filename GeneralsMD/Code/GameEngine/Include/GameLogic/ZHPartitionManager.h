@@ -16,7 +16,8 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// ZHPartitionManager.h -- Zero Hour's partition manager: how it finds a place. Its code is in PartitionManager.cpp.
+// ZHPartitionManager.h -- Zero Hour's partition manager: how it finds a place, the threat in the cells. Its code is in
+// PartitionManager.cpp.
 
 #pragma once
 
@@ -31,6 +32,8 @@ public:
 	virtual Bool findPositionAround( const Coord3D *center,
 													 const FindPositionOptions *options,
 													 Coord3D *result ) override;
+	virtual void doThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask ) override;
+	virtual void undoThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask ) override;
 
 private:
 	/// used to validate the positions for findPositionAround family of methods

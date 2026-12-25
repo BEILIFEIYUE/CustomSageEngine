@@ -1,0 +1,20 @@
+# cut_defeat (12-24; Red Alert 3's player, cut from Zero Hour's: claude_docs 08_player_b.md)
+# GGC_RA3_KILL_PLAYER_OLD (84D4E0, 84AAB0, 8480A0, E1): a beaten player's things all go, the tech buildings he had taken too (only what
+# is NEVER_CULL_FOR_MP goes back to nobody): the enemy's oil derrick od is gone; =1: it is nobody's again, as in Zero Hour.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: find ey SovietConstructionYard at 5484 1276
+0: spawn od enemy OilDerrick at 3400 2000
+0: spawn on neutral OilDerrick at 3400 2300
+0: spawn tk enemy SovietAntiVehicleVehicleTech1 at 3600 2000
+20: expect od owner enemy
+20: expect notdefeated enemy
+21: ey kill
+120: expect defeated enemy
+150: expect tk dead
+150: ifr4new GGC_RA3_KILL_PLAYER_OLD expect od dead
+150: ifr4old GGC_RA3_KILL_PLAYER_OLD expect od owner neutral
+150: expect on owner neutral
+150: expect on alive
+151: quit

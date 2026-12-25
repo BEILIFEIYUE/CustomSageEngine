@@ -21,6 +21,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/RandomValue.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
@@ -54,6 +55,13 @@ static Bool ra3ExpansionGateOn()
 static Bool ra3ExitHeldClearOn()
 {
 	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_HELD_CLEAR_OLD" ) );
+}
+
+/// (7B6A00, E1) no rally point: the exit path is the natural rally point alone. GGC_RA3_EXIT_ONE_POINT_OLD=1, or Command & Conquer 3's
+/// games (theirs not read): that point twice, Generals' way
+static Bool ra3ExitOnePointOn()
+{
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_ONE_POINT_OLD" ) );
 }
 
 static Bool ra3RallyOffset40On()
@@ -211,7 +219,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 					RA3Pathfinder::get()->ra3ExitPackAdjust( exitPath, FALSE, newObj, ai->getPathfindLocoProps(), creationObject->getID() );
 				}
 			}
-			if ( !hasRally && exitPath.size() == 1 )
+			if ( !hasRally && exitPath.size() == 1 && !ra3ExitOnePointOn() )
 				exitPath.push_back( exitPath.front() );
 		}
 		else if ( m_rallyPointExists )
@@ -223,7 +231,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 					exitPath.push_back( RA3AIUpdateInterface::ra3ExitLeg1On() ? m_rallyPoint : tmp );
 			}
 		}
-		else
+		else if ( !ra3ExitOnePointOn() )
 		{
 			exitPath.push_back( tmp );
 		}

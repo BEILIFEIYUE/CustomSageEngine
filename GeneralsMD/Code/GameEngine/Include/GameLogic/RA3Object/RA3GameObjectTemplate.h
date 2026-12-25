@@ -150,6 +150,9 @@ public:
 		/// (E266 12-16, the fifth cycle's no. 2: GARRISON_PARKED; R52TA-9, E2) 71F570: its container takes no one while it is not
 		/// parked at its airfield (status 173) (kindof 251; the Century Bomber alone, its two campaign kinds take the KindOf off)
 		RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED,
+		RA3_KIND_CAN_SHOOT_OVER_WALLS,		///< Command & Conquer 3, 70D0CF / 707FEE: its view test (kindof 219)
+		RA3_KIND_LINE_OF_SIGHT_IGNORES_BUILDINGS,	///< the same, 70D170 (kindof 257)
+		RA3_KIND_WALL_SEGMENT,				///< the same, 707FEE: a wall (kindof 190)
 		RA3_KIND_EXTRA_COUNT
 	};
 	Bool hasKindOfExtra(RA3KindOfExtra k) const { return (m_kindOfExtra & (1u << k)) != 0; }

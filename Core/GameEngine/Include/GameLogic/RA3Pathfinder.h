@@ -183,6 +183,11 @@ public:
 	virtual void classifyFence( Object *obj, Bool insert ) override;
 	virtual Path *buildActualPath( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, const Coord3D *fromPos, PathfindCell *goalCell, Bool center, Bool blocked ) override;
 	virtual void checkChangeLayers(PathfindCell *parentCell) override;
+	/// OpenCNC (0x6A75A0 with 0x6A5F50, 0x6A3540, 0x6A5FC0, 0x6A2E60, 0x69D520, E1) where a thrown object comes down: dest moved to
+	/// the nearest cell it may be on (MaxCellsAdjustToPossibleDestination), else to the last good cell of the line from `from`.
+	/// GGC_RA3_THROW_LANDCELL_OLD=1: not (ra3ThrowLandCellOn)
+	static Bool ra3ThrowLandCellOn();
+	void ra3ThrowLanding( const Object *obj, const Coord3D &from, Coord3D &dest ) const;
 
 	/// OpenCNC (rules 4, P2 LINE_NOW; IDA round 27 786940 -> 7866A0 -> 70D310, E1) a request served at once, outside the
 	/// batches (AIUpdateInterface::requestPath, its line going through): its entry in the queue (one not yet served) goes,

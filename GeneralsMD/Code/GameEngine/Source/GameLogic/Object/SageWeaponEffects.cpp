@@ -53,7 +53,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3LaserStateModule.h"
@@ -520,7 +520,11 @@ public:
 			v.x = dx / len * push;
 			v.y = dy / len * push;
 			v.z = push * m_zMult;
-			physics->addVelocityTo(&v);
+			RA3PhysicsBehavior *ra3Physics = RA3PhysicsBehavior::ra3NewUpdate() ? RA3PhysicsBehavior::of(victim) : nullptr;
+			if (ra3Physics != nullptr)	// (778D00 -> 771420) along the curve its velocity makes
+				ra3Physics->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
+			else
+				physics->addVelocityTo(&v);
 			Coord3D none;
 			none.zero();
 			physics->applyForce(&none);   // (wakes it)
@@ -531,13 +535,16 @@ public:
 			victim->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 			// down for the flight, lying and getting up
 			const Real gravity = fabsf(TheGlobalData->m_gravity);
-			const UnsignedInt flight = gravity > 0.0f && v.z > 0.0f ? (UnsignedInt)ceilf(2.0f * v.z / gravity) : 0;
+			const UnsignedInt flight = ra3Physics != nullptr ? ra3Physics->ra3FlightFramesLeft() : gravity > 0.0f && v.z > 0.0f ? (UnsignedInt)ceilf(2.0f * v.z / gravity) : 0;
 			const UnsignedInt until = TheGameLogic->getFrame() + flight + m_stunTime + m_standTime;
 			const Bool wasDisabled = victim->isDisabled();
 			if (victim->getDisabledUntil(DISABLED_PARALYZED) < until)
 				victim->setDisabledUntil(DISABLED_PARALYZED, until);
-			RA3ObjectExtension::setStandUpFrame(victim, until > m_standTime ? until - m_standTime : until);
-			RA3ObjectExtension::setKnockdownUntil(victim, until);
+			if (ra3Physics == nullptr)	// (else its physics counts, by its own data: setStunned)
+			{
+				RA3ObjectExtension::setStandUpFrame(victim, until > m_standTime ? until - m_standTime : until);
+				RA3ObjectExtension::setKnockdownUntil(victim, until);
+			}
 			// (not darkened as when paralysed by other means)
 			if (!wasDisabled && victim->getDrawable())
 				victim->getDrawable()->clearTintStatus(TINT_STATUS_DISABLED);

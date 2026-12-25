@@ -156,6 +156,13 @@ public:
 		const Coord3D *point = nullptr );
 	const Coord3D &getGoal() const { return m_goal; }
 
+	/// (715100) the unit has a new locomotor: its speed (+56), its flags (+64) and its slowing (+100, +104) are 0. sameTemplate (796890):
+	/// the first of the new set is the first of the old one's template: the speed goes over
+	void ra3NewLocomotor( Bool sameTemplate );
+	/// (78DE40; 7D7BA0's start) slowed down by what it ran over: no faster than that till then
+	void ra3SlowTo( Real speed, UnsignedInt until );
+	Real ra3SlowedTo( Real top ) const;	///< (778870)
+
 	/// PhysicsBehavior::update: the pose its step made this frame (its x axis: cos, sin of its facing)
 	Bool takePose( UnsignedInt frame, Coord3D *pos, Real *axisX, Real *axisY ) const;
 	/// it stepped the frame before (and so moved the object then)
@@ -187,5 +194,7 @@ private:
 	Real						m_carrySpeed = -1.0f;	///< (the aircraft move package) ra3CarrySpeed's (-1: none)
 	UnsignedInt			m_carryFrame = 0;		///< and the frame it was given
 	Bool						m_h0Renew = FALSE;		///< (the aircraft move package) ra3StartMove's: h0 to be dropped
+	Real						m_slowTo = 0.0f;			///< (Locomotor+100) ra3SlowTo's
+	UnsignedInt			m_slowUntil = 0;		///< (Locomotor+104)
 	UnsignedInt			m_pathFrame = 0;		///< the frame its path last came in (newPath)
 };

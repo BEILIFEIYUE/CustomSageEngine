@@ -24,6 +24,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3ActionManager.h"
+#include "Common/SageGame.h"
 #include "Common/ZHActionManager.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -37,6 +38,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DockUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
@@ -44,8 +46,57 @@
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3ObjectStatuses.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Weapon.h"
+
+//-------------------------------------------------------------------------------------------------
+/// Red Alert 3's own rules below; GGC_RA3_ACTION_RULES_OLD=1: Generals', as before
+static Bool ownRulesOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ACTION_RULES_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+static Bool hasStatus( const Object *obj, const char *status )
+{
+	return RA3WeaponStatuses::isOn( obj, status );
+}
+
+static Bool hasKind( const Object *obj, const char *kind )
+{
+	const RA3GameObjectTemplate &t = RA3GameObjectTemplate::of( obj->getTemplate() );
+	const Int bit = RA3GameObjectTemplate::kindOfBit( kind );
+	return bit >= 0 && t.hasKindOf() && t.hasKindOfBit( bit );
+}
+
+/// the nano swarm hive an object belongs to: one its Filter takes (7A0900: men, vehicles, buildings, nothing in the air), where it stands
+static const Object *hiveOf( const Object *obj )
+{
+	return RA3EncloseUpdate::encloses( obj ) ? RA3EncloseUpdate::domeAt( *obj->getPosition() ) : nullptr;
+}
+
+/// 6E24C0: the two do not belong to the same one, or one to none
+static Bool inOtherHive( const Object *a, const Object *b )
+{
+	return hiveOf( a ) != hiveOf( b );
+}
+
+/// 7D1670: the place (whatever is there, also what flies over it) is not in the one it belongs to
+static Bool isPlaceInOtherHive( const Object *obj, const Coord3D &place )
+{
+	return hiveOf( obj ) != RA3EncloseUpdate::domeAt( place );
+}
+
+/// 8383A0: a human player's order (a script's is not) to what is in the fog for him
+static Bool inFogFor( const Object *source, const Object *target, CommandSourceType commandSource )
+{
+	const Player *player = source->getControllingPlayer();
+	return player != nullptr && player->getPlayerType() == PLAYER_HUMAN && commandSource != CMD_FROM_SCRIPT &&
+		target->getShroudedStatus( player->getPlayerIndex() ) >= OBJECTSHROUD_FOGGED;
+}
 
 //-------------------------------------------------------------------------------------------------
 ActionManager *ActionManager::create()
@@ -196,6 +247,20 @@ Bool RA3ActionManager::canGetRepairedAt( const Object *obj, const Object *repair
 	if( obj == nullptr || repairDest == nullptr )
 		return FALSE;
 
+	if( ownRulesOn() )
+	{
+		// (whatever it is, if it is no aircraft: a vehicle or not, and even one that cannot move)
+		if( obj->getRelationship( repairDest ) != ALLIES || obj->isEffectivelyDead() ||
+				obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || repairDest->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) ||
+				repairDest->testStatus( OBJECT_STATUS_SOLD ) || hasStatus( repairDest, "NOT_IN_WORLD" ) )
+			return FALSE;
+		if( obj->isKindOf( KINDOF_AIRCRAFT ) ? !obj->isAboveTerrain() || !repairDest->isKindOf( KINDOF_FS_AIRFIELD )
+				: !repairDest->isKindOf( KINDOF_REPAIR_PAD ) )
+			return FALSE;
+		const BodyModuleInterface *hurt = obj->getBodyModule();
+		return hurt->getHealth() != hurt->getMaxHealth() && !inFogFor( obj, repairDest, commandSource ) && !inOtherHive( obj, repairDest );
+	}
+
 	Relationship r = obj->getRelationship(repairDest);
 
 	// only available by our allies
@@ -283,6 +348,10 @@ Bool RA3ActionManager::canTransferSuppliesAt( const Object *obj, const Object *t
 	if( supplyTruck == nullptr )
 		return FALSE;
 
+	// (83A5E0: a dest with any disabled bit; 83A560, 83A920: the hive)
+	if( ownRulesOn() && ( transferDest->isDisabled() || hasStatus( transferDest, "NOT_IN_WORLD" ) || inOtherHive( obj, transferDest ) ) )
+		return FALSE;
+
 	// (ore nodes, crystals, refineries)
 	Bool dockAllows = FALSE;
 	const Bool otherDock = isOtherSupplyDock( obj, transferDest, supplyTruck->getNumberBoxes(), dockAllows );
@@ -324,6 +393,9 @@ Bool RA3ActionManager::canTransferSuppliesAt( const Object *obj, const Object *t
 /// 83A790 (with no railed transports)
 Bool RA3ActionManager::canDockAt( const Object *obj, const Object *dockDest, CommandSourceType commandSource )
 {
+
+	if( ownRulesOn() && ( obj->isKindOf( KINDOF_IMMOBILE ) || hasStatus( obj, "IMMOBILE" ) ) )
+		return FALSE;
 
 	// look for a dock interface
 	DockUpdateInterface *di = nullptr;
@@ -387,7 +459,12 @@ Bool RA3ActionManager::canGetHealedAt( const Object *obj, const Object *healDest
 		return FALSE;
 
 	// if the target is in the shroud, we can't do anything
-	if (isShroudedForAction(obj, healDest, commandSource))
+	if( ownRulesOn() )
+	{
+		if( hasStatus( healDest, "NOT_IN_WORLD" ) || inFogFor( obj, healDest, commandSource ) || inOtherHive( obj, healDest ) )
+			return FALSE;
+	}
+	else if (isShroudedForAction(obj, healDest, commandSource))
 		return FALSE;
 
 	BodyModuleInterface *body = obj->getBodyModule();
@@ -527,8 +604,27 @@ Bool RA3ActionManager::canEnterObject( const Object *obj, const Object *objectTo
 	if( objectToEnter->isEffectivelyDead() )
 		return FALSE;
 
+	const Bool ownRules = ownRulesOn();
+	if( ownRules )
+	{
+		// (nothing about the fog: what the player can point at, he can send his units into)
+		if( hasStatus( obj, "CARRYING_FLAG" ) || hasStatus( obj, "CLONED" ) ||
+				hasStatus( objectToEnter, "DEPLOYED" ) || hasStatus( objectToEnter, "IN_STASIS" ) ||
+				hasStatus( objectToEnter, "NOT_IN_WORLD" ) || hasStatus( objectToEnter, "UNPACKING" ) )
+			return FALSE;
+		if( hasKind( objectToEnter, "NO_FREEWILL_ENTER" ) )
+			return FALSE;
+		// (a man in the air: a parachutist, a rocket angel)
+		if( obj->isKindOf( KINDOF_INFANTRY ) && hasStatus( obj, "AIRBORNE_TARGET" ) )
+			return FALSE;
+		if( isPlaceInOtherHive( obj, *objectToEnter->getPosition() ) )
+			return FALSE;
+		// (716480) a transport that is in something itself
+		if( hasKind( objectToEnter, "TRANSPORT" ) && objectToEnter->getContainedBy() != nullptr )
+			return FALSE;
+	}
 	// if the target is in the shroud, we can't do anything
-	if (isShroudedForAction(obj, objectToEnter, commandSource))
+	else if (isShroudedForAction(obj, objectToEnter, commandSource))
 		return FALSE;
 
 	// nothing can be done with things that are under construction
@@ -550,7 +646,7 @@ Bool RA3ActionManager::canEnterObject( const Object *obj, const Object *objectTo
 	}
 
 
-  if (objectToEnter->isDisabledByType( DISABLED_SUBDUED ) && subduedShutsDoors())
+  if (!ownRules && objectToEnter->isDisabledByType( DISABLED_SUBDUED ) && subduedShutsDoors())
     return FALSE; // a microwave tank has soldered the doors shut
 
 
@@ -563,7 +659,7 @@ Bool RA3ActionManager::canEnterObject( const Object *obj, const Object *objectTo
 	// Special case for unmanned vehicles. Any infantry unit can take over any unmanned vehicle!
 	if( obj->isKindOf( KINDOF_INFANTRY ) && objectToEnter->isDisabledByType( DISABLED_UNMANNED ) )
 	{
-		if( !obj->isKindOf( KINDOF_REJECT_UNMANNED ) )
+		if( ownRules ? !hasKind( obj, "CANNOT_HIJACK" ) : !obj->isKindOf( KINDOF_REJECT_UNMANNED ) )
 		{
 			//But only if it's allowed to.
 			return TRUE;
@@ -696,7 +792,8 @@ Bool RA3ActionManager::canEnterObject( const Object *obj, const Object *objectTo
 
 		// if our transport slot count is zero, we can't be transported. so punt.
 		/// @todo srj -- seems like we should check always (not just for checkCap), but scared to change now -- check later
-		if( checkCapacity && obj->getTransportSlotCount() == 0 )
+		// (716480: the player's order only, whatever the container's room; its template's TransportSlotCount, +580)
+		if( ( ownRules ? commandSource == CMD_FROM_PLAYER : checkCapacity ) && obj->getTransportSlotCount() == 0 )
 		{
 			return FALSE;
 		}
@@ -728,6 +825,14 @@ CanAttackResult RA3ActionManager::getCanAttackObject( const Object *obj, const O
 	}
 
 	CanAttackResult ownResult = ATTACKRESULT_NOT_POSSIBLE;
+	if( ownRulesOn() )
+	{
+		// (a paralyzed one may still fight back by itself)
+		if( obj->isDisabledByType( DISABLED_PARALYZED ) && commandSource == CMD_FROM_PLAYER )
+			return ATTACKRESULT_NOT_POSSIBLE;
+		if( hasStatus( objectToAttack, "NOT_IN_WORLD" ) || isPlaceInOtherHive( obj, *objectToAttack->getPosition() ) )
+			return ATTACKRESULT_NOT_POSSIBLE;
+	}
 	if( judgesAttack( obj, objectToAttack, commandSource, attackType, ownResult ) )
 		return ownResult;
 
@@ -884,6 +989,8 @@ Bool RA3ActionManager::canPlayerGarrison( const Player *player, const Object *ta
 	if (target->isEffectivelyDead()) {
 		return false;
 	}
+	if (ownRulesOn() && hasStatus(target, "NOT_IN_WORLD"))
+		return false;
 
 	if (target->isKindOf(KINDOF_STRUCTURE) == false)
 		return false;

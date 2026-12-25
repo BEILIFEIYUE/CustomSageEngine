@@ -71,6 +71,8 @@ public:
 	/// path: its curve replaced, the copy kept
 	void ra3TakeCurve( const Coord3D *pos, const Int *layer, const unsigned char *canOpt, Int count, PathNode **out );
 	Bool ra3Curved() const { return m_ra3Curved; }
+	/// (0x691DA0, E1) what is left of it, from the cursor's node on along the optimized chain, comes within r of p (3D)
+	Bool ra3PassesWithin( const Coord3D &p, Real r );
 	/// (P-D PF-04) bumped when the chain or its cursor changes in place (ring 2, 6B1F50): the mover takes them again
 	UnsignedInt ra3Serial() const { return m_ra3Serial; }
 	void ra3NoteChanged() { ++m_ra3Serial; }

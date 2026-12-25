@@ -25,6 +25,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/PerfStats.h"
+#include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AI.h"
@@ -34,13 +35,31 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "AIPathfindInternal.h"
+
+namespace RA3AI
+{
+Bool unitViewBlocked( const Object *obj, const Coord3D &from, const Object *target, const Coord3D &to );	// (RA3FsmTable.cpp)
+}
+
+/// The original's way: rules 4, the switch not 1
+static Bool asOriginal( const char *old )
+{
+	return RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+/// ... for what Command & Conquer 3 does another way, or was not read in it (its cells are 10 wide: 6F94C2, 6F9460)
+static Bool asRedAlert3( const char *old )
+{
+	return asOriginal( old ) && !Sage::tiberiumGame();
+}
 
 /// 68B0B0 (E1): may a mover with these surfaces be over the point's cell; a structure's cell and an impassable one: yes. The original reads
 /// its 20-unit cell and the mover template's own surface bits; this is our 10-unit cell and our bits
@@ -57,7 +76,8 @@ Bool RA3Pathfinder::validMovementTerrain( PathfindLayerEnum layer, LocomotorSurf
 	// Only do terrain, not obstacle cells.  jba.
 	if (toCell->getType()==PathfindCell::CELL_OBSTACLE) return true;
 	if (toCell->getType()==PathfindCell::CELL_IMPASSABLE) return true;
-	if (toCell->getLayer()!=LAYER_GROUND && toCell->getLayer() == PathfindCell::CELL_CLEAR) {
+	const Bool byType = asOriginal( GGC_LOGIC_ENV("GGC_RA3_TERRAINTYPE_OLD") );	// (68B0B0: the cell's bits 4-9 not 1, its type 0)
+	if (toCell->getLayer()!=LAYER_GROUND && (byType ? toCell->getType() == PathfindCell::CELL_CLEAR : toCell->getLayer() == PathfindCell::CELL_CLEAR)) {
 		return true;
 	}
 	// check validity of destination cell
@@ -292,6 +312,11 @@ void RA3Pathfinder::snapPosition(Object *obj, Coord3D *pos)
 /// round 23 reads it: adjustGoalRA3v23
 void RA3Pathfinder::snapClosestGoalPosition(Object *obj, Coord3D *pos)
 {
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ADJUSTDEST_OLD") ))
+	{
+		adjustGoalRA3v23( obj, pos );	// (6ACF10)
+		return;
+	}
 	Int iRadius;
 	Bool center;
 	getRadiusAndCenter(obj, iRadius, center);
@@ -375,6 +400,9 @@ Bool RA3Pathfinder::adjustDestination(Object *obj, const PathfindLocoProps& loco
 	{
 		return true; // missiles can go wherever they want to. jba.
 	}
+	// (1.9's, 713486, is on its cells of 10 and still has the group's place and the cost of the way to it: 713274, 70C9B0)
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ADJUSTDEST_OLD") ))
+		return adjustGoalNearestRA3( obj, locomotorSet, dest );	// (690F20: no group's place in it)
 
 	Bool isHuman = true;
 	if (obj && obj->getControllingPlayer() && (obj->getControllingPlayer()->getPlayerType()==PLAYER_COMPUTER)) {
@@ -466,6 +494,8 @@ Bool RA3Pathfinder::slowDoesPathExist( Object *obj,
 	if (ai==nullptr) {
 		return false;
 	}
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_SLOWPATH_OLD") ))
+		return ra3FindChainReached( ra3PointFindChain( obj, *from, *to, nullptr, ignoreObject ), obj );	// (57EDC0 -> 6AF940)
 	const PathfindLocoProps locoSet = ai->getPathfindLocoProps();
 	m_ignoreObstacleID = ignoreObject;
 	Path *path = findPath(obj, locoSet, from, to);
@@ -481,6 +511,11 @@ Bool RA3Pathfinder::slowDoesPathExist( Object *obj,
 /// 69F000 (E1) takes a bridge's layer through 85FC20 and else keeps the unit's own (ra3UnitLayerStep); this one gives the ground
 void RA3Pathfinder::updateLayer(Object *obj, PathfindLayerEnum layer)
 {
+	if (ra3Rules4Game() && !ra3UnitLayerOld())
+	{
+		ra3UnitLayerStep( obj, nullptr, (Int)layer );
+		return;
+	}
 	if (layer != LAYER_GROUND) {
 		if (!TheTerrainLogic->objectInteractsWithBridgeLayer(obj, layer)) {
 			layer = LAYER_GROUND;
@@ -500,6 +535,9 @@ void RA3Pathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, Pathfind
 
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 	if (!ai) return; // only consider ai objects.
+	const Bool ra3Claims = asOriginal( GGC_LOGIC_ENV("GGC_RA3_CLAIM_RULES_OLD") );
+	if (ra3Claims && obj->isEffectivelyDead())
+		return;	// (6B1B40: object +1137 bit 0)
 	if (!ai->isDoingGroundMovement()) {
 		// exception:sniped choppers are on ground
 		Bool isUnmannedHelicopter = ( obj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) && obj->isDisabledByType( DISABLED_UNMANNED  ) ) ;
@@ -546,6 +584,10 @@ void RA3Pathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, Pathfind
 
 	obj->setDestinationLayer(layer);
 	ai->setPathfindGoalCell(newCell);
+	// (6B1B40: the template's +204 bit 10) a HORDE keeps the cell and the layer, and claims nothing. (CC3's squads: not read)
+	if (ra3Claims && Sage::isRedAlert3Family()
+		&& RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ))
+		return;
 	Int i,j;
 	ICoord2D cellNdx;
 
@@ -598,6 +640,18 @@ void RA3Pathfinder::updatePos( Object *obj, const Coord3D *newPos)
 		return; // only consider ai objects.
 
 	ICoord2D curCell = *ai->getCurPathfindCell();
+	if (asOriginal( GGC_LOGIC_ENV("GGC_RA3_CLAIM_RULES_OLD") ))
+	{
+		// (6B1C90) dead: its claim goes; not one to go on the ground (AI vt+628): its claim stays where it was
+		if (obj->isEffectivelyDead())
+		{
+			if (curCell.x>=0 && curCell.y>=0)
+				removePos(obj);
+			return;
+		}
+		if (!ai->isDoingGroundMovement())
+			return;
+	}
 	if (!ai->isDoingGroundMovement())
 	{
 		if (curCell.x>=0 && curCell.y>=0)
@@ -804,6 +858,8 @@ struct RA3ViewAttackBlockedStruct
 
 Bool RA3Pathfinder::isAttackViewBlockedByObstacle(const Object* attacker, const Coord3D& attackerPos, const Object* victim, const Coord3D& victimPos)
 {
+	if (asOriginal( GGC_LOGIC_ENV("GGC_RA3_UNIT_VIEW_OLD") ))
+		return RA3AI::unitViewBlocked( attacker, attackerPos, victim, victimPos );
 	// Global switch to turn this off in case it doesn't work.
 	if (!TheAI->getAiData()->m_attackUsesLineOfSight)
 	{
@@ -895,6 +951,13 @@ struct RA3SegmentIntersectsStruct
 	return 0;	// keep going
 }
 
+/// 6A26F0 / 692910: how far off a tall building's radius (40.0; Zero Hour's: two of its cells, 20; 1.9's too: 70D367, 6FF98A, and Kane's
+/// Wrath's 739530)
+static Real ra3TallMargin()
+{
+	return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_AIRPATH_OLD") ) ? 40.0f : 2*PATHFIND_CELL_SIZE_F;
+}
+
 static void ra3NormalRadialOffset(const Coord3D& from,	Coord3D& insert, const Coord3D& to,
 																			Object *obj, Real radius)
 {
@@ -942,7 +1005,7 @@ Bool RA3Pathfinder::segmentIntersectsTallBuilding(const PathNode *curNode,
 			// see if toPos is inside the radius of the tall building.
 			Coord3D bldgPos = *info.theTallBuilding->getPosition();
 			Coord2D delta;
-			Real radius = info.theTallBuilding->getGeometryInfo().getBoundingCircleRadius() + 2*PATHFIND_CELL_SIZE_F;
+			Real radius = info.theTallBuilding->getGeometryInfo().getBoundingCircleRadius() + ra3TallMargin();
 			delta.x = toPos.x - bldgPos.x;
 			delta.y = toPos.y - bldgPos.y;
 			if (delta.length() <= radius*0.98) {
@@ -990,11 +1053,11 @@ Bool RA3Pathfinder::circleClipsTallBuilding(	const Coord3D *from, const Coord3D 
 	};
 	Object* tallBuilding = ThePartitionManager->getClosestObject(to, circleRadius, FROM_BOUNDINGSPHERE_2D, filters);
 	if (tallBuilding) {
-		Real radius = tallBuilding->getGeometryInfo().getBoundingCircleRadius() + 2*PATHFIND_CELL_SIZE_F;
+		Real radius = tallBuilding->getGeometryInfo().getBoundingCircleRadius() + ra3TallMargin();
 		ra3NormalRadialOffset(*from, *adjustTo, *to, tallBuilding, circleRadius+radius);
 		Object* otherTallBuilding = ThePartitionManager->getClosestObject(adjustTo, circleRadius, FROM_BOUNDINGSPHERE_2D, filters);
 		if (otherTallBuilding && otherTallBuilding!=tallBuilding) {
-			radius = otherTallBuilding->getGeometryInfo().getBoundingCircleRadius() + 2*PATHFIND_CELL_SIZE_F;
+			radius = otherTallBuilding->getGeometryInfo().getBoundingCircleRadius() + ra3TallMargin();
 			Coord3D tmpTo = *adjustTo;
 			ra3NormalRadialOffset(*from, *adjustTo, tmpTo, otherTallBuilding, circleRadius+radius);
 		}
@@ -1033,10 +1096,16 @@ Path *RA3Pathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 	pos.z = to->z;
 	thePath->prependNode( &pos, LAYER_GROUND );
 	Int limit = 20;
+	// (6A56E0) status 197 DO_NOT_AVOID_TALLBUILDING: straight; after the three points round a building the leg to the first of them is looked at
+	// again (Zero Hour's goes on from the third)
+	const Bool ra3Path = asOriginal( GGC_LOGIC_ENV("GGC_RA3_AIRPATH_OLD") );
+	static const Int placed = RA3WeaponStatuses::statusIndex( "DO_NOT_AVOID_TALLBUILDING" );
+	const Bool straight = ra3Path && !Sage::tiberiumGame() && placed >= 0 && RA3WeaponStatuses::isOn( obj, placed );
 	PathNode *curNode = thePath->getFirstNode();
 	while (curNode && curNode->getNext()) {
 		Coord3D newPos1, newPos2, newPos3;
-		if (segmentIntersectsTallBuilding(curNode, curNode->getNext(), avoidObject, &newPos1, &newPos2, &newPos3)) {
+		const Bool hit = !straight && segmentIntersectsTallBuilding(curNode, curNode->getNext(), avoidObject, &newPos1, &newPos2, &newPos3);
+		if (hit) {
 			PathNode *newNode3 = newInstance(PathNode);
 			newNode3->setPosition( &newPos3 );
 			newNode3->setLayer(LAYER_GROUND);
@@ -1049,9 +1118,11 @@ Path *RA3Pathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 			newNode1->setPosition( &newPos1 );
 			newNode1->setLayer(LAYER_GROUND);
 			curNode->append(newNode1);
-			curNode = newNode2;
+			if (!ra3Path)
+				curNode = newNode2;
 		}
-		curNode = curNode->getNext();
+		if (!hit || !ra3Path)
+			curNode = curNode->getNext();
 		limit--;
 		if (limit<0) break;
 	}

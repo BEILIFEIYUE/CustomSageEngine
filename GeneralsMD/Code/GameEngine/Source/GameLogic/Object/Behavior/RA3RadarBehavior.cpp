@@ -22,6 +22,7 @@
 #include "Common/INI.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
@@ -43,40 +44,43 @@ RA3RadarBehavior::~RA3RadarBehavior()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6E47B0, E1)
 void RA3RadarBehavior::onBuildComplete()
 {
 	if (!shouldDoOnBuildComplete())
 		return;
 	CreateModule::onBuildComplete();
-	Player *owner = getObject()->getControllingPlayer();
+	RA3Player *owner = RA3Player::of(getObject()->getControllingPlayer());
 	if (owner && !m_giving)
 	{
-		owner->addRadar(FALSE);
+		owner->addRadarProducer(getObject()->getID());
 		m_giving = TRUE;
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6E47E0, E1)
 void RA3RadarBehavior::onDelete()
 {
-	Player *owner = getObject()->getControllingPlayer();
+	RA3Player *owner = RA3Player::of(getObject()->getControllingPlayer());
 	if (owner && m_giving)
-		owner->removeRadar(FALSE);
+		owner->removeRadarProducer(getObject()->getID());
 	m_giving = FALSE;
 	CreateModule::onDelete();
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6D5180, E1) whether it is built or not
 void RA3RadarBehavior::onCapture( Player *oldOwner, Player *newOwner )
 {
-	if (!m_giving)
+	if (!m_giving && !RA3Player::radarProducersOn())
 		return;
-	if (oldOwner)
-		oldOwner->removeRadar(FALSE);
-	if (newOwner)
-		newOwner->addRadar(FALSE);
-	else
-		m_giving = FALSE;
+	if (RA3Player *from = RA3Player::of(oldOwner))
+		from->removeRadarProducer(getObject()->getID());
+	RA3Player *to = RA3Player::of(newOwner);
+	if (to)
+		to->addRadarProducer(getObject()->getID());
+	m_giving = to != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -103,4 +107,7 @@ void RA3RadarBehavior::xfer( Xfer *xfer )
 void RA3RadarBehavior::loadPostProcess()
 {
 	CreateModule::loadPostProcess();
+	if (m_giving)
+		if (RA3Player *owner = RA3Player::of(getObject()->getControllingPlayer()))
+			owner->addRadarProducer(getObject()->getID());
 }

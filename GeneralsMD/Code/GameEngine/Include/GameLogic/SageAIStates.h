@@ -29,6 +29,10 @@
 
 #include "GameLogic/AIStateMachine.h"
 
+/// Red Alert 3 and Uprising: these states as 1.12 has them where it is not Generals' (each at its place, with the address).
+/// GGC_RA3_AISTATE_ZH_OLD=1, or Command & Conquer 3's games (their 1.9 not read yet): Generals' way, as before
+Bool sageAIStates112();
+
 class SageAIAttackState;
 class SageAttackStateMachine;
 class SageAIGuardMachine;
@@ -88,6 +92,7 @@ public:
 	/// OpenCNC (rules 4): enter without drawing the look's random initial offset (Red Alert 3's idle enter 7EEE50 draws
 	/// nothing; RA3UnitIdleState)
 	void setNoEnterDraw( Bool on ) { m_noEnterDraw = on; }
+	void setLookForTargets( Bool on ) { m_shouldLookForTargets = on; }
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
 

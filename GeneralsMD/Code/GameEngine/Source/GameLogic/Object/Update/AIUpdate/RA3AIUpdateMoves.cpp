@@ -34,8 +34,16 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Mover.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/TerrainLogic.h"
+
+// (SAGE 2.0, 12-24: the AI's movement cut from Zero Hour's; claude_docs 04_ai_moves.md) TRUE: this switch says as before
+static Bool isOld( const char *value )
+{
+	return value != nullptr && value[0] == '1';
+}
 
 //-------------------------------------------------------------------------------------------------
 // The locomotor's goal (AI+0x224: 0 none, 1 on the path, 2 a place, 3 an angle; AI+0x228: the place or the angle)
@@ -69,10 +77,14 @@ void RA3AIUpdateInterface::setLocomotorGoalNone()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6EFC10, E1) it can go on the ground now: its set not the air's alone, a locomotor that does not fly, not HELD. Nothing about a
+	helicopter without its pilot, nor about falling: what is thrown has no path (7A9870), and its step waits (7D7BA0).
+	GGC_RA3_GROUNDMOVE_OLD=1: both looked at, as before */
 Bool RA3AIUpdateInterface::isDoingGroundMovement() const
 {
 	const Object *obj = getObject();
-	if (obj->isDisabledByType( DISABLED_UNMANNED ) && obj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ))
+	const Bool old = isOld( GGC_LOGIC_ENV("GGC_RA3_GROUNDMOVE_OLD") );
+	if (old && obj->isDisabledByType( DISABLED_UNMANNED ) && obj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ))
 		return TRUE;
 	if (getLocomotorSetValidSurfaces() == LOCOMOTORSURFACE_AIR)
 		return FALSE;
@@ -83,42 +95,97 @@ Bool RA3AIUpdateInterface::isDoingGroundMovement() const
 	if (obj->isDisabledByType( DISABLED_HELD ) && !canMoveWhileHeld())
 		return FALSE;
 	const PhysicsBehavior *physics = obj->getPhysics();
-	if (obj->isAboveTerrain() && physics != nullptr && physics->getAllowToFall())
+	if (old && obj->isAboveTerrain() && physics != nullptr && physics->getAllowToFall())
 		return FALSE;
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6D9430, E1: the goal's claim 6B1B40, the goal's test 6A6E40, the attack's place 786C80 / 813540) its goal is kept clear of the
+	other aircraft's alone: WINGS, or a HOVER / HOVER_TANK with a height to keep; not a SHIP, nor one that hovers on the ground.
+	(Locomotor+0x54, the way the height still has to go after a change, is added there: ours has none.)
+	GGC_RA3_AIR_ADJUST_OLD=1: by Zero Hour's kinds (HOVER, HOVER_TANK and SHIP alike), as before */
 Bool RA3AIUpdateInterface::isAircraftThatAdjustsDestination() const
 {
 	if (!hasCurLocomotor())
 		return FALSE;
+	const Int kind = getRA3CurLocomotor()->getLocomotorTemplate()->getRA3Appearance();
+	if (kind >= 0 && !isOld( GGC_LOGIC_ENV("GGC_RA3_AIR_ADJUST_OLD") ))
+		return kind == RA3_APP_WINGS || ( ( kind == RA3_APP_HOVER || kind == RA3_APP_HOVER_TANK ) && getCurLocomotorPreferredHeight() > 0.0f );
 	const LocomotorAppearance app = getCurLocomotorAppearance();
 	return app == LOCO_HOVER || app == LOCO_WINGS;
 }
 
 //-------------------------------------------------------------------------------------------------
-/// its way left is measured as an aircraft's: in the air, or its way goes on past this path (more than 1), or it hovers
+/** (6D9470, E1) its way left is measured as an aircraft's: in the air, or its way goes on past this path (more than 1), or a HOVER (not a
+	HOVER_TANK nor a SHIP). GGC_RA3_GOAL_DIST_OLD=1: those two too, as before */
 Bool RA3AIUpdateInterface::getTreatAsAircraftForLocoDistToGoal() const
 {
 	if (!isDoingGroundMovement() || getPathExtraDistance() > PATHFIND_CLOSE_ENOUGH)
 		return TRUE;
-	return hasCurLocomotor() && getCurLocomotorAppearance() == LOCO_HOVER;
+	if (!hasCurLocomotor())
+		return FALSE;
+	const Int kind = getRA3CurLocomotor()->getLocomotorTemplate()->getRA3Appearance();
+	if (kind >= 0 && !isOld( GGC_LOGIC_ENV("GGC_RA3_GOAL_DIST_OLD") ))
+		return kind == RA3_APP_HOVER;
+	return getCurLocomotorAppearance() == LOCO_HOVER;
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (755BD0 with 0, E1; 76E200, adding to the path it follows, asks it where Zero Hour asks isMoving) inside another it is the other's
+	(not a HORDE's); never an IMMOBILE one, nor one with a disabled type its AI does not go on with; else a move goes on (AI+0x439), its
+	locomotor circles (CirclingRadius), or it is not idle and its locomotor has a goal, an angle too.
+	(RA3Push::stillMoving is the same test for the push, FALSE too while a path is asked for.) GGC_RA3_ISMOVING_OLD=1: not idle with a
+	goal or a move, as before */
 Bool RA3AIUpdateInterface::isMoving() const
 {
+	if (!isOld( GGC_LOGIC_ENV("GGC_RA3_ISMOVING_OLD") ))
+	{
+		const RA3AIUpdateInterface *ai = this;
+		const Object *obj = getObject();
+		for (;;)
+		{
+			if (obj->isKindOf( KINDOF_IMMOBILE ))
+				return FALSE;
+			const Object *in = obj->getContainedBy();
+			const RA3AIUpdateInterface *inAI = of( in );
+			if (inAI == nullptr || RA3GameObjectTemplate::of( in->getTemplate() ).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ))
+				break;
+			ai = inAI;
+			obj = in;
+		}
+		if (obj->isDisabled() && !ai->getDisabledTypesToProcess().testForAll( obj->getDisabledFlags() ))
+			return FALSE;
+		if (ai->m_isMoving)
+			return TRUE;
+		if (ai->m_ra3CurLocomotor != nullptr && ai->m_ra3CurLocomotor->getLocomotorTemplate()->getRA3CirclingRadius() > 0.0f)
+			return TRUE;
+		return !ai->isIdle() && ai->m_locomotorGoalType != NONE;
+	}
 	if (isIdle())
 		return FALSE;
 	return m_locomotorGoalType != NONE || m_isMoving;
 }
 
 //-------------------------------------------------------------------------------------------------
-/// how far it has yet to go
+/** (70D500, E1) how far it has yet to go: to the place it is sent straight to, in 3-D; 200 when it follows a path it has not got; along
+	its path from the point its speed ahead on it (691D70, 68C720), but straight to the end when that is within 20 or is the longer.
+	(Our mover's path; one it has not begun, or that it does not move: Path's own measure, as before.)
+	GGC_RA3_GOAL_DIST_OLD=1: 0, 0 and Path's measure from where it is with 10, as before */
 Real RA3AIUpdateInterface::getLocomotorDistanceToGoal()
 {
 	const Object *obj = getObject();
+	const Bool old = isOld( GGC_LOGIC_ENV("GGC_RA3_GOAL_DIST_OLD") );
+	if (!old && m_locomotorGoalType == POSITION_EXPLICIT)
+	{
+		const Coord3D *at = obj->getPosition();
+		const Real dx = m_locomotorGoalData.x - at->x;
+		const Real dy = m_locomotorGoalData.y - at->y;
+		const Real dz = m_locomotorGoalData.z - at->z;
+		return sqrtf( dx * dx + dy * dy + dz * dz );
+	}
+	if (!old && m_locomotorGoalType == POSITION_ON_PATH && m_path == nullptr)
+		return 200.0f;
 	if (m_locomotorGoalType != POSITION_ON_PATH || m_path == nullptr || !hasCurLocomotor())
 		return 0.0f;
 
@@ -137,6 +204,14 @@ Real RA3AIUpdateInterface::getLocomotorDistanceToGoal()
 	{
 		dist = m_path->computeFlightDistToGoal( pos, goalPos );
 	}
+	else if (!old && m_ra3Mover != nullptr && RA3Mover::handles( obj, m_ra3CurLocomotor ) && m_ra3Mover->madeFrom( m_path )
+		&& m_ra3Mover->getPath().head() >= 0)
+	{
+		RA3MoverGameEnv env;
+		const RA3PathSample ahead = m_ra3Mover->getPath().sampleAhead( m_ra3Mover->getLoco().speed, env );
+		goalPos.set( ahead.pos.x, ahead.pos.y, ahead.pos.z );
+		dist = RA3MoverStep::lenWalk( m_ra3Mover->getPath(), ahead );
+	}
 	else
 	{
 		ClosestPointOnPathInfo info;
@@ -151,11 +226,13 @@ Real RA3AIUpdateInterface::getLocomotorDistanceToGoal()
 	const Real distSqr = dx * dx + dy * dy;
 	if (asAircraft)
 		return sqr( dist ) > distSqr ? (Real)sqrt( distSqr ) : dist;
-	return ( dist < PATHFIND_CELL_SIZE_F || sqr( dist ) < distSqr ) ? sqrtf( distSqr ) : dist;
+	return ( dist < ( old ? PATHFIND_CELL_SIZE_F : 20.0f ) || sqr( dist ) < distSqr ) ? sqrtf( distSqr ) : dist;
 }
 
 //-------------------------------------------------------------------------------------------------
-/// the state machine's goal; a player's not right at the edge of the map
+/** (70CBA0, E1) the state machine's goal; a player's not right at the edge of the map: half a partition cell from it, an aircraft that is
+	an AIRBORNE_TARGET its height. (It takes the facing to end with too: ours is setRA3FinalFacing.)
+	GGC_RA3_GOAL_CLIP_OLD=1: an aircraft well above the ground, as before */
 void RA3AIUpdateInterface::setGoalPositionClipped( const Coord3D *in, CommandSourceType cmdSource )
 {
 	if (in == nullptr)
@@ -168,7 +245,9 @@ void RA3AIUpdateInterface::setGoalPositionClipped( const Coord3D *in, CommandSou
 	{
 		const Object *obj = getObject();
 		Real fudge = TheGlobalData->m_partitionCellSize * 0.5f;
-		if (obj->isKindOf( KINDOF_AIRCRAFT ) && obj->isSignificantlyAboveTerrain() && hasCurLocomotor())
+		const Bool aloft = isOld( GGC_LOGIC_ENV("GGC_RA3_GOAL_CLIP_OLD") ) ? obj->isSignificantlyAboveTerrain()
+			: obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET );
+		if (obj->isKindOf( KINDOF_AIRCRAFT ) && aloft && hasCurLocomotor())
 			fudge = max( fudge, getCurLocomotorPreferredHeight() );
 		Region3D area;
 		TheTerrainLogic->getExtent( &area );
@@ -259,6 +338,13 @@ void RA3AIUpdateInterface::setQueueForPathTime( Int frames )
 // Asking for a path (requestPath: RA3AIUpdateOrders.cpp)
 //-------------------------------------------------------------------------------------------------
 
+/// GGC_RA3_PATH_REQUEST_WAIT_OLD=1: a path asked for within 3 frames of the last one waits two seconds, whatever it is, as before
+static Bool requestWaitOld()
+{
+	return isOld( GGC_LOGIC_ENV("GGC_RA3_PATH_REQUEST_WAIT_OLD") );
+}
+
+/// (7A95F0 -> 7A9510, kind 2, E1) asked for at once, however short a time after the last one
 void RA3AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D *victimPos )
 {
 	if (getLocomotorSetValidSurfaces() == 0)
@@ -271,7 +357,7 @@ void RA3AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D *
 	m_isApproachPath = FALSE;
 	m_isSafePath = FALSE;
 	m_waitingForPath = TRUE;
-	if (m_pathTimestamp > TheGameLogic->getFrame() - 3)
+	if (requestWaitOld() && m_pathTimestamp > TheGameLogic->getFrame() - 3)
 	{
 		setQueueForPathTime( 2 * LOGICFRAMES_PER_SECOND );
 		setLocomotorGoalNone();
@@ -281,6 +367,7 @@ void RA3AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D *
 	TheAI->pathfinder()->queueForPath( getObject()->getID() );
 }
 
+/// (7A9650 -> 7A9510, kind 3, E1) as near as it can get; at once
 void RA3AIUpdateInterface::requestApproachPath( Coord3D *destination )
 {
 	if (getLocomotorSetValidSurfaces() == 0)
@@ -294,7 +381,7 @@ void RA3AIUpdateInterface::requestApproachPath( Coord3D *destination )
 	m_isApproachPath = TRUE;
 	m_isSafePath = FALSE;
 	m_waitingForPath = TRUE;
-	if (m_pathTimestamp > TheGameLogic->getFrame() - 3)
+	if (requestWaitOld() && m_pathTimestamp > TheGameLogic->getFrame() - 3)
 	{
 		setQueueForPathTime( 2 * LOGICFRAMES_PER_SECOND );
 		return;
@@ -303,9 +390,16 @@ void RA3AIUpdateInterface::requestApproachPath( Coord3D *destination )
 	TheAI->pathfinder()->queueForPath( getObject()->getID() );
 }
 
-/// a path away from that one, and from the one it ran from before
+/** (7A96B0, kind 1, E1 + E2) a path away from that one, and from the one it ran from before. This one alone waits two seconds, when its
+	last path is of this frame or the one before, and it stands meanwhile (6EFA70: its path goes) */
 void RA3AIUpdateInterface::requestSafePath( ObjectID repulsor )
 {
+	const Bool waitOld = requestWaitOld();
+	const Bool waits = m_pathTimestamp > TheGameLogic->getFrame() - ( waitOld ? 3 : 2 );
+	if (!waitOld && waits)
+		destroyPath();
+	else if (!waitOld)
+		m_requestedDestination = *getObject()->getPosition();
 	if (repulsor != m_repulsor1)
 		m_repulsor2 = m_repulsor1;
 	m_repulsor1 = repulsor;
@@ -315,7 +409,7 @@ void RA3AIUpdateInterface::requestSafePath( ObjectID repulsor )
 	m_isApproachPath = FALSE;
 	m_isSafePath = TRUE;
 	m_waitingForPath = TRUE;
-	if (m_pathTimestamp > TheGameLogic->getFrame() - 3)
+	if (waits)
 	{
 		setQueueForPathTime( 2 * LOGICFRAMES_PER_SECOND );
 		return;
@@ -325,10 +419,14 @@ void RA3AIUpdateInterface::requestSafePath( ObjectID repulsor )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6D93C0 -> 6AF940, E1; 5535F0, the computer player's place for a building, asks it) by the zones, the structures in them; there is no
+	other one without them for the interface. GGC_RA3_GZ_QUICK2_OLD=1: Zero Hour's zones without the structures, as before */
 Bool RA3AIUpdateInterface::isQuickPathAvailable( const Coord3D *destination ) const
 {
 	if (destination == nullptr)
 		return FALSE;
+	if (RA3Pathfinder::ra3GZQuick2New())
+		return RA3Pathfinder::get()->ra3QuickReach( "isQuickPathAvailable", getObject(), getPathfindLocoProps(), getObject()->getPosition(), destination );
 	Pathfinder::GZTag gzTag( Pathfinder::GZT_ISQUICKPATH );	// (GZ5 gzreads)
 	TheAI->pathfinder()->gzNoted( "AIUpdateInterface::isQuickPathAvailable" );	// (GZ2)
 	return TheAI->pathfinder()->clientSafeQuickDoesPathExistForUI( getPathfindLocoProps(), getObject()->getPosition(), destination );
@@ -383,11 +481,14 @@ Bool RA3AIUpdateInterface::computeQuickPath( const Coord3D *destination )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// a path made by another (the aircraft's states)
+/** (70D440, E1) a path made by another (the aircraft's states); one through friends has them give way (70CD00), as any new path.
+	GGC_RA3_SETPATH_OLD=1: not, as before */
 void RA3AIUpdateInterface::friend_setPath( Path *path )
 {
 	destroyPath();
 	m_path = path;
+	if (m_path != nullptr && !getObject()->isKindOf( KINDOF_NO_COLLIDE ) && !isOld( GGC_LOGIC_ENV("GGC_RA3_SETPATH_OLD") ))
+		TheAI->pathfinder()->moveAllies( getObject(), m_path );
 }
 
 //-------------------------------------------------------------------------------------------------

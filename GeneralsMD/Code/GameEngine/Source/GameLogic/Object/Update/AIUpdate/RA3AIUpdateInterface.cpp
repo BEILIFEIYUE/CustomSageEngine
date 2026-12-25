@@ -1387,6 +1387,8 @@ Bool RA3AIUpdateInterface::chooseLocomotorSetExplicit(LocomotorSetType wst)
 	}
 	if (set)
 	{
+		const RA3Locomotor *firstWas = m_ra3LocomotorSet.getLocomotorAt(0);
+		const RA3LocomotorTemplate *templateWas = firstWas != nullptr ? firstWas->getLocomotorTemplate() : nullptr;
 		m_ra3LocomotorSet.clear();
 		m_ra3CurLocomotor = nullptr;
 		for (size_t i = 0; i < set->size(); ++i)
@@ -1396,6 +1398,11 @@ Bool RA3AIUpdateInterface::chooseLocomotorSetExplicit(LocomotorSetType wst)
 				continue;
 			if (entry.m_template)
 				m_ra3LocomotorSet.addLocomotor(entry.m_template, entry.m_speed, entry.m_gravityMult);
+		}
+		if (m_ra3Mover != nullptr && RA3PhysicsBehavior::ra3NewUpdate())
+		{
+			const RA3Locomotor *first = m_ra3LocomotorSet.getLocomotorAt(0);
+			m_ra3Mover->ra3NewLocomotor(templateWas != nullptr && first != nullptr && first->getLocomotorTemplate() == templateWas);
 		}
 		m_curLocomotorSet = wst;
 		return TRUE;
@@ -1445,6 +1452,7 @@ void RA3AIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 			m_ra3CurLocomotor->setUltraAccurate(FALSE);
 			if (prevLoco != nullptr && RA3Locomotor::ra3LocoXsdOn(getObject()))
 				m_ra3CurLocomotor->setRA3SpeedHeightOffset(prevLoco->getRA3SpeedHeightOffset());
+			m_ra3CurLocomotor->ra3BlendHeightFrom(prevLoco);
 		}
 	}
 	applyRA3LocomotorState();
@@ -1538,6 +1546,12 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 	if (getObject()->isKindOf(KINDOF_IMMOBILE))
 		return UPDATE_SLEEP_FOREVER;
 
+	// (7D7BA0, 7A9870) thrown, or lying: nothing moves it but its physics
+	if (RA3PhysicsBehavior::ra3NewUpdate())
+		if (const RA3PhysicsBehavior *thrown = RA3PhysicsBehavior::of(getObject()))
+			if (thrown->ra3MovesItself())
+				return UPDATE_SLEEP_NONE;
+
 	if (RA3LiftObjectUpdate::isCrashingAirborne(getObject()))
 	{
 		if (PhysicsBehavior *phys = getObject()->getPhysics())
@@ -1593,6 +1607,8 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 			!(RA3Locomotor::ra3LocoDeadOn() && m_ra3CurLocomotor->getRA3LocomotorWorksWhenDead()))
 		{
 			// Dead and locomotor does not run when dead.
+			if (RA3PhysicsBehavior *dead = RA3PhysicsBehavior::of(getObject()))
+				dead->ra3WakeToFall();
 		}
 		else
 		{

@@ -289,6 +289,11 @@ public:
 	/// was given and the frame (FALSE: never); read by the AI (RA3AIPlayer::updateExpansion; not saved)
 	Bool lastFailedAt( Coord3D &pos, UnsignedInt &frame, Int *why = nullptr ) const
 	{ pos = m_failPos; frame = m_failFrame; if (why) *why = m_failWhy; return m_failFrame != 0; }
+	/// (Command & Conquer 3 1.9: 6411DE, 6354C6, 631D60) a glider lands as the original's. GGC_CC3_GLIDE_LAND_OLD=1: lower the nearer it is,
+	/// as before (and with GGC_CC3_FLY_Z_OLD=1)
+	static Bool cc3GlideLandOn();
+	/// it is coming down to land (its MOVING_TO_DISMOUNT): the height it wants is the ground's (6267AE), it does not circle (66465C)
+	static Bool cc3ComingDown( const Object *obj );
 	/// (R5.13) on while held in place (the Sickle in its leap packs up meanwhile)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 
@@ -381,6 +386,17 @@ private:
 	Bool ra3TargetMoved( const Coord3D &aim ) const;
 	/// (rules 4, SM-17) its walk into range given (again), to aim
 	void ra3Walk( AIUpdateInterface *ai, Coord3D aim, UnsignedInt now );
+	enum { CC3_LAND_WAITS, CC3_LAND_THERE, CC3_LAND_OVER };
+	/// (6411DE, 6354C6, 623740) a glider's way to its landing place, an update of it
+	Int cc3LandApproach( Coord3D aim, Real range, UnsignedInt now );
+	/// (602553) from `at` it is in range of the place
+	Bool cc3LandInRange( const Coord3D &at, const Coord3D &aim, Real range ) const;
+	/// (631D60) its landing is done, or given up
+	void cc3LandEnded( Bool aborted );
+	UnsignedInt m_landWalks = 0;	///< (+84) how often it was sent to its landing place
+	Bool m_landPathSeen = FALSE;	///< (+9C) the end of its path was looked at, this time
+	Bool m_landSpotSet = FALSE;
+	Coord3D m_landSpot = { 0.0f, 0.0f, 0.0f };	///< (+90) the end of its path, when that is not in range
 	/// OpenCNC (rules 4, E208 12-08, ABILITY_APPROACH_SPOT; R47T3-2: 81F800, E1 + E2) the approach spot: the first of Red Alert 3's
 	/// 20-unit cells on the line from it toward aim (300 long) whose place is in its start range, the line ended by the first cell
 	/// it may not stand on (or off the map). FALSE: none (the walk goes to aim)

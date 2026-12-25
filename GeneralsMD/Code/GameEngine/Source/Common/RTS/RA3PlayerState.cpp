@@ -23,24 +23,37 @@
 #include "Common/BitFlagsIO.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/MessageStream.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Player.h"
 #include "Common/ResourceGatheringManager.h"
+#include "Common/SageGame.h"
 #include "Common/Team.h"
 #include "Common/TunnelTracker.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/SkirmishAI.h"
 #include "GameLogic/Squad.h"
 #include "GameNetwork/GameInfo.h"
+#include <vector>
 
 /// (CB1D70) the colour of one without a template
 static const Color NO_TEMPLATE_COLOR = 0xffffffff;
+
+//=============================================================================
+Bool RA3Player::startsAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PLAYER_INIT_OLD" );
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
 
 //=============================================================================
 /** (8557A0, E1) everything of the last game goes; then what the template says, or for none the neutral player. His technologies,
@@ -48,7 +61,9 @@ static const Color NO_TEMPLATE_COLOR = 0xffffffff;
 void RA3Player::init( const PlayerTemplate *pt )
 {
 	DEBUG_ASSERTCRASH(m_playerTeamPrototypes.empty(), ("RA3Player::init - he still has teams"));
+	const Bool again = m_currentSelection != nullptr;		// (not when he is made: he has nothing to forget)
 	resetExtension();
+	m_scriptsHold.clear();
 
 	m_attackedFrame = 0;
 	m_isPreorder = FALSE;
@@ -85,6 +100,16 @@ void RA3Player::init( const PlayerTemplate *pt )
 #if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
 	m_DEMO_instantBuild = FALSE;
 #endif
+
+	// (8557A0 makes both relation tables anew, and forgets who attacked him: +252, +256, +269) for the neutral player and those the next
+	// game does not have, nobody else does it. GGC_RA3_PLAYER_INIT_OLD=1: they keep the last game's
+	if (again && startsAsOriginal())
+	{
+		m_playerRelations->m_map.clear();
+		m_teamRelations->m_map.clear();
+		for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+			m_attackedBy[i] = FALSE;
+	}
 
 	if (pt)
 		takeTemplate( *pt );
@@ -142,11 +167,52 @@ void RA3Player::takeNoTemplate()
 }
 
 //=============================================================================
-void RA3Player::updateTeams()
+void RA3Player::updateTeams( TeamsOf whose )
 {
 	for (TeamPrototype *proto : m_playerTeamPrototypes)
+	{
+		if (whose != ALL_TEAMS && scriptsHold( proto ) != (whose == SCRIPTS_TEAMS))
+			continue;
 		for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !it.done(); it.advance())
 			it.cur()->updateGenericScripts();
+	}
+}
+
+//=============================================================================
+/** (854400: its template's +342 puts a computer player's team into the engine AI's list; 84B72C-84B756, E2) one of the map's whose
+	* teamBuildFromOldBuildSystem is on or not said. "defaultSkirmishTeam<Name>" is none of the map's */
+Bool RA3Player::scriptsHold( const TeamPrototype *proto )
+{
+	const std::map<TeamPrototypeID, Bool>::const_iterator known = m_scriptsHold.find( proto->getID() );
+	if (known != m_scriptsHold.end())
+		return known->second;
+	Bool held = FALSE;
+	if (TeamsInfo *info = TheSidesList->findTeamInfo( proto->getName() ))
+	{
+		Bool said = FALSE;
+		const Bool on = info->getDict()->getBool( NAMEKEY( "teamBuildFromOldBuildSystem" ), &said );
+		held = on || !said;
+	}
+	m_scriptsHold[proto->getID()] = held;
+	return held;
+}
+
+//=============================================================================
+/** (844D10 with the set 15, E1; 4F93E0: a set ordered by the ID) the data's UNITS_AND_STRUCTURES of his: SELECTABLE, STRUCTURE or BEACON.
+	* GGC_RA3_PLAYER_INIT_OLD=1, and without the registered sets: each of his objects, team by team, as before */
+void RA3Player::forUnitsAndBuildings( ObjectIterateFunc func, void *userData ) const
+{
+	using namespace RA3GlobalSettings1C;
+	if (!startsAsOriginal() || !registeredObjSetOn() || !isSetLoaded( SET_UNITS_AND_STRUCTURES ))
+	{
+		iterateObjects( func, userData );
+		return;
+	}
+	const std::set<ObjectID> &members = playerObjectSet( getPlayerIndex(), SET_UNITS_AND_STRUCTURES );
+	const std::vector<ObjectID> ids( members.begin(), members.end() );
+	for (ObjectID id : ids)
+		if (Object *obj = TheGameLogic->findObjectByID( id ))
+			func( obj, userData );
 }
 
 //=============================================================================

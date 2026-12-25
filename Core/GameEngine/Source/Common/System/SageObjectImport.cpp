@@ -7863,7 +7863,11 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	// (not the engine's burnt death)
 	s += "    BurnedDeathToUnits = No\n";
 	if (m.getBool("KillPassengersOnDeath", false))
+	{
 		s += "    DamagePercentToUnits = 100%\n";
+		if (!tiberiumGame() && strncmp(engineModule, "RA3", 3) == 0)	// (they are thrown out too: RA3OpenContain)
+			s += "    KillPassengersOnDeath = Yes\n";
+	}
 	else if (m.getFloat("DamagePercentToUnits") > 0)
 		s += "    DamagePercentToUnits = " + num(m.getFloat("DamagePercentToUnits") * 100) + "%\n";
 	if (const Asset *a = m.getRef("EnterSound"))
@@ -10309,6 +10313,7 @@ static void ra3SlotTurretBlocks(std::string &turret, const std::string &notes, c
 			b += "      AllowsPitch = Yes\n";
 			b += "      TurretPitchRate = " + num(ts.getFloat("TurretPitchRate", 180)) + "\n";
 			b += "      MinPhysicalPitch = " + num(ts.getFloat("MinimumPitch") * 180.0f / kPi) + "\n";
+			b += "      RA3PitchHeight = " + num(ts.getFloat("PitchHeight", 0.5f)) + "\n";
 		}
 		b += "      ControlledWeaponSlots =" + slotsOf[k].substr(0, slotsOf[k].size() - 1) + "\n";
 		b += "      RA3SlotTurret = " + ids[k] + "\n";
@@ -10828,6 +10833,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	{
 		s += "  VisionRange = " + num(vision.getFloat("VisionRange")) + "\n";
 		s += "  ShroudClearingRange = " + num(vision.getFloat("ShroudClearingRange")) + "\n";
+		if (vision.getFloat("ShroudClearingHeight", 50.0f) != 50.0f)
+			s += "  RA3ShroudClearingHeight = " + num(vision.getFloat("ShroudClearingHeight", 50.0f)) + "\n";
 	}
 
 	// --- armor: every set, with its conditions (R5.5: the engine has Red Alert 3's by the same names, GameLogic/ArmorSet.h;
@@ -11151,6 +11158,13 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "    GroundHitFX = " + fxList(*fx) + "\n";
 				if (const Asset *bfx = ref(m, "GroundBounceFX", "FXList"))
 					behaviors += "    GroundBounceFX = " + fxList(*bfx) + "\n";
+				if (!tiberiumGame())	// (Command & Conquer 3's are frames; none of its data sets them)
+				{
+					const float low = m.getFloat("ShockStunnedTimeLow", 1.0f), high = m.getFloat("ShockStunnedTimeHigh", 1.0f),
+					            standing = m.getFloat("ShockStandingTime", 1.5f);
+					if (low != 1.0f || high != 1.0f || standing != 1.5f)
+						behaviors += "    ShockTimes = " + num(low) + " " + num(high) + " " + num(standing) + "\n";
+				}
 			}
 			for (const TokenObject &a : modules(t, "AI"))
 				if (a.isType("JetAIUpdate") || transportHelicopterAI(a))
@@ -14754,6 +14768,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					turret += "      AllowsPitch = Yes\n";
 					turret += "      TurretPitchRate = " + num(ts.getFloat("TurretPitchRate", 180)) + "\n";
 					turret += "      MinPhysicalPitch = " + num(ts.getFloat("MinimumPitch") * 180.0f / kPi) + "\n";
+					turret += "      RA3PitchHeight = " + num(ts.getFloat("PitchHeight", 0.5f)) + "\n";
 				}
 				turret += "      ControlledWeaponSlots = @SLOTS@\n";
 				rauTurretSlotLines(turret, rs.id, weaponSetUpdates);
@@ -14823,6 +14838,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 						turret += "      AllowsPitch = Yes\n";
 						turret += "      TurretPitchRate = " + num(ts.getFloat("TurretPitchRate", 180)) + "\n";
 						turret += "      MinPhysicalPitch = " + num(ts.getFloat("MinimumPitch") * 180.0f / kPi) + "\n";
+						turret += "      RA3PitchHeight = " + num(ts.getFloat("PitchHeight", 0.5f)) + "\n";
 					}
 					turret += "      ControlledWeaponSlots = @SLOTS@\n";
 					rauTurretSlotLines(turret, rs.id, weaponSetUpdates);
@@ -16275,6 +16291,7 @@ void Importer::collectPrereqsVisionArmor(const TokenObject &t, BinaryObjectItem 
 		bin.visionRange = vision.getFloat("VisionRange");
 		bin.hasShroudClearingRange = true;
 		bin.shroudClearingRange = vision.getFloat("ShroudClearingRange");
+		bin.ra3ShroudClearingHeight = vision.getFloat("ShroudClearingHeight", 50.0f);
 	}
 
 	static const char *const RA3_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES",
@@ -16900,6 +16917,7 @@ static bool tryConvertAIModuleSpec(BinaryModuleSpec &ms, const std::string &inne
 			else if (k == "RecenterTime") { tu.hasRecenterTime = true; tu.recenterTimeMs = parseU32Ms(toks[2]); }
 			else if (k == "InitiallyDisabled") { tu.hasInitiallyDisabled = true; tu.initiallyDisabled = parseYesNoBool(toks[2]); }
 			else if (k == "FiresWhileTurning") { tu.hasFiresWhileTurning = true; tu.firesWhileTurning = parseYesNoBool(toks[2]); }
+			else if (k == "RA3PitchHeight") { tu.hasRA3PitchHeight = true; tu.ra3PitchHeight = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3IdleTurnRateModifier") { tu.hasRA3IdleTurnRate = true; tu.ra3IdleTurnRate = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3MaxDeflection" && toks.size() >= 4)
 			{
@@ -17732,6 +17750,12 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 			else if (k == "BounceDistance") { ph.hasBounceDistance = true; ph.bounceDistance = (float)atof(toks[2].c_str()); }
 			else if (k == "GroundHitFX" || k == "RA3GroundHitFX") ph.groundHitFX = toks[2];
 			else if (k == "GroundBounceFX") ph.groundBounceFX = toks[2];
+			else if (k == "ShockTimes" && toks.size() >= 5)
+			{
+				ph.hasShockTimes = true;
+				for (int i = 0; i < 3; ++i)
+					ph.shockTimes[i] = (float)atof(toks[2 + i].c_str());
+			}
 			else return false;
 		}
 		ms.kind = (ms.className == "RA3PhysicsBehavior") ? BinaryModuleSpec::MOD_RA3_PHYSICS_BEHAVIOR : BinaryModuleSpec::MOD_PHYSICS;
@@ -18124,6 +18148,7 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "EnterSound") sp->enterSound = toks[2];
 		else if (k == "ExitSound") sp->exitSound = toks[2];
 		else if (k == "DamagePercentToUnits") { sp->hasDamagePercentToUnits = true; sp->damagePercentToUnitsPct = parseFloatStripPct(toks[2]); }
+		else if (k == "KillPassengersOnDeath") sp->killPassengersOnDeath = parseYesNoBool(toks[2]);
 		else if (k == "BurnedDeathToUnits") { sp->hasBurnedDeathToUnits = true; sp->burnedDeathToUnits = parseYesNoBool(toks[2]); }
 		else if (k == "AllowInsideKindOf") { sp->hasAllowInsideKindOf = true; replaceVec(toks, sp->allowInsideKindOf); }
 		else if (k == "ForbidInsideKindOf") { sp->hasForbidInsideKindOf = true; replaceVec(toks, sp->forbidInsideKindOf); }

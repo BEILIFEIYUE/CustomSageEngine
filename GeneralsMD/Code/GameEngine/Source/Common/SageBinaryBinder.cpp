@@ -1416,6 +1416,8 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 			td->m_initiallyDisabled = ts.initiallyDisabled ? TRUE : FALSE;
 		if (ts.hasFiresWhileTurning)
 			td->m_firesWhileTurning = ts.firesWhileTurning ? TRUE : FALSE;
+		if (ts.hasRA3PitchHeight)
+			td->m_ra3PitchHeight = SageBinaryBinder::iniQuantizeNum(ts.ra3PitchHeight);
 		if (ts.hasRA3IdleTurnRate)
 			td->m_ra3IdleTurnRate = SageBinaryBinder::iniQuantizeNum(ts.ra3IdleTurnRate);
 		if (ts.ra3HasMaxDeflection)
@@ -2005,6 +2007,7 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 	if (isRA3Contain)
 	{
 		RA3OpenContainModuleData *oc = static_cast<RA3OpenContainModuleData *>(md);
+		oc->m_killPassengersOnDeath = src.killPassengersOnDeath ? TRUE : FALSE;
 		if (src.hasContainMax)
 			oc->m_containMax = src.containMax;
 		if (!src.enterSound.empty())
@@ -4446,6 +4449,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			gameObject.m_visionInfo.m_visionRange = iniQuantizeNum(item.visionRange);
 		if (item.hasShroudClearingRange)
 			gameObject.m_visionInfo.m_shroudClearingRange = iniQuantizeNum(item.shroudClearingRange);
+		gameObject.m_visionInfo.m_shroudClearingHeight = iniQuantizeNum(item.ra3ShroudClearingHeight);
 		if (item.hasRA3VisionScanMultiplier)
 			gameObject.m_visionInfo.m_scanMultiplier = iniQuantizeNum(item.ra3VisionScanMultiplier);
 		if (item.hasRA3ReinvisibilityDelay)
@@ -4823,11 +4827,17 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					throw INI_INVALID_DATA;
 				RA3PhysicsBehaviorModuleData *pb = static_cast<RA3PhysicsBehaviorModuleData *>(md);
 				const Sage::BinaryPhysicsSpec &ps = ms.physics;
-				pb->m_mass = iniQuantizeNum(ps.mass);
+				pb->m_old.m_mass = iniQuantizeNum(ps.mass);
+				if (ps.hasShockTimes)	// (whole frames, cut: 7CE130, 7D64E0)
+				{
+					pb->m_shockStunnedTimeLow = (UnsignedInt)(ps.shockTimes[0] * (Real)LOGICFRAMES_PER_SECOND);
+					pb->m_shockStunnedTimeHigh = (UnsignedInt)(ps.shockTimes[1] * (Real)LOGICFRAMES_PER_SECOND);
+					pb->m_shockStandingTime = (UnsignedInt)(ps.shockTimes[2] * (Real)LOGICFRAMES_PER_SECOND);
+				}
 				pb->m_gravityMultiplier = iniQuantizeNum(ps.gravityMult);
 				pb->m_killWhenRestingOnGround = ps.killWhenRestingOnGround ? TRUE : FALSE;
 				if (ps.hasMinFallHeightForDamage && TheGlobalData)
-					pb->m_minFallSpeedForDamage = (Real)sqrt(fabs(2.0f * TheGlobalData->m_gravity * iniQuantizeNum(ps.minFallHeightForDamage)));
+					pb->m_old.m_minFallSpeedForDamage = (Real)sqrt(fabs(2.0f * TheGlobalData->m_gravity * iniQuantizeNum(ps.minFallHeightForDamage)));
 				if (ps.hasCurveHeights)
 				{
 					pb->m_shape.firstHeight = iniQuantizeNum(ps.firstHeight);

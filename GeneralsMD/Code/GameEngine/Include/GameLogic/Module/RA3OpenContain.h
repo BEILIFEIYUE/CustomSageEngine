@@ -54,6 +54,7 @@ public:
 	Bool m_passengersInTurret;
 	Int m_numberOfExitPaths;
 	Real m_damagePercentageToUnits;
+	Bool m_killPassengersOnDeath;
 	Bool m_isBurnedDeathToUnits;
 	UnsignedInt m_doorOpenTime;
 	KindOfMaskType m_allowInsideKindOf;
@@ -252,6 +253,7 @@ protected:
 
 	virtual void addOrRemoveObjFromWorld( Object *obj, Bool add );
 	virtual void killRidersWhoAreNotFreeToExit() {}
+	void ra3ThrowOutAndKill();	///< (7A5810, 7B3C00) KillPassengersOnDeath
 
 	void pruneDeadWanters();
 	void passengersChanged( Object *rider, Bool entered );

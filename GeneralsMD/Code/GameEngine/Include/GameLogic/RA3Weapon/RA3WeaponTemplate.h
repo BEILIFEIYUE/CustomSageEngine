@@ -118,6 +118,7 @@ public:
 	virtual Int getDelayBetweenShots(const WeaponBonus& bonus) const override;
 	virtual Int getClipReloadTime(const WeaponBonus& bonus) const override;
 	virtual Int getPreAttackDelay(const WeaponBonus& bonus) const override;
+	/// (725950, 6FEBE0, the template's +324, E1) its ContactWeapon. GGC_RA3_CONTACT_FLAG_OLD=1: a range less than a cell
 	virtual Bool isContactWeapon() const override;
 	/// the damage expected on a target (0: none), from the summary of its nuggets the import made (its direct damage)
 	virtual Real estimateWeaponTemplateDamage(

@@ -38,7 +38,9 @@
 #include "Common/GameState.h"
 #include "Common/GameUtility.h"
 #include "Common/ModuleFactory.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/SageGame.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
 #include "Common/SpecialPower.h"
@@ -109,6 +111,7 @@
 
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
@@ -4983,7 +4986,10 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 
 	if (oldOwner!=newOwner && newOwner->isSkirmishAIPlayer() && !ra3HandedOver) {
 		// The skirmish ai doesn't know what to do with captured faction buildings except sell them.
-		if (isFactionStructure()) {
+		// (779710, E1: Red Alert 3's computer keeps them)
+		const char *sellsOld = GGC_LOGIC_ENV("GGC_RA3_AI_KEEP_CAPTURED_OLD");
+		const Bool keeps = Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(sellsOld != nullptr && sellsOld[0] == '1');
+		if (isFactionStructure() && !keeps) {
 			TheBuildAssistant->sellObject( this );
 		}
 	}
@@ -5261,6 +5267,8 @@ void Object::onPartitionCellChange()
 //-------------------------------------------------------------------------------------------------
 void Object::handlePartitionCellMaintenance()
 {
+	if (m_partitionData)
+		ThePartitionManager->onOwnerMayChange(m_partitionData);
 	handleShroud();
 	handleValueMap();
 	handleThreatMap();
@@ -5454,9 +5462,11 @@ void Object::look()
 				}
 
 				Coord3D pos = *getPosition();
-				ThePartitionManager->doShroudReveal( pos.x, pos.y, shroudClearingRange, lookingMask );
+				const Real eyeHeight = ThePartitionManager->getEyeHeight( this );
+				ThePartitionManager->doShroudReveal( pos.x, pos.y, shroudClearingRange, lookingMask, eyeHeight );
 
 				m_partitionLastLook->m_where = pos;
+				m_partitionLastLook->m_eyeHeight = eyeHeight;
 				m_partitionLastLook->m_forWhom = lookingMask;
 				m_partitionLastLook->m_howFar = getShroudClearingRange();
 
@@ -5509,7 +5519,8 @@ void Object::unlook()
 	ThePartitionManager->queueUndoShroudReveal(m_partitionLastLook->m_where.x,
 																				m_partitionLastLook->m_where.y,
 																				m_partitionLastLook->m_howFar,
-																				m_partitionLastLook->m_forWhom
+																				m_partitionLastLook->m_forWhom,
+																				m_partitionLastLook->m_eyeHeight
 																				);
 
 //			DEBUG_LOG(( "A %s queues an unlook at %f, %f for %x at range %f",

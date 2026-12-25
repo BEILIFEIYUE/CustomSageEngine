@@ -97,5 +97,9 @@ every 60: report m1 m2 m3
 # m1's exit end now the original's ((115, 0) snapped: (1101, 1601), as t38m's 979 / 981 / 985, E3), 29.5 farther: on the
 # turntable 3 frames later, 12 frames of 8 by logic 85 (96; M2-12's forecast). GGC_RA3_RALLY_OFFSET40_OLD=1: 120 as before
 170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect m1 cargo = 120
-170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect m1 cargo = 96
+# (12-24, cut from Zero Hour) the miner's way out is AIFollowExitProductionPathState (80FD40's 7, vtable C57A68, E1) with one point (7B6A00,
+# E1): it stands a frame at the end, turns the 46 degrees where it stands (2 frames) and drives on; the recordings' miners stand 0 or 1 frame
+# and turn where they stand (979, 981, 985: miner_rec_1122.md 5.2, 5.3, E3). One frame of 8 fewer. GGC_RA3_AISTATE_ZH_OLD=1: 96, turning as it drives
+170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD ifr4new GGC_RA3_RALLY_OFFSET40_OLD ifr4new GGC_RA3_AISTATE_ZH_OLD expect m1 cargo = 88
+170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD ifr4new GGC_RA3_RALLY_OFFSET40_OLD ifr4old GGC_RA3_AISTATE_ZH_OLD expect m1 cargo = 96
 2100: quit

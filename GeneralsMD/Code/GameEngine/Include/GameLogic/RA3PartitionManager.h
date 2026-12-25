@@ -22,6 +22,8 @@
 #pragma once
 
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3ContactManager.h"
+#include "GameLogic/RA3PartitionTree.h"
 
 class AIUpdateInterface;
 
@@ -54,9 +56,40 @@ protected:
 #endif
 };
 
+/**
+ * The original has three managers for what is one here: the queries' (CE2F9C, "ThePartitionManager": m_tree), the shroud's (CE2FA0,
+ * "TheShroudManager": the cells) and the collisions' (CE2FA4, "TheCollisionManager": m_contacts). Each part's switch, set to 1, is
+ * PartitionManager's way, shared with Zero Hour; m_tree and m_contacts are kept up all the same
+ */
 class RA3PartitionManager : public PartitionManager
 {
 public:
+	/// ThePartitionManager in a SAGE game, else nullptr
+	static RA3PartitionManager *get();
+	virtual ~RA3PartitionManager() override;
+
+	virtual void init() override;
+	virtual void update() override;
+	virtual void loadPostProcess() override;
+	void noteMapArea();										///< 995260: the map's border is another one: the queries' area with it
+
+	virtual void onRegistered( PartitionData *data ) override;
+	virtual void onUnregister( PartitionData *data ) override;
+	virtual void onMoved( PartitionData *data ) override;
+	virtual void onOwnerMayChange( PartitionData *data ) override;
+
+	virtual SimpleObjectIterator *iterateAllObjects( PartitionFilter **filters ) override;		///< 996FC0
+	virtual Bool geomCollidesWithGeom( const Coord3D *pos1, const GeometryInfo &geom1, Real angle1, const Coord3D *pos2,
+		const GeometryInfo &geom2, Real angle2 ) const override;		///< 9881D0
+	virtual Bool isColliding( const Object *a, const Object *b ) const override;		///< 6FBE70 with no frame ahead
+	virtual Bool isClearLineOfSightTerrain( const Object *obj, const Coord3D &objPos, const Object *other, const Coord3D &otherPos ) override;	///< 5C63F0
+
+	virtual Bool isHiddenInFog( const Object *obj, Int playerIndex, Bool everSeen ) const override;		///< 6FCD90
+	virtual Real getEyeHeight( const Object *obj ) const override;		///< 717F70
+	virtual void doShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight ) override;		///< 992960
+	virtual void undoShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight ) override;		///< 992A90
+	virtual void queueUndoShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight ) override;	///< 992DF0
+
 	virtual void getGridExtent( Region3D *extent ) const override;
 	virtual Bool findPositionAround( const Coord3D *center, const FindPositionOptions *options, Coord3D *result ) override;	///< 866350
 	virtual PartitionFilter *newAutoAcquireFilter( const Object *shooter ) const override;
@@ -66,8 +99,29 @@ public:
 
 protected:
 	virtual void afterContacts() const override;
+	virtual void findInRange( const Object *obj, const Coord3D *pos, Real maxDist, DistanceCalculationType dc, PartitionFilter **filters,
+		IterOrderType order, SimpleObjectIterator *iter ) override;		///< 9970F0
+	virtual Object *findClosest( const Object *obj, const Coord3D *pos, Real maxDist, DistanceCalculationType dc, PartitionFilter **filters,
+		Real *closestDist, Coord3D *closestVec ) override;						///< 996020
+	virtual Bool findsContactsByCells() const override;
+	virtual void undoSight( const SightingInfo &sight ) override;
 
 private:
+	/// an object's places in m_tree and m_contacts (nullptr: it is not in it): its PartitionData's index entry
+	struct Entry
+	{
+		RA3PartitionTree::Node *node;
+		RA3ContactManager::Body *body;
+	};
+
+	/// 9917E0: a circle of cells of which each player in the mask has one looker more, or less
+	void lookAround( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight, Bool look );
+	Bool isClearOver( const Coord3D &from, const Coord3D &to ) const;		///< 8E6F60
+
+	RA3PartitionTree m_tree;
+	RA3ContactManager m_contacts;
+	std::vector<Real> m_ground;		///< (9939D0, a cell's +44) the ground's height in the middle of each cell as the map began
+
 	/// 8645F0: whether the place at that distance and angle from center will do
 	Bool tryPosition( const Coord3D &center, Real dist, Real angle, const FindPositionOptions &options, Coord3D *result );
 	Bool isInTheWay( const Object *obj, const FindPositionOptions &options ) const;		///< (8645F0) an object standing there

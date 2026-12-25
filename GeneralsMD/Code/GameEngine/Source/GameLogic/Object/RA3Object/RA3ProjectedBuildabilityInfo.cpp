@@ -31,6 +31,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/BuildAssistant.h"
+#include "Common/RA3BuildAssistant.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/SageSettings/SageBuildSystemSettings.h"
@@ -1551,7 +1552,8 @@ Bool RA3BuildabilityGrid::clearOfObjects(const ThingTemplate *what, const Coord3
 		    them->isKindOf(KINDOF_INERT))
 			continue;
 		const Relationship rel = builder ? builder->getRelationship(them) : NEUTRAL;
-		if (rel == ALLIES && (them->testStatus(OBJECT_STATUS_IS_USING_ABILITY) || (them->getAI() && them->getAI()->isBusy())))
+		const Bool ownOverlap = RA3BuildAssistant::ownOverlapOn();
+		if (!ownOverlap && rel == ALLIES && (them->testStatus(OBJECT_STATUS_IS_USING_ABILITY) || (them->getAI() && them->getAI()->isBusy())))
 			return FALSE;
 		if (them->isKindOf(KINDOF_IMMOBILE))
 		{
@@ -1567,7 +1569,7 @@ Bool RA3BuildabilityGrid::clearOfObjects(const ThingTemplate *what, const Coord3
 						return FALSE;
 			continue;
 		}
-		if (them->isDisabled() || rel == ENEMIES)
+		if (ownOverlap ? RA3BuildAssistant::isUnitInTheWay(them, rel) : (them->isDisabled() || rel == ENEMIES))
 			return FALSE;
 	}
 	return TRUE;

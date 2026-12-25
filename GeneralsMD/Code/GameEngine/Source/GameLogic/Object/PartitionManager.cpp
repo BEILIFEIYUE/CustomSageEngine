@@ -1526,6 +1526,7 @@ PartitionData::PartitionData()
 	m_doneFlag = 0;
 	m_dirtyStatus = NOT_DIRTY;
 	m_lastCell = nullptr;
+	m_indexEntry = nullptr;
 	for (int i = 0; i < MAX_PLAYER_COUNT; ++i)
 	{
 		m_everSeenByPlayer[i] = false;
@@ -1634,20 +1635,8 @@ ObjectShroudStatus PartitionData::getShroudedStatus(Int playerIndex)
 			if (m_object && m_ghostObject)	//object does not exist for modules holding only GhostObjects
 			{
 				//fogged but may not be visible if faction unit or faction building that has not been seen before
-				Player *player=ThePlayerList->getNthPlayer(playerIndex);
-				if (player->getRelationship(m_object->getTeam()) == NEUTRAL)
-				{
-					//anything neutral that moves around will not be rendered inside fog.
-					if (!m_object->isKindOf(KINDOF_IMMOBILE))
-						m_shroudedness[playerIndex] = OBJECTSHROUD_SHROUDED;
-				}
-				else	//Not neutral
-				{
-					//enemy unit will always be shrouded unless it's a building that's already been seen by the player.  Fogged Mines are also always
-					//shroued no matter what.
-					if (!(m_object->isKindOf(KINDOF_IMMOBILE) && m_everSeenByPlayer[playerIndex]) || m_object->isKindOf(KINDOF_MINE))
-						m_shroudedness[playerIndex] = OBJECTSHROUD_SHROUDED;
-				}
+				if (ThePartitionManager->isHiddenInFog(m_object, playerIndex, m_everSeenByPlayer[playerIndex]))
+					m_shroudedness[playerIndex] = OBJECTSHROUD_SHROUDED;
 				if (m_shroudedness[playerIndex] == OBJECTSHROUD_FOGGED)
 				{
 					//successfully applied fog to object so check if we need to freeze it's state
@@ -1698,6 +1687,20 @@ ObjectShroudStatus PartitionData::getShroudedStatus(Int playerIndex)
 	}
 
 	return m_shroudedness[playerIndex];
+}
+
+//-----------------------------------------------------------------------------
+Bool PartitionManager::isHiddenInFog( const Object *obj, Int playerIndex, Bool everSeen ) const
+{
+	Player *player=ThePlayerList->getNthPlayer(playerIndex);
+	if (player->getRelationship(obj->getTeam()) == NEUTRAL)
+	{
+		//anything neutral that moves around will not be rendered inside fog.
+		return !obj->isKindOf(KINDOF_IMMOBILE);
+	}
+	//enemy unit will always be shrouded unless it's a building that's already been seen by the player.  Fogged Mines are also always
+	//shroued no matter what.
+	return !(obj->isKindOf(KINDOF_IMMOBILE) && everSeen) || obj->isKindOf(KINDOF_MINE);
 }
 
 //-----------------------------------------------------------------------------
@@ -2287,6 +2290,8 @@ theObjName = obj->getTemplate()->getName();
 void PartitionData::makeDirty(Bool needToUpdateCells)
 {
 	//DEBUG_LOG(("makeDirty for pd %08lx obj %08lx",this,m_object));
+	if (needToUpdateCells && m_indexEntry)
+		ThePartitionManager->onMoved(this);
 	if (!ThePartitionManager->isInListDirtyModules(this))
 	{
 		if (needToUpdateCells)
@@ -2865,7 +2870,7 @@ void PartitionManager::update()
 				dirty->friend_updateCellsTouched();
 			}
 
-			if (collideEm && !dirty->getObject()->isKindOf(KINDOF_IMMOBILE))
+			if (collideEm && findsContactsByCells() && !dirty->getObject()->isKindOf(KINDOF_IMMOBILE))
 			{
 				dirty->addPossibleCollisions(&ctList);
 			}
@@ -2976,6 +2981,7 @@ void PartitionManager::registerObject( Object* object )
 
 	// add module to object
 	mod->attachToObject( object );
+	onRegistered( mod );
 
 }
 
@@ -2990,6 +2996,7 @@ void PartitionManager::unRegisterObject( Object* object )
 	PartitionData *mod = object->friend_getPartitionData();
 	if( mod == nullptr )
 		return;
+	onUnregister( mod );
 
 	GhostObject *ghost;
 
@@ -3571,6 +3578,21 @@ Object *PartitionManager::getClosestObjects(
 	return closestObj;	// might be null...
 }
 
+//-----------------------------------------------------------------------------
+void PartitionManager::findInRange( const Object *obj, const Coord3D *pos, Real maxDist, DistanceCalculationType dc, PartitionFilter **filters,
+	IterOrderType order, SimpleObjectIterator *iter )
+{
+	getClosestObjects(obj, pos, maxDist, dc, filters, iter, nullptr, nullptr);
+	iter->sort(order);
+}
+
+//-----------------------------------------------------------------------------
+Object *PartitionManager::findClosest( const Object *obj, const Coord3D *pos, Real maxDist, DistanceCalculationType dc, PartitionFilter **filters,
+	Real *closestDist, Coord3D *closestVec )
+{
+	return getClosestObjects(obj, pos, maxDist, dc, filters, nullptr, closestDist, closestVec);
+}
+
 
 //-----------------------------------------------------------------------------
 Object *PartitionManager::getClosestObject(
@@ -3582,7 +3604,7 @@ Object *PartitionManager::getClosestObject(
 	Coord3D *closestDistVec
 )
 {
-	return getClosestObjects(obj, nullptr, maxDist, dc, filters, nullptr, closestDist, closestDistVec);
+	return findClosest(obj, nullptr, maxDist, dc, filters, closestDist, closestDistVec);
 }
 
 //-----------------------------------------------------------------------------
@@ -3595,7 +3617,7 @@ Object *PartitionManager::getClosestObject(
 	Coord3D *closestDistVec
 )
 {
-	return getClosestObjects(nullptr, pos, maxDist, dc, filters, nullptr, closestDist, closestDistVec);
+	return findClosest(nullptr, pos, maxDist, dc, filters, closestDist, closestDistVec);
 }
 
 //-----------------------------------------------------------------------------
@@ -3732,9 +3754,7 @@ SimpleObjectIterator *PartitionManager::iterateObjectsInRange(
 	SimpleObjectIterator *iter = newInstance(SimpleObjectIterator);
 	iterHolder.hold(iter);
 
-	getClosestObjects(obj, nullptr, maxDist, dc, filters, iter, nullptr, nullptr);
-
-	iter->sort(order);
+	findInRange(obj, nullptr, maxDist, dc, filters, order, iter);
 	iterHolder.release();
 	return iter;
 }
@@ -3752,9 +3772,7 @@ SimpleObjectIterator *PartitionManager::iterateObjectsInRange(
 	SimpleObjectIterator *iter = newInstance(SimpleObjectIterator);
 	iterHolder.hold(iter);
 
-	getClosestObjects(nullptr, pos, maxDist, dc, filters, iter, nullptr, nullptr);
-
-	iter->sort(order);
+	findInRange(nullptr, pos, maxDist, dc, filters, order, iter);
 	iterHolder.release();
 	return iter;
 }
@@ -3777,7 +3795,7 @@ SimpleObjectIterator* PartitionManager::iteratePotentialCollisions(
 	PartitionFilterWouldCollide filter(*pos, geom, angle, true);
 	PartitionFilter *filters[] = { &filter, nullptr };
 
-	getClosestObjects(nullptr, pos, maxDist, use2D ? FROM_BOUNDINGSPHERE_2D : FROM_BOUNDINGSPHERE_3D, filters, iter, nullptr, nullptr);
+	findInRange(nullptr, pos, maxDist, use2D ? FROM_BOUNDINGSPHERE_2D : FROM_BOUNDINGSPHERE_3D, filters, ITER_FASTEST, iter);
 
 	iterHolder.release();
 	return iter;
@@ -4099,7 +4117,7 @@ Bool ZHPartitionManager::findPositionAround( const Coord3D *center,
 // is in Object where Allies make sense.  AddLooker literally just adds a looker for the player you specify.
 // This way, Full map reveals and Observer mode active look will not carry over to all
 // allies.  They'll use the RevealWholeDamnMap series, which call addLooker directly.
-void PartitionManager::doShroudReveal(Real centerX, Real centerY, Real radius, PlayerMaskType playerMask)
+void PartitionManager::doShroudReveal(Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real /*eyeHeight*/)
 {
 	Int cellCenterX, cellCenterY;
 	worldToCell(centerX, centerY, &cellCenterX, &cellCenterY);
@@ -4137,7 +4155,7 @@ void PartitionManager::processPendingUndoShroudRevealQueue( Bool considerTimesta
 	{
 		SightingInfo *thisInfo = m_pendingUndoShroudReveals.front();
 
-		undoShroudReveal( thisInfo->m_where.x, thisInfo->m_where.y, thisInfo->m_howFar, thisInfo->m_forWhom );
+		undoSight( *thisInfo );
 
 		deleteInstance(thisInfo);
 		m_pendingUndoShroudReveals.pop();
@@ -4166,7 +4184,13 @@ void PartitionManager::resetPendingUndoShroudRevealQueue()
 }
 
 //-----------------------------------------------------------------------------
-void PartitionManager::undoShroudReveal(Real centerX, Real centerY, Real radius, PlayerMaskType playerMask)
+void PartitionManager::undoSight( const SightingInfo &sight )
+{
+	undoShroudReveal( sight.m_where.x, sight.m_where.y, sight.m_howFar, sight.m_forWhom );
+}
+
+//-----------------------------------------------------------------------------
+void PartitionManager::undoShroudReveal(Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real /*eyeHeight*/)
 {
 	Int cellCenterX, cellCenterY;
 	worldToCell(centerX, centerY, &cellCenterX, &cellCenterY);
@@ -4188,7 +4212,7 @@ void PartitionManager::undoShroudReveal(Real centerX, Real centerY, Real radius,
 }
 
 //-----------------------------------------------------------------------------
-void PartitionManager::queueUndoShroudReveal(Real centerX, Real centerY, Real radius, PlayerMaskType playerMask)
+void PartitionManager::queueUndoShroudReveal(Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight)
 {
 	UnsignedInt now = TheGameLogic->getFrame();
 	SightingInfo *newInfo = newInstance(SightingInfo);
@@ -4198,6 +4222,7 @@ void PartitionManager::queueUndoShroudReveal(Real centerX, Real centerY, Real ra
 	newInfo->m_howFar = radius;
 	newInfo->m_forWhom = playerMask;
 	newInfo->m_data = now + TheGlobalData->m_unlookPersistDuration;
+	newInfo->m_eyeHeight = eyeHeight;
 
 	m_pendingUndoShroudReveals.push(newInfo);
 }
@@ -4249,7 +4274,7 @@ void PartitionManager::undoShroudCover(Real centerX, Real centerY, Real radius, 
 }
 
 //-----------------------------------------------------------------------------
-void PartitionManager::doThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask)
+void ZHPartitionManager::doThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask)
 {
 	Int cellCenterX, cellCenterY;
 	worldToCell(centerX, centerY, &cellCenterX, &cellCenterY);
@@ -4282,7 +4307,7 @@ void PartitionManager::doThreatAffect( Real centerX, Real centerY, Real radius, 
 }
 
 //-----------------------------------------------------------------------------
-void PartitionManager::undoThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask)
+void ZHPartitionManager::undoThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask)
 {
 	Int cellCenterX, cellCenterY;
 	worldToCell(centerX, centerY, &cellCenterX, &cellCenterY);
@@ -5307,40 +5332,8 @@ PartitionFilterWouldCollide::PartitionFilterWouldCollide(const Coord3D& pos, con
 
 Bool PartitionFilterWouldCollide::allow(Object *objOther)
 {
-	// OpenCNC (GeometryExtension): with all their shapes
-	if (m_geom.getShapes() || objOther->getGeometryInfo().getShapes())
-	{
-		CollideLocAndNormal cloc;
-		return shapesCollide(&m_position, m_geom, m_angle, objOther->getPosition(), objOther->getGeometryInfo(),
-		                        objOther->getOrientation(), &cloc, TRUE) == m_desiredCollisionResult;
-	}
-	CollideInfo thisInfo(&m_position, m_geom, m_angle);
-	CollideInfo thatInfo(objOther->getPosition(), objOther->getGeometryInfo(), objOther->getOrientation());
-
-  Bool doesCollide;
-
-	// invariant for all geometries: first do z collision check.
-	if (thisInfo.position.z + thisInfo.geom.getMaxHeightAbovePosition() >= thatInfo.position.z &&
-			thisInfo.position.z <= thatInfo.position.z + thatInfo.geom.getMaxHeightAbovePosition())
-	{
-		GeometryType thisGeom = m_geom.getGeomType();
-		GeometryType thatGeom = objOther->getGeometryInfo().getGeomType();
-
-		//
-		// NOTE: This assumes geometry enumerations that start at GEOMETRY_FIRST AND depends on the
-		// order in which they appear in the enum list
-		//
-		CollideTestProc collideProc = theCollideTestProcs[ (thisGeom - GEOMETRY_FIRST) * GEOMETRY_NUM_TYPES + (thatGeom - GEOMETRY_FIRST) ];
-		CollideLocAndNormal cinfo;
-		doesCollide = (*collideProc)(&thisInfo, &thatInfo, &cinfo);
-	}
-	else
-	{
-		// no z-intersection -> no collision.
-		doesCollide = false;
-	}
-
-  return doesCollide == m_desiredCollisionResult;
+	return ThePartitionManager->geomCollidesWithGeom(&m_position, m_geom, m_angle, objOther->getPosition(), objOther->getGeometryInfo(),
+		objOther->getOrientation()) == m_desiredCollisionResult;
 }
 
 //-----------------------------------------------------------------------------
@@ -5899,6 +5892,7 @@ void SightingInfo::reset()
 	m_howFar = 0.0f;
 	m_forWhom = 0;
 	m_data = 0;
+	m_eyeHeight = CIRCLE_SIGHT;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -5918,13 +5912,14 @@ void SightingInfo::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer Method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: OpenCNC: the eye height, in a SAGE game only. One of version 1 was a circle and is undone as one */
 // ------------------------------------------------------------------------------------------------
 void SightingInfo::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = TheGlobalData->m_ra3Only ? 2 : 1;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -5939,6 +5934,11 @@ void SightingInfo::xfer( Xfer *xfer )
 
 	// how much
 	xfer->xferUnsignedInt( &m_data );
+
+	if( version >= 2 )
+		xfer->xferReal( &m_eyeHeight );
+	else
+		m_eyeHeight = CIRCLE_SIGHT;
 
 }
 

@@ -39,6 +39,7 @@
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 
 #include <algorithm>
 #include <cmath>
@@ -727,7 +728,7 @@ Bool RA3ShieldSphereUpdate::ra3RegisterShot(const Object *projectile)
 void RA3ShieldSphereUpdate::ra3FrameStart(UnsignedInt now)
 {
 	const Bool sweep = ra3SweepOn();
-	if (!sweep && !RA3MagneticEffectUpdate::ra3PullOn())
+	if (!sweep && !RA3MagneticEffectUpdate::ra3PullOn() && !RA3PhysicsBehavior::ra3NewUpdate())	// (6FD340: every speed is read from it)
 		return;
 	for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
 		if (!o->isKindOf(KINDOF_IMMOBILE) && !(RA3ObjectExtension::poseHasSaved(o) && RA3ObjectExtension::poseStamp(o) == now))

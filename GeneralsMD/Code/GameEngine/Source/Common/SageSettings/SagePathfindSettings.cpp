@@ -24,6 +24,7 @@ void SagePathfindSettings::load(SageAssetManager *mgr)
 		return;
 	m_maxPathfindCellsPerFrame = s.integer("MaxPathfindCellsPerFrame", 2000);
 	m_maxCellsAdjustDestination = s.integer("MaxCellsAdjustDestination", 400);
+	m_maxCellsAdjustToPossibleDestination = s.integer("MaxCellsAdjustToPossibleDestination", 400);
 	m_maxCellsAdjustToNearestValidCell = s.integer("MaxCellsAdjustToNearestValidCell", 400);
 	m_maxExtraCollisionResponsePathsPerFrame = s.integer("MaxExtraCollisionResponsePathsPerFrame", 5);
 	m_maxExtraMoveAwayFromPathPathsPerFrame = s.integer("MaxExtraMoveAwayFromPathPathsPerFrame", 1);

@@ -123,6 +123,8 @@ public:
 	static void savePose(Object *obj, UnsignedInt frame);
 	static Bool poseHasSaved(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_poseHasSaved : FALSE; }
 	static UnsignedInt poseStamp(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_poseStamp : 0; }
+	/// (+0x1E8) the pose saved last: at this frame's start; none yet: where it is
+	static const Coord3D &poseSaved(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x && x->m_poseHasSaved ? x->m_poseSaved : *obj->getPosition(); }
 	/// 6DAB30's start of a projectile's step: the last one (+0x21C) when there is one, else where it is
 	static const Coord3D &poseLast(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x && x->m_poseHasLast ? x->m_poseLast : *obj->getPosition(); }
 	/// 6FD340 (E1): its speed a frame by the pose history; steppedNow (STAND-IN for the mover's own step this frame, +0x236): where it

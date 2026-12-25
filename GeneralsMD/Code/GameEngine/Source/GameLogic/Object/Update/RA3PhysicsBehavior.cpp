@@ -30,6 +30,7 @@
 #include "Common/INI.h"
 #include "Common/LogicSwitch.h"
 #include "Common/PerfTimer.h"
+#include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/UnitTrace.h"
@@ -47,6 +48,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CrushDie.h"
 #include "GameLogic/Module/RA3HeightDieUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
@@ -63,7 +65,9 @@
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"
 #include "WWMath/quat.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Weapon/RA3MetaImpactNugget.h"
 
 #define RA3_MOTIVE_FRAMES ((Int)(LOGICFRAMES_PER_SECOND / 3))
 #define SLEEPY_PHYSICS
@@ -116,8 +120,17 @@ static Bool ra3PerpsLogicallyEqual(Real perpOne, Real perpTwo)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// the lying's least and most and the getting up, in seconds: whole frames, cut (7CE130, 7D64E0)
+static void parseRA3ShockTimes(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+{
+	for (int i = 0; i < 3; ++i)
+		((UnsignedInt *)store)[i] = (UnsignedInt)(INI::scanReal(ini->getNextToken()) * (Real)LOGICFRAMES_PER_SECOND);
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3PhysicsBehaviorModuleData::RA3PhysicsBehaviorModuleData()
 {
+	m_killWhenRestingOnGround = false;
 	m_gravityMultiplier = 1.0f;
 	m_tumbleRandomly = false;
 	m_maxRotationVelocity[0] = m_maxRotationVelocity[1] = m_maxRotationVelocity[2] = 360.0f;
@@ -135,10 +148,13 @@ RA3PhysicsBehaviorModuleData::RA3PhysicsBehaviorModuleData()
 //-------------------------------------------------------------------------------------------------
 void RA3PhysicsBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
-	RA3PhysicsOldStepsData::buildFieldParse(p);
+	UpdateModuleData::buildFieldParse(p);
+	p.add(RA3PhysicsOldStepsData::getFieldParse(), offsetof( RA3PhysicsBehaviorModuleData, m_old ));
 
 	static const FieldParse dataFieldParse[] =
 	{
+		{ "KillWhenRestingOnGround", INI::parseBool, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_killWhenRestingOnGround ) },
+		{ "ShockTimes", parseRA3ShockTimes, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_shockStunnedTimeLow ) },
 		{ "GravityMult", INI::parseReal, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_gravityMultiplier ) },
 		{ "GravityMultiplier", INI::parseReal, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_gravityMultiplier ) },
 		{ "CurveHeights", parseRA3Reals<2>, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_shape.firstHeight ) },
@@ -290,7 +306,7 @@ Real ra3LayerGround(Real x, Real y, Real z)
 
 //-------------------------------------------------------------------------------------------------
 RA3PhysicsBehavior::RA3PhysicsBehavior(Thing *thing, const ModuleData *moduleData)
-	: RA3PhysicsOldSteps(thing, moduleData)
+	: RA3PhysicsOldSteps(thing, moduleData, &static_cast<const RA3PhysicsBehaviorModuleData *>(moduleData)->m_old)
 {
 	m_motiveAccel.zero();
 	m_motiveFrame = 0;
@@ -304,6 +320,13 @@ RA3PhysicsBehavior::~RA3PhysicsBehavior()
 {
 	delete m_flight;
 	m_flight = nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3PhysicsBehavior::ra3NewUpdate()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PHYS_UPDATE_OLD");
+	return !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -431,16 +454,52 @@ void RA3PhysicsBehavior::ra3StartCurveInternal(const Coord3D &target, Real apex,
 	m_prevAccel.zero();
 	m_velMag = RA3_INVALID_VEL_MAG;
 	m_yawRate = m_pitchRate = m_rollRate = 0.0f;
-	ra3Step();
-	ra3Step();
+	if (ra3NewUpdate())
+	{
+		// (7CF340, 7D6100, 7CDE50) let go in the air: FREEFALL, no more HELD, till it lands (7BA340)
+		if (f.releaseHeld && obj->isDisabledByType(DISABLED_HELD))
+		{
+			obj->clearDisabled(DISABLED_HELD);
+			obj->setDisabled(DISABLED_FREEFALL);
+		}
+		// (757840) two steps at once, its pose kept between them
+		ra3StepOfCurve();
+		RA3ObjectExtension::savePose(obj, TheGameLogic->getFrame());
+		ra3StepOfCurve();
+	}
+	else
+	{
+		ra3Step();
+		ra3Step();
+	}
 	f.launchFrame = TheGameLogic->getFrame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (757840, 771420) in a container that is no HORDE: it is not thrown
+static Bool ra3HeldInside(const Object *obj)
+{
+	const Object *in = obj->getContainedBy();
+	return in != nullptr && !(RA3PhysicsBehavior::ra3NewUpdate() &&
+		RA3GameObjectTemplate::of(in->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_HORDE));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7D64E0) a point of the curve, then 695E80: a bridge's layer left where the bridge has no cell under it
+void RA3PhysicsBehavior::ra3StepOfCurve()
+{
+	const Bool places = ra3InFlight() && m_flight->index < (UnsignedInt)m_flight->pts.size();
+	ra3Step();
+	Object *obj = getObject();
+	if (places && TheAI != nullptr && RA3Pathfinder::ra3Rules4Game() && !obj->isDestroyed())
+		RA3Pathfinder::get()->ra3UnitLayerStep(obj, nullptr, (Int)obj->getLayer());
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3PhysicsBehavior::ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher, const WeaponTemplate *landWeapon)
 {
 	Object *obj = getObject();
-	if (obj->getContainedBy() != nullptr)
+	if (ra3HeldInside(obj))
 		return FALSE;
 	ra3StartCurveInternal(target, apex, speed, launcher, landWeapon);
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
@@ -725,7 +784,10 @@ Coord3D RA3PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *laun
 {
 	Object *obj = getObject();
 	const Coord3D pos = *obj->getPosition();
-	if (obj->getContainedBy() != nullptr)
+	if (ra3HeldInside(obj))
+		return pos;
+	// (771420) no aircraft alive
+	if (ra3NewUpdate() && obj->isKindOf(KINDOF_AIRCRAFT) && !obj->isEffectivelyDead())
 		return pos;
 	const RA3PhysicsBehaviorModuleData *d = getRA3PhysicsBehaviorModuleData();
 	ra3KnockCancelAbilities(obj);
@@ -740,11 +802,18 @@ Coord3D RA3PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *laun
 	tgt.x = pos.x + l.disp.x;
 	tgt.y = pos.y + l.disp.y;
 	tgt.z = pos.z + l.disp.z;
+	// (0x771420 -> 0x6A75A0, E1) down on a cell it may be on; its speed stays the first point's
+	if (RA3Pathfinder::ra3ThrowLandCellOn() && RA3Pathfinder::get() != nullptr)
+		RA3Pathfinder::get()->ra3ThrowLanding(obj, pos, tgt);
 	Region3D extent;
 	TheTerrainLogic->getExtent(&extent);
 	tgt.x = tgt.x < extent.lo.x ? extent.lo.x : (tgt.x > extent.hi.x ? extent.hi.x : tgt.x);
 	tgt.y = tgt.y < extent.lo.y ? extent.lo.y : (tgt.y > extent.hi.y ? extent.hi.y : tgt.y);
 	tgt.z = ra3LayerGround(tgt.x, tgt.y, tgt.z + 10.0f);
+	// (771420 -> 85A780) on the water, not on its floor
+	Real waterZ = 0.0f;
+	if (ra3NewUpdate() && TheTerrainLogic->isUnderwater(tgt.x, tgt.y, &waterZ) && waterZ > tgt.z)
+		tgt.z = waterZ;
 	if (randomYaw)
 	{
 		RA3Flight &f = ra3Flight();
@@ -787,6 +856,14 @@ Real RA3PhysicsBehavior::ra3CarrierSpeed(const Object *obj)
 	const RA3Mover *mover = ra3Ai->getRA3Mover();
 	const Real speed = mover != nullptr ? mover->getLoco().speed : (obj->getPhysics() != nullptr ? obj->getPhysics()->getForwardSpeed2D() : 0.0f);
 	return speed > 0.0f ? speed : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3PhysicsBehavior::ra3Moves(const Object *obj, Real above)
+{
+	if (ra3NewUpdate())
+		return ra3CarrierSpeed(obj) > above;
+	return obj->getPhysics() != nullptr && obj->getPhysics()->getVelocityMagnitude() > above;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -889,11 +966,108 @@ void RA3PhysicsBehavior::ra3CurveEnd()
 	const RA3PhysicsBehaviorModuleData *d = getRA3PhysicsBehaviorModuleData();
 	if (d->m_groundHitFX)
 		SageFXList::doFXPos(d->m_groundHitFX, getObject()->getPosition());
+	if (ra3NewUpdate())
+		ra3EndFlailing();
 	if ((f.forceBounce || d->m_ra3AllowBouncing) && f.bounces < d->m_bounceCount)
 		ra3Bounce();
 	else
 		ra3Finish(FALSE);
 	f.nearEnd = FALSE;
+	// (ours) what listens for its landing: AudioDynamicsCollide, DamageDynamicsCollide, EnableDynamicsCollide. The old update told them in
+	// the frame it was no longer above the ground
+	Object *obj = getObject();
+	if (ra3NewUpdate() && !obj->isDestroyed() && !obj->isKindOf(KINDOF_AIRCRAFT))
+	{
+		Coord3D normal;
+		normal.x = normal.y = 0.0f;
+		normal.z = -1.0f;
+		obj->onCollide(nullptr, obj->getPosition(), &normal);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7CE130) the curve's end: a falling one SPLATTED; a stunned one lies for ShockStunnedTimeLow to High, a dead one DYING and SPLATTED
+void RA3PhysicsBehavior::ra3EndFlailing()
+{
+	Object *obj = getObject();
+	const RA3PhysicsBehaviorModuleData *d = getRA3PhysicsBehaviorModuleData();
+	const Drawable *draw = obj->getDrawable();
+	if (draw != nullptr && draw->getModelConditionFlags().test(MODELCONDITION_FREEFALL))
+	{
+		obj->setModelConditionState(MODELCONDITION_SPLATTED);
+		obj->clearModelConditionState(MODELCONDITION_FREEFALL);
+		obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+	}
+	if (!getIsStunned() || (m_ra3StunFrames > 0 && !obj->isEffectivelyDead()))
+		return;
+	obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+	obj->clearModelConditionState(MODELCONDITION_FREEFALL);
+	if (obj->isEffectivelyDead())
+	{
+		obj->setModelConditionState(MODELCONDITION_DYING);
+		obj->setModelConditionState(MODELCONDITION_SPLATTED);
+	}
+	else if (m_flight != nullptr && m_flight->nearEnd)
+		setStunned(FALSE);
+	else
+	{
+		obj->setModelConditionState(MODELCONDITION_STUNNED);
+		m_ra3StunFrames = d->m_shockStunnedTimeLow == d->m_shockStunnedTimeHigh ? (Int)d->m_shockStunnedTimeLow
+			: GameLogicRandomValue((Int)d->m_shockStunnedTimeLow, (Int)d->m_shockStunnedTimeHigh);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7D64E0, its start) lying, then getting up for ShockStandingTime, then up; a dead one's frames do not run
+void RA3PhysicsBehavior::ra3StunStep()
+{
+	Object *obj = getObject();
+	if (!getIsStunned() || m_ra3StunFrames <= 0 || obj->isEffectivelyDead() || --m_ra3StunFrames > 0)
+		return;
+	const Drawable *draw = obj->getDrawable();
+	if (draw != nullptr && draw->getModelConditionFlags().test(MODELCONDITION_STUNNED))
+	{
+		obj->clearModelConditionState(MODELCONDITION_STUNNED);
+		obj->setModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
+		m_ra3StunFrames = (Int)getRA3PhysicsBehaviorModuleData()->m_shockStandingTime;
+		RA3ObjectExtension::setStandUpFrame(obj, 0);	// (it may fire again: RA3ObjectExtension::knockHoldsFire)
+	}
+	if (m_ra3StunFrames <= 0)
+		setStunned(FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (757950) stunned till setStunned(FALSE), not one with ShockwaveResistance 100 or in one; no more: the looks and the frames go. The
+/// frames of RA3ObjectExtension only say that it is (FOREVER): this update counts
+void RA3PhysicsBehavior::setStunned(Bool on)
+{
+	if (!ra3NewUpdate())
+	{
+		RA3PhysicsOldSteps::setStunned(on);
+		return;
+	}
+	Object *obj = getObject();
+	if (on && (RA3MetaImpactNugget::shockResistanceOf(obj) >= 100.0f || RA3MetaImpactNugget::shockResistanceOf(obj->getContainedBy()) >= 100.0f))
+		on = FALSE;
+	const Bool was = getIsStunned();
+	RA3PhysicsOldSteps::setStunned(on);
+	if (on)
+	{
+		m_ra3StunFrames = 0;
+		RA3ObjectExtension::setStandUpFrame(obj, FOREVER);
+		RA3ObjectExtension::setKnockdownUntil(obj, FOREVER);
+		setWakeFrame(obj, UPDATE_SLEEP_NONE);
+		return;
+	}
+	obj->clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
+	obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+	obj->clearModelConditionState(MODELCONDITION_STUNNED);
+	m_ra3StunFrames = 0;
+	if (was)
+	{
+		RA3ObjectExtension::setStandUpFrame(obj, 0);
+		RA3ObjectExtension::setKnockdownUntil(obj, 0);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -938,6 +1112,8 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 	Object *obj = getObject();
 	f.pts.clear();
 	f.index = 0;
+	if (ra3NewUpdate())
+		obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 	if (f.matrixLerp)
 	{
 		f.matrixLerp = FALSE;
@@ -961,18 +1137,22 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 			obj->clearModelConditionState(MODELCONDITION_IMPENDING_DOOM);
 		}
 	}
+	if (ra3NewUpdate() && obj->isDisabledByType(DISABLED_FREEFALL))
+		obj->clearDisabled(DISABLED_FREEFALL);
 	if (keepMatrix)
 	{
 		f.launcher = INVALID_ID;
 		return;
 	}
 	setFlag(ALLOW_TO_FALL, false);
-	if (getFlag(IS_STUNNED) ||
-	    (RA3ObjectExtension::standUpFrame(obj) && RA3ObjectExtension::knockLies(obj)))
+	if (!ra3NewUpdate() && (getFlag(IS_STUNNED) ||
+	    (RA3ObjectExtension::standUpFrame(obj) && RA3ObjectExtension::knockLies(obj))))
 	{
 		obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 		obj->setModelConditionState(MODELCONDITION_STUNNED);
 	}
+	if (ra3NewUpdate() && (f.killOnLand || getRA3PhysicsBehaviorModuleData()->m_killWhenRestingOnGround))
+		obj->setModelConditionState(MODELCONDITION_SPLATTED);
 	if ((f.killOnLand || getRA3PhysicsBehaviorModuleData()->m_killWhenRestingOnGround) && !obj->isEffectivelyDead())
 		obj->kill();
 	if (f.landWeapon)
@@ -1120,6 +1300,8 @@ Real RA3PhysicsBehavior::floorHeight(Object *obj, Real x, Real y, Real oldZ)
 //-------------------------------------------------------------------------------------------------
 void RA3PhysicsBehavior::applyMotiveForce(const Coord3D *force)
 {
+	if (ra3NewUpdate())
+		return;
 	m_motiveForceExpires = 0;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_motiveFrame != now)
@@ -1146,6 +1328,8 @@ void RA3PhysicsBehavior::resetDynamicPhysics()
 //-------------------------------------------------------------------------------------------------
 void RA3PhysicsBehavior::ra3HoldHeight()
 {
+	if (ra3NewUpdate())
+		return;
 	m_ra3HeightHeld = TRUE;
 	m_vel.z = 0.0f;
 	m_velMag = RA3_INVALID_VEL_MAG;
@@ -1172,6 +1356,8 @@ UpdateSleepTime RA3PhysicsBehavior::calcSleepTime() const
 		return UPDATE_SLEEP_NONE;
 	if (m_flight != nullptr && (m_flight->flungWaiting || m_flight->straightFlight || m_flight->descendActive || !m_flight->pts.empty()))
 		return UPDATE_SLEEP_NONE;
+	if (ra3NewUpdate() && !ra3FallsAsBefore())
+		return getIsStunned() && m_ra3StunFrames > 0 ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER;
 	return RA3PhysicsOldSteps::calcSleepTime();
 }
 
@@ -1208,11 +1394,193 @@ void RA3PhysicsBehavior::ra3MoverPose(Matrix3D &mtx, const Coord3D &prevPos)
 
 //-------------------------------------------------------------------------------------------------
 DECLARE_PERF_TIMER(RA3PhysicsBehavior)
+/** 7D64E0: the stun's frames, then the next point of the curve or its end; it sleeps when there is neither. Red Alert 3's physics has no
+	velocity, no gravity, no friction and no ground: a unit's place is its locomotor's (RA3Locomotor::ra3PlacePose, handleBehaviorZ) */
 UpdateSleepTime RA3PhysicsBehavior::update()
 {
+	if (!ra3NewUpdate() || ra3FallsAsBefore())
+		return ra3OldUpdate();
 	USE_PERF_TIMER(RA3PhysicsBehavior)
 	UnitTrace::PhysScope unitTraceScope(this, getObject());
 
+	ra3CrushTimer();
+	if (m_flight != nullptr && (m_flight->descendActive || m_flight->flungWaiting || m_flight->straightFlight))
+		return ra3SpecialFlightUpdate();
+	if (!getFlag(UPDATE_EVER_RUN))
+	{
+		setFlag(UPDATE_EVER_RUN, true);
+		ra3RaiseToFloor();
+	}
+	if (ra3Halted())
+		return UPDATE_SLEEP_NONE;
+	ra3StunStep();
+	if (ra3InFlight())
+	{
+		if (m_flight->launchFrame != TheGameLogic->getFrame())
+			ra3StepOfCurve();
+	}
+	else if (getIsStunned() && m_ra3StunFrames <= 0)
+		ra3EndFlailing();	// (stunned where it stands, thrown nowhere: it lies down)
+	return calcSleepTime();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6F4580, 6F45D0: +240) flying or stunned and disabled by anything but PARALYZED and FREEFALL (70F090: 0x90): nothing goes on
+Bool RA3PhysicsBehavior::ra3Halted() const
+{
+	if (!ra3InFlight() && !getIsStunned())
+		return FALSE;
+	const Object *obj = getObject();
+	for (Int k = 0; k < DISABLED_COUNT; ++k)
+	{
+		if (k == DISABLED_PARALYZED || k == DISABLED_FREEFALL || !obj->isDisabledByType((DisabledType)k))
+			continue;
+		if (k == DISABLED_HELD && m_flight != nullptr && m_flight->releaseHeld)	// (ours: held till it lands)
+			continue;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (ours, as the old update's floor) made below the ground and nothing to move it: put on it, once
+void RA3PhysicsBehavior::ra3RaiseToFloor()
+{
+	Object *obj = getObject();
+	if (m_pui != nullptr || ra3InFlight() || obj->getContainedBy() != nullptr || obj->isDisabledByType(DISABLED_HELD))
+		return;
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	if (ai != nullptr && ai->getRA3CurLocomotor() != nullptr)
+		return;
+	const Coord3D at = *obj->getPosition();
+	const Real floorZ = floorHeight(obj, at.x, at.y, at.z);
+	if (at.z < floorZ)
+		obj->setPositionZ(floorZ);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// Command & Conquer 3's dead in the air fall by the GameData's gravity (1.9: 639550, not all read): the old update does it as before.
+/// Red Alert 3's stay where they are: what falls is thrown (771420)
+Bool RA3PhysicsBehavior::ra3FallsAsBefore() const
+{
+	const Object *obj = getObject();
+	return Sage::tiberiumGame() && obj->isEffectivelyDead() && m_pui == nullptr && !ra3InFlight() && m_crushKillFrame == 0 &&
+		!(m_flight != nullptr && (m_flight->descendActive || m_flight->flungWaiting || m_flight->straightFlight)) && obj->isAboveTerrain();
+}
+
+void RA3PhysicsBehavior::ra3WakeToFall()
+{
+	if (ra3NewUpdate() && ra3FallsAsBefore())
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3PhysicsBehavior::ra3MovesItself() const
+{
+	return ra3InFlight() || getIsStunned() ||
+		(m_flight != nullptr && (m_flight->descendActive || m_flight->flungWaiting || m_flight->straightFlight));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6FD200) from its pose at this frame's start to where it is
+Coord3D RA3PhysicsBehavior::ra3MovedNow() const
+{
+	const Object *obj = getObject();
+	Coord3D v = *obj->getPosition();
+	v.sub(RA3ObjectExtension::poseSaved(obj));
+	return v;
+}
+
+//-------------------------------------------------------------------------------------------------
+const Coord3D *RA3PhysicsBehavior::getVelocity() const
+{
+	if (!ra3NewUpdate())
+		return RA3PhysicsOldSteps::getVelocity();
+	const Coord3D moved = ra3MovedNow();
+	RA3ObjectExtension::poseVelocity(getObject(), m_ra3PoseVel, moved.x != 0.0f || moved.y != 0.0f || moved.z != 0.0f);
+	return &m_ra3PoseVel;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3PhysicsBehavior::getVelocityMagnitude() const
+{
+	return ra3NewUpdate() ? getVelocity()->length() : RA3PhysicsOldSteps::getVelocityMagnitude();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// its mover, when it stepped in this frame or the last
+static const RA3Mover *ra3SteppingMover(const Object *obj)
+{
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	const RA3Mover *mover = ai != nullptr ? ai->getRA3Mover() : nullptr;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	return mover != nullptr && (mover->steppedBefore(now) || mover->steppedBefore(now + 1)) ? mover : nullptr;
+}
+
+Real RA3PhysicsBehavior::getForwardSpeed2D() const
+{
+	if (!ra3NewUpdate())
+		return RA3PhysicsOldSteps::getForwardSpeed2D();
+	if (const RA3Mover *mover = ra3SteppingMover(getObject()))
+		return mover->getLoco().reverse ? -mover->getLoco().speed : mover->getLoco().speed;
+	const Coord3D *v = getVelocity(), *dir = getObject()->getUnitDirectionVector2D();
+	return v->x * dir->x + v->y * dir->y;
+}
+
+Real RA3PhysicsBehavior::getForwardSpeed3D() const
+{
+	if (!ra3NewUpdate())
+		return RA3PhysicsOldSteps::getForwardSpeed3D();
+	const Coord3D *v = getVelocity();
+	const Vector3 dir = getObject()->getTransformMatrix()->Get_X_Vector();
+	return v->x * dir.X + v->y * dir.Y + v->z * dir.Z;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3PhysicsBehavior::isMotive() const
+{
+	if (!ra3NewUpdate())
+		return RA3PhysicsOldSteps::isMotive();
+	const RA3Mover *mover = ra3SteppingMover(getObject());
+	return mover != nullptr && mover->getLoco().speed > 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (ours) what it is over, by the frame: no update clears it
+void RA3PhysicsBehavior::ra3AddOverlap(Object *obj)
+{
+	if (!ra3NewUpdate())
+	{
+		addOverlap(obj);
+		return;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3OverlapFrame != now)
+	{
+		m_previousOverlap = m_ra3OverlapFrame + 1 == now ? m_currentOverlap : INVALID_ID;
+		m_ra3OverlapFrame = now;
+	}
+	m_currentOverlap = obj->getID();
+}
+
+Bool RA3PhysicsBehavior::ra3WasOverlapped(Object *obj) const
+{
+	return ra3NewUpdate() ? m_ra3OverlapFrame == TheGameLogic->getFrame() && obj->getID() == m_previousOverlap : wasPreviouslyOverlapped(obj);
+}
+
+ObjectID RA3PhysicsBehavior::getCurrentOverlap() const
+{
+	return ra3NewUpdate() && m_ra3OverlapFrame + 1 < TheGameLogic->getFrame() ? INVALID_ID : m_currentOverlap;
+}
+
+ObjectID RA3PhysicsBehavior::getPreviousOverlap() const
+{
+	return ra3NewUpdate() && m_ra3OverlapFrame + 1 < TheGameLogic->getFrame() ? INVALID_ID : m_previousOverlap;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3PhysicsBehavior::ra3CrushTimer()
+{
 	if (m_crushKillFrame != 0 && TheGameLogic->getFrame() >= m_crushKillFrame)
 	{
 		m_crushKillFrame = 0;
@@ -1228,7 +1596,15 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 			victim->attemptDamage(&damageInfo);
 		}
 	}
+}
 
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3PhysicsBehavior::ra3OldUpdate()
+{
+	USE_PERF_TIMER(RA3PhysicsBehavior)
+	UnitTrace::PhysScope unitTraceScope(this, getObject());
+
+	ra3CrushTimer();
 	if (m_flight != nullptr && (m_flight->descendActive || m_flight->flungWaiting || m_flight->straightFlight))
 		return ra3SpecialFlightUpdate();
 	if (m_flight != nullptr && !m_flight->pts.empty())
@@ -1315,9 +1691,9 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 
 		if (getFlag(HAS_PITCHROLLYAW))
 		{
-			Real yawRateToUse = m_yawRate * d->m_pitchRollYawFactor;
-			Real pitchRateToUse = m_pitchRate * d->m_pitchRollYawFactor;
-			Real rollRateToUse = m_rollRate * d->m_pitchRollYawFactor;
+			Real yawRateToUse = m_yawRate * d->m_old.m_pitchRollYawFactor;
+			Real pitchRateToUse = m_pitchRate * d->m_old.m_pitchRollYawFactor;
+			Real rollRateToUse = m_rollRate * d->m_old.m_pitchRollYawFactor;
 			Real offset = getCenterOfMassOffset();
 			if (offset != 0.0f)
 			{
@@ -1438,7 +1814,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 		normal.z = -1.0f;
 		obj->onCollide(nullptr, obj->getPosition(), &normal);
 
-		Real netSpeed = -activeVelZ - d->m_minFallSpeedForDamage;
+		Real netSpeed = -activeVelZ - d->m_old.m_minFallSpeedForDamage;
 		const Bool ra3NoFallDamage = RA3Pathfinder::ra3Rules4Game() &&
 			!(GGC_LOGIC_ENV("GGC_RA3_FALLDAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLDAMAGE_OLD")[0] == '1');
 		if (netSpeed > 0.0f && m_pui == nullptr && !ra3NoFallDamage)
@@ -1448,7 +1824,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 			if ((fabs(m_vel.x) <= TINY_DELTA || fabs(activeVelZ / m_vel.x) >= MIN_ANGLE_TAN) &&
 			    (fabs(m_vel.y) <= TINY_DELTA || fabs(activeVelZ / m_vel.y) >= MIN_ANGLE_TAN))
 			{
-				Real damageAmt = netSpeed * getMass() * d->m_fallHeightDamageFactor;
+				Real damageAmt = netSpeed * getMass() * d->m_old.m_fallHeightDamageFactor;
 				DamageInfo damageInfo;
 				damageInfo.in.m_damageType = DAMAGE_FALLING;
 				damageInfo.in.m_deathType = DEATH_SPLATTED;
@@ -1480,6 +1856,17 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 	setFlag(WAS_AIRBORNE_LAST_FRAME, airborneAtEnd);
 	setFlag(IS_IN_UPDATE, false);
 	return calcSleepTime();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (Command & Conquer 3 1.9: 655AD7-655AEF, 6054EE, E2) its AI's collision asks first whether either is a squad's member (what made it is a
+/// HORDE) and does nothing then: a member never holds up its own squad, nor anyone else. Not done: its status word's bit 6 (+0x80)
+static Bool cc3MemberCollides(const Object *obj, const Object *other)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_MEMBER_COLLIDE_OLD");
+	if (!Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	return CC3HordeMemberUpdate::squadOf(obj) != nullptr || CC3HordeMemberUpdate::squadOf(other) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1576,8 +1963,21 @@ void RA3PhysicsBehavior::onCollide(Object *other, const Coord3D *loc, const Coor
 	if (checkForRA3OverlapCollision(other))
 		return;
 
+	if (ra3NewUpdate() && cc3MemberCollides(obj, other))
+	{
+		m_lastCollidee = other->getID();
+		return;
+	}
+
 	if (ai != nullptr && RA3Push::active(obj) && RA3Push::onCollide(obj, other))
 		return;
+
+	// (C33E58, E2) no more: the original's physics takes no collisions, its AI's 7B78D0 is RA3Push::onCollide
+	if (ra3NewUpdate())
+	{
+		m_lastCollidee = other->getID();
+		return;
+	}
 
 	if (ai)
 	{
@@ -1595,8 +1995,12 @@ void RA3PhysicsBehavior::onCollide(Object *other, const Coord3D *loc, const Coor
 //-------------------------------------------------------------------------------------------------
 Bool RA3PhysicsBehavior::checkForRA3OverlapCollision(Object *other)
 {
-	if (isRA3VerySmall3D(*getVelocity()) && !RA3Crush::crushesStationary(getObject()))
+	const Bool ra3New = ra3NewUpdate();
+	// (7A34E0 -> 6DDA50) only while its locomotor's speed is above 0.1
+	if ((ra3New ? ra3CarrierSpeed(getObject()) <= 0.1f : isRA3VerySmall3D(*getVelocity())) && !RA3Crush::crushesStationary(getObject()))
 		return false;
+	// (6FD200) its place before this frame's step
+	const Coord3D moved = ra3New ? ra3MovedNow() : *getVelocity();
 
 	Object *crusherMe = getObject();
 	Object *crusheeOther = other;
@@ -1625,8 +2029,8 @@ Bool RA3PhysicsBehavior::checkForRA3OverlapCollision(Object *other)
 	if (!selfCrushingOther)
 		return false;
 
-	addOverlap(crusheeOther);
-	if (!wasPreviouslyOverlapped(crusheeOther))
+	ra3AddOverlap(crusheeOther);
+	if (!ra3WasOverlapped(crusheeOther))
 	{
 		DamageInfo damageInfo;
 		damageInfo.in.m_damageType = DAMAGE_CRUSH;
@@ -1768,18 +2172,18 @@ Bool RA3PhysicsBehavior::checkForRA3OverlapCollision(Object *other)
 			dy = comparisonCoord.y - crusherPos->y;
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
-			if (RA3Crush::pointPassed(dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()))
+			if (RA3Crush::pointPassed(dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, moved))
 				crushIt = TRUE;
 		}
 
 		if (RA3Crush::crushesOnContact(crusherMe, crusheeOther))
-			crushIt = RA3Crush::directionPasses(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f);
+			crushIt = RA3Crush::directionPasses(crusherMe, crusheeOther, moved, getForwardSpeed2D() < 0.0f);
 
 		if (RA3Crush::vehicleStyleCrush(crusherMe, crusheeOther))
 		{
 			RA3PhysicsBehavior *victimPhysics = RA3PhysicsBehavior::of(crusheeOther);
 			if (victimPhysics != nullptr
-				&& RA3Crush::directionPasses(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f)
+				&& RA3Crush::directionPasses(crusherMe, crusheeOther, moved, getForwardSpeed2D() < 0.0f)
 				&& victimPhysics->ra3StartVehicleCrush(crusherMe))
 			{
 				RA3Crush::applyDeceleration(crusherMe, crusheeOther);
@@ -1788,7 +2192,7 @@ Bool RA3PhysicsBehavior::checkForRA3OverlapCollision(Object *other)
 				TheAudio->addAudioEvent(&crushing);
 			}
 			else if (crusheeOther->getPhysics() == nullptr
-				&& RA3Crush::startPending(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f))
+				&& RA3Crush::startPending(crusherMe, crusheeOther, moved, getForwardSpeed2D() < 0.0f))
 			{
 				RA3Crush::applyDeceleration(crusherMe, crusheeOther);
 				AudioEventRTS crushing = *crusherMe->getTemplate()->getPerUnitSound("SoundCrushing");
@@ -1848,7 +2252,7 @@ void RA3PhysicsBehavior::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3PhysicsBehavior::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// 2: the stun's frames, the frame of its overlap
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 
@@ -1857,6 +2261,11 @@ void RA3PhysicsBehavior::xfer(Xfer *xfer)
 	ra3XferFlight(xfer);
 	xfer->xferUnsignedInt(&m_crushKillFrame);
 	xfer->xferObjectID(&m_crushKiller);
+	if (version >= 2)
+	{
+		xfer->xferInt(&m_ra3StunFrames);
+		xfer->xferUnsignedInt(&m_ra3OverlapFrame);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

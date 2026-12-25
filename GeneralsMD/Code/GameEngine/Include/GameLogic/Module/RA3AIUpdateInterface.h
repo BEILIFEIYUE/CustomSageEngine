@@ -236,6 +236,10 @@ public:
 	Bool ra3LineNow();
 	static Bool ra3LineNowOn();
 	void ra3SetMoveEndKeep( Bool keep ) { m_ra3MoveEndKeep = keep; }
+	/// (AI+496, E2: 0x551B90 writes 2, the end of a move 0x6D9320 writes 0, 0x6FE6E0 alone reads it) sent off a building's place.
+	/// Not saved: after a load its path may be asked for once more
+	Bool ra3SentAside() const { return m_ra3SentAside; }
+	void ra3SetSentAside( Bool on ) { m_ra3SentAside = on; }
 	void ra3MoveEndAs7F6D30();
 	void ra3AbilityDropsKeptPath();
 	void friend_ra3ForgetPathTime() { friend_forgetPathTime(); }
@@ -555,6 +559,7 @@ protected:
 	virtual void privateCommandButtonPosition( const CommandButton *commandButton, const Coord3D *pos, CommandSourceType cmdSource ) override;
 	virtual void privateCommandButtonObject( const CommandButton *commandButton, Object *obj, CommandSourceType cmdSource ) override;
 	void clearBlocked();
+	void dropKeptCommands( Bool lastToo );
 	void setMaxShots( Int maxShotsToFire );
 	void enterWaypointState( const Waypoint *way, CommandSourceType cmdSource, AIStateType state );
 public:
@@ -591,6 +596,7 @@ protected:
 	UnsignedInt m_ra3FrozenSince = ~0u;
 	Bool m_ra3SympathyTarget = FALSE;
 	Bool m_ra3MoveEndKeep = FALSE;
+	Bool m_ra3SentAside = FALSE;
 	Bool m_ra3PathPartial = FALSE;
 	Bool m_ra3Extending = FALSE;
 	Int m_ra3ExtendCount = 0;

@@ -26,6 +26,7 @@
 #include "Common/Module.h"
 #include "Common/Player.h"
 #include "Common/RandomValue.h"
+#include "GameLogic/LogicRandomValue.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 
@@ -41,7 +42,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
@@ -58,6 +59,7 @@ RA3OpenContainModuleData::RA3OpenContainModuleData()
 	m_passengersInTurret = FALSE;
 	m_numberOfExitPaths = 1;
 	m_damagePercentageToUnits = 0.0f;
+	m_killPassengersOnDeath = FALSE;
 	m_isBurnedDeathToUnits = TRUE;
 	m_doorOpenTime = 1;
 	m_allowInsideKindOf.clear();
@@ -101,6 +103,7 @@ void parseRA3PassengerUpgrade( INI *ini, void *, void *store, const void * )
 		{ "EnterSound",                     INI::parseAudioEventRTS,       nullptr, offsetof( RA3OpenContainModuleData, m_enterSound ) },
 		{ "ExitSound",                      INI::parseAudioEventRTS,       nullptr, offsetof( RA3OpenContainModuleData, m_exitSound ) },
 		{ "DamagePercentToUnits",           INI::parsePercentToReal,       nullptr, offsetof( RA3OpenContainModuleData, m_damagePercentageToUnits ) },
+		{ "KillPassengersOnDeath",          INI::parseBool,                nullptr, offsetof( RA3OpenContainModuleData, m_killPassengersOnDeath ) },
 		{ "BurnedDeathToUnits",             INI::parseBool,                nullptr, offsetof( RA3OpenContainModuleData, m_isBurnedDeathToUnits ) },
 		{ "AllowInsideKindOf",              KindOfMaskType::parseFromINI,  nullptr, offsetof( RA3OpenContainModuleData, m_allowInsideKindOf ) },
 		{ "ForbidInsideKindOf",             KindOfMaskType::parseFromINI,  nullptr, offsetof( RA3OpenContainModuleData, m_forbidInsideKindOf ) },
@@ -731,6 +734,45 @@ void RA3OpenContain::onDelete()
 	}
 }
 
+/** (7B5420 -> 7A5810) KillPassengersOnDeath: each is taken out, thrown along its front at 2.5 to 5 a frame, as much up, and killed. (7B3C00) a
+	garrison's: from where it was inside, stunned. Without it they would hang where the container was: nothing falls by itself */
+void RA3OpenContain::ra3ThrowOutAndKill()
+{
+	std::vector<ObjectID> ids;
+	for ( const Object *rider : m_containList )
+		if ( rider != nullptr )
+			ids.push_back( rider->getID() );
+	for ( ObjectID id : ids )
+	{
+		Object *rider = TheGameLogic->findObjectByID( id );
+		if ( rider == nullptr || rider->getContainedBy() != getObject() )
+			continue;
+		const Coord3D was = *rider->getPosition();
+		removeFromContain( rider, FALSE );
+		RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of( rider );
+		if ( physics != nullptr && RA3PhysicsBehavior::ra3Ballistic( rider ) )
+		{
+			if ( isGarrisonable() )
+				rider->setPosition( &was );
+			const Vector3 front = rider->getTransformMatrix()->Get_X_Vector();
+			const Real speed = GameLogicRandomValueReal( 2.5f, 5.0f );
+			Coord3D v;
+			v.x = front.X * speed;
+			v.y = front.Y * speed;
+			v.z = speed;
+			if ( isGarrisonable() )
+			{
+				physics->setStunned( TRUE );
+				if ( physics->getIsStunned() )
+					rider->setModelConditionState( MODELCONDITION_STUNNED_FLAILING );
+			}
+			physics->ra3LaunchWithVelocity( v, nullptr, nullptr, FALSE );
+		}
+		if ( !rider->isEffectivelyDead() )
+			rider->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
+	}
+}
+
 void RA3OpenContain::onDie( const DamageInfo *damageInfo )
 {
 	if ( !getRA3OpenContainModuleData()->m_dieMuxData.isDieApplicable( getObject(), damageInfo ) )
@@ -740,7 +782,9 @@ void RA3OpenContain::onDie( const DamageInfo *damageInfo )
 	killRidersWhoAreNotFreeToExit();
 #endif
 
-	if ( getDamagePercentageToUnits() > 0.0f )
+	if ( getRA3OpenContainModuleData()->m_killPassengersOnDeath && RA3PhysicsBehavior::ra3NewUpdate() )
+		ra3ThrowOutAndKill();
+	else if ( getDamagePercentageToUnits() > 0.0f )
 		processDamageToContained( getDamagePercentageToUnits() );
 
 #if RETAIL_COMPATIBLE_CRC

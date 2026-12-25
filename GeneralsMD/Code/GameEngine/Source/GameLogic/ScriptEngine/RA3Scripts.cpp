@@ -109,6 +109,7 @@
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3PlayerTech.h"
@@ -5425,6 +5426,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 					{
 						if (obj->isKindOf(KINDOF_STRUCTURE))
 						{
+							if (!RA3Player::footprintWhenBuilt())
+								TheAI->pathfinder()->addObjectToPathfindMap(obj);
 							owner->onStructureCreated(nullptr, obj);
 							owner->onStructureConstructionComplete(nullptr, obj, FALSE);
 						}
@@ -6794,6 +6797,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			{
 				if (obj->isKindOf(KINDOF_STRUCTURE))
 				{
+					if (!RA3Player::footprintWhenBuilt())
+						TheAI->pathfinder()->addObjectToPathfindMap(obj);
 					owner->onStructureCreated(nullptr, obj);
 					owner->onStructureConstructionComplete(nullptr, obj, FALSE);
 				}
@@ -10064,6 +10069,7 @@ void switchMapBorder(Int borderIndex)
 		if (borderIndex == st.activeBorder)
 			return;
 		st.activeBorder = borderIndex;
+		RA3PartitionManager::get()->noteMapArea();	// (995260, before 6FC1A0)
 		std::vector<Object *> all;
 		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 			all.push_back(obj);

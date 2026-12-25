@@ -1094,6 +1094,7 @@ void RA3AIUpdateInterface::friend_startingMove()
 void RA3AIUpdateInterface::friend_endingMove()
 {
 	m_ra3MoveEndKeep = FALSE;
+	m_ra3SentAside = FALSE;
 	AIUpdateInterface::friend_endingMove();
 	RA3Push::onMoveEnd(getObject());
 }

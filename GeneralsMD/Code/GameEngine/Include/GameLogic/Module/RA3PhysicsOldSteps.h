@@ -23,9 +23,9 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 
 //-------------------------------------------------------------------------------------------------
-class RA3PhysicsOldStepsData : public UpdateModuleData
+/// (GGC_RA3_PHYS_UPDATE_OLD=1 alone reads it: RA3PhysicsBehaviorModuleData::m_old)
+struct RA3PhysicsOldStepsData
 {
-public:
 	Real	m_mass;
 	Real	m_shockResistance;
 	Real	m_shockMaxYaw;
@@ -36,7 +36,6 @@ public:
 	Real	m_ZFriction;
 	Real	m_aerodynamicFriction;	// The percent of the wind resistance effect you suffer from
 	Real	m_centerOfMassOffset;	// Distance the center of mass is from the center of geometry, to control pitch rate
-	Bool	m_killWhenRestingOnGround;	// when airborne==false and vel==0, kill it.
 	Bool	m_allowBouncing;
 	Bool	m_allowCollideForce;
 	Real	m_minFallSpeedForDamage;
@@ -47,7 +46,7 @@ public:
 	const WeaponTemplate* m_vehicleCrashesIntoNonBuildingWeaponTemplate;
 
 	RA3PhysicsOldStepsData();
-	static void buildFieldParse(MultiIniFieldParse& p);
+	static const FieldParse *getFieldParse();
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -58,10 +57,9 @@ class RA3PhysicsOldSteps : public PhysicsBehavior
 
 	MEMORY_POOL_GLUE_ABC( RA3PhysicsOldSteps )
 	MAKE_STANDARD_MODULE_MACRO_ABC( RA3PhysicsOldSteps )
-	MAKE_STANDARD_MODULE_DATA_MACRO_ABC( RA3PhysicsOldSteps, RA3PhysicsOldStepsData )
 
 public:
-	RA3PhysicsOldSteps( Thing *thing, const ModuleData* moduleData );
+	RA3PhysicsOldSteps( Thing *thing, const ModuleData* moduleData, const RA3PhysicsOldStepsData* old );
 	// virtual destructor prototype defined by MemoryPoolObject
 
 	// UpdateModuleInterface
@@ -147,7 +145,6 @@ public:
 	virtual void resetDynamicPhysics() override;
 
 	virtual Bool getAllowCollideForce() const override { return getFlag(ALLOW_COLLIDE_FORCE); }
-	virtual Bool getKillWhenRestingOnGround() const override { return getRA3PhysicsOldStepsData()->m_killWhenRestingOnGround; }
 
 protected:
 
@@ -168,6 +165,9 @@ protected:
 	void pushApart(Object *other, Bool otherImmobile);
 
 	void testStunnedUnitForDestruction();
+
+	const RA3PhysicsOldStepsData* getRA3PhysicsOldStepsData() const { return m_oldData; }
+	const RA3PhysicsOldStepsData* const m_oldData;
 
 	enum PhysicsFlagsType
 	{

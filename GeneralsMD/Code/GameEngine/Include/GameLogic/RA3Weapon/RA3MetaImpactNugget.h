@@ -32,6 +32,9 @@ public:
 	virtual Bool recordsWhole() const override { return TRUE; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
 	
+	/// (the GameObject's +224) its ShockwaveResistance; none: 0
+	static Real shockResistanceOf(const Object *obj);
+
 	Real m_amount = 0.0f;		///< ShockWaveAmount: the push at the centre, distance a second
 	Real m_taperOff = 0.0f;	///< ShockWaveTaperOff: what is left of the push at the edge, a fraction
 	Real m_arc = 360.0f;		///< ShockWaveArc, degrees

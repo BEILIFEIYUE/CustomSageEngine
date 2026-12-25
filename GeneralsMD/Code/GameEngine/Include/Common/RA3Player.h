@@ -23,6 +23,8 @@
 
 #include "Common/Player.h"
 
+#include <map>
+
 class RA3PlayerTech;
 class RA3PlayerTechManager;
 class RA3RedAlertManager;
@@ -63,6 +65,9 @@ public:
 	virtual void onStructureConstructionComplete( Object *builder, Object *structure, Bool isRebuild ) override;	///< 838AB0
 	virtual void killPlayer() override;												///< 84D4E0
 	virtual void transferAssetsFromThat( Player *that ) override;					///< 852670
+	virtual void processSelectTeamGameMessage( Int hotkeyNum ) override;			///< 83ECC0
+	/// FALSE: whoever places a building puts it in the pathfinder's map, and its completion leaves that alone (838AB0, 775270)
+	static Bool footprintWhenBuilt();
 	// Only Generals' scripts and its skirmish AI call these: Red Alert 3's scripts have their own (RA3ScriptOps.inl)
 	virtual void onStructureUndone( Object * ) override { }
 	virtual void setUnitsShouldHunt( Bool, CommandSourceType ) override { }
@@ -77,8 +82,11 @@ public:
 	virtual GameDifficulty getPlayerDifficulty() const override;					///< 8389A0
 	virtual void friend_applyDifficultyBonusesForObject( Object *obj, Bool apply ) const override;
 	virtual void onPowerBrownOutChange( Bool brownOut ) override;					///< 845320
-	virtual void addRadar( Bool disableProof ) override;							///< 84D920
-	virtual void removeRadar( Bool disableProof ) override;							///< 84A580
+	virtual void addRadar( Bool ) override { }		// (Generals' RadarUpgrade's: here the producers)
+	virtual void removeRadar( Bool ) override { }
+	void addRadarProducer( ObjectID id );											///< 84D920: once each
+	void removeRadarProducer( ObjectID id );										///< 84A580
+	static Bool radarProducersOn();
 	virtual void disableRadar() override { }		// (onPowerBrownOutChange's: nothing else asks for them)
 	virtual void enableRadar() override { }
 	virtual UnsignedInt getSupplyBoxValue() override;								///< 838B20
@@ -141,6 +149,10 @@ protected:
 
 private:
 	Bool hasRadarSource() const;			///< hasRadar, but for a spy's freeze and the jams
+	Bool hasUnique( const ThingTemplate *tmplate ) const;
+	void giveAIUpgrade( Object *obj ) const;
+	Int aiLevel() const;
+	std::vector<ObjectID> m_radarProducers;	///< (4836) not saved: each RA3RadarBehavior says it again when loaded
 
 public:
 	// economy, tech, powers (07)
@@ -254,7 +266,12 @@ private:
 	void noteDeath();										///< (08) killPlayer's
 	void takeTemplate( const PlayerTemplate &pt );			///< (08b) init's
 	void takeNoTemplate();									///< (08b) ... for one without: the neutral player
-	void updateTeams();										///< (08b) update's: their generic scripts
+	enum TeamsOf { ALL_TEAMS, SCRIPTS_TEAMS, OWN_TEAMS };
+	void updateTeams( TeamsOf whose );						///< (08b) update's: their generic scripts
+	Bool scriptsHold( const TeamPrototype *proto );			///< (08b) a computer player's: one of the map scripts' teams
+	std::map<TeamPrototypeID, Bool> m_scriptsHold;			///< (08b) scriptsHold's answers: the map's, not saved
+	void forUnitsAndBuildings( ObjectIterateFunc func, void *userData ) const;	///< (08b; 844D10 with 15) by their IDs
+	static Bool startsAsOriginal();							///< (08b)
 	void postRetaliationMode();								///< (08b) ... the client's option, when it has changed
 	static void xferGeneralsNone( Xfer *xfer, Int part );	///< (08b) xfer's: the places of what only Generals' player has
 	void xferTeamPrototypes( Xfer *xfer );					///< (08b)

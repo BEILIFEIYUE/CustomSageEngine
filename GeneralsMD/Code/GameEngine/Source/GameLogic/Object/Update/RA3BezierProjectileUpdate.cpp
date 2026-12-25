@@ -42,7 +42,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3FXListBehavior.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
@@ -513,7 +513,8 @@ void RA3BezierProjectileUpdate::projectileFireAtObjectOrPosition(
 	}
 
 	PhysicsBehavior *physics = projectile->getPhysics();
-	if (d->m_tumbleRandomly && physics)
+	// (7D8670) TUMBLE_RANDOMLY only keeps it from turning along its path: nothing turns it, nothing is drawn
+	if (d->m_tumbleRandomly && physics && !RA3PhysicsBehavior::ra3NewUpdate())
 	{
 		physics->setPitchRate(GameLogicRandomValueReal(-1.0f / PI, 1.0f / PI));
 		physics->setYawRate(GameLogicRandomValueReal(-1.0f / PI, 1.0f / PI));
@@ -1392,6 +1393,14 @@ UpdateSleepTime RA3BezierProjectileUpdate::updateProjectileFlight()
 			detonateProjectile();
 			return UPDATE_SLEEP_NONE;
 		}
+	}
+
+	// IDA 0x006E0E70: a TORPEDO over no water goes off there, as one at its path's end. A MISSILE never asks the ground
+	if (d->m_torpedo && RA3PhysicsBehavior::ra3NewUpdate() &&
+		!TheTerrainLogic->isUnderwater(getObject()->getPosition()->x, getObject()->getPosition()->y))
+	{
+		projectileHandleCollision(nullptr);
+		return UPDATE_SLEEP_NONE;
 	}
 
 	// IDA 0x006E1190: MaxDistanceToTravel & MaxDistanceReachedFX

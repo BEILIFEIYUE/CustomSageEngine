@@ -206,6 +206,25 @@ RA3SuckUpObjectsUpdate::~RA3SuckUpObjectsUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7CF340) what it lifts is in FREEFALL, not HELD, till it lands (7BA340) or is let go
+static void suckHold(Object *o)
+{
+	if (!RA3PhysicsBehavior::ra3NewUpdate())
+		o->setDisabled(DISABLED_HELD);
+}
+static void suckFall(Object *o)
+{
+	if (RA3PhysicsBehavior::ra3NewUpdate())
+		o->setDisabled(DISABLED_FREEFALL);
+}
+static void suckLetGo(Object *o)
+{
+	o->clearDisabled(DISABLED_HELD);
+	if (RA3PhysicsBehavior::ra3NewUpdate())
+		o->clearDisabled(DISABLED_FREEFALL);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3SuckUpObjectsUpdate::release()
 {
 	for (ObjectID id : m_held)
@@ -218,7 +237,7 @@ void RA3SuckUpObjectsUpdate::release()
 				physics->ra3SetReleaseHeldOnLand();
 				continue;
 			}
-			o->clearDisabled(DISABLED_HELD);
+			suckLetGo(o);
 			RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", FALSE);
 			if (!o->isEffectivelyDead())
 			{
@@ -251,10 +270,11 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 		if (o == obj || o->isEffectivelyDead() || hasHeld(m_held, o->getID()) || !d->m_filter.matches(o, obj))
 			continue;
 		m_held.push_back(o->getID());
-		o->setDisabled(DISABLED_HELD);
+		suckHold(o);
 		RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", TRUE);
 		if (AIUpdateInterface *ai = o->getAI())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_POWER, CMD_FROM_AI);
+		suckFall(o);	// (after its order: a disabled one keeps it for later)
 		// (P2, 759360) along a curve to where the satellite is, tumbling: the apex the ground there (asked from above)
 		// plus 1.25 DeathHeight (the ground's height taken as a height, as the original), LiftVelocity a sample
 		RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(o);
@@ -278,7 +298,7 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 		{
 			if (o)
 			{
-				o->clearDisabled(DISABLED_HELD);
+				suckLetGo(o);
 				RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", FALSE);
 			}
 			m_held.erase(m_held.begin() + i);
@@ -299,7 +319,7 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 			}
 			if (!physics->ra3InFlight())
 			{
-				o->clearDisabled(DISABLED_HELD);
+				suckLetGo(o);
 				RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", FALSE);
 				m_held.erase(m_held.begin() + i);
 				continue;

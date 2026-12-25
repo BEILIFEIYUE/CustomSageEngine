@@ -154,7 +154,7 @@ class RA3TurretAIRecenterTurretState : public RA3TurretState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3TurretAIRecenterTurretState, "RA3TurretAIRecenterTurretState")
 public:
-	RA3TurretAIRecenterTurretState( RA3TurretStateMachine* machine ) : RA3TurretState( machine, "TurretAIRecenterTurretState" ) { }
+	RA3TurretAIRecenterTurretState( RA3TurretStateMachine* machine, Bool idleRate = TRUE ) : RA3TurretState( machine, "TurretAIRecenterTurretState" ), m_idleRate( idleRate ) { }
 	virtual StateReturnType onEnter() override;
 	virtual void onExit( StateExitType status ) override;
 	virtual StateReturnType update() override;
@@ -163,6 +163,8 @@ protected:
 	virtual void crc( Xfer *xfer ) override {};
 	virtual void xfer( Xfer *xfer ) override {XferVersion cv = 1;	XferVersion v = cv; xfer->xferVersion( &v, cv );}
 	virtual void loadPostProcess() override {};
+private:
+	const Bool m_idleRate;		///< (8335E0, 812FD0: its +0x20, E1) at IdleTurnRateModifier (4, 6), else at the full rate (8: before the body aims)
 };
 EMPTY_DTOR(RA3TurretAIRecenterTurretState)
 
@@ -220,6 +222,7 @@ public:
 	Real						m_slotFireAngleSweep[RA3_WEAPONSLOT_COUNT];		///< the template's own two, for all of the engine slots
 	Real						m_slotSweepSpeedModifier[RA3_WEAPONSLOT_COUNT];
 	// OpenCNC (S3-2, Red Alert 3's RA3TurretAIData; IDA round 11 11.9, round 13 13.6)
+	Real						m_ra3PitchHeight = 0.5f;	///< PitchHeight (+0x0C; 4AB6C0's default 50%): how much of its owner's height its pitch is reckoned from (831410)
 	Real						m_ra3IdleTurnRate = 0.5f;	///< IdleTurnRateModifier: idle scan, recenter (0.5 as Zero Hour's)
 	Real						m_ra3DeflectionCW = 0.0f;		///< MaxDeflectionClockwise (radians): when m_ra3Deflects
 	Real						m_ra3DeflectionACW = 0.0f;	///< MaxDeflectionAntiClockwise
@@ -373,7 +376,7 @@ public:
 	// these are only for use by the state machines... don't call them otherwise, please
 	Bool friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, Real relThresh);
 	Bool friend_turnTowardsPitch(Real pitch, Real rateModifier);
-	/// the pitch to aim at that place (831410, E1): asin(dz / the distance) from half its owner's height, at least its MinimumPitch
+	/// the pitch to aim at that place (831410, E1): asin(dz / the distance) from PitchHeight of its owner's height, at least its MinimumPitch
 	Real ra3AimPitch(const Coord3D &at) const;
 	Bool friend_getPositiveSweep() const { return m_positiveSweep; }
 	void friend_setPositiveSweep(Bool b) { m_positiveSweep = b; }

@@ -128,6 +128,7 @@ void RA3Player::resetExtension()
 	m_ra3IncomeMultiplier = 1.0f;
 	m_ra3RadarJams.clear();
 	m_ra3RadarHacked = 0;
+	m_radarProducers.clear();
 	m_ra3ShareResources = FALSE;
 	m_ra3HandicapPercent = 0;
 	m_ra3EnergyDisablers.clear();
@@ -156,16 +157,26 @@ void RA3Player::initManagers( const PlayerTemplate *pt )
 }
 
 //=============================================================================
-/// (859D50; the base package's order) its AIs, the teams' scripts, what our client asks for, then the technologies and the radar's records
+/** (859D50, E1) the engine's AI, the scripts of the map's teams it holds (+12), the skirmish AI, the scripts of his own teams, then his red
+	* alert and ranks. No advice for a score screen, no retaliation option there. (OpenCNC: the income a minute is our client's.)
+	* GGC_RA3_PLAYER_INIT_OLD=1: both AIs, all the teams, the advice, the option, as before */
 void RA3Player::update()
 {
+	const Bool original = startsAsOriginal();
 	if (m_ai)
+	{
 		m_ai->update();
+		if (original)
+			updateTeams( SCRIPTS_TEAMS );
+	}
 	if (m_skirmishAI)
 		m_skirmishAI->update();
-	updateTeams();
-	getAcademyStats()->update();
-	postRetaliationMode();
+	updateTeams( original && m_ai ? OWN_TEAMS : ALL_TEAMS );
+	if (!original)
+	{
+		getAcademyStats()->update();
+		postRetaliationMode();
+	}
 	m_money.updateIncomeBucket();
 
 	if (m_ra3PlayerTechManager)
@@ -307,6 +318,9 @@ void RA3Player::onUpgradeRemoved()
 //=============================================================================
 Bool RA3Player::hasRadar() const
 {
+	// (845B10, E1) one who looks on (+262) or is out (+4668) always has it
+	if (radarProducersOn() && (m_observer || m_isPlayerDead))
+		return TRUE;
 	// OpenCNC (Red Alert 3, R6.9 (2)): a spy froze it
 	return m_ra3RadarFrozen <= 0 && !ra3RadarJammed() && hasRadarSource();
 }
@@ -810,14 +824,14 @@ Bool RA3Player::powerOutageStopsRadar() const
 /// frame, caller 7C2E6F, E3; r44_result_B LUA-9: 845320(player, low) first calls 841E40 on each object of its group 15, then looks at its
 /// low byte's flip, E1) RA3WeaponStatuses' notify tail (7C4400: not disabled, its player low, no status 200) as 845320(player, 1): the
 /// low-power callback (doPowerDisable: 841E40, ra3PowerDisable) on each of the player's objects; the flip's part (EVA, radar) not: the
-/// player was low already. STAND-IN: the player's object list's order for the group's (E0). Red Alert 3, rules 4 only (else nothing:
+/// player was low already. The group 15 is the data's UNITS_AND_STRUCTURES, by the objects' IDs (844D10, E1). Red Alert 3, rules 4 only (else nothing:
 /// Generals' and rules 3's players never call it)
 void RA3Player::ra3PowerDownAll()
 {
 	if( !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return;
 	Bool low = TRUE;
-	iterateObjects( getPowerDisableFunc(), &low );
+	forUnitsAndBuildings( getPowerDisableFunc(), &low );
 }
 
 //-------------------------------------------------------------------------------------------------

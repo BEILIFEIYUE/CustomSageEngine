@@ -21,11 +21,13 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/RA3Player.h"
 #include "Common/ResourceGatheringManager.h"
+#include "Common/SageGame.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -44,11 +46,21 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/SkirmishAI.h"
 #include "GameLogic/Squad.h"
+#include <algorithm>
 #include <vector>
+
+/// Red Alert 3's and Uprising's data under the original's rules, and the switch not set to 1
+static Bool isNew( const char *old )
+{
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
 
 //=============================================================================
 /** (8562F0, E1) his template, his names, whether a skirmish side has his faction, his colours, a human or a computer with its
@@ -284,14 +296,25 @@ void RA3Player::onUnitCreated( Object *factory, Object *unit )
 }
 
 //=============================================================================
+/** (838AB0, 775270, E1: no call of the pathfinder's 7EF570 / 7EF540 in either; 552920 calls 7EF540 where the building is placed)
+	* GGC_RA3_BUILT_FOOTPRINT_OLD=1: taken out and put in again when it is complete, as before */
+Bool RA3Player::footprintWhenBuilt()
+{
+	return !isNew( GGC_LOGIC_ENV( "GGC_RA3_BUILT_FOOTPRINT_OLD" ) );
+}
+
+//=============================================================================
 /** (838AB0, E1) the scripts are told, its power (7191D0), the engine's AI (+32). The original has no announcement of a superweapon
 	* here (RA3Eva has them) */
 void RA3Player::onStructureConstructionComplete( Object *builder, Object *structure, Bool isRebuild )
 {
 	TheScriptEngine->notifyOfObjectCreationOrDestruction();
 
-	TheAI->pathfinder()->removeObjectFromPathfindMap( structure );
-	TheAI->pathfinder()->addObjectToPathfindMap( structure );
+	if (footprintWhenBuilt())
+	{
+		TheAI->pathfinder()->removeObjectFromPathfindMap( structure );
+		TheAI->pathfinder()->addObjectToPathfindMap( structure );
+	}
 
 	if (!isRebuild)
 	{
@@ -319,8 +342,57 @@ static void forEachTeam( const Player::PlayerTeamList &protos, Act act )
 }
 
 //=============================================================================
+/// (839E90 -> 8311B0) a team's things in the order they joined it: its squad's; our list has the last one first
+static std::vector<Object *> membersInOrder( Team *team )
+{
+	std::vector<Object *> members;
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+		members.push_back( it.cur() );
+	std::reverse( members.begin(), members.end() );
+	return members;
+}
+
+//=============================================================================
+/** (8480A0, E1) who is inside comes out (847F90); all of the team that are neither dead nor gone die (79EA50 with 6 UNRESISTABLE and
+	* 1 NORMAL); then those with the KindOf 199 NEVER_CULL_FOR_MP go to the neutral player, no longer CAPTURED (the model condition 219).
+	* In the data only ControlPoint has it: a captured oil derrick dies with its owner.
+	* Not here: the ones with the status 65 TEMPORARILY_DEFECTED go back to their team (7D0A00), and the Lua event 15 "neutral" */
+static void killTeamOf( Team *team )
+{
+	team->evacuateTeam();
+	std::vector<Object *> dying, kept;
+	for (Object *obj : membersInOrder( team ))
+	{
+		if (obj->isDestroyed() || obj->isEffectivelyDead())
+			continue;
+		if (RA3GameObjectTemplate::isNamedKindOf( obj->getTemplate(), "NEVER_CULL_FOR_MP" ))
+			kept.push_back( obj );
+		else if (obj->getTeam() == team)
+			dying.push_back( obj );
+	}
+	for (Object *obj : dying)
+		obj->kill();
+	for (Object *obj : kept)
+	{
+		obj->setTeam( ThePlayerList->getNeutralPlayer()->getDefaultTeam() );
+		obj->clearModelConditionState( MODELCONDITION_CAPTURED );
+	}
+}
+
+//=============================================================================
+/** (84D4E0, 84AAB0, E1) he is dead first of all; his teams are emptied, then killed; his money goes. No exception for a mission's
+	* computer player. (A computer's map teams come after his own there; ours are in one list.) GGC_RA3_KILL_PLAYER_OLD=1: as before */
 void RA3Player::killPlayer()
 {
+	if (isNew( GGC_LOGIC_ENV( "GGC_RA3_KILL_PLAYER_OLD" ) ))
+	{
+		m_isPlayerDead = TRUE;
+		forEachTeam( m_playerTeamPrototypes, []( Team *team ) { team->evacuateTeam(); } );
+		forEachTeam( m_playerTeamPrototypes, killTeamOf );
+		m_money.withdraw( m_money.countMoney() );
+		noteDeath();
+		return;
+	}
 	forEachTeam( m_playerTeamPrototypes, []( Team *team ) { team->evacuateTeam(); } );
 	m_isPlayerDead = TRUE;
 	forEachTeam( m_playerTeamPrototypes, []( Team *team ) { team->killTeam(); } );
@@ -346,11 +418,36 @@ void RA3Player::noteDeath()
 }
 
 //=============================================================================
+/** (852670 -> 8460C0, E1) all of his but the KindOf 89 INERT, 132 MOVE_ONLY and 48 IGNORED_IN_GUI; his finished upgrades; his money.
+	* Not here: +0x125C, added to mine and set to 0, whose meaning is not known. GGC_RA3_TRANSFER_ALL_OLD=1: as before (all but his
+	* beacons, and the money) */
 void RA3Player::transferAssetsFromThat( Player *that )
 {
 	Team *mine = getDefaultTeam();
 	if (!mine)
 		return;
+	if (isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSFER_ALL_OLD" ) ))
+	{
+		RA3Player *giver = RA3Player::of( that );
+		std::vector<Object *> all;
+		forEachTeam( *that->getPlayerTeams(), [&all, giver]( Team *team )
+		{
+			for (Object *obj : membersInOrder( team ))
+				if (obj->getID() != giver->getRA3SpellBook() && !obj->isKindOf( KINDOF_INERT ) && !obj->isKindOf( KINDOF_IGNORED_IN_GUI )
+					&& !RA3GameObjectTemplate::isNamedKindOf( obj->getTemplate(), "MOVE_ONLY" ))
+					all.push_back( obj );
+		} );
+		for (Object *obj : all)
+			obj->setTeam( mine );
+		if (TheRA3UpgradeCenter)
+			for (const RA3UpgradeTemplate *upgrade : TheRA3UpgradeCenter->getAllUpgrades())
+				if (upgrade && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && giver->hasRA3UpgradeComplete( upgrade ))
+					addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
+		const UnsignedInt sum = that->getMoney()->countMoney();
+		that->getMoney()->withdraw( sum );
+		getMoney()->deposit( sum, TRUE, FALSE );
+		return;
+	}
 	const ThingTemplate *beacon = TheThingFactory->findTemplate( that->getPlayerTemplate()->getBeaconTemplate() );
 	std::vector<Object *> things;
 	forEachTeam( *that->getPlayerTeams(), [&things, beacon]( Team *team )
@@ -365,4 +462,23 @@ void RA3Player::transferAssetsFromThat( Player *that )
 	const UnsignedInt money = that->getMoney()->countMoney();
 	that->getMoney()->withdraw( money );
 	getMoney()->deposit( money, TRUE, FALSE );
+}
+
+//=============================================================================
+/** (83ECC0 -> 4D54A0, E1) nothing for an empty one: what is selected stays; else its live ones one by one, the first as a new selection,
+	* a building only when it is the first. GGC_RA3_SQUAD_SELECT_OLD=1: Generals' (an empty one deselects all, the buildings too) */
+void RA3Player::processSelectTeamGameMessage( Int hotkeyNum )
+{
+	if (!isNew( GGC_LOGIC_ENV( "GGC_RA3_SQUAD_SELECT_OLD" ) ))
+	{
+		Player::processSelectTeamGameMessage( hotkeyNum );
+		return;
+	}
+	Squad *squad = getHotkeySquad( hotkeyNum );
+	if (squad == nullptr || squad->getSizeOfGroup() == 0)
+		return;
+	const VecObjectPtr members = squad->getLiveObjects();
+	setCurrentlySelectedAIGroup( nullptr );
+	for (size_t i = 0; i < members.size(); ++i)
+		TheGameLogic->selectObject( members[i], i == 0, getPlayerMask() );
 }

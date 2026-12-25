@@ -36,6 +36,8 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/WellKnownKeys.h"
 #include "Common/Xfer.h"
@@ -49,6 +51,8 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptActions.h"
+#include "GameLogic/RA3ObjectStatuses.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameNetwork/GameInfo.h"	// (merge 12-14) TheGameInfo
@@ -1554,8 +1558,36 @@ void Team::setTeamTargetObject(const Object *target)
 }
 
 // ------------------------------------------------------------------------
+/// Red Alert 3's (847D40): an aircraft too. GGC_RA3_TEAM_TARGET_OLD=1: Generals', as before
+static Bool ra3TeamTargetOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_TARGET_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// 7185B0
+static Bool ra3HiddenFrom( const Object *target, const Player *player )
+{
+	if (player && player->seesStealthed(target))
+		return FALSE;
+	for (const char *seen : { "INVISIBLE_DETECTED", "INVISIBLE_DETECTED_BY_FRIEND", "DETECTED" })
+		if (RA3WeaponStatuses::isOn(target, seen))
+			return FALSE;
+	return RA3WeaponStatuses::isOn(target, "STEALTHED") || RA3WeaponStatuses::isOn(target, "CAN_STEALTH_FROM_PRODUCER");
+}
+
+// ------------------------------------------------------------------------
 Object *Team::getTeamTargetObject()
 {
+	if (m_commonAttackTarget != INVALID_ID && ra3TeamTargetOn())
+	{
+		Object *it = TheGameLogic->findObjectByID(m_commonAttackTarget);
+		if (it && (ra3HiddenFrom(it, getControllingPlayer()) || it->isEffectivelyDead() || it->getContainedBy() != nullptr))
+			it = nullptr;
+		if (it == nullptr)
+			m_commonAttackTarget = INVALID_ID;
+		return it;
+	}
 	if (m_commonAttackTarget == INVALID_ID) {
 		return nullptr;
 	}

@@ -484,9 +484,14 @@ Int RA3WeaponTemplate::getPreAttackDelay(const WeaponBonus& bonus) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** by its range, less than a pathfinding cell */
+/** (725950: +324 and a STRUCTURE: the two shapes must touch; 6FEBE0: +324 has no pitch limit; E1) the data's ContactWeapon: Red Alert 3's
+	two kamikaze attacks (ranges 300 and 99999), not the Kirov's bombs (range 5) or a charge being stuck on (1, 10).
+	GGC_RA3_CONTACT_FLAG_OLD=1: by its range, less than a pathfinding cell */
 Bool RA3WeaponTemplate::isContactWeapon() const
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_FLAG_OLD");
+	if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1'))
+		return m_ra3ContactWeapon;
 	const Real UNDERSIZE = PATHFIND_CELL_SIZE_F*0.25f;
 	return (m_attackRange - UNDERSIZE) < PATHFIND_CELL_SIZE_F;
 }
@@ -509,11 +514,17 @@ Real RA3WeaponTemplate::estimateWeaponTemplateDamage(
 	if ( victimObj == nullptr )
 		return damageAmount;
 
-	if ( victimObj->isKindOf(KINDOF_SHRUBBERY) )
-		return getDeathType() == DEATH_BURNED ? 1.0f : 0.0f;
-	if ( victimObj->isKindOf( KINDOF_STRUCTURE ) && getDamageType() == DAMAGE_SNIPER &&
-		victimObj->getContain() && victimObj->getContain()->getContainCount() == 0 )
-		return 0.0f;
+	// (7142D0 -> a DamageNugget's 75BA40 -> 78CDE0, 75B330 and the body's own estimate, E1) nothing special about a SHRUBBERY or an
+	// empty building under a SNIPER: the nuggets' filters say whom they hurt. GGC_RA3_ESTIMATE_KINDS_OLD=1: Zero Hour's two exceptions
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ESTIMATE_KINDS_OLD");
+	if ( !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1') )
+	{
+		if ( victimObj->isKindOf(KINDOF_SHRUBBERY) )
+			return getDeathType() == DEATH_BURNED ? 1.0f : 0.0f;
+		if ( victimObj->isKindOf( KINDOF_STRUCTURE ) && getDamageType() == DAMAGE_SNIPER &&
+			victimObj->getContain() && victimObj->getContain()->getContainCount() == 0 )
+			return 0.0f;
+	}
 
 	DamageInfoInput damageInfo;
 	damageInfo.m_damageType = getDamageType();

@@ -35,7 +35,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
-#include "GameLogic/Module/PhysicsUpdate.h"	// (S-E2c: PhysicsBehavior::getForwardSpeed2D)
+#include "GameLogic/Module/RA3PhysicsBehavior.h"	// (S-E2c: getForwardSpeed2D; ra3NewUpdate)
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/SageFsm.h"	// (S-E1: the native aircraft's machine)
@@ -442,7 +442,7 @@ void RA3Mover::holdStep( Object *obj, const Coord3D &target, Real want, Real up,
 	Real speed = m_loco.speed;
 	// OpenCNC (rules 4, S-E2c) not on this mover the frame before (Zero Hour's physics moved it): the hold goes on from
 	// the speed it has (the original's one Locomotor+56), not from the speed this mover kept from its last hold
-	if (!steppedBefore( TheGameLogic->getFrame() ) && wingSpeedCarry( obj ) && obj->getPhysics() != nullptr)
+	if (!RA3PhysicsBehavior::ra3NewUpdate() && !steppedBefore( TheGameLogic->getFrame() ) && wingSpeedCarry( obj ) && obj->getPhysics() != nullptr)
 	{
 		const Real now = obj->getPhysics()->getForwardSpeed2D();
 		speed = now > 0.0f ? now : 0.0f;
@@ -753,11 +753,17 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	// known)
 	if (!steppedBefore(frame))
 	{
+		const Real kept = m_loco.speed;
 		m_loco.speed = 0.0f;
 		m_loco.flags &= ~(unsigned)RA3_LOCO_BRAKING;
 		// OpenCNC (rules 4, S-E2c) a winged one in the air comes from Zero Hour's physics at the speed it has (the
 		// original's one Locomotor+56): that speed, not standing
-		if (wingSpeedCarry( obj ) && obj->getPhysics() != nullptr && obj->getPhysics()->getForwardSpeed2D() > 0.0f)
+		if (RA3PhysicsBehavior::ra3NewUpdate())
+		{
+			if (wingSpeedCarry( obj ))	// (Locomotor+56 is its only speed: nothing else moved it meanwhile)
+				m_loco.speed = kept;
+		}
+		else if (wingSpeedCarry( obj ) && obj->getPhysics() != nullptr && obj->getPhysics()->getForwardSpeed2D() > 0.0f)
 			m_loco.speed = obj->getPhysics()->getForwardSpeed2D();
 		m_loco.hasCandidate = false;
 		// OpenCNC (rules 4, E181 12-06, the aircraft move package) a HOVER flier right after its take-off goes on from the speed
@@ -788,6 +794,8 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 		m_loco.flags &= ~(unsigned)RA3_LOCO_START_ANGLE;
 		m_h0Renew = FALSE;
 	}
+	if (m_slowUntil != 0 && frame <= m_slowUntil && desiredSpeed > m_slowTo)	// (7D7BA0)
+		desiredSpeed = m_slowTo;
 	RA3MoverGameEnv env;
 	// 7DCFD0: the goal is the point the speed it wants ahead on the path (691A70), the rest of the way measured from there
 	// (68C720) plus the AI's extra (AI392)
@@ -896,12 +904,41 @@ Bool RA3Mover::takePose( UnsignedInt frame, Coord3D *pos, Real *axisX, Real *axi
 	if (m_stepFrame == 0 || m_stepFrame != frame)
 		return FALSE;
 	const RA3MoverVec &v = (poseS2() && m_loco.moved && m_loco.hasCandidate) ? m_loco.candidate : m_loco.pos;
-	pos->x = v.x;
-	pos->y = v.y;
-	pos->z = v.z;
-	*axisX = m_loco.m00;
-	*axisY = m_loco.m10;
+	if (pos != nullptr)	// (RA3AIUpdateInterface::ra3LocomotorCurrentSpeed asks only whether it stepped)
+	{
+		pos->x = v.x;
+		pos->y = v.y;
+		pos->z = v.z;
+	}
+	if (axisX != nullptr)
+		*axisX = m_loco.m00;
+	if (axisY != nullptr)
+		*axisY = m_loco.m10;
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Mover::ra3NewLocomotor( Bool sameTemplate )
+{
+	if (!sameTemplate)
+		m_loco.speed = 0.0f;
+	m_loco.flags = 0;
+	m_slowTo = 0.0f;
+	m_slowUntil = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Mover::ra3SlowTo( Real speed, UnsignedInt until )
+{
+	if (m_loco.speed > speed)
+		m_loco.speed = speed;
+	m_slowTo = speed;
+	m_slowUntil = until;
+}
+
+Real RA3Mover::ra3SlowedTo( Real top ) const
+{
+	return m_slowUntil != 0 && TheGameLogic->getFrame() <= m_slowUntil ? m_slowTo : top;
 }
 
 //-------------------------------------------------------------------------------------------------

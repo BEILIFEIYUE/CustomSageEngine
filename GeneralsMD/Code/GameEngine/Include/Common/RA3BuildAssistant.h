@@ -47,6 +47,11 @@ public:
 	virtual Bool isRemovableForConstruction( Object *obj ) override;
 
 	/// whether build may stand on this ground (FALSE: it does not say); z: how high it stands there
+	/// GGC_RA3_BUILD_OVERLAP_OLD=1: not
+	static Bool ownOverlapOn();
+	/// 4D9550: whether a unit keeps a building off its place: an enemy's; a friend's that is disabled or frozen (one that is busy does not)
+	static Bool isUnitInTheWay( const Object *unit, Relationship rel );
+
 	static Bool judgesGround( const ThingTemplate *build, const Coord3D &at, Int cellType, Real &z, Bool &allows );
 
 private:
@@ -60,6 +65,9 @@ private:
 
 	/// clear the area of removable objects for construction
 	void clearRemovableForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle );
+
+	void beforeMovingObjects( const ThingTemplate *build, const Coord3D &pos ) const;		///< 551B90's head: the paths through the place go
+	void onToldAside( Object *obj ) const;		///< AI+496: 551B90 sends it off the place
 
 	/// will move objects that can move out of the way.
 	/// will return false if there are objects that cannot be moved out of the way.

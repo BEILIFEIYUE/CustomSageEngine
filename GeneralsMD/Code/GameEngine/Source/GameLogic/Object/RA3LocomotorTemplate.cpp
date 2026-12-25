@@ -192,6 +192,7 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 			engineZ = Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER;
 	}
 	m_behaviorZ = engineZ;
+	m_ra3NoMotiveZ = zName != nullptr && strcmp( zName, "NO_MOTIVE_FORCE" ) == 0;
 
 	LocomotorAppearance engineApp = LOCO_TREADS;
 	if (app)

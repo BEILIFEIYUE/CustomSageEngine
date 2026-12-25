@@ -31,10 +31,15 @@ namespace RA3ShapeTest
 {
 
 //-------------------------------------------------------------------------------------------------
+Int shapeCount( const GeometryInfo &geom )
+{
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(geom);
+	return ( shapes != nullptr && !shapes->empty() ) ? (Int)shapes->size() : 1;
+}
+
 Int shapeCount( const Object *obj )
 {
-	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(obj->getGeometryInfo());
-	return ( shapes != nullptr && !shapes->empty() ) ? (Int)shapes->size() : 1;
+	return shapeCount( obj->getGeometryInfo() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -64,9 +69,11 @@ static void place( Placed &p, Int type, Real height, Real major, Real minor, Rea
 //-------------------------------------------------------------------------------------------------
 void placeShape( const Object *obj, Int i, Placed &out )
 {
-	const GeometryInfo &g = obj->getGeometryInfo();
-	const Coord3D &at = *obj->getPosition();
-	const Real angle = obj->getOrientation();
+	placeShape( obj->getGeometryInfo(), *obj->getPosition(), obj->getOrientation(), i, out );
+}
+
+void placeShape( const GeometryInfo &g, const Coord3D &at, Real angle, Int i, Placed &out )
+{
 	const Real c = Cos( angle ), s = Sin( angle );
 	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
 	if ( shapes == nullptr || shapes->empty() )
@@ -141,14 +148,20 @@ Bool touch( const Placed &a, const Placed &b )
 //-------------------------------------------------------------------------------------------------
 Bool objectsTouch( const Object *a, const Object *b )
 {
+	return geometriesTouch( a->getGeometryInfo(), *a->getPosition(), a->getOrientation(), b->getGeometryInfo(), *b->getPosition(),
+		b->getOrientation() );
+}
+
+Bool geometriesTouch( const GeometryInfo &a, const Coord3D &posA, Real angleA, const GeometryInfo &b, const Coord3D &posB, Real angleB )
+{
 	const Int na = shapeCount( a ), nb = shapeCount( b );
 	Placed pa, pb;
 	for ( Int i = 0; i < na; ++i )
 	{
-		placeShape( a, i, pa );
+		placeShape( a, posA, angleA, i, pa );
 		for ( Int j = 0; j < nb; ++j )
 		{
-			placeShape( b, j, pb );
+			placeShape( b, posB, angleB, j, pb );
 			if ( touch( pa, pb ) )
 				return TRUE;
 		}

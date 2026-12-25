@@ -2808,6 +2808,19 @@ void SageAIAttackFireWeaponState::onExit( StateExitType status )
 //----------------------------------------------------------------------------------------------------------
 #define ALLOW_BACKTRACK
 
+Bool sageAIStates112()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AISTATE_ZH_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// the width of a pathfinding cell in these states' distances: Red Alert 3's 20 (7FB340's 2.0, 80BB10's 400.0 and 80.0,
+/// 81B0A0's 0.05 and 20, 823B90's 25600.0)
+static Real sageStateCell()
+{
+	return sageAIStates112() ? 20.0f : PATHFIND_CELL_SIZE_F;
+}
+
 class SageAIAttackMoveStateMachine : public StateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAIAttackMoveStateMachine, "SageAIAttackMoveStateMachine" );
@@ -2921,7 +2934,7 @@ SageAIMoveToState::SageAIMoveToState(StateMachine *machine) : m_isMoveTo(true), 
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 817EC0: as 1.12 but for the formation speed (none there)
+/// 817EC0: as 1.12 but for the formation speed (none there; so with sageAIStates112)
 StateReturnType SageAIMoveToState::onEnter()
 {
 
@@ -2958,7 +2971,7 @@ StateReturnType SageAIMoveToState::onEnter()
 		m_goalPosition = *getMachineGoalPosition();
 
 	StateReturnType ret = SageAIInternalMoveToState::onEnter();
-	if (getMachineOwner()->getFormationID() != NO_FORMATION_ID) {
+	if (!sageAIStates112() && getMachineOwner()->getFormationID() != NO_FORMATION_ID) {	// (817EC0: none)
 		AIGroup *group = ai->getGroup();
 		if (group) {
 			Real speed = group->getSpeed();
@@ -2969,7 +2982,7 @@ StateReturnType SageAIMoveToState::onEnter()
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 8089F0: as 1.12 but for the mood's attack-move (none there)
+/// 8089F0: as 1.12 but for the mood's attack-move (none there; so with sageAIStates112)
 StateReturnType SageAIMoveToState::update()
 {
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
@@ -2982,7 +2995,7 @@ StateReturnType SageAIMoveToState::update()
 	}
 
 	UnsignedInt adjustment = ai->getMoodMatrixActionAdjustment(MM_Action_Move);
-	if (m_isMoveTo && (adjustment & MAA_Action_To_AttackMove))
+	if (!sageAIStates112() && m_isMoveTo && (adjustment & MAA_Action_To_AttackMove))	// (8089F0: none)
 		ai->aiAttackMoveToPosition(&m_goalPosition, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 
 	// if we have a goal object, move to it, as it may have moved
@@ -3526,7 +3539,7 @@ StateReturnType SageAIAttackMoveToState::update()
 		if (m_retryCount<1) return ret;
 		/* check for close enough. */
 		Real distSqr = sqr(owner->getPosition()->x - m_pathGoalPosition.x) + sqr(owner->getPosition()->y-m_pathGoalPosition.y);
-		if (distSqr < sqr(ATTACK_CLOSE_ENOUGH_CELLS*PATHFIND_CELL_SIZE_F)) {
+		if (distSqr < sqr(ATTACK_CLOSE_ENOUGH_CELLS*sageStateCell())) {
 			return ret;
 		}
 		DEBUG_LOG(("SageAIAttackMoveToState::update Distance from goal %f, retrying.", sqrt(distSqr)));
@@ -3608,7 +3621,7 @@ Bool SageAIFollowWaypointPathState::hasNextWaypoint()
 /// 7FB340: as 1.12 (2.0 to begin with there, a tenth of its cell of 20)
 Real SageAIFollowWaypointPathState::calcExtraPathDistance()
 {
-	Real extra = PATHFIND_CELL_SIZE_F/10.0f;
+	Real extra = sageStateCell()/10.0f;
 	const Waypoint *curWay = m_currentWaypoint;
 	Int limit = 5; // just look ahead 5, in case of circular paths.  jba
 	while (curWay && limit>0) {
@@ -3866,12 +3879,13 @@ void SageAIFollowWaypointPathState::onExit( StateExitType status )
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
 	if (ai) {
 		ai->setCurLocomotorUsePreciseZPos(false);
-		ai->setCurLocomotorUltraAccurate(false);
+		if (!sageAIStates112())	// (80C4A0: as it is)
+			ai->setCurLocomotorUltraAccurate(false);
 	}
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 823F20: as 1.12 but for the mood's attack-follow (none there)
+/// 823F20: as 1.12 but for the mood's attack-follow (none there; so with sageAIStates112)
 StateReturnType SageAIFollowWaypointPathState::update()
 {
 	if (m_framesSleeping>0) {
@@ -3885,7 +3899,7 @@ StateReturnType SageAIFollowWaypointPathState::update()
 	getMachine()->setGoalPosition(m_currentWaypoint->getLocation());
 
 	UnsignedInt adjustment = ai->getMoodMatrixActionAdjustment(MM_Action_Move);
-	if (m_isFollowWaypointPathState && (adjustment & MAA_Action_To_AttackMove))	{
+	if (!sageAIStates112() && m_isFollowWaypointPathState && (adjustment & MAA_Action_To_AttackMove))	{
 		if (m_moveAsGroup) {
 			ai->aiAttackFollowWaypointPathAsTeam(m_currentWaypoint, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		}	else {
@@ -4281,7 +4295,7 @@ void SageAIWanderState::loadPostProcess()
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 81AF70: as 1.12 (its cells are 20 wide)
+/// 81AF70: as 1.12 (its cells are 20 wide; so with sageAIStates112)
 StateReturnType SageAIWanderState::onEnter()
 {
 	m_currentWaypoint = ((AIStateMachine *)getMachine())->getGoalWaypoint();
@@ -4294,8 +4308,8 @@ StateReturnType SageAIWanderState::onEnter()
 	if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
 		Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 		if (delta<1) delta = 1;
-		m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
-		m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
+		m_groupOffset.x = GameLogicRandomValue(-delta, delta)*sageStateCell();
+		m_groupOffset.y = GameLogicRandomValue(-delta, delta)*sageStateCell();
 	}
 	m_timer = 0;
 	m_waitFrames = 10 + (getMachineOwner()->getID() & 0x7);
@@ -4340,8 +4354,8 @@ StateReturnType SageAIWanderState::update()
 		if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
 			Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 			if (delta<1) delta = 1;
-			m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
-			m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
+			m_groupOffset.x = GameLogicRandomValue(-delta, delta)*sageStateCell();
+			m_groupOffset.y = GameLogicRandomValue(-delta, delta)*sageStateCell();
 		}
 		computeGoal(false);
 		computePath();
@@ -4386,7 +4400,7 @@ void SageAIWanderInPlaceState::loadPostProcess()
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 81B0A0: as 1.12 (its cells are 20 wide)
+/// 81B0A0: as 1.12 (its cells are 20 wide; so with sageAIStates112)
 StateReturnType SageAIWanderInPlaceState::onEnter()
 {
 	m_origin = *getMachineOwner()->getPosition();
@@ -4398,11 +4412,11 @@ StateReturnType SageAIWanderInPlaceState::onEnter()
 
 	Int delta = 3;
 	if (ai->hasCurLocomotor()) {
-		delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotorWanderAboutPointRadius()/PATHFIND_CELL_SIZE_F) + 0.5f);
+		delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotorWanderAboutPointRadius()/sageStateCell()) + 0.5f);
 	}
 	Coord3D offset;
-	offset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
-	offset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
+	offset.x = GameLogicRandomValue(-delta, delta)*sageStateCell();
+	offset.y = GameLogicRandomValue(-delta, delta)*sageStateCell();
 	m_goalPosition = m_origin;
 	m_goalPosition.x += offset.x;
 	m_goalPosition.y += offset.y;
@@ -4413,7 +4427,7 @@ StateReturnType SageAIWanderInPlaceState::onEnter()
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 81B1C0: as 1.12 (its cells are 20 wide)
+/// 81B1C0: as 1.12 (its cells are 20 wide; so with sageAIStates112)
 StateReturnType SageAIWanderInPlaceState::update()
 {
 	// do movement
@@ -4437,11 +4451,11 @@ StateReturnType SageAIWanderInPlaceState::update()
 	{
 		Int delta = 3;
 		if (ai->hasCurLocomotor()) {
-			delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotorWanderAboutPointRadius()/PATHFIND_CELL_SIZE_F) + 0.5f);
+			delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotorWanderAboutPointRadius()/sageStateCell()) + 0.5f);
 		}
 		Coord3D offset;
-		offset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
-		offset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
+		offset.x = GameLogicRandomValue(-delta, delta)*sageStateCell();
+		offset.y = GameLogicRandomValue(-delta, delta)*sageStateCell();
 		m_goalPosition = m_origin;
 		m_goalPosition.x += offset.x;
 		m_goalPosition.y += offset.y;
@@ -4486,7 +4500,7 @@ void SageAIPanicState::loadPostProcess()
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 81B300: as 1.12 (its cells are 20 wide)
+/// 81B300: as 1.12 (its cells are 20 wide; so with sageAIStates112)
 StateReturnType SageAIPanicState::onEnter()
 {
 	m_currentWaypoint = ((AIStateMachine *)getMachine())->getGoalWaypoint();
@@ -4499,8 +4513,8 @@ StateReturnType SageAIPanicState::onEnter()
 	if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
 		Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 		if (delta<1) delta = 1;
-		m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
-		m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
+		m_groupOffset.x = GameLogicRandomValue(-delta, delta)*sageStateCell();
+		m_groupOffset.y = GameLogicRandomValue(-delta, delta)*sageStateCell();
 	}
 	computeGoal(false);
 	StateReturnType ret = SageAIInternalMoveToState::onEnter();
@@ -4518,7 +4532,7 @@ StateReturnType SageAIPanicState::onEnter()
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 80C8F0: as 1.12 (its cells are 20 wide)
+/// 80C8F0: as 1.12 (its cells are 20 wide; so with sageAIStates112)
 StateReturnType SageAIPanicState::update()
 {
 	// do movement
@@ -4553,8 +4567,8 @@ StateReturnType SageAIPanicState::update()
 		if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
 			Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 			if (delta<1) delta = 1;
-			m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
-			m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
+			m_groupOffset.x = GameLogicRandomValue(-delta, delta)*sageStateCell();
+			m_groupOffset.y = GameLogicRandomValue(-delta, delta)*sageStateCell();
 		}
 		computeGoal(false);
 		computePath();
@@ -4601,7 +4615,7 @@ void SageAIFollowPathState::loadPostProcess()
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 81A090: as 1.12 but for the formation speed (none there) and the cell (20 there)
+/// 81A090: as 1.12 but for the formation speed (none there) and the cell (20 there; so with sageAIStates112)
 StateReturnType SageAIFollowPathState::onEnter()
 {
 	Object *obj = getMachineOwner();
@@ -4641,7 +4655,7 @@ StateReturnType SageAIFollowPathState::onEnter()
 	if (static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH && RA3AIUpdateInterface::ra3Leaving93On())
 		RA3WeaponStatuses::set(obj, "IS_LEAVING_FACTORY", TRUE);
 	StateReturnType ret = SageAIInternalMoveToState::onEnter();
-	if (obj->getFormationID() != NO_FORMATION_ID) {
+	if (!sageAIStates112() && obj->getFormationID() != NO_FORMATION_ID) {	// (81A090: none)
 		AIGroup *group = ai->getGroup();
 		if (group) {
 			Real speed = group->getSpeed();
@@ -4655,7 +4669,7 @@ StateReturnType SageAIFollowPathState::onEnter()
 		delta.y = nextPos->y - pos->y;
 		Real offset = delta.length();
  		const Coord3D *followingPos = ai->friend_getGoalPathPosition( m_index+2 );
-		if (followingPos) offset += 4*PATHFIND_CELL_SIZE_F;
+		if (followingPos) offset += 4*sageStateCell();
 		ai->setPathExtraDistance(offset);
 		// We are in the middle of a path, so don't set the final goal location yet.
 		setAdjustsDestination(false);
@@ -4707,7 +4721,7 @@ void SageAIFollowPathState::onExit( StateExitType status )
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 80BB10: as 1.12 but for the cell (20 there)
+/// 80BB10: as 1.12 but for the cell (20 there; so with sageAIStates112)
 StateReturnType SageAIFollowPathState::update()
 {
 	// (rules 4, F-21c corrected) entered with an empty path (onEnter): nothing to do till the next command (its goal path is
@@ -4748,7 +4762,7 @@ StateReturnType SageAIFollowPathState::update()
 			Real dx = pos->x - obj->getPosition()->x;
 			Real dy = pos->y - obj->getPosition()->y;
 			tooClose = false;
-			if (sqr(dx) + sqr(dy) < sqr(PATHFIND_CELL_SIZE_F)) {
+			if (sqr(dx) + sqr(dy) < sqr(sageStateCell())) {
 				tooClose = true;
 			}
 			if (tooClose) {
@@ -4780,7 +4794,7 @@ StateReturnType SageAIFollowPathState::update()
 			delta.y = nextPos->y - pos->y;
 			Real offset = delta.length();
  			const Coord3D *followingPos = ai->friend_getGoalPathPosition( m_index+2 );
-			if (followingPos) offset += 4*PATHFIND_CELL_SIZE_F;
+			if (followingPos) offset += 4*sageStateCell();
 			ai->setPathExtraDistance(offset);
 			// We are in the middle of a path, so don't set the final goal location yet.
 			setAdjustsDestination(false);
@@ -4836,12 +4850,13 @@ void SageAIMoveAndEvacuateState::loadPostProcess()
 }
 
 //----------------------------------------------------------------------------------------------------------
-/// 81A910: as 1.12 but for the lock (none there)
+/// 81A910: as 1.12 but for the lock (none there; so with sageAIStates112)
 StateReturnType SageAIMoveAndEvacuateState::onEnter()
 {
 	Object *obj = getMachineOwner();
 
-	getMachine()->lock("SageAIMoveAndEvacuateState::onEnter");		// This state is not user interruptable.
+	if (!sageAIStates112())	// (81A910: not locked, a new order takes it)
+		getMachine()->lock("SageAIMoveAndEvacuateState::onEnter");		// This state is not user interruptable.
 
 	m_origin = *obj->getPosition();
 	setAdjustsDestination(true);
@@ -5013,6 +5028,8 @@ StateReturnType SageAIDeadState::onEnter()
 		nonDyingStuff.set(MODELCONDITION_SURRENDER);
 #endif
 		nonDyingStuff.set(MODELCONDITION_MOVING);
+		if (sageAIStates112())
+			nonDyingStuff.set(MODELCONDITION_ENGAGED);	// (8082B0 / 801FF0)
 
 		// dying objects are NEVER firing, surrendered, etc, so clear 'em all here.
 		obj->clearAndSetModelConditionFlags(nonDyingStuff, MAKE_MODELCONDITION_MASK(MODELCONDITION_DYING));

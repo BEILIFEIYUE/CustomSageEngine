@@ -7507,6 +7507,11 @@ void RA3Pathfinder::updateAircraftGoal( Object *obj, const Coord3D *newGoalPos)
 			ra3AirGoalClaim( obj, *newGoalPos, ra3Ai->ra3AirClaimN() );
 			return;
 		}
+	// (6B1B40, E1) one that claims no place in the air (6D9430) returns before the old claim is given back.
+	// GGC_RA3_CLAIM_RULES_OLD=1: the old claim goes first
+	if (ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_CLAIM_RULES_OLD") ) && obj->getAIUpdateInterface() != nullptr
+		&& !obj->getAIUpdateInterface()->isDoingGroundMovement() && !obj->getAIUpdateInterface()->isAircraftThatAdjustsDestination())
+		return;
 	removeGoal(obj);
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 	if (!ai) return; // only consider ai objects.
@@ -10642,6 +10647,133 @@ void RA3Pathfinder::ra3AirGoalClaim( Object *obj, const Coord3D &pt, Int n )
 		}
 }
 
+//-------------------------------------------------------------------------------------------------
+// the cells of a line, first and last with it (Bresenham as 0x6A2E60 walks it); f( x, y ) TRUE: stop there
+template <class F> static void ra3WalkCellLine( Int x, Int y, Int ex, Int ey, F f )
+{
+	const Int dx = ex > x ? ex - x : x - ex, dy = ey > y ? ey - y : y - ey;
+	const Bool steep = dx < dy;
+	const Int longer = steep ? dy : dx, shorter = steep ? dx : dy;
+	const Int sx = x > ex ? -1 : 1, sy = y > ey ? -1 : 1;
+	Int err = 2 * shorter - longer;
+	for (Int i = 0; i <= longer; ++i)
+	{
+		if (f( x, y ))
+			return;
+		if (err >= 0)
+		{
+			err += 2 * (shorter - longer);
+			x += sx;
+			y += sy;
+		}
+		else
+		{
+			err += 2 * shorter;
+			if (steep)
+				y += sy;
+			else
+				x += sx;
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Pathfinder::ra3ThrowLandCellOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_THROW_LANDCELL_OLD") ); }
+
+/** 0x6A75A0. The cells are the ground's (0x6A5F50 and 0x6A2E60 ask for layer 1). A cell will not do (0x69D520) when it is a cliff
+	* (2), a structure's (4), impassable (5) or, unless the object is dead or a PROJECTILE, refused by 0x696FC0 for its current
+	* locomotor's surfaces (1, the ground, without one). (0x69D520 also refuses a cell of a layer 18 to 64 after one of layer 1:
+	* our cells have no layer above 15.) The point is the cell's low corner, 20 X; for an even footprint the start and the goal are
+	* taken 10 further and 10 comes off the result: so written there, the cell tried is then the one up and right of the goal's.
+	* The cell of the goal; else the laps round it (as ra3AirGoalSpread's), the nearest of a whole lap; else the line from the
+	* start to the goal: the last cell before the first that will not do (the start when that is its own); a line without one:
+	* dest as it was */
+void RA3Pathfinder::ra3ThrowLanding( const Object *obj, const Coord3D &from, Coord3D &dest ) const
+{
+	if (obj == nullptr || m_ra3Cells.empty())
+		return;
+	const Bool odd = (ra3FootprintN( obj ) & 1) != 0;	// 0x688400
+	const Real shift = odd ? 0.0f : 10.0f;
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	const RA3Locomotor *loco = ai != nullptr ? ai->getRA3CurLocomotor() : nullptr;
+	UnsignedInt mask = loco != nullptr ? loco->getRA3Surfaces() : 1u;
+	if (mask == 0)
+		return;	// (no surfaces came with its data: ra3G20GateC would take our surfaces instead)
+	if (m_humanClosed && obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN)
+		mask |= RA3_SURF_HUMAN;
+	const Bool gated = !obj->isEffectivelyDead() && !obj->isKindOf( KINDOF_PROJECTILE );
+	const auto fits = [&]( Int X, Int Y ) -> Bool
+	{
+		const RA3Cell *c = ra3Cell( X, Y );
+		if (c == nullptr || c->type == 5 || c->type == 2 || c->type == 4)
+			return FALSE;
+		return !gated || ra3G20GateC( c, INVALID_ID, LOCOMOTORSURFACE_GROUND, mask ) == 0;
+	};
+	const Real gx = dest.x + shift, gy = dest.y + shift;
+	Real px = from.x + shift, py = from.y + shift;
+	const Int sX = ra3G20CellOf( gx, odd ), sY = ra3G20CellOf( gy, odd );
+	Bool found = fits( sX, sY );
+	Int X = sX, Y = sY;
+	if (!found)
+	{
+		// 0x6A3540
+		static const Int dirX[4] = { 1, 0, -1, 0 };
+		static const Int dirY[4] = { 0, 1, 0, -1 };
+		Int budget = SagePathfindSettings::get().m_maxCellsAdjustToPossibleDestination, step = 1, dx = 0, dy = 0;
+		while (budget > 0 && !found)
+		{
+			budget -= 2 + 4 * step;
+			Int best = 0;
+			for (Int run = 0; run < 4; ++run)
+			{
+				const Int len = run < 2 ? step : step + 1;
+				for (Int k = 0; k < len; ++k)
+				{
+					dx += dirX[run];
+					dy += dirY[run];
+					const Int d2 = dx * dx + dy * dy;
+					if ((best == 0 || d2 < best) && fits( sX + dx, sY + dy ))
+					{
+						best = d2;
+						X = sX + dx;
+						Y = sY + dy;
+					}
+				}
+			}
+			found = best != 0;
+			step += 2;
+		}
+	}
+	if (found)
+	{
+		px = 20.0f * X;
+		py = 20.0f * Y;
+	}
+	else
+	{
+		// 0x6A5FC0, 0x6A2E60
+		Bool stopped = FALSE;
+		ra3WalkCellLine( (Int)(px * 0.05f), (Int)(py * 0.05f), (Int)(gx * 0.05f), (Int)(gy * 0.05f), [&]( Int x, Int y ) -> Bool
+		{
+			if (ra3Cell( x, y ) == nullptr)
+				return TRUE;
+			if (!fits( x, y ))
+			{
+				stopped = TRUE;
+				return TRUE;
+			}
+			px = 20.0f * x;
+			py = 20.0f * y;
+			return FALSE;
+		} );
+		if (!stopped)
+			return;
+	}
+	dest.x = px - shift;
+	dest.y = py - shift;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Pathfinder::ra3AirGoalSpread( Object *obj, Coord3D *dest )
 {
 	AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;

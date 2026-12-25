@@ -867,6 +867,8 @@ struct BinaryPhysicsSpec
 	float bounceDistance = 5.0f;
 	std::string groundHitFX;
 	std::string groundBounceFX;
+	bool hasShockTimes = false;
+	float shockTimes[3] = { 1.0f, 1.0f, 1.5f };	///< seconds: ShockStunnedTimeLow, ShockStunnedTimeHigh, ShockStandingTime
 };
 
 struct BinaryLifetimeSpec
@@ -1073,6 +1075,8 @@ struct BinaryTurretSpec
 	bool initiallyDisabled = false;
 	bool hasFiresWhileTurning = false;
 	bool firesWhileTurning = false;
+	bool hasRA3PitchHeight = false;
+	float ra3PitchHeight = 0.5f;
 	bool hasRA3IdleTurnRate = false;
 	float ra3IdleTurnRate = 0.5f;
 	bool ra3HasMaxDeflection = false;
@@ -1807,6 +1811,7 @@ struct BinaryContainFamilySpec
 	std::string exitSound;
 	bool hasDamagePercentToUnits = false;
 	float damagePercentToUnitsPct = 0.0f;
+	bool killPassengersOnDeath = false;
 	bool hasBurnedDeathToUnits = false;
 	bool burnedDeathToUnits = true;
 	bool hasAllowInsideKindOf = false;
@@ -3187,6 +3192,7 @@ struct BinaryObjectItem
 	float shroudClearingRange = -1.0f;
 	bool hasRA3VisionScanMultiplier = false;
 	float ra3VisionScanMultiplier = 1.0f;
+	float ra3ShroudClearingHeight = 50.0f;
 	bool hasRA3ReinvisibilityDelay = false;
 	float ra3ReinvisibilityDelay = 0.5f;
 

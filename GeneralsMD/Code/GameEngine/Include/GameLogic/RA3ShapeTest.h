@@ -52,14 +52,19 @@ namespace RA3ShapeTest
 
 	/// how many shapes the object has: its Red Alert 3 shapes (RA3GeometryInfo::shapesOf), else the engine's one
 	Int shapeCount( const Object *obj );
+	Int shapeCount( const GeometryInfo &geom );
 	/// its shape i where it is now
 	void placeShape( const Object *obj, Int i, Placed &out );
+	/// shape i of a geometry at that place
+	void placeShape( const GeometryInfo &geom, const Coord3D &at, Real angle, Int i, Placed &out );
 	/// a sphere of radius r at p as 9881D0 takes it (D074B0, Major set to r: an upright cylinder from p.z - r to p.z + r)
 	void sphereAt( const Coord3D &p, Real r, Placed &out );
 	/// 9881D0 for one pair of shapes
 	Bool touch( const Placed &a, const Placed &b );
 	/// whether any shape of the one object touches any of the other (9881D0)
 	Bool objectsTouch( const Object *a, const Object *b );
+	/// the same for two geometries, each at its place
+	Bool geometriesTouch( const GeometryInfo &a, const Coord3D &posA, Real angleA, const GeometryInfo &b, const Coord3D &posB, Real angleB );
 	/// the object's bounding sphere (987FE0: +20, its centre +32 over the position)
 	void boundingSphere( const Object *obj, Coord3D &centre, Real &radius );
 	/// 994770 (SPHERE): the bounding sphere within r of p (its centre at most r plus its radius away)

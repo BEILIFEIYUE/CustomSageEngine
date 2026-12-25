@@ -21,14 +21,49 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/NameKeyGenerator.h"
 #include "Common/RA3Player.h"
+#include "Common/SageEnums.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
+#include "GameNetwork/GameInfo.h"
+#include <algorithm>
 #include <climits>
+#include <cstdio>
+
+// OpenCNC (SAGE 2.0, 12-24: the player cut from Zero Hour's; claude_docs 07_player_a.md) where Red Alert 3's player is not Zero Hour's;
+// each =1: as before
+// RADAR_PRODUCER: 845B10 looks at each object with a RadarBehavior, one that is disabled gives none, and one who looks on or is out has
+// radar. Before: their number, disabled or not
+Bool RA3Player::radarProducersOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_RADAR_PRODUCER_OLD" );
+	return RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+// CANBUILD: 8451F0 has only one of a UNIQUE_UNIT; 546680 asks for the prerequisites of a Buildable 0 only, 54C760 and 6F48F0 for the most
+// there may be of any. Before: Buildable 1 ended there, 3 had prerequisites
+static Bool canBuildOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_CANBUILD_OLD" );
+	return Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' );
+}
+// AI_UPGRADE: 83BAD0 gives a computer's object the upgrade of its difficulty. Before: Generals' flags in a mission, which nothing reads
+static Bool aiUpgradeOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_AI_UPGRADE_OLD" );
+	return Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' );
+}
 
 //=============================================================================
 /** (845250, E1) what he is allowed, then Buildable: 2 no, 3 for the computer's players only. The original's callers ask for the
@@ -37,20 +72,55 @@ Bool RA3Player::canBuild( const ThingTemplate *tmplate ) const
 {
 	if (!tmplate || !allowedToBuild( tmplate ))
 		return FALSE;
+	const Bool on = canBuildOn();
 	const BuildableStatus buildable = tmplate->getBuildable();
 	if (buildable == BSTATUS_NO)
 		return FALSE;
-	if (buildable == BSTATUS_IGNORE_PREREQUISITES)
+	if (buildable == BSTATUS_IGNORE_PREREQUISITES && !on)
 		return TRUE;
 	if (buildable == BSTATUS_ONLY_BY_AI && getPlayerType() != PLAYER_COMPUTER)
 		return FALSE;
+	if (on && hasUnique( tmplate ))
+		return FALSE;
 
-	Bool prereqsOK = hasPrerequisitesFor( tmplate );
+	Bool prereqsOK = (on && buildable != BSTATUS_YES) || hasPrerequisitesFor( tmplate );
 #if defined(RTS_DEBUG)
 	if (ignoresPrereqs())
 		prereqsOK = TRUE;
 #endif
 	return prereqsOK && canBuildMoreOfType( tmplate );
+}
+
+//=============================================================================
+struct UniqueCount
+{
+	const ThingTemplate *what;
+	Int count;
+};
+
+/// (83B280, E1) equivalent, not dead, not CLONED; one being built counts
+static void countUnique( Object *obj, void *userData )
+{
+	UniqueCount *u = static_cast<UniqueCount *>( userData );
+	if (obj->getTemplate()->isEquivalentTo( u->what ) && !obj->isEffectivelyDead() && !RA3WeaponStatuses::isOn( obj, "CLONED" ))
+		++u->count;
+}
+
+/// (8451F0, E1) a UNIQUE_UNIT (KindOf 215) of which he has one
+Bool RA3Player::hasUnique( const ThingTemplate *tmplate ) const
+{
+	static const Sage::EnumName *s_kinds = nullptr;
+	static Int s_unique = -1;
+	if (s_kinds != Sage::KindOfNames)
+	{
+		s_kinds = Sage::KindOfNames;
+		s_unique = RA3GameObjectTemplate::kindOfBit( "UNIQUE_UNIT" );
+	}
+	if (!RA3GameObjectTemplate::of( tmplate ).hasKindOfBit( s_unique ))
+		return FALSE;
+	UniqueCount u = { tmplate, 0 };
+	iterateObjects( countUnique, &u );
+	return u.count > 0;
 }
 
 //=============================================================================
@@ -61,9 +131,44 @@ GameDifficulty RA3Player::getPlayerDifficulty() const
 }
 
 //=============================================================================
-/// The flags of a mission's difficulty, which no weapon of this game asks for
+/// Red Alert 3's difficulty (RA3AI::Difficulty, 3 brutal) of the slot he plays, else getPlayerDifficulty
+Int RA3Player::aiLevel() const
+{
+	const AsciiString name = TheNameKeyGenerator->keyToName( getPlayerNameKey() );
+	Int slot = -1;
+	if (sscanf( name.str(), "player%d", &slot ) != 1)
+		slot = -1;
+	const GameSlot *gs = TheGameInfo && slot >= 0 && slot < MAX_SLOTS ? TheGameInfo->getConstSlot( slot ) : nullptr;
+	return gs && gs->isAI() && gs->getAILevel() >= 0 ? gs->getAILevel() : (Int)getPlayerDifficulty();
+}
+
+//=============================================================================
+/** (83BAD0, E1) an object of a playable side that no human plays gets the upgrade of the difficulty: his computer's in a skirmish or
+	* on a network (4D4590), else the game's. The data has no brutal one, and no module that asks for the others */
+void RA3Player::giveAIUpgrade( Object *obj ) const
+{
+	if (getPlayerType() == PLAYER_HUMAN || !isPlayableSide() || TheRA3UpgradeCenter == nullptr)
+		return;
+	static const char *const LEVELS[] = { "Easy", "Medium", "Hard", "Brutal" };
+	const Bool many = m_ai != nullptr && !TheGameLogic->isInSinglePlayerGame() && !TheGameLogic->isInShellGame();
+	const Int level = many ? aiLevel() : (Int)TheScriptEngine->getGlobalDifficulty();
+	if (level < 0 || level >= (Int)ARRAY_SIZE( LEVELS ))
+		return;
+	AsciiString name;
+	name.format( "Upgrade_%sAI%sPlayer", LEVELS[level], many ? "Multi" : "Single" );
+	RA3ObjectExtension::giveUpgrade( obj, TheRA3UpgradeCenter->findUpgrade( name ) );
+}
+
+//=============================================================================
+/// (GGC_RA3_AI_UPGRADE_OLD=1, and the other games: not looked up yet) the flags of a mission's difficulty, which no weapon asks for
 void RA3Player::friend_applyDifficultyBonusesForObject( Object *obj, Bool apply ) const
 {
+	if (aiUpgradeOn())
+	{
+		if (apply)
+			giveAIUpgrade( obj );
+		return;
+	}
 	if (!TheGameLogic->isInSinglePlayerGame())
 		return;
 	static const WeaponBonusConditionType FLAGS[PLAYERTYPE_COUNT][DIFFICULTY_COUNT] =
@@ -84,30 +189,46 @@ void RA3Player::friend_applyDifficultyBonusesForObject( Object *obj, Bool apply 
 void RA3Player::onPowerBrownOutChange( Bool brownOut )
 {
 	const Bool had = hasRadar();
-	iterateObjects( getPowerDisableFunc(), &brownOut );
+	forUnitsAndBuildings( getPowerDisableFunc(), &brownOut );
 	m_radarDisabled = brownOut && powerOutageStopsRadar();
 	ra3RadarEdge( had );
 }
 
 //=============================================================================
+/// (845B10, E1) not while his power is out; then any producer there is that nothing disables
 Bool RA3Player::hasRadarSource() const
 {
-	return !m_radarDisabled && m_radarCount > 0;
+	if (m_radarDisabled)
+		return FALSE;
+	if (!radarProducersOn())
+		return m_radarCount > 0;
+	for (ObjectID id : m_radarProducers)
+		if (const Object *obj = TheGameLogic->findObjectByID( id ))
+			if (!obj->isDisabled())
+				return TRUE;
+	return FALSE;
 }
 
 //=============================================================================
-void RA3Player::addRadar( Bool )
+void RA3Player::addRadarProducer( ObjectID id )
 {
+	if (std::find( m_radarProducers.begin(), m_radarProducers.end(), id ) != m_radarProducers.end())
+		return;
 	const Bool had = hasRadar();
-	++m_radarCount;
+	m_radarProducers.push_back( id );
+	m_radarCount = (Int)m_radarProducers.size();
 	ra3RadarEdge( had );
 }
 
 //=============================================================================
-void RA3Player::removeRadar( Bool )
+void RA3Player::removeRadarProducer( ObjectID id )
 {
+	const std::vector<ObjectID>::iterator it = std::find( m_radarProducers.begin(), m_radarProducers.end(), id );
+	if (it == m_radarProducers.end())
+		return;
 	const Bool had = hasRadar();
-	--m_radarCount;
+	m_radarProducers.erase( it );
+	m_radarCount = (Int)m_radarProducers.size();
 	ra3RadarEdge( had );
 }
 

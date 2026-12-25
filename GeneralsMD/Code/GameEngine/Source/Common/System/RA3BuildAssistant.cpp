@@ -29,16 +29,24 @@
 #include "Common/ThingTemplate.h"
 #include "Common/ZHBuildAssistant.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3ToppleUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Pathfinder/RA3Path.h"
 #include "GameLogic/RA3GameDependency.h"
 #include "GameLogic/RA3LogicCommandSet.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
+#include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3PushGame.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/GameAudio.h"
 #include "Common/ThingFactory.h"
@@ -60,11 +68,99 @@
 #include "WWMath/DetMath.h"
 
 //-------------------------------------------------------------------------------------------------
+/// Red Alert 3's own rules below; GGC_RA3_BUILD_RULES_OLD=1: Generals', as before
+static Bool ownRulesOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BUILD_RULES_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// 551B90's query: SELECTABLE and none of these four
+static Bool isAskedToMove( const Object *obj )
+{
+	const RA3GameObjectTemplate &t = RA3GameObjectTemplate::of( obj->getTemplate() );
+	if( !t.hasKindOf() )
+		return TRUE;
+	static const Int selectable = RA3GameObjectTemplate::kindOfBit( "SELECTABLE" );
+	static const Int none[] = { RA3GameObjectTemplate::kindOfBit( "INERT" ), RA3GameObjectTemplate::kindOfBit( "MOVE_ONLY" ),
+	                            RA3GameObjectTemplate::kindOfBit( "BASE_FOUNDATION" ), RA3GameObjectTemplate::kindOfBit( "WALK_ON_TOP_OF_WALL" ) };
+	for( Int bit : none )
+		if( bit >= 0 && t.hasKindOfBit( bit ) )
+			return FALSE;
+	return selectable < 0 || t.hasKindOfBit( selectable );
+}
+
+//-------------------------------------------------------------------------------------------------
+static Bool isRuleOn( const char *old )
+{
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+static Bool hasKind( const Object *obj, const char *kind )
+{
+	return RA3GameObjectTemplate::isNamedKindOf( obj->getTemplate(), kind );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3BuildAssistant::ownOverlapOn()
+{
+	return isRuleOn( GGC_LOGIC_ENV("GGC_RA3_BUILD_OVERLAP_OLD") );
+}
+
+Bool RA3BuildAssistant::isUnitInTheWay( const Object *unit, Relationship rel )
+{
+	return rel == ENEMIES || ( rel == ALLIES && ( unit->isDisabled() || RA3WeaponStatuses::isOn( unit, "UNDER_FROZEN" ) ) );
+}
+
+//-------------------------------------------------------------------------------------------------
 BuildAssistant *BuildAssistant::create()
 {
 	if (TheGlobalData && TheGlobalData->m_ra3Only)
 		return NEW RA3BuildAssistant;
 	return NEW ZHBuildAssistant;
+}
+
+//-------------------------------------------------------------------------------------------------
+static Bool placeDropPathOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PLACE_DROPPATH_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (0x551B90's head with 0x6FE6E0, 0x691DA0, 0x6EFA70, E1; AI+496's writers and its one reader, E2) a building put down:
+	* every unit on the map whose way still to go comes within 1.4 times the building's bounding radius of its place loses its
+	* path, and its move asks for a new one. Not what is of these kinds, the dead, nor one that 0x551B90 has sent aside itself
+	* (AI+496). GGC_RA3_PLACE_DROPPATH_OLD=1: the paths stay, as before */
+void RA3BuildAssistant::beforeMovingObjects( const ThingTemplate *build, const Coord3D &pos ) const
+{
+	if( build == nullptr || !placeDropPathOn() )
+		return;
+	const Real r = build->getTemplateGeometryInfo().getBoundingCircleRadius() * 1.4f;
+	for( Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject() )
+	{
+		if( o->isKindOf( KINDOF_INERT ) || o->isKindOf( KINDOF_WALK_ON_TOP_OF_WALL ) || o->isKindOf( KINDOF_IMMOBILE )
+			|| o->isKindOf( KINDOF_ALWAYS_SELECTABLE ) || o->isKindOf( KINDOF_SHRUBBERY ) || o->isKindOf( KINDOF_CLEARED_BY_BUILD )
+			|| o->isKindOf( KINDOF_HARVESTER ) || o->isEffectivelyDead() )
+			continue;
+		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( o );
+		if( ai == nullptr || ai->getPath() == nullptr || ai->ra3SentAside() )
+			continue;
+		if( RA3GameObjectTemplate::isNamedKindOf( o->getTemplate(), "MOVE_ONLY" )
+			|| RA3GameObjectTemplate::isNamedKindOf( o->getTemplate(), "BASE_FOUNDATION" ) )
+			continue;
+		if( !RA3Path::of( ai->getPath() )->ra3PassesWithin( pos, r ) )
+			continue;
+		ai->destroyPath();
+		ai->getRA3PushState().blockedMark = false;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3BuildAssistant::onToldAside( Object *obj ) const
+{
+	if( RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ) )
+		ai->ra3SetSentAside( TRUE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -75,6 +171,21 @@ Bool RA3BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTempla
 	const RA3LogicCommandSet *ra3Set = TheRA3LogicCommandSetStore ? TheRA3LogicCommandSetStore->findForObject( builder ) : nullptr;
 	if( ra3Set == nullptr )
 		return FALSE;
+	if( isRuleOn( GGC_LOGIC_ENV("GGC_RA3_MAKE_BUTTONS_OLD") ) )
+	{
+		// (the first of its buttons whose template's conditions hold; then what the player may build)
+		Player *owner = builder->getControllingPlayer();
+		for( const RA3LogicCommand *cmd : ra3Set->getCommands() )
+		{
+			const ThingTemplate *made = cmd && cmd->isUnitOrStructureBuild() ? cmd->getThingTemplate() : nullptr;
+			if( made == nullptr || !made->isEquivalentTo( whatToBuild ) )
+				continue;
+			const RA3GameDependency *needs = RA3GameDependency::findForTemplate( made );
+			if( owner != nullptr && ( whatToBuild->getBuildable() != BSTATUS_YES || needs == nullptr || needs->evaluateForProducer( builder ) ) )
+				return owner->canBuild( made );
+		}
+		return FALSE;
+	}
 	const RA3LogicCommand *foundCmd = ra3Set->findBuildCommandFor( whatToBuild );
 	if( foundCmd == nullptr )
 		return FALSE;
@@ -98,6 +209,10 @@ Bool RA3BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTempla
 Bool RA3BuildAssistant::isSellable( const Object *obj ) const
 {
 	if( obj == nullptr || obj->isKindOf( KINDOF_STRUCTURE ) == FALSE )
+		return FALSE;
+	// (83AFE0: the button's rule)
+	if( ownRulesOn() && ( obj->isEffectivelyDead() || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) ||
+			RA3WeaponStatuses::isOn( obj, "CANNOT_BE_SOLD" ) || RA3WeaponStatuses::isOn( obj, "UNPACKING" ) || RA3WeaponStatuses::isOn( obj, "NOT_IN_WORLD" ) ) )
 		return FALSE;
 	const Bool sellAll = GGC_LOGIC_ENV("GGC_RA3_SELLALL") && GGC_LOGIC_ENV("GGC_RA3_SELLALL")[0] == '1';
 	return sellAll || !TheSageAssetManager ||
@@ -320,9 +435,16 @@ Object *RA3BuildAssistant::buildObjectNow( Object *constructorObject, const Thin
 		return nullptr;
 
 	// clear out any objects from the building area that are "auto-clearable" when building
-	clearRemovableForConstruction( what, pos, angle );
+	const Bool ownRules = ownRulesOn();
+	if( !ownRules || constructorObject != nullptr )
+		clearRemovableForConstruction( what, pos, angle );
 
-	if ( moveObjectsForConstruction( what, pos, angle, owningPlayer ) == FALSE )
+	if( ownRules )
+	{
+		if( constructorObject != nullptr )
+			moveObjectsForConstruction( what, pos, angle, owningPlayer );
+	}
+	else if ( moveObjectsForConstruction( what, pos, angle, owningPlayer ) == FALSE )
 	{
 		// totally bogus. We tried to move our units out of the way, but they wouldn't.
 		// Chode-boys.
@@ -678,6 +800,16 @@ LegalBuildCode RA3BuildAssistant::isLocationClearOfObjects( const Coord3D *world
 		if (builderObject && them->getShroudedStatus(builderObject->getControllingPlayer()->getPlayerIndex()) >= OBJECTSHROUD_FOGGED)
 			return LBC_SHROUD;
 #endif
+
+		if( ownOverlapOn() && !them->isKindOf( KINDOF_IMMOBILE ) )
+		{
+			if( !isUnitInTheWay( them, rel ) )
+				continue;
+			if( !feedbackWithFailure )
+				return LBC_GENERIC_FAILURE;
+			TheTerrainVisual->addFactionBib( them, TRUE );
+			return LBC_OBJECTS_IN_THE_WAY;
+		}
 
 		//Kris: Patch 1.01 - November 5, 2003
 		//Prevent busy units (black lotus hacking from being moved by trying to place a building -- exploit).
@@ -1070,6 +1202,9 @@ CanMakeType RA3BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate
 	if (builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_DISABLED) || builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNPOWERED))
 		return CANMAKE_FACTORY_IS_DISABLED;
 
+	if (builder->isEffectivelyDead() && isRuleOn(GGC_LOGIC_ENV("GGC_RA3_MAKE_DEAD_OLD")))
+		return CANMAKE_FACTORY_IS_DISABLED;
+
 	if( isFactoryBusy( builder ) )
 		return CANMAKE_FACTORY_IS_DISABLED;
 
@@ -1151,6 +1286,31 @@ void RA3BuildAssistant::clearRemovableForConstruction( const ThingTemplate *what
 
 		// UI feedback objects (always selectable) never get destroyed by construction, but also should never
 		// trip any of the other side effects of placing them in isRemovableForConstruction()
+		if( ownRulesOn() && RA3WeaponStatuses::isOn( them, "DONT_CLEAR_FOR_BUILD" ) )
+			continue;
+		if( isRuleOn( GGC_LOGIC_ENV("GGC_RA3_CLEAR_TOPPLE_OLD") ) )
+		{
+			// a tree falls away from the building's middle (7AE580); one that cannot goes. The rest of what goes dies (79EA50: UNRESISTABLE, TOPPLED).
+			// Nothing else does: not a dead unit
+			if( hasKind( them, "CAN_TOPPLE" ) )
+			{
+				RA3ToppleUpdate *topple = RA3ToppleUpdate::of( them );
+				if( topple != nullptr && topple->isAbleToBeToppled() )
+				{
+					Coord3D away;
+					away.x = them->getPosition()->x - pos->x;
+					away.y = them->getPosition()->y - pos->y;
+					away.z = 0.0f;
+					topple->applyTopplingForce( &away, 1.0f, 0 );
+				}
+				else
+					TheGameLogic->destroyObject( them );
+			}
+			else if( ( hasKind( them, "CLEARED_BY_BUILD" ) || ( hasKind( them, "CRUSHABLE_OBSTACLE" ) && hasKind( them, "SHRUBBERY" ) ) ) && !hasKind( them, "INERT" ) && !them->isKindOf( KINDOF_ALWAYS_SELECTABLE ) &&
+					!them->isEffectivelyDead() && !RA3WeaponStatuses::isOn( them, "DONT_CLEAR_FOR_BUILD" ) )
+				them->kill( DAMAGE_UNRESISTABLE, DEATH_TOPPLED );
+			continue;
+		}
 		if( isRemovableForConstruction( them ) == TRUE && !them->isKindOf( KINDOF_ALWAYS_SELECTABLE ) )
 			TheGameLogic->destroyObject( them );
 
@@ -1167,6 +1327,7 @@ Bool RA3BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToB
 																								 Player *playerToBuild,
 																								 const Object *ignore )
 {
+	beforeMovingObjects( whatToBuild, *pos );
 	GeometryInfo gi (GEOMETRY_BOX, false, 10, whatToBuild->getTemplateGeometryInfo().getMajorRadius(),
 		whatToBuild->getTemplateGeometryInfo().getMajorRadius());
 	if (whatToBuild->getTemplateGeometryInfo().getGeomType()==GEOMETRY_BOX) {
@@ -1182,9 +1343,12 @@ Bool RA3BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToB
 	Real radius = sqrt(DETMATH_pow(gi.getMajorRadius(), 2) + DETMATH_pow(gi.getMinorRadius(), 2));
 	radius *= 1.4f;	// Fudge the distance,
 
+	const Bool ownRules = ownRulesOn();
 	for( Object *them = iter->first(); them; them = iter->next() )
 	{
 		if( them == ignore )
+			continue;
+		if( ownRules && ( them->isKindOf( KINDOF_IMMOBILE ) || !isAskedToMove( them ) ) )
 			continue;
 
 		//ignore land mines, cluster mines and demo traps, since you can build on them
@@ -1227,7 +1391,10 @@ Bool RA3BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToB
 					// note that this is an extra-special case... even if the unit's mood is "sleep"
 					// it still needs to move here. (units with an ai mood of "sleep" won't respond to
 					// any AI commands. this is a special case that ignores the "sleep" ai mood.) (srj)
-					ai->aiMoveToPositionEvenIfSleeping(&destPos, CMD_FROM_AI);
+					onToldAside( them );
+					// (755BD0: not one that is on its way somewhere; its draws were made)
+					if( !ownRules || !RA3Push::stillMoving( them ) )
+						ai->aiMoveToPositionEvenIfSleeping(&destPos, CMD_FROM_AI);
 				}
 				else
 				{
@@ -1269,7 +1436,16 @@ void RA3BuildAssistant::sellObject( Object *obj )
 	if( obj->isKindOf( KINDOF_STRUCTURE ) == FALSE )
 		return;
 
-	if( !isSellable( obj ) )
+	if( ownRulesOn() )
+	{
+		// (nothing about its unpacking: that is the button's, 83AFE0)
+		if( obj->isEffectivelyDead() || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) )
+			return;
+		const char *all = GGC_LOGIC_ENV("GGC_RA3_SELLALL");
+		if( !( all != nullptr && all[0] == '1' ) && TheSageAssetManager && TheSageAssetManager->gameObjectKindOf( obj->getTemplate()->getName().str(), "NOT_SELLABLE" ) )
+			return;
+	}
+	else if( !isSellable( obj ) )
 		return;
 
 	// if object already has an entry in the sell list, we shouldn't try to sell it again

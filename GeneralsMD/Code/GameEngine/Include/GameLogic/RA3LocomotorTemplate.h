@@ -200,6 +200,7 @@ private:
 	UnsignedInt m_resubmergeDelay = 0;
 	Real m_ra3WaterSurfaceOffset = 0.0f;
 	Bool m_ra3StandsOnWater = FALSE;
+	Bool m_ra3NoMotiveZ = FALSE;	///< BehaviorZ NO_MOTIVE_FORCE itself, not one of those the engine's has no name for
 	Bool m_ra3SmoothZ = FALSE;
 	Real m_takeOffAndLandingSpeed = 0.0f;
 	Real m_takeOffAndLandingEasing = 0.0f;

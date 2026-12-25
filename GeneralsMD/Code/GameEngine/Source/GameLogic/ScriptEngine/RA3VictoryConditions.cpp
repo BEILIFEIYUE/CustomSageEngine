@@ -28,6 +28,7 @@
 #include "Common/Player.h"
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Tutorial.h"
+#include "Common/SageGame.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/RA3Eva.h"
@@ -99,7 +100,16 @@ private:
 	Bool m_isObserver;
 	Bool m_alliancesCounted;					///< m_oneAllianceAtStart is known
 	Bool m_oneAllianceAtStart;				///< nobody to beat: no victory for being the last alliance
+	Bool m_anyoneDefeated;						///< (its +184) a player was found out of the game
+	Bool m_endAnnounced;
 };
+
+/// Red Alert 3's own rules; GGC_RA3_VICTORY_RULES_OLD=1: as before
+static Bool ownRulesOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_RULES_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
 
 //-------------------------------------------------------------------------------------------------
 VictoryConditionsInterface *createVictoryConditions()
@@ -282,11 +292,21 @@ Bool RA3VictoryConditions::hasSinglePlayerBeenDefeated(Player *player)
 {
 	if (!player)
 		return false;
+	// (5583E0) who watches is not out
+	if (ownRulesOn() && player->isPlayerObserver())
+		return false;
 	if (ra3VictoryKeepAliveOn())
-		return ra3HasSinglePlayerBeenDefeatedExact(player) != FALSE;
+	{
+		const Bool out = ra3HasSinglePlayerBeenDefeatedExact(player);
+		if (out)
+			m_anyoneDefeated = true;
+		return out != FALSE;
+	}
 	Bool keeps = FALSE;
 	// (rules 4, base package 2a M-32) by UnitAISettings' victory filters (ra3KeepsInGameByFilters)
 	player->iterateObjects( ra3VictoryFiltersOn() ? ra3KeepsInGameByFilters : ra3KeepsInGame, &keeps );
+	if (!keeps)
+		m_anyoneDefeated = true;
 	return !keeps;
 }
 
@@ -317,6 +337,8 @@ void RA3VictoryConditions::reset()
 	m_isObserver = false;
 	m_alliancesCounted = false;
 	m_oneAllianceAtStart = false;
+	m_anyoneDefeated = false;
+	m_endAnnounced = false;
 	m_endFrame = 0;
 
 	m_victoryConditions = VICTORY_NOBUILDINGS | VICTORY_NOUNITS;
@@ -377,8 +399,14 @@ void RA3VictoryConditions::update()
 	if (!TheRecorder->isMultiplayer() || (m_localSlotNum < 0 && !m_isObserver))
 		return;
 
+	// (570B30) nothing in the first 5 seconds (605980: its +104 = 5.0); a game begun with one alliance has its one alliance left at once, but
+	// nobody has won before somebody is out (558290)
+	const Bool ownRules = ownRulesOn();
+	if (ownRules && TheGameLogic->getFrame() < (UnsignedInt)(5.0f * LOGICFRAMES_PER_SECOND))
+		return;
+
 	// a game begun with one alliance only has nobody to beat: no victory for being the last alliance left
-	if (!m_alliancesCounted)
+	if (!m_alliancesCounted && !ownRules)
 	{
 		m_alliancesCounted = true;
 		m_oneAllianceAtStart = !multipleAlliancesAtAll();
@@ -399,12 +427,15 @@ void RA3VictoryConditions::update()
 			if (victoriousPlayer)
 			{
 				markAllianceVictorious(victoriousPlayer);
-				announce(victoriousPlayer, TRUE);
+				if (!ownRules)
+					announce(victoriousPlayer, TRUE);
 			}
 		}
 	}
 
 	// check for player eliminations
+	Player *local = rts::getObservedOrLocalPlayer();
+	Player *enemyOut = nullptr;
 	for (Int i=0; i<MAX_PLAYER_COUNT; ++i)
 	{
 		Player *p = m_players[i];
@@ -417,7 +448,11 @@ void RA3VictoryConditions::update()
 				TheGameClient->updateFakeDrawables();
 
 				// (R7.8) only the announcement
-				announce(p, FALSE);
+				// (570B30: an enemy's after them all, when the game goes on)
+				if (ownRules && local && local != p && !local->isPlayerObserver() && local->getRelationship(p->getDefaultTeam()) != ALLIES)
+					enemyOut = p;
+				else
+					announce(p, FALSE);
 			}
 
 			if (TheGameInfo)
@@ -436,6 +471,19 @@ void RA3VictoryConditions::update()
 			p->killPlayer();
 			PopulateInGameDiplomacyPopup();
 		}
+	}
+
+	if (ownRules && !m_endAnnounced)
+	{
+		if (local && hasAchievedVictory(local))
+		{
+			m_endAnnounced = true;
+			announce(local, TRUE);
+		}
+		else if (local && hasBeenDefeated(local))
+			m_endAnnounced = true;
+		else if (enemyOut)
+			announce(enemyOut, FALSE);
 	}
 
 	// Check if the local player has been eliminated
@@ -488,6 +536,18 @@ Bool RA3VictoryConditions::hasAchievedVictory(Player *player)
 	if (!m_singleAllianceRemaining)
 		return false;
 
+	// (558290) he or an ally is in the game still and somebody is out; who watches: when anybody has won (558620)
+	if (ownRulesOn())
+	{
+		for (Int i = 0; i < MAX_PLAYER_COUNT && m_anyoneDefeated; ++i)
+		{
+			Player *p = m_players[i];
+			if (p && !hasSinglePlayerBeenDefeated(p) && (p == player || player->isPlayerObserver() || areAllies(p, player)))
+				return true;
+		}
+		return false;
+	}
+
 	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
 	{
 		if (player == m_players[i])
@@ -510,6 +570,10 @@ Bool RA3VictoryConditions::hasBeenDefeated(Player *player)
 
 	if (!m_singleAllianceRemaining)
 		return false;
+
+	// (558380) the game is over and his side has not won
+	if (ownRulesOn())
+		return m_anyoneDefeated && !player->isPlayerObserver() && !hasAchievedVictory(player);
 
 	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
 	{
