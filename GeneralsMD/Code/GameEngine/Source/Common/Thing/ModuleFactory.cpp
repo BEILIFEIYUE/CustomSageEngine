@@ -363,7 +363,7 @@
 #include "GameLogic/Module/MissileAIUpdate.h"
 #include "GameLogic/Module/NeutronMissileUpdate.h"
 #include "GameLogic/Module/OCLUpdate.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/ZHPhysicsBehavior.h"
 #ifdef ALLOW_SURRENDER
 #include "GameLogic/Module/POWTruckAIUpdate.h"
 #endif
@@ -584,7 +584,8 @@ void ModuleFactory::init()
 	addModule( BridgeTowerBehavior );
 	addModule( CountermeasuresBehavior );
 	addModule( DumbProjectileBehavior );
-	addModule( PhysicsBehavior );
+	addModuleInternal( ZHPhysicsBehavior::friend_newModuleInstance, ZHPhysicsBehavior::friend_newModuleData,
+		ZHPhysicsBehavior::getModuleType(), AsciiString( "PhysicsBehavior" ), ZHPhysicsBehavior::getInterfaceMask() );
 	addModule( InstantDeathBehavior );
 	addModule( SlowDeathBehavior );
 	addModule( HelicopterSlowDeathBehavior );

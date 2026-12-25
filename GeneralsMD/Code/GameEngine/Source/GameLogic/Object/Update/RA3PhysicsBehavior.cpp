@@ -135,7 +135,7 @@ RA3PhysicsBehaviorModuleData::RA3PhysicsBehaviorModuleData()
 //-------------------------------------------------------------------------------------------------
 void RA3PhysicsBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
-	PhysicsBehaviorModuleData::buildFieldParse(p);
+	RA3PhysicsOldStepsData::buildFieldParse(p);
 
 	static const FieldParse dataFieldParse[] =
 	{
@@ -290,7 +290,7 @@ Real ra3LayerGround(Real x, Real y, Real z)
 
 //-------------------------------------------------------------------------------------------------
 RA3PhysicsBehavior::RA3PhysicsBehavior(Thing *thing, const ModuleData *moduleData)
-	: PhysicsBehavior(thing, moduleData)
+	: RA3PhysicsOldSteps(thing, moduleData)
 {
 	m_motiveAccel.zero();
 	m_motiveFrame = 0;
@@ -1140,7 +1140,7 @@ void RA3PhysicsBehavior::applyMotiveForce(const Coord3D *force)
 void RA3PhysicsBehavior::resetDynamicPhysics()
 {
 	m_motiveAccel.zero();
-	PhysicsBehavior::resetDynamicPhysics();
+	RA3PhysicsOldSteps::resetDynamicPhysics();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1172,7 +1172,7 @@ UpdateSleepTime RA3PhysicsBehavior::calcSleepTime() const
 		return UPDATE_SLEEP_NONE;
 	if (m_flight != nullptr && (m_flight->flungWaiting || m_flight->straightFlight || m_flight->descendActive || !m_flight->pts.empty()))
 		return UPDATE_SLEEP_NONE;
-	return PhysicsBehavior::calcSleepTime();
+	return RA3PhysicsOldSteps::calcSleepTime();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1842,7 +1842,7 @@ Bool RA3PhysicsBehavior::ra3StartVehicleCrush(Object *crusher)
 //-------------------------------------------------------------------------------------------------
 void RA3PhysicsBehavior::crc(Xfer *xfer)
 {
-	PhysicsBehavior::crc(xfer);
+	RA3PhysicsOldSteps::crc(xfer);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1852,7 +1852,7 @@ void RA3PhysicsBehavior::xfer(Xfer *xfer)
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 
-	PhysicsBehavior::xfer(xfer);
+	RA3PhysicsOldSteps::xfer(xfer);
 
 	ra3XferFlight(xfer);
 	xfer->xferUnsignedInt(&m_crushKillFrame);
@@ -1862,5 +1862,5 @@ void RA3PhysicsBehavior::xfer(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3PhysicsBehavior::loadPostProcess()
 {
-	PhysicsBehavior::loadPostProcess();
+	RA3PhysicsOldSteps::loadPostProcess();
 }

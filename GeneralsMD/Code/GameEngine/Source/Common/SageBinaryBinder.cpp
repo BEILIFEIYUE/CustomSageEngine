@@ -121,7 +121,7 @@
 #include "GameLogic/Module/ObjectCreationUpgrade.h"
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/ZHPhysicsBehavior.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "GameLogic/Module/PowerPlantUpgrade.h"
@@ -4849,7 +4849,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				md = TheModuleFactory->newModuleDataFromINI(nullptr, cls, MODULETYPE_BEHAVIOR, tag);
 				if (!md)
 					throw INI_INVALID_DATA;
-				PhysicsBehaviorModuleData *pb = static_cast<PhysicsBehaviorModuleData *>(md);
+				ZHPhysicsBehaviorModuleData *pb = static_cast<ZHPhysicsBehaviorModuleData *>(md);
 				const Sage::BinaryPhysicsSpec &ps = ms.physics;
 				pb->m_mass = iniQuantizeNum(ps.mass);
 				pb->m_killWhenRestingOnGround = ps.killWhenRestingOnGround ? TRUE : FALSE;

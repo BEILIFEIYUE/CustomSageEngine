@@ -21,7 +21,7 @@
 
 #pragma once
 
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsOldSteps.h"
 #include "GameLogic/RA3Ballistic.h"
 
 class SageFXList;
@@ -29,7 +29,7 @@ class Object;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
-class RA3PhysicsBehaviorModuleData : public PhysicsBehaviorModuleData
+class RA3PhysicsBehaviorModuleData : public RA3PhysicsOldStepsData
 {
 public:
 	Real m_gravityMultiplier;               ///< GravityMultiplier (1.0; aircraft 30.0)
@@ -51,7 +51,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3PhysicsBehavior : public PhysicsBehavior
+class RA3PhysicsBehavior : public RA3PhysicsOldSteps
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PhysicsBehavior, "RA3PhysicsBehavior" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3PhysicsBehavior, RA3PhysicsBehaviorModuleData )
@@ -71,8 +71,6 @@ public:
 	virtual void applyMotiveForce( const Coord3D *force ) override;
 	virtual void resetDynamicPhysics() override;
 	virtual Real getGravity() const override;
-	/// the velocity's projection on the facing (Generals' measure understates it on the diagonals: R5.13)
-	virtual Bool hasLegacyForwardSpeed() const override { return FALSE; }
 
 	// Red Alert 3 ballistic flight (P2, 1.12 PhysicsBehavior) & FlingObject / FALL_TO_GROUND descent
 	static Bool ra3Ballistic(const Object *obj);
