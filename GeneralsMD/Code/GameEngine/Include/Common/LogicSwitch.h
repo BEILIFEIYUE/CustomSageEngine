@@ -87,6 +87,10 @@ bool isNetworkGame();
 /// whether the game being played reads the logic switches as not set
 bool ignoring();
 
+/// whether this game goes back to an old way anywhere: a GGC_*_OLD variable is 1 and the game reads it. For what only the old
+/// ways need and is not made without them (Zero Hour's cells of 10, the navmesh)
+bool anyOld();
+
 /// for the join check: 0 when this program has read no logic switch as set and GGC_NET_ALLOW_SWITCHES is not set; else a
 /// CRC of the switches read as set (name=value) and, with GGC_NET_ALLOW_SWITCHES=1, of every GGC_* / RA3_* variable set
 /// that is not a log, trace, dump or report

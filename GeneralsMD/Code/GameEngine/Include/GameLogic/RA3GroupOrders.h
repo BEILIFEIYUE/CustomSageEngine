@@ -27,6 +27,7 @@
 #include "Common/MessageStream.h"
 
 class Object;
+class Snapshot;
 
 namespace RA3GroupOrders
 {
@@ -79,6 +80,11 @@ void scatter( const std::vector<ObjectID> &ids );
 /// 524: 82CFC0
 void evacuate( const std::vector<ObjectID> &ids );
 
+/** (804CC0) a script tells these to go a way as one: from then on each keeps to the slowest one's speed, but for who cannot move, is held in
+	something, or is slowed by its wounds. GGC_RA3_TEAM_SPEED_OLD=1: everyone his own */
+void noteTeam( const std::vector<Object *> &units );
+Real teamSpeedOf( const Object *obj );
+
 /// (for the order chain) an order of its kind goes on till it says so itself (831E90, 82AB90), not till the unit is idle
 Bool endsByItself( GameMessage::Type type );
 Bool underWay( const Object *obj );
@@ -89,5 +95,7 @@ void beforeAIUpdate( Object *obj );
 /// 81D2B0: another order for it, or none
 void leave( ObjectID id );
 void reset();
+/// a saved game's (GameState: CHUNK_RA3GroupOrders): all of the above that is under way, and what the computer players' teams are still to get
+Snapshot *stateSnapshot();
 
 }

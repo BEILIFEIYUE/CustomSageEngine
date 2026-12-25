@@ -89,7 +89,8 @@
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/LogicSwitch.h"    // (E132 12-01) GGC_LOGIC_ENV
 #include "GameLogic/RA3Pathfinder.h"    // (E132 12-01) RA3Pathfinder::ra3Rules4Game
-#include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01) the stealthed
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3Visibility.h"    // (E132 12-01) the stealthed
 #include "GameLogic/PartitionManager.h"    // (E230 12-12) the beam's nearest target (FROM_BOUNDINGSPHERE_2D)
 #include "GameLogic/RA3Locomotor.h"    // (E257 12-14, NOPHYS_LOCO) the beam's way as its velocity
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -320,23 +321,10 @@ Bool kindsAllow(const RA3AI::AbilityDef &a, const Object *o)
 	return o->getTemplate()->isKindOfMulti(a.include, a.exclude);
 }
 
-/// (E132 12-01) 7185B0 as RA3FsmTable.cpp's hiddenFromUs (E1): stealthed (STEALTHED, CAN_STEALTH_FROM_PRODUCER) and not detected
-/// (INVISIBLE_DETECTED, INVISIBLE_DETECTED_BY_FRIEND, DETECTED). The computer's "fired lately: seen" (7183F0): RA3Player::seesStealthed
+/// (E132 12-01) 7185B0
 Bool hiddenFromUs(const Object *target, const Player *us)
 {
-	if (us != nullptr && us->seesStealthed(target))
-		return FALSE;
-	static const Int invisibleDetected = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED");
-	static const Int detectedByFriend = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED_BY_FRIEND");
-	static const Int detected = RA3WeaponStatuses::statusIndex("DETECTED");
-	static const Int stealthed = RA3WeaponStatuses::statusIndex("STEALTHED");
-	static const Int fromProducer = RA3WeaponStatuses::statusIndex("CAN_STEALTH_FROM_PRODUCER");
-	const Int seen[] = {invisibleDetected, detectedByFriend, detected};
-	for (Int k = 0; k < 3; ++k)
-		if (seen[k] >= 0 && RA3WeaponStatuses::isOn(target, seen[k]))
-			return FALSE;
-	return (stealthed >= 0 && RA3WeaponStatuses::isOn(target, stealthed)) ||
-		   (fromProducer >= 0 && RA3WeaponStatuses::isOn(target, fromProducer));
+	return RA3Visibility::hiddenFrom(target, us);
 }
 
 /// (rules 4, E132 12-01, 8970C0; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD) a player's power sent as its TargetType says: LOCATION (and

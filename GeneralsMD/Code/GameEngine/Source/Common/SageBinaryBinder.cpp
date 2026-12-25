@@ -3609,6 +3609,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		d->m_range = SageBinaryBinder::iniQuantizeNum(src.range);
 		if (src.hasInterval) d->m_period = SageBinaryBinder::msToFramesDuration(src.intervalMs);
 		d->m_affectsSelf = src.affectsSelf ? TRUE : FALSE;
+		d->m_invisibilityTemplate = src.invisibilityTemplate.c_str();
 		if (!src.filter.empty()) d->m_filter.parseString(src.filter.c_str());
 		for (const std::string &s : src.requiredStatus) d->m_requiredStatus.push_back(AsciiString(s.c_str()));
 		break;

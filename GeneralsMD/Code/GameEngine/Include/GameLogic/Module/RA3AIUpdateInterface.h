@@ -267,7 +267,7 @@ public:
 	void setRA3FinalFacing(Real angle) { m_ra3FinalFacing = angle; m_ra3HasFinalFacing = TRUE; }
 	Bool getRA3FinalFacing(Real *angle) const { if (m_ra3HasFinalFacing && angle) *angle = m_ra3FinalFacing; return m_ra3HasFinalFacing; }
 	void clearRA3FinalFacing() { m_ra3HasFinalFacing = FALSE; }
-	/// (AI+468, written by 82AD10 and 82B180) the number of the last order it got with others (RA3GroupOrders); 0: none. Not saved
+	/// (AI+468, written by 82AD10 and 82B180) the number of the last order it got with others (RA3GroupOrders, which saves it); 0: none
 	UnsignedInt getRA3GroupOrder() const { return m_ra3GroupOrder; }
 	void setRA3GroupOrder(UnsignedInt number) { m_ra3GroupOrder = number; }
 	void ra3ClearMovingModelCondition();

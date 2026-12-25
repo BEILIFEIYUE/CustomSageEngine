@@ -503,6 +503,15 @@ static bool cc3TeleportOn()
 static std::string abilityOptionsLine(const TokenObject &m);
 static std::string ra3ParalyzeAbortLine(const TokenObject &m);
 
+/// a projectile gets a physics module: not in Red Alert 3 and Uprising, whose projectiles take their collisions themselves.
+/// GGC_RA3_PROJECTILE_PHYSICS_OLD=1, GGC_RA3_PHYS_UPDATE_OLD=1: as before
+static bool projectileHasPhysics()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJECTILE_PHYSICS_OLD");
+	const char *update = GGC_LOGIC_ENV("GGC_RA3_PHYS_UPDATE_OLD");
+	return structuredGame(currentGame()) || (old != nullptr && old[0] == '1') || (update != nullptr && update[0] == '1');
+}
+
 /// a unit that unpacks to fight has its own AI (RA3DeployStyleAIUpdate; CC3Modules: its CC3 one). GGC_CC3_DEPLOYSTYLE_OLD=1,
 /// GGC_RA3_DEPLOYSTYLE_OLD=1: a plain one, without its own values, as before
 static bool deployStyleOn()
@@ -2721,6 +2730,11 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		item.ra3Projectiles = std::move(allProjectiles);
 	item.ra3VetProjectiles = std::move(allVetProjectiles);
 	item.projectilesCollideNone = projectilesCollideThemselves;
+	if (!structuredGame(currentGame()))
+	{
+		const std::vector<uint32_t> with = t.getFlags("ProjectileCollidesWith", WeaponCollideWords);
+		item.ra3CollidesWith = t.has("ProjectileCollidesWith") && !with.empty() ? (int32_t)with[0] : 1 << 3;		// (the schema's default: STRUCTURES)
+	}
 	item.radiusDamageAffectsMask = affectsMask;
 
 	const bool meleeOld = GGC_LOGIC_ENV("GGC_RA3_MELEE_OLD") && GGC_LOGIC_ENV("GGC_RA3_MELEE_OLD")[0] == '1';
@@ -5381,8 +5395,7 @@ void ra3LifetimeR4Lines(std::string &out, float minSeconds, float maxSeconds);
 void ra3LifetimeNoneLine(std::string &out, int deathType);
 // OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9) a disguise's StealthUpdate without a transition (defined below)
 void ra3DisguiseInstantLine(std::string &out);
-// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: R49A-5) the Mirage field's StealthUpdate: the default ForbiddenConditions (defined below)
-void ra3FieldFireStatusLine(std::string &out);
+void ra3InvisibilityTemplateLine(std::string &out, const Asset *t);	// a field's InvisibilityTemplate (defined below)
 // OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET) a SpecialPower module's IdleWhenStartingPower (defined below)
 void ra3IdleWhenStartingLine(std::string &out, const TokenObject &m);
 // OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: R50C-2) a miner's DeliveryCapacity for its SupplyTruckAIUpdate (defined below)
@@ -6499,7 +6512,8 @@ std::string Importer::projectile(const Asset &go)
 		s += "  Behavior = RA3BezierProjectileUpdate ModuleTag_RA3BezierProjectile\n" + flight + "  End\n";
 	else
 	s += "  Behavior = RA3ProjectileUpdate ModuleTag_RA3Projectile\n" + flight + "  End\n";
-	s += "  Behavior = RA3PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 0.01\n  End\n";
+	if (projectileHasPhysics())
+		s += "  Behavior = RA3PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 0.01\n  End\n";
 	// (R5.10) one that goes off by running into things is as wide as its geometry says (a torpedo: 20 to each side)
 	float runnerRadius = 0.0f;
 	if (runsIntoThings)
@@ -8103,18 +8117,14 @@ void ra3DisguiseInstantLine(std::string &out)
 	out += "    RA3DisguiseInstant = Yes\n";
 }
 
-/// OpenCNC (rules 4, E233 12-12, the third cycle's L7 FIELD_FIRESTATUS: R49-01 / R49A-5, E2: the Mirage tank's InvisibilityTemplate
-/// AlliedAntiVehicleVehicleTech3InvisibilityBroadcastTemplate (InvisibilityTemplates.xml) writes ForbiddenStatus IS_FIRING_WEAPON and no
-/// ForbiddenConditions: the XSD's default, the 15 weapon model conditions (PREATTACK / FIRING / FIRING_OR_PREATTACK / RELOADING / USING_WEAPON
-/// of A..C); t50a segment r, R50TB-2, E3: a Guardian in the field seen from the frame after its shot to the frame after its reload) the field's
-/// StealthUpdate: RA3FieldFireStatus = Yes, read under rules 4 (StealthUpdate::ra3FieldFireStatusOn, GGC_RA3_FIELD_FIRESTATUS_OLD); its
-/// StealthForbiddenConditions stay written (the HEAD's way, =1, rules 3). Red Alert 3, Uprising. Not inlined (Importer::object's frame)
+/// a field's InvisibilityTemplate, by its name (RA3InvisibilityManager reads the asset). Not inlined (Importer::object's frame)
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
-void ra3FieldFireStatusLine(std::string &out)
+void ra3InvisibilityTemplateLine(std::string &out, const Asset *t)
 {
-	out += "    RA3FieldFireStatus = Yes\n";
+	if (t != nullptr)
+		out += std::string("    InvisibilityTemplate = ") + t->instanceName() + "\n";
 }
 
 /// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; R46B-17, 76B600 E1) a SpecialPower module's IdleWhenStartingPower (the
@@ -12844,6 +12854,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// (R5.10) the Mirage tank's field: RA3InvisibilityBroadcastUpdate (with the stealth every infantryman and vehicle
 			// gets, below; its InvisibilityTemplate: that it goes while they fire)
 			behaviors += "  Behavior = RA3InvisibilityBroadcastUpdate ModuleTag_RA3InvisibilityBroadcast\n";
+			ra3InvisibilityTemplateLine(behaviors, ref(m, "InvisibilityTemplate", "InvisibilityTemplate"));
 			behaviors += "    BroadcastRange = " + num(m.getFloat("BroadcastRange", 0)) + "\n";
 			behaviors += "    UpdatePeriod = " + num(roundf(std::max(m.getFloat("UpdatePeriod", 1), 0.034f) * 1000)) + "\n";
 			behaviors += std::string("    AffectsSelf = ") + (m.getBool("AffectsSelf", true) ? "Yes" : "No") + "\n";
@@ -15825,6 +15836,7 @@ std::string Importer::projectileBinary(const Asset &go)
 		pm.ra3Projectile = std::move(ra3ProjSpec);
 		item->modules.push_back(std::move(pm));
 	}
+	if (projectileHasPhysics())
 	{
 		BinaryModuleSpec phys;
 		phys.kind = BinaryModuleSpec::MOD_RA3_PHYSICS_BEHAVIOR;
@@ -18469,7 +18481,6 @@ static bool tryConvertSlowDeathAndStructSpec(BinaryModuleSpec &ms, const std::ve
 			else if (k == "GrantKeptOnCommands") { sp->hasGrantKeptOnCommands = true; sp->grantKeptOnCommands = parseYesNoBool(toks[2]); }
 			else if (k == "RA3ReinvisibilityDelay") { sp->hasRA3ReinvisibilityDelay = true; sp->ra3ReinvisibilityDelay = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3DisguiseInstant") sp->ra3DisguiseInstant = parseYesNoBool(toks[2]);
-			else if (k == "RA3FieldFireStatus") sp->ra3FieldFireStatus = parseYesNoBool(toks[2]);
 			else if (k == "RA3Camouflage") sp->ra3Camouflage = parseYesNoBool(toks[2]);
 			else return false;
 			break;
@@ -19041,6 +19052,7 @@ static bool tryConvertRA3CombatAbilitySpec(BinaryModuleSpec &ms, const std::vect
 		else if (k == "RA3BounceFrames") sp->ra3BounceFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "RA3BounceAmount") sp->ra3BounceAmount = (float)atof(toks[2].c_str());
 		else if (k == "RA3SourceId" || k == "SourceId") sp->ra3SourceId = toks[2];
+		else if (k == "InvisibilityTemplate") sp->invisibilityTemplate = toks[2];
 		else if (k == "UpdateModuleId") sp->updateModuleId = toks[2];
 		else if (k == "RA3ParentOwnerAttachEva") sp->ra3ParentOwnerAttachEva = toks[2];
 		else if (k == "RA3ParentAllyAttachEva") sp->ra3ParentAllyAttachEva = toks[2];

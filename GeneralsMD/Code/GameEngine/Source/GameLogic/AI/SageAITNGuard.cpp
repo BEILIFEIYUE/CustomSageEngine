@@ -25,6 +25,7 @@
 #include "Common/Player.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/RA3TargetScan.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/SageAITNGuard.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -159,7 +160,7 @@ SageAITNGuardMachine::~SageAITNGuardMachine()
 //--------------------------------------------------------------------------------------
 /*static*/ Real SageAITNGuardMachine::getStdGuardRange(const Object* obj)
 {
-	Real visionRange = TheAI->getAdjustedVisionRangeForObject(obj,
+	Real visionRange = RA3TargetScan::vision(obj,
 		AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD | AI_VISIONFACTOR_GUARDINNER);
 
 	return visionRange;

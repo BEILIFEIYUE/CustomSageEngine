@@ -240,9 +240,20 @@ public:
 	void adjustExitPoint( Object *obj, const PathfindLocoProps &locomotorSet, Coord3D *dest );
 	/// 6EC330's test of one point: its cell (on the layer of the point 2 above) is another's, no bridge there or impassable
 	Bool ra3PointObstructed( const Coord3D &p ) const;
-	/// the units' claims are in the 10-unit cells too: not once they are in the cells of 20 (RA3PathGrid), but when a switch is set that
-	/// goes back to a way that reads them there. GGC_RA3_CLAIMS10_OLD=1: they are, as before
-	Bool ra3Claims10() const { return m_ra3Claims10 || !claimsOn(); }
+	/// this game has Zero Hour's cells of 10 (the ground's, the buildings', the bridges', their zones): Command & Conquer 3, or a switch
+	/// that goes back to an old way (any: LogicSwitch::anyOld; GGC_RA3_MAP10_OLD=1 for themselves). Without them getCell gives nullptr
+	Bool ra3Map10() const { return m_ra3Map10; }
+	/// the units' claims are in them too
+	Bool ra3Claims10() const { return m_ra3Map10 || !claimsOn(); }
+	/// the type of the cell of 20 at that point of layer L, -1 off the map
+	Int ra3TypeAt( Int L, const Coord3D &p ) const;
+	/// 690470: the object stands on a cliff's cell
+	Bool ra3OnCliff( const Object *obj ) const;
+	/// 68CFB0: the ground's cell at p, or the nearest on the map
+	const RA3Cell *ra3NearestCell( const Coord3D &p ) const;
+	/// 6AFA60: one with these surfaces of the locomotor's (no object, no human player's) gets from here to there
+	Bool ra3SurfacesReach( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore ) const;
+	virtual void changeBridgeState( PathfindLayerEnum layer, Bool repaired ) override;
 	/// 690C20: nobody else stands in the footprint or has its place there (the end of a partial path)
 	Bool ra3G20NobodyIn( const Object *obj, Int X, Int Y, Int L ) const;
 	/// 6ACF10: the goal to its cell's place, or to one of the 3 x 3 round it
@@ -691,7 +702,7 @@ private:
 	void ra3RoutePlace( RA3RouteBridgeCtx &b, Int fx, Int fy, Int nx, Int ny, Int k, Int parent, Int flag, Int &count );
 	void ra3Ring1Run();
 	Int ra3G20Window( const Object *obj, const std::vector<PathNode *> &v, Int anchor, Int W, Bool anySuccess, Path *path,
-		LocomotorSurfaceTypeMask surfaces, std::vector<Int> &opt );
+		LocomotorSurfaceTypeMask surfaces, std::vector<Int> &opt, Bool *toTheEnd = nullptr );
 	void ra3Ring2Run();
 	void ra3BeginSearch( Real capScale, PathfindCell *start, Bool trackBest );
 	/// (path cap, p05f gap i) findClosestPath at the cap takes its best cell by the hierarchical route (6AEA20's rule);
@@ -742,7 +753,9 @@ private:
 	/// checkDestination's
 	Bool ra3GoalRefused( const Object *obj, Int x, Int y, PathfindLayerEnum layer, Bool aircraft, Bool original ) const;
 
-	Bool					m_ra3Claims10 = TRUE;	///< ra3Claims10: read with the map; not saved
+	Bool ra3Map10Wanted() const;
+	void newMap20();				///< newMap without them
+	Bool					m_ra3Map10 = TRUE;	///< ra3Map10: read with the map; not saved
 	Bool					m_ra3AllyCostMode;	///< OpenCNC (push E change 1): ra3SetAllyCostMode; not saved
 	Real					m_ra3WadeWaterDepth = 0.0f;
 	Real					m_ra3DeepWaterDepth = 35.0f;

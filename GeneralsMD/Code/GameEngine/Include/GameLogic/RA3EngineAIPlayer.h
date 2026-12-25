@@ -35,6 +35,7 @@
 
 #pragma once
 
+#include <map>
 #include "Common/Team.h"	// (AIPlayer.h names TeamPrototype)
 #include "GameLogic/AISkirmishPlayer.h"
 
@@ -57,14 +58,19 @@ public:
 	virtual Bool checkBridges( Object *unit, Waypoint *way ) override;
 	virtual void repairStructure( ObjectID structure ) override;
 	virtual void selectSkillset( Int skillset ) override;
+	virtual Bool isMakingTeam( const Team *team ) const override;
+	/// (75D6A0, 790A90) a unit made for a team has its upgrades and its rank as the team begins. GGC_RA3_TEAM_GIFTS_OLD=1: none
+	virtual void giveOrdered( Object *unit ) override;
+	virtual void xferOrdered( Xfer *xfer ) override;
 
 protected:
-	explicit RA3EngineAI( Player *p ) : Base(p) {}
+	explicit RA3EngineAI( Player *p );
 
 	virtual Bool getSupplySourceBoxes( Object *source, Int *boxes ) const override;
 	virtual Bool hasUncountedSupplies( Object *source ) const override;
 	virtual Bool isSupplyCenter( Object *bldg ) const override;
 
+	std::map<ObjectID, Int> m_ordered;		///< the units made for a team that has not begun, and their entries in it (saved: xferOrdered)
 	/// GGC_RA3_ENGINE_AI_OLD=1
 	static Bool old();
 	virtual void doTeamBuilding() override;
@@ -73,6 +79,7 @@ protected:
 	virtual Bool selectTeamToBuild() override;
 	virtual Bool isAGoodIdeaToBuildTeam( TeamPrototype *proto ) override;
 	virtual Bool startTraining( WorkOrder *order, Bool busyOK, AsciiString teamName ) override;
+	virtual Bool selectTeamToReinforce( Int minPriority ) override;
 
 	/// the teams are Red Alert 3's
 	static Bool ownTeams();

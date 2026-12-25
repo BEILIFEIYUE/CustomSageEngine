@@ -2809,8 +2809,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				Coord3D at = {(Real)x, (Real)y, 0};
 				const PathfindCell *cell = pf->getClippedCell(LAYER_GROUND, &at);
-				static const char TYPES[] = ".w#rob?x";
-				row += cell ? TYPES[cell->getType() & 7] : ' ';
+				static const char TYPES[] = ".w#rob?x", TYPES20[] = ".w#roxxw?oo";
+				const Int on = pf->ra3Map10() ? -1 : pf->ra3TypeAt(1, at);	// (a cell of 20 shows twice)
+				row += cell ? TYPES[cell->getType() & 7] : on >= 0 && on <= 10 ? TYPES20[on] : ' ';
 			}
 			scn("t=%u cells %5d %s", t, (int)y, row.c_str());
 		}

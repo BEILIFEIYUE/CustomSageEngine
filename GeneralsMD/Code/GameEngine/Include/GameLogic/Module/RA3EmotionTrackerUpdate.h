@@ -42,6 +42,7 @@ public:
 
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
+	virtual Int getUpdatePhaseSlot() const override;
 
 	static Bool ra3TriggerEmotion(Object *obj, Int emotionType);
 	static Bool ra3IsEmotionPreventingPlayerCommands(const Object *obj);

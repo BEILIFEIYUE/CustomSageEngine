@@ -10862,6 +10862,11 @@ void runTeamScript(const AsciiString &scriptName, Team *team)
 	callSubroutine(scriptName);
 }
 
+void equipTeamUnit(Object *unit, const TeamPrototype *proto, Int entry)
+{
+	equipReinforcement(unit, proto->getName(), entry);
+}
+
 // 0x84EAE0
 void notifyTeamDestroyed(const Team *team)
 {

@@ -1636,7 +1636,7 @@ void RA3AttachUpdate::ra3EachUpdate( Object *parent )
 	if (ra3AttachLog())
 		fprintf(stderr, "[ra3att2] frame %u %u %s defects with %u %s\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
 			obj->getTemplate()->getName().str(), (unsigned)parent->getID(), parent->getTemplate()->getName().str());
-	obj->setTeam(team);
+	RA3ObjectExtension::followTeam(obj, team);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1823,7 +1823,7 @@ void RA3AttachUpdate::ra3OnParentTeamChanged( Object *parent, Team *newTeam )
 		if (ra3AttachLog())
 			fprintf(stderr, "[ra3att2] frame %u %u %s defects at once with %u %s\n", TheGameLogic->getFrame(), (unsigned)o->getID(),
 				o->getTemplate()->getName().str(), (unsigned)parentId, parent->getTemplate()->getName().str());
-		o->setTeam(newTeam);
+		RA3ObjectExtension::followTeam(o, newTeam);
 	}
 }
 

@@ -32,6 +32,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
+#include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
@@ -54,6 +55,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Invisibility.h"
 #include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/WeaponSetType.h"
@@ -159,12 +161,41 @@ Bool RA3SpecialDisguiseUpdate::disguiseInstantOn() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// the engine's STEALTHED goes with the disguise, unless it is invisible as well
+void RA3SpecialDisguiseUpdate::clearStealthed()
+{
+	if ( !RA3InvisibilityManager::isInvisible( getObject() ) )
+		getObject()->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7CA0D0, 737980 (E1: +1048 against the local player): its owner alone sees what it is; his allies and who only watches see the
+/// disguise. GGC_RA3_DISGUISE_VIEW_OLD=1: they see it too, as before
+static Bool ownerAloneSees()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_VIEW_OLD" );
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+Bool RA3SpecialDisguiseUpdate::seesThrough( const Player *viewer ) const
+{
+	const Player *owner = getObject()->getControllingPlayer();
+	if ( viewer == nullptr || owner == nullptr )
+		return FALSE;
+	if ( ownerAloneSees() )
+		return owner == viewer;
+	return owner->getRelationship( viewer->getDefaultTeam() ) == ALLIES || !viewer->isPlayerActive();
+}
+
+//-------------------------------------------------------------------------------------------------
 StealthLookType RA3SpecialDisguiseUpdate::calcStealthedStatusForPlayer( const Object *obj, const Player *player ) const
 {
 	if ( obj == nullptr || player == nullptr || obj->isEffectivelyDead() )
 		return STEALTHLOOK_NONE;
 	if ( obj->getStatusBits().test( OBJECT_STATUS_STEALTHED ) )
 	{
+		if ( ownerAloneSees() )
+			return isDisguised() && !seesThrough( player ) ? STEALTHLOOK_DISGUISED_ENEMY : STEALTHLOOK_NONE;
 		const Team *team = obj->getTeam();
 		Relationship r = team ? team->getRelationship( player->getDefaultTeam() ) : NEUTRAL;
 		if ( !player->isPlayerActive() )
@@ -216,6 +247,7 @@ void RA3SpecialDisguiseUpdate::disguiseAsObject( const Object *target )
 			m_disguiseAsPlayerIndex = target->getControllingPlayer()->getPlayerIndex();
 		}
 
+		m_asProp = FALSE;
 		m_disguiseActive = TRUE;
 		m_transitioningToDisguise = TRUE;
 		m_disguiseTransitionFramesLeft = data->m_disguiseTransitionFrames;
@@ -245,7 +277,7 @@ void RA3SpecialDisguiseUpdate::disguiseAsObject( const Object *target )
 				own->setStealthLook( STEALTHLOOK_NONE );
 			}
 			m_disguiseActive = FALSE;
-			self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ) );
+			clearStealthed();
 			self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DETECTED ) );
 			static const Bool revealLog = getenv("GGC_RA3_DISGUISE_LOG") != nullptr && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
 			if ( revealLog )
@@ -272,6 +304,7 @@ void RA3SpecialDisguiseUpdate::disguiseAsTemplate( const ThingTemplate *tmpl, In
 		return;
 	}
 	const RA3SpecialDisguiseUpdateModuleData *data = getRA3SpecialDisguiseUpdateModuleData();
+	m_asProp = TRUE;	// (disguiseAsProp's alone)
 	m_disguiseAsTemplate = tmpl;
 	m_disguiseAsPlayerIndex = playerIndex;
 	m_disguiseActive = TRUE;
@@ -314,8 +347,7 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguise()
 		ModelConditionFlags flags = draw->getModelConditionFlags();
 
 		const Player *viewer = ThePlayerList->getLocalPlayer();
-		const Bool keepOwn = TheGlobalData->m_ra3Only && !m_disguiseAsTemplate->isKindOf( KINDOF_SELECTABLE ) && viewer &&
-			!( self->getControllingPlayer()->getRelationship( viewer->getDefaultTeam() ) != ALLIES && viewer->isPlayerActive() );
+		const Bool keepOwn = TheGlobalData->m_ra3Only && !m_disguiseAsTemplate->isKindOf( KINDOF_SELECTABLE ) && viewer && seesThrough( viewer );
 		if ( keepOwn )
 		{
 			if ( self->getPhysics() )
@@ -337,7 +369,7 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguise()
 				if ( selected )
 					TheInGameUI->selectDrawable( draw );
 				Player *clientPlayer = ThePlayerList->getLocalPlayer();
-				if ( player && clientPlayer && self->getControllingPlayer()->getRelationship( clientPlayer->getDefaultTeam() ) != ALLIES && clientPlayer->isPlayerActive() )
+				if ( player && clientPlayer && !seesThrough( clientPlayer ) )
 				{
 					if ( TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT )
 						draw->setIndicatorColor( player->getPlayerNightColor() );
@@ -444,7 +476,7 @@ Bool RA3SpecialDisguiseUpdate::prevented() const
 		}
 		if (st == "INVISIBLE_DETECTED")
 		{
-			if (obj->testStatus(OBJECT_STATUS_DETECTED))
+			if (obj->testStatus(OBJECT_STATUS_DETECTED) || RA3WeaponStatuses::has(obj, st.str()))
 				return TRUE;
 			continue;
 		}
@@ -625,7 +657,7 @@ UpdateSleepTime RA3SpecialDisguiseUpdate::update()
 				if (m_disguiseTransitionFramesLeft == 0 && !m_transitioningToDisguise)
 				{
 					m_disguiseActive = FALSE;
-					obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_STEALTHED));
+					clearStealthed();
 					obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_DETECTED));
 					if (draw)
 						draw->setStealthLook(STEALTHLOOK_NONE);
@@ -648,7 +680,7 @@ UpdateSleepTime RA3SpecialDisguiseUpdate::update()
 			if (allowStealth)
 				obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_STEALTHED));
 			else
-				obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_STEALTHED));
+				clearStealthed();
 
 			if (m_detectionExpiresFrame > now)
 				obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_DETECTED));
@@ -705,7 +737,7 @@ void RA3SpecialDisguiseUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialDisguiseUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// 2: as a prop
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -732,6 +764,8 @@ void RA3SpecialDisguiseUpdate::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt( &m_detectionExpiresFrame );
 	xfer->xferReal( &m_pulsePhase );
 	xfer->xferReal( &m_pulsePhaseRate );
+	if ( version >= 2 )
+		xfer->xferBool( &m_asProp );
 }
 
 //-------------------------------------------------------------------------------------------------

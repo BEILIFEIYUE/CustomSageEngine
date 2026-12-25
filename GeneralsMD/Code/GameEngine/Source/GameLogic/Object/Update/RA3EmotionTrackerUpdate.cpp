@@ -19,8 +19,10 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3GlobalSettings1C.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -195,6 +197,12 @@ UpdateSleepTime RA3EmotionTrackerUpdate::update()
 	if (m_until == 0)
 		return UPDATE_SLEEP_FOREVER;
 	return m_until > now ? UPDATE_SLEEP(m_until - now) : UPDATE_SLEEP_NONE;
+}
+
+Int RA3EmotionTrackerUpdate::getUpdatePhaseSlot() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_EMOTION_PHASE_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? 0 : UpdateModule::getUpdatePhaseSlot();
 }
 
 DisabledMaskType RA3EmotionTrackerUpdate::getDisabledTypesToProcess() const

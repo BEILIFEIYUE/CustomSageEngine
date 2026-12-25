@@ -129,6 +129,22 @@ public:
 	) const override;
 	/// the Effect blocks (SageWeaponEffects.cpp) of a weapon without RA3 nuggets; none: its standard damage
 	virtual void applyEffects(const struct WeaponHit &hit) const override;
+	/// WeaponCollideType's bits
+	enum RA3CollideBits CPP_11(: Int)
+	{
+		RA3_COLLIDE_ALLIES = 1 << 0,
+		RA3_COLLIDE_ENEMIES = 1 << 1,
+		RA3_COLLIDE_NEUTRAL = 1 << 2,
+		RA3_COLLIDE_STRUCTURES = 1 << 3,							///< not the projectile's own player's
+		RA3_COLLIDE_SHRUBBERY = 1 << 4,
+		RA3_COLLIDE_PROJECTILES = 1 << 5,
+		RA3_COLLIDE_WALLS = 1 << 6,
+		RA3_COLLIDE_SMALL_MISSILES = 1 << 7,
+		RA3_COLLIDE_BALLISTIC_MISSILES = 1 << 8,
+		RA3_COLLIDE_CONTROLLED_STRUCTURES = 1 << 9,		///< its own player's
+		RA3_COLLIDE_MONSTERS = 1 << 10,
+	};
+	Int collideBitsOf( const Object *projectile, const Object *other ) const;		///< all that other counts as for it
 	virtual Bool shouldProjectileCollideWith(
 		const Object* projectileLauncher,
 		const Object* projectile,
@@ -339,6 +355,7 @@ private:
 	Bool m_ra3HasAimDirection = FALSE;
 	Coord3D m_ra3AimDirection = {0.0f, 0.0f, 0.0f};
 	Bool m_ra3RevealShroudOnFire = FALSE;	///< RevealShroudOnFire (0x75A5D0 -> 0x6FBA90 -> 0x992EC0)
+	Int m_ra3CollidesWith = -1;	///< ProjectileCollidesWith, a RA3CollideBits; -1: by m_collideMask
 	Int m_ra3VirtualDamage = 0;	///< VirtualDamage (0=NONE, 1=SOLO, 2=SHARE)
 	/// OpenCNC (Red Alert 3, R5.13): the shooter itself is the projectile (ProjectileSelf: the Sickle's leap; its
 	/// RA3SelfProjectileUpdate flies it, RA3SpecialAbilityUpdate)

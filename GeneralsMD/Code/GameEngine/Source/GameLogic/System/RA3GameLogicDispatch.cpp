@@ -36,6 +36,8 @@
 #include "GameClient/ControlBar.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/AI.h"
+#include "Common/PlayerList.h"
+#include "GameLogic/VictoryConditions.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
@@ -184,6 +186,7 @@ Bool RA3GameLogic::changeSelection( Player *player, const Object *obj, Selection
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (a formation and a cheer, for which Red Alert 3 has no key, find nobody then)
 /// the messages whose case is still the shared one and reads the group; every other goes by the IDs (selectionFor)
 Bool RA3GameLogic::ownsSelection( GameMessage::Type type ) const
 {
@@ -206,8 +209,6 @@ Bool RA3GameLogic::ownsSelection( GameMessage::Type type ) const
 		case GameMessage::MSG_DO_SPECIAL_POWER_AT_OBJECT:
 		case GameMessage::MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION:
 		case GameMessage::MSG_DO_SALVAGE:
-		case GameMessage::MSG_CREATE_FORMATION:
-		case GameMessage::MSG_DO_CHEER:
 #if defined(RTS_DEBUG) || defined (_ALLOW_DEBUG_CHEATS_IN_RELEASE)
 		case GameMessage::MSG_DEBUG_KILL_SELECTION:
 #endif
@@ -598,10 +599,77 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 			}
 			break;
 		}
+		case GameMessage::MSG_CREATE_SELECTED_GROUP_NO_SOUND:
+		case GameMessage::MSG_CREATE_SELECTED_GROUP:
+			select( msg, player );
+			break;
+		case GameMessage::MSG_REMOVE_FROM_SELECTED_GROUP:
+			removeFromSelection( msg, player );
+			break;
+		case GameMessage::MSG_DESTROY_SELECTED_GROUP:
+			player->setCurrentlySelectedAIGroup( nullptr );
+			break;
+		case GameMessage::MSG_SELF_DESTRUCT:
+			surrender( player, msg->getArgument( 0 )->boolean );
+			break;
 		default:
-			return FALSE;
+			if (type >= GameMessage::MSG_CREATE_TEAM0 && type <= GameMessage::MSG_CREATE_TEAM9)
+				player->processCreateTeamGameMessage( type - GameMessage::MSG_CREATE_TEAM0, msg );
+			else if (type >= GameMessage::MSG_SELECT_TEAM0 && type <= GameMessage::MSG_SELECT_TEAM9)
+				player->processSelectTeamGameMessage( type - GameMessage::MSG_SELECT_TEAM0 );
+			else if (type >= GameMessage::MSG_ADD_TEAM0 && type <= GameMessage::MSG_ADD_TEAM9)
+				player->processAddTeamGameMessage( type - GameMessage::MSG_ADD_TEAM0 );
+			else
+				return FALSE;
+			break;
 	}
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the first argument: a new selection, not added to the old one; then the objects
+void RA3GameLogic::select( GameMessage *msg, Player *player )
+{
+	Bool anew = msg->getArgument( 0 )->boolean;
+	std::vector<ObjectID> taken;
+	for (Int i = 1; i < msg->getArgumentCount(); ++i)
+	{
+		Object *obj = TheGameLogic->findObjectByID( msg->getArgument( i )->objectID );
+		if (obj != nullptr)
+			obj = selectedFor( obj, taken );
+		if (obj == nullptr)
+			continue;
+		TheGameLogic->selectObject( obj, anew, player->getPlayerMask() );
+		anew = FALSE;
+	}
+}
+
+void RA3GameLogic::removeFromSelection( GameMessage *msg, Player *player )
+{
+	for (Int i = 0; i < msg->getArgumentCount(); ++i)
+	{
+		std::vector<ObjectID> taken;
+		Object *obj = TheGameLogic->findObjectByID( msg->getArgument( i )->objectID );
+		if (obj != nullptr)
+			obj = selectedFor( obj, taken );
+		if (obj != nullptr)
+			TheGameLogic->deselectObject( obj, player->getPlayerMask() );
+	}
+}
+
+/// what he has goes to the first ally who still plays, the rest dies with him. (Which ally the original takes is not known)
+void RA3GameLogic::surrender( Player *player, Bool toAnAlly )
+{
+	for (Int i = 0; toAnAlly && i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *other = ThePlayerList->getNthPlayer( i );
+		if (i == player->getPlayerIndex() || player->getRelationship( other->getDefaultTeam() ) != ALLIES
+			|| other->getRelationship( player->getDefaultTeam() ) != ALLIES || TheVictoryConditions->hasSinglePlayerBeenDefeated( other ))
+			continue;
+		other->transferAssetsFromThat( player );
+		break;
+	}
+	player->killPlayer();
 }
 
 //-------------------------------------------------------------------------------------------------

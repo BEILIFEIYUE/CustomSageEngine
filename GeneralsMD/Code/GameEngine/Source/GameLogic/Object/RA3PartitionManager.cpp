@@ -778,12 +778,23 @@ Bool RA3PartitionManager::tryPosition( const Coord3D &center, Real dist, Real an
 	if( TheTerrainLogic->isCliffCell( pos.x, pos.y ) && layer == LAYER_GROUND )
 		return FALSE;
 
-	const PathfindCell *cell = TheAI->pathfinder()->getCell( layer, REAL_TO_INT_FLOOR( pos.x / PATHFIND_CELL_SIZE ),
-		REAL_TO_INT_FLOOR( pos.y / PATHFIND_CELL_SIZE ) );
-	if( cell == nullptr || cell->getType() == PathfindCell::CELL_IMPASSABLE )
-		return FALSE;
-	if( BitIsSet( options.flags, FPF_CLEAR_CELLS_ONLY ) && cell->getType() != PathfindCell::CELL_CLEAR )
-		return FALSE;
+	// (690540, E1) off the map's cells of 20, or 5: no. GGC_RA3_FINDPOS_CELL20_OLD=1: by ours of 10, as before
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	if( grid != nullptr && grid->ra3Spot20Cells() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_FINDPOS_CELL20_OLD") ) )
+	{
+		const Int type = grid->ra3TypeAt( (Int)layer, pos );
+		if( type < 0 || type == 5 || ( BitIsSet( options.flags, FPF_CLEAR_CELLS_ONLY ) && type != 0 ) )
+			return FALSE;
+	}
+	else
+	{
+		const PathfindCell *cell = TheAI->pathfinder()->getCell( layer, REAL_TO_INT_FLOOR( pos.x / PATHFIND_CELL_SIZE ),
+			REAL_TO_INT_FLOOR( pos.y / PATHFIND_CELL_SIZE ) );
+		if( cell == nullptr || cell->getType() == PathfindCell::CELL_IMPASSABLE )
+			return FALSE;
+		if( BitIsSet( options.flags, FPF_CLEAR_CELLS_ONLY ) && cell->getType() != PathfindCell::CELL_CLEAR )
+			return FALSE;
+	}
 
 	if( !BitIsSet( options.flags, FPF_IGNORE_WATER ) )
 	{

@@ -24,6 +24,10 @@
 #include <cmath>
 #include <cwchar>
 
+#include "Common/AudioEventInfo.h"
+#include "Common/AudioEventRTS.h"
+#include "Common/AudioSettings.h"
+#include "Common/GameAudio.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
@@ -32,6 +36,7 @@
 #include "Common/RA3Game.h"
 #include "Common/RA3Player.h"
 #include "Common/Radar.h"
+#include "Common/SageGame.h"
 
 #include "GameClient/CommandXlat.h"
 #include "GameClient/ControlBar.h"
@@ -43,6 +48,7 @@
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/LookAtXlat.h"
+#include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3Eva.h"
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3InGameUI.h"
@@ -59,6 +65,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Scripts.h"
@@ -665,5 +672,35 @@ Bool RA3InGameUI::showsInFog( const Object *obj, Int playerIndex ) const
 Real RA3InGameUI::underAttackEventRange() const
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_RADAR_EVENT_MERGE_OLD");
-	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') ? 600.0f : 0.0f;
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1') ? 600.0f : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (ACA8D0, E1) a unit and a copy of one (CLONED) are not selected with each other. GGC_RA3_SELECT_CLONES_OLD=1: they are
+Int RA3InGameUI::matchingKind( const Object *obj ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELECT_CLONES_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return 0;
+	return RA3WeaponStatuses::isOn( obj, "CLONED" ) ? 1 : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (509BB0, E1) a sound is not begun below AudioSettings' MinVolumeBeforeFade, the player's sliders not counted. Its volume so far
+/// away is the mixer's own (MilesAudioManager::getEffectiveVolume). GGC_RA3_SOUND_QUIET_OLD=1: it is begun
+Bool RA3InGameUI::soundIsTooQuiet( const AudioEventRTS *event, Real distance ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SOUND_QUIET_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	const AudioEventInfo *info = event->getAudioEventInfo();
+	const AudioSettings *settings = TheAudio->getAudioSettings();
+	Real volume = event->getVolume() * event->getVolumeShift();
+	const Real nearest = event->getEffectiveMinDistance();
+	const Real farthest = event->getEffectiveMaxDistance();
+	if (settings->m_use3DSoundRangeVolumeFade && farthest > nearest && distance > nearest)
+		volume *= distance < farthest ? 1.0f - powf( (distance - nearest) / (farthest - nearest), settings->m_3DSoundRangeVolumeFadeExponent ) : 0.0f;
+	if (volume < info->m_minVolume)
+		volume = info->m_minVolume;
+	return volume < RA3AudioSettings4::quietestSoundBegun();
 }

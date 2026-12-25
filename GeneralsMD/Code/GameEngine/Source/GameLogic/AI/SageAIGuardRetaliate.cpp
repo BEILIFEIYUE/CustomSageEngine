@@ -26,6 +26,7 @@
 #include "Common/Xfer.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/RA3TargetScan.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/SageAIGuardRetaliate.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -197,7 +198,7 @@ Bool SageAIGuardRetaliateMachine::isIdle() const
 //--------------------------------------------------------------------------------------
 /*static*/ Real SageAIGuardRetaliateMachine::getStdGuardRange(const Object* obj)
 {
-	Real visionRange = TheAI->getAdjustedVisionRangeForObject(obj,
+	Real visionRange = RA3TargetScan::vision(obj,
 		AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD | AI_VISIONFACTOR_GUARDINNER);
 
 	return visionRange;
@@ -497,7 +498,7 @@ StateReturnType SageAIGuardRetaliateOuterState::onEnter()
 	}
 	Object *obj = getMachineOwner();
 
-	Real range = TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
+	Real range = RA3TargetScan::vision(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
 
 	m_exitConditions.m_center = pos;
 	m_exitConditions.m_radiusSqr = sqr( 0.67f * (range + SageAIGuardRetaliateMachine::getStdGuardRange( getMachineOwner() )) );
@@ -794,7 +795,7 @@ StateReturnType SageAIGuardRetaliateAttackAggressorState::onEnter()
 
 	Coord3D pos = *getGuardMachine()->getPositionToGuard();
 
-	Real range = TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
+	Real range = RA3TargetScan::vision(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
 
 	m_exitConditions.m_center = pos;
 	m_exitConditions.m_attackGiveUpFrame = TheGameLogic->getFrame() + TheAI->getAiData()->m_guardChaseUnitFrames;

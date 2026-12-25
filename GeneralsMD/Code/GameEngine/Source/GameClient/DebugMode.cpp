@@ -652,7 +652,9 @@ void buildingCells(const Object *o, Real width)
 		for (Int x = x0; x <= x1; ++x)
 		{
 			const PathfindCell *c = pf->getCell(o->getLayer(), x, y);
-			if (c && c->getObstacleID() == id)
+			const RA3Pathfinder *grid = RA3Pathfinder::get();
+			const RA3PathGrid::RA3Cell *c20 = grid != nullptr && !grid->ra3Map10() && x >= 0 && y >= 0 ? grid->ra3Cell(x / 2, y / 2) : nullptr;
+			if (c20 != nullptr ? c20->owner == id : c && c->getObstacleID() == id)
 			{
 				cell(x, y, at->z, width, RED);
 				++s_drawn.buildingCells;

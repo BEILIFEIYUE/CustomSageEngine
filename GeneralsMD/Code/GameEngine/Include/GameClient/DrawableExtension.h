@@ -54,7 +54,7 @@ public:
 
 	// tint and opacity -----------------------------------------------------------------------------
 	virtual Real getOpacity() const = 0;														///< times the drawable's
-	virtual Bool getFriendlyOpacity(Real &opacity) const = 0;				///< a stealthed one's for its own side; TRUE: not the StealthUpdate's
+	virtual void getFriendlyOpacity(Real &opacity) const = 0;				///< a stealthed one's for its own side, when it has one of its own
 	virtual const RGBColor &getDisabledTint(const RGBColor &tint) const = 0;
 	virtual Bool playTint() = 0;																		///< none of the drawable's own tints is on: TRUE one of its is
 	virtual void tintUnchanged() = 0;																///< the tint status is as the frame before

@@ -26,6 +26,7 @@
 #include "Common/ModelState.h"
 #include "Common/Snapshot.h"
 #include "Common/GameType.h"
+#include "Common/ObjectStatusTypes.h"
 #include "GameLogic/Damage.h"
 #include "Common/DisabledTypes.h"
 #include "GameLogic/WeaponSetFlags.h"
@@ -75,6 +76,12 @@ public:
 	virtual Bool scoreTheKill(const Object *victim) = 0;
 	virtual Bool isAbleToAttack(Bool &able) const = 0;
 	virtual Bool disabledEdge(Bool becomingDisabled) = 0;
+	virtual Bool changeTeam(Team *team, Bool restoring) = 0;		///< (another one than it has)
+	virtual Bool disable(DisabledType type, UnsignedInt frame) = 0;
+	virtual Bool enable(DisabledType type) = 0;		///< (one it has)
+	virtual Bool lookAround() = 0;
+	virtual Bool changeStatus(const ObjectStatusMaskType &which, Bool on) = 0;
+	virtual Bool levelChanged(VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback) = 0;
 	virtual Bool constructionChanged() = 0;			///< its UNDER_CONSTRUCTION went on or off
 	virtual Bool adjustPower(Bool incoming) = 0;		///< what it makes or uses of its player's power
 	virtual Bool ignoresDisable(UnsignedInt frame) const = 0;	///< a disable till that frame does nothing
@@ -83,6 +90,16 @@ public:
 	virtual Bool attacksThroughOther(AbleToAttackType t, const Object *target, CommandSourceType commandSource, WeaponSlotType specificSlot, CanAttackResult &result) const = 0;
 
 	// the object's making and end ------------------------------------------------------------------
+	/// its own modules do what the engine's helpers do: none of those is made
+	virtual Bool hasOwnHelpers() const = 0;
+	/// it keeps its shots itself, and the frame looks at its weapons: no weapon status helper, no firing tracker
+	virtual Bool hasOwnWeaponHelpers() const = 0;
+	virtual void shotFired(const Weapon *weapon, ObjectID victim) = 0;
+	virtual Int getShotsInRowAt(ObjectID victim) const = 0;
+	virtual ObjectID getLastShotVictim() const = 0;
+	virtual Bool seesWhileBuilt(Real &range) const = 0;	///< how far, while it is being built (range: once it is done)
+	virtual void endSpecialConditionAt(UnsignedInt frame) = 0;
+	virtual void startDefection(UnsignedInt frames, Bool show) = 0;
 	virtual Bool isInactiveBody(const AsciiString &moduleName) const = 0;	///< a body that takes no damage
 	virtual Bool skipsModule(const ModuleData *data) const = 0;
 	virtual Bool replacesContain(const ContainModuleInterface *current, const ContainModuleInterface *made) const = 0;
@@ -168,7 +185,9 @@ public:
 	virtual Bool revealsToAll() const = 0;					///< what it sees, everyone sees
 	virtual void getHealthBoxTop(Coord3D &pos) const = 0;
 	virtual void getHealthBoxSize(Real size, Real &height, Real &width) const = 0;
-	virtual Bool getDisguise(Bool &disguised, const ThingTemplate *&as, Int &playerIndex) const = 0;
+	virtual Bool getDisguise(const ThingTemplate *&as, Int &playerIndex) const = 0;	///< what it looks like; FALSE: itself
+	/// whether it is hidden from the viewer; FALSE: as Generals has it
+	virtual Bool getHidden(const Object *viewer, Bool &hidden) const = 0;
 
 	// at their places in the object's own ----------------------------------------------------------
 	virtual void crcUpgrades(Xfer *xfer) = 0;

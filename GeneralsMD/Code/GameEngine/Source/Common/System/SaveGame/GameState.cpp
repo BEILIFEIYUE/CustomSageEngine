@@ -57,6 +57,7 @@
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/PartitionManager.h"
 #include "Common/RA3CampaignData5.h"
+#include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
@@ -323,7 +324,10 @@ void GameState::init()
 	addSnapshotBlock( "CHUNK_ScriptEngine",						TheScriptEngine,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_SidesList",							TheSidesList,							SNAPSHOT_SAVELOAD );
 	if( TheGlobalData->m_ra3Only )	// OpenCNC: Red Alert 3's map scripts have a state of their own (RA3Scripts.cpp)
+	{
 		addSnapshotBlock( "CHUNK_RA3Scripts",						RA3Scripts::stateSnapshot(),	SNAPSHOT_SAVELOAD );
+		addSnapshotBlock( "CHUNK_RA3GroupOrders",				RA3GroupOrders::stateSnapshot(),	SNAPSHOT_SAVELOAD );
+	}
 	addSnapshotBlock( "CHUNK_TacticalView",						TheTacticalView,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_GameClient",							TheGameClient,						SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_InGameUI",								TheInGameUI,							SNAPSHOT_SAVELOAD );

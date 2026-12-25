@@ -34,6 +34,7 @@
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Tutorial.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
@@ -42,6 +43,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
+#include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3DrawableExtension.h"
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3PickAndPlayInfo.h"
@@ -191,7 +193,9 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 		case GameMessage::MSG_DO_MOVETO:
 		case GameMessage::MSG_DO_FORCEMOVETO:
 		case GameMessage::MSG_RA3_REVERSE_MOVE:
-			if( ra3UnderFire( obj ) && ra3EnemyNear( obj, 500.0f ) )
+			// (877870 reads the range from the data; GGC_RA3_VOICE_RETREAT_OLD=1: 500)
+			if( ra3UnderFire( obj ) && ra3EnemyNear( obj, RA3SpecialPowerModule::ra3VoiceSwitch( GGC_LOGIC_ENV("GGC_RA3_VOICE_RETREAT_OLD") )
+					? RA3AudioSettings4::voiceEnemyRange() : 500.0f ) )
 				v = ra3NamedVoice( obj, "VoiceRetreat" );
 			// (an amphibious unit) from land into the water, or out of it
 			if( !v && info && info->m_destination && TheTerrainLogic )
@@ -576,11 +580,20 @@ CommandXlatExtension &CommandXlatExtension::get()
 /// GGC_RA3_VOICE_NEAREST_OLD=1: the first of them)
 const DrawableList *RA3CommandXlat::voiceOrder( const DrawableList *list, DrawableList &reordered ) const
 {
+	// (87C1D0 asks 5045E0 for each, E1) no answer at all while one of them is still speaking (GGC_RA3_VOICE_BUSY_OLD=1: only
+	// the one that would answer counts)
+	if( rules4Switch( GGC_LOGIC_ENV("GGC_RA3_VOICE_BUSY_OLD") ) && !Sage::tiberiumGame() && TheAudio )
+		for( DrawableListCIt it = list->begin(); it != list->end(); ++it )
+		{
+			const Object *one = (*it) ? (*it)->getObject() : nullptr;
+			if( one && !one->isKindOf( KINDOF_IGNORED_IN_GUI ) && TheAudio->isObjectPlayingVoice( one->getID() ) )
+				return &reordered;	// (empty)
+		}
 	if( list->size() <= 1 )
 		return list;
 	Drawable *bestDraw = nullptr;
 	Int bestPri = -0x7fffffff;
-	const Coord3D *ear = rules4Switch( GGC_LOGIC_ENV("GGC_RA3_VOICE_NEAREST_OLD") ) && TheAudio ? TheAudio->getListenerPosition() : nullptr;
+	const Coord3D *ear = rules4Switch( GGC_LOGIC_ENV("GGC_RA3_VOICE_NEAREST_OLD") ) && !Sage::tiberiumGame() && TheAudio ? TheAudio->getListenerPosition() : nullptr;
 	Real bestDistSqr = 0.0f;
 	for( DrawableListCIt it = list->begin(); it != list->end(); ++it )
 	{
@@ -653,7 +666,11 @@ Bool RA3CommandXlat::specialPowerVoice( Object *obj, const PickAndPlayInfo *info
 	if( ra3Info && ra3Info->m_ra3SpecialPowerTemplate )
 	{
 		if( RA3SpecialPowerModule *module = RA3ObjectExtension::specialPowerModule( obj, ra3Info->m_ra3SpecialPowerTemplate ) )
+		{
 			sound = &module->getInitiateSound();
+			if( RA3SpecialPowerModule::ra3ClickVoiceOn() && sound->getEventName().isEmpty() )
+				sound = module->getNamedVoice( 0 );
+		}
 		return TRUE;
 	}
 	if( info && info->m_specialPowerTemplate )

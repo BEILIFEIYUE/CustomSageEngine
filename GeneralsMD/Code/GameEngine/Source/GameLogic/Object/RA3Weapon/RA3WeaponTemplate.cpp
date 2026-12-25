@@ -77,6 +77,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
@@ -587,15 +588,6 @@ Bool RA3WeaponTemplate::shouldProjectileCollideWith(
 
  	}
 
-	// never bother burning already-burned things. (srj)
-	if (getDamageType() == DAMAGE_FLAME || getDamageType() == DAMAGE_PARTICLE_BEAM)
-	{
-		if (thingWeCollidedWith->testStatus(OBJECT_STATUS_BURNED))
-		{
-			return false;
-		}
-	}
-
 	// horrible special case for airplanes sitting on airfields: the projectile might
 	// "collide" with the airfield's (invisible) collision geometry when a resting plane
 	// is targeted. we don't want this. special case it:
@@ -617,6 +609,16 @@ Bool RA3WeaponTemplate::shouldProjectileCollideWith(
 			if (pp != nullptr && pp->hasReservedSpace(intendedVictimID))
 				return false;
 		}
+	}
+
+	const char *collidesOld = GGC_LOGIC_ENV("GGC_RA3_PROJECTILE_COLLIDES_OLD");
+	if (m_ra3CollidesWith >= 0 && !(collidesOld != nullptr && collidesOld[0] == '1'))
+	{
+		if ((m_ra3CollidesWith & collideBitsOf( projectile, thingWeCollidedWith )) == 0)
+			return false;
+		// a piece one walks on top of stops no shot at somebody who stands on such a layer
+		const Object *target = TheGameLogic->findObjectByID( intendedVictimID );
+		return !(target != nullptr && target->getLayer() > LAYER_GROUND && thingWeCollidedWith->isKindOf( KINDOF_WALK_ON_TOP_OF_WALL ));
 	}
 
 	// if something has a Sneaky Target offset, it is momentarily immune to being hit...
@@ -666,6 +668,33 @@ Bool RA3WeaponTemplate::shouldProjectileCollideWith(
 
 	//DEBUG_LOG(("Rejecting projectile collision between %s and %s!",projectile->getTemplate()->getName().str(),thingWeCollidedWith->getTemplate()->getName().str()));
 	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3WeaponTemplate::collideBitsOf( const Object *projectile, const Object *other ) const
+{
+	Int bits = 0;
+	switch (projectile->getRelationship( other ))
+	{
+		case ALLIES: bits = RA3_COLLIDE_ALLIES; break;
+		case ENEMIES: bits = RA3_COLLIDE_ENEMIES; break;
+		case NEUTRAL: bits = RA3_COLLIDE_NEUTRAL; break;
+	}
+	if (other->isKindOf( KINDOF_STRUCTURE ))
+		bits |= other->getControllingPlayer() == projectile->getControllingPlayer() ? RA3_COLLIDE_CONTROLLED_STRUCTURES : RA3_COLLIDE_STRUCTURES;
+	if (other->isKindOf( KINDOF_SHRUBBERY ))
+		bits |= RA3_COLLIDE_SHRUBBERY;
+	if (other->isKindOf( KINDOF_PROJECTILE ))
+		bits |= RA3_COLLIDE_PROJECTILES;
+	if (other->getTemplate()->getFenceWidth() > 0)
+		bits |= RA3_COLLIDE_WALLS;
+	if (other->isKindOf( KINDOF_SMALL_MISSILE ))
+		bits |= RA3_COLLIDE_SMALL_MISSILES;
+	if (other->isKindOf( KINDOF_BALLISTIC_MISSILE ))
+		bits |= RA3_COLLIDE_BALLISTIC_MISSILES;
+	if (RA3GameObjectTemplate::of( other->getTemplate() ).hasKindOfBit( 12 ))		// MONSTER
+		bits |= RA3_COLLIDE_MONSTERS;
+	return bits;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2407,6 +2436,8 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 	}
 	if (item.projectilesCollideNone)
 		weapon->m_collideMask = 0;
+	else
+		weapon->m_ra3CollidesWith = item.ra3CollidesWith;
 	weapon->m_affectsMask = (Int)(item.radiusDamageAffectsMask ? item.radiusDamageAffectsMask : 0x04u);
 	if (item.hasAntiMask)
 	{

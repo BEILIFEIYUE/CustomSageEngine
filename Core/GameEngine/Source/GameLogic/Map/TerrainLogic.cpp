@@ -45,6 +45,8 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "Common/LogicSwitch.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Damage.h"
@@ -2144,6 +2146,18 @@ Int g_fineHeightScope = 0;
 
 Bool TerrainLogic::isUnderwater( Real x, Real y, Real *waterZ, Real *terrainZ )
 {
+	if( GameLogicExtension::current().hasOneWaterLevel() )
+	{
+		const Real level = (Real)PolygonTrigger::waterLevel();
+		++g_fineHeightScope;
+		const Real ground = getGroundHeight( x, y );
+		--g_fineHeightScope;
+		if( waterZ && level > 0.0f )
+			*waterZ = level;
+		if( terrainZ )
+			*terrainZ = ground;
+		return ground < level;
+	}
 
 	// get the water handle at this location
 	const WaterHandle *waterHandle = getWaterHandle( x, y );

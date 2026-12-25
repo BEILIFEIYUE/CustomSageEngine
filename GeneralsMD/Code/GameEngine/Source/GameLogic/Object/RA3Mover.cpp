@@ -161,8 +161,8 @@ void RA3Mover::setPath( Path *path, const Object *obj )
 	// OpenCNC (rules 4, E191 12-07, the aircraft move package; GGC_RA3_HOVER_FLY_MOVER_OLD) a HOVER flier: every point of its path at
 	// its own height. 6A7B70 measures the first leg in 3D, and our pathfinder's points are on the ground (175 below it), so a short
 	// path's leg looked long enough for the curve (calibration e191ca1: 990's 60 units built an arc). The original's short paths go
-	// straight with Path32's stop (t47q-a 990 f1618, 983 f1851, E3), so its 7866A0 points are taken at one height (STAND-IN: where
-	// the original takes that height is not traced)
+	// straight with Path32's stop (t47q-a 990 f1618, 983 f1851, E3), and 6A56E0 (E1) makes an aircraft's path at one height: it
+	// starts at the goal's height, not the aircraft's (its first node (x, y, goal z)), and what goes round a building is on it too
 	if (obj && !points.empty())
 	{
 		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of( obj );
@@ -274,7 +274,8 @@ Bool RA3Mover::handles( const Object *obj, const RA3Locomotor *loco )
 /** OpenCNC (rules 4, S-E1 = SM-13 W step 1; IDA round 26 D 26.4.6 / section 8 W-1): the original's winged ones move by
 	7C1C30, a kinematic step on the path (its curve from 6AD3A0), not by physics. Ours: a Red Alert 3 game of rules 4
 	(RA3Pathfinder::ra3Rules4Game: rules 2 / 3 and Generals as before), on the native aircraft path (a SageMachine of an aircraft
-	mode, F10) and significantly above the ground (STAND-IN: taking off and landing stay RA3JetAIUpdate's, SM-14). With the mover
+	mode, F10) and significantly above the ground (going straight up and down is 1002's and 1010's, which put it where it is each
+	frame: RA3JetAIUpdate). With the mover
 	part of physics on (handles). GGC_RA3_WINGS_MOVER_OLD=1: never */
 Bool RA3Mover::wingsOn( const Object *obj )
 {
@@ -754,6 +755,10 @@ static Bool wingsAirNoEndBrake( const Object *obj )
 		m->describePath( desc, (Int)sizeof(desc) );
 		if (strstr( desc, ":1019" ) != nullptr || strstr( desc, ":1013" ) != nullptr || strstr( desc, ":1010" ) != nullptr)
 			return FALSE;
+		// (800260, E1) 1019 is in 54's child ("mode:54>1019>..."): it takes the flag off, a winged one brakes at its pad.
+		// GGC_RA3_APPROACH_BRAKE_OLD=1: not seen there, it does not brake, as before
+		if (strstr( desc, ">1019" ) != nullptr && RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_APPROACH_BRAKE_OLD") ))
+			return FALSE;
 	}
 	return TRUE;
 }
@@ -789,7 +794,7 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 			m_loco.speed = obj->getPhysics()->getForwardSpeed2D();
 		m_loco.hasCandidate = false;
 		// OpenCNC (rules 4, E181 12-06, the aircraft move package) a HOVER flier right after its take-off goes on from the speed
-		// carried there (ra3CarrySpeed; STAND-IN, t47q-a 983 f1785, E3); RepairDrone carries speed across 1..3-frame SlavedUpdate/AttachUpdate ticks
+		// carried there (ra3CarrySpeed: the original has one speed, Locomotor+56, for both, E1; t47q-a 983 f1785, E3); RepairDrone carries speed across 1..3-frame SlavedUpdate/AttachUpdate ticks
 		const RA3AIUpdateInterface *carryAi = RA3AIUpdateInterface::of( obj );
 		const RA3Locomotor *carryLoco = carryAi != nullptr ? carryAi->getRA3CurLocomotor() : nullptr;
 		const UnsignedInt carryGap = (carryAi != nullptr && droneHoverMoverOn( obj, carryLoco )) ? 3u : 2u;
@@ -808,8 +813,8 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	// E3: the frame rule of the HOVER fliers above, a path put in at frame F keeps the old h0 at F) any other unit on this mover: the same.
 	// Its 2-point paths (one segment: 7159F0 clears it only off the first node) kept the h0 of an older path: the miner's first steps out
 	// of the refinery and at the exit turned toward that facing and back, +24 +24 -24 -24 degrees (e157d / e167b, E3; the original's 1922
-	// in t35d drives straight on, E3). STAND-IN: the frame rule is the aircraft's (E3 for HOVER fliers only); whether a ground unit's 86
-	// comes in the frame its path does (the original's line query at an exit: 37 / 86 in the same update) is not known here: the calibration
+	// in t35d drives straight on, E3). The frame rule is every unit's (817C90 and 86's enter call 6FAA30 whatever the locomotor
+	// is, and the one step they all share, 7DCFD0, has no test of it, E1; E3 for the HOVER fliers); the calibration
 	// compares the miner with the original's 1922 (cmp19). GGC_RA3_MOVER_H0_CLEAR_OLD=1: not (ra3StartMove marks none then)
 	if (m_h0Renew && frame > m_pathFrame && h0ClearOn( obj ))
 	{
@@ -860,8 +865,8 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	const Bool wasAccelerating = m_loco.accelerate, wasDecelerating = m_loco.decelerate, wasWalking = m_loco.walking;
 	env.m_obj = obj;	// (the four-switch package B: the path's cursor in the step)
 	// OpenCNC (rules 4, F-18) mode 14's 54 (returnNoBrake; its units are winged ones on this mover): no braking for the
-	// path's end (777DC0's Loc64 0x10, RA3_LOCO_NO_END_BRAKING; who sets it in the original is not known: STAND-IN for
-	// "804220's 1 does not brake")
+	// path's end (777DC0's Loc64 0x10, RA3_LOCO_NO_END_BRAKING. 73ABC0, E1: on for every WINGS locomotor as it is taken, off for the
+	// others; ours not while RA3JetAIUpdate lands or takes off, which the original does with its TAXIING set and its own states)
 	if (p.appearance == RA3_APP_WINGS && (returnNoBrake( obj ) || wingsAirNoEndBrake( obj )))
 		m_loco.flags |= (unsigned)RA3_LOCO_NO_END_BRAKING;
 	else

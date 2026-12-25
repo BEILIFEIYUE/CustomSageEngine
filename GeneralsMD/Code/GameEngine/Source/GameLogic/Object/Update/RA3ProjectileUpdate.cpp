@@ -41,6 +41,9 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
+#include "GameLogic/RA3ContactManager.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -1064,6 +1067,14 @@ void RA3ProjectileUpdate::bombDueNow(Int why)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3ProjectileUpdate::asksItself() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BOMB_TOUCH_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') &&
+		getRA3ProjectileUpdateModuleData()->m_stateMachine != RA3ProjectileUpdateModuleData::SM_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3ProjectileUpdate::bombUpdate()
 {
 	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
@@ -1087,7 +1098,8 @@ UpdateSleepTime RA3ProjectileUpdate::bombUpdate()
 		bombDueNow(1);
 		return UPDATE_SLEEP_NONE;
 	}
-	if (m_bombTouched && TheGameLogic->findObjectByID(m_victimID) != nullptr)
+	const Object *bombTarget = TheGameLogic->findObjectByID(m_victimID);
+	if (bombTarget != nullptr && (asksItself() ? RA3ContactManager::meet(obj, bombTarget, 0) : m_bombTouched))
 	{
 		bombDueNow(2);
 		return UPDATE_SLEEP_NONE;

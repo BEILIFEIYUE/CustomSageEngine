@@ -33,6 +33,7 @@
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E178 12-06) the shields and black hole armors package
@@ -282,26 +283,13 @@ static Bool ra3StealthClearOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
-/** (E253, MAGNET_STEALTH_CLEAR: 747130 -> 7185B0, R51C-31-2, E1) the shooter has an AI, the target is not on its team, and it is stealthed
-	(STEALTHED, CAN_STEALTH_FROM_PRODUCER) and not detected (INVISIBLE_DETECTED, INVISIBLE_DETECTED_BY_FRIEND, DETECTED): RA3FsmTable.cpp's
-	hiddenFromUs. STAND-IN: 6FDA80 (the shooter's own test) not made */
+/** (E253, MAGNET_STEALTH_CLEAR: 747130 -> 7185B0, R51C-31-2, E1) the shooter has an AI, the target is not on its team and is hidden from
+	its player. STAND-IN: 6FDA80 (the shooter's own test) not made */
 static Bool ra3HiddenFromShooter(const Object *unit, const Object *target)
 {
 	if (unit == nullptr || target == nullptr || unit->getAI() == nullptr || unit->getTeam() == target->getTeam())
 		return FALSE;
-	if (unit->getControllingPlayer() != nullptr && unit->getControllingPlayer()->seesStealthed(target))
-		return FALSE;
-	static const Int invisibleDetected = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED");
-	static const Int detectedByFriend = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED_BY_FRIEND");
-	static const Int detected = RA3WeaponStatuses::statusIndex("DETECTED");
-	static const Int stealthed = RA3WeaponStatuses::statusIndex("STEALTHED");
-	static const Int fromProducer = RA3WeaponStatuses::statusIndex("CAN_STEALTH_FROM_PRODUCER");
-	const Int seen[] = {invisibleDetected, detectedByFriend, detected};
-	for (Int k = 0; k < 3; ++k)
-		if (seen[k] >= 0 && RA3WeaponStatuses::isOn(target, seen[k]))
-			return FALSE;
-	return (stealthed >= 0 && RA3WeaponStatuses::isOn(target, stealthed)) ||
-		   (fromProducer >= 0 && RA3WeaponStatuses::isOn(target, fromProducer));
+	return RA3Visibility::hiddenFrom(target, unit->getControllingPlayer());
 }
 
 DisabledMaskType RA3MagneticEffectUpdate::getDisabledTypesToProcess() const

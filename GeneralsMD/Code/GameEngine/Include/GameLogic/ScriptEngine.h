@@ -347,6 +347,7 @@ public:
 	void setObjectCount(Int playerIndex, const AsciiString& objectTypeName, Int newCount);
 
 	//Kris: Moved to public... so that I can refresh it when building abilities in script dialogs.
+	friend class RA3GameLogic;	///< its own frame of it (runScriptFrame)
 	void createNamedCache();
 
 	///Begin VTUNE

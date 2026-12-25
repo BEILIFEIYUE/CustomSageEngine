@@ -180,6 +180,7 @@ class Team : public MemoryPoolObject,
 {
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(Team, "TeamPool" )
+	friend class RA3TeamState;		// OpenCNC: what a game does instead of updateState
 
 private:
 

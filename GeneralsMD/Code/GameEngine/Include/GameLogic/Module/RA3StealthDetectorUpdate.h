@@ -83,5 +83,9 @@ public:
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK(DISABLED_HELD); }
 
 private:
+	UpdateSleepTime scan();	///< Red Alert 3's (774B20)
+
 	Bool m_enabled;
+	Bool m_drowsy = FALSE;	///< (+40) nothing found for a while: seldom, and twice as far
+	UnsignedInt m_misses = 0;	///< (+36) scans without a find
 };

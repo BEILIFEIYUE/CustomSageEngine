@@ -64,6 +64,7 @@ public:
 	/// not the weapon model conditions' way); any not Ready (1 / 0; -1 not known)
 	static Int weaponStateAtFrameStart(const Object *obj, Int slot);
 	static Int weaponBusyAtFrameStart(const Object *obj);
+	static Int weaponBusy(const Object *obj);		///< as they are now
 	static void setWeaponSetFlag(Object *obj, WeaponSetType wst, Bool on);	///< a flag without a model condition, when it changes
 	static void setWeaponSetFlags(Object *obj, const WeaponSetFlags &which, const WeaponSetFlags &on);	///< (R5.8) several of them at once
 	static void refreshNativeWeaponSet(Object *obj);	///< re-evaluates native linear weapon slots when status/upgrade changes
@@ -186,12 +187,39 @@ public:
 	virtual Bool isAbleToAttack(Bool &able) const override;
 	virtual Bool disabledEdge(Bool becomingDisabled) override;
 	virtual Bool constructionChanged() override;
+	// (RA3ObjectSteps.cpp)
+	virtual Bool changeTeam(Team *team, Bool restoring) override;
+	virtual Bool disable(DisabledType type, UnsignedInt frame) override;
+	virtual Bool enable(DisabledType type) override;
+	virtual Bool lookAround() override;
+	virtual Bool changeStatus(const ObjectStatusMaskType &which, Bool on) override;
+	virtual Bool levelChanged(VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback) override;
 	virtual Bool adjustPower(Bool incoming) override;
 	virtual Bool ignoresDisable(UnsignedInt frame) const override;
 	virtual Bool lostPilot() override;
 	virtual void deadChanged() override;
 	/// (7AEDB0, 777350) one without a pilot gets a new one: what the last had learned is gone. GGC_RA3_UNMANNED_XP_OLD=1: gone with him
 	static void newPilot(Object *obj);
+	/// Red Alert 3 and Uprising, the behaviour's switch (its value) not 1
+	static Bool isNew(const char *old);
+	/// (7AEDB0) it defects; evenInside: one in a container too; along: those in it go with it, even out of a container that turns them out
+	static void defectWith(Object *obj, Team *team, UnsignedInt detectionTime, Bool evenInside, Bool along);
+	/// (7C7190, 7B6960) how long one that is captured, or docks at what is, passes for nobody's. GGC_RA3_DEFECT_TIME_OLD=1: not
+	static UnsignedInt capturedTime();
+	/// (78DBB0) a change of owner gives no order by itself. GGC_RA3_CAPTURE_ORDER_OLD=1: it stops
+	static Bool keepsItsOrders();
+	virtual Bool hasOwnHelpers() const override;
+	virtual Bool hasOwnWeaponHelpers() const override;
+	virtual void shotFired(const Weapon *weapon, ObjectID victim) override;
+	virtual Int getShotsInRowAt(ObjectID victim) const override { return victim == m_shotVictim ? m_shotsInRow : 0; }
+	virtual ObjectID getLastShotVictim() const override { return m_shotVictim; }
+	virtual Bool seesWhileBuilt(Real &range) const override;
+	/// the frame's end: the model conditions of every object's weapons (GGC_RA3_WEAPON_HELPERS_OLD=1: the helpers' own updates)
+	static void lookAtWeapons(Object *first);
+	/// (7B7CA0) what is attached to one that changes hands defects too. GGC_RA3_ATTACH_DEFECT_OLD=1: only its team changes
+	static void followTeam(Object *attached, Team *team);
+	virtual void endSpecialConditionAt(UnsignedInt frame) override;
+	virtual void startDefection(UnsignedInt frames, Bool show) override;
 	virtual Bool attacksThroughOther(AbleToAttackType t, const Object *target, CommandSourceType commandSource, WeaponSlotType specificSlot, CanAttackResult &result) const override;
 	virtual Bool isInactiveBody(const AsciiString &moduleName) const override;
 	virtual Bool revealsToAll() const override;
@@ -263,7 +291,8 @@ public:
 	virtual Real getRevealToAllRange(Real range) const override;
 	virtual void getHealthBoxTop(Coord3D &pos) const override;
 	virtual void getHealthBoxSize(Real size, Real &height, Real &width) const override;
-	virtual Bool getDisguise(Bool &disguised, const ThingTemplate *&as, Int &playerIndex) const override;
+	virtual Bool getDisguise(const ThingTemplate *&as, Int &playerIndex) const override;
+	virtual Bool getHidden(const Object *viewer, Bool &hidden) const override;
 	virtual void crcUpgrades(Xfer *xfer) override;
 	virtual Snapshot *getExperienceSnapshot() override;
 	virtual void xferUpgrades(Xfer *xfer) override;
@@ -276,6 +305,9 @@ private:
 	void powerMayChange() { deadChanged(); }	///< a disabled type came or went: the same question
 	void countPower(Bool joined);			///< (7191D0) its power is its player's, or no more: once each
 	Bool heldBackAsZeroHour(Bool freeze) const;	///< tests of isAbleToAttack that are Zero Hour's
+	void defectTo(Team *newTeam, UnsignedInt detectionTime, Bool evenInside, Bool along);
+	void soundOfPower(DisabledType type, Bool on) const;	///< a building or a vehicle goes dead or comes back
+	void tellSlaves(DisabledType type, UnsignedInt frame, Bool on);	///< whom it carries, those that are its weapons
 	static Bool ownRules();		///< a SAGE 2 game: its objects' steps are these, not Zero Hour's
 	void keepWeaponStateBefore();	///< (E233) keep it, on this frame's first change
 	void noteWeaponState(Int slot);	///< (E233) m_weaponState[slot] = the object's last weapon condition (after a state entered)
@@ -290,6 +322,9 @@ private:
 	UnsignedInt m_knockdownUntil = 0;			///< setKnockdownUntil
 	Int m_firstOwner = -1;							///< (Command & Conquer 3, 6584CC) the index of the player it was made for
 	UnsignedInt m_noCollisionsUntil = 0;		///< setNoCollisionsUntil (0: none)
+	Int m_shotsInRow = 0;								///< at the same one (or at the ground)
+	ObjectID m_shotVictim = INVALID_ID;
+	Bool m_scored = FALSE;							///< (Object+0x4D4) its loss has been counted
 	Bool m_powerCounted = FALSE;					///< (Object+0x471, 0x20) countPower. Not saved: a load has the objects join their players again, which counts them
 	Real m_purchasePrice = 0.0f;					///< (Phase 1B-1 PURCHASE_PRICE) Object+0x430 (+1072)
 	Coord3D m_poseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) savePose: the position saved (+0x1E8)

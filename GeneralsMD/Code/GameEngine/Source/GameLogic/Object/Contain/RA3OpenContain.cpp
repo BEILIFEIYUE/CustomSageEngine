@@ -37,13 +37,14 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
-#include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/CC3Stealth.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -531,9 +532,8 @@ void RA3OpenContain::removeFromContainViaIterator( ContainedItemsList::iterator 
 		m_stealthUnitsContained--;
 		if ( exposeStealthUnits )
 		{
-			StealthUpdate *stealth = rider->getStealth();
-			if ( stealth )
-				stealth->markAsDetected();
+			if ( CC3Stealth::has( rider ) )
+				CC3Stealth::markAsDetected( rider );
 			else
 				RA3WeaponStatuses::markFieldInvisibilityDetected( rider, 0 );
 		}
@@ -696,11 +696,7 @@ void RA3OpenContain::onCollide( Object *other, const Coord3D * /*loc*/, const Co
 			if ( rider->getAI() )
 			{
 				if ( rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
-				{
-					StealthUpdate *stealth = rider->getStealth();
-					if ( stealth )
-						stealth->markAsDetected();
-				}
+					CC3Stealth::markAsDetected( rider );
 				rider->getAI()->aiExit( getObject(), CMD_FROM_AI );
 			}
 			else
@@ -716,7 +712,7 @@ void RA3OpenContain::onCollide( Object *other, const Coord3D * /*loc*/, const Co
 	const Bool heliBoardOld = ( GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_TRANSPORT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_TRANSPORT_OLD" )[0] == '1' ) ||
 		( GGC_LOGIC_ENV( "GGC_RA3_HELI_TRANSPORT_BOARD_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_HELI_TRANSPORT_BOARD_OLD" )[0] == '1' );
 	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
-	if ( !heliBoardOld && !takesWhileFlying() && RA3Pathfinder::ra3Rules4Game() && getObject()->isKindOf( KINDOF_AIRCRAFT ) &&
+	if ( !heliBoardOld && !takesWhileFlying() && !RA3JetAIUpdate::ra3TakesBoarders( getObject() ) && RA3Pathfinder::ra3Rules4Game() && getObject()->isKindOf( KINDOF_AIRCRAFT ) &&
 		!( parked >= 0 && RA3WeaponStatuses::isOn( getObject(), parked ) ) &&
 		( getObject()->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || getObject()->isSignificantlyAboveTerrain() ) )
 		return;
@@ -1168,9 +1164,8 @@ void RA3OpenContain::markAllPassengersDetected()
 		++it;
 		if ( rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
 		{
-			StealthUpdate *stealth = rider->getStealth();
-			if ( stealth )
-				stealth->markAsDetected();
+			if ( CC3Stealth::has( rider ) )
+				CC3Stealth::markAsDetected( rider );
 			else
 				RA3WeaponStatuses::markFieldInvisibilityDetected( rider, 0 );
 		}

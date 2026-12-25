@@ -27,6 +27,7 @@
 #include "Common/Xfer.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogicExtension.h"
+#include "GameLogic/RA3TargetScan.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/SageAIGuard.h"
@@ -186,7 +187,7 @@ SageAIGuardMachine::~SageAIGuardMachine()
 //--------------------------------------------------------------------------------------
 /*static*/ Real SageAIGuardMachine::getStdGuardRange(const Object* obj)
 {
-	Real visionRange = TheAI->getAdjustedVisionRangeForObject(obj,
+	Real visionRange = RA3TargetScan::vision(obj,
 		AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD | AI_VISIONFACTOR_GUARDINNER);
 
 	return visionRange;
@@ -525,7 +526,7 @@ StateReturnType SageAIGuardOuterState::onEnter()
 	}
 	Object *obj = getMachineOwner();
 
-	Real range = TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
+	Real range = RA3TargetScan::vision(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
 
 	const PolygonTrigger *area = getGuardMachine()->getAreaToGuard();
 	if (area)

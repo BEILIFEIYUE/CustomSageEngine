@@ -1035,8 +1035,77 @@ UnsignedInt RA3AIPlayer::nextTick( UnsignedInt now, UnsignedInt every ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (844B20, E1) a player's base: his construction yard, else the dearest of his buildings
+static const Object *baseToAskFrom( Int player )
+{
+	const Int yard = RA3GameObjectTemplate::kindOfBit("CONSTRUCTION_YARD");
+	const Object *best = nullptr;
+	for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(player, 10))		// (STRUCTURES)
+	{
+		const Object *o = TheGameLogic->findObjectByID(id);
+		if (o == nullptr || o->isEffectivelyDead())
+			continue;
+		if (RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(yard))
+			return o;
+		if (best == nullptr || o->getTemplate()->friend_getBuildCost() > best->getTemplate()->friend_getBuildCost())
+			best = o;
+	}
+	return best;
+}
+
+/// (8848F0, E1; CB2618 = pi / 4) the first open cell round a base, on rings 100 apart out to 900, each from an angle drawn anew: clear
+/// ground, or deep water; not by deep water's edge, not closed to human players (nor its bit 0x20000, whose writer is not found)
+static Bool openPlaceBy( const Object *base, Bool water, Coord3D &out )
+{
+	const Real eighth = 0.7853981852531433f, whole = 6.2831854820251465f;
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	const Coord3D *at = base->getPosition();
+	for (Real away = 100.0f; away < 1000.0f; away += 100.0f)
+		for (Real angle = GameLogicRandomValueReal(0.0f, eighth); angle < whole; angle += eighth)
+		{
+			Coord3D p;
+			p.x = DETMATH_cosf(angle) * away + at->x;
+			p.y = DETMATH_sinf(angle) * away + at->y;
+			p.z = at->z;
+			const RA3Pathfinder::RA3Cell *cell = grid->ra3NearestCell(p);
+			if (cell == nullptr || (cell->flags & (RA3Pathfinder::RA3_CELL_WATER_EDGE | RA3Pathfinder::RA3_CELL_HUMAN_CLOSED)) != 0 ||
+			    cell->type != (water ? 7 : 0))
+				continue;
+			out = p;
+			return TRUE;
+		}
+	return FALSE;
+}
+
+Bool RA3AIPlayer::wayToTarget( const ThingTemplate *tester, Bool water ) const
+{
+	// the enemies' table from its end, those with the first one's score; none with a base, or none of its own: yes
+	const Object *there = nullptr;
+	for (size_t i = m_ra3EnemyTable.size(); i-- > 0 && there == nullptr && m_ra3EnemyTable[i].score == m_ra3EnemyTable.back().score;)
+		there = baseToAskFrom(m_ra3EnemyTable[i].player);
+	const Object *here = there != nullptr ? baseToAskFrom(m_player->getPlayerIndex()) : nullptr;
+	if (here == nullptr)
+		return TRUE;
+	const RA3AIUpdateModuleData *ai = tester != nullptr
+		? dynamic_cast<const RA3AIUpdateModuleData *>(const_cast<ThingTemplate *>(tester)->friend_getAIModuleInfo()) : nullptr;
+	const RA3LocomotorSetTemplateVector *set = ai != nullptr ? ai->findRA3LocomotorSetVector(LOCOMOTORSET_NORMAL) : nullptr;	// (all the data's)
+	if (set == nullptr)
+		return FALSE;
+	UnsignedInt surfaces = 0;
+	for (const RA3LocomotorSetTemplateEntry &e : *set)
+		if (e.m_template != nullptr)
+			surfaces |= e.m_template->getRA3Surfaces();
+	Coord3D from, to;
+	const Bool fromOpen = openPlaceBy(here, water, from), toOpen = openPlaceBy(there, water, to);
+	return fromOpen && toOpen && RA3Pathfinder::get()->ra3SurfacesReach(surfaces, from, to, here->getID());
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::pathExists( const ThingTemplate *tester, Bool water )
 {
+	// (89BC10) asked anew each time. GGC_RA3_AI_WAY_OLD=1: ours below, held for a while, as before
+	if (RA3Pathfinder::get() != nullptr && RA3Pathfinder::get()->ra3Spot20Cells() && RA3Pathfinder::ra3Search23(GGC_LOGIC_ENV("GGC_RA3_AI_WAY_OLD")))
+		return wayToTarget(tester, water);
 	// from near its base to near an enemy's (any of them); the pathfinder's zones (as for a unit of that kind: its
 	// normal locomotors); held for a while
 	const UnsignedInt now = TheGameLogic->getFrame();

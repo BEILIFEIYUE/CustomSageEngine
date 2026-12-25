@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3InGameUI.h"
+#include "GameClient/RA3PickAndPlayInfo.h"
 #include "GameClient/RA3MouseCursors.h"
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3TacticalUIData.h"
@@ -4838,6 +4839,20 @@ bool groundTakes(Real x, Real y, UnsignedInt buildOn, const Region3D &extent)
 	const Real edge = TheGlobalData->m_MinDistFromEdgeOfMapForBuild;
 	if (x < extent.lo.x + edge || x > extent.hi.x - edge || y < extent.lo.y + edge || y > extent.hi.y - edge)
 		return false;
+	if (RA3Pathfinder::get() != nullptr && !RA3Pathfinder::get()->ra3Map10())
+	{
+		Coord3D p;
+		p.x = x;
+		p.y = y;
+		p.z = 0.0f;
+		const Int on = RA3Pathfinder::get()->ra3TypeAt(1, p);
+		Real level = 0;
+		if (on < 0)
+			return false;
+		if (TheTerrainLogic->isUnderwater(x, y, &level) && level > TheTerrainLogic->getGroundHeight(x, y))
+			return (buildOn & (on == 7 ? RA3ProjectedBuildabilityInfo::BUILD_ON_DEEP_WATER : RA3ProjectedBuildabilityInfo::BUILD_ON_WATER)) != 0;
+		return (buildOn & RA3ProjectedBuildabilityInfo::BUILD_ON_LAND) && on != 1 && on != 2 && on != 5 && on != 6 && on != 7;
+	}
 	PathfindCell *cell = TheAI->pathfinder()->getCell(LAYER_GROUND, REAL_TO_INT_FLOOR(x / PATHFIND_CELL_SIZE_F),
 	                                                  REAL_TO_INT_FLOOR(y / PATHFIND_CELL_SIZE_F));
 	if (!cell)
@@ -5795,6 +5810,37 @@ int cStance(lua_State *L)
 	return posted(L);
 }
 
+/// the selected ones that have the power answer once for the order (the interface gives it to each of them in turn, in one frame)
+void answerPower(Object *source, const RA3SpecialPowerTemplate *sp)
+{
+	if (!RA3SpecialPowerModule::ra3ClickVoiceOn() || !TheInGameUI || !TheGameClient || TheGlobalData->m_headless)
+		return;
+	static UnsignedInt s_frame = ~0u;
+	static const RA3SpecialPowerTemplate *s_power = nullptr;
+	const UnsignedInt frame = TheGameClient->getFrame();
+	Drawable *draw = source->getDrawable();
+	if (!draw || (frame == s_frame && sp == s_power))
+		return;
+	s_frame = frame;
+	s_power = sp;
+	DrawableList users;
+	if (draw->isSelected())
+	{
+		const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+		for (DrawableListCIt it = selected->begin(); it != selected->end(); ++it)
+		{
+			const Object *one = (*it)->getObject();
+			if (one && one->isLocallyControlled() && RA3ObjectExtension::specialPowerModule(one, sp))
+				users.push_back(*it);
+		}
+	}
+	else if (source->isLocallyControlled())
+		users.push_back(draw);
+	RA3PickAndPlayInfo info;
+	info.m_ra3SpecialPowerTemplate = sp;
+	pickAndPlayUnitVoiceResponse(&users, GameMessage::MSG_DO_SPECIAL_POWER, &info);
+}
+
 int cPower(lua_State *L)
 {
 	NEED_OBJECT(source, 1);
@@ -5845,6 +5891,7 @@ int cPower(lua_State *L)
 	}
 	else
 		RA3Commands::postPower(source, sp, nullptr, nullptr, INVALID_ANGLE);
+	answerPower(source, sp);
 	return posted(L);
 }
 

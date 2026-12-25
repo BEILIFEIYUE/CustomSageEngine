@@ -28,6 +28,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3InvisibilityBehaviorModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Invisibility.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3InvisibilityBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -50,6 +51,14 @@ RA3InvisibilityBehaviorModule::RA3InvisibilityBehaviorModule( Thing *thing, cons
 //-------------------------------------------------------------------------------------------------
 RA3InvisibilityBehaviorModule::~RA3InvisibilityBehaviorModule()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 6E93C0 (E1). Red Alert 3's (StealthGarrison) need the status GARRISON_CAN_STEALTH, which none of its units brings
+void RA3InvisibilityBehaviorModule::onObjectCreated()
+{
+	if (RA3InvisibilityManager::on())
+		RA3InvisibilityManager::add( getObject(), RA3InvisibilityManager::find( getInvisibilityTemplateName() ), 0 );
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -286,6 +286,8 @@ private:
 	Real secondsSince( Int countFrom ) const;
 	Real power( Bool own, const RA3AI::Heuristic &h ) const;
 	Bool pathExists( const ThingTemplate *tester, Bool water );
+	/// (89BC10) from by its own base to by that of the first of the enemies it goes for, for one with tester's locomotors
+	Bool wayToTarget( const ThingTemplate *tester, Bool water ) const;
 	Bool findPath( const ThingTemplate *tester ) const;	///< (pathExists, not held: from near its base to an enemy's)
 	/// (rules 4, e12_ai) when a part that looks every `every` frames looks next (nextTick in RA3AIPlayer.cpp)
 	UnsignedInt nextTick( UnsignedInt now, UnsignedInt every ) const;

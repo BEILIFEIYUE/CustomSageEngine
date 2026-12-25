@@ -417,8 +417,7 @@ Path *detourPath( Object *obj, const Object *other, const Coord3D &to )
 }
 
 /// (IDA round 28 A 6.6, e4_r28) where each unit stood as its AI update began (aiUpdateBefore): the start of this frame's
-/// step for the contact bound (RA3Push::contactBound). Not saved (STAND-IN: the first frame after a load takes the
-/// position as it is); entries of another frame are taken as "not moved by its AI this frame"
+/// step for the contact bound (RA3Push::contactBound): with GGC_RA3_PART_CONTACT_OLD=1 and in Command & Conquer 3 alone. Not saved; entries of another frame are taken as "not moved by its AI this frame"
 struct PrePos { UnsignedInt frame; Real x, y; };
 std::map<ObjectID, PrePos> s_prePos;
 
@@ -1377,7 +1376,8 @@ Real locomotorSpeed( const Object *obj )
 	two frames from where it stood at the frame's start; a pair meets when the swept shapes overlap.) Ours, at the
 	collision pass (after the step; the step v = where it is less where its AI update began, s_prePos): each shape at
 	p + t v for t in [-1, 1] (9 samples each, every pair of samples), a still unit's BOX by its facing; both still: no.
-	STAND-IN (the original's narrow phase, 9980E0's A vt+32, not read). Only two units under rules 4 (RA3Pathfinder::ra3E1R4)
+	The original's own test (9980E0's A vt+32 = 6FD170 -> 6FBE70: both moved on 2 frames, their geometries over one another) is
+	RA3ContactManager::meet; this one is GGC_RA3_PART_CONTACT_OLD=1's and Command & Conquer 3's. Only two units under rules 4 (RA3Pathfinder::ra3E1R4)
 	with the push (active) and an AI and physics, on the ground, neither IMMOBILE nor NO_COLLIDE nor aircraft: then
 	PartitionContactList::processContactList gives a pair whose shapes do not meet to their physics' onCollide (the push's
 	response: nothing of Generals' bounce, no other collide module). GGC_RA3_CONTACT_BOUND_OLD=1: the shapes alone, as
@@ -1757,6 +1757,7 @@ void aiUpdateBefore( Object *obj )
 		return;
 	RA3PushState &st = ra3Ai->getRA3PushState();
 	const UnsignedInt now = TheGameLogic->getFrame();
+	if (Sage::tiberiumGame() || envOn( GGC_LOGIC_ENV("GGC_RA3_PART_CONTACT_OLD") ))
 	{
 		// (r28 A 6.6, e4_r28) the step's start for the contact bound; old entries pruned now and then
 		static UnsignedInt s_lastFrame = 0;

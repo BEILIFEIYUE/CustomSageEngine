@@ -42,6 +42,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/WeaponEffect.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -749,7 +750,10 @@ Int giftObjects(Player *src, Player *dst, const std::vector<ObjectID> &ids)
 		Object *obj = TheGameLogic->findObjectByID(id);
 		if (!canGiftObject(obj, src, dst))
 			continue;
-		obj->setTeam(dstTeam);
+		if (RA3ObjectExtension::keepsItsOrders())
+			RA3ObjectExtension::defectWith(obj, dstTeam, 1, TRUE, TRUE);
+		else
+			obj->setTeam(dstTeam);
 		++count;
 	}
 	return count;

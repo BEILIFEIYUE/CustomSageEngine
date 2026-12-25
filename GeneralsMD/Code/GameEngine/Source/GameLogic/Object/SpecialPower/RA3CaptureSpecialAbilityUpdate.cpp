@@ -29,6 +29,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3CaptureSpecialAbilityUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -91,7 +92,7 @@ UpdateSleepTime RA3CaptureSpecialAbilityUpdate::update()
 		m_targetID = INVALID_ID;
 		return UPDATE_SLEEP_FOREVER;
 	}
-	target->defect( getObject()->getControllingPlayer()->getDefaultTeam(), 0 );
+	target->defect( getObject()->getControllingPlayer()->getDefaultTeam(), RA3ObjectExtension::capturedTime() );
 	m_active = FALSE;
 	m_targetID = INVALID_ID;
 	return UPDATE_SLEEP_FOREVER;

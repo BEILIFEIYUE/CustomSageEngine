@@ -52,6 +52,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AI/Steering/SteeringSystem.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -1898,6 +1899,15 @@ static void surveyStuck(const Object *obj, Path *path, Bool blocked, Bool retry,
 				{
 					const PathfindCell *c = TheAI->pathfinder()->getCell(LAYER_GROUND, x, y);
 					char ch = ' ';
+					const RA3Pathfinder *cells = RA3Pathfinder::get();
+					if (c == nullptr && cells != nullptr && !cells->ra3Map10() && x >= 0 && y >= 0)
+					{
+						const RA3PathGrid::RA3Cell *on = cells->ra3Cell(x / 2, y / 2);
+						static const char types20[] = ".~^r#xx~?##";
+						ch = on == nullptr ? ' ' : on->type <= 10 ? types20[on->type] : '?';
+						if (ch == '.' && cells->firstClaim(1, x / 2, y / 2, RA3PathGrid::CLAIM_POS) != nullptr) ch = 'u';
+						else if (ch == '.' && cells->firstClaim(1, x / 2, y / 2, RA3PathGrid::CLAIM_GOAL) != nullptr) ch = 'g';
+					}
 					if (c != nullptr)
 					{
 						static const char types[] = ".~^r#xx";
@@ -3172,8 +3182,7 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 	if (ra3NoC3 && destinationLayer != LAYER_GROUND && theNewPath == nullptr && !ra3SeedTried && RA3Push::logs(getObject()))
 		fprintf(stderr, "[deckgoal] f%u %u %s: goal %.2f %.2f %.1f on layer %d: the 20-unit search, not (C3)%s\n", TheGameLogic->getFrame(),
 			(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), destination->x, destination->y, destination->z,
-			(int)destinationLayer, TheAI->pathfinder()->validMovementPosition( getObject()->getCrusherLevel()>0, destinationLayer,
-			m_ra3LocomotorSet, destination ) == FALSE ? " (Generals' cells refuse it: (C3) before)" : "");
+			(int)destinationLayer, "");
 	if (theNewPath != nullptr || ra3SeedTried)
 	{
 		// (push E change 1) the line query's straight path, or the extend's seeded search (above)
@@ -6239,7 +6248,7 @@ Bool RA3AIUpdateInterface::ra3ChooserData() const
 // AI update sleeps, SLEEPY_AI: no hook each frame; a look that finds it may run again moves the dues on by the frames it
 // stood still); of 7FE520's tests left out: the emotion (model condition 362), the repair-allies branch (7FE450, status
 // 196), an ordered victim (+0x28 / +0x70: ours is one victim for the order and the chooser), status 73's record test,
-// stealth (our object has no INVISIBLE_STEALTH / CAMOUFLAGE model condition) (r36); NO_AUTO_ACQUIRE and the FREEFALL
+// (r36); its own stealth taken (RA3Visibility::looksForTargets); NO_AUTO_ACQUIRE and the FREEFALL
 // model condition taken (E11, r35_result_B.md sec. 4); 837E90 counts its calls (1/15 each), ours frames (the
 // original's AI update each
 // frame or not: r36); our object's ID for the original's; one timer for the object and its turrets (the original's
@@ -6322,6 +6331,8 @@ Bool RA3AIUpdateInterface::ra3ScanMayRun() const
 	if ( obj->isEffectivelyDead() || obj->testStatus( OBJECT_STATUS_NO_ATTACK ) )
 		return FALSE;
 	if ( getCurrentVictim() == nullptr && RA3WeaponStatuses::isOn( obj, "NO_AUTO_ACQUIRE" ) )
+		return FALSE;
+	if ( !RA3Visibility::looksForTargets( obj ) )
 		return FALSE;
 	const Drawable *draw = obj->getDrawable();
 	if ( draw != nullptr && draw->getModelConditionFlags().test( MODELCONDITION_FREEFALL ) )

@@ -148,6 +148,19 @@ public:
 	};
 	static State *ra3MakeGeneralsState( StateMachine *machine, Int jetState );
 	static State *ra3MakeT16State( StateMachine *machine, Int jetState );
+	/// 1010 without a parking place (81EB30 with +60 off): down at the machine's point
+	static State *ra3MakeLandAtPoint( StateMachine *machine );
+	/// a way of 1.12's own for the aircraft is on: a Red Alert 3 game, the switch given not 1
+	static Bool ra3Landing112( const char *old );
+	/// (81EA70, E1) how high its place on the ground there is: what it carries hangs under it, who gets in stands under it.
+	/// takesVehicle: one of them is a vehicle
+	Real ra3LandedHeight( const Coord3D &at, Bool *takesVehicle ) const;
+	/// a frame of its own way straight to a point (6D93F0's explicit point), from where it was put last; then held there
+	void ra3StepTo( Coord3D &at, const Coord3D &aim );
+	/// (796E70's last part, E1) the passenger ordered in calls the transport helicopter: command 75
+	static void ra3CallTransport( Object *passenger, Object *transport, CommandSourceType cmdSource );
+	/// it is down over them (68's 3004): it takes them in, however high that is
+	static Bool ra3TakesBoarders( const Object *transport );
 	Bool ra3HasPad() const;
 	Bool ra3PadPosition( Coord3D *pos );
 	void ra3ReleasePad();
@@ -197,6 +210,8 @@ protected:
 	virtual void privateEnter( Object *obj, CommandSourceType cmdSource ) override;
 	virtual void privateGetRepaired( Object *repairDepot, CommandSourceType cmdSource ) override;
 
+	Bool ra3OrdersAtOnce() const;
+	Bool ra3TakesStateItself( AICommandType cmd ) const;
 	Bool ra3UpdateReturnToSource();
 	Bool ra3WeaponsSpent() const;
 

@@ -134,7 +134,7 @@ public:
 	virtual void conditionsChanged() override;
 	virtual void showSubObject(const AsciiString &name, Bool show) override;
 	virtual Real getOpacity() const override { return m_timedOpacityUntil ? timedOpacity(m_drawable) : 1.0f; }
-	virtual Bool getFriendlyOpacity(Real &opacity) const override;
+	virtual void getFriendlyOpacity(Real &opacity) const override;
 	virtual const RGBColor &getDisabledTint(const RGBColor &tint) const override;
 	virtual Bool playTint() override;
 	virtual void tintUnchanged() override;

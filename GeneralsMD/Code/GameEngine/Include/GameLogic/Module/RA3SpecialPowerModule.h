@@ -117,6 +117,12 @@ public:
 	void markSpecialPowerTriggered( const Coord3D *location, Bool recharge = TRUE );
 	void startPowerRecharge();
 	const AudioEventRTS &getInitiateSound() const;
+	/// the owner's voice for this power, from the template's four voice names at firstSlot (0: when ordered, 4: when it starts);
+	/// nullptr: none
+	const AudioEventRTS *getNamedVoice( Int firstSlot ) const;
+	/// the owner answers when the power is ordered, not when it starts (GGC_RA3_ABILITY_VOICE_CLICK_OLD=1: as before)
+	static Bool ra3ClickVoiceOn();
+	static Bool ra3VoiceSwitch( const char *old );	///< Red Alert 3 (not Command & Conquer 3), and the switch not 1
 	Bool startsReady() const;
 	Bool isScriptOnly() const;
 	virtual const ThingTemplate *getReferenceThingTemplate() const { return nullptr; }

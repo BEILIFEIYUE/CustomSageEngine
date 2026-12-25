@@ -43,6 +43,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/RA3Pathfinder.h"	// OpenCNC (rules 4, E232 12-12, L6: RA3Pathfinder::ra3Rules4Game)
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3TurretAI.h"
@@ -1106,7 +1107,7 @@ UnsignedInt RA3TurretAI::ra3TargetStep(UnsignedInt now)
 			 owner->testStatus( OBJECT_STATUS_IS_USING_ABILITY ) ||
 			 RA3WeaponStatuses::isOn( owner, "SPECIALABILITY_ACTIVE" ));
 		const Bool statusBarred = owner->testStatus( OBJECT_STATUS_NO_ATTACK ) ||
-			(!own && RA3WeaponStatuses::isOn( owner, "NO_AUTO_ACQUIRE" ));
+			(!own && RA3WeaponStatuses::isOn( owner, "NO_AUTO_ACQUIRE" )) || !RA3Visibility::looksForTargets( owner );
 		if (holdFireBarred || abilityBarred || statusBarred)
 		{
 			if (own)

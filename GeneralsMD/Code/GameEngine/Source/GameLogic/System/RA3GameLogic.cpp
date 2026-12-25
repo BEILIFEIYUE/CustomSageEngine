@@ -86,6 +86,7 @@
 #include "GameClient/CampaignManager.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
 #include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
@@ -744,6 +745,12 @@ void RA3GameLogic::revealWithoutGameInfo( const Player *observer )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3GameLogic::hasOneWaterLevel() const
+{
+	return RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_WATERLEVEL_ONE_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3GameLogic::onStartPlaced()
 {
 	RA3GlobalSettings1C::applyMatchSettings();
@@ -860,6 +867,7 @@ void RA3GameLogic::clearUpdates()
 	forgetUpdateOrder();
 	m_fireQueue.clear();	// (rules 4, E192 12-07, FIRE_ROUND)
 	RA3WeaponStatuses::clearActive();
+	RA3InvisibilityManager::reset();
 }
 
 void RA3GameLogic::runUpdates( UnsignedInt now, UpdateModulePtr &current )
@@ -997,6 +1005,40 @@ void RA3GameLogic::removeUpdatesOf( Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** the script engine's step of a frame, in the original's order (5AF510, E1): the named objects, the two timers of a game that ends (while the
+	* second one runs nothing else does), the countdowns and each side's scripts (RA3Scripts), the teams' states, the scripts in sequence.
+	* A map whose scripts are not Red Alert 3's (Generals' maps, the test maps) is still run by ScriptEngine itself */
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::runScriptFrame()
+{
+	ScriptEngine &engine = *TheScriptEngine;
+	if (!RA3Scripts::ownsTeamScripts() || engine.isTimeFrozenDebug())
+	{
+		engine.UPDATE();
+		return;
+	}
+	if (engine.m_firstUpdate)
+	{
+		engine.createNamedCache();
+		engine.m_firstUpdate = false;
+	}
+	engine.particleEditorUpdate();
+	if (engine.m_closeWindowTimer > 0 && --engine.m_closeWindowTimer < 1)
+		TheScriptActions->closeWindows( FALSE );
+	if (engine.m_endGameTimer > 0 && --engine.m_endGameTimer < 1)
+		TheGameLogic->exitGame();
+	if (engine.m_fade != ScriptEngine::FADE_NONE)
+		engine.updateFades();
+	if (engine.m_endGameTimer >= 0)
+		return;
+
+	runScripts();
+	ThePlayerList->updateTeamStates();
+	engine.m_uiInteractions.clear();
+	runSequentialScripts();
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3GameLogic::runFirstPaths()
 {
 	// OpenCNC (rules 4, the four-switch package A; r31 trace T6 E3, 6B4C00 static) the pathfinding queue's first batch: after
@@ -1020,6 +1062,7 @@ void RA3GameLogic::runDamageOverTime()
 	// before the commands: STAND-IN here with the suppression)
 	if (TheRA3DOTManager)
 		TheRA3DOTManager->update();
+	RA3InvisibilityManager::update();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1130,7 +1173,7 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 
 	{
 		PerfStats::Scope perf(PerfStats::SCRIPTS);
-		TheScriptEngine->UPDATE();
+		runScriptFrame();
 	}
 	TheFramePacer->setTimeFrozen(TheGameEngine->isTimeFrozen());	// (the scripts may have changed it)
 	if (TheFramePacer->isTimeFrozen())
@@ -1176,6 +1219,7 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 		runUpdates( now, logic.m_curUpdateModule );
 	else
 		runSleepyUpdates( logic, now );
+	RA3ObjectExtension::lookAtWeapons( logic.m_objList );
 	logic.validateSleepyUpdate();
 	if (perfObjectsStart != 0)
 		PerfStats::add(PerfStats::OBJECTS, PerfStats::now() - perfObjectsStart);

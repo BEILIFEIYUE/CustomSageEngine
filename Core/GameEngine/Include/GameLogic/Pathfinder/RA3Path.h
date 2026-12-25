@@ -64,6 +64,9 @@ public:
 	void ra3SetRing2Done() { m_ra3Ring2Done = TRUE; }
 	PathNode *ra3Ring2From() const { return m_ra3Ring2From; }
 	void ra3SetRing2From( PathNode *n ) { m_ra3Ring2From = n; }
+	/// (+0x1D) this walk over the path, in as many windows as it takes, has changed something
+	Bool ra3Ring2Changed() const { return m_ra3Ring2Changed; }
+	void ra3SetRing2Changed( Bool changed ) { m_ra3Ring2Changed = changed; }
 	/// OpenCNC (rules 4, P-D PF-04; RA3Pathfinder::ra3Ring2CurveOn, GGC_RA3_RING2_CURVE_OLD) 6AD3A0 (goal20.c) builds the curve in
 	/// the path itself: the nodes before it become the +0x40 / +0x44 copy (698B70 along +0; here the nodes themselves, their
 	/// links kept: the seed cursor's and the seeds' raw chain), the path's chain the curve's points (698A40 / 6967B0: +0 and
@@ -95,6 +98,7 @@ protected:
 	Real										m_ra3CursorT;					///< +0x28
 	Bool										m_ra3Ring2Done;				///< +0x1E
 	PathNode*								m_ra3Ring2From;
+	Bool										m_ra3Ring2Changed = FALSE;	///< not saved
 	PathNode*								m_ra3SeedCursor;			///< (B) the raw chain's cursor (nullptr: the head)
 	Real										m_ra3SeedT;
 	RA3Path*								m_ra3Raw;					///< (P-D PF-04) the +0x40 / +0x44 copy, owned (nullptr: none: the path is its own)

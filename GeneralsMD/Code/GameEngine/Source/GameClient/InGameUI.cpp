@@ -198,6 +198,7 @@ static Bool kindOfUnitSelection( Drawable *test, void *userData )
 struct MatchingUnitSelectionData
 {
 	const ThingTemplate *templateToSelect;
+	Int kindToSelect;	// OpenCNC (InGameUIExtension::matchingKind)
 	DrawableList newlySelectedDrawables;
 	Bool isCarBomb;
 };
@@ -223,6 +224,7 @@ static Bool similarUnitSelection( Drawable *test, void *userData )
 
 		// only select objects if not already selected
 		if( object && isEquivalent &&
+				InGameUIExtension::get().matchingKind( object ) == data->kindToSelect &&
 			  object->isLocallyControlled() &&
 				!object->isContained() &&
 				!( object->getDrawable()->isSelected() ) &&
@@ -5142,7 +5144,7 @@ Int InGameUI::selectMatchingAcrossRegion( IRegion2D *region )
 	const Drawable *draw;
 
 	//std::set<AsciiString> drawableList;
-	std::set<const ThingTemplate*> drawableList;
+	std::set< std::pair<const ThingTemplate*, Int> > drawableList;
 	Bool carBomb = FALSE;
 
 	for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
@@ -5152,7 +5154,7 @@ Int InGameUI::selectMatchingAcrossRegion( IRegion2D *region )
 		if( draw && draw->getObject() && draw->getObject()->isLocallyControlled() )
 		{
 			// Use the Object's thing template, doing so will prevent weirdness for disguised vehicles.
-			drawableList.insert( draw->getObject()->getTemplate() );
+			drawableList.insert( std::make_pair( draw->getObject()->getTemplate(), InGameUIExtension::get().matchingKind( draw->getObject() ) ) );
 			if( draw->getObject()->testStatus( OBJECT_STATUS_IS_CARBOMB ) )
 			{
 				carBomb = TRUE;
@@ -5163,7 +5165,7 @@ Int InGameUI::selectMatchingAcrossRegion( IRegion2D *region )
 	if (drawableList.empty())
 		return -1; // nothing useful selected to begin with - don't bother iterating
 
-	std::set<const ThingTemplate*>::iterator iter;
+	std::set< std::pair<const ThingTemplate*, Int> >::iterator iter;
 	const ThingTemplate *templateName;
 
 	// now use the list to select across screen
@@ -5173,9 +5175,10 @@ Int InGameUI::selectMatchingAcrossRegion( IRegion2D *region )
 	for( iter = drawableList.begin(); iter != drawableList.end(); ++iter )
 	{
 		// get this drawable
-		templateName = *iter;
+		templateName = iter->first;
 
 		data.templateToSelect = templateName;
+		data.kindToSelect = iter->second;
 		data.isCarBomb        = carBomb;
 		if (region)
 			newSelectionCount +=TheTacticalView->iterateDrawablesInRegion(region, similarUnitSelection, (void *)&data);

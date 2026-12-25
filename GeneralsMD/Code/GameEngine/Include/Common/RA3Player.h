@@ -69,6 +69,7 @@ public:
 	/// what he has selected and can be told: the ones an AIGroup would take (an AI, a structure, ALWAYS_SELECTABLE), each once
 	std::vector<ObjectID> getSelectedIDs() const;
 	void selectToo( const Object *obj );
+	AIPlayer *getEngineAI() const { return m_ai; }
 	void deselect( const Object *obj );
 	void selectOnly( const Object *obj );			///< nullptr: nothing is selected
 	/// FALSE: whoever places a building puts it in the pathfinder's map, and its completion leaves that alone (838AB0, 775270)

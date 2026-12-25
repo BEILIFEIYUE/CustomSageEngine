@@ -79,6 +79,7 @@ public:
 	virtual void removeUpdatesOf( Object *obj ) override;
 	virtual Bool runFrame( GameLogic &logic ) override;
 
+	virtual Bool updateTeam( Team *team ) override;
 	virtual Bool changeSelection( Player *player, const Object *obj, SelectionChange change ) override;
 	virtual Bool ownsSelection( GameMessage::Type type ) const override;
 	virtual Bool fillGroup( AIGroupPtr &group ) override;
@@ -132,6 +133,7 @@ public:
 	static Bool objectRollOn();						///< GGC_RA3_OBJ_ROLL_OLD=1: no draw for an object
 
 	virtual Bool keepsTreeDrawables() const override { return TRUE; }		///< (R10.3) its trees are drawn by its models
+	virtual Bool hasOneWaterLevel() const override;		///< (85A780, E1) GGC_RA3_WATERLEVEL_ONE_OLD=1: not
 	virtual Bool buildsOnWater() const override { return TRUE; }			///< (R7.8 (2))
 	virtual void revealWithoutGameInfo( const Player *observer ) override;
 
@@ -150,12 +152,18 @@ private:
 	// the frame's steps (runFrame)
 	void runUpdates( UnsignedInt now, UpdateModulePtr &current );
 	void runSleepyUpdates( GameLogic &logic, UnsignedInt now );		///< GGC_RA3_UPDATE_ORDER_OLD=1, the older rules: by their wake frames
+	void runScriptFrame();
 	void runFirstPaths();
 	void runDamageOverTime();
 	void runKeptCrushes();
 	void startObjectsFrame( UnsignedInt now );
 	void fireRound();						///< OpenCNC (rules 4, E192 12-07, FIRE_ROUND) the fire round, after phase 2
 	void reserveSpellBookIDs();
+
+	// the commands that are for no unit (executeMessage)
+	void select( GameMessage *msg, Player *player );
+	void removeFromSelection( GameMessage *msg, Player *player );
+	void surrender( Player *player, Bool toAnAlly );
 	void placeSpellBook( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos );
 	void settleStartYard( Int slotNum, Object *yard );		///< before its construction completes
 

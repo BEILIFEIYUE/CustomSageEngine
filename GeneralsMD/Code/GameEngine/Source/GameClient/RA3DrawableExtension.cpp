@@ -68,7 +68,7 @@
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
-#include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/CC3Stealth.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Object.h"
@@ -669,22 +669,15 @@ Real RA3DrawableExtension::getFlashRate() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3DrawableExtension::getFriendlyOpacity(Real &opacity) const
+void RA3DrawableExtension::getFriendlyOpacity(Real &opacity) const
 {
 	const Object *obj = m_drawable->getObject();
 	if( const RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of( obj ) )
-	{
-		const Real friendlyOpacity = disguise->getFriendlyOpacity();
-		if( friendlyOpacity != INVALID_OPACITY )
-			opacity = friendlyOpacity;
-		return TRUE;
-	}
-	if( RA3WeaponStatuses::hasFieldInvisibilityGrant( obj ) )
-	{
+		opacity = disguise->getFriendlyOpacity();
+	else if( RA3WeaponStatuses::hasFieldInvisibilityGrant( obj ) )
 		opacity = RA3WeaponStatuses::getFieldInvisibilityFriendlyOpacity( obj );
-		return TRUE;
-	}
-	return FALSE;
+	else
+		CC3Stealth::getFriendlyOpacity( obj, opacity );
 }
 
 //-------------------------------------------------------------------------------------------------

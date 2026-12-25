@@ -1333,6 +1333,28 @@ void reset()
 	TheRA3LargeGroupAudioUpdate = &onLargeGroupUnitUpdate;
 }
 
+static float g_voiceAttackSeconds = 3.0f;
+static float g_voiceEnemyRange = 500.0f;
+static float g_quietestSoundBegun = 0.0f;
+
+float voiceAttackSeconds()
+{
+	ensureLoaded();
+	return g_voiceAttackSeconds;
+}
+
+float voiceEnemyRange()
+{
+	ensureLoaded();
+	return g_voiceEnemyRange;
+}
+
+float quietestSoundBegun()
+{
+	ensureLoaded();
+	return g_quietestSoundBegun;
+}
+
 void ensureLoaded()
 {
 	TheRA3LargeGroupAudioUpdate = &onLargeGroupUnitUpdate;
@@ -1375,6 +1397,9 @@ void ensureLoaded()
 			{
 				g_cache.eva.playEnemySightedEventsOnlyFromNearbyUnits =
 					av.boolean("PlayEnemySightedEventsOnlyFromNearbyUnits", false);
+				g_voiceAttackSeconds = av.real("TimeSinceLastAttackForVoiceRetreatToCastle", 3.0f);
+				g_quietestSoundBegun = av.real("MinVolumeBeforeFade", 0.0f);
+				g_voiceEnemyRange = av.real("DistanceToLookForEnemiesForVoiceRetreatToCastle", 500.0f);
 			}
 		}
 

@@ -675,10 +675,12 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		const Int cellY = REAL_TO_INT(obj->getPosition()->y / PATHFIND_CELL_SIZE);
 		PathfindCell *cell = TheAI->pathfinder()->getCell(obj->getLayer(), cellX, cellY);
 		const PathfindCell::CellType cellType = cell ? cell->getType() : PathfindCell::CELL_IMPASSABLE;
-		if (obj->isOffMap() ||
-		    cellType == PathfindCell::CELL_CLIFF ||
+		const Bool cells20 = RA3Pathfinder::get() != nullptr && !RA3Pathfinder::get()->ra3Map10();
+		const Int type = cells20 ? RA3Pathfinder::get()->ra3TypeAt((Int)obj->getLayer(), *obj->getPosition()) : 0;
+		if (obj->isOffMap() || (cells20 ? type < 0 || type == 1 || type == 2 || type == 5 || type == 6 || type == 7
+		    : cellType == PathfindCell::CELL_CLIFF ||
 		    cellType == PathfindCell::CELL_WATER ||
-		    cellType == PathfindCell::CELL_IMPASSABLE)
+		    cellType == PathfindCell::CELL_IMPASSABLE))
 		{
 			obj->kill();
 		}

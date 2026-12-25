@@ -33,6 +33,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3Eva.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
@@ -1259,7 +1260,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		}
 		// OpenCNC (rules 4, SM-17; IDA R34-14, E2: the trigger 7BBFD0 tests Options bit 9, LOSE_STEALTH_ON_TRIGGER: the spy's
 		// bribe) its disguise off as it triggers (its SpecialDisguiseUpdate's module, 753BB0(module, 0): RA3DisguiseUpdate::
-		// ra3Undisguise). Not ported: the call after it, 4F9A00(GameLogic+396, it, 0, 0, 1), not known.
+		// ra3Undisguise), then 4F9A00(GameLogic+396, it, 0, 0, 1): its invisibility looked at anew.
 		// GGC_RA3_ABILITY_RANGEBITS_OLD=1: not
 		if (rangeBitsOn() && optBit(9))
 			if (RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of(obj))
@@ -1269,6 +1270,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 						obj->getTemplate()->getName().str());
 				disguise->ra3Undisguise();
 			}
+		if (rangeBitsOn() && optBit(9))
+			RA3InvisibilityManager::detect(obj, nullptr, 0);
 		for (const AsciiString &st : d->m_triggerStatus)
 			setStatus(obj, st, TRUE);
 		if (!d->m_triggerStatusR4.empty() && trigStatusOn())	// (the BUSY package, B3)
@@ -2001,7 +2004,7 @@ void RA3SpecialAbilityUpdate::teleportTo( const Coord3D &aim )
 	if (d->m_teleportHeight > 0.0f)
 		to.z += d->m_teleportHeight;
 	else if (ai != nullptr)
-		TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getPathfindLocoProps(), &to);
+		RA3Pathfinder::get()->adjustExitPoint(obj, ai->getPathfindLocoProps(), &to);
 	if (d->m_sourceWeapon)
 		TheWeaponStore->createAndFireTempWeapon(d->m_sourceWeapon, obj, &from);
 	obj->setPosition(&to);

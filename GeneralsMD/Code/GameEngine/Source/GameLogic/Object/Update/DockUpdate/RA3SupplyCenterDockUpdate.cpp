@@ -27,6 +27,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3SupplyCenterDockUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3SupplyCenterDockUpdateModuleData::buildFieldParse( MultiIniFieldParse &p )
@@ -65,7 +66,7 @@ void RA3SupplyCenterDockUpdate::onCapture( Player *oldOwner, Player *newOwner )
 	RA3DockUpdate::onCapture( oldOwner, newOwner );
 	Object *docker = TheGameLogic->findObjectByID( m_activeDocker );
 	if (docker != nullptr && newOwner != nullptr && docker->getControllingPlayer() != newOwner)
-		docker->defect( newOwner->getDefaultTeam(), 0 );
+		docker->defect( newOwner->getDefaultTeam(), RA3ObjectExtension::capturedTime() );
 }
 
 //-------------------------------------------------------------------------------------------------

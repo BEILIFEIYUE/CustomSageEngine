@@ -148,6 +148,8 @@ void notifyTeamDestroyed(const Team *team);
 Bool evaluateProductionCondition(const TeamPrototype *proto);
 Bool productionConditionHasActions(const TeamPrototype *proto);
 void runProductionActions(const TeamPrototype *proto, Team *team);
+/// the upgrades and the rank a map's team wants for the units of its entry (0 and up)
+void equipTeamUnit(Object *unit, const TeamPrototype *proto, Int entry);
 
 /// how much of an income a player may keep under his money cap (PLAYER_SET_MONEY_CAP, 0x8493A0)
 UnsignedInt incomeUnderCap(Int playerIndex, UnsignedInt money, UnsignedInt income);

@@ -101,6 +101,7 @@
 #include "GameLogic/Module/RA3ReplaceDrawModuleBehavior.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SquishCollide.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
@@ -372,9 +373,14 @@ static Bool ra3TimedHeldMoves( const Object *obj )
 
 //-------------------------------------------------------------------------------------------------
 /// (Command & Conquer 3 5DF0FE) TIBERIUM_VIBRATING (only CC3RadarScanMapSpecialAbilityUpdate sets it), to a player who has scanned
+/// (6FBA90, 83EED0, E1) the fog is for a playable side that a human or the skirmish AI plays; the others (civilians, onlookers, a
+/// mission's computer) see everything. GGC_RA3_ONLOOKER_SEES_OLD=1: the fog for all
 Bool RA3ObjectExtension::seenThroughFog(Int playerIndex) const
 {
-	const Player *p = ThePlayerList->getNthPlayer(playerIndex);
+	Player *p = ThePlayerList->getNthPlayer(playerIndex);
+	if (p != nullptr && isNew( GGC_LOGIC_ENV("GGC_RA3_ONLOOKER_SEES_OLD") ) &&
+			!(p->isPlayableSide() && (p->getPlayerType() == PLAYER_HUMAN || p->isSkirmishAIPlayer())))
+		return TRUE;
 	return p != nullptr && RA3Player::of(p)->getRA3ScanTime() != 0 && RA3WeaponStatuses::isOn(m_object, "TIBERIUM_VIBRATING");
 }
 
@@ -1053,6 +1059,17 @@ void RA3ObjectExtension::noteWeaponState(Int slot)
 			busy = 1;
 	}
 	return busy;
+}
+
+/*static*/ Int RA3ObjectExtension::weaponBusy(const Object *obj)
+{
+	const RA3ObjectExtension *x = get(obj);
+	if (x == nullptr || obj->getDrawable() == nullptr || !ra3WeaponStateMcOn())
+		return -1;
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+		if (x->m_weaponState[i] > RA3_WSTATE_BASE && x->m_weaponState[i] <= RA3_WSTATE_BASE + 5)
+			return 1;
+	return 0;
 }
 
 
@@ -1973,14 +1990,20 @@ void RA3ObjectExtension::getHealthBoxSize(Real size, Real &healthBoxHeight, Real
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ObjectExtension::getDisguise(Bool &disguised, const ThingTemplate *&as, Int &playerIndex) const
+Bool RA3ObjectExtension::getDisguise(const ThingTemplate *&as, Int &playerIndex) const
 {
 	const RA3SpecialDisguiseUpdate *d = RA3SpecialDisguiseUpdate::of( m_object );
-	if ( d == nullptr )
+	as = d != nullptr ? d->getDisguisedTemplate() : nullptr;
+	playerIndex = d != nullptr ? d->getDisguisedPlayerIndex() : -1;
+	return as != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ObjectExtension::getHidden(const Object *viewer, Bool &hidden) const
+{
+	if ( !TheGlobalData->m_ra3Only )
 		return FALSE;
-	disguised = d->isDisguised();
-	as = d->getDisguisedTemplate();
-	playerIndex = d->getDisguisedPlayerIndex();
+	hidden = RA3Visibility::hiddenInScan( m_object, viewer );
 	return TRUE;
 }
 
@@ -2032,7 +2055,7 @@ void RA3ObjectExtension::crc(Xfer *xfer)
 	* frame, the pose history and the view cells are not saved, as the original's */
 void RA3ObjectExtension::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 3;	// 2: its first owner; 3: how long it has NO_COLLISIONS
+	XferVersion currentVersion = 4;	// 2: its first owner; 3: how long it has NO_COLLISIONS; 4: its shots in a row, its loss counted
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2060,5 +2083,11 @@ void RA3ObjectExtension::xfer(Xfer *xfer)
 		xfer->xferInt(&m_firstOwner);
 	if (version >= 3)
 		xfer->xferUnsignedInt(&m_noCollisionsUntil);
+	if (version >= 4)
+	{
+		xfer->xferInt(&m_shotsInRow);
+		xfer->xferObjectID(&m_shotVictim);
+		xfer->xferBool(&m_scored);
+	}
 }
 

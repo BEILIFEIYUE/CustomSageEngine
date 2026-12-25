@@ -125,6 +125,7 @@
 { "RA3AirHoverOrientState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
 { "RA3ReturnToSourceState", 128, 32 },	// OpenCNC (rules 4, F10, round 24 B C): mode 14's 54 (RA3FsmTable.cpp)
 { "RA3EnterAndDieState", 128, 32 },	// OpenCNC (rules 4, F10, round 24 B C): 804220's 15 (RA3FsmTable.cpp)
+{ "RA3AirLandingState", 128, 32 },	// 1.12's 1019, 28 and 68 with their children (RA3FsmTable.cpp)
 { "RA3MoveToRallyPointState", 128, 32 },	// OpenCNC (rules 4, SM-14 1007): the aircraft roots' 1007 (RA3FsmTable.cpp)
 { "RA3GarrisonedIdleState", 256, 32 },
 { "RA3UnitHoldGroundState", 256, 32 },	// OpenCNC (rules 4, F8): root 94 (RA3FsmTable.cpp)

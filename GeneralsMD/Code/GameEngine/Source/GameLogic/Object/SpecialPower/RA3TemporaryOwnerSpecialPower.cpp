@@ -186,7 +186,10 @@ void RA3TemporaryOwnerSpecialPower::release()
 	Object *in = held->getContainedBy();
 	if (in != nullptr && in->isKindOf( KINDOF_STRUCTURE ))
 	{
-		held->setTeam( before->getDefaultTeam() );
+		if (RA3ObjectExtension::keepsItsOrders())		// (7B6410: it defects there too)
+			RA3ObjectExtension::defectWith( held, before->getDefaultTeam(), 0, TRUE, FALSE );
+		else
+			held->setTeam( before->getDefaultTeam() );
 		if (const CC3HordeContain *squad = CC3HordeContain::of( held ))
 			for (Int i = 0; i < squad->getMemberCount(); ++i)
 				if (Object *member = TheGameLogic->findObjectByID( squad->getMember( i ) ))

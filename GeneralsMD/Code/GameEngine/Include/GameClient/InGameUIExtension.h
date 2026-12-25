@@ -28,6 +28,7 @@
 #include "GameClient/Color.h"
 #include "GameClient/Mouse.h"
 
+class AudioEventRTS;
 class CommandButton;
 class DisplayString;
 class Drawable;
@@ -69,6 +70,11 @@ public:
 	virtual PickStep beforePicked( Drawable *&draw, const std::list<Drawable *> &picked ) const { return PICKSTEP_GO_ON; }
 	/// TRUE: an object in the fog for that player is drawn and picked as it is
 	virtual Bool showsInFog( const Object *obj, Int playerIndex ) const { return FALSE; }
+	/// selecting the ones like obj: only those of the same type and the same kind (a number of the game's own)
+	virtual Int matchingKind( const Object *obj ) const { return 0; }
+	// ---- sounds in the world
+	/// TRUE: it is not begun, too quiet so far from the listener
+	virtual Bool soundIsTooQuiet( const AudioEventRTS *event, Real distance ) const { return FALSE; }
 	/// how near a recent "under attack" radar event keeps a new one away (0: the engine's way)
 	virtual Real underAttackEventRange() const { return 0.0f; }
 

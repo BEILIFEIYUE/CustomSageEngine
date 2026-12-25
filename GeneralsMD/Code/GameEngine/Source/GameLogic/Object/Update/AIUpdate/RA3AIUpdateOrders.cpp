@@ -43,6 +43,7 @@
 #include "GameClient/InGameUI.h"  // useful for printing quick debug strings when we need to
 #include "GameLogic/AI.h"
 #include "GameLogic/Pathfinder/RA3Path.h"
+#include "GameLogic/RA3TargetScan.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Orders.h"
@@ -84,6 +85,7 @@
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
+#include "GameLogic/CC3Stealth.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -1014,7 +1016,7 @@ Object* RA3AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDur
 	// (OpenCNC, rules 4, r27 D D4-1 (b): the caller's radius for Red Alert 3's second scan, RA3FsmTable.cpp guardVictim)
 	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
 	const Bool rauChooserNew = RA3Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1');
-	const Real baseVision = TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
+	const Real baseVision = RA3TargetScan::vision(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
 	const Real tplMult = rauChooserNew ? RA3VisionInfo::of(obj->getTemplate()).getScanMultiplier() : 1.0f;
 	Real rangeToFindWithin = ra3ScanRadius > 0.0f ? ra3ScanRadius
 		: (baseVision * (tplMult > 1.0f ? tplMult : 1.0f));
@@ -1109,7 +1111,11 @@ Object* RA3AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDur
 	const Bool frontOnly = rauChooserNew && ra3Data != nullptr && (ra3 == nullptr || ra3->m_ra3ActiveScanTurret == nullptr) && ra3Data->m_ra3CanOnlyAttackTargetsInFront;
 	PartitionFilterRA3ChooserGate ra3ChooserGate(obj, baseVision, useVisionRules, frontOnly, ra3Filter);
 	PartitionFilter *finalFilter = (useVisionRules || frontOnly) ? &ra3ChooserGate : ra3Filter;
-	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), finalFilter);
+	const AttackPriorityInfo *priorities = getAttackInfo();
+	const Bool none = priorities == nullptr || priorities == TheScriptEngine->getDefaultAttackInfo() || RA3TargetScan::ignoresPriorities();
+	Object *newVictim = RA3TargetScan::on() && none
+		? RA3TargetScan::findByItself(obj, rangeToFindWithin, flags, finalFilter)
+		: TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, priorities, finalFilter);
 
 /*
 DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %s finds %s %08lx",
@@ -1521,8 +1527,7 @@ Bool RA3AIUpdateInterface::canAutoAcquireWhileStealthed() const
 {
 	if (RA3WeaponStatuses::hasFieldInvisibilityGrant( getObject() ))
 		return TRUE;
-	StealthUpdate *stealth = getObject()->getStealth();
-	return (stealth != nullptr && stealth->isGrantedBySpecialPower()) || (getRA3AIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed) != 0;
+	return CC3Stealth::isGranted( getObject() ) || (getRA3AIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed) != 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1564,6 +1569,7 @@ void RA3AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSourc
 		getStateMachine()->setGoalObject( obj );
 		setLastCommandSource( cmdSource );
 		startEntering();
+		RA3JetAIUpdate::ra3CallTransport( me, obj, cmdSource );
 		return;
 	}
 	if (!horde->mayEnter( obj ))

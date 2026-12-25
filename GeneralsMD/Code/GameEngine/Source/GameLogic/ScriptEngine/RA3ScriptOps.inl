@@ -404,6 +404,7 @@ Waypoint *pathStartOfTeam(Team *team, const AsciiString &path)
 /// 0x805640: every member's place in the team as it stands now (or none), for the orders "as a team"
 void setTeamPlaces(const std::vector<Object *> &members, Bool keep)
 {
+	RA3GroupOrders::noteTeam(members);
 	Coord3D middle = {0.0f, 0.0f, 0.0f};
 	for (const Object *m : members)
 	{
@@ -2001,6 +2002,18 @@ void opExitBuilding(const RA3ScriptAction *a)
 		contain->removeAllContained(FALSE);
 }
 
+/// 0x57A270, 0x82CFC0: those that carry somebody let them out. GGC_RA3_SCRIPT_EXITALL_OLD=1: nothing, as before
+void opTeamExitAll(const RA3ScriptAction *a)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_EXITALL_OLD");
+	if (!RA3GroupOrders::evacuatesOwn() || (old != nullptr && old[0] == '1'))
+		return;
+	std::vector<ObjectID> ids;
+	for (const Object *m : commandableMembers(resolveTeam(actStr(a, 0))))
+		ids.push_back(m->getID());
+	RA3GroupOrders::evacuate(ids);
+}
+
 /// 0x57B580: each gets out of what it is in; its own passengers stay
 void opTeamExitBuildings(const RA3ScriptAction *a)
 {
@@ -2994,6 +3007,7 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "NAMED_GARRISON_SPECIFIC_BUILDING", opNamedGarrison },
 		{ "TEAM_GARRISON_SPECIFIC_BUILDING", opTeamGarrison },
 		{ "EXIT_SPECIFIC_BUILDING", opExitBuilding },
+		{ "TEAM_EXIT_ALL", opTeamExitAll },
 		{ "TEAM_EXIT_ALL_BUILDINGS", opTeamExitBuildings },
 		{ "UNIT_SET_HEALTH", [](const RA3ScriptAction *a) { setHealthPart(resolveUnit(actStr(a, 0)), actReal(a, 1, 100.0f)); } },		// 0x585AE0
 		{ "TEAM_SET_HEALTH", opTeamSetHealth },

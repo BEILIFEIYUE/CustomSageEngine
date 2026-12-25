@@ -43,6 +43,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -1887,6 +1888,8 @@ static void runTeamScript(const AsciiString &scriptName, Team *team)
 /** Clears m_enteredExited, checks & clears m_created. */
 void Team::updateState()
 {
+	if (GameLogicExtension::current().updateTeam( this ))	// OpenCNC
+		return;
 	m_enteredOrExited = false;
 	if (!m_active) {
 		return;

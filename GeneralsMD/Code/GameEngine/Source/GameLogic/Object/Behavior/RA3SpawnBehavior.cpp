@@ -39,7 +39,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/RA3ExperienceTracker.h"
-#include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/CC3Stealth.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Scripts.h"
 
@@ -940,8 +940,7 @@ Bool RA3SpawnBehavior::areAllSlavesStealthed() const
 		Object *currentSpawn = TheGameLogic->findObjectByID( *iter );
 		if ( currentSpawn )
 		{
-			const StealthUpdate *stealthUpdate = currentSpawn->getStealth();
-			if ( !stealthUpdate || !stealthUpdate->allowedToStealth( currentSpawn ) )
+			if ( !CC3Stealth::isAllowed( currentSpawn ) )
 				return FALSE;
 		}
 	}
@@ -956,9 +955,7 @@ void RA3SpawnBehavior::revealSlaves()
 		Object *currentSpawn = TheGameLogic->findObjectByID( *iter );
 		if ( currentSpawn )
 		{
-			StealthUpdate *stealthUpdate = currentSpawn->getStealth();
-			if ( stealthUpdate )
-				stealthUpdate->markAsDetected();
+			CC3Stealth::markAsDetected( currentSpawn );
 		}
 	}
 }

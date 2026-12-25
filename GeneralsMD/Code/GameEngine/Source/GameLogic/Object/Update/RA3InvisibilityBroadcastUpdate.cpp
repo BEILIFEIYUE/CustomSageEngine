@@ -26,9 +26,9 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"	// (rules 4, E92 11-30, AM-11: BROADCAST_RANGE)
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/WeaponSetType.h"
-#include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Invisibility.h"
 
 //-------------------------------------------------------------------------------------------------
 static void parseFilter(INI *ini, void *, void *store, const void *)
@@ -47,6 +47,7 @@ void RA3InvisibilityBroadcastUpdateModuleData::buildFieldParse(MultiIniFieldPars
 		{ "AffectsSelf", INI::parseBool, nullptr, offsetof(RA3InvisibilityBroadcastUpdateModuleData, m_affectsSelf) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3InvisibilityBroadcastUpdateModuleData, m_filter) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3InvisibilityBroadcastUpdateModuleData, m_requiredStatus) },
+		{ "InvisibilityTemplate", INI::parseAsciiString, nullptr, offsetof(RA3InvisibilityBroadcastUpdateModuleData, m_invisibilityTemplate) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -89,6 +90,9 @@ UpdateSleepTime RA3InvisibilityBroadcastUpdate::update()
 			if (pool->fold(SageAttributeModifierPool::BROADCAST_RANGE, fold))
 				range = fold * d->m_range;
 		}
+	// (723290, E1) whatever its filter takes: a reason for the period, the same one from every such field
+	const Bool managed = RA3InvisibilityManager::on();
+	const RA3InvisibilityTemplate *why = managed ? RA3InvisibilityManager::find(d->m_invisibilityTemplate) : nullptr;
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, range, FROM_CENTER_2D, nullptr);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *o = iter->first(); o; o = iter->next())
@@ -97,9 +101,12 @@ UpdateSleepTime RA3InvisibilityBroadcastUpdate::update()
 			continue;
 		if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
 			continue;
-		RA3WeaponStatuses::grantFieldInvisibility(o, period + 2);
+		if (managed)
+			RA3InvisibilityManager::add(o, why, period);
+		else
+			RA3WeaponStatuses::grantFieldInvisibility(o, period + 2);
 	}
-	if (d->m_affectsSelf && d->m_range <= 0.0f)
+	if (!managed && d->m_affectsSelf && d->m_range <= 0.0f)
 		RA3WeaponStatuses::grantFieldInvisibility(obj, period + 2);
 	return UPDATE_SLEEP(period);
 }

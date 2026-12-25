@@ -58,8 +58,10 @@
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/WeaponSet.h"
 
@@ -70,16 +72,19 @@
 }
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3 and Uprising, the behaviour's switch not 1
-static Bool isNew(const char *old)
+/*static*/ Bool RA3ObjectExtension::isNew(const char *old)
 {
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
-static Bool countsPower() { return isNew( GGC_LOGIC_ENV("GGC_RA3_POWER_COUNTED_OLD") ); }
-static Bool learnsAnew() { return isNew( GGC_LOGIC_ENV("GGC_RA3_UNMANNED_XP_OLD") ); }
-static Bool asksLess() { return isNew( GGC_LOGIC_ENV("GGC_RA3_ABLE_ATTACK_OLD") ); }
-static Bool pastIsNothing() { return isNew( GGC_LOGIC_ENV("GGC_RA3_DISABLE_PAST_OLD") ); }
+static Bool countsPower() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_POWER_COUNTED_OLD") ); }
+static Bool learnsAnew() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_UNMANNED_XP_OLD") ); }
+static Bool asksLess() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ABLE_ATTACK_OLD") ); }
+static Bool pastIsNothing() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_DISABLE_PAST_OLD") ); }
+static Bool scoresOnce() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SCORE_ONCE_OLD") ); }
+static Bool insideGoesAlong() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_INSIDE_OLD") ); }
+/*static*/ Bool RA3ObjectExtension::keepsItsOrders() { return isNew( GGC_LOGIC_ENV("GGC_RA3_CAPTURE_ORDER_OLD") ); }
+/*static*/ UnsignedInt RA3ObjectExtension::capturedTime() { return isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_TIME_OLD") ) ? 1 : 0; }
 
 //-------------------------------------------------------------------------------------------------
 /** (7191D0, E1) counted once, and taken off once: while its player has it, it is not being built and not dead; what makes power also
@@ -264,13 +269,31 @@ Bool RA3ObjectExtension::die(DamageInfo *damageInfo)
 
 //-------------------------------------------------------------------------------------------------
 /** (75D230, E1) an enemy's loss counts for both players, and is experience for the killer. A squad (Command & Conquer 3): its members
-	* give the experience, itself the rest, once its last one is dead */
+	* give the experience, itself the rest, once its last one is dead.
+	* Each loss counts once, a clone's (CLONED) not at all; one with PASS_EXPERIENCE_TO_PRODUCER kills for the one that made it; it does not
+	* matter whether the loser's side is a playable one. GGC_RA3_SCORE_ONCE_OLD=1: none of this */
 Bool RA3ObjectExtension::scoreTheKill(const Object *victim)
 {
 	if (!ownRules())
 		return FALSE;
 	Player *loser = victim->getControllingPlayer();
-	if (!loser->isPlayableSide())
+	if (scoresOnce())
+	{
+		static const Int s_passes = RA3GameObjectTemplate::kindOfBit("PASS_EXPERIENCE_TO_PRODUCER");
+		if (RA3GameObjectTemplate::of(m_object->getTemplate()).hasKindOfBit(s_passes) && m_object->getProducerID() != m_object->getID())
+			if (Object *maker = TheGameLogic->findObjectByID( m_object->getProducerID() ))
+			{
+				maker->scoreTheKill( victim );
+				return TRUE;
+			}
+		RA3ObjectExtension &lost = make(const_cast<Object *>(victim));
+		if (lost.m_scored || loser == nullptr)
+			return TRUE;
+		lost.m_scored = TRUE;
+		if (RA3WeaponStatuses::isOn(victim, "CLONED"))
+			return TRUE;
+	}
+	else if (!loser->isPlayableSide())
 		return TRUE;
 	const RA3ObjectExtension *of = get(victim);
 	const Bool member = of && of->isSquadMember();
@@ -388,14 +411,16 @@ Bool RA3ObjectExtension::disabledEdge(Bool becomingDisabled)
 
 //-------------------------------------------------------------------------------------------------
 /** (779710, E1) its modules are told, its place looks again, UNSELLABLE of a script goes; the skirmish AI keeps the building (it notes it).
-	* OpenCNC: the order and the score of a capture are given here, not where it defects; none of a script's handing over (7AE280) */
+	* No order: that is the defection's (7AEDB0). GGC_RA3_CAPTURE_ORDER_OLD=1: it stops here, but for a script's handing over (7AE280).
+	* OpenCNC: a capture is counted for the statistics here, as before (the original's count of them was not found) */
 Bool RA3ObjectExtension::capture(Player *oldOwner, Player *newOwner)
 {
 	if (!ownRules())
 		return FALSE;
 	const Bool handedOver = RA3Scripts::handingOver();
 	AIUpdateInterface *ai = m_object->getAIUpdateInterface();
-	if (ai && oldOwner != newOwner && !handedOver)
+	const Bool quiet = handedOver || keepsItsOrders();
+	if (ai && oldOwner != newOwner && !quiet)
 		idleForNewOwner(ai);
 	if (!handedOver)
 		newOwner->getScoreKeeper()->addObjectCaptured(m_object);
@@ -424,13 +449,27 @@ Bool RA3ObjectExtension::defect(Team *newTeam, UnsignedInt detectionTime)
 {
 	if (!ownRules())
 		return FALSE;
+	defectTo( newTeam, detectionTime, FALSE, FALSE );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void RA3ObjectExtension::defectWith(Object *obj, Team *team, UnsignedInt detectionTime, Bool evenInside, Bool along)
+{
+	if (RA3ObjectExtension *x = ownRules() ? get(obj) : nullptr)
+		x->defectTo( team, detectionTime, evenInside, along );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool evenInside, Bool along)
+{
 	Object *obj = m_object;
 	Player *owner = obj->getControllingPlayer();
-	if (obj->isContained() || owner == nullptr)
-		return TRUE;
+	if ((obj->isContained() && !evenInside) || owner == nullptr)
+		return;
 	const Team *before = owner->getDefaultTeam();
 	if (before == newTeam || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
-		return TRUE;
+		return;
 
 	RA3TemporaryOwnerSpecialPower::onDefecting( obj );
 	if (RA3AIUpdateInterface *own = RA3AIUpdateInterface::of( obj ))
@@ -444,6 +483,8 @@ Bool RA3ObjectExtension::defect(Team *newTeam, UnsignedInt detectionTime)
 	obj->friend_setUndetectedDefector( detectionTime > 0 );
 	if (obj->m_defectionHelper)
 		obj->m_defectionHelper->startDefectionTimer(detectionTime);
+	else
+		startDefection( detectionTime, TRUE );
 	obj->setTeam( newTeam );
 	obj->handlePartitionCellMaintenance();
 	if (AIUpdateInterface *ai = obj->getAI())
@@ -461,8 +502,16 @@ Bool RA3ObjectExtension::defect(Team *newTeam, UnsignedInt detectionTime)
 	}
 
 	for (ContainModuleInterface *contain : obj->getContains())
-		if (contain && contain->isKickOutOnCapture())
+	{
+		if (contain && contain->isKickOutOnCapture() && !(along && insideGoesAlong()))
 			contain->removeAllContained( TRUE );
+		else if (contain && insideGoesAlong() && contain->getContainedItemsList())		// (7B53B0)
+		{
+			const std::vector<Object *> inside( contain->getContainedItemsList()->begin(), contain->getContainedItemsList()->end() );
+			for (Object *rider : inside)
+				defectWith( rider, newTeam, detectionTime, TRUE, along );
+		}
+	}
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 		if (ParkingPlaceBehaviorInterface *parking = (*m)->getParkingPlaceBehaviorInterface())
 		{
@@ -473,5 +522,4 @@ Bool RA3ObjectExtension::defect(Team *newTeam, UnsignedInt detectionTime)
 		for (Object *mine = TheGameLogic->getFirstObject(); mine; mine = mine->getNextObject())
 			if (mine->isKindOf(KINDOF_MINE) && mine->getProducerID() == obj->getID())
 				mine->setTeam( newTeam );
-	return TRUE;
 }

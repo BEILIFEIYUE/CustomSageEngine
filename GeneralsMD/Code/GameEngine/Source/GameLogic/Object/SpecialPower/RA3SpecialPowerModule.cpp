@@ -39,6 +39,7 @@
 
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3Eva.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 
@@ -218,6 +219,50 @@ RA3SpecialPowerModule::RA3SpecialPowerModule( Thing *thing, const ModuleData *mo
 const AudioEventRTS &RA3SpecialPowerModule::getInitiateSound() const
 {
 	return getRA3SpecialPowerModuleData()->m_initiateSound;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (87AFF0, E1: voice requests 31..34, a click, read the first four names; 35, the power starting, the last four) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialPowerModule::ra3ClickVoiceOn()
+{
+	return ra3VoiceSwitch( GGC_LOGIC_ENV("GGC_RA3_ABILITY_VOICE_CLICK_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialPowerModule::ra3VoiceSwitch( const char *old )
+{
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+const AudioEventRTS *RA3SpecialPowerModule::getNamedVoice( Int firstSlot ) const
+{
+	const RA3SpecialPowerTemplate *spt = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
+	const BodyModuleInterface *body = getObject()->getBodyModule();
+	const UnsignedInt *lastDmg = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
+	// (87AFF0, E1: 7188A0 and 877870) hurt within the data's time and an enemy within its range; GGC_RA3_VOICE_ATTACK_TIME_OLD=1:
+	// hurt within 5 seconds
+	const Bool byData = ra3VoiceSwitch( GGC_LOGIC_ENV("GGC_RA3_VOICE_ATTACK_TIME_OLD") );
+	const Real seconds = byData ? RA3AudioSettings4::voiceAttackSeconds() : 5.0f;
+	Bool underAttack = lastDmg != nullptr && *lastDmg != 0 && *lastDmg != 0xFFFFFFFFu &&
+		TheGameLogic->getFrame() <= *lastDmg + (UnsignedInt)(LOGICFRAMES_PER_SECOND * seconds);
+	if (underAttack && byData)
+	{
+		PartitionFilterRelationship enemies( getObject(), PartitionFilterRelationship::ALLOW_ENEMIES );
+		PartitionFilterAlive alive;
+		PartitionFilter *filters[] = { &enemies, &alive, nullptr };
+		underAttack = ThePartitionManager->getClosestObject( getObject(), RA3AudioSettings4::voiceEnemyRange(), FROM_BOUNDINGSPHERE_2D, filters ) != nullptr;
+	}
+	UnsignedInt vh = underAttack ? spt->getRA3VoiceHash(firstSlot + 2) : 0u;
+	if (!vh)
+		vh = spt->getRA3VoiceHash(firstSlot);
+	if (vh == 0u)
+		return nullptr;
+	char key[24];
+	snprintf(key, sizeof(key), "Named%08x", (unsigned)vh);
+	const AudioEventRTS *named = getObject()->getTemplate()->getPerUnitSound(AsciiString(key));
+	return named != nullptr && !named->getEventName().isEmpty() ? named : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -737,24 +782,8 @@ void RA3SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 
 	AudioEventRTS audioEvent = *modData->m_specialPowerTemplate->getInitiateSound();
 	if (TheGlobalData->m_ra3Only)
-	{
-		const RA3SpecialPowerTemplate *spt = modData->m_specialPowerTemplate;
-		const BodyModuleInterface *body = getObject()->getBodyModule();
-		const UnsignedInt *lastDmg = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
-		const Bool underAttack = lastDmg != nullptr && *lastDmg != 0 && *lastDmg != 0xFFFFFFFFu &&
-			TheGameLogic->getFrame() <= *lastDmg + (UnsignedInt)(LOGICFRAMES_PER_SECOND * 5);
-		UnsignedInt vh = underAttack ? spt->getRA3VoiceHash(2) : 0u;
-		if (!vh)
-			vh = spt->getRA3VoiceHash(0);
-		if (vh != 0u)
-		{
-			char key[24];
-			snprintf(key, sizeof(key), "Named%08x", (unsigned)vh);
-			const AudioEventRTS *named = getObject()->getTemplate()->getPerUnitSound(AsciiString(key));
-			if (named != nullptr && !named->getEventName().isEmpty())
-				audioEvent = *named;
-		}
-	}
+		if (const AudioEventRTS *named = getNamedVoice(ra3ClickVoiceOn() ? 4 : 0))
+			audioEvent = *named;
 	audioEvent.setObjectID(getObject()->getID());
 	TheAudio->addAudioEvent( &audioEvent );
 

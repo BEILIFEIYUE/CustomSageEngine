@@ -34,6 +34,8 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameLogic/CC3Stealth.h"
+#include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/RA3ExperienceTracker.h"
@@ -688,7 +690,7 @@ Bool RA3WeaponStatuses::setTimedStatus(Object *obj, Int index, UnsignedInt from,
 
 void RA3WeaponStatuses::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;	// 3: its InvisibilityManager's record
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	for (Int i = 0; i < STATUS_WORDS; ++i)
@@ -754,6 +756,8 @@ void RA3WeaponStatuses::xfer(Xfer *xfer)
 		xfer->xferUnsignedInt(&m_fieldInvisDetectionExpiresFrame);
 		xfer->xferReal(&m_fieldInvisPulsePhase);
 	}
+	if (version >= 3 && m_obj)
+		RA3InvisibilityManager::xfer(xfer, m_obj);
 	if (xfer->getXferMode() == XFER_LOAD && hasActiveTimers())
 		registerActive();
 }
@@ -842,10 +846,9 @@ void RA3WeaponStatuses::grantFieldInvisibility(Object *obj, UnsignedInt frames)
 		return;
 	if (RA3SpecialDisguiseUpdate::of(obj) != nullptr)
 		return;
-	if (StealthUpdate *stealth = obj->getStealth())
+	if (CC3Stealth::has(obj))
 	{
-		if (stealth->isGrantedBySpecialPower())
-			stealth->receiveGrant(TRUE, frames);
+		CC3Stealth::grant(obj, frames);
 		return;
 	}
 	RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj);
@@ -890,6 +893,11 @@ void RA3WeaponStatuses::revokeFieldInvisibility(Object *obj)
 
 void RA3WeaponStatuses::markFieldInvisibilityDetected(Object *obj, UnsignedInt numFrames)
 {
+	if (RA3InvisibilityManager::on())
+	{
+		RA3InvisibilityManager::detect(obj, nullptr, numFrames);
+		return;
+	}
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || !ws->m_fieldInvisEnabled || !TheGameLogic)
 		return;
@@ -900,6 +908,8 @@ void RA3WeaponStatuses::markFieldInvisibilityDetected(Object *obj, UnsignedInt n
 
 Bool RA3WeaponStatuses::hasFieldInvisibilityGrant(const Object *obj)
 {
+	if (RA3InvisibilityManager::on())
+		return RA3InvisibilityManager::isInvisible(obj) || RA3InvisibilityManager::isDetected(obj);
 	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	return ws != nullptr && ws->m_fieldInvisEnabled;
 }

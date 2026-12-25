@@ -51,7 +51,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/Module/ContainModule.h"
-#include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
@@ -1813,8 +1813,6 @@ CanAttackResult RA3WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType at
 			victim == source)
 		return ATTACKRESULT_NOT_POSSIBLE;
 
-	Bool sameOwnerForceAttack = ((source->getControllingPlayer() == victim->getControllingPlayer()) && isForcedAttack(attackType));
-
 // ----- examine VICTIM to determine legality of attack
 
 	//
@@ -1835,48 +1833,8 @@ CanAttackResult RA3WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType at
 	if (victim->testStatus(OBJECT_STATUS_NO_ATTACK_FROM_AI) && commandSource == CMD_FROM_AI)
 		return ATTACKRESULT_NOT_POSSIBLE;
 
-  Bool allowStealthToPreventAttacks = TRUE;
-	if (source->testStatus(OBJECT_STATUS_IGNORING_STEALTH) || sameOwnerForceAttack)
-		allowStealthToPreventAttacks = FALSE;
-  if( isForcedAttack( attackType ) && victim->isKindOf( KINDOF_DISGUISER ) )
-  {
-    // force-attack allows you to attack disguised things, which also happen to be stealthed.
-    // since we normally disallow attacking stealthed things (even via force-fire), we check
-    // for disguised and explicitly ignore stealth in that case
-		if( victim->testStatus( OBJECT_STATUS_DISGUISED ) )
-  	  allowStealthToPreventAttacks = FALSE;
-  }
-
-	// If an object is stealthed and hasn't been detected yet, then it is not a valid target to fire
-	// on.
-	if (allowStealthToPreventAttacks &&
-				victim->testStatus(OBJECT_STATUS_STEALTHED) &&
-				!victim->testStatus(OBJECT_STATUS_DETECTED))
-	{
-		if( !victim->isKindOf( KINDOF_DISGUISER ) )
-		{
-			const Player *viewer = source->getControllingPlayer();	// (7AC770: RA3Player::seesStealthed)
-			if( viewer == nullptr || !viewer->seesStealthed( victim ) )
-				return ATTACKRESULT_NOT_POSSIBLE;
-		}
-		else
-		{
-			//Exception case -- don't return false if we are a bomb truck disguised as an enemy vehicle.
-			if( victim->isDisguised() )
-			{
-				Player *ourPlayer = source->getControllingPlayer();
-				Player *otherPlayer = ThePlayerList->getNthPlayer( victim->getDisguisedPlayerIndex() );
-				if( ourPlayer && otherPlayer )
-				{
-					if( ourPlayer->getRelationship( otherPlayer->getDefaultTeam() ) != ENEMIES )
-					{
-						//Our stealthed & undetected object is disguised as a unit not perceived to be our enemy.
-						return ATTACKRESULT_NOT_POSSIBLE;
-					}
-				}
-			}
-		}
-	}
+	if (RA3Visibility::preventsAttack(source, victim, isForcedAttack(attackType)))
+		return ATTACKRESULT_NOT_POSSIBLE;
 
 	// If the victim is fully fogged or fully shrouded, then we cannot attack them
 	// GS -- Shroud only applies in decision making to Player owned objects and when the source is not from script

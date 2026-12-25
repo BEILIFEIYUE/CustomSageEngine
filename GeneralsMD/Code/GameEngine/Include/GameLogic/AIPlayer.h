@@ -186,6 +186,11 @@ public: // AIPlayer interface, may be overridden by AISkirmishPlayer.  jba.
 
 	virtual void selectSkillset(Int skillset);
 
+	// OpenCNC: a game whose teams are begun when they are complete, their units equipped then
+	virtual Bool isMakingTeam( const Team *team ) const {return false;}
+	virtual void giveOrdered( Object *unit ) {}
+	virtual void xferOrdered( Xfer *xfer ) {}
+
 public:
 	Bool getBaseCenter(Coord3D *pos) const {*pos = m_baseCenter; return m_baseCenterSet;}
 	/// Difficulty level for this player.

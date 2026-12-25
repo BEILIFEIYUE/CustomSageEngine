@@ -52,6 +52,7 @@
 #include "GameLogic/SageAITNGuard.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/RA3GroupOrders.h"
+#include "GameLogic/RA3TargetScan.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Locomotor.h"
@@ -2078,12 +2079,62 @@ StateReturnType SageAIIdleState::update()
  * We are initiating a moveTo action.
  * Pathfind from m_goalPosition to goal.
  */
+/// GGC_RA3_MOVE_CONDITIONS_OLD=1 (and Command & Conquer 3): Zero Hour's MOVING, CLIMBING and RAPPELLING, by its cells of 10
+static Bool ra3MoveConditions( const Object *obj )
+{
+	return RA3AIUpdateInterface::of( obj ) != nullptr && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_MOVE_CONDITIONS_OLD") )
+		&& RA3Pathfinder::get()->ra3Spot20Cells();
+}
+
+/// (817C90, its goal picked) more than 5 to go: at more than a quarter of its top speed (78D170), and with a path asked for or not there yet
+/// when it came in, CLIMBING on a cliff's cell, else MOVING; else MOVING for a DOZER that is a HARVESTER
+static void ra3MoveBegins( Object *obj, const Coord3D &goal, Bool waited, Real toGo )
+{
+	const Coord3D *p = obj->getPosition();
+	const Real dx = p->x - goal.x, dy = p->y - goal.y, dz = p->z - goal.z;
+	if (dz * dz + dy * dy + dx * dx <= 25.0f)
+		return;
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	const RA3Mover *mover = ai->getRA3Mover();
+	if (ai->hasCurLocomotor() && mover != nullptr && mover->getLoco().speed > RA3Push::arrivalSpeed( obj ) * 0.25f
+		&& (waited || toGo > ai->getCurLocomotorCloseEnoughDist()))
+		obj->setModelConditionState( RA3Pathfinder::get()->ra3OnCliff( obj ) ? MODELCONDITION_CLIMBING : MODELCONDITION_MOVING );
+	else if (obj->isKindOf( KINDOF_DOZER ) && obj->isKindOf( KINDOF_HARVESTER ))
+		obj->setModelConditionState( MODELCONDITION_MOVING );
+}
+
+/// (8084B0, each update) there: not MOVING; blocked: as it is; else neither CLIMBING nor RAPPELLING (but for a locomotor with ScalesWalls),
+/// and MOVING unless it has no top speed (777A40)
+static void ra3MoveGoesOn( Object *obj )
+{
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	const RA3Locomotor *loco = ai->getRA3CurLocomotor();
+	if (loco != nullptr && ai->getLocomotorDistanceToGoal() < ai->getCurLocomotorCloseEnoughDist())
+	{
+		obj->clearModelConditionState( MODELCONDITION_MOVING );
+		return;
+	}
+	if (ai->getNumFramesBlocked() > 0)
+		return;
+	if (loco != nullptr && !loco->getLocomotorTemplate()->getRA3ScalesWalls())
+	{
+		obj->clearModelConditionState( MODELCONDITION_CLIMBING );
+		obj->clearModelConditionState( MODELCONDITION_RAPPELLING );
+	}
+	if (loco != nullptr && RA3Push::arrivalSpeed( obj ) == 0.0f)
+		obj->clearModelConditionState( MODELCONDITION_MOVING );
+	else
+		obj->setModelConditionState( MODELCONDITION_MOVING );
+}
+
 StateReturnType SageAIInternalMoveToState::onEnter()
 {
 	m_ambientPlayingHandle = AHSV_Error;
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
 	m_waitingForPath = ai->isWaitingForPath();
+	const Bool ra3Conditions = ra3MoveConditions( obj ), ra3Waited = m_waitingForPath;
+	const Real ra3ToGo = ra3Conditions ? ai->getLocomotorDistanceToGoal() : 0.0f;	// (70D500, before the move starts)
 
 	if( obj->testStatus( OBJECT_STATUS_IMMOBILE ) || ra3MoveBlocked( obj ) )
 	{
@@ -2103,7 +2154,9 @@ StateReturnType SageAIInternalMoveToState::onEnter()
 
 	// get object physics state
 	PhysicsBehavior *physics = obj->getPhysics();
-	if (physics && physics->isMotive()) {
+	if (ra3Conditions) {
+		// (below, once the goal is picked)
+	} else if (physics && physics->isMotive()) {
 		// If we were already moving, go immediately to the animation.
 		// This is so if you redirect a moving infantry or other animated model, he doesn't
 		// pop into idle for 1 frame.  jba.
@@ -2141,6 +2194,8 @@ StateReturnType SageAIInternalMoveToState::onEnter()
 		}
 		TheAI->pathfinder()->updateGoal(obj, &m_goalPosition, TheTerrainLogic->getLayerForDestination(&m_goalPosition));
 	}
+	if (ra3Conditions)
+		ra3MoveBegins( obj, m_goalPosition, ra3Waited, ra3ToGo );
 
 	// request a path to the destination
 	if (!computePath())
@@ -2351,10 +2406,11 @@ StateReturnType SageAIInternalMoveToState::update()
 
 	//Determine if we are on a cliff cell... if so, use the climbing model condition
 	//instead of moving.
+	const Bool ra3Conditions = ra3MoveConditions( obj );
 	Int cellX = REAL_TO_INT( obj->getPosition()->x / PATHFIND_CELL_SIZE );
 	Int cellY = REAL_TO_INT( obj->getPosition()->y / PATHFIND_CELL_SIZE );
 
-	PathfindCell* cell = TheAI->pathfinder()->getCell( obj->getLayer(), cellX, cellY );
+	PathfindCell* cell = ra3Conditions ? nullptr : TheAI->pathfinder()->getCell( obj->getLayer(), cellX, cellY );
 	ModelConditionFlagType setConditionFlag = MODELCONDITION_MOVING;
 	// Totally hacky set of conditions to make col. burton's monkey ass not slide down
 	// the cliffs backwards.  This could use some improvement at some point.  jba. 31DEC2002
@@ -2368,7 +2424,11 @@ StateReturnType SageAIInternalMoveToState::update()
 			obj->clearModelConditionState( MODELCONDITION_RAPPELLING );
 		}
 	}
-	if (ai->getNumFramesBlocked()>LOGICFRAMES_PER_SECOND/4)
+	if (ra3Conditions)
+	{
+		// (below, its goal set on the path)
+	}
+	else if (ai->getNumFramesBlocked()>LOGICFRAMES_PER_SECOND/4)
 	{
 		obj->clearModelConditionState( MODELCONDITION_MOVING );
 	}
@@ -2418,6 +2478,8 @@ StateReturnType SageAIInternalMoveToState::update()
 
 	if (thePath != nullptr)
 		ai->setLocomotorGoalPositionOnPath();
+	if (ra3Conditions)
+		ra3MoveGoesOn( obj );
 
 	// OpenCNC (rules 4, e14_s56: S6; 8084B0 ar28.c 306-321, E1) Red Alert 3's wait before the goal's move is looked at: 15
 	// frames x the time scale (CDBC58 15.0 x GameLogic+0x1BC; ours has no time scale: LOGICFRAMES_PER_SECOND), not Generals'
@@ -2809,6 +2871,14 @@ void SageAIAttackFireWeaponState::onExit( StateExitType status )
 // the other states (each function: its address in Red Alert 3 1.12, and what is not the same there)
 //----------------------------------------------------------------------------------------------------------
 #define ALLOW_BACKTRACK
+
+/// a hunter's look; with a map script's priorities as Generals'
+static Object *huntLook( Object *owner, const AttackPriorityInfo *info, PartitionFilter *extra )
+{
+	if (RA3TargetScan::on() && (info == nullptr || info == TheScriptEngine->getDefaultAttackInfo()))
+		return RA3TargetScan::find( owner, 9999.9f, AI::CAN_ATTACK, extra );
+	return TheAI->findClosestEnemy( owner, 9999.9f, AI::CAN_ATTACK, info, extra );
+}
 
 /// where a team's units are, without those held in something, and how many it has. FALSE: none to go by
 static Bool teamCenter( const Team *team, Coord3D &center, Int &count )
@@ -5299,7 +5369,7 @@ StateReturnType SageAIEnterState::update()
 				Bool closeEnough = dx*dx+dy*dy < sqr(radius);
 				if (closeEnough) {
 					static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
-					const Bool goalAirborne = ra3Enter && goal->isKindOf( KINDOF_AIRCRAFT ) &&
+					const Bool goalAirborne = ra3Enter && goal->isKindOf( KINDOF_AIRCRAFT ) && !RA3JetAIUpdate::ra3TakesBoarders( goal ) &&
 						!(parked >= 0 && RA3WeaponStatuses::isOn( goal, parked )) &&
 						(goal->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || goal->isSignificantlyAboveTerrain());
 					if (!goalAirborne)
@@ -7403,10 +7473,10 @@ StateReturnType SageAIHuntState::update()
 		else
 		{
 			// do NOT do line of sight check - we want to find everything
-			victim = TheAI->findClosestEnemy( owner, 9999.9f, AI::CAN_ATTACK, info );
+			victim = huntLook( owner, info, nullptr );
 			if (victim==nullptr && owner->getControllingPlayer() && owner->getControllingPlayer()->getUnitsShouldHunt()) {
 				// If we are doing an all hunt, try hunting without the attack priority info. jba.
-				victim = TheAI->findClosestEnemy(owner, 9999.9f, AI::CAN_ATTACK, nullptr);
+				victim = huntLook( owner, nullptr, nullptr );
 			}
 			if (owner->getTeam()->getPrototype()->getTemplateInfo()->m_attackCommonTarget)
 			{
@@ -7564,7 +7634,8 @@ StateReturnType SageAIAttackAreaState::update()
 		PartitionFilterPolygonTrigger polyFilter(ai->getAreaToGuard());
 
 		// do NOT do line of sight check - we want to find everything
-		Object *victim = TheAI->findClosestEnemy( owner, 9999.9f, AI::CAN_ATTACK, info, &polyFilter );
+		const Bool ranked = RA3TargetScan::on() && info != nullptr && info != TheScriptEngine->getDefaultAttackInfo();
+		Object *victim = ranked ? RA3TargetScan::findByPriority( owner, 9999.9f, *info, &polyFilter ) : huntLook( owner, info, &polyFilter );
 		m_attackMachine->setGoalObject( victim );
 
 		if (m_attackMachine->getCurrentStateID() == AI_IDLE && victim)

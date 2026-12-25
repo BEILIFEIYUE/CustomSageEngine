@@ -207,7 +207,7 @@ public:
 
 	virtual Path *getMoveAwayFromPath(Object *obj, Object *otherObj, Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2) = 0;
 
-	void changeBridgeState( PathfindLayerEnum layer, Bool repaired );
+	virtual void changeBridgeState( PathfindLayerEnum layer, Bool repaired );
 
 	Bool findBrokenBridge(const PathfindLocoProps &locomotorSet, const Coord3D *from, const Coord3D *to, ObjectID *bridgeID);
 

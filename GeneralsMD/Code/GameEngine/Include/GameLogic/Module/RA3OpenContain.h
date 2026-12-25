@@ -229,6 +229,15 @@ public:
 				return TRUE;
 		return FALSE;
 	}
+	/// (7689E0 with 0, E1) who wants to get in, by their numbers
+	void getObjectsWantingToEnter( std::vector<ObjectID> &ids ) const
+	{
+		for (const auto &one : m_objectEnterExitInfo)
+			if (one.second == WANTS_TO_ENTER)
+				ids.push_back(one.first);
+	}
+	/// (734600, E1) nobody is expected any more
+	void forgetObjectsWanting() { m_objectEnterExitInfo.clear(); }
 
 	virtual void processDamageToContained( Real percentDamage ) override;
 #if RETAIL_COMPATIBLE_CRC

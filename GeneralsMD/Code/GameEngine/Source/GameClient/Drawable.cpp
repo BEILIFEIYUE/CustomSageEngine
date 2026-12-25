@@ -2595,8 +2595,9 @@ void Drawable::setStealthLook(StealthLookType look)
 						m_hiddenByStealth = false;
 						break;
 					}
-					if( m_extension && m_extension->getFriendlyOpacity( opacity ) )
+					if( m_extension )
 					{
+						m_extension->getFriendlyOpacity( opacity );
 					}
 					else if( StealthUpdate *stealth = obj->getStealth() )
 					{

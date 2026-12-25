@@ -555,6 +555,7 @@ struct BinaryWeaponItem
 	std::vector<ProjectileEntry> ra3Projectiles;
 	std::vector<VetProjectileEntry> ra3VetProjectiles;
 	bool projectilesCollideNone = false;
+	int32_t ra3CollidesWith = -1;		///< ProjectileCollidesWith, the bits as in the data (WeaponCollideType); -1: another game's
 	uint32_t radiusDamageAffectsMask = 0x04u;
 	bool hasAntiMask = false;
 	uint32_t antiMask = 0;
@@ -973,7 +974,6 @@ struct BinaryInvisibilityStealthSpec
 {
 	float ra3ReinvisibilityDelay = 0.5f;
 	bool friendlyOpacityFull = false;
-	bool ra3FieldFireStatus = false;
 	bool ra3Camouflage = false;
 };
 
@@ -2142,7 +2142,6 @@ struct BinarySlowDeathAndStructSpec
 	bool hasRA3ReinvisibilityDelay = false;
 	float ra3ReinvisibilityDelay = -1.0f;
 	bool ra3DisguiseInstant = false;
-	bool ra3FieldFireStatus = false;
 	bool ra3Camouflage = false;
 
 	bool hasDetectionRate = false;
@@ -2657,6 +2656,7 @@ struct BinaryRA3CombatAbilitySpec
 	uint32_t ra3BounceFrames = 0;
 	float ra3BounceAmount = 0.0f;
 	std::string ra3SourceId;
+	std::string invisibilityTemplate;	// (InvisibilityBroadcastUpdate)
 	std::string ra3ParentOwnerAttachEva;
 	std::string ra3ParentAllyAttachEva;
 	std::string ra3ParentEnemyAttachEva;

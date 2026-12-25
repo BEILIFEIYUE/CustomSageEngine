@@ -324,11 +324,15 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 
 	// the helpers are done first -- even before Behaviors! -- in case a module needs
 	// to call something that uses them.
-	static const NameKeyType smcHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_SMCHelper" );
-	static ObjectSMCHelperModuleData smcModuleData;
-	smcModuleData.setModuleTagNameKey( smcHelperModuleDataTagNameKey );
-	m_smcHelper = newInstance(ObjectSMCHelper)(this, &smcModuleData);
-	*curB++ = m_smcHelper;
+	const Bool ownHelpers = m_extension && m_extension->hasOwnHelpers();
+	if (!ownHelpers)
+	{
+		static const NameKeyType smcHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_SMCHelper" );
+		static ObjectSMCHelperModuleData smcModuleData;
+		smcModuleData.setModuleTagNameKey( smcHelperModuleDataTagNameKey );
+		m_smcHelper = newInstance(ObjectSMCHelper)(this, &smcModuleData);
+		*curB++ = m_smcHelper;
+	}
 
 	//Inactive bodies can't take special damage since they can't take damage
 	Bool isInactiveBody = FALSE;
@@ -345,7 +349,7 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		}
 	}
 
-	if( !isInactiveBody )
+	if( !isInactiveBody && !ownHelpers )
 	{
 		static const NameKeyType statusHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_StatusDamageHelper" );
 		static StatusDamageHelperModuleData statusModuleData;
@@ -360,7 +364,7 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		*curB++ = m_subdualDamageHelper;
 	}
 
-	if (TheAI != nullptr &&
+	if (!ownHelpers && TheAI != nullptr &&
 			TheAI->getAiData()->m_enableRepulsors &&
 			isKindOf(KINDOF_CAN_BE_REPULSED))
 	{
@@ -378,7 +382,7 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		if it is impossible for this object to ever defect... */
 
 	// shrubbery cannot defect. no, really.
-	if (!tt->isKindOf(KINDOF_SHRUBBERY))
+	if (!tt->isKindOf(KINDOF_SHRUBBERY) && !ownHelpers)
 	{
 		static const NameKeyType defectionModuleDataTagNameKey = NAMEKEY( "ModuleTag_DefectionHelper" );
 		static ObjectDefectionHelperModuleData defectionModuleData;
@@ -390,23 +394,29 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	if (tt->canPossiblyHaveAnyWeapon())
 	{
 		// we only need a firingtracker and wshelper if we can possibly have a weapon.
-		static const NameKeyType weaponStatusModuleDataTagNameKey = NAMEKEY( "ModuleTag_WeaponStatusHelper" );
-		static ObjectWeaponStatusHelperModuleData weaponStatusModuleData;
-		weaponStatusModuleData.setModuleTagNameKey( weaponStatusModuleDataTagNameKey );
-		m_wsHelper = newInstance(ObjectWeaponStatusHelper)(this, &weaponStatusModuleData);
-		*curB++ = m_wsHelper;
+		if (!(m_extension && m_extension->hasOwnWeaponHelpers()))
+		{
+			static const NameKeyType weaponStatusModuleDataTagNameKey = NAMEKEY( "ModuleTag_WeaponStatusHelper" );
+			static ObjectWeaponStatusHelperModuleData weaponStatusModuleData;
+			weaponStatusModuleData.setModuleTagNameKey( weaponStatusModuleDataTagNameKey );
+			m_wsHelper = newInstance(ObjectWeaponStatusHelper)(this, &weaponStatusModuleData);
+			*curB++ = m_wsHelper;
 
-		static const NameKeyType firingTrackerModuleDataTagNameKey = NAMEKEY( "ModuleTag_FiringTrackerHelper" );
-		static FiringTrackerModuleData firingTrackerModuleData;
-		firingTrackerModuleData.setModuleTagNameKey( firingTrackerModuleDataTagNameKey );
-		m_firingTracker = newInstance(FiringTracker)(this, &firingTrackerModuleData);
-		*curB++ = m_firingTracker;
+			static const NameKeyType firingTrackerModuleDataTagNameKey = NAMEKEY( "ModuleTag_FiringTrackerHelper" );
+			static FiringTrackerModuleData firingTrackerModuleData;
+			firingTrackerModuleData.setModuleTagNameKey( firingTrackerModuleDataTagNameKey );
+			m_firingTracker = newInstance(FiringTracker)(this, &firingTrackerModuleData);
+			*curB++ = m_firingTracker;
+		}
 
-		static const NameKeyType tempWeaponBonusHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_TempWeaponBonusHelper" );
-		static TempWeaponBonusHelperModuleData tempWeaponBonusModuleData;
-		tempWeaponBonusModuleData.setModuleTagNameKey( tempWeaponBonusHelperModuleDataTagNameKey );
-		m_tempWeaponBonusHelper = newInstance(TempWeaponBonusHelper)(this, &tempWeaponBonusModuleData);
-		*curB++ = m_tempWeaponBonusHelper;
+		if (!ownHelpers)
+		{
+			static const NameKeyType tempWeaponBonusHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_TempWeaponBonusHelper" );
+			static TempWeaponBonusHelperModuleData tempWeaponBonusModuleData;
+			tempWeaponBonusModuleData.setModuleTagNameKey( tempWeaponBonusHelperModuleDataTagNameKey );
+			m_tempWeaponBonusHelper = newInstance(TempWeaponBonusHelper)(this, &tempWeaponBonusModuleData);
+			*curB++ = m_tempWeaponBonusHelper;
+		}
 	}
 
 	// behaviors are always done first, so they get into the publicModule arrays
@@ -974,6 +984,9 @@ void Object::setOrRestoreTeam( Team* team, Bool restoring )
 	if( m_team == team )
 		return;
 
+	if (m_extension && m_extension->changeTeam(team, restoring))
+		return;
+
 	Team* oldTeam = m_team;
 
 	// Before Switch //////////////////////////
@@ -1101,6 +1114,9 @@ Bool Object::checkAndDetonateBoobyTrap(const Object *victim)
 //=============================================================================
 void Object::setStatus( ObjectStatusMaskType objectStatus, Bool set )
 {
+	if (m_extension && m_extension->changeStatus( objectStatus, set ))
+		return;
+
 	ObjectStatusMaskType oldStatus = m_status;
 
 	if (set)
@@ -1510,7 +1526,10 @@ void Object::setSpecialModelConditionState( ModelConditionFlagType set, Unsigned
 	}
 
 	m_smcUntil = TheGameLogic->getFrame() + frames;
-	m_smcHelper->sleepUntil(m_smcUntil);
+	if (m_smcHelper)
+		m_smcHelper->sleepUntil(m_smcUntil);
+	else if (m_extension)
+		m_extension->endSpecialConditionAt(m_smcUntil);
 }
 
 //=============================================================================
@@ -1635,9 +1654,11 @@ void Object::fireCurrentWeapon(Object *target, Bool noRange)
 	if (weapon && (weapon->getStatus() == READY_TO_FIRE))
 	{
 		Bool reloaded = m_extension ? m_extension->fireWeapon(weapon, target, redirected != nullptr, noRange) : weapon->fireWeapon(this, target);
-		DEBUG_ASSERTCRASH(m_firingTracker, ("hey, we are firing but have no firing tracker. this is wrong."));
+		DEBUG_ASSERTCRASH(m_firingTracker || m_extension, ("hey, we are firing but have no firing tracker. this is wrong."));
 		if (m_firingTracker)
 			m_firingTracker->shotFired(weapon, target->getID());
+		else if (m_extension)
+			m_extension->shotFired(weapon, target->getID());
 		if (reloaded)
 			releaseWeaponLock(LOCKED_TEMPORARILY);	// release any temporary locks.
 
@@ -1657,9 +1678,11 @@ void Object::fireCurrentWeapon(const Coord3D* pos, Bool noRange)
 	if (weapon && (weapon->getStatus() == READY_TO_FIRE))
 	{
 		Bool reloaded = m_extension ? m_extension->fireWeapon(weapon, pos, noRange) : weapon->fireWeapon(this, pos);
-		DEBUG_ASSERTCRASH(m_firingTracker, ("hey, we are firing but have no firing tracker. this is wrong."));
+		DEBUG_ASSERTCRASH(m_firingTracker || m_extension, ("hey, we are firing but have no firing tracker. this is wrong."));
 		if (m_firingTracker)
 			m_firingTracker->shotFired(weapon, INVALID_ID);
+		else if (m_extension)
+			m_extension->shotFired(weapon, INVALID_ID);
 		if (reloaded)
 			releaseWeaponLock(LOCKED_TEMPORARILY);	// release any temporary locks.
 
@@ -1672,6 +1695,8 @@ void Object::notifyFiringTrackerShotFired( const Weapon* weaponFired, ObjectID v
 {
   if ( m_firingTracker )
     m_firingTracker->shotFired( weaponFired, victimID );
+  else if ( m_extension )
+    m_extension->shotFired( weaponFired, victimID );
 }
 
 
@@ -1714,7 +1739,7 @@ UnsignedInt Object::getLastShotFiredFrame() const
 // ============================================================================
 ObjectID Object::getLastVictimID() const
 {
-	return m_firingTracker ? m_firingTracker->getLastShotVictim() : INVALID_ID;
+	return m_firingTracker ? m_firingTracker->getLastShotVictim() : m_extension ? m_extension->getLastShotVictim() : INVALID_ID;
 }
 
 //=============================================================================
@@ -2292,6 +2317,8 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		DEBUG_CRASH( ("Invalid disabled type value %d specified -- doesn't not exist!", type ) );
 		return;
 	}
+	if (m_extension && m_extension->disable( type, frame ))
+		return;
 
 	if (m_extension && m_extension->ignoresDisable( frame ))
 		return;
@@ -2489,6 +2516,8 @@ Bool Object::clearDisabled( DisabledType type )
 	if (!isDisabledByType(type)) {
 		return FALSE;
 	}
+	if (m_extension && m_extension->enable( type ))
+		return TRUE;
 
 	if (m_extension)
 		m_extension->enabling( type );
@@ -3376,6 +3405,9 @@ Bool Object::hasAnySpecialPower() const
 //-------------------------------------------------------------------------------------------------
 void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback )
 {
+	if (m_extension && m_extension->levelChanged(oldLevel, newLevel, provideFeedback))
+		return;
+
 #if !RETAIL_COMPATIBLE_CRC
 	// TheSuperHackers @bugfix Stubbjax 10/12/2025 Do not apply veterancy bonuses and animations for dead units.
 	if (isEffectivelyDead())
@@ -5419,6 +5451,8 @@ void Object::look()
 		DEBUG_CRASH( ("An Object is looking, but hasn't unlooked the last one.") );
 		return;
 	}
+	if (m_extension && m_extension->lookAround())
+		return;
 
 	Player* controller = getControllingPlayer();
 	if ( controller )
@@ -5640,7 +5674,8 @@ Real Object::getShroudClearingRange() const
 {
 	Real shroudClearingRange=m_shroudClearingRange;
 
-	if( getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+	if( getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) &&
+			!(m_extension && m_extension->seesWhileBuilt( shroudClearingRange )) )
 	{
 		//structures under construction have limited vision range.  For now, base it
 		//on the geometry extents so the structure can only see itself.
@@ -6511,7 +6546,8 @@ SpecialPowerCompletionDie* Object::findSpecialPowerCompletionDie() const
 // ------------------------------------------------------------------------------------------------
 Int Object::getNumConsecutiveShotsFiredAtTarget( const Object *victim ) const
 {
-	return m_firingTracker ? m_firingTracker->getNumConsecutiveShotsAtVictim( victim ) : 0;
+	return m_firingTracker ? m_firingTracker->getNumConsecutiveShotsAtVictim( victim )
+		: m_extension && victim ? m_extension->getShotsInRowAt( victim->getID() ) : 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -6771,6 +6807,8 @@ void Object::goInvulnerable( UnsignedInt time )
 
 	if (m_defectionHelper)
 		m_defectionHelper->startDefectionTimer(time, WITHOUT_DEFECTOR_FX);
+	else if (m_extension)
+		m_extension->startDefection(time, WITHOUT_DEFECTOR_FX);
 
 }
 
@@ -6941,11 +6979,10 @@ ObjectID Object::calculateCountermeasureToDivertTo( const Object& victim )
 //-------------------------------------------------------------------------------------------------
 Bool Object::isDisguised() const
 {
-	Bool disguised;
 	const ThingTemplate *as;
 	Int playerIndex;
-	if ( m_extension && m_extension->getDisguise( disguised, as, playerIndex ) )
-		return disguised;
+	if ( m_extension )
+		return m_extension->getDisguise( as, playerIndex );
 	if ( const StealthUpdate *s = getStealth() )
 		return s->isDisguised();
 	return FALSE;
@@ -6954,11 +6991,13 @@ Bool Object::isDisguised() const
 //-------------------------------------------------------------------------------------------------
 const ThingTemplate *Object::getDisguisedTemplate() const
 {
-	Bool disguised;
 	const ThingTemplate *as;
 	Int playerIndex;
-	if ( m_extension && m_extension->getDisguise( disguised, as, playerIndex ) )
+	if ( m_extension )
+	{
+		m_extension->getDisguise( as, playerIndex );
 		return as;
+	}
 	if ( StealthUpdate *s = getStealth() )
 		return s->getDisguisedTemplate();
 	return nullptr;
@@ -6967,11 +7006,13 @@ const ThingTemplate *Object::getDisguisedTemplate() const
 //-------------------------------------------------------------------------------------------------
 Int Object::getDisguisedPlayerIndex() const
 {
-	Bool disguised;
 	const ThingTemplate *as;
 	Int playerIndex;
-	if ( m_extension && m_extension->getDisguise( disguised, as, playerIndex ) )
+	if ( m_extension )
+	{
+		m_extension->getDisguise( as, playerIndex );
 		return playerIndex;
+	}
 	if ( const StealthUpdate *s = getStealth() )
 		return s->getDisguisedPlayerIndex();
 	return -1;

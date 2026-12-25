@@ -61,6 +61,13 @@ struct EvaSettingsSpec
 	bool playEnemySightedEventsOnlyFromNearbyUnits = false;
 };
 
+/// AudioSettings' TimeSinceLastAttackForVoiceRetreatToCastle (seconds) and DistanceToLookForEnemiesForVoiceRetreatToCastle: a unit
+/// answers as one under attack when hurt within that time (7188A0) with an enemy that near (877870)
+float voiceAttackSeconds();
+float voiceEnemyRange();
+/// AudioSettings' MinVolumeBeforeFade (1: full volume; 0: not in the data)
+float quietestSoundBegun();
+
 // 2. AnimationSoundSettings (0x4D9B7C79, TheAnimationSound, 0x51DB70)
 struct AnimationSoundSettingsSpec
 {

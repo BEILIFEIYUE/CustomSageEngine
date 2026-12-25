@@ -38,6 +38,7 @@
 /* ********* PolygonTrigger class ****************************/
 PolygonTrigger *PolygonTrigger::ThePolygonTriggerListPtr = nullptr;
 Int PolygonTrigger::s_currentID = 1;
+Int PolygonTrigger::s_waterLevel = 0;
 /**
  PolygonTrigger - Constructor.
 */
@@ -260,6 +261,7 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 	}
 	Int maxTriggerId = s_currentID;
 	Int count = file.readInt();
+	Bool first = true;
 	while (count-- > 0 && !file.atEndOfChunk()) {
 		Int id = file.readInt();
 		AsciiString name = file.readAsciiString();
@@ -278,6 +280,9 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 			outline[i].y = file.readReal();
 		}
 		Int height = file.readInt();
+		if (first)
+			s_waterLevel = height;	// (861E80: whatever its outline)
+		first = false;
 		look.shader = file.readAsciiString();
 		look.depthColors = file.readAsciiString();
 		// GGC_RA3_WATER=1: every water area (name, height, outline's extent, look)
@@ -472,6 +477,7 @@ void PolygonTrigger::deleteTriggers()
 	PolygonTrigger *pList = ThePolygonTriggerListPtr;
 	ThePolygonTriggerListPtr = nullptr;
 	s_currentID = 1;
+	s_waterLevel = 0;
 	deleteInstance(pList);
 }
 

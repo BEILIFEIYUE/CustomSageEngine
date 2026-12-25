@@ -1,0 +1,217 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: RA3TargetScan.cpp
+// Desc: see RA3TargetScan.h
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include <algorithm>
+#include <memory>
+
+#include "Common/LogicSwitch.h"
+#include "Common/Player.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/GameLogicExtension.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/ObjectIter.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3TargetScan.h"
+#include "GameLogic/ScriptEngine.h"
+#include "GameLogic/Weapon.h"
+
+namespace
+{
+
+Bool isOld( const char *value )
+{
+	return value != nullptr && value[0] == '1';
+}
+
+/// whom a unit does not take by itself, before another filter
+class LeftAloneFilter : public PartitionFilter
+{
+public:
+	explicit LeftAloneFilter( PartitionFilter *next ) : m_next( next ) { }
+	virtual Bool allow( Object *other ) override
+	{
+		return !RA3WeaponStatuses::isOn( other, "INSIDE_GARRISON" ) && !RA3WeaponStatuses::isOn( other, "NON_AUTOACQUIRABLE" )
+			&& ( m_next == nullptr || m_next->allow( other ) );
+	}
+#if defined(RTS_DEBUG)
+	virtual const char *debugGetName() override { return "RA3TargetScan, left alone"; }
+#endif
+private:
+	PartitionFilter *const m_next;
+};
+
+struct Worth
+{
+	const AttackPriorityInfo *priorities;
+	Int most;
+};
+
+void weighPassenger( Object *passenger, void *data )
+{
+	Worth *worth = static_cast<Worth *>(data);
+	worth->most = std::max( worth->most, worth->priorities->getPriority( passenger->getTemplate() ) );
+}
+
+/// what is no target at all: dead, on the other side of the map's edge, no enemy; out of every weapon's range if that is asked
+class CandidateFilter : public PartitionFilter
+{
+public:
+	CandidateFilter( const Object *me, Bool inWeaponRange ) : m_me( me ), m_inWeaponRange( inWeaponRange ) { }
+	virtual Bool allow( Object *other ) override
+	{
+		return !other->isEffectivelyDead() && other->isOffMap() == m_me->isOffMap() && m_me->getRelationship( other ) == ENEMIES
+			&& ( !m_inWeaponRange || reaches( other ) );
+	}
+#if defined(RTS_DEBUG)
+	virtual const char *debugGetName() override { return "RA3TargetScan"; }
+#endif
+private:
+	Bool reaches( const Object *other ) const
+	{
+		for (Int slot = 0; slot < m_me->getWeaponSlotCount(); ++slot)
+		{
+			const Weapon *weapon = m_me->getWeaponInWeaponSlot( static_cast<WeaponSlotType>(slot) );
+			if (weapon != nullptr && weapon->isWithinAttackRange( m_me, other ))
+				return TRUE;
+		}
+		return FALSE;
+	}
+	const Object *const m_me;
+	const Bool m_inWeaponRange;
+};
+
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3TargetScan::on()
+{
+	return RA3Pathfinder::ra3Rules4Game();
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *RA3TargetScan::find( const Object *me, Real range, UnsignedInt qualifiers, PartitionFilter *extra )
+{
+	if ((qualifiers & AI::CAN_ATTACK) && !me->isAbleToAttack())
+		return nullptr;
+	CandidateFilter candidate( me, (qualifiers & AI::WITHIN_ATTACK_RANGE) != 0 );
+	const std::unique_ptr<PartitionFilter> ownAcquire( ThePartitionManager->newAutoAcquireFilter( me ) );
+	PartitionFilterRejectBuildings noBuildings( me );
+	PartitionFilterLineOfSight seen( me );
+	PartitionFilterPossibleToAttack attackable( ATTACK_NEW_TARGET, me, CMD_FROM_AI );
+	PartitionFilterFreeOfFog unfogged( me->getControllingPlayer()->getPlayerIndex() );
+	PartitionFilterInsignificantBuildings significant( true, false );
+	PartitionFilterStealthedAndUndetected visible( me, false );
+
+	PartitionFilter *filters[9];
+	Int count = 0;
+	const auto use = [&filters, &count]( PartitionFilter *filter, Bool wanted )
+	{
+		if (wanted)
+			filters[count++] = filter;
+	};
+	use( &candidate, TRUE );
+	use( ownAcquire ? ownAcquire.get() : &noBuildings, (qualifiers & AI::ATTACK_BUILDINGS) == 0 );
+	use( &seen, (qualifiers & AI::CAN_SEE) != 0 );
+	use( &attackable, (qualifiers & AI::CAN_ATTACK) != 0 );
+	use( &unfogged, (qualifiers & AI::UNFOGGED) != 0 );
+	use( &significant, (qualifiers & AI::IGNORE_INSIGNIFICANT_BUILDINGS) != 0 );
+	use( &visible, TRUE );
+	use( extra, extra != nullptr );
+	filters[count] = nullptr;
+
+	Object *chosen = nullptr;
+	if (GameLogicExtension::current().chooseEnemy( me, range, filters, chosen ))
+		return chosen;
+	return ThePartitionManager->getClosestObject( me, range, FROM_BOUNDINGSPHERE_2D, filters );
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *RA3TargetScan::findByItself( const Object *me, Real range, UnsignedInt qualifiers, PartitionFilter *extra )
+{
+	if (isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_STATUS_OLD") ))
+		return find( me, range, qualifiers, extra );
+	LeftAloneFilter others( extra );
+	return find( me, range, qualifiers, &others );
+}
+
+Bool RA3TargetScan::ignoresPriorities()
+{
+	return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_PRIORITY_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *RA3TargetScan::findByPriority( const Object *me, Real range, const AttackPriorityInfo &priorities, PartitionFilter *extra )
+{
+	if (isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_PRIORITY_OLD") ))
+		return TheAI->findClosestEnemy( me, range, AI::CAN_ATTACK, &priorities, extra );
+	if (!me->isAbleToAttack())
+		return nullptr;
+	CandidateFilter candidate( me, FALSE );
+	const std::unique_ptr<PartitionFilter> ownAcquire( ThePartitionManager->newAutoAcquireFilter( me ) );
+	PartitionFilterRejectBuildings noBuildings( me );
+	PartitionFilterPossibleToAttack attackable( ATTACK_NEW_TARGET, me, CMD_FROM_AI );
+	PartitionFilterStealthedAndUndetected visible( me, false );
+	PartitionFilter *filters[] = { &candidate, ownAcquire ? ownAcquire.get() : &noBuildings, &attackable, &visible, extra, nullptr };
+
+	ObjectIterator *found = ThePartitionManager->iterateObjectsInRange( me, range, FROM_BOUNDINGSPHERE_2D, filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder holder( found );
+	Object *best = nullptr;
+	Int bestLeft = 0, bestWorth = 0;
+	for (Object *other = found->first(); other != nullptr; other = found->next())
+	{
+		Worth worth = { &priorities, priorities.getPriority( other->getTemplate() ) };
+		if (worth.most == 0)
+			continue;
+		if (ContainModuleInterface *contain = other->getContain())
+			contain->iterateContained( weighPassenger, &worth, false );
+		const Real way = sqrtf( ThePartitionManager->getDistanceSquared( me, other, FROM_BOUNDINGSPHERE_2D ) );
+		const Int left = std::max( 1, worth.most - static_cast<Int>(way * 0.0125f) );
+		if (left > bestLeft || (left == bestLeft && worth.most > bestWorth))
+		{
+			best = other;
+			bestLeft = left;
+			bestWorth = worth.most;
+		}
+	}
+	return best;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3TargetScan::vision( const Object *obj, Int factors )
+{
+	if (!on())
+		return AI::getAdjustedVisionRangeForObject( obj, factors );
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr)
+		return 0.0f;
+	if (obj->getContainedBy() != nullptr)
+		return obj->getLargestWeaponRange();
+	const UnsignedInt mood = ai->getMoodMatrixValue();
+	if ((factors & AI_VISIONFACTOR_MOOD) && (mood & MM_Controller_Player) == 0 && (mood & MM_Mood_Bitmask) == MM_Mood_Sleep)
+		return 0.0f;
+	return obj->getVisionRange();
+}

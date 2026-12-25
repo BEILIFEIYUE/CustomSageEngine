@@ -49,6 +49,8 @@ public:
 	virtual const ThingTemplate *selectionTemplate( const Drawable *draw ) const override;
 	virtual PickStep beforePicked( Drawable *&draw, const std::list<Drawable *> &picked ) const override;
 	virtual Bool showsInFog( const Object *obj, Int playerIndex ) const override;
+	virtual Int matchingKind( const Object *obj ) const override;
+	virtual Bool soundIsTooQuiet( const AudioEventRTS *event, Real distance ) const override;
 	virtual Real underAttackEventRange() const override;
 	virtual void onInputDisabled() override;
 	virtual void onTargetPicking( const CommandButton *command ) override;

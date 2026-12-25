@@ -158,7 +158,9 @@
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3GroupOrders.h"
+#include "GameLogic/RA3TargetScan.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -1357,6 +1359,7 @@ const SageFsm::MachineDef MOVE_OUT_OF_THE_WAY_MACHINE =
 /// carry none); 6D9320 (IDA round 19 fsm19.c 1499-1513, E1) also sets AI+496 and AI+324 to 0: which of ours they are is
 /// not known (not written; round 20)
 extern const SageFsm::MachineDef RAU_GUARD_OBJECT_MACHINE;
+extern const SageFsm::MachineDef HELI_BOARD_MACHINE;
 class RA3UnitMoveToGoalState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitMoveToGoalState, "RA3UnitMoveToGoalState" )
@@ -1405,7 +1408,8 @@ protected:
 		if ( const SageChildMachine *parent = dynamic_cast<const SageChildMachine *>( getMachine() ) )
 		{
 			// (Uprising 0x6156B0: the point only, not the object: a guard walks to its place by what it guards)
-			if ( parent->getDef() == &RAU_GUARD_OBJECT_MACHINE )
+			// (609A70, E1: the point, the second point, the angle and +124, never the object: 68's point is not where its passenger stands)
+			if ( parent->getDef() == &RAU_GUARD_OBJECT_MACHINE || parent->getDef() == &HELI_BOARD_MACHINE )
 				child->setGoalObject( nullptr );
 			child->setAngle( parent->getAngle() );
 			// (SG2, MAYADJUST) 609A70 copies the machine's +124 too (7FF410: the guard's 0 into its move)
@@ -1819,7 +1823,9 @@ public:
 		}
 		ai->setDesiredSpeed( FAST_AS_POSSIBLE );
 		const Bool asTeam = ( childOf( this )->getFlags() & SageChildMachine::CHILD_AS_TEAM ) != 0;
-		if ( ( asTeam || obj->getFormationID() != NO_FORMATION_ID ) && ai->getGroup() )
+		if ( asTeam && RA3GroupOrders::withoutGroups() )
+			ai->setDesiredSpeed( RA3GroupOrders::teamSpeedOf( obj ) );
+		else if ( ( asTeam || obj->getFormationID() != NO_FORMATION_ID ) && ai->getGroup() )
 			ai->setDesiredSpeed( ai->getGroup()->getSpeed() );
 		moveSound( obj );
 		return arrival();
@@ -2278,28 +2284,11 @@ Bool attackTargetGone( State *state, Int arg )
 	return target == nullptr || target->isEffectivelyDead() || target->isDestroyed();
 }
 
-/// 7185B0 with its third argument 1 (IDA round 22 A 22.1.2, f3e22.c E1): the target is hidden from the player p
-/// (6DD460: the owner's, owner+0x418): not when its +244's +318 bit 0 is set (not known: not ours); statuses 100
-/// INVISIBLE_DETECTED, 99 INVISIBLE_DETECTED_BY_FRIEND and 19 DETECTED off; 17 STEALTHED or 154
-/// CAN_STEALTH_FROM_PRODUCER on, or its +200 0x800 / 0x1000 (6FDA40: not known, not ours); and not when p's +44 is 1
-/// and 7183F0 (it fired lately: RA3Player::seesStealthed). Ours: RA3WeaponStatuses::isOn (Red Alert
-/// 3's statuses, and the engine's of the same name: STEALTHED, DETECTED)
+/// 7185B0 with its third argument 1 (IDA round 22 A 22.1.2, f3e22.c E1): the target is hidden from the owner's player
+/// (6DD460, owner+0x418); not when its +244's +318 bit 0 is set (not known: not ours)
 Bool hiddenFromUs( const Object *target, const Object *owner )
 {
-	if ( const Player *player = owner->getControllingPlayer() )
-		if ( player->seesStealthed( target ) )
-			return false;
-	static const Int invisibleDetected = ra3Status( "INVISIBLE_DETECTED" );
-	static const Int detectedByFriend = ra3Status( "INVISIBLE_DETECTED_BY_FRIEND" );
-	static const Int detected = ra3Status( "DETECTED" );
-	static const Int stealthed = ra3Status( "STEALTHED" );
-	static const Int fromProducer = ra3Status( "CAN_STEALTH_FROM_PRODUCER" );
-	const Int seen[] = { invisibleDetected, detectedByFriend, detected };
-	for ( Int i = 0; i < 3; ++i )
-		if ( seen[i] >= 0 && RA3WeaponStatuses::isOn( target, seen[i] ) )
-			return false;
-	return ( stealthed >= 0 && RA3WeaponStatuses::isOn( target, stealthed ) )
-		|| ( fromProducer >= 0 && RA3WeaponStatuses::isOn( target, fromProducer ) );
+	return RA3Visibility::hiddenFrom( target, owner->getControllingPlayer() );
 }
 
 /// 7F22E0 (E1: 7185B0(target, the owner's player, 1) && !6FB880(target, owner)): the owner may not attack the goal
@@ -5517,7 +5506,7 @@ Bool lookAccepts( Object *obj, Object *target )
 Real lookRadius( Object *obj, Real scanRadius )
 {
 	return scanRadius > 0.0f ? scanRadius
-		: TheAI->getAdjustedVisionRangeForObject( obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD );
+		: RA3TargetScan::vision( obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD );
 }
 
 Real secondScanMultiple( const Object *obj );	// (S-D, below)
@@ -7261,6 +7250,29 @@ RA3LocateNodeState::~RA3LocateNodeState() { }
 /// query, Query_mid0): the goal, the goal point its position (the angle FLT_MAX), success; none: failure (-> 2003).
 /// Ours (stand-in, R6.1): ResourceGatheringManager::findBestSupplyCenter (the supply truck's: its preferred dock first,
 /// else the nearest of the player's supply centres); setGoalObject also sets the point
+static Bool switchedOff( const char *old )
+{
+	return !RA3Pathfinder::ra3Rules4Game() || ( old != nullptr && old[0] == '1' );
+}
+
+/// a player's living refineries
+class PartitionFilterRA3Refinery : public PartitionFilter
+{
+public:
+	explicit PartitionFilterRA3Refinery( const Player *owner ) : m_owner( owner ) { }
+	virtual Bool allow( Object *obj ) override
+	{
+		return obj->getControllingPlayer() == m_owner && !obj->isEffectivelyDead()
+			&& RA3GameObjectTemplate::isNamedKindOf( obj->getTemplate(), "REFINERY" );
+	}
+#if defined(RTS_DEBUG)
+	virtual const char *debugGetName() override { return "PartitionFilterRA3Refinery"; }
+#endif
+private:
+	const Player *const m_owner;
+};
+
+/// GGC_RA3_LOCATE_REFINERY_OLD=1: the resource manager's choice, a dock the player sent it to first
 class RA3LocateRefineryState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3LocateRefineryState, "RA3LocateRefineryState" )
@@ -7271,7 +7283,15 @@ public:
 		Object *obj = getMachineOwner();
 		Player *player = obj->getControllingPlayer();
 		ResourceGatheringManager *manager = player ? player->getResourceGatheringManager() : nullptr;
-		Object *refinery = manager ? manager->findBestSupplyCenter( obj ) : nullptr;
+		Object *refinery = nullptr;
+		if ( switchedOff( GGC_LOGIC_ENV("GGC_RA3_LOCATE_REFINERY_OLD") ) )
+			refinery = manager ? manager->findBestSupplyCenter( obj ) : nullptr;
+		else
+		{
+			PartitionFilterRA3Refinery own( player );
+			PartitionFilter *filters[] = { &own, nullptr };
+			refinery = ThePartitionManager->getClosestObject( obj, 100000.0f, FROM_CENTER_2D, filters );
+		}
 		if ( refinery == nullptr )
 			return STATE_FAILURE;
 		getMachine()->setGoalObject( refinery );
@@ -8195,6 +8215,7 @@ public:
 			static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
 			if ( !heliBoardOld && RA3Pathfinder::ra3Rules4Game() && goal->isKindOf( KINDOF_AIRCRAFT ) &&
 			     !( parked >= 0 && RA3WeaponStatuses::isOn( goal, parked ) ) &&
+			     !RA3JetAIUpdate::ra3TakesBoarders( goal ) &&
 			     ( goal->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || goal->isSignificantlyAboveTerrain() ) )
 				return STATE_CONTINUE;
 			if ( ContainModuleInterface *contain = goal->getContainFor( obj ) )
@@ -8808,7 +8829,8 @@ const SageFsm::CommandDef COMMANDS[] =
 //      (GGC_RA3_AIRCRAFT_STRAFE_OLD=1: never, as prepared); 2000 GetStrafePosition / CheckFarEnough / the run points:
 //      still E0 places
 //   S6 the caller of the main machine's vt+0x5C (7F2570 in mode 15, E0): left out
-//   S7 the helicopters' root 1013 -> 1010 -> 1014 -> 1011 (who enters them, E0): after 54's 812610 with a pad kept
+//   S7 the helicopters' root 1013 -> 1010 -> 1014 -> 1011: nothing of 1.12's enters them with a number of its own; after 54's 812610
+//      only with GGC_RA3_HELI_PADLAND_OLD=1
 //   S8 mode 14's 54 (ReturnToSourceAndEnter, 804220) and 7A8B70: not ours (RA3JetAIUpdate's return to its source).
 //      Retired by round 24 B C (air24 E1): RA3ReturnToSourceState / 804220 (GGC_RA3_STRAFE14_OLD=1: S8)
 //   S9 1002 TakeOff (the original's test16-5,6, E3: claude_docs/test16_5_6_decode.md): straight up from its pad, 2 logic
@@ -8967,7 +8989,8 @@ static Bool landNoAcqOn()
 {
 	return RA3Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_LAND_NOACQ_OLD") && GGC_LOGIC_ENV("GGC_RA3_LAND_NOACQ_OLD")[0] == '1' );
 }
-enum { HOST_UNLESS_AIRBORNE = 0x10000, HOST_T16 = 0x20000 };
+/// | HOST_AT_POINT: 1010 at the machine's own point (81EB30 with +60 off), on the machine the state is in
+enum { HOST_UNLESS_AIRBORNE = 0x10000, HOST_T16 = 0x20000, HOST_AT_POINT = 0x40000 };
 class RA3HostedJetState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3HostedJetState, "RA3HostedJetState" )
@@ -8976,7 +8999,9 @@ public:
 	{
 		if ( RA3JetAIUpdate::fromAI( machine->getOwner( )->getAI() ) )
 		{
-			if ( def.param & HOST_T16 )
+			if ( def.param & HOST_AT_POINT )
+				m_inner = RA3JetAIUpdate::ra3MakeLandAtPoint( machine );
+			else if ( def.param & HOST_T16 )
 				m_inner = RA3JetAIUpdate::ra3MakeT16State( rootMachineOf( machine ), def.param & 0xFFFF );
 			if ( m_inner == nullptr )
 				m_inner = RA3JetAIUpdate::ra3MakeGeneralsState( rootMachineOf( machine ), def.param & 0xFFFF );
@@ -9387,6 +9412,259 @@ const SageFsm::MachineDef JET_MOVE_TO_GOAL_MACHINE =
 	(UnsignedShort)( sizeof(JET_MOVE_TO_GOAL_ROWS) / sizeof(JET_MOVE_TO_GOAL_ROWS[0]) )
 };
 
+//-------------------------------------------------------------------------------------------------
+// The way to the pad and the transport helicopter's own states, 1.12's (E1):
+//  1019 JetAILandingApproachState (C54158: enter 800260, update 7F49B0, cleanup 7F73C0): on its pad already (6E3C90: within 1.0 of
+//    it): done; else its child 800180 (1 JetAIMoveToGoalState -> 9998 / 9999) to the pad (762F20, with the ParkingOffset), the point
+//    as it is (+124 off), no angle; a winged one brakes there (Loc64 0x10 off: RA3Mover's wingsAirNoEndBrake).
+//    GGC_RA3_LANDING_APPROACH1019_OLD=1: Zero Hour's internal move to it
+//  28 UnitAIHeliEvacuateState (C53EB0: enter 7F3230, the helicopters' roots 80EE50 / 810B20 / 81DE50, 0 / 0): the root's point, where the
+//    widest of those inside finds room (6CFAF0); in water as high as the point: failure; the child 811530: 2000 UnitAILandState at the
+//    point -> 108 UnitAIAIEvacuateState (7EEB10: all out, done at once) -> 1002 up again. GGC_RA3_HELI_EVACUATE28_OLD=1: none of it,
+//    our RA3LandHereState (3014) as before
+//  68 UnitAIHeliPrepareForBoardingState (C53F20: enter 7F72E0, cleanup 7F3380, mode 13's root 810B20, -> 2000 / 0): status 41
+//    TRANSPORT_MOVING_TO_CONTAIN while it lasts; the child 8116E0 with the passenger as its goal: 3000 UnitAIGetBoardingLocationState
+//    (7F3120: its own place if the passenger can get there, made to fit the passenger, else the passenger's) -> 3001 there (812610: 1002
+//    first) -> 3002 UnitAILandState -> 3004 UnitAIAdjustLandedTransportHeightState (811B00 / 8275B0 / 7FFD60: down at 81EA70's height, till
+//    nobody wants in). 3001 and 3004: 7F24B0 (nobody wants in) -> 9998. The cleanup: nobody is waited for any more. Then 2000
+//    UnitAITakeOffState, 0. (3003 UnitAIIdleState of 8116E0: no row leads to it.) Who calls it: RA3JetAIUpdate::ra3CallTransport.
+//    GGC_RA3_HELI_BOARD68_OLD=1: none of it, RA3LandHereState when idle, as before
+//-------------------------------------------------------------------------------------------------
+enum { HELI_EVACUATE = 1, HELI_ALL_OUT, HELI_BOARD, HELI_BOARD_POINT, HELI_BOARD_HOLD };
+class RA3AirLandingState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AirLandingState, "RA3AirLandingState" )
+public:
+	RA3AirLandingState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { m_at.zero(); m_aim.zero(); }
+	virtual StateReturnType onEnter() override
+	{
+		Object *obj = getMachineOwner();
+		RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( obj->getAI() );
+		if ( jet == nullptr )
+			return STATE_FAILURE;
+		m_aim = *getMachineGoalPosition();
+		switch ( getDef().param )
+		{
+			case HELI_EVACUATE:
+				return evacuationPoint( obj ) ? enterChild() : STATE_FAILURE;
+			case HELI_BOARD:
+				RA3WeaponStatuses::set( obj, "TRANSPORT_MOVING_TO_CONTAIN", TRUE );
+				return enterChild();
+			case HELI_BOARD_POINT:
+				return boardingPoint( obj );
+			case HELI_BOARD_HOLD:
+			{
+				// (811B00 -> 800350) as the landing's enter
+				if ( landNoAcqOn() )
+				{
+					RA3WeaponStatuses::set( obj, "NO_AUTO_ACQUIRE", TRUE );
+					RA3WeaponStatuses::set( obj, "LANDING_IN_PROGRESS", TRUE );
+				}
+				jet->friend_setAllowAirLoco( true );
+				jet->chooseLocomotorSet( jet->friend_ra3DefaultLocomotorSet() );
+				jet->ra3SetFlying( FALSE );
+				obj->setModelConditionState( MODELCONDITION_LANDING );
+				const Object *goal = getMachineGoalObject();
+				jet->ignoreObstacleID( goal != nullptr ? goal->getID() : INVALID_ID );
+				m_at = *obj->getPosition();
+				m_aim = m_at;
+				jet->ra3StepTo( m_at, m_aim );
+				return STATE_CONTINUE;
+			}
+			case HELI_ALL_OUT:
+				return STATE_CONTINUE;
+			default:	// 1019
+			{
+				Coord3D pad;
+				if ( !jet->ra3PadPosition( &pad ) )
+					return STATE_FAILURE;
+				const Coord3D *p = obj->getPosition();
+				const Real dx = p->x - pad.x, dy = p->y - pad.y, dz = p->z - pad.z;
+				if ( dx * dx + dy * dy + dz * dz <= 1.0f )
+					return STATE_SUCCESS;
+				m_aim = pad;
+				return enterChild();
+			}
+		}
+	}
+	virtual StateReturnType update() override
+	{
+		Object *obj = getMachineOwner();
+		RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( obj->getAI() );
+		if ( jet == nullptr )
+			return STATE_FAILURE;
+		if ( getDef().param == HELI_ALL_OUT )
+		{
+			// (7EEB10 -> 751630: each is told to get out; 802450 takes each out as its state begins, E1: they are out before it leaves)
+			ContainModuleInterface *contain = obj->getContain();
+			if ( contain == nullptr )
+				return STATE_FAILURE;
+			contain->orderAllPassengersToExit( jet->getLastCommandSource(), TRUE );
+			return STATE_SUCCESS;
+		}
+		if ( getDef().param == HELI_BOARD_HOLD )
+		{
+			// (8275B0) as high as who is waiting wants it now; not up again, but for a vehicle
+			Coord3D there = *getMachineGoalPosition();
+			Bool takesVehicle = FALSE;
+			there.z = jet->ra3LandedHeight( there, &takesVehicle );
+			if ( ( takesVehicle || there.z + 1.0f < m_at.z ) && fabs( m_at.z - there.z ) >= 1.0f )
+				m_aim = there;
+			jet->ra3StepTo( m_at, m_aim );
+			return STATE_CONTINUE;
+		}
+		return updateChild();
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		Object *obj = getMachineOwner();
+		RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( obj->getAI() );
+		if ( getDef().param == HELI_BOARD )
+		{
+			if ( RA3OpenContain *contain = dynamic_cast<RA3OpenContain *>( obj->getContain() ) )
+				contain->forgetObjectsWanting();
+			RA3WeaponStatuses::set( obj, "TRANSPORT_MOVING_TO_CONTAIN", FALSE );
+		}
+		if ( getDef().param == HELI_BOARD_HOLD )
+		{
+			RA3WeaponStatuses::set( obj, "LANDING_IN_PROGRESS", FALSE );
+			obj->clearModelConditionState( MODELCONDITION_LANDING );
+			if ( jet != nullptr )
+			{
+				jet->ignoreObstacleID( INVALID_ID );
+				if ( RA3Locomotor *loco = jet->getRA3CurLocomotor() )
+					loco->setUsePreciseZPos( FALSE );
+			}
+		}
+		releaseChild();
+	}
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		SageState::prepareChild( child );
+		if ( getDef().param == HELI_BOARD )
+			return;
+		child->setGoalObject( nullptr );
+		child->setGoalPoint( &m_aim, FLT_MAX );
+		if ( getDef().param != HELI_EVACUATE )
+			child->setFlags( child->getFlags() | CHILD_NO_PICK );
+	}
+	virtual void crc( Xfer *xfer ) override { }
+	/** Xfer Method
+		* Version Info
+		* 1: Initial version: SageState's (the child), where it is put, where it goes
+		*/
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		SageState::xfer( xfer );
+		xfer->xferCoord3D( &m_at );
+		xfer->xferCoord3D( &m_aim );
+	}
+private:
+	/// 7F3230
+	Bool evacuationPoint( const Object *obj )
+	{
+		const ContainModuleInterface *contain = obj->getContain();
+		const ContainedItemsList *inside = contain != nullptr ? contain->getContainedItemsList() : nullptr;
+		Object *widest = nullptr;
+		if ( inside != nullptr )
+			for ( Object *one : *inside )
+				if ( one != nullptr && ( widest == nullptr ||
+					one->getGeometryInfo().getBoundingCircleRadius() > widest->getGeometryInfo().getBoundingCircleRadius() ) )
+					widest = one;
+		fit( widest, m_aim );
+		Real water = 0.0f;
+		return !( TheTerrainLogic->isUnderwater( m_aim.x, m_aim.y, &water ) && water >= m_aim.z );
+	}
+	/// 7F3120
+	StateReturnType boardingPoint( const Object *obj )
+	{
+		Object *passenger = getMachineGoalObject();
+		if ( passenger == nullptr || passenger->getAI() == nullptr )
+			return STATE_FAILURE;
+		Coord3D at = *obj->getPosition();
+		if ( TheAI->pathfinder()->clientSafeQuickDoesPathExist( passenger->getAI()->getPathfindLocoProps(), passenger->getPosition(), &at ) )
+			fit( passenger, at );
+		else
+			at = *passenger->getPosition();
+		if ( SageChildMachine *machine = dynamic_cast<SageChildMachine *>( getMachine() ) )
+			machine->setGoalPoint( &at, FLT_MAX );
+		return STATE_SUCCESS;
+	}
+	/// 6CFAF0: the place next to this one that has room for it
+	static void fit( Object *one, Coord3D &at )
+	{
+		if ( one == nullptr || one->getAI() == nullptr )
+			return;
+		Coord3D place = at;
+		if ( TheAI->pathfinder()->adjustDestination( one, one->getAI()->getPathfindLocoProps(), &place ) )
+			at = place;
+	}
+	Coord3D m_at;	///< (3004) where it was put last
+	Coord3D m_aim;	///< the child's point; (3004) where it goes
+};
+RA3AirLandingState::~RA3AirLandingState() { }
+
+State *makeAirLanding( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3AirLandingState)( machine, def ); }
+State *makeLandingApproach( StateMachine *machine, const SageFsm::StateDef &def )
+{
+	if ( RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_LANDING_APPROACH1019_OLD") ) )
+		return makeAirLanding( machine, def );
+	return makeHostedJet( machine, def );
+}
+
+/// 7F24B0: nobody wants in any more; then the repeated-command memory is forgotten (6D94B0)
+Bool noBoarders( State *state, Int arg )
+{
+	Object *obj = state->getMachineOwner();
+	const RA3OpenContain *contain = dynamic_cast<const RA3OpenContain *>( obj->getContain() );
+	if ( contain != nullptr && contain->hasObjectsWantingToEnter() )
+		return false;
+	if ( RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI( obj->getAI() ) )
+		ai->ra3DupForgetB3();
+	return true;
+}
+
+/// 800180
+const SageFsm::StateDef LANDING_APPROACH_ROWS[] =
+{
+	{ 1, "JetAIMoveToGoalState", &makeMoveToGoal, 0, AIR_SUCCESS, AIR_FAILURE, nullptr, 0, &JET_MOVE_TO_GOAL_MACHINE, 0 },
+};
+const SageFsm::MachineDef LANDING_APPROACH_MACHINE = { "JetLandingApproachStateMachine", 0x800180, LANDING_APPROACH_ROWS, 1 };
+
+/// 811530 HeliEvacuateStateMachine
+const Int LAND_AT_POINT = RA3JetAIUpdate::RA3_JET_LANDING | HOST_AT_POINT;
+const SageFsm::StateDef HELI_EVACUATE_ROWS[] =
+{
+	{ 2000, "UnitAILandState",       &makeHostedJet,  LAND_AT_POINT, 108, AIR_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 108,  "UnitAIAIEvacuateState", &makeAirLanding, HELI_ALL_OUT, 1002, 1002, nullptr, 0, nullptr, 0 },
+	{ 1002, "UnitAITakeOffState",    &makeHostedJet,  TAKE_OFF, AIR_SUCCESS, AIR_FAILURE, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef HELI_EVACUATE_MACHINE = { "HeliEvacuateStateMachine", 0x811530, HELI_EVACUATE_ROWS, 3 };
+
+/// 8116E0 HeliPrepareForBoardingStateMachine (CB1B5C, CB1B0C: 7F24B0 -> 9998)
+const SageFsm::CondDef HELI_BOARD_CONDS[] = { { &noBoarders, AIR_SUCCESS, 0, "nobody wants in (7F24B0)" } };
+const SageFsm::StateDef HELI_BOARD_ROWS[] =
+{
+	{ 3000, "UnitAIGetBoardingLocationState", &makeAirLanding, HELI_BOARD_POINT, 3001, AIR_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 3001, "JetAIMoveToGoalState",           &makeMoveToGoal, 0, 3002, AIR_FAILURE, HELI_BOARD_CONDS, 1, &JET_MOVE_TO_GOAL_MACHINE, 0 },
+	{ 3002, "UnitAILandState",                &makeHostedJet,  LAND_AT_POINT, 3004, AIR_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 3004, "UnitAIAdjustLandedTransportHeightState", &makeAirLanding, HELI_BOARD_HOLD, AIR_SUCCESS, AIR_FAILURE, HELI_BOARD_CONDS, 1, nullptr, 0 },
+};
+const SageFsm::MachineDef HELI_BOARD_MACHINE = { "HeliPrepareForBoardingStateMachine", 0x8116E0, HELI_BOARD_ROWS, 4 };
+
+/// the helicopters' root rows over ROOT's (buildAircraftRoots): 28 (80EE50), 68 and 2000 (810B20)
+const SageFsm::StateDef HELI_EVACUATE_ROW =
+	{ RA3States::MOVE_AND_EVACUATE, "UnitAIHeliEvacuateState", &makeAirLanding, HELI_EVACUATE, 0, 0, nullptr, 0, &HELI_EVACUATE_MACHINE, 0 };
+const SageFsm::StateDef HELI_TRANSPORT_ROWS[] =
+{
+	{ RA3States::PREPARE_FOR_BOARDING, "UnitAIHeliPrepareForBoardingState", &makeAirLanding, HELI_BOARD, 2000, 0, nullptr, 0, &HELI_BOARD_MACHINE, 0 },
+	{ 2000, "UnitAITakeOffState", &makeHostedJet, TAKE_OFF, 0, 0, nullptr, 0, nullptr, 0 },
+};
+
 /// (F10) 812990 ReturnForLandingStateMachine (r22 B, state_defs_r22.tsv + air22.c, E1; the hand rows): ask (1020), there
 /// (1), wait (1009), the approach (1019: S2, Generals' JetOrHeliReturnForLandingState to the pad kept), the facing
 /// (1013: test16, RA3AirHoverOrientState), down (1010: test16,
@@ -9405,8 +9683,8 @@ const SageFsm::StateDef RETURN_FOR_LANDING_ROWS[] =
 	{ 1020, "UnitAIRequestClearanceState", &makeRequestClearance, 0, 1019, 1, CLEARANCE_CONDS, 1, nullptr, 0 },
 	{ 1,    "JetAIMoveToGoalState",        &makeMoveToGoal,       0, 1009, AIR_FAILURE, LANDING_MOVE_CONDS, 1, &JET_MOVE_TO_GOAL_MACHINE, 0 },
 	{ 1009, "UnitAIWaitForClearanceState", &makeWaitForClearance, 171, 1019, AIR_FAILURE, nullptr, 0, nullptr, 0 },
-	{ 1019, "JetAILandingApproachState",   &makeHostedJet,        RA3JetAIUpdate::RA3_JET_RETURNING_FOR_LANDING, 1013, AIR_FAILURE,
-		nullptr, 0, nullptr, 0 },
+	{ 1019, "JetAILandingApproachState",   &makeLandingApproach,  RA3JetAIUpdate::RA3_JET_RETURNING_FOR_LANDING, 1013, AIR_FAILURE,
+		nullptr, 0, &LANDING_APPROACH_MACHINE, 0 },
 	{ 1013, "UnitAIParkOrientState",       &makeHostedJet,        PARK_ORIENT, 1010, AIR_FAILURE, nullptr, 0, nullptr, 0 },
 	{ 1010, "UnitAILandState",             &makeHostedJet,        LAND, 1014, AIR_FAILURE, nullptr, 0, nullptr, 0 },
 	{ 1014, "UnitAIReloadAmmoState",       &makeHostedJet,        RA3JetAIUpdate::RA3_JET_RELOAD_AMMO, 1011, 1011, nullptr, 0, nullptr, 0 },
@@ -10689,8 +10967,10 @@ public:
 	{
 		const StateReturnType result = updateChild();
 		const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( getMachineOwner( )->getAI() );
+		// (80EE50's 54: 0 / 8 and 7F2570 -> 1, nothing else; 8004B0 is done at once for KindOf 72; E1) one without a parking place of its own is
+		// there once 812610 is and idles in the air. GGC_RA3_HELI_PADLAND_OLD=1: it lands by the airfield (S7), as before
 		if ( result == STATE_SUCCESS && getChild() && getChild()->getDef() == &JET_MOVE_TO_GOAL_MACHINE && heliMode() && jet
-			&& jet->ra3HasPad() )
+			&& !RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_HELI_PADLAND_OLD") ) && jet->ra3HasPad() )
 		{
 			m_landHere = TRUE;
 			return STATE_CONTINUE;
@@ -11263,8 +11543,26 @@ void buildAircraftRoots()
 		// (rules 4, SM-14 1007) 1007 (80EE50 / 80F710 / 810A10), unless GGC_RA3_RALLY1007_OLD=1
 		if ( !rally1007Old() )
 			airRow( s_airRows[v], n, RALLY_POINT_ROW );
-		for ( const SageFsm::StateDef &row : JET_ROWS )
+		if ( v == AIR_HELI )
+		{
+			if ( !( GGC_LOGIC_ENV("GGC_RA3_HELI_EVACUATE28_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_EVACUATE28_OLD")[0] == '1' ) )
+				airRow( s_airRows[v], n, HELI_EVACUATE_ROW );
+			if ( !( GGC_LOGIC_ENV("GGC_RA3_HELI_BOARD68_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_BOARD68_OLD")[0] == '1' ) )
+				for ( const SageFsm::StateDef &row : HELI_TRANSPORT_ROWS )
+					airRow( s_airRows[v], n, row );
+		}
+		// (8006A0 / 81EB30, E1: 1.12 has one take-off and one landing) our own rows up and down are they too.
+		// GGC_RA3_AIR_ROWS1002_OLD=1: Zero Hour's HeliTakeoffOrLandingState, as before
+		const Bool rows1002 = !( GGC_LOGIC_ENV("GGC_RA3_AIR_ROWS1002_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_ROWS1002_OLD")[0] == '1' );
+		for ( SageFsm::StateDef row : JET_ROWS )
+		{
+			if ( rows1002 && ( row.param == RA3JetAIUpdate::RA3_JET_TAKING_OFF || row.param == RA3JetAIUpdate::RA3_JET_LANDING ) )
+			{
+				row.make = &makeHostedJet;
+				row.param = row.param == RA3JetAIUpdate::RA3_JET_LANDING ? LAND : TAKE_OFF;
+			}
 			airRow( s_airRows[v], n, row );
+		}
 		s_airRoot[v].count = n;
 	}
 }

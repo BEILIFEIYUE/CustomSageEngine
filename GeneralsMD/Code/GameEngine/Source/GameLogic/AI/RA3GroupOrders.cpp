@@ -26,10 +26,16 @@
 #include <map>
 
 #include "Common/ActionManager.h"
+#include "Common/GameState.h"
 #include "Common/LogicSwitch.h"
+#include "Common/PlayerList.h"
+#include "Common/RA3Player.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/SageXmlView.h"
+#include "Common/Snapshot.h"
+#include "Common/Xfer.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/AIPlayer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -41,6 +47,8 @@
 #include "GameLogic/RA3AIData.h"
 #include "GameLogic/RA3Formation.h"
 #include "GameLogic/RA3GroupOrders.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "Common/GlobalData.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3OrderChain.h"
@@ -63,7 +71,7 @@ struct Dragged
 	Bool left = FALSE;
 };
 
-/// A dragged move under way (C5A2D8). Not saved, as the order chains
+/// A dragged move under way (C5A2D8)
 struct Drag
 {
 	std::map<ObjectID, Dragged> units;
@@ -73,7 +81,7 @@ struct Drag
 UnsignedInt s_lastOrder = 0;	///< CE890C
 std::map<UnsignedInt, Drag> s_drags;
 
-/// An attack (C58C60) or a way in (C58E20) under way, by its number. Not saved, as the order chains
+/// An attack (C58C60) or a way in (C58E20) under way, by its number
 struct Watch
 {
 	ObjectID target = INVALID_ID;		///< +36
@@ -82,6 +90,7 @@ struct Watch
 	Bool told = FALSE;			///< (the attack's +42) the last one asked could
 };
 std::map<UnsignedInt, Watch> s_watches;
+std::map<ObjectID, Real> s_teamSpeeds;
 
 Bool isOld( const char *old ) { return old != nullptr && old[0] == '1'; }
 
@@ -890,6 +899,27 @@ void RA3GroupOrders::evacuate( const std::vector<ObjectID> &ids )
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3GroupOrders::noteTeam( const std::vector<Object *> &units )
+{
+	Real slowest = FAST_AS_POSSIBLE;
+	for (Object *unit : units)
+	{
+		AIUpdateInterface *ai = unit->getAI();
+		if (ai != nullptr && !unit->isKindOf( KINDOF_IMMOBILE ) && !unit->isDisabledByType( DISABLED_HELD )
+			&& IS_CONDITION_BETTER( unit->getBodyModule()->getDamageState(), TheGlobalData->m_movementPenaltyDamageState ))
+			slowest = std::min( slowest, ai->getCurLocomotorSpeed() );
+	}
+	for (const Object *unit : units)
+		s_teamSpeeds[unit->getID()] = slowest;
+}
+
+Real RA3GroupOrders::teamSpeedOf( const Object *obj )
+{
+	const std::map<ObjectID, Real>::const_iterator found = s_teamSpeeds.find( obj->getID() );
+	return found == s_teamSpeeds.end() || !withoutGroups() || isOld( GGC_LOGIC_ENV("GGC_RA3_TEAM_SPEED_OLD") ) ? FAST_AS_POSSIBLE : found->second;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3GroupOrders::endsByItself( GameMessage::Type type )
 {
 	return type == GameMessage::MSG_ENTER ? entersOwn()
@@ -945,6 +975,7 @@ void RA3GroupOrders::beforeAIUpdate( Object *obj )
 //-------------------------------------------------------------------------------------------------
 void RA3GroupOrders::leave( ObjectID id )
 {
+	s_teamSpeeds.erase( id );
 	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( TheGameLogic->findObjectByID( id ) ))
 		ai->setRA3GroupOrder( 0 );
 	for (auto &d : s_drags)
@@ -959,8 +990,139 @@ void RA3GroupOrders::leave( ObjectID id )
 }
 
 //-------------------------------------------------------------------------------------------------
+// A saved game
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+
+void xferKey( Xfer *xfer, ObjectID &key ) { xfer->xferObjectID( &key ); }
+void xferKey( Xfer *xfer, UnsignedInt &key ) { xfer->xferUnsignedInt( &key ); }
+
+/// a map: how many, then each key and what one says of its value
+template <class Key, class Value, class One>
+void xferMap( Xfer *xfer, std::map<Key, Value> &map, One one )
+{
+	Int count = static_cast<Int>(map.size());
+	xfer->xferInt( &count );
+	if (xfer->getXferMode() == XFER_LOAD)
+	{
+		map.clear();
+		for (Int i = 0; i < count; ++i)
+		{
+			Key key = Key();
+			xferKey( xfer, key );
+			one( map[key] );
+		}
+		return;
+	}
+	for (auto &entry : map)
+	{
+		Key key = entry.first;
+		xferKey( xfer, key );
+		one( entry.second );
+	}
+}
+
+class GroupOrdersSnapshot : public Snapshot
+{
+protected:
+	virtual void crc( Xfer * ) override { }
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+private:
+	/// a unit's last order with others (AI+468), and the one on its goal's claim (+52)
+	struct Numbers
+	{
+		UnsignedInt order = 0;
+		Int claim = 0;
+	};
+	std::map<ObjectID, Numbers> m_numbers;		///< a loaded game's, till its objects have their claims again
+};
+
+void GroupOrdersSnapshot::xfer( Xfer *xfer )
+{
+	const XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	xfer->xferUnsignedInt( &s_lastOrder );
+	xferMap( xfer, s_teamSpeeds, [xfer]( Real &speed ) { xfer->xferReal( &speed ); } );
+	xferMap( xfer, s_drags, [xfer]( Drag &drag )
+	{
+		xfer->xferUnsignedInt( &drag.frame );
+		xferMap( xfer, drag.units, [xfer]( Dragged &unit )
+		{
+			xfer->xferCoord3D( &unit.place );
+			xfer->xferReal( &unit.cap );
+			xfer->xferBool( &unit.left );
+		} );
+	} );
+	xferMap( xfer, s_watches, [xfer]( Watch &watch )
+	{
+		xfer->xferObjectID( &watch.target );
+		xfer->xferBool( &watch.enters );
+		xfer->xferBool( &watch.forced );
+		xfer->xferBool( &watch.told );
+	} );
+
+	m_numbers.clear();
+	if (xfer->getXferMode() == XFER_SAVE)
+		for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+		{
+			const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+			Numbers numbers;
+			numbers.order = ai != nullptr ? ai->getRA3GroupOrder() : 0;
+			numbers.claim = RA3PathGrid::goalClaimExtra( obj );
+			if (numbers.order != 0 || numbers.claim != 0)
+				m_numbers[obj->getID()] = numbers;
+		}
+	xferMap( xfer, m_numbers, [xfer]( Numbers &numbers )
+	{
+		xfer->xferUnsignedInt( &numbers.order );
+		xfer->xferInt( &numbers.claim );
+	} );
+
+	Int players = ThePlayerList->getPlayerCount();
+	xfer->xferInt( &players );
+	for (Int i = 0; i < players; ++i)
+	{
+		RA3Player *player = RA3Player::of( ThePlayerList->getNthPlayer( i ) );
+		AIPlayer *maker = player != nullptr ? player->getEngineAI() : nullptr;
+		Bool makes = maker != nullptr;
+		xfer->xferBool( &makes );
+		if (makes && maker == nullptr)
+			throw SC_INVALID_DATA;		// (the players are read before: another game's)
+		if (makes)
+			maker->xferOrdered( xfer );
+	}
+}
+
+/// (the objects come first: their claims, made again as they are read, have no number)
+void GroupOrdersSnapshot::loadPostProcess()
+{
+	for (const auto &entry : m_numbers)
+	{
+		Object *obj = TheGameLogic->findObjectByID( entry.first );
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
+			ai->setRA3GroupOrder( entry.second.order );
+		if (obj != nullptr && entry.second.claim != 0 && RA3Pathfinder::get() != nullptr && RA3Pathfinder::ra3OrderClaimOn())
+			RA3Pathfinder::get()->setGoalExtra( obj, entry.second.claim );
+	}
+	m_numbers.clear();
+}
+
+}
+
+Snapshot *RA3GroupOrders::stateSnapshot()
+{
+	static GroupOrdersSnapshot s_snapshot;
+	return &s_snapshot;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3GroupOrders::reset()
 {
+	s_teamSpeeds.clear();
 	s_drags.clear();
 	s_watches.clear();
 	s_lastOrder = 0;

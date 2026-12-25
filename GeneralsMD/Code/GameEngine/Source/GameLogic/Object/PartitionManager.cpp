@@ -68,6 +68,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/ObjectExtension.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CollideModule.h"
@@ -5604,6 +5605,10 @@ Bool PartitionFilterStealthedAndUndetected::allow( Object *objOther )
 {
 	// objOther is guaranteed to be non-null, so we don't need to check (srj)
 
+	Bool hidden;
+	if( objOther->getExtension() && objOther->getExtension()->getHidden( m_obj, hidden ) )
+		return hidden ? m_allow : !m_allow;
+
 	Bool stealthed = objOther->testStatus( OBJECT_STATUS_STEALTHED );
 	Bool detected = objOther->testStatus( OBJECT_STATUS_DETECTED );
 	Bool disguised = objOther->testStatus( OBJECT_STATUS_DISGUISED );
@@ -5613,8 +5618,7 @@ Bool PartitionFilterStealthedAndUndetected::allow( Object *objOther )
 		if( !objOther->isKindOf( KINDOF_DISGUISER ) )
 		{
 			//We have a stealthed & undetected object.
-			const Player *viewer = m_obj->getControllingPlayer();
-			return viewer != nullptr && viewer->seesStealthed( objOther ) ? !m_allow : m_allow;
+			return m_allow;
 		}
 		else if( disguised )
 		{

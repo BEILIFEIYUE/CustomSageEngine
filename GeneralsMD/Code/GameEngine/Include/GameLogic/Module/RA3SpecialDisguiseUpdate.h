@@ -91,6 +91,7 @@ public:
 
 	// Disguise state API
 	Bool isDisguised() const { return m_disguiseAsTemplate != nullptr; }
+	Bool isDisguisedAsProp() const { return isDisguised() && m_asProp; }	///< (7CA0D0 without a target)
 	Int getDisguisedPlayerIndex() const { return m_disguiseAsPlayerIndex; }
 	const ThingTemplate *getDisguisedTemplate() const { return m_disguiseAsTemplate; }
 	Real getFriendlyOpacity() const { return getRA3SpecialDisguiseUpdateModuleData()->m_friendlyOpacityMin; }
@@ -108,6 +109,8 @@ public:
 
 private:
 	Bool prevented() const;
+	void clearStealthed();
+	Bool seesThrough( const Player *viewer ) const;
 	Bool busy() const;
 	const ThingTemplate *propToLookLike() const;
 	void disguiseAsProp();
@@ -121,6 +124,7 @@ private:
 	UnsignedInt m_stillSince = 0;
 
 	const ThingTemplate *m_disguiseAsTemplate = nullptr;
+	Bool m_asProp = FALSE;
 	Int m_disguiseAsPlayerIndex = -1;
 	Bool m_disguised = FALSE;
 	Bool m_disguiseActive = FALSE;

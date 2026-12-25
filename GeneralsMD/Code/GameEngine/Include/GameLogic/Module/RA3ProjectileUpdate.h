@@ -27,7 +27,9 @@
 #include "Common/GameType.h"
 #include "Common/INI.h"
 #include "Common/STLTypedefs.h"
+#include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Object.h"
 #include "GameLogic/WeaponBonusConditionFlags.h"
 #include "WWMath/matrix3d.h"
 
@@ -91,7 +93,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3ProjectileUpdate : public UpdateModule, public ProjectileUpdateInterface
+class RA3ProjectileUpdate : public UpdateModule, public ProjectileUpdateInterface, public CollideModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ProjectileUpdate, "RA3ProjectileUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ProjectileUpdate, RA3ProjectileUpdateModuleData )
@@ -119,6 +121,18 @@ public:
 	virtual void projectileNowJammed() override {}
 	virtual void setStoredTarget(ObjectID id) override { m_storedTargetID = id; }
 	virtual void setDirectShot(Bool direct) override { m_direct = direct; }
+
+	// CollideModuleInterface: only for a projectile without a physics module, which would hand the collisions on (RA3PhysicsBehavior::onCollide)
+	virtual CollideModuleInterface *getCollide() override { return getObject()->getPhysics() == nullptr && !asksItself() ? this : nullptr; }
+	/// (7D3BE0) it looks for what it hits in its own update: one with a state machine, unless GGC_RA3_BOMB_TOUCH_OLD=1
+	Bool asksItself() const;
+	virtual void onCollide(Object *other, const Coord3D *, const Coord3D *) override { projectileHandleCollision(other); }
+	virtual Bool wouldLikeToCollideWith(const Object *) const override { return FALSE; }
+	virtual Bool isHijackedVehicleCrateCollide() const override { return FALSE; }
+	virtual Bool isSabotageBuildingCrateCollide() const override { return FALSE; }
+	virtual Bool isCarBombCrateCollide() const override { return FALSE; }
+	virtual Bool isRailroad() const override { return FALSE; }
+	virtual Bool isSalvageCrateCollide() const override { return FALSE; }
 
 	// ShieldSphereUpdate / MagneticEffectUpdate / FireWeaponWhenDeadBehavior hooks
 	void ra3Redirect(const Object *victim);

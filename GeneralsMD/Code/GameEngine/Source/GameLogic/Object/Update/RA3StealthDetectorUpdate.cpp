@@ -31,6 +31,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
@@ -44,9 +45,10 @@
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3StealthDetectorUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/CC3Stealth.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 namespace
@@ -72,6 +74,18 @@ public:
 	virtual const char *debugGetName() override { return "PartitionFilterRA3StealthedOrStealthGarrisoned"; }
 #endif
 };
+
+Bool ra3ScanOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DETECTOR_SCAN_OLD");
+	return Sage::isRedAlert3Family() && RA3InvisibilityManager::on() && !(old != nullptr && old[0] == '1');
+}
+
+/// what a scan finds: disguised, invisible, or marked as detected
+Bool isFind(const Object *obj)
+{
+	return RA3InvisibilityManager::isInvisible(obj) || RA3InvisibilityManager::isDetected(obj);
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -128,8 +142,72 @@ void RA3StealthDetectorUpdate::setSDEnabled(Bool enabled)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 774B20 (E1). Each scan every enemy in range, hidden or not, loses its disguise (753BB0) and may not be invisible till past the next
+	(4F9A00). Twelve scans in a row without an invisible one: from then on only a look at four times the time and twice the range,
+	till it sees something hidden; that one it only wakes by, the scan after finds it. Nothing is announced; the pings and
+	particles are drawn only with an IRGridParticleSys, which none of the data has */
+UpdateSleepTime RA3StealthDetectorUpdate::scan()
+{
+	const RA3StealthDetectorUpdateModuleData *data = getRA3StealthDetectorUpdateModuleData();
+	Object *self = getObject();
+	if (self->isEffectivelyDead() || self->testStatus(OBJECT_STATUS_SOLD) || RA3WeaponStatuses::isOn(self, "CLONED"))
+		return UPDATE_SLEEP_FOREVER;
+	if (self->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || RA3WeaponStatuses::isOn(self, "PHANTOM_STRUCTURE"))
+		return UPDATE_SLEEP_NONE;
+
+	const UnsignedInt period = data->m_updateRate > 0 ? data->m_updateRate : 1;
+	const UnsignedInt sleep = m_drowsy ? 4 * period : period;
+	const Object *containedBy = self->getContainedBy();
+	const ContainModuleInterface *contain = containedBy != nullptr ? containedBy->getContain() : nullptr;
+	if (contain != nullptr && !(contain->isGarrisonable() ? data->m_canDetectWhileGarrisoned : data->m_canDetectWhileTransported))
+		return UPDATE_SLEEP(sleep);
+
+	PartitionFilterRelationship filterEnemies(self, PartitionFilterRelationship::ALLOW_ENEMIES);	// (C1CBCC, 6DE610)
+	PartitionFilterSameMapStatus filterMapStatus(self);
+	PartitionFilterAcceptByKindOf filterKindof(data->m_extraDetectKindof, data->m_extraDetectKindofNot);
+	PartitionFilter *filters[] = { &filterEnemies, &filterMapStatus, &filterKindof, nullptr };
+	Real range = data->m_detectionRange > 0.0f ? data->m_detectionRange : self->getVisionRange();
+	if (m_drowsy)
+		range *= 2.0f;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(self, range, FROM_CENTER_2D, filters);
+	MemoryPoolObjectHolder hold(iter);
+
+	if (m_drowsy)
+	{
+		for (const Object *them = iter->first(); them; them = iter->next())
+			if (!RA3GameObjectTemplate::of(them->getTemplate()).hasKindOfBit(229) && (them->testStatus(OBJECT_STATUS_DISGUISED) || isFind(them)))
+			{
+				m_drowsy = FALSE;
+				m_misses = 0;
+				return UPDATE_SLEEP(period);
+			}
+		return UPDATE_SLEEP(sleep);
+	}
+
+	Bool found = FALSE;
+	for (Object *them = iter->first(); them; them = iter->next())
+	{
+		if (RA3GameObjectTemplate::of(them->getTemplate()).hasKindOfBit(229))	// (CANNOT_BE_DETECTED)
+			continue;
+		if (them->testStatus(OBJECT_STATUS_DISGUISED))
+			if (RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of(them))
+				disguise->ra3Undisguise();
+		RA3InvisibilityManager::detect(them, self, period + 1);
+		if (isFind(them))
+			found = TRUE;
+	}
+	if (found)
+		m_misses = 0;
+	else if (++m_misses >= 12)
+		m_drowsy = TRUE;
+	return UPDATE_SLEEP(period);
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3StealthDetectorUpdate::update()
 {
+	if (ra3ScanOn())
+		return scan();
 	const RA3StealthDetectorUpdateModuleData *data = getRA3StealthDetectorUpdateModuleData();
 	Object *self = getObject();
 
@@ -187,7 +265,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::update()
 		if (ra3Skip229 && RA3GameObjectTemplate::of(them->getTemplate()).hasKindOfBit(229))
 			continue;
 
-		StealthUpdate *stealth = them->getStealth();
+		const Bool stealth = CC3Stealth::has(them);
 		RA3SpecialDisguiseUpdate *ra3Disguise = stealth ? nullptr : RA3SpecialDisguiseUpdate::of(them);
 		const Bool fieldStealth = (!stealth && !ra3Disguise) ? RA3WeaponStatuses::hasFieldInvisibilityGrant(them) : FALSE;
 		if (stealth || ra3Disguise || fieldStealth)
@@ -206,7 +284,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::update()
 						TheAudio->addAudioEvent(&discoveredSound);
 						TheInGameUI->message(TheGameText->fetch("MESSAGE:StealthDiscovered"));
 
-						EvaMessage message = stealth ? stealth->getEnemyDetectionEvaEvent() : EVA_Invalid;
+						EvaMessage message = CC3Stealth::getEnemyDetectionEva(them);
 						if (message != EVA_Invalid && TheEva != nullptr)
 							TheEva->setShouldPlay(message);
 					}
@@ -228,7 +306,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::update()
 						TheAudio->addAudioEvent(&neutralizedSound);
 						TheInGameUI->message(TheGameText->fetch("MESSAGE:StealthNeutralized"));
 
-						EvaMessage message = stealth ? stealth->getOwnDetectionEvaEvent() : EVA_Invalid;
+						EvaMessage message = CC3Stealth::getOwnDetectionEva(them);
 						if (message != EVA_Invalid && TheEva != nullptr)
 							TheEva->setShouldPlay(message);
 					}
@@ -236,7 +314,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::update()
 			}
 
 			if (stealth)
-				stealth->markAsDetected(data->m_updateRate + 1);
+				CC3Stealth::markAsDetected(them, data->m_updateRate + 1);
 			else if (ra3Disguise)
 				ra3Disguise->markAsDetected(data->m_updateRate + 1);
 			else
@@ -267,7 +345,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::update()
 				for (ContainedItemsList::const_iterator it = contain->getContainedItemsList()->begin(); it != contain->getContainedItemsList()->end(); ++it)
 				{
 					Object *rider = *it;
-					StealthUpdate *riderStealth = rider->getStealth();
+					const Bool riderStealth = CC3Stealth::has(rider);
 					RA3SpecialDisguiseUpdate *riderDisguise = riderStealth ? nullptr : RA3SpecialDisguiseUpdate::of(rider);
 					const Bool riderFieldStealth = (!riderStealth && !riderDisguise) ? RA3WeaponStatuses::hasFieldInvisibilityGrant(rider) : FALSE;
 					if (riderStealth || riderDisguise || riderFieldStealth)
@@ -276,7 +354,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::update()
 						if (self->getControllingPlayer() != rider->getControllingPlayer() && self->getRelationship(rider) != ALLIES)
 						{
 							if (riderStealth)
-								riderStealth->markAsDetected(data->m_updateRate + 2);
+								CC3Stealth::markAsDetected(rider, data->m_updateRate + 2);
 							else if (riderDisguise)
 								riderDisguise->markAsDetected(data->m_updateRate + 2);
 							else
@@ -337,12 +415,17 @@ void RA3StealthDetectorUpdate::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3StealthDetectorUpdate::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// 2: the misses
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 
 	UpdateModule::xfer(xfer);
 	xfer->xferBool(&m_enabled);
+	if (version >= 2)
+	{
+		xfer->xferBool(&m_drowsy);
+		xfer->xferUnsignedInt(&m_misses);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
