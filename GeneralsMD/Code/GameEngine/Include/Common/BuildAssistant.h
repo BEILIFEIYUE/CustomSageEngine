@@ -125,28 +125,20 @@ public:
 
 	BuildAssistant();
 	virtual ~BuildAssistant() override;
-	static BuildAssistant *create();		///< OpenCNC: the current game's
+	static BuildAssistant *create();		///< the current game's: ZHBuildAssistant, RA3BuildAssistant
 
-	virtual void init() override;					///< for subsytem
+	virtual void init() override { }			///< for subsytem
 	virtual void reset() override;					///< for subsytem
-	virtual void update() override;				///< for subsytem
-
-	/// iterate the "footprint" area of a structure at the given "sample resolution"
-	void iterateFootprint( const ThingTemplate *build,
-												 Real buildOrientation,
-												 const Coord3D *worldPos,
-												 Real sampleResolution,
-												 IterateFootprintFunc func,
-												 void *funcUserData );
+	virtual void update() override = 0;		///< for subsytem
 
 	/// create object from a build and put it in the world now
 	virtual Object *buildObjectNow( Object *constructorObject, const ThingTemplate *what,
-																	const Coord3D *pos, Real angle, Player *owningPlayer );
+																	const Coord3D *pos, Real angle, Player *owningPlayer ) = 0;
 
 	/// using the "line placement" for objects (like walls etc) create that line of objects line
 	virtual void buildObjectLineNow( Object *constructorObject, const ThingTemplate *what,
 																	 const Coord3D *start, const Coord3D *end, Real angle,
-																	 Player *owningPlayer );
+																	 Player *owningPlayer ) = 0;
 
 	/// query if we can build at this location
 	virtual LegalBuildCode isLocationLegalToBuild( const Coord3D *worldPos,
@@ -154,81 +146,39 @@ public:
 																								 Real angle,  // angle to construct 'build' at
 																								 UnsignedInt options,		// use LocationLegalToBuildOptions
 																								 const Object *builderObject,
-																								 Player *player);
-
-	/// query if we can build at this location
-	virtual LegalBuildCode isLocationClearOfObjects( const Coord3D *worldPos,
-																								 const ThingTemplate *build,
-																								 Real angle,  // angle to construct 'build' a
-																								 const Object *builderObject,
-																								 UnsignedInt options,
-																								 Player *thePlayer);
-
-	/// Adds bib highlighting for this location.
-	virtual void addBibs( const Coord3D *worldPos,
-																	const ThingTemplate *build );
+																								 Player *player) = 0;
 
 	/// tiling wall object helper function, we can use this to "tile" walls when building
 	virtual TileBuildInfo *buildTiledLocations( const ThingTemplate *thingBeingTiled,
 																							Real angle, // angle to construct thing being tiled
 																						  const Coord3D *start, const Coord3D *end,
 																						  Real tilingSize, Int maxTiles,
-																							Object *builderObject );
-
-	/// return the "scratch pad" array that can be used to create a line of build locations
-	virtual Coord3D *getBuildLocations() { return m_buildPositions; }
+																							Object *builderObject ) = 0;
 
 	/// is the template a line build object, like a wall
-	virtual Bool isLineBuildTemplate( const ThingTemplate *tTemplate );
+	virtual Bool isLineBuildTemplate( const ThingTemplate *tTemplate ) = 0;
 
 	/// are all the requirements for making this unit satisfied
-	virtual CanMakeType canMakeUnit( Object *builder, const ThingTemplate *whatToBuild ) const;
+	virtual CanMakeType canMakeUnit( Object *builder, const ThingTemplate *whatToBuild ) const = 0;
 
 	/// are all the requirements for making this unit (except available cash) are satisfied
-	virtual Bool isPossibleToMakeUnit( Object *builder, const ThingTemplate *whatToBuild ) const;
+	virtual Bool isPossibleToMakeUnit( Object *builder, const ThingTemplate *whatToBuild ) const = 0;
 
 	/// sell an object
-	virtual void sellObject( Object *obj );
-	virtual Bool isSellable( const Object *obj ) const { return TRUE; }		///< (OpenCNC) can it be sold at all
+	virtual void sellObject( Object *obj ) = 0;
+	virtual Bool isSellable( const Object *obj ) const { return TRUE; }		///< can it be sold at all
 
-	void xferTheSellList(Xfer *xfer );
-
-	/// (OpenCNC) clears a building's place as for a dozer's building: what a building removes (shrubs,
-	/// rubble) goes, the player's and neutral units are told to move off; 'ignore' (the unit becoming the building) is
-	/// left alone. FALSE when something could not be moved
-	Bool clearForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle, Player *playerToBuild,
-	                           const Object *ignore = nullptr );
+	/// clears a building's place: what a building removes (shrubs, rubble) goes, the player's and neutral units are told to
+	/// move off; 'ignore' (the unit becoming the building) is left alone. FALSE when something could not be moved
+	virtual Bool clearForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle, Player *playerToBuild,
+	                                   const Object *ignore = nullptr ) = 0;
 	/// some objects will be "cleared" automatically when constructing
-	Bool isRemovableForConstruction( Object *obj );
+	virtual Bool isRemovableForConstruction( Object *obj ) = 0;
 
-	/// (OpenCNC, checkSampleBuildLocation) TRUE: allows says whether build may stand on this ground; z: how high it stands there
-	virtual Bool judgesGround( const ThingTemplate *build, const Coord3D &at, Int cellType, Real &z, Bool &allows ) const { return FALSE; }
+	void xferTheSellList(Xfer *xfer );		///< (in every game's saves)
 
 protected:
 
-	// OpenCNC: what a game changes of these rules; Zero Hour's here
-	virtual void onBuilt( Object *obj, Player *owner ) const { }										///< buildObjectNow's: made, not placed yet
-	virtual void fitFootprint( GeometryInfo &geom ) const { }											///< the box tested against what is there
-	virtual void placeOnSurface( Coord3D &pos ) const { }												///< how high a building stands there
-	virtual Bool testsGround( const ThingTemplate *build, const Coord3D &pos, Real angle, LegalBuildCode &result ) const { return FALSE; }	///< TRUE: result, no samples
-	virtual Bool standsOnWater( const ThingTemplate *build ) const { return FALSE; }
-	virtual Bool judgesFlatness( const ThingTemplate *build, const Coord3D &pos, Real angle, Bool &flat ) const { return FALSE; }	///< TRUE: flat, not the samples' heights
-	virtual Bool isFactoryBusy( const Object *factory ) const { return FALSE; }
-	virtual Bool paysAsBuilt( const Object *factory, const ThingTemplate *what ) const { return FALSE; }	///< the money is not asked for when it is queued
-	virtual Bool sellsItself( Object *obj, Bool &begun ) const { return FALSE; }							///< TRUE: begun or not, no sell list
-
-	/// clear the area of removable objects for construction
-	void clearRemovableForConstruction( const ThingTemplate *whatToBuild,
-																			const Coord3D *pos, Real angle );
-
-	/// will move objects that can move out of the way.
-	/// will return false if there are objects that cannot be moved out of the way.
-	Bool moveObjectsForConstruction( const ThingTemplate *whatToBuild,
-																	 const Coord3D *pos, Real angle, Player *playerToBuild,
-																	 const Object *ignore = nullptr );
-
-	Coord3D *m_buildPositions;			///< array used to create a line of build locations (think walls)
-	Int m_buildPositionSize;				///< number of elements in the build position array
 	ObjectSellList m_sellList;			///< list of objects currently going through the "sell process"
 
 };

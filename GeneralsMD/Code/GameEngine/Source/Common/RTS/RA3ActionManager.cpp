@@ -24,27 +24,35 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3ActionManager.h"
+#include "Common/ZHActionManager.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
+#include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/DockUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3QueueDockBehavior.h"
+#include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/Weapon.h"
 
 //-------------------------------------------------------------------------------------------------
 ActionManager *ActionManager::create()
 {
 	if (TheGlobalData && TheGlobalData->m_ra3Only)
 		return NEW RA3ActionManager;
-	return NEW ActionManager;
+	return NEW ZHActionManager;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -66,6 +74,12 @@ Bool RA3ActionManager::isOtherSupplyDock( const Object *obj, const Object *dest,
 	if( CC3TiberiumCrystalBehavior::of( dest ) != nullptr )
 	{
 		allows = CC3SupplyTruckAIUpdate::of( obj ) != nullptr;
+		return TRUE;
+	}
+	// (Command & Conquer 3: his own refinery, with something to bring)
+	if( CC3SupplyCenterDockUpdate::of( dest ) != nullptr )
+	{
+		allows = boxes != 0 && dest->getControllingPlayer() == obj->getControllingPlayer();
 		return TRUE;
 	}
 	const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( dest );
@@ -112,14 +126,6 @@ Bool RA3ActionManager::judgesParking( const Object *aircraft, const Object *airf
 	}
 	parks = FALSE;
 	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) the CanAlwaysEnterObjectFilter (RA3SlaughterContain: the Soviet crane's): one it
-/// takes may be told in whatever the container holds and its own transport slots (a vehicle has none)
-Bool RA3ActionManager::alwaysMayEnter( const ContainModuleInterface *contain, const Object *obj ) const
-{
-	return RA3OpenContain::canAlwaysEnter( contain, obj );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -170,4 +176,735 @@ Bool RA3ActionManager::judgesAttack( const Object *obj, const Object *target, Co
 			result = r;
 	}
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// a human player's order to a target he may not see
+Bool RA3ActionManager::isShroudedForAction( const Object *source, const Object *target, CommandSourceType commandSource ) const
+{
+	return source && target && source->getControllingPlayer() &&
+		source->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN && commandSource != CMD_FROM_SCRIPT &&
+		target->getShroudedStatus( source->getControllingPlayer()->getPlayerIndex() ) >= getShroudOutOfReach();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 83A470
+Bool RA3ActionManager::canGetRepairedAt( const Object *obj, const Object *repairDest, CommandSourceType commandSource )
+{
+
+	// sanity
+	if( obj == nullptr || repairDest == nullptr )
+		return FALSE;
+
+	Relationship r = obj->getRelationship(repairDest);
+
+	// only available by our allies
+	if( r != ALLIES )
+		return FALSE;
+
+	// dead objects cannot be repaired
+	if( obj->isEffectivelyDead() )
+		return FALSE;
+
+	// If I can't move, I can't get repaired
+	if( !obj->isMobile() )
+		return FALSE;
+
+	// nothing can be done with things that are under construction
+	if( obj->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) ||
+			repairDest->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		return FALSE;
+
+	// Can't get repaired at something being sold
+	if( repairDest->testStatus(OBJECT_STATUS_SOLD) )
+		return FALSE;
+
+	// only vehicles can go get repaired at something
+	if( obj->isKindOf( KINDOF_VEHICLE ) == FALSE )
+		return FALSE;
+
+	// vehicles can only be repaired at something that is designated as a repair pad
+	if (obj->isKindOf( KINDOF_AIRCRAFT ))
+	{
+		// aircraft require an airfield.
+		if( !obj->isAboveTerrain() ||
+					repairDest->isKindOf( KINDOF_FS_AIRFIELD ) == FALSE )
+			return FALSE;
+	}
+	else
+	{
+		if( repairDest->isKindOf( KINDOF_REPAIR_PAD ) == FALSE )
+			return FALSE;
+	}
+
+	// if I am at full health, I can't get repair there
+	BodyModuleInterface *body = obj->getBodyModule();
+	if( body->getHealth() == body->getMaxHealth() )
+		return FALSE;
+
+	// if the target is in the shroud, we can't do anything
+	if (isShroudedForAction(obj, repairDest, commandSource))
+		return FALSE;
+
+	// all is well, we can be repaired here
+	return TRUE;
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 83A5E0, 83A920
+Bool RA3ActionManager::canTransferSuppliesAt( const Object *obj, const Object *transferDest )
+{
+
+	// sanity
+	if( obj == nullptr || transferDest == nullptr )
+		return FALSE;
+
+	if( transferDest->isEffectivelyDead() )
+	{
+		return FALSE;
+	}
+
+	// nothing can be done with things that are under construction
+	if( obj->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) ||
+			transferDest->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		return FALSE;
+
+	// Can't transfer at something being sold
+	if( transferDest->testStatus(OBJECT_STATUS_SOLD) )
+		return FALSE;
+
+	// I must be something with a Supply Transferring AI interface
+	const AIUpdateInterface *ai= obj->getAI();
+	if( ai == nullptr )
+		return FALSE;
+
+	const SupplyTruckAIInterface* supplyTruck = ai->getSupplyTruckAIInterface();
+	if( supplyTruck == nullptr )
+		return FALSE;
+
+	// (ore nodes, crystals, refineries)
+	Bool dockAllows = FALSE;
+	const Bool otherDock = isOtherSupplyDock( obj, transferDest, supplyTruck->getNumberBoxes(), dockAllows );
+	if( otherDock && !dockAllows )
+		return FALSE;
+
+	// if he is not a warehouse or a center, then shut the hell up
+	if( !otherDock )
+		return FALSE;
+
+	// We do not check ClearToApproach, as it is a temporary failure that is handled
+	// in the state logic.  This function is for Legality, not conditionals.
+	// however, we DO check for the unit to be available (cf Chinook) (srj)
+	if (!supplyTruck->isAvailableForSupplying())
+		return FALSE;
+
+	// if the target is in the shroud, we can't do anything
+//	if (isShroudedForAction(obj, transferDest))
+//		return FALSE;
+	//Commented out to show it is an intentional difference to most commands.
+
+	// Fogged is okay for player, and anything is okay for AI.
+	Player *objPlayer = obj->getControllingPlayer();
+	if( objPlayer )
+	{
+		if( objPlayer->getPlayerType() == PLAYER_HUMAN &&
+			transferDest->getShroudedStatus( objPlayer->getPlayerIndex() ) == OBJECTSHROUD_SHROUDED )
+		{
+			return FALSE;
+		}
+	}
+
+	// all is well, we can transfer here
+	return TRUE;
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 83A790 (with no railed transports)
+Bool RA3ActionManager::canDockAt( const Object *obj, const Object *dockDest, CommandSourceType commandSource )
+{
+
+	// look for a dock interface
+	DockUpdateInterface *di = nullptr;
+	for (BehaviorModule **u = dockDest->getBehaviorModules(); *u; ++u)
+	{
+		if ((di = (*u)->getDockUpdateInterface()) != nullptr)
+			break;
+	}
+	if( di == nullptr )
+		return FALSE;  // no dock update interface, can't possibly dock
+
+/*
+	// can't dock if the dock is closed
+	if( di->isDockOpen() == FALSE )
+		return FALSE;
+*/
+
+	// transferring supplies is a valid docking action
+	if( canTransferSuppliesAt( obj, dockDest ) == TRUE )
+		return TRUE;
+
+	// cannot dock
+	return FALSE;
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 83A9A0
+Bool RA3ActionManager::canGetHealedAt( const Object *obj, const Object *healDest, CommandSourceType commandSource )
+{
+
+	// sanity
+	if( obj == nullptr || healDest == nullptr )
+		return FALSE;
+
+	Relationship r = obj->getRelationship(healDest);
+
+	// only available by our allies
+	if( r != ALLIES )
+		return FALSE;
+
+	// dead objects cannot be healed
+	if( healDest->isEffectivelyDead() )
+		return FALSE;
+
+	// nothing can be done with things that are under construction
+	if( obj->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) ||
+			healDest->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		return FALSE;
+
+	// Can't get healed at something being sold
+	if( healDest->testStatus(OBJECT_STATUS_SOLD) )
+		return FALSE;
+
+	// only infantry can go get "healed" somewhere (vehicles get "repaired")
+	if( obj->isKindOf( KINDOF_INFANTRY ) == FALSE )
+		return FALSE;
+
+	// infantry can only be healed at something that is designated as a heal pad
+	if( healDest->isKindOf( KINDOF_HEAL_PAD ) == FALSE )
+		return FALSE;
+
+	// if the target is in the shroud, we can't do anything
+	if (isShroudedForAction(obj, healDest, commandSource))
+		return FALSE;
+
+	BodyModuleInterface *body = obj->getBodyModule();
+	if( body && body->getHealth() == body->getMaxHealth() )
+	{
+		//No point in healing if you have full health!
+		return FALSE;
+	}
+
+	// all is well, we can be healed here
+	return TRUE;
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 83AA80 is an engineer's DozerAIUpdate's only (6ED970, 7DCAB0): nothing has one
+Bool RA3ActionManager::canRepairObject( const Object *obj, const Object *objectToRepair, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 83ABF0: a DOZER only, no object is one
+Bool RA3ActionManager::canResumeConstructionOf( const Object *obj, const Object *objectBeingConstructed, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// no such rule (its crate module is Generals')
+Bool RA3ActionManager::canConvertObjectToCarBomb( const Object *obj, const Object *objectToConvert, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// no such rule (its crate module is Generals')
+Bool RA3ActionManager::canHijackVehicle( const Object *obj, const Object *ObjectToHijack, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// no such rule (its crate modules are Generals')
+Bool RA3ActionManager::canSabotageBuilding( const Object *obj, const Object *objectToSabotage, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// an engineer enters what he captures (canEnterObject)
+Bool RA3ActionManager::canCaptureBuilding( const Object *obj, const Object *objectToCapture, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// no such rule
+Bool RA3ActionManager::canDisableVehicleViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource, Bool checkSourceRequirements )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// no such rule
+Bool RA3ActionManager::canStealCashViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// no such rule
+Bool RA3ActionManager::canDisableBuildingViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 838460: the power's module decides (RA3SpecialAbilityUpdate); SpecialPowerType is Generals'
+Bool RA3ActionManager::canDoSpecialPowerAtLocation( const Object *obj, const Coord3D *loc, CommandSourceType commandSource, const SpecialPowerTemplate *spTemplate, const Object *objectInWay, UnsignedInt commandOptions, Bool checkSourceRequirements )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 8384B0: as at a location
+Bool RA3ActionManager::canDoSpecialPowerAtObject( const Object *obj, const Object *target, CommandSourceType commandSource, const SpecialPowerTemplate *spTemplate, UnsignedInt commandOptions, Bool checkSourceRequirements)
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 838500, 838540: as at a location
+Bool RA3ActionManager::canDoSpecialPower( const Object *obj, const SpecialPowerTemplate *spTemplate, CommandSourceType commandSource, UnsignedInt commandOptions, Bool checkSourceRequirements )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// no such rule
+Bool RA3ActionManager::canMakeObjectDefector( const Object *obj, const Object *objectToMakeDefector, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// no such rule (SpecialPowerUpdateInterface is Generals')
+Bool RA3ActionManager::canOverrideSpecialPowerDestination( const Object *obj, const Coord3D *loc, SpecialPowerType spType, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+
+#ifdef ALLOW_SURRENDER
+//-------------------------------------------------------------------------------------------------
+Bool RA3ActionManager::canPickUpPrisoner( const Object *obj, const Object *prisoner, CommandSourceType commandSource )
+{
+	return FALSE;
+}
+#endif
+
+//-------------------------------------------------------------------------------------------------
+/// 83AC60 and 716480 (what the container itself says: its vt+148); a RA3OpenContain with a CanAlwaysEnterObjectFilter: only its own rules
+Bool RA3ActionManager::canEnterObject( const Object *obj, const Object *objectToEnter, CommandSourceType commandSource, CanEnterType mode )
+{
+
+	// sanity
+	if( obj == nullptr || objectToEnter == nullptr )
+		return FALSE;
+
+	if( obj == objectToEnter )
+	{
+		//You can't contain yourself (crash fix for pow truck reselection)
+		return FALSE;
+	}
+
+	// can't enter dead things
+	if( objectToEnter->isEffectivelyDead() )
+		return FALSE;
+
+	// if the target is in the shroud, we can't do anything
+	if (isShroudedForAction(obj, objectToEnter, commandSource))
+		return FALSE;
+
+	// nothing can be done with things that are under construction
+	if( obj->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) ||
+			objectToEnter->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+	{
+		return FALSE;
+	}
+
+	// Can't enter something being sold
+	if( objectToEnter->testStatus(OBJECT_STATUS_SOLD) )
+		return FALSE;
+	if ( ( ( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) ||  //As in, Angry Mob Members, Cargo Planes
+		obj->isKindOf( KINDOF_MOB_NEXUS ) ) && !squadMayEnter( obj, objectToEnter ) ) ||
+		objectToEnter->isKindOf( KINDOF_IGNORED_IN_GUI ) )  // As in Cargo Planes
+	{
+
+		return FALSE;
+	}
+
+
+  if (objectToEnter->isDisabledByType( DISABLED_SUBDUED ) && subduedShutsDoors())
+    return FALSE; // a microwave tank has soldered the doors shut
+
+
+	if( obj->isKindOf( KINDOF_STRUCTURE ) || obj->isKindOf( KINDOF_IMMOBILE ) )
+	{
+		//Structures or immobiles can't garrison
+		return FALSE;
+	}
+
+	// Special case for unmanned vehicles. Any infantry unit can take over any unmanned vehicle!
+	if( obj->isKindOf( KINDOF_INFANTRY ) && objectToEnter->isDisabledByType( DISABLED_UNMANNED ) )
+	{
+		if( !obj->isKindOf( KINDOF_REJECT_UNMANNED ) )
+		{
+			//But only if it's allowed to.
+			return TRUE;
+		}
+	}
+
+	// Special case for aircraft.
+	if( obj->isKindOf( KINDOF_AIRCRAFT ) && objectToEnter->isKindOf( KINDOF_FS_AIRFIELD ) )
+	{
+		if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) && obj->getCarrierDeckHeight() >= obj->getPosition()->z )
+		{
+			return FALSE;
+		}
+
+		if (!obj->isAboveTerrain())
+			return FALSE;
+
+		Bool parks = FALSE;
+		if (judgesParking( obj, objectToEnter, parks ))
+			return parks;
+
+		if( obj->getControllingPlayer() == objectToEnter->getControllingPlayer() )
+		{
+			//Kris -- added code to prevent aircraft from landing in any airstrips other than their own!
+
+			/// @todo srj -- this is horrible, but expedient.
+			for (BehaviorModule** i = objectToEnter->getBehaviorModules(); *i; ++i)
+			{
+				ParkingPlaceBehaviorInterface* pp = (*i)->getParkingPlaceBehaviorInterface();
+				if (pp == nullptr)
+					continue;
+
+				if (pp->hasReservedSpace(obj->getID()))
+					return TRUE;
+
+				if (pp->shouldReserveDoorWhenQueued(obj->getTemplate()) && pp->hasAvailableSpaceFor(obj->getTemplate()))
+					return TRUE;
+			}
+		}
+		return FALSE;
+	}
+
+	// first, see if we'd like to collide with 'other'
+	for (BehaviorModule** m = obj->getBehaviorModules(); *m; ++m)
+	{
+		CollideModuleInterface* collide = (*m)->getCollide();
+		if (!collide)
+			continue;
+
+		if( collide->wouldLikeToCollideWith( objectToEnter ) )
+		{
+			//I thought this was a little confusing that it would return TRUE here before
+			//getting to any of the other checks. The key is that it usually doesn't return
+			//TRUE because most things aren't trying to collide with objects. This is different
+			//for terrorist converting carbombs, and pilots entering vehicles. In these cases,
+			//the vehicles don't have transport capacities, therefore returning true here
+			//foregoes that checking later on.
+			return TRUE;
+		}
+	}
+
+#ifdef ALLOW_SURRENDER
+	if( objectToEnter->isKindOf( KINDOF_PRISON ) )
+	{
+		//We can't manually enter a prison!
+		return FALSE;
+	}
+#endif
+
+#ifdef ALLOW_SURRENDER
+	if( objectToEnter->isKindOf( KINDOF_POW_TRUCK ) )
+	{
+		//We can't manually enter POWTruck, either!
+		return FALSE;
+	}
+#endif
+
+	// make sure our objectToEnter has a contain module.
+	ContainModuleInterface *contain = objectToEnter->getContainFor(obj, mode == CHECK_CAPACITY);
+	if( !contain )
+	{
+		return FALSE;
+	}
+
+	// only the container's own rules
+	if( RA3OpenContain::canAlwaysEnter( contain, obj ) )
+		return contain->isValidContainerFor( obj, FALSE );
+
+	if( contain->isHealContain() )
+	{
+		BodyModuleInterface *body = obj->getBodyModule();
+		if( body->getHealth() == body->getMaxHealth() )
+		{
+			//This container is only used for the purposes of healing and we cannot
+			//enter it with full health. This is not a normal container.
+			return FALSE;
+		}
+	}
+
+	if (mode == COMBATDROP_INTO)
+	{
+		// we don't care about valid container-ness, but we DO care about faction structures...
+		// we aren't allowed to combat drop into them
+		if (objectToEnter->isFactionStructure())
+			return FALSE;
+	}
+	else
+	{
+		Bool checkCapacity = (mode == CHECK_CAPACITY);
+		Int containCount = contain->getContainCount();
+		Int stealthContainCount = contain->getStealthUnitsContained();
+		Int nonStealthContainCount = containCount - stealthContainCount;
+
+		// not ours... must do special checks.
+		if (objectToEnter->getControllingPlayer() != obj->getControllingPlayer())
+		{
+			// not empty... can't do it.
+			if (nonStealthContainCount > 0)
+				return FALSE;
+
+			// faction structure... can't do it.
+			if (objectToEnter->isFactionStructure() && !entersFactionStructures(contain))
+				return FALSE;
+
+			// it's stealth-garrisoned... ignore check-cap and fall thru to
+			// normal isValid test.
+			if (stealthContainCount > 0 && nonStealthContainCount == 0)
+				checkCapacity = FALSE;
+		}
+
+		// if our transport slot count is zero, we can't be transported. so punt.
+		/// @todo srj -- seems like we should check always (not just for checkCap), but scared to change now -- check later
+		if( checkCapacity && obj->getTransportSlotCount() == 0 )
+		{
+			return FALSE;
+		}
+
+		// finally: make sure that objectToEnter is a valid container for obj
+		if( contain->isValidContainerFor( obj, checkCapacity ) == FALSE )
+		{
+			return FALSE;
+		}
+	}
+
+	return TRUE;
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 83AEE0
+CanAttackResult RA3ActionManager::getCanAttackObject( const Object *obj, const Object *objectToAttack, CommandSourceType commandSource, AbleToAttackType attackType )
+{
+	// sanity
+	if( !obj || !objectToAttack || obj->isEffectivelyDead() || objectToAttack->isEffectivelyDead() || objectToAttack == obj )
+	{
+		return ATTACKRESULT_NOT_POSSIBLE;
+	}
+
+	if( !obj->isAbleToAttack() )
+	{
+		return ATTACKRESULT_NOT_POSSIBLE;
+	}
+
+	CanAttackResult ownResult = ATTACKRESULT_NOT_POSSIBLE;
+	if( judgesAttack( obj, objectToAttack, commandSource, attackType, ownResult ) )
+		return ownResult;
+
+	//has any weapons that are capable of inflicting damage. Special damage types are rejected
+	//such as hack weapons... others can be added.
+	CanAttackResult result = obj->getAbleToAttackSpecificObject( attackType, objectToAttack, commandSource );
+	if( result != ATTACKRESULT_NOT_POSSIBLE  )
+	{
+		//Kris: August 5, 2003
+		//Fix a case where the Demo_GLAInfantryWorker is able to attack using his passive bomb upgrade. We don't
+		//want him to allow a visible attack cursor for the player. This code never checked for AutoChoosesSources
+		//logic, but now we will but only when the commandSource is FROM_PLAYER.
+		if( commandSource == CMD_FROM_PLAYER )
+		{
+			//Check if it's got any weapons that can be used.
+			Bool anyValidWeapon = FALSE;
+			for( Int i = 0; i < obj->getWeaponSlotCount();	i++ )
+			{
+				UnsignedInt cmdSourceMask = obj->getWeaponInWeaponSlotCommandSourceMask( (WeaponSlotType)i );
+				if( cmdSourceMask )
+				{
+					anyValidWeapon = TRUE;
+					break;
+				}
+			}
+			if( !anyValidWeapon )
+			{
+				return ATTACKRESULT_NOT_POSSIBLE;
+			}
+		}
+
+		if( result == ATTACKRESULT_INVALID_SHOT && obj->isKindOf( KINDOF_DOZER ) )
+		{
+			//For the case of dozers, we don't ever want to see an attack cursor
+			//unless it's valid on a mine.
+			const Weapon *weapon = obj->getCurrentWeapon();
+			if( weapon && weapon->getDamageType() == DAMAGE_DISARM )
+			{
+				return ATTACKRESULT_NOT_POSSIBLE;
+			}
+		}
+		return result;
+	}
+
+	//Special case code for stinger sites: Stinger sites have no weapons, instead -- their spawns are the weapons, in this case the
+	//stinger soldiers.
+	if( obj->isKindOf( KINDOF_SPAWNS_ARE_THE_WEAPONS ) )
+	{
+		//Look at the spawn behavior and evaluate them!
+		SpawnBehaviorInterface *spawnInterface = obj->getSpawnBehaviorInterface();
+		if( spawnInterface )
+		{
+			//We found the spawn interface, now get the closest slave to the target.
+			Object *slave = spawnInterface->getClosestSlave( objectToAttack->getPosition() );
+
+			if( slave )
+			{
+				result = slave->getAbleToAttackSpecificObject( attackType, objectToAttack, commandSource );
+				if( result != ATTACKRESULT_NOT_POSSIBLE )
+				{
+					return result;
+				}
+			}
+		}
+    else if( result == ATTACKRESULT_NOT_POSSIBLE )// oh dear me. The weird case of a garrisoncontainer being a KINDOF_SPAWNS_ARE_THE_WEAPONS... the AmericaBuildingFirebase
+    {
+      ContainModuleInterface *contain = obj->getContain();
+      if ( contain )
+      {
+        Object *rider = contain->getClosestRider( objectToAttack->getPosition() );
+        if ( rider )
+        {
+          result = rider->getAbleToAttackSpecificObject( attackType, objectToAttack, commandSource );
+          if( result != ATTACKRESULT_NOT_POSSIBLE )
+            return result;
+        }
+      }
+    }
+	}
+
+	return ATTACKRESULT_NOT_POSSIBLE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ActionManager::canFireWeaponAtLocation( const Object *obj, const Coord3D *loc, CommandSourceType commandSource, const WeaponSlotType slot, const Object *objectInWay )
+{
+	//Sanity check
+	if( obj == nullptr || loc == nullptr )
+	{
+		return false;
+	}
+
+	//Make sure we have the right weapon.
+	Weapon *weapon = obj->getWeaponInWeaponSlot( slot );
+	if( !weapon )
+	{
+		return false;
+	}
+
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ActionManager::canFireWeapon( const Object *obj, const WeaponSlotType slot, CommandSourceType commandSource )
+{
+	//Sanity check
+	if( obj == nullptr )
+	{
+		return false;
+	}
+
+	//Make sure we have the right weapon.
+	Weapon *weapon = obj->getWeaponInWeaponSlot( slot );
+	if( !weapon )
+	{
+		return false;
+	}
+
+	return true;
+
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ActionManager::canFireWeaponAtObject( const Object *obj, const Object *target, CommandSourceType commandSource, const WeaponSlotType slot )
+{
+	//Sanity check
+	if( obj == nullptr || target == nullptr )
+	{
+		return FALSE;
+	}
+
+	//Make sure we have the right weapon.
+	Weapon *weapon = obj->getWeaponInWeaponSlot( slot );
+	if( !weapon )
+	{
+		return FALSE;
+	}
+
+	const CanAttackResult result = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, target, commandSource );
+	if( result == ATTACKRESULT_POSSIBLE || result == ATTACKRESULT_POSSIBLE_AFTER_MOVING )
+	{
+		return weapon->estimateWeaponDamage( obj, target ) != 0.0f;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 84C410
+Bool RA3ActionManager::canPlayerGarrison( const Player *player, const Object *target, CommandSourceType commandSource )
+{
+	if (!(player && target))
+		return false;
+
+	if (target->isEffectivelyDead()) {
+		return false;
+	}
+
+	if (target->isKindOf(KINDOF_STRUCTURE) == false)
+		return false;
+
+	ContainModuleInterface *cmi = target->getContain();
+	if (cmi == nullptr)
+		return false;
+
+	if (cmi->isGarrisonable() == false)
+		return false;
+
+	if (player == target->getControllingPlayer())
+	{
+		return true;
+	}
+
+	if (player->getRelationship(target->getTeam()) == NEUTRAL)
+	{
+		// needs to be empty if its not already ours.
+		return cmi->getContainCount() == 0;
+	}
+
+	return false;
 }

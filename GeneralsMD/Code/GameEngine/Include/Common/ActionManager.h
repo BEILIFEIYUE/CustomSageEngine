@@ -55,7 +55,7 @@ enum CanEnterType CPP_11(: Int)
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-class ContainModuleInterface;
+/// What one object may do to another, as the game that runs has it: ZHActionManager, RA3ActionManager.
 class ActionManager : public SubsystemInterface
 {
 
@@ -63,61 +63,39 @@ public:
 
 	ActionManager();
 	virtual ~ActionManager() override;
-	static ActionManager *create();		///< OpenCNC: the current game's
+	static ActionManager *create();		///< the current game's
 
 	virtual void init() override { };							///< subsystem interface
 	virtual void reset() override { };							///< subsystem interface
 	virtual void update() override { };						///< subsystem interface
 
-	//Single unit to unit check
-	Bool canGetRepairedAt( const Object *obj, const Object *repairDest, CommandSourceType commandSource );
-	Bool canTransferSuppliesAt( const Object *obj, const Object *transferDest );
-	Bool canDockAt( const Object *obj, const Object *dockDest, CommandSourceType commandSource );
-	Bool canGetHealedAt( const Object *obj, const Object *healDest, CommandSourceType commandSource );
-	Bool canRepairObject( const Object *obj, const Object *objectToRepair, CommandSourceType commandSource );
-	Bool canResumeConstructionOf( const Object *obj, const Object *objectBeingConstructed, CommandSourceType commandSource );
-	Bool canEnterObject( const Object *obj, const Object *objectToEnter, CommandSourceType commandSource, CanEnterType mode );
-	CanAttackResult getCanAttackObject( const Object *obj, const Object *objectToAttack, CommandSourceType commandSource, AbleToAttackType attackType );
-	Bool canConvertObjectToCarBomb( const Object *obj, const Object *objectToConvert, CommandSourceType commandSource );
-	Bool canHijackVehicle( const Object *obj, const Object *ObjectToHijack, CommandSourceType commandSource ); // LORENZEN
-	Bool canSabotageBuilding( const Object *obj, const Object *objectToSabotage, CommandSourceType commandSource );
-	Bool canCaptureBuilding( const Object *obj, const Object *objectToCapture, CommandSourceType commandSource );
-	Bool canDisableVehicleViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource, Bool checkSourceRequirements = true );
+	virtual Bool canGetRepairedAt( const Object *obj, const Object *repairDest, CommandSourceType commandSource ) = 0;
+	virtual Bool canTransferSuppliesAt( const Object *obj, const Object *transferDest ) = 0;
+	virtual Bool canDockAt( const Object *obj, const Object *dockDest, CommandSourceType commandSource ) = 0;
+	virtual Bool canGetHealedAt( const Object *obj, const Object *healDest, CommandSourceType commandSource ) = 0;
+	virtual Bool canRepairObject( const Object *obj, const Object *objectToRepair, CommandSourceType commandSource ) = 0;
+	virtual Bool canResumeConstructionOf( const Object *obj, const Object *objectBeingConstructed, CommandSourceType commandSource ) = 0;
+	virtual Bool canEnterObject( const Object *obj, const Object *objectToEnter, CommandSourceType commandSource, CanEnterType mode ) = 0;
+	virtual CanAttackResult getCanAttackObject( const Object *obj, const Object *objectToAttack, CommandSourceType commandSource, AbleToAttackType attackType ) = 0;
+	virtual Bool canConvertObjectToCarBomb( const Object *obj, const Object *objectToConvert, CommandSourceType commandSource ) = 0;
+	virtual Bool canHijackVehicle( const Object *obj, const Object *ObjectToHijack, CommandSourceType commandSource ) = 0;
+	virtual Bool canSabotageBuilding( const Object *obj, const Object *objectToSabotage, CommandSourceType commandSource ) = 0;
+	virtual Bool canCaptureBuilding( const Object *obj, const Object *objectToCapture, CommandSourceType commandSource ) = 0;
+	virtual Bool canDisableVehicleViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource, Bool checkSourceRequirements = true ) = 0;
 #ifdef ALLOW_SURRENDER
-	Bool canPickUpPrisoner( const Object *obj, const Object *prisoner, CommandSourceType commandSource );
+	virtual Bool canPickUpPrisoner( const Object *obj, const Object *prisoner, CommandSourceType commandSource ) = 0;
 #endif
-	Bool canStealCashViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource );
-	Bool canSnipeVehicle( const Object *obj, const Object *objectToSnipe, CommandSourceType commandSource );
-	Bool canBribeUnit( const Object *obj, const Object *objectToBribe, CommandSourceType commandSource );
-	Bool canCutBuildingPower( const Object *obj, const Object *building, CommandSourceType commandSource );
-	Bool canDisableBuildingViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource );
-	Bool canDoSpecialPowerAtLocation( const Object *obj, const Coord3D *loc, CommandSourceType commandSource, const SpecialPowerTemplate *spTemplate, const Object *objectInWay, UnsignedInt commandOptions, Bool checkSourceRequirements = true );
-	Bool canDoSpecialPowerAtObject( const Object *obj, const Object *target, CommandSourceType commandSource, const SpecialPowerTemplate *spTemplate, UnsignedInt commandOptions, Bool checkSourceRequirements = true);
-  Bool canDoSpecialPower( const Object *obj, const SpecialPowerTemplate *spTemplate, CommandSourceType commandSource, UnsignedInt commandOptions, Bool checkSourceRequirements = true );
-	Bool canMakeObjectDefector( const Object *obj, const Object *objectToMakeDefector, CommandSourceType commandSource );
-	Bool canFireWeaponAtLocation( const Object *obj, const Coord3D *loc, CommandSourceType commandSource, const WeaponSlotType slot, const Object *objectInWay );
-	Bool canFireWeaponAtObject( const Object *obj, const Object *target, CommandSourceType commandSource, const WeaponSlotType slot );
-  Bool canFireWeapon( const Object *obj, const WeaponSlotType slot, CommandSourceType commandSource );
-	Bool canGarrison( const Object *obj, const Object *target, CommandSourceType commandSource );
-	Bool canOverrideSpecialPowerDestination( const Object *obj, const Coord3D *loc, SpecialPowerType spType, CommandSourceType commandSource );
-
-	//Player to unit check
-	Bool canPlayerGarrison( const Player *player, const Object *target, CommandSourceType commandSource );
-
-	// OpenCNC: what a game changes of these rules; Zero Hour's here
-	virtual ObjectShroudStatus getShroudOutOfReach() const { return OBJECTSHROUD_FOGGED; }	///< as shrouded as this a human player's target is out of reach
-
-protected:
-
-	/// TRUE: dest is a place for supplies that is neither a supply warehouse nor a supply center; allows: obj may transfer there
-	virtual Bool isOtherSupplyDock( const Object *obj, const Object *dest, Int boxes, Bool &allows ) const { return FALSE; }
-	virtual Bool subduedShutsDoors() const { return TRUE; }
-	virtual Bool judgesParking( const Object *aircraft, const Object *airfield, Bool &parks ) const { return FALSE; }	///< TRUE: parks says it
-	virtual Bool alwaysMayEnter( const ContainModuleInterface *contain, const Object *obj ) const { return FALSE; }
-	virtual Bool squadMayEnter( const Object *obj, const Object *container ) const { return FALSE; }		///< a mob's nexus or member may, all the same
-	virtual Bool judgesAttack( const Object *obj, const Object *target, CommandSourceType commandSource, AbleToAttackType type, CanAttackResult &result ) const { return FALSE; }	///< TRUE: result says it
-	virtual Bool entersFactionStructures( const ContainModuleInterface *contain ) const { return FALSE; }
-
+	virtual Bool canStealCashViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource ) = 0;
+	virtual Bool canDisableBuildingViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource ) = 0;
+	virtual Bool canDoSpecialPowerAtLocation( const Object *obj, const Coord3D *loc, CommandSourceType commandSource, const SpecialPowerTemplate *spTemplate, const Object *objectInWay, UnsignedInt commandOptions, Bool checkSourceRequirements = true ) = 0;
+	virtual Bool canDoSpecialPowerAtObject( const Object *obj, const Object *target, CommandSourceType commandSource, const SpecialPowerTemplate *spTemplate, UnsignedInt commandOptions, Bool checkSourceRequirements = true) = 0;
+	virtual Bool canDoSpecialPower( const Object *obj, const SpecialPowerTemplate *spTemplate, CommandSourceType commandSource, UnsignedInt commandOptions, Bool checkSourceRequirements = true ) = 0;
+	virtual Bool canMakeObjectDefector( const Object *obj, const Object *objectToMakeDefector, CommandSourceType commandSource ) = 0;
+	virtual Bool canFireWeaponAtLocation( const Object *obj, const Coord3D *loc, CommandSourceType commandSource, const WeaponSlotType slot, const Object *objectInWay ) = 0;
+	virtual Bool canFireWeaponAtObject( const Object *obj, const Object *target, CommandSourceType commandSource, const WeaponSlotType slot ) = 0;
+	virtual Bool canFireWeapon( const Object *obj, const WeaponSlotType slot, CommandSourceType commandSource ) = 0;
+	virtual Bool canOverrideSpecialPowerDestination( const Object *obj, const Coord3D *loc, SpecialPowerType spType, CommandSourceType commandSource ) = 0;
+	virtual Bool canPlayerGarrison( const Player *player, const Object *target, CommandSourceType commandSource ) = 0;
 };
 
 // EXTERNALS //////////////////////////////////////////////////////////////////////////////////////

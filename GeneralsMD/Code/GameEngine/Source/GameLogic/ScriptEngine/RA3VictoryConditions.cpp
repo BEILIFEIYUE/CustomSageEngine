@@ -38,23 +38,73 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Scripts.h"
+#include "Common/AudioEventRTS.h"
+#include "Common/GameAudio.h"
+#include "Common/GameCommon.h"
+#include "Common/GameEngine.h"
+#include "Common/KindOf.h"
+#include "Common/PlayerList.h"
+#include "Common/PlayerTemplate.h"
+#include "Common/Radar.h"
+#include "Common/Recorder.h"
+#include "GameClient/InGameUI.h"
+#include "GameClient/Diplomacy.h"
+#include "GameClient/GameText.h"
+#include "GameClient/GUICallbacks.h"
+#include "GameClient/MessageBox.h"
+#include "GameClient/GameClient.h"
+#include "GameLogic/GameLogicExtension.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/ScriptActions.h"
+#include "GameLogic/VictoryConditions.h"
+#include "GameNetwork/GameInfo.h"
+#include "GameNetwork/NetworkDefs.h"
 
 //-------------------------------------------------------------------------------------------------
-class RA3VictoryConditions : public VictoryConditions
+/// SAGE 2.0's victory conditions ([CDD1A0], 581070, vtable C07AB8): update 570B30, victory 558290, defeat 558380, one
+/// player's defeat 5583E0, the players 558450
+class RA3VictoryConditions : public VictoryConditionsInterface
 {
 public:
-	virtual Bool hasSinglePlayerBeenDefeated(Player *player) override;
+	RA3VictoryConditions() { reset(); }
 
-protected:
-	virtual Bool areScriptsDeciding() const override { return RA3Scripts::hasRA3Scripts() || RA3Tutorial::isActive(); }
-	virtual Bool needsOpponent() const override { return TRUE; }
-	virtual Bool showsDefeatMessage() const override { return FALSE; }		///< (R7.8) only the announcement
-	virtual void announce(Player *player, Bool won) override;
+	virtual void init() override { reset(); }
+	virtual void reset() override;
+	virtual void update() override;
+
+	virtual Bool hasAchievedVictory(Player *player) override;
+	virtual Bool hasBeenDefeated(Player *player) override;
+	virtual Bool hasSinglePlayerBeenDefeated(Player *player) override;
+	virtual void cachePlayerPtrs() override;
+	virtual Bool isLocalAlliedVictory() override;
+	virtual Bool isLocalAlliedDefeat() override;
+	virtual Bool isLocalDefeat() override;
+	virtual Bool amIObserver() override { return m_isObserver; }
+	virtual UnsignedInt getEndFrame() override { return m_endFrame; }
+
+private:
+	Player *findFirstUndefeatedPlayer();
+	void markAllianceVictorious(Player *victoriousPlayer);
+	Bool multipleAlliancesExist();		///< still in the game
+	Bool multipleAlliancesAtAll();		///< in the game or not
+	void announce(Player *player, Bool won);
+
+	Player *m_players[MAX_PLAYER_COUNT];
+	Int m_localSlotNum;
+	UnsignedInt m_endFrame;
+	Bool m_isDefeated[MAX_PLAYER_COUNT];
+	Bool m_isVictorious[MAX_PLAYER_COUNT];
+	Bool m_localPlayerDefeated;
+	Bool m_singleAllianceRemaining;
+	Bool m_isObserver;
+	Bool m_alliancesCounted;					///< m_oneAllianceAtStart is known
+	Bool m_oneAllianceAtStart;				///< nobody to beat: no victory for being the last alliance
 };
 
 //-------------------------------------------------------------------------------------------------
-VictoryConditions *VictoryConditions::create()
+VictoryConditionsInterface *createVictoryConditions()
 {
+	// only one created, so no MemoryPool usage
 	if (TheGlobalData && TheGlobalData->m_ra3Only)
 		return NEW RA3VictoryConditions;
 	return NEW VictoryConditions;
@@ -238,4 +288,300 @@ Bool RA3VictoryConditions::hasSinglePlayerBeenDefeated(Player *player)
 	// (rules 4, base package 2a M-32) by UnitAISettings' victory filters (ra3KeepsInGameByFilters)
 	player->iterateObjects( ra3VictoryFiltersOn() ? ra3KeepsInGameByFilters : ra3KeepsInGame, &keeps );
 	return !keeps;
+}
+
+//-------------------------------------------------------------------------------------------------
+inline static Bool areAllies(const Player *p1, const Player *p2)
+{
+	if (p1 != p2 &&
+		p1->getRelationship(p2->getDefaultTeam()) == ALLIES &&
+		p2->getRelationship(p1->getDefaultTeam()) == ALLIES)
+		return true;
+
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3VictoryConditions::reset()
+{
+	for (Int i=0; i<MAX_PLAYER_COUNT; ++i)
+	{
+		m_players[i] = nullptr;
+		m_isDefeated[i] = false;
+		m_isVictorious[i] = false;
+	}
+	m_localSlotNum = -1;
+
+	m_localPlayerDefeated = false;
+	m_singleAllianceRemaining = false;
+	m_isObserver = false;
+	m_alliancesCounted = false;
+	m_oneAllianceAtStart = false;
+	m_endFrame = 0;
+
+	m_victoryConditions = VICTORY_NOBUILDINGS | VICTORY_NOUNITS;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3VictoryConditions::multipleAlliancesExist()
+{
+	Player* alive = nullptr;
+
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+	{
+		Player* player = m_players[i];
+
+		if (player && !hasSinglePlayerBeenDefeated(player))
+		{
+			if (alive)
+			{
+				// check to verify they are on the same team
+				if (!areAllies(alive, player))
+				{
+					return true;
+				}
+			}
+			else
+			{
+				alive = player; // save this pointer to check against
+			}
+		}
+	}
+
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3VictoryConditions::multipleAlliancesAtAll()
+{
+	const Player* first = nullptr;
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+	{
+		const Player* player = m_players[i];
+		if (!player)
+			continue;
+		if (!first)
+			first = player;
+		else if (!areAllies(first, player))
+			return true;
+	}
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3VictoryConditions::update()
+{
+	// the map's scripts end the game, not these rules
+	if (RA3Scripts::hasRA3Scripts() || RA3Tutorial::isActive())
+		return;
+	if (!TheRecorder->isMultiplayer() || (m_localSlotNum < 0 && !m_isObserver))
+		return;
+
+	// a game begun with one alliance only has nobody to beat: no victory for being the last alliance left
+	if (!m_alliancesCounted)
+	{
+		m_alliancesCounted = true;
+		m_oneAllianceAtStart = !multipleAlliancesAtAll();
+		if (m_oneAllianceAtStart)
+			DEBUG_LOG(("VictoryConditions: one alliance at the start: no victory by elimination"));
+	}
+
+	// Check for a single winning alliance
+	if (!m_singleAllianceRemaining && !m_oneAllianceAtStart)
+	{
+		if (!multipleAlliancesExist())
+		{
+			m_singleAllianceRemaining = true; // don't check again
+			m_endFrame = TheGameLogic->getFrame();
+
+			Player* victoriousPlayer = findFirstUndefeatedPlayer();
+
+			if (victoriousPlayer)
+			{
+				markAllianceVictorious(victoriousPlayer);
+				announce(victoriousPlayer, TRUE);
+			}
+		}
+	}
+
+	// check for player eliminations
+	for (Int i=0; i<MAX_PLAYER_COUNT; ++i)
+	{
+		Player *p = m_players[i];
+		if (p && !m_isDefeated[i] && hasSinglePlayerBeenDefeated(p))
+		{
+			m_isDefeated[i] = true;
+			if (TheGameLogic->getFrame() > 1)
+			{
+				ThePartitionManager->revealMapForPlayerPermanently( p->getPlayerIndex() );
+				TheGameClient->updateFakeDrawables();
+
+				// (R7.8) only the announcement
+				announce(p, FALSE);
+			}
+
+			if (TheGameInfo)
+			{
+				const Int slotIndex = ThePlayerList->getSlotIndex(p->getPlayerIndex());
+				GameSlot *slot = slotIndex >= 0 ? TheGameInfo->getSlot(slotIndex) : nullptr;
+
+				if (slot && slot->isAI())
+				{
+					DEBUG_LOG(("Marking AI player %s as defeated", TheNameKeyGenerator->keyToName(p->getPlayerNameKey()).str()));
+					slot->setLastFrameInGame(TheGameLogic->getFrame());
+				}
+			}
+
+			// destroy any remaining units (infantry if its a short game, for example)
+			p->killPlayer();
+			PopulateInGameDiplomacyPopup();
+		}
+	}
+
+	// Check if the local player has been eliminated
+	if (!m_localPlayerDefeated && !m_isObserver)
+	{
+		Player *localPlayer = m_players[m_localSlotNum];
+		if (hasSinglePlayerBeenDefeated(localPlayer))
+		{
+			if (!m_singleAllianceRemaining)
+			{
+				//MessageBoxOk(TheGameText->fetch("GUI:Defeat"), TheGameText->fetch("GUI:LocalDefeat"), nullptr);
+			}
+			m_localPlayerDefeated = true;	// don't check again
+			TheRadar->forceOn(localPlayer->getPlayerIndex(), TRUE);
+			SetInGameChatType( INGAME_CHAT_EVERYONE ); // can't chat to allies after death.  Only to other observers.
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Player* RA3VictoryConditions::findFirstUndefeatedPlayer()
+{
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+	{
+		Player* player = m_players[i];
+		if (player && !hasSinglePlayerBeenDefeated(player))
+			return player;
+	}
+
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3VictoryConditions::markAllianceVictorious(Player* victoriousPlayer)
+{
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+	{
+		Player* player = m_players[i];
+		if (player == victoriousPlayer || (player && areAllies(player, victoriousPlayer)))
+			m_isVictorious[i] = true;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3VictoryConditions::hasAchievedVictory(Player *player)
+{
+	if (!player)
+		return false;
+
+	if (!m_singleAllianceRemaining)
+		return false;
+
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+	{
+		if (player == m_players[i])
+		{
+			if (m_isVictorious[i])
+				return true;
+
+			break;
+		}
+	}
+
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3VictoryConditions::hasBeenDefeated(Player *player)
+{
+	if (!player)
+		return false;
+
+	if (!m_singleAllianceRemaining)
+		return false;
+
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+	{
+		if (player == m_players[i])
+		{
+			if (m_isDefeated[i])
+				return true;
+
+			break;
+		}
+	}
+
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3VictoryConditions::cachePlayerPtrs()
+{
+	if (!TheRecorder->isMultiplayer())
+		return;
+
+	Int playerCount = 0;
+	const PlayerTemplate *civTemplate = ThePlayerTemplateStore->findPlayerTemplate( NAMEKEY("FactionCivilian") );
+	for (Int i=0; i<MAX_PLAYER_COUNT; ++i)
+	{
+		Player *player = ThePlayerList->getNthPlayer(i);
+		DEBUG_LOG(("Checking whether to cache player %d - [%ls], house [%ls]", i, player?player->getPlayerDisplayName().str():L"<NOBODY>", (player&&player->getPlayerTemplate())?player->getPlayerTemplate()->getDisplayName().str():L"<NONE>"));
+		if (player && player != ThePlayerList->getNeutralPlayer() && player->getPlayerTemplate() && player->getPlayerTemplate() != civTemplate && !player->isPlayerObserver()
+			&& TheGameLogic->getExtension()->countsForVictory(player))
+		{
+			DEBUG_LOG(("Caching player"));
+			m_players[playerCount] = player;
+			if (m_players[playerCount]->isLocalPlayer())
+				m_localSlotNum = playerCount;
+			++playerCount;
+		}
+	}
+	while (playerCount < MAX_PLAYER_COUNT)
+	{
+		m_players[playerCount++] = nullptr;
+	}
+
+	if (m_localSlotNum < 0)
+	{
+		m_localPlayerDefeated = true;	// if we have no local player, don't check for defeat
+		m_isObserver = true;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3VictoryConditions::isLocalAlliedVictory()
+{
+	if (m_isObserver)
+		return false;
+
+	return (hasAchievedVictory(m_players[m_localSlotNum]));
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3VictoryConditions::isLocalAlliedDefeat()
+{
+	if (m_isObserver)
+		return m_singleAllianceRemaining;
+
+	return (hasBeenDefeated(m_players[m_localSlotNum]));
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3VictoryConditions::isLocalDefeat()
+{
+	if (m_isObserver)
+		return FALSE;
+
+	return (m_localPlayerDefeated);
 }
