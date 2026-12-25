@@ -189,6 +189,7 @@ public:
 	virtual void teamChanged(Team *newTeam) override;
 	virtual void idleForNewOwner(AIUpdateInterface *ai) override;
 	virtual Bool canMoveWhenDisabled() const override;
+	virtual Bool seenThroughFog(Int playerIndex) const override;
 	virtual void applyMapStance(Dict *properties) override;
 	virtual void applyMapRecruitable(Bool recruitable) override;
 	virtual Bool applyMapUpgrade(const AsciiString &name) override;

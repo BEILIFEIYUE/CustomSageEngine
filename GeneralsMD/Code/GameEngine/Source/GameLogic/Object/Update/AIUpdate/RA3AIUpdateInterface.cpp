@@ -371,7 +371,7 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	if (xfer->getXferMode() == XFER_CRC)
 		return;
 
-	XferVersion currentVersion = 18;
+	XferVersion currentVersion = 19;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	if (version >= 18)
@@ -546,7 +546,7 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	}
 	if (version >= 17)
 		xfer->xferReal( &m_explicitGoalDistance );
-	if (version >= 18)
+	if (version >= 19)
 	{
 		xfer->xferObjectID( &m_combineParent );
 		xfer->xferObjectID( &m_combineTarget );

@@ -164,6 +164,9 @@ public:
 	Bool hasKindOf() const { return m_hasKindOf; }
 	Bool hasKindOfBit(Int bit) const
 		{ return bit >= 0 && bit < KINDOF_WORDS * 32 && (m_kindOf[bit >> 5] & (1u << (bit & 31))) != 0; }
+	/// (12-24, the map scan) the same in every game, by its own table: Command & Conquer 3's data asks for kinds by its numbers
+	Bool hasGameKindOfBit(Int bit) const
+		{ return bit >= 0 && bit < KINDOF_WORDS * 32 && (m_gameKindOf[bit >> 5] & (1u << (bit & 31))) != 0; }
 	/// the bit of a KindOf name in the current game's table, -1: not there
 	static Int kindOfBit(const char *name);
 	/// whether a template has a KindOf the engine has under another name or not at all (SHIP, FS_WAR_FACTORY...)
@@ -243,6 +246,7 @@ private:
 	std::vector<AsciiString> m_rules4Statuses;
 	std::vector<AsciiString> m_equivalentTo;	///< (M-45) isEquivalentTo
 	UnsignedInt m_kindOf[KINDOF_WORDS] = {};
+	UnsignedInt m_gameKindOf[KINDOF_WORDS] = {};	///< hasGameKindOfBit
 	UnsignedInt m_kindOfExtra = 0;		///< made with m_kindOf
 	Bool m_hasKindOf = FALSE;
 	Bool m_hasObjectStatuses = FALSE;

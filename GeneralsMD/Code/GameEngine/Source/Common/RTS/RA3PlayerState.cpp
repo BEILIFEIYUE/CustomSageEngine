@@ -398,11 +398,11 @@ static Bool xferPresent( Xfer *xfer, const Part *part )
 }
 
 //=============================================================================
-/** Versions 9 to 16 (xferExtension's). The fields are in the order Generals' player has them (ZHPlayer::xfer, version 8), the ones only it
+/** Versions 9 to 17 (xferExtension's). The fields are in the order Generals' player has them (ZHPlayer::xfer, version 8), the ones only it
 	* has written empty (xferGeneralsNone) */
 void RA3Player::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 16;
+	const XferVersion currentVersion = 17;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

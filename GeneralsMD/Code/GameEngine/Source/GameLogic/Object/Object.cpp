@@ -2022,6 +2022,8 @@ ObjectShroudStatus Object::getShroudedStatus(Int playerIndex) const
 {
 	if (getTemplate()->isKindOf( KINDOF_ALWAYS_VISIBLE ))
 		return OBJECTSHROUD_CLEAR;
+	if (m_extension && m_extension->seenThroughFog( playerIndex ))
+		return OBJECTSHROUD_CLEAR;
 
 	if (m_partitionData)
 		return m_partitionData->getShroudedStatus(playerIndex);

@@ -343,6 +343,7 @@
 #include "GameLogic/Module/CC3OCLSpecialPower.h"
 #include "GameLogic/Module/CC3OCLMonitorSpecialAbilityUpdate.h"
 #include "GameLogic/Module/CC3RadarJamSpecialPower.h"
+#include "GameLogic/Module/CC3RadarScanMapSpecialAbilityUpdate.h"
 #include "GameLogic/Module/CC3RadarHackSpecialPower.h"
 #include "GameLogic/Module/CC3StrafeAreaUpdate.h"
 #include "GameLogic/Module/CC3TransportHelicopterAIUpdate.h"
@@ -988,6 +989,8 @@ void ModuleFactory::init()
 	addModule( CC3OCLMonitorSpecialAbilityUpdate );
 	addModule( RA3RadarJamSpecialPower );
 	addModule( CC3RadarJamSpecialPower );
+	addModule( RA3RadarScanMapSpecialAbilityUpdate );
+	addModule( CC3RadarScanMapSpecialAbilityUpdate );
 	addModule( RA3RadarHackSpecialPower );
 	addModule( CC3RadarHackSpecialPower );
 	addModule( CC3StrafeAreaUpdate );

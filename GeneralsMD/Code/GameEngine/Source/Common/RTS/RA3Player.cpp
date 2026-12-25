@@ -129,6 +129,7 @@ void RA3Player::resetExtension()
 	m_ra3RadarJams.clear();
 	m_ra3RadarHacked = 0;
 	m_radarProducers.clear();
+	m_ra3ScanTime = 0;
 	m_ra3ShareResources = FALSE;
 	m_ra3HandicapPercent = 0;
 	m_ra3EnergyDisablers.clear();
@@ -985,6 +986,8 @@ void RA3Player::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 {
+	if (version >= 17)
+		xfer->xferUnsignedInt(&m_ra3ScanTime);
 	if (version >= 16)
 	{
 		xfer->xferUnsignedInt(&m_ra3RadarHacked);

@@ -80,6 +80,7 @@ public:
 	virtual void teamChanged(Team *newTeam) = 0;	///< (from one to another, after onCapture)
 	virtual void idleForNewOwner(AIUpdateInterface *ai) = 0;
 	virtual Bool canMoveWhenDisabled() const = 0;
+	virtual Bool seenThroughFog(Int playerIndex) const = 0;	///< that player sees it wherever it is
 	virtual void applyMapStance(Dict *properties) = 0;
 	virtual void applyMapRecruitable(Bool recruitable) = 0;
 	virtual Bool applyMapUpgrade(const AsciiString &name) = 0;
