@@ -41,6 +41,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameClient/RA3Eva.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
@@ -399,8 +400,7 @@ Bool RA3AIPlayer::wantedFor( const Player *p )
 	if (gs && gs->isAI() && gs->getAILevel() >= 0 && gs->getAILevel() < RA3AI::DIFFICULTY_COUNT)
 		return TRUE;
 	// OpenCNC (rules 4, Phase 2: 0x00844850 / 0x008D5650) Single-player / campaign computer sides with an ArmyDefinition
-	// (Tutorial lessons 1..6 keep the engine's AIPlayer so scripted tutorial drills remain untouched)
-	if (!RA3AI::campaignSkirmishAINew() || !p || slot >= 0 || RA3Tutorial::state().lesson > 0)
+	if (!RA3AI::mapAIOn() || !p || slot >= 0)
 		return FALSE;
 	if (!TheGameLogic || TheGameLogic->isInShellGame() || TheGameLogic->getGameMode() != GAME_SINGLE_PLAYER)
 		return FALSE;
@@ -529,7 +529,10 @@ void RA3AIPlayer::update()
 	if (campNew && (m_paused || (m_player && m_player->isPlayerDead())))
 		return;
 	if (campNew)
+	{
 		updateCoopMonitor();
+		updateMonitorStatus();
+	}
 	const Bool hunts = !m_scriptHunts.empty();
 	ra3EnemyTable(FALSE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8BD910 from 8C9F80, each update) its target players' table kept
 	if (hunts)
@@ -2749,6 +2752,149 @@ void RA3AIPlayer::setCoopAllowed( Bool allowed )
 		setStrategicDirective(DIR_NORMAL, BEACON_INVALID, nullptr, INVALID_ID);
 }
 
+/// 0x923A20, 0x923430: the FeedbackKey his personality has for the order and the event, then one of its entries for that key, for
+/// who the local player is to him; only while he may be a co-commander (+2244)
+void RA3AIPlayer::sayOfDirective( Int event )
+{
+	if (!RA3AI::mapAIOn() || !m_personality || !m_coopAllowed || !TheGameLogic || !ThePlayerList || !RA3Eva::get())
+		return;
+	const Sage::XmlView &view = m_personality->view;
+	UnsignedInt key = 0;
+	for (const Sage::XmlView &f : view.list("StrategicDirectiveFeedback"))
+		if (f.integer("StrategicDirective") == m_strategicDirective && f.integer("Event") == event)
+			key = f.id("FeedbackKey");
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const auto again = m_feedbackAgain.find(key);
+	const Player *local = ThePlayerList->getLocalPlayer();
+	if (key == 0 || !local || !m_player->getDefaultTeam() || (again != m_feedbackAgain.end() && again->second > now))
+		return;
+	const Relationship r = local->getRelationship(m_player->getDefaultTeam());
+	const Int bit = r == ALLIES ? 0 : r == ENEMIES ? 1 : 2;
+	std::vector<Sage::XmlView> entries;
+	for (const Sage::XmlView &e : view.list("FeedbackEntry"))
+		if (static_cast<UnsignedInt>(e.id("FeedbackKey")) == key && e.flag("FeedbackTo", bit))
+			entries.push_back(e);
+	if (entries.empty())
+		return;
+	const Sage::XmlView &e = entries[entries.size() > 1 ? GameClientRandomValue(0, static_cast<Int>(entries.size()) - 1) : 0];
+	if (const Sage::Asset *eva = e.ref("EvaEvent"))
+		if (eva->instanceName())
+		{
+			RA3Eva::get()->playRA3(eva->instanceName());
+			if (reportFrames())
+				say("%s: says %s%s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), eva->instanceName(),
+				    RA3Eva::get()->hasRA3Event(eva->instanceName()) ? "" : " (no such announcement)");
+		}
+	const Real timeout = e.real("Timeout", 0.0f);
+	if (timeout > 0.0f)
+		m_feedbackAgain[key] = timeout < 86400.0f ? now + static_cast<UnsignedInt>(std::ceil(timeout * LOGICFRAMES_PER_SECOND)) : ~0u;
+}
+
+const char *RA3AIPlayer::monitorStatus() const
+{
+	static const char *const NAMES[] = {"Normal", "BuildingForces", "SendingForces", "InCombat", "InDanger", "Attacking", "Defending",
+		"Expanding", "Assault", "HoldPosition", "HoldObject", "LowOnCredits", "LowOnPower", "OnGuard"};	// (0xBE1FF0)
+	return NAMES[m_monitor];
+}
+
+/// 0x8A04E0. Every CoopMonitorUpdateTime. Nothing of the game's logic reads it
+void RA3AIPlayer::updateMonitorStatus()
+{
+	enum { BUILDING_FORCES = 1, SENDING_FORCES, IN_COMBAT, IN_DANGER, ATTACKING, DEFENDING, EXPANDING, LOW_ON_CREDITS = 11, LOW_ON_POWER, ON_GUARD };
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_nextMonitor)
+		return;
+	m_nextMonitor = now + std::max(1u, static_cast<UnsignedInt>(m_personality->coopMonitorUpdateTime * LOGICFRAMES_PER_SECOND));
+	const Player *human = nullptr;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount() && !human; ++i)
+		if (RA3Scripts::coopPartnerOf(ThePlayerList->getNthPlayer(i)) == this)
+			human = ThePlayerList->getNthPlayer(i);
+	if (!human)
+		return;
+	// a structure that counts for the victory hit in the last 3 seconds, under half its health
+	for (ObjectID id : RA3GlobalSettings1C::playerObjectSet(m_player->getPlayerIndex(), 32 /* VICTORY_CONDITION_STRUCTURES */))
+	{
+		const Object *o = TheGameLogic->findObjectByID(id);
+		const BodyModuleInterface *body = o ? o->getBodyModule() : nullptr;
+		if (!body || body->getMaxHealth() <= 0.0f || body->getHealth() / body->getMaxHealth() >= 0.5f)
+			continue;
+		const UnsignedInt *hit = body->getLastDamageTimestamp();
+		if (hit && *hit + 3 * LOGICFRAMES_PER_SECOND >= now)
+		{
+			m_monitor = IN_DANGER;
+			return;
+		}
+	}
+	// a team that fights; the one nearest the beacon of those sent there
+	Real nearest = FLT_MAX;
+	Bool there = FALSE;
+	for (const Operation &op : m_ops)
+	{
+		if (!op.started)
+			continue;
+		const Team *team = nullptr;
+		Coord3D center = {0.0f, 0.0f, 0.0f};
+		for (const Team &t : op.teams)
+		{
+			Int n = 0;
+			for (ObjectID id : t.members)
+				if (const Object *o = TheGameLogic->findObjectByID(id))
+				{
+					center.x += o->getPosition()->x;
+					center.y += o->getPosition()->y;
+					++n;
+				}
+			if (n > 0)
+			{
+				center.x /= n;
+				center.y /= n;
+				team = &t;
+				break;
+			}
+		}
+		if (!team)
+			continue;
+		const Int s = team->micro.state;
+		if (s == 0 || s == 2 || s == 3 || s == 4)
+		{
+			m_monitor = IN_COMBAT;
+			return;
+		}
+		if (op.targetKind != RA3AI::T_BEACON || !m_hasBeacon)
+			continue;
+		const Real d = std::sqrt(distance2(center, m_beaconPos));
+		if (d >= nearest)
+			continue;
+		nearest = d;
+		// (+1184 and +1097: it is where it was sent, and sees its target; the beacon is no object here, so by the tactic's distance)
+		const RA3AI::StateDef *state = m_personality->strategicStates[op.state];
+		there = op.tactic >= 0 && op.tactic < static_cast<Int>(state->tactics.size()) && d <= state->tactics[op.tactic].distance;
+	}
+	const auto runs = [this](Int a, Int b)
+	{
+		for (const Operation &op : m_ops)
+		{
+			const RA3AI::StateDef *state = m_personality->strategicStates[op.state];
+			if (op.started && op.tactic >= 0 && op.tactic < static_cast<Int>(state->tactics.size()) &&
+				(state->tactics[op.tactic].kind == a || state->tactics[op.tactic].kind == b))
+				return true;
+		}
+		return false;
+	};
+	if (m_emergency & EM_NO_INCOME)
+		m_monitor = LOW_ON_CREDITS;
+	else if (m_hasBeacon)
+		m_monitor = nearest == FLT_MAX ? BUILDING_FORCES : there ? DEFENDING : SENDING_FORCES;
+	else if (!m_player->getEnergy()->hasSufficientPower())
+		m_monitor = LOW_ON_POWER;
+	else if (runs(RA3AI::TK_SIMPLE_EXPANSION, RA3AI::TK_EXACT_EXPANSION))
+		m_monitor = EXPANDING;
+	else if (runs(RA3AI::TK_SIMPLE_ATTACK, RA3AI::TK_DEFENSE_AVOIDANCE_ATTACK))
+		m_monitor = ATTACKING;
+	else
+		m_monitor = ON_GUARD;
+}
+
 void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Coord3D *pos, ObjectID targetId )
 {
 	if (!RA3AI::campaignSkirmishAINew())
@@ -2773,6 +2919,7 @@ void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Co
 			if (const Object *t = TheGameLogic->findObjectByID(targetId))
 				m_beaconPos = *t->getPosition();
 		m_coopClearSince = 0;
+		sayOfDirective(DIRECTIVE_BEGIN);
 	}
 	if (TheGameLogic)
 	{
@@ -2830,6 +2977,7 @@ void RA3AIPlayer::updateCoopMonitor()
 		const Object *t = TheGameLogic->findObjectByID(m_beaconTarget);
 		if (!t || t->isEffectivelyDead())
 		{
+			sayOfDirective(DIRECTIVE_COMPLETE);
 			setStrategicDirective(DIR_NORMAL, BEACON_INVALID, nullptr, INVALID_ID);
 			return;
 		}
@@ -2854,7 +3002,10 @@ void RA3AIPlayer::updateCoopMonitor()
 				}
 			}
 			if (heldByUsOrAlly)
+			{
+				sayOfDirective(DIRECTIVE_COMPLETE);
 				setStrategicDirective(DIR_NORMAL, BEACON_INVALID, nullptr, INVALID_ID);
+			}
 			return;
 		}
 	}
@@ -2888,6 +3039,7 @@ void RA3AIPlayer::updateCoopMonitor()
 		}
 		else if (now >= m_coopClearSince + 30 * LOGICFRAMES_PER_SECOND)
 		{
+			sayOfDirective(DIRECTIVE_COMPLETE);
 			setStrategicDirective(DIR_NORMAL, BEACON_INVALID, nullptr, INVALID_ID);
 		}
 	}

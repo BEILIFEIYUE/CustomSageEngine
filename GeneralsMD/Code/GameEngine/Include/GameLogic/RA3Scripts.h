@@ -100,6 +100,11 @@ const NamedCamera *findNamedCamera(const AsciiString &name);
 Bool isPositionHumanImpassable(const Coord3D &pos);
 Bool isCameraScrollLocked();
 
+/// (Uprising) TOGGLE_LOCK_CURRENT_SELECTION: the player's selection stays as it is; only scripts change it
+Bool isSelectionLocked();
+/// (Uprising) TOGGLE_RADAR_UI: the upper sidebar (the radar, the build bar) faded out
+Bool isUpperSidebarHidden();
+
 /// Scripted shader outline on speaking/highlighted objects (NAMED_OUTLINE: RA3Render::OutlineBits 0x40/0x80/0xC0)
 unsigned scriptOutlineOf(const Object *obj);
 

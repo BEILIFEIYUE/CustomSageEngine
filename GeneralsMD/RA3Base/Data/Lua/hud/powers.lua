@@ -19,6 +19,7 @@
 local ui = require("ui")
 local aim = require("hud.aim")
 local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the protocols' tooltips
+local yuriko = require("hud.yuriko")
 
 local powers = {}
 
@@ -239,15 +240,23 @@ local function setCount(n)
     if not stage or not stage:loadMovie("tacticalplayerpowercommandbutton") then
       break
     end
-    stage.x = math.floor(i / ROWS) * SLOT
-    stage.y = (i % ROWS) * SLOT
+    if yuriko.is(s.faction) then
+      stage.x, stage.y = yuriko.powerSlot(i)
+    else
+      stage.x = math.floor(i / ROWS) * SLOT
+      stage.y = (i % ROWS) * SLOT
+    end
     s.skin(stage)
     local slot = { stage = stage, bttn = stage:child("bttn"), index = i + 1 }
-    for _, name in ipairs({ "quantityText", "timerOverlay0", "timerOverlay1" }) do
+    -- (Uprising: labelText is its movie's own, hidden by its first frame's code)
+    for _, name in ipairs({ "quantityText", "labelText", "timerOverlay0", "timerOverlay1" }) do
       local o = slot.bttn and slot.bttn:child(name)
       if o then
         o.visible = false
       end
+    end
+    if yuriko.is(s.faction) and slot.bttn then
+      yuriko.powerButton(slot.bttn)
     end
     if slot.bttn then
       slot.bttn.clickDisabled = true
@@ -322,12 +331,12 @@ local function show(slot, power)
   end
 end
 
-function powers.attach(stage, skin)
+function powers.attach(stage, skin, faction)
   powers.detach()
   if not stage then
     return false
   end
-  s = { stage = stage, skin = skin or function() end, slots = {}, buttons = {}, since = REFRESH_EVERY, list = {} }
+  s = { stage = stage, faction = faction, skin = skin or function() end, slots = {}, buttons = {}, since = REFRESH_EVERY, list = {} }
   return true
 end
 

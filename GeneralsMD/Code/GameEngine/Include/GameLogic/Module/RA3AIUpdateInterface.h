@@ -317,6 +317,14 @@ public:
 	Bool ra3GivingWayTo( ObjectID id ) const;
 	void ra3ForwardYield();
 	StateMachine *ra3RootMachine() { return getRootStateMachine(); }
+	/// (Uprising 0x57AF80: command 30) guards that object: the root's 80 UnitAIGuardObjectState (RA3FsmTable). FALSE: its machine has none
+	Bool rauGuardObject( Object *guarded );
+	/// (Uprising: AI vt+0x234 / 0x238, +0x7C) its place by the object it guards, turned with it
+	const Coord3D &rauGuardOffset() const { return m_rauGuardOffset; }
+	void setRAUGuardOffset( const Coord3D &offset ) { m_rauGuardOffset = offset; }
+	/// (Uprising: AI vt+0x23C / 0x240, +0x88) how far from the object it guards it attacks
+	Real rauGuardAttackRange() const { return m_rauGuardAttackRange; }
+	void setRAUGuardAttackRange( Real range ) { m_rauGuardAttackRange = range; }
 	const StateMachine *ra3RootMachine() const { return getRootStateMachine(); }
 	void ra3MoverNewPath(Path *path);
 	void doRA3MoverStep(Bool &blocked);
@@ -477,6 +485,8 @@ protected:
 	RA3Mover *m_ra3Mover = nullptr;
 	RA3LocomotorSet m_ra3LocomotorSet;
 	RA3Locomotor *m_ra3CurLocomotor = nullptr;
+	Coord3D m_rauGuardOffset = { 0.0f, 0.0f, 0.0f };
+	Real m_rauGuardAttackRange = 0.0f;
 	Real m_explicitGoalDistance = 0.0f;
 	const RA3LocomotorTemplate *m_ra3AppliedLocomotorTemplate = nullptr;
 	Bool m_ra3HasFinalFacing = FALSE;

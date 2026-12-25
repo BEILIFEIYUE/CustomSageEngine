@@ -150,6 +150,8 @@ public:
 	virtual Bool projectileGetImpactPosition(Coord3D *pos) const override { *pos = m_flightPathEnd; return m_launcherID != INVALID_ID || m_state == STATE_FLYING; }
 	virtual Bool projectileIsArmed() const override { return true; }
 	virtual ObjectID projectileGetLauncherID() const override { return m_launcherID; }
+	/// (Uprising: the projectile interface's +44) the weapon it goes off with
+	const WeaponTemplate *rauDetonationWeapon() const { return m_detonationWeaponTmpl; }
 	virtual void setFramesTillCountermeasureDiversionOccurs(UnsignedInt frames) override { (void)frames; }
 	virtual void projectileNowJammed() override {}
 	virtual void setStoredTarget(ObjectID id) override { m_ra3StoredTargetID = id; }

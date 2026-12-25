@@ -186,6 +186,34 @@ bool atlasRegion(const char *name, int &x0, int &y0, int &x1, int &y1)
 	return true;
 }
 
+bool ddsPixels(const uint8_t *dds, uint32_t size, int &width, int &height, std::vector<uint8_t> &bgra)
+{
+	if (!dds || size < 128 || memcmp(dds, "DDS ", 4) != 0 || !(rd32(dds + 80) & 4))
+		return false;
+	const uint32_t h = rd32(dds + 12), w = rd32(dds + 16), fourcc = rd32(dds + 84);
+	const bool bc1 = fourcc == 0x31545844, bc3 = fourcc == 0x35545844 || fourcc == 0x34545844;
+	const uint32_t blockBytes = bc1 ? 8 : 16, across = (w + 3) / 4, down = (h + 3) / 4;
+	if ((!bc1 && !bc3) || w == 0 || h == 0 || w > 4096 || h > 4096 || 128ull + static_cast<uint64_t>(across) * down * blockBytes > size)
+		return false;
+	width = static_cast<int>(w);
+	height = static_cast<int>(h);
+	bgra.resize(static_cast<size_t>(w) * h * 4);
+	uint8_t px[16][4];
+	for (uint32_t by = 0; by < down; ++by)
+		for (uint32_t bx = 0; bx < across; ++bx)
+		{
+			const uint8_t *b = dds + 128 + (static_cast<size_t>(by) * across + bx) * blockBytes;
+			decodeBlock(bc1 ? b : b + 8, bc1 ? nullptr : b, px);
+			for (uint32_t i = 0; i < 16; ++i)
+			{
+				const uint32_t x = bx * 4 + (i & 3), y = by * 4 + (i >> 2);
+				if (x < w && y < h)
+					memcpy(&bgra[(static_cast<size_t>(y) * w + x) * 4], px[i], 4);
+			}
+		}
+	return true;
+}
+
 bool texturePixels(const char *name, int size, std::vector<uint8_t> &bgra)
 {
 	Region r;

@@ -90,6 +90,14 @@ static void convertSageSideDict(Dict &d)
 		engineName = "FactionCivilian";
 	else if (name.compareNoCase("Commentator") == 0)
 		engineName = "FactionObserver";
+	else
+	{
+		// any other that is a template of the game's own: Uprising's Yuriko (Type PLAYABLE_SP_ONLY, her campaign's three maps)
+		AsciiString own;
+		own.format("Faction%s", name.str());
+		if (ThePlayerTemplateStore && ThePlayerTemplateStore->findPlayerTemplate(NAMEKEY(own)))
+			engineName = own;
+	}
 	d.setAsciiString(TheKey_playerFaction, engineName);
 	// OpenCNC (T1): some Red Alert 3 maps (e.g. Tutorial_Controls_Smith) leave playerIsHuman=true on PlyrNeutral;
 	// non-playable neutral/civilian/observer sides must never claim the local human player slot.

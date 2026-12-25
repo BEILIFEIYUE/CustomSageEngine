@@ -82,6 +82,8 @@
 | 动作 595 | SET_BLOOM_INTENSITY | 0x587640 |
 | 动作 597 | TOGGLE_SHADER_OVERRIDE | 0x59CD20 |
 | 动作 604 | RESET_CAMERA_AT_OBJECT | 0x5981D0 |
+| 动作 575 | TOGGLE_RADAR_UI | 0x587600；界面的监听者 0xAE93D0（0xACB160、0xACB170）让右上角一栏淡入淡出（0xAF5290） |
+| 动作 576 | TOGGLE_LOCK_CURRENT_SELECTION | 0x587620；TheDrawableSelection（0x5227A0、0x5227B0）上锁后，玩家的选中 0x546B70、取消 0x53D4D0、清空 0x548A20 都不起作用，脚本的仍然有效 |
 | 事件脚本 | 受伤 0、造好 1、死亡 2 | 0x7E1A60、0x73B510、0x7E4F40、0x5AD9A0 |
 
 配套的规则（遭遇战和挑战共用）：
@@ -95,62 +97,19 @@
 
 | 动作 | 用到的地图 | 缺什么 |
 |---|---|---|
-| 575 TOGGLE_RADAR_UI | y01、y02、y03 | 0x587600 只通知界面监听者，监听者是谁没找到 |
-| 576 TOGGLE_LOCK_CURRENT_SELECTION | y01、y02、y03、lib_yurikocheatkeys | 0x587620，同上 |
 | 596 OVERRIDE_GLOBAL_TERRAIN_HEIGHT | y01、y03 | 0x5CE300 把一份高度图整片填成一个值并保留原图，谁读这份图没查清 |
 | 598–602 AUDIO_SET_SOUNDEFFECTS_SLIDER_FADEABLE | y02 | 0x504540 只是给淡出做标记；淡出本身（AUDIO_FADE_VOLUME）是红警 3 也有的脚本，引擎里还没有 |
 
 ## 3. 红警 3 也有、但引擎里没有实现的脚本（只记录）
 
-起义时刻的地图用到 35 个。遇到时跳过并在日志里提示一次，不影响关卡载入。
-
-| 名字 | 种类 | 使用次数 | 地图 |
-|---|---|---|---|
-| ADD_TO_MSEC_TIMER | 动作 | 战役 2 | y02_blacksit |
-| AUDIO_FADE_VOLUME | 动作 | 战役 2 | y02_blacksit |
-| CAMERA_TETHER_NAMED | 动作 | 战役 1 | a01_igaprefe |
-| DISABLE_JOYPAD_HUD_FIXED_ELEMENT | 动作 | 教学 2 | tutorial_advanced_smit |
-| GATE_CLOSE | 动作 | 战役 12 | s01_romania_、y01_facility、y03_compound |
-| GATE_OPEN | 动作 | 战役 33 | s01_romania_、y01_facility、y03_compound |
-| NAMED_GARRISON_NEAREST_BUILDING | 动作 | 战役 12 | a01_igaprefe、s01_romania_、y02_blacksit |
-| NAMED_SET_SLEEP_STATUS | 动作 | 战役 1 | a01_igaprefe |
-| PLAY_SOUND_EFFECT_AT_TEAM | 动作 | 战役 16 | j02_okiislan、j03_vladivos、s01_romania_、s03_yucatan_ |
-| SET_COUNTER_TO_NUMBER_OBJECTS_PLAYER_OWNS_WITH_KINDOF | 动作 | 战役 9 | a03_miyako_s |
-| SET_UNIT_REFERENCE | 动作 | 战役 48 | y01_facility、y02_blacksit、y03_compound |
-| TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT | 动作 | 战役 2 | y01_facility |
-| TEAM_CLEAR_MODELCONDITION | 动作 | 战役 1 | y03_compound |
-| TEAM_DELETE_LIVING | 动作 | 战役 7 | s03_yucatan_ |
-| TEAM_FLASH_WHITE | 动作 | 战役 3 | a03_miyako_s、s02_murmansk |
-| TEAM_LOAD_TRANSPORTS | 动作 | 战役 6 | y02_blacksit、y03_compound |
-| TEAM_MOVE_TO_NEAREST_OBJECT_OF_KINDOF_OWNED_BY_PLAYER | 动作 | 战役 12 | s01_romania_ |
-| TEAM_MOVE_TO_NEAREST_OBJECT_OF_TYPE_OWNED_BY_PLAYER | 动作 | 战役 9 | a03_miyako_s |
-| TEAM_SET_SLEEP_STATUS | 动作 | 战役 5 | a01_igaprefe |
-| TEAM_WANDER | 动作 | 挑战 1 | map_mp_3_feasel2 |
-| TERRAIN_RENDER_DISABLE | 动作 | 战役 2 | y01_facility、y03_compound |
-| UNIT_ATTACK_MOVE_TOWARDS_NEAREST_OBJECT_TYPE | 动作 | 战役 4 | y01_facility、y02_blacksit |
-| UNIT_EXECUTE_SEQUENTIAL_SCRIPT_LOOPING | 动作 | 战役 14 | a01_igaprefe、y02_blacksit |
-| UNIT_GAIN_LEVEL | 动作 | 挑战 1 | map_mp_4_feasel13_ep1 |
-| UNIT_GUARD_AREA_FROM_POSITION | 动作 | 战役 1 | j02_okiislan |
-| UNIT_GUARD_OBJECT | 动作 | 战役 4 | y02_blacksit |
-| UNIT_SET_EXPERIENCE_POINTS | 动作 | 挑战 1 | map_mp_2_feasel5_ep1 |
-| DISTANCE_BETWEEN_OBJ | 条件 | 挑战 1、战役 25 | map_mp_4_feasel13_ep1、a01_igaprefe、s01_romania_、s03_yucatan_、y02_blacksit、y03_compound |
-| DISTANCE_BETWEEN_TEAM | 条件 | 挑战 1、战役 32 | map_mp_2_feasel5_ep1、a01_igaprefe、s01_romania_、y02_blacksit |
-| EVAL_TEAM_HEALTH | 条件 | 战役 1 | s01_romania_ |
-| GATE_IS_OPEN | 条件 | 战役 8 | y01_facility、y03_compound |
-| SKIRMISH_COMMAND_BUTTON_READY_PARTIAL | 条件 | 战役 3 | a03_miyako_s |
-| TEAM_EXITED_AREA_PARTIALLY | 条件 | 战役 1 | a01_igaprefe |
-| TEAM_OWNED_BY_PLAYER | 条件 | 战役 1 | y01_facility |
-| UNIT_SPECIAL_POWER_READY | 条件 | 战役 7 | s01_romania_、y02_blacksit |
-
-另外有几个名字认识、但处理函数是空的（什么都不做）：AUDIO_MAKE_SOUND_IMMUNE_TO_FADE、CAMPAIGN_CREATE_AUTO_SAVE、DISABLE_BORDER_SHROUD、MAP_SHROUD_SET_RESHROUD_TIME，以及手柄界面的几个。
-
-这里只查了“有没有实现”。已有实现的共有脚本是否和原版完全一致，没有逐个核对。
+起义时刻的地图用到 35 个。整理在 [RA3-SKIPPED-SCRIPTS.md](RA3-SKIPPED-SCRIPTS.md)：每条的作用、原版地址、用到的地图和缺什么。
 
 ## 4. 战役 13 关
 
 苏联 4、盟军 3、日本 3、百合子 3，全部能载入并跑到第 600 帧。
 
-- 百合子 3 关的本地玩家变成了观察者，等于不能玩，改动前就是这样。`SidesList.cpp` 的 `convertSageSideDict` 不认识 `PlayerTemplate:Yuriko`，把阵营清空，“本地玩家”标记也跟着没了。这是阵营导入的问题，不是脚本，没有改。
+- 百合子 3 关以前的本地玩家是观察者，不能玩。原因是 `SidesList.cpp` 不认识 `PlayerTemplate:Yuriko`，已修好（见 DEVLOG 2026-12-24）。
+- 百合子 3 关有自己的界面（`Data/Lua/hud/yuriko.lua`），开场剧情结束后她一直被选中。窗口测试 `-ra3ui tests/campaign/rau_yuriko_ui`（`CAMPAIGN_MISSION` 11–13）。
 - 只跑了开头，后面才触发的脚本没有在关卡里验证。
 
 ## 5. 其他已知缺口

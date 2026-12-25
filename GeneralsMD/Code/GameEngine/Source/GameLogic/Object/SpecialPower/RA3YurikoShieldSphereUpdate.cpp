@@ -22,7 +22,14 @@
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/Damage.h"
+#include "Common/RandomValue.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
+#include "GameLogic/Module/RA3ProjectileUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 
 void RA3YurikoShieldSphereUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
@@ -44,50 +51,73 @@ RA3YurikoShieldSphereUpdate::RA3YurikoShieldSphereUpdate( Thing *thing, const Mo
 
 RA3YurikoShieldSphereUpdate::~RA3YurikoShieldSphereUpdate() {}
 
-void RA3YurikoShieldSphereUpdate::onShieldAbsorbedDamage(Object *source, Real amount, DamageType incomingType, const Coord3D *hitPos) const
+/** 0x7BD6A0: the weapon of the hit fired by the shield's owner at whoever fired it, FORCE_ATTACKING meanwhile, and the effect where the
+	shield was hit: MinorShieldHitFX for a damage type of MinorShieldDamageTypes, else (and for a projectile) MajorShieldHitFX. The
+	original's shot starts from that place, ours from the owner. One shot fired back is not fired back again at once (another such
+	shield's): ours deals its damage inside this call */
+void RA3YurikoShieldSphereUpdate::fireBack(Object *at, const Coord3D &hit, const WeaponTemplate *weapon, const DamageInfo *damage) const
 {
-	static Bool s_reflecting = FALSE;
-	if (s_reflecting || !source || source->isEffectivelyDead())
-		return;
-	const Object *owner = getObject();
-	if (!owner || source == owner || source->getTeam() == owner->getTeam())
-		return;
-	if (incomingType == DAMAGE_UNRESISTABLE)
-		return;
+	static Bool s_firingBack = FALSE;
 	const RA3YurikoShieldSphereUpdateModuleData *d = getRA3YurikoShieldSphereUpdateModuleData();
-	Bool isMinor = FALSE;
-	if (incomingType >= 0 && incomingType < DAMAGE_NUM_TYPES)
+	Object *owner = const_cast<Object *>(getObject());
+	RA3WeaponTemplateStore *store = dynamic_cast<RA3WeaponTemplateStore *>(TheWeaponStore);
+	if (weapon && at && store && !s_firingBack)
 	{
-		const char *nm = DamageTypeFlags::getBitNames()[incomingType];
-		for (const AsciiString &m : d->m_minorShieldDamageTypes)
-			if (nm && m.compareNoCase(nm) == 0)
-			{
-				isMinor = TRUE;
-				break;
-			}
+		s_firingBack = TRUE;
+		const Bool forced = RA3WeaponStatuses::isOn(owner, "FORCE_ATTACKING");
+		if (!forced)
+			RA3WeaponStatuses::set(owner, "FORCE_ATTACKING", TRUE);
+		store->createAndForceFireTempWeapon(weapon, owner, at);
+		if (!forced)
+			RA3WeaponStatuses::set(owner, "FORCE_ATTACKING", FALSE);
+		s_firingBack = FALSE;
 	}
-	const SageFXList *fx = isMinor && d->m_minorShieldHitFX ? d->m_minorShieldHitFX : d->m_majorShieldHitFX;
-	if (fx)
-		SageFXList::doFXPos(fx, hitPos ? hitPos : owner->getPosition());
-	if (amount > 0.0f)
-	{
-		s_reflecting = TRUE;
-		DamageInfo refl;
-		refl.in.m_damageType = DAMAGE_UNRESISTABLE;
-		refl.in.m_deathType = DEATH_NORMAL;
-		refl.in.m_sourceID = owner->getID();
-		refl.in.m_amount = amount;
-		source->attemptDamage(&refl);
-		s_reflecting = FALSE;
-	}
+	Bool minor = FALSE;
+	if (damage && damage->in.m_damageType >= 0 && damage->in.m_damageType < DAMAGE_NUM_TYPES)
+		if (const char *name = DamageTypeFlags::getBitNames()[damage->in.m_damageType])
+			for (const AsciiString &m : d->m_minorShieldDamageTypes)
+				minor = minor || m.compareNoCase(name) == 0;
+	if (const SageFXList *fx = minor ? d->m_minorShieldHitFX : d->m_majorShieldHitFX)
+		SageFXList::doFXPos(fx, &hit);
 }
 
-void RA3YurikoShieldSphereUpdate::onShieldCaughtShot(const Coord3D &hitPos) const
+/// 0x7CAC80: a hit it took whole, not one of its owner's team. Not ours: nor one of the death type BITTEN (24; the engine has none)
+void RA3YurikoShieldSphereUpdate::onShieldAbsorbedDamage(Object *source, const DamageInfo &damage) const
 {
-	const RA3YurikoShieldSphereUpdateModuleData *d = getRA3YurikoShieldSphereUpdateModuleData();
-	const SageFXList *fx = d->m_minorShieldHitFX ? d->m_minorShieldHitFX : d->m_majorShieldHitFX;
-	if (fx)
-		SageFXList::doFXPos(fx, &hitPos);
+	const Object *owner = getObject();
+	if (!source || source->getTeam() == owner->getTeam())
+		return;
+	const RA3WeaponTemplate *weapon = RA3WeaponTemplate::cast(RA3DamageWeaponScope::current());
+	// from about its middle to the owner's: where that meets the sphere
+	auto between = [](Real lo, Real hi) { return hi - lo > 0.0f ? GameLogicRandomValueReal(lo, hi) : hi; };
+	const Real up = source->getGeometryInfo().getZDeltaToCenterPosition();
+	Coord3D from = *source->getPosition();
+	from.z += between(up * 0.5f, up * 1.5f);
+	Coord3D hit = *owner->getPosition();
+	hit.z += owner->getGeometryInfo().getBoundingSphereRadius();
+	Coord3D met;
+	if (rauSurfaceHit(from, hit, met))
+		hit = met;
+	fireBack(source, hit, weapon, &damage);
+}
+
+/// 0x7BD930: a projectile that runs into it does not go off: its weapon is fired back at what launched it (or at itself), and it is gone
+Bool RA3YurikoShieldSphereUpdate::onShieldCaughtShot(Object *shot, const Coord3D &hitPos) const
+{
+	const ProjectileUpdateInterface *flight = nullptr;
+	for (BehaviorModule **m = shot->getBehaviorModules(); m && *m && !flight; ++m)
+		flight = (*m)->getProjectileUpdateInterface();
+	const WeaponTemplate *weapon = nullptr;
+	if (const RA3BezierProjectileUpdate *bezier = dynamic_cast<const RA3BezierProjectileUpdate *>(flight))
+		weapon = bezier->rauDetonationWeapon();
+	else if (const RA3ProjectileUpdate *straight = dynamic_cast<const RA3ProjectileUpdate *>(flight))
+		weapon = straight->rauDetonationWeapon();
+	if (!weapon)
+		return FALSE;
+	Object *launcher = TheGameLogic->findObjectByID(flight->projectileGetLauncherID());
+	fireBack(launcher, hitPos, weapon, nullptr);
+	TheGameLogic->destroyObject(shot);
+	return TRUE;
 }
 
 void RA3YurikoShieldSphereUpdate::crc( Xfer *xfer ) { RA3ShieldSphereUpdate::crc( xfer ); }

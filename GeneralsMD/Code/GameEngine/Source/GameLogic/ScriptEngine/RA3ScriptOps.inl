@@ -1515,6 +1515,7 @@ void opPitchCamera(const RA3ScriptAction *a)
 /// 0x584540: nothing stays selected, and the computers hold their powers back
 void opDisableInput(const RA3ScriptAction *)
 {
+	const ScriptSelects free(state().selectionLocked);		// (Uprising) 0x58D760: its DESELECT (0x5870E0), locked or not
 	if (TheInGameUI)
 		TheInGameUI->deselectAllDrawables();
 	state().computerPowersPaused = TRUE;
@@ -2392,6 +2393,7 @@ void opTeamAttackMoveTowards(const RA3ScriptAction *a)
 /// 0x592370
 void opSelect(const RA3ScriptAction *a)
 {
+	const ScriptSelects free(state().selectionLocked);
 	Object *u = unitOrRemains(actStr(a, 1));
 	if (!u)
 		return;

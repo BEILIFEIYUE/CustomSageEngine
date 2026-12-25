@@ -172,6 +172,8 @@ public:
 	void setRA3SpeedFrom( ObjectID id ) { m_ra3SpeedFrom = id; }
 	void setRA3SpeedCap( Real cap ) { m_ra3SpeedCap = cap; }
 	Real getRA3SpeedCap() const { return m_ra3SpeedCap; }
+	/// (Uprising 0x70C6C0) the speed it moves at whatever its own is; -1: none, else 0.1 at least
+	void setRAUSpeedOverride( Real speed ) { m_rauSpeedOverride = speed == -1.0f ? -1.0f : ( speed <= 0.1f ? 0.1f : speed ); }
 	Real getRA3TopSpeed( BodyDamageType condition ) const;
 	void setMaxAcceleration( Real accel ) { m_maxAccel = accel; }
 	void setMaxBraking( Real braking ) { m_maxBraking = braking; }
@@ -311,6 +313,7 @@ private:
 	Real m_maxSpeed = 0.0f;
 	Real m_speedMultiplier = 1.0f;
 	Real m_ra3SpeedCap = -1.0f;
+	Real m_rauSpeedOverride = -1.0f;	///< (Uprising: +40)
 	ObjectID m_ra3SpeedFrom = INVALID_ID;
 	Real m_maxAccel = 0.0f;
 	Real m_maxBraking = 0.0f;

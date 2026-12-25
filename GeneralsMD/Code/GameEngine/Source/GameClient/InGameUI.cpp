@@ -3516,6 +3516,9 @@ Real InGameUI::getPlacementAngle()
 //-------------------------------------------------------------------------------------------------
 void InGameUI::selectDrawable( Drawable *draw )
 {
+	if( InGameUIExtension::get().selectionIsLocked() )
+		return;
+
 	draw = const_cast<Drawable *>( InGameUIExtension::get().standIn( draw ) );
 
 	if( draw->isSelected() == FALSE )
@@ -3546,6 +3549,13 @@ void InGameUI::selectDrawable( Drawable *draw )
 /** Clear "selected" status of Drawable. */
 //-------------------------------------------------------------------------------------------------
 void InGameUI::deselectDrawable( Drawable *draw )
+{
+	if( !InGameUIExtension::get().selectionIsLocked() )
+		removeFromSelection( draw );
+}
+
+//-------------------------------------------------------------------------------------------------
+void InGameUI::removeFromSelection( Drawable *draw )
 {
 
 	if( draw->isSelected() )
@@ -3586,6 +3596,9 @@ void InGameUI::deselectDrawable( Drawable *draw )
 //-------------------------------------------------------------------------------------------------
 void InGameUI::deselectAllDrawables()
 {
+	if( InGameUIExtension::get().selectionIsLocked() )
+		return;
+
 	const DrawableList *selected = getAllSelectedDrawables();
 	const Bool hadSelectedDrawables = !selected->empty();
 
@@ -3779,7 +3792,7 @@ void InGameUI::disregardDrawable( Drawable *draw )
 {
 
 	// make sure drawable is no longer selected
-	deselectDrawable( draw );
+	removeFromSelection( draw );
 
 }
 

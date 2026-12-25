@@ -673,6 +673,8 @@ Real RA3Locomotor::getMaxSpeedForCondition( BodyDamageType condition ) const
 	Real speed = getRA3TopSpeed( condition );
 	if (m_ra3SpeedCap != -1.0f && speed > m_ra3SpeedCap)
 		speed = m_ra3SpeedCap;
+	if (m_rauSpeedOverride != -1.0f)	// (Uprising 0x788420: +40 in place of the top speed and its cap +36)
+		return m_rauSpeedOverride;
 	return speed;
 }
 

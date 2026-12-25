@@ -41,6 +41,8 @@ protected:
 	virtual Bool drawOwnLook( const ICoord2D &ul, const ICoord2D &lr ) override;
 	void releaseArt();
 	void ra3PlacePicture( TerrainLogic *terrain );
+	const Sage::Asset *borderPicture() const;	///< the map's own picture (RadarTerrainImage) for what is played in now
+	void ra3MakePicture( Int w, Int h, const std::vector<UnsignedInt> &argb, const char *what );
 
 	// OpenCNC (Red Alert 3, R10.8): Red Alert 3's own look. The map's picture (<map>_art.tga) is the terrain; the
 	// objects are squares at the window's resolution (UIRadarObjectsLayer: structures at least 5 pixels, units 3, a
@@ -55,6 +57,7 @@ protected:
 	TextureClass *m_ra3ArtTexture;							///< the map's picture
 	Image *m_ra3ArtImage;
 	AsciiString m_ra3ArtMap;								///< the map it is of
+	const Sage::Asset *m_ra3Border = nullptr;				///< the RadarTerrainImage it is (nullptr: the map's _art.tga)
 	std::vector<UnsignedInt> m_ra3Special;					///< ObjectIDs of the objects shown by an icon
 	UnsignedInt m_ra3SpecialFrame;							///< (client frame) when they were last looked for
 	struct Dot { Int x, y, w, h; Color color; };

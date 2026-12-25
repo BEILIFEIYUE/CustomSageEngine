@@ -133,6 +133,9 @@ Bool aiKindOfNew();
 /// explicit AI recruitable pool, scripted enemy priorities & base/rebuild/repair controls, AIScriptedTactic,
 /// Co-Commander strategic directives & beacons, and remaining XML data fields
 Bool campaignSkirmishAINew();
+/// the map's own computers play: in the tutorial's lessons too (GGC_RA3_TUTORIAL_AI_OLD=1: there the engine's AIPlayer and what
+/// RA3Scripts did in its place, as before)
+Bool mapAIOn();
 Bool coopPartnerOn();		///< one computer ally is a human player's co-commander, chosen as the original does (GGC_RA3_COOP_PARTNER_OLD)
 Bool skirmishTeamOn();		///< the AI's units are those of the player's default team (GGC_RA3_AI_TEAM_OLD)
 Bool enemyPrioNew();	///< GGC_RA3_AI_ENEMY_PRIO_OLD (RA3AIPlayer.cpp)

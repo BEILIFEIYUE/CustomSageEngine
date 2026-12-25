@@ -48,7 +48,9 @@
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/Common/W3DRadar.h"
 #include "W3DDevice/Common/RA3Radar.h"
+#include "Common/SageW3D.h"
 #include "W3DDevice/GameClient/HeightMap.h"
+#include "W3DDevice/GameClient/RA3/RA3Terrain.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "WW3D2/texture.h"
 #include "WW3D2/gfxcaps.h"
@@ -86,6 +88,7 @@ void RA3Radar::releaseArt()
 	deleteInstance(m_ra3ArtImage);
 	m_ra3ArtImage = nullptr;
 	m_ra3ArtMap.clear();
+	m_ra3Border = nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -178,7 +181,8 @@ void RA3Radar::loadMapPicture( TerrainLogic *terrain )
 	if( map.isEmpty() )
 		map = TheGlobalData->m_mapName;
 	map = RA3Game::originalMap( map );
-	if( map == m_ra3ArtMap && m_ra3ArtImage )
+	const Sage::Asset *border = borderPicture();
+	if( map == m_ra3ArtMap && m_ra3ArtImage && border == m_ra3Border )
 	{
 		ra3PlacePicture( terrain );
 		return;
@@ -189,8 +193,27 @@ void RA3Radar::loadMapPicture( TerrainLogic *terrain )
 	deleteInstance( m_ra3ArtImage );
 	m_ra3ArtImage = nullptr;
 	m_ra3ArtMap = map;
+	m_ra3Border = border;
 	if( map.isEmpty() || TheSageAssetManager == nullptr )
 		return;
+	if( border )
+	{
+		const Sage::Asset *texture = border->reference( 8 );
+		const uint8_t *dds = nullptr;
+		uint32_t size = 0;
+		Int w = 0, h = 0;
+		std::vector<uint8_t> bgra;
+		if( texture && Sage::textureDDS( *texture, dds, size ) && RA3Terrain::ddsPixels( dds, size, w, h, bgra ) )
+		{
+			std::vector<UnsignedInt> argb( static_cast<size_t>( w ) * h );
+			memcpy( argb.data(), bgra.data(), bgra.size() );
+			for( UnsignedInt &c : argb )
+				c |= 0xff000000;
+			ra3MakePicture( w, h, argb, border->instanceName() );
+			ra3PlacePicture( terrain );
+			return;
+		}
+	}
 
 	// <folder>\<name>.map -> <folder>\<name>_art.tga
 	std::string path = map.str();
@@ -229,6 +252,40 @@ void RA3Radar::loadMapPicture( TerrainLogic *terrain )
 		return;
 	}
 
+	ra3MakePicture( w, h, argb, path.c_str() );
+	ra3PlacePicture( terrain );
+}
+
+// ------------------------------------------------------------------------------------------------
+/** (A85870, A99B30) of the map's own pictures, RadarTerrainImage: +4 the number of the border it is of, +8 its texture, +12 its size
+	* and +20 its place there (pixels), +28 the texture's size, +36 turned (no map has it so): the one whose border holds what is played
+	* in now, that covers most of it; nullptr: none */
+// ------------------------------------------------------------------------------------------------
+const Sage::Asset *RA3Radar::borderPicture() const
+{
+	SageAssetManager *mgr = SageAssetManager::mapManager();
+	const Sage::Asset *best = nullptr;
+	Real most = 0.0f;
+	if( mgr == nullptr || !RA3Scripts::mapBordersOn() )
+		return nullptr;
+	for( const Sage::Asset *a : mgr->database().all( Sage::hash( "RadarTerrainImage" ) ) )
+	{
+		Region3D b;
+		if( !mgr->database().ensureData( a ) || a->size < 37 || !RA3Scripts::mapBorderWorldRegion( static_cast<Int>( a->u32( 4 ) ), b ) ||
+				b.lo.x > m_mapExtent.lo.x || b.lo.y > m_mapExtent.lo.y || b.hi.x < m_mapExtent.hi.x || b.hi.y < m_mapExtent.hi.y )
+			continue;
+		const Real part = m_mapExtent.width() * m_mapExtent.height() / ((b.hi.x - b.lo.x) * (b.hi.y - b.lo.y));
+		if( part > most )
+		{
+			most = part;
+			best = a;
+		}
+	}
+	return best;
+}
+
+void RA3Radar::ra3MakePicture( Int w, Int h, const std::vector<UnsignedInt> &argb, const char *what )
+{
 	m_ra3ArtTexture = MSGNEW("TextureClass") TextureClass( w, h, m_terrainTextureFormat, MIP_LEVELS_1 );
 	SurfaceClass *surface = m_ra3ArtTexture ? m_ra3ArtTexture->Get_Surface_Level() : nullptr;
 	if( surface == nullptr )
@@ -261,8 +318,7 @@ void RA3Radar::loadMapPicture( TerrainLogic *terrain )
 	size.x = w;
 	size.y = h;
 	m_ra3ArtImage->setImageSize( &size );
-	fprintf( stderr, "[ra3radar] the map's picture %s (%d x %d)\n", path.c_str(), w, h );
-	ra3PlacePicture( terrain );
+	fprintf( stderr, "[ra3radar] the map's picture %s (%d x %d)\n", what, w, h );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -273,7 +329,8 @@ void RA3Radar::ra3PlacePicture( TerrainLogic *terrain )
 	if( m_ra3ArtImage == nullptr || terrain == nullptr || !RA3Scripts::mapBordersOn() )
 		return;
 	Region3D all;
-	terrain->getExtentIncludingBorder( &all );
+	if( m_ra3Border == nullptr || !RA3Scripts::mapBorderWorldRegion( static_cast<Int>( m_ra3Border->u32( 4 ) ), all ) )
+		terrain->getExtentIncludingBorder( &all );
 	const Real w = all.hi.x - all.lo.x, h = all.hi.y - all.lo.y;
 	if( w <= 0.0f || h <= 0.0f )
 		return;
@@ -282,6 +339,16 @@ void RA3Radar::ra3PlacePicture( TerrainLogic *terrain )
 	uv.hi.x = (m_mapExtent.hi.x - all.lo.x) / w;
 	uv.lo.y = (all.hi.y - m_mapExtent.hi.y) / h;
 	uv.hi.y = (all.hi.y - m_mapExtent.lo.y) / h;
+	if( m_ra3Border )
+	{
+		// (its part of the texture)
+		const Real tw = static_cast<Real>( std::max( 1u, m_ra3Border->u32( 28 ) ) ), th = static_cast<Real>( std::max( 1u, m_ra3Border->u32( 32 ) ) );
+		const Real x = m_ra3Border->u32( 20 ) / tw, y = m_ra3Border->u32( 24 ) / th, sx = m_ra3Border->u32( 12 ) / tw, sy = m_ra3Border->u32( 16 ) / th;
+		uv.lo.x = x + uv.lo.x * sx;
+		uv.hi.x = x + uv.hi.x * sx;
+		uv.lo.y = y + uv.lo.y * sy;
+		uv.hi.y = y + uv.hi.y * sy;
+	}
 	m_ra3ArtImage->setUV( &uv );
 }
 

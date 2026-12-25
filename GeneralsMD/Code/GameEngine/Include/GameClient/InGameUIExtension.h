@@ -58,6 +58,7 @@ public:
 	// ---- the selection
 	/// the one that is selected and under the mouse for draw (itself, or what it is a part of)
 	virtual const Drawable *standIn( const Drawable *draw ) const { return draw; }
+	virtual Bool selectionIsLocked() const { return FALSE; }						///< nothing is selected or let go now
 
 	// ---- modes
 	virtual void onModesCleared() { }

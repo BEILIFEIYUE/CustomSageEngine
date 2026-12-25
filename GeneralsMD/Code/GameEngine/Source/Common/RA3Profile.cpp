@@ -2918,6 +2918,41 @@ void drawCredits(RA3AptCanvas &canvas, float x0, float y0, float x1, float y1, u
 	}
 }
 
+std::vector<MovieSubtitle> timedSubtitles(const std::string &textKey)
+{
+	std::vector<MovieSubtitle> out;
+	bool found = false;
+	const std::string raw = translateKeyUtf8(textKey, &found);
+	if (!found)
+		return out;
+	size_t at = raw.compare(0, 1, "*") == 0 ? 1 : 0;
+	while (at < raw.size())
+	{
+		MovieSubtitle part;
+		double length = 0.0;
+		if (raw[at] == '[')
+		{
+			const size_t close = raw.find(']', at);
+			if (close == std::string::npos)
+				break;
+			const std::string times = raw.substr(at + 1, close - at - 1);
+			const size_t colon = times.find(':');
+			part.startTime = std::max(0.0, atof(times.c_str()));
+			if (colon != std::string::npos)
+				length = std::max(0.0, atof(times.c_str() + colon + 1));
+			at = close + 1;
+		}
+		const size_t next = std::min(raw.find('[', at), raw.size());
+		part.text = trimAscii(raw.substr(at, next - at).c_str());
+		at = next;
+		// (a few have no length)
+		part.endTime = part.startTime + (length > 0.0 ? length : 4.0);
+		if (!part.text.empty())
+			out.push_back(std::move(part));
+	}
+	return out;
+}
+
 std::vector<MovieSubtitle> movieSubtitles(const char *movieName)
 {
 	std::vector<MovieSubtitle> out;
@@ -2932,58 +2967,24 @@ std::vector<MovieSubtitle> movieSubtitles(const char *movieName)
 	if (upper.empty())
 		return out;
 
-	int misses = 0;
-	for (int idx = 1; idx <= 99; ++idx)
+	// (0x983350, 0xB18C00) SUBTITLE:<film>, and SUBTITLE:<film>_01 on, up to the first there is none of
+	for (int idx = 0; idx < 100; ++idx)
 	{
-		char keyBuf[128];
-		snprintf(keyBuf, sizeof(keyBuf), "SUBTITLE:%s_%02d", upper.c_str(), idx);
+		std::string key = "SUBTITLE:" + upper;
+		if (idx > 0)
+		{
+			char number[8];
+			snprintf(number, sizeof(number), "_%02d", idx);
+			key += number;
+		}
 		bool found = false;
-		std::string raw = translateKeyUtf8(keyBuf, &found);
-		if (!found && idx < 10)
-		{
-			snprintf(keyBuf, sizeof(keyBuf), "SUBTITLE:%s_%d", upper.c_str(), idx);
-			raw = translateKeyUtf8(keyBuf, &found);
-		}
+		translateKeyUtf8(key, &found);
+		if (!found && idx > 0)
+			break;
 		if (!found)
-		{
-			if (++misses >= 3)
-				break;
 			continue;
-		}
-		misses = 0;
-
-		const char *p = raw.c_str();
-		while (*p == ' ' || *p == '\t' || *p == '*')
-			++p;
-
-		double startSec = 0.0;
-		double durSec = 4.0;
-		if (*p == '[')
-		{
-			char *end1 = nullptr;
-			const double s = strtod(p + 1, &end1);
-			if (end1 && *end1 == ':')
-			{
-				char *end2 = nullptr;
-				const double d = strtod(end1 + 1, &end2);
-				if (end2 && *end2 == ']')
-				{
-					startSec = s >= 0.0 ? s : 0.0;
-					durSec = d > 0.0 ? d : 3.5;
-					p = end2 + 1;
-				}
-			}
-		}
-
-		const std::string text = trimAscii(p);
-		if (text.empty())
-			continue;
-
-		MovieSubtitle sub;
-		sub.startTime = startSec;
-		sub.endTime = startSec + durSec;
-		sub.text = text;
-		out.push_back(std::move(sub));
+		for (MovieSubtitle &part : timedSubtitles(key))
+			out.push_back(std::move(part));
 	}
 	return out;
 }

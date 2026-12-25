@@ -440,6 +440,68 @@ void setActive(bool on, int lesson1Based)
 	}
 }
 
+/// (0xA9AF50) the lines of the films on the radar that are still to come, and the milliseconds until each
+struct PendingSubtitle
+{
+	unsigned dueMs;
+	std::string key;
+};
+static std::vector<PendingSubtitle> g_pendingSubtitles;
+
+/// 0xB17110: the films of some characters have a 0 more in the names of their texts
+static std::string subtitleNameOf(const char *movieName)
+{
+	std::string n = movieName;
+	for (char &c : n)
+		c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+	static const char *const WHO[] = {"JNA", "JSH", "SMO", "SOL", "SZH"};
+	static const char *const WHAT[] = {"DE", "ND", "TD", "GR", "TG", "VI", "TV"};
+	const auto at = [&n](size_t pos, const char *s) { return n.compare(pos, strlen(s), s) == 0; };
+	if (n.size() > 5 && std::any_of(std::begin(WHO), std::end(WHO), [&](const char *s) { return at(0, s); }) &&
+	    std::any_of(std::begin(WHAT), std::end(WHAT), [&](const char *s) { return at(3, s); }))
+		n.insert(5, "0");
+	return n;
+}
+
+/// (0xB18C00, 0xAA9100) a film's lines go to the subtitles' panel, each at its time
+static void queueMovieSubtitles(const char *movieName)
+{
+	if (!RA3Options::showSubtitles())
+		return;
+	const std::string base = "SUBTITLE:" + subtitleNameOf(movieName);
+	for (int idx = 0; idx < 100; ++idx)
+	{
+		char number[8] = "";
+		if (idx > 0)
+			snprintf(number, sizeof(number), "_%02d", idx);
+		const std::string key = base + number;
+		const std::vector<RA3Profile::MovieSubtitle> parts = RA3Profile::timedSubtitles(key);
+		if (parts.empty() && idx > 0)
+			break;
+		for (size_t i = 0; i < parts.size(); ++i)
+			g_pendingSubtitles.push_back({static_cast<unsigned>(parts[i].startTime * 1000.0 + 0.5), key + "#" + std::to_string(i + 1)});
+	}
+	std::stable_sort(g_pendingSubtitles.begin(), g_pendingSubtitles.end(),
+		[](const PendingSubtitle &a, const PendingSubtitle &b) { return a.dueMs < b.dueMs; });
+}
+
+/// 0xA9AF50: their time does not run while the game is paused; each stays as long as the other lines (0xA86FD0 leaves its length out)
+static void updateMovieSubtitles()
+{
+	static unsigned s_last = 0;
+	const unsigned now = timeGetTime();
+	const unsigned went = now - s_last;
+	s_last = now;
+	if (g_pendingSubtitles.empty() || (TheGameLogic && TheGameLogic->isGamePaused()))
+		return;
+	size_t due = 0;
+	for (; due < g_pendingSubtitles.size() && g_pendingSubtitles[due].dueMs <= went; ++due)
+		showSubtitle(g_pendingSubtitles[due].key.c_str(), 20u * LOGICFRAMES_PER_SECOND);
+	g_pendingSubtitles.erase(g_pendingSubtitles.begin(), g_pendingSubtitles.begin() + static_cast<ptrdiff_t>(due));
+	for (PendingSubtitle &p : g_pendingSubtitles)
+		p.dueMs -= went;
+}
+
 /// 0xA78170: its time does not run while the game is paused
 static void updateCaption()
 {
@@ -461,6 +523,7 @@ static void updateCaption()
 void update()
 {
 	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	updateMovieSubtitles();
 	for (size_t i = 0; i < g_state.subtitleLines.size(); )
 	{
 		if (g_state.subtitleLines[i].expireFrame > 0 && frame >= g_state.subtitleLines[i].expireFrame)
@@ -529,6 +592,7 @@ void update()
 void onGameReset()
 {
 	RA3CampaignData5::clearHotSpotMarkers(false);
+	g_pendingSubtitles.clear();
 	if (g_state.active)
 	{
 		if (g_state.radarMoviePlaying)
@@ -667,6 +731,19 @@ void hideTutorialText()
 	g_state.tutorialText.clear();
 }
 
+bool movieSubtitleText(const std::string &keyOrText, std::string &out)
+{
+	const size_t mark = keyOrText.rfind('#');
+	if (mark == std::string::npos || keyOrText.compare(0, 9, "SUBTITLE:") != 0)
+		return false;
+	const std::vector<RA3Profile::MovieSubtitle> parts = RA3Profile::timedSubtitles(keyOrText.substr(0, mark));
+	const size_t n = static_cast<size_t>(atoi(keyOrText.c_str() + mark + 1));
+	if (n < 1 || n > parts.size())
+		return false;
+	out = parts[n - 1].text;
+	return true;
+}
+
 namespace
 {
 
@@ -691,11 +768,13 @@ bool resolveSubtitleUnicode(const std::string &keyOrText, UnicodeString &out)
 	out.clear();
 	if (keyOrText.empty())
 		return false;
-	const char *k = keyOrText.c_str();
+	std::string part;
+	const bool ofMovie = movieSubtitleText(keyOrText, part);
+	const char *k = ofMovie ? part.c_str() : keyOrText.c_str();
 	if (*k == '$')
 		++k;
 	Bool exists = FALSE;
-	if (TheGameText)
+	if (TheGameText && !ofMovie)
 	{
 		const UnicodeString raw = TheGameText->fetch(k, &exists);
 		if (exists && !raw.isEmpty())
@@ -709,7 +788,7 @@ bool resolveSubtitleUnicode(const std::string &keyOrText, UnicodeString &out)
 			return true;
 		}
 	}
-	if (looksLikeMissingCsfKey(k))
+	if (!ofMovie && looksLikeMissingCsfKey(k))
 		return false;
 	const char *cs = k;
 	while (*cs == '*' || *cs == ' ' || *cs == '\t')
@@ -1612,7 +1691,10 @@ void playRadarMovie(const char *movieName)
 		return;
 	}
 	if (RA3Movie::play(movieName, movieName))
+	{
 		g_state.radarMoviePlaying = true;
+		queueMovieSubtitles(movieName);
+	}
 	else
 	{
 		g_state.radarMoviePlaying = false;

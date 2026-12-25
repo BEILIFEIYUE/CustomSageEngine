@@ -4,8 +4,7 @@
 // for a map of Uprising's. GGC_RAU_SCRIPTS_OLD=1: none of these. EVALUATE_SCRIPT (584) does nothing by itself (0x5BA3B2);
 // advanceSequences looks at it (evaluatesNow, RAUScriptEvents.inl).
 //
-// Not here, for what they do is not known well enough: TOGGLE_RADAR_UI (575, 0x587600) and TOGGLE_LOCK_CURRENT_SELECTION
-// (576, 0x587620) tell the interface's listeners (0x650AC0), who were not found; OVERRIDE_GLOBAL_TERRAIN_HEIGHT (596:
+// Not here, for what they do is not known well enough: OVERRIDE_GLOBAL_TERRAIN_HEIGHT (596:
 // TheTerrainVisual's 0x5CE300) puts the height into all of a height map of its own, the map's kept beside it (+0x4C), and who
 // reads that one was not found; AUDIO_SET_SOUNDEFFECTS_SLIDER_FADEABLE (598 .. 602: TheAudio's 0x504540) is only a mark by the
 // kind of sound for a fade (AUDIO_FADE_VOLUME, a script Red Alert 3 has too, which we have not got).
@@ -222,6 +221,20 @@ void opFirePowerAtTwoWaypoints(const RA3ScriptAction *a)
 		}
 }
 
+// ---- the interface
+
+/// 0x587600: the in-game interface (its listener 0xAE93D0: 0xACB160, 0xACB170) fades its upper sidebar in or out (0xAF5290)
+void opToggleRadarUI(const RA3ScriptAction *a)
+{
+	state().upperSidebarHidden = !actBool(a, 0);
+}
+
+/// 0x587620: TheDrawableSelection (its listener: 0x5227A0, 0x5227B0) is locked or free again
+void opToggleSelectionLock(const RA3ScriptAction *a)
+{
+	state().selectionLocked = actBool(a, 0);
+}
+
 // ---- scripts
 
 /// 0x5ABEF0 with its last argument 1: the script's copy is run (the one of 0x59A8E0 marks the script itself as sequential)
@@ -288,6 +301,8 @@ Bool runRauAction(const RA3ScriptAction *a)
 		{ "SET_TEXTURE_LOOKUP_TABLE", opLookupTexture },
 		{ "SOUND_3D_ONLY_SET_VOLUME", opSound3DVolume },
 		{ "BORDER_SHROUD_SET_OPACITY", opBorderShroud },
+		{ "TOGGLE_RADAR_UI", opToggleRadarUI },
+		{ "TOGGLE_LOCK_CURRENT_SELECTION", opToggleSelectionLock },
 	};
 	if (!rauScriptsOn() || !TheGameLogic)
 		return FALSE;

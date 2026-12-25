@@ -163,7 +163,7 @@ struct CounterRow
 
 struct SubtitleLine
 {
-	std::string keyOrText;		///< CSF key or literal subtitle text
+	std::string keyOrText;		///< CSF key ("<key>#<n>": the n-th part of a film's) or literal subtitle text
 	unsigned addedMs = 0;		///< wall-clock timestamp when pushed (for smooth upward scroll)
 	unsigned expireFrame = 0;	///< 0 = until cleared
 };
@@ -266,6 +266,8 @@ void hideTutorialText();
 
 void showSubtitle(const char *keyOrText, unsigned durationFrames);
 void clearSubtitle();
+/// the text of a film's part ("<key>#<n>") as UTF-8; false: it is not one
+bool movieSubtitleText(const std::string &keyOrText, std::string &out);
 bool hasVisibleSubtitles();
 void showCounterRow(const char *name, const char *labelKey, const std::string &counterKey, bool timer);
 void hideCounterRow(const char *name);

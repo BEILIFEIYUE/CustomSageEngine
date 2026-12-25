@@ -90,8 +90,8 @@ public:
 	void lift(Object *victim, UnsignedInt lifetime);
 	/// adds a victim from AddObjectsToLiftUpdateSpecialPower (multi-target list, held up to MaxTimeLifted)
 	void addAreaLifted(Object *victim);
-	/// detaches and returns all currently lifted objects (for FlingStoredObjectsSpecialPower)
-	void takeAllLifted(std::vector<ObjectID> &out);
+	/// (Uprising 0x7EF430) one of addAreaLifted's no longer held; drop: it falls. FALSE: not held
+	Bool takeLifted(ObjectID id, Bool drop);
 	ObjectID getLifted() const { return m_victim; }
 	Int getLinkId() const { return getRA3LiftObjectUpdateModuleData()->m_linkId; }
 	/// OpenCNC (Empire Playtest-2 E4, IDA 0x007D6100 / JapanCommandoTech1.xml:577-591 AirborneKiller): TRUE while obj is an airborne

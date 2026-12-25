@@ -19,6 +19,8 @@
 // RA3LiftObjectUpdate.cpp -- Yuriko's psychic crush (RA3LiftObjectUpdate.h, R5.10)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include <algorithm>
 #include "Common/LogicSwitch.h"
 
 
@@ -249,18 +251,12 @@ RA3LiftObjectUpdate *RA3LiftObjectUpdate::ofLink(const Object *obj, Int linkId)
 {
 	if (!obj)
 		return nullptr;
-	RA3LiftObjectUpdate *fallback = nullptr;
+	// (Uprising 0x6E9D70: the first with that link; link 0: the first one)
 	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
-	{
 		if (RA3LiftObjectUpdate *lu = dynamic_cast<RA3LiftObjectUpdate *>(*m))
-		{
-			if (!fallback)
-				fallback = lu;
-			if (lu->getLinkId() == linkId)
+			if (linkId == 0 || lu->getLinkId() == linkId)
 				return lu;
-		}
-	}
-	return fallback;
+	return nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -286,7 +282,7 @@ void RA3LiftObjectUpdate::applyModelStateForVictim(const Object *victim, Bool on
 //-------------------------------------------------------------------------------------------------
 void RA3LiftObjectUpdate::addAreaLifted(Object *victim)
 {
-	if (!victim || victim->isEffectivelyDead() || victim->isKindOf(KINDOF_STRUCTURE))
+	if (!victim || victim->isEffectivelyDead())
 		return;
 	const RA3LiftObjectUpdateModuleData *d = getRA3LiftObjectUpdateModuleData();
 	if (isAirborneCrashTarget(victim) && victim->isAirborneTarget() && d->m_airplaneCrashWeapon)
@@ -298,12 +294,14 @@ void RA3LiftObjectUpdate::addAreaLifted(Object *victim)
 		return;
 	}
 	const UnsignedInt now = TheGameLogic->getFrame();
-	const UnsignedInt until = now + (d->m_maxTimeLifted > 0 ? d->m_maxTimeLifted : 120);
+	// (0x7D5FC0: TimeIncrement for a new one; one held already that much more, MaxTimeLifted at most)
+	const UnsignedInt more = (UnsignedInt)d->m_timeIncrement;
+	const UnsignedInt until = now + more;
 	for (AreaLiftedEntry &e : m_areaVictims)
 	{
 		if (e.id == victim->getID())
 		{
-			e.untilFrame = until;
+			e.untilFrame = std::min(std::max(e.untilFrame, now) + more, now + d->m_maxTimeLifted);
 			setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 			return;
 		}
@@ -323,33 +321,28 @@ void RA3LiftObjectUpdate::addAreaLifted(Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3LiftObjectUpdate::takeAllLifted(std::vector<ObjectID> &out)
+/// 0x7EF430: that one no longer held (FlingStoredObjectsSpecialPower); drop: let go as at the end of its time (0x7E4BE0)
+Bool RA3LiftObjectUpdate::takeLifted(ObjectID id, Bool drop)
 {
-	if (m_victim != INVALID_ID)
-	{
-		setCrashingAirborneFor(this, INVALID_ID);
-		m_victimIsAirborneCrash = FALSE;
-		if (Object *v = TheGameLogic->findObjectByID(m_victim))
+	for (size_t i = 0; i < m_areaVictims.size(); ++i)
+		if (m_areaVictims[i].id == id)
 		{
-			applyModelStateForVictim(v, FALSE);
-			v->clearDisabled(DISABLED_HELD);
-			setLifted(v, FALSE);
-			out.push_back(m_victim);
+			Object *v = TheGameLogic->findObjectByID(id);
+			if (v && drop)
+				m_areaVictims[i].untilFrame = TheGameLogic->getFrame();
+			else
+			{
+				if (v)
+				{
+					applyModelStateForVictim(v, FALSE);
+					v->clearDisabled(DISABLED_HELD);
+					setLifted(v, FALSE);
+				}
+				m_areaVictims.erase(m_areaVictims.begin() + i);
+			}
+			return TRUE;
 		}
-		m_victim = INVALID_ID;
-	}
-	for (const AreaLiftedEntry &e : m_areaVictims)
-	{
-		if (Object *v = TheGameLogic->findObjectByID(e.id))
-		{
-			applyModelStateForVictim(v, FALSE);
-			v->clearDisabled(DISABLED_HELD);
-			setLifted(v, FALSE);
-			if (!v->isEffectivelyDead())
-				out.push_back(e.id);
-		}
-	}
-	m_areaVictims.clear();
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -622,7 +615,8 @@ UpdateSleepTime RA3LiftObjectUpdate::update()
 			const Real ground = groundUnder(av);
 			if (pos.z < ground + top)
 			{
-				pos.z = pos.z + step < ground + top ? pos.z + step : ground + top;
+				// (0x7D6100: below the top, up LiftVelocity a frame)
+				pos.z += d->m_liftVelocity;
 				av->setPosition(&pos);
 			}
 			++i;

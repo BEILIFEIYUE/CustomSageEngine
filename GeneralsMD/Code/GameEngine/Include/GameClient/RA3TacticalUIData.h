@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "Common/SageXmlView.h"
 #include "Common/AsciiString.h"
 #include "Common/MessageStream.h"
 #include "Common/UnicodeString.h"
@@ -278,6 +279,7 @@ struct BeaconTypeCursorSpec
 	std::string attachedCursor;
 	bool canTargetObjects = false;
 	bool canTargetPosition = true;
+	Sage::XmlView attachable;		///< AttachableObjectFilter
 };
 
 struct GroupSelectionSlotSet
@@ -336,6 +338,8 @@ const DestinationMarkerData &destinationMarker();
 const FloatingTextDataSpec &floatingText();
 const MessageDisplayDataSpec &messageDisplay();
 const SubtitleDisplayDataSpec &subtitleDisplay();
+/// UIMouseTacticalCommandPlaceAIBeacon's settings for an AIBeaconType (0 Assault, 1 HoldPosition, 2 HoldObject); nullptr: none
+const BeaconTypeCursorSpec *placeAIBeacon(int type);
 const TimerDisplayDataSpec &timerDisplay();
 const RadarObjectsLayerSpec &radarObjectsLayer();
 const CoopTintingSpec &coopTinting();

@@ -450,6 +450,8 @@ Bool SageBinaryBinder::directBinaryOn()
 
 Real SageBinaryBinder::iniQuantizeNum(float v)
 {
+	if (fabsf(v) >= 2147483648.0f)	// (more than an int: as it is)
+		return v;
 	if (fabsf(v - roundf(v)) < 1e-4f)
 		return (Real)(int)roundf(v);
 	char b[32];

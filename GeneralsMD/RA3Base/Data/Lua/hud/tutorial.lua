@@ -766,21 +766,17 @@ local function activateCoopButton(b)
   if b.def.order == "normal" then
     aim.cancel()
     game.setCoopAIOrder("normal")
-  elseif b.def.order == "assault" then
-    aim.start("coopAssault", function(x, y, at)
-      game.setCoopAIOrder("assault", x, y, at and at.object or nil)
-    end)
-  elseif b.def.order == "holdPosition" then
-    aim.start("coopHoldPosition", function(x, y)
-      game.setCoopAIOrder("holdPosition", x, y)
-    end)
-  elseif b.def.order == "holdObject" then
-    aim.start("coopHoldObject", function(x, y, at)
-      if at and at.object then
-        game.setCoopAIOrder("holdObject", x, y, at.object)
-      else
-        game.setCoopAIOrder("holdObject", x, y)
-      end
+  else
+    -- (0xB115E0) on what the beacon goes on, else on the ground, if it goes there
+    local order, on = b.def.order, nil
+    aim.start(b.def.aimMode, function(x, y)
+      game.aimBeacon(nil)
+      game.setCoopAIOrder(order, x, y, on)
+    end, nil, nil, nil, function() game.aimBeacon(nil) end)
+    game.aimBeacon(order)
+    aim.only(function(at)
+      on = at.object and game.beaconTakes(at.object) and at.object or nil
+      return on ~= nil or game.beaconTakes()
     end)
   end
 end
@@ -800,16 +796,15 @@ local function ensureCoopPanel()
   s.coopButtons = {}
   if ctrl then
     local monitor = ctrl:child("monitor")
-    if monitor then
-      monitor.visible = false
+    local monitorText = atDepth(monitor, 3)
+    s.coopMonitor = monitorText and monitorText:child("monitorText")
+    if s.coopMonitor then
+      s.coopMonitor.text = ""
     end
     local portrait = atDepth(ctrl:child("portrait"), 1)
     if portrait then
       portrait.imageFits = true
-      -- Default fallback (Tutorial Lesson 6 Allied Co-Commander Warren); updated dynamically per campaign mission
-      portrait.image = "Warren_Portrait"
       s.coopPortraitClip = portrait
-      s.coopPortraitImage = "Warren_Portrait"
     end
     for _, def in ipairs(COOP_BUTTONS) do
       local holder = ctrl:child(def.holder)
@@ -855,15 +850,46 @@ local function ensureCoopPanel()
   end
 end
 
-local function resolveCoopPortraitImage(raw)
-  local base = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
-  if base == "" then
-    return "Warren_Portrait"
+-- (0xAB03F0) the beacon of the co-commander's order, on TacticalHUD's beaconStage: TacticalHUDBeaconStage's own indicators
+local function updateCoopBeacon(tut)
+  if not s then
+    return
   end
-  if base:sub(-9):lower() == "_portrait" then
-    return base
+  local b = tut and tut.active and tut.coopBeacon or nil
+  if not b then
+    if s.beaconClip and s.beaconClip.alive then
+      s.beaconClip:remove()
+    end
+    s.beaconClip = nil
+    return
   end
-  return base .. "_Portrait"
+  local stage = s.beaconStage
+  if not stage or not stage.alive then
+    return
+  end
+  if not s.beaconLoaded then
+    if not stage:loadMovie("tacticalhudbeaconstage") then
+      return
+    end
+    s.beaconLoaded = true
+  end
+  local symbol = b.assault and "AIAssaultBeaconIndicator" or "AIHoldBeaconIndicator"
+  if not s.beaconClip or not s.beaconClip.alive or s.beaconSymbol ~= symbol then
+    if s.beaconClip and s.beaconClip.alive then
+      s.beaconClip:remove()
+    end
+    local holder = stage:child("beacon") or stage
+    s.beaconClip = holder:attach("tacticalhudbeaconstage:" .. symbol, "aiBeacon", 1)
+    s.beaconSymbol = symbol
+    if not s.beaconClip then
+      return
+    end
+  end
+  local wx, wy = game.toScreen(b.x, b.y, b.z)
+  s.beaconClip.visible = wx ~= nil and wy ~= nil
+  if wx and wy then
+    s.beaconClip.x, s.beaconClip.y = windowToLocal(stage, wx, wy)
+  end
 end
 
 local function updateCoopPanel(tut)
@@ -880,11 +906,23 @@ local function updateCoopPanel(tut)
   if want then
     ensureCoopPanel()
     if s.coopPortraitClip and s.coopPortraitClip.alive then
-      local wantImg = resolveCoopPortraitImage(tut.coopCommanderPortrait)
-      if wantImg ~= s.coopPortraitImage then
+      local wantImg = tostring(tut.coopCommanderPortrait or "")
+      if wantImg ~= "" and wantImg ~= s.coopPortraitImage then
         s.coopPortraitClip.image = wantImg
         s.coopPortraitImage = wantImg
       end
+    end
+    -- (0xAE8F00) the frame of the portrait in his colour; (0xABBBD0) how he does on the monitor
+    if s.coopStage:child("coopControl") and tut.coopColor and tut.coopColor ~= s.coopColor then
+      local frame = s.coopStage:find("coopControl.portrait.houseColorMC")
+      if frame then
+        frame.color = tut.coopColor
+        s.coopColor = tut.coopColor
+      end
+    end
+    if tut.coopStatus ~= s.coopStatus and s.coopMonitor and s.coopMonitor.alive then
+      s.coopStatus = tut.coopStatus
+      s.coopMonitor.text = tut.coopStatus and ui.string("MONITOR:" .. tut.coopStatus) or ""
     end
     if not s.coopShown then
       s.coopShown = true
@@ -902,6 +940,8 @@ local function updateCoopPanel(tut)
 end
 
 -- --- Presentation: Letterbox, Fade, InputShield, HIDE_UI/SHOW_UI, Radar Video ---------------------------------------
+
+local UPPER_FADED = 23   -- upperSidebarLayer's frame where its "_fadeOut" is over
 
 local function updatePresentation(tut)
   local screen = s and s.screen
@@ -972,7 +1012,21 @@ local function updatePresentation(tut)
   if main and main.alive then
     main.visible = not uiHidden
   end
-  local showUpper = (not uiHidden) or keepRadar
+  -- (Uprising) TOGGLE_RADAR_UI (0xAF5290): FadeOutUpperSidebar, FadeInUpperSidebar; the movie's own code hides the overlay that
+  -- comes with "_fadeIn" for every faction but Yuriko
+  local upperOff = tut ~= nil and tut.upperSidebarHidden == true
+  if upper and upper.alive and upperOff ~= (s.upperOff == true) then
+    s.upperOff = upperOff
+    upper:gotoAndPlay(upperOff and "_fadeOut" or "_fadeIn")
+  end
+  if upper and upper.alive and s.faction ~= "Yuriko" then
+    for _, c in ipairs(upper:children()) do
+      if c.name ~= "upperSidebar" and c.visible then
+        c.visible = false
+      end
+    end
+  end
+  local showUpper = ((not uiHidden) or keepRadar) and not (upperOff and (upper == nil or upper.frame >= UPPER_FADED))
   if upper and upper.alive then
     upper.visible = showUpper
   end
@@ -1024,7 +1078,7 @@ end
 
 -- --- Lifecycle & Keys -----------------------------------------------------------------------------------------------
 
-function tutorial.attach(screen, skin)
+function tutorial.attach(screen, skin, faction)
   tutorial.detach()
   if not screen or not screen.alive then
     return false
@@ -1068,11 +1122,13 @@ function tutorial.attach(screen, skin)
 
   s = {
     screen = screen,
+    faction = faction,
     skin = skin,
     popUpMeta = screen:find("main.popUpMetaStage"),
     overlayStage = screen:child("drawableOverlayStage"),
     flashStage = flashStage,
     coopStage = screen:find("main.coOpAIOrderPanel"),
+    beaconStage = screen:child("beaconStage"),
     letterBox = screen:child("letterBoxLayer"),
     fadeSurface = screen:child("fadeSurface"),
     subtitleSurface = subSurf,
@@ -1110,6 +1166,7 @@ function tutorial.update(ms)
       clearFlashes()
     end
     updateCoopPanel(nil)
+    updateCoopBeacon(nil)
     local presAlways = game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
     updatePresentation(presAlways and tut or nil)
     return
@@ -1123,6 +1180,7 @@ function tutorial.update(ms)
   updateTutorialPrompt(prompt)
   updateInfoBoxes(tut.infoBoxes)
   updateCoopPanel(tut)
+  updateCoopBeacon(tut)
   updateFlashes(tut.flashes)
   updatePresentation(tut)
   updatePropositions(tut)
@@ -1173,6 +1231,10 @@ function tutorial.detach()
 end
 
 -- Inspection helpers for automated tests
+function tutorial.coopParts()
+  return s and { portrait = s.coopPortraitClip, beacon = s.beaconClip, beaconSymbol = s.beaconSymbol } or {}
+end
+
 function tutorial.promptStage()
   return s and s.prompt and s.prompt.stage or nil
 end

@@ -349,6 +349,8 @@ struct MapScriptState
 	std::map<TeamID, std::set<ObjectID> > teamGates;	///< the gates a team needs open (its +1240)
 	std::map<TeamPrototypeID, ProtoScripts> protoScripts;
 	Bool cameraScrollLocked = FALSE;
+	Bool selectionLocked = FALSE;				///< (Uprising) isSelectionLocked
+	Bool upperSidebarHidden = FALSE;			///< (Uprising) isUpperSidebarHidden
 	std::set<std::string> activeImpassableAreas;
 	AsciiString saveAsked;			///< the label of the saved game the scripts want made now
 	Bool closeAreasAgain = FALSE;		///< (a loaded game) the pathfinder does not know them yet
@@ -526,6 +528,8 @@ void clearRuntimeState(MapScriptState &st)
 	st.lastTypeCounts.clear();
 	st.cameraAreas.clear();
 	st.cameraScrollLocked = FALSE;
+	st.selectionLocked = FALSE;
+	st.upperSidebarHidden = FALSE;
 	st.activeImpassableAreas.clear();
 	st.closeAreasAgain = FALSE;
 	st.saveAsked.clear();
@@ -4452,9 +4456,8 @@ void queueCoOpAIProductionForNewlyAllowedUnit(Player *aiPlayer, const ThingTempl
 	st.coopAllowedUnit = unitTmpl;
 	aiPlayer->setCanBuildUnits(TRUE);
 
-	// In real campaign missions driven by RA3AIPlayer (lesson == 0), RA3AIPlayer builds with its own budget & states;
-	// keep this stand-in only for Tutorial Lesson 6 (or when no RA3AIPlayer is attached).
-	if (RA3AI::campaignSkirmishAINew() && RA3Tutorial::state().lesson == 0 && RA3AIPlayer::of(aiPlayer) != nullptr)
+	// (only when no RA3AIPlayer plays it: that one builds with its own budget and states)
+	if (RA3AI::mapAIOn() && RA3AIPlayer::of(aiPlayer) != nullptr)
 		return;
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 	{
@@ -4509,9 +4512,8 @@ void dispatchCoOpAIUnitsNow(Bool forceReissue)
 	Player *allyAI = findCoOpAllyAIPlayer();
 	if (!allyAI)
 		return;
-	// When the allied Co-Commander is a live RA3AIPlayer (outside Tutorial Lesson 1..6), strategic directives & beacons
-	// drive its CoopPersonality states natively without the Lesson-6 fallback unit spawner/hijacker.
-	if (RA3AI::campaignSkirmishAINew() && RA3Tutorial::state().lesson == 0 && RA3AIPlayer::of(allyAI) != nullptr)
+	// (an RA3AIPlayer does it by its own states: strategic directives and beacons)
+	if (RA3AI::mapAIOn() && RA3AIPlayer::of(allyAI) != nullptr)
 		return;
 
 	// Check if a tutorial hotspot is active and grab its linked world coordinate
@@ -4715,6 +4717,19 @@ static void resetCameraTo(const Coord3D *loc, const NamedCamera *nc, const RA3Sc
 		TheTacticalView->setCameraLock(INVALID_ID);
 	}
 }
+
+/// a script changes the selection though it is locked: its SELECT_OBJECT and DESELECT do not ask for the lock (0x546C10, 0x543A10)
+class ScriptSelects
+{
+public:
+	explicit ScriptSelects(Bool &locked) : m_locked(locked), m_was(locked) { locked = FALSE; }
+	~ScriptSelects() { m_locked = m_was; }
+	ScriptSelects(const ScriptSelects &) = delete;
+	ScriptSelects &operator=(const ScriptSelects &) = delete;
+private:
+	Bool &m_locked;
+	const Bool m_was;
+};
 
 #include "RA3ScriptOps.inl"
 #include "RAUScriptOps.inl"
@@ -5505,6 +5520,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 
 	if (sym == "SELECT_OBJECT")
 	{
+		const ScriptSelects free(st.selectionLocked);
 		Player *p = resolvePlayer(actStr(a, 0));
 		Object *u = resolveUnit(actStr(a, 1));
 		if (u && !u->isEffectivelyDead())
@@ -5538,6 +5554,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 
 	if (sym == "DESELECT")
 	{
+		const ScriptSelects free(st.selectionLocked);
 		if (TheInGameUI)
 			TheInGameUI->deselectAllDrawables();
 		if (ThePlayerList && TheAI)
@@ -10184,6 +10201,16 @@ Bool isCameraScrollLocked()
 	return state().cameraScrollLocked;
 }
 
+Bool isSelectionLocked()
+{
+	return state().selectionLocked;
+}
+
+Bool isUpperSidebarHidden()
+{
+	return state().upperSidebarHidden;
+}
+
 unsigned scriptOutlineOf(const Object *obj)
 {
 	if (!obj)
@@ -10302,7 +10329,7 @@ const char *scriptVictoryResult()
 void onNewMap()
 {
 	// (AD14E8, 60D683, E2) a mission's order panel works until the map turns its buttons off
-	if (RA3AI::coopPartnerOn() && RA3Tutorial::state().lesson == 0)
+	if (RA3AI::coopPartnerOn() && RA3AI::mapAIOn())
 		RA3Tutorial::setCoopAIEnabled(true);
 	clearRuntimeState(state());
 	RA3Music::setLevel(1.0f);		// 0x9169A0
@@ -11182,7 +11209,7 @@ void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3
 		if (!RA3AI::campaignSkirmishAINew() || !local || !local->getDefaultTeam())
 			return;
 		// (4F526D, E1) his partner, and no other ally
-		if (RA3AI::coopPartnerOn() && RA3Tutorial::state().lesson == 0)
+		if (RA3AI::coopPartnerOn() && RA3AI::mapAIOn())
 		{
 			if (RA3AIPlayer *partner = coopPartnerOf(local))
 				partner->setStrategicDirective(dir, beacon, posPtr, tid);
@@ -11205,6 +11232,8 @@ void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3
 		st.coopOrder = "normal";
 		st.coopHasPos = FALSE;
 		st.coopOrderTargetID = INVALID_ID;
+		if (RA3AIPlayer *partner = coopPartnerOf(local))
+			partner->sayOfDirective(RA3AIPlayer::DIRECTIVE_CANCEL);		// (0x8A0A90)
 		forwardToCoOpAI(RA3AIPlayer::DIR_NORMAL, RA3AIPlayer::BEACON_INVALID, nullptr, INVALID_ID);
 		return;
 	}

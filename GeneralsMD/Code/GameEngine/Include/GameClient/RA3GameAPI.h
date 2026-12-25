@@ -255,6 +255,11 @@ enum Target { TARGET_POSITION = 0, TARGET_OBJECT = 1, TARGET_EITHER = 2 };
 /// object it decides (from the first one selected), not `relations`
 void setPointer(int valid, int invalid, int target, unsigned relations, const RA3ObjectFilter *filter,
                 const RA3SpecialPowerTemplate *powerTmpl = nullptr, ObjectID sourceID = (ObjectID)0);
+/// (0xB0ED90, 0xB114A0) an order's beacon is aimed (AIBeaconType; -1: none): its own cursors, and the circle of the partner's
+/// personality for that beacon where it would stand
+void setBeacon(int type, float radius);
+/// (0xB115E0) whether the beacon aimed at it goes on the object, or (nullptr) on the ground
+bool beaconTakes(const Object *obj);
 /// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none; worldPos: terrain/water aim point), -1 when nothing is aimed
 int pointer(const Object *hovered, const Coord3D *worldPos = nullptr);
 bool aiming();

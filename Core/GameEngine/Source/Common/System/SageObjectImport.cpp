@@ -43,8 +43,10 @@ const float kPi = 3.14159265358979f;
 
 std::string num(float v)
 {
-	char b[32];
-	if (fabsf(v - roundf(v)) < 1e-4f)
+	char b[64];
+	if (fabsf(v) >= 2147483648.0f)	// (more than an int: the MaxDamage 9999999999 of Yuriko's shield)
+		snprintf(b, sizeof(b), "%.0f", v);
+	else if (fabsf(v - roundf(v)) < 1e-4f)
 		snprintf(b, sizeof(b), "%d", (int)roundf(v));
 	else
 	{
@@ -22108,8 +22110,8 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 		e += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 		e += "    LiftObjectLinkID = " + std::to_string(m.getInt("LiftObjectLinkID", 0)) + "\n";
 		e += "    StoreObjectsLinkID = " + std::to_string(m.getInt("StoreObjectsLinkID", 0)) + "\n";
-		e += "    MinimumVelocity = " + num(m.getFloat("MinimumVelocity", 800.0f)) + "\n";
-		e += "    MaximumVelocity = " + num(m.getFloat("MaximumVelocity", 800.0f)) + "\n";
+		e += "    MinimumVelocity = " + num(m.getFloat("MinimumVelocity", 100.0f)) + "\n";
+		e += "    MaximumVelocity = " + num(m.getFloat("MaximumVelocity", 300.0f)) + "\n";
 		if (m.getBool("StartsPaused", false))
 			e += "    StartsPaused = Yes\n";
 		if (m.getBool("AvailableAtStart", true))
@@ -22121,7 +22123,7 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 			const Asset *srcGo = srcId && opt.find ? opt.find("GameObject", srcId) : nullptr;
 			const Asset *dstGo = dstId && opt.find ? opt.find("GameObject", dstId) : nullptr;
 			if (srcGo && dstGo)
-				e += "    ObjectMap = " + objectName(srcGo->instanceName()) + " " + objectName(dstGo->instanceName()) + "\n";
+				e += "    ObjectMap = " + objectName(srcGo->instanceName()) + " " + createdObject(*dstGo) + "\n";
 		}
 		behaviors += e + "  End\n";
 		return true;
@@ -22132,17 +22134,20 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 	{
 		std::string e = "  Behavior = RA3LureObjectsUpdate ModuleTag_RA3Lure_" + tagSuf + "\n";
 		e += "    LureObjectLinkID = " + std::to_string(m.getInt("LureObjectLinkID", 0)) + "\n";
-		e += "    GuardRadiusMaxSqr = " + num(m.getFloat("GuardRadiusMaxSqr", 40000.0f)) + "\n";
-		e += "    GuardAttackRange = " + num(m.getFloat("GuardAttackRange", 175.0f)) + "\n";
-		e += "    UpdateRate = " + std::to_string(std::max(1, m.getInt("UpdateRate", 4))) + "\n";
+		e += "    GuardRadiusMaxSqr = " + num(m.getFloat("GuardRadiusMaxSqr", 1000000.0f)) + "\n";
+		e += "    GuardAttackRange = " + num(m.getFloat("GuardAttackRange", 99999.0f)) + "\n";
+		e += "    UpdateRate = " + std::to_string(std::max(1, m.getInt("UpdateRate", 10))) + "\n";
 		const std::string gs = flagNames(m.getFlags("GuardStatus", ObjectStatusWords), ObjectStatusNames);
 		if (!gs.empty())
 			e += "    GuardStatus = " + gs + "\n";
 		const uint32_t mkId = refId(m, "GuardMarkerObjectRef", "GameObject");
 		if (const Asset *mkGo = mkId && opt.find ? opt.find("GameObject", mkId) : nullptr)
-			e += "    GuardMarkerObjectRef = " + objectName(mkGo->instanceName()) + "\n";
-		for (const TokenObject &goff : m.list("GuardOffset"))
-			e += "    GuardOffset = X:" + num(goff.getFloat("x")) + " Y:" + num(goff.getFloat("y")) + " Z:" + num(goff.getFloat("z")) + "\n";
+			e += "    GuardMarkerObjectRef = " + createdObject(*mkGo) + "\n";
+		// (a Vector3 in a list is its three floats, without tokens)
+		auto real = [](const Asset *a, uint32_t at) { const uint32_t bits = a->u32(at); float v; memcpy(&v, &bits, sizeof(v)); return v; };
+		for (const uint32_t off : m.valueList("GuardOffset"))
+			if (const Asset *a = m.asset(); a && a->data && off + 12 <= a->size)
+				e += "    GuardOffset = X:" + num(real(a, off)) + " Y:" + num(real(a, off + 4)) + " Z:" + num(real(a, off + 8)) + "\n";
 		behaviors += e + "  End\n";
 		return true;
 	}
@@ -22279,7 +22284,14 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 		{
 			std::string e = "  Behavior = RA3DamageDynamicsCollide ModuleTag_RA3DmgDynCollide_" + tagSuf + "\n";
 			e += "    MaxMagnitude = " + num(m.getFloat("MaxMagnitude", 200.0f)) + "\n";
-			const TokenObject dn = m.object("DamageNugget");
+			const std::vector<TokenObject> nuggets = modules(m, "DamageNugget");
+			// (0x7E8CB0 goes through them all: one with OnlyKillOwnerWhenTriggered kills the object itself, as suicided)
+			TokenObject dn;
+			for (const TokenObject &n : nuggets)
+				if (n.getBool("OnlyKillOwnerWhenTriggered", false))
+					e += "    KillSelfOnImpact = Yes\n";
+				else if (!dn.valid())
+					dn = n;
 			if (dn.valid())
 			{
 				e += "    DamageAmount = " + num(dn.getFloat("Damage", 0.0f)) + "\n";
@@ -22289,8 +22301,6 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 					e += "    DamageType = " + dt + "\n";
 				if (const char *dth = engineDeath(enumName(DeathTypeNames, dn.getInt("DeathType", 1))))
 					e += std::string("    DeathType = ") + dth + "\n";
-				if (dn.getBool("KillSelf", false))
-					e += "    KillSelfOnImpact = Yes\n";
 				const std::string flt = nuggetFilter(dn);
 				if (!flt.empty())
 					e += "    DamageFilter = " + flt + "\n";

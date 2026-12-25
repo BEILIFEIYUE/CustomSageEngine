@@ -186,6 +186,12 @@ ObjectID s_sourceID = INVALID_ID;
 ObjectID s_hoveredID = INVALID_ID;
 Coord3D s_aimWorldPos = {0.0f, 0.0f, 0.0f};
 bool s_hasAimWorldPos = false;
+int s_beacon = -1;
+float s_beaconRadius = 0.0f;
+RA3AI::ObjectFilter s_beaconFilter;
+int s_beaconOn = -1, s_beaconAt = -1;		///< its cursors on an object and on the ground
+bool s_beaconShown = false;					///< its circle's place now
+Coord3D s_beaconPos = {0.0f, 0.0f, 0.0f};
 }
 namespace { const Object *resolveAimSource(); }
 void setPointer(int valid, int invalid, int target, unsigned relations, const RA3ObjectFilter *filter,
@@ -213,7 +219,17 @@ void setPointer(int valid, int invalid, int target, unsigned relations, const RA
 }
 bool aiming()
 {
-	return s_valid >= 0;
+	return s_valid >= 0 || s_beacon >= 0;
+}
+bool beaconTakes(const Object *obj)
+{
+	const RA3TacticalUIData::BeaconTypeCursorSpec *spec = RA3TacticalUIData::placeAIBeacon(s_beacon);
+	if (!spec)
+		return false;
+	if (!obj)
+		return spec->canTargetPosition;
+	return spec->canTargetObjects && !obj->isEffectivelyDead() && ThePlayerList &&
+	       (!s_beaconFilter.isSet() || s_beaconFilter.matches(obj, ThePlayerList->getLocalPlayer()));
 }
 namespace
 {
@@ -250,8 +266,30 @@ bool validAimLocation(const Coord3D *worldPos)
 	return !src || RA3SpecialAbilityUpdate::isValidTargetLocation(src, s_powerTmpl, *worldPos) != FALSE;
 }
 }
+int beaconPointer(const Object *hovered, const Coord3D *worldPos)
+{
+	s_beaconShown = true;
+	if (hovered && beaconTakes(hovered))
+	{
+		s_beaconPos = *hovered->getPosition();
+		return s_beaconOn;
+	}
+	Region3D map;
+	if (TheTerrainLogic)
+		TheTerrainLogic->getExtent(&map);
+	if (worldPos && TheTerrainLogic && beaconTakes(nullptr) && worldPos->x >= map.lo.x && worldPos->x < map.hi.x &&
+	    worldPos->y >= map.lo.y && worldPos->y < map.hi.y)
+	{
+		s_beaconPos = *worldPos;
+		return s_beaconAt;
+	}
+	s_beaconShown = false;
+	return s_invalid;
+}
 int pointer(const Object *hovered, const Coord3D *worldPos)
 {
+	if (s_beacon >= 0)
+		return beaconPointer(hovered, worldPos);
 	if (s_valid < 0)
 		return -1;
 	s_hoveredID = hovered ? hovered->getID() : INVALID_ID;
@@ -339,7 +377,7 @@ int pointer(const Object *hovered, const Coord3D *worldPos)
 unsigned evaluateHighlightFor(const Object *obj, const Object *hovered, const Coord3D *worldPos)
 {
 	const char *hlOld = GGC_LOGIC_ENV("GGC_RA3_CANAFFECT_HIGHLIGHT_OLD");
-	if (!obj || obj->isEffectivelyDead() || !aiming() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
+	if (!obj || obj->isEffectivelyDead() || s_valid < 0 || !TheGlobalData || !TheGlobalData->m_ra3Only ||
 	    !RA3Pathfinder::ra3Rules4Game() || (hlOld != nullptr && hlOld[0] == '1'))
 		return 0;
 	if (obj->isKindOf(KINDOF_INERT) || obj->isKindOf(KINDOF_IGNORED_IN_GUI) || obj->isKindOf(KINDOF_PROJECTILE))
@@ -5208,6 +5246,27 @@ int gAimCursor(lua_State *L)
 	return 1;
 }
 
+/// game.aimBeacon("assault" | "holdPosition" | "holdObject" | nil): the cursors and the circle of a co-commander's order while it is
+/// aimed; game.beaconTakes([object]) -> whether it goes there
+int gAimBeacon(lua_State *L)
+{
+	const char *order = luaL_optstring(L, 1, "");
+	const int type = !strcmp(order, "assault") ? 0 : !strcmp(order, "holdPosition") ? 1 : !strcmp(order, "holdObject") ? 2 : -1;
+	const RA3AIPlayer *partner = RA3Scripts::coopPartnerOf(localPlayer());
+	const RA3AI::Personality *p = partner ? partner->getPersonality() : nullptr;
+	RA3AimCursor::setBeacon(type, !p ? 0.0f : type == 0 ? p->assaultBeaconRadius : type == 1 ? p->holdPositionBeaconRadius : p->holdObjectBeaconRadius);
+	if (TheInGameUI && RA3InGameUI::cursorChainOn())
+		RA3InGameUI::get()->refreshWorldCursor();
+	return 0;
+}
+
+int gBeaconTakes(lua_State *L)
+{
+	const Object *o = lua_isinteger(L, 1) && TheGameLogic ? TheGameLogic->findObjectByID(static_cast<ObjectID>(lua_tointeger(L, 1))) : nullptr;
+	lua_pushboolean(L, (o || lua_isnoneornil(L, 1)) && RA3AimCursor::beaconTakes(o));
+	return 1;
+}
+
 /// (R11.3) Red Alert 3's keys (its DefaultHotKeys: GameClient/RA3HotKeys.h). game.hotKey(name, ctrl, alt, shift) -> the
 /// slot of a key ("A", "F1", "LCTRL"...: ui.input.key's names) with those modifiers held ("AttackMove"), or nil;
 /// game.hotKeys() -> { { slot, key ("KEY_A"), ctrl, alt, shift, group, index, engine }, ... } in DefaultHotKeys' order
@@ -6429,6 +6488,12 @@ int gTutorial(lua_State *L)
 	{
 		if (rawStr.empty())
 			return false;
+		std::string part;
+		if (RA3Tutorial::movieSubtitleText(rawStr, part))
+		{
+			lua_pushstring(L, part.c_str());
+			return true;
+		}
 		const char *k = rawStr.c_str();
 		if (*k == '$')
 			++k;
@@ -6496,6 +6561,7 @@ int gTutorial(lua_State *L)
 		setBool(L, "inputDisabled", st.inputDisabled);
 		setBool(L, "uiHidden", st.uiHidden);
 		setBool(L, "uiShown", st.uiShown);
+		setBool(L, "upperSidebarHidden", RA3Scripts::isUpperSidebarHidden());
 		setString(L, "radarMovie", st.radarMovie.c_str());
 		setBool(L, "radarMoviePlaying", st.radarMoviePlaying);
 		pushStringSet(L, "finishedVideos", st.finishedVideos);
@@ -6598,9 +6664,20 @@ int gTutorial(lua_State *L)
 	setBool(L, "coopAIEnabled", st.coopAIEnabled);
 	const char *coopOrderStr = st.coopAIOrder.c_str();
 	std::string coopPortraitStr;
-	if (RA3CampaignData5::isMissionActive() && !RA3CampaignData5::activeMission().commanderPortrait.empty())
+	const RA3AIPlayer *partner = RA3Scripts::coopPartnerOf(ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr);
+	// (0xAB7DC0, 0x885E50) his partner's personality has it
+	if (partner && partner->getPersonality() && TheSageAssetManager)
+	{
+		const uint32_t id = partner->getPersonality()->view.id("CommanderPortrait");
+		const Sage::Asset *image = id ? TheSageAssetManager->find(Sage::hash("PackedTextureImage"), id) : nullptr;
+		if (id && !image)
+			image = TheSageAssetManager->find(Sage::hash("OnDemandTextureImage"), id);
+		if (image && image->instanceName())
+			coopPortraitStr = image->instanceName();
+	}
+	if (coopPortraitStr.empty() && RA3CampaignData5::isMissionActive() && !RA3CampaignData5::activeMission().commanderPortrait.empty())
 		coopPortraitStr = RA3CampaignData5::activeMission().commanderPortrait;
-	if (st.lesson == 0 && RA3AI::campaignSkirmishAINew() && ThePlayerList && TheGameLogic && TheGameLogic->isInGame())
+	if (RA3AI::mapAIOn() && ThePlayerList && TheGameLogic && TheGameLogic->isInGame())
 	{
 		Player *local = ThePlayerList->getLocalPlayer();
 		const RA3AIPlayer *coopAI = nullptr;
@@ -6630,6 +6707,9 @@ int gTutorial(lua_State *L)
 		}
 		if (coopAI)
 		{
+			setString(L, "coopStatus", coopAI->monitorStatus());
+			if (const Player *owner = coopAI->ownerPlayer())
+				setInteger(L, "coopColor", owner->getPlayerColor() & 0xffffff);
 			switch (coopAI->strategicDirective())
 			{
 				case RA3AIPlayer::DIR_ASSAULT:       coopOrderStr = "assault"; break;
@@ -6658,6 +6738,39 @@ int gTutorial(lua_State *L)
 	}
 	setString(L, "coopAIOrder", coopOrderStr);
 	setString(L, "coopCommanderPortrait", coopPortraitStr.c_str());
+	// (0xAB03F0, 0xC7FC9C) the beacon of the order: an assault's, or the one of both kinds of holding; one on an object at its top
+	// (AIAssaultBeaconAttached, AIHoldBeaconAttached: AttachUpdate with USE_GEOMETRY)
+	{
+		ObjectID beaconOn = INVALID_ID;
+		Coord3D beaconAt;
+		beaconAt.zero();
+		Bool hasBeacon = FALSE;
+		if (partner)
+			hasBeacon = partner->getBeaconTarget(-1, beaconOn, beaconAt);
+		else if (st.coopAIHasTarget && strcmp(coopOrderStr, "normal") != 0)
+		{
+			hasBeacon = TRUE;
+			beaconOn = st.coopAITargetObject;
+			beaconAt = st.coopAITargetPos;
+		}
+		if (hasBeacon)
+		{
+			const Object *on = beaconOn != INVALID_ID && TheGameLogic ? TheGameLogic->findObjectByID(beaconOn) : nullptr;
+			if (on)
+			{
+				beaconAt = *on->getPosition();
+				beaconAt.z += on->getGeometryInfo().getMaxHeightAbovePosition();
+			}
+			else
+				beaconAt.z = surface(beaconAt.x, beaconAt.y);
+			lua_createtable(L, 0, 4);
+			setBool(L, "assault", strcmp(coopOrderStr, "assault") == 0);
+			setNumber(L, "x", beaconAt.x);
+			setNumber(L, "y", beaconAt.y);
+			setNumber(L, "z", beaconAt.z);
+			lua_setfield(L, -2, "coopBeacon");
+		}
+	}
 	if (st.coopAIHasTarget)
 	{
 		setNumber(L, "coopAITargetX", st.coopAITargetPos.x);
@@ -7685,6 +7798,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"grid", gGrid},
 	{"wallGhost", gWallGhost},	// (E229 12-11, UI-3: issue 49)
 	{"aimCursor", gAimCursor},
+	{"aimBeacon", gAimBeacon},
+	{"beaconTakes", gBeaconTakes},
 	{"lookAt", gLookAt},
 	{"camera", gCamera},
 	{"radarToWorld", gRadarToWorld},
@@ -8258,6 +8373,21 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 /// GGC_RA3_PLACE_HIDE_POINTER_OLD=1: never (the mouse cursor drawn while placing, as before)
 namespace RA3AimCursor
 {
+void setBeacon(int type, float radius)
+{
+	const RA3TacticalUIData::BeaconTypeCursorSpec *spec = type >= 0 ? RA3TacticalUIData::placeAIBeacon(type) : nullptr;
+	s_beacon = spec ? type : -1;
+	s_beaconRadius = radius;
+	s_beaconShown = false;
+	s_beaconFilter = RA3AI::ObjectFilter();
+	if (!spec)
+		return;
+	if (spec->attachable.valid())
+		s_beaconFilter.compile(spec->attachable);
+	s_beaconOn = engineCursor(spec->attachedCursor);
+	s_beaconAt = engineCursor(spec->unattachedCursor);
+	s_invalid = engineCursor("Invalid");
+}
 bool placing()
 {
 	static const bool old = getenv("GGC_RA3_PLACE_HIDE_POINTER_OLD") && getenv("GGC_RA3_PLACE_HIDE_POINTER_OLD")[0] == '1';
@@ -8902,6 +9032,16 @@ void rangeCircles(std::vector<RangeCircle> &out)
 	Player *me = localPlayer();
 	if (!me)
 		return;
+	if (RA3AimCursor::s_beacon >= 0 && RA3AimCursor::s_beaconShown && RA3AimCursor::s_beaconRadius > 0.0f && !RA3UI::mouseOverInterface())
+	{
+		// (0xB0EE30) DefenseTexture's circle, white
+		RangeCircle c;
+		c.x = RA3AimCursor::s_beaconPos.x;
+		c.y = RA3AimCursor::s_beaconPos.y;
+		c.r = RA3AimCursor::s_beaconRadius;
+		c.mode = 1;
+		out.push_back(c);
+	}
 	static Int s_conYardBit = -2, s_outpostBit = -2, s_broadcastInvisBit = -2;
 	if (s_conYardBit == -2)
 	{

@@ -43,9 +43,9 @@ class RA3LureObjectsUpdateModuleData : public UpdateModuleData
 {
 public:
 	Int m_linkId = 0;
-	Real m_guardRadiusMaxSqr = 40000.0f;
-	Real m_guardAttackRange = 175.0f;
-	UnsignedInt m_updateRate = 4;
+	Real m_guardRadiusMaxSqr = 1000000.0f;
+	Real m_guardAttackRange = 99999.0f;
+	UnsignedInt m_updateRate = 10;	///< frames
 	std::vector<AsciiString> m_guardStatus;
 	AsciiString m_guardMarkerObject;
 	std::vector<Coord3D> m_guardOffsets;
@@ -66,7 +66,7 @@ public:
 	static RA3LureObjectsUpdate *ofLink(const Object *obj, Int linkId);
 	Int getLinkId() const { return getRA3LureObjectsUpdateModuleData()->m_linkId; }
 
-	Bool addLuredVictim(Object *victim);
+	void addLuredVictim(Object *victim);
 	void releaseAll();
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
@@ -78,9 +78,10 @@ private:
 	{
 		ObjectID victimId = INVALID_ID;
 		ObjectID markerId = INVALID_ID;
-		Team *origTeam = nullptr;
+		Bool tookTeam = FALSE;	///< this module gave it its owner's team
 	};
-	void releaseEntry(LuredEntry &e);
+	void releaseEntry(size_t index);
+	Coord3D guardOffset(size_t slot) const;
 	std::vector<LuredEntry> m_lured;
 };
 

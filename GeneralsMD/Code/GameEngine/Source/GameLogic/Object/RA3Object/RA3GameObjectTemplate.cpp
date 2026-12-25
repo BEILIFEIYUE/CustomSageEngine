@@ -384,6 +384,8 @@ void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
 			return 300;
 		if (strcmp(name, "PATH_THROUGH_ENEMY_VEHICLES") == 0)
 			return 301;
+		if (strcmp(name, "FLINGABLE_PROP") == 0)	// (Uprising's 284: another one's number in this table)
+			return 302;
 		return -1;
 	}
 	for (const Sage::EnumName *e = Sage::KindOfNames; e->name; ++e)
