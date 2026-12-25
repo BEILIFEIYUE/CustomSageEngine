@@ -75,6 +75,7 @@
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/ZHPartitionManager.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/GhostObject.h"
@@ -2694,7 +2695,7 @@ static void calcHeights(const Region3D& world, Real cellSize, Int x, Int y, Real
 #endif
 
 //-----------------------------------------------------------------------------
-void PartitionManager::getGridExtent( Region3D *extent ) const
+void ZHPartitionManager::getGridExtent( Region3D *extent ) const
 {
 	TheTerrainLogic->getExtent( extent );
 }
@@ -3833,7 +3834,7 @@ SimpleObjectIterator *PartitionManager::iterateAllObjects(PartitionFilter **filt
 // ------------------------------------------------------------------------------------------------
 /** OpenCNC (findPositionAround) whether obj, with its ai, may find a path to pos */
 // ------------------------------------------------------------------------------------------------
-Bool PartitionManager::mayReach( const Object *obj, const AIUpdateInterface *ai, const Coord3D &pos ) const
+Bool ZHPartitionManager::mayReach( const Object *obj, const AIUpdateInterface *ai, const Coord3D &pos ) const
 {
 	Pathfinder::GZTag gzTag( Pathfinder::GZT_PARTITION );	// (GZ5 gzreads)
 	TheAI->pathfinder()->gzNoted( "PartitionManager::findPositionAround's quick path" );
@@ -3841,7 +3842,7 @@ Bool PartitionManager::mayReach( const Object *obj, const AIUpdateInterface *ai,
 }
 
 // ------------------------------------------------------------------------------------------------
-Bool PartitionManager::tryPosition( const Coord3D *center,
+Bool ZHPartitionManager::tryPosition( const Coord3D *center,
 																		Real dist,
 																		Real angle,
 																		const FindPositionOptions *options,
@@ -3935,15 +3936,9 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 			if( them == options->ignoreObject )
 				continue;  // continue in the object iterator for loop
 
-			if( isNoBlocker( them ) )
-				continue;
-
 			// relationship checks
 			if( options->relationshipObject )
 			{
-				if( BitIsSet( options->flags, FPF_IGNORE_TIBERIUM ) && options->relationshipObject->getRelationship( them ) != ENEMIES && isTiberium( them ) )
-					continue;
-
 				// if this is an ally/neutral unit and we ignore those, do so
 				if( BitIsSet( options->flags, FPF_IGNORE_ALLY_OR_NEUTRAL_UNITS ) == TRUE &&
 						options->relationshipObject->getRelationship( them ) != ENEMIES &&
@@ -4022,7 +4017,7 @@ static Real ringSpacing = 5.0f;
 	* return FALSE no legal position exists or invalid params
 	*/
 //-------------------------------------------------------------------------------------------------
-Bool PartitionManager::findPositionAround( const Coord3D *center,
+Bool ZHPartitionManager::findPositionAround( const Coord3D *center,
 																					 const FindPositionOptions *options,
 																					 Coord3D *result )
 {

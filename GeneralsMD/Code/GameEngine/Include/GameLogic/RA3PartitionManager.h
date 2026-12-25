@@ -23,6 +23,8 @@
 
 #include "GameLogic/PartitionManager.h"
 
+class AIUpdateInterface;
+
 /**
  * OpenCNC (rules 4, the auto-acquire KindOf package, KQ-3 / R41C-1; IDA round 41 C: 836A80 / 717540, E1; 6FE340 / 6DE760 /
  * 7E51A0, E2) Red Alert 3's rule for what a unit takes by itself (the scans of its target chooser, 836A80, and 8361E0 /
@@ -55,8 +57,8 @@ protected:
 class RA3PartitionManager : public PartitionManager
 {
 public:
-	virtual Bool isTiberium( const Object *obj ) const override;
 	virtual void getGridExtent( Region3D *extent ) const override;
+	virtual Bool findPositionAround( const Coord3D *center, const FindPositionOptions *options, Coord3D *result ) override;	///< 866350
 	virtual PartitionFilter *newAutoAcquireFilter( const Object *shooter ) const override;
 	virtual Bool isNearContact( Object *a, Object *b ) const override;
 	virtual void onNearContact( Object *a, Object *b ) const override;
@@ -64,6 +66,12 @@ public:
 
 protected:
 	virtual void afterContacts() const override;
-	virtual Bool isNoBlocker( const Object *obj ) const override;
-	virtual Bool mayReach( const Object *obj, const AIUpdateInterface *ai, const Coord3D &pos ) const override;
+
+private:
+	/// 8645F0: whether the place at that distance and angle from center will do
+	Bool tryPosition( const Coord3D &center, Real dist, Real angle, const FindPositionOptions &options, Coord3D *result );
+	Bool isInTheWay( const Object *obj, const FindPositionOptions &options ) const;		///< (8645F0) an object standing there
+	static Bool isTiberium( const Object *obj );
+	static Bool isNoBlocker( const Object *obj );
+	Bool mayReach( const Object *obj, const AIUpdateInterface *ai, const Coord3D &pos ) const;
 };

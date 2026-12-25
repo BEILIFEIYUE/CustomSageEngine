@@ -1229,11 +1229,14 @@ protected:
 	PartitionManager is the singleton class that manages the entire partition/collision
 	system. It maintains the set of PartitionCells that correspond to the world system,
 	and updates the PartitionDatas as needed during update phase.
+
+	OpenCNC: what both games share. A game's rules are its own class's: ZHPartitionManager (Zero Hour), RA3PartitionManager (the
+	SAGE games)
 */
 class PartitionManager : public SubsystemInterface, public Snapshot
 {
 
-private:
+protected:
 
 #ifdef FASTER_GCO
 	typedef std::vector<ICoord2D>		OffsetVec;
@@ -1278,10 +1281,6 @@ protected:
 
 	void shutdown();
 
-	/// used to validate the positions for findPositionAround family of methods
-	Bool tryPosition( const Coord3D *center, Real dist, Real angle,
-										const FindPositionOptions *options, Coord3D *result );
-
 	typedef Int (*CellAlongLineProc)(PartitionCell* cell, void* userData);
 
 	Int iterateCellsAlongLine(const Coord3D& pos, const Coord3D& posOther, CellAlongLineProc proc, void* userData);
@@ -1314,10 +1313,8 @@ protected:
 public:
 
 	static PartitionManager *create();		///< OpenCNC: the current game's
-	virtual void getGridExtent( Region3D *extent ) const;	///< what the cells cover
+	virtual void getGridExtent( Region3D *extent ) const = 0;	///< what the cells cover
 
-	// OpenCNC: what a game changes; Zero Hour's here
-	virtual Bool isTiberium( const Object *obj ) const { return FALSE; }	///< FPF_IGNORE_TIBERIUM leaves it out
 	/// a filter for what shooter may take as a target by itself, in the place of PartitionFilterRejectBuildings (NEW, the caller's);
 	/// nullptr: that one
 	virtual PartitionFilter *newAutoAcquireFilter( const Object *shooter ) const { return nullptr; }
@@ -1327,8 +1324,6 @@ public:
 
 protected:
 	virtual void afterContacts() const { }													///< the frame's contacts are handled
-	virtual Bool isNoBlocker( const Object *obj ) const { return FALSE; }					///< (findPositionAround)
-	virtual Bool mayReach( const Object *obj, const AIUpdateInterface *ai, const Coord3D &pos ) const;	///< (findPositionAround)
 
 public:
 
@@ -1471,9 +1466,9 @@ public:
   ) const;
 
 	/// finding legal positions in the world
-	Bool findPositionAround( const Coord3D *center,
+	virtual Bool findPositionAround( const Coord3D *center,
 													 const FindPositionOptions *options,
-													 Coord3D *result );
+													 Coord3D *result ) = 0;
 
 	/// return the size of a PartitionCell, in world coords.
 	Real getCellSize() { return m_cellSize; }				// only for the use of PartitionData!
