@@ -25,7 +25,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Damage.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Object.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/WeaponSetType.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -40,9 +40,9 @@
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
+#include "GameClient/InGameUIExtension.h"
 #include "GameClient/KeyDefs.h"
 
-#include <algorithm>
 
 
 //-------------------------------------------------------------------------------------------------
@@ -338,13 +338,8 @@ void translatePickTypesToKindof(UnsignedInt pickTypes, KindOfMaskType& outMask)
 // (R10.14) GameClient/SelectionInfo.h
 const ThingTemplate *getSelectionTemplate(const Drawable *draw)
 {
-	const Object *obj = draw->getObject();
-	if (TheGlobalData->m_ra3Only && obj && obj->isLocallyControlled())
-	{
-		if (obj->isDisguised())
-			return obj->getTemplate();
-	}
-	return draw->getTemplate();
+	const ThingTemplate *own = InGameUIExtension::get().selectionTemplate( draw );
+	return own ? own : draw->getTemplate();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -363,23 +358,10 @@ Bool addDrawableToList( Drawable *draw, void *userData )
 	if (!pds->drawableListToFill)
 		return FALSE;
 
-	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member is picked as its squad, each squad once (a click
-	// on a member, a box around the formation: never a member alone)
-	if (TheGlobalData->m_ra3Only)
-	{
-		Drawable *squad = CC3HordeMemberUpdate::standIn(draw);
-		if (squad != draw)
-		{
-			if (draw->getFullyObscuredByShroud() || draw->isDrawableEffectivelyHidden())
-				return FALSE;
-			if (std::find(pds->drawableListToFill->begin(), pds->drawableListToFill->end(), squad) != pds->drawableListToFill->end())
-				return TRUE;
-			draw = squad;
-		}
-		else if (draw->getObject() && draw->getObject()->isKindOf(KINDOF_MOB_NEXUS) &&
-		         std::find(pds->drawableListToFill->begin(), pds->drawableListToFill->end(), draw) != pds->drawableListToFill->end())
-			return TRUE;
-	}
+	// OpenCNC: what a game picks for it
+	const InGameUIExtension::PickStep step = InGameUIExtension::get().beforePicked( draw, *pds->drawableListToFill );
+	if (step != InGameUIExtension::PICKSTEP_GO_ON)
+		return step == InGameUIExtension::PICKSTEP_LISTED;
 
 #if !RTS_GENERALS || !PRESERVE_OCCUPANT_DETECTION_VIA_DRAG_SELECTION
 	// TheSuperHackers @info

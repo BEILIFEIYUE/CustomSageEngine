@@ -91,6 +91,7 @@ RA3PartitionManager::~RA3PartitionManager()
 void RA3PartitionManager::init()
 {
 	PartitionManager::init();
+	m_contactsDone = FALSE;
 	m_ground.clear();
 	if( TheTerrainLogic == nullptr )
 		return;
@@ -116,10 +117,27 @@ void RA3PartitionManager::noteMapArea()
 /// (4F81F0, E1) the trees (995250), then the collisions (999000); the cells and the undone looks after them
 void RA3PartitionManager::update()
 {
-	m_tree.update();
-	if( !oldContacts() )
-		m_contacts.update();
+	if( !m_contactsDone )
+	{
+		m_tree.update();
+		if( !oldContacts() )
+			m_contacts.update();
+	}
 	PartitionManager::update();
+	m_contactsDone = FALSE;
+}
+
+void RA3PartitionManager::updateContacts()
+{
+	m_tree.update();
+	m_contacts.update();
+	RA3MovementSpecialPower::ra3SweepRams();
+	m_contactsDone = TRUE;
+}
+
+Bool RA3PartitionManager::hasOwnContacts()
+{
+	return !oldContacts();
 }
 
 Bool RA3PartitionManager::findsContactsByCells() const
@@ -671,7 +689,8 @@ void RA3PartitionManager::onContact( Object *a, Object *b ) const
 /// cells did not bring into the list (nothing while no ram is armed, or with GGC_RA3_RAM_CONTACT_PAIR_OLD=1)
 void RA3PartitionManager::afterContacts() const
 {
-	RA3MovementSpecialPower::ra3SweepRams();
+	if( !m_contactsDone )
+		RA3MovementSpecialPower::ra3SweepRams();
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -432,6 +432,12 @@ private:
 
 	void processDestroyList();												///< Destroy all pending objects on the destroy list
 
+	// the parts of a frame that have no game's rules in them (update; an extension's runFrame)
+	friend class RA3GameLogic;
+	UnsignedInt beginFrame();													///< the client is told the frame; which it is
+	void noteFrameCRC();															///< the CRC of the frames that need one, into the message stream
+	void finishFrame();																///< the tools, the navigation tests; the frame is counted
+
 	void destroyAllObjectsImmediate();											///< destroy, and process destroy list immediately
 
 	/// factory for TheTerrainLogic, called from init()

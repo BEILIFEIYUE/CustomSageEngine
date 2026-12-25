@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include <list>
+
 #include "Common/AsciiString.h"
 #include "Common/MessageStream.h"
 #include "GameClient/Color.h"
@@ -32,6 +34,7 @@ class Drawable;
 class GameWindow;
 class Object;
 class Player;
+class ThingTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class InGameUIExtension
@@ -59,6 +62,15 @@ public:
 	/// the one that is selected and under the mouse for draw (itself, or what it is a part of)
 	virtual const Drawable *standIn( const Drawable *draw ) const { return draw; }
 	virtual Bool selectionIsLocked() const { return FALSE; }						///< nothing is selected or let go now
+	/// the template whose kind says whether draw can be picked (nullptr: the drawable's own)
+	virtual const ThingTemplate *selectionTemplate( const Drawable *draw ) const { return nullptr; }
+	enum PickStep { PICKSTEP_GO_ON, PICKSTEP_LISTED, PICKSTEP_REFUSED };
+	/// draw is about to join those picked: it may be changed to what it is a part of; LISTED: that is in the list already
+	virtual PickStep beforePicked( Drawable *&draw, const std::list<Drawable *> &picked ) const { return PICKSTEP_GO_ON; }
+	/// TRUE: an object in the fog for that player is drawn and picked as it is
+	virtual Bool showsInFog( const Object *obj, Int playerIndex ) const { return FALSE; }
+	/// how near a recent "under attack" radar event keeps a new one away (0: the engine's way)
+	virtual Real underAttackEventRange() const { return 0.0f; }
 
 	// ---- modes
 	virtual void onModesCleared() { }

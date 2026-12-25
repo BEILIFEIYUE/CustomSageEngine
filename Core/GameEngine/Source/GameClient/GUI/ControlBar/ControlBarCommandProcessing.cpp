@@ -857,15 +857,6 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 			msg->appendIntegerArgument( commandButton->getSpecialPowerTemplate()->getID() );
 			msg->appendIntegerArgument( commandButton->getOptions() );
 			msg->appendObjectIDArgument( INVALID_ID );	// no specific source
-
-			// OpenCNC (Red Alert 3, R5.12): the units answer (the voice the ability names)
-			if( TheGlobalData->m_ra3Only )
-			{
-				PickAndPlayInfo info;
-				info.m_specialPowerType = commandButton->getSpecialPowerTemplate()->getSpecialPowerType();
-				info.m_specialPowerTemplate = commandButton->getSpecialPowerTemplate();
-				pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_SPECIAL_POWER, &info );
-			}
 			break;
 
 		}

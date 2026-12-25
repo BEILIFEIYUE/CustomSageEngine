@@ -25,6 +25,8 @@
 //   newMap          806EB0  AIPlayer: the build list's initial buildings only; AISkirmishPlayer: nothing (5FF8A0, retn)
 //   isSkirmishAI    7A8B70  TRUE for both
 //   checkBridges    707930  FALSE for both
+//   the map's teams 834530 choice, 807360 whether, 7F8470 / 7F8300 with what, 8280A0 queued, 82F5A0 manned, 8229F0 trained,
+//                   82E310 a unit comes, 828560 complete or given up, 822B90 started. GGC_RA3_TEAM_BUILD_OLD=1: Generals'
 //   supply sources  815C40  the ore mines; a refinery is their center
 //
 // GGC_RA3_ENGINE_AI_OLD=1: as before the split. A player with a RA3AIPlayer: this one does nothing (RA3AIPlayer was his only
@@ -65,6 +67,26 @@ protected:
 
 	/// GGC_RA3_ENGINE_AI_OLD=1
 	static Bool old();
+	virtual void doTeamBuilding() override;
+	virtual void checkQueuedTeams() override;
+	virtual void checkReadyTeams() override;
+	virtual Bool selectTeamToBuild() override;
+	virtual Bool isAGoodIdeaToBuildTeam( TeamPrototype *proto ) override;
+	virtual Bool startTraining( WorkOrder *order, Bool busyOK, AsciiString teamName ) override;
+
+	/// the teams are Red Alert 3's
+	static Bool ownTeams();
+	/// what keeps a team from being made
+	enum Lack { LACKS_NOTHING, LACKS_MONEY, LACKS_FACTORY };
+	Lack lackFor( TeamPrototype *proto, Bool idleFactory ) const;
+	Bool canRecruit( TeamPrototype *proto ) const;		///< the least it needs is there already, or an idle factory and the money for the rest
+	Int countRecruits( const ThingTemplate *thing ) const;
+	Object *factoryFor( const ThingTemplate *thing, Bool busyOK ) const;	///< any of the player's, an idle one first
+	void manTeams();									///< recruits and trains for all that are queued
+	void toReady( TeamInQueue *team );
+	/// the map gives it something to do: a build list, a team with a production condition or that is kept filled, one being made, a
+	/// bridge to repair. GGC_RA3_ENGINE_AI_IDLE_OLD=1: always
+	Bool hasWork() const;
 	/// GGC_RA3_ENGINE_AI_OLD=1 and the player has a skirmish AI of the game's: this object does nothing
 	Bool idle() const;
 };

@@ -68,8 +68,8 @@ public:
 	virtual Bool ownsSlotTeams() const override;
 	virtual void onMapObjectsMade() override;
 	virtual void afterMapObjects( Bool loadingSaveGame ) override;
-	virtual void beforeStartingBuilding( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos ) override;
-	virtual void onStartingBuilding( Int slotNum, Object *building ) override;
+	virtual Bool placeStart( Int slotNum, Int startPos, Player *player, const PlayerTemplate *pt ) override;
+	virtual Int randomFactionIndex( Int slot, Int count ) const override;
 	virtual void placeWithoutGameInfo() override;
 	virtual void onStartPlaced() override;
 
@@ -77,18 +77,10 @@ public:
 	virtual void registerUpdate( UpdateModulePtr u ) override;
 	virtual void wakeUpdate( UpdateModulePtr u, UnsignedInt when, Bool registered ) override;
 	virtual void removeUpdatesOf( Object *obj ) override;
-	virtual void runUpdates( UnsignedInt now, UpdateModulePtr &current ) override;
-	virtual void beforeSleepyUpdates( UnsignedInt now ) override;
-	virtual void noteSleepyUpdate( UpdateModulePtr u, UnsignedInt now ) override;
-	virtual void afterSleepyUpdates( UnsignedInt now ) override;
+	virtual Bool runFrame( GameLogic &logic ) override;
 
-	virtual void afterCommands() override;
-	virtual void beforeUpdates( UnsignedInt now ) override;
-	virtual void afterUpdates() override;
-	virtual void afterAI() override;
-	virtual Bool checksDisabled( const Object *obj ) const override;
-	virtual void atFrameEnd() override;
-
+	virtual Bool changeSelection( Player *player, const Object *obj, SelectionChange change ) override;
+	virtual Bool ownsSelection( GameMessage::Type type ) const override;
 	virtual Bool fillGroup( AIGroupPtr &group ) override;
 	virtual Bool carriesKeptOrder() const override;
 	virtual Bool takeMessage( GameMessage *msg, Player *player, AIGroupPtr &group ) override;
@@ -139,6 +131,10 @@ public:
 	void skipNextRoll( Bool skip ) { m_skipNextRoll = skip; }	///< ... that object draws none then
 	static Bool objectRollOn();						///< GGC_RA3_OBJ_ROLL_OLD=1: no draw for an object
 
+	virtual Bool keepsTreeDrawables() const override { return TRUE; }		///< (R10.3) its trees are drawn by its models
+	virtual Bool buildsOnWater() const override { return TRUE; }			///< (R7.8 (2))
+	virtual void revealWithoutGameInfo( const Player *observer ) override;
+
 	virtual void onPaused() override;
 	virtual void onReplayEnd() override;		///< (R11.1) the gap log of the replay that ends
 	virtual void xferCRC( Xfer *xfer ) override;
@@ -150,8 +146,18 @@ private:
 	void forgetUpdateOrder();		///< nothing is in the phases' arrays any more
 	void appendUpdate( UpdateModulePtr u, Int a );
 	void removeUpdate( UpdateModulePtr u );
+
+	// the frame's steps (runFrame)
+	void runUpdates( UnsignedInt now, UpdateModulePtr &current );
+	void runSleepyUpdates( GameLogic &logic, UnsignedInt now );		///< GGC_RA3_UPDATE_ORDER_OLD=1, the older rules: by their wake frames
+	void runFirstPaths();
+	void runDamageOverTime();
+	void runKeptCrushes();
+	void startObjectsFrame( UnsignedInt now );
 	void fireRound();						///< OpenCNC (rules 4, E192 12-07, FIRE_ROUND) the fire round, after phase 2
 	void reserveSpellBookIDs();
+	void placeSpellBook( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos );
+	void settleStartYard( Int slotNum, Object *yard );		///< before its construction completes
 
 	static RA3GameLogic *s_instance;
 

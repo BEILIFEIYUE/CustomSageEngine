@@ -31,7 +31,10 @@
 #include "Common/MessageStream.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
+#include "Common/Recorder.h"
 
+#include "GameClient/ControlBar.h"
+#include "GameClient/InGameUI.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -166,6 +169,113 @@ static Bool ra3DupOrderMessage( GameMessage::Type t )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3GameLogic::changeSelection( Player *player, const Object *obj, SelectionChange change )
+{
+	RA3Player *owner = RA3Player::of( player );
+	if (owner == nullptr || !RA3GroupOrders::withoutGroups())
+		return FALSE;
+	switch (change)
+	{
+		case SELECT_ONLY: owner->selectOnly( obj ); break;
+		case SELECT_TOO: owner->selectToo( obj ); break;
+		case DESELECT: owner->deselect( obj ); break;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the messages whose case is still the shared one and reads the group; every other goes by the IDs (selectionFor)
+Bool RA3GameLogic::ownsSelection( GameMessage::Type type ) const
+{
+	if (!RA3GroupOrders::withoutGroups() || forceAttackKeepsToPrimaryWeapon())
+		return FALSE;
+	switch (type)
+	{
+		case GameMessage::MSG_LOGIC_CRC:
+		case GameMessage::MSG_SET_REPLAY_CAMERA:
+		case GameMessage::MSG_CLEAR_GAME_DATA:
+		case GameMessage::MSG_DO_WEAPON:
+		case GameMessage::MSG_DO_WEAPON_AT_OBJECT:
+		case GameMessage::MSG_DO_WEAPON_AT_LOCATION:
+		case GameMessage::MSG_COMBATDROP_AT_OBJECT:
+		case GameMessage::MSG_COMBATDROP_AT_LOCATION:
+		case GameMessage::MSG_SWITCH_WEAPONS:
+		case GameMessage::MSG_SET_MINE_CLEARING_DETAIL:
+		case GameMessage::MSG_DO_SPECIAL_POWER:
+		case GameMessage::MSG_DO_SPECIAL_POWER_AT_LOCATION:
+		case GameMessage::MSG_DO_SPECIAL_POWER_AT_OBJECT:
+		case GameMessage::MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION:
+		case GameMessage::MSG_DO_SALVAGE:
+		case GameMessage::MSG_CREATE_FORMATION:
+		case GameMessage::MSG_DO_CHEER:
+#if defined(RTS_DEBUG) || defined (_ALLOW_DEBUG_CHEATS_IN_RELEASE)
+		case GameMessage::MSG_DEBUG_KILL_SELECTION:
+#endif
+		case GameMessage::MSG_EXIT:
+		case GameMessage::MSG_EXECUTE_RAILED_TRANSPORT:
+		case GameMessage::MSG_INTERNET_HACK:
+		case GameMessage::MSG_DO_REPAIR:
+		case GameMessage::MSG_RESUME_CONSTRUCTION:
+		case GameMessage::MSG_QUEUE_UPGRADE:
+		case GameMessage::MSG_CANCEL_UPGRADE:
+		case GameMessage::MSG_QUEUE_UNIT_CREATE:
+		case GameMessage::MSG_CANCEL_UNIT_CREATE:
+		case GameMessage::MSG_DOZER_CONSTRUCT:
+		case GameMessage::MSG_DOZER_CONSTRUCT_LINE:
+		case GameMessage::MSG_DOZER_CANCEL_CONSTRUCT:
+		case GameMessage::MSG_SELL:
+		case GameMessage::MSG_TOGGLE_OVERCHARGE:
+#ifdef ALLOW_SURRENDER
+		case GameMessage::MSG_DO_SURRENDER:
+		case GameMessage::MSG_PICK_UP_PRISONER:
+		case GameMessage::MSG_RETURN_TO_PRISON:
+#endif
+		case GameMessage::MSG_SET_BEACON_TEXT:
+			return FALSE;
+		default:
+			return TRUE;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the units a message is for: a kept order's, else the player's selection; only his own. With a group (ownsSelection FALSE): its members
+static std::vector<ObjectID> selectionFor( const Player *player, AIGroup *group )
+{
+	if (group != nullptr)
+		return group->getAllIDs();
+	const RA3Player *owner = RA3Player::of( player );
+	if (owner == nullptr || !RA3GroupOrders::withoutGroups())
+		return std::vector<ObjectID>();
+	std::vector<ObjectID> ids = RA3OrderChain::carrying() ? RA3OrderChain::keptUnits() : owner->getSelectedIDs();
+	ids.erase( std::remove_if( ids.begin(), ids.end(), [player]( ObjectID id )
+	{
+		const Object *obj = TheGameLogic->findObjectByID( id );
+		return obj == nullptr || obj->getControllingPlayer() != player;
+	} ), ids.end() );
+	return ids;
+}
+
+static void releaseTemporaryLocks( const std::vector<ObjectID> &ids )
+{
+	for (const ObjectID id : ids)
+		if (Object *obj = TheGameLogic->findObjectByID( id ))
+			obj->releaseWeaponLock( LOCKED_TEMPORARILY );
+}
+
+/// a replay seen through a player's eyes shows what he has selected
+static void showSelection( const Player *player, const std::vector<ObjectID> &ids )
+{
+	if (ids.empty() || RA3OrderChain::carrying() || !TheRecorder->isPlaybackMode() || !TheGlobalData->m_useCameraInReplay
+		|| TheControlBar->getObserverLookAtPlayer() != player)
+		return;
+	TheInGameUI->deselectAllDrawables();
+	for (const ObjectID id : ids)
+		if (const Object *obj = TheGameLogic->findObjectByID( id ))
+			if (Drawable *draw = obj->getDrawable())
+				TheInGameUI->selectDrawable( draw );
+}
+
+//-------------------------------------------------------------------------------------------------
 /// OpenCNC (S3-1): a kept order of the order chain is for the objects it was kept for, not the selection
 Bool RA3GameLogic::fillGroup( AIGroupPtr &group )
 {
@@ -204,7 +314,7 @@ Bool RA3GameLogic::takeMessage( GameMessage *msg, Player *player, AIGroupPtr &gr
 {
 	if (RA3Scripts::isSelectionLocked() && changesSelection(msg->getType()))
 		return TRUE;
-	return !RA3OrderChain::carrying() && RA3OrderChain::takeMessage(msg, player, pointerOf(group));
+	return !RA3OrderChain::carrying() && RA3OrderChain::takeMessage(msg, player, selectionFor(player, pointerOf(group)));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -243,9 +353,8 @@ static Bool refusedPlace( GameMessage::Type type, GameMessage *msg, const Player
 
 //-------------------------------------------------------------------------------------------------
 /// 4F23E0: the orders of a selection that are no move (RA3GroupOrders). FALSE: Command & Conquer 3, or their switches: the shared cases
-static Bool orderSelection( GameMessage::Type type, GameMessage *msg, AIGroup &group )
+static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std::vector<ObjectID> &ids )
 {
-	const std::vector<ObjectID> &ids = group.getAllIDs();
 	const auto objectAt = [msg]( Int i ) { return TheGameLogic->findObjectByID( msg->getArgument( i )->objectID ); };
 	const auto each = [&ids]( const std::function<void( AIUpdateInterface * )> &tell )
 	{
@@ -262,14 +371,14 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, AIGroup &g
 				return FALSE;
 			if (Object *victim = objectAt( 0 ))
 			{
-				group.releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+				releaseTemporaryLocks( ids );
 				RA3GroupOrders::attack( ids, victim, type == GameMessage::MSG_DO_FORCE_ATTACK_OBJECT );
 			}
 			return TRUE;
 		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND:
 			if (!RA3GroupOrders::attacksOwn() || RA3GameLogic::get()->forceAttackKeepsToPrimaryWeapon())
 				return FALSE;
-			group.releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+			releaseTemporaryLocks( ids );
 			RA3GroupOrders::attackGround( ids, msg->getArgument( 0 )->location );
 			return TRUE;
 		case GameMessage::MSG_ENTER:
@@ -277,14 +386,14 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, AIGroup &g
 				return FALSE;
 			if (Object *target = objectAt( 1 ))
 			{
-				group.releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+				releaseTemporaryLocks( ids );
 				RA3GroupOrders::enter( ids, target );
 			}
 			return TRUE;
 		case GameMessage::MSG_EVACUATE:
 			if (!RA3GroupOrders::evacuatesOwn())
 				return FALSE;
-			group.releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+			releaseTemporaryLocks( ids );
 			RA3GroupOrders::evacuate( ids );
 			return TRUE;
 		case GameMessage::MSG_DO_STOP:
@@ -339,7 +448,10 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 {
 	if (refusedPlace(type, msg, player))
 		return TRUE;
-	if (group && orderSelection(type, msg, *pointerOf(group)))
+	const std::vector<ObjectID> ids = selectionFor(player, pointerOf(group));
+	if (!group && ownsSelection(type))
+		showSelection(player, ids);
+	if (!ids.empty() && orderSelection(type, msg, ids))
 		return TRUE;
 	switch (type)
 	{
@@ -368,21 +480,21 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 		case GameMessage::MSG_DO_FORCEMOVETO:
 			if (!RA3GroupOrders::on())
 				return FALSE;
-			if (group)
+			if (!ids.empty())
 			{
-				group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
-				RA3GroupOrders::order( group->getAllIDs(), msg->getArgument( 0 )->location,
+				releaseTemporaryLocks( ids );
+				RA3GroupOrders::order( ids, msg->getArgument( 0 )->location,
 					type == GameMessage::MSG_DO_ATTACKMOVETO ? RA3GroupOrders::ATTACK_MOVE : RA3GroupOrders::MOVE );
 			}
 			break;
 		case GameMessage::MSG_ADD_WAYPOINT:
 			if (!RA3GroupOrders::appendsOwn())
 				return FALSE;
-			if (group)
+			if (!ids.empty())
 			{
-				group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+				releaseTemporaryLocks( ids );
 				std::vector<Object *> units;
-				for (const ObjectID id : group->getAllIDs())
+				for (const ObjectID id : ids)
 					if (Object *obj = TheGameLogic->findObjectByID( id ))
 						units.push_back( obj );
 				RA3GroupOrders::send( units, msg->getArgument( 0 )->location, TRUE, CMD_FROM_PLAYER );
@@ -393,10 +505,10 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 		case GameMessage::MSG_RA3_REVERSE_MOVE:
 		{
 			Coord3D dest = msg->getArgument( 0 )->location;
-			if (group && RA3GroupOrders::on())
+			if (!ids.empty() && RA3GroupOrders::on())
 			{
-				group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
-				RA3GroupOrders::order( group->getAllIDs(), dest, RA3GroupOrders::REVERSE_MOVE );
+				releaseTemporaryLocks( ids );
+				RA3GroupOrders::order( ids, dest, RA3GroupOrders::REVERSE_MOVE );
 				break;
 			}
 			if( group )
@@ -419,10 +531,10 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 		{
 			if (RA3GroupOrders::dragsOwn())
 			{
-				if (group && msg->getArgumentCount() > 1)
+				if (!ids.empty() && msg->getArgumentCount() > 1)
 				{
-					group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
-					RA3GroupOrders::drag( group->getAllIDs(), msg->getArgument( 0 )->location, msg->getArgument( 1 )->real,
+					releaseTemporaryLocks( ids );
+					RA3GroupOrders::drag( ids, msg->getArgument( 0 )->location, msg->getArgument( 1 )->real,
 						msg->getArgumentCount() > 3 ? msg->getArgument( 3 )->integer : -1, msg->getArgumentCount() > 2 && msg->getArgument( 2 )->boolean,
 						msg->getArgumentCount() > 4 && msg->getArgument( 4 )->boolean );
 				}

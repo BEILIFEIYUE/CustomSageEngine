@@ -51,6 +51,7 @@
 #include "GameLogic/SageAIGuardRetaliate.h"
 #include "GameLogic/SageAITNGuard.h"
 #include "GameLogic/AIStateMachine.h"
+#include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Locomotor.h"
@@ -2809,6 +2810,29 @@ void SageAIAttackFireWeaponState::onExit( StateExitType status )
 //----------------------------------------------------------------------------------------------------------
 #define ALLOW_BACKTRACK
 
+/// where a team's units are, without those held in something, and how many it has. FALSE: none to go by
+static Bool teamCenter( const Team *team, Coord3D &center, Int &count )
+{
+	center.zero();
+	count = 0;
+	Int counted = 0;
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+	{
+		const Object *obj = it.cur();
+		if (obj->getAIUpdateInterface() == nullptr)
+			continue;
+		++count;
+		if (obj->isDisabledByType( DISABLED_HELD ))
+			continue;
+		center.add( *obj->getPosition() );
+		++counted;
+	}
+	if (counted == 0)
+		return FALSE;
+	center.scale( 1.0f / static_cast<Real>(counted) );
+	return TRUE;
+}
+
 Bool sageAIStates112()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AISTATE_ZH_OLD");
@@ -3951,22 +3975,28 @@ StateReturnType SageAIFollowWaypointPathState::update()
 	if (m_moveAsGroup) {
 		if (obj->getControllingPlayer()->isSkirmishAIPlayer()) {
 			Team *team = obj->getTeam();
-			AIGroupPtr group = TheAI->createGroup();
-#if RETAIL_COMPATIBLE_AIGROUP
-			team->getTeamAsAIGroup(group);
-#else
-			team->getTeamAsAIGroup(group.Peek());
-#endif
-
 			Coord3D pos;
-			group->getCenter(&pos);
+			Int numInGroup = 0;
+			Bool known = TRUE;
+			if (RA3GroupOrders::withoutGroups())
+				known = teamCenter(team, pos, numInGroup);
+			else
+			{
+				AIGroupPtr group = TheAI->createGroup();
+#if RETAIL_COMPATIBLE_AIGROUP
+				team->getTeamAsAIGroup(group);
+#else
+				team->getTeamAsAIGroup(group.Peek());
+#endif
+				group->getCenter(&pos);
+				numInGroup = group->getCount();
+			}
 
 			pos.x -= m_goalPosition.x;
 			pos.y -= m_goalPosition.y;
 			pos.z = 0;
 
-			Int numInGroup = group->getCount();
-			if (pos.length() <= (numInGroup * TheAI->getAiData()->m_skirmishGroupFudgeValue)) {
+			if (known && pos.length() <= (numInGroup * TheAI->getAiData()->m_skirmishGroupFudgeValue)) {
 				// Consider ourselves close enough.
 				status = STATE_SUCCESS;
 			}

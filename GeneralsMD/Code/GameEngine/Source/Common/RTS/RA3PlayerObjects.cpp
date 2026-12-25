@@ -465,6 +465,53 @@ void RA3Player::transferAssetsFromThat( Player *that )
 }
 
 //=============================================================================
+/// who can be told something as one of a selection
+static Bool takesOrders( const Object *obj )
+{
+	return obj->getAIUpdateInterface() != nullptr || obj->isKindOf( KINDOF_STRUCTURE ) || obj->isKindOf( KINDOF_ALWAYS_SELECTABLE );
+}
+
+std::vector<ObjectID> RA3Player::getSelectedIDs() const
+{
+	std::vector<ObjectID> ids;
+	if (m_currentSelection == nullptr)
+		return ids;
+	for (const Object *obj : m_currentSelection->getLiveObjects())
+	{
+		if (!takesOrders( obj ))
+			continue;
+		// (one named twice has its later place)
+		ids.erase( std::remove( ids.begin(), ids.end(), obj->getID() ), ids.end() );
+		ids.push_back( obj->getID() );
+	}
+	return ids;
+}
+
+void RA3Player::selectToo( const Object *obj )
+{
+	if (m_currentSelection == nullptr)
+		setCurrentlySelectedAIGroup( nullptr );		// (makes the list)
+	if (takesOrders( obj ))
+		m_currentSelection->addObjectID( obj->getID() );
+}
+
+void RA3Player::deselect( const Object *obj )
+{
+	const std::vector<ObjectID> ids = getSelectedIDs();
+	setCurrentlySelectedAIGroup( nullptr );
+	for (const ObjectID id : ids)
+		if (id != obj->getID())
+			m_currentSelection->addObjectID( id );
+}
+
+void RA3Player::selectOnly( const Object *obj )
+{
+	setCurrentlySelectedAIGroup( nullptr );
+	if (obj != nullptr && takesOrders( obj ))
+		m_currentSelection->addObjectID( obj->getID() );
+}
+
+//=============================================================================
 /** (83ECC0 -> 4D54A0, E1) nothing for an empty one: what is selected stays; else its live ones one by one, the first as a new selection,
 	* a building only when it is the first. GGC_RA3_SQUAD_SELECT_OLD=1: Generals' (an empty one deselects all, the buildings too) */
 void RA3Player::processSelectTeamGameMessage( Int hotkeyNum )

@@ -735,15 +735,19 @@ Bool RA3ShieldSphereUpdate::ra3RegisterShot(const Object *projectile)
 	then table A's gone owners out (772840, the last in their place); each shot in the table (a gone one out the same way, looked at
 	again): swept against the shields up (772EB0 / 772C40), or none up (772A30) */
 //-------------------------------------------------------------------------------------------------
-void RA3ShieldSphereUpdate::ra3FrameStart(UnsignedInt now)
+void RA3ShieldSphereUpdate::ra3SavePoses(UnsignedInt now)
 {
-	const Bool sweep = ra3SweepOn();
-	if (!sweep && !RA3MagneticEffectUpdate::ra3PullOn() && !RA3PhysicsBehavior::ra3NewUpdate())	// (6FD340: every speed is read from it)
+	if (!ra3SweepOn() && !RA3MagneticEffectUpdate::ra3PullOn() && !RA3PhysicsBehavior::ra3NewUpdate())	// (6FD340: every speed is read from it)
 		return;
 	for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
 		if (!o->isKindOf(KINDOF_IMMOBILE) && !(RA3ObjectExtension::poseHasSaved(o) && RA3ObjectExtension::poseStamp(o) == now))
 			RA3ObjectExtension::savePose(o, now);
-	if (!sweep)
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ShieldSphereUpdate::ra3SweepShots()
+{
+	if (!ra3SweepOn())
 		return;
 	for (size_t i = 0; i < s_up.size(); )
 	{

@@ -46,6 +46,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -2659,10 +2660,10 @@ void TerrainLogic::flattenTerrain(Object *obj)
 	}
 
 	const Coord3D *pos = obj->getPosition();
-	// OpenCNC (Red Alert 3, R7.8 (2)): a building put down on water floats on it; the sea bed stays as it is
+	// a building put down on water may float on it; the sea bed stays as it is then
 	{
 		Real waterZ;
-		if (TheGlobalData->m_ra3Only && isUnderwater(pos->x, pos->y, &waterZ) && waterZ > getGroundHeight(pos->x, pos->y))
+		if (GameLogicExtension::current().buildsOnWater() && isUnderwater(pos->x, pos->y, &waterZ) && waterZ > getGroundHeight(pos->x, pos->y))
 			return;
 	}
 	switch(obj->getGeometryInfo().getGeomType())

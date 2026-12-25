@@ -57,8 +57,10 @@
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GhostObject.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PlayerTechManager.h"
@@ -614,4 +616,54 @@ Bool RA3InGameUI::selectionIsLocked() const
 const Drawable *RA3InGameUI::standIn( const Drawable *draw ) const
 {
 	return CC3HordeMemberUpdate::standIn( draw );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (R10.14) a disguised unit of the local player's: its own, not the one it looks like
+const ThingTemplate *RA3InGameUI::selectionTemplate( const Drawable *draw ) const
+{
+	const Object *obj = draw->getObject();
+	return obj && obj->isLocallyControlled() && obj->isDisguised() ? obj->getTemplate() : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (multi-game 1.3.4) a Command & Conquer 3 squad's member is picked as its squad, each squad once (a click on a member, a
+/// box around the formation: never a member alone)
+InGameUIExtension::PickStep RA3InGameUI::beforePicked( Drawable *&draw, const std::list<Drawable *> &picked ) const
+{
+	Drawable *squad = CC3HordeMemberUpdate::standIn( draw );
+	if (squad != draw)
+	{
+		if (draw->getFullyObscuredByShroud() || draw->isDrawableEffectivelyHidden())
+			return PICKSTEP_REFUSED;
+		if (std::find( picked.begin(), picked.end(), squad ) != picked.end())
+			return PICKSTEP_LISTED;
+		draw = squad;
+	}
+	else if (draw->getObject() && draw->getObject()->isKindOf( KINDOF_MOB_NEXUS ) &&
+	         std::find( picked.begin(), picked.end(), draw ) != picked.end())
+		return PICKSTEP_LISTED;
+	return PICKSTEP_GO_ON;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (R10.10) a building the fog shows (a neutral one, or one seen before: the logic gave it a ghost object and left it fogged) is
+/// drawn itself, darkened by the fog, and can be picked. (R11.4) Unless the client has the picture the player last saw of it
+/// (RA3GhostSnapshot, drawn and picked instead)
+Bool RA3InGameUI::showsInFog( const Object *obj, Int playerIndex ) const
+{
+	if (!obj->hasGhostObject())
+		return FALSE;
+	const PartitionData *pd = obj->friend_getConstPartitionData();
+	const GhostObject *ghost = pd ? pd->getGhostObject() : nullptr;
+	return !ghost || !ghost->hasClientSnapshot( playerIndex );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (B186D0 through B187A0, E1) another one of the last 10 seconds within 600 keeps it away, not one anywhere on the map.
+/// GGC_RA3_RADAR_EVENT_MERGE_OLD=1: as before
+Real RA3InGameUI::underAttackEventRange() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RADAR_EVENT_MERGE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') ? 600.0f : 0.0f;
 }

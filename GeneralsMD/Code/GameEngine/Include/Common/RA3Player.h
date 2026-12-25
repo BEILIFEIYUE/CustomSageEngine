@@ -66,6 +66,11 @@ public:
 	virtual void killPlayer() override;												///< 84D4E0
 	virtual void transferAssetsFromThat( Player *that ) override;					///< 852670
 	virtual void processSelectTeamGameMessage( Int hotkeyNum ) override;			///< 83ECC0
+	/// what he has selected and can be told: the ones an AIGroup would take (an AI, a structure, ALWAYS_SELECTABLE), each once
+	std::vector<ObjectID> getSelectedIDs() const;
+	void selectToo( const Object *obj );
+	void deselect( const Object *obj );
+	void selectOnly( const Object *obj );			///< nullptr: nothing is selected
 	/// FALSE: whoever places a building puts it in the pathfinder's map, and its completion leaves that alone (838AB0, 775270)
 	static Bool footprintWhenBuilt();
 	// Only Generals' scripts and its skirmish AI call these: Red Alert 3's scripts have their own (RA3ScriptOps.inl)

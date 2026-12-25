@@ -292,6 +292,8 @@ public:
 		Set the team's AI recruitablity.
 	*/
 	void setRecruitable(Bool recruitable) {m_isRecruitablitySet = true; m_isRecruitable = recruitable;}
+	/// OpenCNC: other teams may take its units: its own setting, else unlessSet
+	Bool letsRecruit(Bool unlessSet) const {return m_isRecruitablitySet ? m_isRecruitable : unlessSet;}
 
 	/**
 		Set the team's target object.

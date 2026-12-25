@@ -102,7 +102,8 @@ public:
 	static Bool ra3AbsorbOn();	///< rules 4 and GGC_RA3_SHIELD_ABSORB_OLD not 1 (R44C-7 / NBM-12)
 	/// each frame after the commands, before the modules' updates (GameLogic::update): every object's pose (78E560's 6E0030; also with
 	/// GGC_RA3_MAGNET_PULL_OLD not 1), then TheShieldSphereManager's sweep (773080: 772840 / 772EB0 / 772A30)
-	static void ra3FrameStart(UnsignedInt now);
+	static void ra3SavePoses(UnsignedInt now);	///< (segment 1's end)
+	static void ra3SweepShots();								///< (segment 2, after the contacts)
 	/// 776A20's table: a projectile a weapon launched (DumbProjectileBehavior), up to 400; FALSE when not taken
 	static Bool ra3RegisterShot(const Object *projectile);
 	/// 7D2310's protector list: the shields (73EAE0) and black hole armors (770CC0) protecting the victim; TRUE: the damage is not done

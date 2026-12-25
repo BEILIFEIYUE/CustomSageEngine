@@ -63,14 +63,14 @@ namespace RA3OrderChain
 {
 
 /// GameLogic::logicMessageDispatcher, before carrying a message out: the order mode message, and a unit order of a
-/// player in queue or planning mode, are taken here (TRUE: not to be carried out now). group: the player's selection
-/// (may be null)
-Bool takeMessage(GameMessage *msg, Player *player, AIGroup *group);
+/// player in queue or planning mode, are taken here (TRUE: not to be carried out now). selection: the player's
+Bool takeMessage(GameMessage *msg, Player *player, const std::vector<ObjectID> &selection);
 
 /// while a kept order is being carried out, the objects it is for (the dispatcher's group); null otherwise
 const std::vector<ObjectID> *carrying();
 /// the dispatcher's group for a kept order: those of carrying() that are there
 void fillGroup(AIGroup *group);
+std::vector<ObjectID> keptUnits();		///< the same without a group
 /// (IDA round 14, 14.6.1) while a kept order is being carried out: all its participants (not only those it is carried
 /// out for now) and its places for them (a plain move's auto formation, laid out once, when it is first carried out:
 /// the original keeps it on the order, 82B410), laidOut once that was tried. FALSE when no kept order is

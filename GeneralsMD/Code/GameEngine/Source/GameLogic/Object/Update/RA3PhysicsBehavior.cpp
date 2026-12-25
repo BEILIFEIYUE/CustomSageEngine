@@ -1900,6 +1900,7 @@ void RA3PhysicsBehavior::onCollide(Object *other, const Coord3D *loc, const Coor
 	{
 		if (obj->isKindOf(KINDOF_INFANTRY) && other->isDisabledByType(DISABLED_UNMANNED))
 		{
+			RA3ObjectExtension::newPilot(other);
 			other->clearDisabled(DISABLED_UNMANNED);
 			other->setCaptured(true);
 			other->defect(obj->getTeam(), 0);

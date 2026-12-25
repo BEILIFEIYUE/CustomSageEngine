@@ -610,6 +610,9 @@ Object *GameLogicExtension::placeObjectAtPosition(Int slotNum, AsciiString objec
 static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, Player *pPlayer, const PlayerTemplate *pTemplate)
 {
 	Int startPos = pSlot->getStartPos();
+	if (TheGameLogic->getExtension()->placeStart( slotNum, startPos, pPlayer, pTemplate ))
+		return;
+
 	AsciiString waypointName;
 	waypointName.format("Player_%d_Start", startPos+1); // start pos waypoints are 1-based
 
@@ -624,8 +627,6 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 
 	Coord3D pos = *waypoint->getLocation();
 	pos.z = TheTerrainLogic->getGroundHeight( pos.x, pos.y );
-
-	TheGameLogic->getExtension()->beforeStartingBuilding(slotNum, pPlayer, pTemplate, pos);
 
 	AsciiString buildingTemplateName = pTemplate->getStartingBuilding();
 
@@ -642,7 +643,6 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 	TheGameLogic->getExtension()->onLoadedFromMap(conYard);
 
 	pPlayer->onStructureCreated(nullptr, conYard);
-	TheGameLogic->getExtension()->onStartingBuilding(slotNum, conYard);
 	pPlayer->onStructureConstructionComplete(nullptr, conYard, FALSE);
 
 	//pos.x -= conYard->getGeometryInfo().getBoundingSphereRadius()/2;
@@ -854,32 +854,7 @@ static void populateRandomSideAndColor( GameInfo *game )
 			{
 				GameLogicRandomValue(0, 1);	// ignore result
 			}
-			// OpenCNC (rules 4, E131 12-01, SD-3): 61BA1B, the word % 1001 % the list's length (the list: ours, STAND-IN; E0)
-			// Dual RA3+RAU mode: bijective avalanche on the logic draw + seed + slot so all 6 playable factions are
-			// chosen with exact 1/6 uniform probability without the additive RNG's initial mod-6 lockup.
-			Int idxIdx = 0;
-			if (Sage::isDualRauMode() && !startSlots.empty())
-			{
-				const UnsignedInt n = static_cast<UnsignedInt>(startSlots.size());
-				const UnsignedInt limit = (0xFFFFFFFFu / n) * n;
-				UnsignedInt h = static_cast<UnsignedInt>(GetGameLogicRandomModulo(0xFFFFFFFFu, __FILE__, __LINE__))
-					^ (GetGameLogicRandomSeed() * 0x9E3779B9u)
-					^ (static_cast<UnsignedInt>(i + 1) * 0x85EBCA6Bu);
-				do
-				{
-					h ^= h >> 16;
-					h *= 0x85EBCA6Bu;
-					h ^= h >> 13;
-					h *= 0xC2B2AE35u;
-					h ^= h >> 16;
-				} while (h >= limit);
-				idxIdx = static_cast<Int>(h % n);
-			}
-			else
-			{
-				idxIdx = extension->randomStartIndex(1001) % startSlots.size();
-			}
-			playerTemplateIdx = startSlots[idxIdx];
+			playerTemplateIdx = startSlots[extension->randomFactionIndex( i, static_cast<Int>(startSlots.size()) )];
 #else
 			playerTemplateIdx = GameLogicRandomValue(0, ThePlayerTemplateStore->getPlayerTemplateCount()-1);
 #endif
@@ -1983,17 +1958,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			}
 		}
 	}
-	else if (TheGlobalData && TheGlobalData->m_ra3Only && TheMultiplayerSettings && !TheMultiplayerSettings->isShroudInMultiplayer())
-	{
-		// RA3 single-player & tutorial maps also start in explored gray fog (UseShroud=false in MultiplayerSettings.xml)
-		// rather than pitch-black shroud.
-		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
-		{
-			Player *player = ThePlayerList->getNthPlayer(i);
-			if (player && player != observerPlayer)
-				ThePartitionManager->revealMapForPlayer(player->getPlayerIndex());
-		}
-	}
+	else
+		m_extension->revealWithoutGameInfo( observerPlayer );
 
 	#ifdef DUMP_PERF_STATS
 	GetPrecisionTimer(&endTime64);
@@ -2640,9 +2606,7 @@ void GameLogic::createOptimizedTree(const ThingTemplate *thingTemplate, Coord3D 
 	if (draw) {
 		draw->setOrientation(angle);
 		draw->setPosition(pos);
-		// OpenCNC (Red Alert 3, R10.3): its trees are drawn by its models, not the tree buffer: the drawable stays
-		// (the client's only, as the tree buffer's trees)
-		if (!TheGlobalData->m_ra3Only)
+		if (!GameLogicExtension::current().keepsTreeDrawables())
 			TheGameClient->destroyDrawable(draw);
 	}
 }
@@ -2964,6 +2928,12 @@ void GameLogic::selectObject(Object *obj, Bool createNewSelection, PlayerMaskTyp
 			return;
 		}
 
+		if (m_extension->changeSelection( player, obj, createNewSelection ? GameLogicExtension::SELECT_ONLY : GameLogicExtension::SELECT_TOO ))
+		{
+			if (affectClient && obj->getDrawable())
+				TheInGameUI->selectDrawable( obj->getDrawable() );
+			continue;
+		}
 		CRCGEN_LOG(( "Creating AIGroup in GameLogic::selectObject()" ));
 		AIGroupPtr group = TheAI->createGroup();
 		group->add(obj);
@@ -3017,6 +2987,12 @@ void GameLogic::deselectObject(Object *obj, PlayerMaskType playerMask, Bool affe
 			return;
 		}
 
+		if (m_extension->changeSelection( player, obj, GameLogicExtension::DESELECT ))
+		{
+			if (affectClient && obj->getDrawable())
+				TheInGameUI->deselectDrawable( obj->getDrawable() );
+			continue;
+		}
 		CRCGEN_LOG(( "Removing a unit from a selected group in GameLogic::deselectObject()" ));
 		AIGroupPtr group = TheAI->createGroup();
 #if RETAIL_COMPATIBLE_AIGROUP
@@ -3986,15 +3962,10 @@ void GameLogic::update()
 	#endif
 	}
 
-	// send the current time to the GameClient
-	UnsignedInt now = getFrame();
-	TheGameClient->setFrame(now);
+	if (m_extension->runFrame( *this ))
+		return;
 
-	// OpenCNC (diagnosis, E113 2026-11-30, SD-8 of claude_docs/seed_1130.md): GGC_RANDOM_LOG_WORDS=1: the logic stream's draws
-	// and words at the start of this frame's work ("[rndf]", once a frame; RandomValue.cpp); changes nothing
-	LogGameLogicRandomFrame(now);
-
-	PROFILER_PLOT("LogicFrame", static_cast<int64_t>(now));
+	const UnsignedInt now = beginFrame();
 
 	// update (execute) scripts
 	{
@@ -4015,6 +3986,193 @@ void GameLogic::update()
 		TheTerrainLogic->UPDATE();
 	}
 
+	noteFrameCRC();
+
+	// collect stats
+	if(TheStatsCollector)
+	{
+		TheStatsCollector->update();
+	}
+
+	{
+		PerfStats::SubScope perfSub(PerfStats::SUB_COMMANDS);	// (2026-11-01, -perfReport)
+
+	// Update the Recorder
+	{
+		PerfStats::SubScope perfRec(PerfStats::SUB_RECORDER);	// (2026-11-02, -perfReport: inside "commands")
+		TheRecorder->UPDATE();
+	}
+
+	// process client commands
+	{
+		processCommandList( TheCommandList );
+	}
+	}
+
+	// the update modules of the objects (-perfReport: their time)
+	const Int64 perfObjectsStart = PerfStats::g_enabled ? PerfStats::now() : 0;
+
+#ifdef ALLOW_NONSLEEPY_UPDATES
+	{
+		for (std::list<UpdateModulePtr>::const_iterator it = m_normalUpdates.begin(); it != m_normalUpdates.end(); ++it)
+		{
+			UpdateModulePtr u = *it;
+			DisabledMaskType dis = u->friend_getObject()->getDisabledFlags();
+#if RETAIL_COMPATIBLE_CRC
+			if (!dis.any() || dis.anyIntersectionWith(u->getDisabledTypesToProcess()))
+#else
+			// TheSuperHackers @bugfix Stubbjax 15/03/2026 The disabled-types-to-process mask is now exclusive.
+			// Previously, if the disabled mask had any bits in common with the disabled-types-to-process mask,
+			// the update would be processed. Now, if any *other* bits are set in the disabled mask, the update
+			// is no longer processed.
+			if (u->getDisabledTypesToProcess().testForAll(dis))
+#endif
+			{
+				USE_PERF_TIMER(GameLogic_update_normal)
+
+				m_curUpdateModule = u;
+
+				#ifdef DEBUG_LOGGING
+					UpdateSleepTime sleep = u->update();
+					DEBUG_ASSERTCRASH(sleep == UPDATE_SLEEP_NONE, ("you must return SLEEPNONE from all nonsleepy modules"));
+				#else
+					u->update();
+				#endif
+
+				m_curUpdateModule = nullptr;
+			}
+		}
+	}
+#endif
+
+	{
+		while (!m_sleepyUpdates.empty())
+		{
+			UpdateModulePtr u = peekSleepyUpdate();
+
+			if (!u)
+			{
+				DEBUG_CRASH(("Null update. should not happen."));
+				continue;
+			}
+
+			// we're done, everyone else is sleeping.
+			// break from the loop BEFORE we pop this item off.
+			if (u->friend_getNextCallFrame() > now)
+			{
+				break;
+			}
+
+			UpdateSleepTime sleepLen = UPDATE_SLEEP_NONE;	// default, if it is disabled.
+
+			DisabledMaskType dis = u->friend_getObject()->getDisabledFlags();
+#if RETAIL_COMPATIBLE_CRC
+			if (!dis.any() || dis.anyIntersectionWith(u->getDisabledTypesToProcess()))
+#else
+			// TheSuperHackers @bugfix Stubbjax 15/03/2026 The disabled-types-to-process mask is now exclusive.
+			// Previously, if the disabled mask had any bits in common with the disabled-types-to-process mask,
+			// the update would be processed. Now, if any *other* bits are set in the disabled mask, the update
+			// is no longer processed.
+			if (u->getDisabledTypesToProcess().testForAll(dis))
+#endif
+			{
+				USE_PERF_TIMER(GameLogic_update_sleepy)
+
+				//DEBUG_LOG(("calling update %08lx (%d %d)...",update,update->friend_getNextCallFrame(),update->friend_getNextCallPhase()));
+				m_curUpdateModule = u;
+
+				const Int64 perfStart = PerfStats::g_modules ? PerfStats::now() : 0;
+				sleepLen = u->update();
+				if (perfStart != 0)
+					PerfStats::moduleUpdate(u->getModuleNameKey(), PerfStats::now() - perfStart);
+				DEBUG_ASSERTCRASH(sleepLen > 0, ("you may not return 0 from update"));
+				if (sleepLen < 1)
+					sleepLen = UPDATE_SLEEP_NONE;
+
+				m_curUpdateModule = nullptr;
+
+			}
+
+			// else defer it till next frame and re-push it
+			u->friend_setNextCallFrame(now + sleepLen);
+			rebalanceSleepyUpdate(0);
+		}
+	}
+
+	validateSleepyUpdate();
+
+	if (perfObjectsStart != 0)
+		PerfStats::add(PerfStats::OBJECTS, PerfStats::now() - perfObjectsStart);
+
+	// update the Artificial Intelligence system
+	{
+		TheAI->UPDATE();
+	}
+
+	// production updates
+	{
+		TheBuildAssistant->UPDATE();
+	}
+
+	// update partition info
+	{
+		PerfStats::Scope perf(PerfStats::PARTITION);
+		ThePartitionManager->UPDATE();
+	}
+
+	//
+	// End of frame clean-up
+	//
+
+	// destroy all pending objects
+	{
+		PerfStats::SubScope perfSub(PerfStats::SUB_DESTROY);	// (2026-11-01, -perfReport)
+		processDestroyList();
+	}
+
+	// reset the command list, destroying all messages
+	TheCommandList->reset();
+
+	{
+	PerfStats::SubScope perfSub(PerfStats::SUB_STORES);	// (2026-11-01, -perfReport)
+	TheWeaponStore->UPDATE();
+	TheLocomotorStore->UPDATE();
+	TheVictoryConditions->UPDATE();
+
+	{
+		//Handle disabled statii (and re-enable objects once frame matches)
+		for( Object *obj = m_objList; obj; obj = obj->getNextObject() )
+		{
+			if( obj->isDisabled() )
+			{
+				obj->checkDisabledStatus();
+			}
+		}
+	}
+	}
+
+	finishFrame();
+}
+
+// ------------------------------------------------------------------------------------------------
+UnsignedInt GameLogic::beginFrame()
+{
+	// send the current time to the GameClient
+	UnsignedInt now = getFrame();
+	TheGameClient->setFrame(now);
+
+	// OpenCNC (diagnosis, E113 2026-11-30, SD-8 of claude_docs/seed_1130.md): GGC_RANDOM_LOG_WORDS=1: the logic stream's draws
+	// and words at the start of this frame's work ("[rndf]", once a frame; RandomValue.cpp); changes nothing
+	LogGameLogicRandomFrame(now);
+
+	PROFILER_PLOT("LogicFrame", static_cast<int64_t>(now));
+
+	return now;
+}
+
+// ------------------------------------------------------------------------------------------------
+void GameLogic::noteFrameCRC()
+{
 	// force CRC calculation, so we can keep a cache of the last N CRCs.  We do this right where the recorder
 	// would be getting the CRC anyway, so replays can get the CRCs from the exact instant in time as the original.
 	Bool isMPGameOrReplay = (TheRecorder && TheRecorder->isMultiplayer() && getGameMode() != GAME_SHELL && getGameMode() != GAME_NONE);
@@ -4058,192 +4216,12 @@ void GameLogic::update()
 			fflush(stdout);
 		}
 	}
+}
 
-	// collect stats
-	if(TheStatsCollector)
-	{
-		TheStatsCollector->update();
-	}
-
-	{
-		PerfStats::SubScope perfSub(PerfStats::SUB_COMMANDS);	// (2026-11-01, -perfReport)
-
-	// Update the Recorder
-	{
-		PerfStats::SubScope perfRec(PerfStats::SUB_RECORDER);	// (2026-11-02, -perfReport: inside "commands")
-		TheRecorder->UPDATE();
-	}
-
-	// process client commands
-	{
-		processCommandList( TheCommandList );
-	}
-
-	m_extension->afterCommands();
-	}
-
-	m_extension->beforeUpdates( now );
-
-	// the update modules of the objects (-perfReport: their time)
-	const Int64 perfObjectsStart = PerfStats::g_enabled ? PerfStats::now() : 0;
-
-#ifdef ALLOW_NONSLEEPY_UPDATES
-	{
-		for (std::list<UpdateModulePtr>::const_iterator it = m_normalUpdates.begin(); it != m_normalUpdates.end(); ++it)
-		{
-			UpdateModulePtr u = *it;
-			DisabledMaskType dis = u->friend_getObject()->getDisabledFlags();
-#if RETAIL_COMPATIBLE_CRC
-			if (!dis.any() || dis.anyIntersectionWith(u->getDisabledTypesToProcess()))
-#else
-			// TheSuperHackers @bugfix Stubbjax 15/03/2026 The disabled-types-to-process mask is now exclusive.
-			// Previously, if the disabled mask had any bits in common with the disabled-types-to-process mask,
-			// the update would be processed. Now, if any *other* bits are set in the disabled mask, the update
-			// is no longer processed.
-			if (u->getDisabledTypesToProcess().testForAll(dis))
-#endif
-			{
-				USE_PERF_TIMER(GameLogic_update_normal)
-
-				m_curUpdateModule = u;
-
-				#ifdef DEBUG_LOGGING
-					UpdateSleepTime sleep = u->update();
-					DEBUG_ASSERTCRASH(sleep == UPDATE_SLEEP_NONE, ("you must return SLEEPNONE from all nonsleepy modules"));
-				#else
-					u->update();
-				#endif
-
-				m_curUpdateModule = nullptr;
-			}
-		}
-	}
-#endif
-
-	if (m_extension->ownsUpdateOrder())
-		m_extension->runUpdates( now, m_curUpdateModule );
-	else
-	{
-		m_extension->beforeSleepyUpdates( now );
-		while (!m_sleepyUpdates.empty())
-		{
-			UpdateModulePtr u = peekSleepyUpdate();
-
-			if (!u)
-			{
-				DEBUG_CRASH(("Null update. should not happen."));
-				continue;
-			}
-
-			// we're done, everyone else is sleeping.
-			// break from the loop BEFORE we pop this item off.
-			if (u->friend_getNextCallFrame() > now)
-			{
-				break;
-			}
-
-			UpdateSleepTime sleepLen = UPDATE_SLEEP_NONE;	// default, if it is disabled.
-
-			DisabledMaskType dis = u->friend_getObject()->getDisabledFlags();
-#if RETAIL_COMPATIBLE_CRC
-			if (!dis.any() || dis.anyIntersectionWith(u->getDisabledTypesToProcess()))
-#else
-			// TheSuperHackers @bugfix Stubbjax 15/03/2026 The disabled-types-to-process mask is now exclusive.
-			// Previously, if the disabled mask had any bits in common with the disabled-types-to-process mask,
-			// the update would be processed. Now, if any *other* bits are set in the disabled mask, the update
-			// is no longer processed.
-			if (u->getDisabledTypesToProcess().testForAll(dis))
-#endif
-			{
-				USE_PERF_TIMER(GameLogic_update_sleepy)
-
-				//DEBUG_LOG(("calling update %08lx (%d %d)...",update,update->friend_getNextCallFrame(),update->friend_getNextCallPhase()));
-				m_extension->noteSleepyUpdate( u, now );
-				m_curUpdateModule = u;
-
-				const Int64 perfStart = PerfStats::g_modules ? PerfStats::now() : 0;
-				sleepLen = u->update();
-				if (perfStart != 0)
-					PerfStats::moduleUpdate(u->getModuleNameKey(), PerfStats::now() - perfStart);
-				DEBUG_ASSERTCRASH(sleepLen > 0, ("you may not return 0 from update"));
-				if (sleepLen < 1)
-					sleepLen = UPDATE_SLEEP_NONE;
-
-				m_curUpdateModule = nullptr;
-
-			}
-
-			// else defer it till next frame and re-push it
-			u->friend_setNextCallFrame(now + sleepLen);
-			rebalanceSleepyUpdate(0);
-		}
-		m_extension->afterSleepyUpdates( now );
-	}
-
-	validateSleepyUpdate();
-
-	if (perfObjectsStart != 0)
-		PerfStats::add(PerfStats::OBJECTS, PerfStats::now() - perfObjectsStart);
-
-	m_extension->afterUpdates();
-
-	// update the Artificial Intelligence system
-	{
-		TheAI->UPDATE();
-	}
-
-	m_extension->afterAI();
-
-	// production updates
-	{
-		TheBuildAssistant->UPDATE();
-	}
-
-	// update partition info
-	{
-		PerfStats::Scope perf(PerfStats::PARTITION);
-		ThePartitionManager->UPDATE();
-	}
-
-	//
-	// End of frame clean-up
-	//
-
-	// destroy all pending objects
-	{
-		PerfStats::SubScope perfSub(PerfStats::SUB_DESTROY);	// (2026-11-01, -perfReport)
-		processDestroyList();
-	}
-
-	// reset the command list, destroying all messages
-	TheCommandList->reset();
-
-	{
-	PerfStats::SubScope perfSub(PerfStats::SUB_STORES);	// (2026-11-01, -perfReport)
-	TheWeaponStore->UPDATE();
-	TheLocomotorStore->UPDATE();
-	TheVictoryConditions->UPDATE();
-
-	{
-		//Handle disabled statii (and re-enable objects once frame matches)
-		for( Object *obj = m_objList; obj; obj = obj->getNextObject() )
-		{
-			if( obj->isDisabled() || m_extension->checksDisabled(obj) )
-			{
-				obj->checkDisabledStatus();
-			}
-		}
-	}
-	}
-
-
-
-
-
+// ------------------------------------------------------------------------------------------------
+void GameLogic::finishFrame()
+{
 	const Int64 perfToolsStart = PerfStats::g_enabled ? PerfStats::now() : 0;	// (2026-11-01, -perfReport)
-	if (!m_startNewGame)
-		m_extension->atFrameEnd();
-
 	// -skirmish: report the game (reads only)
 	if (!m_startNewGame)
 		TestSkirmish::update();

@@ -497,6 +497,11 @@ Bool RA3GroupOrders::entersOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3
 Bool RA3GroupOrders::stopsOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPSTOP_OLD") ); }
 Bool RA3GroupOrders::evacuatesOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPEVAC_OLD") ); }
 Bool RA3GroupOrders::guardsOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPGUARD_OLD") ); }
+Bool RA3GroupOrders::withoutGroups()
+{
+	return appendsOwn() && dragsOwn() && teamsOwn() && attacksOwn() && entersOwn() && stopsOwn() && evacuatesOwn() && guardsOwn()
+		&& !isOld( GGC_LOGIC_ENV("GGC_RA3_SELECTION_GROUP_OLD") );
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3GroupOrders::order( const std::vector<ObjectID> &ids, const Coord3D &to, How how )

@@ -41,6 +41,8 @@ Bool entersOwn();		///< and not GGC_RA3_GROUPENTER_OLD=1
 Bool stopsOwn();		///< and not GGC_RA3_GROUPSTOP_OLD=1
 Bool evacuatesOwn();	///< and not GGC_RA3_GROUPEVAC_OLD=1
 Bool guardsOwn();		///< and not GGC_RA3_GROUPGUARD_OLD=1
+/// all of the above, and not GGC_RA3_SELECTION_GROUP_OLD=1: nothing makes an AIGroup, the orders go by the units' IDs
+Bool withoutGroups();
 
 enum How { MOVE, ATTACK_MOVE, REVERSE_MOVE };
 

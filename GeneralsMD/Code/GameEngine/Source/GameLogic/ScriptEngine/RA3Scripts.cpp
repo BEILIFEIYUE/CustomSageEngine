@@ -1407,7 +1407,13 @@ Bool isUnitSelectedByLocalPlayer(const Object *obj)
 		if (d->isSelected())
 			return TRUE;
 	Player *local = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
-	if (local && TheAI)
+	if (RA3GroupOrders::withoutGroups() && RA3Player::of(local))
+	{
+		const std::vector<ObjectID> ids = RA3Player::of(local)->getSelectedIDs();
+		if (std::find(ids.begin(), ids.end(), obj->getID()) != ids.end())
+			return TRUE;
+	}
+	else if (local && TheAI)
 	{
 		AIGroupPtr grp = TheAI->createGroup();
 		if (grp)
@@ -5538,7 +5544,9 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 						TheInGameUI->selectDrawable(d);
 				}
 			}
-			if (p && TheAI)
+			if (RA3GroupOrders::withoutGroups() && RA3Player::of(p))
+				RA3Player::of(p)->selectOnly(u);
+			else if (p && TheAI)
 			{
 				AIGroupPtr grp = TheAI->createGroup();
 				if (grp)
@@ -5563,7 +5571,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			TheInGameUI->deselectAllDrawables();
 		if (ThePlayerList && TheAI)
 		{
-			if (Player *local = ThePlayerList->getLocalPlayer())
+			Player *local = ThePlayerList->getLocalPlayer();
+			if (RA3GroupOrders::withoutGroups() && RA3Player::of(local))
+				RA3Player::of(local)->selectOnly(nullptr);
+			else if (local)
 			{
 				AIGroupPtr empty = TheAI->createGroup();
 				if (empty)
@@ -6953,7 +6964,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			if (moveAfterSpawn && RA3GroupOrders::teamsOwn())
 			{
 				const std::vector<Object *> members = commandableMembers(theTeam);
-				if (AIGroupPtr group = groupOf(members))
+				if (TeamOrder group{members})
 					RA3GroupOrders::send(members, destination, FALSE, CMD_FROM_SCRIPT);
 			}
 			else if (moveAfterSpawn)

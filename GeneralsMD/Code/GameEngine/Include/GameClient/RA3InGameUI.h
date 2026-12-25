@@ -46,6 +46,10 @@ public:
 	virtual void onModesCleared() override { m_reverseMoveMode = FALSE; }
 	virtual const Drawable *standIn( const Drawable *draw ) const override;
 	virtual Bool selectionIsLocked() const override;
+	virtual const ThingTemplate *selectionTemplate( const Drawable *draw ) const override;
+	virtual PickStep beforePicked( Drawable *&draw, const std::list<Drawable *> &picked ) const override;
+	virtual Bool showsInFog( const Object *obj, Int playerIndex ) const override;
+	virtual Real underAttackEventRange() const override;
 	virtual void onInputDisabled() override;
 	virtual void onTargetPicking( const CommandButton *command ) override;
 	virtual Bool showsOwnTexts() const override;

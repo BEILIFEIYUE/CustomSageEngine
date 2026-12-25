@@ -157,6 +157,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/RA3Locomotor.h"
@@ -5322,7 +5323,10 @@ public:
 		m_offset.x = m_offset.y = 0.0f;
 		if ( asTeam() )
 		{
-			if ( AIGroup *group = ai->getGroup() )
+			// (820360, E1) its own place in the team, Object +1116 / +1120, that the order left (805640: setTeamPlaces)
+			if ( RA3GroupOrders::withoutGroups() )
+				obj->getFormationOffset( &m_offset );
+			else if ( AIGroup *group = ai->getGroup() )
 			{
 				Coord3D center;
 				group->getCenter( &center );

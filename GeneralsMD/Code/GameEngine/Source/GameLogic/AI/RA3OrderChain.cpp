@@ -453,7 +453,7 @@ Bool checkHead(Object *obj, AIUpdateInterface *ai)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, AIGroup *group)
+Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, const std::vector<ObjectID> &selection)
 {
 	if (oldWay() || !player)
 		return FALSE;
@@ -493,15 +493,12 @@ Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, AIGroup *group
 	}
 	else
 	{
-		if (!group || group->isEmpty())
-			return FALSE;
 		// the Red Alert 3 objects of the selection
-		const VecObjectID &all = group->getAllIDs();
-		selected = all.size();
-		for (VecObjectID::const_iterator it = all.begin(); it != all.end(); ++it)
-			if (Object *obj = chained(*it))
+		selected = selection.size();
+		for (ObjectID id : selection)
+			if (Object *obj = chained(id))
 				if (RA3StateMachine::usedFor(obj))
-					ids.push_back(*it);
+					ids.push_back(id);
 	}
 	if (type == GameMessage::MSG_DO_STOP)
 	{
@@ -607,6 +604,17 @@ RA3OrderChain::GroupOrder *RA3OrderChain::carryingGroupOrder()
 		return nullptr;
 	std::map<UnsignedInt, Order>::iterator o = s_orders.find(s_carryingOrder);
 	return o == s_orders.end() ? nullptr : &o->second.group;
+}
+
+//-------------------------------------------------------------------------------------------------
+std::vector<ObjectID> RA3OrderChain::keptUnits()
+{
+	std::vector<ObjectID> ids;
+	if (s_carrying)
+		for (ObjectID id : *s_carrying)
+			if (chained(id))
+				ids.push_back(id);
+	return ids;
 }
 
 //-------------------------------------------------------------------------------------------------

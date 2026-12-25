@@ -663,6 +663,7 @@ public:
 protected:
 
 	friend class ObjectExtension;
+	friend class RA3ObjectExtension;
 
 	void setOrRestoreTeam( Team* team, Bool restoring );
 

@@ -177,7 +177,26 @@ public:
 	virtual void xfer(Xfer *xfer) override;
 	virtual void loadPostProcess() override {}
 
-	// ObjectExtension ------------------------------------------------------------------------------
+	// ObjectExtension: the whole steps (RA3ObjectRules.cpp) ----------------------------------------
+	virtual Bool capture(Player *oldOwner, Player *newOwner) override;
+	virtual Bool defect(Team *newTeam, UnsignedInt detectionTime) override;
+	virtual Bool die(DamageInfo *damageInfo) override;
+	virtual Bool attemptDamage(DamageInfo *damageInfo) override;
+	virtual Bool scoreTheKill(const Object *victim) override;
+	virtual Bool isAbleToAttack(Bool &able) const override;
+	virtual Bool disabledEdge(Bool becomingDisabled) override;
+	virtual Bool constructionChanged() override;
+	virtual Bool adjustPower(Bool incoming) override;
+	virtual Bool ignoresDisable(UnsignedInt frame) const override;
+	virtual Bool lostPilot() override;
+	virtual void deadChanged() override;
+	/// (7AEDB0, 777350) one without a pilot gets a new one: what the last had learned is gone. GGC_RA3_UNMANNED_XP_OLD=1: gone with him
+	static void newPilot(Object *obj);
+	virtual Bool attacksThroughOther(AbleToAttackType t, const Object *target, CommandSourceType commandSource, WeaponSlotType specificSlot, CanAttackResult &result) const override;
+	virtual Bool isInactiveBody(const AsciiString &moduleName) const override;
+	virtual Bool revealsToAll() const override;
+
+	// ObjectExtension: the parts of a step ---------------------------------------------------------
 	virtual Bool skipsModule(const ModuleData *data) const override;
 	virtual Bool replacesContain(const ContainModuleInterface *current, const ContainModuleInterface *made) const override;
 	virtual Bool keepsAI(const AIUpdateInterface *current) const override;
@@ -254,6 +273,10 @@ private:
 
 	RA3ObjectExtension(Object *obj);
 	static ObjectExtension *createFor(Object *obj, const ThingTemplate *tt, Bool always);
+	void powerMayChange() { deadChanged(); }	///< a disabled type came or went: the same question
+	void countPower(Bool joined);			///< (7191D0) its power is its player's, or no more: once each
+	Bool heldBackAsZeroHour(Bool freeze) const;	///< tests of isAbleToAttack that are Zero Hour's
+	static Bool ownRules();		///< a SAGE 2 game: its objects' steps are these, not Zero Hour's
 	void keepWeaponStateBefore();	///< (E233) keep it, on this frame's first change
 	void noteWeaponState(Int slot);	///< (E233) m_weaponState[slot] = the object's last weapon condition (after a state entered)
 	static const Bool s_registered;
@@ -267,6 +290,7 @@ private:
 	UnsignedInt m_knockdownUntil = 0;			///< setKnockdownUntil
 	Int m_firstOwner = -1;							///< (Command & Conquer 3, 6584CC) the index of the player it was made for
 	UnsignedInt m_noCollisionsUntil = 0;		///< setNoCollisionsUntil (0: none)
+	Bool m_powerCounted = FALSE;					///< (Object+0x471, 0x20) countPower. Not saved: a load has the objects join their players again, which counts them
 	Real m_purchasePrice = 0.0f;					///< (Phase 1B-1 PURCHASE_PRICE) Object+0x430 (+1072)
 	Coord3D m_poseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) savePose: the position saved (+0x1E8)
 	Coord3D m_poseLast = { 0.0f, 0.0f, 0.0f };	///< (E178, SYS-2) the one saved before it (+0x21C)

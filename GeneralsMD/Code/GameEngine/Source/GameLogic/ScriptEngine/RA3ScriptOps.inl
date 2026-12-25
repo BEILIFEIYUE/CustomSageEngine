@@ -354,6 +354,34 @@ AIGroupPtr groupOf(const std::vector<Object *> &members)
 	return group;
 }
 
+/// a team that gets one order. The group is made only for what still asks for one (Generals' group orders, by their switches)
+class TeamOrder
+{
+public:
+	explicit TeamOrder(const std::vector<Object *> &members) : m_members(members)
+	{
+		if (!RA3GroupOrders::withoutGroups())
+			m_group = groupOf(m_members);
+	}
+	explicit operator bool() const { return m_group || !m_members.empty(); }
+	AIGroupPtr operator->()
+	{
+		if (!m_group)
+			m_group = groupOf(m_members);
+		return m_group;
+	}
+	std::vector<ObjectID> ids() const
+	{
+		std::vector<ObjectID> ids;
+		for (const Object *m : m_members)
+			ids.push_back(m->getID());
+		return ids;
+	}
+private:
+	const std::vector<Object *> &m_members;
+	AIGroupPtr m_group = nullptr;
+};
+
 /// 0x861C80: one place on the path for the whole team, the nearest to the middle of all its members
 Waypoint *pathStartOfTeam(Team *team, const AsciiString &path)
 {
@@ -487,11 +515,11 @@ void opMoveTeamTo(const RA3ScriptAction *a)
 		applyReverseMoveIfArmed(m);
 		state().lastScriptMoveGoals[m->getID()] = std::make_pair(*wp->getLocation(), TheGameLogic->getFrame());
 	}
-	if (AIGroupPtr group = groupOf(members))
+	if (TeamOrder group{members})
 	{
 		// (the order a player's click makes: 0x4F1220)
 		if (RA3GroupOrders::teamsOwn())
-			RA3GroupOrders::order(group->getAllIDs(), *wp->getLocation(), RA3GroupOrders::MOVE);
+			RA3GroupOrders::order(group.ids(), *wp->getLocation(), RA3GroupOrders::MOVE);
 		else
 			group->groupMoveToPosition(wp->getLocation(), FALSE, CMD_FROM_SCRIPT);
 	}
@@ -520,7 +548,7 @@ void opTeamAttackNamed(const RA3ScriptAction *a)
 	Object *victim = resolveUnit(actStr(a, 1));
 	const std::vector<Object *> members = commandableMembers(resolveTeam(actStr(a, 0)));
 	if (victim && !members.empty())
-		if (AIGroupPtr group = groupOf(members))
+		if (TeamOrder group{members})
 		{
 			if (RA3GroupOrders::attacksOwn())
 				RA3GroupOrders::attackNearestFirst(members, victim, CMD_FROM_SCRIPT);
@@ -1289,7 +1317,7 @@ void opMoveTeamHome(const RA3ScriptAction *a)
 			home.add(*m->getPosition());
 		home.scale(1.0f / static_cast<Real>(all.size()));
 	}
-	if (AIGroupPtr group = groupOf(members))
+	if (TeamOrder group{members})
 		if (all.size() <= 1 || !RA3GroupOrders::sendAsTheyStand(members, home, FALSE, CMD_FROM_SCRIPT))
 			RA3GroupOrders::send(members, home, FALSE, CMD_FROM_SCRIPT);
 }
@@ -1377,7 +1405,7 @@ void opTeamMoveToNearest(const RA3ScriptAction *a)
 			counted.push_back(m);
 	const Object *target = members.empty() ? nullptr : nearestOfType(middleOf(counted), actStr(a, 1));
 	if (target)
-		if (AIGroupPtr group = groupOf(members))
+		if (TeamOrder group{members})
 		{
 			if (RA3GroupOrders::teamsOwn())
 				RA3GroupOrders::send(members, *target->getPosition(), FALSE, CMD_FROM_SCRIPT);
@@ -1875,7 +1903,7 @@ void teamIdle(const RA3ScriptAction *a)
 		state().activeTeamAttacks.erase(m->getID());
 	if (members.empty())
 		return;
-	if (AIGroupPtr group = groupOf(members))
+	if (TeamOrder group{members})
 	{
 		if (RA3GroupOrders::stopsOwn())
 			RA3GroupOrders::stop(members, CMD_FROM_SCRIPT);
@@ -1890,7 +1918,7 @@ void opTeamGuardArea(const RA3ScriptAction *a)
 	const std::vector<Object *> members = commandableMembers(resolveTeam(actStr(a, 0)));
 	const PolygonTrigger *area = resolveTriggerArea(actStr(a, 1));
 	if (area && !members.empty())
-		if (AIGroupPtr group = groupOf(members))
+		if (TeamOrder group{members})
 			for (Object *m : members)
 				m->getAIUpdateInterface()->aiGuardArea(area, GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
 }
@@ -1919,7 +1947,7 @@ void opTeamEnter(const RA3ScriptAction *a)
 	const std::vector<Object *> members = commandableMembers(resolveTeam(actStr(a, 0)));
 	Object *target = resolveUnit(actStr(a, 1));
 	if (target && !members.empty())
-		if (AIGroupPtr group = groupOf(members))
+		if (TeamOrder group{members})
 			for (Object *m : members)
 				m->getAIUpdateInterface()->aiEnter(target, CMD_FROM_SCRIPT);
 }
@@ -2452,7 +2480,7 @@ void opTeamAttackMoveTowards(const RA3ScriptAction *a)
 				ai->aiAttackMoveToPosition(target->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 	}
 	else if (target && !members.empty())
-		if (AIGroupPtr group = groupOf(members))
+		if (TeamOrder group{members})
 			group->groupAttackMoveToPosition(target->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 }
 
@@ -2471,7 +2499,9 @@ void opSelect(const RA3ScriptAction *a)
 			if (Drawable *d = u->getDrawable())
 				TheInGameUI->selectDrawable(d);
 		}
-		if (AIGroupPtr group = TheAI->createGroup())
+		if (RA3GroupOrders::withoutGroups() && RA3Player::of(p))
+			RA3Player::of(p)->selectOnly(u);
+		else if (AIGroupPtr group = TheAI->createGroup())
 		{
 			group->add(u);
 #if RETAIL_COMPATIBLE_AIGROUP
@@ -2601,7 +2631,7 @@ void moveTeamToNearest(const RA3ScriptAction *a, const std::function<const Objec
 		}
 	const std::vector<Object *> members = commandableMembers(team);
 	if (best && !members.empty())
-		if (AIGroupPtr group = groupOf(members))
+		if (TeamOrder group{members})
 		{
 			if (RA3GroupOrders::teamsOwn())
 				RA3GroupOrders::send(members, *best->getPosition(), FALSE, CMD_FROM_SCRIPT);

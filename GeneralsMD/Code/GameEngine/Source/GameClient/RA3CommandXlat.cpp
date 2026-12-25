@@ -572,13 +572,16 @@ CommandXlatExtension &CommandXlatExtension::get()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// the one with the highest VoicePriority first
+/// the one with the highest VoicePriority first; of several, the one nearest the listener (87C1D0, E1;
+/// GGC_RA3_VOICE_NEAREST_OLD=1: the first of them)
 const DrawableList *RA3CommandXlat::voiceOrder( const DrawableList *list, DrawableList &reordered ) const
 {
 	if( list->size() <= 1 )
 		return list;
 	Drawable *bestDraw = nullptr;
 	Int bestPri = -0x7fffffff;
+	const Coord3D *ear = rules4Switch( GGC_LOGIC_ENV("GGC_RA3_VOICE_NEAREST_OLD") ) && TheAudio ? TheAudio->getListenerPosition() : nullptr;
+	Real bestDistSqr = 0.0f;
 	for( DrawableListCIt it = list->begin(); it != list->end(); ++it )
 	{
 		const Object *cand = (*it) ? (*it)->getObject() : nullptr;
@@ -590,10 +593,18 @@ const DrawableList *RA3CommandXlat::voiceOrder( const DrawableList *list, Drawab
 		if( !cand->getTemplate() )
 			continue;
 		const Int pri = RA3SoundSelectorClientUpdate::voicePriorityOf( cand, ra3VoiceAttrsOf( cand->getTemplate() ).voicePriority );
-		if( !bestDraw || pri > bestPri )
+		Real distSqr = 0.0f;
+		if( ear )
+		{
+			Coord3D away = *(*it)->getPosition();
+			away.sub( *ear );
+			distSqr = away.lengthSqr();
+		}
+		if( !bestDraw || pri > bestPri || ( ear && pri == bestPri && distSqr < bestDistSqr ) )
 		{
 			bestDraw = *it;
 			bestPri = pri;
+			bestDistSqr = distSqr;
 		}
 	}
 	if( !bestDraw || bestDraw == *list->begin() )

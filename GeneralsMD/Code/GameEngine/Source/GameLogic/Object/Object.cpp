@@ -40,7 +40,6 @@
 #include "Common/ModuleFactory.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
-#include "Common/SageGame.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
 #include "Common/SpecialPower.h"
@@ -74,9 +73,6 @@
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
-#include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
-#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
@@ -111,7 +107,6 @@
 
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
-#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
@@ -124,7 +119,6 @@
 #include "Common/AudioEventInfo.h"
 #include "Common/DynamicAudioEventInfo.h"
 #include "GameLogic/ObjectExtension.h"
-#include "GameLogic/RA3Scripts.h"
 
 
 #ifdef DEBUG_OBJECT_ID_EXISTS
@@ -344,7 +338,7 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		if (modName.isEmpty())
 			continue;
 
-		if( modName.compare("InactiveBody") == 0 || modName.compare("RA3InactiveBody") == 0 )
+		if( modName.compare("InactiveBody") == 0 || (m_extension && m_extension->isInactiveBody(modName)) )
 		{
 			isInactiveBody = TRUE;
 			break;
@@ -1136,7 +1130,8 @@ void Object::setStatus( ObjectStatusMaskType objectStatus, Bool set )
 
 		// when an object's construction status changes, it needs to have its partition data updated,
 		// in order to maintain the shroud correctly.
-		if( m_status.test( OBJECT_STATUS_UNDER_CONSTRUCTION ) != oldStatus.test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		if( m_status.test( OBJECT_STATUS_UNDER_CONSTRUCTION ) != oldStatus.test( OBJECT_STATUS_UNDER_CONSTRUCTION ) &&
+				!(m_extension && m_extension->constructionChanged()) )
 		{
 
 			// CHECK FOR MINES, AND DETONATE THEM NOW
@@ -1600,17 +1595,9 @@ CanAttackResult Object::getAbleToAttackSpecificObject( AbleToAttackType t, const
 	//if (!isAbleToAttack())
 	//	return FALSE;
 
-	// OpenCNC (Command & Conquer 3, 645BDF) a squad: up to the weapons of the member that speaks for it (its own weapon does no
-	// damage). GGC_CC3_HORDE_ATTACK_OLD=1: up to its own, as before
-	if (TheGlobalData->m_ra3Only && isKindOf(KINDOF_MOB_NEXUS) && CC3HordeContain::attackOn())
-		if (const CC3HordeContain *horde = CC3HordeContain::of(this))
-		{
-			const CC3HordeContain *enemy = CC3HordeContain::of(target);
-			const Object *speaker = horde->getSpeaker();
-			if (enemy)
-				target = enemy->getNearestMember(this);
-			return speaker && target ? speaker->getAbleToAttackSpecificObject( t, target, commandSource, specificSlot ) : ATTACKRESULT_NOT_POSSIBLE;
-		}
+	CanAttackResult result;
+	if (m_extension && m_extension->attacksThroughOther( t, target, commandSource, specificSlot, result ))
+		return result;
 
 	// Otherwise leave it up to our weapons.
 	return m_weaponSet->getAbleToAttackSpecificObject( t, this, target, commandSource, specificSlot );
@@ -2038,6 +2025,8 @@ ObjectShroudStatus Object::getShroudedStatus(Int playerIndex) const
 //-------------------------------------------------------------------------------------------------
 void Object::attemptDamage( DamageInfo *damageInfo )
 {
+	if (m_extension && m_extension->attemptDamage(damageInfo))
+		return;
 	if (m_extension && m_extension->takeDamage(damageInfo))
 		return;
 
@@ -2209,6 +2198,7 @@ void Object::healCompletely()
 //-------------------------------------------------------------------------------------------------
 void Object::setEffectivelyDead(Bool dead)
 {
+	const Bool was = isEffectivelyDead();
 	if (dead)
 		BitSet(m_privateStatus, EFFECTIVELY_DEAD);
 	else
@@ -2221,6 +2211,8 @@ void Object::setEffectivelyDead(Bool dead)
 		if (m_extension)
 			m_extension->removed();
 	}
+	if (m_extension && was != isEffectivelyDead())
+		m_extension->deadChanged();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2301,6 +2293,8 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		return;
 	}
 
+	if (m_extension && m_extension->ignoresDisable( frame ))
+		return;
 	if (m_extension)
 		m_extension->disabling( type, frame );
 	const Bool freeze = m_extension && m_extension->subduedIsFreeze();	// (no power is lost by one)
@@ -2408,7 +2402,7 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 	if( pauseEdge )
 		m_extension->pausePowers();
 
-	if( type == DISABLED_UNMANNED && !isKindOf( KINDOF_DRONE ) )
+	if( type == DISABLED_UNMANNED && !isKindOf( KINDOF_DRONE ) && !(m_extension && m_extension->lostPilot()) )
 	{
 		//strange but true: If I am a carbomb,
 		//my driver actually has a dead-man's
@@ -3193,6 +3187,9 @@ Bool Object::isMobile() const
 //-------------------------------------------------------------------------------------------------
 void Object::scoreTheKill( const Object *victim )
 {
+	if (m_extension && m_extension->scoreTheKill(victim))
+		return;
+
 	// Do stuff that has nothing to do with experience points here, like tell our Player we killed something
 	/// @todo Multiplayer score hook location?
 
@@ -3480,6 +3477,9 @@ void Object::createVeterancyLevelFX(VeterancyLevel oldLevel, VeterancyLevel newL
  */
 Bool Object::isAbleToAttack() const
 {
+	Bool able;
+	if (m_extension && m_extension->isAbleToAttack(able))
+		return able;
 
 	//******************************************************
 	//********* AUTOMATICALLY FALSE CONDITIONS *************
@@ -4129,6 +4129,9 @@ void Object::updateDrawableValuesFromMapProperties( Drawable *drawable, Dict *pr
 //-------------------------------------------------------------------------------------------------
 void Object::friend_adjustPowerForPlayer( Bool incoming )
 {
+	if (m_extension && m_extension->adjustPower(incoming))
+		return;
+
 	if (isDisabled() && getTemplate()->getEnergyProduction() > 0)
 	{
 		// Disabledness only affects Producers, not Consumers.
@@ -4149,6 +4152,9 @@ void Object::friend_adjustPowerForPlayer( Bool incoming )
 //-------------------------------------------------------------------------------------------------
 void Object::onDisabledEdge(Bool becomingDisabled)
 {
+	if (m_extension && m_extension->disabledEdge(becomingDisabled))
+		return;
+
 #if !(RTS_GENERALS && RETAIL_COMPATIBLE_CRC)
 	// rip through the behavior modules and call the onDisabledEdge for any modules that care
 	for( BehaviorModule **module = m_behaviors; *module; ++module )
@@ -4935,11 +4941,12 @@ void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
 //-------------------------------------------------------------------------------------------------
 void Object::onCapture( Player *oldOwner, Player *newOwner )
 {
+	if (m_extension && m_extension->capture(oldOwner, newOwner))
+		return;
+
 	// Everybody chills when they captured so they don't keep doing something the new player might not want him to be doing
 	// TheSuperHackers @tweak Stubbjax 19/11/2025 Except when the new owner is an ally, so that Hackers keep on hacking, etc.
-	// OpenCNC (Red Alert 3): not when a map script gives it away
-	const Bool ra3HandedOver = TheGlobalData->m_ra3Only && RA3Scripts::handingOver();
-	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) && !ra3HandedOver )
+	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) )
 	{
 #if RETAIL_COMPATIBLE_CRC
 		if (m_extension)
@@ -4964,8 +4971,7 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	}
 
 	// this gets the new owner some points
-	if (!ra3HandedOver)
-		newOwner->getScoreKeeper()->addObjectCaptured(this);
+	newOwner->getScoreKeeper()->addObjectCaptured(this);
 
 	// rip through the behavior modules and call the onCapture for any modules that care
 	for( BehaviorModule **module = m_behaviors; *module; ++module )
@@ -4986,12 +4992,9 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	// mark the command bar to redraw
 	TheControlBar->markUIDirty();
 
-	if (oldOwner!=newOwner && newOwner->isSkirmishAIPlayer() && !ra3HandedOver) {
+	if (oldOwner!=newOwner && newOwner->isSkirmishAIPlayer()) {
 		// The skirmish ai doesn't know what to do with captured faction buildings except sell them.
-		// (779710, E1: Red Alert 3's computer keeps them)
-		const char *sellsOld = GGC_LOGIC_ENV("GGC_RA3_AI_KEEP_CAPTURED_OLD");
-		const Bool keeps = Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(sellsOld != nullptr && sellsOld[0] == '1');
-		if (isFactionStructure() && !keeps) {
+		if (isFactionStructure()) {
 			TheBuildAssistant->sellObject( this );
 		}
 	}
@@ -5003,6 +5006,8 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 /// Object level events that need to happen upon game death
 void Object::onDie( DamageInfo *damageInfo )
 {
+	if (m_extension && m_extension->die(damageInfo))
+		return;
 
 	checkAndDetonateBoobyTrap(nullptr);// Already dying, so no need to handle death case of explosion
 
@@ -5441,7 +5446,7 @@ void Object::look()
 			{
 				PlayerMaskType lookingMask = 0;
 
-				if ( isKindOf(KINDOF_REVEAL_TO_ALL) || (TheGlobalData->m_ra3Only && RA3Scripts::revealsToAll(this)) )
+				if ( isKindOf(KINDOF_REVEAL_TO_ALL) || (m_extension && m_extension->revealsToAll()) )
 				{
 					lookingMask = PLAYERMASK_ALL;
 				}
@@ -6637,6 +6642,9 @@ Bool Object::canProduceUpgrade( const UpgradeTemplate *upgrade )
 //=============================================================================
 void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 {
+	if (m_extension && m_extension->defect(newTeam, detectionTime))
+		return;
+
 	if ( isContained() ) //@todo (KRIS?) make contained units unselectable, until then... lorenzen
 	{
 		return;
@@ -6658,15 +6666,6 @@ void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 	}
 
 	// Before switch ////////////////////////////////////////
-
-	// OpenCNC (Red Alert 3, 7AEDB0: 86B340; Command & Conquer 3, 650DC4: 72197C) whoever controls its mind loses it
-	if (TheGlobalData->m_ra3Only)
-	{
-		RA3TemporaryOwnerSpecialPower::onDefecting( this );
-		// (655CEB) those that are one with it go too
-		if (RA3AIUpdateInterface *own = RA3AIUpdateInterface::of( this ))
-			own->combinedDefect( newTeam );
-	}
 
 	//Design says:
 	ProductionUpdateInterface *production = getProductionUpdateInterface();

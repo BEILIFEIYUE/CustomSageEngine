@@ -37,6 +37,7 @@ class Object;
 class PartitionFilter;
 class Player;
 class PlayerTemplate;
+class GameLogic;
 class ThingTemplate;
 class Weapon;
 struct BreezeInfo;
@@ -64,6 +65,7 @@ public:
 	virtual Bool positionsBeforeSides() const { return FALSE; }				///< the random start positions are drawn first
 	virtual Int randomStartIndex( Int count ) const;		///< a random slot's position, side or colour: 0 .. count - 1
 	virtual void onStartDrawn( GameInfo *game ) { }			///< ... all drawn (with positionsBeforeSides)
+	virtual Int randomFactionIndex( Int slot, Int count ) const { return randomStartIndex( 1001 ) % count; }	///< of the playable ones: 0 .. count - 1
 	/// the name of a slot's player: its side's in TheSidesList (and "team" + it its default team's)
 	virtual AsciiString getSlotPlayerName( const GameInfo &game, Int slot ) const;
 	virtual void onSidesPrepared() { }						///< the map's own sides are put aside, the slots' are not added yet
@@ -89,8 +91,8 @@ public:
 	virtual Bool countsForVictory( const Player *player ) const { return TRUE; }	///< FALSE: neither to be beaten nor one who can win
 	virtual void onMapObjectsMade() { }
 	virtual void afterMapObjects( Bool loadingSaveGame ) { }
-	virtual void beforeStartingBuilding( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos ) { }
-	virtual void onStartingBuilding( Int slotNum, Object *building ) { }	///< before its construction completes
+	/// what a slot's player starts with, at that start position. FALSE: Generals' building and units
+	virtual Bool placeStart( Int slotNum, Int startPos, Player *player, const PlayerTemplate *pt ) { return FALSE; }
 	virtual void placeWithoutGameInfo() { }									///< a game without start slots
 	virtual void onStartPlaced() { }
 
@@ -99,21 +101,16 @@ public:
 	virtual void registerUpdate( UpdateModulePtr u ) { }
 	virtual void wakeUpdate( UpdateModulePtr u, UnsignedInt when, Bool registered ) { }
 	virtual void removeUpdatesOf( Object *obj ) { }
-	virtual void runUpdates( UnsignedInt now, UpdateModulePtr &current ) { }	///< current: the one that runs
-	// ... else around Generals' heap
-	virtual void beforeSleepyUpdates( UnsignedInt now ) { }
-	virtual void noteSleepyUpdate( UpdateModulePtr u, UnsignedInt now ) { }
-	virtual void afterSleepyUpdates( UnsignedInt now ) { }
 
-	// ---- GameLogic::update, in this order
-	virtual void afterCommands() { }
-	virtual void beforeUpdates( UnsignedInt now ) { }
-	virtual void afterUpdates() { }
-	virtual void afterAI() { }
-	virtual Bool checksDisabled( const Object *obj ) const { return FALSE; }	///< checkDisabledStatus though it is not disabled
-	virtual void atFrameEnd() { }
+	// ---- GameLogic::update
+	/// a frame, once the game is loaded: all of it but what every game does (GameLogic::beginFrame, noteFrameCRC, finishFrame, which it
+	/// calls itself). FALSE: Generals' frame
+	virtual Bool runFrame( GameLogic &logic ) { return FALSE; }
 
 	// ---- the players' commands (GameLogic::logicMessageDispatcher), in this order
+	enum SelectionChange { SELECT_ONLY, SELECT_TOO, DESELECT };
+	virtual Bool changeSelection( Player *player, const Object *obj, SelectionChange change ) { return FALSE; }	///< TRUE: done, no AIGroup is made
+	virtual Bool ownsSelection( GameMessage::Type type ) const { return FALSE; }	///< TRUE: it takes the selection itself, no AIGroup is made
 	virtual Bool fillGroup( AIGroupPtr &group ) { return FALSE; }			///< TRUE: with the ones a kept order is for, not the selection
 	virtual Bool carriesKeptOrder() const { return FALSE; }					///< the message is an order kept from earlier
 	virtual Bool takeMessage( GameMessage *msg, Player *player, AIGroupPtr &group ) { return FALSE; }	///< TRUE: kept, nothing done now
@@ -175,6 +172,10 @@ public:
 		ScriptedMoneyScope( const ScriptedMoneyScope & ) = delete;
 		ScriptedMoneyScope &operator=( const ScriptedMoneyScope & ) = delete;
 	};
+
+	virtual Bool keepsTreeDrawables() const { return FALSE; }		///< an optimized tree is drawn by its own drawable, not the tree buffer
+	virtual Bool buildsOnWater() const { return FALSE; }			///< a building over water floats: the ground under it is not flattened
+	virtual void revealWithoutGameInfo( const Player *observer ) { }	///< a map without start slots begins: what its players know of it
 
 	virtual void onPaused() { }
 	virtual void onReplayEnd() { }

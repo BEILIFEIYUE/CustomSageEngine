@@ -71,6 +71,9 @@ public:
 	virtual void init() override;
 	virtual void update() override;
 	virtual void loadPostProcess() override;
+	/// the trees and the contacts by themselves, early in the frame: its update then does the cells and the looks only
+	void updateContacts();
+	static Bool hasOwnContacts();									///< FALSE: the cells find them (GGC_RA3_PART_CONTACT_OLD=1), in update
 	void noteMapArea();										///< 995260: the map's border is another one: the queries' area with it
 	/// the object has just been made, and the original's constructor was given this place (7C1C90's record +20): the queries find it there at
 	/// once. (Ours is made at the origin and moved, and a move counts from the next update.) GGC_RA3_PART_BIRTH_OLD=1: so it is here too
@@ -124,6 +127,7 @@ private:
 
 	RA3PartitionTree m_tree;
 	RA3ContactManager m_contacts;
+	Bool m_contactsDone = FALSE;		///< updateContacts has run, update has not yet
 	std::vector<Real> m_ground;		///< (9939D0, a cell's +44) the ground's height in the middle of each cell as the map began
 
 	/// 8645F0: whether the place at that distance and angle from center will do

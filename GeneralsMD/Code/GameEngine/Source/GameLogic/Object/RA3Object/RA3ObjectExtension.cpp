@@ -1724,6 +1724,7 @@ void RA3ObjectExtension::disabledDone(DisabledType type)
 	if( type == DISABLED_UNDERPOWERED && m_object->isDisabledByType( type ) && ra3IgnorePowerDownOn() &&
 		RA3WeaponStatuses::isOn( m_object, "IGNORING_POWER_DOWN" ) )
 		m_object->clearDisabled( DISABLED_UNDERPOWERED );
+	powerMayChange();		// (7AE860 -> 7191D0)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1765,6 +1766,7 @@ void RA3ObjectExtension::enabled(DisabledType type)
 	// not underpowered (STAND-IN for 381): OnPowerRestore (the lights on). GGC_RA3_EMP_LUA_OLD=1: none, as before
 	if( type == DISABLED_EMP && !m_object->isDisabledByType( DISABLED_UNDERPOWERED ) && ra3EmpLuaOn() )
 		RA3ObjectScripts::powerChanged( m_object, TRUE );
+	powerMayChange();		// (745A50 -> 7191D0)
 }
 
 //-------------------------------------------------------------------------------------------------

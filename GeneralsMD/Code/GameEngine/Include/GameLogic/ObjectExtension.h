@@ -30,6 +30,11 @@
 #include "Common/DisabledTypes.h"
 #include "GameLogic/WeaponSetFlags.h"
 
+enum AbleToAttackType CPP_11(: Int);
+enum CanAttackResult CPP_11(: Int);
+enum CommandSourceType CPP_11(: Int);
+enum WeaponSlotType CPP_11(: Int);
+
 class AIUpdateInterface;
 class AudioEventRTS;
 class BehaviorModule;
@@ -62,7 +67,23 @@ public:
 
 	virtual ~ObjectExtension() {}
 
+	// whole steps: TRUE, it is done and Object's own is not run ------------------------------------
+	virtual Bool capture(Player *oldOwner, Player *newOwner) = 0;
+	virtual Bool defect(Team *newTeam, UnsignedInt detectionTime) = 0;
+	virtual Bool die(DamageInfo *damageInfo) = 0;
+	virtual Bool attemptDamage(DamageInfo *damageInfo) = 0;
+	virtual Bool scoreTheKill(const Object *victim) = 0;
+	virtual Bool isAbleToAttack(Bool &able) const = 0;
+	virtual Bool disabledEdge(Bool becomingDisabled) = 0;
+	virtual Bool constructionChanged() = 0;			///< its UNDER_CONSTRUCTION went on or off
+	virtual Bool adjustPower(Bool incoming) = 0;		///< what it makes or uses of its player's power
+	virtual Bool ignoresDisable(UnsignedInt frame) const = 0;	///< a disable till that frame does nothing
+	virtual Bool lostPilot() = 0;
+	/// another answers for it (a squad's speaker)
+	virtual Bool attacksThroughOther(AbleToAttackType t, const Object *target, CommandSourceType commandSource, WeaponSlotType specificSlot, CanAttackResult &result) const = 0;
+
 	// the object's making and end ------------------------------------------------------------------
+	virtual Bool isInactiveBody(const AsciiString &moduleName) const = 0;	///< a body that takes no damage
 	virtual Bool skipsModule(const ModuleData *data) const = 0;
 	virtual Bool replacesContain(const ContainModuleInterface *current, const ContainModuleInterface *made) const = 0;
 	virtual Bool keepsAI(const AIUpdateInterface *current) const = 0;		///< its AI stays the object's when another AI module is made
@@ -74,6 +95,7 @@ public:
 	virtual void initStarted() = 0;
 	virtual void initDone() = 0;
 	virtual void removed() = 0;		///< it counts no longer among the living
+	virtual void deadChanged() = 0;	///< effectively dead, or no more
 
 	// owner and orders -----------------------------------------------------------------------------
 	virtual void teamSet(const Team *oldTeam) = 0;
@@ -143,6 +165,7 @@ public:
 	// place, sight, look ---------------------------------------------------------------------------
 	virtual Real getSurfaceHeight(Real groundHeight) const = 0;
 	virtual Real getRevealToAllRange(Real range) const = 0;
+	virtual Bool revealsToAll() const = 0;					///< what it sees, everyone sees
 	virtual void getHealthBoxTop(Coord3D &pos) const = 0;
 	virtual void getHealthBoxSize(Real size, Real &height, Real &width) const = 0;
 	virtual Bool getDisguise(Bool &disguised, const ThingTemplate *&as, Int &playerIndex) const = 0;
