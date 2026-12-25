@@ -139,6 +139,9 @@ bool startSkirmish(const char *map, unsigned money, const SkirmishSlot *slots, i
 const char *activeChallenge();
 /// ... also once its game is no more
 const char *lastChallenge();
+/// the game's slot a skirmish or network player plays, by his name (GameLogicExtension::getSlotPlayerName: "player<slot>",
+/// Uprising's "Player_<start position>"); -1: none
+Int slotOfPlayer(const Player *player);
 /// the starting money a skirmish can have (MpGameRules' SkirmishStartCash, 0x8603B0), and what it has unless another is chosen
 std::vector<Int> skirmishMoney(Int &byDefault);
 void clearChallenge();

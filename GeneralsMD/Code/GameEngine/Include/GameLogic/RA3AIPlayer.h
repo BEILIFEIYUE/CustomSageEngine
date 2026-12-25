@@ -241,6 +241,8 @@ public:
 	/// (0x923A20) AIStrategicDirectiveFeedback's Event: what his personality has him say of the order he has
 	enum DirectiveEvent { DIRECTIVE_BEGIN = 0, DIRECTIVE_COMPLETE = 1, DIRECTIVE_CANCEL = 2 };
 	void sayOfDirective( Int event );
+	/// (0x923AA0) RA3Commander::Event: what it has him say of the skirmish; false: nothing
+	Bool sayOfEvent( Int event );
 	/// (0x8A04E0) AIMonitorFeedback: how he does, for his monitor on the human player's order panel ("OnGuard": MONITOR:OnGuard)
 	const char *monitorStatus() const;
 	Bool hasBeacon( Int beaconType = -1 ) const;
@@ -817,6 +819,8 @@ private:
 	UnsignedInt m_nextCoopMonitor = 0;
 	Int m_monitor = 13;								///< (+2296) AIMonitorFeedback; not saved, looked at again at once
 	UnsignedInt m_nextMonitor = 0;					///< (+2300)
+	Bool sayFeedback( UnsignedInt key );
+	Bool isCommanderElsewhere() const;
 	std::map<UnsignedInt, UnsignedInt> m_feedbackAgain;	///< a FeedbackKey is not said again before that frame (its entry's Timeout)
 	void updateMonitorStatus();
 	UnsignedInt m_coopClearSince = 0;				///< (+2292) frame when area around Assault/HoldPosition beacon became enemy-clear

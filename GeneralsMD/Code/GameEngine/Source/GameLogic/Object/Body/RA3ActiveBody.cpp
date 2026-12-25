@@ -42,6 +42,7 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
+#include "GameClient/RA3Commander.h"
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -793,6 +794,7 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 			{
 				Player *srcPlayer = srcObj->getControllingPlayer();
 				obj->getControllingPlayer()->setAttackedBy(srcPlayer->getPlayerIndex());
+				RA3Commander::noteHit(obj, srcPlayer, m_currentHealth <= 0.0f);
 			}
 		}
 

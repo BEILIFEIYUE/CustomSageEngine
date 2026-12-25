@@ -320,7 +320,9 @@ AsciiString RA3GameLogic::getSlotPlayerName( const GameInfo &game, Int slot ) co
 	if (!RA3Scripts::uprisingRules() || !s)
 		return GameLogicExtension::getSlotPlayerName(game, slot);
 	AsciiString name;
-	if (s->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER || s->getStartPos() < 0)
+	// (once the game has begun an observer's slot has the observers' template, and a start position)
+	const PlayerTemplate *pt = s->getPlayerTemplate() >= 0 ? ThePlayerTemplateStore->getNthPlayerTemplate(s->getPlayerTemplate()) : nullptr;
+	if (s->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER || s->getStartPos() < 0 || (pt && pt->isObserver()))
 		name.format("Observer_%d", slot + 1);
 	else
 		name.format("Player_%d", s->getStartPos() + 1);

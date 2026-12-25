@@ -2488,6 +2488,30 @@ const ScenarioCatalog &scenarioCatalog()
 	return s_catalog;
 }
 
+/// for testers: all 50 challenges can be chosen, unless -raulockchallenges or RAU_ALL_CHALLENGES=0 asks for the original's unlocking
+/// (the interface's tests have that, unless they ask: -rauallchallenges, RAU_ALL_CHALLENGES=1). The profile is not told, and the units
+/// the challenges give stay locked
+static bool allChallengesOpen()
+{
+	static const bool open = []
+	{
+		const char *env = getenv("RAU_ALL_CHALLENGES");
+		if (env && (env[0] == '0' || env[0] == '1'))
+			return env[0] == '1';
+		for (int i = 1; i < __argc; ++i)
+		{
+			if (!__argv || !__argv[i])
+				continue;
+			if (_stricmp(__argv[i], "-raulockchallenges") == 0)
+				return false;
+			if (_stricmp(__argv[i], "-rauallchallenges") == 0)
+				return true;
+		}
+		return !(TheGlobalData && TheGlobalData->m_ra3UI.startsWithNoCase("tests"));
+	}();
+	return open;
+}
+
 ScenarioProgress scenarioState(bool testFile)
 {
 	const ScenarioCatalog &cat = scenarioCatalog();
@@ -2554,6 +2578,8 @@ ScenarioProgress scenarioState(bool testFile)
 	}
 	for (size_t i = 0; i < cat.scenarios.size(); ++i)
 	{
+		if (allChallengesOpen() && !testFile)
+			st.records[i].unlocked = true;
 		if (st.records[i].unlocked || st.records[i].completed)
 		{
 			st.records[i].revealed = true;

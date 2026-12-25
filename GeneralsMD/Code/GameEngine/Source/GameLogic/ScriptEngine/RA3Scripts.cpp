@@ -2328,16 +2328,8 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 						return TRUE;
 				}
 
-				if (_strnicmp(pName.str(), "player", 6) == 0 && std::isdigit(static_cast<unsigned char>(pName.str()[6])))
-				{
-					const int slot = atoi(pName.str() + 6);
-					if (slot >= 0 && slot < 8)
-					{
-						const char *pers = RA3Game::skirmishAIPersonality(slot);
-						if (persMatch(pers, want.str()))
-							return TRUE;
-					}
-				}
+				if (persMatch(RA3Game::skirmishAIPersonality(RA3Game::slotOfPlayer(p)), want.str()))
+					return TRUE;
 				return FALSE;
 			}
 			for (int slot = 0; slot < 8; ++slot)
@@ -10324,6 +10316,15 @@ void collectReferencedAssets(std::vector<AsciiString> &outObjects, std::vector<A
 Bool hasRA3Scripts()
 {
 	return state().hasRA3;
+}
+
+Bool getFlag( const char *name, Bool &value )
+{
+	const auto it = state().flags.find(variableKey(AsciiString(name)));
+	if (it == state().flags.end())
+		return FALSE;
+	value = it->second;
+	return TRUE;
 }
 
 Bool decideVictoryAlone()

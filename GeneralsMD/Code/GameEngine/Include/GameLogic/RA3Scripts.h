@@ -137,6 +137,8 @@ void noteAttackMoveOrder(const Player *player);
 
 /// What only Uprising has of the map scripts, for its maps (GGC_RAU_SCRIPTS_OLD=1: not)
 Bool uprisingRules();
+/// (0x57C2A0) a script's flag, if one of that name has been set (value is left as it is otherwise)
+Bool getFlag( const char *name, Bool &value );
 /// (Uprising) the map's lists of scripts put to TheSidesList's sides as they are now; mapSides: the names of the map's own, in
 /// its order
 void arrangeSideScripts(const std::vector<AsciiString> &mapSides);

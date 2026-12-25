@@ -30,6 +30,7 @@
 #include "Common/RA3Tutorial.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingTemplate.h"
+#include "GameClient/RA3Commander.h"
 #include "GameClient/RA3Eva.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/ElimVictoryConditions.h"
@@ -216,6 +217,7 @@ void RA3VictoryConditions::announce( Player *player, Bool won )
 			RA3Eva::get()->playRA3Misc("LocalPlayerVictorious");
 		return;
 	}
+	RA3Commander::notePlayerDefeated(player);
 	if (local == player)
 		RA3Eva::get()->playRA3Misc("LocalPlayerDefeated");
 	else if (local->isPlayerObserver())

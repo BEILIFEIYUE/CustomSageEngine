@@ -22,6 +22,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/ControlBar.h"
 #include "GameClient/Eva.h"
+#include "GameClient/RA3Commander.h"
 #include "GameClient/RA3Eva.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
@@ -266,6 +267,23 @@ static Bool ra3EvaDetectedOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3Eva::isTellingResult() const
+{
+	if (isSpeaking())
+		return TRUE;
+	for (const char *event : {"EnemyDefeated", "AllyDefeated", "LocalPlayerDefeated", "LocalPlayerVictorious"})
+	{
+		const auto misc = m_ra3Misc.find(AsciiString(event));
+		if (misc == m_ra3Misc.end())
+			continue;
+		for (const auto &c : m_checks)
+			if (!c.m_alreadyPlayed && static_cast<const RA3EvaCheckInfo *>(c.m_evaInfo)->m_ra3Name == misc->second)
+				return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, R6.10 (3)): what the local player sees and can build (Eva.h) */
 //-------------------------------------------------------------------------------------------------
 void RA3Eva::updateLooks(UnsignedInt frame)
@@ -299,7 +317,8 @@ void RA3Eva::updateLooks(UnsignedInt frame)
 			continue;
 		if (m_ra3Sighted.insert(o->getID()).second && !first)
 		{
-			if (RA3AudioSettings4::shouldAllowEnemySightedEva(o, m_localPlayer))
+			// (0x538725; Uprising 0x53FCC6) his commander's word for it takes the place of the announcement
+			if (RA3AudioSettings4::shouldAllowEnemySightedEva(o, m_localPlayer) && !RA3Commander::say(o->getControllingPlayer(), RA3Commander::FIRST_SEEN))
 			{
 				AsciiString overrideEv;
 				if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))

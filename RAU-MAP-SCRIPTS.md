@@ -124,7 +124,7 @@
 
 ## 6. 挑战的规则（ra3ep1_1.0.game）
 
-代码：`RAUChallenge.cpp`、`RA3Profile::completeScenario`、`RA3RedAlertManager::startDeposit`；界面 `hud/scenariopause.lua`、`hud/experience.lua`。测试：`tests/challenge/play`（一关从菜单打到结算）、`tests/challenge/one`（`CAMPAIGN_MISSION` 1–50）。
+代码：`RAUChallenge.cpp`、`RA3Profile::completeScenario`、`RA3RedAlertManager::startDeposit`；界面 `hud/scenariopause.lua`、`hud/experience.lua`。测试：`tests/challenge/play`（一关从菜单打到结算）、`tests/challenge/one`（`CAMPAIGN_MISSION` 1–50）、`tests/challenge/commander`（指挥官的话；`CAMPAIGN_FRAMES=1` 是玩家输）、`tests/challenge/warriors`（第 2 关的混战）。
 
 - 开局（0xAA1100）：地图、位置、队伍（大于 3 算没有）、颜色、敌人的难度和性格、随机箱子都取自数据。
 - 开局资金：和遭遇战的默认值相同。0xAA1100 用默认值填好对局规则（0x636EE0、0x849DF0），没有另设资金；规则 2（+100）来自数据 `MpGameRules` 的 `SkirmishStartCash` 里 `DefaultChoiceIndex` 指的那一项（0x8603B0），开局时发给每个玩家（0x860A70）。起义时刻的数据是 10000。
@@ -134,6 +134,12 @@
 - 完成度（0x4DDD10）：标准时间内打赢算一关，超时算半关。
 - 红色警戒（0x84A9E0、0x854F10、0x85C520）：威胁到最高一级、紧急资金不少于 10000 时，按钮弹出。按下后最多取 `MaxRedAlertDeposit`，每帧到账一笔，能攻击的单位升满级；这一局按 99:59 计，没有奖金。
 - 挑战里不能存档、读档（0xA90E60、0xA90ED0），可以重新开始。
+- 指挥官说话（0x937240 → 0x936B70，红警 3 1.12 是 0x923AA0 → 0x923430，规则相同；`GameClient/RA3Commander`、`RA3AIPlayer::sayFeedback`）：
+  - 性格的 `SkirmishGameEventFeedback` 按事件给出 `FeedbackKey`，从同一个键的 `FeedbackEntry` 里随机挑一条：雷达上的影片（`Video`）、播报（`EvaEvent`），或两样都有。`FeedbackTo` 看本地玩家是他的盟友还是敌人；脚本设过 `ConditionOnFlag` 那个标志时，由标志决定。
+  - 开局后 `SkirmishTimeTillGreeting`（1.5 秒）问候（0x90AE39）；第一次看见他的单位时说一句，代替“发现敌军”（0x53FCC6）；有人出局时，等播报说完再说（0x5764A0）：玩家输了由最后摧毁玩家物体的那一方说，电脑输了说 `Lost`，玩家 120 秒内打过它的建筑再说 `DefeatedByLocalPlayer`。结算画面等他说完才出来（0x930AA0）。
+  - 台词在影片里：`Data\Movies\CH*.vp6` 和 `<语言>MovieAudio.big`。安装目录里没有影片时只显示字幕（原版没有这一步）。
+  - 没有做：`InTrouble`（盟友求援，0x9422F0），挑战的性格没有用到。
+- 测试期间 50 关默认都能选。不写档案，关卡奖励的单位仍按档案解锁。命令行加 `-raulockchallenges`（或环境变量 `RAU_ALL_CHALLENGES=0`）恢复原版的逐关解锁；界面测试默认按原版，要全开时加 `-rauallchallenges`。
 
 ## 7. 教程
 

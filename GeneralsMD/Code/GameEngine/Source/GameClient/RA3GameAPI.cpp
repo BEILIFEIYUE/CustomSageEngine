@@ -27,6 +27,7 @@
 #include "GameClient/RA3UIData.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/RA3HotKeys.h"
+#include "GameClient/RA3Commander.h"
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3Options.h"
@@ -1722,6 +1723,13 @@ int gResult(lua_State *L)
 	return 1;
 }
 
+/// the announcer or a computer commander is still speaking of the result: the end screen waits (RA3Commander.h)
+int gEndScreenWaits(lua_State *L)
+{
+	lua_pushboolean(L, RA3Commander::holdsEndScreen() != FALSE);
+	return 1;
+}
+
 int gPause(lua_State *L)
 {
 	// (R7.6) the game stopped while the interface shows its pause menu: only against the computer (not a game on the
@@ -1936,6 +1944,38 @@ int gTestDefeatEnemies(lua_State *L)
 	}
 	for (Object *o : list)
 		o->kill();
+	lua_pushinteger(L, static_cast<lua_Integer>(list.size()));
+	return 1;
+}
+
+int gTestDestroy(lua_State *L)
+{
+	// (tests only, as testDefeatEnemies) game.testDestroy(whose, by): what keeps player whose in the game is destroyed by one of
+	// by's objects
+	Player *whose = TheGameLogic && TheGameLogic->isInGame() && ThePlayerList ? ThePlayerList->getNthPlayer(static_cast<Int>(luaL_checkinteger(L, 1))) : nullptr;
+	Player *by = whose ? ThePlayerList->getNthPlayer(static_cast<Int>(luaL_checkinteger(L, 2))) : nullptr;
+	if (!TheGlobalData || TheGlobalData->m_ra3UI.isEmpty() || !by)
+		return fail(L, "only for tests (-ra3ui), in a game");
+	const Object *source = nullptr;
+	std::vector<Object *> list;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead())
+			continue;
+		if (o->getControllingPlayer() == by && !source)
+			source = o;
+		if (o->getControllingPlayer() == whose && o->isKindOf(KINDOF_MP_COUNT_FOR_VICTORY))
+			list.push_back(o);
+	}
+	for (Object *o : list)
+	{
+		DamageInfo damage;
+		damage.in.m_damageType = DAMAGE_UNRESISTABLE;
+		damage.in.m_deathType = DEATH_NORMAL;
+		damage.in.m_sourceID = source ? source->getID() : INVALID_ID;
+		damage.in.m_amount = HUGE_DAMAGE_AMOUNT;
+		o->attemptDamage(&damage);
+	}
 	lua_pushinteger(L, static_cast<lua_Integer>(list.size()));
 	return 1;
 }
@@ -7913,6 +7953,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"musicState", gMusicState},
 	{"testDefeatEnemies", gTestDefeatEnemies},
 	{"testThreat", gTestThreat},
+	{"testDestroy", gTestDestroy},
 	{"canMake", gCanMake},
 	{"replays", gReplays},
 	{"playReplay", gPlayReplay},
@@ -8310,6 +8351,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"planning", gPlanning},
 	{"plan", gPlan},
 	{"playMovie", gPlayMovie},
+	{"endScreenWaits", gEndScreenWaits},
 	{"stopMovie", gStopMovie},
 	{"movie", gMovie},
 	{"movieSubtitles", gMovieSubtitles},

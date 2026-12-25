@@ -182,6 +182,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3UI.h"
 #include "GameClient/RA3GameAPI.h"	// (base package 1: RA3PlacementAssist)
+#include "GameClient/RA3Commander.h"
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Plan.h"
 #include "lua.h"
@@ -8120,6 +8121,29 @@ const char *RA3Game::activeChallenge()
 	return TheGameLogic && TheGameLogic->isInSkirmishGame() ? g_challenge.c_str() : "";
 }
 
+Int RA3Game::slotOfPlayer(const Player *player)
+{
+	if (!player || !TheNameKeyGenerator)
+		return -1;
+	const AsciiString name = TheNameKeyGenerator->keyToName(player->getPlayerNameKey());
+	if (RA3Scripts::uprisingRules())
+	{
+		for (Int i = 0; TheGameInfo && i < MAX_SLOTS; ++i)
+		{
+			const GameSlot *slot = TheGameInfo->getConstSlot(i);
+			if (slot && slot->isOccupied() && GameLogicExtension::current().getSlotPlayerName(*TheGameInfo, i) == name)
+				return i;
+		}
+		return -1;
+	}
+	if (name.getLength() <= 6 || strncmp(name.str(), "player", 6) != 0)
+		return -1;
+	for (const char *c = name.str() + 6; *c; ++c)
+		if (*c < '0' || *c > '9')
+			return -1;
+	return atoi(name.str() + 6);
+}
+
 std::vector<Int> RA3Game::skirmishMoney(Int &byDefault)
 {
 	std::vector<Int> list;
@@ -8722,11 +8746,7 @@ void startPostGame()
 		if (!p || !p->isPlayableSide() || p->isPlayerObserver() || p->getPlayerIndex() < 0 || p->getPlayerIndex() >= MAX_PLAYER_COUNT)
 			continue;
 		RA3Game::PostGamePlayer r;
-		// its slot: its name is "player<slot>" (GameLogic::startNewGame)
-		const AsciiString key = TheNameKeyGenerator->keyToName(p->getPlayerNameKey());
-		int slot = -1;
-		if (!key.startsWith("player") || sscanf(key.str() + 6, "%d", &slot) != 1)
-			slot = -1;
+		const int slot = RA3Game::slotOfPlayer(p);
 		r.slot = slot;
 		AsciiString text;
 		text.translate(p->getPlayerDisplayName());
@@ -9046,6 +9066,7 @@ void RA3Game::update()
 		RA3Tutorial::update();
 		RA3CampaignData5::update();
 		RAUChallenge::update();
+		RA3Commander::update();
 	}
 	// (R5.12) the weapons' firing loops that should stop
 	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame())
@@ -9228,6 +9249,7 @@ void RA3Game::reset()
 	RA3AudioSettings4::reset();
 	RA3CampaignData5::onGameReset();
 	RAUChallenge::onGameReset();
+	RA3Commander::reset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
 	// (R11.1) the gap log of the game that ended (nothing when it was written already, or nothing happened)
