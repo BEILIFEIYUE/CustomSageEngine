@@ -92,6 +92,9 @@ GroupOrder *carryingGroupOrder();
 Bool beforeAIUpdate(Object *obj, AIUpdateInterface *ai);
 Bool afterAIUpdate(Object *obj, AIUpdateInterface *ai);
 
+/// (4E8AA0 with 3, E1) the object's kept orders are dropped, the planned ones too
+void drop(ObjectID id);
+
 /// a player's order mode now (0 normal, 1 queue, 2 planning)
 Int orderMode(Int playerIndex);
 

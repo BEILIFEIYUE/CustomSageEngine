@@ -777,7 +777,7 @@ void GameEngine::init()
 		RA3Game::importAIData();
 		SageSettings::logEngineValues();
 		initSubsystem(TheGameLogic,"TheGameLogic", createGameLogic(), nullptr);
-		initSubsystem(TheTeamFactory,"TheTeamFactory", MSGNEW("GameEngineSubsystem") TeamFactory(), nullptr);
+		initSubsystem(TheTeamFactory,"TheTeamFactory", TeamFactory::create(), nullptr);
 		initSubsystem(TheCrateSystem,"TheCrateSystem", MSGNEW("GameEngineSubsystem") CrateSystem(), &xferCRC, "Data\\INI\\Default\\Crate", "Data\\INI\\Crate");
 		initSubsystem(ThePlayerList,"ThePlayerList", MSGNEW("GameEngineSubsystem") PlayerList(), nullptr);
 		initSubsystem(TheRecorder,"TheRecorder", createRecorder(), nullptr);

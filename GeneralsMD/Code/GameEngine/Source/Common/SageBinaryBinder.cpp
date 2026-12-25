@@ -2059,6 +2059,12 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 		}
 		if (!src.ra3StatusWhileContaining.empty())
 			assignAsciiVec(src.ra3StatusWhileContaining, oc->m_statusWhileContaining);
+		if (!src.ra3StatusOfContained.empty())
+		{
+			oc->setStatusOfContained();
+			for (const std::string &name : src.ra3StatusOfContained)
+				oc->addStatusOfContained(name.c_str());
+		}
 		if (src.hasRA3PassDisabilityToRiders)
 			oc->m_passDisabilityToRiders = src.ra3PassDisabilityToRiders ? TRUE : FALSE;
 		if (src.hasRA3IgnoreDisabledBits)

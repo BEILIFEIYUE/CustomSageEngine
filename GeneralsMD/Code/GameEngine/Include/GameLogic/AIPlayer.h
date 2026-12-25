@@ -143,78 +143,65 @@ public:
 
 
 /**
- * The computer-controlled opponent.
+ * The computer-controlled opponent, whatever the game (OpenCNC): what the player and the scripts ask of him, the teams he makes and
+ * what is saved of him. How he plays is his game's: ZHAIPlayer (ZHAIPlayer.h, AISkirmishPlayer.h) and RA3EngineAI (RA3EngineAIPlayer.h).
  */
 class AIPlayer : public MemoryPoolObject,
 								 public Snapshot
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( AIPlayer, "AIPlayer"  )
+	MEMORY_POOL_GLUE_ABC( AIPlayer )
 
 public:
 
 	AIPlayer( Player *p );							///< constructor
 
-	virtual Bool computeSuperweaponTarget(const SpecialPowerTemplate *power, Coord3D *pos, Int playerNdx, Real weaponRadius); ///< Calculates best pos for weapon given radius.
+	virtual void update() = 0;											///< simulates the behavior of a player
 
-public: // AIPlayer interface, may be overridden by AISkirmishPlayer.  jba.
-
-	virtual void update();											///< simulates the behavior of a player
-
-	virtual void newMap();											///< New map loaded call.
+	virtual void newMap() = 0;											///< New map loaded call.
 
 	/// Invoked when a unit I am training comes into existence
-	virtual void onUnitProduced( Object *factory, Object *unit );
+	virtual void onUnitProduced( Object *factory, Object *unit ) = 0;
 
 	/// Invoked when a structure I am building comes into existence
-	virtual void onStructureProduced( Object *factory, Object *structure );
+	virtual void onStructureProduced( Object *factory, Object *structure ) = 0;
 
-	virtual void buildSpecificAITeam(TeamPrototype *teamProto, Bool priorityBuild); ///< Builds this team immediately.
+	virtual void buildSpecificAITeam(TeamPrototype *teamProto, Bool priorityBuild) = 0; ///< Builds this team immediately.
 
-	virtual void buildAIBaseDefense(Bool flank); ///< Builds base defense on front or flank of base.
-
-	virtual void buildAIBaseDefenseStructure(const AsciiString &thingName, Bool flank); ///< Builds base defense on front or flank of base.
-
-	virtual void buildSpecificAIBuilding(const AsciiString &thingName); ///< Builds this building as soon as possible.
-
-
-	virtual void recruitSpecificAITeam(TeamPrototype *teamProto, Real recruitRadius); ///< Builds this team immediately.
-
-	virtual Bool isSkirmishAI() {return false;}
-	virtual Player *getAiEnemy() {return nullptr;}	///< Solo AI attacks based on scripting.  Only skirmish auto-acquires an enemy at this point.  jba.
-	virtual Bool checkBridges(Object *unit, Waypoint *way) {return false;}
-	virtual void repairStructure(ObjectID structure);
-
-	virtual void selectSkillset(Int skillset);
+	virtual Bool isSkirmishAI() = 0;
+	virtual Player *getAiEnemy() = 0;
 
 	// OpenCNC: a game whose teams are begun when they are complete, their units equipped then
 	virtual Bool isMakingTeam( const Team *team ) const {return false;}
 	virtual void giveOrdered( Object *unit ) {}
 	virtual void xferOrdered( Xfer *xfer ) {}
 
+public: // what Generals' scripts ask for; nothing in a game that has no such script
+
+	virtual Bool computeSuperweaponTarget(const SpecialPowerTemplate *power, Coord3D *pos, Int playerNdx, Real weaponRadius) {return false;} ///< Calculates best pos for weapon given radius.
+	virtual void buildAIBaseDefense(Bool flank) {} ///< Builds base defense on front or flank of base.
+	virtual void buildAIBaseDefenseStructure(const AsciiString &thingName, Bool flank) {} ///< Builds base defense on front or flank of base.
+	virtual void buildSpecificAIBuilding(const AsciiString &thingName) {} ///< Builds this building as soon as possible.
+	virtual void recruitSpecificAITeam(TeamPrototype *teamProto, Real recruitRadius) {} ///< Builds this team immediately.
+	virtual Bool checkBridges(Object *unit, Waypoint *way) {return false;}
+	virtual void repairStructure(ObjectID structure) {}
+	virtual void selectSkillset(Int skillset) {}
+	virtual void buildBySupplies(Int minimumCash, const AsciiString &thingName ) {} ///< Builds a building by supplies.
+	virtual void buildSpecificBuildingNearestTeam( const AsciiString &thingName, const Team *team ) {}
+	virtual void buildUpgrade(const AsciiString &upgrade ) {} ///< Builds an upgrade.
+	virtual Bool isSupplySourceSafe( Int minSupplies ) {return true;}	///< Is the nearest supply source safe?
+	virtual Bool isSupplySourceAttacked() {return false;}	///< Is a supply source attacked?
+	virtual void guardSupplyCenter( Team *team, Int minSupplies ) {}	///< Have the team guard a supply center.
+	/// Calculates the closest construction zone location based on a template.
+	virtual Bool calcClosestConstructionZoneLocation( const ThingTemplate *constructTemplate, Coord3D *location ) {return false;}
+
 public:
 	Bool getBaseCenter(Coord3D *pos) const {*pos = m_baseCenter; return m_baseCenterSet;}
 	/// Difficulty level for this player.
 	GameDifficulty getAIDifficulty() const;
 	void setAIDifficulty(GameDifficulty difficulty) {m_difficulty = difficulty;}
-	void buildBySupplies(Int minimumCash, const AsciiString &thingName ); ///< Builds a building by supplies.
-	void buildSpecificBuildingNearestTeam( const AsciiString &thingName, const Team *team );
-	void buildUpgrade(const AsciiString &upgrade ); ///< Builds an upgrade.
 	/// A team is about to be destroyed.
 	void aiPreTeamDestroy( const Team *team );
-	/// Is the nearest supply source safe?
- 	Bool isSupplySourceSafe( Int minSupplies );
-	/// Is a supply source attacked?
-	Bool isSupplySourceAttacked();
-
-	Bool isLocationSafe( const Coord3D *pos, const ThingTemplate *tthing);
-
-	/// Have the team guard a supply center.
-	void guardSupplyCenter( Team *team, Int minSupplies );
-
 	void setTeamDelaySeconds(Int delay) {m_teamSeconds = delay;}
-
-	/// Calculates the closest construction zone location based on a template.
-	Bool calcClosestConstructionZoneLocation( const ThingTemplate *constructTemplate, Coord3D *location );
 
 protected:
 
@@ -223,46 +210,13 @@ protected:
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 
-	virtual void doBaseBuilding();
-	virtual void checkReadyTeams();
-	virtual void checkQueuedTeams();
-	virtual void doTeamBuilding();
-	virtual void doUpgradesAndSkills();
-	virtual Object *findDozer(const Coord3D *pos);
-	virtual void queueDozer();
-	virtual Bool selectTeamToBuild();			///< determine the next team to build
-	virtual Bool selectTeamToReinforce( Int minPriority );			///< determine the next team to reinforce
-	virtual Bool startTraining( WorkOrder *order, Bool busyOK, AsciiString teamName);	///< find a production building that can handle the order, and start building
-	virtual Bool isAGoodIdeaToBuildTeam( TeamPrototype *proto );		///< return true if team should be built
-	virtual void processBaseBuilding();		///< do base-building behaviors
-	virtual void processTeamBuilding();		///< do team-building behaviors
- 	static Int getPlayerSuperweaponValue( Coord3D *center, Int playerNdx, Real radius, Bool includeMilitaryUnits = TRUE );
-
-	// OpenCNC: what gathers and holds supplies, for a game whose supply sources are other modules
-	virtual Bool getSupplySourceBoxes( Object *source, Int *boxes ) const;	///< the boxes a supply source has left; false: it is none
-	virtual Bool hasUncountedSupplies( Object *source ) const {return false;}	///< it still gives something with no boxes left
-	virtual Bool isSupplyCenter( Object *bldg ) const;	///< the building takes supplies in
-// End of aiplayer interface.
+	void clearTeamsInQueue();			///< Delete all teams in the build queue.
+	static void getPlayerStructureBounds(Region2D *bounds, Int playerNdx, Bool conservative = FALSE );
 
 protected:
 
 	MAKE_DLINK_HEAD(TeamInQueue, TeamBuildQueue);		///< List of teams being build
 	MAKE_DLINK_HEAD(TeamInQueue, TeamReadyQueue);		///< List of teams built, waiting to reach rally point.
-
-protected:
-	Bool isPossibleToBuildTeam( TeamPrototype *proto, Bool requireIdleFactory, Bool &needMoney );		///< return true if team can be considered for building
-	Object *buildStructureNow(const ThingTemplate *bldgPlan, BuildListInfo *info );		///< Build a base buiding.
-	Object *buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildListInfo *info );		///< Build a base buiding.
-	void clearTeamsInQueue();			///< Delete all teams in the build queue.
-	void computeCenterAndRadiusOfBase(Coord3D *center, Real *radius);
-	Object *findFactory(const ThingTemplate *thing, Bool busyOK); ///< Find a factory to build a unit.  If force is true, may return a busy factory.
-	void queueUnits();						///< Check the team build list, & queue up units at any idle factories.
-	void checkForSupplyCenter( BuildListInfo *info, Object *bldg);
- 	void queueSupplyTruck();
-	void updateBridgeRepair();
-	Bool dozerInQueue();
-	Object *findSupplyCenter(Int minSupplies);
-	static void getPlayerStructureBounds(Region2D *bounds, Int playerNdx, Bool conservative = FALSE );
 
 protected:
 

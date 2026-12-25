@@ -233,6 +233,9 @@ void GeometryInfo::setMaxHeightAbovePosition(Real z)
 // given an object with this geom, how far above the object's canonical position does its max z extend?
 Real GeometryInfo::getMaxHeightAbovePosition() const
 {
+	Real top;
+	if (m_shapes != nullptr && s_extension != nullptr && s_extension->getTop(*this, top))
+		return top;
 	switch(m_type)
 	{
 		case GEOMETRY_SPHERE:

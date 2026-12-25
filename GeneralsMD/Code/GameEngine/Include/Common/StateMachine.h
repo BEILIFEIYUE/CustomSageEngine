@@ -40,6 +40,7 @@
 
 class State;
 class StateMachine;
+class SageStateKernel;
 class Object;
 
 //#undef STATE_MACHINE_DEBUG
@@ -182,6 +183,7 @@ protected:
 #endif
 
 private:
+	friend class SageStateKernel;		///< (GameLogic/SageStateMachine.h) what runs Red Alert 3's machines
 
 	struct TransitionInfo
 	{
@@ -296,19 +298,19 @@ public:
 	const Object *getOwner() const { return m_owner; }
 
 	// common parameters for state machines
-	void setGoalObject( const Object *obj );
-	Object *getGoalObject();
-	const Object *getGoalObject() const;
-	void setGoalPosition( const Coord3D *pos );
+	virtual void setGoalObject( const Object *obj );
+	virtual Object *getGoalObject();
+	virtual const Object *getGoalObject() const;
+	virtual void setGoalPosition( const Coord3D *pos );
 	const Coord3D *getGoalPosition() const { return &m_goalPosition; }
-	Bool isGoalObjectDestroyed() const;  ///< Returns true if we had a goal object, but it has been destroyed.
+	virtual Bool isGoalObjectDestroyed() const;  ///< Returns true if we had a goal object, but it has been destroyed.
 
 	virtual void halt(); ///< Stops the state machine & disables it in preparation for deleting it.
 
 	//
 	// The following methods are for internal use by the State class
 	//
-	StateReturnType internalSetState( StateID newStateID );	///< for internal use only - change the current state of the machine
+	virtual StateReturnType internalSetState( StateID newStateID );	///< for internal use only - change the current state of the machine
 
 #if defined(RTS_DEBUG)
 	UnsignedInt peekSleepTill() const { return m_sleepTill; }
@@ -339,14 +341,15 @@ protected:
 	 * internally maps the given integer ID to the state instance.
 	 * These state id's are used to change the machine's state via setState().
 	 */
-	void defineState( StateID id, State *state,
+	virtual void defineState( StateID id, State *state,
 										StateID successID,
 										StateID failureID,
 										const StateConditionInfo* conditions = nullptr);
 
-	State* internalGetState( StateID id );
+	virtual State* internalGetState( StateID id );
 
 private:
+	friend class SageStateKernel;
 
 	void internalClear();
 	void internalSetGoalObject( const Object *obj );

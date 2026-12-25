@@ -1840,6 +1840,7 @@ struct BinaryContainFamilySpec
 	std::string firePointBone;
 	std::vector<std::pair<std::string, std::string> > passengerUpgrades; ///< (upgrade, filter)
 	std::vector<std::string> ra3StatusWhileContaining;
+	std::vector<std::string> ra3StatusOfContained;	///< (NONE: the data gives none; empty: it says nothing)
 	bool hasRA3PassDisabilityToRiders = false;
 	bool ra3PassDisabilityToRiders = false;
 	bool hasRA3IgnoreDisabledBits = false;

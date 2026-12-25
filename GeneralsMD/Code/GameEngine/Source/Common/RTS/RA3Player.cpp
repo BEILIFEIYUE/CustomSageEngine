@@ -33,6 +33,7 @@
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
+#include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/GameLogic.h"
 #include <algorithm>
@@ -130,6 +131,7 @@ void RA3Player::resetExtension()
 	m_ra3RadarHacked = 0;
 	m_radarProducers.clear();
 	m_ra3ScanTime = 0;
+	m_ra3NoSpotsSince = 0;
 	m_ra3ShareResources = FALSE;
 	m_ra3HandicapPercent = 0;
 	m_ra3EnergyDisablers.clear();
@@ -182,6 +184,7 @@ void RA3Player::update()
 
 	if (m_ra3PlayerTechManager)
 		m_ra3PlayerTechManager->update();
+	RA3ParkingPlaceBehavior::wearAircraftWithoutSpots( this, m_ra3NoSpotsSince );
 	// (4C6E2E, 4B0F35) the radar's records whose last frame is past go
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_ra3RadarHacked != 0 && m_ra3RadarHacked < now)
@@ -986,6 +989,8 @@ void RA3Player::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 {
+	if (version >= 18)
+		xfer->xferUnsignedInt(&m_ra3NoSpotsSince);
 	if (version >= 17)
 		xfer->xferUnsignedInt(&m_ra3ScanTime);
 	if (version >= 16)

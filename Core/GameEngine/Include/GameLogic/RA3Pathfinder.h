@@ -35,6 +35,13 @@ class RA3LocomotorSet;
 class RA3LocomotorTemplate;
 class Waypoint;
 
+/// 6A56E0 (E1): an aircraft's path round the AIRCRAFT_PATH_AROUND buildings: 692910 moves the end out of them for a mover on wings, 6A26F0
+/// puts three points round one a segment crosses
+struct RA3SegmentIntersectsStruct
+{
+	Object *theTallBuilding;
+	ObjectID ignoreBuilding;
+};
 //-------------------------------------------------------------------------------------------------
 /** Made in Pathfinder's place in a SAGE game (AI::AI) */
 //-------------------------------------------------------------------------------------------------
@@ -45,8 +52,10 @@ public:
 	RA3Pathfinder();
 	virtual ~RA3Pathfinder() override { if (s_the == this) s_the = nullptr; }
 
-	/// the pathfinder for the game that runs: this one in a SAGE game
+	/// the pathfinder for the program's start: this one in a SAGE game
 	static Pathfinder *create();
+	/// (a game's rules are known) the one it is played with: a SageOldCells in its place, or this one again
+	static void chooseForGame();
 	/// the game's, nullptr in Zero Hour
 	static RA3Pathfinder *get() { return s_the; }
 
@@ -65,8 +74,6 @@ public:
 	enum { RA3Q_FRIEND = 0x02, RA3Q_TERRAIN = 0x04, RA3Q_LAYER = 0x08, RA3Q_ENEMY = 0x10, RA3Q_FRIEND_PRIO = 0x20,
 		RA3Q_AVOID = 0x40,		///< (e9_stand, 69BBF0's 0x40: 6F04A0) the units of my avoid records (flagged entries) left out
 		RA3Q_EXCEPT = 0x80 };	///< (e9_stand, ours) the query's exception (RA3PushState::queryExcept, AI+384) left out too
-	struct RA3TerrainLineInfo { Bool isCrusher; LocomotorSurfaceTypeMask surfaces; Int radius; Bool centerInCell; Bool allowPinched;
-		Bool exempt; Int exemptRX; Int exemptRY; };
 	/// OpenCNC (push E, IDA round 26 A section 8; AIPathfind.cpp): Red Alert 3's own classification of its 20-unit cells (a
 	/// block of 2 x 2 of ours): the cell type (0 clear, 1 shallow water, 2 cliff, 4 a structure's, 5 impassable, 7 deep
 	/// water, 9 a crushable obstacle's, 10 a wall piece's) and flags (0x10000 by an obstacle, 0x400000 SCALEABLE_WALL,
@@ -104,9 +111,6 @@ public:
 	/// OpenCNC (e5_r29) what ra3G20RouteR29 tells the NORMAL search: cut (6ABD90's ring 1 push), ranV8 (an extend that ran the
 	/// hierarchical search: 6AB630's 69DB00 cuts the old path after the cursor's next node), r181 (the request's +181)
 	struct RA3RouteOut { Bool cut, ranV8, r181; };
-	// OpenCNC (push E change 1, round 25 A section 8.1 / 8.3; AIPathfind.cpp): Red Alert 3's NORMAL search's open list (a
-	// binary heap with its own tie rules) and an extend's seeds. Not saved
-	struct RA3HeapEntry { UnsignedInt key; PathfindCell *cell; };
 	// OpenCNC (e4_grid20): the 20-unit search's nodes (index (Y - m_ra3Y0) * W + (X - m_ra3X0)), the cells it touched, its heap
 	struct RA3G20Node { UnsignedShort g, f; Int parent; UnsignedByte state, mark; UnsignedShort prog; };	///< prog: 693C20's route progress (node +16)
 	struct RA3G20Heap { UnsignedShort f; Int idx; };
@@ -119,16 +123,11 @@ public:
 	struct RA3RouteBridgeCtx;
 	// (A 4.2) ring 2: the units whose 20-unit path it straightens on (path, where it goes on from, done, last position)
 	struct RA3Ring2 { ObjectID id; Path *path; PathNode *from; Bool done; Coord3D lastPos; };
-	// OpenCNC (round 25 C b4, E1: 6ABD90 saves, 6AB380 / 6AB630 resume): a cut hierarchical search's lists, by the unit
-	// that asked (the original keeps them on the request: ours on the pathfinder by the unit's ID); not saved
-	struct RA3HierResumeCell { Int x, y, px, py; PathfindLayerEnum layer, playerLayer; Bool hasParent; UnsignedInt cost, total; };
-	struct RA3HierResume { Int goalX, goalY; PathfindLayerEnum goalLayer; std::vector<RA3HierResumeCell> open, closed;
-		Int closestX, closestY; PathfindLayerEnum closestLayer; };
 
 	// what it does in Pathfinder's place
 	virtual void gzNoted( const char *what ) const override;
 	virtual Path *findPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to) override;
-	virtual Path *findClosestPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, Coord3D *to, Bool blocked, Real pathCostMultiplier, Bool moveAllies ) override;
+	virtual Path *findClosestPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, Coord3D *to, Bool blocked, Real pathCostMultiplier, Bool moveAllies ) override { return nullptr; }
 	virtual Path *findAttackPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Object *victim, const Coord3D* victimPos, const Weapon *weapon ) override;
 	virtual Path *findSafePath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius ) override;
 	virtual Path *patchPath( const Object *obj, const PathfindLocoProps& locomotorSet, Path *originalPath, Bool blocked ) override;
@@ -149,35 +148,33 @@ public:
 	virtual void updatePos( Object *obj, const Coord3D *newPos) override;
 	virtual void removePos( Object *obj) override;
 	using Pathfinder::validMovementPosition;
-	virtual Bool validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask acceptableSurfaces, PathfindCell *toCell, PathfindCell *fromCell = nullptr ) override;
+	virtual Bool validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask acceptableSurfaces, PathfindCell *toCell, PathfindCell *fromCell = nullptr ) override { return FALSE; }
 	using Pathfinder::validMovementTerrain;
-	virtual Bool validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos ) override;
+	virtual Bool validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos ) override { return FALSE; }
 	virtual Bool isAttackViewBlockedByObstacle(const Object* obj, const Coord3D& attackerPos, const Object* victim, const Coord3D& victimPos) override;
 	virtual Bool isLinePassable( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, PathfindLayerEnum layer, const Coord3D& startWorld,
-		const Coord3D& endWorld, Bool blocked, Bool allowPinched ) override;
+		const Coord3D& endWorld, Bool blocked, Bool allowPinched ) override { return TRUE; }
 	virtual Bool adjustDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, const Coord3D *groupDest=nullptr) override;
 	virtual void snapPosition(Object *obj, Coord3D *pos) override;
 	virtual void snapClosestGoalPosition(Object *obj, Coord3D *pos) override;
 	virtual Bool goalPosition(Object *obj, Coord3D *pos) override;
 	virtual void updateLayer(Object *obj, PathfindLayerEnum layer) override;
-	virtual Bool checkForMovement(const Object *obj, TCheckMovementInfo &info) override;
 	virtual Path *getMoveAwayFromPath(Object *obj, Object *otherObj, Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2) override;
-	virtual void cleanOpenAndClosedLists() override;
-	virtual Bool adjustToPossibleDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest) override;
-	virtual Path *internalFindPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to) override;
-	virtual Path *internal_findHierarchicalPath( Bool isHuman, const LocomotorSurfaceTypeMask locomotorSurface, const Coord3D *from, const Coord3D *to, Bool crusher, Bool closestOK) override;
-	virtual void processHierarchicalCell( const ICoord2D &scanCell, const ICoord2D &deltaPathfindCell, PathfindCell *parentCell, PathfindCell *goalCell, zoneStorageType parentZone, zoneStorageType *examinedZones, Int &numExZones, Bool crusher, Int &cellCount) override;
-	virtual Bool checkForAdjust(Object *, const PathfindLocoProps& locomotorSet, Bool isHuman, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool center,Coord3D *dest, const Coord3D *groupDest) override;
-	virtual Bool checkForPossible(const Object *obj, Bool isCrusher, Int fromZone, Bool center, const PathfindLocoProps& locomotorSet, Int cellX, Int cellY, PathfindLayerEnum layer, Coord3D *dest, Bool startingInObstacle) override;
+	virtual Bool adjustToPossibleDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest) override { return FALSE; }
 	virtual void getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &center) override;
-	virtual Bool checkDestination(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell) override;
-	virtual Int examineNeighboringCells(PathfindCell *parentCell, PathfindCell *goalCell, const PathfindLocoProps& locomotorSet, Bool isHumanPlayer, Bool centerInCell, Int radius, const ICoord2D &startCellNdx, const Object *obj, Int attackDistance) override;
-	virtual void classifyMap() override;
 	virtual void classifyObjectFootprint( Object *obj, Bool insert ) override;
-	virtual void internal_classifyObjectFootprint( Object *obj, Bool insert ) override;
-	virtual void classifyFence( Object *obj, Bool insert ) override;
-	virtual Path *buildActualPath( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, const Coord3D *fromPos, PathfindCell *goalCell, Bool center, Bool blocked ) override;
-	virtual void checkChangeLayers(PathfindCell *parentCell) override;
+	virtual void internal_classifyObjectFootprint( Object *obj, Bool insert ) override { }
+	// (Pathfinder's questions of the cells of 10: nobody is there)
+	virtual Bool clientSafeQuickDoesPathExist( const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to ) override { return FALSE; }
+	virtual Bool clientSafeQuickDoesPathExistForUI( const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to ) override { return FALSE; }
+	virtual void forceMapRecalculation() override;
+	virtual Path *findGroundPath( const Coord3D *from, const Coord3D *to, Int pathRadius, Bool crusher ) override { return nullptr; }
+	virtual Bool findBrokenBridge( const PathfindLocoProps &locomotorSet, const Coord3D *from, const Coord3D *to, ObjectID *bridgeID ) override { *bridgeID = INVALID_ID; return FALSE; }
+	virtual void moveAlliesAwayFromDestination( Object *obj, const Coord3D& destination ) override { }
+	virtual Bool isGroundPathPassable( Bool isCrusher, const Coord3D& startWorld, PathfindLayerEnum startLayer, const Coord3D& endWorld, Int pathDiameter ) override { return TRUE; }
+	virtual Bool adjustTargetDestination( const Object *obj, const Object *target, const Coord3D *targetPos, const Weapon *weapon, Coord3D *dest ) override { return FALSE; }
+	virtual Bool isPointOnWall( const Coord3D *pos ) override { return FALSE; }
+	virtual PathfindLayerEnum addBridge( Bridge *theBridge ) override;	///< (699C60) the first free layer from 2
 	/// OpenCNC (0x6A75A0 with 0x6A5F50, 0x6A3540, 0x6A5FC0, 0x6A2E60, 0x69D520, E1) where a thrown object comes down: dest moved to
 	/// the nearest cell it may be on (MaxCellsAdjustToPossibleDestination), else to the last good cell of the line from `from`.
 	/// GGC_RA3_THROW_LANDCELL_OLD=1: not (ra3ThrowLandCellOn)
@@ -205,8 +202,6 @@ public:
 	void ra3SetWantPartial( Bool want ) { m_ra3WantPartial = want; }
 	/// (path cap) the last capped search's path is partial (cut by the cap, or to its best cell); reading clears it
 	Bool ra3TakePartial() { const Bool partial = m_ra3LastPartial; m_ra3LastPartial = false; return partial; }
-	/// (round 25 C b4) GGC_RA3_HIER_RESUME_OLD=1: a cut hierarchical search starts afresh next time
-	static Bool ra3HierResumeOld();
 	/// (round 25 C b4) the last hierarchical search for id was cut and saved: an extend is asked for at once (6D9200); read
 	/// once
 	Bool ra3TakeHierCut( ObjectID id ) { const Bool cut = m_ra3HierCutFor == id && id != INVALID_ID; if (cut) m_ra3HierCutFor = INVALID_ID; return cut; }
@@ -216,11 +211,11 @@ public:
 	/// which gives the blocker's id)
 	Int ra3CellsAlongLine( const Coord3D &from, const Coord3D &to, PathfindLayerEnum layer,
 		Int (*proc)( Pathfinder *, PathfindCell *, PathfindCell *, Int, Int, void * ), void *userData )
-		{ return iterateCellsAlongLine( from, to, layer, proc, userData ); }
+		{ return oldCellsAlongLine( from, to, layer, proc, userData ); }
 	/// OpenCNC (rules 4, F3-3b): checkDestination for Red Alert 3's attack spot (RA3FsmTable.cpp: 813540's "the unit
 	/// fits")
 	Bool ra3CellFits( const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool center )
-		{ return checkDestination( obj, cellX, cellY, layer, iRadius, center ); }
+		{ return oldCellFits( obj, cellX, cellY, layer, iRadius, center ); }
 	/// OpenCNC (P-B PF-08, SPOT20; IDA round 33 R33-11, r33_results_C.md section 2.5, E3) 813540's cell test on Red Alert 3's
 	/// 20-unit cells for the attack spot (RA3FsmTable.cpp: 82B560 / 82B7D0): the cell through 696FC0's gate, obj's footprint
 	/// there (6AC440 -> 6A6E40 -> 69FCF0's cell types); L: 1 the ground, 2..15 a bridge's layer
@@ -240,11 +235,11 @@ public:
 	void adjustExitPoint( Object *obj, const PathfindLocoProps &locomotorSet, Coord3D *dest );
 	/// 6EC330's test of one point: its cell (on the layer of the point 2 above) is another's, no bridge there or impassable
 	Bool ra3PointObstructed( const Coord3D &p ) const;
-	/// this game has Zero Hour's cells of 10 (the ground's, the buildings', the bridges', their zones): Command & Conquer 3, or a switch
-	/// that goes back to an old way (any: LogicSwitch::anyOld; GGC_RA3_MAP10_OLD=1 for themselves). Without them getCell gives nullptr
-	Bool ra3Map10() const { return m_ra3Map10; }
+	/// this game has Zero Hour's cells of 10 (the ground's, the buildings', the bridges', their zones): only a SageOldCells has. Without them
+	/// getCell gives nullptr
+	virtual Bool ra3Map10() const { return FALSE; }
 	/// the units' claims are in them too
-	Bool ra3Claims10() const { return m_ra3Map10 || !claimsOn(); }
+	Bool ra3Claims10() const { return ra3Map10() || !claimsOn(); }
 	/// the type of the cell of 20 at that point of layer L, -1 off the map
 	Int ra3TypeAt( Int L, const Coord3D &p ) const;
 	/// 690470: the object stands on a cliff's cell
@@ -253,7 +248,7 @@ public:
 	const RA3Cell *ra3NearestCell( const Coord3D &p ) const;
 	/// 6AFA60: one with these surfaces of the locomotor's (no object, no human player's) gets from here to there
 	Bool ra3SurfacesReach( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore ) const;
-	virtual void changeBridgeState( PathfindLayerEnum layer, Bool repaired ) override;
+	virtual void changeBridgeState( PathfindLayerEnum layer, Bool repaired ) override { }	///< (a bridge's cells are its layer's own, 694DE0)
 	/// 690C20: nobody else stands in the footprint or has its place there (the end of a partial path)
 	Bool ra3G20NobodyIn( const Object *obj, Int X, Int Y, Int L ) const;
 	/// 6ACF10: the goal to its cell's place, or to one of the 3 x 3 round it
@@ -312,7 +307,7 @@ public:
 	/// the original (AIUpdateInterface::ra3YieldOn)
 	Bool moveAlliesRA3(Object *obj, Path *path);
 	/// OpenCNC (rules 4, M3): the path's footprint is over a cell of a standing friendly unit (as the grid's search sees it)
-	Bool ra3PathOverStandingAllies(const Object *obj, Path *path);
+	virtual Bool ra3PathOverStandingAllies(const Object *obj, Path *path) { return FALSE; }
 	static Bool ra3PushE1Old();
 	static Bool ra3E1On( const Object *obj );
 	/// (round 25 A section 8.0) the parts of change 1 that hold under rules 4 only (the line query, Red Alert 3's NORMAL
@@ -380,11 +375,7 @@ public:
 	/// 786C80 -> 690F20 with a weapon: the nearest place to dest for one that keeps clear of the other aircraft's goals alone (6D9430),
 	/// from which its weapons reach the target. FALSE: none, dest as it was
 	Bool ra3AdjustAttackSpot( Object *obj, const Weapon *weapon, const Object *target, Coord3D *dest );
-	Bool ra3SearchStep( const Object *obj, PathfindCell *parentCell, const ICoord2D &newCoord, Bool centerInCell,
-		LocomotorSurfaceTypeMask surfaces, Bool isCrusher, RA3CellCtx &ctx );
-	void ra3OptimizePath( const Object *obj, Path *path );
 	Bool moveAlliesRA3E1( Object *obj, Path *path );
-	static Int ra3TerrainLineCallback( Pathfinder *pf, PathfindCell *from, PathfindCell *to, Int to_x, Int to_y, void *userData );
 	/// (push E change 1) examineNeighboringCells' cost mode: computePath's search past standing friends
 	void ra3SetAllyCostMode( Bool on ) { m_ra3AllyCostMode = on; }
 	/// the flags of the cell of Red Alert 3 our cell (i, j) is in (off the map: by an obstacle)
@@ -452,6 +443,7 @@ public:
 	Path *ra3HoldPathToSurfaces( const Object *obj, Path *path, Bool closest = FALSE );
 	virtual Path *holdPathToSurfaces( const Object *obj, Path *path ) override { return ra3HoldPathToSurfaces( obj, path ); }
 	virtual Bool pickLayer( const Coord3D *pos, PathfindLayerEnum &layer ) override;
+	virtual Bool pickHighestLayer( const Coord3D *pos, PathfindLayerEnum &layer ) override;		///< 85FA40
 	Bool ra3G20LayersBuilt() const { return m_ra3LayersBuilt; }	///< (e6_r30) the layers made with the cells (rules 4, not old)
 	/// (B 8.2) our cells classified by Red Alert 3's 20-unit rule (no Generals cliff expansion); GGC_RA3_CLASSIFY20_OLD=1: not
 	static Bool ra3Classify20On();
@@ -583,7 +575,7 @@ public:
 	}
 	/// OpenCNC (rules 4, P0-4: aitransport, 2026-11-06) the point nearest pos where obj may stand (checkDestination on pos's
 	/// layer: its cell, then the rings round it, 3 cells out at most); FALSE (pos unchanged) when none. For such a leg's goal
-	Bool nearestStandableRA3(const Object *obj, Coord3D *pos);
+	virtual Bool nearestStandableRA3(const Object *obj, Coord3D *pos) { return FALSE; }
 
 	/// (OpenCNC, rules 4 M3 item 3) ra3Reject: Red Alert 3's rejections too (6AE650, 17.1.3.4): no spot whose box covers
 	/// either asker's centre (the others, the paths' segments and the start cell, are Generals' as well)
@@ -591,11 +583,11 @@ public:
 		Bool ra3Reject);
 	/// OpenCNC (Red Alert 3, rules 4, M3 commit D2; IDA round 21 B D-4) the original's goal adjust 6ACF10: the cell's centre,
 	/// or the first of the 3 x 3 cells round it that fits with no other claim (never fails). RA3Push::goalAdjust3x3 says when
-	void adjustGoalRA3(Object *obj, Coord3D *dest);
+	virtual void adjustGoalRA3(Object *obj, Coord3D *dest) { }
 	/// OpenCNC (Red Alert 3, rules 4; IDA round 23 23.2.1-23.2.3) the original's "the footprint fits" for a goal (6A6E40 ->
 	/// 69FCF0): an ally's goal claim refuses, an enemy's or a neutral's only when it stands at its goal, obj cannot crush it
 	/// (RA3Push::crushes) and not PATH_THROUGH_INFANTRY against INFANTRY; cliffs refuse; no status test
-	Bool ra3GoalFits(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell);
+	virtual Bool ra3GoalFits(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell) { return FALSE; }
 	/// OpenCNC (rules 4; round 23 23.2.4) 6ACF10 as round 23 reads it: ra3GoalFits alone (its count n is 0), the one-cell
 	/// passes no other goal claim then no other unit; never fails. RA3Push::goalAdjust23 says when
 	void adjustGoalRA3v23(Object *obj, Coord3D *dest);
@@ -608,27 +600,15 @@ public:
 	PathfindLayerEnum addRA3Bridge(Bridge *theBridge);
 	/// OpenCNC (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's layer's cells classified again (its broken
 	/// stretches changed: TerrainLogic::setRA3BridgeGaps), the zones marked dirty (as changeBridgeState)
-	void reclassifyRA3Bridge(Bridge *theBridge);
+	virtual void reclassifyRA3Bridge(Bridge *theBridge);
 	/// OpenCNC (Red Alert 3, bridges; IDA round 23 reader C, 23.7.1: 6A8EB0 / 6A7900): a bridge's centre pieces and end caps
 	/// take the water cells under them (at most 30 over the water's surface or the ground: test13's T7).
 	/// Every Red Alert 3 game with the bridges; GGC_RA3_BRIDGE_PIECE_FOOTPRINT_RULES4=1: rules 4 alone;
 	/// GGC_RA3_BRIDGE_PIECE_FOOTPRINT_OLD=1 or GGC_RA3_BRIDGE_FOOTPRINT_OLD=1: not (as before)
 	static Bool ra3BridgePieceFootprint();
- 	static Int examineCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
-	/// (OpenCNC, Red Alert 3, bridges, 23.7.1) ra3WaterOnly: a bridge's centre piece or end cap: its water cells alone (6A7900)
-	void internal_classifyObjectFootprint( Object *obj, Bool insert, Bool ra3WaterOnly);	///< Classify the cells under the given object If 'insert' is true, object is being added If 'insert' is false, object is being removed
 	void ra3BuildCells();
 	void ra3ClassifyObject( Object *obj, Bool insert );
 	Bool ra3StampRA3Cell( RA3Cell &c, const Object *obj, Bool bridgePiece, Bool wallPiece );
-	/// (round 26 B 8.1) the original's MOVE AWAY FROM search (C18B60) on its cells
-	Path *ra3MoveAwaySearch( Object *obj, Object *asker, Path *askerPath, Path *path2 );
-	void ra3HeapSiftUp( Int h, const RA3HeapEntry &e );
-	void ra3HeapPush( PathfindCell *cell, UnsignedInt key );
-	PathfindCell *ra3HeapPop();
-	Int ra3HeapRelease();
-	Bool ra3BlockFirstSeen( const ICoord2D &coord, PathfindLayerEnum layer );
-	Int ra3CorridorH( PathfindCell *parent, Int x, Int y, PathfindLayerEnum layer, Bool centerInCell );
-	PathfindCell *ra3SeedSearch( PathfindCell *unitCell, PathfindCell *goalCell, Bool centerInCell );
 	Int ra3G20Gate( Int X, Int Y, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3Surfaces = 0 ) const;
 	void ra3G20Box( const Object *obj, Int n, Int X, Int Y, Bool hasP, Int pX, Int pY, UnsignedInt unitFlags, Bool movingToo,
 		Bool gateCount, Bool wholeBox, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, RA3G20Ctx &out, Int L = 1,
@@ -658,7 +638,7 @@ public:
 	void ra3ZoneMarkCell( Int X, Int Y );
 public:
 	void closeToHumans( const PolygonTrigger *area, Bool closed );
-private:
+protected:
 	Bool m_humanClosed = FALSE;		///< some cell has RA3_CELL_HUMAN_CLOSED, or had
 	void ra3ZoneRebuild();
 	void ra3ZoneMapUpdate();		///< the same with m_ra3ZoneMap
@@ -704,36 +684,9 @@ private:
 	Int ra3G20Window( const Object *obj, const std::vector<PathNode *> &v, Int anchor, Int W, Bool anySuccess, Path *path,
 		LocomotorSurfaceTypeMask surfaces, std::vector<Int> &opt, Bool *toTheEnd = nullptr );
 	void ra3Ring2Run();
-	void ra3BeginSearch( Real capScale, PathfindCell *start, Bool trackBest );
-	/// (path cap, p05f gap i) findClosestPath at the cap takes its best cell by the hierarchical route (6AEA20's rule);
-	/// GGC_RA3_PATHCAP_CLOSEST_OLD=1: Generals' closest cell, as before
-	static Bool ra3ClosestByRoute();
-	Bool ra3CapReached() const { return m_ra3CapOn && m_ra3FrameCount - m_ra3SearchStart >= m_ra3Cap; }
-	void ra3NoteBest( const Object *obj, PathfindCell *cell, const PathfindCell *goalCell, Int radius, Bool centerInCell,
-		Bool isCrusher, LocomotorSurfaceTypeMask surfaces );
-	Int ra3RouteIndex( const Coord3D &pos, Real &nodeZ );
-	/// (aiwalls step 1, round 24 C 24.4.2: 691730) pos's progress along m_ra3HierPath (segment x 64 + share x 64, + 128 with
-	/// round 25 C b3), projected on a window round from's segment k (round 25 C b1: k-1 .. k+2 from the far end back; before:
-	/// k-2 .. k+1) (from < 0: all); dist: its distance off that segment; nodeZ: the segment's start height; -1 without a route
-	Int ra3RouteProgress( Int from, const Coord3D &pos, Real &dist, Real &nodeZ );
-	/// (round 25 C b3, E1: 68C0C0) the start's progress: the window round the segment that ends at the route node nearest the
-	/// start (within 20 in height); GGC_RA3_START_PROGRESS_OLD=1: the whole route (ra3RouteProgress(-1))
-	Int ra3StartProgress( const Coord3D &from, Real &dist, Real &nodeZ );
-	/// (round 25 C b1 / b3) GGC_RA3_ROUTE_WINDOW_OLD=1 / GGC_RA3_START_PROGRESS_OLD=1
-	static Bool ra3RouteWindowOld();
-	static Bool ra3StartProgressOld();
-	/// the segment a progress is on (b3's scale: less 2)
-	static Int ra3ProgressSegment( Int p ) { return p / 64 - (ra3StartProgressOld() ? 0 : 2); }
-	/// (aiwalls) GGC_RA3_HIER24_OLD=1: the route rules before round 24 (ra3RouteIndex)
-	static Bool ra3Hier24Old();
-	/// (aiwalls step 1) a new cell's progress from its parent's (a cell changing layers keeps the parent's)
-	void ra3SetCellProgress( PathfindCell *cell, PathfindCell *parent, Bool centerInCell );
-	/// (aiwalls step 2, round 24 C (a) 2) the corridor's cost of stepping from parent to cell (cell at x, y): d off the
-	/// route in Red Alert 3 cells over 10: (d - 10) x 100; within 3 and further along: -5 (returned as a signed amount)
-	Int ra3CorridorCost( PathfindCell *parent, Int x, Int y, PathfindLayerEnum layer, Bool centerInCell );
 	Bool ra3MoveAwayAllowed();
 
-private:
+protected:
 	// The same claims on the 10-unit cells, one unit a cell: for what the old switches and Command & Conquer 3 read there (ra3Claims10); else
 	// only the unit's own cells and its goal's layer
 	void updateGoal10( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer );
@@ -743,25 +696,14 @@ private:
 	Bool segmentIntersectsTallBuilding( const PathNode *curNode, PathNode *nextNode, ObjectID ignoreBuilding, Coord3D *insertPos1,
 		Coord3D *insertPos2, Coord3D *insertPos3 );
 	Bool circleClipsTallBuilding( const Coord3D *from, const Coord3D *to, Real radius, ObjectID ignoreBuilding, Coord3D *adjustTo );
-	static Int linePassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
-	static Int attackBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
-	static Int segmentIntersectsBuildingCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 
 	static RA3Pathfinder *s_the;
 
-	/// a goal claim of another's on the cell of 20 over that cell of 10 refuses obj the place: by 69FCF0's rule (original), or
-	/// checkDestination's
-	Bool ra3GoalRefused( const Object *obj, Int x, Int y, PathfindLayerEnum layer, Bool aircraft, Bool original ) const;
 
-	Bool ra3Map10Wanted() const;
 	void newMap20();				///< newMap without them
-	Bool					m_ra3Map10 = TRUE;	///< ra3Map10: read with the map; not saved
 	Bool					m_ra3AllyCostMode;	///< OpenCNC (push E change 1): ra3SetAllyCostMode; not saved
 	Real					m_ra3WadeWaterDepth = 0.0f;
 	Real					m_ra3DeepWaterDepth = 35.0f;
-	std::vector<RA3HeapEntry> m_ra3Heap;
-	Bool					m_ra3HeapOn;		///< the running search's open list is m_ra3Heap (internalFindPath)
-	UnsignedInt				m_ra3PopKey;		///< the key of the cell last taken off it
 	Path					*m_ra3SeedPath;		///< ra3SetSeed
 	PathNode				*m_ra3SeedNode;
 	std::vector<RA3G20Node> m_ra3G20Nodes;
@@ -795,29 +737,59 @@ private:
 	Int m_ra3ExtraCollision;				///< (four-switch package B) detours (type 10) let through over the budget (+28)
 	Int m_ra3Batch;							///< (four-switch package A) 1 while ra3PathfindFirstBatch runs, else 0
 	UnsignedInt m_ra3ZonesSkipFrame;		///< (A) the frame Generals' zones were made in and its requests skipped (+1)
-	Bool m_ra3CapOn;						///< the running search is capped
 	Int m_ra3SearchStart;					///< m_ra3FrameCount when it began
-	Int m_ra3Cap;							///< its cap
 	Bool m_ra3WantPartial;					///< computePath's main findPath: a partial path is wanted
 	ObjectID m_ra3LineMovingId;				///< (e4_r28, r28 B 8.8) the unit whose request has req+56 (ra3SetLineMoving); not saved
 	std::map<ObjectID, RA3RouteSave> m_ra3RouteSaved;	///< (e4_r28) the cut 20-unit route searches by unit (ra3G20Route); not saved
 	std::map<ObjectID, RA3G20Fallback> m_ra3G20Fallback;	///< (e4_r28) the 20-unit search's safety net by unit; not saved
 	ObjectID m_ra3BridgeReqFor;				///< (e4_bridge) the unit whose running request needs a bridge (ra3SetBridgeRequest)
-	Bool m_ra3TrackBest;					///< the running search keeps its best cell (6AEA20)
 	Bool m_ra3LastPartial;					///< the last capped search's path is partial (ra3TakePartial)
-	PathfindCell *m_ra3StartCell;			///< the running search's start (never its best cell)
-	PathfindCell *m_ra3Best;				///< its best cell so far
-	Real m_ra3BestScore;					///< (no route) the best cell's score
-	Int m_ra3BestIndex;						///< (route) the best cell's place along the route
-	std::map<ObjectID, RA3HierResume> m_ra3HierResume;
-	ObjectID m_ra3HierObj;					///< the unit the running hierarchical search is for (findPath / findClosestPath)
 	ObjectID m_ra3HierCutFor;				///< ra3TakeHierCut
 	Int m_ra3ExtendCount;					///< (e10_perf) the running request's req+152 (ra3SetExtendCount)
 	Coord3D m_ra3RouteFrom, m_ra3RouteTo;	///< (e10_perf) the request's start and goal points (6AB380's this+20 / +32) for the route search
 	Int m_ra3DiagHier;						///< (e5_r29, GGC_RA3_PFFRAME_LOG only) this frame's route search count
 	Int m_ra3DiagExtends;					///< (e5_r29, GGC_RA3_PFFRAME_LOG only) this frame's extends run (put aside, ring 1)
-	Bool m_ra3HierCount24;					///< (aiwalls step 3) the running hierarchical search counts as 6A6770 (see the .cpp)
-	Path *m_ra3HierPath;					///< findPath's hierarchical route, kept for internalFindPath's best cell
 	const RA3AttackAsk		*m_ra3Attack = nullptr;			///< (23) the running 20-unit search is an ATTACK one
 	Real					m_ra3BestFactor = 0.0f;			///< (23) ra3SetBestFactor
+
+	// What a game with the cells of 10 (SageOldCells) does or answers at these places; here, without them, nothing
+public:
+	virtual PathfindLayerEnum oldAddRA3Bridge( PathfindLayerEnum layer ) { return layer; }
+	virtual Bool oldCellsReady() const { return TRUE; }
+	virtual void oldSample( Int X, Int Y, Bool &cliff, Bool &water ) const { }
+	virtual Bool oldStampedBy( ObjectID id, Int X, Int Y ) { return FALSE; }
+	virtual Bool oldZonesMade() { return FALSE; }
+	virtual void oldClaimAircraftGoal( Object *obj, const ICoord2D &newCell, Int radius, Int numCellsAbove ) { }
+	virtual void oldUnclaimGoal( Object *obj, const ICoord2D &goalCell, Int radius, Int numCellsAbove ) { }
+	virtual void oldClaimGoal( Object *obj, PathfindLayerEnum layer, const ICoord2D &newCell, Int radius, Int numCellsAbove, Bool doLayer, Bool doGround ) { }
+	virtual void oldClaimPos( Object *obj, PathfindLayerEnum layer, const ICoord2D &curCell, const ICoord2D &newCell, Int radius, Int numCellsAbove, Bool doLayer, Bool doGround ) { }
+	virtual void oldUnclaimPos( Object *obj, PathfindLayerEnum layer, const ICoord2D &curCell, Int radius, Int numCellsAbove ) { }
+	virtual void oldUnclaimAirGoal( Object *obj, const ICoord2D &gc, Int n ) { }
+	virtual void oldClaimAirGoal( Object *obj, const ICoord2D &gc, Int n ) { }
+	virtual Bool oldAirGoalFree( Int X, Int Y, Int h, Bool odd, ObjectID me ) { return FALSE; }
+	virtual Bool oldAirCellFree( const Object *obj, Int i, Int j ) const { return TRUE; }
+	virtual Bool oldAirSpotFree( const Object *obj, Int i, Int j ) { return TRUE; }
+	virtual Int oldUnitsInCell( Int rx, Int ry, PathfindLayerEnum layer, ObjectID *out, Int maxOut ) { return 0; }
+	virtual Int oldGoalUnitsInCell( Int rx, Int ry, PathfindLayerEnum layer, ObjectID *out, Int maxOut ) { return 0; }
+	virtual Bool oldSqueezeStepFits( const Object *obj, PathfindLayerEnum layer, Int n, Int x0, Int y0, const Object *rideIn, Bool horde, Bool throughInfantry, Bool throughEnemyVehicles ) { return FALSE; }
+	virtual Bool oldStandClaim( Object *obj, Int stCi, Int stCj, PathfindLayerEnum stLayer, ObjectID ignore, Bool standPTI, Bool standPTEV ) { return FALSE; }
+	virtual void oldAdjustGoalRA3v23( Object *obj, Coord3D *dest, Int iRadius, Bool center, Int w, Bool ra3Grid, Int step, PathfindLayerEnum layer, const ICoord2D &cell ) { adjustCoordToCell( cell.x, cell.y, center, *dest, layer ); }
+	virtual const char *oldGoalClaimed( Object *obj, PathfindLayerEnum bl, Int i, Int j ) { return nullptr; }
+	virtual Bool oldAdjustGoalNearestRA3( Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, Bool pick ) { return FALSE; }
+	virtual void oldSnapClosestGoalPosition( Object *obj, Coord3D *pos ) { }
+	virtual Bool oldAdjustDestination( Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, const Coord3D *groupDest ) { return FALSE; }
+	virtual RA3Locomotor *oldBestLocomotor( PathfindLayerEnum layer, RA3LocomotorSet *locomotorSet, const Coord3D *pos ) const;
+	virtual Bool oldLineQuery( const Object *obj, const Coord3D &from, const Coord3D &to, UnsignedInt flags, Bool optimizer, Bool *passedFriends, Bool firstCellExempt, Bool lineMoving, PathfindLayerEnum layer, LocomotorSurfaceTypeMask surfaces ) { return FALSE; }
+	virtual Int oldCellsAlongLine( const Coord3D &from, const Coord3D &to, PathfindLayerEnum layer, Int (*proc)( Pathfinder *, PathfindCell *, PathfindCell *, Int, Int, void * ), void *userData ) { return 0; }
+	virtual Bool oldCellFits( const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool center ) { return FALSE; }
+	virtual Int oldSegmentIntersects( const Coord3D &fromPos, const Coord3D &toPos, RA3SegmentIntersectsStruct &info ) { return 0; }
+	virtual Bool oldViewBlocked( const Object *attacker, const Coord3D &attackerPos, const Object *victim, const Coord3D &victimPos ) { return FALSE; }
+	virtual Bool oldMoveAllies( Object *obj, Path *path ) { return FALSE; }
+	virtual Bool oldMoveAlliesRA3( Object *obj, Path *path ) { return FALSE; }
+	virtual Path *oldFindPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *rawTo, Bool ra3NoGZ ) { return nullptr; }
+	virtual Path *oldMoveAwayFromPath( Object *obj, Object *otherObj, Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2, Bool ra3Reject ) { return nullptr; }
+	virtual Path *oldFindAttackPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Object *victim, const Coord3D *victimPos, const Weapon *weapon ) { return nullptr; }
+	virtual Path *oldFindSafePath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *repulsorPos1, const Coord3D *repulsorPos2, Real repulsorRadius ) { return nullptr; }
+protected:
+	Bridge					*m_ra3LayerBridge[LAYER_LAST + 1];		///< (699C60) who has each bridge's layer
 };

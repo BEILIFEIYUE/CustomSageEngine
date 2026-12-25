@@ -319,7 +319,7 @@ public:
 };
 EMPTY_DTOR(RA3TurretAIBusyFireState)
 
-RA3TurretStateMachine::RA3TurretStateMachine( RA3TurretAI* tai, Object *obj, AsciiString name ) : m_turretAI(tai), StateMachine( obj, name )
+RA3TurretStateMachine::RA3TurretStateMachine( RA3TurretAI* tai, Object *obj, AsciiString name ) : m_turretAI(tai), SageStateMachine( obj, name )
 {
 	static const StateConditionInfo fireConditions[] =
 	{
@@ -378,7 +378,7 @@ RA3TurretStateMachine::~RA3TurretStateMachine()
 //----------------------------------------------------------------------------------------------------------
 void RA3TurretStateMachine::clear()
 {
-	StateMachine::clear();
+	SageStateMachine::clear();
 
 	RA3TurretAI* turret = getTurretAI();
 	if (turret)
@@ -388,7 +388,7 @@ void RA3TurretStateMachine::clear()
 //----------------------------------------------------------------------------------------------------------
 StateReturnType RA3TurretStateMachine::resetToDefaultState()
 {
-	StateReturnType tmp = StateMachine::resetToDefaultState();
+	StateReturnType tmp = SageStateMachine::resetToDefaultState();
 
 	RA3TurretAI* turret = getTurretAI();
 	if (turret)
@@ -401,7 +401,7 @@ StateReturnType RA3TurretStateMachine::resetToDefaultState()
 StateReturnType RA3TurretStateMachine::setState(StateID newStateID)
 {
 	StateID oldID = getCurrentStateID();
-	StateReturnType tmp = StateMachine::setState(newStateID);
+	StateReturnType tmp = SageStateMachine::setState(newStateID);
 
 	RA3TurretAI* turret = getTurretAI();
 	if (turret && oldID != newStateID)

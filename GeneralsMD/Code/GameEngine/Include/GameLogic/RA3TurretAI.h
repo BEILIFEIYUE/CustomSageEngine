@@ -31,6 +31,7 @@
 #include "Common/AudioEventRTS.h"
 #include "GameLogic/TurretAI.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/SageStateMachine.h"
 #include "GameLogic/WeaponEffect.h"
 #include <vector>
 
@@ -43,7 +44,7 @@ class RA3TurretAI;
  * The AI state machine.  This is used by AIUpdate to implement all of the
  * commands in the AICommandInterface.
  */
-class RA3TurretStateMachine : public StateMachine
+class RA3TurretStateMachine : public SageStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3TurretStateMachine, "RA3TurretStateMachine" );
 

@@ -70,7 +70,7 @@ public:
 
 //--------------------------------------------------------------------------------------
 /// the machine (815320) has two states: 5005 the attack, 5003 the way back, with the conditions C5A024
-class SageAIGuardRetaliateMachine : public StateMachine
+class SageAIGuardRetaliateMachine : public SageStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAIGuardRetaliateMachine, "SageAIGuardRetaliateMachinePool" );
 

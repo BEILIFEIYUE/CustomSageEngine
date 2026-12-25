@@ -25,11 +25,12 @@
 #pragma once
 
 #include "GameLogic/Module/RA3UpgradeModule.h"
+#include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
 
 //-------------------------------------------------------------------------------------------------
-class RA3WeaponSetUpdateModuleData : public BehaviorModuleData
+class RA3WeaponSetUpdateModuleData : public UpdateModuleData
 {
 public:
 	struct Entry
@@ -47,7 +48,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3WeaponSetUpdate : public BehaviorModule,
+class RA3WeaponSetUpdate : public UpdateModule,
                            public RA3UpgradeMuxInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3WeaponSetUpdate, "RA3WeaponSetUpdate" )
@@ -56,7 +57,11 @@ class RA3WeaponSetUpdate : public BehaviorModule,
 public:
 	RA3WeaponSetUpdate( Thing *thing, const ModuleData *moduleData );
 
-	static Int getInterfaceMask() { return 0; }
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask(); }
+
+	/// (6F7B30) every frame, unless it is disabled by anything but HELD
+	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 
 	// RA3UpgradeMuxInterface
 	virtual Bool isAlreadyUpgraded() const override { return m_activeIndex > 0; }
@@ -69,4 +74,5 @@ public:
 
 private:
 	Int m_activeIndex = 0; ///< 1-based active weapon upgrade index (0 = none)
+	Bool m_runsWeapons = FALSE;	///< the object's first one, and its game runs the weapons here
 };

@@ -43,6 +43,8 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3ObjectDefectionHelper.h"
+#include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3ObjectSMCHelper.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Object.h"
@@ -167,8 +169,23 @@ Bool RA3ObjectExtension::seesWhileBuilt(Real &range) const
 	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_WEAPON_HELPERS_OLD") ))
 		return;
 	for (Object *obj = first; obj; obj = obj->getNextObject())
-		if (!obj->isDestroyed() && !obj->isDisabled() && get(obj) && obj->getTemplate()->canPossiblyHaveAnyWeapon())
+		if (!obj->isDestroyed() && !obj->isDisabled() && get(obj) && !get(obj)->m_weaponsClaimed && obj->getTemplate()->canPossiblyHaveAnyWeapon())
 			obj->adjustModelConditionForWeaponStatus();
+}
+
+/*static*/ void RA3ObjectExtension::lookAtWeaponsOf(Object *obj)
+{
+	if (isNew( GGC_LOGIC_ENV("GGC_RA3_WEAPON_HELPERS_OLD") ) && !obj->isDisabled() && obj->getTemplate()->canPossiblyHaveAnyWeapon())
+		obj->adjustModelConditionForWeaponStatus();
+}
+
+/*static*/ Bool RA3ObjectExtension::claimWeapons(Object *obj)
+{
+	RA3ObjectExtension *of = get(obj);
+	if (of == nullptr || of->m_weaponsClaimed)
+		return FALSE;
+	of->m_weaponsClaimed = TRUE;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -378,6 +395,122 @@ Bool RA3ObjectExtension::changeStatus(const ObjectStatusMaskType &which, Bool on
 	}
 	statusChanged();
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (79E800, E1) its drawable; moved or turned by more than 0.01, its place is looked at again and its containers are told; moved, the areas
+	* it is in and whether it is on the map */
+Bool RA3ObjectExtension::moved(const Coord3D &from, Real fromAngle)
+{
+	if (!ownRules())
+		return FALSE;
+	Object *obj = m_object;
+	if (obj->m_drawable)
+		obj->m_drawable->setTransformMatrix( obj->getTransformMatrix() );
+
+	const Real least = 0.01f;
+	const Coord3D &at = *obj->getPosition();
+	const Bool went = fabs(from.x - at.x) > least || fabs(from.y - at.y) > least || fabs(from.z - at.z) > least;
+	if (went || fabs(fromAngle - obj->getOrientation()) > least)
+	{
+		if (obj->m_partitionData)
+			obj->m_partitionData->makeDirty( true );
+		for (ContainModuleInterface *contain : obj->m_contains)
+			if (contain)
+				contain->containReactToTransformChange();
+	}
+	if (went)
+	{
+		obj->setTriggerAreaFlagsForChangeInPosition();
+		obj->friend_noteMapArea();
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the statuses the container's data gives those in it (nullptr: it says nothing)
+static const std::vector<AsciiString> *statusesInside(const ContainModuleInterface *holder)
+{
+	const RA3OpenContain *own = dynamic_cast<const RA3OpenContain *>( holder );
+	return own ? own->getStatusOfContained() : nullptr;
+}
+
+static Bool ridersByData() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_RIDER_STATUS_OLD") ); }
+
+//-------------------------------------------------------------------------------------------------
+/** (745030, E1) the statuses of the container's ObjectStatusOfContained, as long as it is in there: UNSELECTABLE, ENCLOSED, CAN_ATTACK,
+	* NO_ATTACK, IMMOBILE; a MINE none of them, and never UNSELECTABLE. OpenCNC: MASKED, our ENCLOSED for what cannot be aimed at. A
+	* container without the data: as before */
+Bool RA3ObjectExtension::entered(Object *container)
+{
+	const std::vector<AsciiString> *statuses = ridersByData() && container ? statusesInside( container->findContainingModule( m_object ) ) : nullptr;
+	if (statuses == nullptr)
+		return FALSE;
+	Bool enclosed = FALSE, unselectable = FALSE;
+	for (const AsciiString &status : *statuses)
+	{
+		if (m_object->isKindOf( KINDOF_MINE ))
+			break;
+		RA3WeaponStatuses::set( m_object, status.str(), TRUE );
+		enclosed = enclosed || status.compare( "ENCLOSED" ) == 0;
+		unselectable = unselectable || status.compare( "UNSELECTABLE" ) == 0;
+	}
+	m_object->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ), unselectable );
+	m_object->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ), enclosed );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (745160, E1) all of them off again, whoever else set one. (It is out of the list already: which of the container's modules held it is
+	* not known any more, so each one's) */
+Bool RA3ObjectExtension::left(Object *container)
+{
+	if (container == nullptr || !ridersByData())
+		return FALSE;
+	for (const ContainModuleInterface *holder : container->getContains())
+		if (const std::vector<AsciiString> *statuses = statusesInside( holder ))
+			for (const AsciiString &status : *statuses)
+				RA3WeaponStatuses::set( m_object, status.str(), FALSE );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (75CD30, 75CE20, E1) an enemy, or a vehicle nobody drives, below its crusher level, not one inside something; one in a rush attack
+	* any that is frozen. Not here: that there is a quick way to it (6AF940; RA3Push::crushes asks): the pathfinder asks this for each cell.
+	* GGC_RA3_CAN_CRUSH_OLD=1: a neutral one too, and nothing while nobody drives it */
+Bool RA3ObjectExtension::canCrush(const Object *other, Bool &can) const
+{
+	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_CAN_CRUSH_OLD") ))
+		return FALSE;
+	can = FALSE;
+	if (!RA3WeaponStatuses::isOn( m_object, "UNDER_RUSH_ATTACK" ) || !RA3WeaponStatuses::isOn( other, "UNDER_FROZEN" ))
+	{
+		if (other->isContained() || RA3WeaponStatuses::isOn( other, "ENCLOSED" ) || RA3WeaponStatuses::isOn( other, "INSIDE_GARRISON" ))
+			return TRUE;
+		if (other->getCrushableLevel() >= m_object->getCrusherLevelAgainst( other ))
+			return TRUE;
+	}
+	can = (other->isDisabledByType( DISABLED_UNMANNED ) && other->isKindOf( KINDOF_VEHICLE )) || m_object->getRelationship( other ) == ENEMIES;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6FC4C0, E1) always with ALWAYS_SELECTABLE; else not while UNSELECTABLE or dead, and never a DRONE. (KeepSelectableWhenDead: no data
+	* has it) GGC_RA3_DRONE_SELECT_OLD=1: a drone as any other */
+Bool RA3ObjectExtension::canBeSelected(Bool &can) const
+{
+	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_DRONE_SELECT_OLD") ))
+		return FALSE;
+	const Object *obj = m_object;
+	can = obj->isKindOf( KINDOF_ALWAYS_SELECTABLE ) ||
+		(obj->m_isSelectable && !obj->testStatus( OBJECT_STATUS_UNSELECTABLE ) && !obj->isEffectivelyDead() && !obj->isKindOf( KINDOF_DRONE ));
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3ObjectExtension::getMostTriggerAreas() const
+{
+	return isNew( GGC_LOGIC_ENV("GGC_RA3_AREAS7_OLD") ) ? (Int)Object::MAX_TRIGGER_AREA_INFOS : (Int)Object::MOST_TRIGGER_AREAS;	// (78E670, E1)
 }
 
 //-------------------------------------------------------------------------------------------------

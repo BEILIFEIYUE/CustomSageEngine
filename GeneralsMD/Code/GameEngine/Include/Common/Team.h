@@ -179,10 +179,11 @@ class Team : public MemoryPoolObject,
 						 public Snapshot
 {
 
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(Team, "TeamPool" )
-	friend class RA3TeamState;		// OpenCNC: what a game does instead of updateState
+	// OpenCNC: what a team is, whatever the game; how it goes on is its game's: ZHTeam (ZHTeam.h), RA3Team (RA3Team.h), SageTeam
+	MEMORY_POOL_GLUE_ABC( Team )
+	friend class RA3Team;
 
-private:
+protected:
 
 	TeamPrototype	*m_proto;							///< the prototype used to create this Team
 	TeamID m_id;												///< unique team id
@@ -194,6 +195,8 @@ private:
 	// lists we are members of
 	/// @todo srj -- convert to non-DLINK list, after it is once again possible to test the change
 	MAKE_DLINK(Team, TeamInstanceList)				///< the instances of our prototype
+
+protected:
 
 	AsciiString		m_state;						///< Name of the current AI state.
 
@@ -304,7 +307,7 @@ public:
 	/**
 		Set the team's target object.
 	*/
-	Object *getTeamTargetObject();
+	virtual Object *getTeamTargetObject() = 0;
 
 	/**
 		Set the team as active.  A team is considered created when set active.
@@ -335,7 +338,10 @@ public:
 		Clear the flag that a team member entered or exited a trigger area.
 		Also checks and executes any onCreate scripts, and clears the created flag.
 	*/
-	void updateState();
+	virtual void updateState() = 0;
+
+	/// OpenCNC: one of its scripts, by the script engine it belongs to
+	virtual void runScript( const AsciiString &name ) = 0;
 
 	void notifyTeamOfObjectDeath();
 
@@ -501,7 +507,7 @@ public:
 		Update the generic scripts, allow them to see if they should run, etc.
 	*/
 
-	void updateGenericScripts();
+	virtual void updateGenericScripts() = 0;
 
 };
 
@@ -516,7 +522,7 @@ public:
 class TeamPrototype : public MemoryPoolObject,
 											public Snapshot
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TeamPrototype, "TeamPrototypePool" )
+	MEMORY_POOL_GLUE_ABC( TeamPrototype )
 
 public:
 
@@ -534,8 +540,8 @@ public:
 	const TeamTemplateInfo *getTemplateInfo() const {return &m_teamTemplate;}
 
 	/// OpenCNC: the actions of the production condition's script, by the script engine the map's scripts belong to
-	Bool hasProductionActions();
-	void runProductionActions(Team *team = nullptr);
+	virtual Bool hasProductionActions() = 0;
+	virtual void runProductionActions(Team *team = nullptr) = 0;
 	/**
 		return the team's owner (backtracking up if necessary)
 	*/
@@ -554,7 +560,7 @@ public:
 	/**
 		Evaluate team's production condition.
 	*/
-	Bool evaluateProductionCondition();
+	virtual Bool evaluateProductionCondition() = 0;
 
 	/**
 		count for all the team instances belonging to this prototype.
@@ -646,7 +652,7 @@ protected:
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 
-private:
+protected:
 
 	enum TeamPrototypeFlags
 	{
@@ -688,6 +694,9 @@ public:
 
 	TeamFactory();
 	virtual ~TeamFactory() override;
+
+	/// OpenCNC: the game's own, which makes its teams
+	static TeamFactory *create();
 
 	// subsystem methods
 	virtual void init() override;
@@ -738,7 +747,10 @@ protected:
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 
-private:
+	virtual Team *makeTeam( TeamPrototype *proto, TeamID id ) = 0;
+	virtual TeamPrototype *makePrototype( const AsciiString &name, Player *owner, Bool isSingleton, Dict *d, TeamPrototypeID id ) = 0;
+	/// a name that is none of them as it stands
+	virtual TeamPrototype *findByFullName( const AsciiString &name ) { return nullptr; }
 
 	typedef std::map< NameKeyType, TeamPrototype*, std::less<NameKeyType>/**/> TeamPrototypeMap;
 

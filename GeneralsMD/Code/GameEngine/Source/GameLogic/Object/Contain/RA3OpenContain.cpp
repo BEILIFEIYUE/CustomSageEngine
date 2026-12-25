@@ -120,6 +120,13 @@ void parseRA3PassengerUpgrade( INI *ini, void *, void *store, const void * )
 		{ "AllowOwnPlayerInsideOverride",   INI::parseBool,                nullptr, offsetof( RA3OpenContainModuleData, m_allowOwnPlayerInside ) },
 		{ "FirePointBone",                  INI::parseAsciiString,         nullptr, offsetof( RA3OpenContainModuleData, m_firePointBone ) },
 		{ "PassengerUpgrade",               parseRA3PassengerUpgrade,      nullptr, offsetof( RA3OpenContainModuleData, m_passengerUpgrades ) },
+		{ "RA3StatusOfContained",           [](INI *ini, void *instance, void *, const void *)
+			{
+				RA3OpenContainModuleData *d = static_cast<RA3OpenContainModuleData *>( instance );
+				d->setStatusOfContained();
+				for (const char *t = ini->getNextTokenOrNull(); t; t = ini->getNextTokenOrNull())
+					d->addStatusOfContained( t );
+			}, nullptr, 0 },
 		{ "StatusWhileContaining",          INI::parseAsciiStringVector,   nullptr, offsetof( RA3OpenContainModuleData, m_statusWhileContaining ) },
 		{ "RA3StatusWhileContaining",       INI::parseAsciiStringVector,   nullptr, offsetof( RA3OpenContainModuleData, m_statusWhileContaining ) },
 		{ "PassDisabilityToRiders",         INI::parseBool,                nullptr, offsetof( RA3OpenContainModuleData, m_passDisabilityToRiders ) },

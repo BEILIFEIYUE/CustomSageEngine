@@ -109,7 +109,6 @@ public:
 	virtual Bool runFrame( GameLogic &logic ) { return FALSE; }
 
 	// ---- the players' commands (GameLogic::logicMessageDispatcher), in this order
-	virtual Bool updateTeam( Team *team ) { return FALSE; }		///< Team::updateState; TRUE: done
 	enum SelectionChange { SELECT_ONLY, SELECT_TOO, DESELECT };
 	virtual Bool changeSelection( Player *player, const Object *obj, SelectionChange change ) { return FALSE; }	///< TRUE: done, no AIGroup is made
 	virtual Bool ownsSelection( GameMessage::Type type ) const { return FALSE; }	///< TRUE: it takes the selection itself, no AIGroup is made
@@ -177,6 +176,7 @@ public:
 
 	virtual Bool keepsTreeDrawables() const { return FALSE; }		///< an optimized tree is drawn by its own drawable, not the tree buffer
 	virtual Bool hasOneWaterLevel() const { return FALSE; }			///< the map's one level counts everywhere, not only inside its water areas
+	virtual Bool capsRoundGround() const { return FALSE; }			///< under a round building too the ground only goes down, never up
 	virtual Bool buildsOnWater() const { return FALSE; }			///< a building over water floats: the ground under it is not flattened
 	virtual void revealWithoutGameInfo( const Player *observer ) { }	///< a map without start slots begins: what its players know of it
 

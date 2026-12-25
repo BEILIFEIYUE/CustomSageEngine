@@ -496,6 +496,60 @@ Bool RA3ParkingPlaceBehavior::aircraftSpotsFull( const Player *player, const Thi
 }
 
 //-------------------------------------------------------------------------------------------------
+static void ra3CollectLimitedAircraft( Object *obj, void *userData )
+{
+	if ( obj != nullptr && !obj->isEffectivelyDead() &&
+		RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
+		static_cast<std::vector<Object *> *>( userData )->push_back( obj );
+}
+
+/** 845ED0 (each frame of the player, after his red alert), 7A8D20, 7A8DD0, E1: as long as he has more planes (KindOf 266, the ones he makes
+	too) than places for them, as many as are too many wear out, the oldest first: one with a JetAIUpdate, not parked (status 173), whose
+	weapons that load at the base are all empty (7A8B90). A frame's OutOfAmmoDamagePerSecond of its greatest health, unresistable. The
+	first frame of it none (7A8D20: more than OutOfAmmoDamageDelay past; no unit of the data sets that or OutOfAmmoEvaEvent, not read).
+	GGC_RA3_AIRCRAFT_WEAR_OLD=1: one waiting in 8 wears out, whatever places there are, as before */
+void RA3ParkingPlaceBehavior::wearAircraftWithoutSpots( const Player *player, UnsignedInt &since )
+{
+	if ( player == nullptr || !RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_WEAR_OLD") ) )
+		return;
+	std::vector<Object *> planes;
+	player->iterateObjects( ra3CollectLimitedAircraft, &planes );
+	RA3AircraftSpotsCount n = { 0, 0 };
+	if ( !planes.empty() )
+		player->iterateObjects( ra3CountAircraftSpots, &n );
+	if ( n.spots >= n.count )
+	{
+		since = 0;
+		return;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ( since == 0 )
+		since = now;
+	if ( now <= since )
+		return;
+	std::sort( planes.begin(), planes.end(), []( const Object *a, const Object *b ) { return a->getID() < b->getID(); } );
+	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
+	Int left = n.count - n.spots;
+	for ( size_t i = 0; i < planes.size() && left > 0; ++i )
+	{
+		Object *plane = planes[i];
+		const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( plane );
+		if ( jet == nullptr || ( parked >= 0 && RA3WeaponStatuses::isOn( plane, parked ) ) || !jet->isOutOfSpecialReloadAmmo() )
+			continue;
+		--left;
+		const Real share = jet->friend_getOutOfAmmoDamagePerSecond();
+		if ( share <= 0.0f || plane->getBodyModule() == nullptr )
+			continue;
+		DamageInfo damageInfo;
+		damageInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
+		damageInfo.in.m_deathType = DEATH_NORMAL;
+		damageInfo.in.m_sourceID = INVALID_ID;
+		damageInfo.in.m_amount = share * SECONDS_PER_LOGICFRAME_REAL * plane->getBodyModule()->getMaxHealth();
+		plane->attemptDamage( &damageInfo );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3ParkingPlaceBehavior::padNow( ObjectID id, Coord3D *pos, Real *orient ) const
 {
 	const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
@@ -1274,7 +1328,14 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 		}
 		if ( !movedToRallyPoint && !enteredAirfield )
 		{
-			if ( !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+			if ( !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) && ju != nullptr && SageFsm::nativeRow( newObj, 54 ) &&
+				RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_EXIT_TAXI_OLD") ) )
+			{
+				// (796E70, E1: command 61 at a field that does not take it is command 0 to where the field is; nothing of 1.12's
+				// enters 1001 UnitAITaxiFromHangerState). GGC_RA3_EXIT_TAXI_OLD=1: Zero Hour's way out of the hangar, as before
+				ai->aiMoveToPosition( getObject()->getPosition(), CMD_FROM_AI );
+			}
+			else if ( !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
 			{
 				std::vector<Coord3D> exitPath;
 				exitPath.push_back( ppinfo.parkingSpace );

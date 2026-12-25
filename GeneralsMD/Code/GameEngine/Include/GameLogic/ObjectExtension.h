@@ -80,6 +80,12 @@ public:
 	virtual Bool disable(DisabledType type, UnsignedInt frame) = 0;
 	virtual Bool enable(DisabledType type) = 0;		///< (one it has)
 	virtual Bool lookAround() = 0;
+	virtual Bool entered(Object *container) = 0;
+	virtual Bool left(Object *container) = 0;
+	virtual Bool canCrush(const Object *other, Bool &can) const = 0;
+	virtual Bool canBeSelected(Bool &can) const = 0;
+	virtual Int getMostTriggerAreas() const = 0;		///< it can be in at once
+	virtual Bool moved(const Coord3D &from, Real fromAngle) = 0;
 	virtual Bool changeStatus(const ObjectStatusMaskType &which, Bool on) = 0;
 	virtual Bool levelChanged(VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback) = 0;
 	virtual Bool constructionChanged() = 0;			///< its UNDER_CONSTRUCTION went on or off

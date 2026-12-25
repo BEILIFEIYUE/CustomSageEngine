@@ -23,7 +23,13 @@
 #include "GameLogic/RA3StateMachine.h"
 
 #include "Common/OpenCNCRules.h"
+#include "Common/LogicSwitch.h"
 #include "Common/RA3Game.h"
+#include "Common/SageGame.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/SageFsm.h"
+#include "GameLogic/SageStateMachine.h"
 
 namespace
 {
@@ -150,6 +156,232 @@ const char *RA3States::name( StateID ra3State )
 		if ( n.id == ra3State )
 			return n.name;
 	return "";
+}
+
+//-------------------------------------------------------------------------------------------------
+// SageStateKernel
+//-------------------------------------------------------------------------------------------------
+void SageStateKernel::define( StateMachine &machine, StateID id, State *state, StateID successID, StateID failureID, const StateConditionInfo *conditions )
+{
+	machine.m_stateMap.insert( std::make_pair( id, state ) );
+	state->m_ID = id;
+	state->m_successStateID = successID;
+	state->m_failureStateID = failureID;
+	for ( ; conditions != nullptr && conditions->test != nullptr; ++conditions )
+		state->m_transitions.push_back( State::TransitionInfo( conditions->test, conditions->toStateID, conditions->userData, nullptr ) );
+	if ( machine.m_defaultStateID == INVALID_STATE_ID )
+		machine.m_defaultStateID = id;
+}
+
+State *SageStateKernel::find( StateMachine &machine, StateID id )
+{
+	std::map<StateID, State *>::const_iterator it = machine.m_stateMap.find( id );
+	if ( it == machine.m_stateMap.end() )
+	{
+		DEBUG_CRASH( ("SageStateKernel: no state %u, the default one instead", (unsigned)id) );
+		it = machine.m_stateMap.find( machine.m_defaultStateID );
+		if ( it == machine.m_stateMap.end() )
+			throw ERROR_BAD_ARG;
+	}
+	return it->second;
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageStateKernel::start( StateMachine &machine )
+{
+	if ( machine.m_defaultStateInited )
+	{
+		DEBUG_CRASH( ("SageStateKernel: started twice") );
+		return STATE_FAILURE;
+	}
+	machine.m_defaultStateInited = true;
+	return enter( machine, machine.m_defaultStateID );
+}
+
+/// (6039A0) asleep: only the conditions are asked
+StateReturnType SageStateKernel::update( StateMachine &machine )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	State *state = machine.m_currentState;
+	if ( machine.m_sleepTill > now )
+		return state != nullptr ? askConditions( *state, STATE_SLEEP( machine.m_sleepTill - now ) ) : STATE_FAILURE;
+	machine.m_sleepTill = 0;
+	if ( state == nullptr )
+	{
+		DEBUG_CRASH( ("SageStateKernel: updated without a state") );
+		return STATE_FAILURE;
+	}
+	RefCountPtr<StateMachine> hold( &machine );		// (the update may kill the owner, and the machine with it)
+	return settle( machine, state, state->update() );
+}
+
+/// (609B20) the old state is left, then the new one entered
+StateReturnType SageStateKernel::enter( StateMachine &machine, StateID id )
+{
+	State *next = nullptr;
+	machine.m_sleepTill = 0;
+	if ( id != MACHINE_DONE_STATE_ID )
+	{
+		if ( id == INVALID_STATE_ID )
+			id = machine.m_defaultStateID;
+		if ( id == INVALID_STATE_ID )
+		{
+			DEBUG_CRASH( ("SageStateKernel: a machine without states") );
+			return STATE_FAILURE;
+		}
+		next = find( machine, id );
+	}
+	if ( machine.m_currentState != nullptr )
+		machine.m_currentState->onExit( EXIT_NORMAL );
+	machine.m_currentState = next;
+	return next != nullptr ? settle( machine, next, next->onEnter() ) : STATE_CONTINUE;
+}
+
+/// what before's enter or update gave. If it changed the state, that counts for nothing: the new one goes on
+StateReturnType SageStateKernel::settle( StateMachine &machine, State *before, StateReturnType status )
+{
+	State *state = machine.m_currentState;
+	if ( state == nullptr )
+		return STATE_FAILURE;
+	if ( state != before )
+		status = STATE_CONTINUE;
+	if ( !IS_STATE_SLEEP( status ) )
+		return finish( *state, status );
+	machine.m_sleepTill = TheGameLogic->getFrame() + GET_STATE_SLEEP_FRAMES( status );
+	return askConditions( *state, status );
+}
+
+/// (6016A0) done, one way or the other: on to where its row says; else its conditions
+StateReturnType SageStateKernel::finish( State &state, StateReturnType status )
+{
+	static Int s_nested = 0;
+	StateReturnType result = STATE_FAILURE;
+	if ( ++s_nested < MOST_NESTED )
+	{
+		if ( status == STATE_SUCCESS )
+			result = leave( state, state.m_successStateID );
+		else if ( status == STATE_FAILURE )
+			result = leave( state, state.m_failureStateID );
+		else
+		{
+			result = STATE_CONTINUE;
+			for ( const State::TransitionInfo &row : state.m_transitions )
+			{
+				if ( !row.test( &state, row.userData ) )
+					continue;
+				result = row.toStateID == EXIT_MACHINE_WITH_SUCCESS ? STATE_SUCCESS : row.toStateID == EXIT_MACHINE_WITH_FAILURE ? STATE_FAILURE :
+					enter( *state.getMachine(), row.toStateID );
+				break;
+			}
+		}
+	}
+	--s_nested;
+	return result;
+}
+
+/// (6015C0) the numbers that end the machine leave it without a state
+StateReturnType SageStateKernel::leave( State &state, StateID to )
+{
+	StateMachine &machine = *state.getMachine();
+	if ( to == SageFsm::RESET_MACHINE && Sage::isRedAlert3Family() && !machine.isLocked() )
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_FSM_RESET_OLD");
+		if ( !(old != nullptr && old[0] == '1') )
+			return machine.resetToDefaultState();
+	}
+	if ( to != EXIT_MACHINE_WITH_SUCCESS && to != EXIT_MACHINE_WITH_FAILURE )
+		return enter( machine, to );
+	enter( machine, MACHINE_DONE_STATE_ID );
+	return to == EXIT_MACHINE_WITH_SUCCESS ? STATE_SUCCESS : STATE_FAILURE;
+}
+
+/// (601720) of a state asleep. The first condition that holds decides; none: otherwise
+StateReturnType SageStateKernel::askConditions( State &state, StateReturnType otherwise )
+{
+	static Int s_nested = 0;
+	StateReturnType result = STATE_FAILURE;
+	if ( ++s_nested < MOST_NESTED )
+	{
+		result = otherwise;
+		for ( const State::TransitionInfo &row : state.m_transitions )
+		{
+			if ( !row.test( &state, row.userData ) )
+				continue;
+			result = row.toStateID == EXIT_MACHINE_WITH_SUCCESS ? STATE_SUCCESS : row.toStateID == EXIT_MACHINE_WITH_FAILURE ? STATE_FAILURE :
+				enter( *state.getMachine(), row.toStateID );
+			break;
+		}
+	}
+	--s_nested;
+	return result;
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageStateKernel::setState( StateMachine &machine, StateID id )
+{
+	return machine.m_locked ? STATE_CONTINUE : enter( machine, id );
+}
+
+/// (6149D0) the state is left by a reset, the goal forgotten, then the default state entered
+StateReturnType SageStateKernel::reset( StateMachine &machine )
+{
+	if ( machine.m_locked || !machine.m_defaultStateInited )
+		return STATE_FAILURE;
+	if ( machine.m_currentState != nullptr )
+		machine.m_currentState->onExit( EXIT_RESET );
+	machine.m_currentState = nullptr;
+	forgetGoal( machine );
+	return enter( machine, machine.m_defaultStateID );
+}
+
+void SageStateKernel::clear( StateMachine &machine )
+{
+	if ( machine.m_locked )
+		return;
+	if ( machine.m_currentState != nullptr )
+		machine.m_currentState->onExit( EXIT_RESET );
+	machine.m_currentState = nullptr;
+	forgetGoal( machine );
+}
+
+/// before the machine goes: its state is not left
+void SageStateKernel::halt( StateMachine &machine )
+{
+	machine.m_locked = true;
+	machine.m_currentState = nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageStateKernel::forgetGoal( StateMachine &machine )
+{
+	machine.m_goalObjectID = INVALID_ID;
+	machine.m_goalPosition.zero();
+}
+
+void SageStateKernel::setGoalObject( StateMachine &machine, const Object *object )
+{
+	if ( machine.m_locked )
+		return;
+	machine.m_goalObjectID = object != nullptr ? object->getID() : INVALID_ID;
+	if ( object != nullptr )
+		machine.m_goalPosition = *object->getPosition();
+}
+
+/// a goal object stays (a building being built has both)
+void SageStateKernel::setGoalPosition( StateMachine &machine, const Coord3D *at )
+{
+	if ( !machine.m_locked && at != nullptr )
+		machine.m_goalPosition = *at;
+}
+
+Object *SageStateKernel::goalObject( const StateMachine &machine )
+{
+	return TheGameLogic->findObjectByID( machine.m_goalObjectID );
+}
+
+Bool SageStateKernel::isGoalObjectGone( const StateMachine &machine )
+{
+	return machine.m_goalObjectID != INVALID_ID && goalObject( machine ) == nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------

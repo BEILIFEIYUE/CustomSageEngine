@@ -351,7 +351,7 @@ private:
 
 //-----------------------------------------------------------------------------------------------------------
 /// a machine owned by a SageState
-class SageChildMachine : public StateMachine
+class SageChildMachine : public SageStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageChildMachine, "SageChildMachine" );
 

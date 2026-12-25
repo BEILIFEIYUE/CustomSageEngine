@@ -70,7 +70,7 @@ public:
 
 //--------------------------------------------------------------------------------------
 /// AIGuardMachine (827A90, vtable C52108) is built otherwise: 4 AIGuardReturnState, 6 AIGuardGoingIdleState, 1 AIGuardIdleState, 2 AIGuardMoveToAttack, 3 AIAimFireState, 5 AIMoveToCoverState
-class SageAIGuardMachine : public StateMachine
+class SageAIGuardMachine : public SageStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAIGuardMachine, "SageAIGuardMachinePool" );
 

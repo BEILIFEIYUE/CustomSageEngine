@@ -2295,9 +2295,27 @@ Bool RA3JetAIUpdate::ra3Landing112( const char *old )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7F3980 -> the AI's vt+608, 6D93F0: goal kind 2, the point. 7DCFD0's case 2 (E1): 7D7BA0 straight at it, the way left in space, at the
+	locomotor's speed, and its height by 744BA0, the point's own (the locomotor's +64 bit 3), a step of 6FAF10. So the speed it comes up
+	with is there for the way on, and one that lands away from where it is flies there. GGC_RA3_VERTICAL_MOVER_OLD=1: put in its place each
+	frame, across at its greatest speed at once, as before */
+Bool RA3JetAIUpdate::ra3VerticalByMover()
+{
+	return RA3PhysicsBehavior::ra3NewUpdate() && ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_VERTICAL_MOVER_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3JetAIUpdate::ra3StepTo( Coord3D &at, const Coord3D &aim )
 {
 	RA3Locomotor *loco = getRA3CurLocomotor();
+	if ( ra3VerticalByMover() )
+	{
+		if ( loco != nullptr )
+			loco->setUsePreciseZPos( TRUE );
+		setLocomotorGoalPositionExplicit( aim );
+		at = *getObject()->getPosition();
+		return;
+	}
 	if ( loco != nullptr )
 	{
 		ra3SlideToward( at, aim, loco );
@@ -2662,9 +2680,22 @@ public:
 		return hereStep(jetAI);
 	}
 
+	/// 7F3980: the point it goes to, then its place (Object+56) within tolerance (vt+80) of it: the next one; both: done
+	StateReturnType flyTo(RA3JetAIUpdate *jetAI, const Coord3D &first, const Coord3D &second, Real tolerance)
+	{
+		const Coord3D aim = m_point == 0 ? first : second;
+		jetAI->ra3StepTo(m_at, aim);
+		const Real dx = m_at.x - aim.x, dy = m_at.y - aim.y, dz = m_at.z - aim.z;
+		if (tolerance * tolerance >= dx * dx + dy * dy + dz * dz)
+			++m_point;
+		return m_point >= 2 ? STATE_SUCCESS : STATE_CONTINUE;
+	}
+
 	/// 7F3980 on those two points: the point it goes to set, then its place within 1.0 of it: the next one; both: done
 	StateReturnType hereStep(RA3JetAIUpdate *jetAI)
 	{
+		if (RA3JetAIUpdate::ra3VerticalByMover())
+			return flyTo(jetAI, m_over, m_pad, 1.0f);
 		const Coord3D aim = m_point == 0 ? m_over : m_pad;
 		const Real dx = m_at.x - aim.x, dy = m_at.y - aim.y, dz = m_at.z - aim.z;
 		if (1.0f >= dx * dx + dy * dy + dz * dz)
@@ -2754,9 +2785,11 @@ public:
 			m_facing = facing;
 			m_endZ = pad.z;
 		}
+		const Real tolerance = ra3LandTolerance(jet);
+		if (RA3JetAIUpdate::ra3VerticalByMover())
+			return flyTo(jetAI, m_over, m_pad, tolerance);
 		const Coord3D aim = m_point == 0 ? m_over : m_pad;
 		const Real dx = m_at.x - aim.x, dy = m_at.y - aim.y, dz = m_at.z - aim.z;
-		const Real tolerance = ra3LandTolerance(jet);
 		if (tolerance * tolerance >= dx * dx + dy * dy + dz * dz)
 			++m_point;
 		// (rules 4, AIR3-4 / AIR3-14) done: held where it was put (its velocity scrubbed), as the original's mover leaves it
@@ -2799,6 +2832,8 @@ public:
 	{
 		Coord3D up = m_pad;
 		up.z = m_endZ;
+		if (RA3JetAIUpdate::ra3VerticalByMover())
+			return flyTo(jetAI, m_pad, up, 1.0f);
 		const Coord3D point = m_point == 0 ? m_pad : up;
 		const Real dx = m_at.x - point.x, dy = m_at.y - point.y, dz = m_at.z - point.z;
 		if (1.0f >= dx * dx + dy * dy + dz * dz)
@@ -2866,7 +2901,9 @@ public:
 		{
 			jetAI->friend_setAllowAirLoco(false);
 			jetAI->chooseLocomotorSet(LOCOMOTORSET_TAXIING);
-			if (status == EXIT_NORMAL && !jet->isEffectivelyDead() && !jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
+			// (1010 turns nothing, its goal stays the pad: 81EB30 / 800410 / 812800; 1013 has turned it)
+			if (status == EXIT_NORMAL && !jet->isEffectivelyDead() && !jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD) &&
+				!RA3JetAIUpdate::ra3VerticalByMover())
 			{
 				jet->setOrientation(m_facing);
 				jetAI->setLocomotorGoalOrientation(m_facing);
@@ -3138,7 +3175,10 @@ void RA3JetAIUpdate::ra3TakingOver()
 		curLoco->startMove();
 	if (RA3Mover *mover = getRA3Mover())
 		mover->ra3HoverStop();
-	ra3SetFlying(!obj->isKindOf(KINDOF_AIRCRAFT) || obj->isSignificantlyAboveTerrain());
+	// (7CB660, 7AF220, E1: the change of shape leaves FLYING as it is, it is the object's; t33c, E3: the Sea-Wing's first time up is 1002, 52
+	// frames from under the water, and none when it had been up before). GGC_RA3_FLYING_1002_OLD=1: on at once, no 1002, as before
+	if (!ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_FLYING_1002_OLD")))
+		ra3SetFlying(!obj->isKindOf(KINDOF_AIRCRAFT) || obj->isSignificantlyAboveTerrain());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3398,7 +3438,9 @@ UpdateSleepTime RA3JetAIUpdate::update()
 	// (rules 4, F10; round 24 B, airfield 71 / 72) Red Alert 3's machine: empty with nowhere to land it waits in 8 (54
 	// fails without an airfield, 81EE40: 8 -> 54 -> 8 ...); its OutOfAmmoDamagePerSecond hurts it there, as Generals'
 	// RA3JetCirclingDeadAirfieldState does (where the original does it is not in the exports: a stand-in)
-	if (ra3Machine && SageFsm::nativeRow(getObject(), 54) && getStateMachine()->getCurrentStateID() == 8 &&
+	// (that is 845ED0, the player's: RA3ParkingPlaceBehavior::wearAircraftWithoutSpots)
+	if (ra3Machine && !ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_WEAR_OLD")) &&
+		SageFsm::nativeRow(getObject(), 54) && getStateMachine()->getCurrentStateID() == 8 &&
 	    isOutOfSpecialReloadAmmo() && d->m_outOfAmmoDamagePerSecond > 0)
 	{
 		Object* jet = getObject();
@@ -3420,7 +3462,9 @@ UpdateSleepTime RA3JetAIUpdate::update()
 		const RA3OpenContain *open = dynamic_cast<const RA3OpenContain *>(contain);
 		const Bool fetched = open != nullptr && open->hasObjectsWantingToEnter() && ra3Machine != nullptr &&
 			ra3Machine->isNative(RA3States::PREPARE_FOR_BOARDING) && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_HELI_BOARD68_OLD"));
-		const Bool waiting = contain && !fetched && contain->hasObjectsWantingToEnterOrExit();
+		// (802450, E1) nobody waits for the ground to get out: he is put on it. GGC_RA3_EXIT_BELOW_OLD=1: it lands for him
+		const Bool outBelow = ra3Machine != nullptr && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_EXIT_BELOW_OLD"));
+		const Bool waiting = contain && !fetched && (outBelow ? open != nullptr && open->hasObjectsWantingToEnter() : contain->hasObjectsWantingToEnterOrExit());
 		if (waiting && getFlag(ALLOW_AIR_LOCO))
 		{
 			setLastCommandSource( CMD_FROM_AI );
@@ -3436,7 +3480,9 @@ UpdateSleepTime RA3JetAIUpdate::update()
 	const StateID ra3Root = ra3Machine != nullptr ? ra3Machine->getCurrentStateID() : (StateID)INVALID_STATE_ID;
 	const Bool ra3HeldLow = ra3Machine != nullptr && (ra3Root == RA3States::PREPARE_FOR_BOARDING || ra3Root == RA3States::MOVE_AND_EVACUATE) &&
 		ra3Machine->isNative(ra3Root);
+	// (8006A0 and 8007F0 put FLYING on, 800350 takes it off, nothing else, E1): not by its height. GGC_RA3_FLYING_1002_OLD=1: as before
 	if (RA3Pathfinder::ra3Rules4Game() && !m_ra3Flying && !m_ra3LandedHere && !ra3HeldLow &&
+	    !(ra3Machine != nullptr && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_FLYING_1002_OLD"))) &&
 	    !getFlag(TAKEOFF_IN_PROGRESS) && !getFlag(LANDING_IN_PROGRESS) &&
 	    getFlag(ALLOW_AIR_LOCO) && jet->isSignificantlyAboveTerrain() &&
 	    !(GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD")[0] == '1') &&
@@ -3826,6 +3872,10 @@ void RA3JetAIUpdate::doLandingCommand(Object *airfield, CommandSourceType cmdSou
 //----------------------------------------------------------------------------------------
 void RA3JetAIUpdate::notifyVictimIsDead()
 {
+	// (ReturnToBaseWhenVictimDead, the module data's +97: 1.12 fills it and never reads it, all its code searched, E2) after its victim it
+	// does what its stance says. GGC_RA3_VICTIM_DEAD_RETURN_OLD=1: home, as before
+	if (SageFsm::nativeRow(getObject(), 54) && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_VICTIM_DEAD_RETURN_OLD")))
+		return;
 	// OpenCNC (Red Alert 3, R6.6): an aircraft without a runway goes back too when its data says so
 	if (getRA3JetAIUpdateModuleData()->m_needsRunway || getRA3JetAIUpdateModuleData()->m_ra3ReturnToBaseWhenVictimDead)
 		m_returnToBaseFrame = TheGameLogic->getFrame();
@@ -4182,7 +4232,8 @@ void RA3JetAIUpdate::friend_ra3SetLandedHere()
 /** OpenCNC (Red Alert 3, R6.6): a transport helicopter's passengers get out only once it is down */
 AIFreeToExitType RA3JetAIUpdate::getAiFreeToExit(const Object* exiter) const
 {
-	if (getRA3JetAIUpdateModuleData()->m_ra3TransportHelicopter && getFlag(ALLOW_AIR_LOCO))
+	if (getRA3JetAIUpdateModuleData()->m_ra3TransportHelicopter && getFlag(ALLOW_AIR_LOCO) &&
+	    !(SageFsm::nativeRow(getObject(), 54) && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_EXIT_BELOW_OLD"))))
 		return WAIT_TO_EXIT;
 	return RA3AIUpdateInterface::getAiFreeToExit(exiter);
 }

@@ -400,7 +400,7 @@ AIPlayer *ZHPlayer::createAI(Bool skirmish)
 {
 	if (skirmish)
 		return newInstance(AISkirmishPlayer)( this );
-	return newInstance(AIPlayer)( this );
+	return newInstance(ZHAIPlayer)( this );
 }
 
 //=============================================================================

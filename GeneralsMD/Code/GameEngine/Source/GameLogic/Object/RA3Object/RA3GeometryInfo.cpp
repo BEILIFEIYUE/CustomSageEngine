@@ -37,6 +37,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 /*static*/ const RA3GeometryInfo &RA3GeometryInfo::of(const ThingTemplate *tt)
@@ -68,6 +69,7 @@ public:
 		RA3GeometryInfo::placeShape(g, (size_t)i, pos, angle, geom, at);
 	}
 	virtual Bool usesShapeBounds() const override;
+	virtual Bool getTop(const GeometryInfo &g, Real &top) const override;
 	virtual void calcBounds(const GeometryInfo &g, Real &circleRadius, Real &sphereRadius, Real &centerZ) const override;
 	virtual const GeometryShapes *xferShapes(Xfer *xfer, const GeometryShapes *shapes) const override;
 
@@ -157,6 +159,20 @@ void RA3GeometryInfo::Extension::calcBounds(const GeometryInfo &g, Real &circleR
 	}
 	sphereRadius = sphere;
 	centerZ = (lo + hi) * 0.5f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (985C70, E1) the highest of its shapes: a sphere's radius, else its height, above its offset; at least 0.
+	* GGC_RA3_SHAPES_TOP_OLD=1: the first shape's height, whatever its offset */
+Bool RA3GeometryInfo::Extension::getTop(const GeometryInfo &g, Real &top) const
+{
+	const std::vector<RA3GeometryShape> *shapes = shapesOf( g );
+	if (shapes == nullptr || shapes->empty() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SHAPES_TOP_OLD") ))
+		return FALSE;
+	top = 0.0f;
+	for (const RA3GeometryShape &s : *shapes)
+		top = std::max( top, s.z + (s.type == GEOMETRY_SPHERE ? s.majorRadius : s.height) );
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -618,6 +618,11 @@ std::vector<ObjectID> RA3OrderChain::keptUnits()
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3OrderChain::drop(ObjectID id)
+{
+	clearChain(id);
+}
+
 void RA3OrderChain::fillGroup(AIGroup *group)
 {
 	if (!s_carrying || !group)

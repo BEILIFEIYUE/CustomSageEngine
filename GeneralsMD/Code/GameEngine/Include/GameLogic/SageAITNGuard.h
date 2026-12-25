@@ -59,7 +59,7 @@ public:
 
 //--------------------------------------------------------------------------------------
 /// the machine (825410): the same six states as here, but 5000 has the conditions C5ACA0 and 5003 is the first
-class SageAITNGuardMachine : public StateMachine
+class SageAITNGuardMachine : public SageStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAITNGuardMachine, "SageAITNGuardMachinePool" );
 

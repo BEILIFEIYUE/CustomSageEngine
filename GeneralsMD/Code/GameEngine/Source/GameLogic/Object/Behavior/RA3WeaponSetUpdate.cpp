@@ -30,6 +30,8 @@
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameNetwork/NetworkDefs.h"
+#include "GameLogic/RA3GameLogic.h"
 
 namespace
 {
@@ -91,9 +93,11 @@ void RA3WeaponSetUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3WeaponSetUpdate::RA3WeaponSetUpdate( Thing *thing, const ModuleData *moduleData )
-	: BehaviorModule( thing, moduleData )
+RA3WeaponSetUpdate::RA3WeaponSetUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
+	const RA3GameLogic *game = RA3GameLogic::get();
+	m_runsWeapons = game != nullptr && game->weaponSetsRun() && RA3ObjectExtension::claimWeapons( getObject() );
+	setWakeFrame( getObject(), m_runsWeapons ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -203,21 +207,37 @@ void RA3WeaponSetUpdate::forceRefreshUpgrade()
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponSetUpdate::crc( Xfer *xfer )
 {
-	BehaviorModule::crc( xfer );
+	UpdateModule::crc( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponSetUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	// version 2: it is an update
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	BehaviorModule::xfer( xfer );
+	if (version >= 2)
+		UpdateModule::xfer( xfer );
+	else
+		BehaviorModule::xfer( xfer );
 	xfer->xferInt( &m_activeIndex );
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponSetUpdate::loadPostProcess()
 {
-	BehaviorModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3WeaponSetUpdate::update()
+{
+	if (!m_runsWeapons)
+		return UPDATE_SLEEP_FOREVER;
+	Object *obj = getObject();
+	RA3GameLogic::get()->runFireRoundOf( obj );
+	if (!obj->isDestroyed())
+		RA3ObjectExtension::lookAtWeaponsOf( obj );
+	return UPDATE_SLEEP_NONE;
 }

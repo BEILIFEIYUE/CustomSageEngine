@@ -206,6 +206,7 @@ void RA3GameLogic::resetObjects()
 // rule set and the full rules 4 (the new physics and the state machines: physics alone made t12_head worse); fixed now, before any object is registered. GGC_RA3_UPDATE_ORDER_OLD=1: the heap
 void RA3GameLogic::onGameRules( Bool nothingRegistered )
 {
+	RA3Pathfinder::chooseForGame();
 	const Bool orderOld = GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD")[0] == '1';
 	clearUpdates();
 	m_updateOrder = !orderOld && OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS)
@@ -745,6 +746,13 @@ void RA3GameLogic::revealWithoutGameInfo( const Player *observer )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3GameLogic::capsRoundGround() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FLATTEN_ROUND_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3GameLogic::hasOneWaterLevel() const
 {
 	return RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_WATERLEVEL_ONE_OLD") );
@@ -956,6 +964,35 @@ void RA3GameLogic::fireRound()
 		RA3AIUpdateInterface *ai = obj != nullptr && !obj->isDestroyed() ? RA3AIUpdateInterface::of(obj) : nullptr;
 		if (ai != nullptr)
 			ai->ra3RunFireRound();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3GameLogic::weaponSetsRun() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPONSET_UPDATE_OLD");
+	return m_updateOrder && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/// in phase 2, where its weapon set is. A projectile it makes is put at the phase's end and would still run this frame: it begins with the
+/// next one (7BB870)
+void RA3GameLogic::runFireRoundOf( Object *obj )
+{
+	const std::vector<ObjectID>::iterator noted = std::find( m_fireQueue.begin(), m_fireQueue.end(), obj->getID() );
+	if (noted == m_fireQueue.end())
+		return;
+	m_fireQueue.erase( std::remove( noted, m_fireQueue.end(), obj->getID() ), m_fireQueue.end() );
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	if (ai == nullptr)
+		return;
+	const size_t before = m_phase[PHASE_NORMAL].size();
+	ai->ra3RunFireRound();
+	const UnsignedInt next = TheGameLogic->getFrame() + 1;
+	for (size_t i = before; i < m_phase[PHASE_NORMAL].size(); ++i)
+	{
+		UpdateModulePtr made = m_phase[PHASE_NORMAL][i];
+		if (made->friend_getObject()->isKindOf( KINDOF_PROJECTILE ) && made->friend_getNextCallFrame() < next)
+			made->friend_setNextCallFrame( next );
 	}
 }
 

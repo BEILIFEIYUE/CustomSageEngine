@@ -68,6 +68,10 @@ public:
 	AsciiString m_firePointBone;
 	std::vector<PassengerUpgrade> m_passengerUpgrades;
 	std::vector<AsciiString> m_statusWhileContaining;
+	std::vector<AsciiString> m_statusOfContained;	///< ObjectStatusOfContained: of those in it
+	Bool m_hasStatusOfContained = FALSE;
+	void setStatusOfContained() { m_statusOfContained.clear(); m_hasStatusOfContained = TRUE; }
+	void addStatusOfContained(const char *name) { if (strcmp( name, "NONE" ) != 0) m_statusOfContained.push_back( AsciiString( name ) ); }
 	Bool m_passDisabilityToRiders;
 	DisabledMaskType m_ignoreDisabledForRiders;
 	Bool m_showPips;
@@ -174,6 +178,9 @@ public:
 	virtual void killAllContained() override;
 	virtual void harmAndForceExitAllContained( DamageInfo *info ) override;
 	virtual Bool isEnclosingContainerFor( const Object *obj ) const override;
+	/// ObjectStatusOfContained, nullptr: the data says nothing
+	const std::vector<AsciiString> *getStatusOfContained() const
+		{ return getRA3OpenContainModuleData()->m_hasStatusOfContained ? &getRA3OpenContainModuleData()->m_statusOfContained : nullptr; }
 	virtual Bool isPassengerAllowedToFire( ObjectID id = INVALID_ID ) const override;
 	virtual void setPassengerAllowedToFire( Bool permission = TRUE ) override { m_passengerAllowedToFire = permission; }
 

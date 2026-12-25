@@ -144,7 +144,7 @@ Bool SageGuardExitConditions::shouldExit(const StateMachine* machine) const
 //-- SageAIGuardMachine -------------------------------------------------------------------------------
 //--------------------------------------------------------------------------------------
 SageAIGuardMachine::SageAIGuardMachine( Object *owner ) :
-	StateMachine(owner, "SageAIGuardMachine"),
+	SageStateMachine(owner, "SageAIGuardMachine"),
 	m_targetToGuard(INVALID_ID),
 	m_areaToGuard(nullptr),
 	m_nemesisToAttack(INVALID_ID),

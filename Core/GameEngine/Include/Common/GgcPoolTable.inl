@@ -16,9 +16,13 @@
 { "SpecialPowerTemplate", 84, 32 },
 { "StateMachinePool", 32, 32 },
 { "TeamPool", 128, 32 },
+{ "RA3TeamPool", 128, 32 },	// OpenCNC: RA3Team.h, SageTeam.h
+{ "SageTeamPool", 128, 32 },
 { "PlayerRelationMapPool", 128, 32 },
 { "TeamRelationMapPool", 128, 32 },
 { "TeamPrototypePool", 256, 32 },
+{ "RA3TeamPrototypePool", 256, 32 },
+{ "SageTeamPrototypePool", 256, 32 },
 { "TerrainType", 256, 32 },
 { "ThingTemplatePool", 2120, 32 },
 { "TunnelTracker", 16, 16 },
@@ -53,6 +57,8 @@
 { "RA3AIPlayer", 16, 16 }, // Red Alert 3's skirmish AI (RA3AIPlayer.h, R8)
 { "RA3EngineAIPlayer", 16, 16 }, // the engine's AI classes as Red Alert 3 has them (RA3EngineAIPlayer.h)
 { "RA3EngineSkirmishPlayer", 16, 16 },
+{ "RA3EngineAIPlayerOld", 16, 16 },	// for two old switches (RA3EngineAIPlayerOld.h)
+{ "RA3EngineSkirmishPlayerOld", 16, 16 },
 { "AIStateMachine", 600, 32 },
 { "JetAIStateMachine", 64, 32 },
 { "RA3StateMachine", 600, 32 },	// OpenCNC (S2): Red Alert 3 units' AI state machine

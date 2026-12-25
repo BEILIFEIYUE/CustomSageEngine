@@ -696,7 +696,7 @@ StateReturnType SageMachine::enterGameState( StateID machineState )
 	RefCountPtr<StateMachine> hold( this );
 	const StateID oldID = getCurrentStateID();
 	// (as AIStateMachine::setState, without its translation from Generals' numbers)
-	const StateReturnType status = StateMachine::setState( machineState );
+	const StateReturnType status = SageStateKernel::setState( *this, machineState );
 	if ( m_halted )
 		return status;
 	AIUpdateInterface *ai = getOwner()->getAI();
@@ -865,7 +865,7 @@ void SageMachine::xfer( Xfer *xfer )
 // SageChildMachine
 //-------------------------------------------------------------------------------------------------
 SageChildMachine::SageChildMachine( Object *owner, const SageFsm::MachineDef *def ) :
-	StateMachine( owner, def ? def->name : "SageChildMachine" )
+	SageStateMachine( owner, def ? def->name : "SageChildMachine" )
 {
 	m_def = def;
 	m_cursor = 0;

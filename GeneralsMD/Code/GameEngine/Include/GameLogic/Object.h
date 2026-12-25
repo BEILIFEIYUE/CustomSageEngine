@@ -822,7 +822,7 @@ private:
 	///////////////////////////////////
 
 	// Entered & exited housekeeping.
-	enum { MAX_TRIGGER_AREA_INFOS = 5 };
+	enum { MAX_TRIGGER_AREA_INFOS = 7, MOST_TRIGGER_AREAS = 5 };	///< the room; how many it is in at most without an extension
 	TTriggerInfo									m_triggerInfo[MAX_TRIGGER_AREA_INFOS];
 	UnsignedInt										m_enteredOrExitedFrame;
 	ICoord3D											m_iPos;

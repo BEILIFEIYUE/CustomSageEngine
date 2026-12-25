@@ -51,7 +51,6 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3Pathfinder.h"
-#include "GameLogic/RA3TeamState.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/RA3WeaponSounds.h"
@@ -242,12 +241,6 @@ Bool RA3GameLogic::updatesPlayersBeforePaths() const
 
 //-------------------------------------------------------------------------------------------------
 /// by the unit's own compare list (its target chooser's: COMBAT_CHAIN, IN_TURRET_ARC, DISTANCE)
-Bool RA3GameLogic::updateTeam( Team *team )
-{
-	return RA3TeamState::update( team );
-}
-
-//-------------------------------------------------------------------------------------------------
 Bool RA3GameLogic::chooseEnemy( const Object *me, Real range, PartitionFilter **filters, Object *&enemy ) const
 {
 	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");

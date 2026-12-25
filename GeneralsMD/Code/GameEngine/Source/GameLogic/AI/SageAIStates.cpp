@@ -1679,11 +1679,11 @@ const SageAIRow SAGE_AI_ROWS[] =
 };
 }
 
-SageAIStateMachine::SageAIStateMachine( Object *owner, AsciiString name ) : AIStateMachine( owner, name )
+SageAIStateMachine::SageAIStateMachine( Object *owner, AsciiString name ) : SageKernelMachine< AIStateMachine >( owner, name )
 {
 }
 
-SageAIStateMachine::SageAIStateMachine( Object *owner, AsciiString name, StateID (*numberOf)( StateID aiStateType ) ) : AIStateMachine( owner, name )
+SageAIStateMachine::SageAIStateMachine( Object *owner, AsciiString name, StateID (*numberOf)( StateID aiStateType ) ) : SageKernelMachine< AIStateMachine >( owner, name )
 {
 	DEBUG_ASSERTCRASH(getOwner() && getOwner()->getAI(), ("An AI State Machine '%s' was constructed without an AIUpdateInterface", name.str()));
 	for ( const SageAIRow &row : SAGE_AI_ROWS )
@@ -1744,7 +1744,7 @@ StateReturnType SageAIStateMachine::updateStateMachine()
 			m_temporaryState = nullptr;
 		}
 	}
-	StateReturnType retType = StateMachine::updateStateMachine();
+	StateReturnType retType = SageKernelMachine< AIStateMachine >::updateStateMachine();
 
 	//-extraLogging
 	#if defined(RTS_DEBUG)
@@ -1779,7 +1779,7 @@ StateReturnType SageAIStateMachine::updateStateMachine()
 /// 8235C0: 1.12 ends the temporary state first
 void SageAIStateMachine::clear()
 {
-	StateMachine::clear();
+	SageKernelMachine< AIStateMachine >::clear();
 	m_goalPath.clear();
 	m_goalWaypoint = nullptr;
 	m_goalSquad = nullptr;
@@ -1800,7 +1800,7 @@ void SageAIStateMachine::clear()
 /// 823630: 1.12 ends the temporary state first
 StateReturnType SageAIStateMachine::resetToDefaultState()
 {
-	StateReturnType tmp = StateMachine::resetToDefaultState();
+	StateReturnType tmp = SageKernelMachine< AIStateMachine >::resetToDefaultState();
 
 	AIUpdateInterface* ai = getOwner()->getAI();
 	if (ai)
@@ -1816,7 +1816,7 @@ StateReturnType SageAIStateMachine::setState(StateID newStateID)
 	// (OpenCNC S3-0) the callers give Generals' AIStateType: this machine's number for it
 	newStateID = machineStateFor(newStateID);
 	StateID oldID = getCurrentStateID();
-	StateReturnType tmp = StateMachine::setState(newStateID);
+	StateReturnType tmp = SageKernelMachine< AIStateMachine >::setState(newStateID);
 
 	AIUpdateInterface* ai = getOwner()->getAI();
 	if (ai && oldID != newStateID)
@@ -2872,11 +2872,15 @@ void SageAIAttackFireWeaponState::onExit( StateExitType status )
 //----------------------------------------------------------------------------------------------------------
 #define ALLOW_BACKTRACK
 
-/// a hunter's look; with a map script's priorities as Generals'
+/// a hunter's look, by a map script's priorities if it has any
 static Object *huntLook( Object *owner, const AttackPriorityInfo *info, PartitionFilter *extra )
 {
-	if (RA3TargetScan::on() && (info == nullptr || info == TheScriptEngine->getDefaultAttackInfo()))
-		return RA3TargetScan::find( owner, 9999.9f, AI::CAN_ATTACK, extra );
+	if (RA3TargetScan::on())
+	{
+		if (info == nullptr || info == TheScriptEngine->getDefaultAttackInfo())
+			return RA3TargetScan::find( owner, 9999.9f, AI::CAN_ATTACK, extra );
+		return RA3TargetScan::findByPriority( owner, 9999.9f, *info, extra );
+	}
 	return TheAI->findClosestEnemy( owner, 9999.9f, AI::CAN_ATTACK, info, extra );
 }
 
@@ -2916,7 +2920,7 @@ static Real sageStateCell()
 	return sageAIStates112() ? 20.0f : PATHFIND_CELL_SIZE_F;
 }
 
-class SageAIAttackMoveStateMachine : public StateMachine
+class SageAIAttackMoveStateMachine : public SageStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAIAttackMoveStateMachine, "SageAIAttackMoveStateMachine" );
 
@@ -3453,7 +3457,7 @@ void SageAIAttackMoveStateMachine::loadPostProcess()
 
 //----------------------------------------------------------------------------------------------------------
 /// 816990 / 8088E0: the rows 0, 39, 10, all going to 0: as 1.12
-SageAIAttackMoveStateMachine::SageAIAttackMoveStateMachine(Object *owner, AsciiString name) : StateMachine(owner, name)
+SageAIAttackMoveStateMachine::SageAIAttackMoveStateMachine(Object *owner, AsciiString name) : SageStateMachine(owner, name)
 {
 	// order matters: first state is the default state.
 	defineState( AI_IDLE, newInstance(SageAIIdleState)( this, SageAIIdleState::DO_NOT_LOOK_FOR_TARGETS ), AI_IDLE, AI_IDLE );
@@ -5624,7 +5628,7 @@ void SageAttackStateMachine::loadPostProcess()
 
 //----------------------------------------------------------------------------------------------------------
 SageAttackStateMachine::SageAttackStateMachine( Object *obj, SageAIAttackState* att, AsciiString name, Bool follow, Bool attackingObject, Bool forceAttacking )
-	: StateMachine( obj, name )
+	: SageStateMachine( obj, name )
 {
 	// we want to use the CONTINUE mode (not NEW) since we already have acquired the target.
 	static const StateConditionInfo objectConditionsNormal[] =
@@ -6506,7 +6510,7 @@ StateReturnType SageAIAttackState::onEnter()
 }
 
 //----------------------------------------------------------------------------------------------------------
-class SageAIAttackThenIdleStateMachine : public StateMachine
+class SageAIAttackThenIdleStateMachine : public SageStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAIAttackThenIdleStateMachine, "SageAIAttackThenIdleStateMachine" );
 
@@ -6543,7 +6547,7 @@ void SageAIAttackThenIdleStateMachine::loadPostProcess()
 }
 
 //----------------------------------------------------------------------------------------------------------
-SageAIAttackThenIdleStateMachine::SageAIAttackThenIdleStateMachine(Object *owner, AsciiString name) : StateMachine(owner, name)
+SageAIAttackThenIdleStateMachine::SageAIAttackThenIdleStateMachine(Object *owner, AsciiString name) : SageStateMachine(owner, name)
 {
 	// order matters: first state is the default state.
 	defineState( AI_ATTACK_OBJECT,	newInstance(SageAIAttackState)(this, false, true, false, nullptr ), AI_IDLE, AI_IDLE );

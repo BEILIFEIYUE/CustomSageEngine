@@ -28,6 +28,7 @@
 #pragma once
 
 #include "GameLogic/AIStateMachine.h"
+#include "GameLogic/SageStateMachine.h"
 
 /// Red Alert 3 and Uprising: these states as 1.12 has them where it is not Generals' (each at its place, with the address).
 /// GGC_RA3_AISTATE_ZH_OLD=1, or Command & Conquer 3's games (their 1.9 not read yet): Generals' way, as before
@@ -48,7 +49,7 @@ extern Bool sageCannotPossiblyAttackObject( State *thisState, void *userData );
 //-----------------------------------------------------------------------------------------------------------
 /// the root machine of a SAGE game's AI module: what runs it (Red Alert 3 1.12: vtable C528E0's update 8233E0, reset 823630,
 /// setState 823680, clear 8235C0). SageMachine (SageFsm.h), RA3StateMachine and the jets' machines are this
-class SageAIStateMachine : public AIStateMachine
+class SageAIStateMachine : public SageKernelMachine< AIStateMachine >
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAIStateMachine, "SageAIStateMachine" );
 
@@ -717,7 +718,7 @@ EMPTY_DTOR(SageAIFaceState)
 
 //-----------------------------------------------------------------------------------------------------------
 /// the machine of an attack (822F20: 100 the way there, 101 the approach, 103 AIAimFireState; it has no state that only fires)
-class SageAttackStateMachine : public StateMachine
+class SageAttackStateMachine : public SageStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAttackStateMachine, "SageAttackStateMachine" );
 
@@ -734,7 +735,7 @@ enum StateType CPP_11(: Int)
 
 protected:
 	/// OpenCNC: no states yet, another machine of an attack puts its own (CC3DeployStyleAIUpdate)
-	SageAttackStateMachine( Object *owner, AsciiString name ) : StateMachine( owner, name ) { }
+	SageAttackStateMachine( Object *owner, AsciiString name ) : SageStateMachine( owner, name ) { }
 
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;

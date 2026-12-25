@@ -206,6 +206,7 @@
 #include "GameLogic/RA3SpecialPowerTemplate.h"	// (F7: 96's power)
 #include "Common/ThingTemplate.h"	// (S-D: getRA3VisionScanMultiplier)
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// (rules 4, R40D-5) 96 holds a toggle's unit too
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
@@ -342,7 +343,8 @@ Bool aircraftOnGround( State *state )
 	if ( !airStanceRootsOn() || !aircraftMode( static_cast<const SageMachine *>( state->getMachine() )->getMode() ) )
 		return false;
 	const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( state->getMachineOwner()->getAI() );
-	return jet != nullptr && !jet->ra3Flying();
+	return jet != nullptr && !jet->ra3Flying() && !( RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_FLYING_1002_OLD") ) &&
+		state->getMachineOwner()->isAirborneTarget() );
 }
 
 Bool rauAiFsmOld()
@@ -8266,7 +8268,33 @@ public:
 			RA3AIUpdateInterface::fromAI(ai)->ra3DupForgetB3();	// (rules 4 only: E11's review F)
 		contain->onObjectWantsToEnterOrExit( getMachineOwner(), WANTS_TO_EXIT );
 		m_entryToClear = goal->getID();
+		if ( RA3JetAIUpdate::of( goal ) != nullptr && SageFsm::nativeRow( goal, 54 ) &&
+			RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_EXIT_BELOW_OLD") ) )
+			return outBelow( goal, contain );
 		return STATE_CONTINUE;
+	}
+	/// 802450 with TransportContain's vt+104 (768C90), E1: out as the state begins, wherever the aircraft is: a place that has room for him
+	/// is looked for from under it, he is put under it as high as that place is (the water's, else its layer's), facing as it does, and
+	/// goes to that place
+	StateReturnType outBelow( Object *goal, ContainModuleInterface *contain )
+	{
+		Object *obj = getMachineOwner();
+		Coord3D at = *goal->getPosition();
+		Coord3D place = at;
+		if ( obj->getAI() != nullptr )
+			TheAI->pathfinder()->adjustDestination( obj, obj->getAI()->getPathfindLocoProps(), &place );
+		const PathfindLayerEnum layer = TheTerrainLogic->getHighestLayerForDestination( &place );
+		Real water = 0.0f;
+		place.z = TheTerrainLogic->isUnderwater( place.x, place.y, &water ) ? water : TheTerrainLogic->getLayerHeight( place.x, place.y, layer );
+		at.z = place.z;
+		contain->removeFromContain( obj, FALSE );
+		obj->setPosition( &at );
+		obj->setOrientation( goal->getOrientation() );
+		obj->setLayer( layer );
+		TheAI->pathfinder()->addObjectToPathfindMap( obj );
+		m_exited = TRUE;
+		getMachine()->setGoalPosition( &place );
+		return enterChild();
 	}
 	virtual StateReturnType update() override
 	{
@@ -9030,7 +9058,8 @@ public:
 		// it as it begins), not its height
 		RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( getMachineOwner( )->getAI() );
 		const Bool airMoverOld = GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1';
-		const Bool skipTransformerTakeoff = !airMoverOld && RA3Pathfinder::ra3Rules4Game() && !getMachineOwner()->isKindOf( KINDOF_AIRCRAFT );
+		const Bool skipTransformerTakeoff = !airMoverOld && RA3Pathfinder::ra3Rules4Game() && !getMachineOwner()->isKindOf( KINDOF_AIRCRAFT ) &&
+			!RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_FLYING_1002_OLD") );
 		if ( m_inner == nullptr || ( ( getDef().param & HOST_UNLESS_AIRBORNE ) && jet != nullptr && ( jet->ra3Flying() || skipTransformerTakeoff ) ) )
 		{
 			if ( skipTransformerTakeoff && jet != nullptr )
@@ -9059,8 +9088,8 @@ public:
 					jet->ra3SetHover( TRUE, getMachineOwner()->getPosition() );
 		// OpenCNC (rules 4, E181 12-06, the aircraft move package; GGC_RA3_HOVER_FLY_MOVER_OLD; t47q-a 983 f1763-1786, E3: its take-off's
 		// direct steps braked to half at the top, its first path step from 7.5) a HOVER flier's next path on the mover starts at its
-		// brake step (STAND-IN: the take-off itself is RA3JetAIUpdate's, not 777DC0's)
-		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == RA3JetAIUpdate::RA3_JET_TAKING_OFF )
+		// brake step (only where the take-off is not the mover's own: RA3JetAIUpdate::ra3VerticalByMover)
+		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == RA3JetAIUpdate::RA3_JET_TAKING_OFF && !RA3JetAIUpdate::ra3VerticalByMover() )
 		{
 			Object *owner = getMachineOwner();
 			AIUpdateInterface *ai = owner->getAI();
@@ -9499,11 +9528,13 @@ public:
 			ContainModuleInterface *contain = obj->getContain();
 			if ( contain == nullptr )
 				return STATE_FAILURE;
-			contain->orderAllPassengersToExit( jet->getLastCommandSource(), TRUE );
+			contain->orderAllPassengersToExit( jet->getLastCommandSource(), !RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_EXIT_BELOW_OLD") ) );
 			return STATE_SUCCESS;
 		}
 		if ( getDef().param == HELI_BOARD_HOLD )
 		{
+			if ( RA3JetAIUpdate::ra3VerticalByMover() )
+				m_at = *obj->getPosition();
 			// (8275B0) as high as who is waiting wants it now; not up again, but for a vehicle
 			Coord3D there = *getMachineGoalPosition();
 			Bool takesVehicle = FALSE;
@@ -9522,7 +9553,14 @@ public:
 		if ( getDef().param == HELI_BOARD )
 		{
 			if ( RA3OpenContain *contain = dynamic_cast<RA3OpenContain *>( obj->getContain() ) )
+			{
+				// (734600 -> 4E8AA0 with 3, E1) those still on their way lose the orders kept for later; the one they carry out goes on
+				std::vector<ObjectID> waiting;
+				contain->getObjectsWantingToEnter( waiting );
+				for ( ObjectID id : waiting )
+					RA3OrderChain::drop( id );
 				contain->forgetObjectsWanting();
+			}
 			RA3WeaponStatuses::set( obj, "TRANSPORT_MOVING_TO_CONTAIN", FALSE );
 		}
 		if ( getDef().param == HELI_BOARD_HOLD )

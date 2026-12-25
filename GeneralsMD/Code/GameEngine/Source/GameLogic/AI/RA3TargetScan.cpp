@@ -26,6 +26,7 @@
 
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/SageGame.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -76,6 +77,36 @@ void weighPassenger( Object *passenger, void *data )
 	worth->most = std::max( worth->most, worth->priorities->getPriority( passenger->getTemplate() ) );
 }
 
+/// whom it can attack: from where it is, or once it has moved if it can
+class AttackableFilter : public PartitionFilter
+{
+public:
+	explicit AttackableFilter( const Object *me ) : m_me( me ), m_moves( canGo( me ) ) { }
+	virtual Bool allow( Object *other ) override
+	{
+		const CanAttackResult result = m_me->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, other, CMD_FROM_AI );
+		return result == ATTACKRESULT_POSSIBLE || (result == ATTACKRESULT_POSSIBLE_AFTER_MOVING && m_moves);
+	}
+#if defined(RTS_DEBUG)
+	virtual const char *debugGetName() override { return "RA3TargetScan, attackable"; }
+#endif
+private:
+	/// (7454F0) neither it nor the outermost thing it is in is IMMOBILE. (Its last part, on the computer's units in a container, is not read)
+	static Bool canGo( const Object *me )
+	{
+		if (!Sage::isRedAlert3Family() || isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_MOVES_OLD") ))
+			return TRUE;
+		if (me->isKindOf( KINDOF_IMMOBILE ))
+			return FALSE;
+		const Object *outer = me;
+		while (outer->getContainedBy() != nullptr)
+			outer = outer->getContainedBy();
+		return !outer->isKindOf( KINDOF_IMMOBILE );
+	}
+	const Object *const m_me;
+	const Bool m_moves;
+};
+
 /// what is no target at all: dead, on the other side of the map's edge, no enemy; out of every weapon's range if that is asked
 class CandidateFilter : public PartitionFilter
 {
@@ -121,7 +152,7 @@ Object *RA3TargetScan::find( const Object *me, Real range, UnsignedInt qualifier
 	const std::unique_ptr<PartitionFilter> ownAcquire( ThePartitionManager->newAutoAcquireFilter( me ) );
 	PartitionFilterRejectBuildings noBuildings( me );
 	PartitionFilterLineOfSight seen( me );
-	PartitionFilterPossibleToAttack attackable( ATTACK_NEW_TARGET, me, CMD_FROM_AI );
+	AttackableFilter attackable( me );
 	PartitionFilterFreeOfFog unfogged( me->getControllingPlayer()->getPlayerIndex() );
 	PartitionFilterInsignificantBuildings significant( true, false );
 	PartitionFilterStealthedAndUndetected visible( me, false );
@@ -173,7 +204,7 @@ Object *RA3TargetScan::findByPriority( const Object *me, Real range, const Attac
 	CandidateFilter candidate( me, FALSE );
 	const std::unique_ptr<PartitionFilter> ownAcquire( ThePartitionManager->newAutoAcquireFilter( me ) );
 	PartitionFilterRejectBuildings noBuildings( me );
-	PartitionFilterPossibleToAttack attackable( ATTACK_NEW_TARGET, me, CMD_FROM_AI );
+	AttackableFilter attackable( me );
 	PartitionFilterStealthedAndUndetected visible( me, false );
 	PartitionFilter *filters[] = { &candidate, ownAcquire ? ownAcquire.get() : &noBuildings, &attackable, &visible, extra, nullptr };
 

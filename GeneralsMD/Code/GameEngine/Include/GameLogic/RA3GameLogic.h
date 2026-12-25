@@ -40,6 +40,9 @@ public:
 	Bool fireRoundRuns() const { return m_updateOrder; }
 	/// (FIRE_ROUND) an object whose AI update noted firing for this frame's round (RA3AIUpdateInterface::ra3RunFireRound)
 	void fireQueuePush( ObjectID id ) { m_fireQueue.push_back( id ); }
+	/// the objects' weapon sets run their weapons themselves, in phase 2 (RA3WeaponSetUpdate). GGC_RA3_WEAPONSET_UPDATE_OLD=1: not
+	Bool weaponSetsRun() const;
+	void runFireRoundOf( Object *obj );		///< if it noted firing this frame
 
 	virtual void reset() override;
 	virtual void resetObjects() override;
@@ -79,7 +82,6 @@ public:
 	virtual void removeUpdatesOf( Object *obj ) override;
 	virtual Bool runFrame( GameLogic &logic ) override;
 
-	virtual Bool updateTeam( Team *team ) override;
 	virtual Bool changeSelection( Player *player, const Object *obj, SelectionChange change ) override;
 	virtual Bool ownsSelection( GameMessage::Type type ) const override;
 	virtual Bool fillGroup( AIGroupPtr &group ) override;
@@ -134,6 +136,7 @@ public:
 
 	virtual Bool keepsTreeDrawables() const override { return TRUE; }		///< (R10.3) its trees are drawn by its models
 	virtual Bool hasOneWaterLevel() const override;		///< (85A780, E1) GGC_RA3_WATERLEVEL_ONE_OLD=1: not
+	virtual Bool capsRoundGround() const override;			///< (85C020)
 	virtual Bool buildsOnWater() const override { return TRUE; }			///< (R7.8 (2))
 	virtual void revealWithoutGameInfo( const Player *observer ) override;
 

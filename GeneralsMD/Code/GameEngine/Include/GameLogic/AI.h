@@ -254,6 +254,7 @@ public:
 	virtual void update() override;					///< do one frame of AI computation
 
 	Pathfinder *pathfinder() { return m_pathfinder; }	///< public access to the pathfind system
+	void usePathfinder( Pathfinder *other );			///< (before a game's map) another one in its place; the old one goes
 	enum
 	{
 		CAN_SEE														=	1 << 0,

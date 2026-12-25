@@ -153,7 +153,7 @@ Bool SageGuardRetaliateExitConditions::shouldExit(const StateMachine* machine) c
 //-- SageAIGuardRetaliateMachine -------------------------------------------------------------------------------
 //--------------------------------------------------------------------------------------
 SageAIGuardRetaliateMachine::SageAIGuardRetaliateMachine( Object *owner ) :
-	StateMachine(owner, "SageAIGuardRetaliateMachine"),
+	SageStateMachine(owner, "SageAIGuardRetaliateMachine"),
 	m_nemesisToAttack(INVALID_ID)
 {
 	m_positionToGuard.zero();

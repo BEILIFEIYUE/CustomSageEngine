@@ -1,0 +1,88 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: SageStateMachine.h
+// Desc: what runs the machines of a SAGE 2.0 game (Red Alert 3 1.12: 60D7C0 the machine, 609B20 a change of state, 6039A0 a frame, 6149D0 the
+//       reset). SageStateKernel has the rules; SageKernelMachine puts them under a machine class in place of StateMachine's
+
+#pragma once
+
+#include "Common/StateMachine.h"
+
+//-------------------------------------------------------------------------------------------------
+class SageStateKernel
+{
+public:
+	static void define( StateMachine &machine, StateID id, State *state, StateID successID, StateID failureID, const StateConditionInfo *conditions );
+	static State *find( StateMachine &machine, StateID id );		///< the default state for a number it has none of
+
+	static StateReturnType start( StateMachine &machine );			///< into the default state, once
+	static StateReturnType update( StateMachine &machine );
+	static StateReturnType enter( StateMachine &machine, StateID id );		///< locked or not
+
+	// from outside: a locked machine takes none of these
+	static StateReturnType setState( StateMachine &machine, StateID id );
+	static StateReturnType reset( StateMachine &machine );
+	static void clear( StateMachine &machine );
+	static void setGoalObject( StateMachine &machine, const Object *object );
+	static void setGoalPosition( StateMachine &machine, const Coord3D *at );
+
+	static void halt( StateMachine &machine );
+	static Object *goalObject( const StateMachine &machine );
+	static Bool isGoalObjectGone( const StateMachine &machine );
+
+private:
+	enum { MOST_NESTED = 20 };		///< (6016A0, 601720) states that change in each other's enter
+
+	static StateReturnType settle( StateMachine &machine, State *before, StateReturnType status );
+	static StateReturnType leave( State &state, StateID to );
+	static StateReturnType finish( State &state, StateReturnType status );
+	static StateReturnType askConditions( State &state, StateReturnType otherwise );
+	static void forgetGoal( StateMachine &machine );
+};
+
+//-------------------------------------------------------------------------------------------------
+/// Base: StateMachine, or a machine class that keeps more data
+template< class Base >
+class SageKernelMachine : public Base
+{
+public:
+	virtual StateReturnType updateStateMachine() override { return SageStateKernel::update( *this ); }
+	virtual void clear() override { SageStateKernel::clear( *this ); }
+	virtual StateReturnType resetToDefaultState() override { return SageStateKernel::reset( *this ); }
+	virtual StateReturnType initDefaultState() override { return SageStateKernel::start( *this ); }
+	virtual StateReturnType setState( StateID newStateID ) override { return SageStateKernel::setState( *this, newStateID ); }
+	virtual void setGoalObject( const Object *obj ) override { SageStateKernel::setGoalObject( *this, obj ); }
+	virtual Object *getGoalObject() override { return SageStateKernel::goalObject( *this ); }
+	virtual const Object *getGoalObject() const override { return SageStateKernel::goalObject( *this ); }
+	virtual void setGoalPosition( const Coord3D *pos ) override { SageStateKernel::setGoalPosition( *this, pos ); }
+	virtual Bool isGoalObjectDestroyed() const override { return SageStateKernel::isGoalObjectGone( *this ); }
+	virtual void halt() override { SageStateKernel::halt( *this ); }
+	virtual StateReturnType internalSetState( StateID newStateID ) override { return SageStateKernel::enter( *this, newStateID ); }
+
+protected:
+	SageKernelMachine( Object *owner, AsciiString name ) : Base( owner, name ) { }
+
+	virtual void defineState( StateID id, State *state, StateID successID, StateID failureID, const StateConditionInfo *conditions = nullptr ) override
+	{
+		SageStateKernel::define( *this, id, state, successID, failureID, conditions );
+	}
+	virtual State *internalGetState( StateID id ) override { return SageStateKernel::find( *this, id ); }
+};
+
+typedef SageKernelMachine< StateMachine > SageStateMachine;

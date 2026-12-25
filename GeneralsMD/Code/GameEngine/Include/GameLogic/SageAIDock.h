@@ -43,7 +43,7 @@ enum
  * The docking state machine.
  */
 /// AIDockMachine (8148D0, vtable C51F00): 0 -> 1, 1 -> 3, 2 -> 1, 3 -> 4 / 7, 4 AIFaceState -> 5 / 7, 5 -> 6 / 7, 6 -> 7, 7 -> out; no rally state
-class SageAIDockMachine : public StateMachine
+class SageAIDockMachine : public SageStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAIDockMachine, "SageAIDockMachinePool" );
 

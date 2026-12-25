@@ -729,12 +729,15 @@ Object::~Object()
 //-------------------------------------------------------------------------------------------------
 void Object::onContainedBy( Object *containedBy )
 {
-	setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
-	ContainModuleInterface *cm = containedBy ? containedBy->findContainingModule(this) : nullptr;
-	if (cm && cm->isEnclosingContainerFor(this))
-		setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ) );
-	else
-		clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ) );
+	if (!(m_extension && m_extension->entered(containedBy)))
+	{
+		setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
+		ContainModuleInterface *cm = containedBy ? containedBy->findContainingModule(this) : nullptr;
+		if (cm && cm->isEnclosingContainerFor(this))
+			setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ) );
+		else
+			clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ) );
+	}
 	m_containedBy = containedBy;
 	m_containedByFrame = TheGameLogic->getFrame();
 
@@ -750,6 +753,8 @@ void Object::onContainedBy( Object *containedBy )
 //-------------------------------------------------------------------------------------------------
 void Object::onRemovedFrom( Object *removedFrom )
 {
+	if (m_extension)
+		m_extension->left(removedFrom);
 	clearStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE ) );
 	m_containedBy = nullptr;
 	m_containedByFrame = 0;
@@ -1250,6 +1255,9 @@ Bool Object::canCrushOrSquish(Object *otherObj, CrushSquishTestType testType ) c
 		//Can't crush anything.
 		return false;
 	}
+	Bool can;
+	if (m_extension && testType != TEST_SQUISH_ONLY && m_extension->canCrush(otherObj, can))
+		return can;
 
 	if( isDisabledByType( DISABLED_UNMANNED ) )
 	{
@@ -1998,6 +2006,8 @@ void Object::reactToTransformChange(const Matrix3D* oldMtx, const Coord3D* oldPo
 		if (dx * dx + dy * dy > TheObjectJumpDistance * TheObjectJumpDistance)
 			TheObjectJumpWatch(this, *oldPos);
 	}
+	if (m_extension && m_extension->moved(*oldPos, oldAngle))
+		return;
 	if (m_drawable)
 	{
   	m_drawable->setTransformMatrix( this->getTransformMatrix() );
@@ -2947,7 +2957,7 @@ void Object::setTriggerAreaFlagsForChangeInPosition()
 			continue;
 		if (pTrig->pointInTrigger(m_iPos))
 		{
-			if (m_numTriggerAreasActive < MAX_TRIGGER_AREA_INFOS)
+			if (m_numTriggerAreasActive < (m_extension ? m_extension->getMostTriggerAreas() : (Int)MOST_TRIGGER_AREAS))
 			{
 				m_triggerInfo[m_numTriggerAreasActive].isInside = true;
 				m_triggerInfo[m_numTriggerAreasActive].entered = true;
@@ -3340,6 +3350,9 @@ void Object::setSelectable(Bool selectable)
 //-------------------------------------------------------------------------------------------------
 Bool Object::isSelectable() const
 {
+	Bool can;
+	if (m_extension && m_extension->canBeSelected(can))
+		return can;
 //	return getTemplate()->isKindOf(KINDOF_ALWAYS_SELECTABLE)
 //				|| (m_isSelectable
 //						&& !testStatus(OBJECT_STATUS_UNSELECTABLE)
@@ -4413,7 +4426,7 @@ void Object::xfer( Xfer *xfer )
 #endif
 
 #else
-	const XferVersion currentVersion = m_extension ? 13 : 9;	// (10 to 13: an object with an extension; 13: the extension's own snapshot)
+	const XferVersion currentVersion = m_extension ? 14 : 9;	// (10 to 14: an object with an extension; 13: the extension's own snapshot; 14: up to 7 trigger areas)
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );

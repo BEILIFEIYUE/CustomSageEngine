@@ -7928,6 +7928,12 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	const int canAttack = enumValue(ObjectStatusNames, "CAN_ATTACK");
 	if (flagSet(st, canAttack))
 		s += "    PassengersAllowedToFire = Yes\n";
+	// (745030, E1) what they have as long as they are in it
+	if (!tiberiumGame() && strncmp(engineModule, "RA3", 3) == 0 && m.has("ObjectStatusOfContained"))
+	{
+		const std::string inside = flagNames(st, ObjectStatusNames);
+		s += "    RA3StatusOfContained = " + (inside.empty() ? std::string("NONE") : inside) + "\n";
+	}
 	// (R11.1 (2)) its statuses while anyone is inside (ObjectStatusWhileContaining, CONTAINER_OCCUPIED unless the data
 	// says otherwise: the Twinblade's CANNOT_LAND_AT_AIRFIELD too)
 	const std::string whileContaining = flagNames(m.getFlags("ObjectStatusWhileContaining", ObjectStatusWords), ObjectStatusNames);
@@ -18224,6 +18230,7 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "FirePointBone") sp->firePointBone = toks[2];
 		else if (k == "PassengerUpgrade" && toks.size() >= 4) sp->passengerUpgrades.push_back(std::make_pair(toks[2], joinRestTokens(toks, 3)));
 		else if (k == "RA3StatusWhileContaining") replaceVec(toks, sp->ra3StatusWhileContaining);
+		else if (k == "RA3StatusOfContained") replaceVec(toks, sp->ra3StatusOfContained);
 		else if (k == "RA3PassDisabilityToRiders") { sp->hasRA3PassDisabilityToRiders = true; sp->ra3PassDisabilityToRiders = parseYesNoBool(toks[2]); }
 		else if (k == "RA3IgnoreDisabledBitsForRiders") { sp->hasRA3IgnoreDisabledBits = true; replaceVec(toks, sp->ra3IgnoreDisabledBits); }
 		else if (k == "RA3ShowPips") { sp->hasRA3ShowPips = true; sp->ra3ShowPips = parseYesNoBool(toks[2]); }

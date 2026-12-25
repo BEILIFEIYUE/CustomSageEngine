@@ -178,6 +178,7 @@ public:
 
 	Int limitedSpots() const { return getRA3ParkingPlaceBehaviorModuleData()->m_limitedSpots; }
 	static Bool aircraftSpotsFull( const Player *player, const ThingTemplate *thing );
+	static void wearAircraftWithoutSpots( const Player *player, UnsignedInt &since );
 	Bool padNow( ObjectID id, Coord3D *pos, Real *orient ) const;
 	Bool requestLanding( Object *jet, Real parkingOffset, Coord3D *point );
 	void leaveLandingQueue( ObjectID id );

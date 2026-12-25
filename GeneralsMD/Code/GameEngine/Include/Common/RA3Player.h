@@ -297,6 +297,7 @@ private:
 	Bool ra3RadarJammed() const;
 	void ra3RadarEdge(Bool had);					///< (7D31AE) the radar's sound, if it has come or gone
 	std::vector<RadarJam> m_ra3RadarJams;			///< (SAVE, version 16) jamRA3Radar
+	UnsignedInt m_ra3NoSpotsSince = 0;				///< (1223, 845ED0) the frame it had more planes than places for them; 0: it has not
 	UnsignedInt m_ra3ScanTime = 0;					///< (SAVE, version 17) setRA3ScanTime
 	UnsignedInt m_ra3RadarHacked = 0;				///< (SAVE, version 16) hackRA3Radar: the last frame of it; 0: none
 	Real									m_ra3IncomeMultiplier;	///< OpenCNC (Red Alert 3, R8.2): getRA3IncomeMultiplier

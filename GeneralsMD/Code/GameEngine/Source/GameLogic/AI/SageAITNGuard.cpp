@@ -126,7 +126,7 @@ Bool SageTunnelNetworkExitConditions::shouldExit(const StateMachine* machine) co
 //-- SageAITNGuardMachine -------------------------------------------------------------------------------
 //--------------------------------------------------------------------------------------
 SageAITNGuardMachine::SageAITNGuardMachine( Object *owner ) :
-	StateMachine(owner, "SageAITNGuardMachine"),
+	SageStateMachine(owner, "SageAITNGuardMachine"),
 	m_nemesisToAttack(INVALID_ID),
 	m_guardMode(GUARDMODE_NORMAL)
 {

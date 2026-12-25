@@ -44,6 +44,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "RA3PathfinderInternal.h"
 #include "AIPathfindInternal.h"
 
 namespace RA3AI
@@ -52,7 +53,7 @@ Bool unitViewBlocked( const Object *obj, const Coord3D &from, const Object *targ
 }
 
 /// The original's way: rules 4, the switch not 1
-static Bool asOriginal( const char *old )
+Bool asOriginal( const char *old )
 {
 	return RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
@@ -80,238 +81,6 @@ void RA3Pathfinder::ra3ClaimOwnPlace( Object *obj )
 		updateGoal( obj, &at, obj->getLayer() );
 }
 
-//-------------------------------------------------------------------------------------------------
-/// 68B0B0 (E1): may a mover with these surfaces be over the point's cell; a structure's cell and an impassable one: yes. The original reads
-/// its 20-unit cell and the mover template's own surface bits; this is our 10-unit cell and our bits
-Bool RA3Pathfinder::validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos)
-{
-	Int x = REAL_TO_INT_FLOOR(pos->x/PATHFIND_CELL_SIZE);
-	Int y = REAL_TO_INT_FLOOR(pos->y/PATHFIND_CELL_SIZE);
-
-	PathfindCell *toCell = nullptr;
-	toCell = getCell( layer, x, y );
-
-	if (toCell == nullptr)
-		return false;
-	// Only do terrain, not obstacle cells.  jba.
-	if (toCell->getType()==PathfindCell::CELL_OBSTACLE) return true;
-	if (toCell->getType()==PathfindCell::CELL_IMPASSABLE) return true;
-	const Bool byType = asOriginal( GGC_LOGIC_ENV("GGC_RA3_TERRAINTYPE_OLD") );	// (68B0B0: the cell's bits 4-9 not 1, its type 0)
-	if (toCell->getLayer()!=LAYER_GROUND && (byType ? toCell->getType() == PathfindCell::CELL_CLEAR : toCell->getLayer() == PathfindCell::CELL_CLEAR)) {
-		return true;
-	}
-	// check validity of destination cell
-	LocomotorSurfaceTypeMask acceptableSurfaces = validLocomotorSurfacesForCellType(toCell->getType());
-	if ((legalSurfaces & acceptableSurfaces) == 0)
-		return false;
-	return true;
-}
-
-/// 696FC0 (E1) is the original's gate, on its 20-unit cells (ra3G20GateC): the ignored obstacle's cell yes, then the cell type's surfaces
-/// (CB122C) against the mover's. This one serves the searches on our 10-unit cells, which the original does not have
-Bool RA3Pathfinder::validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask acceptableSurfaces,
-																			 PathfindCell *toCell, PathfindCell *fromCell )
-{
-	if (toCell == nullptr)
-		return false;
-
-	// check if the destination cell is classified as an obstacle,
-	// and we happen to be ignoring it
-	if (toCell->isObstaclePresent( m_ignoreObstacleID ))
-		return true;
-
-	if (isCrusher && toCell->isObstacleFence()) {
-		return true;
-	}
-
-	// check validity of destination cell
-	LocomotorSurfaceTypeMask cellSurfaces = validLocomotorSurfacesForCellType(toCell->getType());
-	if ((cellSurfaces & acceptableSurfaces) == 0)
-		return false;
-
-	return true;
-}
-
-/// The units in the way on our 10-unit cells, for the searches on them. The original's is 69BBF0 on its 20-unit cells (ra3CellUnitRule);
-/// it has no such search
-Bool RA3Pathfinder::checkForMovement(const Object *obj, TCheckMovementInfo &info)
-{
-	info.allyFixedCount = 0;
-	info.allyMoving = false;
-	info.allyGoal = false;
-	info.enemyFixed = false;
-
-	const Int		maxAlly = 5;
-	ObjectID		allies[maxAlly];
-	Int					numAlly = 0;
-
-	if (!obj) {
-		return true; // not object can move there.
-	}
-
-	ObjectID ignoreId = INVALID_ID;
-	if (obj->getAIUpdateInterface()) {
-		ignoreId =  obj->getAIUpdateInterface()->getIgnoredObstacleID();
-	}
-
-	Int numCellsAbove = info.radius;
-	if (info.centerInCell) numCellsAbove++;
-	Int i, j;
-//	Bool isInfantry = obj->isKindOf(KINDOF_INFANTRY);
-	for (i=info.cell.x-info.radius; i<info.cell.x+numCellsAbove; i++) {
-		for (j=info.cell.y-info.radius; j<info.cell.y+numCellsAbove; j++) {
-			PathfindCell	*cell = getCell(info.layer,i, j);
-			if (!cell) {
-				return false; // off the map, so can't move here.
-			}
-
-			PathfindCell::CellFlags flags = cell->getFlags();
-			if ((flags == PathfindCell::UNIT_GOAL) || (flags == PathfindCell::UNIT_GOAL_OTHER_MOVING)) {
-				info.allyGoal = true;
-			} else if (flags == PathfindCell::NO_UNITS) {
-				continue;  // Nobody is here, so it's ok.
-			}
-
-			ObjectID posUnit = cell->getPosUnit();
-			if (posUnit == obj->getID()) {
-				continue; // we got it.
-			}
-
-			if (posUnit == ignoreId) {
-				continue; // we are ignoring this one.
-			}
-
-			Bool check = false;
-			Object *unit = nullptr;
-			if (flags == PathfindCell::UNIT_PRESENT_MOVING || flags == PathfindCell::UNIT_GOAL_OTHER_MOVING) {
-				unit = TheGameLogic->findObjectByID(posUnit);
-				// order matters: we want to know if I consider it to be an ally, not vice versa
-				if (unit && obj->getRelationship(unit) == ALLIES) {
-					info.allyMoving = true;
-				}
-				if (info.considerTransient) {
-					check = true;
-				}
-			}
-			if (flags == PathfindCell::UNIT_PRESENT_FIXED) {
-				check = true;
-				unit = TheGameLogic->findObjectByID(posUnit);
-			}
-			if (check && unit!=nullptr) {
-				if (obj->getAIUpdateInterface() && obj->getAIUpdateInterface()->getIgnoredObstacleID()==unit->getID()) {
-					// Don't check if it's the ignored obstacle.
-					check = false;
-				}
-			}
-			if (!check || !unit) {
-				continue;
-			}
-
-			if (obj->isKindOf(KINDOF_INFANTRY) && unit->isKindOf(KINDOF_INFANTRY)) {
-				// Infantry can run through infantry.
-				continue; //
-			}
-			// See if it is an ally.
-			// order matters: we want to know if I consider it to be an ally, not vice versa
-			if (obj->getRelationship(unit) == ALLIES) {
-				if (!unit->getAIUpdateInterface()) {
-					return false; // can't path through not-idle units.
-				}
-				Bool found = false;
-				Int k;
-				for (k=0; k<numAlly; k++) {
-					if (allies[k] == unit->getID()) {
-						found = true;
-					}
-				}
-				if (!found) {
-					info.allyFixedCount++;
-					if (numAlly < maxAlly) {
-						allies[numAlly] = unit->getID();
-						numAlly++;
-					}
-				}
-			} else {
-				Bool canCrush = obj->canCrushOrSquish( unit, TEST_CRUSH_OR_SQUISH );
-				if (!canCrush) {
-					info.enemyFixed = true;
-				}
-			}
-		}
-	}
-	return true;
-}
-
-/// 6A7380 -> 68B140 (E1) is the original's line test (ra3LineQuery / ra3G20Line). This one is for what still walks our 10-unit cells
-struct RA3LinePassableStruct
-{
-	const Object *obj;
-	LocomotorSurfaceTypeMask acceptableSurfaces;
-	Int radius;
-	Bool centerInCell;
-	Bool blocked;
-	Bool allowPinched;
-};
-
-/*static*/ Int RA3Pathfinder::linePassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
-{
-	RA3Pathfinder *pf = static_cast<RA3Pathfinder *>(pathfinder);
-	const RA3LinePassableStruct* d = (const RA3LinePassableStruct*)userData;
-
-	Bool isCrusher = d->obj ? d->obj->getCrusherLevel() > 0 : false;
-	TCheckMovementInfo info;
-	info.cell.x = to_x;
-	info.cell.y = to_y;
-	info.layer = to->getLayer();
-	info.centerInCell = d->centerInCell;
-	info.radius = d->radius;
-	info.considerTransient = d->blocked;
-	info.acceptableSurfaces = d->acceptableSurfaces;
-	if (!pf->checkForMovement(d->obj, info))
-	{
-		return 1;	// bail out
-	}
-
-	if (info.allyFixedCount || info.enemyFixed)
-	{
-		return 1;	// bail out
-	}
-
-	if (!d->allowPinched && to->getPinched()) {
-		return 1; // bail out.
-	}
-
-	if (from && to->getLayer() != LAYER_GROUND && from->getLayer() == to->getLayer()) {
-		if (to->getType() == PathfindCell::CELL_CLEAR) {
-			return 0;
-		}
-	}
-
-	if (pf->validMovementPosition( isCrusher, d->acceptableSurfaces, to, from ) == false)
-	{
-		return 1;	// bail out
-	}
-
-	return 0;	// keep going
-}
-
-Bool RA3Pathfinder::isLinePassable( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces,
-																PathfindLayerEnum layer, const Coord3D& startWorld,
-																const Coord3D& endWorld, Bool blocked,
-																Bool allowPinched)
-{
-	RA3LinePassableStruct info;
-
-	info.obj = obj;
-	info.acceptableSurfaces = acceptableSurfaces;
-	getRadiusAndCenter(obj, info.radius, info.centerInCell);
-	info.blocked = blocked;
-	info.allowPinched = allowPinched;
-
-	Int ret = iterateCellsAlongLine(startWorld, endWorld, layer, linePassableCallback, (void*)&info);
-	return ret == 0;
-}
-
 /// 691500 (E1) on our 10-unit cells: as before GGC_RA3_WAYPATH_SNAP_OLD and GGC_RA3_MOVEEND_CLAIM_OLD (the original's: ra3SnapToCell)
 void RA3Pathfinder::snapPosition(Object *obj, Coord3D *pos)
 {
@@ -337,62 +106,7 @@ void RA3Pathfinder::snapClosestGoalPosition(Object *obj, Coord3D *pos)
 		adjustGoalRA3v23( obj, pos );	// (6ACF10)
 		return;
 	}
-	Int iRadius;
-	Bool center;
-	getRadiusAndCenter(obj, iRadius, center);
-	ICoord2D cell;
-	Coord3D adjustDest = *pos;
-	if (!center) {
-		adjustDest.x += PATHFIND_CELL_SIZE_F/2;
-		adjustDest.y += PATHFIND_CELL_SIZE_F/2;
-	}
-	PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(pos);
-	worldToCell( &adjustDest, &cell );
-	adjustCoordToCell(cell.x, cell.y,  center, *pos, LAYER_GROUND);
-	if (checkDestination(obj, cell.x, cell.y , layer, iRadius, center)) {
-		return;
-	}
-
-	// Try adjusting by 1.
-	Int i,j;
-	for (i = cell.x - 1; i < cell.x + 2; i++) {
-		for (j = cell.y - 1; j < cell.y + 2; j++) {
-			if (checkDestination(obj, i, j, layer, iRadius, center)) {
-				adjustCoordToCell(i, j, center, *pos, layer);
-				return;
-			}
-		}
-	}
-
-	if (iRadius > 0)
-		return;
-
-	// Try to find an unoccupied cell.
-	for (i = cell.x - 1; i < cell.x + 2; i++) {
-		for (j = cell.y - 1; j < cell.y + 2; j++) {
-			PathfindCell* newCell = getCell(layer, i, j);
-			if (!newCell)
-				continue;
-
-			if (newCell->getGoalUnit() == INVALID_ID || newCell->getGoalUnit() == obj->getID()) {
-				adjustCoordToCell(i, j, center, *pos, layer);
-				return;
-			}
-		}
-	}
-
-	for (i = cell.x - 1; i < cell.x + 2; i++) {
-		for (j = cell.y - 1; j < cell.y + 2; j++) {
-			PathfindCell* newCell = getCell(layer, i, j);
-			if (!newCell)
-				continue;
-
-			if (newCell->getFlags()!=PathfindCell::UNIT_PRESENT_FIXED) {
-				adjustCoordToCell(i, j, center, *pos, layer);
-				return;
-			}
-		}
-	}
+	oldSnapClosestGoalPosition( obj, pos );
 }
 
 /// 691690 (E1): the claimed goal cell's point (the object's +268 record: its cell +32 / +36, its layer +44); FALSE without a claim.
@@ -426,84 +140,7 @@ Bool RA3Pathfinder::adjustDestination(Object *obj, const PathfindLocoProps& loco
 	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ADJUSTDEST_OLD") ))
 		return adjustGoalNearestRA3( obj, locomotorSet, dest );	// (690F20: no group's place in it)
 
-	Bool isHuman = true;
-	if (obj && obj->getControllingPlayer() && (obj->getControllingPlayer()->getPlayerType()==PLAYER_COMPUTER)) {
-		isHuman = false; // computer gets to cheat.
-	}
-	Int iRadius;
-	Bool center;
-	getRadiusAndCenter(obj, iRadius, center);
-	ICoord2D cell;
-	Coord3D cellDest = *dest;
-	if (!center) {
-		cellDest.x += PATHFIND_CELL_SIZE_F/2;
-		cellDest.y += PATHFIND_CELL_SIZE_F/2;
-	}
-	worldToCell( &cellDest, &cell );
-	PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(dest);
-	if (groupDest) {
-		layer = TheTerrainLogic->getLayerForDestination(groupDest);
-	}
-
-	Int i = cell.x;
-	Int j = cell.y;
-	// Check the center cell
-#if RETAIL_COMPATIBLE_PATHFINDING
-	if (checkForAdjust(obj, locomotorSet, isHuman, i, j, layer, iRadius, center, dest, groupDest)) {
-		return true;
-	}
-#else
-	Coord3D adjustDest = *dest;
-	if (checkForAdjust(obj, locomotorSet, isHuman, i, j, layer, iRadius, center, &adjustDest, groupDest)) {
-		// TheSuperHackers @bugfix stephanmeesters 15/06/2026 Destination adjustment always snaps to the nearest grid cell
-		// even when no adjustment is necessary because there are no obstructions. For single units this adjustment
-		// can be skipped in order to provide more accurate movement, which is especially noticeable for chinooks.
-		const Bool singleUnit = obj && obj->getGroup() && obj->getGroup()->getCount() == 1;
-		const Bool useExactDestination = isHuman && singleUnit;
-		if (!useExactDestination) {
-			*dest = adjustDest;
-		}
-		return true;
-	}
-#endif
-
-	// TheSuperHackers @info Expanding counter-clockwise spiral search around center cell C. Each full lap walks right->up->left->down.
-	// After every pair of directions (right+up, then left+down) length of the segment grows by 1.
-	//
-	//    <------  12
-	//    4  3  2  11
-	//    5  C  1  10
-	//    6  7  8  9
-	//
-	Int limit = MAX_ADJUSTMENT_CELL_COUNT;
-	Int segmentLength = 1;
-	const ICoord2D directions[4] = {
-		{1, 0},
-		{0, 1},
-		{-1, 0},
-		{0, -1}
-	};
-	while (limit>0) {
-		for (Int dir = 0; dir < 4; dir++) {
-			for (Int count = segmentLength; count>0; count--) {
-				i+=directions[dir].x;
-				j+=directions[dir].y;
-				limit--;
-				if (checkForAdjust(obj, locomotorSet, isHuman, i, j, layer, iRadius, center, dest, groupDest)) {
-					return true;
-				}
-			}
-			if (dir & 1) {
-				segmentLength++;
-			}
-		}
-	}
-
-	if (groupDest) {
-		// Didn't work, so just do simple adjust.
-		return(adjustDestination(obj, locomotorSet, dest, nullptr));
-	}
-	return false;
+	return oldAdjustDestination( obj, locomotorSet, dest, groupDest );
 }
 
 /// The scripts' "can it get there". 57EDC0 (E1) asks 6AF940, no search; this one searches
@@ -617,42 +254,7 @@ void RA3Pathfinder::updateGoal10( Object *obj, const Coord3D *newGoalPos, Pathfi
 	if (ra3Claims && Sage::isRedAlert3Family()
 		&& RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ))
 		return;
-	if (!ra3Claims10())
-		return;	// (the goal's cell and layer kept as ever; nobody reads the unit in these cells)
-	Int i,j;
-	ICoord2D cellNdx;
-
-	Bool warn = true;
-	for (i=newCell.x-radius; i<newCell.x+numCellsAbove; i++) {
-		for (j=newCell.y-radius; j<newCell.y+numCellsAbove; j++) {
-			PathfindCell	*cell;
-			if (doLayer) {
-				cell = getCell(layer, i, j);
-				if (cell) {
-					if (warn && cell->getGoalUnit()!=INVALID_ID && cell->getGoalUnit() != obj->getID()) {
-						warn = false;
-						//Units got stuck close to each other.  jba
-					}
-					cellNdx.x = i;
-					cellNdx.y = j;
-					cell->setGoalUnit(obj->getID(), cellNdx);
-				}
-			}
-			if (doGround) {
-				cell = getCell(LAYER_GROUND, i, j);
-				if (cell) {
-					if (warn && cell->getGoalUnit()!=INVALID_ID && cell->getGoalUnit() != obj->getID()) {
-						warn = false;
-						//Units got stuck close to each other.  jba
-					}
-					cellNdx.x = i;
-					cellNdx.y = j;
-					cell->setGoalUnit(obj->getID(), cellNdx);
-				}
-			}
-		}
-	}
-
+	oldClaimGoal( obj, layer, newCell, radius, numCellsAbove, doLayer, doGround );
 }
 
 /// 6B1C90: the position claim (RA3PathGrid::claimPos), and the 10-unit cells' copy
@@ -735,52 +337,7 @@ void RA3Pathfinder::updatePos10( Object *obj, const Coord3D *newPos )
 	}
 
 	ai->setCurPathfindCell(newCell);
-	if (!ra3Claims10())
-		return;
-	Int i,j;
-	ICoord2D cellNdx;
-	if (curCell.x>=0 && curCell.y>=0) {
-		for (i=curCell.x-radius; i<curCell.x+numCellsAbove; i++) {
-			for (j=curCell.y-radius; j<curCell.y+numCellsAbove; j++) {
-				cellNdx.x = i;
-				cellNdx.y = j;
-				PathfindCell	*cell = getCell(layer, i, j);
-				if (cell) {
-					if (cell->getPosUnit()==obj->getID()) {
-						cell->setPosUnit(INVALID_ID, cellNdx);
-					}
-				}
-				if (layer!=LAYER_GROUND) {
-					// Remove from the ground, if present.
-					cell = getCell(LAYER_GROUND, i, j);
-					if (cell) {
-						if (cell->getPosUnit()==obj->getID()) {
-							cell->setPosUnit(INVALID_ID, cellNdx);
-						}
-					}
-				}
-			}
-		}
-	}
-	for (i=newCell.x-radius; i<newCell.x+numCellsAbove; i++) {
-		for (j=newCell.y-radius; j<newCell.y+numCellsAbove; j++) {
-			PathfindCell	*cell;
-			cellNdx.x = i;
-			cellNdx.y = j;
-			if (doLayer) {
-				cell = getCell(layer, i, j);
-				if (cell) {
-					cell->setPosUnit(obj->getID(), cellNdx);
-				}
-			}
-			if (doGround) {
-				cell = getCell(LAYER_GROUND, i, j);
-				if (cell) {
-					cell->setPosUnit(obj->getID(), cellNdx);
-				}
-			}
-		}
-	}
+	oldClaimPos( obj, layer, curCell, newCell, radius, numCellsAbove, doLayer, doGround );
 }
 
 /// 69D610: the position claim given back, the 10-unit cells' copy too
@@ -812,191 +369,14 @@ void RA3Pathfinder::removePos10( Object *obj )
 	newCell.x = newCell.y = -1;
 	ai->setCurPathfindCell(newCell);
 
-	Int i,j;
-	ICoord2D cellNdx;
-	if (curCell.x>=0 && curCell.y>=0) {
-		for (i=curCell.x-radius; i<curCell.x+numCellsAbove; i++) {
-			for (j=curCell.y-radius; j<curCell.y+numCellsAbove; j++) {
-				cellNdx.x = i;
-				cellNdx.y = j;
-				PathfindCell	*cell = getCell(layer, i, j);
-				if (cell) {
-					if (cell->getPosUnit()==obj->getID()) {
-						cell->setPosUnit(INVALID_ID, cellNdx);
-					}
-				}
-				if (layer!=LAYER_GROUND) {
-					// Remove from the ground, if present.
-					cell = getCell(LAYER_GROUND, i, j);
-					if (cell) {
-						if (cell->getPosUnit()==obj->getID()) {
-							cell->setPosUnit(INVALID_ID, cellNdx);
-						}
-					}
-				}
-			}
-		}
-	}
-}
-
-/// 69FED0 (E1; 6A3DB0 from the attack path's 786C80) is the original's view test, by the weapon's own line of sight flag. This is the KindOf's
-static ObjectID ra3ContainerID(const Object* o)
-{
-	const Object* container = o ? o->getContainedBy() : nullptr;
-	return container ? container->getID() : INVALID_ID;
-}
-
-struct RA3ViewAttackBlockedStruct
-{
-	const Object *obj;
-	const Object *victim;
-	const PathfindCell *victimCell;
-	Int		skipCount;
-};
-
-/*static*/ Int RA3Pathfinder::attackBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
-{
-	RA3ViewAttackBlockedStruct* d = (RA3ViewAttackBlockedStruct*)userData;
-
-	if (d->skipCount>0) {
-		d->skipCount--;
-		return 0;
-	}
-	if (to != nullptr && (to->getType() == PathfindCell::CELL_OBSTACLE))
-	{
-		// we never block our own view!
-		if (to->isObstaclePresent(d->obj->getID()))
-			return 0;
-
-		if (d->victim) {
-			// nor does the object we're trying to attack!
-			if (to->isObstaclePresent(d->victim->getID()))
-				return 0;
-			// if the obstacle is the item to which objOther is slaved, ignore it as an obstacle.
-			if (to->isObstaclePresent(getSlaverID(d->victim)))
-				return 0;
-		}
-
-		// if the obstacle is our container, ignore it as an obstacle.
-		if (to->isObstaclePresent(ra3ContainerID(d->obj)))
-			return 0;
-
-		// @todo: if the obstacle is objOther's container, AND it's a "visible" container, ignore it.
-
-		// if the obstacle is the item to which we are slaved, ignore it as an obstacle.
-		if (to->isObstaclePresent(getSlaverID(d->obj)))
-			return 0;
-
-		if (to->isObstacleTransparent())
-			return 0;
-		//Kris: Added the check for victimCell because in China01 -- after the intro, NW of your
-		//base is a cream colored building that lies in a negative coord. When you order units to
-		//force attack it, it crashes.
-		if( d->victimCell && to->isObstaclePresent( d->victimCell->getObstacleID() ) )
-		{
-			// Victim is inside the bounds of another object.  We don't let this block us,
-			// as usually it is on the edge and it looks like we should be able to shoot it. jba.
-			return 0;
-		}
-		return 1;	// bail early
-	}
-
-	return 0;	// keep going
+	oldUnclaimPos( obj, layer, curCell, radius, numCellsAbove );
 }
 
 Bool RA3Pathfinder::isAttackViewBlockedByObstacle(const Object* attacker, const Coord3D& attackerPos, const Object* victim, const Coord3D& victimPos)
 {
 	if (asOriginal( GGC_LOGIC_ENV("GGC_RA3_UNIT_VIEW_OLD") ))
 		return RA3AI::unitViewBlocked( attacker, attackerPos, victim, victimPos );
-	// Global switch to turn this off in case it doesn't work.
-	if (!TheAI->getAiData()->m_attackUsesLineOfSight)
-	{
-		return false;
-	}
-
-	// If the attacker doesn't need line of sight, isn't blocked.
-	if (!attacker->isKindOf(KINDOF_ATTACK_NEEDS_LINE_OF_SIGHT))
-	{
-		return false;
-	}
-
-// srj sez: this is a good start at taking terrain into account for attacks, but findAttackPath needs to be smartened also
-	const Weapon* w = attacker->getCurrentWeapon();
-	if (attacker->isKindOf(KINDOF_IMMOBILE)) {
-		// Don't take terrain blockage into account, since we can't move around it. jba.
-		w = nullptr;
-	}
-	if (w)
-	{
-#if !RETAIL_COMPATIBLE_CRC
-		// TheSuperHackers @bugfix Stubbjax 23/08/2026 Don't consider the attack blocked if it is a contact weapon.
-		// This allows weapons such as suicide bombs to be triggered if the unit is blocked by building geometry.
-		if (w->isContactWeapon())
-			return false;
-#endif
-
-		Bool viewBlocked;
-		if (victim)
-			viewBlocked = !w->isClearGoalFiringLineOfSightTerrain(attacker, attackerPos, victim);
-		else
-			viewBlocked = !w->isClearGoalFiringLineOfSightTerrain(attacker, attackerPos, victimPos);
-
-		if (viewBlocked)
-		{
-			return true;
-		}
-	}
-
-	RA3ViewAttackBlockedStruct info;
-	info.obj = attacker;
-	info.victim = victim;
-	PathfindLayerEnum layer = LAYER_GROUND;
-	if (victim) {
-		layer = victim->getLayer();
-	}
-	info.victimCell = getCell(layer, &victimPos);
-
-	info.skipCount = 0;
-	if (attacker->getLayer() != LAYER_GROUND)
-	{
-		info.skipCount = 3;	/// srj -- someone wanna tell me what this magic number means?
-												/// jba - Yes, it means that if someone is on a bridge, or rooftop, they can see
-												///      3 pathfind cells out of whatever they are standing on.
-												/// srj -- awesome! thank you very much :-)
-		if (layer==LAYER_GROUND) {
-			layer = attacker->getLayer();
-		}
-	}
-
-	Int ret = iterateCellsAlongLine(attackerPos, victimPos, layer, attackBlockedByObstacleCallback, &info);
-	return ret != 0;
-}
-
-/// 6A56E0 (E1): an aircraft's path round the AIRCRAFT_PATH_AROUND buildings: 692910 moves the end out of them for a mover on wings, 6A26F0
-/// puts three points round one a segment crosses
-struct RA3SegmentIntersectsStruct
-{
-	Object *theTallBuilding;
-	ObjectID ignoreBuilding;
-};
-
-/*static*/ Int RA3Pathfinder::segmentIntersectsBuildingCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
-{
-	RA3SegmentIntersectsStruct* d = (RA3SegmentIntersectsStruct*)userData;
-
-	if (to != nullptr && (to->getType() == PathfindCell::CELL_OBSTACLE))
-	{
-		Object *obj = TheGameLogic->findObjectByID(to->getObstacleID());
-		if (obj && obj->isKindOf(KINDOF_AIRCRAFT_PATH_AROUND)) {
-			if (obj->getID() == d->ignoreBuilding) {
-				return 0;
-			}
-			d->theTallBuilding = obj;
-			return 1;
-		}
-	}
-
-	return 0;	// keep going
+	return oldViewBlocked( attacker, attackerPos, victim, victimPos );
 }
 
 /// 6A26F0 / 692910: how far off a tall building's radius (40.0; Zero Hour's: two of its cells, 20; 1.9's too: 70D367, 6FF98A, and Kane's
@@ -1066,7 +446,7 @@ Bool RA3Pathfinder::segmentIntersectsTallBuilding(const PathNode *curNode,
 				return TRUE;
 			} );
 		else
-			ret = iterateCellsAlongLine(fromPos, toPos, LAYER_GROUND, segmentIntersectsBuildingCallback, &info);
+			ret = oldSegmentIntersects( fromPos, toPos, info );
 		if (ret!=0 && info.theTallBuilding) {
 			// see if toPos is inside the radius of the tall building.
 			Coord3D bldgPos = *info.theTallBuilding->getPosition();

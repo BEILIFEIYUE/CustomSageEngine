@@ -192,6 +192,12 @@ public:
 	virtual Bool disable(DisabledType type, UnsignedInt frame) override;
 	virtual Bool enable(DisabledType type) override;
 	virtual Bool lookAround() override;
+	virtual Bool entered(Object *container) override;
+	virtual Bool left(Object *container) override;
+	virtual Bool canCrush(const Object *other, Bool &can) const override;
+	virtual Bool canBeSelected(Bool &can) const override;
+	virtual Int getMostTriggerAreas() const override;
+	virtual Bool moved(const Coord3D &from, Real fromAngle) override;
 	virtual Bool changeStatus(const ObjectStatusMaskType &which, Bool on) override;
 	virtual Bool levelChanged(VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback) override;
 	virtual Bool adjustPower(Bool incoming) override;
@@ -215,7 +221,10 @@ public:
 	virtual ObjectID getLastShotVictim() const override { return m_shotVictim; }
 	virtual Bool seesWhileBuilt(Real &range) const override;
 	/// the frame's end: the model conditions of every object's weapons (GGC_RA3_WEAPON_HELPERS_OLD=1: the helpers' own updates)
-	static void lookAtWeapons(Object *first);
+	static void lookAtWeapons(Object *first);						///< those whose weapon set does not do it itself
+	static void lookAtWeaponsOf(Object *obj);
+	/// (RA3WeaponSetUpdate) TRUE for the object's first one: it runs the weapons
+	static Bool claimWeapons(Object *obj);
 	/// (7B7CA0) what is attached to one that changes hands defects too. GGC_RA3_ATTACH_DEFECT_OLD=1: only its team changes
 	static void followTeam(Object *attached, Team *team);
 	virtual void endSpecialConditionAt(UnsignedInt frame) override;
@@ -322,6 +331,7 @@ private:
 	UnsignedInt m_knockdownUntil = 0;			///< setKnockdownUntil
 	Int m_firstOwner = -1;							///< (Command & Conquer 3, 6584CC) the index of the player it was made for
 	UnsignedInt m_noCollisionsUntil = 0;		///< setNoCollisionsUntil (0: none)
+	Bool m_weaponsClaimed = FALSE;				///< (claimWeapons)
 	Int m_shotsInRow = 0;								///< at the same one (or at the ground)
 	ObjectID m_shotVictim = INVALID_ID;
 	Bool m_scored = FALSE;							///< (Object+0x4D4) its loss has been counted

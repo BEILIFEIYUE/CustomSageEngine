@@ -26,6 +26,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/RA3Player.h"
+#include "Common/RA3Team.h"
 #include "Common/ResourceGatheringManager.h"
 #include "Common/SageGame.h"
 #include "Common/Team.h"
@@ -48,7 +49,6 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
-#include "GameLogic/RA3TeamState.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
@@ -360,7 +360,7 @@ static std::vector<Object *> membersInOrder( Team *team )
 	* Not here: the ones with the status 65 TEMPORARILY_DEFECTED go back to their team (7D0A00), and the Lua event 15 "neutral" */
 static void killTeamOf( Team *team )
 {
-	RA3TeamState::empty( team );
+	RA3Team::empty( team );
 	std::vector<Object *> dying, kept;
 	for (Object *obj : membersInOrder( team ))
 	{
@@ -388,7 +388,7 @@ void RA3Player::killPlayer()
 	if (isNew( GGC_LOGIC_ENV( "GGC_RA3_KILL_PLAYER_OLD" ) ))
 	{
 		m_isPlayerDead = TRUE;
-		forEachTeam( m_playerTeamPrototypes, []( Team *team ) { RA3TeamState::empty( team ); } );
+		forEachTeam( m_playerTeamPrototypes, []( Team *team ) { RA3Team::empty( team ); } );
 		forEachTeam( m_playerTeamPrototypes, killTeamOf );
 		m_money.withdraw( m_money.countMoney() );
 		noteDeath();

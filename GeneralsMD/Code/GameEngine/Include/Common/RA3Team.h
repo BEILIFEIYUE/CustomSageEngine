@@ -1,0 +1,80 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: RA3Team.h
+// Desc: Red Alert 3's teams (Team.h): their scripts are its own script engine's, and when they are run is 1.12's 842910
+
+#pragma once
+
+#include "Common/Team.h"
+
+class RA3Team : public Team
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3Team, "RA3TeamPool" )
+
+public:
+	RA3Team( TeamPrototype *proto, TeamID id );
+
+	/** Otherwise than Generals':
+		- a team its computer player still makes is not begun: no script of its yet;
+		- an enemy is looked for every 8th frame, each team on its own; things INERT or MOVE_ONLY are none; the last one's death is "all clear";
+		- its members count as long as they are there, the dying ones too, for its "destroyed" */
+	virtual void updateState() override { step( this ); }
+	virtual void updateGenericScripts() override;
+	virtual Object *getTeamTargetObject() override { return target( this ); }
+	virtual void runScript( const AsciiString &name ) override;
+
+	/// the same for any team of a SAGE 2.0 game (SageTeam.h)
+	static void step( Team *team );
+	/// (847D40) what the team attacks together: an aircraft too
+	static Object *target( Team *team );
+	/// (847F90) everybody inside its members comes out at once, as its player is out of the game
+	static void empty( const Team *team );
+
+	/// the map's teams go by step: Red Alert 3's rules and scripts. GGC_RA3_TEAM_STATE_OLD=1: Generals' way
+	static Bool stepsOwnWay();
+	/// they have target. GGC_RA3_TEAM_TARGET_OLD=1: Generals'
+	static Bool targetsOwnWay();
+
+private:
+	static void begin( Team *team );
+	static Bool seesEnemy( const Team *team );
+	static Bool isIdle( const Team *team, Bool &anyone );
+};
+
+class RA3TeamPrototype : public TeamPrototype
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3TeamPrototype, "RA3TeamPrototypePool" )
+
+public:
+	RA3TeamPrototype( TeamFactory *tf, const AsciiString &name, Player *ownerPlayer, Bool isSingleton, Dict *d, TeamPrototypeID id );
+
+	virtual Bool hasProductionActions() override;
+	virtual void runProductionActions( Team *team = nullptr ) override;
+	virtual Bool evaluateProductionCondition() override;
+};
+
+/// a SAGE 2.0 game's: which of the classes a map's teams are of (RA3Team, or SageTeam)
+class RA3TeamFactory : public TeamFactory
+{
+protected:
+	virtual Team *makeTeam( TeamPrototype *proto, TeamID id ) override;
+	virtual TeamPrototype *makePrototype( const AsciiString &name, Player *owner, Bool isSingleton, Dict *d, TeamPrototypeID id ) override;
+	/// "player/team"
+	virtual TeamPrototype *findByFullName( const AsciiString &name ) override;
+};

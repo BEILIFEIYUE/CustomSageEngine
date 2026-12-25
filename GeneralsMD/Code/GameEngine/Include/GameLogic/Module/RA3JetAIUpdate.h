@@ -157,6 +157,8 @@ public:
 	Real ra3LandedHeight( const Coord3D &at, Bool *takesVehicle ) const;
 	/// a frame of its own way straight to a point (6D93F0's explicit point), from where it was put last; then held there
 	void ra3StepTo( Coord3D &at, const Coord3D &aim );
+	/// 1002, 1010 and 68's 3004 only say where to (7F3980, 6D93F0): the locomotor takes it there (7DCFD0's case 2)
+	static Bool ra3VerticalByMover();
 	/// (796E70's last part, E1) the passenger ordered in calls the transport helicopter: command 75
 	static void ra3CallTransport( Object *passenger, Object *transport, CommandSourceType cmdSource );
 	/// it is down over them (68's 3004): it takes them in, however high that is

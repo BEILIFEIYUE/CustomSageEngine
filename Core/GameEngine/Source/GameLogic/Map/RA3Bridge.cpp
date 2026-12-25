@@ -26,6 +26,7 @@
 #include "GameClient/View.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Bridge.h"
+#include "GameLogic/SageOldCells.h"
 #include "GameLogic/RA3Pathfinder.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -273,7 +274,7 @@ static void classifyRA3BridgeGround(Int i, Int j, PathfindCell *cell, RA3Bridge 
 			groundCell->setType(blocked);
 	}
 	else if (groundCell->getType() == blocked)
-		Pathfinder::classifyMapCell(i, j, groundCell);
+		SageOldCells::classifyMapCell(i, j, groundCell);
 }
 
 //-------------------------------------------------------------------------------------------------

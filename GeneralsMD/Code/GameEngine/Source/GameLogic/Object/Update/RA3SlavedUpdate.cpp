@@ -34,6 +34,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -149,6 +150,19 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// original's status 102: its wander points drawn all the same, no order given; t22b-1 983 f3194 / 3197 / 3200 / 3203).
 	// GGC_RA3_DRONE_WANDER_OLD=1 (or GGC_RA3_SLAVE_FOLLOW_OLD=1): on a vehicle it repairs, its attach module leads it (as
 	// before: no look for SLAVE_FRAMES)
+	// (7D6C00, 7582B0, E1) its master's team is no ally of its own any more: it defects to that team, and is let go (with DieOnMastersDeath it
+	// stays bound). GGC_RA3_SLAVE_TEAM_OLD=1: it keeps its team
+	if (RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_TEAM_OLD") ) && master->getTeam() != nullptr && me->getTeam() != nullptr
+		&& master->getTeam()->getRelationship( me->getTeam() ) != ALLIES)
+	{
+		RA3ObjectExtension::defectWith( me, master->getTeam(), 0, FALSE, FALSE );
+		if (!d->m_dieOnMastersDeath)
+		{
+			m_master = INVALID_ID;
+			me->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
+		}
+		return UPDATE_SLEEP_FOREVER;
+	}
 	const Bool followOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD")[0] == '1';
 	const Bool wanderNew = RA3Pathfinder::ra3Rules4Game() && !followOld &&
 		!(GGC_LOGIC_ENV("GGC_RA3_DRONE_WANDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DRONE_WANDER_OLD")[0] == '1');

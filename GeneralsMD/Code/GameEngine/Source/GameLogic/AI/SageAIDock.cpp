@@ -38,7 +38,7 @@
  * Create an AI state machine. Define all of the states the machine
  * can possibly be in, and set the initial (default) state.
  */
-SageAIDockMachine::SageAIDockMachine( Object *obj ) : StateMachine( obj, "SageAIDockMachine" )
+SageAIDockMachine::SageAIDockMachine( Object *obj ) : SageStateMachine( obj, "SageAIDockMachine" )
 {
 	static const StateConditionInfo waitForClearanceConditions[] =
 	{
@@ -79,7 +79,7 @@ void SageAIDockMachine::halt()
 			dock->cancelDock( getOwner() );
 	}
 
-	StateMachine::halt();
+	SageStateMachine::halt();
 }
 
 

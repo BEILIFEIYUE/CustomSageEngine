@@ -1714,6 +1714,10 @@ PathfindLayerEnum TerrainLogic::getLayerForDestination(const Coord3D *pos)
 // (unlike getLayerForDestination, which will return the closest layer)
 PathfindLayerEnum TerrainLogic::getHighestLayerForDestination(const Coord3D *pos, Bool onlyHealthyBridges)
 {
+	PathfindLayerEnum picked = LAYER_GROUND;
+	if (TheAI != nullptr && TheAI->pathfinder() != nullptr && TheAI->pathfinder()->pickHighestLayer(pos, picked))
+		return picked;
+
 	PathfindLayerEnum bestLayer = LAYER_GROUND;
 	Real bestDistance = pos->z - getGroundHeight(pos->x, pos->y);	// NOT fabs in this case.
 
@@ -2842,6 +2846,8 @@ void TerrainLogic::flattenTerrain(Object *obj)
 			if (numSamples == 0) return;
 			Real avgHeight = totalHeight/numSamples;
 			Int rawDataHeight = REAL_TO_INT_FLOOR(0.5f + avgHeight/MAP_HEIGHT_SCALE);
+			if (GameLogicExtension::current().capsRoundGround())
+				rawDataHeight = std::min<Int>(rawDataHeight, REAL_TO_INT_FLOOR(getGroundHeight(pos->x, pos->y)/MAP_HEIGHT_SCALE));
 			for (i=iMin.x; i<=iMax.x; i++) {
 				for (j=iMin.y; j<=iMax.y; ++j) {
 					Vector3	testPt(i*MAP_XY_FACTOR, j*MAP_XY_FACTOR, 0);
