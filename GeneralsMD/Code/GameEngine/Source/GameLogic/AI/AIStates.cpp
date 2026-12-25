@@ -55,7 +55,6 @@
 #include "GameLogic/AITNGuard.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/AIPathfind.h"
-#include "AIStatesInternal.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -65,7 +64,6 @@
 #include "Common/OpenCNCRules.h"	// OpenCNC (S3-2)
 
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/JetAIUpdate.h"
@@ -1122,9 +1120,6 @@ Squad *AIStateMachine::getGoalSquad()
  */
 Bool outOfWeaponRangeObject( State *thisState, void* userData )
 {
-	if (TheGlobalData->m_ra3Only)
-		return outOfWeaponRangeObjectSage(thisState, userData);
-
 	Object *obj = thisState->getMachineOwner();
 	Object *victim = thisState->getMachineGoalObject();
 	Weapon *weapon = obj->getCurrentWeapon();
@@ -1333,12 +1328,10 @@ void AIIdleState::loadPostProcess()
 /**
  * Stake out our space.
  */
+#define IDLE_COUNTDOWN_DELAY ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 2))
 DECLARE_PERF_TIMER(AIIdleState)
 StateReturnType AIIdleState::onEnter()
 {
-	if (TheGlobalData->m_ra3Only)
-		return onEnterSage();
-
 	USE_PERF_TIMER(AIIdleState)
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
@@ -1360,12 +1353,6 @@ StateReturnType AIIdleState::onEnter()
 //----------------------------------------------------------------------------------------------
 void AIIdleState::doInitIdleState()
 {
-	if (TheGlobalData->m_ra3Only)
-	{
-		doInitIdleStateSage();
-		return;
-	}
-
 	// Only do it once, but do it in the update cause onEnter for idle is called during object creation.  jba.
 
 	if (!m_inited)
@@ -1424,9 +1411,6 @@ void AIIdleState::doInitIdleState()
  */
 StateReturnType AIIdleState::update()
 {
-	if (TheGlobalData->m_ra3Only)
-		return updateSage();
-
 	USE_PERF_TIMER(AIIdleState)
 
 	doInitIdleState();
@@ -1650,9 +1634,6 @@ Bool AIInternalMoveToState::computePath()
  */
 StateReturnType AIInternalMoveToState::onEnter()
 {
-	if (TheGlobalData->m_ra3Only)
-		return onEnterSage();
-
 	m_ambientPlayingHandle = AHSV_Error;
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
@@ -1727,12 +1708,6 @@ StateReturnType AIInternalMoveToState::onEnter()
  */
 void AIInternalMoveToState::startMoveSound()
 {
-	if (TheGlobalData->m_ra3Only)
-	{
-		startMoveSoundSage();
-		return;
-	}
-
 	Object *obj = getMachineOwner();
 	const BodyModuleInterface *objBody = obj->getBodyModule();
 	if (objBody && IS_CONDITION_WORSE(objBody->getDamageState(), BODY_DAMAGED))
@@ -1780,12 +1755,6 @@ void AIInternalMoveToState::startMoveSound()
  */
 void AIInternalMoveToState::onExit( StateExitType status )
 {
-	if (TheGlobalData->m_ra3Only)
-	{
-		onExitSage(status);
-		return;
-	}
-
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
 
@@ -1816,9 +1785,6 @@ void AIInternalMoveToState::onExit( StateExitType status )
 
 StateReturnType AIInternalMoveToState::update()
 {
-	if (TheGlobalData->m_ra3Only)
-		return updateSage();
-
 
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
@@ -2462,9 +2428,6 @@ Bool canPursue(Object *source, Weapon *weapon, Object *victim)
  */
 Bool AIAttackApproachTargetState::computePath()
 {
-	if (TheGlobalData->m_ra3Only)
-		return computePathSage();
-
 	Bool forceRepath = false;
 
 	// if we're immobile we can't possibly approach the target
@@ -2610,9 +2573,6 @@ void AIAttackApproachTargetState::loadPostProcess()
 //----------------------------------------------------------------------------------------------------------
 StateReturnType AIAttackApproachTargetState::onEnter()
 {
-	if (TheGlobalData->m_ra3Only)
-		return onEnterSage();
-
 	// contained by AIAttackState, so no separate timer
 	// urg. hacky. if we are a projectile, turn on precise z-pos.
 	//CRCDEBUG_LOG(("AIAttackApproachTargetState::onEnter() - object %d", getMachineOwner()->getID()));
@@ -2722,9 +2682,6 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 //----------------------------------------------------------------------------------------------------------
 StateReturnType AIAttackApproachTargetState::updateInternal()
 {
-	if (TheGlobalData->m_ra3Only)
-		return updateInternalSage();
-
 	AIUpdateInterface* ai = getMachineOwner()->getAI();
 	//CRCDEBUG_LOG(("AIAttackApproachTargetState::updateInternal() - object %d", getMachineOwner()->getID()));
 	if (getMachine()->isGoalObjectDestroyed())
@@ -2863,12 +2820,6 @@ StateReturnType AIAttackApproachTargetState::update()
 //----------------------------------------------------------------------------------------------------------
 void AIAttackApproachTargetState::onExit( StateExitType status )
 {
-	if (TheGlobalData->m_ra3Only)
-	{
-		onExitSage(status);
-		return;
-	}
-
 	// contained by AIAttackState, so no separate timer
 	AIInternalMoveToState::onExit( status );
 
@@ -3021,9 +2972,6 @@ void AIAttackPursueTargetState::loadPostProcess()
 //----------------------------------------------------------------------------------------------------------
 StateReturnType AIAttackPursueTargetState::onEnter()
 {
-	if (TheGlobalData->m_ra3Only)
-		return onEnterSage();
-
 	// contained by AIAttackState, so no separate timer
 	// If we return STATE_SUCCESS or STATE_FAILURE, we proceed to AIAttackApproachTargetState.
 	Object* source = getMachineOwner();
@@ -3201,12 +3149,6 @@ StateReturnType AIAttackPursueTargetState::update()
 //----------------------------------------------------------------------------------------------------------
 void AIAttackPursueTargetState::onExit( StateExitType status )
 {
-	if (TheGlobalData->m_ra3Only)
-	{
-		onExitSage(status);
-		return;
-	}
-
 	// contained by AIAttackState, so no separate timer
 	//CRCDEBUG_LOG(("AIAttackPursueTargetState::onExit() for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
 	AIInternalMoveToState::onExit( status );
@@ -4993,9 +4935,6 @@ void AIAttackAimAtTargetState::loadPostProcess()
 //----------------------------------------------------------------------------------------------------------
 StateReturnType AIAttackAimAtTargetState::onEnter()
 {
-	if (TheGlobalData->m_ra3Only)
-		return onEnterSage();
-
 	// contained by AIAttackState, so no separate timer
 	Object* source = getMachineOwner();
 	Weapon* weapon = source->getCurrentWeapon();
@@ -5099,9 +5038,6 @@ StateReturnType AIAttackAimAtTargetState::onEnter()
 
 StateReturnType AIAttackAimAtTargetState::update()
 {
-	if (TheGlobalData->m_ra3Only)
-		return updateSage();
-
 	// contained by AIAttackState, so no separate timer
 	Object* source = getMachineOwner();
 	AIUpdateInterface* sourceAI = source->getAI();
@@ -5229,12 +5165,6 @@ StateReturnType AIAttackAimAtTargetState::update()
 //----------------------------------------------------------------------------------------------------------
 void AIAttackAimAtTargetState::onExit( StateExitType status )
 {
-	if (TheGlobalData->m_ra3Only)
-	{
-		onExitSage(status);
-		return;
-	}
-
 	// contained by AIAttackState, so no separate timer
 	if (m_canTurnInPlace)
 	{
@@ -5263,9 +5193,6 @@ void AIAttackAimAtTargetState::onExit( StateExitType status )
  */
 StateReturnType AIAttackFireWeaponState::onEnter()
 {
-	if (TheGlobalData->m_ra3Only)
-		return onEnterSage();
-
 	// contained by AIAttackState, so no separate timer
 	DEBUG_ASSERTCRASH(m_att != nullptr, ("m_att may not be null"));
 
@@ -5298,9 +5225,6 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 
 StateReturnType AIAttackFireWeaponState::update()
 {
-	if (TheGlobalData->m_ra3Only)
-		return updateSage();
-
 	// contained by AIAttackState, so no separate timer
 
 	Object *obj = getMachineOwner();
@@ -5431,12 +5355,6 @@ StateReturnType AIAttackFireWeaponState::update()
 	*/
 void AIAttackFireWeaponState::onExit( StateExitType status )
 {
-	if (TheGlobalData->m_ra3Only)
-	{
-		onExitSage(status);
-		return;
-	}
-
 	// contained by AIAttackState, so no separate timer
 	Object *obj = getMachineOwner();
 	obj->clearStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_IS_FIRING_WEAPON, OBJECT_STATUS_IGNORING_STEALTH ) );
@@ -5530,8 +5448,6 @@ void AIAttackState::xfer( Xfer *xfer )
 
 	if (hasMachine && m_attackMachine==nullptr)	{
 		// create new state machine for attack behavior
-		m_attackMachine = CC3DeployStyleAIUpdate::makeAttackMachine(getMachineOwner(), this, m_follow, m_isAttackingObject, m_isForceAttacking);
-		if (m_attackMachine == nullptr)
 		m_attackMachine = newInstance(AttackStateMachine)(getMachineOwner(), this, "AIAttackMachine", m_follow, m_isAttackingObject, m_isForceAttacking  );
 	}
 	if (hasMachine) {
@@ -5641,8 +5557,6 @@ StateReturnType AIAttackState::onEnter()
 
 	// create new state machine for attack behavior
 	//CRCDEBUG_LOG(("AIAttackState::onEnter() - constructing state machine for object %d", getMachineOwner()->getID()));
-	m_attackMachine = CC3DeployStyleAIUpdate::makeAttackMachine(source, this, m_follow, m_isAttackingObject, m_isForceAttacking);
-	if (m_attackMachine == nullptr)
 	m_attackMachine = newInstance(AttackStateMachine)(source, this, "AIAttackMachine", m_follow, m_isAttackingObject, m_isForceAttacking  );
 
 #ifdef STATE_MACHINE_DEBUG
@@ -5700,9 +5614,6 @@ StateReturnType AIAttackState::onEnter()
 
 StateReturnType AIAttackState::update()
 {
-	if (TheGlobalData->m_ra3Only)
-		return updateSage();
-
 	USE_PERF_TIMER(AIAttackState)
 	// if we've met the conditions specified by m_attackParameters, we consider ourselves "successful."
 	if (m_attackParameters && m_attackParameters->shouldExit(getMachine()))
@@ -5817,12 +5728,6 @@ StateReturnType AIAttackState::update()
 //----------------------------------------------------------------------------------------------------------
 void AIAttackState::onExit( StateExitType status )
 {
-	if (TheGlobalData->m_ra3Only)
-	{
-		onExitSage(status);
-		return;
-	}
-
 	USE_PERF_TIMER(AIAttackState)
 	// nope, don't do this, since we may well still have it targeted
 	// even though we're leaving this state. turn it off when we
@@ -6873,9 +6778,6 @@ void AIGuardState::onExit( StateExitType status )
 //----------------------------------------------------------------------------------------------------------
 StateReturnType AIGuardState::update()
 {
-	if (TheGlobalData->m_ra3Only)
-		return updateSage();
-
 	//DEBUG_LOG(("AIGuardState frame %d: %08lx",TheGameLogic->getFrame(),getMachineOwner()));
 
 	if (m_guardMachine == nullptr)
@@ -7023,9 +6925,6 @@ void AIGuardRetaliateState::onExit( StateExitType status )
 //----------------------------------------------------------------------------------------------------------
 StateReturnType AIGuardRetaliateState::update()
 {
-	if (TheGlobalData->m_ra3Only)
-		return updateSage();
-
 	//DEBUG_LOG(("AIGuardRetaliateState frame %d: %08lx",TheGameLogic->getFrame(),getMachineOwner()));
 
 	if (m_guardRetaliateMachine == nullptr)

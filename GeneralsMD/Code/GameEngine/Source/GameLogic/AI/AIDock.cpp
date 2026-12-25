@@ -30,7 +30,6 @@
 
 #include "Common/Module.h"
 #include "Common/Player.h"
-#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AIDock.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -426,7 +425,7 @@ StateReturnType AIDockMoveToEntryState::onEnter()
 	}
 
 	AIUpdateInterface *ai = getMachineOwner()->getAIUpdateInterface();
-	if( ai  &&  ( dock->isAllowPassthroughType() || GameLogicExtension::current().ignoresDockItself() ) )
+	if( ai  &&  dock->isAllowPassthroughType() )
 	{
 		ai->ignoreObstacle( getMachineGoalObject() );
 	}
@@ -514,16 +513,10 @@ StateReturnType AIDockMoveToDockState::onEnter()
 		ai->ignoreObstacle( getMachineGoalObject() );
 		setAdjustsDestination(false);
 	}
-	else if( ai  &&  GameLogicExtension::current().ignoresDockItself() )
-	{
-		ai->ignoreObstacle( getMachineGoalObject() );
-	}
 
 	// since we are moving inside the dock, disallow interruptions
 	getMachine()->lock("AIDockMoveToDockState::onEnter");
 
-	if( ai && getMachineGoalObject() && GameLogicExtension::current().drivesOnInDock( getMachineGoalObject() ) )
-		ai->friend_forgetPathTime();
 
 	// this behavior is an extension of basic MoveTo
 	return AIInternalMoveToState::onEnter();
@@ -736,10 +729,6 @@ StateReturnType AIDockMoveToExitState::onEnter()
 	{
 		ai->ignoreObstacle( getMachineGoalObject() );
 		setAdjustsDestination(false);
-	}
-	else if( ai  &&  GameLogicExtension::current().ignoresDockItself() )
-	{
-		ai->ignoreObstacle( getMachineGoalObject() );
 	}
 
 	// this behavior is an extension of basic MoveTo

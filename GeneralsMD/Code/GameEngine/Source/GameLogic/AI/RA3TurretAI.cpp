@@ -228,12 +228,12 @@ static Bool ra3TurretTargetCond( State *st, void * ) { RA3TurretAI *t = ra3Turre
 // (r27 D S-6b (a)) the original's 10 has no range condition (7FF350 alone); GGC_RA3_TURRET_BUSY10_OLD=1: out of range -> 9
 static Bool ra3BusyFireOutOfRange( State *st, void *ud )
 {
-	return !ra3Busy10On( st->getMachineOwner() ) && outOfWeaponRangeObject( st, ud );
+	return !ra3Busy10On( st->getMachineOwner() ) && sageOutOfWeaponRangeObject( st, ud );
 }
 
 //----------------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, r27 D S-6b (a)) 10, UnitAIBusyState: it stays. Each update, the target there and in reach (the weapon
-	set's own test, outOfWeaponRangeObject), the weapon's request is noted and FIRE's shot tried (SageAIAttackFireWeaponState:
+	set's own test, sageOutOfWeaponRangeObject), the weapon's request is noted and FIRE's shot tried (SageAIAttackFireWeaponState:
 	the PreFire, the clip, the sounds; it fires only when the weapon is ready); never a success or a failure (the turret
 	leaves 10 by its condition, not busy -> 0). GGC_RA3_TURRET_BUSY10_OLD=1, or not rules 4 proper: FIRE's update as
 	before (a shot, back to 9) */
@@ -248,7 +248,7 @@ public:
 		if ( !ra3Busy10On( obj ) )
 			return SageAIAttackFireWeaponState::update();
 		Object *victim = getMachineGoalObject();
-		if ( victim != nullptr && !victim->isEffectivelyDead() && !outOfWeaponRangeObject( this, nullptr ) &&
+		if ( victim != nullptr && !victim->isEffectivelyDead() && !sageOutOfWeaponRangeObject( this, nullptr ) &&
 			 !( obj->getCurrentWeapon() && RA3Weapon::orNone(obj->getCurrentWeapon()).ra3MoveGateBlocks( obj ) ) )	// (E145 12-04, WPN-1)
 		{
 			// OpenCNC (rules 4, E252 12-14, KNOCK_NOFIRE: R51-05, 759DF0's third gate, E2) thrown or lying: no request, no shot this frame
@@ -287,7 +287,7 @@ RA3TurretStateMachine::RA3TurretStateMachine( RA3TurretAI* tai, Object *obj, Asc
 {
 	static const StateConditionInfo fireConditions[] =
 	{
-		StateConditionInfo(outOfWeaponRangeObject, TURRETAI_AIM, nullptr),
+		StateConditionInfo(sageOutOfWeaponRangeObject, TURRETAI_AIM, nullptr),
 		StateConditionInfo(nullptr, INVALID_STATE_ID, nullptr)
 	};
 

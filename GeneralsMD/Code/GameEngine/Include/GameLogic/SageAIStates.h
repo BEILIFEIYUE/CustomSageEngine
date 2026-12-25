@@ -23,14 +23,23 @@
 //
 // Red Alert 3 1.12 has the same classes in its mode 0 machine (AIStateMachine, 816990); the addresses are its. Where ours
 // still does something else, SageAIStates.cpp says so at the function.
-// Not here yet, so Generals' classes in Red Alert 3's machines (their rows in SageFsm::makeGenerals): AIAttackState with
-// AttackStateMachine and its states, AIAttackSquadState, AIAttackAreaState, AIDockState, AIGuardState, AIGuardRetaliateState,
-// AITunnelNetworkGuardState, AIExitInstantlyState, AIHuntState, AIRappelState. For them Generals' AIIdleState,
-// AIInternalMoveToState and AIAttackFireWeaponState keep their SAGE branch (SageAIStatesShared.inl, one text for both).
+// The machines inside the dock and the guards: SageAIDock.h, SageAIGuard.h, SageAIGuardRetaliate.h, SageAITNGuard.h.
 
 #pragma once
 
 #include "GameLogic/AIStateMachine.h"
+
+class SageAIAttackState;
+class SageAttackStateMachine;
+class SageAIGuardMachine;
+class SageAIGuardRetaliateMachine;
+class SageAITNGuardMachine;
+
+/// the conditions of an attack's states (SageAIStates.cpp)
+extern Bool sageOutOfWeaponRangeObject( State *thisState, void *userData );
+extern Bool sageOutOfWeaponRangePosition( State *thisState, void *userData );
+extern Bool sageWantToSquishTarget( State *thisState, void *userData );
+extern Bool sageCannotPossiblyAttackObject( State *thisState, void *userData );
 
 //-----------------------------------------------------------------------------------------------------------
 /// the root machine of a SAGE game's AI module: what runs it (Red Alert 3 1.12: vtable C528E0's update 8233E0, reset 823630,
@@ -66,7 +75,7 @@ private:
 	Bool m_inited;
 	Bool m_noEnterDraw;		///< OpenCNC (rules 4): no random offset drawn on enter (Red Alert 3's native idle)
 
-	void doInitIdleState() { doInitIdleStateSage(); }
+	void doInitIdleState();
 
 public:
 	enum AIIdleTargetingType
@@ -79,20 +88,14 @@ public:
 	/// OpenCNC (rules 4): enter without drawing the look's random initial offset (Red Alert 3's idle enter 7EEE50 draws
 	/// nothing; RA3UnitIdleState)
 	void setNoEnterDraw( Bool on ) { m_noEnterDraw = on; }
-	virtual StateReturnType onEnter() override { return onEnterSage(); }
-	virtual StateReturnType update() override { return updateSage(); }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
 
 protected:
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
-
-
-	// (SageAIStatesShared.inl)
-	StateReturnType onEnterSage();
-	void doInitIdleStateSage();
-	StateReturnType updateSage();
 };
 EMPTY_DTOR(SageAIIdleState)
 
@@ -112,9 +115,9 @@ public:
 		m_goalLayer = LAYER_INVALID;
 	}
 
-	virtual StateReturnType onEnter() override { return onEnterSage(); }
-	virtual void onExit( StateExitType status ) override { onExitSage( status ); }
-	virtual StateReturnType update() override { return updateSage(); }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
 
 protected:
 
@@ -133,7 +136,7 @@ protected:
 	}
 
 private:
-	void startMoveSound() { startMoveSoundSage(); }
+	void startMoveSound();
 
 protected:
 	// snapshot interface
@@ -156,12 +159,6 @@ private:
 protected:
 	Bool					m_waitingForPath;										///< If we are waiting for a path.
 	Bool					m_tryOneMoreRepath;									///< If true, after we complete movement do another compute path.
-
-	// (SageAIStatesShared.inl)
-	StateReturnType onEnterSage();
-	void startMoveSoundSage();
-	void onExitSage( StateExitType status );
-	StateReturnType updateSage();
 };
 EMPTY_DTOR(SageAIInternalMoveToState)
 
@@ -620,9 +617,9 @@ public:
 	{
 	}
 	virtual Bool isAttack() const override { return TRUE; }
-	virtual StateReturnType update() override { return updateSage(); }
-	virtual void onExit( StateExitType status ) override { onExitSage( status ); }
-	virtual StateReturnType onEnter() override { return onEnterSage(); }
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType onEnter() override;
 protected:
 	// snapshot interface STUBBED.
 	virtual void crc( Xfer *xfer ) override {};
@@ -630,11 +627,6 @@ protected:
 	virtual void loadPostProcess() override {};
 private:
 	NotifyWeaponFiredInterface *const m_att;		// this is NOT owned by us and should not be freed
-
-	// (SageAIStatesShared.inl)
-	StateReturnType onEnterSage();
-	StateReturnType updateSage();
-	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(SageAIAttackFireWeaponState)
 
@@ -717,3 +709,443 @@ protected:
 	Bool m_canTurnInPlace;
 };
 EMPTY_DTOR(SageAIFaceState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// the machine of an attack (822F20: 100 the way there, 101 the approach, 103 AIAimFireState; it has no state that only fires)
+class SageAttackStateMachine : public StateMachine
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAttackStateMachine, "SageAttackStateMachine" );
+
+public:
+// Attack states.
+enum StateType CPP_11(: Int)
+	{
+		CHASE_TARGET,													///< Chase a moving target (optionally following it)
+		APPROACH_TARGET,											///< Approach a non-moving target.
+		AIM_AT_TARGET,												///< rotate to face GoalObject or GoalPosition
+		FIRE_WEAPON,													///< fire the machine owner's current weapon
+	};
+	SageAttackStateMachine( Object *owner, SageAIAttackState* att, AsciiString name, Bool follow, Bool attackingObject, Bool forceAttacking );
+
+protected:
+	/// OpenCNC: no states yet, another machine of an attack puts its own (CC3DeployStyleAIUpdate)
+	SageAttackStateMachine( Object *owner, AsciiString name ) : StateMachine( owner, name ) { }
+
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// AIAttackApproachTargetState (vtable C55DE0: enter 818330, update 818D50, cleanup 809AD0)
+class SageAIAttackApproachTargetState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIAttackApproachTargetState, "SageAIAttackApproachTargetState")
+public:
+	SageAIAttackApproachTargetState( StateMachine *machine, Bool follow, Bool attackingObject, Bool forceAttacking ) :
+		SageAIInternalMoveToState( machine, "SageAIAttackApproachTargetState" ),
+		m_follow(follow),
+		m_isAttackingObject(attackingObject),
+		m_isInitialApproach(true),
+		m_isForceAttacking(forceAttacking)
+	{
+		// we're setting m_isInitialApproach to true in the constructor because we want the first pass
+		// through this state to allow a unit to attack incidental targets (if it is turreted)
+	}
+	virtual Bool isAttack() const override { return TRUE; }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+protected:
+	virtual Bool computePath() override;												///< compute the path
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+
+	enum { MIN_RECOMPUTE_TIME = 10 };
+
+	StateReturnType updateInternal();
+
+	Coord3D				m_prevVictimPos;									///< Where we think our victim is
+	UnsignedInt		m_approachTimestamp;							///< When we last computed an approach goal
+	Bool					m_follow;													///< If true, follow object until it dies
+	Bool					m_isAttackingObject;							///< If false, attacking position
+	Bool					m_stopIfInRange;									///< If true, we check and stop as soon we can fire.  Used when we have to path to the object instead of to a firing position.
+	Bool					m_isInitialApproach;							///< If true, we can attack other units along the way. We will check for them every N frames (N specified in AI.ini)
+	Bool					m_isForceAttacking;
+};
+EMPTY_DTOR(SageAIAttackApproachTargetState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// AIAttackPursueTargetState (vtable C55F48: enter 819830, update 80AB40, cleanup 80AB50)
+class SageAIAttackPursueTargetState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIAttackPursueTargetState, "SageAIAttackPursueTargetState")
+public:
+	SageAIAttackPursueTargetState( StateMachine *machine, Bool follow, Bool attackingObject, Bool forceAttacking ) :
+		SageAIInternalMoveToState( machine, "SageAIAttackPursueTargetState" ),
+		m_follow(follow),
+		m_isAttackingObject(attackingObject),
+		m_isInitialApproach(true),
+		m_isForceAttacking(forceAttacking),
+		m_approachTimestamp(0),
+		m_stopIfInRange(false)
+	{
+		// we're setting m_isInitialApproach to true in the constructor because we want the first pass
+		// through this state to allow a unit to attack incidental targets (if it is turreted)
+	}
+	virtual Bool isAttack() const override { return TRUE; }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+protected:
+	virtual Bool computePath() override;												///< compute the path
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+
+	enum { MIN_RECOMPUTE_TIME = 10 };
+
+	StateReturnType updateInternal();
+
+	Coord3D				m_prevVictimPos;									///< Where we think our victim is
+	UnsignedInt		m_approachTimestamp;							///< When we last computed an approach goal
+	Bool					m_follow;													///< If true, follow object until it dies
+	Bool					m_isAttackingObject;							///< If false, attacking position
+	Bool					m_stopIfInRange;									///< If true, we check and stop as soon we can fire.  Used when we have to path to the object instead of to a firing position.
+	Bool					m_isInitialApproach;							///< If true, we can attack other units along the way. We will check for them every N frames (N specified in AI.ini)
+	Bool					m_isForceAttacking;
+};
+EMPTY_DTOR(SageAIAttackPursueTargetState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// AIAttackAimAtTargetState (vtable C52CF8: enter 828F50, update 8290A0, cleanup 7F0B10; the attack machine has AIAimFireState there, C52D68: 81B5B0 / 81B610 / 7F0BD0)
+class SageAIAttackAimAtTargetState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIAttackAimAtTargetState, "SageAIAttackAimAtTargetState")
+public:
+	SageAIAttackAimAtTargetState( StateMachine *machine, Bool attackingObject, Bool forceAttacking ) :
+		State( machine, "SageAIAttackAimAtTargetState" ),
+		m_isAttackingObject(attackingObject),
+		m_canTurnInPlace(false),
+		m_isForceAttacking(forceAttacking),
+		m_setLocomotor(false)
+	{
+	}
+	virtual Bool isAttack() const override { return TRUE; }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+private:
+	const Bool m_isAttackingObject;
+	Bool m_canTurnInPlace;
+	Bool m_setLocomotor;
+	Bool m_isForceAttacking;
+	Int m_keptLocomotorSet = -1;	///< OpenCNC (rules 4, LC-3): the locomotor set kept at the enter (-1, LOCOMOTORSET_INVALID: none); not saved
+};
+EMPTY_DTOR(SageAIAttackAimAtTargetState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 9 / 12 / 48 / 49 AIAttackState (vtable C53168: enter 824A30, update 80CBB0, cleanup 80CF20), and 10 / 11 AIStartAttackObjState (C53078: 7FC500) before them
+class SageAIAttackState : public State, public NotifyWeaponFiredInterface
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIAttackState, "SageAIAttackState")
+public:
+
+	SageAIAttackState( StateMachine *machine, Bool follow, Bool attackingObject, Bool forceAttacking, AttackExitConditionsInterface* attackParameters);
+	//~SageAIAttackState();
+
+	virtual Bool isAttack() const override { return TRUE; }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+
+	virtual void notifyFired() override { /* nothing */ }
+	virtual void notifyNewVictimChosen(Object* victim) override;
+	virtual const Coord3D* getOriginalVictimPos() const override { return &m_originalVictimPos; }
+	virtual Bool isWeaponSlotOkToFire(WeaponSlotType wslot) const override { return true; }
+	virtual Bool firesOnEntry() override;		///< (S3-2) the owner's body aim (AIUpdateInterface)
+	virtual void notePermitted() override;
+	virtual Bool isAttackingObject() const override { return m_isAttackingObject; }
+	virtual Bool isForceAttacking() const { return m_isForceAttacking; }
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+
+	Bool chooseWeapon();
+
+	SageAttackStateMachine*							m_attackMachine;						///< state sub-machine for attack behavior
+	AttackExitConditionsInterface*	m_attackParameters;					///< these are not owned by this, and will not be deleted on destruction
+	Team*														m_victimTeam;								///< recorded onEnter because if it changes during attack , it may no longer be a valid target.
+	Coord3D													m_originalVictimPos;				///< position of first obj/pos attacked... used for ContinueAttackRange.
+	const Weapon*						m_lockedWeaponOnEnter;
+	const Bool							m_follow;
+	const Bool							m_isAttackingObject;								// if false, attacking position
+	const Bool							m_isForceAttacking;
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// 22 / 23 AIAttackSquadState (vtable C53218: enter 837380, update 837460, cleanup 7F10C0)
+class SageAIAttackSquadState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIAttackSquadState, "SageAIAttackSquadState")
+public:
+	SageAIAttackSquadState( StateMachine *machine, AttackExitConditionsInterface *attackParameters = nullptr) :
+			State( machine , "SageAIAttackSquadState") {	}
+	//~SageAIAttackSquadState();
+
+	virtual Bool isAttack() const override { return m_attackSquadMachine ? m_attackSquadMachine->isInAttackState() : FALSE; }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+	Object *chooseVictim();
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	StateMachine *m_attackSquadMachine;						///< state sub-machine for attack behavior
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// 14 AIDockState (vtable C53280: enter 81B790, update 7F1180, cleanup 7F1120)
+class SageAIDockState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIDockState, "SageAIDockState")
+public:
+	SageAIDockState( StateMachine *machine ) : State( machine, "SageAIDockState" ), m_dockMachine(nullptr), m_usingPrecisionMovement(FALSE) { }
+	//~SageAIDockState();
+	virtual Bool isAttack() const override { return m_dockMachine ? m_dockMachine->isInAttackState() : FALSE; }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	StateMachine *m_dockMachine;				///< state sub-machine for docking behavior
+	Bool m_usingPrecisionMovement;			///< keep a record of precision movement so we can restore the right state on exit
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// Generals' "exit now": 1.12 has no such state (neither 816990 nor 810BD0 makes one)
+class SageAIExitInstantlyState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIExitInstantlyState, "SageAIExitInstantlyState")
+protected:
+	ObjectID m_entryToClear;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+public:
+	SageAIExitInstantlyState( StateMachine *machine ) : State( machine, "SageAIExitInstantlyState" ) { }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+};
+EMPTY_DTOR(SageAIExitInstantlyState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 16 AIGuardState (vtable C534E8: enter 7F1790, update 7F1830, cleanup 7F17F0); 79 AIGuardAreaState and 80 AIGuardObjectState are states of their own there
+class SageAIGuardState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIGuardState, "SageAIGuardState")
+public:
+	SageAIGuardState( StateMachine *machine ) : State( machine, "SageAIGuardState" ), m_guardMachine(nullptr)
+	{
+		m_guardMachine = nullptr;
+	}
+	//~SageAIGuardState();
+	virtual Bool isAttack() const override;
+	virtual Bool isGuardIdle() const override;
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	SageAIGuardMachine *m_guardMachine;					///< state sub-machine for guard behavior
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// 60 AIGuardRetaliateState (vtable C53698: enter 81BCB0, update 7F1B80, cleanup 7F1B40)
+class SageAIGuardRetaliateState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIGuardRetaliateState, "SageAIGuardRetaliateState")
+public:
+	SageAIGuardRetaliateState( StateMachine *machine ) : State( machine, "SageAIGuardRetaliateState" ), m_guardRetaliateMachine(nullptr) {}
+	//~SageAIGuardRetaliateState();
+	virtual Bool isAttack() const override;
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	SageAIGuardRetaliateMachine *m_guardRetaliateMachine;					///< state sub-machine for retaliate behavior
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// 24 AITunnelNetworkGuardState (vtable C53700: enter 829190, update 7FD000, cleanup 7F1B40)
+class SageAITunnelNetworkGuardState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAITunnelNetworkGuardState, "SageAITunnelNetworkGuardState")
+public:
+	SageAITunnelNetworkGuardState( StateMachine *machine ) : State( machine, "SageAITunnelNetworkGuardState" ), m_guardMachine(nullptr)
+	{
+		m_guardMachine = nullptr;
+	}
+	//~SageAIGuardState();
+	virtual Bool isAttack() const override;
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	SageAITNGuardMachine *m_guardMachine;					///< state sub-machine for guard behavior
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// Generals' hunt: 1.12 has no such state (neither 816990 nor 810BD0 makes one)
+class SageAIHuntState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIHuntState, "SageAIHuntState")
+public:
+	SageAIHuntState( StateMachine *machine ) : State( machine, "SageAIHuntState" ), m_huntMachine(nullptr)
+	{
+		m_nextEnemyScanTime = 0;
+	}
+	//~SageAIHuntState();
+	virtual Bool isAttack() const override;
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	StateMachine* m_huntMachine;					///< state sub-machine for hunt behavior
+	UnsignedInt m_nextEnemyScanTime;			///< time of last enemy scan
+	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// OpenCNC (R11.5 (6)): was a constant
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// 31 AIAttackAreaState (vtable C53770: enter 7F1C80, update 81BD30, cleanup 7F73C0)
+class SageAIAttackAreaState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIAttackAreaState, "SageAIAttackAreaState")
+public:
+	SageAIAttackAreaState( StateMachine *machine ) : State( machine, "SageAIAttackAreaState" ), m_attackMachine(nullptr),
+		m_nextEnemyScanTime(0) { }
+	//~SageAIAttackAreaState();
+	virtual Bool isAttack() const override { return m_attackMachine ? m_attackMachine->isInAttackState() : FALSE; }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	StateMachine *m_attackMachine;					///< state sub-machine for attack behavior
+	UnsignedInt m_nextEnemyScanTime;			///< time of last enemy scan
+	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// OpenCNC (R11.5 (6)): was a constant
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// Generals' rappel: 1.12 has no such state (neither 816990 nor 810BD0 makes one)
+class SageAIRappelState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIRappelState, "SageAIRappelState")
+protected:
+	Real m_rappelRate;
+	Real m_destZ;
+	Bool m_targetIsBldg;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+public:
+	SageAIRappelState( StateMachine *machine );
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+};
+EMPTY_DTOR(SageAIRappelState)
