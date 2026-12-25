@@ -263,8 +263,9 @@ void RA3LureObjectsUpdate::crc(Xfer *xfer)
 }
 void RA3LureObjectsUpdate::xfer(Xfer *xfer)
 {
-	XferVersion v = 1;
-	xfer->xferVersion(&v, 1);
+	const XferVersion currentVersion = 2;	// 2: whether it took the owner's team, in place of the team it had
+	XferVersion version = currentVersion;
+	xfer->xferVersion(&version, currentVersion);
 	UpdateModule::xfer(xfer);
 	UnsignedShort count = (UnsignedShort)m_lured.size();
 	xfer->xferUnsignedShort(&count);
@@ -274,7 +275,14 @@ void RA3LureObjectsUpdate::xfer(Xfer *xfer)
 	{
 		xfer->xferObjectID(&m_lured[i].victimId);
 		xfer->xferObjectID(&m_lured[i].markerId);
-		xfer->xferBool(&m_lured[i].tookTeam);
+		if (version >= 2)
+			xfer->xferBool(&m_lured[i].tookTeam);
+		else
+		{
+			TeamID had = TEAM_ID_INVALID;
+			xfer->xferUser(&had, sizeof(had));
+			m_lured[i].tookTeam = had != TEAM_ID_INVALID;
+		}
 	}
 }
 void RA3LureObjectsUpdate::loadPostProcess() { UpdateModule::loadPostProcess(); }
