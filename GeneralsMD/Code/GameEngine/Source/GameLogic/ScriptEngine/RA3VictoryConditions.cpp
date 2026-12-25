@@ -46,7 +46,7 @@ public:
 	virtual Bool hasSinglePlayerBeenDefeated(Player *player) override;
 
 protected:
-	virtual Bool areScriptsDeciding() const override { return RA3Scripts::hasRA3Scripts() || RA3Tutorial::isActive(); }
+	virtual Bool areScriptsDeciding() const override { return RA3Scripts::decideVictoryAlone(); }
 	virtual Bool needsOpponent() const override { return TRUE; }
 	virtual Bool showsDefeatMessage() const override { return FALSE; }		///< (R7.8) only the announcement
 	virtual void announce(Player *player, Bool won) override;

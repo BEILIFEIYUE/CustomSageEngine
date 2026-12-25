@@ -45,6 +45,7 @@
 #include "GameLogic/RA3PlayerTech.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3PushGame.h"
+#include "GameLogic/RA3RedAlertManager.h"
 #include "GameLogic/RA3Scripts.h"
 #include "WWMath/DetMath.h"
 
@@ -263,6 +264,14 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 		case GameMessage::MSG_RA3_RALLY:
 		{
 			RA3Commands::execute(msg, player);
+			break;
+		}
+		// Uprising's (0x858BB0)
+		case GameMessage::MSG_RA3_RED_ALERT:
+		{
+			RA3RedAlertManager *alert = RA3Player::of(player) ? RA3Player::of(player)->getRA3RedAlertManager() : nullptr;
+			if (alert && msg->getArgumentCount() > 0)
+				alert->startDeposit(static_cast<UnsignedInt>(max(0, msg->getArgument(0)->integer)));
 			break;
 		}
 		// OpenCNC (Red Alert 3, R11.3): the reverse move order: what is selected moves there, as MSG_DO_MOVETO; the ones whose

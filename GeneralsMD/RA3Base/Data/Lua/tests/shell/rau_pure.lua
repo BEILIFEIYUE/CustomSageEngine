@@ -2,8 +2,8 @@
 --
 --   generalszh.exe ... -raugame <RAU dir> -win -xres 1280 -yres 720 -ra3ui tests/shell/rau_pure
 --
--- Verifies Uprising's 7-heading main menu (no Versus / LAN / Online, ComLink hidden, Tutorial / Campaign / Scenario
--- disabled placeholders, top-level Skirmish button, personalityImageMC hero image loaded) and navigation to Skirmish.
+-- Verifies Uprising's 7-heading main menu (no Versus / LAN / Online, ComLink hidden, Tutorial open,
+-- top-level Skirmish button, personalityImageMC hero image loaded) and navigation to Skirmish.
 
 local ui = require("ui")
 require("main")
@@ -43,8 +43,8 @@ ui.after(300, function()
          "personalityImageMC visible with Uprising hero image (" .. tostring(pClip and pClip.image) .. ")")
 
   expect(#mainmenu.HEADINGS == 7, "7 Uprising main menu headings")
-  expect(mainmenu.HEADINGS[1].label == "$Tutorial_MenuButton" and mainmenu.HEADINGS[1].enabled == false,
-         "heading 1 Tutorial is disabled placeholder")
+  expect(mainmenu.HEADINGS[1].label == "$Tutorial_MenuButton" and mainmenu.HEADINGS[1].enabled == true,
+         "heading 1 Tutorial is enabled")
   expect(mainmenu.HEADINGS[2].label == "$Campaign_MenuButton" and #mainmenu.HEADINGS[2].items == 5,
          "heading 2 Campaign has 5 Uprising items")
   expect(mainmenu.HEADINGS[2].items[1].enabled == true
@@ -60,7 +60,7 @@ ui.after(300, function()
          "heading 5 Profiles has 3 Uprising items (no Stats)")
 
   ui.after(200, function()
-    -- Clicking disabled Tutorial heading (#1) must stay on main
+    -- Clicking the Tutorial heading (#1) opens the lessons
     local menu = mainmenu.menu()
     local tutHit = menu and menu:hitRegion(1)
     if tutHit then
@@ -70,7 +70,11 @@ ui.after(300, function()
         ui.input.click((x0 + x1) / 2, (y0 + y1) / 2)
       end
     end
-    expect(shell.current() == "main" and not shell.busy(), "disabled Tutorial heading does nothing on click")
+    ui.after(1500, function()
+    expect(shell.current() == "tutorial" and #(game.tutorials() or {}) == 6, "Tutorial opens the six lessons (" .. tostring(shell.current()) .. ")")
+    shell.go("main")
+    ui.after(1500, function()
+    menu = mainmenu.menu()
 
     -- Clicking top-level Skirmish heading (#4) navigates directly to skirmish
     local skHit = menu and menu:hitRegion(4)
@@ -180,6 +184,8 @@ ui.after(300, function()
           finish()
         end
       end)
+    end)
+    end)
     end)
   end)
 end)

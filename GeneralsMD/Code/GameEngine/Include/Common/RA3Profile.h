@@ -245,6 +245,7 @@ struct ScenarioItem
 	std::string mapPreview;						///< "file:data\maps\official\...\*_art.tga"
 	int playerStartPosition = 1;
 	int playerTeam = 1;
+	uint32_t playerColor = 0;
 	float parTimeSeconds = 0.0f;
 	std::string parTimeFormatted;				///< "MM:SS"
 	int parTimeScoreBonus = 0;
@@ -342,10 +343,10 @@ struct ScenarioProgress
 	int mainlineCompletedCount = 0;
 	int mainlineTotalCount = 0;
 	int totalScenarios = 50;
-	int completionPercent = 0;					///< 0..100
+	int completionPercent = 0;					///< 0..100: a challenge won over its par time counts half (0x4DDD10)
 	int totalBestSeconds = 0;
 	std::string totalBestTimeFormatted = "00:00:00";
-	int emergencyFund = 0;						///< capped at maxRedAlertDeposit (50000)
+	int emergencyFund = 0;						///< no limit (0x4E9700); maxRedAlertDeposit is what one red alert takes at most
 	bool introSeen = false;
 	bool mainlineCompleteSeen = false;
 	bool allCompleteSeen = false;
@@ -357,8 +358,12 @@ struct ScenarioProgress
 const ScenarioCatalog &scenarioCatalog();
 ScenarioProgress scenarioState(bool testFile = false);
 bool selectScenario(const char *uiName, const char *preferredFaction = nullptr, bool testFile = false);
+/// efficiency: what the player's units destroyed cost / what those he made cost (below 0: 1, a test's); fundTaken: the red
+/// alert's money was taken, no reward (0x4E9700, 0x4DD940)
 ScenarioPostGameResult completeScenario(const char *uiName, int completionSeconds, const char *faction,
-                                        bool testFile = false);
+                                        bool testFile = false, float efficiency = -1.0f, bool fundTaken = false);
+/// (0x4DAFD0) takes the emergency fund out, at most maxRedAlertDeposit; what it was
+int takeEmergencyFund(bool testFile = false);
 bool markScenarioMilestoneSeen(const char *milestone, bool testFile = false);
 bool resetScenarioState(bool unlockAll = false, bool testFile = false);
 

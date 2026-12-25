@@ -53,6 +53,10 @@ public:
 	Real getThreatModifier(Int attribute) const;
 
 	void activateRedAlert();
+	/// Uprising's (0x854F10), a Commander's Challenge only: his units gain all their levels, the money comes a chunk a frame;
+	/// once it is all there the alert is over and the threat gone (0x85C520)
+	void startDeposit(UnsignedInt amount);
+	void updateDeposit();
 	Bool isRedAlertActive() const { return m_redAlertStartFrame != 0; }
 	UnsignedInt getRedAlertStartFrame() const { return m_redAlertStartFrame; }
 	Real getRedAlertModifier(Int attribute) const;
@@ -73,4 +77,5 @@ private:
 	const RA3RedAlertTemplate *m_template;
 	Real m_threat;
 	UnsignedInt m_redAlertStartFrame;
+	UnsignedInt m_deposit;		///< startDeposit: what is still to come (not saved: a challenge cannot be, 0xA90E60)
 };

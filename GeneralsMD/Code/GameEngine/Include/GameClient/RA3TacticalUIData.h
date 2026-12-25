@@ -355,6 +355,8 @@ const std::string &fontDirectory();
 const std::vector<FontDefaultEntry> &fontDefaults();
 bool fontTranslation(const char *fontName, float &outTranslateX, float &outTranslateY);
 bool fontAntiAliased(const char *fontName, uint32_t pointSize, bool defaultValue = true);
+const std::string &redAlertReadySound();
+const std::string &redAlertSound();
 const std::string &techPointAwardedSound();
 std::string hudElementHotKeySlot(const char *elementName);
 bool buttonHelp(const char *buttonAssetName, SimpleHelp &out);

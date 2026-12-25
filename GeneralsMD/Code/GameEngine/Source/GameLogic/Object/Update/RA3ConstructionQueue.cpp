@@ -577,9 +577,12 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 			pos.y += dy / length * spacing * i;
 		}
 		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-		if (!RA3BuildabilityGrid::canPlace(what, pos, player, angle) ||
-		    TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle, BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
-		                                              yard, player) != LBC_OK)
+		if (!RA3BuildabilityGrid::canPlace(what, pos, player, angle))
+			continue;
+		const LegalBuildCode legal = TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
+			BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP, yard, player);
+		// (as whyNotHere, or the first piece is refused where its ghost was green)
+		if (legal != LBC_OK && (placed > 0 || legal != LBC_OBJECTS_IN_THE_WAY || whyNotHere(what, pos, angle) != nullptr))
 			continue;
 		if (placed > 0)
 		{

@@ -117,6 +117,8 @@ void postStop();
 void postMoveFacing(const Coord3D &where, Real angle, Bool reverse = FALSE, Int formation = -1);
 /// (S3-1) the order mode: 0 normal, 1 queue, 2 planning (MSG_RA3_ORDER_MODE; GameLogic/RA3OrderChain.h)
 void postOrderMode(Int mode);
+/// Uprising's red alert in a Commander's Challenge, with the money it brings (MSG_RA3_RED_ALERT)
+void postRedAlert(UnsignedInt money);
 void postEvacuate();
 void postEnter(const Object *into);
 void postPurchaseProtocol(const RA3PlayerTech *tech);

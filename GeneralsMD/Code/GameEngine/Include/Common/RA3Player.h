@@ -89,6 +89,9 @@ public:
 	Real getRA3ThreatModifier(Int attribute) const;
 	void activateRA3RedAlert();
 	Bool isRA3RedAlert() const;
+	/// (85C840, 8662C0: the score's +320) what the enemy units he destroyed cost / what the units he made cost; not saved:
+	/// only a Commander's Challenge asks, and it cannot be saved (A90E60)
+	Real getRA3Efficiency() const;
 	void ra3StorePush(const AsciiString &name);
 	UnsignedInt ra3StoreCount() const;
 	AsciiString ra3StorePop();
@@ -180,5 +183,7 @@ private:
 	Int										m_ra3HandicapPercent = 0;		///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x7DF870 / 0x79DCC0)
 	std::vector<UnsignedInt> m_ra3EnergyDisablers;	///< (SAVE, version 15) addEnergyDisabler
 	Real m_ra3Fraction = 0.0f;						///< (SAVE, version 15) OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: 8493A0's +16) what ra3Whole kept back
+	Int m_ra3CostBuilt = 0;							///< getRA3Efficiency
+	Int m_ra3CostDestroyed = 0;
 	static Int s_ra3NoCheat;						///< (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) NoCheatScope's count
 };

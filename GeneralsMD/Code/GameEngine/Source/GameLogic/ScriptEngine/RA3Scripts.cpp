@@ -10220,6 +10220,12 @@ unsigned scriptOutlineOf(const Object *obj)
 	return (it != st.scriptOutlines.end()) ? it->second : 0;
 }
 
+void disallowBuilding(const Player *player, const char *name)
+{
+	if (player)
+		state().disallowedBuildings[player->getPlayerIndex()].insert(RA3Tutorial::normalizeName(name));
+}
+
 Bool isBuildingAllowedForPlayer(const Player *player, const ThingTemplate *tmpl)
 {
 	if (!player || !tmpl)
@@ -10318,6 +10324,13 @@ void collectReferencedAssets(std::vector<AsciiString> &outObjects, std::vector<A
 Bool hasRA3Scripts()
 {
 	return state().hasRA3;
+}
+
+Bool decideVictoryAlone()
+{
+	if (uprisingRules() && TheGameLogic && TheGameLogic->isInSkirmishGame())
+		return FALSE;
+	return hasRA3Scripts() || RA3Tutorial::isActive();
 }
 
 const char *scriptVictoryResult()

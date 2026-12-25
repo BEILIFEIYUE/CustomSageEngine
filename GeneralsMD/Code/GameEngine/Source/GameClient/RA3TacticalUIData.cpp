@@ -258,6 +258,7 @@ struct TacticalState
 	std::string exitContainerTitleFmt;
 	std::string exitContainerDesc;
 	std::string techPointSound = "U_PowerPointReceived";
+	std::string redAlertReadySound, redAlertSound;	///< Uprising's (0xACC030)
 	std::string voiceToggleSlot, voiceTalkSlot;
 	SimpleHelp voiceModeHelp, voiceTalkHelp;
 
@@ -906,6 +907,16 @@ void ensureLoaded()
 		}
 	}
 
+	if (const Sage::Asset *a = firstOfType(db, "MiscAudio"))
+	{
+		const Sage::XmlView v = Sage::XmlView::of(a, *layout);
+		if (v.valid() && Sage::isUprisingData())
+		{
+			g_ui.redAlertReadySound = refInstanceName(db, v, "GuiRedAlertAvailableSound");
+			g_ui.redAlertSound = refInstanceName(db, v, "GuiRedAlertActivatedSound");
+		}
+	}
+
 	// UIMouseTacticalPlayerTechStoreButton
 	if (const Sage::Asset *a = firstOfType(db, "UIMouseTacticalPlayerTechStoreButton"))
 	{
@@ -1405,6 +1416,8 @@ const std::vector<QuickChatMessageEntry> &quickChatMessages() { ensureLoaded(); 
 const std::vector<CommandButtonFactionSpec> &commandButtonFactions() { ensureLoaded(); return g_ui.cmdButtonFactions; }
 const std::string &fontDirectory() { ensureLoaded(); return g_ui.fontDir; }
 const std::vector<FontDefaultEntry> &fontDefaults() { ensureLoaded(); return g_ui.fontDefaults; }
+const std::string &redAlertReadySound() { ensureLoaded(); return g_ui.redAlertReadySound; }
+const std::string &redAlertSound() { ensureLoaded(); return g_ui.redAlertSound; }
 const std::string &techPointAwardedSound() { ensureLoaded(); return g_ui.techPointSound; }
 const std::vector<std::string> &mainCommandBarButtonSlots() { ensureLoaded(); return g_ui.mainBarButtonSlots; }
 const std::vector<std::string> &playerPowerSlots() { ensureLoaded(); return g_ui.powerSlots; }

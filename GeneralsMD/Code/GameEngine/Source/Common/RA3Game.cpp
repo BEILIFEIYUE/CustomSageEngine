@@ -31,6 +31,7 @@
 #include "Common/SageSettings/SageSettingsSource.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/RA3Profile.h"
+#include "Common/RAUChallenge.h"
 #include "Common/RA3Tutorial.h"
 
 #include "Common/ActionManager.h"
@@ -8119,6 +8120,43 @@ const char *RA3Game::activeChallenge()
 	return TheGameLogic && TheGameLogic->isInSkirmishGame() ? g_challenge.c_str() : "";
 }
 
+std::vector<Int> RA3Game::skirmishMoney(Int &byDefault)
+{
+	std::vector<Int> list;
+	byDefault = 0;
+	// +8 LoCash, +12 HiCash, +16 ChoiceStepAmount, +20 DefaultChoiceIndex (from 1)
+	const SageAssetManager *mgr = SageAssetManager::active();
+	const Sage::Asset *rules = mgr ? mgr->find("MpGameRules", "TheMpGameRules") : nullptr;
+	if (rules && rules->data && rules->size >= 24)
+	{
+		const Int lo = static_cast<Int>(rules->u32(8)), hi = static_cast<Int>(rules->u32(12));
+		const Int step = static_cast<Int>(rules->u32(16)), index = static_cast<Int>(rules->u32(20));
+		for (Int v = lo; step > 0 && v <= hi && list.size() < 64; v += step)
+			list.push_back(v);
+		if (index >= 1 && index <= static_cast<Int>(list.size()))
+			byDefault = list[index - 1];
+	}
+	if (TheMultiplayerSettings)
+	{
+		if (list.empty())
+			for (const Money &m : TheMultiplayerSettings->getStartingMoneyList())
+				list.push_back(m.countMoney());
+		if (byDefault == 0)
+			byDefault = TheMultiplayerSettings->getDefaultStartingMoney().countMoney();
+	}
+	return list;
+}
+
+const char *RA3Game::lastChallenge()
+{
+	return g_challenge.c_str();
+}
+
+void RA3Game::clearChallenge()
+{
+	g_challenge.clear();
+}
+
 void RA3Game::startSkirmish()
 {
 	if (!TheGlobalData || TheGlobalData->m_ra3Skirmish.isEmpty())
@@ -9007,6 +9045,7 @@ void RA3Game::update()
 	{
 		RA3Tutorial::update();
 		RA3CampaignData5::update();
+		RAUChallenge::update();
 	}
 	// (R5.12) the weapons' firing loops that should stop
 	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame())
@@ -9188,6 +9227,7 @@ void RA3Game::reset()
 	RA3VisualSettings6::reset();
 	RA3AudioSettings4::reset();
 	RA3CampaignData5::onGameReset();
+	RAUChallenge::onGameReset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
 	// (R11.1) the gap log of the game that ended (nothing when it was written already, or nothing happened)

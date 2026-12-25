@@ -38,14 +38,19 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3ExperienceTracker.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Scripts.h"
+
+#include <algorithm>
 
 //-------------------------------------------------------------------------------------------------
 RA3RedAlertManager::RA3RedAlertManager(Player *owner)
 	: m_owner(owner),
 	  m_template(nullptr),
 	  m_threat(0.0f),
-	  m_redAlertStartFrame(0)
+	  m_redAlertStartFrame(0),
+	  m_deposit(0)
 {
 }
 
@@ -60,6 +65,7 @@ void RA3RedAlertManager::init(const RA3RedAlertTemplate *tmpl)
 	m_template = tmpl;
 	m_threat = 0.0f;
 	m_redAlertStartFrame = 0;
+	m_deposit = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -170,7 +176,7 @@ void RA3RedAlertManager::updateOneSecond()
 			m_threat = 0.0f;
 	}
 
-	if (m_redAlertStartFrame != 0 && m_template && TheGameLogic)
+	if (m_redAlertStartFrame != 0 && m_template && TheGameLogic && !Sage::isUprisingData())	// 0x85F120: no damage there
 	{
 		const UnsignedInt increaseFrames = (UnsignedInt)REAL_TO_INT_FLOOR(m_template->getBuildingDamageIncreaseTime() * LOGICFRAMES_PER_SECOND);
 		const Bool later = TheGameLogic->getFrame() - m_redAlertStartFrame >= increaseFrames;
@@ -200,8 +206,47 @@ void RA3RedAlertManager::updateOneSecond()
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3RedAlertManager::startDeposit(UnsignedInt amount)
+{
+	if (!m_owner || !m_template || !TheGameLogic || amount == 0 || m_redAlertStartFrame != 0 || getThreatLevel() < 2)
+		return;
+	m_redAlertStartFrame = std::max(TheGameLogic->getFrame(), 1u);
+	m_deposit = amount;
+	// 0x84B260
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_owner || !o->isKindOf(KINDOF_CAN_ATTACK) || o->isKindOf(KINDOF_STRUCTURE) || o->isEffectivelyDead())
+			continue;
+		RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(o);
+		for (Int rank = -1; tracker && tracker->canGainExpForLevel(1) && tracker->getCurrentRank() != rank; )
+		{
+			rank = tracker->getCurrentRank();
+			tracker->setMinVeterancyLevel(static_cast<VeterancyLevel>(rank), TRUE);
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3RedAlertManager::updateDeposit()
+{
+	if (m_deposit == 0)
+		return;
+	const UnsignedInt chunk = std::min(m_deposit, std::max(getMaxDepositChunkSize(), 1u));
+	RA3Player::of(m_owner)->depositRA3Category(chunk, 20);
+	m_deposit -= chunk;
+	if (m_deposit == 0)
+	{
+		m_redAlertStartFrame = 0;
+		m_threat = 0.0f;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3RedAlertManager::activateRedAlert()
 {
+	// 0x854F10: Uprising's has no other than a challenge's
+	if (Sage::isUprisingData())
+		return;
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !m_owner || !m_template || m_redAlertStartFrame != 0 || !m_owner->isPlayableSide())
 		return;
 

@@ -44,6 +44,11 @@ class ThingTemplate;
 
 namespace RA3Scripts
 {
+/// the map's scripts alone say who has won: a mission. Uprising's skirmishes and challenges have maps with scripts too, there
+/// the players can also be eliminated (0x57E7C0)
+Bool decideVictoryAlone();
+/// 0x853FD0: the player may not make it (as ALLOW_DISALLOW_ONE_BUILDING)
+void disallowBuilding(const Player *player, const char *name);
 
 struct NamedCamera
 {

@@ -624,6 +624,7 @@ public:
 		MSG_RA3_REVERSE_MOVE,												///< (location) (R11.3) what is selected moves there, the ones that can backwards ("Current Selection" is assumed)
 		MSG_RA3_MOVE_FACING,												///< (location, Real angle) (S3) what is selected moves there and turns to the angle once there (the original's command 2C: a move dragged to face; GameLogicDispatch)
 		MSG_RA3_ORDER_MODE,													///< (Int mode) (S3-1) the player's order mode: 0 normal, 1 queue, 2 planning (the original's message 559; GameLogic/RA3OrderChain.h)
+		MSG_RA3_RED_ALERT,													///< (Int money) Uprising's red alert in a Commander's Challenge: the emergency fund's money (the original's message 575; Common/RAUChallenge.h)
 
 		MSG_BEGIN_DEBUG_NETWORK_MESSAGES = 1900,		///< network messages that exist only in debug/internal builds. all grouped separately.
 

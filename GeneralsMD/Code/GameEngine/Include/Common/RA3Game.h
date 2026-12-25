@@ -137,6 +137,11 @@ struct SkirmishSlot
 bool startSkirmish(const char *map, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why, const char *challenge = nullptr);
 /// the Commander's Challenge that is played (0x4F8BA0 +24); "": none
 const char *activeChallenge();
+/// ... also once its game is no more
+const char *lastChallenge();
+/// the starting money a skirmish can have (MpGameRules' SkirmishStartCash, 0x8603B0), and what it has unless another is chosen
+std::vector<Int> skirmishMoney(Int &byDefault);
+void clearChallenge();
 /// (R8) the difficulty and personality the front end chose for a slot's AI ("": none)
 const char *skirmishAIDifficulty(int slot);
 const char *skirmishAIPersonality(int slot);

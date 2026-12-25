@@ -264,11 +264,9 @@ local steps = {
         expect(sst and sst.scenario == "Scenario_01" and sst.faction == "Allies" and sst.enemyCount >= 1,
                "Scenario_01 setup loaded with Allies selected and enemy portrait icon")
         memo.launchedChallenge = true
-        expect(scenariosetup.play(210), "Launch Scenario_01 under par (210s <= 270s)")
-        return false
-      end
-      if shell.current() == "engagingload" and not shell.busy() then
-        ui.input.key("SPACE")
+        -- (played for real: tests/challenge/play)
+        expect(game.completeScenario("Scenario_01", 210, "Allies").valid and shell.go("scenariopostgame"),
+               "Scenario_01 won under par (210s <= 270s)")
         return false
       end
       if not memo.checkedPostGame then

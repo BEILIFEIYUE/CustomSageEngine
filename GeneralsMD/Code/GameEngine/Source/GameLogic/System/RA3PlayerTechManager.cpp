@@ -657,6 +657,9 @@ void RA3PlayerTechManager::update()
 	// Per-frame shared special-power timer maintenance (0x006E40E0)
 	updateSharedPowerTimers();
 
+	if (RA3RedAlertManager *alert = RA3Player::of(m_owner)->getRA3RedAlertManager())
+		alert->updateDeposit();
+
 	// Per-second threat decay, RedAlert building damage, and TechRank point accumulation
 	if (TheGameLogic->getFrame() == 0 || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)
 		return;
