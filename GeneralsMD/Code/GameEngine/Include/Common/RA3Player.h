@@ -54,6 +54,97 @@ public:
 	UnsignedInt cheatScaled( UnsignedInt amount );
 	virtual Bool seesStealthed( const Object *obj ) const override;
 	virtual void setDefaultTeam() override;
+
+	// objects, teams (08)
+	virtual void initFromDict( const Dict *d ) override;							///< 8562F0
+	virtual void becomingTeamMember( Object *obj, Bool yes ) override;				///< 78DBB0's part of the player's: 7191D0
+	virtual void becomingLocalPlayer( Bool yes ) override;							///< 849E50
+	virtual void onUnitCreated( Object *factory, Object *unit ) override;			///< 84D460
+	virtual void onStructureConstructionComplete( Object *builder, Object *structure, Bool isRebuild ) override;	///< 838AB0
+	virtual void killPlayer() override;												///< 84D4E0
+	virtual void transferAssetsFromThat( Player *that ) override;					///< 852670
+	// Only Generals' scripts and its skirmish AI call these: Red Alert 3's scripts have their own (RA3ScriptOps.inl)
+	virtual void onStructureUndone( Object * ) override { }
+	virtual void setUnitsShouldHunt( Bool, CommandSourceType ) override { }
+	virtual void sellEverythingUnderTheSun() override { }
+	virtual void garrisonAllUnits( CommandSourceType ) override { }
+	virtual void ungarrisonAllUnits( CommandSourceType ) override { }
+	virtual void setUnitsShouldIdleOrResume( Bool ) override { }
+	// objects, teams (08)
+
+	// economy, tech, powers (07)
+	virtual Bool canBuild( const ThingTemplate *tmplate ) const override;
+	virtual GameDifficulty getPlayerDifficulty() const override;					///< 8389A0
+	virtual void friend_applyDifficultyBonusesForObject( Object *obj, Bool apply ) const override;
+	virtual void onPowerBrownOutChange( Bool brownOut ) override;					///< 845320
+	virtual void addRadar( Bool disableProof ) override;							///< 84D920
+	virtual void removeRadar( Bool disableProof ) override;							///< 84A580
+	virtual void disableRadar() override { }		// (onPowerBrownOutChange's: nothing else asks for them)
+	virtual void enableRadar() override { }
+	virtual UnsignedInt getSupplyBoxValue() override;								///< 838B20
+	virtual void resetRank() override { }
+	/// (84D570, E1) the kill's BountyValue (the object's +132) by the rate goes to the killer's player; no object of the data has one
+	virtual void doBountyForKill( const Object *, const Object * ) override { }
+
+	// His technologies, ranks and points, player upgrades and shared powers' timers are RA3PlayerTechManager's (854300, 83C320, 84D7C0,
+	// 84A2D0, 8452D0, 8455D0, 845430): Generals' sciences, UpgradeTemplates and SpecialPowerTemplates are never his
+	virtual Bool hasScience( ScienceType ) const override { return FALSE; }
+	virtual Bool isScienceDisabled( ScienceType ) const override { return FALSE; }
+	virtual Bool isScienceHidden( ScienceType ) const override { return FALSE; }
+	virtual void setScienceAvailability( ScienceType, ScienceAvailabilityType ) override { }
+	virtual ScienceAvailabilityType getScienceAvailabilityTypeFromString( const AsciiString & ) override { return SCIENCE_AVAILABILITY_INVALID; }
+	virtual Bool hasPrereqsForScience( ScienceType ) const override { return FALSE; }
+	virtual Bool isCapableOfPurchasingScience( ScienceType ) const override { return FALSE; }
+	virtual Bool attemptToPurchaseScience( ScienceType ) override { return FALSE; }
+	virtual Bool grantScience( ScienceType ) override { return FALSE; }
+	virtual void addSciencePurchasePoints( Int ) override { }
+	virtual Bool addSkillPoints( Int ) override { return FALSE; }
+	virtual Bool setRankLevel( Int ) override { return FALSE; }
+	virtual void resetSciences() override { }
+	virtual Bool hasUpgradeComplete( const UpgradeTemplate * ) const override { return FALSE; }
+	virtual Bool hasUpgradeComplete( const UpgradeMaskType & ) const override { return FALSE; }
+	virtual Bool hasUpgradeInProduction( const UpgradeTemplate * ) override { return FALSE; }
+	virtual Upgrade *addUpgrade( const UpgradeTemplate *, UpgradeStatusType ) override { return nullptr; }
+	virtual Upgrade *findUpgrade( const UpgradeTemplate * ) override { return nullptr; }
+	virtual void removeUpgrade( const UpgradeTemplate * ) override { }
+	virtual void onUpgradeCompleted( const UpgradeTemplate * ) override { }
+	virtual void addNewSharedSpecialPowerTimer( const SpecialPowerTemplate *, UnsignedInt ) override { }
+	virtual void expressSpecialPowerReadyFrame( const SpecialPowerTemplate *, UnsignedInt ) override { }
+	virtual void resetOrStartSpecialPowerReadyFrame( const SpecialPowerTemplate * ) override { }
+	virtual UnsignedInt getOrStartSpecialPowerReadyFrame( const SpecialPowerTemplate * ) override { return 0; }
+
+	// Generals' command bar's shortcuts and its Strategy Center: nothing of this game has them
+	virtual Object *findMostReadyShortcutSpecialPowerOfType( SpecialPowerType ) override { return nullptr; }
+	virtual Object *findMostReadyShortcutWeaponForThing( const ThingTemplate *, UnsignedInt &percent ) override { percent = 0; return nullptr; }
+	virtual Object *findMostReadyShortcutSpecialPowerForThing( const ThingTemplate *, UnsignedInt &percent ) override { percent = 0; return nullptr; }
+	virtual Bool hasAnyShortcutSpecialPower() override { return FALSE; }
+	virtual Int countReadyShortcutSpecialPowersOfType( SpecialPowerType ) override { return 0; }
+	virtual void changeBattlePlan( BattlePlanStatus, Int, const BattlePlanBonusesData * ) override { }
+	virtual Int getBattlePlansActiveSpecific( BattlePlanStatus ) const override { return 0; }
+	virtual void applyBattlePlanBonusesForObject( Object * ) const override { }
+	virtual void removeBattlePlanBonusesForObject( Object * ) const override { }
+	virtual void applyBattlePlanBonusesForPlayerObjects( const BattlePlanBonusesData * ) override { }
+	virtual Bool doesObjectQualifyForBattlePlan( Object * ) const override { return FALSE; }
+
+	// A PlayerTemplate of this game says no costs, times or veterancy of its own for a thing; the table of a CostModifierUpgrade's
+	// discounts (83EF50, written by 859430 and 857100) stays empty, as no object of the data has that module
+	virtual void addKindOfProductionCostChange( KindOfMaskType, Real ) override { }
+	virtual void removeKindOfProductionCostChange( KindOfMaskType, Real ) override { }
+	virtual Real getProductionCostChangeBasedOnKindOf( KindOfMaskType ) const override { return 1.0f; }
+	virtual Real getProductionCostChangePercent( AsciiString ) const override { return 0.0f; }
+	virtual Real getProductionTimeChangePercent( AsciiString ) const override { return 0.0f; }
+	virtual VeterancyLevel getProductionVeterancyLevel( AsciiString ) const override { return LEVEL_FIRST; }
+
+protected:
+	virtual Bool addScience( ScienceType ) override { return FALSE; }
+	virtual void deleteUpgradeList() override { }
+
+private:
+	Bool hasRadarSource() const;			///< hasRadar, but for a spy's freeze and the jams
+
+public:
+	// economy, tech, powers (07)
+
 	Team *getScriptTeam() const;		///< "team<Name>": the map scripts' (a computer player's default team is its AI's)
 
 	/// Standalone Red Alert 3 / Uprising PlayerTechManager & RedAlertManager
@@ -147,6 +238,7 @@ public:
 
 protected:
 	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
 	virtual AIPlayer *createAI( Bool skirmish ) override;
 	virtual SkirmishAI *createSkirmishAI() override;
 	virtual Bool hasPrerequisitesFor( const ThingTemplate *tmplate ) const override;
@@ -155,11 +247,20 @@ protected:
 	virtual Bool staysDead() const override;
 	virtual void onObjectCaptured( Object *obj ) override;
 	virtual void onObjectBuilt( Object *obj, Bool byProducer ) override;
-	virtual XferVersion getXferVersion() const override { return 16; }
-	virtual void xferExtension( Xfer *xfer, XferVersion version ) override;
 
 private:
-	void resetExtension();									///< init's, before the base's
+	void takeSkirmishTeams( Int skirmishNdx, const AsciiString &pname );	///< (08) initFromDict's
+	void qualifyScript( Dict &teamDict, NameKeyType key ) const;			///< (08) ... and its
+	void noteDeath();										///< (08) killPlayer's
+	void takeTemplate( const PlayerTemplate &pt );			///< (08b) init's
+	void takeNoTemplate();									///< (08b) ... for one without: the neutral player
+	void updateTeams();										///< (08b) update's: their generic scripts
+	void postRetaliationMode();								///< (08b) ... the client's option, when it has changed
+	static void xferGeneralsNone( Xfer *xfer, Int part );	///< (08b) xfer's: the places of what only Generals' player has
+	void xferTeamPrototypes( Xfer *xfer );					///< (08b)
+	void xferBuildList( Xfer *xfer );						///< (08b)
+	void xferExtension( Xfer *xfer, XferVersion version );	///< after the rest, versions 9 and up
+	void resetExtension();									///< init's, before the rest
 	void initManagers( const PlayerTemplate *pt );			///< ... after it
 
 	RA3PlayerTechManager *m_ra3PlayerTechManager;	///< Standalone RA3 / Uprising PlayerTechManager (nullptr in ZH)

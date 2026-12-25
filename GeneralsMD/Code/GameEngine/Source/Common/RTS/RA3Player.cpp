@@ -107,18 +107,9 @@
 Int RA3Player::s_ra3NoCheat = 0;	// (rules 4, E259 12-14, AI_CHEAT_ALLINCOME)
 
 //=============================================================================
-Player *Player::create( Int playerIndex )
-{
-	if (TheGlobalData && TheGlobalData->m_ra3Only)
-		return NEW RA3Player( playerIndex );
-	return NEW Player( playerIndex );
-}
-
-//=============================================================================
 RA3Player::RA3Player( Int playerIndex ) : Player( playerIndex ), m_ra3PlayerTechManager( nullptr ), m_ra3RedAlertManager( nullptr )
 {
-	resetExtension();
-	initManagers( nullptr );
+	init( nullptr );
 }
 
 //=============================================================================
@@ -165,17 +156,18 @@ void RA3Player::initManagers( const PlayerTemplate *pt )
 }
 
 //=============================================================================
-void RA3Player::init( const PlayerTemplate *pt )
-{
-	resetExtension();
-	Player::init( pt );
-	initManagers( pt );
-}
-
-//=============================================================================
+/// (859D50; the base package's order) its AIs, the teams' scripts, what our client asks for, then the technologies and the radar's records
 void RA3Player::update()
 {
-	Player::update();
+	if (m_ai)
+		m_ai->update();
+	if (m_skirmishAI)
+		m_skirmishAI->update();
+	updateTeams();
+	getAcademyStats()->update();
+	postRetaliationMode();
+	m_money.updateIncomeBucket();
+
 	if (m_ra3PlayerTechManager)
 		m_ra3PlayerTechManager->update();
 	// (4C6E2E, 4B0F35) the radar's records whose last frame is past go
@@ -210,7 +202,13 @@ Team *RA3Player::getScriptTeam() const
 	* join and its skirmish AI recruits from is a second, "defaultSkirmishTeam<Name>". GGC_RA3_AI_TEAM_OLD=1: the one, as before */
 void RA3Player::setDefaultTeam()
 {
-	Player::setDefaultTeam();
+	Team *scripts = getScriptTeam();
+	DEBUG_ASSERTCRASH(scripts, ("no team"));
+	if (scripts)
+	{
+		m_defaultTeam = scripts;
+		scripts->setActive();
+	}
 	if (m_ai == nullptr || !RA3AI::skirmishTeamOn())
 		return;
 	AsciiString name( "defaultSkirmishTeam" );
@@ -310,7 +308,7 @@ void RA3Player::onUpgradeRemoved()
 Bool RA3Player::hasRadar() const
 {
 	// OpenCNC (Red Alert 3, R6.9 (2)): a spy froze it
-	return m_ra3RadarFrozen <= 0 && !ra3RadarJammed() && Player::hasRadar();
+	return m_ra3RadarFrozen <= 0 && !ra3RadarJammed() && hasRadarSource();
 }
 
 //=============================================================================
@@ -329,7 +327,7 @@ Bool RA3Player::ra3RadarJammed() const
 UnsignedInt RA3Player::ra3RadarJamSeconds() const
 {
 	// (not while he would have none anyway: 845B10 looks at the jams last)
-	if (!ra3RadarJammed() || m_ra3RadarFrozen > 0 || !Player::hasRadar())
+	if (!ra3RadarJammed() || m_ra3RadarFrozen > 0 || !hasRadarSource())
 		return 0;
 	const UnsignedInt now = TheGameLogic->getFrame(), until = m_ra3RadarJams.front().until;
 	return until > now ? (until - now + LOGICFRAMES_PER_SECOND - 1) / LOGICFRAMES_PER_SECOND : 0;
@@ -647,9 +645,8 @@ Bool RA3Player::canBuildMoreOfType( const ThingTemplate *whatToBuild ) const
   UnsignedInt maxSimultaneousOfType = whatToBuild->getMaxSimultaneousOfType();
   // OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01): the data's own limit (ra3MaxSimultaneousNew)
   const Bool ra3Max = RA3GameObjectTemplate::of(whatToBuild).getMaxSimultaneousOfType() != 0 && ra3MaxSimultaneousNew();
-  if ( !ra3Max )
-    return Player::canBuildMoreOfType( whatToBuild );
-  maxSimultaneousOfType = RA3GameObjectTemplate::of(whatToBuild).getMaxSimultaneousOfType();
+  if ( ra3Max )
+    maxSimultaneousOfType = RA3GameObjectTemplate::of(whatToBuild).getMaxSimultaneousOfType();
   if (maxSimultaneousOfType != 0)
   {
 
@@ -771,10 +768,21 @@ static void ra3DoPowerDisable( Object *obj, void *userData )
 		ra3PowerDisable( obj, *((Bool*)userData) );
 }
 
+/// (GGC_RA3_POWERED_KIND_OLD=1) without the original's order
+static void ra3PlainPowerDisable( Object *obj, void *userData )
+{
+	if( obj == nullptr || !obj->isKindOf( KINDOF_POWERED ) )
+		return;
+	if( *((Bool*)userData) )
+		obj->setDisabled( DISABLED_UNDERPOWERED );
+	else
+		obj->clearDisabled( DISABLED_UNDERPOWERED );
+}
+
 /// OpenCNC (rules 4, result-A package 3 D) as the original's callback (ra3PowerDisable); GGC_RA3_POWERED_KIND_OLD=1: as before
 ObjectIterateFunc RA3Player::getPowerDisableFunc() const
 {
-	return ra3PoweredKindOn() ? ra3DoPowerDisable : Player::getPowerDisableFunc();
+	return ra3PoweredKindOn() ? ra3DoPowerDisable : ra3PlainPowerDisable;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -939,7 +947,12 @@ UnsignedInt RA3Player::cheatScaled( UnsignedInt amount )
 // ------------------------------------------------------------------------------------------------
 void RA3Player::crc( Xfer *xfer )
 {
-	Player::crc( xfer );
+	// what Generals' player has here: no battle plans, no skill nor purchase points
+	Bool battlePlans = FALSE;
+	xfer->xferBool( &battlePlans );
+	Int none = 0;
+	xfer->xferInt( &none );
+	xfer->xferInt( &none );
 	// OpenCNC (R8.2): its AI's and managers' state too
 	if( m_ai )
 		xfer->xferSnapshot( m_ai );

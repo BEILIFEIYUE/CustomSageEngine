@@ -1,0 +1,415 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: RA3PlayerState.cpp
+// Desc: Red Alert 3's player (RA3Player.h): how he starts, his teams' update, how he is saved
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/BitFlagsIO.h"
+#include "Common/GameState.h"
+#include "Common/GlobalData.h"
+#include "Common/MessageStream.h"
+#include "Common/MultiplayerSettings.h"
+#include "Common/PlayerList.h"
+#include "Common/PlayerTemplate.h"
+#include "Common/RA3Player.h"
+#include "Common/ResourceGatheringManager.h"
+#include "Common/Team.h"
+#include "Common/TunnelTracker.h"
+#include "Common/Xfer.h"
+#include "GameLogic/AIPlayer.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/SidesList.h"
+#include "GameLogic/SkirmishAI.h"
+#include "GameLogic/Squad.h"
+#include "GameNetwork/GameInfo.h"
+
+/// (CB1D70) the colour of one without a template
+static const Color NO_TEMPLATE_COLOR = 0xffffffff;
+
+//=============================================================================
+/** (8557A0, E1) everything of the last game goes; then what the template says, or for none the neutral player. His technologies,
+	* ranks, protocols and red alert start in initManagers (8550F0) */
+void RA3Player::init( const PlayerTemplate *pt )
+{
+	DEBUG_ASSERTCRASH(m_playerTeamPrototypes.empty(), ("RA3Player::init - he still has teams"));
+	resetExtension();
+
+	m_attackedFrame = 0;
+	m_isPreorder = FALSE;
+	m_isPlayerDead = FALSE;
+	m_radarCount = 0;
+	m_radarDisabled = FALSE;
+	m_energy.init( this );
+
+	deleteInstance(m_pBuildList);
+	m_pBuildList = nullptr;
+	m_defaultTeam = nullptr;
+	deletePlayerAI();
+	deleteInstance(m_resourceGatheringManager);
+	m_resourceGatheringManager = nullptr;
+	for (Int i = 0; i < NUM_HOTKEY_SQUADS; ++i)
+	{
+		deleteInstance(m_squads[i]);
+		m_squads[i] = newInstance( Squad );
+	}
+	deleteInstance(m_currentSelection);
+	m_currentSelection = newInstance( Squad );
+	deleteInstance(m_tunnelSystem);
+	m_tunnelSystem = nullptr;
+
+	m_canBuildBase = TRUE;
+	m_canBuildUnits = TRUE;
+	m_observer = FALSE;
+	m_cashBountyPercent = 0.0f;
+	m_listInScoreScreen = TRUE;
+#if defined(RTS_DEBUG)
+	m_DEMO_ignorePrereqs = FALSE;
+	m_DEMO_freeBuild = FALSE;
+#endif
+#if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
+	m_DEMO_instantBuild = FALSE;
+#endif
+
+	if (pt)
+		takeTemplate( *pt );
+	else
+		takeNoTemplate();
+	m_scoreKeeper.reset( m_playerIndex );
+	m_playerTemplate = pt;
+	getAcademyStats()->init( this );
+	m_logicalRetaliationModeEnabled = FALSE;
+
+	initManagers( pt );
+}
+
+//=============================================================================
+void RA3Player::takeTemplate( const PlayerTemplate &pt )
+{
+	m_side = pt.getSide();
+	m_baseSide = pt.getBaseSide();
+	m_color = pt.getPreferredColor()->getAsInt() | 0xff000000;
+	m_nightColor = m_color;
+	m_money = *pt.getMoney();
+	m_money.setPlayerIndex( getPlayerIndex() );
+	m_handicap = *pt.getHandicap();
+	if (m_money.countMoney() == 0)
+	{
+		if (TheGameInfo)
+			m_money.deposit( TheGameInfo->getStartingCash().countMoney(), FALSE, FALSE );
+		else if (TheGlobalData->m_defaultStartingCash.countMoney() > 0)
+			m_money.deposit( TheGlobalData->m_defaultStartingCash.countMoney(), FALSE, FALSE );
+		else if (TheMultiplayerSettings)
+			m_money.deposit( TheMultiplayerSettings->getDefaultStartingMoney().countMoney(), FALSE, FALSE );
+	}
+	m_playerDisplayName.clear();
+	m_playerName.clear();
+	m_playerNameKey = NAMEKEY_INVALID;
+	m_playerType = PLAYER_COMPUTER;
+	m_observer = pt.isObserver();
+	m_isPlayerDead = m_observer;
+}
+
+//=============================================================================
+void RA3Player::takeNoTemplate()
+{
+	m_side = "";
+	m_baseSide = "";
+	m_color = NO_TEMPLATE_COLOR;
+	m_nightColor = NO_TEMPLATE_COLOR;
+	m_money.init();
+	m_handicap.init();
+	m_playerDisplayName = UnicodeString::TheEmptyString;
+	m_playerName = AsciiString::TheEmptyString;
+	m_playerNameKey = NAMEKEY( AsciiString::TheEmptyString );
+	m_playerType = PLAYER_COMPUTER;
+	setPlayerRelationship( this, ALLIES );
+}
+
+//=============================================================================
+void RA3Player::updateTeams()
+{
+	for (TeamPrototype *proto : m_playerTeamPrototypes)
+		for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !it.done(); it.advance())
+			it.cur()->updateGenericScripts();
+}
+
+//=============================================================================
+/// Our client's option: a command when it is not what the logic has, looked at once a second. Never the neutral player's
+void RA3Player::postRetaliationMode()
+{
+	if (ThePlayerList->getLocalPlayer() != this || this == ThePlayerList->getNeutralPlayer() || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)
+		return;
+	const Bool wanted = TheGlobalData->m_clientRetaliationModeEnabled;
+	if (wanted == isLogicalRetaliationModeEnabled())
+		return;
+	if (GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_ENABLE_RETALIATION_MODE ))
+	{
+#if RETAIL_COMPATIBLE_CRC
+		msg->appendIntegerArgument( getPlayerIndex() );
+#endif
+		msg->appendBooleanArgument( wanted );
+	}
+}
+
+//=============================================================================
+namespace
+{
+/// the parts of a save that hold what only Generals' player has
+enum GeneralsPart { SCIENCE_LISTS, UPGRADE_MASKS, RANKS, LISTS, BATTLE_PLANS };
+
+/// a count of things that are never there
+void xferNoCount( Xfer *xfer, const char *what )
+{
+	UnsignedShort count = 0;
+	xfer->xferUnsignedShort( &count );
+	if (count != 0)
+	{
+		DEBUG_CRASH(("RA3Player::xfer - %d %s", count, what));
+		throw SC_INVALID_DATA;
+	}
+}
+}
+
+/// as empty as Generals' player would write them, so that the saves of versions 9 to 16 stay one format
+void RA3Player::xferGeneralsNone( Xfer *xfer, Int part )
+{
+	Int zero = 0;
+	switch (part)
+	{
+		case SCIENCE_LISTS:			// disabled, hidden
+			for (Int i = 0; i < 2; ++i)
+			{
+				ScienceVec sciences;
+				xfer->xferScienceVec( &sciences );
+			}
+			break;
+		case UPGRADE_MASKS:			// in progress, complete
+			for (Int i = 0; i < 2; ++i)
+			{
+				UpgradeMaskType mask = UpgradeMaskType();
+				xfer->xferUpgradeMask( &mask );
+			}
+			break;
+		case RANKS:
+		{
+			ScienceVec sciences;
+			xfer->xferScienceVec( &sciences );
+			Int rank = 1, levelUp = 0x7fffffff;
+			xfer->xferInt( &rank );
+			xfer->xferInt( &zero );			// skill points
+			zero = 0;
+			xfer->xferInt( &zero );			// purchase points
+			zero = 0;
+			xfer->xferInt( &levelUp );
+			xfer->xferInt( &zero );			// level down
+			UnicodeString generalName;
+			xfer->xferUnicodeString( &generalName );
+			break;
+		}
+		case LISTS:
+		{
+			xferNoCount( xfer, "production changes" );
+			UnsignedShort timers = 0;		// (older saves have some)
+			xfer->xferUnsignedShort( &timers );
+			for (UnsignedShort i = 0; i < timers; ++i)
+			{
+				SpecialPowerReadyTimerType timer;
+				xfer->xferUnsignedInt( &timer.m_templateID );
+				xfer->xferUnsignedInt( &timer.m_readyFrame );
+			}
+			break;
+		}
+		case BATTLE_PLANS:
+		{
+			Bool bonuses = FALSE;
+			xfer->xferBool( &bonuses );
+			if (bonuses)
+			{
+				DEBUG_CRASH(("RA3Player::xfer - battle plans"));
+				throw SC_INVALID_DATA;
+			}
+			for (Int i = 0; i < 3; ++i)
+			{
+				zero = 0;
+				xfer->xferInt( &zero );
+			}
+			Bool hunt = FALSE;
+			xfer->xferBool( &hunt );
+			break;
+		}
+		default:
+			break;
+	}
+}
+
+//=============================================================================
+void RA3Player::xferTeamPrototypes( Xfer *xfer )
+{
+	UnsignedShort count = m_playerTeamPrototypes.size();
+	xfer->xferUnsignedShort( &count );
+	TeamPrototypeID id;
+	if (xfer->getXferMode() == XFER_SAVE)
+	{
+		for (TeamPrototype *proto : m_playerTeamPrototypes)
+		{
+			id = proto->getID();
+			xfer->xferUser( &id, sizeof( TeamPrototypeID ) );
+		}
+		return;
+	}
+	m_playerTeamPrototypes.clear();
+	for (UnsignedShort i = 0; i < count; ++i)
+	{
+		xfer->xferUser( &id, sizeof( TeamPrototypeID ) );
+		TeamPrototype *proto = TheTeamFactory->findTeamPrototypeByID( id );
+		if (proto == nullptr)
+		{
+			DEBUG_CRASH(("RA3Player::xfer - no such team prototype"));
+			throw SC_INVALID_DATA;
+		}
+		m_playerTeamPrototypes.push_back( proto );
+	}
+}
+
+//=============================================================================
+void RA3Player::xferBuildList( Xfer *xfer )
+{
+	UnsignedShort count = 0;
+	for (BuildListInfo *info = m_pBuildList; info; info = info->getNext())
+		++count;
+	xfer->xferUnsignedShort( &count );
+	if (xfer->getXferMode() == XFER_SAVE)
+	{
+		for (BuildListInfo *info = m_pBuildList; info; info = info->getNext())
+			xfer->xferSnapshot( info );
+		return;
+	}
+	deleteInstance(m_pBuildList);	// (the map's, and what follows it)
+	m_pBuildList = nullptr;
+	BuildListInfo *last = nullptr;
+	for (UnsignedShort i = 0; i < count; ++i)
+	{
+		BuildListInfo *info = newInstance( BuildListInfo );
+		info->setNextBuildList( nullptr );
+		if (last)
+			last->setNextBuildList( info );
+		else
+			m_pBuildList = info;
+		last = info;
+		xfer->xferSnapshot( info );
+	}
+}
+
+//=============================================================================
+/// whether a part is there must be the same as when it was saved
+template <class Part>
+static Bool xferPresent( Xfer *xfer, const Part *part )
+{
+	Bool present = part != nullptr;
+	xfer->xferBool( &present );
+	if (present != (part != nullptr))
+	{
+		DEBUG_CRASH(("RA3Player::xfer - a part is there now and not in the save, or the other way round"));
+		throw SC_INVALID_DATA;
+	}
+	return present;
+}
+
+//=============================================================================
+/** Versions 9 to 16 (xferExtension's). The fields are in the order Generals' player has them (ZHPlayer::xfer, version 8), the ones only it
+	* has written empty (xferGeneralsNone) */
+void RA3Player::xfer( Xfer *xfer )
+{
+	const XferVersion currentVersion = 16;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	xfer->xferSnapshot( &m_money );
+	UnsignedShort upgrades = 0;
+	xfer->xferUnsignedShort( &upgrades );
+	xfer->xferBool( &m_isPreorder );
+	xferGeneralsNone( xfer, SCIENCE_LISTS );
+	if (upgrades != 0)
+	{
+		DEBUG_CRASH(("RA3Player::xfer - %d of Generals' upgrades", upgrades));
+		throw SC_INVALID_DATA;
+	}
+
+	xfer->xferInt( &m_radarCount );
+	xfer->xferBool( &m_isPlayerDead );
+	Int disableProofRadars = 0;
+	xfer->xferInt( &disableProofRadars );
+	xfer->xferBool( &m_radarDisabled );
+	xferGeneralsNone( xfer, UPGRADE_MASKS );
+	xfer->xferSnapshot( &m_energy );
+
+	xferTeamPrototypes( xfer );
+	xferBuildList( xfer );
+
+	// with a skirmish AI, that one's state is the one saved
+	xferPresent( xfer, m_ai );
+	if (m_skirmishAI)
+		xfer->xferSnapshot( m_skirmishAI );
+	else if (m_ai)
+		xfer->xferSnapshot( m_ai );
+	if (xferPresent( xfer, m_resourceGatheringManager ))
+		xfer->xferSnapshot( m_resourceGatheringManager );
+	if (xferPresent( xfer, m_tunnelSystem ))
+		xfer->xferSnapshot( m_tunnelSystem );
+
+	TeamID teamID = m_defaultTeam ? m_defaultTeam->getID() : TEAM_ID_INVALID;
+	xfer->xferUser( &teamID, sizeof( TeamID ) );
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_defaultTeam = TheTeamFactory->findTeamByID( teamID );
+
+	xferGeneralsNone( xfer, RANKS );
+	xfer->xferSnapshot( m_playerRelations );
+	xfer->xferSnapshot( m_teamRelations );
+	xfer->xferBool( &m_canBuildUnits );
+	xfer->xferBool( &m_canBuildBase );
+	xfer->xferBool( &m_observer );
+	Real skillPointsModifier = 1.0f;
+	xfer->xferReal( &skillPointsModifier );
+	xfer->xferBool( &m_listInScoreScreen );
+	xfer->xferPlayerArray( m_attackedBy, sizeof( Bool ) );
+	xfer->xferReal( &m_cashBountyPercent );
+	xfer->xferSnapshot( &m_scoreKeeper );
+	xferGeneralsNone( xfer, LISTS );
+
+	UnsignedShort squads = NUM_HOTKEY_SQUADS;
+	xfer->xferUnsignedShort( &squads );
+	if (squads != NUM_HOTKEY_SQUADS)
+	{
+		DEBUG_CRASH(("RA3Player::xfer - %d squads", squads));
+		throw SC_INVALID_DATA;
+	}
+	for (Int i = 0; i < NUM_HOTKEY_SQUADS; ++i)
+		xfer->xferSnapshot( m_squads[i] );
+	Bool selection = m_currentSelection != nullptr;
+	xfer->xferBool( &selection );
+	if (selection)
+	{
+		if (m_currentSelection == nullptr && xfer->getXferMode() == XFER_LOAD)
+			m_currentSelection = newInstance( Squad );
+		xfer->xferSnapshot( m_currentSelection );
+	}
+
+	xferGeneralsNone( xfer, BATTLE_PLANS );
+	xferExtension( xfer, version );
+}
