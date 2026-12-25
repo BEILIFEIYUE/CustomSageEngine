@@ -70,7 +70,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
-#include "GameLogic/Weapon.h"
+#include "GameLogic/ZHWeapon.h"
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/AssistedTargetingUpdate.h"
@@ -163,86 +163,86 @@ WeaponStore *TheWeaponStore = nullptr;					///< the weapon store definition
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
+const FieldParse ZHWeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 {
 
-	{ "PrimaryDamage",						INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_primaryDamage) },
-	{ "PrimaryDamageRadius",			INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_primaryDamageRadius) },
-	{ "SecondaryDamage",					INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_secondaryDamage) },
-	{ "SecondaryDamageRadius",		INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_secondaryDamageRadius) },
-	{ "ShockWaveAmount",					INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_shockWaveAmount) },
-	{ "ShockWaveRadius",					INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_shockWaveRadius) },
-	{ "ShockWaveTaperOff",				INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_shockWaveTaperOff) },
-	{ "AttackRange",							INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_attackRange) },
-	{ "MinimumAttackRange",				INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_minimumAttackRange) },
-	{ "RequestAssistRange",				INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_requestAssistRange) },
-	{ "AcceptableAimDelta",				INI::parseAngleReal,										nullptr,							offsetof(WeaponTemplate, m_aimDelta) },
-	{ "ScatterRadius",						INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_scatterRadius) },
-	{ "ScatterTargetScalar",			INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_scatterTargetScalar) },
-	{ "ScatterRadiusVsInfantry",	INI::parseReal,													nullptr,							offsetof( WeaponTemplate, m_infantryInaccuracyDist ) },
-	{ "DamageType",								DamageTypeFlags::parseSingleBitFromINI,	nullptr,							offsetof(WeaponTemplate, m_damageType) },
-	{ "DamageStatusType",					ObjectStatusMaskType::parseSingleBitFromINI,	nullptr,				offsetof(WeaponTemplate, m_damageStatusType) },
-	{ "DeathType",								INI::parseIndexList,										TheDeathNames,		offsetof(WeaponTemplate, m_deathType) },
-	{ "WeaponSpeed",							INI::parseVelocityReal,									nullptr,							offsetof(WeaponTemplate, m_weaponSpeed) },
-	{ "MinWeaponSpeed",						INI::parseVelocityReal,									nullptr,							offsetof(WeaponTemplate, m_minWeaponSpeed) },
-	{ "ScaleWeaponSpeed",					INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_isScaleWeaponSpeed) },
-	{ "WeaponRecoil",							INI::parseAngleReal,										nullptr,							offsetof(WeaponTemplate, m_weaponRecoil) },
-	{ "MinTargetPitch",						INI::parseAngleReal,										nullptr,							offsetof(WeaponTemplate, m_minTargetPitch) },
-	{ "MaxTargetPitch",						INI::parseAngleReal,										nullptr,							offsetof(WeaponTemplate, m_maxTargetPitch) },
-	{ "RadiusDamageAngle",				INI::parseAngleReal,										nullptr,							offsetof(WeaponTemplate, m_radiusDamageAngle) },
-	{ "ProjectileObject",					INI::parseAsciiString,									nullptr,							offsetof(WeaponTemplate, m_projectileName) },
-	{ "FireSound",								INI::parseAudioEventRTS,								nullptr,							offsetof(WeaponTemplate, m_fireSound) },
-	{ "FireSoundLoopTime",				INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_fireSoundLoopTime) },
-	{ "FireFX",											parseAllVetLevelsFXList,							nullptr,							offsetof(WeaponTemplate, m_fireFXs) },
-	{ "ProjectileDetonationFX",			parseAllVetLevelsFXList,							nullptr,							offsetof(WeaponTemplate, m_projectileDetonateFXs) },
-	{ "FireOCL",										parseAllVetLevelsAsciiString,					nullptr,							offsetof(WeaponTemplate, m_fireOCLNames) },
-	{ "ProjectileDetonationOCL",		parseAllVetLevelsAsciiString,					nullptr,							offsetof(WeaponTemplate, m_projectileDetonationOCLNames) },
-	{ "ProjectileExhaust",					parseAllVetLevelsPSys,								nullptr,							offsetof(WeaponTemplate, m_projectileExhausts) },
-	{ "VeterancyFireFX",										parsePerVetLevelFXList,				nullptr,							offsetof(WeaponTemplate, m_fireFXs) },
-	{ "VeterancyProjectileDetonationFX",		parsePerVetLevelFXList,				nullptr,							offsetof(WeaponTemplate, m_projectileDetonateFXs) },
-	{ "VeterancyFireOCL",										parsePerVetLevelAsciiString,	nullptr,							offsetof(WeaponTemplate, m_fireOCLNames) },
-	{ "VeterancyProjectileDetonationOCL",		parsePerVetLevelAsciiString,	nullptr,							offsetof(WeaponTemplate, m_projectileDetonationOCLNames) },
-	{ "VeterancyProjectileExhaust",					parsePerVetLevelPSys,					nullptr,							offsetof(WeaponTemplate, m_projectileExhausts) },
-	{ "ClipSize",									INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_clipSize) },
-	{ "ContinuousFireOne",				INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_continuousFireOneShotsNeeded) },
-	{ "ContinuousFireTwo",				INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_continuousFireTwoShotsNeeded) },
-	{ "ContinuousFireCoast",			INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_continuousFireCoastFrames) },
- 	{ "AutoReloadWhenIdle",				INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_autoReloadWhenIdleFrames) },
-	{ "ClipReloadTime",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_clipReloadTime) },
-	{ "DelayBetweenShots",				WeaponTemplate::parseShotDelay,					nullptr,							0 },
-	{ "Effect",										WeaponTemplate::parseEffect,						nullptr,							0 },
-	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },
-	{ "DamageDealtAtSelfPosition",INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_damageDealtAtSelfPosition) },
-	{ "RadiusDamageAffects",			INI::parseBitString32,	TheWeaponAffectsMaskNames,				offsetof(WeaponTemplate, m_affectsMask) },
-	{ "ProjectileCollidesWith",		INI::parseBitString32,	TheWeaponCollideMaskNames,				offsetof(WeaponTemplate, m_collideMask) },
-	{ "AntiAirborneVehicle",			INI::parseBitInInt32,										(void*)WEAPON_ANTI_AIRBORNE_VEHICLE,	offsetof(WeaponTemplate, m_antiMask) },
-	{ "AntiGround",								INI::parseBitInInt32,										(void*)WEAPON_ANTI_GROUND,						offsetof(WeaponTemplate, m_antiMask) },
-	{ "AntiProjectile",						INI::parseBitInInt32,										(void*)WEAPON_ANTI_PROJECTILE,				offsetof(WeaponTemplate, m_antiMask) },
-	{ "AntiSmallMissile",					INI::parseBitInInt32,										(void*)WEAPON_ANTI_SMALL_MISSILE,			offsetof(WeaponTemplate, m_antiMask) },
-	{ "AntiMine",									INI::parseBitInInt32,										(void*)WEAPON_ANTI_MINE,							offsetof(WeaponTemplate, m_antiMask) },
-	{ "AntiParachute",						INI::parseBitInInt32,										(void*)WEAPON_ANTI_PARACHUTE,					offsetof(WeaponTemplate, m_antiMask) },
-	{ "AntiAirborneInfantry",			INI::parseBitInInt32,										(void*)WEAPON_ANTI_AIRBORNE_INFANTRY, offsetof(WeaponTemplate, m_antiMask) },
-	{ "AntiBallisticMissile",			INI::parseBitInInt32,										(void*)WEAPON_ANTI_BALLISTIC_MISSILE, offsetof(WeaponTemplate, m_antiMask) },
-	{ "AutoReloadsClip",					INI::parseIndexList,										TheWeaponReloadNames,							offsetof(WeaponTemplate, m_reloadType) },
-	{ "ProjectileStreamName",			INI::parseAsciiString,									nullptr,							offsetof(WeaponTemplate, m_projectileStreamName) },
-	{ "LaserName",								INI::parseAsciiString,									nullptr,							offsetof(WeaponTemplate, m_laserName) },
-	{ "LaserBoneName",						INI::parseAsciiString,									nullptr,							offsetof(WeaponTemplate, m_laserBoneName) },
-	{ "WeaponBonus",							WeaponTemplate::parseWeaponBonusSet,		nullptr,							0 },
-	{ "HistoricBonusTime",				INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_historicBonusTime) },
-	{ "HistoricBonusRadius",			INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_historicBonusRadius) },
-	{ "HistoricBonusCount",				INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_historicBonusCount) },
-	{ "HistoricBonusWeapon",			INI::parseWeaponTemplate,								nullptr,							offsetof(WeaponTemplate, m_historicBonusWeapon) },
-	{ "LeechRangeWeapon",					INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_leechRangeWeapon) },
-	{ "ScatterTarget",						WeaponTemplate::parseScatterTarget,			nullptr,							0 },
-	{ "CapableOfFollowingWaypoints", INI::parseBool,											nullptr,							offsetof(WeaponTemplate, m_capableOfFollowingWaypoint) },
-	{ "ShowsAmmoPips",						INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_isShowsAmmoPips) },
-	{ "AllowAttackGarrisonedBldgs", INI::parseBool,												nullptr,							offsetof(WeaponTemplate, m_allowAttackGarrisonedBldgs) },
-	{ "PlayFXWhenStealthed",			INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_playFXWhenStealthed) },
-	{ "PreAttackDelay",						INI::parseDurationUnsignedInt,					nullptr,							offsetof( WeaponTemplate, m_preAttackDelay ) },
-	{ "PreAttackType",						INI::parseIndexList,										TheWeaponPrefireNames, offsetof(WeaponTemplate, m_prefireType) },
-	{ "ContinueAttackRange",			INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_continueAttackRange) },
-	{ "SuspendFXDelay",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_suspendFXDelay) },
-	{ "MissileCallsOnDie",			INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_dieOnDetonate) },
+	{ "PrimaryDamage",						INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_primaryDamage) },
+	{ "PrimaryDamageRadius",			INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_primaryDamageRadius) },
+	{ "SecondaryDamage",					INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_secondaryDamage) },
+	{ "SecondaryDamageRadius",		INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_secondaryDamageRadius) },
+	{ "ShockWaveAmount",					INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_shockWaveAmount) },
+	{ "ShockWaveRadius",					INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_shockWaveRadius) },
+	{ "ShockWaveTaperOff",				INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_shockWaveTaperOff) },
+	{ "AttackRange",							INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_attackRange) },
+	{ "MinimumAttackRange",				INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_minimumAttackRange) },
+	{ "RequestAssistRange",				INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_requestAssistRange) },
+	{ "AcceptableAimDelta",				INI::parseAngleReal,										nullptr,							offsetof(ZHWeaponTemplate, m_aimDelta) },
+	{ "ScatterRadius",						INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_scatterRadius) },
+	{ "ScatterTargetScalar",			INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_scatterTargetScalar) },
+	{ "ScatterRadiusVsInfantry",	INI::parseReal,													nullptr,							offsetof( ZHWeaponTemplate, m_infantryInaccuracyDist ) },
+	{ "DamageType",								DamageTypeFlags::parseSingleBitFromINI,	nullptr,							offsetof(ZHWeaponTemplate, m_damageType) },
+	{ "DamageStatusType",					ObjectStatusMaskType::parseSingleBitFromINI,	nullptr,				offsetof(ZHWeaponTemplate, m_damageStatusType) },
+	{ "DeathType",								INI::parseIndexList,										TheDeathNames,		offsetof(ZHWeaponTemplate, m_deathType) },
+	{ "WeaponSpeed",							INI::parseVelocityReal,									nullptr,							offsetof(ZHWeaponTemplate, m_weaponSpeed) },
+	{ "MinWeaponSpeed",						INI::parseVelocityReal,									nullptr,							offsetof(ZHWeaponTemplate, m_minWeaponSpeed) },
+	{ "ScaleWeaponSpeed",					INI::parseBool,													nullptr,							offsetof(ZHWeaponTemplate, m_isScaleWeaponSpeed) },
+	{ "WeaponRecoil",							INI::parseAngleReal,										nullptr,							offsetof(ZHWeaponTemplate, m_weaponRecoil) },
+	{ "MinTargetPitch",						INI::parseAngleReal,										nullptr,							offsetof(ZHWeaponTemplate, m_minTargetPitch) },
+	{ "MaxTargetPitch",						INI::parseAngleReal,										nullptr,							offsetof(ZHWeaponTemplate, m_maxTargetPitch) },
+	{ "RadiusDamageAngle",				INI::parseAngleReal,										nullptr,							offsetof(ZHWeaponTemplate, m_radiusDamageAngle) },
+	{ "ProjectileObject",					INI::parseAsciiString,									nullptr,							offsetof(ZHWeaponTemplate, m_projectileName) },
+	{ "FireSound",								INI::parseAudioEventRTS,								nullptr,							offsetof(ZHWeaponTemplate, m_fireSound) },
+	{ "FireSoundLoopTime",				INI::parseDurationUnsignedInt,					nullptr,							offsetof(ZHWeaponTemplate, m_fireSoundLoopTime) },
+	{ "FireFX",											parseAllVetLevelsFXList,							nullptr,							offsetof(ZHWeaponTemplate, m_fireFXs) },
+	{ "ProjectileDetonationFX",			parseAllVetLevelsFXList,							nullptr,							offsetof(ZHWeaponTemplate, m_projectileDetonateFXs) },
+	{ "FireOCL",										parseAllVetLevelsAsciiString,					nullptr,							offsetof(ZHWeaponTemplate, m_fireOCLNames) },
+	{ "ProjectileDetonationOCL",		parseAllVetLevelsAsciiString,					nullptr,							offsetof(ZHWeaponTemplate, m_projectileDetonationOCLNames) },
+	{ "ProjectileExhaust",					parseAllVetLevelsPSys,								nullptr,							offsetof(ZHWeaponTemplate, m_projectileExhausts) },
+	{ "VeterancyFireFX",										parsePerVetLevelFXList,				nullptr,							offsetof(ZHWeaponTemplate, m_fireFXs) },
+	{ "VeterancyProjectileDetonationFX",		parsePerVetLevelFXList,				nullptr,							offsetof(ZHWeaponTemplate, m_projectileDetonateFXs) },
+	{ "VeterancyFireOCL",										parsePerVetLevelAsciiString,	nullptr,							offsetof(ZHWeaponTemplate, m_fireOCLNames) },
+	{ "VeterancyProjectileDetonationOCL",		parsePerVetLevelAsciiString,	nullptr,							offsetof(ZHWeaponTemplate, m_projectileDetonationOCLNames) },
+	{ "VeterancyProjectileExhaust",					parsePerVetLevelPSys,					nullptr,							offsetof(ZHWeaponTemplate, m_projectileExhausts) },
+	{ "ClipSize",									INI::parseInt,													nullptr,							offsetof(ZHWeaponTemplate, m_clipSize) },
+	{ "ContinuousFireOne",				INI::parseInt,													nullptr,							offsetof(ZHWeaponTemplate, m_continuousFireOneShotsNeeded) },
+	{ "ContinuousFireTwo",				INI::parseInt,													nullptr,							offsetof(ZHWeaponTemplate, m_continuousFireTwoShotsNeeded) },
+	{ "ContinuousFireCoast",			INI::parseDurationUnsignedInt,					nullptr,							offsetof(ZHWeaponTemplate, m_continuousFireCoastFrames) },
+ 	{ "AutoReloadWhenIdle",				INI::parseDurationUnsignedInt,					nullptr,							offsetof(ZHWeaponTemplate, m_autoReloadWhenIdleFrames) },
+	{ "ClipReloadTime",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(ZHWeaponTemplate, m_clipReloadTime) },
+	{ "DelayBetweenShots",				ZHWeaponTemplate::parseShotDelay,					nullptr,							0 },
+	{ "Effect",										ZHWeaponTemplate::parseEffect,						nullptr,							0 },
+	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(ZHWeaponTemplate, m_shotsPerBarrel) },
+	{ "DamageDealtAtSelfPosition",INI::parseBool,													nullptr,							offsetof(ZHWeaponTemplate, m_damageDealtAtSelfPosition) },
+	{ "RadiusDamageAffects",			INI::parseBitString32,	TheWeaponAffectsMaskNames,				offsetof(ZHWeaponTemplate, m_affectsMask) },
+	{ "ProjectileCollidesWith",		INI::parseBitString32,	TheWeaponCollideMaskNames,				offsetof(ZHWeaponTemplate, m_collideMask) },
+	{ "AntiAirborneVehicle",			INI::parseBitInInt32,										(void*)WEAPON_ANTI_AIRBORNE_VEHICLE,	offsetof(ZHWeaponTemplate, m_antiMask) },
+	{ "AntiGround",								INI::parseBitInInt32,										(void*)WEAPON_ANTI_GROUND,						offsetof(ZHWeaponTemplate, m_antiMask) },
+	{ "AntiProjectile",						INI::parseBitInInt32,										(void*)WEAPON_ANTI_PROJECTILE,				offsetof(ZHWeaponTemplate, m_antiMask) },
+	{ "AntiSmallMissile",					INI::parseBitInInt32,										(void*)WEAPON_ANTI_SMALL_MISSILE,			offsetof(ZHWeaponTemplate, m_antiMask) },
+	{ "AntiMine",									INI::parseBitInInt32,										(void*)WEAPON_ANTI_MINE,							offsetof(ZHWeaponTemplate, m_antiMask) },
+	{ "AntiParachute",						INI::parseBitInInt32,										(void*)WEAPON_ANTI_PARACHUTE,					offsetof(ZHWeaponTemplate, m_antiMask) },
+	{ "AntiAirborneInfantry",			INI::parseBitInInt32,										(void*)WEAPON_ANTI_AIRBORNE_INFANTRY, offsetof(ZHWeaponTemplate, m_antiMask) },
+	{ "AntiBallisticMissile",			INI::parseBitInInt32,										(void*)WEAPON_ANTI_BALLISTIC_MISSILE, offsetof(ZHWeaponTemplate, m_antiMask) },
+	{ "AutoReloadsClip",					INI::parseIndexList,										TheWeaponReloadNames,							offsetof(ZHWeaponTemplate, m_reloadType) },
+	{ "ProjectileStreamName",			INI::parseAsciiString,									nullptr,							offsetof(ZHWeaponTemplate, m_projectileStreamName) },
+	{ "LaserName",								INI::parseAsciiString,									nullptr,							offsetof(ZHWeaponTemplate, m_laserName) },
+	{ "LaserBoneName",						INI::parseAsciiString,									nullptr,							offsetof(ZHWeaponTemplate, m_laserBoneName) },
+	{ "WeaponBonus",							ZHWeaponTemplate::parseWeaponBonusSet,		nullptr,							0 },
+	{ "HistoricBonusTime",				INI::parseDurationUnsignedInt,					nullptr,							offsetof(ZHWeaponTemplate, m_historicBonusTime) },
+	{ "HistoricBonusRadius",			INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_historicBonusRadius) },
+	{ "HistoricBonusCount",				INI::parseInt,													nullptr,							offsetof(ZHWeaponTemplate, m_historicBonusCount) },
+	{ "HistoricBonusWeapon",			INI::parseWeaponTemplate,								nullptr,							offsetof(ZHWeaponTemplate, m_historicBonusWeapon) },
+	{ "LeechRangeWeapon",					INI::parseBool,													nullptr,							offsetof(ZHWeaponTemplate, m_leechRangeWeapon) },
+	{ "ScatterTarget",						ZHWeaponTemplate::parseScatterTarget,			nullptr,							0 },
+	{ "CapableOfFollowingWaypoints", INI::parseBool,											nullptr,							offsetof(ZHWeaponTemplate, m_capableOfFollowingWaypoint) },
+	{ "ShowsAmmoPips",						INI::parseBool,													nullptr,							offsetof(ZHWeaponTemplate, m_isShowsAmmoPips) },
+	{ "AllowAttackGarrisonedBldgs", INI::parseBool,												nullptr,							offsetof(ZHWeaponTemplate, m_allowAttackGarrisonedBldgs) },
+	{ "PlayFXWhenStealthed",			INI::parseBool,													nullptr,							offsetof(ZHWeaponTemplate, m_playFXWhenStealthed) },
+	{ "PreAttackDelay",						INI::parseDurationUnsignedInt,					nullptr,							offsetof( ZHWeaponTemplate, m_preAttackDelay ) },
+	{ "PreAttackType",						INI::parseIndexList,										TheWeaponPrefireNames, offsetof(ZHWeaponTemplate, m_prefireType) },
+	{ "ContinueAttackRange",			INI::parseReal,													nullptr,							offsetof(ZHWeaponTemplate, m_continueAttackRange) },
+	{ "SuspendFXDelay",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(ZHWeaponTemplate, m_suspendFXDelay) },
+	{ "MissileCallsOnDie",			INI::parseBool,													nullptr,							offsetof(ZHWeaponTemplate, m_dieOnDetonate) },
 	{ nullptr,												nullptr,																		nullptr,							0 }
 
 };
@@ -312,10 +312,6 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_projectileStreamName.clear();
 	m_laserName.clear();
 	m_laserBoneName.clear();
-	m_historicBonusTime							= 0;
-	m_historicBonusCount						= 0;
-	m_historicBonusRadius						= 0;
-	m_historicBonusWeapon						= nullptr;
 	m_leechRangeWeapon							= FALSE;
 	m_capableOfFollowingWaypoint		= FALSE;
 	m_isShowsAmmoPips								= FALSE;
@@ -327,8 +323,6 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_damageStatusType							= OBJECT_STATUS_NONE;
 	m_suspendFXDelay								= 0;
 	m_dieOnDetonate						= FALSE;
-
-	m_historicDamageTriggerId = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -341,15 +335,30 @@ WeaponTemplate::~WeaponTemplate()
 }
 
 // ------------------------------------------------------------------------------------------------
-void WeaponTemplate::reset()
+ZHWeaponTemplate::ZHWeaponTemplate()
+{
+	m_historicBonusTime							= 0;
+	m_historicBonusCount						= 0;
+	m_historicBonusRadius						= 0;
+	m_historicBonusWeapon						= nullptr;
+	m_historicDamageTriggerId = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+ZHWeaponTemplate::~ZHWeaponTemplate()
+{
+}
+
+// ------------------------------------------------------------------------------------------------
+void ZHWeaponTemplate::reset()
 {
 	m_historicDamage.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void WeaponTemplate::parseWeaponBonusSet( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+/*static*/ void ZHWeaponTemplate::parseWeaponBonusSet( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
 {
-	WeaponTemplate* self = (WeaponTemplate*)instance;
+	ZHWeaponTemplate* self = (ZHWeaponTemplate*)instance;
 
 	if (!self->m_extraBonus)
 		self->m_extraBonus = newInstance(WeaponBonusSet);
@@ -358,10 +367,10 @@ void WeaponTemplate::reset()
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void WeaponTemplate::parseScatterTarget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+/*static*/ void ZHWeaponTemplate::parseScatterTarget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
 {
 	// Accept multiple listings of Coord2D's.
-	WeaponTemplate* self = (WeaponTemplate*)instance;
+	ZHWeaponTemplate* self = (ZHWeaponTemplate*)instance;
 
 	Coord2D target;
 	target.x = 0;
@@ -372,10 +381,10 @@ void WeaponTemplate::reset()
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void WeaponTemplate::parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+/*static*/ void ZHWeaponTemplate::parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
 {
 	// This smart parser allows both a single number for traditional delay, and a labeled pair of numbers for a delay range
-	WeaponTemplate* self = (WeaponTemplate*)instance;
+	ZHWeaponTemplate* self = (ZHWeaponTemplate*)instance;
 	static const char *MIN_LABEL = "Min";
 	static const char *MAX_LABEL = "Max";
 
@@ -408,14 +417,14 @@ void WeaponTemplate::reset()
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void WeaponTemplate::parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+/*static*/ void ZHWeaponTemplate::parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
 {
-	WeaponTemplate* self = (WeaponTemplate*)instance;
+	ZHWeaponTemplate* self = (ZHWeaponTemplate*)instance;
 	self->m_effects.push_back(WeaponEffect::parse(ini));
 }
 
 //-------------------------------------------------------------------------------------------------
-void WeaponTemplate::applyEffects(const WeaponHit &hit) const
+void ZHWeaponTemplate::applyEffects(const WeaponHit &hit) const
 {
 	if (getProjectileTemplate() != nullptr && !hit.isProjectileDetonation)
 	{
@@ -432,7 +441,7 @@ void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 }
 
 //-------------------------------------------------------------------------------------------------
-void WeaponTemplate::postProcessLoad()
+void ZHWeaponTemplate::postProcessLoad()
 {
 	if (!TheThingFactory)
 	{
@@ -489,7 +498,7 @@ void WeaponTemplate::postProcessLoad()
 }
 
 //-------------------------------------------------------------------------------------------------
-Real WeaponTemplate::getAttackRange(const WeaponBonus& bonus) const
+Real ZHWeaponTemplate::getAttackRange(const WeaponBonus& bonus) const
 {
 #ifdef RATIONALIZE_ATTACK_RANGE
 	// Note - undersize by 1/4 of a pathfind cell, so that the goal is not teetering on the edge
@@ -506,7 +515,7 @@ Real WeaponTemplate::getAttackRange(const WeaponBonus& bonus) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Real WeaponTemplate::getMinimumAttackRange() const
+Real ZHWeaponTemplate::getMinimumAttackRange() const
 {
 #ifdef RATIONALIZE_ATTACK_RANGE
 	// Note - undersize by 1/4 of a pathfind cell, so that the goal is not teetering on the edge
@@ -527,7 +536,7 @@ Real WeaponTemplate::getUnmodifiedAttackRange() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Int WeaponTemplate::getDelayBetweenShots(const WeaponBonus& bonus) const
+Int ZHWeaponTemplate::getDelayBetweenShots(const WeaponBonus& bonus) const
 {
 	// yes, divide, not multiply; the larger the rate-of-fire bonus, the shorter
 	// we want the delay time to be.
@@ -545,7 +554,7 @@ Int WeaponTemplate::getDelayBetweenShots(const WeaponBonus& bonus) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Int WeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
+Int ZHWeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
 {
 	// yes, divide, not multiply; the larger the rate-of-fire bonus, the shorter
 	// we want the reload time to be.
@@ -553,7 +562,7 @@ Int WeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Int WeaponTemplate::getPreAttackDelay( const WeaponBonus& bonus ) const
+Int ZHWeaponTemplate::getPreAttackDelay( const WeaponBonus& bonus ) const
 {
 	return m_preAttackDelay * bonus.getField( WeaponBonus::PRE_ATTACK );
 }
@@ -583,7 +592,7 @@ Real WeaponTemplate::getSecondaryDamageRadius(const WeaponBonus& bonus) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool WeaponTemplate::isContactWeapon() const
+Bool ZHWeaponTemplate::isContactWeapon() const
 {
 #ifdef RATIONALIZE_ATTACK_RANGE
 	// Note - undersize by 1/4 of a pathfind cell, so that the goal is not teetering on the edge
@@ -598,7 +607,7 @@ Bool WeaponTemplate::isContactWeapon() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Real WeaponTemplate::estimateWeaponTemplateDamage(
+Real ZHWeaponTemplate::estimateWeaponTemplateDamage(
 	const Object *sourceObj,
 	const Object *victimObj,
 	const Coord3D* victimPos,
@@ -693,7 +702,7 @@ Real WeaponTemplate::estimateWeaponTemplateDamage(
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool WeaponTemplate::shouldProjectileCollideWith(
+Bool ZHWeaponTemplate::shouldProjectileCollideWith(
 	const Object* projectileLauncher,
 	const Object* projectile,
 	const Object* thingWeCollidedWith,
@@ -789,7 +798,7 @@ Bool WeaponTemplate::shouldProjectileCollideWith(
 }
 
 //-------------------------------------------------------------------------------------------------
-UnsignedInt WeaponTemplate::fireWeaponTemplate
+UnsignedInt ZHWeaponTemplate::fireWeaponTemplate
 (
 	const Object *sourceObj,
 	WeaponSlotType wslot,
@@ -1060,7 +1069,8 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 
 		ObjectID damageID = getDamageDealtAtSelfPosition() ? INVALID_ID : victimID;
 
-		if( firingWeapon->isLaser() )
+		ZHWeapon *zhWeapon = static_cast<ZHWeapon *>(firingWeapon);	// (fired by a weapon of this template)
+		if( zhWeapon->isLaser() )
 		{
 			if( scatterRadius <= getPrimaryDamageRadius( bonus ) || scatterRadius <= getSecondaryDamageRadius( bonus ) )
 			{
@@ -1070,13 +1080,13 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 				{
 					projectileDestination.set( *victimObj->getPosition() );
 				}
-				firingWeapon->createLaser( sourceObj, victimObj, &projectileDestination );
+				zhWeapon->createLaser( sourceObj, victimObj, &projectileDestination );
 			}
 			else
 			{
 				//We are missing our intended target, so now we want to aim at the ground at the projectile offset.
 				damageID = INVALID_ID;
-				firingWeapon->createLaser( sourceObj, nullptr, &projectileDestination );
+				zhWeapon->createLaser( sourceObj, nullptr, &projectileDestination );
 			}
 			if( inflictDamage )
 			{
@@ -1167,7 +1177,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			}
 		}
 
-		firingWeapon->newProjectileFired( sourceObj, projectile, victimObj, victimPos );//The actual logic weapon needs to know this was created.
+		static_cast<ZHWeapon *>(firingWeapon)->newProjectileFired( sourceObj, projectile, victimObj, victimPos );//The actual logic weapon needs to know this was created.
 
 		ProjectileUpdateInterface* pui = nullptr;
 		for (BehaviorModule** u = projectile->getBehaviorModules(); *u; ++u)
@@ -1221,7 +1231,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 
 //-------------------------------------------------------------------------------------------------
 #if RETAIL_COMPATIBLE_CRC || PRESERVE_UNRELIABLE_FIRESTORMS
-void WeaponTemplate::trimOldHistoricDamage() const
+void ZHWeaponTemplate::trimOldHistoricDamage() const
 {
 	UnsignedInt expirationDate = TheGameLogic->getFrame() - TheGlobalData->m_historicDamageLimit;
 	while (!m_historicDamage.empty())
@@ -1241,7 +1251,7 @@ void WeaponTemplate::trimOldHistoricDamage() const
 	}
 }
 #else
-void WeaponTemplate::trimOldHistoricDamage() const
+void ZHWeaponTemplate::trimOldHistoricDamage() const
 {
 	if (m_historicDamage.empty())
 		return;
@@ -1262,7 +1272,7 @@ void WeaponTemplate::trimOldHistoricDamage() const
 #endif
 
 //-------------------------------------------------------------------------------------------------
-void WeaponTemplate::trimTriggeredHistoricDamage() const
+void ZHWeaponTemplate::trimTriggeredHistoricDamage() const
 {
 	HistoricWeaponDamageList::iterator it = m_historicDamage.begin();
 
@@ -1284,7 +1294,7 @@ static Bool is2DDistSquaredLessThan(const Coord3D& a, const Coord3D& b, Real dis
 
 //-------------------------------------------------------------------------------------------------
 #if RETAIL_COMPATIBLE_CRC || PRESERVE_UNRELIABLE_FIRESTORMS
-void WeaponTemplate::processHistoricDamage(const Object* source, const Coord3D* pos) const
+void ZHWeaponTemplate::processHistoricDamage(const Object* source, const Coord3D* pos) const
 {
 	//
 	/** @todo We need to rewrite the historic stuff ... if you fire 5 missiles, and the 5th,
@@ -1333,7 +1343,7 @@ void WeaponTemplate::processHistoricDamage(const Object* source, const Coord3D* 
 	}
 }
 #else
-void WeaponTemplate::processHistoricDamage(const Object* source, const Coord3D* pos) const
+void ZHWeaponTemplate::processHistoricDamage(const Object* source, const Coord3D* pos) const
 {
 	if (m_historicBonusCount > 0 && m_historicBonusWeapon != this)
 	{
@@ -1372,7 +1382,7 @@ void WeaponTemplate::processHistoricDamage(const Object* source, const Coord3D* 
 #endif
 
 //-------------------------------------------------------------------------------------------------
-void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const
+void ZHWeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const
 {
 	if (sourceID == 0)	// must have a source
 		return;
@@ -1397,7 +1407,7 @@ void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, co
 }
 
 //-------------------------------------------------------------------------------------------------
-void WeaponTemplate::dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const
+void ZHWeaponTemplate::dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const
 {
 	Object *source = TheGameLogic->findObjectByID(sourceID);	// might be null...
 
@@ -1640,7 +1650,7 @@ WeaponStore::WeaponStore()
 //-------------------------------------------------------------------------------------------------
 WeaponStore::~WeaponStore()
 {
-	deleteAllDelayedDamage();
+	// (each game's store has let its delayed damage go by now)
 
 	for (size_t i = 0; i < m_weaponTemplateVector.size(); i++)
 	{
@@ -1653,7 +1663,18 @@ WeaponStore::~WeaponStore()
 }
 
 //-------------------------------------------------------------------------------------------------
-void WeaponStore::handleProjectileDetonation(const WeaponTemplate* wt, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage )
+ZHWeaponStore::ZHWeaponStore()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+ZHWeaponStore::~ZHWeaponStore()
+{
+	m_weaponDDI.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+void ZHWeaponStore::handleProjectileDetonation(const WeaponTemplate* wt, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage )
 {
 	Weapon* w = allocateNewWeapon(wt, PRIMARY_WEAPON);
 	w->loadAmmoNow(source);
@@ -1662,7 +1683,7 @@ void WeaponStore::handleProjectileDetonation(const WeaponTemplate* wt, const Obj
 }
 
 //-------------------------------------------------------------------------------------------------
-void WeaponStore::createAndFireTempWeapon(const WeaponTemplate* wt, const Object *source, const Coord3D* pos)
+void ZHWeaponStore::createAndFireTempWeapon(const WeaponTemplate* wt, const Object *source, const Coord3D* pos)
 {
 	if (wt == nullptr)
 		return;
@@ -1673,7 +1694,7 @@ void WeaponStore::createAndFireTempWeapon(const WeaponTemplate* wt, const Object
 }
 
 //-------------------------------------------------------------------------------------------------
-void WeaponStore::createAndFireTempWeapon(const WeaponTemplate* wt, const Object *source, Object *target)
+void ZHWeaponStore::createAndFireTempWeapon(const WeaponTemplate* wt, const Object *source, Object *target)
 {
 	//CRCDEBUG_LOG(("WeaponStore::createAndFireTempWeapon() for %s", DescribeObject(source)));
 	if (wt == nullptr)
@@ -1717,23 +1738,23 @@ WeaponTemplate *WeaponStore::findWeaponTemplatePrivate( NameKeyType key ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Weapon *WeaponTemplate::createWeapon(WeaponSlotType wslot) const
+Weapon *ZHWeaponTemplate::createWeapon(WeaponSlotType wslot) const
 {
-	return newInstance(Weapon)(this, wslot);
+	return newInstance(ZHWeapon)(this, wslot);
 }
 
 //-------------------------------------------------------------------------------------------------
-WeaponTemplate *WeaponTemplate::createCopy() const
+WeaponTemplate *ZHWeaponTemplate::createCopy() const
 {
-	WeaponTemplate *wt = newInstance(WeaponTemplate);
+	ZHWeaponTemplate *wt = newInstance(ZHWeaponTemplate);
 	(*wt) = (*this);
 	return wt;
 }
 
 //-------------------------------------------------------------------------------------------------
-WeaponTemplate *WeaponStore::createTemplate() const
+WeaponTemplate *ZHWeaponStore::createTemplate() const
 {
-	return newInstance(WeaponTemplate);
+	return newInstance(ZHWeaponTemplate);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1768,7 +1789,7 @@ WeaponTemplate *WeaponStore::newOverride(WeaponTemplate *weaponTemplate)
 }
 
 //-------------------------------------------------------------------------------------------------
-void WeaponStore::update()
+void ZHWeaponStore::update()
 {
 	for (std::list<WeaponDelayedDamageInfo>::iterator ddi = m_weaponDDI.begin(); ddi != m_weaponDDI.end(); )
 	{
@@ -1776,8 +1797,7 @@ void WeaponStore::update()
 		if (curFrame >= ddi->m_delayDamageFrame)
 		{
 			// we never do projectile-detonation-damage via this code path.
-			const Bool isProjectileDetonation = false;
-			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+			dealDamageNow(ddi->m_delayedWeapon, ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus);
 			ddi = m_weaponDDI.erase(ddi);
 		}
 		else
@@ -1788,7 +1808,7 @@ void WeaponStore::update()
 }
 
 //-------------------------------------------------------------------------------------------------
-void WeaponStore::deleteAllDelayedDamage()
+void ZHWeaponStore::deleteAllDelayedDamage()
 {
 	m_weaponDDI.clear();
 }
@@ -1825,7 +1845,7 @@ void WeaponStore::reset()
 }
 
 //-------------------------------------------------------------------------------------------------
-void WeaponStore::setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* pos, UnsignedInt whichFrame, ObjectID sourceID, ObjectID victimID, const WeaponBonus& bonus)
+void ZHWeaponStore::setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* pos, UnsignedInt whichFrame, ObjectID sourceID, ObjectID victimID, const WeaponBonus& bonus)
 {
 	WeaponDelayedDamageInfo wi;
 	wi.m_delayedWeapon = weapon;
@@ -1856,7 +1876,7 @@ void WeaponStore::postProcessLoad()
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void WeaponStore::parseWeaponTemplateDefinition(INI* ini)
+/*static*/ void ZHWeaponStore::parseWeaponTemplateDefinition(INI* ini)
 {
 	AsciiString name;
 
@@ -1865,11 +1885,11 @@ void WeaponStore::postProcessLoad()
 	name.set(c);
 
 	// find existing item if present
-	WeaponTemplate *weapon = TheWeaponStore->findWeaponTemplatePrivate( TheNameKeyGenerator->nameToKey( name ) );
-	if (weapon)
+	WeaponTemplate *found = TheWeaponStore->findWeaponTemplatePrivate( TheNameKeyGenerator->nameToKey( name ) );
+	if (found)
 	{
 		if (ini->getLoadType() == INI_LOAD_CREATE_OVERRIDES)
-			weapon = TheWeaponStore->newOverride(weapon);
+			found = TheWeaponStore->newOverride(found);
 		else
 		{
 			DEBUG_CRASH(("Weapon '%s' already exists, but OVERRIDE not specified", c));
@@ -1880,8 +1900,13 @@ void WeaponStore::postProcessLoad()
 	else
 	{
 		// no item is present, create a new one
-		weapon = TheWeaponStore->newWeaponTemplate(name);
+		found = TheWeaponStore->newWeaponTemplate(name);
 	}
+
+	// (a SAGE 2 weapon has no INI form: its game's data makes it, RA3WeaponTemplateStore::bindFromSageBinary)
+	if (found == nullptr || found->getTemplateClass() != ZHWeaponTemplate::TEMPLATE_CLASS)
+		throw INI_INVALID_DATA;
+	ZHWeaponTemplate *weapon = static_cast<ZHWeaponTemplate *>(found);
 
 	// parse the ini weapon definition
 	ini->initFromINI(weapon, weapon->getFieldParse());
@@ -1976,7 +2001,17 @@ Weapon::~Weapon()
 }
 
 //-------------------------------------------------------------------------------------------------
-void Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags extraBonusFlags, WeaponBonus& bonus) const
+ZHWeapon::ZHWeapon(const WeaponTemplate* tmpl, WeaponSlotType wslot) : Weapon(tmpl, wslot)
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+ZHWeapon::~ZHWeapon()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void ZHWeapon::computeBonus(const Object *source, WeaponBonusConditionFlags extraBonusFlags, WeaponBonus& bonus) const
 {
 	bonus.clear();
 	WeaponBonusConditionFlags flags = source->getWeaponBonusCondition();
@@ -2024,7 +2059,7 @@ Int Weapon::getClipReloadTime(const Object *source) const
 }
 
 //-------------------------------------------------------------------------------------------------
-void Weapon::setClipPercentFull(Real percent, Bool allowReduction)
+void ZHWeapon::setClipPercentFull(Real percent, Bool allowReduction)
 {
 	if (m_template->getClipSize() == 0)
 		return;
@@ -2043,7 +2078,7 @@ void Weapon::setClipPercentFull(Real percent, Bool allowReduction)
 }
 
 //-------------------------------------------------------------------------------------------------
-void Weapon::rebuildScatterTargets()
+void ZHWeapon::rebuildScatterTargets()
 {
 	m_scatterTargetsUnused.clear();
 	Int scatterTargetsCount = m_template->getScatterTargetsVector().size();
@@ -2056,7 +2091,7 @@ void Weapon::rebuildScatterTargets()
 }
 
 //-------------------------------------------------------------------------------------------------
-void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, Bool loadInstantly)
+void ZHWeapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, Bool loadInstantly)
 {
 	if (m_template->getClipSize() > 0 &&
 			m_ammoInClip == m_template->getClipSize() &&
@@ -2081,7 +2116,7 @@ void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, 
 	{
 		for (Int wt = 0; wt<WEAPONSLOT_COUNT; wt++)
 		{
-			Weapon *weapon = sourceObj->getWeaponInWeaponSlot((WeaponSlotType)wt);
+			ZHWeapon *weapon = static_cast<ZHWeapon *>(sourceObj->getWeaponInWeaponSlot((WeaponSlotType)wt));
 			if (weapon)
 			{
 				weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
@@ -2114,7 +2149,7 @@ static void clipToTerrainExtent(Coord3D& approachTargetPos)
 }
 
 //-------------------------------------------------------------------------------------------------
-void Weapon::onWeaponBonusChange(const Object *source)
+void ZHWeapon::onWeaponBonusChange(const Object *source)
 {
 	// We are concerned with our reload times being off if our ROF just changed.
 
@@ -2144,7 +2179,7 @@ void Weapon::onWeaponBonusChange(const Object *source)
 		{
 			for (Int wt = 0; wt<WEAPONSLOT_COUNT; wt++)
 			{
-				Weapon *weapon = source->getWeaponInWeaponSlot((WeaponSlotType)wt);
+				ZHWeapon *weapon = static_cast<ZHWeapon *>(source->getWeaponInWeaponSlot((WeaponSlotType)wt));
 				if (weapon)
 				{
 					weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
@@ -2156,7 +2191,7 @@ void Weapon::onWeaponBonusChange(const Object *source)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::computeApproachTarget(const Object *source, const Object *target, const Coord3D *pos, Real angleOffset, Coord3D& approachTargetPos) const
+Bool ZHWeapon::computeApproachTarget(const Object *source, const Object *target, const Coord3D *pos, Real angleOffset, Coord3D& approachTargetPos) const
 {
 	// compute unit direction vector from us to our victim
 	const Coord3D *targetPos;
@@ -2289,7 +2324,7 @@ Bool Weapon::computeApproachTarget(const Object *source, const Object *target, c
 //actually moving the object. This is used to help determine if a garrisoned unit not yet
 //positioned can attack someone.
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::isSourceObjectWithGoalPositionWithinAttackRange( const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos ) const
+Bool ZHWeapon::isSourceObjectWithGoalPositionWithinAttackRange( const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos ) const
 {
 
 	Real distSqr;
@@ -2314,7 +2349,7 @@ Bool Weapon::isSourceObjectWithGoalPositionWithinAttackRange( const Object *sour
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::isWithinAttackRange(const Object *source, const Coord3D* pos) const
+Bool ZHWeapon::isWithinAttackRange(const Object *source, const Coord3D* pos) const
 {
 	Real distSqr = ThePartitionManager->getDistanceSquared( source, pos, ATTACK_RANGE_CALC_TYPE );
 	Real attackRangeSqr = sqr(getAttackRange(source));
@@ -2331,7 +2366,7 @@ Bool Weapon::isWithinAttackRange(const Object *source, const Coord3D* pos) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::isWithinAttackRange(const Object *source, const Object *target) const
+Bool ZHWeapon::isWithinAttackRange(const Object *source, const Object *target) const
 {
 	Real distSqr;
 	Real attackRangeSqr = sqr(getAttackRange(source));
@@ -2390,7 +2425,7 @@ Bool Weapon::isWithinAttackRange(const Object *source, const Object *target) con
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::isTooClose(const Object *source, const Object *target) const
+Bool ZHWeapon::isTooClose(const Object *source, const Object *target) const
 {
 	Real minAttackRange = m_template->getMinimumAttackRange();
 	if (minAttackRange == 0.0f)
@@ -2405,7 +2440,7 @@ Bool Weapon::isTooClose(const Object *source, const Object *target) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::isTooClose( const Object *source, const Coord3D *pos ) const
+Bool ZHWeapon::isTooClose( const Object *source, const Coord3D *pos ) const
 {
 	Real minAttackRange = m_template->getMinimumAttackRange();
 	if (minAttackRange == 0.0f)
@@ -2420,7 +2455,7 @@ Bool Weapon::isTooClose( const Object *source, const Coord3D *pos ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos)	const
+Bool ZHWeapon::isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos)	const
 {
 	Real distSqr;
 	// Note - undersize by 1/4 of a pathfind cell, so that the goal is not teetering on the edge
@@ -2470,7 +2505,7 @@ Bool Weapon::isGoalPosWithinAttackRange(const Object *source, const Coord3D* goa
 }
 
 //-------------------------------------------------------------------------------------------------
-Real Weapon::getPercentReadyToFire() const
+Real ZHWeapon::getPercentReadyToFire() const
 {
 	switch (getStatus())
 	{
@@ -2515,7 +2550,7 @@ Real Weapon::getPercentReadyToFire() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Real Weapon::getAttackRange(const Object *source) const
+Real ZHWeapon::getAttackRange(const Object *source) const
 {
 	WeaponBonus bonus;
 	computeBonus(source, 0, bonus);
@@ -2531,7 +2566,7 @@ Real Weapon::getAttackRange(const Object *source) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Real Weapon::getAttackDistance(const Object *source, const Object *victimObj, const Coord3D* victimPos) const
+Real ZHWeapon::getAttackDistance(const Object *source, const Object *victimObj, const Coord3D* victimPos) const
 {
 	Real range = getAttackRange(source);
 
@@ -2550,7 +2585,7 @@ Real Weapon::getAttackDistance(const Object *source, const Object *victimObj, co
 }
 
 //-------------------------------------------------------------------------------------------------
-Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos)
+Real ZHWeapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos)
 {
 	if (!m_template)
 		return 0.0f;
@@ -2567,7 +2602,7 @@ Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimO
 }
 
 //-------------------------------------------------------------------------------------------------
-void Weapon::newProjectileFired(const Object *sourceObj, const Object *projectile, const Object *victimObj, const Coord3D *victimPos )
+void ZHWeapon::newProjectileFired(const Object *sourceObj, const Object *projectile, const Object *victimObj, const Coord3D *victimPos )
 {
 	// If I have a stream, I need to tell it about this new guy
 	if( m_template->getProjectileStreamName().isEmpty() )
@@ -2597,7 +2632,7 @@ void Weapon::newProjectileFired(const Object *sourceObj, const Object *projectil
 }
 
 //-------------------------------------------------------------------------------------------------
-void Weapon::createLaser( const Object *sourceObj, const Object *victimObj, const Coord3D *victimPos )
+void ZHWeapon::createLaser( const Object *sourceObj, const Object *victimObj, const Coord3D *victimPos )
 {
 	const ThingTemplate* pst = TheThingFactory->findTemplate(m_template->getLaserName());
 	if( !pst )
@@ -2636,7 +2671,7 @@ void Weapon::createLaser( const Object *sourceObj, const Object *victimObj, cons
 //-------------------------------------------------------------------------------------------------
 // return true if we auto-reloaded our clip after firing.
 //DECLARE_PERF_TIMER(fireWeapon)
-Bool Weapon::privateFireWeapon(
+Bool ZHWeapon::privateFireWeapon(
 	const Object *sourceObj,
 	Object *victimObj,
 	const Coord3D* victimPos,
@@ -2840,7 +2875,7 @@ Bool Weapon::privateFireWeapon(
 			{
 				for (Int wt = 0; wt<WEAPONSLOT_COUNT; wt++)
 				{
-					Weapon *weapon = sourceObj->getWeaponInWeaponSlot((WeaponSlotType)wt);
+					ZHWeapon *weapon = static_cast<ZHWeapon *>(sourceObj->getWeaponInWeaponSlot((WeaponSlotType)wt));
 					if (weapon)
 					{
 						weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
@@ -2858,7 +2893,7 @@ Bool Weapon::privateFireWeapon(
 
 
 //-------------------------------------------------------------------------------------------------
-void Weapon::preFireWeapon( const Object *source, const Object *victim )
+void ZHWeapon::preFireWeapon( const Object *source, const Object *victim )
 {
 	Int delay = getPreAttackDelay( source, victim );
 	if( delay > 0 )
@@ -2924,7 +2959,7 @@ Object* Weapon::forceFireWeapon( const Object *source, const Coord3D *pos)
 }
 
 //-------------------------------------------------------------------------------------------------
-WeaponStatus Weapon::getStatus() const
+WeaponStatus ZHWeapon::getStatus() const
 {
 	UnsignedInt now = TheGameLogic->getFrame();
 	if( now < m_whenPreAttackFinished )
@@ -2943,7 +2978,7 @@ WeaponStatus Weapon::getStatus() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::isWithinTargetPitch(const Object *source, const Object *victim) const
+Bool ZHWeapon::isWithinTargetPitch(const Object *source, const Object *victim) const
 {
 	if (isContactWeapon() || !isPitchLimited())
 		return true;
@@ -2977,7 +3012,7 @@ Real Weapon::getPrimaryDamageRadius(const Object *source) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::isDamageWeapon() const
+Bool ZHWeapon::isDamageWeapon() const
 {
 	//These damage types are special attacks that don't do damage directly, even
 	//if they can indirectly. These are here to prevent the UI from allowing the
@@ -3008,7 +3043,7 @@ Bool Weapon::isDamageWeapon() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Int Weapon::getPreAttackDelay( const Object *source, const Object *victim ) const
+Int ZHWeapon::getPreAttackDelay( const Object *source, const Object *victim ) const
 {
 	// Look for a reason to return zero and have no delay.
 	WeaponPrefireType type = m_template->getPrefireType();
@@ -3084,7 +3119,7 @@ static void makeAssistanceRequest( Object *requestOf, void *userData )
 }
 
 //-------------------------------------------------------------------------------------------------
-void Weapon::processRequestAssistance( const Object *requestingObject, Object *victimObject )
+void ZHWeapon::processRequestAssistance( const Object *requestingObject, Object *victimObject )
 {
 	// Iterate through our player's objects, and tell everyone like us within our assistance range
 	// who is free to do so to assist us on this shot.
@@ -3101,7 +3136,7 @@ void Weapon::processRequestAssistance( const Object *requestingObject, Object *v
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void Weapon::calcProjectileLaunchPosition(
+/*static*/ void ZHWeapon::calcProjectileLaunchPosition(
 	const Object* launcher,
 	WeaponSlotType wslot,
 	Int specificBarrelToUse,
@@ -3184,7 +3219,7 @@ void Weapon::processRequestAssistance( const Object *requestingObject, Object *v
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void Weapon::positionProjectileForLaunch(
+/*static*/ void ZHWeapon::positionProjectileForLaunch(
 	Object* projectile,
 	const Object* launcher,
 	WeaponSlotType wslot,
@@ -3204,7 +3239,7 @@ void Weapon::processRequestAssistance( const Object *requestingObject, Object *v
 	Matrix3D worldTransform(true);
 	Coord3D worldPos;
 
-	Weapon::calcProjectileLaunchPosition(launcher, wslot, specificBarrelToUse, worldTransform, worldPos);
+	ZHWeapon::calcProjectileLaunchPosition(launcher, wslot, specificBarrelToUse, worldTransform, worldPos);
 
 	projectile->getDrawable()->setDrawableHidden(false);
 	projectile->setTransformMatrix(&worldTransform);
@@ -3223,7 +3258,7 @@ void Weapon::processRequestAssistance( const Object *requestingObject, Object *v
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-void Weapon::getFiringLineOfSightOrigin(const Object* source, Coord3D& origin) const
+void ZHWeapon::getFiringLineOfSightOrigin(const Object* source, Coord3D& origin) const
 {
 	//GS 1-6-03
 	// Sorry, but we have to simplify this.  If we take the actual projectile launch pos, then
@@ -3255,7 +3290,7 @@ void Weapon::getFiringLineOfSightOrigin(const Object* source, Coord3D& origin) c
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::isClearFiringLineOfSightTerrain(const Object* source, const Object* victim) const
+Bool ZHWeapon::isClearFiringLineOfSightTerrain(const Object* source, const Object* victim) const
 {
 	Coord3D origin;
 	origin = *source->getPosition();
@@ -3272,7 +3307,7 @@ Bool Weapon::isClearFiringLineOfSightTerrain(const Object* source, const Object*
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::isClearFiringLineOfSightTerrain(const Object* source, const Coord3D& victimPos) const
+Bool ZHWeapon::isClearFiringLineOfSightTerrain(const Object* source, const Coord3D& victimPos) const
 {
 	Coord3D origin;
 	origin = *source->getPosition();
@@ -3285,7 +3320,7 @@ Bool Weapon::isClearFiringLineOfSightTerrain(const Object* source, const Coord3D
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 /** Determine whether if source was at goalPos whether it would have clear line of sight. */
-Bool Weapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Object* victim) const
+Bool ZHWeapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Object* victim) const
 {
 	Coord3D origin=goalPos;
 	//CRCDEBUG_LOG(("Weapon::isClearGoalFiringLineOfSightTerrain(Object) for %s", DescribeObject(source).str()));
@@ -3299,7 +3334,7 @@ Bool Weapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coo
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 /** Determine whether if source was at goalPos whether it would have clear line of sight. */
-Bool Weapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Coord3D& victimPos) const
+Bool ZHWeapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Coord3D& victimPos) const
 {
 	Coord3D origin=goalPos;
 	//CRCDEBUG_LOG(("Weapon::isClearGoalFiringLineOfSightTerrain(Coord3D) for %s", DescribeObject(source).str()));
@@ -3316,7 +3351,7 @@ Bool Weapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coo
 //This function was added to transfer key weapon stats for Jarmen Kell to and from the bike for
 //the sniper attack, so he can share the stats.
 //-------------------------------------------------------------------------------------------------
-void Weapon::transferNextShotStatsFrom( const Weapon &weapon )
+void ZHWeapon::transferNextShotStatsFrom( const Weapon &weapon )
 {
 	m_whenWeCanFireAgain = weapon.getPossibleNextShotFrame();
 	m_whenLastReloadStarted = weapon.getLastReloadStartedFrame();
@@ -3326,7 +3361,7 @@ void Weapon::transferNextShotStatsFrom( const Weapon &weapon )
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-void Weapon::crc( Xfer *xfer )
+void ZHWeapon::crc( Xfer *xfer )
 {
 #ifdef DEBUG_CRC
 	AsciiString logString;
@@ -3530,7 +3565,7 @@ void Weapon::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version */
 // ------------------------------------------------------------------------------------------------
-void Weapon::xfer( Xfer *xfer )
+void ZHWeapon::xfer( Xfer *xfer )
 {
 	// version
 	// version 4: an object id (unused here) after the leech range flag
@@ -3643,7 +3678,7 @@ void Weapon::xfer( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Load post process */
 // ------------------------------------------------------------------------------------------------
-void Weapon::loadPostProcess()
+void ZHWeapon::loadPostProcess()
 {
 	if( m_projectileStreamID != INVALID_ID )
 	{

@@ -87,7 +87,7 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/ObjectCreationList.h"
-#include "GameLogic/Weapon.h"
+#include "GameLogic/ZHWeapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3ArmorTemplate.h"
@@ -698,7 +698,11 @@ void GameEngine::init()
 
 
 		initSubsystem(TheFXListStore,"TheFXListStore", MSGNEW("GameEngineSubsystem") FXListStore(), &xferCRC, "Data\\INI\\Default\\FXList", "Data\\INI\\FXList");
-		initSubsystem(TheWeaponStore,"TheWeaponStore", static_cast<WeaponStore *>(MSGNEW("GameEngineSubsystem") RA3WeaponTemplateStore()), &xferCRC, nullptr, "Data\\INI\\Weapon");
+		// OpenCNC: SAGE 2's store whenever its data is loaded (a Generals game beside it keeps its own weapons there too), else Zero Hour's
+		const Bool sageWeapons = TheGlobalData->m_ra3Only || TheGlobalData->m_ra3GameDir.isNotEmpty() || TheGlobalData->m_rauGameDir.isNotEmpty() ||
+			TheGlobalData->m_ra3ModSkuDef.isNotEmpty();
+		initSubsystem(TheWeaponStore,"TheWeaponStore", sageWeapons ? static_cast<WeaponStore *>(MSGNEW("GameEngineSubsystem") RA3WeaponTemplateStore()) :
+			static_cast<WeaponStore *>(MSGNEW("GameEngineSubsystem") ZHWeaponStore()), &xferCRC, nullptr, "Data\\INI\\Weapon");
 		initSubsystem(TheObjectCreationListStore,"TheObjectCreationListStore", MSGNEW("GameEngineSubsystem") ObjectCreationListStore(), &xferCRC, "Data\\INI\\Default\\ObjectCreationList", "Data\\INI\\ObjectCreationList");
 		initSubsystem(TheLocomotorStore,"TheLocomotorStore", MSGNEW("GameEngineSubsystem") LocomotorStore(), &xferCRC, nullptr, "Data\\INI\\Locomotor");
 		initSubsystem(TheSpecialPowerStore,"TheSpecialPowerStore", MSGNEW("GameEngineSubsystem") SpecialPowerStore(), &xferCRC, "Data\\INI\\Default\\SpecialPower", "Data\\INI\\SpecialPower");

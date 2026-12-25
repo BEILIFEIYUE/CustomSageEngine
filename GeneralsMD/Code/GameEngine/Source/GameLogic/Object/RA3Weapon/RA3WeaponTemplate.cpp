@@ -61,7 +61,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
-#include "GameLogic/Weapon.h"
+#include "GameLogic/ZHWeapon.h"	// (createTemplate: a Generals game beside)
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/RA3TurretAI.h"
@@ -157,12 +157,13 @@ RA3WeaponTemplateStore::RA3WeaponTemplateStore()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// a game without Zero Hour's data: every weapon is one of SAGE 2's
+/// a game without Zero Hour's data: every weapon is one of SAGE 2's; else (a Generals game with Red Alert 3's units beside) an INI
+/// weapon is Zero Hour's
 WeaponTemplate *RA3WeaponTemplateStore::createTemplate() const
 {
 	if (TheGlobalData->m_ra3Only)
 		return newInstance(RA3WeaponTemplate);
-	return WeaponStore::createTemplate();
+	return newInstance(ZHWeaponTemplate);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -182,7 +183,6 @@ RA3WeaponTemplate *RA3WeaponTemplateStore::newRA3WeaponTemplate(const AsciiStrin
 void RA3WeaponTemplateStore::deleteAllDelayedDamage()
 {
 	m_delayed.clear();
-	WeaponStore::deleteAllDelayedDamage();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -445,6 +445,82 @@ Int RA3WeaponTemplate::getDelayBetweenShots(const WeaponBonus& bonus) const
 	if (bonusROF == 0.0f && SageAttributeModifierPool::zeroOn())	// (rules 4, E92 11-30, AM-5: a rate of fire 0, 0 frames)
 		return 0;
 	return REAL_TO_INT_FLOOR(delayToUse / bonusROF);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponTemplate::postProcessLoad()
+{
+	if (!TheThingFactory)
+	{
+		DEBUG_CRASH(("you must call this after TheThingFactory is inited"));
+		return;
+	}
+	m_projectileTmpl = m_projectileName.isEmpty() ? nullptr : TheThingFactory->findTemplate(m_projectileName);
+	DEBUG_ASSERTCRASH(m_projectileTmpl || m_projectileName.isEmpty(), ("projectile %s not found!", m_projectileName.str()));
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponTemplate::applyEffects(const WeaponHit &hit) const
+{
+	if (getProjectileTemplate() != nullptr && !hit.isProjectileDetonation)
+	{
+		DEBUG_CRASH(("projectile weapons should never get dealDamage called directly"));
+		return;
+	}
+	if (m_effects.empty())
+	{
+		dealStandardDamage(hit.sourceID, hit.victimID, hit.pos, *hit.bonus, hit.isProjectileDetonation);
+		return;
+	}
+	for (size_t i = 0; i < m_effects.size(); ++i)
+		m_effects[i]->apply(hit);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** a weapon without Red Alert 3's times (hasRA3Times) only: with them the delay is 7AD3E0's draw (getRA3Frames) */
+Int RA3WeaponTemplate::getPreAttackDelay(const WeaponBonus& bonus) const
+{
+	return m_preAttackDelay * bonus.getField( WeaponBonus::PRE_ATTACK );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** by its range, less than a pathfinding cell */
+Bool RA3WeaponTemplate::isContactWeapon() const
+{
+	const Real UNDERSIZE = PATHFIND_CELL_SIZE_F*0.25f;
+	return (m_attackRange - UNDERSIZE) < PATHFIND_CELL_SIZE_F;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3WeaponTemplate::estimateWeaponTemplateDamage(
+	const Object *sourceObj,
+	const Object *victimObj,
+	const Coord3D* victimPos,
+	const WeaponBonus& bonus
+) const
+{
+	if (sourceObj == nullptr || (victimObj == nullptr && victimPos == nullptr))
+	{
+		DEBUG_CRASH(("bad args to estimate"));
+		return 0.0f;
+	}
+
+	const Real damageAmount = getPrimaryDamage(bonus);
+	if ( victimObj == nullptr )
+		return damageAmount;
+
+	if ( victimObj->isKindOf(KINDOF_SHRUBBERY) )
+		return getDeathType() == DEATH_BURNED ? 1.0f : 0.0f;
+	if ( victimObj->isKindOf( KINDOF_STRUCTURE ) && getDamageType() == DAMAGE_SNIPER &&
+		victimObj->getContain() && victimObj->getContain()->getContainCount() == 0 )
+		return 0.0f;
+
+	DamageInfoInput damageInfo;
+	damageInfo.m_damageType = getDamageType();
+	damageInfo.m_deathType = getDeathType();
+	damageInfo.m_sourceID = sourceObj->getID();
+	damageInfo.m_amount = damageAmount;
+	return victimObj->estimateDamage(damageInfo);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1379,32 +1455,6 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 
 		ObjectID damageID = getDamageDealtAtSelfPosition() ? INVALID_ID : victimID;
 
-		if( firingWeapon->isLaser() )
-		{
-			if( scatterRadius <= getPrimaryDamageRadius( bonus ) || scatterRadius <= getSecondaryDamageRadius( bonus ) )
-			{
-				//The laser is close enough to damage the object, so just hit it directly. Some victim objects
-				//adjust the laser's position to prevent it from hitting the ground.
-				if( victimObj )
-				{
-					projectileDestination.set( *victimObj->getPosition() );
-				}
-				firingWeapon->createLaser( sourceObj, victimObj, &projectileDestination );
-			}
-			else
-			{
-				//We are missing our intended target, so now we want to aim at the ground at the projectile offset.
-				damageID = INVALID_ID;
-				firingWeapon->createLaser( sourceObj, nullptr, &projectileDestination );
-			}
-			if( inflictDamage )
-			{
-				dealDamageInternal( sourceID, damageID, &projectileDestination, bonus, isProjectileDetonation, INVALID_ID,
-					RA3WeaponSet::ra3IsSourceForceAttacking( sourceObj ) );
-			}
-			return TheGameLogic->getFrame();
-		}
-
 		const Coord3D* damagePos = getDamageDealtAtSelfPosition() ? sourcePos : victimPos;
 		// (IDA round 15, 15.1.5: 747810 / 75A5D0) Red Alert 3: a miss is a place, the damage there and not on the object
 		// (centred on the shooter as ever)
@@ -1512,8 +1562,6 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 			}
 		}
 
-		firingWeapon->newProjectileFired( sourceObj, projectile, victimObj, victimPos );//The actual logic weapon needs to know this was created.
-
 		ProjectileUpdateInterface* pui = nullptr;
 		for (BehaviorModule** u = projectile->getBehaviorModules(); *u; ++u)
 		{
@@ -1588,10 +1636,6 @@ void RA3WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID,
 
 	if (victimID == 0 && pos == nullptr)	// must have some sort of destination
 		return;
-
-	Object *source = TheGameLogic->findObjectByID(sourceID);	// might be null...
-
-	processHistoricDamage(source, pos);
 
 	// what the weapon does where it hits: its nuggets or its Effect blocks, else its standard damage
 	if (m_ra3NuggetsGiven)

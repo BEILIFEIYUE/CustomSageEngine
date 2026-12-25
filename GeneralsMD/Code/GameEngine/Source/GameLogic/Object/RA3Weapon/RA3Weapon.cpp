@@ -958,7 +958,6 @@ void RA3Weapon::setClipPercentFull(Real percent, Bool allowReduction)
 		m_whenLastReloadStarted = TheGameLogic->getFrame();
 		m_whenWeCanFireAgain = m_whenLastReloadStarted;
 		//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::setClipPercentFull", m_whenWeCanFireAgain));
-		rebuildScatterTargets();
 	}
 }
 
@@ -1055,8 +1054,6 @@ void RA3Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonu
 			}
 		}
 	}
-
-	rebuildScatterTargets();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1479,10 +1476,6 @@ Bool RA3Weapon::privateFireWeapon(
 		ignoreRanges = TRUE;
 
 
-	// If we are a networked weapon, tell everyone nearby they might want to get in on this shot
-	if( ra3Template()->getRequestAssistRange()  &&  victimObj )
-		processRequestAssistance( sourceObj, victimObj );
-
 	//For weapon templates that have the leech range weapon flag set, it essentially grants
 	//the weapon unlimited range for the remainder of the attack. While it's triggered here
 	//it's the AIAttackState machine that actually uses and resets this value.
@@ -1673,34 +1666,6 @@ Bool RA3Weapon::privateFireWeapon(
 			// (RA3BezierProjectileUpdate::ra3FireHalf). GGC_RA3_BITE_SPLIT_OLD=1: all of them where it lands, as before
 			if (ra3Flies && RA3BezierProjectileUpdate::ra3BiteSplitOn() && ra3Template()->ra3HasSplitEffects())
 				selfProjectile->ra3FireHalf(m_template, sourceObj, victimObj, at, bonus);
-		}
-		else if( !m_scatterTargetsUnused.empty() )
-		{
-			// If I have a set scatter pattern, I need to offset the target by a random pick from that pattern
-			if( victimObj )
-			{
-				victimPos = victimObj->getPosition();
-				victimObj = nullptr;
-			}
-			Coord3D targetPos = *victimPos; // need to copy, as this pointer is actually inside somebody potentially
-			Int randomPick = GameLogicRandomValue( 0, m_scatterTargetsUnused.size() - 1 );
-			Int targetIndex = m_scatterTargetsUnused[randomPick];
-
-			Real scatterTargetScalar = getScatterTargetScalar();// essentially a radius, but operates only on this scatterTarget table
-			Coord2D scatterOffset = ra3Template()->getScatterTargetsVector().at( targetIndex );
-
-			scatterOffset.x *= scatterTargetScalar;
-			scatterOffset.y *= scatterTargetScalar;
-
-			targetPos.x += scatterOffset.x;
-			targetPos.y += scatterOffset.y;
-
-			targetPos.z = TheTerrainLogic->getGroundHeight(targetPos.x, targetPos.y);
-
-			// To erase from a vector, put the last on the one you used and pop the back.
-			m_scatterTargetsUnused[randomPick] = m_scatterTargetsUnused.back();
-			m_scatterTargetsUnused.pop_back();
-			ra3Template()->fireWeaponTemplate(sourceObj, m_wslot, m_curBarrel, victimObj, &targetPos, bonus, isProjectileDetonation, ignoreRanges, this, projectileID, inflictDamage );
 		}
 		else
 		{
@@ -2734,6 +2699,204 @@ static Bool ra3LaunchTurretOn()
 		launcherPhys->transferVelocityTo(missilePhys);
 		missilePhys->setIgnoreCollisionsWith(launcher);
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** the original's weapon machine (6DED70: 0 Ready, 1 PreFire, 2 Fire, 3 CoolDown, 4 OutOfAmmo, 5 Reload) as the frames kept here say
+	it: aiming till m_whenPreAttackFinished, then what the shot left till m_whenWeCanFireAgain, then ready while rounds are left */
+WeaponStatus RA3Weapon::getStatus() const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( now < m_whenPreAttackFinished )
+		return PRE_ATTACK;
+	if( now >= m_whenWeCanFireAgain )
+		m_status = m_ammoInClip > 0 ? READY_TO_FIRE : OUT_OF_AMMO;
+	return m_status;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** how much of its CoolDown or Reload is over (1: ready). Only Generals' control bar and its weapon shortcuts ask it */
+Real RA3Weapon::getPercentReadyToFire() const
+{
+	switch (getStatus())
+	{
+		case READY_TO_FIRE:
+			return 1.0f;
+
+		case BETWEEN_FIRING_SHOTS:
+		case RELOADING_CLIP:
+		{
+			const UnsignedInt now = TheGameLogic->getFrame();
+			const UnsignedInt nextShot = getPossibleNextShotFrame();
+			if (now >= nextShot || nextShot == m_whenLastReloadStarted)
+				return 1.0f;
+			const UnsignedInt totalTime = nextShot - m_whenLastReloadStarted;
+			const UnsignedInt timeSoFar = totalTime - (nextShot - now);
+			return timeSoFar >= totalTime ? 1.0f : (Real)timeSoFar / (Real)totalTime;
+		}
+
+		default:
+			return 0.0f;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6FEA10 -> 68A450, E1) nearer than its least range (MinimumAttackRange less 5, more than 0): the 2D distance between the bounding
+	circles from the two objects' places */
+Bool RA3Weapon::isTooClose(const Object *source, const Object *target) const
+{
+	const Real minAttackRange = ra3Template()->getMinimumAttackRange();
+	return minAttackRange != 0.0f && ThePartitionManager->getDistanceSquared( source, target, ATTACK_RANGE_CALC_TYPE ) < sqr(minAttackRange);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the same for a place (nobody asks it in a SAGE 2 game)
+Bool RA3Weapon::isTooClose( const Object *source, const Coord3D *pos ) const
+{
+	const Real minAttackRange = ra3Template()->getMinimumAttackRange();
+	return minAttackRange != 0.0f && ThePartitionManager->getDistanceSquared( source, pos, ATTACK_RANGE_CALC_TYPE ) < sqr(minAttackRange);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// whether it reaches the target from another place of its owner's (a path's end, a cell)
+Bool RA3Weapon::isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const
+{
+	Real distSqr;
+	// undersized by 1/4 of a pathfind cell, so that the goal is not teetering on the edge of firing range
+	const Real attackRangeSqr = sqr(getAttackRange(source)-(PATHFIND_CELL_SIZE_F*0.25f));
+	if (target == nullptr)
+		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, targetPos, ATTACK_RANGE_CALC_TYPE );
+	else if (target->isKindOf(KINDOF_BRIDGE))
+	{
+		// a bridge has two attackable points, one at either end
+		TBridgeAttackInfo info;
+		TheTerrainLogic->getBridgeAttackPoints(target, &info);
+		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, &info.attackPoint1, ATTACK_RANGE_CALC_TYPE );
+		if (distSqr > attackRangeSqr)
+			distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, &info.attackPoint2, ATTACK_RANGE_CALC_TYPE );
+	}
+	else
+		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, target, ATTACK_RANGE_CALC_TYPE );
+
+	if (distSqr < sqr(ra3Template()->getMinimumAttackRange()+(PATHFIND_CELL_SIZE_F*0.25f)))
+		return false;
+	return (distSqr <= attackRangeSqr);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the same for one in a garrison, from the window it would fire at
+Bool RA3Weapon::isSourceObjectWithGoalPositionWithinAttackRange( const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos ) const
+{
+	Real distSqr;
+	if( target )
+		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, target, ATTACK_RANGE_CALC_TYPE );
+	else if( targetPos )
+		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, targetPos, ATTACK_RANGE_CALC_TYPE );
+	else
+		return false;
+
+	if (distSqr < sqr(ra3Template()->getMinimumAttackRange()))
+		return false;
+	return (distSqr <= sqr( getAttackRange( source ) ));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (725950 with 68A3E0, E1: the reach against the centres' distance less both bounding circles) how far apart the two centres may be */
+Real RA3Weapon::getAttackDistance(const Object *source, const Object *victimObj, const Coord3D* victimPos) const
+{
+	Real range = getAttackRange(source);
+	if (victimObj != nullptr)
+	{
+		range += source->getGeometryInfo().getBoundingCircleRadius();
+		range += victimObj->getGeometryInfo().getBoundingCircleRadius();
+	}
+	return range;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6FEBE0 -> 987650, E1) MinTargetPitch / MaxTargetPitch: not a contact weapon, limited (6FE7D0: MinTargetPitch above -180 or
+	MaxTargetPitch below 180 degrees) and the two places 10 or more apart in height: refused when neither the lowest nor the highest
+	pitch to the target's shape is within them nor the two pitches take them both in */
+Bool RA3Weapon::isWithinTargetPitch(const Object *source, const Object *victim) const
+{
+	if (isContactWeapon() || !isPitchLimited())
+		return true;
+
+	const Coord3D* src = source->getPosition();
+	const Coord3D* dst = victim->getPosition();
+	if (fabs(dst->z - src->z) < 10.0f)
+		return true;
+
+	Real minPitch, maxPitch;
+	source->getGeometryInfo().calcPitches(*src, victim->getGeometryInfo(), *dst, minPitch, maxPitch);
+	const Real least = ra3Template()->getMinTargetPitch(), most = ra3Template()->getMaxTargetPitch();
+	return (minPitch >= least && minPitch <= most) || (maxPitch >= least && maxPitch <= most) || (minPitch <= least && maxPitch >= most);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** a weapon that hurts by itself (its damage summary more than 0): what the unit's weapon set and a transport's riders are asked */
+Bool RA3Weapon::isDamageWeapon() const
+{
+	WeaponBonus none;
+	return ra3Template()->getPrimaryDamage( none ) > 0.0f || ra3Template()->getSecondaryDamage( none ) > 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** the terrain's view from its owner's top at that place to the target's middle. The attack machine's own (719D10 / 6FECA0) is
+	RA3FsmTable.cpp's losTerrainClear; this one is for the grid's attack path and GGC_RA3_UNIT_LOS_TERRAIN_OLD=1 */
+Bool RA3Weapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Object* victim) const
+{
+	Coord3D victimPos;
+	victim->getGeometryInfo().getCenterPosition( *victim->getPosition(), victimPos );
+	return isClearGoalFiringLineOfSightTerrain( source, goalPos, victimPos );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Weapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Coord3D& victimPos) const
+{
+	Coord3D origin = goalPos;
+	origin.z += source->getGeometryInfo().getMaxHeightAbovePosition();
+	return ThePartitionManager->isClearLineOfSightTerrain(nullptr, origin, nullptr, victimPos);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** the logic's check: these fields in this order (a change of either makes the recorded games differ) */
+void RA3Weapon::crc( Xfer *xfer )
+{
+	AsciiString tmplName = ra3Template()->getName();
+	xfer->xferAsciiString(&tmplName);
+	xfer->xferUser( &m_wslot, sizeof( WeaponSlotType ) );
+	xfer->xferUnsignedInt( &m_ammoInClip );
+	xfer->xferUnsignedInt( &m_whenWeCanFireAgain );
+	xfer->xferUnsignedInt( &m_whenPreAttackFinished );
+	xfer->xferUnsignedInt( &m_whenLastReloadStarted );
+	xfer->xferUnsignedInt( &m_lastFireFrame );
+	xfer->xferObjectID( &m_projectileStreamID );
+	ObjectID laserIDUnused = INVALID_ID;
+	xfer->xferObjectID( &laserIDUnused );
+	xfer->xferInt( &m_maxShotCount );
+	xfer->xferInt( &m_curBarrel );
+	xfer->xferInt( &m_numShotsForCurBarrel );
+	UnsignedShort scatterCount = m_scatterTargetsUnused.size();	// (always 0: Red Alert 3 has no ScatterTarget, Command & Conquer 3's is not imported)
+	xfer->xferUnsignedShort( &scatterCount );
+	for( std::vector< Int >::const_iterator it = m_scatterTargetsUnused.begin(); it != m_scatterTargetsUnused.end(); ++it )
+	{
+		Int intData = *it;
+		xfer->xferInt( &intData );
+	}
+	xfer->xferBool( &m_pitchLimited );
+	xfer->xferBool( &m_leechWeaponRangeActive );
+
+#ifdef DEBUG_CRC
+	if (g_logObjectCRCs)
+	{
+		CRCDEBUG_LOG(("CRC of weapon %s: m_wslot %d m_ammoInClip %d m_whenWeCanFireAgain %d m_whenPreAttackFinished %d m_whenLastReloadStarted %d "
+			"m_lastFireFrame %d projectileStreamID %d laserID %d m_maxShotCount %d m_curBarrel %d m_numShotsForCurBarrel %d scatterCount %d "
+			"m_pitchLimited %d m_leechWeaponRangeActive %d ", tmplName.str(), m_wslot, m_ammoInClip, m_whenWeCanFireAgain, m_whenPreAttackFinished,
+			m_whenLastReloadStarted, m_lastFireFrame, m_projectileStreamID, laserIDUnused, m_maxShotCount, m_curBarrel, m_numShotsForCurBarrel,
+			scatterCount, m_pitchLimited, m_leechWeaponRangeActive));
+	}
+#endif // DEBUG_CRC
 }
 
 //-------------------------------------------------------------------------------------------------

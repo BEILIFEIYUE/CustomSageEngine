@@ -86,6 +86,8 @@ public:
 	RA3WeaponTemplate();
 
 	virtual Int getTemplateClass() const override { return TEMPLATE_CLASS; }
+	virtual void reset() override {}	///< nothing kept from game to game (no historic damage in SAGE 2's WeaponTemplate)
+	virtual void postProcessLoad() override;
 	virtual Weapon *createWeapon(WeaponSlotType wslot) const override;
 	virtual WeaponTemplate *createCopy() const override;
 
@@ -115,6 +117,17 @@ public:
 	virtual Real getMinimumAttackRange() const override;
 	virtual Int getDelayBetweenShots(const WeaponBonus& bonus) const override;
 	virtual Int getClipReloadTime(const WeaponBonus& bonus) const override;
+	virtual Int getPreAttackDelay(const WeaponBonus& bonus) const override;
+	virtual Bool isContactWeapon() const override;
+	/// the damage expected on a target (0: none), from the summary of its nuggets the import made (its direct damage)
+	virtual Real estimateWeaponTemplateDamage(
+		const Object *sourceObj,
+		const Object *victimObj,
+		const Coord3D* victimPos,
+		const WeaponBonus& bonus
+	) const override;
+	/// the Effect blocks (SageWeaponEffects.cpp) of a weapon without RA3 nuggets; none: its standard damage
+	virtual void applyEffects(const struct WeaponHit &hit) const override;
 	virtual Bool shouldProjectileCollideWith(
 		const Object* projectileLauncher,
 		const Object* projectile,

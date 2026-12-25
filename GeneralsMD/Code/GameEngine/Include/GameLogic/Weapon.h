@@ -323,41 +323,24 @@ public:
 EMPTY_DTOR(WeaponBonusSet)
 
 //-------------------------------------------------------------------------------------------------
-struct HistoricWeaponDamageInfo
-{
-	// The time and location this weapon was fired
-	UnsignedInt						frame;
-	Coord3D								location;
-	UnsignedInt						triggerId; ///< Unique Id assigned to any grouped damage instances
-
-	HistoricWeaponDamageInfo(UnsignedInt f, const Coord3D& l) :
-		frame(f), location(l), triggerId(0)
-	{
-	}
-};
-
-typedef std::list<HistoricWeaponDamageInfo> HistoricWeaponDamageList;
-
+/** What every game's weapon templates share: the values and what the engine asks. Zero Hour's: ZHWeapon.h; SAGE 2's: RA3WeaponTemplate.h */
 //-------------------------------------------------------------------------------------------------
 class WeaponTemplate : public MemoryPoolObject
 {
 	friend class WeaponStore;
 
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( WeaponTemplate, "WeaponTemplate" )
+	MEMORY_POOL_GLUE_ABC( WeaponTemplate )
 
 public:
 
 	WeaponTemplate();
 	// virtual destructor declared by memory pool
 
-	void reset();
+	virtual void reset() = 0;
 
 	void friend_setNextTemplate(WeaponTemplate *nextTemplate) { m_nextTemplate = nextTemplate; }
 	WeaponTemplate *friend_clearNextTemplate() {	WeaponTemplate *ret = m_nextTemplate; m_nextTemplate = nullptr; return ret; }
 	Bool isOverride() { return m_nextTemplate != nullptr; }
-
-	/// field table for loading the values from an INI
-	const FieldParse *getFieldParse() const { return TheWeaponTemplateFieldParseTable; }
 
 	/**
 		fire the weapon. return the logic-frame in which the damage will be dealt.
@@ -380,7 +363,7 @@ public:
 		Weapon *firingWeapon,
 		ObjectID* projectileID,
 		Bool inflictDamage
-	) const;
+	) const = 0;
 
 	/**
 		return the estimate damage that would be done to the given target, taking bonuses, armor, etc
@@ -388,24 +371,24 @@ public:
 		decide which weapon should be used when a unit has multiple weapons.) Note that it DOES NOT
 		take weapon range into account -- it ASSUMES that the victim is within range!
 	*/
-	Real estimateWeaponTemplateDamage(
+	virtual Real estimateWeaponTemplateDamage(
 		const Object *sourceObj,
 		const Object *victimObj,
 		const Coord3D* victimPos,
 		const WeaponBonus& bonus
-	) const;
+	) const = 0;
 
-	virtual Real getAttackRange(const WeaponBonus& bonus) const;
+	virtual Real getAttackRange(const WeaponBonus& bonus) const = 0;
 	Real getUnmodifiedAttackRange() const;
-	virtual Real getMinimumAttackRange() const;
-	virtual Int getDelayBetweenShots(const WeaponBonus& bonus) const;
-	virtual Int getClipReloadTime(const WeaponBonus& bonus) const;
+	virtual Real getMinimumAttackRange() const = 0;
+	virtual Int getDelayBetweenShots(const WeaponBonus& bonus) const = 0;
+	virtual Int getClipReloadTime(const WeaponBonus& bonus) const = 0;
 	Real getPrimaryDamage(const WeaponBonus& bonus) const;
 	Real getPrimaryDamageRadius(const WeaponBonus& bonus) const;
 	Real getSecondaryDamage(const WeaponBonus& bonus) const;
 	Real getSecondaryDamageRadius(const WeaponBonus& bonus) const;
-	Int getPreAttackDelay(const WeaponBonus& bonus) const;
-	Bool isContactWeapon() const;
+	virtual Int getPreAttackDelay(const WeaponBonus& bonus) const = 0;
+	virtual Bool isContactWeapon() const = 0;
 
 	Real getShockWaveAmount() const { return m_shockWaveAmount; }
 	Real getShockWaveRadius() const { return m_shockWaveRadius; }
@@ -469,41 +452,29 @@ public:
 		const Object* projectile,
 		const Object* thingWeCollidedWith,
 		ObjectID intendedVictimID	// could be INVALID_ID for a position-shot
-	) const;
+	) const = 0;
 
-	void postProcessLoad();
+	virtual void postProcessLoad() = 0;
 
 	/// a weapon of this template's own class
-	virtual Weapon *createWeapon(WeaponSlotType wslot) const;
+	virtual Weapon *createWeapon(WeaponSlotType wslot) const = 0;
 	/// a copy of this template, of its own class (an INI override of it)
-	virtual WeaponTemplate *createCopy() const;
-	/// this template's class (0: WeaponTemplate itself), for a cast without RTTI
-	virtual Int getTemplateClass() const { return 0; }
+	virtual WeaponTemplate *createCopy() const = 0;
+	/// this template's class (0: Zero Hour's), for a cast without RTTI
+	virtual Int getTemplateClass() const = 0;
 
 	/// what this weapon does where it hits (WeaponEffect.h); the standard effect when no Effect block was given
-	void applyEffects(const struct WeaponHit &hit) const;
+	virtual void applyEffects(const struct WeaponHit &hit) const = 0;
 	/// the engine weapon's own damage: primary/secondary radius damage, shock wave, ... (the Standard effect)
-	virtual void dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const;
+	virtual void dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const = 0;
 
 protected:
 
 	// actually deal out the damage.
-	virtual void dealDamageInternal(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const;
-	void trimOldHistoricDamage() const;
-	void trimTriggeredHistoricDamage() const;
-	void processHistoricDamage(const Object* source, const Coord3D* pos) const;
-
-protected:
+	virtual void dealDamageInternal(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const = 0;
 
 	// NOTE: m_nextTemplate will be cleaned up if it is NON-nullptr.
 	WeaponTemplate *m_nextTemplate;
-
-	static void parseWeaponBonusSet( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
-	static void parseScatterTarget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
-	static void parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
-	static void parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
-
-	static const FieldParse TheWeaponTemplateFieldParseTable[];		///< the parse table for INI definition
 
 	AsciiString m_name;											///< name for this weapon
 	NameKeyType m_nameKey;									///< unique name key for this weapon template
@@ -560,10 +531,6 @@ protected:
 	Bool m_damageDealtAtSelfPosition;				///< if T, weapon damage is done at source's position, not victim's pos. (useful for suicide weapons.)
 	WeaponReloadType m_reloadType;					///< does the weapon auto-reload a clip when empty?
 	WeaponPrefireType m_prefireType;				///< The way this weapon handles its prefire delay
-	UnsignedInt m_historicBonusTime;				///< if 'count' instances of this weapon do damage within 'time' and 'radius' from each other, fire the historic bonus weapon
-	Real m_historicBonusRadius;							///< see above
-	Int m_historicBonusCount;								///< see above
-	const WeaponTemplate* m_historicBonusWeapon;	///< see above
 	Bool m_leechRangeWeapon;								///< once the weapon has fired once at the proper range, the weapon gains unlimited range for the remainder of the attack cycle
 	Bool m_capableOfFollowingWaypoint;			///< determines if the weapon is capable of following a waypoint path.
 	Bool m_isShowsAmmoPips;									///< shows ammo pips
@@ -577,19 +544,14 @@ protected:
 	Bool m_dieOnDetonate;
 
 	std::vector<const class WeaponEffect*> m_effects;	///< what it does where it hits (not owned; see WeaponEffect.h)
-
-	mutable HistoricWeaponDamageList m_historicDamage;
-	mutable UnsignedInt m_historicDamageTriggerId;
 };
 
 // ---------------------------------------------------------
+/** What every game's weapons share: the state kept, saved and asked. Zero Hour's: ZHWeapon.h; SAGE 2's: RA3Weapon.h */
 class Weapon : public MemoryPoolObject,
 							 public Snapshot
 {
-	friend class WeaponStore;
-	friend class WeaponTemplate;
-
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( Weapon, "Weapon" )
+	MEMORY_POOL_GLUE_ABC( Weapon )
 
 protected:
 
@@ -601,9 +563,9 @@ protected:
 protected:
 
 	// snapshot methods
-	virtual void crc( Xfer *xfer ) override;
-	virtual void xfer( Xfer *xfer ) override;
-	virtual void loadPostProcess() override;
+	virtual void crc( Xfer *xfer ) override = 0;
+	virtual void xfer( Xfer *xfer ) override = 0;
+	virtual void loadPostProcess() override = 0;
 
 public:
 
@@ -619,7 +581,7 @@ public:
 
 	void fireProjectileDetonationWeapon(const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage = TRUE );
 
-	virtual void preFireWeapon( const Object *source, const Object *victim );
+	virtual void preFireWeapon( const Object *source, const Object *victim ) = 0;
 
 	//Currently, this function was added to allow a script to force fire a weapon,
 	//and immediately gain control of the weapon that was fired to give it special orders...
@@ -643,23 +605,23 @@ public:
 		return estimateWeaponDamage(source, nullptr, pos);
 	}
 
-	virtual void onWeaponBonusChange(const Object *source);///< Our Object's weapon bonus changed, so we need to update to reflect that instead of waiting
+	virtual void onWeaponBonusChange(const Object *source) = 0;///< Our Object's weapon bonus changed, so we need to update to reflect that instead of waiting
 
 	/** return true if the target is within attack range, false otherwise.
 	*/
-	virtual Bool isWithinAttackRange(const Object *source, const Object *target) const;
-	virtual Bool isWithinAttackRange(const Object *source, const Coord3D* pos) const;
+	virtual Bool isWithinAttackRange(const Object *source, const Object *target) const = 0;
+	virtual Bool isWithinAttackRange(const Object *source, const Coord3D* pos) const = 0;
 
-	Bool isTooClose(const Object *source, const Object *target) const;
-	Bool isTooClose(const Object *source, const Coord3D *pos) const;
+	virtual Bool isTooClose(const Object *source, const Object *target) const = 0;
+	virtual Bool isTooClose(const Object *source, const Coord3D *pos) const = 0;
 
-	Bool isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const;
+	virtual Bool isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const = 0;
 
 	//Used only by garrison contains that move objects around before doing the range check.
 	//If target object is specified, we'll use his position, but if it's nullptr we will use the
 	//target position passed in.
 	//NOTE: This is not a user friendly function -- use with caution if at all! -- Kris
-	Bool isSourceObjectWithGoalPositionWithinAttackRange(const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos) const;
+	virtual Bool isSourceObjectWithGoalPositionWithinAttackRange(const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos) const = 0;
 
 	/**
 		Compute a target position from which 'source' can target 'target'. Note that this doesn't
@@ -667,7 +629,7 @@ public:
 		target position is plausibly within attack range. returns TRUE if the source's current pos
 		is already close enough (in which case that current pos is stuffed into the return arg).
 	*/
-	virtual Bool computeApproachTarget(const Object *source, const Object *target, const Coord3D *pos, Real angleOffset, Coord3D& approachTargetPos) const;
+	virtual Bool computeApproachTarget(const Object *source, const Object *target, const Coord3D *pos, Real angleOffset, Coord3D& approachTargetPos) const = 0;
 
 	/**
 		note that "load" makes the ammo instantly available, while "reload" keeps the weapon in the RELOADING
@@ -677,13 +639,13 @@ public:
 	void loadAmmoNow(const Object *source);
 	void reloadAmmo(const Object *source);
 
-	WeaponStatus getStatus() const;
+	virtual WeaponStatus getStatus() const = 0;
 
 	/// Some AI needs to know when the soonest I can possibly next shoot.  Bonuses have been figured into this number already.
 	UnsignedInt getPossibleNextShotFrame() const { return m_whenWeCanFireAgain; }
 	UnsignedInt getPreAttackFinishedFrame() const { return m_whenPreAttackFinished; }
 	UnsignedInt getLastReloadStartedFrame() const { return m_whenLastReloadStarted; }
-	Real getPercentReadyToFire() const;
+	virtual Real getPercentReadyToFire() const = 0;
 
 	// do not ever use this unless you are weaponset.cpp
 	void setPossibleNextShotFrame( UnsignedInt frameNum ) { m_whenWeCanFireAgain = frameNum; }
@@ -691,21 +653,18 @@ public:
 	void setLastReloadStartedFrame( UnsignedInt frameNum ) { m_whenLastReloadStarted = frameNum; }
 
 	//Transfer the reload times and status from the passed in weapon.
-	virtual void transferNextShotStatsFrom( const Weapon &weapon );
+	virtual void transferNextShotStatsFrom( const Weapon &weapon ) = 0;
 
 	// we must pass the source object for these (and for ANY FUTURE ADDITIONS)
 	// so that we can take the source's weapon bonuses, if any, into account.
 	// Also note: you should RARELY need to call getAttackRange. If what you want is to
 	// determine if you are within attack range, please call isWithinAttackRange instead.
-	virtual Real getAttackRange(const Object *source) const;
+	virtual Real getAttackRange(const Object *source) const = 0;
 
 	// Returns the max distance between the centerpoints of source & victim	for victim to be in range.
-	Real getAttackDistance(const Object *source, const Object *victim, const Coord3D* victimPos) const;
-
-	void newProjectileFired( const Object *sourceObj, const Object *projectile, const Object *victimObj, const Coord3D *victimPos );///<I just made this projectile and may need to keep track of it
+	virtual Real getAttackDistance(const Object *source, const Object *victim, const Coord3D* victimPos) const = 0;
 
 	Bool isLaser() const { return m_template->getLaserName().isNotEmpty(); }
-	void createLaser( const Object *sourceObj, const Object *victimObj, const Coord3D *victimPos );
 
 	const WeaponTemplate* getTemplate() const { return m_template; }
 	WeaponSlotType getWeaponSlot() const { return m_wslot; }
@@ -738,12 +697,12 @@ public:
 
 	Real getPrimaryDamageRadius(const Object *source) const;
 
-	virtual Int getPreAttackDelay( const Object *source, const Object *victim ) const;
+	virtual Int getPreAttackDelay( const Object *source, const Object *victim ) const = 0;
 
-	Bool isDamageWeapon() const;
+	virtual Bool isDamageWeapon() const = 0;
 
 	Bool isPitchLimited() const { return m_pitchLimited; }
-	Bool isWithinTargetPitch(const Object *source, const Object *victim) const;
+	virtual Bool isWithinTargetPitch(const Object *source, const Object *victim) const = 0;
 
 	//Leech range functionality simply means this weapon has unlimited range temporarily. How it works is if the
 	//weapon template has the LeechRangeWeapon set, it means that once the unit has closed to standard weapon range
@@ -755,33 +714,15 @@ public:
 	void setMaxShotCount(Int maxShots) { m_maxShotCount = maxShots; }
 	Int getMaxShotCount() const { return m_maxShotCount; }
 
-	Bool isClearFiringLineOfSightTerrain(const Object* source, const Object* victim) const;
-	Bool isClearFiringLineOfSightTerrain(const Object* source, const Coord3D& victimPos) const;
-
-	Bool isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Object* victim) const;
-	Bool isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Coord3D& victimPos) const;
-
-	static void calcProjectileLaunchPosition(
-		const Object* launcher,
-		WeaponSlotType wslot,
-		Int specificBarrelToUse,
-		Matrix3D& worldTransform,
-		Coord3D& worldPos
-	);
-
-	static void positionProjectileForLaunch(
-		Object* projectile,
-		const Object *launcher,
-		WeaponSlotType wslot,
-		Int specificBarrelToUse
-	);
+	virtual Bool isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Object* victim) const = 0;
+	virtual Bool isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Coord3D& victimPos) const = 0;
 
 	/**
 		special purpose call for jets in airfields: directly set the ammoinclip to a certain
 		percentage full (note that percent=1.0 is full, NOT percent=100.0!). this will end up
 		with status as READY_TO_FIRE or OUT_OF_AMMO, but never RELOADING_CLIP!
 	*/
-	virtual void setClipPercentFull(Real percent, Bool allowReduction);
+	virtual void setClipPercentFull(Real percent, Bool allowReduction) = 0;
 	UnsignedInt getSuspendFXFrame() const { return m_suspendFXFrame; }
 
 protected:
@@ -798,18 +739,10 @@ protected:
 		WeaponBonusConditionFlags extraBonusFlags,
 		ObjectID* projectileID,
 		Bool inflictDamage
-	);
-	virtual Real estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos);
-	virtual void reloadWithBonus(const Object *source, const WeaponBonus& bonus, Bool loadInstantly);
-
-	void processRequestAssistance( const Object *requestingObject, Object *victimObject ); ///< Weapons can call for extra attacks from nearby objects
-
-	void getFiringLineOfSightOrigin(const Object* source, Coord3D& origin) const;
-
-	virtual void computeBonus(const Object *source, WeaponBonusConditionFlags extraBonusFlags, WeaponBonus& bonus) const;
-
-	void rebuildScatterTargets();
-
+	) = 0;
+	virtual Real estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos) = 0;
+	virtual void reloadWithBonus(const Object *source, const WeaponBonus& bonus, Bool loadInstantly) = 0;
+	virtual void computeBonus(const Object *source, WeaponBonusConditionFlags extraBonusFlags, WeaponBonus& bonus) const = 0;
 
 protected:
 	const WeaponTemplate*			m_template;									///< the kind of weapon this is
@@ -842,7 +775,7 @@ protected:
 //-------------------------------------------------------------------------------------------------
 class WeaponStore : public SubsystemInterface
 {
-	friend class WeaponTemplate;
+	friend class ZHWeaponStore;	// its INI parsing works on whichever store the game has
 
 public:
 
@@ -852,7 +785,7 @@ public:
 	virtual void init() override { };
 	virtual void postProcessLoad() override;
 	virtual void reset() override;
-	virtual void update() override;
+	virtual void update() override = 0;
 
 	/**
 		Find the WeaponTemplate with the given name. If no such WeaponTemplate exists, return null.
@@ -867,15 +800,13 @@ public:
 		return tmpl->createWeapon(wslot);	// my, that was easy
 	}
 
-	virtual void createAndFireTempWeapon(const WeaponTemplate* w, const Object *source, const Coord3D* pos);
-	virtual void createAndFireTempWeapon(const WeaponTemplate* w, const Object *source, Object *target);
+	virtual void createAndFireTempWeapon(const WeaponTemplate* w, const Object *source, const Coord3D* pos) = 0;
+	virtual void createAndFireTempWeapon(const WeaponTemplate* w, const Object *source, Object *target) = 0;
 
-	virtual void handleProjectileDetonation( const WeaponTemplate* w, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage = TRUE );
+	virtual void handleProjectileDetonation( const WeaponTemplate* w, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage = TRUE ) = 0;
 
 	/// a weapon's damage (its effects) at a place on a later frame
-	virtual void setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* pos, UnsignedInt whichFrame, ObjectID sourceID, ObjectID victimID, const WeaponBonus& bonus);
-
-	static void parseWeaponTemplateDefinition(INI* ini);
+	virtual void setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* pos, UnsignedInt whichFrame, ObjectID sourceID, ObjectID victimID, const WeaponBonus& bonus) = 0;
 
 protected:
 
@@ -888,38 +819,19 @@ protected:
 		weapon->dealDamageInternal(sourceID, victimID, pos, bonus, FALSE);
 	}
 	/// a new, empty template of the class this store makes its INI weapons of
-	virtual WeaponTemplate *createTemplate() const;
+	virtual WeaponTemplate *createTemplate() const = 0;
 	WeaponTemplate *newOverride( WeaponTemplate *weaponTemplate );
 
-	virtual void deleteAllDelayedDamage();
+	virtual void deleteAllDelayedDamage() = 0;
 	void resetWeaponTemplates();
 
 protected:
-
-	/**
-		WeaponDelayedDamageInfo is a utility class used by the WeaponStore to keep track
-		of what damage will need to be dealt in the future. It is never used for Projectile
-		weaponry, but rather for weapons that do damage in the short-term future without
-		instantiating full-fledged Objects as a bullet. (e.g., tank shells do this.)
-	*/
-	struct WeaponDelayedDamageInfo
-	{
-	public:
-		const WeaponTemplate *m_delayedWeapon;			///< if delayed damage is pending, the weapon to deal the damage
-		Coord3D m_delayDamagePos;										///< where to do the delay damage when it's time
-		UnsignedInt m_delayDamageFrame;							///< frames we do the damage
-		ObjectID m_delaySourceID;										///< who dealt the damage (by ID since it might be dead due to delay)
-		ObjectID m_delayIntendedVictimID;						///< who the damage was intended for (or zero if no specific target)
-		WeaponBonus m_bonus;												///< the weapon bonus to use
-	};
 
 	std::vector<WeaponTemplate*> m_weaponTemplateVector;
 
 	// TheSuperHackers @performance IamInnocent 01/01/2026 - Now additionally stores the same weapon templates in a hash map to optimize lookups by name key
 	typedef std::hash_map<NameKeyType, WeaponTemplate*, rts::hash<NameKeyType>, rts::equal_to<NameKeyType>/**/> WeaponTemplateMap;
 	WeaponTemplateMap m_weaponTemplateHashMap;
-
-	std::list<WeaponDelayedDamageInfo> m_weaponDDI;
 };
 
 // EXTERNALS //////////////////////////////////////////////////////////////////////////////////////

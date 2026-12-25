@@ -59,7 +59,7 @@
 #include "GameLogic/CaveSystem.h"
 #include "GameLogic/CrateSystem.h"
 #include "GameLogic/ObjectCreationList.h"
-#include "GameLogic/Weapon.h"
+#include "GameLogic/ZHWeapon.h"
 #include "GameLogic/RankInfo.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/ScriptEngine.h"
@@ -413,7 +413,7 @@ BOOL CWorldBuilderApp::InitInstance()
 	initSubsystem(TheSpecialPowerStore, new SpecialPowerStore(), "Data\\INI\\Default\\SpecialPower", "Data\\INI\\SpecialPower" );
 	initSubsystem(TheParticleSystemManager, (ParticleSystemManager*)(new W3DParticleSystemManager()));
 	initSubsystem(TheFXListStore, new FXListStore(), "Data\\INI\\Default\\FXList", "Data\\INI\\FXList");
-	initSubsystem(TheWeaponStore, new WeaponStore(), nullptr, "Data\\INI\\Weapon");
+	initSubsystem(TheWeaponStore, static_cast<WeaponStore *>(new ZHWeaponStore()), nullptr, "Data\\INI\\Weapon");
 	initSubsystem(TheObjectCreationListStore, new ObjectCreationListStore(), "Data\\INI\\Default\\ObjectCreationList", "Data\\INI\\ObjectCreationList");
 	initSubsystem(TheLocomotorStore, new LocomotorStore(), nullptr, "Data\\INI\\Locomotor");
 	initSubsystem(TheDamageFXStore, new DamageFXStore(), nullptr, "Data\\INI\\DamageFX");

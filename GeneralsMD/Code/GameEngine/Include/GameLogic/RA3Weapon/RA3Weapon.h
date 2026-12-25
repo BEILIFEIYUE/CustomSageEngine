@@ -47,7 +47,9 @@ protected:
 
 	RA3Weapon(const RA3WeaponTemplate *tmpl, WeaponSlotType wslot);
 
+	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override {}	///< no projectile stream to look for (the import gives no ProjectileStreamName)
 
 public:
 
@@ -81,6 +83,17 @@ public:
 	virtual void onWeaponBonusChange(const Object *source) override;
 	virtual Bool isWithinAttackRange(const Object *source, const Object *target) const override;
 	virtual Bool isWithinAttackRange(const Object *source, const Coord3D* pos) const override;
+	virtual Bool isTooClose(const Object *source, const Object *target) const override;
+	virtual Bool isTooClose(const Object *source, const Coord3D *pos) const override;
+	virtual Bool isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const override;
+	virtual Bool isSourceObjectWithGoalPositionWithinAttackRange(const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos) const override;
+	virtual Real getAttackDistance(const Object *source, const Object *victim, const Coord3D* victimPos) const override;
+	virtual WeaponStatus getStatus() const override;
+	virtual Real getPercentReadyToFire() const override;
+	virtual Bool isDamageWeapon() const override;
+	virtual Bool isWithinTargetPitch(const Object *source, const Object *victim) const override;
+	virtual Bool isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Object* victim) const override;
+	virtual Bool isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Coord3D& victimPos) const override;
 	virtual Bool computeApproachTarget(const Object *source, const Object *target, const Coord3D *pos, Real angleOffset, Coord3D& approachTargetPos) const override;
 	virtual void transferNextShotStatsFrom( const Weapon &weapon ) override;
 	virtual Real getAttackRange(const Object *source) const override;

@@ -44,7 +44,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
-#include "GameLogic/Weapon.h"
+#include "GameLogic/ZHWeapon.h"
 
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
@@ -196,7 +196,7 @@ void MissileAIUpdate::projectileLaunchAtObjectOrPosition(
 	m_detonationWeaponTmpl = detWeap;
 	m_extraBonusFlags = launcher ? launcher->getWeaponBonusCondition() : 0;
 
-	Weapon::positionProjectileForLaunch(getObject(), launcher, wslot, specificBarrelToUse);
+	ZHWeapon::positionProjectileForLaunch(getObject(), launcher, wslot, specificBarrelToUse);
 
 	projectileFireAtObjectOrPosition( victim, victimPos, detWeap, exhaustSysOverride );
 

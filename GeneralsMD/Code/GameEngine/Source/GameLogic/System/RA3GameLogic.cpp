@@ -1009,7 +1009,8 @@ void RA3GameLogic::beforeUpdates( UnsignedInt now )
 	// (E260 12-14, the 51st round's: R51-42 = R51D-7, 4F81F0 hands each object's records over at segment 1's end (78E560 per object,
 	// 4F89D3-4F89F1), after the commands, the DOTs, the stealth and updateSide, before the modules' updates, E2: the place, E222-DR-PHASE,
 	// made final; the order (the objects' by the records') still a STAND-IN, DR-ORDER)
-	TheRA3WeaponStore->ra3DeliverRecords( now );
+	if (TheRA3WeaponStore)	// (none: a Generals game without SAGE 2's data)
+		TheRA3WeaponStore->ra3DeliverRecords( now );
 	RA3ShieldSphereUpdate::ra3FrameStart( now );
 }
 
@@ -1073,7 +1074,8 @@ XferVersion RA3GameLogic::getXferVersion( Xfer *xfer, XferVersion version ) cons
 /// frame passed, F+T+1's segment 1, as before the save)
 void RA3GameLogic::xferSaved( Xfer *xfer, XferVersion version )
 {
-	TheRA3WeaponStore->ra3XferDelayed( xfer );
+	if (TheRA3WeaponStore)
+		TheRA3WeaponStore->ra3XferDelayed( xfer );
 	if (version >= 13 && TheRA3DOTManager)
 		TheRA3DOTManager->xferAll( xfer );
 }

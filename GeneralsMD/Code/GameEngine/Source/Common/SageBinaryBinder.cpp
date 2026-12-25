@@ -801,7 +801,7 @@ void SageBinaryBinder::bindFXLists(const Sage::ImportResult &r)
 
 void SageBinaryBinder::bindWeapons(const Sage::ImportResult &r)
 {
-	if (!TheWeaponStore || r.binaryWeapons.empty())
+	if (!TheRA3WeaponStore || r.binaryWeapons.empty())
 		return;
 	for (const Sage::BinaryWeaponItem &item : r.binaryWeapons)
 		TheRA3WeaponStore->bindFromSageBinary(item);

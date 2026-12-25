@@ -2364,7 +2364,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	// "expect delayed <cmp> <n>": the delayed damage records now
 	if (w[0] == "ddisave")
 	{
-		if (!RA3WeaponTemplateStore::ra3DdiSaveOn() || TheWeaponStore == nullptr)
+		if (!RA3WeaponTemplateStore::ra3DdiSaveOn() || TheRA3WeaponStore == nullptr)
 		{
 			scn("t=%u line %d: ddisave: off", t, c.line);
 			return;
@@ -2378,7 +2378,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	}
 	if (w[0] == "expect" && w.size() >= 4 && w[1] == "delayed")
 	{
-		const Int n = TheWeaponStore ? TheRA3WeaponStore->ra3DelayedCount() : 0;
+		const Int n = TheRA3WeaponStore ? TheRA3WeaponStore->ra3DelayedCount() : 0;
 		char text[128];
 		snprintf(text, sizeof(text), "delayed %d %s %s", (int)n, w[2].c_str(), w[3].c_str());
 		expectResult(c, compare((Real)n, w[2], (Real)atof(w[3].c_str())), text);
