@@ -98,18 +98,24 @@ public:
 		const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius ) = 0;
 };
 
+/**
+ * What every game's pathfinder has: the grid's cells and the bridges' layers, the queue, the walk along a line, and the questions the
+ * rest of the game asks (virtual). How a unit is served is the game's: ZHPathfinder (Zero Hour), RA3Pathfinder (the SAGE games).
+ * Not cut yet, shared as it was (no original read for Red Alert 3): findGroundPath and what it calls, checkPathCost, tightenPath,
+ * adjustTargetDestination, moveAlliesAwayFromDestination, findBrokenBridge, the zones' quick paths, prependCells, classifyMapCell
+ */
 class Pathfinder : public PathfindServicesInterface, public Snapshot
 {
 protected:
-	virtual Path *findPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to) override;
+	virtual Path *findPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to) override = 0;
 	virtual Path *findClosestPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
-		Coord3D *to, Bool blocked, Real pathCostMultiplier, Bool moveAllies ) override;
+		Coord3D *to, Bool blocked, Real pathCostMultiplier, Bool moveAllies ) override = 0;
 	virtual Path *findAttackPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
-		const Object *victim, const Coord3D* victimPos, const Weapon *weapon ) override;
+		const Object *victim, const Coord3D* victimPos, const Weapon *weapon ) override = 0;
 	virtual Path *findSafePath( const Object *obj, const PathfindLocoProps& locomotorSet,
-		const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius ) override;
+		const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius ) override = 0;
 	virtual Path *patchPath( const Object *obj, const PathfindLocoProps& locomotorSet,
-		Path *originalPath, Bool blocked ) override;
+		Path *originalPath, Bool blocked ) override = 0;
 
 public:
 	/// a path found elsewhere (the navmesh), cut where the unit cannot go by this pathfinder's cells
@@ -117,9 +123,9 @@ public:
 	/// the layer a point is on, by this pathfinder's own rule; FALSE: Generals' (TerrainLogic::getLayerForDestination)
 	virtual Bool pickLayer( const Coord3D *pos, PathfindLayerEnum &layer ) { return FALSE; }
 	Pathfinder();
-	~Pathfinder() ;
+	virtual ~Pathfinder() ;
 
-	virtual void reset();														///< Reset system in preparation for new map
+	virtual void reset() = 0;														///< Reset system in preparation for new map
 
 	// --------------- inherited from Snapshot interface --------------
 	virtual void crc( Xfer *xfer ) override;
@@ -128,15 +134,15 @@ public:
 
 	Bool clientSafeQuickDoesPathExist( const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to );  ///< Can we build any path at all between the locations	(terrain & buildings check - fast)
 	Bool clientSafeQuickDoesPathExistForUI( const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to );  ///< Can we build any path at all between the locations	(terrain only - fast)
-	Bool slowDoesPathExist( Object *obj, const Coord3D *from,
-		const Coord3D *to, ObjectID ignoreObject=INVALID_ID );  ///< Can we build any path at all between the locations	(terrain, buildings & units check - slower)
+	virtual Bool slowDoesPathExist( Object *obj, const Coord3D *from,
+		const Coord3D *to, ObjectID ignoreObject=INVALID_ID ) = 0;  ///< Can we build any path at all between the locations	(terrain, buildings & units check - slower)
 
-	virtual Bool queueForPath(ObjectID id);	 ///< The object wants to request a pathfind, so put it on the list to process.
-	virtual void processPathfindQueue(); ///< Process some or all of the queued pathfinds.
+	virtual Bool queueForPath(ObjectID id) = 0;	 ///< The object wants to request a pathfind, so put it on the list to process.
+	virtual void processPathfindQueue() = 0; ///< Process some or all of the queued pathfinds.
 	void forceMapRecalculation();	///< Force pathfind map recomputation. If region is given, only that area is recomputed
 
 	/** Returns an aircraft path to the goal.  */
-	Path *getAircraftPath( const Object *obj, const Coord3D *to);
+	virtual Path *getAircraftPath( const Object *obj, const Coord3D *to) = 0;
 	Path *findGroundPath( const Coord3D *from, const Coord3D *to, Int pathRadius,
 		Bool crusher);	///< Find a short, valid path of the desired width on the ground.
 
@@ -146,13 +152,13 @@ public:
 	void removeObjectFromPathfindMap( class Object *obj );	///< De-classify the given object's cells in the map
 
 	void removeUnitFromPathfindMap( Object *obj );	///< De-classify the given mobile unit's cells in the map
-	void updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer);		///< Update the given mobile unit's cells in the map
-	virtual void updateAircraftGoal( Object *obj, const Coord3D *newGoalPos);		///< Update the given aircraft unit's cells in the map
-	virtual void removeGoal( Object *obj);		///< Removes the given mobile unit's goal cells in the map
-	void updatePos( Object *obj, const Coord3D *newPos);		///< Update the given mobile unit's cells in the map
-	void removePos( Object *obj);		///< Removes the unit's position cells from the map
+	virtual void updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer) = 0;		///< Update the given mobile unit's cells in the map
+	virtual void updateAircraftGoal( Object *obj, const Coord3D *newGoalPos) = 0;		///< Update the given aircraft unit's cells in the map
+	virtual void removeGoal( Object *obj) = 0;		///< Removes the given mobile unit's goal cells in the map
+	virtual void updatePos( Object *obj, const Coord3D *newPos) = 0;		///< Update the given mobile unit's cells in the map
+	virtual void removePos( Object *obj) = 0;		///< Removes the unit's position cells from the map
 
-	virtual Bool moveAllies(Object *obj, Path *path);
+	virtual Bool moveAllies(Object *obj, Path *path) = 0;
 	enum GZReadTag
 	{
 		GZT_UNTAGGED = 0,
@@ -199,7 +205,7 @@ public:
 	void createAWallFromMyFootprint( Object *obj ) {internal_classifyObjectFootprint(obj, true);}  // Temporarily treat this object as an obstacle.
 	void removeWallFromMyFootprint( Object *obj ){internal_classifyObjectFootprint(obj, false);}   // Undo createAWallFromMyFootprint.
 
-	virtual Path *getMoveAwayFromPath(Object *obj, Object *otherObj, Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2);
+	virtual Path *getMoveAwayFromPath(Object *obj, Object *otherObj, Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2) = 0;
 
 	void changeBridgeState( PathfindLayerEnum layer, Bool repaired );
 
@@ -217,21 +223,21 @@ public:
 
 	void setIgnoreObstacleID( ObjectID objID );					///< if non-zero, the pathfinder will ignore the given obstacle
 
-	Bool validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask acceptableSurfaces, PathfindCell *toCell, PathfindCell *fromCell = nullptr );		///< Return true if given position is a valid movement location
+	virtual Bool validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask acceptableSurfaces, PathfindCell *toCell, PathfindCell *fromCell = nullptr ) = 0;		///< Return true if given position is a valid movement location
 	Bool validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const PathfindLocoProps& locomotorSet, Int x, Int y );					///< Return true if given position is a valid movement location
 	Bool validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const PathfindLocoProps& locomotorSet, const Coord3D *pos );		///< Return true if given position is a valid movement location
-	Bool validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos );		///< Return true if given position is a valid movement location
+	virtual Bool validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos ) = 0;		///< Return true if given position is a valid movement location
 	Bool validMovementTerrain( PathfindLayerEnum layer, const Locomotor* locomotor, const Coord3D *pos );		///< Return true if given position is a valid movement location
 
 	Locomotor* chooseBestLocomotorForPosition(PathfindLayerEnum layer,  LocomotorSet* locomotorSet, const Coord3D* pos );
 
 	Bool isViewBlockedByObstacle(const Object* obj, const Object* objOther);	///< Return true if the straight line between the given points contains any obstacle, and thus blocks vision
 
-	Bool isAttackViewBlockedByObstacle(const Object* obj, const Coord3D& attackerPos,  const Object* victim, const Coord3D& victimPos);	///< Return true if the straight line between the given points contains any obstacle, and thus blocks vision
+	virtual Bool isAttackViewBlockedByObstacle(const Object* obj, const Coord3D& attackerPos,  const Object* victim, const Coord3D& victimPos) = 0;	///< Return true if the straight line between the given points contains any obstacle, and thus blocks vision
 
-	Bool isLinePassable( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces,
+	virtual Bool isLinePassable( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces,
 		PathfindLayerEnum layer, const Coord3D& startWorld, const Coord3D& endWorld,
-		Bool blocked, Bool allowPinched );	///< Return true if the straight line between the given points is passable
+		Bool blocked, Bool allowPinched ) = 0;	///< Return true if the straight line between the given points is passable
 
 	void moveAlliesAwayFromDestination( Object *obj,const Coord3D& destination);
 
@@ -247,11 +253,11 @@ public:
 #if RETAIL_COMPATIBLE_PATHFINDING
 	void forceCleanCells();
 #endif
-	virtual void cleanOpenAndClosedLists();
+	virtual void cleanOpenAndClosedLists() = 0;
 
 	// Adjusts the destination to a spot near dest that is not occupied by other units.
-	Bool adjustDestination(Object *obj, const PathfindLocoProps& locomotorSet,
-		Coord3D *dest, const Coord3D *groupDest=nullptr);
+	virtual Bool adjustDestination(Object *obj, const PathfindLocoProps& locomotorSet,
+		Coord3D *dest, const Coord3D *groupDest=nullptr) = 0;
 
 	// Adjusts the destination to a spot near dest for landing that is not occupied by other units.
 	Bool adjustToLandingDestination(Object *obj, Coord3D *dest);
@@ -261,11 +267,11 @@ public:
 		const Weapon *weapon, Coord3D *dest);
 
 	// Adjusts destination to a spot near dest that is possible to path to.
-	virtual Bool adjustToPossibleDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest);
+	virtual Bool adjustToPossibleDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest) = 0;
 
-	void snapPosition(Object *obj, Coord3D *pos); // Snaps the current position to it's grid location.
-	void snapClosestGoalPosition(Object *obj, Coord3D *pos); // Snaps the current position to a good goal position.
-	Bool goalPosition(Object *obj, Coord3D *pos); // Returns the goal position on the grid.
+	virtual void snapPosition(Object *obj, Coord3D *pos) = 0; // Snaps the current position to it's grid location.
+	virtual void snapClosestGoalPosition(Object *obj, Coord3D *pos) = 0; // Snaps the current position to a good goal position.
+	virtual Bool goalPosition(Object *obj, Coord3D *pos) = 0; // Returns the goal position on the grid.
 
 	PathfindLayerEnum addBridge(Bridge *theBridge); // Adds a bridge layer, and returns the layer id.
 
@@ -274,45 +280,42 @@ public:
 	Real getWallHeight() {return m_wallHeight;}
 	Bool isPointOnWall(const Coord3D *pos);
 
-	void updateLayer(Object *obj, PathfindLayerEnum layer); ///< Updates object's layer.
+	virtual void updateLayer(Object *obj, PathfindLayerEnum layer) = 0; ///< Updates object's layer.
 
 	static void classifyMapCell( Int x, Int y, PathfindCell *cell);					///< Classify the given map cell
 	Int clearCellForDiameter( Bool crusher, Int cellX, Int cellY, PathfindLayerEnum layer, Int pathDiameter );		///< Return true if given position is a valid movement location
 protected:
 
-	virtual Path *internalFindPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to);	///< Find a short, valid path between given locations
+	virtual Path *internalFindPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to) = 0;	///< Find a short, valid path between given locations
 	Path *findHierarchicalPath( Bool isHuman, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to, Bool crusher);
 	Path *findClosestHierarchicalPath( Bool isHuman, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to, Bool crusher);
-	virtual Path *internal_findHierarchicalPath( Bool isHuman, const LocomotorSurfaceTypeMask locomotorSurface, const Coord3D *from, const Coord3D *to, Bool crusher, Bool closestOK);
+	virtual Path *internal_findHierarchicalPath( Bool isHuman, const LocomotorSurfaceTypeMask locomotorSurface, const Coord3D *from, const Coord3D *to, Bool crusher, Bool closestOK) = 0;
 	virtual void processHierarchicalCell( const ICoord2D &scanCell, const ICoord2D &deltaPathfindCell,
 																PathfindCell *parentCell,
 																PathfindCell *goalCell, zoneStorageType parentZone,
 																zoneStorageType *examinedZones, Int &numExZones,
-																Bool crusher, Int &cellCount);
+																Bool crusher, Int &cellCount) = 0;
 	virtual Bool checkForAdjust(Object *, const PathfindLocoProps& locomotorSet, Bool isHuman, Int cellX, Int cellY,
-		PathfindLayerEnum layer, Int iRadius, Bool center,Coord3D *dest, const Coord3D *groupDest) ;
+		PathfindLayerEnum layer, Int iRadius, Bool center,Coord3D *dest, const Coord3D *groupDest) = 0;
 	Bool checkForLanding(Int cellX, Int cellY,
 		PathfindLayerEnum layer, Int iRadius, Bool center,Coord3D *dest) ;
 	Bool checkForTarget(const Object *obj, 	Int cellX, Int cellY, const Weapon *weapon,
 																const Object *victim, const Coord3D *victimPos,
 																Int iRadius, Bool center,Coord3D *dest) ;
 	virtual Bool checkForPossible(const Object *obj, Bool isCrusher, Int fromZone,  Bool center, const PathfindLocoProps& locomotorSet,
-		Int cellX, Int cellY, PathfindLayerEnum layer, Coord3D *dest, Bool startingInObstacle) ;
-	virtual void getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &center);
+		Int cellX, Int cellY, PathfindLayerEnum layer, Coord3D *dest, Bool startingInObstacle) = 0;
+	virtual void getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &center) = 0;
 	void adjustCoordToCell(Int cellX, Int cellY, Bool centerInCell, Coord3D &pos, PathfindLayerEnum layer);
-	virtual Bool checkDestination(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell);
+	virtual Bool checkDestination(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell) = 0;
 	Path *findNavMeshAttackPath(const Object *obj, const Coord3D *from, const Object *victim, const Coord3D *victimPos,
 		const Weapon *weapon, Int radius, Bool centerInCell);	///< OpenCNC (new pathfinding): the navmesh's attack path, or null
-	Bool checkForMovement(const Object *obj, TCheckMovementInfo &info);
-	Bool segmentIntersectsTallBuilding(const PathNode *curNode, PathNode *nextNode,
-		ObjectID ignoreBuilding, Coord3D *insertPos1, Coord3D *insertPos2, Coord3D *insertPos3);	///< Return true if the straight line between the given points intersects a tall building.
-	Bool circleClipsTallBuilding(const Coord3D *from, const Coord3D *to, Real radius, ObjectID ignoreBuilding, Coord3D *adjustTo);	///< Return true if the circle at the end of the line between the given points intersects a tall building.
+	virtual Bool checkForMovement(const Object *obj, TCheckMovementInfo &info) = 0;
 
 	enum {NO_ATTACK=0};
 	virtual Int examineNeighboringCells(PathfindCell *parentCell, PathfindCell *goalCell,
 										const PathfindLocoProps& locomotorSet, Bool isHumanPlayer,
 										Bool centerInCell, Int radius, const ICoord2D &startCellNdx,
-										const Object *obj, Int attackDistance);
+										const Object *obj, Int attackDistance) = 0;
 
 	Int checkPathCost(Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 		const Coord3D *to);
@@ -332,33 +335,22 @@ protected:
 	Int iterateCellsAlongLine(const ICoord2D &start, const ICoord2D &end,
 		PathfindLayerEnum layer, CellAlongLineProc proc, void* userData);
 
-	static Int linePassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int groundPathPassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int lineBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int tightenPathCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
-	static Int attackBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
- 	static Int examineCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
  	static Int groundCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
  	static Int moveAlliesDestinationCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 
-	static Int segmentIntersectsBuildingCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
-
-	virtual void classifyMap();					///< Classify all cells in grid as obstacles, etc
-	virtual void classifyObjectFootprint( Object *obj, Bool insert );	///< Classify the cells under the given object If 'insert' is true, object is being added If 'insert' is false, object is being removed
+	virtual void classifyMap() = 0;					///< Classify all cells in grid as obstacles, etc
+	virtual void classifyObjectFootprint( Object *obj, Bool insert ) = 0;	///< Classify the cells under the given object If 'insert' is true, object is being added If 'insert' is false, object is being removed
 	void noteWalkabilityChange( Object *obj, Bool insert );	///< OpenCNC: its cells change: the navmesh tiles, the flow fields
-	virtual void internal_classifyObjectFootprint( Object *obj, Bool insert );	///< Classify the cells under the given object If 'insert' is true, object is being added If 'insert' is false, object is being removed
-	virtual void classifyFence( Object *obj, Bool insert );	/** Classify the cells under the given fence object. */
-	void classifyUnitFootprint( Object *obj, Bool insert, Bool remove, Bool update );	/** Classify the cells under the given object If 'insert' is true, object is being added */
+	virtual void internal_classifyObjectFootprint( Object *obj, Bool insert ) = 0;	///< Classify the cells under the given object If 'insert' is true, object is being added If 'insert' is false, object is being removed
+	virtual void classifyFence( Object *obj, Bool insert ) = 0;	/** Classify the cells under the given fence object. */
 	/// Convert world coordinate to array index
 	void worldToGrid( const Coord3D *pos, ICoord2D *cellIndex );
 
-	Bool evaluateCell(PathfindCell* newCell, PathfindCell *parentCell,
-									const PathfindLocoProps& locomotorSet,
-									 Bool centerInCell, Int radius,
-									 const Object *obj, Int attackDistance);
-
 	virtual Path *buildActualPath( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces,
-		const Coord3D *fromPos, PathfindCell *goalCell, Bool center, Bool blocked );	///< Work backwards from goal cell to construct final path
+		const Coord3D *fromPos, PathfindCell *goalCell, Bool center, Bool blocked ) = 0;	///< Work backwards from goal cell to construct final path
 	Path *buildGroundPath( Bool isCrusher,const Coord3D *fromPos, PathfindCell *goalCell,
 		Bool center, Int pathDiameter );	///< Work backwards from goal cell to construct final path
 	Path *buildHierarchicalPath( const Coord3D *fromPos, PathfindCell *goalCell);	///< Work backwards from goal cell to construct final path
@@ -369,7 +361,7 @@ protected:
 	void debugShowSearch( Bool pathFound );				///< Show all cells touched in the last search
 	static LocomotorSurfaceTypeMask validLocomotorSurfacesForCellType(PathfindCell::CellType t);
 
-	virtual void checkChangeLayers(PathfindCell *parentCell);
+	virtual void checkChangeLayers(PathfindCell *parentCell) = 0;
 
 	bool checkCellOutsideExtents(ICoord2D& cell);
 

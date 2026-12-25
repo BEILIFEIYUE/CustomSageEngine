@@ -47,7 +47,8 @@ struct ClosestPointOnPathInfo
 };
 
 /**
- * This class encapsulates a "path" returned by the Pathfinder.
+ * This class encapsulates a "path" returned by the Pathfinder: its nodes, their optimized links, its save. How it is straightened and
+ * followed is each game's: ZHPath (below), RA3Path. (optimizeGroundPath: findGroundPath's, not cut yet)
  */
 class Path : public MemoryPoolObject, public Snapshot
 {
@@ -64,18 +65,18 @@ public:
 	void appendNode( const Coord3D *pos, PathfindLayerEnum layer );				///< Create a new node at the end of the path
 	void setBlockedByAlly(Bool blocked) {m_blockedByAlly = blocked;}
 	Bool getBlockedByAlly() {return m_blockedByAlly;}
-	void optimize( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, Bool blocked );			///< Optimize the path to discard redundant nodes
+	virtual void optimize( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, Bool blocked ) = 0;			///< Optimize the path to discard redundant nodes
 
 	void optimizeGroundPath( Bool crusher, Int diameter );			///< Optimize the ground path to discard redundant nodes
 
 	/// Given a location, return nearest location on path, and along-path dist to end as function result
-	void computePointOnPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D& pos, ClosestPointOnPathInfo& out);
+	virtual void computePointOnPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D& pos, ClosestPointOnPathInfo& out) = 0;
 
 	/// Given a location, return nearest location on path, and along-path dist to end as function result
 	void peekCachedPointOnPath( Coord3D& pos ) const {pos = m_cpopOut.posOnPath;}
 
 	/// Given a flight path, compute the distance to goal (0 if we are past it) & return the goal pos.
-	Real computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos );
+	virtual Real computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos ) = 0;
 
 	/// Given a location, return closest location on path, and along-path dist to end as function result
 	void markOptimized() {m_isOptimized = true;}
@@ -91,7 +92,7 @@ protected:
 
 protected:
 	enum {MAX_CPOP=20};			///< Max times we will return the cached cpop.
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( Path, "PathPool" );							///< @todo Set real numbers for mem alloc
+	MEMORY_POOL_GLUE_ABC( Path );
 protected:
 
 	PathNode*		m_path;															///< The list of PathNode objects that define the path
@@ -104,4 +105,18 @@ protected:
 	Coord3D									m_cpopIn;
 	ClosestPointOnPathInfo	m_cpopOut;
 	const PathNode*					m_cpopRecentStart;
+};
+
+/** Zero Hour's */
+class ZHPath : public Path
+{
+public:
+	ZHPath() { }
+
+	virtual void optimize( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, Bool blocked ) override;
+	virtual void computePointOnPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D& pos, ClosestPointOnPathInfo& out) override;
+	virtual Real computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos ) override;
+
+protected:
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( ZHPath, "PathPool" );							///< @todo Set real numbers for mem alloc
 };

@@ -78,6 +78,7 @@
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/ZHPathfinder.h"
 #include "GameLogic/RA3Bridge.h"
 #include "AIPathfindInternal.h"
 
@@ -93,7 +94,7 @@ RA3Pathfinder::RA3Pathfinder()
 /*static*/ Pathfinder *RA3Pathfinder::create()
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only)
-		return NEW Pathfinder;
+		return NEW ZHPathfinder;
 	s_the = NEW RA3Pathfinder;
 	return s_the;
 }

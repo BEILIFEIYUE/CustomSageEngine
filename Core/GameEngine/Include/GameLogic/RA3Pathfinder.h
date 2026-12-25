@@ -147,6 +147,25 @@ public:
 	virtual void updateAircraftGoal( Object *obj, const Coord3D *newGoalPos) override;
 	virtual void removeGoal( Object *obj) override;
 	virtual Bool moveAllies(Object *obj, Path *path) override;
+	// (RA3PathfinderGrid.cpp)
+	virtual Bool slowDoesPathExist( Object *obj, const Coord3D *from, const Coord3D *to, ObjectID ignoreObject=INVALID_ID ) override;
+	virtual Path *getAircraftPath( const Object *obj, const Coord3D *to) override;
+	virtual void updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer) override;
+	virtual void updatePos( Object *obj, const Coord3D *newPos) override;
+	virtual void removePos( Object *obj) override;
+	using Pathfinder::validMovementPosition;
+	virtual Bool validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask acceptableSurfaces, PathfindCell *toCell, PathfindCell *fromCell = nullptr ) override;
+	using Pathfinder::validMovementTerrain;
+	virtual Bool validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos ) override;
+	virtual Bool isAttackViewBlockedByObstacle(const Object* obj, const Coord3D& attackerPos, const Object* victim, const Coord3D& victimPos) override;
+	virtual Bool isLinePassable( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, PathfindLayerEnum layer, const Coord3D& startWorld,
+		const Coord3D& endWorld, Bool blocked, Bool allowPinched ) override;
+	virtual Bool adjustDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, const Coord3D *groupDest=nullptr) override;
+	virtual void snapPosition(Object *obj, Coord3D *pos) override;
+	virtual void snapClosestGoalPosition(Object *obj, Coord3D *pos) override;
+	virtual Bool goalPosition(Object *obj, Coord3D *pos) override;
+	virtual void updateLayer(Object *obj, PathfindLayerEnum layer) override;
+	virtual Bool checkForMovement(const Object *obj, TCheckMovementInfo &info) override;
 	virtual Path *getMoveAwayFromPath(Object *obj, Object *otherObj, Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2) override;
 	virtual void cleanOpenAndClosedLists() override;
 	virtual Bool adjustToPossibleDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest) override;
@@ -615,6 +634,12 @@ private:
 	Bool ra3MoveAwayAllowed();
 
 private:
+	Bool segmentIntersectsTallBuilding( const PathNode *curNode, PathNode *nextNode, ObjectID ignoreBuilding, Coord3D *insertPos1,
+		Coord3D *insertPos2, Coord3D *insertPos3 );
+	Bool circleClipsTallBuilding( const Coord3D *from, const Coord3D *to, Real radius, ObjectID ignoreBuilding, Coord3D *adjustTo );
+	static Int linePassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
+	static Int attackBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
+	static Int segmentIntersectsBuildingCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 
 	static RA3Pathfinder *s_the;
 

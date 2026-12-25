@@ -29,6 +29,12 @@ class RA3Path : public Path
 public:
 	RA3Path();
 
+	/// The straightening on our 10-unit cells (the original's, on its own: 6A9DE0, RA3Pathfinder::ra3G20Optimize)
+	virtual void optimize( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, Bool blocked ) override;
+	/// For the units RA3Mover does not move (the original's cursor and point ahead: ra3UpdateCursor, ra3Lookahead)
+	virtual void computePointOnPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D& pos, ClosestPointOnPathInfo& out) override;
+	virtual Real computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos ) override;	///< 691F30
+
 	/// (every path of a Red Alert 3 game is one: Path::create)
 	static RA3Path *of( Path *path ) { return static_cast<RA3Path *>( path ); }
 	static const RA3Path *of( const Path *path ) { return static_cast<const RA3Path *>( path ); }
