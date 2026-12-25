@@ -42,6 +42,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"  // useful for printing quick debug strings when we need to
 #include "GameLogic/AI.h"
+#include "GameLogic/Pathfinder/RA3Path.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Orders.h"
@@ -130,6 +131,14 @@ void RA3AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	// (P2 LINE_NOW) a request asked for while this one is served is queued (requestPath serves at once only outside doPathfind)
 	RA3AIUpdateInterface *const ra3 = this;
 	struct RA3InDoPathfind { RA3InDoPathfind() { ++RA3AIUpdateInterface::s_ra3InDoPathfind; } ~RA3InDoPathfind() { --RA3AIUpdateInterface::s_ra3InDoPathfind; } } ra3InDoPathfind;
+	// (70D310, E1) whatever this gives, a path or none, the one let go of (ra3IgnoreToo) is no more looked past after it; but for a path in
+	// hand that leads there already (7866A0: nothing is delivered)
+	struct RA3Delivered
+	{
+		RA3AIUpdateInterface *m_ai;
+		RA3Delivered( RA3AIUpdateInterface *ai ) : m_ai( ai ) { RA3AIUpdateInterface::s_ra3SamePathKept = FALSE; }
+		~RA3Delivered() { if (!RA3AIUpdateInterface::s_ra3SamePathKept) m_ai->ra3IgnoreToo( INVALID_ID ); RA3AIUpdateInterface::s_ra3SamePathKept = FALSE; }
+	} ra3Delivered( this );
 	const Bool ra3Extend = ra3 != nullptr && ra3->m_ra3Extending;
 	if (ra3 != nullptr)
 	{
@@ -161,6 +170,13 @@ void RA3AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	}
 	if (m_isApproachPath & !isDoingGroundMovement()) {
 		m_isApproachPath = false;
+	}
+	if (m_isApproachPath && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_APPROACH_GRID_OLD") ) && RA3Pathfinder::ra3E1R4(getObject())
+		&& RA3Pathfinder::get()->ra3Grid20On(getObject(), getLocomotorSetValidSurfaces(), TRUE)
+		&& !RA3Pathfinder::get()->ra3G20FallbackOn(getObject(), &m_requestedDestination))
+	{
+		ra3ComputeApproachPath( pathfinder );
+		return;
 	}
 	if (m_isApproachPath) {
 		destroyPath();
@@ -215,6 +231,9 @@ void RA3AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 		}
 		//CRCDEBUG_LOG(("RA3AIUpdateInterface::doPathfind() - m_isAttackPath = FALSE after computeAttackPath()"));
 		m_isAttackPath = FALSE;
+		// (7A9510's case 2 -> 796500 -> 786C80, E1) an attack's path is the attack's search or none: no move to the target after it
+		if (ra3AttackSearchAlone())
+			return;
 		if (victim) {
 			m_requestedDestination = *victim->getPosition();
 			/* find a pathable destination near the victim.*/
@@ -340,6 +359,8 @@ void RA3AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, 
 				(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), asked.x, asked.y,
 				m_requestedDestination.x, m_requestedDestination.y, mayMove ? "" : "; a goal object or leaving its factory: not moved");
 	}
+	// (7A9510's end, E1) answered in the call: awake in the next frame, unless this is its own update. GGC_RA3_PATHWAKE_OLD=1: not, as before
+	const Bool ra3PathWakes = ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_PATHWAKE_OLD") );
 	// OpenCNC (rules 4, e14_s56: S6; IDA round 23 786940's head, pq23.c, E1; the node's +32 as rounds 18 / 19 / 27 read it,
 	// the coordinator 11-14) a unit with a path whose node after the cursor (the cursor's own at the end) is a special one
 	// (+32 not 0x7FFFFFFF, RA3_NODE_NORMAL: bridges, layers, waypoint links) asks for no path: AI+380 (m_pathTimestamp) the
@@ -357,12 +378,16 @@ void RA3AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, 
 				PerfStats::count(PerfStats::CNT_REQ_GATE);	// (e14_s56) -perfReport (reads only)
 				m_pathTimestamp = TheGameLogic->getFrame();
 				m_blockedFrames = 0;
+				if (ra3PathWakes)
+					wakeUpNow();
 				return;
 			}
 		}
 	}
 	if (canComputeQuickPath()) {
 		computeQuickPath(ra3Claimed ? &m_requestedDestination : destination);
+		if (ra3PathWakes)
+			wakeUpNow();
 		return;
 	}
 	m_waitingForPath = TRUE;
@@ -371,7 +396,10 @@ void RA3AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, 
 	if (atOnceLog && ra3 != nullptr && ra3->m_ra3PathAtOnce && m_pathTimestamp > TheGameLogic->getFrame()-3)
 		fprintf(stderr, "[ra3guardreturn] f%u %s %u: back at once (the last path %d frames ago)\n", TheGameLogic->getFrame(),
 			getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), (Int)(TheGameLogic->getFrame() - m_pathTimestamp));
-	if (m_pathTimestamp > TheGameLogic->getFrame()-3 && !(ra3 != nullptr && ra3->m_ra3PathAtOnce)) {
+	// (7A9580 -> 7A9510 -> 786940, E1) asked for at once, however short a time after the last one: only the way away from another
+	// (7A96B0: requestSafePath) waits. GGC_RA3_REQPATH_WAIT_OLD=1: till 3 frames after the last, as before
+	const Bool ra3NoWait = ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_REQPATH_WAIT_OLD") );
+	if (!ra3NoWait && m_pathTimestamp > TheGameLogic->getFrame()-3 && !(ra3 != nullptr && ra3->m_ra3PathAtOnce)) {
 		/* Requesting path very quickly.  Can cause a spin. */
 		//DEBUG_LOG(("%d Pathfind - repathing in less than 3 frames.  Waiting 1 second",
 			//TheGameLogic->getFrame()));
@@ -400,7 +428,11 @@ void RA3AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, 
 		const Bool served = RA3Pathfinder::get()->ra3ServeNow(getObject()->getID());
 		RA3AIUpdateInterface::s_ra3LineNowFor = INVALID_ID;
 		if (served)
+		{
+			if (ra3PathWakes)
+				wakeUpNow();
 			return;
+		}
 	}
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 
@@ -680,6 +712,11 @@ Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathSer
 		pos.z = localVictimPos.z;
 		m_path->prependNode( &pos, LAYER_GROUND );
 		m_path->getFirstNode()->setNextOptimized(m_path->getFirstNode()->getNext());
+		// (786C80, E1: 6AD3A0 for the appearance 4 alone) only a WINGS one's attack path is rounded; a helicopter's is straight.
+		// GGC_RA3_ATTACKPATH_STRAIGHT_OLD=1: both, as before
+		if (ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_ATTACKPATH_STRAIGHT_OLD") ) && getRA3CurLocomotor() != nullptr
+			&& getRA3CurLocomotor()->getLocomotorTemplate()->getRA3Appearance() != RA3_APP_WINGS)
+			RA3Path::of(m_path)->ra3KeepAsIs();
 		if (TheGlobalData->m_debugAI==AI_DEBUG_PATHS)
 		{
 			TheAI->pathfinder()->setDebugPath(m_path);
@@ -687,6 +724,13 @@ Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathSer
 	}
 	else
 	{
+		// (70D310, E1) the path in hand is dropped for a new one alone (ra3AttackSearchAlone)
+		Path *ra3Held = ra3AttackSearchAlone() ? m_path : nullptr;
+		const Bool ra3HeldPartial = m_ra3PathPartial;
+		const LocoGoalType ra3HeldGoalType = m_locomotorGoalType;
+		const Coord3D ra3HeldGoalData = m_locomotorGoalData;
+		if (ra3Held != nullptr)
+			m_path = nullptr;
 		// destroy previous path
 		destroyPath();
 
@@ -695,9 +739,27 @@ Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathSer
 		// compute a ground-based path
 		m_path = pathServices->findAttackPath( getObject(), getPathfindLocoProps(), getObject()->getPosition(),
 			victim, &localVictimPos, weapon);
+		if (ra3Held != nullptr)
+		{
+			if (m_path == nullptr)
+			{
+				m_path = ra3Held;
+				m_ra3PathPartial = ra3HeldPartial;
+				m_locomotorGoalType = ra3HeldGoalType;
+				m_locomotorGoalData = ra3HeldGoalData;
+				m_ra3Push.blockCount = 0;
+				m_ra3Push.blockedMark = FALSE;
+				TheAI->pathfinder()->setIgnoreObstacleID( INVALID_ID );
+				return FALSE;
+			}
+			deleteInstance( ra3Held );
+		}
 		if (m_path) {
 			Coord3D goal = *m_path->getLastNode()->getPosition();
-			if (!weapon->isGoalPosWithinAttackRange(getObject(), &goal, victim, &localVictimPos)) {
+			// (23) Red Alert 3's own search may give a partial path (6B24E0): kept as it is
+			const Bool ra3Own = RA3Pathfinder::ra3AttackSearchOn()
+				&& RA3Pathfinder::get()->ra3Grid20On(getObject(), getLocomotorSetValidSurfaces(), TRUE);
+			if (!ra3Own && !weapon->isGoalPosWithinAttackRange(getObject(), &goal, victim, &localVictimPos)) {
 				// We didn't actually find a path we can attack from. [8/14/2003]
 				// If the move is a short distance, just do a find closest path to our current
 				// position.  This will unstack us if we are on top of another unit. jba.
@@ -714,7 +776,8 @@ Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathSer
 				}
 			}
 			goal = *m_path->getLastNode()->getPosition();
-			TheAI->pathfinder()->updateGoal(getObject(), &goal, TheTerrainLogic->getLayerForDestination(&goal));
+			if (!ra3Own)	// (23: doPathfind claims it, unless partial)
+				TheAI->pathfinder()->updateGoal(getObject(), &goal, TheTerrainLogic->getLayerForDestination(&goal));
 			const Bool attackReverseOld = GGC_LOGIC_ENV("GGC_RA3_ATTACK_REVERSE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_REVERSE_OLD")[0] == '1';
 			RA3Locomotor *ra3Loco = ra3 != nullptr ? ra3->getRA3CurLocomotor() : nullptr;
 			if (!attackReverseOld && OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3 && ra3Loco &&
@@ -1083,6 +1146,9 @@ void RA3AIUpdateInterface::destroyPath()
 	m_waitingForPath = FALSE;
 	m_isAttackPath = FALSE;
 	setLocomotorGoalNone();
+	// (6EFA70, E1) AI+0x43A off with it. GGC_RA3_DROPPATH_MARK_OLD=1: not, as before
+	if (ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_DROPPATH_MARK_OLD") ))
+		m_ra3Push.blockedMark = FALSE;
 }
 
 void RA3AIUpdateInterface::friend_startingMove()

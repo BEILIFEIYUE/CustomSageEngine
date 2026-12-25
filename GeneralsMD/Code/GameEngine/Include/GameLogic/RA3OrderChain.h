@@ -48,6 +48,7 @@
 #include "Lib/BaseType.h"
 #include "Common/GameType.h"
 
+#include <cfloat>
 #include <map>
 #include <vector>
 
@@ -77,6 +78,14 @@ Bool carryingOrder(const std::vector<ObjectID> *&participants, std::map<ObjectID
 /// (rules 4, M3 commit D; IDA round 21 B 21.5.4) while a kept order is being carried out: each participant's formation
 /// slot priority (AI+324, rows + 1 - r), laid out with its places; null when no kept order is
 std::map<ObjectID, Int> *carryingFormationPriorities();
+/// (RA3GroupOrders) what an order to several units keeps with its places: its number (+20; 0 none yet), and the way its formation faces
+/// (+56; FLT_MAX none). null when no kept order is being carried out
+struct GroupOrder
+{
+	UnsignedInt id = 0;
+	Real facing = FLT_MAX;
+};
+GroupOrder *carryingGroupOrder();
 
 /// AIUpdateInterface::update, before and after the state machine: a head order done (the AI idle) gives way to the
 /// next. TRUE (after): the object has a chain, so its AI should not sleep

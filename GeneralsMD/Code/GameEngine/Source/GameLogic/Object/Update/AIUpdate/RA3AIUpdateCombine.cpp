@@ -115,14 +115,10 @@ void RA3AIUpdateInterface::onDelete()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (655A83) two that are one, or are to be: neither is in the other's way
+/// its physics moves nothing apart: what one unit does about another is 7B78D0 (RA3Push::onCollide)
 Bool RA3AIUpdateInterface::processCollision( PhysicsBehavior *physics, Object *other )
 {
-	if (m_combineParent != INVALID_ID && m_combineParent == other->getID())
-		return FALSE;
-	if (std::find( m_combineChildren.begin(), m_combineChildren.end(), other->getID() ) != m_combineChildren.end())
-		return FALSE;
-	return oldProcessCollision( other );
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

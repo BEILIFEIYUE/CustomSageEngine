@@ -775,6 +775,15 @@ Bool RA3Locomotor::ra3NoPhysicsMoverOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+Real RA3Locomotor::ra3BrakeDistance( const Object *obj, Real speed ) const
+{
+	const Real over = speed - m_template->m_ra3MinSpeed;
+	if (over <= 0.0f)
+		return 0.0f;
+	return ((over / ra3BrakePerStep( obj ) + 1.0f) * (over * 0.5f + m_template->m_ra3MinSpeed)) * 1.05f;
+}
+
+//-------------------------------------------------------------------------------------------------
 Real RA3Locomotor::ra3BrakePerStep( const Object *obj ) const
 {
 	const BodyModuleInterface *body = obj->getBodyModule();

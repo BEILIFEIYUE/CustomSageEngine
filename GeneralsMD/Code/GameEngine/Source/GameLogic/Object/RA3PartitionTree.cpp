@@ -82,9 +82,8 @@ Int RA3PartitionTree::treeOf( const Object *object )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3PartitionTree::measure( const Node *node, Int &x, Int &y, Int &straddled ) const
+void RA3PartitionTree::measure( const Node *node, const Coord3D &at, Int &x, Int &y, Int &straddled ) const
 {
-	const Coord3D &at = *node->object->getPosition();
 	const Real r = node->object->getGeometryInfo().getBoundingCircleRadius();
 	x = cellAt( ((double)at.x - r - m_loX) * SIDE * m_sideInv, SIDE );
 	y = cellAt( ((double)at.y - r - m_loY) * SIDE * m_sideInv, SIDE );
@@ -113,10 +112,10 @@ RA3PartitionTree::Square *RA3PartitionTree::squareOf( const Node *node, Int chan
 	return square;
 }
 
-void RA3PartitionTree::putIn( Node *node )
+void RA3PartitionTree::putIn( Node *node, const Coord3D &at )
 {
 	node->tree = treeOf( node->object );
-	measure( node, node->x, node->y, node->straddled );
+	measure( node, at, node->x, node->y, node->straddled );
 	Square *square = squareOf( node, 1 );
 	node->next = square->first;
 	node->link = &square->first;
@@ -144,8 +143,14 @@ RA3PartitionTree::Node *RA3PartitionTree::add( Object *object )
 	if( m_all )
 		m_all->linkOfAll = &node->nextOfAll;
 	m_all = node;
-	putIn( node );
+	putIn( node, *object->getPosition() );
 	return node;
+}
+
+void RA3PartitionTree::putAt( Node *node, const Coord3D &at )
+{
+	takeOut( node );
+	putIn( node, at );
 }
 
 void RA3PartitionTree::remove( Node *node )
@@ -189,12 +194,11 @@ void RA3PartitionTree::update()
 		if( node->tree == treeOf( node->object ) )
 		{
 			Int x, y, straddled;
-			measure( node, x, y, straddled );
+			measure( node, *node->object->getPosition(), x, y, straddled );
 			if( x == node->x && y == node->y && straddled == node->straddled )
 				continue;
 		}
-		takeOut( node );
-		putIn( node );
+		putAt( node, *node->object->getPosition() );
 	}
 }
 
@@ -209,7 +213,7 @@ void RA3PartitionTree::setRegion( const Region3D &region )
 	const Real side = width <= height ? height : width;
 	m_sideInv = side > 0.0f ? 1.0f / side : 1.0f;
 	for( Node *node = m_all; node; node = node->nextOfAll )
-		putIn( node );
+		putIn( node, *node->object->getPosition() );
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -29,6 +29,7 @@
 #include "Common/GlobalData.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3AIData.h"
 #include "GameLogic/TerrainLogic.h"
@@ -191,6 +192,21 @@ UnsignedInt takenBy(const Cell &cell, const Object *obj)
 			return id;
 	}
 	return 0;
+}
+
+/// 549DF0: the smallest selection template that takes so many, else the largest
+Int templateFor(size_t n)
+{
+	Int k = -1, largest = 0;
+	for (Int i = 0; i < (Int)s_data.selection.size(); ++i)
+	{
+		const UnsignedInt units = s_data.selection[i].maxUnits;
+		if (units >= n && (k < 0 || units < s_data.selection[k].maxUnits))
+			k = i;
+		if (units > s_data.selection[largest].maxUnits)
+			largest = i;
+	}
+	return k < 0 ? largest : k;
 }
 
 } // namespace
@@ -370,7 +386,7 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out,
-	std::vector<Int> *slotPriority)
+	std::vector<Int> *slotPriority, Real *facing)
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_AUTOFORM_OLD") && GGC_LOGIC_ENV("GGC_RA3_AUTOFORM_OLD")[0] == '1';
 	if (old || !on() || objs.size() < 2)
@@ -480,6 +496,8 @@ Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &
 	Real angle = (Real)atan2(at.y - cy, at.x - cx);
 	if (reverse)
 		angle -= PI;
+	if (facing)
+		*facing = angle;
 	const Real c = Cos(angle), s = Sin(angle);
 	std::vector<Coord3D> world(slots.size());
 	for (size_t i = 0; i < slots.size(); ++i)
@@ -559,6 +577,130 @@ Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &
 				objs[u]->getTemplate()->getName().str(), out[u].x, out[u].y);
 	}
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Formation::layoutDragged(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex,
+	std::vector<Slot> &out)
+{
+	out.clear();
+	load();
+	if (s_data.selection.empty() || objs.empty())
+		return FALSE;
+	Int k = templateIndex < 0 ? templateFor(objs.size()) : templateIndex;
+	if (k >= (Int)s_data.selection.size())
+		k = (Int)s_data.selection.size() - 1;
+
+	// (54D210) the nearest to the place first
+	std::vector<Object *> left = objs;
+	std::stable_sort(left.begin(), left.end(), [&at](const Object *a, const Object *b) {
+		const Coord3D *p = a->getPosition(), *q = b->getPosition();
+		return sqr(p->y - at.y) + sqr(p->x - at.x) < sqr(q->y - at.y) + sqr(q->x - at.x);
+	});
+
+	// (553FD0, 553A90) the rows, each again while it takes one; in a row the middle cell first, then outwards; a cell takes, by its
+	// definitions in turn, the first unit left that passes. A unit no row takes has no place
+	std::vector<std::vector<Object *> > rows;
+	for (const Row &row : s_data.selection[k].rows)
+		for (Bool took = TRUE; took && !left.empty();)
+		{
+			took = FALSE;
+			std::vector<Object *> units(row.size(), nullptr);
+			Int idx = ((Int)row.size() - 1) >> 1, sign = 1;
+			for (Int step = 1; step <= (Int)row.size(); ++step)
+			{
+				for (size_t d = 0; d < row[idx].defs.size() && !units[idx]; ++d)
+				{
+					const std::map<UnsignedInt, UnitDef>::const_iterator def = s_data.defs.find(row[idx].defs[d]);
+					if (def == s_data.defs.end())
+						continue;
+					const std::vector<Object *>::iterator u = std::find_if(left.begin(), left.end(),
+						[def](const Object *obj) { return def->second.takes(obj) != FALSE; });
+					if (u == left.end())
+						continue;
+					units[idx] = *u;
+					left.erase(u);
+					took = TRUE;
+				}
+				idx += step * sign;
+				sign = -sign;
+			}
+			if (took)
+				rows.push_back(units);
+		}
+
+	// (550C00) the filled cells across, centred, the rows one behind the other, in whole units; (546890) a cell is as wide and as deep
+	// as its unit's circle. (54CDE0) turned by the angle + pi/2
+	const Real c = Cos(angle), s = Sin(angle);
+	Int depth = 0;
+	for (size_t r = 0; r < rows.size(); ++r)
+	{
+		const std::vector<Object *> &units = rows[r];
+		std::vector<Int> centre(units.size(), 0);
+		Int x = 0, deepest = 0;
+		for (size_t i = 0; i < units.size(); ++i)
+			if (units[i])
+			{
+				const Int size = (Int)(units[i]->getGeometryInfo().getBoundingCircleRadius() * 2.0f + 1.0f);
+				centre[i] = x + size / 2;
+				x = (Int)((Real)size + s_data.columnPadding + (Real)x);
+				deepest = std::max(deepest, size);
+			}
+		const Int half = (Int)(((Real)x - s_data.columnPadding) * 0.5f);
+		Int idx = ((Int)units.size() - 1) >> 1, sign = 1;
+		for (Int step = 1; step <= (Int)units.size(); ++step)
+		{
+			if (units[idx])
+			{
+				const Real across = (Real)(centre[idx] - half), behind = (Real)depth;
+				Slot slot;
+				slot.unit = units[idx];
+				slot.place.x = at.x - across * s - behind * c;
+				slot.place.y = at.y + across * c - behind * s;
+				slot.place.z = at.z;
+				slot.priority = (Int)rows.size() + 1 - (Int)r;
+				out.push_back(slot);
+			}
+			idx += step * sign;
+			sign = -sign;
+		}
+		depth = (Int)((Real)deepest + s_data.rowPadding + (Real)depth);
+	}
+
+	// (554D40) units of one template (54E640: and alike in the status 195) change places when that makes the two's squared distances
+	// smaller, at most n^2 times; after a change the place is compared with the later ones again
+	static const Int s_toggled = RA3WeaponStatuses::statusIndex("TRANSFORMATION_TOGGLE_STATE");
+	const auto kindOf = [](const Object *obj) {
+		return std::make_pair((Int)obj->getTemplate()->getTemplateID(), s_toggled >= 0 && RA3WeaponStatuses::isOn(obj, s_toggled) ? 1 : 0);
+	};
+	std::map<std::pair<Int, Int>, std::vector<size_t> > groups;
+	for (size_t i = 0; i < out.size(); ++i)
+		groups[kindOf(out[i].unit)].push_back(i);
+	const auto cost = [&out](const Object *obj, size_t slot) {
+		return sqr(obj->getPosition()->x - out[slot].place.x) + sqr(obj->getPosition()->y - out[slot].place.y);
+	};
+	Int swapsLeft = (Int)(out.size() * out.size());
+	for (const auto &group : groups)
+	{
+		const std::vector<size_t> &in = group.second;
+		for (size_t a = 0; a + 1 < in.size() && swapsLeft >= 0; ++a)
+			for (size_t b = a + 1; b < in.size(); ++b)
+			{
+				Object *one = out[in[a]].unit, *other = out[in[b]].unit;
+				if (!(cost(other, in[b]) + cost(one, in[a]) > cost(one, in[b]) + cost(other, in[a])))
+					continue;
+				if (--swapsLeft < 0)
+					break;
+				out[in[a]].unit = other;
+				out[in[b]].unit = one;
+				b = a;	// (the loop's ++b)
+			}
+	}
+	if (logOn())
+		for (const Slot &slot : out)
+			fprintf(stderr, "[ra3formation] frame %u: dragged, %u %s -> %.1f %.1f (%d)\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
+				(unsigned)slot.unit->getID(), slot.unit->getTemplate()->getName().str(), slot.place.x, slot.place.y, slot.priority);
+	return !out.empty();
 }
 
 //-------------------------------------------------------------------------------------------------

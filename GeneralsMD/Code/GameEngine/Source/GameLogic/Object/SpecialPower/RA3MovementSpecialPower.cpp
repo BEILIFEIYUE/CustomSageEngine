@@ -41,6 +41,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/RA3ContactManager.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/TerrainLogic.h"
@@ -194,6 +195,9 @@ Bool RA3MovementSpecialPower::ra3PairMeets( Object *target )
 		return FALSE;
 	if (ThePartitionManager->isColliding( obj, target ))
 		return TRUE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PART_CONTACT_OLD");
+	if (!(old != nullptr && old[0] == '1'))
+		return RA3ContactManager::meet( obj, target, 2 );
 	return RA3Push::contactBound( obj, target );
 }
 

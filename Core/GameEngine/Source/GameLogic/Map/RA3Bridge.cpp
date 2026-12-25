@@ -194,8 +194,8 @@ Bool RA3Bridge::any()
  * are impassable: the original's CE3E2C+60 (IDA round 19, 19.5.4.1d), PathfindSettings' LayerZCloseEnough, 10 (IDA
  * round 20 reader B, item 4, E1, and the SDK's Xml/System/PathfindSettings.xml): Generals' LAYER_Z_CLOSE_ENOUGH_F. The
  * original's test (694DE0, IDA round 21 reader C, 21.7, E1): the height map's ground at the cell's centre (no water)
- * + the clearance over the deck (the bridge's flat z, max(shell z, end z): 7923D0), strict. test13's T7 is not that
- * test: ra3BridgeT7StandIn. GGC_RA3_BRIDGE_CLEARANCE=<value> (40: the guess before round 20). (Generals' bridges: their
+ * + the clearance over the deck (the bridge's flat z, max(shell z, end z): 7923D0), strict. (A low bridge over water is closed by its
+ * pieces, 6A8EB0: RA3Pathfinder::ra3BridgePieceFootprint.) GGC_RA3_BRIDGE_CLEARANCE=<value> (40: the guess before round 20). (Generals' bridges: their
  * deck less than LAYER_Z_CLOSE_ENOUGH_F over the ground, below, unchanged)
  */
 static Real ra3BridgeClearance()
@@ -213,8 +213,6 @@ static Real ra3BridgeClearance()
  * commit 4 (Generals' test below: the ground's height, not the water's, + LAYER_Z_CLOSE_ENOUGH_F; no cell freed again).
  * No CLEARANCE value gives that: 0 frees the banks under the deck's ends, 10 and up count the water's surface
  */
-static Bool ra3BridgeT7StandIn();
-
 static Bool ra3BridgeClearanceOld()
 {
 	const Bool old = []()
@@ -226,35 +224,9 @@ static Bool ra3BridgeClearanceOld()
 }
 
 /**
- * OpenCNC (Red Alert 3, bridges, commit 4b): the STAND-IN for test13's T7 (E3: Snow Plow's low bridge, its deck 10 over
- * the water and 80 over the river bed, keeps the ships back until it is broken; the high one, 80 over the water, does
- * not). 694DE0 cannot give it (under bridge 2: 130 + 10 > 210 is false by 70; with the water, 200 + 10 > 210 is a
- * strict tie, also false: IDA round 21 reader C, 21.7, E1). T7 mechanism unknown after round 22: not 85F8C0 / 85FC20 /
- * 85FD30 (IDA round 22 reader C, 22.7.2, E1: 85F8C0's ground is max(height map, water level), 85B9D0, so a ship at the
- * surface gets the ground layer; 85FC20 / 85FD30 run only for a unit already on a bridge layer). Unverified guess: ships
- * collide with the bridge piece objects (E0). Its term is commit 4's test: the water's surface (or the ground)
- * + the clearance at or over the deck (inclusive: the tie on Snow Plow's bridges 2 and 4 blocked), so with it on the
- * cells blocked are commit 4's, on every map. GGC_RA3_BRIDGE_T7_STANDIN=0: 694DE0 alone; =1: on. (IDA round 23 reader C,
- * 23.7.1: T7 found: 6A8EB0, the low bridge's centre pieces and end caps take the water cells under them, AIPathfind.cpp
- * RA3Pathfinder::ra3BridgePieceFootprint. Where that is on the stand-in is off by default; elsewhere on, as before)
- * (GGC_RA3_BRIDGE_CLEARANCE_STRICT, commit 4's strict test over the water, is gone: 694DE0 is the strict test)
- */
-static Bool ra3BridgeT7StandIn()
-{
-	// (IDA round 23 reader C, 23.7.1) set: =0 off, anything else on, as before; unset: off where the original's mechanism is
-	// on (the pieces take the water cells: RA3Pathfinder::ra3BridgePieceFootprint), on elsewhere
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_T7_STANDIN");
-	if (v != nullptr && v[0] != 0)
-		return v[0] != '0';
-	return !RA3Pathfinder::ra3BridgePieceFootprint();
-}
-
-/**
  * OpenCNC (Red Alert 3, bridges, commit 4): the ground (water) cell under a Red Alert 3 bridge's layer cell (19.5.4.1d):
  * impassable when the layer cell is on the deck (not impassable, not an end cell joining the ground) and the deck is less
- * than ra3BridgeClearance() over the height map's ground (694DE0, strict) or, the T7 stand-in (ra3BridgeT7StandIn: off
- * by default where the pieces take the water cells, 23.7.1), at most that over the water's surface where there is water
- * (or the ground), and the cell's centre is
+ * than ra3BridgeClearance() over the height map's ground (694DE0, strict), and the cell's centre is
  * not over a broken stretch (Generals' layer keeps the cells on the side lines BRIDGE_IMPASSABLE through a gap,
  * isCellOnSide: the water there must not be fenced off: test13's H, the units swam through the gap). Else, when it is
  * impassable so (a broken stretch, a repaired one), classified again (Pathfinder::classifyMapCell: clear, cliff, water;
@@ -294,19 +266,6 @@ static void classifyRA3BridgeGround(Int i, Int j, PathfindCell *cell, RA3Bridge 
 		const Real ground = TheTerrainLogic->getLayerHeight(center.x, center.y, LAYER_GROUND);
 		const Real deck = theBridge->getBridgeHeight(&center, nullptr);
 		block = ground + ra3BridgeClearance() > deck;
-		// T7 STAND-IN, not 694DE0 (ra3BridgeT7StandIn: T7 mechanism unknown after round 22, not 85F8C0 / 85FC20 / 85FD30,
-		// 22.7.2, E1; unverified guess: ships collide with the bridge piece objects): commit 4's test, the water's surface
-		// (or the ground) + the clearance
-		// at or over the deck (Snow Plow's bridges 2 and 4 tie at exactly 10.0). With it on, the cells blocked are commit
-		// 4's (694DE0's are among them)
-		if (!block && ra3BridgeT7StandIn())
-		{
-			Real surface = ground;
-			Real waterZ = 0.0f;
-			if (TheTerrainLogic->isUnderwater(center.x, center.y, &waterZ) && waterZ > surface)
-				surface = waterZ;
-			block = surface + ra3BridgeClearance() >= deck;
-		}
 	}
 	if (block)
 	{

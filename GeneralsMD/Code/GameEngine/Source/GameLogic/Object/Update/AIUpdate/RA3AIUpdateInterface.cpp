@@ -34,6 +34,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3Game.h"
+#include "Common/SageGame.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/RandomValue.h"
 #include "Common/SageAssetManager.h"
@@ -311,6 +312,8 @@ RA3AIUpdateInterface::RA3AIUpdateInterface( Thing *thing, const ModuleData *modu
 //-------------------------------------------------------------------------------------------------
 RA3AIUpdateInterface::~RA3AIUpdateInterface()
 {
+	if (RA3Pathfinder *grid = RA3Pathfinder::get())	// (7C2700 -> 6A0980: no claim of a deleted object stays in a cell)
+		grid->giveBackAll( m_ra3PathRec );
 	m_ra3LocomotorSet.clear();
 	m_ra3CurLocomotor = nullptr;
 	if (m_ra3Mover)
@@ -586,6 +589,10 @@ void RA3AIUpdateInterface::loadPostProcess()
 		m_pathfindGoalCell.y = -1;
 		TheAI->pathfinder()->updateGoal( getObject(), &goalPos, getObject()->getLayer() );
 	}
+	// (6B1ED0, after a load: both of the object's claims into the cells again) where it is, a moving one too
+	if (RA3Pathfinder *grid = RA3Pathfinder::get())
+		if (grid->claimsOn())
+			grid->claimPos( getObject(), *getObject()->getPosition(), getObject()->getOrientation() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -606,7 +613,7 @@ Bool RA3AIUpdateInterface::s_ra3EmptyKept = FALSE;
 /// 37 / 86 follow in the same call (609B20); ours queued every request, and one asked in an object's update waited for
 /// the frame's second batch, 85 seeing it the frame after (the miner's one-frame stop at each exit bone; DEFERRED 300).
 /// 786940's tests before its query (ra3LineCase): the goal or the unit off the map: the straight path at once (the
-/// pathfinder's extent: STAND-IN for 786940's map test; both off: Generals' quick path, as before); the unit's layer (the
+/// pathfinder's extent, 786940's own: 5C6290, E1; both off too: GGC_RA3_OFFMAP_PATH_OLD); the unit's layer (the
 /// object's +1108) or the goal's (85F8C0, getLayerForDestination) 2-15: no line query, queued; else the line query
 /// (computePath's: 0x3E, 0x3C with AI+1084). computePath's straight branch takes the same tests, so what requestPath
 /// serves at once is served without a search. Not here: a unit blocked and stuck (Generals' patch; 85 clears it only
@@ -827,7 +834,9 @@ Bool RA3AIUpdateInterface::ra3LineNow()
 		return lineCase == RA3_LINE_OFFMAP;
 	RA3Pathfinder *pf = RA3Pathfinder::get();
 	const ObjectID wasMoving = pf->ra3LineMovingId();
-	const Bool lineMoving = !RA3Pathfinder::ra3LineMovingOld() && m_ra3Push.blockCount > 0 && m_path != nullptr;
+	// (786940, E1: 68B140's arg 5 is 0) its own line query looks at no moving friend. GGC_RA3_LINE56_OLD=1: by the request's req+56
+	const Bool lineMoving = !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_LINE56_OLD") )
+		&& !RA3Pathfinder::ra3LineMovingOld() && m_ra3Push.blockCount > 0 && m_path != nullptr;
 	pf->ra3SetLineMoving(lineMoving ? getObject()->getID() : INVALID_ID);
 	pf->setIgnoreObstacleID(getIgnoredObstacleID());
 	Bool passed = FALSE;
@@ -2620,8 +2629,9 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 
 		getObject()->clearModelConditionState(MODELCONDITION_MOVING);
 
+		// (6D9320 has none of this, E1: the goal it had stays claimed till the next state's entry claims, ra3ClaimOwnPlace)
 		Coord3D goalPos;
-		if (TheAI->pathfinder()->goalPosition(getObject(), &goalPos))
+		if (!RA3Pathfinder::ra3MoveEndClaimOn() && TheAI->pathfinder()->goalPosition(getObject(), &goalPos))
 		{
 			// Pop to goal - This shouldn't happen (often), but make sure we got to where we're going.
 			Real dx = goalPos.x-getObject()->getPosition()->x;
@@ -2911,7 +2921,11 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 	if (!extent.containsWithin(destination->asCoord2D())) {
 		// We're going off the map.
 		Coord3D pos = *getObject()->getPosition();
-		if (!extent.containsWithin(pos.asCoord2D()))	{
+		// (786940, E1) both off the map: 7866A0's straight path as for one off it (below: its curve, its scan, an obstacle to ignore
+		// done with). GGC_RA3_OFFMAP_PATH_OLD=1: the quick path, as before
+		const Bool ra3OffMap = ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_OFFMAP_PATH_OLD") ) && ra3LineNowOn()
+			&& RA3Pathfinder::ra3E1R4(getObject()) && !m_isBlockedAndStuck && !m_ra3Extending;
+		if (!ra3OffMap && !extent.containsWithin(pos.asCoord2D()))	{
 			// We're starting off the map.  Since we're off the map, we can't pathfind so just build a path.
 			ra3DropHeld();	// (P-D (4) EMPTYPATH)
 			return computeQuickPath(destination);
@@ -2919,7 +2933,11 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 	}
 
 	// Special case of exit factory. jba.
-	if ((getCurrentStateID() == AI_FOLLOW_EXITPRODUCTION_PATH) && canPathThroughUnits()) {	// (S3-0) in Generals' numbers
+	// (802610, 8026D0, 801F90 -> 7A9580, E1; t38m's three exit queries, E3) a way out of the factory is asked for as any other, with
+	// AI+0x43C (ra3Ai1084): the line query through friends, else the search. GGC_RA3_EXIT_QUICKPATH_OLD=1: the first straight there
+	// whatever stands in the way, as before
+	const Bool ra3ExitAsAny = ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_EXIT_QUICKPATH_OLD") ) && RA3Pathfinder::ra3E1R4(getObject());
+	if (!ra3ExitAsAny && (getCurrentStateID() == AI_FOLLOW_EXITPRODUCTION_PATH) && canPathThroughUnits()) {	// (S3-0) in Generals' numbers
 		ra3DropHeld();	// (P-D (4) EMPTYPATH)
 		Bool ok = computeQuickPath(destination);
 		if (ok) {
@@ -2967,7 +2985,13 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 		RA3LineMovingScope( ObjectID id ) : m_was( RA3Pathfinder::get()->ra3LineMovingId() ) { RA3Pathfinder::get()->ra3SetLineMoving( id ); }
 		~RA3LineMovingScope() { RA3Pathfinder::get()->ra3SetLineMoving( m_was ); }
 	};
-	const Bool ra3LineMoving = ra3E1 && !RA3Pathfinder::ra3LineMovingOld() && !m_ra3Extending && m_ra3Push.blockCount > 0 && ra3HadPath;
+	// (786940, E1) without one in hand it is 1 too when the goal's cell is not one to stand on (69BB70 -> 6B3250); and 786940's own line
+	// query has none of it (68B140's arg 5 is 0). GGC_RA3_LINE56_OLD=1: only with a path in hand, the line query too, as before
+	const Bool ra3Line56New = ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_LINE56_OLD") );
+	Bool ra3LineMoving = ra3E1 && !RA3Pathfinder::ra3LineMovingOld() && !m_ra3Extending && m_ra3Push.blockCount > 0;
+	if (ra3LineMoving && !ra3HadPath)
+		ra3LineMoving = ra3Line56New && !RA3Pathfinder::get()->ra3MoverCellPassable(getObject(), *destination,
+			(Int)TheTerrainLogic->getLayerForDestination(destination), RA3Pathfinder::get()->ra3SurfMask(getObject()));
 	RA3LineMovingScope ra3LineMovingScope( ra3LineMoving ? getObject()->getID() : INVALID_ID );
 	// (e4_bridge, STAND-IN: RA3Pathfinder::ra3G20BridgeOld's note) under rules 4 on a map with Red Alert 3 bridges, a unit that goes
 	// on the ground alone (no water, no air: a ship, an amphibious unit or an aircraft is never sent back for a line over a
@@ -3061,6 +3085,7 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 	// the goal or the unit off the map: the straight path; a layer 2-15 (the unit's or the goal's): no line query (the search
 	// below); GGC_RA3_LINE_NOW_OLD=1: the line query when the goal's layer is the unit's, as before
 	const Bool ra3LineNew = ra3E1 && ra3LineNowOn();
+	Bool ra3Straight = FALSE;	// (7866A0) the straight path
 	const Int ra3Line = ra3LineNew ? ra3LineCase(getObject(), destination) : RA3_LINE_QUERY;
 	if (ra3SeedTried) {
 		// (above)
@@ -3072,7 +3097,26 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 		const Bool ai1084 = ra3Ai1084();
 		Bool passed = FALSE;
 		const UnsignedInt flags = ai1084 ? 0x3C : 0x3E;
-		if (ra3Line == RA3_LINE_OFFMAP || (ra3Line == RA3_LINE_QUERY && RA3Pathfinder::get()->ra3LineQuery(getObject(), *getObject()->getPosition(), originalDestination, flags, FALSE, &passed))) {
+		auto ra3LineGoes = [&]() -> Bool
+		{
+			RA3LineMovingScope ra3LineScope( ra3Line56New ? INVALID_ID : RA3Pathfinder::get()->ra3LineMovingId() );
+			return RA3Pathfinder::get()->ra3LineQuery(getObject(), *getObject()->getPosition(), originalDestination, flags, FALSE, &passed);
+		};
+		if (ra3Line == RA3_LINE_OFFMAP || (ra3Line == RA3_LINE_QUERY && ra3LineGoes())) {
+			// (7866A0's head, E1) the path in hand ends there already (within 0.5, in 3-D): it stays as it is, nothing is delivered (no new
+			// curve, no scan, AI+0x184, +0x190 and +0x43A as they are). GGC_RA3_SAMEPATH_KEEP_OLD=1: made anew, as before
+			if (ra3Held != nullptr && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_SAMEPATH_KEEP_OLD") ) && ra3LeadsTo( ra3Held, destination ))
+			{
+				m_path = ra3Held;
+				ra3Held = nullptr;
+				m_ra3PathPartial = ra3HeldPartial;
+				m_locomotorGoalType = ra3HeldGoalType;
+				m_locomotorGoalData = ra3HeldGoalData;
+				s_ra3SamePathKept = TRUE;
+				TheAI->pathfinder()->setIgnoreObstacleID( INVALID_ID );
+				return TRUE;
+			}
+			ra3Straight = TRUE;
 			// the straight path (computeQuickPath's two nodes), handed over below as the others are (the curve, the goal
 			// on the path, the scan: 70D310)
 			theNewPath = Path::create();
@@ -3117,7 +3161,8 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 	// clicked cell's centre, z 280; no stop under the click). A ground goal under a deck keeps (C3) (STAND-IN: not seen).
 	// GGC_RA3_DECK_GOAL_OLD=1 (or the layers not built, GGC_RA3_G20_LAYERS_OLD=1): a goal on a bridge's layer keeps (C3)
 	const Bool ra3NoC3 = ra3E1 && RA3Pathfinder::ra3Rules4Game() && !RA3Pathfinder::ra3NavMeshGoalOld() && !m_isBlockedAndStuck
-		&& (destinationLayer == LAYER_GROUND ? TheTerrainLogic->findBridgeAt(destination) == nullptr
+		// (786940, E1: one search, whatever is over the goal) GGC_RA3_DECKSHADE_GOAL_OLD=1: a goal under a deck by the navmesh, as before
+		&& (destinationLayer == LAYER_GROUND ? ( TheTerrainLogic->findBridgeAt(destination) == nullptr || ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_DECKSHADE_GOAL_OLD") ) )
 			: (destinationLayer > LAYER_GROUND && destinationLayer < LAYER_WALL && !RA3Pathfinder::ra3DeckGoalOld()
 				&& RA3Pathfinder::get()->ra3G20LayersBuilt()))	// (bridge package 2, DECK_GOAL: above)
 		&& RA3Pathfinder::get()->ra3Grid20On(getObject(), m_ra3LocomotorSet.getValidSurfaces(), TRUE)
@@ -3163,9 +3208,15 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 		// NORMAL search (6B3150) on its 20-unit cells with its optimizer (RA3Pathfinder::ra3Grid20Search): no navmesh, no band
 		// test; capped: its best cell's path, partial (extended as P0-5's). None: the closest path below.
 		// GGC_RA3_GRID20_OLD=1: as before (the navmesh, then the band's grid search)
+		// (23, GGC_RA3_PATCH_SEARCH_OLD; 786940, E1) held up before (AI+400) with a path in hand, and the goal's cell one it can be on (69BB70):
+		// the way back onto that path (6B3360, type 5) in place of a new one; none: the path stays (70D310)
+		Path *const inHand = m_path != nullptr ? m_path : ra3Held;
+		const Bool patch = RA3Pathfinder::ra3PatchSearchOn() && !m_ra3Extending && m_ra3Push.blockCount > 0 && inHand != nullptr
+			&& RA3Pathfinder::get()->ra3MoverCellPassable(getObject(), *destination, (Int)destinationLayer, RA3Pathfinder::get()->ra3SurfMask(getObject()));
 		RA3Pathfinder::get()->ra3SetAllyCostMode(TRUE);
 		RA3Pathfinder::get()->ra3SetWantPartial(TRUE);
-		Path *grid = pathServices->findPath(getObject(), m_ra3LocomotorSet, getObject()->getPosition(), destination);
+		Path *grid = patch ? RA3Pathfinder::get()->ra3G20Patch(getObject(), m_ra3LocomotorSet.getValidSurfaces(), inHand)
+			: pathServices->findPath(getObject(), m_ra3LocomotorSet, getObject()->getPosition(), destination);
 		RA3Pathfinder::get()->ra3SetWantPartial(FALSE);
 		RA3Pathfinder::get()->ra3SetAllyCostMode(FALSE);
 		const Bool gridPartial = RA3Pathfinder::get()->ra3TakePartial();
@@ -3175,6 +3226,10 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 			deleteInstance(grid);
 			grid = nullptr;
 		}
+		// (6A3CD0; 6AD3A0's callers, E2) the way back onto the old path (ra3G20Patch) is not rounded; ring 2 straightens it as it goes.
+		// GGC_RA3_PATCH_CURVE_OLD=1: rounded as any
+		if (patch && grid != nullptr && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_PATCH_CURVE_OLD") ))
+			RA3Path::of(grid)->ra3KeepAsIs( TRUE );
 		theNewPath = grid;
 		ra3Partial = grid != nullptr && gridPartial;
 		ra3FromSearch = grid != nullptr;
@@ -3368,7 +3423,12 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 				ra3NoBest == 2 ? "at the cap" : "below the cap", ra3ExtendKeep ? "no closest path, the path in hand kept"
 				: (ra3NewFailIdle ? "no closest path, no path (the move fails)" : "as before"));
 	}
-	if (theNewPath==nullptr && !ra3ExtendKeep && !ra3NewFailIdle && ((m_path==nullptr && ra3Held==nullptr) || (m_ra3Extending && !ra3ExtendOld))) {
+	// (786940 -> 6B3150 / 6B3250 -> 70D310, E1) one search and no other after it: it gave nothing, there is no path (an extend, 6B4830:
+	// the one in hand stays, unfinished as it was). GGC_RA3_CLOSEST_FALLBACK_OLD=1: the closest path on our 10-unit cells, as before
+	const Bool ra3NoClosest = theNewPath == nullptr && ra3E1 && !m_isBlockedAndStuck && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_CLOSEST_FALLBACK_OLD") )
+		&& RA3Pathfinder::get()->ra3Grid20On(getObject(), m_ra3LocomotorSet.getValidSurfaces(), TRUE)
+		&& !RA3Pathfinder::get()->ra3G20FallbackOn(getObject(), destination);
+	if (theNewPath==nullptr && !ra3NoClosest && !ra3ExtendKeep && !ra3NewFailIdle && ((m_path==nullptr && ra3Held==nullptr) || (m_ra3Extending && !ra3ExtendOld))) {
 		Real pathCostFactor = 0.0f;
 		theNewPath = pathServices->findClosestPath( getObject(), m_ra3LocomotorSet, getObject()->getPosition(),
 			destination, m_isBlockedAndStuck, pathCostFactor, FALSE );
@@ -3513,6 +3573,10 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 			if (m_ra3Mover != nullptr)
 				m_ra3Mover->ra3TakeCursor( m_path );
 		}
+		// (7866A0 -> 6A0A10, 6B1F50, E1) ring 2 works on a searched path alone: this one's request has no object (its +0x3C, +0xC 0).
+		// GGC_RA3_STRAIGHT_RING2_OLD=1: on it too, as before
+		if (ra3Straight && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_RING2_OLD") ))
+			RA3Path::of(m_path)->ra3SetRing2Done();
 		setLocomotorGoalPositionOnPath();
  		if( !getObject()->isKindOf(KINDOF_NO_COLLIDE))// If I don't collide with things, I don't need to tell them to get out of the way
 			TheAI->pathfinder()->moveAllies(getObject(), theNewPath);
@@ -3520,7 +3584,7 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 		// OpenCNC (P0-5 path cap): an extend that found none: the partial path is all there is (no more extends)
 		// (the pathfinding small package, GGC_RA3_EXTEND_NONE_KEEP_OLD unset: above) one the 20-unit search found no best cell
 		// for: as it was (partial, extended again)
-		if (m_ra3Extending && !ra3ExtendKeep)
+		if (m_ra3Extending && !ra3ExtendKeep && !ra3NoClosest)
 			m_ra3PathPartial = FALSE;
 		// Keep using the old path.
  		if (m_path && m_isBlockedAndStuck) {
@@ -3528,11 +3592,15 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 			// Stop and wait one second.
 
 			setQueueForPathTime(LOGICFRAMES_PER_SECOND);
-			Coord3D goalPos;
-			Object *obj = getObject();
-			goalPos = *obj->getPosition();
-			TheAI->pathfinder()->snapPosition(obj, &goalPos);
-			setFinalPosition(&goalPos);
+			// (the place set here goes nowhere: nothing of the SAGE games' sets m_doFinalPosition)
+			if (!RA3Pathfinder::ra3MoveEndClaimOn())
+			{
+				Coord3D goalPos;
+				Object *obj = getObject();
+				goalPos = *obj->getPosition();
+				TheAI->pathfinder()->snapPosition(obj, &goalPos);
+				setFinalPosition(&goalPos);
+			}
 			setLocomotorGoalNone();
 
 			m_blockedFrames = 0;
@@ -3634,16 +3702,14 @@ void RA3AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 	}
 	Bool stepBlocked = blocked;	// (7DCFD0's +400 > 0, as 7D7BA0 gets it)
 	// (M3 item 2) with the push part on, 7DCFD0's own count (RA3Push::beforeStep): its blocked frames, and no step while
-	// it pauses (PAUSING, counted down by the AI's update: RA3Push::aiUpdate); Generals' blocked (processCollision) is not set for it then (GGC_RA3_PUSH_CAP_OLD=1: it is, by
-	// a unit following another, for the bump limit)
+	// it pauses (PAUSING, counted down by the AI's update: RA3Push::aiUpdate); Generals' blocked (processCollision) is not set for it
 	if (RA3Push::active(obj))
 	{
-		const Bool capOld = GGC_LOGIC_ENV("GGC_RA3_PUSH_CAP_OLD") && GGC_LOGIC_ENV("GGC_RA3_PUSH_CAP_OLD")[0] == '1';
 		Bool ra3Blocked = FALSE;
 		if (!RA3Push::beforeStep(obj, &ra3Blocked))
 			return;
 		stepBlocked = ra3Blocked;
-		blocked = ra3Blocked || (capOld && blocked);
+		blocked = ra3Blocked;
 	}
 	Real speed = m_desiredSpeed;
 	const Real myMaxSpeed = m_ra3CurLocomotor->getMaxSpeedForCondition(obj->getBodyModule()->getDamageState());
@@ -3719,17 +3785,14 @@ void RA3AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 		TheAI->pathfinder()->updateLayer(obj, layer);
 	}
 	m_ra3CurLocomotor->locoUpdate_ra3Mover(obj, m_ra3Mover, speed, getPathExtraDistance(), stepBlocked);
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, M3 item 2, GGC_RA3_PUSH_CAP_OLD=1): blocked by other as Generals' processCollision holds a unit
-	down (the bump limit at calculateMaxBlockedSpeed), for a unit that follows another instead of the speed cap */
-void RA3AIUpdateInterface::ra3OldBlockedSpeed(Object *other)
-{
-	m_isBlocked = TRUE;
-	const Real maxSpeed = calculateMaxBlockedSpeed(other);
-	if (maxSpeed < m_curMaxBlockedSpeed)
-		m_curMaxBlockedSpeed = maxSpeed;
+	// (78E670 -> 6B1C90, E2; t20p1_decode 2-2, E3) its position claim goes with the step, when a coordinate's whole part changed: the
+	// units that step after it this frame see where it is now (the physics moves the object there later in the frame)
+	RA3Pathfinder *const grid = RA3Pathfinder::get();
+	Coord3D stepped;
+	Real axisX = 0.0f, axisY = 0.0f;
+	if (grid != nullptr && grid->claimsOn() && RA3Push::posClaimOn() && m_ra3Mover->takePose(TheGameLogic->getFrame(), &stepped, &axisX, &axisY)
+		&& ((Int)stepped.x != (Int)obj->getPosition()->x || (Int)stepped.y != (Int)obj->getPosition()->y))
+		grid->claimPos(obj, stepped, (Real)DetMath::atan2((double)axisY, (double)axisX));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4032,6 +4095,10 @@ void RA3AIUpdateInterface::ra3SwapTo( AIUpdateInterface *newAIBase, Int set )
 	// the pathfinder's cells: the original's are the object's (+0x10C), ours the module's: handed over
 	newAI->m_pathfindCurCell = m_pathfindCurCell;
 	newAI->m_pathfindGoalCell = m_pathfindGoalCell;
+	if (RA3Pathfinder *grid = RA3Pathfinder::get())
+		grid->giveBackAll( newAI->m_ra3PathRec );
+	newAI->m_ra3PathRec = m_ra3PathRec;
+	m_ra3PathRec = RA3PathUnitRec();
 	newAI->m_ra3AirClaimN = m_ra3AirClaimN;	// (E266 12-16, AIR_GOAL_SPREAD) with the goal cell: the air goal's claim's size
 	m_ra3AirClaimN = 0;
 	m_pathfindCurCell.x = m_pathfindCurCell.y = -1;
@@ -5988,7 +6055,19 @@ Bool RA3AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 	const Bool e1 = !RA3Pathfinder::ra3PushE1Old() && RA3Push::rules3Up(me);
 	if (e1)
 	{
-		if (requester->getProducerID() == me->getID())
+		// AI+1296 is the one it is combined with (status 132; 77CC40 with CombineOnCreate, 7562A0), not the one that made it; and one in
+		// the air and one on the ground (their locomotors, 6DDA90) do not ask each other. GGC_RA3_PUSH_FILTERS_OLD=1: as before
+		const char *filtersOld = GGC_LOGIC_ENV("GGC_RA3_PUSH_FILTERS_OLD");
+		if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(filtersOld != nullptr && filtersOld[0] == '1'))
+		{
+			if (rai != nullptr && rai->getCombineParent() == me->getID())
+				return FALSE;
+			const AIUpdateInterface *asker = requester->getAI();
+			const Bool askerFlies = asker != nullptr && (asker->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
+			if (askerFlies != ((getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0))
+				return FALSE;
+		}
+		else if (requester->getProducerID() == me->getID())
 			return FALSE;
 		if (rai != nullptr && (rai->ra3GivingWayTo(me->getID()) || rai->getIgnoredObstacleID() == me->getID()))
 			return FALSE;

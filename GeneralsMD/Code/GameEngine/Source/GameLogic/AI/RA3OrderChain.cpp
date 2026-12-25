@@ -31,6 +31,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3StateMachine.h"
 
 #include <cstdarg>
@@ -57,6 +58,7 @@ struct Order
 	std::map<ObjectID, Coord3D> formation;
 	Bool formationLaidOut = FALSE;
 	std::map<ObjectID, Int> formationPrio;	///< (rules 4, M3 commit D) each participant's slot priority (AI+324), with formation
+	RA3OrderChain::GroupOrder group;
 };
 
 /// an object's chain: orders (0: what it was doing when an order was queued behind it), the last "planned" of them
@@ -504,7 +506,10 @@ Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, AIGroup *group
 	if (type == GameMessage::MSG_DO_STOP)
 	{
 		for (ObjectID id : ids)
+		{
 			clearChain(id);
+			RA3GroupOrders::leave(id);
+		}
 		return FALSE;
 	}
 	if (!isOrder(type) || ids.empty())
@@ -514,7 +519,10 @@ Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, AIGroup *group
 	{
 		// normal: replaces the chain (carried out at once, as always)
 		for (ObjectID id : ids)
+		{
 			clearChain(id);
+			RA3GroupOrders::leave(id);
+		}
 		return FALSE;
 	}
 	const UnsignedInt orderId = s_nextOrder++;
@@ -593,6 +601,15 @@ std::map<ObjectID, Int> *RA3OrderChain::carryingFormationPriorities()
 }
 
 //-------------------------------------------------------------------------------------------------
+RA3OrderChain::GroupOrder *RA3OrderChain::carryingGroupOrder()
+{
+	if (!s_carrying || s_carryingOrder == 0)
+		return nullptr;
+	std::map<UnsignedInt, Order>::iterator o = s_orders.find(s_carryingOrder);
+	return o == s_orders.end() ? nullptr : &o->second.group;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3OrderChain::fillGroup(AIGroup *group)
 {
 	if (!s_carrying || !group)
@@ -605,6 +622,7 @@ void RA3OrderChain::fillGroup(AIGroup *group)
 //-------------------------------------------------------------------------------------------------
 Bool RA3OrderChain::beforeAIUpdate(Object *obj, AIUpdateInterface *ai)
 {
+	RA3GroupOrders::beforeAIUpdate(obj);
 	return checkHead(obj, ai);
 }
 
@@ -714,4 +732,5 @@ void RA3OrderChain::reset()
 	s_modes.clear();
 	s_nextOrder = 1;
 	s_carrying = nullptr;
+	RA3GroupOrders::reset();
 }

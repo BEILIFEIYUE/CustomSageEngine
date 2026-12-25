@@ -718,6 +718,16 @@ Real RA3Path::ra3LenFromCursor( const Coord3D &P )
 	return L;
 }
 
+void RA3Path::ra3KeepAsIs( Bool ring2 )
+{
+	for (PathNode *n = m_path; n != nullptr; n = n->getNext())
+		n->setNextOptimized( n->getNext() );
+	m_isOptimized = TRUE;
+	m_ra3Curved = TRUE;
+	m_ra3Ring2Done = !ring2;
+	++m_ra3Serial;
+}
+
 // OpenCNC (rules 4, P-D PF-04; goal20.c 6AD3A0, ns25.c 698B70 / 698A40) the curve into the path: the nodes before it become
 // the +0x40 / +0x44 copy (moved, not copied: their links and any seed pointer stay good), the chain the curve's points, +0
 // and +8 linear (698A40 with the path's +28 set), each its +28 (canOptimize); the cursor the head, t 0; ring 2 anew

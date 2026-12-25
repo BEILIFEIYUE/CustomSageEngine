@@ -163,6 +163,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -480,7 +481,12 @@ public:
 		if ( !idleDrawOld() )
 			m_idle->setNoEnterDraw( TRUE );
 	}
-	virtual StateReturnType onEnter() override { return m_idle->onEnter(); }
+	virtual StateReturnType onEnter() override
+	{
+		if ( RA3Pathfinder::ra3MoveEndClaimOn() )
+			RA3Pathfinder::get()->ra3ClaimOwnPlace( getMachineOwner() );	// (7EEE50 -> 6FB400)
+		return m_idle->onEnter();
+	}
 	virtual StateReturnType update() override
 	{
 		m_idle->setLookForTargets( !aircraftOnGround( this ) );
@@ -1072,13 +1078,14 @@ StateReturnType rotateStep( State *state ) { return rotateStepTo( state->getMach
 /// set -> cleared and the locomotor's +164 set (it drives backwards), else +164 cleared; success. Ours: +164 is the
 /// AI's reverse move (AIUpdateInterface::setRA3ReverseMove). Our reverse order sets it itself, just after the move
 /// has started (RA3Commands::startReverseMoves, after this first 83): the same as the original's first 83 taking
-/// status 50; a later 83 (the path made again, the next point) clears it, as the original's. Gaps: 6114D0's other
-/// cases (see 104), Object_Free_820CB0 (with the object's +140 0x40: not known)
+/// status 50; a later 83 (the path made again, the next point) clears it, as the original's. One with a parent lets go of it
+/// (820CB0: RA3AttachUpdate::ra3StartMove). Gap: 6114D0's other cases (see 104)
 StateReturnType startMove( State *state )
 {
 	if ( const Object *goalObj = state->getMachineGoalObject() )
 		state->getMachine()->setGoalPosition( goalObj->getPosition() );
 	Object *obj = state->getMachineOwner();
+	RA3AttachUpdate::ra3StartMove( obj );
 	AIUpdateInterface *ai = obj->getAI();
 	if ( ai == nullptr || !ai->hasCurLocomotor() )
 		return STATE_SUCCESS;
@@ -3553,7 +3560,10 @@ public:
 		}
 		else if ( attackSpot( obj, goalObj, pos, &spot ) )
 			ai->requestPath( &spot, FALSE );
-		else if ( RA3Pathfinder::ra3NoGeneralsZones() )
+		// (23, GGC_RA3_ATTACK_SEARCH_OLD; 82B930 -> 7A95F0, E1: AI+1076 = 2) no spot: an attack path, by the original's own ATTACK search (the
+		// units it serves; those in the air as before)
+		else if ( RA3Pathfinder::ra3NoGeneralsZones() && !( RA3Pathfinder::ra3AttackSearchOn()
+			&& RA3Pathfinder::get()->ra3Grid20On( obj, ai->getLocomotorSetValidSurfaces(), TRUE ) ) )
 		{
 			// (P-B PF-09; GGC_RA3_GENERALS_ZONES_OLD) without Generals' zones no attack path: the original's (82B930 without a
 			// spot: AIInternal_moveShared) the move to the goal, the object's place or the point
@@ -3677,48 +3687,72 @@ ObjectID losSlaverOf( const Object *o )
 ///     the original's) than the owner, nor when the target's top is above the wall's (target z + its top: STAND-IN for its +0x190;
 ///     the wall's z + its top), else blocked; no target: over, a weapon without the flag -> not when the place is farther than the
 ///     owner from the corner (3D, the corner's z 0), else blocked
-Int wallCellBlocks697930( Pathfinder *pathfinder, PathfindCell *from, PathfindCell *to, Int toX, Int toY, void *userData )
+/// (21e) the cells of the original (RA3PathGrid) are its print map itself: ViewCell20; ViewCell10 (GGC_RA3_VIEW_GRID_OLD=1) is our stand-in
+struct ViewCell10
 {
-	WallLine *d = (WallLine *)userData;
+	const PathfindCell *cell;
+	const PathfindCell *target;		///< the target's cell
+	Int x, y;
+	Bool structure() const { return cell != nullptr && cell->getType() == PathfindCell::CELL_OBSTACLE; }
+	ObjectID owner() const { return cell->getObstacleID(); }
+	Bool isOf( ObjectID id ) const { return cell->isObstaclePresent( id ); }
+	Bool seeThrough( const Object * ) const { return cell->isObstacleTransparent(); }
+	ObjectID targetOwner() const { return target != nullptr ? target->getObstacleID() : INVALID_ID; }
+	Int unit() const { return PATHFIND_CELL_SIZE; }
+};
+struct ViewCell20
+{
+	const RA3PathGrid::RA3Cell *cell;
+	const RA3PathGrid::RA3Cell *target;
+	Int x, y;
+	Bool structure() const { return cell->type == RA3PathGrid::RA3_TYPE_OBSTACLE || cell->type == RA3PathGrid::RA3_TYPE_CRUSHABLE_WALL; }
+	ObjectID owner() const { return cell->owner; }
+	Bool isOf( ObjectID id ) const { return id != INVALID_ID && cell->owner == id; }	// (687D10)
+	Bool seeThrough( const Object *b ) const { return b != nullptr && b->isKindOf( KINDOF_CAN_SEE_THROUGH_STRUCTURE ); }	// (info +36 bit 1)
+	ObjectID targetOwner() const { return target != nullptr ? target->owner : INVALID_ID; }
+	Int unit() const { return 20; }
+};
+template <class C> Int wallCellRule697930( const C &cell, WallLine *d )
+{
 	if ( d->skip > 0 )
 	{
 		--d->skip;
 		return 0;
 	}
-	if ( to == nullptr || to->getType() != PathfindCell::CELL_OBSTACLE )
+	if ( !cell.structure() )
 		return 0;
 	static const LosKind structure( "STRUCTURE" ), crushable( "CRUSHABLE_OBSTACLE" ), projectile( "PROJECTILE" ),
 		doNotClassify( "DO_NOT_CLASSIFY" ), harvester( "HARVESTER" );
 	static const LosKind walls[] = { LosKind( "WALK_ON_TOP_OF_WALL" ), LosKind( "WALL_UPGRADE" ), LosKind( "WALL_PIECE" ),
 		LosKind( "WALL_HUB" ), LosKind( "WALL_SEGMENT" ), LosKind( "WALL_GATE" ) };
-	const ObjectID id = to->getObstacleID();
+	const ObjectID id = cell.owner();
 	d->hit = id;
 	Object *b = id != INVALID_ID ? TheGameLogic->findObjectByID( id ) : nullptr;
 	// (6A7900: what the original prints as type 4 / 10)
 	if ( b != nullptr && ( !structure.of( b ) || crushable.of( b ) || projectile.of( b ) || doNotClassify.of( b ) ) )
 		return 0;
-	if ( to->isObstaclePresent( d->obj->getID() ) || ( d->victim && to->isObstaclePresent( d->victim->getID() ) ) )
+	if ( cell.isOf( d->obj->getID() ) || ( d->victim && cell.isOf( d->victim->getID() ) ) )
 		return 0;
-	if ( d->victimSlaver != INVALID_ID && to->isObstaclePresent( d->victimSlaver ) )
+	if ( d->victimSlaver != INVALID_ID && cell.isOf( d->victimSlaver ) )
 		return 0;
-	if ( ( d->container != INVALID_ID && to->isObstaclePresent( d->container ) )
-		|| ( d->containerOuter != INVALID_ID && to->isObstaclePresent( d->containerOuter ) )
-		|| ( d->slaver != INVALID_ID && to->isObstaclePresent( d->slaver ) ) )
+	if ( ( d->container != INVALID_ID && cell.isOf( d->container ) )
+		|| ( d->containerOuter != INVALID_ID && cell.isOf( d->containerOuter ) )
+		|| ( d->slaver != INVALID_ID && cell.isOf( d->slaver ) ) )
 		return 0;
-	if ( to->isObstacleTransparent() )
+	if ( cell.seeThrough( b ) )
 		return 0;
 	// (the target's cell's object: only when the target's AI ignores it)
-	if ( d->victimCell && d->victimCell->getObstacleID() != INVALID_ID && to->isObstaclePresent( d->victimCell->getObstacleID() ) )
+	if ( cell.targetOwner() != INVALID_ID && cell.isOf( cell.targetOwner() ) )
 	{
 		const AIUpdateInterface *tai = d->victim ? d->victim->getAI() : nullptr;
-		if ( tai != nullptr && tai->getIgnoredObstacleID() != d->victimCell->getObstacleID() )
+		if ( tai != nullptr && tai->getIgnoredObstacleID() != cell.targetOwner() )
 			return 0;
 	}
 	// (a harvester target's dot rule)
 	if ( d->victim && harvester.of( d->victim ) && d->victim->getAI() != nullptr )
 	{
 		const ObjectID ignored = d->victim->getAI()->getIgnoredObstacleID();
-		const Object *h = ignored != INVALID_ID && to->isObstaclePresent( ignored ) ? TheGameLogic->findObjectByID( ignored ) : nullptr;
+		const Object *h = ignored != INVALID_ID && cell.isOf( ignored ) ? TheGameLogic->findObjectByID( ignored ) : nullptr;
 		if ( h != nullptr )
 		{
 			const Coord3D &o = *d->obj->getPosition(), &t = *d->victim->getPosition(), &hp = *h->getPosition();
@@ -3741,7 +3775,7 @@ Int wallCellBlocks697930( Pathfinder *pathfinder, PathfindCell *from, PathfindCe
 	static const Int unpacking = RA3WeaponStatuses::statusIndex( "UNPACKING" );
 	if ( d->obj->getLayer() != LAYER_GROUND || ( unpacking >= 0 && RA3WeaponStatuses::isOn( b, unpacking ) ) )
 		return 0;
-	const Real cx = (Real)(UnsignedInt)( toX * PATHFIND_CELL_SIZE ), cy = (Real)(UnsignedInt)( toY * PATHFIND_CELL_SIZE );
+	const Real cx = (Real)(UnsignedInt)( cell.x * cell.unit() ), cy = (Real)(UnsignedInt)( cell.y * cell.unit() );
 	const Coord3D &o = *d->obj->getPosition();
 	if ( d->victim )
 	{
@@ -3766,6 +3800,23 @@ Int wallCellBlocks697930( Pathfinder *pathfinder, PathfindCell *from, PathfindCe
 			return 0;
 	}
 	return 1;
+}
+
+Int wallCellBlocks697930( Pathfinder *pathfinder, PathfindCell *from, PathfindCell *to, Int toX, Int toY, void *userData )
+{
+	WallLine *d = (WallLine *)userData;
+	const ViewCell10 cell = { to, d->victimCell, toX, toY };
+	return wallCellRule697930( cell, d );
+}
+Bool viewGridNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_VIEW_GRID_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( v != nullptr && v[0] == '1' );
+}
+Bool viewLayersNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_VIEW_LAYERS_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( v != nullptr && v[0] == '1' );
 }
 
 /// OpenCNC (rules 4, base package 2a M-69) GGC_RA3_KINDOF_NAMED_OLD=1: the KindOfs 69FED0 reads by name left out (as before)
@@ -3840,6 +3891,15 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 		if ( RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( s_losIgnoresBuildings ) )
 			return false;
 	}
+	// (69FED0, E1) the two on different layers, one of them a bridge's, and both their places at the higher one's height on one layer (85F8C0):
+	// the deck is between them
+	if ( target && viewLayersNew() && obj->getLayer() != target->getLayer() && ( (Int)obj->getLayer() >= 2 || (Int)target->getLayer() >= 2 ) )
+	{
+		Coord3D a = from, b = to;
+		a.z = b.z = to.z > from.z ? to.z : from.z;
+		if ( pathfinder->ra3LayerOfPoint( a ) == pathfinder->ra3LayerOfPoint( b ) )
+			return true;
+	}
 	const Real dx = from.x - to.x, dy = from.y - to.y;
 	if ( dx * dx + dy * dy < 0.0001f )
 		return false;
@@ -3847,6 +3907,9 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 	line.obj = obj;
 	line.victim = target;
 	PathfindLayerEnum layer = target ? target->getLayer() : LAYER_GROUND;
+	const Bool grid = viewGridNew() && losCellNew() && pathfinder->ra3Spot20Cells();
+	const RA3PathGrid::RA3Cell *targetCell = grid && to.x >= 0.0f
+		? pathfinder->ra3CellL( (Int)layer >= 2 ? (Int)layer : 1, (Int)( to.x * 0.05f ), (Int)( to.y * 0.05f ) ) : nullptr;	// (546200)
 	line.victimCell = pathfinder->getCell( layer, &to );
 	const Object *container = obj->getContainedBy();
 	line.container = container ? container->getID() : INVALID_ID;
@@ -3873,9 +3936,24 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 	}
 	const Bool fromFirst = to.x > from.x || ( from.x == to.x && to.y > from.y );
 	// (E200, GGC_RA3_UNIT_LOS_CELL_OLD) the original's cell test (wallCellBlocks697930); =1: wallCellBlocks, as before
-	const Int found = pathfinder->ra3CellsAlongLine( fromFirst ? from : to, fromFirst ? to : from, layer,
-		losCellNew() ? &wallCellBlocks697930 : &wallCellBlocks,
-		&line );
+	Int found = 0;
+	if ( grid )
+	{
+		const Coord3D &a = fromFirst ? from : to, &b = fromFirst ? to : from;
+		const Int L = (Int)layer >= 2 ? (Int)layer : 1;
+		RA3PathGrid::ra3WalkLine( (Int)( a.x * 0.05f ), (Int)( a.y * 0.05f ), (Int)( b.x * 0.05f ), (Int)( b.y * 0.05f ), [&]( Int x, Int y ) -> Bool
+		{
+			const ViewCell20 cell = { pathfinder->ra3CellL( L, x, y ), targetCell, x, y };
+			if ( cell.cell == nullptr )	// (off the map: the line is over)
+				return TRUE;
+			found = wallCellRule697930( cell, &line );
+			return found != 0;
+		} );
+	}
+	else
+		found = pathfinder->ra3CellsAlongLine( fromFirst ? from : to, fromFirst ? to : from, layer,
+			losCellNew() ? &wallCellBlocks697930 : &wallCellBlocks,
+			&line );
 	*blocker = line.blocker;
 	if ( losDiag() && !aiMicro && found != 0 )    // (E152, GGC_DIAG_LOS: prints only)
 	{
@@ -4133,7 +4211,7 @@ const SageFsm::MachineDef MOVE_TO_ATTACK_POSITION_MACHINE =
 /// engine's bit, which Red Alert 3's status of that name reads) on and 7F4780's turn; else 27 off and the locomotor's
 /// goal none (vt+624; the template's +204 0x400, a horde's: not ours). The enter keeps the AI's locomotor set and takes
 /// 12 (ATTACKING): ours, AIUpdateInterface::updateAttackingLocomotorSet takes it while the root attacks (its set back
-/// after ResubmergeDelay, not at 91's end); 6FB400 not ours. The cleanup: the set back (as above), the weapon's
+/// after ResubmergeDelay, not at 91's end); then 6FB400, its own place claimed. The cleanup: the set back (as above), the weapon's
 /// aiming left (weapon+104 -> +12 = 0: Weapon::ra3LeftAim, IDA round 14 14.2.4), 27 off. No firing here (round 21
 /// A item 1: the weapon set's, weaponSetFire from the roots; status 27 read by nobody, item 3). 8203C0's 91
 /// (UnitAIAimForceFireAtObjectState) enters by 7EE650 (round 21 A item 2, E1): status 142 (FORCE_ATTACKING) on and,
@@ -4147,6 +4225,8 @@ public:
 	RA3AimFireState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
+		if ( RA3Pathfinder::ra3MoveEndClaimOn() )
+			RA3Pathfinder::get()->ra3ClaimOwnPlace( getMachineOwner() );	// (7EE570 / 7EE650 -> 6FB400)
 		// OpenCNC (rules 4, LC-3; r42_result_C one-Q1-3: 7EE570 / 7EE650, E2 + E1) the set the AI has kept, ATTACKING taken
 		// (none kept when that fails: the flying Sky-Wing's, LC-2); GGC_RA3_ATTACKSET_AIM_OLD=1: none
 		// (AIUpdateInterface::updateAttackingLocomotorSet, as before)
@@ -6712,7 +6792,8 @@ static void standHere( Object *obj )
 		return;
 	TheAI->pathfinder()->updateGoal( obj, &goalPos, obj->getLayer() );
 	const RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
-	if ( !( loco != nullptr && loco->isUltraAccurate() ) && TheAI->pathfinder()->goalPosition( obj, &goalPos ) )
+	// (6FB400, E1: the place claimed and nothing more)
+	if ( !RA3Pathfinder::ra3IdleClaimOn() && !( loco != nullptr && loco->isUltraAccurate() ) && TheAI->pathfinder()->goalPosition( obj, &goalPos ) )
 	{
 		if ( TheGameLogic->getFrame() <= 1 )
 			obj->setPosition( &goalPos );
@@ -9098,7 +9179,13 @@ public:
 	{
 		m_idle = newInstance(SageAIIdleState)( rootMachineOf( machine ), airStanceRootsOn() ? SageAIIdleState::DO_NOT_LOOK_FOR_TARGETS : SageAIIdleState::LOOK_FOR_TARGETS );
 	}
-	virtual StateReturnType onEnter() override { m_idle->onEnter(); return STATE_CONTINUE; }
+	virtual StateReturnType onEnter() override
+	{
+		if ( RA3Pathfinder::ra3MoveEndClaimOn() )
+			RA3Pathfinder::get()->ra3ClaimOwnPlace( getMachineOwner() );	// (7F3730 -> 6FB400)
+		m_idle->onEnter();
+		return STATE_CONTINUE;
+	}
 	virtual StateReturnType update() override { m_idle->update(); return STATE_CONTINUE; }
 	virtual void onExit( StateExitType status ) override { m_idle->onExit( status ); }
 protected:
@@ -11354,6 +11441,15 @@ static Bool tiberiumViewBlocked( const Object *obj, const Coord3D &from, const O
 			(unsigned)line.hit, h ? h->getTemplate()->getName().str() : "-" );
 	}
 	return blocked;
+}
+
+/// 804620 (E1) with no slot named: 6F7E20 asks every weapon of the set in turn (7421B0: its masks, then its range from there). Not its
+/// second half (8044E0): a carrier's passengers have to reach too
+Bool weaponsReachFrom( const Object *obj, const Weapon *weapon, const Coord3D &from, const Object *target, const Coord3D &at )
+{
+	if ( target != nullptr )
+		return ( weaponAntiTakes( weapon, target ) && objectInRange( weapon, obj, &from, target ) ) || otherSlotReaches( obj, weapon, target, &from );
+	return weaponPointAntiTakes( weapon, &at ) && pointInRange( weapon, obj, &from, &at );
 }
 
 /// RA3Pathfinder::isAttackViewBlockedByObstacle: a unit's own test (6A3DB0 -> 69FED0), without the blocker

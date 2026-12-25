@@ -224,6 +224,11 @@ public:
 
 	/// onto that parent (the Attach effect); FALSE when it cannot
 	Bool attachTo(Object *parent);
+	/// (820CB0, from 820DB0, E1) a move starts (83 UnitAIStartMoveState): one with a parent bumps into nothing for 1.5 s; with
+	/// MOVE_ORDER_FORCES_DETACH (the burst drone) it looks past its parent till its path is there (AI+0x184), neither does the parent
+	/// bump into anything for 1.5 s, and it lets go now. GGC_RA3_ATTACHMOVE_OLD=1: only that it lets go once it moves, as before
+	static void ra3StartMove(Object *obj);
+	static Bool ra3StartMoveOn();
 	/// Uprising SlavesAttackNugget: detach from current parent when retargeted
 	void forceDetach() { if (m_parent != INVALID_ID) detach(TheGameLogic->findObjectByID(m_parent)); }
 	ObjectID getParentID() const { return m_parent; }

@@ -1949,7 +1949,8 @@ void SageAIIdleState::doInitIdleState()
 		if (goalPos.x || goalPos.y || goalPos.z)
 		{
 			TheAI->pathfinder()->updateGoal(obj, &goalPos, obj->getLayer());
-			if (!ultraAccurate && TheAI->pathfinder()->goalPosition(obj, &goalPos))
+			// (7F8DC0, E1: its place claimed, and nothing more: it is not put on its cell's point in the first frames)
+			if (!RA3Pathfinder::ra3IdleClaimOn() && !ultraAccurate && TheAI->pathfinder()->goalPosition(obj, &goalPos))
 			{
 				if (TheGameLogic->getFrame()<=1) {
 					obj->setPosition(&goalPos);
@@ -4713,6 +4714,7 @@ void SageAIFollowPathState::onExit( StateExitType status )
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
 	if (!ai) return;
 	ai->setCanPathThroughUnits(false);
+	RA3Push::onFollowPathExit( getMachineOwner() );
 	ai->setCurLocomotorUsePreciseZPos(false);
 
 	//Assign this value to the AIUpdateInterface so object's can access this value while

@@ -162,6 +162,10 @@ public:
 	/// knock-down's two frames (x->m_standUpFrame, x->m_knockdownUntil) are not looked at: they stay with the frame's end
 	/// (checkDisabledStatus), as the PARALYZED a knock-down of the old way holds
 	static void expireDisabled(Object *obj);
+	/// (727980; Object+0x46C) the status NO_COLLISIONS on till that frame has passed; expireNoCollisions (78E560, before each frame's updates)
+	/// takes it off. Saved
+	static void setNoCollisionsUntil(Object *obj, UnsignedInt frame);
+	static void expireNoCollisions(Object *obj, UnsignedInt now);
 	// modifiers, statuses --------------------------------------------------------------------------
 	static SageAttributeModifierPool *attributeModifierPool(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_attributeModifiers : nullptr; }	///< (SageAttributeModifierPool sets it)
 	static void setAttributeModifierPool(Object *obj, SageAttributeModifierPool *pool);
@@ -262,6 +266,7 @@ private:
 	UnsignedInt m_standUpFrame = 0;				///< setStandUpFrame
 	UnsignedInt m_knockdownUntil = 0;			///< setKnockdownUntil
 	Int m_firstOwner = -1;							///< (Command & Conquer 3, 6584CC) the index of the player it was made for
+	UnsignedInt m_noCollisionsUntil = 0;		///< setNoCollisionsUntil (0: none)
 	Real m_purchasePrice = 0.0f;					///< (Phase 1B-1 PURCHASE_PRICE) Object+0x430 (+1072)
 	Coord3D m_poseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) savePose: the position saved (+0x1E8)
 	Coord3D m_poseLast = { 0.0f, 0.0f, 0.0f };	///< (E178, SYS-2) the one saved before it (+0x21C)

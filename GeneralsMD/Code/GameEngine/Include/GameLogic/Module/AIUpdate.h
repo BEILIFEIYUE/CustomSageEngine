@@ -521,7 +521,7 @@ public:
 	virtual void friend_setGoalObject(Object *obj) = 0;
 
 	virtual Bool processCollision(PhysicsBehavior *physics, Object *other) = 0; ///< Returns true if the physics collide should apply the force.  Normally not.  jba.
-	ObjectID getIgnoredObstacleID() const;
+	virtual ObjectID getIgnoredObstacleID() const;
 
 	// "Waypoint Mode" -----------------------------------------------------------------------------------
 	const Waypoint *getCompletedWaypoint() const {return m_completedWaypoint;}

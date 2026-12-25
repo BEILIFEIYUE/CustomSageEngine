@@ -66,6 +66,7 @@
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3OCL/RA3CreateObjectNugget.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
+#include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3Scripts.h"
@@ -790,6 +791,14 @@ Object *RA3CreateObjectNugget::reallyCreate(
 		}
 	}
 
+	// (7C087D, 7C0B72, E2) the constructor is given the place it is all about, whatever is done with what it makes afterwards
+	RA3PartitionManager *partition = RA3PartitionManager::get();
+	auto madeHere = [partition, pos](Object *obj)
+	{
+		if (partition != nullptr && pos != nullptr)
+			partition->madeAt(obj, *pos);
+	};
+
 	Object *container = nullptr;
 	Object *firstObject = nullptr;
 	if (!m_putInContainer.isEmpty())
@@ -803,6 +812,7 @@ Object *RA3CreateObjectNugget::reallyCreate(
 				return firstObject;
 			}
 			firstObject = container;
+			madeHere(container);
 			if (!(m_noProducer && ra3OclProducerOn()))
 				container->setProducer(sourceObj);
 		}
@@ -821,6 +831,7 @@ Object *RA3CreateObjectNugget::reallyCreate(
 			return firstObject;
 		if (!firstObject)
 			firstObject = created;
+		madeHere(created);
 		if (m_scaleTiberiumField)
 			CC3TiberiumFieldBehavior::takeMoneyFrom( created, sourceObj );
 

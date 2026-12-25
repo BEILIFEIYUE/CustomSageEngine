@@ -36,9 +36,11 @@
 #include "GameLogic/RA3GameLogic.h"
 #include "GameLogic/RA3Bridge.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "Common/RA3Game.h"
+#include "Common/SageGame.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -46,6 +48,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3FreefallUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -56,6 +59,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <algorithm>
 #include <math.h>
@@ -635,12 +639,24 @@ Bool fallOld()
 	* by the unit's first module answering slot +180 (6DDD60, its ID at +44; Object+1233) is a BRIDGE_GATEHOUSE. That
 	* module is one the unit is attached to or working on (IDA round 21 reader C: 820CB0, starting a move releases it):
 	* the unit's AttachUpdate (IDA round 22 reader C, 22.7.5, E1 + XML: only AttachUpdate and its subclasses answer that
-	* slot, its +44 the parent's ID): Tanya, attached to the gatehouse while she plants her C4 on it. Not modelled
-	* here: none, so no unit is spared (the original's result whenever the link is missing; test15-2, E3: Tanya 646, not
-	* linked, fell with the piece and died). A stand-in until the link is made real (later, optional; a switch for the
-	* charge link: not planned, user 11-05) */
-Bool linkedToGatehouse(const Object * /*o*/)
+	* slot, its +44 the parent's ID): Tanya, attached to the gatehouse while she plants her C4 on it. (test15-2, E3: Tanya 646, not
+	* attached, fell with the piece and died.) GGC_RA3_BRIDGE_DROP_OLD=1: nobody, as before */
+Bool dropOld()
 {
+	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DROP_OLD"));
+}
+Bool linkedToGatehouse(const Object *o)
+{
+	if (dropOld())
+		return FALSE;
+	for (BehaviorModule **m = o->getBehaviorModules(); m != nullptr && *m != nullptr; ++m)
+	{
+		const RA3AttachUpdate *update = dynamic_cast<const RA3AttachUpdate *>(*m);
+		if (update == nullptr || update->getParentID() == INVALID_ID)
+			continue;
+		const Object *parent = TheGameLogic->findObjectByID(update->getParentID());
+		return parent != nullptr && parent->isKindOf(KINDOF_BRIDGE_GATEHOUSE);
+	}
 	return FALSE;
 }
 
@@ -1188,8 +1204,14 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 	// (P-D R32-30; claude_docs/m5b_decode_p2.md 6.1, M2 + M5b E3: the debris born in the break's frame is DYING in it, +15
 	// SINKING, +120 gone) under rules 4 the query takes a collapse debris (Red Alert 3's KindOf DEBRIS) too: it is not passed
 	// over for NO_COLLIDE / UNATTACKABLE / INERT and is killed (KNOCKBACK) as the rest; one born in this segment's kills is
-	// not in this segment's list: a later segment's query takes it, as M2's IDs order them. STAND-IN: the mechanism (E1:
-	// the original's filter not read). GGC_RA3_BRIDGE_DEBRIS_OLD=1: passed over, as before
+	// not in this segment's list: a later segment's query takes it, as M2's IDs order them. GGC_RA3_BRIDGE_DEBRIS_OLD=1: passed
+	// over, as before.
+	// (7D1030's 9977B0, E1) the query has no filter: what the trees hold, that is not INERT nor a simple prop, and nothing after it asks
+	// for NO_COLLIDE or UNATTACKABLE. (Nor for STRUCTURE and IMMOBILE. That test of ours stays: the original
+	// only notes the blow, 79EA50 -> 7482F0, for the object's own turn to take; ours falls at once, and on a neighbour piece it would be
+	// the whole bridge's, 7D3170, while this one is still at it.)
+	// GGC_RA3_BRIDGE_DROP_OLD=1: those passed over but for debris, as before
+	const Bool byTrees = !dropOld();
 	const Bool debrisOn = RA3Pathfinder::ra3Rules4Game() && !bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DEBRIS_OLD"));
 	if (ThePartitionManager == nullptr)
 		return;
@@ -1205,8 +1227,10 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 	// PartitionManager::update, once a frame), so the query above cannot find it; the original's (7D1030) takes it in the
 	// break's frame (M2: DYING then). Under rules 4 (the switch unset) each DEBRIS object whose partition data is still
 	// dirty, within r of the centre (2-d; its bounding sphere's radius added, as FROM_BOUNDINGSPHERE_2D, unless
-	// GGC_RA3_BRIDGE_QUERY_CENTRE), not found already, after the query's in the object list's order. STAND-IN: the timing
-	if (debrisOn)
+	// GGC_RA3_BRIDGE_QUERY_CENTRE), not found already, after the query's in the object list's order. The trees have what an
+	// ObjectCreationList makes at its place as soon as it is made (RA3PartitionManager::madeAt): this is for when they do not
+	// (GGC_RA3_PART_BIRTH_OLD=1) or are not asked (GGC_RA3_PART_QUERY_OLD=1)
+	if (debrisOn && !(byTrees && RA3PartitionManager::findsNewborn() && !bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_PART_QUERY_OLD"))))
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 		{
 			if (!RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_DEBRIS) || o->friend_getPartitionData() == nullptr ||
@@ -1231,7 +1255,8 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 			continue;
 		const Bool debris = debrisOn && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_DEBRIS);	// (P-D R32-30)
 		if (o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_IMMOBILE) || o->isKindOf(KINDOF_PROJECTILE) ||
-			(!debris && (o->isKindOf(KINDOF_NO_COLLIDE) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT))))
+			(byTrees ? o->isKindOf(KINDOF_INERT) || RA3GameObjectTemplate::isNamedKindOf(o->getTemplate(), "SIMPLE_OBJECT_PROP")
+				: !debris && (o->isKindOf(KINDOF_NO_COLLIDE) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT))))
 			continue;
 		if (!(layer != LAYER_INVALID && o->getLayer() == layer) && !onQuad(o->getPosition()))
 			continue;
@@ -1270,8 +1295,8 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 	* machine code of 7AA980; 20.12.1). At the break it gets the dead mark (Object+1137: out of targeting, selection and
 	* the rest, as a dead one; ours EFFECTIVELY_DEAD and deselected; it is not killed yet) and its ModelConditionsToSet
 	* (STUNNED_FLAILING); its speed is its estimated speed (6FD340: its movement a frame since its last saved place, in
-	* x, y and z: IDA round 21 reader C, 21.8.6, E1; ours its physics' velocity, none without physics: a stand-in, we keep
-	* no such place) with InitialVelocity added upwards (4b: the z part as well, 7CCCB0: v = 6FD340(obj), v.z +=
+	* x, y and z: IDA round 21 reader C, 21.8.6, E1; RA3ObjectExtension::poseVelocity, as its physics answers; without physics from
+	* there itself, GGC_RA3_BRIDGE_DROP_OLD=1: none) with InitialVelocity added upwards (4b: the z part as well, 7CCCB0: v = 6FD340(obj), v.z +=
 	* InitialVelocity; GGC_RA3_BRIDGE_ESTVEL_Z_OFF=1: InitialVelocity alone, as before), and it lands on the ground or
 	* the water's surface
 	* under it. It moves from the frame after its delay (now + delay + 1). Its place is ours from the break: held where
@@ -1334,6 +1359,15 @@ void RA3BridgeBuilderBehavior::startFall(Object *o, UnsignedInt delay)
 				fprintf(stderr, "[ra3bridge] frame %u: %u starts falling at %.2f up a frame (InitialVelocity %.2f)\n", now,
 						(unsigned)o->getID(), f.vz, ff->m_initialVelocity);
 			}
+		}
+		else if (!dropOld())
+		{
+			Coord3D speed;
+			RA3ObjectExtension::poseVelocity(o, speed, FALSE);
+			f.vx = speed.x;
+			f.vy = speed.y;
+			if (!estVelZOff)
+				f.vz += speed.z;
 		}
 		o->setEffectivelyDead(TRUE);
 		TheGameLogic->deselectObject(o, PLAYERMASK_ALL, TRUE);

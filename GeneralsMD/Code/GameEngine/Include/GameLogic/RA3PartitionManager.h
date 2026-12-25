@@ -72,6 +72,10 @@ public:
 	virtual void update() override;
 	virtual void loadPostProcess() override;
 	void noteMapArea();										///< 995260: the map's border is another one: the queries' area with it
+	/// the object has just been made, and the original's constructor was given this place (7C1C90's record +20): the queries find it there at
+	/// once. (Ours is made at the origin and moved, and a move counts from the next update.) GGC_RA3_PART_BIRTH_OLD=1: so it is here too
+	void madeAt( Object *obj, const Coord3D &at );
+	static Bool findsNewborn();
 
 	virtual void onRegistered( PartitionData *data ) override;
 	virtual void onUnregister( PartitionData *data ) override;

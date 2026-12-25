@@ -40,6 +40,7 @@
 #include "Lib/BaseType.h"
 #include "Common/GameType.h"
 
+#include <cfloat>
 #include <vector>
 
 class Object;
@@ -68,9 +69,22 @@ Bool layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, In
 /// pi for a reverse move) by angle + pi/2 (54CDE0); then units swap places when that makes the two's squared
 /// distances strictly smaller, up to 4 passes of at most n^2 swaps (553990, 54E810). An object no cell takes (more of
 /// them than the largest template holds) goes to the place itself (8272B0). FALSE: fewer than two, no data, or
-/// GGC_RA3_AUTOFORM_OLD=1 (the group move as before). slotPriority (if given): as layout's (an object no cell takes: 0)
+/// GGC_RA3_AUTOFORM_OLD=1 (the group move as before). slotPriority (if given): as layout's (an object no cell takes: 0). facing (if
+/// given): the way the formation faces
 Bool layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out,
-	std::vector<Int> *slotPriority = nullptr);
+	std::vector<Int> *slotPriority = nullptr, Real *facing = nullptr);
+
+/// a unit's place in a formation
+struct Slot
+{
+	Object *unit = nullptr;
+	Coord3D place;
+	Int priority = 0;	///< (AI+324) as layout's slotPriority
+};
+
+/// the move dragged to face as 554A40, 553FD0, 553A90, 550C00, 54CDE0 and 554D40 lay it out (E1); layout is ours of before. A unit no
+/// row takes gets none. FALSE: nobody has a place
+Bool layoutDragged(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex, std::vector<Slot> &out);
 
 /// GameLogic::reset: the data is read again next time (another game's)
 void reset();

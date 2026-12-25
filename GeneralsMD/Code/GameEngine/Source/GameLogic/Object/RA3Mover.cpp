@@ -636,6 +636,13 @@ void RA3Mover::newPath( Object *obj, const RA3Locomotor *loco, Path *path )
 	if (!obj || !path)
 		return;
 	m_pathFrame = TheGameLogic->getFrame();	// (E181 12-07, the aircraft move package: the frame its path came in, for ra3StartMove's h0)
+	// (6A0A10, E1) a new path has none of the last one's marks (+0x20 stop and turn, +0x21 brake first, +0x22 asked again)
+	if (RA3AIUpdateInterface::ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_QUICKPATH_CURVE_OLD") ))
+	{
+		m_path.setReorientPending( false );
+		m_path.setSpecialEnd( RA3Path::of(path)->ra3BrakesFirst() );
+		m_path.setSpecialEndRepathed( false );
+	}
 	// (P-D PF-04) a path whose chain is the curve already: taken as it is (the original makes a curve only at a delivery)
 	if (ra3TakesAsIs( path ))
 	{

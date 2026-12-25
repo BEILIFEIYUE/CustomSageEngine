@@ -83,6 +83,7 @@ public:
 	Node *add( Object *object );				///< 994EF0
 	void remove( Node *node );					///< 994F50
 	void noteMoved( Node *node );				///< 994250: looked at again by the next update
+	void putAt( Node *node, const Coord3D &at );		///< put in anew as if it were at that place
 	void update();											///< 994E50
 
 	void findInRange( const Query &query, std::vector<Found> &found ) const;		///< 9970F0, not sorted
@@ -110,8 +111,8 @@ private:
 
 	Int cellX( Real x ) const;
 	Int cellY( Real y ) const;
-	void measure( const Node *node, Int &x, Int &y, Int &straddled ) const;		///< 994A20
-	void putIn( Node *node );						///< 994BB0
+	void measure( const Node *node, const Coord3D &at, Int &x, Int &y, Int &straddled ) const;		///< 994A20
+	void putIn( Node *node, const Coord3D &at );		///< 994BB0
 	void takeOut( Node *node );					///< 994C70
 	Square *squareOf( const Node *node, Int change );
 

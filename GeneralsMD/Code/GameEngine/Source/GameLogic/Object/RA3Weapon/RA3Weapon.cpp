@@ -1214,8 +1214,14 @@ Bool RA3Weapon::computeApproachTarget(const Object *source, const Object *target
 	{
 		Coord3D at;
 		const Bool there = ra3ApproachPoint(this, source, target, pos, angleOffset, at);
+		// (786C80: 6D9430, then 690F20 with the target and the weapon)
 		if (source->getAI() && source->getAI()->isAircraftThatAdjustsDestination())
-			TheAI->pathfinder()->adjustTargetDestination(source, target, pos, this, &at);
+		{
+			if (RA3Pathfinder::ra3AirAttackSpotOn())
+				RA3Pathfinder::get()->ra3AdjustAttackSpot(const_cast<Object *>(source), this, target, &at);
+			else
+				TheAI->pathfinder()->adjustTargetDestination(source, target, pos, this, &at);
+		}
 		approachTargetPos = at;
 		return there;
 	}

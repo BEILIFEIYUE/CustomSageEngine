@@ -998,6 +998,8 @@ void RA3GameLogic::beforeUpdates( UnsignedInt now )
 		for (Object *ra3Obj = TheGameLogic->getFirstObject(); ra3Obj; ra3Obj = ra3Obj->getNextObject())
 			if (ra3Obj->isDisabled())
 				RA3ObjectExtension::expireDisabled(ra3Obj);
+	for (Object *ra3Obj = TheGameLogic->getFirstObject(); ra3Obj; ra3Obj = ra3Obj->getNextObject())	// (78E560's second timer, E1)
+		RA3ObjectExtension::expireNoCollisions(ra3Obj, now);
 
 	// OpenCNC (rules 4, E178 12-06, SYS-2 / BOMB-9: Object_onFrame 78E560 at segment 1's end, TheShieldSphereManager 773080 in segment 2,
 	// before the modules' updates, E1 + E2; claude_docs/pkg_shield_1206.md) every object's pose saved, then the shields' sweep of the

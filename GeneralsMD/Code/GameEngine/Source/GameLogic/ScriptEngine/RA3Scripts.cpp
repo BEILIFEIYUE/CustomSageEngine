@@ -83,6 +83,7 @@
 #include "GameClient/RA3UIData.h"
 #include "GameClient/View.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/RA3ExperienceTracker.h"
@@ -6948,7 +6949,14 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			}
 
 			theTeam->setActive();
-			if (moveAfterSpawn)
+			// (0x58D8E0 -> 0x833E80) GGC_RA3_TEAMMOVE_OLD=1: each to the very place
+			if (moveAfterSpawn && RA3GroupOrders::teamsOwn())
+			{
+				const std::vector<Object *> members = commandableMembers(theTeam);
+				if (AIGroupPtr group = groupOf(members))
+					RA3GroupOrders::send(members, destination, FALSE, CMD_FROM_SCRIPT);
+			}
+			else if (moveAfterSpawn)
 			{
 				for (DLINK_ITERATOR<Object> it = theTeam->iterate_TeamMemberList(); !it.done(); it.advance())
 				{

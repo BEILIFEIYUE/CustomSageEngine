@@ -28,6 +28,7 @@
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3LocomotorSet.h"
 #include "GameLogic/RA3LocomotorTemplate.h"
+#include "GameLogic/RA3PathGrid.h"
 #include "GameLogic/RA3Push.h"
 #include <vector>
 
@@ -116,10 +117,6 @@ public:
 
 	virtual void onObjectCreated() override;
 	virtual void onDelete() override;
-
-	// (RA3AIUpdateOldCollide.cpp) Zero Hour's way of being blocked, for the switches that go back to it
-	Bool hasHigherPathPriority( Object *other ) const;
-	Real calculateMaxBlockedSpeed( Object *other ) const;
 
 	virtual Bool processCollision( PhysicsBehavior *physics, Object *other ) override;
 	virtual UpdateSleepTime update() override;
@@ -245,6 +242,9 @@ public:
 	void friend_ra3ForgetPathTime() { friend_forgetPathTime(); }
 	Int ra3AirClaimN() const { return m_ra3AirClaimN; }
 	void ra3SetAirClaimN( Int n ) { m_ra3AirClaimN = (UnsignedByte)n; }
+	/// The cells it claims (the original's are the object's, +268): RA3PathGrid's alone to change. Not saved: claimed again after a load
+	RA3PathUnitRec &ra3PathRec() { return m_ra3PathRec; }
+	const RA3PathUnitRec &ra3PathRec() const { return m_ra3PathRec; }
 	void setRA3PathAtOnce( Bool on ) { m_ra3PathAtOnce = on; }
 	Bool ra3PathPartial() const { return m_ra3PathPartial; }
 	void ra3MaybeExtendPath( Bool fromCursor = FALSE );
@@ -267,6 +267,9 @@ public:
 	void setRA3FinalFacing(Real angle) { m_ra3FinalFacing = angle; m_ra3HasFinalFacing = TRUE; }
 	Bool getRA3FinalFacing(Real *angle) const { if (m_ra3HasFinalFacing && angle) *angle = m_ra3FinalFacing; return m_ra3HasFinalFacing; }
 	void clearRA3FinalFacing() { m_ra3HasFinalFacing = FALSE; }
+	/// (AI+468, written by 82AD10 and 82B180) the number of the last order it got with others (RA3GroupOrders); 0: none. Not saved
+	UnsignedInt getRA3GroupOrder() const { return m_ra3GroupOrder; }
+	void setRA3GroupOrder(UnsignedInt number) { m_ra3GroupOrder = number; }
 	void ra3ClearMovingModelCondition();
 
 	// Target chooser & scan timers
@@ -343,7 +346,8 @@ public:
 	void ra3SetDetourPath(Path *path);
 	Bool ra3TakePathRebuild() { const Bool r = m_ra3Push.rebuildPath; m_ra3Push.rebuildPath = FALSE; return r; }
 	Bool ra3PathRebuildPending() const { return m_ra3Push.rebuildPath; }
-	void ra3OldBlockedSpeed(Object *other);
+	/// (AI+412, 7B78D0) it takes no notice of what it meets for now: it has just come out of something (767E60)
+	Bool ra3IgnoresCollisions() const { return m_ignoreCollisionsUntil > TheGameLogic->getFrame(); }
 	Bool ra3YieldOn() const;
 	Bool ra3YieldCandidate( const Object *requester ) const;
 	static Bool ra3FootprintYieldOn();
@@ -464,6 +468,7 @@ public:
 	static ObjectID s_ra3LineNowFor;
 	static Bool s_ra3MachineCreating;
 	static Bool s_ra3EmptyKept;
+	static Bool s_ra3SamePathKept;	///< (7866A0) the request found its path in hand to lead there already: nothing delivered
 	static Bool ra3AirborneAthOn();
 	static void ra3AirborneTargetStep( Object *obj, RA3Locomotor *loco );
 	static Bool ra3AttackSetAimOn();
@@ -476,6 +481,12 @@ public:
 	// moves (04): the movement and the path requests (RA3AIUpdateMoves.cpp)
 	virtual void ignoreObstacle( const Object *obj ) override;
 	virtual void ignoreObstacleID( ObjectID id ) override;
+	virtual ObjectID getIgnoredObstacleID() const override;
+	/// (AI+0x184: 820CB0 sets it, 70D310 clears it) the one it lets go of as it starts a move: looked past too, until its path is there
+	void ra3IgnoreToo( ObjectID id ) { m_ra3IgnoredToo = id; }
+	/// 1.12's way of asking for a path and taking it (claude_docs, 25): Red Alert 3's rules, not Command & Conquer 3's nor Kane's
+	/// Wrath's (not read there), and the switch, old, not 1
+	static Bool ra3PathRuleOn( const char *old );
 	virtual Bool queueWaypoint( const Coord3D *pos ) override;
 	virtual void clearWaypointQueue() override;
 	virtual void executeWaypointQueue() override;
@@ -500,6 +511,9 @@ public:
 	virtual void setQueueForPathTime( Int frames ) override;
 protected:
 	virtual void setGoalPositionClipped( const Coord3D *in, CommandSourceType cmdSource ) override;
+	Bool ra3LeadsTo( Path *path, const Coord3D *destination ) const;
+	void ra3ComputeApproachPath( PathfindServicesInterface *pathServices );
+	Bool ra3AttackSearchAlone() const;
 	virtual Bool getTreatAsAircraftForLocoDistToGoal() const override;
 	virtual void wakeUpNow() override;
 public:
@@ -589,14 +603,12 @@ protected:
 	virtual void privateHunt( CommandSourceType cmdSource ) override;
 	virtual void privateGuardObject( Object *objectToGuard, GuardMode guardMode, CommandSourceType cmdSource ) override;
 	void xferShared( Xfer *xfer );
-	Bool oldProcessCollision( Object *other );
-	Bool blockedBy( Object *other );
-	Bool needToRotate();
 	void ra3FireRoundClear();
 	void ra3FireRoundEnqueue();
 
 	Int m_unitStance = UNIT_STANCE_GUARD;
 	Bool m_ra3PathAtOnce = FALSE;
+	ObjectID m_ra3IgnoredToo = INVALID_ID;	///< ra3IgnoreToo (not saved: a frame or two)
 	UnsignedInt m_ra3ReacqDue = 0;
 	UnsignedInt m_ra3IdleFrames = ~0u;
 	UnsignedInt m_ra3ReacqFrames = 0;
@@ -622,6 +634,7 @@ protected:
 	Real m_explicitGoalDistance = 0.0f;
 	const RA3LocomotorTemplate *m_ra3AppliedLocomotorTemplate = nullptr;
 	Bool m_ra3HasFinalFacing = FALSE;
+	UnsignedInt m_ra3GroupOrder = 0;
 	Bool m_ra3Asleep = FALSE;
 	Real m_ra3FinalFacing = 0.0f;
 	Coord3D m_ra3GuardPoint;
@@ -641,6 +654,7 @@ protected:
 	Bool m_ra3BusyOwnsIgnore = FALSE;
 	UnsignedInt m_ra3FreezeUntil = 0;
 	UnsignedByte m_ra3AirClaimN = 0;
+	RA3PathUnitRec m_ra3PathRec;
 	UnsignedInt m_ra3FreezeAtFrom = 0;
 	UnsignedInt m_ra3FreezeAtUntil = 0;
 	UnsignedInt m_ra3Reloading15Until = 0;

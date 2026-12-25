@@ -39,6 +39,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Pathfinder/PathfindConstants.h"
+#include "GameLogic/Pathfinder/RA3Path.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
@@ -61,6 +62,25 @@ static Bool asRedAlert3( const char *old )
 	return asOriginal( old ) && !Sage::tiberiumGame();
 }
 
+Bool RA3Pathfinder::ra3IdleClaimOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_IDLE_CLAIM_OLD") ); }
+Bool RA3Pathfinder::ra3MoveEndClaimOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_MOVEEND_CLAIM_OLD") ); }
+Bool RA3Pathfinder::ra3WayPathSnapOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_WAYPATH_SNAP_OLD") ); }
+Bool RA3Pathfinder::ra3AirAttackSpotOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_AIR_ATTACK_SPOT_OLD") ); }
+Bool RA3Pathfinder::ra3ExitTerrainOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_EXIT_TERRAIN_OLD") ); }
+Bool RA3Pathfinder::ra3NavBridgeReachOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_NAVBRIDGE_REACH_OLD") ); }
+
+//-------------------------------------------------------------------------------------------------
+/// 6FB400 (E1): 6B1B40 with the unit's own place and layer. Not one still at 0 0 0: it is being made (7F8DC0 asks the same)
+void RA3Pathfinder::ra3ClaimOwnPlace( Object *obj )
+{
+	if (obj == nullptr)
+		return;
+	const Coord3D at = *obj->getPosition();
+	if (at.x != 0.0f || at.y != 0.0f || at.z != 0.0f)
+		updateGoal( obj, &at, obj->getLayer() );
+}
+
+//-------------------------------------------------------------------------------------------------
 /// 68B0B0 (E1): may a mover with these surfaces be over the point's cell; a structure's cell and an impassable one: yes. The original reads
 /// its 20-unit cell and the mover template's own surface bits; this is our 10-unit cell and our bits
 Bool RA3Pathfinder::validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos)
@@ -292,7 +312,7 @@ Bool RA3Pathfinder::isLinePassable( const Object *obj, LocomotorSurfaceTypeMask 
 	return ret == 0;
 }
 
-/// 691500 (E1): the point to its cell's point for the footprint. The original's cells are 20 wide
+/// 691500 (E1) on our 10-unit cells: as before GGC_RA3_WAYPATH_SNAP_OLD and GGC_RA3_MOVEEND_CLAIM_OLD (the original's: ra3SnapToCell)
 void RA3Pathfinder::snapPosition(Object *obj, Coord3D *pos)
 {
 	Int iRadius;
@@ -375,7 +395,9 @@ void RA3Pathfinder::snapClosestGoalPosition(Object *obj, Coord3D *pos)
 	}
 }
 
-/// The claimed goal cell's point (the original's record, object +268: its cell +32 / +36)
+/// 691690 (E1): the claimed goal cell's point (the object's +268 record: its cell +32 / +36, its layer +44); FALSE without a claim.
+/// The original asks it when it files an object again (6FB2F0), who gives way (694AA0) and for a formation (7066E0), never at a move's
+/// end (6D9320) or for an idle one (7EEE50, 7F8DC0): ours only with GGC_RA3_IDLE_CLAIM_OLD=1 or GGC_RA3_MOVEEND_CLAIM_OLD=1
 Bool RA3Pathfinder::goalPosition(Object *obj, Coord3D *pos)
 {
 	Int iRadius;
@@ -524,9 +546,16 @@ void RA3Pathfinder::updateLayer(Object *obj, PathfindLayerEnum layer)
 	obj->setLayer(layer);
 }
 
-/// 6B1B40 (E1): the goal claim, the old one given back first. The original's record is the object's +268, its claims lists on the 20-unit
-/// cells; ours one owner a cell of 10
+/// 6B1B40: the goal claim (RA3PathGrid::claimGoal), and the 10-unit cells' copy
 void RA3Pathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer)
+{
+	if (m_isMapReady && claimsOn())
+		claimGoal( obj, *newGoalPos, (Int)layer );
+	updateGoal10( obj, newGoalPos, layer );
+}
+
+/// The old way of 6B1B40, one owner a cell of 10
+void RA3Pathfinder::updateGoal10( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer )
 {
 	if (obj->isKindOf(KINDOF_IMMOBILE)) {
 		// Only consider mobile.
@@ -580,7 +609,7 @@ void RA3Pathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, Pathfind
 	if (!layerChanged && newCell.x==goalCell.x && newCell.y == goalCell.y) {
 		return;
 	}
-	removeGoal(obj);
+	removeGoal10(obj);
 
 	obj->setDestinationLayer(layer);
 	ai->setPathfindGoalCell(newCell);
@@ -624,8 +653,16 @@ void RA3Pathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, Pathfind
 
 }
 
-/// 6B1C90 (E1): the position claim
+/// 6B1C90: the position claim (RA3PathGrid::claimPos), and the 10-unit cells' copy
 void RA3Pathfinder::updatePos( Object *obj, const Coord3D *newPos)
+{
+	if (m_isMapReady && claimsOn())
+		claimPos( obj, *newPos, obj->getOrientation() );
+	updatePos10( obj, newPos );
+}
+
+/// The old way of 6B1C90, one owner a cell of 10
+void RA3Pathfinder::updatePos10( Object *obj, const Coord3D *newPos )
 {
 	if (obj->isKindOf(KINDOF_IMMOBILE))
 	{
@@ -646,7 +683,7 @@ void RA3Pathfinder::updatePos( Object *obj, const Coord3D *newPos)
 		if (obj->isEffectivelyDead())
 		{
 			if (curCell.x>=0 && curCell.y>=0)
-				removePos(obj);
+				removePos10(obj);
 			return;
 		}
 		if (!ai->isDoingGroundMovement())
@@ -656,7 +693,7 @@ void RA3Pathfinder::updatePos( Object *obj, const Coord3D *newPos)
 	{
 		if (curCell.x>=0 && curCell.y>=0)
 		{
-			removePos(obj);
+			removePos10(obj);
 		}
 		return;
 	}
@@ -742,8 +779,15 @@ void RA3Pathfinder::updatePos( Object *obj, const Coord3D *newPos)
 	}
 }
 
-/// 69D610 (E1): the position claim given back
+/// 69D610: the position claim given back, the 10-unit cells' copy too
 void RA3Pathfinder::removePos( Object *obj)
+{
+	if (claimsOn())
+		giveBackPos( obj );
+	removePos10( obj );
+}
+
+void RA3Pathfinder::removePos10( Object *obj )
 {
 	if (obj->isKindOf(KINDOF_IMMOBILE)) {
 		// Only consider mobile.
@@ -1000,7 +1044,25 @@ Bool RA3Pathfinder::segmentIntersectsTallBuilding(const PathNode *curNode,
 
 	Int i;
 	for (i=0; i<2; i++) {
-		Int ret = iterateCellsAlongLine(fromPos, toPos, LAYER_GROUND, segmentIntersectsBuildingCallback, &info);
+		Int ret = 0;
+		if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_VIEW_GRID_OLD") ) && !m_ra3Cells.empty())
+			// (69AE20 -> 69A430, E1) the ground's cells between them: a structure's (4) that aircraft go round, and not the one let through
+			ra3WalkLine( (Int)(fromPos.x * 0.05f), (Int)(fromPos.y * 0.05f), (Int)(toPos.x * 0.05f), (Int)(toPos.y * 0.05f), [&]( Int X, Int Y ) -> Bool
+			{
+				const RA3Cell *cell = ra3Cell( X, Y );
+				if (cell == nullptr)
+					return TRUE;
+				if (cell->type != RA3_TYPE_OBSTACLE || cell->owner == INVALID_ID || cell->owner == ignoreBuilding)
+					return FALSE;
+				Object *building = TheGameLogic->findObjectByID( cell->owner );
+				if (building == nullptr || !building->isKindOf( KINDOF_AIRCRAFT_PATH_AROUND ))
+					return FALSE;
+				info.theTallBuilding = building;
+				ret = 1;
+				return TRUE;
+			} );
+		else
+			ret = iterateCellsAlongLine(fromPos, toPos, LAYER_GROUND, segmentIntersectsBuildingCallback, &info);
 		if (ret!=0 && info.theTallBuilding) {
 			// see if toPos is inside the radius of the tall building.
 			Coord3D bldgPos = *info.theTallBuilding->getPosition();
@@ -1068,6 +1130,106 @@ Bool RA3Pathfinder::circleClipsTallBuilding(	const Coord3D *from, const Coord3D 
 
 Path *RA3Pathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 {
+	return ra3AircraftPath( obj, to, 0.0f );
+}
+
+/** (68D960 with 689DC0, E1) the first door on the cells between, on that layer: a cell that joins another (its conn), not the same one as the
+	cell before it, the first cell not one that joins except. beyond: the layer it joins. FALSE: none, or off the cells before one */
+Bool RA3Pathfinder::ra3NextDoor( Int layer, Int except, ICoord2D from, const ICoord2D &to, ICoord2D &door, Int &beyond ) const
+{
+	const Int dx = abs( to.x - from.x ), dy = abs( to.y - from.y );
+	const Bool alongX = dx >= dy;
+	const Int farther = alongX ? dx : dy, nearer = alongX ? dy : dx;
+	const Int stepX = from.x > to.x ? -1 : 1, stepY = from.y > to.y ? -1 : 1;
+	Int off = 2 * nearer - farther;
+	const RA3Cell *before = nullptr;
+	for (Int i = 0; i <= farther; ++i)
+	{
+		const RA3Cell *cell = ra3CellL( layer, from.x, from.y );
+		if (cell == nullptr)
+			return FALSE;
+		const Int joins = cell->conn;
+		if (joins != 0 && joins != ( before != nullptr ? (Int)before->conn : except ))
+		{
+			door = from;
+			beyond = joins;
+			return TRUE;
+		}
+		before = cell;
+		if (off >= 0)
+		{
+			off += 2 * ( nearer - farther );
+			from.x += stepX;
+			from.y += stepY;
+		}
+		else
+		{
+			off += 2 * nearer;
+			if (alongX)
+				from.x += stepX;
+			else
+				from.y += stepY;
+		}
+	}
+	return FALSE;
+}
+
+/** (6A1B90, E1) from where it is, on its layer, straight to each waypoint (with the offset; the first link of each), 1025 at most; where the
+	way there goes up on a bridge or down from it, a node in the middle of its door on the layer it leaves (its height: the layer before
+	that one's, as the original), the rest on the other layer. The last one on a cell of its own (691500). Neither rounded nor straightened */
+Path *RA3Pathfinder::ra3WaypointPath( Object *obj, const Waypoint *way, const Coord2D &offset )
+{
+	const Real CELLS_PER_UNIT = 0.05f;	// (CB11F4)
+	const Int MOST_WAYPOINTS = 1025;
+	Int layer = (Int)obj->getLayer();
+	if (layer == 0)
+		layer = 1;
+	const Coord3D *at = obj->getPosition();
+	Path *path = Path::create();
+	path->prependNode( at, (PathfindLayerEnum)layer );
+	path->markOptimized();
+	ICoord2D cell;
+	cell.x = (Int)( at->x * CELLS_PER_UNIT );
+	cell.y = (Int)( at->y * CELLS_PER_UNIT );
+	Int except = layer;
+	for (Int count = 0; way != nullptr && count < MOST_WAYPOINTS; ++count)
+	{
+		Coord3D next = *way->getLocation();
+		next.x += offset.x;
+		next.y += offset.y;
+		ICoord2D nextCell, door;
+		nextCell.x = (Int)( next.x * CELLS_PER_UNIT );
+		nextCell.y = (Int)( next.y * CELLS_PER_UNIT );
+		Int beyond = 0;
+		Bool found = ra3NextDoor( layer, except, cell, nextCell, door, beyond );
+		while (found)
+		{
+			Coord3D middle;
+			middle.x = ( (Real)door.x + 0.5f ) * 20.0f;
+			middle.y = ( (Real)door.y + 0.5f ) * 20.0f;
+			middle.z = ra3NodeZ( door.x, door.y, except );
+			path->appendNode( &middle, (PathfindLayerEnum)layer );
+			except = layer;
+			layer = beyond;
+			found = !( door.x == nextCell.x && door.y == nextCell.y ) && ra3NextDoor( layer, except, door, nextCell, door, beyond );
+		}
+		if (way->getLink( 0 ) == nullptr)
+		{
+			if (ra3WayPathSnapOn())
+				ra3SnapToCell( obj, &next );	// (691500)
+			else
+				snapPosition( obj, &next );
+		}
+		path->appendNode( &next, (PathfindLayerEnum)layer );
+		cell = nextCell;
+		way = way->getLink( 0 );
+	}
+	RA3Path::of( path )->ra3KeepAsIs();
+	return path;
+}
+
+Path *RA3Pathfinder::ra3AircraftPath( const Object *obj, const Coord3D *to, Real ahead )
+{
 	// for now, quick path objects don't pathfind, generally airborne units
 	// build a trivial one-node path containing destination, then avoid buildings.
 	Path *thePath = Path::create();
@@ -1094,6 +1256,14 @@ Path *RA3Pathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 	thePath->prependNode(&adjDest, LAYER_GROUND);
 	Coord3D pos = *obj->getPosition();
 	pos.z = to->z;
+	if (ahead > 0.0f)
+	{
+		const Coord3D *dir = obj->getUnitDirectionVector2D();
+		Coord3D first = pos;
+		first.x += dir->x * ahead;
+		first.y += dir->y * ahead;
+		thePath->prependNode( &first, LAYER_GROUND );
+	}
 	thePath->prependNode( &pos, LAYER_GROUND );
 	Int limit = 20;
 	// (6A56E0) status 197 DO_NOT_AVOID_TALLBUILDING: straight; after the three points round a building the leg to the first of them is looked at

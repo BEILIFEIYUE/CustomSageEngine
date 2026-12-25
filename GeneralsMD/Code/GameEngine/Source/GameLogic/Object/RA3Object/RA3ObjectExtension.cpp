@@ -1831,6 +1831,22 @@ static Bool ra3DisableExpiryLog()
 }
 
 /// (E271, DISABLE_EXPIRY) see the header
+/*static*/ void RA3ObjectExtension::setNoCollisionsUntil(Object *obj, UnsignedInt frame)
+{
+	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_NO_COLLISIONS ) );
+	make(obj).m_noCollisionsUntil = frame;
+}
+
+/*static*/ void RA3ObjectExtension::expireNoCollisions(Object *obj, UnsignedInt now)
+{
+	const RA3ObjectExtension *x = get(obj);
+	if (x == nullptr || x->m_noCollisionsUntil == 0 || now <= x->m_noCollisionsUntil)
+		return;
+	obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_NO_COLLISIONS ) );
+	make(obj).m_noCollisionsUntil = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ void RA3ObjectExtension::expireDisabled(Object *obj)
 {
 	s_ra3ExpiryPass = TRUE;
@@ -2014,7 +2030,7 @@ void RA3ObjectExtension::crc(Xfer *xfer)
 	* frame, the pose history and the view cells are not saved, as the original's */
 void RA3ObjectExtension::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 2;	// 2: its first owner
+	XferVersion currentVersion = 3;	// 2: its first owner; 3: how long it has NO_COLLISIONS
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2040,5 +2056,7 @@ void RA3ObjectExtension::xfer(Xfer *xfer)
 		RA3BuildabilityGrid::setUnsettled(m_object, unsettled);
 	if (version >= 2)
 		xfer->xferInt(&m_firstOwner);
+	if (version >= 3)
+		xfer->xferUnsignedInt(&m_noCollisionsUntil);
 }
 

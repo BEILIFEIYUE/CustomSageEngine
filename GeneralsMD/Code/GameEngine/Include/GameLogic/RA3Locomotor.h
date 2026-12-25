@@ -193,6 +193,9 @@ public:
 	void startMove();
 
 	Real ra3BrakePerStep( const Object *obj ) const;
+	/// (777C80, E1) the way it needs to come down from that speed (a frame's) to its MinSpeed
+	Real ra3BrakeDistance( const Object *obj, Real speed ) const;
+	Real ra3HeightBlend() const { return m_ra3BlendNow; }	///< (+0x54)
 	static Bool ra3NoPhysicsMoveOn();
 	static Bool ra3NoPhysicsMoverOn();
 	Real ra3BaseSpeed() const { return getActualMaxSpeed(); }

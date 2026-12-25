@@ -20,7 +20,9 @@ faction: Allies Soviet
 0: spawn gt me AlliedAntiVehicleVehicleTech1 near start 300 300 facing 0
 0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near start 450 300 facing 180
 0: spawn e2 enemy SovietAntiVehicleVehicleTech1 near start 450 400 facing 180
-0: spawn ar me AlliedRefinery at 1700 1720 facing 270
+# (12-24) nosolid: its miner is made on a cliff's cell there, where 1.12 builds nothing (23b in claude_docs 23): with the refinery in the
+# pathfinding map it cannot leave, as in 1.12
+0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
 0: money 0
 0: everyone stance HOLD_FIRE
 # the target painter without High Technology

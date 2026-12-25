@@ -43,6 +43,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
 
@@ -101,15 +102,22 @@ void outOfBuilding( RA3OpenContain *contain, Object *me, Object *obj, const Coor
 		const LocomotorSurfaceTypeMask surfaces = ai->getCurLocomotorLegalSurfaces();
 		const Real c = Cos( me->getOrientation() ), s = Sin( me->getOrientation() );
 		const Real radius = me->getGeometryInfo().getBoundingCircleRadius();
-		if (!TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, surfaces, &start ))
+		// (68B0B0, E1: its current locomotor's own surfaces. Command & Conquer 3's: as before)
+		const Bool byMover = RA3Pathfinder::ra3ExitTerrainOn();
+		auto mayStand = [&]( const Coord3D &at ) -> Bool
+		{
+			return byMover ? RA3Pathfinder::get()->ra3MoverMayBeOver( LAYER_GROUND, obj, at )
+				: TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, surfaces, &at );
+		};
+		if (!mayStand( start ))
 		{
 			start.x -= c * radius;
 			start.y -= s * radius;
-			if (!TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, surfaces, &start ))
+			if (!mayStand( start ))
 			{
 				start.x += 2 * c * radius;
 				start.y += 2 * s * radius;
-				if (!TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, surfaces, &start ))
+				if (!mayStand( start ))
 					start = *me->getPosition();
 			}
 		}

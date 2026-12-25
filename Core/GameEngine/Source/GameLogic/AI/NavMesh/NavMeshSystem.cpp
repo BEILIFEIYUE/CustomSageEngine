@@ -778,6 +778,15 @@ void NavMeshSystem::linkOptimized(Path *path)
 	path->markOptimized();
 }
 
+/// whether the unit gets from a to b by the zones: 6AF940 on Red Alert 3's (GGC_RA3_NAVBRIDGE_REACH_OLD=1, and Command & Conquer 3's
+/// games: Zero Hour's zones, which are not made in a SAGE game)
+static Bool bridgeReach( const Object *obj, const PathfindLocoProps &set, const Coord3D *a, const Coord3D *b )
+{
+	if (RA3Pathfinder::ra3NavBridgeReachOn())
+		return RA3Pathfinder::get()->ra3QuickReach( "navbridge", obj, set, a, b );
+	return TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", set, a, b);
+}
+
 Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coord3D *to, Bool *toNearest)
 {
 	if (toNearest != nullptr)
@@ -903,7 +912,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	const Bool s_bridgeRouteOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF")[0] == '1';
 	if ((unreachable || farGoal) && !layered && !s_bridgePartialOff && TheTerrainLogic != nullptr && RA3Bridge::any()
 		&& obj != nullptr && obj->getAI() != nullptr && TheAI != nullptr && TheAI->pathfinder() != nullptr
-		&& TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", obj->getAI()->getPathfindLocoProps(), from, to))
+		&& bridgeReach(obj, obj->getAI()->getPathfindLocoProps(), from, to))
 	{
 		Path *route = nullptr;
 		if (s_bridgeRouteOff)
@@ -1151,7 +1160,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 		}
 		// (a bridge the grid's zones do not join end to end, for this unit: not one to go over)
 		if (ok && s.e[0].area != s.e[1].area
-			&& TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", obj->getAI()->getPathfindLocoProps(), &s.e[0].at, &s.e[1].at))
+			&& bridgeReach(obj, obj->getAI()->getPathfindLocoProps(), &s.e[0].at, &s.e[1].at))
 			spans[spanCount++] = s;
 	}
 	// (the shortest way: Dijkstra over the start (node 0), the goal (1) and the bridges' ends (2 + 2 i + k); within an area
@@ -1327,7 +1336,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 			RA3Pathfinder::get()->nearestStandableRA3(obj, &farAt);
 		// (only a leg the grid's zones join: a search that finds nothing searches its whole area)
 		Path *over = nullptr;
-		if (TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", locos, &at, &farAt))
+		if (bridgeReach(obj, locos, &at, &farAt))
 		{
 			++s_legs;
 			over = RA3Pathfinder::get()->findGridPathRA3(const_cast<Object *>(obj), locos, &at, &farAt);
@@ -1335,7 +1344,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 		if (over == nullptr || over->getFirstNode() == nullptr)
 		{
 			// (left out for 10 s)
-			if (over != nullptr || TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", locos, &at, &farAt))
+			if (over != nullptr || bridgeReach(obj, locos, &at, &farAt))
 				if (ordinals[i] >= 0 && ordinals[i] < RA3_ROUTE_MAX_BRIDGES)
 					m_ra3LegBlockedUntil[ordinals[i]] = frameNow + 10 * LOGICFRAMES_PER_SECOND;
 			if (s_routeLog)

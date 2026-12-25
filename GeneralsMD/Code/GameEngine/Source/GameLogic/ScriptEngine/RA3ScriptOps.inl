@@ -488,8 +488,15 @@ void opMoveTeamTo(const RA3ScriptAction *a)
 		state().lastScriptMoveGoals[m->getID()] = std::make_pair(*wp->getLocation(), TheGameLogic->getFrame());
 	}
 	if (AIGroupPtr group = groupOf(members))
-		group->groupMoveToPosition(wp->getLocation(), FALSE, CMD_FROM_SCRIPT);
+	{
+		// (the order a player's click makes: 0x4F1220)
+		if (RA3GroupOrders::teamsOwn())
+			RA3GroupOrders::order(group->getAllIDs(), *wp->getLocation(), RA3GroupOrders::MOVE);
+		else
+			group->groupMoveToPosition(wp->getLocation(), FALSE, CMD_FROM_SCRIPT);
+	}
 }
+
 
 /// 0x57A170, 0x58E720: one order; the units find their victims in the team by themselves
 void opTeamAttackTeam(const RA3ScriptAction *a)
@@ -1259,6 +1266,29 @@ Bool keepsFormation(const Object *obj)
 	return data.valid() && data.integer("FormationPriority") != 0;
 }
 
+/// 0x57A080: to the team's home, or its middle when the map gives it none (0x83DC20); more than one as they stand, when they can
+/// GGC_RA3_TEAMMOVE_OLD=1: nothing
+void opMoveTeamHome(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 0));
+	std::vector<Object *> members = commandableMembers(team);
+	if (members.empty() || !RA3GroupOrders::teamsOwn())
+		return;
+	const std::vector<Object *> all = membersOf(team);
+	const TeamTemplateInfo *info = team->getPrototype()->getTemplateInfo();
+	Coord3D home = info->m_homeLocation;
+	if (!info->m_hasHomeLocation)
+	{
+		home.zero();
+		for (const Object *m : all)
+			home.add(*m->getPosition());
+		home.scale(1.0f / static_cast<Real>(all.size()));
+	}
+	if (AIGroupPtr group = groupOf(members))
+		if (all.size() <= 1 || !RA3GroupOrders::sendAsTheyStand(members, home, FALSE, CMD_FROM_SCRIPT))
+			RA3GroupOrders::send(members, home, FALSE, CMD_FROM_SCRIPT);
+}
+
 /// 0x579F90: one goes there; several (0x82C290) with one that keeps its place among them go as they stand, the places turned
 /// by the way they go (0x805040); else (0x82CCD0) all to the point, those that cannot attack without looking for targets
 void opTeamAttackMove(const RA3ScriptAction *a)
@@ -1268,6 +1298,18 @@ void opTeamAttackMove(const RA3ScriptAction *a)
 	if (!wp || members.empty())
 		return;
 	const Coord3D to = *wp->getLocation();
+	if (RA3GroupOrders::teamsOwn())
+	{
+		std::vector<Object *> going = members;
+		if (membersOf(resolveTeam(actStr(a, 0))).size() > 1 && RA3GroupOrders::sendAsTheyStand(going, to, TRUE, CMD_FROM_SCRIPT))
+			return;
+		for (Object *m : going)
+			if (m->isAbleToAttack())
+				m->getAIUpdateInterface()->aiAttackMoveToPosition(&to, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+			else
+				m->getAIUpdateInterface()->aiMoveToPosition(&to, CMD_FROM_SCRIPT);
+		return;
+	}
 	const Coord3D middle = middleOf(members);
 	const Bool together = members.size() > 1 && std::any_of(members.begin(), members.end(), keepsFormation);
 	const Real dx = to.x - middle.x, dy = to.y - middle.y;
@@ -1331,7 +1373,12 @@ void opTeamMoveToNearest(const RA3ScriptAction *a)
 	const Object *target = members.empty() ? nullptr : nearestOfType(middleOf(counted), actStr(a, 1));
 	if (target)
 		if (AIGroupPtr group = groupOf(members))
-			group->groupMoveToPosition(target->getPosition(), FALSE, CMD_FROM_SCRIPT);
+		{
+			if (RA3GroupOrders::teamsOwn())
+				RA3GroupOrders::send(members, *target->getPosition(), FALSE, CMD_FROM_SCRIPT);
+			else
+				group->groupMoveToPosition(target->getPosition(), FALSE, CMD_FROM_SCRIPT);
+		}
 }
 
 /// 0x57B3F0: the infantry fills one building after the other, the nearest to the first member first
@@ -2536,7 +2583,12 @@ void moveTeamToNearest(const RA3ScriptAction *a, const std::function<const Objec
 	const std::vector<Object *> members = commandableMembers(team);
 	if (best && !members.empty())
 		if (AIGroupPtr group = groupOf(members))
-			group->groupMoveToPosition(best->getPosition(), FALSE, CMD_FROM_SCRIPT);
+		{
+			if (RA3GroupOrders::teamsOwn())
+				RA3GroupOrders::send(members, *best->getPosition(), FALSE, CMD_FROM_SCRIPT);
+			else
+				group->groupMoveToPosition(best->getPosition(), FALSE, CMD_FROM_SCRIPT);
+		}
 }
 
 /// 0x585270, 0x83E8C0
@@ -2850,6 +2902,7 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "TEAM_ATTACK_MOVE_FOLLOW_WAYPOINTS", opTeamAttackMoveFollowWaypoints },
 		{ "NAMED_ATTACK_FOLLOW_WAYPOINTS", opNamedAttackFollowWaypoints },
 		{ "MOVE_TEAM_TO", opMoveTeamTo },
+		{ "MOVE_TEAM_HOME", opMoveTeamHome },
 		{ "TEAM_ATTACK_TEAM", opTeamAttackTeam },
 		{ "NAMED_ATTACK_TEAM", opNamedAttackTeam },
 		{ "TEAM_ATTACK_NAMED", opTeamAttackNamed },

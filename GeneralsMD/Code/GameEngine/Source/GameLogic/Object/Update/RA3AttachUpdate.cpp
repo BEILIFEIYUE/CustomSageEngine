@@ -496,6 +496,35 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3StartMoveOn()
+{
+	// (detach sends no order of its own then: this is asked from inside a state's enter)
+	return RA3AIUpdateInterface::ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_ATTACHMOVE_OLD") ) && ra3AttachParity1B3On();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3StartMove( Object *obj )
+{
+	RA3AttachUpdate *attach = of( obj );
+	if (attach == nullptr || !attach->ra3HasParent() || !ra3StartMoveOn())
+		return;
+	const UnsignedInt until = TheGameLogic->getFrame() + (UnsignedInt)( (Real)LOGICFRAMES_PER_SECOND * 1.5f );	// (cut down: 22)
+	const Bool letsGo = ( attach->getRA3AttachUpdateModuleData()->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH ) != 0;
+	// (one that stays inside its parent has the status of ours for as long: setAttached)
+	if (letsGo || !obj->testStatus( OBJECT_STATUS_NO_COLLISIONS ))
+		RA3ObjectExtension::setNoCollisionsUntil( obj, until );
+	if (!letsGo || attach->m_parent == INVALID_ID)
+		return;
+	Object *parent = TheGameLogic->findObjectByID( attach->m_parent );
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
+		ai->ra3IgnoreToo( attach->m_parent );
+	if (parent != nullptr)
+		RA3ObjectExtension::setNoCollisionsUntil( parent, until );
+	attach->detach( parent );	// (7A9BE0 with 4)
+	attach->setWakeFrame( obj, attach->ra3AfterDetach( 4 ) );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Off its parent (still there, or gone): next to where it is */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::detach( Object *parent )
@@ -633,7 +662,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 	if (ra3Flags2On())
 	{
 		const Bool unmanned = (d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_UNMANNED) && parent->isDisabledByType(DISABLED_UNMANNED);
-		const Bool moved = (d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH) && ai && ai->isMoving();
+		const Bool moved = (d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH) && ai && ai->isMoving() && !ra3StartMoveOn();	// (7A9D30 has none of this, E1)
 		const Bool idle = (d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_IDLE) && ai && ai->isIdle();
 		if (unmanned || moved || idle)
 		{
@@ -642,7 +671,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 		}
 	}
 	if (((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_UNMANNED) && parent->isDisabledByType(DISABLED_UNMANNED)) ||
-	    ((d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH) && ai && ai->isMoving()) ||
+	    ((d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH) && ai && ai->isMoving() && !ra3StartMoveOn()) ||
 	    ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_IDLE) && ai && ai->isIdle()))
 	{
 		detach(parent);

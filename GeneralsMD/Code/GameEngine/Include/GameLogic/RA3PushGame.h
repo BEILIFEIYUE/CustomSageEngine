@@ -38,12 +38,11 @@
 // (17.1.2.4 is not closed).
 //
 // Test switches (single player; read once): GGC_RA3_PUSH_OFF=1: the push part off (physics on: the M2 movement alone);
-// GGC_RA3_PUSH_LOG=1 (or an ObjectID): every write, consume and response ("[push] ..."); GGC_RA3_PUSH_CAP_OLD=1: a unit
-// following another is held down as Generals' (calculateMaxBlockedSpeed, the bump limit) instead of the speed cap;
+// GGC_RA3_PUSH_LOG=1 (or an ObjectID): every write, consume and response ("[push] ...");
 // GGC_RA3_STALL_IGNORE_OFF=1: no stand-in pass-through after a pause with no way round (RA3PushGame.cpp repath; the push
 // package P-C: none by default in rules 4, GGC_RA3_STALL_IGNORE_OLD=1 back).
 // M3 commit C (IDA round 19 A's corrections; each =1: as before): GGC_RA3_AHEAD_EXCEPT_OLD (classes 5 / 6 count the other
-// in the ahead check and 76F200), GGC_RA3_TIEBREAK_OLD (Generals' hasHigherPathPriority for 6EF7A0),
+// in the ahead check and 76F200),
 // GGC_RA3_IGNORE_CULL_OLD (the ignore entries end by time alone), GGC_RA3_BLOCKMARK_OLD (73B040 leaves AI+0x190, giving
 // up leaves AI+0x43A), GGC_RA3_STORED_GATE_OLD (AIUpdate.cpp: the stored command given back at once),
 // GGC_RA3_AIUPD_ORDER_OLD (both parts of the AI update's before the machine: the countdowns a frame early).
@@ -70,15 +69,14 @@
 // PartitionManager.cpp), GGC_RA3_WATERDEPTH_OLD, GGC_RA3_CORRIDOR_OLD and GGC_RA3_LINE_MOVING_OLD (AIPathfind.cpp: 6891F0's
 // water depths, 693C20's corridor term, round 28 B 8.8's req+56).
 //
-// Not mapped, or mapped to the nearest the engine has (each in RA3PushGame.cpp where it is used): 7B78D0's AI+1044 / 1045
-// flags and its rider / container cases beyond Generals' own; 796AA0's loco +64 0x80, AI virtual +628 (taken as "not
-// dead"), 6EF8A0, state 18; 76CEB0's 716850 and AI+1086; 75CE20 (with 2) taken as "can crush"; the priorities (template
+// GGC_RA3_PUSH_FILTERS_OLD: 7B78D0's and 796AA0's other tests (passes). GGC_RA3_STAND_TEST_OLD: 69D240 for what is beside, and on
+// bridges. GGC_RA3_DETOUR_SEARCH_OLD: the way round searched for as before (RA3Pathfinder::ra3DetourPath).
+//
+// Not mapped, or mapped to the nearest the engine has (each in RA3PushGame.cpp where it is used): 7B78D0's rider cases beyond
+// Generals' own; 75CE20 (with 2) taken as "can crush"; the priorities (template
 // +20 -> +300 = PathPriority, +100 moving to a rally point: M3 commit D, priorityOrder), 6EF7A0 in its order (beatsMe;
 // its AI+0x144 = RA3PushState::formationPrio, the slot's row r: rows + 1 - r); 755BD0 as RA3Push::stillMoving;
-// 76F200's detour search (6B4E90) as one point beside the other (detourPath); 69D240's cell query as "no other
-// ground unit overlaps the point"; AI+0x1A9 cleared at each AI update's start (7D9F99, round 18);
-// 6B4E90's range not known (round 18). Object+288 (whose radius is not known) is the bounding
-// circle's radius.
+// AI+0x1A9 cleared at each AI update's start (7D9F99, round 18). Object+288 is the bounding circle's radius.
 
 #pragma once
 
@@ -197,5 +195,7 @@ Bool canMoveOnGround( const Object *obj );
 /// cap goes (802FD0, the onExit of UnitAIMoveOnPathState 86; 80BA70, of AIFollowPathState: round 17's state_defs.tsv, E2),
 /// (AI+0x1A9: each AI update clears it, aiUpdate)
 void onMoveStateExit( Object *obj );
+/// (80BA70, E1) a path followed ended: AI+1084 is 0 again, whoever refused to give way
+void onFollowPathExit( Object *obj );
 
 }

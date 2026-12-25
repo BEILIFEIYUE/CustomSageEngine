@@ -46,6 +46,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/View.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 #define RA3_MUZZLE_FLASH_LIFETIME ((Int)(LOGICFRAMES_PER_SECOND / 7))
 
@@ -830,17 +831,24 @@ void RA3GarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exit
 	AIUpdateInterface *ai = exitObj->getAI();
 	if ( ai && ai->hasCurLocomotor() )
 	{
+		// (7675D0, E1: 68B0B0 for its current locomotor; the building's +288, its bounding circle's radius, behind and in front)
+		const Bool byMover = RA3Pathfinder::ra3ExitTerrainOn();
 		const LocomotorSurfaceTypeMask legalSurf = ai->getCurLocomotorLegalSurfaces();
-		if ( !TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, legalSurf, &startPosition ) )
+		auto mayStand = [&]( const Coord3D &at ) -> Bool
 		{
-			Real offset = getObject()->getGeometryInfo().getMajorRadius();
+			return byMover ? RA3Pathfinder::get()->ra3MoverMayBeOver( LAYER_GROUND, exitObj, at )
+				: TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, legalSurf, &at );
+		};
+		if ( !mayStand( startPosition ) )
+		{
+			Real offset = byMover ? getObject()->getGeometryInfo().getBoundingCircleRadius() : getObject()->getGeometryInfo().getMajorRadius();
 			startPosition.x -= offset * Cos( exitAngle );
 			startPosition.y -= offset * Sin( exitAngle );
-			if ( !TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, legalSurf, &startPosition ) )
+			if ( !mayStand( startPosition ) )
 			{
 				startPosition.x += 2 * offset * Cos( exitAngle );
 				startPosition.y += 2 * offset * Sin( exitAngle );
-				if ( !TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, legalSurf, &startPosition ) )
+				if ( !mayStand( startPosition ) )
 					startPosition = *getObject()->getPosition();
 			}
 		}

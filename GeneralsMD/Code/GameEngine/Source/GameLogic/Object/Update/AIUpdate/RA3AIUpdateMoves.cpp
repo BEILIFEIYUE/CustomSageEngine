@@ -27,6 +27,7 @@
 
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/UnitTrace.h"
 #include "GameLogic/AI.h"
@@ -34,6 +35,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/Pathfinder/RA3Path.h"
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -43,6 +45,20 @@
 static Bool isOld( const char *value )
 {
 	return value != nullptr && value[0] == '1';
+}
+
+Bool RA3AIUpdateInterface::s_ra3SamePathKept = FALSE;
+
+Bool RA3AIUpdateInterface::ra3PathRuleOn( const char *old )
+{
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !isOld( old );
+}
+
+/// (Locomotor+0x54, E1: 6D9430 and 70CBA0 add it to +0x44) what its height still has to go after a change of locomotor (73ABC0 starts it,
+/// 715ED0 / 778AA0 wear it down). GGC_RA3_LOCO_BLEND_OLD=1: not counted, as before
+static Real heightStillToGo( const RA3Locomotor *loco )
+{
+	return loco != nullptr && RA3AIUpdateInterface::ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_LOCO_BLEND_OLD") ) ? loco->ra3HeightBlend() : 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -102,8 +118,8 @@ Bool RA3AIUpdateInterface::isDoingGroundMovement() const
 
 //-------------------------------------------------------------------------------------------------
 /** (6D9430, E1: the goal's claim 6B1B40, the goal's test 6A6E40, the attack's place 786C80 / 813540) its goal is kept clear of the
-	other aircraft's alone: WINGS, or a HOVER / HOVER_TANK with a height to keep; not a SHIP, nor one that hovers on the ground.
-	(Locomotor+0x54, the way the height still has to go after a change, is added there: ours has none.)
+	other aircraft's alone: WINGS, or a HOVER / HOVER_TANK with a height to keep (heightStillToGo with it); not a SHIP, nor one that hovers
+	on the ground.
 	GGC_RA3_AIR_ADJUST_OLD=1: by Zero Hour's kinds (HOVER, HOVER_TANK and SHIP alike), as before */
 Bool RA3AIUpdateInterface::isAircraftThatAdjustsDestination() const
 {
@@ -111,7 +127,8 @@ Bool RA3AIUpdateInterface::isAircraftThatAdjustsDestination() const
 		return FALSE;
 	const Int kind = getRA3CurLocomotor()->getLocomotorTemplate()->getRA3Appearance();
 	if (kind >= 0 && !isOld( GGC_LOGIC_ENV("GGC_RA3_AIR_ADJUST_OLD") ))
-		return kind == RA3_APP_WINGS || ( ( kind == RA3_APP_HOVER || kind == RA3_APP_HOVER_TANK ) && getCurLocomotorPreferredHeight() > 0.0f );
+		return kind == RA3_APP_WINGS || ( ( kind == RA3_APP_HOVER || kind == RA3_APP_HOVER_TANK )
+			&& heightStillToGo( getRA3CurLocomotor() ) + getCurLocomotorPreferredHeight() > 0.0f );
 	const LocomotorAppearance app = getCurLocomotorAppearance();
 	return app == LOCO_HOVER || app == LOCO_WINGS;
 }
@@ -248,7 +265,7 @@ void RA3AIUpdateInterface::setGoalPositionClipped( const Coord3D *in, CommandSou
 		const Bool aloft = isOld( GGC_LOGIC_ENV("GGC_RA3_GOAL_CLIP_OLD") ) ? obj->isSignificantlyAboveTerrain()
 			: obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET );
 		if (obj->isKindOf( KINDOF_AIRCRAFT ) && aloft && hasCurLocomotor())
-			fudge = max( fudge, getCurLocomotorPreferredHeight() );
+			fudge = max( fudge, heightStillToGo( getRA3CurLocomotor() ) + getCurLocomotorPreferredHeight() );
 		Region3D area;
 		TheTerrainLogic->getExtent( &area );
 		if (to.x < area.lo.x + fudge)
@@ -285,6 +302,12 @@ void RA3AIUpdateInterface::ignoreObstacle( const Object *obj )
 void RA3AIUpdateInterface::ignoreObstacleID( ObjectID id )
 {
 	m_ignoreObstacleID = id;
+}
+
+/// (6F0360, E1) that one, or the one it is letting go of (ra3IgnoreToo)
+ObjectID RA3AIUpdateInterface::getIgnoredObstacleID() const
+{
+	return m_ignoreObstacleID != INVALID_ID ? m_ignoreObstacleID : m_ra3IgnoredToo;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -440,9 +463,26 @@ Bool RA3AIUpdateInterface::canComputeQuickPath()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7866A0's head, E1) the path ends there already: within 0.5, in 3-D
+Bool RA3AIUpdateInterface::ra3LeadsTo( Path *path, const Coord3D *destination ) const
+{
+	const PathNode *last = path != nullptr ? path->getLastNode() : nullptr;
+	if (last == nullptr || last->getNextOptimized() != nullptr)
+		return FALSE;
+	const Real dx = destination->x - last->getPosition()->x;
+	const Real dy = destination->y - last->getPosition()->y;
+	const Real dz = destination->z - last->getPosition()->z;
+	return dx * dx + dy * dy + dz * dz < 0.25f;
+}
+
 /** (7866A0, E1) straight there; an aircraft (6A56E0) round what stands in its way. One that already leads there (within 0.5) is kept.
-	Not here: the curve laid into it (6AD3A0), its way through friends (path +0x1F: AI+0x43C), and an aircraft too fast for the
-	start of its path having it made again (777C80 over 10) */
+	Then as 7866A0 and 70D310 hand it over: flagged as going through friends with AI+0x43C (path +0x1F), its curve laid into it at once
+	(6AD3A0), followed, those in its way asked to make room (70CD00); ring 2 leaves it alone (6B1F50: its request has no object).
+	GGC_RA3_QUICKPATH_CURVE_OLD=1: only made, its curve at its first step, as before.
+	An aircraft whose curve could not be made (path +0x20), with BrakeBeforeReorienting (its template +0x187) and more than 10 to brake
+	(777C80): made again (6A56E0 with 1) with a first point 0.9 of that way ahead of its nose, kept as it is (no curve), to brake on and
+	ask again from there (path +0x21: 777DC0, 8084B0). No locomotor of Red Alert 3's has that flag.
+	GGC_RA3_BRAKE_FIRST_OLD=1: not, as before */
 Bool RA3AIUpdateInterface::computeQuickPath( const Coord3D *destination )
 {
 	if (m_path != nullptr)
@@ -477,7 +517,103 @@ Bool RA3AIUpdateInterface::computeQuickPath( const Coord3D *destination )
 	m_pathTimestamp = TheGameLogic->getFrame();
 	m_blockedFrames = 0;
 	m_isBlockedAndStuck = FALSE;
+	if (m_path == nullptr || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_QUICKPATH_CURVE_OLD") ))
+		return TRUE;
+	RA3Locomotor *loco = m_ra3CurLocomotor;
+	if (loco != nullptr)
+		loco->ra3NewPath( obj, m_path );
+	if (loco != nullptr && m_ra3Mover != nullptr && obj->isKindOf( KINDOF_AIRCRAFT ) && !obj->isKindOf( KINDOF_PROJECTILE )
+		&& loco->getLocomotorTemplate()->getRA3BrakeBeforeReorienting() && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_BRAKE_FIRST_OLD") ))
+	{
+		const Real speed = m_ra3Mover->getLoco().speed;
+		const Real toBrake = speed != 0.0f && m_ra3Mover->getPath().reorientPending() ? loco->ra3BrakeDistance( obj, speed ) : 0.0f;
+		if (toBrake > 10.0f)
+		{
+			destroyPath();
+			m_path = RA3Pathfinder::get()->ra3AircraftPath( obj, destination, toBrake * 0.9f );
+			RA3Path::of( m_path )->ra3KeepAsIs();
+			RA3Path::of( m_path )->ra3SetBrakesFirst();
+			loco->ra3NewPath( obj, m_path );
+		}
+	}
+	m_path->setBlockedByAlly( ra3Ai1084() );
+	RA3Path::of( m_path )->ra3SetRing2Done();
+	// (70D310)
+	ra3IgnoreToo( INVALID_ID );
+	setLocomotorGoalPositionOnPath();
+	m_ra3Push.blockCount = 0;
+	m_ra3Push.blockedMark = FALSE;
+	if (!obj->isKindOf( KINDOF_NO_COLLIDE ))
+		TheAI->pathfinder()->moveAllies( obj, m_path );
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (796500, 786C80 -> 6B3580 -> 70D310, E1) its attack path comes from the ATTACK search (findAttackPath: ra3AttackSearchOn, a unit the 20-unit
+	search serves) and nothing after it: none found, the path in hand stays, no move to the target instead.
+	GGC_RA3_ATTACKFAIL_OLD=1: dropped first, and that move, as before */
+Bool RA3AIUpdateInterface::ra3AttackSearchAlone() const
+{
+	return ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_ATTACKFAIL_OLD") ) && RA3Pathfinder::ra3AttackSearchOn()
+		&& RA3Pathfinder::get()->ra3Grid20On( getObject(), getLocomotorSetValidSurfaces(), TRUE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7A9510's case 3 -> 6B3250, E1) as near as it gets: no line query, no navmesh, the same search as a move's (its request differs only in
+	req+0x3C, how much the way's length counts against the distance left at the best cell: 0.05, a move's 0; GGC_RA3_APPROACH_COST_OLD=1: 0)
+	and its best cell's path when it does not get there, taken as any (70D310): none found, the path in hand stays */
+void RA3AIUpdateInterface::ra3ComputeApproachPath( PathfindServicesInterface *pathServices )
+{
+	Object *obj = getObject();
+	RA3Pathfinder *pf = RA3Pathfinder::get();
+	pf->ra3TakeG20NoProgress();
+	pf->ra3TakeG20NoBest();
+	const ObjectID wasMoving = pf->ra3LineMovingId();
+	pf->ra3SetLineMoving( m_ra3Push.blockCount > 0 ? obj->getID() : INVALID_ID );	// (req+56: AI+400 > 0)
+	pf->setIgnoreObstacleID( getIgnoredObstacleID() );
+	pf->ra3SetAllyCostMode( TRUE );
+	pf->ra3SetWantPartial( TRUE );
+	pf->ra3SetBestFactor( RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_APPROACH_COST_OLD") ) ? 0.05f : 0.0f );
+	Path *found = pathServices->findPath( obj, m_ra3LocomotorSet, obj->getPosition(), &m_requestedDestination );
+	pf->ra3SetBestFactor( 0.0f );
+	pf->ra3SetWantPartial( FALSE );
+	pf->ra3SetAllyCostMode( FALSE );
+	const Bool partial = pf->ra3TakePartial();
+	const Bool cut = pf->ra3TakeHierCut( obj->getID() );
+	pf->setIgnoreObstacleID( INVALID_ID );
+	pf->ra3SetLineMoving( wasMoving );
+	if (found != nullptr && found->getFirstNode() == nullptr)
+	{
+		deleteInstance( found );
+		found = nullptr;
+	}
+	m_pathTimestamp = TheGameLogic->getFrame();
+	m_blockedFrames = 0;
+	if (found == nullptr)
+	{
+		m_ra3Push.blockCount = 0;
+		m_ra3Push.blockedMark = FALSE;
+		return;
+	}
+	destroyPath();
+	m_path = found;
+	m_ra3PathPartial = partial;
+	m_ra3PathFromSearch = partial;
+	m_ra3ExtendNow = partial && cut;
+	m_ra3ExtendGoal = m_requestedDestination;
+	if (cut && RA3Pathfinder::ra3Ring1On())
+	{
+		m_ra3ExtendNow = TRUE;
+		m_ra3PathFromSearch = TRUE;
+		pf->ra3PushRing1( obj->getID() );
+	}
+	if (m_ra3CurLocomotor != nullptr)
+		m_ra3CurLocomotor->ra3NewPath( obj, m_path );
+	setLocomotorGoalPositionOnPath();
+	if (!obj->isKindOf( KINDOF_NO_COLLIDE ))
+		pf->moveAllies( obj, m_path );
+	if (!partial && m_path->getLastNode() != nullptr)
+		pf->updateGoal( obj, m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -495,10 +631,21 @@ void RA3AIUpdateInterface::friend_setPath( Path *path )
 enum { WAYPOINT_PATH_LIMIT = 1024 };
 
 /** (70CDE0 -> 6A1B90, E1; 7F5250, UnitAICreatePathExactState) its path straight along the waypoints, each with its offset, the last on a
-	cell; the first link of each only. Not here: a leg that goes up on a bridge or down from it (the nodes 6A1B90 adds there, and
-	each node's layer) */
+	cell; the first link of each only. Up on a bridge or down from it a node at its door, each node its layer (ra3WaypointPath); its corners
+	are not rounded (6AD3A0 is not called for it, E2) nor is it straightened (6B1F50). GGC_RA3_WAYPOINT_LAYER_OLD=1: on the ground all the
+	way, its corners rounded, as before */
 void RA3AIUpdateInterface::setPathFromWaypoint( const Waypoint *way, const Coord2D *offset )
 {
+	if (ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_WAYPOINT_LAYER_OLD") ))
+	{
+		Path *made = RA3Pathfinder::get()->ra3WaypointPath( getObject(), way, *offset );
+		destroyPath();
+		m_path = made;
+		m_waitingForPath = FALSE;
+		TheAI->pathfinder()->setDebugPath( m_path );
+		wakeUpNow();
+		return;
+	}
 	destroyPath();
 	m_path = Path::create();
 	m_path->prependNode( getObject()->getPosition(), LAYER_GROUND );
@@ -509,7 +656,12 @@ void RA3AIUpdateInterface::setPathFromWaypoint( const Waypoint *way, const Coord
 		at.x += offset->x;
 		at.y += offset->y;
 		if (way->getLink( 0 ) == nullptr)
-			TheAI->pathfinder()->snapPosition( getObject(), &at );
+		{
+			if (RA3Pathfinder::ra3WayPathSnapOn())
+				RA3Pathfinder::get()->ra3SnapToCell( getObject(), &at );	// (691500)
+			else
+				TheAI->pathfinder()->snapPosition( getObject(), &at );
+		}
 		m_path->appendNode( &at, LAYER_GROUND );
 		way = way->getLink( 0 );
 	}

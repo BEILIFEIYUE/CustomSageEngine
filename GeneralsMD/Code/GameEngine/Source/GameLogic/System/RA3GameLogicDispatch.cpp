@@ -39,6 +39,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Commands.h"
 #include "GameLogic/RA3Formation.h"
+#include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3GameLogic.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -265,11 +266,43 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 			RA3Commands::execute(msg, player);
 			break;
 		}
+		// (4F23E0's cases 532, 533, 534, 535: RA3GroupOrders) FALSE: Command & Conquer 3, or their switches: the shared cases
+		case GameMessage::MSG_DO_MOVETO:
+		case GameMessage::MSG_DO_ATTACKMOVETO:
+		case GameMessage::MSG_DO_FORCEMOVETO:
+			if (!RA3GroupOrders::on())
+				return FALSE;
+			if (group)
+			{
+				group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+				RA3GroupOrders::order( group->getAllIDs(), msg->getArgument( 0 )->location,
+					type == GameMessage::MSG_DO_ATTACKMOVETO ? RA3GroupOrders::ATTACK_MOVE : RA3GroupOrders::MOVE );
+			}
+			break;
+		case GameMessage::MSG_ADD_WAYPOINT:
+			if (!RA3GroupOrders::appendsOwn())
+				return FALSE;
+			if (group)
+			{
+				group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+				std::vector<Object *> units;
+				for (const ObjectID id : group->getAllIDs())
+					if (Object *obj = TheGameLogic->findObjectByID( id ))
+						units.push_back( obj );
+				RA3GroupOrders::send( units, msg->getArgument( 0 )->location, TRUE, CMD_FROM_PLAYER );
+			}
+			break;
 		// OpenCNC (Red Alert 3, R11.3): the reverse move order: what is selected moves there, as MSG_DO_MOVETO; the ones whose
 		// locomotor can (CanReverseMove) drive backwards all the way
 		case GameMessage::MSG_RA3_REVERSE_MOVE:
 		{
 			Coord3D dest = msg->getArgument( 0 )->location;
+			if (group && RA3GroupOrders::on())
+			{
+				group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+				RA3GroupOrders::order( group->getAllIDs(), dest, RA3GroupOrders::REVERSE_MOVE );
+				break;
+			}
 			if( group )
 			{
 				group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);	// release any temporary locks.
@@ -288,6 +321,16 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 		// backing. The original also lays the group out across the facing; not yet (the group keeps its formation)
 		case GameMessage::MSG_RA3_MOVE_FACING:
 		{
+			if (RA3GroupOrders::dragsOwn())
+			{
+				if (group && msg->getArgumentCount() > 1)
+				{
+					group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+					RA3GroupOrders::drag( group->getAllIDs(), msg->getArgument( 0 )->location, msg->getArgument( 1 )->real,
+						msg->getArgumentCount() > 3 ? msg->getArgument( 3 )->integer : -1, msg->getArgumentCount() > 2 && msg->getArgument( 2 )->boolean );
+				}
+				break;
+			}
 			// (IDA round 13, 13.3.2) Red Alert 3's formation: each unit to its own place (GameLogic/RA3Formation.h);
 			// GGC_RA3_FORMATION_OLD=1: a group move, as before
 			Bool formed = FALSE;

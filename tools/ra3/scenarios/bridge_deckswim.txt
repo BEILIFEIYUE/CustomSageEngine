@@ -82,7 +82,9 @@ messages: on
 1156: report a2
 1347: report a1 a2
 1447: report a1 a2
-1447: expect a2 layer bridge
+# (12-24) its layer while it is on the deck: the last cell's middle (1030, 3910) is 1.4 past the deck's edge line (y 3908.63 there), and
+# the layer is taken at the step's point (7DCFD0, 85F8C0, E1): the ground's when its last step ends past the line
+1347: expect a2 layer bridge
 1447: expect a2 z > 270
 1447: expect a2 distance at 1030 3910 < 10
 1447: expect a2 still

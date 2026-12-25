@@ -42,6 +42,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3PartitionManager.h"
+#include "Common/SageGame.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3ShapeTest.h"
@@ -170,6 +171,19 @@ void RA3PartitionManager::onMoved( PartitionData *data )
 		m_tree.noteMoved( entry->node );
 	if( entry->body )
 		m_contacts.noteMoved( entry->body );
+}
+
+Bool RA3PartitionManager::findsNewborn()
+{
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !isSet( GGC_LOGIC_ENV("GGC_RA3_PART_BIRTH_OLD") );
+}
+
+void RA3PartitionManager::madeAt( Object *obj, const Coord3D &at )
+{
+	PartitionData *data = obj->friend_getPartitionData();
+	const Entry *entry = data != nullptr ? static_cast<const Entry *>( data->friend_getIndexEntry() ) : nullptr;
+	if( entry != nullptr && entry->node && findsNewborn() )
+		m_tree.putAt( entry->node, at );
 }
 
 /// (779710) its owner's tree is another one
