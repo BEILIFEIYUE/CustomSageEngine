@@ -115,7 +115,8 @@ Real currentSpeed( const Object *obj )
 	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
 	const RA3Mover *m = ra3Ai != nullptr ? ra3Ai->getRA3Mover() : nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if (m != nullptr && (m->steppedBefore( now ) || m->steppedBefore( now + 1 )))	// (it stepped this frame or the last)
+	if (m != nullptr && (m->steppedBefore( now ) || m->steppedBefore( now + 1 ) ||	// (it stepped this frame or the last)
+			m->pausedOn( now ) || m->pausedBefore( now )))	// (or paused: 7DCFD0)
 		return m->getLoco().speed > 0.0f ? m->getLoco().speed : 0.0f;
 	const PhysicsBehavior *ph = obj->getPhysics();
 	if (ph == nullptr)
@@ -1358,6 +1359,13 @@ Bool onCollide( Object *obj, Object *other )
 //-------------------------------------------------------------------------------------------------
 Real locomotorSpeed( const Object *obj )
 {
+	const AIUpdateInterface *ai = obj->getAI();
+	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+	const RA3Mover *m = ra3Ai != nullptr ? ra3Ai->getRA3Mover() : nullptr;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	// (7DCFD0's case 0 -> 7D8120, E1) it moved the frame before, and stands now without a goal and without a pause: 0
+	if (m != nullptr && RA3Mover::keepsPausedSpeed() && m->steppedBefore( now ) && !m->pausedOn( now ) && !ai->hasLocomotorGoal())
+		return 0.0f;
 	return currentSpeed( obj );
 }
 
@@ -1515,8 +1523,8 @@ Bool beforeStep( Object *obj, Bool *blocked )
 	st.blockCount = st.blockedMark ? st.blockCount + 1 : 0;
 	st.blockedMark = FALSE;
 	*blocked = st.blockCount > 0;
-	return !st.pausing;	// (status 53: no step; the pause is counted down by the AI's update, aiUpdate. Standing, the
-							// mover starts again from rest: RA3Mover::step)
+	return !st.pausing;	// (status 53: no step; the pause is counted down by the AI's update, aiUpdate, and the speed
+							// kept meanwhile: RA3Mover::ra3Paused)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1808,6 +1816,8 @@ void aiUpdateAfter( Object *obj )
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (st.pausing)
 	{
+		if (ra3Ai->getRA3Mover() != nullptr)
+			ra3Ai->getRA3Mover()->ra3Paused( now );
 		if (st.pauseFrames > 0)
 			--st.pauseFrames;
 		// (M3 commit D, round 20 A item 10: checked) 69D240 with flag 1 (query bit 0x40, goal20.c 1062-1070) leaves out only

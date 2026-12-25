@@ -25,6 +25,7 @@
 #include "GameLogic/RA3Mover.h"
 
 #include "Common/OpenCNCRules.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
@@ -424,6 +425,20 @@ Bool RA3Mover::h0ClearNowOn( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3Mover::keepsPausedSpeed()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PAUSE_KEEP_SPEED_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+void RA3Mover::ra3Paused( UnsignedInt frame )
+{
+	const Bool stepped = m_stepFrame != 0 && m_stepFrame + 1 >= frame;
+	if (keepsPausedSpeed() && (stepped || pausedBefore( frame )))
+		m_pausedFrame = frame;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3Mover::ra3CarrySpeed( Real speed )
 {
 	m_loco.speed = speed;	// (a curve made before its first step: 6AD3A0's fast or slow radius by it)
@@ -756,9 +771,9 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 			"the point a step further on (GGC_RA3_MOVER_POSE=S2: Object+552)" : "the pose (S1: the locomotor's matrix, as 7D7BA0)",
 			segmentTangent() ? "; facing along the segment (GGC_RA3_MOVER_TANGENT=segment)" : "");
 	}
-	// (not stepped the frame before: a new move; it starts from standing -- the original's reset of Locomotor+56 is not
-	// known)
-	if (!steppedBefore(frame))
+	// (not stepped the frame before: a new move; it starts from standing: 7D8120 sets Locomotor+56 to 0 while there is no goal. After a
+	// pause it goes on from the speed it had: 7DCFD0)
+	if (!steppedBefore(frame) && !pausedOn(frame) && !pausedBefore(frame))
 	{
 		const Real kept = m_loco.speed;
 		m_loco.speed = 0.0f;

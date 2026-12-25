@@ -109,7 +109,8 @@ void logConsume( const Object *obj, size_t before, size_t after, const RA3PushVe
 /// one's shape by its velocity swept a step back and a step ahead; RA3PushGame.cpp). GGC_RA3_CONTACT_BOUND_OLD=1: never
 Bool contactBound( Object *a, Object *b );
 
-/// its current locomotor's speed (+56), a frame's way: 6FBE70, 6FCEC0; 0 without an AI or a locomotor
+/// its current locomotor's speed (+56), a frame's way: 6FBE70, 6FCEC0; 0 without an AI or a locomotor. For the contacts, after all
+/// have moved: what a pausing unit kept (RA3Mover::keepsPausedSpeed), 0 for one that has no goal any more
 Real locomotorSpeed( const Object *obj );
 
 /// 7DCFD0's start, in AIUpdateInterface::doRA3MoverStep before the step: the blocked frames counted (a mark: one more,

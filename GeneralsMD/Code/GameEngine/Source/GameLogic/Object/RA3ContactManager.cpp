@@ -147,7 +147,7 @@ UnsignedInt RA3ContactManager::groupsOf( const Object *object )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// where it will be: on along the way it faces (7E2920) at its locomotor's speed (+56; without one 0)
+/// where it will be: on along the way it faces (7E2920) at its locomotor's speed (+56; without one 0; one that pauses has kept its own)
 static Coord3D placeAhead( const Object *object, Int frames )
 {
 	Coord3D at = *object->getPosition(), dir;

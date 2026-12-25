@@ -168,6 +168,15 @@ public:
 	/// it stepped the frame before (and so moved the object then)
 	Bool steppedBefore( UnsignedInt frame ) const { return m_stepFrame != 0 && m_stepFrame + 1 == frame; }
 
+	/// (7DCFD0, E1) a unit that pauses (status 53) keeps its locomotor's speed (+56) and goes on from it; with no goal it is 0 (7D8120, E1).
+	/// E3: t20p1, t20p2: 1011 frames of two tanks, each contact by it. Not Command & Conquer 3's nor Kane's Wrath's: not read there.
+	/// GGC_RA3_PAUSE_KEEP_SPEED_OLD=1: 0 from the second frame it stands, as before
+	static Bool keepsPausedSpeed();
+	/// it pauses this frame: its speed is kept, if it moved or paused the frame before
+	void ra3Paused( UnsignedInt frame );
+	Bool pausedOn( UnsignedInt frame ) const { return m_pausedFrame != 0 && m_pausedFrame == frame; }
+	Bool pausedBefore( UnsignedInt frame ) const { return m_pausedFrame != 0 && m_pausedFrame + 1 == frame; }
+
 	static Bool segmentTangent();	///< GGC_RA3_MOVER_TANGENT=segment
 
 	/// (the test of the shared Locomotor code: locoUpdate_ra3Mover counts its calls of what the old mover also calls)
@@ -185,6 +194,7 @@ private:
 	Coord3D					m_sourceLast;
 	Coord3D					m_goal;				///< this step's goal (7DCFD0: the point desired ahead)
 	UnsignedInt			m_stepFrame;	///< the frame of its last step (0: none)
+	UnsignedInt			m_pausedFrame = 0;	///< the last frame it paused with its speed kept (0: none)
 	Bool						m_testPath;		///< GGC_RA3_MOVER_TESTPATH's polyline, kept
 	void writeCurve( Path *path );			///< (P-D PF-04) m_path's curve into path
 	Int indexOf( const PathNode *node ) const;	///< (P-D PF-04) m_path's node made from it (-1: none)
