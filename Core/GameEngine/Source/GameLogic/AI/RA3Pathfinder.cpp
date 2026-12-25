@@ -29,6 +29,7 @@
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
 #include "GameLogic/AI/FlowField/FlowFieldCache.h" // OpenCNC nav redesign P3
 #include "Common/OpenCNCRules.h"
+#include "Common/SageGame.h"
 #include "Common/SageSettings/SageAIDataSettings.h"
 #include "Common/SageSettings/SagePathfindSettings.h"
 #include "GameLogic/RA3PushGame.h"	// (rules 4, M3 commit D2: RA3Push::rules3Up)
@@ -163,6 +164,7 @@ void RA3Pathfinder::reset()
 	m_ra3LayersBuilt = FALSE;
 	m_ra3MaxL = 1;
 	m_ra3Repave = FALSE;
+	m_ra3ZoneMap.clear();
 	m_ra3ZBlocks.clear();
 	m_ra3ZBX = m_ra3ZBY = 0;
 	m_ra3ZKey.clear();
@@ -1693,7 +1695,7 @@ Bool RA3Pathfinder::ra3G20AdjustGoal(Object *obj, const PathfindLocoProps& locom
 	const RA3AIUpdateInterface *ra3Ai0 = RA3AIUpdateInterface::fromAI(ai);
 	const Bool ignoreUnits = ra3Ai0 != nullptr && ra3Ai0->getRA3PushState().yieldRefused;
 	Coord3D crit = goal;
-	// (e6_r30, STAND-IN: 6AF940's body not read; the zones' level 1 is what joins a bridge's ends, r30 A B7.1) a point on a
+	// (e6_r30; only with GGC_RA3_ADJUST_REACH_OLD=1: 6AF940 is reachNew below) a point on a
 	// bridge's layer, either end: the two points' 20-unit cells (on their 85F8C0 layers) in one level-1 zone (ZONE on); else
 	// our 10-unit cells' quick test, as before (whose zones do not take Red Alert 3's bridges' layers: every test onto a deck
 	// failed, Snow Plow's bridge 1)
@@ -3042,15 +3044,24 @@ Real RA3Pathfinder::ra3NodeZ( Int X, Int Y, Int L ) const
 // - the tables (695C10 / 688F30 / 688FE0) by the surface class: two zones join when of one type and their layers agree (one
 //   layer, or one's conn the other's layer, or both conn 17), or (class 1..6) of one layer with both types in the class's set
 //   (1 {0, 1, 7}, 2 {1, 7}); level 0 joins in a block only (a bridge's zone alone), level 1 along all the adjacency (a door's
-//   zone to its bridge's). Only the classes 0..2 (688C70 on our surfaces, STAND-IN: ours have no CRUSHABLE bits: 3..6
-//   never asked); the unit size classes v5 (S+48 / S+49 / S+52) alike for us (0x40000 never set: R31-1);
+//   zone to its bridge's). Only the classes 0..2 (688C70 on our surfaces, GGC_RA3_SURFACES_OLD=1: ours have no
+//   CRUSHABLE bits). The four tables a class has go by CanPathThroughGates (+48, joins the same), human (+49: not through 0x40000)
+//   and SlopeLimitIndex (+52: no object of Red Alert 3's data has one);
+// All this with GGC_RA3_ZONE_TABLES_OLD=1 (and in Command & Conquer 3); else RA3ZoneMap, whose numbers are the original's too
 // - made again: the whole (the cells made, a layer paved: 694DE0 / 699C60 / 863210 / 8632E0) or the dirty blocks (a cell's
 //   type or 0x400000 changed: 688ED0 from 6A8EB0 / 6A8E00), before each frame's searches (6A8AB0 -> 6A4430). A dirty block's
 //   level 0 made again; level 1 joined again over the whole (the original's part-rebuild gives the same).
 //-------------------------------------------------------------------------------------------------
 Bool RA3Pathfinder::ra3ZoneOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZONE_OLD") ); }
 
-// 688C70 on our surfaces (STAND-IN: GROUND 1, WATER 0x82 (shallow and deep), CLIFF 4; RUBBLE out): 1 / 2 / 4 / 0x80 alone 0,
+/// Command & Conquer 3 and Kane's Wrath (their cells are 10 wide: 6F94C2) keep what they had
+static Bool ra3ZoneTablesOn()
+{
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZONE_TABLES_OLD") );
+}
+
+// (for an object without Red Alert 3's own surfaces; else ra3ZoneClassMask)
+// 688C70 on our surfaces (GROUND 1, WATER 0x82 (shallow and deep), CLIFF 4; RUBBLE out): 1 / 2 / 4 / 0x80 alone 0,
 // 0x83 1, 0x82 2, others -666 (-1: 68C950 says 0 for every zone); AIR (-2: 68C950 says 1)
 Int RA3Pathfinder::ra3ZoneClass( LocomotorSurfaceTypeMask s )
 {
@@ -3097,6 +3108,8 @@ Int RA3Pathfinder::ra3ZoneRoot( Int level, Int cls, Int zone ) const
 		return 1;
 	if (cls < 0 || !m_ra3ZoneBuilt)
 		return 0;
+	if (m_ra3ZoneMap.isBuilt())
+		return m_ra3ZoneMap.root( (level & 1) != 0, cls, zone, FALSE );
 	if ((level & 1) != 0)
 	{
 		if (ra3ZL1Lazy())
@@ -3119,14 +3132,24 @@ Int RA3Pathfinder::ra3ZoneRoot( Int level, Int cls, Int zone ) const
 	return par[(size_t)zone];
 }
 
-Int RA3Pathfinder::ra3Zone0( Int cls, Int X, Int Y ) const
+Int RA3Pathfinder::ra3Zone0( Int cls, Int X, Int Y, Bool human ) const
 {
 	const RA3Cell *g = ra3Cell( X, Y );
-	return ra3ZoneRoot( 0, cls, g != nullptr ? g->zone : -1 );
+	return ra3ZoneRootH( 0, cls, g != nullptr ? g->zone : -1, human );
+}
+
+/// (6ADB10) the zones are there before the first frame's scripts ask
+void RA3Pathfinder::newMap()
+{
+	Pathfinder::newMap();
+	if (ra3ZoneTablesOn())
+		ra3ZoneRebuild();
 }
 
 Bool RA3Pathfinder::ra3ZoneBlockPortal( Int bx, Int by ) const
 {
+	if (m_ra3ZoneMap.isBuilt())
+		return m_ra3ZoneMap.hasDoors( bx, by );
 	if (!m_ra3ZoneBuilt || bx < 0 || by < 0 || bx >= m_ra3ZBX || by >= m_ra3ZBY)
 		return FALSE;
 	return !m_ra3ZBlocks[(size_t)(by * m_ra3ZBX + bx)].portals.empty();
@@ -3134,6 +3157,12 @@ Bool RA3Pathfinder::ra3ZoneBlockPortal( Int bx, Int by ) const
 
 void RA3Pathfinder::ra3ZoneMarkCell( Int X, Int Y )
 {
+	if (m_ra3ZoneMap.isBuilt())
+	{
+		m_ra3ZoneMap.markCell( X, Y );
+		m_ra3ZoneSome = TRUE;
+		return;
+	}
 	if (!m_ra3ZoneBuilt || m_ra3ZBlocks.empty() || X < 0 || Y < 0 || X / 16 >= m_ra3ZBX || Y / 16 >= m_ra3ZBY)
 	{
 		m_ra3ZoneFull = TRUE;
@@ -3177,8 +3206,8 @@ static Bool ra3ZoneJoin( Int k, UnsignedInt ka, UnsignedInt kc )
 // (the edge's first, then the neighbour's); then 688F30(k, ze) && 688F30(k, za) && 688FE0(k, ze, za): 688F30 the zone's type
 // in k's set (1 {0, 1, 7}, 2 {1, 7}, 3 {0, 9}, 4 {0, 1, 7, 9}, 5 {0, 9, 10}, 6 {0, 1, 7, 9, 10}; k 0 or others: any);
 // 688FE0 the same type with the layers agreeing -> 1, else k 0 -> 0, k >= 1: the same layer and the neighbour's (b's) type in
-// k's set. A zone's dword is its cells' (ra3ZoneKeyOf). STAND-IN: v5 taken as 0 (ours have no unit size class: the class
-// record's +4 / +5 / +8 not kept; the bit 0x40000 is never set in our cells, R31-1, so the test would not fire either)
+// k's set. A zone's dword is its cells' (ra3ZoneKeyOf). With GGC_RA3_ZONE_TABLES_OLD=1: v5 taken as 0 (a human's unit goes through
+// what is closed to it); else RA3ZoneMap::linked
 static Bool ra3Link689130( Int k, const RA3Pathfinder::RA3Cell *e, const RA3Pathfinder::RA3Cell *a )
 {
 	if (k == -2)
@@ -3358,6 +3387,11 @@ void RA3Pathfinder::ra3ZoneRebuild()
 		m_ra3ZoneFull = m_ra3ZoneSome = FALSE;
 		return;
 	}
+	if (ra3ZoneTablesOn())
+	{
+		ra3ZoneMapUpdate();
+		return;
+	}
 	const Int zbx = m_ra3X1 / 16 + 1, zby = m_ra3Y1 / 16 + 1;
 	const Bool full = m_ra3ZoneFull || !m_ra3ZoneBuilt || zbx != m_ra3ZBX || zby != m_ra3ZBY;
 	if (!full && !m_ra3ZoneSome)
@@ -3422,6 +3456,40 @@ void RA3Pathfinder::ra3ZoneRebuild()
 		fprintf( stderr, "[g20zone] f%u: %s, %d blocks again, %d zones\n", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0,
 			full ? "whole" : "blocks", (Int)dirty.size(), nzUsed );
 	}
+}
+
+/// (6A8AB0) before each of a frame's two batches of searches; everything that changed at once, no limit a frame
+void RA3Pathfinder::ra3ZoneMapUpdate()
+{
+	const Bool all = m_ra3ZoneFull || !m_ra3ZoneBuilt;
+	if (!all && !m_ra3ZoneSome)
+		return;
+	RA3ZoneBuildTime buildTime( PerfStats::ZB_RA3_REBUILD );
+	struct Cells : public RA3ZoneCells
+	{
+		explicit Cells( RA3Pathfinder &pathfinder ) : pf( pathfinder ) { }
+		virtual UnsignedInt keyAt( Int X, Int Y ) const override { return ra3ZoneKeyOf( *pf.ra3CellW( X, Y ) ); }
+		virtual void setZone( Int X, Int Y, Int zone ) override { pf.ra3CellW( X, Y )->zone = zone; }
+		virtual void setLayerZone( Int L, Int zone ) override
+		{
+			std::vector<RA3Cell> &cells = pf.m_ra3Layer[L].cells;
+			for (size_t i = 0; i < cells.size(); ++i)
+				cells[i].zone = zone;
+		}
+		virtual Bool isLayerBroken( Int L ) const override
+		{
+			Bridge *bridge = pf.ra3BridgeOfLayer( L );
+			return bridge != nullptr && !RA3Bridge::of( bridge )->ra3Gaps().empty();
+		}
+		RA3Pathfinder &pf;
+	};
+	Cells cells( *this );
+	m_ra3ZoneMap.update( cells, m_ra3X0, m_ra3Y0, m_ra3X1, m_ra3Y1, all );
+	m_ra3ZoneFull = m_ra3ZoneSome = FALSE;
+	m_ra3ZoneBuilt = TRUE;
+	if (getenv( "GGC_RA3_ZONELOG" ) != nullptr)
+		fprintf( stderr, "[g20zone] f%u: %s, %d zones\n", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0, all ? "whole" : "blocks",
+			m_ra3ZoneMap.getZoneLimit() );
 }
 
 // (e7_surf) the zones' level 1 (695C10 (1, ...) along the adjacency), all the classes, when first asked after the zones were
@@ -3637,6 +3705,8 @@ void RA3Pathfinder::ra3ZoneEnsureAux()
 
 Int RA3Pathfinder::ra3ZoneRootH( Int level, Int cls, Int zone, Bool human ) const
 {
+	if (cls >= 0 && m_ra3ZoneBuilt && m_ra3ZoneMap.isBuilt())
+		return m_ra3ZoneMap.root( (level & 1) != 0, cls, zone, human );
 	if (!human || (level & 1) == 0 || cls < 0 || cls > 6)
 		return ra3ZoneRoot( level, cls, zone );
 	if (ra3ZL1Lazy())
@@ -3665,6 +3735,8 @@ Int RA3Pathfinder::ra3ZoneTZ( Int zone, UnsignedInt mask ) const
 {
 	if (zone < 0)
 		return 0;
+	if (m_ra3ZoneMap.isBuilt())
+		return m_ra3ZoneMap.terrainRoot( zone, (mask & 3) == 3 );
 	if (ra3ZL1Lazy())
 	{
 		// (GZ1) the two extra tables when first asked (outside the logic's update: the zone itself)
@@ -3692,8 +3764,9 @@ Int RA3Pathfinder::ra3ZoneTZ( Int zone, UnsignedInt mask ) const
 //  cliff (not for the air) or one it may not stand on; 0 the two cells' level-1 zones the same (68F0B0: the cells clamped to the
 //  grid; when either cell is a structure's (type 4) both are TZ(L1(TZ(zone)))); 8 / 9 the goal / the start on a bridge (2..15)
 //  with a broken stretch (85E240: the first bridge whose quad holds the point; 85B5C0: ra3Gaps not empty) one of whose ends'
-//  ground cells is in the other end's zone; else 6AC480 (another way between the zones through the connectors of CE8F64:
-//  STAND-IN, we have none of them: never) -> 1 (detail 13); no object -> 1. Every zone query at level 1, by the tier (human:
+//  ground cells is in the other end's zone; else 6AC480 (another way between the zones through the map's portal waypoints,
+//  CE8F64: of the 150 maps one has any, camp_s03_vladivostok_davis, its four in one zone: never)
+//  -> 1 (detail 13); no object -> 1. Every zone query at level 1, by the tier (human:
 //  the controlling player a human; ra3ZoneRootH). Code 3 comes only from 6AFAE0 (to an object): not here
 //-------------------------------------------------------------------------------------------------
 Bool RA3Pathfinder::ra3ReachZonesOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_REACH_ZONES_OLD") ); }
@@ -3888,23 +3961,111 @@ Int RA3Pathfinder::ra3PointFindChain( const Object *obj, const Coord3D &from, co
 		if ((immobile >= 0 && RA3WeaponStatuses::isOn( obj, immobile )) || (allowRotate >= 0 && RA3WeaponStatuses::isOn( obj, allowRotate )))
 			return 2;
 	}
+	LocomotorSurfaceTypeMask surfaces = 0;
+	UnsignedInt mask = 0;
+	Int cls = 0;
+	Bool human = FALSE;
+	if (const Int code = ra3ReachSurfaces( obj, locoSet, surfaces, mask, cls, human ))
+		return code;
+	return ra3PointFindChainCore( from, to, ignore, detail, surfaces, mask, cls, human );
+}
+
+Int RA3Pathfinder::ra3ReachSurfaces( const Object *obj, const PathfindLocoProps *locoSet, LocomotorSurfaceTypeMask &surfaces,
+	UnsignedInt &mask, Int &cls, Bool &human ) const
+{
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
 	if (locoSet == nullptr && ai == nullptr)
 		return 4;
-	const LocomotorSurfaceTypeMask surfaces = locoSet != nullptr ? locoSet->getValidSurfaces() : ai->getLocomotorSetValidSurfaces();
-	UnsignedInt mask = obj != nullptr ? ra3SurfMask( obj ) : 0;
+	surfaces = locoSet != nullptr ? locoSet->getValidSurfaces() : ai->getLocomotorSetValidSurfaces();
+	mask = obj != nullptr ? ra3SurfMask( obj ) : 0;
 	if (mask == 0)
 		mask = ((surfaces & LOCOMOTORSURFACE_GROUND) ? 1u : 0u) | ((surfaces & LOCOMOTORSURFACE_WATER) ? 0x82u : 0u) |
 			((surfaces & LOCOMOTORSURFACE_CLIFF) ? 4u : 0u) | ((surfaces & LOCOMOTORSURFACE_AIR) ? 8u : 0u);
 	if ((mask & 0x8Fu) == 0)
 		return 2;
-	const Int cls = ra3ZoneClassMask( mask );
+	cls = ra3ZoneClassMask( mask );
 	if (cls == -1)
 		return 5;
 	if (obj == nullptr)
 		return 4;
-	const Bool human = obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN;
-	return ra3PointFindChainCore( from, to, ignore, detail, surfaces, mask, cls, human );
+	human = obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN;
+	return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Pathfinder::ra3ObjectReachOn()
+{
+	return ra3Rules4Game() && !Sage::tiberiumGame() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_OBJECT_REACH_OLD") );
+}
+
+/** Four lines from the target's middle out past its circle, to the corners: the first cell of each that is not the target's is one
+	* to get to it from (6ACA30, 68D520: a line that finds none keeps the last one's) */
+Int RA3Pathfinder::ra3ObjectFindChain( const Object *obj, const Object *target, ObjectID ignore ) const
+{
+	if (m_ra3Cells.empty() || !m_ra3ZoneBuilt)
+		return 6;
+	static const Int immobile = RA3WeaponStatuses::statusIndex( "IMMOBILE" );
+	static const Int allowRotate = RA3WeaponStatuses::statusIndex( "IMMOBILE_ALLOW_ROTATE" );
+	if ((immobile >= 0 && RA3WeaponStatuses::isOn( obj, immobile )) || (allowRotate >= 0 && RA3WeaponStatuses::isOn( obj, allowRotate )))
+		return 2;
+	LocomotorSurfaceTypeMask surfaces = 0;
+	UnsignedInt mask = 0;
+	Int cls = 0;
+	Bool human = FALSE;
+	if (const Int code = ra3ReachSurfaces( obj, nullptr, surfaces, mask, cls, human ))
+		return code;
+
+	const Coord3D from = *obj->getPosition();
+	Coord3D to = *target->getPosition();
+	const Int fromLayer = ra3LayersActive() ? ra3PointLayer( from ) : 1, toLayer = ra3LayersActive() ? ra3PointLayer( to ) : 1;
+	if (ra3G20GateC( ra3CellL( fromLayer, (Int)(from.x * 0.05f), (Int)(from.y * 0.05f) ), ignore, surfaces, mask ) != 0)
+		return 7;
+	auto nearestCell = [&]( const Coord3D &p, Int L ) -> const RA3Cell *		// 68F0B0
+	{
+		return ra3CellL( L, std::max( m_ra3X0, std::min( m_ra3X1, (Int)(p.x * 0.05f) ) ), std::max( m_ra3Y0, std::min( m_ra3Y1, (Int)(p.y * 0.05f) ) ) );
+	};
+	const RA3Cell *start = nearestCell( from, fromLayer ), *goal = nearestCell( to, toLayer );
+	if (goal->type != 4)
+	{
+		// its first shape's middle, not turned with it (985E80, 9860E0)
+		const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf( target->getGeometryInfo() );
+		if (shapes != nullptr && !shapes->empty())
+		{
+			to.x += shapes->front().x;
+			to.y += shapes->front().y;
+			to.z += shapes->front().z;
+			goal = nearestCell( to, toLayer );
+		}
+		if (goal->type != 4)
+			return ra3PointFindChain( obj, from, to, nullptr, ignore );
+	}
+	const ObjectID owner = goal->owner;
+	if (start->type == 4 && start->owner == owner)
+		return 3;
+
+	auto joined = [&]( Int zone ) -> Int { return ra3ZoneRootH( 1, cls, zone, human ); };
+	const Int startZone = start->type == 4 ? joined( ra3ZoneTZ( joined( start->zone ), mask ) ) : joined( start->zone );
+	const Int X = (Int)(to.x * 0.05f), Y = (Int)(to.y * 0.05f);
+	const Int reach = 2 - (Int)(target->getGeometryInfo().getBoundingCircleRadius() * -0.05f);
+	static const Int CORNERS[4][2] = { { 1, 1 }, { -1, -1 }, { -1, 1 }, { 1, -1 } };
+	Int zone = -1;
+	for (Int corner = 0; corner < 4; ++corner)
+	{
+		for (Int i = 0; i <= reach; ++i)
+		{
+			const RA3Cell *cell = ra3CellL( toLayer, X + i * CORNERS[corner][0], Y + i * CORNERS[corner][1] );
+			if (cell == nullptr)
+				break;
+			if (cell->owner != owner)
+			{
+				zone = cell->zone;
+				break;
+			}
+		}
+		if (zone != -1 && joined( zone ) == startZone)
+			return 0;
+	}
+	return 1;
 }
 
 // (GZ2) 6AF3A0 after the object's tests: ra3PointFindChain's rest, unchanged (no object in it)
@@ -3991,7 +4152,7 @@ Int RA3Pathfinder::ra3PointFindChainCore( const Coord3D &from, const Coord3D &to
 		return 8;
 	if (zs >= 2 && zs <= 15 && brokenBridgeTo( from, Z2 ))
 		return 9;
-	// (6AC480: STAND-IN, none of its connectors with us) another way between the zones: never
+	// (6AC480) no map's portal waypoints join two zones (above)
 	if (detail != nullptr)
 		*detail = 13;
 	return 1;
@@ -4850,8 +5011,9 @@ Bool RA3Pathfinder::ra3MoveAwayAllowed()
 // clears its counts (+24 / +28 / +32) first, so each batch has its own 2000 (6B3C90's gate, between requests: r29 A p1
 // 61, p2 97, E1). Ours: the first batch after the commands, before the objects' updates (GameLogic::update), the second
 // processPathfindQueue from AI::update as before; each the whole routine (the queue, the extends put aside, ring 1, ring 2),
-// its counts cleared, its budget ra3PathCellsPerFrame (2000 of Red Alert 3's cells). STAND-IN: where the second
-// batch runs exactly (6B4F90's slot in the logic's order: round 32 question 4); ours after all the objects' updates.
+// its counts cleared, its budget ra3PathCellsPerFrame (2000 of Red Alert 3's cells). The second
+// is TheAI's update (6B4F90: vtable C18E20 +20; 4F8914-4F891F, segment 5): after the updates of the phases 0 to 2, the
+// terrain and the players, before phase 3's, which nothing of ours is in.
 // Where ours are queued (the B3 package, E6's prints e6q1, 11-16; this corrects A's note that ours were queued in the
 // objects' updates, the first batch serving only the frame before's leftovers): a player's command (the interface's message,
 // or a scenario's with "messages: on") in the commands (processCommandList), so served by that frame's first batch, as the
@@ -5654,6 +5816,11 @@ Int RA3Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCel
 }
 
 
+static Bool ra3RouteKeepOn()
+{
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_KEEP_OLD") );
+}
+
 /**
  * Find a short, valid path between given locations.
  * Uses A* algorithm.
@@ -5675,7 +5842,14 @@ Path *RA3Pathfinder::findPath( Object *obj, const PathfindLocoProps& locomotorSe
 		&& (!ra3G20FallbackOn( obj, rawTo ) || (ra3NoGZ && m_ra3LayersBuilt)))
 	{
 		Bool partial = FALSE;
+		// (6B4830) an extend that finds no path leaves the request as it was: its route and the search it can go on with
+		const Bool keepRoute = m_ra3SeedPath != nullptr && ra3RouteKeepOn();
+		std::map<ObjectID, RA3RouteSave> kept;
+		if (keepRoute && m_ra3RouteSaved.count( obj->getID() ) != 0)
+			kept[obj->getID()] = m_ra3RouteSaved[obj->getID()];
 		Path *g20 = ra3Grid20Search( obj, locomotorSet.getValidSurfaces(), from, rawTo, partial );
+		if (g20 == nullptr && !kept.empty())
+			m_ra3RouteSaved[obj->getID()] = kept[obj->getID()];
 		m_ra3LastPartial = m_ra3WantPartial && ra3PathCapOn() && partial && g20 != nullptr;
 		return g20;
 	}
@@ -11839,13 +12013,14 @@ struct RA3Pathfinder::RA3RouteBridgeCtx
 	std::function<Int( Int, Int )> region;
 	ObjectID who;
 	Bool liveF = FALSE;	// (B4 item 1: ra3HeapLiveFOn, the route search R29's)
+	Bool human = FALSE;	// (S+49) the unit's player is one: not through what is closed to them
 };
 
 Bool RA3Pathfinder::ra3RouteSuccess( RA3RouteBridgeCtx &b, Int key, Int &count )
 {
 	const Int X = m_ra3X0 + (key % b.WH) % b.W, Y = m_ra3Y0 + (key % b.WH) / b.W, L = key / b.WH + 1;
 	const Int bx = X / 16, by = Y / 16;
-	auto zoneAt = [&]( Int x, Int y ) -> Int { return b.zoneOn ? ra3Zone0( b.cls, x, y ) : b.region( x, y ); };
+	auto zoneAt = [&]( Int x, Int y ) -> Int { return b.zoneOn ? ra3Zone0( b.cls, x, y, b.human ) : b.region( x, y ); };
 	const Int z = L >= 2 ? (b.zoneOn ? L - 2 : -L) : zoneAt( X, Y );
 	const Bool goalBlock = bx == b.gX / 16 && by == b.gY / 16;
 	if (b.log)
@@ -12292,7 +12467,7 @@ void RA3Pathfinder::ra3G20Route( ObjectID who, Bool extend, Int sX, Int sY, Int 
 // - the request (ours: by the unit who asked; a new request drops what it had) keeps its route (+164), its +169 (1 at
 //   first: 69D630), +181 (1; 0 when its start's cell is of type 4: 696CF0, no search) and its record (+196: the lists and
 //   the best node). Its extend (6B4830: extend, the same goal cell) runs the search again (v8 = +183 || !+181 || +169;
-//   +183 is S+108's, whose writer is not exported: 0, STAND-IN) from the record (+148), else takes the request's route
+//   +183 is S+108's: 0, written by its constructor alone, 69B4DB) from the record (+148), else takes the request's route
 //   (and the record goes: N+196 is 0);
 // - a search: from its own start (an extend's: the unit where it is; 696CF0: the start's cell of type 4 or the goal's
 //   cell: no search, no route, +169 = 1); a start not in its lists pushed (6AA8E0: g 0, f = h); a count from 0, cap 500
@@ -12310,10 +12485,25 @@ void RA3Pathfinder::ra3G20Route( ObjectID who, Bool extend, Int sX, Int sY, Int 
 //   best node, +169 = 1, the record kept, the extend at once (6D9200: cut, ring 1); the lists out: the route to the best
 //   node, +169 = 0, the record kept; no best node: +169 = 0, no route;
 // - the count goes into the frame's budget (69B5E0: req+192).
-// STAND-INs: the regions (one per 4-connected part of a block's standable cells, as E4: 29.1.6 / ZONE); 689130 (across
-// open); the request's state changed as the search runs (the original copies
-// N back only when the NORMAL search gives a path).
+// The regions are the zones (68CD90; ra3Zone0), 689130 RA3ZoneMap::linked. What the search changes in the request is taken back by
+// findPath when an extend gives no path. E4's regions only with GGC_RA3_ZONE_OLD=1.
 //-------------------------------------------------------------------------------------------------
+/// 6AB980 / 6A6770: from a cell the unit may not stand on, too, only through edge cells of that cell's zone
+static Bool ra3RouteStartOld()
+{
+	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_START_OLD") );
+}
+/// 6A8AB0 (6A8B09, cvttss2si): the last column a human's unit gets is trunc(x / 20) - 1
+static Bool ra3RoutePlayRectOld()
+{
+	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_PLAYRECT_OLD") );
+}
+/// 696CF0, 68DAF0: a structure's cell is one whoever's it is, the object the unit goes to or comes out of too
+static Bool ra3RouteOwnStructOld()
+{
+	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_OWN_STRUCT_OLD") );
+}
+
 void RA3Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int gX, Int gY, LocomotorSurfaceTypeMask surfaces,
 	ObjectID ignore, std::vector<RA3RoutePt> &route, RA3RouteOut &out, Int sL, Int gL )
 {
@@ -12378,7 +12568,7 @@ void RA3Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, I
 	auto kY = [&]( Int k ) -> Int { return m_ra3Y0 + (k % WH) / W; };
 	auto kL = [&]( Int k ) -> Int { return k / WH + 1; };
 	const Bool layersOn = ra3LayersActive();	// (e6_r30)
-	const Bool ignoreRouteFix = ra3Rules4Game() && ignore != INVALID_ID &&
+	const Bool ignoreRouteFix = ra3RouteOwnStructOld() && ra3Rules4Game() && ignore != INVALID_ID &&
 		!(GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD")[0] == '1');
 	const RA3Cell *rawStartCell = layersOn ? ra3CellL( sL, sX, sY ) : ra3Cell( sX, sY );
 	const RA3Cell *rawGoalCell = layersOn ? ra3CellL( gL, gX, gY ) : ra3Cell( gX, gY );
@@ -12590,8 +12780,8 @@ void RA3Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, I
 			edgePlayable = TRUE;
 			pX0 = (Int)floorf( ext.lo.x * 0.05f );
 			pY0 = (Int)floorf( ext.lo.y * 0.05f );
-			pX1 = (Int)ceilf( ext.hi.x * 0.05f ) - 1;
-			pY1 = (Int)ceilf( ext.hi.y * 0.05f ) - 1;
+			pX1 = (ra3RoutePlayRectOld() ? (Int)ceilf( ext.hi.x * 0.05f ) : (Int)(ext.hi.x * 0.05f)) - 1;
+			pY1 = (ra3RoutePlayRectOld() ? (Int)ceilf( ext.hi.y * 0.05f ) : (Int)(ext.hi.y * 0.05f)) - 1;
 		}
 	}
 	const Int sIdx = (sL - 1) * WH + idxOf( sX, sY );
@@ -12628,7 +12818,9 @@ void RA3Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, I
 	bctx.region = regionAt;
 	bctx.who = who;
 	bctx.liveF = liveF;
-	bctx.s200 = gL >= 2 ? (zoneOn ? gL - 2 : -gL) : (zoneOn ? ra3Zone0( cls, gX, gY ) : regionAt( gX, gY ));
+	const Bool human = (rsurf & RA3_SURF_HUMAN) != 0;	// (only while something is closed to them: else the same zones)
+	bctx.human = human;
+	bctx.s200 = gL >= 2 ? (zoneOn ? gL - 2 : -gL) : (zoneOn ? ra3Zone0( cls, gX, gY, human ) : regionAt( gX, gY ));
 	{
 		const char *hl = getenv( "GGC_RA3_G20_HPOPLOG" );	// (diagnosis only: prints)
 		bctx.log = hl != nullptr && (UnsignedInt)atoi( hl ) == (UnsignedInt)who;
@@ -12670,8 +12862,8 @@ void RA3Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, I
 		const HNode nd = nodes[cur];
 		const Int bx = cX / 16, by = cY / 16;
 		const Int curRegion = cL >= 2 ? -cL : regionAt( cX, cY );
-		const Int curZone = cL >= 2 ? cL - 2 : (zoneOn ? ra3Zone0( cls, cX, cY ) : 0);	// (e6_r30, ZONE)
-		const Bool startExc = cur == sIdx && cL == 1 && !open( cX, cY );
+		const Int curZone = cL >= 2 ? cL - 2 : (zoneOn ? ra3Zone0( cls, cX, cY, human ) : 0);	// (e6_r30, ZONE)
+		const Bool startExc = cur == sIdx && cL == 1 && ra3RouteStartOld() && !open( cX, cY );
 		Int regions[16];
 		Int nRegions = 0;
 		const Bool isStart = cur == sIdx;
@@ -12729,12 +12921,12 @@ void RA3Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, I
 				else
 				{
 					++count;
-					const Int region = zoneOn ? ra3Zone0( cls, ax, ay ) : regionAt( ax, ay );
+					const Int region = zoneOn ? ra3Zone0( cls, ax, ay, human ) : regionAt( ax, ay );
 					Bool seen = FALSE;
 					for (Int q = 0; q < nRegions; ++q)
 						if (regions[q] == region)
 							seen = TRUE;
-					const Bool edgeIn = zoneOn ? (startExc ? open( x, y ) : ra3Zone0( cls, x, y ) == curZone)
+					const Bool edgeIn = zoneOn ? (startExc ? open( x, y ) : ra3Zone0( cls, x, y, human ) == curZone)
 						: (curRegion != 0 ? regionAt( x, y ) == curRegion : open( x, y ));
 					if (!edgeIn)
 						r = 7;
@@ -12743,7 +12935,8 @@ void RA3Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, I
 						closed.insert( aIdx );	// (68AA70)
 						r = 6;
 					}
-					else if (zoneOn ? (zoneLink ? !ra3Link689130( cls, ra3Cell( x, y ), ra3Cell( ax, ay ) ) : !open( ax, ay ))
+					else if (zoneOn ? (zoneLink ? !(m_ra3ZoneMap.isBuilt() ? m_ra3ZoneMap.linked( cls, ra3Cell( x, y )->zone, ra3Cell( ax, ay )->zone, human )
+							: ra3Link689130( cls, ra3Cell( x, y ), ra3Cell( ax, ay ) )) : !open( ax, ay ))
 						: region == 0)	// ((B4 item 2) 689130, GGC_RA3_ZONE_LINK_OLD)
 					{
 						closed.insert( aIdx );	// (689130 no: 68AA70)
@@ -12824,7 +13017,7 @@ void RA3Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, I
 	}
 	std::vector<std::pair<Int, Int> > pts;
 	// (e6_r30, ZONE: 6A1DB0's region the zones' level 0, 68CD90)
-	auto reg0 = [&]( Int x, Int y ) -> Int { return zoneOn ? ra3Zone0( cls, x, y ) : regionAt( x, y ); };
+	auto reg0 = [&]( Int x, Int y ) -> Int { return zoneOn ? ra3Zone0( cls, x, y, human ) : regionAt( x, y ); };
 	auto inBlock = [&]( Int ax, Int ay, Int nX, Int nY )
 	{
 		if (!ra3In( ax, ay ) || !ra3In( nX, nY ))

@@ -24,6 +24,7 @@
 #pragma once
 
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3ZoneMap.h"
 #include <map>
 #include <set>
 #include <vector>
@@ -144,6 +145,7 @@ public:
 	virtual void reset() override;
 	virtual Bool queueForPath(ObjectID id) override;
 	virtual void processPathfindQueue() override;
+	virtual void newMap() override;
 	virtual void updateAircraftGoal( Object *obj, const Coord3D *newGoalPos) override;
 	virtual void removeGoal( Object *obj) override;
 	virtual Bool moveAllies(Object *obj, Path *path) override;
@@ -415,6 +417,13 @@ public:
 	/// The skirmish AI's micromanager's walls test (8A4CB0)
 	Int ra3FindChainCode( const Object *obj, const Coord3D &from, const Coord3D &to ) const
 	 { return ra3PointFindChain( obj, from, to, nullptr, INVALID_ID ); }
+	/// 6AFAE0: can obj get to an object, whose own cells it may not stand on. 6AF3A0's codes, and 3 from one of those cells. Only for
+	/// an object that takes nobody in: the original asks for the place its contain takes obj in at first (+324: not read yet)
+	Int ra3ObjectFindChain( const Object *obj, const Object *target, ObjectID ignore = INVALID_ID ) const;
+	/// 6AFFC0: that, then 68B050
+	Bool ra3ObjectReach( const Object *obj, const Object *target, ObjectID ignore = INVALID_ID ) const
+		{ return ra3FindChainReached( ra3ObjectFindChain( obj, target, ignore ), obj ); }
+	static Bool ra3ObjectReachOn();		///< GGC_RA3_OBJECT_REACH_OLD unset (Command & Conquer 3 and Kane's Wrath: never)
 	/// (GZ5 A) the nearest 20-unit cell around p (within radius) whose cell 69BAB0 lets these surfaces stand on (ignore 0): its
 	/// centre; FALSE when none. STAND-IN (ours: rings out from p's cell, the nearest centre wins, the first found on a tie)
 	Bool ra3NearestStand20( LocomotorSurfaceTypeMask surfaces, UnsignedInt mask, const Coord3D &p, Real radius, Coord3D &out ) const;
@@ -569,6 +578,7 @@ public:
 private:
 	Bool m_humanClosed = FALSE;		///< some cell has RA3_CELL_HUMAN_CLOSED, or had
 	void ra3ZoneRebuild();
+	void ra3ZoneMapUpdate();		///< the same with m_ra3ZoneMap
 	void ra3ZoneLabelBlock( Int b );
 	void ra3ZoneEdges( Int b );
 	Int ra3ZoneRoot( Int level, Int cls, Int zone ) const;	///< 68C950
@@ -585,6 +595,8 @@ private:
 		Int *detail = nullptr ) const;
 	static Bool ra3FindChainReached( Int code, const Object *obj );
 	/// (GZ2) 6AF3A0's part after the object's tests (the same code; ra3PointFindChain's rest)
+	Int ra3ReachSurfaces( const Object *obj, const PathfindLocoProps *locoSet, LocomotorSurfaceTypeMask &surfaces, UnsignedInt &mask,
+		Int &cls, Bool &human ) const;		///< its first part: what obj goes on; not 0: the answer already
 	Int ra3PointFindChainCore( const Coord3D &from, const Coord3D &to, ObjectID ignore, Int *detail, LocomotorSurfaceTypeMask surfaces,
 		UnsignedInt mask, Int cls, Bool human ) const;
 
@@ -594,7 +606,7 @@ private:
 	/// (c50) GGC_RA3_PICK_POINT_OLD=1: Goal_pickPoint's snap with 690F20's test (6B0180), as before
 	static Bool ra3PickPointOld();
 	void ra3Clip68CC50( Coord3D &from, Coord3D &to ) const;
-	Int ra3Zone0( Int cls, Int X, Int Y ) const;	///< 68CD90
+	Int ra3Zone0( Int cls, Int X, Int Y, Bool human = FALSE ) const;	///< 68CD90
 	Bool ra3ZoneBlockPortal( Int bx, Int by ) const;	///< 68CA00
 	static Int ra3ZoneClass( LocomotorSurfaceTypeMask surfaces );	///< 688C70 (STAND-IN: our surfaces)
 	void ra3G20Optimize( const Object *obj, Path *path, LocomotorSurfaceTypeMask surfaces );
@@ -667,6 +679,7 @@ private:
 	Bool m_ra3LayersBuilt;		///< made with the cells (rules 4, GGC_RA3_G20_LAYERS_OLD unset)
 	Int m_ra3MaxL;				///< the highest layer with a sub-grid (1: none)
 	Bool m_ra3Repave;			///< pf+86264: all the layers paved again before the next frame's searches
+	RA3ZoneMap m_ra3ZoneMap;		///< (+44) the zones; not built with GGC_RA3_ZONE_TABLES_OLD=1, then the ones below
 	std::vector<RA3ZBlock> m_ra3ZBlocks;
 	Int m_ra3ZBX, m_ra3ZBY;
 	std::vector<UnsignedInt> m_ra3ZKey;

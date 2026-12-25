@@ -7013,11 +7013,15 @@ Bool dockIgnoreOld()
 
 /// (F11) 7FDF80 (fminer.c 1281-1304, E1): the goal is there and the miner cannot reach it (6AFFC0 false) or the goal's
 /// +620 has bit 4: true (105: -> 2002; the dock machines' moves: -> 9999). Stand-in: the goal's dock is closed
-/// (isDockOpen false: AIDockMachine's failure); the reach test and the +620 bit not made (no goal, no dock: false)
+/// (isDockOpen false: AIDockMachine's failure) for the +620 bit (no goal, no dock: false)
 Bool goalBlocked( State *state, Int arg )
 {
 	DockUpdateInterface *dock = goalDock( state );
-	return dock != nullptr && !dock->isDockOpen();
+	if ( dock == nullptr )
+		return false;
+	const Object *goal = state->getMachineGoalObject();
+	return !dock->isDockOpen() || ( RA3Pathfinder::ra3ObjectReachOn() && goal->getContain() == nullptr &&
+		!RA3Pathfinder::get()->ra3ObjectReach( state->getMachineOwner(), goal ) );
 }
 
 /// OpenCNC (rules 4, M3b; 6D4EF0 bone38.c 4-133, E1) the enter bone free for the miner: the line's head (ra3LineHeadFree)
@@ -7067,8 +7071,8 @@ Bool refineryTakesMiner( State *state, Int arg )
 /// OreMinerBehavior +0x34; SageMachine::getRA3OreNode, 7EDEC0's) still there; else the objects within 10000 with an ore
 /// node's dock, nearest first (9977E0 with 1: sorted ascending; 2D: STAND-IN, E0): the first whose recent user (72CE80: the last
 /// miner loaded there within trunc(450 x G) frames, G 1) is none or not the miner's ally (6FB8D0 2: an ally, its own
-/// player too, the miner itself too), else the first of them; none: failure. STAND-IN: 6AFF90's reach test not made (as
-/// before: none), the filters BE8FCC / BE8FDC taken as alive, 7A8B70 (has ore) always true as there
+/// player too, the miner itself too), else the first of them; none: failure. Not one it cannot get to (6AFF90's code
+/// 1). STAND-IN: the filters BE8FCC / BE8FDC taken as alive, 7A8B70 (has ore) always true as there
 static Object *ra3LocateNode( Object *miner )
 {
 	AIUpdateInterface *ai = miner->getAI();
@@ -7092,6 +7096,8 @@ static Object *ra3LocateNode( Object *miner )
 	{
 		RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( o );
 		if ( oreNode == nullptr )
+			continue;
+		if ( RA3Pathfinder::ra3ObjectReachOn() && RA3Pathfinder::get()->ra3ObjectFindChain( miner, o ) == 1 )
 			continue;
 		const Object *user = oreNode->ra3RecentUser();
 		if ( user == nullptr || miner->getRelationship( user ) != ALLIES )
