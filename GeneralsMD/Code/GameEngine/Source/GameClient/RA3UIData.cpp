@@ -188,7 +188,8 @@ bool RA3UIData::powerButton(const char *power, Button &out, int *targets, std::v
 		const uint32_t kind = button->u32(data);
 		if (kind == Sage::hash("MultipleTargetsTargetedPlayerPowerButtonTemplateData") && data + TARGET_COUNT + 4 <= button->size)
 			*targets = static_cast<int>(button->u32(data + TARGET_COUNT));
-		else if (kind != Sage::hash("PlayerPowerButtonTemplateData"))
+		// (a plain Power has no kind: Yuriko's shield, whose TargetType is NONE)
+		else if (kind != 0 && kind != Sage::hash("PlayerPowerButtonTemplateData"))
 			*targets = 1;
 	}
 	// (the user's superweapon fix) the Chronosphere's, the Chrono Swap's button (MultiplePowersTargetedPower): a place

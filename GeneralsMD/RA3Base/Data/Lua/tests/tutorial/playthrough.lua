@@ -203,6 +203,21 @@ local function canAct(key, gapFrames)
   return false
 end
 
+-- as findPlaceSpot, then turned along the placement grid (45 degrees, as the player's buildings stand): the lessons close the ground
+-- round the place meant for a building (HUMAN_IMPASSABLE_AREA), which is cut along that grid
+local function findPlaceSpotTurned(yardId, tmpl, cx, cy, maxR, step, angle)
+  local x, y = findPlaceSpot(yardId, tmpl, cx, cy, maxR, step, angle)
+  if x then
+    return x, y, angle or 0
+  end
+  for _, turned in ipairs({ 45, 135, 225, 315 }) do
+    x, y = findPlaceSpot(yardId, tmpl, cx, cy, math.min(maxR, 300), 15, turned)
+    if x then
+      return x, y, turned
+    end
+  end
+end
+
 local function stepBuildAndPlace(yardId, sub, cx, cy, angle, maxR)
   local cmd = findCommand(yardId, sub)
   local cqs = game.construction(yardId) or {}
@@ -215,9 +230,9 @@ local function stepBuildAndPlace(yardId, sub, cx, cy, angle, maxR)
           return false
         end
         if canAct("place_" .. sub, 10) then
-          local sx, sy = findPlaceSpot(yardId, q.name, cx, cy, maxR or 520, 30, angle or 0)
+          local sx, sy, turned = findPlaceSpotTurned(yardId, q.name, cx, cy, maxR or 520, 30, angle or 0)
           if sx and sy then
-            game.place(yardId, q.name, sx, sy, angle or 0)
+            game.place(yardId, q.name, sx, sy, turned)
             game.setTutorialProposition("PlacingAStructure", false)
             L.placingTick[sub] = nil
             return true
@@ -697,7 +712,8 @@ local function driveLesson4(tut, objs)
     local pws = game.playerPowers() or {}
     for _, pw in ipairs(pws) do
       if hasSub(pw.name, "SatelliteSweep") and pw.usable and pw.source and canAct("l4_cast_sweep", 25) then
-        game.power(pw.source, pw.name, 2500, 2600, nil, { { 2650, 2700 } })
+        local c = game.camera()	-- (in the area that is played in: nothing goes outside it)
+        game.power(pw.source, pw.name, c.x, c.y, nil, { { c.x + 150, c.y + 100 } })
         return
       end
     end

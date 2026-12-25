@@ -37,8 +37,10 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/Module/RA3AddToLiftSpecialPower.h"
+#include "GameLogic/Module/RA3DynamicsUpdate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -88,100 +90,92 @@ RA3FlingStoredSpecialPower::RA3FlingStoredSpecialPower(Thing *thing, const Modul
 
 RA3FlingStoredSpecialPower::~RA3FlingStoredSpecialPower() {}
 
+/// 0x6E6C50: the power that stored them, by StoreObjectsLinkID
+RA3AddToLiftSpecialPower *RA3FlingStoredSpecialPower::storePower() const
+{
+	for (BehaviorModule **m = getObject()->getBehaviorModules(); m && *m; ++m)
+		if (RA3AddToLiftSpecialPower *p = dynamic_cast<RA3AddToLiftSpecialPower *>(*m))
+			if (p->getStoreLinkId() == getStoreLinkId())
+				return p;
+	return nullptr;
+}
+
+/** 0x7F3F60: each one stored is thrown at the place, all but the first beside it (up to RadiusCursorRadius off); with an ObjectMap it
+	is made another object first. The FLINGABLE_PROPs fly (0x922B00); of the others the velocity only goes to their models' ragdolls
+	(the draw modules' interface +200: ours have none), they are let go and fall */
 void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 {
 	const RA3FlingStoredSpecialPowerModuleData *d = getRA3FlingStoredSpecialPowerModuleData();
 	Object *caster = getObject();
-	if (!caster || caster->isEffectivelyDead())
-		return;
-	RA3LiftObjectUpdate *liftMod = RA3LiftObjectUpdate::ofLink(caster, d->m_liftLinkId);
-	if (!liftMod)
+	RA3AddToLiftSpecialPower *store = storePower();
+	const RA3SpecialPowerTemplate *power = getSpecialPowerTemplate();
+	if (!store || !power)
 		return;
 	std::vector<ObjectID> ids;
-	liftMod->takeAllLifted(ids);
-	const Real loV = std::min(d->m_minVelocity, d->m_maxVelocity);
-	const Real hiV = std::max(d->m_minVelocity, d->m_maxVelocity);
+	store->takeStored(ids);
+	RA3LiftObjectUpdate *lift = RA3LiftObjectUpdate::ofLink(caster, d->m_liftLinkId);
+	const Int flingable = RA3GameObjectTemplate::kindOfBit("FLINGABLE_PROP");
+	auto isProp = [flingable](const Object *o) { return flingable >= 0 && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(flingable); };
+	// 0xCC6A44 (-160) x 1.5
+	const Real gravity = 240.0f;
+	const Real reach = (power->getRA3MaxCastRange() * 2.0f) * 0.75f;
+	Coord2D aside = { 0.0f, 0.0f };
 
 	for (ObjectID id : ids)
 	{
 		Object *victim = TheGameLogic->findObjectByID(id);
 		if (!victim || victim->isEffectivelyDead())
 			continue;
-
-		// RAU 0x006FC2C0: optional <ObjectMap Source="..." Target="..."/> replacement before flinging
-		const AsciiString &curName = victim->getTemplate()->getName();
-		for (const auto &kv : d->m_objectMap)
+		const Coord3D from = *victim->getPosition();
+		const Real dx = (targetPos.x + aside.x) - from.x, dy = (targetPos.y + aside.y) - from.y, dz = targetPos.z - from.z;
+		const Real radius = power->getRadiusCursorRadius();
+		if (radius != 0.0f)
 		{
-			if (curName.compareNoCase(kv.first) == 0)
-			{
-				if (const ThingTemplate *repTmpl = TheThingFactory->findTemplate(kv.second))
+			const Real angle = GameLogicRandomValueReal(-3.1415927f, 3.1415927f);
+			const Real c = DetMath::cos(angle), s = DetMath::sin(angle);
+			const Real off = GameLogicRandomValueReal(-radius, radius);
+			aside.x = off * c;
+			aside.y = s * off;
+		}
+		// the speed: 0.8 of it up to 0.8 of the reach, all of it at the reach; at least 0.2 s on the way
+		const Real dist = sqrtf(dx * dx + dy * dy);
+		const Real part = reach > 0.0f ? dist / reach : 1.0f;
+		const Real speed = (Real)GameLogicRandomValue((Int)d->m_minVelocity, (Int)d->m_maxVelocity) * (part >= 0.8f ? (part <= 1.0f ? part : 1.0f) : 0.8f);
+		const Real time = speed > 0.0f && dist / speed >= 0.2f ? dist / speed : 0.2f;
+		Coord3D v;
+		v.x = dx / time;
+		v.y = dy / time;
+		v.z = (time * gravity) * 0.5f + dz / time;
+
+		// 0x6FC2C0: the ObjectMap's object in its place
+		if (!isProp(victim))
+			for (const auto &kv : d->m_objectMap)
+				if (victim->getTemplate()->getName().compareNoCase(kv.first) == 0)
 				{
-					Team *tm = victim->getTeam();
-					const Coord3D oldPos = *victim->getPosition();
-					const Real oldOri = victim->getOrientation();
-					const Real hpRatio = victim->getBodyModule() && victim->getBodyModule()->getMaxHealth() > 0.0f
-						? (victim->getBodyModule()->getHealth() / victim->getBodyModule()->getMaxHealth())
-						: 1.0f;
-					const Real oldPurchasePrice = RA3ObjectExtension::purchasePrice(victim);
-					Object *rep = TheThingFactory->newObject(repTmpl, tm);
-					if (rep)
-					{
-						if (RA3ObjectExtension::purchasePriceOn())
-							RA3ObjectExtension::setPurchasePrice(rep, oldPurchasePrice);
-						rep->setPosition(&oldPos);
-						rep->setOrientation(oldOri);
-						if (BodyModuleInterface *rb = rep->getBodyModule())
-							rb->internalChangeHealth((hpRatio - 1.0f) * rb->getMaxHealth());
-						TheGameLogic->destroyObject(victim);
-						victim = rep;
-					}
+					if (const ThingTemplate *made = TheThingFactory->findTemplate(kv.second))
+						if (Object *rep = TheThingFactory->newObject(made, victim->getTeam()))
+						{
+							rep->setTransformMatrix(victim->getTransformMatrix());
+							if (lift)
+								lift->takeLifted(id, FALSE);
+							TheGameLogic->destroyObject(victim);
+							victim = rep;
+						}
+					break;
 				}
-				break;
-			}
-		}
-
-		// RAU 0x007F3F60: compute ballistic velocity toward targetPos with random speed in [MinimumVelocity, MaximumVelocity]
-		const Real rawSpeed = loV < hiV ? GameLogicRandomValueReal(loV, hiV) : loV;
-		const Real frameSpeed = std::max(5.0f, rawSpeed / (Real)LOGICFRAMES_PER_SECOND);
-		RA3WeaponStatuses::set(victim, "FLUNG_INTO_AIR", TRUE);
-		if (RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(victim))
+		const Bool flies = isProp(victim) && RA3DynamicsUpdate::of(victim) != nullptr;
+		if (lift)
+			lift->takeLifted(victim->getID(), !flies);
+		if (flies)
+			RA3DynamicsUpdate::of(victim)->launch(v, gravity, caster->getID());
+		else if (victim->getID() != id)
 		{
-			phys->ra3SetReleaseHeldOnLand();
-			if (!phys->ra3LaunchCurve(targetPos, 40.0f, frameSpeed, caster, nullptr))
-			{
-				Coord3D vel;
-				vel.x = targetPos.x - victim->getPosition()->x;
-				vel.y = targetPos.y - victim->getPosition()->y;
-				const Real dist = std::max(1.0f, sqrtf(vel.x * vel.x + vel.y * vel.y));
-				vel.x = vel.x / dist * frameSpeed;
-				vel.y = vel.y / dist * frameSpeed;
-				vel.z = 8.0f;
-				phys->ra3LaunchWithVelocity(vel, caster, nullptr, TRUE);
-			}
-		}
-		else
-		{
-			Coord3D land = targetPos;
-			land.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(land.x, land.y) : land.z;
-			if (TheTerrainLogic && RA3Pathfinder::ra3LandingSurfaceKillOn())
-			{
-				Real waterZ = 0.0f;
-				if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
-					land.z = waterZ;
-			}
-			victim->setPosition(&land);
-			if (TheAI && !victim->isEffectivelyDead())
-				RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(victim, caster ? caster->getID() : INVALID_ID, TRUE);
+			// (a ragdoll in the original: ours lies where it is)
+			Coord3D down = *victim->getPosition();
+			down.z = TheTerrainLogic->getGroundHeight(down.x, down.y);
+			victim->setPosition(&down);
 		}
 	}
-}
-
-void RA3FlingStoredSpecialPower::doSpecialPower(UnsignedInt commandOptions)
-{
-	if (getObject()->isDisabled())
-		return;
-	RA3SpecialPowerModule::doSpecialPower(commandOptions);
-	flingAllTo(*getObject()->getPosition());
 }
 
 void RA3FlingStoredSpecialPower::doSpecialPowerAtObject(Object *obj, UnsignedInt commandOptions)

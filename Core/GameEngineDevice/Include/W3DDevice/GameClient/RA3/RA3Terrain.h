@@ -82,6 +82,8 @@ struct Atlas
 };
 bool atlas(Atlas &out);
 /// a texture's place in the atlas: pixels, top left (x0, y0) to bottom right (x1, y1)
+/// a DXT1 / DXT5 DDS file's first level: B, G, R, A, its top row first
+bool ddsPixels(const uint8_t *dds, uint32_t size, int &width, int &height, std::vector<uint8_t> &bgra);
 bool atlasRegion(const char *name, int &x0, int &y0, int &x1, int &y1);
 /// forgets the map's environment (a new map)
 void reset();

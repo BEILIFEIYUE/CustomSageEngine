@@ -238,6 +238,11 @@ public:
 	Bool isCoopAllowed() const { return m_coopAllowed; }
 	void setStrategicDirective( Int directive, Int beaconType, const Coord3D *pos, ObjectID targetId );
 	Int strategicDirective() const { return m_strategicDirective; }
+	/// (0x923A20) AIStrategicDirectiveFeedback's Event: what his personality has him say of the order he has
+	enum DirectiveEvent { DIRECTIVE_BEGIN = 0, DIRECTIVE_COMPLETE = 1, DIRECTIVE_CANCEL = 2 };
+	void sayOfDirective( Int event );
+	/// (0x8A04E0) AIMonitorFeedback: how he does, for his monitor on the human player's order panel ("OnGuard": MONITOR:OnGuard)
+	const char *monitorStatus() const;
 	Bool hasBeacon( Int beaconType = -1 ) const;
 	Bool getBeaconTarget( Int beaconType, ObjectID &outTarget, Coord3D &outPos ) const;
 
@@ -810,5 +815,9 @@ private:
 	Coord3D m_beaconPos = {0.0f, 0.0f, 0.0f};
 	ObjectID m_beaconTarget = INVALID_ID;
 	UnsignedInt m_nextCoopMonitor = 0;
+	Int m_monitor = 13;								///< (+2296) AIMonitorFeedback; not saved, looked at again at once
+	UnsignedInt m_nextMonitor = 0;					///< (+2300)
+	std::map<UnsignedInt, UnsignedInt> m_feedbackAgain;	///< a FeedbackKey is not said again before that frame (its entry's Timeout)
+	void updateMonitorStatus();
 	UnsignedInt m_coopClearSince = 0;				///< (+2292) frame when area around Assault/HoldPosition beacon became enemy-clear
 };

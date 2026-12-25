@@ -19,6 +19,9 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3LureObjectsUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "Common/Energy.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
@@ -36,7 +39,6 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -88,161 +90,168 @@ RA3LureObjectsUpdate::RA3LureObjectsUpdate(Thing *thing, const ModuleData *modul
 
 RA3LureObjectsUpdate::~RA3LureObjectsUpdate() {}
 
+/// 0x6E9DF0: the first with that link; link 0: the first one
 RA3LureObjectsUpdate *RA3LureObjectsUpdate::ofLink(const Object *obj, Int linkId)
 {
 	if (!obj)
 		return nullptr;
-	RA3LureObjectsUpdate *fallback = nullptr;
 	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
-	{
 		if (RA3LureObjectsUpdate *lu = dynamic_cast<RA3LureObjectsUpdate *>(*m))
-		{
-			if (!fallback)
-				fallback = lu;
-			if (lu->getLinkId() == linkId)
+			if (linkId == 0 || lu->getLinkId() == linkId)
 				return lu;
-		}
-	}
-	return fallback;
+	return nullptr;
 }
 
-void RA3LureObjectsUpdate::releaseEntry(LuredEntry &e)
+/// 0x721440: the place of the one in that slot; none for a slot too many
+Coord3D RA3LureObjectsUpdate::guardOffset(size_t slot) const
 {
+	const std::vector<Coord3D> &offsets = getRA3LureObjectsUpdateModuleData()->m_guardOffsets;
+	if (slot < offsets.size())
+		return offsets[slot];
+	Coord3D none;
+	none.zero();
+	return none;
+}
+
+/// 0x7F9150: let go: its own team again (0x7F7DF0), GuardStatus off, its own speed, no place, idle; its marker destroyed. The others
+/// then take the places in order (0x753430)
+void RA3LureObjectsUpdate::releaseEntry(size_t index)
+{
+	const LuredEntry e = m_lured[index];
+	const RA3LureObjectsUpdateModuleData *d = getRA3LureObjectsUpdateModuleData();
+	if (Object *v = TheGameLogic->findObjectByID(e.victimId))
+	{
+		if (RA3WeaponStatuses::isOn(v, "TEMPORARILY_DEFECTED"))
+		{
+			RA3WeaponStatuses::set(v, "TEMPORARILY_DEFECTED", FALSE);
+			if (e.tookTeam)
+				v->restoreOriginalTeam();
+		}
+		for (const AsciiString &st : d->m_guardStatus)
+			RA3WeaponStatuses::setByData(v, st.str(), FALSE);
+		if (AIUpdateInterface *ai = v->getAI())
+		{
+			RA3AIUpdateInterface *ra3 = RA3AIUpdateInterface::fromAI(ai);
+			if (RA3Locomotor *loco = ra3->getRA3CurLocomotor())
+				loco->setRAUSpeedOverride(-1.0f);
+			Coord3D none;
+			none.zero();
+			ra3->setRAUGuardOffset(none);
+			if (!v->isEffectivelyDead())
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_PLAYER);
+		}
+	}
 	if (Object *marker = TheGameLogic->findObjectByID(e.markerId))
 		TheGameLogic->destroyObject(marker);
-	e.markerId = INVALID_ID;
-
-	Object *v = TheGameLogic->findObjectByID(e.victimId);
-	if (!v)
-		return;
-
-	const RA3LureObjectsUpdateModuleData *d = getRA3LureObjectsUpdateModuleData();
-	for (const AsciiString &st : d->m_guardStatus)
-		RA3WeaponStatuses::setByData(v, st.str(), FALSE);
-	RA3WeaponStatuses::set(v, "TEMPORARY_OWNER", FALSE);
-	if (!v->isEffectivelyDead() && e.origTeam && v->getTeam() != e.origTeam)
-	{
-		v->defect(e.origTeam, 0);
-		if (AIUpdateInterface *ai = v->getAI())
-			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
-	}
+	m_lured.erase(m_lured.begin() + index);
+	for (size_t i = 0; i < m_lured.size(); ++i)
+		if (Object *o = TheGameLogic->findObjectByID(m_lured[i].victimId))
+			if (AIUpdateInterface *ai = o->getAI())
+				if (i < d->m_guardOffsets.size())
+					RA3AIUpdateInterface::fromAI(ai)->setRAUGuardOffset(guardOffset(i));
 }
 
 void RA3LureObjectsUpdate::releaseAll()
 {
-	for (LuredEntry &e : m_lured)
-		releaseEntry(e);
-	m_lured.clear();
+	while (!m_lured.empty())
+		releaseEntry(0);
 }
 
-Bool RA3LureObjectsUpdate::addLuredVictim(Object *victim)
+/// 0x7FA460. Not the original's 0x701DA0 (status 125: a SpiderHoleUpdate's toggle switched off): no unit it can take has one
+void RA3LureObjectsUpdate::addLuredVictim(Object *victim)
 {
 	Object *owner = getObject();
 	const RA3LureObjectsUpdateModuleData *d = getRA3LureObjectsUpdateModuleData();
-	if (!owner || owner->isEffectivelyDead() || !victim || victim->isEffectivelyDead() || victim == owner)
-		return FALSE;
-	if (victim->getTeam() == owner->getTeam())
-		return FALSE;
+	if (!victim || victim == owner)
+		return;
 	for (const LuredEntry &ex : m_lured)
 		if (ex.victimId == victim->getID())
-			return FALSE;
-
-	const size_t maxSlots = d->m_guardOffsets.empty() ? 5 : d->m_guardOffsets.size();
-	while (m_lured.size() >= maxSlots)
-	{
-		releaseEntry(m_lured.front());
-		m_lured.erase(m_lured.begin());
-	}
+			return;
+	AIUpdateInterface *ai = victim->getAI();
+	if (!ai)
+		return;
 
 	LuredEntry entry;
 	entry.victimId = victim->getID();
-	entry.origTeam = victim->getTeam();
-	victim->defect(owner->getTeam(), 0);
-	RA3WeaponStatuses::set(victim, "TEMPORARY_OWNER", TRUE);
+	// its owner's team for now, its own one kept (0x7B4E00 -> 0x7A3440, not a defection)
+	if (owner->getTeam() && !RA3WeaponStatuses::isOn(victim, "TEMPORARILY_DEFECTED") && victim->getTeam() != owner->getTeam())
+	{
+		RA3WeaponStatuses::set(victim, "TEMPORARILY_DEFECTED", TRUE);
+		victim->setTemporaryTeam(owner->getTeam());
+		entry.tookTeam = TRUE;
+	}
 	for (const AsciiString &st : d->m_guardStatus)
 		RA3WeaponStatuses::setByData(victim, st.str(), TRUE);
-
+	while (!m_lured.empty() && m_lured.size() >= d->m_guardOffsets.size())
+		releaseEntry(0);
+	// 0x753360: the marker, told to take it (0x7511A0: its AttachUpdate)
 	if (!d->m_guardMarkerObject.isEmpty())
-	{
 		if (const ThingTemplate *mkTmpl = TheThingFactory->findTemplate(d->m_guardMarkerObject))
-		{
-			if (Object *mk = TheThingFactory->newObject(mkTmpl, owner->getTeam()))
+			if (Object *mk = TheThingFactory->newObject(mkTmpl, victim->getTeam()))
 			{
 				mk->setPosition(victim->getPosition());
+				mk->setOrientation(victim->getOrientation());
+				if (RA3AttachUpdate *attach = RA3AttachUpdate::of(mk))
+					attach->ra3Assign(victim);
 				entry.markerId = mk->getID();
 			}
-		}
-	}
-
 	m_lured.push_back(entry);
+	RA3AIUpdateInterface *ra3 = RA3AIUpdateInterface::fromAI(ai);
+	ra3->setRAUGuardAttackRange(d->m_guardAttackRange);
+	ra3->setRAUGuardOffset(guardOffset(m_lured.size() - 1));
+	ra3->rauGuardObject(owner);
 	setWakeFrame(owner, UPDATE_SLEEP(1));
-	return TRUE;
 }
 
+/// 0x7FA1C0: each kept at the owner's top speed and 1 more a frame, unless its own is higher; let go: all while the owner has
+/// NO_SPECIAL_ABILITY (status 6), one gone, dead, not of the owner's team any more or further than GuardRadiusMaxSqr
 UpdateSleepTime RA3LureObjectsUpdate::update()
 {
-	Object *owner = getObject();
+	const Object *owner = getObject();
 	const RA3LureObjectsUpdateModuleData *d = getRA3LureObjectsUpdateModuleData();
 	if (m_lured.empty())
 		return UPDATE_SLEEP_FOREVER;
-
-	// RAU 0x007FA1C0: if Yuriko dies or becomes disabled by an unprocessed disable type, release all lured units
-	DisabledMaskType unhandledDis = owner->getDisabledFlags();
-	unhandledDis.clear(d->m_disabledTypesToProcess);
-	if (owner->isEffectivelyDead() || unhandledDis.any())
+	auto topSpeed = [](const Object *o) -> Real {
+		const AIUpdateInterface *ai = o->getAI();
+		const RA3Locomotor *loco = ai ? RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() : nullptr;
+		return loco ? loco->getRA3TopSpeed(o->getBodyModule() ? o->getBodyModule()->getDamageState() : BODY_PRISTINE) : 0.0f;
+	};
+	const Real ownerSpeed = topSpeed(owner) + 1.0f;
+	const Bool none = RA3WeaponStatuses::isOn(owner, "NO_SPECIAL_ABILITY");
+	std::vector<ObjectID> gone;
+	for (const LuredEntry &e : m_lured)
 	{
-		releaseAll();
-		return UPDATE_SLEEP_FOREVER;
-	}
-
-	const Real c = DetMath::cos(owner->getOrientation());
-	const Real s = DetMath::sin(owner->getOrientation());
-	for (size_t i = 0; i < m_lured.size();)
-	{
-		Object *v = TheGameLogic->findObjectByID(m_lured[i].victimId);
-		if (!v || v->isEffectivelyDead())
+		Object *v = TheGameLogic->findObjectByID(e.victimId);
+		Bool keep = !none && v && !v->isEffectivelyDead() && v->getTeam() == owner->getTeam();
+		if (keep)
 		{
-			if (Object *mk = TheGameLogic->findObjectByID(m_lured[i].markerId))
-				TheGameLogic->destroyObject(mk);
-			m_lured.erase(m_lured.begin() + i);
+			const Real dy = v->getPosition()->y - owner->getPosition()->y;
+			const Real dx = v->getPosition()->x - owner->getPosition()->x;
+			keep = dy * dy + dx * dx <= d->m_guardRadiusMaxSqr;
+		}
+		if (!keep)
+		{
+			gone.push_back(e.victimId);
 			continue;
 		}
-		const Real dx = v->getPosition()->x - owner->getPosition()->x;
-		const Real dy = v->getPosition()->y - owner->getPosition()->y;
-		if (d->m_guardRadiusMaxSqr > 0.0f && (dx * dx + dy * dy) > d->m_guardRadiusMaxSqr)
-		{
-			releaseEntry(m_lured[i]);
-			m_lured.erase(m_lured.begin() + i);
-			continue;
-		}
-		if (Object *mk = TheGameLogic->findObjectByID(m_lured[i].markerId))
-			mk->setPosition(v->getPosition());
-
-		// Escort/guard formation slot around Yuriko
 		if (AIUpdateInterface *ai = v->getAI())
-		{
-			if (!ai->isAttacking())
-			{
-				Coord3D off = { 30.0f, 0.0f, 0.0f };
-				if (!d->m_guardOffsets.empty())
-					off = d->m_guardOffsets[i % d->m_guardOffsets.size()];
-				Coord3D goal;
-				goal.x = owner->getPosition()->x + off.x * c - off.y * s;
-				goal.y = owner->getPosition()->y + off.x * s + off.y * c;
-				goal.z = owner->getPosition()->z;
-				const Real gdx = goal.x - v->getPosition()->x, gdy = goal.y - v->getPosition()->y;
-				if (gdx * gdx + gdy * gdy > 144.0f)
-					RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_ABILITY, &goal, -1, CMD_FROM_AI);
-			}
-		}
-		++i;
+			if (RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor())
+				loco->setRAUSpeedOverride(std::max(topSpeed(v), ownerSpeed));
 	}
-	return m_lured.empty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(std::max<UnsignedInt>(1, d->m_updateRate));
+	for (ObjectID id : gone)
+		for (size_t i = 0; i < m_lured.size(); ++i)
+			if (m_lured[i].victimId == id)
+			{
+				releaseEntry(i);
+				break;
+			}
+	return UPDATE_SLEEP(std::max<UnsignedInt>(1, d->m_updateRate));
 }
 
 void RA3LureObjectsUpdate::onDelete()
 {
-	releaseAll();
+	if (!TheGameLogic->isClearingGameData())
+		releaseAll();	// (0x7FA120)
 	UpdateModule::onDelete();
 }
 
@@ -254,8 +263,9 @@ void RA3LureObjectsUpdate::crc(Xfer *xfer)
 }
 void RA3LureObjectsUpdate::xfer(Xfer *xfer)
 {
-	XferVersion v = 1;
-	xfer->xferVersion(&v, 1);
+	const XferVersion currentVersion = 2;	// 2: whether it took the owner's team, in place of the team it had
+	XferVersion version = currentVersion;
+	xfer->xferVersion(&version, currentVersion);
 	UpdateModule::xfer(xfer);
 	UnsignedShort count = (UnsignedShort)m_lured.size();
 	xfer->xferUnsignedShort(&count);
@@ -265,10 +275,14 @@ void RA3LureObjectsUpdate::xfer(Xfer *xfer)
 	{
 		xfer->xferObjectID(&m_lured[i].victimId);
 		xfer->xferObjectID(&m_lured[i].markerId);
-		TeamID tid = m_lured[i].origTeam ? m_lured[i].origTeam->getID() : TEAM_ID_INVALID;
-		xfer->xferUser(&tid, sizeof(tid));
-		if (xfer->getXferMode() == XFER_LOAD)
-			m_lured[i].origTeam = (tid != TEAM_ID_INVALID && TheTeamFactory) ? TheTeamFactory->findTeamByID(tid) : nullptr;
+		if (version >= 2)
+			xfer->xferBool(&m_lured[i].tookTeam);
+		else
+		{
+			TeamID had = TEAM_ID_INVALID;
+			xfer->xferUser(&had, sizeof(had));
+			m_lured[i].tookTeam = had != TEAM_ID_INVALID;
+		}
 	}
 }
 void RA3LureObjectsUpdate::loadPostProcess() { UpdateModule::loadPostProcess(); }

@@ -1,0 +1,22 @@
+# rau_yuriko_throw (Uprising, ra3ep1_1.0.game): Yuriko's throw (0x7F3F60) on her first mission's map, the only kind that has the objects
+# her ObjectMaps name: the tank is made a _FlingableProp (0x6FC2C0) and flies to the place; what it hits takes its 300 (CRUSH), it dies
+# (0x7E8CB0, OnlyKillOwnerWhenTriggered) and its death weapon goes off; she is spared. She is the map's own: named in a spawn she would
+# be imported before the map's objects are there. GGC_RAU_THROW_LOG=1: where it flies and what it hits
+#   CAMPAIGN_MISSION=11 CAMPAIGN_FRAMES=100 generalszh.exe ... -raugame <Uprising dir> -win -noFPSLimit -ra3ui tests/campaign/rau_one
+#     -ra3scenario <this file>
+timebase: 15
+faction: Japan Soviet
+
+5: find y2 JapanYurikoTech1 at 690 1930
+5: spawn t1 me JapanAntiVehicleVehicleTech1 at 790 1930 facing 180
+5: spawn t2 me JapanAntiVehicleVehicleTech1 at 740 1930 facing 180
+5: everyone stance HOLD_FIRE
+6: all stop
+20: y2 ability SpecialPowerPsychicSlamSelect_Rank1 at 790 1930
+50: expect t1 status LIFTED_INTO_AIR
+50: expect t2 healthpct > 90
+55: y2 ability SpecialPowerPsychicSlamThrow_Rank1 at 740 1930
+75: expect objects JapanAntiVehicleVehicleTech1_FlingableProp = 0
+75: expect t2 dead
+75: expect y2 healthpct = 100
+95: quit

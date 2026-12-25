@@ -179,10 +179,29 @@ Bool RA3GameLogic::carriesKeptOrder() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// what a player selects; (Uprising) nothing while a script has locked the selection (0xAAC370's cases)
+static Bool changesSelection( GameMessage::Type type )
+{
+	switch (type)
+	{
+		case GameMessage::MSG_CREATE_SELECTED_GROUP:
+		case GameMessage::MSG_CREATE_SELECTED_GROUP_NO_SOUND:
+		case GameMessage::MSG_DESTROY_SELECTED_GROUP:
+		case GameMessage::MSG_REMOVE_FROM_SELECTED_GROUP:
+			return TRUE;
+		default:
+			return (type >= GameMessage::MSG_SELECT_TEAM0 && type <= GameMessage::MSG_SELECT_TEAM9)
+				|| (type >= GameMessage::MSG_ADD_TEAM0 && type <= GameMessage::MSG_ADD_TEAM9);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /// OpenCNC (S3-1): the order chain takes the order mode message, and the unit orders of a player in queue or planning mode (they are
 /// kept, and carried out later through the dispatcher: GameLogic/RA3OrderChain.h)
 Bool RA3GameLogic::takeMessage( GameMessage *msg, Player *player, AIGroupPtr &group )
 {
+	if (RA3Scripts::isSelectionLocked() && changesSelection(msg->getType()))
+		return TRUE;
 	return !RA3OrderChain::carrying() && RA3OrderChain::takeMessage(msg, player, pointerOf(group));
 }
 

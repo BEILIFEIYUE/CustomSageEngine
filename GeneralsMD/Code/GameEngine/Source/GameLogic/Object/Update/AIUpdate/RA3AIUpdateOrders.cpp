@@ -1364,6 +1364,19 @@ void RA3AIUpdateInterface::chooseWeaponForPosition( CommandSourceType cmdSource 
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3AIUpdateInterface::rauGuardObject( Object *guarded )
+{
+	SageMachine *sage = dynamic_cast<SageMachine *>( getStateMachine() );
+	if ( guarded == nullptr || sage == nullptr || sage->rowFor( RA3States::GUARD_OBJECT ) == nullptr || !sage->isNative( RA3States::GUARD_OBJECT ) )
+		return FALSE;
+	sage->clear();
+	setLastCommandSource( CMD_FROM_PLAYER );	// (0x7FA6D8: source 0)
+	sage->setGoalObject( guarded );
+	sage->enterGameState( RA3States::GUARD_OBJECT );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AIUpdateInterface::startEntering()
 {
 	// OpenCNC (rules 4, S-C1 = SM-07; IDA round 34 R34-41 sec. 1, E1: command 61 -> 796E70 -> setState(54)) the root's 54

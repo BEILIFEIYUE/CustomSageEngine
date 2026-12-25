@@ -54,6 +54,7 @@
 #include "GameClient/SelectionXlat.h"
 #include "GameClient/View.h"
 
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
@@ -599,6 +600,13 @@ void RA3InGameUI::onClientUpdate()
 	RA3Lan::update();
 	RA3Scripts::makeAskedSave();
 	RA3SavedGames::loadAsked();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (Uprising) TheDrawableSelection's lock (+0x68): what a player selects (0x546B70), lets go (0x53D4D0) or clears (0x548A20)
+Bool RA3InGameUI::selectionIsLocked() const
+{
+	return RA3Scripts::isSelectionLocked();
 }
 
 //-------------------------------------------------------------------------------------------------

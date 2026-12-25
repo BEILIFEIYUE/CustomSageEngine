@@ -1104,6 +1104,7 @@ void ensureLoaded()
 				b.attachedCursor = refInstanceName(db, bt, "PlaceAttachedCursor");
 				b.canTargetObjects = bt.boolean("CanTargetObjects", false);
 				b.canTargetPosition = bt.boolean("CanTargetPosition", true);
+				b.attachable = bt.child("AttachableObjectFilter");
 				g_ui.cmdPlaceAIBeacons.push_back(b);
 			}
 		}
@@ -1384,6 +1385,14 @@ const DestinationMarkerData &destinationMarker() { ensureLoaded(); return g_ui.d
 const FloatingTextDataSpec &floatingText() { ensureLoaded(); return g_ui.floating; }
 const MessageDisplayDataSpec &messageDisplay() { ensureLoaded(); return g_ui.message; }
 const SubtitleDisplayDataSpec &subtitleDisplay() { ensureLoaded(); return g_ui.subtitle; }
+const BeaconTypeCursorSpec *placeAIBeacon(int type)
+{
+	ensureLoaded();
+	for (const BeaconTypeCursorSpec &b : g_ui.cmdPlaceAIBeacons)
+		if (b.type == type)
+			return &b;
+	return nullptr;
+}
 const TimerDisplayDataSpec &timerDisplay() { ensureLoaded(); return g_ui.timer; }
 const RadarObjectsLayerSpec &radarObjectsLayer() { ensureLoaded(); return g_ui.radarLayer; }
 const CoopTintingSpec &coopTinting() { ensureLoaded(); return g_ui.coopTint; }

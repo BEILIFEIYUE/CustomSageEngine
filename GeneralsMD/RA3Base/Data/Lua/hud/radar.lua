@@ -180,13 +180,13 @@ local function cover(open)
   end
 end
 
-function radar.attach(stage, skin)
+function radar.attach(stage, skin, faction)
   radar.detach()
   if not stage then
     return false
   end
   -- (E262 12-14) skin(obj): the faction's frames for the cover's pictures (cover)
-  s = { root = stage, open = false, skin = game.hudFrameSkin and game.hudFrameSkin() and skin or nil }
+  s = { root = stage, faction = faction, open = false, skin = game.hudFrameSkin and game.hudFrameSkin() and skin or nil }
   setUp()
   local panel = child("panel")
   if panel then
@@ -220,7 +220,8 @@ function radar.update(ms)
     return
   end
   local p = game.player()
-  cover(s.movieMode == true or (p ~= nil and p.radar == true))
+  -- (Uprising) Yuriko has no radar: the movie's code does not open its cover for her; only films are shown there
+  cover(s.movieMode == true or (p ~= nil and p.radar == true and s.faction ~= "Yuriko"))
   jammedFor(not s.movieMode and p and p.radarJam or 0)
   if s.dragging then
     if s.open then

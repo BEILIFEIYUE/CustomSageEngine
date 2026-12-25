@@ -107,10 +107,12 @@ void RA3AddToLiftSpecialPower::executeAt(const Coord3D &center)
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *u = iter->first(); u; u = iter->next())
 	{
-		if (u == caster || u->isEffectivelyDead() || u->isKindOf(KINDOF_STRUCTURE))
+		if (u == caster || u->isEffectivelyDead())
 			continue;
 		if (d->m_filter.isSet() && !d->m_filter.matches(u, caster))
 			continue;
+		if (std::find(m_stored.begin(), m_stored.end(), u->getID()) == m_stored.end())	// (0x7ABCE0: once)
+			m_stored.push_back(u->getID());
 		liftMod->addAreaLifted(u);
 		++liftedCount;
 	}
@@ -122,7 +124,7 @@ void RA3AddToLiftSpecialPower::executeAt(const Coord3D &center)
 		{
 			if (RA3FlingStoredSpecialPower *fling = dynamic_cast<RA3FlingStoredSpecialPower *>(*m))
 			{
-				if (fling->getLiftLinkId() == d->m_liftLinkId || fling->getStoreLinkId() == d->m_storeLinkId)
+				if (fling->getStoreLinkId() == d->m_storeLinkId)
 				{
 					fling->pauseCountdown(FALSE);
 					fling->setReadyFrame(TheGameLogic->getFrame());

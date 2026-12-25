@@ -51,5 +51,20 @@ public:
 
 	static RA3DynamicsUpdate *of( const Object *obj );
 
+	/// (Uprising 0x922B00) thrown: with that velocity (a second), falling by gravity (a second squared), till it touches the ground or
+	/// something; then its collide modules are told. thrower: what it does not touch
+	void launch( const Coord3D &velocity, Real gravity, ObjectID thrower );
+	Bool isFlying() const { return m_flying; }
+
 	virtual UpdateSleepTime update() override;
+
+private:
+	Object *touched( const Coord3D &at ) const;
+
+	Bool m_flying = FALSE;
+	Coord3D m_from = { 0.0f, 0.0f, 0.0f };
+	Coord3D m_velocity = { 0.0f, 0.0f, 0.0f };
+	Real m_gravity = 0.0f;
+	UnsignedInt m_launched = 0;
+	ObjectID m_thrower = INVALID_ID;
 };

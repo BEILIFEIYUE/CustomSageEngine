@@ -74,6 +74,26 @@ void RA3DamageDynamicsCollide::onCollide(Object *other, const Coord3D *, const C
 	if (m_lastImpactFrame == now)
 		return;
 
+	// (0x7E8CB0: only while its dynamics run, and not against another one; what it hits takes the damage, all of it from MaxMagnitude
+	// on, and with OnlyKillOwnerWhenTriggered it dies)
+	if (RA3WeaponStatuses::isOn(obj, "DYNAMICS_SIMULATION_ACTIVE"))
+	{
+		if (other != nullptr && RA3WeaponStatuses::isOn(other, "DYNAMICS_SIMULATION_ACTIVE"))
+			return;
+		if (other != nullptr && d->m_damageAmount > 0.0f && !other->isEffectivelyDead())
+		{
+			DamageInfo hit;
+			hit.in.m_damageType = d->m_damageType;
+			hit.in.m_deathType = d->m_deathType;
+			hit.in.m_sourceID = obj->getID();
+			hit.in.m_amount = d->m_damageAmount;
+			other->attemptDamage(&hit);
+		}
+		if (d->m_killSelfOnImpact)
+			obj->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+		return;
+	}
+
 	PhysicsBehavior *phys = obj->getPhysics();
 	RA3PhysicsBehavior *ra3Phys = RA3PhysicsBehavior::of(obj);
 	const Bool isFlung = RA3WeaponStatuses::isOn(obj, "FLUNG_INTO_AIR") || (ra3Phys && ra3Phys->ra3InFlight());

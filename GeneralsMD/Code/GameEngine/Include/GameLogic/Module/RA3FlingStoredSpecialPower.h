@@ -46,8 +46,8 @@ class RA3FlingStoredSpecialPowerModuleData : public RA3SpecialPowerModuleData
 public:
 	Int m_liftLinkId = 0;
 	Int m_storeLinkId = 0;
-	Real m_minVelocity = 800.0f;
-	Real m_maxVelocity = 800.0f;
+	Real m_minVelocity = 100.0f;
+	Real m_maxVelocity = 300.0f;
 	std::vector<std::pair<AsciiString, AsciiString> > m_objectMap;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -65,11 +65,11 @@ public:
 	Int getLiftLinkId() const { return getRA3FlingStoredSpecialPowerModuleData()->m_liftLinkId; }
 	Int getStoreLinkId() const { return getRA3FlingStoredSpecialPowerModuleData()->m_storeLinkId; }
 
-	virtual void doSpecialPower(UnsignedInt commandOptions) override;
 	virtual void doSpecialPowerAtObject(Object *obj, UnsignedInt commandOptions) override;
 	virtual void doSpecialPowerAtLocation(const Coord3D *loc, Real angle, UnsignedInt commandOptions) override;
 
 private:
+	class RA3AddToLiftSpecialPower *storePower() const;
 	void flingAllTo(const Coord3D &targetPos);
 };
 

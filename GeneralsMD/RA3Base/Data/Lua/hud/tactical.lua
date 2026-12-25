@@ -48,6 +48,7 @@ local commandmodebar = require("hud.commandmodebar")
 local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the tooltip
 local tutorial = require("hud.tutorial")
 local objectives = require("hud.objectives")
+local yuriko = require("hud.yuriko")
 
 local hud = {}
 
@@ -70,7 +71,8 @@ local HIDDEN = { "shroud", "inputShield", "fadeSurface", "letterBoxLayer", "wate
 local FACTIONS = { Allies = "Allies", Soviet = "Soviet", Japan = "Japan", FactionAllies = "Allies",
                    FactionSoviet = "Soviet", FactionJapan = "Japan",
                    RAUAllies = "Allies", RAUSoviet = "Soviet", RAUJapan = "Japan",
-                   FactionRAUAllies = "Allies", FactionRAUSoviet = "Soviet", FactionRAUJapan = "Japan" }
+                   FactionRAUAllies = "Allies", FactionRAUSoviet = "Soviet", FactionRAUJapan = "Japan",
+                   Yuriko = "Yuriko", FactionYuriko = "Yuriko" }
 
 -- every clip down from obj that has the faction's frame goes there
 local function toFaction(obj, faction, depth)
@@ -133,10 +135,11 @@ function hud.onShow(screen)
   local upper = screen:find("upperSidebarLayer")
   if upper then
     upper:gotoAndStop("_on")
-    -- Uprising's TacticalHUD places an unnamed Yuriko campaign psionic radar overlay clip at depth 21 on _fadeIn/_on
+    -- Uprising's TacticalHUD places an unnamed Yuriko campaign psionic radar overlay clip at depth 21 on _fadeIn/_on; its own code
+    -- hides it for the other factions
     for _, c in ipairs(upper:children()) do
       if c.name ~= "upperSidebar" then
-        c.visible = false
+        c.visible = yuriko.is(hud.faction())
       end
     end
   end
@@ -164,9 +167,9 @@ function hud.onShow(screen)
   local skin = function(obj)
     toFaction(obj, faction, 0)
   end
-  powers.attach(hud.parts["tacticalhudplayerpowersbar"], skin)
+  powers.attach(hud.parts["tacticalhudplayerpowersbar"], skin, faction)
   selection.attach(hud.parts["tacticalhudselectiondetails"], skin, faction)
-  radar.attach(hud.parts["tacticalhudradar"], skin)   -- (E262 12-14: the cover's pictures at the faction's frame, hud/radar.lua)
+  radar.attach(hud.parts["tacticalhudradar"], skin, faction)   -- (E262 12-14: the cover's pictures at the faction's frame, hud/radar.lua)
   commandmodebar.attach(hud.parts["tacticalhudcommandmodebar"], skin, faction, function()
     pausemenu.open()
   end)
@@ -188,8 +191,14 @@ function hud.onShow(screen)
     end
   end
   experience.attach(hud.parts["tacticalhudexperiencepanel"], hud.toggleStore)
+  if yuriko.is(faction) then
+    yuriko.place(screen)
+    if hud.parts["tacticalhudexperiencepanel"] then
+      yuriko.experience(hud.parts["tacticalhudexperiencepanel"])
+    end
+  end
   objectives.attach(screen, hud.parts["tacticalhudradar"])
-  tutorial.attach(screen, skin)
+  tutorial.attach(screen, skin, faction)
   -- (E182 12-07, the interface package: PT6-C1) the tooltip's movie in the helpBox layer (over the rest; not one of the parts:
   -- it has no faction frames)
   local helpStage = screen:find("main.helpBox")   -- (E193: main's child, depth 27)
@@ -231,6 +240,9 @@ function hud.onUpdate(screen, ms)
   powers.update(ms)
   experience.update()
   selection.update(ms)
+  if yuriko.is(hud.faction()) and hud.parts and hud.parts["tacticalhudselectiondetails"] then
+    yuriko.panel(hud.parts["tacticalhudselectiondetails"])
+  end
   radar.update(ms)
   commandmodebar.update()
   timers.update(ms)

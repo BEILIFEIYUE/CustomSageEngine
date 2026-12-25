@@ -112,7 +112,7 @@ void RA3AddToLureSpecialPower::executeAt(const Coord3D &center, Object *explicit
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *u = iter->first(); u; u = iter->next())
 	{
-		if (u == caster || u->isEffectivelyDead() || u->isKindOf(KINDOF_STRUCTURE))
+		if (u == caster || u->isEffectivelyDead())
 			continue;
 		if (d->m_filter.isSet() && !d->m_filter.matches(u, caster))
 			continue;

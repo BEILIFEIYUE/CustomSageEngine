@@ -45,6 +45,7 @@ public:
 	virtual void onClientUpdate() override;
 	virtual void onModesCleared() override { m_reverseMoveMode = FALSE; }
 	virtual const Drawable *standIn( const Drawable *draw ) const override;
+	virtual Bool selectionIsLocked() const override;
 	virtual void onInputDisabled() override;
 	virtual void onTargetPicking( const CommandButton *command ) override;
 	virtual Bool showsOwnTexts() const override;

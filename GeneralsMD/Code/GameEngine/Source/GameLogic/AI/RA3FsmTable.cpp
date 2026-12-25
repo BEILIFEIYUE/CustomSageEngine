@@ -1343,6 +1343,7 @@ const SageFsm::MachineDef MOVE_OUT_OF_THE_WAY_MACHINE =
 /// facing (prepareChild; see 87), and the facing is taken off the AI as 1 ends. Gaps: the second point and +124 (we
 /// carry none); 6D9320 (IDA round 19 fsm19.c 1499-1513, E1) also sets AI+496 and AI+324 to 0: which of ours they are is
 /// not known (not written; round 20)
+extern const SageFsm::MachineDef RAU_GUARD_OBJECT_MACHINE;
 class RA3UnitMoveToGoalState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitMoveToGoalState, "RA3UnitMoveToGoalState" )
@@ -1390,6 +1391,9 @@ protected:
 		// attack machines' is none, Goal_setPoint's FLT_MAX), not the move order's
 		if ( const SageChildMachine *parent = dynamic_cast<const SageChildMachine *>( getMachine() ) )
 		{
+			// (Uprising 0x6156B0: the point only, not the object: a guard walks to its place by what it guards)
+			if ( parent->getDef() == &RAU_GUARD_OBJECT_MACHINE )
+				child->setGoalObject( nullptr );
 			child->setAngle( parent->getAngle() );
 			// (SG2, MAYADJUST) 609A70 copies the machine's +124 too (7FF410: the guard's 0 into its move)
 			if ( mayAdjustOn() && ( parent->getFlags() & CHILD_NO_PICK ) != 0 )
@@ -6002,6 +6006,122 @@ const SageFsm::MachineDef GUARD_AREA_MACHINE =
 	"GuardAreaStateMachine", 0x802BC0, GUARD_AREA_ROWS, (UnsignedShort)( sizeof(GUARD_AREA_ROWS) / sizeof(GUARD_AREA_ROWS[0]) )
 };
 
+//-------------------------------------------------------------------------------------------------
+// Uprising's 80 UnitAIGuardObjectState (ra3ep1_1.0.game 0x846320 makes its child 0x846120, goal type 1: the object guarded).
+// Only rauGuardObject starts it: what Yuriko lures (LureObjectsUpdate 0x7FA460)
+//-------------------------------------------------------------------------------------------------
+
+/// 0x810D60: the owner's target (0x70E460) within the AI's guard range (vt+0x23C) of the object guarded, and 0x80B710
+Bool rauGuardedTargetNear( State *state, const Object *victim )
+{
+	const Object *guarded = state->getMachineGoalObject();
+	const AIUpdateInterface *ai = state->getMachineOwner()->getAI();
+	if ( guarded == nullptr || victim == nullptr || ai == nullptr || victim->isEffectivelyDead() )
+		return false;
+	const Real dx = guarded->getPosition()->x - victim->getPosition()->x, dy = guarded->getPosition()->y - victim->getPosition()->y;
+	const Real range = RA3AIUpdateInterface::fromAI(ai)->rauGuardAttackRange();
+	return range * range - ( dy * dy + dx * dx ) >= 0.0f;
+}
+Bool rauGuardVictim( State *state, Int arg )
+{
+	return guardVictim( state, arg ) && rauGuardedTargetNear( state, state->getMachineOwner()->getAI()->getCurrentVictim() );
+}
+/// 0x810E10: not 0x810D60
+Bool rauGuardVictimGone( State *state, Int arg )
+{
+	const AIUpdateInterface *ai = state->getMachineOwner()->getAI();
+	return ai == nullptr || !rauGuardedTargetNear( state, ai->getCurrentVictim() );
+}
+/// 0x803CB0: every 5th frame, the object guarded (not IMMOBILE) further than 5 (25, squared) from where 85 last saw it (machine +56)
+Bool rauGuardedMoved( State *state, Int arg )
+{
+	const Object *guarded = state->getMachineGoalObject();
+	if ( ( TheGameLogic->getFrame() + (UnsignedInt)state->getMachineOwner()->getID() ) % 5u != 0 )
+		return false;
+	if ( guarded == nullptr || guarded->isKindOf( KINDOF_IMMOBILE ) )
+		return false;
+	const SageChildMachine *child = dynamic_cast<const SageChildMachine *>( state->getMachine() );
+	if ( child == nullptr )
+		return false;
+	const Real dx = guarded->getPosition()->x - child->getOffset().x, dy = guarded->getPosition()->y - child->getOffset().y;
+	return dx * dx + dy * dy > 25.0f;
+}
+
+/// 0x7FB0B0 AIComputeGuardPositionState (enter 0x8006E0): the point is the guarded object's place and the AI's offset turned by its
+/// angle; where it was is kept (the child's offset field: our machine's +56)
+class RAUComputeGuardPositionState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RAUComputeGuardPositionState, "RAUComputeGuardPositionState" )
+public:
+	RAUComputeGuardPositionState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		const Object *guarded = getMachineGoalObject();
+		const AIUpdateInterface *ai = getMachineOwner()->getAI();
+		SageChildMachine *child = dynamic_cast<SageChildMachine *>( getMachine() );
+		if ( guarded == nullptr || ai == nullptr || child == nullptr )
+			return STATE_SUCCESS;	// (0x8006E0 returns -1 always)
+		const Coord3D at = *guarded->getPosition(), off = RA3AIUpdateInterface::fromAI(ai)->rauGuardOffset();
+		const Real c = DetMath::cos( guarded->getOrientation() ), s = DetMath::sin( guarded->getOrientation() );
+		Coord3D to;
+		to.x = ( c * off.x - off.y * s ) + at.x;
+		to.y = ( off.y * c + s * off.x ) + at.y;
+		to.z = off.z + at.z;
+		child->setGoalPoint( &to, FLT_MAX );
+		Coord2D was;
+		was.x = at.x;
+		was.y = at.y;
+		child->setOffset( was );
+		return STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+};
+RAUComputeGuardPositionState::~RAUComputeGuardPositionState() { }
+State *makeRAUComputeGuardPosition( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RAUComputeGuardPositionState)( machine, def ); }
+
+/// 0xC6D340 (1 and 0), 0xC6D300 (10)
+const SageFsm::CondDef RAU_GUARD_OBJECT_WAIT_CONDS[] =
+{
+	{ &rauGuardVictim,  10, 0, "victim near what it guards (0x810D60)" },
+	{ &rauGuardedMoved, 85, 0, "what it guards moved (0x803CB0)" },
+};
+const SageFsm::CondDef RAU_GUARD_OBJECT_ATTACK_CONDS[] =
+{
+	{ &rauGuardVictimGone, 85, 0, "no victim near what it guards (0x810E10)" },
+	{ &guardTooFar,        85, 0, "too far from the guard point (0x80B680)" },
+	{ &guardPathLeaves,    8,  0, "the path leaves the guard range (0x845EF0)" },
+};
+/// 0x846120 (goal type 1; 85 the default)
+const SageFsm::StateDef RAU_GUARD_OBJECT_ROWS[] =
+{
+	{ 85, "AIComputeGuardPositionState", &makeRAUComputeGuardPosition, 0, 1, 1, nullptr, 0, nullptr, 0 },
+	{ 1,  "UnitAIMoveToGoalState",       &makeMoveToGoal,   0, 0, 0, RAU_GUARD_OBJECT_WAIT_CONDS, 2, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 0,  "UnitAIGuardIdleState",        &makeBusy,         0, 0, 0, RAU_GUARD_OBJECT_WAIT_CONDS, 2, nullptr,
+		SageFsm::SF_IDLE | SageFsm::SF_GUARD_IDLE },
+	{ 10, "UnitAIAttackObjectState",     &makeAttackVictim, (Int)AI_ATTACK_OBJECT, 85, 8, RAU_GUARD_OBJECT_ATTACK_CONDS, 3,
+		&ATTACK_OBJECT_MACHINE, SageFsm::SF_ATTACK },
+	{ 8,  "UnitAITimedIdleState",        &makeTimedIdle,    GUARD_WAIT_FRAMES, 85, 0, nullptr, 0, nullptr, SageFsm::SF_IDLE },
+};
+const SageFsm::MachineDef RAU_GUARD_OBJECT_MACHINE =
+{
+	"GuardObjectStateMachine", 0x846120, RAU_GUARD_OBJECT_ROWS,
+	(UnsignedShort)( sizeof(RAU_GUARD_OBJECT_ROWS) / sizeof(RAU_GUARD_OBJECT_ROWS[0]) )
+};
+class RAUGuardObjectState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RAUGuardObjectState, "RAUGuardObjectState" )
+public:
+	RAUGuardObjectState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+};
+RAUGuardObjectState::~RAUGuardObjectState() { }
+State *makeRAUGuardObject( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RAUGuardObjectState)( machine, def ); }
+const SageFsm::StateDef RAU_GUARD_OBJECT_ROOT =
+{
+	RA3States::GUARD_OBJECT, "UnitAIGuardObjectState", &makeRAUGuardObject, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0,
+	&RAU_GUARD_OBJECT_MACHINE, 0
+};
+
 /// (F5) mode 7's rows (810BD0, root_callbacks.tsv, success and failure 0): 16 (param AI_GUARD) and 79 (no AIStateType:
 /// param -1, unreached). Put into UNIT_ROOT by buildGuardRows
 const SageFsm::StateDef GUARD_ROWS[] =
@@ -9767,7 +9887,7 @@ const UnsignedShort ROOT_COUNT = (UnsignedShort)( sizeof(ROOT_ROWS) / sizeof(ROO
 /// AIStateMachine: AIMoveToState, success and failure 76; the helicopters' and jets' modes: JetAIMoveToGoalState with
 /// 812610). (F2 part 2) Mode 3 (Horde) has these rows too; the miners' 9 / 10 only 1 (MINER_ROOT)
 /// (F4) and after them, mode 7's roots Generals has no AIStateType for (addUnitRootRow)
-const UnsignedShort RA3_ONLY_ROOTS = 20;	// 59 (F4), 79 (F5), 77 (F9), 81, 93 / 94 / 95 (F8), 96 (F7), 54 (S-C1), JET_ROWS (11)
+const UnsignedShort RA3_ONLY_ROOTS = 21;	// 59 (F4), 79 (F5), 80 (Uprising), 77 (F9), 81, 93 / 94 / 95 (F8), 96 (F7), 54 (S-C1), JET_ROWS (11)
 SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + RA3_ONLY_ROOTS ];
 SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
 
@@ -10129,6 +10249,8 @@ void buildGuardRows()
 		return;
 	for ( const SageFsm::StateDef &row : GUARD_ROWS )
 		addUnitRootRow( row );
+	if ( Sage::isUprisingData() )
+		addUnitRootRow( RAU_GUARD_OBJECT_ROOT );
 }
 
 /// (F9) root 15's 7F2430 as the original has it: -> 77 (F6's insideGoal)

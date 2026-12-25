@@ -138,8 +138,11 @@ public:
 
 protected:
 	virtual Bool isYurikoReflectShield() const { return FALSE; }
-	virtual void onShieldAbsorbedDamage(Object * /*source*/, Real /*amount*/, DamageType /*incomingType*/, const Coord3D * /*hitPos*/) const {}
-	virtual void onShieldCaughtShot(const Coord3D & /*hitPos*/) const {}
+	virtual void onShieldAbsorbedDamage(Object * /*source*/, const DamageInfo & /*damage*/) const {}
+	/// TRUE: it dealt with the shot itself (it does not go off)
+	virtual Bool onShieldCaughtShot(Object * /*shot*/, const Coord3D & /*hitPos*/) const { return FALSE; }
+	/// (Uprising 0x7843F0) where the way from -> to meets the sphere. FALSE: nowhere
+	Bool rauSurfaceHit(const Coord3D &from, const Coord3D &to, Coord3D &hit) const;
 
 private:
 	Bool takes(const Object *victim, const DamageInfo *damage) const;

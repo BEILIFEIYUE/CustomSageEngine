@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/RA3AIData.h"
+#include "Common/RA3Tutorial.h"
 
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
@@ -1593,6 +1594,12 @@ Bool campaignSkirmishAINew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool mapAIOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TUTORIAL_AI_OLD");
+	return campaignSkirmishAINew() && (RA3Tutorial::state().lesson == 0 || !(v != nullptr && v[0] == '1'));
 }
 
 Bool coopPartnerOn()

@@ -100,6 +100,9 @@ local function input(event, x, y)
     return true
   elseif event == "release" then
     local at = game.pick(x, y)
+    if at.x and a.takes and not a.takes(at) then
+      return true	-- (not there: it is aimed still)
+    end
     if at.x then
       finishPick()	-- (first: what it does may aim again)
       a.fn(at.x, at.y, at)
@@ -115,6 +118,13 @@ function aim.start(what, fn, clickMode, step, at, onCancel)
   ui.capture(input, lost)
   cursor(what, step, at)
   mode(current, true)
+end
+
+-- what is aimed goes only where takes(picked) says so
+function aim.only(takes)
+  if current then
+    current.takes = takes
+  end
 end
 
 function aim.cancel()
@@ -135,6 +145,9 @@ function aim.at(x, y, picked)
   local a = current
   if not a then
     return false
+  end
+  if a.takes and not a.takes(picked or { x = x, y = y }) then
+    return true
   end
   finishPick()
   a.fn(x, y, picked or { x = x, y = y })

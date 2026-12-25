@@ -121,6 +121,8 @@ struct MovieSubtitle
 	std::string text;			///< UTF-8 localized line (prefix *[start:duration] stripped)
 };
 std::vector<MovieSubtitle> movieSubtitles(const char *movieName);
+/// (0x608240, 0x6081D0) the parts of a film's text, "*[start:length]text[start:length]text...": seconds
+std::vector<MovieSubtitle> timedSubtitles(const std::string &textKey);
 
 // --- Campaign UI Data & Progress ---
 struct CampaignCommander

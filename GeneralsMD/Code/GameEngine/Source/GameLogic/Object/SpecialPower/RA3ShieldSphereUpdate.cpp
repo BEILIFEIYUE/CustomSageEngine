@@ -428,7 +428,7 @@ Bool RA3ShieldSphereUpdate::absorbs(const Object *victim, const DamageInfo *dama
 		shield->m_absorbed += incomingAmt;
 		if (shield->isYurikoReflectShield())
 			if (Object *src = TheGameLogic->findObjectByID(damage->in.m_sourceID))
-				shield->onShieldAbsorbedDamage(src, incomingAmt, damage->in.m_damageType, nullptr);
+				shield->onShieldAbsorbedDamage(src, *damage);
 		const Real maxDamage = shield->getRA3ShieldSphereUpdateModuleData()->m_maxDamage;
 		if (maxDamage > 0.0f && shield->m_absorbed >= maxDamage)
 			shield->down();
@@ -450,6 +450,12 @@ Bool RA3ShieldSphereUpdate::absorbs(const Object *victim, const DamageInfo *dama
 // Athena 1376 stood still, the fit takes only its own z 210; R = 50 + 150 x (2000 - taken) / 2000) the middle (the owner's position, the
 // Athena's data has no PositionOffset) and the radius' rule (getRadius' ra3AbsorbOn way) are the original's too: no longer STAND-INs (the
 // comment only; the falling bombs' sweep here is BOMB-9's ra3SweepShot's stand-in all the same)
+//-------------------------------------------------------------------------------------------------
+Bool RA3ShieldSphereUpdate::rauSurfaceHit(const Coord3D &from, const Coord3D &to, Coord3D &hit) const
+{
+	return ra3SegmentSphere(ra3Middle(), getRadius(), from, to, hit);
+}
+
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3SweepHit(const Object *projectile, const Coord3D &from, const Coord3D &to, Coord3D &hit)
 {
@@ -565,7 +571,10 @@ void RA3ShieldSphereUpdate::ra3Scan()
 	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
-	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, getRadius(), FROM_CENTER_2D, nullptr);
+	// (Uprising 0x785420, as 7731D0: round the place, its owner too. Red Alert 3's own shields here still leave the owner out)
+	SimpleObjectIterator *iter = isYurikoReflectShield()
+		? ThePartitionManager->iterateObjectsInRange(obj->getPosition(), getRadius(), FROM_CENTER_2D, nullptr)
+		: ThePartitionManager->iterateObjectsInRange(obj, getRadius(), FROM_CENTER_2D, nullptr);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *o = iter->first(); o; o = iter->next())
 	{
@@ -662,9 +671,10 @@ Bool RA3ShieldSphereUpdate::ra3Absorb(const Object *victim, DamageInfo *damage, 
 		m_absorbed = top;
 	if (damage->in.m_amount > over)
 		damage->in.m_amount = over;
-	if (isYurikoReflectShield() && origAmount > over)
+	// (Uprising 0x7CAC80: only a hit it took whole; no longer the amount left)
+	if (isYurikoReflectShield() && over <= 0.0f && shot == INVALID_ID)
 		if (Object *mutableSrc = TheGameLogic->findObjectByID(damage->in.m_sourceID))
-			onShieldAbsorbedDamage(mutableSrc, origAmount - over, type, nullptr);
+			onShieldAbsorbedDamage(mutableSrc, *damage);
 	return over <= 0.0f;
 }
 
@@ -821,7 +831,8 @@ void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, RA3ProjectileUpdate *proj
 		fprintf(stderr, "[ra3shield] frame %u %s %u catches %s %u at %.1f %.1f %.1f (its middle %.1f %.1f %.1f, radius %.1f, off it %.2f; the step %.1f %.1f %.1f -> %.1f %.1f %.1f)\n",
 			TheGameLogic->getFrame(), owner->getTemplate()->getName().str(), (unsigned)owner->getID(), shot->getTemplate()->getName().str(),
 			(unsigned)shot->getID(), at.x, at.y, at.z, middle.x, middle.y, middle.z, radius, gap, from.x, from.y, from.z, to.x, to.y, to.z);
-	caught->onShieldCaughtShot(at);
+	if (caught->onShieldCaughtShot(shot, at))
+		return;
 	if (bezier != nullptr)
 		bezier->ra3ShieldGoOff(at, owner->getID());
 	else if (proj != nullptr)

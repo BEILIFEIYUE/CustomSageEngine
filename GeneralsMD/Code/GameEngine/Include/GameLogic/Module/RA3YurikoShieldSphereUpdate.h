@@ -21,6 +21,7 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 
 class SageFXList;
+class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
 // RA3YurikoShieldSphereUpdate -- 1:1 module for YurikoShieldSphereUpdate.xsd (RAU 0x007CAC80)
@@ -45,6 +46,9 @@ public:
 
 protected:
 	virtual Bool isYurikoReflectShield() const override { return TRUE; }
-	virtual void onShieldAbsorbedDamage(Object *source, Real amount, DamageType incomingType, const Coord3D *hitPos) const override;
-	virtual void onShieldCaughtShot(const Coord3D &hitPos) const override;
+	virtual void onShieldAbsorbedDamage(Object *source, const DamageInfo &damage) const override;
+	virtual Bool onShieldCaughtShot(Object *shot, const Coord3D &hitPos) const override;
+
+private:
+	void fireBack(Object *at, const Coord3D &hit, const WeaponTemplate *weapon, const DamageInfo *damage) const;
 };
