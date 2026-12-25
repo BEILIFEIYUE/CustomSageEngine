@@ -694,6 +694,8 @@ static Real ra3PathLeft(Path *path, const Coord3D &pos, PathNode **segStart)
 	return left;
 }
 
+Real RA3AIUpdateInterface::ra3ChainLeft( Path *path, const Coord3D &pos ) { return ra3PathLeft( path, pos, nullptr ); }
+
 /// OpenCNC (e5_r29; IDA round 29 A 29.1.1 (2), E1: 6B45F0's ring 1 -> 70D950 -> 6B4830) a cut route search's extend runs in
 /// the pathfinder's ring 1 in the frame of the cut (RA3Pathfinder::ra3Ring1Run), as a queued extend would (doPathfind), a
 /// complete path's too (6D9200 pushes on the cut whatever the NORMAL search gave; 70D950 / 6B4830 extend any path)
@@ -5608,6 +5610,12 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		case AICMD_FOLLOW_PATH_APPEND:
 			privateFollowPathAppend(&parms->m_pos, parms->m_cmdSource);
 			break;
+		case AICMD_ATTACKMOVE_FOLLOW_PATH:
+		{
+			std::vector<Coord3D> coords = parms->m_coords;
+			privateAttackFollowPath(&coords, parms->m_cmdSource);
+			break;
+		}
 		case AICMD_FOLLOW_EXITPRODUCTION_PATH:
 		{
 			std::vector<Coord3D> coords = parms->m_coords;
@@ -6040,8 +6048,9 @@ Bool RA3AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 			return FALSE;
 		if (const_cast<RA3AIUpdateInterface *>(rai)->getGoalObject() == me)
 			return FALSE;
-		AIGroup *g = const_cast<Object *>(requester)->getGroup();
-		if (g != nullptr && g == const_cast<Object *>(me)->getGroup())
+		if (RA3Pathfinder::ra3SentTogether(requester, me))	// (6DD310)
+			return FALSE;
+		if (RA3Pathfinder::ra3OrderClaimOn() && rai->getRA3GroupOrder() != 0 && rai->getRA3GroupOrder() == getRA3GroupOrder())	// (AI+468)
 			return FALSE;
 	}
 	const ThingTemplate *mt = me->getTemplate(), *rt = requester->getTemplate();
@@ -6086,7 +6095,7 @@ Bool RA3AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 	{
 		if (m_waitingForPath)
 			return FALSE;
-		if (me->getFormationID() != NO_FORMATION_ID && me->getFormationID() == requester->getFormationID())
+		if (!RA3Pathfinder::ra3OrderClaimOn() && me->getFormationID() != NO_FORMATION_ID && me->getFormationID() == requester->getFormationID())
 			return FALSE;
 	}
 	if (!isIdle())
@@ -6132,7 +6141,7 @@ Bool RA3AIUpdateInterface::ra3FindMoveAwayPath()
 	// claim when the move begins, as before
 	if (RA3Pathfinder::ra3E1R4(getObject()) && m_path->getLastNode() != nullptr
 		&& !(GGC_LOGIC_ENV("GGC_RA3_MOVEAWAY_CLAIM_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVEAWAY_CLAIM_OLD")[0] == '1'))
-		TheAI->pathfinder()->updateGoal(getObject(), m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer());
+		RA3Pathfinder::get()->updateGoalOfOrder(getObject(), m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer());
 	wakeUpNow();
 	if (!getObject()->isKindOf(KINDOF_NO_COLLIDE))
 		TheAI->pathfinder()->moveAllies(getObject(), m_path);

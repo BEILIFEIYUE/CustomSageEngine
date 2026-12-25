@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include <algorithm>
+#include <functional>
 
 #include <map>
 #include <vector>
@@ -241,9 +242,104 @@ static Bool refusedPlace( GameMessage::Type type, GameMessage *msg, const Player
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 4F23E0: the orders of a selection that are no move (RA3GroupOrders). FALSE: Command & Conquer 3, or their switches: the shared cases
+static Bool orderSelection( GameMessage::Type type, GameMessage *msg, AIGroup &group )
+{
+	const std::vector<ObjectID> &ids = group.getAllIDs();
+	const auto objectAt = [msg]( Int i ) { return TheGameLogic->findObjectByID( msg->getArgument( i )->objectID ); };
+	const auto each = [&ids]( const std::function<void( AIUpdateInterface * )> &tell )
+	{
+		for (const ObjectID id : ids)
+			if (Object *obj = TheGameLogic->findObjectByID( id ))
+				if (AIUpdateInterface *ai = obj->getAI())
+					tell( ai );
+	};
+	switch (type)
+	{
+		case GameMessage::MSG_DO_ATTACK_OBJECT:
+		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
+			if (!RA3GroupOrders::attacksOwn())
+				return FALSE;
+			if (Object *victim = objectAt( 0 ))
+			{
+				group.releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+				RA3GroupOrders::attack( ids, victim, type == GameMessage::MSG_DO_FORCE_ATTACK_OBJECT );
+			}
+			return TRUE;
+		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND:
+			if (!RA3GroupOrders::attacksOwn() || RA3GameLogic::get()->forceAttackKeepsToPrimaryWeapon())
+				return FALSE;
+			group.releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+			RA3GroupOrders::attackGround( ids, msg->getArgument( 0 )->location );
+			return TRUE;
+		case GameMessage::MSG_ENTER:
+			if (!RA3GroupOrders::entersOwn())
+				return FALSE;
+			if (Object *target = objectAt( 1 ))
+			{
+				group.releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+				RA3GroupOrders::enter( ids, target );
+			}
+			return TRUE;
+		case GameMessage::MSG_EVACUATE:
+			if (!RA3GroupOrders::evacuatesOwn())
+				return FALSE;
+			group.releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+			RA3GroupOrders::evacuate( ids );
+			return TRUE;
+		case GameMessage::MSG_DO_STOP:
+		{
+			if (!RA3GroupOrders::stopsOwn())
+				return FALSE;
+			std::vector<Object *> units;
+			for (const ObjectID id : ids)
+				if (Object *obj = TheGameLogic->findObjectByID( id ))
+					units.push_back( obj );
+			RA3GroupOrders::stop( units, CMD_FROM_PLAYER );
+			return TRUE;
+		}
+		case GameMessage::MSG_DO_SCATTER:
+			if (!RA3GroupOrders::on())
+				return FALSE;
+			RA3GroupOrders::scatter( ids );
+			return TRUE;
+		case GameMessage::MSG_DO_GUARD_POSITION:
+			if (!RA3GroupOrders::on())
+				return FALSE;
+			each( [msg]( AIUpdateInterface *ai )		// (536: 82D110, command 29)
+				{ ai->aiGuardPosition( &msg->getArgument( 0 )->location, static_cast<GuardMode>(msg->getArgument( 1 )->integer), CMD_FROM_PLAYER ); } );
+			return TRUE;
+		case GameMessage::MSG_DO_GUARD_OBJECT:
+			return RA3GroupOrders::guardsOwn();		// (537: 868E90, a bare return: nobody does anything)
+		case GameMessage::MSG_DOCK:
+			if (!RA3GroupOrders::on())
+				return FALSE;
+			if (Object *dock = objectAt( 0 ))		// (530: 82CE80, command 23)
+				each( [dock]( AIUpdateInterface *ai ) { ai->aiDock( dock, CMD_FROM_PLAYER ); } );
+			return TRUE;
+		case GameMessage::MSG_GET_REPAIRED:
+			if (!RA3GroupOrders::on())
+				return FALSE;
+			if (Object *depot = objectAt( 0 ))		// (no message of 1.12's)
+				each( [depot]( AIUpdateInterface *ai ) { ai->aiGetRepaired( depot, CMD_FROM_PLAYER ); } );
+			return TRUE;
+		case GameMessage::MSG_GET_HEALED:
+			if (!RA3GroupOrders::on())
+				return FALSE;
+			if (Object *depot = objectAt( 0 ))		// (the same)
+				each( [depot]( AIUpdateInterface *ai ) { ai->aiGetHealed( depot, CMD_FROM_PLAYER ); } );
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Player *player, AIGroupPtr &group )
 {
 	if (refusedPlace(type, msg, player))
+		return TRUE;
+	if (group && orderSelection(type, msg, *pointerOf(group)))
 		return TRUE;
 	switch (type)
 	{
@@ -327,7 +423,8 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 				{
 					group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
 					RA3GroupOrders::drag( group->getAllIDs(), msg->getArgument( 0 )->location, msg->getArgument( 1 )->real,
-						msg->getArgumentCount() > 3 ? msg->getArgument( 3 )->integer : -1, msg->getArgumentCount() > 2 && msg->getArgument( 2 )->boolean );
+						msg->getArgumentCount() > 3 ? msg->getArgument( 3 )->integer : -1, msg->getArgumentCount() > 2 && msg->getArgument( 2 )->boolean,
+						msg->getArgumentCount() > 4 && msg->getArgument( 4 )->boolean );
 				}
 				break;
 			}

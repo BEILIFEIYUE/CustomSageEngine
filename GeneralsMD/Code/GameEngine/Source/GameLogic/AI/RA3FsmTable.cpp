@@ -684,7 +684,8 @@ RA3TimedIdleState::~RA3TimedIdleState() { }
 /// 85 UnitAIGetMoveAwayFromPathState (enter 7EECB0 -> 73B350 -> 6B4CF0 type 7, update 8805C0; 17.1.3.4): a spot off the
 /// way of the last two askers' paths, and the goal; none: failure, to 8 when the search ran out of its budget, else 9999.
 /// Ours: RA3AIUpdateInterface::ra3FindMoveAwayPath (Generals' search with the original's rejections; its order and budget
-/// are Generals': not closed), the path set; none: 9999 (no budget)
+/// are Generals': not closed), the path set; none: 9999. (7EECB0, E1: +12 = 8 or 9999) the frame's searches used up: 8 idles a frame and
+/// 85 looks again: here it stays in 85 that frame. GGC_RA3_AWAY_BUDGET_OLD=1: 9999 too, it does not give way, as before
 class RA3GetMoveAwayFromPathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3GetMoveAwayFromPathState, "RA3GetMoveAwayFromPathState" )
@@ -693,9 +694,13 @@ public:
 	virtual StateReturnType onEnter() override
 	{
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
-		return ( ai && RA3AIUpdateInterface::fromAI(ai)->ra3FindMoveAwayPath() ) ? STATE_SUCCESS : STATE_FAILURE;
+		RA3Pathfinder::get()->ra3TakeAwayOverBudget();
+		if ( ai && RA3AIUpdateInterface::fromAI(ai)->ra3FindMoveAwayPath() )
+			return STATE_SUCCESS;
+		const Bool again = RA3Pathfinder::get()->ra3TakeAwayOverBudget() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_AWAY_BUDGET_OLD") );
+		return again ? STATE_CONTINUE : STATE_FAILURE;
 	}
-	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual StateReturnType update() override { return onEnter(); }
 	virtual void onExit( StateExitType status ) override { }
 protected:
 	virtual void crc( Xfer *xfer ) override { }
@@ -1675,7 +1680,7 @@ public:
 			else if ( !TheAI->pathfinder()->adjustDestination( obj, ai->getPathfindLocoProps(), &goal ) )
 				TheAI->pathfinder()->snapClosestGoalPosition( obj, &goal );
 			}	// (SG2: !pickOff)
-			TheAI->pathfinder()->updateGoal( obj, &goal, TheTerrainLogic->getLayerForDestination( &goal ) );
+			RA3Pathfinder::get()->updateGoalOfOrder( obj, &goal, TheTerrainLogic->getLayerForDestination( &goal ) );
 			// (rules 4, the dock package) remembered for 104's skip test (6114D0's pick): this point went there
 			if ( !pickOff )	// (SG2: nothing adjusted, nothing remembered)
 			if ( !skipMoveSnapOld() )
@@ -1726,7 +1731,7 @@ private:
 		{
 		}
 		else if ( m_adjust && path->getLastNode() )
-			TheAI->pathfinder()->updateGoal( obj, path->getLastNode()->getPosition(), path->getLastNode()->getLayer() );
+			RA3Pathfinder::get()->updateGoalOfOrder( obj, path->getLastNode()->getPosition(), path->getLastNode()->getLayer() );
 		else if ( m_airClaim )
 		{
 			// (E266 12-16, AIR_GOAL_SPREAD; R52TA-12) the air goal's claim stays where the pick made it (6B1B40 at 85's enter)
@@ -3209,6 +3214,16 @@ Bool spotViewBlocked( AttackSpotSearch &s, const Coord3D &at, ObjectID *blocker 
 	return attackViewBlocker( s.obj, at, s.target, s.at, blocker );
 }
 
+/// (813540 -> 6D9430, E1) too high over the cell to shoot from it: not asked of one that keeps a place in the air (a hovering Twinblade
+/// attacks from where it is). GGC_RA3_SPOT_AIR_OLD=1: asked of all, as before
+Bool tooHighOver( const Object *obj, const Coord3D &at )
+{
+	if ( obj->getPosition()->z - at.z <= 10.0f )
+		return false;
+	const AIUpdateInterface *ai = obj->getAI();
+	return !( ai != nullptr && ai->isAircraftThatAdjustsDestination() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_SPOT_AIR_OLD") ) );
+}
+
 /// (P-B PF-08, SPOT20) 813540 on the 20-unit cells: none there (off the map) -> no; not passable or the footprint not fitting
 /// (RA3Pathfinder::ra3Spot20Fits) or the owner more than 10 above the cell's place -> no, and the walk stops (+49); else yes when
 /// the weapon reaches T from the place (spotInReach) and the view is clear (attackViewBlocker), the place kept
@@ -3218,7 +3233,7 @@ Bool spotCell20( AttackSpotSearch &s, Int X, Int Y )
 	if ( pathfinder->ra3Cell( X, Y ) == nullptr )
 		return false;
 	const Coord3D at = pathfinder->ra3Spot20Point( s.obj, X, Y, s.L );
-	if ( !pathfinder->ra3Spot20Fits( s.obj, X, Y, s.L ) || s.obj->getPosition()->z - at.z > 10.0f )
+	if ( !pathfinder->ra3Spot20Fits( s.obj, X, Y, s.L ) || tooHighOver( s.obj, at ) )
 	{
 		s.stopped = TRUE;
 		return false;
@@ -3233,7 +3248,7 @@ Bool spotCell20( AttackSpotSearch &s, Int X, Int Y )
 /// 813540 (IDA round 22 A 22.1.6, f3e22.c E1): one cell, on the owner's layer (Cell_atOrAlt: a bridge's cell, else the
 /// ground's). None there: no. Not passable for the AI's surfaces (Cell_gateIsZero: ours validMovementPosition, not a
 /// crusher), the owner not fitting (SpatialQuery_Process: ours Pathfinder::checkDestination, ra3CellFits), or the
-/// owner more than 10 above the cell's place (unless the AI's Slot_code234: not known, not ours) -> no, and the walk
+/// owner more than 10 above the cell's place (unless it keeps a place in the air: tooHighOver) -> no, and the walk
 /// stops (+49). Else yes when the weapon reaches T from the cell's place (804620: spotInReach) and the view is clear
 /// (7F78D0, 69FED0: attackViewBlocker from there), the place kept
 Bool spotCell( AttackSpotSearch &s, Int x, Int y )
@@ -3248,7 +3263,7 @@ Bool spotCell( AttackSpotSearch &s, Int x, Int y )
 	const Coord3D at = cellSpot( x, y, s.center, layer );
 	if ( !pathfinder->validMovementPosition( FALSE, s.surfaces, cell )
 		|| !pathfinder->ra3CellFits( s.obj, x, y, layer, s.radius, s.center )
-		|| s.obj->getPosition()->z - at.z > 10.0f )
+		|| tooHighOver( s.obj, at ) )
 	{
 		s.stopped = TRUE;
 		return false;
@@ -3501,6 +3516,8 @@ public:
 			return STATE_FAILURE;
 		const Object *goalObj = getMachineGoalObject();
 		Coord3D pos = *getMachineGoalPosition();
+		if ( RA3Pathfinder::ra3OrderClaimOn() )	// (82B930: its goal claimed with 0: no more one of those the order sent)
+			RA3Pathfinder::get()->setGoalExtra( obj, 0 );
 		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->getRootStateMachine() );
 		if ( root != nullptr && root->getMode() == 16 && rauGunshipFsmOn() )
 		{
@@ -6406,6 +6423,9 @@ Bool mayStopHere( Object *obj )
 	const Coord3D *e = node->getPosition();
 	if ( ( e->x - p->x ) * ( e->x - p->x ) + ( e->y - p->y ) * ( e->y - p->y ) + ( e->z - p->z ) * ( e->z - p->z ) <= 100.0f )
 		return true;
+	// (7FDA80 -> 68CE40, 6AC440, 6A6E40, E1) on its cells of 20. GGC_RA3_STOP_CELL20_OLD=1: on ours of 10, as before
+	if ( stopCellTestNew() && RA3Pathfinder::get()->ra3Spot20Cells() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_STOP_CELL20_OLD") ) )
+		return RA3Pathfinder::get()->ra3FitsWhereItIs( obj );
 	Int radius = 0;
 	Bool center = FALSE;
 	TheAI->pathfinder()->radiusAndCenterOf( obj, radius, center );
@@ -11450,6 +11470,12 @@ Bool weaponsReachFrom( const Object *obj, const Weapon *weapon, const Coord3D &f
 	if ( target != nullptr )
 		return ( weaponAntiTakes( weapon, target ) && objectInRange( weapon, obj, &from, target ) ) || otherSlotReaches( obj, weapon, target, &from );
 	return weaponPointAntiTakes( weapon, &at ) && pointInRange( weapon, obj, &from, &at );
+}
+
+/// 725950 (E1) from where it is, its current weapon alone: what 786C80 asks (747220, 728540), the same test the attack's states go by
+Bool weaponInRange( const Object *obj, const Weapon *weapon, const Object *target, const Coord3D &at )
+{
+	return target != nullptr ? objectInRange( weapon, obj, obj->getPosition(), target ) : pointInRange( weapon, obj, obj->getPosition(), &at );
 }
 
 /// RA3Pathfinder::isAttackViewBlockedByObstacle: a unit's own test (6A3DB0 -> 69FED0), without the blocker

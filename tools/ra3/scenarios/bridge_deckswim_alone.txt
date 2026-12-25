@@ -1,0 +1,18 @@
+# Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow). The Riptide of bridge_deckswim's t38d ordered alone, the dog beside it without
+# an order, as in the recording (test13 seq 2868: 786940 is given (1010, 3450, 280)). Positions: the recording's, frame by frame.
+timebase: 15
+faction: Allied
+players: 1
+messages: on
+0: report bridges
+0: spawn hv me AlliedAntiInfantryVehicle_Ground at 1150.28 3529.97 facing 169.4 onwater
+0: spawn dg me AlliedScoutInfantry at 1150.98 3469.83 facing 169.4
+10: hv move at 1020.02 3469.76
+12: report hv dg
+12: expect hv distance at 1149.57 3529.73 < 0.3
+17: expect hv distance at 1135.06 3525.92 < 0.3
+39: report hv
+39: expect hv distance at 1008.12 3492.57 < 0.5
+53: report hv
+53: expect hv distance at 926.88 3471.22 < 0.5
+60: quit

@@ -191,6 +191,15 @@ void RA3LocomotorSet::addLocomotor( const RA3LocomotorTemplate *lt, Real setSpee
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3LocomotorSet::scalesWalls() const
+{
+	for (size_t i = 0; i < m_locomotors.size(); ++i)
+		if (m_locomotors[i] != nullptr && m_locomotors[i]->getLocomotorTemplate()->getRA3ScalesWalls())
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3Locomotor *RA3LocomotorSet::findLocomotor( LocomotorSurfaceTypeMask t )
 {
 	for (size_t i = 0; i < m_locomotors.size(); ++i)

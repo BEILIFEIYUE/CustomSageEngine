@@ -229,8 +229,6 @@ public:
 	virtual Bool validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos ) = 0;		///< Return true if given position is a valid movement location
 	Bool validMovementTerrain( PathfindLayerEnum layer, const Locomotor* locomotor, const Coord3D *pos );		///< Return true if given position is a valid movement location
 
-	Locomotor* chooseBestLocomotorForPosition(PathfindLayerEnum layer,  LocomotorSet* locomotorSet, const Coord3D* pos );
-
 	Bool isViewBlockedByObstacle(const Object* obj, const Object* objOther);	///< Return true if the straight line between the given points contains any obstacle, and thus blocks vision
 
 	virtual Bool isAttackViewBlockedByObstacle(const Object* obj, const Coord3D& attackerPos,  const Object* victim, const Coord3D& victimPos) = 0;	///< Return true if the straight line between the given points contains any obstacle, and thus blocks vision
@@ -258,9 +256,6 @@ public:
 	// Adjusts the destination to a spot near dest that is not occupied by other units.
 	virtual Bool adjustDestination(Object *obj, const PathfindLocoProps& locomotorSet,
 		Coord3D *dest, const Coord3D *groupDest=nullptr) = 0;
-
-	// Adjusts the destination to a spot near dest for landing that is not occupied by other units.
-	Bool adjustToLandingDestination(Object *obj, Coord3D *dest);
 
 	// Adjusts the destination to a spot that can attack target that is not occupied by other units.
 	Bool adjustTargetDestination(const Object *obj, const Object *target, const Coord3D *targetPos,
@@ -297,8 +292,6 @@ protected:
 																Bool crusher, Int &cellCount) = 0;
 	virtual Bool checkForAdjust(Object *, const PathfindLocoProps& locomotorSet, Bool isHuman, Int cellX, Int cellY,
 		PathfindLayerEnum layer, Int iRadius, Bool center,Coord3D *dest, const Coord3D *groupDest) = 0;
-	Bool checkForLanding(Int cellX, Int cellY,
-		PathfindLayerEnum layer, Int iRadius, Bool center,Coord3D *dest) ;
 	Bool checkForTarget(const Object *obj, 	Int cellX, Int cellY, const Weapon *weapon,
 																const Object *victim, const Coord3D *victimPos,
 																Int iRadius, Bool center,Coord3D *dest) ;
@@ -336,7 +329,6 @@ protected:
 		PathfindLayerEnum layer, CellAlongLineProc proc, void* userData);
 
 	static Int groundPathPassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
-	static Int lineBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int tightenPathCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
  	static Int groundCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
  	static Int moveAlliesDestinationCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);

@@ -139,6 +139,7 @@ public:
 	Real getRA3PreferredAttackHeight() const { return m_ra3PreferredAttackHeight; }
 	Real getRA3PreferredHeightPitchingEpsilon() const { return m_ra3PreferredHeightPitchingEpsilon; }
 	Bool getRA3BrakeBeforeReorienting() const { return m_ra3BrakeBeforeReorienting; }
+	Bool getRA3ScalesWalls() const { return m_ra3ScalesWalls; }
 	Bool getRA3IgnoreLowSpeedAngleMultiplier() const { return m_ra3IgnoreLowSpeedAngleMultiplier; }
 	Bool getRA3JetNoCircleWhileUsingSpecialPower() const { return m_ra3JetNoCircleWhileUsingSpecialPower; }
 	Real getRA3AttackPathClimbDistance() const { return m_ra3AttackPathClimbDistance; }
@@ -303,6 +304,7 @@ private:
 	Real m_ra3PreferredAttackHeight = 0.0f;
 	Real m_ra3PreferredHeightPitchingEpsilon = 10.0f;
 	Bool m_ra3BrakeBeforeReorienting = FALSE;
+	Bool m_ra3ScalesWalls = FALSE;	///< ScalesWalls (+387)
 	Bool m_ra3IgnoreLowSpeedAngleMultiplier = FALSE;
 	Bool m_ra3JetNoCircleWhileUsingSpecialPower = FALSE;
 	Real m_ra3AttackPathClimbDistance = 0.0f;

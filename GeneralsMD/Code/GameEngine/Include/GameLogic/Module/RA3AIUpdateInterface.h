@@ -348,6 +348,8 @@ public:
 	Bool ra3PathRebuildPending() const { return m_ra3Push.rebuildPath; }
 	/// (AI+412, 7B78D0) it takes no notice of what it meets for now: it has just come out of something (767E60)
 	Bool ra3IgnoresCollisions() const { return m_ignoreCollisionsUntil > TheGameLogic->getFrame(); }
+	/// 68C720: a path's length from its place nearest pos to its end
+	static Real ra3ChainLeft( Path *path, const Coord3D &pos );
 	Bool ra3YieldOn() const;
 	Bool ra3YieldCandidate( const Object *requester ) const;
 	static Bool ra3FootprintYieldOn();
@@ -584,7 +586,9 @@ protected:
 	void dropKeptCommands( Bool lastToo );
 	void setMaxShots( Int maxShotsToFire );
 	void enterWaypointState( const Waypoint *way, CommandSourceType cmdSource, AIStateType state );
+	void privateAttackFollowPath( std::vector<Coord3D> *path, CommandSourceType cmdSource );
 public:
+	Bool canAttackFollowPath() const;		///< its root has 59, UnitAIAttackMoveFollowPathAsTeamState (command 36)
 	virtual void joinTeam() override;
 	virtual void doQuickExit( std::vector<Coord3D> *path ) override;
 protected:

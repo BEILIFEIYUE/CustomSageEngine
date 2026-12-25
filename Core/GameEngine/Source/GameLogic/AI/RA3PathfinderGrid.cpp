@@ -617,6 +617,8 @@ void RA3Pathfinder::updateGoal10( Object *obj, const Coord3D *newGoalPos, Pathfi
 	if (ra3Claims && Sage::isRedAlert3Family()
 		&& RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ))
 		return;
+	if (!ra3Claims10())
+		return;	// (the goal's cell and layer kept as ever; nobody reads the unit in these cells)
 	Int i,j;
 	ICoord2D cellNdx;
 
@@ -733,6 +735,8 @@ void RA3Pathfinder::updatePos10( Object *obj, const Coord3D *newPos )
 	}
 
 	ai->setCurPathfindCell(newCell);
+	if (!ra3Claims10())
+		return;
 	Int i,j;
 	ICoord2D cellNdx;
 	if (curCell.x>=0 && curCell.y>=0) {

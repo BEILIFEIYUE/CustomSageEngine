@@ -1338,6 +1338,25 @@ Bool BaseHeightMapRenderObjClass::isNoBuildCell(Real x, Real y)
 	return logicHeightMap->getNoBuildState(iX, iY);
 }
 
+/** the same for the planes the pathfinding reads */
+Int BaseHeightMapRenderObjClass::pathPlanesAt(Real x, Real y)
+{
+	if (m_map == nullptr)
+		return 0;
+	WorldHeightMap *logicHeightMap = TheTerrainVisual?TheTerrainVisual->getLogicHeightMap():m_map;
+	Int iX = (Int)(x * 0.1f) + logicHeightMap->getBorderSizeInline();
+	Int iY = (Int)(y * 0.1f) + logicHeightMap->getBorderSizeInline();
+	if (iX < 0)
+		iX = 0;
+	if (iY < 0)
+		iY = 0;
+	if (iX >= (logicHeightMap->getXExtent()-1))
+		iX = logicHeightMap->getXExtent()-2;
+	if (iY >= (logicHeightMap->getYExtent()-1))
+		iY = logicHeightMap->getYExtent()-2;
+	return logicHeightMap->getPathPlanes(iX, iY);
+}
+
 /** the same for the planes against Tiberium crystals */
 Bool BaseHeightMapRenderObjClass::isNoTiberiumCell(Real x, Real y)
 {

@@ -229,6 +229,13 @@ Real RA3AIUpdateInterface::getLocomotorDistanceToGoal()
 		goalPos.set( ahead.pos.x, ahead.pos.y, ahead.pos.z );
 		dist = RA3MoverStep::lenWalk( m_ra3Mover->getPath(), ahead );
 	}
+	else if (!old && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_GOAL_DIST10_OLD") ))
+	{
+		// (691D70: its speed ahead first) GGC_RA3_GOAL_DIST10_OLD=1: Path's own measure, as before
+		const Real ahead = m_ra3Mover != nullptr ? m_ra3Mover->getLoco().speed : 0.0f;
+		const Real left = ra3ChainLeft( m_path, *pos ) - ahead;
+		dist = left > 0.0f ? left : 0.0f;
+	}
 	else
 	{
 		ClosestPointOnPathInfo info;
@@ -613,7 +620,7 @@ void RA3AIUpdateInterface::ra3ComputeApproachPath( PathfindServicesInterface *pa
 	if (!obj->isKindOf( KINDOF_NO_COLLIDE ))
 		pf->moveAllies( obj, m_path );
 	if (!partial && m_path->getLastNode() != nullptr)
-		pf->updateGoal( obj, m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer() );
+		pf->updateGoalOfOrder( obj, m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer() );
 }
 
 //-------------------------------------------------------------------------------------------------

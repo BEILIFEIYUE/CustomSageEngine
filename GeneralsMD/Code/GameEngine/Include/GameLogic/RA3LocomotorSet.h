@@ -82,6 +82,7 @@ public:
 
 	LocomotorSurfaceTypeMask getValidSurfaces() const { return m_validLocomotorSurfaces; }
 	UnsignedInt getValidRA3Surfaces() const { return m_validRA3Surfaces; }
+	Bool scalesWalls() const;	///< (78DB10: +25) one of them has ScalesWalls
 	Int getLocomotorCount() const { return (Int)m_locomotors.size(); }
 	RA3Locomotor *getLocomotorAt( Int i ) const { return (i >= 0 && i < (Int)m_locomotors.size()) ? m_locomotors[i] : nullptr; }
 	Bool isDownhillOnly() const { return m_downhillOnly; }

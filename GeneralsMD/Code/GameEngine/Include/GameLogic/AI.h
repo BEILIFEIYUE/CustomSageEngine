@@ -411,6 +411,7 @@ enum AICommandType CPP_11(: Int)	// Stored in save file, do not reorder/renumber
 	AICMD_EVACUATE_INSTANTLY,
 	AICMD_EXIT_INSTANTLY,
 	AICMD_GUARD_RETALIATE,
+	AICMD_ATTACKMOVE_FOLLOW_PATH,	// OpenCNC: Red Alert 3's 36 alone (RA3AIUpdateInterface): as AICMD_FOLLOW_PATH, fighting on the way
 };
 
 struct AICommandParms

@@ -1140,8 +1140,12 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 		if( terrainOn && ( sp->ra3PathableOnly() || sp->ra3PathableOnlyNoLoco() || sp->ra3NotCliffCell() || sp->ra3NotOnObstacles() ) && TheAI != nullptr && TheTerrainLogic != nullptr )
 		{
 			const AIUpdateInterface *ai = user->getAI();
+			// (6EC330, 68B0B0, E1) the cells of 20, each on the point's own layer. GGC_RA3_POWER_CELL20_OLD=1: ours of 10 on the ground, as before
+			RA3Pathfinder *grid = RA3Pathfinder::get();
+			const Bool cells20 = grid != nullptr && grid->ra3Spot20Cells() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_POWER_CELL20_OLD") );
 			if( sp->ra3PathableOnly() && !sp->ra3PathableOnlyNoLoco() && ai != nullptr && ai->hasCurLocomotor() &&
-				!TheAI->pathfinder()->validMovementPosition( user->getCrusherLevel() > 0, LAYER_GROUND, ai->getPathfindLocoProps(), loc ) )
+				!( cells20 ? grid->ra3MoverMayBeOver( (PathfindLayerEnum)grid->ra3LayerOfPoint( *loc ), user, *loc )
+					: TheAI->pathfinder()->validMovementPosition( user->getCrusherLevel() > 0, LAYER_GROUND, ai->getPathfindLocoProps(), loc ) ) )
 				return refuse( "not where its user can go (PATHABLE_ONLY; SPT-3)" );
 			const Bool cliff = sp->ra3NotCliffCell(), blocked = sp->ra3PathableOnly() || sp->ra3PathableOnlyNoLoco() || sp->ra3NotOnObstacles();
 			const char *bad = nullptr;
@@ -1151,6 +1155,12 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 				c.set( x, y, 0.0f );
 				if( cliff && TheTerrainLogic->isCliffCell( x, y ) && !ra3OnBridge( c ) )
 					bad = "a cliff there (NOT_CLIFF_CELL; SPT-3)";
+				else if( blocked && cells20 )
+				{
+					c.z = loc->z;
+					if( grid->ra3PointObstructed( c ) )
+						bad = "an obstacle or impassable cell there (PATHABLE_ONLY / NOT_ON_OBSTACLES; SPT-3)";
+				}
 				else if( blocked )
 				{
 					const PathfindCell *cell = TheAI->pathfinder()->getCell( LAYER_GROUND, &c );

@@ -210,6 +210,26 @@ void startGame(Int rulesVersion, Bool networkGame)
 		}
 		for (Int i = 0; i < PHYS_PART_COUNT; ++i)
 			s_physPart[i] = s_has[FEATURE_NEW_PHYSICS] && (physForcedOn || rulesVersion >= s_physSince[i]);
+
+		// Red Alert 3's own units ask none of the new pathfinding's parts (their way is the search on its 20-unit cells; one in
+		// the air has no mesh): not made, not kept up. They stay for the command line's switches, GGC_RULES_ON=path, and when one of
+		// the switches is set that goes back to a way that asks them. GGC_RA3_NAV_PARTS_OLD=1: made, as before
+		const Bool pathForced = !networkGame && (on & (1u << FEATURE_NEW_PATHFINDING)) != 0;
+		if (ruleSetOf(nullptr) == RULESET_RA3 && !Sage::tiberiumGame() && s_physPart[PHYS_PUSH] && !pathForced && !s_pathFromSwitches)
+		{
+			const char *const olds[] = { "GGC_RA3_NAV_PARTS_OLD", "GGC_RA3_PUSH_OFF", "GGC_RA3_PUSH_E1_OLD", "GGC_RA3_YIELD_OLD",
+				"GGC_RA3_GRID20_OLD", "GGC_RA3_G20_LAYERS_OLD", "GGC_RA3_NAVAL_GRID20_PATH_OLD", "GGC_RA3_NAVMESH_GOAL_OLD",
+				"GGC_RA3_GENERALS_ZONES_OLD", "GGC_RA3_APPROACH_GRID_OLD", "GGC_RA3_PATHCAP_OLD",
+				"GGC_RA3_ATTACK_SEARCH_OLD", "GGC_RA3_DECK_GOAL_OLD", "GGC_RA3_DECKSHADE_GOAL_OLD", "GGC_RA3_G20_NET_OLD" };
+			Bool asked = false;
+			for (const char *name : olds)
+			{
+				const char *v = ggcLogicEnv(name);
+				asked = asked || (v != nullptr && v[0] == '1');
+			}
+			for (Int i = 0; i < PATH_PART_COUNT && !asked; ++i)
+				s_pathPart[i] = false;
+		}
 	}
 
 	// the logic's transcendental functions: CORE-MATH (the same bits on every CPU) or the C runtime (as before)

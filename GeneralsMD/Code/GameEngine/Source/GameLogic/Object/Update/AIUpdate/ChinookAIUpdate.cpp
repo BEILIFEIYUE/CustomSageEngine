@@ -44,6 +44,7 @@
 #include "GameClient/GameClient.h"
 #include "GameClient/ParticleSys.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/ZHPathfinder.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ChinookAIUpdate.h"
@@ -256,7 +257,7 @@ public:
 			if (ThePartitionManager->findPositionAround(&m_destLoc, &options, &tmp))
 			{
 				m_destLoc = tmp;
-				TheAI->pathfinder()->adjustToLandingDestination(obj, &m_destLoc);
+				ZHPathfinder::get()->adjustToLandingDestination(obj, &m_destLoc);
 			}
 			// recalc, since it may have changed. note that findPositionAround() will ALWAYS
 			// return a position on the ground proper, so if our initial search start pos was

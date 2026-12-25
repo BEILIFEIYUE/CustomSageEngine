@@ -66,7 +66,8 @@ public:
 	enum { RA3_TYPE_CLEAR = 0, RA3_TYPE_SHALLOW = 1, RA3_TYPE_CLIFF = 2, RA3_TYPE_RUBBLE = 3, RA3_TYPE_OBSTACLE = 4, RA3_TYPE_NO_BRIDGE = 5,
 		RA3_TYPE_IMPASSABLE = 6, RA3_TYPE_DEEP = 7, RA3_TYPE_CRUSHABLE = 9, RA3_TYPE_CRUSHABLE_WALL = 10 };
 	/// Its flags (+12 bits 16..)
-	enum { RA3_CELL_HUMAN_CLOSED = 0x40000, RA3_CELL_PINCHED = 0x10000, RA3_CELL_SCALEABLE = 0x400000, RA3_CELL_WATER_EDGE = 0x800000 };
+	enum { RA3_CELL_HUMAN_CLOSED = 0x40000, RA3_CELL_PINCHED = 0x10000, RA3_CELL_ROAD = 0x200000, RA3_CELL_SCALEABLE = 0x400000,
+		RA3_CELL_WATER_EDGE = 0x800000 };
 	struct RA3Cell
 	{
 		UnsignedByte type;			///< the cell type (above)
@@ -162,11 +163,12 @@ public:
 	static Bool standsOnGoalCell( const Object *obj );
 	/// 6DD2D0 -> 68F110: its goal's point, at its layer's height
 	static Bool goalClaimPoint( const Object *obj, Coord3D &out );
-	/// 6DD310: the goal's extra, 0 none
+	/// 6DD310: the number of the order that sent it, 0 none. It stays when the claim is given back
 	static Int goalClaimExtra( const Object *obj );
 
 	// ---- the claims, written (RA3Pathfinder's updateGoal, updatePos, removeGoal and removePos do; nobody else should need to)
 	void claimGoal( Object *obj, const Coord3D &pt, Int layer, Int extra = 0 );	///< 6B1B40 (6B30A0, 6B3100, 6DD230, 6DD270)
+	void setGoalExtra( Object *obj, Int extra );									///< 6DD2A0
 	void claimPos( Object *obj, const Coord3D &pt, Real facing );				///< 6B1C90 (6DD330)
 	void giveBackGoal( Object *obj );												///< 69D5F0 (6DD2C0)
 	void giveBackPos( Object *obj );												///< 69D610 (6DD340)

@@ -37,6 +37,7 @@
 #include "GameClient/View.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -547,18 +548,33 @@ void geometry(const Object *o, Real width)
 		line3(ring[k], ring[(k + 1) % ring.size()], width, WHITE);
 }
 
+/// the unit has that cell (of 10) by its claim on Red Alert 3's cell of 20 under it, or in the 10-unit cells themselves
+bool holds(const Object *o, Int x, Int y, bool goal)
+{
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	if (grid != nullptr && !grid->ra3Claims10())
+	{
+		if (x < 0 || y < 0)
+			return false;
+		const Int L = (Int)o->getLayer() >= 2 ? (Int)o->getLayer() : 1;
+		for (const RA3PathGrid::Claim *c = grid->firstClaim(L, x / 2, y / 2, goal ? RA3PathGrid::CLAIM_GOAL : RA3PathGrid::CLAIM_POS); c != nullptr; c = c->next)
+			if (c->obj == o)
+				return true;
+		return false;
+	}
+	const PathfindCell *c = TheAI->pathfinder()->getCell(o->getLayer(), x, y);
+	return c != nullptr && (goal ? c->getGoalUnit() : c->getPosUnit()) == o->getID();
+}
+
 void unitCells(const Object *o, const AIUpdateInterface *ai, Real width)
 {
-	Pathfinder *pf = TheAI->pathfinder();
-	const ObjectID id = o->getID();
 	const PathfindLayerEnum layer = o->getLayer();
 	const ICoord2D *cur = ai->getCurPathfindCell();
 	const Int R = 4;
 	for (Int y = cur->y - R; y <= cur->y + R; ++y)
 		for (Int x = cur->x - R; x <= cur->x + R; ++x)
 		{
-			const PathfindCell *c = pf->getCell(layer, x, y);
-			if (c && c->getPosUnit() == id)
+			if (holds(o, x, y, false))
 			{
 				cell(x, y, o->getPosition()->z, width, YELLOW);
 				++s_drawn.cells;
@@ -570,8 +586,7 @@ void unitCells(const Object *o, const AIUpdateInterface *ai, Real width)
 	for (Int y = goal->y - R; y <= goal->y + R; ++y)
 		for (Int x = goal->x - R; x <= goal->x + R; ++x)
 		{
-			const PathfindCell *c = pf->getCell(layer, x, y);
-			if (c && c->getGoalUnit() == id)
+			if (holds(o, x, y, true))
 			{
 				const Real mx = (x + 0.5f) * PATHFIND_CELL_SIZE_F, my = (y + 0.5f) * PATHFIND_CELL_SIZE_F;
 				cell(x, y, TheTerrainLogic->getLayerHeight(mx, my, layer), width, CYAN);
@@ -887,10 +902,9 @@ void DebugMode::drawOverlay()
 			int pos = 0, goals = 0, nodes = 0;
 			for (Int y = cur->y - 10; y <= cur->y + 10; ++y)
 				for (Int x = cur->x - 10; x <= cur->x + 10; ++x)
-					if (const PathfindCell *c = TheAI->pathfinder()->getCell(o->getLayer(), x, y))
 					{
-						pos += c->getPosUnit() == o->getID();
-						goals += c->getGoalUnit() == o->getID();
+						pos += holds(o, x, y, false);
+						goals += holds(o, x, y, true);
 					}
 			if (const Path *p = ai->getPath())
 				for (const PathNode *n = const_cast<Path *>(p)->getFirstNode(); n; n = n->getNext())

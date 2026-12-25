@@ -390,7 +390,7 @@ Bool headDone(UnsignedInt orderId, Object *obj, AIUpdateInterface *ai)
 	const Bool position = type == GameMessage::MSG_DO_MOVETO || type == GameMessage::MSG_DO_ATTACKMOVETO ||
 	                      type == GameMessage::MSG_DO_FORCEMOVETO || type == GameMessage::MSG_RA3_REVERSE_MOVE;
 	if (!position)
-		return ai->isIdle();
+		return RA3GroupOrders::endsByItself(type) ? !RA3GroupOrders::underWay(obj) : ai->isIdle();
 	std::map<ObjectID, Coord3D>::iterator slot = order.slots.find(obj->getID());
 	if (slot == order.slots.end())
 		slot = order.slots.insert(std::make_pair(obj->getID(), *ai->getGoalPosition())).first;
@@ -629,7 +629,8 @@ Bool RA3OrderChain::beforeAIUpdate(Object *obj, AIUpdateInterface *ai)
 //-------------------------------------------------------------------------------------------------
 Bool RA3OrderChain::afterAIUpdate(Object *obj, AIUpdateInterface *ai)
 {
-	return checkHead(obj, ai);
+	const Bool chained = checkHead(obj, ai);
+	return chained || RA3GroupOrders::needsUpdates(obj);
 }
 
 //-------------------------------------------------------------------------------------------------

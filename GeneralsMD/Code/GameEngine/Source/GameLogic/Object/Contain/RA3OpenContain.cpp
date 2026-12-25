@@ -926,7 +926,7 @@ void RA3OpenContain::exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor )
 			}
 			ai->ignoreObstacle( nullptr );
 			ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
-			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getPathfindLocoProps(), &endPosition );
+			RA3Pathfinder::get()->adjustExitPoint( exitObj, ai->getPathfindLocoProps(), &endPosition );
 		}
 		std::vector<Coord3D> exitPath;
 		exitPath.push_back( endPosition );
@@ -1002,7 +1002,7 @@ void RA3OpenContain::exitObjectInAHurry( Object *exitObj )
 			}
 			ai->ignoreObstacle( nullptr );
 			ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
-			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getPathfindLocoProps(), &endPosition );
+			RA3Pathfinder::get()->adjustExitPoint( exitObj, ai->getPathfindLocoProps(), &endPosition );
 		}
 		exitPath.push_back( endPosition );
 		if ( m_rallyPointExists )

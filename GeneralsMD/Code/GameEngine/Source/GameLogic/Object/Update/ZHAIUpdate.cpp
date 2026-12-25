@@ -57,6 +57,7 @@
 #include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/ZHPathfinder.h"
 #include "Common/SageAssetManager.h"
 #include "GameLogic/SageFsm.h"
 #include <typeinfo>
@@ -658,7 +659,7 @@ void ZHAIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 {
 	Locomotor* prevLoco = m_curLocomotor;
 
-	Locomotor* newLoco = TheAI->pathfinder()->chooseBestLocomotorForPosition(getObject()->getLayer(), &m_locomotorSet, getObject()->getPosition());
+	Locomotor* newLoco = ZHPathfinder::get()->chooseBestLocomotorForPosition(getObject()->getLayer(), &m_locomotorSet, getObject()->getPosition());
 
 	if (newLoco == nullptr)
 	{

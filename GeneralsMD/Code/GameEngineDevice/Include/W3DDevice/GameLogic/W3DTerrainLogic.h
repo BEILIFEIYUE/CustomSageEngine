@@ -57,6 +57,7 @@ public:
 
 	virtual Bool isCliffCell( Real x, Real y) const override;			///< is point cliff cell.
 	virtual Bool isNoTiberiumCell( Real x, Real y ) const override;
+	virtual Int pathPlanesAt( Real x, Real y ) const override;
 	virtual Bool isNoBuildCell( Real x, Real y ) const override;	///< OpenCNC (terrain package R40C-3) the buildability plane
 
 	virtual Real getLayerHeight(Real x, Real y, PathfindLayerEnum layer, Coord3D* normal = nullptr, Bool clip = true) const override;

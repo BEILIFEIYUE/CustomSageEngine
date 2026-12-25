@@ -24,6 +24,7 @@
 
 #include <vector>
 #include "Common/GameType.h"
+#include "Common/MessageStream.h"
 
 class Object;
 
@@ -35,6 +36,11 @@ Bool on();
 Bool appendsOwn();		///< and not GGC_RA3_GROUPAPPEND_OLD=1
 Bool dragsOwn();		///< and not GGC_RA3_DRAGFORM_OLD=1
 Bool teamsOwn();		///< and not GGC_RA3_TEAMMOVE_OLD=1 (the map scripts' teams)
+Bool attacksOwn();		///< and not GGC_RA3_GROUPATTACK_OLD=1
+Bool entersOwn();		///< and not GGC_RA3_GROUPENTER_OLD=1
+Bool stopsOwn();		///< and not GGC_RA3_GROUPSTOP_OLD=1
+Bool evacuatesOwn();	///< and not GGC_RA3_GROUPEVAC_OLD=1
+Bool guardsOwn();		///< and not GGC_RA3_GROUPGUARD_OLD=1
 
 enum How { MOVE, ATTACK_MOVE, REVERSE_MOVE };
 
@@ -44,8 +50,8 @@ enum How { MOVE, ATTACK_MOVE, REVERSE_MOVE };
 void order( const std::vector<ObjectID> &ids, const Coord3D &to, How how );
 
 /** The move dragged to face, a player's message 556: 832290, vtable C5A2D8. Only the units its formation takes go; they keep to one
-	speed (82ADD0) until all are there */
-void drag( const std::vector<ObjectID> &ids, const Coord3D &to, Real facing, Int formation, Bool reverse );
+	speed (82ADD0) until all are there. attack: (the order's +64, its first flag) they fight on the way (command 77) */
+void drag( const std::vector<ObjectID> &ids, const Coord3D &to, Real facing, Int formation, Bool reverse, Bool attack );
 
 /** 833E80 without a formation: a player's waypoint (535, append) and the scripts' moves of a team. The nearest first; each keeps its
 	place by the nearest one, at most 6 of its radii off (804DB0) */
@@ -55,7 +61,28 @@ void send( const std::vector<Object *> &units, const Coord3D &to, Bool append, C
 	the point itself. FALSE: none has one, nobody told. The ones that cannot move are taken out of units (8150E0) */
 Bool sendAsTheyStand( std::vector<Object *> &units, const Coord3D &to, Bool attack, CommandSourceType source );
 
-/// 832480, before each of a unit's AI updates: the one speed of its dragged move
+/** 525 and 526: 831CD0, vtable C58C60. Told in the units' order (831D20), those that can attack it (83AEE0); who sits in one of them gets
+	it as a target and stays there (7F2D50). While nobody could, each asks again at each of its updates (831E90) */
+void attack( const std::vector<ObjectID> &ids, Object *victim, Bool forced );
+/// 82C900: a script's team; the nearest first
+void attackNearestFirst( const std::vector<Object *> &units, Object *victim, CommandSourceType source );
+/// 527: 82CB60
+void attackGround( const std::vector<ObjectID> &ids, const Coord3D &at );
+/** 528: 832200, vtable C58E20 (82AA10). One that is idle again and could still get in is sent again (82AB90) */
+void enter( const std::vector<ObjectID> &ids, Object *target );
+/// 82C830: who sits in one of them loses his target and stays there (7EF8A0)
+void stop( const std::vector<Object *> &units, CommandSourceType source );
+/// 539: 82C320
+void scatter( const std::vector<ObjectID> &ids );
+/// 524: 82CFC0
+void evacuate( const std::vector<ObjectID> &ids );
+
+/// (for the order chain) an order of its kind goes on till it says so itself (831E90, 82AB90), not till the unit is idle
+Bool endsByItself( GameMessage::Type type );
+Bool underWay( const Object *obj );
+Bool needsUpdates( const Object *obj );		///< it asks again at each update: its AI must not sleep
+
+/// 832480, 831E90, 82AB90, before each of a unit's AI updates: the one speed of its dragged move, what it asks again
 void beforeAIUpdate( Object *obj );
 /// 81D2B0: another order for it, or none
 void leave( ObjectID id );

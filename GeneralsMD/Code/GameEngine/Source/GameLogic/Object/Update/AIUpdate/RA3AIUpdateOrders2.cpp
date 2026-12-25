@@ -38,6 +38,7 @@
 #include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3StateMachine.h"
+#include "GameLogic/SageFsm.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 
@@ -221,6 +222,27 @@ void RA3AIUpdateInterface::privateFollowPath( std::vector<Coord3D> *path, Object
 	setLastCommandSource(cmdSource);
 	ignoreObstacle(ignoreObject);
 	getStateMachine()->setState(exitProduction ? AI_FOLLOW_EXITPRODUCTION_PATH : AI_FOLLOW_PATH);
+}
+
+/// command 36: +172, 76E5A0, state 59
+void RA3AIUpdateInterface::privateAttackFollowPath( std::vector<Coord3D> *path, CommandSourceType cmdSource )
+{
+	if (!getObject()->isMobile() || path->empty() || !canAttackFollowPath())
+		return;
+	getStateMachine()->clear();
+	const Coord3D goal = path->back();
+	getStateMachine()->setGoalPosition(&goal);
+	getStateMachine()->setGoalPath(path);
+	setLastCommandSource(cmdSource);
+	ignoreObstacle(nullptr);
+	static_cast<SageMachine *>(getStateMachine())->enterGameState(RA3States::ATTACKMOVE_FOLLOW_PATH_AS_TEAM);
+}
+
+Bool RA3AIUpdateInterface::canAttackFollowPath() const
+{
+	const SageMachine *root = dynamic_cast<const SageMachine *>(getStateMachine());
+	return root != nullptr && root->rowFor(RA3States::ATTACKMOVE_FOLLOW_PATH_AS_TEAM) != nullptr &&
+		root->isNative(RA3States::ATTACKMOVE_FOLLOW_PATH_AS_TEAM);
 }
 
 /// command 0x31: +176, 76E200: one more point (617F30: not the last one again), or a new path (+164)

@@ -280,8 +280,9 @@ const RA3PathUnitRec *RA3PathGrid::peekRec( const Object *obj ) const
 
 /*static*/ Int RA3PathGrid::goalClaimExtra( const Object *obj )
 {
-	const RA3PathClaim *goal = goalClaimOf( obj );
-	return goal != nullptr ? goal->extra : 0;
+	const RA3PathGrid *grid = RA3Pathfinder::get();
+	const RA3PathUnitRec *rec = grid != nullptr ? grid->peekRec( obj ) : nullptr;
+	return rec != nullptr ? rec->goal.extra : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -363,6 +364,12 @@ void RA3PathGrid::claimGoal( Object *obj, const Coord3D &pt, Int layer, Int extr
 	goal.n = n;
 	if (!horde)
 		hang( goal, obj, overBridgeEnd( obj, layer ) );
+}
+
+void RA3PathGrid::setGoalExtra( Object *obj, Int extra )
+{
+	if (RA3PathUnitRec *rec = recOf( obj ))
+		rec->goal.extra = extra;
 }
 
 void RA3PathGrid::claimPos( Object *obj, const Coord3D &pt, Real facing )

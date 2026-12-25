@@ -559,7 +559,7 @@ void report(UnsignedInt frame)
 //   <unit> move <where>                 <unit> attack <unit2>
 //   <unit> attackmove <where>           <unit> stop
 //   <unit> attackground <where>         (F3: the force attack on the ground, MSG_DO_FORCE_ATTACK_GROUND: root 9)
-//   <unit> move <where> facing <degrees>   (F2 part 3: the move dragged to face, MSG_RA3_MOVE_FACING)
+//   <unit> move|attackmove <where> facing <degrees>   (F2 part 3: the move dragged to face, MSG_RA3_MOVE_FACING)
 //   <unit> heal                         (back to full health)
 //   <unit> health <percent>             (damaged down to that much of its full health)
 //   <unit> construct <percent>          (as a building under construction; 100 = finished)
@@ -2077,9 +2077,10 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 					pos.z = b->getBridgeHeight(&pos, nullptr);
 			// (F2 part 3 test) "move <where> facing <degrees>": the move dragged to face (MSG_RA3_MOVE_FACING: forwards,
 			// the formation by how many go), so each turns to the facing once there (803CB0's 87)
-			const bool faced = verb == "move" && k + 1 < w.size() && w[k] == "facing";
+			// "attackmove <where> facing <degrees>": the same in the attack move mode
+			const bool faced = (verb == "move" || verb == "attackmove") && k + 1 < w.size() && w[k] == "facing";
 			if (faced)
-				RA3Commands::postMoveFacing(pos, (Real)atof(w[k + 1].c_str()) * PI / 180, FALSE, -1);
+				RA3Commands::postMoveFacing(pos, (Real)atof(w[k + 1].c_str()) * PI / 180, FALSE, -1, verb == "attackmove");
 			else if (verb == "move")
 				RA3Commands::postMoveTo(pos);
 			else if (verb == "reverse")

@@ -521,7 +521,12 @@ void opTeamAttackNamed(const RA3ScriptAction *a)
 	const std::vector<Object *> members = commandableMembers(resolveTeam(actStr(a, 0)));
 	if (victim && !members.empty())
 		if (AIGroupPtr group = groupOf(members))
-			group->groupAttackObject(victim, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+		{
+			if (RA3GroupOrders::attacksOwn())
+				RA3GroupOrders::attackNearestFirst(members, victim, CMD_FROM_SCRIPT);
+			else
+				group->groupAttackObject(victim, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+		}
 }
 
 /// 0x592630, 0x592670: there is no attack in it: who can go into the target does (engineers, spies)
@@ -1871,7 +1876,12 @@ void teamIdle(const RA3ScriptAction *a)
 	if (members.empty())
 		return;
 	if (AIGroupPtr group = groupOf(members))
-		group->groupIdle(CMD_FROM_SCRIPT);
+	{
+		if (RA3GroupOrders::stopsOwn())
+			RA3GroupOrders::stop(members, CMD_FROM_SCRIPT);
+		else
+			group->groupIdle(CMD_FROM_SCRIPT);
+	}
 }
 
 /// 0x583410
@@ -1881,7 +1891,8 @@ void opTeamGuardArea(const RA3ScriptAction *a)
 	const PolygonTrigger *area = resolveTriggerArea(actStr(a, 1));
 	if (area && !members.empty())
 		if (AIGroupPtr group = groupOf(members))
-			group->groupGuardArea(area, GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
+			for (Object *m : members)
+				m->getAIUpdateInterface()->aiGuardArea(area, GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
 }
 
 /// 0x583410, 0x82D200: from the waypoint, if there is one, not from the area's middle
@@ -1909,7 +1920,8 @@ void opTeamEnter(const RA3ScriptAction *a)
 	Object *target = resolveUnit(actStr(a, 1));
 	if (target && !members.empty())
 		if (AIGroupPtr group = groupOf(members))
-			group->groupEnter(target, CMD_FROM_SCRIPT);
+			for (Object *m : members)
+				m->getAIUpdateInterface()->aiEnter(target, CMD_FROM_SCRIPT);
 }
 
 /// 0x58F860, 0x83AC60: a full one is refused at once, and the unit goes on with what it does
@@ -2432,7 +2444,14 @@ void opTeamAttackMoveTowards(const RA3ScriptAction *a)
 	Team *team = resolveTeam(actStr(a, 0));
 	const std::vector<Object *> all = membersOf(team), members = commandableMembers(team);
 	const Object *target = all.empty() ? nullptr : nearestOfType(*all.front()->getPosition(), actStr(a, 1));
-	if (target && !members.empty())
+	if (target && RA3GroupOrders::teamsOwn())
+	{
+		// (571F60, command 69, 76EE90: an attack move to where it stands now, state 33; every member with an AI, whether it can attack or not)
+		for (Object *m : all)
+			if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+				ai->aiAttackMoveToPosition(target->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+	}
+	else if (target && !members.empty())
 		if (AIGroupPtr group = groupOf(members))
 			group->groupAttackMoveToPosition(target->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 }

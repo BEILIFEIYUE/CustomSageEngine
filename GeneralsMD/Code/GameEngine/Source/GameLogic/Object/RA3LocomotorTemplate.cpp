@@ -161,6 +161,7 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 		surfMask = LOCOMOTORSURFACE_GROUND;
 	m_surfaces = surfMask;
 	m_ra3Surfaces = surfaces;
+	m_ra3ScalesWalls = b( "ScalesWalls" ) ? TRUE : FALSE;
 
 	const int behaviorZ = t.getInt( "BehaviorZ" );
 	const char *zName = Sage::enumName( Sage::LocoZNames, behaviorZ );

@@ -93,13 +93,30 @@ Bool ra3ChronoOclSnapOn()
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
+/// 6940E0 -> 692F00 -> 68E310 (E1) on the cells of 20 themselves. GGC_RA3_OCL_CELL20_OLD=1: by ours of 10 in them, as before
+Bool ra3SnapCells20()
+{
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	return grid != nullptr && grid->ra3Spot20Cells() && ra3ChronoOclSnapOn() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_OCL_CELL20_OLD") );
+}
+
 void ra3SnapStartCell( Coord3D *p )
 {
 	if( p == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr || TheTerrainLogic == nullptr )
 		return;
 	const Int cx = (Int)( p->x * 0.05f ), cy = (Int)( p->y * 0.05f );
-	auto state = []( Int x, Int y ) -> Int
+	const Bool cells20 = ra3SnapCells20();
+	if( cells20 && RA3Pathfinder::get()->ra3Cell( cx, cy ) == nullptr )
+		return;
+	auto state = [cells20]( Int x, Int y ) -> Int
 	{
+		if( cells20 )
+		{
+			// (692F00: water, a cliff, a structure's, 5, one closed to human players; 68E310: one off the map is as good as a free one)
+			const RA3Pathfinder::RA3Cell *cell = RA3Pathfinder::get()->ra3Cell( x, y );
+			return cell != nullptr && ( cell->type == 1 || cell->type == 2 || cell->type == 4 || cell->type == 5 ||
+				( cell->flags & RA3Pathfinder::RA3_CELL_HUMAN_CLOSED ) != 0 ) ? 1 : 0;
+		}
 		if( x < 0 || y < 0 )
 			return -1;
 		Int barred = 0;
@@ -387,6 +404,11 @@ void RA3OCLSpecialPower::ra3SnapToPathCell( Coord3D *p )
 {
 	if( p == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr || TheTerrainLogic == nullptr )
 		return;
+	if( ra3SnapCells20() )
+	{
+		ra3SnapStartCell( p );	// (the same 6940E0)
+		return;
+	}
 	Int cx = (Int)( p->x * 0.05f ), cy = (Int)( p->y * 0.05f );
 	auto cellOf = []( Int x, Int y ) -> PathfindCell *
 	{

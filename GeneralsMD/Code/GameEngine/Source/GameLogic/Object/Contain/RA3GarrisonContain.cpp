@@ -886,7 +886,7 @@ void RA3GarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exit
 		TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
 		if ( ai )
 		{
-			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getPathfindLocoProps(), &endPosition );
+			RA3Pathfinder::get()->adjustExitPoint( exitObj, ai->getPathfindLocoProps(), &endPosition );
 			std::vector<Coord3D> exitPath;
 			exitPath.push_back( endPosition );
 			ai->aiFollowPath( &exitPath, getObject(), CMD_FROM_AI );
@@ -905,7 +905,7 @@ void RA3GarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exit
 		endPosition = startPosition;
 		if ( ai )
 		{
-			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getPathfindLocoProps(), &endPosition );
+			RA3Pathfinder::get()->adjustExitPoint( exitObj, ai->getPathfindLocoProps(), &endPosition );
 			std::vector<Coord3D> exitPath;
 			exitPath.push_back( endPosition );
 			ai->aiFollowPath( &exitPath, getObject(), CMD_FROM_AI );

@@ -209,7 +209,7 @@ void RA3AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 			m_path = pathfinder->findClosestPath(getObject(), getPathfindLocoProps(), getObject()->getPosition(),
 				&m_requestedDestination, m_isBlockedAndStuck, 0.2f, FALSE );
 		if (isDoingGroundMovement() && getPath()) {
-			TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
+			RA3Pathfinder::get()->updateGoalOfOrder(getObject(), getPath()->getLastNode()->getPosition(),	// (70D310: the order's number stays)
 				getPath()->getLastNode()->getLayer());
 		}
 		return;
@@ -222,7 +222,7 @@ void RA3AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 		if (computeAttackPath(pathfinder, victim, &m_requestedDestination))	{
 			// OpenCNC (P0-5 path cap, rules 4): a partial attack path (6B24E0) places no goal claim (70D310: 6988B0)
 			if (getPath() && !(RA3Pathfinder::get() != nullptr && RA3Pathfinder::get()->ra3TakePartial())) {
-				TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
+				RA3Pathfinder::get()->updateGoalOfOrder(getObject(), getPath()->getLastNode()->getPosition(),
 					getPath()->getLastNode()->getLayer());
 			}
 			//CRCDEBUG_LOG(("RA3AIUpdateInterface::doPathfind() - m_isAttackPath = TRUE after computeAttackPath"));
@@ -270,7 +270,7 @@ void RA3AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	computePath(pathfinder, &m_requestedDestination);
 	if (ra3 != nullptr) ra3->m_ra3Extending = FALSE;
 	if (m_isFinalGoal && isDoingGroundMovement() && getPath() && !(ra3 != nullptr && ra3->m_ra3PathPartial) && !RA3AIUpdateInterface::s_ra3EmptyKept) {
-		TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
+		RA3Pathfinder::get()->updateGoalOfOrder(getObject(), getPath()->getLastNode()->getPosition(),
 			getPath()->getLastNode()->getLayer());
 	}
 	if (m_queueForPathFrame > TheGameLogic->getFrame()) {
@@ -352,7 +352,7 @@ void RA3AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, 
 			RA3Pathfinder::get()->adjustGoalRA3(getObject(), &m_requestedDestination);
 		else if (mayMove && !TheAI->pathfinder()->adjustDestination(getObject(), getPathfindLocoProps(), &m_requestedDestination))
 			m_requestedDestination = asked;
-		TheAI->pathfinder()->updateGoal(getObject(), &m_requestedDestination, TheTerrainLogic->getLayerForDestination(&m_requestedDestination));
+		RA3Pathfinder::get()->updateGoalOfOrder(getObject(), &m_requestedDestination, TheTerrainLogic->getLayerForDestination(&m_requestedDestination));
 		ra3Claimed = TRUE;
 		if (RA3Push::logs(getObject()))
 			fprintf(stderr, "[claim] f%u %u %s: goal %.1f %.1f -> %.1f %.1f (as asked for%s)\n", TheGameLogic->getFrame(),
@@ -438,6 +438,21 @@ void RA3AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, 
 
 }
 
+namespace RA3AI
+{
+Bool weaponInRange( const Object *obj, const Weapon *weapon, const Object *target, const Coord3D &at );	// (RA3FsmTable.cpp)
+}
+
+/** (786C80, E1: 747220 for an object, 728540 for a point, both 725950) "in range: no path" by the test that sent it here (81C350's), so that one
+	out of range by that test does get its path. GGC_RA3_ATTACKPATH_REACH_OLD=1: Zero Hour's test, as before: the two did not agree for a
+	weapon that measures from the centres, or whose reach goes with the height, and the attack ended there */
+static Bool attackPathInRange( const Object *source, const Weapon *weapon, const Object *victim, const Coord3D *victimPos )
+{
+	if (RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_ATTACKPATH_REACH_OLD") ))
+		return RA3AI::weaponInRange( source, weapon, victim, victim != nullptr ? *victim->getPosition() : *victimPos );
+	return victim != nullptr ? weapon->isWithinAttackRange( source, victim ) : weapon->isWithinAttackRange( source, victimPos );
+}
+
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServices, const Object *victim, const Coord3D* victimPos )
 {
@@ -497,7 +512,7 @@ Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathSer
 	}
 	else if (victim != nullptr)
 	{
-		if (weapon->isWithinAttackRange(source, victim))
+		if (attackPathInRange(source, weapon, victim, nullptr))
 		{
 			Bool viewBlocked = FALSE;
 			if (isDoingGroundMovement() && !victim->isSignificantlyAboveTerrain())
@@ -515,7 +530,7 @@ Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathSer
 	}
 	else if (victimPos != nullptr)
 	{
-		if (weapon->isWithinAttackRange(source, victimPos))
+		if (attackPathInRange(source, weapon, nullptr, victimPos))
 		{
 			Bool viewBlocked = FALSE;
 			if (isDoingGroundMovement())

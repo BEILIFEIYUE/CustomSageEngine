@@ -114,7 +114,8 @@ void postReverseMoveTo(const Coord3D &where);
 void startReverseMoves(const std::vector<ObjectID> &ids);
 void postStop();
 /// (S3) a move dragged to face: there, the units turn to the angle (radians; MSG_RA3_MOVE_FACING)
-void postMoveFacing(const Coord3D &where, Real angle, Bool reverse = FALSE, Int formation = -1);
+/// attack: they fight on the way (the original's 556, its fourth argument: dragged in the attack move mode, 0xA94520)
+void postMoveFacing(const Coord3D &where, Real angle, Bool reverse = FALSE, Int formation = -1, Bool attack = FALSE);
 /// (S3-1) the order mode: 0 normal, 1 queue, 2 planning (MSG_RA3_ORDER_MODE; GameLogic/RA3OrderChain.h)
 void postOrderMode(Int mode);
 void postEvacuate();

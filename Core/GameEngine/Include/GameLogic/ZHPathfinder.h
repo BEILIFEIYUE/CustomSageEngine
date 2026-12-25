@@ -31,6 +31,13 @@ class ZHPathfinder final : public Pathfinder
 public:
 	ZHPathfinder();
 
+	/// a Zero Hour game's (RA3Pathfinder::create); the SAGE games have none, nor who asks it
+	static ZHPathfinder *get();
+
+	Locomotor *chooseBestLocomotorForPosition( PathfindLayerEnum layer, LocomotorSet *locomotorSet, const Coord3D *pos );
+	/// a spot near dest to land on that no other unit has
+	Bool adjustToLandingDestination( Object *obj, Coord3D *dest );
+
 	virtual void reset() override;
 	virtual Bool slowDoesPathExist( Object *obj, const Coord3D *from, const Coord3D *to, ObjectID ignoreObject=INVALID_ID ) override;
 	virtual Bool queueForPath(ObjectID id) override;
@@ -94,6 +101,7 @@ protected:
 		const Coord3D *fromPos, PathfindCell *goalCell, Bool center, Bool blocked ) override;
 	virtual void checkChangeLayers(PathfindCell *parentCell) override;
 
+	Bool checkForLanding( Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool center, Coord3D *dest );
 	Bool segmentIntersectsTallBuilding(const PathNode *curNode, PathNode *nextNode,
 		ObjectID ignoreBuilding, Coord3D *insertPos1, Coord3D *insertPos2, Coord3D *insertPos3);	///< Return true if the straight line between the given points intersects a tall building.
 	Bool circleClipsTallBuilding(const Coord3D *from, const Coord3D *to, Real radius, ObjectID ignoreBuilding, Coord3D *adjustTo);	///< Return true if the circle at the end of the line between the given points intersects a tall building.

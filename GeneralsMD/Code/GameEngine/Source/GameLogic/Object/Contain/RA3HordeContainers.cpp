@@ -134,7 +134,7 @@ void outOfBuilding( RA3OpenContain *contain, Object *me, Object *obj, const Coor
 	else
 	{
 		end = pointOf( me, exit );
-		TheAI->pathfinder()->adjustToPossibleDestination( obj, ai->getPathfindLocoProps(), &end );
+		RA3Pathfinder::get()->adjustExitPoint( obj, ai->getPathfindLocoProps(), &end );
 	}
 	std::vector<Coord3D> path;
 	path.push_back( end );
@@ -854,7 +854,7 @@ void RA3TunnelContain::walkOut( Object *obj )
 	}
 	ai->ignoreObstacle( me );
 	ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
-	TheAI->pathfinder()->adjustToPossibleDestination( obj, ai->getPathfindLocoProps(), &out );
+	RA3Pathfinder::get()->adjustExitPoint( obj, ai->getPathfindLocoProps(), &out );
 	RA3Orders::aiMoveToPosition( ai, RA3Orders::ORIGIN_SQUAD, &out, CMD_FROM_AI );
 }
 

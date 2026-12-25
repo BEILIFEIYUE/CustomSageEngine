@@ -1096,7 +1096,12 @@ void Pathfinder::debugShowSearch(  Bool pathFound  )
 #endif
 }
 
-Locomotor* Pathfinder::chooseBestLocomotorForPosition(PathfindLayerEnum layer, LocomotorSet* locomotorSet, const Coord3D* pos )
+ZHPathfinder *ZHPathfinder::get()
+{
+	return static_cast<ZHPathfinder *>( TheAI->pathfinder() );
+}
+
+Locomotor* ZHPathfinder::chooseBestLocomotorForPosition(PathfindLayerEnum layer, LocomotorSet* locomotorSet, const Coord3D* pos )
 {
 	Int x = REAL_TO_INT_FLOOR(pos->x/PATHFIND_CELL_SIZE);
 	Int y = REAL_TO_INT_FLOOR(pos->y/PATHFIND_CELL_SIZE);
@@ -1592,7 +1597,7 @@ Bool ZHPathfinder::checkForAdjust(Object *obj, const PathfindLocoProps& locomoto
 	return false;
 }
 
-Bool Pathfinder::checkForLanding(Int cellX, Int cellY, PathfindLayerEnum layer,
+Bool ZHPathfinder::checkForLanding(Int cellX, Int cellY, PathfindLayerEnum layer,
 																Int iRadius, Bool center, Coord3D *dest)
 {
 	Coord3D adjustDest;
@@ -1617,7 +1622,7 @@ Bool Pathfinder::checkForLanding(Int cellX, Int cellY, PathfindLayerEnum layer,
  * Find an unoccupied spot for a unit to land at.
  * Returns false if there are no spots available within a reasonable radius.
  */
-Bool Pathfinder::adjustToLandingDestination(Object *obj, Coord3D *dest)
+Bool ZHPathfinder::adjustToLandingDestination(Object *obj, Coord3D *dest)
 {
 	Int iRadius;
 	Bool center;
@@ -5739,52 +5744,6 @@ struct segmentIntersectsStruct
 
 
 
-struct ViewBlockedStruct
-{
-	const Object *obj;
-	const Object *objOther;
-};
-
-
-/*static*/ Int Pathfinder::lineBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
-{
-	const ViewBlockedStruct* d = (const ViewBlockedStruct*)userData;
-
-	if (to != nullptr && (to->getType() == PathfindCell::CELL_OBSTACLE))
-	{
-
-		// we never block our own view!
-		if (to->isObstaclePresent(d->obj->getID()))
-			return 0;
-
-		// nor does the object we're trying to see!
-		if (to->isObstaclePresent(d->objOther->getID()))
-			return 0;
-
-		// if the obstacle is our container, ignore it as an obstacle.
-		if (to->isObstaclePresent(getContainerID(d->obj)))
-			return 0;
-
-		// @todo: if the obstacle is objOther's container, AND it's a "visible" container, ignore it.
-
-		// if the obstacle is the item to which we are slaved, ignore it as an obstacle.
-		if (to->isObstaclePresent(getSlaverID(d->obj)))
-			return 0;
-
-		// if the obstacle is the item to which objOther is slaved, ignore it as an obstacle.
-		if (to->isObstaclePresent(getSlaverID(d->objOther)))
-			return 0;
-
-		// if the obstacle is transparent, ignore it, since this callback is only used for line-of-sight. (srj)
-		if (to->isObstacleTransparent())
-			return 0;
-
-		return 1;	// bail early
-	}
-
-	return 0;	// keep going
-}
-
 struct ViewAttackBlockedStruct
 {
 	const Object *obj;
@@ -5846,23 +5805,10 @@ struct ViewAttackBlockedStruct
 //-----------------------------------------------------------------------------
 Bool Pathfinder::isViewBlockedByObstacle(const Object* obj, const Object* objOther)
 {
-	ViewBlockedStruct info;
-	info.obj = obj;
-	info.objOther = objOther;
 	if (objOther && objOther->isSignificantlyAboveTerrain()) {
 		return false; // We don't check los to flying objects.  jba.
 	}
-#if 1
 	return isAttackViewBlockedByObstacle(obj, *obj->getPosition(), objOther, *objOther->getPosition());
-#else
-	PathfindLayerEnum layer = objOther->getLayer();
-	if (layer==LAYER_GROUND) {
-		layer = obj->getLayer();
-	}
-	Int ret = iterateCellsAlongLine(*obj->getPosition(), *objOther->getPosition(),
-		layer, lineBlockedByObstacleCallback, &info);
-	return ret != 0;
-#endif
 }
 
 

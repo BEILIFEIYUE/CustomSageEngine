@@ -357,6 +357,12 @@ Bool W3DTerrainLogic::isNoBuildCell( Real x, Real y ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Int W3DTerrainLogic::pathPlanesAt( Real x, Real y ) const
+{
+	return TheTerrainRenderObject ? TheTerrainRenderObject->pathPlanesAt(x,y) : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool W3DTerrainLogic::isNoTiberiumCell( Real x, Real y ) const
 {
 	return TheTerrainRenderObject ? TheTerrainRenderObject->isNoTiberiumCell(x,y) : FALSE;
