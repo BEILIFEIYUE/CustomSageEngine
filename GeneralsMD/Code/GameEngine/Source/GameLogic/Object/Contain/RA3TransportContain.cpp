@@ -224,24 +224,6 @@ void RA3TransportContain::onRemoving( Object *rider )
 	if ( d->m_orientLikeContainerOnExit )
 		rider->setOrientation( getObject()->getOrientation() );
 
-	if ( d->m_keepContainerVelocityOnExit )
-	{
-		PhysicsBehavior *parent = getObject()->getPhysics();
-		PhysicsBehavior *child = rider->getPhysics();
-		if ( parent && child )
-		{
-			Coord3D startingForce = *parent->getVelocity();
-			Real mass = child->getMass();
-			startingForce.x *= mass;
-			startingForce.y *= mass;
-			startingForce.z *= mass;
-			child->applyMotiveForce( &startingForce );
-
-			Real pitchRate = child->getCenterOfMassOffset() * d->m_exitPitchRate;
-			child->setPitchRate( pitchRate );
-		}
-	}
-
 	Int transportSlotCount = rider->getTransportSlotCount();
 	m_extraSlotsInUse -= transportSlotCount - 1;
 

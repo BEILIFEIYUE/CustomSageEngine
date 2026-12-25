@@ -51,8 +51,6 @@ class RA3Locomotor : public MemoryPoolObject, public Snapshot
 public:
 	void setPhysicsOptions( Object *obj );
 
-	void locoUpdate_moveTowardsPosition( Object *obj, const Coord3D &goalPos,
-	                                     Real onPathDistToGoal, Real desiredSpeed, Bool *blocked );
 	void locoUpdate_moveTowardsAngle( Object *obj, Real angle );
 	Bool locoUpdate_maintainCurrentPosition( Object *obj );
 
@@ -63,7 +61,6 @@ public:
 	Real getMaxTurnRate( BodyDamageType condition ) const;
 	Real getMaxAcceleration( BodyDamageType condition ) const;
 	Real getMaxLift( BodyDamageType condition ) const;
-	Real getBraking() const;
 
 	Real getPreferredHeight() const { return m_preferredHeight; }
 	void restorePreferredHeightFromTemplate() { m_preferredHeight = m_template->m_preferredHeight; }
@@ -94,7 +91,6 @@ public:
 	Real ra3Easing( Real pct ) const;
 
 	Real getMinSpeed() const;
-	Real getMinTurnSpeed() const;
 	Real getAccelPitchLimit() const { return m_template->m_accelPitchLimit; }
 	Real getDecelPitchLimit() const { return m_template->m_decelPitchLimit; }
 	Real getBounceKick() const { return m_template->m_bounceKick; }
@@ -197,7 +193,6 @@ public:
 	Real ra3BrakePerStep( const Object *obj ) const;
 	static Bool ra3NoPhysicsMoveOn();
 	static Bool ra3NoPhysicsMoverOn();
-	void ra3StepWithoutPhysics( Object *obj, const Coord3D &goalPos, Real desiredSpeed );
 	Real ra3BaseSpeed() const { return getActualMaxSpeed(); }
 	static Bool ra3LocoXsdOn( const Object *obj = nullptr );
 	Real getRA3SpeedHeightOffset() const { return m_ra3SpeedHeightOffset; }
@@ -209,11 +204,8 @@ public:
 
 	void ra3NewPath( Object *obj, Path *path );
 	Real ra3WingsTurnRadius( const Object *obj, Real speed ) const;
-	void locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desiredSpeed, Real extraDistance, Bool blocked ,
+	void locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desiredSpeed, Real extraDistance, Bool blocked,
 		const Coord3D *point = nullptr );	///< point: a place given instead of a path (7DCFD0's cases 2 and 4)
-	/// every move goes by the original's mover (7DCFD0 -> 7D7BA0). GGC_RA3_MOVE_PHYS_OLD=1: a place given, the hold and the turn by
-	/// Zero Hour's motive forces, as before (for comparing only: it goes with them)
-	static Bool ra3MoveAllOn();
 
 protected:
 	void computeDerivedKinematics();
@@ -225,27 +217,10 @@ protected:
 
 	Real getMaxSpeedOverride() const;
 
-	void moveTowardsPositionLegs( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed );
-	void moveTowardsPositionClimb( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed );
-	void moveTowardsPositionWheels( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed );
-	void moveTowardsPositionTreads( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed );
-	void moveTowardsPositionReverse( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed );
-	void moveTowardsPositionOther( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed );
-	Real ra3TurnSpeed( Object *obj, PhysicsBehavior *physics, Real relAngle, Real desiredSpeed, Bool nearGoal ) const;
-	void moveTowardsPositionHover( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed );
-	void moveTowardsPositionThrust( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed );
-	void moveTowardsPositionWings( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed );
 
-	void maintainCurrentPositionThrust( Object *obj, PhysicsBehavior *physics );
-	void maintainCurrentPositionOther( Object *obj, PhysicsBehavior *physics );
-	void maintainCurrentPositionLegs( Object *obj, PhysicsBehavior *physics ) { maintainCurrentPositionOther( obj, physics ); }
-	void maintainCurrentPositionWheels( Object *obj, PhysicsBehavior *physics ) { maintainCurrentPositionOther( obj, physics ); }
-	void maintainCurrentPositionTreads( Object *obj, PhysicsBehavior *physics ) { maintainCurrentPositionOther( obj, physics ); }
-	void maintainCurrentPositionHover( Object *obj, PhysicsBehavior *physics );
 	void maintainCurrentPositionWings( Object *obj, PhysicsBehavior *physics );
 
 	PhysicsTurningType rotateTowardsPosition( Object *obj, const Coord3D &goalPos, Real *relAngle = nullptr );
-	Bool ra3StartTurn( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Bool skip );
 
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
@@ -257,9 +232,6 @@ protected:
 
 private:
 	Bool handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
-	/// what flies goes to its height by the original's step (78D510's 2 to 4 and 8). GGC_RA3_FLY_Z_PHYS_OLD=1: Zero Hour's lift
-	/// against its gravity, as before (for comparing only: it goes with them)
-	static Bool ra3FlyZOn();
 	Real ra3HeightStep( Real left ) const;	///< (6FAF10) this frame's part of the way
 	void ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
 	Bool handleRA3TakeOffAndLanding( Object *obj, PhysicsBehavior *physics );
@@ -274,8 +246,6 @@ private:
 	PhysicsTurningType rotateObjAroundLocoPivot( Object *obj, const Coord3D &goalPos, Real maxTurnRate, Real *relAngle = nullptr );
 
 	Real getSurfaceHtAtPt( Real x, Real y );
-	Real calcLiftToUseAtPt( Object *obj, PhysicsBehavior *physics, Real curZ, Real surfaceAtPt, Real preferredHeight );
-	Bool fixInvalidPosition( Object *obj, PhysicsBehavior *physics );
 
 	enum LocoFlag
 	{

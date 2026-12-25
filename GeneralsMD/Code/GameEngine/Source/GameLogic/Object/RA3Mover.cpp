@@ -242,8 +242,7 @@ Bool RA3Mover::handles( const Object *obj, const RA3Locomotor *loco )
 	const Bool off = GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF") && GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF")[0] == '1';
 	if (off || !obj || !loco || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ))
 		return FALSE;
-	if (RA3Locomotor::ra3MoveAllOn())	// (7DCFD0: everything moves by 7D7BA0)
-		return TRUE;
+	return TRUE;
 	if (RA3Pathfinder::ra3Rules4Game() && loco->getLocomotorTemplate()->getRA3Appearance() == RA3_APP_WINGS && wingsOn( obj ))
 		return !( GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD")[0] == '1' );
 	if (hoverFlyOn( obj, loco ))

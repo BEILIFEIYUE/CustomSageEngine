@@ -361,14 +361,6 @@ void RA3ProjectileUpdate::projectileFireAtObjectOrPosition(
 		m_flightPathSpeed = weaponSpeed;
 	}
 
-	PhysicsBehavior *physics = projectile->getPhysics();
-	if (d->m_tumbleRandomly && physics)
-	{
-		physics->setPitchRate(GameLogicRandomValueReal(-1.0f / PI, 1.0f / PI));
-		physics->setYawRate(GameLogicRandomValueReal(-1.0f / PI, 1.0f / PI));
-		physics->setRollRate(GameLogicRandomValueReal(-1.0f / PI, 1.0f / PI));
-	}
-
 	const Bool ra3Line = lineFlightOn();
 	if (d->m_stateMachine == RA3ProjectileUpdateModuleData::SM_STRAIGHT_LINE_PROJECTILE &&
 	    (RA3ShieldSphereUpdate::ra3SweepOn() || ra3Line))

@@ -31,7 +31,6 @@
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
@@ -163,33 +162,15 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 					}
 		}
 
-		PhysicsBehavior *newObjectPhysics = newObj->getPhysics();
-		PhysicsBehavior *myPhysics = creationObject->getPhysics();
-
-		if ( RA3PhysicsBehavior::ra3ThrowOn() )
+		// (7B6A00 -> 771420) made in the air by something that moves: thrown along its front at its locomotor's speed
+		const Real speed = creationInAir ? RA3PhysicsBehavior::ra3CarrierSpeed( creationObject ) : 0.0f;
+		if ( speed > 0.01f )
 		{
-			// (7B6A00 -> 771420) made in the air by something that moves: thrown along its front at its locomotor's speed
-			const Real speed = creationInAir ? RA3PhysicsBehavior::ra3CarrierSpeed( creationObject ) : 0.0f;
-			if ( speed > 0.01f )
-			{
-				Coord3D v = RA3PhysicsBehavior::ra3Facing( creationObject );
-				v.x *= speed;
-				v.y *= speed;
-				v.z *= speed;
-				RA3PhysicsBehavior::ra3Throw( newObj, v );
-			}
-		}
-		else if ( ( myPhysics != nullptr ) && creationInAir && ( newObjectPhysics != nullptr ) )
-		{
-			Coord3D startingForce = *myPhysics->getVelocity();
-			startingForce.x *= newObjectPhysics->getMass();
-			startingForce.y *= newObjectPhysics->getMass();
-			startingForce.z *= newObjectPhysics->getMass();
-			newObjectPhysics->applyMotiveForce( &startingForce );
-
-			const Real STARTING_PITCH_COEFF = 0.04f;
-			Real pitchRate = newObjectPhysics->getCenterOfMassOffset() * STARTING_PITCH_COEFF;
-			newObjectPhysics->setPitchRate( pitchRate );
+			Coord3D v = RA3PhysicsBehavior::ra3Facing( creationObject );
+			v.x *= speed;
+			v.y *= speed;
+			v.z *= speed;
+			RA3PhysicsBehavior::ra3Throw( newObj, v );
 		}
 
 		TheAI->pathfinder()->addObjectToPathfindMap( newObj );

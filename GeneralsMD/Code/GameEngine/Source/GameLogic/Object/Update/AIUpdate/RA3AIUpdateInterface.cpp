@@ -1585,38 +1585,17 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 						Real myMaxSpeed = m_ra3CurLocomotor->getMaxSpeedForCondition(getObject()->getBodyModule()->getDamageState());
 						if (speed == FAST_AS_POSSIBLE || speed > myMaxSpeed)
 							speed = myMaxSpeed;
-						if (RA3Locomotor::ra3MoveAllOn())
-						{
-							// (7DCFD0's cases 2 and 4) straight there by the same step, the whole way in space left
-							const Coord3D *at = getObject()->getPosition();
-							const Real gx = at->x - m_locomotorGoalData.x, gy = at->y - m_locomotorGoalData.y, gz = at->z - m_locomotorGoalData.z;
-							m_ra3CurLocomotor->locoUpdate_ra3Mover(getObject(), ra3MoverForHold(), speed,
-								sqrtf(gx * gx + gy * gy + gz * gz) + getPathExtraDistance(), FALSE, &m_locomotorGoalData);
-						}
-						else
-							m_ra3CurLocomotor->locoUpdate_moveTowardsPosition(getObject(),
-								m_locomotorGoalData, m_explicitGoalDistance, speed, &blocked);
+						// (7DCFD0's cases 2 and 4) straight there by the same step, the whole way in space left
+						const Coord3D *at = getObject()->getPosition();
+						const Real gx = at->x - m_locomotorGoalData.x, gy = at->y - m_locomotorGoalData.y, gz = at->z - m_locomotorGoalData.z;
+						m_ra3CurLocomotor->locoUpdate_ra3Mover(getObject(), ra3MoverForHold(), speed,
+							sqrtf(gx * gx + gy * gy + gz * gz) + getPathExtraDistance(), FALSE, &m_locomotorGoalData);
 						m_doFinalPosition = FALSE;
 					}
 					break;
 
 				case POSITION_ON_PATH:
 					{
-						const Bool ra3WingsPath = !isDoingGroundMovement() && RA3Mover::wingsOn(getObject()) &&
-							!(GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD")[0] == '1');
-						if (getPath() && (RA3Locomotor::ra3MoveAllOn() || (!isDoingGroundMovement() && RA3Mover::hoverFlyOn(getObject(), m_ra3CurLocomotor))))
-						{
-							doRA3MoverStep(blocked);
-							m_doFinalPosition = FALSE;
-							break;
-						}
-						const Bool ra3NoPhysPath = getObject()->getPhysics() == nullptr && RA3Locomotor::ra3NoPhysicsMoverOn();
-						if (getPath() && (isDoingGroundMovement() || ra3WingsPath || ra3NoPhysPath) && RA3Mover::handles(getObject(), m_ra3CurLocomotor))
-						{
-							doRA3MoverStep(blocked);
-							m_doFinalPosition = FALSE;
-							break;
-						}
 						if (!getPath())
 						{
 							if (m_waitingForPath)
@@ -1624,53 +1603,7 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 							DEBUG_CRASH(("must have a path here (RA3AIUpdateInterface::doLocomotor)"));
 							break;
 						}
-						Coord3D goalPos;
-						Real onPathDistToGoal;
-						if (!isDoingGroundMovement())
-						{
-							onPathDistToGoal = getPath()->computeFlightDistToGoal(getObject()->getPosition(), goalPos);
-						}
-						else
-						{
-							ClosestPointOnPathInfo info;
-							getPath()->computePointOnPath(getObject(), getPathfindLocoProps(), *getObject()->getPosition(), info);
-							onPathDistToGoal = info.distAlongPath;
-							goalPos = info.posOnPath;
-							TheAI->pathfinder()->updateLayer(getObject(), info.layer);
-						}
-
-						Real speed = m_desiredSpeed;
-						Real myMaxSpeed = m_ra3CurLocomotor->getMaxSpeedForCondition(getObject()->getBodyModule()->getDamageState());
-						if (speed == FAST_AS_POSSIBLE || speed > myMaxSpeed)
-							speed = myMaxSpeed;
-
-						if (blocked && speed > m_curMaxBlockedSpeed)
-						{
-							speed = m_curMaxBlockedSpeed;
-							if (m_bumpSpeedLimit > speed)
-								m_bumpSpeedLimit = speed;
-							m_bumpSpeedLimit *= 0.95f;
-							speed = m_bumpSpeedLimit;
-						}
-						else
-						{
-							blocked = FALSE;
-							if (m_bumpSpeedLimit < FAST_AS_POSSIBLE)
-							{
-								if (m_bumpSpeedLimit < speed * 0.2f)
-									m_bumpSpeedLimit = speed * 0.2f;
-								m_bumpSpeedLimit *= 1.05f;
-							}
-							if (speed > m_bumpSpeedLimit)
-								speed = m_bumpSpeedLimit;
-						}
-
-						if (TheSteering != nullptr && isDoingGroundMovement())
-							TheSteering->steerLocomotorGoal(getObject(), goalPos, speed);
-
-						m_ra3CurLocomotor->locoUpdate_moveTowardsPosition(getObject(), goalPos,
-							onPathDistToGoal + getPathExtraDistance(), speed, &blocked);
-
+						doRA3MoverStep(blocked);
 						m_doFinalPosition = FALSE;
 					}
 					break;

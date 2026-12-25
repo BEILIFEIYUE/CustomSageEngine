@@ -34,7 +34,6 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -334,7 +333,7 @@ Bool RA3InfiltratorContain::applySingleEffect( Object *spy, Bool &spyFlungKilled
 				killInfo.in.m_amount = spy->getBodyModule() ? spy->getBodyModule()->getMaxHealth() : HUGE_DAMAGE_AMOUNT;
 				killInfo.in.m_kill = TRUE;
 				spy->attemptDamage(&killInfo);
-				if (PhysicsBehavior *physics = spy->getPhysics())
+				if (RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(spy))
 				{
 					const Real rx = GameLogicRandomValueReal(-1.0f, 1.0f);
 					const Real ry = GameLogicRandomValueReal(-1.0f, 1.0f);
@@ -345,17 +344,8 @@ Bool RA3InfiltratorContain::applySingleEffect( Object *spy, Bool &spyFlungKilled
 					vel.y = d->m_amount * (ry * invLen);
 					vel.z = d->m_amount * invLen;
 					spy->setPosition(us->getPosition());
-					RA3PhysicsBehavior *ra3Phys = RA3PhysicsBehavior::of(spy);
-					if (ra3Phys != nullptr && RA3PhysicsBehavior::ra3Ballistic(spy))
-						ra3Phys->ra3LaunchWithVelocity(vel, nullptr, nullptr, FALSE);
-					else
-					{
-						physics->addVelocityTo(&vel);
-						Coord3D none;
-						none.zero();
-						physics->applyForce(&none);
-						physics->setAllowToFall(TRUE);
-					}
+					// (7A54D0 -> 771420) thrown by that velocity
+					physics->ra3LaunchWithVelocity(vel, nullptr, nullptr, FALSE);
 				}
 			}
 			else

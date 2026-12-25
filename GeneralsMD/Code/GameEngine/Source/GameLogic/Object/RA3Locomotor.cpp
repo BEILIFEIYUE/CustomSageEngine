@@ -72,15 +72,6 @@ const Real kMaxBrakingFactor = 5.0f;
 constexpr const Real kDiagonalCompensation2D = 1.17157288f;
 #endif
 
-Real calcSlowDownDist( Real curSpeed, Real desiredSpeed, Real maxBraking )
-{
-	const Real delta = curSpeed - desiredSpeed;
-	if (delta <= 0.0f)
-		return 0.0f;
-	const Real dist = (sqr( delta ) / fabs( maxBraking )) * 0.5f;
-	const Real kFudge = 1.05f;
-	return dist * kFudge;
-}
 
 inline Bool isNearlyZero( Real a )
 {
@@ -88,103 +79,8 @@ inline Bool isNearlyZero( Real a )
 	return fabs( a ) < kTinyEpsilon;
 }
 
-Real tryToRotateVector3D( Real maxAngle, const Vector3 &inCurDir, const Vector3 &inGoalDir, Vector3 &actualDir )
-{
-	if (isNearlyZero( maxAngle ))
-	{
-		actualDir = inCurDir;
-		return 0.0f;
-	}
-	Vector3 curDir = inCurDir;
-	curDir.Normalize();
-	Vector3 goalDir = inGoalDir;
-	goalDir.Normalize();
 
-	const Real cosine = Vector3::Dot_Product( curDir, goalDir );
-	Real angleBetween = (Real)ACos( clamp( -1.0f, cosine, 1.0f ) );
-	if (maxAngle < 0.0f)
-	{
-		maxAngle = -maxAngle * angleBetween;
-		if (isNearlyZero( maxAngle ))
-		{
-			actualDir = inCurDir;
-			return 0.0f;
-		}
-	}
-	if (fabs( angleBetween ) <= maxAngle)
-	{
-		actualDir = goalDir;
-	}
-	else
-	{
-		Vector3 objCrossGoal;
-		Vector3::Normalized_Cross_Product( curDir, goalDir, &objCrossGoal );
-		angleBetween = maxAngle;
-		Matrix3D rotMtx( objCrossGoal, angleBetween );
-		actualDir = rotMtx.Rotate_Vector( curDir );
-	}
-	return angleBetween;
-}
 
-Real tryToOrientInThisDirection3D( Object *obj, Real maxTurnRate, const Vector3 &desiredDir )
-{
-	Vector3 actualDir;
-	const Real relAngle = tryToRotateVector3D( maxTurnRate, obj->getTransformMatrix()->Get_X_Vector(), desiredDir, actualDir );
-	if (relAngle != 0.0f)
-	{
-		Vector3 objPos( obj->getPosition()->x, obj->getPosition()->y, obj->getPosition()->z );
-		Matrix3D newXform;
-		newXform.buildTransformMatrix( objPos, actualDir );
-		obj->setTransformMatrix( &newXform );
-	}
-	return relAngle;
-}
-
-void calcDirectionToApplyThrust( const Object *obj, const PhysicsBehavior *physics,
-                                 const Coord3D &ingoalPos, Real maxAccel, Vector3 &goalDir )
-{
-	Vector3 objPos( obj->getPosition()->x, obj->getPosition()->y, obj->getPosition()->z );
-	Vector3 goalPos( ingoalPos.x, ingoalPos.y, ingoalPos.z );
-	Vector3 vecToGoal = goalPos - objPos;
-	if (isNearlyZero( vecToGoal.Length2() ))
-	{
-		goalDir = obj->getTransformMatrix()->Get_X_Vector();
-		return;
-	}
-	Vector3 curVel( physics->getVelocity()->x, physics->getVelocity()->y, physics->getVelocity()->z );
-	curVel.Z += TheGlobalData->m_gravity;
-
-	Bool foundSolution = FALSE;
-	const Real distToGoalSqr = vecToGoal.Length2();
-	const Real distToGoal = sqrt( distToGoalSqr );
-	const Real curVelMagSqr = curVel.Length2();
-	const Real curVelMag = sqrt( curVelMagSqr );
-	const Real maxAccelSqr = sqr( maxAccel );
-	const Real denom = curVelMagSqr - maxAccelSqr;
-	if (!isNearlyZero( denom ))
-	{
-		Real t = (distToGoal * (curVelMag + maxAccel)) / denom;
-		const Real t2 = (distToGoal * (curVelMag - maxAccel)) / denom;
-		if (t >= 0.0f || t2 >= 0.0f)
-		{
-			if (t < 0.0f || (t2 >= 0.0f && t2 < t))
-				t = t2;
-			if (!isNearlyZero( t ))
-			{
-				goalDir.X = (vecToGoal.X / (0.5f * maxAccel * t * t)) - ((2.0f * curVel.X) / (maxAccel * t));
-				goalDir.Y = (vecToGoal.Y / (0.5f * maxAccel * t * t)) - ((2.0f * curVel.Y) / (maxAccel * t));
-				goalDir.Z = (vecToGoal.Z / (0.5f * maxAccel * t * t)) - ((2.0f * curVel.Z) / (maxAccel * t));
-				goalDir.Normalize();
-				foundSolution = TRUE;
-			}
-		}
-	}
-	if (!foundSolution)
-	{
-		goalDir = vecToGoal;
-		goalDir.Normalize();
-	}
-}
 
 Bool ra3LocoNoDraws()
 {
@@ -249,21 +145,6 @@ Real ra3MatchTargetsSpeed( const Object *obj, Real top )
 	return tgtSpeed >= top ? top : tgtSpeed;
 }
 
-void ra3FacingLog( const Object *obj, Real to, const char *who )
-{
-	static const UnsignedInt s_id = getenv("GGC_RA3_FACING_LOG") ? (UnsignedInt)atoi( getenv("GGC_RA3_FACING_LOG") ) : 0u;
-	if (s_id == 0u || obj == nullptr || (UnsignedInt)obj->getID() != s_id)
-		return;
-	Real d = to - obj->getOrientation();
-	while (d > PI)
-		d -= 2.0f * PI;
-	while (d < -PI)
-		d += 2.0f * PI;
-	if (fabs( d ) > PI / 6.0f)
-		fprintf( stderr, "[facing] f%u %u %s: %.0f -> %.0f degrees\n",
-			TheGameLogic->getFrame(), (unsigned)obj->getID(), who,
-			obj->getOrientation() * 180.0f / PI, to * 180.0f / PI );
-}
 
 Bool ra3CircleJoinOn( const Object *obj )
 {
@@ -568,33 +449,6 @@ void RA3Locomotor::startMove()
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3Locomotor::ra3StartTurn( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Bool skip )
-{
-	const Real dx = goalPos.x - obj->getPosition()->x;
-	const Real dy = goalPos.y - obj->getPosition()->y;
-	if (skip || (fabs( dx ) < 0.1f && fabs( dy ) < 0.1f))
-	{
-		m_ra3StartTurn = FALSE;
-		return FALSE;
-	}
-	const Real rel = stdAngleDiff( DETMATH_atan2( dy, dx ), obj->getOrientation() );
-	if (fabs( rel ) < PI / 20.0f)
-	{
-		obj->setOrientation( normalizeAngle( obj->getOrientation() + rel ) );
-		m_ra3StartTurn = FALSE;
-		return FALSE;
-	}
-	const Real speed = physics->getForwardSpeed2D();
-	const Real braking = getBraking();
-	physics->scrubVelocity2D( speed > braking ? speed - braking : 0.0f );
-	const PhysicsTurningType turning = rotateTowardsPosition( obj, goalPos );
-	physics->setTurning( turning );
-	if (turning == TURN_NONE)
-		m_ra3StartTurn = FALSE;
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
 Real RA3Locomotor::ra3WingsTurnRadius( const Object *obj, Real speed ) const
 {
 	if (!ra3WingsRadiusOn( this ) || obj == nullptr || speed <= 0.01f)
@@ -729,12 +583,6 @@ Bool RA3Locomotor::isRA3Vertical() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3Locomotor::getMinTurnSpeed() const
-{
-	return getActualMinTurnSpeed();
-}
-
-//-------------------------------------------------------------------------------------------------
 Real RA3Locomotor::getMaxTurnRate( BodyDamageType condition ) const
 {
 	Real turn = IS_CONDITION_BETTER( condition, (BodyDamageType)SageUnitAISettings::get().m_movementPenaltyDamageState )
@@ -761,15 +609,6 @@ Real RA3Locomotor::getMaxAcceleration( BodyDamageType condition ) const
 		accel = m_maxAccel;
 
 	return accel;
-}
-
-//-------------------------------------------------------------------------------------------------
-Real RA3Locomotor::getBraking() const
-{
-	Real braking = m_baseBraking;
-	if (braking > m_maxBraking)
-		braking = m_maxBraking;
-	return braking;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -815,7 +654,6 @@ void RA3Locomotor::locoUpdate_moveTowardsAngle( Object *obj, Real goalAngle )
 		return;
 
 	Real minSpeed = getMinSpeed();
-	if (ra3MoveAllOn())
 	{
 		// (7DB200) the data's MinSpeed over the frames a second (75CC10); while it attacks it turns where it is. So does one lining up
 		// with its pad: that state (RA3JetParkOrientState) is Zero Hour's and holds it there; the original has none like it
@@ -830,14 +668,8 @@ void RA3Locomotor::locoUpdate_moveTowardsAngle( Object *obj, Real goalAngle )
 		Coord3D desiredPos = *obj->getPosition();
 		desiredPos.x += Cos( goalAngle ) * minSpeed * 2.0f;
 		desiredPos.y += Sin( goalAngle ) * minSpeed * 2.0f;
-		RA3AIUpdateInterface *ai = ra3MoveAllOn() ? RA3AIUpdateInterface::of( obj ) : nullptr;
-		if (ai != nullptr)
-		{
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
 			locoUpdate_ra3Mover( obj, ai->ra3MoverForHold(), minSpeed, 99999.0f, FALSE, &desiredPos );
-			return;
-		}
-		Bool blocked = FALSE;
-		locoUpdate_moveTowardsPosition( obj, desiredPos, 99999.0f, minSpeed, &blocked );
 		return;
 	}
 	else
@@ -899,234 +731,6 @@ void RA3Locomotor::setPhysicsOptions( Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3Locomotor::locoUpdate_moveTowardsPosition( Object *obj, const Coord3D &goalPos,
-                                                   Real onPathDistToGoal, Real desiredSpeed, Bool *blocked )
-{
-	setFlag( MAINTAIN_POS_IS_VALID, FALSE );
-	ra3HoldLeave();
-	if (UnitTrace::g_enabled)
-		UnitTrace::locoMove( obj, goalPos, onPathDistToGoal, desiredSpeed );
-
-	const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-	const Real maxSpeed = getMaxSpeedForCondition( bdt );
-	if (desiredSpeed > maxSpeed)
-		desiredSpeed = maxSpeed;
-
-	const Real distToStopAtMaxSpeed = (maxSpeed / getBraking()) * (maxSpeed) / 2.0f;
-	if (onPathDistToGoal > PATHFIND_CELL_SIZE_F && onPathDistToGoal > distToStopAtMaxSpeed)
-	{
-		setFlag( IS_BRAKING, FALSE );
-		m_brakingFactor = 1.0f;
-	}
-	PhysicsBehavior *physics = obj->getPhysics();
-	if (physics == nullptr)
-	{
-		if (ra3NoPhysicsMoveOn())
-		{
-			ra3StepWithoutPhysics( obj, goalPos, desiredSpeed );
-			return;
-		}
-		DEBUG_CRASH(( "you can only apply RA3Locomotors to objects with Physics" ));
-		return;
-	}
-	if (physics->getIsStunned())
-		return;
-
-	if (!BitIsSet( m_template->m_surfaces, LOCOMOTORSURFACE_AIR ) &&
-	    !TheAI->pathfinder()->validMovementTerrain( obj->getLayer(), m_template->m_surfaces, obj->getPosition() ) &&
-	    !getFlag( ALLOW_INVALID_POSITION ))
-	{
-		if (fixInvalidPosition( obj, physics ))
-			return;
-	}
-
-	Real dx = goalPos.x - obj->getPosition()->x;
-	Real dy = goalPos.y - obj->getPosition()->y;
-	Real dz = goalPos.z - obj->getPosition()->z;
-	Real dist = sqrt( dx * dx + dy * dy );
-	if (dist > onPathDistToGoal)
-	{
-		if (!obj->isKindOf( KINDOF_PROJECTILE ) && dist > 2.0f * onPathDistToGoal)
-			setFlag( IS_BRAKING, TRUE );
-		onPathDistToGoal = dist;
-	}
-
-	Bool treatAsAirborne = FALSE;
-	Coord3D pos = *obj->getPosition();
-	Real heightAboveSurface = pos.z - TheTerrainLogic->getLayerHeight( pos.x, pos.y, obj->getLayer() );
-	Real seaZ;
-	if (getSeaLevelZ( pos.x, pos.y, &seaZ ) && obj->getLayer() == LAYER_GROUND)
-	{
-		const Bool subMoveOld = (GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD")[0] == '1') ||
-			(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1');
-		Real waterZ = seaZ;
-		if (!subMoveOld && RA3Pathfinder::ra3Rules4Game() && TheTerrainLogic->isUnderwater( pos.x, pos.y, &waterZ ) && waterZ > seaZ)
-			seaZ = waterZ;
-		heightAboveSurface = pos.z - (seaZ + (ra3LocoXsdOn( obj ) ? m_ra3SpeedHeightOffset : 0.0f));
-	}
-	else if (m_template->m_ra3StandsOnWater && obj->getLayer() == LAYER_GROUND)
-	{
-		const Bool surfaceRelOld = GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD")[0] == '1';
-		Real waterZ, floorZ;
-		if (!surfaceRelOld && TheTerrainLogic->isUnderwater( pos.x, pos.y, &waterZ, &floorZ ))
-			heightAboveSurface = pos.z - waterZ;
-	}
-
-	if (obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ))
-		heightAboveSurface -= obj->getCarrierDeckHeight();
-
-	if (heightAboveSurface > -(3 * 3) * TheGlobalData->m_gravity)
-		treatAsAirborne = TRUE;
-
-	Coord3D nullAccel;
-	nullAccel.zero();
-	physics->applyMotiveForce( &nullAccel );
-
-	if (*blocked)
-	{
-		if (desiredSpeed > physics->getVelocityMagnitude())
-			*blocked = FALSE;
-		if (treatAsAirborne && BitIsSet( m_template->m_surfaces, LOCOMOTORSURFACE_AIR ))
-			*blocked = FALSE;
-	}
-
-	if (*blocked)
-	{
-		physics->scrubVelocity2D( desiredSpeed );
-		const Real turnRate = getMaxTurnRate( obj->getBodyModule()->getDamageState() );
-		if (m_template->m_wanderWidthFactor == 0.0f)
-			*blocked = (TURN_NONE != rotateObjAroundLocoPivot( obj, goalPos, turnRate ));
-		handleBehaviorZ( obj, physics, goalPos );
-		return;
-	}
-
-	if (m_template->m_appearance == LOCO_WINGS && !isRA3Vertical())
-		setFlag( IS_BRAKING, FALSE );
-
-	const Bool wasBraking = obj->getStatusBits().test( OBJECT_STATUS_BRAKING );
-	static const Int locoLog = getenv("GGC_RA3_LOCOLOG") ? atoi( getenv("GGC_RA3_LOCOLOG") ) : 0;
-	if (locoLog && (Int)obj->getID() == locoLog)
-		fprintf( stderr, "[ra3loco] frame %u at %.2f %.2f facing %.4f vel %.3f %.3f fwd %.3f want %.3f dist %.1f braking %d/%d air %d h %.2f start %d\n",
-			TheGameLogic->getFrame(), obj->getPosition()->x, obj->getPosition()->y, obj->getOrientation(),
-			physics->getVelocity()->x, physics->getVelocity()->y, physics->getForwardSpeed2D(), desiredSpeed, onPathDistToGoal,
-			(int)wasBraking, (int)getFlag( IS_BRAKING ), (int)treatAsAirborne, heightAboveSurface, (int)m_ra3StartTurn );
-
-	physics->setTurning( TURN_NONE );
-	const RA3AIUpdateInterface *reverseAI = m_template->m_ra3CanReverseMove ? RA3AIUpdateInterface::of( obj ) : nullptr;
-	const Bool reverse = reverseAI && reverseAI->isRA3ReverseMove() && m_template->m_appearance != LOCO_WINGS &&
-	                     m_template->m_appearance != LOCO_THRUST;
-	const Bool turningOnSpot = m_ra3StartTurn && !RA3Mover::handles( obj, this ) &&
-		ra3StartTurn( obj, physics, goalPos, reverse || treatAsAirborne );
-	if (!turningOnSpot && reverse && (getAllowMotiveForceWhileAirborne() || !treatAsAirborne))
-		moveTowardsPositionReverse( obj, physics, goalPos, onPathDistToGoal, desiredSpeed * m_template->m_ra3ReverseMoveSpeed );
-	if (!turningOnSpot && !reverse && (getAllowMotiveForceWhileAirborne() || !treatAsAirborne))
-	{
-		switch (m_template->m_appearance)
-		{
-		case LOCO_LEGS_TWO:
-			moveTowardsPositionLegs( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-			break;
-		case LOCO_CLIMBER:
-			moveTowardsPositionClimb( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-			break;
-		case LOCO_WHEELS_FOUR:
-		case LOCO_MOTORCYCLE:
-			moveTowardsPositionWheels( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-			break;
-		case LOCO_TREADS:
-			moveTowardsPositionTreads( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-			break;
-		case LOCO_HOVER:
-			moveTowardsPositionHover( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-			break;
-		case LOCO_WINGS:
-			if (isRA3Vertical())
-				moveTowardsPositionHover( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-			else
-			{
-				m_ra3WingsMove = TRUE;
-				moveTowardsPositionWings( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-				m_ra3WingsMove = FALSE;
-			}
-			break;
-		case LOCO_THRUST:
-			moveTowardsPositionThrust( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-			break;
-		case LOCO_OTHER:
-		default:
-			moveTowardsPositionOther( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-			break;
-		}
-	}
-	if (getAllowMotiveForceWhileAirborne() || !treatAsAirborne)
-	{
-		if (ra3OverWater744On() && m_template->m_appearance != LOCO_HOVER)
-			ra3OverWater744( obj );
-		else if (m_template->m_appearance != LOCO_HOVER)
-		{
-			const Coord3D *at = obj->getPosition();
-			const Bool underwater = TheTerrainLogic->isUnderwater( at->x, at->y );
-			if ((m_template->m_surfaces & LOCOMOTORSURFACE_WATER) != 0)
-			{
-				if (underwater)
-					obj->setModelConditionState( MODELCONDITION_OVER_WATER );
-				else
-					obj->clearModelConditionState( MODELCONDITION_OVER_WATER );
-			}
-			else if (!underwater)
-				obj->clearModelConditionState( MODELCONDITION_OVER_WATER );
-		}
-	}
-
-	handleBehaviorZ( obj, physics, goalPos );
-	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_BRAKING ), getFlag( IS_BRAKING ) );
-
-	if (wasBraking)
-	{
-		const Real kMinVel = PATHFIND_CELL_SIZE_F / (Real)LOGICFRAMES_PER_SECOND;
-		Coord3D curPos = *obj->getPosition();
-		if (obj->isKindOf( KINDOF_PROJECTILE ))
-		{
-			obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_BRAKING ) );
-			dist = sqrt( dx * dx + dy * dy + dz * dz );
-			Real vel = physics->getVelocityMagnitude();
-			if (vel < kMinVel)
-				vel = kMinVel;
-			if (vel > dist)
-				vel = dist;
-			if (dist > 0.001f)
-			{
-				dist = 1.0f / dist;
-				dx *= dist;
-				dy *= dist;
-				dz *= dist;
-				curPos.x += dx * vel;
-				curPos.y += dy * vel;
-				curPos.z += dz * vel;
-			}
-		}
-		else if (dist > 0.001f)
-		{
-			Real vel = fabs( physics->getForwardSpeed2D() );
-			if (vel < kMinVel)
-				vel = kMinVel;
-			const Bool crawlOld = GGC_LOGIC_ENV("GGC_RA3_BRAKE_CRAWL_OLD") && GGC_LOGIC_ENV("GGC_RA3_BRAKE_CRAWL_OLD")[0] == '1';
-			if (!crawlOld && !RA3Mover::handles( obj, this ) &&
-			    getBraking() >= maxSpeed && vel < maxSpeed)
-				vel = maxSpeed;
-			if (vel > dist)
-				vel = dist;
-			dist = 1.0f / dist;
-			dx *= dist;
-			dy *= dist;
-			curPos.x += dx * vel;
-			curPos.y += dy * vel;
-		}
-		obj->setPosition( &curPos );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
 Bool RA3Locomotor::ra3NoPhysicsMoveOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOPHYS_LOCO_OLD");
@@ -1138,35 +742,6 @@ Bool RA3Locomotor::ra3NoPhysicsMoverOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOPHYS_MOVER_OLD");
 	return ra3NoPhysicsMoveOn() && !(old != nullptr && old[0] == '1');
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::ra3StepWithoutPhysics( Object *obj, const Coord3D &goalPos, Real desiredSpeed )
-{
-	Coord3D to = *obj->getPosition();
-	const Real dx = goalPos.x - to.x, dy = goalPos.y - to.y;
-	const Real dist = sqrtf( dx * dx + dy * dy );
-	if (dist > 0.0f && desiredSpeed > 0.0f)
-	{
-		const Real step = desiredSpeed < dist ? desiredSpeed : dist;
-		to.x += dx / dist * step;
-		to.y += dy / dist * step;
-		obj->setOrientation( DETMATH_atan2( dy, dx ) );
-	}
-	switch (m_template->m_behaviorZ)
-	{
-	case Z_SURFACE_RELATIVE_HEIGHT:
-	case Z_FIXED_SURFACE_RELATIVE_HEIGHT:
-		to.z = getSurfaceHtAtPt( to.x, to.y ) + m_template->m_preferredHeight;
-		break;
-	case Z_ABSOLUTE_HEIGHT:
-	case Z_FIXED_ABSOLUTE_HEIGHT:
-		to.z = m_template->m_preferredHeight;
-		break;
-	default:
-		break;
-	}
-	obj->setPosition( &to );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1184,13 +759,6 @@ Real RA3Locomotor::ra3BrakePerStep( const Object *obj ) const
 	p.brakeCap = m_maxBraking;
 	p.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
 	return RA3MoverStep::brakePerStep( p );
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3Locomotor::ra3MoveAllOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVE_PHYS_OLD");
-	return !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1352,360 +920,6 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3Locomotor::moveTowardsPositionTreads( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed )
-{
-	const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-	const Real maxSpeed = getMaxSpeedForCondition( bdt );
-	if (desiredSpeed > maxSpeed)
-		desiredSpeed = maxSpeed;
-	const Real maxAcceleration = getMaxAcceleration( bdt );
-
-	Real relAngle = 0.0f;
-	const PhysicsTurningType rotating = rotateTowardsPosition( obj, goalPos, &relAngle );
-	physics->setTurning( rotating );
-
-	Real angleCoeff = (Real)fabs( relAngle ) / (PI / 4.0f);
-	if (angleCoeff > 1.0f)
-		angleCoeff = 1.0f;
-
-	const Real dx = obj->getPosition()->x - goalPos.x;
-	const Real dy = obj->getPosition()->y - goalPos.y;
-	Real goalSpeed = (1.0f - angleCoeff) * desiredSpeed;
-
-	const Real actualSpeed = physics->getForwardSpeed2D();
-	const Real slowDownTime = actualSpeed / getBraking();
-	const Real slowDownDist = (actualSpeed / 1.50f) * slowDownTime;
-
-	if (sqr( dx ) + sqr( dy ) < sqr( 2.0f * PATHFIND_CELL_SIZE_F ) && angleCoeff > 0.05f)
-		goalSpeed = actualSpeed * 0.6f;
-
-	if (onPathDistToGoal < slowDownDist && !getFlag( IS_BRAKING ) && !getFlag( NO_SLOW_DOWN_AS_APPROACHING_DEST ))
-	{
-		setFlag( IS_BRAKING, TRUE );
-		m_brakingFactor = 1.1f;
-	}
-	if (onPathDistToGoal > PATHFIND_CELL_SIZE_F && onPathDistToGoal > 2.0f * slowDownDist)
-		setFlag( IS_BRAKING, FALSE );
-
-	if (getFlag( IS_BRAKING ))
-	{
-		m_brakingFactor = slowDownDist / onPathDistToGoal;
-		m_brakingFactor *= m_brakingFactor;
-		if (m_brakingFactor > kMaxBrakingFactor)
-			m_brakingFactor = kMaxBrakingFactor;
-		if (slowDownDist > onPathDistToGoal)
-		{
-			goalSpeed = actualSpeed - getBraking();
-			if (goalSpeed < 0.0f)
-				goalSpeed = 0.0f;
-		}
-		else if (slowDownDist > onPathDistToGoal * 0.75f)
-		{
-			goalSpeed = actualSpeed - getBraking() / 2.0f;
-			if (goalSpeed < 0.0f)
-				goalSpeed = 0.0f;
-		}
-		else
-		{
-			goalSpeed = actualSpeed;
-		}
-	}
-
-	const Real speedDelta = goalSpeed - actualSpeed;
-	if (speedDelta != 0.0f)
-	{
-		const Real mass = physics->getMass();
-		const Real acceleration = (speedDelta > 0.0f) ? maxAcceleration : -m_brakingFactor * getBraking();
-		Real accelForce = mass * acceleration;
-		const Real maxForceNeeded = mass * speedDelta;
-		if (fabs( accelForce ) > fabs( maxForceNeeded ))
-			accelForce = maxForceNeeded;
-
-		const Coord3D *dir = obj->getUnitDirectionVector2D();
-		Coord3D force;
-		force.x = accelForce * dir->x;
-		force.y = accelForce * dir->y;
-		force.z = 0.0f;
-		physics->applyMotiveForce( &force );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::moveTowardsPositionReverse( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed )
-{
-	const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-	const Real maxSpeed = getMaxSpeedForCondition( bdt );
-	if (desiredSpeed > maxSpeed)
-		desiredSpeed = maxSpeed;
-	const Real maxAcceleration = getMaxAcceleration( bdt );
-
-	const Coord3D *pos = obj->getPosition();
-	Coord3D behind = *pos;
-	behind.x -= goalPos.x - pos->x;
-	behind.y -= goalPos.y - pos->y;
-	Real relAngle = 0.0f;
-	const PhysicsTurningType rotating = rotateTowardsPosition( obj, behind, &relAngle );
-	physics->setTurning( rotating );
-
-	Real angleCoeff = (Real)fabs( relAngle ) / (PI / 4.0f);
-	if (angleCoeff > 1.0f)
-		angleCoeff = 1.0f;
-	Real goalSpeed = (1.0f - angleCoeff) * desiredSpeed;
-
-	Real backSpeed = -physics->getForwardSpeed2D();
-	if (backSpeed < 0.0f)
-		backSpeed = 0.0f;
-	const Real slowDownTime = backSpeed / getBraking();
-	const Real slowDownDist = (backSpeed / 1.50f) * slowDownTime;
-	if (onPathDistToGoal < slowDownDist)
-	{
-		goalSpeed = backSpeed - getBraking();
-		if (goalSpeed < 0.0f)
-			goalSpeed = 0.0f;
-	}
-
-	const Real speedDelta = goalSpeed - backSpeed;
-	if (speedDelta != 0.0f)
-	{
-		const Real mass = physics->getMass();
-		const Real acceleration = (speedDelta > 0.0f) ? maxAcceleration : -getBraking();
-		Real accelForce = mass * acceleration;
-		const Real maxForceNeeded = mass * speedDelta;
-		if (fabs( accelForce ) > fabs( maxForceNeeded ))
-			accelForce = maxForceNeeded;
-		const Coord3D *dir = obj->getUnitDirectionVector2D();
-		Coord3D force;
-		force.x = -accelForce * dir->x;
-		force.y = -accelForce * dir->y;
-		force.z = 0.0f;
-		physics->applyMotiveForce( &force );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::moveTowardsPositionWheels( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed )
-{
-	const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-	const Real maxSpeed = getMaxSpeedForCondition( bdt );
-	const Real maxTurnRate = getMaxTurnRate( bdt );
-	const Real maxAcceleration = getMaxAcceleration( bdt );
-	if (desiredSpeed > maxSpeed)
-		desiredSpeed = maxSpeed;
-
-	Real turnSpeed = getMinTurnSpeed();
-	const Real angle = obj->getOrientation();
-	Real desiredAngle = DETMATH_atan2( goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x );
-	Real relAngle = stdAngleDiff( desiredAngle, angle );
-
-	Bool moveBackwards = FALSE;
-	if (turnSpeed < maxSpeed / 4.0f)
-		turnSpeed = maxSpeed / 4.0f;
-
-	Real actualSpeed = physics->getForwardSpeed2D();
-	Bool do3pointTurn = FALSE;
-	if (actualSpeed == 0.0f)
-	{
-		setFlag( MOVING_BACKWARDS, FALSE );
-		if (m_template->m_canMoveBackward && fabs( relAngle ) > PI / 2.0f)
-		{
-			setFlag( MOVING_BACKWARDS, TRUE );
-			setFlag( DOING_THREE_POINT_TURN, onPathDistToGoal > 5.0f * obj->getGeometryInfo().getMajorRadius() );
-		}
-	}
-	if (getFlag( MOVING_BACKWARDS ))
-	{
-		if (fabs( relAngle ) < PI / 2.0f)
-		{
-			moveBackwards = FALSE;
-			setFlag( MOVING_BACKWARDS, FALSE );
-		}
-		else
-		{
-			moveBackwards = TRUE;
-			setFlag( DOING_THREE_POINT_TURN, onPathDistToGoal > 5.0f * obj->getGeometryInfo().getMajorRadius() );
-			do3pointTurn = getFlag( DOING_THREE_POINT_TURN );
-			if (!do3pointTurn)
-			{
-				desiredAngle = stdAngleDiff( desiredAngle, PI );
-				relAngle = stdAngleDiff( desiredAngle, angle );
-			}
-		}
-	}
-
-	if ((Real)fabs( relAngle ) > (PI / 20.0f) && desiredSpeed > turnSpeed)
-		desiredSpeed = turnSpeed;
-
-	Real goalSpeed = desiredSpeed;
-	if (moveBackwards)
-		actualSpeed = -actualSpeed;
-
-	const Real slowDownTime = actualSpeed / getBraking() + 1.0f;
-	const Real slowDownDist = (actualSpeed / 1.5f) * slowDownTime + actualSpeed;
-	Real effectiveSlowDownDist = slowDownDist;
-	if (effectiveSlowDownDist < 1.0f * PATHFIND_CELL_SIZE)
-		effectiveSlowDownDist = 1.0f * PATHFIND_CELL_SIZE;
-
-	const Real kProjectFrames = LOGICFRAMES_PER_SECOND / 2.0f;
-	if (fabs( relAngle ) > (PI / 12.0f))
-	{
-		const Real distance = kProjectFrames * (goalSpeed + actualSpeed) / 2.0f;
-		Real targetAngle = obj->getOrientation();
-		Real turnFactor = ((goalSpeed + actualSpeed) / 2.0f) / turnSpeed;
-		if (turnFactor > 1.0f)
-			turnFactor = 1.0f;
-		const Real turnAmount = kProjectFrames * turnFactor * maxTurnRate / 4.0f;
-		targetAngle += (relAngle < 0.0f) ? -turnAmount : turnAmount;
-
-		Coord3D offset;
-		offset.x = Cos( targetAngle ) * distance;
-		offset.y = Sin( targetAngle ) * distance;
-		offset.z = 0.0f;
-		const Coord3D *pos = obj->getPosition();
-		Coord3D nextPos = { pos->x + offset.x, pos->y + offset.y, pos->z };
-		Coord3D halfPos = { pos->x + offset.x / 2.0f, pos->y + offset.y / 2.0f, pos->z };
-
-		if (!TheAI->pathfinder()->validMovementTerrain( obj->getLayer(), m_template->m_surfaces, &halfPos ) ||
-		    !TheAI->pathfinder()->validMovementTerrain( obj->getLayer(), m_template->m_surfaces, &nextPos ))
-		{
-			const PhysicsTurningType rotating = rotateTowardsPosition( obj, goalPos );
-			physics->setTurning( rotating );
-			Coord3D force;
-			force.zero();
-			physics->applyMotiveForce( &force );
-			return;
-		}
-	}
-
-	if (onPathDistToGoal < effectiveSlowDownDist && !getFlag( IS_BRAKING ) && !getFlag( NO_SLOW_DOWN_AS_APPROACHING_DEST ))
-	{
-		setFlag( IS_BRAKING, TRUE );
-		m_brakingFactor = 1.1f;
-	}
-	if (onPathDistToGoal > PATHFIND_CELL_SIZE_F && onPathDistToGoal > 2.0f * slowDownDist)
-		setFlag( IS_BRAKING, FALSE );
-
-	if (onPathDistToGoal > kDonutDistance)
-		m_donutTimer = TheGameLogic->getFrame() + (UnsignedInt)(kDonutTimeDelaySeconds * LOGICFRAMES_PER_SECOND);
-	else if (m_donutTimer < TheGameLogic->getFrame())
-		setFlag( IS_BRAKING, TRUE );
-
-	if (getFlag( IS_BRAKING ))
-	{
-		m_brakingFactor = 1.0f;
-		if (slowDownDist > onPathDistToGoal)
-		{
-			goalSpeed = actualSpeed - getBraking();
-			if (goalSpeed < 0.0f)
-				goalSpeed = 0.0f;
-		}
-		else if (slowDownDist > onPathDistToGoal * 0.75f)
-		{
-			goalSpeed = actualSpeed - getBraking() / 2.0f;
-			if (goalSpeed < 0.0f)
-				goalSpeed = 0.0f;
-		}
-		else
-		{
-			goalSpeed = actualSpeed;
-		}
-	}
-
-	Real turnFactor = actualSpeed / turnSpeed;
-	if (turnFactor < 0.0f)
-		turnFactor = -turnFactor;
-	if (turnFactor > 1.0f)
-		turnFactor = 1.0f;
-	const Real turnAmount = turnFactor * maxTurnRate;
-
-	PhysicsTurningType rotating;
-	if (moveBackwards && !do3pointTurn)
-	{
-		Coord3D backwardPos = *obj->getPosition();
-		backwardPos.x += -(goalPos.x - obj->getPosition()->x);
-		backwardPos.y += -(goalPos.y - obj->getPosition()->y);
-		rotating = rotateObjAroundLocoPivot( obj, backwardPos, turnAmount );
-	}
-	else
-	{
-		rotating = rotateObjAroundLocoPivot( obj, goalPos, turnAmount );
-	}
-	physics->setTurning( rotating );
-
-	Real speedDelta = moveBackwards ? (-goalSpeed + actualSpeed) : (goalSpeed - actualSpeed);
-	if (speedDelta != 0.0f)
-	{
-		const Real mass = physics->getMass();
-		Real acceleration;
-		if (moveBackwards)
-			acceleration = (speedDelta < 0.0f) ? -maxAcceleration : m_brakingFactor * getBraking();
-		else
-			acceleration = (speedDelta > 0.0f) ? maxAcceleration : -m_brakingFactor * getBraking();
-		Real accelForce = mass * acceleration;
-		const Real maxForceNeeded = mass * speedDelta;
-		if (fabs( accelForce ) > fabs( maxForceNeeded ))
-			accelForce = maxForceNeeded;
-
-		const Coord3D *dir = obj->getUnitDirectionVector2D();
-		Coord3D force;
-		force.x = accelForce * dir->x;
-		force.y = accelForce * dir->y;
-		force.z = 0.0f;
-		physics->applyMotiveForce( &force );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3Locomotor::fixInvalidPosition( Object *obj, PhysicsBehavior *physics )
-{
-	if (obj->isKindOf( KINDOF_DOZER ))
-		return FALSE;
-
-	Int dx = 0;
-	Int dy = 0;
-	for (Int j = -1; j < 2; ++j)
-	{
-		for (Int i = -1; i < 2; ++i)
-		{
-			Coord3D thePos = *obj->getPosition();
-			thePos.x += i * PATHFIND_CELL_SIZE_F;
-			thePos.y += j * PATHFIND_CELL_SIZE_F;
-			if (!TheAI->pathfinder()->validMovementTerrain( obj->getLayer(), m_template->m_surfaces, &thePos ))
-			{
-				if (i < 0) dx += 1;
-				if (i > 0) dx -= 1;
-				if (j < 0) dy += 1;
-				if (j > 0) dy -= 1;
-			}
-		}
-	}
-	if (dx || dy)
-	{
-		Coord3D correction;
-		correction.x = dx * physics->getMass() / 5.0f;
-		correction.y = dy * physics->getMass() / 5.0f;
-		correction.z = 0.0f;
-
-		Coord3D correctionNormalized = correction;
-		correctionNormalized.normalize();
-
-		const Coord3D velocity = *physics->getVelocity();
-		Real dot = (velocity.x * correctionNormalized.x) + (velocity.y * correctionNormalized.y);
-		if (dot > 0.25f)
-			return FALSE;
-		if (dot < 0.0f)
-		{
-			dot = sqrt( -dot );
-			correctionNormalized.x *= dot * physics->getMass();
-			correctionNormalized.y *= dot * physics->getMass();
-			physics->applyMotiveForce( &correctionNormalized );
-		}
-		physics->applyMotiveForce( &correction );
-		return TRUE;
-	}
-	return FALSE;
-}
-
-//-------------------------------------------------------------------------------------------------
 Real RA3Locomotor::calcMinTurnRadius( BodyDamageType condition, Real *timeToTravelThatDist ) const
 {
 	const Real minSpeed = getMinSpeed();
@@ -1714,264 +928,6 @@ Real RA3Locomotor::calcMinTurnRadius( BodyDamageType condition, Real *timeToTrav
 	if (timeToTravelThatDist)
 		*timeToTravelThatDist = (minSpeed > 0.0f) ? (minTurnRadius / minSpeed) : 0.0f;
 	return minTurnRadius;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::moveTowardsPositionLegs( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed )
-{
-	if (getIsDownhillOnly() && obj->getPosition()->z < goalPos.z)
-		return;
-
-	const Real maxAcceleration = getMaxAcceleration( obj->getBodyModule()->getDamageState() );
-	const Real maxSpeed = getMaxSpeedForCondition( obj->getBodyModule()->getDamageState() );
-	if (desiredSpeed > maxSpeed)
-		desiredSpeed = maxSpeed;
-
-	const Real actualSpeed = physics->getForwardSpeed2D();
-	const Real angle = obj->getOrientation();
-	Real desiredAngle = DETMATH_atan2( goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x );
-
-	if (m_template->m_wanderWidthFactor != 0.0f)
-	{
-		const Real angleLimit = (PI / 8.0f) * m_template->m_wanderWidthFactor;
-		if (getFlag( OFFSET_INCREASING ))
-		{
-			m_angleOffset += m_offsetIncrement * actualSpeed;
-			if (m_angleOffset > angleLimit)
-				setFlag( OFFSET_INCREASING, FALSE );
-		}
-		else
-		{
-			m_angleOffset -= m_offsetIncrement * actualSpeed;
-			if (m_angleOffset < -angleLimit)
-				setFlag( OFFSET_INCREASING, TRUE );
-		}
-		desiredAngle = normalizeAngle( desiredAngle + m_angleOffset );
-	}
-
-	const Real relAngle = stdAngleDiff( desiredAngle, angle );
-	locoUpdate_moveTowardsAngle( obj, desiredAngle );
-
-	Real angleCoeff = (Real)fabs( relAngle ) / (PI / 4.0f);
-	if (angleCoeff > 1.0f)
-		angleCoeff = 1.0f;
-
-	Real goalSpeed = (1.0f - angleCoeff) * desiredSpeed;
-	const Real slowDownDist = calcSlowDownDist( actualSpeed, getMinSpeed(), getBraking() );
-	if (onPathDistToGoal < slowDownDist && !getFlag( NO_SLOW_DOWN_AS_APPROACHING_DEST ))
-		goalSpeed = getMinSpeed();
-
-	const Real speedDelta = goalSpeed - actualSpeed;
-	if (speedDelta != 0.0f)
-	{
-		const Real mass = physics->getMass();
-		const Real acceleration = (speedDelta > 0.0f) ? maxAcceleration : -getBraking();
-		Real accelForce = mass * acceleration;
-		const Real maxForceNeeded = mass * speedDelta;
-		if (fabs( accelForce ) > fabs( maxForceNeeded ))
-			accelForce = maxForceNeeded;
-
-		const Coord3D *dir = obj->getUnitDirectionVector2D();
-		Coord3D force;
-		force.x = accelForce * dir->x;
-		force.y = accelForce * dir->y;
-		force.z = 0.0f;
-		physics->applyMotiveForce( &force );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::moveTowardsPositionClimb( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed )
-{
-	const Real maxAcceleration = getMaxAcceleration( obj->getBodyModule()->getDamageState() );
-	const Real maxSpeed = getMaxSpeedForCondition( obj->getBodyModule()->getDamageState() );
-	if (desiredSpeed > maxSpeed)
-		desiredSpeed = maxSpeed;
-
-	Bool moveBackwards = FALSE;
-	const Coord3D pos = *obj->getPosition();
-	const Real dz = pos.z - goalPos.z;
-	if (dz * dz > sqr( PATHFIND_CELL_SIZE_F ))
-		setFlag( CLIMBING, TRUE );
-	if (fabs( dz ) < 1.0f)
-		setFlag( CLIMBING, FALSE );
-
-	if (getFlag( CLIMBING ))
-	{
-		Coord3D delta = goalPos;
-		delta.x -= pos.x;
-		delta.y -= pos.y;
-		delta.z = 0.0f;
-		delta.normalize();
-		delta.x += pos.x;
-		delta.y += pos.y;
-		delta.z = TheTerrainLogic->getGroundHeight( delta.x, delta.y );
-		if (delta.z < pos.z - 0.1f)
-			moveBackwards = TRUE;
-		Real groundSlope = fabs( delta.z - pos.z );
-		if (groundSlope < 1.0f)
-			groundSlope = 1.0f;
-		if (groundSlope > 1.0f)
-			desiredSpeed /= groundSlope * 4.0f;
-	}
-	setFlag( MOVING_BACKWARDS, moveBackwards );
-
-	const Real angle = obj->getOrientation();
-	Real desiredAngle = DETMATH_atan2( goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x );
-	Real relAngle = stdAngleDiff( desiredAngle, angle );
-	if (moveBackwards)
-	{
-		desiredAngle = stdAngleDiff( desiredAngle, PI );
-		relAngle = stdAngleDiff( desiredAngle, angle );
-	}
-	locoUpdate_moveTowardsAngle( obj, desiredAngle );
-
-	Real angleCoeff = (Real)fabs( relAngle ) / (PI / 4.0f);
-	if (angleCoeff > 1.0f)
-		angleCoeff = 1.0f;
-
-	Real goalSpeed = (1.0f - angleCoeff) * desiredSpeed;
-	Real actualSpeed = physics->getForwardSpeed2D();
-	if (moveBackwards)
-		actualSpeed = -actualSpeed;
-
-	const Real slowDownDist = calcSlowDownDist( actualSpeed, getMinSpeed(), getBraking() );
-	if (onPathDistToGoal < slowDownDist && !getFlag( NO_SLOW_DOWN_AS_APPROACHING_DEST ))
-		goalSpeed = getMinSpeed();
-
-	const Real speedDelta = moveBackwards ? (-goalSpeed + actualSpeed) : (goalSpeed - actualSpeed);
-	if (speedDelta != 0.0f)
-	{
-		const Real mass = physics->getMass();
-		const Real acceleration = moveBackwards
-			? ((speedDelta < 0.0f) ? -maxAcceleration : getBraking())
-			: ((speedDelta > 0.0f) ? maxAcceleration : -getBraking());
-		Real accelForce = mass * acceleration;
-		const Real maxForceNeeded = mass * speedDelta;
-		if (fabs( accelForce ) > fabs( maxForceNeeded ))
-			accelForce = maxForceNeeded;
-
-		const Coord3D *dir = obj->getUnitDirectionVector2D();
-		Coord3D force;
-		force.x = accelForce * dir->x;
-		force.y = accelForce * dir->y;
-		force.z = 0.0f;
-		physics->applyMotiveForce( &force );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::moveTowardsPositionWings( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed )
-{
-#ifdef CIRCLE_FOR_LANDING
-	if (m_circleThresh > 0.0f)
-	{
-		const Coord3D *pos = obj->getPosition();
-		const Real dx = goalPos.x - pos->x;
-		const Real dy = goalPos.y - pos->y;
-		const Real dz = goalPos.z - pos->z;
-		if (fabs( dz ) > m_circleThresh)
-		{
-			Real angleTowardPos = (isNearlyZero( dx ) && isNearlyZero( dy )) ? obj->getOrientation() : DETMATH_atan2( dy, dx );
-			angleTowardPos += (PI - PI / 8.0f);
-			const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-			const Real turnRadius = calcMinTurnRadius( bdt, nullptr ) * 4.0f;
-			Coord3D desiredPos = goalPos;
-			desiredPos.x += Cos( angleTowardPos ) * turnRadius;
-			desiredPos.y += Sin( angleTowardPos ) * turnRadius;
-			moveTowardsPositionOther( obj, physics, desiredPos, 0.0f, desiredSpeed );
-			return;
-		}
-	}
-#endif
-	moveTowardsPositionOther( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::moveTowardsPositionHover( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed )
-{
-	moveTowardsPositionOther( obj, physics, goalPos, onPathDistToGoal, desiredSpeed );
-
-	const Coord3D newPosition = *obj->getPosition();
-	if (TheTerrainLogic->isUnderwater( newPosition.x, newPosition.y ))
-	{
-		if (!getFlag( OVER_WATER ))
-		{
-			setFlag( OVER_WATER, TRUE );
-			obj->setModelConditionState( MODELCONDITION_OVER_WATER );
-		}
-	}
-	else if (getFlag( OVER_WATER ))
-	{
-		setFlag( OVER_WATER, FALSE );
-		obj->clearModelConditionState( MODELCONDITION_OVER_WATER );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::moveTowardsPositionThrust( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed )
-{
-	const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-	Real maxForwardSpeed = getMaxSpeedForCondition( bdt );
-	desiredSpeed = clamp( getMinSpeed(), desiredSpeed, maxForwardSpeed );
-	const Real actualForwardSpeed = physics->getForwardSpeed3D();
-
-	if (getBraking() > 0.0f)
-	{
-		const Real slowDownDist = calcSlowDownDist( actualForwardSpeed, getMinSpeed(), getBraking() );
-		if (onPathDistToGoal < slowDownDist && !getFlag( NO_SLOW_DOWN_AS_APPROACHING_DEST ))
-			desiredSpeed = getMinSpeed();
-	}
-
-	Coord3D localGoalPos = goalPos;
-	const Coord3D pos = *obj->getPosition();
-	if (m_preferredHeight != 0.0f && !getFlag( PRECISE_Z_POS ))
-	{
-		const Real surfaceHt = getSurfaceHtAtPt( pos.x, pos.y );
-		localGoalPos.z = m_preferredHeight + surfaceHt;
-		Real delta = localGoalPos.z - pos.z;
-		delta *= getPreferredHeightDamping();
-		localGoalPos.z = pos.z + delta;
-	}
-
-	const Vector3 forwardDir = obj->getTransformMatrix()->Get_X_Vector();
-	const Real forwardSpeedDelta = desiredSpeed - actualForwardSpeed;
-	const Real maxAccel = (forwardSpeedDelta > 0.0f || getBraking() == 0.0f) ? getMaxAcceleration( bdt ) : -getBraking();
-	Real maxTurnRate = getMaxTurnRate( bdt );
-
-	Vector3 desiredThrustDir;
-	calcDirectionToApplyThrust( obj, physics, localGoalPos, maxAccel, desiredThrustDir );
-	const Real maxThrustAngle = (maxTurnRate > 0.0f) ? m_template->m_maxThrustAngle : 0.0f;
-	Vector3 thrustDir;
-	const Real thrustAngle = tryToRotateVector3D( maxThrustAngle, forwardDir, desiredThrustDir, thrustDir );
-
-	if (!isNearlyZero( physics->getVelocityMagnitude() ))
-	{
-		const Coord3D *veltmp = physics->getVelocity();
-		Vector3 vel( veltmp->x, veltmp->y, veltmp->z );
-		Bool adjust = TRUE;
-		if (obj->getStatusBits().test( OBJECT_STATUS_BRAKING ))
-		{
-			vel.Set( goalPos.x - pos.x, goalPos.y - pos.y, goalPos.z - pos.z );
-			if (isNearlyZero( sqr( vel.X ) + sqr( vel.Y ) + sqr( vel.Z ) ))
-				adjust = FALSE;
-			maxTurnRate *= 3.0f;
-		}
-		if (adjust)
-			tryToOrientInThisDirection3D( obj, maxTurnRate, vel );
-	}
-
-	if (forwardSpeedDelta != 0.0f || thrustAngle != 0.0f)
-	{
-		if (maxForwardSpeed <= 0.0f)
-			maxForwardSpeed = 0.01f;
-		const Real damping = clamp( 0.0f, maxAccel / maxForwardSpeed, 1.0f );
-		const Vector3 curVel( physics->getVelocity()->x, physics->getVelocity()->y, physics->getVelocity()->z );
-		const Vector3 accelVec = thrustDir * maxAccel - curVel * damping;
-		const Real mass = physics->getMass();
-		Coord3D force = { mass * accelVec.X, mass * accelVec.Y, mass * accelVec.Z };
-		physics->applyMotiveForce( &force );
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2133,77 +1089,6 @@ Real RA3Locomotor::getSurfaceHtAtPt( Real x, Real y )
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3Locomotor::calcLiftToUseAtPt( Object *obj, PhysicsBehavior *physics, Real curZ, Real surfaceAtPt, Real preferredHeight )
-{
-	const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-	const Real maxGrossLift = getMaxLift( bdt );
-	const Real gravity = physics->getGravity();
-	Real maxNetLift = maxGrossLift + gravity;
-	if (maxNetLift < 0.0f)
-		maxNetLift = 0.0f;
-	const Real curVelZ = physics->getVelocity()->z;
-	Real maxAccel;
-	if (getFlag( ULTRA_ACCURATE ))
-		maxAccel = (curVelZ < 0.0f) ? (2.0f * maxNetLift) : (-2.0f * maxNetLift);
-	else
-		maxAccel = (curVelZ < 0.0f) ? maxNetLift : gravity;
-
-	Real desiredAccel;
-	if (fabs( maxAccel ) > 0.001f)
-	{
-		const Real deltaZ = preferredHeight - curZ;
-		const Real brakeDist = sqr( curVelZ ) / fabs( maxAccel );
-		if (fabs( brakeDist ) > fabs( deltaZ ))
-			desiredAccel = maxAccel;
-		else if (fabs( curVelZ ) > m_template->m_speedLimitZ)
-			desiredAccel = m_template->m_speedLimitZ - curVelZ;
-		else
-			desiredAccel = 2.0f * (deltaZ - curVelZ);
-	}
-	else
-	{
-		desiredAccel = 0.0f;
-	}
-
-	const Bool liftOld = GGC_LOGIC_ENV("GGC_RA3_LIFT_OLD") && GGC_LOGIC_ENV("GGC_RA3_LIFT_OLD")[0] == '1';
-	if (!liftOld)
-	{
-		const Bool ultra = getFlag( ULTRA_ACCURATE );
-		const Real deltaZ = preferredHeight - curZ;
-		if (deltaZ <= 0.0f && curZ <= surfaceAtPt + 0.01f && fabs( curVelZ ) < 0.01f)
-			return 0.0f;
-		const Real mostUp = (ultra ? 3.0f * maxGrossLift : maxGrossLift) + gravity;
-		const Real mostDown = (ultra ? -maxGrossLift : 0.0f) + gravity;
-		desiredAccel = deltaZ - curVelZ;
-		if (m_template->m_speedLimitZ > 0.0f)
-			desiredAccel = clamp( -m_template->m_speedLimitZ - curVelZ, desiredAccel, m_template->m_speedLimitZ - curVelZ );
-		desiredAccel = clamp( mostDown, desiredAccel, max( mostDown, mostUp ) );
-	}
-	Real liftToUse = desiredAccel - gravity;
-	if (getFlag( ULTRA_ACCURATE ))
-	{
-		if (liftToUse > 3.0f * maxGrossLift)
-			liftToUse = 3.0f * maxGrossLift;
-		else if (liftToUse < -maxGrossLift)
-			liftToUse = -maxGrossLift;
-	}
-	else
-	{
-		if (liftToUse > maxGrossLift)
-			liftToUse = maxGrossLift;
-		else if (liftToUse < 0.0f)
-			liftToUse = 0.0f;
-	}
-
-	static const Int liftLog = getenv("GGC_RA3_LIFTLOG") ? atoi( getenv("GGC_RA3_LIFTLOG") ) : 0;
-	if (liftLog && (Int)obj->getID() == liftLog)
-		fprintf( stderr, "[ra3lift] frame %u z %.2f want %.2f vz %.3f maxLift %.3f g %.3f accel %.3f lift %.3f ultra %d\n",
-			TheGameLogic->getFrame(), curZ, preferredHeight, curVelZ, maxGrossLift, gravity, desiredAccel, liftToUse,
-			(int)getFlag( ULTRA_ACCURATE ) );
-	return liftToUse;
-}
-
-//-------------------------------------------------------------------------------------------------
 PhysicsTurningType RA3Locomotor::rotateObjAroundLocoPivot( Object *obj, const Coord3D &goalPos,
                                                            Real maxTurnRate, Real *relAngle )
 {
@@ -2318,23 +1203,11 @@ Bool RA3Locomotor::handleRA3TakeOffAndLanding( Object *obj, PhysicsBehavior *phy
 		if (ra3LocoXsdOn( obj ) && at.z < m_template->m_ra3AbsoluteMinHeightWorldSpace)
 			at.z = m_template->m_ra3AbsoluteMinHeightWorldSpace;
 		obj->setPosition( &at );
-		physics->scrubVelocityZ( 0.0f );
-		Coord3D hold = { 0.0f, 0.0f, -physics->getGravity() * physics->getMass() };
-		physics->applyMotiveForce( &hold );
+		if (RA3PhysicsBehavior *ra3Phys = dynamic_cast<RA3PhysicsBehavior *>( physics ))
+			ra3Phys->ra3HoldHeight();
 		return TRUE;
 	}
-	Real step = fabs( d );
-	const Real easing = m_template->m_takeOffAndLandingEasing;
-	if (easing > 0.0f)
-	{
-		const Real eased = step * min( 1.0f, 0.1f / easing );
-		step = max( eased, min( step, 0.5f ) );
-	}
-	step = min( step, tolSpeed );
-	const Real wantVelZ = d < 0.0f ? -step : step;
-	Coord3D force = { 0.0f, 0.0f, (wantVelZ - physics->getVelocity()->z - physics->getGravity()) * physics->getMass() };
-	physics->applyMotiveForce( &force );
-	return TRUE;
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2404,19 +1277,11 @@ void RA3Locomotor::cc3KeepHeight( Object *obj, PhysicsBehavior *physics, const C
 		pos.z = max( pos.z + step, m_template->m_ra3AbsoluteMinHeightWorldSpace );
 		obj->setPosition( &pos );
 	}
-	physics->scrubVelocityZ( 0.0f );
-	Coord3D hold = { 0.0f, 0.0f, -physics->getGravity() * physics->getMass() };
-	physics->applyMotiveForce( &hold );
+	if (RA3PhysicsBehavior *ra3Phys = dynamic_cast<RA3PhysicsBehavior *>( physics ))
+		ra3Phys->ra3HoldHeight();
 	obj->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2( MODELCONDITION_CLIMBING, MODELCONDITION_RAPPELLING ),
 		step > 0.5f ? MAKE_MODELCONDITION_MASK( MODELCONDITION_CLIMBING ) :
 		step < -0.5f ? MAKE_MODELCONDITION_MASK( MODELCONDITION_RAPPELLING ) : ModelConditionFlags() );
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3Locomotor::ra3FlyZOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FLY_Z_PHYS_OLD");
-	return !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2498,10 +1363,11 @@ Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const
 	if (m_template->m_ra3WaterTransitionFX)
 		ra3WaterCrossing( obj );
 
-	if (ra3FlyZOn() && !obj->isDisabledByType( DISABLED_HELD ) && (m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT ||
+	if ((m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT ||
 		m_template->m_behaviorZ == Z_ABSOLUTE_HEIGHT || m_template->m_behaviorZ == Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER))
 	{
-		ra3FlyStep( obj, physics, goalPos );
+		if (!obj->isDisabledByType( DISABLED_HELD ))
+			ra3FlyStep( obj, physics, goalPos );
 		return TRUE;
 	}
 
@@ -2597,136 +1463,11 @@ Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const
 		}
 		break;
 
-	case Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER:
-		requiresConstantCalling = TRUE;
-		if (m_preferredHeight != 0.0f || getFlag( PRECISE_Z_POS ))
-		{
-			const Coord3D pos = *obj->getPosition();
-			PathfindLayerEnum layerAtDest = obj->getLayer();
-			if (layerAtDest == LAYER_GROUND)
-				layerAtDest = TheTerrainLogic->getHighestLayerForDestination( &pos );
-			Coord3D normal;
-			const Real surfaceHt = TheTerrainLogic->getLayerHeight( pos.x, pos.y, layerAtDest, &normal, FALSE );
-			Real preferredHeight = getFlag( PRECISE_Z_POS ) ? goalPos.z : (m_preferredHeight + surfaceHt);
-			Real delta = (preferredHeight - pos.z) * getPreferredHeightDamping();
-			preferredHeight = pos.z + delta;
-			const Real liftToUse = calcLiftToUseAtPt( obj, physics, pos.z, surfaceHt, preferredHeight );
-			if (liftToUse != 0.0f)
-			{
-				Coord3D force = { 0.0f, 0.0f, liftToUse * physics->getMass() };
-				physics->applyMotiveForce( &force );
-			}
-		}
-		break;
-
-	case Z_SURFACE_RELATIVE_HEIGHT:
-	case Z_ABSOLUTE_HEIGHT:
-		requiresConstantCalling = TRUE;
-		if (m_preferredHeight != 0.0f || getFlag( PRECISE_Z_POS ))
-		{
-			const Coord3D pos = *obj->getPosition();
-			const Bool surfaceRel = (m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT);
-			const Real surfaceHt = surfaceRel ? getSurfaceHtAtPt( pos.x, pos.y ) : 0.0f;
-			Bool usedLookAhead = FALSE;
-			const Real basePref = ra3LocoXsdOn( obj ) ? ra3EffectivePreferredHeight( obj, pos, surfaceHt, &usedLookAhead ) : m_preferredHeight;
-			Real preferredHeight = basePref + (surfaceRel ? surfaceHt : 0.0f);
-			if (getFlag( PRECISE_Z_POS ))
-				preferredHeight = goalPos.z;
-			if (ra3LocoXsdOn( obj ) && preferredHeight < m_template->m_ra3AbsoluteMinHeightWorldSpace)
-				preferredHeight = m_template->m_ra3AbsoluteMinHeightWorldSpace;
-
-			Real delta = preferredHeight - pos.z;
-			delta *= (ra3LocoXsdOn( obj ) && !usedLookAhead && m_ra3AttackHeightState != 0) ? 1.0f : getPreferredHeightDamping();
-			preferredHeight = pos.z + delta;
-
-			const Real liftToUse = calcLiftToUseAtPt( obj, physics, pos.z, surfaceHt, preferredHeight );
-			if (liftToUse != 0.0f)
-			{
-				Coord3D force = { 0.0f, 0.0f, liftToUse * physics->getMass() };
-				physics->applyMotiveForce( &force );
-			}
-		}
+	default:
 		break;
 	}
 
 	return requiresConstantCalling;
-}
-
-//-------------------------------------------------------------------------------------------------
-Real RA3Locomotor::ra3TurnSpeed( Object *obj, PhysicsBehavior *physics, Real relAngle, Real desiredSpeed, Bool nearGoal ) const
-{
-	const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-	const Real maxSpeed = getMaxSpeedForCondition( bdt );
-	const Real minTurnSpeed = getMinTurnSpeed();
-	Real angle = relAngle * 2.0f;
-	if (physics->getForwardSpeed2D() < minTurnSpeed)
-		angle = minTurnSpeed <= maxSpeed * 0.25f ? relAngle : 0.0f;
-	const Bool clampToPath = m_template->m_ra3ClampToPathTangent;
-	const Real limit = clampToPath ? (PI / 12.0f) : (PI / 4.0f);
-	const Real part = fabs( angle ) < limit ? ((Real)fabs( angle ) / limit) : 1.0f;
-	Real speed = (1.0f - part) * desiredSpeed;
-	const Real least = 15.0f / (Real)LOGICFRAMES_PER_SECOND;
-	if (clampToPath && speed < least && !nearGoal)
-		speed = desiredSpeed < least ? desiredSpeed : least;
-	return speed;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::moveTowardsPositionOther( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos, Real onPathDistToGoal, Real desiredSpeed )
-{
-	const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-	const Real maxAcceleration = getMaxAcceleration( bdt );
-	const Real maxSpeed = getMaxSpeedForCondition( bdt );
-	if (desiredSpeed > maxSpeed)
-		desiredSpeed = maxSpeed;
-
-	Real goalSpeed = desiredSpeed;
-	const Real actualSpeed = physics->getForwardSpeed2D();
-	const Coord3D *pos = obj->getPosition();
-	Coord3D dirToApplyForce = *obj->getUnitDirectionVector2D();
-
-	if (getFlag( ULTRA_ACCURATE ) &&
-	    fabs( goalPos.y - pos->y ) <= goalSpeed * m_template->m_ultraAccurateSlideIntoPlaceFactor &&
-	    fabs( goalPos.x - pos->x ) <= goalSpeed * m_template->m_ultraAccurateSlideIntoPlaceFactor)
-	{
-		physics->setTurning( TURN_NONE );
-		dirToApplyForce.x = goalPos.x - pos->x;
-		dirToApplyForce.y = goalPos.y - pos->y;
-		dirToApplyForce.z = 0.0f;
-		dirToApplyForce.normalize();
-	}
-	else
-	{
-		Real relAngle = 0.0f;
-		const PhysicsTurningType rotating = rotateTowardsPosition( obj, goalPos, &relAngle );
-		physics->setTurning( rotating );
-		if (m_template->m_ra3TurnSlowdown)
-		{
-			const Bool nearGoal = onPathDistToGoal < 2.0f * PATHFIND_CELL_SIZE_F;
-			goalSpeed = ra3TurnSpeed( obj, physics, relAngle, goalSpeed, nearGoal );
-		}
-	}
-
-	if (!getFlag( NO_SLOW_DOWN_AS_APPROACHING_DEST ))
-	{
-		const Real slowDownDist = calcSlowDownDist( actualSpeed, getMinSpeed(), getBraking() );
-		if (onPathDistToGoal < slowDownDist)
-			goalSpeed = getMinSpeed();
-	}
-
-	const Real speedDelta = goalSpeed - actualSpeed;
-	if (speedDelta != 0.0f)
-	{
-		const Real mass = physics->getMass();
-		const Real acceleration = (speedDelta > 0.0f) ? maxAcceleration : -getBraking();
-		Real accelForce = mass * acceleration;
-		const Real maxForceNeeded = mass * speedDelta;
-		if (fabs( accelForce ) > fabs( maxForceNeeded ))
-			accelForce = maxForceNeeded;
-
-		Coord3D force = { accelForce * dirToApplyForce.x, accelForce * dirToApplyForce.y, 0.0f };
-		physics->applyMotiveForce( &force );
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2774,7 +1515,7 @@ Bool RA3Locomotor::locoUpdate_maintainCurrentPosition( Object *obj )
 	}
 
 	Bool requiresConstantCalling = TRUE;
-	if (ra3MoveAllOn() && !(m_template->m_appearance == LOCO_WINGS && !isRA3Vertical()))
+	if (!(m_template->m_appearance == LOCO_WINGS && !isRA3Vertical()))
 	{
 		// (7D8120) all but the winged ones stand: the speed 0
 		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
@@ -2787,55 +1528,9 @@ Bool RA3Locomotor::locoUpdate_maintainCurrentPosition( Object *obj )
 			requiresConstantCalling = TRUE;
 		return requiresConstantCalling;
 	}
-	switch (m_template->m_appearance)
-	{
-	case LOCO_THRUST:
-		maintainCurrentPositionThrust( obj, physics );
-		requiresConstantCalling = TRUE;
-		break;
-	case LOCO_LEGS_TWO:
-	case LOCO_CLIMBER:
-		maintainCurrentPositionLegs( obj, physics );
-		requiresConstantCalling = FALSE;
-		break;
-	case LOCO_WHEELS_FOUR:
-	case LOCO_MOTORCYCLE:
-		maintainCurrentPositionWheels( obj, physics );
-		requiresConstantCalling = FALSE;
-		break;
-	case LOCO_TREADS:
-		maintainCurrentPositionTreads( obj, physics );
-		requiresConstantCalling = FALSE;
-		break;
-	case LOCO_HOVER:
-		maintainCurrentPositionHover( obj, physics );
-		requiresConstantCalling = TRUE;
-		break;
-	case LOCO_WINGS:
-		if (isRA3Vertical())
-			maintainCurrentPositionHover( obj, physics );
-		else
-			maintainCurrentPositionWings( obj, physics );
-		requiresConstantCalling = TRUE;
-		break;
-	case LOCO_OTHER:
-	default:
-		maintainCurrentPositionOther( obj, physics );
-		requiresConstantCalling = TRUE;
-		break;
-	}
-
-	if (handleBehaviorZ( obj, physics, m_maintainPos ))
-		requiresConstantCalling = TRUE;
-
-	return requiresConstantCalling;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::maintainCurrentPositionThrust( Object *obj, PhysicsBehavior *physics )
-{
-	DEBUG_ASSERTCRASH( getFlag( MAINTAIN_POS_IS_VALID ), ("invalid maintain pos") );
-	moveTowardsPositionThrust( obj, physics, m_maintainPos, 0.0f, getMinSpeed() );
+	maintainCurrentPositionWings( obj, physics );
+	handleBehaviorZ( obj, physics, m_maintainPos );
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3121,7 +1816,7 @@ void RA3Locomotor::maintainCurrentPositionWings( Object *obj, PhysicsBehavior *p
 		physics->applyMotiveForce( &nullAccel );
 		return;
 	}
-	if (ra3MoveAllOn() ? obj->isAboveTerrain() : RA3Mover::wingsOn( obj ))	// (7D02D0: above 0.0001, else it stands)
+	if (obj->isAboveTerrain())	// (7D02D0: above 0.0001, else it stands)
 	{
 		RA3AIUpdateInterface *wai = RA3AIUpdateInterface::of( obj );
 		RA3Mover *mover = wai != nullptr ? wai->ra3MoverForHold() : nullptr;
@@ -3180,101 +1875,9 @@ void RA3Locomotor::maintainCurrentPositionWings( Object *obj, PhysicsBehavior *p
 			return;
 		}
 	}
-	if (ra3MoveAllOn())
-	{
-		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
-			ai->ra3MoverForHold()->ra3HoverStop();
-		return;
-	}
-	if (physics->isMotive() && obj->isAboveTerrain())
-	{
-		const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-		Real turnRadius = m_template->m_circlingRadius;
-		if (turnRadius == 0.0f)
-			turnRadius = calcMinTurnRadius( bdt, nullptr );
-
-		const Coord3D *pos = obj->getPosition();
-		const Real dx = m_maintainPos.x - pos->x;
-		const Real dy = m_maintainPos.y - pos->y;
-		Real angleTowardMaintainPos = (isNearlyZero( dx ) && isNearlyZero( dy )) ? obj->getOrientation() : DETMATH_atan2( dy, dx );
-
-		const Bool s_circleOld = GGC_LOGIC_ENV("GGC_RA3_WINGS_CIRCLE_OLD") && GGC_LOGIC_ENV("GGC_RA3_WINGS_CIRCLE_OLD")[0] == '1';
-		const Bool ra3Circle = TheGlobalData->m_ra3Only && !s_circleOld;
-		Real aimDir = ra3Circle ? (PI - PI / 16.0f) : (PI - PI / 8.0f);
-		if (turnRadius < 0.0f)
-		{
-			turnRadius = -turnRadius;
-			aimDir = -aimDir;
-		}
-		angleTowardMaintainPos += aimDir;
-		const Real spotDist = ra3Circle ? (0.75f * sqrtf( dx * dx + dy * dy ) + 0.25f * turnRadius) : turnRadius;
-
-		Coord3D desiredPos = m_maintainPos;
-		desiredPos.x += Cos( angleTowardMaintainPos ) * spotDist;
-		desiredPos.y += Sin( angleTowardMaintainPos ) * spotDist;
-		if (ra3Circle)
-		{
-			const Real tx = desiredPos.x - pos->x, ty = desiredPos.y - pos->y;
-			if (!isNearlyZero( tx ) || !isNearlyZero( ty ))
-			{
-				Real heading = DETMATH_atan2( ty, tx );
-				const Bool facingOld = GGC_LOGIC_ENV("GGC_RA3_WINGS_IDLE_FACING_OLD") && GGC_LOGIC_ENV("GGC_RA3_WINGS_IDLE_FACING_OLD")[0] == '1';
-				AIUpdateInterface *ra3Ai = obj->getAI();
-				const SageMachine *ra3Machine = ra3Ai != nullptr ? dynamic_cast<const SageMachine *>( ra3Ai->getRootStateMachine() ) : nullptr;
-				const Int ra3Mode = ra3Machine != nullptr ? ra3Machine->getMode() : -1;
-				const Bool ra3NativeAir = ra3Mode == 1 || ra3Mode == 2 || ra3Mode == 4 || ra3Mode == 13 || ra3Mode == 14 || ra3Mode == 15 || ra3Mode == 16;
-				if (!facingOld && ra3NativeAir && getMinSpeed() > 0.0f && obj->isAboveTerrain())
-				{
-					const Real turn = getMaxTurnRate( bdt );
-					const Real off = stdAngleDiff( heading, obj->getOrientation() );
-					if (fabs( off ) > turn)
-						heading = normalizeAngle( obj->getOrientation() + (off > 0.0f ? turn : -turn) );
-				}
-				ra3FacingLog( obj, heading, "maintainCurrentPositionWings (7D02D0's circle)" );
-				obj->setOrientation( heading );
-			}
-		}
-		const Real circlingSpeed = m_template->m_ra3CirclingSpeed > 0.0f
-			? (getMaxSpeedForCondition( bdt ) * m_template->m_ra3CirclingSpeed)
-			: getMinSpeed();
-		moveTowardsPositionWings( obj, physics, desiredPos, 0.0f, circlingSpeed );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::maintainCurrentPositionHover( Object *obj, PhysicsBehavior *physics )
-{
-	physics->setTurning( TURN_NONE );
-	if (physics->isMotive())
-	{
-		DEBUG_ASSERTCRASH( m_baseMinSpeed == 0.0f, ("HOVER should always have zero minSpeeds (otherwise, they WING)") );
-		const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
-		const Real maxAcceleration = getMaxAcceleration( bdt );
-		const Real actualSpeed = physics->getForwardSpeed2D();
-		const Real minSpeed = max( 1.0E-10f, getMinSpeed() );
-		const Real speedDelta = minSpeed - actualSpeed;
-		if (fabs( speedDelta ) > minSpeed)
-		{
-			const Real mass = physics->getMass();
-			const Real acceleration = (speedDelta > 0.0f) ? maxAcceleration : -getBraking();
-			Real accelForce = mass * acceleration;
-			const Real maxForceNeeded = mass * speedDelta;
-			if (fabs( accelForce ) > fabs( maxForceNeeded ))
-				accelForce = maxForceNeeded;
-
-			const Coord3D *dir = obj->getUnitDirectionVector2D();
-			Coord3D force = { accelForce * dir->x, accelForce * dir->y, 0.0f };
-			physics->applyMotiveForce( &force );
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3Locomotor::maintainCurrentPositionOther( Object * /*obj*/, PhysicsBehavior *physics )
-{
-	physics->setTurning( TURN_NONE );
-	if (physics->isMotive())
-		physics->scrubVelocity2D( 0.0f );
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
+		ai->ra3MoverForHold()->ra3HoverStop();
+	return;
 }
 
 //-------------------------------------------------------------------------------------------------

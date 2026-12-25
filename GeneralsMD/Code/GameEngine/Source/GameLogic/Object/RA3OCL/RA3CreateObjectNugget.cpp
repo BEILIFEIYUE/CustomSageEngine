@@ -82,7 +82,6 @@ Bool ra3OclMoveOn()     { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_MOVE_OLD");
 Bool ra3OclBusyOn()     { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_BUSY_OLD");     return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclInheritOn()  { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_INHERIT_OLD");  return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclAngleOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_ANGLE_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclForceOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_FORCE_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclDrawsOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_DRAWS_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclLayerOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_LAYER_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclProducerOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_PRODUCER_OLD"); return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
@@ -495,11 +494,10 @@ void RA3CreateObjectNugget::configureCreatedObject(
 	if (m_invulnerableTime > 0)
 		obj->goInvulnerable(m_invulnerableTime);
 
-	const Bool ra3Force = ra3OclForceOn();
-	const Real ra3Intensity = ra3Force ? m_ra3DispositionIntensity : m_dispositionIntensity;
-	// (7BF320 -> 777400 -> 771420) the parts of its velocity, distance a frame, added up and given to it once, at the end. What
-	// has no physics (the pieces drawn as rigid bodies: DynamicsDraw) or is moved by a projectile module is as before
-	Bool ra3Throws = ra3Force && RA3PhysicsBehavior::ra3ThrowOn() && RA3PhysicsBehavior::of(obj) != nullptr;
+	const Real ra3Intensity = m_ra3DispositionIntensity;
+	// (7BF320 -> 777400 -> 771420) the parts of its velocity, distance a frame, added up and given to it once, at the end. Not
+	// to what has no physics (the pieces drawn as rigid bodies: DynamicsDraw) or is moved by a projectile module
+	Bool ra3Throws = RA3PhysicsBehavior::of(obj) != nullptr;
 	for (BehaviorModule **m = obj->getBehaviorModules(); ra3Throws && *m; ++m)
 		if ((*m)->getProjectileUpdateInterface() != nullptr)
 			ra3Throws = FALSE;
@@ -507,8 +505,6 @@ void RA3CreateObjectNugget::configureCreatedObject(
 	ra3Vel.zero();
 	if (BitIsSet(m_disposition, RA3_DISP_INHERIT_VELOCITY) && sourceObj)
 	{
-		const PhysicsBehavior *sourcePhysics = sourceObj->getPhysics();
-		PhysicsBehavior *objectPhysics = obj->getPhysics();
 		if (ra3Throws)
 		{
 			// (7BF320) along its front, VelocityScale times its locomotor's speed (0.1 when that is nothing)
@@ -520,8 +516,6 @@ void RA3CreateObjectNugget::configureCreatedObject(
 			ra3Vel.y += front.y * scale;
 			ra3Vel.z += front.z * scale;
 		}
-		else if (sourcePhysics && objectPhysics)
-			objectPhysics->applyForce(sourcePhysics->getVelocity());
 		RA3ShipSlowDeathBehavior::ra3WreckInherit(obj, sourceObj);
 	}
 
@@ -582,24 +576,11 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		obj->setOrientation(GameLogicRandomValueReal(0.0f, 2.0f * PI));
 		chunkPos.z = TheTerrainLogic->getGroundHeight(chunkPos.x, chunkPos.y);
 		obj->setPosition(&chunkPos);
-		if (PhysicsBehavior *objUp = obj->getPhysics())
+		if (obj->getPhysics() != nullptr)
 		{
-			if (!ra3Throws)
-				objUp->setExtraFriction(m_extraFriction);
-			Coord3D force;
-			const Real horizForce = 4.0f * (ra3Throws ? ra3Intensity : m_dispositionIntensity);
-			force.x = GameLogicRandomValueReal(-horizForce, horizForce);
-			force.y = GameLogicRandomValueReal(-horizForce, horizForce);
-			force.z = 0.0f;
-			if (ra3Throws)
-			{
-				ra3Vel.x += force.x;
-				ra3Vel.y += force.y;
-			}
-			else
-				objUp->applyForce(&force);
-			if (m_orientInForceDirection)
-				orientation = DETMATH_atan2(force.y, force.x);
+			const Real horizForce = 4.0f * ra3Intensity;
+			ra3Vel.x += GameLogicRandomValueReal(-horizForce, horizForce);
+			ra3Vel.y += GameLogicRandomValueReal(-horizForce, horizForce);
 		}
 	}
 
@@ -608,25 +589,8 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		if (mtx)
 			obj->setTransformMatrix(mtx);
 		obj->setPosition(&chunkPos);
-		if (PhysicsBehavior *objUp = obj->getPhysics())
+		if (obj->getPhysics() != nullptr)
 		{
-			if (!ra3Throws)
-			{
-				objUp->setExtraBounciness(m_extraBounciness);
-				objUp->setExtraFriction(m_extraFriction);
-				objUp->setAllowBouncing(true);
-				objUp->setBounceSound(&m_bounceSound);
-			}
-
-			const Real spinRate = m_spinRate >= 0.0f ? m_spinRate : (PI / 32.0f) * m_dispositionIntensity;
-			const Real yawRate = m_yawRate >= 0.0f ? m_yawRate : spinRate;
-			const Real rollRate = m_rollRate >= 0.0f ? m_rollRate : spinRate;
-			const Real pitchRate = m_pitchRate >= 0.0f ? m_pitchRate : spinRate;
-
-			const Real yaw = ra3Force ? 0.0f : GameLogicRandomValueReal(-yawRate, yawRate);
-			const Real roll = ra3Force ? 0.0f : GameLogicRandomValueReal(-rollRate, rollRate);
-			const Real pitch = ra3Force ? 0.0f : GameLogicRandomValueReal(-pitchRate, pitchRate);
-
 			Coord3D force;
 			if (BitIsSet(m_disposition, RA3_DISP_SEND_IT_FLYING))
 			{
@@ -657,34 +621,11 @@ void RA3CreateObjectNugget::configureCreatedObject(
 				}
 			}
 
-			if (ra3Throws)
-			{
-				ra3Vel.x += force.x;
-				ra3Vel.y += force.y;
-				ra3Vel.z += force.z;
-				if (m_orientInForceDirection)
-					obj->setOrientation(DETMATH_atan2(force.y, force.x));
-			}
-			else
-			{
-				objUp->applyForce(&force);
-				if (m_orientInForceDirection)
-					orientation = DETMATH_atan2(force.y, force.x);
-				objUp->setAngles(orientation, 0.0f, 0.0f);
-				objUp->setYawRate(yaw);
-				objUp->setRollRate(roll);
-				objUp->setPitchRate(pitch);
-			}
-		}
-	}
-
-	if (BitIsSet(m_disposition, RA3_DISP_WHIRLING))
-	{
-		if (PhysicsBehavior *objUp = obj->getPhysics())
-		{
-			objUp->setYawRate(GameLogicRandomValueReal(-m_dispositionIntensity, m_dispositionIntensity));
-			objUp->setRollRate(GameLogicRandomValueReal(-m_dispositionIntensity, m_dispositionIntensity));
-			objUp->setPitchRate(GameLogicRandomValueReal(-m_dispositionIntensity, m_dispositionIntensity));
+			ra3Vel.x += force.x;
+			ra3Vel.y += force.y;
+			ra3Vel.z += force.z;
+			if (m_orientInForceDirection)
+				obj->setOrientation(DETMATH_atan2(force.y, force.x));
 		}
 	}
 

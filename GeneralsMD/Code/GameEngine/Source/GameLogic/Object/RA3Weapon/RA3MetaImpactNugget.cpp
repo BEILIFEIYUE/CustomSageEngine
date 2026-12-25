@@ -262,7 +262,7 @@ Bool RA3MetaImpactNugget::arcTakes(const Object *victim, const Object *source, c
 /// (DELAY_RECORD) a throw fixed at the hit, at its frame
 void RA3MetaImpactNugget::throwRecorded(Object *victim, const RA3FixedVictim &r) const
 {
-	PhysicsBehavior *physics = victim->getPhysics();
+	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(victim);
 	const Bool ra3ThrowAll = ra3DelayThrowGateOn();	// (E252 12-14, DELAY_THROWGATE)
 	if (physics == nullptr || victim->getContainedBy() != nullptr || (!ra3ThrowAll && victim->isEffectivelyDead()))
 		return;
@@ -271,24 +271,9 @@ void RA3MetaImpactNugget::throwRecorded(Object *victim, const RA3FixedVictim &r)
 			victim->getTemplate()->getName().str(), (unsigned)victim->getID());
 	if (victim->isKindOf(KINDOF_INFANTRY) && ra3ShockFaceOn())
 		victim->setOrientation(atan2f(-r.wayY, -r.wayX));
-	Coord3D v = r.vel;
-	UnsignedInt flight = 0;
-	RA3PhysicsBehavior *ra3Phys = RA3PhysicsBehavior::of(victim);
-	if (r.ballistic && ra3Phys != nullptr)
-	{
-		ra3Phys->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
-		flight = ra3Phys->ra3FlightFramesLeft();
-	}
-	else
-	{
-		physics->addVelocityTo(&v);
-		Coord3D none;
-		none.zero();
-		physics->applyForce(&none);   // (wakes it)
-		physics->setAllowToFall(TRUE);
-		const Real gravity = fabsf(TheGlobalData->m_gravity);
-		flight = gravity > 0.0f && v.z > 0.0f ? (UnsignedInt)ceilf(2.0f * v.z / gravity) : 0;
-	}
+	const Coord3D v = r.vel;
+	physics->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
+	const UnsignedInt flight = physics->ra3FlightFramesLeft();
 	// (apply's tail: flailing, then StunTime lying and StandTime getting up)
 	physics->setStunned(TRUE);
 	victim->clearModelConditionState(MODELCONDITION_STUNNED);
@@ -301,9 +286,9 @@ void RA3MetaImpactNugget::throwRecorded(Object *victim, const RA3FixedVictim &r)
 	RA3ObjectExtension::setStandUpFrame(victim, until > m_standTime ? until - m_standTime : until);
 	RA3ObjectExtension::setKnockdownUntil(victim, until);
 	if (ra3DelayRecordLog())
-		fprintf(stderr, "[delayrec] f%u throw %s %u: velocity %.3f %.3f %.3f (fixed at the hit)%s, in the air %u, up at %u\n",
+		fprintf(stderr, "[delayrec] f%u throw %s %u: velocity %.3f %.3f %.3f (fixed at the hit), in the air %u, up at %u\n",
 			TheGameLogic->getFrame(), victim->getTemplate()->getName().str(), (unsigned)victim->getID(), v.x, v.y, v.z,
-			r.ballistic ? " along its curve" : "", flight, until);
+			flight, until);
 	if (!wasDisabled && victim->getDrawable())
 		victim->getDrawable()->clearTintStatus(TINT_STATUS_DISABLED);
 }
@@ -409,7 +394,7 @@ void RA3MetaImpactNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		else if (!victim->isKindOf(KINDOF_INFANTRY) || victim->isAirborneTarget() || victim->isKindOf(KINDOF_PROJECTILE) ||
 			victim->isEffectivelyDead())
 			return;
-		PhysicsBehavior *physics = victim->getPhysics();
+		RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(victim);
 		if (!physics)
 			return;
 		// ForbiddenTargetModelCondition STUNNED_FLAILING (the Peacekeeper's shotgun, the King Oni): not one in the air,
@@ -418,9 +403,8 @@ void RA3MetaImpactNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		const Bool restunOld = GGC_LOGIC_ENV("GGC_RA3_SHOCK_RESTUN_OLD") && GGC_LOGIC_ENV("GGC_RA3_SHOCK_RESTUN_OLD")[0] == '1';
 		if (m_skipStunned && restunOld && (physics->getIsStunned() || victim->isDisabledByType(DISABLED_PARALYZED)))
 			return;
-		RA3PhysicsBehavior *ra3Phys = RA3PhysicsBehavior::of(victim);
 		if (m_skipStunned && !restunOld &&
-		    ((ra3Phys && ra3Phys->ra3InFlight()) || (physics->getIsStunned() && victim->isSignificantlyAboveTerrain())))
+		    (physics->ra3InFlight() || (physics->getIsStunned() && victim->isSignificantlyAboveTerrain())))
 			return;
 		// OpenCNC (rules 4, E145 12-04: K-3; r45 C 8.3-2 / 3: 778D00 E1, the GameObject's +0xE0) ShockwaveResistance 100 or more
 		// (its own or its container's: the repair drones' 120) not thrown; RESIST_KNOCKBACK r 1 or more: not either.
@@ -458,19 +442,13 @@ void RA3MetaImpactNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 				fromSource = TRUE;
 			}
 		}
-		// as the engine's shock waves: weaker towards the edge, down to TaperOff. (P2, the ballistic flight: 778D00's
-		// min(1, 1 - dist / Radius + TaperOff))
-		const Bool ballistic = ra3Phys != nullptr && RA3PhysicsBehavior::ra3Ballistic(victim);
+		// weaker towards the edge, down to TaperOff (778D00's min(1, 1 - dist / Radius + TaperOff))
 		Real f = m_radius > 0.0f ? dist / m_radius : 0.0f;
 		f = f > 1.0f ? 1.0f : f;
-		Real taper = 1.0f - f * (1.0f - m_taperOff);
-		if (ballistic)
-		{
-			taper = 1.0f - f + m_taperOff;
-			if (fromSource)	// (E145 12-04, K-2: 778D00's min(1, 1 - dist / Radius + TaperOff), no lower bound)
-				taper = 1.0f - (m_radius > 0.0f ? dist / m_radius : 0.0f) + m_taperOff;
-			taper = taper > 1.0f ? 1.0f : taper;
-		}
+		Real taper = 1.0f - f + m_taperOff;
+		if (fromSource)	// (E145 12-04, K-2: 778D00's min(1, 1 - dist / Radius + TaperOff), no lower bound)
+			taper = 1.0f - (m_radius > 0.0f ? dist / m_radius : 0.0f) + m_taperOff;
+		taper = taper > 1.0f ? 1.0f : taper;
 		if (ra3ResistOn && ra3Resist > 0.0f)
 			taper *= 1.0f - ra3Resist;	// (E145 12-04, K-3: 778D00's (1 - r) x strength x taper)
 		const Real push = m_amount * taper / LOGICFRAMES_PER_SECOND;
@@ -507,69 +485,40 @@ void RA3MetaImpactNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			  (unsigned)victim->getID(), source ? source->getTemplate()->getName().str() : "(none)", source ? (unsigned)source->getID() : 0u,
 			  fromSource ? " (its place)" : "", dist, taper, push, ra3Resist);
 		Coord3D v;
-		v.x = dx / len * push;
-		v.y = dy / len * push;
-		v.z = push * m_zMult;
-		UnsignedInt flight = 0;
-		if (ballistic)
+		// (778D00 -> 771420) along the curve its velocity makes: v the push along the
+		// way from where it hit to its middle (742E30: half its height up), the upward part times ZMult; no random
+		// heading. Its flight's length is known: down for that, then lying and getting up
+		const Real mid = victim->getPosition()->z + victim->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
+		Real fromZ = pos->z;
+		const Real hx = victim->getPosition()->x - pos->x, hy = victim->getPosition()->y - pos->y;
+		if (hx * hx + hy * hy < 0.0001f)
+			fromZ = source && source != victim ? source->getPosition()->z + source->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f : mid;
+		if (fromSource)
+			fromZ = from->z;	// (E145 12-04, K-2: its middle less the source's position)
+		const Real dz = mid - fromZ;
+		const Real len3 = sqrtf(len * len + dz * dz);
+		v.x = dx / len3 * push;
+		v.y = dy / len3 * push;
+		v.z = m_zMult * (dz / len3 * push);
+		// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 742E30's way, height and speed at the hit, E1) being recorded: the
+		// throw kept (throwRecorded at the frame)
+		if (RA3FixedVictim *rec = ra3RecordingNow())
 		{
-			// (P2, 778D00 -> 771420: claude/P2å¼¹éè¿å¨è§æ ¼.md Â§2) along the curve its velocity makes: v the push along the
-			// way from where it hit to its middle (742E30: half its height up), the upward part times ZMult; no random
-			// heading. Its flight's length is known: down for that, then lying and getting up
-			const Real mid = victim->getPosition()->z + victim->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
-			Real fromZ = pos->z;
-			const Real hx = victim->getPosition()->x - pos->x, hy = victim->getPosition()->y - pos->y;
-			if (hx * hx + hy * hy < 0.0001f)
-				fromZ = source && source != victim ? source->getPosition()->z + source->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f : mid;
-			if (fromSource)
-				fromZ = from->z;	// (E145 12-04, K-2: its middle less the source's position)
-			const Real dz = mid - fromZ;
-			const Real len3 = sqrtf(len * len + dz * dz);
-			v.x = dx / len3 * push;
-			v.y = dy / len3 * push;
-			v.z = m_zMult * (dz / len3 * push);
-			// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 742E30's way, height and speed at the hit, E1) being recorded: the
-			// throw kept (ShockEffect::ra3ThrowRecorded at the frame)
-			if (RA3FixedVictim *rec = ra3RecordingNow())
-			{
-				rec->rec = RA3FixedVictim::REC_THROW;
-				rec->vel = v;
-				rec->wayX = dx;
-				rec->wayY = dy;
-				rec->ballistic = TRUE;
-				return;
-			}
-			ra3Phys->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
-			flight = ra3Phys->ra3FlightFramesLeft();
+			rec->rec = RA3FixedVictim::REC_THROW;
+			rec->vel = v;
+			rec->wayX = dx;
+			rec->wayY = dy;
+			rec->ballistic = TRUE;
+			return;
 		}
-		else
-		{
-			// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 742E30's way, height and speed at the hit, E1) being recorded: the
-			// throw kept (ShockEffect::ra3ThrowRecorded at the frame)
-			if (RA3FixedVictim *rec = ra3RecordingNow())
-			{
-				rec->rec = RA3FixedVictim::REC_THROW;
-				rec->vel = v;
-				rec->wayX = dx;
-				rec->wayY = dy;
-				rec->ballistic = FALSE;
-				return;
-			}
-			physics->addVelocityTo(&v);
-			Coord3D none;
-			none.zero();
-			physics->applyForce(&none);   // (wakes it)
-			physics->setAllowToFall(TRUE);
-		}
+		physics->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
+		const UnsignedInt flight = physics->ra3FlightFramesLeft();
 		physics->setStunned(TRUE);
 		// (test9) thrown again while lying or getting up: flailing again, the rest of before gone
 		victim->clearModelConditionState(MODELCONDITION_STUNNED);
 		victim->clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
 		victim->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 		// down for the flight, StunTime lying and StandTime getting up: it does nothing (moves, fights) meanwhile
-		const Real gravity = fabsf(TheGlobalData->m_gravity);
-		if (!ballistic)
-			flight = gravity > 0.0f && v.z > 0.0f ? (UnsignedInt)ceilf(2.0f * v.z / gravity) : 0;
 		const UnsignedInt until = TheGameLogic->getFrame() + flight + m_stunTime + m_standTime;
 		const Bool wasDisabled = victim->isDisabled();
 		// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE; R49-10: the original's knock-down puts no disable,

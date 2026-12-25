@@ -1,7 +1,7 @@
 # Thrown things go along the original's flight (the physics as the original's, step 2a, 2026-12-24): what an ObjectCreationList
 # makes is thrown by the velocities its disposition adds up (7BF320 -> 777400 -> 771420, E1): an aircraft's falling wreck keeps
 # its maker's front and speed (INHERIT_VELOCITY), comes down and dies where it lands (KillWhenRestingOnGround).
-# GGC_RA3_THROW_PHYS_OLD=1: Zero Hour's forces, as before. With GGC_RA3_BALLISTICLOG=1 the log has each flight.
+# With GGC_RA3_BALLISTICLOG=1 the log has each flight.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); -headless -noFPSLimit.
 
 0: anchor at 1520 1980

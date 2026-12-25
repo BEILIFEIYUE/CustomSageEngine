@@ -256,7 +256,7 @@ void RA3SlowDeathBehavior::beginSlowDeath(const DamageInfo *)
 				slave->onSlaverDie(nullptr);
 		}
 
-		if (PhysicsBehavior *physics = obj->getPhysics())
+		if (obj->getPhysics() != nullptr)
 		{
 			const Real MIN_ALTITUDE = 1.0f;
 			if (obj->getHeightAboveTerrain() < MIN_ALTITUDE)
@@ -268,21 +268,9 @@ void RA3SlowDeathBehavior::beginSlowDeath(const DamageInfo *)
 			Coord3D force;
 			calcRandomForce(d->m_flingForce, d->m_flingForce + d->m_flingForceVariance,
 				d->m_flingPitch, d->m_flingPitch + d->m_flingPitchVariance, force);
-			const Real orientation = DETMATH_atan2(force.y, force.x);
 			// (7C4790 -> 771420) thrown by that velocity, then turned the way it goes
-			if (RA3PhysicsBehavior::ra3ThrowOn() && RA3PhysicsBehavior::ra3Throw(obj, force))
-			{
-				obj->setOrientation(orientation);
-			}
-			else
-			{
-				physics->setAllowToFall(true);
-				physics->applyForce(&force);
-				physics->setExtraBounciness(-1.0f);
-				physics->setExtraFriction(-3 * SECONDS_PER_LOGICFRAME_REAL);
-				physics->setAllowBouncing(true);
-				physics->setAngles(orientation, 0.0f, 0.0f);
-			}
+			RA3PhysicsBehavior::ra3Throw(obj, force);
+			obj->setOrientation(DETMATH_atan2(force.y, force.x));
 			if (obj->getDrawable())
 				obj->getDrawable()->setModelConditionState(MODELCONDITION_EXPLODED_FLAILING);
 			m_flags |= (1 << FLUNG_INTO_AIR);

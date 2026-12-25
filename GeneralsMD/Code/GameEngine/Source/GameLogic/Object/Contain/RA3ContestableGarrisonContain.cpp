@@ -26,7 +26,6 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3ContestableGarrisonContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -154,16 +153,7 @@ void RA3ContestableGarrisonContain::addToContain( Object *rider )
 				ejVel.x = vx;
 				ejVel.y = vy;
 				ejVel.z = vz;
-				if ( RA3PhysicsBehavior::ra3ThrowOn() && RA3PhysicsBehavior::ra3Throw( u, ejVel ) )
-					return;
-				if ( PhysicsBehavior *phys = u->getPhysics() )
-				{
-					Coord3D force;
-					force.x = vx * phys->getMass();
-					force.y = vy * phys->getMass();
-					force.z = vz * phys->getMass();
-					phys->applyMotiveForce( &force );
-				}
+				RA3PhysicsBehavior::ra3Throw( u, ejVel );
 			};
 			const ObjectID occID = occ->getID();
 			const ObjectID riderID = rider->getID();

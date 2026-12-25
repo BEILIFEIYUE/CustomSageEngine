@@ -765,13 +765,6 @@ Coord3D RA3PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *laun
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3PhysicsBehavior::ra3ThrowOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_THROW_PHYS_OLD");
-	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
-}
-
-//-------------------------------------------------------------------------------------------------
 Bool RA3PhysicsBehavior::ra3Throw(Object *obj, const Coord3D &v)
 {
 	RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(obj);
