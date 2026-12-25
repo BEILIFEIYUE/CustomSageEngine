@@ -15,24 +15,32 @@ faction: Japan Soviet
 # the lure: three places, four in the circle: the first taken is let go for the fourth; vehicles none
 10: yu ability SpecialPower_ActivateYurikoLureRank1 near yu 110 0
 15: expect i1 owner me
-15: expect i2 owner enemy
-15: expect i3 owner me
+# (12-24) which of the four is let go is the first found: 1.12's own order of a search (994A20 on, E1) finds i3 first; GGC_RA3_PART_QUERY_OLD=1: i2, Generals' order
+15: ifr4new GGC_RA3_PART_QUERY_OLD expect i3 owner enemy
+15: ifr4old GGC_RA3_PART_QUERY_OLD expect i2 owner enemy
+15: ifr4new GGC_RA3_PART_QUERY_OLD expect i2 owner me
+15: ifr4old GGC_RA3_PART_QUERY_OLD expect i3 owner me
 15: expect i4 owner me
 15: expect v1 owner enemy
-15: expect i3 status TEMPORARILY_DEFECTED
+15: ifr4new GGC_RA3_PART_QUERY_OLD expect i2 status TEMPORARILY_DEFECTED
+15: ifr4old GGC_RA3_PART_QUERY_OLD expect i3 status TEMPORARILY_DEFECTED
 15: expect objects YurikoLureMarker = 3
 # to their places round her (60 0, 45 45, 45 -45), and along with her
-60: expect i3 distance near yu 0 0 < 80
+60: ifr4new GGC_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 < 80
+60: ifr4old GGC_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 < 80
 60: expect i1 distance near yu 0 0 < 80
 61: yu move near start 150 -200
 200: expect yu distance near start 150 0 > 50
-200: expect i3 distance near yu 0 0 < 80
+200: ifr4new GGC_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 < 80
+200: ifr4old GGC_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 < 80
 200: expect i1 distance near yu 0 0 < 80
-200: expect i3 distance near yu 0 0 > 40
+200: ifr4new GGC_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 > 40
+200: ifr4old GGC_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 > 40
 # her gone, they are the enemy's again and their markers gone
 201: remove JapanYurikoTech1
 205: expect i1 owner enemy
-205: expect i3 owner enemy
+205: ifr4new GGC_RA3_PART_QUERY_OLD expect i2 owner enemy
+205: ifr4old GGC_RA3_PART_QUERY_OLD expect i3 owner enemy
 205: expect objects YurikoLureMarker = 0
 206: remove SovietAntiInfantryInfantry
 206: remove SovietAntiVehicleVehicleTech1
