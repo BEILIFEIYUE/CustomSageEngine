@@ -44,7 +44,7 @@
 #include "Common/UnicodeString.h"
 
 #include "GameLogic/ArmorSet.h"
-#include "GameLogic/WeaponSet.h"
+#include "GameLogic/ZHWeaponSet.h"
 #include "Common/STLTypedefs.h"
 #include "GameClient/Color.h"
 
@@ -777,7 +777,7 @@ private:
 
 	// TheSuperHackers @bugfix Caball009/xezon 06/07/2025 No longer copy SparseMatchFinder to prevent copied instances linking to unrelated data.
 	// This avoids mismatching in certain maps, for example those that spawn units with veterancy.
-	typedef SparseMatchFinder<WeaponTemplateSet, WeaponSetFlags, SparseMatchFinderFlags_NoCopy> WeaponTemplateSetFinder;
+	typedef SparseMatchFinder<ZHWeaponTemplateSet, WeaponSetFlags, SparseMatchFinderFlags_NoCopy> WeaponTemplateSetFinder;
 	typedef SparseMatchFinder<ArmorTemplateSet, ArmorSetFlags, SparseMatchFinderFlags_NoCopy> ArmorTemplateSetFinder;
 
 	// ---- STL-sized things

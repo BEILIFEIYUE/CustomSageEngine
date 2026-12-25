@@ -65,7 +65,7 @@ public:
 	enum { SET_CLASS = 1 };
 
 	RA3WeaponTemplateSet() { clear(); }
-	/// one of Zero Hour's sets as one of these: no groups, no independent slots
+	/// a set of three slots (the common template's INI ones) as one of these: no groups, no independent slots
 	explicit RA3WeaponTemplateSet(const WeaponTemplateSet &zh);
 
 	virtual Int getSetClass() const override { return SET_CLASS; }
@@ -153,7 +153,8 @@ public:
 	RA3WeaponSet();
 	virtual ~RA3WeaponSet() override;
 
-	/// WeaponSet::create's: a RA3WeaponSet for a template with SAGE 2 weapon sets, or for every object of a game without Zero Hour's data
+	/// WeaponSet::create's: a RA3WeaponSet for a template with SAGE 2 weapon sets, or for every object of a game without Zero Hour's data;
+	/// nullptr: not SAGE 2's object
 	static WeaponSet *create(const ThingTemplate *tt);
 	/// the RA3WeaponSet a weapon set is; nullptr: it is Zero Hour's
 	static RA3WeaponSet *cast(WeaponSet *s);

@@ -24,10 +24,11 @@
 
 // RA3TurretAI.h
 // Desc: the turret of a SAGE 2 AI (Red Alert 3's TurretAIUpdate): its busy states, turn range, own target chooser, slot turrets
-//       (RA3AIUpdateInterface); Zero Hour's is TurretAI
+//       (RA3AIUpdateInterface); Zero Hour's is ZHTurretAI
 
 #pragma once
 
+#include "Common/AudioEventRTS.h"
 #include "GameLogic/TurretAI.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #include "GameLogic/WeaponEffect.h"
@@ -127,9 +128,6 @@ class RA3TurretAIAimTurretState : public RA3TurretState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3TurretAIAimTurretState, "RA3TurretAIAimTurretState")
 private:
-#ifdef INTER_TURRET_DELAY
-	UnsignedInt m_extraDelay;
-#endif
 	Bool m_ra3Busy;		///< (rules 4, r26 D S-6) 9: TurretAIAimTurretStateWhenBusy: the body aims, not the turret
 public:
 	RA3TurretAIAimTurretState( RA3TurretStateMachine* machine, Bool ra3Busy = FALSE ) :
@@ -295,6 +293,8 @@ public:
 
 	virtual Bool isOwnersCurWeaponOnTurret() const override;
 	virtual Bool isWeaponSlotOnTurret(WeaponSlotType wslot) const override;
+	virtual Bool isAttackingObject() const override { return m_target == TARGET_OBJECT; }	///< (its target's kind, +0x78: 1 an object, 2 a point: 831330, E1)
+	Bool isForceAttacking() const { return m_isForceAttacking; }
 	/// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) a Red Alert 3 game of rules 4 and GGC_RA3_SLOT_TURRET_AIM_OLD not 1:
 	/// the slot turrets are made (RA3TurretAIData::m_ra3SlotTurret), fed, asked
 	static Bool ra3SlotTurretsOn();
@@ -366,17 +366,22 @@ public:
 
 	virtual void notifyFired() override;
 	virtual void notifyNewVictimChosen(Object* victim) override;
+	/// none: the original's FIRE (833AA0) takes no other target near its last one's place, its target is its target record's (831330, E1)
+	virtual const Coord3D* getOriginalVictimPos() const override { return nullptr; }
 	virtual Bool isWeaponSlotOkToFire(WeaponSlotType wslot) const override;
 
 	// these are only for use by the state machines... don't call them otherwise, please
 	Bool friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, Real relThresh);
 	Bool friend_turnTowardsPitch(Real pitch, Real rateModifier);
+	/// the pitch to aim at that place (831410, E1): asin(dz / the distance) from half its owner's height, at least its MinimumPitch
+	Real ra3AimPitch(const Coord3D &at) const;
+	Bool friend_getPositiveSweep() const { return m_positiveSweep; }
+	void friend_setPositiveSweep(Bool b) { m_positiveSweep = b; }
 	Bool friend_isSweepEnabled() const;
-#ifdef INTER_TURRET_DELAY
-	UnsignedInt friend_getInterTurretDelay();
-#endif
 	Bool friend_isAnyWeaponInRangeOf(const Object* o) const;
 	virtual TurretTargetType friend_getTurretTarget( Object*& obj, Coord3D& pos, Bool clearDeadTargets = TRUE ) const override;
+	Bool friend_getTargetWasSetByIdleMood() const { return m_targetWasSetByIdleMood; }
+	const Team* friend_getVictimInitialTeam() const { return m_victimInitialTeam; }
 	void friend_checkForIdleMoodTarget();
 	UnsignedInt friend_getNextIdleMoodTargetFrame() const;
 	void friend_notifyStateMachineChanged();
@@ -392,11 +397,21 @@ private:
 
 	void startRotOrPitchSound();					///< start turret rotation sound
 	void stopRotOrPitchSound();						///< stop turret rotation sound
-	void removeSelfAsTargeter();
-
-#ifdef INTER_TURRET_DELAY
-	void getOtherTurretWeaponInfo(Int& numSelf, Int& numSelfReloading, Int& numSelfReady, Int& numOther, Int& numOtherReloading, Int& numOtherReady) const;
-#endif
 
 	const RA3TurretAIData*				m_data;	///< TurretAI's, as its own class
+	// (the original's TurretAI has them too: 8353F0, 838150, E1)
+	StateMachine*							m_turretStateMachine;							///< the state machine (+0x60)
+	AudioEventRTS							m_turretRotOrPitchSound;		///< Sound of turret rotation (+0x6C its handle)
+	UnsignedInt								m_enableSweepUntil;							///< (+0x70)
+	Team*											m_victimInitialTeam; // The team of the victim at the BEGINNING of the attack. If it changes, we may need to stop the attack.
+	UnsignedInt								m_continuousFireExpirationFrame;	///< (+0x7C)
+	UnsignedInt								m_sleepUntil;										///< (+0x80)
+
+	Bool										m_playRotSound : 1;			///< (+0x88)
+	Bool										m_playPitchSound : 1;		///< (+0x89)
+	Bool										m_positiveSweep : 1;		///< (+0x8A)
+	Bool										m_didFire : 1;					///< (+0x8B)
+	Bool										m_firesWhileTurning : 1;	///< (+0x8D)
+	Bool										m_isForceAttacking : 1;
+	mutable Bool						m_targetWasSetByIdleMood : 1;	///< (+0x8E)
 };

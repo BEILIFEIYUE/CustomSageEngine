@@ -70,12 +70,10 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 //-------------------------------------------------------------------------------------------------
-RA3WeaponTemplateSet::RA3WeaponTemplateSet(const WeaponTemplateSet &zh) : WeaponTemplateSet(zh)
+RA3WeaponTemplateSet::RA3WeaponTemplateSet(const WeaponTemplateSet &zh)
 {
-	WeaponTemplateSet &base = *this;
-	const WeaponTemplateSet kept = base;
 	clear();
-	base = kept;
+	static_cast<WeaponTemplateSet &>(*this) = zh;	// the template, the conditions, the two shared flags
 	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
 	{
 		m_template[i] = zh.getNth((WeaponSlotType)i);
@@ -89,7 +87,7 @@ RA3WeaponTemplateSet::RA3WeaponTemplateSet(const WeaponTemplateSet &zh) : Weapon
 {
 	if (TheGlobalData->m_ra3Only || RA3GameObjectTemplate::has(tt) || !RA3GameObjectTemplate::of(tt).getWeaponSlots().empty())
 		return NEW RA3WeaponSet;
-	return NEW WeaponSet;
+	return nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
