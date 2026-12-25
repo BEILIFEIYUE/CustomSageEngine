@@ -236,72 +236,72 @@ enum AIFreeToExitType CPP_11(: Int) // Note - written out in save/load xfer, don
 
 //-------------------------------------------------------------------------------------------------
 /**
- * The AIUpdateInterface module contains the interface to the AI system,
- * and performs the actual AI behaviors.
+ * The AIUpdateInterface module contains the interface to the AI system: what every game's unit AI is asked, and the data they share.
+ * Zero Hour's is ZHAIUpdateInterface (ZHAIUpdate.h), the later SAGE games' RA3AIUpdateInterface (RA3AIUpdateInterface.h).
  */
 class AIUpdateInterface : public UpdateModule, public AICommandInterface
 {
 
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( AIUpdateInterface, "AIUpdateInterface" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( AIUpdateInterface, AIUpdateModuleData )
+	MEMORY_POOL_GLUE_ABC( AIUpdateInterface )
+	MAKE_STANDARD_MODULE_DATA_MACRO_ABC( AIUpdateInterface, AIUpdateModuleData )
 
 protected:
 
 	// yes, protected, NOT public.
-	virtual void privateMoveToPosition( const Coord3D *pos, CommandSourceType cmdSource );			///< move to given position(s) tightening the formation.
-	virtual void privateMoveToObject( Object *obj, CommandSourceType cmdSource );			///< move to given object
-	virtual void privateMoveToAndEvacuate( const Coord3D *pos, CommandSourceType cmdSource );			///< move to given position(s)
-	virtual void privateMoveToAndEvacuateAndExit( const Coord3D *pos, CommandSourceType cmdSource );			///< move to given position & unload transport.
-	virtual void privateIdle(CommandSourceType cmdSource);						///< Enter idle state.
-	virtual void privateTightenToPosition( const Coord3D *pos, CommandSourceType cmdSource );			///< move to given position(s) tightening the formation.
-	virtual void privateFollowWaypointPath( const Waypoint *way, CommandSourceType cmdSource );///< start following the path from the given point
-	virtual void privateFollowWaypointPathAsTeam( const Waypoint *way, CommandSourceType cmdSource );///< start following the path from the given point
-	virtual void privateFollowWaypointPathExact( const Waypoint *way, CommandSourceType cmdSource );///< start following the path from the given point
-	virtual void privateFollowWaypointPathAsTeamExact( const Waypoint *way, CommandSourceType cmdSource );///< start following the path from the given point
-	virtual void privateFollowPath( std::vector<Coord3D>* path, Object *ignoreObject, CommandSourceType cmdSource, Bool exitProduction );///< follow the path defined by the given array of points
-	virtual void privateFollowPathAppend( const Coord3D *pos, CommandSourceType cmdSource );
-	virtual void privateAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource );					///< attack given object
-	virtual void privateForceAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource );					///< attack given object
-	virtual void privateGuardRetaliate( Object *victim, const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );				///< retaliate and attack attacker -- but with guard restrictions
-	virtual void privateAttackTeam( const Team *team, Int maxShotsToFire, CommandSourceType cmdSource );							///< attack the given team
-	virtual void privateAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );						///< attack given spot
-	virtual void privateAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );			///< attack move to the given location
-	virtual void privateAttackFollowWaypointPath( const Waypoint *way, Int maxShotsToFire, Bool asTeam, CommandSourceType cmdSource );			///< attack move along the following waypoint path, potentially as a team
-	virtual void privateHunt( CommandSourceType cmdSource );														///< begin "seek and destroy"
-	virtual void privateRepair( Object *obj, CommandSourceType cmdSource );						///< repair the given object
+	virtual void privateMoveToPosition( const Coord3D *pos, CommandSourceType cmdSource ) = 0;			///< move to given position(s) tightening the formation.
+	virtual void privateMoveToObject( Object *obj, CommandSourceType cmdSource ) = 0;			///< move to given object
+	virtual void privateMoveToAndEvacuate( const Coord3D *pos, CommandSourceType cmdSource ) = 0;			///< move to given position(s)
+	virtual void privateMoveToAndEvacuateAndExit( const Coord3D *pos, CommandSourceType cmdSource ) = 0;			///< move to given position & unload transport.
+	virtual void privateIdle(CommandSourceType cmdSource) = 0;						///< Enter idle state.
+	virtual void privateTightenToPosition( const Coord3D *pos, CommandSourceType cmdSource ) = 0;			///< move to given position(s) tightening the formation.
+	virtual void privateFollowWaypointPath( const Waypoint *way, CommandSourceType cmdSource ) = 0;///< start following the path from the given point
+	virtual void privateFollowWaypointPathAsTeam( const Waypoint *way, CommandSourceType cmdSource ) = 0;///< start following the path from the given point
+	virtual void privateFollowWaypointPathExact( const Waypoint *way, CommandSourceType cmdSource ) = 0;///< start following the path from the given point
+	virtual void privateFollowWaypointPathAsTeamExact( const Waypoint *way, CommandSourceType cmdSource ) = 0;///< start following the path from the given point
+	virtual void privateFollowPath( std::vector<Coord3D>* path, Object *ignoreObject, CommandSourceType cmdSource, Bool exitProduction ) = 0;///< follow the path defined by the given array of points
+	virtual void privateFollowPathAppend( const Coord3D *pos, CommandSourceType cmdSource ) = 0;
+	virtual void privateAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource ) = 0;					///< attack given object
+	virtual void privateForceAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource ) = 0;					///< attack given object
+	virtual void privateGuardRetaliate( Object *victim, const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource ) = 0;				///< retaliate and attack attacker -- but with guard restrictions
+	virtual void privateAttackTeam( const Team *team, Int maxShotsToFire, CommandSourceType cmdSource ) = 0;							///< attack the given team
+	virtual void privateAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource ) = 0;						///< attack given spot
+	virtual void privateAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource ) = 0;			///< attack move to the given location
+	virtual void privateAttackFollowWaypointPath( const Waypoint *way, Int maxShotsToFire, Bool asTeam, CommandSourceType cmdSource ) = 0;			///< attack move along the following waypoint path, potentially as a team
+	virtual void privateHunt( CommandSourceType cmdSource ) = 0;														///< begin "seek and destroy"
+	virtual void privateRepair( Object *obj, CommandSourceType cmdSource ) = 0;						///< repair the given object
 #ifdef ALLOW_SURRENDER
-	virtual void privatePickUpPrisoner( Object *prisoner, CommandSourceType cmdSource );			///< pick up prisoner
-	virtual void privateReturnPrisoners( Object *prison, CommandSourceType cmdSource );			///< return picked up prisoners to the 'prison'
+	virtual void privatePickUpPrisoner( Object *prisoner, CommandSourceType cmdSource ) { }			///< pick up prisoner
+	virtual void privateReturnPrisoners( Object *prison, CommandSourceType cmdSource ) { }			///< return picked up prisoners to the 'prison'
 #endif
-	virtual void privateResumeConstruction( Object *obj, CommandSourceType cmdSource );	///< resume construction of object
-	virtual void privateGetHealed( Object *healDepot, CommandSourceType cmdSource );		///< get healed at heal depot
-	virtual void privateGetRepaired( Object *repairDepot, CommandSourceType cmdSource );///< get repaired at repair depot
-	virtual void privateEnter( Object *obj, CommandSourceType cmdSource );							///< enter the given object
-	virtual void privateDock( Object *obj, CommandSourceType cmdSource );							///< get near given object and wait for enter clearance
-	virtual void privateExit( Object *objectToExit, CommandSourceType cmdSource );			///< get out of this Object
-	virtual void privateExitInstantly( Object *objectToExit, CommandSourceType cmdSource );			///< get out of this Object this frame
-	virtual void privateEvacuate( Int exposeStealthUnits, CommandSourceType cmdSource );												///< empty its contents
-	virtual void privateEvacuateInstantly( Int exposeStealthUnits, CommandSourceType cmdSource );												///< empty its contents this frame
-	virtual void privateExecuteRailedTransport( CommandSourceType cmdSource );					///< execute next leg in railed transport sequence
-	virtual void privateGoProne( const DamageInfo *damageInfo, CommandSourceType cmdSource );												///< life altering state change, if this AI can do it
-	virtual void privateGuardTunnelNetwork( GuardMode guardMode, CommandSourceType cmdSource );			///< guard the given spot
-	virtual void privateGuardPosition( const Coord3D *pos, GuardMode guardMode, CommandSourceType cmdSource );			///< guard the given spot
-	virtual void privateGuardObject( Object *objectToGuard, GuardMode guardMode, CommandSourceType cmdSource );		///< guard the given object
-	virtual void privateGuardArea( const PolygonTrigger *areaToGuard, GuardMode guardMode, CommandSourceType cmdSource );	///< guard the given area
-	virtual void privateAttackArea( const PolygonTrigger *areaToGuard, CommandSourceType cmdSource );	///< guard the given area
-	virtual void privateHackInternet( CommandSourceType cmdSource );	///< Hack money from the heavens (free money)
-	virtual void privateFaceObject( Object *target, CommandSourceType cmdSource );
-	virtual void privateFacePosition( const Coord3D *pos, CommandSourceType cmdSource );
-	virtual void privateRappelInto( Object *target, const Coord3D& pos, CommandSourceType cmdSource );
-	virtual void privateCombatDrop( Object *target, const Coord3D& pos, CommandSourceType cmdSource );
-	virtual void privateCommandButton( const CommandButton *commandButton, CommandSourceType cmdSource );
-	virtual void privateCommandButtonPosition( const CommandButton *commandButton, const Coord3D *pos, CommandSourceType cmdSource );
-	virtual void privateCommandButtonObject( const CommandButton *commandButton, Object *obj, CommandSourceType cmdSource );
-	virtual void privateWander( const Waypoint *way, CommandSourceType cmdSource );	///< Wander around the waypoint path.
-	virtual void privateWanderInPlace( CommandSourceType cmdSource );	///< Wander around the current position.
-	virtual void privatePanic( const Waypoint *way, CommandSourceType cmdSource );	///< Run screaming down the waypoint path.
-	virtual void privateBusy( CommandSourceType cmdSource );	///< Transition to the busy state
-	virtual void privateMoveAwayFromUnit( Object *unit, CommandSourceType cmdSource );	///< Move out of the way of a unit.
+	virtual void privateResumeConstruction( Object *obj, CommandSourceType cmdSource ) = 0;	///< resume construction of object
+	virtual void privateGetHealed( Object *healDepot, CommandSourceType cmdSource ) = 0;		///< get healed at heal depot
+	virtual void privateGetRepaired( Object *repairDepot, CommandSourceType cmdSource ) = 0;///< get repaired at repair depot
+	virtual void privateEnter( Object *obj, CommandSourceType cmdSource ) = 0;							///< enter the given object
+	virtual void privateDock( Object *obj, CommandSourceType cmdSource ) = 0;							///< get near given object and wait for enter clearance
+	virtual void privateExit( Object *objectToExit, CommandSourceType cmdSource ) = 0;			///< get out of this Object
+	virtual void privateExitInstantly( Object *objectToExit, CommandSourceType cmdSource ) = 0;			///< get out of this Object this frame
+	virtual void privateEvacuate( Int exposeStealthUnits, CommandSourceType cmdSource ) = 0;												///< empty its contents
+	virtual void privateEvacuateInstantly( Int exposeStealthUnits, CommandSourceType cmdSource ) = 0;												///< empty its contents this frame
+	virtual void privateExecuteRailedTransport( CommandSourceType cmdSource ) = 0;					///< execute next leg in railed transport sequence
+	virtual void privateGoProne( const DamageInfo *damageInfo, CommandSourceType cmdSource ) = 0;												///< life altering state change, if this AI can do it
+	virtual void privateGuardTunnelNetwork( GuardMode guardMode, CommandSourceType cmdSource ) = 0;			///< guard the given spot
+	virtual void privateGuardPosition( const Coord3D *pos, GuardMode guardMode, CommandSourceType cmdSource ) = 0;			///< guard the given spot
+	virtual void privateGuardObject( Object *objectToGuard, GuardMode guardMode, CommandSourceType cmdSource ) = 0;		///< guard the given object
+	virtual void privateGuardArea( const PolygonTrigger *areaToGuard, GuardMode guardMode, CommandSourceType cmdSource ) = 0;	///< guard the given area
+	virtual void privateAttackArea( const PolygonTrigger *areaToGuard, CommandSourceType cmdSource ) = 0;	///< guard the given area
+	virtual void privateHackInternet( CommandSourceType cmdSource ) = 0;	///< Hack money from the heavens (free money)
+	virtual void privateFaceObject( Object *target, CommandSourceType cmdSource ) = 0;
+	virtual void privateFacePosition( const Coord3D *pos, CommandSourceType cmdSource ) = 0;
+	virtual void privateRappelInto( Object *target, const Coord3D& pos, CommandSourceType cmdSource ) = 0;
+	virtual void privateCombatDrop( Object *target, const Coord3D& pos, CommandSourceType cmdSource ) = 0;
+	virtual void privateCommandButton( const CommandButton *commandButton, CommandSourceType cmdSource ) = 0;
+	virtual void privateCommandButtonPosition( const CommandButton *commandButton, const Coord3D *pos, CommandSourceType cmdSource ) = 0;
+	virtual void privateCommandButtonObject( const CommandButton *commandButton, Object *obj, CommandSourceType cmdSource ) = 0;
+	virtual void privateWander( const Waypoint *way, CommandSourceType cmdSource ) = 0;	///< Wander around the waypoint path.
+	virtual void privateWanderInPlace( CommandSourceType cmdSource ) = 0;	///< Wander around the current position.
+	virtual void privatePanic( const Waypoint *way, CommandSourceType cmdSource ) = 0;	///< Run screaming down the waypoint path.
+	virtual void privateBusy( CommandSourceType cmdSource ) = 0;	///< Transition to the busy state
+	virtual void privateMoveAwayFromUnit( Object *unit, CommandSourceType cmdSource ) = 0;	///< Move out of the way of a unit.
 
 
 public:
@@ -332,12 +332,12 @@ public:
 	virtual const JetAIUpdate* getJetAIUpdate() const { return nullptr; }
 
 #ifdef ALLOW_SURRENDER
-	void setSurrendered( const Object *objWeSurrenderedTo, Bool surrendered );
-	inline Bool isSurrendered() const { return m_surrenderedFramesLeft > 0; }
-	inline Int getSurrenderedPlayerIndex() const { return m_surrenderedPlayerIndex; }
+	virtual void setSurrendered( const Object *objWeSurrenderedTo, Bool surrendered ) { }
+	virtual Bool isSurrendered() const { return FALSE; }
+	virtual Int getSurrenderedPlayerIndex() const { return -1; }
 #endif
 
-	virtual void joinTeam();			///< This unit just got added to a team & needs to catch up.
+	virtual void joinTeam() = 0;			///< This unit just got added to a team & needs to catch up.
 
 	Bool areTurretsLinked() const { return getAIUpdateModuleData()->m_turretsLinked; }
 
@@ -352,18 +352,16 @@ public:
 	virtual ObjectID getBuildingToNotPathAround() const { return INVALID_ID; }
 
 	// AI Interface implementation -----------------------------------------------------------------------
-	virtual Bool isIdle() const;
-	virtual Bool isAttacking() const;
-	virtual Bool isClearingMines() const;
+	virtual Bool isIdle() const = 0;
+	virtual Bool isAttacking() const = 0;
+	virtual Bool isClearingMines() const = 0;
 	virtual Bool isTaxiingToParking() const { return FALSE; } //only applies to jets interacting with runways.
 
 	//Definition of busy -- when explicitly in the busy state. Moving or attacking is not considered busy!
-	virtual Bool isBusy() const;
+	virtual Bool isBusy() const = 0;
 
-	virtual void onObjectCreated() override;
-	virtual void doQuickExit( std::vector<Coord3D>* path );			///< get out of this Object
+	virtual void doQuickExit( std::vector<Coord3D>* path ) = 0;			///< get out of this Object
 
-	virtual void aiDoCommand(const AICommandParms* parms) override;
 
 	virtual const Coord3D *getGuardLocation() const { return &m_locationToGuard;	}
 	virtual ObjectID getGuardObject() const { return m_objectToGuard; }
@@ -378,14 +376,14 @@ public:
 														 Bool isRebuild ) { return nullptr; }///< construct a building
 
 
-	void ignoreObstacle( const Object *obj );			///< tell the pathfinder to ignore the given object as an obstacle
-	void ignoreObstacleID( ObjectID id );			///< tell the pathfinder to ignore the given object as an obstacle
+	virtual void ignoreObstacle( const Object *obj ) = 0;			///< tell the pathfinder to ignore the given object as an obstacle
+	virtual void ignoreObstacleID( ObjectID id ) = 0;			///< tell the pathfinder to ignore the given object as an obstacle
 
 	AIStateType getAIStateType() const;							///< What general state is the AIState Machine in?
 
 	AsciiString getCurrentStateName() const { return m_stateMachine->getCurrentStateName(); }
 
-	virtual Object* getEnterTarget();					///< if we are trying to enter something (see enter() above), what is the thing in question? (or null)
+	virtual Object* getEnterTarget() = 0;					///< if we are trying to enter something (see enter() above), what is the thing in question? (or null)
 
 	/**
 		This exists solely to be overridden by children... the idea is that when a unit is targeted by someone else, it
@@ -413,7 +411,7 @@ public:
 	// it's VERY RARE you want to call this function; you should normally use Object::isEffectivelyDead()
 	// instead. the exception would be for things that need to know whether to call markIsDead or not.
 	Bool isAiInDeadState() const { return m_isAiDead; }				///< return true if we are dead
-	void markAsDead();
+	virtual void markAsDead() = 0;
 
 	Bool isRecruitable() const {return m_isRecruitable;}
 	void setIsRecruitable(Bool isRecruitable) {m_isRecruitable = isRecruitable;}
@@ -422,41 +420,40 @@ public:
 	void setDesiredSpeed( Real speed ) { m_desiredSpeed = speed; }	///< how fast we want to go
 
 	// these are virtual because subclasses might need to override them. (srj)
-	virtual void setLocomotorGoalPositionOnPath();
-	virtual void setLocomotorGoalPositionExplicit(const Coord3D& newPos);
-	virtual void setLocomotorGoalOrientation(Real angle);
-	virtual void setLocomotorGoalNone();
-	virtual Bool isDoingGroundMovement() const;  ///< True if moving along ground.
+	virtual void setLocomotorGoalPositionOnPath() = 0;
+	virtual void setLocomotorGoalPositionExplicit(const Coord3D& newPos) = 0;
+	virtual void setLocomotorGoalOrientation(Real angle) = 0;
+	virtual void setLocomotorGoalNone() = 0;
+	virtual Bool isDoingGroundMovement() const = 0;  ///< True if moving along ground.
 
-	Bool isValidLocomotorPosition(const Coord3D* pos) const;
-	Bool isAircraftThatAdjustsDestination() const;  ///< True if is aircraft that doesn't stack destinations (missles for example do stack destinations.)
-	virtual Real getCurLocomotorSpeed() const;
-	virtual Bool hasCurLocomotor() const { return m_curLocomotor != nullptr; }
-	virtual Real getCurLocomotorMaxSpeedForCondition(BodyDamageType condition) const;
-	virtual Real getCurLocomotorMinSpeed() const;
-	virtual Real getCurLocomotorPreferredHeight() const;
-	virtual Real getCurLocomotorCloseEnoughDist() const;
-	virtual void setCurLocomotorCloseEnoughDist(Real dist);
-	virtual Bool isCurLocomotorCloseEnoughDist3D() const;
-	virtual LocomotorSurfaceTypeMask getCurLocomotorLegalSurfaces() const;
-	virtual LocomotorAppearance getCurLocomotorAppearance() const;
-	virtual LocomotorPriority getCurLocomotorMovePriority() const;
-	virtual Real getCurLocomotorWanderWidthFactor() const;
-	virtual Real getCurLocomotorWanderAboutPointRadius() const;
-	virtual Real calcCurLocomotorMinTurnRadius(BodyDamageType condition, Real *timeToTravelThatDist) const;
-	virtual UnsignedInt getCurLocomotorResubmergeDelay() const;
-	virtual Bool isCurLocomotorUltraAccurate() const;
-	virtual void setCurLocomotorUltraAccurate(Bool u);
-	virtual void setCurLocomotorUsePreciseZPos(Bool u);
-	virtual void setCurLocomotorAllowInvalidPosition(Bool allow);
-	virtual void setCurLocomotorNoSlowDownAsApproachingDest(Bool u);
-	virtual Bool isCurLocomotorMovingBackwards() const;
-	virtual void startCurLocomotorMove();
-	Real getLocomotorDistanceToGoal();
-	const Locomotor *getCurLocomotor() const {return m_curLocomotor;}
-	Locomotor *getCurLocomotor() { return m_curLocomotor; }
+	virtual Bool isAircraftThatAdjustsDestination() const = 0;  ///< True if is aircraft that doesn't stack destinations (missles for example do stack destinations.)
+	virtual Real getCurLocomotorSpeed() const = 0;
+	virtual Bool hasCurLocomotor() const = 0;
+	virtual Real getCurLocomotorMaxSpeedForCondition(BodyDamageType condition) const = 0;
+	virtual Real getCurLocomotorMinSpeed() const = 0;
+	virtual Real getCurLocomotorPreferredHeight() const = 0;
+	virtual Real getCurLocomotorCloseEnoughDist() const = 0;
+	virtual void setCurLocomotorCloseEnoughDist(Real dist) = 0;
+	virtual Bool isCurLocomotorCloseEnoughDist3D() const = 0;
+	virtual LocomotorSurfaceTypeMask getCurLocomotorLegalSurfaces() const = 0;
+	virtual LocomotorAppearance getCurLocomotorAppearance() const = 0;
+	virtual LocomotorPriority getCurLocomotorMovePriority() const = 0;
+	virtual Real getCurLocomotorWanderWidthFactor() const = 0;
+	virtual Real getCurLocomotorWanderAboutPointRadius() const = 0;
+	virtual Real calcCurLocomotorMinTurnRadius(BodyDamageType condition, Real *timeToTravelThatDist) const = 0;
+	virtual UnsignedInt getCurLocomotorResubmergeDelay() const = 0;
+	virtual Bool isCurLocomotorUltraAccurate() const = 0;
+	virtual void setCurLocomotorUltraAccurate(Bool u) = 0;
+	virtual void setCurLocomotorUsePreciseZPos(Bool u) = 0;
+	virtual void setCurLocomotorAllowInvalidPosition(Bool allow) = 0;
+	virtual void setCurLocomotorNoSlowDownAsApproachingDest(Bool u) = 0;
+	virtual Bool isCurLocomotorMovingBackwards() const = 0;
+	virtual void startCurLocomotorMove() = 0;
+	virtual Real getLocomotorDistanceToGoal() = 0;
+	virtual const Locomotor *getCurLocomotor() const { return nullptr; }	///< Zero Hour's (Red Alert 3's: getRA3CurLocomotor)
+	virtual Locomotor *getCurLocomotor() { return nullptr; }
 	LocomotorSetType getCurLocomotorSetType() const { return m_curLocomotorSet; }
-	virtual Bool hasLocomotorForSurface(LocomotorSurfaceType surfaceType);
+	virtual Bool hasLocomotorForSurface(LocomotorSurfaceType surfaceType) = 0;
 
 	// turret stuff.
 	WhichTurretType getWhichTurretForWeaponSlot(WeaponSlotType wslot, Real* turretAngle, Real* turretPitch = nullptr) const;
@@ -477,41 +474,38 @@ public:
 	Bool isTurretInNaturalPosition(WhichTurretType tur) const;
 
 	// "Planning Mode" -----------------------------------------------------------------------------------
-	Bool queueWaypoint( const Coord3D *pos );				///< add waypoint to end of move list. return true if success, false if queue was full and those the waypoint not added
-	void clearWaypointQueue();								///< reset the waypoint queue to empty
-	void executeWaypointQueue();							///< start moving along queued waypoints
+	virtual Bool queueWaypoint( const Coord3D *pos ) = 0;				///< add waypoint to end of move list. return true if success, false if queue was full and those the waypoint not added
+	virtual void clearWaypointQueue() = 0;								///< reset the waypoint queue to empty
+	virtual void executeWaypointQueue() = 0;							///< start moving along queued waypoints
 
 	// Pathfinding ---------------------------------------------------------------------------------------
 protected:
-	virtual Bool computePath( PathfindServicesInterface *pathfinder, Coord3D *destination );	///< computes path to destination, returns false if no path
-	virtual Bool computeAttackPath(PathfindServicesInterface *pathfinder, const Object *victim, const Coord3D* victimPos );	///< computes path to attack the current target, returns false if no path
-#ifdef ALLOW_SURRENDER
-	void doSurrenderUpdateStuff();
-#endif
+	virtual Bool computePath( PathfindServicesInterface *pathfinder, Coord3D *destination ) = 0;	///< computes path to destination, returns false if no path
+	virtual Bool computeAttackPath(PathfindServicesInterface *pathfinder, const Object *victim, const Coord3D* victimPos ) = 0;	///< computes path to attack the current target, returns false if no path
 
 public:
-	virtual void doPathfind( PathfindServicesInterface *pathfinder );
-	virtual void requestPath( Coord3D *destination, Bool isGoalDestination, Bool mayAdjustDestination = TRUE );	///< Queues a request to pathfind to destination.
-	void requestAttackPath( ObjectID victimID, const Coord3D* victimPos );	///< computes path to attack the current target, returns false if no path
-	void requestApproachPath( Coord3D *destination );	///< computes path to attack the current target, returns false if no path
-	void requestSafePath( ObjectID repulsor1 );	///< computes path to attack the current target, returns false if no path
+	virtual void doPathfind( PathfindServicesInterface *pathfinder ) = 0;
+	virtual void requestPath( Coord3D *destination, Bool isGoalDestination, Bool mayAdjustDestination = TRUE ) = 0;	///< Queues a request to pathfind to destination.
+	virtual void requestAttackPath( ObjectID victimID, const Coord3D* victimPos ) = 0;	///< computes path to attack the current target, returns false if no path
+	virtual void requestApproachPath( Coord3D *destination ) = 0;	///< computes path to attack the current target, returns false if no path
+	virtual void requestSafePath( ObjectID repulsor1 ) = 0;	///< computes path to attack the current target, returns false if no path
 
 	Bool isWaitingForPath() const {return m_waitingForPath;}
 	Bool isAttackPath() const {return m_isAttackPath;} ///< True if we have a path to an attack location.
 	void cancelPath(); ///< Called if we no longer need the path.
 	Path* getPath() { return m_path; }				///< return the agent's current path
 	const Path* getPath() const { return m_path; }				///< return the agent's current path
-	virtual void destroyPath();												///< destroy the current path, setting it to null
+	virtual void destroyPath() = 0;												///< destroy the current path, setting it to null
 	UnsignedInt getPathAge() const { return TheGameLogic->getFrame() - m_pathTimestamp; }	///< return the "age" of the path
-	virtual Bool isPathAvailable( const Coord3D *destination ) const; ///< does a path exist between us and the destination
-	Bool isQuickPathAvailable( const Coord3D *destination ) const;  ///< does a path (using quick pathfind) exist between us and the destination
+	virtual Bool isPathAvailable( const Coord3D *destination ) const = 0; ///< does a path exist between us and the destination
+	virtual Bool isQuickPathAvailable( const Coord3D *destination ) const = 0;  ///< does a path (using quick pathfind) exist between us and the destination
 	Int getNumFramesBlocked() const {return m_blockedFrames;}
 	Bool isBlockedAndStuck() const {return m_isBlockedAndStuck;}
-	Bool canComputeQuickPath(); ///< Returns true if we can quickly comput a path.  Usually missiles & the like that just move straight to the destination.
-	Bool computeQuickPath(const Coord3D *destination); ///< Computes a quick path to the destination.
+	virtual Bool canComputeQuickPath() = 0; ///< Returns true if we can quickly comput a path.  Usually missiles & the like that just move straight to the destination.
+	virtual Bool computeQuickPath(const Coord3D *destination) = 0; ///< Computes a quick path to the destination.
 
-	Bool isMoving() const;
-	virtual Bool isMovingAwayFrom(Object *obj) const;
+	virtual Bool isMoving() const = 0;
+	virtual Bool isMovingAwayFrom(Object *obj) const = 0;
 
 	// the following routines should only be called by the AIInternalMoveToState.
 	// They are used to determine when we are really through moving.  Due to the nature of the beast,
@@ -521,26 +515,26 @@ public:
 	virtual void friend_endingMove();
 	void friend_forgetPathTime() { m_pathTimestamp = 0; }
 
-	void friend_setPath(Path *newPath);
+	virtual void friend_setPath(Path *newPath) = 0;
 	Path* friend_getPath() { return m_path; }
 
-	void friend_setGoalObject(Object *obj);
+	virtual void friend_setGoalObject(Object *obj) = 0;
 
-	virtual Bool processCollision(PhysicsBehavior *physics, Object *other); ///< Returns true if the physics collide should apply the force.  Normally not.  jba.
+	virtual Bool processCollision(PhysicsBehavior *physics, Object *other) = 0; ///< Returns true if the physics collide should apply the force.  Normally not.  jba.
 	ObjectID getIgnoredObstacleID() const;
 
 	// "Waypoint Mode" -----------------------------------------------------------------------------------
 	const Waypoint *getCompletedWaypoint() const {return m_completedWaypoint;}
 	void setCompletedWaypoint(const Waypoint *pWay) {m_completedWaypoint = pWay;}
 
-	const LocomotorSet& getLocomotorSet() const {return m_locomotorSet;}
-	virtual LocomotorSurfaceTypeMask getLocomotorSetValidSurfaces() const { return m_locomotorSet.getValidSurfaces(); }
-	virtual Bool isLocomotorSetDownhillOnly() const { return m_locomotorSet.isDownhillOnly(); }
+	virtual const LocomotorSet& getLocomotorSet() const;	///< Zero Hour's; an empty one for any other
+	virtual LocomotorSurfaceTypeMask getLocomotorSetValidSurfaces() const = 0;
+	virtual Bool isLocomotorSetDownhillOnly() const = 0;
 	PathfindLocoProps getPathfindLocoProps() const { return PathfindLocoProps(getLocomotorSetValidSurfaces(), isLocomotorSetDownhillOnly()); }
 	void setPathExtraDistance(Real dist) {m_pathExtraDistance = dist;}
 	Real getPathExtraDistance() const { return m_pathExtraDistance; }
 
-	virtual Bool chooseLocomotorSet(LocomotorSetType wst);
+	virtual Bool chooseLocomotorSet(LocomotorSetType wst) = 0;
 
 	virtual CommandSourceType getLastCommandSource() const { return m_lastCommandSource; }
 
@@ -550,51 +544,40 @@ public:
 	void setCurPathfindCell(const ICoord2D &cell) {m_pathfindCurCell = cell;}
 	void setPathfindGoalCell(const ICoord2D &cell) {m_pathfindGoalCell = cell;}
 
-	void setPathFromWaypoint(const Waypoint *way, const Coord2D *offset);
+	virtual void setPathFromWaypoint(const Waypoint *way, const Coord2D *offset) = 0;
 
 	const ICoord2D *getCurPathfindCell() const {return &m_pathfindCurCell;}
 	const ICoord2D *getPathfindGoalCell() const {return &m_pathfindGoalCell;}
 
-	/// Return true if our path has higher priority.
-	Bool hasHigherPathPriority(AIUpdateInterface *otherAI) const;
 	void setFinalPosition(const Coord3D *pos) { m_finalPosition = *pos; m_doFinalPosition = false;}
 
-	virtual UpdateSleepTime update() override;	///< update this object's AI
 
 	/// if we are attacking "fromID", stop that and attack "toID" instead
 	void transferAttack(ObjectID fromID, ObjectID toID);
 
-	void setCurrentVictim( const Object *nemesis );			///<  Current victim.
-	Object *getCurrentVictim() const;
+	virtual void setCurrentVictim( const Object *nemesis ) = 0;			///<  Current victim.
+	virtual Object *getCurrentVictim() const = 0;
 	virtual void notifyVictimIsDead() { }
 
 	// if we are attacking a position (and NOT an object), return it. otherwise return null.
-	virtual const Coord3D *getCurrentVictimPos() const;
+	virtual const Coord3D *getCurrentVictimPos() const = 0;
 
-	void setLocomotorUpgrade(Bool set);
+	virtual void setLocomotorUpgrade(Bool set) = 0;
 
 	// This function is used to notify the unit that it may have a target of opportunity to attack.
-	virtual void wakeUpAndAttemptToTarget();
+	virtual void wakeUpAndAttemptToTarget() = 0;
 	void wakeAIUpNow() { wakeUpNow(); }
 
-	virtual void resetNextMoodCheckTime();
-	void setNextMoodCheckTime( UnsignedInt frame );
+	virtual void resetNextMoodCheckTime() = 0;
+	virtual void setNextMoodCheckTime( UnsignedInt frame ) = 0;
 
-	virtual Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real customScanRadius = 0.0f, PartitionFilter *extraFilter = nullptr );
+	virtual Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real customScanRadius = 0.0f, PartitionFilter *extraFilter = nullptr ) = 0;
 	UnsignedInt getNextMoodCheckTime() const { return m_nextMoodCheckTime; }
 
 	// This function will return a combination of MoodMatrixParameter flags.
-	UnsignedInt getMoodMatrixValue() const;
-	UnsignedInt getMoodMatrixActionAdjustment( MoodMatrixAction action ) const;
-	void setAttitude( AttitudeType tude );	///< set the behavior modifier for this agent
-
-	enum UnitStance { UNIT_STANCE_GUARD, UNIT_STANCE_AGGRESSIVE, UNIT_STANCE_HOLD_POSITION, UNIT_STANCE_HOLD_FIRE, UNIT_STANCE_COUNT };
-	static Int unitStanceByName(const char *name);
-	static const char *unitStanceName(Int stance);
-	Bool setUnitStance(const char *stance);
-	void setUnitStance(Int stance);
-	Int getUnitStance() const { return m_unitStance; }
-	Bool isHoldFireStance() const { return m_unitStance == UNIT_STANCE_HOLD_FIRE; }
+	virtual UnsignedInt getMoodMatrixValue() const = 0;
+	virtual UnsignedInt getMoodMatrixActionAdjustment( MoodMatrixAction action ) const = 0;
+	virtual void setAttitude( AttitudeType tude ) = 0;	///< set the behavior modifier for this agent
 
 	StateMachine *getRootStateMachine() { return m_stateMachine; }
 	const StateMachine *getRootStateMachine() const { return m_stateMachine; }
@@ -604,15 +587,10 @@ public:
 	Bool isLocomotorGoalOnPath() const { return m_locomotorGoalType == POSITION_ON_PATH; }
 
 	// Common AI "status" effects -------------------------------------------------------------------
-	Bool hasNationalism() const;
-	Bool hasFanaticism() const;
-	void evaluateMoraleBonus( Bool inHorde, Bool allowNationalism, HordeActionType type );
-	void evaluateNationalismBonusClassic( Bool inHorde, Bool allowNationalism );
-	void evaluateNationalismBonus( Bool inHorde, Bool allowNationalism );
 
 #ifdef ALLOW_DEMORALIZE
-	Bool isDemoralized() const { return m_demoralizedFramesLeft > 0; }
-	void setDemoralized( UnsignedInt durationInFrames );
+	virtual Bool isDemoralized() const { return FALSE; }
+	virtual void setDemoralized( UnsignedInt durationInFrames ) { }
 #endif
 
 	Bool canPathThroughUnits() const { return m_canPathThroughUnits; }
@@ -621,11 +599,11 @@ public:
 	// Notify the ai that it has caused a crate to be created (usually by killing something.)
 	void notifyCrate(ObjectID id) { m_crateCreated = id; }
 	ObjectID getCrateID() const { return m_crateCreated; }
-	Object* checkForCrateToPickup();
+	virtual Object* checkForCrateToPickup() = 0;
 
 	void setIgnoreCollisionTime(Int frames) { m_ignoreCollisionsUntil = TheGameLogic->getFrame() + frames; }
 
-	void setQueueForPathTime(Int frames);
+	virtual void setQueueForPathTime(Int frames) = 0;
 
 	// For the attack move, that switches from move to attack, and the attack is CMD_FROM_AI,
 	// while the move is the original command source.  John A.
@@ -633,7 +611,7 @@ public:
 
 	Bool canAutoAcquire() const { return getAIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle; }
 
-	virtual Bool canAutoAcquireWhileStealthed() const;
+	virtual Bool canAutoAcquireWhileStealthed() const = 0;
 
 
 protected:
@@ -649,45 +627,30 @@ protected:
 	virtual SleepyUpdatePhase getUpdatePhase() const override { return PHASE_INITIAL; }
 	virtual Int getUpdatePhaseSlot() const override { return 0; }
 
-	void setGoalPositionClipped(const Coord3D* in, CommandSourceType cmdSource);
+	virtual void setGoalPositionClipped(const Coord3D* in, CommandSourceType cmdSource) = 0;
 
-	virtual Bool isAllowedToRespondToAiCommands(const AICommandParms* parms) const;
+	virtual Bool isAllowedToRespondToAiCommands(const AICommandParms* parms) const = 0;
 
 	// getAttitude is protected because other places should call getMoodMatrixValue to get all the facts they need to consider.
-	AttitudeType getAttitude() const;				///< get the current behavior modifier state.
+	virtual AttitudeType getAttitude() const = 0;				///< get the current behavior modifier state.
 
-	Bool blockedBy(Object *other); ///< Returns true if we are blocked by "other"
-	Bool needToRotate(); ///< Returns true if we are not pointing in the right direction for movement.
-	Real calculateMaxBlockedSpeed(Object *other) const;
 
-	virtual UpdateSleepTime doLocomotor();	// virtual so subclasses can override
-	virtual UpdateSleepTime updateAttackingLocomotorSet();
-	virtual void chooseGoodLocomotorFromCurrentSet();
+	virtual UpdateSleepTime doLocomotor() = 0;	// virtual so subclasses can override
+	virtual UpdateSleepTime updateAttackingLocomotorSet() = 0;
+	virtual void chooseGoodLocomotorFromCurrentSet() = 0;
 
-	void setLastCommandSource( CommandSourceType source );
+	virtual void setLastCommandSource( CommandSourceType source ) = 0;
 
 	// subclasses may want to override this, to use a subclass of AIStateMachine.
-	virtual AIStateMachine* makeStateMachine();
+	virtual AIStateMachine* makeStateMachine() = 0;
 
-	// what a game's own AI module may answer differently
-	virtual Bool canMoveWhileHeld() const { return FALSE; }				///< DISABLED_HELD does not stop its ground movement now
-	virtual Bool givesWayWhenAsked() const { return FALSE; }			///< its own order to give way; not at a collision
-	virtual Bool isNewOrderFromAI() const { return FALSE; }				///< this CMD_FROM_AI move is an order of its own, not a detour
-	virtual Bool subduedHoldsPassengers() const { return TRUE; }		///< DISABLED_SUBDUED keeps what is inside
-	virtual Bool firesOtherSlots() { return FALSE; }						///< OpenCNC: (attacking) the weapon slots that fire beside the current one; TRUE: it has some
-	virtual Bool evacuationStopsAttack() const { return FALSE; }			///< OpenCNC: the player's order to let the passengers out
-	virtual void onStopOrder( CommandSourceType cmdSource ) { }			///< the root is AI_IDLE again by privateIdle
-	virtual void attackVictimNearPosition( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource ) { aiAttackObject( victim, maxShotsToFire, cmdSource ); }
-	virtual void chooseWeaponForPosition( CommandSourceType cmdSource ) { }
-	virtual void startEntering() { getStateMachine()->setState( AI_ENTER ); }
-
-	virtual Bool getTreatAsAircraftForLocoDistToGoal() const;
+	virtual Bool getTreatAsAircraftForLocoDistToGoal() const = 0;
 
 	// yes, protected, NOT public... try to avoid exposing the state machine directly, please
 	AIStateMachine* getStateMachine() { return m_stateMachine; }
 	const AIStateMachine* getStateMachine() const { return m_stateMachine; }
 
-	void wakeUpNow();
+	virtual void wakeUpNow() = 0;
 
 public:
 
@@ -708,7 +671,6 @@ public:
 	void friend_setCurrentGoalPathIndex( Int index ) { m_nextGoalPathIndex = index; }
 #ifdef DEBUG_LOGGING
 	inline const Coord3D *friend_getRequestedDestination() const { return &m_requestedDestination; }
-	inline const Coord3D *friend_getRequestedDestination2() const { return &m_requestedDestination2; }
 #endif
 
 	Object* getGoalObject() { return getStateMachine()->getGoalObject(); }
@@ -731,18 +693,20 @@ public:
 	Bool isAllowedToChase() const { return m_allowedToChase; }
 
 	// only for AIStateMachine.
-	virtual void friend_notifyStateMachineChanged();
+	virtual void friend_notifyStateMachineChanged() = 0;
 
 protected:
+	/// its machine and its turrets' go while what they ask of it still answers: in the destructor of the class that has the answers
+	void deleteMachineAndTurrets();
+
 	// this should only be called by load/save, or by chooseLocomotorSet.
 	// it does no sanity checking; it just jams it in.
-	virtual Bool chooseLocomotorSetExplicit(LocomotorSetType wst);
+	virtual Bool chooseLocomotorSetExplicit(LocomotorSetType wst) = 0;
 
 	UnsignedInt					m_priorWaypointID;						///< ID of the path we followed to before the most recent one
 	UnsignedInt					m_currentWaypointID;					///< ID of the most recent one...
 
 	AIStateMachine*			m_stateMachine;							///< the state machine
-	UnsignedInt					m_nextEnemyScanTime;				///< how long until the next enemy scan
 	ObjectID						m_currentVictimID;					///< if not INVALID_ID, this agent's current victim.
 	Real								m_desiredSpeed;							///< the desired speed of the tank
 	CommandSourceType		m_lastCommandSource;			/**< Keep track of the source of the last command we got.
@@ -771,7 +735,6 @@ protected:
 	Path*				m_path;											///< current path to follow (for moving)
 	ObjectID		m_requestedVictimID;
 	Coord3D			m_requestedDestination;
-	Coord3D			m_requestedDestination2;
 	UnsignedInt	m_pathTimestamp;						///< time of path construction
 	ObjectID		m_ignoreObstacleID;					///< ignore this obstacle when pathfinding
 	Real				m_pathExtraDistance;				///< If we are following a waypoint path, there will be extra distance beyond the current path.
@@ -797,8 +760,6 @@ protected:
 		POSITION_EXPLICIT = 2,
 		ANGLE = 3
 	};
-	LocomotorSet			m_locomotorSet;
-	Locomotor*				m_curLocomotor;
 	LocomotorSetType	m_curLocomotorSet;
 	LocoGoalType			m_locomotorGoalType;
 	Coord3D						m_locomotorGoalData;
@@ -812,13 +773,6 @@ protected:
 	UnsignedInt		m_nextMoodCheckTime;
 
 	// Common AI "status" effects -------------------------------------------------------------------
-#ifdef ALLOW_DEMORALIZE
-	UnsignedInt   m_demoralizedFramesLeft;
-#endif
-#ifdef ALLOW_SURRENDER
-	UnsignedInt		m_surrenderedFramesLeft;				///< Non-zero when in a surrendered state
-	Int						m_surrenderedPlayerIndex;				///< if surrendered, the playerindex to whom we are surrendered, or -1 if available for everyone
-#endif
 
 	// Note the id of a crate we caused to be created.
 	ObjectID			m_crateCreated;
@@ -844,8 +798,6 @@ protected:
 	Bool				m_executingWaypointQueue;		///< if true, we are moving thru the waypoints
 	Bool				m_retryPath;								///< If true, we need to try the path a second time.  jba.
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
-	Int					m_unitStance;
 	Bool				m_hasExtendedAI;
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
-	Bool				m_fixLocoInPostProcess;
 };

@@ -54,7 +54,7 @@ AIStateMachine* HackInternetAIUpdate::makeStateMachine()
 }
 
 //-------------------------------------------------------------------------------------------------
-HackInternetAIUpdate::HackInternetAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdateInterface( thing, moduleData )
+HackInternetAIUpdate::HackInternetAIUpdate( Thing *thing, const ModuleData* moduleData ) : ZHAIUpdateInterface( thing, moduleData )
 {
 	m_hasPendingCommand = false;
 }
@@ -72,7 +72,7 @@ Bool HackInternetAIUpdate::isIdle() const
 	if (m_hasPendingCommand)
 		return false;
 
-	return AIUpdateInterface::isIdle();
+	return ZHAIUpdateInterface::isIdle();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -102,7 +102,7 @@ UpdateSleepTime HackInternetAIUpdate::update()
 {
 	// have to call our parent's isIdle, because we override it to never return true
 	// when we have a pending command...
-	if( AIUpdateInterface::isIdle() )
+	if( ZHAIUpdateInterface::isIdle() )
 	{
 		if( m_hasPendingCommand )
 		{
@@ -114,7 +114,7 @@ UpdateSleepTime HackInternetAIUpdate::update()
 		}
 	}
 
-	/*UpdateSleepTime ret =*/ AIUpdateInterface::update();
+	/*UpdateSleepTime ret =*/ ZHAIUpdateInterface::update();
 	//return (mine < ret) ? mine : ret;
 	/// @todo srj -- someday, make sleepy. for now, must not sleep.
 	return UPDATE_SLEEP_NONE;
@@ -155,7 +155,7 @@ void HackInternetAIUpdate::aiDoCommand(const AICommandParms* parms)
 	}
 
 	m_hasPendingCommand = false;
-	AIUpdateInterface::aiDoCommand(parms);
+	ZHAIUpdateInterface::aiDoCommand(parms);
 }
 
 
@@ -206,7 +206,7 @@ UnsignedInt HackInternetAIUpdate::getCashUpdateDelay() const
 void HackInternetAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -222,7 +222,7 @@ void HackInternetAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 	xfer->xferBool(&m_hasPendingCommand);
 	if (m_hasPendingCommand) {
 		m_pendingCommand.doXfer(xfer);
@@ -235,7 +235,7 @@ void HackInternetAIUpdate::xfer( Xfer *xfer )
 void HackInternetAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }
 
 
@@ -244,7 +244,7 @@ void HackInternetAIUpdate::loadPostProcess()
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-HackInternetStateMachine::HackInternetStateMachine( Object *owner, AsciiString name ) : AIStateMachine( owner, "HackInternetStateMachine" )
+HackInternetStateMachine::HackInternetStateMachine( Object *owner, AsciiString name ) : ZHAIStateMachine( owner, "HackInternetStateMachine" )
 {
 	//HackInternetAIUpdate *ai = (HackInternetAIUpdate*)owner->getAIUpdateInterface();
 

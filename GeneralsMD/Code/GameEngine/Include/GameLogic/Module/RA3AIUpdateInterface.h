@@ -87,8 +87,6 @@ class RA3AIUpdateInterface : public AIUpdateInterface
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AIUpdateInterface, "RA3AIUpdateInterface" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3AIUpdateInterface, RA3AIUpdateModuleData )
 
-	friend class AIUpdateInterface;
-
 public:
 	RA3AIUpdateInterface( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
@@ -118,6 +116,11 @@ public:
 
 	virtual void onObjectCreated() override;
 	virtual void onDelete() override;
+
+	// (RA3AIUpdateOldCollide.cpp) Zero Hour's way of being blocked, for the switches that go back to it
+	Bool hasHigherPathPriority( Object *other ) const;
+	Real calculateMaxBlockedSpeed( Object *other ) const;
+
 	virtual Bool processCollision( PhysicsBehavior *physics, Object *other ) override;
 	virtual UpdateSleepTime update() override;
 	virtual void aiDoCommand(const AICommandParms *parms) override;
@@ -136,6 +139,34 @@ public:
 	virtual void resetNextMoodCheckTime() override;
 	virtual Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real customScanRadius = 0.0f, PartitionFilter *extraFilter = nullptr ) override;
 	virtual Bool canAutoAcquireWhileStealthed() const override;
+
+	// the rest (05): the target, the attitude, the stance, what it is doing (RA3AIUpdateRest.cpp)
+	virtual Bool isIdle() const override;
+	virtual Bool isAttacking() const override;
+	virtual Bool isBusy() const override;
+	virtual Bool isClearingMines() const override;
+	virtual Object *getEnterTarget() override;
+	virtual void friend_notifyStateMachineChanged() override;
+	virtual void markAsDead() override;
+	virtual Object *checkForCrateToPickup() override;
+	virtual void setCurrentVictim( const Object *victim ) override;
+	virtual Object *getCurrentVictim() const override;
+	virtual void setNextMoodCheckTime( UnsignedInt frame ) override;
+	virtual UnsignedInt getMoodMatrixValue() const override;
+	virtual UnsignedInt getMoodMatrixActionAdjustment( MoodMatrixAction action ) const override;
+	virtual void setAttitude( AttitudeType attitude ) override;
+	enum UnitStance { UNIT_STANCE_GUARD, UNIT_STANCE_AGGRESSIVE, UNIT_STANCE_HOLD_POSITION, UNIT_STANCE_HOLD_FIRE, UNIT_STANCE_COUNT };
+	static Int unitStanceByName( const char *name );
+	static const char *unitStanceName( Int stance );
+	void setUnitStance( Int stance );
+	Bool setUnitStance( const char *stance );
+	Int getUnitStance() const { return m_unitStance; }
+	Bool isHoldFireStance() const { return m_unitStance == UNIT_STANCE_HOLD_FIRE; }
+protected:
+	virtual AttitudeType getAttitude() const override;
+	virtual void setLastCommandSource( CommandSourceType source ) override;
+public:
+	// the rest (05) end
 
 	// Standalone 1:1 RA3 locomotor set & current locomotor
 	const RA3LocomotorSet &getRA3LocomotorSet() const { return m_ra3LocomotorSet; }
@@ -430,6 +461,38 @@ public:
 	static Bool ra3DisabledKeeps( const Object *obj, const DisabledMaskType &aiMask, const AICommandParms *parms );
 	static Bool ra3EngagedMcOn();
 
+	// moves (04): the movement and the path requests (RA3AIUpdateMoves.cpp)
+	virtual void ignoreObstacle( const Object *obj ) override;
+	virtual void ignoreObstacleID( ObjectID id ) override;
+	virtual Bool queueWaypoint( const Coord3D *pos ) override;
+	virtual void clearWaypointQueue() override;
+	virtual void executeWaypointQueue() override;
+	virtual void setLocomotorGoalPositionOnPath() override;
+	virtual void setLocomotorGoalPositionExplicit( const Coord3D &newPos ) override;
+	virtual void setLocomotorGoalOrientation( Real angle ) override;
+	virtual void setLocomotorGoalNone() override;
+	virtual Bool isDoingGroundMovement() const override;
+	virtual Bool isAircraftThatAdjustsDestination() const override;
+	virtual Real getLocomotorDistanceToGoal() override;
+	virtual void requestAttackPath( ObjectID victimID, const Coord3D *victimPos ) override;
+	virtual void requestApproachPath( Coord3D *destination ) override;
+	virtual void requestSafePath( ObjectID repulsor ) override;
+	virtual Bool isQuickPathAvailable( const Coord3D *destination ) const override;
+	virtual Bool canComputeQuickPath() override;
+	virtual Bool computeQuickPath( const Coord3D *destination ) override;
+	virtual Bool isMoving() const override;
+	virtual void friend_setPath( Path *newPath ) override;
+	virtual void friend_setGoalObject( Object *obj ) override;
+	virtual void setPathFromWaypoint( const Waypoint *way, const Coord2D *offset ) override;
+	virtual void setLocomotorUpgrade( Bool set ) override;
+	virtual void setQueueForPathTime( Int frames ) override;
+protected:
+	virtual void setGoalPositionClipped( const Coord3D *in, CommandSourceType cmdSource ) override;
+	virtual Bool getTreatAsAircraftForLocoDistToGoal() const override;
+	virtual void wakeUpNow() override;
+public:
+	// moves (04) end
+
 protected:
 	virtual AIStateMachine *makeStateMachine() override;
 	virtual Bool computePath( PathfindServicesInterface *pathfinder, Coord3D *destination ) override;
@@ -443,20 +506,83 @@ protected:
 	virtual void privateIdle( CommandSourceType cmdSource ) override;
 	virtual void privateEnter( Object *obj, CommandSourceType cmdSource ) override;
 	virtual void privateDock( Object *obj, CommandSourceType cmdSource ) override;
+
+	// orders (03)
+	// (RA3AIUpdateOrders2.cpp) 787500 runs an order through its AI's table C48670: the slot, the function, the root's state
+	virtual void privateMoveToPosition( const Coord3D *pos, CommandSourceType cmdSource ) override;
+	virtual void privateMoveToObject( Object *obj, CommandSourceType cmdSource ) override;
+	virtual void privateMoveToAndEvacuate( const Coord3D *pos, CommandSourceType cmdSource ) override;
+	virtual void privateMoveToAndEvacuateAndExit( const Coord3D *pos, CommandSourceType cmdSource ) override;
+	virtual void privateTightenToPosition( const Coord3D *pos, CommandSourceType cmdSource ) override;
+	virtual void privateFollowWaypointPath( const Waypoint *way, CommandSourceType cmdSource ) override;
+	virtual void privateFollowWaypointPathAsTeam( const Waypoint *way, CommandSourceType cmdSource ) override;
+	virtual void privateFollowWaypointPathExact( const Waypoint *way, CommandSourceType cmdSource ) override;
+	virtual void privateFollowWaypointPathAsTeamExact( const Waypoint *way, CommandSourceType cmdSource ) override;
+	virtual void privateFollowPath( std::vector<Coord3D> *path, Object *ignoreObject, CommandSourceType cmdSource, Bool exitProduction ) override;
+	virtual void privateFollowPathAppend( const Coord3D *pos, CommandSourceType cmdSource ) override;
+	virtual void privateAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource ) override;
+	virtual void privateForceAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource ) override;
+	virtual void privateGuardRetaliate( Object *victim, const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource ) override;
+	virtual void privateAttackTeam( const Team *team, Int maxShotsToFire, CommandSourceType cmdSource ) override;
+	virtual void privateAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource ) override;
+	virtual void privateAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource ) override;
+	virtual void privateAttackFollowWaypointPath( const Waypoint *way, Int maxShotsToFire, Bool asTeam, CommandSourceType cmdSource ) override;
+	virtual void privateAttackArea( const PolygonTrigger *areaToGuard, CommandSourceType cmdSource ) override;
+	virtual void privateGetHealed( Object *healDepot, CommandSourceType cmdSource ) override;
+	virtual void privateGetRepaired( Object *repairDepot, CommandSourceType cmdSource ) override;
+	virtual void privateExit( Object *objectToExit, CommandSourceType cmdSource ) override;
+	virtual void privateExitInstantly( Object *objectToExit, CommandSourceType cmdSource ) override;
+	virtual void privateEvacuate( Int exposeStealthUnits, CommandSourceType cmdSource ) override;
+	virtual void privateGuardPosition( const Coord3D *pos, GuardMode guardMode, CommandSourceType cmdSource ) override;
+	virtual void privateGuardArea( const PolygonTrigger *areaToGuard, GuardMode guardMode, CommandSourceType cmdSource ) override;
+	virtual void privateGuardTunnelNetwork( GuardMode guardMode, CommandSourceType cmdSource ) override;
+	virtual void privateFaceObject( Object *target, CommandSourceType cmdSource ) override;
+	virtual void privateFacePosition( const Coord3D *pos, CommandSourceType cmdSource ) override;
+	virtual void privateWander( const Waypoint *way, CommandSourceType cmdSource ) override;
+	virtual void privateWanderInPlace( CommandSourceType cmdSource ) override;
+	virtual void privatePanic( const Waypoint *way, CommandSourceType cmdSource ) override;
+	virtual void privateBusy( CommandSourceType cmdSource ) override;
+	// (no command of 787500's, or its slot is empty: nothing)
+	virtual void privateRepair( Object *obj, CommandSourceType cmdSource ) override;
+	virtual void privateResumeConstruction( Object *obj, CommandSourceType cmdSource ) override;
+	virtual void privateEvacuateInstantly( Int exposeStealthUnits, CommandSourceType cmdSource ) override;
+	virtual void privateExecuteRailedTransport( CommandSourceType cmdSource ) override;
+	virtual void privateGoProne( const DamageInfo *damageInfo, CommandSourceType cmdSource ) override;
+	virtual void privateHackInternet( CommandSourceType cmdSource ) override;
+	virtual void privateRappelInto( Object *target, const Coord3D &pos, CommandSourceType cmdSource ) override;
+	virtual void privateCombatDrop( Object *target, const Coord3D &pos, CommandSourceType cmdSource ) override;
+	virtual void privateCommandButton( const CommandButton *commandButton, CommandSourceType cmdSource ) override;
+	virtual void privateCommandButtonPosition( const CommandButton *commandButton, const Coord3D *pos, CommandSourceType cmdSource ) override;
+	virtual void privateCommandButtonObject( const CommandButton *commandButton, Object *obj, CommandSourceType cmdSource ) override;
+	void clearBlocked();
+	void setMaxShots( Int maxShotsToFire );
+	void enterWaypointState( const Waypoint *way, CommandSourceType cmdSource, AIStateType state );
+public:
+	virtual void joinTeam() override;
+	virtual void doQuickExit( std::vector<Coord3D> *path ) override;
+protected:
+	// orders (03) end
 	virtual void privateMoveAwayFromUnit( Object *unit, CommandSourceType cmdSource ) override;
-	virtual Bool canMoveWhileHeld() const override;
-	virtual Bool givesWayWhenAsked() const override;
-	virtual Bool isNewOrderFromAI() const override;
-	virtual Bool subduedHoldsPassengers() const override;
-	virtual Bool firesOtherSlots() override;
-	virtual Bool evacuationStopsAttack() const override;
-	virtual void onStopOrder( CommandSourceType cmdSource ) override;
-	virtual void attackVictimNearPosition( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource ) override;
-	virtual void chooseWeaponForPosition( CommandSourceType cmdSource ) override;
-	virtual void startEntering() override;
+	Bool canMoveWhileHeld() const;
+	Bool givesWayWhenAsked() const;
+	Bool isNewOrderFromAI() const;
+	Bool subduedHoldsPassengers() const;
+	Bool firesOtherSlots();
+	Bool evacuationStopsAttack() const;
+	void onStopOrder( CommandSourceType cmdSource );
+	void attackVictimNearPosition( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource );
+	void chooseWeaponForPosition( CommandSourceType cmdSource );
+	void startEntering();
+	virtual void privateHunt( CommandSourceType cmdSource ) override;
+	virtual void privateGuardObject( Object *objectToGuard, GuardMode guardMode, CommandSourceType cmdSource ) override;
+	void xferShared( Xfer *xfer );
+	Bool oldProcessCollision( Object *other );
+	Bool blockedBy( Object *other );
+	Bool needToRotate();
 	void ra3FireRoundClear();
 	void ra3FireRoundEnqueue();
 
+	Int m_unitStance = UNIT_STANCE_GUARD;
 	Bool m_ra3PathAtOnce = FALSE;
 	UnsignedInt m_ra3ReacqDue = 0;
 	UnsignedInt m_ra3IdleFrames = ~0u;

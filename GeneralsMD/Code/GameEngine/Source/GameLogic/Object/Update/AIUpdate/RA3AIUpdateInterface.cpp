@@ -299,6 +299,7 @@ TurretAIData *RA3AIUpdateModuleData::newTurretData() const
 RA3AIUpdateInterface::RA3AIUpdateInterface( Thing *thing, const ModuleData *moduleData )
 	: AIUpdateInterface( thing, moduleData )
 {
+	setWakeFrame( getObject(), UPDATE_SLEEP_NONE );
 	m_hasExtendedAI = TRUE;
 	m_ra3GuardPoint.zero();
 	m_ra3DupPos.zero();
@@ -317,6 +318,7 @@ RA3AIUpdateInterface::~RA3AIUpdateInterface()
 		deleteInstance(m_ra3Mover);
 		m_ra3Mover = nullptr;
 	}
+	deleteMachineAndTurrets();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -328,9 +330,7 @@ AIStateMachine *RA3AIUpdateInterface::makeStateMachine()
 		if (AIStateMachine *machine = SageFsm::makeMachine(fsm, site, getObject(), getRA3AIUpdateModuleData()->m_stateMachineMode, "AIUpdateInterfaceMachine"))
 			return machine;
 	}
-	if (RA3StateMachine::usedFor(getObject()))
-		return newInstance(RA3StateMachine)( getObject(), "AIUpdateInterfaceMachine" );
-	return AIUpdateInterface::makeStateMachine();
+	return newInstance(RA3StateMachine)( getObject(), "AIUpdateInterfaceMachine" );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -358,15 +358,16 @@ void RA3AIUpdateInterface::onObjectCreated()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AIUpdateInterface::crc( Xfer *xfer )
+void RA3AIUpdateInterface::crc( Xfer *x )
 {
-	AIUpdateInterface::crc( xfer );
+	UpdateModule::crc( x );
+	xfer( x );
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3AIUpdateInterface::xfer( Xfer *xfer )
 {
-	AIUpdateInterface::xfer( xfer );
+	xferShared( xfer );
 	if (xfer->getXferMode() == XFER_CRC)
 		return;
 
@@ -563,7 +564,28 @@ void RA3AIUpdateInterface::loadPostProcess()
 {
 	if (m_ra3AirClaimN == 0 && RA3Pathfinder::ra3AirGoalSpreadOn() && RA3Mover::hoverFlyOn( getObject(), m_ra3CurLocomotor ))
 		m_ra3AirClaimN = (UnsignedByte)RA3Pathfinder::ra3FootprintN( getObject() );
-	AIUpdateInterface::loadPostProcess();
+	UpdateModule::loadPostProcess();
+
+	// its cells again: where it goes, and where it is
+	if (!isMoving())
+	{
+		m_pathfindGoalCell.x = -1;
+		m_pathfindGoalCell.y = -1;
+		TheAI->pathfinder()->updateGoal( getObject(), getObject()->getPosition(), getObject()->getLayer() );
+		m_pathfindCurCell.x = -1;
+		m_pathfindCurCell.y = -1;
+		TheAI->pathfinder()->updatePos( getObject(), getObject()->getPosition() );
+	}
+	else if (m_pathfindGoalCell.x >= 0 && m_pathfindGoalCell.y >= 0)
+	{
+		Coord3D goalPos;
+		goalPos.x = m_pathfindGoalCell.x * PATHFIND_CELL_SIZE_F + PATHFIND_CELL_SIZE_F * 0.5f;
+		goalPos.y = m_pathfindGoalCell.y * PATHFIND_CELL_SIZE_F + PATHFIND_CELL_SIZE_F * 0.5f;
+		goalPos.z = 0.0f;
+		m_pathfindGoalCell.x = -1;
+		m_pathfindGoalCell.y = -1;
+		TheAI->pathfinder()->updateGoal( getObject(), &goalPos, getObject()->getLayer() );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3936,7 +3958,12 @@ void RA3AIUpdateInterface::ra3SetAsleep(Bool asleep)
 // 0x755AF0
 Bool RA3AIUpdateInterface::isAllowedToRespondToAiCommands(const AICommandParms* parms) const
 {
-	return !m_ra3Asleep && AIUpdateInterface::isAllowedToRespondToAiCommands(parms);
+	if (m_ra3Asleep || getObject()->isEffectivelyDead())
+		return FALSE;
+	const UnsignedInt mood = getMoodMatrixValue();
+	if ((mood & MM_Controller_AI) && (mood & MM_Mood_Sleep) && parms->m_cmd != AICMD_MOVE_TO_POSITION_EVEN_IF_SLEEPING)
+		return FALSE;
+	return parms->m_cmdSource != CMD_FROM_PLAYER || !getRA3AIUpdateModuleData()->m_forbidPlayerCommands;
 }
 
 void RA3AIUpdateInterface::ra3BecomeObjectsAI()

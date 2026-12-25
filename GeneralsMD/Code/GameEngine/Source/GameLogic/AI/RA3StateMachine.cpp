@@ -153,7 +153,7 @@ const char *RA3States::name( StateID ra3State )
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3StateMachine::RA3StateMachine( Object *owner, AsciiString name ) : AIStateMachine( owner, name, &RA3States::fromGenerals )
+RA3StateMachine::RA3StateMachine( Object *owner, AsciiString name ) : SageAIStateMachine( owner, name, &RA3States::fromGenerals )
 {
 	// S3-0: AIStateMachine's states (Generals' classes, so the game is unchanged), under Red Alert 3's numbers. S3-1 on
 	// replaces them here, one small window at a time.

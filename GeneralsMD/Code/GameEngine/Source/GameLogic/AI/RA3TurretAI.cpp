@@ -46,6 +46,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3TurretAI.h"
+#include "GameLogic/SageAIStates.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -232,20 +233,20 @@ static Bool ra3BusyFireOutOfRange( State *st, void *ud )
 
 //----------------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, r27 D S-6b (a)) 10, UnitAIBusyState: it stays. Each update, the target there and in reach (the weapon
-	set's own test, outOfWeaponRangeObject), the weapon's request is noted and FIRE's shot tried (AIAttackFireWeaponState:
+	set's own test, outOfWeaponRangeObject), the weapon's request is noted and FIRE's shot tried (SageAIAttackFireWeaponState:
 	the PreFire, the clip, the sounds; it fires only when the weapon is ready); never a success or a failure (the turret
 	leaves 10 by its condition, not busy -> 0). GGC_RA3_TURRET_BUSY10_OLD=1, or not rules 4 proper: FIRE's update as
 	before (a shot, back to 9) */
-class RA3TurretAIBusyFireState : public AIAttackFireWeaponState
+class RA3TurretAIBusyFireState : public SageAIAttackFireWeaponState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3TurretAIBusyFireState, "RA3TurretAIBusyFireState")
 public:
-	RA3TurretAIBusyFireState( StateMachine *machine, NotifyWeaponFiredInterface *att ) : AIAttackFireWeaponState( machine, att ) { }
+	RA3TurretAIBusyFireState( StateMachine *machine, NotifyWeaponFiredInterface *att ) : SageAIAttackFireWeaponState( machine, att ) { }
 	virtual StateReturnType update() override
 	{
 		Object *obj = getMachineOwner();
 		if ( !ra3Busy10On( obj ) )
-			return AIAttackFireWeaponState::update();
+			return SageAIAttackFireWeaponState::update();
 		Object *victim = getMachineGoalObject();
 		if ( victim != nullptr && !victim->isEffectivelyDead() && !outOfWeaponRangeObject( this, nullptr ) &&
 			 !( obj->getCurrentWeapon() && RA3Weapon::orNone(obj->getCurrentWeapon()).ra3MoveGateBlocks( obj ) ) )	// (E145 12-04, WPN-1)
@@ -275,7 +276,7 @@ public:
 			// (E201, INTERLEAVE_NEXTFRAME) its request new this frame: the shot the next
 			if ( obj->getCurrentWeapon() && RA3Weapon::orNone(obj->getCurrentWeapon()).ra3InterleaveFresh( obj ) )
 				return STATE_CONTINUE;
-			(void)AIAttackFireWeaponState::update();
+			(void)SageAIAttackFireWeaponState::update();
 		}
 		return STATE_CONTINUE;
 	}
@@ -323,7 +324,7 @@ RA3TurretStateMachine::RA3TurretStateMachine( RA3TurretAI* tai, Object *obj, Asc
 	defineState( TURRETAI_IDLE,					newInstance(RA3TurretAIIdleState)( this ), TURRETAI_IDLE, TURRETAI_IDLESCAN, busyToRecenter );
 	defineState( TURRETAI_IDLESCAN,			newInstance(RA3TurretAIIdleScanState)( this ), TURRETAI_HOLD, TURRETAI_HOLD, busyToRecenter );
 	defineState( TURRETAI_AIM,					newInstance(RA3TurretAIAimTurretState)( this ), TURRETAI_FIRE, TURRETAI_HOLD, busyToRecenterAim );
-	defineState( TURRETAI_FIRE,					newInstance(AIAttackFireWeaponState)( this, tai ), TURRETAI_AIM, TURRETAI_AIM, fireConditions );
+	defineState( TURRETAI_FIRE,					newInstance(SageAIAttackFireWeaponState)( this, tai ), TURRETAI_AIM, TURRETAI_AIM, fireConditions );
 	defineState( TURRETAI_RECENTER,			newInstance(RA3TurretAIRecenterTurretState)( this ), TURRETAI_IDLE, TURRETAI_IDLE );
 	defineState( TURRETAI_HOLD,					newInstance(RA3TurretAIHoldTurretState)( this ), TURRETAI_RECENTER, TURRETAI_RECENTER, busyToRecenter );
 	defineState( TURRETAI_BUSY_RECENTER,		newInstance(RA3TurretAIRecenterTurretState)( this ), TURRETAI_BUSY, TURRETAI_BUSY, busyEnds );
@@ -1059,7 +1060,7 @@ UnsignedInt RA3TurretAI::ra3TargetStep(UnsignedInt now)
 		// 2) 0x6FB7A0 bars while status 73 SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING is active unless ActiveWhenPerformingSpecialAbility.
 		// 3) NO_ATTACK (bit 5) bars always; NO_AUTO_ACQUIRE (bit 25) bars only when *(this+36)==0 (!own).
 		// 4) While barred, 0x837E90 clears own target and freezes the scan timer without consuming period.
-		const Bool holdFireBarred = ai != nullptr && ai->isHoldFireStance() &&
+		const Bool holdFireBarred = ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->isHoldFireStance() &&
 			!(owner->getDrawable() != nullptr && owner->getDrawable()->getModelConditionFlags().test( MODELCONDITION_ATTACK_MOVING ));
 		const Bool abilityBarred = !m_data->m_ra3ActiveInAbility &&
 			(RA3WeaponStatuses::isOn( owner, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" ) ||
@@ -1112,7 +1113,7 @@ UnsignedInt RA3TurretAI::ra3TargetStep(UnsignedInt now)
 		};
 		const Bool barred = abilityActiveNew ? FALSE :
 			( ( !m_data->m_ra3ActiveInAbility && RA3WeaponStatuses::isOn( owner, "SPECIALABILITY_ACTIVE" ) ) ||
-			  ( ai != nullptr && ai->isHoldFireStance() ) );
+			  ( ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->isHoldFireStance() ) );
 		const Bool keep = own && !barred && reaches( goal ) &&
 			( !ra3PicksInArc() || isRA3InArc( ThePartitionManager->getRelativeAngle2D( owner, goal->getPosition() ) ) );
 		if (own && !keep)
@@ -1892,7 +1893,7 @@ void RA3TurretAI::friend_checkForIdleMoodTarget()
 	const Bool turretIdleOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_IDLE_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRET_IDLE_OLD")[0] == '1';
 	if (enemy && !turretIdleOld && TheGlobalData->m_ra3Only && RA3StateMachine::usedFor(obj) && ai->isIdle())
 	{
-		if (ai->getUnitStance() == AIUpdateInterface::UNIT_STANCE_GUARD && !obj->isKindOf(KINDOF_IMMOBILE) && !obj->getContainedBy())
+		if (RA3AIUpdateInterface::fromAI(ai)->getUnitStance() == RA3AIUpdateInterface::UNIT_STANCE_GUARD && !obj->isKindOf(KINDOF_IMMOBILE) && !obj->getContainedBy())
 			ai->aiGuardRetaliate(enemy, obj->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		else
 			ai->aiAttackObject(enemy, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);

@@ -836,7 +836,7 @@ EMPTY_DTOR(ChinookRecordCreationState)
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-class ChinookAIStateMachine : public AIStateMachine
+class ChinookAIStateMachine : public ZHAIStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( ChinookAIStateMachine, "ChinookAIStateMachine" );
 
@@ -846,7 +846,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-ChinookAIStateMachine::ChinookAIStateMachine(Object *owner, AsciiString name) : AIStateMachine(owner, name)
+ChinookAIStateMachine::ChinookAIStateMachine(Object *owner, AsciiString name) : ZHAIStateMachine(owner, name)
 {
 	defineState( TAKING_OFF, newInstance(ChinookTakeoffOrLandingState)( this, false ), AI_IDLE, AI_IDLE );
 	defineState( LANDING, newInstance(ChinookTakeoffOrLandingState)( this, true ), AI_IDLE, AI_IDLE );
@@ -1540,7 +1540,7 @@ void ChinookAIUpdate::privateAttackObject( Object *victim, Int maxShotsToFire, C
 		}
 	}
 
-	AIUpdateInterface::privateAttackObject( victim, maxShotsToFire, cmdSource );
+	ZHAIUpdateInterface::privateAttackObject( victim, maxShotsToFire, cmdSource );
 }
 
 
@@ -1643,7 +1643,7 @@ void ChinookAIUpdate::privateForceAttackObject( Object *victim, Int maxShotsToFi
 		}
 	}
 
-	AIUpdateInterface::privateForceAttackObject( victim, maxShotsToFire, cmdSource );
+	ZHAIUpdateInterface::privateForceAttackObject( victim, maxShotsToFire, cmdSource );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1719,7 +1719,7 @@ void ChinookAIUpdate::privateAttackPosition( const Coord3D *pos, Int maxShotsToF
 		}
 	}
 
-	AIUpdateInterface::privateAttackPosition( pos, maxShotsToFire, cmdSource );
+	ZHAIUpdateInterface::privateAttackPosition( pos, maxShotsToFire, cmdSource );
 }
 
 //------------------------------------------------------------------------------------------------

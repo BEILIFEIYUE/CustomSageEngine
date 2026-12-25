@@ -52,7 +52,7 @@
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-DeployStyleAIUpdate::DeployStyleAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdateInterface( thing, moduleData )
+DeployStyleAIUpdate::DeployStyleAIUpdate( Thing *thing, const ModuleData* moduleData ) : ZHAIUpdateInterface( thing, moduleData )
 {
 	m_state = READY_TO_MOVE;
 	m_frameToWaitForDeploy = 0;
@@ -66,7 +66,7 @@ DeployStyleAIUpdate::~DeployStyleAIUpdate()
 //-------------------------------------------------------------------------------------------------
 Bool DeployStyleAIUpdate::isIdle() const
 {
-	return AIUpdateInterface::isIdle();
+	return ZHAIUpdateInterface::isIdle();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -88,7 +88,7 @@ void DeployStyleAIUpdate::aiDoCommand( const AICommandParms* parms )
 			break;
 	}
 	*/
-	AIUpdateInterface::aiDoCommand( parms );
+	ZHAIUpdateInterface::aiDoCommand( parms );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -271,7 +271,7 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 			break;
 	}
 
-	AIUpdateInterface::update();
+	ZHAIUpdateInterface::update();
 	//We can't sleep the deploy AI because any new commands need to be caught and sent
 	//into busy state during the update.
 	return UPDATE_SLEEP_NONE;
@@ -427,7 +427,7 @@ void DeployStyleAIUpdate::setMyState( DeployStateTypes stateID, Bool reverseDepl
 void DeployStyleAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -446,7 +446,7 @@ void DeployStyleAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 	if( version >= 4 )
 	{
@@ -500,6 +500,6 @@ void DeployStyleAIUpdate::xfer( Xfer *xfer )
 void DeployStyleAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }
 

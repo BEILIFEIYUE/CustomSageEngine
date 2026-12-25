@@ -463,50 +463,50 @@ void SageFsm::dumpTables( const char *path )
 //-------------------------------------------------------------------------------------------------
 State *SageFsm::makeGenerals( StateMachine *m, const StateDef &def )
 {
-	// exactly as AIStateMachine's constructor makes them (AIStates.cpp)
+	// SageAIStates.h's classes; Generals' where it has none yet
 	switch ( def.param )
 	{
-	case AI_IDLE:																			return newInstance(AIIdleState)( m, AIIdleState::LOOK_FOR_TARGETS );
-	case AI_MOVE_TO:																	return newInstance(AIMoveToState)( m );
-	case AI_MOVE_OUT_OF_THE_WAY:											return newInstance(AIMoveOutOfTheWayState)( m );
-	case AI_MOVE_AND_TIGHTEN:													return newInstance(AIMoveAndTightenState)( m );
-	case AI_MOVE_AWAY_FROM_REPULSORS:									return newInstance(AIMoveAwayFromRepulsorsState)( m );
-	case AI_WANDER_IN_PLACE:													return newInstance(AIWanderInPlaceState)( m );
-	case AI_ATTACK_MOVE_TO:														return newInstance(AIAttackMoveToState)( m );
-	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM:				return newInstance(AIAttackFollowWaypointPathState)( m, true );
-	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS:	return newInstance(AIAttackFollowWaypointPathState)( m, false );
-	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM:							return newInstance(AIFollowWaypointPathState)( m, true );
-	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS:			return newInstance(AIFollowWaypointPathState)( m, false );
-	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT:				return newInstance(AIFollowWaypointPathExactState)( m, true );
-	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT:	return newInstance(AIFollowWaypointPathExactState)( m, false );
-	case AI_FOLLOW_PATH:															return newInstance(AIFollowPathState)( m );
-	case AI_FOLLOW_EXITPRODUCTION_PATH:								return newInstance(AIFollowPathState)( m );
-	case AI_MOVE_AND_EVACUATE:												return newInstance(AIMoveAndEvacuateState)( m );
-	case AI_MOVE_AND_EVACUATE_AND_EXIT:								return newInstance(AIMoveAndEvacuateState)( m );
-	case AI_MOVE_AND_DELETE:													return newInstance(AIMoveAndDeleteState)( m );
-	case AI_WAIT:																			return newInstance(AIWaitState)( m );
+	case AI_IDLE:																			return newInstance(SageAIIdleState)( m, SageAIIdleState::LOOK_FOR_TARGETS );
+	case AI_MOVE_TO:																	return newInstance(SageAIMoveToState)( m );
+	case AI_MOVE_OUT_OF_THE_WAY:											return newInstance(SageAIMoveOutOfTheWayState)( m );
+	case AI_MOVE_AND_TIGHTEN:													return newInstance(SageAIMoveAndTightenState)( m );
+	case AI_MOVE_AWAY_FROM_REPULSORS:									return newInstance(SageAIMoveAwayFromRepulsorsState)( m );
+	case AI_WANDER_IN_PLACE:													return newInstance(SageAIWanderInPlaceState)( m );
+	case AI_ATTACK_MOVE_TO:														return newInstance(SageAIAttackMoveToState)( m );
+	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM:				return newInstance(SageAIAttackFollowWaypointPathState)( m, true );
+	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS:	return newInstance(SageAIAttackFollowWaypointPathState)( m, false );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM:							return newInstance(SageAIFollowWaypointPathState)( m, true );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS:			return newInstance(SageAIFollowWaypointPathState)( m, false );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT:				return newInstance(SageAIFollowWaypointPathExactState)( m, true );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT:	return newInstance(SageAIFollowWaypointPathExactState)( m, false );
+	case AI_FOLLOW_PATH:															return newInstance(SageAIFollowPathState)( m );
+	case AI_FOLLOW_EXITPRODUCTION_PATH:								return newInstance(SageAIFollowPathState)( m );
+	case AI_MOVE_AND_EVACUATE:												return newInstance(SageAIMoveAndEvacuateState)( m );
+	case AI_MOVE_AND_EVACUATE_AND_EXIT:								return newInstance(SageAIMoveAndEvacuateState)( m );
+	case AI_MOVE_AND_DELETE:													return newInstance(SageAIMoveAndDeleteState)( m );
+	case AI_WAIT:																			return newInstance(SageAIWaitState)( m );
 	case AI_ATTACK_POSITION:													return newInstance(AIAttackState)( m, false, false, false, nullptr );
 	case AI_ATTACK_OBJECT:														return newInstance(AIAttackState)( m, false, true, false, nullptr );
 	case AI_FORCE_ATTACK_OBJECT:											return newInstance(AIAttackState)( m, false, true, true, nullptr );
 	case AI_ATTACK_AND_FOLLOW_OBJECT:									return newInstance(AIAttackState)( m, true, true, false, nullptr );
 	case AI_ATTACK_SQUAD:															return newInstance(AIAttackSquadState)( m, nullptr );
-	case AI_WANDER:																		return newInstance(AIWanderState)( m );
-	case AI_PANIC:																		return newInstance(AIPanicState)( m );
-	case AI_DEAD:																			return newInstance(AIDeadState)( m );
+	case AI_WANDER:																		return newInstance(SageAIWanderState)( m );
+	case AI_PANIC:																		return newInstance(SageAIPanicState)( m );
+	case AI_DEAD:																			return newInstance(SageAIDeadState)( m );
 	case AI_DOCK:																			return newInstance(AIDockState)( m );
-	case AI_ENTER:																		return newInstance(AIEnterState)( m );
-	case AI_EXIT:																			return newInstance(AIExitState)( m );
+	case AI_ENTER:																		return newInstance(SageAIEnterState)( m );
+	case AI_EXIT:																			return newInstance(SageAIExitState)( m );
 	case AI_EXIT_INSTANTLY:														return newInstance(AIExitInstantlyState)( m );
 	case AI_GUARD:																		return newInstance(AIGuardState)( m );
 	case AI_GUARD_TUNNEL_NETWORK:											return newInstance(AITunnelNetworkGuardState)( m );
 	case AI_GUARD_RETALIATE:													return newInstance(AIGuardRetaliateState)( m );
 	case AI_HUNT:																			return newInstance(AIHuntState)( m );
 	case AI_ATTACK_AREA:															return newInstance(AIAttackAreaState)( m );
-	case AI_FACE_OBJECT:															return newInstance(AIFaceState)( m, true );
-	case AI_FACE_POSITION:														return newInstance(AIFaceState)( m, false );
-	case AI_PICK_UP_CRATE:														return newInstance(AIPickUpCrateState)( m );
+	case AI_FACE_OBJECT:															return newInstance(SageAIFaceState)( m, true );
+	case AI_FACE_POSITION:														return newInstance(SageAIFaceState)( m, false );
+	case AI_PICK_UP_CRATE:														return newInstance(SageAIPickUpCrateState)( m );
 	case AI_RAPPEL_INTO:															return newInstance(AIRappelState)( m );
-	case AI_BUSY:																			return newInstance(AIBusyState)( m );
+	case AI_BUSY:																			return newInstance(SageAIBusyState)( m );
 	}
 	// (AI_GET_REPAIRED, AI_HACK_INTERNET, AI_COMBATDROP: not states of AIStateMachine, but of other modules' machines)
 	return nullptr;
@@ -572,7 +572,7 @@ State *SageFsm::makeGap( StateMachine *machine, const StateDef &def )
 // SageMachine
 //-------------------------------------------------------------------------------------------------
 SageMachine::SageMachine( Object *owner, const SageFsm::GameTable *table, Int mode, const SageFsm::MachineDef *root,
-	AsciiString name ) : AIStateMachine( owner, name, AIStateMachine::DEFINE_NO_STATES )
+	AsciiString name ) : SageAIStateMachine( owner, name )
 {
 	m_table = table;
 	m_root = root;
@@ -727,14 +727,14 @@ void SageMachine::noteChange( const char *reason )
 StateReturnType SageMachine::updateStateMachine()
 {
 	if ( !s_log || m_halted )
-		return AIStateMachine::updateStateMachine();
+		return SageAIStateMachine::updateStateMachine();
 
 	// (the update may release this machine: AIStateMachine::updateStateMachine's own hold ends before ours)
 	RefCountPtr<StateMachine> hold( this );
 	const StateID before = getCurrentStateID();
 	const SageFsm::StateDef *row = rowOf( m_root, before );
 	s_condFired = nullptr;
-	const StateReturnType status = AIStateMachine::updateStateMachine();
+	const StateReturnType status = SageAIStateMachine::updateStateMachine();
 	if ( !m_halted )
 	{
 		const StateID after = getCurrentStateID();
@@ -760,10 +760,10 @@ StateReturnType SageMachine::updateStateMachine()
 StateReturnType SageMachine::setState( StateID newStateID )
 {
 	if ( !s_log || m_halted )
-		return AIStateMachine::setState( newStateID );
+		return SageAIStateMachine::setState( newStateID );
 
 	RefCountPtr<StateMachine> hold( this );
-	const StateReturnType status = AIStateMachine::setState( newStateID );
+	const StateReturnType status = SageAIStateMachine::setState( newStateID );
 	if ( !m_halted )
 	{
 		char reason[32];
@@ -777,10 +777,10 @@ StateReturnType SageMachine::setState( StateID newStateID )
 StateReturnType SageMachine::resetToDefaultState()
 {
 	if ( !s_log || m_halted )
-		return AIStateMachine::resetToDefaultState();
+		return SageAIStateMachine::resetToDefaultState();
 
 	RefCountPtr<StateMachine> hold( this );
-	const StateReturnType status = AIStateMachine::resetToDefaultState();
+	const StateReturnType status = SageAIStateMachine::resetToDefaultState();
 	if ( !m_halted )
 		noteChange( "reset" );
 	return status;
@@ -790,10 +790,10 @@ StateReturnType SageMachine::resetToDefaultState()
 StateReturnType SageMachine::initDefaultState()
 {
 	if ( !s_log || m_halted )
-		return AIStateMachine::initDefaultState();
+		return SageAIStateMachine::initDefaultState();
 
 	RefCountPtr<StateMachine> hold( this );
-	const StateReturnType status = AIStateMachine::initDefaultState();
+	const StateReturnType status = SageAIStateMachine::initDefaultState();
 	if ( !m_halted )
 		noteChange( "init" );
 	return status;
@@ -802,7 +802,7 @@ StateReturnType SageMachine::initDefaultState()
 //-------------------------------------------------------------------------------------------------
 void SageMachine::clear()
 {
-	AIStateMachine::clear();
+	SageAIStateMachine::clear();
 	if ( s_log && !m_halted )
 		noteChange( "clear" );
 }
@@ -812,7 +812,7 @@ void SageMachine::halt()
 {
 	m_halted = true;
 	removeMachine( getOwner(), this );
-	AIStateMachine::halt();
+	SageAIStateMachine::halt();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -858,7 +858,7 @@ void SageMachine::xfer( Xfer *xfer )
 		m_ra3HasAdjust = FALSE;
 	}
 
-	AIStateMachine::xfer( xfer );
+	SageAIStateMachine::xfer( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1201,7 +1201,7 @@ void SageEmptyState::loadPostProcess()
 //-------------------------------------------------------------------------------------------------
 SageGapState::SageGapState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
 {
-	m_idle = newInstance(AIIdleState)( machine, AIIdleState::LOOK_FOR_TARGETS );
+	m_idle = newInstance(SageAIIdleState)( machine, SageAIIdleState::LOOK_FOR_TARGETS );
 }
 
 //-------------------------------------------------------------------------------------------------

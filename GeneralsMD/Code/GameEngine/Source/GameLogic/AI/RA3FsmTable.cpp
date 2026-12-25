@@ -456,7 +456,7 @@ class RA3UnitIdleState : public SageState
 public:
 	RA3UnitIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
 	{
-		m_idle = newInstance(AIIdleState)( machine, AIIdleState::LOOK_FOR_TARGETS );
+		m_idle = newInstance(SageAIIdleState)( machine, SageAIIdleState::LOOK_FOR_TARGETS );
 		// the original's enter (7EEE50) draws no random number: no initial offset drawn (offset 0)
 		if ( !idleDrawOld() )
 			m_idle->setNoEnterDraw( TRUE );
@@ -475,7 +475,7 @@ protected:
 	}
 	virtual void loadPostProcess() override { }
 private:
-	AIIdleState *m_idle;
+	SageAIIdleState *m_idle;
 };
 RA3UnitIdleState::~RA3UnitIdleState() { deleteInstance( m_idle ); }
 
@@ -552,7 +552,7 @@ class RA3UnitDeadState : public SageState
 public:
 	RA3UnitDeadState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
 	{
-		m_dead = newInstance(AIDeadState)( machine );
+		m_dead = newInstance(SageAIDeadState)( machine );
 	}
 	virtual StateReturnType onEnter() override
 	{
@@ -592,7 +592,7 @@ protected:
 	}
 	virtual void loadPostProcess() override { }
 private:
-	AIDeadState *m_dead;
+	SageAIDeadState *m_dead;
 };
 RA3UnitDeadState::~RA3UnitDeadState() { deleteInstance( m_dead ); }
 
@@ -1240,7 +1240,7 @@ public:
 	RA3MoveOnPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
 	{
 		AIUpdateInterface *ai = machine->getOwner()->getAI();
-		m_move = newInstance(AIMoveOutOfTheWayState)( ai ? ai->getRootStateMachine() : machine );
+		m_move = newInstance(SageAIMoveOutOfTheWayState)( ai ? ai->getRootStateMachine() : machine );
 	}
 	virtual StateReturnType onEnter() override
 	{
@@ -1270,7 +1270,7 @@ protected:
 	}
 	virtual void loadPostProcess() override { }
 private:
-	AIMoveOutOfTheWayState *m_move;
+	SageAIMoveOutOfTheWayState *m_move;
 };
 RA3MoveOnPathState::~RA3MoveOnPathState() { deleteInstance( m_move ); }
 
@@ -8943,7 +8943,7 @@ class RA3ParkedState : public SageState
 public:
 	RA3ParkedState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
 	{
-		m_idle = newInstance(AIIdleState)( rootMachineOf( machine ), AIIdleState::LOOK_FOR_TARGETS );
+		m_idle = newInstance(SageAIIdleState)( rootMachineOf( machine ), SageAIIdleState::LOOK_FOR_TARGETS );
 	}
 	virtual StateReturnType onEnter() override { m_idle->onEnter(); return STATE_CONTINUE; }
 	virtual StateReturnType update() override { m_idle->update(); return STATE_CONTINUE; }
@@ -8959,7 +8959,7 @@ protected:
 	}
 	virtual void loadPostProcess() override { }
 private:
-	AIIdleState *m_idle;
+	SageAIIdleState *m_idle;
 };
 RA3ParkedState::~RA3ParkedState() { deleteInstance( m_idle ); }
 

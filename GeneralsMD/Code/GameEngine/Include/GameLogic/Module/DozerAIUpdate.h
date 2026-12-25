@@ -30,7 +30,7 @@
 #pragma once
 
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class AudioEventRTS;
@@ -191,7 +191,7 @@ public:
 	* structures available to a player, as well as repairing building, and fortifying
 	* civilian structures */
 //-------------------------------------------------------------------------------------------------
-class DozerAIUpdate : public AIUpdateInterface, public DozerAIInterface
+class DozerAIUpdate : public ZHAIUpdateInterface, public DozerAIInterface
 {
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( DozerAIUpdate, "DozerAIUpdate" )

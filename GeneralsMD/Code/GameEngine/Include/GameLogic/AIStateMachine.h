@@ -114,39 +114,21 @@ extern Bool cannotPossiblyAttackObject( State *thisState, void* userData );
 
 //-----------------------------------------------------------------------------------------------------------
 /**
-  The AI state machine.  This is used by AIUpdate to implement all of the
-  commands in the AICommandInterface.
-
-	NOTE NOTE NOTE NOTE NOTE
-
-	Do NOT subclass this unless you want ALL of the states this machine possesses.
-	If you only want SOME of the states, please make a new StateMachine, descended
-	from StateMachine, NOT AIStateMachine. Thank you. (srj)
-
-	NOTE NOTE NOTE NOTE NOTE
-
+  The root machine of an AIUpdate module, as both engines' shared code sees it: the goal path, waypoint and squad, the
+	temporary state, and the numbers of its states. How it runs is its engine's: ZHAIStateMachine (Zero Hour, below),
+	SageAIStateMachine (the later SAGE games, SageAIStates.h).
  */
 class AIStateMachine : public StateMachine
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( AIStateMachine, "AIStateMachine" );
+	MEMORY_POOL_GLUE_ABC( AIStateMachine );
 
 public:
-	/**
-	 * The implementation of this constructor defines the states
-	 * used by this machine.
-	 */
-	AIStateMachine( Object *owner, AsciiString name );
-
 	/// (OpenCNC S3-0) this machine's own number for one of Generals' AIStateType: setState and setTemporaryState take
 	/// an AIStateType and go to this. The same number here; Red Alert 3's machine has its own (RA3StateMachine.h)
 	virtual StateID machineStateFor( StateID aiStateType ) const { return aiStateType; }
 	/// (OpenCNC S3-0) and back: the AIStateType a state of this machine answers to (AIUpdateInterface::getAIStateType,
 	/// getCurrentStateID and the other readers in Generals' numbers)
 	virtual StateID aiStateTypeOf( StateID machineState ) const { return machineState; }
-
-	virtual void clear() override;
-	virtual StateReturnType resetToDefaultState() override;
-	virtual StateReturnType setState( StateID newStateID ) override;
 
 	/// @todo Rethink state parameter passing. Continuing in this fashion will have a pile of params in the machine (MSB)
 	void setGoalPath( std::vector<Coord3D>* path );
@@ -165,29 +147,22 @@ public:
 
 	Squad *getGoalSquad();
 
-	StateReturnType setTemporaryState( StateID newStateID, Int frameLimitCoount );			///< change the temporary state of the machine, and number of frames limit.
+	virtual StateReturnType setTemporaryState( StateID newStateID, Int frameLimitCoount ) = 0;			///< change the temporary state of the machine, and number of frames limit.
 	StateID getTemporaryState() const {return m_temporaryState?m_temporaryState->getID():INVALID_STATE_ID;}	///< (the machine's own number: aiStateTypeOf)
 
-public:	// overrides.
-	virtual StateReturnType updateStateMachine() override;				///< run one step of the machine
 #ifdef STATE_MACHINE_DEBUG
 	virtual AsciiString getCurrentStateName() const override;
 #endif
 
 protected:
-	/// (OpenCNC S3-0) the same states under other numbers: numberOf gives the machine's number for an AIStateType
-	/// (nullptr: as they are). RA3StateMachine's
-	AIStateMachine( Object *owner, AsciiString name, StateID (*numberOf)( StateID aiStateType ) );
-	/// (OpenCNC rules 4, F0) no states at all: the machine defines its own (SageMachine, from its game's table)
-	enum DefineNoStates { DEFINE_NO_STATES };
-	AIStateMachine( Object *owner, AsciiString name, DefineNoStates );
+	/// the goal data only, no states
+	AIStateMachine( Object *owner, AsciiString name );
 
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 
-private:
 	std::vector<Coord3D>	m_goalPath;					///< defines a simple path to follow
 	const Waypoint *			m_goalWaypoint;
 	Squad *								m_goalSquad;
@@ -196,9 +171,38 @@ private:
 	Doesn't clear or reset the state machine, so it goes back to doing what it was doing.  jba. */
 	State									*m_temporaryState;
 	UnsignedInt						m_temporaryStateFramEnd; ///< Last frame to run m_temporaryState.
+};
 
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType setTemporaryStateSage( StateID newStateID, Int frameLimitCoount );
+//-----------------------------------------------------------------------------------------------------------
+/**
+  Zero Hour's AI state machine.  This is used by AIUpdate to implement all of the
+  commands in the AICommandInterface.
+
+	NOTE NOTE NOTE NOTE NOTE
+
+	Do NOT subclass this unless you want ALL of the states this machine possesses.
+	If you only want SOME of the states, please make a new StateMachine, descended
+	from StateMachine, NOT AIStateMachine. Thank you. (srj)
+
+	NOTE NOTE NOTE NOTE NOTE
+
+ */
+class ZHAIStateMachine : public AIStateMachine
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( ZHAIStateMachine, "AIStateMachine" );
+
+public:
+	/**
+	 * The implementation of this constructor defines the states
+	 * used by this machine.
+	 */
+	ZHAIStateMachine( Object *owner, AsciiString name );
+
+	virtual void clear() override;
+	virtual StateReturnType resetToDefaultState() override;
+	virtual StateReturnType setState( StateID newStateID ) override;
+	virtual StateReturnType setTemporaryState( StateID newStateID, Int frameLimitCoount ) override;
+	virtual StateReturnType updateStateMachine() override;				///< run one step of the machine
 };
 
 
@@ -402,9 +406,6 @@ public:
 	virtual StateReturnType onEnter() override;
 	virtual void onExit( StateExitType status ) override;
 	virtual StateReturnType update() override;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIMoveToState)
 
@@ -422,10 +423,6 @@ public:
 	virtual StateReturnType update() override;
 protected:
 	virtual Bool computePath() override;												///< compute the path
-
-
-	// the later SAGE games' (SageAIStates.cpp)
-	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIMoveOutOfTheWayState)
 
@@ -646,11 +643,6 @@ protected:
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType onEnterSage();
-	void onExitSage( StateExitType status );
-	StateReturnType updateSage();
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -889,11 +881,6 @@ private:
 	Bool m_adjustFinal;
 	Bool m_adjustFinalOverride;
 	Int m_retryCount;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType onEnterSage();
-	void onExitSage( StateExitType status );
-	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIFollowPathState)
 
@@ -920,9 +907,6 @@ protected:
 
 private:
 	Coord3D m_origin;													///< current position - set as goal on exit in case we follow with MoveToAndDelete.
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIMoveAndEvacuateState)
 
@@ -1198,9 +1182,6 @@ public:
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
 	virtual void onExit( StateExitType status ) override;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIEnterState)
 

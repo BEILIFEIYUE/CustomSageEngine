@@ -66,7 +66,7 @@ void RailedTransportAIUpdateModuleData::buildFieldParse( MultiIniFieldParse &p )
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 RailedTransportAIUpdate::RailedTransportAIUpdate( Thing *thing, const ModuleData *moduleData )
-											 : AIUpdateInterface( thing, moduleData )
+											 : ZHAIUpdateInterface( thing, moduleData )
 {
 
 	m_inTransit = FALSE;
@@ -197,7 +197,7 @@ UpdateSleepTime RailedTransportAIUpdate::update()
 
 	// extend base class
 	UpdateSleepTime result;
-	result = AIUpdateInterface::update();
+	result = ZHAIUpdateInterface::update();
 
 	// railed transports move ultra accurate like
 	Locomotor *currentLocomotor = getCurLocomotor();
@@ -274,7 +274,7 @@ void RailedTransportAIUpdate::aiDoCommand( const AICommandParms *parms )
 		return;
 
 	// call the default do command
-	AIUpdateInterface::aiDoCommand( parms );
+	ZHAIUpdateInterface::aiDoCommand( parms );
 
 }
 
@@ -373,7 +373,7 @@ void RailedTransportAIUpdate::privateEvacuate( Int exposeStealthUnits, CommandSo
 void RailedTransportAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -388,7 +388,7 @@ void RailedTransportAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 	xfer->xferBool(&m_inTransit);
 	xfer->xferInt(&m_numPaths);
@@ -412,5 +412,5 @@ void RailedTransportAIUpdate::xfer( Xfer *xfer )
 void RailedTransportAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }

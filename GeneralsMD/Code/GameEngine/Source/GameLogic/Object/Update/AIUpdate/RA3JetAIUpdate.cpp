@@ -43,6 +43,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
+#include "GameLogic/SageAIStates.h"
 #include "GameLogic/Module/RA3DieOnProducerDeath.h"
 #include "GameLogic/Module/RA3SlavedUpdate.h"
 #include "Common/OpenCNCRules.h"
@@ -656,11 +657,11 @@ EMPTY_DTOR(RA3LandHereState)
 	Success: we returned to the dead-airfield location
 	Failure: shouldn't normally happen
 */
-class RA3JetReturningToDeadAirfieldState : public AIInternalMoveToState
+class RA3JetReturningToDeadAirfieldState : public SageAIInternalMoveToState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3JetReturningToDeadAirfieldState, "RA3JetReturningToDeadAirfieldState")
 public:
-	RA3JetReturningToDeadAirfieldState( StateMachine *machine ) : AIInternalMoveToState( machine, "RA3JetReturningToDeadAirfieldState") { }
+	RA3JetReturningToDeadAirfieldState( StateMachine *machine ) : SageAIInternalMoveToState( machine, "RA3JetReturningToDeadAirfieldState") { }
 
 	virtual StateReturnType onEnter() override
 	{
@@ -674,7 +675,7 @@ public:
 		setAdjustsDestination(true);
 		m_goalPosition = *jetAI->friend_getProducerLocation();
 
-		return AIInternalMoveToState::onEnter();
+		return SageAIInternalMoveToState::onEnter();
 	}
 
 };
@@ -715,13 +716,13 @@ static Bool intersectInfiniteLine2D
 	Success: we are on the ground at the runway start
 	Failure: we are unable to get on the ground
 */
-class RA3JetTaxiState : public AIMoveOutOfTheWayState
+class RA3JetTaxiState : public SageAIMoveOutOfTheWayState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3JetTaxiState, "RA3JetTaxiState")
 private:
 	TaxiType m_taxiMode;
 public:
-	RA3JetTaxiState( StateMachine *machine, TaxiType m ) : m_taxiMode(m), AIMoveOutOfTheWayState( machine ) { }
+	RA3JetTaxiState( StateMachine *machine, TaxiType m ) : m_taxiMode(m), SageAIMoveOutOfTheWayState( machine ) { }
 
 	virtual StateReturnType onEnter() override
 	{
@@ -883,7 +884,7 @@ public:
 		jetAI->getRA3CurLocomotor()->setAllowInvalidPosition(true);
 		jetAI->ignoreObstacleID(jet->getProducerID());
 
-		StateReturnType ret = AIMoveOutOfTheWayState::onEnter();
+		StateReturnType ret = SageAIMoveOutOfTheWayState::onEnter();
 		return ret;
 	}
 
@@ -915,7 +916,7 @@ public:
 			}
 		}
 
-		return AIMoveOutOfTheWayState::update();
+		return SageAIMoveOutOfTheWayState::update();
 	}
 
 	virtual void onExit( StateExitType status ) override
@@ -936,7 +937,7 @@ public:
 			jetAI->setCanPathThroughUnits(false);
 		}
 
-		AIMoveOutOfTheWayState::onExit(status);
+		SageAIMoveOutOfTheWayState::onExit(status);
 	}
 
 };
@@ -947,7 +948,7 @@ EMPTY_DTOR(RA3JetTaxiState)
 	Success: we are on the ground at the runway start
 	Failure: we are unable to get on the ground
 */
-class RA3JetTakeoffOrLandingState : public AIFollowPathState
+class RA3JetTakeoffOrLandingState : public SageAIFollowPathState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3JetTakeoffOrLandingState, "RA3JetTakeoffOrLandingState")
 private:
@@ -960,7 +961,7 @@ private:
 	Bool			m_landingSoundPlayed;
 
 public:
-	RA3JetTakeoffOrLandingState( StateMachine *machine, Bool landing ) : m_landing(landing), AIFollowPathState( machine, "RA3JetTakeoffOrLandingState" ) { }
+	RA3JetTakeoffOrLandingState( StateMachine *machine, Bool landing ) : m_landing(landing), SageAIFollowPathState( machine, "RA3JetTakeoffOrLandingState" ) { }
 
 	virtual StateReturnType onEnter() override
 	{
@@ -1054,7 +1055,7 @@ public:
 
 		jetAI->friend_setGoalPath( &path );
 
-		StateReturnType ret = AIFollowPathState::onEnter();
+		StateReturnType ret = SageAIFollowPathState::onEnter();
 
 		return ret;
 	}
@@ -1132,13 +1133,13 @@ public:
 			jetAI->getRA3CurLocomotor()->setMaxLift(m_maxLift * ratio);
 		}
 
-		StateReturnType ret = AIFollowPathState::update();
+		StateReturnType ret = SageAIFollowPathState::update();
 		return ret;
 	}
 
 	virtual void onExit( StateExitType status ) override
 	{
-		AIFollowPathState::onExit(status);
+		SageAIFollowPathState::onExit(status);
 
 		// just in case.
 		Object* jet = getMachineOwner();
@@ -1543,7 +1544,7 @@ public:
 EMPTY_DTOR(RA3JetParkOrientState)
 
 //-------------------------------------------------------------------------------------------------
-class RA3JetPauseBeforeTakeoffState : public AIFaceState
+class RA3JetPauseBeforeTakeoffState : public SageAIFaceState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3JetPauseBeforeTakeoffState, "RA3JetPauseBeforeTakeoffState")
 protected:
@@ -1667,7 +1668,7 @@ private:
 
 public:
 	RA3JetPauseBeforeTakeoffState( StateMachine *machine )
-		: AIFaceState(machine, false)
+		: SageAIFaceState(machine, false)
 		, m_whenTakeoff(0)
 		, m_whenTransfer(0)
 		, m_waitedForTaxiID(INVALID_ID)
@@ -1707,7 +1708,7 @@ public:
 
 		getMachine()->setGoalPosition(&ppinfo.runwayEnd);
 
-		return AIFaceState::onEnter();
+		return SageAIFaceState::onEnter();
 	}
 
 #if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
@@ -1719,7 +1720,7 @@ public:
 			return STATE_FAILURE;
 
 		// always call this.
-		StateReturnType superStatus = AIFaceState::update();
+		StateReturnType superStatus = SageAIFaceState::update();
 
 		if (findWaiter())
 			return STATE_CONTINUE;
@@ -1774,7 +1775,7 @@ public:
 			return STATE_FAILURE;
 
 		// always call this.
-		StateReturnType superStatus = AIFaceState::update();
+		StateReturnType superStatus = SageAIFaceState::update();
 
 		if (Object* otherJet = findJetToWaitFor())
 		{
@@ -1844,7 +1845,7 @@ public:
 		RA3JetAIUpdate* jetAI = RA3JetAIUpdate::of(jet);
 		jetAI->friend_setTakeoffInProgress(false);
 		jetAI->friend_setLandingInProgress(false);
-		AIFaceState::onExit(status);
+		SageAIFaceState::onExit(status);
 	}
 
 };
@@ -2028,11 +2029,11 @@ EMPTY_DTOR(RA3JetReloadAmmoState)
 	Success: we are close enough to a friendly airfield to land
 	Failure: we are unable to get close enough to a friendly airfield to land
 */
-class RA3JetReturnForLandingState : public AIInternalMoveToState
+class RA3JetReturnForLandingState : public SageAIInternalMoveToState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3JetReturnForLandingState, "RA3JetReturnForLandingState")
 public:
-	RA3JetReturnForLandingState( StateMachine *machine ) : AIInternalMoveToState( machine, "RA3JetReturnForLandingState") { }
+	RA3JetReturnForLandingState( StateMachine *machine ) : SageAIInternalMoveToState( machine, "RA3JetReturnForLandingState") { }
 
 	virtual StateReturnType onEnter() override
 	{
@@ -2071,7 +2072,7 @@ public:
 		}
 		setAdjustsDestination(false);		// precision is necessary
 
-		return AIInternalMoveToState::onEnter();
+		return SageAIInternalMoveToState::onEnter();
 	}
 };
 EMPTY_DTOR(RA3JetReturnForLandingState)
@@ -2081,7 +2082,7 @@ EMPTY_DTOR(RA3JetReturnForLandingState)
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-class RA3JetAIStateMachine : public AIStateMachine
+class RA3JetAIStateMachine : public SageAIStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3JetAIStateMachine, "RA3JetAIStateMachine" );
 
@@ -2091,7 +2092,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-RA3JetAIStateMachine::RA3JetAIStateMachine(Object *owner, AsciiString name) : AIStateMachine(owner, name)
+RA3JetAIStateMachine::RA3JetAIStateMachine(Object *owner, AsciiString name) : SageAIStateMachine(owner, name, nullptr)
 {
 	defineState( RETURNING_FOR_LANDING, newInstance(RA3JetReturnForLandingState)( this ), LANDING_AWAIT_CLEARANCE, RETURN_TO_DEAD_AIRFIELD );
 	defineState( TAKING_OFF_AWAIT_CLEARANCE, newInstance(RA3JetAwaitingRunwayState)( this, false ), TAXI_TO_TAKEOFF, AI_IDLE );
@@ -2118,7 +2119,7 @@ RA3JetAIStateMachine::~RA3JetAIStateMachine()
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-class RA3HeliAIStateMachine : public AIStateMachine
+class RA3HeliAIStateMachine : public SageAIStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3HeliAIStateMachine, "RA3HeliAIStateMachine" );
 
@@ -2128,7 +2129,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-RA3HeliAIStateMachine::RA3HeliAIStateMachine(Object *owner, AsciiString name) : AIStateMachine(owner, name)
+RA3HeliAIStateMachine::RA3HeliAIStateMachine(Object *owner, AsciiString name) : SageAIStateMachine(owner, name, nullptr)
 {
 	defineState( RETURNING_FOR_LANDING, newInstance(RA3JetReturnForLandingState)( this ), LANDING_AWAIT_CLEARANCE, RETURN_TO_DEAD_AIRFIELD );
 	defineState( TAKING_OFF_AWAIT_CLEARANCE, newInstance(SuccessState)( this ), TAKING_OFF, AI_IDLE );

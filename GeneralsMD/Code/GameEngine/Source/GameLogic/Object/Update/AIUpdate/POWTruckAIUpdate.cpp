@@ -83,7 +83,7 @@ void POWTruckAIUpdateModuleData::buildFieldParse( MultiIniFieldParse &p )
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 POWTruckAIUpdate::POWTruckAIUpdate( Thing *thing, const ModuleData *moduleData )
-								: AIUpdateInterface( thing, moduleData )
+								: ZHAIUpdateInterface( thing, moduleData )
 {
 
 	m_aiMode = AUTOMATIC;
@@ -155,7 +155,7 @@ void POWTruckAIUpdate::aiDoCommand( const AICommandParms *parms )
 		{
 
 			// call the default do command
-			AIUpdateInterface::aiDoCommand( parms );
+			ZHAIUpdateInterface::aiDoCommand( parms );
 			break;
 
 		}
@@ -175,7 +175,7 @@ UpdateSleepTime POWTruckAIUpdate::update()
 
 	// extend the regular ai update module
 	UpdateSleepTime result;
-	result = AIUpdateInterface::update();
+	result = ZHAIUpdateInterface::update();
 
 	// being able to path through units makes the POW truck more effective
 	// but we're getting rid of this functionality (CBD 10-10-2002)
@@ -878,7 +878,7 @@ void POWTruckAIUpdate::loadPrisoner( Object *prisoner )
 void POWTruckAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -894,7 +894,7 @@ void POWTruckAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 	xfer->xferUser(&m_aiMode, sizeof(m_aiMode));
 	xfer->xferUser(&m_currentTask, sizeof(m_currentTask));
@@ -911,7 +911,7 @@ void POWTruckAIUpdate::xfer( Xfer *xfer )
 void POWTruckAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }
 
 #endif

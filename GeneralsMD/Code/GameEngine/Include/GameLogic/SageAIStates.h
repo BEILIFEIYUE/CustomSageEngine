@@ -1,0 +1,719 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// SageAIStates.h -- the root AI machine and the plain AI states of the later SAGE games (Red Alert 3, Uprising, Command &
+// Conquer 3, Kane's Wrath, Tiberian Twilight). None of them derives from Generals' AI states (AIStateMachine.h): those run
+// Zero Hour. The state machines of the tables (SageFsm.h, RA3FsmTable.cpp) make these for their rows without a class of
+// their own, and Red Alert 3's jet, turret and move states are built on them.
+//
+// Red Alert 3 1.12 has the same classes in its mode 0 machine (AIStateMachine, 816990); the addresses are its. Where ours
+// still does something else, SageAIStates.cpp says so at the function.
+// Not here yet, so Generals' classes in Red Alert 3's machines (their rows in SageFsm::makeGenerals): AIAttackState with
+// AttackStateMachine and its states, AIAttackSquadState, AIAttackAreaState, AIDockState, AIGuardState, AIGuardRetaliateState,
+// AITunnelNetworkGuardState, AIExitInstantlyState, AIHuntState, AIRappelState. For them Generals' AIIdleState,
+// AIInternalMoveToState and AIAttackFireWeaponState keep their SAGE branch (SageAIStatesShared.inl, one text for both).
+
+#pragma once
+
+#include "GameLogic/AIStateMachine.h"
+
+//-----------------------------------------------------------------------------------------------------------
+/// the root machine of a SAGE game's AI module: what runs it (Red Alert 3 1.12: vtable C528E0's update 8233E0, reset 823630,
+/// setState 823680, clear 8235C0). SageMachine (SageFsm.h), RA3StateMachine and the jets' machines are this
+class SageAIStateMachine : public AIStateMachine
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageAIStateMachine, "SageAIStateMachine" );
+
+public:
+	/// with the states of AIStateType (SageFsm::makeGenerals), under the numbers numberOf gives (nullptr: AIStateType's own)
+	SageAIStateMachine( Object *owner, AsciiString name, StateID (*numberOf)( StateID aiStateType ) );
+
+	virtual void clear() override;
+	virtual StateReturnType resetToDefaultState() override;
+	virtual StateReturnType setState( StateID newStateID ) override;
+	virtual StateReturnType setTemporaryState( StateID newStateID, Int frameLimitCoount ) override;
+	virtual StateReturnType updateStateMachine() override;
+
+protected:
+	/// no states: the machine defines its own (SageMachine, from its game's table)
+	SageAIStateMachine( Object *owner, AsciiString name );
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// Mode 0's 0 AIIdleState (vtable C52940: enter 7F0400, update 830470), also inside RA3UnitIdleState, the parked and the gap rows
+class SageAIIdleState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIIdleState, "SageAIIdleState")
+private:
+
+	UnsignedShort m_initialSleepOffset;
+	Bool m_shouldLookForTargets;
+	Bool m_inited;
+	Bool m_noEnterDraw;		///< OpenCNC (rules 4): no random offset drawn on enter (Red Alert 3's native idle)
+
+	void doInitIdleState() { doInitIdleStateSage(); }
+
+public:
+	enum AIIdleTargetingType
+	{
+		LOOK_FOR_TARGETS,
+		DO_NOT_LOOK_FOR_TARGETS
+	};
+	virtual Bool isIdle() const override { return true; }
+	SageAIIdleState( StateMachine *machine, AIIdleTargetingType shouldLookForTargets);
+	/// OpenCNC (rules 4): enter without drawing the look's random initial offset (Red Alert 3's idle enter 7EEE50 draws
+	/// nothing; RA3UnitIdleState)
+	void setNoEnterDraw( Bool on ) { m_noEnterDraw = on; }
+	virtual StateReturnType onEnter() override { return onEnterSage(); }
+	virtual StateReturnType update() override { return updateSage(); }
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+
+	// (SageAIStatesShared.inl)
+	StateReturnType onEnterSage();
+	void doInitIdleStateSage();
+	StateReturnType updateSage();
+};
+EMPTY_DTOR(SageAIIdleState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// AIInternalMoveToState (vtable C53BC0: enter 817C90, update 8084B0 -> 7F8FF0, cleanup 808370, compute path 7F0460)
+class SageAIInternalMoveToState : public State
+{
+	MEMORY_POOL_GLUE_ABC(SageAIInternalMoveToState)
+public:
+	SageAIInternalMoveToState( StateMachine *machine, AsciiString name ) : State( machine, name )
+	{
+		m_goalPosition.zero();
+		m_pathGoalPosition.zero();
+		m_pathTimestamp = 0;
+		m_blockedRepathTimestamp = 0;
+		m_adjustDestinations = true;
+		m_goalLayer = LAYER_INVALID;
+	}
+
+	virtual StateReturnType onEnter() override { return onEnterSage(); }
+	virtual void onExit( StateExitType status ) override { onExitSage( status ); }
+	virtual StateReturnType update() override { return updateSage(); }
+
+protected:
+
+	void setAdjustsDestination(Bool b) { m_adjustDestinations = b; }
+	Bool getAdjustsDestination() const;
+
+	void setGoalPos(const Coord3D* pos) { m_goalPosition = *pos; }
+	const Coord3D* getGoalPos() const { return &m_goalPosition; }
+
+	virtual Bool computePath();												///< compute the path
+
+	void forceRepath()
+	{
+		m_pathGoalPosition.x = m_pathGoalPosition.y = m_pathGoalPosition.z = -100.0f;
+		m_pathTimestamp = -MIN_REPATH_TIME;
+	}
+
+private:
+	void startMoveSound() { startMoveSoundSage(); }
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	enum { MIN_REPATH_TIME = 10 };										///< minimum # of frames must elapse before re-pathing
+protected:
+	Coord3D							m_goalPosition;											///< the goal position to move to
+	PathfindLayerEnum		m_goalLayer;										///< The layer we are moving towards.
+	Coord3D				m_pathGoalPosition;									///< the position our current path leads to
+private:
+	AudioHandle		m_ambientPlayingHandle;							///< Audio handle for the looping sound that we may play.
+	UnsignedInt		m_pathTimestamp;										///< time of last pathfind
+	UnsignedInt		m_blockedRepathTimestamp;						///< time of last blocked pathfind
+	Bool					m_adjustDestinations;								///< Adjust destinations to avoid stacking units on top of each other.  Normally true, but
+																										//   occasionally false for things like car bombs.
+protected:
+	Bool					m_waitingForPath;										///< If we are waiting for a path.
+	Bool					m_tryOneMoreRepath;									///< If true, after we complete movement do another compute path.
+
+	// (SageAIStatesShared.inl)
+	StateReturnType onEnterSage();
+	void startMoveSoundSage();
+	void onExitSage( StateExitType status );
+	StateReturnType updateSage();
+};
+EMPTY_DTOR(SageAIInternalMoveToState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 42 AIBusyState (vtable C530E0: enter and update 8805C0, return 0)
+class SageAIBusyState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIBusyState, "SageAIBusyState")
+public:
+	SageAIBusyState( StateMachine *machine ) : State( machine, "SageAIBusyState" ) { }
+	virtual StateReturnType onEnter() override { return STATE_CONTINUE; }
+	virtual void onExit( StateExitType status ) override { }
+	virtual StateReturnType update() override { return STATE_CONTINUE; }
+	virtual Bool isBusy() const override { return true; }
+protected:
+	// snapshot interface STUBBED.
+	virtual void crc( Xfer *xfer ) override {};
+	virtual void xfer( Xfer *xfer ) override {XferVersion cv = 1;	XferVersion v = cv; xfer->xferVersion( &v, cv );}
+	virtual void loadPostProcess() override {};
+
+};
+EMPTY_DTOR(SageAIBusyState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 1 AIMoveToState (vtable C55A10: enter 817EC0, update 8089F0, cleanup 8089B0)
+class SageAIMoveToState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIMoveToState, "SageAIMoveToState")
+protected:
+	Bool m_isMoveTo;
+public:
+	SageAIMoveToState( StateMachine *machine );
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+};
+EMPTY_DTOR(SageAIMoveToState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 26 AIMoveOutOfTheWayState (vtable C55AE0: enter 818070, update 808CD0, cleanup 808CE0, compute path 7F05D0)
+class SageAIMoveOutOfTheWayState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIMoveOutOfTheWayState, "SageAIMoveOutOfTheWayState")
+public:
+	SageAIMoveOutOfTheWayState( StateMachine *machine ) : SageAIInternalMoveToState( machine, "SageAIMoveOutOfTheWayState" ) { }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+protected:
+	virtual Bool computePath() override;												///< compute the path
+};
+EMPTY_DTOR(SageAIMoveOutOfTheWayState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 27 AIMoveAndTightenState (vtable C55B50: enter 8180F0, update 808D60, compute path 7A8B70)
+class SageAIMoveAndTightenState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIMoveAndTightenState, "SageAIMoveAndTightenState")
+public:
+	SageAIMoveAndTightenState( StateMachine *machine ) : SageAIInternalMoveToState( machine, "SageAIMoveAndTightenState" )
+	{
+		m_checkForPath = false;
+		m_okToRepathTimes = 0;
+	}
+	SageAIMoveAndTightenState( StateMachine *machine, const char *name ) : SageAIInternalMoveToState( machine, name )
+	{
+		m_checkForPath = false;
+		m_okToRepathTimes = 0;
+	}
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+protected:
+	virtual Bool computePath() override;												///< compute the path
+	Int m_okToRepathTimes;
+	Bool m_checkForPath;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+};
+EMPTY_DTOR(SageAIMoveAndTightenState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 40 AIMoveAwayFromRepulsorsState (vtable C55C30: enter 8181E0, update 808E00, cleanup 808E50, compute path 7F0860)
+class SageAIMoveAwayFromRepulsorsState : public SageAIMoveAndTightenState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIMoveAwayFromRepulsorsState, "SageAIMoveAwayFromRepulsorsState")
+public:
+	SageAIMoveAwayFromRepulsorsState( StateMachine *machine ) : SageAIMoveAndTightenState( machine, "AIMoveAwayFromRepulsors" ) { }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+protected:
+	virtual Bool computePath() override;												///< compute the path
+
+};
+EMPTY_DTOR(SageAIMoveAwayFromRepulsorsState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 39 AIPickUpCrateState (vtable C56180: enter 7F09A0, update 81A070, cleanup 808C60, compute path 7F09E0)
+class SageAIPickUpCrateState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIPickUpCrateState, "SageAIPickUpCrateState")
+public:
+	SageAIPickUpCrateState( StateMachine *machine ) :
+		SageAIInternalMoveToState( machine, "AIAttackPickUpCrateState" )
+	{
+		// we're setting m_isInitialApproach to true in the constructor because we want the first pass
+		// through this state to allow a unit to attack incidental targets (if it is turreted)
+	}
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+protected:
+	virtual Bool computePath() override;												///< compute the path
+
+private:
+	Int			m_delayCounter;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+};
+EMPTY_DTOR(SageAIPickUpCrateState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 33 AIAttackMoveToState (vtable C58A80: enter 81A990, update 823B90, cleanup 80C1E0)
+class SageAIAttackMoveToState : public SageAIMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIAttackMoveToState, "SageAIAttackMoveToState")
+public:
+	SageAIAttackMoveToState( StateMachine *machine );
+	//virtual ~SageAIAttackMoveToState();
+
+	virtual Bool isAttack() const override { return m_attackMoveMachine ? m_attackMoveMachine->isInAttackState() : FALSE; }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+
+protected:
+	enum {ATTACK_RETRY_COUNT=5};
+	enum {ATTACK_CLOSE_ENOUGH_CELLS=8};
+	CommandSourceType	m_commandSrc;		// Original command source.  We switch to CMD_FROM_AI when auto-acquiring.
+	StateMachine *m_attackMoveMachine;
+	UnsignedInt		m_frameToSleepUntil;
+	Int						m_retryCount;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// 2 / 3 AIFollowWaypointPathState (vtable C563A0: enter 81AB30, update 823F20, cleanup 80C4A0)
+class SageAIFollowWaypointPathState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIFollowWaypointPathState, "SageAIFollowWaypointPathState")
+public:
+	SageAIFollowWaypointPathState( StateMachine *machine, Bool asGroup ) : m_isFollowWaypointPathState(true),
+		m_moveAsGroup(asGroup), SageAIInternalMoveToState( machine, "SageAIFollowWaypointPathState" )
+	{
+		m_angle = 0.0f;
+	}
+	SageAIFollowWaypointPathState( StateMachine *machine, Bool asGroup, Bool isFollow) :
+		m_isFollowWaypointPathState(isFollow), m_moveAsGroup(asGroup), SageAIInternalMoveToState( machine,
+																"SageAIFollowWaypointPathState" )
+	{
+		m_angle = 0.0f;
+	}
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+protected:
+	Coord2D m_groupOffset;
+	Real		m_angle;
+	Int  m_framesSleeping;
+	const Waypoint *m_currentWaypoint;
+	const Waypoint *m_priorWaypoint;
+	Bool m_appendGoalPosition;
+
+	const Bool m_moveAsGroup;
+	// this is necessary because we derive from FollowWaypointPathState, but we do not want to incur the
+	// expense of checking RTTI to determine whether we are actually a FollowWaypointPathState or not
+	const Bool m_isFollowWaypointPathState;	// derived classes should set this false.
+
+protected:
+	void computeGoal(Bool useGroupOffsets);
+	Real calcExtraPathDistance();
+	const Waypoint *getNextWaypoint();
+	Bool hasNextWaypoint();
+};
+EMPTY_DTOR(SageAIFollowWaypointPathState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 4 / 5 AIFollowWaypointPathExactState (vtable C56410: enter 81ADD0, update 80C570, cleanup 80C520)
+class SageAIFollowWaypointPathExactState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIFollowWaypointPathExactState, "SageAIFollowWaypointPathExactState")
+public:
+	SageAIFollowWaypointPathExactState( StateMachine *machine, Bool asGroup ) : m_moveAsGroup(asGroup),
+		m_lastWaypoint(nullptr),
+		SageAIInternalMoveToState( machine, "SageAIFollowWaypointPathExactState" ) { }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+protected:
+	const Waypoint *m_lastWaypoint;
+	const Bool m_moveAsGroup;
+};
+EMPTY_DTOR(SageAIFollowWaypointPathExactState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 34 / 35 AIAttackFollowWaypointPathState (vtable C58AE8: enter 81AF40, update 8241F0, cleanup 80C660)
+class SageAIAttackFollowWaypointPathState : public SageAIFollowWaypointPathState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIAttackFollowWaypointPathState, "SageAIAttackFollowWaypointPathState")
+public:
+	SageAIAttackFollowWaypointPathState( StateMachine *machine, Bool asGroup );
+	//virtual ~SageAIAttackFollowWaypointPathState();
+
+	virtual Bool isAttack() const override { return m_attackFollowMachine ? m_attackFollowMachine->isInAttackState() : FALSE; }
+
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+
+protected:
+	// We can (and want to) use the attack-move-to logic for when to attack and when to do a normal attack.
+	StateMachine *m_attackFollowMachine;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// 17 AIWanderState (vtable C58B60: enter 81AF70, update 80C6B0, cleanup 80C830)
+class SageAIWanderState : public SageAIFollowWaypointPathState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIWanderState, "SageAIWanderState")
+public:
+	SageAIWanderState( StateMachine *machine ) : SageAIFollowWaypointPathState( machine, false )
+	{
+#ifdef STATE_MACHINE_DEBUG
+		setName("SageAIWanderState");
+#endif
+		m_timer = 0;
+		m_waitFrames = 0;
+	}
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+protected:
+	Int		m_waitFrames;
+	Int		m_timer;
+};
+EMPTY_DTOR(SageAIWanderState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 41 AIWanderInPlaceState (vtable C56488: enter 81B0A0, update 81B1C0, cleanup 80C8B0)
+class SageAIWanderInPlaceState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIWanderInPlaceState, "SageAIWanderInPlaceState")
+public:
+	SageAIWanderInPlaceState( StateMachine *machine ) : SageAIInternalMoveToState( machine, "SageAIWanderInPlaceState" )
+	{
+		m_origin.zero();
+		m_waitFrames = 0;
+		m_timer = 0;
+	}
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+protected:
+	void computeWanderGoal();
+	Coord3D m_origin;									///< The point we're wandering around.
+	Int		m_waitFrames;
+	Int		m_timer;
+};
+EMPTY_DTOR(SageAIWanderInPlaceState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 18 AIPanicState (vtable C58BC8: enter 81B300, update 80C8F0, cleanup 80CA30)
+class SageAIPanicState : public SageAIFollowWaypointPathState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIPanicState, "SageAIPanicState")
+public:
+	SageAIPanicState( StateMachine *machine ) : SageAIFollowWaypointPathState( machine, false)
+	{
+#ifdef STATE_MACHINE_DEBUG
+		setName("SageAIPanicState");
+#endif
+	}
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+protected:
+	Int		m_waitFrames;
+	Int		m_timer;
+};
+EMPTY_DTOR(SageAIPanicState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 6 / 7 AIFollowPathState (vtable C561E8: enter 81A090, update 80BB10, cleanup 80BA70)
+class SageAIFollowPathState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIFollowPathState, "SageAIFollowPathState")
+public:
+	SageAIFollowPathState( StateMachine *machine, AsciiString name = "SageAIFollowPathState" ) :
+		m_adjustFinal(true),
+		m_adjustFinalOverride(false),
+		m_index(0),
+		m_retryCount(10),
+		SageAIInternalMoveToState( machine, name ) { }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+
+protected:
+
+	Int getCurPathIndex() const { return m_index; }
+	void setAdjustFinalDestination(Bool b) { m_adjustFinal = b; }
+	void setAdjustFinalDestinationEvenIfNotDoingGroundMovement(Bool b) { m_adjustFinalOverride = b; }
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	Int m_index;																		///< current path index
+	Bool m_adjustFinal;
+	Bool m_adjustFinalOverride;
+	Int m_retryCount;
+};
+EMPTY_DTOR(SageAIFollowPathState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 28 / 29 AIMoveAndEvacuateState (vtable C562C0: enter 81A910, update 830680, cleanup 80C080)
+class SageAIMoveAndEvacuateState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIMoveAndEvacuateState, "SageAIMoveAndEvacuateState")
+public:
+	SageAIMoveAndEvacuateState( StateMachine *machine ) : SageAIInternalMoveToState( machine, "SageAIMoveAndEvacuateState" )
+	{
+		m_origin.zero();
+	}
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	Coord3D m_origin;													///< current position - set as goal on exit in case we follow with MoveToAndDelete.
+};
+EMPTY_DTOR(SageAIMoveAndEvacuateState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 30 AIMoveAndDeleteState (vtable C56330: enter 81AA70, update 823E70, cleanup 80D4D0)
+class SageAIMoveAndDeleteState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIMoveAndDeleteState, "SageAIMoveAndDeleteState")
+public:
+	SageAIMoveAndDeleteState( StateMachine *machine ) : SageAIInternalMoveToState( machine, "SageAIMoveAndDeleteState" )
+	{
+		m_appendGoalPosition = FALSE;
+	}
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+protected:
+	Bool m_appendGoalPosition;
+};
+EMPTY_DTOR(SageAIMoveAndDeleteState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 8 AIWaitState (vtable C52F28: enter and update 8805C0, return 0)
+class SageAIWaitState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIWaitState, "SageAIWaitState")
+public:
+	SageAIWaitState( StateMachine *machine ) : State( machine,"SageAIWaitState" ) { }
+	virtual StateReturnType update() override;
+protected:
+	// snapshot interface STUBBED.
+	virtual void crc( Xfer *xfer ) override {};
+	virtual void xfer( Xfer *xfer ) override {XferVersion cv = 1;	XferVersion v = cv; xfer->xferVersion( &v, cv );}
+	virtual void loadPostProcess() override {};
+};
+EMPTY_DTOR(SageAIWaitState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// AIAttackFireWeaponState (vtable C52E48: enter 7FBC90, update 7FBE90, cleanup 7F0D00)
+class SageAIAttackFireWeaponState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIAttackFireWeaponState, "SageAIAttackFireWeaponState")
+public:
+	SageAIAttackFireWeaponState( StateMachine *machine, NotifyWeaponFiredInterface* att ) :
+		State( machine, "SageAIAttackFireWeaponState" ),
+		m_att(att)
+	{
+	}
+	virtual Bool isAttack() const override { return TRUE; }
+	virtual StateReturnType update() override { return updateSage(); }
+	virtual void onExit( StateExitType status ) override { onExitSage( status ); }
+	virtual StateReturnType onEnter() override { return onEnterSage(); }
+protected:
+	// snapshot interface STUBBED.
+	virtual void crc( Xfer *xfer ) override {};
+	virtual void xfer( Xfer *xfer ) override {XferVersion cv = 1;	XferVersion v = cv; xfer->xferVersion( &v, cv );}
+	virtual void loadPostProcess() override {};
+private:
+	NotifyWeaponFiredInterface *const m_att;		// this is NOT owned by us and should not be freed
+
+	// (SageAIStatesShared.inl)
+	StateReturnType onEnterSage();
+	StateReturnType updateSage();
+	void onExitSage( StateExitType status );
+};
+EMPTY_DTOR(SageAIAttackFireWeaponState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 13 AIDeadState (vtable C529A0: enter 8082B0, update 7EE860, cleanup 8020F0; mode 7's UnitAIDeadState C51020: enter 801FF0, the same two)
+class SageAIDeadState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIDeadState, "SageAIDeadState")
+public:
+	SageAIDeadState( StateMachine *machine ) : State( machine, "SageAIDeadState" ) { }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+protected:
+	// snapshot interface STUBBED.
+	virtual void crc( Xfer *xfer ) override {};
+	virtual void xfer( Xfer *xfer ) override {XferVersion cv = 1;	XferVersion v = cv; xfer->xferVersion( &v, cv );}
+	virtual void loadPostProcess() override {};
+};
+EMPTY_DTOR(SageAIDeadState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 15 AIEnterState (vtable C564F8: enter 81B9B0, update 830760, cleanup 824D40)
+class SageAIEnterState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIEnterState, "SageAIEnterState")
+protected:
+	ObjectID m_entryToClear;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+public:
+	SageAIEnterState( StateMachine *machine ) : SageAIInternalMoveToState( machine, "SageAIEnterState" ) { }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+};
+EMPTY_DTOR(SageAIEnterState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 38 AIExitState (vtable C53410: enter 7F1580, update 7F15D0, cleanup 824F20)
+class SageAIExitState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIExitState, "SageAIExitState")
+protected:
+	ObjectID m_entryToClear;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+public:
+	SageAIExitState( StateMachine *machine ) : State( machine, "SageAIExitState" ) { }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+};
+EMPTY_DTOR(SageAIExitState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 36 / 37 AIFaceState (vtable C53E50: enter 7F1D40, update 830B40)
+class SageAIFaceState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIFaceState, "SageAIFaceState")
+public:
+	SageAIFaceState( StateMachine *machine, Bool obj ) : State( machine, "SageAIFaceState" ), m_canTurnInPlace(false), m_obj(obj) { }
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+protected:
+	// snapshot interface .
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+protected:
+	const Bool m_obj;
+	Bool m_canTurnInPlace;
+};
+EMPTY_DTOR(SageAIFaceState)

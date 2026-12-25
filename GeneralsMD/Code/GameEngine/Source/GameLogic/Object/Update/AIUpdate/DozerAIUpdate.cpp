@@ -1451,7 +1451,7 @@ void DozerAIUpdateModuleData::buildFieldParse( MultiIniFieldParse& p)
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 DozerAIUpdate::DozerAIUpdate( Thing *thing, const ModuleData* moduleData ) :
-							 AIUpdateInterface( thing, moduleData )
+							 ZHAIUpdateInterface( thing, moduleData )
 
 {
 	Int i, j;
@@ -1597,7 +1597,7 @@ UpdateSleepTime DozerAIUpdate::update()
 
 	// extend the normal AI system
 	UpdateSleepTime result;
-	result = AIUpdateInterface::update();
+	result = ZHAIUpdateInterface::update();
 
 	// do nothing if we're dead
 	///@todo shouldn't this be at a higher level?
@@ -2469,7 +2469,7 @@ void DozerAIUpdate::aiDoCommand(const AICommandParms* parms)
 					return; // just ignore it.  jba.
 				}
 				// issue the command
-				AIUpdateInterface::aiDoCommand(parms);
+				ZHAIUpdateInterface::aiDoCommand(parms);
 				break;
 			}
 
@@ -2510,7 +2510,7 @@ void DozerAIUpdate::aiDoCommand(const AICommandParms* parms)
 				cancelTask( getCurrentTask() );
 
 			// issue the command
-			AIUpdateInterface::aiDoCommand(parms);
+			ZHAIUpdateInterface::aiDoCommand(parms);
 
 			// when a player issues commands, this will cause the dozer to re-evaluate what it's doing
 			if( parms->m_cmdSource == CMD_FROM_PLAYER )
@@ -2544,7 +2544,7 @@ void DozerAIUpdate::finishBuildingSound()
 void DozerAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2566,7 +2566,7 @@ void DozerAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 	Int numTasks = DOZER_NUM_TASKS;
 	xfer->xferInt(&numTasks);
@@ -2610,7 +2610,7 @@ void DozerAIUpdate::xfer( Xfer *xfer )
 void DozerAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }
 
 

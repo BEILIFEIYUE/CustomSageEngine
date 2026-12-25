@@ -69,6 +69,7 @@
 #include "Common/OpenCNCRules.h"
 #include "Common/StateMachine.h"
 #include "GameLogic/AIStateMachine.h"
+#include "GameLogic/SageAIStates.h"
 
 #include <vector>
 
@@ -258,7 +259,7 @@ Int takeCommandArg();
 /// -dumpFsmTables: the tables built in, to a file (nullptr / "": stdout)
 void dumpTables( const char *path );
 
-/// the neutral row: Generals' state of AIStateType def.param, as AIStateMachine's constructor makes it
+/// the neutral row: the plain state of AIStateType def.param (SageAIStates.h), or Generals' where that has none yet
 State *makeGenerals( StateMachine *machine, const StateDef &def );
 /// the gap row: behaves as the idle state; written to the gap log ("[ra3gap]") the first time it is entered
 State *makeGap( StateMachine *machine, const StateDef &def );
@@ -273,7 +274,7 @@ void registerRA3Tables();		///< RA3FsmTable.cpp: Red Alert 3 and Uprising
 
 //-----------------------------------------------------------------------------------------------------------
 /// the root machine of an AI module, from its game's table
-class SageMachine : public AIStateMachine
+class SageMachine : public SageAIStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageMachine, "SageMachine" );
 
@@ -529,5 +530,5 @@ protected:
 	virtual void loadPostProcess() override;
 
 private:
-	AIIdleState *m_idle;
+	SageAIIdleState *m_idle;
 };

@@ -28,6 +28,8 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/GlobalData.h"
+#include "GameLogic/SageAIStates.h"
 #include "Common/Player.h"
 #include "Common/ResourceGatheringManager.h"
 #include "Common/ThingTemplate.h"
@@ -66,11 +68,14 @@ enum {
 //-------------------------------------------------------------------------------------------------
 AIStateMachine* SupplyTruckAIUpdate::makeStateMachine()
 {
-	return newInstance(AIStateMachine)( getObject(), "SupplyTruckAIUpdateMachine");
+	// (Command & Conquer 3's and Kane's Wrath's harvester may still be this module: SageObjectImport.cpp)
+	if (TheGlobalData->m_ra3Only)
+		return newInstance(SageAIStateMachine)( getObject(), "SupplyTruckAIUpdateMachine", nullptr );
+	return newInstance(ZHAIStateMachine)( getObject(), "SupplyTruckAIUpdateMachine");
 }
 
 //-------------------------------------------------------------------------------------------------
-SupplyTruckAIUpdate::SupplyTruckAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdateInterface( thing, moduleData )
+SupplyTruckAIUpdate::SupplyTruckAIUpdate( Thing *thing, const ModuleData* moduleData ) : ZHAIUpdateInterface( thing, moduleData )
 {
 	m_supplyTruckStateMachine = nullptr;
 	m_preferredDock = INVALID_ID;
@@ -102,7 +107,7 @@ UpdateSleepTime SupplyTruckAIUpdate::update()
 	UpdateSleepTime mine = IS_STATE_SLEEP(stRet) ? UPDATE_SLEEP(GET_STATE_SLEEP_FRAMES(stRet)) : UPDATE_SLEEP_NONE;
 
 	// extend
-	UpdateSleepTime ret = AIUpdateInterface::update();
+	UpdateSleepTime ret = ZHAIUpdateInterface::update();
 
 	return (mine < ret) ? mine : ret;
 }
@@ -197,13 +202,13 @@ void SupplyTruckAIUpdate::privateIdle(CommandSourceType cmdSource)
 	if( cmdSource == CMD_FROM_PLAYER )
 		setForceBusyState(TRUE);
 
-	AIUpdateInterface::privateIdle(cmdSource);
+	ZHAIUpdateInterface::privateIdle(cmdSource);
 }
 
 //----------------------------------------------------------------------------------------
 void SupplyTruckAIUpdate::privateDock( Object *dock, CommandSourceType cmdSource )
 {
-	AIUpdateInterface::privateDock( dock, cmdSource );
+	ZHAIUpdateInterface::privateDock( dock, cmdSource );
 
 	// If this is a command from a player, I will remember this as my favorite dock to override
 	// ResourceManager searches.
@@ -256,7 +261,7 @@ Real SupplyTruckAIUpdate::getWarehouseScanDistance() const
 void SupplyTruckAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -267,7 +272,7 @@ void SupplyTruckAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 	xfer->xferSnapshot(m_supplyTruckStateMachine);
 	xfer->xferObjectID(&m_preferredDock);
@@ -286,7 +291,7 @@ void SupplyTruckAIUpdate::xfer( Xfer *xfer )
 void SupplyTruckAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }
 
 //----------------------------------------------------------------------------------------

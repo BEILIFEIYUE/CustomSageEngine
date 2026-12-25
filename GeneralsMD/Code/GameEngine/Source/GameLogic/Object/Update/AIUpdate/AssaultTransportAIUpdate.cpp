@@ -49,7 +49,7 @@
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-AssaultTransportAIUpdate::AssaultTransportAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdateInterface( thing, moduleData )
+AssaultTransportAIUpdate::AssaultTransportAIUpdate( Thing *thing, const ModuleData* moduleData ) : ZHAIUpdateInterface( thing, moduleData )
 {
 	m_currentMembers = MAX_TRANSPORT_SLOTS; //First time, max it out, to ensure clearing arrays in reset.
 	reset();
@@ -115,7 +115,7 @@ void AssaultTransportAIUpdate::aiDoCommand(const AICommandParms* parms)
 
 	//Note, in both cases, the transport will fire a dummy DEPLOY weapon that will trigger the
 	//evacuation of the troops.
-	AIUpdateInterface::aiDoCommand( parms );
+	ZHAIUpdateInterface::aiDoCommand( parms );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -132,7 +132,7 @@ void AssaultTransportAIUpdate::beginAssault( const Object *designatedTarget ) co
 //-------------------------------------------------------------------------------------------------
 Bool AssaultTransportAIUpdate::isIdle() const
 {
-	return AIUpdateInterface::isIdle();
+	return ZHAIUpdateInterface::isIdle();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -371,7 +371,7 @@ UpdateSleepTime AssaultTransportAIUpdate::update()
 	}
 	*/
 
-	/*UpdateSleepTime ret =*/ AIUpdateInterface::update();
+	/*UpdateSleepTime ret =*/ ZHAIUpdateInterface::update();
 	//return (mine < ret) ? mine : ret;
 	/// @todo srj -- someday, make sleepy. for now, must not sleep.
 	return UPDATE_SLEEP_NONE;
@@ -486,7 +486,7 @@ void AssaultTransportAIUpdate::giveFinalOrders()
 void AssaultTransportAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -508,7 +508,7 @@ void AssaultTransportAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 	xfer->xferInt( &m_currentMembers );
 
@@ -546,6 +546,6 @@ void AssaultTransportAIUpdate::xfer( Xfer *xfer )
 void AssaultTransportAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }
 

@@ -129,6 +129,7 @@
 #include "GameLogic/Module/HeightDieUpdate.h"
 #include "GameLogic/Module/HordeUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 #include "GameLogic/Module/LaserUpdate.h"
 #include "GameLogic/Module/PointDefenseLaserUpdate.h"
 #include "GameLogic/Module/CleanupHazardUpdate.h"
@@ -668,7 +669,8 @@ void ModuleFactory::init()
 	addModule( HeightDieUpdate );
 	addModule( ChinookAIUpdate );
 	addModule( JetAIUpdate );
-	addModule( AIUpdateInterface );
+	addModuleInternal( ZHAIUpdateInterface::friend_newModuleInstance, ZHAIUpdateInterface::friend_newModuleData, ZHAIUpdateInterface::getModuleType(),
+		AsciiString( "AIUpdateInterface" ), ZHAIUpdateInterface::getInterfaceMask() );
 	addModule( SupplyTruckAIUpdate );
 	addModule( DeliverPayloadAIUpdate );
 	addModule( HackInternetAIUpdate );

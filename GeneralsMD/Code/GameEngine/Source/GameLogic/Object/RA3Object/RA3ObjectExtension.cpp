@@ -394,11 +394,11 @@ void RA3ObjectExtension::applyMapStance(Dict *properties)
 	Bool exists;
 	// (Red Alert 3): WorldBuilder initial stance (0=GUARD, 1=AGGRESSIVE, 2=HOLD_POSITION, 3=HOLD_FIRE)
 	const Int valInt = properties->getInt(NAMEKEY("objectInitialStance"), &exists);
-	if (exists && valInt >= 0 && valInt < AIUpdateInterface::UNIT_STANCE_COUNT)
+	if (exists && valInt >= 0 && valInt < RA3AIUpdateInterface::UNIT_STANCE_COUNT)
 	{
 		if (RA3StancesBehavior *sb = RA3StancesBehavior::of(m_object))
 			sb->setStance(valInt);
-		if (AIUpdateInterface *ai = m_object->getAIUpdateInterface())
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(m_object->getAIUpdateInterface()))
 			ai->setUnitStance(valInt);
 	}
 }

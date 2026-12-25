@@ -1078,7 +1078,11 @@ const SupplyTruckAIInterface *RA3AIUpdateInterface::getSupplyTruckAIInterface() 
 void RA3AIUpdateInterface::destroyPath()
 {
 	m_ra3PathPartial = FALSE;
-	AIUpdateInterface::destroyPath();
+	deleteInstance(m_path);
+	m_path = nullptr;
+	m_waitingForPath = FALSE;
+	m_isAttackPath = FALSE;
+	setLocomotorGoalNone();
 }
 
 void RA3AIUpdateInterface::friend_startingMove()
@@ -1099,7 +1103,9 @@ Bool RA3AIUpdateInterface::isPathAvailable( const Coord3D *destination ) const
 {
 	if( RA3Pathfinder::ra3GZQuick2New() )
 		return RA3Pathfinder::get()->ra3QuickReach( "isPathAvailable", getObject(), getPathfindLocoProps(), getObject()->getPosition(), destination );
-	return AIUpdateInterface::isPathAvailable( destination );
+	if( destination == nullptr )
+		return FALSE;
+	return TheAI->pathfinder()->gzNotedQuick( "AIUpdateInterface::isPathAvailable", getPathfindLocoProps(), getObject()->getPosition(), destination );	// (GZ2)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1183,7 +1189,21 @@ void RA3AIUpdateInterface::privateIdle( CommandSourceType cmdSource )
 {
 	if (RA3OreMinerBehavior *ra3Miner = RA3OreMinerBehavior::of(getObject()))
 		ra3Miner->onPrivateIdle(cmdSource);
-	AIUpdateInterface::privateIdle(cmdSource);
+	if (getObject()->isKindOf(KINDOF_PROJECTILE))
+		return;
+
+	getStateMachine()->clear();
+	getStateMachine()->setState( AI_IDLE );
+	setLastCommandSource( cmdSource );
+	onStopOrder(cmdSource);
+
+	// those inside stop too
+	const ContainModuleInterface *contain = getObject()->getContain();
+	const ContainedItemsList *items = contain != nullptr ? contain->getContainedItemsList() : nullptr;
+	if (items != nullptr)
+		for (Object *inside : *items)
+			if (AIUpdateInterface *ai = inside != nullptr ? inside->getAI() : nullptr)
+				ai->aiIdle(cmdSource);
 }
 
 void RA3AIUpdateInterface::onStopOrder( CommandSourceType cmdSource )
@@ -1219,13 +1239,38 @@ UpdateSleepTime RA3AIUpdateInterface::updateAttackingLocomotorSet()
 {
 	if (ra3AttackSetAimOn())
 		return UPDATE_SLEEP_FOREVER;
-	return AIUpdateInterface::updateAttackingLocomotorSet();
+	const Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	if (isAttacking())
+	{
+		if (m_curLocomotorSet != LOCOMOTORSET_ATTACKING)
+			chooseLocomotorSet(LOCOMOTORSET_ATTACKING);
+		return UPDATE_SLEEP_FOREVER;
+	}
+	if (m_curLocomotorSet != LOCOMOTORSET_ATTACKING)
+		return UPDATE_SLEEP_FOREVER;
+	UnsignedInt lastShot = 0;
+	for (Int i = 0; i < obj->getWeaponSlotCount(); ++i)
+		if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)i))
+			lastShot = max(lastShot, w->getLastShotFrame());
+	const UnsignedInt until = lastShot + getCurLocomotorResubmergeDelay();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now >= until)
+	{
+		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+		return UPDATE_SLEEP_FOREVER;
+	}
+	return UPDATE_SLEEP(until - now);
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIUpdateInterface::isMovingAwayFrom( Object *obj ) const
 {
-	return ra3YieldOn() ? ra3GivingWayTo(obj->getID()) : AIUpdateInterface::isMovingAwayFrom(obj);
+	const ObjectID id = obj->getID();
+	if (ra3YieldOn())
+		return ra3GivingWayTo(id);
+	return m_stateMachine->aiStateTypeOf( m_stateMachine->getTemporaryState() ) == AI_MOVE_OUT_OF_THE_WAY && (m_moveOutOfWay1 == id || m_moveOutOfWay2 == id);
 }
 
 void RA3AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType cmdSource )
@@ -1267,7 +1312,35 @@ void RA3AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceT
 		return;
 	}
 
-	AIUpdateInterface::privateMoveAwayFromUnit(unit, cmdSource);
+	// (without the giving way above, ra3YieldOn) as Zero Hour's: a path out of its way for ten seconds
+	const ObjectID id = unit->getID();
+	if (m_stateMachine->aiStateTypeOf( m_stateMachine->getTemporaryState() ) == AI_MOVE_OUT_OF_THE_WAY && (m_moveOutOfWay1 == id || m_moveOutOfWay2 == id))
+	{
+		if (m_isBlocked)
+			setIgnoreCollisionTime(LOGICFRAMES_PER_SECOND*2);
+		return;
+	}
+	m_moveOutOfWay2 = m_moveOutOfWay1;
+	m_moveOutOfWay1 = id;
+	Object *before = TheGameLogic->findObjectByID(m_moveOutOfWay2);
+	Path *pathBefore = before != nullptr && before->getAI() != nullptr ? before->getAI()->getPath() : nullptr;
+	Path *unitPath = unit->getAI() != nullptr ? unit->getAI()->getPath() : nullptr;
+	if (unitPath == nullptr)
+		return;
+	Path *newPath = TheAI->pathfinder()->getMoveAwayFromPath(getObject(), unit, unitPath, before, pathBefore);
+	if (newPath == nullptr && !canPathThroughUnits())
+	{
+		setCanPathThroughUnits(TRUE);
+		newPath = TheAI->pathfinder()->getMoveAwayFromPath(getObject(), unit, unitPath, before, pathBefore);
+	}
+	if (newPath == nullptr)
+		return;
+	destroyPath();
+	m_path = newPath;
+	wakeUpNow();
+	m_stateMachine->setTemporaryState(AI_MOVE_OUT_OF_THE_WAY, 10*LOGICFRAMES_PER_SECOND);
+	if (m_path != nullptr && !getObject()->isKindOf(KINDOF_NO_COLLIDE))
+		TheAI->pathfinder()->moveAllies(getObject(), m_path);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1305,7 +1378,7 @@ void RA3AIUpdateInterface::startEntering()
 			return;
 		}
 	}
-	AIUpdateInterface::startEntering();
+	getStateMachine()->setState( AI_ENTER );
 }
 
 void RA3AIUpdateInterface::privateDock( Object *obj, CommandSourceType cmdSource )
@@ -1313,7 +1386,12 @@ void RA3AIUpdateInterface::privateDock( Object *obj, CommandSourceType cmdSource
 	if (RA3OreMinerBehavior *ra3Miner = RA3OreMinerBehavior::of(getObject()))
 		if (ra3Miner->onPrivateDock(this, obj, cmdSource))
 			return;
-	AIUpdateInterface::privateDock(obj, cmdSource);
+	if (!getObject()->isMobile())
+		return;
+	getStateMachine()->clear();
+	getStateMachine()->setGoalObject( obj );
+	setLastCommandSource( cmdSource );
+	getStateMachine()->setState( AI_DOCK );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1324,25 +1402,32 @@ const Coord3D *RA3AIUpdateInterface::getCurrentVictimPos() const
 		!(multi2Old != nullptr && multi2Old[0] == '1') && getStateMachine() != nullptr &&
 		getStateMachine()->getGoalObject() == nullptr && getAIStateType() == AI_ATTACK_POSITION)
 		return getStateMachine()->getGoalPosition();
-	return AIUpdateInterface::getCurrentVictimPos();
+	return getObject()->testStatus(OBJECT_STATUS_IS_ATTACKING) && m_currentVictimID == INVALID_ID ? getStateMachine()->getGoalPosition() : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3AIUpdateInterface::wakeUpAndAttemptToTarget()
 {
-	if (!ra3ScanTimerOn())
-		AIUpdateInterface::wakeUpAndAttemptToTarget();
+	if (ra3ScanTimerOn() || !isIdle())
+		return;
+	m_nextMoodCheckTime = TheGameLogic->getFrame();
+	m_randomlyOffsetMoodCheck = TRUE;
 }
 
 void RA3AIUpdateInterface::resetNextMoodCheckTime()
 {
-	if (!ra3ScanTimerOn())
-		AIUpdateInterface::resetNextMoodCheckTime();
+	if (ra3ScanTimerOn())
+		return;
+	m_nextMoodCheckTime = TheGameLogic->getFrame() + TheAI->getAiData()->m_forceIdleFramesCount;
+	m_randomlyOffsetMoodCheck = TRUE;
 }
 
 Bool RA3AIUpdateInterface::canAutoAcquireWhileStealthed() const
 {
-	return RA3WeaponStatuses::hasFieldInvisibilityGrant( getObject() ) || AIUpdateInterface::canAutoAcquireWhileStealthed();
+	if (RA3WeaponStatuses::hasFieldInvisibilityGrant( getObject() ))
+		return TRUE;
+	StealthUpdate *stealth = getObject()->getStealth();
+	return (stealth != nullptr && stealth->isGrantedBySpecialPower()) || (getRA3AIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed) != 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1378,7 +1463,12 @@ void RA3AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSourc
 	if (horde == nullptr || !me->isMobile() || !CC3HordeContain::enterOn() || !CC3HordeContain::takesSquads( obj )
 		|| !TheActionManager->canEnterObject( me, obj, cmdSource, DONT_CHECK_CAPACITY ))
 	{
-		AIUpdateInterface::privateEnter( obj, cmdSource );
+		if (!me->isMobile() || !TheActionManager->canEnterObject( me, obj, cmdSource, DONT_CHECK_CAPACITY ))
+			return;
+		getStateMachine()->clear();
+		getStateMachine()->setGoalObject( obj );
+		setLastCommandSource( cmdSource );
+		startEntering();
 		return;
 	}
 	if (!horde->mayEnter( obj ))

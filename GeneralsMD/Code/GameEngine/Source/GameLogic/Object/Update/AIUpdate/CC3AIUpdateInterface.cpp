@@ -23,7 +23,7 @@
 #include "Common/ActionManager.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIStateMachine.h"
+#include "GameLogic/SageAIStates.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3AIUpdateInterface.h"
 #include "GameLogic/Module/CC3CreateAndEnterObjectSpecialPower.h"
@@ -40,12 +40,12 @@
 //-------------------------------------------------------------------------------------------------
 /// 56 AIMoveToPositionAndEnterState (59155D, 5A48B0, 598E69): it tells the transport that it wants to get in, goes there, and gets
 /// in once that has landed. (Not here: letting an enemy's passengers out of it first)
-class CC3MoveToPositionAndEnterState : public AIMoveToState
+class CC3MoveToPositionAndEnterState : public SageAIMoveToState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3MoveToPositionAndEnterState, "CC3MoveToPositionAndEnterState" )
 public:
 	enum { ID = 56 };
-	CC3MoveToPositionAndEnterState( StateMachine *machine ) : AIMoveToState( machine ), m_told( INVALID_ID ) { }
+	CC3MoveToPositionAndEnterState( StateMachine *machine ) : SageAIMoveToState( machine ), m_told( INVALID_ID ) { }
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
 	virtual void onExit( StateExitType status ) override;
@@ -56,7 +56,7 @@ protected:
 		XferVersion currentVersion = 1;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
-		AIMoveToState::xfer( xfer );
+		SageAIMoveToState::xfer( xfer );
 		xfer->xferObjectID( &m_told );
 	}
 
@@ -71,7 +71,7 @@ StateReturnType CC3MoveToPositionAndEnterState::onEnter()
 	if (target == nullptr || target->getContain() == nullptr)
 		return STATE_FAILURE;
 	obj->getAI()->ignoreObstacle( target );
-	const StateReturnType status = AIMoveToState::onEnter();
+	const StateReturnType status = SageAIMoveToState::onEnter();
 	target->getContain()->onObjectWantsToEnterOrExit( obj, WANTS_TO_ENTER );
 	m_told = target->getID();
 	return status == STATE_SUCCESS ? STATE_CONTINUE : status;
@@ -84,7 +84,7 @@ StateReturnType CC3MoveToPositionAndEnterState::update()
 	if (target == nullptr || target->isEffectivelyDead() ||
 	    !TheActionManager->canEnterObject( obj, target, ai->getLastCommandSource(), CHECK_CAPACITY ))
 		return STATE_FAILURE;
-	StateReturnType status = AIMoveToState::update();
+	StateReturnType status = SageAIMoveToState::update();
 	const CC3TransportHelicopterAIUpdate *flies = CC3TransportHelicopterAIUpdate::of( target );
 	if (flies != nullptr && !flies->isLanded())
 		return STATE_CONTINUE;
@@ -111,7 +111,7 @@ void CC3MoveToPositionAndEnterState::onExit( StateExitType status )
 	if (target != nullptr && target->getContain() != nullptr)
 		target->getContain()->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
 	m_told = INVALID_ID;
-	AIMoveToState::onExit( status );
+	SageAIMoveToState::onExit( status );
 }
 
 static State *makeMoveAndEnter( StateMachine *machine, const SageFsm::StateDef & ) { return newInstance(CC3MoveToPositionAndEnterState)( machine ); }

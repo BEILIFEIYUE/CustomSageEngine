@@ -1188,7 +1188,7 @@ Bool onCollide( Object *obj, Object *other )
 	// a stand-in), or a tie and 6EF7A0 (it beats me: beatsMe). GGC_RA3_TIEBREAK_OLD=1: Generals' hasHigherPathPriority
 	const Bool tieOld = envOn( GGC_LOGIC_ENV("GGC_RA3_TIEBREAK_OLD") );
 	const Int prio = tieOld ? 0 : priorityOrder( obj, other );
-	const Bool iYield = tieOld ? aiOther->hasHigherPathPriority( ai ) : (prio < 0 || (prio == 0 && beatsMe( other, obj )));
+	const Bool iYield = tieOld ? RA3AIUpdateInterface::fromAI(aiOther)->hasHigherPathPriority( obj ) : (prio < 0 || (prio == 0 && beatsMe( other, obj )));
 	if ((cls == 2 || cls == 6) && logsPair( obj, other ))	// (M3 commit D) the priorities (PathPriority + 100: priorityValue)
 		fprintf(stderr, "[push] f%u %u %s vs %u %s: class %d, %s, priorities %d / %d (PathPriority + 100 to a rally point)\n",
 			now, (unsigned)obj->getID(), obj->getTemplate()->getName().str(), (unsigned)other->getID(),

@@ -30,7 +30,7 @@
 #include "Common/STLTypedefs.h"
 #include "Common/GameMemory.h"
 #include "GameLogic/AIStateMachine.h"
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -63,7 +63,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class JetAIUpdate : public AIUpdateInterface
+class JetAIUpdate : public ZHAIUpdateInterface
 {
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( JetAIUpdate, "JetAIUpdate" )

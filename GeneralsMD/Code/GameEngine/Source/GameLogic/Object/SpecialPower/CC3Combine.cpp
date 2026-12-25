@@ -28,8 +28,8 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Combine.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -82,7 +82,7 @@ void CC3CombineUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 CC3CombineUpdate::CC3CombineUpdate( Thing *thing, const ModuleData *moduleData )
 	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_target(INVALID_ID), m_nextMove(0),
-	  m_savedStance(AIUpdateInterface::UNIT_STANCE_GUARD)
+	  m_savedStance(RA3AIUpdateInterface::UNIT_STANCE_GUARD)
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
@@ -129,11 +129,11 @@ Bool CC3CombineUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplat
 		return FALSE;
 	}
 	// (on its way it does not stop to fight: HOLD_FIRE till it has combined or given up, then its stance again)
-	if (AIUpdateInterface *ai = getObject()->getAI())
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(getObject()))
 	{
 		if (m_state == STATE_IDLE)
 			m_savedStance = ai->getUnitStance();
-		ai->setUnitStance(AIUpdateInterface::UNIT_STANCE_HOLD_FIRE);
+		ai->setUnitStance(RA3AIUpdateInterface::UNIT_STANCE_HOLD_FIRE);
 	}
 	m_state = STATE_APPROACH;
 	m_target = targetObj->getID();
@@ -165,11 +165,11 @@ void CC3CombineUpdate::setCombined( Object *vehicle, Bool on )
 			u->setChild(on ? obj->getID() : INVALID_ID);
 	}
 	// (meanwhile it holds its position: what is in its weapon's range from the vehicle; after, its stance again)
-	if (AIUpdateInterface *ai = obj->getAI())
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
 	{
 		if (!obj->isEffectivelyDead())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
-		ai->setUnitStance(on ? (Int)AIUpdateInterface::UNIT_STANCE_HOLD_POSITION : m_savedStance);
+		ai->setUnitStance(on ? (Int)RA3AIUpdateInterface::UNIT_STANCE_HOLD_POSITION : m_savedStance);
 	}
 }
 
@@ -240,7 +240,7 @@ UpdateSleepTime CC3CombineUpdate::update()
 		return UPDATE_SLEEP_NONE;
 	}
 	// approaching: the vehicle gone, or no longer one to combine with: nothing more
-	AIUpdateInterface *ai = obj->getAI();
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
 	if (ai == nullptr || !mayCombineWith(vehicle))
 	{
 		m_state = STATE_IDLE;

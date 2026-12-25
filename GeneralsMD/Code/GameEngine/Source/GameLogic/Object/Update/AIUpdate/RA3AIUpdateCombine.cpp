@@ -122,7 +122,7 @@ Bool RA3AIUpdateInterface::processCollision( PhysicsBehavior *physics, Object *o
 		return FALSE;
 	if (std::find( m_combineChildren.begin(), m_combineChildren.end(), other->getID() ) != m_combineChildren.end())
 		return FALSE;
-	return AIUpdateInterface::processCollision( physics, other );
+	return oldProcessCollision( other );
 }
 
 //-------------------------------------------------------------------------------------------------

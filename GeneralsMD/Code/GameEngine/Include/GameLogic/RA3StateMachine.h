@@ -45,7 +45,7 @@
 
 #pragma once
 
-#include "GameLogic/AIStateMachine.h"
+#include "GameLogic/SageAIStates.h"
 
 /// Red Alert 3's state numbers (its AIStateType) and the translation to and from Generals' AIStateType
 namespace RA3States
@@ -79,7 +79,7 @@ namespace RA3States
 	const char *name( StateID ra3State );
 }
 
-class RA3StateMachine : public AIStateMachine
+class RA3StateMachine : public SageAIStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StateMachine, "RA3StateMachine" );
 

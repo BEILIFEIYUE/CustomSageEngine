@@ -113,7 +113,7 @@ void MissileAIUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-MissileAIUpdate::MissileAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdateInterface( thing, moduleData )
+MissileAIUpdate::MissileAIUpdate( Thing *thing, const ModuleData* moduleData ) : ZHAIUpdateInterface( thing, moduleData )
 {
 	const MissileAIUpdateModuleData* d = getMissileAIUpdateModuleData();
 
@@ -742,7 +742,7 @@ UpdateSleepTime MissileAIUpdate::update()
 			break;
 	}
 
-	/*UpdateSleepTime ret =*/ AIUpdateInterface::update();
+	/*UpdateSleepTime ret =*/ ZHAIUpdateInterface::update();
 
 #if 1
 	// srj sez: doh, why was this never in place? I guess 'cuz so few "smart" missiles ever go in
@@ -848,7 +848,7 @@ void MissileAIUpdate::projectileNowJammed()
 void MissileAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -864,7 +864,7 @@ void MissileAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 	if (version>=2) {
 		xfer->xferCoord3D(&m_originalTargetPos);
@@ -932,5 +932,5 @@ void MissileAIUpdate::xfer( Xfer *xfer )
 void MissileAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }

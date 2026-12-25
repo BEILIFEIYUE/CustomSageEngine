@@ -127,7 +127,7 @@ void FlightDeckBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-FlightDeckBehavior::FlightDeckBehavior( Thing *thing, const ModuleData* moduleData ) : AIUpdateInterface( thing, moduleData )
+FlightDeckBehavior::FlightDeckBehavior( Thing *thing, const ModuleData* moduleData ) : ZHAIUpdateInterface( thing, moduleData )
 {
 	m_gotInfo = false;
 
@@ -1437,7 +1437,7 @@ void FlightDeckBehavior::aiDoCommand(const AICommandParms* parms)
 
 	//Do NOT extend the base class AI. The carrier is a dumb stump that only propagates orders
 	//to it's aircraft.
-	//AIUpdateInterface::aiDoCommand( parms );
+	//ZHAIUpdateInterface::aiDoCommand( parms );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1529,7 +1529,7 @@ void FlightDeckBehavior::crc( Xfer *xfer )
 {
 
 	// extend base class
-	AIUpdateInterface::crc( xfer );
+	ZHAIUpdateInterface::crc( xfer );
 
 }
 
@@ -1548,7 +1548,7 @@ void FlightDeckBehavior::xfer( Xfer *xfer )
 	xfer->xferVersion( &version, currentVersion );
 
 	// extend base class
-	AIUpdateInterface::xfer( xfer );
+	ZHAIUpdateInterface::xfer( xfer );
 
 	if( xfer->getXferMode() == XFER_LOAD )
 	{
@@ -1731,7 +1731,7 @@ void FlightDeckBehavior::loadPostProcess()
 
 
 	// extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 
 	// no, this is bad.. it is NOT SAFE to call setWakeFrame from the xfer system. crap. (srj)
 	// make sure we are awake... old save games let us sleep
