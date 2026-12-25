@@ -25,7 +25,8 @@
 class Object;
 
 //-------------------------------------------------------------------------------------------------
-// RA3QueueProductionExitUpdate -- standalone 1:1 module for QueueProductionExitUpdate.xsd (IDA 0x007E0BC0 / 0x007B6A00)
+// RA3QueueProductionExitUpdate -- how what a building makes comes out: QueueProductionExitUpdate (Red Alert 3 1.12: 7E0BC0, vtable C27D40, its
+// way out C1EB3C; 72 bytes)
 //-------------------------------------------------------------------------------------------------
 class RA3QueueProductionExitUpdateModuleData : public UpdateModuleData
 {
@@ -36,6 +37,7 @@ public:
 	UnsignedInt m_exitDelayR4 = ~0u;
 	Bool m_allowAirborneCreationData;
 	UnsignedInt m_initialBurst;
+	Real m_placementViewAngle = 0.0f;		///< (+8) how it is turned from the building as it comes out
 
 	RA3QueueProductionExitUpdateModuleData()
 	{
@@ -56,6 +58,7 @@ public:
 			{ "ExitDelay",             INI::parseDurationUnsignedInt, nullptr, offsetof( RA3QueueProductionExitUpdateModuleData, m_exitDelayData ) },
 			{ "ExitDelayR4",           INI::parseDurationUnsignedInt, nullptr, offsetof( RA3QueueProductionExitUpdateModuleData, m_exitDelayR4 ) },
 			{ "AllowAirborneCreation", INI::parseBool,                nullptr, offsetof( RA3QueueProductionExitUpdateModuleData, m_allowAirborneCreationData ) },
+			{ "PlacementViewAngle",    INI::parseAngleReal,           nullptr, offsetof( RA3QueueProductionExitUpdateModuleData, m_placementViewAngle ) },
 			{ "InitialBurst",          INI::parseUnsignedInt,         nullptr, offsetof( RA3QueueProductionExitUpdateModuleData, m_initialBurst ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
@@ -91,12 +94,14 @@ protected:
 	UnsignedInt m_currentDelay;
 	Coord3D m_rallyPoint;
 	Bool m_rallyPointExists;
-	Real m_creationClearDistance;
+	Real m_creationClearDistance;		///< (+60: 0 for ever, only saved)
 	UnsignedInt m_currentBurstCount;
 
 	Bool isFreeToExit() const;
+	void oneCameOut();
 };
 
+/// (7210A0, E1: with CanRallyToSlaughter, 720F10, a point within 15 of an ally that slaughters is that one's place; no data sets it)
 inline void RA3QueueProductionExitUpdate::setRallyPoint( const Coord3D *pos )
 {
 	m_rallyPoint = *pos;

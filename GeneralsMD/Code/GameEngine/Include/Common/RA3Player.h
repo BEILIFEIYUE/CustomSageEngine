@@ -29,6 +29,7 @@ class RA3PlayerTech;
 class RA3PlayerTechManager;
 class RA3RedAlertManager;
 class RA3UpgradeTemplate;
+class WeaponObjectFilter;
 enum RA3UpgradeStatusType CPP_11(: Int);
 
 //-------------------------------------------------------------------------------------------------
@@ -49,7 +50,6 @@ public:
 	virtual void update() override;
 	virtual Bool allowedToBuild( const ThingTemplate *tmplate ) const override;
 	virtual Bool canBuildMoreOfType( const ThingTemplate *whatToBuild ) const override;
-	virtual void onUpgradeRemoved() override;
 	virtual Bool addSkillPointsForKill( const Object *killer, const Object *victim ) override;
 	virtual Bool hasRadar() const override;
 	virtual UnsignedInt scaleIncome( UnsignedInt amount ) override;		///< cheatScaled, then the scripts' money cap
@@ -62,10 +62,13 @@ public:
 	virtual void becomingTeamMember( Object *obj, Bool yes ) override;				///< 78DBB0's part of the player's: 7191D0
 	virtual void becomingLocalPlayer( Bool yes ) override;							///< 849E50
 	virtual void onUnitCreated( Object *factory, Object *unit ) override;			///< 84D460
+	virtual void onStructureCreated( Object *builder, Object *structure ) override;	///< 84A0B0
 	virtual void onStructureConstructionComplete( Object *builder, Object *structure, Bool isRebuild ) override;	///< 838AB0
 	virtual void killPlayer() override;												///< 84D4E0
 	virtual void transferAssetsFromThat( Player *that ) override;					///< 852670
 	virtual void processSelectTeamGameMessage( Int hotkeyNum ) override;			///< 83ECC0
+	virtual void processCreateTeamGameMessage( Int hotkeyNum, const GameMessage *msg ) override;	///< 845810
+	virtual void processAddTeamGameMessage( Int hotkeyNum ) override;				///< 83EDD0
 	/// what he has selected and can be told: the ones an AIGroup would take (an AI, a structure, ALWAYS_SELECTABLE), each once
 	std::vector<ObjectID> getSelectedIDs() const;
 	void selectToo( const Object *obj );
@@ -270,7 +273,19 @@ protected:
 	virtual void onObjectCaptured( Object *obj ) override;
 	virtual void onObjectBuilt( Object *obj, Bool byProducer ) override;
 
+public:
+	/// (7B4480, 850D40) a spy in one of his buildings: until that frame what joins him and passes the filter of the building's infiltration
+	/// is paralyzed too
+	void addLastingParalysis( const Object *building, const WeaponObjectFilter *units, UnsignedInt until );
+
 private:
+	/// (the list at the original's +476) the filter is the data's: the building's template finds it again after a load
+	struct LastingParalysis { AsciiString building; const WeaponObjectFilter *units; UnsignedInt until; };
+	std::vector<LastingParalysis> m_ra3LastingParalysis;	///< (SAVE, version 19)
+	void applyLastingEffects( Object *joined );				///< 84A020
+	void xferLastingEffects( Xfer *xfer );
+	void showDisguise( Object *disguised ) const;			///< becomingLocalPlayer's
+
 	void takeSkirmishTeams( Int skirmishNdx, const AsciiString &pname );	///< (08) initFromDict's
 	void qualifyScript( Dict &teamDict, NameKeyType key ) const;			///< (08) ... and its
 	void noteDeath();										///< (08) killPlayer's

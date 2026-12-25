@@ -255,6 +255,8 @@ public:
 	RA3ScriptGroup *getScriptGroup() const { return m_group.get(); }
 	void addScript(std::unique_ptr<RA3Script> script);
 	void addGroup(std::unique_ptr<RA3ScriptGroup> group);
+	/// (5AF830, 599730) all of it once more, as it is now
+	std::unique_ptr<RA3ScriptList> copy() const;
 
 	/// PlayerScriptsList: userData is a std::vector<std::unique_ptr<RA3ScriptList>>, one per player of the map
 	static Bool ParsePlayerScriptsList(DataChunkInput &file, DataChunkInfo *info, void *userData);

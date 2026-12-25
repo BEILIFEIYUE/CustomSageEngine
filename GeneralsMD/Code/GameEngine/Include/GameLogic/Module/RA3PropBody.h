@@ -56,10 +56,11 @@ public:
 	virtual void attemptHealing( DamageInfo *damageInfo ) override;
 	virtual Real estimateDamage( DamageInfoInput &damageInfo ) const override;
 
-	virtual Real getHealth() const override { return m_currentHealth; }
-	virtual Real getMaxHealth() const override { return m_maxHealth; }
-	virtual Real getInitialHealth() const override { return m_initialHealth; }
-	virtual Real getPreviousHealth() const override { return m_prevHealth; }
+	/// (C24238: 73F680 in all of them, E1) it has none
+	virtual Real getHealth() const override { return hasNoHealth() ? 0.0f : m_currentHealth; }
+	virtual Real getMaxHealth() const override { return hasNoHealth() ? 0.0f : m_maxHealth; }
+	virtual Real getInitialHealth() const override { return hasNoHealth() ? 0.0f : m_initialHealth; }
+	virtual Real getPreviousHealth() const override { return hasNoHealth() ? 0.0f : m_prevHealth; }
 
 	virtual BodyDamageType getDamageState() const override { return m_curDamageState; }
 	virtual void setDamageState( BodyDamageType newState ) override;
@@ -97,6 +98,8 @@ public:
 protected:
 	void validateArmorAndDamageFX() const;
 	void doDamageFX( const DamageInfo *damageInfo );
+	void attemptDamageOld( DamageInfo *damageInfo );
+	static Bool hasNoHealth();
 
 private:
 	Real m_currentHealth;

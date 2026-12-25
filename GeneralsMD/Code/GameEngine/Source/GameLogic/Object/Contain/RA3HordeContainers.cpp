@@ -781,7 +781,7 @@ void RA3TunnelContain::onRemoving( Object *obj )
 	obj->clearDisabled( DISABLED_HELD );
 	obj->setPosition( getObject()->getPosition() );
 	obj->setSafeOcclusionFrame( TheGameLogic->getFrame() + obj->getTemplate()->getOcclusionDelay() );
-	addOrRemoveObjFromWorld( obj, TRUE );
+	addOrRemoveObjFromWorldOld( obj, TRUE );
 	doUnloadSound();
 	m_exitBusyUntil = TheGameLogic->getFrame() + getRA3TunnelContainModuleData()->m_exitDelay;
 	if (CC3HordeContain *horde = CC3HordeContain::of( obj ))

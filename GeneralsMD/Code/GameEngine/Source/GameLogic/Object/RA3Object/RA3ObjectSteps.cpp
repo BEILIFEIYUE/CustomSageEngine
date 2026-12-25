@@ -30,6 +30,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
+#include "Common/SageGame.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
 #include "Common/WellKnownKeys.h"
@@ -332,13 +333,13 @@ Bool RA3ObjectExtension::enable(DisabledType type)
 	Object *obj = m_object;
 	enabling( type );
 	soundOfPower( type, TRUE );
-	if (type != DISABLED_HELD || pausesPowersLate())
-		obj->pauseAllSpecialPowers( FALSE );
 	tellSlaves( type, 0, FALSE );
 
 	obj->m_disabledTillFrame[type] = NEVER;
 	obj->m_disabledMask.set( type, 0 );
 	enabled( type );
+	if (type != DISABLED_HELD || pausesPowersLate())
+		obj->pauseAllSpecialPowers( FALSE );		// (6DD730)
 
 	DisabledMaskType plain;		// those that do not darken it
 	plain.set( DISABLED_HELD );
@@ -423,6 +424,7 @@ Bool RA3ObjectExtension::moved(const Coord3D &from, Real fromAngle)
 	{
 		obj->setTriggerAreaFlagsForChangeInPosition();
 		obj->friend_noteMapArea();
+		m_lookLate = TRUE;
 	}
 	return TRUE;
 }
@@ -508,65 +510,210 @@ Bool RA3ObjectExtension::canBeSelected(Bool &can) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7462C0, E1) one of many only if it can be selected and is no STRUCTURE. (Not here: one whose HORDE is UNSELECTABLE: Red Alert 3 has none) */
+Bool RA3ObjectExtension::canBeSelectedWithOthers(Bool &can) const
+{
+	if (!ownRules() || !Sage::isRedAlert3Family())
+		return FALSE;
+	can = !m_object->isKindOf( KINDOF_STRUCTURE ) && m_object->isSelectable();
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+static Bool looksLate() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_HEIGHT_OLD") ); }
+
+/** (7508C0, E1) another range: it looks again at the frame's end, from where it is then */
+Bool RA3ObjectExtension::setSight(Real range)
+{
+	if (!looksLate())
+		return FALSE;
+	if (range != m_object->m_shroudClearingRange)
+	{
+		m_object->m_shroudClearingRange = range;
+		m_lookLate = TRUE;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (79E800 -> 990F10, 993420, E1) in 1.12 whatever moved looks again once a frame. Here a new cell does it at once (onPartitionCellChange); what
+	* is left is one that rose or sank in its cell, and one with another range: it sees over more, or over less. GGC_RA3_LOOK_HEIGHT_OLD=1: only
+	* with its next cell */
+/*static*/ void RA3ObjectExtension::lookFromNewHeights(Object *first)
+{
+	if (!looksLate())
+		return;
+	for (Object *obj = first; obj; obj = obj->getNextObject())
+	{
+		RA3ObjectExtension *x = get( obj );
+		if (x == nullptr || !x->m_lookLate)
+			continue;
+		x->m_lookLate = FALSE;
+		const SightingInfo &seen = *obj->m_partitionLastLook;
+		const Real range = x->isLooking() ? x->howFar() : 0.0f;
+		if (range <= 0.0f ? !seen.isInvalid() : (seen.m_howFar != range || seen.m_eyeHeight != ThePartitionManager->getEyeHeight( obj )))
+			obj->handlePartitionCellMaintenance();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 Int RA3ObjectExtension::getMostTriggerAreas() const
 {
 	return isNew( GGC_LOGIC_ENV("GGC_RA3_AREAS7_OLD") ) ? (Int)Object::MAX_TRIGGER_AREA_INFOS : (Int)Object::MOST_TRIGGER_AREAS;	// (78E670, E1)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (717F70, E1) who sees with it: everyone with REVEAL_TO_ALL, the KindOf or the status; else its player's friends and who spies on it.
-	* Not one in a container that is no garrison, not a dead one */
-Bool RA3ObjectExtension::lookAround()
+/** (6FC830, 750E80, 717F70, E1) whether it has eyes. Not one taken out of the world: a container with ENCLOSED in its
+	* ObjectStatusOfContained takes its riders out (a garrison's too: the building looks, not those in it); an open one does not. Not an INERT
+	* one but an INERT_SHROUD_REVEALER, not a PROJECTILE: the wreck of an aircraft falls blind.
+	* GGC_RA3_LOOK_WORLD_OLD=1: those in a garrison look, those in anything else do not. GGC_RA3_LOOK_KINDS_OLD=1: every kind looks */
+Bool RA3ObjectExtension::isLooking() const
+{
+	const Object *obj = m_object;
+	if (isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_KINDS_OLD") ))
+	{
+		static const Int s_reveals = RA3GameObjectTemplate::kindOfBit("INERT_SHROUD_REVEALER");
+		if (obj->isKindOf( KINDOF_INERT ) ? !RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( s_reveals ) : obj->isKindOf( KINDOF_PROJECTILE ))
+			return FALSE;
+	}
+	if (isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_WORLD_OLD") ))
+		return obj->m_partitionData != nullptr;
+	const Object *in = obj->getContainedBy();
+	const ContainModuleInterface *holder = in ? in->findContainingModule( obj ) : nullptr;
+	return holder == nullptr || holder->isGarrisonable();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (717F70, E1) a dead one sees no further than the cell it lies in. (Its front, side and back are one circle: no data has a VisionSide or a
+	* VisionRear.) GGC_RA3_LOOK_DEAD_OLD=1: nothing */
+Real RA3ObjectExtension::howFar() const
+{
+	const Real range = m_object->getShroudClearingRange();
+	if (range <= 0.0f || !m_object->isEffectivelyDead())
+		return range;
+	return isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_DEAD_OLD") ) ? 0.1f : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (717F70, 839170, E1) everyone with REVEAL_TO_ALL, the KindOf or the status; else its player, his allies, and who spies on it. Not here: a
+	* commentator's players (838F10, 4DBFE0) and a player's own list of others (838E40) */
+PlayerMaskType RA3ObjectExtension::whoSees() const
+{
+	if (m_object->isKindOf( KINDOF_REVEAL_TO_ALL ) || revealsToAll())
+		return PLAYERMASK_ALL;
+	const Player *owner = m_object->getControllingPlayer();
+	PlayerMaskType who = m_object->m_visionSpiedMask;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		const Player *other = ThePlayerList->getNthPlayer( i );
+		if (owner->getRelationship( other->getDefaultTeam() ) == ALLIES)
+			who |= other->getPlayerMask();
+	}
+	return who;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (993010, E1) a circle round where it is, from the height of its eyes; what it saw is kept to be taken back as it was
+void RA3ObjectExtension::look()
+{
+	const Real range = howFar();
+	if (range <= 0.0f)
+		return;
+	SightingInfo &seen = *m_object->m_partitionLastLook;
+	seen.m_where = *m_object->getPosition();
+	seen.m_howFar = range;
+	seen.m_forWhom = whoSees();
+	seen.m_eyeHeight = ThePartitionManager->getEyeHeight( m_object );
+	ThePartitionManager->doShroudReveal( seen.m_where.x, seen.m_where.y, seen.m_howFar, seen.m_forWhom, seen.m_eyeHeight );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (OpenCNC) what shows itself to the others: a template's range, everything of a player in his red alert
+void RA3ObjectExtension::showToOthers()
+{
+	const Object *obj = m_object;
+	const Real range = getRevealToAllRange( obj->getTemplate()->getShroudRevealToAllRange() );
+	const Bool hidden = obj->testStatus( OBJECT_STATUS_STEALTHED ) && !obj->testStatus( OBJECT_STATUS_DETECTED ) && !obj->testStatus( OBJECT_STATUS_DISGUISED );
+	if (range <= 0.0f || hidden || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ))
+		return;
+	SightingInfo &shown = *obj->m_partitionRevealAllLastLook;
+	shown.m_where = *obj->getPosition();
+	shown.m_howFar = range;
+	shown.m_forWhom = ThePlayerList->getPlayersWithRelationship( obj->getControllingPlayer()->getPlayerIndex(), ALLOW_ENEMIES | ALLOW_NEUTRAL );
+	ThePartitionManager->doShroudReveal( shown.m_where.x, shown.m_where.y, shown.m_howFar, shown.m_forWhom );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (993420, 993010, E1) what it saw goes on the list of those taken back after a while (UnlookPersistDuration), then it looks again. In 1.12
+	* there is nothing that covers what others see, and no map of what is worth or dangerous where: no object has a range for the one, and
+	* the one script that asks the other (SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE) is not among its scripts. (Command & Conquer 3: as before) */
+Bool RA3ObjectExtension::lookAgain()
 {
 	if (!ownRules())
 		return FALSE;
 	Object *obj = m_object;
-	Player *owner = obj->getControllingPlayer();
-	if (owner == nullptr || obj->isDestroyed() || obj->isEffectivelyDead())
-		return TRUE;
-	if (const Object *in = obj->getContainedBy())
+	SightingInfo &seen = *obj->m_partitionLastLook;
+	SightingInfo &shown = *obj->m_partitionRevealAllLastLook;
+	if (!seen.isInvalid())
 	{
-		const ContainModuleInterface *holder = in->findContainingModule(obj);
-		if (holder && !holder->isGarrisonable())
-			return TRUE;
-	}
-
-	const Coord3D pos = *obj->getPosition();
-	const Real range = obj->getShroudClearingRange();
-	if (range > 0.0f)
-	{
-		PlayerMaskType who = PLAYERMASK_ALL;
-		if (!obj->isKindOf(KINDOF_REVEAL_TO_ALL) && !revealsToAll())
+		ThePartitionManager->queueUndoShroudReveal( seen.m_where.x, seen.m_where.y, seen.m_howFar, seen.m_forWhom, seen.m_eyeHeight );
+		seen.reset();
+		if (!shown.isInvalid())
 		{
-			who = obj->m_visionSpiedMask;
-			for (Int i = ThePlayerList->getPlayerCount() - 1; i >= 0; --i)
-			{
-				const Player *player = ThePlayerList->getNthPlayer( i );
-				if (owner->getRelationship( player->getDefaultTeam() ) == ALLIES)
-					who |= player->getPlayerMask();
-			}
+			ThePartitionManager->queueUndoShroudReveal( shown.m_where.x, shown.m_where.y, shown.m_howFar, shown.m_forWhom );
+			shown.reset();
 		}
-		const Real eyes = ThePartitionManager->getEyeHeight( obj );
-		ThePartitionManager->doShroudReveal( pos.x, pos.y, range, who, eyes );
-		SightingInfo *last = obj->m_partitionLastLook;
-		last->m_where = pos;
-		last->m_eyeHeight = eyes;
-		last->m_forWhom = who;
-		last->m_howFar = range;
 	}
-
-	// (OpenCNC) what shows itself to the others: a template's range, everything of a player in his red alert
-	const Real shown = getRevealToAllRange( obj->getTemplate()->getShroudRevealToAllRange() );
-	const Bool hidden = obj->testStatus( OBJECT_STATUS_STEALTHED ) && !obj->testStatus( OBJECT_STATUS_DETECTED ) && !obj->testStatus( OBJECT_STATUS_DISGUISED );
-	if (shown > 0.0f && !hidden && !obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ))
+	const Bool family = Sage::isRedAlert3Family();
+	if (!family)
 	{
-		const PlayerMaskType others = ThePlayerList->getPlayersWithRelationship( owner->getPlayerIndex(), ALLOW_ENEMIES | ALLOW_NEUTRAL );
-		ThePartitionManager->doShroudReveal( pos.x, pos.y, shown, others );
-		SightingInfo *last = obj->m_partitionRevealAllLastLook;
-		last->m_where = pos;
-		last->m_forWhom = others;
-		last->m_howFar = shown;
+		obj->unshroud();
+		obj->shroud();
 	}
+	if (obj->getControllingPlayer() != nullptr && !obj->isDestroyed() && isLooking())
+	{
+		look();
+		if (!obj->isEffectivelyDead())
+			showToOthers();
+	}
+	if (!family)
+	{
+		obj->handleValueMap();
+		obj->handleThreatMap();
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6FC230, E1) its drawable takes the night and the snow; one without power is heard to go off; its modules are told. GGC_RA3_BIND_OLD=1: Zero
+	* Hour's, with a model condition for each of its weapon sets and no sound */
+Bool RA3ObjectExtension::bound(Drawable *draw)
+{
+	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_BIND_OLD") ))
+		return FALSE;
+	Object *obj = m_object;
+	obj->m_drawable = draw;
+	if (draw != nullptr)
+	{
+		ModelConditionFlags none, now;
+		if (TheGlobalData->m_forceModelsToFollowTimeOfDay && TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT)
+			now.set( MODELCONDITION_NIGHT );
+		if (TheGlobalData->m_forceModelsToFollowWeather && TheGlobalData->m_weather == WEATHER_SNOWY)
+			now.set( MODELCONDITION_SNOW );
+		draw->clearAndSetModelConditionFlags( none, now );
+
+		const Bool off = obj->isDisabledByType( DISABLED_UNDERPOWERED ) || obj->isDisabledByType( DISABLED_EMP );
+		const Bool building = obj->isKindOf( KINDOF_STRUCTURE );
+		if (off && !obj->isEffectivelyDead() && !obj->isDestroyed() && (building || obj->isKindOf( KINDOF_VEHICLE )))
+		{
+			const MiscAudio *misc = TheAudio->getMiscAudio();
+			AudioEventRTS sound = building ? misc->m_buildingDisabled : misc->m_vehicleDisabled;
+			sound.setObjectID( obj->getID() );
+			TheAudio->addAudioEvent( &sound );
+		}
+	}
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		(*m)->onDrawableBoundToObject();
 	return TRUE;
 }
 
@@ -578,6 +725,13 @@ Bool RA3ObjectExtension::levelChanged(VeterancyLevel oldLevel, VeterancyLevel ne
 	if (!ownRules() || !m_experienceTracker)
 		return FALSE;
 	Object *obj = m_object;
+	// (75C270 -> 4E29E0) the grant is all of it: what a level gives of health and armor are the modifiers in the grant.
+	// GGC_RA3_LEVEL_BODY_OLD=1: its body and its upgrade modules are asked too, as Zero Hour
+	if (isNew( GGC_LOGIC_ENV("GGC_RA3_LEVEL_FLAGS_OLD") ) && isNew( GGC_LOGIC_ENV("GGC_RA3_LEVEL_BODY_OLD") ))
+	{
+		grantVeterancy( oldLevel, newLevel, provideFeedback );
+		return TRUE;
+	}
 	obj->updateUpgradeModules();
 	grantVeterancy( oldLevel, newLevel, provideFeedback );
 	if (BodyModuleInterface *body = obj->getBodyModule())

@@ -41,6 +41,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -89,7 +90,7 @@ static Bool insideGoesAlong() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV(
 //-------------------------------------------------------------------------------------------------
 /** (7191D0, E1) counted once, and taken off once: while its player has it, it is not being built and not dead; what makes power also
 	* while nothing disables it but the low power itself. So a power plant's goes as it dies, not when its wreck is gone.
-	* Not here: PENDING_CONSTRUCTION, USER_POWERED_DOWN, the unpacking (its end calls this, RA3Player::onStructureConstructionComplete) */
+	* Not here: PENDING_CONSTRUCTION (nothing of ours sets it), the unpacking (its end calls this, RA3Player::onStructureConstructionComplete) */
 void RA3ObjectExtension::countPower(Bool joined)
 {
 	const Int made = m_object->getTemplate()->getEnergyProduction();
@@ -101,7 +102,9 @@ void RA3ObjectExtension::countPower(Bool joined)
 		for (Int t = 0; t < DISABLED_COUNT; ++t)
 			if (t != DISABLED_UNDERPOWERED && m_object->isDisabledByType( (DisabledType)t ))
 				stopped = TRUE;
-	const Bool counts = joined && !stopped && !m_object->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) && !m_object->isEffectivelyDead();
+	// (status 107) one its player has switched off neither makes nor takes any. GGC_RA3_POWERED_DOWN_COUNT_OLD=1: it takes it all the same
+	const Bool switchedOff = RA3WeaponStatuses::isOn( m_object, "USER_POWERED_DOWN" ) && isNew( GGC_LOGIC_ENV("GGC_RA3_POWERED_DOWN_COUNT_OLD") );
+	const Bool counts = joined && !stopped && !switchedOff && !m_object->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) && !m_object->isEffectivelyDead();
 	if (counts == m_powerCounted)
 		return;
 	m_powerCounted = counts;
@@ -218,82 +221,149 @@ Bool RA3ObjectExtension::attemptDamage(DamageInfo *damageInfo)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (79ECB0, E1) its die modules, what is attached to it, the radar, its place, its team, the announcement. None of a booby trap or of a
-	* hole that builds it again: no module read here makes them */
+/** (79ECB0, E1) a clone is only a picture: a puff, and it is gone, with no die module (no wreck, no blast, no survivor). Any other dies by its
+	* modules, whichever of them takes this death (734E00 asks in each). GGC_RA3_CLONE_DIES_OLD=1: a clone dies as what it looks like */
+void RA3ObjectExtension::runDieModules(const DamageInfo *damageInfo)
+{
+	if (RA3WeaponStatuses::isOn( m_object, "CLONED" ) && isNew( GGC_LOGIC_ENV("GGC_RA3_CLONE_DIES_OLD") ))
+	{
+		SageFXList::doFXPos( TheSageFXListStore->findFXList( "FX_DecoyDeath" ), m_object->getPosition() );
+		TheGameLogic->destroyObject( m_object );
+		return;
+	}
+	for (BehaviorModule **m = m_object->getBehaviorModules(); *m; ++m)
+		if (DieModuleInterface *dies = (*m)->getDie())
+			dies->onDie( damageInfo );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (79ECB0, E1) whoever holds it puts it out there and then; one that held a MINE dies of it. GGC_RA3_DIES_INSIDE_OLD=1: it stays in till
+	* its container looks, or it is deleted */
+void RA3ObjectExtension::diedInside()
+{
+	Object *in = m_object->getContainedBy();
+	ContainModuleInterface *holder = in ? in->findContainingModule( m_object ) : nullptr;
+	if (holder == nullptr || !isNew( GGC_LOGIC_ENV("GGC_RA3_DIES_INSIDE_OLD") ))
+		return;
+	holder->removeFromContain( m_object, FALSE );
+	if (m_object->isKindOf( KINDOF_MINE ))
+		in->kill();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (79ECB0, E1) in its order: the scripts hear of it; its modules; what is attached to it; it leaves its container; its decal fades; its place is
+	* looked at again; its team hears of it; the announcement. Not here: a building given up while it is built (model condition 169, status
+	* 89), what a mood shows (362). OpenCNC: the radar, the one that made it, the engine's announcements and idle workers. (No booby trap and no
+	* hole that builds it again: no module read here makes them) */
 Bool RA3ObjectExtension::die(DamageInfo *damageInfo)
 {
 	if (!ownRules())
 		return FALSE;
+	Object *obj = m_object;
 #if defined(RTS_DEBUG)
-	DEBUG_ASSERTCRASH(m_object->m_hasDiedAlready == false, ("RA3ObjectExtension::die has been called multiple times"));
-	m_object->m_hasDiedAlready = true;
+	DEBUG_ASSERTCRASH(obj->m_hasDiedAlready == false, ("RA3ObjectExtension::die has been called multiple times"));
+	obj->m_hasDiedAlready = true;
 #endif
-	const Bool selfInflicted = damageInfo->in.m_sourceID == m_object->getID();
+	dying( damageInfo );
+	runDieModules( damageInfo );
+	diedModules( damageInfo );
+	diedInside();
 
-	dying(damageInfo);
-	for (BehaviorModule **m = m_object->getBehaviorModules(); *m; ++m)
-		if (DieModuleInterface *dies = (*m)->getDie())
-			dies->onDie(damageInfo);
-	diedModules(damageInfo);
+	if (obj->friend_getRadarData())
+		TheRadar->removeObject( obj );
+	if (Drawable *draw = obj->getDrawable())
+		draw->setTerrainDecalFadeTarget( 0.0f, -0.03f );
+	const Object *maker = TheGameLogic->findObjectByID( obj->getProducerID() );
+	if (SpawnBehaviorInterface *spawns = maker ? maker->getSpawnBehaviorInterface() : nullptr)
+		spawns->onSpawnDeath( obj->getID(), damageInfo );
 
-	if (m_object->friend_getRadarData())
-		TheRadar->removeObject( m_object );
-	if (Drawable *draw = m_object->getDrawable())
-		draw->setTerrainDecalFadeTarget(0.0f, -0.03f);
-
-	// the one that made it
-	if (Object *maker = TheGameLogic->findObjectByID( m_object->getProducerID() ))
-		if (SpawnBehaviorInterface *spawns = maker->getSpawnBehaviorInterface())
-			spawns->onSpawnDeath( m_object->getID(), damageInfo );
-
-	m_object->handlePartitionCellMaintenance();
-	if (Team *team = m_object->getTeam())
+	obj->handlePartitionCellMaintenance();
+	if (Team *team = obj->getTeam())
 		team->notifyTeamOfObjectDeath();
-	died(damageInfo);
+	died( damageInfo );
 
-	// (OpenCNC) the engine's announcements and the radar's place to go back to
-	if (m_object->isLocallyViewed() && !selfInflicted)
+	const Player *owner = obj->getControllingPlayer();
+	if (obj->isLocallyViewed() && damageInfo->in.m_sourceID != obj->getID())
 	{
-		if (m_object->isKindOf(KINDOF_STRUCTURE) && m_object->isKindOf(KINDOF_MP_COUNT_FOR_VICTORY))
-			TheEva->setShouldPlay(EVA_BuldingLost);
-		else if (m_object->isKindOf(KINDOF_INFANTRY) || m_object->isKindOf(KINDOF_VEHICLE))
+		const Bool building = obj->isKindOf( KINDOF_STRUCTURE ) && obj->isKindOf( KINDOF_MP_COUNT_FOR_VICTORY );
+		if (building)
+			TheEva->setShouldPlay( EVA_BuldingLost );
+		else if (obj->isKindOf( KINDOF_INFANTRY ) || obj->isKindOf( KINDOF_VEHICLE ))
 		{
-			TheEva->setShouldPlay(EVA_UnitLost);
-			TheRadar->tryEvent( RADAR_EVENT_FAKE, m_object->getPosition() );
+			TheEva->setShouldPlay( EVA_UnitLost );
+			TheRadar->tryEvent( RADAR_EVENT_FAKE, obj->getPosition() );
 		}
 	}
-	if (const Player *owner = m_object->getControllingPlayer())
-		TheInGameUI->removeIdleWorker( m_object, owner->getPlayerIndex() );
+	if (owner != nullptr)
+		TheInGameUI->removeIdleWorker( obj, owner->getPlayerIndex() );
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (75D230, E1) an enemy's loss counts for both players, and is experience for the killer. A squad (Command & Conquer 3): its members
-	* give the experience, itself the rest, once its last one is dead.
-	* Each loss counts once, a clone's (CLONED) not at all; one with PASS_EXPERIENCE_TO_PRODUCER kills for the one that made it; it does not
-	* matter whether the loser's side is a playable one. GGC_RA3_SCORE_ONCE_OLD=1: none of this */
+/// (75D230, E1) one with PASS_EXPERIENCE_TO_PRODUCER kills for the one that made it, and that one for its maker, if it has the KindOf too
+Object *RA3ObjectExtension::whoScores() const
+{
+	static const Int s_passes = RA3GameObjectTemplate::kindOfBit("PASS_EXPERIENCE_TO_PRODUCER");
+	Object *who = m_object;
+	while (RA3GameObjectTemplate::of(who->getTemplate()).hasKindOfBit( s_passes ))
+	{
+		Object *maker = who->getProducerID() != who->getID() ? TheGameLogic->findObjectByID( who->getProducerID() ) : nullptr;
+		if (maker == nullptr)
+			break;
+		who = maker;
+	}
+	return who;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (75D230, E1) a loss counts once; a clone's and an IGNORED_IN_GUI one's not at all. Its player lost it. An enemy's is the killer's player's:
+	* his tally, his red alert, and experience for the killer. A piece of a bridge is in the tally whoever has it. Not here: a kill's bounty
+	* (84D570: BountyValue is 0 in all of the data), the tallies of the object itself (+1148, +1144) and of the local player (CE2FD4).
+	* GGC_RA3_SCORE_BRIDGE_OLD=1: a bridge as anything else */
+void RA3ObjectExtension::scoreOnce(const Object *victim)
+{
+	Object *who = whoScores();
+	Player *killer = who->getControllingPlayer();
+	Player *loser = victim->getControllingPlayer();
+	RA3ObjectExtension &lost = make( const_cast<Object *>(victim) );
+	if (lost.m_scored || loser == nullptr)
+		return;
+	lost.m_scored = TRUE;
+	if (RA3WeaponStatuses::isOn( victim, "CLONED" ) || victim->isKindOf( KINDOF_IGNORED_IN_GUI ))
+		return;
+
+	loser->getScoreKeeper()->addObjectLost( victim );
+	if (who->getRelationship( victim ) != ENEMIES)
+	{
+		if (killer != nullptr && victim->isKindOf( KINDOF_BRIDGE_SEGMENT ) && isNew( GGC_LOGIC_ENV("GGC_RA3_SCORE_BRIDGE_OLD") ))
+			killer->getScoreKeeper()->addObjectDestroyed( victim );
+		return;
+	}
+	if (killer == loser)
+		return;
+	if (killer != nullptr)
+	{
+		killer->getScoreKeeper()->addObjectDestroyed( victim );
+		killer->addSkillPointsForKill( who, victim );
+	}
+	if (RA3ObjectExtension *of = get( who ))
+		of->gainExperience( victim );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Red Alert 3: scoreOnce. (Command & Conquer 3; GGC_RA3_SCORE_ONCE_OLD=1) each time, for a playable side's loss; a squad's members give the
+	* experience, itself the rest, once its last one is dead */
 Bool RA3ObjectExtension::scoreTheKill(const Object *victim)
 {
 	if (!ownRules())
 		return FALSE;
-	Player *loser = victim->getControllingPlayer();
 	if (scoresOnce())
 	{
-		static const Int s_passes = RA3GameObjectTemplate::kindOfBit("PASS_EXPERIENCE_TO_PRODUCER");
-		if (RA3GameObjectTemplate::of(m_object->getTemplate()).hasKindOfBit(s_passes) && m_object->getProducerID() != m_object->getID())
-			if (Object *maker = TheGameLogic->findObjectByID( m_object->getProducerID() ))
-			{
-				maker->scoreTheKill( victim );
-				return TRUE;
-			}
-		RA3ObjectExtension &lost = make(const_cast<Object *>(victim));
-		if (lost.m_scored || loser == nullptr)
-			return TRUE;
-		lost.m_scored = TRUE;
-		if (RA3WeaponStatuses::isOn(victim, "CLONED"))
-			return TRUE;
+		scoreOnce( victim );
+		return TRUE;
 	}
-	else if (!loser->isPlayableSide())
+	Player *loser = victim->getControllingPlayer();
+	if (!loser->isPlayableSide())
 		return TRUE;
 	const RA3ObjectExtension *of = get(victim);
 	const Bool member = of && of->isSquadMember();
@@ -322,13 +392,45 @@ Bool RA3ObjectExtension::scoreTheKill(const Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (746380, E1) not with NO_ATTACK, in a container that does not let it fire, being built or sold; else the ones that always can
+/** (746380, E1) never with NO_ATTACK. In a container, only if that lets those in it fire, or while it fights for the building
+	* (CONTESTING_BUILDING). Not while it is built or sold. Then any of: the KindOf, the status, a container whose passengers fire, a weapon and
+	* an AI, a maker of others that can. (Not here: the container's say about the target it has now, 6E8A00: its height is -999, off, in all
+	* of the data. An aircraft's byte, GameLogic+164, is always 1.) GGC_RA3_CONTEST_FIRES_OLD=1: not while it fights for one */
+Bool RA3ObjectExtension::mayAttack() const
+{
+	const Object *obj = m_object;
+	if (obj->testStatus( OBJECT_STATUS_NO_ATTACK ) || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ))
+		return FALSE;
+	const Bool contests = RA3WeaponStatuses::isOn( obj, "CONTESTING_BUILDING" ) && isNew( GGC_LOGIC_ENV("GGC_RA3_CONTEST_FIRES_OLD") );
+	const Object *in = contests ? nullptr : obj->getContainedBy();
+	const ContainModuleInterface *holder = in ? in->findContainingModule( obj ) : nullptr;
+	if (holder != nullptr && !holder->isPassengerAllowedToFire( obj->getID() ))
+		return FALSE;
+
+	if (obj->isKindOf( KINDOF_CAN_ATTACK ) || obj->testStatus( OBJECT_STATUS_CAN_ATTACK ))
+		return TRUE;
+	const ContainModuleInterface *own = obj->getContain();
+	if (own != nullptr && own->isPassengerAllowedToFire( obj->getID() ) && own->getContainCount() > 0)
+		return TRUE;
+	if (obj->getAI() != nullptr && obj->hasAnyWeapon())
+		return TRUE;
+	SpawnBehaviorInterface *spawns = obj->getSpawnBehaviorInterface();
+	return spawns != nullptr && spawns->canAnySlavesAttack();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Red Alert 3: mayAttack. (Command & Conquer 3; GGC_RA3_ABLE_ATTACK_OLD=1) not with NO_ATTACK, in a container that does not let it fire, being built or sold; else the ones that always can
 	* (the KindOf, the status), a container whose passengers fire, a weapon and an AI, a maker of others that can.
 	* OpenCNC: what the original does not ask (the disabled types, the turrets) as before */
 Bool RA3ObjectExtension::isAbleToAttack(Bool &able) const
 {
 	if (!ownRules())
 		return FALSE;
+	if (asksLess())
+	{
+		able = mayAttack();
+		return TRUE;
+	}
 	const Object *obj = m_object;
 	able = FALSE;
 	if (obj->testStatus( OBJECT_STATUS_NO_ATTACK ))
@@ -341,9 +443,8 @@ Bool RA3ObjectExtension::isAbleToAttack(Bool &able) const
 	}
 	if (obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ))
 		return TRUE;
-	const Bool less = asksLess();		// (GGC_RA3_ABLE_ATTACK_OLD=1: Zero Hour's tests too)
 	const Bool freeze = subduedIsFreeze();
-	if (!less && ((obj->isDisabledByType( DISABLED_SUBDUED ) && !freeze) || heldBackAsZeroHour(freeze)))
+	if ((obj->isDisabledByType( DISABLED_SUBDUED ) && !freeze) || heldBackAsZeroHour(freeze))
 		return TRUE;
 
 	const ContainModuleInterface *own = obj->getContain();
@@ -352,7 +453,7 @@ Bool RA3ObjectExtension::isAbleToAttack(Bool &able) const
 		(own && own->isPassengerAllowedToFire( obj->getID() ) && own->getContainCount() > 0) ||
 		(obj->getAI() != nullptr && obj->hasAnyWeapon()) ||
 		((spawns = obj->getSpawnBehaviorInterface()) != nullptr && spawns->canAnySlavesAttack()) ||
-		(!less && obj->getTemplate()->isEnterGuard());
+		obj->getTemplate()->isEnterGuard();
 	return TRUE;
 }
 
@@ -467,6 +568,10 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 	Player *owner = obj->getControllingPlayer();
 	if ((obj->isContained() && !evenInside) || owner == nullptr)
 		return;
+	static const Int s_spells = RA3GameObjectTemplate::kindOfBit("SPELL_BOOK"), s_keepsOn = RA3GameObjectTemplate::kindOfBit("SKIP_IDLE_WHEN_CAPTURED");
+	const RA3GameObjectTemplate &kinds = RA3GameObjectTemplate::of( obj->getTemplate() );
+	if (kinds.hasKindOfBit( s_spells ) && isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_KINDS_OLD") ))
+		return;
 	const Team *before = owner->getDefaultTeam();
 	if (before == newTeam || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
 		return;
@@ -487,7 +592,10 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 		startDefection( detectionTime, TRUE );
 	obj->setTeam( newTeam );
 	obj->handlePartitionCellMaintenance();
-	if (AIUpdateInterface *ai = obj->getAI())
+	// (7AEF92) it is told to stop unless it does nothing already (76C560), or keeps on for whoever has it (the attack drone).
+	// GGC_RA3_DEFECT_IDLE_OLD=1: always
+	AIUpdateInterface *ai = obj->getAI();
+	if (ai != nullptr && !((kinds.hasKindOfBit( s_keepsOn ) || ai->isIdle()) && isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_IDLE_OLD") )))
 		idleForNewOwner( ai );
 
 	AudioEventRTS voice = *obj->getTemplate()->getVoiceDefect();

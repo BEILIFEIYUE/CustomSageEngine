@@ -21,6 +21,7 @@
 #include "GameLogic/Module/RA3SlavedUpdate.h"
 #include "GameLogic/Module/RA3SlaveWatcher.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/Xfer.h"
@@ -117,6 +118,11 @@ void RA3SlavedUpdate::onEnslave( const Object *slaver )
 {
 	m_master = slaver ? slaver->getID() : INVALID_ID;
 	m_registered = FALSE;
+	// (73F350 E1 + E2) one logic draw, an angle for a place GuardMaxRange off its master (no reader of that place found: only the draw is
+	// made). MarkUnselectable is in no Red Alert 3 data. GGC_RA3_ENSLAVE_DRAW_OLD=1: no draw, as before
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENSLAVE_DRAW_OLD");
+	if (slaver != nullptr && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
+		GameLogicRandomValueReal(0.0f, 2.0f * PI);
 	setWakeFrame(getObject(), UPDATE_SLEEP(1));
 }
 

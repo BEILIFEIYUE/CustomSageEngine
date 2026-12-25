@@ -36,6 +36,7 @@
 #include "GameLogic/Module/RA3HitReactionBehavior.h"
 #include "GameLogic/Module/RA3PropBody.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -119,8 +120,11 @@ void RA3PropBody::doDamageFX(const DamageInfo *damageInfo)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (73F690, E1) no weapon is worth anything against it */
 Real RA3PropBody::estimateDamage(DamageInfoInput &damageInfo) const
 {
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_WORTH_OLD")))
+		return 0.0f;
 	validateArmorAndDamageFX();
 	if (RA3ActiveBody::healNoArmorOn())
 	{
@@ -132,108 +136,43 @@ Real RA3PropBody::estimateDamage(DamageInfoInput &damageInfo) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7A32D0, E1) a kill, and only that, makes it die (79ECB0): no health lost by degrees, no module told, no effect, nobody's
+	* score */
 void RA3PropBody::attemptDamage(DamageInfo *damageInfo)
 {
-	validateArmorAndDamageFX();
-
-	if (damageInfo == nullptr || m_indestructible)
+	const Object *me = getObject();
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_DIE_ONLY_OLD")) || !ra3PropBodyKillOnlyOn(me))
+	{
+		attemptDamageOld(damageInfo);
 		return;
-
+	}
+	if (damageInfo == nullptr)
+		return;
 	damageInfo->out.m_actualDamageDealt = 0.0f;
 	damageInfo->out.m_actualDamageClipped = 0.0f;
-
-	Object *obj = getObject();
-	if (obj->isEffectivelyDead())
+	damageInfo->out.m_noEffect = !damageInfo->in.m_kill;
+	if (!damageInfo->in.m_kill || m_indestructible || me->isEffectivelyDead())
 		return;
+	internalChangeHealth(-m_currentHealth);	// (ours: the engine asks a body whether it is dead)
+	getObject()->onDie(damageInfo);
+}
 
-	if (!damageInfo->in.m_kill && ra3PropBodyKillOnlyOn(obj))
-	{
+#include "RA3PropBodyOld.inl"
+
+//-------------------------------------------------------------------------------------------------
+/** (C24238's 5: 5B8550, E1) nothing heals it */
+void RA3PropBody::attemptHealing(DamageInfo *damageInfo)
+{
+	if (damageInfo && damageInfo->in.m_damageType == DAMAGE_HEALING)
 		damageInfo->out.m_noEffect = TRUE;
-		return;
-	}
-
-	if (damageInfo->in.m_damageType == DAMAGE_HEALING && !damageInfo->in.m_kill)
-	{
-		attemptHealing(damageInfo);
-		return;
-	}
-
-	Object *damager = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
-	if (damager)
-		damageInfo->in.m_sourceTemplate = damager->getTemplate();
-
-	Real amount = damageInfo->in.m_kill ? m_currentHealth :
-		RA3ActiveBody::computeArmorStep(obj, m_curArmor, damageInfo->in, FALSE);
-	if (!damageInfo->in.m_kill && damageInfo->in.m_damageType != DAMAGE_UNRESISTABLE)
-		amount *= m_damageScalar;
-
-	Bool damageFxDone = FALSE;
-	if (amount > 0.0f || damageInfo->in.m_kill)
-	{
-		const BodyDamageType oldState = m_curDamageState;
-		internalChangeHealth(-amount);
-
-		damageInfo->out.m_actualDamageDealt = amount;
-		damageInfo->out.m_actualDamageClipped = m_prevHealth - m_currentHealth;
-
-		m_lastDamageInfo = *damageInfo;
-		m_lastDamageCleared = FALSE;
-		m_lastDamageTimestamp = TheGameLogic->getFrame();
-
-		if (m_lastDamageInfo.in.m_sourceID != INVALID_ID)
-		{
-			if (Object *srcObj = TheGameLogic->findObjectByID(m_lastDamageInfo.in.m_sourceID))
-			{
-				Player *srcPlayer = srcObj->getControllingPlayer();
-				obj->getControllingPlayer()->setAttackedBy(srcPlayer->getPlayerIndex());
-			}
-		}
-
-		if (m_currentHealth < m_prevHealth)
-		{
-			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
-				if (DamageModuleInterface *d = (*m)->getDamage())
-					d->onDamage(damageInfo);
-			RA3HitReactionBehavior::ra3HitReaction(obj, damageInfo);
-		}
-
-		if (m_curDamageState != oldState)
-		{
-			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
-				if (DamageModuleInterface *d = (*m)->getDamage())
-					d->onBodyDamageStateChange(damageInfo, oldState, m_curDamageState);
-		}
-
-		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-		if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1'))
-		{
-			doDamageFX(damageInfo);
-			damageFxDone = TRUE;
-		}
-
-		if (m_currentHealth <= 0.0f && m_prevHealth > 0.0f)
-		{
-			if (damager)
-				damager->scoreTheKill(obj);
-			obj->onDie(damageInfo);
-		}
-	}
-
-	if (!damageFxDone)
-		doDamageFX(damageInfo);
+	else if (damageInfo)
+		attemptDamage(damageInfo);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3PropBody::attemptHealing(DamageInfo *damageInfo)
+/*static*/ Bool RA3PropBody::hasNoHealth()
 {
-	if (damageInfo == nullptr)
-		return;
-	if (damageInfo->in.m_damageType != DAMAGE_HEALING)
-	{
-		attemptDamage(damageInfo);
-		return;
-	}
-	damageInfo->out.m_noEffect = TRUE;
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_HEALTH_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------

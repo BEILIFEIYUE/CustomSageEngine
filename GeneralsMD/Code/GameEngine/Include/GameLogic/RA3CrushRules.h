@@ -48,6 +48,8 @@ inline Bool segmentByDistance()
 /// 80D2D0, which we have not; Red Alert 3's data uses neither CHARGING nor CrushOnlyWhileCharging: a crusher here never
 /// charges, a stand-in). CrushAllies: the template's +784 (round 26 B 26.3.1, E1: 7EC920). GGC_RA3_CRUSH_ALLY_OLD=1: -1 always
 Int relation(const Object *crusher, const Object *victim);
+/// (6FB430: its template's +779) CrushEqualLevelProps as the crusher is now
+Bool crushesEqualLevelProps(const Object *crusher);
 /// (24.6.2) the physics' crush test with the ally rule: generals (canCrushOrSquish's answer) when relation is
 /// -1; else the relationship as above, the crusher's level above the victim's, and the crusher not IMMOBILE (51) unless
 /// it has CrushWhileStationary
@@ -80,6 +82,13 @@ Bool startPending(Object *crusher, Object *victim, const Coord3D &velocity, Bool
 /// OpenCNC (GameObject XSD CrusherInfo, 0x007E1650): reduces the crusher's speed by the victim's CrushDecelerationPercent
 /// (or matching ExtraCrushKillDelays deceleratePct) on crush impact (gated behind GGC_RA3_GAMEOBJECT_XSD_OLD / GGC_RAU_COMPAT_OLD)
 void applyDeceleration(Object *crusher, const Object *victim);
+/// (77B610 with 6DFEB0, by 7A34E0 as the crush starts; 76D410 from the victim's SquishCollide as it dies or goes: 77E6F0, 77E7B0) the
+/// victim a crusher rides over meanwhile: its radius, its height and where it is. For the crusher's pose only: not saved
+void addBump(const Object *crusher, const Object *victim);
+/// (6EF990) how much higher the ground is there for the crusher: within a victim's radius its height times the way from its middle
+Real bumpAt(const Object *crusher, const Coord3D &point);
+/// (template +748: CrushDecelerationPercent, a fraction of its top speed) what a crusher loses by a crush (78DE40)
+Real decelerationOf(const Object *crusher);
 /// (RA3GameLogic::beforeUpdates, each logic frame) the kept crushes whose time has come
 void runPending();
 /// (RA3GameLogic::reset) none kept

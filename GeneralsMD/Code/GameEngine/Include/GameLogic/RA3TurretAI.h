@@ -62,6 +62,7 @@ public:
 	virtual StateReturnType setState( StateID newStateID ) override;
 
 private:
+	void wakeTurret();		///< its turret runs again this frame (7F30D0)
 	RA3TurretAI* m_turretAI;
 
 protected:
@@ -97,6 +98,7 @@ protected:
 	virtual void loadPostProcess() override;
 private:
 	void resetIdleScan();
+	StateReturnType waitOn();
 	UnsignedInt m_nextIdleScan;
 };
 EMPTY_DTOR(RA3TurretAIIdleState)
@@ -177,7 +179,8 @@ class RA3TurretAIHoldTurretState : public RA3TurretState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3TurretAIHoldTurretState, "RA3TurretAIHoldTurretState")
 private:
-	UnsignedInt m_timestamp;										///< frame this state was last entered
+	StateReturnType waitOn();
+	UnsignedInt m_timestamp;										///< the frame it has held long enough
 public:
 	RA3TurretAIHoldTurretState( RA3TurretStateMachine* machine ) : RA3TurretState( machine , "AIHoldTurretState")
 	{
@@ -220,8 +223,6 @@ public:
 	virtual TurretAI *createTurret(Object *owner, WhichTurretType tur) const override;
 	virtual BuildMultiIniFieldProc getFieldParseProc() const override { return buildFieldParse; }
 
-	Real						m_slotFireAngleSweep[RA3_WEAPONSLOT_COUNT];		///< the template's own two, for all of the engine slots
-	Real						m_slotSweepSpeedModifier[RA3_WEAPONSLOT_COUNT];
 	// OpenCNC (S3-2, Red Alert 3's RA3TurretAIData; IDA round 11 11.9, round 13 13.6)
 	Real						m_ra3PitchHeight = 0.5f;	///< PitchHeight (+0x0C; 4AB6C0's default 50%): how much of its owner's height its pitch is reckoned from (831410)
 	Real						m_ra3IdleTurnRate = 0.5f;	///< IdleTurnRateModifier: idle scan, recenter (0.5 as Zero Hour's)
@@ -264,8 +265,6 @@ public:
 	RA3TurretAIData();
 	static void buildFieldParse(MultiIniFieldParse& p);
 
-	static void parseTurretSweep(INI* ini, void *instance, void *store, const void* userData);
-	static void parseTurretSweepSpeed(INI* ini, void *instance, void *store, const void* userData);
 };
 EMPTY_DTOR(RA3TurretAIData)
 
@@ -286,11 +285,11 @@ public:
 	static RA3TurretAI *of(TurretAI *t) { return static_cast<RA3TurretAI *>(t); }
 	static const RA3TurretAI *of(const TurretAI *t) { return static_cast<const RA3TurretAI *>(t); }
 
-	Real getTurretFireAngleSweepForWeaponSlot( WeaponSlotType slot ) const;
-	Real getTurretSweepSpeedModifierForWeaponSlot( WeaponSlotType slot ) const;
 	Real getIdleTurnRateModifier() const { return m_data->m_ra3IdleTurnRate; }	///< (S3-2) 0.5 but Red Alert 3's IdleTurnRateModifier
 	Bool isRA3IdleScanBlocked() const;	///< (S3-2) it has an InvalidIdleScanObjectStatus (the original's busy branch)
 	Bool isRA3Busy() const;				///< (rules 4, r26 D S-6: 7FF2F0) busy: GGC_RA3_TURRET_BUSY_OLD unset and isRA3IdleScanBlocked
+	/// (835540) it is in 3 (or 10) at this target, an object or (nullptr) a point: its slot may ask for a shot
+	Bool ra3FiresAt(const Object *target) const;
 	Bool isRA3InArc(Real bodyAngle) const;	///< (rules 4, E235 12-12, TURRET_ARC_AIM: 7F2940) an aim at bodyAngle (from the body's facing) in its turn range
 	Bool ra3HasTurretTargetObject();	///< (r26 D S-6: 833580) a live target object and the current weapon on this turret
 	Real getRA3BlindFireDistance() const { return m_data->m_ra3BlindFireDistance; }	///< (r26 D S-5) 0: none
@@ -379,9 +378,8 @@ public:
 	Bool friend_turnTowardsPitch(Real pitch, Real rateModifier);
 	/// the pitch to aim at that place (831410, E1): asin(dz / the distance) from PitchHeight of its owner's height, at least its MinimumPitch
 	Real ra3AimPitch(const Coord3D &at) const;
-	Bool friend_getPositiveSweep() const { return m_positiveSweep; }
-	void friend_setPositiveSweep(Bool b) { m_positiveSweep = b; }
-	Bool friend_isSweepEnabled() const;
+	Bool turnFromNatural( Real angle, Real rateModifier );	///< to that angle from its natural one, and level: both there
+	void noteSlotAim( Bool aimed, const Object *target, Bool atPlace );	///< what it is aimed at now (ra3SlotAimedAt, ra3SlotAimedAtPos)
 	Bool friend_isAnyWeaponInRangeOf(const Object* o) const;
 	virtual TurretTargetType friend_getTurretTarget( Object*& obj, Coord3D& pos, Bool clearDeadTargets = TRUE ) const override;
 	Bool friend_getTargetWasSetByIdleMood() const { return m_targetWasSetByIdleMood; }
@@ -397,8 +395,9 @@ protected:
 	virtual void loadPostProcess() override;
 
 private:
-
-
+	Bool isRecentering() const;
+	UpdateSleepTime runMachine( UnsignedInt now );
+	Bool takePendingAim();
 	void startRotOrPitchSound();					///< start turret rotation sound
 	void stopRotOrPitchSound();						///< stop turret rotation sound
 

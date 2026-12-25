@@ -52,6 +52,13 @@ public:
 	/// 4D9550: whether a unit keeps a building off its place: an enemy's; a friend's that is disabled or frozen (one that is busy does not)
 	static Bool isUnitInTheWay( const Object *unit, Relationship rel );
 
+	/// 5535F0's and 4F6940's options, their bits, and their answers, the worst the largest
+	enum PlaceOptions { PLACE_ON_GROUND = 0x1, PLACE_NO_ENEMY = 0x20, PLACE_ANYWHERE = 0x800, PLACE_NO_FROZEN = 0x40000, PLACE_NO_DISABLED = 0x80000,
+		PLACE_BY_YARD = PLACE_ON_GROUND | PLACE_NO_ENEMY | PLACE_NO_FROZEN | PLACE_NO_DISABLED };	///< 7CE3C0's 0xC00A1 (its 0x80 is for 552C00)
+	enum PlaceCode { PLACE_OK = 0, PLACE_NEAR_SUPPLIES = 3, PLACE_NOT_FLAT = 5, PLACE_NOT_THERE = 6, PLACE_OUTSIDE_AREAS = 9 };
+	static Bool placesByCells();
+	static Int placeCode( const Coord3D &pos, const ThingTemplate *build, Real angle, UnsignedInt options, const Object *builder, const Player *player );
+
 	static Bool judgesGround( const ThingTemplate *build, const Coord3D &at, Int cellType, Real &z, Bool &allows );
 
 private:
@@ -66,11 +73,23 @@ private:
 	/// clear the area of removable objects for construction
 	void clearRemovableForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle );
 
-	void beforeMovingObjects( const ThingTemplate *build, const Coord3D &pos ) const;		///< 551B90's head: the paths through the place go
+	static Int gridCode( const Coord3D &pos, const ThingTemplate *build, Real angle, UnsignedInt options, const Player *player );
+	void dropPathsThrough( const Coord3D &pos, Real radius ) const;		///< 551B90's head: the paths through the place go
+	void beforeMovingObjects( const ThingTemplate *build, const Coord3D &pos ) const;
 	void onToldAside( Object *obj ) const;		///< AI+496: 551B90 sends it off the place
 
 	/// will move objects that can move out of the way.
 	/// will return false if there are objects that cannot be moved out of the way.
 	Bool moveObjectsForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle, Player *playerToBuild,
 	                                 const Object *ignore = nullptr );
+
+	// RA3BuildAssistantOld.inl
+	void updateOld();
+	Object *buildObjectNowOld( Object *constructorObject, const ThingTemplate *what, const Coord3D *pos, Real angle, Player *owningPlayer );
+	LegalBuildCode isLocationLegalToBuildOld( const Coord3D *worldPos, const ThingTemplate *build, Real angle, UnsignedInt options,
+	                                          const Object *builderObject, Player *player );
+	CanMakeType canMakeUnitOld( Object *builder, const ThingTemplate *whatToBuild ) const;
+	void clearRemovableForConstructionOld( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle );
+	Bool moveObjectsForConstructionOld( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle, Player *playerToBuild, const Object *ignore );
+	void sellObjectOld( Object *obj );
 };

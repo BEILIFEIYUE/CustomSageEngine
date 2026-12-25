@@ -769,6 +769,8 @@ Bool atGoalCell( const Object *x )
 	return c->x >= 0 && g->x >= 0 && c->x == g->x && c->y == g->y;
 }
 
+#include "RA3PushGameOld.inl"	// (a switch's old way)
+
 /// (M3 commit C) 786210's a6 / a7 (my priority, its: 796AA0, template +20 -> +300, +100 moving to a rally point; not
 /// known which field), compared first (rescue_786210.c 65, 98): a stand-in, the kinds Generals' hasHigherPathPriority
 /// put first, as before this commit (a dozer over the others, a vehicle over infantry), else equal. > 0: mine higher,
@@ -785,25 +787,14 @@ Int priorityValue( const Object *obj )
 		v += 100;
 	return v;
 }
+/// 796AA0, 786210 (E1): mine against its, the larger goes on; a tie is 6EF7A0's
 Int priorityOrder( const Object *me, const Object *other )
 {
-	const Bool kindsOff = envOn( GGC_LOGIC_ENV("GGC_RA3_PRIO_KINDS_OFF") );
-	if (kindsOff)
+	if (envOn( GGC_LOGIC_ENV("GGC_RA3_PRIO_KINDS_OFF") ))
 		return 0;
-	const Bool pathPrioOld = envOn( GGC_LOGIC_ENV("GGC_RA3_PATHPRIO_OLD") );
-	if (!pathPrioOld)
-	{
-		const Int mine = priorityValue( me ), his = priorityValue( other );
-		return mine > his ? 1 : (mine < his ? -1 : 0);
-	}
-	const Bool d1 = me->isKindOf( KINDOF_DOZER ), d2 = other->isKindOf( KINDOF_DOZER );
-	if (d1 != d2)
-		return d1 ? 1 : -1;
-	if (me->isKindOf( KINDOF_VEHICLE ) && other->isKindOf( KINDOF_INFANTRY ))
-		return 1;
-	if (me->isKindOf( KINDOF_INFANTRY ) && other->isKindOf( KINDOF_VEHICLE ))
-		return -1;
-	return 0;
+	if (envOn( GGC_LOGIC_ENV("GGC_RA3_PATHPRIO_OLD") ))
+		return ra3OldPriorityOrder( me, other );
+	return priorityValue( me ) - priorityValue( other );
 }
 
 /// (e9_stand; IDA round 29 B 29.2.2 (4), E1) 716850: I am in 205 UNDER_RUSH_ATTACK and other may give way: not IMMOBILE (the
@@ -1168,8 +1159,8 @@ Bool onCollide( Object *obj, Object *other )
 			(double)obj->getGeometryInfo().getBoundingCircleRadius(), (double)other->getGeometryInfo().getBoundingCircleRadius(),
 			(double)obj->getGeometryInfo().getMajorRadius(), (double)other->getGeometryInfo().getMajorRadius());
 	}
-	// 7B78D0
-	if (RA3Pathfinder::ra3Rules4Game() &&
+	// (7B78D0 has no such test: a boat and what is under it do not touch, 9980E0. GGC_RA3_COLLIDE_OLD=1, Command & Conquer 3's: tested)
+	if (RA3Pathfinder::ra3Rules4Game() && !(filters && !envOn( GGC_LOGIC_ENV("GGC_RA3_COLLIDE_OLD") )) &&
 		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_PATH_OLD") ) &&
 		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") ))
 	{

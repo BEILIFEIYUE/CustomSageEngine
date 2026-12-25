@@ -288,8 +288,11 @@ public:
 	virtual StateReturnType setState( StateID newStateID ) override;
 	virtual StateReturnType resetToDefaultState() override;
 	virtual StateReturnType initDefaultState() override;
+	virtual StateReturnType setTemporaryState( StateID newStateID, Int frameLimit ) override;
 	virtual void clear() override;
 	virtual void halt() override;
+	/// its object goes: the state it is in is left (601870), once no call of the machine's is under way
+	void leaveForGood();
 
 	const SageFsm::GameTable *getTable() const { return m_table; }
 	Int getMode() const { return m_mode; }
@@ -337,6 +340,31 @@ protected:
 private:
 	void noteChange( const char *reason );
 
+	// what 1.12's AIStateMachine (vtable C528E0) does, for Red Alert 3 and Uprising (runsAs112)
+	StateReturnType updateOfRoot();
+	StateReturnType setStateOfRoot( StateID machineState );
+	StateReturnType resetOfRoot();
+	Bool endTemporaryState();
+	void giveGoalBack();
+
+	/// one of the machine's own calls is under way: it stays till that is over, and so does a state that is to be left for good
+	class Call
+	{
+	public:
+		explicit Call( SageMachine &machine ) : m_hold( &machine ), m_machine( machine ) { ++machine.m_calls; }
+		~Call()
+		{
+			if ( --m_machine.m_calls != 0 || !m_machine.m_leaving )
+				return;
+			m_machine.m_leaving = FALSE;
+			m_machine.leaveForGood();
+		}
+	private:
+		RefCountPtr<StateMachine> m_hold;
+		SageMachine &m_machine;
+	};
+	friend class Call;
+
 	const SageFsm::GameTable *m_table;
 	const SageFsm::MachineDef *m_root;
 	Int m_mode;
@@ -347,6 +375,10 @@ private:
 	Bool m_ra3HasAdjust;						///< (the dock package: 104, see setRA3LastAdjust)
 	Coord3D m_ra3AdjustFrom;
 	Coord3D m_ra3AdjustTo;
+	ObjectID m_keptGoalObject;			///< (+144, +148) the goal as a temporary state began, given back as it ends
+	Coord3D m_keptGoalPosition;
+	Int m_calls = 0;								///< (Call) how deep in its own calls it is
+	Bool m_leaving = FALSE;					///< (leaveForGood) asked for in one of them
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -510,7 +542,7 @@ protected:
 };
 
 //-----------------------------------------------------------------------------------------------------------
-/// a gap row: a state the engine does not have yet; behaves as Generals' idle state (it is one inside)
+/// a gap row: a state the engine does not have yet; it is idle and does nothing
 class SageGapState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageGapState, "SageGapState" )
@@ -529,6 +561,4 @@ protected:
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 
-private:
-	SageAIIdleState *m_idle;
 };

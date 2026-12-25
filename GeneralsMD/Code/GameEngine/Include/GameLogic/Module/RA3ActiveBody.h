@@ -31,7 +31,6 @@
 #include "GameLogic/RA3ArmorTemplateSet.h"
 
 class SageFXList;
-class ParticleSystemTemplate;
 
 //-------------------------------------------------------------------------------------------------
 struct RA3ActiveBodyDamageRangeModifier
@@ -78,8 +77,6 @@ public:
 	RA3ActiveBody( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	virtual void onDelete() override;
-
 	virtual void attemptDamage( DamageInfo *damageInfo ) override;
 	virtual Real estimateDamage( DamageInfoInput &damageInfo ) const override;
 	Real ra3ArmorStep( const DamageInfoInput &in, Bool estimate ) const;
@@ -87,7 +84,7 @@ public:
 	virtual Real getHealth() const override;
 	virtual BodyDamageType getDamageState() const override;
 	virtual void setDamageState( BodyDamageType newState ) override;
-	virtual void setAflame( Bool setting ) override;
+	virtual void setAflame( Bool ) override {}
 	virtual UnsignedInt getSubdualDamageHealRate() const override { return 0; }
 	virtual Real getSubdualDamageHealAmount() const override { return 0.0f; }
 	virtual Bool hasAnySubdualDamage() const override { return FALSE; }
@@ -105,7 +102,7 @@ public:
 	virtual void clearArmorSetFlag(ArmorSetType) override {}
 	virtual Bool testArmorSetFlag(ArmorSetType) override { return FALSE; }
 
-	void setRA3ArmorSetFlag(RA3ArmorSetType ast, Bool on = TRUE) { m_curArmorSetFlags.set((Int)ast, on ? 1 : 0); }
+	void setRA3ArmorSetFlag(RA3ArmorSetType ast, Bool on = TRUE) { m_curArmorSetFlags.set((Int)ast, on ? 1 : 0); m_armorValid = FALSE; }	///< (71DE50, 71DE80)
 	Bool testRA3ArmorSetFlag(RA3ArmorSetType ast) const { return m_curArmorSetFlags.test((Int)ast); }
 
 	virtual void setInitialHealth(Int initialPercent) override;
@@ -127,7 +124,6 @@ public:
 	virtual void internalChangeHealth( Real delta ) override;
 
 	virtual void evaluateVisualCondition() override;
-	virtual void updateBodyParticleSystems() override;
 
 	const std::vector<RA3ActiveBodyDamageRangeModifier> &getDamageRangeModifiers() const { return getRA3ActiveBodyModuleData()->m_damageRangeModifiers; }
 
@@ -143,8 +139,9 @@ protected:
 	virtual Real absorbDamage( const DamageInfo * /*damageInfo*/, Real amount ) { return amount; }
 	void validateArmorAndDamageFX() const;
 	void doDamageFX( const DamageInfo *damageInfo );
-	void createParticleSystems( const AsciiString &boneBaseName, const ParticleSystemTemplate *systemTemplate, Int maxSystems );
-	void deleteAllParticleSystems();
+	void noteHit( const DamageInfo &hit );
+	void tellNewState( const DamageInfo *damageInfo, BodyDamageType oldState );
+	void voiceOfFear() const;
 	void setCorrectDamageState();
 	BodyDamageType calcBodyDamageState( Real health, Real maxHealth ) const;
 
@@ -155,8 +152,6 @@ private:
 	Real m_initialHealth;
 
 	BodyDamageType m_curDamageState;
-	UnsignedInt m_nextDamageFXTime;
-	DamageType m_lastDamageFXDone;
 	UnsignedInt m_nextRA3DamageFXFrame;
 	Int m_lastRA3DamageFXType;
 	DamageInfo m_lastDamageInfo;
@@ -167,10 +162,8 @@ private:
 	Bool m_lastDamageCleared;
 	Bool m_indestructible;
 
-	std::vector<ParticleSystemID> m_particleSystems;
-
 	RA3ArmorSetFlags m_curArmorSetFlags;
 	mutable const RA3ArmorTemplateSet *m_curArmorSet;
 	mutable RA3Armor m_curArmor;
-	mutable const DamageFX *m_curDamageFX;
+	mutable Bool m_armorValid;	///< (+284) the flags are the same since it was looked for
 };

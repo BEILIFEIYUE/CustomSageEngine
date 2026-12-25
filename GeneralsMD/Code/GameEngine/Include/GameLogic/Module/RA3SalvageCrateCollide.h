@@ -83,4 +83,6 @@ private:
 	Bool testLevelChance() const;
 	void doLevelGain(Object *other);
 	void doMoney(Object *other);
+	Bool isValidToExecuteOld(const Object *other) const;
+	Bool executeCrateBehaviorOld(Object *other);
 };

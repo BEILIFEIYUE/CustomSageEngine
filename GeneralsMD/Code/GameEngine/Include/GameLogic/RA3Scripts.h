@@ -129,12 +129,16 @@ void update();
 void updateSequences();
 /// a unit of his is told to attack on its way (0x598E40 from 0x6F0290, 0x76EDD0, 0x76EE90): the script event 0, until the pass ends
 void noteAttackMoveOrder(const Player *player);
+/// he has made a control group (0x598E40 from 0x845810): the script event 2, until the pass ends
+void noteControlGroupMade(const Player *player);
 
 /// What only Uprising has of the map scripts, for its maps (GGC_RAU_SCRIPTS_OLD=1: not)
 Bool uprisingRules();
 /// (Uprising) the map's lists of scripts put to TheSidesList's sides as they are now; mapSides: the names of the map's own, in
 /// its order
 void arrangeSideScripts(const std::vector<AsciiString> &mapSides);
+/// (8562F0) the scripts of each side as it is now: a copy of those of the map's side with that number, -1: none
+void copySideScripts(const std::vector<Int> &mapSide);
 
 /// Whether the teams' scripts are Red Alert 3's; Zero Hour's Team then asks the functions below instead of its own engine
 Bool ownsTeamScripts();

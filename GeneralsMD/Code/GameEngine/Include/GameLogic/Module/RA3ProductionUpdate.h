@@ -130,8 +130,7 @@ public:
 	virtual const ProductionEntry *firstProduction() const override { return m_productionQueue; }
 	virtual const ProductionEntry *nextProduction( const ProductionEntry *p ) const override
 	{
-		const RA3ProductionEntry *rp = static_cast<const RA3ProductionEntry *>( p );
-		return rp ? rp->m_next : nullptr;
+		return p ? static_cast<const RA3ProductionEntry *>( p )->m_next : nullptr;		// (73E0A0)
 	}
 
 	virtual void setHoldDoorOpen( ExitDoorType exitDoor, Bool holdIt ) override;
@@ -167,6 +166,32 @@ protected:
 	Bool cancelUnitCreate( RA3ProductionEntry *production );
 
 	void updateDoors();
+	void swapDoorState( Int gone, Int come );			///< model states to go and to come at the next update, -1 none
+	Bool doorStandsOpenFor( Int exitDoor, UnsignedInt now );
+
+	static RA3ProductionEntry *after( const RA3ProductionEntry *entry ) { return static_cast<RA3ProductionEntry *>( entry->m_next ); }
+	void dropEntry( RA3ProductionEntry *entry ) { removeFromProductionQueue( entry ); deleteInstance( entry ); }
+	Bool isQueueFull() const { return m_productionCount >= (UnsignedInt)getRA3ProductionUpdateModuleData()->m_maxQueueEntries; }	///< 6DA700
+	Bool looksAtWork() const;
+	Bool isAffectedBy( const RA3UpgradeTemplate *upgrade ) const;
+	RA3ProductionEntry *currentEntry() const;
+	Bool mayWorkOnUnit( RA3ProductionEntry *entry );
+	Int framesFor( const RA3ProductionEntry *entry ) const;
+	Bool payNextFrame( RA3ProductionEntry *entry, Real step );
+	void giveResearched( RA3ProductionEntry *entry );
+	void makeUnit( RA3ProductionEntry *entry, ExitInterface *exit );
+	void xferEntry( Xfer *xfer, RA3ProductionEntry *entry, XferVersion version );
+	static void clearWayOut( Object *unit, const Coord3D &from, const Coord3D &to );
+
+	// RA3ProductionUpdateOld.inl
+	CanMakeType canQueueCreateUnitOld( const ThingTemplate *unitType ) const;
+	Bool queueRA3UpgradeOld( const RA3UpgradeTemplate *upgrade );
+	Bool queueCreateUnitOld( const ThingTemplate *unitType, ProductionID productionID );
+	void cancelAllUnitsOfTypeOld( const ThingTemplate *unitType );
+	UpdateSleepTime updateOld();
+	Bool cancelUpgradeOld( RA3ProductionEntry *production );
+	Bool cancelUnitCreateOld( RA3ProductionEntry *production );
+	void cancelAndRefundAllProductionOld();
 
 	struct DoorInfo
 	{

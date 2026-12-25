@@ -29,6 +29,8 @@
 
 class SageAttributeModifierPool;
 class RA3ExperienceTracker;
+class RA3OreMinerBehavior;
+class RA3QueueDockBehavior;
 class RA3SpecialPowerModule;
 class RA3SpecialPowerTemplate;
 class RA3WeaponStatuses;
@@ -40,6 +42,10 @@ class RA3WeaponStatuses;
 class RA3ObjectExtension : public ObjectExtension
 {
 public:
+
+	/// (79D530) modules the object keeps as they are made: +916, +924. The module sets it and clears it
+	RA3QueueDockBehavior *m_queueDock = nullptr;
+	RA3OreMinerBehavior *m_oreMiner = nullptr;
 
 	/// nullptr: it has none
 	static RA3ObjectExtension *get(const Object *obj) { return obj ? static_cast<RA3ObjectExtension *>(obj->getExtension()) : nullptr; }
@@ -191,11 +197,26 @@ public:
 	virtual Bool changeTeam(Team *team, Bool restoring) override;
 	virtual Bool disable(DisabledType type, UnsignedInt frame) override;
 	virtual Bool enable(DisabledType type) override;
-	virtual Bool lookAround() override;
+	void runDieModules(const DamageInfo *damageInfo);
+	void diedInside();
+	virtual Bool lookAgain() override;
+	virtual Bool bound(Drawable *draw) override;
+	Bool isLooking() const;
+	Real howFar() const;
+	PlayerMaskType whoSees() const;
+	void look();
+	void showToOthers();
 	virtual Bool entered(Object *container) override;
 	virtual Bool left(Object *container) override;
 	virtual Bool canCrush(const Object *other, Bool &can) const override;
 	virtual Bool canBeSelected(Bool &can) const override;
+	virtual Bool canBeSelectedWithOthers(Bool &can) const override;
+	virtual Bool setSight(Real range) override;
+	Object *whoScores() const;
+	void scoreOnce(const Object *victim);
+	Bool mayAttack() const;
+	/// the frame's end (993420): those whose eyes are at another height, or see further or less far, look again
+	static void lookFromNewHeights(Object *first);
 	virtual Int getMostTriggerAreas() const override;
 	virtual Bool moved(const Coord3D &from, Real fromAngle) override;
 	virtual Bool changeStatus(const ObjectStatusMaskType &which, Bool on) override;
@@ -335,6 +356,7 @@ private:
 	Int m_shotsInRow = 0;								///< at the same one (or at the ground)
 	ObjectID m_shotVictim = INVALID_ID;
 	Bool m_scored = FALSE;							///< (Object+0x4D4) its loss has been counted
+	Bool m_lookLate = FALSE;							///< (its shroud proxy linked, 990F10) it looks again at the frame's end. Not saved: a load looks again
 	Bool m_powerCounted = FALSE;					///< (Object+0x471, 0x20) countPower. Not saved: a load has the objects join their players again, which counts them
 	Real m_purchasePrice = 0.0f;					///< (Phase 1B-1 PURCHASE_PRICE) Object+0x430 (+1072)
 	Coord3D m_poseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) savePose: the position saved (+0x1E8)

@@ -22,11 +22,13 @@
 #include "Common/GameUtility.h"
 #include "Common/INI.h"
 #include "Common/Player.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3Eva.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3EvaAnnounceClientCreateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -39,6 +41,7 @@ void RA3EvaAnnounceClientCreateModuleData::buildFieldParse(MultiIniFieldParse &p
 		{"Delay", INI::parseUnsignedInt, nullptr, offsetof(RA3EvaAnnounceClientCreateModuleData, m_delay)},
 		{"OnlyIfVisible", INI::parseBool, nullptr, offsetof(RA3EvaAnnounceClientCreateModuleData, m_onlyIfVisible)},
 		{"CountAsFirstSighted", INI::parseBool, nullptr, offsetof(RA3EvaAnnounceClientCreateModuleData, m_countAsFirstSighted)},
+		{"UseObjectsPosition", INI::parseBool, nullptr, offsetof(RA3EvaAnnounceClientCreateModuleData, m_useObjectsPosition)},
 		{nullptr, nullptr, nullptr, 0}};
 	p.add(dataFieldParse);
 }
@@ -55,34 +58,56 @@ RA3EvaAnnounceClientCreate::~RA3EvaAnnounceClientCreate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_EVA_ANNOUNCE_CREATE_OLD=1 (and Command & Conquer 3, Kane's Wrath): nothing of a dead object or a neutral one, seen by its shroud alone
+static Bool announceAsOriginal()
+{
+	static const Bool s_old = getenv("GGC_RA3_EVA_ANNOUNCE_CREATE_OLD") != nullptr && getenv("GGC_RA3_EVA_ANNOUNCE_CREATE_OLD")[0] == '1';
+	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 878630 (E1): once, its delay after it was made: with OnlyIfVisible not of one hidden, by the shroud (its two seconds later: the
+	* drawable's own mark) or by stealth. Its owner hears AnnouncementEventOwner, his allies the Ally one, all others the Enemy one */
 void RA3EvaAnnounceClientCreate::clientUpdate()
 {
 	if (m_done)
 		return;
-	const Drawable *draw = getDrawable();
+	Drawable *draw = getDrawable();
 	const Object *obj = draw ? draw->getObject() : nullptr;
-	if (!obj || !TheEva || !TheGameLogic || obj->isEffectivelyDead())
+	const Bool original = announceAsOriginal();
+	if (!obj || !TheEva || !TheGameLogic || (!original && obj->isEffectivelyDead()))
 		return;
 	const RA3EvaAnnounceClientCreateModuleData *d = getRA3EvaAnnounceClientCreateModuleData();
-	const UnsignedInt frame = TheGameLogic->getFrame();
+	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_firstFrame == 0)
-		m_firstFrame = frame > 0 ? frame : 1;
-	if (frame < m_firstFrame + d->m_delay)
+		m_firstFrame = now > 0 ? now : 1;
+	if (m_firstFrame + d->m_delay > now)
 		return;
 	m_done = TRUE;
 
-	Player *local = rts::getObservedOrLocalPlayer();
-	const Player *owner = obj->getControllingPlayer();
-	if (!local || !owner)
+	Player *listener = rts::getObservedOrLocalPlayer();
+	if (!listener || !obj->getControllingPlayer())
 		return;
-	if (d->m_onlyIfVisible && obj->getShroudedStatus(local->getPlayerIndex()) > OBJECTSHROUD_PARTIAL_CLEAR)
-		return;
+	if (d->m_onlyIfVisible)
+	{
+		const Bool hidden = original ? draw->getFullyObscuredByShroud() || draw->isDrawableEffectivelyHidden()
+			: obj->getShroudedStatus(listener->getPlayerIndex()) > OBJECTSHROUD_PARTIAL_CLEAR;
+		if (hidden)
+			return;
+	}
 	if (d->m_countAsFirstSighted)
 		RA3Eva::get()->markRA3Sighted(obj->getID());
-	const Relationship r = local->getRelationship(obj->getTeam());
-	const AsciiString &what = local == owner ? d->m_owner : r == ALLIES ? d->m_ally : r == ENEMIES ? d->m_enemy : AsciiString::TheEmptyString;
-	if (what.isNotEmpty())
-		RA3Eva::get()->playRA3(what);
+
+	const AsciiString *event = &d->m_owner;
+	if (listener != obj->getControllingPlayer())
+	{
+		const Relationship to = listener->getRelationship(obj->getTeam());
+		if (to == NEUTRAL && !original)
+			return;
+		event = to == ALLIES ? &d->m_ally : &d->m_enemy;
+	}
+	if (event->isNotEmpty())
+		RA3Eva::get()->playRA3(*event, d->m_useObjectsPosition ? obj->getPosition() : nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

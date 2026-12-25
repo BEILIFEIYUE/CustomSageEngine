@@ -315,6 +315,7 @@ Bool RA3InfiltratorContain::applySingleEffect( Object *spy, Bool &spyFlungKilled
 			his(d->m_units, FALSE, units);
 			for (Object *o : units)
 				o->setDisabledUntil(DISABLED_PARALYZED, now + std::max(d->m_duration, 1u));
+			RA3Player::of(victim)->addLastingParalysis(us, &d->m_units, now + std::max(d->m_duration, 1u));	// (7B4480 -> 850D40)
 			break;
 		}
 		case RA3InfiltratorContainModuleData::KILL:

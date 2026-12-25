@@ -31,72 +31,51 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3CrushDie.h"
 #include "GameLogic/Object.h"
+#include "Common/LogicSwitch.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
-CrushEnum ra3CrushLocationCheck(Object *crusherObject, Object *victimObject)
+/** (6E99D0, E1) which of three points of the victim the crusher is nearest to: its middle, or half its radius before or behind
+	* it. An end that is crushed already is not asked; nearest to an end while the other one is crushed: all of it */
+CrushEnum ra3CrushLocationCheck(Object *crusher, Object *victim)
 {
-	if (crusherObject == nullptr || victimObject == nullptr)
+	if (!crusher || !victim)
 		return NO_CRUSH;
+	const Bool frontGone = victim->getBodyModule()->getFrontCrushed();
+	const Bool backGone = victim->getBodyModule()->getBackCrushed();
+	const Bool own = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRUSH_POINT_OLD"));
 
-	const Bool frontCrushed = victimObject->getBodyModule()->getFrontCrushed();
-	const Bool backCrushed = victimObject->getBodyModule()->getBackCrushed();
-
-	const Coord3D *otherDir = victimObject->getUnitDirectionVector2D();
-	const Coord3D *pos = crusherObject->getPosition();
-	const Coord3D *otherPos = victimObject->getPosition();
-	Coord3D crusherAt = *pos;
-	if (crusherObject->getPhysics() && !RA3Crush::crushesOnContact(crusherObject, victimObject))
+	Coord3D from = *crusher->getPosition();
+	if (!own && crusher->getPhysics() && !RA3Crush::crushesOnContact(crusher, victim))
 	{
-		const Coord3D *vel = crusherObject->getPhysics()->getVelocity();
-		crusherAt.x -= 0.5f * vel->x;
-		crusherAt.y -= 0.5f * vel->y;
-		pos = &crusherAt;
+		const Coord3D *speed = crusher->getPhysics()->getVelocity();
+		from.x -= 0.5f * speed->x;
+		from.y -= 0.5f * speed->y;
 	}
+	const GeometryInfo &shape = victim->getGeometryInfo();
+	const Real half = (own ? shape.getBoundingCircleRadius() : shape.getMajorRadius()) * 0.5f;
+	const Coord3D *at = victim->getPosition();
+	const Coord3D *ahead = victim->getUnitDirectionVector2D();
+	const Real ox = ahead->x * half, oy = ahead->y * half;
+	const auto far2 = [&](Real x, Real y) { const Real dx = x - from.x, dy = y - from.y; return dx * dx + dy * dy; };
 
-	const Real crushPointOffsetDistance = victimObject->getGeometryInfo().getMajorRadius() * 0.5f;
-
-	Coord3D crushPointOffset;
-	crushPointOffset.x = otherDir->x * crushPointOffsetDistance;
-	crushPointOffset.y = otherDir->y * crushPointOffsetDistance;
-	crushPointOffset.z = 0.0f;
-
-	CrushEnum retval = NO_CRUSH;
-	Real bestDist = 99999.0f;
-
-	if (!frontCrushed && !backCrushed)
+	CrushEnum where = NO_CRUSH;
+	Real nearest = 99999.0f;
+	if (!frontGone && !backGone)
 	{
-		const Real dx = otherPos->x - pos->x;
-		const Real dy = otherPos->y - pos->y;
-		bestDist = dx * dx + dy * dy;
-		retval = TOTAL_CRUSH;
+		where = TOTAL_CRUSH;
+		nearest = far2(at->x, at->y);
 	}
-
-	if (!frontCrushed)
+	const Real front = far2(at->x + ox, at->y + oy);
+	if (!frontGone && front < nearest)
 	{
-		const Real dx = (otherPos->x + crushPointOffset.x) - pos->x;
-		const Real dy = (otherPos->y + crushPointOffset.y) - pos->y;
-		const Real dist = dx * dx + dy * dy;
-		if (dist < bestDist)
-		{
-			retval = backCrushed ? TOTAL_CRUSH : FRONT_END_CRUSH;
-			bestDist = dist;
-		}
+		where = backGone ? TOTAL_CRUSH : FRONT_END_CRUSH;
+		nearest = front;
 	}
-
-	if (!backCrushed)
-	{
-		const Real dx = (otherPos->x - crushPointOffset.x) - pos->x;
-		const Real dy = (otherPos->y - crushPointOffset.y) - pos->y;
-		const Real dist = dx * dx + dy * dy;
-		if (dist < bestDist)
-		{
-			retval = frontCrushed ? TOTAL_CRUSH : BACK_END_CRUSH;
-			bestDist = dist;
-		}
-	}
-
-	return retval;
+	if (!backGone && far2(at->x - ox, at->y - oy) < nearest)
+		where = frontGone ? TOTAL_CRUSH : BACK_END_CRUSH;
+	return where;
 }
 }
 
@@ -129,43 +108,35 @@ RA3CrushDie::~RA3CrushDie()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7520C0, E1) crushed: which end, or all of it (without a crusher too); its body keeps it, its model shows it. The sounds are
+	* Command & Conquer 3's data: 1.12's CrushDie has none, and takes no chance */
 void RA3CrushDie::onDie(const DamageInfo *damageInfo)
 {
-	if (!isDieApplicable(damageInfo))
+	if (!isDieApplicable(damageInfo) || damageInfo->in.m_damageType != DAMAGE_CRUSH)
+		return;
+	Object *me = getObject();
+	Object *crusher = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+	const CrushEnum where = crusher ? ra3CrushLocationCheck(crusher, me) : TOTAL_CRUSH;
+	if (where == NO_CRUSH)
 		return;
 
-	if (damageInfo->in.m_damageType != DAMAGE_CRUSH)
-		return;
-
-	Object *damageDealer = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
-	const CrushEnum crushType = damageDealer ? ra3CrushLocationCheck(damageDealer, getObject()) : TOTAL_CRUSH;
-
-	if (crushType != NO_CRUSH)
+	const RA3CrushDieModuleData *d = getRA3CrushDieModuleData();
+	if (!d->m_crushSounds[where].getEventName().isEmpty() && GameLogicRandomValue(0, 99) < d->m_crushSoundPercent[where])
 	{
-		const RA3CrushDieModuleData *md = getRA3CrushDieModuleData();
-		if (!md->m_crushSounds[crushType].getEventName().isEmpty())
-		{
-			if (GameLogicRandomValue(0, 99) < md->m_crushSoundPercent[crushType])
-			{
-				AudioEventRTS crushSound(md->m_crushSounds[crushType]);
-				crushSound.setObjectID(getObject()->getID());
-				TheAudio->addAudioEvent(&crushSound);
-			}
-		}
-		if (Object *me = getObject())
-		{
-			me->getBodyModule()->setFrontCrushed(crushType == TOTAL_CRUSH || crushType == FRONT_END_CRUSH);
-			me->getBodyModule()->setBackCrushed(crushType == TOTAL_CRUSH || crushType == BACK_END_CRUSH);
+		AudioEventRTS sound(d->m_crushSounds[where]);
+		sound.setObjectID(me->getID());
+		TheAudio->addAudioEvent(&sound);
+	}
 
-			ModelConditionFlags newCrushed;
-			newCrushed.set(MODELCONDITION_FRONTCRUSHED, crushType == TOTAL_CRUSH || crushType == FRONT_END_CRUSH);
-			newCrushed.set(MODELCONDITION_BACKCRUSHED, crushType == TOTAL_CRUSH || crushType == BACK_END_CRUSH);
-
-			if (me->getDrawable())
-				me->getDrawable()->clearAndSetModelConditionFlags(
-					MAKE_MODELCONDITION_MASK2(MODELCONDITION_BACKCRUSHED, MODELCONDITION_FRONTCRUSHED),
-					newCrushed);
-		}
+	const Bool front = where != BACK_END_CRUSH, back = where != FRONT_END_CRUSH;
+	me->getBodyModule()->setFrontCrushed(front);
+	me->getBodyModule()->setBackCrushed(back);
+	if (Drawable *draw = me->getDrawable())
+	{
+		ModelConditionFlags look;
+		look.set(MODELCONDITION_FRONTCRUSHED, front);
+		look.set(MODELCONDITION_BACKCRUSHED, back);
+		draw->clearAndSetModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_BACKCRUSHED, MODELCONDITION_FRONTCRUSHED), look);
 	}
 }
 

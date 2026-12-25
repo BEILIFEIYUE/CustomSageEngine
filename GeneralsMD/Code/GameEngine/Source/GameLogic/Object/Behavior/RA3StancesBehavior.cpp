@@ -79,8 +79,9 @@ Int RA3StancesBehavior::initialStance() const
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRUCT_STANCE_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && !list.empty())
 	{
+		// (77D260 E2) a template of all four stances starts on GUARD, any other on the first it lists
 		const Int first = RA3AIUpdateInterface::ra3StanceByName(list.front().str());
-		return allows(RA3AIUpdateInterface::RA3_STANCE_GUARD) || first < 0 ? (Int)RA3AIUpdateInterface::RA3_STANCE_GUARD : first;
+		return list.size() == RA3AIUpdateInterface::RA3_STANCE_COUNT || first < 0 ? (Int)RA3AIUpdateInterface::RA3_STANCE_GUARD : first;
 	}
 	if (list.empty() || list.size() >= RA3AIUpdateInterface::RA3_STANCE_COUNT)
 		return RA3AIUpdateInterface::RA3_STANCE_GUARD;

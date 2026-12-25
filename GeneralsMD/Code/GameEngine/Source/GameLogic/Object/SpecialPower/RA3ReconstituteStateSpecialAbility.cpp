@@ -30,6 +30,8 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 
@@ -39,6 +41,25 @@ Bool ra3ReconstituteRestoreOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_RESTORE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (7D42E0, 866350, 85B3A0 E1) not onto the stored place itself but the nearest free one, within 1000 of it, under water too: one logic
+/// draw, the search's first angle. Nothing is searched for when it has not moved. GGC_RA3_TIMEBELT_SPOT_OLD=1: the stored place, as before
+Coord3D ra3PlaceToReturnTo( const Object *obj, const Coord3D &stored )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_SPOT_OLD");
+	const Coord3D *now = obj->getPosition();
+	if ((old != nullptr && old[0] == '1') || (stored.x == now->x && stored.y == now->y && stored.z == now->z))
+		return stored;
+	FindPositionOptions search;
+	search.flags = FPF_IGNORE_WATER;
+	search.maxRadius = 1000.0f;
+	Coord3D place = stored;
+	ThePartitionManager->findPositionAround(&stored, &search, &place);
+	// (one stored above the ground there keeps its height)
+	const Real ground = TheTerrainLogic->getGroundHeight(place.x, place.y);
+	place.z = stored.z > ground ? stored.z : ground;
+	return place;
 }
 } // namespace
 
@@ -87,7 +108,10 @@ Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const R
 			RA3AIUpdateInterface::fromAI(ai)->ra3StoreCommand();
 	if (d->m_leaveFX)
 		SageFXList::doFXObj(d->m_leaveFX, obj);
-	obj->setPosition(&back.pos);
+	if (store->ringOn())
+		obj->setOrientation(back.facing);	// (7D42E0 E1) the health, the facing, then the place
+	const Coord3D place = store->ringOn() ? ra3PlaceToReturnTo(obj, back.pos) : back.pos;
+	obj->setPosition(&place);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		if (back.health > 0.0f && back.health != body->getHealth())
 			body->internalChangeHealth(back.health - body->getHealth());
@@ -100,7 +124,8 @@ Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const R
 			pool->add(d->m_modifier);
 	if (ra3Restore)
 		RA3SpecialAbilityUpdate::ra3GiveBackStored(obj);
-	store->resetSnapshotsAndWake();
+	if (!store->ringOn())	// (7D42E0 E1: nothing empties the store)
+		store->resetSnapshotsAndWake();
 	return TRUE;
 }
 

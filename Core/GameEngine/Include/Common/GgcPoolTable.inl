@@ -67,15 +67,15 @@
 { "SageGapState", 64, 32 },	// OpenCNC (rules 4, F0): their states the engine has no class for yet
 { "SageResetState", 32, 32 },	// OpenCNC (rules 4, IDA round 17 17.2.4): their machines' "reset the machine" (999997)
 { "SageEmptyState", 32, 32 },	// OpenCNC (rules 4, F2 part 3, IDA round 19 19.6.3.1): a child machine's number none of its rows is (609B20)
-{ "RA3UnitIdleState", 600, 32 },	// OpenCNC (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
+{ "RA3UnitIdleState", 600, 32 }, { "RA3UnitIdleOldState", 64, 32 }, { "RA3PlainIdleState", 128, 32 },	// OpenCNC (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
 { "RA3UnitBusyState", 600, 32 },
-{ "RA3UnitDeadState", 600, 32 },
+{ "RA3UnitDeadState", 600, 32 }, { "RA3UnitDeadOldState", 64, 32 },
 { "RA3UnitMoveOutOfTheWayState", 600, 32 },	// OpenCNC (rules 4, M3 item 3): 26 and its child's states (RA3FsmTable.cpp)
 { "RA3TimedIdleState", 64, 32 },
 { "RA3GetMoveAwayFromPathState", 64, 32 },
 { "RA3StartMoveState", 64, 32 },
 { "RA3RotateToPathState", 64, 32 },
-{ "RA3MoveOnPathState", 64, 32 },
+{ "RA3MoveOnPathOldState", 64, 32 },
 { "RA3UnitMoveToGoalState", 600, 32 },	// OpenCNC (rules 4, F2): 1 and its child 803CB0's states (RA3FsmTable.cpp)
 { "RA3AttemptSkipMoveState", 256, 32 },
 { "RA3CreatePathState", 256, 32 },
@@ -123,7 +123,7 @@
 { "RA3UnitGarrisonedState", 256, 32 },	// OpenCNC (rules 4, F9): root 77 and its child 8205F0's 0 (RA3FsmTable.cpp)
 { "RA3HostedJetState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
 { "RA3ReturnForLandingState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
-{ "RA3ParkedState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
+{ "RA3ParkedState", 128, 32 }, { "RA3ParkedOldState", 32, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
 { "RA3RequestClearanceState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
 { "RA3WaitForClearanceState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
 { "RA3AirRunPointState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
@@ -803,7 +803,7 @@
 { "RA3TurretAIRecenterTurretState", 600, 32 },
 { "RA3TurretAIHoldTurretState", 600, 32 },
 { "RA3TurretAIBusyState", 600, 32 },
-{ "RA3TurretAIBusyFireState", 600, 32 },
+{ "RA3TurretAIBusyFireState", 600, 32 }, { "RA3TurretAIFireState", 256, 32 },
 { "RA3TurretAIData", 256, 32 },
 { "TurretAIData", 256, 32 },
 { "NetCommandMsg", 32, 32 },

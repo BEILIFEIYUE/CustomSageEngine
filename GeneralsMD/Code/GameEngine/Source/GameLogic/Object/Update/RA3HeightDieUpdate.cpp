@@ -40,6 +40,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <algorithm>
+
 namespace
 {
 Bool ra3HdTopOn()
@@ -126,85 +128,88 @@ void RA3HeightDieUpdate::setDrivenByDescent(Bool driven)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7AAAE0, E1) what it could come down on at that place: the ground, or water over it, or a bridge above both
+static Real floorBelow(const Coord3D &pos, Bool bridges)
+{
+	Real floor = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	Real water = 0.0f;
+	if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &water))
+		floor = water;
+	const PathfindLayerEnum layer = bridges ? TheTerrainLogic->getHighestLayerForDestination(&pos) : LAYER_GROUND;
+	if (layer != LAYER_GROUND)
+		floor = std::max(floor, TheTerrainLogic->getLayerHeight(pos.x, pos.y, layer));
+	return floor;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7AAAE0, E1) the height of the tallest building that touches its bounding circle; 0: none
+static Real tallestAround(const Object *obj, const Coord3D &pos)
+{
+	const GeometryInfo &shape = obj->getGeometryInfo();
+	PartitionFilterAcceptByKindOf structures(MAKE_KINDOF_MASK(KINDOF_STRUCTURE), KINDOFMASK_NONE);
+	PartitionFilter *filters[] = { &structures, nullptr };
+	SimpleObjectIterator *iter = ra3HdCircleOn()
+		? ThePartitionManager->iterateObjectsInRange(&pos, shape.getBoundingCircleRadius(), FROM_BOUNDINGSPHERE_3D, filters)
+		: ThePartitionManager->iterateObjectsInRange(obj, shape.getBoundingSphereRadius(), FROM_BOUNDINGSPHERE_3D, filters);
+	MemoryPoolObjectHolder hold(iter);
+	Real tallest = 0.0f;
+	for (Object *other = iter->first(); other; other = iter->next())
+	{
+		if (other == obj)
+			continue;
+		if (!ra3HdTopOn())
+		{
+			tallest = std::max(tallest, other->getGeometryInfo().getMaxHeightAbovePosition());
+			continue;
+		}
+		for (Int k = 0, n = RA3ShapeTest::shapeCount(other); k < n; ++k)
+		{
+			RA3ShapeTest::Placed part;
+			RA3ShapeTest::placeShape(other, k, part);
+			tallest = std::max(tallest, part.zHi - other->getPosition()->z);
+		}
+	}
+	return tallest;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7AAAE0, E1) from its first look and InitialDelay on, unless something carries it: below TargetHeight over the floor, or
+	* below the top of the tallest building there if that is taller, it dies, set down on the floor when it is under it or
+	* SnapToGroundOnDeath. TRUE: it did. (OnlyWhenMovingDown has no data) */
 Bool RA3HeightDieUpdate::evaluateHeightDie()
 {
 	if (!ra3HeightDieOn())
 		return FALSE;
 	const RA3HeightDieUpdateModuleData *d = getRA3HeightDieUpdateModuleData();
 	Object *obj = getObject();
-	const Coord3D pos = *obj->getPosition();
 	const UnsignedInt now = TheGameLogic->getFrame();
+	const Coord3D pos = *obj->getPosition();
+	const Real before = m_lastZ;
+	m_lastZ = pos.z;
 	if (!m_started)
 	{
 		m_started = TRUE;
 		m_startFrame = now + d->m_initialDelayFrames;
 	}
 	if (now < m_startFrame || obj->isContained() || m_died || obj->isEffectivelyDead())
-	{
-		m_lastZ = pos.z;
 		return FALSE;
-	}
-	const Bool directionOK = !d->m_onlyWhenMovingDown || pos.z < m_lastZ;
-	Real ground = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-	Real water = 0.0f;
-	if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &water))
-		ground = water;
-	if (d->m_targetHeightIncludesStructures)
-	{
-		const PathfindLayerEnum layer = TheTerrainLogic->getHighestLayerForDestination(&pos);
-		if (layer != LAYER_GROUND)
-		{
-			const Real layerHeight = TheTerrainLogic->getLayerHeight(pos.x, pos.y, layer);
-			if (layerHeight > ground)
-				ground = layerHeight;
-		}
-	}
-	Real threshold = ground + d->m_targetHeight;
-	Real tallest = 0.0f;
-	if (d->m_targetHeightIncludesStructures)
-	{
-		PartitionFilterAcceptByKindOf structures(MAKE_KINDOF_MASK(KINDOF_STRUCTURE), KINDOFMASK_NONE);
-		PartitionFilter *filters[] = { &structures, nullptr };
-		const Bool ra3Circle = ra3HdCircleOn();
-		SimpleObjectIterator *iter = ra3Circle
-			? ThePartitionManager->iterateObjectsInRange(&pos, obj->getGeometryInfo().getBoundingCircleRadius(), FROM_BOUNDINGSPHERE_3D, filters)
-			: ThePartitionManager->iterateObjectsInRange(obj, obj->getGeometryInfo().getBoundingSphereRadius(), FROM_BOUNDINGSPHERE_3D, filters);
-		MemoryPoolObjectHolder hold(iter);
-		for (Object *other = iter->first(); other; other = iter->next())
-		{
-			if (other == obj)
-				continue;
-			Real h = other->getGeometryInfo().getMaxHeightAbovePosition();
-			if (ra3HdTopOn())
-			{
-				h = 0.0f;
-				for (Int k = 0, n = RA3ShapeTest::shapeCount(other); k < n; ++k)
-				{
-					RA3ShapeTest::Placed s;
-					RA3ShapeTest::placeShape(other, k, s);
-					if (s.zHi - other->getPosition()->z > h)
-						h = s.zHi - other->getPosition()->z;
-				}
-			}
-			if (h > tallest)
-				tallest = h;
-		}
-		if (tallest > d->m_targetHeight)
-			threshold = tallest + ground;
-	}
-	m_lastZ = pos.z;
-	if (!(threshold > pos.z && directionOK))
+
+	const Real floor = floorBelow(pos, d->m_targetHeightIncludesStructures);
+	const Real tallest = d->m_targetHeightIncludesStructures ? tallestAround(obj, pos) : 0.0f;
+	const Real least = tallest > d->m_targetHeight ? tallest + floor : floor + d->m_targetHeight;
+	if (pos.z >= least || (d->m_onlyWhenMovingDown && pos.z >= before))
 		return FALSE;
-	if (d->m_snapToGroundOnDeath || ground > pos.z)
+
+	if (d->m_snapToGroundOnDeath || pos.z < floor)
 	{
-		Coord3D at = pos;
-		at.z = ground;
-		obj->setPosition(&at);
+		Coord3D down = pos;
+		down.z = floor;
+		obj->setPosition(&down);
 	}
 	static const Bool log = getenv("GGC_RA3_BALLOON_LOG") && getenv("GGC_RA3_BALLOON_LOG")[0] == '1';
 	if (log)
 		fprintf(stderr, "[ra3balloon] f%u %s %u heightdie z %.4f ground %.4f threshold %.4f tallest %.4f kill\n", now,
-			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (double)pos.z, (double)ground, (double)threshold, (double)tallest);
+			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (double)pos.z, (double)floor, (double)least, (double)tallest);
 	m_died = TRUE;
 	obj->kill();
 	return TRUE;

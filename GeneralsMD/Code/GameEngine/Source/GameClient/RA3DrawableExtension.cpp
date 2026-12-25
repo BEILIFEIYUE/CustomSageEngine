@@ -74,7 +74,9 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3LocomotorTemplate.h"
+#include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/RA3Mover.h"
+#include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3ObjectStatuses.h"
@@ -171,6 +173,9 @@ void RA3DrawableExtension::updating()
 	if (m_createFXState == 0)
 		m_createFXState = ra3PlayCreateFX( m_drawable->getObject() );
 
+	if (bodyPoseOn())
+		trackPosition();
+
 	if (TheGlobalData && TheGlobalData->m_ra3Only && TheAudio)
 		updateMoveLoop();
 }
@@ -246,6 +251,44 @@ static Bool minerDockOreDrawOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** The mover of an object that moved this logic frame or the last; its model conditions are those of its last step (777DC0, 7788C0),
+	* gone when it stands (7D8120, 802EE0) */
+static const RA3Mover *moverUnderWay(const Object *obj)
+{
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	const RA3Mover *mover = ai ? ai->getRA3Mover() : nullptr;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	return mover != nullptr && (mover->takePose(now, nullptr, nullptr, nullptr) || mover->steppedBefore(now)) ? mover : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7788C0 (E1; by 78D6C0, 78D1D0 and 7D02D0 after each step): the way it turns, 1 left, -1 right, 0: no TURN_* condition. fast: over
+	* half its top speed. A fast one has a condition only with EnableHighSpeedTurnFlags (then the HIGH_SPEED one too), and none has while
+	* its path is at a special node (the AI's +632, 6EFAC0) */
+static Int turnConditionOf(const Object *obj, const RA3Mover *mover, Bool &fast)
+{
+	const RA3Locomotor *loco = RA3AIUpdateInterface::of(obj)->getRA3CurLocomotor();
+	fast = FALSE;
+	if (loco == nullptr)
+		return 0;
+	Real top = loco->ra3TopSpeedNow(obj);
+	const Real cap = loco->getRA3SpeedCap();
+	if (cap != -1.0f && cap <= top)
+		top = cap;
+	fast = mover->getLoco().speed > top * 0.5f;
+	if ((fast && !loco->getLocomotorTemplate()->getRA3EnableHighSpeedTurnFlags()) || RA3Push::onSpecialNode(obj))
+		return 0;
+	return mover->getLoco().turnDir;
+}
+
+//-------------------------------------------------------------------------------------------------
+static Bool turnConditionsOn()
+{
+	static const Bool s_old = getenv("GGC_RA3_TURN_CONDITIONS_OLD") != nullptr && getenv("GGC_RA3_TURN_CONDITIONS_OLD")[0] == '1';
+	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+//-------------------------------------------------------------------------------------------------
 ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw)
 {
 	ModelConditionFlags now = draw->getModelConditionFlags();
@@ -255,8 +298,26 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 		now.set(x->m_timedModelCondition);
 	const Object *obj = draw->getObject();
 	const Bool moving = now.test(MODELCONDITION_MOVING);
-	if (const PhysicsBehavior *phys = obj ? obj->getPhysics() : nullptr)
+	const RA3Mover *mover = obj && turnConditionsOn() ? moverUnderWay(obj) : nullptr;
+	if (mover != nullptr)
 	{
+		// (79CFA0, 79C930: going backwards; 777DC0 sets ACCELERATE and DECELERATE itself)
+		if (mover->getLoco().flags & RA3_LOCO_BACKWARDS)
+			now.set(MODELCONDITION_BACKING_UP);
+		Bool fast = FALSE;
+		if (const Int turn = turnConditionOf(obj, mover, fast))
+		{
+			now.set(turn > 0 ? MODELCONDITION_TURN_LEFT : MODELCONDITION_TURN_RIGHT);
+			if (fast)
+				now.set(turn > 0 ? MODELCONDITION_TURN_LEFT_HIGH_SPEED : MODELCONDITION_TURN_RIGHT_HIGH_SPEED);
+		}
+	}
+	else if (const PhysicsBehavior *phys = obj ? obj->getPhysics() : nullptr)
+	{
+		if (turnConditionsOn())	// (7D8120: gone as it stands)
+		{
+			now.clear(MAKE_MODELCONDITION_MASK2(MODELCONDITION_ACCELERATE, MODELCONDITION_DECELERATE));
+		}
 		const Real speed = phys->getForwardSpeed2D();
 		if (moving && speed < -0.01f)
 			now.set(MODELCONDITION_BACKING_UP);
@@ -505,23 +566,20 @@ void RA3DrawableExtension::applyBounce(Drawable *draw, Real bounceAmount, Real b
 Bool RA3DrawableExtension::handleWeaponFireFX(Drawable *draw, WeaponSlotType wslot, Int specificBarrelToUse, const FXList *fxl, Real weaponSpeed,
 	Real recoilAmount, Real recoilAngle, const Coord3D *victimPos, Real damageRadius, const SageFXList *ra3Fxl)
 {
+	// 51AF20 (E1): the kick (51AEB0), then the first module that shows the shot
 	if (RA3DrawableExtension *x = get(draw))
 		x->weaponFired(wslot, specificBarrelToUse);
 	kick(draw, recoilAmount, recoilAngle);
 
-	for (DrawModule** dm = draw->getDrawModules(); *dm; ++dm)
+	Bool shown = FALSE;
+	for (DrawModule **module = draw->getDrawModules(); *module != nullptr && !shown; ++module)
 	{
-		ObjectDrawInterface* di = (*dm)->getObjectDrawInterface();
-		if (di && di->handleWeaponFireFX(wslot, specificBarrelToUse, fxl, weaponSpeed, victimPos, damageRadius))
-			return true;
+		if (WeaponBoneDrawInterface *model = (*module)->getWeaponBoneDrawInterface())
+			shown = model->handleWeaponFireFX(wslot, specificBarrelToUse, ra3Fxl, weaponSpeed, victimPos, damageRadius);
+		else if (ObjectDrawInterface *zhModel = (*module)->getObjectDrawInterface())	// (a Generals object with one of its weapons)
+			shown = zhModel->handleWeaponFireFX(wslot, specificBarrelToUse, fxl, weaponSpeed, victimPos, damageRadius);
 	}
-	for (DrawModule** dm = draw->getDrawModules(); *dm; ++dm)
-	{
-		WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
-		if (wi && wi->handleWeaponFireFX(wslot, specificBarrelToUse, ra3Fxl, weaponSpeed, victimPos, damageRadius))
-			return true;
-	}
-	return false;
+	return shown;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -726,7 +784,7 @@ UnsignedInt RA3DrawableExtension::nextVoiceSelectUnderFireFrame(const Drawable *
 void RA3DrawableExtension::setNextVoiceSelectUnderFireFrame(Drawable *draw, UnsignedInt frame) { make(draw).m_nextVoiceSelectUnderFireFrame = frame; }
 
 //-------------------------------------------------------------------------------------------------
-// the body on its locomotor (as Drawable's, with what RA3Locomotor has over it)
+// the body on its locomotor
 //-------------------------------------------------------------------------------------------------
 const RA3Locomotor *RA3DrawableExtension::getLocomotor() const
 {
@@ -742,23 +800,22 @@ Bool RA3DrawableExtension::calcPhysicsXform(PhysicsXformInfo &info, Bool &calcul
 	if (locomotor == nullptr)
 		return FALSE;
 	calculated = TRUE;
+	if (bodyPoseOn())
+	{
+		calcBodyPose(locomotor, info);
+		return TRUE;
+	}
 	switch (locomotor->getAppearance())
 	{
 		case LOCO_WHEELS_FOUR:
-			calcPhysicsXformWheels(locomotor, info);
-			break;
-		case LOCO_MOTORCYCLE:
-			calcPhysicsXformMotorcycle(locomotor, info);
+			calcPhysicsXformWheelsOld(locomotor, info);
 			break;
 		case LOCO_TREADS:
-			calcPhysicsXformTreads(locomotor, info);
+			calcPhysicsXformTreadsOld(locomotor, info);
 			break;
 		case LOCO_HOVER:
 		case LOCO_WINGS:
-			calcPhysicsXformHoverOrWings(locomotor, info);
-			break;
-		case LOCO_THRUST:
-			calcPhysicsXformThrust(locomotor, info);
+			calcPhysicsXformHoverOrWingsOld(locomotor, info);
 			break;
 		default:
 			calculated = FALSE;
@@ -775,1321 +832,491 @@ Bool RA3DrawableExtension::skipsBounce(Real maxSpeed) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3DrawableExtension::moverAccel(const RA3AIUpdateInterface *ai)
+Bool RA3DrawableExtension::bodyPoseOn()
 {
+	static const Bool s_old = getenv("GGC_RA3_BODY_POSE_OLD") != nullptr && getenv("GGC_RA3_BODY_POSE_OLD")[0] == '1';
+	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 535DD0 (E1): an object that is HELD has no pose, but while it docks */
+Bool RA3DrawableExtension::posesWhileHeld() const
+{
+	return bodyPoseOn() && m_drawable->getModelConditionFlags().test(MODELCONDITION_DOCKING);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 5296B0, by 78E560 each logic frame (E1): where its object is and was, the last three logic frames. An object put somewhere (745940)
+	* has the new place in all three: ours says no such thing, so a way longer than Drawable::interpolateTransform draws counts as that */
+void RA3DrawableExtension::trackPosition()
+{
+	const Object *obj = m_drawable->getObject();
 	const UnsignedInt frame = TheGameLogic->getFrame();
-	const Real curSpd = ai->getRA3Mover()->getLoco().speed * (ai->isRA3ReverseMove() ? -1.0f : 1.0f);
-	if (m_prevMoverFrame != frame)
+	if (obj == nullptr || (m_bankCount != 0 && m_bankFrame == frame))
+		return;
+	const Real PUT_THERE = 60.0f;
+	const Coord3D now = *obj->getPosition();
+	const Bool anew = m_bankCount == 0 || frame != m_bankFrame + 1 || sqr(now.x - m_bankPos[2].x) + sqr(now.y - m_bankPos[2].y) > sqr(PUT_THERE);
+	m_bankPos[0] = anew ? now : m_bankPos[1];
+	m_bankPos[1] = anew ? now : m_bankPos[2];
+	m_bankPos[2] = now;
+	m_bankCount = 3;
+	m_bankFrame = frame;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 519DA0 (E1): a new one's swings start anywhere, the ailerons' first */
+DrawableLocoInfo *RA3DrawableExtension::bodyInfo()
+{
+	DrawableLocoInfo *&body = locoInfoOf(m_drawable);
+	if (body == nullptr)
+		body = newInstance(DrawableLocoInfo);
+	if (!m_bodyInfoMade)
 	{
-		m_moverAccel = (m_prevMoverFrame == frame - 1) ? (curSpd - m_prevMoverSpeed) : 0.0f;
-		m_prevMoverSpeed = curSpd;
-		m_prevMoverFrame = frame;
+		m_bodyInfoMade = TRUE;
+		m_rollModulator = GameClientRandomValueReal(0.0f, 2.0f * PI);
+		body->m_pitchModulator = GameClientRandomValueReal(0.0f, 2.0f * PI);
 	}
-	return m_moverAccel;
+	return body;
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3DrawableExtension::addCorrections(const RA3Locomotor *locomotor, PhysicsXformInfo &info)
+static inline void holdWithin(Real &v, Real limit)
 {
-	DrawableLocoInfo *loco = locoInfoOf(m_drawable);
-	if (locomotor->getRudderCorrectionDegree() != 0.0f)
-		info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(loco->m_yawModulator += locomotor->getRudderCorrectionRate());
-	if (locomotor->getElevatorCorrectionDegree() != 0.0f)
-		info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(loco->m_pitchModulator += locomotor->getElevatorCorrectionRate());
-	if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f)
-		info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_rollModulator += locomotor->getRA3AeleronCorrectionRate());
+	if (v > limit)
+		v = limit;
+	else if (v < -limit)
+		v = -limit;
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3DrawableExtension::calcPhysicsXformThrust( const RA3Locomotor *locomotor, PhysicsXformInfo& info )
+static inline Real arcSine(Real v)
 {
-	DrawableLocoInfo *&loco = locoInfoOf(m_drawable);
-	if (loco == nullptr)
-		loco = newInstance(DrawableLocoInfo);
+	return asinf(v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v));
+}
 
-	Real THRUST_ROLL = locomotor->getThrustRoll();
-	Real WOBBLE_RATE = locomotor->getWobbleRate();
-	Real MAX_WOBBLE  = locomotor->getMaxWobble();
-	Real MIN_WOBBLE  = locomotor->getMinWobble();
+//-------------------------------------------------------------------------------------------------
+/** 987FE0 with 987B70 (E1): half the length and the width of all its shapes (the object's +308 and +312: the further end each way), and
+	* 985C70 how high the highest is over its place */
+struct BodyExtents
+{
+	Real length = 0.0f;
+	Real width = 0.0f;
+	Real top = 0.0f;
 
-	//
-	// this is a kind of quick thrust implementation cause we need scud missiles to wobble *now*,
-	// we deal with just adjusting pitch, yaw, and roll just a little bit
-	//
-
-	if( WOBBLE_RATE )
+	explicit BodyExtents(const Object *obj)
 	{
-
-		if( loco->m_wobble >= 1.0f )
-		{
-
-			if( loco->m_pitch < MAX_WOBBLE - WOBBLE_RATE * 2 )
-			{
-
-				loco->m_pitch += WOBBLE_RATE;
-				loco->m_yaw += WOBBLE_RATE;
-
-			}
-			else
-			{
-
-				loco->m_pitch += (WOBBLE_RATE / 2.0f);
-				loco->m_yaw += (WOBBLE_RATE / 2.0f);
-
-			}
-
-			if( loco->m_pitch >= MAX_WOBBLE )
-				loco->m_wobble = -1.0f;
-
-		}
+		const GeometryInfo &geom = obj->getGeometryInfo();
+		Coord3D at = { 0.0f, 0.0f, 0.0f };
+		if (geom.getShapes() == nullptr)
+			add(geom, at);
 		else
-		{
-
-			if( loco->m_pitch >= MIN_WOBBLE + WOBBLE_RATE * 2.0f )
+			for (Int i = 0; i < geom.getShapeCount(); ++i)
 			{
-
-				loco->m_pitch -= WOBBLE_RATE;
-				loco->m_yaw -= WOBBLE_RATE;
-
+				GeometryInfo shape = geom;
+				const Coord3D origin = { 0.0f, 0.0f, 0.0f };
+				geom.placeShape(i, origin, 0.0f, shape, at);
+				add(shape, at);
 			}
-			else
-			{
-
-				loco->m_pitch -= (WOBBLE_RATE / 2.0f);
-				loco->m_yaw -= (WOBBLE_RATE / 2.0f);
-
-			}
-			if( loco->m_pitch <= MIN_WOBBLE )
-				loco->m_wobble = 1.0f;
-
-		}
-
-		info.m_totalPitch = loco->m_pitch;
-		info.m_totalYaw = loco->m_yaw;
-
 	}
-
-	if( THRUST_ROLL )
+	void add(const GeometryInfo &shape, const Coord3D &at)
 	{
-
-		loco->m_roll += THRUST_ROLL;
-		info.m_totalRoll = loco->m_roll;
-
+		const Real x = shape.getMajorRadius(), y = shape.getGeomType() == GEOMETRY_BOX ? shape.getMinorRadius() : x;
+		length = std::max(length, (Real)fabs(at.x) + x);
+		width = std::max(width, (Real)fabs(at.y) + y);
+		top = std::max(top, at.z + shape.getMaxHeightAbovePosition());
 	}
-
-}
+};
 
 //-------------------------------------------------------------------------------------------------
-void RA3DrawableExtension::calcPhysicsXformHoverOrWings( const RA3Locomotor *locomotor, PhysicsXformInfo& info )
+/** 525AA0 (E1): how the ground lies under it, its pitch and roll. With UseTerrainSmoothing by its four corners, half its geometry's
+	* extents out (the object's +308 and +312, 987FE0: its box's half sizes): the water's surface there, else the ground of its layer, a
+	* SEA_LEVEL one's lower by its height (+68) and its blend (+84); a crushed one's bump on it (6EF990), at most (extents) / 2 over it. A
+	* corner further off than that before the bump, or no smoothing: the ground's normal under its middle */
+static void groundUnder(const Object *obj, const BodyExtents &size, const RA3Locomotor *locomotor, const Coord3D *pos, const Coord3D *dir, Real &pitch, Real &roll)
 {
-	DrawableLocoInfo *&loco = locoInfoOf(m_drawable);
-	if (loco == nullptr)
-		loco = newInstance(DrawableLocoInfo);
-
-	const Real ACCEL_PITCH_LIMIT = locomotor->getAccelPitchLimit();
-	const Real DECEL_PITCH_LIMIT = locomotor->getDecelPitchLimit();
-	const Real PITCH_STIFFNESS = locomotor->getPitchStiffness();
-	const Real ROLL_STIFFNESS =  locomotor->getRollStiffness();
-	const Real PITCH_DAMPING = locomotor->getPitchDamping();
-	const Real ROLL_DAMPING = locomotor->getRollDamping();
-	const Real Z_VEL_PITCH_COEFF = locomotor->getPitchByZVelCoef();
-	const Real FORWARD_VEL_COEFF = locomotor->getForwardVelCoef();
-	const Real LATERAL_VEL_COEFF = locomotor->getLateralVelCoef();
-	const Real FORWARD_ACCEL_COEFF = locomotor->getForwardAccelCoef();
-	const Real LATERAL_ACCEL_COEFF = locomotor->getLateralAccelCoef();
-	const Real UNIFORM_AXIAL_DAMPING = locomotor->getUniformAxialDamping();
-
-	// get object from logic
-	Object *obj = m_drawable->getObject();
-	if (obj == nullptr)
-		return;
-
-	AIUpdateInterface *ai = obj->getAIUpdateInterface();
-	if (ai == nullptr)
-		return;
-
-	// get object physics state
-	PhysicsBehavior *physics = obj->getPhysics();
-	if (physics == nullptr)
-		return;
-
-	// OpenCNC (E181 12-06, the aircraft move package; GGC_RA3_AIR_BANK_OLD, read once, the client only; r47_result_C (continued) 4 (c),
-	// E1: 532CA0 -> 51E800 for the appearances HOVER / HOVER_TANK / WINGS) a Red Alert 3 one: once a logic frame its roll goes toward
-	// -cross(P1 - P0, P2 - P1) x LateralVelocityRollFactor of its last three positions (held to +-72 degrees: its path's bend, no slip
-	// or acceleration in it) on the spring (RollStiffness, RollDamping) times UniformAxialDamping; the pitch 0 (51E800 only holds it
-	// within AccelPitchLimit, nothing drives it), no yaw (no rudder or elevator read), no height. The Apollo's factor is the XSD's 0:
-	// the original's does not roll. The sign: into the turn (E0). GGC_RA3_AIR_BANK_LOG=<object id>: its values each logic frame
-	static const Bool s_ra3BankOld = getenv("GGC_RA3_AIR_BANK_OLD") != nullptr && getenv("GGC_RA3_AIR_BANK_OLD")[0] == '1';
-	static const Int s_ra3BankLog = getenv("GGC_RA3_AIR_BANK_LOG") != nullptr ? atoi(getenv("GGC_RA3_AIR_BANK_LOG")) : 0;
-	const Int ra3App = locomotor->getLocomotorTemplate()->getRA3Appearance();
-	if (!s_ra3BankOld && (ra3App == 2 || ra3App == 3 || ra3App == 4))	// (RA3MoverPath.h: HOVER, HOVER_TANK, WINGS)
-	{
-		const UnsignedInt frame = TheGameLogic->getFrame();
-		if (m_bankCount == 0 || m_bankFrame != frame)
-		{
-			if (m_bankCount > 0 && frame != m_bankFrame + 1)
-				m_bankCount = 0;	// (not drawn a while: its positions anew)
-			m_bankFrame = frame;
-			m_bankPos[0] = m_bankPos[1];
-			m_bankPos[1] = m_bankPos[2];
-			m_bankPos[2] = *obj->getPosition();
-			if (m_bankCount < 3)
-				++m_bankCount;
-			Real target = 0.0f;
-			if (m_bankCount >= 3)
-			{
-				const Coord3D &p0 = m_bankPos[0], &p1 = m_bankPos[1], &p2 = m_bankPos[2];
-				const Real cross = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
-				target = -cross * locomotor->getLocomotorTemplate()->getRA3LateralRollFactor();
-				const Real limit = 1.2566371f;	// (72 degrees)
-				if (target > limit)
-					target = limit;
-				else if (target < -limit)
-					target = -limit;
-			}
-			loco->m_rollRate += (target - loco->m_roll) * ROLL_STIFFNESS - loco->m_rollRate * ROLL_DAMPING;
-			loco->m_roll += loco->m_rollRate * locomotor->getLocomotorTemplate()->getRA3UniformAxialDamping();
-			if (RA3Locomotor::ra3LocoXsdOn(obj))
-			{
-				loco->m_yawModulator += locomotor->getRudderCorrectionRate();
-				loco->m_pitchModulator += locomotor->getElevatorCorrectionRate();
-				m_rollModulator += locomotor->getRA3AeleronCorrectionRate();
-			}
-			if (s_ra3BankLog != 0 && s_ra3BankLog == (Int)obj->getID())
-				fprintf(stderr, "[ra3bank] f%u %u %s target %.4f roll %.4f rate %.4f (factor %.3f, K %.3f, D %.3f, U %.3f)\n", frame,
-					(unsigned)obj->getID(), obj->getTemplate()->getName().str(), target, loco->m_roll, loco->m_rollRate,
-					locomotor->getLocomotorTemplate()->getRA3LateralRollFactor(), ROLL_STIFFNESS, ROLL_DAMPING, locomotor->getLocomotorTemplate()->getRA3UniformAxialDamping());
-		}
-		info.m_totalRoll = loco->m_roll;
-		info.m_totalPitch = 0.0f;
-		info.m_totalYaw = 0.0f;
-		if (RA3Locomotor::ra3LocoXsdOn(obj))
-		{
-			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(loco->m_yawModulator);
-			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(loco->m_pitchModulator);
-			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_rollModulator);
-		}
-		info.m_totalZ = 0.0f;
-		return;
-	}
-
-	// get our position and direction vector
-//const Coord3D *pos = m_drawable->getPosition();
-	const Coord3D* dir = m_drawable->getUnitDirectionVector2D();
-	const Coord3D* accel = physics->getAcceleration();
-	const Coord3D* vel = physics->getVelocity();
-
-	loco->m_pitchRate += ((-PITCH_STIFFNESS * loco->m_pitch) + (-PITCH_DAMPING * loco->m_pitchRate));		// spring/damper
-	loco->m_rollRate += ((-ROLL_STIFFNESS * loco->m_roll) + (-ROLL_DAMPING * loco->m_rollRate));		// spring/damper
-
-	loco->m_pitch += loco->m_pitchRate * UNIFORM_AXIAL_DAMPING;
-	loco->m_roll += loco->m_rollRate   * UNIFORM_AXIAL_DAMPING;
-
-	// process chassis acceleration dynamics - damp back towards zero
-
-	loco->m_accelerationPitchRate += ((-PITCH_STIFFNESS * (loco->m_accelerationPitch)) + (-PITCH_DAMPING * loco->m_accelerationPitchRate));		// spring/damper
-	loco->m_accelerationPitch += loco->m_accelerationPitchRate;
-
-	loco->m_accelerationRollRate += ((-ROLL_STIFFNESS * loco->m_accelerationRoll) + (-ROLL_DAMPING * loco->m_accelerationRollRate));		// spring/damper
-	loco->m_accelerationRoll += loco->m_accelerationRollRate;
-
-	// compute total pitch and roll of tank
-	info.m_totalPitch = loco->m_pitch + loco->m_accelerationPitch;
-	info.m_totalRoll = loco->m_roll + loco->m_accelerationRoll;
-
-	if (physics->isMotive())
-  {
-		if (Z_VEL_PITCH_COEFF != 0.0f)
-		{
-			const Real TINY_DZ = 0.001f;
-			if (fabs(vel->z) > TINY_DZ)
-			{
-				Real pitch = atan2(vel->z, sqrt(sqr(vel->x)+sqr(vel->y)));
-				loco->m_pitch -= Z_VEL_PITCH_COEFF * pitch;
-			}
-		}
-
-		// cause the chassis to pitch & roll in reaction to current speed
-		Real forwardVel = dir->x * vel->x + dir->y * vel->y;
-		loco->m_pitch += -(FORWARD_VEL_COEFF * forwardVel);
-
-		Real lateralVel = -dir->y * vel->x + dir->x * vel->y;
-		loco->m_roll += -(LATERAL_VEL_COEFF * lateralVel);
-
-		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
-		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
-		loco->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
-
-		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
-		loco->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
-	}
-
-	// limit acceleration pitch and roll
-
-	if (loco->m_accelerationPitch > DECEL_PITCH_LIMIT)
-		loco->m_accelerationPitch = DECEL_PITCH_LIMIT;
-	else if (loco->m_accelerationPitch < -ACCEL_PITCH_LIMIT)
-		loco->m_accelerationPitch = -ACCEL_PITCH_LIMIT;
-
-	if (loco->m_accelerationRoll > DECEL_PITCH_LIMIT)
-		loco->m_accelerationRoll = DECEL_PITCH_LIMIT;
-	else if (loco->m_accelerationRoll < -ACCEL_PITCH_LIMIT)
-		loco->m_accelerationRoll = -ACCEL_PITCH_LIMIT;
-
-
-
-	const Real RUDDER_CORRECTION_DEGREE   = locomotor->getRudderCorrectionDegree();
-	const Real RUDDER_CORRECTION_RATE     = locomotor->getRudderCorrectionRate();
-	const Real ELEVATOR_CORRECTION_DEGREE = locomotor->getElevatorCorrectionDegree();
-	const Real ELEVATOR_CORRECTION_RATE   = locomotor->getElevatorCorrectionRate();
-	const Real AELERON_CORRECTION_DEGREE  = locomotor->getRA3AeleronCorrectionDegree();
-	const Real AELERON_CORRECTION_RATE    = locomotor->getRA3AeleronCorrectionRate();
-
-  info.m_totalYaw = RUDDER_CORRECTION_DEGREE * sin( loco->m_yawModulator += RUDDER_CORRECTION_RATE );
-  info.m_totalPitch += ELEVATOR_CORRECTION_DEGREE * cos( loco->m_pitchModulator += ELEVATOR_CORRECTION_RATE );
-	if (AELERON_CORRECTION_DEGREE != 0.0f && RA3Locomotor::ra3LocoXsdOn(obj))
-		info.m_totalRoll += AELERON_CORRECTION_DEGREE * sin( m_rollModulator += AELERON_CORRECTION_RATE );
-
-
-	info.m_totalZ = 0.0f;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (E194 12-07, the playtest package: PT7-1 / PT6-B1; 525AA0 from 526BD0, E1 cl30 (r48_result_C 4-1) + E2 data;
-	claude_docs/pkg_playtest_1207.md 1) the ground under a Red Alert 3 body whose locomotor has UseTerrainSmoothing, as the original's:
-	four corners (pos +- L/2 dir +- W/2 perp), each over the water at the water's surface (85A780; ours isUnderwater), else at its
-	layer's height, held to z + (L+W)/2; any corner more than (L+W)/2 off the body's z: FALSE (the centre's normal, the caller's own);
-	else the corners' normal n: pitch = asin(n.dir), roll = asin(n.perp). On the sea all four corners are on the surface: level (the
-	Riptide ACV rocked on the sea floor's slope before). STAND-IN: L / W = the geometry's major / minor radius x 2 (the original's
-	obj+0x134 / +0x138, E0); 6FDD90's term 0 (E0); a SEA_LEVEL locomotor's corner on land not lowered by loco+0x54 + loco+0x44 (E0);
-	n = the cross of the diagonals (the original sums the corners' pairwise crosses: the same direction for four points in a plane) */
-// OpenCNC (E243 12-13, V1 WHEELS_SEA_CORNER: R50-45 Q4) landLower: a corner on land lowered by it (ra3SeaCornerLower; 0: as before)
-static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const Coord3D *dir, Real &pitch, Real &roll, Real h[4], Bool water[4],
-		Real landLower )
-{
-	const Real L = obj->getGeometryInfo().getMajorRadius() * 2.0f;
-	const Real W = obj->getGeometryInfo().getMinorRadius() * 2.0f;
-	const Real limit = (L + W) * 0.5f;
-	if (limit <= 0.0f)
-		return FALSE;
-	// the corners in turn round the body: front left, front right, rear right, rear left (perp = (-dir.y, dir.x): left)
-	static const Real SL[4] = { 1.0f, 1.0f, -1.0f, -1.0f };
-	static const Real SW[4] = { 1.0f, -1.0f, -1.0f, 1.0f };
-	Coord3D c[4];
-	Bool fallBack = FALSE;
-	for (Int k = 0; k < 4; ++k)
-	{
-		c[k].x = pos->x + SL[k] * 0.5f * L * dir->x - SW[k] * 0.5f * W * dir->y;
-		c[k].y = pos->y + SL[k] * 0.5f * L * dir->y + SW[k] * 0.5f * W * dir->x;
-		Real waterZ = 0.0f;
-		water[k] = TheTerrainLogic->isUnderwater( c[k].x, c[k].y, &waterZ );
-		Real z = water[k] ? waterZ : TheTerrainLogic->getLayerHeight( c[k].x, c[k].y, obj->getLayer() );
-		if (!water[k])
-			z -= landLower;	// OpenCNC (E243 12-13, V1 WHEELS_SEA_CORNER) 525AA0: a SEA_LEVEL locomotor's corner on land
-		if (z > pos->z + limit)
-			z = pos->z + limit;
-		if (fabs(z - pos->z) > limit)
-			fallBack = TRUE;
-		c[k].z = h[k] = z;
-	}
-	if (fallBack)
-		return FALSE;
-	const Coord3D d1 = { c[2].x - c[0].x, c[2].y - c[0].y, c[2].z - c[0].z };
-	const Coord3D d2 = { c[3].x - c[1].x, c[3].y - c[1].y, c[3].z - c[1].z };
+	const RA3LocomotorTemplate *t = locomotor->getLocomotorTemplate();
 	Coord3D n;
-	n.x = d1.y * d2.z - d1.z * d2.y;
-	n.y = d1.z * d2.x - d1.x * d2.z;
-	n.z = d1.x * d2.y - d1.y * d2.x;
-	if (n.z < 0.0f)
+	Bool corners = FALSE;
+	if (t->getRA3UseTerrainSmoothing())
 	{
-		n.x = -n.x;
-		n.y = -n.y;
-		n.z = -n.z;
+		const Real reach = (size.length + size.width) * 0.5f;
+		const Int SEA_LEVEL = 1;	// (RA3LocomotorTemplate.cpp, kRA3LocoZNames)
+		const Real lower = t->getRA3BehaviorZ() == SEA_LEVEL ? locomotor->ra3HeightBlend() + locomotor->getPreferredHeight() : 0.0f;
+		// rear left, rear right, front left, front right
+		static const Real ALONG[4] = { -0.5f, -0.5f, 0.5f, 0.5f };
+		static const Real LEFT[4] = { 0.5f, -0.5f, 0.5f, -0.5f };
+		Coord3D c[4];
+		corners = TRUE;
+		for (Int i = 0; i < 4; ++i)
+		{
+			const Real along = ALONG[i] * size.length, left = LEFT[i] * size.width;
+			c[i].x = pos->x + along * dir->x - left * dir->y;
+			c[i].y = pos->y + along * dir->y + left * dir->x;
+			c[i].z = pos->z;
+			Real z = 0.0f;
+			if (!TheTerrainLogic->isUnderwater(c[i].x, c[i].y, &z))
+				z = TheTerrainLogic->getLayerHeight(c[i].x, c[i].y, obj->getLayer()) - lower;
+			if (fabs(z - obj->getPosition()->z) > reach)
+				corners = FALSE;
+			z += RA3Crush::bumpAt(obj, c[i]);
+			c[i].z = z > obj->getPosition()->z + reach ? obj->getPosition()->z + reach : z;
+		}
+		if (corners)
+		{
+			// the normals of the two triangles at the rear left and the front right corner, added
+			auto add = [&n](const Coord3D &o, const Coord3D &a, const Coord3D &b)
+			{
+				const Coord3D u = { a.x - o.x, a.y - o.y, a.z - o.z }, v = { b.x - o.x, b.y - o.y, b.z - o.z };
+				n.x += u.y * v.z - u.z * v.y;
+				n.y += u.z * v.x - u.x * v.z;
+				n.z += u.x * v.y - u.y * v.x;
+			};
+			n.zero();
+			add(c[0], c[1], c[2]);
+			add(c[3], c[2], c[1]);
+			const Real len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+			const Real inv = len == 0.0f ? 0.0f : 1.0f / len;
+			n.x *= inv;
+			n.y *= inv;
+		}
 	}
-	const Real len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
-	if (len <= 0.0f)
+	if (!corners)
+	{
+		n.x = n.y = 0.0f;
+		n.z = 1.0f;
+		TheTerrainLogic->getLayerHeight(pos->x, pos->y, obj->getLayer(), &n);
+	}
+	pitch = arcSine(n.x * dir->x + n.y * dir->y);
+	roll = arcSine(n.y * dir->x - n.x * dir->y);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The push its speeding up and slowing down gives it, along its way of the last logic frame (526BD0, 5262D0). moved: that way. The
+	* model conditions of the object say which (777DC0) */
+static Bool wayOf(const Coord3D &moved, Real &x, Real &y)
+{
+	x = moved.x;
+	y = moved.y;
+	const Real d2 = moved.z * moved.z + moved.y * moved.y + moved.x * moved.x;
+	if (d2 <= 0.0001f)
 		return FALSE;
-	Real sp = (n.x * dir->x + n.y * dir->y) / len;
-	Real sr = (n.y * dir->x - n.x * dir->y) / len;
-	sp = sp > 1.0f ? 1.0f : (sp < -1.0f ? -1.0f : sp);
-	sr = sr > 1.0f ? 1.0f : (sr < -1.0f ? -1.0f : sr);
-	pitch = asinf(sp);
-	roll = asinf(sr);
+	const Real inv = 1.0f / sqrtf(d2);
+	x *= inv;
+	y *= inv;
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_SEA_CORNER: R50-45 Q4, r50_result_D; 715180-7151B4 E2, 525AA0 E1) how
-	much 525AA0 lowers a corner on land (not over the water): a SEA_LEVEL locomotor's (Red Alert 3's BehaviorZ 1) preferred height now
-	(+0x44) plus +0x54 (0: no other writer, E1): the Tsunami's water locomotor (PreferredHeight -4) ground + 4; the others 0. Rules 4 in the
-	Red Alert 3 mode (WATER_WHEELS' new way); GGC_RA3_WHEELS_SEA_CORNER_OLD=1 (read once): 0, as before. The client's pose (0 CRC) */
-//-------------------------------------------------------------------------------------------------
-static Real ra3SeaCornerLower( const RA3Locomotor *locomotor )
+/** 51A2D0 (E1): the turn's pull on its yaw. No locomotor in the data has a YawStiffness */
+static void pullYaw(const RA3LocomotorTemplate *t, DrawableLocoInfo *body, Real pull)
 {
-	static const Bool s_old = getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD") != nullptr && getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD")[0] == '1';
-	const Int SEA_LEVEL = 1;	// (Locomotor.cpp TheRA3LocoZNames: NO_MOTIVE_FORCE 0, SEA_LEVEL 1)
-	if (s_old || locomotor == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return 0.0f;
-	return locomotor->getLocomotorTemplate()->getRA3BehaviorZ() == SEA_LEVEL ? locomotor->getPreferredHeight() : 0.0f;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_OVERLAP: R50-45 Q6, r50_result_D; 526BD0 E1 cl30: 525AA0 at its start
-	whatever it overlaps, no other branch) the treads take the four corners while they ride on what they crush too. Rules 4 in the Red
-	Alert 3 mode (ra3TerrainSmoothGround asks the rest); GGC_RA3_WHEELS_OVERLAP_OLD=1 (read once): not while it overlaps, as before. The
-	client's pose (0 CRC) */
-//-------------------------------------------------------------------------------------------------
-static Bool ra3SmoothOverlapOn()
-{
-	static const Bool s_old = getenv("GGC_RA3_WHEELS_OVERLAP_OLD") != nullptr && getenv("GGC_RA3_WHEELS_OVERLAP_OLD")[0] == '1';
-	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
-}
-
-//-------------------------------------------------------------------------------------------------
-static Bool ra3DrawSmoothDecalR3On()
-{
-	const char *v = getenv("GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
-Real RA3DrawableExtension::centerSmoothAngleForTest( Real dot )
-{
-	if (ra3DrawSmoothDecalR3On())
-	{
-		const Real clamped = dot > 1.0f ? 1.0f : (dot < -1.0f ? -1.0f : dot);
-		return asinf( clamped );
-	}
-	return dot * (PI / 2.0f);
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (E194 12-07, PT7-1; Route 3 R3-3 0x525AA0 LABEL_17) the wheels' and the treads' ground pitch / roll (526BD0 =
-	FOUR_WHEELS / TREADS): a Red Alert 3 locomotor with UseTerrainSmoothing under rules 4 takes ra3TerrainSmoothPose's 4-corner
-	pose when valid, and on !UseTerrainSmoothing or corner height fallback takes 0x525AA0 LABEL_17's asinf(n . dir) / asinf(n . perp)
-	from the centre layer normal (GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD=1: Zero Hour's dot * pi/2, as before). Client only (0 CRC). */
-static void ra3TerrainSmoothGround( const Object *obj, const RA3Locomotor *locomotor, const Coord3D *pos, const Coord3D *dir,
-	Real &groundPitch, Real &groundRoll, Real bodyPitch, Real bodyRoll, const char *kind )
-{
-	static const Bool s_old = getenv("GGC_RA3_WATER_WHEELS_OLD") != nullptr && getenv("GGC_RA3_WATER_WHEELS_OLD")[0] == '1';
-	static const char *s_log = getenv("GGC_RA3_WHEELS_LOG");
-	const Bool smoothing = locomotor->getLocomotorTemplate()->getRA3UseTerrainSmoothing();
-	const Bool rules4On = !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
-	const Bool on = smoothing && rules4On;
-	const Bool centerAsinOn = rules4On && ra3DrawSmoothDecalR3On();
-	Bool logIt = FALSE;
-	if (s_log != nullptr)	// (a comma-separated list of template names)
-	{
-		const AsciiString &name = obj->getTemplate()->getName();
-		for (const char *p = s_log; !logIt && *p; )
-		{
-			const char *e = strchr(p, ',');
-			const size_t n = e ? (size_t)(e - p) : strlen(p);
-			logIt = n == (size_t)name.getLength() && strncmp(p, name.str(), n) == 0;
-			p = e ? e + 1 : p + n;
-		}
-	}
-	if (!on && !centerAsinOn && !logIt)
+	if (t->getRA3YawStiffness() == 0.0f || t->getRA3YawDamping() == 0.0f)
 		return;
-	Real pitch = groundPitch, roll = groundRoll, h[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-	Bool water[4] = { FALSE, FALSE, FALSE, FALSE };
-	const Bool corners = smoothing && ra3TerrainSmoothPose( obj, pos, dir, pitch, roll, h, water, ra3SeaCornerLower( locomotor ) );	// (E243, Q4)
-	if (logIt)
-		fprintf(stderr, "[wheels] f%u %u %s %s smoothing %d on %d xyz %.2f %.2f %.2f centre %.4f %.4f corners %d %.4f %.4f body %.4f %.4f h %.2f%s %.2f%s %.2f%s %.2f%s\n",
-			TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(), kind, (int)smoothing, (int)on,
-			pos->x, pos->y, pos->z, groundPitch, groundRoll, (int)corners, pitch, roll, bodyPitch, bodyRoll,
-			h[0], water[0] ? "w" : "", h[1], water[1] ? "w" : "", h[2], water[2] ? "w" : "", h[3], water[3] ? "w" : "");
-	if (on && corners)
+	body->m_yaw += t->getRA3YawStiffness() * pull;
+	body->m_yaw *= 1.0f - t->getRA3YawDamping();
+	holdWithin(body->m_yaw, PI / 2.0f);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 51A220 (E1): the ailerons' and the elevator's slow swings on top */
+void RA3DrawableExtension::sway(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info)
+{
+	if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f || locomotor->getRA3AeleronCorrectionRate() != 0.0f)
 	{
-		groundPitch = pitch;
-		groundRoll = roll;
+		m_rollModulator += locomotor->getRA3AeleronCorrectionRate();
+		info.m_totalRoll += Sin(m_rollModulator) * locomotor->getRA3AeleronCorrectionDegree();
 	}
-	else if (centerAsinOn)
+	if (locomotor->getElevatorCorrectionDegree() != 0.0f || locomotor->getElevatorCorrectionRate() != 0.0f)
 	{
-		// IDA 0x525AA0 LABEL_17: centre layer normal -> pitch = asin(nx*dir.x + ny*dir.y), roll = asin(ny*dir.x - nx*dir.y)
-		Coord3D n = { 0.0f, 0.0f, 1.0f };
-		TheTerrainLogic->getLayerHeight( pos->x, pos->y, obj->getLayer(), &n );
-		Real sp = n.x * dir->x + n.y * dir->y;
-		Real sr = n.y * dir->x - n.x * dir->y;
-		sp = sp > 1.0f ? 1.0f : (sp < -1.0f ? -1.0f : sp);
-		sr = sr > 1.0f ? 1.0f : (sr < -1.0f ? -1.0f : sr);
-		groundPitch = asinf( sp );
-		groundRoll = asinf( sr );
+		body->m_pitchModulator += locomotor->getElevatorCorrectionRate();
+		info.m_totalPitch += Cos(body->m_pitchModulator) * locomotor->getElevatorCorrectionDegree();
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3DrawableExtension::calcPhysicsXformTreads( const RA3Locomotor *locomotor, PhysicsXformInfo& info )
+/** 532CA0 (E1): its pose by its locomotor's Appearance, once a client frame: 30 a second (CAF9D4), ours all of a logic frame's at once.
+	* The other appearances (legs) have none */
+void RA3DrawableExtension::calcBodyPose(const RA3Locomotor *locomotor, PhysicsXformInfo &info)
 {
-	DrawableLocoInfo *&loco = locoInfoOf(m_drawable);
-	if (loco == nullptr)
-		loco = newInstance(DrawableLocoInfo);
-
-	const Real OVERLAP_SHRINK_FACTOR = 0.8f;
-	const Real FLATTENED_OBJECT_HEIGHT = 0.5f;
-	const Real LEAVE_OVERLAP_PITCH_KICK = PI/128;
-	const Real OVERLAP_ROUGH_VIBRATION_FACTOR = 5.0f;
-	const Real MAX_ROUGH_VIBRATION = 0.5f;
-	const Real ACCEL_PITCH_LIMIT = locomotor->getAccelPitchLimit();
-	const Real DECEL_PITCH_LIMIT = locomotor->getDecelPitchLimit();
-	const Real PITCH_STIFFNESS = locomotor->getPitchStiffness();
-	const Real ROLL_STIFFNESS =  locomotor->getRollStiffness();
-	const Real PITCH_DAMPING = locomotor->getPitchDamping();
-	const Real ROLL_DAMPING = locomotor->getRollDamping();
-	const Real FORWARD_ACCEL_COEFF = locomotor->getForwardAccelCoef();
-	const Real LATERAL_ACCEL_COEFF = locomotor->getLateralAccelCoef();
-	const Real UNIFORM_AXIAL_DAMPING = locomotor->getUniformAxialDamping();
-
-	// get object from logic
-	Object *obj = m_drawable->getObject();
+	const Int CLIENT_FRAMES_PER_SECOND = 30;
+	info.m_totalPitch = info.m_totalRoll = info.m_totalYaw = info.m_totalZ = 0.0f;
+	const Object *obj = m_drawable->getObject();
 	if (obj == nullptr)
 		return;
-
-	AIUpdateInterface *ai = obj->getAIUpdateInterface();
-	if (ai == nullptr)
-		return ;
-
-	const Bool xsdOn = RA3Locomotor::ra3LocoXsdOn(obj);
-
-	// get object physics state
-	PhysicsBehavior *physics = obj->getPhysics();
-	if (physics == nullptr)
-		return;
-
-	// get our position and direction vector
-	const Coord3D *pos = m_drawable->getPosition();
-	const Coord3D *dir = m_drawable->getUnitDirectionVector2D();
-	const Coord3D *accel = physics->getAcceleration();
-	const Coord3D *vel = physics->getVelocity();
-
-	// compute perpendicular (2d)
-	Coord3D perp;
-	perp.x = -dir->y;
-	perp.y = dir->x;
-	perp.z = 0.0f;
-
-	// find pitch and roll of terrain under chassis
-	Coord3D normal;
-/*	Real hheight = */ TheTerrainLogic->getLayerHeight( pos->x, pos->y, obj->getLayer(), &normal );
-
-	// override surface normal if we are overlapping another object - crushing it
-	Real overlapZ = 0.0f;
-
-	// get object we are currently overlapping, if any
-	Object* overlapped = TheGameLogic->findObjectByID(physics->getCurrentOverlap());
-	if (overlapped && overlapped->isKindOf(KINDOF_SHRUBBERY)) {
-		overlapped = nullptr; // We just smash through shrubbery.  jba.
-	}
-
-	if (overlapped)
+	trackPosition();
+	enum { FOUR_WHEELS = 1, HOVER = 2, HOVER_TANK = 3, WINGS = 4, TREADS = 7, SHIP = 8 };	// (AppearanceType, the XSD's order)
+	const Int appearance = locomotor->getLocomotorTemplate()->getRA3Appearance();
+	const Int steps = std::max(1, CLIENT_FRAMES_PER_SECOND / LOGICFRAMES_PER_SECOND);
+	for (Int i = 0; i < steps; ++i)
 	{
-		const Coord3D *overPos = overlapped->getPosition();
-		Real dx = overPos->x - pos->x;
-		Real dy = overPos->y - pos->y;
-		Real centerDistSqr = sqr(dx) + sqr(dy);
-
-		// compute maximum distance between objects, if their edges just touched
-		Real ourSize = m_drawable->getDrawableGeometryInfo().getBoundingCircleRadius();
-		Real otherSize = overlapped->getGeometryInfo().getBoundingCircleRadius();
-		Real maxCenterDist = otherSize + ourSize;
-
-		// shrink the overlap distance a bit to avoid floating
-		maxCenterDist *= OVERLAP_SHRINK_FACTOR;
-		if (centerDistSqr < sqr(maxCenterDist))
+		info.m_totalPitch = info.m_totalRoll = info.m_totalYaw = info.m_totalZ = 0.0f;
+		switch (appearance)
 		{
-			Real centerDist = sqrtf(centerDistSqr);
-			Real amount = 1.0f - centerDist/maxCenterDist;
-			if (amount < 0.0f)
-				amount = 0.0f;
-			else if (amount > 1.0f)
-				amount = 1.0f;
-
-			// rough vibrations proportional to speed when we drive over something
-			Real rough = (vel->x*vel->x + vel->y*vel->y) * OVERLAP_ROUGH_VIBRATION_FACTOR;
-			if (rough > MAX_ROUGH_VIBRATION)
-				rough = MAX_ROUGH_VIBRATION;
-
-			Real height = overlapped->getGeometryInfo().getMaxHeightAbovePosition();
-
-			// do not "go up" flattened crushed things
-			Bool flat = false;
-			if (overlapped->isKindOf(KINDOF_LOW_OVERLAPPABLE) ||
-					overlapped->isKindOf(KINDOF_INFANTRY) ||
-					(overlapped->getBodyModule()->getFrontCrushed() && overlapped->getBodyModule()->getBackCrushed()))
-			{
-				flat = true;
-				height = FLATTENED_OBJECT_HEIGHT;
-			}
-
-			if (amount < FLATTENED_OBJECT_HEIGHT && flat == false)
-			{
-				overlapZ = height * 2.0f * amount;
-
-				// compute vector along "surface"
-				// not proportional to actual geometry to avoid overlay steep inclines, etc
-				Coord3D v;
-				v.x = dx/centerDist;
-				v.y = dy/centerDist;
-				v.z = 0.2f;		// 0.25
-
-				Coord3D up;
-				up.x = GameClientRandomValueReal( -rough, rough );
-				up.y = GameClientRandomValueReal( -rough, rough );
-				up.z = 1.0f;
-				up.normalize();
-
-				Coord3D prp;
-				prp.crossProduct( v, up, prp );
-				normal.crossProduct( prp, v, normal );
-
-				// compute unit normal
-				normal.normalize();
-			}
-			else
-			{
-				// sitting on top of object
-				overlapZ = height;
-
-				normal.x = GameClientRandomValueReal( -rough, rough );
-				normal.y = GameClientRandomValueReal( -rough, rough );
-				normal.z = 1.0f;
-				normal.normalize();
-			}
+			case FOUR_WHEELS:
+			case TREADS:
+				poseOnSuspension(locomotor, bodyInfo(), info);
+				break;
+			case HOVER:
+			case HOVER_TANK:
+			case WINGS:
+				poseInAir(locomotor, bodyInfo(), info);
+				break;
+			case SHIP:
+				poseOnWaves(locomotor, bodyInfo(), info);
+				break;
+			default:
+				return;
 		}
 	}
-	else	// no overlap this frame
-	{
-		// if we had an overlap last frame, and we're now in the air, give a
-		// kick to the pitch for effect
-		if (physics->getPreviousOverlap() != INVALID_ID && loco->m_overlapZ > 0.0f)
-			loco->m_pitchRate += LEAVE_OVERLAP_PITCH_KICK;
-	}
-
-
-
-	Real dot = normal.x * dir->x + normal.y * dir->y;
-	Real groundPitch = dot * (PI/2.0f);
-
-	dot = normal.x * perp.x + normal.y * perp.y;
-	Real groundRoll = dot * (PI/2.0f);
-	// OpenCNC (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing (526BD0 takes the treads too): the four corners, not while
-	// it rides on what it crushes (Zero Hour's normal above). GGC_RA3_WATER_WHEELS_OLD=1: as before
-	// OpenCNC (E243 12-13, V1 WHEELS_OVERLAP: R50-45 Q6, 526BD0 E1) while it overlaps too (GGC_RA3_WHEELS_OVERLAP_OLD=1: not, as before)
-	if (overlapped == nullptr || ra3SmoothOverlapOn())
-		ra3TerrainSmoothGround( obj, locomotor, pos, dir, groundPitch, groundRoll, loco->m_pitch, loco->m_roll, "treads" );
-
-	// process chassis suspension dynamics - damp back towards groundPitch
-
-	// the ground can only push back if we're touching it
-	if (overlapped || loco->m_overlapZ <= 0.0f)
-	{
-		loco->m_pitchRate += ((-PITCH_STIFFNESS * (loco->m_pitch - groundPitch)) + (-PITCH_DAMPING * loco->m_pitchRate));		// spring/damper
-		if (loco->m_pitchRate > 0.0f)
-			loco->m_pitchRate *= 0.5f;
-
-		loco->m_rollRate += ((-ROLL_STIFFNESS * (loco->m_roll - groundRoll)) + (-ROLL_DAMPING * loco->m_rollRate));		// spring/damper
-	}
-
-	loco->m_pitch += loco->m_pitchRate * UNIFORM_AXIAL_DAMPING;
-	loco->m_roll += loco->m_rollRate   * UNIFORM_AXIAL_DAMPING;
-
-	// process chassis recoil dynamics - damp back towards zero
-
-	loco->m_accelerationPitchRate += ((-PITCH_STIFFNESS * (loco->m_accelerationPitch)) + (-PITCH_DAMPING * loco->m_accelerationPitchRate));		// spring/damper
-	loco->m_accelerationPitch += loco->m_accelerationPitchRate;
-
-	loco->m_accelerationRollRate += ((-ROLL_STIFFNESS * loco->m_accelerationRoll) + (-ROLL_DAMPING * loco->m_accelerationRollRate));		// spring/damper
-	loco->m_accelerationRoll += loco->m_accelerationRollRate;
-
-	// compute total pitch and roll of tank
-	info.m_totalPitch = loco->m_pitch + loco->m_accelerationPitch;
-	info.m_totalRoll = loco->m_roll + loco->m_accelerationRoll;
-
-	if (physics->isMotive())
-	{
-		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
-		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
-		const RA3AIUpdateInterface *ownAi = RA3AIUpdateInterface::fromAI(ai);
-		if (xsdOn && RA3Mover::handles(obj, locomotor) && ownAi != nullptr && ownAi->getRA3Mover() != nullptr)
-		{
-			forwardAccel = moverAccel(ownAi);
-		}
-		if (forwardAccel < 0.0f && xsdOn && locomotor->getRA3DontNegateDecelPitch())
-			forwardAccel = -forwardAccel;
-		loco->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
-
-		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
-		loco->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
-	}
-	if (xsdOn)
-		addCorrections(locomotor, info);
-
-	// limit recoil pitch and roll
-
-	if (loco->m_accelerationPitch > DECEL_PITCH_LIMIT)
-		loco->m_accelerationPitch = DECEL_PITCH_LIMIT;
-	else if (loco->m_accelerationPitch < -ACCEL_PITCH_LIMIT)
-		loco->m_accelerationPitch = -ACCEL_PITCH_LIMIT;
-
-	if (loco->m_accelerationRoll > DECEL_PITCH_LIMIT)
-		loco->m_accelerationRoll = DECEL_PITCH_LIMIT;
-	else if (loco->m_accelerationRoll < -ACCEL_PITCH_LIMIT)
-		loco->m_accelerationRoll = -ACCEL_PITCH_LIMIT;
-
-	// adjust z
-	if (overlapZ > loco->m_overlapZ)
-	{
-		loco->m_overlapZ = overlapZ;
-		/// @todo Z needs to accelerate/decelerate, not be directly set (MSB)
-		// loco->m_overlapZ += 0.4f;
-		loco->m_overlapZVel = 0.0f;
-	}
-
-	Real ztmp = loco->m_overlapZ/2.0f;
-
-	// do fake Z physics
-	if (loco->m_overlapZ > 0.0f)
-	{
-		loco->m_overlapZVel -= 0.2f;
-		loco->m_overlapZ += loco->m_overlapZVel;
-	}
-
-	if (loco->m_overlapZ <= 0.0f)
-	{
-		loco->m_overlapZ = 0.0f;
-		loco->m_overlapZVel = 0.0f;
-	}
-	info.m_totalZ = ztmp;
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3DrawableExtension::calcPhysicsXformWheels( const RA3Locomotor *locomotor, PhysicsXformInfo& info )
+/** 5269C0 (E1): over a tenth of its top speed a kick any of four ways, while its rates are small beside it; the ground's kind
+	* (BounceKickTerrainMap) weighs the kick, not the test */
+void RA3DrawableExtension::bounce(const RA3Locomotor *locomotor, DrawableLocoInfo *body, Real speed, Real topSpeed) const
 {
-	DrawableLocoInfo *&loco = locoInfoOf(m_drawable);
-	if (loco == nullptr)
-		loco = newInstance(DrawableLocoInfo);
-
-	const Real ACCEL_PITCH_LIMIT = locomotor->getAccelPitchLimit();
-	const Real DECEL_PITCH_LIMIT = locomotor->getDecelPitchLimit();
-	const Real BOUNCE_ANGLE_KICK = locomotor->getBounceKick();
-	const Real PITCH_STIFFNESS = locomotor->getPitchStiffness();
-	const Real ROLL_STIFFNESS =  locomotor->getRollStiffness();
-	const Real PITCH_DAMPING = locomotor->getPitchDamping();
-	const Real ROLL_DAMPING = locomotor->getRollDamping();
-	const Real FORWARD_ACCEL_COEFF = locomotor->getForwardAccelCoef();
-	const Real LATERAL_ACCEL_COEFF = locomotor->getLateralAccelCoef();
-	const Real UNIFORM_AXIAL_DAMPING = locomotor->getUniformAxialDamping();
-
-	const Real MAX_SUSPENSION_EXTENSION = locomotor->getMaxWheelExtension(); //-2.3f;
-//	const Real MAX_SUSPENSION_COMPRESSION = locomotor->getMaxWheelCompression(); //1.4f;
-	const Real WHEEL_ANGLE = locomotor->getWheelTurnAngle(); //PI/8;
-
-	const Bool DO_WHEELS = locomotor->hasSuspension();
-
-	// get object from logic
-	Object *obj = m_drawable->getObject();
-	if (obj == nullptr)
+	Real part = topSpeed <= 0.0001f ? 0.01f : speed / topSpeed;
+	Real kick = locomotor->getBounceKick();		// (a frame's)
+	if (!(0.25f * (kick * part) > fabs(body->m_pitchRate) && (kick * part) * 0.125f > fabs(body->m_rollRate)))
 		return;
-
-	AIUpdateInterface *ai = obj->getAIUpdateInterface();
-	if (ai == nullptr)
-		return ;
-
-	const Bool xsdOn = RA3Locomotor::ra3LocoXsdOn(obj);
-
-	// get object physics state
-	PhysicsBehavior *physics = obj->getPhysics();
-	if (physics == nullptr)
-		return ;
-
-	// get our position and direction vector
-	const Coord3D *pos = m_drawable->getPosition();
-	const Coord3D *dir = m_drawable->getUnitDirectionVector2D();
-	const Coord3D *accel = physics->getAcceleration();
-
-	// compute perpendicular (2d)
-	Coord3D perp;
-	perp.x = -dir->y;
-	perp.y = dir->x;
-	perp.z = 0.0f;
-
-	// find pitch and roll of terrain under chassis
-	Coord3D normal;
-	Real hheight = TheTerrainLogic->getLayerHeight( pos->x, pos->y, obj->getLayer(), &normal );
-
-	Real dot = normal.x * dir->x + normal.y * dir->y;
-	Real groundPitch = dot * (PI/2.0f);
-
-	dot = normal.x * perp.x + normal.y * perp.y;
-	Real groundRoll = dot * (PI/2.0f);
-	// OpenCNC (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing: the four corners, the water's surface under a corner over
-	// the water (ra3TerrainSmoothGround; hheight, the suspension's and airborne's, as before). GGC_RA3_WATER_WHEELS_OLD=1: as before
-	ra3TerrainSmoothGround( obj, locomotor, pos, dir, groundPitch, groundRoll, loco->m_pitch, loco->m_roll, "wheels" );
-
-	Bool airborne = obj->isSignificantlyAboveTerrain();
-
-	if (airborne)
-	{
-		if (DO_WHEELS)
-		{
-			// Wheels extend when airborne.
-			loco->m_wheelInfo.m_framesAirborne = 0;
-			loco->m_wheelInfo.m_framesAirborneCounter++;
-			if (pos->z - hheight > -MAX_SUSPENSION_EXTENSION)
-			{
-				loco->m_wheelInfo.m_rearLeftHeightOffset += (MAX_SUSPENSION_EXTENSION - loco->m_wheelInfo.m_rearLeftHeightOffset)/2.0f;
-				loco->m_wheelInfo.m_rearRightHeightOffset += (MAX_SUSPENSION_EXTENSION - loco->m_wheelInfo.m_rearRightHeightOffset)/2.0f;
-			}
-			else
-			{
-				loco->m_wheelInfo.m_rearLeftHeightOffset += (0 - loco->m_wheelInfo.m_rearLeftHeightOffset)/2.0f;
-				loco->m_wheelInfo.m_rearRightHeightOffset += (0 - loco->m_wheelInfo.m_rearRightHeightOffset)/2.0f;
-			}
-		}
-		// Calculate suspension info.
-		Real length = obj->getGeometryInfo().getMajorRadius();
-		Real width = obj->getGeometryInfo().getMinorRadius();
-		Real pitchHeight = length*Sin(loco->m_pitch + loco->m_accelerationPitch - groundPitch);
-		Real rollHeight = width*Sin(loco->m_roll + loco->m_accelerationRoll - groundRoll);
-		info.m_totalZ = fabs(pitchHeight)/4 + fabs(rollHeight)/4;
-		return; // maintain the same orientation while we fly through the air.
-	}
-
-	// Bouncy.
-	const RA3AIUpdateInterface *ownAi = RA3AIUpdateInterface::fromAI(ai);
-	const Bool useMover = xsdOn && RA3Mover::handles(obj, locomotor) && ownAi != nullptr && ownAi->getRA3Mover() != nullptr;
-	Real curSpeed = useMover ? ownAi->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
-#if 1
-	Real maxSpeed = ai->getCurLocomotorSpeed();
-	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
-	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && SageAttributeModifierPool::zeroOn()))
-	{
-		Real factor = curSpeed/maxSpeed;
-		if (xsdOn)
-			factor *= locomotor->getRA3BounceKickTerrainMult(pos);
-		if (fabs(loco->m_pitchRate)<factor*BOUNCE_ANGLE_KICK/4 && fabs(loco->m_rollRate)<factor*BOUNCE_ANGLE_KICK/8)
-		{
-			// do the bouncy.
-			switch (GameClientRandomValue(0,3))
-			{
-			case 0:
-				loco->m_pitchRate -= BOUNCE_ANGLE_KICK*factor;
-				loco->m_rollRate -= BOUNCE_ANGLE_KICK*factor/2;
-				break;
-			case 1:
-				loco->m_pitchRate += BOUNCE_ANGLE_KICK*factor;
-				loco->m_rollRate -= BOUNCE_ANGLE_KICK*factor/2;
-				break;
-			case 2:
-				loco->m_pitchRate -= BOUNCE_ANGLE_KICK*factor;
-				loco->m_rollRate += BOUNCE_ANGLE_KICK*factor/2;
-				break;
-			case 3:
-				loco->m_pitchRate += BOUNCE_ANGLE_KICK*factor;
-				loco->m_rollRate += BOUNCE_ANGLE_KICK*factor/2;
-				break;
-			}
-		}
-	}
-
-#endif
-
-	// process chassis suspension dynamics - damp back towards groundPitch
-
-	// the ground can only push back if we're touching it
-	if (!airborne)
-	{
-		loco->m_pitchRate += ((-PITCH_STIFFNESS * (loco->m_pitch - groundPitch)) + (-PITCH_DAMPING * loco->m_pitchRate));		// spring/damper
-		if (loco->m_pitchRate > 0.0f)
-			loco->m_pitchRate *= 0.5f;
-
-		loco->m_rollRate += ((-ROLL_STIFFNESS * (loco->m_roll - groundRoll)) + (-ROLL_DAMPING * loco->m_rollRate));		// spring/damper
-	}
-
-	loco->m_pitch += loco->m_pitchRate * UNIFORM_AXIAL_DAMPING;
-	loco->m_roll += loco->m_rollRate   * UNIFORM_AXIAL_DAMPING;
-
-	// process chassis acceleration dynamics - damp back towards zero
-
-	loco->m_accelerationPitchRate += ((-PITCH_STIFFNESS * (loco->m_accelerationPitch)) + (-PITCH_DAMPING * loco->m_accelerationPitchRate));		// spring/damper
-	loco->m_accelerationPitch += loco->m_accelerationPitchRate;
-
-	loco->m_accelerationRollRate += ((-ROLL_STIFFNESS * loco->m_accelerationRoll) + (-ROLL_DAMPING * loco->m_accelerationRollRate));		// spring/damper
-	loco->m_accelerationRoll += loco->m_accelerationRollRate;
-
-	// compute total pitch and roll of tank
-	info.m_totalPitch = loco->m_pitch + loco->m_accelerationPitch;
-	info.m_totalRoll = loco->m_roll + loco->m_accelerationRoll;
-
-	if (physics->isMotive())
-	{
-		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
-		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
-		if (useMover)
-		{
-			forwardAccel = moverAccel(ownAi);
-		}
-		if (forwardAccel < 0.0f && xsdOn && locomotor->getRA3DontNegateDecelPitch())
-			forwardAccel = -forwardAccel;
-		loco->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
-
-		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
-		loco->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
-	}
-	if (xsdOn)
-		addCorrections(locomotor, info);
-
-	// limit acceleration pitch and roll
-
-	if (loco->m_accelerationPitch > DECEL_PITCH_LIMIT)
-		loco->m_accelerationPitch = DECEL_PITCH_LIMIT;
-	else if (loco->m_accelerationPitch < -ACCEL_PITCH_LIMIT)
-		loco->m_accelerationPitch = -ACCEL_PITCH_LIMIT;
-
-	if (loco->m_accelerationRoll > DECEL_PITCH_LIMIT)
-		loco->m_accelerationRoll = DECEL_PITCH_LIMIT;
-	else if (loco->m_accelerationRoll < -ACCEL_PITCH_LIMIT)
-		loco->m_accelerationRoll = -ACCEL_PITCH_LIMIT;
-
-	info.m_totalZ = 0;
-
-	// Calculate suspension info.
-	Real length = obj->getGeometryInfo().getMajorRadius();
-	Real width = obj->getGeometryInfo().getMinorRadius();
-	Real pitchHeight = length*Sin(info.m_totalPitch-groundPitch);
-	Real rollHeight = width*Sin(info.m_totalRoll-groundRoll);
-	if (DO_WHEELS)
-	{
-		// calculate each wheel position
-		loco->m_wheelInfo.m_framesAirborne = loco->m_wheelInfo.m_framesAirborneCounter;
-		loco->m_wheelInfo.m_framesAirborneCounter = 0;
-		TWheelInfo newInfo = loco->m_wheelInfo;
-		PhysicsTurningType rotation = physics->getTurning();
-		if (rotation == TURN_NEGATIVE) {
-			newInfo.m_wheelAngle = -WHEEL_ANGLE;
-		} else if (rotation == TURN_POSITIVE) {
-			newInfo.m_wheelAngle = WHEEL_ANGLE;
-		}	else {
-			newInfo.m_wheelAngle = 0;
-		}
-		if (physics->getForwardSpeed2D() < 0.0f || (useMover && ownAi->isRA3ReverseMove())) {
-			// if we're moving backwards, the wheels rotate in the opposite direction.
-			newInfo.m_wheelAngle = -newInfo.m_wheelAngle;
-		}
-
-		//
-		///@todo Steven/John ... please review this and make sure it makes sense (CBD)
-		// we're going to add the angle to the current wheel rotation ... but we're going to
-		// divide that number to add small angles.  This allows for "smoother" wheel turning
-		// transitions ... and when the AI has things move in a straight line, since it's
-		// constantly telling the object to go left, go straight, go right, go straight,
-		// etc, this smaller angle we'll be adding covers the constant wheel shifting
-		// left and right when moving in a relatively straight line
-		//
-		#define WHEEL_SMOOTHNESS 10.0f  // higher numbers add smaller angles, make it more "smooth"
-		loco->m_wheelInfo.m_wheelAngle += (newInfo.m_wheelAngle - loco->m_wheelInfo.m_wheelAngle)/WHEEL_SMOOTHNESS;
-
-		const Real SPRING_FACTOR = 0.9f;
-		if (pitchHeight<0) {
-			// Front raising up
-			newInfo.m_frontLeftHeightOffset = SPRING_FACTOR*(pitchHeight/3+pitchHeight/2);
-			newInfo.m_frontRightHeightOffset = SPRING_FACTOR*(pitchHeight/3+pitchHeight/2);
-			newInfo.m_rearLeftHeightOffset = -pitchHeight/2 + pitchHeight/4;
-			newInfo.m_rearRightHeightOffset = -pitchHeight/2 + pitchHeight/4;
-		}	else {
-			// Back rasing up.
-			newInfo.m_frontLeftHeightOffset = (-pitchHeight/4+pitchHeight/2);
-			newInfo.m_frontRightHeightOffset = (-pitchHeight/4+pitchHeight/2);
-			newInfo.m_rearLeftHeightOffset = SPRING_FACTOR*(-pitchHeight/2 + -pitchHeight/3);
-			newInfo.m_rearRightHeightOffset = SPRING_FACTOR*(-pitchHeight/2 + -pitchHeight/3);
-		}
-		if (rollHeight>0) {
-			// Right raising up
-			newInfo.m_frontRightHeightOffset += -SPRING_FACTOR*(rollHeight/3+rollHeight/2);
-			newInfo.m_rearRightHeightOffset += -SPRING_FACTOR*(rollHeight/3+rollHeight/2);
-			newInfo.m_rearLeftHeightOffset += rollHeight/2 - rollHeight/4;
-			newInfo.m_frontLeftHeightOffset += rollHeight/2 - rollHeight/4;
-		}	else {
-			// Left rasing up.
-			newInfo.m_frontRightHeightOffset += -rollHeight/2 + rollHeight/4;
-			newInfo.m_rearRightHeightOffset += -rollHeight/2 + rollHeight/4;
-			newInfo.m_rearLeftHeightOffset += SPRING_FACTOR*(rollHeight/3+rollHeight/2);
-			newInfo.m_frontLeftHeightOffset += SPRING_FACTOR*(rollHeight/3+rollHeight/2);
-		}
-		if (newInfo.m_frontLeftHeightOffset < loco->m_wheelInfo.m_frontLeftHeightOffset) {
-			// If it's going down, dampen the movement a bit
-			loco->m_wheelInfo.m_frontLeftHeightOffset += (newInfo.m_frontLeftHeightOffset - loco->m_wheelInfo.m_frontLeftHeightOffset)/2.0f;
-		}	else {
-			loco->m_wheelInfo.m_frontLeftHeightOffset = newInfo.m_frontLeftHeightOffset;
-		}
-		if (newInfo.m_frontRightHeightOffset < loco->m_wheelInfo.m_frontRightHeightOffset) {
-			// If it's going down, dampen the movement a bit
-			loco->m_wheelInfo.m_frontRightHeightOffset += (newInfo.m_frontRightHeightOffset - loco->m_wheelInfo.m_frontRightHeightOffset)/2.0f;
-		}	else {
-			loco->m_wheelInfo.m_frontRightHeightOffset = newInfo.m_frontRightHeightOffset;
-		}
-		if (newInfo.m_rearLeftHeightOffset < loco->m_wheelInfo.m_rearLeftHeightOffset) {
-			// If it's going down, dampen the movement a bit
-			loco->m_wheelInfo.m_rearLeftHeightOffset += (newInfo.m_rearLeftHeightOffset - loco->m_wheelInfo.m_rearLeftHeightOffset)/2.0f;
-		}	else {
-			loco->m_wheelInfo.m_rearLeftHeightOffset = newInfo.m_rearLeftHeightOffset;
-		}
-		if (newInfo.m_rearRightHeightOffset < loco->m_wheelInfo.m_rearRightHeightOffset) {
-			// If it's going down, dampen the movement a bit
-			loco->m_wheelInfo.m_rearRightHeightOffset += (newInfo.m_rearRightHeightOffset - loco->m_wheelInfo.m_rearRightHeightOffset)/2.0f;
-		}	else {
-			loco->m_wheelInfo.m_rearRightHeightOffset = newInfo.m_rearRightHeightOffset;
-		}
-		//loco->m_wheelInfo = newInfo;
-		if (loco->m_wheelInfo.m_frontLeftHeightOffset<MAX_SUSPENSION_EXTENSION) {
-			loco->m_wheelInfo.m_frontLeftHeightOffset=MAX_SUSPENSION_EXTENSION;
-		}
-		if (loco->m_wheelInfo.m_frontRightHeightOffset<MAX_SUSPENSION_EXTENSION) {
-			loco->m_wheelInfo.m_frontRightHeightOffset=MAX_SUSPENSION_EXTENSION;
-		}
-		if (loco->m_wheelInfo.m_rearLeftHeightOffset<MAX_SUSPENSION_EXTENSION) {
-			loco->m_wheelInfo.m_rearLeftHeightOffset=MAX_SUSPENSION_EXTENSION;
-		}
-		if (loco->m_wheelInfo.m_rearRightHeightOffset<MAX_SUSPENSION_EXTENSION) {
-			loco->m_wheelInfo.m_rearRightHeightOffset=MAX_SUSPENSION_EXTENSION;
-		}
-/*
-		if (loco->m_wheelInfo.m_frontLeftHeightOffset>MAX_SUSPENSION_COMPRESSION) {
-			loco->m_wheelInfo.m_frontLeftHeightOffset=MAX_SUSPENSION_COMPRESSION;
-		}
-		if (loco->m_wheelInfo.m_frontRightHeightOffset>MAX_SUSPENSION_COMPRESSION) {
-			loco->m_wheelInfo.m_frontRightHeightOffset=MAX_SUSPENSION_COMPRESSION;
-		}
-		if (loco->m_wheelInfo.m_rearLeftHeightOffset>MAX_SUSPENSION_COMPRESSION) {
-			loco->m_wheelInfo.m_rearLeftHeightOffset=MAX_SUSPENSION_COMPRESSION;
-		}
-		if (loco->m_wheelInfo.m_rearRightHeightOffset>MAX_SUSPENSION_COMPRESSION) {
-			loco->m_wheelInfo.m_rearRightHeightOffset=MAX_SUSPENSION_COMPRESSION;
-		}
-		*/
-	}
-	// If we are > 22 degrees, need to raise height;
-	Real divisor = 4;
-	Real pitch = fabs(info.m_totalPitch-groundPitch);
-
-	if (pitch>PI/8) {
-		divisor = ((4*PI/8) + (1*(pitch-PI/8)))/pitch;
-	}
-	info.m_totalZ += fabs(pitchHeight)/divisor;
-	info.m_totalZ += fabs(rollHeight)/divisor;
+	part *= locomotor->getRA3BounceKickTerrainMult(m_drawable->getPosition());
+	kick *= part;
+	const Int way = GameClientRandomValue(0, 3);
+	body->m_pitchRate += (way & 1) != 0 ? kick : -kick;
+	body->m_rollRate += way >= 2 ? kick * 0.5f : -(kick * 0.5f);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3DrawableExtension::calcPhysicsXformMotorcycle( const RA3Locomotor *locomotor, PhysicsXformInfo& info )
+/** 526BD0 (E1, the way it speeds up E2): the body of FOUR_WHEELS and TREADS on its springs. pitch, roll: toward the ground's lie;
+	* accelerationPitch, accelerationRoll: what speeding up and turning do to it. Its order: the bounce, the ground's springs, the push along
+	* its way, that push's springs, the swings, the wheels, the height */
+void RA3DrawableExtension::poseOnSuspension(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info)
 {
-	DrawableLocoInfo *&loco = locoInfoOf(m_drawable);
-	if (loco == nullptr)
-		loco = newInstance(DrawableLocoInfo);
-
-	const Real ACCEL_PITCH_LIMIT = locomotor->getAccelPitchLimit();
-	const Real DECEL_PITCH_LIMIT = locomotor->getDecelPitchLimit();
-	const Real BOUNCE_ANGLE_KICK = locomotor->getBounceKick();
-	const Real PITCH_STIFFNESS = locomotor->getPitchStiffness();
-	const Real ROLL_STIFFNESS =  locomotor->getRollStiffness();
-	const Real PITCH_DAMPING = locomotor->getPitchDamping();
-	const Real ROLL_DAMPING = locomotor->getRollDamping();
-	const Real FORWARD_ACCEL_COEFF = locomotor->getForwardAccelCoef();
-	const Real LATERAL_ACCEL_COEFF = locomotor->getLateralAccelCoef();
-	const Real UNIFORM_AXIAL_DAMPING = locomotor->getUniformAxialDamping();
-
-	const Real MAX_SUSPENSION_EXTENSION = locomotor->getMaxWheelExtension(); //-2.3f;
-//	const Real MAX_SUSPENSION_COMPRESSION = locomotor->getMaxWheelCompression(); //1.4f;
-	const Real WHEEL_ANGLE = locomotor->getWheelTurnAngle(); //PI/8;
-
-	const Bool DO_WHEELS = locomotor->hasSuspension();
-
-	// get object from logic
-	Object *obj = m_drawable->getObject();
-	if (obj == nullptr)
-		return;
-
-	AIUpdateInterface *ai = obj->getAIUpdateInterface();
-	if (ai == nullptr)
-		return ;
-
-	const Bool xsdOn = RA3Locomotor::ra3LocoXsdOn(obj);
-
-	// get object physics state
-	PhysicsBehavior *physics = obj->getPhysics();
-	if (physics == nullptr)
-		return ;
-
-	// get our position and direction vector
+	const Object *obj = m_drawable->getObject();
+	const RA3LocomotorTemplate *t = locomotor->getLocomotorTemplate();
 	const Coord3D *pos = m_drawable->getPosition();
 	const Coord3D *dir = m_drawable->getUnitDirectionVector2D();
-	const Coord3D *accel = physics->getAcceleration();
+	const Real pitchStiffness = locomotor->getPitchStiffness(), rollStiffness = locomotor->getRollStiffness();
+	const Real pitchDamping = locomotor->getPitchDamping(), rollDamping = locomotor->getRollDamping();
+	const Real wheelDrop = locomotor->getMaxWheelExtension();
+	const BodyExtents size(obj);
+	const Real speed = std::max(0.0f, RA3AIUpdateInterface::of(obj)->ra3LocomotorCurrentSpeed());
 
-	// compute perpendicular (2d)
-	Coord3D perp;
-	perp.x = -dir->y;
-	perp.y = dir->x;
-	perp.z = 0.0f;
+	Real groundPitch = 0.0f, groundRoll = 0.0f;
+	groundUnder(obj, size, locomotor, pos, dir, groundPitch, groundRoll);
 
-	// find pitch and roll of terrain under chassis
-	Coord3D normal;
-	Real hheight = TheTerrainLogic->getLayerHeight( pos->x, pos->y, obj->getLayer(), &normal );
-
-	Real dot = normal.x * dir->x + normal.y * dir->y;
-	Real groundPitch = dot * (PI/2.0f);
-
-	dot = normal.x * perp.x + normal.y * perp.y;
-	Real groundRoll = dot * (PI/2.0f);
-
-	Bool airborne = obj->isSignificantlyAboveTerrain();
-
-	if (airborne)
+	if (obj->isAirborneTarget())
 	{
-		if (DO_WHEELS)
+		// in the air it keeps its pose; the rear wheels hang down once there is room for them
+		if (locomotor->hasSuspension())
 		{
-			// Wheels extend when airborne.
-			loco->m_wheelInfo.m_framesAirborne = 0;
-			loco->m_wheelInfo.m_framesAirborneCounter++;
-			if (pos->z - hheight > -MAX_SUSPENSION_EXTENSION)
-			{
-				loco->m_wheelInfo.m_rearLeftHeightOffset += (MAX_SUSPENSION_EXTENSION - loco->m_wheelInfo.m_rearLeftHeightOffset)/2.0f;
-				loco->m_wheelInfo.m_rearRightHeightOffset = loco->m_wheelInfo.m_rearLeftHeightOffset;
-			}
-			else
-			{
-				loco->m_wheelInfo.m_rearLeftHeightOffset += (0 - loco->m_wheelInfo.m_rearLeftHeightOffset)/2.0f;
-				loco->m_wheelInfo.m_rearRightHeightOffset = loco->m_wheelInfo.m_rearLeftHeightOffset;
-			}
+			TWheelInfo &w = body->m_wheelInfo;
+			w.m_framesAirborne = 0;
+			++w.m_framesAirborneCounter;
+			const Real over = pos->z - TheTerrainLogic->getLayerHeight(pos->x, pos->y, obj->getLayer());
+			const Real hang = over <= -wheelDrop ? 0.0f : wheelDrop;
+			w.m_rearLeftHeightOffset += (hang - w.m_rearLeftHeightOffset) * 0.5f;
+			w.m_rearRightHeightOffset += (hang - w.m_rearRightHeightOffset) * 0.5f;
 		}
-		// Calculate suspension info.
-		Real length = obj->getGeometryInfo().getMajorRadius();
-		//Real width = obj->getGeometryInfo().getMinorRadius();
-		Real pitchHeight = length*Sin(loco->m_pitch + loco->m_accelerationPitch - groundPitch);
-		//Real rollHeight = width*Sin(loco->m_roll + loco->m_accelerationRoll - groundRoll);
-		info.m_totalZ = fabs(pitchHeight)/4;// + fabs(rollHeight)/4;
-		//return; // maintain the same orientation while we fly through the air.
+		info.m_totalPitch = body->m_accelerationPitch + body->m_pitch;
+		info.m_totalRoll = body->m_accelerationRoll + body->m_roll;
+		return;
 	}
 
-	// Bouncy.
-	const RA3AIUpdateInterface *ownAi = RA3AIUpdateInterface::fromAI(ai);
-	const Bool useMover = xsdOn && RA3Mover::handles(obj, locomotor) && ownAi != nullptr && ownAi->getRA3Mover() != nullptr;
-	Real curSpeed = useMover ? ownAi->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
-#if 1
-	Real maxSpeed = ai->getCurLocomotorSpeed();
-	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
-	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && SageAttributeModifierPool::zeroOn()))
+	const Real topSpeed = locomotor->ra3TopSpeedNow(obj);
+	if (speed > 0.1f * topSpeed)
+		bounce(locomotor, body, speed, topSpeed);
+
+	body->m_pitchRate += -((body->m_pitch - groundPitch) * pitchStiffness) - body->m_pitchRate * pitchDamping;
+	body->m_rollRate += -((body->m_roll - groundRoll) * rollStiffness) - body->m_rollRate * rollDamping;
+	body->m_pitch += body->m_pitchRate * t->getRA3UniformAxialDamping();
+	body->m_roll += body->m_rollRate * t->getRA3UniformAxialDamping();
+
+	// speeding up; slowing down or standing 0.8 of it the other way. (The original's: one that stands and moved less than 0.01 in the frame
+	// has the y of that as its push, one that slows down over it none)
+	const ModelConditionFlags &mc = m_drawable->getModelConditionFlags();
+	const RA3Mover *mover = moverUnderWay(obj);
+	const Coord3D moved = { m_bankPos[2].x - m_bankPos[1].x, m_bankPos[2].y - m_bankPos[1].y, m_bankPos[2].z - m_bankPos[1].z };
+	Real pushX = 0.0f, pushY = 0.0f, x, y;
+	if (mover != nullptr && mc.test(MODELCONDITION_ACCELERATE))
 	{
-		Real factor = curSpeed/maxSpeed;
-		if (xsdOn)
-			factor *= locomotor->getRA3BounceKickTerrainMult(pos);
-		if (fabs(loco->m_pitchRate)<factor*BOUNCE_ANGLE_KICK/4 && fabs(loco->m_rollRate)<factor*BOUNCE_ANGLE_KICK/8)
+		wayOf(moved, x, y);
+		const Real accel = locomotor->ra3AccelPerStep(obj);
+		pushX = x * accel;
+		pushY = y * accel;
+	}
+	else if (speed == 0.0f || (mover != nullptr && mc.test(MODELCONDITION_DECELERATE)))
+	{
+		if (wayOf(moved, x, y))
 		{
-			// do the bouncy.
-			switch (GameClientRandomValue(0,3))
-			{
-			case 0:
-				loco->m_pitchRate -= BOUNCE_ANGLE_KICK*factor;
-				loco->m_rollRate -= BOUNCE_ANGLE_KICK*factor/2;
-				break;
-			case 1:
-				loco->m_pitchRate += BOUNCE_ANGLE_KICK*factor;
-				loco->m_rollRate -= BOUNCE_ANGLE_KICK*factor/2;
-				break;
-			case 2:
-				loco->m_pitchRate -= BOUNCE_ANGLE_KICK*factor;
-				loco->m_rollRate += BOUNCE_ANGLE_KICK*factor/2;
-				break;
-			case 3:
-				loco->m_pitchRate += BOUNCE_ANGLE_KICK*factor;
-				loco->m_rollRate += BOUNCE_ANGLE_KICK*factor/2;
-				break;
-			}
-		}
-	}
-
-#endif
-
-	// process chassis suspension dynamics - damp back towards groundPitch
-
-	// the ground can only push back if we're touching it
-	if (!airborne)
-	{
-		loco->m_pitchRate += ((-PITCH_STIFFNESS * (loco->m_pitch - groundPitch)) + (-PITCH_DAMPING * loco->m_pitchRate));		// spring/damper
-		loco->m_rollRate += ((-ROLL_STIFFNESS * (loco->m_roll - groundRoll)) + (-ROLL_DAMPING * loco->m_rollRate));		// spring/damper
-	}
-	else
-	{
-		//Autolevel
-		loco->m_pitchRate += ( (-PITCH_STIFFNESS * loco->m_pitch) + (-PITCH_DAMPING * loco->m_pitchRate) );		// spring/damper
-		loco->m_rollRate += ( (-ROLL_STIFFNESS * loco->m_roll) + (-ROLL_DAMPING * loco->m_rollRate) );		// spring/damper
-	}
-
-	loco->m_pitch += loco->m_pitchRate * UNIFORM_AXIAL_DAMPING;
-	loco->m_roll += loco->m_rollRate   * UNIFORM_AXIAL_DAMPING;
-
-	// process chassis acceleration dynamics - damp back towards zero
-
-	loco->m_accelerationPitchRate += ((-PITCH_STIFFNESS * (loco->m_accelerationPitch)) + (-PITCH_DAMPING * loco->m_accelerationPitchRate));		// spring/damper
-	loco->m_accelerationPitch += loco->m_accelerationPitchRate;
-
-	loco->m_accelerationRollRate += ((-ROLL_STIFFNESS * loco->m_accelerationRoll) + (-ROLL_DAMPING * loco->m_accelerationRollRate));		// spring/damper
-	loco->m_accelerationRoll += loco->m_accelerationRollRate;
-
-	// compute total pitch and roll of tank
-	info.m_totalPitch = loco->m_pitch + loco->m_accelerationPitch;
-
-
-  // THis logic had recently been added to Drawable::applyPhysicsXform(), which was naughty, since it clamped the roll in every drawable in the game
-  // Now only motorcycles enjoy this constraint
-  Real unclampedRoll = loco->m_roll + loco->m_accelerationRoll;
-  info.m_totalRoll = (unclampedRoll > 0.5f && unclampedRoll < -0.5f ? unclampedRoll : 0.0f);
-
-	if( airborne )
-	{
-	}
-
-	if (physics->isMotive())
-	{
-		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
-		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
-		if (useMover)
-		{
-			forwardAccel = moverAccel(ownAi);
-		}
-		if (forwardAccel < 0.0f && xsdOn && locomotor->getRA3DontNegateDecelPitch())
-			forwardAccel = -forwardAccel;
-		loco->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
-
-		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
-		loco->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
-	}
-	if (xsdOn)
-		addCorrections(locomotor, info);
-
-	// limit acceleration pitch and roll
-
-	if (loco->m_accelerationPitch > DECEL_PITCH_LIMIT)
-		loco->m_accelerationPitch = DECEL_PITCH_LIMIT;
-	else if (loco->m_accelerationPitch < -ACCEL_PITCH_LIMIT)
-		loco->m_accelerationPitch = -ACCEL_PITCH_LIMIT;
-
-	if (loco->m_accelerationRoll > DECEL_PITCH_LIMIT)
-		loco->m_accelerationRoll = DECEL_PITCH_LIMIT;
-	else if (loco->m_accelerationRoll < -ACCEL_PITCH_LIMIT)
-		loco->m_accelerationRoll = -ACCEL_PITCH_LIMIT;
-
-	info.m_totalZ = 0;
-
-	// Calculate suspension info.
-	Real length = obj->getGeometryInfo().getMajorRadius();
-	Real width = obj->getGeometryInfo().getMinorRadius();
-	Real pitchHeight = length*Sin(info.m_totalPitch-groundPitch);
-	Real rollHeight = width*Sin(info.m_totalRoll-groundRoll);
-	if (DO_WHEELS)
-	{
-		// calculate each wheel position
-		loco->m_wheelInfo.m_framesAirborne = loco->m_wheelInfo.m_framesAirborneCounter;
-		loco->m_wheelInfo.m_framesAirborneCounter = 0;
-		TWheelInfo newInfo = loco->m_wheelInfo;
-		PhysicsTurningType rotation = physics->getTurning();
-		if (rotation == TURN_NEGATIVE) {
-			newInfo.m_wheelAngle = -WHEEL_ANGLE;
-		} else if (rotation == TURN_POSITIVE) {
-			newInfo.m_wheelAngle = WHEEL_ANGLE;
-		}	else {
-			newInfo.m_wheelAngle = 0;
-		}
-		if (physics->getForwardSpeed2D() < 0.0f || (useMover && ownAi->isRA3ReverseMove())) {
-			// if we're moving backwards, the wheels rotate in the opposite direction.
-			newInfo.m_wheelAngle = -newInfo.m_wheelAngle;
-		}
-
-		//
-		///@todo Steven/John ... please review this and make sure it makes sense (CBD)
-		// we're going to add the angle to the current wheel rotation ... but we're going to
-		// divide that number to add small angles.  This allows for "smoother" wheel turning
-		// transitions ... and when the AI has things move in a straight line, since it's
-		// constantly telling the object to go left, go straight, go right, go straight,
-		// etc, this smaller angle we'll be adding covers the constant wheel shifting
-		// left and right when moving in a relatively straight line
-		//
-		#define WHEEL_SMOOTHNESS 10.0f  // higher numbers add smaller angles, make it more "smooth"
-		loco->m_wheelInfo.m_wheelAngle += (newInfo.m_wheelAngle - loco->m_wheelInfo.m_wheelAngle)/WHEEL_SMOOTHNESS;
-
-		const Real SPRING_FACTOR = 0.9f;
-		if (pitchHeight<0)
-		{
-			// Front raising up
-			newInfo.m_frontLeftHeightOffset		= SPRING_FACTOR*(pitchHeight/3+pitchHeight/2);
-			newInfo.m_rearLeftHeightOffset		= -pitchHeight/2 + pitchHeight/4;
-			newInfo.m_frontRightHeightOffset	= newInfo.m_frontLeftHeightOffset;
-			newInfo.m_rearRightHeightOffset		= newInfo.m_rearLeftHeightOffset;
+			const Real accel = locomotor->ra3AccelPerStep(obj) * -0.8f;
+			pushX = x * accel;
+			pushY = y * accel;
 		}
 		else
-		{
-			// Back raising up.
-			newInfo.m_frontLeftHeightOffset		= (-pitchHeight/4+pitchHeight/2);
-			newInfo.m_rearLeftHeightOffset		= SPRING_FACTOR*(-pitchHeight/2 + -pitchHeight/3);
-			newInfo.m_frontRightHeightOffset	= newInfo.m_frontLeftHeightOffset;
-			newInfo.m_rearRightHeightOffset		= newInfo.m_rearLeftHeightOffset;
-		}
-		/*
-		if (rollHeight>0) {
-			// Right raising up
-			newInfo.m_frontRightHeightOffset += -SPRING_FACTOR*(rollHeight/3+rollHeight/2);
-			newInfo.m_rearLeftHeightOffset += rollHeight/2 - rollHeight/4;
-		}	else {
-			// Left raising up.
-			newInfo.m_frontRightHeightOffset += -rollHeight/2 + rollHeight/4;
-			newInfo.m_rearLeftHeightOffset += SPRING_FACTOR*(rollHeight/3+rollHeight/2);
-		}
-		*/
-		if (newInfo.m_frontLeftHeightOffset < loco->m_wheelInfo.m_frontLeftHeightOffset)
-		{
-			// If it's going down, dampen the movement a bit
-			loco->m_wheelInfo.m_frontLeftHeightOffset += (newInfo.m_frontLeftHeightOffset - loco->m_wheelInfo.m_frontLeftHeightOffset)/2.0f;
-			loco->m_wheelInfo.m_frontRightHeightOffset = loco->m_wheelInfo.m_frontLeftHeightOffset;
-		}
-		else
-		{
-			loco->m_wheelInfo.m_frontLeftHeightOffset = newInfo.m_frontLeftHeightOffset;
-			loco->m_wheelInfo.m_frontRightHeightOffset = newInfo.m_frontLeftHeightOffset;
-		}
-		if (newInfo.m_rearLeftHeightOffset < loco->m_wheelInfo.m_rearLeftHeightOffset)
-		{
-			// If it's going down, dampen the movement a bit
-			loco->m_wheelInfo.m_rearLeftHeightOffset += (newInfo.m_rearLeftHeightOffset - loco->m_wheelInfo.m_rearLeftHeightOffset)/2.0f;
-			loco->m_wheelInfo.m_rearRightHeightOffset = loco->m_wheelInfo.m_rearLeftHeightOffset;
-		}
-		else
-		{
-			loco->m_wheelInfo.m_rearLeftHeightOffset = newInfo.m_rearLeftHeightOffset;
-			loco->m_wheelInfo.m_rearRightHeightOffset = newInfo.m_rearLeftHeightOffset;
-		}
-		//loco->m_wheelInfo = newInfo;
-		if (loco->m_wheelInfo.m_frontLeftHeightOffset<MAX_SUSPENSION_EXTENSION)
-		{
-			loco->m_wheelInfo.m_frontLeftHeightOffset = MAX_SUSPENSION_EXTENSION;
-			loco->m_wheelInfo.m_frontRightHeightOffset = MAX_SUSPENSION_EXTENSION;
-		}
-		if (loco->m_wheelInfo.m_rearLeftHeightOffset<MAX_SUSPENSION_EXTENSION)
-		{
-			loco->m_wheelInfo.m_rearLeftHeightOffset = MAX_SUSPENSION_EXTENSION;
-			loco->m_wheelInfo.m_rearRightHeightOffset = MAX_SUSPENSION_EXTENSION;
-		}
+			pushY = y;
 	}
-	// If we are > 22 degrees, need to raise height;
-	Real divisor = 4;
-	Real pitch = fabs(info.m_totalPitch-groundPitch);
+	body->m_accelerationPitchRate -= (dir->y * pushY + dir->x * pushX) * locomotor->getForwardAccelCoef();
 
-	if (pitch>PI/8) {
-		divisor = ((4*PI/8) + (1*(pitch-PI/8)))/pitch;
-	}
+	// turning
+	Bool fast = FALSE;
+	const Int turn = mover ? turnConditionOf(obj, mover, fast) : 0;
+	const Real radius = std::max(1.0f, locomotor->ra3FastTurnRadiusNow(obj));
+	const Real pull = turn * (1.0f / radius * sqrtf(moved.z * moved.z + moved.y * moved.y + moved.x * moved.x));
+	pullYaw(t, body, pull);
 
-	if( !airborne )
-	{
-		info.m_totalZ += fabs(pitchHeight)/divisor;
-		info.m_totalZ += fabs(rollHeight)/divisor;
-	}
+	body->m_accelerationPitchRate += -(body->m_accelerationPitch * pitchStiffness) - body->m_accelerationPitchRate * pitchDamping;
+	body->m_accelerationPitch += body->m_accelerationPitchRate;
+	body->m_accelerationRollRate -= pull * locomotor->getLateralAccelCoef();
+	body->m_accelerationRollRate += -(body->m_accelerationRoll * rollStiffness) - body->m_accelerationRollRate * rollDamping;
+	body->m_accelerationRoll += body->m_accelerationRollRate;
+
+	info.m_totalPitch = body->m_accelerationPitch + body->m_pitch;
+	info.m_totalRoll = body->m_accelerationRoll + body->m_roll;
+	info.m_totalYaw = body->m_yaw;
+	sway(locomotor, body, info);
+
+	holdWithin(body->m_accelerationPitch, locomotor->getAccelPitchLimit());
+	holdWithin(body->m_accelerationRoll, locomotor->getAccelPitchLimit());
+
+	const Real offPitch = info.m_totalPitch - groundPitch;
+	const Real pitchHeight = Sin(offPitch) * size.length;
+	const Real rollHeight = Sin(info.m_totalRoll - groundRoll) * size.width;
+	if (locomotor->hasSuspension())
+		moveWheels(locomotor, body, pitchHeight, rollHeight);
+
+	// up by a quarter of what it leans, more when it leans over 22.5 degrees
+	Real divisor = 4.0f;
+	const Real lean = fabs(offPitch);
+	if (lean > PI / 8.0f)
+		divisor = ((lean - PI / 8.0f) + PI / 2.0f) / lean;
+	info.m_totalZ = 1.0f / divisor * (fabs(rollHeight) + fabs(pitchHeight));
 }
+
+//-------------------------------------------------------------------------------------------------
+/** The end of 526BD0 (E1): the wheels of a body that leans by that much, front to rear and side to side: down on the lower side 3/4 of
+	* it, up on the other a quarter; one going down goes half the way, none lower than MaximumWheelExtension. The front ones turn a tenth of
+	* the way to WheelTurnAngle, the way its object's TURN_* condition says */
+void RA3DrawableExtension::moveWheels(const RA3Locomotor *locomotor, DrawableLocoInfo *body, Real pitchHeight, Real rollHeight) const
+{
+	TWheelInfo &w = body->m_wheelInfo;
+	w.m_framesAirborne = w.m_framesAirborneCounter;
+	w.m_framesAirborneCounter = 0;
+
+	const Object *obj = m_drawable->getObject();
+	const RA3Mover *mover = moverUnderWay(obj);
+	Bool fast = FALSE;
+	const Int turn = mover ? turnConditionOf(obj, mover, fast) : 0;
+	w.m_wheelAngle += (turn * locomotor->getWheelTurnAngle() - w.m_wheelAngle) * 0.1f;
+
+	const Real UP = 0.25f, DOWN = 0.83333331f * 0.89999998f;
+	const Real front = pitchHeight >= 0.0f ? pitchHeight * UP : pitchHeight * DOWN;
+	const Real rear = pitchHeight >= 0.0f ? -(pitchHeight * DOWN) : -(pitchHeight * UP);
+	const Real left = rollHeight > 0.0f ? rollHeight * UP : rollHeight * DOWN;
+	const Real right = rollHeight > 0.0f ? -(rollHeight * DOWN) : -(rollHeight * UP);
+
+	const Real lowest = locomotor->getMaxWheelExtension();
+	auto move = [lowest](Real &wheel, Real to)
+	{
+		if (wheel > to)
+			to = (to - wheel) * 0.5f + wheel;
+		wheel = lowest > to ? lowest : to;
+	};
+	move(w.m_frontLeftHeightOffset, left + front);
+	move(w.m_frontRightHeightOffset, right + front);
+	move(w.m_rearLeftHeightOffset, left + rear);
+	move(w.m_rearRightHeightOffset, right + rear);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 51E800 (E1): HOVER, HOVER_TANK and WINGS only roll: into the bend of their way over the last three logic frames times
+	* LateralVelocityRollFactor, at most 72 degrees, on the roll's spring. No pitch, no yaw, no swings (Rudder-, ElevatorCorrection) */
+void RA3DrawableExtension::poseInAir(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info)
+{
+	const RA3LocomotorTemplate *t = locomotor->getLocomotorTemplate();
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	if (frame > m_bankTargetFrame)
+	{
+		const Coord3D &a = m_bankPos[0], &b = m_bankPos[1], &c = m_bankPos[2];
+		m_bankTarget = ((b.y - a.y) * (c.x - b.x) - (c.y - b.y) * (b.x - a.x)) * t->getRA3LateralRollFactor();
+		holdWithin(m_bankTarget, 1.2566371f);
+		m_bankTargetFrame = frame;
+	}
+	body->m_rollRate += (m_bankTarget - body->m_roll) * locomotor->getRollStiffness() - body->m_rollRate * locomotor->getRollDamping();
+	body->m_roll += body->m_rollRate * t->getRA3UniformAxialDamping();
+	body->m_pitch = 0.0f;
+	info.m_totalRoll = body->m_roll;
+	holdWithin(body->m_accelerationPitch, locomotor->getAccelPitchLimit());
+	holdWithin(body->m_accelerationRoll, locomotor->getAccelPitchLimit());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 5262D0 (E1): a SHIP is its own cradle: each spring's pull times 1 - its damping, toward level, whatever the water. Its way is a client
+	* frame's (CAF9D0 / CAF9D4), its speed pitches it too (ForwardVelocityPitchFactor), its turn counts 12 times. It lifts by 0.7 of what it
+	* leans less half its height, if that is over 0 */
+void RA3DrawableExtension::poseOnWaves(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info)
+{
+	const Object *obj = m_drawable->getObject();
+	const RA3LocomotorTemplate *t = locomotor->getLocomotorTemplate();
+	const Coord3D *dir = m_drawable->getUnitDirectionVector2D();
+	const Real pitchDamping = locomotor->getPitchDamping(), rollDamping = locomotor->getRollDamping();
+	const Real pitchPull = (1.0f - pitchDamping) * locomotor->getPitchStiffness(), rollPull = (1.0f - rollDamping) * locomotor->getRollStiffness();
+	const Real CLIENT_FRAME = 0.5f;
+
+	// the push of its speeding up or slowing down (this way or that by DontNegateDeceleratePitchFactor)
+	const ModelConditionFlags &mc = m_drawable->getModelConditionFlags();
+	const RA3Mover *mover = moverUnderWay(obj);
+	Coord3D moved = { m_bankPos[2].x - m_bankPos[1].x, m_bankPos[2].y - m_bankPos[1].y, m_bankPos[2].z - m_bankPos[1].z };
+	Real pushX = 0.0f, pushY = 0.0f;
+	const Bool faster = mover != nullptr && mc.test(MODELCONDITION_ACCELERATE);
+	if (faster || (mover != nullptr && mc.test(MODELCONDITION_DECELERATE)))
+	{
+		wayOf(moved, pushX, pushY);
+		Real accel = locomotor->ra3AccelPerStep(obj);
+		if (!faster)
+			accel *= locomotor->getRA3DontNegateDecelPitch() ? 0.8f : -0.8f;
+		pushX *= accel;
+		pushY *= accel;
+	}
+	moved.scale(CLIENT_FRAME);
+	pushX *= CLIENT_FRAME;
+	pushY *= CLIENT_FRAME;
+
+	body->m_pitchRate += -(body->m_pitch * pitchPull) - body->m_pitchRate * pitchDamping;
+	body->m_rollRate += -(body->m_roll * rollPull) - body->m_rollRate * rollDamping;
+	body->m_pitch += body->m_pitchRate * t->getRA3UniformAxialDamping();
+	body->m_roll += body->m_rollRate * t->getRA3UniformAxialDamping();
+	body->m_accelerationPitchRate += -(body->m_accelerationPitch * pitchPull) - body->m_accelerationPitchRate * pitchDamping;
+	body->m_accelerationPitch += body->m_accelerationPitchRate;
+	body->m_accelerationRollRate += -(body->m_accelerationRoll * rollPull) - body->m_accelerationRollRate * rollDamping;
+	body->m_accelerationRoll += body->m_accelerationRollRate;
+	info.m_totalPitch = body->m_accelerationPitch + body->m_pitch;
+	info.m_totalRoll = body->m_accelerationRoll + body->m_roll;
+
+	if (!obj->isEffectivelyDead())
+	{
+		body->m_pitchRate -= (moved.x * dir->x + dir->y * moved.y) * locomotor->getForwardVelCoef();
+		body->m_accelerationPitchRate -= (pushX * dir->x + dir->y * pushY) * locomotor->getForwardAccelCoef();
+		Bool fast = FALSE;
+		const Int turn = mover ? turnConditionOf(obj, mover, fast) : 0;
+		const Real radius = std::max(1.0f, locomotor->ra3FastTurnRadiusNow(obj));
+		const Real pull = turn * (1.0f / radius * sqrtf(moved.z * moved.z + moved.y * moved.y + moved.x * moved.x) * 12.0f);
+		body->m_accelerationRollRate -= pull * locomotor->getLateralAccelCoef();
+		pullYaw(t, body, pull);
+	}
+	holdWithin(body->m_accelerationPitch, locomotor->getAccelPitchLimit());
+	holdWithin(body->m_accelerationRoll, locomotor->getAccelPitchLimit());
+	sway(locomotor, body, info);
+	info.m_totalYaw = body->m_yaw;
+
+	const BodyExtents size(obj);
+	info.m_totalZ = (fabs(Sin(info.m_totalRoll) * size.width) + fabs(Sin(info.m_totalPitch) * size.length)) * 0.69999999f - size.top * 0.5f;
+	if (info.m_totalZ < 0.0f)
+		info.m_totalZ = 0.0f;
+}
+
+#include "RA3DrawableExtensionOld.inl"
 
 //-------------------------------------------------------------------------------------------------
 // what is drawn over it

@@ -93,27 +93,23 @@ void RA3AIUpdateInterface::setLocomotorGoalNone()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6EFC10, E1) it can go on the ground now: its set not the air's alone, a locomotor that does not fly, not HELD. Nothing about a
-	helicopter without its pilot, nor about falling: what is thrown has no path (7A9870), and its step waits (7D7BA0).
-	GGC_RA3_GROUNDMOVE_OLD=1: both looked at, as before */
+/** +628, 6EFC10 (E1): does it go on the ground: its set's surfaces (AI+528) are not the air's alone; it has a locomotor (AI+540); that one's
+	(template +8) are not the air's; it is not HELD. Nothing about falling: what is thrown has no path (7A9870), and its step waits (7D7BA0).
+	(canMoveWhileHeld: a new unit's JustBuiltTime is HELD here, not there) GGC_RA3_GROUNDMOVE_OLD=1: a helicopter without its pilot goes on
+	the ground, one that falls does not */
 Bool RA3AIUpdateInterface::isDoingGroundMovement() const
 {
 	const Object *obj = getObject();
 	const Bool old = isOld( GGC_LOGIC_ENV("GGC_RA3_GROUNDMOVE_OLD") );
 	if (old && obj->isDisabledByType( DISABLED_UNMANNED ) && obj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ))
 		return TRUE;
-	if (getLocomotorSetValidSurfaces() == LOCOMOTORSURFACE_AIR)
-		return FALSE;
-	if (!hasCurLocomotor())
-		return FALSE;
-	if (getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR)
-		return FALSE;
-	if (obj->isDisabledByType( DISABLED_HELD ) && !canMoveWhileHeld())
-		return FALSE;
+	const Bool goes = getLocomotorSetValidSurfaces() != LOCOMOTORSURFACE_AIR && hasCurLocomotor() &&
+		(getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR) == 0 &&
+		(!obj->isDisabledByType( DISABLED_HELD ) || canMoveWhileHeld());
+	if (!goes || !old)
+		return goes;
 	const PhysicsBehavior *physics = obj->getPhysics();
-	if (old && obj->isAboveTerrain() && physics != nullptr && physics->getAllowToFall())
-		return FALSE;
-	return TRUE;
+	return !(obj->isAboveTerrain() && physics != nullptr && physics->getAllowToFall());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -289,13 +285,16 @@ void RA3AIUpdateInterface::setGoalPositionClipped( const Coord3D *in, CommandSou
 
 //-------------------------------------------------------------------------------------------------
 /// (6D9340, E1) the machine's goal object, its lock or not
+/// 6D9340 (E1): the root's goal object (its vt+60) though it is locked: +120 off, and on again if it was
 void RA3AIUpdateInterface::friend_setGoalObject( Object *obj )
 {
-	const Bool locked = getStateMachine()->isLocked();
-	getStateMachine()->unlock();
-	getStateMachine()->setGoalObject( obj );
-	if (locked)
-		getStateMachine()->lock( "Friend_setGlobalObject re-locking" );
+	AIStateMachine *root = getStateMachine();
+	const Bool wasLocked = root->isLocked();
+	if (wasLocked)
+		root->unlock();
+	root->setGoalObject( obj );
+	if (wasLocked)
+		root->lock( "Friend_setGlobalObject re-locking" );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -359,9 +358,11 @@ void RA3AIUpdateInterface::wakeUpNow()
 /// (6EF4F0, E1) the path is asked for that many frames from now (0: not), awake by then
 void RA3AIUpdateInterface::setQueueForPathTime( Int frames )
 {
-	if (frames >= UPDATE_SLEEP_NONE && getWakeFrame() > UPDATE_SLEEP( frames ) && !m_isInUpdate)
+	const UnsignedInt now = TheGameLogic->getFrame();
+	// at least a frame, sooner than it wakes, and not in its own update (AI+1091): awake then
+	if (frames >= 1 && !m_isInUpdate && (Int)getWakeFrame() > frames)
 		setWakeFrame( getObject(), UPDATE_SLEEP( frames ) );
-	m_queueForPathFrame = frames ? ( TheGameLogic->getFrame() + frames ) : 0;
+	m_queueForPathFrame = frames != 0 ? now + frames : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -374,78 +375,67 @@ static Bool requestWaitOld()
 	return isOld( GGC_LOGIC_ENV("GGC_RA3_PATH_REQUEST_WAIT_OLD") );
 }
 
-/// (7A95F0 -> 7A9510, kind 2, E1) asked for at once, however short a time after the last one
+/** 7A9510 (E1): what each of these ends in: AI+1076 says what is asked (1 away from another, 2 to attack, 3 as near as it gets), and it is
+	looked for. An approach by one that does not go on the ground (6EFC10) is an ordinary path: doPathfind, when the pathfinder's
+	queue comes to it */
+void RA3AIUpdateInterface::lookForPath( Int kind, const char *note, const Coord3D *to )
+{
+	enum { AWAY = 1, ATTACK = 2, APPROACH = 3 };
+	DEBUG_ASSERTCRASH( getLocomotorSetValidSurfaces() != 0, ("Attempting to path immobile unit.") );
+	m_isSafePath = kind == AWAY;
+	m_isAttackPath = kind == ATTACK;
+	m_isApproachPath = kind == APPROACH;
+	m_waitingForPath = TRUE;
+	// GGC_RA3_PATH_REQUEST_WAIT_OLD=1: one asked for within 3 frames of the last waits two seconds, whatever it is
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool tooSoon = requestWaitOld() ? m_pathTimestamp > now - 3 : kind == AWAY && m_pathTimestamp > now - 2;
+	if (tooSoon)
+	{
+		setQueueForPathTime( 2 * LOGICFRAMES_PER_SECOND );
+		if (kind == ATTACK)
+			setLocomotorGoalNone();
+		return;
+	}
+	UnitTrace::pathRequest( getObject(), note, to );
+	TheAI->pathfinder()->queueForPath( getObject()->getID() );
+}
+
+/// 7A95F0 (E1), kind 2: the place to AI+360, the target to AI+356; at once, however short a time after the last one. (How far the place is
+/// from the target's own, AI+372, is its search's: computeAttackPath)
 void RA3AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D *victimPos )
 {
-	if (getLocomotorSetValidSurfaces() == 0)
-	{
-		DEBUG_CRASH(( "Attempting to path immobile unit." ));
-	}
 	m_requestedDestination = *victimPos;
 	m_requestedVictimID = victimID;
-	m_isAttackPath = TRUE;
-	m_isApproachPath = FALSE;
-	m_isSafePath = FALSE;
-	m_waitingForPath = TRUE;
-	if (requestWaitOld() && m_pathTimestamp > TheGameLogic->getFrame() - 3)
-	{
-		setQueueForPathTime( 2 * LOGICFRAMES_PER_SECOND );
-		setLocomotorGoalNone();
-		return;
-	}
-	UnitTrace::pathRequest( getObject(), "attack", victimPos );
-	TheAI->pathfinder()->queueForPath( getObject()->getID() );
+	lookForPath( 2, "attack", victimPos );
 }
 
-/// (7A9650 -> 7A9510, kind 3, E1) as near as it can get; at once
+/// 7A9650 (E1), kind 3: the place, no target; at once
 void RA3AIUpdateInterface::requestApproachPath( Coord3D *destination )
 {
-	if (getLocomotorSetValidSurfaces() == 0)
-	{
-		DEBUG_CRASH(( "Attempting to path immobile unit." ));
-	}
 	m_requestedDestination = *destination;
-	m_isFinalGoal = TRUE;
-	m_isAttackPath = FALSE;
 	m_requestedVictimID = INVALID_ID;
-	m_isApproachPath = TRUE;
-	m_isSafePath = FALSE;
-	m_waitingForPath = TRUE;
-	if (requestWaitOld() && m_pathTimestamp > TheGameLogic->getFrame() - 3)
-	{
-		setQueueForPathTime( 2 * LOGICFRAMES_PER_SECOND );
-		return;
-	}
-	UnitTrace::pathRequest( getObject(), "approach", destination );
-	TheAI->pathfinder()->queueForPath( getObject()->getID() );
+	m_isFinalGoal = TRUE;
+	lookForPath( 3, "approach", destination );
 }
 
-/** (7A96B0, kind 1, E1 + E2) a path away from that one, and from the one it ran from before. This one alone waits two seconds, when its
-	last path is of this frame or the one before, and it stands meanwhile (6EFA70: its path goes) */
+/** 7A96B0 (E1 + E2), kind 1: away from that one (AI+476), and from the one it ran from before (AI+480: only another one moves it there); no
+	target. Its last path (AI+380) of this frame or the one before: two seconds' wait (6EF4F0), and it stands meanwhile (6EFA70: its path
+	goes). Else from where it is, at once */
 void RA3AIUpdateInterface::requestSafePath( ObjectID repulsor )
 {
-	const Bool waitOld = requestWaitOld();
-	const Bool waits = m_pathTimestamp > TheGameLogic->getFrame() - ( waitOld ? 3 : 2 );
-	if (!waitOld && waits)
-		destroyPath();
-	else if (!waitOld)
-		m_requestedDestination = *getObject()->getPosition();
-	if (repulsor != m_repulsor1)
+	if (m_repulsor1 != repulsor)
 		m_repulsor2 = m_repulsor1;
 	m_repulsor1 = repulsor;
-	m_isFinalGoal = FALSE;
-	m_isAttackPath = FALSE;
 	m_requestedVictimID = INVALID_ID;
-	m_isApproachPath = FALSE;
-	m_isSafePath = TRUE;
-	m_waitingForPath = TRUE;
-	if (waits)
+	m_isFinalGoal = FALSE;
+	if (!requestWaitOld())
 	{
-		setQueueForPathTime( 2 * LOGICFRAMES_PER_SECOND );
-		return;
+		if (m_pathTimestamp > TheGameLogic->getFrame() - 2)
+			destroyPath();
+		else
+			m_requestedDestination = *getObject()->getPosition();
 	}
-	UnitTrace::pathRequest( getObject(), "safe", nullptr );
-	TheAI->pathfinder()->queueForPath( getObject()->getID() );
+	lookForPath( 1, "safe", nullptr );
 }
 
 //-------------------------------------------------------------------------------------------------

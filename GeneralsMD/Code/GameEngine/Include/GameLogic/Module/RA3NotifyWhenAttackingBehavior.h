@@ -48,6 +48,9 @@ class RA3NotifyWhenAttackingBehavior : public UpdateModule
 public:
 	RA3NotifyWhenAttackingBehavior( Thing *thing, const ModuleData *moduleData );
 
+	/// (76E690 -> 72CD70) its object is ordered to attack: its friends told as it stands (m_notifyOn), at once
+	static void onAttackOrder( Object *obj );
+
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;

@@ -370,6 +370,105 @@ void RA3ScriptList::addGroup(std::unique_ptr<RA3ScriptGroup> group)
 	append(m_group, std::move(group));
 }
 
+// (0x5AF830, 0x599730) a player's scripts once more
+namespace
+{
+/// a chain made anew in the same order; `each` makes one of it without what follows
+template <class Node, class Each>
+std::unique_ptr<Node> copyChain(const Node *first, Each each)
+{
+	std::unique_ptr<Node> made;
+	std::unique_ptr<Node> *end = &made;
+	for (const Node *node = first; node; node = node->m_next.get())
+	{
+		*end = each(*node);
+		end = &(*end)->m_next;
+	}
+	return made;
+}
+
+void copyNode(const RA3ScriptNode &from, RA3ScriptNode &to)
+{
+	to = from;		// (a name, values, the table's entry)
+}
+
+std::unique_ptr<RA3ScriptAction> copyActions(const RA3ScriptAction *first)
+{
+	return copyChain(first, [](const RA3ScriptAction &from)
+	{
+		std::unique_ptr<RA3ScriptAction> to = std::make_unique<RA3ScriptAction>();
+		copyNode(from, *to);
+		return to;
+	});
+}
+
+std::unique_ptr<RA3ScriptCondition> copyConditions(const RA3ScriptCondition *first)
+{
+	return copyChain(first, [](const RA3ScriptCondition &from)
+	{
+		std::unique_ptr<RA3ScriptCondition> to = std::make_unique<RA3ScriptCondition>();
+		copyNode(from, *to);
+		to->m_inverted = from.m_inverted;
+		to->m_asked = from.m_asked;
+		return to;
+	});
+}
+
+std::unique_ptr<RA3Script> copyScripts(const RA3Script *first)
+{
+	return copyChain(first, [](const RA3Script &from)
+	{
+		std::unique_ptr<RA3Script> to = std::make_unique<RA3Script>();
+		to->m_name = from.m_name;
+		to->m_active = from.m_active;
+		to->m_oneShot = from.m_oneShot;
+		to->m_easy = from.m_easy;
+		to->m_normal = from.m_normal;
+		to->m_hard = from.m_hard;
+		to->m_subroutine = from.m_subroutine;
+		to->m_delaySeconds = from.m_delaySeconds;
+		to->m_nextEvalFrame = from.m_nextEvalFrame;
+		to->m_sequential = from.m_sequential;
+		to->m_sequentialLoops = from.m_sequentialLoops;
+		to->m_sequentialLoopCount = from.m_sequentialLoopCount;
+		to->m_sequentialOnUnit = from.m_sequentialOnUnit;
+		to->m_sequentialTarget = from.m_sequentialTarget;
+		to->m_event = from.m_event;
+		to->m_or = copyChain(from.m_or.get(), [](const RA3ScriptOrCondition &clause)
+		{
+			std::unique_ptr<RA3ScriptOrCondition> made = std::make_unique<RA3ScriptOrCondition>();
+			made->m_first = copyConditions(clause.m_first.get());
+			return made;
+		});
+		to->m_action = copyActions(from.m_action.get());
+		to->m_falseAction = copyActions(from.m_falseAction.get());
+		return to;
+	});
+}
+
+std::unique_ptr<RA3ScriptGroup> copyGroups(const RA3ScriptGroup *first)
+{
+	return copyChain(first, [](const RA3ScriptGroup &from)
+	{
+		std::unique_ptr<RA3ScriptGroup> to = std::make_unique<RA3ScriptGroup>();
+		to->m_name = from.m_name;
+		to->m_active = from.m_active;
+		to->m_subroutine = from.m_subroutine;
+		to->m_script = copyScripts(from.m_script.get());
+		to->m_firstChild = copyGroups(from.m_firstChild.get());
+		return to;
+	});
+}
+}
+
+std::unique_ptr<RA3ScriptList> RA3ScriptList::copy() const
+{
+	std::unique_ptr<RA3ScriptList> made = std::make_unique<RA3ScriptList>();
+	made->m_script = copyScripts(m_script.get());
+	made->m_group = copyGroups(m_group.get());
+	return made;
+}
+
 // 0x5998D0
 Bool RA3ScriptList::ParsePlayerScriptsList(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {

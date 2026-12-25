@@ -36,12 +36,11 @@ RA3DestroyDie::~RA3DestroyDie()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7523A0, E2) a death that applies (734E00): gone at once (4EE150) */
 void RA3DestroyDie::onDie(const DamageInfo *damageInfo)
 {
-	Object *obj = getObject();
-	if (!isDieApplicable(damageInfo))
-		return;
-	TheGameLogic->destroyObject(obj);
+	if (isDieApplicable(damageInfo))
+		TheGameLogic->destroyObject(getObject());
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -45,6 +45,7 @@ public:
 	static void halt( StateMachine &machine );
 	static Object *goalObject( const StateMachine &machine );
 	static Bool isGoalObjectGone( const StateMachine &machine );
+	static Bool isStarted( const StateMachine &machine ) { return machine.m_defaultStateInited; }		///< (machine+122)
 
 private:
 	enum { MOST_NESTED = 20 };		///< (6016A0, 601720) states that change in each other's enter

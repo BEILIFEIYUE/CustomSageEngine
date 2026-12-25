@@ -945,6 +945,7 @@ struct BinaryFXListDieSpec
 		float minThreshold = 0.0f;
 		float maxThreshold = 0.0f;
 		int direction = 4;
+		bool forceObject = false;
 	};
 	std::string deathFXName;
 	bool orientToObject = true;
@@ -1023,6 +1024,7 @@ struct BinaryEvaAnnounceClientSpec
 	uint32_t delayFrames = 0;
 	bool onlyIfVisible = false;
 	bool countAsFirstSighted = false;
+	bool useObjectsPosition = false;
 };
 
 struct BinaryAnimationSoundClientSpec
@@ -1292,6 +1294,7 @@ struct BinaryQueueExitSpec
 	uint32_t exitDelayR4Ms = 0;
 	bool allowAirborneCreation = false;
 	uint32_t initialBurst = 0;
+	float placementViewAngleDeg = 0.0f;
 };
 
 struct BinaryParkingPlaceSpec
@@ -1847,6 +1850,9 @@ struct BinaryContainFamilySpec
 	std::vector<std::string> ra3IgnoreDisabledBits;
 	bool hasRA3ShowPips = false;
 	bool ra3ShowPips = true;
+	struct Ra3Seats { std::string bone; int most = 0; std::string filter; };
+	std::vector<Ra3Seats> ra3PassengerData;
+	bool ra3ExtendedExitChecks = false;
 	std::string ra3SlingBone;
 	int ra3SlingMax = 0;
 	std::string ra3SlingFilter;

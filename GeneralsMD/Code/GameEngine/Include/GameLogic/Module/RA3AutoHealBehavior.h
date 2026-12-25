@@ -167,8 +167,8 @@ protected:
 	virtual Bool isSubObjectsUpgrade() override { return false; }
 
 private:
-	void pulseHealObject(Object *obj);
-	void createEmitters();
+	Int oneHeal() const;
+	Bool heldBackOld() const;
 	UnsignedInt effectiveHealingDelay() const;
 	UnsignedInt effectiveStartHealingDelay() const;
 

@@ -18,7 +18,7 @@
 
 // ---------------------------------------------------------------------------
 // RA3VeterancyCrateCollide.cpp -- 1:1 Red Alert 3 module for
-// VeterancyCrateCollide.xsd.
+// VeterancyCrateCollide.xsd (1.12: vtable C40AA0).
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
@@ -29,11 +29,14 @@
 #include "Common/Xfer.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+
+#include "RA3VeterancyCrateCollideOld.inl"
 
 //-------------------------------------------------------------------------------------------------
 RA3VeterancyCrateCollide::RA3VeterancyCrateCollide(Thing *thing, const ModuleData *moduleData)
@@ -47,85 +50,71 @@ RA3VeterancyCrateCollide::~RA3VeterancyCrateCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (766020, E1) one rank; none with AddsOwnerVeterancy, whose crate nobody can have anyway (7060C0): 1.12 has nothing that adds the
+/// crate's own
 Int RA3VeterancyCrateCollide::getLevelsToGain() const
 {
-	const RA3VeterancyCrateCollideModuleData *d = getRA3VeterancyCrateCollideModuleData();
-	if (!d || !d->m_addsOwnerVeterancy)
-		return 1;
-	return (Int)getObject()->getVeterancyLevel();
+	if (!ownEffect())
+		return getLevelsToGainOld();
+	return getRA3VeterancyCrateCollideModuleData()->m_addsOwnerVeterancy ? 0 : 1;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7060C0, E1) as any crate; not one in the air (status AIRBORNE_TARGET), not with AddsOwnerVeterancy; a pilot only gets into his own
+/// player's that do not fly. Whether it can still rise is not asked: the crate is used up all the same
 Bool RA3VeterancyCrateCollide::isValidToExecute(const Object *other) const
 {
+	if (!ownPickup())
+		return isValidToExecuteOld(other);
+
 	const RA3VeterancyCrateCollideModuleData *d = getRA3VeterancyCrateCollideModuleData();
-	if (!d)
+	if (!RA3CrateCollide::isValidToExecute(other) || RA3WeaponStatuses::isOn(other, "AIRBORNE_TARGET") || d->m_addsOwnerVeterancy)
 		return FALSE;
-	if (!RA3CrateCollide::isValidToExecute(other))
-		return FALSE;
-	if (other->isEffectivelyDead())
-		return FALSE;
-	if (other->isSignificantlyAboveTerrain())
-		return FALSE;
-
-	const Int levelsToGain = getLevelsToGain();
-	if (levelsToGain <= 0)
-		return FALSE;
-
-	const RA3ExperienceTracker *et = RA3ObjectExtension::experienceTracker(other);
-	if (!et || !et->isTrainable())
-		return FALSE;
-	if (!et->canGainExpForLevel(levelsToGain) || (Int)other->getVeterancyLevel() >= d->m_affectsUpToLevel)
-		return FALSE;
-
-	if (d->m_isPilot)
-	{
-		if (other->getControllingPlayer() != getObject()->getControllingPlayer())
-			return FALSE;
-		if (other->isUsingAirborneLocomotor())
-			return FALSE;
-	}
-
-	return TRUE;
+	return !d->m_isPilot ||
+		(other->getControllingPlayer() == getObject()->getControllingPlayer() && !other->isUsingAirborneLocomotor());
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (766020, 75C200, E1) without RangeOfEffect the collector, else every one of his player's within it of him, each to its next rank (the
+/// points it lacks, not scaled; shown unless it is a pilot). AffectsUpToLevel is not looked at, and there is no sound. A pilot's name
+/// goes to the one he got into
 Bool RA3VeterancyCrateCollide::executeCrateBehavior(Object *other)
 {
-	AIUpdateInterface *ai = (AIUpdateInterface *)getObject()->getAIUpdateInterface();
-	const RA3VeterancyCrateCollideModuleData *md = getRA3VeterancyCrateCollideModuleData();
+	if (!ownEffect())
+		return executeCrateBehaviorOld(other);
+	if (other == nullptr)
+		return TRUE;
 
-	if (md->m_isPilot && (!ai || ai->getGoalObject() != other))
-		return FALSE;
-
-	const Int levelsToGain = getLevelsToGain();
-	const Real range = (Real)md->m_rangeOfEffect;
-	if (range == 0.0f)
+	const RA3VeterancyCrateCollideModuleData *d = getRA3VeterancyCrateCollideModuleData();
+	if (d->m_rangeOfEffect == 0)
 	{
-		if (other != nullptr && RA3ObjectExtension::experienceTracker(other) != nullptr)
-			RA3ObjectExtension::experienceTracker(other)->gainExpForLevel(levelsToGain, !md->m_isPilot);
+		raise(other);
 	}
 	else
 	{
-		PartitionFilterSamePlayer othersPlayerFilter(other->getControllingPlayer());
-		PartitionFilterSameMapStatus filterMapStatus(other);
-		PartitionFilter *filters[] = { &othersPlayerFilter, &filterMapStatus, nullptr };
-		ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(
-			other->getPosition(), range, FROM_CENTER_2D, filters, ITER_FASTEST);
+		PartitionFilterSamePlayer samePlayer(other->getControllingPlayer());
+		PartitionFilterSameMapStatus sameMap(other);
+		PartitionFilter *filters[] = { &samePlayer, &sameMap, nullptr };
+		ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(other->getPosition(), (Real)d->m_rangeOfEffect,
+			FROM_CENTER_2D, filters);
 		MemoryPoolObjectHolder hold(iter);
-
-		for (Object *potentialObject = iter->first(); potentialObject; potentialObject = iter->next())
-		{
-			if (RA3ObjectExtension::experienceTracker(potentialObject) != nullptr &&
-			    (Int)potentialObject->getVeterancyLevel() < md->m_affectsUpToLevel)
-				RA3ObjectExtension::experienceTracker(potentialObject)->gainExpForLevel(levelsToGain, !md->m_isPilot);
-		}
+		for (Object *one = iter->first(); one != nullptr; one = iter->next())
+			raise(one);
 	}
-
-	if (md->m_isPilot)
+	if (d->m_isPilot)
 		RA3Scripts::transferObjectName(getObject()->getName(), other);
-
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3VeterancyCrateCollide::raise(Object *obj) const
+{
+	RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(obj);
+	for (Int left = getLevelsToGain(); tracker != nullptr && left > 0; --left)
+	{
+		if (!tracker->gainExpForLevel(1, FALSE))
+			break;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

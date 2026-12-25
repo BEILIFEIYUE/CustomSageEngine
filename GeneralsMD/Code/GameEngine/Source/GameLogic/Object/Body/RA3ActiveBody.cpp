@@ -30,6 +30,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/ScoreKeeper.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/SageXmlView.h"
@@ -41,7 +42,6 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/InGameUI.h"
-#include "GameClient/ParticleSys.h"
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -68,12 +68,14 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
-#include "WWMath/DetMath.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "WWMath/DetMath.h"
 
 namespace
 {
-constexpr Real kYellowDamagePercent = 0.25f;
+constexpr Real kFearHealth = 0.35f;		// (7D2310) below it the unit says VoiceFear
+constexpr Real kFearHealthOld = 0.25f;
+constexpr Real kLeastHealth = 0.0001f;	// (765190) less is none
 constexpr UnsignedInt kInvalidBodyTimestamp = ~0u;
 
 Bool ra3DamageStatePctOn()
@@ -110,57 +112,32 @@ Bool ra3RetaliateOn()
 	return !(v != nullptr && v[0] == '1');
 }
 
+/// (7D2310's end, E1) an idle one whose stance is AGGRESSIVE attacks who hurt it, if it can (83AEE0): the player's own order.
+/// One the hit killed gives none (the original's would not run)
 void ra3Retaliate(Object *obj, Object *damager)
 {
-	if (damager == nullptr || obj->isEffectivelyDead())
-		return;
-	AIUpdateInterface *ai = obj->getAI();
-	if (ai == nullptr || !ai->isIdle())
-		return;
-	if (!RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() || RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() != RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
-		return;
-	const CanAttackResult r = obj->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, damager, CMD_FROM_PLAYER);
-	if (r != ATTACKRESULT_POSSIBLE && r != ATTACKRESULT_POSSIBLE_AFTER_MOVING)
-		return;
-	RA3AIUpdateInterface::Ra3DupOrderScope ra3DupScope(!(GGC_LOGIC_ENV("GGC_RA3_DUPCMD_MOD_RETAL_OLD") &&
-		GGC_LOGIC_ENV("GGC_RA3_DUPCMD_MOD_RETAL_OLD")[0] == '1'));
-	ai->aiAttackObject(damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);
-}
-
-Bool shouldRetaliateAgainstAggressorFallback(Object *obj, Object *damager)
-{
-	if (damager == nullptr)
-		return FALSE;
-	if (damager->isAirborneTarget())
-		return FALSE;
-	if (damager->getRelationship(obj) != ENEMIES)
-		return FALSE;
-	const Real distSqr = ThePartitionManager->getDistanceSquared(obj, damager, FROM_BOUNDINGSPHERE_2D);
-	if (distSqr > sqr(TheAI->getAiData()->m_maxRetaliateDistance))
-		return FALSE;
-	if (obj->getControllingPlayer()->getPlayerType() != PLAYER_HUMAN)
-		return FALSE;
-	if (obj->isKindOf(KINDOF_DRONE))
-		return FALSE;
-	return TRUE;
-}
-
-Bool shouldRetaliateFallback(Object *obj)
-{
-	if (obj->isKindOf(KINDOF_CANNOT_RETALIATE) || obj->isKindOf(KINDOF_IMMOBILE) || obj->isKindOf(KINDOF_DRONE))
-		return FALSE;
-	AIUpdateInterface *ai = obj->getAI();
+	AIUpdateInterface *ai = obj->isEffectivelyDead() ? nullptr : obj->getAI();
 	if (!ai || !ai->isIdle())
-		return FALSE;
-	if (TheGlobalData->m_ra3Only && (RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE ||
-	                                 RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_HOLD_POSITION))
-		return FALSE;
-	if (obj->getStatusBits().test(OBJECT_STATUS_STEALTHED) && !obj->getStatusBits().test(OBJECT_STATUS_DETECTED))
-		return FALSE;
-	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY))
-		return FALSE;
-	return TRUE;
+		return;
+	const RA3AIUpdateInterface *stances = RA3AIUpdateInterface::fromAI(ai);
+	if (!stances->ra3StancesApply() || stances->getRA3Stance() != RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE || !damager)
+		return;
+	switch (obj->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, damager, CMD_FROM_PLAYER))
+	{
+		case ATTACKRESULT_POSSIBLE:
+		case ATTACKRESULT_POSSIBLE_AFTER_MOVING:
+		{
+			const char *old = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_MOD_RETAL_OLD");
+			RA3AIUpdateInterface::Ra3DupOrderScope once(!(old && old[0] == '1'));
+			ai->aiAttackObject(damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);
+			break;
+		}
+		default:
+			break;
+	}
 }
+
+#include "RA3ActiveBodyOld.inl"
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -244,22 +221,23 @@ Real RA3ActiveBody::computeArmorStep(const Object *obj, const RA3Armor &curArmor
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (77DE00, 77DD90, E1) a building that is rubble: its height, its place on the path grid, what it had learned, and nothing
+	* collides with it. Again each time its health changes while it is rubble */
 void RA3ActiveBody::applyStructureRubbleTransition(Object *obj)
 {
 	if (!obj || !obj->isKindOf(KINDOF_STRUCTURE))
 		return;
-	Real rubbleHeight = obj->getTemplate()->getStructureRubbleHeight();
-	if (rubbleHeight <= 0.0f)
-		rubbleHeight = SageUnitAISettings::get().m_defaultStructureRubbleHeight;
-	obj->setGeometryInfoZ(rubbleHeight);
+	const Real own = obj->getTemplate()->getStructureRubbleHeight();
+	obj->setGeometryInfoZ(own > 0.0f ? own : SageUnitAISettings::get().m_defaultStructureRubbleHeight);
 	if (!RA3BuildabilityGrid::keepsClassifiedWhenDead(obj))
 	{
-		TheAI->pathfinder()->removeObjectFromPathfindMap(obj);
-		TheAI->pathfinder()->addObjectToPathfindMap(obj);
+		Pathfinder *grid = TheAI->pathfinder();
+		grid->removeObjectFromPathfindMap(obj);
+		grid->addObjectToPathfindMap(obj);
 	}
-	if (ra3RubbleResetOn())
-		if (RA3ExperienceTracker *xp = RA3ObjectExtension::experienceTracker(obj))
-			xp->resetToRankOne();
+	RA3ExperienceTracker *learned = ra3RubbleResetOn() ? RA3ObjectExtension::experienceTracker(obj) : nullptr;
+	if (learned)
+		learned->resetToRankOne();
 	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
 }
 
@@ -485,8 +463,6 @@ void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *so
 RA3ActiveBody::RA3ActiveBody(Thing *thing, const ModuleData *moduleData) :
 	BodyModule(thing, moduleData),
 	m_curDamageState(BODY_PRISTINE),
-	m_nextDamageFXTime(0),
-	m_lastDamageFXDone((DamageType)-1),
 	m_nextRA3DamageFXFrame(0),
 	m_lastRA3DamageFXType(-1),
 	m_lastDamageTimestamp(kInvalidBodyTimestamp),
@@ -496,7 +472,7 @@ RA3ActiveBody::RA3ActiveBody(Thing *thing, const ModuleData *moduleData) :
 	m_lastDamageCleared(FALSE),
 	m_indestructible(FALSE),
 	m_curArmorSet(nullptr),
-	m_curDamageFX(nullptr)
+	m_armorValid(FALSE)
 {
 	const RA3ActiveBodyModuleData *d = getRA3ActiveBodyModuleData();
 	m_maxHealth = d->m_maxHealth;
@@ -511,12 +487,6 @@ RA3ActiveBody::RA3ActiveBody(Thing *thing, const ModuleData *moduleData) :
 //-------------------------------------------------------------------------------------------------
 RA3ActiveBody::~RA3ActiveBody()
 {
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ActiveBody::onDelete()
-{
-	deleteAllParticleSystems();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -549,46 +519,64 @@ BodyDamageType RA3ActiveBody::calcBodyDamageState(Real health, Real maxHealth) c
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ActiveBody::setCorrectDamageState()
+/** (77DE00, E1) */
+/** (77DE00, E1) a building that has health again: its own height, its place on the path grid, and things collide with it */
+static void backFromRubble(Object *obj)
 {
-	m_curDamageState = calcBodyDamageState(m_currentHealth, m_maxHealth);
-	if (m_curDamageState == BODY_RUBBLE && getObject()->isKindOf(KINDOF_STRUCTURE))
-		applyStructureRubbleTransition(getObject());
+	if (!obj->isKindOf(KINDOF_STRUCTURE) || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_BACK_OLD")))
+		return;
+	obj->setGeometryInfoZ(obj->getTemplate()->getTemplateGeometryInfo().getMaxHeightAbovePosition());
+	TheAI->pathfinder()->addObjectToPathfindMap(obj);
+	obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (77DE00, E1) */
+void RA3ActiveBody::setCorrectDamageState()
+{
+	const BodyDamageType before = m_curDamageState;
+	m_curDamageState = calcBodyDamageState(m_currentHealth, m_maxHealth);
+	if (m_curDamageState == BODY_RUBBLE)
+		applyStructureRubbleTransition(getObject());	// (a building only)
+	else if (before == BODY_RUBBLE)
+		backFromRubble(getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D5A00, E1) the health that a state begins at, by the module's own percentages; then the state from it */
 void RA3ActiveBody::setDamageState(BodyDamageType newState)
 {
-	Real ratio = 1.0f;
-	if (newState == BODY_PRISTINE)
-		ratio = 1.0f;
-	else if (newState == BODY_DAMAGED)
-		ratio = TheGlobalData->m_unitDamagedThresh;
-	else if (newState == BODY_REALLYDAMAGED)
-		ratio = TheGlobalData->m_unitReallyDamagedThresh;
-	else if (newState == BODY_RUBBLE)
-		ratio = 0.0f;
-	Real desiredHealth = m_maxHealth * ratio - 1.0f;
-	desiredHealth = max(desiredHealth, 0.0f);
-	internalChangeHealth(desiredHealth - m_currentHealth);
+	const RA3ActiveBodyModuleData *d = getRA3ActiveBodyModuleData();
+	const Bool own = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SET_DAMAGE_STATE_OLD"));
+	Real part = 1.0f;
+	switch (newState)
+	{
+		case BODY_DAMAGED: part = own ? d->m_maxHealthDamagedPercentage : TheGlobalData->m_unitDamagedThresh; break;
+		case BODY_REALLYDAMAGED: part = own ? d->m_maxHealthReallyDamagedPercentage : TheGlobalData->m_unitReallyDamagedThresh; break;
+		case BODY_RUBBLE: part = 0.0f; break;
+		default: break;
+	}
+	const Real goal = own ? part * m_maxHealth : max(m_maxHealth * part - 1.0f, 0.0f);
+	internalChangeHealth(goal - m_currentHealth);
 	setCorrectDamageState();
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6E6AE0, E1) which of the template's armors its flags pick: looked for once after they change (71DE50, 71DE80) */
 void RA3ActiveBody::validateArmorAndDamageFX() const
 {
-	const RA3ArmorTemplateSet *set = TheRA3ArmorTemplateStore
-		? TheRA3ArmorTemplateStore->findArmorTemplateSet(getObject()->getTemplate(), m_curArmorSetFlags)
-		: nullptr;
-	if (set && set != m_curArmorSet)
+	if (m_armorValid || !TheRA3ArmorTemplateStore)
+		return;
+	const RA3ArmorTemplateSet *found = TheRA3ArmorTemplateStore->findArmorTemplateSet(getObject()->getTemplate(), m_curArmorSetFlags);
+	if (found && found != m_curArmorSet)
 	{
-		if (set->getArmorTemplate() && TheRA3ArmorTemplateStore)
-			m_curArmor = TheRA3ArmorTemplateStore->makeArmor(set->getArmorTemplate());
+		m_curArmorSet = found;
+		if (found->getArmorTemplate())
+			m_curArmor = TheRA3ArmorTemplateStore->makeArmor(found->getArmorTemplate());
 		else
 			m_curArmor.clear();
-		m_curDamageFX = nullptr;
-		m_curArmorSet = set;
 	}
+	m_armorValid = TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -599,551 +587,343 @@ Real RA3ActiveBody::ra3ArmorStep(const DamageInfoInput &in, Bool estimate) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (764DD0, E1) healing is worth nothing to one with all its health; the rest is what its armor leaves (75BF70, an estimate) */
 Real RA3ActiveBody::estimateDamage(DamageInfoInput &damageInfo) const
 {
 	validateArmorAndDamageFX();
-
 	if (RA3BridgeBuilderBehavior::takesNoDamage(getObject()))
+		return 0.0f;	// (a bridge's parts: ManagerBody's)
+	if (damageInfo.m_damageType == DAMAGE_SNIPER && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_EST_SNIPER_OLD")) &&
+	    getObject()->isKindOf(KINDOF_STRUCTURE) && getObject()->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return 0.0f;
-
-	if (damageInfo.m_damageType == DAMAGE_KILL_GARRISONED)
-	{
-		ContainModuleInterface *contain = getObject()->getContain();
-		return (contain && contain->getContainCount() > 0 && contain->isGarrisonable() && !contain->isImmuneToClearBuildingAttacks()) ? 1.0f : 0.0f;
-	}
-
-	if (damageInfo.m_damageType == DAMAGE_SNIPER)
-	{
-		if (getObject()->isKindOf(KINDOF_STRUCTURE) && getObject()->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
-			return 0.0f;
-	}
-
-	if (healNoArmorOn())
-	{
-		if (damageInfo.m_damageType == DAMAGE_HEALING && m_currentHealth >= m_maxHealth)
-			return 0.0f;
-		return ra3ArmorStep(damageInfo, TRUE);
-	}
-	return m_curArmor.adjustDamage(damageInfo.m_damageType, damageInfo.m_amount);
+	if (!healNoArmorOn())
+		return m_curArmor.adjustDamage(damageInfo.m_damageType, damageInfo.m_amount);
+	const Bool full = m_currentHealth >= m_maxHealth;
+	return full && damageInfo.m_damageType == DAMAGE_HEALING ? 0.0f : ra3ArmorStep(damageInfo, TRUE);
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (72F410, E1) the DamageFX of its armor set, by the hit's DamageFXType; not the same type again before its throttle time
+	* is over (playObjectDamageFX) */
 void RA3ActiveBody::doDamageFX(const DamageInfo *damageInfo)
 {
-	const Int hitFXType = RA3DamageHitScope::currentDamageFXType();
-	if (TheGlobalData->m_ra3Only && hitFXType >= 0 && m_curArmorSet && m_curArmorSet->getDamageFX())
-	{
-		Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
-		Coord3D hitPt;
-		const Coord3D *fallbackHit = nullptr;
-		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-		if (!source && RA3Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1') &&
-		    RA3BuildingDestruction::HitScope::hitPointFor(damageInfo, hitPt))
-		{
-			fallbackHit = &hitPt;
-		}
-		playObjectDamageFX(m_curArmorSet->getDamageFX(), hitFXType, damageInfo->out.m_actualDamageDealt, source,
-			getObject(), m_nextRA3DamageFXFrame, m_lastRA3DamageFXType, fallbackHit);
-	}
-
-	DamageType damageTypeToUse = damageInfo->in.m_damageType;
-	if (damageInfo->in.m_damageFXOverride != DAMAGE_UNRESISTABLE)
-		damageTypeToUse = damageInfo->in.m_damageFXOverride;
-
-	if (m_curDamageFX)
-	{
-		const UnsignedInt now = TheGameLogic->getFrame();
-		if (damageTypeToUse == m_lastDamageFXDone && m_nextDamageFXTime > now)
-			return;
-		Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
-		m_lastDamageFXDone = damageTypeToUse;
-		m_nextDamageFXTime = now + m_curDamageFX->getDamageFXThrottleTime(damageTypeToUse, source);
-		m_curDamageFX->doDamageFX(damageTypeToUse, damageInfo->out.m_actualDamageDealt, source, getObject());
-	}
+	const Int type = RA3DamageHitScope::currentDamageFXType();
+	const UnsignedInt effects = m_curArmorSet ? m_curArmorSet->getDamageFX() : 0;
+	if (type < 0 || !effects || !TheGlobalData->m_ra3Only)
+		return;
+	const Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	Coord3D where;
+	const Bool placed = !source && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1') &&
+		RA3BuildingDestruction::HitScope::hitPointFor(damageInfo, where);
+	playObjectDamageFX(effects, type, damageInfo->out.m_actualDamageDealt, source, getObject(), m_nextRA3DamageFXFrame,
+		m_lastRA3DamageFXType, placed ? &where : nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
+/** (72F570, E1) who hurt it last. Within a frame of the last one a new hit takes its place only from a source that is still
+	* there, and, while the last one's is too, only from infantry, a vehicle or a side's building */
+void RA3ActiveBody::noteHit(const DamageInfo &hit)
 {
-	validateArmorAndDamageFX();
-
-	// (0x7D2310, E1) damage nothing resists hurts what the scripts made indestructible, too
-	if (damageInfo == nullptr || (m_indestructible && !(damageInfo->in.m_damageType == DAMAGE_UNRESISTABLE && RA3Scripts::checkedOpsOn())))
-		return;
-
-	if (RA3BridgeBuilderBehavior::passDamage(getObject(), damageInfo))
-		return;
-
-	damageInfo->out.m_actualDamageDealt = 0.0f;
-	damageInfo->out.m_actualDamageClipped = 0.0f;
-
-	Object *obj = getObject();
-	if (obj->isEffectivelyDead())
-		return;
-
-	Object *damager = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
-	if (damager)
-		damageInfo->in.m_sourceTemplate = damager->getTemplate();
-
-	Bool alreadyHandled = FALSE;
-	Bool allowModifier = TRUE;
-	Real amount = m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
-	if (damager && amount > 0.0f && damageInfo->in.m_damageType != DAMAGE_HEALING && !ra3AirSource(damager))
-		amount *= m_curArmor.directionalScalar(*getObject()->getPosition(), getObject()->getOrientation(), *damager->getPosition());
-	if (SageAttributeModifierPool::armorStepOn())
-		amount = ra3ArmorStep(damageInfo->in, FALSE);
-
-	switch (damageInfo->in.m_damageType)
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_lastDamageTimestamp == now || m_lastDamageTimestamp == now - 1)
 	{
-		case DAMAGE_HEALING:
-		{
-			if (!damageInfo->in.m_kill)
-				attemptHealing(damageInfo);
+		const Object *by = TheGameLogic->findObjectByID(hit.in.m_sourceID);
+		if (!by)
 			return;
-		}
-		case DAMAGE_KILL_GARRISONED:
-		{
-			const Int killsToMake = REAL_TO_INT_FLOOR(damageInfo->in.m_amount);
-			ContainModuleInterface *contain = obj->getContain();
-			if (contain && contain->getContainCount() > 0 && contain->isGarrisonable() && !contain->isImmuneToClearBuildingAttacks())
-			{
-				Int numKilled = 0;
-				const ContainedItemsList *items = contain->getContainedItemsList();
-				if (items)
-				{
-					for (ContainedItemsList::const_iterator it = items->begin(); (it != items->end()) && (numKilled < killsToMake); ++it)
-					{
-						Object *thingToKill = *it;
-						if (!thingToKill->isEffectivelyDead())
-						{
-							if (damager)
-								damager->scoreTheKill(thingToKill);
-							thingToKill->kill();
-							++numKilled;
-							thingToKill->getControllingPlayer()->getAcademyStats()->recordClearedGarrisonedBuilding();
-						}
-					}
-				}
-			}
-			alreadyHandled = TRUE;
-			allowModifier = FALSE;
-			break;
-		}
-		case DAMAGE_STATUS:
-		{
-			const Real realFramesToStatusFor = ConvertDurationFromMsecsToFrames(amount);
-			obj->doStatusDamage(damageInfo->in.m_damageStatusType, REAL_TO_INT_CEIL(realFramesToStatusFor));
-			alreadyHandled = TRUE;
-			allowModifier = FALSE;
-			break;
-		}
+		const Bool counts = by->isKindOf(KINDOF_VEHICLE) || by->isKindOf(KINDOF_INFANTRY) || by->isFactionStructure();
+		if (!counts && TheGameLogic->findObjectByID(m_lastDamageInfo.in.m_sourceID))
+			return;
+	}
+	m_lastDamageInfo = hit;
+	m_lastDamageCleared = FALSE;
+	m_lastDamageTimestamp = now;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7D2310, 6FBA90, 992EC0, E1) an attacker that the victim's player does not see: the fog opens around him for a moment, half
+	* his radius wide */
+static void showAttacker(const Object *source, const Player *to)
+{
+	if (!source || !to || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HIT_REVEAL_OLD")))
+		return;
+	switch (source->getShroudedStatus(to->getPlayerIndex()))
+	{
+		case OBJECTSHROUD_INVALID:
+		case OBJECTSHROUD_CLEAR:
+		case OBJECTSHROUD_PARTIAL_CLEAR:
+			return;
 		default:
 			break;
 	}
+	const Coord3D *at = source->getPosition();
+	const Real range = max(1.0f, source->getGeometryInfo().getBoundingCircleRadius() * 0.5f);
+	ThePartitionManager->doShroudReveal(at->x, at->y, range, to->getPlayerMask());
+	ThePartitionManager->queueUndoShroudReveal(at->x, at->y, range, to->getPlayerMask());
+}
 
-	if (allowModifier && damageInfo->in.m_damageType != DAMAGE_UNRESISTABLE)
-		amount *= m_damageScalar;
+//-------------------------------------------------------------------------------------------------
+/** (7D2310, E1) its damage modules hear of a new state, in their order */
+void RA3ActiveBody::tellNewState(const DamageInfo *damageInfo, BodyDamageType oldState)
+{
+	for (BehaviorModule **m = getObject()->getBehaviorModules(); *m; ++m)
+		if (DamageModuleInterface *d = (*m)->getDamage())
+			d->onBodyDamageStateChange(damageInfo, oldState, m_curDamageState);
+}
 
-	Bool damageFxDone = FALSE;
-	if (amount > 0.0f || damageInfo->in.m_kill)
+//-------------------------------------------------------------------------------------------------
+/** (7D2310, E1) SoundOnDamaged and SoundOnReallyDamaged, where the hit led to those states */
+static void soundOfState(const Object *obj, BodyDamageType state)
+{
+	if (state != BODY_DAMAGED && state != BODY_REALLYDAMAGED)
+		return;
+	const ThingTemplate *tt = obj->getTemplate();
+	AudioEventRTS sound = state == BODY_DAMAGED ? *tt->getSoundOnDamaged() : *tt->getSoundOnReallyDamaged();
+	sound.setObjectID(obj->getID());
+	TheAudio->addAudioEvent(&sound);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7D2310, 87C1D0's 20, E1) VoiceFear when a hit takes it below 35% of its health and leaves it alive */
+void RA3ActiveBody::voiceOfFear() const
+{
+	const Bool always = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FEAR_VOICE_OLD"));
+	if (m_currentHealth <= 0.0f || m_maxHealth <= 0.0f)
+		return;
+	const Real before = m_prevHealth / m_maxHealth, after = m_currentHealth / m_maxHealth;
+	if (always ? (before < kFearHealth || after >= kFearHealth) : (before <= kFearHealthOld || after >= kFearHealthOld))
+		return;
+	if (!always && GameLogicRandomValue(0, 99) >= 25)
+		return;
+	const Object *obj = getObject();
+	AudioEventRTS voice = *obj->getTemplate()->getVoiceFear();
+	voice.setPosition(obj->getPosition());
+	voice.setPlayerIndex(obj->getControllingPlayer()->getPlayerIndex());
+	TheAudio->addAudioEvent(&voice);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7D2310, E1 and E2) a hit, in the original's order: the bridges' parts; the dead and the indestructible, which show the
+	* effect alone; healing; its armor; the fog around the attacker; the health; who did it; the modules; the state; the
+	* voice; the kill and the death; the effect; the attacker answered. FLAME's burning death (BurningDeathBehavior) and the
+	* two transition times have no data */
+void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
+{
+	if (damageInfo == nullptr)
+		return;
+	Object *obj = getObject();
+	const DamageType type = damageInfo->in.m_damageType;
+	const Bool kill = damageInfo->in.m_kill;
+	const Bool effectOnTheDead = type != DAMAGE_UNRESISTABLE && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEAD_HIT_FX_OLD"));
+
+	validateArmorAndDamageFX();
+	// UNRESISTABLE hurts what the scripts made indestructible, too
+	const Bool untouched = m_indestructible && !(type == DAMAGE_UNRESISTABLE && RA3Scripts::checkedOpsOn());
+	if (untouched ? !effectOnTheDead : RA3BridgeBuilderBehavior::passDamage(obj, damageInfo))
+		return;
+	const Bool spared = untouched || obj->isEffectivelyDead();
+	if (spared && effectOnTheDead)
 	{
-		const BodyDamageType oldState = m_curDamageState;
-		if (damageInfo->in.m_kill)
-			amount = m_currentHealth;
+		damageInfo->out.m_actualDamageDealt = damageInfo->in.m_amount;
+		doDamageFX(damageInfo);
+	}
+	damageInfo->out.m_actualDamageDealt = 0.0f;
+	damageInfo->out.m_actualDamageClipped = 0.0f;
+	if (spared)
+		return;
 
-		if (!alreadyHandled)
-			internalChangeHealth(-absorbDamage(damageInfo, amount));
-
-		damageInfo->out.m_actualDamageDealt = amount;
-		damageInfo->out.m_actualDamageClipped = m_prevHealth - m_currentHealth;
-
-		if (m_lastDamageTimestamp != TheGameLogic->getFrame() && m_lastDamageTimestamp != TheGameLogic->getFrame() - 1)
-		{
-			m_lastDamageInfo = *damageInfo;
-			m_lastDamageCleared = FALSE;
-			m_lastDamageTimestamp = TheGameLogic->getFrame();
-		}
-		else
-		{
-			Object *srcObj1 = TheGameLogic->findObjectByID(m_lastDamageInfo.in.m_sourceID);
-			Object *srcObj2 = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
-			if (srcObj2)
-			{
-				if (srcObj1)
-				{
-					if (srcObj2->isKindOf(KINDOF_VEHICLE) || srcObj2->isKindOf(KINDOF_INFANTRY) || srcObj2->isFactionStructure())
-					{
-						m_lastDamageInfo = *damageInfo;
-						m_lastDamageCleared = FALSE;
-						m_lastDamageTimestamp = TheGameLogic->getFrame();
-					}
-				}
-				else
-				{
-					m_lastDamageInfo = *damageInfo;
-					m_lastDamageCleared = FALSE;
-					m_lastDamageTimestamp = TheGameLogic->getFrame();
-				}
-			}
-		}
-
-		if (m_lastDamageInfo.in.m_sourceID != INVALID_ID)
-		{
-			if (Object *srcObj = TheGameLogic->findObjectByID(m_lastDamageInfo.in.m_sourceID))
-			{
-				Player *srcPlayer = srcObj->getControllingPlayer();
-				obj->getControllingPlayer()->setAttackedBy(srcPlayer->getPlayerIndex());
-			}
-		}
-
-		if (m_currentHealth < m_prevHealth)
-		{
-			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
-			{
-				if (DamageModuleInterface *d = (*m)->getDamage())
-					d->onDamage(damageInfo);
-			}
-			RA3HitReactionBehavior::ra3HitReaction(obj, damageInfo);
-		}
-
-		if (m_curDamageState != oldState)
-		{
-			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
-			{
-				if (DamageModuleInterface *d = (*m)->getDamage())
-					d->onBodyDamageStateChange(damageInfo, oldState, m_curDamageState);
-			}
-
-			if (m_curDamageState == BODY_DAMAGED)
-			{
-				AudioEventRTS damaged = *obj->getTemplate()->getSoundOnDamaged();
-				damaged.setObjectID(obj->getID());
-				TheAudio->addAudioEvent(&damaged);
-			}
-			else if (m_curDamageState == BODY_REALLYDAMAGED)
-			{
-				AudioEventRTS reallyDamaged = *obj->getTemplate()->getSoundOnReallyDamaged();
-				reallyDamaged.setObjectID(obj->getID());
-				TheAudio->addAudioEvent(&reallyDamaged);
-			}
-		}
-
-		if (m_maxHealth > 0.0f &&
-		    (m_prevHealth / m_maxHealth) > kYellowDamagePercent &&
-		    (m_currentHealth / m_maxHealth) < kYellowDamagePercent &&
-		    (m_currentHealth > 0.0f))
-		{
-			if (GameLogicRandomValue(0, 99) < 25)
-			{
-				AudioEventRTS fearSound = *obj->getTemplate()->getVoiceFear();
-				fearSound.setPosition(obj->getPosition());
-				fearSound.setPlayerIndex(obj->getControllingPlayer()->getPlayerIndex());
-				TheAudio->addAudioEvent(&fearSound);
-			}
-		}
-
-		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-		if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1'))
-		{
-			doDamageFX(damageInfo);
-			damageFxDone = TRUE;
-		}
-
-		if (m_currentHealth <= 0.0f && m_prevHealth > 0.0f)
-		{
-			if (damager)
-				damager->scoreTheKill(obj);
-			obj->onDie(damageInfo);
-		}
+	Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+	if (source)
+		damageInfo->in.m_sourceTemplate = source->getTemplate();
+	if (type == DAMAGE_HEALING)
+	{
+		if (!kill)
+			attemptHealing(damageInfo);
+		return;
 	}
 
-	if (!damageFxDone)
+	Real amount;
+	if (SageAttributeModifierPool::armorStepOn())
+		amount = ra3ArmorStep(damageInfo->in, FALSE);
+	else
+	{
+		amount = m_curArmor.adjustDamage(type, damageInfo->in.m_amount);
+		if (source && amount > 0.0f && !ra3AirSource(source))
+			amount *= m_curArmor.directionalScalar(*obj->getPosition(), obj->getOrientation(), *source->getPosition());
+	}
+	showAttacker(source, obj->getControllingPlayer());
+
+	const BodyDamageType oldState = m_curDamageState;
+	const Bool counts = kill || amount > 0.0f || RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ZERO_HIT_OLD"));
+	const char *lifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const Bool effectFirst = counts && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HIT_FX_LAST_OLD")) &&
+		TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(lifeOld && lifeOld[0] == '1');
+	if (counts)
+	{
+		if (kill)
+			amount = m_currentHealth;
+		internalChangeHealth(-absorbDamage(damageInfo, amount));
+		damageInfo->out.m_actualDamageDealt = amount;
+		damageInfo->out.m_actualDamageClipped = m_prevHealth - m_currentHealth;
+		noteHit(*damageInfo);
+		if (const Object *by = TheGameLogic->findObjectByID(m_lastDamageInfo.in.m_sourceID))
+			obj->getControllingPlayer()->setAttackedBy(by->getControllingPlayer()->getPlayerIndex());
+
+		if (m_prevHealth > m_currentHealth)
+		{
+			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+				if (DamageModuleInterface *d = (*m)->getDamage())
+					d->onDamage(damageInfo);
+			RA3HitReactionBehavior::ra3HitReaction(obj, damageInfo);
+		}
+		if (m_curDamageState != oldState)
+		{
+			tellNewState(damageInfo, oldState);
+			soundOfState(obj, m_curDamageState);
+		}
+		voiceOfFear();
+
+		if (effectFirst)
+			doDamageFX(damageInfo);
+		if (m_prevHealth > 0.0f && m_currentHealth <= 0.0f)
+		{
+			if (source)
+				source->scoreTheKill(obj);	// (75D230)
+			else if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LOSS_UNSCORED_OLD")))
+				obj->getControllingPlayer()->getScoreKeeper()->addObjectLost(obj);	// (84DF90)
+			obj->onDie(damageInfo);	// (79ECB0)
+		}
+	}
+	if (!effectFirst)
 		doDamageFX(damageInfo);
 
 	if (TheAI->getAiData()->m_enableRepulsors && obj->isKindOf(KINDOF_CAN_BE_REPULSED))
 		obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_REPULSOR));
-
-	const Bool ra3Retaliation = ra3RetaliateOn();
-	if (ra3Retaliation)
-		ra3Retaliate(obj, damager);
-
-	Player *controllingPlayer = obj->getControllingPlayer();
-	if (!ra3Retaliation && controllingPlayer && controllingPlayer->isLogicalRetaliationModeEnabled() && controllingPlayer->getPlayerType() == PLAYER_HUMAN)
-	{
-		if (shouldRetaliateAgainstAggressorFallback(obj, damager))
-		{
-			PartitionFilterPlayerAffiliation f1(controllingPlayer, ALLOW_ALLIES, true);
-			PartitionFilterOnMap filterMapStatus;
-			PartitionFilter *filters[] = { &f1, &filterMapStatus, nullptr };
-
-			const Real distance = TheAI->getAiData()->m_retaliateFriendsRadius + obj->getGeometryInfo().getBoundingCircleRadius();
-			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj->getPosition(), distance, FROM_CENTER_2D, filters, ITER_FASTEST);
-			MemoryPoolObjectHolder hold(iter);
-			for (Object *them = iter->first(); them; them = iter->next())
-			{
-				if (!shouldRetaliateFallback(them))
-					continue;
-				AIUpdateInterface *ai = them->getAI();
-				if (ai == nullptr || them->isKindOf(KINDOF_IMMOBILE))
-					continue;
-				const CanAttackResult result = them->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, damager, CMD_FROM_AI);
-				if (result == ATTACKRESULT_POSSIBLE_AFTER_MOVING || result == ATTACKRESULT_POSSIBLE)
-				{
-					if (RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() && RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
-					{
-						RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry(RA3AIUpdateInterface::ra3DupModuleOn("GGC_RA3_DUPCMD_MOD_RETAL_OLD"));
-						ai->aiAttackObject(damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
-					}
-					else
-					{
-						ai->aiGuardRetaliate(damager, them->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
-					}
-				}
-			}
-		}
-	}
+	if (ra3RetaliateOn())
+		ra3Retaliate(obj, source);
+	else
+		retaliateOld(obj, source);
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (764E20, E1) health back, no armor in between: the frame it was healed, the damage modules, the damage over time that
+	* healing ends, a new state. Not written down as a hit, and without a hit effect. HealingBuffFX has no data */
 void RA3ActiveBody::attemptHealing(DamageInfo *damageInfo)
 {
 	validateArmorAndDamageFX();
-
 	if (damageInfo == nullptr)
 		return;
-
 	if (damageInfo->in.m_damageType != DAMAGE_HEALING)
 	{
 		attemptDamage(damageInfo);
 		return;
 	}
-
-	if (RA3BridgeBuilderBehavior::passDamage(getObject(), damageInfo))
-		return;
-
 	Object *obj = getObject();
-	if (obj->isKindOf(KINDOF_BRIDGE) == FALSE &&
-	    obj->isKindOf(KINDOF_BRIDGE_TOWER) == FALSE &&
-	    obj->isEffectivelyDead())
+	if (RA3BridgeBuilderBehavior::passDamage(obj, damageInfo))
+		return;
+	if (obj->isEffectivelyDead() && !obj->isKindOf(KINDOF_BRIDGE) && !obj->isKindOf(KINDOF_BRIDGE_TOWER))
 		return;
 
+	const Bool record = !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_RECORD_OLD"));
+	const Real amount = healNoArmorOn() ? damageInfo->in.m_amount : m_curArmor.adjustDamage(DAMAGE_HEALING, damageInfo->in.m_amount);
 	damageInfo->out.m_actualDamageDealt = 0.0f;
 	damageInfo->out.m_actualDamageClipped = 0.0f;
-
-	const Real amount = healNoArmorOn() ? damageInfo->in.m_amount :
-		m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
-
 	if (amount > 0.0f)
 	{
 		const BodyDamageType oldState = m_curDamageState;
 		internalChangeHealth(amount);
-
 		damageInfo->out.m_actualDamageDealt = amount;
 		damageInfo->out.m_actualDamageClipped = m_prevHealth - m_currentHealth;
-
-		m_lastDamageInfo = *damageInfo;
-		m_lastDamageCleared = FALSE;
-#if RETAIL_COMPATIBLE_CRC || PRESERVE_STRUCTURE_STEALTH_DURING_REPAIR
-		m_lastDamageTimestamp = TheGameLogic->getFrame();
-#endif
 		m_lastHealingTimestamp = TheGameLogic->getFrame();
-
+		if (record)
+		{
+			m_lastDamageInfo = *damageInfo;
+			m_lastDamageCleared = FALSE;
+#if RETAIL_COMPATIBLE_CRC || PRESERVE_STRUCTURE_STEALTH_DURING_REPAIR
+			m_lastDamageTimestamp = m_lastHealingTimestamp;
+#endif
+		}
 		if (m_currentHealth > m_prevHealth)
 		{
 			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 				if (DamageModuleInterface *d = (*m)->getDamage())
 					d->onHealing(damageInfo);
 			if (TheRA3DOTManager)
-				TheRA3DOTManager->onHealed(obj);	// (764E20)
+				TheRA3DOTManager->onHealed(obj);
 		}
-
 		if (m_curDamageState != oldState)
-		{
-			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
-				if (DamageModuleInterface *d = (*m)->getDamage())
-					d->onBodyDamageStateChange(damageInfo, oldState, m_curDamageState);
-		}
+			tellNewState(damageInfo, oldState);
 	}
-
-	doDamageFX(damageInfo);
+	if (record)
+		doDamageFX(damageInfo);
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6D5AC0, E1) a share of its first health; more than all of it raises the most it can have as well */
 void RA3ActiveBody::setInitialHealth(Int initialPercent)
 {
-	m_prevHealth = m_currentHealth;
-	const Real factor = initialPercent / 100.0f;
-	const Real newHealth = factor * m_initialHealth;
-	internalChangeHealth(newHealth - m_currentHealth);
+	const Real share = initialPercent / 100.0f;
+	if (share > 1.0f && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INIT_HEALTH_MAX_OLD")))
+		m_maxHealth *= share;
+	internalChangeHealth(share * m_initialHealth - m_currentHealth);
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6D5B00, E1) kinds 1 and 2: the same share, or the difference on top; then never more than the most. FULLY_HEAL is ours
+	* (the scripts' SET_MAX_HEALTH) */
 void RA3ActiveBody::setMaxHealth(Real maxHealth, MaxHealthChangeType healthChangeType)
 {
-	const Real prevMaxHealth = m_maxHealth;
+	const Real before = m_maxHealth;
 	m_maxHealth = maxHealth;
 	m_initialHealth = maxHealth;
-
-	switch (healthChangeType)
-	{
-		case PRESERVE_RATIO:
-		{
-			const Real ratio = prevMaxHealth > 0.0f ? m_currentHealth / prevMaxHealth : 1.0f;
-			const Real newHealth = maxHealth * ratio;
-			internalChangeHealth(newHealth - m_currentHealth);
-			break;
-		}
-		case ADD_CURRENT_HEALTH_TOO:
-			internalChangeHealth(maxHealth - prevMaxHealth);
-			break;
-		case SAME_CURRENTHEALTH:
-			break;
-		case FULLY_HEAL:
-			internalChangeHealth(m_maxHealth - m_currentHealth);
-			break;
-		default:
-			break;
-	}
-
-	if (m_currentHealth > maxHealth)
+	if (healthChangeType == PRESERVE_RATIO)
+		internalChangeHealth(maxHealth * (before > 0.0f ? m_currentHealth / before : 1.0f) - m_currentHealth);
+	else if (healthChangeType == ADD_CURRENT_HEALTH_TOO)
+		internalChangeHealth(maxHealth - before);
+	else if (healthChangeType == FULLY_HEAL)
+		internalChangeHealth(maxHealth - m_currentHealth);
+	if (maxHealth < m_currentHealth)
 		internalChangeHealth(maxHealth - m_currentHealth);
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (765180, 75CEA0, E1) the model's condition for its state. No fire or smoke of the body's own: the draw modules have it */
+/** (765180, 75CEA0, E1) the model's condition for its state; one brought down while it was being built shows that for 3
+	* seconds. No fire or smoke of the body's own: the draw modules have it */
 void RA3ActiveBody::evaluateVisualCondition()
 {
-	if (Drawable *draw = getObject()->getDrawable())
-		draw->reactToBodyDamageStateChange(m_curDamageState);
-	updateBodyParticleSystems();
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ActiveBody::createParticleSystems(const AsciiString &boneBaseName, const ParticleSystemTemplate *systemTemplate, Int maxSystems)
-{
-	if (systemTemplate == nullptr)
+	Object *obj = getObject();
+	Drawable *draw = obj->getDrawable();
+	if (!draw)
 		return;
-	Object *us = getObject();
-	enum { MAX_BONES = 16 };
-	Coord3D bonePositions[MAX_BONES];
-	const Int numBones = us->getMultiLogicalBonePosition(boneBaseName.str(), MAX_BONES, bonePositions, nullptr, FALSE);
-	if (numBones == 0)
+	draw->reactToBodyDamageStateChange(m_curDamageState);
+	if (m_curDamageState != BODY_RUBBLE || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HALFBUILT_LOOK_OLD")))
 		return;
-	if (numBones < maxSystems)
-		maxSystems = numBones;
-	Bool usedBoneIndices[MAX_BONES] = { FALSE };
-	const Coord3D *pos = nullptr;
-	for (Int i = 0; i < maxSystems; ++i)
-	{
-		const Int boneIndex = GameClientRandomValue(0, maxSystems - i - 1);
-		Int count = 0;
-		Int j = 0;
-		for (; j < numBones; ++j)
-		{
-			if (usedBoneIndices[j] == TRUE)
-				continue;
-			if (count == boneIndex)
-			{
-				pos = &bonePositions[j];
-				usedBoneIndices[j] = TRUE;
-				break;
-			}
-			++count;
-		}
-		DEBUG_ASSERTCRASH(j != numBones, ("RA3ActiveBody::createParticleSystems, Unable to select particle system index"));
-		if (ParticleSystem *particleSystem = TheParticleSystemManager->createParticleSystem(systemTemplate))
-		{
-			particleSystem->setPosition(pos);
-			particleSystem->attachToObject(us);
-			m_particleSystems.push_back(particleSystem->getSystemID());
-		}
-	}
+	static const Int fallen = ModelConditionFlags::getSingleBitFromName("DESTROYED_WHILST_BEING_CONSTRUCTED");
+	if (fallen >= 0 && draw->getModelConditionFlags().test(MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED))
+		obj->setSpecialModelConditionState((ModelConditionFlagType)fallen, 3 * LOGICFRAMES_PER_SECOND);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ActiveBody::deleteAllParticleSystems()
-{
-	for (ParticleSystemID id : m_particleSystems)
-	{
-		if (ParticleSystem *ps = TheParticleSystemManager->findParticleSystem(id))
-			ps->destroy();
-	}
-	m_particleSystems.clear();
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ActiveBody::updateBodyParticleSystems()
-{
-	static const ParticleSystemTemplate *fireSmallTemplate = TheParticleSystemManager->findTemplate(TheGlobalData->m_autoFireParticleSmallSystem);
-	static const ParticleSystemTemplate *fireMediumTemplate = TheParticleSystemManager->findTemplate(TheGlobalData->m_autoFireParticleMediumSystem);
-	static const ParticleSystemTemplate *fireLargeTemplate = TheParticleSystemManager->findTemplate(TheGlobalData->m_autoFireParticleLargeSystem);
-	static const ParticleSystemTemplate *smokeSmallTemplate = TheParticleSystemManager->findTemplate(TheGlobalData->m_autoSmokeParticleSmallSystem);
-	static const ParticleSystemTemplate *smokeMediumTemplate = TheParticleSystemManager->findTemplate(TheGlobalData->m_autoSmokeParticleMediumSystem);
-	static const ParticleSystemTemplate *smokeLargeTemplate = TheParticleSystemManager->findTemplate(TheGlobalData->m_autoSmokeParticleLargeSystem);
-	static const ParticleSystemTemplate *aflameTemplate = TheParticleSystemManager->findTemplate(TheGlobalData->m_autoAflameParticleSystem);
-
-	const ParticleSystemTemplate *fireSmall;
-	const ParticleSystemTemplate *fireMedium;
-	const ParticleSystemTemplate *fireLarge;
-	const ParticleSystemTemplate *smokeSmall;
-	const ParticleSystemTemplate *smokeMedium;
-	const ParticleSystemTemplate *smokeLarge;
-	Int countModifier;
-
-	if (getObject()->testStatus(OBJECT_STATUS_AFLAME))
-	{
-		fireSmall = fireMediumTemplate;
-		fireMedium = fireLargeTemplate;
-		fireLarge = fireLargeTemplate;
-		smokeSmall = fireSmallTemplate;
-		smokeMedium = fireSmallTemplate;
-		smokeLarge = fireSmallTemplate;
-		countModifier = 2;
-	}
-	else
-	{
-		fireSmall = fireSmallTemplate;
-		fireMedium = fireMediumTemplate;
-		fireLarge = fireLargeTemplate;
-		smokeSmall = smokeSmallTemplate;
-		smokeMedium = smokeMediumTemplate;
-		smokeLarge = smokeLargeTemplate;
-		countModifier = 1;
-	}
-
-	deleteAllParticleSystems();
-
-	createParticleSystems(TheGlobalData->m_autoFireParticleSmallPrefix, fireSmall, TheGlobalData->m_autoFireParticleSmallMax * countModifier);
-	createParticleSystems(TheGlobalData->m_autoFireParticleMediumPrefix, fireMedium, TheGlobalData->m_autoFireParticleMediumMax * countModifier);
-	createParticleSystems(TheGlobalData->m_autoFireParticleLargePrefix, fireLarge, TheGlobalData->m_autoFireParticleLargeMax * countModifier);
-	createParticleSystems(TheGlobalData->m_autoSmokeParticleSmallPrefix, smokeSmall, TheGlobalData->m_autoSmokeParticleSmallMax * countModifier);
-	createParticleSystems(TheGlobalData->m_autoSmokeParticleMediumPrefix, smokeMedium, TheGlobalData->m_autoSmokeParticleMediumMax * countModifier);
-	createParticleSystems(TheGlobalData->m_autoSmokeParticleLargePrefix, smokeLarge, TheGlobalData->m_autoSmokeParticleLargeMax * countModifier);
-
-	if (getObject()->testStatus(OBJECT_STATUS_AFLAME))
-		createParticleSystems(TheGlobalData->m_autoAflameParticlePrefix, aflameTemplate, TheGlobalData->m_autoAflameParticleMax * countModifier);
-}
-
-//-------------------------------------------------------------------------------------------------
+/** (765190, E1) between none and the most it can have, less than 0.0001 being none; the state; its look, if that changed and
+	* it is not being built (or is dead); whether it is dead */
 void RA3ActiveBody::internalChangeHealth(Real delta)
 {
+	const Real least = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEALTH_DUST_OLD")) ? kLeastHealth : 0.0f;
 	m_prevHealth = m_currentHealth;
-	m_currentHealth += delta;
-
+	m_currentHealth = m_prevHealth + delta;
 	if (m_currentHealth > m_maxHealth)
 		m_currentHealth = m_maxHealth;
-	if (m_currentHealth < 0.0f)
+	if (m_currentHealth < least)
 		m_currentHealth = 0.0f;
 
+	const Bool dead = m_currentHealth <= 0.0f;
 	const BodyDamageType oldState = m_curDamageState;
 	setCorrectDamageState();
-
-	if (m_curDamageState != oldState)
-	{
-		if (!getObject()->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION))
-			evaluateVisualCondition();
-	}
-
-	getObject()->setEffectivelyDead(m_currentHealth <= 0.0f);
+	if (m_curDamageState != oldState && (!getObject()->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ||
+	    (dead && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_LOOK_OLD")))))
+		evaluateVisualCondition();
+	getObject()->setEffectivelyDead(dead);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1199,7 +979,9 @@ void RA3ActiveBody::setIndestructible(Bool indestructible)
 //-------------------------------------------------------------------------------------------------
 void RA3ActiveBody::onVeterancyLevelChanged(VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback)
 {
-	if (oldLevel == newLevel)
+	// (75C270, 7437E0, E1) 1.12's level change asks nothing of the body: no armor of a level, no sound of one, no health; no
+	// data for them either. The rest is Command & Conquer 3's
+	if (oldLevel == newLevel || RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LEVEL_BODY_OLD")))
 		return;
 
 	if (oldLevel < newLevel)
@@ -1275,21 +1057,16 @@ void RA3ActiveBody::onVeterancyLevelChanged(VeterancyLevel oldLevel, VeterancyLe
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ActiveBody::setAflame(Bool)
-{
-	updateBodyParticleSystems();
-}
-
-//-------------------------------------------------------------------------------------------------
 void RA3ActiveBody::crc(Xfer *xfer)
 {
 	BodyModule::crc(xfer);
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (765500, E1: the same things in the same order) version 2: the effect it played last, not Zero Hour's; no particle systems */
 void RA3ActiveBody::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 
@@ -1300,8 +1077,18 @@ void RA3ActiveBody::xfer(Xfer *xfer)
 	xfer->xferReal(&m_maxHealth);
 	xfer->xferReal(&m_initialHealth);
 	xfer->xferUser(&m_curDamageState, sizeof(BodyDamageType));
-	xfer->xferUnsignedInt(&m_nextDamageFXTime);
-	xfer->xferUser(&m_lastDamageFXDone, sizeof(DamageType));
+	if (version >= 2)
+	{
+		xfer->xferUnsignedInt(&m_nextRA3DamageFXFrame);
+		xfer->xferInt(&m_lastRA3DamageFXType);
+	}
+	else
+	{
+		UnsignedInt nextOld = 0;
+		DamageType lastOld = (DamageType)-1;
+		xfer->xferUnsignedInt(&nextOld);
+		xfer->xferUser(&lastOld, sizeof(DamageType));
+	}
 	xfer->xferSnapshot(&m_lastDamageInfo);
 	xfer->xferUnsignedInt(&m_lastDamageTimestamp);
 	xfer->xferUnsignedInt(&m_lastHealingTimestamp);
@@ -1310,28 +1097,16 @@ void RA3ActiveBody::xfer(Xfer *xfer)
 	xfer->xferBool(&m_lastDamageCleared);
 	xfer->xferBool(&m_indestructible);
 
-	UnsignedShort particleSystemCount = (UnsignedShort)m_particleSystems.size();
-	xfer->xferUnsignedShort(&particleSystemCount);
-	if (xfer->getXferMode() == XFER_SAVE)
+	if (version < 2)
 	{
-		for (ParticleSystemID id : m_particleSystems)
-		{
-			ParticleSystemID tmp = id;
-			xfer->xferUser(&tmp, sizeof(ParticleSystemID));
-		}
-	}
-	else
-	{
-		m_particleSystems.clear();
-		for (UnsignedShort i = 0; i < particleSystemCount; ++i)
-		{
-			ParticleSystemID id;
-			xfer->xferUser(&id, sizeof(ParticleSystemID));
-			m_particleSystems.push_back(id);
-		}
+		UnsignedShort systems = 0;
+		xfer->xferUnsignedShort(&systems);
+		for (ParticleSystemID gone; systems > 0; --systems)
+			xfer->xferUser(&gone, sizeof(gone));
 	}
 
 	m_curArmorSetFlags.xfer(xfer);
+	m_armorValid = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

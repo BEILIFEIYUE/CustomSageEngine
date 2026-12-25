@@ -46,7 +46,7 @@ public:
 	virtual void processPathfindQueue() override;
 	virtual Path *getAircraftPath( const Object *obj, const Coord3D *to) override;
 	virtual void updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer) override;
-	virtual void updateAircraftGoal( Object *obj, const Coord3D *newGoalPos) override;
+	void updateAircraftGoal( Object *obj, const Coord3D *newGoalPos);
 	virtual void removeGoal( Object *obj) override;
 	virtual void updatePos( Object *obj, const Coord3D *newPos) override;
 	virtual void removePos( Object *obj) override;

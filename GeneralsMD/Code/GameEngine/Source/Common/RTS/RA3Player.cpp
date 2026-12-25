@@ -135,6 +135,7 @@ void RA3Player::resetExtension()
 	m_ra3ShareResources = FALSE;
 	m_ra3HandicapPercent = 0;
 	m_ra3EnergyDisablers.clear();
+	m_ra3LastingParalysis.clear();
 	m_ra3Fraction = 0.0f;
 
 	if (!m_ra3PlayerTechManager)
@@ -257,6 +258,7 @@ void RA3Player::onObjectCaptured( Object *obj )
 {
 	if (RA3AutoDepositUpdate *radu = RA3AutoDepositUpdate::of(obj))
 		radu->awardInitialCaptureBonus( this );
+	applyLastingEffects( obj );		// (7AEDB0 -> 84D4D0)
 }
 
 //=============================================================================
@@ -295,28 +297,6 @@ Bool RA3Player::hasPrerequisitesFor( const ThingTemplate *tmplate ) const
 {
 	const RA3GameDependency *dep = RA3GameDependency::findForTemplate(tmplate);
 	return dep == nullptr || dep->evaluateForPlayer(this);
-}
-
-//=============================================================================
-void RA3Player::onUpgradeRemoved()
-{
-	if (RA3WeaponSet::ra3NativeWeaponSlotsOn())
-	{
-		for (PlayerTeamList::iterator it = m_playerTeamPrototypes.begin(); it != m_playerTeamPrototypes.end(); ++it)
-		{
-			for (DLINK_ITERATOR<Team> iter = (*it)->iterate_TeamInstanceList(); !iter.done(); iter.advance())
-			{
-				Team *team = iter.cur();
-				if (!team)
-					continue;
-				for (DLINK_ITERATOR<Object> iterObj = team->iterate_TeamMemberList(); !iterObj.done(); iterObj.advance())
-				{
-					if (Object *obj = iterObj.cur())
-						RA3ObjectExtension::refreshNativeWeaponSet(obj);
-				}
-			}
-		}
-	}
 }
 
 //=============================================================================
@@ -369,23 +349,30 @@ static Bool radarVictim(const Player *from, Player *p)
 	return p != nullptr && p != from && p->getDefaultTeam() != nullptr && from->getRelationship(p->getDefaultTeam()) != ALLIES;
 }
 
-void RA3Player::jamRA3Radar(const Player *from, UnsignedInt until, const Coord3D &at, Real radius)
+template <class Tell>
+static void eachRadarVictim(const Player *from, Tell tell)
 {
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 		if (Player *p = ThePlayerList->getNthPlayer(i); radarVictim(from, p))
-		{
-			RA3Player *v = RA3Player::of(p);
-			const Bool had = v->hasRadar();
-			v->m_ra3RadarJams.push_back(RadarJam{ until, at.x, at.y, radius });
-			v->ra3RadarEdge(had);
-		}
+			tell(*RA3Player::of(p));
 }
 
+/// (6EB030, E1) one jam for his enemies and the neutral ones (839170 with 12), to that frame, around that place
+void RA3Player::jamRA3Radar(const Player *from, UnsignedInt until, const Coord3D &at, Real radius)
+{
+	const RadarJam jam = { until, at.x, at.y, radius };
+	eachRadarVictim(from, [&jam](RA3Player &victim)
+	{
+		const Bool had = victim.hasRadar();
+		victim.m_ra3RadarJams.push_back(jam);
+		victim.ra3RadarEdge(had);
+	});
+}
+
+/// (7C9890, E1) the same ones' radars stand still to that frame, or to the later one of an earlier hack
 void RA3Player::hackRA3Radar(const Player *from, UnsignedInt until)
 {
-	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
-		if (Player *p = ThePlayerList->getNthPlayer(i); radarVictim(from, p))
-			RA3Player::of(p)->m_ra3RadarHacked = (std::max)(RA3Player::of(p)->m_ra3RadarHacked, until);
+	eachRadarVictim(from, [until](RA3Player &victim) { victim.m_ra3RadarHacked = (std::max)(victim.m_ra3RadarHacked, until); });
 }
 
 //=============================================================================
@@ -545,29 +532,42 @@ Bool RA3Player::ra3DepCounts( const Object *obj )
 	return TRUE;
 }
 
-struct Ra3DepCountArgs
+/// what countKinds counts: how many of each of `n` templates
+struct KindCounts
 {
 	Int n;
-	const ThingTemplate* const *things;
+	const ThingTemplate *const *kinds;
 	Int *counts;
+	Bool (*admits)( const Object *obj );
 };
 
-static void ra3DepCountOne( Object *obj, void *userData )
+/// (83B740, E1: +4704, the player's table of buildings: 852550) what an object asks for is a building: neither a mine nor a TIBERIUM nor a
+/// piece of a wall. GGC_RA3_DEP_BUILDING_OLD=1, and the other games (not read): a unit will do
+static Bool dependencyCounts( const Object *obj )
 {
-	Ra3DepCountArgs *a = (Ra3DepCountArgs *)userData;
-	Bool tested = FALSE, counts = FALSE;
-	for (Int i = 0; i < a->n; ++i)
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_DEP_BUILDING_OLD" );
+	if (Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' ))
 	{
-		if (!a->things[i] || !obj->getTemplate()->isEquivalentTo(a->things[i]))
-			continue;
-		if (!tested)
-		{
-			counts = RA3Player::ra3DepCounts(obj);
-			tested = TRUE;
-		}
-		if (counts)
-			a->counts[i] += 1;
+		const ThingTemplate *tt = obj->getTemplate();
+		if (!obj->isKindOf( KINDOF_STRUCTURE ) || obj->isKindOf( KINDOF_MINE ) || RA3GameObjectTemplate::isNamedKindOf( tt, "TIBERIUM" )
+			|| RA3GameObjectTemplate::isNamedKindOf( tt, "WALL_SEGMENT" ) || RA3GameObjectTemplate::isNamedKindOf( tt, "WALL_HUB" ))
+			return FALSE;
 	}
+	return RA3Player::ra3DepCounts( obj );
+}
+
+/// (83B280, E1) an object counts for each template it is equivalent to
+static void countKinds( Object *obj, void *userData )
+{
+	const KindCounts &k = *static_cast<const KindCounts *>( userData );
+	Int asked = -1;			// whether it may count at all: found out once, at the first template it is
+	for (Int i = 0; i < k.n; ++i)
+		if (k.kinds[i] != nullptr && obj->getTemplate()->isEquivalentTo( k.kinds[i] ))
+		{
+			if (asked < 0)
+				asked = k.admits( obj );
+			k.counts[i] += asked;
+		}
 }
 
 /** OpenCNC (rules 4, GD-1): see the header */
@@ -578,113 +578,78 @@ void RA3Player::ra3DepCountObjects( Int numTmplates, const ThingTemplate* const 
 		countObjectsByThingTemplate(numTmplates, things, oldIgnoreDead, counts, oldIgnoreUnderConstruction);
 		return;
 	}
-	for (Int i = 0; i < numTmplates; ++i)
-		counts[i] = 0;
-	Ra3DepCountArgs a = { numTmplates, things, counts };
-	iterateObjects(ra3DepCountOne, &a);
-}
-
-namespace
-{
-  // ------------------------------------------------------------------------------------------------
-  // For countExisting
-  struct TypeCountData
-  {
-    UnsignedInt count;
-    const ThingTemplate *type;
-    NameKeyType linkKey;
-    Bool        checkProductionInterface;
-    Bool        checkRA3Construction;	// (XSD fixes package 1, M-01) the construction yards' queues too
-  };
-}
-
-// ------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01): the data's MaxSimultaneousOfType (ThingTemplate::
-/// getRA3MaxSimultaneousOfType: the commandos, the superweapons, the Japanese superweapons' cores, 1 each) limits what a
-/// player starts, under rules 4 only (RA3Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_MAXSIMUL_OLD=1: no limit, as
-/// before. STAND-IN until IDA R34-11: each template counts by itself (a core and its building not together); what is in a
-/// factory's queue and in a construction yard's (being built, or built and not yet put down) counts
-static Bool ra3MaxSimultaneousNew()
-{
-	if ( !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAXSIMUL_OLD");
-	return !( old != nullptr && old[0] == '1' );
-}
-
-// ------------------------------------------------------------------------------------------------
-/** Count all the units of a given type that exist or are in any production queues for a player */
-// ------------------------------------------------------------------------------------------------
-static void countExisting( Object *obj, void *userData )
-{
-  // Don't care about dead objects
-  if ( obj->isEffectivelyDead() )
-    return;
-
-  TypeCountData *typeCountData = (TypeCountData *)userData;
-
-  // Compare templates
-  if ( ( typeCountData->type && typeCountData->type->isEquivalentTo( obj->getTemplate() ) ) ||
-       ( typeCountData->linkKey != NAMEKEY_INVALID && obj->getTemplate() != nullptr && typeCountData->linkKey == obj->getTemplate()->getMaxSimultaneousLinkKey() ) )
-  {
-    typeCountData->count++;
-  }
-
-  // Also consider objects that have a production update interface
-  if ( typeCountData->checkProductionInterface )
-  {
-    ProductionUpdateInterface *pui = ProductionUpdate::getProductionUpdateInterfaceFromObject( obj );
-    if( pui )
-    {
-      // add the count of this type that are in the queue
-      typeCountData->count += pui->countUnitTypeInQueue( typeCountData->type );
-    }
-  }
-
-  // OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01) a structure in a construction yard's queue, being built or
-  // built and waiting to be put down, counts as one (RA3ConstructionQueue; STAND-IN until IDA R34-11)
-  if ( typeCountData->checkRA3Construction )
-  {
-    const RA3ConstructionQueue *cq = RA3ConstructionQueue::of( obj );
-    for ( Int i = 0; cq != nullptr && i < cq->queueCount(); ++i )
-    {
-      const ThingTemplate *what = cq->queueWhat( i );
-      if ( what != nullptr && typeCountData->type->isEquivalentTo( what ) )
-        typeCountData->count++;
-    }
-  }
+	std::fill_n( counts, numTmplates, 0 );
+	KindCounts k = { numTmplates, things, counts, dependencyCounts };
+	iterateObjects( countKinds, &k );
 }
 
 //=============================================================================
-// Make sure that building another of this unit/structure/object won't exceed MaxSimultaneousOfType()
+/// GGC_RA3_MAXSIMUL_OLD=1, or not the original's rules: nothing limits how many there are
+static Bool maxSimultaneousOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_MAXSIMUL_OLD" );
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+/// (83B280, E1: +136's 0x1000) a CLONED one is not one of them. GGC_RA3_MAXCOUNT_OLD=1, and the other games (not read): it is
+static Bool clonesDoNotCount()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_MAXCOUNT_OLD" );
+	return Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' );
+}
+
+static Bool livesAndIsNoClone( const Object *obj )
+{
+	return !obj->isEffectivelyDead() && !( clonesDoNotCount() && RA3WeaponStatuses::isOn( obj, "CLONED" ) );
+}
+
+/// (5496F0, E1: each production queue of an object, its +32) how many of a template wait or are being made at it; a construction yard's
+/// queue holds the buildings, a factory's the rest
+static Int queuedAt( Object *obj, const ThingTemplate *what )
+{
+	Int n = 0;
+	if (what->isKindOf( KINDOF_STRUCTURE ))
+	{
+		const RA3ConstructionQueue *yard = RA3ConstructionQueue::of( obj );
+		for (Int i = yard ? yard->queueCount() : 0; i-- > 0; )
+			if (const ThingTemplate *building = yard->queueWhat( i ))
+				n += what->isEquivalentTo( building );
+	}
+	else if (const ProductionUpdateInterface *factory = ProductionUpdate::getProductionUpdateInterfaceFromObject( obj ))
+		n = (Int)factory->countUnitTypeInQueue( what );
+	return n;
+}
+
+struct QueuedCount
+{
+	const ThingTemplate *what;
+	Int n;
+};
+
+static void countQueued( Object *obj, void *userData )
+{
+	QueuedCount *q = static_cast<QueuedCount *>( userData );
+	if (clonesDoNotCount() || !obj->isEffectivelyDead())
+		q->n += queuedAt( obj, q->what );
+}
+
+//=============================================================================
+/** (549740, E1) MaxSimultaneousOfType (0: any number): those he has, the ones being built too, and when they are not enough yet, those
+	* in his production queues with them. Each template by itself; there is no key that joins several */
 Bool RA3Player::canBuildMoreOfType( const ThingTemplate *whatToBuild ) const
 {
-  // make sure we're not maxed out for this type of unit.
-  UnsignedInt maxSimultaneousOfType = whatToBuild->getMaxSimultaneousOfType();
-  // OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01): the data's own limit (ra3MaxSimultaneousNew)
-  const Bool ra3Max = RA3GameObjectTemplate::of(whatToBuild).getMaxSimultaneousOfType() != 0 && ra3MaxSimultaneousNew();
-  if ( ra3Max )
-    maxSimultaneousOfType = RA3GameObjectTemplate::of(whatToBuild).getMaxSimultaneousOfType();
-  if (maxSimultaneousOfType != 0)
-  {
-
-    TypeCountData typeCountData;
-    typeCountData.count = 0;
-    typeCountData.type = whatToBuild;
-    typeCountData.linkKey = whatToBuild->getMaxSimultaneousLinkKey();
-    // Assumption: Things with a KINDOF_STRUCTURE flag can never be built from
-    // a factory (ProductionUpdateInterface), because the building can't move
-    // out of the factory. When we do our Starcraft port and have flying Terran
-    // buildings, we'll have to change this ;-)
-    // Remember: To ASSUME makes an ASS out of U and ME.
-    typeCountData.checkProductionInterface = !whatToBuild->isKindOf( KINDOF_STRUCTURE );
-    typeCountData.checkRA3Construction = ra3Max && whatToBuild->isKindOf( KINDOF_STRUCTURE );	// (XSD fixes package 1, M-01)
-
-    iterateObjects( countExisting, &typeCountData );
-    if( typeCountData.count >= maxSimultaneousOfType )
-      return false;
-  }
-  return true;
+	const Int most = maxSimultaneousOn() ? (Int)RA3GameObjectTemplate::of( whatToBuild ).getMaxSimultaneousOfType() : 0;
+	if (most == 0)
+		return TRUE;
+	Int have = 0;
+	KindCounts k = { 1, &whatToBuild, &have, livesAndIsNoClone };
+	const Bool on = clonesDoNotCount();		// (844DF0: UNITS_AND_STRUCTURES only)
+	on ? forUnitsAndBuildings( countKinds, &k ) : iterateObjects( countKinds, &k );
+	if (have >= most)
+		return FALSE;
+	QueuedCount q = { whatToBuild, 0 };
+	on ? forUnitsAndBuildings( countQueued, &q ) : iterateObjects( countQueued, &q );
+	return have + q.n < most;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -839,25 +804,22 @@ void RA3Player::ra3PowerDownAll()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (8503C0, E1) one more thing that holds his power off: it is off
 void RA3Player::addEnergyDisabler( UnsignedInt id )
 {
-	if( id != 0 )
+	if (id != 0)
 		m_ra3EnergyDisablers.push_back( id );
 	m_energy.setShutOff( !m_ra3EnergyDisablers.empty() );
 	onPowerBrownOutChange( TRUE );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (849150, E1) one less, once if it is there twice: his power is back when none is left and he makes as much as he needs
 void RA3Player::removeEnergyDisabler( UnsignedInt id )
 {
-	for( size_t i = 0; i < m_ra3EnergyDisablers.size(); ++i )
-	{
-		if( m_ra3EnergyDisablers[i] == id )
-		{
-			m_ra3EnergyDisablers.erase( m_ra3EnergyDisablers.begin() + i );
-			break;
-		}
-	}
+	const auto gone = std::find( m_ra3EnergyDisablers.begin(), m_ra3EnergyDisablers.end(), id );
+	if (gone != m_ra3EnergyDisablers.end())
+		m_ra3EnergyDisablers.erase( gone );
 	m_energy.setShutOff( !m_ra3EnergyDisablers.empty() );
 	onPowerBrownOutChange( !m_energy.hasSufficientPower() );
 }
@@ -985,10 +947,12 @@ void RA3Player::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Versions: 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; 11, R6.9 (4): the red alert; 12: OpenCNC
 	* (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the store; 13: the shared resources and the handicap; 14: the managers;
-	* 15: the money's fraction and the energy disablers (Money's version 3 and Energy's 4 before) */
+	* 15: the money's fraction and the energy disablers (Money's version 3 and Energy's 4 before); 19: the lasting paralysis */
 // ------------------------------------------------------------------------------------------------
 void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 {
+	if (version >= 19)
+		xferLastingEffects(xfer);
 	if (version >= 18)
 		xfer->xferUnsignedInt(&m_ra3NoSpotsSince);
 	if (version >= 17)

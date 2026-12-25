@@ -91,6 +91,56 @@ const char *nameOf( const Object *unit )
 	return unit->getTemplate()->getName().str();
 }
 
+/// where a team stops: said again only when it is another place or reason
+void sayStop( Player *player, const AsciiString &team, const std::string &why )
+{
+	static std::map<std::string, std::string> s_last;
+	std::string &last = s_last[std::string(KEYNAME(player->getPlayerNameKey()).str()) + '|' + team.str()];
+	if (last == why)
+		return;
+	last = why;
+	fprintf(stderr, "[ra3team] f%u %s '%s': stops, %s\n", TheGameLogic->getFrame(), KEYNAME(player->getPlayerNameKey()).str(), team.str(), why.c_str());
+	fflush(stderr);
+}
+
+const char *nameOf( CanMakeType answer )
+{
+	switch (answer)
+	{
+		case CANMAKE_OK: return "it may, but does not take it";
+		case CANMAKE_NO_PREREQ: return "a prerequisite is missing";
+		case CANMAKE_NO_MONEY: return "no money";
+		case CANMAKE_FACTORY_IS_DISABLED: return "the factory is disabled";
+		case CANMAKE_QUEUE_FULL: return "the queue is full";
+		case CANMAKE_PARKING_PLACES_FULL: return "no parking place";
+		case CANMAKE_MAXED_OUT_FOR_PLAYER: return "as many as the player may have";
+	}
+	return "?";
+}
+
+/// each of the player's factories, and what is wrong with it for that unit
+std::string factoriesOf( const Player *player, const ThingTemplate *thing )
+{
+	std::string all;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (obj->getControllingPlayer() != player || !(obj->isKindOf(KINDOF_FS_FACTORY) || obj->getProductionUpdateInterface() != nullptr))
+			continue;
+		const ProductionUpdateInterface *production = obj->getProductionUpdateInterface();
+		all += all.empty() ? "" : "; ";
+		all += nameOf(obj);
+		all += !obj->isKindOf(KINDOF_FS_FACTORY) ? ": not an FS_FACTORY"
+			: obj->isEffectivelyDead() ? ": dead"
+			: obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ? ": under construction"
+			: obj->testStatus(OBJECT_STATUS_SOLD) ? ": being sold"
+			: obj->isDisabled() ? ": disabled"
+			: production == nullptr ? ": produces nothing"
+			: !TheBuildAssistant->isPossibleToMakeUnit(obj, thing) ? ": cannot make it (no button, or not allowed)"
+			: production->getProductionCount() > 0 ? ": busy" : ": idle, it could";
+	}
+	return all.empty() ? "the player has no factory" : all;
+}
+
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -140,45 +190,60 @@ void RA3EngineAI::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (82E310, E1) the first order, team by team, that this factory works for, that is not filled and that the unit will do for
+static WorkOrder *orderFor( TeamInQueue *team, const Object *factory, const Object *unit )
+{
+	WorkOrder *order = team->m_workOrders;
+	while (order != nullptr && (order->m_factoryID != factory->getID() || order->m_numCompleted >= order->m_numRequired
+		|| !unit->getTemplate()->isEquivalentTo(order->m_thing)))
+		order = order->m_next;
+	return order;
+}
+
+/** (82E310, E1) a unit has come out: it fills an order, joins the team, and walks on to the team's home, by where it is going already if it moves; the
+	* factory is free for the order's next one. What the order gives its units is kept until the team begins (842910). In any case the teams are looked
+	* at again at once. (Not here: its harvesters, which want a build list, and Red Alert 3's maps have none) */
 void RA3EngineAI::onUnitProduced( Object *factory, Object *unit )
 {
 	if (factory == nullptr || !hasWork())
 		return;
 	m_teamDelay = 0;
-	for (DLINK_ITERATOR<TeamInQueue> it = iterate_TeamBuildQueue(); !it.done(); it.advance())
+	TeamInQueue *queued = nullptr;
+	WorkOrder *order = nullptr;
+	for (DLINK_ITERATOR<TeamInQueue> it = iterate_TeamBuildQueue(); order == nullptr && !it.done(); it.advance())
 	{
-		TeamInQueue *team = it.cur();
-		for (WorkOrder *order = team->m_workOrders; order; order = order->m_next)
+		queued = it.cur();
+		order = orderFor(queued, factory, unit);
+	}
+	if (order == nullptr)
+		return;
+
+	Team *team = queued->m_team;
+	const TeamTemplateInfo *info = team->getPrototype()->getTemplateInfo();
+	++order->m_numCompleted;
+	say(m_player, team->getPrototype(), "%s (id %u) is made, %d of %d", nameOf(unit), (UnsignedInt)unit->getID(), order->m_numCompleted,
+		order->m_numRequired);
+	unit->setTeam(team);
+	if (queued->m_reinforcement)
+		queued->m_reinforcementID = unit->getID();
+	AIUpdateInterface *ai = unit->getAIUpdateInterface();
+	if (info->m_hasHomeLocation && ai != nullptr)
+	{
+		std::vector<Coord3D> way;
+		if (ai->isMoving())
+			way.push_back(*ai->getGoalPosition());
+		way.push_back(info->m_homeLocation);
+		ai->aiFollowExitProductionPath(&way, nullptr, CMD_FROM_AI);
+	}
+	order->m_factoryID = INVALID_ID;
+	if (queued->m_reinforcement)
+		return;		// (its order gives nothing)
+	for (Int i = 0; i < info->m_numUnitsInfo; ++i)
+		if (TheThingFactory->findTemplate(info->m_unitsInfo[i].unitThingName) == order->m_thing)
 		{
-			if (order->m_factoryID != factory->getID() || order->m_numCompleted >= order->m_numRequired
-				|| !unit->getTemplate()->isEquivalentTo(order->m_thing))
-				continue;
-			++order->m_numCompleted;
-			order->m_factoryID = INVALID_ID;
-			say(m_player, team->m_team->getPrototype(), "%s (id %u) is made, %d of %d", nameOf(unit), (UnsignedInt)unit->getID(), order->m_numCompleted,
-				order->m_numRequired);
-			unit->setTeam(team->m_team);
-			if (team->m_reinforcement)
-				team->m_reinforcementID = unit->getID();
-			const TeamTemplateInfo *info = team->m_team->getPrototype()->getTemplateInfo();
-			for (Int i = 0; i < info->m_numUnitsInfo && !team->m_reinforcement; ++i)
-				if (TheThingFactory->findTemplate(info->m_unitsInfo[i].unitThingName) == order->m_thing)
-				{
-					m_ordered[unit->getID()] = i;
-					break;
-				}
-			AIUpdateInterface *ai = unit->getAIUpdateInterface();
-			if (ai != nullptr && info->m_hasHomeLocation)
-			{
-				std::vector<Coord3D> path;
-				if (ai->isMoving())
-					path.push_back(*ai->getGoalPosition());
-				path.push_back(info->m_homeLocation);
-				ai->aiFollowExitProductionPath(&path, nullptr, CMD_FROM_AI);
-			}
+			m_ordered[unit->getID()] = i;
 			return;
 		}
-	}
 }
 
 // (805F70) what waits is looked at again at once
@@ -190,58 +255,74 @@ void RA3EngineAI::onStructureProduced( Object *factory, Object *structure )
 	m_buildDelay = 0;
 }
 
+/// (8280A0, E1) a team's orders: the last put in comes first. What is beyond the least of a kind is not required
+static WorkOrder *ordersOf( const TeamTemplateInfo *info )
+{
+	WorkOrder *first = nullptr;
+	for (const Bool required : { false, true })
+		for (Int i = 0; i < info->m_numUnitsInfo; ++i)
+		{
+			const TCreateUnitsInfo &kind = info->m_unitsInfo[i];
+			const Int count = required ? kind.minUnits : kind.maxUnits - kind.minUnits;
+			const ThingTemplate *thing = TheThingFactory->findTemplate(kind.unitThingName);
+			if (thing == nullptr || count <= 0)
+				continue;
+			WorkOrder *order = newInstance(WorkOrder);
+			order->m_thing = thing;
+			order->m_factoryID = INVALID_ID;
+			order->m_numRequired = count;
+			order->m_required = required;
+			order->m_next = first;
+			first = order;
+		}
+	return first;
+}
+
+/** (8280A0, E1) a team is begun: not when he may not make units, nor, asked for at once, a single one that is there already; nor without a factory
+	* for it, but without the money it waits. One asked for at once is the first of the queue, else it is the last. Its own actions run at once */
 void RA3EngineAI::buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBuild )
 {
 	if (teamProto == nullptr || !m_player->getCanBuildUnits())
 		return;
-	if (priorityBuild && teamProto->getIsSingleton())
-	{
-		Team *there = TheTeamFactory->findTeam(teamProto->getName());
-		if (there != nullptr && there->hasAnyObjects())
-			return;
-	}
-	// without the money it waits; without a factory it is not begun
+	const Team *only = priorityBuild && teamProto->getIsSingleton() ? TheTeamFactory->findTeam(teamProto->getName()) : nullptr;
+	if (only != nullptr && only->hasAnyObjects())
+		return;
 	if (!canRecruit(teamProto) && lackFor(teamProto, FALSE) == LACKS_FACTORY)
 	{
 		say(m_player, teamProto, "not begun, no factory for it");
 		return;
 	}
 	const TeamTemplateInfo *info = teamProto->getTemplateInfo();
-	WorkOrder *orders = nullptr;
-	const auto order = [&orders]( const TCreateUnitsInfo &kind, Int count, Bool required )
-	{
-		const ThingTemplate *thing = count > 0 ? TheThingFactory->findTemplate(kind.unitThingName) : nullptr;
-		if (thing == nullptr)
-			return;
-		WorkOrder *made = newInstance(WorkOrder);
-		made->m_thing = thing;
-		made->m_factoryID = INVALID_ID;
-		made->m_numRequired = count;
-		made->m_required = required;
-		made->m_next = orders;
-		orders = made;
-	};
-	for (Int i = 0; i < info->m_numUnitsInfo; ++i)
-		order(info->m_unitsInfo[i], info->m_unitsInfo[i].maxUnits - info->m_unitsInfo[i].minUnits, FALSE);
-	for (Int i = 0; i < info->m_numUnitsInfo; ++i)
-		order(info->m_unitsInfo[i], info->m_unitsInfo[i].minUnits, TRUE);
+	WorkOrder *const orders = ordersOf(info);
 	if (orders == nullptr)
+	{
+		if (logs())
+		{
+			std::string why = info->m_numUnitsInfo == 0 ? "the map gives it no units" : "none of its units is known:";
+			for (Int i = 0; i < info->m_numUnitsInfo; ++i)
+				why += std::string(" ") + info->m_unitsInfo[i].unitThingName.str();
+			sayStop(m_player, teamProto->getName(), why);
+		}
 		return;
-	TeamInQueue *team = newInstance(TeamInQueue);
-	team->m_workOrders = orders;
-	team->m_priorityBuild = priorityBuild;
-	team->m_frameStarted = TheGameLogic->getFrame();
-	team->m_team = TheTeamFactory->createInactiveTeam(teamProto->getName());
-	if (!priorityBuild)
-		reverse_TeamBuildQueue();		// (at its end)
-	prependTo_TeamBuildQueue(team);
-	if (!priorityBuild)
+	}
+	TeamInQueue *queued = newInstance(TeamInQueue);
+	queued->m_priorityBuild = priorityBuild;
+	queued->m_workOrders = orders;
+	queued->m_frameStarted = TheGameLogic->getFrame();
+	queued->m_team = TheTeamFactory->createInactiveTeam(teamProto->getName());
+	if (priorityBuild)
+		prependTo_TeamBuildQueue(queued);
+	else
+	{
 		reverse_TeamBuildQueue();
+		prependTo_TeamBuildQueue(queued);
+		reverse_TeamBuildQueue();
+	}
 	m_teamDelay = 0;
-	for (const WorkOrder *made = logs() ? orders : nullptr; made; made = made->m_next)
-		say(m_player, teamProto, "begun, %d %s%s", made->m_numRequired, made->m_thing->getName().str(), made->m_required ? "" : " (if there are recruits)");
+	for (const WorkOrder *order = logs() ? orders : nullptr; order; order = order->m_next)
+		say(m_player, teamProto, "begun, %d %s%s", order->m_numRequired, order->m_thing->getName().str(), order->m_required ? "" : " (if there are recruits)");
 	if (info->m_executeActions)
-		teamProto->runProductionActions(team->m_team);
+		teamProto->runProductionActions(queued->m_team);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -290,7 +371,11 @@ void RA3EngineAI::giveOrdered( Object *unit )
 void RA3EngineAI::doTeamBuilding()
 {
 	if (!m_player->getCanBuildUnits())
+	{
+		if (logs())
+			sayStop(m_player, AsciiString("(all)"), "the player may not make units");
 		return;
+	}
 	if (!m_readyToBuildTeam)
 	{
 		if (--m_teamTimer <= 0)
@@ -310,70 +395,85 @@ void RA3EngineAI::doTeamBuilding()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7F81B0) wherever it came from: Generals' looks in the build list only, and a Red Alert 3 map has none
+/** (7F81B0, E1) the first of his FS_FACTORYs that is built, not sold, not disabled and can make it, with nothing to make; or, if a busy one will do,
+	* the last such one. (Its third way, a busy one that makes an IsAutoBuilt thing of another kind, while the player's +4669 is set: no object of
+	* Red Alert 3's data is IsAutoBuilt, E2) */
 Object *RA3EngineAI::factoryFor( const ThingTemplate *thing, Bool busyOK ) const
 {
 	Object *busy = nullptr;
-	if (thing == nullptr)
-		return nullptr;
-	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	for (Object *obj = thing ? TheGameLogic->getFirstObject() : nullptr; obj; obj = obj->getNextObject())
 	{
-		if (obj->getControllingPlayer() != m_player || !obj->isKindOf(KINDOF_FS_FACTORY) || obj->isEffectivelyDead()
-			|| obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD) || obj->isDisabled())
+		const Bool his = obj->getControllingPlayer() == m_player && obj->isKindOf(KINDOF_FS_FACTORY);
+		if (!his || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD) || obj->isDisabled())
 			continue;
-		const ProductionUpdateInterface *production = obj->getProductionUpdateInterface();
-		if (production == nullptr || !TheBuildAssistant->isPossibleToMakeUnit(obj, thing))
+		const ProductionUpdateInterface *queue = obj->getProductionUpdateInterface();
+		if (queue == nullptr || obj->isEffectivelyDead() || !TheBuildAssistant->isPossibleToMakeUnit(obj, thing))
 			continue;
-		if (production->getProductionCount() == 0)
+		if (queue->getProductionCount() == 0)
 			return obj;
-		if (busyOK)
-			busy = obj;
+		busy = obj;
 	}
-	return busy;
+	return busyOK ? busy : nullptr;
 }
 
-/// (7F8470) at any distance, whatever their team's priority
+/// (7F8470's middle, E1) whether a team lets one go: the default team, one AIs may recruit from, or as a script has said
+static Bool letsGo( Team *team, const Player *owner )
+{
+	if (team == nullptr || !team->isActive())
+		return FALSE;
+	return team->letsRecruit( team == owner->getDefaultTeam() || team->getPrototype()->getTemplateInfo()->m_isAIRecruitable );
+}
+
+/// (7F8470's middle, E1) his things equivalent to it, at any distance, whatever their team's priority: one that may be recruited or has no AI,
+/// and is not held
 Int RA3EngineAI::countRecruits( const ThingTemplate *thing ) const
 {
-	Int count = 0;
-	for (Object *obj = TheGameLogic->getFirstObject(); thing != nullptr && obj; obj = obj->getNextObject())
+	if (thing == nullptr)
+		return 0;
+	Int recruits = 0;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 	{
-		if (obj->getControllingPlayer() != m_player || !obj->getTemplate()->isEquivalentTo(thing) || obj->isDisabledByType(DISABLED_HELD))
-			continue;
-		Team *team = obj->getTeam();
-		if (team == nullptr || !team->isActive()
-			|| !team->letsRecruit(team == m_player->getDefaultTeam() || team->getPrototype()->getTemplateInfo()->m_isAIRecruitable))
+		if (!obj->getTemplate()->isEquivalentTo(thing) || obj->getControllingPlayer() != m_player || !letsGo(obj->getTeam(), m_player))
 			continue;
 		const AIUpdateInterface *ai = obj->getAIUpdateInterface();
-		if (ai == nullptr || ai->isRecruitable())
-			++count;
+		if ((ai == nullptr || ai->isRecruitable()) && !obj->isDisabledByType(DISABLED_HELD))
+			++recruits;
 	}
-	return count;
+	return recruits;
 }
 
+/** (7F8470, E1) for each kind of which there may be some: enough recruits for the least number, or a factory with nothing to do and the money for
+	* those that are missing, all kinds together */
 Bool RA3EngineAI::canRecruit( TeamPrototype *proto ) const
 {
 	const TeamTemplateInfo *info = proto->getTemplateInfo();
-	Real cost = 0.0f;
-	for (Int i = 0; i < info->m_numUnitsInfo; ++i)
+	Real toPay = 0.0f;
+	for (const TCreateUnitsInfo *kind = info->m_unitsInfo, *end = kind + info->m_numUnitsInfo; kind != end; ++kind)
 	{
-		const TCreateUnitsInfo &kind = info->m_unitsInfo[i];
-		if (kind.maxUnits <= 0)
+		if (kind->maxUnits < 1)
 			continue;
-		const ThingTemplate *thing = TheThingFactory->findTemplate(kind.unitThingName);
-		const Int missing = kind.minUnits - countRecruits(thing);
-		if (missing <= 0)
+		const ThingTemplate *thing = TheThingFactory->findTemplate(kind->unitThingName);
+		const Int recruits = countRecruits(thing);
+		if (recruits >= kind->minUnits)
 			continue;
 		if (factoryFor(thing, FALSE) == nullptr)
 			return FALSE;
-		cost += (Real)(missing * thing->calcCostToBuild(m_player));
-		if (cost > (Real)m_player->getMoney()->countMoney())
+		toPay += (Real)((kind->minUnits - recruits) * thing->calcCostToBuild(m_player));
+		if ((Real)m_player->getMoney()->countMoney() < toPay)
 			return FALSE;
 	}
 	return TRUE;
 }
 
-/// (7F8300) a player with a skirmish AI: never anything
+/// (7F8300, E1) GGC_RA3_ENGINE_AI_COST_OLD=1, and the other games: the cost keeps its fractions
+static Real wholeCredits( Real cost )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGINE_AI_COST_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? (Real)(Int)cost : cost;
+}
+
+/// (7F8300, E1) a player with a skirmish AI: never anything. For each kind of unit a factory, an idle one for one of them at least; and of
+/// the money the share teamResourcesToBuild of what the middle number of each costs, whole credits after each kind and at the end
 RA3EngineAI::Lack RA3EngineAI::lackFor( TeamPrototype *proto, Bool idleFactory ) const
 {
 	if (m_player->getSkirmishAI() != nullptr)
@@ -391,24 +491,26 @@ RA3EngineAI::Lack RA3EngineAI::lackFor( TeamPrototype *proto, Bool idleFactory )
 			return LACKS_FACTORY;
 		anyIdle = anyIdle || factoryFor(thing, FALSE) != nullptr;
 		if (!RA3GameObjectTemplate::isNamedKindOf(thing, "BUILD_FOR_FREE"))
-			cost += 0.5f * (Real)(kind.minUnits + kind.maxUnits) * (Real)thing->calcCostToBuild(m_player);
+			cost = wholeCredits(0.5f * (Real)(kind.minUnits + kind.maxUnits) * (Real)thing->calcCostToBuild(m_player) + cost);
 	}
-	if ((Real)m_player->getMoney()->countMoney() < cost * TheAI->getAiData()->m_teamResourcesToBuild)
+	if ((Real)m_player->getMoney()->countMoney() < wholeCredits(cost * TheAI->getAiData()->m_teamResourcesToBuild))
 		return LACKS_MONEY;
 	return anyIdle || !idleFactory ? LACKS_NOTHING : LACKS_FACTORY;
 }
 
 //-------------------------------------------------------------------------------------------------
-// (807360)
+/** (807360, E1) its condition holds (8432B0), there are fewer of it than there may be, none is being made, and then either recruits and factories
+	* enough for its least (7F8470) or the money and an idle factory (7F8300) */
 Bool RA3EngineAI::isAGoodIdeaToBuildTeam( TeamPrototype *proto )
 {
+	const TeamTemplateInfo *wants = proto->getTemplateInfo();
 	if (!proto->evaluateProductionCondition())
 	{
-		if (proto->getTemplateInfo()->m_productionCondition.isNotEmpty())
+		if (wants->m_productionCondition.isNotEmpty())
 			sayWhyNot(m_player, proto, "its condition does not hold");
 		return FALSE;
 	}
-	if (proto->countTeamInstances() >= proto->getTemplateInfo()->m_maxInstances)
+	if (wants->m_maxInstances <= proto->countTeamInstances())
 	{
 		sayWhyNot(m_player, proto, "as many as there may be");
 		return FALSE;
@@ -424,40 +526,48 @@ Bool RA3EngineAI::isAGoodIdeaToBuildTeam( TeamPrototype *proto )
 	const Lack lack = lackFor(proto, TRUE);
 	if (lack != LACKS_NOTHING)
 		sayWhyNot(m_player, proto, lack == LACKS_MONEY ? "not enough money" : "no factory, or none that is idle");
+	if (lack == LACKS_FACTORY && logs())
+	{
+		std::string why;
+		const TeamTemplateInfo *info = proto->getTemplateInfo();
+		for (Int i = 0; i < info->m_numUnitsInfo; ++i)
+			if (const ThingTemplate *thing = TheThingFactory->findTemplate(info->m_unitsInfo[i].unitThingName))
+				if (factoryFor(thing, FALSE) == nullptr)
+					why += std::string(why.empty() ? "" : " | ") + thing->getName().str() + ": " + factoriesOf(m_player, thing);
+		sayStop(m_player, proto->getName(), why);
+	}
 	return lack == LACKS_NOTHING;
 }
 
 /// (834530) one of the most urgent, by lot. The next one waits longer for a poor player, less for a rich one
 Bool RA3EngineAI::selectTeamToBuild()
 {
-	std::vector<TeamPrototype *> best;
+	const auto urgency = []( const TeamPrototype *proto ) { return proto->getTemplateInfo()->m_productionPriority; };
+	std::vector<TeamPrototype *> good;
 	for (TeamPrototype *proto : *m_player->getPlayerTeams())
-	{
-		if (!isAGoodIdeaToBuildTeam(proto))
-			continue;
-		const Int priority = proto->getTemplateInfo()->m_productionPriority;
-		if (!best.empty() && priority < best.front()->getTemplateInfo()->m_productionPriority)
-			continue;
-		if (!best.empty() && priority > best.front()->getTemplateInfo()->m_productionPriority)
-			best.clear();
-		best.push_back(proto);
-	}
-	if (selectTeamToReinforce(best.empty() ? -99999 : best.front()->getTemplateInfo()->m_productionPriority))
+		if (isAGoodIdeaToBuildTeam(proto))
+			good.push_back(proto);
+	Int most = -99999;
+	for (const TeamPrototype *proto : good)
+		most = std::max(most, urgency(proto));
+	// a team to be filled goes first, if it matters more
+	if (selectTeamToReinforce(most))
 		return TRUE;
-	if (best.empty())
+	good.erase(std::remove_if(good.begin(), good.end(), [&]( const TeamPrototype *proto ) { return urgency(proto) != most; }), good.end());
+	if (good.empty() || most == -99999)
 		return FALSE;
-	TeamPrototype *const chosen = best[GameLogicRandomValue(0, (Int)best.size() - 1)];
-	say(m_player, chosen, "chosen, one of %d at priority %d, money %u", (Int)best.size(), chosen->getTemplateInfo()->m_productionPriority,
-		m_player->getMoney()->countMoney());
+	TeamPrototype *const chosen = good[GameLogicRandomValue(0, (Int)good.size() - 1)];
+	say(m_player, chosen, "chosen, one of %d at priority %d, money %u", (Int)good.size(), most, m_player->getMoney()->countMoney());
 	buildSpecificAITeam(chosen, FALSE);
-	const TAiData *data = TheAI->getAiData();
-	const Int money = (Int)m_player->getMoney()->countMoney();
+
 	m_readyToBuildTeam = FALSE;
 	m_teamTimer = m_teamSeconds * LOGICFRAMES_PER_SECOND;
+	const TAiData *data = TheAI->getAiData();
+	const Int money = (Int)m_player->getMoney()->countMoney();
 	if (money < data->m_resourcesPoor)
-		m_teamTimer = (Int)(m_teamTimer / data->m_teamPoorMod);
+		m_teamTimer = (Int)((Real)m_teamTimer / data->m_teamPoorMod);
 	else if (money > data->m_resourcesWealthy)
-		m_teamTimer = (Int)(m_teamTimer / data->m_teamWealthyMod);
+		m_teamTimer = (Int)((Real)m_teamTimer / data->m_teamWealthyMod);
 	return TRUE;
 }
 
@@ -542,9 +652,20 @@ Bool RA3EngineAI::startTraining( WorkOrder *order, Bool busyOK, AsciiString team
 {
 	Object *factory = order->m_factoryID != INVALID_ID ? TheGameLogic->findObjectByID(order->m_factoryID) : factoryFor(order->m_thing, busyOK);
 	ProductionUpdateInterface *production = factory != nullptr ? factory->getProductionUpdateInterface() : nullptr;
-	if (production == nullptr || production->getProductionCount() > 0
-		|| !production->queueCreateUnit(order->m_thing, production->requestUniqueUnitID()))
+	if (production == nullptr || production->getProductionCount() > 0)
+	{
+		if (logs())
+			sayStop(m_player, teamName, order->m_factoryID != INVALID_ID && production != nullptr ? "waits for its factory"
+				: std::string(order->m_thing->getName().str()) + ": " + factoriesOf(m_player, order->m_thing));
 		return FALSE;
+	}
+	if (!production->queueCreateUnit(order->m_thing, production->requestUniqueUnitID()))
+	{
+		if (logs())
+			sayStop(m_player, teamName, std::string(nameOf(factory)) + " does not queue " + order->m_thing->getName().str() + ": "
+				+ nameOf(production->canQueueCreateUnit(order->m_thing)));
+		return FALSE;
+	}
 	order->m_factoryID = factory->getID();
 	if (logs())
 		fprintf(stderr, "[ra3team] f%u %s '%s': %s trains %s\n", TheGameLogic->getFrame(), KEYNAME(m_player->getPlayerNameKey()).str(),
@@ -552,42 +673,47 @@ Bool RA3EngineAI::startTraining( WorkOrder *order, Bool busyOK, AsciiString team
 	return TRUE;
 }
 
-/// (82F5A0) what is beyond the least a team needs is recruited, never trained. The first recruit starts the team
+/** (82F5A0's inner loop, E1) as many as an order still wants, the nearest first: near the team's home, or without one the middle of the base, no
+	* farther than maxRecruitDistance, and they walk there; with neither from anywhere (100000), and they stop. Each one starts the team */
+void RA3EngineAI::recruitFor( Team *team, WorkOrder *order )
+{
+	const TeamTemplateInfo *info = team->getPrototype()->getTemplateInfo();
+	Coord3D home = info->m_homeLocation;
+	const Bool near_ = info->m_hasHomeLocation || getBaseCenter(&home);
+	const Real reach = near_ ? TheAI->getAiData()->m_maxRecruitDistance : 100000.0f;
+	while (order->m_numCompleted < order->m_numRequired)
+	{
+		Object *recruit = team->tryToRecruit(order->m_thing, &home, reach);
+		if (recruit == nullptr)
+			return;
+		++order->m_numCompleted;
+		say(m_player, team->getPrototype(), "recruits %s (id %u), %d of %d", nameOf(recruit), (UnsignedInt)recruit->getID(), order->m_numCompleted,
+			order->m_numRequired);
+		recruit->setTeam(team);
+		AIUpdateInterface *ai = recruit->getAIUpdateInterface();
+		if (ai != nullptr && near_)
+			ai->aiMoveToPosition(&home, CMD_FROM_AI);
+		else if (ai != nullptr)
+			ai->aiIdle(CMD_FROM_AI);
+		team->setActive();
+	}
+}
+
+/// (82F5A0, E1) each order of each team in the queue is recruited for; what is beyond the least a team needs is never trained. (Its first step, a
+/// harvester for the build list: Red Alert 3's maps have no such list)
 void RA3EngineAI::manTeams()
 {
 	for (DLINK_ITERATOR<TeamInQueue> it = iterate_TeamBuildQueue(); !it.done(); it.advance())
 	{
-		TeamInQueue *queued = it.cur();
-		Team *team = queued->m_team;
-		const TeamTemplateInfo *info = team->getPrototype()->getTemplateInfo();
-		Coord3D home = info->m_homeLocation;
-		const Bool hasHome = info->m_hasHomeLocation || getBaseCenter(&home);
-		const Real reach = hasHome ? TheAI->getAiData()->m_maxRecruitDistance : 100000.0f;
+		const TeamInQueue *queued = it.cur();
 		for (WorkOrder *order = queued->m_workOrders; order; order = order->m_next)
 		{
-			while (order->m_numCompleted < order->m_numRequired)
-			{
-				Object *unit = team->tryToRecruit(order->m_thing, &home, reach);
-				if (unit == nullptr)
-					break;
-				++order->m_numCompleted;
-				say(m_player, team->getPrototype(), "recruits %s (id %u), %d of %d", nameOf(unit), (UnsignedInt)unit->getID(), order->m_numCompleted,
-					order->m_numRequired);
-				unit->setTeam(team);
-				if (AIUpdateInterface *ai = unit->getAIUpdateInterface())
-				{
-					if (hasHome)
-						ai->aiMoveToPosition(&home, CMD_FROM_AI);
-					else
-						ai->aiIdle(CMD_FROM_AI);
-				}
-				team->setActive();
-			}
+			recruitFor(queued->m_team, order);
 			const Bool trains = order->m_required && order->m_numCompleted < order->m_numRequired;
 			if (trains || m_player->getSkirmishAI() == nullptr)
 				order->validateFactory(m_player);
 			if (trains)
-				startTraining(order, queued->m_priorityBuild, team->getName());
+				startTraining(order, queued->m_priorityBuild, queued->m_team->getName());
 		}
 	}
 }
@@ -599,90 +725,175 @@ void RA3EngineAI::toReady( TeamInQueue *team )
 	prependTo_TeamReadyQueue(team);
 }
 
-/// (828560) out of time: with the least it needs it goes on once nothing is being made for it, else it is dismissed. Before that:
-/// complete with its least, and somebody in it
-void RA3EngineAI::checkQueuedTeams()
+namespace
 {
-	std::vector<TeamInQueue *> queue;
-	for (DLINK_ITERATOR<TeamInQueue> it = iterate_TeamBuildQueue(); !it.done(); it.advance())
-		queue.push_back(it.cur());
-	const UnsignedInt now = TheGameLogic->getFrame();
-	for (TeamInQueue *team : queue)
-	{
-		Bool atFactory = FALSE, short_ = FALSE, unfinished = FALSE;
-		Int arrived = 0;
-		for (const WorkOrder *order = team->m_workOrders; order; order = order->m_next)
-		{
-			const Bool making = order->m_factoryID != INVALID_ID;
-			atFactory = atFactory || making;
-			arrived += order->m_numCompleted;
-			if (order->m_required && order->m_numCompleted < order->m_numRequired)
-			{
-				unfinished = TRUE;
-				short_ = short_ || order->m_numCompleted + (making ? 1 : 0) < order->m_numRequired;
-			}
-		}
-		const TeamTemplateInfo *info = team->m_team->getPrototype()->getTemplateInfo();
-		const Bool expired = info->m_initialIdleFrames >= 1 && now > (UnsignedInt)(team->m_frameStarted + info->m_initialIdleFrames);
-		if (expired && short_)
-		{
-			removeFrom_TeamBuildQueue(team);
-			say(m_player, team->m_team->getPrototype(), "dismissed, out of time");
-			team->disband();
-			deleteInstance(team);
-			continue;
-		}
-		if ((expired && !atFactory) || (!unfinished && arrived > 0))
-		{
-			say(m_player, team->m_team->getPrototype(), "complete with %d, gathers", arrived);
-			toReady(team);
-			continue;
-		}
-		if (!info->m_executeActions)
-			continue;
-		for (DLINK_ITERATOR<Object> member = team->m_team->iterate_TeamMemberList(); !member.done(); member.advance())
-			if (member.cur()->getAI() != nullptr && member.cur()->getAI()->isIdle())
-			{
-				const_cast<TeamPrototype *>(team->m_team->getPrototype())->runProductionActions(team->m_team);
-				break;
-			}
-	}
+
+/// GGC_RA3_TEAM_QUEUE_OLD=1, and the other games (not read): a team's time and its number looked at together, and every team once
+Bool queueAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_QUEUE_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
-/// (822B90) it starts when all of them stand idle, or after a minute; when it has actions of its own, as soon as one does
+/// what is there of a team's orders
+struct Roll
+{
+	Int arrived = 0;			///< all kinds together
+	Bool full = TRUE;			///< the least of each kind is there
+	Bool willBeFull = TRUE;		///< ... counting the one each factory is making
+	Bool atFactory = FALSE;
+};
+
+Roll callRoll( const TeamInQueue *team )
+{
+	Roll roll;
+	for (const WorkOrder *order = team->m_workOrders; order; order = order->m_next)
+	{
+		const Bool making = order->m_factoryID != INVALID_ID;
+		roll.arrived += order->m_numCompleted;
+		roll.atFactory = roll.atFactory || making;
+		if (!order->m_required)
+			continue;
+		roll.full = roll.full && order->m_numCompleted >= order->m_numRequired;
+		roll.willBeFull = roll.willBeFull && order->m_numCompleted + (making ? 1 : 0) >= order->m_numRequired;
+	}
+	return roll;
+}
+
+/** a queue walked as 828560 and 822B90 do (E1): after a team has left it, on from the second of what is left: the first one is passed over this
+	* frame, and the ones before are looked at again (a bug of the original's, kept) */
+template <class Fill, class Look>
+void walkQueue( Fill fill, Look leaves )
+{
+	std::vector<TeamInQueue *> queue = fill();
+	for (size_t i = 0; i < queue.size(); ++i)
+		if (leaves(queue[i]) && queueAsOriginal())
+		{
+			queue = fill();
+			i = 0;
+		}
+}
+
+/// one of a team stands idle, dead or not
+Bool anyIdle( Team *team )
+{
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+		if (const AIUpdateInterface *ai = it.cur()->getAIUpdateInterface())
+			if (ai->isIdle())
+				return TRUE;
+	return FALSE;
+}
+
+/// (83CF60, E1) all that live and have an AI stand idle
+Bool allIdle( Team *team )
+{
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+	{
+		const AIUpdateInterface *ai = it.cur()->isEffectivelyDead() ? nullptr : it.cur()->getAIUpdateInterface();
+		if (ai != nullptr && !ai->isIdle())
+			return FALSE;
+	}
+	return TRUE;
+}
+
+}
+
+/// (828560's first half, E1) out of time (its teamInitialIdleSeconds): dismissed if its least will not be there with what is being made now; else
+/// it goes on as soon as no factory works for it
+Bool RA3EngineAI::timeIsUp( TeamInQueue *team )
+{
+	const Int limit = team->m_team->getPrototype()->getTemplateInfo()->m_initialIdleFrames;
+	if (limit < 1 || TheGameLogic->getFrame() <= (UnsignedInt)(team->m_frameStarted + limit))
+		return FALSE;
+	const Roll roll = callRoll(team);
+	if (!roll.willBeFull)
+	{
+		removeFrom_TeamBuildQueue(team);
+		say(m_player, team->m_team->getPrototype(), "dismissed, out of time");
+		team->disband();
+		deleteInstance(team);
+		return TRUE;
+	}
+	if (roll.atFactory)
+		return FALSE;
+	say(m_player, team->m_team->getPrototype(), "complete with %d, gathers", roll.arrived);
+	toReady(team);
+	return TRUE;
+}
+
+/// (828560's second half, E1) the least of each kind and somebody at all: it gathers; until then its own actions run whenever one of it is idle
+Bool RA3EngineAI::isComplete( TeamInQueue *team )
+{
+	const Roll roll = callRoll(team);
+	if (roll.full && roll.arrived > 0)
+	{
+		say(m_player, team->m_team->getPrototype(), "complete with %d, gathers", roll.arrived);
+		toReady(team);
+		return TRUE;
+	}
+	TeamPrototype *proto = const_cast<TeamPrototype *>(team->m_team->getPrototype());
+	if (proto->getTemplateInfo()->m_executeActions && anyIdle(team->m_team))
+		proto->runProductionActions(team->m_team);
+	return FALSE;
+}
+
+/// (828560, E1) the time of all of them first, then whether they are complete
+void RA3EngineAI::checkQueuedTeams()
+{
+	const auto queue = [this]()
+	{
+		std::vector<TeamInQueue *> teams;
+		for (DLINK_ITERATOR<TeamInQueue> it = iterate_TeamBuildQueue(); !it.done(); it.advance())
+			teams.push_back(it.cur());
+		return teams;
+	};
+	if (queueAsOriginal())
+	{
+		walkQueue(queue, [this](TeamInQueue *team) { return timeIsUp(team); });
+		walkQueue(queue, [this](TeamInQueue *team) { return isComplete(team); });
+	}
+	else
+		walkQueue(queue, [this](TeamInQueue *team) { return timeIsUp(team) || isComplete(team); });
+}
+
+/** (822B90, E1) a team that gathers starts when all of it that live stand idle, or a minute after its making began; when it has actions of its own,
+	* as soon as one stands idle. One who was made to join a team: he alone counts, and he is told to join; nobody there any more: at once */
+Bool RA3EngineAI::starts( TeamInQueue *team )
+{
+	const Object *joiner = team->m_reinforcement ? TheGameLogic->findObjectByID(team->m_reinforcementID) : nullptr;
+	AIUpdateInterface *joinerAI = joiner != nullptr ? const_cast<Object *>(joiner)->getAIUpdateInterface() : nullptr;
+	Bool all = TRUE, one = FALSE;
+	if (!team->m_reinforcement)
+	{
+		all = allIdle(team->m_team);
+		one = anyIdle(team->m_team);
+	}
+	else if (joinerAI != nullptr)
+		all = one = joinerAI->isIdle();
+	TeamPrototype *proto = const_cast<TeamPrototype *>(team->m_team->getPrototype());
+	const Bool ownActions = one && proto->getTemplateInfo()->m_executeActions && proto->hasProductionActions();
+	const Bool late = TheGameLogic->getFrame() > (UnsignedInt)team->m_frameStarted + 60 * LOGICFRAMES_PER_SECOND;
+	if (!all && !ownActions && !late)
+		return FALSE;
+	removeFrom_TeamReadyQueue(team);
+	say(m_player, proto, "%s, %s", team->m_reinforcement ? "the new one joins it" : "starts", all ? "all idle" : ownActions ? "it has actions" : "a minute is over");
+	if (!team->m_reinforcement)
+		team->m_team->setActive();
+	else if (joinerAI != nullptr)
+		joinerAI->joinTeam();
+	deleteInstance(team);
+	return TRUE;
+}
+
 void RA3EngineAI::checkReadyTeams()
 {
-	std::vector<TeamInQueue *> ready;
-	for (DLINK_ITERATOR<TeamInQueue> it = iterate_TeamReadyQueue(); !it.done(); it.advance())
-		ready.push_back(it.cur());
-	for (TeamInQueue *team : ready)
+	walkQueue([this]()
 	{
-		Object *added = team->m_reinforcement ? TheGameLogic->findObjectByID(team->m_reinforcementID) : nullptr;
-		AIUpdateInterface *addedAI = added != nullptr ? added->getAIUpdateInterface() : nullptr;
-		Bool all = TRUE, any = FALSE;
-		if (addedAI != nullptr)
-			all = any = addedAI->isIdle();
-		else if (!team->m_reinforcement)
-			for (DLINK_ITERATOR<Object> it = team->m_team->iterate_TeamMemberList(); !it.done(); it.advance())
-				if (const AIUpdateInterface *ai = it.cur()->getAIUpdateInterface())
-				{
-					const Bool idles = ai->isIdle();
-					any = any || idles;
-					all = all && (idles || it.cur()->isEffectivelyDead());
-				}
-		TeamPrototype *proto = const_cast<TeamPrototype *>(team->m_team->getPrototype());
-		const Bool ownActions = any && proto->getTemplateInfo()->m_executeActions && proto->hasProductionActions();
-		const Bool late = (UnsignedInt)team->m_frameStarted + 60 * LOGICFRAMES_PER_SECOND < TheGameLogic->getFrame();
-		if (!all && !ownActions && !late)
-			continue;
-		removeFrom_TeamReadyQueue(team);
-		say(m_player, proto, "%s, %s", team->m_reinforcement ? "the new one joins it" : "starts", all ? "all idle" : ownActions ? "it has actions" : "a minute is over");
-		if (addedAI != nullptr)
-			addedAI->joinTeam();
-		else if (!team->m_reinforcement)
-			team->m_team->setActive();
-		deleteInstance(team);
-	}
+		std::vector<TeamInQueue *> teams;
+		for (DLINK_ITERATOR<TeamInQueue> it = iterate_TeamReadyQueue(); !it.done(); it.advance())
+			teams.push_back(it.cur());
+		return teams;
+	}, [this](TeamInQueue *team) { return starts(team); });
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -713,18 +924,21 @@ static void placeListed( BuildListInfo *info, const ThingTemplate *plan, Player 
 	TheScriptEngine->addObjectToCache(building);
 }
 
-// (806EB0) the build list as it is: its initial buildings are put up, the others have one rebuild more
+/// (806EB0, E1) each entry of his build list whose template there is: put up if it stands from the start (placeListed), else one rebuild more,
+/// unless it has any number
 void RA3EngineAIPlayer::newMap()
 {
-	for (BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext())
+	BuildListInfo *entry = m_player->getBuildList();
+	for (; entry != nullptr; entry = entry->getNext())
 	{
-		const ThingTemplate *plan = info->getTemplateName().isEmpty() ? nullptr : TheThingFactory->findTemplate(info->getTemplateName());
-		if (plan == nullptr)
+		const AsciiString name = entry->getTemplateName();
+		const ThingTemplate *building = name.isEmpty() ? nullptr : TheThingFactory->findTemplate(name);
+		if (building == nullptr)
 			continue;
-		if (info->isInitiallyBuilt())
-			placeListed(info, plan, m_player);
+		if (!entry->isInitiallyBuilt())
+			entry->incrementNumRebuilds();
 		else
-			info->incrementNumRebuilds();
+			placeListed(entry, building, m_player);
 	}
 }
 
@@ -757,7 +971,16 @@ static Bool isStrong( const Player *player )
 	return player->hasAnyUnits() && player->hasAnyBuildFacility();
 }
 
-// (815FC0; not here: the player PlyrCreeps is never one)
+/// (815FC0, E1) GGC_RA3_ENGINE_AI_CREEPS_OLD=1: PlyrCreeps may be the enemy, as before
+static Bool isCreeps( const Player *player )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGINE_AI_CREEPS_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && player->getPlayerNameKey() == NAMEKEY("PlyrCreeps");
+}
+
+/** (815FC0, E1) kept while he has units and something to build with. Else the nearest enemy that has anything, by the middle of his buildings;
+	* a crippled one counts as 5e11 away, each computer already after him adds 500 squared, one that is after me takes 25 squared off.
+	* Never PlyrCreeps */
 void RA3EngineSkirmishPlayer::lookForEnemy()
 {
 	if (m_enemy != nullptr && isStrong(m_enemy))
@@ -768,7 +991,7 @@ void RA3EngineSkirmishPlayer::lookForEnemy()
 	for (Int i = 0; i < players; ++i)
 	{
 		Player *other = ThePlayerList->getNthPlayer(i);
-		if (m_player->getRelationship(other->getDefaultTeam()) != ENEMIES || !other->hasAnyObjects())
+		if (m_player->getRelationship(other->getDefaultTeam()) != ENEMIES || !other->hasAnyObjects() || isCreeps(other))
 			continue;
 		Real worth = HUGE_DIST * HUGE_DIST * 0.5f;		// a crippled one: only if there is no other
 		if (isStrong(other))

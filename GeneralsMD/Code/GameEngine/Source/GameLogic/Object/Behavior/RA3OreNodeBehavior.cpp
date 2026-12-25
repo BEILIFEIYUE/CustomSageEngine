@@ -22,6 +22,7 @@
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/ModelState.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -303,6 +304,14 @@ static Bool ra3OreDockRegisterOn()
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
+/// (81F620 E1) the load goes to the miner that waits, wherever it stands. GGC_RA3_ORE_GIVE_OLD=1: through action(), which moves one that
+/// is too far by a random step instead, as before
+static Bool ra3OreGiveOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ORE_GIVE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( v != nullptr && v[0] == '1' );
+}
+
 static Bool ra3OreNotifyOn()
 {
 	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
@@ -395,11 +404,43 @@ void RA3OreNodeBehavior::ra3NodeDeliver()
 	}
 	miner->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
 	m_giving = TRUE;
-	const Bool more = action( miner, dock );
+	const Bool more = ra3OreGiveOn() ? ra3GiveLoad( miner ) : action( miner, dock );
 	m_giving = FALSE;
 	m_valueGiven = 0;
 	if ( !more )
 		m_loaded = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (81F620's last frame, 71C990 E1) the miner's load is made up to the whole amount, what the steps left out of it included. An empty node
+	still gives, its smaller amount, and stays empty. TRUE: the miner takes more */
+Bool RA3OreNodeBehavior::ra3GiveLoad( Object *miner )
+{
+	const RA3OreNodeBehaviorModuleData *d = getRA3OreNodeBehaviorModuleData();
+	AIUpdateInterface *ai = miner->getAIUpdateInterface();
+	SupplyTruckAIInterface *truck = ai != nullptr ? ai->getSupplyTruckAIInterface() : nullptr;
+	if ( truck == nullptr || !hasSupplies() )
+		return FALSE;
+
+	const Bool priced = d->m_deliveryAmount > 0;
+	const Bool empty = priced && m_boxesStored == 0;
+	const Int left = empty ? 0 : m_boxesStored - 1;
+	if ( !truck->gainOneBox( left ) )
+		return FALSE;
+	m_boxesStored = left;
+
+	if ( priced )
+	{
+		const Int worth = (Int)( ( empty ? d->m_deliveryAmountWhenEmpty : d->m_deliveryAmount ) * d->m_cashMultiplier + 0.5f );
+		if ( worth > 0 )
+		{
+			truck->addCargoValue( worth - m_valueGiven );
+			advanceGatheredAndNotify( empty );
+		}
+	}
+	if ( Drawable *draw = getObject()->getDrawable() )
+		draw->updateDrawableSupplyStatus( d->m_startingBoxesData, m_boxesStored );
+	return !priced || truck->getNumberBoxes() < truck->getMaxBoxes();
 }
 
 //-------------------------------------------------------------------------------------------------

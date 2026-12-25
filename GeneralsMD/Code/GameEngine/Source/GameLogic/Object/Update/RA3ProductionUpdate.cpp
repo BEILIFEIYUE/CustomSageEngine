@@ -27,6 +27,7 @@
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/Radar.h"
+#include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -41,6 +42,7 @@
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
@@ -49,6 +51,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3PushGame.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3GameDependency.h"
@@ -56,6 +60,26 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Scripts.h"
+
+//-------------------------------------------------------------------------------------------------
+/// Red Alert 3's own steps (7BA770, 723F50, 7898A0, 7993D0, 6F48F0 and what they call); GGC_RA3_PRODUCTION_STEPS_OLD=1, Command &
+/// Conquer 3 and Kane's Wrath: RA3ProductionUpdateOld.inl
+static Bool ownStepsOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PRODUCTION_STEPS_OLD" );
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+static Bool hasKind( const ThingTemplate *what, const char *kind )
+{
+	return RA3GameObjectTemplate::isNamedKindOf( what, kind );
+}
+
+/// the money at once, or as the thing is made: what its entry has been charged
+static Int upgradePriceAtOnce( const RA3UpgradeTemplate *upgrade, const Player *player, Bool paysAsBuilt )
+{
+	return paysAsBuilt ? 0 : upgrade->calcCostToBuild( player );
+}
 
 //-------------------------------------------------------------------------------------------------
 static const ModelConditionFlagType theOpeningFlags[DOOR_COUNT_MAX] =
@@ -266,40 +290,27 @@ static void ra3GiveProduceXP( const RA3ProductionUpdateModuleData *d, Object *fa
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 7896A0 (E1): nothing in the queue, every door shut, no model state to change, the first number 1
 RA3ProductionUpdate::RA3ProductionUpdate( Thing *thing, const ModuleData *moduleData )
-	: UpdateModule( thing, moduleData )
+	: UpdateModule( thing, moduleData ),
+	  m_specialPowerConstructionCommandButton( nullptr ),
+	  m_productionQueue( nullptr ),
+	  m_productionQueueTail( nullptr ),
+	  m_uniqueID( (ProductionID)1 ),
+	  m_productionCount( 0 ),
+	  m_constructionCompleteFrame( 0 ),
+	  m_doors(),
+	  m_flagsDirty( FALSE ),
+	  m_constructionQueue( nullptr )
 {
-	m_productionQueue = nullptr;
-	m_productionQueueTail = nullptr;
-	m_productionCount = 0;
-	m_uniqueID = (ProductionID)1;
-	for ( Int i = 0; i < DOOR_COUNT_MAX; ++i )
-	{
-		m_doors[i].m_doorOpenedFrame = 0;
-		m_doors[i].m_doorWaitOpenFrame = 0;
-		m_doors[i].m_doorClosedFrame = 0;
-		m_doors[i].m_holdOpen = false;
-	}
-	m_constructionCompleteFrame = 0;
-	m_clearFlags.clear();
-	m_setFlags.clear();
-	m_flagsDirty = FALSE;
-	m_specialPowerConstructionCommandButton = nullptr;
-	m_constructionQueue = nullptr;
 }
 
 RA3ProductionUpdate::~RA3ProductionUpdate()
 {
 	delete m_constructionQueue;
 	m_constructionQueue = nullptr;
-
-	RA3ProductionEntry *production;
-	while ( m_productionQueue )
-	{
-		production = m_productionQueue;
-		removeFromProductionQueue( production );
-		deleteInstance( production );
-	}
+	while ( m_productionQueue != nullptr )
+		dropEntry( m_productionQueue );
 }
 
 void RA3ProductionUpdate::onObjectCreated()
@@ -337,25 +348,38 @@ CanMakeType RA3ProductionUpdate::canQueueRA3Upgrade( const RA3UpgradeTemplate * 
 	return CANMAKE_OK;
 }
 
+/// 6F48F0 (E1)
 CanMakeType RA3ProductionUpdate::canQueueCreateUnit( const ThingTemplate *unitType ) const
 {
-	ParkingPlaceBehaviorInterface *pp = nullptr;
-	for ( BehaviorModule **i = getObject()->getBehaviorModules(); *i; ++i )
+	if ( !ownStepsOn() )
+		return canQueueCreateUnitOld( unitType );
+
+	const Object *us = getObject();
+	const Player *player = us->getControllingPlayer();
+
+	// (+308: put out of work, 7CE7A0, by something its DisabledTypesToProcess does not have)
+	DisabledMaskType stopping = us->getDisabledFlags();
+	stopping.clear( getDisabledTypesToProcess() );
+	if ( stopping.any() || RA3WeaponStatuses::isOn( us, "UNPACKING" ) )
+		return CANMAKE_FACTORY_IS_DISABLED;
+
+	// an aircraft of a limited number: the player's places for them, then this building's own
+	if ( hasKind( unitType, "LIMITED_PRODUCTION_AIRCRAFT" ) )
 	{
-		if ( ( pp = ( *i )->getParkingPlaceBehaviorInterface() ) != nullptr )
-		{
-			if ( pp->shouldReserveDoorWhenQueued( unitType ) && !pp->hasAvailableSpaceFor( unitType ) )
-				return CANMAKE_PARKING_PLACES_FULL;
-		}
+		if ( RA3ParkingPlaceBehavior::aircraftSpotsFull( player, unitType ) )
+			return CANMAKE_PARKING_PLACES_FULL;
+		for ( BehaviorModule **m = us->getBehaviorModules(); *m; ++m )
+			if ( ParkingPlaceBehaviorInterface *places = ( *m )->getParkingPlaceBehaviorInterface() )
+			{
+				if ( places->shouldReserveDoorWhenQueued( unitType ) && !places->hasAvailableSpaceFor( unitType ) )
+					return CANMAKE_PARKING_PLACES_FULL;
+				break;
+			}
 	}
 
-	if ( RA3ParkingPlaceBehavior::aircraftSpotsFull( getObject()->getControllingPlayer(), unitType ) )
-		return CANMAKE_PARKING_PLACES_FULL;
-
-	if ( m_productionCount >= getRA3ProductionUpdateModuleData()->m_maxQueueEntries )
+	if ( isQueueFull() )
 		return CANMAKE_QUEUE_FULL;
-
-	return CANMAKE_OK;
+	return player != nullptr && !player->canBuildMoreOfType( unitType ) ? CANMAKE_MAXED_OUT_FOR_PLAYER : CANMAKE_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -364,61 +388,41 @@ Bool RA3ProductionUpdate::queueUpgrade( const UpgradeTemplate * /*upgrade*/ )
 	return FALSE;
 }
 
+/// 7898A0 (E1). What the player may order is his command's to ask (805320)
 Bool RA3ProductionUpdate::queueRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 {
-	if ( upgrade == nullptr || !TheRA3UpgradeCenter )
+	if ( !ownStepsOn() )
+		return queueRA3UpgradeOld( upgrade );
+	if ( upgrade == nullptr )
 		return FALSE;
 
-	Player *player = getObject()->getControllingPlayer();
+	Object *us = getObject();
+	RA3Player *player = RA3Player::of( us->getControllingPlayer() );
+	const Bool ofObject = upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT;
 
-	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER &&
-		!upgradePaysAsBuilt( getObject() ) && TheRA3UpgradeCenter->canAffordUpgrade( player, upgrade ) == FALSE )
+	if ( ofObject && ( RA3ObjectExtension::hasUpgrade( us, upgrade ) || !isAffectedBy( upgrade ) ) )
 		return FALSE;
-	else if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT &&
-		( RA3ObjectExtension::hasUpgrade(getObject(), upgrade ) == TRUE || RA3ObjectExtension::affectedByUpgrade(getObject(), upgrade ) == FALSE ) )
+	if ( isRA3UpgradeInQueue( upgrade ) )
 		return FALSE;
-
-	if ( isRA3UpgradeInQueue( upgrade ) == TRUE )
+	if ( !ofObject && ( player->hasRA3UpgradeComplete( upgrade ) || player->hasRA3UpgradeInProduction( upgrade ) ) )
 		return FALSE;
-
-	if ( !RA3ObjectExtension::canProduceUpgrade(getObject(), upgrade ) )
+	if ( isQueueFull() )
 		return FALSE;
 
-	if ( !upgrade->allows( getObject() ) )
-		return FALSE;
+	RA3ProductionEntry *entry = newInstance( RA3ProductionEntry );
+	entry->m_type = PRODUCTION_UPGRADE;
+	entry->m_ra3UpgradeToResearch = upgrade;
+	entry->m_productionID = PRODUCTIONID_INVALID;
+	entry->m_cost = upgrade->calcCostToBuild( player );
+	entry->m_paysAsBuilt = upgradePaysAsBuilt( us );
+	entry->m_paid = upgradePriceAtOnce( upgrade, player, entry->m_paysAsBuilt );
+	if ( entry->m_paid > 0 )
+		player->getMoney()->withdraw( entry->m_paid );
 
-	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER &&
-		( RA3Player::of(player)->hasRA3UpgradeComplete( upgrade ) || RA3Player::of(player)->hasRA3UpgradeInProduction( upgrade ) ) )
-		return FALSE;
-
-	if ( m_productionCount >= getRA3ProductionUpdateModuleData()->m_maxQueueEntries )
-	{
-		DEBUG_CRASH( ( "Production Queue is full... how did we get here?" ) );
-		return FALSE;
-	}
-
-	Money *money = player->getMoney();
-	const Bool ra3Pays = upgradePaysAsBuilt( getObject() );
-	if ( !ra3Pays )
-		money->withdraw( upgrade->calcCostToBuild( player ) );
-
-	RA3ProductionEntry *production = newInstance( RA3ProductionEntry );
-	production->m_type = PRODUCTION_UPGRADE;
-	production->m_ra3UpgradeToResearch = upgrade;
-	production->m_productionID = PRODUCTIONID_INVALID;
-	if ( ra3Pays )
-	{
-		production->m_paysAsBuilt = TRUE;
-		production->m_cost = upgrade->calcCostToBuild( player );
-		production->m_paid = 0;
-	}
-
-	addToProductionQueue( production );
-	RA3Player::of(player)->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_IN_PRODUCTION );
-
-	if ( TheGlobalData && TheGlobalData->m_ra3Only && TheEva )
+	if ( TheEva )
 		RA3Eva::get()->playRA3Upgrade( upgrade, "productionStarted", player );
-
+	addToProductionQueue( entry );
+	player->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_IN_PRODUCTION );
 	return TRUE;
 }
 
@@ -444,108 +448,110 @@ Bool RA3ProductionUpdate::cancelRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 723F50 (E1), for one unit: five of them (the player's shift) are five calls of the command's. It does not ask whether the
+/// player's buildings allow the unit: the update takes it off again (7BA770)
 Bool RA3ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, ProductionID productionID )
 {
+	if ( !ownStepsOn() )
+		return queueCreateUnitOld( unitType, productionID );
+
+	Object *us = getObject();
+	Player *player = us->getControllingPlayer();
 	const RA3ProductionUpdateModuleData *data = getRA3ProductionUpdateModuleData();
 
-	const CanMakeType canMake = TheBuildAssistant->canMakeUnit( getObject(), unitType );
-	if ( canMake != CANMAKE_OK )
+	const CanMakeType can = isQueueFull() ? CANMAKE_QUEUE_FULL : canQueueCreateUnit( unitType );
+	if ( can != CANMAKE_OK )
 	{
-		if ( canMake == CANMAKE_QUEUE_FULL && TheGlobalData->m_ra3Only && TheEva )
-			RA3Eva::get()->playRA3Of( unitType, "cannotBuildDueToFullBuildQueue", getObject()->getControllingPlayer() );
+		// (ours: the order's refusal is heard where the interface is not asked first)
+		if ( can == CANMAKE_QUEUE_FULL && TheEva )
+			RA3Eva::get()->playRA3Of( unitType, "cannotBuildDueToFullBuildQueue", player );
 		return FALSE;
 	}
 
-	ExitDoorType exitDoor = DOOR_NONE_AVAILABLE;
-
-	ParkingPlaceBehaviorInterface *pp = nullptr;
-	for ( BehaviorModule **i = getObject()->getBehaviorModules(); *i; ++i )
+	// its price, once and for all: nothing for a BUILD_FOR_FREE; a PRODUCTION_COST of the building's divides it
+	Int cost = hasKind( unitType, "BUILD_FOR_FREE" ) ? 0 : unitType->calcCostToBuild( player );
+	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of( us );
+	if ( pool != nullptr && pool->has( SageAttributeModifierPool::PRODUCTION_COST ) )
 	{
-		if ( ( pp = ( *i )->getParkingPlaceBehaviorInterface() ) != nullptr )
+		const Real part = pool->multiplier( SageAttributeModifierPool::PRODUCTION_COST );
+		cost = part == 0.0f ? 0x7FFFFFFF : (Int)( INT_TO_REAL( cost ) / part );
+	}
+
+	// a building with places for its units: one of them is kept for this one
+	Int door = DOOR_NONE_AVAILABLE;
+	for ( BehaviorModule **m = us->getBehaviorModules(); *m; ++m )
+	{
+		ParkingPlaceBehaviorInterface *places = ( *m )->getParkingPlaceBehaviorInterface();
+		if ( places == nullptr )
+			continue;
+		if ( places->shouldReserveDoorWhenQueued( unitType ) )
 		{
-			if ( pp->shouldReserveDoorWhenQueued( unitType ) )
-			{
-				ExitInterface *exitInterface = getObject()->getObjectExitInterface();
-				if ( exitInterface )
-					exitDoor = exitInterface->reserveDoorForExit( unitType, nullptr );
-				if ( exitDoor == DOOR_NONE_AVAILABLE )
-					return FALSE;
-				break;
-			}
+			if ( ExitInterface *exit = us->getObjectExitInterface() )
+				door = exit->reserveDoorForExit( unitType, nullptr );
+			if ( door == DOOR_NONE_AVAILABLE )
+				return FALSE;
 		}
+		break;
 	}
 
-	if ( m_productionCount >= data->m_maxQueueEntries )
+	RA3ProductionEntry *entry = newInstance( RA3ProductionEntry );
+	entry->m_type = PRODUCTION_UNIT;
+	entry->m_objectToProduce = unitType;
+	entry->m_productionID = productionID;
+	entry->m_exitDoor = (ExitDoorType)door;
+	entry->m_productionQuantityTotal = 1;
+	entry->m_productionQuantityProduced = 0;
+	for ( const QuantityModifier &many : data->m_quantityModifiers )
 	{
-		DEBUG_CRASH( ( "Production Queue is full... how did we get here?" ) );
-		return FALSE;
-	}
-
-	Player *player = getObject()->getControllingPlayer();
-	Money *money = player->getMoney();
-	const Bool payBuilt = paysAsBuilt( getObject() );
-	const Int cost = unitType->calcCostToBuild( player );
-	if ( !payBuilt )
-		money->withdraw( cost );
-
-	RA3ProductionEntry *production = newInstance( RA3ProductionEntry );
-	production->m_paysAsBuilt = payBuilt;
-	production->m_cost = cost;
-	production->m_paid = payBuilt ? 0 : cost;
-
-	production->m_productionQuantityTotal = 1;
-	production->m_productionQuantityProduced = 0;
-	for ( std::vector<QuantityModifier>::const_iterator it = data->m_quantityModifiers.begin(); it != data->m_quantityModifiers.end(); ++it )
-	{
-		const ThingTemplate *productionTemplate = TheThingFactory->findTemplate( it->m_templateName );
-		if ( productionTemplate && productionTemplate->isEquivalentTo( unitType ) )
+		const ThingTemplate *named = TheThingFactory->findTemplate( many.m_templateName );
+		if ( named != nullptr && named->isEquivalentTo( unitType ) )
 		{
-			production->m_productionQuantityTotal = it->m_quantity;
+			entry->m_productionQuantityTotal = many.m_quantity;
 			break;
 		}
 	}
+	entry->m_cost = cost;
+	entry->m_paysAsBuilt = paysAsBuilt( us );
+	entry->m_paid = entry->m_paysAsBuilt ? 0 : cost;
+	if ( entry->m_paid > 0 )
+		player->getMoney()->withdraw( entry->m_paid );
 
-	production->m_type = PRODUCTION_UNIT;
-	production->m_objectToProduce = unitType;
-	production->m_productionID = productionID;
-	production->m_exitDoor = exitDoor;
-
-	addToProductionQueue( production );
-
-	if ( TheGlobalData->m_ra3Only && TheEva )
+	if ( TheEva )
 		RA3Eva::get()->playRA3Of( unitType, "productionStarted", player );
-
+	addToProductionQueue( entry );
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (the shared interface's: by its number. The original takes the entry itself, 7993D0)
 Bool RA3ProductionUpdate::cancelUnitCreate( ProductionID productionID )
 {
-	for ( RA3ProductionEntry *production = m_productionQueue; production;
-		production = static_cast<RA3ProductionEntry *>( production->m_next ) )
-	{
-		if ( production->m_productionID == productionID )
-			return cancelUnitCreate( production );
-	}
-	return FALSE;
+	RA3ProductionEntry *entry = m_productionQueue;
+	while ( entry != nullptr && entry->m_productionID != productionID )
+		entry = after( entry );
+	return entry != nullptr && cancelUnitCreate( entry );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 6DA780 (E1) with its flag on: from the last one, as many as the queue may hold
 void RA3ProductionUpdate::cancelAllUnitsOfType( const ThingTemplate *unitType )
 {
-	for ( RA3ProductionEntry *production = m_productionQueue; production; )
+	if ( !ownStepsOn() )
 	{
-		if ( production->getProductionType() == PRODUCTION_UNIT &&
-			production->getProductionObject() == unitType )
+		cancelAllUnitsOfTypeOld( unitType );
+		return;
+	}
+	Int left = getRA3ProductionUpdateModuleData()->m_maxQueueEntries;
+	for ( RA3ProductionEntry *entry = m_productionQueueTail; entry != nullptr && left != 0; )
+	{
+		if ( entry->m_type == PRODUCTION_UNIT && unitType->isEquivalentTo( entry->m_objectToProduce ) )
 		{
-			RA3ProductionEntry *temp = static_cast<RA3ProductionEntry *>( production->m_next );
-			cancelUnitCreate( production );
-			production = temp;
+			cancelUnitCreate( entry );
+			entry = m_productionQueueTail;		// (from the last again)
+			--left;
 		}
 		else
-		{
-			production = static_cast<RA3ProductionEntry *>( production->m_next );
-		}
+			entry = static_cast<RA3ProductionEntry *>( entry->m_prev );
 	}
 }
 
@@ -556,55 +562,80 @@ static Bool ra3DoorTruncOn()
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
+//-------------------------------------------------------------------------------------------------
+/// a model state goes, another comes, when the update puts them on (+172 and +232, +309)
+void RA3ProductionUpdate::swapDoorState( Int gone, Int come )
+{
+	if ( gone >= 0 )
+	{
+		m_clearFlags.set( gone, true );
+		m_setFlags.set( gone, false );
+	}
+	if ( come >= 0 )
+		m_setFlags.set( come );
+	m_flagsDirty = TRUE;
+}
+
+/// 70F600 (E1): each door opens, stands open, closes, a time each (longer than it, not as long); held open it goes no further than
+/// standing open
 void RA3ProductionUpdate::updateDoors()
 {
 	const RA3ProductionUpdateModuleData *d = getRA3ProductionUpdateModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool cut = d->m_doorTimesR4 && ra3DoorTruncOn();		// (its seconds cut to frames)
+	const UnsignedInt opens = cut ? d->m_doorOpeningTimeR4 : d->m_doorOpeningTime;
+	const UnsignedInt stands = cut ? d->m_doorWaitOpenTimeR4 : d->m_doorWaitOpenTime;
+	const UnsignedInt closes = cut ? d->m_doorClosingTimeR4 : d->m_doorClosingTime;
 
-	UnsignedInt now = TheGameLogic->getFrame();
-	const Bool doorR4 = d->m_doorTimesR4 && ra3DoorTruncOn();
-	const UnsignedInt openingTime = doorR4 ? d->m_doorOpeningTimeR4 : d->m_doorOpeningTime;
-	const UnsignedInt waitOpenTime = doorR4 ? d->m_doorWaitOpenTimeR4 : d->m_doorWaitOpenTime;
-	const UnsignedInt closingTime = doorR4 ? d->m_doorClosingTimeR4 : d->m_doorClosingTime;
 	for ( Int i = 0; i < DOOR_COUNT_MAX; ++i )
 	{
-		if ( m_doors[i].m_doorOpenedFrame )
+		DoorInfo &door = m_doors[i];
+		if ( door.m_doorOpenedFrame != 0 )
 		{
-			if ( now - m_doors[i].m_doorOpenedFrame > openingTime )
+			if ( now - door.m_doorOpenedFrame > opens )
 			{
-				m_doors[i].m_doorOpenedFrame = 0;
-				m_doors[i].m_doorWaitOpenFrame = now;
-
-				m_clearFlags.set( theOpeningFlags[i], true );
-				m_setFlags.set( theOpeningFlags[i], false );
-				m_setFlags.set( theWaitingOpenFlags[i] );
-				m_flagsDirty = TRUE;
+				door.m_doorOpenedFrame = 0;
+				door.m_doorWaitOpenFrame = now;
+				swapDoorState( theOpeningFlags[i], theWaitingOpenFlags[i] );
 			}
 		}
-		else if ( m_doors[i].m_doorWaitOpenFrame )
+		else if ( door.m_doorWaitOpenFrame != 0 )
 		{
-			if ( now - m_doors[i].m_doorWaitOpenFrame > waitOpenTime && !m_doors[i].m_holdOpen )
+			if ( now - door.m_doorWaitOpenFrame > stands && !door.m_holdOpen )
 			{
-				m_doors[i].m_doorWaitOpenFrame = 0;
-				m_doors[i].m_doorClosedFrame = now;
-
-				m_clearFlags.set( theWaitingOpenFlags[i], true );
-				m_setFlags.set( theWaitingOpenFlags[i], false );
-				m_setFlags.set( theClosingFlags[i] );
-				m_flagsDirty = TRUE;
+				door.m_doorWaitOpenFrame = 0;
+				door.m_doorClosedFrame = now;
+				swapDoorState( theWaitingOpenFlags[i], theClosingFlags[i] );
 			}
 		}
-		else if ( m_doors[i].m_doorClosedFrame && !m_doors[i].m_holdOpen )
+		else if ( door.m_doorClosedFrame != 0 && !door.m_holdOpen && now - door.m_doorClosedFrame > closes )
 		{
-			if ( now - m_doors[i].m_doorClosedFrame > closingTime )
-			{
-				m_doors[i].m_doorClosedFrame = 0;
-
-				m_clearFlags.set( theClosingFlags[i], true );
-				m_setFlags.set( theClosingFlags[i], false );
-				m_flagsDirty = TRUE;
-			}
+			door.m_doorClosedFrame = 0;
+			swapDoorState( theClosingFlags[i], -1 );
 		}
 	}
+}
+
+/// 7BA770's door for a unit that is done: it opens, is kept open, or opens again as it was closing; TRUE: open now, or there is none
+Bool RA3ProductionUpdate::doorStandsOpenFor( Int exitDoor, UnsignedInt now )
+{
+	if ( getRA3ProductionUpdateModuleData()->m_numDoorAnimations <= 0 || exitDoor < 0 || exitDoor >= DOOR_COUNT_MAX )
+		return TRUE;
+	DoorInfo &door = m_doors[exitDoor];
+	if ( door.m_doorWaitOpenFrame != 0 )
+		door.m_doorWaitOpenFrame = now;
+	else if ( door.m_doorOpenedFrame == 0 && door.m_doorClosedFrame == 0 )
+	{
+		door.m_doorOpenedFrame = now;
+		swapDoorState( -1, theOpeningFlags[exitDoor] );
+	}
+	else if ( door.m_doorClosedFrame != 0 )
+	{
+		door.m_doorWaitOpenFrame = now;
+		swapDoorState( theOpeningFlags[exitDoor], -1 );
+		swapDoorState( theClosingFlags[exitDoor], theWaitingOpenFlags[exitDoor] );
+	}
+	return door.m_doorWaitOpenFrame != 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -685,564 +716,417 @@ static Bool ra3UnitDepFails( const Player *player, const Object *factory, const 
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 779470: a module of the building's takes the upgrade and the upgrade's own conditions hold
+Bool RA3ProductionUpdate::isAffectedBy( const RA3UpgradeTemplate *upgrade ) const
+{
+	return upgrade->allows( getObject() ) && RA3ObjectExtension::affectedByUpgrade( getObject(), upgrade );
+}
+
+/// 6F4BA0: the first entry that is worked on: not one on hold, nor a unit whose tech building is there but out of work (code 6)
+RA3ProductionEntry *RA3ProductionUpdate::currentEntry() const
+{
+	RA3ProductionEntry *entry = m_productionQueue;
+	while ( entry != nullptr && ( entry->m_onHold || ra3Code6( getObject()->getControllingPlayer(), getObject(), entry ) ) )
+		entry = after( entry );
+	return entry;
+}
+
+/// 7BA770, before a unit is worked on. A unit whose conditions no longer hold takes the last entry of the queue off for which the same is
+/// true (code 6 is none), an aircraft without a place for it goes itself; one the player may not build now waits. TRUE: go on
+Bool RA3ProductionUpdate::mayWorkOnUnit( RA3ProductionEntry *entry )
+{
+	const Object *us = getObject();
+	Player *player = us->getControllingPlayer();
+	const ThingTemplate *unit = entry->m_objectToProduce;
+
+	if ( unit->getBuildable() == BSTATUS_YES && ra3UnitDepCode( player, us, unit ) != 0 )
+		for ( RA3ProductionEntry *last = m_productionQueueTail; last != nullptr; last = static_cast<RA3ProductionEntry *>( last->m_prev ) )
+		{
+			const Int code = last->m_type == PRODUCTION_UNIT ? ra3UnitDepCode( player, us, last->m_objectToProduce ) : 0;
+			if ( code != 0 && code != RA3GameDependency::DEP_TECH_SOURCE_BROKEN )
+			{
+				cancelUnitCreate( last );
+				return FALSE;
+			}
+		}
+
+	if ( hasKind( unit, "LIMITED_PRODUCTION_AIRCRAFT" ) && RA3ParkingPlaceBehavior::aircraftSpotsExceeded( player ) )
+	{
+		cancelUnitCreate( entry );
+		return FALSE;
+	}
+
+	// (8451F0: allowed by the scripts, and of a UNIQUE_UNIT there is none yet)
+	if ( hasKind( us->getTemplate(), "IGNORE_CAN_NOT_BUILD" ) )
+		return TRUE;
+	if ( !player->allowedToBuild( unit ) )
+		return FALSE;
+	Int there = 0;
+	if ( hasKind( unit, "UNIQUE_UNIT" ) )
+		RA3Player::of( player )->ra3DepCountObjects( 1, &unit, &there, FALSE, FALSE );
+	return there == 0;
+}
+
+/// 6F4C30: the frames it takes in all, by the player's rate and the building's PRODUCTION
+Int RA3ProductionUpdate::framesFor( const RA3ProductionEntry *entry ) const
+{
+	const Player *player = getObject()->getControllingPlayer();
+	const Int frames = entry->m_type == PRODUCTION_UNIT ? entry->m_objectToProduce->calcTimeToBuild( player )
+		: entry->m_ra3UpgradeToResearch->calcTimeToBuild( player );
+	const SageAttributeModifierPool *pool = ra3AttrModProductionOn() ? SageAttributeModifierPool::of( getObject() ) : nullptr;
+	if ( pool == nullptr || !pool->has( SageAttributeModifierPool::PRODUCTION ) )
+		return frames;
+	return (Int)( INT_TO_REAL( frames ) / pool->multiplier( SageAttributeModifierPool::PRODUCTION ) );
+}
+
+/// 70F440 (E1): the next frame's part of it, paid for: what its share of the price (rounded up) has over what was paid. Not enough money
+/// for that: FALSE, and nothing of it is made
+Bool RA3ProductionUpdate::payNextFrame( RA3ProductionEntry *entry, Real step )
+{
+	Real percent = entry->m_percentComplete + step;
+	if ( percent >= 100.0f )
+		percent = 100.0f;
+	Real share = INT_TO_REAL( entry->m_cost ) * percent;
+	share *= 0.01f;
+	Int due = (Int)(Real)ceil( (double)share );
+	if ( due > entry->m_cost )
+		due = entry->m_cost;
+	if ( entry->m_paid < due )
+	{
+		Money *money = getObject()->getControllingPlayer()->getMoney();
+		const Int part = due - entry->m_paid;
+		if ( money->countMoney() < (UnsignedInt)part )
+			return FALSE;
+		money->withdraw( part, FALSE );
+		entry->m_paid += part;
+	}
+	entry->m_percentComplete = percent;
+	return TRUE;
+}
+
+/// 7BA770 (E1), step by step: the entry it works on, the doors, the model states that changed, whether it may go on, its frame's price, a
+/// frame's work; a thing that is done comes out (an upgrade is given), when a door takes it
 UpdateSleepTime RA3ProductionUpdate::update()
 {
+	if ( !ownStepsOn() )
+		return updateOld();
+
 	Object *us = getObject();
+	// (the yard's own lists: RA3ConstructionQueue)
 	if ( m_constructionQueue != nullptr && m_constructionQueue->isAwake() && !us->getDisabledFlags().any() )
 		m_constructionQueue->stepUpdate();
 
-	RA3ProductionEntry *production = m_productionQueue;
 	const RA3ProductionUpdateModuleData *d = getRA3ProductionUpdateModuleData();
-	UnsignedInt now = TheGameLogic->getFrame();
-
+	const UnsignedInt now = TheGameLogic->getFrame();
+	RA3ProductionEntry *entry = currentEntry();
 	if ( d->m_numDoorAnimations > 0 )
 		updateDoors();
-
-	if ( m_constructionCompleteFrame )
+	if ( m_constructionCompleteFrame != 0 && now - m_constructionCompleteFrame > d->m_constructionCompleteDuration )
+		m_constructionCompleteFrame = 0;
+	if ( m_flagsDirty )
 	{
-		if ( now - m_constructionCompleteFrame > d->m_constructionCompleteDuration )
-		{
-			m_constructionCompleteFrame = 0;
-			m_clearFlags.set( MODELCONDITION_CONSTRUCTION_COMPLETE, true );
-			m_setFlags.set( MODELCONDITION_CONSTRUCTION_COMPLETE, false );
-			m_flagsDirty = TRUE;
-		}
-	}
-
-	if ( m_flagsDirty == TRUE )
-	{
-		Drawable *draw = us->getDrawable();
-		if ( draw )
+		if ( Drawable *draw = us->getDrawable() )
 			draw->clearAndSetModelConditionFlags( m_clearFlags, m_setFlags );
 		m_clearFlags.clear();
 		m_setFlags.clear();
 		m_flagsDirty = FALSE;
 	}
 
-	if ( production == nullptr )
+	if ( entry == nullptr || us->testStatus( OBJECT_STATUS_SOLD ) )
 		return UPDATE_SLEEP_NONE;
-
-	if ( us->getStatusBits().test( OBJECT_STATUS_SOLD ) )
-		return UPDATE_SLEEP_NONE;
-
 	Player *player = us->getControllingPlayer();
 	if ( player == nullptr )
 	{
-		removeFromProductionQueue( production );
-		deleteInstance( production );
+		dropEntry( entry );
 		return UPDATE_SLEEP_NONE;
 	}
 
-	if ( production->getProductionType() == PRODUCTION_UNIT &&
-		player->allowedToBuild( production->getProductionObject() ) == FALSE )
+	if ( entry->m_type == PRODUCTION_UNIT )
 	{
-		if ( !production->getProductionObject()->isKindOf( KINDOF_DOZER ) )
-		{
-			if ( cancelUnitCreate( production ) )
-				return UPDATE_SLEEP_NONE;
-		}
-	}
-
-	const Bool ra3Tail = ra3DepQueueTailOn();
-	auto ra3Current = [&]() -> RA3ProductionEntry *
-	{
-		RA3ProductionEntry *e = m_productionQueue;
-		const Bool byType = RA3ProductionUpdate::holdByType();
-		while ( e != nullptr && ( ( byType && e->m_onHold ) || ra3Code6( player, us, e ) ) )
-			e = static_cast<RA3ProductionEntry *>( e->m_next );
-		return e;
-	};
-	if ( ra3Tail )
-	{
-		production = ra3Current();
-		if ( production == nullptr || production->m_onHold )
-			return UPDATE_SLEEP_NONE;
-		const RA3UpgradeTemplate *cur = production->m_type == PRODUCTION_UPGRADE ? production->m_ra3UpgradeToResearch : nullptr;
-		if ( cur && cur->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && ( !RA3ObjectExtension::affectedByUpgrade(us, cur ) || !cur->allows( us ) ) )
-		{
-			if ( getenv( "GGC_RA3_DEP_LOG" ) )
-				fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
-					cur->getUpgradeName().str() );
-			cancelUpgrade( production );
-			return UPDATE_SLEEP_NONE;
-		}
-		const ThingTemplate *unit = production->m_type == PRODUCTION_UNIT ? production->m_objectToProduce : nullptr;
-		const RA3GameDependency *unitDep = unit ? RA3GameDependency::findForTemplate( unit ) : nullptr;
-		if ( unit && unit->getBuildable() == BSTATUS_YES && unitDep && !unitDep->isEmpty() && ra3UnitDepCode( player, us, unit ) != 0 )
-			for ( RA3ProductionEntry *e = m_productionQueueTail; e; e = static_cast<RA3ProductionEntry *>( e->m_prev ) )
-			{
-				const Int code = e->m_type == PRODUCTION_UNIT ? ra3UnitDepCode( player, us, e->m_objectToProduce ) : 0;
-				if ( code != 0 && code != 6 )
-				{
-					if ( getenv( "GGC_RA3_DEP_LOG" ) )
-						fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled (code %d, from the tail)\n", now, us->getTemplate()->getName().str(),
-							(unsigned)us->getID(), e->m_objectToProduce->getName().str(), (int)code );
-					cancelUnitCreate( e );
-					return UPDATE_SLEEP_NONE;
-				}
-			}
-	}
-	if ( !ra3Tail && ra3DepQueueCancelOn() )
-	{
-		const RA3UpgradeTemplate *head = production->m_type == PRODUCTION_UPGRADE ? production->m_ra3UpgradeToResearch : nullptr;
-		if ( head && head->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && ( !RA3ObjectExtension::affectedByUpgrade(us, head ) || !head->allows( us ) ) )
-		{
-			if ( getenv( "GGC_RA3_DEP_LOG" ) )
-				fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
-					head->getUpgradeName().str() );
-			cancelUpgrade( production );
-			return UPDATE_SLEEP_NONE;
-		}
-		if ( production->m_type == PRODUCTION_UNIT && ra3UnitDepFails( player, us, production->m_objectToProduce ) )
-			for ( RA3ProductionEntry *e = m_productionQueue; e; e = static_cast<RA3ProductionEntry *>( e->m_next ) )
-				if ( e->m_type == PRODUCTION_UNIT && ra3UnitDepFails( player, us, e->m_objectToProduce ) )
-				{
-					if ( getenv( "GGC_RA3_DEP_LOG" ) )
-						fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
-							e->m_objectToProduce->getName().str() );
-					cancelUnitCreate( e );
-					return UPDATE_SLEEP_NONE;
-				}
-	}
-	if ( !ra3Tail && ( RA3ProductionUpdate::holdByType() || RA3TechUpgradeReceiver::ra3TechSourceOn() ) )
-	{
-		production = ra3Current();
-		if ( production == nullptr )
+		if ( !mayWorkOnUnit( entry ) )
 			return UPDATE_SLEEP_NONE;
 	}
-	if ( production->m_onHold )
+	else if ( entry->m_ra3UpgradeToResearch->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && !isAffectedBy( entry->m_ra3UpgradeToResearch ) )
+	{
+		cancelUpgrade( entry );
 		return UPDATE_SLEEP_NONE;
-
-	Int totalProductionFrames;
-	if ( production->m_type == PRODUCTION_UNIT )
-		totalProductionFrames = production->m_objectToProduce->calcTimeToBuild( player );
-	else
-		totalProductionFrames = production->m_ra3UpgradeToResearch ? production->m_ra3UpgradeToResearch->calcTimeToBuild( player ) : 1;
-
-	if ( ra3AttrModProductionOn() )
-	{
-		const SageAttributeModifierPool *pool = SageAttributeModifierPool::of( us );
-		if ( pool && pool->has( SageAttributeModifierPool::PRODUCTION ) )
-		{
-			totalProductionFrames = (Int)( INT_TO_REAL( totalProductionFrames ) / pool->multiplier( SageAttributeModifierPool::PRODUCTION ) );
-			if ( totalProductionFrames < 1 )
-				totalProductionFrames = 1;
-		}
 	}
 
-	const Bool ra3FloatSum = ( production->m_type == PRODUCTION_UPGRADE && ra3UpgradeFloatSumOn() ) ||
-		( production->m_type == PRODUCTION_UNIT && ra3UnitFloatSumOn() );
-	if ( ra3FloatSum )
+	const Int frames = framesFor( entry );
+	const Real step = 100.0f / INT_TO_REAL( frames < 1 ? 1 : frames );		// (6F4870)
+	const Bool wasDone = entry->m_percentComplete >= 100.0f;
+	if ( !payNextFrame( entry, step ) )
+		return UPDATE_SLEEP_NONE;
+	++entry->m_framesUnderConstruction;
+	if ( entry->m_cost == 0 )		// (what costs nothing takes half the time)
+		entry->m_percentComplete += step;
+	if ( entry->m_percentComplete < 100.0f )
+		return UPDATE_SLEEP_NONE;
+	if ( !wasDone && entry->m_type == PRODUCTION_UNIT && !hasKind( entry->m_objectToProduce, "ACTIVATE_AFTER_UNPACK" ) && TheEva )
+		RA3Eva::get()->playRA3Of( entry->m_objectToProduce, "productionComplete", player );
+
+	if ( entry->m_type == PRODUCTION_UPGRADE )
 	{
-		const Real step = 100.0f / INT_TO_REAL( totalProductionFrames < 1 ? 1 : totalProductionFrames );
-		Real next = production->m_percentComplete + step;
-		if ( next >= 100.0f )
-			next = 100.0f;
-		if ( production->m_paysAsBuilt )
-		{
-			Real share = INT_TO_REAL( production->m_cost ) * next;
-			share = share * 0.01f;
-			Int due = (Int)(Real)ceil( (double)share );
-			if ( due > production->m_cost )
-				due = production->m_cost;
-			if ( production->m_paid < due )
-			{
-				const Int pay = due - production->m_paid;
-				Money *money = player->getMoney();
-				if ( money->countMoney() < (UnsignedInt)pay )
-					return UPDATE_SLEEP_NONE;
-				money->withdraw( pay, FALSE );
-				production->m_paid += pay;
-			}
-		}
-		production->m_percentComplete = next;
-		production->m_framesUnderConstruction++;
-		const Bool notedPrice = production->m_type == PRODUCTION_UNIT || ( ra3UnitFloatSumOn() && production->m_paysAsBuilt );
-		if ( ( notedPrice ? production->m_cost : ( production->m_ra3UpgradeToResearch ? production->m_ra3UpgradeToResearch->calcCostToBuild( player ) : 0 ) ) == 0 )
-			production->m_percentComplete += step;
+		giveResearched( entry );
+		return UPDATE_SLEEP_NONE;
 	}
 
-	if ( !ra3FloatSum && production->m_paysAsBuilt && production->m_paid < production->m_cost )
+	ExitInterface *exit = us->getObjectExitInterface();
+	if ( exit == nullptr )
 	{
-		Real next = totalProductionFrames > 0
-			? INT_TO_REAL( production->m_framesUnderConstruction + 1 ) / INT_TO_REAL( totalProductionFrames ) * 100.0f : 100.0f;
-		if ( next > 100.0f )
-			next = 100.0f;
-		Int due = (Int)ceilf( INT_TO_REAL( production->m_cost ) * next / 100.0f );
-		if ( due > production->m_cost )
-			due = production->m_cost;
-		const Int step = due - production->m_paid;
-		if ( step > 0 )
-		{
-			Money *money = player->getMoney();
-			if ( money->countMoney() < (UnsignedInt)step )
-				return UPDATE_SLEEP_NONE;
-			money->withdraw( step, FALSE );
-			production->m_paid += step;
-		}
+		dropEntry( entry );
+		return UPDATE_SLEEP_NONE;
 	}
-
-	if ( !ra3FloatSum )
+	if ( entry->m_exitDoor == DOOR_NONE_AVAILABLE )
+		entry->m_exitDoor = exit->reserveDoorForExit( entry->m_objectToProduce, nullptr );
+	if ( entry->m_exitDoor == DOOR_NONE_AVAILABLE )
+		return UPDATE_SLEEP_NONE;
+	const Bool open = doorStandsOpenFor( entry->m_exitDoor, now );
+	if ( m_constructionCompleteFrame == 0 )
 	{
-		production->m_framesUnderConstruction++;
-		production->m_percentComplete = INT_TO_REAL( production->m_framesUnderConstruction ) /
-			INT_TO_REAL( totalProductionFrames ) * 100.0f;
+		m_constructionCompleteFrame = now;
+		m_flagsDirty = TRUE;
 	}
-
-	if ( production->m_percentComplete >= 100.0f )
-	{
-		if ( production->m_type == PRODUCTION_UNIT )
-		{
-			Object *creationBuilding = us;
-			ExitInterface *exitInterface = creationBuilding->getObjectExitInterface();
-			if ( exitInterface )
-			{
-				Int numberToTry = production->getProductionQuantityRemaining();
-				for ( int i = 0; i < numberToTry; i++ )
-				{
-					ExitDoorType exitDoor = production->getExitDoor();
-					if ( exitDoor == DOOR_NONE_AVAILABLE )
-					{
-						exitDoor = exitInterface->reserveDoorForExit( production->m_objectToProduce, nullptr );
-						production->setExitDoor( exitDoor );
-					}
-
-					if ( exitDoor != DOOR_NONE_AVAILABLE )
-					{
-						DoorInfo *door = ( exitDoor >= 0 && exitDoor < DOOR_COUNT_MAX ) ? &m_doors[exitDoor] : nullptr;
-
-						if ( d->m_numDoorAnimations > 0 && door != nullptr )
-						{
-							if ( door->m_doorOpenedFrame == 0 && door->m_doorWaitOpenFrame == 0 && door->m_doorClosedFrame == 0 )
-							{
-								door->m_doorOpenedFrame = now;
-								m_setFlags.set( theOpeningFlags[exitDoor] );
-								m_flagsDirty = TRUE;
-							}
-							else if ( door->m_doorWaitOpenFrame != 0 )
-							{
-								door->m_doorWaitOpenFrame = now;
-							}
-							else if ( door->m_doorClosedFrame != 0 )
-							{
-								door->m_doorWaitOpenFrame = now;
-
-								m_clearFlags.set( theOpeningFlags[exitDoor], true );
-								m_clearFlags.set( theClosingFlags[exitDoor], true );
-								m_setFlags.set( theOpeningFlags[exitDoor], false );
-								m_setFlags.set( theClosingFlags[exitDoor], false );
-
-								m_setFlags.set( theWaitingOpenFlags[exitDoor] );
-								m_flagsDirty = TRUE;
-							}
-						}
-
-						if ( m_constructionCompleteFrame == 0 )
-						{
-							m_constructionCompleteFrame = now;
-							m_setFlags.set( MODELCONDITION_CONSTRUCTION_COMPLETE );
-							m_flagsDirty = TRUE;
-						}
-
-						if ( d->m_numDoorAnimations == 0 || door == nullptr || door->m_doorWaitOpenFrame != 0 )
-						{
-							Object *newObj = TheThingFactory->newObject( production->m_objectToProduce,
-								creationBuilding->getControllingPlayer()->getDefaultTeam() );
-
-							newObj->setProducer( creationBuilding );
-							if ( RA3ObjectExtension::purchasePriceOn() )
-							{
-								const Int paidPrice = production->m_cost > 0
-									? production->m_cost
-									: production->m_objectToProduce->calcCostToBuild( creationBuilding->getControllingPlayer() );
-								RA3ObjectExtension::setPurchasePrice(newObj, (Real)paidPrice );
-							}
-							if ( ra3SpawnProduceFadeOn() && d->m_newObjectFadeInFrames > 0 )
-							{
-								if ( Drawable *dr = newObj->getDrawable() )
-									dr->fadeIn( d->m_newObjectFadeInFrames );
-							}
-
-							if ( ra3JustBuiltHeldOn() )
-							{
-								const Int held = (Int)( RA3GameObjectTemplate::of(newObj->getTemplate()).getJustBuiltTime() * 15.0f );
-								if ( held > 0 )
-								{
-									RA3WeaponStatuses::setTimedCondition( newObj, MODELCONDITION_JUST_BUILT, now + held );
-									newObj->setDisabledUntil( DISABLED_HELD, now + held );
-								}
-							}
-							// (0x007BB46A) every new unit: a second of COMING_OUT_OF_FACTORY
-							RA3WeaponStatuses::setTimedCondition( newObj, MODELCONDITION_COMING_OUT_OF_FACTORY, now + LOGICFRAMES_PER_SECOND );
-
-							ra3GiveProduceXP( d, creationBuilding, RA3ObjectResourceInfo::of(production->m_objectToProduce).getBuildCost() );
-
-							exitInterface->exitObjectViaDoor( newObj, exitDoor );
-
-							if ( const RA3StancesBehavior *factoryStance = RA3StancesBehavior::of( creationBuilding ) )
-								if ( RA3StancesBehavior *unitStance = RA3StancesBehavior::of( newObj ) )
-									unitStance->setStance( factoryStance->currentStance() );
-
-							for ( const std::pair<AsciiString, AsciiString> &give : d->m_giveUpgrades )
-							{
-								const RA3UpgradeTemplate *required = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade( give.first ) : nullptr;
-								const RA3UpgradeTemplate *provided = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade( give.second ) : nullptr;
-								if ( !required || !provided )
-									continue;
-								const Bool has = required->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER
-									? RA3Player::of(creationBuilding->getControllingPlayer())->hasRA3UpgradeComplete( required )
-									: RA3ObjectExtension::hasUpgrade(creationBuilding, required );
-								if ( has && !RA3ObjectExtension::hasUpgrade(newObj, provided ) )
-									RA3ObjectExtension::giveUpgrade(newObj, provided );
-							}
-
-							production->setExitDoor( DOOR_NONE_AVAILABLE );
-
-							AudioEventRTS voiceCreate = *newObj->getTemplate()->getVoiceCreated();
-							voiceCreate.setObjectID( newObj->getID() );
-							TheAudio->addAudioEvent( &voiceCreate );
-
-							creationBuilding->getControllingPlayer()->onUnitCreated( creationBuilding, newObj );
-
-							for ( BehaviorModule **m = newObj->getBehaviorModules(); *m; ++m )
-							{
-								CreateModuleInterface *create = ( *m )->getCreate();
-								if ( !create )
-									continue;
-								create->onBuildComplete();
-							}
-							RA3Scripts::notifyObjectReady( newObj );
-
-							if ( production->getProductionQuantity() == production->getProductionQuantityRemaining() )
-							{
-								AudioEventRTS sound = *newObj->getTemplate()->getPerUnitSound( "VoiceCreate" );
-								sound.setObjectID( newObj->getID() );
-								TheAudio->addAudioEvent( &sound );
-							}
-
-							creationBuilding->getControllingPlayer()->getAcademyStats()->recordProduction( newObj, creationBuilding );
-							production->oneProductionSuccessful();
-						}
-					}
-				}
-
-				if ( production->getProductionQuantityRemaining() == 0 )
-				{
-					removeFromProductionQueue( production );
-					deleteInstance( production );
-				}
-			}
-			else
-			{
-				DEBUG_CRASH( ( "Cannot create '%s', there is no ExitUpdate interface defined for producer object '%s'",
-					production->m_objectToProduce->getName().str(),
-					creationBuilding->getTemplate()->getName().str() ) );
-				removeFromProductionQueue( production );
-				deleteInstance( production );
-			}
-		}
-		else if ( production->m_type == PRODUCTION_UPGRADE )
-		{
-			const RA3UpgradeTemplate *upgrade = production->m_ra3UpgradeToResearch;
-			if ( upgrade == nullptr )
-			{
-				removeFromProductionQueue( production );
-				deleteInstance( production );
-				return UPDATE_SLEEP_NONE;
-			}
-
-			ra3GiveProduceXP( d, us, upgrade->calcCostToBuild( nullptr ) );
-			player->getScoreKeeper()->addMoneySpent( upgrade->calcCostToBuild( player ) );
-
-			TheScriptEngine->notifyOfCompletedUpgrade(
-				us->getControllingPlayer()->getPlayerIndex(),
-				upgrade->getUpgradeName(),
-				us->getID() );
-
-			const char *evaOld = GGC_LOGIC_ENV( "GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD" );
-			const Bool ra3EvaCompleteAlways = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-				!( evaOld != nullptr && evaOld[0] == '1' );
-			if ( us->isLocallyViewed() && ( !upgrade->getDisplayName().isEmpty() || ra3EvaCompleteAlways ) )
-			{
-				if ( !upgrade->getDisplayName().isEmpty() )
-				{
-					UnicodeString msg;
-					UnicodeString format = TheGameText->fetch( "UPGRADE:UpgradeComplete" );
-					UnicodeString upgradeName = TheGameText->fetch( upgrade->getDisplayName().str() );
-					msg.format( format.str(), upgradeName.str() );
-					TheInGameUI->message( msg );
-				}
-
-				TheRadar->createEvent( us->getPosition(), RADAR_EVENT_UPGRADE );
-
-				AudioEventRTS sound = *upgrade->getResearchCompleteSound();
-				if ( TheAudio->isValidAudioEvent( &sound ) )
-				{
-					sound.setObjectID( us->getID() );
-					TheAudio->addAudioEvent( &sound );
-				}
-				else if ( !upgrade->getResearchCompleteEvaEvent().isEmpty() && TheEva )
-				{
-					RA3Eva::get()->playRA3( upgrade->getResearchCompleteEvaEvent() );
-				}
-				else if ( TheEva )
-				{
-					TheEva->setShouldPlay( EVA_UpgradeComplete );
-				}
-
-				sound = *upgrade->getUnitSpecificSound();
-				sound.setObjectID( us->getID() );
-				TheAudio->addAudioEvent( &sound );
-			}
-
-			if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
-				RA3Player::of(player)->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
-			else
-				RA3ObjectExtension::giveUpgrade(us, upgrade );
-
-			if ( TheControlBar && TheInGameUI && TheInGameUI->getFirstSelectedDrawable() )
-				TheControlBar->markUIDirty();
-
-			removeFromProductionQueue( production );
-			deleteInstance( production );
-		}
-	}
-
+	if ( open )
+		makeUnit( entry, exit );
 	return UPDATE_SLEEP_NONE;
 }
 
+/// 7BA770, an upgrade that is done
+void RA3ProductionUpdate::giveResearched( RA3ProductionEntry *entry )
+{
+	Object *us = getObject();
+	Player *player = us->getControllingPlayer();
+	const RA3UpgradeTemplate *upgrade = entry->m_ra3UpgradeToResearch;
+
+	ra3GiveProduceXP( getRA3ProductionUpdateModuleData(), us, upgrade->calcCostToBuild( nullptr ) );
+	TheScriptEngine->notifyOfCompletedUpgrade( player->getPlayerIndex(), upgrade->getUpgradeName(), us->getID() );
+	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT )
+		RA3ObjectExtension::giveUpgrade( us, upgrade );
+	else
+	{
+		RA3Player::of( player )->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
+		if ( TheEva && us->isLocallyViewed() )		// (84A320)
+		{
+			if ( upgrade->getResearchCompleteEvaEvent().isNotEmpty() )
+				RA3Eva::get()->playRA3( upgrade->getResearchCompleteEvaEvent() );
+			else
+				TheEva->setShouldPlay( EVA_UpgradeComplete );
+		}
+	}
+	if ( TheControlBar && TheInGameUI && TheInGameUI->getFirstSelectedDrawable() )
+		TheControlBar->markUIDirty();
+	dropEntry( entry );
+}
+
+/// 7BA770, a unit that is done, its door open: one unit an entry. Made, its price and maker noted, the building's experience, the upgrades
+/// it hands on, put where units come out, its player told, its creation done, the building's stance, held while it stands up
+/// (JustBuiltTime), then out of the door
+void RA3ProductionUpdate::makeUnit( RA3ProductionEntry *entry, ExitInterface *exit )
+{
+	const RA3ProductionUpdateModuleData *d = getRA3ProductionUpdateModuleData();
+	Object *us = getObject();
+	Player *player = us->getControllingPlayer();
+	const ThingTemplate *what = entry->m_objectToProduce;
+	const UnsignedInt now = TheGameLogic->getFrame();
+
+	Coord3D at = *us->getPosition();
+	Bool placed = exit->getExitPosition( at );
+	for ( BehaviorModule **m = us->getBehaviorModules(); *m && !placed; ++m )		// (71CAD0: an airfield without a helipad: where it stands)
+		if ( ( *m )->getParkingPlaceBehaviorInterface() != nullptr )
+		{
+			at = *us->getPosition();
+			placed = TRUE;
+		}
+	Object *unit = TheThingFactory->newObject( what, player->getDefaultTeam() );
+	if ( unit == nullptr )
+	{
+		dropEntry( entry );
+		return;
+	}
+	if ( RA3ObjectExtension::purchasePriceOn() )
+		RA3ObjectExtension::setPurchasePrice( unit, (Real)entry->m_cost );
+	unit->setProducer( us );
+
+	ra3GiveProduceXP( d, us, RA3ObjectResourceInfo::of( what ).getBuildCost() );
+	for ( const std::pair<AsciiString, AsciiString> &give : d->m_giveUpgrades )
+	{
+		const RA3UpgradeTemplate *had = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade( give.first ) : nullptr;
+		const RA3UpgradeTemplate *given = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade( give.second ) : nullptr;
+		if ( had != nullptr && given != nullptr && ( RA3ObjectExtension::hasUpgrade( us, had ) || RA3Player::of( player )->hasRA3UpgradeComplete( had ) ) )
+			RA3ObjectExtension::giveUpgrade( unit, given );
+	}
+
+	if ( placed )
+	{
+		unit->setOrientation( us->getOrientation() );
+		Real seaZ;
+		if ( TheTerrainLogic->isUnderwater( at.x, at.y, &seaZ ) )
+			at.z = seaZ;
+		unit->setPosition( &at );
+	}
+	const Real standsUp = RA3GameObjectTemplate::of( what ).getJustBuiltTime();
+	Coord3D way;
+	if ( standsUp > 0.0f && exit->getNaturalRallyPoint( way, TRUE ) )
+		clearWayOut( unit, *us->getPosition(), way );
+
+	AudioEventRTS made = *what->getVoiceCreated();
+	made.setObjectID( unit->getID() );
+	TheAudio->addAudioEvent( &made );
+	player->onUnitCreated( us, unit );
+	for ( BehaviorModule **m = unit->getBehaviorModules(); *m; ++m )		// (727270)
+		if ( CreateModuleInterface *create = ( *m )->getCreate() )
+			create->onBuildComplete();
+	RA3Scripts::notifyObjectReady( unit );
+	if ( entry->m_productionQuantityProduced == 0 )
+	{
+		AudioEventRTS voice = *what->getPerUnitSound( "VoiceCreate" );
+		voice.setObjectID( unit->getID() );
+		TheAudio->addAudioEvent( &voice );
+	}
+	if ( const RA3StancesBehavior *ours = RA3StancesBehavior::of( us ) )		// (771F40)
+		if ( RA3StancesBehavior *its = RA3StancesBehavior::of( unit ) )
+			its->setStance( ours->currentStance() );
+
+	const Int held = ra3JustBuiltHeldOn() ? (Int)( standsUp * 15.0f ) : 0;		// (4D45D0: cut)
+	if ( held > 0 )
+	{
+		RA3WeaponStatuses::setTimedCondition( unit, MODELCONDITION_JUST_BUILT, now + held );
+		unit->setDisabledUntil( DISABLED_HELD, now + held );
+	}
+	RA3WeaponStatuses::setTimedCondition( unit, MODELCONDITION_COMING_OUT_OF_FACTORY, now + LOGICFRAMES_PER_SECOND );
+	if ( d->m_newObjectFadeInFrames > 0 && ra3SpawnProduceFadeOn() )
+		if ( Drawable *draw = unit->getDrawable() )
+			draw->fadeIn( d->m_newObjectFadeInFrames );
+
+	exit->exitObjectViaDoor( unit, entry->m_exitDoor );
+	entry->oneProductionSuccessful();
+	entry->m_exitDoor = DOOR_NONE_AVAILABLE;
+	dropEntry( entry );
+}
+
+/// 6A0570 -> 69F2F0 -> 69ACC0 -> 697FE0 (E1): the friends standing in the cells between the building and where a unit that stands up first
+/// will come out are told to go: in each cell the first that may. Not one that is on its way and either goes out of this one's way
+/// already or has its goal clear of that place, not one that moves for no one or that is packing or unpacking
+void RA3ProductionUpdate::clearWayOut( Object *unit, const Coord3D &from, const Coord3D &to )
+{
+	RA3Pathfinder *grid = RA3Pathfinder::get();
+	if ( grid == nullptr || !grid->claimsOn() )
+		return;
+	const Int layer = unit->getLayer() != LAYER_GROUND ? (Int)unit->getLayer() : (Int)TheTerrainLogic->getLayerForDestination( &to );
+	const ObjectID passes = unit->getAI() ? unit->getAI()->getIgnoredObstacleID() : INVALID_ID;
+	const Real radius = unit->getGeometryInfo().getBoundingCircleRadius();
+	RA3PathGrid::ra3WalkLine( (Int)( from.x * 0.05f ), (Int)( from.y * 0.05f ), (Int)( to.x * 0.05f ), (Int)( to.y * 0.05f ), [&]( Int x, Int y ) -> Bool
+	{
+		if ( grid->ra3CellL( layer, x, y ) == nullptr )
+			return TRUE;
+		Object *there[32];
+		const Int n = grid->claimsInCell( layer, x, y, RA3PathGrid::CLAIM_POS, there, ARRAY_SIZE( there ) );
+		for ( Int i = 0; i < n; ++i )
+		{
+			Object *friendly = there[i];
+			AIUpdateInterface *ai = friendly->getAI();
+			if ( friendly == unit || friendly->getID() == passes || ai == nullptr || unit->getRelationship( friendly ) != ALLIES )
+				continue;
+			if ( RA3Push::stillMoving( friendly ) )
+			{
+				const Coord3D *goal = ai->getGoalPosition();
+				const Real dx = goal->x - to.x, dy = goal->y - to.y, dz = goal->z - to.z;
+				if ( ai->isMovingAwayFrom( unit ) || dx * dx + dy * dy + dz * dz >= radius * radius )
+					continue;
+			}
+			if ( hasKind( friendly->getTemplate(), "MOVE_FOR_NOONE" ) ||
+					RA3WeaponStatuses::isOn( friendly, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" ) )
+				continue;
+			ai->aiMoveAwayFromUnit( unit, CMD_FROM_AI );
+			break;
+		}
+		return FALSE;
+	} );
+}
+
 //-------------------------------------------------------------------------------------------------
+/// its ACTIVELY_CONSTRUCTING
+Bool RA3ProductionUpdate::looksAtWork() const
+{
+	const Drawable *draw = getObject()->getDrawable();
+	return draw != nullptr && draw->getModelConditionFlags().test( MODELCONDITION_ACTIVELY_CONSTRUCTING );
+}
+
+/// 70F910 (E1): the last one; the first makes the building look at work
 void RA3ProductionUpdate::addToProductionQueue( RA3ProductionEntry *production )
 {
 	if ( m_productionQueue == nullptr )
 		m_productionQueue = production;
-
-	if ( m_productionQueueTail )
+	if ( RA3ProductionEntry *last = m_productionQueueTail )
 	{
-		m_productionQueueTail->m_next = production;
-		production->m_prev = m_productionQueueTail;
+		last->m_next = production;
+		production->m_prev = last;
 	}
-
 	m_productionQueueTail = production;
 	++m_productionCount;
-
-	Drawable *draw = getObject()->getDrawable();
-	if ( draw )
+	if ( !looksAtWork() )
 	{
-		ModelConditionFlags condition = draw->getModelConditionFlags();
-		if ( condition.test( MODELCONDITION_ACTIVELY_CONSTRUCTING ) == FALSE )
-		{
-			m_setFlags.set( MODELCONDITION_ACTIVELY_CONSTRUCTING );
-			m_flagsDirty = TRUE;
-		}
+		m_setFlags.set( MODELCONDITION_ACTIVELY_CONSTRUCTING );
+		m_flagsDirty = TRUE;
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 7243D0 (E1): the door kept for it is free again, its neighbours meet, and with the last one the building no longer looks at work. (The
+/// original marks an entry and takes it off after all the updates of the frame, 771BF0; until then nothing sees it but the queue's length)
 void RA3ProductionUpdate::removeFromProductionQueue( RA3ProductionEntry *production )
 {
 	if ( production->m_type == PRODUCTION_UNIT && production->m_exitDoor != DOOR_NONE_AVAILABLE )
-	{
-		ExitInterface *exitInterface = getObject()->getObjectExitInterface();
-		if ( exitInterface )
-			exitInterface->unreserveDoorForExit( production->m_exitDoor );
-	}
+		if ( ExitInterface *exit = getObject()->getObjectExitInterface() )
+			exit->unreserveDoorForExit( production->m_exitDoor );
 
-	RA3ProductionEntry *prevEntry = static_cast<RA3ProductionEntry *>( production->m_prev );
-	RA3ProductionEntry *nextEntry = static_cast<RA3ProductionEntry *>( production->m_next );
-
-	if ( prevEntry )
-		prevEntry->m_next = nextEntry;
+	RA3ProductionEntry *before = static_cast<RA3ProductionEntry *>( production->m_prev );
+	RA3ProductionEntry *next = after( production );
+	if ( before != nullptr )
+		before->m_next = next;
 	else
-		m_productionQueue = nextEntry;
-
-	if ( nextEntry )
-		nextEntry->m_prev = prevEntry;
+		m_productionQueue = next;
+	if ( next != nullptr )
+		next->m_prev = before;
 	else
-		m_productionQueueTail = prevEntry;
+		m_productionQueueTail = before;
 
-	--m_productionCount;
-
-	Drawable *draw = getObject()->getDrawable();
-	if ( draw )
-	{
-		ModelConditionFlags condition = draw->getModelConditionFlags();
-		if ( m_productionCount == 0 && condition.test( MODELCONDITION_ACTIVELY_CONSTRUCTING ) == TRUE )
-		{
-			m_clearFlags.set( MODELCONDITION_ACTIVELY_CONSTRUCTING, true );
-			m_setFlags.set( MODELCONDITION_ACTIVELY_CONSTRUCTING, false );
-			m_flagsDirty = TRUE;
-		}
-	}
+	if ( --m_productionCount == 0 && looksAtWork() )
+		swapDoorState( MODELCONDITION_ACTIVELY_CONSTRUCTING, -1 );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 799250 (E1), its second press: what was paid comes back; nothing at all when the player does not have it in the making
 Bool RA3ProductionUpdate::cancelUpgrade( RA3ProductionEntry *production )
 {
-	DEBUG_ASSERTCRASH( production->getProductionType() == PRODUCTION_UPGRADE,
-		( "RA3ProductionUpdate::cancelUpgrade - called with wrong production type" ) );
-
-	Player *player = getObject()->getControllingPlayer();
+	if ( !ownStepsOn() )
+		return cancelUpgradeOld( production );
+	RA3Player *player = RA3Player::of( getObject()->getControllingPlayer() );
 	const RA3UpgradeTemplate *upgrade = production->m_ra3UpgradeToResearch;
-	if ( upgrade == nullptr )
+	const Bool ofPlayer = upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER;
+	if ( ofPlayer && !player->hasRA3UpgradeInProduction( upgrade ) )
 		return FALSE;
-
-	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && RA3Player::of(player)->hasRA3UpgradeInProduction( upgrade ) == FALSE )
-		return FALSE;
-
-	Money *money = player->getMoney();
-	if ( production->m_paysAsBuilt )
-	{
-		if ( production->m_paid > 0 )
-			money->deposit( production->m_paid, TRUE, FALSE );
-	}
-	else
-	{
-		money->deposit( upgrade->calcCostToBuild( player ), TRUE, FALSE );
-	}
-
-	if ( TheGlobalData && TheGlobalData->m_ra3Only && TheEva && !getObject()->testStatus( OBJECT_STATUS_SOLD ) )
+	player->getMoney()->deposit( production->m_paid, TRUE, FALSE );
+	dropEntry( production );
+	if ( ofPlayer )
+		player->removeRA3Upgrade( upgrade );
+	if ( TheEva )
 		RA3Eva::get()->playRA3Upgrade( upgrade, "buildCancelled", player );
-
-	removeFromProductionQueue( production );
-	deleteInstance( production );
-
-	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
-		RA3Player::of(player)->removeRA3Upgrade( upgrade );
-
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 7993D0 (E1), for what is not put down yet: what was paid comes back, the player hears it, it is off the queue
 Bool RA3ProductionUpdate::cancelUnitCreate( RA3ProductionEntry *production )
 {
-	DEBUG_ASSERTCRASH( production->getProductionType() == PRODUCTION_UNIT,
-		( "RA3ProductionUpdate::cancelUnitCreate - called with wrong production type" ) );
-
+	if ( !ownStepsOn() )
+		return cancelUnitCreateOld( production );
 	Player *player = getObject()->getControllingPlayer();
-
-#if !RETAIL_COMPATIBLE_CRC
-	if ( production->getProductionQuantityRemaining() < production->getProductionQuantity() )
-		return FALSE;
-#endif
-
-	Money *money = player->getMoney();
-	if ( production->m_paysAsBuilt )
-	{
-		if ( production->m_paid > 0 )
-			money->deposit( production->m_paid, TRUE, FALSE );
-	}
-	else
-	{
-		money->deposit( production->m_objectToProduce->calcCostToBuild( player ), TRUE, FALSE );
-	}
-
-	if ( TheGlobalData->m_ra3Only && TheEva && !getObject()->testStatus( OBJECT_STATUS_SOLD ) )
+	player->getMoney()->deposit( production->m_paid, TRUE, FALSE );
+	if ( TheEva )
 		RA3Eva::get()->playRA3Of( production->m_objectToProduce, "buildCancelled", player );
-
-	removeFromProductionQueue( production );
-	deleteInstance( production );
-
+	dropEntry( production );
 	return TRUE;
 }
 
@@ -1252,24 +1136,24 @@ Bool RA3ProductionUpdate::isUpgradeInQueue( const UpgradeTemplate * /*upgrade*/ 
 	return FALSE;
 }
 
+/// 6DA8B0 (E1), one on hold too
 Bool RA3ProductionUpdate::isRA3UpgradeInQueue( const RA3UpgradeTemplate *upgrade ) const
 {
-	for ( const ProductionEntry *production = firstProduction(); production; production = nextProduction( production ) )
-		if ( production->getProductionType() == PRODUCTION_UPGRADE &&
-			getEntryRA3Upgrade( production ) == upgrade )
-			return TRUE;
-
-	return FALSE;
+	const RA3ProductionEntry *entry = m_productionQueue;
+	while ( entry != nullptr && !( entry->m_type == PRODUCTION_UPGRADE && entry->m_ra3UpgradeToResearch == upgrade ) )
+		entry = after( entry );
+	return entry != nullptr;
 }
 
+/// 6DAA00, 6DA930 (E1): with its variants
 UnsignedInt RA3ProductionUpdate::countUnitTypeInQueue( const ThingTemplate *unitType ) const
 {
-	UnsignedInt count = 0;
-	for ( const ProductionEntry *production = firstProduction(); production; production = nextProduction( production ) )
-		if ( production->getProductionType() == PRODUCTION_UNIT &&
-			production->getProductionObject() == unitType )
-			count++;
-	return count;
+	const Bool variants = ownStepsOn();
+	UnsignedInt n = 0;
+	for ( const RA3ProductionEntry *entry = m_productionQueue; entry != nullptr; entry = after( entry ) )
+		if ( entry->m_type == PRODUCTION_UNIT && ( variants ? unitType->isEquivalentTo( entry->m_objectToProduce ) : entry->m_objectToProduce == unitType ) )
+			++n;
+	return n;
 }
 
 void RA3ProductionUpdate::onDie( const DamageInfo *damageInfo )
@@ -1279,40 +1163,21 @@ void RA3ProductionUpdate::onDie( const DamageInfo *damageInfo )
 	cancelAndRefundAllProduction();
 }
 
+/// 6DA9A0 (E1): the queue from its head; an upgrade the player does not have in the making stays (799250)
 void RA3ProductionUpdate::cancelAndRefundAllProduction()
 {
-	const Int productionLimit = 100;
-	for ( Int i = 0; i < productionLimit && m_productionQueue; ++i )
+	if ( !ownStepsOn() )
 	{
-		RA3ProductionEntry *production = m_productionQueue;
-		if ( production->getProductionType() == PRODUCTION_UNIT )
-		{
-			if ( !cancelUnitCreate( production ) )
-			{
-#if RETAIL_COMPATIBLE_CRC
-				DEBUG_CRASH( ( "This code path cannot be reached" ) );
-#endif
-				removeFromProductionQueue( production );
-				deleteInstance( production );
-			}
-		}
-		else if ( production->getProductionType() == PRODUCTION_UPGRADE )
-		{
-			if ( !cancelUpgrade( production ) )
-			{
-#if RETAIL_COMPATIBLE_CRC
-				return;
-#else
-				removeFromProductionQueue( production );
-				deleteInstance( production );
-#endif
-			}
-		}
+		cancelAndRefundAllProductionOld();
+		return;
+	}
+	for ( RA3ProductionEntry *entry = m_productionQueue, *next; entry != nullptr; entry = next )
+	{
+		next = after( entry );
+		if ( entry->m_type == PRODUCTION_UNIT )
+			cancelUnitCreate( entry );
 		else
-		{
-			DEBUG_CRASH( ( "RA3ProductionUpdate::cancelAndRefundAllProduction - Unknown production type '%d'", production->getProductionType() ) );
-			return;
-		}
+			cancelUpgrade( entry );
 	}
 }
 
@@ -1367,18 +1232,18 @@ const char *RA3ProductionUpdate::hold( const ThingTemplate *unitType, const RA3U
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 70F9D0 (E1): one that is shut opens
 void RA3ProductionUpdate::setHoldDoorOpen( ExitDoorType exitDoor, Bool holdIt )
 {
-	if ( exitDoor >= DOOR_1 && exitDoor < DOOR_COUNT_MAX )
+	if ( exitDoor < DOOR_1 || exitDoor >= DOOR_COUNT_MAX )
+		return;
+	DoorInfo &door = m_doors[exitDoor];
+	door.m_holdOpen = holdIt;
+	const Bool shut = door.m_doorOpenedFrame == 0 && door.m_doorWaitOpenFrame == 0 && door.m_doorClosedFrame == 0;
+	if ( holdIt && shut )
 	{
-		DoorInfo &door = m_doors[exitDoor];
-		door.m_holdOpen = holdIt;
-		if ( holdIt && door.m_doorOpenedFrame == 0 && door.m_doorWaitOpenFrame == 0 && door.m_doorClosedFrame == 0 )
-		{
-			door.m_doorOpenedFrame = TheGameLogic->getFrame();
-			m_setFlags.set( theOpeningFlags[exitDoor] );
-			m_flagsDirty = TRUE;
-		}
+		door.m_doorOpenedFrame = TheGameLogic->getFrame();
+		swapDoorState( -1, theOpeningFlags[exitDoor] );
 	}
 }
 
@@ -1389,128 +1254,104 @@ void RA3ProductionUpdate::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 771F70's loop over its entries, one of them: what it is by its name, then its numbers. (Ours is another format: the doors' and the
+/// frames' counts are this game's)
+void RA3ProductionUpdate::xferEntry( Xfer *xfer, RA3ProductionEntry *entry, XferVersion version )
+{
+	const Bool loads = xfer->getXferMode() != XFER_SAVE;
+	xfer->xferUser( &entry->m_type, sizeof( ProductionType ) );
+	AsciiString name;
+	if ( !loads && entry->m_type == PRODUCTION_UNIT )
+		name = entry->m_objectToProduce->getName();
+	else if ( !loads && entry->m_ra3UpgradeToResearch != nullptr )
+		name = entry->m_ra3UpgradeToResearch->getUpgradeName();
+	xfer->xferAsciiString( &name );
+	if ( loads )
+	{
+		if ( entry->m_type == PRODUCTION_UNIT )
+			entry->m_objectToProduce = TheThingFactory->findTemplate( name );
+		else
+			entry->m_ra3UpgradeToResearch = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade( name ) : nullptr;
+		if ( entry->m_type == PRODUCTION_UNIT ? entry->m_objectToProduce == nullptr : entry->m_ra3UpgradeToResearch == nullptr )
+		{
+			DEBUG_CRASH( ( "RA3ProductionUpdate::xfer - no '%s' to make", name.str() ) );
+			throw SC_INVALID_DATA;
+		}
+	}
+	xfer->xferUser( &entry->m_productionID, sizeof( ProductionID ) );
+	xfer->xferReal( &entry->m_percentComplete );
+	xfer->xferInt( &entry->m_framesUnderConstruction );
+	xfer->xferInt( &entry->m_productionQuantityTotal );
+	xfer->xferInt( &entry->m_productionQuantityProduced );
+	xfer->xferInt( (Int *)&entry->m_exitDoor );
+	if ( version >= 2 )
+		xfer->xferBool( &entry->m_onHold );
+	if ( version >= 3 )
+	{
+		xfer->xferBool( &entry->m_paysAsBuilt );
+		xfer->xferInt( &entry->m_cost );
+		xfer->xferInt( &entry->m_paid );
+	}
+}
+
+/** Version Info:
+	* 2: on hold; 3: paid for as it is made; 4: the construction yard's lists */
 void RA3ProductionUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-
+	const XferVersion newest = 4;
+	XferVersion version = newest;
+	xfer->xferVersion( &version, newest );
 	UpdateModule::xfer( xfer );
 
-	RA3ProductionEntry *production;
-	UnsignedShort productionCount = 0;
-	for ( production = m_productionQueue; production; production = static_cast<RA3ProductionEntry *>( production->m_next ) )
-		productionCount++;
-	xfer->xferUnsignedShort( &productionCount );
-
-	if ( xfer->getXferMode() == XFER_SAVE )
+	const Bool saves = xfer->getXferMode() == XFER_SAVE;
+	UnsignedShort n = 0;
+	for ( const RA3ProductionEntry *entry = m_productionQueue; entry != nullptr; entry = after( entry ) )
+		++n;
+	xfer->xferUnsignedShort( &n );
+	if ( saves )
 	{
-		AsciiString name;
-		for ( production = m_productionQueue; production; production = static_cast<RA3ProductionEntry *>( production->m_next ) )
-		{
-			xfer->xferUser( &production->m_type, sizeof( ProductionType ) );
-			if ( production->m_type == PRODUCTION_UNIT )
-				name = production->m_objectToProduce->getName();
-			else
-				name = production->m_ra3UpgradeToResearch ? production->m_ra3UpgradeToResearch->getUpgradeName() : AsciiString::TheEmptyString;
-			xfer->xferAsciiString( &name );
-			xfer->xferUser( &production->m_productionID, sizeof( ProductionID ) );
-			xfer->xferReal( &production->m_percentComplete );
-			xfer->xferInt( &production->m_framesUnderConstruction );
-			xfer->xferInt( &production->m_productionQuantityTotal );
-			xfer->xferInt( &production->m_productionQuantityProduced );
-			xfer->xferInt( (Int *)&production->m_exitDoor );
-			if ( version >= 2 )
-				xfer->xferBool( &production->m_onHold );
-			if ( version >= 3 )
-			{
-				xfer->xferBool( &production->m_paysAsBuilt );
-				xfer->xferInt( &production->m_cost );
-				xfer->xferInt( &production->m_paid );
-			}
-		}
+		for ( RA3ProductionEntry *entry = m_productionQueue; entry != nullptr; entry = after( entry ) )
+			xferEntry( xfer, entry, version );
 	}
 	else
 	{
-		AsciiString name;
 		if ( m_productionQueue != nullptr )
 		{
-			DEBUG_CRASH( ( "RA3ProductionUpdate::xfer - m_productionQueue is not empty, but should be" ) );
+			DEBUG_CRASH( ( "RA3ProductionUpdate::xfer - its queue is not empty" ) );
 			throw SC_INVALID_DATA;
 		}
-		for ( UnsignedShort i = 0; i < productionCount; ++i )
+		for ( ; n != 0; --n )
 		{
-			production = newInstance( RA3ProductionEntry );
-			if ( m_productionQueue == nullptr )
-				m_productionQueue = production;
-			if ( m_productionQueueTail )
+			RA3ProductionEntry *entry = newInstance( RA3ProductionEntry );
+			if ( m_productionQueueTail != nullptr )
 			{
-				m_productionQueueTail->m_next = production;
-				production->m_prev = m_productionQueueTail;
-			}
-			m_productionQueueTail = production;
-
-			xfer->xferUser( &production->m_type, sizeof( ProductionType ) );
-			xfer->xferAsciiString( &name );
-			if ( production->m_type == PRODUCTION_UNIT )
-			{
-				production->m_objectToProduce = TheThingFactory->findTemplate( name );
-				if ( production->m_objectToProduce == nullptr )
-				{
-					DEBUG_CRASH( ( "RA3ProductionUpdate::xfer - Cannot find template '%s'", name.str() ) );
-					throw SC_INVALID_DATA;
-				}
+				m_productionQueueTail->m_next = entry;
+				entry->m_prev = m_productionQueueTail;
 			}
 			else
-			{
-				production->m_ra3UpgradeToResearch = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade( name ) : nullptr;
-				if ( production->m_ra3UpgradeToResearch == nullptr )
-				{
-					DEBUG_CRASH( ( "RA3ProductionUpdate::xfer - Cannot find upgrade '%s'", name.str() ) );
-					throw SC_INVALID_DATA;
-				}
-			}
-
-			xfer->xferUser( &production->m_productionID, sizeof( ProductionID ) );
-			xfer->xferReal( &production->m_percentComplete );
-			xfer->xferInt( &production->m_framesUnderConstruction );
-			xfer->xferInt( &production->m_productionQuantityTotal );
-			xfer->xferInt( &production->m_productionQuantityProduced );
-			xfer->xferInt( (Int *)&production->m_exitDoor );
-			if ( version >= 2 )
-				xfer->xferBool( &production->m_onHold );
-			if ( version >= 3 )
-			{
-				xfer->xferBool( &production->m_paysAsBuilt );
-				xfer->xferInt( &production->m_cost );
-				xfer->xferInt( &production->m_paid );
-			}
+				m_productionQueue = entry;
+			m_productionQueueTail = entry;
+			xferEntry( xfer, entry, version );
 		}
 	}
 
 	xfer->xferUser( &m_uniqueID, sizeof( ProductionID ) );
 	xfer->xferUnsignedInt( &m_productionCount );
 	xfer->xferUnsignedInt( &m_constructionCompleteFrame );
-	xfer->xferUser( &m_doors, sizeof( DoorInfo ) * DOOR_COUNT_MAX );
+	xfer->xferUser( &m_doors, sizeof( m_doors ) );
 	m_clearFlags.xfer( xfer );
 	m_setFlags.xfer( xfer );
 	xfer->xferBool( &m_flagsDirty );
+	if ( version < 4 )
+		return;
 
-	if ( version >= 4 )
-	{
-		Bool hasCQ = ( m_constructionQueue != nullptr );
-		xfer->xferBool( &hasCQ );
-		if ( hasCQ )
-		{
-			if ( xfer->getXferMode() == XFER_LOAD && m_constructionQueue == nullptr )
-			{
-				std::vector<AsciiString> queues;
-				queues.push_back( "MAIN_STRUCTURE" );
-				m_constructionQueue = new RA3ConstructionQueue( getObject(), queues );
-			}
-			m_constructionQueue->xfer( xfer );
-		}
-	}
+	Bool yard = m_constructionQueue != nullptr;
+	xfer->xferBool( &yard );
+	if ( !yard )
+		return;
+	if ( m_constructionQueue == nullptr )
+		m_constructionQueue = new RA3ConstructionQueue( getObject(), std::vector<AsciiString>( 1, AsciiString( "MAIN_STRUCTURE" ) ) );
+	m_constructionQueue->xfer( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1518,3 +1359,7 @@ void RA3ProductionUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
 }
+
+//-------------------------------------------------------------------------------------------------
+// GGC_RA3_PRODUCTION_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+#include "RA3ProductionUpdateOld.inl"

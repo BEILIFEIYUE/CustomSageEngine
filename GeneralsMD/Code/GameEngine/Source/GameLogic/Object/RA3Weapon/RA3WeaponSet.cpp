@@ -1237,6 +1237,17 @@ Bool RA3WeaponSet::ra3IsSourceForceAttacking(const Object *source, Bool explicit
 
 static Bool weaponTakes(const RA3Weapon *weapon, const Object *source, const Object *victim, Bool isForced = FALSE);
 
+/// CHOICE_PREFIRE: 79B8D0 has a weapon in its states 0 and 1 (Ready, PreFire) as ready. Before (=1): the state 0 alone, so one that had
+/// begun to aim lost to another that had not
+static Bool ra3ReadyForChoice(const RA3Weapon *weapon)
+{
+	const WeaponStatus status = weapon->getStatus();
+	if (status == READY_TO_FIRE)
+		return TRUE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHOICE_PREFIRE_OLD");
+	return status == PRE_ATTACK && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (5)) Red Alert 3: what one of its weapon slots chooses (IDA round 5: 0x79B8D0, 0x712FE0, 0x6DED20, 0x6F8B60).
 	The candidates are the slot's weapons, in their Ordering, that can target the victim (its classes, its nuggets:
@@ -1293,7 +1304,7 @@ Int RA3WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *v
 		if (!weaponTakes(weapon, obj, victim, ra3IsTargetForceAttacked(obj, victim)))
 			continue;
 		const Bool ready = m_curWeaponTemplateSet->isNoInterleavedFiring() ? weapon->getStatus() != OUT_OF_AMMO
-		                                                                    : weapon->getStatus() == READY_TO_FIRE;
+		                                                                    : ra3ReadyForChoice(weapon);
 		const Int bucket = dist >= weapon->getTemplate()->getRA3MinimumAttackRange() && ready ? 0 : 1;
 		const Real maxRange = weapon->getAttackRange(obj);
 		Real v = 0.0f;
@@ -1800,129 +1811,139 @@ Bool RA3WeaponSet::isAnyWithinTargetPitch(const Object* obj, const Object* victi
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (83AEE0's first gates, E1; the statuses and the enclosing container are the target record's there, 7FE650) both alive and two, the victim
+/// one that can be shot at by that kind of order
+static Bool victimOpen( const Object *source, const Object *victim, CommandSourceType commandSource )
+{
+	if (source == nullptr || victim == nullptr || source == victim)
+		return FALSE;
+	for (const Object *each : { source, victim })
+		if (each->isEffectivelyDead() || each->isDestroyed())
+			return FALSE;
+	if (victim->isKindOf( KINDOF_UNATTACKABLE ) || victim->testStatus( OBJECT_STATUS_MASKED ))
+		return FALSE;
+	return commandSource != CMD_FROM_AI || !victim->testStatus( OBJECT_STATUS_NO_ATTACK_FROM_AI );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** whom a player's plain order may be aimed at: an enemy, what a script made targetable, a mine not an ally's; with FRIEND_WEAPON_TARGET an
+	ally, left to its weapons' RadiusDamageAffects (E272; R52-79 = R52C-16: 83AEE0 -> 79A620 -> 713950). The AI's and the scripts' orders
+	are not asked. The original leaves a neutral to its weapons too; whether a plain click then attacks it is not known: refused as before */
+static Bool playerMayAim( const Object *victim, Relationship seen, Relationship real )
+{
+	if (seen == ENEMIES || ( seen == ALLIES && RA3WeaponSet::ra3FriendWeaponTargetOn() ))
+		return TRUE;
+	return real != ALLIES && victim->testScriptStatusBit( OBJECT_STATUS_SCRIPT_TARGETABLE );
+}
+
+//-------------------------------------------------------------------------------------------------
 CanAttackResult RA3WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType attackType, const Object* source, const Object* victim, CommandSourceType commandSource, WeaponSlotType specificSlot ) const
 {
-
-	// basic sanity checks.
-	if (!source ||
-			!victim ||
-			source->isEffectivelyDead() ||
-			victim->isEffectivelyDead() ||
-			source->isDestroyed() ||
-			victim->isDestroyed() ||
-			victim == source)
+	const Bool forced = isForcedAttack( attackType );
+	if (!victimOpen( source, victim, commandSource ) || RA3Visibility::preventsAttack( source, victim, forced ))
 		return ATTACKRESULT_NOT_POSSIBLE;
 
-// ----- examine VICTIM to determine legality of attack
-
-	//
-	// an "OBJECT_STATUS_MASKED" object is not really a valid target for attacking, this masked
-	// status is an "override" that can be applied to objects that are otherwise totally
-	// valid targets when we really really really don't want anything in the world
-	// being able to attack stuff
-	//
-	if (victim->testStatus(OBJECT_STATUS_MASKED))
+	const Bool plainOrder = !forced && commandSource == CMD_FROM_PLAYER;
+	const Relationship real = source->getRelationship( victim );
+	const Bool looseMine = victim->isKindOf( KINDOF_MINE ) && real != ALLIES;
+	if (plainOrder && !looseMine && !playerMayAim( victim, real, real ))
 		return ATTACKRESULT_NOT_POSSIBLE;
 
-	// And this is the KINDOF version, for things that aren't really game objects, but need to have "life"
-	// so they can have lifetimeupdates and vision
-	if (victim->isKindOf(KINDOF_UNATTACKABLE))
+	const Object *inside = victim->getContainedBy();
+	if (inside != nullptr && inside->getContain()->isEnclosingContainerFor( victim ))
 		return ATTACKRESULT_NOT_POSSIBLE;
 
-	// this object is not currently auto-acquireable
-	if (victim->testStatus(OBJECT_STATUS_NO_ATTACK_FROM_AI) && commandSource == CMD_FROM_AI)
-		return ATTACKRESULT_NOT_POSSIBLE;
-
-	if (RA3Visibility::preventsAttack(source, victim, isForcedAttack(attackType)))
-		return ATTACKRESULT_NOT_POSSIBLE;
-
-	// If the victim is fully fogged or fully shrouded, then we cannot attack them
-	// GS -- Shroud only applies in decision making to Player owned objects and when the source is not from script
-	// SRJ -- ignore shroud checks if mode is CONTINUED and the target is immobile, since presumably
-	// we know where it is (and it's not going anywhere); this prevents wonky behavior if you have planes attack
-	// a deshrouded thing, which becomes reshrouded before they get there (basically the planes circle once in order
-	// to deshroud it again, and get nailed by AA fire in the meantime)
-
-	// GS -- Fog no longer prevents attacking at all.  it prevents targeting in findClosestEnemy.  Leaving this
-	// here commented out to show that shroud should not be checked.
-//  const Player* sourceController = source->getControllingPlayer();
-//	if( sourceController
- //   && sourceController->getPlayerType() == PLAYER_HUMAN
-//		&& commandSource != CMD_FROM_SCRIPT
-//		&& !(isContinuedAttack(attackType) && victim->isKindOf(KINDOF_IMMOBILE))
-//		&&  victim->getShroudedStatus(sourceController->getPlayerIndex()) >= OBJECTSHROUD_FOGGED
-//		)
-//	{
-//		return ATTACKRESULT_NOT_POSSIBLE;
-//	}
-
-	//
-	// At least one of the following must be true:
-	//
-	// -- victim is our enemy
-	// -- victim is a Bridge Tower (they are always neutral)
-	// -- victim is a non-allied Mine
-	// -- attack mode is force attack
-	//
-	// if none of the above is true, we can't attack. sorry!
-	//
-	Relationship r = source->getRelationship(victim);
-	const Bool ra3FriendTarget = ra3FriendWeaponTargetOn();
-	if (r != ENEMIES &&
-			!isForcedAttack(attackType) &&
-// GS			!victim->isKindOf( KINDOF_BRIDGE_TOWER ) && // Repairing bridges cut 12/12/02, so attacking is too
-			!(victim->isKindOf( KINDOF_MINE ) && r != ALLIES))
+	// a building held by others is taken for whose it looks
+	const ContainModuleInterface *holds = plainOrder ? victim->getContain() : nullptr;
+	const Player *looks = holds != nullptr ? holds->getApparentControllingPlayer( source->getControllingPlayer() ) : nullptr;
+	if (looks != nullptr)
 	{
-		//Only reject this if the command is from a player. If scripts or AI order attacks, they don't
-		//care about relationships (and fixes broken scripts).
-		// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16, 83AEE0 -> 79A620 -> 713950, E2 + test29-1-p40 E3) an ally is
-		// passed on to the weapons' own RadiusDamageAffects (ALLIES) and nugget tests instead of being rejected here
-		if( commandSource == CMD_FROM_PLAYER && !(ra3FriendTarget && r == ALLIES) &&
-				(!victim->testScriptStatusBit( OBJECT_STATUS_SCRIPT_TARGETABLE ) || r == ALLIES) )
-		{
-			//Unless the object has a map property that sets it to be targetable (and not allied), then give up.
+		const Relationship seen = source->getTeam() != nullptr ? source->getTeam()->getRelationship( looks->getDefaultTeam() ) : real;
+		if (!playerMayAim( victim, seen, real ))
 			return ATTACKRESULT_NOT_POSSIBLE;
-		}
 	}
 
-	// if the victim is contained within an enclosing container, it cannot be attacked directly
-	const Object* victimsContainer = victim->getContainedBy();
-	if (victimsContainer != nullptr && victimsContainer->getContain()->isEnclosingContainerFor(victim) == TRUE)
-	{
-		return ATTACKRESULT_NOT_POSSIBLE;
-	}
-
-	// check if the container has an apparent controller, that controller must be an enemy
-	// (unless this is a force-attack)
-	if (!isForcedAttack(attackType))
-	{
-		const ContainModuleInterface* victimContain = victim->getContain();
-		if (victimContain)
-		{
-			const Player* victimApparentController = victimContain->getApparentControllingPlayer(source->getControllingPlayer());
-			const Relationship appRel = (victimApparentController && source->getTeam())
-				? source->getTeam()->getRelationship(victimApparentController->getDefaultTeam()) : r;
-			if (victimApparentController && appRel != ENEMIES)
-			{
-				//Only reject this if the command is from a player. If scripts or AI order attacks, they don't
-				//care about relationships (and fixes broken scripts).
-				if( commandSource == CMD_FROM_PLAYER && !(ra3FriendTarget && appRel == ALLIES) &&
-						(!victim->testScriptStatusBit( OBJECT_STATUS_SCRIPT_TARGETABLE ) || r == ALLIES) )
-				{
-					//Unless the object has a map property that sets it to be targetable (and not allied), then give up.
-					return ATTACKRESULT_NOT_POSSIBLE;
-				}
-			}
-		}
-	}
-
-	//Check if the shot itself is valid!
-	CanAttackResult shotRes = getAbleToUseWeaponAgainstTarget( attackType, source, victim, victim->getPosition(), commandSource, specificSlot );
+	const CanAttackResult can = getAbleToUseWeaponAgainstTarget( attackType, source, victim, victim->getPosition(), commandSource, specificSlot );
 	// (E272, FRIEND_WEAPON_TARGET: R52-79 = R52C-18, B107E0 line 160 E2 + test29-1-p40 E3) outside force-attack mode, a player hover/click
 	// that no weapon accepts falls back to the plain arrow / move handler (NOT_POSSIBLE), never the cant-attack cursor (INVALID_SHOT)
-	if (ra3FriendTarget && commandSource == CMD_FROM_PLAYER && !isForcedAttack(attackType) && shotRes == ATTACKRESULT_INVALID_SHOT)
+	return can == ATTACKRESULT_INVALID_SHOT && plainOrder && ra3FriendWeaponTargetOn() ? ATTACKRESULT_NOT_POSSIBLE : can;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// ABLE_PER_WEAPON. Before (=1, Command & Conquer 3's and Kane's Wrath's): one weapon's reach with another's leave to hurt
+static Bool ra3AblePerWeaponOn(const Object *source)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ABLE_PER_WEAPON_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && RA3WeaponSet::cast(source->getWeaponSet()) != nullptr &&
+		!(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// a weapon may be fired at a place: one that takes land or water at all, and what is there (759680)
+static Bool weaponTakesPlace(const RA3Weapon *weapon, const Object *source, const Coord3D *pos)
+{
+	const Int anti = weapon->getAntiMask();
+	if ((anti & (WEAPON_ANTI_LAND | WEAPON_ANTI_WATER)) == 0 || !weapon->getTemplate()->ra3ChoiceStatusAllows(source))
+		return FALSE;
+	const Bool onWater = TheTerrainLogic != nullptr && TheTerrainLogic->isUnderwater(pos->x, pos->y);
+	return RA3WeaponSet::antiAllows(anti, weapon->getForbiddenAntiMask(), onWater ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// in reach from where it stands; one in a garrison, from the window it would fire at (ours: 759420 asks from its own place)
+static Bool weaponReaches(const RA3Weapon *weapon, const Object *source, const Object *victim, const Coord3D *pos)
+{
+	const Object *inside = source->getContainedBy();
+	ContainModuleInterface *contain = inside != nullptr ? inside->getContain() : nullptr;
+	if (contain != nullptr && contain->isGarrisonable() && contain->isEnclosingContainerFor(source))
+	{
+		Coord3D at = *pos, window;
+		return contain->calcBestGarrisonPosition(&window, &at) &&
+			weapon->isSourceObjectWithGoalPositionWithinAttackRange(source, &window, victim, &at);
+	}
+	return victim != nullptr ? weapon->isWithinAttackRange(source, victim) : weapon->isWithinAttackRange(source, pos);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** what one weapon can do about the target (759420, a place 759680; E1): nothing when it does not take it or is out of ammo and does not
+	reload by itself (747260: its state 4); no clear shot while its clip is empty and it does not reload by itself; now, when in reach; else
+	after moving, but nothing for one that cannot move. Neither the damage to expect nor MinTargetPitch / MaxTargetPitch is asked */
+static CanAttackResult weaponCan(const RA3Weapon *weapon, AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos)
+{
+	const Bool selfReloads = weapon->getAutoReloadsClip();
+	if (!selfReloads && weapon->getStatus() == OUT_OF_AMMO)
 		return ATTACKRESULT_NOT_POSSIBLE;
-	return shotRes;
+	if (!(victim != nullptr ? weaponTakes(weapon, source, victim, isForcedAttack(attackType)) : weaponTakesPlace(weapon, source, pos)))
+		return ATTACKRESULT_NOT_POSSIBLE;
+	if (!selfReloads && weapon->ra3ClipRounds() == 0)
+		return ATTACKRESULT_INVALID_SHOT;
+	if (weaponReaches(weapon, source, victim, pos))
+		return ATTACKRESULT_POSSIBLE;
+	// (ours: one in a container does not move out to attack)
+	const Bool stays = source->isKindOf(KINDOF_IMMOBILE) || source->getContainedBy() != nullptr;
+	return stays && attackType != ATTACK_TUNNEL_NETWORK_GUARD ? ATTACKRESULT_NOT_POSSIBLE : ATTACKRESULT_POSSIBLE_AFTER_MOVING;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (79A620, E1) the best any of its weapons can do, else of its riders that may fire out (759820). None while it is UNPACKING (+148 bit 2,
+	status 162). INVALID_SHOT when nothing can: our callers' word for the original's 0 here */
+CanAttackResult RA3WeaponSet::ra3AbleAgainst( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const
+{
+	if (RA3WeaponStatuses::isOn(source, "UNPACKING"))
+		return ATTACKRESULT_INVALID_SHOT;
+	CanAttackResult best = ATTACKRESULT_NOT_POSSIBLE;
+	const Int only = isCurWeaponLocked() ? (Int)m_curWeapon : (Int)specificSlot;	// (-1: any)
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT && best != ATTACKRESULT_POSSIBLE; ++i)
+		if (m_weapons[i] != nullptr && (only < 0 || only == i))
+			best = max(best, weaponCan(m_weapons[i], attackType, source, victim, pos));
+
+	ContainModuleInterface *contain = source->getContain();
+	const ContainedItemsList *riders = contain != nullptr && contain->isPassengerAllowedToFire() ? contain->getContainedItemsList() : nullptr;
+	if (riders != nullptr)
+		for (ContainedItemsList::const_iterator it = riders->begin(); it != riders->end() && best != ATTACKRESULT_POSSIBLE; ++it)
+			if ((*it)->isAbleToAttack())
+				best = max(best, (*it)->getAbleToUseWeaponAgainstTarget(attackType, victim, pos, commandSource));
+	return max(best, ATTACKRESULT_INVALID_SHOT);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1931,6 +1952,8 @@ CanAttackResult RA3WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType at
 //supports both victim or position.
 CanAttackResult RA3WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const
 {
+	if (ra3AblePerWeaponOn(source) && (victim != nullptr || pos != nullptr))
+		return ra3AbleAgainst(attackType, source, victim, victim != nullptr ? victim->getPosition() : pos, commandSource, specificSlot);
 
 	//First determine if we are attacking an object or the ground and get the
 	//appropriate weapon anti mask.

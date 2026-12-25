@@ -369,6 +369,28 @@ private:
 	AudioEventRTS m_ra3FireSoundPerClip;
 	UnsignedInt m_ra3FiringDuration = 0;
 	UnsignedInt m_ra3Times[RA3_TIME_COUNT][2] = {};	///< (S3-2) frames: hasRA3Times
+	struct Shot;		///< (fireWeaponTemplate) one shot and its steps
+public:
+	/// its shots at a place stray by the weapon's own memory (RA3Weapon::ra3StrayFor), not in fireWeaponTemplate: a Red Alert 3 weapon, not
+	/// Uprising's (its executable not read for this), unless GGC_RA3_SCATTER_PLACE_OLD=1
+	Bool ra3PlaceStrays() const;
+	/// (713BD0 with no object) a place within ScatterRadius of it, all round, as high as it: the way drawn when there is a radius, the angle always
+	Coord3D ra3StrayedFrom( const Coord3D &place ) const;
+	/// its misses at an object are settled when the weapon chooses its aim point (RA3Weapon::ra3Reacquire), not as it fires: MISS_KEPT, a
+	/// Red Alert 3 weapon, not Uprising's; GGC_RA3_MISS_KEPT_OLD=1: as it fires
+	Bool ra3KeepsMisses() const;
+	/// (6F9550, 713BD0) a miss of that object now, and where it lands: at a scatter radius against it always, else by HitPercentage
+	Bool ra3RollMiss( const Object *source, const Object *victim, Coord3D &lands ) const;
+	/// (6F9460) the radius it scatters in against that object
+	Real ra3ScatterAt( const Object *source, const Object *victim ) const;
+private:
+	Real aimShot( Shot &shot ) const;
+	Bool shotReaches( const Shot &shot, Real distSqr, Bool ignoreRanges ) const;
+	void drawShot( const Shot &shot, const Weapon *weapon ) const;
+	void strayShot( Shot &shot ) const;
+	void logMiss( const Shot &shot, Real dx, Real dy ) const;
+	UnsignedInt strikeShot( const Shot &shot, Bool inflictDamage ) const;
+	void launchShot( const Shot &shot, ObjectID *projectileID ) const;
 	Bool m_ra3TimesGiven = FALSE;
 	Int m_ra3PreAttackPer = 0;				///< (IDA round 14) getRA3PreAttackPer
 	const RA3ObjectFilter *m_combinedAttackFilter = nullptr;	///< getCombinedAttackFilter

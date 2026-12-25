@@ -82,6 +82,8 @@ public:
 private:
 	UnsignedInt calcSleepDelay(UnsignedInt minFrames, UnsignedInt maxFrames);
 	UnsignedInt scheduleNextCountdown(UnsignedInt now);
+	void planCountdown();
+	UnsignedInt framesToNextEvent() const;
 
 	UnsignedInt m_dieFrame;
 	UnsignedInt m_startFrame = 0;

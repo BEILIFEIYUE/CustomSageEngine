@@ -96,14 +96,16 @@ void RA3InactiveBody::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Xfer method: version 1, initial version */
+/** (6D5CB0) version 2: whether its death was told; 1: not saved */
 //-------------------------------------------------------------------------------------------------
 void RA3InactiveBody::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	BodyModule::xfer( xfer );
+	if (version >= 2)
+		xfer->xferBool( &m_dieCalled );
 }
 
 //-------------------------------------------------------------------------------------------------

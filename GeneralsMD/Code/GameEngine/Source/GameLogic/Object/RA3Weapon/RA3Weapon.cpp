@@ -507,7 +507,10 @@ void RA3Weapon::ra3Reacquire(const Object *source, const Object *victim)
 	local.zero();
 	Bool fixed = FALSE;
 	m_ra3AimVictim = victim->getID();
-	m_ra3AimValid = ra3PickContactPoint(source->getPosition(), victim, ra3Template(),
+	// (747810, E1) nothing is chosen with IgnoresContactPoints, a miss neither; a miss leaves no point on the victim, and draws none
+	m_ra3AimMissed = ra3Template()->ra3KeepsMisses() && !ra3Template()->isRA3IgnoresContactPoints() &&
+		ra3Template()->ra3RollMiss(source, victim, m_ra3AimLands);
+	m_ra3AimValid = !m_ra3AimMissed && ra3PickContactPoint(source->getPosition(), victim, ra3Template(),
 		ra3ProjectileIgnoresContactPoints(ra3Template()->getProjectileTemplate()), local, fixed);
 	m_ra3AimLocal = local;
 	m_ra3AimFixed = fixed;
@@ -516,6 +519,19 @@ void RA3Weapon::ra3Reacquire(const Object *source, const Object *victim)
 		fprintf(stderr, "[contact] f%u %s (ReAcquire %d) -> %s %u: %s, local %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
 			ra3Template()->getName().str(), ra3Template()->getRA3ReAcquire(), victim->getTemplate()->getName().str(), (unsigned)victim->getID(),
 			m_ra3AimValid ? (fixed ? "kept, fixed" : "kept") : "none", local.x, local.y, local.z);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Weapon::ra3KeptMiss(const Object *victim, Bool &missed, Coord3D &lands) const
+{
+	if (!ra3ReacquireOn() || !ra3Template()->ra3KeepsMisses())
+		return FALSE;
+	const Bool chosen = m_ra3AimVictim == victim->getID();
+	if (!chosen && !( m_ra3Temp && !m_ra3Ability ))		// (a temporary weapon chooses nothing: it does not miss, 79F930)
+		return FALSE;
+	missed = chosen && m_ra3AimMissed;
+	lands = m_ra3AimLands;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1353,88 +1369,62 @@ Bool RA3Weapon::computeApproachTarget(const Object *source, const Object *target
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3Weapon::isWithinAttackRange(const Object *source, const Coord3D* pos) const
+/// the square of the distance to the first of a bridge's two attack points within reach, else to the second; dist measures one
+template< class Measure >
+static Real bridgeDistSqr( const Object *bridge, Real reachSqr, Measure dist )
 {
-	Real distSqr = ThePartitionManager->getDistanceSquared( source, pos, ATTACK_RANGE_CALC_TYPE );
-	Real attackRangeSqr = sqr(getAttackRange(source));
-	// OpenCNC (IDA round 14, 14.1.2: 81C350, 6F7E20, 713770): Red Alert 3's range at a place is 5 less again than at an
-	// object (AttackRange - 5 there, - 10 here)
-	if (ra3RangeRules() && RA3WeaponTemplate::ra3Round14On())
-		attackRangeSqr = sqr(max(0.0f, getAttackRange(source) - 5.0f));
-	Real minAttackRangeSqr = sqr(ra3Template()->getMinimumAttackRange());
-#ifdef RATIONALIZE_ATTACK_RANGE
-	if (distSqr < minAttackRangeSqr)
-#else
-	if (distSqr < minAttackRangeSqr-0.5f)
-#endif
-	{
-		return false;
-	}
-	return (distSqr <= attackRangeSqr);
+	TBridgeAttackInfo ends;
+	TheTerrainLogic->getBridgeAttackPoints( bridge, &ends );
+	const Real first = dist( &ends.attackPoint1 );
+	return first <= reachSqr ? first : dist( &ends.attackPoint2 );
 }
 
 //-------------------------------------------------------------------------------------------------
+/** WEAPON_REACH: 725950 is asked for where the owner stands too (ra3ReachesFrom). Before (=1, Command & Conquer 3's and Kane's Wrath's):
+	the bounding circles alone, no height, no centre rule, no box's edge, no layers, no slack on the least range */
+/*static*/ Bool RA3Weapon::ra3ReachOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_REACH_OLD");
+	return ra3GoalRangeOn() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Weapon::isWithinAttackRange(const Object *source, const Coord3D* pos) const
+{
+	if (ra3ReachOn())
+		return ra3ReachesFrom( source, *source->getPosition(), nullptr, pos );
+	Real reach = getAttackRange( source );
+	if (ra3RangeRules() && RA3WeaponTemplate::ra3Round14On())	// (81C350, 6F7E20: 5 less again at a place)
+		reach = max( 0.0f, reach - 5.0f );
+	const Real distSqr = ThePartitionManager->getDistanceSquared( source, pos, ATTACK_RANGE_CALC_TYPE );
+	return distSqr <= sqr( reach ) && distSqr >= sqr( ra3Template()->getMinimumAttackRange() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// a bridge: at either of its two attack points, as the attack machine has it
 Bool RA3Weapon::isWithinAttackRange(const Object *source, const Object *target) const
 {
-	Real distSqr;
-	Real attackRangeSqr = sqr(getAttackRange(source));
+	const Bool bridge = target->isKindOf( KINDOF_BRIDGE );
+	if (!bridge && ra3ReachOn())
+		return ra3ReachesFrom( source, *source->getPosition(), target, nullptr );
 
-	if( !target->isKindOf(KINDOF_BRIDGE) )
-	{
-		distSqr = ThePartitionManager->getDistanceSquared( source, target, ATTACK_RANGE_CALC_TYPE );
-	}
-	else
-	{
-		// Special case - bridges have two attackable points at either end.
-		TBridgeAttackInfo info;
-		TheTerrainLogic->getBridgeAttackPoints(target, &info);
-		distSqr = ThePartitionManager->getDistanceSquared( source, &info.attackPoint1, ATTACK_RANGE_CALC_TYPE );
-		if (distSqr>attackRangeSqr)
-		{
-			// Try the other one.
-			distSqr = ThePartitionManager->getDistanceSquared( source, &info.attackPoint2, ATTACK_RANGE_CALC_TYPE );
-		}
-	}
+	const Real reachSqr = sqr( getAttackRange( source ) );
+	auto dist = [source]( const auto *to ) { return ThePartitionManager->getDistanceSquared( source, to, ATTACK_RANGE_CALC_TYPE ); };
+	const Real distSqr = bridge ? bridgeDistSqr( target, reachSqr, dist ) : dist( target );
+	if (distSqr > reachSqr || distSqr < sqr( ra3Template()->getMinimumAttackRange() ))
+		return FALSE;
 
-	Real minAttackRangeSqr = sqr(ra3Template()->getMinimumAttackRange());
-#ifdef RATIONALIZE_ATTACK_RANGE
-	if (distSqr < minAttackRangeSqr)
-#else
-	if (distSqr < minAttackRangeSqr-0.5f)
-#endif
-	{
-		// too close. can't attack.
-		return false;
-	}
-
-	if( distSqr <= attackRangeSqr )
-	{
-		// Note - only compare contact weapons with structures.  If you do the collision check
-		// against vehicles, the attacker may get close enough to the vehicle to get crushed
-		// before it fires its weapon.  jba.
-		// OpenCNC (Red Alert 3, R11.5 (3)): not in Red Alert 3, whose range check is the range plus both objects' bounding
-		// radii (the original's 0x713770 with its callers): the Kirov's bombs (AttackRange 5: a range of 0, a "contact
-		// weapon" here) drop on the building it is over, it never touches it. GGC_RA3_CONTACT_OLD=1: as before
-		const Bool contactOld = (GGC_LOGIC_ENV("GGC_RA3_CONTACT_OLD") && GGC_LOGIC_ENV("GGC_RA3_CONTACT_OLD")[0] == '1');
-		const Bool ra3Range = !contactOld && TheGlobalData->m_ra3Only;
-		if( isContactWeapon() && target->isKindOf(KINDOF_STRUCTURE) && !ra3Range )
-		{
-			//We're close enough to fire off ranged weapons -- but in the case of contact weapons
-			//we want to do a more detailed check to see if we're actually colliding with the target.
-			ObjectIterator *iter = ThePartitionManager->iteratePotentialCollisions( source->getPosition(), source->getGeometryInfo(), 0.0f );
-			MemoryPoolObjectHolder hold( iter );
-			for( Object *them = iter->first(); them; them = iter->next() )
-			{
-				if( target == them )
-				{
-					return true;
-				}
-			}
-			return false;
-		}
-		return true;
-	}
-	return false;
+	// GGC_RA3_CONTACT_OLD=1, and an object of Red Alert 3's in Zero Hour's game: a contact weapon must touch a building
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_OLD");
+	const Bool rangeAlone = TheGlobalData->m_ra3Only && !( old != nullptr && old[0] == '1' );
+	if (rangeAlone || !isContactWeapon() || !target->isKindOf( KINDOF_STRUCTURE ))
+		return TRUE;
+	ObjectIterator *touching = ThePartitionManager->iteratePotentialCollisions( source->getPosition(), source->getGeometryInfo(), 0.0f );
+	MemoryPoolObjectHolder hold( touching );
+	const Object *it = touching->first();
+	while (it != nullptr && it != target)
+		it = touching->next();
+	return it != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1462,7 +1452,8 @@ Real RA3Weapon::getAttackRange(const Object *source) const
 	shooter (the target's height less the shooter's place's): AttackRange less 5; when the shooter is at least
 	RangeBonusMinHeight above it (-dz >= +12), plus RangeBonus (+16) and RangeBonusPerFoot (+20) for every foot beyond; 0
 	when RestrictedHeightRange (+168) is above 0 and |dz| beyond it, or the sum below 0; times the range bonus (6F9260:
-	ours the weapon bonus's RANGE, as getAttackRange; 7EF6F0's cap with the owner's +132 0x20000000: not ours); with
+	ours the weapon bonus's RANGE, as getAttackRange); one INSIDE_GARRISON (+132 0x20000000, status 61) with a bonus above 1 sees no
+	farther than its vision and its own circle (7EF6F0: garrisonedReach), and that is all of it, whatever its clip; with
 	ScaleAttackRangeByAmmoRemaining (+295) times the clip's share left (as getAttackRange). With none of the height
 	fields it is getAttackRange (the same arithmetic). Without Red Alert 3's range rules (ra3RangeRules: GGC_RA3_RANGE_OLD=1,
 	not Red Alert 3): getAttackRange */
@@ -1480,7 +1471,10 @@ Real RA3Weapon::getRA3Reach(const Object *source, Real dz) const
 	if ((restricted > 0.0f && fabs(dz) > restricted) || reach < 0.0f)
 		reach = 0.0f;
 	reach = reach * bonus.getField(WeaponBonus::RANGE);
-	reach = SageUnitAISettings::get().garrisonedReach(source, bonus.getField(WeaponBonus::RANGE), reach);
+	const Real capped = SageUnitAISettings::get().garrisonedReach(source, bonus.getField(WeaponBonus::RANGE), reach);
+	if (capped < reach && ra3ReachOn())
+		return capped;
+	reach = capped;
 	if (ra3Template()->isRA3ScaleRangeByAmmo() && ra3Template()->getClipSize() > 0)
 		return reach * (Real)m_ammoInClip / (Real)ra3Template()->getClipSize();
 	return reach;
@@ -1786,7 +1780,19 @@ Bool RA3Weapon::privateFireWeapon(
 		}
 		else
 		{
-			ra3Template()->fireWeaponTemplate(sourceObj, m_wslot, m_curBarrel, victimObj, victimPos, bonus, isProjectileDetonation, ignoreRanges, this, projectileID, inflictDamage );
+			// (79BDE0, E1) at a place: PRE_FIRE strays each shot as it is fired, PER_SHOT the next one once this is fired, so the first at a new
+			// place does not; the others never. A temporary weapon has no such states (79F930, 79F9F0)
+			const Bool atPlace = victimObj == nullptr && victimPos != nullptr && !isProjectileDetonation && !m_ra3Temp && ra3Template()->ra3PlaceStrays();
+			const Int when = ra3Template()->getRA3ReAcquire();
+			if (!atPlace || m_ra3StrayOf.x != victimPos->x || m_ra3StrayOf.y != victimPos->y || m_ra3StrayOf.z != victimPos->z)
+				m_ra3StrayOn = FALSE;
+			if (atPlace && when == RA3_REACQUIRE_PRE_FIRE)
+				ra3StrayFor(*victimPos);
+			const Coord3D strayed = m_ra3StrayTo;
+			ra3Template()->fireWeaponTemplate(sourceObj, m_wslot, m_curBarrel, victimObj, m_ra3StrayOn ? &strayed : victimPos, bonus,
+				isProjectileDetonation, ignoreRanges, this, projectileID, inflictDamage );
+			if (atPlace && when == RA3_REACQUIRE_PER_SHOT)
+				ra3StrayFor(*victimPos);
 		}
 
 		m_lastFireFrame = now;
@@ -2972,31 +2978,20 @@ Bool RA3Weapon::ra3ReachesFrom(const Object *source, const Coord3D &from, const 
 
 //-------------------------------------------------------------------------------------------------
 /// whether it reaches the target from another place of its owner's (a path's end, a cell)
+// (804620: the attack's places are asked with 725950 from each. GGC_RA3_GOAL_RANGE_OLD=1, and a bridge: a quarter of a cell off either end)
 Bool RA3Weapon::isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const
 {
-	// (804620: the attack's places are asked with 725950 from each. GGC_RA3_GOAL_RANGE_OLD=1: a quarter of a cell off either end, as below)
-	if (ra3GoalRangeOn() && !(target != nullptr && target->isKindOf(KINDOF_BRIDGE)))
-		return ra3ReachesFrom(source, *goalPos, target, targetPos);
-	Real distSqr;
-	// undersized by 1/4 of a pathfind cell, so that the goal is not teetering on the edge of firing range
-	const Real attackRangeSqr = sqr(getAttackRange(source)-(PATHFIND_CELL_SIZE_F*0.25f));
-	if (target == nullptr)
-		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, targetPos, ATTACK_RANGE_CALC_TYPE );
-	else if (target->isKindOf(KINDOF_BRIDGE))
+	const Bool bridge = target != nullptr && target->isKindOf( KINDOF_BRIDGE );
+	if (!bridge && ra3GoalRangeOn())
+		return ra3ReachesFrom( source, *goalPos, target, targetPos );
+	const Real margin = PATHFIND_CELL_SIZE_F * 0.25f;
+	const Real reachSqr = sqr( getAttackRange( source ) - margin );
+	auto dist = [source, goalPos]( const auto *to )
 	{
-		// a bridge has two attackable points, one at either end
-		TBridgeAttackInfo info;
-		TheTerrainLogic->getBridgeAttackPoints(target, &info);
-		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, &info.attackPoint1, ATTACK_RANGE_CALC_TYPE );
-		if (distSqr > attackRangeSqr)
-			distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, &info.attackPoint2, ATTACK_RANGE_CALC_TYPE );
-	}
-	else
-		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, target, ATTACK_RANGE_CALC_TYPE );
-
-	if (distSqr < sqr(ra3Template()->getMinimumAttackRange()+(PATHFIND_CELL_SIZE_F*0.25f)))
-		return false;
-	return (distSqr <= attackRangeSqr);
+		return ThePartitionManager->getGoalDistanceSquared( source, goalPos, to, ATTACK_RANGE_CALC_TYPE );
+	};
+	const Real distSqr = bridge ? bridgeDistSqr( target, reachSqr, dist ) : target != nullptr ? dist( target ) : dist( targetPos );
+	return distSqr <= reachSqr && distSqr >= sqr( ra3Template()->getMinimumAttackRange() + margin );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3133,6 +3128,14 @@ void RA3Weapon::transferNextShotStatsFrom( const Weapon &weapon )
 		m_ra3EnterDue = own->m_ra3EnterDue;	// (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: its Fire's end goes on with it; 0 with it off)
 }
 
+//-------------------------------------------------------------------------------------------------
+void RA3Weapon::ra3StrayFor( const Coord3D &place )
+{
+	m_ra3StrayOf = place;
+	m_ra3StrayTo = ra3Template()->ra3StrayedFrom( place );
+	m_ra3StrayOn = TRUE;
+}
+
 // ------------------------------------------------------------------------------------------------
 /** Xfer
 	* Version Info:
@@ -3151,6 +3154,9 @@ void RA3Weapon::xfer( Xfer *xfer )
 	// rules-4 game with it on (GGC_RA3_WEAPON_DRAW_ENTER_OLD unset); version 5's fields with it
 	if( xfer->getXferMode() != XFER_CRC && ra3DrawEnterOn() )
 		currentVersion = 6;
+	// version 7: and where its next shot at a place strays to, written only by a weapon whose shots at a place do; version 6's fields with it
+	if( xfer->getXferMode() != XFER_CRC && ra3Template()->ra3PlaceStrays() )
+		currentVersion = 7;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -3272,5 +3278,13 @@ void RA3Weapon::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_ra3EnterDue );
 	else
 		m_ra3EnterDue = 0;
+	if( version >= 7 )
+	{
+		xfer->xferBool( &m_ra3StrayOn );
+		xfer->xferCoord3D( &m_ra3StrayOf );
+		xfer->xferCoord3D( &m_ra3StrayTo );
+	}
+	else
+		m_ra3StrayOn = FALSE;
 
 }

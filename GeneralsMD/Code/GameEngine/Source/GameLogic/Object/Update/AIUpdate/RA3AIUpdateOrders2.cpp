@@ -25,18 +25,21 @@
 
 #include "Common/ActionManager.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/Team.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3NotifyWhenAttackingBehavior.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3StateMachine.h"
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/TerrainLogic.h"
@@ -47,6 +50,13 @@
 static Bool asOriginal( const char *old )
 {
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the same, not for Command & Conquer 3's games: not read there
+static Bool asRA3( const char *old )
+{
+	return asOriginal(old) && !Sage::tiberiumGame();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -64,7 +74,7 @@ void RA3AIUpdateInterface::clearBlocked()
 	}
 }
 
-/// (76DC60, 76DD10, 6D9630: AI+784 and AI+976, the last one run AI+880 too, are -1) no command is kept to be given back
+/// (76DC60, 76DD10, 755E20, 755F10, 6D9630: AI+784 and AI+976, the last one run AI+880 too, are -1) no command is kept to be given back
 /// GGC_RA3_ORD_SLOTS_OLD=1: they stay
 void RA3AIUpdateInterface::dropKeptCommands( Bool lastToo )
 {
@@ -82,7 +92,7 @@ void RA3AIUpdateInterface::dropKeptCommands( Bool lastToo )
 	}
 }
 
-/// (76E690 and the other attacks: 6F7C60 / 6F7C10, weapon+36) after the state is set: entering it sets them back
+/// (6F7C60, else 6F7C10: the weapon in use, weapon+36) after the state is set: entering it sets them back
 void RA3AIUpdateInterface::setMaxShots( Int maxShotsToFire )
 {
 	if (Weapon *weapon = getObject()->getCurrentWeapon())
@@ -90,144 +100,177 @@ void RA3AIUpdateInterface::setMaxShots( Int maxShotsToFire )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// command 0: +88, 76D9D0, state 1
-void RA3AIUpdateInterface::privateMoveToPosition( const Coord3D *pos, CommandSourceType cmdSource )
+/// (717410, E1) an order to go somewhere: not for an IMMOBILE one, nor a disabled one (its command is kept: aiDoCommand). Its third
+/// test, a SIEGE_TOWER that is DEPLOYED, is not here: no object of the data is a SIEGE_TOWER
+Bool RA3AIUpdateInterface::mayBeSent() const
 {
-	if (!getObject()->isMobile())
-		return;
-	// (76D9D0) a module's move is an order as any other, whatever the unit does. Not one given inside this unit's own update: a
-	// temporary one for 20 seconds, as before (the original keeps a command given while the root runs, 787500 machine+121, and
-	// gives it at the next update: not here yet). GGC_RA3_ORD_AIMOVE_OLD=1: every such move of a busy unit is a temporary one
-	if (!isIdle() && cmdSource == CMD_FROM_AI && !isNewOrderFromAI() &&
-		(m_isInUpdate || !asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_AIMOVE_OLD"))))
-	{
-		setGoalPositionClipped(pos, cmdSource);
-		clearBlocked();
-		getStateMachine()->setTemporaryState(AI_MOVE_TO, LOGICFRAMES_PER_SECOND * 20);
-		return;
-	}
-	getStateMachine()->clear();
-	setGoalPositionClipped(pos, cmdSource);
-	clearBlocked();
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_MOVE_TO);
+	return getObject()->isMobile();
 }
 
-/// command 1: +100, 76DBA0, state 1
-void RA3AIUpdateInterface::privateMoveToObject( Object *obj, CommandSourceType cmdSource )
+/// (717410, then template +192 bit 26) an order to stay about a place: not for a PROJECTILE either
+Bool RA3AIUpdateInterface::mayBePosted() const
 {
-	if (m_isAiDead || !getObject()->isMobile())
-		return;
-	getStateMachine()->clear();
-	getStateMachine()->setGoalObject(obj);
-	clearBlocked();
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_MOVE_TO);
+	return mayBeSent() && !getObject()->isKindOf(KINDOF_PROJECTILE);
 }
 
-/// command 2: +144, 721CC0, state 27
-void RA3AIUpdateInterface::privateTightenToPosition( const Coord3D *pos, CommandSourceType cmdSource )
+/// (76E690, 76EA80: +1137 bit 3, which 79E800 and 6FC1A0 set by the map's extent, E2) one off the map takes no order to attack
+/// GGC_RA3_ORD_OFFMAP_OLD=1: it does
+Bool RA3AIUpdateInterface::offMapForAttack() const
 {
-	if (!getObject()->isMobile())
-		return;
-	getStateMachine()->clear();
-	getStateMachine()->setGoalObject(nullptr);
-	setGoalPositionClipped(pos, cmdSource);
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_MOVE_AND_TIGHTEN);
+	return getObject()->isOffMap() && asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_OFFMAP_OLD"));
 }
 
-/// command 3: +116, 76DC60, state 28
-void RA3AIUpdateInterface::privateMoveToAndEvacuate( const Coord3D *pos, CommandSourceType cmdSource )
+/// the end of every order: AI+80 its source, then the root's state (its vt+32)
+void RA3AIUpdateInterface::startRoot( AIStateType state, CommandSourceType cmdSource )
 {
-	if (!getObject()->isMobile())
-		return;
-	getStateMachine()->clear();
-	setGoalPositionClipped(pos, cmdSource);
-	clearBlocked();
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_MOVE_AND_EVACUATE);
-	dropKeptCommands(FALSE);	// (787500 notes this one as the last run after it)
-}
-
-/// command 4: +120, 76DD10, state 29 (no payload module is asked first)
-void RA3AIUpdateInterface::privateMoveToAndEvacuateAndExit( const Coord3D *pos, CommandSourceType cmdSource )
-{
-	if (!getObject()->isMobile())
-		return;
-	getStateMachine()->clear();
-	setGoalPositionClipped(pos, cmdSource);
-	clearBlocked();
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_MOVE_AND_EVACUATE_AND_EXIT);
-	dropKeptCommands(FALSE);
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3AIUpdateInterface::enterWaypointState( const Waypoint *way, CommandSourceType cmdSource, AIStateType state )
-{
-	getStateMachine()->clear();
-	getStateMachine()->setGoalWaypoint(way);
 	setLastCommandSource(cmdSource);
 	getStateMachine()->setState(state);
 }
 
-/// command 6: +148, 76E020, state 3; it leaves its formation (Object+1112 = 0), as with 0x2E, not with the team's 7 and 0x2F
-/// GGC_RA3_ORD_WAYFORM_OLD=1: it stays in it
+/// (717480, E1: 831880 for the AI's own target, 6F8A20 for each weapon slot's turret) they aim at it before the attack's state begins
+void RA3AIUpdateInterface::giveTarget( Object *victim )
+{
+	if (getCurrentVictim() != victim)
+		setCurrentVictim(victim);
+	const WhichTurretType turret = getWhichTurretForCurWeapon();
+	if (turret != TURRET_INVALID)
+		setTurretTargetObject(turret, victim, FALSE);
+	ra3SetSlotTurretTargets(victim, FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** command 0: +88, 76D9D0 (E1): may it be sent; the root cleared (vt+56); the goal (70CBA0); AI+400 and AI+1082 0; AI+80; state 1. Its
+	first step, the place it stood at to the locomotor's +12, is not here: 79C930 alone reads that, for CanMoveBackward, which no
+	locomotor of the data has. Its end facing (command 0x4A) is setRA3FinalFacing's; its sound (76D930) the control's */
+void RA3AIUpdateInterface::privateMoveToPosition( const Coord3D *pos, CommandSourceType cmdSource )
+{
+	if (!mayBeSent())
+		return;
+	// a module's move is an order as any other, whatever the unit does. Not one given inside this unit's own update: a temporary one for
+	// 20 seconds, as before (the original keeps a command given while the root runs, 787500 machine+121, and gives it at the next
+	// update: not here yet). GGC_RA3_ORD_AIMOVE_OLD=1: every such move of a busy unit is a temporary one
+	const Bool fromItself = cmdSource == CMD_FROM_AI && !isIdle() && !isNewOrderFromAI();
+	const Bool temporary = fromItself && (m_isInUpdate || !asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_AIMOVE_OLD")));
+	if (!temporary)
+		getStateMachine()->clear();
+	setGoalPositionClipped(pos, cmdSource);
+	clearBlocked();
+	if (temporary)
+		getStateMachine()->setTemporaryState(AI_MOVE_TO, LOGICFRAMES_PER_SECOND * 20);
+	else
+		startRoot(AI_MOVE_TO, cmdSource);
+}
+
+/// command 1: +100, 76DBA0 (E1): not a dead AI (AI+1086); the object and where it is; AI+400 and AI+1082 0; state 1
+void RA3AIUpdateInterface::privateMoveToObject( Object *obj, CommandSourceType cmdSource )
+{
+	if (isAiInDeadState() || !mayBeSent())
+		return;
+	AIStateMachine *root = getStateMachine();
+	root->clear();
+	root->setGoalObject(obj);
+	if (obj != nullptr)
+		root->setGoalPosition(obj->getPosition());
+	clearBlocked();
+	startRoot(AI_MOVE_TO, cmdSource);
+}
+
+/// command 2: +144, 721CC0 (E1): no goal object, the goal (70CBA0), state 27; the blocked count goes on
+void RA3AIUpdateInterface::privateTightenToPosition( const Coord3D *pos, CommandSourceType cmdSource )
+{
+	if (!mayBeSent())
+		return;
+	AIStateMachine *root = getStateMachine();
+	root->clear();
+	root->setGoalObject(nullptr);
+	setGoalPositionClipped(pos, cmdSource);
+	startRoot(AI_MOVE_AND_TIGHTEN, cmdSource);
+}
+
+/// commands 3 and 4: +116, 76DC60, state 28; +120, 76DD10, state 29 (E1; alike but for the state): as command 0, then no command is kept
+/// (787500 notes this one as the last run after it). No payload module is asked first
+void RA3AIUpdateInterface::goThenUnload( const Coord3D *pos, AIStateType state, CommandSourceType cmdSource )
+{
+	if (!mayBeSent())
+		return;
+	getStateMachine()->clear();
+	setGoalPositionClipped(pos, cmdSource);
+	clearBlocked();
+	startRoot(state, cmdSource);
+	dropKeptCommands(FALSE);
+}
+
+void RA3AIUpdateInterface::privateMoveToAndEvacuate( const Coord3D *pos, CommandSourceType cmdSource )
+{
+	goThenUnload(pos, AI_MOVE_AND_EVACUATE, cmdSource);
+}
+
+void RA3AIUpdateInterface::privateMoveToAndEvacuateAndExit( const Coord3D *pos, CommandSourceType cmdSource )
+{
+	goThenUnload(pos, AI_MOVE_AND_EVACUATE_AND_EXIT, cmdSource);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** along a waypoint path (E1): may it be sent; the root cleared; its waypoint (root+128, 7F0330); AI+80; the state. Those of one alone
+	(76E020, 76E0D0) first take it out of its formation (Object+1112 = 0), those of a team (76E140, 76E1A0) do not.
+	GGC_RA3_ORD_WAYFORM_OLD=1: it stays in it */
+void RA3AIUpdateInterface::startAlong( const Waypoint *way, AIStateType state, CommandSourceType cmdSource, Bool leavesFormation )
+{
+	if (!mayBeSent())
+		return;
+	if (leavesFormation && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_WAYFORM_OLD")))
+		getObject()->setFormationID(NO_FORMATION_ID);
+	getStateMachine()->clear();
+	getStateMachine()->setGoalWaypoint(way);
+	startRoot(state, cmdSource);
+}
+
+/// command 6: +148, 76E020, state 3
 void RA3AIUpdateInterface::privateFollowWaypointPath( const Waypoint *way, CommandSourceType cmdSource )
 {
-	if (!getObject()->isMobile())
-		return;
-	if (asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_WAYFORM_OLD")))
-		getObject()->setFormationID(NO_FORMATION_ID);
-	enterWaypointState(way, cmdSource, AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS);
+	startAlong(way, AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS, cmdSource, TRUE);
 }
 
 /// command 0x2E: +156, 76E0D0, state 5
 void RA3AIUpdateInterface::privateFollowWaypointPathExact( const Waypoint *way, CommandSourceType cmdSource )
 {
-	if (!getObject()->isMobile())
-		return;
-	if (asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_WAYFORM_OLD")))
-		getObject()->setFormationID(NO_FORMATION_ID);
-	enterWaypointState(way, cmdSource, AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT);
+	startAlong(way, AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT, cmdSource, TRUE);
 }
 
 /// command 7: +152, 76E140, state 2
 void RA3AIUpdateInterface::privateFollowWaypointPathAsTeam( const Waypoint *way, CommandSourceType cmdSource )
 {
-	if (getObject()->isMobile())
-		enterWaypointState(way, cmdSource, AI_FOLLOW_WAYPOINT_PATH_AS_TEAM);
+	startAlong(way, AI_FOLLOW_WAYPOINT_PATH_AS_TEAM, cmdSource, FALSE);
 }
 
 /// command 0x2F: +160, 76E1A0, state 4
 void RA3AIUpdateInterface::privateFollowWaypointPathAsTeamExact( const Waypoint *way, CommandSourceType cmdSource )
 {
-	if (getObject()->isMobile())
-		enterWaypointState(way, cmdSource, AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT);
+	startAlong(way, AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT, cmdSource, FALSE);
 }
 
-/// commands 9 and 10: +164, 76E3C0, state 6, or 7 out of a factory
+/// commands 9 and 10: +164, 76E3C0 (E1): may it be sent; the root cleared; the last point its goal; the points (root+88, 614BA0); AI+80;
+/// what it goes through, or nothing (AI+384); state 6, or 7 out of a factory
 void RA3AIUpdateInterface::privateFollowPath( std::vector<Coord3D> *path, Object *ignoreObject, CommandSourceType cmdSource, Bool exitProduction )
 {
-	if (!getObject()->isMobile())
+	if (!mayBeSent())
 		return;
-	getStateMachine()->clear();
-	if (!path->empty())
+	AIStateMachine *root = getStateMachine();
+	root->clear();
+	if (const size_t points = path->size())
 	{
-		const Coord3D goal = path->back();
-		getStateMachine()->setGoalPosition(&goal);
+		const Coord3D last = (*path)[points - 1];
+		root->setGoalPosition(&last);
 	}
-	getStateMachine()->setGoalPath(path);
-	setLastCommandSource(cmdSource);
-	ignoreObstacle(ignoreObject);
-	getStateMachine()->setState(exitProduction ? AI_FOLLOW_EXITPRODUCTION_PATH : AI_FOLLOW_PATH);
+	root->setGoalPath(path);
+	ignoreObstacleID(ignoreObject != nullptr ? ignoreObject->getID() : INVALID_ID);
+	startRoot(exitProduction ? AI_FOLLOW_EXITPRODUCTION_PATH : AI_FOLLOW_PATH, cmdSource);
 }
 
 /// command 36: +172, 76E5A0, state 59
 void RA3AIUpdateInterface::privateAttackFollowPath( std::vector<Coord3D> *path, CommandSourceType cmdSource )
 {
-	if (!getObject()->isMobile() || path->empty() || !canAttackFollowPath())
+	if (!mayBeSent() || path->empty() || !canAttackFollowPath())
 		return;
 	getStateMachine()->clear();
 	const Coord3D goal = path->back();
@@ -245,50 +288,67 @@ Bool RA3AIUpdateInterface::canAttackFollowPath() const
 		root->isNative(RA3States::ATTACKMOVE_FOLLOW_PATH_AS_TEAM);
 }
 
-/// command 0x31: +176, 76E200: one more point (617F30: not the last one again), or a new path (+164)
+/** command 0x31: +176, 76E200 (E1): under way when it moves (755BD0) or waits for a path (AI+1072), and is not on guard (root 16). Under
+	way on a path (6, the temporary state first) that has points: this one after the last, unless it is the same (617F30). Under way else:
+	from its goal (root+44) on to this one. Not under way: to this one alone. The path by +164, source and all.
+	GGC_RA3_ORD_APPEND_OLD=1: one on guard is under way as any other */
 void RA3AIUpdateInterface::privateFollowPathAppend( const Coord3D *pos, CommandSourceType cmdSource )
 {
-	// (one on guard, root 16, is not under way: it goes to the new point only) GGC_RA3_ORD_APPEND_OLD=1: as any other
-	const Bool underWay = (isMoving() || isWaitingForPath()) &&
-		!(getCurrentStateID() == AI_GUARD && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_APPEND_OLD")));
-	if (underWay && getAIStateType() == AI_FOLLOW_PATH && getStateMachine()->getGoalPathSize() > 0)
+	AIStateMachine *root = getStateMachine();
+	const Bool guards = getCurrentStateID() == AI_GUARD && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_APPEND_OLD"));
+	const Bool underWay = !guards && (isMoving() || isWaitingForPath());
+	if (underWay && getAIStateType() == AI_FOLLOW_PATH && root->getGoalPathSize() > 0)
 	{
-		getStateMachine()->addToGoalPath(pos);
+		root->addToGoalPath(pos);
 		return;
 	}
-	std::vector<Coord3D> path;
+	std::vector<Coord3D> points;
 	if (underWay)
-		path.push_back(*getGoalPosition());
-	path.push_back(*pos);
-	privateFollowPath(&path, nullptr, cmdSource, FALSE);
+		points.push_back(*root->getGoalPosition());
+	points.push_back(*pos);
+	privateFollowPath(&points, nullptr, cmdSource, FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------
-/// command 11: +180, 76E690, state 10
+/** command 11: +180, 76E690 (E1): a target, and on the map; the weapon in use, noted before the state changes it; the root cleared; the
+	target to the AI and its turrets at once unless the AI itself says so (717480; with that too for one combined with another, AI+1296);
+	the goal; AI+80; state 10; the shots to that weapon; its friends told (NotifyWhenAttackingBehavior, 72CD70).
+	GGC_RA3_ORD_TARGET_OLD=1: they aim when the state begins. GGC_RA3_ORD_SHOTS_OLD=1: the shots to the weapon the state chose.
+	GGC_RA3_ORD_NOTIFY_OLD=1: the friends hear of it at that module's next update.
+	Not here: its return while a machine waits to replace the root (AI+64), which nothing sets */
 void RA3AIUpdateInterface::privateAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource )
 {
-	if (victim == nullptr)
+	if (victim == nullptr || offMapForAttack())
 		return;
-	getStateMachine()->clear();
-	getStateMachine()->setGoalObject(victim);
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_ATTACK_OBJECT);
-	setMaxShots(maxShotsToFire);
+	Object *obj = getObject();
+	Weapon *weapon = obj->getCurrentWeapon();
+	AIStateMachine *root = getStateMachine();
+	root->clear();
+	if ((cmdSource != CMD_FROM_AI || m_combineParent != INVALID_ID) && asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_TARGET_OLD")))
+		giveTarget(victim);
+	root->setGoalObject(victim);
+	startRoot(AI_ATTACK_OBJECT, cmdSource);
+	if (!asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_SHOTS_OLD")))
+		setMaxShots(maxShotsToFire);
+	else if (weapon != nullptr)
+		weapon->setMaxShotCount(maxShotsToFire);
+	if (asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_NOTIFY_OLD")))
+		RA3NotifyWhenAttackingBehavior::onAttackOrder(obj);
 }
 
-/// command 12: +196, 76E840, state 11
+/// command 12: +196, 76E840 (E1): a target; the root cleared; the goal; AI+80; state 11; the shots
 void RA3AIUpdateInterface::privateForceAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource )
 {
 	if (victim == nullptr)
 		return;
 	getStateMachine()->clear();
 	getStateMachine()->setGoalObject(victim);
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_FORCE_ATTACK_OBJECT);
+	startRoot(AI_FORCE_ATTACK_OBJECT, cmdSource);
 	setMaxShots(maxShotsToFire);
 }
 
-/// command 0x42: +336, 7224B0, state 60
+/// command 0x42: +336, 7224B0 (E1): a target; the root cleared; the goal object, then the place it goes back to (70CBA0); AI+80; state
+/// 60; the shots
 void RA3AIUpdateInterface::privateGuardRetaliate( Object *victim, const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource )
 {
 	if (victim == nullptr)
@@ -296,102 +356,110 @@ void RA3AIUpdateInterface::privateGuardRetaliate( Object *victim, const Coord3D 
 	getStateMachine()->clear();
 	getStateMachine()->setGoalObject(victim);
 	setGoalPositionClipped(pos, cmdSource);
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_GUARD_RETALIATE);
+	startRoot(AI_GUARD_RETALIATE, cmdSource);
 	setMaxShots(maxShotsToFire);
 }
 
-/// command 13: +200, 76E8C0, state 22
+/// command 13: +200, 76E8C0 (E1): the root cleared; the team's squad (root+132, 836150); AI+80; state 22; the shots
 void RA3AIUpdateInterface::privateAttackTeam( const Team *team, Int maxShotsToFire, CommandSourceType cmdSource )
 {
 	getStateMachine()->clear();
 	getStateMachine()->setGoalTeam(team);
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_ATTACK_SQUAD);
+	startRoot(AI_ATTACK_SQUAD, cmdSource);
 	setMaxShots(maxShotsToFire);
 }
 
-/// command 14: +208, 76EA80, state 9
+/** command 14: +208, 76EA80 (E1): one off the map does not take it.
+	A weapon with a ContinueAttackRange (+144 above 0): the nearest it may attack within that of the place, a hidden one too (status 29
+	meanwhile), is attacked instead (command 11, the same source); none: one shot at the place.
+	One that must touch (+324) with no way there (6AF940): a place within 100 it can go to (866350).
+	Then, unless it attacks that very place already (state 9, each coordinate within 0.0001): the root cleared, its path dropped
+	(6EFA70), the goal (70CBA0), AI+80, state 9, no goal object, the shots.
+	GGC_RA3_ORD_ATKPOS_OLD=1: it begins again */
 void RA3AIUpdateInterface::privateAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource )
 {
+	if (offMapForAttack())
+		return;
 	Object *obj = getObject();
 	Coord3D at = *pos;
-	const Weapon *weapon = obj->getCurrentWeapon();
-	const Real continueRange = weapon != nullptr ? weapon->getContinueAttackRange() : 0.0f;
-	if (continueRange > 0.0f)
+	if (const Weapon *weapon = obj->getCurrentWeapon())
 	{
-		// (weapon template +144) what is near that place first, a hidden one too (status 29); none: one shot at the place
-		obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IGNORING_STEALTH));
-		PartitionFilterPossibleToAttack filterAttack(ATTACK_NEW_TARGET, obj, cmdSource);
-		PartitionFilterSameMapStatus filterMapStatus(obj);
-		PartitionFilter *filters[] = { &filterAttack, &filterMapStatus, nullptr };
-		Object *victim = ThePartitionManager->getClosestObject(&at, continueRange, FROM_CENTER_2D, filters);
-		obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IGNORING_STEALTH));
-		if (victim != nullptr)
+		const Real reach = weapon->getContinueAttackRange();
+		if (reach > 0.0f)
 		{
-			attackVictimNearPosition(victim, maxShotsToFire, cmdSource);
-			return;
+			obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IGNORING_STEALTH));
+			PartitionFilterSameMapStatus sameMap(obj);
+			PartitionFilterPossibleToAttack attackable(ATTACK_NEW_TARGET, obj, cmdSource);
+			PartitionFilter *filters[] = { &attackable, &sameMap, nullptr };
+			Object *victim = ThePartitionManager->getClosestObject(&at, reach, FROM_CENTER_2D, filters);
+			obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IGNORING_STEALTH));
+			if (victim != nullptr)
+			{
+				attackVictimNearPosition(victim, maxShotsToFire, cmdSource);
+				return;
+			}
+			maxShotsToFire = 1;
 		}
-		maxShotsToFire = 1;
+		if (weapon->isContactWeapon() && !isPathAvailable(&at))
+		{
+			FindPositionOptions around;
+			around.sourceToPathToDest = obj;
+			around.minRadius = 0.0f;
+			around.maxRadius = 100.0f;
+			Coord3D spot;
+			if (ThePartitionManager->findPositionAround(&at, &around, &spot))
+				at = spot;
+		}
 	}
-	// (template +324, 6AF940, 866350) a weapon that must touch, and no way there: a place within 100 it can go to
-	if (weapon != nullptr && weapon->isContactWeapon() && !isPathAvailable(&at))
-	{
-		FindPositionOptions options;
-		options.minRadius = 0.0f;
-		options.maxRadius = 100.0f;
-		options.sourceToPathToDest = obj;
-		Coord3D spot;
-		if (ThePartitionManager->findPositionAround(&at, &options, &spot))
-			at = spot;
-	}
-	// it attacks that very place already: it goes on. GGC_RA3_ORD_ATKPOS_OLD=1: it begins again
+	AIStateMachine *root = getStateMachine();
 	if (getCurrentStateID() == AI_ATTACK_POSITION && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_ATKPOS_OLD")))
 	{
-		const Coord3D *now = getStateMachine()->getGoalPosition();
-		if (fabs(now->x - at.x) <= 0.0001f && fabs(now->y - at.y) <= 0.0001f && fabs(now->z - at.z) <= 0.0001f)
+		const Real same = 0.0001f;
+		const Coord3D *now = root->getGoalPosition();
+		if (fabs(now->x - at.x) <= same && fabs(now->y - at.y) <= same && fabs(now->z - at.z) <= same)
 			return;
 	}
-	getStateMachine()->clear();
+	root->clear();
 	destroyPath();
 	setGoalPositionClipped(&at, cmdSource);
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_ATTACK_POSITION);
-	getStateMachine()->setGoalObject(nullptr);
+	startRoot(AI_ATTACK_POSITION, cmdSource);
+	root->setGoalObject(nullptr);
 	chooseWeaponForPosition(cmdSource);
 	setMaxShots(maxShotsToFire);
 }
 
-/// command 15: 6D3B30, +96, 76EDD0, state 33
+/// command 15: 6D3B30, +96, 76EDD0 (E1): not a dead AI; the root cleared; the goal (70CBA0); AI+80; state 33; the shots; the script engine
+/// notes it for its player (598E40, event 0). GGC_RA3_ORD_AMOVE_NOTE_OLD=1: noted when it does not take the order too
 void RA3AIUpdateInterface::privateAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource )
 {
-	if (m_isAiDead || !getObject()->isMobile())
+	const Bool takes = !isAiInDeadState() && mayBeSent();
+	if (takes || !asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_AMOVE_NOTE_OLD")))
+		RA3Scripts::noteAttackMoveOrder(getObject()->getControllingPlayer());
+	if (!takes)
 		return;
 	getStateMachine()->clear();
 	setGoalPositionClipped(pos, cmdSource);
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_ATTACK_MOVE_TO);
+	startRoot(AI_ATTACK_MOVE_TO, cmdSource);
 	setMaxShots(maxShotsToFire);
 }
 
-/// commands 16 and 17: +216, 76EF60, state 34, or 35 as a team
+/// commands 16 and 17: +216, 76EF60 (E1): not a dead AI; along the waypoints, state 34, or 35 as a team; the shots
 void RA3AIUpdateInterface::privateAttackFollowWaypointPath( const Waypoint *way, Int maxShotsToFire, Bool asTeam, CommandSourceType cmdSource )
 {
-	if (m_isAiDead || !getObject()->isMobile())
+	if (isAiInDeadState() || !mayBeSent())
 		return;
-	enterWaypointState(way, cmdSource, asTeam ? AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM : AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS);
+	startAlong(way, asTeam ? AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM : AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS, cmdSource, FALSE);
 	setMaxShots(maxShotsToFire);
 }
 
-/// command 0x22: +344, 76F000, state 31
+/// command 0x22: +344, 76F000 (E1): not a projectile; the area (AI+116); the root cleared; AI+80; state 31
 void RA3AIUpdateInterface::privateAttackArea( const PolygonTrigger *areaToGuard, CommandSourceType cmdSource )
 {
-	if (!getObject()->isMobile() || getObject()->isKindOf(KINDOF_PROJECTILE))
+	if (!mayBePosted())
 		return;
 	m_areaToGuard = areaToGuard;
 	getStateMachine()->clear();
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_ATTACK_AREA);
+	startRoot(AI_ATTACK_AREA, cmdSource);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -409,39 +477,40 @@ void RA3AIUpdateInterface::privateGetRepaired( Object *repairDepot, CommandSourc
 		aiDock(repairDepot, cmdSource);
 }
 
-/// command 0x19: +284, 755E20, state 38
+/** commands 0x19 and 0x39 (E1): out of that one, or of the one it is in (744E70); in none: nothing. The root cleared, that one the goal,
+	AI+80, the state; no command is kept to be given back (GGC_RA3_ORD_EXIT_KEPT_OLD=1: they stay). 755E20's way for a squad (its contain's
+	+132) is not here: what the data gives a HordeContain, the cranes and the Assault Destroyer, is in nothing else */
+void RA3AIUpdateInterface::startExit( Object *from, AIStateType state, CommandSourceType cmdSource )
+{
+	getStateMachine()->clear();
+	getStateMachine()->setGoalObject(from);
+	startRoot(state, cmdSource);
+	if (asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_EXIT_KEPT_OLD")))
+		dropKeptCommands(FALSE);
+}
+
+/// command 0x19: +284, 755E20, state 38: what it gets out of is seen as it is (753BB0: its SpecialDisguiseUpdate)
+/// GGC_RA3_ORD_EXITDISG_OLD=1: it keeps its disguise
 void RA3AIUpdateInterface::privateExit( Object *objectToExit, CommandSourceType cmdSource )
 {
-	if (objectToExit == nullptr)
-		objectToExit = getObject()->getContainedBy();
-	if (objectToExit == nullptr)
+	Object *from = objectToExit != nullptr ? objectToExit : getObject()->getContainedBy();
+	if (from == nullptr || (subduedHoldsPassengers() && from->isDisabledByType(DISABLED_SUBDUED)))
 		return;
-	if (objectToExit->isDisabledByType(DISABLED_SUBDUED) && subduedHoldsPassengers())
-		return;
-	// (753BB0) what it gets out of is seen as it is: the Sudden Transport's disguise. GGC_RA3_ORD_EXITDISG_OLD=1: it keeps it
 	if (asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_EXITDISG_OLD")))
-		if (RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of(objectToExit))
-			if (disguise->isDisguised())
-				disguise->ra3Undisguise();
-	getStateMachine()->clear();
-	getStateMachine()->setGoalObject(objectToExit);
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_EXIT);
+	{
+		RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of(from);
+		if (disguise != nullptr && disguise->isDisguised())
+			disguise->ra3Undisguise();
+	}
+	startExit(from, AI_EXIT, cmdSource);
 }
 
 /// command 0x39: +296, 755F10, state 51
 void RA3AIUpdateInterface::privateExitInstantly( Object *objectToExit, CommandSourceType cmdSource )
 {
-	if (objectToExit == nullptr)
-		objectToExit = getObject()->getContainedBy();
-	if (objectToExit == nullptr)
-		return;
-	if (objectToExit->isDisabledByType(DISABLED_SUBDUED) && subduedHoldsPassengers())
-		return;
-	getStateMachine()->clear();
-	getStateMachine()->setGoalObject(objectToExit);
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_EXIT_INSTANTLY);
+	Object *from = objectToExit != nullptr ? objectToExit : getObject()->getContainedBy();
+	if (from != nullptr && !(subduedHoldsPassengers() && from->isDisabledByType(DISABLED_SUBDUED)))
+		startExit(from, AI_EXIT_INSTANTLY, cmdSource);
 }
 
 /// command 0x1A: +312, 721F70: its contain's +144 (they are seen) and +136 (all out)
@@ -467,25 +536,26 @@ void RA3AIUpdateInterface::privateEvacuate( Int exposeStealthUnits, CommandSourc
 }
 
 //-------------------------------------------------------------------------------------------------
-/// command 0x1D: +324, 722160, state 16
+/** command 0x1D: +324, 722160 (E1): not a projectile. A place is guarded: the second of the two kinds of target (AI+92) while that is
+	NONE, else the first (AI+88). A player's place off the map: the nearest on its edge (the terrain's +60). The place (AI+96), how (AI+84);
+	the root cleared, AI+80, state 16 */
 void RA3AIUpdateInterface::privateGuardPosition( const Coord3D *pos, GuardMode guardMode, CommandSourceType cmdSource )
 {
-	if (!getObject()->isMobile() || getObject()->isKindOf(KINDOF_PROJECTILE))
+	if (!mayBePosted())
 		return;
 	m_guardTargetType[m_guardTargetType[1] == GUARDTARGET_NONE ? 1 : 0] = GUARDTARGET_LOCATION;
-	Coord3D at = *pos;
+	Coord3D place = *pos;
 	if (cmdSource == CMD_FROM_PLAYER)
 	{
-		Region3D r;
-		TheTerrainLogic->getExtent(&r);
-		if (!r.containsWithin(at.asCoord2D()))
-			at = TheTerrainLogic->findClosestEdgePoint(&at);
+		Region3D map;
+		TheTerrainLogic->getExtent(&map);
+		if (place.x <= map.lo.x || map.hi.x <= place.x || place.y <= map.lo.y || map.hi.y <= place.y)
+			place = TheTerrainLogic->findClosestEdgePoint(&place);
 	}
-	m_locationToGuard = at;
+	m_locationToGuard = place;
 	m_guardMode = guardMode;
 	getStateMachine()->clear();
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_GUARD);
+	startRoot(AI_GUARD, cmdSource);
 }
 
 /// command 0x20: guardArea (+340, 7223C0, state 79) is the one that runs (aiDoCommand); this only with that one's switch at 1
@@ -505,41 +575,23 @@ void RA3AIUpdateInterface::privateGuardArea( const PolygonTrigger *areaToGuard, 
 	getStateMachine()->setState(AI_GUARD);
 }
 
-/// command 0x33: +320, 722280, state 24
+/// command 0x33: +320, 722280 (E1): not a projectile; how (AI+84); the root cleared; AI+80; state 24
 void RA3AIUpdateInterface::privateGuardTunnelNetwork( GuardMode guardMode, CommandSourceType cmdSource )
 {
-	if (!getObject()->isMobile() || getObject()->isKindOf(KINDOF_PROJECTILE))
+	if (!mayBePosted())
 		return;
 	m_guardMode = guardMode;
 	getStateMachine()->clear();
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_GUARD_TUNNEL_NETWORK);
+	startRoot(AI_GUARD_TUNNEL_NETWORK, cmdSource);
 }
 
 //-------------------------------------------------------------------------------------------------
-/// command 0x25: +348, 7219D0, state 37: the angle to where it is now (it is not followed)
-/// GGC_RA3_ORD_FACE_OLD=1: state 36, followed; and 0x26's place moved into the map
-void RA3AIUpdateInterface::privateFaceObject( Object *target, CommandSourceType cmdSource )
-{
-	if (!getObject()->isMobile())
-		return;
-	if (asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_FACE_OLD")))
-	{
-		if (target != nullptr)
-			privateFacePosition(target->getPosition(), cmdSource);
-		return;
-	}
-	getStateMachine()->clear();
-	getStateMachine()->setGoalObject(target);
-	clearBlocked();
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_FACE_OBJECT);
-}
-
-/// command 0x26: +352, 721A50, state 37
+/** commands 0x25 (+348, 7219D0) and 0x26 (+352, 721A50), E1: the root cleared; AI+80; the angle to the point as the order is given (root,
+	601890; ours the state's own, of a point that does not move: the same); state 37. An object is not followed, a point not moved into
+	the map. GGC_RA3_ORD_FACE_OLD=1: an object followed (36), a point moved into the map */
 void RA3AIUpdateInterface::privateFacePosition( const Coord3D *pos, CommandSourceType cmdSource )
 {
-	if (!getObject()->isMobile())
+	if (!mayBeSent())
 		return;
 	getStateMachine()->clear();
 	if (asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_FACE_OLD")))
@@ -549,91 +601,101 @@ void RA3AIUpdateInterface::privateFacePosition( const Coord3D *pos, CommandSourc
 		setGoalPositionClipped(pos, cmdSource);
 		clearBlocked();
 	}
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_FACE_POSITION);
+	startRoot(AI_FACE_POSITION, cmdSource);
 }
 
-/// command 0x27: +372, 721FE0, state 17
-void RA3AIUpdateInterface::privateWander( const Waypoint *way, CommandSourceType cmdSource )
+void RA3AIUpdateInterface::privateFaceObject( Object *target, CommandSourceType cmdSource )
 {
-	if (getObject()->isMobile())
-		enterWaypointState(way, cmdSource, AI_WANDER);
-}
-
-/// command 0x28: +376, 722020, state 41
-void RA3AIUpdateInterface::privateWanderInPlace( CommandSourceType cmdSource )
-{
-	if (!getObject()->isMobile())
+	if (asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_FACE_OLD")))
+	{
+		if (target != nullptr)
+			privateFacePosition(target->getPosition(), cmdSource);
+		return;
+	}
+	if (!mayBeSent())
 		return;
 	getStateMachine()->clear();
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_WANDER_IN_PLACE);
+	getStateMachine()->setGoalObject(target);
+	clearBlocked();
+	startRoot(AI_FACE_OBJECT, cmdSource);
 }
 
-/// command 0x29: +384, 7220A0, state 18
+/// command 0x27: +372, 721FE0, state 17 (E1)
+void RA3AIUpdateInterface::privateWander( const Waypoint *way, CommandSourceType cmdSource )
+{
+	startAlong(way, AI_WANDER, cmdSource, FALSE);
+}
+
+/// command 0x28: +376, 722020, state 41 (E1): may it be sent; the root cleared; AI+80
+void RA3AIUpdateInterface::privateWanderInPlace( CommandSourceType cmdSource )
+{
+	if (!mayBeSent())
+		return;
+	getStateMachine()->clear();
+	startRoot(AI_WANDER_IN_PLACE, cmdSource);
+}
+
+/// command 0x29: +384, 7220A0, state 18 (E1)
 void RA3AIUpdateInterface::privatePanic( const Waypoint *way, CommandSourceType cmdSource )
 {
-	if (getObject()->isMobile())
-		enterWaypointState(way, cmdSource, AI_PANIC);
+	startAlong(way, AI_PANIC, cmdSource, FALSE);
 }
 
-/// command 0x2D without frames: +392, 6F0310, state 42 (with frames a temporary one: ra3BusyFor)
+/// command 0x2D without frames: +392, 6F0310, state 42 (E1; with frames a temporary one: ra3BusyFor)
 void RA3AIUpdateInterface::privateBusy( CommandSourceType cmdSource )
 {
 	getStateMachine()->clear();
-	setLastCommandSource(cmdSource);
-	getStateMachine()->setState(AI_BUSY);
+	startRoot(AI_BUSY, cmdSource);
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (+492, 7A9A90) just put in a team: it does what one of the others does; alone, it goes on with what it does
-/// GGC_RA3_ORD_JOIN_OLD=1: alone, it stops
+/** +492, 7A9A90 (E1): put in a team, it does what the first of the others does that has an AI and is not HELD; none: it goes on with what it
+	does. Its set 0, the root cleared, no waypoint. That one idle (its AI's +520): to where it is (command 0, source 2). Else that one's goal
+	object, or its goal, source 2, and the root's state set to its own number, which the clearing has made none (999999): the original's
+	bug, kept: the machine's first state. GGC_RA3_ORD_JOIN_OLD=1: alone, it stops */
 void RA3AIUpdateInterface::joinTeam()
 {
-	if (isAiInDeadState() || !getObject()->isMobile())
+	if (isAiInDeadState() || !mayBeSent())
 		return;
-	Object *other = nullptr;
-	for (DLINK_ITERATOR<Object> it = getObject()->getTeam()->iterate_TeamMemberList(); !it.done(); it.advance())
-	{
-		Object *member = it.cur();
-		if (member != nullptr && member != getObject() && member->getAI() != nullptr && !member->isDisabledByType(DISABLED_HELD))
-		{
-			other = member;
-			break;
-		}
-	}
-	if (other == nullptr && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_JOIN_OLD")))
+	Object *example = nullptr;
+	for (DLINK_ITERATOR<Object> it = getObject()->getTeam()->iterate_TeamMemberList(); example == nullptr && !it.done(); it.advance())
+		if (Object *member = it.cur())
+			if (member != getObject() && member->getAI() != nullptr && !member->isDisabledByType(DISABLED_HELD))
+				example = member;
+	if (example == nullptr && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_JOIN_OLD")))
 		return;
+	AIStateMachine *root = getStateMachine();
 	chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-	getStateMachine()->clear();
-	getStateMachine()->setGoalWaypoint(nullptr);
-	if (other == nullptr)
+	root->clear();
+	root->setGoalWaypoint(nullptr);
+	if (example == nullptr)
 		return;
-	AIUpdateInterface *ai = other->getAI();
-	if (ai->isIdle())
+	AIUpdateInterface *its = example->getAI();
+	if (its->isIdle())
 	{
-		aiMoveToPosition(other->getPosition(), CMD_FROM_AI);
+		aiMoveToPosition(example->getPosition(), CMD_FROM_AI);
 		return;
 	}
-	if (ai->getGoalObject() != nullptr)
-		getStateMachine()->setGoalObject(ai->getGoalObject());
+	if (Object *goal = its->getGoalObject())
+		root->setGoalObject(goal);
 	else
-		getStateMachine()->setGoalPosition(ai->getGoalPosition());
-	// (its own state's number, cleared above: none, so the machine's first; the original's the same)
-	const StateID state = getCurrentStateID();
+		root->setGoalPosition(its->getGoalPosition());
+	const StateID none = getCurrentStateID();
 	setLastCommandSource(CMD_FROM_AI);
-	getStateMachine()->setState(state);
+	root->setState(none);
 }
 
-/// (+544, 6D9630) out of what it is in, by this path: 7 for 10 seconds, whatever locks the machine
+/** +544, 6D9630 (E1): out of what it is in by this path: the lock off (root+120), the points, state 7 as a temporary one for 10 seconds, the
+	lock on again if it was; no command is kept, nor the last one run */
 void RA3AIUpdateInterface::doQuickExit( std::vector<Coord3D> *path )
 {
-	const Bool locked = getStateMachine()->isLocked();
-	getStateMachine()->unlock();
-	getStateMachine()->setGoalPath(path);
-	getStateMachine()->setTemporaryState(AI_FOLLOW_EXITPRODUCTION_PATH, 10 * LOGICFRAMES_PER_SECOND);
-	if (locked)
-		getStateMachine()->lock("Relocking in doQuickExit.");
+	AIStateMachine *root = getStateMachine();
+	const Bool wasLocked = root->isLocked();
+	root->unlock();
+	root->setGoalPath(path);
+	root->setTemporaryState(AI_FOLLOW_EXITPRODUCTION_PATH, LOGICFRAMES_PER_SECOND * 10);
+	if (wasLocked)
+		root->lock("Relocking in doQuickExit.");
 	dropKeptCommands(TRUE);
 }
 

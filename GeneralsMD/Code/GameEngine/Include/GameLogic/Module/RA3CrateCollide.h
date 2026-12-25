@@ -73,7 +73,19 @@ public:
 	/// Invoked by RA3RandomCrateCollide to trigger the chosen crate's behavior directly (retail 0x007B20C0).
 	Bool executeDirect(Object *other) { return executeCrateBehavior(other); }
 
+	/// Red Alert 3's and Uprising's own rules for who may have a crate (6E6D30) and what one does (7A32F0)
+	static Bool ownPickup();
+	static Bool ownEffect();
+
 protected:
 	virtual Bool executeCrateBehavior(Object *other);
 	virtual Bool isValidToExecute(const Object *other) const;
+	void soundFor(const Object *other) const;		///< (6D5D20) ExecuteAudioEvent, at the one that took it
+
+private:
+	void onCollideOld(Object *other, const Coord3D *loc, const Coord3D *normal);
+	Bool isValidToExecuteOld(const Object *other) const;
+	Bool executeCrateBehaviorOld(Object *other);
+
+	Bool m_taken = FALSE;		///< (7A32F0) somebody has it: nobody else gets it
 };

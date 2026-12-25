@@ -76,6 +76,24 @@ public:
 	virtual void onCollide( Object *other, const Coord3D *loc, const Coord3D *normal ) override;
 	virtual void applyMotiveForce( const Coord3D *force ) override;
 	virtual void resetDynamicPhysics() override;
+	/// (771A20, all the original's saves: a flight and a stun) no force, velocity, turning rate, mass or friction is kept: what sets them does
+	/// nothing, but where the old steps are asked for (ra3KeepsForces)
+	static Bool ra3KeepsForces();
+	virtual void applyForce( const Coord3D *force ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::applyForce( force ); }
+	virtual void applyShock( const Coord3D *force ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::applyShock( force ); }
+	virtual void applyRandomRotation() override { if (ra3KeepsForces()) RA3PhysicsOldSteps::applyRandomRotation(); }
+	virtual void addVelocityTo( const Coord3D *vel ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::addVelocityTo( vel ); }
+	virtual void transferVelocityTo( PhysicsBehavior *that ) const override { if (ra3KeepsForces()) RA3PhysicsOldSteps::transferVelocityTo( that ); }
+	virtual void clearAcceleration() override { if (ra3KeepsForces()) RA3PhysicsOldSteps::clearAcceleration(); }
+	virtual void scrubVelocity2D( Real desiredVelocity ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::scrubVelocity2D( desiredVelocity ); }
+	virtual void scrubVelocityZ( Real desiredVelocity ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::scrubVelocityZ( desiredVelocity ); }
+	virtual void setPitchRate( Real pitch ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::setPitchRate( pitch ); }
+	virtual void setRollRate( Real roll ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::setRollRate( roll ); }
+	virtual void setYawRate( Real yaw ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::setYawRate( yaw ); }
+	virtual void setMass( Real mass ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::setMass( mass ); }
+	virtual Real getMass() const override { return ra3KeepsForces() ? RA3PhysicsOldSteps::getMass() : 1.0f; }
+	virtual void setExtraBounciness( Real b ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::setExtraBounciness( b ); }
+	virtual void setExtraFriction( Real b ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::setExtraFriction( b ); }
 	virtual Real getGravity() const override;
 	virtual Bool getKillWhenRestingOnGround() const override { return getRA3PhysicsBehaviorModuleData()->m_killWhenRestingOnGround; }
 	/// (6FD340) how far it moved in the last frame
@@ -135,6 +153,10 @@ protected:
 	virtual UpdateSleepTime calcSleepTime() const override;
 
 	Bool checkForRA3OverlapCollision(Object *other);
+	void ra3OldCollide(Object *other, const Coord3D *loc, const Coord3D *normal);
+	void ra3CrushOver(Object *victim);
+	void ra3SlowForCrush(Object *victim);
+	Bool ra3NewCrew(Object *pilot);
 
 	struct RA3Flight;
 	RA3Flight &ra3Flight();

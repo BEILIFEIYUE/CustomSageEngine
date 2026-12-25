@@ -83,6 +83,7 @@ public:
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK(DISABLED_HELD); }
 
 private:
+	UpdateSleepTime updateOld();	///< Generals'
 	UpdateSleepTime scan();	///< Red Alert 3's (774B20)
 
 	Bool m_enabled;

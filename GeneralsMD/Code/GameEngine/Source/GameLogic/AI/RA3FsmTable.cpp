@@ -170,6 +170,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/ScriptEngine.h"
 #include "GameLogic/RA3StateMachine.h"	// (only to check the copy of its translation)
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3Mover.h"	// (F2 part 3: 37's speed 0, RA3_APP_WINGS)
@@ -223,6 +224,9 @@
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "Common/RA3Player.h"
+#include "GameLogic/Damage.h"
+#include "GameLogic/RA3Scripts.h"
 
 #include <float.h>
 #include <stdio.h>
@@ -342,6 +346,10 @@ Bool aircraftOnGround( State *state )
 {
 	if ( !airStanceRootsOn() || !aircraftMode( static_cast<const SageMachine *>( state->getMachine() )->getMode() ) )
 		return false;
+	// (80EE50, 80F710, E1) the helicopters' roots begin in 1011 here too (buildAircraftRoots) and 0 is 0: the stance's root at once, on the
+	// ground as well; a jet that is made anywhere but on its airfield goes up by itself. GGC_RA3_AIR_BORN_STATE_OLD=1: as before
+	if ( RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_AIR_BORN_STATE_OLD") ) )
+		return false;
 	const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( state->getMachineOwner()->getAI() );
 	return jet != nullptr && !jet->ra3Flying() && !( RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_FLYING_1002_OLD") ) &&
 		state->getMachineOwner()->isAirborneTarget() );
@@ -460,58 +468,90 @@ StateID toGenerals( Int mode, StateID ra3State )
 // the native states (F1)
 //-------------------------------------------------------------------------------------------------
 
-/// (c5 triage, 2026-11-07) 7EEE50 is 14 bytes (functions.tsv: 7EEE50-7EEE5E) and draws no random number; Generals'
-/// AIIdleState::onEnter draws the look's initial offset. GGC_RA3_IDLE_DRAW_OLD=1: the draw as before
-static Bool idleDrawOld()
+Int ra3Status( const char *name );								// (below)
+StateMachine *rootMachineOf( StateMachine *machine );
+
+/// a state that is 1.12's own now: Red Alert 3's and Uprising's games, unless its switch (each at its state) is 1. Command & Conquer 3's
+/// games: what RA3FsmTableOld.inl has
+static Bool stateOf112( const char *old )
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_IDLE_DRAW_OLD") && GGC_LOGIC_ENV("GGC_RA3_IDLE_DRAW_OLD")[0] == '1';
-	return old;
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
-/// 0 UnitAIIdleState (IDA round 15 b2, mode 7: enter 7EEE50, update 8805C0, exit 5FF8A0, xfer 7EDCC0; four conditions
-/// 7F23C0). The original's enter keeps the object's place in the pathfinding grid (6FB400: the partition cell at its
-/// position), its update does nothing and returns 0, its exit nothing: an object with a stance leaves it at once for that
-/// stance's idle root (16 / 93 / 94 / 95), which looks for targets. (F5: 16 native, so on GUARD it leaves at once.) Gaps:
-/// 93 / 94 / 95 are not native yet (F8), so there the
-/// conditions do not fire and the state looks for targets as Generals' idle state does (inside; it also keeps its place:
-/// AIIdleState::doInitIdleState); an object without stances never leaves it in the original and does not search there
+/// 6FB400: its place claimed in the pathfinder's cells
+static void claimPlace( Object *obj )
+{
+	if ( RA3Pathfinder::ra3MoveEndClaimOn() )
+		RA3Pathfinder::get()->ra3ClaimOwnPlace( obj );
+}
+
+/// 717480 with no target: the AI's record empty (835720: neither an object nor a point), then every weapon slot's (6F8A20); what is inside loses its AI's
+/// target too (6DD080 for each, but not in a HORDE). Not here: a SLAVE_OWNER's slaves (6DDDA0's interface, vt+60: not read)
+static void takeTargetAway( Object *obj )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	if ( ai == nullptr )
+		return;
+	ai->setCurrentVictim( nullptr );
+	const ContainModuleInterface *contain = obj->getContain();
+	const ContainedItemsList *inside = contain != nullptr ? contain->getContainedItemsList() : nullptr;
+	if ( inside != nullptr && !RA3GameObjectTemplate::of( obj->getTemplate() ).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ) )
+		for ( Object *passenger : *inside )
+			if ( AIUpdateInterface *theirs = passenger->getAI() )
+				theirs->setCurrentVictim( nullptr );
+	for ( Int i = 0; i < MAX_TURRETS; ++i )
+	{
+		ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
+		ai->setTurretTargetPosition( (WhichTurretType)i, nullptr );
+	}
+	if ( RA3AIUpdateInterface *ra3 = RA3AIUpdateInterface::fromAI( ai ) )
+	{
+		ra3->ra3SetSlotTurretTargets( nullptr, FALSE );
+		ra3->ra3SetSlotTurretTargetPositions( nullptr );
+	}
+}
+
+/// a state that keeps nothing. Version 1 (a save from before) had Zero Hour's state inside: read past it
+static void xferNoData( Xfer *xfer, StateMachine *machine, void (*readOld)( Xfer *, StateMachine * ) )
+{
+	XferVersion currentVersion = 2;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	if ( version < 2 )
+		readOld( xfer, machine );
+}
+
+#include "RA3FsmTableOld.inl"
+
+static void readOldIdle( Xfer *xfer, StateMachine *machine )
+{
+	SageAIIdleState *old = newInstance(SageAIIdleState)( machine, SageAIIdleState::DO_NOT_LOOK_FOR_TARGETS );
+	xfer->xferSnapshot( old );
+	deleteInstance( old );
+}
+static void readOldDead( Xfer *xfer, StateMachine *machine )
+{
+	SageAIDeadState *old = newInstance(SageAIDeadState)( machine );
+	xfer->xferSnapshot( old );
+	deleteInstance( old );
+}
+
+/// 0 UnitAIIdleState (vtable C51818, E1: enter 7EEE50 -> 6FB400, update 8805C0, exit 5B8550) nothing but its place claimed; its conditions
+/// take one with a stance to that stance's root at once, and those look for targets
 class RA3UnitIdleState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitIdleState, "RA3UnitIdleState" )
 public:
-	RA3UnitIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
-	{
-		m_idle = newInstance(SageAIIdleState)( machine, SageAIIdleState::LOOK_FOR_TARGETS );
-		// the original's enter (7EEE50) draws no random number: no initial offset drawn (offset 0)
-		if ( !idleDrawOld() )
-			m_idle->setNoEnterDraw( TRUE );
-	}
-	virtual StateReturnType onEnter() override
-	{
-		if ( RA3Pathfinder::ra3MoveEndClaimOn() )
-			RA3Pathfinder::get()->ra3ClaimOwnPlace( getMachineOwner() );	// (7EEE50 -> 6FB400)
-		return m_idle->onEnter();
-	}
-	virtual StateReturnType update() override
-	{
-		m_idle->setLookForTargets( !aircraftOnGround( this ) );
-		return m_idle->update();
-	}
-	virtual void onExit( StateExitType status ) override { m_idle->onExit( status ); }
+	RA3UnitIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { claimPlace( getMachineOwner() ); return STATE_CONTINUE; }
+	virtual StateReturnType update() override { return STATE_CONTINUE; }
+	virtual void onExit( StateExitType status ) override { }
 protected:
 	virtual void crc( Xfer *xfer ) override { }
-	virtual void xfer( Xfer *xfer ) override
-	{
-		XferVersion currentVersion = 1;
-		XferVersion version = currentVersion;
-		xfer->xferVersion( &version, currentVersion );
-		xfer->xferSnapshot( m_idle );
-	}
+	virtual void xfer( Xfer *xfer ) override { xferNoData( xfer, getMachine(), &readOldIdle ); }
 	virtual void loadPostProcess() override { }
-private:
-	SageAIIdleState *m_idle;
 };
-RA3UnitIdleState::~RA3UnitIdleState() { deleteInstance( m_idle ); }
+RA3UnitIdleState::~RA3UnitIdleState() { }
 
 /// 42 UnitAIBusyState (enter 8805C0, update 8805C0, exit 5FF8A0, xfer 7EDCC0): nothing at all, until something else changes
 /// the state; busy (State::isBusy: its row's SF_BUSY). As Generals' AIBusyState: no gap
@@ -535,104 +575,190 @@ protected:
 };
 RA3UnitBusyState::~RA3UnitBusyState() { }
 
-/// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a DEAD_LOCOGOAL: R47B-28, r47_result_B-cont 10 L2, E1 + E2; R50T-21 t50e R-d: Yuriko
-/// killed walking moves 0 from her death's frame on, E3; GGC_RA3_DEAD_LOCOGOAL_OLD) the switch (unset: under rules 4 only)
-static Bool deadLocoGoalNew()
+/// the looks a dying unit loses (801FF0, 8082B0): five of each of the seven kinds 719AB0 gives for the slots 0 to 4 (none for the sixth),
+/// then MOVING (143) and ENGAGED (67)
+static const ModelConditionFlags &looksOfTheLiving()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEAD_LOCOGOAL_OLD");
-	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	static const ModelConditionFlagType GONE[] =
+	{
+		MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_RELOADING_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_A,
+		MODELCONDITION_RELOADING_A, MODELCONDITION_PREATTACK_A, MODELCONDITION_USING_WEAPON_A,
+		MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_OR_PREATTACK_B, MODELCONDITION_FIRING_OR_RELOADING_B, MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
+		MODELCONDITION_RELOADING_B, MODELCONDITION_PREATTACK_B, MODELCONDITION_USING_WEAPON_B,
+		MODELCONDITION_FIRING_C, MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_RELOADING_C, MODELCONDITION_BETWEEN_FIRING_SHOTS_C,
+		MODELCONDITION_RELOADING_C, MODELCONDITION_PREATTACK_C, MODELCONDITION_USING_WEAPON_C,
+		MODELCONDITION_FIRING_D, MODELCONDITION_FIRING_OR_PREATTACK_D, MODELCONDITION_FIRING_OR_RELOADING_D, MODELCONDITION_BETWEEN_FIRING_SHOTS_D,
+		MODELCONDITION_RELOADING_D, MODELCONDITION_PREATTACK_D, MODELCONDITION_USING_WEAPON_D,
+		MODELCONDITION_FIRING_E, MODELCONDITION_FIRING_OR_PREATTACK_E, MODELCONDITION_FIRING_OR_RELOADING_E, MODELCONDITION_BETWEEN_FIRING_SHOTS_E,
+		MODELCONDITION_RELOADING_E, MODELCONDITION_PREATTACK_E, MODELCONDITION_USING_WEAPON_E,
+		MODELCONDITION_MOVING, MODELCONDITION_ENGAGED
+	};
+	static ModelConditionFlags s_flags;
+	static Bool s_made = FALSE;
+	if ( !s_made )
+	{
+		for ( const ModelConditionFlagType gone : GONE )
+			s_flags.set( gone );
+		s_made = TRUE;
+	}
+	return s_flags;
 }
 
-/// (E221) GGC_RA3_DEAD_LOG=1: [ra3dead] lines (prints only)
-static Bool deadLog()
-{
-	static const Bool on = getenv( "GGC_RA3_DEAD_LOG" ) != nullptr && getenv( "GGC_RA3_DEAD_LOG" )[0] == '1';
-	return on;
-}
-
-/// (E221, DEAD_LOCOGOAL) 801FF0's 717480(owner, 0): the AI's target none and every turret's (as endAttack's, without its statuses)
-static void deadClearTarget( Object *obj )
-{
-	AIUpdateInterface *ai = obj->getAI();
-	if ( ai == nullptr )
-		return;
-	if ( deadLog() )
-		fprintf( stderr, "[ra3dead] f%u %u %s: enters 13, its target %u none\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
-			obj->getTemplate()->getName().str(), ai->getCurrentVictim() ? (unsigned)ai->getCurrentVictim()->getID() : 0u );
-	ai->setCurrentVictim( nullptr );
-	for ( Int i = 0; i < MAX_TURRETS; ++i )
-		ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
-}
-
-/// (E221, DEAD_LOCOGOAL) an infantry whose current locomotor works when dead (Generals' key, or Red Alert 3's under LOCODEAD:
-/// Locomotor::ra3LocoDeadOn, as doLocomotor's gate): its locomotor runs while dead (7DCFD0 case 0, the hold: R50D-58)
-static Bool deadLocoWorks( Object *obj )
-{
-	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
-	const RA3Locomotor *loco = ai ? ai->getRA3CurLocomotor() : nullptr;
-	return loco != nullptr && obj->isKindOf( KINDOF_INFANTRY ) &&
-		( loco->getLocomotorWorksWhenDead() || ( RA3Locomotor::ra3LocoDeadOn() && loco->getRA3LocomotorWorksWhenDead() ) );
-}
-
-/// 13 UnitAIDeadState (enter 801FF0, update 7EE860, exit 5FF8A0, xfer 7EDCC0). The original's enter clears the six weapon
-/// slots' model conditions, MOVING and ENGAGED and sets DYING (as Generals': three slots, no ENGAGED), then tells
-/// GameLogic (as the script engine's notice?) and, for a template with the flag 0x400 at +192, a list of its; the update
-/// calls a module's +624 (the object's +884) and marks the object effectively dead (727890; Generals: setEffectivelyDead,
-/// with the locomotor's goal cleared and infantry slowed down); the exit does nothing (Generals' clears DYING). Gaps: all
-/// of those differences; it runs Generals' dead state (inside)
+/// 13 UnitAIDeadState (vtable C51020, E1). The enter (801FF0): the AI's and every weapon slot's target gone (717480), the looks above off and
+/// DYING (144) on, the frame's object change told to the scripts (5571C0), an infantry's goal and place out of the pathfinder's cells
+/// (6A9CD0 -> 6A8EB0, not to add: 69D5F0, 69D610). The update (7EE860): the locomotor's goal none (AI vt+624), dead (727890); it slows
+/// nobody down. The exit (8020F0): DYING off. Every root's 13; mode 0's AIDeadState (C529A0) has all but 717480 in its enter (8082B0)
 class RA3UnitDeadState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitDeadState, "RA3UnitDeadState" )
 public:
-	RA3UnitDeadState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
-	{
-		m_dead = newInstance(SageAIDeadState)( machine );
-	}
+	RA3UnitDeadState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
-		// OpenCNC (rules 4, E221 12-12, 10'-a DEAD_LOCOGOAL: 801FF0 calls 717480(owner, 0) first, E1 + E2; 8082B0, AIDeadState's, does not) the
-		// AI's target and its turrets' none (deadClearTarget). GGC_RA3_DEAD_LOCOGOAL_OLD=1: not, as before
-		if ( deadLocoGoalNew() )
-			deadClearTarget( getMachineOwner() );
-		return m_dead->onEnter();
+		Object *obj = getMachineOwner();
+		if ( static_cast<const SageMachine *>( getMachine() )->getMode() != 0 )
+			takeTargetAway( obj );
+		obj->clearAndSetModelConditionFlags( looksOfTheLiving(), MAKE_MODELCONDITION_MASK( MODELCONDITION_DYING ) );
+		TheScriptEngine->notifyOfObjectCreationOrDestruction();
+		if ( obj->isKindOf( KINDOF_INFANTRY ) )
+		{
+			TheAI->pathfinder()->removeGoal( obj );
+			TheAI->pathfinder()->removePos( obj );
+		}
+		return STATE_CONTINUE;
 	}
 	virtual StateReturnType update() override
 	{
-		// OpenCNC (rules 4, E221 12-12, 10'-a DEAD_LOCOGOAL: 7EE860 = AI vt+0x270 (6D9420, the locomotor's goal none) and 727890 (effectively
-		// dead), nothing more, E1 + E2; R50D-57: 727890 stops nobody; R50T-21: she moves 0 from her death on, E3) an infantry whose
-		// locomotor works when dead (deadLocoWorks) is not slowed as Generals' dead state slows infantry: its locomotor's NONE holds it
-		// (doLocomotor's NONE, 7DCFD0 case 0: maintainCurrentPosition scrubs the speed to 0). =1: AIDeadState's, as before
 		Object *obj = getMachineOwner();
-		if ( deadLocoGoalNew() && deadLocoWorks( obj ) )
-		{
-			obj->getAI()->setLocomotorGoalNone();
-			obj->setEffectivelyDead( true );
-			if ( deadLog() )
-				fprintf( stderr, "[ra3dead] f%u %u %s: dead, its locomotor works: not slowed\n", TheGameLogic->getFrame(),
-					(unsigned)obj->getID(), obj->getTemplate()->getName().str() );
-			return STATE_CONTINUE;
-		}
-		return m_dead->update();
+		if ( AIUpdateInterface *ai = obj->getAI() )
+			ai->setLocomotorGoalNone();
+		obj->setEffectivelyDead( true );
+		return STATE_CONTINUE;
 	}
-	virtual void onExit( StateExitType status ) override { m_dead->onExit( status ); }
+	virtual void onExit( StateExitType status ) override { getMachineOwner()->clearModelConditionState( MODELCONDITION_DYING ); }
 protected:
 	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override { xferNoData( xfer, getMachine(), &readOldDead ); }
+	virtual void loadPostProcess() override { }
+};
+RA3UnitDeadState::~RA3UnitDeadState() { }
+
+static Bool gunshipStancesOn();	// (below)
+
+/// mode 0's 0 AIIdleState (vtable C52940, E1: enter 7F0400, update 830470). It looks again after the AI data's IdleTargetTime (+48), 0 seconds in every
+/// object of 1.12's, so each frame, and without the random first wait of up to as much
+class RA3PlainIdleState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PlainIdleState, "RA3PlainIdleState" )
+public:
+	RA3PlainIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_count( STANCE_COUNT ), m_fresh( FALSE ) { }
+	virtual StateReturnType onEnter() override
+	{
+		m_count = STANCE_COUNT;
+		m_fresh = TRUE;
+		return STATE_CONTINUE;
+	}
+	virtual StateReturnType update() override
+	{
+		Object *obj = getMachineOwner();
+		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+		if ( obj->testStatus( OBJECT_STATUS_IS_FIRING_WEAPON ) )	// (79A940, 6FEBA0: a weapon of its set in its state 2, WeaponFireState)
+			return STATE_CONTINUE;
+		settle( obj, ai );
+		// every fifteenth update, a unit with a stance and not INSIDE_GARRISON goes on to 76, AIGoingIdleState, by its failure (no object of mode 0 has a stance)
+		if ( !RA3WeaponStatuses::isOn( obj, "INSIDE_GARRISON" ) && --m_count == 0 )
+		{
+			m_count = STANCE_COUNT;
+			if ( RA3StancesBehavior::of( obj ) != nullptr && static_cast<const SageMachine *>( getMachine() )->rowFor( 76 ) != nullptr )
+				return STATE_FAILURE;
+		}
+		if ( getMachine()->isLocked() )
+			return STATE_CONTINUE;
+		if ( obj->isKindOf( KINDOF_CAN_BE_REPULSED ) && ai->isIdle() && TheAI->findClosestRepulsor( obj, obj->getVisionRange() ) != nullptr )
+		{
+			getMachine()->setState( AI_MOVE_AWAY_FROM_REPULSORS );
+			return STATE_CONTINUE;
+		}
+		(void)ai->checkForCrateToPickup();	// (73ACA0: never one)
+		if ( obj->isDisabledByType( DISABLED_PARALYZED ) || obj->isDisabledByType( DISABLED_EMP ) ||	// (and its 8, TEMPORARILY_BUSY: ours has none)
+			obj->isKindOf( KINDOF_HARVESTER ) )
+			return STATE_CONTINUE;
+		if ( Object *target = ai->getCurrentVictim() )
+		{
+			if ( RA3WeaponStatuses::isOn( obj, "FORCE_ATTACKING" ) )	// (6FB7D0)
+				ai->aiForceAttackObject( target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+			else
+				ai->aiAttackObject( target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+		}
+		return STATE_CONTINUE;
+	}
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	/** Xfer Method
+		* Version Info
+		* 1: (RA3UnitIdleState's in this place) Zero Hour's idle inside
+		* 2: its two fields
+		*/
 	virtual void xfer( Xfer *xfer ) override
 	{
-		XferVersion currentVersion = 1;
+		XferVersion currentVersion = 2;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
-		xfer->xferSnapshot( m_dead );
+		if ( version < 2 )
+		{
+			readOldIdle( xfer, getMachine() );
+			return;
+		}
+		xfer->xferInt( &m_count );
+		xfer->xferBool( &m_fresh );
 	}
 	virtual void loadPostProcess() override { }
 private:
-	SageAIDeadState *m_dead;
+	enum { STANCE_COUNT = 15 };
+	/// 7F8DC0, at the first update: an idle unit on the ground, and in a horde (status 40) the horde is idle, claims its place; then the
+	/// locomotor's goal and the path go
+	void settle( Object *obj, RA3AIUpdateInterface *ai )
+	{
+		if ( !m_fresh )
+			return;
+		m_fresh = FALSE;
+		Bool carrierIdle = TRUE;
+		if ( RA3WeaponStatuses::isOn( obj, "HORDE_MEMBER" ) )
+		{
+			const Object *carrier = obj->getContainedBy();
+			carrierIdle = carrier != nullptr && carrier->getAI() != nullptr && carrier->getAI()->isIdle();
+		}
+		const Coord3D *at = obj->getPosition();
+		if ( ai->isIdle() && ai->isDoingGroundMovement() && carrierIdle && ( at->x != 0.0f || at->y != 0.0f || at->z != 0.0f ) )
+			TheAI->pathfinder()->updateGoal( obj, at, obj->getLayer() );
+		ai->setLocomotorGoalNone();
+		ai->destroyPath();
+	}
+	Int m_count;		///< (+34)
+	Bool m_fresh;		///< (+37)
 };
-RA3UnitDeadState::~RA3UnitDeadState() { deleteInstance( m_dead ); }
+RA3PlainIdleState::~RA3PlainIdleState() { }
 
-State *makeIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitIdleState)( machine, def ); }
+State *makePlainIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3PlainIdleState)( machine, def ); }
+
+/// GGC_RA3_IDLE_STATE_OLD=1: Zero Hour's idle inside 0, its look for targets too, as before. Mode 0's 0 is another class (AIIdleState, C52940)
+State *makeIdle( StateMachine *machine, const SageFsm::StateDef &def )
+{
+	const SageMachine *root = dynamic_cast<const SageMachine *>( machine );
+	const Bool plain = root != nullptr && ( root->getMode() == 0 || ( root->getMode() == 16 && !gunshipStancesOn() ) );
+	if ( stateOf112( GGC_LOGIC_ENV("GGC_RA3_IDLE_STATE_OLD") ) && !plain )
+		return newInstance(RA3UnitIdleState)( machine, def );
+	return newInstance(RA3UnitIdleOldState)( machine, def );
+}
 State *makeBusy( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitBusyState)( machine, def ); }
-State *makeDead( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitDeadState)( machine, def ); }
+/// GGC_RA3_DEAD_STATE_OLD=1: Zero Hour's dead state inside 13 (three slots' looks, infantry slowed by a fifth each frame), as before
+State *makeDead( StateMachine *machine, const SageFsm::StateDef &def )
+{
+	if ( stateOf112( GGC_LOGIC_ENV("GGC_RA3_DEAD_STATE_OLD") ) )
+		return newInstance(RA3UnitDeadState)( machine, def );
+	return newInstance(RA3UnitDeadOldState)( machine, def );
+}
 
 //-------------------------------------------------------------------------------------------------
 // (rules 4, M3 item 3) giving way: 26 UnitAIMoveOutOfTheWayState and its child, 803120 MoveOutOfTheWayStateMachine (IDA
@@ -642,21 +768,37 @@ State *makeDead( StateMachine *machine, const SageFsm::StateDef &def ) { return 
 /// 26 UnitAIMoveOutOfTheWayState (mode 7 (810BD0) and 81DEE0: enter 803300, update 7F49B0, exit 7EF320, cleanup 803370).
 /// Entered directly by command 48 (AIUpdateInterface::privateMoveAwayFromUnit: the askers in AI+488 / 492), it builds
 /// 803120 and runs it; success or failure, idle (0), the old order gone. Its cleanup: the path dropped, the askers and
-/// AI+1084 cleared (RA3AIUpdateInterface::ra3EndMoveOutOfTheWay). Gap: 803300's object bit (Object+176 0x400000, 6FB4E0
-/// with 150: a model condition, not known which) is not set
+/// AI+1084 cleared (RA3AIUpdateInterface::ra3EndMoveOutOfTheWay)
+static Bool giveWay86On();
 class RA3UnitMoveOutOfTheWayState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitMoveOutOfTheWayState, "RA3UnitMoveOutOfTheWayState" )
 public:
 	RA3UnitMoveOutOfTheWayState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType onEnter() override
+	{
+		if ( giveWay86On() )
+			getMachineOwner()->setModelConditionState( MODELCONDITION_MOVING_OUT_OF_THE_WAY );
+		return enterChild();
+	}
 	virtual StateReturnType update() override { return updateChild(); }
 	virtual void onExit( StateExitType status ) override
 	{
+		if ( giveWay86On() )
+			getMachineOwner()->clearModelConditionState( MODELCONDITION_MOVING_OUT_OF_THE_WAY );
 		releaseChild();
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		if ( ai )
 			RA3AIUpdateInterface::fromAI(ai)->ra3EndMoveOutOfTheWay();
+	}
+protected:
+	/// (803300) the root's goal object, which 755CD0 made the asker, and nothing else
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		if ( giveWay86On() )
+			child->setGoalObject( getMachineGoalObject() );
+		else
+			SageState::prepareChild( child );
 	}
 };
 RA3UnitMoveOutOfTheWayState::~RA3UnitMoveOutOfTheWayState() { }
@@ -701,7 +843,12 @@ public:
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		RA3Pathfinder::get()->ra3TakeAwayOverBudget();
 		if ( ai && RA3AIUpdateInterface::fromAI(ai)->ra3FindMoveAwayPath() )
+		{
+			// (7EECB0) the path's end is the machine's point; 83 then takes the goal object's place, the asker's, as the original's does
+			if ( giveWay86On() && ai->getPath() != nullptr && ai->getPath()->getLastNode() != nullptr )
+				getMachine()->setGoalPosition( ai->getPath()->getLastNode()->getPosition() );
 			return STATE_SUCCESS;
+		}
 		const Bool again = RA3Pathfinder::get()->ra3TakeAwayOverBudget() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_AWAY_BUDGET_OLD") );
 		return again ? STATE_CONTINUE : STATE_FAILURE;
 	}
@@ -1268,57 +1415,12 @@ private:
 };
 RA3RotateToPathState::~RA3RotateToPathState() { }
 
-/// 86 UnitAIMoveOnPathState (enter 8136B0, update 813800, cleanup 802FD0: Loc36 back to -1; its condition 7FDA00). Ours:
-/// Generals' AIMoveOutOfTheWayState inside, on the root machine (the move along the AI's path to its end), its update
-/// run once in the enter (F2 part 2: 8136B0 ends with 7F6940, the update's arrival check, so the move starts on the frame
-/// 86 is entered, as in 803CB0); its exit also lets the speed cap go (RA3Push::onMoveStateExit, M3 item 2)
-class RA3MoveOnPathState : public SageState
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveOnPathState, "RA3MoveOnPathState" )
-public:
-	RA3MoveOnPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
-	{
-		AIUpdateInterface *ai = machine->getOwner()->getAI();
-		m_move = newInstance(SageAIMoveOutOfTheWayState)( ai ? ai->getRootStateMachine() : machine );
-	}
-	virtual StateReturnType onEnter() override
-	{
-		StateReturnType ret = m_move->onEnter();
-		if ( ret == STATE_CONTINUE )
-			ret = m_move->update();
-		return ret;
-	}
-	virtual StateReturnType update() override { return m_move->update(); }
-	virtual void onExit( StateExitType status ) override
-	{
-		m_move->onExit( status );
-		// (rules 4, R40D-6) this 86 is the original's 802FD0 too (803120's row): its path goes at the move's end without
-		// status 157 RESET_GOAL_POSITION (AIUpdateInterface::update, as before), not kept as AIInternalMoveToState's
-		static const Int resetGoal = ra3Status( "RESET_GOAL_POSITION" );
-		if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
-			RA3AIUpdateInterface::fromAI(ai)->ra3SetMoveEndKeep( resetGoal >= 0 && RA3WeaponStatuses::isOn( getMachineOwner(), resetGoal ) );
-	}
-protected:
-	virtual void crc( Xfer *xfer ) override { }
-	virtual void xfer( Xfer *xfer ) override
-	{
-		XferVersion currentVersion = 1;
-		XferVersion version = currentVersion;
-		xfer->xferVersion( &version, currentVersion );
-		xfer->xferSnapshot( m_move );
-	}
-	virtual void loadPostProcess() override { }
-private:
-	SageAIMoveOutOfTheWayState *m_move;
-};
-RA3MoveOnPathState::~RA3MoveOnPathState() { deleteInstance( m_move ); }
-
 State *makeMoveOutOfTheWay( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitMoveOutOfTheWayState)( machine, def ); }
 State *makeTimedIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3TimedIdleState)( machine, def ); }
 State *makeGetMoveAway( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3GetMoveAwayFromPathState)( machine, def ); }
 State *makeStartMove( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3StartMoveState)( machine, def ); }
 State *makeRotateToPath( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3RotateToPathState)( machine, def ); }
-State *makeMoveOnPath( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3MoveOnPathState)( machine, def ); }
+State *makeMoveOnPath( StateMachine *machine, const SageFsm::StateDef &def );	// (below RA3MoveToGoalOnPathState)
 
 /// 7FDA00: the machine's owner has no path (AI+336)
 Bool noPath( State *state, Int arg )
@@ -1877,10 +1979,16 @@ protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
 	{
-		// 2: (F2 part 2) no Generals move inside
+		// 2: (F2 part 2) no Generals move inside (1: read past it)
 		XferVersion currentVersion = 2;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
+		if ( version < 2 )
+		{
+			SageAIMoveOutOfTheWayState *old = newInstance(SageAIMoveOutOfTheWayState)( rootMachineOf( getMachine() ) );
+			xfer->xferSnapshot( old );
+			deleteInstance( old );
+		}
 	}
 	virtual void loadPostProcess() override { }
 private:
@@ -2068,6 +2176,13 @@ State *makeMoveToGoal( StateMachine *machine, const SageFsm::StateDef &def ) { r
 State *makeAttemptSkipMove( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3AttemptSkipMoveState)( machine, def ); }
 State *makeCreatePath( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3CreatePathState)( machine, def ); }
 State *makeMoveToGoalOnPath( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3MoveToGoalOnPathState)( machine, def ); }
+/// 803120's 86 is 803CB0's class (E1: both machines give it the vtable C55360: 8136B0 / 813800 / 802FD0). GGC_RA3_GIVEWAY86_OLD=1: Zero
+/// Hour's AIMoveOutOfTheWayState inside, on the root machine, as before
+static Bool giveWay86On() { return stateOf112( GGC_LOGIC_ENV("GGC_RA3_GIVEWAY86_OLD") ); }
+State *makeMoveOnPath( StateMachine *machine, const SageFsm::StateDef &def )
+{
+	return giveWay86On() ? makeMoveToGoalOnPath( machine, def ) : newInstance(RA3MoveOnPathOldState)( machine, def );
+}
 State *makeRotateToAngle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3RotateToAngleState)( machine, def ); }
 
 /// 7FDEB0 with the argument 201 (803CB0's 37 and 86, to 83: the path made again): the object's status 201, which 76F200
@@ -2170,6 +2285,8 @@ Bool objectInRange( const Weapon *weapon, const Object *obj, const Coord3D *from
 	if ( rangeObjOld() || target->isKindOf( KINDOF_BRIDGE ) )
 		return here ? weapon->isWithinAttackRange( obj, target )
 			: weapon->isGoalPosWithinAttackRange( obj, from, target, target->getPosition() );
+	if ( RA3Weapon::ra3ReachOn() )	// (WEAPON_REACH: the weapon's own rule, so that both always say the same)
+		return RA3Weapon::orNone(weapon).ra3ReachesFrom( obj, *from, target, nullptr );
 	const WeaponTemplate *tmpl = weapon->getTemplate();
 	const Coord3D *at = target->getPosition();
 	if ( RA3WeaponTemplate::of(tmpl).isRA3MeleeWeapon() && obj->getLayer() != target->getLayer() && fabs( from->z - at->z ) > 10.0f )
@@ -2425,6 +2542,8 @@ Bool pointInRange( const Weapon *weapon, const Object *obj, const Coord3D *from,
 	if ( attackRangeOld() )
 		return from == obj->getPosition() ? weapon->isWithinAttackRange( obj, at )
 			: weapon->isGoalPosWithinAttackRange( obj, from, nullptr, at );
+	if ( !rangeObjOld() && RA3Weapon::ra3ReachOn() )
+		return RA3Weapon::orNone(weapon).ra3ReachesFrom( obj, *from, nullptr, at );
 	const Real dx = from->x - at->x, dy = from->y - at->y;
 	const Real d = sqrtf( dx * dx + dy * dy ) - obj->getGeometryInfo().getBoundingCircleRadius();
 	Real distSqr = d < 0.0f ? 0.0f : d * d;
@@ -2663,6 +2782,11 @@ static Bool weaponSetSlotAimed( Object *obj, Object *victim, const Coord3D *pos 
 {
 	WeaponSlotType wslot = PRIMARY_WEAPON;
 	AIUpdateInterface *ai = obj->getAI();
+	// (6DBFF0 -> 835540) a turret's own slot: its turret is on the target
+	const WhichTurretType mine = ai != nullptr ? ai->getWhichTurretForCurWeapon() : TURRET_INVALID;
+	const RA3TurretAI *turret = mine != TURRET_INVALID ? RA3AIUpdateInterface::fromAI(ai)->ra3TurretOf( mine ) : nullptr;
+	if ( turret != nullptr && turret->ra3FiresAt( victim ) )
+		return TRUE;
 	if ( victim != nullptr && ai != nullptr && obj->getCurrentWeapon( &wslot ) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3HasSlotTurretFor( wslot ) )
 		return RA3AIUpdateInterface::fromAI(ai)->ra3SlotTurretAimedAt( wslot, victim );
 	if ( victim == nullptr && pos != nullptr && ai != nullptr )
@@ -7070,14 +7194,13 @@ static Bool dockPlacementFails( Object *miner, const Object *goal, DockUpdateInt
 	return FALSE;
 }
 
-/// the miner's bones on a dock (the original's numbers; ours the dock's positions, see above)
+/// the miner's places at a dock (RA3QueueDockBehavior's)
 enum { BONE_ENTER = 0, BONE_DOCK = 1, BONE_EXIT = 2, BONE_LINE = 1000 };
 
-/// the dock of the state's machine's goal (6112F0 the goal: the object by its id; ours its DockUpdateInterface)
-DockUpdateInterface *goalDock( State *state )
+/// (6112F0, +916) the dock of the state's machine's goal
+RA3QueueDockBehavior *goalQueueDock( State *state )
 {
-	Object *goal = state->getMachineGoalObject();
-	return goal ? goal->getDockUpdateInterface() : nullptr;
+	return RA3QueueDockBehavior::of( state->getMachineGoalObject() );
 }
 
 /// (F11) 7ED9D0 (fminer.c 174-200, 6EA2A0 201-243, E1): the miner module's (miner+924) status validation (its +24: the
@@ -7099,89 +7222,43 @@ Bool minerBlocked( State *state, Int arg )
 	return truck != nullptr && !truck->isAvailableForSupplying();
 }
 
-/// (rules 4, e14_s56: S5; IDA round 31 A 31.1.3 (2) / (5)) GGC_RA3_DOCK_IGNORE_OLD=1: the docks' ignored object as before
-/// (the miner's moves to a passthrough dock's bones ignore it; Generals' dock moves only a passthrough dock)
-Bool dockIgnoreOld()
-{
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD")[0] == '1';
-	return old;
-}
+/// GGC_RA3_QUEUE_DOCK_OLD=1 (RA3FsmTableDockOld.inl)
+Bool goalBlockedOld( State *state );
+Bool bestBoneChangedOld( State *state );
+Bool dockIgnoreOld();
 
-/// (F11) 7FDF80 (fminer.c 1281-1304, E1): the goal is there and the miner cannot reach it (6AFFC0 false) or the goal's
-/// +620 has bit 4: true (105: -> 2002; the dock machines' moves: -> 9999). Stand-in: the goal's dock is closed
-/// (isDockOpen false: AIDockMachine's failure) for the +620 bit (no goal, no dock: false)
+/// (7FDF80, E1) there is a goal and the miner cannot get to it (6AFFC0), or the goal is under an EMP (its disabled word's bit 2)
 Bool goalBlocked( State *state, Int arg )
 {
-	DockUpdateInterface *dock = goalDock( state );
-	if ( dock == nullptr )
-		return false;
+	if ( RA3QueueDockBehavior::isOld() )
+		return goalBlockedOld( state );
 	const Object *goal = state->getMachineGoalObject();
-	return !dock->isDockOpen() || ( RA3Pathfinder::ra3ObjectReachOn() && goal->getContain() == nullptr &&
-		!RA3Pathfinder::get()->ra3ObjectReach( state->getMachineOwner(), goal ) );
+	return goal != nullptr && ( goal->isDisabledByType( DISABLED_EMP ) || ( RA3Pathfinder::ra3ObjectReachOn() && goal->getContain() == nullptr &&
+		!RA3Pathfinder::get()->ra3ObjectReach( state->getMachineOwner(), goal ) ) );
 }
 
-/// OpenCNC (rules 4, M3b; 6D4EF0 bone38.c 4-133, E1) the enter bone free for the miner: the line's head (ra3LineHeadFree)
-/// and the bones (STAND-IN: no other active docker, ra3DockFreeFor; read only, the dock claimed at the entry)
-static Bool ra3EnterBoneFree( DockUpdateInterface *dock, const Object *obj )
-{
-	const RA3QueueDockBehavior *du = dynamic_cast<const RA3QueueDockBehavior *>( dock );
-	return du != nullptr && du->lineHeadFree( obj ) && du->dockFreeFor( obj );
-}
-
-/// (F11) 7F2460 (fminer.c 1806-1836, E1): the goal's dock's best bone for the miner (6D4EF0) is not the one it goes to
-/// (miner+924+28): true (-> its GetBestBone again). Ours (stand-in): going to a place in the line, the dock lets it in
-/// (isClearToEnter: it is the active docker) or the place ahead is free for it (isClearToAdvance); going to the enter
-/// bone, the dock is no longer its
+/// (7F2460, E1) the best place at the goal's dock (6D4EF0) is not the one it goes to any more
 Bool bestBoneChanged( State *state, Int arg )
 {
-	DockUpdateInterface *dock = goalDock( state );
-	if ( dock == nullptr )
-		return false;
-	const Object *obj = state->getMachineOwner();
-	const Int bone = childOf( state )->getCursor();
-	if ( bone >= BONE_LINE )
-	{
-		if ( dock->isClearToEnter( obj ) || ( bone > BONE_LINE && dock->isClearToAdvance( obj, bone - BONE_LINE ) ) )
-			return true;
-		// OpenCNC (rules 4, M3b; 7F2460 asks 6D4EF0 each frame, E1) the enter bone free for it now: its GetBestBone again
-		// (straight to the enter bone, as M3). GGC_RA3_DOCK_BESTBONE_OLD=1: as before
-		return !dockBestBoneOld() && ra3EnterBoneFree( dock, obj );
-	}
-	if ( bone != BONE_ENTER || dock->isClearToEnter( obj ) )
-		return false;
-	// OpenCNC (rules 4, M3b) on its way to the enter bone unclaimed (M3): changed when another took the dock or the line's
-	// head (its GetBestBone again: the line). GGC_RA3_DOCK_BESTBONE_OLD=1: the dock not its, as before
-	return dockBestBoneOld() || !ra3EnterBoneFree( dock, obj );
+	if ( RA3QueueDockBehavior::isOld() )
+		return bestBoneChangedOld( state );
+	RA3QueueDockBehavior *dock = goalQueueDock( state );
+	return dock != nullptr && dock->bestPlace( state->getMachineOwner()->getID() ) != (UnsignedInt)childOf( state )->getCursor();
 }
 
-/// (F11) 7FDFD0 (fminer.c 2617-2631, E1): the refinery's template +208 has bit 8 and its +1137 bit 1: true (-> 2014,
-/// the miner killed). Stand-in: never (what the two flags are is not known; no refinery of ours has them)
+/// (7FDFD0, E1) the refinery is dead: -> 2014
 Bool refineryTakesMiner( State *state, Int arg )
 {
-	return false;
+	const Object *goal = state->getMachineGoalObject();
+	return !RA3QueueDockBehavior::isOld() && goal != nullptr && goal->isEffectivelyDead()
+		&& RA3GameObjectTemplate::isNamedKindOf( goal->getTemplate(), "REFINERY" );
 }
 
-/// (rules 4, M4 / MR-7; IDA round 38 R38-10: 827680 / 81F430 / 812D10 / 72CE80 / 6FB8D0, node38.c, E1 + E2) 2000's choice as
-/// the original's: the player's preferred dock (STAND-IN, ours as before: the player's order; whether the original's harvest
-/// command writes the remembered node is E0) still there; else the node the miner was last loaded at (81F430:
-/// OreMinerBehavior +0x34; SageMachine::getRA3OreNode, 7EDEC0's) still there; else the objects within 10000 with an ore
-/// node's dock, nearest first (9977E0 with 1: sorted ascending; 2D: STAND-IN, E0): the first whose recent user (72CE80: the last
-/// miner loaded there within trunc(450 x G) frames, G 1) is none or not the miner's ally (6FB8D0 2: an ally, its own
-/// player too, the miner itself too), else the first of them; none: failure. Not one it cannot get to (6AFF90's code
-/// 1). STAND-IN: the filters BE8FCC / BE8FDC taken as alive, 7A8B70 (has ore) always true as there
-static Object *ra3LocateNode( Object *miner )
+/// (812D10, E1) the objects within 10000 on the ground, nearest first, alive and not the miner: the first with an ore node's module
+/// it can find a way to (6AFF90) whose user of the last 30 seconds (72CE80) is nobody or no ally of it (its own player's are); else the
+/// first of them
+static Object *ra3SearchNode( Object *miner )
 {
-	AIUpdateInterface *ai = miner->getAI();
-	SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
-	if ( truck != nullptr )
-		if ( Object *dock = TheGameLogic->findObjectByID( truck->getPreferredDockID() ) )
-			if ( !dock->isEffectivelyDead() && RA3OreNodeBehavior::of( dock ) != nullptr )
-				return dock;
-	const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
-	if ( root != nullptr && root->getRA3OreNode() != INVALID_ID )
-		if ( Object *node = TheGameLogic->findObjectByID( root->getRA3OreNode() ) )
-			if ( !node->isEffectivelyDead() && RA3OreNodeBehavior::of( node ) != nullptr )
-				return node;
 	PartitionFilterAlive alive;
 	PartitionFilter *filters[] = { &alive, nullptr };
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( miner->getPosition(), 10000.0f, FROM_CENTER_2D,
@@ -7204,15 +7281,16 @@ static Object *ra3LocateNode( Object *miner )
 	return fallback;
 }
 
-/// (F11) 2000 UnitAILocateNodeState (enter and update 827680, fminer.c 4-34; 81F430 35-66, 812D10 67-173, E1): the
-/// object not placed yet (its x and z 0): go on (0); the node the miner remembers (miner+924+52: the last it was loaded
-/// at, 7EDEC0) still there: the goal, success; else the nearest object within 10000 (a partition query, closest first)
-/// with an ore node module (+920) that has ore (7A8B70) and that the miner can reach (6AFF90), one whose recent user (72CE80,
-/// M4: R38-10; not its owner) is not of
-/// relationship 2 to the miner first, else the first: the goal, success; none: failure (-> 2002). Ours (stand-in, R6.1):
-/// ResourceGatheringManager::findBestSupplyWarehouse (the engine's supply truck's choice: its preferred dock, the last
-/// dock the player sent it to, first, else the best mine with ore in SupplyWarehouseScanDistance); the remembered node
-/// is that preferred dock (not the last one it was loaded at)
+/// (81F430, E1) the node the miner was loaded at last (+52), as long as it is there at all; else the search
+static Object *ra3LocateNode( Object *miner )
+{
+	const AIUpdateInterface *ai = miner->getAI();
+	const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
+	Object *node = root != nullptr ? TheGameLogic->findObjectByID( root->getRA3OreNode() ) : nullptr;
+	return node != nullptr ? node : ra3SearchNode( miner );
+}
+
+/// (827680, enter and update, E1) one that is nowhere yet (its x and z 0) waits; a node: the goal, success; none: failure (-> 2002)
 class RA3LocateNodeState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3LocateNodeState, "RA3LocateNodeState" )
@@ -7227,23 +7305,15 @@ private:
 		Object *obj = getMachineOwner();
 		if ( obj->getPosition()->x == 0.0f && obj->getPosition()->z == 0.0f )
 			return STATE_CONTINUE;
-		// OpenCNC (rules 4, M4 / MR-7) as 812D10 (ra3LocateNode); GGC_RA3_LOCATENODE_OLD=1: findBestSupplyWarehouse, as before
-		if ( !locateNodeOld() )
-		{
-			Object *found = ra3LocateNode( obj );
-			if ( found == nullptr )
-				return STATE_FAILURE;
-			getMachine()->setGoalObject( found );
-			return STATE_SUCCESS;
-		}
-		Player *player = obj->getControllingPlayer();
-		ResourceGatheringManager *manager = player ? player->getResourceGatheringManager() : nullptr;
-		Object *node = manager ? manager->findBestSupplyWarehouse( obj ) : nullptr;
+		if ( RA3QueueDockBehavior::isOld() )
+			return locateOld();
+		Object *node = ra3LocateNode( obj );
 		if ( node == nullptr )
 			return STATE_FAILURE;
 		getMachine()->setGoalObject( node );
 		return STATE_SUCCESS;
 	}
+	StateReturnType locateOld();
 };
 RA3LocateNodeState::~RA3LocateNodeState() { }
 
@@ -7286,7 +7356,7 @@ public:
 		Player *player = obj->getControllingPlayer();
 		ResourceGatheringManager *manager = player ? player->getResourceGatheringManager() : nullptr;
 		Object *refinery = nullptr;
-		if ( switchedOff( GGC_LOGIC_ENV("GGC_RA3_LOCATE_REFINERY_OLD") ) )
+		if ( RA3QueueDockBehavior::isOld() && switchedOff( GGC_LOGIC_ENV("GGC_RA3_LOCATE_REFINERY_OLD") ) )
 			refinery = manager ? manager->findBestSupplyCenter( obj ) : nullptr;
 		else
 		{
@@ -7304,14 +7374,9 @@ public:
 };
 RA3LocateRefineryState::~RA3LocateRefineryState() { }
 
-/// (F11) 105 UnitAIDockWithNodeState / 14 UnitAIDeliverOreState (enter 7F3D80, fminer.c 244-269, E1: the child, from
-/// the factory 801430 / 800E90, gets the root's goal (6112F0) and starts at its default state; update 7F49B0: the
-/// child's result; cleanup 7F3DC0 / 7F3A70, 333-374 / 782-814, E1: the miner's +884 link cleared (73B320), the miner
-/// off all the goal's bones (6D4DE0 with 2000), 105 with exit type 1 also the node's recent user cleared (6D4980(.., 0);
-/// M4: R38-10, not the crane), the child
-/// deleted). Ours: the child gets the goal object and position (SageState::prepareChild); the cleanup: through the exit
-/// bone with the dock still its, onExitReached (the dock lets the next in); then cancelDock (off the line and the dock,
-/// the turntable stopped: our crane); the dock no longer an obstacle the miner's path ignores
+/// 105 UnitAIDockWithNodeState / 14 UnitAIDeliverOreState (enter 7F3D80, update 7F49B0, E1: the child 801070 / 800A80 with this
+/// machine's goal; leaving 7F3DC0 / 7F3A70, E1: it ignores nothing on its way any more, it has no place at the goal's dock any more, 105
+/// called away (exit type 1): the node has no recent user, the child goes)
 class RA3OreDockState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3OreDockState, "RA3OreDockState" )
@@ -7321,45 +7386,32 @@ public:
 	virtual StateReturnType update() override { return updateChild(); }
 	virtual void onExit( StateExitType status ) override
 	{
-		const Int bone = getChild() ? getChild()->getCursor() : -1;
-		releaseChild();
+		if ( RA3QueueDockBehavior::isOld() )
+		{
+			onExitOld( status );
+			return;
+		}
 		Object *obj = getMachineOwner();
 		Object *goal = getMachineGoalObject();
-		if ( DockUpdateInterface *dock = goal ? goal->getDockUpdateInterface() : nullptr )
-		{
-			if ( bone == BONE_EXIT && status == EXIT_NORMAL && dock->isClearToEnter( obj ) )
-				dock->onExitReached( obj );
-			dock->cancelDock( obj );
-		// OpenCNC (rules 4, M4 / MR-7; IDA round 38 R38-10 (b): 7F3DC0 with exit type 1 -> 6D4980(node, 0): the node's recent
-		// user cleared, E1 + E2; the 14's cleanup 7F3A70 does not) 105 reset: the node has no recent user from now
-		if ( getDef().id == 105 && status == EXIT_RESET && !locateNodeOld() )
-		{
-			if ( RA3OreNodeBehavior *oreNode = goal ? RA3OreNodeBehavior::of( goal ) : nullptr )
-				oreNode->ra3NoteRecentUser( INVALID_ID );
-		}
-		}
-		AIUpdateInterface *ai = obj->getAI();
-		if ( ai && goal && ai->getIgnoredObstacleID() == goal->getID() )
+		if ( AIUpdateInterface *ai = obj->getAI() )
 			ai->ignoreObstacle( nullptr );
+		if ( RA3QueueDockBehavior *dock = RA3QueueDockBehavior::of( goal ) )
+		{
+			dock->take( RA3QueueDockBehavior::PLACE_NONE, obj->getID() );
+			RA3OreNodeBehavior *node = getDef().id == 105 && status == EXIT_RESET ? RA3OreNodeBehavior::of( goal ) : nullptr;
+			if ( node != nullptr )
+				node->ra3NoteRecentUser( INVALID_ID );
+		}
+		releaseChild();
 	}
+private:
+	void onExitOld( StateExitType status );
 };
 RA3OreDockState::~RA3OreDockState() { }
 
-/// (F11) UnitAIDockCanGoDirect (801070's 2001, 800A80's 2002; enter 81F0F0, fminer.c 1108-1258, E1; update 8805C0): the
-/// goal's dock has another miner at one of its three bones (6D50A0) or 7FDF80 holds: failure (-> the line); a goal
-/// with AssistedPlacementInfoBehavior: failure when the miner is more than 40 from the point 0.66 of the way to the
-/// goal's placement spot and on its near side, or more than ~63 from it; a goal with AssistedPlacementBehavior: failure
-/// when the node the miner remembers (miner+924+52) has its placement spot more than 40 from the goal; else success
-/// (-> the dock bone at once: 801070's 2004, 800A80's 2009). No goal: success (the next state fails). IDA round 22 C item
-/// 4 (E1): with Red Alert 3's data (no AssistedPlacement / AssistedPlacementInfo module in any SDK XML) that is: success
-/// unless another unit holds one of the dock's 3 slots (6D50A0), or 7FDF80 holds. That reading was wrong (T4, IDA round
-/// 31 trace: OreNode.xml has AssistedPlacementInfoBehavior, SuggestedOffset 180; three templates of the game's data have
-/// AssistedPlacementBehavior; the original's 7 choices of T4 as the branches say). Ours (stand-in): the engine's dock's
-/// active docker stands for the 3 slots: another's -> failure; the placement branches (dockPlacementFails; the dock
-/// package W1, GGC_RA3_DOCK_PLACEMENT_OLD=1: not made, as before); then none -> the miner takes it (ra3ClaimDock), success
-/// (the branches come before the claim, so a failure claims nothing; either failure is the state's failure).
-/// GGC_RA3_MINER_DIRECT_OLD=1: success only when the miner is the active docker already (isClearToEnter: the engine's
-/// line made it so), F11's
+/// UnitAIDockCanGoDirect (801070's 2001, 800A80's 2002; enter 81F0F0, E1; update 8805C0): straight to the dock, past the line? Not when
+/// another has one of its three bones (6D50A0; nothing is taken here: two may both go, the original's), when the way there is blocked, or by
+/// where the miner stands (dockPlacementFails). No goal: yes (the next state fails)
 class RA3DockCanGoDirectState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DockCanGoDirectState, "RA3DockCanGoDirectState" )
@@ -7367,44 +7419,31 @@ public:
 	RA3DockCanGoDirectState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
-		DockUpdateInterface *dock = goalDock( this );
+		if ( RA3QueueDockBehavior::isOld() )
+			return onEnterOld();
+		const RA3QueueDockBehavior *dock = goalQueueDock( this );
 		if ( dock == nullptr )
 			return STATE_SUCCESS;
-		if ( goalBlocked( this, 0 ) )
+		if ( dock->isInUseByOther( getMachineOwner()->getID() ) || goalBlocked( this, 0 ) )
 			return STATE_FAILURE;
-		if ( !dockPlacementOld() && dockPlacementFails( getMachineOwner(), getMachineGoalObject(), dock ) )
+		if ( dockPlacementFails( getMachineOwner(), getMachineGoalObject(), nullptr ) )
 		{
 			PerfStats::count( PerfStats::CNT_DOCK_PLACE_FAIL );	// -perfReport (reads only)
 			return STATE_FAILURE;
 		}
-		// OpenCNC (rules 4, T22C-5 = R39B-28, E1 + E3: t22c 986 drove straight to node 971's bone 1 holding nothing, 1029 took the
-		// bone over it at f10599 and 986 sat there with its cargo) 81F0F0 only looks at the three bones (6D50A0: none another's;
-		// ours: no other active docker), it registers nothing: the dock is taken at the dock bone (UpdateNode). The user 11-27:
-		// the original's bug copied. GGC_RA3_DOCK_REGISTER_OLD=1: claimed here, as before
-		RA3QueueDockBehavior *qDock = dynamic_cast<RA3QueueDockBehavior *>( dock );
-		if ( !minerDirectOld() && dockRegisterOn() && qDock != nullptr )
-			return qDock->dockFreeFor( getMachineOwner() ) ? STATE_SUCCESS : STATE_FAILURE;
-		if ( minerDirectOld() ? !dock->isClearToEnter( getMachineOwner() )
-		                      : !( qDock ? qDock->claimDock( getMachineOwner() ) : dock->isClearToEnter( getMachineOwner() ) ) )
-			return STATE_FAILURE;
 		return STATE_SUCCESS;
 	}
 	virtual StateReturnType update() override { return STATE_CONTINUE; }
 	virtual void onExit( StateExitType status ) override { }
+private:
+	StateReturnType onEnterOld();
 };
 RA3DockCanGoDirectState::~RA3DockCanGoDirectState() { }
 
-/// (F11) UnitAIGetBestBoneState (801070's 2010, 800A80's 2003; enter 8805C0: go on; update 7F3E40, fminer.c 1377-1422,
-/// 6D4EF0 1423-1553, E1; cleanup 7EDCA0 1570-1582: the object's status 157 RESET_GOAL_POSITION on, so the next move's
-/// cleanup keeps its path, 7F6D30): the miner's bone (miner+924+28) the dock's best for it (6D4EF0: the place nearest
-/// the dock in its line that is free or its own, or 0, the enter bone, when the line's first place and the enter and
-/// dock bones are free or its own); below 1000: success (-> SetDestinationBone 0); else the goal point that place, the
-/// machine's +124 1, failure (-> the move there). No goal or dock: failure. Ours (stand-in): the dock lets the miner in
-/// (isClearToEnter): bone 0, success; else its place in the line (the one ahead when that is free and it reached its
-/// own, advanceApproachPosition; else the one it has or the first free, reserveApproachPosition): bone 1000 + its
-/// index, the goal point that place, failure; the line full: go on (it waits where it is; the original's line always
-/// has a place). (the dock package W2) The line's place sets the +124 (6FBFD0's: the move snaps it), GGC_RA3_DOCK_SNAP_OLD=1:
-/// not carried, as before
+/// UnitAIGetBestBoneState (801070's 2010, 800A80's 2003; enter 8805C0: go on; update 7F3E40, E1): the best place at the dock for the miner
+/// (6D4EF0). The entry or another bone: success (-> SetDestinationBone 0); in the line: the goal point there, to be adjusted (+124),
+/// failure (-> the move there). No goal or no dock: failure. Leaving, 7EDCA0: RESET_GOAL_POSITION on, so that the next move's end
+/// keeps the path (7F6D30)
 class RA3GetBestBoneState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3GetBestBoneState, "RA3GetBestBoneState" )
@@ -7413,50 +7452,28 @@ public:
 	virtual StateReturnType onEnter() override { return STATE_CONTINUE; }
 	virtual StateReturnType update() override
 	{
-		DockUpdateInterface *dock = goalDock( this );
+		if ( RA3QueueDockBehavior::isOld() )
+			return updateOld();
+		RA3QueueDockBehavior *dock = goalQueueDock( this );
 		if ( dock == nullptr )
 			return STATE_FAILURE;
-		Object *obj = getMachineOwner();
 		SageChildMachine *machine = childOf( this );
-		// OpenCNC (rules 4, M3 / MR-5; 6D4EF0, E1: with the line's first place free or its own, and the line one place long or
-		// the second place free or the miner in the first, and the enter and dock bones free or its own, the best bone is 0, the
-		// enter bone, wherever the miner is unless it waits further back in the line (one place up at a time); 7F3E40 then
-		// succeeds: SetDestinationBone 0 at once, no move to the line's first place and GetBestBone again, MR-5's extra frame
-		// at an entry). STAND-IN (M3b, the coordinator 11-23): the bones free as no other active docker (ra3EnterBoneFree, read
-		// only: the dock is claimed at the entry, UpdateNode; D23 miner_rec_1122.md 5.4 / 6.2, E3: while 981 drove to 978's
-		// bone 0 from 972, f1129-1350, 979 still docked there every 151 frames, so a miner on its way holds no bone; who
-		// writes 6D4EF0's bones and when: IDA round 39); the line as DockUpdate's approach places (6D4EF0's own line rule
-		// not made), a miner at a place >= 1 never straight to 0. GGC_RA3_DOCK_BESTBONE_OLD=1: only the active docker
-		// (below), as before
-		if ( !dockBestBoneOld() && ra3EnterBoneFree( dock, obj ) )
-		{
-			machine->setCursor( BONE_ENTER );
+		const UnsignedInt best = dock->bestPlace( getMachineOwner()->getID() );
+		machine->setCursor( (Int)best );
+		if ( best < BONE_LINE )
 			return STATE_SUCCESS;
-		}
-		if ( dock->isClearToEnter( obj ) )
-		{
-			machine->setCursor( BONE_ENTER );
-			return STATE_SUCCESS;
-		}
 		Coord3D pos;
-		Int index = machine->getCursor() >= BONE_LINE ? machine->getCursor() - BONE_LINE : -1;
-		Bool placed = false;
-		if ( index > 0 && dock->isClearToAdvance( obj, index ) )
-			placed = dock->advanceApproachPosition( obj, &pos, &index );
-		if ( !placed )
-			placed = dock->reserveApproachPosition( obj, &pos, &index );
-		if ( !placed )
-			return STATE_CONTINUE;
-		machine->setCursor( BONE_LINE + index );
-		machine->setGoalPosition( &pos );
-		if ( !dockSnapOld() )
-			setAdjust( machine, TRUE );	// (the dock package W2) 7F3E40: the line's place, +124 1
+		dock->getPlace( best, pos );
+		machine->setGoalPoint( &pos, FLT_MAX );
+		setAdjust( machine, TRUE );
 		return STATE_FAILURE;
 	}
 	virtual void onExit( StateExitType status ) override
 	{
 		RA3WeaponStatuses::set( getMachineOwner(), "RESET_GOAL_POSITION", TRUE );
 	}
+private:
+	StateReturnType updateOld();
 };
 RA3GetBestBoneState::~RA3GetBestBoneState() { }
 
@@ -7477,7 +7494,7 @@ public:
 	virtual StateReturnType onEnter() override
 	{
 		Object *goal = getMachineGoalObject();
-		DockUpdateInterface *dock = goal ? goal->getDockUpdateInterface() : nullptr;
+		DockUpdateInterface *dock = goal ? goal->getDockUpdateInterface() : nullptr;	// (GGC_RA3_QUEUE_DOCK_OLD=1; else none)
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		const Int bone = childOf( this )->getCursor();
 		if ( dockIgnoreOld() && ai && dock && bone < BONE_LINE && dock->isAllowPassthroughType() )
@@ -7502,11 +7519,8 @@ protected:
 };
 RA3DockMoveToGoalState::~RA3DockMoveToGoalState() { }
 
-/// (F11) UnitAIUpdateNodeState (enter 7EDE70, fminer.c 1837-1858, 6D4DE0 400-452, E1; update 8805C0): no goal:
-/// failure; else the miner takes its bone (miner+924+28) at the goal's dock (and leaves any other: the line's places,
-/// the three bones), success. Ours (stand-in): the dock is told the miner reached it: a place in the line
-/// onApproachReached (the dock lets the first that reached its place in), the enter bone onEnterReached (off the line,
-/// inside), the dock bone onDockReached
+/// UnitAIUpdateNodeState (enter 7EDE70, E1; update 8805C0): the miner has got to its place and takes it (6D4DE0), whoever had it. No goal:
+/// failure
 class RA3UpdateNodeState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UpdateNodeState, "RA3UpdateNodeState" )
@@ -7514,47 +7528,25 @@ public:
 	RA3UpdateNodeState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
-		DockUpdateInterface *dock = goalDock( this );
+		if ( RA3QueueDockBehavior::isOld() )
+			return onEnterOld();
+		RA3QueueDockBehavior *dock = goalQueueDock( this );
 		if ( dock == nullptr )
 			return STATE_FAILURE;
-		Object *obj = getMachineOwner();
-		const Int bone = childOf( this )->getCursor();
-		// OpenCNC (rules 4, M3b, the coordinator 11-23) at the enter bone unclaimed (M3's way): the dock claimed here
-		// (STAND-IN for 6D4EF0's bones; 7F2460 took it back to GetBestBone on the way had another taken it)
-		RA3QueueDockBehavior *qDock = dynamic_cast<RA3QueueDockBehavior *>( dock );
-		if ( bone == BONE_ENTER && !dockBestBoneOld() && !dock->isClearToEnter( obj ) && qDock != nullptr )
-			qDock->claimDock( obj );
-		if ( bone == BONE_DOCK && dockRegisterOn() && qDock != nullptr )
-			qDock->takeDock( obj );
-		if ( bone >= BONE_LINE )
-			dock->onApproachReached( obj );
-		else if ( bone == BONE_ENTER )
-			dock->onEnterReached( obj );
-		else if ( bone == BONE_DOCK )
-			dock->onDockReached( obj );
+		dock->take( (UnsignedInt)childOf( this )->getCursor(), getMachineOwner()->getID() );
 		return STATE_SUCCESS;
 	}
 	virtual StateReturnType update() override { return STATE_CONTINUE; }
 	virtual void onExit( StateExitType status ) override { }
+private:
+	StateReturnType onEnterOld();
 };
 RA3UpdateNodeState::~RA3UpdateNodeState() { }
 
-/// (F11) UnitAISetDestinationBoneState (enter and update 801460 -> 7F3F00, fminer.c 1859-1922, E1; its bone the
-/// constructor's: 801070's 2000 / 2004 / 2007 and 800A80's 2006 / 2009 / 2012 are 0 / 1 / 2, the builders 801070 /
-/// 800A80 in fminer.c): no goal: failure; the miner's bone (miner+924+28) that bone and its +32 the goal's id, the goal
-/// point the bone's place on the goal's dock (6D4D40; the angle FLT_MAX); bone 0: the machine's +124 1 and the
-/// miner's +884 link cleared, else +124 0 and the link the goal; bone 1 while the goal's +148 has bit 2: go on (it
-/// waits, asked again each frame); else success. Ours (stand-in): the dock's enter / dock / exit position
-/// (getEnterPosition / getDockPosition / getExitPosition); bone 1 waits while the dock does not let the miner in
-/// (isClearToEnter false; what the +148 bit is is not known); (the dock package W2) the +124 as the original's: bone 0
-/// set (the move snaps DockStart: e28a, OreNode's DockStart 92 out snapped to the even grid is T4's bone-0 end), bones 1 /
-/// 2 cleared (DockAction 31.1, DockEnd 77.1 as they are, T4 E3); GGC_RA3_DOCK_SNAP_OLD=1: not carried, as before. The
-/// point: the dock's bones DockStart /
-/// DockAction / DockEnd (QueueDock's, as 6D4D40's table: the bone's place turned with the building), not the building's
-/// centre. (rules 4, e14_s56: S5; IDA round 31 A 31.1.3 (2), E2 7F3F00-7F3FD4 as fminer.c 7F3F00 reads it) the +884 link
-/// as the original's: the path's ignored object (AI+0x180, ignoreObstacle): bone 0 none, another bone the goal (the ore
-/// node or the refinery), set after the wait of bone 1 (while it waits the link stays as it was).
-/// GGC_RA3_DOCK_IGNORE_OLD=1: not carried, as before (RA3DockMoveToGoalState's own)
+/// UnitAISetDestinationBoneState (enter and update 801460 -> 7F3F00, E1; its bone, param, is its constructor's: 0 / 1 / 2): that bone is
+/// the miner's place to be and the goal point. The entry: the point adjusted (+124), the way there ignoring nothing; else as it is, the
+/// goal ignored (73B320) - but not to the dock of one that still unpacks (its status word's 162, UNPACKING): it waits. No goal: failure
+/// (the original's +32, the goal's id, is only saved: nobody reads it)
 class RA3SetDestinationBoneState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SetDestinationBoneState, "RA3SetDestinationBoneState" )
@@ -7566,149 +7558,65 @@ public:
 private:
 	StateReturnType setBone()
 	{
-		DockUpdateInterface *dock = goalDock( this );
+		if ( RA3QueueDockBehavior::isOld() )
+			return setBoneOld();
+		RA3QueueDockBehavior *dock = goalQueueDock( this );
 		if ( dock == nullptr )
 			return STATE_FAILURE;
-		Object *obj = getMachineOwner();
+		Object *goal = getMachineGoalObject();
+		SageChildMachine *machine = childOf( this );
 		const Int bone = getDef().param;
-		childOf( this )->setCursor( bone );
-		if ( !dockSnapOld() )
-			setAdjust( childOf( this ), bone == BONE_ENTER );	// (the dock package W2) 7F3F00: bone 0 +124 1, else 0
+		machine->setCursor( bone );
 		Coord3D pos;
-		if ( bone == BONE_ENTER )
-			dock->getEnterPosition( obj, &pos );
-		else if ( bone == BONE_DOCK )
-			dock->getDockPosition( obj, &pos );
-		else
-			dock->getExitPosition( obj, &pos );
-		getMachine()->setGoalPosition( &pos );
-		// OpenCNC (rules 4, T22C-5) the dock bone is taken at UpdateNode only: here it waits while another holds the dock and
-		// claims nothing (a miner going straight there holds none on its way). GGC_RA3_DOCK_REGISTER_OLD=1: as before (else)
-		RA3QueueDockBehavior *qDock = dynamic_cast<RA3QueueDockBehavior *>( dock );
-		if ( bone == BONE_DOCK && dockRegisterOn() && qDock != nullptr )
-		{
-			if ( !qDock->dockFreeFor( obj ) )
-				return STATE_CONTINUE;
-		}
-		else
-		{
-			if ( bone == BONE_DOCK && !dockBestBoneOld() && !dock->isClearToEnter( obj ) && qDock != nullptr )
-				qDock->claimDock( obj );
-			if ( bone == BONE_DOCK && !dock->isClearToEnter( obj ) )
-				return STATE_CONTINUE;
-		}
-		if ( !dockIgnoreOld() )
-			if ( AIUpdateInterface *ai = obj->getAI() )
-				ai->ignoreObstacle( bone == BONE_ENTER ? nullptr : getMachineGoalObject() );
+		dock->getPlace( (UnsignedInt)bone, pos );
+		machine->setGoalPoint( &pos, FLT_MAX );
+		setAdjust( machine, bone == BONE_ENTER );
+		if ( bone == BONE_DOCK && RA3WeaponStatuses::isOn( goal, "UNPACKING" ) )
+			return STATE_CONTINUE;
+		if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
+			ai->ignoreObstacle( bone == BONE_ENTER ? nullptr : goal );
 		return STATE_SUCCESS;
 	}
+	StateReturnType setBoneOld();
 };
 RA3SetDestinationBoneState::~RA3SetDestinationBoneState() { }
 
-/// OpenCNC (rules 4, M4 / SM-11) the ore mine's dock when its own machine (810440, RA3OreNodeState) drives its crane and
-/// this is 801070's 2009 (param 0); nullptr: the dock's crane timeline as before (R6.1; GGC_RA3_ORENODE_OLD=1, or the
-/// mine's machine out of the crane's loop). craneDock: the mine's dock with a crane, whoever drives it
-RA3OreNodeBehavior *craneOreNode( SageState *state )
-{
-	if ( state->getDef().param != 0 )
-		return nullptr;
-	Object *goal = state->getMachineGoalObject();
-	RA3OreNodeBehavior *node = goal ? RA3OreNodeBehavior::of( goal ) : nullptr;
-	return node && node->hasRA3Crane() ? node : nullptr;
-}
-RA3OreNodeBehavior *nodeDrivenOreNode( SageState *state )
-{
-	RA3OreNodeBehavior *node = craneOreNode( state );
-	return node && node->ra3NodeDriven() ? node : nullptr;
-}
-
-/// (F11) 801070's 2009 UnitAIWaitForDeliveryState (enter 7EDEC0, update 7EDF30, cleanup 7EDF60, fminer.c 2728-2872,
-/// E1: the node's dock must serve the miner (6E4590), else failure; the node's crane started (6D4940(.., 0, 1)); the
-/// miner remembers the node (miner+924+52) and starts its wait with the node's time (7622B0); success once the miner
-/// module says it is loaded (its +56), go on meanwhile; the cleanup clears that) and 800A80's 2001
-/// UnitAIDeliverToRefineryState (enter 800EC0, update 7F3AD0, cleanup 800FD0, fminer.c 1923-2199 / 2506-2552, E1: its
-/// time the miner's DeliveryTime in frames, by the game speed; the refinery's dock must serve it, else failure; status
-/// 52 on meanwhile; the money at the end; condition 7FDFD0 -> 2014). Ours (stand-in, R6.1, as AIDockProcessDockState):
-/// the dock's action() each time the miner's action delay for it has passed (SupplyTruckAIInterface::
-/// getActionDelayForDock: the crane asked each frame, the refinery's SupplyCenterActionDelay = DeliveryTime), success
-/// once it says it is done or the dock closed; the load, the money, the crane and the turntable are the docks'
-/// (SupplyWarehouseDockUpdate / SupplyCenterDockUpdate); at the refinery (param 1) status 52 IMMOBILE_ALLOW_ROTATE on
-/// meanwhile, as 800EC0 / 800FD0; (the dock package W1) at the node (param 0) the miner remembers it (7EDEC0: its
-/// SageMachine's, for 81F0F0's refinery branch; 2000 LocateNode's use of it is not made: ours the preferred dock)
+/// 801070's 2009 UnitAIWaitForDeliveryState (param 0; enter 7EDEC0, update 7EDF30, leaving 7EDF60, E1) and 800A80's 2001
+/// UnitAIDeliverToRefineryState (param 1; enter 800EC0, update 7F3AD0, leaving 800FD0, E1 + E2; condition 7FDFD0 -> 2014)
 class RA3DockActionState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DockActionState, "RA3DockActionState" )
-	static Bool minerDockOreDrawOn()
-	{
-		const char *v = GGC_LOGIC_ENV( "GGC_RA3_MINER_DOCK_ORE_DRAW_OLD" );
-		return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
-	}
 public:
 	RA3DockActionState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_next( 0 ) { }
 	virtual StateReturnType onEnter() override
 	{
-		if ( goalDock( this ) == nullptr )
-			return STATE_FAILURE;
-		if ( getDef().param == 1 )
-		{
-			RA3WeaponStatuses::set( getMachineOwner(), "IMMOBILE_ALLOW_ROTATE", TRUE );
-			// OpenCNC (Playtest-6 #1, 800EC0: Flag_set40(miner, 0xB7), E1) the miner's DOCKING_ACTIVE too: its load gone from
-			// it as the refinery's arm takes it (its Draw_Ore's DOCKING_ACTIVE state, before the MONEY_STORED ones);
-			// GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: the refinery's only, as before
-			if ( minerDockOreDrawOn() )
-				getMachineOwner()->setModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
-		}
-		else if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
-			if ( SageMachine *root = dynamic_cast<SageMachine *>( ai->getRootStateMachine() ) )
-				root->setRA3OreNode( getMachineGoalObject()->getID() );
-		// OpenCNC (rules 4, M4) the mine's own machine gives the load (7EDEC0, E1): its dock must serve the miner (6E4590),
-		// else failure; the crane told that a miner waits (6D4940(crane, 0, 1)); no action() then
-		if ( RA3OreNodeBehavior *oreNode = nodeDrivenOreNode( this ) )
-		{
-			if ( !oreNode->hasSupplies() )
-				return STATE_FAILURE;
-			oreNode->ra3MinerWaits( getMachineOwner()->getID() );
-		}
-		m_next = TheGameLogic->getFrame() + delay();
-		// OpenCNC (rules 4, E234 12-12, the third cycle's P1 REFINE_STEP: R50-51 / R50C-2; 800EC0: the end now + D, E1) at the refinery
-		// the load paid frame by frame from here (refineStepStart); GGC_RA3_REFINE_STEP_OLD=1 (and rules 2 / 3): at the end, as before
-		m_ra3Step = refineStepStart();
-		return STATE_CONTINUE;
+		if ( RA3QueueDockBehavior::isOld() )
+			return onEnterOld();
+		return getDef().param == 1 ? startUnloading() : startLoading();
 	}
 	virtual StateReturnType update() override
 	{
-		DockUpdateInterface *dock = goalDock( this );
-		if ( dock == nullptr )
-			return STATE_FAILURE;
-		// OpenCNC (rules 4, M4; 7EDF30, E1: success once the miner module's +56 says it is loaded) the load is the mine's
-		// machine's (its 2003); the dock closed or empty: success, as action() false before
-		if ( RA3OreNodeBehavior *oreNode = nodeDrivenOreNode( this ) )
-			return ( !dock->isDockOpen() || !oreNode->hasSupplies() || oreNode->ra3MinerLoaded( getMachineOwner()->getID() ) )
-				? STATE_SUCCESS : STATE_CONTINUE;
-		// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: 7F3AD0, E1 + E2) each frame a share of the load paid; the refinery disabled: none
-		// and the end a frame later; the end: the rest too, then on as before (the dock's action)
-		if ( m_ra3Step && !refineStep() )
-			return STATE_CONTINUE;
-		if ( TheGameLogic->getFrame() < m_next )
-			return STATE_CONTINUE;
-		m_next = TheGameLogic->getFrame() + delay();
-		if ( !dock->isDockOpen() || !dock->action( getMachineOwner(), nullptr ) )
-			return STATE_SUCCESS;
-		return STATE_CONTINUE;
+		if ( RA3QueueDockBehavior::isOld() )
+			return updateOld();
+		return getDef().param == 1 ? unload() : waitForLoad();
 	}
 	virtual void onExit( StateExitType status ) override
 	{
-		if ( getDef().param == 1 )
+		if ( RA3QueueDockBehavior::isOld() )
+			onExitOld();
+		else if ( getDef().param == 1 )
 		{
+			// (800FD0; what it tells, 86A8D0, of a player whose income is more than its worth: who listens is not known)
+			getMachineOwner()->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
 			RA3WeaponStatuses::set( getMachineOwner(), "IMMOBILE_ALLOW_ROTATE", FALSE );
-			// OpenCNC (Playtest-6 #1, 800FD0, E1) and its DOCKING_ACTIVE off
-			if ( minerDockOreDrawOn() )
-				getMachineOwner()->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
 		}
-		// OpenCNC (rules 4, M4; 7EDF60, E1: +56 cleared) the miner no longer waits (whoever drives the crane now: a wait set
-		// while the mine's machine drove it is not left behind; nothing to clear else)
-		if ( RA3OreNodeBehavior *oreNode = craneOreNode( this ) )
-			oreNode->ra3MinerLeaves( getMachineOwner()->getID() );
+		else
+		{
+			if ( RA3OreNodeBehavior *node = RA3OreNodeBehavior::of( getMachineGoalObject() ) )
+				node->ra3MinerLeaves( getMachineOwner()->getID() );
+			if ( RA3OreMinerBehavior *miner = RA3OreMinerBehavior::of( getMachineOwner() ) )
+				miner->showLoad();
+		}
 	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
@@ -7723,83 +7631,132 @@ protected:
 	}
 	virtual void loadPostProcess() override { }
 private:
-	UnsignedInt delay()
+	/// (7EDEC0) only one that stands at the dock and has it: the mine's crane told of it, the node remembered, a new load
+	StateReturnType startLoading()
 	{
-		AIUpdateInterface *ai = getMachineOwner()->getAI();
-		SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
-		Object *goal = getMachineGoalObject();
-		return truck && goal ? truck->getActionDelayForDock( goal ) : 0;
+		Object *obj = getMachineOwner();
+		RA3QueueDockBehavior *dock = goalQueueDock( this );
+		RA3OreNodeBehavior *node = RA3OreNodeBehavior::of( getMachineGoalObject() );
+		RA3OreMinerBehavior *miner = RA3OreMinerBehavior::of( obj );
+		if ( dock == nullptr || node == nullptr || miner == nullptr || !dock->serves( obj ) )
+			return STATE_FAILURE;
+		node->ra3MinerWaits( obj->getID() );
+		if ( SageMachine *root = dynamic_cast<SageMachine *>( obj->getAI()->getRootStateMachine() ) )
+			root->setRA3OreNode( getMachineGoalObject()->getID() );
+		miner->beginLoad( 1.0f );	// (the node's units have its CashMultiplier in them)
+		return STATE_CONTINUE;
 	}
-	/// OpenCNC (rules 4, E234 12-12, the third cycle's P1 REFINE_STEP: R50-51 = R50C-2 / R50C-4 (claude_docs/r50_result_C.md 1); 800EC0 /
-	/// 7F3AD0, E1 + E2; t24 / t50a, E3: 30 frames of 8, the last also the rest 10) the refinery's dock (param 1), else nullptr
-	RA3QueueDockBehavior *ra3RefineryDock()
+	/// (7EDF30) until the mine says it is done (81F620)
+	StateReturnType waitForLoad()
 	{
-		if ( getDef().param != 1 )
-			return nullptr;
-		Object *goal = getMachineGoalObject();
-		return ( goal && RA3OreNodeBehavior::of( goal ) == nullptr ) ? RA3QueueDockBehavior::of( goal ) : nullptr;
+		const RA3OreNodeBehavior *node = RA3OreNodeBehavior::of( getMachineGoalObject() );
+		if ( node != nullptr && node->ra3MinerLoaded( getMachineOwner()->getID() ) )
+			return STATE_SUCCESS;
+		if ( RA3OreMinerBehavior *miner = RA3OreMinerBehavior::of( getMachineOwner() ) )
+			miner->showLoad();
+		return STATE_CONTINUE;
 	}
-	RA3OreMinerBehavior *minerBehavior()
+	/// (800EC0: whole seconds of its DeliveryTime, in frames)
+	UnsignedInt unloadFrames() const
 	{
-		return RA3OreMinerBehavior::of( getMachineOwner() );
+		const RA3OreMinerBehavior *miner = RA3OreMinerBehavior::of( getMachineOwner() );
+		return miner != nullptr ? RA3OreNodeBehavior::ra3WholeSecondsFrames( miner->getDeliveryTime() ) : 0;
 	}
-	UnsignedInt stepFrames()
+	/// (800EC0) only one that stands at the dock and has it: the refinery's look, the miner on the turntable, its look, status 52
+	StateReturnType startUnloading()
 	{
-		return RA3OreNodeBehavior::ra3WholeSecondsFrames( delay() );
+		Object *obj = getMachineOwner();
+		const UnsignedInt frames = unloadFrames();
+		m_next = TheGameLogic->getFrame() + frames;
+		RA3QueueDockBehavior *dock = goalQueueDock( this );
+		if ( dock == nullptr || !dock->serves( obj ) )
+			return STATE_FAILURE;
+		dock->showDocking( frames );
+		dock->putOnTable( obj );
+		obj->setModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
+		RA3WeaponStatuses::set( obj, "IMMOBILE_ALLOW_ROTATE", TRUE );
+		return STATE_CONTINUE;
 	}
-	Bool refineStepStart()
+	/// (7F3AD0) DeliveryCapacity / frames units a frame, the table turned with it; what is left at the end, half a turn made. A frame
+	/// longer for each in which its player has no room for so much money or the refinery is disabled: nothing then
+	StateReturnType unload()
 	{
-		const Bool stepOn = RA3QueueDockBehavior::ra3RefineStepOn();
-		RA3QueueDockBehavior *qCenter = stepOn ? ra3RefineryDock() : nullptr;
-		RA3OreMinerBehavior *miner = qCenter ? minerBehavior() : nullptr;
-		if ( miner == nullptr || miner->getDeliveryCapacity() <= 0 || miner->getCargoValue() <= 0 || stepFrames() == 0 )
-			return FALSE;
-		if ( !RA3QueueDockBehavior::ra3RefineNoFoldOn() )
-			qCenter->ra3FoldLoad( getMachineOwner() );
-		if ( RA3QueueDockBehavior::ra3RefineLog() )
-			fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: enter, end f%u, %u a frame (capacity %d / D %u), load %d\n",
-				TheGameLogic->getFrame(), (unsigned)getMachineOwner()->getID(), (unsigned)getMachineGoalObject()->getID(), m_next,
-				(UnsignedInt)miner->getDeliveryCapacity() / stepFrames(), miner->getDeliveryCapacity(), stepFrames(), miner->getCargoValue() );
-		return TRUE;
-	}
-	Bool refineStep()
-	{
-		RA3QueueDockBehavior *qCenter = ra3RefineryDock();
-		RA3OreMinerBehavior *miner = minerBehavior();
-		Object *refinery = getMachineGoalObject();
-		const UnsignedInt d = stepFrames();
-		if ( qCenter == nullptr || miner == nullptr || refinery == nullptr || d == 0 )
-			return TRUE;
-		if ( refinery->isDisabled() )
+		Object *obj = getMachineOwner();
+		RA3OreMinerBehavior *miner = RA3OreMinerBehavior::of( obj );
+		Player *player = obj->getControllingPlayer();
+		if ( miner == nullptr )
+			return STATE_FAILURE;
+		const UnsignedInt frames = unloadFrames();
+		UnsignedInt units = (UnsignedInt)miner->getDeliveryCapacity();
+		if ( frames > 0 )
+			units /= frames;
+		if ( player != nullptr && RA3Scripts::incomeUnderCap( player->getPlayerIndex(), player->getMoney()->countMoney(), units ) < units )
 		{
 			++m_next;
-			if ( RA3QueueDockBehavior::ra3RefineLog() )
-				fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: disabled, not paid, end f%u\n", TheGameLogic->getFrame(),
-					(unsigned)getMachineOwner()->getID(), (unsigned)refinery->getID(), m_next );
-			return FALSE;
+			return STATE_CONTINUE;
 		}
-		const Int stepUnits = (Int)( (UnsignedInt)miner->getDeliveryCapacity() / d );
-		qCenter->ra3PayStep( getMachineOwner(), stepUnits );
+		const Object *refinery = getMachineGoalObject();
+		RA3QueueDockBehavior *dock = goalQueueDock( this );
+		if ( refinery != nullptr && refinery->isDisabled() )
+		{
+			++m_next;
+			return STATE_CONTINUE;
+		}
+		if ( dock != nullptr )
+			dock->turnTable( obj, frames, m_next );
+		if ( player != nullptr )
+			pay( player, miner->unload( units ) );
 		if ( TheGameLogic->getFrame() < m_next )
-			return FALSE;
-		qCenter->ra3PayStep( getMachineOwner(), -1 );
-		return TRUE;
+		{
+			miner->showLoad();
+			return STATE_CONTINUE;
+		}
+		if ( player != nullptr )
+			pay( player, miner->unload( (UnsignedInt)miner->getLoad() ) );
+		miner->clearLoad();
+		miner->showLoad();
+		if ( dock != nullptr )
+			dock->flipTable();
+		return STATE_SUCCESS;
 	}
-	Bool m_ra3Step = FALSE;	///< (E234) this unload pays frame by frame (set at the enter; saved, version 2)
-	UnsignedInt m_next;
+	/// (84CA30 -> 8493A0 with category 2) to the miner's player, whole money only, the rest kept
+	void pay( Player *player, Real worth )
+	{
+		RA3Player *own = RA3Player::of( player );
+		const Real income = (Real)(UnsignedInt)worth * ( 1.0f + own->getRA3ProductionBonus( 2 ) ) * own->getRA3IncomeMultiplier();
+		const UnsignedInt paid = own->ra3Whole( income );
+		if ( paid > 0 )
+		{
+			const RA3Player::NoCheatScope ra3NoCheat;
+			own->depositRA3Category( paid, 2 );
+			player->getScoreKeeper()->addMoneyEarned( paid );
+		}
+		if ( RA3QueueDockBehavior::ra3RefineLog() )
+			fprintf( stderr, "[ra3refine] f%u miner %u: paid %u for %.0f, money %u\n", TheGameLogic->getFrame(), (unsigned)getMachineOwner()->getID(),
+				paid, worth, player->getMoney()->countMoney() );
+	}
+
+	// GGC_RA3_QUEUE_DOCK_OLD=1 (RA3FsmTableDockOld.inl)
+	static Bool minerDockOreDrawOn();
+	StateReturnType onEnterOld();
+	StateReturnType updateOld();
+	void onExitOld();
+	UnsignedInt delay();
+	RA3QueueDockBehavior *ra3RefineryDock();
+	RA3OreMinerBehavior *minerBehavior();
+	UnsignedInt stepFrames();
+	Bool refineStepStart();
+	Bool refineStep();
+	Bool m_ra3Step = FALSE;	///< (E234) this unload pays frame by frame (the old switch's; saved, version 2)
+	UnsignedInt m_next;			///< (+32) the unload's end
 };
 RA3DockActionState::~RA3DockActionState() { }
 
-/// OpenCNC (rules 4, M4 / SM-11) the ore mine's own machine, 810440 OreNodeStateMachine (mode 8; RA3FsmTable.inl's rows,
-/// E2; IDA round 20 fminer.c, E1): param 0 2002 UnitAIWaitForMinerState (7EDFC0: a miner on the table waits, its
-/// 7EDEC0 set the crane's flag), 1 2003 UnitAIDeliverState (81F620 AI_deliverStep: the load is the miner's, 6D48C0 sets
-/// its module's +56), 2 2004 UnitAIMoveToExtractState, 3 2000 UnitAIExtractState, 4 2001 UnitAIMoveToDeliverState (the
-/// three timed: 7EF3C0, one less each update, success at 0). The crane's animation per state as the dock's phases (0 / 1 /
-/// 2 / 3 / 4). Q36 R36-04 (E1 + asm): the times trunc(seconds) x 15 (2004 MoveToExtractTime, 2000 ExtractTime, 2001
-/// MoveToDeliverTime, 2003 DeliveryTime: the dock's, ra3WholeSecondsFrames); 2002 (7EDFC0) never fails; 2003 with no
-/// miner (it went) succeeds too; 2003 gives the worth / D each frame and the rest at its end (81F620 / 71C990); a state
-/// entered in the frame the last one ended, its first update the next (609B20). STAND-IN: a time under 1 s (0 frames)
-/// would stick the original (7EF3C0 wraps); none in the data; ours goes on. The times and the miner are the dock's
+/// the ore mine's own machine, 810440 OreNodeStateMachine (mode 8; RA3FsmTable.inl's rows): param 0 2002 UnitAIWaitForMinerState
+/// (7EDFC0), 1 2003 UnitAIDeliverState (81F4C0, 81F620), 2 2004 UnitAIMoveToExtractState, 3 2000 UnitAIExtractState, 4 2001
+/// UnitAIMoveToDeliverState (the three timed: 7EF3C0, one less each update, success at 0). Its times: whole seconds in frames. 2003 with
+/// no miner any more goes on to its end as well. The mine's part is RA3OreNodeBehavior's, the turntable is turned here: in 2003 the miner
+/// at the dock's place 1 with it, whoever it is by then, but not a disabled one; half a turn is made at the end with nobody on it too
 class RA3OreNodeState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3OreNodeState, "RA3OreNodeState" )
@@ -7813,7 +7770,10 @@ public:
 			switch ( getDef().param )
 			{
 				case 0: oreNode->ra3NodePhase( 0, 0 ); break;
-				case 1: oreNode->ra3NodeStartDelivery(); break;
+				case 1:
+					oreNode->ra3NodeStartDelivery();
+					startTable();
+					break;
 				case 2: oreNode->ra3NodePhase( 2, RA3OreNodeBehavior::ra3WholeSecondsFrames( oreNode->ra3MoveToExtractTime() ) ); break;
 				case 3: oreNode->ra3NodePhase( 3, RA3OreNodeBehavior::ra3WholeSecondsFrames( oreNode->ra3ExtractTime() ) ); break;
 				default: oreNode->ra3NodePhase( 4, RA3OreNodeBehavior::ra3WholeSecondsFrames( oreNode->ra3MoveToDeliverTime() ) ); break;
@@ -7828,6 +7788,8 @@ public:
 			oreNode->ra3SetNodeDriven();
 			if ( getDef().param == 0 )
 				return oreNode->ra3NodeMinerWaiting() ? STATE_SUCCESS : STATE_CONTINUE;
+			if ( getDef().param == 1 )
+				turnTable();
 			if ( !oreNode->ra3NodePhaseDone() )
 			{
 				if ( getDef().param == 1 )
@@ -7844,12 +7806,43 @@ protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
 	{
-		XferVersion currentVersion = 1;
+		XferVersion currentVersion = 2;	// 2: m_tableEnd
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
+		if ( version >= 2 )
+			xfer->xferUnsignedInt( &m_tableEnd );
 	}
 	virtual void loadPostProcess() override { }
 private:
+	UnsignedInt tableFrames() const
+	{
+		return RA3OreNodeBehavior::ra3WholeSecondsFrames( RA3OreNodeBehavior::dataOf( getMachineOwner()->getTemplate() )->m_deliveryTime );
+	}
+	static Object *minerAt( const RA3QueueDockBehavior *dock )
+	{
+		return TheGameLogic->findObjectByID( dock->userOf( RA3QueueDockBehavior::PLACE_DOCK ) );
+	}
+	/// (81F4C0)
+	void startTable()
+	{
+		m_tableEnd = TheGameLogic->getFrame() + tableFrames();
+		RA3QueueDockBehavior *dock = RA3QueueDockBehavior::of( getMachineOwner() );
+		if ( dock != nullptr && !RA3QueueDockBehavior::isOld() )
+			dock->putOnTable( minerAt( dock ) );
+	}
+	/// (81F620)
+	void turnTable()
+	{
+		RA3QueueDockBehavior *dock = RA3QueueDockBehavior::of( getMachineOwner() );
+		if ( dock == nullptr || RA3QueueDockBehavior::isOld() )
+			return;
+		Object *miner = minerAt( dock );
+		if ( miner != nullptr && !miner->isDisabled() )
+			dock->turnTable( miner, tableFrames(), m_tableEnd );
+		if ( TheGameLogic->getFrame() >= m_tableEnd )
+			dock->flipTable();
+	}
+	UnsignedInt m_tableEnd = 0;
 	RA3OreNodeBehavior *nodeOreBehavior()
 	{
 		RA3OreNodeBehavior *node = RA3OreNodeBehavior::of( getMachineOwner() );
@@ -7859,19 +7852,37 @@ private:
 RA3OreNodeState::~RA3OreNodeState() { }
 State *makeOreNode( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3OreNodeState)( machine, def ); }
 
-/// (F11) 800A80's 2014 UnitAIKillMinerState (enter 7EDCF0, fminer.c 2632-2663, E1: the refinery's +828 module's virtual
-/// +100(0) and, with a result, an event for the miner, 79EA50; update 7EF2A0: success). Not reached here (7FDFD0 is
-/// never true, a stand-in): success
+/// 800A80's 2014 UnitAIKillMinerState (enter 7EDCF0, E1; update 7EF2A0): the refinery is dead under the miner: the same kills it (its
+/// body's last damage: the source, the type, the death). Success
 class RA3KillMinerState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3KillMinerState, "RA3KillMinerState" )
 public:
 	RA3KillMinerState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { return STATE_SUCCESS; }
+	virtual StateReturnType onEnter() override
+	{
+		const Object *refinery = getMachineGoalObject();
+		const BodyModuleInterface *body = refinery != nullptr ? refinery->getBodyModule() : nullptr;
+		const DamageInfo *last = body != nullptr ? body->getLastDamageInfo() : nullptr;
+		if ( last != nullptr )
+		{
+			Object *miner = getMachineOwner();
+			DamageInfo damage;
+			damage.in.m_damageType = last->in.m_damageType;
+			damage.in.m_deathType = last->in.m_deathType;
+			damage.in.m_sourceID = last->in.m_sourceID;
+			damage.in.m_amount = miner->getBodyModule()->getMaxHealth();	// (79EA50)
+			damage.in.m_kill = TRUE;
+			miner->attemptDamage( &damage );
+		}
+		return STATE_SUCCESS;
+	}
 	virtual StateReturnType update() override { return STATE_SUCCESS; }
 	virtual void onExit( StateExitType status ) override { }
 };
 RA3KillMinerState::~RA3KillMinerState() { }
+
+#include "RA3FsmTableDockOld.inl"
 
 State *makeLocateNode( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3LocateNodeState)( machine, def ); }
 State *makeLocateRefinery( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3LocateRefineryState)( machine, def ); }
@@ -8956,7 +8967,10 @@ Bool weaponNeedsReload( State *state, Int arg )
 Bool goalLost( State *state, Int arg )
 {
 	const Object *goal = state->getMachineGoalObject();
-	return goal == nullptr || goal->isEffectivelyDead();
+	if ( goal == nullptr || goal->isEffectivelyDead() )
+		return true;
+	// (755010, E1) the airfield it goes to does not take it any more: sold, disabled, not its side's. GGC_RA3_JET_AIRFIELD_OLD=1: dead only
+	return RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_JET_AIRFIELD_OLD") ) && !RA3JetAIUpdate::ra3FieldTakes( goal, state->getMachineOwner() );
 }
 
 /// (F10) 80DD30 (812120 / 8124E0's 1 -> 2000; IDA round 23 B 23.4.5.2, f3e23.c E1): the owner within 0.75 x its current
@@ -9245,41 +9259,23 @@ protected:
 };
 RA3WaitForClearanceState::~RA3WaitForClearanceState() { }
 
-/// (F10) 1011 UnitAIPArkedState (C542A8: enter 7F3730, update 8805C0, cleanup 7EDB60; E1 rows, the enter / cleanup E0):
-/// it stays (its update 0) till 80DDD0 sends it to reload or another command comes. Ours: Generals' idle state inside,
-/// on the root machine (as Generals' jets after RELOAD_AMMO: AI_IDLE); it looks for no targets (8805C0), but with
-/// GGC_RA3_AIR_STANCE_OLD=1, as before
+/// 1011 UnitAIPArkedState (vtable C542A8, E1: enter 7F3730, update 8805C0, exit 7EDB60): its place claimed (6FB400), and there it stays till
+/// 80DDD0 or an order. 7F3730's status PARKED_AT_AIRFIELD and its JETEXHAUST off, 7EDB60's the other way round: RA3JetAIUpdate has both by where
+/// the aircraft is. Not here: 528FB0 (the drawing's +317 bit 2, not read)
 class RA3ParkedState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ParkedState, "RA3ParkedState" )
 public:
-	RA3ParkedState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
-	{
-		m_idle = newInstance(SageAIIdleState)( rootMachineOf( machine ), airStanceRootsOn() ? SageAIIdleState::DO_NOT_LOOK_FOR_TARGETS : SageAIIdleState::LOOK_FOR_TARGETS );
-	}
-	virtual StateReturnType onEnter() override
-	{
-		if ( RA3Pathfinder::ra3MoveEndClaimOn() )
-			RA3Pathfinder::get()->ra3ClaimOwnPlace( getMachineOwner() );	// (7F3730 -> 6FB400)
-		m_idle->onEnter();
-		return STATE_CONTINUE;
-	}
-	virtual StateReturnType update() override { m_idle->update(); return STATE_CONTINUE; }
-	virtual void onExit( StateExitType status ) override { m_idle->onExit( status ); }
+	RA3ParkedState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { claimPlace( getMachineOwner() ); return STATE_CONTINUE; }
+	virtual StateReturnType update() override { return STATE_CONTINUE; }
+	virtual void onExit( StateExitType status ) override { }
 protected:
 	virtual void crc( Xfer *xfer ) override { }
-	virtual void xfer( Xfer *xfer ) override
-	{
-		XferVersion currentVersion = 1;
-		XferVersion version = currentVersion;
-		xfer->xferVersion( &version, currentVersion );
-		xfer->xferSnapshot( m_idle );
-	}
+	virtual void xfer( Xfer *xfer ) override { xferNoData( xfer, rootMachineOf( getMachine() ), &readOldIdle ); }
 	virtual void loadPostProcess() override { }
-private:
-	SageAIIdleState *m_idle;
 };
-RA3ParkedState::~RA3ParkedState() { deleteInstance( m_idle ); }
+RA3ParkedState::~RA3ParkedState() { }
 
 /// OpenCNC (rules 4, A2; IDA round 38 B R38-07 (b), E2: capstone 7FFE20-800088, the whole function, straight code; not an
 /// IDA function, so no pseudocode: E1 wants round 39's rescue; as r34 B R34-18) 812120 / 8124E0's 2000
@@ -9414,7 +9410,13 @@ RA3AirRunPointState::~RA3AirRunPointState() { }
 
 State *makeRequestClearance( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3RequestClearanceState)( machine, def ); }
 State *makeWaitForClearance( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3WaitForClearanceState)( machine, def ); }
-State *makeParked( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3ParkedState)( machine, def ); }
+/// GGC_RA3_PARKED_STATE_OLD=1: Zero Hour's idle inside 1011, as before
+State *makeParked( StateMachine *machine, const SageFsm::StateDef &def )
+{
+	if ( stateOf112( GGC_LOGIC_ENV("GGC_RA3_PARKED_STATE_OLD") ) )
+		return newInstance(RA3ParkedState)( machine, def );
+	return newInstance(RA3ParkedOldState)( machine, def );
+}
 State *makeAirRunPoint( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3AirRunPointState)( machine, def ); }
 
 const StateID AIR_SUCCESS = (StateID)EXIT_MACHINE_WITH_SUCCESS;
@@ -9618,13 +9620,23 @@ private:
 		return !( TheTerrainLogic->isUnderwater( m_aim.x, m_aim.y, &water ) && water >= m_aim.z );
 	}
 	/// 7F3120
+	/** (7F3120 -> 796D50 -> 6AF940, E1) by the zones, the structures in them. GGC_RA3_HELI_REACH_OLD=1: the question of the cells of 10,
+		which nobody answers in a game without them: never, so it always went to its passenger */
+	static Bool passengerReaches( const Object *passenger, const Coord3D &at )
+	{
+		const PathfindLocoProps &props = passenger->getAI()->getPathfindLocoProps();
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_HELI_REACH_OLD");
+		if ( old != nullptr && old[0] == '1' )
+			return TheAI->pathfinder()->clientSafeQuickDoesPathExist( props, passenger->getPosition(), &at );
+		return RA3Pathfinder::get()->ra3QuickReach( "helicopter's boarding point", passenger, props, passenger->getPosition(), &at );
+	}
 	StateReturnType boardingPoint( const Object *obj )
 	{
 		Object *passenger = getMachineGoalObject();
 		if ( passenger == nullptr || passenger->getAI() == nullptr )
 			return STATE_FAILURE;
 		Coord3D at = *obj->getPosition();
-		if ( TheAI->pathfinder()->clientSafeQuickDoesPathExist( passenger->getAI()->getPathfindLocoProps(), passenger->getPosition(), &at ) )
+		if ( passengerReaches( passenger, at ) )
 			fit( passenger, at );
 		else
 			at = *passenger->getPosition();
@@ -10660,6 +10672,17 @@ State *makeUnDeploy( StateMachine *machine, const SageFsm::StateDef &def ) { ret
 void buildPlainRoot()
 {
 	std::copy( ROOT_ROWS, ROOT_ROWS + ROOT_COUNT, s_plainRootRows );
+	// (816990, Red Alert 3's) 0 is AIIdleState, 26 AIMoveOutOfTheWayState; where 0's failure and 1's, 26's and 33's ends go, 76 AIGoingIdleState,
+	// goes on to 0 for all but a unit with a stance or a cover (7FCEE0), and Red Alert 3's data has none in mode 0
+	if ( plainStates112() )
+		for ( UnsignedShort i = 0; i < ROOT_COUNT; ++i )
+		{
+			SageFsm::StateDef &row = s_plainRootRows[i];
+			if ( row.id == ra3Of( AI_IDLE ) )
+				row = { row.id, "AIIdleState", &makePlainIdle, (Int)AI_IDLE, row.id, row.id, nullptr, 0, nullptr, SageFsm::SF_IDLE };
+			else if ( row.id == ra3Of( AI_MOVE_OUT_OF_THE_WAY ) )
+				row = { row.id, nullptr, &SageFsm::makeGenerals, (Int)AI_MOVE_OUT_OF_THE_WAY, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr, 0 };
+		}
 	s_plainRootRows[ROOT_COUNT] = COMBINED_ROW;
 	s_plainRootRows[ROOT_COUNT + 1] =
 		{ RA3States::UNDEPLOY, "AIUnDeployState", &makeUnDeploy, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr, 0 };
@@ -10988,7 +11011,7 @@ public:
 		m_landHere = FALSE;
 		Object *obj = getMachineOwner();
 		RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( obj->getAI( ) );
-		Object *field = jet ? jet->ra3Airfield() : nullptr;
+		Object *field = jet ? jet->ra3Airfield( getMachineGoalObject() ) : nullptr;
 		if ( field == nullptr )
 			return STATE_FAILURE;
 		Coord3D at = *field->getPosition();
@@ -11472,7 +11495,8 @@ const SageFsm::StateDef AIR_WAYPOINT_ROWS[] =
 /// 7F4540, C551A0 7F6380, C51658 7EED50). Their children are mode 7's too (8370C0, 8016A0, 820760), but for the jets' 16
 /// JetAIGuardPositionState: 8377B0 is 8370C0 with its 1 replaced by JetAIMoveToGoalState (C541C8, child 812610: it takes off first).
 /// The attack in them is the aircraft's own machine, by the victim (JET_ATTACK_STATIC_MACHINE here: RA3UnitAttackObjectState::childDef).
-/// The gunships' 81CF70 (mode 16) has not been read for these: as before
+/// The gunships' (mode 16: ra3ep1_1.0 81CF70, E2, its rows read from the code) are the jets' too: 0 with the four stance conditions, 93 and 16
+/// (JetAIGuardPositionState) and 94 with one to 54, 95 with none. GGC_RAU_GUNSHIP_STANCE_OLD=1: none of them, 0 looks for targets, as before
 #define AIR_GUARD_ROWS( class1, child1 ) \
 	{ 1,  class1, &makeMoveToGoal, 0, 0, 0, GUARD_WAIT_CONDS, 1, child1, 0 }, \
 	{ 0,  "UnitAIGuardIdleState", &makeBusy, 0, 0, 0, GUARD_WAIT_CONDS, 1, nullptr, SageFsm::SF_IDLE | SageFsm::SF_GUARD_IDLE }, \
@@ -11526,6 +11550,7 @@ void airRow( SageFsm::StateDef *rows, UnsignedShort &n, const SageFsm::StateDef 
 		DEBUG_CRASH( ( "RA3FsmTable: the aircraft roots' rows are full" ) );
 }
 
+static Bool gunshipStancesOn() { return stateOf112( GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_STANCE_OLD") ); }
 void buildAircraftRoots()
 {
 	const Bool s8 = strafe14Old();
@@ -11560,7 +11585,7 @@ void buildAircraftRoots()
 		if ( sageAIStates112() )
 			for ( const SageFsm::StateDef &row : AIR_WAYPOINT_ROWS )
 				airRow( s_airRows[v], n, row );
-		if ( airStanceRootsOn() && !guardOld() && !stanceRootsOld() && v != AIR_GUNSHIP )
+		if ( airStanceRootsOn() && !guardOld() && !stanceRootsOld() && ( v != AIR_GUNSHIP || gunshipStancesOn() ) )
 		{
 			airRow( s_airRows[v], n, v == AIR_HELI ? HELI_GUARD_ROW : JET_GUARD_ROW );
 			for ( const SageFsm::StateDef &row : AIR_STANCE_ROWS )
@@ -11601,6 +11626,18 @@ void buildAircraftRoots()
 			}
 			airRow( s_airRows[v], n, row );
 		}
+		// (80EE50 adds 1011 UnitAIPArkedState first, E1: a helicopter is in it from its making till its first order, no look for targets, no
+		// stance). GGC_RA3_AIR_BORN_STATE_OLD=1: in 0, as before
+		if ( v == AIR_HELI && !( GGC_LOGIC_ENV("GGC_RA3_AIR_BORN_STATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_BORN_STATE_OLD")[0] == '1' ) )
+			for ( UnsignedShort i = 1; i < n; ++i )
+				if ( s_airRows[v][i].id == 1011 )
+				{
+					const SageFsm::StateDef first = s_airRows[v][i];
+					for ( UnsignedShort k = i; k > 0; --k )
+						s_airRows[v][k] = s_airRows[v][k - 1];
+					s_airRows[v][0] = first;
+					break;
+				}
 		s_airRoot[v].count = n;
 	}
 }

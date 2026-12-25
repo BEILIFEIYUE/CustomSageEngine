@@ -100,8 +100,6 @@ public:
 	virtual void setLocomotorGoalPositionExplicit( const Coord3D &newPos ) override { ra3SetHover( FALSE, nullptr ); RA3AIUpdateInterface::setLocomotorGoalPositionExplicit( newPos ); }
 	virtual void setLocomotorGoalOrientation( Real angle ) override { ra3SetHover( FALSE, nullptr ); RA3AIUpdateInterface::setLocomotorGoalOrientation( angle ); }
 	virtual Bool isIdle() const override;
-	virtual Bool isTaxiingToParking() const override;
-	virtual Bool isReloading() const;
 
 	virtual Bool isAllowedToMoveAwayFromUnit() const override;
 	virtual Bool getSneakyTargetingOffset(Coord3D *offset) const override;
@@ -128,6 +126,8 @@ public:
 	Bool friend_keepsParkingSpaceWhenAirborne() const { return getRA3JetAIUpdateModuleData()->m_keepsParkingSpaceWhenAirborne; }
 	Bool friend_needsRunway() const { return getRA3JetAIUpdateModuleData()->m_needsRunway; }
 	Bool ra3ParkedAtAirfield() const;
+	/// (7A9750) a locomotor whose ActiveModelConditions have FLYING was taken or given up
+	void ra3LocomotorFlies( Bool flies );
 
 	enum RA3JetState
 	{
@@ -170,7 +170,9 @@ public:
 	static Bool ra3LandingQueueOn();
 	Int ra3RequestLanding( Coord3D *point );
 	void ra3LeaveLandingQueue();
-	Object *ra3Airfield();
+	Object *ra3Airfield( Object *goal );
+	/// (755010) that airfield takes this aircraft
+	static Bool ra3FieldTakes( const Object *airfield, const Object *jet );
 	Bool friend_ra3CirclesForAttack() const { return getRA3JetAIUpdateModuleData()->m_ra3CirclesForAttack; }
 	Bool ra3Flying() const { return m_ra3Flying; }
 	void ra3SetFlying( Bool flying );
@@ -219,6 +221,21 @@ protected:
 
 	virtual Bool getTreatAsAircraftForLocoDistToGoal() const override;
 	Bool isParkedAt(const Object *obj) const;
+	Bool isOwn() const;
+	Bool isOwnField() const;
+	void engineSound();
+	Bool ra3StaysDown( const AICommandParms *parms ) const;
+	static Bool ra3IsFight( AICommandType cmd );
+
+	// RA3JetAIUpdateOld.inl's
+	UpdateSleepTime updateOld();
+	void aiDoCommandOld( const AICommandParms *parms );
+	Object *ra3AirfieldOld();
+	void setLocomotorGoalNoneOld();
+	Bool getSneakyTargetingOffsetOld( Coord3D *offset ) const;
+	Bool isAllowedToMoveAwayFromUnitOld() const;
+	void leaveHangarOld( Object *ignoreObject, CommandSourceType cmdSource );
+	void privateEnterOld( Object *objectToEnter, CommandSourceType cmdSource );
 
 private:
 	enum FlagType

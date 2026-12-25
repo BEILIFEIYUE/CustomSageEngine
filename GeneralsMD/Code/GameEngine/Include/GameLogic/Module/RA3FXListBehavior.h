@@ -53,6 +53,7 @@ public:
 		Bool orientToObject = TRUE;
 		Real minThreshold = 0.0f;
 		Real maxThreshold = 0.0f;
+		Bool forceObject = FALSE; ///< ForceUseDoFXObj
 		Int direction = 4; ///< 0=Front, 1=Back, 2=Side, 3=Top, 4=Default
 	};
 

@@ -59,6 +59,15 @@ public:
 	virtual Bool canPlayerGarrison( const Player *player, const Object *target, CommandSourceType commandSource ) override;
 
 private:
+	CanAttackResult getCanRidersAttack( const Object *obj, const Object *objectToAttack, CommandSourceType commandSource, AbleToAttackType attackType );
+
+	// RA3ActionManagerOld.inl
+	Bool canGetRepairedAtOld( const Object *obj, const Object *repairDest, CommandSourceType commandSource );
+	Bool canTransferSuppliesAtOld( const Object *obj, const Object *transferDest );
+	Bool canDockAtOld( const Object *obj, const Object *dockDest, CommandSourceType commandSource );
+	Bool canGetHealedAtOld( const Object *obj, const Object *healDest, CommandSourceType commandSource );
+	Bool canEnterObjectOld( const Object *obj, const Object *objectToEnter, CommandSourceType commandSource, CanEnterType mode );
+	CanAttackResult getCanAttackObjectOld( const Object *obj, const Object *objectToAttack, CommandSourceType commandSource, AbleToAttackType attackType );
 	ObjectShroudStatus getShroudOutOfReach() const;
 	Bool isShroudedForAction( const Object *source, const Object *target, CommandSourceType commandSource ) const;
 	Bool isOtherSupplyDock( const Object *obj, const Object *dest, Int boxes, Bool &allows ) const;

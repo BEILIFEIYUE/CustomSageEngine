@@ -18,7 +18,7 @@
 
 // ---------------------------------------------------------------------------
 // RA3SalvageCrateCollide.cpp -- 1:1 Red Alert 3 module for
-// SalvageCrateCollide.xsd (retail 0x0077E2E0 / 0x006E6F80 / RAU 0x0078FE80).
+// SalvageCrateCollide.xsd (1.12: vtable C40738).
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
@@ -42,6 +42,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
+#include "RA3SalvageCrateCollideOld.inl"
+
 //-------------------------------------------------------------------------------------------------
 RA3SalvageCrateCollide::RA3SalvageCrateCollide(Thing *thing, const ModuleData *moduleData)
 	: RA3CrateCollide(thing, moduleData)
@@ -54,119 +56,61 @@ RA3SalvageCrateCollide::~RA3SalvageCrateCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6E6F40, E2: IDA has no function there) as any crate, and it thinks and is not IMMOBILE. AllowAIPickup is asked later, by 77E2E0
 Bool RA3SalvageCrateCollide::isValidToExecute(const Object *other) const
 {
-	if (!RA3CrateCollide::isValidToExecute(other))
-		return FALSE;
-
-	const RA3SalvageCrateCollideModuleData *md = getRA3SalvageCrateCollideModuleData();
-	if (md && !md->m_allowAIPickup && other->getControllingPlayer() && other->getControllingPlayer()->getPlayerType() != PLAYER_HUMAN)
-		return FALSE;
-
-	if ((!md || !md->m_anyUnitPickup) && !other->getTemplate()->isKindOf(KINDOF_SALVAGER))
-		return FALSE;
-
-	return TRUE;
+	if (!ownPickup())
+		return isValidToExecuteOld(other);
+	return RA3CrateCollide::isValidToExecute(other) && other->getAIUpdateInterface() != nullptr && !other->isKindOf(KINDOF_IMMOBILE);
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (77E2E0, E1) not for a computer's unless AllowAIPickup; then one draw: under LevelUpChance the collector's next rank, else money.
+/// 1.12 chooses no other way (PorterChance, BannerChance, LevelUpRadius, ResourceChance and Upgrade are read by nobody that gets
+/// there); no sound of its own
 Bool RA3SalvageCrateCollide::executeCrateBehavior(Object *other)
 {
-	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
-	if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1'))
-	{
-		const RA3SalvageCrateCollideModuleData *md = getRA3SalvageCrateCollideModuleData();
-		const Real roll = GameLogicRandomValueReal(0.0f, 1.0f);
-		if (roll < md->m_levelChance)
-		{
-			if (eligibleForLevel(other))
-				doLevelGain(other);
-		}
-		else
-		{
-			doMoney(other);
-			if (TheAudio != nullptr)
-			{
-				AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_crateMoney;
-				soundToPlay.setObjectID(other->getID());
-				TheAudio->addAudioEvent(&soundToPlay);
-			}
-		}
-		if (other && other->getControllingPlayer())
-			other->getControllingPlayer()->getAcademyStats()->recordSalvageCollected();
-		return TRUE;
-	}
+	if (!ownEffect())
+		return executeCrateBehaviorOld(other);
 
-	if (eligibleForLevel(other) && testLevelChance())
+	const RA3SalvageCrateCollideModuleData *d = getRA3SalvageCrateCollideModuleData();
+	const Player *player = other->getControllingPlayer();
+	if (!d->m_allowAIPickup && player != nullptr && player->getPlayerType() == PLAYER_COMPUTER)
+		return FALSE;
+
+	if (GameLogicRandomValueReal(0.0f, 1.0f) < d->m_levelChance)
 	{
-		doLevelGain(other);
+		if (RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(other))
+			tracker->gainExpForLevel(1, FALSE);
 	}
 	else
 	{
 		doMoney(other);
-		if (TheAudio != nullptr)
-		{
-			AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_crateMoney;
-			soundToPlay.setObjectID(other->getID());
-			TheAudio->addAudioEvent(&soundToPlay);
-		}
 	}
-
-	if (other && other->getControllingPlayer())
-		other->getControllingPlayer()->getAcademyStats()->recordSalvageCollected();
-
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SalvageCrateCollide::eligibleForLevel(Object *other) const
-{
-	if (other == nullptr || RA3ObjectExtension::experienceTracker(other) == nullptr)
-		return FALSE;
-	if (RA3ObjectExtension::experienceTracker(other)->getVeterancyLevel() == LEVEL_HEROIC)
-		return FALSE;
-	if (!RA3ObjectExtension::experienceTracker(other)->isTrainable())
-		return FALSE;
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3SalvageCrateCollide::testLevelChance() const
-{
-	const RA3SalvageCrateCollideModuleData *md = getRA3SalvageCrateCollideModuleData();
-	if (md->m_levelChance == 1.0f)
-		return TRUE;
-	return GameLogicRandomValueReal(0, 1) < md->m_levelChance ? TRUE : FALSE;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3SalvageCrateCollide::doLevelGain(Object *other)
-{
-	if (other && RA3ObjectExtension::experienceTracker(other))
-		RA3ObjectExtension::experienceTracker(other)->gainExpForLevel(1);
-}
-
-//-------------------------------------------------------------------------------------------------
+/// (6E6F80, E1) by chance between MinimumResource and MaximumResource, no draw when they are the same; to the collector's player,
+/// counted as earned, and told to the display (86A780: ours is Generals' floating text)
 void RA3SalvageCrateCollide::doMoney(Object *other)
 {
-	const RA3SalvageCrateCollideModuleData *md = getRA3SalvageCrateCollideModuleData();
-	const Int money = (md->m_minimumMoney != md->m_maximumMoney)
-		? GameLogicRandomValue(md->m_minimumMoney, md->m_maximumMoney)
-		: md->m_minimumMoney;
+	const RA3SalvageCrateCollideModuleData *d = getRA3SalvageCrateCollideModuleData();
+	Int money = d->m_minimumMoney;
+	if (money != d->m_maximumMoney)
+		money = GameLogicRandomValue(money, d->m_maximumMoney);
+	Player *player = other->getControllingPlayer();
+	if (money <= 0 || player == nullptr)
+		return;
 
-	if (money > 0 && other->getControllingPlayer() != nullptr)
-	{
-		other->getControllingPlayer()->getMoney()->deposit(money);
-		other->getControllingPlayer()->getScoreKeeper()->addMoneyEarned(money);
+	player->getMoney()->deposit(money);
+	player->getScoreKeeper()->addMoneyEarned(money);
 
-		UnicodeString moneyString;
-		moneyString.format(TheGameText->fetch("GUI:AddCash"), money);
-		Coord3D pos;
-		pos.set(*getObject()->getPosition());
-		pos.z += 10.0f;
-		const Color color = other->getControllingPlayer()->getPlayerColor() | GameMakeColor(0, 0, 0, 230);
-		TheInGameUI->addFloatingText(moneyString, &pos, color);
-	}
+	UnicodeString text;
+	text.format(TheGameText->fetch("GUI:AddCash"), money);
+	Coord3D above = *getObject()->getPosition();
+	above.z += 10.0f;
+	TheInGameUI->addFloatingText(text, &above, player->getPlayerColor() | GameMakeColor(0, 0, 0, 230));
 }
 
 //-------------------------------------------------------------------------------------------------

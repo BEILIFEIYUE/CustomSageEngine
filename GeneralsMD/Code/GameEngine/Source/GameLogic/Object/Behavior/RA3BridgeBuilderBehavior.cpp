@@ -1689,33 +1689,35 @@ void RA3BridgeBuilderBehavior::repair()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3BridgeBuilderBehavior::crc( Xfer *xfer )
+/// the parts of a bridge by their IDs, as many as there are
+static void xferParts( Xfer *xfer, std::vector<ObjectID> &parts )
 {
-	BehaviorModule::crc( xfer );
-	Int count = (Int)m_parts.size();
+	Int count = (Int)parts.size();
 	xfer->xferInt( &count );
-	for (Int i = 0; i < count; ++i)
-		xfer->xferObjectID( &m_parts[i] );
+	if (xfer->getXferMode() == XFER_LOAD)
+		parts.resize( (size_t)std::max( count, 0 ), INVALID_ID );
+	for (ObjectID &part : parts)
+		xfer->xferObjectID( &part );
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Xfer method
-	* Version Info:
-	* 1: Initial version: the end and the parts' IDs (as the original's 761A30, version 1) */
+void RA3BridgeBuilderBehavior::crc( Xfer *xfer )
+{
+	BehaviorModule::crc( xfer );
+	xferParts( xfer, m_parts );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 761A30 (E1), version 1: its other end (+40), its parts (+60). (What it finds again after a load, the pieces' counts and its Bridge: loadPostProcess) */
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	const XferVersion newest = 1;
+	XferVersion version = newest;
+	xfer->xferVersion( &version, newest );
 	BehaviorModule::xfer( xfer );
 	xfer->xferCoord3D( &m_end );
-	Int count = (Int)m_parts.size();
-	xfer->xferInt( &count );
-	if (xfer->getXferMode() == XFER_LOAD)
-		m_parts.assign(count > 0 ? count : 0, INVALID_ID);
-	for (Int i = 0; i < count; ++i)
-		xfer->xferObjectID( &m_parts[i] );
+	xferParts( xfer, m_parts );
 }
 
 //-------------------------------------------------------------------------------------------------

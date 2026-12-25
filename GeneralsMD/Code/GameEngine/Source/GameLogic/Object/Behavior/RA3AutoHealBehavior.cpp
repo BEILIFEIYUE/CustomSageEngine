@@ -29,51 +29,17 @@
 #include "Common/Thing.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameClient/Anim2D.h"
-#include "GameClient/InGameUI.h"
-#include "GameClient/ParticleSys.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AutoHealBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
-struct RA3AutoHealPlayerScanHelper
-{
-	KindOfMaskType m_kindOfToTest;
-	KindOfMaskType m_forbiddenKindOf;
-	Object *m_theHealer;
-	ObjectPointerList *m_objectList;
-	Bool m_skipSelfForHealing;
-};
-
-void checkForRA3AutoHeal(Object *testObj, void *userData)
-{
-	RA3AutoHealPlayerScanHelper *helper = static_cast<RA3AutoHealPlayerScanHelper *>(userData);
-	ObjectPointerList *listToAddTo = helper->m_objectList;
-
-	if (testObj->isEffectivelyDead())
-		return;
-	if (testObj->getControllingPlayer() != helper->m_theHealer->getControllingPlayer())
-		return;
-	if (testObj->isOffMap())
-		return;
-	if (helper->m_skipSelfForHealing && testObj == helper->m_theHealer)
-		return;
-	if (!testObj->isAnyKindOf(helper->m_kindOfToTest))
-		return;
-	if (testObj->isAnyKindOf(helper->m_forbiddenKindOf))
-		return;
-	if (testObj->getBodyModule()->getHealth() >= testObj->getBodyModule()->getMaxHealth())
-		return;
-
-	listToAddTo->push_back(testObj);
-}
-
 Bool ra3AutoHealTruncOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUTOHEAL_TRUNC_OLD");
@@ -103,31 +69,26 @@ UnsignedInt RA3AutoHealBehavior::effectiveStartHealingDelay() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (702770, E1) one that is active from the start: its upgrade is there, and its first look comes by chance within one
+	* HealingDelay */
 RA3AutoHealBehavior::RA3AutoHealBehavior(Thing *thing, const ModuleData *moduleData) : UpdateModule(thing, moduleData)
 {
-	const RA3AutoHealBehaviorModuleData *d = getRA3AutoHealBehaviorModuleData();
-
-	m_radiusParticleSystemID = INVALID_PARTICLE_SYSTEM_ID;
+	m_radiusParticleSystemID = INVALID_PARTICLE_SYSTEM_ID;	// (the save's: no emitter in 1.12)
 	m_soonestHealFrame = 0;
 	m_stopped = false;
-
-	if (d->m_initiallyActive)
-	{
-		giveSelfUpgrade();
-		UnsignedInt delay = effectiveHealingDelay();
-		setWakeFrame(getObject(), UPDATE_SLEEP(GameLogicRandomValue(1, delay)));
-	}
-	else
+	if (!getRA3AutoHealBehaviorModuleData()->m_initiallyActive)
 	{
 		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+		return;
 	}
+	giveSelfUpgrade();
+	const UnsignedInt within = effectiveHealingDelay();
+	setWakeFrame(getObject(), UPDATE_SLEEP(GameLogicRandomValue(1, within)));
 }
 
 //-------------------------------------------------------------------------------------------------
 RA3AutoHealBehavior::~RA3AutoHealBehavior()
 {
-	if (m_radiusParticleSystemID != INVALID_PARTICLE_SYSTEM_ID)
-		TheParticleSystemManager->destroyParticleSystemByID(m_radiusParticleSystemID);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -146,170 +107,83 @@ void RA3AutoHealBehavior::undoUpgrade()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6E0AC0, E1) hit: its next heal is StartHealingDelay from now; without one, the next frame, but not before the last heal's
+	* delay is over */
 void RA3AutoHealBehavior::onDamage(DamageInfo * /*damageInfo*/)
 {
-	if (m_stopped)
+	if (m_stopped || !isUpgradeActive() || getRA3AutoHealBehaviorModuleData()->m_radius != 0.0f)
 		return;
-
-	const RA3AutoHealBehaviorModuleData *d = getRA3AutoHealBehaviorModuleData();
-	if (isUpgradeActive() && d->m_radius == 0.0f)
-	{
-		const UnsignedInt startDelay = effectiveStartHealingDelay();
-		if (startDelay > 0)
-		{
-			setWakeFrame(getObject(), UPDATE_SLEEP(startDelay));
-		}
-		else if (TheGameLogic->getFrame() > m_soonestHealFrame)
-		{
-			setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
-		}
-	}
+	const UnsignedInt pause = effectiveStartHealingDelay();
+	if (pause > 0)
+		setWakeFrame(getObject(), UPDATE_SLEEP(pause));
+	else if (TheGameLogic->getFrame() > m_soonestHealFrame)
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (760850, 74AE00: Float_foldMods 20, E1) what one heal is, whole points: HealingAmount by the AUTO_HEAL modifiers on it */
+Int RA3AutoHealBehavior::oneHeal() const
+{
+	const Int amount = getRA3AutoHealBehaviorModuleData()->m_healingAmount;
+	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject());
+	Real by = 1.0f;
+	if (!pool || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AUTO_HEAL_MOD_OLD")) || !pool->fold(SageAttributeModifierPool::AUTO_HEAL, by))
+		return amount;
+	return (Int)((Real)amount * by);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** ours before 760850 was read, and Command & Conquer 3's: asked at each heal */
+Bool RA3AutoHealBehavior::heldBackOld() const
+{
+	const RA3AutoHealBehaviorModuleData *d = getRA3AutoHealBehaviorModuleData();
+	const char *old = GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || (old && old[0] == '1'))
+		return FALSE;
+	if (d->m_healOnlyIfNotInCombat && getObject()->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
+		return TRUE;
+	const BodyModuleInterface *body = d->m_healOnlyIfNotUnderAttack ? getObject()->getBodyModule() : nullptr;
+	const UnsignedInt *hit = body ? body->getLastDamageTimestamp() : nullptr;
+	const UnsignedInt pause = effectiveStartHealingDelay();
+	return hit && *hit != 0 && TheGameLogic->getFrame() < *hit + (pause > 0 ? pause : 30);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (760850, E1) asleep without its upgrade, dead, or with all its health; put off by StartHealingDelay (or a second) while it
+	* fights, if it heals only out of combat; else one heal each HealingDelay. ObjectStatusValidation: 1.12 is told when the
+	* status changes (6D4110), ours looks again each HealingDelay */
 UpdateSleepTime RA3AutoHealBehavior::update()
 {
-	if (m_stopped)
-		return UPDATE_SLEEP_FOREVER;
-
-	Object *obj = getObject();
 	const RA3AutoHealBehaviorModuleData *d = getRA3AutoHealBehaviorModuleData();
-	const UnsignedInt healDelay = effectiveHealingDelay();
-
-	if (!isUpgradeActive() || obj->isEffectivelyDead())
-	{
-		DEBUG_ASSERTCRASH(isUpgradeActive(), ("hmm, this should not be possible"));
+	Object *obj = getObject();
+	if (m_stopped || !isUpgradeActive() || obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
-	}
+	const UnsignedInt interval = effectiveHealingDelay();
 
-	if (!d->m_ra3RequiredStatus.empty())
+	Bool allowed = d->m_ra3RequiredStatus.empty();
+	for (const AsciiString &status : d->m_ra3RequiredStatus)
+		allowed = allowed || RA3WeaponStatuses::isOn(obj, status.str());
+	if (!allowed)
+		return UPDATE_SLEEP(interval > 0 ? interval : 1);
+
+	const Bool own = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_COMBAT_OLD"));
+	if (own && d->m_healOnlyIfNotInCombat && obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
 	{
-		Bool on = FALSE;
-		for (const AsciiString &st : d->m_ra3RequiredStatus)
-			if (RA3WeaponStatuses::isOn(obj, st.str()))
-				on = TRUE;
-		if (!on)
-			return UPDATE_SLEEP(healDelay > 0 ? healDelay : 1);
+		const UnsignedInt pause = effectiveStartHealingDelay();
+		return UPDATE_SLEEP(pause > 0 ? pause : LOGICFRAMES_PER_SECOND);
 	}
-
-	createEmitters();
-
-	if (d->m_affectsWholePlayer)
+	const Int amount = oneHeal();
+	if (amount <= 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AUTO_HEAL_MOD_OLD")))
+		return UPDATE_SLEEP_NONE;
+	const BodyModuleInterface *body = obj->getBodyModule();
+	if (body->getHealth() >= body->getMaxHealth())
+		return UPDATE_SLEEP_FOREVER;	// (onDamage wakes it)
+	if (own || !heldBackOld())
 	{
-		ObjectPointerList objectsToHeal;
-		Player *owningPlayer = getObject()->getControllingPlayer();
-		if (owningPlayer)
-		{
-			RA3AutoHealPlayerScanHelper helper;
-			helper.m_kindOfToTest = d->m_kindOf;
-			helper.m_forbiddenKindOf = d->m_forbiddenKindOf;
-			helper.m_objectList = &objectsToHeal;
-			helper.m_theHealer = getObject();
-			helper.m_skipSelfForHealing = d->m_skipSelfForHealing;
-
-			owningPlayer->iterateObjects(checkForRA3AutoHeal, &helper);
-
-			for (ObjectPointerListIterator iter = objectsToHeal.begin(); iter != objectsToHeal.end(); ++iter)
-			{
-				pulseHealObject(*iter);
-			}
-			objectsToHeal.clear();
-		}
-		return UPDATE_SLEEP(healDelay);
+		obj->attemptHealing(amount, obj);
+		m_soonestHealFrame = TheGameLogic->getFrame() + interval;
 	}
-	else if (d->m_radius == 0.0f)
-	{
-		BodyModuleInterface *body = obj->getBodyModule();
-		if (body->getHealth() < body->getMaxHealth())
-		{
-			pulseHealObject(obj);
-			return UPDATE_SLEEP(healDelay);
-		}
-		else
-		{
-			return UPDATE_SLEEP_FOREVER;
-		}
-	}
-	else
-	{
-		PartitionFilterRelationship relationship(obj, PartitionFilterRelationship::ALLOW_ALLIES);
-		PartitionFilterSameMapStatus filterMapStatus(obj);
-		PartitionFilterAlive filterAlive;
-		PartitionFilter *filters[] = { &relationship, &filterAlive, &filterMapStatus, nullptr };
-
-		ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj->getPosition(), d->m_radius, FROM_CENTER_2D, filters);
-		MemoryPoolObjectHolder hold(iter);
-		for (obj = iter->first(); obj; obj = iter->next())
-		{
-			BodyModuleInterface *body = obj->getBodyModule();
-			if (body->getHealth() < body->getMaxHealth())
-			{
-				if (obj->isAnyKindOf(d->m_kindOf) && !obj->isAnyKindOf(d->m_forbiddenKindOf))
-				{
-					if (!d->m_skipSelfForHealing || obj != getObject())
-					{
-						pulseHealObject(obj);
-
-						if (d->m_singleBurst && TheGameLogic->getDrawIconUI())
-						{
-							if (TheAnim2DCollection && TheGlobalData->m_getHealedAnimationName.isEmpty() == FALSE)
-							{
-								Anim2DTemplate *animTemplate = TheAnim2DCollection->findTemplate(TheGlobalData->m_getHealedAnimationName);
-								if (animTemplate)
-								{
-									Coord3D iconPosition;
-									iconPosition.set(obj->getPosition()->x,
-										obj->getPosition()->y,
-										obj->getPosition()->z + obj->getGeometryInfo().getMaxHeightAbovePosition());
-									TheInGameUI->addWorldAnimation(animTemplate, &iconPosition, WORLD_ANIM_FADE_ON_EXPIRE,
-										TheGlobalData->m_getHealedAnimationDisplayTimeInSeconds,
-										TheGlobalData->m_getHealedAnimationZRisePerSecond);
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-
-		return UPDATE_SLEEP(d->m_singleBurst ? UPDATE_SLEEP_FOREVER : healDelay);
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3AutoHealBehavior::pulseHealObject(Object *obj)
-{
-	if (m_stopped)
-		return;
-
-	const RA3AutoHealBehaviorModuleData *data = getRA3AutoHealBehaviorModuleData();
-	const Bool ra3BehaviorsNew = RA3Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1');
-	if (ra3BehaviorsNew && data->m_healOnlyIfNotInCombat && obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
-		return;
-	if (ra3BehaviorsNew && data->m_healOnlyIfNotUnderAttack)
-	{
-		if (const BodyModuleInterface *body = obj->getBodyModule())
-		{
-			const UnsignedInt *lastTs = body->getLastDamageTimestamp();
-			if (lastTs && *lastTs != 0 &&
-				TheGameLogic->getFrame() < *lastTs + (effectiveStartHealingDelay() > 0 ? effectiveStartHealingDelay() : 30))
-				return;
-		}
-	}
-
-	if (data->m_radius == 0.0f)
-		obj->attemptHealing(data->m_healingAmount, getObject());
-	else
-		obj->attemptHealingFromSoleBenefactor(data->m_healingAmount, getObject(), effectiveHealingDelay());
-
-	ParticleSystem *system = TheParticleSystemManager->createParticleSystem(data->m_unitHealPulseParticleSystemTmpl);
-	if (system)
-	{
-		system->setPosition(obj->getPosition());
-	}
-
-	m_soonestHealFrame = TheGameLogic->getFrame() + effectiveHealingDelay();
+	return UPDATE_SLEEP(interval);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -340,17 +214,3 @@ void RA3AutoHealBehavior::loadPostProcess()
 	RA3UpgradeMux::upgradeMuxLoadPostProcess();
 }
 
-//-------------------------------------------------------------------------------------------------
-void RA3AutoHealBehavior::createEmitters()
-{
-	if (m_radiusParticleSystemID == INVALID_PARTICLE_SYSTEM_ID)
-	{
-		const RA3AutoHealBehaviorModuleData *d = getRA3AutoHealBehaviorModuleData();
-		ParticleSystem *particleSystem = TheParticleSystemManager->createParticleSystem(d->m_radiusParticleSystemTmpl);
-		if (particleSystem)
-		{
-			particleSystem->setPosition(getObject()->getPosition());
-			m_radiusParticleSystemID = particleSystem->getSystemID();
-		}
-	}
-}

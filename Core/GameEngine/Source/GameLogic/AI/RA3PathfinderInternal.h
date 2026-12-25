@@ -27,7 +27,6 @@
 static const Real RA3_PF_CELL = 20.0f;	// Red Alert 3's pathfinding cell (CAF9D0 etc.: 20 units)
 static const Int RA3_BLOCK_COUNT = 4;	///< one of Red Alert 3's cells in m_ra3FrameCount (our cells' count: 4 of ours)
 static const Real RA3_BEST_COST_FACTOR = 0.0f;		///< 6AEA20's req+60 for a move: not known (Generals' closest path uses 0)
-ICoord2D ra3GoalStartCell(Pathfinder *pf, const Coord3D &dest, Int w, Bool ra3Grid, Bool center);
 Real ra3PickHeight( const Object *obj, const Coord3D &pt );
 Bool ra3PinchEnv( const char *v );
 Bool ra3PinchStampOld();
@@ -39,3 +38,4 @@ Bool ra3LineHarvBoxOn();
 Bool ra3LeavingOreNodePass( const Object *obj, ObjectID owner );
 Bool ra3GoalCellOf( Pathfinder *pf, const Object *u, Int &gX, Int &gY );
 Bool asOriginal( const char *old );
+Bool asRedAlert3( const char *old );

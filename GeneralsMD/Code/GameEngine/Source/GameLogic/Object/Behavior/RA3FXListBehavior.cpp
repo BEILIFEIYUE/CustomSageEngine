@@ -24,6 +24,8 @@
 
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
@@ -53,10 +55,26 @@ void parseEvent(INI *ini, void *, void *store, const void *)
 		{
 			ev.maxThreshold = INI::scanReal(maxTok);
 			if (const char *dirTok = INI::getNextTokenOrNull())
+			{
 				ev.direction = INI::scanInt(dirTok);
+				if (const char *forceTok = INI::getNextTokenOrNull())
+					ev.forceObject = INI::scanBool(forceTok);
+			}
 		}
 	}
 	list.push_back(ev);
+}
+
+/// (6E2AA0 E1) an event's effect is played on the object when the data forces it, or when it is oriented and there is an object it came
+/// from; else at the object's place, turned as it is. GGC_RA3_FXEVENT_PLACE_OLD=1: on the object whenever oriented, as before
+void playEvent(const RA3FXListBehaviorModuleData::Event &ev, const Object *obj, const Object *from)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FXEVENT_PLACE_OLD");
+	const Bool original = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+	if (original ? ev.forceObject || (ev.orientToObject && from != nullptr) : ev.orientToObject)
+		SageFXList::doFXObj(ev.fx, obj, from);
+	else
+		SageFXList::doFXPos(ev.fx, obj->getPosition(), original ? obj->getTransformMatrix() : nullptr);
 }
 } // namespace
 
@@ -93,12 +111,9 @@ void RA3FXListBehavior::onDie( const DamageInfo *damageInfo )
 	Object *damageDealer = damageInfo ? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
 	for (const RA3FXListBehaviorModuleData::Event &ev : d->m_events)
 	{
-		if (ev.index != RA3FXListBehaviorModuleData::EVENT_ON_DEATH || ev.fx == nullptr)
-			continue;
-		if (ev.orientToObject)
-			SageFXList::doFXObj(ev.fx, obj, damageDealer);
-		else
-			SageFXList::doFXPos(ev.fx, obj->getPosition());
+		// (74BAF0 E1) every death event in the data's order. (Its Direction: in no Red Alert 3 data, not looked at)
+		if (ev.index == RA3FXListBehaviorModuleData::EVENT_ON_DEATH && ev.fx != nullptr)
+			playEvent(ev, obj, damageDealer);
 	}
 }
 

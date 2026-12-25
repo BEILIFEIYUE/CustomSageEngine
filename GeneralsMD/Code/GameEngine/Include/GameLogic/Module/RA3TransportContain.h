@@ -33,24 +33,19 @@ public:
 	};
 
 	Int m_slotCapacity;
-	Real m_exitPitchRate;
 	AsciiString m_exitBone;
 	InitialPayload m_initialPayload;
 	Real m_healthRegen;
 	UnsignedInt m_exitDelay;
 	Bool m_scatterNearbyOnExit;
 	Bool m_orientLikeContainerOnExit;
-	Bool m_keepContainerVelocityOnExit;
-	Bool m_goAggressiveOnExit;
-	Bool m_armedRidersUpgradeWeaponSet;
 	Bool m_resetMoodCheckTimeOnExit;
 	Bool m_destroyRidersWhoAreNotFreeToExit;
-	Bool m_isDelayExitInAir;
+	Bool m_extendedExitChecks;		///< ExtendedExitContainerChecks
 
 	RA3TransportContainModuleData();
 
 	static void buildFieldParse( MultiIniFieldParse &p );
-	static void parseInitialPayload( INI *ini, void *instance, void *store, const void *userData );
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -77,16 +72,16 @@ public:
 
 	virtual Bool isExitBusy() const override;
 	virtual ExitDoorType reserveDoorForExit( const ThingTemplate *objType, Object *specificObject ) override;
-	virtual void unreserveDoorForExit( ExitDoorType exitDoor ) override;
 	virtual Bool isDisplayedOnControlBar() const override { return TRUE; }
+	virtual Bool canLetOut() const override;
 
 protected:
-	virtual void killRidersWhoAreNotFreeToExit() override;
+	virtual void killRidersWhoAreNotFreeToExit( ObjectID killer ) override;
 	virtual Bool isSpecificRiderFreeToExit( Object *obj );
+	Bool isSpecificRiderFreeToExitOld( Object *obj );
 	virtual Bool isPassengerAllowedToFire( ObjectID id = INVALID_ID ) const override;
 
 	virtual void createPayload();
-	void letRidersUpgradeWeaponSet();
 
 	Bool m_payloadCreated;
 

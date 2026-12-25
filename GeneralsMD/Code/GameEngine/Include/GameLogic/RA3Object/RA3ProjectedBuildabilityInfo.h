@@ -173,6 +173,7 @@ public:
 	/// Shared internal helpers for RA3ConstructionQueue & RA3WallPiece
 	static Bool s_originalsPlace;
 	static Bool footprintBlockOn();
+	static void pathCellsUnder(const std::pair<Int, Int> &cell, std::vector<std::pair<Int, Int> > &out);	///< 4E08F0: the 20-unit cells one of its cells lies on
 	static Bool takesCells(const Object *o);
 	static void gridToWorld(Real qx, Real qy, Real tx, Real &x, Real &y);
 	static Bool clearOfObjects(const ThingTemplate *what, const Coord3D &pos, Real angle, const Object *builder);

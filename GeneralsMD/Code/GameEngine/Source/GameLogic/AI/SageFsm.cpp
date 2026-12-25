@@ -31,6 +31,8 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/Squad.h"
 
 #include <float.h>
 #include <map>
@@ -111,6 +113,13 @@ State *makeRow( StateMachine *machine, const SageFsm::MachineDef *def, const Sag
 	if ( !conds.empty() )
 		conds.push_back( StateConditionInfo( nullptr, 0, nullptr ) );
 	return state;
+}
+
+/// (SageMachine) the root machine by 1.12's AIStateMachine. GGC_RA3_ROOT_MACHINE_OLD=1, and Command & Conquer 3's games: SageAIStateMachine's
+Bool runsAs112()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ROOT_MACHINE_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
 /// the state of the row with this number (nullptr: none)
@@ -583,6 +592,8 @@ SageMachine::SageMachine( Object *owner, const SageFsm::GameTable *table, Int mo
 	m_ra3HasAdjust = FALSE;
 	m_ra3AdjustFrom.zero();
 	m_ra3AdjustTo.zero();
+	m_keptGoalObject = INVALID_ID;
+	m_keptGoalPosition.zero();
 
 	// in the table's order: the first is the default state
 	m_states.reserve( root->count );
@@ -691,17 +702,26 @@ StateID SageMachine::rootForStance( Int stance ) const
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageMachine::enterGameState( StateID machineState )
 {
+	const Call call( *this );
 	if ( m_halted || machineState == INVALID_STATE_ID || !rowFor( machineState ) )
 		return STATE_FAILURE;
 	RefCountPtr<StateMachine> hold( this );
 	const StateID oldID = getCurrentStateID();
-	// (as AIStateMachine::setState, without its translation from Generals' numbers)
-	const StateReturnType status = SageStateKernel::setState( *this, machineState );
+	StateReturnType status;
+	if ( runsAs112() )
+		status = setStateOfRoot( machineState );
+	else
+	{
+		// (as AIStateMachine::setState, without its translation from Generals' numbers)
+		status = SageStateKernel::setState( *this, machineState );
+		if ( m_halted )
+			return status;
+		AIUpdateInterface *ai = getOwner()->getAI();
+		if ( ai && oldID != machineState )
+			ai->friend_notifyStateMachineChanged();
+	}
 	if ( m_halted )
 		return status;
-	AIUpdateInterface *ai = getOwner()->getAI();
-	if ( ai && oldID != machineState )
-		ai->friend_notifyStateMachineChanged();
 	if ( s_log )
 		noteChange( "game state" );
 	return status;
@@ -724,8 +744,136 @@ void SageMachine::noteChange( const char *reason )
 }
 
 //-------------------------------------------------------------------------------------------------
+// 1.12's root machine (AIStateMachine, vtable C528E0; E1 all). A temporary state runs in place of the current one, which stays entered; the goal it
+// began with is kept and given back. +140 is the last frame it may run: TEMPORARY_FOREVER, it goes only by its own end, and no order
+// moves the machine; TEMPORARY_TILL_ORDER, any order ends it
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+const UnsignedInt TEMPORARY_FOREVER = 0xFFFFFFFF;				// (-1)
+const UnsignedInt TEMPORARY_TILL_ORDER = 0xFFFFFFFE;		// (-2)
+}
+
+/// (8233E0, 8234F0) the kept goal object and point the machine's again, the kept object none
+void SageMachine::giveGoalBack()
+{
+	setGoalObject( m_keptGoalObject != INVALID_ID ? TheGameLogic->findObjectByID( m_keptGoalObject ) : nullptr );
+	setGoalPosition( &m_keptGoalPosition );
+	m_keptGoalObject = INVALID_ID;
+}
+
+/// 8233E0. The temporary state is updated alone; one past its last frame that would go on has succeeded. Done, it leaves, the goal comes back, and
+/// the state under it goes on in the same frame
+StateReturnType SageMachine::updateOfRoot()
+{
+	if ( m_temporaryState == nullptr )
+		return SageStateKernel::update( *this );
+	RefCountPtr<StateMachine> hold( this );
+	StateReturnType result = m_temporaryState->update();
+	if ( m_temporaryStateFramEnd < TheGameLogic->getFrame() && result == STATE_CONTINUE )
+		result = STATE_SUCCESS;
+	if ( result != STATE_SUCCESS && result != STATE_FAILURE )
+		return result;
+	if ( m_temporaryState == nullptr )
+		return result;		// (its own update has ended it)
+	m_temporaryState->onExit( EXIT_NORMAL );
+	giveGoalBack();
+	m_temporaryState = nullptr;
+	if ( SageAIInternalMoveToState *under = dynamic_cast<SageAIInternalMoveToState *>( stateOf( m_root, m_states, getCurrentStateID() ) ) )
+		under->temporaryStateOver();
+	return SageStateKernel::update( *this );
+}
+
+/// (8234F0, before each order) the temporary state left with a reset and the goal given back. FALSE: it is one that no order moves. Not here: the
+/// owner's module at +804, whose record of it (+156) goes too (no such module in Red Alert 3's data)
+Bool SageMachine::endTemporaryState()
+{
+	if ( m_temporaryState == nullptr )
+		return TRUE;
+	if ( m_temporaryStateFramEnd == TEMPORARY_FOREVER )
+		return FALSE;
+	m_temporaryState->onExit( EXIT_RESET );
+	giveGoalBack();
+	m_temporaryState = nullptr;
+	return TRUE;
+}
+
+/// 823680, by the machine's own number: the AI is told when it is another state than the one it was in
+StateReturnType SageMachine::setStateOfRoot( StateID machineState )
+{
+	if ( !endTemporaryState() )
+		return STATE_CONTINUE;
+	const StateID before = getCurrentStateID();
+	const StateReturnType result = SageStateKernel::setState( *this, machineState );
+	if ( !m_halted && getOwner()->getAI() != nullptr && before != machineState )
+		getOwner()->getAI()->friend_notifyStateMachineChanged();
+	return result;
+}
+
+/// 823630 -> 6149D0: the state left with a reset, the goal and the goal path empty, the default state entered; the AI told
+StateReturnType SageMachine::resetOfRoot()
+{
+	if ( !endTemporaryState() )
+		return STATE_CONTINUE;
+	StateReturnType result = STATE_FAILURE;
+	if ( !isLocked() && SageStateKernel::isStarted( *this ) )
+	{
+		SageStateKernel::clear( *this );
+		m_goalPath.clear();
+		result = SageStateKernel::enter( *this, INVALID_STATE_ID );
+	}
+	if ( !m_halted && getOwner()->getAI() != nullptr )
+		getOwner()->getAI()->friend_notifyStateMachineChanged();
+	return result;
+}
+
+/// 7F0140, after the goal is kept (7F0100: all its callers, 6D9630, 6D9810, 6F0310). None longer than a minute; a negative time is one of the two above
+StateReturnType SageMachine::setTemporaryState( StateID newStateID, Int frameLimit )
+{
+	const Call call( *this );
+	if ( !runsAs112() )
+		return SageAIStateMachine::setTemporaryState( newStateID, frameLimit );
+	const StateID machineState = machineStateFor( newStateID );
+	// (ours alone: the original gives no temporary state of the number the machine is in; the same state twice would lose its child)
+	const char *droneIdleOld = GGC_LOGIC_ENV("GGC_RA3_DRONE_DETACH_IDLE_OLD");
+	if ( !( droneIdleOld != nullptr && droneIdleOld[0] == '1' ) && machineState == getCurrentStateID() )
+	{
+		if ( m_temporaryState != nullptr )
+			m_temporaryState->onExit( EXIT_RESET );
+		m_temporaryState = nullptr;
+		return setState( newStateID );
+	}
+	const Object *goal = getGoalObject();
+	m_keptGoalObject = goal != nullptr ? goal->getID() : INVALID_ID;
+	m_keptGoalPosition = *getGoalPosition();
+	State *state = stateOf( m_root, m_states, machineState );
+	if ( m_temporaryState != nullptr )
+		m_temporaryState->onExit( EXIT_RESET );
+	m_temporaryState = nullptr;
+	if ( state == nullptr )
+		return STATE_FAILURE;
+	if ( AIUpdateInterface *ai = getOwner()->getAI() )
+		ai->setLocomotorGoalNone();
+	m_temporaryState = state;
+	const StateReturnType entered = state->onEnter();
+	if ( entered != STATE_CONTINUE )
+	{
+		m_temporaryState->onExit( EXIT_NORMAL );
+		m_temporaryState = nullptr;
+		return entered;
+	}
+	const Int longest = 60 * LOGICFRAMES_PER_SECOND;
+	const Int frames = frameLimit < longest ? frameLimit : longest;
+	m_temporaryStateFramEnd = frames == (Int)TEMPORARY_TILL_ORDER ? TEMPORARY_TILL_ORDER : frames < 0 ? TEMPORARY_FOREVER : TheGameLogic->getFrame() + frames;
+	return STATE_CONTINUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 StateReturnType SageMachine::updateStateMachine()
 {
+	const Call call( *this );
+	if ( runsAs112() && ( !s_log || m_halted ) )
+		return updateOfRoot();
 	if ( !s_log || m_halted )
 		return SageAIStateMachine::updateStateMachine();
 
@@ -734,7 +882,7 @@ StateReturnType SageMachine::updateStateMachine()
 	const StateID before = getCurrentStateID();
 	const SageFsm::StateDef *row = rowOf( m_root, before );
 	s_condFired = nullptr;
-	const StateReturnType status = SageAIStateMachine::updateStateMachine();
+	const StateReturnType status = runsAs112() ? updateOfRoot() : SageAIStateMachine::updateStateMachine();
 	if ( !m_halted )
 	{
 		const StateID after = getCurrentStateID();
@@ -759,11 +907,14 @@ StateReturnType SageMachine::updateStateMachine()
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageMachine::setState( StateID newStateID )
 {
+	const Call call( *this );
+	if ( runsAs112() && ( !s_log || m_halted ) )
+		return setStateOfRoot( machineStateFor( newStateID ) );
 	if ( !s_log || m_halted )
 		return SageAIStateMachine::setState( newStateID );
 
 	RefCountPtr<StateMachine> hold( this );
-	const StateReturnType status = SageAIStateMachine::setState( newStateID );
+	const StateReturnType status = runsAs112() ? setStateOfRoot( machineStateFor( newStateID ) ) : SageAIStateMachine::setState( newStateID );
 	if ( !m_halted )
 	{
 		char reason[32];
@@ -776,11 +927,14 @@ StateReturnType SageMachine::setState( StateID newStateID )
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageMachine::resetToDefaultState()
 {
+	const Call call( *this );
+	if ( runsAs112() && ( !s_log || m_halted ) )
+		return resetOfRoot();
 	if ( !s_log || m_halted )
 		return SageAIStateMachine::resetToDefaultState();
 
 	RefCountPtr<StateMachine> hold( this );
-	const StateReturnType status = SageAIStateMachine::resetToDefaultState();
+	const StateReturnType status = runsAs112() ? resetOfRoot() : SageAIStateMachine::resetToDefaultState();
 	if ( !m_halted )
 		noteChange( "reset" );
 	return status;
@@ -789,6 +943,7 @@ StateReturnType SageMachine::resetToDefaultState()
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageMachine::initDefaultState()
 {
+	const Call call( *this );
 	if ( !s_log || m_halted )
 		return SageAIStateMachine::initDefaultState();
 
@@ -802,9 +957,46 @@ StateReturnType SageMachine::initDefaultState()
 //-------------------------------------------------------------------------------------------------
 void SageMachine::clear()
 {
-	SageAIStateMachine::clear();
+	const Call call( *this );
+	if ( !runsAs112() )
+		SageAIStateMachine::clear();
+	else if ( endTemporaryState() )
+	{
+		// (8235C0 -> 614950: locked, the state, the goal and the goal path stay; the waypoint and the squad go all the same)
+		if ( !isLocked() )
+		{
+			SageStateKernel::clear( *this );
+			m_goalPath.clear();
+		}
+		m_goalWaypoint = nullptr;
+		if ( m_goalSquad != nullptr )
+			deleteInstance( m_goalSquad );
+		m_goalSquad = nullptr;
+		if ( getOwner()->getAI() != nullptr )
+			getOwner()->getAI()->friend_notifyStateMachineChanged();
+	}
 	if ( s_log && !m_halted )
 		noteChange( "clear" );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 601870 (vtable +52; the AI module's destructor, 796580, calls it before the machine is deleted): unlocked, cleared (8235C0 -> 614950: the state is
+	* left by a reset, 7F3DC0 for a miner at a mine: its place there is free again), locked. Ours comes with the object's onDelete: in our destructor of the
+	* object its AI and its physics are gone already.
+	* GGC_RA3_MACHINE_HALT_OLD=1: the state of an object that goes before its AI was in the dead state is never left */
+void SageMachine::leaveForGood()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MACHINE_HALT_OLD");
+	if ( m_halted || !runsAs112() || ( old != nullptr && old[0] == '1' ) )
+		return;
+	if ( m_calls > 0 )
+	{
+		m_leaving = TRUE;
+		return;
+	}
+	unlock();
+	clear();
+	lock( "SageMachine::leaveForGood" );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -824,10 +1016,11 @@ void SageMachine::halt()
 	* Version Info
 	* 1: Initial version
 	* 2: (the dock package W1) the remembered ore node (an old save: none); 85's last adjust (104's skip test)
+	* 3: the goal kept while a temporary state runs
 	*/
 void SageMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -857,8 +1050,20 @@ void SageMachine::xfer( Xfer *xfer )
 		m_ra3OreNode = INVALID_ID;
 		m_ra3HasAdjust = FALSE;
 	}
+	if ( version >= 3 )
+	{
+		xfer->xferObjectID( &m_keptGoalObject );
+		xfer->xferReal( &m_keptGoalPosition.x );
+		xfer->xferReal( &m_keptGoalPosition.y );
+		xfer->xferReal( &m_keptGoalPosition.z );
+	}
 
 	SageAIStateMachine::xfer( xfer );
+	if ( version < 3 && m_temporaryState != nullptr )
+	{
+		m_keptGoalObject = getGoalObject() != nullptr ? getGoalObject()->getID() : INVALID_ID;
+		m_keptGoalPosition = *getGoalPosition();
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1201,32 +1406,29 @@ void SageEmptyState::loadPostProcess()
 //-------------------------------------------------------------------------------------------------
 SageGapState::SageGapState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
 {
-	m_idle = newInstance(SageAIIdleState)( machine, SageAIIdleState::LOOK_FOR_TARGETS );
 }
 
 //-------------------------------------------------------------------------------------------------
 SageGapState::~SageGapState()
 {
-	deleteInstance( m_idle );
 }
 
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageGapState::onEnter()
 {
 	noteGap( *m_def, getMachine() );
-	return m_idle->onEnter();
+	return STATE_CONTINUE;
 }
 
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageGapState::update()
 {
-	return m_idle->update();
+	return STATE_CONTINUE;
 }
 
 //-------------------------------------------------------------------------------------------------
 void SageGapState::onExit( StateExitType status )
 {
-	m_idle->onExit( status );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1238,14 +1440,20 @@ void SageGapState::crc( Xfer *xfer )
 /** Xfer Method
 	* Version Info
 	* 1: Initial version: SageState's, then the idle state inside
+	* 2: no idle state inside
 	*/
 void SageGapState::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SageState::xfer( xfer );
-	xfer->xferSnapshot( m_idle );
+	if ( version < 2 )
+	{
+		SageAIIdleState *old = newInstance(SageAIIdleState)( getMachine(), SageAIIdleState::DO_NOT_LOOK_FOR_TARGETS );
+		xfer->xferSnapshot( old );
+		deleteInstance( old );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

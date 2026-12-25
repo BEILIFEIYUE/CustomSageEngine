@@ -49,6 +49,7 @@
 #include "GameLogic/RA3Orders.h"
 #include "Common/RA3Game.h"	// (S-B) the Duplicate distances
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"	// (S-A2) ra3GiveKeptCommand
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
@@ -104,6 +105,12 @@
 #include "GameLogic/Module/CC3Horde.h"
 #include <map>
 #include <cstring>	// (S-C1) strcmp
+
+/// the original's way for Red Alert 3's own games, unless its switch is at 1 (Command & Conquer 3's: not read there, as before)
+static Bool asRA3( const char *old )
+{
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
 
 
 
@@ -978,6 +985,10 @@ Object* RA3AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDur
 			return teamVictim;
 	}
 
+	// (7B71A0, E1) one whose AI has no TargetChooserData has no target record (AI+1156): it never looks for itself
+	// GGC_RA3_NO_CHOOSER_OLD=1: it looks at Zero Hour's rate, as before
+	if (calledByAI && !ra3ChooserData() && asRA3(GGC_LOGIC_ENV("GGC_RA3_NO_CHOOSER_OLD")))
+		return nullptr;
 	// OpenCNC (rules 4, S-C3) the target chooser's own look (calledByAI): with the timer on, 7FE520 first (ra3ScanFrozen:
 	// no look, the timer stands still, R35-12), 7FE4C0 (ra3MayPickDynamic: no look), then 8264F0's timer
 	// (ra3ScanTimerOn: its frames, no random offset); a look made notes the scan
@@ -1273,25 +1284,45 @@ Bool RA3AIUpdateInterface::isNewOrderFromAI() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** command 5, stop: +140, 721AD0 (E1). Not for a PROJECTILE, nor for one PARKED_AT_AIRFIELD (status 173), nor for one whose
+	StrafeAreaUpdate says CANNOT_IDLE (aiDoCommand's test: RA3StrafeAreaUpdate::ra3IgnoresIdle). Those inside lose their targets, but for
+	one whose goal is this one; they are not told to stop. The root cleared, state 0; MOVING and BACKING_UP off; AI+80.
+	Not here: a contain that is a squad's (+132) is asked for its men only while this one attacks: Red Alert 3 has no squads.
+	GGC_RA3_STOP_PARKED_OLD=1: a parked one stops too. GGC_RA3_STOP_RIDERS_OLD=1: those inside are told to stop.
+	GGC_RA3_STOP_LOOKS_OLD=1: the model conditions as the states leave them */
 void RA3AIUpdateInterface::privateIdle( CommandSourceType cmdSource )
 {
-	if (RA3OreMinerBehavior *ra3Miner = RA3OreMinerBehavior::of(getObject()))
+	Object *me = getObject();
+	if (RA3OreMinerBehavior *ra3Miner = RA3OreMinerBehavior::of(me))
 		ra3Miner->onPrivateIdle(cmdSource);
-	if (getObject()->isKindOf(KINDOF_PROJECTILE))
+	if (me->isKindOf(KINDOF_PROJECTILE))
 		return;
-
+	static const Int parked = RA3WeaponStatuses::statusIndex("PARKED_AT_AIRFIELD");
+	if (parked >= 0 && RA3WeaponStatuses::isOn(me, parked) && asRA3(GGC_LOGIC_ENV("GGC_RA3_STOP_PARKED_OLD")))
+		return;
+	const Bool ridersOld = !asRA3(GGC_LOGIC_ENV("GGC_RA3_STOP_RIDERS_OLD"));
+	const ContainModuleInterface *contain = me->getContain();
+	const ContainedItemsList *riders = contain != nullptr ? contain->getContainedItemsList() : nullptr;
+	if (riders != nullptr && !ridersOld)
+		for (Object *rider : *riders)
+		{
+			RA3AIUpdateInterface *its = RA3AIUpdateInterface::of(rider);
+			if (its != nullptr && its->getGoalObject() != me)
+				its->giveTarget(nullptr);
+		}
 	getStateMachine()->clear();
 	getStateMachine()->setState( AI_IDLE );
+	if (asRA3(GGC_LOGIC_ENV("GGC_RA3_STOP_LOOKS_OLD")))
+	{
+		me->clearModelConditionState(MODELCONDITION_MOVING);
+		me->clearModelConditionState(MODELCONDITION_BACKING_UP);
+	}
 	setLastCommandSource( cmdSource );
 	onStopOrder(cmdSource);
-
-	// those inside stop too
-	const ContainModuleInterface *contain = getObject()->getContain();
-	const ContainedItemsList *items = contain != nullptr ? contain->getContainedItemsList() : nullptr;
-	if (items != nullptr)
-		for (Object *inside : *items)
-			if (AIUpdateInterface *ai = inside != nullptr ? inside->getAI() : nullptr)
-				ai->aiIdle(cmdSource);
+	if (riders != nullptr && ridersOld)
+		for (Object *rider : *riders)
+			if (AIUpdateInterface *its = rider != nullptr ? rider->getAI() : nullptr)
+				its->aiIdle(cmdSource);
 }
 
 void RA3AIUpdateInterface::onStopOrder( CommandSourceType cmdSource )
@@ -1323,33 +1354,11 @@ void RA3AIUpdateInterface::onStopOrder( CommandSourceType cmdSource )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7EE570, 7EE5B0, E1) the ATTACKING set (12) is an aiming state's: on as it begins, the one before back as it ends (ra3AimEnterSet,
+/// ra3AimExitSet). Nothing looks at it each frame. GGC_RA3_ATTACKSET_AIM_OLD=1: this does
 UpdateSleepTime RA3AIUpdateInterface::updateAttackingLocomotorSet()
 {
-	if (ra3AttackSetAimOn())
-		return UPDATE_SLEEP_FOREVER;
-	const Object *obj = getObject();
-	if (obj->isEffectivelyDead())
-		return UPDATE_SLEEP_FOREVER;
-	if (isAttacking())
-	{
-		if (m_curLocomotorSet != LOCOMOTORSET_ATTACKING)
-			chooseLocomotorSet(LOCOMOTORSET_ATTACKING);
-		return UPDATE_SLEEP_FOREVER;
-	}
-	if (m_curLocomotorSet != LOCOMOTORSET_ATTACKING)
-		return UPDATE_SLEEP_FOREVER;
-	UnsignedInt lastShot = 0;
-	for (Int i = 0; i < obj->getWeaponSlotCount(); ++i)
-		if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)i))
-			lastShot = max(lastShot, w->getLastShotFrame());
-	const UnsignedInt until = lastShot + getCurLocomotorResubmergeDelay();
-	const UnsignedInt now = TheGameLogic->getFrame();
-	if (now >= until)
-	{
-		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-		return UPDATE_SLEEP_FOREVER;
-	}
-	return UPDATE_SLEEP(until - now);
+	return ra3AttackSetAimOn() ? UPDATE_SLEEP_FOREVER : ra3OldAttackingSet();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1361,11 +1370,17 @@ Bool RA3AIUpdateInterface::isMovingAwayFrom( Object *obj ) const
 	return m_stateMachine->aiStateTypeOf( m_stateMachine->getTemporaryState() ) == AI_MOVE_OUT_OF_THE_WAY && (m_moveOutOfWay1 == id || m_moveOutOfWay2 == id);
 }
 
+/** command 0x30, make way: +396, 755CD0 (E1). An asker; not a dead AI; may it be sent (717410); its +512 (a parked aircraft: no).
+	In a formation (status 92) and idle (root 0): it does not, and the asker's AI+1084 is on: it goes through.
+	In a squad's vehicle that does not attack: that one is told instead. Else the asker the last of the two it makes way for (AI+488, the one
+	before AI+492); awake (+688); state 26, whose path has those in its way asked in turn (70CD00).
+	Not in this function: the original also makes the asker its goal object (vt+60).
+	GGC_RA3_WAY_INSIDE_OLD=1: what it is in is told, whatever that is. GGC_RA3_YIELD_OLD=1: ra3OldMoveAway.
+	(One that makes way for that asker already is not asked by the original: 68BCB0 takes an idle one alone, 697FE0 and 71C400 look at
+	6D9590. Ours looks here) */
 void RA3AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType cmdSource )
 {
-	if (isAiInDeadState() || (getObject()->isMobile() == FALSE) || !isAllowedToMoveAwayFromUnit())
-		return;
-	if (!unit)
+	if (unit == nullptr || isAiInDeadState() || !mayBeSent() || !isAllowedToMoveAwayFromUnit())
 		return;
 
 	if (ra3YieldOn())
@@ -1380,7 +1395,7 @@ void RA3AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceT
 			return;
 		}
 		Object *container = getObject()->getContainedBy();
-		if (container != nullptr)
+		if (container != nullptr && !asRA3(GGC_LOGIC_ENV("GGC_RA3_WAY_INSIDE_OLD")))
 		{
 			if (container->getAI())
 				container->getAI()->aiMoveAwayFromUnit(unit, cmdSource);
@@ -1389,47 +1404,24 @@ void RA3AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceT
 		m_moveOutOfWay2 = m_moveOutOfWay1;
 		m_moveOutOfWay1 = askerId;
 		wakeUpNow();
+		const char *giveWayOld = GGC_LOGIC_ENV("GGC_RA3_GIVEWAY86_OLD");
+		if (Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(giveWayOld != nullptr && giveWayOld[0] == '1'))
+			m_stateMachine->setGoalObject(unit);	// (755CD0) the asker
 		static const Bool s_log = (getenv("GGC_RA3_PUSH_LOG") && getenv("GGC_RA3_PUSH_LOG")[0] == '1') ||
 			(getenv("GGC_FSM_LOG") && getenv("GGC_FSM_LOG")[0] == '1');
 		if (s_log)
 			fprintf(stderr, "[yield] f%u %u %s: command 48 from %u %s\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
 				getObject()->getTemplate()->getName().str(), (unsigned)askerId, unit->getTemplate()->getName().str());
-		if (!SageFsm::nativeRow(getObject(), RA3States::MOVE_OUT_OF_THE_WAY) && !ra3FindMoveAwayPath())
+		if (!SageFsm::nativeRow(getObject(), RA3States::MOVE_OUT_OF_THE_WAY) && !plainStates112() && !ra3FindMoveAwayPath())
 			return;
 		m_stateMachine->setState(AI_MOVE_OUT_OF_THE_WAY);
 		return;
 	}
 
-	// (without the giving way above, ra3YieldOn) as Zero Hour's: a path out of its way for ten seconds
-	const ObjectID id = unit->getID();
-	if (m_stateMachine->aiStateTypeOf( m_stateMachine->getTemporaryState() ) == AI_MOVE_OUT_OF_THE_WAY && (m_moveOutOfWay1 == id || m_moveOutOfWay2 == id))
-	{
-		if (m_isBlocked)
-			setIgnoreCollisionTime(LOGICFRAMES_PER_SECOND*2);
-		return;
-	}
-	m_moveOutOfWay2 = m_moveOutOfWay1;
-	m_moveOutOfWay1 = id;
-	Object *before = TheGameLogic->findObjectByID(m_moveOutOfWay2);
-	Path *pathBefore = before != nullptr && before->getAI() != nullptr ? before->getAI()->getPath() : nullptr;
-	Path *unitPath = unit->getAI() != nullptr ? unit->getAI()->getPath() : nullptr;
-	if (unitPath == nullptr)
-		return;
-	Path *newPath = TheAI->pathfinder()->getMoveAwayFromPath(getObject(), unit, unitPath, before, pathBefore);
-	if (newPath == nullptr && !canPathThroughUnits())
-	{
-		setCanPathThroughUnits(TRUE);
-		newPath = TheAI->pathfinder()->getMoveAwayFromPath(getObject(), unit, unitPath, before, pathBefore);
-	}
-	if (newPath == nullptr)
-		return;
-	destroyPath();
-	m_path = newPath;
-	wakeUpNow();
-	m_stateMachine->setTemporaryState(AI_MOVE_OUT_OF_THE_WAY, 10*LOGICFRAMES_PER_SECOND);
-	if (m_path != nullptr && !getObject()->isKindOf(KINDOF_NO_COLLIDE))
-		TheAI->pathfinder()->moveAllies(getObject(), m_path);
+	ra3OldMoveAway(unit);
 }
+
+#include "RA3AIUpdateOrdersOld.inl"	// (the switches' old ways)
 
 //-------------------------------------------------------------------------------------------------
 void RA3AIUpdateInterface::attackVictimNearPosition( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource )
@@ -1482,28 +1474,36 @@ void RA3AIUpdateInterface::startEntering()
 	getStateMachine()->setState( AI_ENTER );
 }
 
+/// command 0x17: +268, 721E60 (E1): may it be sent; the root cleared; the goal object; AI+80; state 14. (A miner sent to a node: its own
+/// machine's, RA3OreMinerBehavior)
 void RA3AIUpdateInterface::privateDock( Object *obj, CommandSourceType cmdSource )
 {
-	if (RA3OreMinerBehavior *ra3Miner = RA3OreMinerBehavior::of(getObject()))
-		if (ra3Miner->onPrivateDock(this, obj, cmdSource))
-			return;
-	if (!getObject()->isMobile())
+	RA3OreMinerBehavior *miner = RA3OreMinerBehavior::of(getObject());
+	if (miner != nullptr && miner->onPrivateDock(this, obj, cmdSource))
+		return;
+	if (!mayBeSent())
 		return;
 	getStateMachine()->clear();
 	getStateMachine()->setGoalObject( obj );
-	setLastCommandSource( cmdSource );
-	getStateMachine()->setState( AI_DOCK );
+	startRoot( AI_DOCK, cmdSource );
 }
 
 //-------------------------------------------------------------------------------------------------
+/** the place it attacks. The original's target record keeps one of its own (+112 1, +116: 6D5280): the order to attack a place gives it (76EA80),
+	any target, or none, takes it away (831880, 835720). Ours is the goal of the root that attacks a place, the only one with no goal object.
+	GGC_RA3_TARGET_POINT_OLD=1: also the last place of a target that is gone */
 const Coord3D *RA3AIUpdateInterface::getCurrentVictimPos() const
 {
+	if (!getObject()->testStatus(OBJECT_STATUS_IS_ATTACKING))
+		return nullptr;
+	const AIStateMachine *root = getStateMachine();
 	const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
-	if (getObject()->testStatus(OBJECT_STATUS_IS_ATTACKING) && RA3Pathfinder::ra3Rules4Game() &&
-		!(multi2Old != nullptr && multi2Old[0] == '1') && getStateMachine() != nullptr &&
-		getStateMachine()->getGoalObject() == nullptr && getAIStateType() == AI_ATTACK_POSITION)
-		return getStateMachine()->getGoalPosition();
-	return getObject()->testStatus(OBJECT_STATUS_IS_ATTACKING) && m_currentVictimID == INVALID_ID ? getStateMachine()->getGoalPosition() : nullptr;
+	if (RA3Pathfinder::ra3Rules4Game() && !(multi2Old != nullptr && multi2Old[0] == '1') && root != nullptr &&
+		getAIStateType() == AI_ATTACK_POSITION && const_cast<AIStateMachine *>(root)->getGoalObject() == nullptr)
+		return root->getGoalPosition();
+	if (asRA3(GGC_LOGIC_ENV("GGC_RA3_TARGET_POINT_OLD")) || m_currentVictimID != INVALID_ID)
+		return nullptr;
+	return root->getGoalPosition();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1515,12 +1515,14 @@ void RA3AIUpdateInterface::wakeUpAndAttemptToTarget()
 	m_randomlyOffsetMoodCheck = TRUE;
 }
 
+/// not the original's: a target record's time runs on whatever its owner does (837E90, +24), and one without a record (AI+1156: no
+/// TargetChooserData, 7B71A0) never looks. GGC_RA3_TURRET_TIMER_OLD=1: a new wait as it begins to idle
 void RA3AIUpdateInterface::resetNextMoodCheckTime()
 {
-	if (ra3ScanTimerOn())
+	const char *timerOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_TIMER_OLD");
+	if (ra3ScanTimerOn() || (timerOld == nullptr && asRA3(GGC_LOGIC_ENV("GGC_RA3_MOOD_RESET_OLD"))))
 		return;
-	m_nextMoodCheckTime = TheGameLogic->getFrame() + TheAI->getAiData()->m_forceIdleFramesCount;
-	m_randomlyOffsetMoodCheck = TRUE;
+	ra3OldRestartLook();
 }
 
 Bool RA3AIUpdateInterface::canAutoAcquireWhileStealthed() const

@@ -39,6 +39,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3PlayerTemplate.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/SkirmishAI.h"
 #include "GameLogic/Squad.h"
@@ -124,46 +125,63 @@ void RA3Player::init( const PlayerTemplate *pt )
 }
 
 //=============================================================================
-void RA3Player::takeTemplate( const PlayerTemplate &pt )
+/** (8557A0 -> 8523D0, E1) only a template with StartingMoney has any: its Amount, or in a match (GameLogic's modes 1, 2 and 4) what the match
+	* was set up with. GGC_RA3_START_MONEY_OLD=1, and the other games: every template, the match's or the default when it has none itself */
+static UnsignedInt startingMoney( const PlayerTemplate &pt )
 {
-	m_side = pt.getSide();
-	m_baseSide = pt.getBaseSide();
-	m_color = pt.getPreferredColor()->getAsInt() | 0xff000000;
-	m_nightColor = m_color;
-	m_money = *pt.getMoney();
-	m_money.setPlayerIndex( getPlayerIndex() );
-	m_handicap = *pt.getHandicap();
-	if (m_money.countMoney() == 0)
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_START_MONEY_OLD" );
+	if (Sage::isRedAlert3Family() && TheRA3PlayerTemplateStore != nullptr && !(old != nullptr && old[0] == '1'))
 	{
-		if (TheGameInfo)
-			m_money.deposit( TheGameInfo->getStartingCash().countMoney(), FALSE, FALSE );
-		else if (TheGlobalData->m_defaultStartingCash.countMoney() > 0)
-			m_money.deposit( TheGlobalData->m_defaultStartingCash.countMoney(), FALSE, FALSE );
-		else if (TheMultiplayerSettings)
-			m_money.deposit( TheMultiplayerSettings->getDefaultStartingMoney().countMoney(), FALSE, FALSE );
+		const RA3PlayerTemplate *data = TheRA3PlayerTemplateStore->findByName( pt.getName() );
+		if (data == nullptr || data->getDefaultStartingMoney() == 0)
+			return 0;
+		return TheGameInfo ? TheGameInfo->getStartingCash().countMoney() : data->getDefaultStartingMoney();
 	}
-	m_playerDisplayName.clear();
-	m_playerName.clear();
-	m_playerNameKey = NAMEKEY_INVALID;
-	m_playerType = PLAYER_COMPUTER;
-	m_observer = pt.isObserver();
-	m_isPlayerDead = m_observer;
+	if (const UnsignedInt own = pt.getMoney()->countMoney())
+		return own;
+	if (TheGameInfo)
+		return TheGameInfo->getStartingCash().countMoney();
+	if (const UnsignedInt set = TheGlobalData->m_defaultStartingCash.countMoney())
+		return set;
+	return TheMultiplayerSettings ? TheMultiplayerSettings->getDefaultStartingMoney().countMoney() : 0;
 }
 
 //=============================================================================
+/** (8557A0, E1) his side, no name yet, a computer; the template's colour for him and at night; one of an observer's (its Type 2 or 4)
+	* looks on, and is out from the start; his money (8523D0) */
+void RA3Player::takeTemplate( const PlayerTemplate &pt )
+{
+	m_playerName.clear();
+	m_playerNameKey = NAMEKEY_INVALID;
+	m_playerDisplayName.clear();
+	m_side = pt.getSide();
+	m_baseSide = pt.getBaseSide();
+	m_playerType = PLAYER_COMPUTER;
+	m_nightColor = m_color = 0xff000000 | pt.getPreferredColor()->getAsInt();
+	m_isPlayerDead = m_observer = pt.isObserver();
+	m_handicap = *pt.getHandicap();
+	m_money = *pt.getMoney();
+	m_money.setPlayerIndex( getPlayerIndex() );
+	const UnsignedInt start = startingMoney( pt ), has = m_money.countMoney();
+	if (start < has)
+		m_money.withdraw( has - start, FALSE );
+	else if (start > has)
+		m_money.deposit( start - has, FALSE, FALSE );
+}
+
+//=============================================================================
+/// (8557A0, E1) the neutral player: names of "", no side, a computer, the colour [CB1D70] three times, his own ally, no money
 void RA3Player::takeNoTemplate()
 {
-	m_side = "";
-	m_baseSide = "";
-	m_color = NO_TEMPLATE_COLOR;
-	m_nightColor = NO_TEMPLATE_COLOR;
-	m_money.init();
-	m_handicap.init();
 	m_playerDisplayName = UnicodeString::TheEmptyString;
 	m_playerName = AsciiString::TheEmptyString;
-	m_playerNameKey = NAMEKEY( AsciiString::TheEmptyString );
+	m_playerNameKey = NAMEKEY( m_playerName );
+	m_side = m_baseSide = "";
 	m_playerType = PLAYER_COMPUTER;
+	m_nightColor = m_color = NO_TEMPLATE_COLOR;
 	setPlayerRelationship( this, ALLIES );
+	m_money.init();
+	m_handicap.init();
 }
 
 //=============================================================================
@@ -398,11 +416,11 @@ static Bool xferPresent( Xfer *xfer, const Part *part )
 }
 
 //=============================================================================
-/** Versions 9 to 17 (xferExtension's). The fields are in the order Generals' player has them (ZHPlayer::xfer, version 8), the ones only it
+/** Versions 9 to 19 (xferExtension's). The fields are in the order Generals' player has them (ZHPlayer::xfer, version 8), the ones only it
 	* has written empty (xferGeneralsNone) */
 void RA3Player::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 18;
+	const XferVersion currentVersion = 19;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

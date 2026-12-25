@@ -29,6 +29,7 @@
 #include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/SageFsm.h"
 
 namespace
@@ -99,6 +100,7 @@ void RA3OreMinerBehaviorModuleData::buildFieldParse( MultiIniFieldParse &p )
 RA3OreMinerBehavior::RA3OreMinerBehavior( Thing *thing, const ModuleData *moduleData )
 	: CreateModule( thing, moduleData )
 {
+	RA3ObjectExtension::make( getObject() ).m_oreMiner = this;
 	m_forcePending = TRUE;
 	if ( GGC_LOGIC_ENV("GGC_RA3_MINER_OLD") && GGC_LOGIC_ENV("GGC_RA3_MINER_OLD")[0] == '1' )
 	{
@@ -110,25 +112,26 @@ RA3OreMinerBehavior::RA3OreMinerBehavior( Thing *thing, const ModuleData *module
 //-------------------------------------------------------------------------------------------------
 RA3OreMinerBehavior::~RA3OreMinerBehavior()
 {
+	if ( RA3ObjectExtension *x = RA3ObjectExtension::get( getObject() ) )
+		if ( x->m_oreMiner == this )
+			x->m_oreMiner = nullptr;
 	if ( m_legacyStateMachine != nullptr )
 		deleteInstance( m_legacyStateMachine );
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (79D530, E1) its object keeps it, +924 */
 RA3OreMinerBehavior *RA3OreMinerBehavior::of( Object *obj )
 {
-	if ( obj == nullptr )
-		return nullptr;
-	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
-		if ( RA3OreMinerBehavior *b = dynamic_cast<RA3OreMinerBehavior *>( *m ) )
-			return b;
-	return nullptr;
+	const RA3ObjectExtension *x = RA3ObjectExtension::get( obj );
+	return x != nullptr ? x->m_oreMiner : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
 const RA3OreMinerBehavior *RA3OreMinerBehavior::of( const Object *obj )
 {
-	return of( const_cast<Object *>( obj ) );
+	const RA3ObjectExtension *x = RA3ObjectExtension::get( obj );
+	return x != nullptr ? x->m_oreMiner : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -137,9 +140,91 @@ void RA3OreMinerBehavior::onCreate()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3OreMinerBehavior::isOld()
+{
+	return RA3QueueDockBehavior::isOld();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7622B0, E1) */
+void RA3OreMinerBehavior::beginLoad( Real worth )
+{
+	const Load load = { 0, worth };
+	m_loads.push_back( load );
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3OreMinerBehavior::getLoad() const
+{
+	UnsignedInt sum = 0;
+	for ( const Load &l : m_loads )
+		sum += l.units;
+	return (Int)sum;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (71C890 / 723E30's end, E1) over its DeliveryCapacity: the last load gives way */
+void RA3OreMinerBehavior::trimLastLoad()
+{
+	const UnsignedInt most = (UnsignedInt)getDeliveryCapacity();
+	const UnsignedInt sum = (UnsignedInt)getLoad();
+	if ( !m_loads.empty() && sum > most )
+		m_loads.back().units += most - sum;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (71C890, E1) */
+void RA3OreMinerBehavior::addLoad( Int units )
+{
+	if ( m_loads.empty() )
+		beginLoad( 1.0f );
+	m_loads.back().units += units;
+	trimLastLoad();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (74BEA0, E1) a load that is empty goes */
+Real RA3OreMinerBehavior::unload( UnsignedInt units )
+{
+	Real worth = 0.0f;
+	while ( units > 0 && !m_loads.empty() )
+	{
+		Load &first = m_loads.front();
+		const UnsignedInt some = min( units, first.units );
+		worth += (Real)some * first.worth;
+		units -= some;
+		first.units -= some;
+		if ( first.units == 0 )
+			m_loads.erase( m_loads.begin() );
+	}
+	return worth;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (723E30, E1) only the last one: one it was called away from before stays */
+Int RA3OreMinerBehavior::dumpLoad()
+{
+	const Int before = getLoad();
+	if ( !m_loads.empty() )
+		m_loads.back().units = 0;
+	trimLastLoad();
+	showLoad();
+	return before - getLoad();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (71C8D0 -> 5292B0, E1) the drawable by the load and its DeliveryCapacity (CARRYING and the four quarters: RA3DrawableExtension) */
+void RA3OreMinerBehavior::showLoad()
+{
+	if ( Drawable *draw = getObject()->getDrawable() )
+		draw->updateDrawableSupplyStatus( getDeliveryCapacity(), getLoad() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** GGC_RA3_QUEUE_DOCK_OLD=1. Else there are none to lose */
 Bool RA3OreMinerBehavior::loseOneBox()
 {
-	if ( m_numberBoxes == 0 )
+	if ( !isOld() || m_numberBoxes == 0 )
 		return FALSE;
 	--m_numberBoxes;
 	if ( Drawable *draw = getObject()->getDrawable() )
@@ -148,8 +233,11 @@ Bool RA3OreMinerBehavior::loseOneBox()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** GGC_RA3_QUEUE_DOCK_OLD=1. Else whatever a mine gives is taken: how much fits is addLoad's */
 Bool RA3OreMinerBehavior::gainOneBox( Int /*remainingStock*/ )
 {
+	if ( !isOld() )
+		return TRUE;
 	if ( m_numberBoxes >= 1 )
 		return FALSE;
 	++m_numberBoxes;
@@ -182,6 +270,7 @@ Bool RA3OreMinerBehavior::isCurrentlyFerryingSupplies() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (ResourceGatheringManager's: GGC_RA3_LOCATENODE_OLD and GGC_RA3_LOCATE_REFINERY_OLD only. The original's two: 812D10, 7EDD60)
 Real RA3OreMinerBehavior::getWarehouseScanDistance() const
 {
 	const Real baseDist = 100000.0f;
@@ -207,6 +296,7 @@ UnsignedInt RA3OreMinerBehavior::getActionDelayForDock( Object *dock )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7ED9D0 -> 6EA2A0, E1) any of its ForbiddenStatus. (Its RequiredStatus: no data has one)
 Bool RA3OreMinerBehavior::isForbiddenNow() const
 {
 	for ( const AsciiString &s : getRA3OreMinerBehaviorModuleData()->m_forbiddenStatus )
@@ -317,11 +407,14 @@ void RA3OreMinerBehavior::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (762300) its loads; its place at a dock is the dock's
+	* 1: as Zero Hour's supply truck
+	* 2: and its loads */
 void RA3OreMinerBehavior::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = isOld() ? 1 : 2;
 	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	xfer->xferVersion( &version, 2 );
 	CreateModule::xfer( xfer );
 	Bool hasLegacy = ( m_legacyStateMachine != nullptr );
 	xfer->xferBool( &hasLegacy );
@@ -342,6 +435,24 @@ void RA3OreMinerBehavior::xfer( Xfer *xfer )
 	xfer->xferInt( &m_cargo );
 	xfer->xferBool( &m_suspended );
 	xfer->xferBool( &m_resumeAfter );
+
+	if ( version >= 2 )
+	{
+		UnsignedShort count = (UnsignedShort)m_loads.size();
+		xfer->xferUnsignedShort( &count );
+		m_loads.resize( count );
+		for ( Load &l : m_loads )
+		{
+			xfer->xferUnsignedInt( &l.units );
+			xfer->xferReal( &l.worth );
+		}
+	}
+	else if ( xfer->getXferMode() == XFER_LOAD && !isOld() && m_cargo > 0 )
+	{
+		m_loads.clear();
+		addLoad( m_cargo );
+		m_cargo = 0;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

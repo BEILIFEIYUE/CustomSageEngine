@@ -89,6 +89,9 @@ protected:
 		TOPPLE_DOWN
 	};
 
+	void hitGround();
+	void layDown();
+
 	Real m_angularVelocity;
 	Real m_angularAcceleration;
 	Coord3D m_toppleDirection;

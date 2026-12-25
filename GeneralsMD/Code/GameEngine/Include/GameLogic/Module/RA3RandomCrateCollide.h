@@ -56,4 +56,9 @@ public:
 protected:
 	virtual Bool isValidToExecute(const Object *other) const override;
 	virtual Bool executeCrateBehavior(Object *other) override;
+
+private:
+	Int chooseKind() const;		///< (6D5D80) which of m_randomTemplates
+	Bool isValidToExecuteOld(const Object *other) const;
+	Bool executeCrateBehaviorOld(Object *other);
 };

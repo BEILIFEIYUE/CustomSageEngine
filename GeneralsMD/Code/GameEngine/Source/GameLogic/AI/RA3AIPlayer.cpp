@@ -372,24 +372,17 @@ std::map<const RA3AIPlayer *, CampaignPreStartFlags> g_preStartFlags;
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+/// his own, of those there are (84D460, E1: the original's player holds it himself, at +144)
 RA3AIPlayer *RA3AIPlayer::of( Player *p )
 {
-	if (!p)
-		return nullptr;
-	for (RA3AIPlayer *ai : livePlayers())
-		if (ai && ai->m_player == p)
-			return ai;
-	return nullptr;
+	const std::vector<RA3AIPlayer *> &all = livePlayers();
+	const auto his = std::find_if(all.begin(), all.end(), [p](const RA3AIPlayer *ai) { return ai != nullptr && ai->m_player == p; });
+	return p != nullptr && his != all.end() ? *his : nullptr;
 }
 
 const RA3AIPlayer *RA3AIPlayer::of( const Player *p )
 {
-	if (!p)
-		return nullptr;
-	for (RA3AIPlayer *ai : livePlayers())
-		if (ai && ai->m_player == p)
-			return ai;
-	return nullptr;
+	return of(const_cast<Player *>(p));
 }
 
 //-------------------------------------------------------------------------------------------------

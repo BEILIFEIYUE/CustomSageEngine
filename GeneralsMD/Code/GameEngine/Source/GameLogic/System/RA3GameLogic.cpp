@@ -330,31 +330,154 @@ AsciiString RA3GameLogic::getSlotPlayerName( const GameInfo &game, Int slot ) co
 	return name;
 }
 
-/// (Uprising 0x876C70) of the map's sides only the neutral one, PlyrCivilian and PlyrCreeps stay
+/// (868610, E1; Uprising 0x876C70) GGC_RA3_SIDES_OLD=1, and the other games: every side of FactionCivilian stays (PlyrNeutral, SkirmishCivilian and
+/// SkirmishNeutral too, and the neutral one is made again after the players), no team does
+enum SideRule { BY_SWITCH, EVERY_SIDE, ORIGINAL_SIDES };
+static SideRule s_sideRule = BY_SWITCH;		///< the loaded save's, else the switch's
+
+static Bool sidesAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SIDES_OLD");
+	if (!RA3Scripts::uprisingRules() && s_sideRule != BY_SWITCH)
+		return s_sideRule == ORIGINAL_SIDES;
+	return RA3Scripts::uprisingRules() || (Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1'));
+}
+
+Bool RA3GameLogic::savesSideRule() const
+{
+	return Sage::isRedAlert3Family();
+}
+
+/// a save from before this was written has every side
+void RA3GameLogic::xferSideRule( Xfer *xfer, Bool said )
+{
+	Bool original = said && sidesAsOriginal();
+	if (said)
+		xfer->xferBool( &original );
+	if (xfer->getXferMode() == XFER_LOAD)
+		s_sideRule = original ? ORIGINAL_SIDES : EVERY_SIDE;
+}
+
+static Bool staysOnTheMap( const AsciiString &side )
+{
+	return side.isEmpty() || side == "PlyrCivilian" || side == "PlyrCreeps";
+}
+
+/// (868610, E1; Uprising 0x876C70) of the map's sides only the neutral one, PlyrCivilian and PlyrCreeps stay, played by nobody; (868610) and
+/// the teams that are theirs. The others are the skirmish sides
 void RA3GameLogic::onSidesPrepared()
 {
-	if (!RA3Scripts::uprisingRules())
+	if (!TheGameLogic->isLoadingSave())
+		s_sideRule = BY_SWITCH;
+	if (!sidesAsOriginal())
 		return;
-	const Int before = TheSidesList->getNumSides();
+	Int before = TheSidesList->getNumSides();
 	for (Int i = 0; i < TheSidesList->getNumSkirmishSides(); ++i)
 	{
-		Dict d = *TheSidesList->getSkirmishSideInfo(i)->getDict();
-		const AsciiString name = d.getAsciiString(TheKey_playerName);
-		if (name.isNotEmpty() && name != "PlyrCivilian" && name != "PlyrCreeps")
+		Dict side = *TheSidesList->getSkirmishSideInfo(i)->getDict();
+		if (!staysOnTheMap(side.getAsciiString(TheKey_playerName)))
 			continue;
-		d.setBool(TheKey_playerIsHuman, FALSE);
-		TheSidesList->addSide(&d);
+		side.setBool(TheKey_playerIsHuman, FALSE);
+		TheSidesList->addSide(&side);
 	}
-	for (Int i = 0; i < before; ++i)
+	for (; before > 0; --before)
 		TheSidesList->removeSide(0);
+
+	if (RA3Scripts::uprisingRules())
+		return;		// (its teams: onSlotSidesMade)
+	for (Int i = 0; i < TheSidesList->getNumSkirmishTeams(); ++i)
+	{
+		Dict *team = TheSidesList->getSkirmishTeamInfo(i)->getDict();
+		if (staysOnTheMap(team->getAsciiString(TheKey_teamOwner)) && !TheSidesList->findTeamInfo(team->getAsciiString(TheKey_teamName)))
+			TheSidesList->addTeam(team);
+	}
+}
+
+/// (844A70, E1: the template's own two numbers) the first of the skirmish sides with that faction, -1: none
+static Int skirmishSideOf( const AsciiString &faction )
+{
+	const PlayerTemplate *wanted = ThePlayerTemplateStore->findPlayerTemplate(NAMEKEY(faction));
+	for (Int i = 0; wanted != nullptr && i < TheSidesList->getNumSkirmishSides(); ++i)
+	{
+		const AsciiString his = TheSidesList->getSkirmishSideInfo(i)->getDict()->getAsciiString(TheKey_playerFaction);
+		if (ThePlayerTemplateStore->findPlayerTemplate(NAMEKEY(his)) == wanted)
+			return i;
+	}
+	return -1;
+}
+
+static Int skirmishSideNamed( const AsciiString &name )
+{
+	for (Int i = 0; i < TheSidesList->getNumSkirmishSides(); ++i)
+		if (TheSidesList->getSkirmishSideInfo(i)->getDict()->getAsciiString(TheKey_playerName) == name)
+			return i;
+	return -1;
+}
+
+/// (8562F0, E1) the human gets the teams of SkirmishHuman too: his now, "teamSkirmishHuman" is "team<his name>". (The original keeps two of a name
+/// apart by their owners; our factory knows them by name, so that a second human gets none of them)
+static void takeHumanTeams( const AsciiString &player )
+{
+	static const AsciiString HUMAN("SkirmishHuman");
+	for (Int i = 0; i < TheSidesList->getNumSkirmishTeams(); ++i)
+	{
+		Dict team = *TheSidesList->getSkirmishTeamInfo(i)->getDict();
+		if (team.getAsciiString(TheKey_teamOwner) != HUMAN)
+			continue;
+		if (team.getAsciiString(TheKey_teamName) == "teamSkirmishHuman")
+		{
+			AsciiString own("team");
+			own.concat(player);
+			team.setAsciiString(TheKey_teamName, own);
+		}
+		team.setAsciiString(TheKey_teamOwner, player);
+		TeamsInfo *there = TheSidesList->findTeamInfo(team.getAsciiString(TheKey_teamName));
+		if (there == nullptr)
+			TheSidesList->addTeam(&team);
+		else if (there->getDict()->getAsciiString(TheKey_teamOwner) == player)
+			there->init(&team);
+	}
+}
+
+/** (868610, 8562F0, E1) whose scripts each side has: one that stayed on the map its own; a computer those of the first skirmish side of his faction;
+	* a human who plays those of SkirmishHuman, with its teams. Several may have the same side's: each a copy */
+static void giveSkirmishSides()
+{
+	std::vector<Int> scriptsOf;
+	for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
+	{
+		const Dict *side = TheSidesList->getSideInfo(i)->getDict();
+		const AsciiString name = side->getAsciiString(TheKey_playerName), faction = side->getAsciiString(TheKey_playerFaction);
+		const PlayerTemplate *pt = ThePlayerTemplateStore->findPlayerTemplate(NAMEKEY(faction));
+		Bool exists = FALSE;
+		Int from = -1;
+		if (staysOnTheMap(name))
+			from = skirmishSideNamed(name);
+		else if (pt == nullptr || pt->isObserver())
+			from = -1;
+		else if (side->getBool(TheKey_playerIsHuman))
+		{
+			from = skirmishSideNamed("SkirmishHuman");
+			takeHumanTeams(name);
+		}
+		else if (side->getBool(TheKey_playerIsSkirmish, &exists))
+			from = skirmishSideOf(faction);
+		scriptsOf.push_back(from);
+	}
+	RA3Scripts::copySideScripts(scriptsOf);
 }
 
 /// (Uprising 0x858050) a player gets the teams and the scripts of the map's side that has his name; those of the sides that
 /// stayed stay too
 void RA3GameLogic::onSlotSidesMade()
 {
-	if (!RA3Scripts::uprisingRules())
+	if (!sidesAsOriginal())
 		return;
+	if (!RA3Scripts::uprisingRules())
+	{
+		giveSkirmishSides();
+		return;
+	}
 	for (Int i = 0; i < TheSidesList->getNumSkirmishTeams(); ++i)
 	{
 		Dict d = *TheSidesList->getSkirmishTeamInfo(i)->getDict();
@@ -878,64 +1001,62 @@ void RA3GameLogic::clearUpdates()
 	RA3InvisibilityManager::reset();
 }
 
+/// (4F8780-4F87AF, E2) each type its object is disabled by is one the module works through. GGC_RA3_DISABLED_MASK_OLD=1: one of them is enough
+static Bool worksThrough( UpdateModulePtr u, const Object *obj )
+{
+	const DisabledMaskType disabled = obj->getDisabledFlags();
+	if (!disabled.any())
+		return TRUE;
+#if RETAIL_COMPATIBLE_CRC
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DISABLED_MASK_OLD");
+	if (old != nullptr && old[0] == '1')
+		return disabled.anyIntersectionWith(u->getDisabledTypesToProcess());
+#endif
+	return u->getDisabledTypesToProcess().testForAll(disabled);
+}
+
+/** (4F875C-4F8824, E2) one update whose frame has come: how long it sleeps. A disabled object's: looked at again next frame; a destroyed one's:
+	* for good, it is not run; else what the update says, one frame at least */
+UpdateSleepTime RA3GameLogic::runUpdate( UpdateModulePtr u, UnsignedInt now, Int phase, size_t place, UpdateModulePtr &current )
+{
+	const Object *obj = u->friend_getObject();
+	if (!worksThrough(u, obj))
+		return UPDATE_SLEEP_NONE;
+	if (obj->isDestroyed())
+		return UPDATE_SLEEP_FOREVER;
+	if (orderLogged(obj, now))
+		fprintf(stderr, "[uorder] f%u phase %d place %d: %u %s %s at %.1f %.1f %.1f\n", now, phase, (int)place, (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
+			obj->getPosition()->x, obj->getPosition()->y, obj->getPosition()->z);
+	USE_PERF_TIMER(RA3GameLogic_updates)
+	const Int64 perfStart = PerfStats::g_modules ? PerfStats::now() : 0;
+	current = u;
+	const UpdateSleepTime wanted = u->update();
+	if (perfStart != 0)
+		PerfStats::moduleUpdate(u->getModuleNameKey(), PerfStats::now() - perfStart);
+	current = nullptr;
+	return wanted < 1 ? UPDATE_SLEEP_NONE : wanted;
+}
+
+/** (4F81F0's segments 3 to 6, E1 + E2) the four arrays one after the other, each to its end as it is then: what an update adds to it runs this
+	* frame too. After each the updates that sleep for good go to the forever list, from the back, the last one into the gap */
 void RA3GameLogic::runUpdates( UnsignedInt now, UpdateModulePtr &current )
 {
-	// (rules 4, r30 B item 11 / p2 30.3.7, E1) the original's test: the update runs when every disabled type of the
-	// object is in the module's mask (DisabledTypesToProcess), the subset test (the Generals code's non-retail one);
-	// RETAIL_COMPATIBLE_CRC's "none, or any in common" is Generals'. GGC_RA3_DISABLED_MASK_OLD=1: that, as before
-	const Bool maskOld = GGC_LOGIC_ENV("GGC_RA3_DISABLED_MASK_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISABLED_MASK_OLD")[0] == '1';
-	for (Int p = 0; p < 4; ++p)
+	for (Int phase = 0; phase < 4; ++phase)
 	{
-		if (p == PHASE_NORMAL)
+		if (phase == PHASE_NORMAL)
 			RA3BuildabilityGrid::settleCreated(now);	// (new buildings on the sea)
-		std::vector<UpdateModulePtr> &arr = m_phase[p];
-		for (size_t i = 0; i < arr.size(); ++i)
-		{
-			UpdateModulePtr u = arr[i];
-			if (u->friend_getNextCallFrame() > now)
-				continue;
-			UpdateSleepTime sleepLen = UPDATE_SLEEP_NONE;	// disabled: again next frame
-			Object *obj = const_cast<Object *>(u->friend_getObject());
-			DisabledMaskType dis = obj->getDisabledFlags();
-#if RETAIL_COMPATIBLE_CRC
-			if (maskOld ? (!dis.any() || dis.anyIntersectionWith(u->getDisabledTypesToProcess()))
-				: u->getDisabledTypesToProcess().testForAll(dis))
-#else
-			(void)maskOld;
-			if (u->getDisabledTypesToProcess().testForAll(dis))
-#endif
+		std::vector<UpdateModulePtr> &updates = m_phase[phase];
+		for (size_t i = 0; i < updates.size(); ++i)
+			if (UpdateModulePtr u = updates[i]; u->friend_getNextCallFrame() <= now)
+				u->friend_setNextCallFrame(now + runUpdate(u, now, phase, i, current));
+		for (size_t i = updates.size(); i-- > 0; )
+			if (UpdateModulePtr u = updates[i]; u->friend_getNextCallFrame() >= UPDATE_SLEEP_FOREVER)
 			{
-				if (obj->isDestroyed())
-					sleepLen = UPDATE_SLEEP_FOREVER;
-				else
-				{
-					if (orderLogged(obj, now))
-						fprintf(stderr, "[uorder] f%u phase %d place %d: %u %s %s at %.1f %.1f %.1f\n", now, p, (int)i, (unsigned)obj->getID(),
-							obj->getTemplate()->getName().str(), u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
-							obj->getPosition()->x, obj->getPosition()->y, obj->getPosition()->z);
-					USE_PERF_TIMER(RA3GameLogic_updates)
-					current = u;
-					const Int64 perfStart = PerfStats::g_modules ? PerfStats::now() : 0;
-					sleepLen = u->update();
-					if (perfStart != 0)
-						PerfStats::moduleUpdate(u->getModuleNameKey(), PerfStats::now() - perfStart);
-					if (sleepLen < 1)
-						sleepLen = UPDATE_SLEEP_NONE;
-					current = nullptr;
-				}
+				removeUpdate(u);
+				appendUpdate(u, -1);
 			}
-			u->friend_setNextCallFrame(now + sleepLen);
-		}
-		for (Int k = (Int)arr.size() - 1; k >= 0; --k)
-		{
-			if (arr[k]->friend_getNextCallFrame() < UPDATE_SLEEP_FOREVER)
-				continue;
-			UpdateModulePtr u = arr[k];
-			removeUpdate(u);
-			appendUpdate(u, -1);
-		}
-		// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) phase 2 run (and its forever ones moved): the fire round
-		if (p == 2)
+		if (phase == 2)
 		{
 			RA3WeaponStatuses::tickActive(now);
 			fireRound();
@@ -1257,6 +1378,7 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 	else
 		runSleepyUpdates( logic, now );
 	RA3ObjectExtension::lookAtWeapons( logic.m_objList );
+	RA3ObjectExtension::lookFromNewHeights( logic.m_objList );
 	logic.validateSleepyUpdate();
 	if (perfObjectsStart != 0)
 		PerfStats::add(PerfStats::OBJECTS, PerfStats::now() - perfObjectsStart);

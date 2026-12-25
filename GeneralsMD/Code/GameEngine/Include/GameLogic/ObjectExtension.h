@@ -79,11 +79,14 @@ public:
 	virtual Bool changeTeam(Team *team, Bool restoring) = 0;		///< (another one than it has)
 	virtual Bool disable(DisabledType type, UnsignedInt frame) = 0;
 	virtual Bool enable(DisabledType type) = 0;		///< (one it has)
-	virtual Bool lookAround() = 0;
+	virtual Bool lookAgain() = 0;		///< what it saw is taken back, and it looks from where it is now
+	virtual Bool bound(Drawable *draw) = 0;
 	virtual Bool entered(Object *container) = 0;
 	virtual Bool left(Object *container) = 0;
 	virtual Bool canCrush(const Object *other, Bool &can) const = 0;
 	virtual Bool canBeSelected(Bool &can) const = 0;
+	virtual Bool canBeSelectedWithOthers(Bool &can) const = 0;
+	virtual Bool setSight(Real range) = 0;			///< how far it clears the shroud
 	virtual Int getMostTriggerAreas() const = 0;		///< it can be in at once
 	virtual Bool moved(const Coord3D &from, Real fromAngle) = 0;
 	virtual Bool changeStatus(const ObjectStatusMaskType &which, Bool on) = 0;

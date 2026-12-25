@@ -330,135 +330,118 @@ void RA3SpecialDisguiseUpdate::markAsDetected( UnsignedInt numFrames )
 		m_detectionExpiresFrame = now + numFrames;
 }
 
+#include "RA3SpecialDisguiseUpdateOld.inl"
+
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_DISGUISE_SHOW_OLD=1: everybody hears and sees it put on, and hears it taken off
+static Bool showsAs112()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_SHOW_OLD" ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the look of the moment, on or off: 7CA0D0 and 753BB0 (E1). After a load only the look comes back (785120)
 void RA3SpecialDisguiseUpdate::changeVisualDisguise()
 {
-	Object *self = getObject();
-	const RA3SpecialDisguiseUpdateModuleData *data = getRA3SpecialDisguiseUpdateModuleData();
-
-	Drawable *draw = self->getDrawable();
-	if ( draw == nullptr )
-		return;
-	const Bool selected = draw->isSelected();
-
-	if ( m_disguiseAsTemplate )
+	if ( !showsAs112() )
 	{
-		Player *player = ThePlayerList->getNthPlayer( m_disguiseAsPlayerIndex );
-		ModelConditionFlags flags = draw->getModelConditionFlags();
+		changeVisualDisguiseOld();
+		return;
+	}
+	if ( getObject()->getDrawable() == nullptr )
+		return;
+	const Bool loaded = m_xferRestoreDisguise;
+	if ( m_disguiseAsTemplate != nullptr )
+		putOn( loaded );
+	else if ( m_disguiseAsPlayerIndex != -1 )
+		takeOff();
+	m_xferRestoreDisguise = FALSE;
+}
 
-		const Player *viewer = ThePlayerList->getLocalPlayer();
-		const Bool keepOwn = TheGlobalData->m_ra3Only && !m_disguiseAsTemplate->isKindOf( KINDOF_SELECTABLE ) && viewer && seesThrough( viewer );
-		if ( keepOwn )
-		{
-			if ( self->getPhysics() )
-				self->getPhysics()->resetDynamicPhysics();
-		}
-		else
-		{
-			TheGameClient->destroyDrawable( draw );
-			draw = TheThingFactory->newDrawable( m_disguiseAsTemplate );
-			if ( draw )
-			{
-				TheGameLogic->bindObjectAndDrawable( self, draw );
-				draw->setPosition( self->getPosition() );
-				draw->setOrientation( self->getOrientation() );
-				draw->setModelConditionFlags( flags );
-				draw->updateDrawable( TheFramePacer->getActualLogicTimeScaleOverFpsRatio() );
-				if ( self->getPhysics() )
-					self->getPhysics()->resetDynamicPhysics();
-				if ( selected )
-					TheInGameUI->selectDrawable( draw );
-				Player *clientPlayer = ThePlayerList->getLocalPlayer();
-				if ( player && clientPlayer && !seesThrough( clientPlayer ) )
-				{
-					if ( TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT )
-						draw->setIndicatorColor( player->getPlayerNightColor() );
-					else
-						draw->setIndicatorColor( player->getPlayerColor() );
-				}
-				else
-				{
-					if ( TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT )
-						draw->setIndicatorColor( self->getNightIndicatorColor() );
-					else
-						draw->setIndicatorColor( self->getIndicatorColor() );
-				}
-			}
-		}
+//-------------------------------------------------------------------------------------------------
+/// (7CA0D0, E1) DISGUISED; its owner's own screen alone has the sound (DisguiseStarted, 32) and DisguiseFX; then the other look
+void RA3SpecialDisguiseUpdate::putOn( Bool loaded )
+{
+	Object *self = getObject();
+	const Player *local = ThePlayerList->getLocalPlayer();
+	m_disguised = TRUE;
+	self->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
+	self->setModelConditionState( MODELCONDITION_DISGUISED );
 
-		if ( !keepOwn && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV("GGC_RA3_DISGUISE_LUA_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISGUISE_LUA_OLD")[0] == '1' ) )
-		{
-			char id[16];
-			snprintf( id, sizeof(id), "%u", (unsigned)Sage::instanceHash( m_disguiseAsTemplate->getName().str() ) );
-			RA3ObjectScripts::genericEvent2( self, "onDisguiseAs", id );
-		}
-
+	if ( !loaded && self->getControllingPlayer() == local )
+	{
 		AudioEventRTS sound = *self->getTemplate()->getPerUnitSound( "DisguiseStarted" );
 		sound.setObjectID( self->getID() );
 		TheAudio->addAudioEvent( &sound );
-
-		SageFXList::doFXPos( data->m_disguiseFX, self->getPosition() );
-
-		m_disguised = TRUE;
-		self->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
-		self->setModelConditionState( MODELCONDITION_DISGUISED );
-
-		self->getControllingPlayer()->getAcademyStats()->recordVehicleDisguised();
+		SageFXList::doFXPos( getRA3SpecialDisguiseUpdateModuleData()->m_disguiseFX, self->getPosition() );
 	}
-	else if ( m_disguiseAsPlayerIndex != -1 )
+
+	// (OpenCNC) a tree or a rock cannot be picked: who sees through it keeps the unit's own look
+	const Bool ownLook = local != nullptr && seesThrough( local );
+	if ( ownLook && !m_disguiseAsTemplate->isKindOf( KINDOF_SELECTABLE ) )
 	{
-		m_disguiseAsPlayerIndex = -1;
-		ModelConditionFlags flags = draw->getModelConditionFlags();
-		const ThingTemplate *tTemplate = self->getTemplate();
-
-		if ( TheGlobalData->m_ra3Only && draw->getTemplate() == tTemplate )
-		{
-			if ( self->getPhysics() )
-				self->getPhysics()->resetDynamicPhysics();
-			self->forceRefreshSubObjectUpgradeStatus();
-		}
-		else
-		{
-			TheGameClient->destroyDrawable( draw );
-			draw = TheThingFactory->newDrawable( tTemplate );
-			if ( draw )
-			{
-				TheGameLogic->bindObjectAndDrawable( self, draw );
-				draw->setPosition( self->getPosition() );
-				draw->setOrientation( self->getOrientation() );
-				draw->setModelConditionFlags( flags );
-				draw->updateDrawable( TheFramePacer->getActualLogicTimeScaleOverFpsRatio() );
-				if ( self->getPhysics() )
-					self->getPhysics()->resetDynamicPhysics();
-				if ( TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT )
-					draw->setIndicatorColor( self->getNightIndicatorColor() );
-				else
-					draw->setIndicatorColor( self->getIndicatorColor() );
-				if ( selected )
-					TheInGameUI->selectDrawable( draw );
-				self->forceRefreshSubObjectUpgradeStatus();
-			}
-		}
-
-		Bool successfulReveal = FALSE;
-		if ( AIUpdateInterface *ai = self->getAI() )
-			if ( ai->getCurrentVictim() != nullptr )
-				successfulReveal = TRUE;
-
-		AudioEventRTS sound = successfulReveal
-			? *self->getTemplate()->getPerUnitSound( "DisguiseRevealedSuccess" )
-			: *self->getTemplate()->getPerUnitSound( "DisguiseRevealedFailure" );
-		sound.setObjectID( self->getID() );
-		TheAudio->addAudioEvent( &sound );
-
-		SageFXList::doFXPos( data->m_disguiseRevealFX, self->getPosition() );
-		m_disguised = FALSE;
-		self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
-		self->clearModelConditionState( MODELCONDITION_DISGUISED );
+		if ( self->getPhysics() )
+			self->getPhysics()->resetDynamicPhysics();
+		return;
 	}
+	const Player *worn = ThePlayerList->getNthPlayer( m_disguiseAsPlayerIndex );
+	const Bool night = TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT;
+	Color color = night ? self->getNightIndicatorColor() : self->getIndicatorColor();
+	if ( worn != nullptr && local != nullptr && !ownLook )
+		color = night ? worn->getPlayerNightColor() : worn->getPlayerColor();
+	lookLike( m_disguiseAsTemplate, color );
 
-	m_xferRestoreDisguise = FALSE;
+	const char *luaOld = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_LUA_OLD" );
+	if ( !( luaOld != nullptr && luaOld[0] == '1' ) )
+	{
+		char id[16];
+		snprintf( id, sizeof(id), "%u", (unsigned)Sage::instanceHash( m_disguiseAsTemplate->getName().str() ) );
+		RA3ObjectScripts::genericEvent2( self, "onDisguiseAs", id );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (753BB0, E1) no longer DISGUISED; its own look; DisguiseFX, for everybody, and no sound
+void RA3SpecialDisguiseUpdate::takeOff()
+{
+	Object *self = getObject();
+	m_disguised = FALSE;
+	self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
+	self->clearModelConditionState( MODELCONDITION_DISGUISED );
+	m_disguiseAsPlayerIndex = -1;
+
+	const ThingTemplate *own = self->getTemplate();
+	if ( self->getDrawable()->getTemplate() != own )
+		lookLike( own, TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT ? self->getNightIndicatorColor() : self->getIndicatorColor() );
+	else if ( self->getPhysics() )
+		self->getPhysics()->resetDynamicPhysics();
+	self->forceRefreshSubObjectUpgradeStatus();
+	SageFXList::doFXPos( getRA3SpecialDisguiseUpdateModuleData()->m_disguiseFX, self->getPosition() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (OpenCNC) 1.12 draws another template through the same drawable (737980); ours is a new drawable in the old one's place
+void RA3SpecialDisguiseUpdate::lookLike( const ThingTemplate *tmpl, Color color )
+{
+	Object *self = getObject();
+	Drawable *draw = self->getDrawable();
+	const Bool selected = draw->isSelected();
+	const ModelConditionFlags conditions = draw->getModelConditionFlags();
+	TheGameClient->destroyDrawable( draw );
+	draw = TheThingFactory->newDrawable( tmpl );
+	if ( draw == nullptr )
+		return;
+
+	TheGameLogic->bindObjectAndDrawable( self, draw );
+	draw->setPosition( self->getPosition() );
+	draw->setOrientation( self->getOrientation() );
+	draw->setModelConditionFlags( conditions );
+	draw->updateDrawable( TheFramePacer->getActualLogicTimeScaleOverFpsRatio() );
+	if ( self->getPhysics() )
+		self->getPhysics()->resetDynamicPhysics();
+	draw->setIndicatorColor( color );
+	if ( selected )
+		TheInGameUI->selectDrawable( draw );
 }
 
 //-------------------------------------------------------------------------------------------------

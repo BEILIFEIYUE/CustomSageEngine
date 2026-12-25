@@ -66,6 +66,8 @@ public:
 	virtual void onStartObjectReady( Object *obj ) override;
 	virtual Bool countsForVictory( const Player *player ) const override;
 	virtual AsciiString getSlotPlayerName( const GameInfo &game, Int slot ) const override;
+	virtual Bool savesSideRule() const override;
+	virtual void xferSideRule( Xfer *xfer, Bool said ) override;
 	virtual void onSidesPrepared() override;
 	virtual void onSlotSidesMade() override;
 	virtual Bool ownsSlotTeams() const override;
@@ -153,6 +155,7 @@ private:
 	void removeUpdate( UpdateModulePtr u );
 
 	// the frame's steps (runFrame)
+	static UpdateSleepTime runUpdate( UpdateModulePtr u, UnsignedInt now, Int phase, size_t place, UpdateModulePtr &current );	///< 4F875C-4F8824
 	void runUpdates( UnsignedInt now, UpdateModulePtr &current );
 	void runSleepyUpdates( GameLogic &logic, UnsignedInt now );		///< GGC_RA3_UPDATE_ORDER_OLD=1, the older rules: by their wake frames
 	void runScriptFrame();

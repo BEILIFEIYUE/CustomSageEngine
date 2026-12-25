@@ -7993,9 +7993,10 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 			lua_pushnil(L);
 			return 1;
 		}
-		const ICoord2D *c = ai->getCurPathfindCell();
-		lua_pushinteger(L, c->x);
-		lua_pushinteger(L, c->y);
+		ICoord2D c, to;
+		RA3PathGrid::cellsOfTen(o, c, to);
+		lua_pushinteger(L, c.x);
+		lua_pushinteger(L, c.y);
 		lua_pushboolean(L, ai->isDoingGroundMovement() != FALSE);
 		return 3;
 	}},

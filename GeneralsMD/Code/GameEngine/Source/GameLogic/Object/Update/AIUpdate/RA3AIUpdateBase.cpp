@@ -22,12 +22,17 @@
 #include "PreRTS.h"
 
 #include "Common/GameState.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/LocomotorSet.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3StateMachine.h"
+#include "GameLogic/SageFsm.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/TurretAI.h"
@@ -43,17 +48,28 @@ void RA3AIUpdateInterface::privateHunt( CommandSourceType cmdSource )
 	getStateMachine()->setState( AI_HUNT );
 }
 
-/// (7222D0 goes to the state 80, not here: to 16 as before)
+/** command 0x1E: +328, 7222D0 (E1): may it be sent, and not a projectile; an object is guarded: the second kind (AI+92) while that is NONE, else
+	the first (AI+88); how (AI+84); whom (AI+108); the root cleared; AI+80; state 80. Only the machine of mode 0 has an 80 (816990), and Uprising's:
+	with none the root is left without a state (609B20): it stands, and is idle (76C560).
+	GGC_RA3_GUARD_OBJECT80_OLD=1: state 16 with the object, as before */
 void RA3AIUpdateInterface::privateGuardObject( Object *objectToGuard, GuardMode guardMode, CommandSourceType cmdSource )
 {
-	if (objectToGuard == nullptr || !getObject()->isMobile() || getObject()->isKindOf( KINDOF_PROJECTILE ))
+	if (objectToGuard == nullptr || !mayBePosted())
 		return;
 	m_guardTargetType[m_guardTargetType[1] == GUARDTARGET_NONE ? 1 : 0] = GUARDTARGET_OBJECT;
 	m_guardMode = guardMode;
 	m_objectToGuard = objectToGuard->getID();
 	getStateMachine()->clear();
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_GUARD_OBJECT80_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+	{
+		startRoot( AI_GUARD, cmdSource );
+		return;
+	}
 	setLastCommandSource( cmdSource );
-	getStateMachine()->setState( AI_GUARD );
+	SageMachine *root = dynamic_cast<SageMachine *>( getStateMachine() );
+	if (root != nullptr && root->isNative( RA3States::GUARD_OBJECT ))
+		root->enterGameState( RA3States::GUARD_OBJECT );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -133,8 +149,18 @@ void RA3AIUpdateInterface::xferShared( Xfer *xfer )
 
 	xfer->xferObjectID( &m_ignoreObstacleID );
 	xfer->xferReal( &m_pathExtraDistance );
-	xfer->xferICoord2D( &m_pathfindGoalCell );
-	xfer->xferICoord2D( &m_pathfindCurCell );
+	if (loads)
+	{
+		xfer->xferICoord2D( &m_pathfindGoalCell );
+		xfer->xferICoord2D( &m_pathfindCurCell );
+	}
+	else	// (its claims are written as cells of 10, and made again from them: loadPostProcess)
+	{
+		ICoord2D at, to;
+		RA3PathGrid::cellsOfTen( getObject(), at, to );
+		xfer->xferICoord2D( &to );
+		xfer->xferICoord2D( &at );
+	}
 
 	xfer->xferUnsignedInt( &m_ignoreCollisionsUntil );
 	xfer->xferUnsignedInt( &m_queueForPathFrame );

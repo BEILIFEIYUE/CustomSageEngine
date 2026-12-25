@@ -20,6 +20,7 @@
 
 #include "GameLogic/Module/RA3DestroyObjectsUpdate.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -136,11 +137,20 @@ UpdateSleepTime RA3DestroyObjectsUpdate::update()
 {
 	const RA3DestroyObjectsUpdateModuleData *d = getRA3DestroyObjectsUpdateModuleData();
 	Object *obj = getObject();
-	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_BOUNDINGSPHERE_2D);
+	// (73C4D0, 723020, 994690 E2) once: all within the radius, centre to centre on the ground, that the filter takes, itself not left out.
+	// GGC_RA3_DESTROYOBJ_CENTER_OLD=1: from the bounding spheres and never itself, as before
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DESTROYOBJ_CENTER_OLD");
+	const Bool centres = RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius,
+		centres ? FROM_CENTER_2D : FROM_BOUNDINGSPHERE_2D);
 	MemoryPoolObjectHolder hold(iter);
-	for (Object *o = iter->first(); o; o = iter->next())
-		if (o != obj && !o->isDestroyed() && d->m_filter.matches(o, obj))
-			TheGameLogic->destroyObject(o);
+	for (Object *found = iter->first(); found != nullptr; found = iter->next())
+	{
+		if (found->isDestroyed() || (found == obj && !centres))
+			continue;
+		if (d->m_filter.matches(found, obj))
+			TheGameLogic->destroyObject(found);
+	}
 	return UPDATE_SLEEP_FOREVER;
 }
 

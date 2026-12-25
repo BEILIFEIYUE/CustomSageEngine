@@ -49,6 +49,8 @@ public:
 	virtual UpdateSleepTime update() override;
 
 private:
+	void leaveNow();
+
 	Bool m_triggered = FALSE;
 	Bool m_orderIssued = FALSE;
 	Coord3D m_goalPos;

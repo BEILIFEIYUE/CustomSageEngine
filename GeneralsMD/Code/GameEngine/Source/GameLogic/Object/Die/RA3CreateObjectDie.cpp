@@ -37,8 +37,6 @@ void RA3CreateObjectDieModuleData::buildFieldParse(MultiIniFieldParse &p)
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "CreationList",           RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3CreateObjectDieModuleData, m_ocl) },
-		{ "TransferPreviousHealth", INI::parseBool,               nullptr, offsetof(RA3CreateObjectDieModuleData, m_transferPreviousHealth) },
-		{ "TransferSelection",      INI::parseBool,               nullptr, offsetof(RA3CreateObjectDieModuleData, m_transferSelection) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -56,59 +54,14 @@ RA3CreateObjectDie::~RA3CreateObjectDie()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (769120, E1) when the death and the upgrades let it: its list is made at the dead one. No health or selection goes over to
+	* what is made (1.12 has neither; its data and Command & Conquer 3's have no such field). 1.12 hands the list the killer as
+	* its second object; ours takes that for the place to make things at, so it gets none */
 void RA3CreateObjectDie::onDie(const DamageInfo *damageInfo)
 {
-	const RA3CreateObjectDieModuleData *data = getRA3CreateObjectDieModuleData();
-	if (!isDieApplicable(damageInfo))
-		return;
-
-	// Red Alert 3: objects spawned on death are created around the dead object, not its killer.
-	Object *newObject = RA3ObjectCreationList::create(data->m_ocl, getObject(), nullptr);
-	if (!newObject)
-		return;
-
-	if (data->m_transferPreviousHealth)
-	{
-		Object *oldObject = getObject();
-		BodyModuleInterface *oldBody = oldObject->getBodyModule();
-		BodyModuleInterface *newBody = newObject->getBodyModule();
-		if (oldBody && newBody)
-		{
-			DamageInfo damInfo;
-			const Real subdualDamageAmount = oldBody->getCurrentSubdualDamageAmount();
-			if (subdualDamageAmount > 0.0f)
-			{
-				damInfo.in.m_amount = subdualDamageAmount;
-				damInfo.in.m_damageType = DAMAGE_SUBDUAL_UNRESISTABLE;
-				damInfo.in.m_sourceID = INVALID_ID;
-				newBody->attemptDamage(&damInfo);
-			}
-			damInfo.in.m_amount = oldBody->getMaxHealth() - oldBody->getPreviousHealth();
-			damInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
-			damInfo.in.m_sourceID = oldBody->getLastDamageInfo()->in.m_sourceID;
-			if (damInfo.in.m_amount > 0.0f)
-				newBody->attemptDamage(&damInfo);
-		}
-
-		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
-			if (AIUpdateInterface *ai = obj->getAI())
-				ai->transferAttack(oldObject->getID(), newObject->getID());
-	}
-
-	if (data->m_transferSelection && TheInGameUI)
-	{
-		Object *oldObject = getObject();
-		Drawable *selectedDrawable = TheInGameUI->getFirstSelectedDrawable();
-		const Bool oldObjectSelected = selectedDrawable && oldObject->getDrawable() &&
-		                               selectedDrawable->getID() == oldObject->getDrawable()->getID();
-		if (oldObjectSelected && newObject->getDrawable())
-		{
-			GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_CREATE_SELECTED_GROUP_NO_SOUND);
-			msg->appendBooleanArgument(TRUE);
-			msg->appendObjectIDArgument(newObject->getID());
-			TheInGameUI->selectDrawable(newObject->getDrawable());
-		}
-	}
+	const RA3ObjectCreationList *list = getRA3CreateObjectDieModuleData()->m_ocl;
+	if (list && isDieApplicable(damageInfo))
+		RA3ObjectCreationList::create(list, getObject(), nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

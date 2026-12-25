@@ -1496,6 +1496,8 @@ void RA3AIUpdateInterface::applyRA3LocomotorState()
 			RA3WeaponStatuses::set(obj, s.str(), FALSE);
 		if (was->getRA3ActiveModelConditions().any())
 			obj->clearModelConditionFlags(was->getRA3ActiveModelConditions());
+		if (was->getRA3ActiveModelConditions().test(MODELCONDITION_FLYING) && getRA3JetAIUpdate() != nullptr)
+			getRA3JetAIUpdate()->ra3LocomotorFlies(FALSE);
 		if (seawingStatusNew && was->getRA3SmoothZ() && !now->getRA3SmoothZ())
 		{
 			RA3WeaponStatuses::set(obj, "SUBMERGED", FALSE);
@@ -1506,6 +1508,8 @@ void RA3AIUpdateInterface::applyRA3LocomotorState()
 		RA3WeaponStatuses::set(obj, s.str(), TRUE);
 	if (now->getRA3ActiveModelConditions().any())
 		obj->setModelConditionFlags(now->getRA3ActiveModelConditions());
+	if (now->getRA3ActiveModelConditions().test(MODELCONDITION_FLYING) && getRA3JetAIUpdate() != nullptr)
+		getRA3JetAIUpdate()->ra3LocomotorFlies(TRUE);
 	if (seawingStatusNew && now->getRA3SmoothZ())
 	{
 		Real seaZ = 0.0f;
@@ -5647,7 +5651,6 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			privateAttackPosition(&parms->m_pos, parms->m_intValue, parms->m_cmdSource);
 			break;
 		case AICMD_ATTACKMOVE_TO_POSITION:
-			RA3Scripts::noteAttackMoveOrder(getObject()->getControllingPlayer());
 			privateAttackMoveToPosition(&parms->m_pos, parms->m_intValue, parms->m_cmdSource);
 			break;
 		case AICMD_ATTACKFOLLOW_WAYPOINT_PATH:

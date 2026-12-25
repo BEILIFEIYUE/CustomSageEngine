@@ -28,6 +28,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
+#include "Common/SageGame.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -38,6 +39,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
+#include "GameLogic/Module/RA3InfiltratorContain.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
@@ -78,8 +80,53 @@ RA3UnitVisionBehavior::~RA3UnitVisionBehavior()
 	clearSpied();
 }
 
+/// (72F0C0, 72F000, 71DA30 E1) GGC_RA3_UNITVISION_WATCH_OLD=1: every enemy's objects from the start, as before
+Bool RA3UnitVisionBehavior::watchOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNITVISION_WATCH_OLD");
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+void RA3UnitVisionBehavior::watch( Int playerIndex, const ThingTemplate *building )
+{
+	m_watched = playerIndex;
+	m_filterFrom = building != nullptr ? building->getName() : AsciiString::TheEmptyString;
+}
+
+/** one bit an object for each player who looks through it, set and cleared outright: two watchers of one player do not add up, and the
+	first to go takes the view from both (the original's). The filter asks as the watched player, not the viewer. The objects are the ones the filter takes now, not those it took before */
+void RA3UnitVisionBehavior::lookThrough( Bool on )
+{
+	const Player *viewer = getObject()->getControllingPlayer();
+	const Player *watched = m_watched >= 0 ? ThePlayerList->getNthPlayer(m_watched) : nullptr;
+	const ThingTemplate *building = m_filterFrom.isNotEmpty() ? TheThingFactory->findTemplate(m_filterFrom) : nullptr;
+	if (viewer == nullptr || watched == nullptr || building == nullptr)
+		return;
+	const RA3InfiltratorContainModuleData *data = nullptr;
+	const ModuleInfo &modules = building->getBehaviorModuleInfo();
+	for (Int i = 0; i < modules.getCount() && data == nullptr; ++i)
+		data = dynamic_cast<const RA3InfiltratorContainModuleData *>(modules.getNthData(i));
+	if (data == nullptr)
+		return;
+
+	const Int index = viewer->getPlayerIndex();
+	for (Object *seen = TheGameLogic->getFirstObject(); seen != nullptr; seen = seen->getNextObject())
+	{
+		if (seen->getControllingPlayer() != watched || !data->m_units.matchesForPlayer(seen, watched))
+			continue;
+		const Bool set = (seen->getVisionSpiedMask() & (1 << index)) != 0;
+		if (set != on)
+			seen->setVisionSpied(on, index);
+	}
+}
+
 void RA3UnitVisionBehavior::clearSpied()
 {
+	if (m_watched >= 0 && TheGameLogic != nullptr && watchOn())
+	{
+		lookThrough(FALSE);
+		m_watched = -1;
+	}
 	if (m_spiedForPlayer >= 0 && !m_spied.empty() && TheGameLogic)
 	{
 		for (ObjectID id : m_spied)
@@ -100,6 +147,11 @@ UpdateSleepTime RA3UnitVisionBehavior::update()
 {
 	const RA3UnitVisionBehaviorModuleData *d = getRA3UnitVisionBehaviorModuleData();
 	Object *obs = getObject();
+	if (watchOn())
+	{
+		lookThrough(TRUE);
+		return UPDATE_SLEEP(std::max<UnsignedInt>(1, d->m_updateRate));
+	}
 	Player *owner = obs ? obs->getControllingPlayer() : nullptr;
 	const char *infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD");
 	const Bool ra3Inf = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
@@ -150,7 +202,7 @@ UpdateSleepTime RA3UnitVisionBehavior::update()
 void RA3UnitVisionBehavior::crc(Xfer *xfer) { UpdateModule::crc(xfer); }
 void RA3UnitVisionBehavior::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || !m_spied.empty()) ? 2 : 1;
+	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || m_watched >= 0) ? 3 : !m_spied.empty() ? 2 : 1;
 	XferVersion v = currentVersion;
 	xfer->xferVersion(&v, currentVersion);
 	UpdateModule::xfer(xfer);
@@ -163,6 +215,11 @@ void RA3UnitVisionBehavior::xfer(Xfer *xfer)
 			m_spied.resize(count);
 		for (UnsignedShort i = 0; i < count; ++i)
 			xfer->xferObjectID(&m_spied[i]);
+		if (v >= 3)		// 3: the player watched and where the filter is from
+		{
+			xfer->xferInt(&m_watched);
+			xfer->xferAsciiString(&m_filterFrom);
+		}
 	}
 	else if (xfer->getXferMode() == XFER_LOAD)
 	{

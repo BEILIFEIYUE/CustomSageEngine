@@ -17,10 +17,8 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3OreMinerBehavior.h -- Standalone 1:1 RA3 OreMinerBehavior
-// (OreMinerBehavior.xsd: CreateModuleData extension with DeliveryCapacity,
-// DeliveryTime, and ObjectStatusValidation), decoupling RA3/Uprising miners
-// from ZH SupplyTruckAIUpdate.
+// RA3OreMinerBehavior.h -- what a miner carries: OreMinerBehavior (Red Alert 3 1.12: 7E0340, 704280, vtable C2F568, 60 bytes).
+// Its way round is its machine's (ORE_MINER_ROWS: 80FD40 / 810170).
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -60,8 +58,23 @@ public:
 	// CreateModuleInterface
 	virtual void onCreate() override;
 
-	// SupplyTruckAIInterface
-	virtual Int getNumberBoxes() const override { return m_numberBoxes; }
+	/// (7622B0) a load begins, of units worth so much each
+	void beginLoad( Real worth );
+	/// (71C890) more of the last load, as far as there is room
+	void addLoad( Int units );
+	/// (sum over +36) the units it carries
+	Int getLoad() const;
+	/// (74BEA0) so many units out, the first load first: what they are worth
+	Real unload( UnsignedInt units );
+	/// (74BE80) nothing left
+	void clearLoad() { m_loads.clear(); }
+	/// (723E30) the last load thrown away. Its worth in units
+	Int dumpLoad();
+	/// (71C8D0) its look by its load
+	void showLoad();
+
+	// SupplyTruckAIInterface. There are no boxes: one is a load of any size
+	virtual Int getNumberBoxes() const override { return isOld() ? m_numberBoxes : getLoad() > 0 ? 1 : 0; }
 	virtual Int getMaxBoxes() const override { return 1; }
 	virtual Bool loseOneBox() override;
 	virtual Bool gainOneBox( Int remainingStock ) override;
@@ -75,17 +88,18 @@ public:
 	virtual ObjectID getPreferredDockID() const override { return m_preferredDock; }
 	virtual UnsignedInt getActionDelayForDock( Object *dock ) override;
 	virtual Int getUpgradedSupplyBoost() const override { return 0; }
-	virtual void addCargoValue( Int value ) override { m_cargo += value; }
-	virtual Int takeCargoValue() override { const Int v = m_cargo; m_cargo = 0; return v; }
-	virtual Int getCargoValue() const override { return m_cargo; }
+	virtual void addCargoValue( Int value ) override { if ( isOld() ) m_cargo += value; else addLoad( value ); }
+	virtual Int takeCargoValue() override { if ( !isOld() ) return dumpLoad(); const Int v = m_cargo; m_cargo = 0; return v; }
+	virtual Int getCargoValue() const override { return isOld() ? m_cargo : getLoad(); }
 
-	// RA3 OreMiner-specific API
+	/// (GGC_RA3_QUEUE_DOCK_OLD)
 	Int takeCargoUpTo( Int most )
 	{
 		const Int v = most < m_cargo ? ( most > 0 ? most : 0 ) : m_cargo;
 		m_cargo -= v;
 		return v;
 	}
+	UnsignedInt getDeliveryTime() const { return getRA3OreMinerBehaviorModuleData()->m_deliveryTime; }
 	Int getDeliveryCapacity() const { return getRA3OreMinerBehaviorModuleData()->m_deliveryCapacity; }
 	Bool isForbiddenNow() const;
 
@@ -99,12 +113,21 @@ public:
 	Bool onPrivateDock( AIUpdateInterface *ai, Object *dock, CommandSourceType cmdSource );
 
 private:
-	SupplyTruckStateMachine *m_legacyStateMachine = nullptr;
+	struct Load
+	{
+		UnsignedInt units;
+		Real worth;
+	};
+	static Bool isOld();
+	void trimLastLoad();
+
+	std::vector<Load> m_loads;				///< (+36)
+	SupplyTruckStateMachine *m_legacyStateMachine = nullptr;	///< (GGC_RA3_MINER_OLD)
 	ObjectID m_preferredDock = INVALID_ID;
-	Int m_numberBoxes = 0;
+	Int m_numberBoxes = 0;					///< (GGC_RA3_QUEUE_DOCK_OLD)
 	Bool m_forcePending = TRUE;
 	Bool m_forcedBusyPending = FALSE;
-	Int m_cargo = 0;
+	Int m_cargo = 0;							///< (GGC_RA3_QUEUE_DOCK_OLD)
 	Bool m_suspended = FALSE;
 	Bool m_resumeAfter = FALSE;
 };

@@ -141,6 +141,7 @@ private:
 	static void evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet &outSet);
 
 	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;
+	CanAttackResult ra3AbleAgainst( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const;	///< (79A620) the best any of its weapons, or its riders, can do
 
 protected:
 	// snapshot methods

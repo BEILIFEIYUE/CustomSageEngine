@@ -31,6 +31,8 @@
 #include "Common/Xfer.h"
 #include "GameLogic/Object.h"
 
+#include "RA3MoneyCrateCollideOld.inl"
+
 //-------------------------------------------------------------------------------------------------
 RA3MoneyCrateCollide::RA3MoneyCrateCollide(Thing *thing, const ModuleData *moduleData)
 	: RA3CrateCollide(thing, moduleData)
@@ -43,22 +45,19 @@ RA3MoneyCrateCollide::~RA3MoneyCrateCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6E6ED0, E1) the money to the collector's player, counted as earned, then the crate's own sound
 Bool RA3MoneyCrateCollide::executeCrateBehavior(Object *other)
 {
-	const UnsignedInt money = getRA3MoneyCrateCollideModuleData()->m_moneyProvided;
+	if (!ownEffect())
+		return executeCrateBehaviorOld(other);
+
 	if (Player *player = other->getControllingPlayer())
 	{
+		const UnsignedInt money = getRA3MoneyCrateCollideModuleData()->m_moneyProvided;
 		player->getMoney()->deposit(money);
 		player->getScoreKeeper()->addMoneyEarned(money);
 	}
-
-	if (TheAudio != nullptr)
-	{
-		AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_crateMoney;
-		soundToPlay.setObjectID(other->getID());
-		TheAudio->addAudioEvent(&soundToPlay);
-	}
-
+	soundFor(other);
 	return TRUE;
 }
 

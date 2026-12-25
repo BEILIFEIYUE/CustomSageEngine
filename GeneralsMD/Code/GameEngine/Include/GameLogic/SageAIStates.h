@@ -27,12 +27,15 @@
 
 #pragma once
 
+#include "Common/AudioHandleSpecialValues.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/SageStateMachine.h"
 
 /// Red Alert 3 and Uprising: these states as 1.12 has them where it is not Generals' (each at its place, with the address).
 /// GGC_RA3_AISTATE_ZH_OLD=1, or Command & Conquer 3's games (their 1.9 not read yet): Generals' way, as before
 Bool sageAIStates112();
+/// (so) and its moves as RA3AIStates.cpp has them. GGC_RA3_PLAIN_STATES_OLD=1: as SageAIStates.cpp has, as before
+Bool plainStates112();
 
 class SageAIAttackState;
 class SageAttackStateMachine;
@@ -119,6 +122,12 @@ public:
 		m_blockedRepathTimestamp = 0;
 		m_adjustDestinations = true;
 		m_goalLayer = LAYER_INVALID;
+		m_ambientPlayingHandle = AHSV_Error;
+		m_waitingForPath = false;
+		m_tryOneMoreRepath = false;
+		m_hasPathGoal = FALSE;
+		m_turning = FALSE;
+		m_turnAngle = 0.0f;
 	}
 
 	virtual StateReturnType onEnter() override;
@@ -165,6 +174,23 @@ private:
 protected:
 	Bool					m_waitingForPath;										///< If we are waiting for a path.
 	Bool					m_tryOneMoreRepath;									///< If true, after we complete movement do another compute path.
+
+	// 1.12's (RA3AIStates.cpp)
+	Bool m_hasPathGoal;		///< (+64) m_pathGoalPosition is a path's
+	Bool m_turning;				///< (+79) there, and turning to m_turnAngle (+44)
+	Real m_turnAngle;
+	StateReturnType enter112();
+	StateReturnType update112();
+	StateReturnType arrival112();
+	void exit112();
+	Bool computePath112();
+	Bool moveGoal112( Bool anyPlace );
+	void startMoveSound112();
+	void stopMoveSound112();
+	void forgetPathTime112() { m_pathTimestamp = (UnsignedInt)-LOGICFRAMES_PER_SECOND; }
+public:
+	/// 7F2DD0 (vt+32) a temporary state that ran over it is over
+	void temporaryStateOver() { m_waitingForPath = false; }
 };
 EMPTY_DTOR(SageAIInternalMoveToState)
 
@@ -200,6 +226,10 @@ public:
 	virtual StateReturnType onEnter() override;
 	virtual void onExit( StateExitType status ) override;
 	virtual StateReturnType update() override;
+
+	StateReturnType enterMove112();
+	StateReturnType updateMove112();
+	void exitMove112();
 };
 EMPTY_DTOR(SageAIMoveToState)
 
@@ -215,6 +245,9 @@ public:
 	virtual StateReturnType update() override;
 protected:
 	virtual Bool computePath() override;												///< compute the path
+
+	StateReturnType enterAside112();
+	void exitAside112();
 };
 EMPTY_DTOR(SageAIMoveOutOfTheWayState)
 
@@ -245,6 +278,9 @@ protected:
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
+
+	StateReturnType enterTighten112();
+	StateReturnType updateTighten112();
 };
 EMPTY_DTOR(SageAIMoveAndTightenState)
 
@@ -261,6 +297,10 @@ public:
 protected:
 	virtual Bool computePath() override;												///< compute the path
 
+
+	StateReturnType enterAway112();
+	StateReturnType updateAway112();
+	void exitAway112();
 };
 EMPTY_DTOR(SageAIMoveAwayFromRepulsorsState)
 
@@ -321,6 +361,12 @@ protected:
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
+
+	ObjectID m_orderedObject;			///< (+112) 1.12's: the goal it was ordered to, an object
+	Coord3D m_orderedPosition;		///< (+100) or a point
+	StateReturnType enterAttackMove112();
+	StateReturnType updateAttackMove112();
+	void exitAttackMove112();
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -368,6 +414,14 @@ protected:
 	Real calcExtraPathDistance();
 	const Waypoint *getNextWaypoint();
 	Bool hasNextWaypoint();
+
+	const Waypoint *nextWaypoint112();
+	Real wayOn112() const;
+	void goalAtWaypoint112();
+	Bool goToWaypoint112();
+	StateReturnType enterWay112();
+	StateReturnType updateWay112();
+	void exitWay112();
 };
 EMPTY_DTOR(SageAIFollowWaypointPathState)
 
@@ -393,6 +447,10 @@ protected:
 protected:
 	const Waypoint *m_lastWaypoint;
 	const Bool m_moveAsGroup;
+
+	StateReturnType enterExact112();
+	StateReturnType updateExact112();
+	void exitExact112();
 };
 EMPTY_DTOR(SageAIFollowWaypointPathExactState)
 
@@ -422,6 +480,10 @@ protected:
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
+
+	StateReturnType enterAttackWay112();
+	StateReturnType updateAttackWay112();
+	void exitAttackWay112();
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -451,6 +513,10 @@ protected:
 protected:
 	Int		m_waitFrames;
 	Int		m_timer;
+
+	StateReturnType enterWander112();
+	StateReturnType updateWander112();
+	void exitWander112();
 };
 EMPTY_DTOR(SageAIWanderState)
 
@@ -481,6 +547,11 @@ protected:
 	Coord3D m_origin;									///< The point we're wandering around.
 	Int		m_waitFrames;
 	Int		m_timer;
+
+	void pickPlace112();
+	StateReturnType enterPlace112();
+	StateReturnType updatePlace112();
+	void exitPlace112();
 };
 EMPTY_DTOR(SageAIWanderInPlaceState)
 
@@ -508,6 +579,10 @@ protected:
 protected:
 	Int		m_waitFrames;
 	Int		m_timer;
+
+	StateReturnType enterPanic112();
+	StateReturnType updatePanic112();
+	void exitPanic112();
 };
 EMPTY_DTOR(SageAIPanicState)
 
@@ -544,6 +619,10 @@ private:
 	Bool m_adjustFinal;
 	Bool m_adjustFinalOverride;
 	Int m_retryCount;
+
+	StateReturnType enterPath112();
+	StateReturnType updatePath112();
+	void exitPath112();
 };
 EMPTY_DTOR(SageAIFollowPathState)
 
@@ -568,6 +647,10 @@ protected:
 
 private:
 	Coord3D m_origin;													///< current position - set as goal on exit in case we follow with MoveToAndDelete.
+
+	StateReturnType enterEvacuate112();
+	StateReturnType updateEvacuate112();
+	void exitEvacuate112();
 };
 EMPTY_DTOR(SageAIMoveAndEvacuateState)
 
@@ -592,6 +675,10 @@ protected:
 
 protected:
 	Bool m_appendGoalPosition;
+
+	StateReturnType enterDelete112();
+	StateReturnType updateDelete112();
+	void exitDelete112();
 };
 EMPTY_DTOR(SageAIMoveAndDeleteState)
 
@@ -691,6 +778,10 @@ public:
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
 	virtual void onExit( StateExitType status ) override;
+
+	StateReturnType enterExit112();
+	StateReturnType updateExit112();
+	void exitExit112();
 };
 EMPTY_DTOR(SageAIExitState)
 
@@ -713,6 +804,9 @@ protected:
 protected:
 	const Bool m_obj;
 	Bool m_canTurnInPlace;
+
+	StateReturnType enterFace112();
+	StateReturnType updateFace112();
 };
 EMPTY_DTOR(SageAIFaceState)
 

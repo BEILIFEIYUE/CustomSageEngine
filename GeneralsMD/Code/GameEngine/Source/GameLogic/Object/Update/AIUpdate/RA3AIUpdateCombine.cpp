@@ -110,7 +110,11 @@ void RA3AIUpdateInterface::uncombineAll()
 void RA3AIUpdateInterface::onDelete()
 {
 	if (TheGameLogic != nullptr && !TheGameLogic->isClearingGameData())
+	{
 		uncombineAll();
+		if (SageMachine *machine = dynamic_cast<SageMachine *>( getStateMachine() ))
+			machine->leaveForGood();
+	}
 	AIUpdateInterface::onDelete();
 }
 

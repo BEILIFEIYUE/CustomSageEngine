@@ -922,6 +922,7 @@ void RA3GarrisonContain::onContaining( Object *obj, Bool wasSelected )
 
 	Object *structure = getObject();
 	obj->setDisabled( DISABLED_HELD );
+	RA3WeaponStatuses::setByEngine( obj, "INSIDE_GARRISON", TRUE );
 	structure->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_CAN_ATTACK ) );
 	obj->setWeaponBonusCondition( WEAPONBONUSCONDITION_GARRISONED );
 
@@ -954,6 +955,7 @@ void RA3GarrisonContain::onRemoving( Object *obj )
 
 	obj->clearWeaponBonusCondition( WEAPONBONUSCONDITION_GARRISONED );
 	obj->clearDisabled( DISABLED_HELD );
+	RA3WeaponStatuses::setByEngine( obj, "INSIDE_GARRISON", FALSE );
 
 	if ( getContainCount() == 0 )
 	{

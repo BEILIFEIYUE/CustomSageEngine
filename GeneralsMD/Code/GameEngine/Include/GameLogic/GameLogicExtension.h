@@ -69,6 +69,9 @@ public:
 	virtual Int randomFactionIndex( Int slot, Int count ) const { return randomStartIndex( 1001 ) % count; }	///< of the playable ones: 0 .. count - 1
 	/// the name of a slot's player: its side's in TheSidesList (and "team" + it its default team's)
 	virtual AsciiString getSlotPlayerName( const GameInfo &game, Int slot ) const;
+	/// by which rule the sides are set up is part of the save, before the load's own start (GameStateMap, version 3); said: the save has it
+	virtual Bool savesSideRule() const { return FALSE; }
+	virtual void xferSideRule( Xfer *xfer, Bool said ) { }
 	virtual void onSidesPrepared() { }						///< the map's own sides are put aside, the slots' are not added yet
 	virtual void onSlotSidesMade() { }						///< ... added; the players and the teams are not made yet
 	virtual Bool ownsSlotTeams() const { return FALSE; }	///< a computer player keeps the teams his side has, not those of his faction's skirmish side

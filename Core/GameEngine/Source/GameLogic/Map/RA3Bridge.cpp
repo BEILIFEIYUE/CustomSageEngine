@@ -30,33 +30,43 @@
 #include "GameLogic/RA3Pathfinder.h"
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge, from its BridgeBuilder's quadrangle (7923D0 188-257;
-	* RA3BridgeBuilderBehavior::registerLayer): the bridge's object is its shell; no TerrainRoads template, no towers, no
-	* GenericBridge object, no W3DBridgeBuffer model (bridgeIndex -1). Its cells are classified as Generals' bridges'
-	* (PathfindLayer::classifyLayerMapCell: the four corners, the entry lines at the ends) */
+/** 85D370 (E1), which 7923D0 calls for a bridge from its BridgeBuilder's quadrangle: the four corners, the object, the box round the corners; no
+	* layer yet (699C60 gives it), nothing after it in the list. (The box starts from the first corner.) No GenericBridge object: only for one that
+	* comes with a template, which 7923D0's does not */
 //-------------------------------------------------------------------------------------------------
-RA3Bridge::RA3Bridge(const RA3BridgeGeom &geom)
+RA3Bridge::RA3Bridge( const RA3BridgeGeom &geom )
 {
+	m_next = nullptr;
+	m_layer = LAYER_GROUND;
 	m_templateName = geom.templateName;
-	m_bridgeInfo.from = geom.from;
-	m_bridgeInfo.to = geom.to;
-	m_bridgeInfo.bridgeWidth = geom.width;
+
 	m_bridgeInfo.fromLeft = geom.corners[0];
 	m_bridgeInfo.fromRight = geom.corners[1];
 	m_bridgeInfo.toRight = geom.corners[2];
 	m_bridgeInfo.toLeft = geom.corners[3];
+	m_bridgeInfo.bridgeObjectID = geom.shellID;
+	// (what Bridge keeps besides)
+	m_bridgeInfo.from = geom.from;
+	m_bridgeInfo.to = geom.to;
+	m_bridgeInfo.bridgeWidth = geom.width;
 	m_bridgeInfo.bridgeIndex = -1;
 	m_bridgeInfo.curDamageState = BODY_PRISTINE;
-	m_bridgeInfo.bridgeObjectID = geom.shellID;
 
-	m_bounds.lo = m_bridgeInfo.fromLeft.asCoord2D();
-	m_bounds.hi = m_bounds.lo;
-	m_bounds.uniteWith(m_bridgeInfo.fromRight.asCoord2D());
-	m_bounds.uniteWith(m_bridgeInfo.toLeft.asCoord2D());
-	m_bounds.uniteWith(m_bridgeInfo.toRight.asCoord2D());
-
-	m_layer = LAYER_GROUND;
-	m_next = nullptr;
+	Region2D &box = m_bounds;
+	box.lo.x = box.hi.x = geom.corners[0].x;
+	box.lo.y = box.hi.y = geom.corners[0].y;
+	for (Int i = 1; i < 4; ++i)
+	{
+		const Coord3D &corner = geom.corners[i];
+		if (box.lo.x > corner.x)
+			box.lo.x = corner.x;
+		if (box.lo.y > corner.y)
+			box.lo.y = corner.y;
+		if (corner.x > box.hi.x)
+			box.hi.x = corner.x;
+		if (corner.y > box.hi.y)
+			box.hi.y = corner.y;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

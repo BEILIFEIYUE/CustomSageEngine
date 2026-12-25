@@ -141,6 +141,7 @@ public:
 	virtual void updateColorTint(TintEnvelope &envelope) override;
 	virtual Real getFlashRate() const override;
 	virtual Bool calcPhysicsXform(PhysicsXformInfo &info, Bool &calculated) override;
+	virtual Bool posesWhileHeld() const override;
 	virtual Bool skipsBounce(Real maxSpeed) const override;
 	virtual void weaponFired(WeaponSlotType wslot, Int specificBarrelToUse) override;
 	virtual void adjustOverheadPosition(const Object *obj, Coord3D &pos) const override;
@@ -161,11 +162,21 @@ private:
 	void updateMoveLoop();
 
 	const RA3Locomotor *getLocomotor() const;
-	void calcPhysicsXformThrust(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
-	void calcPhysicsXformHoverOrWings(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
-	void calcPhysicsXformTreads(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
-	void calcPhysicsXformWheels(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
-	void calcPhysicsXformMotorcycle(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
+	static Bool bodyPoseOn();		///< Red Alert 3's poses; GGC_RA3_BODY_POSE_OLD=1: as before
+	void trackPosition();				///< (5296B0) its object's places of the last three logic frames
+	DrawableLocoInfo *bodyInfo();
+	void calcBodyPose(const RA3Locomotor *locomotor, PhysicsXformInfo &info);																		///< 532CA0
+	void poseOnSuspension(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info);		///< 526BD0: FOUR_WHEELS, TREADS
+	void poseInAir(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info);					///< 51E800: HOVER, HOVER_TANK, WINGS
+	void poseOnWaves(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info);				///< 5262D0: SHIP
+	void bounce(const RA3Locomotor *locomotor, DrawableLocoInfo *body, Real speed, Real topSpeed) const;		///< 5269C0
+	void sway(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info);							///< 51A220
+	void moveWheels(const RA3Locomotor *locomotor, DrawableLocoInfo *body, Real pitchHeight, Real rollHeight) const;
+
+	// as before them (RA3DrawableExtensionOld.inl): Command & Conquer 3's, Kane's Wrath's and GGC_RA3_BODY_POSE_OLD=1's
+	void calcPhysicsXformHoverOrWingsOld(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
+	void calcPhysicsXformTreadsOld(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
+	void calcPhysicsXformWheelsOld(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
 	Real moverAccel(const RA3AIUpdateInterface *ai);		///< its RA3Mover's forward acceleration this logic frame
 	void addCorrections(const RA3Locomotor *locomotor, PhysicsXformInfo &info);	///< rudder, elevator, aileron
 
@@ -193,10 +204,13 @@ private:
 
 	Int m_lastFiredBarrel[RA3_WEAPONSLOT_COUNT] = {};
 
-	Real m_rollModulator = 0.0f;									///< AeleronCorrectionDegree / Rate modulator (0x005214C0)
-	Coord3D m_bankPos[3] = {};										///< (E181 12-06, GGC_RA3_AIR_BANK_OLD) its last three logic frames' positions (51E800)
+	Real m_rollModulator = 0.0f;									///< (+52) the ailerons' swing
+	Coord3D m_bankPos[3] = {};										///< (+196, +208, +220) its object's places of the last three logic frames
 	UnsignedInt m_bankFrame = 0;									///< the logic frame of the last of them
 	Int m_bankCount = 0;													///< how many there are (0..3)
+	Real m_bankTarget = 0.0f;											///< (+12 of the body's record) the roll the bend of its way asks for
+	UnsignedInt m_bankTargetFrame = 0;						///< (+912) the logic frame that is from
+	Bool m_bodyInfoMade = FALSE;									///< its swings have their starts
 	Real m_prevMoverSpeed = 0.0f;									///< previous logic frame's RA3Mover speed
 	Real m_moverAccel = 0.0f;											///< current logic frame's RA3Mover forward accel
 	UnsignedInt m_prevMoverFrame = ~0u;						///< logic frame of m_prevMoverSpeed

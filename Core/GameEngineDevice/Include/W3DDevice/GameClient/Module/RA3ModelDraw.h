@@ -209,6 +209,8 @@ private:
 	/// the RA3 weapon (slot ID, WeaponSlotType) an engine slot is
 	void ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) const;
 	Bool weaponBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) const;
+	Bool fireFXBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) const;	///< its WeaponFireFXBone's (8F7AA0)
+	void pivotWorld(UnsignedInt container, Int pivot, Matrix3D &out) const;
 	Bool namedBone(const char *bone, Matrix3D &out) const;
 
 	Matrix3D m_transform;

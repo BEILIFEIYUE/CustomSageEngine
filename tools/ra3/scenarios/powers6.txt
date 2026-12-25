@@ -22,7 +22,8 @@ faction: Allies Soviet
 0: spawn e2 enemy SovietAntiVehicleVehicleTech1 near start 450 400 facing 180
 # (12-24) nosolid: its miner is made on a cliff's cell there, where 1.12 builds nothing (23b in claude_docs 23): with the refinery in the
 # pathfinding map it cannot leave, as in 1.12
-0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
+# (12-25) at 1600, not 1700: 1700 1720 is on the impassable foot of a cliff (from x 1660 there), its dock too: no miner can stand there
+0: spawn ar me AlliedRefinery at 1600 1720 facing 270 nosolid
 0: money 0
 0: everyone stance HOLD_FIRE
 # the target painter without High Technology
@@ -95,7 +96,7 @@ faction: Allies Soviet
 # the Allies' Free Trade: the first load, 250, brings 312
 # (2026-11-02: the miner is quicker since 10-29 (it waits only for the claw at the mine, no crawl before it stops): the
 # first load comes at about logic frame 278, the second after 540)
-360: expect money = 0   # (11-07, c611: miners go to the dock directly (81F0F0) and wait 15: rules 4's first unload is at 190-195, rules 3's 285: 400 -> 360)
+340: expect money = 0   # (12-25: the refinery off the cliff, 100 nearer: unloading at 360 already: 360 -> 340) (11-07, c611: miners go to the dock directly (81F0F0) and wait 15: rules 4's first unload is at 190-195, rules 3's 285: 400 -> 360)
 700: expect money = 312
 1110: quit
 # (XSD fixes package 1, M-14) under rules 4 High Technology forbids the plain painter's modifier (Weapon.xml

@@ -32,6 +32,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
@@ -41,12 +42,12 @@
 #include "GameLogic/RA3GameDependency.h"
 #include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PushGame.h"
-#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/GameAudio.h"
 #include "Common/ThingFactory.h"
@@ -60,6 +61,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CreateModule.h"
@@ -113,6 +115,36 @@ Bool RA3BuildAssistant::isUnitInTheWay( const Object *unit, Relationship rel )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Red Alert 3's own steps in placing, making and selling (5535F0 with 4F6940, 551B90, 552920, 54C760, 54E400); GGC_RA3_BUILD_STEPS_OLD=1,
+/// or one of the rules' own switches, Command & Conquer 3 and Kane's Wrath: RA3BuildAssistantOld.inl
+static Bool ownStepsOn()
+{
+	return ownRulesOn() && isRuleOn( GGC_LOGIC_ENV("GGC_RA3_BUILD_STEPS_OLD") ) && RA3BuildAssistant::ownOverlapOn() &&
+		isRuleOn( GGC_LOGIC_ENV("GGC_RA3_CLEAR_TOPPLE_OLD") ) && isRuleOn( GGC_LOGIC_ENV("GGC_RA3_MAKE_BUTTONS_OLD") ) &&
+		isRuleOn( GGC_LOGIC_ENV("GGC_RA3_MAKE_DEAD_OLD") );
+}
+
+static Bool isKind( const ThingTemplate *what, const char *kind )
+{
+	return RA3GameObjectTemplate::isNamedKindOf( what, kind );
+}
+
+/// 6FDE10: on its place on an airfield, landing or taking off
+static Bool isAtAirfield( const Object *obj )
+{
+	const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( obj );
+	return RA3WeaponStatuses::isOn( obj, "PARKED_AT_AIRFIELD" ) || RA3WeaponStatuses::isOn( obj, "LANDING_IN_PROGRESS" ) ||
+		( jet != nullptr && jet->friend_isTakeoffOrLandingInProgress() );
+}
+
+/// 6D95E0: a miner at its ore node (state 105) or in a refinery (14)
+static Bool isDocking( const AIUpdateInterface *ai )
+{
+	const StateID now = ai->getMachineStateID();
+	return now == 105 || now == 14 || ai->getCurrentStateID() == (StateID)AI_DOCK;
+}
+
+//-------------------------------------------------------------------------------------------------
 BuildAssistant *BuildAssistant::create()
 {
 	if (TheGlobalData && TheGlobalData->m_ra3Only)
@@ -128,32 +160,22 @@ static Bool placeDropPathOn()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (0x551B90's head with 0x6FE6E0, 0x691DA0, 0x6EFA70, E1; AI+496's writers and its one reader, E2) a building put down:
-	* every unit on the map whose way still to go comes within 1.4 times the building's bounding radius of its place loses its
-	* path, and its move asks for a new one. Not what is of these kinds, the dead, nor one that 0x551B90 has sent aside itself
-	* (AI+496). GGC_RA3_PLACE_DROPPATH_OLD=1: the paths stay, as before */
+/// 6FE6E0's filter, what is asked about its path
+static Bool losesPath( const Object *obj )
+{
+	static const KindOfType NEVER[] = { KINDOF_INERT, KINDOF_WALK_ON_TOP_OF_WALL, KINDOF_IMMOBILE, KINDOF_ALWAYS_SELECTABLE, KINDOF_SHRUBBERY,
+		KINDOF_CLEARED_BY_BUILD, KINDOF_HARVESTER };
+	for( KindOfType kind : NEVER )
+		if( obj->isKindOf( kind ) )
+			return FALSE;
+	return !obj->isEffectivelyDead() && !isKind( obj->getTemplate(), "MOVE_ONLY" ) && !isKind( obj->getTemplate(), "BASE_FOUNDATION" );
+}
+
+/// (moveObjectsForConstructionOld: by the template's own bounding radius)
 void RA3BuildAssistant::beforeMovingObjects( const ThingTemplate *build, const Coord3D &pos ) const
 {
-	if( build == nullptr || !placeDropPathOn() )
-		return;
-	const Real r = build->getTemplateGeometryInfo().getBoundingCircleRadius() * 1.4f;
-	for( Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject() )
-	{
-		if( o->isKindOf( KINDOF_INERT ) || o->isKindOf( KINDOF_WALK_ON_TOP_OF_WALL ) || o->isKindOf( KINDOF_IMMOBILE )
-			|| o->isKindOf( KINDOF_ALWAYS_SELECTABLE ) || o->isKindOf( KINDOF_SHRUBBERY ) || o->isKindOf( KINDOF_CLEARED_BY_BUILD )
-			|| o->isKindOf( KINDOF_HARVESTER ) || o->isEffectivelyDead() )
-			continue;
-		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( o );
-		if( ai == nullptr || ai->getPath() == nullptr || ai->ra3SentAside() )
-			continue;
-		if( RA3GameObjectTemplate::isNamedKindOf( o->getTemplate(), "MOVE_ONLY" )
-			|| RA3GameObjectTemplate::isNamedKindOf( o->getTemplate(), "BASE_FOUNDATION" ) )
-			continue;
-		if( !RA3Path::of( ai->getPath() )->ra3PassesWithin( pos, r ) )
-			continue;
-		ai->destroyPath();
-		ai->getRA3PushState().blockedMark = false;
-	}
+	if( build != nullptr )
+		dropPathsThrough( pos, build->getTemplateGeometryInfo().getBoundingCircleRadius() * 1.4f );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -291,249 +313,81 @@ Bool RA3BuildAssistant::paysAsBuilt( const Object *factory, const ThingTemplate 
 	return RA3ProductionUpdate::paysAsBuilt( factory ) && !RA3ProjectedBuildabilityInfo::of( what );
 }
 
-#define FRAMES_TO_ALLOW_SCAFFOLD ((Real)(LOGICFRAMES_PER_SECOND * 1.5f))
-#define TOTAL_FRAMES_TO_SELL_OBJECT ((Real)(LOGICFRAMES_PER_SECOND * 3.0f))
-
 //-------------------------------------------------------------------------------------------------
-/// the sales of buildings without a StructureSellUpdate
+/// nothing in the original: a sale is the building's StructureSellUpdate's (7BC6E0). The list has something in it only with the old
+/// steps (sellObjectOld)
 void RA3BuildAssistant::update()
 {
-	ObjectSellInfo *sellInfo;
-	Object *obj;
-
-	// remove any objects from the sell list who's "sell time" is up
-	ObjectSellListIterator it, thisIterator;
-	for( it = m_sellList.begin(); it != m_sellList.end(); /*empty*/ )
-	{
-
-		// get this object info
-		sellInfo = (*it);
-
-		// increment the iterator to the next as we may remove it
-		thisIterator = it;
-		++it;
-
-		// find the object
-		obj = TheGameLogic->findObjectByID( sellInfo->m_id );
-
-		//
-		// if object is not found, remove it from the list immediately ... this is valid as
-		// the object maybe was destroyed by other means during the sell process
-		//
-		if( obj == nullptr )
-		{
-
-			deleteInstance(sellInfo);
-			m_sellList.erase( thisIterator );
-			continue;
-
-		}
-
-		// decrement the construction percent
-		if( TheGameLogic->getFrame() - sellInfo->m_sellFrame >= FRAMES_TO_ALLOW_SCAFFOLD )
-		{
-			Real previousConstructionPercent = obj->getConstructionPercent();
-
-			// do the construction
-			obj->setConstructionPercent( previousConstructionPercent - (100.0f / TOTAL_FRAMES_TO_SELL_OBJECT) );
-
-			//
-			// did we cross the threshold from positive to negative ... if so, we will clear
-			// visual construction indicators
-			//
-			if( previousConstructionPercent > 0.0f && obj->getConstructionPercent() <= 0.0f )
-			{
-
-				obj->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2( MODELCONDITION_PARTIALLY_CONSTRUCTED,
-																																				MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED ),
-																						 MAKE_MODELCONDITION_MASK( MODELCONDITION_SOLD ) );
-
-				//
-				// set the animation durations so that the regular build up loop animations can be
-				// done a bit faster for selling
-				//
-				Drawable *draw = obj->getDrawable();
-				if( draw )
-					draw->setAnimationLoopDuration( TOTAL_FRAMES_TO_SELL_OBJECT / 2 );
-
-			}
-
-		}
-
-		//
-		// after we've reached zero ... the object has "sunk" back down into the ground ... but
-		// we need to keep the object around for a little while longer so that the scaffold
-		// animation can finish up and sink itself back into the ground
-		//
-		if( obj->getConstructionPercent() <= -50.0f )
-		{
-			// refund the money to the controlling player
-			Player *player = obj->getControllingPlayer();
-			if( player )
-			{
-				UnsignedInt sellValue;
-				// 0 is the init, and means you have no override.  We would be marked unsellable if someone wanted us to not sell
-				if( obj->getTemplate()->getRefundValue() != 0 )
-					sellValue = obj->getTemplate()->getRefundValue();
-				else
-					sellValue = REAL_TO_UNSIGNEDINT( obj->getTemplate()->calcCostToBuild( player ) *
-																										 TheGlobalData->m_sellPercentage );
-
-				player->getMoney()->deposit( sellValue, TRUE, FALSE );
-				// this money shouldn't be scored since it wasn't really "earned."
-//				player->getScoreKeeper()->addMoneyEarned( sellValue );
-
-			}
-
-			// cancel any of the production items and refund to the controlling player
-			ProductionUpdateInterface *pui = obj->getProductionUpdateInterface();
-			if( pui )
-				pui->cancelAndRefundAllProduction();
-
-			// for debugging
-			// UnicodeString msg;
-			// msg.format( L"'%S' has been sold\n", obj->getTemplate()->getName().str() );
-			// TheInGameUI->message( msg );
-
-			// destroy the object
-			TheGameLogic->destroyObject( obj );
-
-			// remove this object from the sell list
-			deleteInstance(sellInfo);
-			m_sellList.erase( thisIterator );
-
-		}
-
-	}
-
+	if( !m_sellList.empty() )
+		updateOld();
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 552920
+/// 552920 (E1): something put there out of nothing, or by one that is already there (no DOZER, and the thing takes room): then the place is
+/// cleared and the units on it are told aside; whether they can does not matter. No object is a DOZER
 Object *RA3BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTemplate *what,
 																			  const Coord3D *pos, Real angle, Player *owningPlayer )
 {
-
-	// sanity
-	if( what == nullptr || pos == nullptr )
+	if( !ownStepsOn() )
+		return buildObjectNowOld( constructorObject, what, pos, angle, owningPlayer );
+	if( what == nullptr || pos == nullptr || owningPlayer == nullptr )
 		return nullptr;
 
-	if( owningPlayer == nullptr )
-		return nullptr;// Invalid pointer.  Won't happen.
-
-	// sanity
-	if( constructorObject )
+	if( constructorObject != nullptr && !isKind( constructorObject->getTemplate(), "DOZER" ) && !isKind( what, "NO_COLLIDE" ) &&
+			!isKind( what, "DO_NOT_CLASSIFY" ) )
 	{
-		DEBUG_ASSERTCRASH( constructorObject->getControllingPlayer() == owningPlayer,
-											 ("buildObjectNow: Constructor object player is not the same as the controlling player passed in\n") );
-
-	}
-
-	// Need to validate that we can make this in case someone fakes their CommandSet
-	// A nullptr constructor Object means a script built building so let it slide.
-	if( (constructorObject != nullptr) && !isPossibleToMakeUnit(constructorObject, what) )
-		return nullptr;
-
-	// clear out any objects from the building area that are "auto-clearable" when building
-	const Bool ownRules = ownRulesOn();
-	if( !ownRules || constructorObject != nullptr )
 		clearRemovableForConstruction( what, pos, angle );
-
-	if( ownRules )
-	{
-		if( constructorObject != nullptr )
-			moveObjectsForConstruction( what, pos, angle, owningPlayer );
-	}
-	else if ( moveObjectsForConstruction( what, pos, angle, owningPlayer ) == FALSE )
-	{
-		// totally bogus. We tried to move our units out of the way, but they wouldn't.
-		// Chode-boys.
-		if (owningPlayer->getPlayerType()==PLAYER_HUMAN) {
-			return nullptr;	// ai gets to cheat.  jba.
-		}
+		moveObjectsForConstruction( what, pos, angle, owningPlayer );
 	}
 
-	// do the build
-	if( constructorObject != nullptr && constructorObject->isKindOf( KINDOF_DOZER ) )
-	{
-		AIUpdateInterface *ai = constructorObject->getAIUpdateInterface();
-
-		if( ai )
-		{
-			ai->aiIdle(CMD_FROM_AI); // stop any current behavior.
-			return ai->construct( what, pos, angle, owningPlayer, FALSE );
-		}
+	const Bool structure = what->isKindOf( KINDOF_STRUCTURE );
+	ObjectStatusMaskType begins;
+	if( structure )
+		begins.set( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) );
+	Object *obj = TheThingFactory->newObject( what, owningPlayer->getDefaultTeam(), begins );
+	if( obj == nullptr )
 		return nullptr;
+	if( RA3ObjectExtension::purchasePriceOn() )
+		RA3ObjectExtension::setPurchasePrice( obj, (Real)what->calcCostToBuild( owningPlayer ) );
+	Coord3D at = *pos;
+	at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+	obj->setPosition( &at );
+	obj->setOrientation( angle );
+	obj->setProducer( constructorObject );
 
+	if( structure )
+	{
+		if( !isKind( what, "WALL_PIECE" ) )
+			RA3WeaponStatuses::set( obj, "PLACED_BY_PLAYER", TRUE );
+		TheTerrainLogic->flattenTerrain( obj );		// (85C020)
+		at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+		obj->setPosition( &at );
+	}
+	if( !obj->isKindOf( KINDOF_IMMOBILE ) )
+		obj->setLayer( TheTerrainLogic->getLayerForDestination( pos ) );
+	if( !isKind( what, "WALL_SEGMENT" ) )
+		TheAI->pathfinder()->addObjectToPathfindMap( obj );
+
+	if( structure )
+	{
+		owningPlayer->onStructureCreated( constructorObject, obj );
+		// (a wall's hub leaves it to the hub's own unpacking. With no builder the original does not call this either: its
+		// UNDER_CONSTRUCTION going does the same there, 7191D0, and does nothing here)
+		if( constructorObject == nullptr || !isKind( constructorObject->getTemplate(), "WALL_HUB" ) )
+			owningPlayer->onStructureConstructionComplete( constructorObject, obj, FALSE );
 	}
 	else
 	{
-
-		// create the new object.  We need to construct it with UnderConstruction set, since we are going to insta build it,
-		// but we don't want to send double construction type events like power creation. onStructureConstructionComplete
-		// is called below, so we need to simulate the proper object creation flow from the start.  Be like Dozer.
-		ObjectStatusMaskType startingStatus;
-		if( what->isKindOf( KINDOF_STRUCTURE ) )
-			startingStatus.set( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) );
-
-		Object *obj = TheThingFactory->newObject( what, owningPlayer->getDefaultTeam(), startingStatus );
-		if( RA3ObjectExtension::purchasePriceOn() )
-			RA3ObjectExtension::setPurchasePrice( obj, (Real)obj->getTemplate()->calcCostToBuild( owningPlayer ) );
-		obj->setProducer(constructorObject);
-
-		// place on terrain surface
-		Coord3D groundPos;
-		groundPos.x = pos->x;
-		groundPos.y = pos->y;
-		groundPos.z = TheTerrainLogic->getGroundHeight( groundPos.x, groundPos.y );
-		obj->setPosition( &groundPos );
-
-		obj->setOrientation( angle );
-
-		TheAI->pathfinder()->addObjectToPathfindMap( obj );
-
-		// notify the player that this thing has come into existence
-		if( obj->isKindOf( KINDOF_STRUCTURE ) )
-		{
-
-			//
-			// this is a cheat since this method is currently used by the solo AI to make
-			// buildings out of thin air
-			//
-			owningPlayer->onStructureCreated( constructorObject, obj );
-			owningPlayer->onStructureConstructionComplete( constructorObject, obj, FALSE );
-
-		}
-		else
-		{
-			owningPlayer->onUnitCreated( constructorObject, obj );
-
-			//Call the voice created for the 1st object -- because it's possible to create multiple objects like redguards!
-			AudioEventRTS sound = *obj->getTemplate()->getPerUnitSound( "VoiceCreated" );
-			sound.setObjectID( obj->getID() );
-			TheAudio->addAudioEvent( &sound );
-		}
-
-		// Now onCreates were called at the constructor.  This magically created
-		// thing needs to be considered as Built for Game specific stuff.
-		for (BehaviorModule** m = obj->getBehaviorModules(); *m; ++m)
-		{
-			CreateModuleInterface* create = (*m)->getCreate();
-			if (!create)
-				continue;
-
-			create->onBuildComplete();
-		}
-
-		// Creation is another valid and essential time to call this. This building now Looks.
-		obj->handlePartitionCellMaintenance();
-
-		return obj;
-
+		owningPlayer->onUnitCreated( constructorObject, obj );
+		AudioEventRTS voice = *what->getPerUnitSound( "VoiceCreate" );
+		voice.setObjectID( obj->getID() );
+		TheAudio->addAudioEvent( &voice );
 	}
-
-  return nullptr;
-
+	for( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )		// (727270)
+		if( CreateModuleInterface *create = (*m)->getCreate() )
+			create->onBuildComplete();
+	obj->handlePartitionCellMaintenance();
+	return obj;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -557,456 +411,111 @@ Bool RA3BuildAssistant::isLineBuildTemplate( const ThingTemplate *tTemplate )
 }
 
 //-------------------------------------------------------------------------------------------------
-struct SampleBuildData
+/// the placement grid and the units' claims on the cells are there, and what stands in a cell is asked by them (GGC_RA3_BUILDGRID_OLD,
+/// GGC_RA3_BUILD_CELL20_OLD, GGC_RA3_FOOTPRINT_BLOCK_OLD, GGC_RA3_PATHGRID_OLD: not)
+Bool RA3BuildAssistant::placesByCells()
 {
-	Region3D mapRegion;
-	Bool terrainRestricted; ///< one of the terrain tiles prevents building
-	Real hiZ;								///< highest sample point used
-	Real loZ;								///< lowest sample point used
-	const ThingTemplate *build;
-};
-
-//-------------------------------------------------------------------------------------------------
-static void checkSampleBuildLocation( const Coord3D *samplePoint, void *userData )
-{
-	TerrainType *terrain;
-	SampleBuildData *sampleData = (SampleBuildData *)userData;
-
-	// get the terrain tile here
-	terrain = TheTerrainVisual->getTerrainTile( samplePoint->x, samplePoint->y );
-	if( terrain )
-	{
-
-		// check for the restricts building flag
-		if( terrain->getRestrictConstruction() )
-			sampleData->terrainRestricted = TRUE;
-
-	}
-
-	Int cellX = REAL_TO_INT_FLOOR( samplePoint->x / PATHFIND_CELL_SIZE );
-	Int cellY = REAL_TO_INT_FLOOR( samplePoint->y / PATHFIND_CELL_SIZE );
-
-	PathfindCell* cell = TheAI->pathfinder()->getCell( LAYER_GROUND, cellX, cellY );
-	Real sampleZ = samplePoint->z;
-	Bool groundAllows = TRUE;
-	if (!cell) {
-		sampleData->terrainRestricted = TRUE;
-	}	else if (RA3BuildAssistant::judgesGround( sampleData->build, *samplePoint, cell->getType(), sampleZ, groundAllows )) {
-		if (!groundAllows)
-			sampleData->terrainRestricted = TRUE;
-	}	else {
-		enum PathfindCell::CellType type = cell->getType();
-		if ( (type == PathfindCell::CELL_WATER) || (type == PathfindCell::CELL_CLIFF) ||
-			(type == PathfindCell::CELL_IMPASSABLE)) {
-			sampleData->terrainRestricted = true;
-		}
-	}
-
-	//
-	// record the highest and lowest Z points from all the samples and do not allow
-	// building when the difference between them is too great
-	//
-	if( sampleZ < sampleData->loZ )
-		sampleData->loZ = sampleZ;
-	if( sampleZ > sampleData->hiZ )
-		sampleData->hiZ = sampleZ;
-
-	// too close to edge of map?
-	if (TheGlobalData->m_MinDistFromEdgeOfMapForBuild > 0.0f)
-	{
-		if (samplePoint->x < sampleData->mapRegion.lo.x + TheGlobalData->m_MinDistFromEdgeOfMapForBuild ||
-				samplePoint->x > sampleData->mapRegion.hi.x - TheGlobalData->m_MinDistFromEdgeOfMapForBuild ||
-				samplePoint->y < sampleData->mapRegion.lo.y + TheGlobalData->m_MinDistFromEdgeOfMapForBuild ||
-				samplePoint->y > sampleData->mapRegion.hi.y - TheGlobalData->m_MinDistFromEdgeOfMapForBuild)
-		{
-			sampleData->terrainRestricted = TRUE;
-		}
-	}
-
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	return ownStepsOn() && RA3BuildabilityGrid::cell20On() && RA3BuildabilityGrid::footprintBlockOn() && grid != nullptr && grid->claimsOn();
 }
 
-//-------------------------------------------------------------------------------------------------
-void RA3BuildAssistant::iterateFootprint( const ThingTemplate *build,
-																			 Real buildOrientation,
-																			 const Coord3D *worldPos,
-																			 Real sampleResolution,
-																			 IterateFootprintFunc func,
-																			 void *funcUserData )
+/// 4D9550's last part (E1): one of the units standing in the 20-unit cells under a cell of the placement grid keeps the building out: an
+/// enemy's (PLACE_NO_ENEMY), a friend's that is frozen (PLACE_NO_FROZEN) or disabled (PLACE_NO_DISABLED). One that flies stands in no cell
+static Bool isKeptOutByUnits( const std::pair<Int, Int> &cell, const Player *player, UnsignedInt options )
 {
-
-	// sanity
-	if( build == nullptr || worldPos == nullptr || func == nullptr )
-		return;
-
-	//
-	// create a transform matrix for the object position at the specified angle, we will
-	// iterate the object footprints in "local object extent space" and transform those
-	// points using this matrix into the world coords for the object at the real
-	// location and specified angle
-	//
-	Matrix3D transform;
-	transform.Make_Identity();
-	transform.Adjust_Translation( Vector3( worldPos->x, worldPos->y, worldPos->z ) );
-	transform.Rotate_Z( buildOrientation );
-
-	// get the bounding footprint rectangle for the geometry we're looking at
-	Real halfFootprintHeight,
-			 halfFootprintWidth;
-	if( build->getTemplateGeometryInfo().getGeomType() == GEOMETRY_BOX )
-	{
-
-		halfFootprintHeight = build->getTemplateGeometryInfo().getMinorRadius();
-		halfFootprintWidth = build->getTemplateGeometryInfo().getMajorRadius();
-
-	}
-	else if( build->getTemplateGeometryInfo().getGeomType() == GEOMETRY_SPHERE ||
-					 build->getTemplateGeometryInfo().getGeomType() == GEOMETRY_CYLINDER )
-	{
-
-		halfFootprintHeight = build->getTemplateGeometryInfo().getBoundingCircleRadius();
-		halfFootprintWidth = build->getTemplateGeometryInfo().getBoundingCircleRadius();
-
-	}
-	else
-	{
-
-		DEBUG_CRASH( ("iterateFootprint: Undefined geometry '%d' for '%s'",
-											     build->getTemplateGeometryInfo().getGeomType(), build->getName().str()) );
-		return;
-
-	}
-
-	//
-	// start at a corner of the extent ... box geometries have a major radius down
-	// the X axis with the minor radius on the Y axis.  Note that we are allowing
-	// the sample process to go an "extra" sample resolution outside of the
-	// real extent here.  This is so that we can be sure to sample all of the
-	// footprint area, if our sample point is outside of the actual extent footprint
-	// area because of this we snap it back to sample on the exact edge
-	//
-	Real x, y;
-	Vector3 v;
-	for( y = -halfFootprintHeight;
-			 y < halfFootprintHeight + sampleResolution;
-			 y += sampleResolution )
-	{
-
-		// snap it to the actual extent since we can go over by one sample resolution
-		if( y > halfFootprintHeight )
-			y = halfFootprintHeight;
-
-		for( x = -halfFootprintWidth;
-				 x < halfFootprintWidth + sampleResolution;
-				 x += sampleResolution )
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	std::vector<std::pair<Int, Int> > under;
+	RA3BuildabilityGrid::pathCellsUnder( cell, under );
+	for( const std::pair<Int, Int> &c : under )
+		for( const RA3PathGrid::Claim *claim = grid->firstClaim( LAYER_GROUND, c.first, c.second, RA3PathGrid::CLAIM_POS ); claim != nullptr; claim = claim->next )
 		{
-
-			// snap it to the actual extent since we can go over by one sample resolution
-			if( x > halfFootprintWidth )
-				x = halfFootprintWidth;
-
-			// transform to world
-			v.Set( x, y, TheTerrainLogic->getGroundHeight( x, y ) );
-			transform.Transform_Vector( transform, v, &v );
-
-			// for circular geometries we must actually be within the circle
-			if( build->getTemplateGeometryInfo().getGeomType() == GEOMETRY_SPHERE ||
-					build->getTemplateGeometryInfo().getGeomType() == GEOMETRY_CYLINDER )
-			{
-				Coord2D vector;
-
-				vector.x = v.X - worldPos->x;
-				vector.y = v.Y - worldPos->y;
-				if( vector.length() > halfFootprintWidth )  // could be height too, radius is all the same for circles
-					continue;  // ignore this point
-
-			}
-
-			// call the user callback
-			Coord3D pos;
-			pos.x = v.X;
-			pos.y = v.Y;
-			pos.z = TheTerrainLogic->getGroundHeight( pos.x, pos.y );
-			func( &pos, funcUserData );
-
-		}
-
-	}
-
-}
-
-//-------------------------------------------------------------------------------------------------
-/// 552C00 is this in the original
-LegalBuildCode RA3BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos,
-																											 const ThingTemplate *build,
-																											 Real angle,
-																											 const Object *builderObject,
-																											 UnsignedInt options,
-																											 Player *thePlayer)
-{
-	GeometryInfo geom = build->getTemplateGeometryInfo();
-	if( geom.getGeomType() == GEOMETRY_BOX )
-		fitFootprint( geom );
-	ObjectIterator *iter =
-			ThePartitionManager->iteratePotentialCollisions( worldPos, geom, angle );
-	Object *them;
-	Bool onlyCheckEnemies = (options == NO_ENEMY_OBJECT_OVERLAP);
-	MemoryPoolObjectHolder hold(iter);
-	for( them = iter->first(); them; them = iter->next() )
-	{
-		Bool feedbackWithFailure = TRUE;
-		if( them == builderObject && BitIsSet( options, IGNORE_BUILDER ) )
-			continue;
-		Relationship rel = builderObject ? builderObject->getRelationship( them ) : NEUTRAL;
-
-		//Kris: If the object is stealthed and we can't see it, pretend we can build there.
-		if( BitIsSet( options, IGNORE_STEALTHED ) )
-		{
-			if( rel != ALLIES )
-			{
-				if( them->testStatus( OBJECT_STATUS_STEALTHED ) && !them->testStatus( OBJECT_STATUS_DETECTED ) && !them->testStatus( OBJECT_STATUS_DISGUISED ) )
-				{
-					if( BitIsSet( options, FAIL_STEALTHED_WITHOUT_FEEDBACK ) )
-					{
-						feedbackWithFailure = FALSE; //We want to fail now but without feedback
-					}
-					else
-					{
-						continue;
-					}
-				}
-			}
-		}
-
-		// ignore any kind of class of objects that we will "remove" for building
-		if( isRemovableForConstruction( them ) == TRUE )
-			continue;
-
-		// ignore land mines, cluster mines and demo traps, since you can build on them
-		// doing so will damage them during construction, by the way
-		if (them->isKindOf( KINDOF_MINE ))
-			continue;
-
-		// same story for inert things: ie, radiation fields, pings, and projectile streams (!)...
-		if (them->isKindOf(KINDOF_INERT))
-			continue;
-
-		if (them->isKindOf(KINDOF_IMMOBILE))
-		{
-			if (onlyCheckEnemies && builderObject && rel != ENEMIES)
+			const Object *unit = claim->obj;
+			const Relationship r = player != nullptr ? player->getRelationship( unit->getTeam() ) : NEUTRAL;
+			if( r == ENEMIES && ( options & RA3BuildAssistant::PLACE_NO_ENEMY ) != 0 )
+				return TRUE;
+			if( r != ALLIES )
 				continue;
+			if( ( options & RA3BuildAssistant::PLACE_NO_FROZEN ) != 0 && RA3WeaponStatuses::isOn( unit, "UNDER_FROZEN" ) )
+				return TRUE;
+			if( ( options & RA3BuildAssistant::PLACE_NO_DISABLED ) != 0 && unit->isDisabled() )
+				return TRUE;
 		}
-
-#if !RETAIL_COMPATIBLE_CRC
-		if (builderObject && them->getShroudedStatus(builderObject->getControllingPlayer()->getPlayerIndex()) >= OBJECTSHROUD_FOGGED)
-			return LBC_SHROUD;
-#endif
-
-		if( ownOverlapOn() && !them->isKindOf( KINDOF_IMMOBILE ) )
-		{
-			if( !isUnitInTheWay( them, rel ) )
-				continue;
-			if( !feedbackWithFailure )
-				return LBC_GENERIC_FAILURE;
-			TheTerrainVisual->addFactionBib( them, TRUE );
-			return LBC_OBJECTS_IN_THE_WAY;
-		}
-
-		//Kris: Patch 1.01 - November 5, 2003
-		//Prevent busy units (black lotus hacking from being moved by trying to place a building -- exploit).
-		if (rel == ALLIES)
-		{
-			if (them->testStatus(OBJECT_STATUS_IS_USING_ABILITY) || (them->getAI() && them->getAI()->isBusy()))
-			{
-				return LBC_OBJECTS_IN_THE_WAY;
-			}
-		}
-
-		// an immobile object may obstruct our building depending on flags.
-		if( them->isKindOf( KINDOF_IMMOBILE ) )
-		{
-			if( feedbackWithFailure )
-			{
-				TheTerrainVisual->addFactionBib( them, TRUE );
-				return LBC_OBJECTS_IN_THE_WAY;
-			}
-			return LBC_GENERIC_FAILURE;
-		}
-
-		if( them->isDisabled() )
-		{
-			//Kris: If object is disabled, it can't move out of the way, thus you can't build there.
-			if( feedbackWithFailure )
-			{
-				TheTerrainVisual->addFactionBib( them, TRUE );
-				return LBC_OBJECTS_IN_THE_WAY;
-			}
-			return LBC_GENERIC_FAILURE;
-		}
-
-		//
-		// if this is an enemy object of the builder object (and therefore the thing
-		// that will be constructed) we can't build here
-		//
-		if( builderObject && rel == ENEMIES )
-		{
-			if( feedbackWithFailure )
-			{
-				TheTerrainVisual->addFactionBib( them, TRUE );
-				return LBC_OBJECTS_IN_THE_WAY;
-			}
-			return LBC_GENERIC_FAILURE;
-		}
-
-	}
-
-	if (onlyCheckEnemies)
-	{
-		return LBC_OK;
-	}
-	// Check for overlapping exit areas.
-
-	Real range = 2*(build->getTemplateGeometryInfo().getMajorRadius()+build->getTemplateGeometryInfo().getMinorRadius());
-
-	PartitionFilterAcceptByKindOf f1(MAKE_KINDOF_MASK(KINDOF_STRUCTURE), KINDOFMASK_NONE);
-	PartitionFilter *filters[] = { &f1, nullptr };
-
-	ObjectIterator *iter2 = ThePartitionManager->iterateObjectsInRange(worldPos, range, FROM_BOUNDINGSPHERE_2D, filters);
-	MemoryPoolObjectHolder hold2(iter2);
-
-	Real myFactoryExitWidth = build->getFactoryExitWidth();
-	Real myExtraWidth = build->getFactoryExtraBibWidth();
-
-	if (thePlayer && thePlayer->isSkirmishAIPlayer()) {
-		// Skirmish ai adds a little extra around the edges so it doesn't build itself into a corner.
-		if (myExtraWidth < 3*PATHFIND_CELL_SIZE_F) {
-			myExtraWidth = 3*PATHFIND_CELL_SIZE_F;
-			myFactoryExitWidth -= myExtraWidth;
-			if (myFactoryExitWidth<0) myFactoryExitWidth = 0;
-		}
-	}
-
-	Bool checkMyExit = false;
-	Coord3D myExitPos;
-	GeometryInfo myBounds = build->getTemplateGeometryInfo();
-	myBounds.setMajorRadius(myBounds.getMajorRadius()+myExtraWidth);
-	if (myBounds.getGeomType() != GEOMETRY_BOX) {
-		myBounds.set(GEOMETRY_BOX, false, 40, myBounds.getMajorRadius(), myBounds.getMajorRadius());
-	} else {
-		myBounds.setMinorRadius(myBounds.getMinorRadius()+myExtraWidth);
-	}
-	fitFootprint( myBounds );
-	GeometryInfo myGeom = build->getTemplateGeometryInfo();
-	if (myGeom.getGeomType() != GEOMETRY_BOX) {
-		myGeom.setMinorRadius(myGeom.getMajorRadius());
-	}
-	myGeom.setMajorRadius(myFactoryExitWidth/2.0f);
-	if (myFactoryExitWidth>0) {
-		myExitPos = *worldPos;
-		checkMyExit = true;
-		Real c = (Real)DETMATH_cos(angle);
-		Real s = (Real)DETMATH_sin(angle);
-		Real offset = build->getTemplateGeometryInfo().getMajorRadius() + myFactoryExitWidth/2.0f;
-		myExitPos.x += c*offset;
-		myExitPos.y += s*offset;
-	}
-
-
-	for( them = iter2->first(); them; them = iter2->next() )
-	{
-
-		if( them == builderObject && BitIsSet( options, IGNORE_BUILDER ) )
-			continue;
-		Relationship rel = builderObject ? builderObject->getRelationship( them ) : NEUTRAL;
-		//Kris: If the building is stealthed and we can't see it, pretend we can build there.
-		if( BitIsSet( options, IGNORE_STEALTHED ) )
-		{
-			if( rel != ALLIES )
-			{
-				if( them->testStatus( OBJECT_STATUS_STEALTHED ) && !them->testStatus( OBJECT_STATUS_DETECTED ) && !them->testStatus( OBJECT_STATUS_DISGUISED ) )
-				{
-					continue;
-				}
-			}
-		}
-
-		// ignore any kind of class of objects that we will "remove" for building
-		if( isRemovableForConstruction( them ) == TRUE )
-			continue;
-
-		Real themFactoryExitWidth = them->getTemplate()->getFactoryExitWidth();
-		Real hisExtraWidth = them->getTemplate()->getFactoryExtraBibWidth();
-
-		Bool checkHisExit = false;
-		Coord3D hisExitPos;
-		GeometryInfo hisBounds = them->getGeometryInfo();
-		hisBounds.setMajorRadius(hisBounds.getMajorRadius()+hisExtraWidth);
-		if (hisBounds.getGeomType() != GEOMETRY_BOX) {
-			hisBounds.set(GEOMETRY_BOX, false, 40, hisBounds.getMajorRadius(), hisBounds.getMajorRadius());
-		} else {
-			hisBounds.setMinorRadius(hisBounds.getMinorRadius()+myExtraWidth);
-		}
-		GeometryInfo hisGeom = them->getGeometryInfo();
-		hisGeom.setMajorRadius(themFactoryExitWidth/2.0f);
-		if (hisGeom.getGeomType() != GEOMETRY_BOX) {
-			hisGeom.setMinorRadius(them->getGeometryInfo().getMajorRadius());
-		}
-		if (themFactoryExitWidth>0) {
-			hisExitPos = *them->getPosition();
-			checkHisExit = true;
-			Real c = (Real)DETMATH_cos(them->getOrientation());
-			Real s = (Real)DETMATH_sin(them->getOrientation());
-			Real offset = them->getGeometryInfo().getMajorRadius() + themFactoryExitWidth/2.0f;
-			hisExitPos.x += c*offset;
-			hisExitPos.y += s*offset;
-		}
-		if (ThePartitionManager->geomCollidesWithGeom(them->getPosition(), hisBounds, them->getOrientation(),
-			worldPos, myBounds, angle)) {
-			TheTerrainVisual->addFactionBib(them, true);
-			return LBC_OBJECTS_IN_THE_WAY;
-		}
-		if (!checkMyExit && !checkHisExit && !hisExtraWidth && !myExtraWidth)
-		{
-			continue; // neither has extra exit space.
-		}
-
-		// an immobile object will obstruct our building no matter what team it's on
-		if ( them->isKindOf( KINDOF_IMMOBILE ) )	{
-			Bool shrouded = builderObject && them->getShroudedStatus(builderObject->getControllingPlayer()->getPlayerIndex()) >= OBJECTSHROUD_FOGGED;
-			/* Check for overlap of my exit rectangle to his geom info. */
-			if (checkMyExit && ThePartitionManager->geomCollidesWithGeom(them->getPosition(), hisBounds, them->getOrientation(),
-				&myExitPos, myGeom, angle)) {
-				if (shrouded)
-					return LBC_SHROUD;
-				
-				TheTerrainVisual->addFactionBib(them, true);
-				return LBC_OBJECTS_IN_THE_WAY;
-			}
-			// Check for overlap of his exit rectangle with my geom info
-			if (checkHisExit && ThePartitionManager->geomCollidesWithGeom(&hisExitPos, hisGeom, them->getOrientation(),
-					worldPos, myBounds, angle)) {
-				if (shrouded)
-					return LBC_SHROUD;
-				
-				TheTerrainVisual->addFactionBib(them, true);
-				return LBC_OBJECTS_IN_THE_WAY;
-			}
-			// Check both exit rectangles together.
-			if (checkMyExit&&checkHisExit&&ThePartitionManager->geomCollidesWithGeom(&hisExitPos, hisGeom, them->getOrientation(),
-					&myExitPos, myGeom, angle)) {
-				if (shrouded)
-					return LBC_SHROUD;
-				
-				TheTerrainVisual->addFactionBib(them, true);
-				return LBC_OBJECTS_IN_THE_WAY;
-			}
-		}
-
-	}
-	return LBC_OK;
+	return FALSE;
 }
 
-//-------------------------------------------------------------------------------------------------
-/// 5535F0
+/// 4F6940 with 4EFEC0 (E1): the cells the building takes on the placement grid, one by one, then those its units come out by, where the
+/// player's build areas and what the others' keep free are not asked. The worst answer
+Int RA3BuildAssistant::gridCode( const Coord3D &pos, const ThingTemplate *build, Real angle, UnsignedInt options, const Player *player )
+{
+	std::vector<std::pair<Int, Int> > cells;
+	std::vector<UnsignedByte> verdicts;
+	Int worst = PLACE_OK;
+	auto look = [&]() {
+		for( size_t i = 0; i < cells.size(); ++i )
+		{
+			Int code = verdicts[i] == 3 ? PLACE_OUTSIDE_AREAS : verdicts[i] == 2 ? PLACE_NOT_FLAT : verdicts[i] == 1 ? PLACE_NOT_THERE : PLACE_OK;
+			if( code == PLACE_OK && isKeptOutByUnits( cells[i], player, options ) )
+				code = PLACE_NOT_THERE;
+			worst = std::max( worst, code );
+		}
+	};
+	if( RA3ProjectedBuildabilityInfo::of( build ) != nullptr )
+	{
+		RA3BuildabilityGrid::footprintCells( build, pos, angle, cells );
+		RA3BuildabilityGrid::cellVerdicts( build, player, pos, angle, cells, verdicts, ( options & PLACE_ANYWHERE ) != 0 );
+		look();
+	}
+	else		// (nothing the player puts down: the ground and the units)
+	{
+		RA3BuildabilityGrid::footprintCells( build, pos, angle, cells );
+		verdicts.assign( cells.size(), (UnsignedByte)RA3BuildabilityGrid::terrainCells( build, pos, angle ) );
+		look();
+	}
+	if( worst < PLACE_NOT_THERE && RA3BuildabilityGrid::footprintExitGridOn() )
+	{
+		RA3BuildabilityGrid::exitCells( build, pos, angle, cells );
+		RA3BuildabilityGrid::exitCellVerdicts( build, pos, angle, cells, verdicts );
+		look();
+	}
+	return worst;
+}
+
+/// 5535F0 (E1): on the map; not next to a supply source, for what may not be; on the ground's own layer (a wall's segment also on a wall)
+/// and free on the placement grid (PLACE_ON_GROUND: without it nothing more is asked). Its bit 2 (a DOZER can go there) and its bit 4
+/// (552C00, whole outlines) no order of the game has
+Int RA3BuildAssistant::placeCode( const Coord3D &pos, const ThingTemplate *build, Real angle, UnsignedInt options, const Object *builder, const Player *player )
+{
+	Region3D map;
+	TheTerrainLogic->getMaximumPathfindExtent( &map );
+	if( pos.x <= map.lo.x || map.hi.x <= pos.x || pos.y <= map.lo.y || map.hi.y <= pos.y )
+		return PLACE_NOT_THERE;
+	if( builder != nullptr )
+		player = builder->getControllingPlayer();
+
+	const Real border = TheGlobalData->m_SupplyBuildBorder;
+	if( isKind( build, "CANNOT_BUILD_NEAR_SUPPLIES" ) && border > 0.0f )
+	{
+		PartitionFilterAcceptByKindOf sources( MAKE_KINDOF_MASK( KINDOF_SUPPLY_SOURCE ), KINDOFMASK_NONE );
+		PartitionFilter *filters[] = { &sources, nullptr };
+		const Real reach = border + border + build->getTemplateGeometryInfo().getBoundingCircleRadius();
+		if( const Object *source = ThePartitionManager->getClosestObject( &pos, reach, FROM_BOUNDINGSPHERE_2D, filters ) )
+		{
+			GeometryInfo wide = source->getGeometryInfo();
+			wide.expandFootprint( border );
+			if( ThePartitionManager->geomCollidesWithGeom( &pos, build->getTemplateGeometryInfo(), angle, source->getPosition(), wide, source->getOrientation() ) )
+				return PLACE_NEAR_SUPPLIES;
+		}
+	}
+
+	if( ( options & PLACE_ON_GROUND ) == 0 )
+		return PLACE_OK;
+	const PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination( &pos );
+	if( layer != LAYER_GROUND && !( layer == LAYER_WALL && isKind( build, "WALL_SEGMENT" ) ) )
+		return PLACE_NOT_THERE;
+	return gridCode( pos, build, angle, options, player );
+}
+
+/// the shared interface's question. NO_OBJECT_OVERLAP: the units and the others' cells too; the player's build areas are not in it (canPlace)
 LegalBuildCode RA3BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 																											 const ThingTemplate *build,
 																											 Real angle,
@@ -1014,402 +523,173 @@ LegalBuildCode RA3BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPo
 																											 const Object *builderObject,
 																											 Player *player)
 {
-
-	/* You just can't never build off the map, regardless of options.  jba. */
-	Region3D mapExtent;
-	TheTerrainLogic->getMaximumPathfindExtent(&mapExtent);
-	if (!mapExtent.containsWithin(worldPos->asCoord2D())) {
+	if( !placesByCells() )
+		return isLocationLegalToBuildOld( worldPos, build, angle, options, builderObject, player );
+	const Bool ground = BitIsSet( options, TERRAIN_RESTRICTIONS );
+	const Bool units = BitIsSet( options, NO_OBJECT_OVERLAP ) || BitIsSet( options, NO_ENEMY_OBJECT_OVERLAP );
+	const Int code = placeCode( *worldPos, build, angle, PLACE_ANYWHERE | ( ground && units ? PLACE_ON_GROUND | PLACE_NO_ENEMY | PLACE_NO_FROZEN | PLACE_NO_DISABLED : 0 ),
+		builderObject, player );
+	if( code == PLACE_NEAR_SUPPLIES )
+		return LBC_TOO_CLOSE_TO_SUPPLIES;
+	if( code == PLACE_NOT_FLAT )
+		return LBC_NOT_FLAT_ENOUGH;
+	if( code == PLACE_OK && !( ground && !units ) )
+		return LBC_OK;
+	// (the ground alone, or what it is that is not free)
+	if( TheTerrainLogic->getLayerForDestination( worldPos ) != LAYER_GROUND )
 		return LBC_RESTRICTED_TERRAIN;
-	}
-
-	Coord3D standsAt = *worldPos;
-	// (R7.8 (2)) where the sea is over the ground a building floats on it: what it would overlap is looked for there
-	Real seaZ;
-	if( TheTerrainLogic->isUnderwater( standsAt.x, standsAt.y, &seaZ ) && seaZ > standsAt.z )
-		standsAt.z = seaZ;
-	worldPos = &standsAt;
-
-	// check shroud level
-	// This should be the first check, since returning other errors for shrouded areas could be used to game the system
-	if( BitIsSet( options, SHROUD_REVEALED ) )
+	switch( RA3BuildabilityGrid::terrainCells( build, *worldPos, angle ) )
 	{
-		{
-			Int x, y;
-			ThePartitionManager->worldToCell(worldPos->x, worldPos->y, &x, &y);
-			Int playerIndex = -1;
-			if (builderObject && builderObject->getControllingPlayer())
-				playerIndex = builderObject->getControllingPlayer()->getPlayerIndex();
-			DEBUG_ASSERTCRASH(playerIndex >= 0, ("isLocationLegalToBuild() needs a builderObject with a team to check for shroud"));
-			if( ThePartitionManager->getShroudStatusForPlayer(playerIndex, x, y) != CELLSHROUD_CLEAR )
-			{
-				return LBC_SHROUD;
-			}
-		}
-	}
-
-	//
-	// if NO_OBJECT_OVERLAP is set, we are not allowed to construct 'build' if it would overlap
-	// any immobile objects, or an enemy object.  Friendly objects should politely
-	// "move out of the way" when you build something where they're standing
-	//
-	if( BitIsSet( options, NO_OBJECT_OVERLAP ) )
-	{
-		LegalBuildCode code = isLocationClearOfObjects(worldPos, build, angle, builderObject, options, player);
-		if( code != LBC_OK )
-		{
-			return code;
-		}
-
-	}
-	//
-	// if NO_ENEMY_OBJECT_OVERLAP is set, we are not allowed to construct 'build' if it would overlap
-	// any enemy objects.  Friendly objects are ignored.
-	//
-	if( BitIsSet( options, NO_ENEMY_OBJECT_OVERLAP ) )
-	{
-		LegalBuildCode code = isLocationClearOfObjects(worldPos, build, angle, builderObject, options, player);
-		if( code != LBC_OK )
-		{
-			return code;
-		}
-	}
-
-	if (build->isKindOf(KINDOF_CANNOT_BUILD_NEAR_SUPPLIES) && TheGlobalData->m_SupplyBuildBorder > 0)
-	{
-		// special case for supply centers: can't build too close to supply sources
-		PartitionFilterAcceptByKindOf f1(MAKE_KINDOF_MASK(KINDOF_SUPPLY_SOURCE), KINDOFMASK_NONE);
-		PartitionFilter *filters[] = { &f1, nullptr };
-
-		// see if there are any reasonably close by
-		Real range = build->getTemplateGeometryInfo().getBoundingCircleRadius() + TheGlobalData->m_SupplyBuildBorder*2;
-		Object* tooClose = ThePartitionManager->getClosestObject(worldPos, range, FROM_BOUNDINGSPHERE_2D, filters);
-		if (tooClose != nullptr)
-		{
-			// yep, see if we would collide with an expanded version
-			GeometryInfo tooCloseGeom = tooClose->getGeometryInfo();
-			tooCloseGeom.expandFootprint(TheGlobalData->m_SupplyBuildBorder);
-			if (ThePartitionManager->geomCollidesWithGeom(
-						worldPos,
-						build->getTemplateGeometryInfo(),
-						angle,
-						tooClose->getPosition(),
-						tooCloseGeom,
-						tooClose->getOrientation()))
-			{
-				TheTerrainVisual->addFactionBib(tooClose, true, TheGlobalData->m_SupplyBuildBorder);
-				return LBC_TOO_CLOSE_TO_SUPPLIES;
-			}
-		}
-	}
-
-	// if clear path is requested check to see if the builder object can get there (unless it's a structure)
-	if( BitIsSet( options, CLEAR_PATH ) && builderObject && !builderObject->isKindOf( KINDOF_IMMOBILE ) )
-	{
-		const AIUpdateInterface *ai = builderObject->getAIUpdateInterface();
-
-		//
-		// if there is no AI interface for this object, it cannot possible pass a clear path
-		// check since it will never be able to move there
-		//
-		/**todo remove this if we need to change the semantics of this function of the builderObject
-		// actually being able to get to the destination */
-		//
-		if( ai == nullptr )
-			return LBC_NO_CLEAR_PATH;
-
-		if( ai->isQuickPathAvailable( worldPos ) == FALSE )
-				return LBC_NO_CLEAR_PATH;
-
-	}
-
-	// check basic terrain restrctions
-	if( BitIsSet( options, TERRAIN_RESTRICTIONS ) )
-	{
-
-		//
-		// we will take "samples" at this resolution across the footprint of where we are
-		// going to build the structure
-		//
-		Real sampleResolution = MAP_XY_FACTOR;
-
-		// get the terrain extents
-		Region3D terrainExtent;
-		TheTerrainLogic->getExtent( &terrainExtent );
-
-		if (TheTerrainLogic->getLayerForDestination(worldPos) != LAYER_GROUND) {
-			// we're on a bridge.   This is somewhat restricted.
-			return LBC_RESTRICTED_TERRAIN;
-		}
-
-		LegalBuildCode ground = LBC_OK;
-		if( build && testsGround( build, *worldPos, angle, ground ) )
-			return ground;
-
-		//
-		// check the footprint of where the structure would go to be clear of any non-buildable
-		// tiles and to make sure there isn't a restricted tile and to make sure it's "flat" enough
-		//
-		SampleBuildData sampleData;
-		TheTerrainLogic->getExtent( &sampleData.mapRegion );
-		sampleData.terrainRestricted = FALSE;
-		sampleData.hiZ = terrainExtent.lo.z;  // note we set hi point to lowest point
-		sampleData.loZ = terrainExtent.hi.z;  // note we set lo point to highest point
-		sampleData.build = build;
-		if( build && RA3BuildabilityGrid::buildOnOf( build ) != 0 )	// at the sea's height there, which may be above the highest ground
-			sampleData.loZ = 1.0e9f;
-
-		// quick check at triple res.
-		iterateFootprint( build, angle, worldPos, 3*sampleResolution,
-		                  checkSampleBuildLocation, &sampleData );
-		if( sampleData.terrainRestricted == TRUE )
-			return LBC_RESTRICTED_TERRAIN;
-		// check if the height across the whole footprint area is too varied (not flat enough)
-		Bool flat = TRUE;
-		// (IDA round 12, 12.2.5) each cell of the grid against its 8 neighbours
-		const Bool ownFlatness = build && RA3BuildabilityGrid::gridGroundRule();
-		if( ownFlatness )
-			flat = RA3BuildabilityGrid::groundFlatEnough( build, *worldPos, angle );
-		if( !ownFlatness && sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
+		case 0:
+			return code == PLACE_OK ? LBC_OK : LBC_OBJECTS_IN_THE_WAY;
+		case 2:
 			return LBC_NOT_FLAT_ENOUGH;
-
-		// careful check at full res.
-		iterateFootprint( build, angle, worldPos, sampleResolution,
-		                  checkSampleBuildLocation, &sampleData );
-		if( sampleData.terrainRestricted == TRUE )
+		default:
 			return LBC_RESTRICTED_TERRAIN;
-		// check if the height across the whole footprint area is too varied (not flat enough)
-		if( !ownFlatness && sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
-			return LBC_NOT_FLAT_ENOUGH;
-		if( !flat )
-			return LBC_NOT_FLAT_ENOUGH;
-
 	}
-
-	// we passed all the checks
-	return LBC_OK;
-
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 54C760
+/// 54C760 (E1): a factory that is dead or that a script has put out of work; what its buttons and the player's buildings allow (546680);
+/// then its queue. Without one: as many as the player may have
 CanMakeType RA3BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *whatToBuild ) const
 {
-
-	// sanity
+	if( !ownStepsOn() )
+		return canMakeUnitOld( builder, whatToBuild );
 	if( builder == nullptr || whatToBuild == nullptr )
 		return CANMAKE_NO_PREREQ;
-
-	if (builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_DISABLED) || builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNPOWERED))
+	if( builder->isEffectivelyDead() || builder->testScriptStatusBit( OBJECT_STATUS_SCRIPT_DISABLED ) || builder->testScriptStatusBit( OBJECT_STATUS_SCRIPT_UNPOWERED ) )
 		return CANMAKE_FACTORY_IS_DISABLED;
-
-	if (builder->isEffectivelyDead() && isRuleOn(GGC_LOGIC_ENV("GGC_RA3_MAKE_DEAD_OLD")))
+	if( isFactoryBusy( builder ) )		// (the interface's own test, ABB360: ours is asked here for it)
 		return CANMAKE_FACTORY_IS_DISABLED;
-
-	if( isFactoryBusy( builder ) )
-		return CANMAKE_FACTORY_IS_DISABLED;
-
-	ProductionUpdateInterface* pu = builder->getProductionUpdateInterface();
-
-  Player *player = builder->getControllingPlayer();
-
-  // make sure we're not maxed out for this type of unit.
-  // Warning: isPossibleToMakeUnit() now implicitly calls
-  // canBuildMoreOfType(), so do this check first
-  if ( player && !player->canBuildMoreOfType( whatToBuild ) )
-    return CANMAKE_MAXED_OUT_FOR_PLAYER;
-
-	if (!isPossibleToMakeUnit(builder, whatToBuild))
+	const Player *player = builder->getControllingPlayer();
+	if( player == nullptr )
+		return CANMAKE_NO_PREREQ;
+	// (ours: isPossibleToMakeUnit answers no for one too many as well)
+	if( !player->canBuildMoreOfType( whatToBuild ) )
+		return CANMAKE_MAXED_OUT_FOR_PLAYER;
+	if( !isPossibleToMakeUnit( builder, whatToBuild ) )
 		return CANMAKE_NO_PREREQ;
 
-	if (pu != nullptr)
-	{
-		CanMakeType cmt = pu->canQueueCreateUnit(whatToBuild);
-		if (cmt != CANMAKE_OK)
-			return cmt;
-	}
-
-	// make sure we have enough money to build this
-	Money *money = player->getMoney();
-	if( !(pu != nullptr && paysAsBuilt( builder, whatToBuild )) && whatToBuild->calcCostToBuild( player ) > money->countMoney() )
-		return CANMAKE_NO_MONEY;
-
-	// get the command set for the producer object
-	return CANMAKE_OK;
-
+	ProductionUpdateInterface *queue = builder->getProductionUpdateInterface();
+	const CanMakeType can = queue != nullptr ? queue->canQueueCreateUnit( whatToBuild ) : CANMAKE_OK;
+	if( can != CANMAKE_OK )
+		return can;
+	// (money is not asked about: a unit is paid for as it is made. A building is not, here: RA3ConstructionQueue)
+	const Bool paidLater = queue != nullptr && paysAsBuilt( builder, whatToBuild );
+	return paidLater || whatToBuild->calcCostToBuild( player ) <= (Int)player->getMoney()->countMoney() ? CANMAKE_OK : CANMAKE_NO_MONEY;
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 54C820 clears these
+/// 5467A0 (E1): what 54C820 takes away: plants, what is marked for it, the dead; nothing INERT, nothing that has DONT_CLEAR_FOR_BUILD
 Bool RA3BuildAssistant::isRemovableForConstruction( Object *obj )
 {
-
-	// sanity
-	if( obj == nullptr )
+	if( obj == nullptr || obj->isKindOf( KINDOF_INERT ) || ( ownStepsOn() && RA3WeaponStatuses::isOn( obj, "DONT_CLEAR_FOR_BUILD" ) ) )
 		return FALSE;
-
-	if (obj->isKindOf(KINDOF_INERT))
-	{
-		DEBUG_CRASH(("should not have gotten here."));
-		return FALSE;
-	}
-
-	// all shrubbery can be removed
-	if( obj->isKindOf( KINDOF_SHRUBBERY ) )
-		return TRUE;
-
-	// anything with a kindof marked as cleared by build can be removed
-	if( obj->isKindOf( KINDOF_CLEARED_BY_BUILD ) )
-		return TRUE;
-
-	// Rubble, scrap & dead units can be cleared.
-	if( obj->isEffectivelyDead() )
-		return TRUE;
-
-	// not removable
-	return FALSE;
-
+	return obj->isKindOf( KINDOF_SHRUBBERY ) || obj->isKindOf( KINDOF_CLEARED_BY_BUILD ) || obj->isEffectivelyDead();
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 54C820
+/// 54C820 (E1), then 85A650 (the drawn trees). Of the CAN_TOPPLE, CRUSHABLE_OBSTACLE and CLEARED_BY_BUILD things whose shape meets the
+/// building's: a CAN_TOPPLE one falls away from its middle (7AE580, force 1), or goes when it cannot; another that is removable (5467A0) and not
+/// ALWAYS_SELECTABLE dies (79EA50: UNRESISTABLE, TOPPLED)
 void RA3BuildAssistant::clearRemovableForConstruction( const ThingTemplate *whatToBuild,
 																										const Coord3D *pos,
 																										Real angle )
 {
-	ObjectIterator *iter =
-			ThePartitionManager->iteratePotentialCollisions( pos,
-																											 whatToBuild->getTemplateGeometryInfo(),
-																											 angle );
-	MemoryPoolObjectHolder hold( iter );
-	for( Object *them = iter->first(); them; them = iter->next() )
+	if( !ownStepsOn() )
 	{
-
-		// UI feedback objects (always selectable) never get destroyed by construction, but also should never
-		// trip any of the other side effects of placing them in isRemovableForConstruction()
-		if( ownRulesOn() && RA3WeaponStatuses::isOn( them, "DONT_CLEAR_FOR_BUILD" ) )
-			continue;
-		if( isRuleOn( GGC_LOGIC_ENV("GGC_RA3_CLEAR_TOPPLE_OLD") ) )
-		{
-			// a tree falls away from the building's middle (7AE580); one that cannot goes. The rest of what goes dies (79EA50: UNRESISTABLE, TOPPLED).
-			// Nothing else does: not a dead unit
-			if( hasKind( them, "CAN_TOPPLE" ) )
-			{
-				RA3ToppleUpdate *topple = RA3ToppleUpdate::of( them );
-				if( topple != nullptr && topple->isAbleToBeToppled() )
-				{
-					Coord3D away;
-					away.x = them->getPosition()->x - pos->x;
-					away.y = them->getPosition()->y - pos->y;
-					away.z = 0.0f;
-					topple->applyTopplingForce( &away, 1.0f, 0 );
-				}
-				else
-					TheGameLogic->destroyObject( them );
-			}
-			else if( ( hasKind( them, "CLEARED_BY_BUILD" ) || ( hasKind( them, "CRUSHABLE_OBSTACLE" ) && hasKind( them, "SHRUBBERY" ) ) ) && !hasKind( them, "INERT" ) && !them->isKindOf( KINDOF_ALWAYS_SELECTABLE ) &&
-					!them->isEffectivelyDead() && !RA3WeaponStatuses::isOn( them, "DONT_CLEAR_FOR_BUILD" ) )
-				them->kill( DAMAGE_UNRESISTABLE, DEATH_TOPPLED );
-			continue;
-		}
-		if( isRemovableForConstruction( them ) == TRUE && !them->isKindOf( KINDOF_ALWAYS_SELECTABLE ) )
-			TheGameLogic->destroyObject( them );
-
+		clearRemovableForConstructionOld( whatToBuild, pos, angle );
+		return;
 	}
-	TheTerrainVisual->removeTreesAndPropsForConstruction(pos, whatToBuild->getTemplateGeometryInfo(), angle);
-
+	ObjectIterator *iter = ThePartitionManager->iteratePotentialCollisions( pos, whatToBuild->getTemplateGeometryInfo(), angle );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *them = iter->first(); them != nullptr; them = iter->next() )
+	{
+		const ThingTemplate *what = them->getTemplate();
+		if( isKind( what, "CAN_TOPPLE" ) )
+		{
+			Coord3D away;
+			away.set( them->getPosition()->x - pos->x, them->getPosition()->y - pos->y, 0.0f );
+			RA3ToppleUpdate *topple = RA3ToppleUpdate::of( them );
+			if( topple != nullptr && topple->isAbleToBeToppled() )
+				topple->applyTopplingForce( &away, 1.0f, 0 );
+			else
+				TheGameLogic->destroyObject( them );
+		}
+		else if( ( isKind( what, "CLEARED_BY_BUILD" ) || isKind( what, "CRUSHABLE_OBSTACLE" ) ) && !isKind( what, "ALWAYS_SELECTABLE" ) &&
+				isRemovableForConstruction( them ) && !them->isEffectivelyDead() )
+			them->kill( DAMAGE_UNRESISTABLE, DEATH_TOPPLED );
+	}
+	TheTerrainVisual->removeTreesAndPropsForConstruction( pos, whatToBuild->getTemplateGeometryInfo(), angle );
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 551B90 (its two random draws for each unit: the distance, the direction)
+/// 551B90 (E1). The outline: the building's when it is one box, else a box of its bounding radius each way. The paths through its place go
+/// first (9970D0 with 6FE6E0). Then every living unit with an AI, SELECTABLE and none of INERT, MOVE_ONLY, BASE_FOUNDATION, WALK_ON_TOP_OF_WALL, whose shape
+/// meets it: not ignore, not IMMOBILE, not at an airfield, not ALWAYS_SELECTABLE, not what 54C820 takes. An enemy's: the answer is no.
+/// A friend's or a neutral's: two draws, how far (0.5 to 1.5 times 1.4 bounding radii) and which way, and unless it is on its way
+/// somewhere or docking it is sent there
 Bool RA3BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToBuild,
 																								 const Coord3D *pos,
 																								 Real angle,
 																								 Player *playerToBuild,
 																								 const Object *ignore )
 {
-	beforeMovingObjects( whatToBuild, *pos );
-	GeometryInfo gi (GEOMETRY_BOX, false, 10, whatToBuild->getTemplateGeometryInfo().getMajorRadius(),
-		whatToBuild->getTemplateGeometryInfo().getMajorRadius());
-	if (whatToBuild->getTemplateGeometryInfo().getGeomType()==GEOMETRY_BOX) {
-		gi = whatToBuild->getTemplateGeometryInfo();
-	}
-	ObjectIterator *iter =
-			ThePartitionManager->iteratePotentialCollisions( pos,
-																											 gi,
-																											 angle );
-	Bool anyUnmovables = false;
+	if( !ownStepsOn() )
+		return moveObjectsForConstructionOld( whatToBuild, pos, angle, playerToBuild, ignore );
+
+	const GeometryInfo &shape = whatToBuild->getTemplateGeometryInfo();
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf( shape );
+	const Real round = shape.getBoundingCircleRadius();
+	GeometryInfo outline( GEOMETRY_BOX, FALSE, 10.0f, round, round );
+	if( shape.getGeomType() == GEOMETRY_BOX && ( shapes == nullptr || shapes->size() <= 1 ) )
+		outline = shape;
+	const Real clear = outline.getBoundingCircleRadius() * 1.4f;
+	dropPathsThrough( *pos, clear );
+
+	Bool allAside = TRUE;
+	ObjectIterator *iter = ThePartitionManager->iteratePotentialCollisions( pos, outline, angle );
 	MemoryPoolObjectHolder hold( iter );
-
-	Real radius = sqrt(DETMATH_pow(gi.getMajorRadius(), 2) + DETMATH_pow(gi.getMinorRadius(), 2));
-	radius *= 1.4f;	// Fudge the distance,
-
-	const Bool ownRules = ownRulesOn();
-	for( Object *them = iter->first(); them; them = iter->next() )
+	for( Object *them = iter->first(); them != nullptr; them = iter->next() )
 	{
-		if( them == ignore )
+		AIUpdateInterface *ai = them->getAIUpdateInterface();
+		if( ai == nullptr || them->isEffectivelyDead() || !isAskedToMove( them ) || them == ignore || them->isKindOf( KINDOF_IMMOBILE ) ||
+				isAtAirfield( them ) || them->isKindOf( KINDOF_ALWAYS_SELECTABLE ) || isRemovableForConstruction( them ) )
 			continue;
-		if( ownRules && ( them->isKindOf( KINDOF_IMMOBILE ) || !isAskedToMove( them ) ) )
-			continue;
-
-		//ignore land mines, cluster mines and demo traps, since you can build on them
-		// doing so will damage them during construction, by the way
-		if (them->isKindOf( KINDOF_MINE ))
-			continue;
-
-		// same story for inert things: ie, radiation fields, pings, and projectile streams (!)...
-		if (them->isKindOf(KINDOF_INERT))
-			continue;
-
-		// Skip KINDOF_ALWAYS_SELECTABLE and isRemovableForConstruction, because if it is
-		// RemovableForConstruction, it just got destroyed, and won't actually be gone until
-		// the end of the frame.  jba.
-		if ( !them->isKindOf( KINDOF_ALWAYS_SELECTABLE ) && !isRemovableForConstruction(them) )
+		if( playerToBuild->getRelationship( them->getTeam() ) == ENEMIES )
 		{
-			Relationship rel = playerToBuild->getRelationship(them->getTeam());
-
-			if (rel == NEUTRAL || rel == ALLIES)
-			{
-				// Pick a point outside of the construction and tell those fools to move there.
-				// Pick an arbitrary direction and tell the unit to move there, at a distance greater
-				// than the object's radius.
-				AIUpdateInterface *ai = them->getAIUpdateInterface();
-				if (ai)
-				{
-					// Vary the distance to move between one half the diameter of the building (roughly)
-					// and 1.5 times the diameter of the building
-					Real variedRadius = GameLogicRandomValueReal(0.5, 1.5) * radius;
-
-					Coord3D destPos;
-					Real dir = GameLogicRandomValueReal(-PI, PI);
-					Vector3 vec(variedRadius, 0, 0);
-					vec.Rotate_Z(dir);
-
-					destPos.x = pos->x + vec.X;
-					destPos.y = pos->y + vec.Y;
-					destPos.z = pos->z + vec.Z;
-
-					// note that this is an extra-special case... even if the unit's mood is "sleep"
-					// it still needs to move here. (units with an ai mood of "sleep" won't respond to
-					// any AI commands. this is a special case that ignores the "sleep" ai mood.) (srj)
-					onToldAside( them );
-					// (755BD0: not one that is on its way somewhere; its draws were made)
-					if( !ownRules || !RA3Push::stillMoving( them ) )
-						ai->aiMoveToPositionEvenIfSleeping(&destPos, CMD_FROM_AI);
-				}
-				else
-				{
-					anyUnmovables = true;
-				}
-
-			}
-			else
-			{
-				anyUnmovables = true;
-			}
+			allAside = FALSE;
+			continue;
 		}
+		const Real distance = GameLogicRandomValueReal( 0.5f, 1.5f ) * clear;
+		const Real heading = GameLogicRandomValueReal( -PI, PI );
+		Vector3 off( distance, 0.0f, 0.0f );
+		off.Rotate_Z( heading );
+		if( RA3Push::stillMoving( them ) || isDocking( ai ) )
+			continue;
+		Coord3D to;
+		to.set( pos->x + off.X, pos->y + off.Y, pos->z + off.Z );
+		onToldAside( them );
+		ai->aiMoveToPositionEvenIfSleeping( &to, CMD_FROM_AI );
 	}
+	return allAside;
+}
 
-	return !anyUnmovables;
+/// 9970D0 with 6FE6E0 and 691DA0 (E1 + E2): a unit whose way still to go comes within radius of pos loses its path, and its move asks for a new
+/// one; not one that 551B90 has sent aside itself (AI+496). GGC_RA3_PLACE_DROPPATH_OLD=1: the paths stay
+void RA3BuildAssistant::dropPathsThrough( const Coord3D &pos, Real radius ) const
+{
+	if( !placeDropPathOn() )
+		return;
+	for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+	{
+		RA3AIUpdateInterface *ai = losesPath( obj ) ? RA3AIUpdateInterface::of( obj ) : nullptr;
+		if( ai == nullptr || ai->ra3SentAside() || ai->getPath() == nullptr || !RA3Path::of( ai->getPath() )->ra3PassesWithin( pos, radius ) )
+			continue;
+		ai->destroyPath();
+		ai->getRA3PushState().blockedMark = false;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1424,148 +704,47 @@ Bool RA3BuildAssistant::clearForConstruction( const ThingTemplate *whatToBuild, 
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 54E400
+/// 54E400 (E1): a STRUCTURE, not NOT_SELLABLE, finished, not sold yet, alive. It is SOLD from now on, what it was at stops, each of its
+/// modules hears of it (its queue's money comes back, what is in it comes out, what is parked on it dies, the sale's own time begins:
+/// 7BC6E0), its price is paid (RA3StructureSellUpdate::begin). A badly damaged one that somebody hit in the last 4 seconds is his kill
 void RA3BuildAssistant::sellObject( Object *obj )
 {
-
-	// sanity
-	if( obj == nullptr )
-		return;
-
-	// we can only sell structures ... sanity check this
-	if( obj->isKindOf( KINDOF_STRUCTURE ) == FALSE )
-		return;
-
-	if( ownRulesOn() )
+	if( !ownStepsOn() )
 	{
-		// (nothing about its unpacking: that is the button's, 83AFE0)
-		if( obj->isEffectivelyDead() || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) )
-			return;
-		const char *all = GGC_LOGIC_ENV("GGC_RA3_SELLALL");
-		if( !( all != nullptr && all[0] == '1' ) && TheSageAssetManager && TheSageAssetManager->gameObjectKindOf( obj->getTemplate()->getName().str(), "NOT_SELLABLE" ) )
-			return;
+		sellObjectOld( obj );
+		return;
 	}
-	else if( !isSellable( obj ) )
+	const char *all = GGC_LOGIC_ENV("GGC_RA3_SELLALL");
+	if( obj == nullptr || !obj->isKindOf( KINDOF_STRUCTURE ) || ( isKind( obj->getTemplate(), "NOT_SELLABLE" ) && !( all != nullptr && all[0] == '1' ) ) )
+		return;
+	if( obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) || obj->isEffectivelyDead() )
 		return;
 
-	// if object already has an entry in the sell list, we shouldn't try to sell it again
-	ObjectSellInfo *sellInfo = nullptr;
-	ObjectSellListIterator it;
-	for( it = m_sellList.begin(); it != m_sellList.end(); ++it )
-	{
-
-		sellInfo = (*it);
-		if( sellInfo->m_id == obj->getID() )
-			break;
-		else
-			sellInfo = nullptr;
-
-	}
-	if( sellInfo != nullptr )
-		return;
-
-	Bool begun = FALSE;
-	RA3StructureSellUpdate *sell = RA3StructureSellUpdate::of( obj );		// its own time and look
-	const Bool ownSale = sell != nullptr;
-	if( ownSale )
-		begun = sell->begin();
-	if( ownSale )
-	{
-		if( !begun )
-			return;
-	}
-	else
-	{
-
-	// set the construction percent of this object just below 100.0% so we can start counting down
 	obj->setConstructionPercent( 99.9f );
-
-	// add this object to the list of objects being sold
-	sellInfo = newInstance(ObjectSellInfo);
-	sellInfo->m_id = obj->getID();
-	sellInfo->m_sellFrame = TheGameLogic->getFrame();
-	m_sellList.push_front( sellInfo );
-
-	//
-	// set the model condition in the drawable for this object that will show the buildup
-	// scaffold and adjust the model height by construction percent
-	//
-	obj->setModelConditionFlags( MAKE_MODELCONDITION_MASK2( MODELCONDITION_PARTIALLY_CONSTRUCTED, MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED) );
-
-	}
-
-#if RETAIL_COMPATIBLE_AIGROUP
-	//
-	// set this object as under de-construction (sold).  It is still a legal target, since you get the money at
-	// the completion of sale.
-	//
+	// (off the selections before it is UNSELECTABLE: ours would not take it off after)
+	TheGameLogic->deselectObject( obj, PLAYERMASK_ALL, TRUE );
 	obj->setStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_SOLD, OBJECT_STATUS_UNSELECTABLE ) );
-#endif
+	if( AIUpdateInterface *ai = obj->getAI() )
+		ai->aiIdle( CMD_FROM_AI );
 
-	// TheSuperHackers @bugfix Mauller 27/06/2025 we need to deselect the object before setting it as unselectable
-	// If the object is set unselectable too soon, it fails to be removed from the selection group
-
-	// for everybody, unselect them at this time.  You can't just deselect a drawable.  Selection is a logic property.
-	TheGameLogic->deselectObject(obj, PLAYERMASK_ALL, TRUE);
-
-#if !RETAIL_COMPATIBLE_AIGROUP
-	//
-	// set this object as under de-construction (sold).  It is still a legal target, since you get the money at
-	// the completion of sale.
-	//
-	obj->setStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_SOLD, OBJECT_STATUS_UNSELECTABLE ) );
-#endif
-
-	//
-	// set the animation durations so that the regular build up loop animations can be
-	// done a bit faster for selling
-	//
-	Drawable *draw = obj->getDrawable();
-	if( draw && !ownSale )
-		draw->setAnimationLoopDuration( TOTAL_FRAMES_TO_SELL_OBJECT / 2 );
-
-	// We also need to refund all production for the object at start-of-sell time
-	ProductionUpdateInterface *production = obj->getProductionUpdateInterface();
-	if ( production )
-	{
-		production->cancelAndRefundAllProduction();
-	}
-
-	// Tell the contain module so it can decide what to do.
-	ContainModuleInterface* contain = obj->getContain();
-	if( contain )
-	{
+	if( ProductionUpdateInterface *queue = obj->getProductionUpdateInterface() )
+		queue->cancelAndRefundAllProduction();
+	if( ContainModuleInterface *contain = obj->getContain() )
 		contain->onSelling();
-	}
+	for( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
+		if( ParkingPlaceBehaviorInterface *places = (*m)->getParkingPlaceBehaviorInterface() )
+			places->killAllParkedUnits();
+	if( RA3StructureSellUpdate *sale = RA3StructureSellUpdate::of( obj ) )
+		sale->begin();
 
-	// Tell it to stop attacking or anything else it is doing
-	if( obj->getAI() )
-		obj->getAI()->aiIdle(CMD_FROM_AI);
-
-	// if it has parking places, kill anything parked there.
-	for (BehaviorModule** i = obj->getBehaviorModules(); *i; ++i)
-	{
-		ParkingPlaceBehaviorInterface* pp = (*i)->getParkingPlaceBehaviorInterface();
-		if (pp)
-		{
-			pp->killAllParkedUnits();
-			break;
-		}
-	}
-
-	// destroy any mines that are owned by this structure, right now.
-	// unfortunately, structures don't keep list of mines they own, so we must do
-	// this the hard way :-( [fortunately, this doesn't happen very often, so this
-	// is probably an acceptable, if icky, solution.] (srj)
-	for (Object* mine = TheGameLogic->getFirstObject(); mine; mine = mine->getNextObject())
-	{
-		if (mine->isKindOf(KINDOF_MINE))
-		{
-			if (mine->getProducerID() == obj->getID())
-			{
-				TheGameLogic->destroyObject(mine);
-			}
-		}
-	}
-
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const UnsignedInt *hitAt = body != nullptr && body->getDamageState() >= BODY_REALLYDAMAGED ? body->getLastDamageTimestamp() : nullptr;
+	if( hitAt != nullptr && *hitAt != 0xFFFFFFFFu && *hitAt + 4 * LOGICFRAMES_PER_SECOND >= TheGameLogic->getFrame() )		// (7188A0)
+		if( const DamageInfo *hit = body->getLastDamageInfo() )
+			if( Object *hitter = TheGameLogic->findObjectByID( hit->in.m_sourceID ) )
+				hitter->scoreTheKill( obj );
 }
+
+//-------------------------------------------------------------------------------------------------
+// GGC_RA3_BUILD_STEPS_OLD=1, the older switches, Command & Conquer 3 and Kane's Wrath
+#include "RA3BuildAssistantOld.inl"

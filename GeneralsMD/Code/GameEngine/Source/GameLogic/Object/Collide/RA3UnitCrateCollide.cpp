@@ -18,7 +18,7 @@
 
 // ---------------------------------------------------------------------------
 // RA3UnitCrateCollide.cpp -- 1:1 Red Alert 3 module for UnitCrateCollide.xsd
-// (retail 0x006E7010).
+// (1.12: vtable C408F8).
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
@@ -37,6 +37,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 
+#include "RA3UnitCrateCollideOld.inl"
+
 //-------------------------------------------------------------------------------------------------
 RA3UnitCrateCollide::RA3UnitCrateCollide(Thing *thing, const ModuleData *moduleData)
 	: RA3CrateCollide(thing, moduleData)
@@ -49,50 +51,34 @@ RA3UnitCrateCollide::~RA3UnitCrateCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6E7010, E1) UnitCount of UnitType, or of the collector's own kind when there is no such type, for the collector's player's default
+/// team; each at a free place found within 20 of the collector (866350: Generals' findPositionAround, as here), turned as he is
 Bool RA3UnitCrateCollide::executeCrateBehavior(Object *other)
 {
-	const UnsignedInt unitCount = getRA3UnitCrateCollideModuleData()->m_unitCount;
-	const ThingTemplate *unitType = TheThingFactory->findTemplate(getRA3UnitCrateCollideModuleData()->m_unitType);
-	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
-	const Bool ra3Crate = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
-	if (unitType == nullptr && ra3Crate && other != nullptr)
-		unitType = other->getTemplate();
+	if (!ownEffect())
+		return executeCrateBehaviorOld(other);
 
-	if (unitType == nullptr)
+	const RA3UnitCrateCollideModuleData *d = getRA3UnitCrateCollideModuleData();
+	const ThingTemplate *kind = TheThingFactory->findTemplate(d->m_unitType);
+	if (kind == nullptr)
+		kind = other->getTemplate();
+	if (kind == nullptr)
 		return FALSE;
 
-	for (UnsignedInt unitIndex = 0; unitIndex < unitCount; ++unitIndex)
+	for (UnsignedInt left = d->m_unitCount; left != 0; --left)
 	{
-		Team *creationTeam = other->getControllingPlayer()->getDefaultTeam();
-		Object *newObj = TheThingFactory->newObject(unitType, creationTeam);
-		if (newObj)
-		{
-			Coord3D creationPoint = *other->getPosition();
-			if (ra3Crate)
-			{
-				// Retail 0x006E7010: offset (0, 20) from picker without findPositionAround RNG draws
-				creationPoint.y += 20.0f;
-			}
-			else
-			{
-				FindPositionOptions fpOptions;
-				fpOptions.minRadius = 0.0f;
-				fpOptions.maxRadius = 20.0f;
-				ThePartitionManager->findPositionAround(&creationPoint, &fpOptions, &creationPoint);
-			}
-
-			newObj->setOrientation(other->getOrientation());
-			newObj->setPosition(&creationPoint);
-		}
+		Object *unit = TheThingFactory->newObject(kind, other->getControllingPlayer()->getDefaultTeam());
+		if (unit == nullptr)
+			continue;
+		Coord3D place = *other->getPosition();
+		FindPositionOptions around;
+		around.minRadius = 0.0f;
+		around.maxRadius = 20.0f;
+		ThePartitionManager->findPositionAround(&place, &around, &place);
+		unit->setOrientation(other->getOrientation());
+		unit->setPosition(&place);
 	}
-
-	if (TheAudio != nullptr)
-	{
-		AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_crateFreeUnit;
-		soundToPlay.setObjectID(other->getID());
-		TheAudio->addAudioEvent(&soundToPlay);
-	}
-
+	soundFor(other);
 	return TRUE;
 }
 

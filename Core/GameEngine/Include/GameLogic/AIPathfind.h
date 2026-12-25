@@ -154,7 +154,6 @@ public:
 
 	void removeUnitFromPathfindMap( Object *obj );	///< De-classify the given mobile unit's cells in the map
 	virtual void updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer) = 0;		///< Update the given mobile unit's cells in the map
-	virtual void updateAircraftGoal( Object *obj, const Coord3D *newGoalPos) = 0;		///< Update the given aircraft unit's cells in the map
 	virtual void removeGoal( Object *obj) = 0;		///< Removes the given mobile unit's goal cells in the map
 	virtual void updatePos( Object *obj, const Coord3D *newPos) = 0;		///< Update the given mobile unit's cells in the map
 	virtual void removePos( Object *obj) = 0;		///< Removes the unit's position cells from the map

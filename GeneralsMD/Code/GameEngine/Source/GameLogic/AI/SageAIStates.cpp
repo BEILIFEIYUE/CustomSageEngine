@@ -2129,6 +2129,8 @@ static void ra3MoveGoesOn( Object *obj )
 
 StateReturnType SageAIInternalMoveToState::onEnter()
 {
+	if (plainStates112())
+		return enter112();
 	m_ambientPlayingHandle = AHSV_Error;
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
@@ -2285,6 +2287,11 @@ void SageAIInternalMoveToState::startMoveSound()
  */
 void SageAIInternalMoveToState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exit112();
+		return;
+	}
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
 
@@ -2326,6 +2333,8 @@ void SageAIInternalMoveToState::onExit( StateExitType status )
  */
 StateReturnType SageAIInternalMoveToState::update()
 {
+	if (plainStates112())
+		return update112();
 
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
@@ -2954,6 +2963,8 @@ Bool SageAIInternalMoveToState::getAdjustsDestination() const
 /// 7F0460: as 1.12 (7A9580 also takes the machine's second point, +72, when it has one)
 Bool SageAIInternalMoveToState::computePath()
 {
+	if (plainStates112())
+		return computePath112();
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
 
@@ -2971,8 +2982,8 @@ void SageAIInternalMoveToState::crc( Xfer *xfer )
 //----------------------------------------------------------------------------------------------------------
 void SageAIInternalMoveToState::xfer( Xfer *xfer )
 {
-  // version
-  XferVersion currentVersion = 1;
+  // version (2: 1.12's last three; 1 where it is not 1.12's, as before)
+  XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !plainStates112() ? 1 : 2;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -2984,12 +2995,21 @@ void SageAIInternalMoveToState::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt(&m_pathTimestamp);
 	xfer->xferUnsignedInt(&m_blockedRepathTimestamp);
 	xfer->xferBool(&m_adjustDestinations);
+	if (version >= 2)
+	{
+		xfer->xferBool(&m_hasPathGoal);
+		xfer->xferBool(&m_turning);
+		xfer->xferReal(&m_turnAngle);
+	}
+	else
+		m_hasPathGoal = TRUE;
 }
 
 //----------------------------------------------------------------------------------------------------------
 void SageAIInternalMoveToState::loadPostProcess()
 {
-	startMoveSound();
+	if (!plainStates112())		// (a start's sound is not begun again)
+		startMoveSound();
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -3036,6 +3056,8 @@ SageAIMoveToState::SageAIMoveToState(StateMachine *machine) : m_isMoveTo(true), 
 /// 817EC0: as 1.12 but for the formation speed (none there; so with sageAIStates112)
 StateReturnType SageAIMoveToState::onEnter()
 {
+	if (plainStates112())
+		return enterMove112();
 
 	//Kris: 7/01/03 (Temporary debug hook for units not being able to leave maps)
 	if( getMachineOwner()->testStatus( OBJECT_STATUS_RIDER8 ) )
@@ -3084,6 +3106,8 @@ StateReturnType SageAIMoveToState::onEnter()
 /// 8089F0: as 1.12 but for the mood's attack-move (none there; so with sageAIStates112)
 StateReturnType SageAIMoveToState::update()
 {
+	if (plainStates112())
+		return updateMove112();
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
 
 	//Kris: 7/01/03 (Temporary debug hook for units not being able to leave maps)
@@ -3151,6 +3175,11 @@ StateReturnType SageAIMoveToState::update()
 /// 8089B0
 void SageAIMoveToState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitMove112();
+		return;
+	}
 	SageAIInternalMoveToState::onExit( status );
 	// OpenCNC (rules 4, R40D-6) Generals' move to a point stands for the original's state 1 UnitAIMoveToGoalState (cleanup
 	// 7F6D30, E1: no path kept without status 157), not for SageAIInternalMoveToState's 808370 (SageAIAttackMoveToState too)
@@ -3165,6 +3194,8 @@ void SageAIMoveToState::onExit( StateExitType status )
 /// 818070: as 1.12; it also sets the model condition 150 MOVING_OUT_OF_THE_WAY (ours has none)
 StateReturnType SageAIMoveOutOfTheWayState::onEnter()
 {
+	if (plainStates112())
+		return enterAside112();
 	setAdjustsDestination(true);
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
@@ -3181,6 +3212,8 @@ StateReturnType SageAIMoveOutOfTheWayState::onEnter()
 /// 7F05D0: only the waiting flag there
 Bool SageAIMoveOutOfTheWayState::computePath()
 {
+	if (plainStates112())
+		return m_waitingForPath = true;		// (7F05D0)
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
 	m_waitingForPath = true;
@@ -3195,6 +3228,8 @@ Bool SageAIMoveOutOfTheWayState::computePath()
 /// 808CD0: the base's alone there
 StateReturnType SageAIMoveOutOfTheWayState::update()
 {
+	if (plainStates112())
+		return update112();
 	if (getMachineOwner()->isEffectivelyDead()) {
 		return STATE_SUCCESS;
 	}
@@ -3205,6 +3240,11 @@ StateReturnType SageAIMoveOutOfTheWayState::update()
 /// 808CE0: as 1.12; the model condition 150 off
 void SageAIMoveOutOfTheWayState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitAside112();
+		return;
+	}
 	SageAIInternalMoveToState::onExit(status);
 	RA3Push::onMoveStateExit( getMachineOwner() );	// (OpenCNC, rules 4 M3: 803120's 86 as SageAIMoveToState)
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
@@ -3245,6 +3285,8 @@ void SageAIMoveAndTightenState::loadPostProcess()
 /// 8180F0: as 1.12
 StateReturnType SageAIMoveAndTightenState::onEnter()
 {
+	if (plainStates112())
+		return enterTighten112();
 	setAdjustsDestination(false);
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
@@ -3260,6 +3302,8 @@ StateReturnType SageAIMoveAndTightenState::onEnter()
 /// 808D60: as 1.12
 StateReturnType SageAIMoveAndTightenState::update()
 {
+	if (plainStates112())
+		return updateTighten112();
 	if (m_checkForPath) {
 		Object *obj = getMachineOwner();
 		AIUpdateInterface *ai = obj->getAI();
@@ -3276,6 +3320,8 @@ StateReturnType SageAIMoveAndTightenState::update()
 /// 7A8B70: always yes there
 Bool SageAIMoveAndTightenState::computePath()
 {
+	if (plainStates112())
+		return true;		// (7A8B70)
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
 	if (ai->isBlockedAndStuck()) {
@@ -3295,6 +3341,8 @@ Bool SageAIMoveAndTightenState::computePath()
 /// 8181E0: as 1.12
 StateReturnType SageAIMoveAwayFromRepulsorsState::onEnter()
 {
+	if (plainStates112())
+		return enterAway112();
 	setAdjustsDestination(false);
 	Object *obj = getMachineOwner();
 	Object* enemy = TheAI->findClosestRepulsor(getMachineOwner(), obj->getVisionRange());
@@ -3319,6 +3367,8 @@ StateReturnType SageAIMoveAwayFromRepulsorsState::onEnter()
 /// 808E00: as 1.12
 StateReturnType SageAIMoveAwayFromRepulsorsState::update()
 {
+	if (plainStates112())
+		return updateAway112();
 	if (m_checkForPath) {
 		Object *obj = getMachineOwner();
 		AIUpdateInterface *ai = obj->getAI();
@@ -3347,6 +3397,11 @@ Bool SageAIMoveAwayFromRepulsorsState::computePath()
 /// 808E50: as 1.12
 void SageAIMoveAwayFromRepulsorsState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitAway112();
+		return;
+	}
 	SageAIInternalMoveToState::onExit( status );
 	Object *obj = getMachineOwner();
 	if (obj)
@@ -3479,6 +3534,8 @@ SageAIAttackMoveToState::SageAIAttackMoveToState( StateMachine *machine ) : Sage
 	m_isMoveTo = false;
 	m_frameToSleepUntil = 0;
 	m_retryCount = ATTACK_RETRY_COUNT;
+	m_orderedObject = INVALID_ID;
+	m_orderedPosition.zero();
 	m_attackMoveMachine = newInstance(SageAIAttackMoveStateMachine)(getMachineOwner(), "AIAttackMoveMachine");
 	m_attackMoveMachine->initDefaultState();
 }
@@ -3498,7 +3555,7 @@ void SageAIAttackMoveToState::crc( Xfer *xfer )
 void SageAIAttackMoveToState::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 2;
+  XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !plainStates112() ? 2 : 3;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -3510,6 +3567,10 @@ void SageAIAttackMoveToState::xfer( Xfer *xfer )
 		xfer->xferInt(&m_retryCount);
 	}
 	xfer->xferSnapshot(m_attackMoveMachine);
+	if (version>=3) {
+		xfer->xferObjectID(&m_orderedObject);
+		xfer->xferCoord3D(&m_orderedPosition);
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -3533,6 +3594,8 @@ AsciiString SageAIAttackMoveToState::getName(  ) const
 /// 81A990: as 1.12
 StateReturnType SageAIAttackMoveToState::onEnter()
 {
+	if (plainStates112())
+		return enterAttackMove112();
 	Object *owner = getMachineOwner();
 	AIUpdateInterface *ai = owner->getAI();
 	m_attackMoveMachine->clear();
@@ -3553,6 +3616,11 @@ StateReturnType SageAIAttackMoveToState::onEnter()
 /// 80C1E0: as 1.12
 void SageAIAttackMoveToState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitAttackMove112();
+		return;
+	}
 	m_attackMoveMachine->setState(AI_IDLE);
 	SageAIMoveToState::onExit(status);
 	if ( RA3AIUpdateInterface::ra3AttackMoveMc153On() )	// (rules 4, result-A package 1: 80C1E0)
@@ -3563,6 +3631,8 @@ void SageAIAttackMoveToState::onExit( StateExitType status )
 /// 823B90: as 1.12 but for the jets' reload test (none there) and the distance given up at (160 there)
 StateReturnType SageAIAttackMoveToState::update()
 {
+	if (plainStates112())
+		return updateAttackMove112();
 
 	Object *owner = getMachineOwner();
 	AIUpdateInterface *ai = owner->getAI();
@@ -3885,6 +3955,8 @@ void SageAIFollowWaypointPathState::loadPostProcess()
 /// 81AB30: as 1.12 but for the group offset (the kept one for a unit with a formation, else at most 300 long)
 StateReturnType SageAIFollowWaypointPathState::onEnter()
 {
+	if (plainStates112())
+		return enterWay112();
 	m_appendGoalPosition = false; // not moving off the map at this point.
 	m_priorWaypoint = nullptr;
 	m_currentWaypoint = ((AIStateMachine *)getMachine())->getGoalWaypoint();
@@ -3972,6 +4044,11 @@ StateReturnType SageAIFollowWaypointPathState::onEnter()
 /// 80C4A0: precise height off; the ultra accuracy is not touched there
 void SageAIFollowWaypointPathState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitWay112();
+		return;
+	}
 	SageAIInternalMoveToState::onExit( status );
 
 	// turn off precision-z-pos when we exit, just in case.
@@ -3987,6 +4064,8 @@ void SageAIFollowWaypointPathState::onExit( StateExitType status )
 /// 823F20: as 1.12 but for the mood's attack-follow (none there; so with sageAIStates112)
 StateReturnType SageAIFollowWaypointPathState::update()
 {
+	if (plainStates112())
+		return updateWay112();
 	if (m_framesSleeping>0) {
 		m_framesSleeping--;
 		return STATE_CONTINUE;
@@ -4165,6 +4244,8 @@ void SageAIFollowWaypointPathExactState::loadPostProcess()
 /// 81ADD0: as 1.12; its goal is then the path's last point
 StateReturnType SageAIFollowWaypointPathExactState::onEnter()
 {
+	if (plainStates112())
+		return enterExact112();
 	const Waypoint *currentWaypoint = ((AIStateMachine *)getMachine())->getGoalWaypoint();
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
 
@@ -4213,6 +4294,11 @@ StateReturnType SageAIFollowWaypointPathExactState::onEnter()
 /// 80C520: as 1.12
 void SageAIFollowWaypointPathExactState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitExact112();
+		return;
+	}
 	SageAIInternalMoveToState::onExit( status );
 
 	// turn off precision-z-pos when we exit, just in case.
@@ -4228,6 +4314,8 @@ void SageAIFollowWaypointPathExactState::onExit( StateExitType status )
 /// 80C570: as 1.12
 StateReturnType SageAIFollowWaypointPathExactState::update()
 {
+	if (plainStates112())
+		return updateExact112();
 
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
 	if (ai) ai->setCanPathThroughUnits(true);
@@ -4294,6 +4382,8 @@ AsciiString SageAIAttackFollowWaypointPathState::getName(  ) const
 /// 81AF40: as 1.12
 StateReturnType SageAIAttackFollowWaypointPathState::onEnter()
 {
+	if (plainStates112())
+		return enterAttackWay112();
 	m_attackFollowMachine->clear();
 	m_attackFollowMachine->setState( AI_IDLE );
 
@@ -4304,6 +4394,8 @@ StateReturnType SageAIAttackFollowWaypointPathState::onEnter()
 /// 8241F0: as 1.12
 StateReturnType SageAIAttackFollowWaypointPathState::update()
 {
+	if (plainStates112())
+		return updateAttackWay112();
 
 	Object *owner = getMachineOwner();
 	AIUpdateInterface *ai = owner->getAI();
@@ -4369,6 +4461,11 @@ StateReturnType SageAIAttackFollowWaypointPathState::update()
 /// 80C660: as 1.12
 void SageAIAttackFollowWaypointPathState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitAttackWay112();
+		return;
+	}
 	m_attackFollowMachine->setState(AI_IDLE);
 	SageAIFollowWaypointPathState::onExit(status);
 }
@@ -4403,6 +4500,8 @@ void SageAIWanderState::loadPostProcess()
 /// 81AF70: as 1.12 (its cells are 20 wide; so with sageAIStates112)
 StateReturnType SageAIWanderState::onEnter()
 {
+	if (plainStates112())
+		return enterWander112();
 	m_currentWaypoint = ((AIStateMachine *)getMachine())->getGoalWaypoint();
 
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
@@ -4429,6 +4528,8 @@ StateReturnType SageAIWanderState::onEnter()
 /// 80C6B0: as 1.12; it also sets the model condition 147 WANDER
 StateReturnType SageAIWanderState::update()
 {
+	if (plainStates112())
+		return updateWander112();
 	// do movement
 	Object *obj = getMachineOwner();
 	StateReturnType status = SageAIInternalMoveToState::update();
@@ -4474,6 +4575,11 @@ StateReturnType SageAIWanderState::update()
 /// 80C830: as 1.12; the condition off, the locomotor set back to 0
 void SageAIWanderState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitWander112();
+		return;
+	}
 	SageAIFollowWaypointPathState::onExit( status );
 }
 
@@ -4508,6 +4614,8 @@ void SageAIWanderInPlaceState::loadPostProcess()
 /// 81B0A0: as 1.12 (its cells are 20 wide; so with sageAIStates112)
 StateReturnType SageAIWanderInPlaceState::onEnter()
 {
+	if (plainStates112())
+		return enterPlace112();
 	m_origin = *getMachineOwner()->getPosition();
 
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
@@ -4535,6 +4643,8 @@ StateReturnType SageAIWanderInPlaceState::onEnter()
 /// 81B1C0: as 1.12 (its cells are 20 wide; so with sageAIStates112)
 StateReturnType SageAIWanderInPlaceState::update()
 {
+	if (plainStates112())
+		return updatePlace112();
 	// do movement
 	StateReturnType status = SageAIInternalMoveToState::update();
 
@@ -4575,6 +4685,11 @@ StateReturnType SageAIWanderInPlaceState::update()
 /// 80C8B0: as 1.12; the locomotor set back to 0
 void SageAIWanderInPlaceState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitPlace112();
+		return;
+	}
 	SageAIInternalMoveToState::onExit( status );
 }
 
@@ -4608,6 +4723,8 @@ void SageAIPanicState::loadPostProcess()
 /// 81B300: as 1.12 (its cells are 20 wide; so with sageAIStates112)
 StateReturnType SageAIPanicState::onEnter()
 {
+	if (plainStates112())
+		return enterPanic112();
 	m_currentWaypoint = ((AIStateMachine *)getMachine())->getGoalWaypoint();
 
 	Object *obj = getMachineOwner();
@@ -4640,6 +4757,8 @@ StateReturnType SageAIPanicState::onEnter()
 /// 80C8F0: as 1.12 (its cells are 20 wide; so with sageAIStates112)
 StateReturnType SageAIPanicState::update()
 {
+	if (plainStates112())
+		return updatePanic112();
 	// do movement
 	StateReturnType status = SageAIInternalMoveToState::update();
 
@@ -4687,6 +4806,11 @@ StateReturnType SageAIPanicState::update()
 /// 80CA30: as 1.12
 void SageAIPanicState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitPanic112();
+		return;
+	}
 	Object *obj = getMachineOwner();
 	obj->clearModelConditionState(MODELCONDITION_PANICKING);
 	SageAIInternalMoveToState::onExit( status );
@@ -4723,6 +4847,8 @@ void SageAIFollowPathState::loadPostProcess()
 /// 81A090: as 1.12 but for the formation speed (none there) and the cell (20 there; so with sageAIStates112)
 StateReturnType SageAIFollowPathState::onEnter()
 {
+	if (plainStates112())
+		return enterPath112();
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
 
@@ -4798,6 +4924,11 @@ StateReturnType SageAIFollowPathState::onEnter()
 /// 80BA70: as 1.12
 void SageAIFollowPathState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitPath112();
+		return;
+	}
 	// (rules 4, F-21c corrected) the empty 6 (onEnter) began no move: none ended here
 	const AIUpdateInterface *ra3Ai = getMachineOwner()->getAI();
 	if (!(m_index == 0 && ra3Ai && ra3Ai->friend_getGoalPathPosition( 0 ) == nullptr && RA3AIUpdateInterface::ra3OneSlotOn() &&
@@ -4830,6 +4961,8 @@ void SageAIFollowPathState::onExit( StateExitType status )
 /// 80BB10: as 1.12 but for the cell (20 there; so with sageAIStates112)
 StateReturnType SageAIFollowPathState::update()
 {
+	if (plainStates112())
+		return updatePath112();
 	// (rules 4, F-21c corrected) entered with an empty path (onEnter): nothing to do till the next command (its goal path is
 	// only changed by a new command, which leaves this state first)
 	if (m_index == 0 && getMachineOwner()->getAI() && getMachineOwner()->getAI()->friend_getGoalPathPosition( 0 ) == nullptr &&
@@ -4959,6 +5092,8 @@ void SageAIMoveAndEvacuateState::loadPostProcess()
 /// 81A910: as 1.12 but for the lock (none there; so with sageAIStates112)
 StateReturnType SageAIMoveAndEvacuateState::onEnter()
 {
+	if (plainStates112())
+		return enterEvacuate112();
 	Object *obj = getMachineOwner();
 
 	if (!sageAIStates112())	// (81A910: not locked, a new order takes it)
@@ -4979,6 +5114,8 @@ StateReturnType SageAIMoveAndEvacuateState::onEnter()
 /// 830680
 StateReturnType SageAIMoveAndEvacuateState::update()
 {
+	if (plainStates112())
+		return updateEvacuate112();
 	Object *obj = getMachine()->getOwner();
 	if (obj->isEffectivelyDead())
 	{
@@ -5012,6 +5149,11 @@ StateReturnType SageAIMoveAndEvacuateState::update()
 /// 80C080: as 1.12
 void SageAIMoveAndEvacuateState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitEvacuate112();
+		return;
+	}
 	getMachine()->unlock();
 	getMachine()->setGoalPosition(&m_origin); // In case we follow with a SageAIMoveAndDeleteState.
 	SageAIInternalMoveToState::onExit( status );
@@ -5046,6 +5188,8 @@ void SageAIMoveAndDeleteState::loadPostProcess()
 /// 81AA70: as 1.12; it also sets the model conditions 143 MOVING and 151 RUNNING_OFF_MAP
 StateReturnType SageAIMoveAndDeleteState::onEnter()
 {
+	if (plainStates112())
+		return enterDelete112();
 	setAdjustsDestination(false);
 	getMachine()->lock("SageAIMoveAndDeleteState::onEnter");
 	// if we have a goal object, move to it, otherwise move to goal position
@@ -5061,6 +5205,8 @@ StateReturnType SageAIMoveAndDeleteState::onEnter()
 /// 823E70: as 1.12
 StateReturnType SageAIMoveAndDeleteState::update()
 {
+	if (plainStates112())
+		return updateDelete112();
 	Object *obj = getMachine()->getOwner();
 	if (obj->isEffectivelyDead())
 	{
@@ -5092,6 +5238,11 @@ StateReturnType SageAIMoveAndDeleteState::update()
 /// 80D4D0: as 1.12
 void SageAIMoveAndDeleteState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitDelete112();
+		return;
+	}
 	getMachine()->unlock();
 	SageAIInternalMoveToState::onExit( status );
 }
@@ -5421,6 +5572,8 @@ void SageAIExitState::loadPostProcess()
 /// 7F1580: as 1.12
 StateReturnType SageAIExitState::onEnter()
 {
+	if (plainStates112())
+		return enterExit112();
 	m_entryToClear = INVALID_ID;
 
 	Object* obj = getMachineOwner();
@@ -5445,6 +5598,8 @@ StateReturnType SageAIExitState::onEnter()
 /// 7F15D0: as 1.12
 StateReturnType SageAIExitState::update()
 {
+	if (plainStates112())
+		return updateExit112();
 
 	// update the goal position to coincide with the GoalObject
 	Object* obj = getMachineOwner();
@@ -5493,6 +5648,11 @@ StateReturnType SageAIExitState::update()
 /// 824F20: as 1.12; the machine's goal object cleared there
 void SageAIExitState::onExit( StateExitType status )
 {
+	if (plainStates112())
+	{
+		exitExit112();
+		return;
+	}
 	Object* obj = getMachineOwner();
 
 	// use this, rather than getMachineGoalObject, in case the goal
@@ -5537,6 +5697,8 @@ void SageAIFaceState::loadPostProcess()
 /// 7F1D40: as 1.12
 StateReturnType SageAIFaceState::onEnter()
 {
+	if (plainStates112())
+		return enterFace112();
 	Object* source = getMachineOwner();
 
 	AIUpdateInterface* ai = source->getAI();
@@ -5562,6 +5724,8 @@ void SageAIFaceState::onExit( StateExitType status )
 /// 830B40: as 1.12
 StateReturnType SageAIFaceState::update()
 {
+	if (plainStates112())
+		return updateFace112();
 
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();

@@ -2167,6 +2167,46 @@ int tableBone(const std::map<Int, std::vector<std::string>> &table, Int slotId, 
 	return 1;
 }
 
+/// (8F7C50, 90B7C0) GGC_RA3_WEAPON_FIRE_DRAW_OLD=1: a shot's effects at its launch bone when it has no WeaponFireFXBone, its recoil begun
+/// anew while it goes on, as before
+bool weaponFireDrawOn()
+{
+	static const bool old = getenv("GGC_RA3_WEAPON_FIRE_DRAW_OLD") && getenv("GGC_RA3_WEAPON_FIRE_DRAW_OLD")[0] == '1';
+	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+/// (8F7AA0 on the barrels 90A790 makes, E1) the bone a barrel's shot shows its effects at: <WeaponFireFXBone><barrel + 1>, or the one before's
+/// when it has none but a muzzle flash; without numbered barrels the bone itself. A barrel past the last counts as the first. No launch bone
+/// stands in for it. -1: none
+int fireFXPivot(const ModelState &ms, Int slotId, Int ordering, Int barrel, const RestPose &rp)
+{
+	auto cell = [&](const std::map<Int, std::vector<std::string>> &t) -> std::string
+	{
+		auto it = t.find(slotId);
+		return it != t.end() && ordering >= 0 && ordering < (Int)it->second.size() ? it->second[ordering] : std::string();
+	};
+	const std::string fire = cell(ms.fireFXTable), launch = cell(ms.launchTable), recoil = cell(ms.recoilTable), muzzle = cell(ms.muzzleFlashTable);
+	if (fire.empty() && launch.empty())
+		return -1;
+	std::vector<int> pivots;
+	for (int n = 1; n <= 99; ++n)
+	{
+		char num[16];
+		snprintf(num, sizeof(num), "%02d", n);
+		auto find = [&](const std::string &name) { return name.empty() || name[0] == '#' ? -1 : rp.find(name + num); };
+		const int flash = find(muzzle);
+		int at = find(fire);
+		if (at < 0 && flash >= 0 && !fire.empty() && !pivots.empty())
+			at = pivots.back();
+		if (at < 0 && flash < 0 && find(recoil) < 0 && find(launch) < 0)
+			break;
+		pivots.push_back(at);
+	}
+	if (pivots.empty())
+		return fire.empty() ? -1 : rp.find(fire);
+	return pivots[barrel >= 0 && barrel < (Int)pivots.size() ? barrel : 0];
+}
+
 /// (rules 4, E148 12-04, DRW-3 / DRW-6: 90A790, 8F7A40) a weapon's barrels: its cell (that very WeaponSlotType; past the column 0)
 /// of the launch, FireFX, and (under ra3DrawXsdBonesOn) Recoil and MuzzleFlash columns; <name>01, 02... in any, up to the first missing;
 /// none numbered: 1 if any bone itself is there; else 0
@@ -4655,7 +4695,8 @@ void RA3ModelDraw::poseNow()
 				ra3Weapon((WeaponSlotType)ws, slotId, ordering);
 				const Int barrel = draw ? RA3DrawableExtension::lastFiredBarrel(draw, (WeaponSlotType)ws) : 0;
 				for (Runtime::RecoilSlot &rc : r.recoils)
-					if (rc.slotId == slotId && rc.ordering == ordering && (rc.barrel == barrel || rc.barrel < 0 || barrel < 0))
+					if (rc.slotId == slotId && rc.ordering == ordering && (rc.barrel == barrel || rc.barrel < 0 || barrel < 0) &&
+					    (rc.state == 0 || !weaponFireDrawOn()))	// (8F7C50: not while it still recoils)
 					{
 						rc.state = 1;
 						rc.vel = r.states ? r.states->recoilInitSpeed : 2.0f;
@@ -7635,23 +7676,7 @@ Bool RA3ModelDraw::weaponBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) c
 		weaponPivots(ms.launchBones, slotId, ordering, *rp, pivots);
 	if (pivots.empty())
 		return FALSE;
-	const int pivot = pivots[barrel >= 0 && barrel < (Int)pivots.size() ? barrel : 0];
-	const Runtime *r = static_cast<const Runtime *>(m_runtime);
-	if (r && r->poseFrame + 2 >= s_frame && r->model && r->model->container && r->model->container->instanceId == ms.container &&
-	    pivot < (int)r->pivots.size())
-	{
-		out = toMatrix3D(r->pivots[pivot]);
-		// (R10.18) where it is drawn when shrunk
-		if (r->scale != 1.0f)
-		{
-			const Vector3 p = out.Get_Translation();
-			out.Set_Translation(Vector3(r->scaleOrigin[0] + (p.X - r->scaleOrigin[0]) * r->scale,
-			                            r->scaleOrigin[1] + (p.Y - r->scaleOrigin[1]) * r->scale,
-			                            r->scaleOrigin[2] + (p.Z - r->scaleOrigin[2]) * r->scale));
-		}
-	}
-	else
-		out.mul(*draw->getTransformMatrix(), toMatrix3D(rp->pivots[pivot]));
+	pivotWorld(ms.container, pivots[barrel >= 0 && barrel < (Int)pivots.size() ? barrel : 0], out);
 	return TRUE;
 }
 
@@ -7676,6 +7701,57 @@ Bool RA3ModelDraw::namedBone(const char *bone, Matrix3D &out) const
 	else
 		out.mul(*draw->getTransformMatrix(), toMatrix3D(rp->pivots[pivot]));
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ModelDraw::fireFXBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) const
+{
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	const Drawable *draw = getDrawable();
+	if (!draw || d->m_gameObject.isEmpty() || d->m_drawModule < 0)
+		return FALSE;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
+	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+	const int st = ds ? bestState(ds->models, stateConditions(draw->getModelConditionFlags())) : -1;
+	const RestPose *rp = st >= 0 ? restPose(ds->models[st].container) : nullptr;
+	if (!rp)
+		return FALSE;
+	Int slotId = 1, ordering = 0;
+	ra3Weapon(wslot, slotId, ordering);
+	const int pivot = fireFXPivot(ds->models[st], slotId, ordering, barrel, *rp);
+	if (pivot < 0)
+		return FALSE;
+	if (draw->isDrawableEffectivelyHidden() && draw->getObject())
+		out = *draw->getObject()->getTransformMatrix();
+	else
+		pivotWorld(ds->models[st].container, pivot, out);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** where a bone of the model is now: as it was last drawn, or its rest pose on the drawable when it has not been */
+void RA3ModelDraw::pivotWorld(UnsignedInt container, Int pivot, Matrix3D &out) const
+{
+	const Drawable *draw = getDrawable();
+	const Runtime *r = static_cast<const Runtime *>(m_runtime);
+	if (r && r->poseFrame + 2 >= s_frame && r->model && r->model->container && r->model->container->instanceId == container &&
+	    pivot < (int)r->pivots.size())
+	{
+		out = toMatrix3D(r->pivots[pivot]);
+		// (R10.18) where it is drawn when shrunk
+		if (r->scale != 1.0f)
+		{
+			const Vector3 p = out.Get_Translation();
+			out.Set_Translation(Vector3(r->scaleOrigin[0] + (p.X - r->scaleOrigin[0]) * r->scale,
+			                            r->scaleOrigin[1] + (p.Y - r->scaleOrigin[1]) * r->scale,
+			                            r->scaleOrigin[2] + (p.Z - r->scaleOrigin[2]) * r->scale));
+		}
+	}
+	else
+	{
+		const RestPose *rp = restPose(container);
+		out.mul(*draw->getTransformMatrix(), toMatrix3D(rp->pivots[pivot]));
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -7908,13 +7984,17 @@ Bool RA3ModelDraw::hasSubObject(const char *name) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** A weapon's FireFX at its WeaponFireFXBone (else its launch bone). */
+/** 8F7C50 (E1): a shot's FireFX at its barrel's WeaponFireFXBone as it is posed (of a hidden module: where its object is). FALSE: this
+	* module has no such bone, the next one is asked, and none: the weapon plays it at the object's place. (The barrel's recoil and muzzle flash
+	* begin in the pose step: updateAnimation's look at the last shot) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const SageFXList* fxl, Real weaponSpeed,
 	const Coord3D* victimPos, Real damageRadius)
 {
 	Matrix3D where;
-	if (!fxl || !weaponBone(wslot, specificBarrelToUse, where))
+	if (!fxl)
+		return FALSE;
+	if (weaponFireDrawOn() ? !fireFXBone(wslot, specificBarrelToUse, where) : !weaponBone(wslot, specificBarrelToUse, where))
 		return FALSE;
 	Coord3D pos;
 	pos.x = where.Get_X_Translation();

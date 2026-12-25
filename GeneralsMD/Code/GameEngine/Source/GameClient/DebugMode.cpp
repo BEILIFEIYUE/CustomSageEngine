@@ -229,7 +229,9 @@ std::wstring describe(const Object *o, int number)
 		else
 			s += L"    \u8DEF\u5F84: \u65E0";
 		s += L"\r\n";
-		const ICoord2D *cur = ai->getCurPathfindCell(), *goal = ai->getPathfindGoalCell();
+		ICoord2D atCell, toCell;
+		RA3PathGrid::cellsOfTen(o, atCell, toCell);
+		const ICoord2D *cur = &atCell, *goal = &toCell;
 		s += format(L"    \u5BFB\u8DEF\u683C: \u5F53\u524D (%d, %d)  \u76EE\u6807 (%d, %d)\r\n", cur->x, cur->y, goal->x, goal->y);
 	}
 	const GeometryInfo &g = o->getGeometryInfo();
@@ -569,7 +571,9 @@ bool holds(const Object *o, Int x, Int y, bool goal)
 void unitCells(const Object *o, const AIUpdateInterface *ai, Real width)
 {
 	const PathfindLayerEnum layer = o->getLayer();
-	const ICoord2D *cur = ai->getCurPathfindCell();
+	ICoord2D atCell, toCell;
+	RA3PathGrid::cellsOfTen(o, atCell, toCell);
+	const ICoord2D *cur = &atCell;
 	const Int R = 4;
 	for (Int y = cur->y - R; y <= cur->y + R; ++y)
 		for (Int x = cur->x - R; x <= cur->x + R; ++x)
@@ -580,7 +584,7 @@ void unitCells(const Object *o, const AIUpdateInterface *ai, Real width)
 				++s_drawn.cells;
 			}
 		}
-	const ICoord2D *goal = ai->getPathfindGoalCell();
+	const ICoord2D *goal = &toCell;
 	if (goal->x < 0 || goal->y < 0)
 		return;
 	for (Int y = goal->y - R; y <= goal->y + R; ++y)
@@ -900,7 +904,9 @@ void DebugMode::drawOverlay()
 		static unsigned drawnFrames = 0;
 		if (log && picked && ++drawnFrames % 60 == 0)
 		{
-			const ICoord2D *cur = ai->getCurPathfindCell(), *goal = ai->getPathfindGoalCell();
+			ICoord2D atCell, toCell;
+			RA3PathGrid::cellsOfTen(o, atCell, toCell);
+			const ICoord2D *cur = &atCell, *goal = &toCell;
 			int pos = 0, goals = 0, nodes = 0;
 			for (Int y = cur->y - 10; y <= cur->y + 10; ++y)
 				for (Int x = cur->x - 10; x <= cur->x + 10; ++x)

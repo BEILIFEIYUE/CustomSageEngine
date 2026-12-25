@@ -57,6 +57,13 @@ static Bool ra3ExitHeldClearOn()
 	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_HELD_CLEAR_OLD" ) );
 }
 
+/// (7B6A00, E1) it comes out turned by the module's PlacementViewAngle (45 degrees at the three barracks). GGC_RA3_EXIT_ANGLE_OLD=1, or
+/// Command & Conquer 3's games: as the building stands
+static Bool ra3ExitAngleOn()
+{
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_ANGLE_OLD" ) );
+}
+
 /// (7B6A00, E1) no rally point: the exit path is the natural rally point alone. GGC_RA3_EXIT_ONE_POINT_OLD=1, or Command & Conquer 3's
 /// games (theirs not read): that point twice, Generals' way
 static Bool ra3ExitOnePointOn()
@@ -95,19 +102,13 @@ static void ra3SnapExitPoint( const Object *obj, Coord3D *pos )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7E0BC0, E1) no delay, no rally point; its first ones come out without one between them */
 RA3QueueProductionExitUpdate::RA3QueueProductionExitUpdate( Thing *thing, const ModuleData *moduleData )
-	: UpdateModule( thing, moduleData )
+	: UpdateModule( thing, moduleData ),
+	m_currentDelay( 0 ), m_rallyPointExists( FALSE ), m_creationClearDistance( 0.0f ),
+	m_currentBurstCount( static_cast<const RA3QueueProductionExitUpdateModuleData *>( moduleData )->m_initialBurst )
 {
-	m_currentDelay = 0;
-	m_creationClearDistance = 0;
 	m_rallyPoint.zero();
-	m_rallyPointExists = false;
-	m_currentBurstCount = 0;
-	const RA3QueueProductionExitUpdateModuleData *md = getRA3QueueProductionExitUpdateModuleData();
-	if ( md )
-	{
-		m_currentBurstCount = md->m_initialBurst;
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -125,7 +126,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 	{
 		const RA3QueueProductionExitUpdateModuleData *md = getRA3QueueProductionExitUpdateModuleData();
 
-		Real exitAngle = creationObject->getOrientation();
+		const Real exitAngle = normalizeAngle( creationObject->getOrientation() + ( ra3ExitAngleOn() ? md->m_placementViewAngle : 0.0f ) );
 		const Matrix3D *transform = creationObject->getTransformMatrix();
 		Vector3 loc;
 		Coord3D createPoint;
@@ -245,31 +246,24 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 		{
 			ai->aiFollowExitProductionPath( &exitPath, creationObject, CMD_FROM_AI );
 		}
-		m_currentDelay = exitDelayOf( md );
-
-		if ( m_currentBurstCount )
-			m_currentBurstCount--;
+		oneCameOut();
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7B6A00's and 721100's end, E1) ExitDelaySeconds till the next one; one less without it */
+void RA3QueueProductionExitUpdate::oneCameOut()
+{
+	m_currentDelay = exitDelayOf( getRA3QueueProductionExitUpdateModuleData() );
+	if ( m_currentBurstCount > 0 )
+		--m_currentBurstCount;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6EE7E0, E1) UnitCreatePoint in the world */
 Bool RA3QueueProductionExitUpdate::getExitPosition( Coord3D &exitPosition ) const
 {
-	const Object *obj = getObject();
-	if ( !obj )
-		return FALSE;
-
-	const Matrix3D *transform = obj->getTransformMatrix();
-	const RA3QueueProductionExitUpdateModuleData *md = getRA3QueueProductionExitUpdateModuleData();
-
-	Vector3 loc;
-	loc.Set( md->m_unitCreatePoint.x, md->m_unitCreatePoint.y, md->m_unitCreatePoint.z );
-	transform->Transform_Vector( *transform, loc, &loc );
-
-	exitPosition.x = loc.X;
-	exitPosition.y = loc.Y;
-	exitPosition.z = loc.Z;
-
+	getObject()->convertBonePosToWorldPos( &getRA3QueueProductionExitUpdateModuleData()->m_unitCreatePoint, nullptr, &exitPosition, nullptr );
 	return TRUE;
 }
 
@@ -285,87 +279,49 @@ void RA3QueueProductionExitUpdate::unreserveDoorForExit( ExitDoorType exitDoor )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6EE910, E1) */
 Bool RA3QueueProductionExitUpdate::isFreeToExit() const
 {
-	Bool stillBursting = ( m_currentBurstCount > 0 );
-	Bool stillDelaying = ( m_currentDelay != 0 );
-
-	if ( stillBursting )
-	{
-		return TRUE;
-	}
-
-	return ( !stillDelaying );
+	return m_currentBurstCount != 0 || m_currentDelay == 0;
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6D8CB0, E1) none left to come out at once: the delay runs; else there is none */
 UpdateSleepTime RA3QueueProductionExitUpdate::update()
 {
-	if ( isFreeToExit() )
-	{
-		m_currentDelay = 0;
-		return UPDATE_SLEEP_NONE;
-	}
-
-	m_currentDelay--;
+	m_currentDelay = m_currentBurstCount == 0 && m_currentDelay > 0 ? m_currentDelay - 1 : 0;
 	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (721100, E1) out of another, where it stands and on its layer; without one, where the building stands. It is told to go where it is */
 void RA3QueueProductionExitUpdate::exitObjectByBudding( Object *newObj, Object *budHost )
 {
-	if ( budHost )
-	{
-		const Coord3D *newPos = budHost->getPosition();
-		Real newAngle = budHost->getOrientation();
-		PathfindLayerEnum newLayer = budHost->getLayer();
-
-		newObj->setPosition( newPos );
-		newObj->setOrientation( newAngle );
-		newObj->setLayer( newLayer );
-	}
-	else
-	{
-		newObj->setPosition( getObject()->getPosition() );
-		newObj->setOrientation( getObject()->getOrientation() );
-	}
-
-	AIUpdateInterface *ai = newObj->getAI();
-	if ( ai )
-	{
+	const Object *from = budHost != nullptr ? budHost : getObject();
+	newObj->setPosition( from->getPosition() );
+	newObj->setOrientation( from->getOrientation() );
+	if ( budHost != nullptr )
+		newObj->setLayer( budHost->getLayer() );
+	if ( AIUpdateInterface *ai = newObj->getAI() )
 		ai->aiMoveToPosition( newObj->getPosition(), CMD_FROM_AI );
-	}
-
-	const RA3QueueProductionExitUpdateModuleData *data = getRA3QueueProductionExitUpdateModuleData();
-	m_currentDelay = exitDelayOf( data );
-
-	if ( m_currentBurstCount )
-		m_currentBurstCount--;
+	oneCameOut();
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (70C690, E1) NaturalRallyPoint, 40 further out if asked (none: there), in the world */
 Bool RA3QueueProductionExitUpdate::getNaturalRallyPoint( Coord3D &rallyPoint, Bool offset ) const
 {
-	const RA3QueueProductionExitUpdateModuleData *data = getRA3QueueProductionExitUpdateModuleData();
-	Vector3 p;
-
-	p.X = data->m_naturalRallyPoint.x;
-	p.Y = data->m_naturalRallyPoint.y;
-	p.Z = data->m_naturalRallyPoint.z;
-
+	Coord3D p = getRA3QueueProductionExitUpdateModuleData()->m_naturalRallyPoint;
 	if ( offset )
 	{
-		Vector3 offsetVec = p;
-		offsetVec.Normalize();
-		offsetVec *= ra3RallyOffset40On() ? 40.0f : ( 2 * PATHFIND_CELL_SIZE_F );
-		p += offsetVec;
+		Vector3 further( p.x, p.y, p.z );
+		further.Normalize();
+		further *= ra3RallyOffset40On() ? 40.0f : 2 * PATHFIND_CELL_SIZE_F;
+		p.x += further.X;
+		p.y += further.Y;
+		p.z += further.Z;
 	}
-
-	const Matrix3D *transform = getObject()->getTransformMatrix();
-	transform->Transform_Vector( *transform, p, &p );
-	rallyPoint.x = p.X;
-	rallyPoint.y = p.Y;
-	rallyPoint.z = p.Z;
+	getObject()->convertBonePosToWorldPos( &p, nullptr, &rallyPoint, nullptr );
 	return TRUE;
 }
 
@@ -376,6 +332,7 @@ void RA3QueueProductionExitUpdate::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6EE940; its +68, the squad whose last member is to come, no Red Alert 3 building makes) */
 void RA3QueueProductionExitUpdate::xfer( Xfer *xfer )
 {
 	XferVersion currentVersion = 1;

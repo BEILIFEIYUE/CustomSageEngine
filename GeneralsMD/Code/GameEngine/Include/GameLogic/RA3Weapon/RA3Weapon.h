@@ -92,6 +92,7 @@ public:
 	/// range asked too (747220 / 7471E0 pass 1). A bridge: not here (its two attack points)
 	Bool ra3ReachesFrom(const Object *source, const Coord3D &from, const Object *target, const Coord3D *at) const;
 	static Bool ra3GoalRangeOn();	///< a SAGE 2 game with its own ranges unless GGC_RA3_GOAL_RANGE_OLD=1
+	static Bool ra3ReachOn();		///< ra3ReachesFrom is asked everywhere (the attack machine's ranges too) unless GGC_RA3_WEAPON_REACH_OLD=1
 	virtual WeaponStatus getStatus() const override;
 	virtual Real getPercentReadyToFire() const override;
 	virtual Bool isDamageWeapon() const override;
@@ -482,6 +483,11 @@ private:
 	Coord3D m_ra3AimLocal;	///< (E145 12-04, WPN-2) ra3Reacquire's point in the victim's frame (valid with m_ra3AimValid; not saved)
 	ObjectID m_ra3AimVictim = INVALID_ID;	///< (E145 12-04, WPN-2) whom it was chosen on (another: a new target)
 	Bool m_ra3AimFixed = FALSE;	///< (E145 12-04, WPN-2) a structure's / IMMOBILE's (not followed)
+	/// (747810) the miss settled with the aim point, at a place of the map; FALSE from ra3KeptMiss: the shot is not settled here. (not saved, as
+	/// the point: chosen again)
+	Bool ra3KeptMiss( const Object *victim, Bool &missed, Coord3D &lands ) const;
+	Bool m_ra3AimMissed = FALSE;
+	Coord3D m_ra3AimLands = { 0.0f, 0.0f, 0.0f };
 	Bool m_ra3AimValid = FALSE;	///< (E145 12-04, WPN-2) a point kept
 	Real m_ra3PreProgress = 1.0f;	///< (E145 12-04, BHR-2) ra3SetPreProgress (not saved)
 	mutable UnsignedInt				m_ra3RequestBefore = 0;			///< OpenCNC (rules 4, round 24 D (a)): the one before it (not saved)
@@ -494,6 +500,11 @@ private:
 	Int m_ra3SetKind = 0;	///< (E222, R47B-17) the owner's target the cache holds: 0 none, 1 an object, 2 a point (not saved, as m_ra3Aim*)
 	ObjectID m_ra3SetID = INVALID_ID;	///< (E222, R47B-17) that object
 	Coord3D m_ra3SetPos = { 0.0f, 0.0f, 0.0f };	///< (E222, R47B-17) that point
+	/// (719E80, called by 79BDE0) where its next shot at m_ra3StrayOf goes; forgotten at another target (75A070). (saved: Weapon 7)
+	void ra3StrayFor( const Coord3D &place );
+	Bool m_ra3StrayOn = FALSE;
+	Coord3D m_ra3StrayOf = { 0.0f, 0.0f, 0.0f };
+	Coord3D m_ra3StrayTo = { 0.0f, 0.0f, 0.0f };
 	Bool m_ra3AimedPointOn = FALSE;	///< OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) it aimed at a point last: ra3AimedAtPoint (not saved)
 	Coord3D m_ra3AimedPoint = { 0.0f, 0.0f, 0.0f };	///< (E221, COIL-PT-1) that point (not saved)
 	mutable UnsignedInt m_ra3LosRefusedAt = 0;	///< OpenCNC (rules 4, E221 12-12, 10'-a LOS-10-1 (b)) ra3NoteLosRefused's frame, 0 none (not saved)

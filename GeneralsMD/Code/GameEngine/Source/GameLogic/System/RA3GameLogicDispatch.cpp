@@ -657,18 +657,24 @@ void RA3GameLogic::removeFromSelection( GameMessage *msg, Player *player )
 	}
 }
 
-/// what he has goes to the first ally who still plays, the rest dies with him. (Which ally the original takes is not known)
+/// (4D56C0, E1) an ally on both sides who has not been beaten
+static Bool canInherit( const Player *from, Player *to )
+{
+	if (to == nullptr || to->getPlayerIndex() == from->getPlayerIndex())
+		return FALSE;
+	const Bool friends = from->getRelationship( to->getDefaultTeam() ) == ALLIES && to->getRelationship( from->getDefaultTeam() ) == ALLIES;
+	return friends && !TheVictoryConditions->hasSinglePlayerBeenDefeated( to );
+}
+
+/// (4D56C0, E1) what he has goes to the first such ally in the player list (852670), if he wants that and there is one; the rest dies with him
 void RA3GameLogic::surrender( Player *player, Bool toAnAlly )
 {
-	for (Int i = 0; toAnAlly && i < ThePlayerList->getPlayerCount(); ++i)
-	{
-		Player *other = ThePlayerList->getNthPlayer( i );
-		if (i == player->getPlayerIndex() || player->getRelationship( other->getDefaultTeam() ) != ALLIES
-			|| other->getRelationship( player->getDefaultTeam() ) != ALLIES || TheVictoryConditions->hasSinglePlayerBeenDefeated( other ))
-			continue;
-		other->transferAssetsFromThat( player );
-		break;
-	}
+	Player *heir = nullptr;
+	for (Int i = 0; toAnAlly && heir == nullptr && i < ThePlayerList->getPlayerCount(); ++i)
+		if (canInherit( player, ThePlayerList->getNthPlayer( i ) ))
+			heir = ThePlayerList->getNthPlayer( i );
+	if (heir != nullptr)
+		heir->transferAssetsFromThat( player );
 	player->killPlayer();
 }
 

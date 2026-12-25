@@ -163,6 +163,9 @@ public:
 	static Bool standsOnGoalCell( const Object *obj );
 	/// 6DD2D0 -> 68F110: its goal's point, at its layer's height
 	static Bool goalClaimPoint( const Object *obj, Coord3D &out );
+	/// Where it is and where it goes in cells of 10 (the save's fields, the debug view): AIUpdateInterface's own where a SageOldCells keeps them, else the
+	/// claims'; -1 none
+	static void cellsOfTen( const Object *obj, ICoord2D &pos, ICoord2D &goal );
 	/// 6DD310: the number of the order that sent it, 0 none. It stays when the claim is given back
 	static Int goalClaimExtra( const Object *obj );
 

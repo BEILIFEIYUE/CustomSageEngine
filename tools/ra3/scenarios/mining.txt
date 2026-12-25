@@ -18,7 +18,8 @@
 # (2026-11-04) nosolid: spawned structures are solid by default now; solid, rules 2's grid pathfinder takes the miners
 # round each refinery to its dock and the trips come later (one fewer by 925): this scenario is about the amounts
 0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
-0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
+# (12-25) at 1600, not 1700: 1700 1720 is on the impassable foot of a cliff (from x 1660 there), its dock too: no miner can stand there
+0: spawn ar me AlliedRefinery at 1600 1720 facing 270 nosolid
 0: spawn jr enemy JapanRefinery at 5640 1720 facing 270 nosolid
 0: money 0
 0: money 0 enemy

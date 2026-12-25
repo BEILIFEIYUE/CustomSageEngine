@@ -1784,6 +1784,13 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 			const auto has = p ? st.scriptEvents.find(p->getPlayerIndex()) : st.scriptEvents.end();
 			return has != st.scriptEvents.end() && (has->second & 1) != 0;
 		}
+		// (0x59AEB0) the event 2: made since the last pass, not one that is there
+		if (ev.compareNoCase("CONTROL_GROUP_CREATED") == 0 && Sage::isRedAlert3Family() && !(GGC_LOGIC_ENV("GGC_RA3_GROUP_EVENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_EVENT_OLD")[0] == '1'))
+		{
+			const Player *p = resolvePlayer(paramStr(c, 0));
+			const auto has = p ? st.scriptEvents.find(p->getPlayerIndex()) : st.scriptEvents.end();
+			return has != st.scriptEvents.end() && (has->second & 4) != 0;
+		}
 		if (RA3Tutorial::hasTriggeredEvent(ev.str()))
 			return TRUE;
 		if (ev.compareNoCase("CONTROL_GROUP_CREATED") == 0)
@@ -2414,7 +2421,7 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 				return TRUE;
 			if (u->isEffectivelyDead() || unitHasRA3ModelCondition(u, AsciiString("DYING")))
 				return TRUE;
-			return (u->getBodyModule() && u->getBodyModule()->getHealth() <= 0.0f) ? TRUE : FALSE;
+			return FALSE;	// (a body without health is isEffectivelyDead)
 		}
 
 		if (sym == "NAMED_DISCOVERED")
@@ -10752,6 +10759,12 @@ void noteAttackMoveOrder(const Player *player)
 		state().scriptEvents[player->getPlayerIndex()] |= 1;
 }
 
+void noteControlGroupMade(const Player *player)
+{
+	if (player && ownsTeamScripts())
+		state().scriptEvents[player->getPlayerIndex()] |= 4;
+}
+
 // ---------------------------------------------------------------------------
 // The teams' scripts: Zero Hour's Team asks these when the map's scripts are Red Alert 3's
 // ---------------------------------------------------------------------------
@@ -10846,6 +10859,20 @@ void arrangeSideScripts(const std::vector<AsciiString> &mapSides)
 		trace("side", name, arranged[i] ? "has a list of scripts" : "has none", static_cast<Int>(i));
 	}
 	lists = std::move(arranged);
+}
+
+// 0x8562F0
+void copySideScripts(const std::vector<Int> &mapSide)
+{
+	std::vector<std::unique_ptr<RA3ScriptList> > &lists = state().sideScripts;
+	std::vector<std::unique_ptr<RA3ScriptList> > given;
+	for (const Int from : mapSide)
+	{
+		const RA3ScriptList *list = from >= 0 && from < static_cast<Int>(lists.size()) ? lists[static_cast<size_t>(from)].get() : nullptr;
+		trace("side", sideName(static_cast<Int>(given.size())), list ? "has a list of scripts" : "has none", static_cast<Int>(given.size()));
+		given.push_back(list ? list->copy() : nullptr);
+	}
+	lists.swap(given);
 }
 
 Bool ownsTeamScripts()

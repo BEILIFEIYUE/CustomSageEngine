@@ -117,6 +117,10 @@ private:
 	Bool disguiseInstantOn() const;
 	void disguiseNow();
 	void changeVisualDisguise();
+	void changeVisualDisguiseOld();
+	void putOn( Bool loaded );
+	void takeOff();
+	void lookLike( const ThingTemplate *tmpl, Color color );
 	StealthLookType calcStealthedStatusForPlayer( const Object *obj, const Player *player ) const;
 
 	ObjectID m_target = INVALID_ID;

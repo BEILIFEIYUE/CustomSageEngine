@@ -59,7 +59,9 @@ every 60: report v4 bk h1 h2 h3
 280: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
 390: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
 390: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk alive
-390: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
+# (12-25: 75A5D0, E1; test16-8, E3: of 20 rockets 10 came down more than 100 off the aim, none more than 100 off the one before) each strays from
+# where the one before it went: whether the barracks dies is the draws' only; build's e3_mirv_walk asks the walk itself. The line: before (=1)
+390: ifr4old GGC_RA3_SCATTER_WALK_OLD ifr4old GGC_RA3_SCATTER_PLACE_OLD ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
 280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk health > 42.7
 280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 expect bk health < 42.9
 290: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD quit

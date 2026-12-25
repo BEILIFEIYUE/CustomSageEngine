@@ -48,6 +48,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
 #include <map>
+#include <vector>
 
 namespace RA3Crush
 {
@@ -404,6 +405,52 @@ struct RA3PendingCrush
 	ObjectID crusher;
 };
 std::map<ObjectID, RA3PendingCrush> s_ra3PendingCrushes;
+
+struct RA3CrushBump
+{
+	ObjectID crusher;
+	ObjectID victim;
+	Real radius;
+	Real height;
+	Coord3D pos;
+};
+std::vector<RA3CrushBump> s_ra3Bumps;
+}
+
+//-------------------------------------------------------------------------------------------------
+void addBump(const Object *crusher, const Object *victim)
+{
+	RA3CrushBump b;
+	b.crusher = crusher->getID();
+	b.victim = victim->getID();
+	b.radius = victim->getGeometryInfo().getBoundingCircleRadius();
+	b.height = victim->getGeometryInfo().getMaxHeightAbovePosition();
+	b.pos = *victim->getPosition();
+	s_ra3Bumps.push_back(b);
+}
+
+//-------------------------------------------------------------------------------------------------
+Real bumpAt(const Object *crusher, const Coord3D &point)
+{
+	Real sum = 0.0f;
+	for (size_t i = 0; i < s_ra3Bumps.size();)
+	{
+		const RA3CrushBump &b = s_ra3Bumps[i];
+		const Object *victim = TheGameLogic->findObjectByID(b.victim);
+		if (victim == nullptr || victim->isEffectivelyDead())
+		{
+			s_ra3Bumps.erase(s_ra3Bumps.begin() + i);
+			continue;
+		}
+		++i;
+		if (b.crusher != crusher->getID() || b.radius == 0.0f)
+			continue;
+		const Real dx = point.x - b.pos.x, dy = point.y - b.pos.y, dz = point.z - b.pos.z;
+		const Real d2 = dz * dz + dx * dx + dy * dy;
+		if (d2 <= b.radius * b.radius)
+			sum += (sqrtf(d2) / b.radius) * b.height;	// (highest at its edge: as the original has it)
+	}
+	return sum;
 }
 
 Bool startPending(Object *crusher, Object *victim, const Coord3D &velocity, Bool backwards)
@@ -418,6 +465,7 @@ Bool startPending(Object *crusher, Object *victim, const Coord3D &velocity, Bool
 	p.frame = TheGameLogic->getFrame() + killDelay(crusher, victim);
 	p.crusher = crusher->getID();
 	s_ra3PendingCrushes[victim->getID()] = p;
+	addBump(crusher, victim);
 	return TRUE;
 }
 
@@ -444,6 +492,13 @@ void runPending()
 void resetPending()
 {
 	s_ra3PendingCrushes.clear();
+	s_ra3Bumps.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool crushesEqualLevelProps(const Object *crusher)
+{
+	return crusher && ra3GetCrushEqualLevelProps(crusher, ra3CrusherXsdInfoOf(crusher->getTemplate()));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -584,6 +639,12 @@ Bool directionPasses(const Object *crusher, const Object *victim, const Coord3D&
 	if ((v->x - at->x) * dir.x + (v->y - at->y) * dir.y >= 0.0f)
 		return TRUE;
 	return (v->x - (at->x - velocity.x)) * dir.x + (v->y - (at->y - velocity.y)) * dir.y >= 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real decelerationOf(const Object *crusher)
+{
+	return crusher != nullptr ? ra3CrusherXsdInfoOf(crusher->getTemplate()).crushDecelPct : 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------

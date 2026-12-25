@@ -1384,18 +1384,6 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 			td->m_minPitch = SageBinaryBinder::degToRad(ts.minPhysicalPitchDeg);
 		if (ts.hasGroundUnitPitch)
 			td->m_groundUnitPitch = SageBinaryBinder::degToRad(ts.groundUnitPitchDeg);
-		for (const auto &sw : ts.fireAngleSweeps)
-		{
-			const int wslot = indexInList(sw.first.c_str(), kBinderWeaponSlotNames);
-			if (wslot >= 0 && wslot < RA3_WEAPONSLOT_COUNT)
-				td->m_slotFireAngleSweep[wslot] = SageBinaryBinder::degToRad(sw.second);
-		}
-		for (const auto &sm : ts.sweepSpeedModifiers)
-		{
-			const int wslot = indexInList(sm.first.c_str(), kBinderWeaponSlotNames);
-			if (wslot >= 0 && wslot < RA3_WEAPONSLOT_COUNT)
-				td->m_slotSweepSpeedModifier[wslot] = SageBinaryBinder::iniQuantizeNum(sm.second);
-		}
 		for (const std::string &cws : ts.controlledWeaponSlots)
 		{
 			const int wslot = indexInList(cws.c_str(), kBinderWeaponSlotNames);
@@ -2071,6 +2059,8 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			bindBitFlagsTokens(src.ra3IgnoreDisabledBits, oc->m_ignoreDisabledForRiders);
 		if (src.hasRA3ShowPips)
 			oc->m_showPips = src.ra3ShowPips ? TRUE : FALSE;
+		for (const auto &seats : src.ra3PassengerData)
+			oc->addSeats(seats.bone.c_str(), seats.most, seats.filter.c_str());
 		if (!src.ra3SlingBone.empty())
 			oc->m_slingBone.set(src.ra3SlingBone.c_str());
 		if (src.ra3SlingMax > 0)
@@ -2086,12 +2076,9 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			if (src.hasSlots) tc->m_slotCapacity = src.slots;
 			if (src.hasScatterNearbyOnExit) tc->m_scatterNearbyOnExit = src.scatterNearbyOnExit ? TRUE : FALSE;
 			if (src.hasOrientLikeContainerOnExit) tc->m_orientLikeContainerOnExit = src.orientLikeContainerOnExit ? TRUE : FALSE;
-			if (src.hasKeepContainerVelocityOnExit) tc->m_keepContainerVelocityOnExit = src.keepContainerVelocityOnExit ? TRUE : FALSE;
-			if (src.hasGoAggressiveOnExit) tc->m_goAggressiveOnExit = src.goAggressiveOnExit ? TRUE : FALSE;
 			if (src.hasResetMoodCheckTimeOnExit) tc->m_resetMoodCheckTimeOnExit = src.resetMoodCheckTimeOnExit ? TRUE : FALSE;
 			if (src.hasDestroyRidersNotFree) tc->m_destroyRidersWhoAreNotFreeToExit = src.destroyRidersNotFree ? TRUE : FALSE;
 			if (!src.exitBone.empty()) tc->m_exitBone = src.exitBone.c_str();
-			if (src.hasExitPitchRate) tc->m_exitPitchRate = SageBinaryBinder::degPerSecToRadPerFrame(src.exitPitchRateDegPerSec);
 			if (!src.initialPayloadName.empty())
 			{
 				tc->m_initialPayload.name.set(src.initialPayloadName.c_str());
@@ -2099,8 +2086,7 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			}
 			if (src.hasHealthRegen) tc->m_healthRegen = SageBinaryBinder::iniQuantizeNum(src.healthRegenPctPerSec);
 			if (src.hasExitDelay) tc->m_exitDelay = SageBinaryBinder::msToFramesDuration(src.exitDelayMs);
-			if (src.hasArmedRidersUpgrade) tc->m_armedRidersUpgradeWeaponSet = src.armedRidersUpgradeWeaponSet ? TRUE : FALSE;
-			if (src.hasDelayExitInAir) tc->m_isDelayExitInAir = src.delayExitInAir ? TRUE : FALSE;
+			tc->m_extendedExitChecks = src.ra3ExtendedExitChecks ? TRUE : FALSE;
 			return;
 		}
 		if (className == "RA3TunnelContain")
@@ -3525,6 +3511,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		RA3StoreCurrentStateUpdateModuleData *d = static_cast<RA3StoreCurrentStateUpdateModuleData *>(md);
 		if (!src.ra3SourceId.empty()) d->m_sourceId = src.ra3SourceId.c_str();
 		if (src.hasSnapshotInterval) d->m_interval = SageBinaryBinder::msToFramesDuration(src.snapshotIntervalMs);
+		if (src.hasSnapshotInterval) d->m_sleepSeconds = (Real)src.snapshotIntervalMs / 1000.0f;
 		if (src.hasSnapshotIntervalR4) d->m_intervalR4 = SageBinaryBinder::msToFramesDuration(src.snapshotIntervalR4Ms);
 		if (src.hasMaxTime) d->m_maxTime = SageBinaryBinder::msToFramesDuration(src.maxTimeMs);
 		break;
@@ -4933,6 +4920,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					ev.minThreshold = es.minThreshold;
 					ev.maxThreshold = es.maxThreshold;
 					ev.direction = es.direction;
+					ev.forceObject = es.forceObject ? TRUE : FALSE;
 					fxb->m_events.push_back(std::move(ev));
 				}
 				break;
@@ -5241,6 +5229,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					ev->m_delay = src.delayFrames;
 					ev->m_onlyIfVisible = src.onlyIfVisible ? TRUE : FALSE;
 					ev->m_countAsFirstSighted = src.countAsFirstSighted ? TRUE : FALSE;
+					ev->m_useObjectsPosition = src.useObjectsPosition ? TRUE : FALSE;
 				}
 				break;
 			}
@@ -5356,6 +5345,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 						qe->m_exitDelayR4 = msToFramesDuration(src.exitDelayR4Ms);
 					qe->m_allowAirborneCreationData = src.allowAirborneCreation ? TRUE : FALSE;
 					qe->m_initialBurst = src.initialBurst;
+					qe->m_placementViewAngle = iniQuantizeNum(src.placementViewAngleDeg) * PI / 180.0f;
 				}
 				else
 				{

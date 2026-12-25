@@ -20,8 +20,10 @@
 
 #include "GameLogic/Module/RA3RunOffMapBehavior.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -69,8 +71,60 @@ RA3RunOffMapBehavior *RA3RunOffMapBehavior::of(const Object *obj)
 	return obj ? static_cast<RA3RunOffMapBehavior *>(obj->findUpdateModule(key)) : nullptr;
 }
 
+namespace
+{
+/// (7A2790 E1) it goes, or dies, in the frame it is told to. GGC_RA3_RUNOFFMAP_ONCE_OLD=1: by the module's own looks at it, as before
+Bool ra3RunOffOnceOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RUNOFFMAP_ONCE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+} // namespace
+
+/** (7A2790 E1) to the data's waypoint, else 1000 ahead of where it faces, on the ground there. One that does not fly has to have a way
+	there: with none it dies on the spot, a kill of whoever hurt it last. The order takes it past the edge and away (command 52) */
+void RA3RunOffMapBehavior::leaveNow()
+{
+	Object *obj = getObject();
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	if (ai == nullptr)
+		return;
+	const RA3RunOffMapBehaviorModuleData *d = getRA3RunOffMapBehaviorModuleData();
+	const Waypoint *named = d->m_waypointName.isNotEmpty() ? TheTerrainLogic->getWaypointByName(d->m_waypointName) : nullptr;
+	if (named != nullptr)
+		m_goalPos = *named->getLocation();
+	else
+	{
+		const Real facing = obj->getOrientation();
+		m_goalPos.x = obj->getPosition()->x + 1000.0f * DETMATH_cos(facing);
+		m_goalPos.y = obj->getPosition()->y + 1000.0f * DETMATH_sin(facing);
+		m_goalPos.z = TheTerrainLogic->getGroundHeight(m_goalPos.x, m_goalPos.y);
+	}
+
+	if (!d->m_flyingOffMap && !ai->isPathAvailable(&m_goalPos))
+	{
+		const DamageInfo *last = obj->getBodyModule() != nullptr ? obj->getBodyModule()->getLastDamageInfo() : nullptr;
+		if (Object *killer = last != nullptr ? TheGameLogic->findObjectByID(last->in.m_sourceID) : nullptr)
+			killer->scoreTheKill(obj);
+		obj->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+		return;
+	}
+	if (d->m_flyingOffMap)
+		ai->setCurLocomotorAllowInvalidPosition(TRUE);
+	runOffMapTo(m_goalPos);
+	const Int running = ModelConditionFlags::getSingleBitFromName("RUNNING_OFF_MAP");
+	if (running >= 0)
+		obj->setModelConditionState((ModelConditionFlagType)running);
+}
+
 void RA3RunOffMapBehavior::triggerRunOffMap()
 {
+	// (DieOnMap picks another order, 60, in the original: in no data, the old way stays for it)
+	if (ra3RunOffOnceOn() && !getRA3RunOffMapBehaviorModuleData()->m_dieOnMap)
+	{
+		leaveNow();
+		return;
+	}
 	m_triggered = TRUE;
 	m_orderIssued = FALSE;
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);

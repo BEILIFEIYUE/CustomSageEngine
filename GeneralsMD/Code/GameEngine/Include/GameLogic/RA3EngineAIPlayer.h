@@ -76,6 +76,10 @@ protected:
 	Int countRecruits( const ThingTemplate *thing ) const;
 	Object *factoryFor( const ThingTemplate *thing, Bool busyOK ) const;	///< any of the player's, an idle one first
 	void manTeams();									///< recruits and trains for all that are queued
+	void recruitFor( Team *team, WorkOrder *order );	///< (82F5A0)
+	Bool timeIsUp( TeamInQueue *team );				///< (828560) TRUE: it has left the queue
+	Bool isComplete( TeamInQueue *team );			///< (828560) ... the same
+	Bool starts( TeamInQueue *team );				///< (822B90) ... the same, of those that gather
 	void toReady( TeamInQueue *team );
 	/// the map gives it something to do: a team with a production condition or that is kept filled, or one being made.
 	/// GGC_RA3_ENGINE_AI_IDLE_OLD=1: always

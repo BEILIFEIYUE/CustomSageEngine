@@ -22,6 +22,7 @@
 
 #include "Common/INI.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
@@ -48,6 +49,14 @@ Bool ra3DeathWeaponChanceOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATHWEAPON_CHANCE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (7A0C90 E2) the killer that fires and the target at the destination only have to exist, dying ones too; the ground's height is for
+/// the shot at the object's own place alone. GGC_RA3_DEATHWEAPON_LIVE_OLD=1: both alive, the height for either shot, as before
+Bool ra3DeathWeaponLiveOnly()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATHWEAPON_LIVE_OLD");
+	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (v != nullptr && v[0] == '1');
 }
 }
 
@@ -144,7 +153,7 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 	const Object *source = obj;
 	if (d->m_killerIsSource && damageInfo)
 		if (const Object *killer = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
-			if (!killer->isEffectivelyDead())
+			if (!ra3DeathWeaponLiveOnly() || !killer->isEffectivelyDead())
 				source = killer;
 
 	const Coord3D *at = obj->getPosition();
@@ -170,13 +179,13 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 			const Bool focusOld = GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD")[0] == '1';
 			if (!focusOld && d->m_focusFireKindOf.any() && ra3V4AimOn())
 				if (Object *t = TheGameLogic->findObjectByID(storedTarget))
-					if (!t->isEffectivelyDead() && t->getTemplate()->isAnyKindOf(d->m_focusFireKindOf))
+					if ((!ra3DeathWeaponLiveOnly() || !t->isEffectivelyDead()) && t->getTemplate()->isAnyKindOf(d->m_focusFireKindOf))
 						focus = t;
 		}
 	}
 
 	Coord3D groundPos;
-	if (d->m_fireAtGround && TheTerrainLogic && RA3Pathfinder::ra3Rules4Game() &&
+	if (d->m_fireAtGround && (!d->m_atDestination || ra3DeathWeaponLiveOnly()) && TheTerrainLogic && RA3Pathfinder::ra3Rules4Game() &&
 	    !(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 	{
 		groundPos = *at;

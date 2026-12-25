@@ -6492,7 +6492,7 @@ std::string Importer::projectile(const Asset &go)
 						evLines += "    Event = " + std::to_string(ev.getInt("Index", 0)) + " " + fxList(*fx) + " " +
 						           (ev.getBool("OrientToObject", true) ? "Yes" : "No") + " " +
 						           num(ev.getFloat("MinThreshold", 0.0f)) + " " + num(ev.getFloat("MaxThreshold", 0.0f)) + " " +
-						           std::to_string(ev.getInt("Direction", 4)) + "\n";
+						           std::to_string(ev.getInt("Direction", 4)) + (ev.getBool("ForceUseDoFXObj", false) ? " Yes" : "") + "\n";
 				if (!evLines.empty())
 					others += "  Behavior = RA3FXListBehavior ModuleTag_RA3FXBehavior" + std::to_string(++fxDies) + "\n" + evLines + "  End\n";
 			}
@@ -7800,6 +7800,8 @@ std::string Importer::evaClientUpdates(const TokenObject &t)
 				e += "    OnlyIfVisible = Yes\n";
 			if (m.getBool("CountAsFirstSightedAnnouncement"))
 				e += "    CountAsFirstSighted = Yes\n";
+			if (m.getBool("UseObjectsPosition"))
+				e += "    UseObjectsPosition = Yes\n";
 		}
 		if (says)
 		{
@@ -7945,6 +7947,8 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	// (ANY / ALL; NONE: nobody, the transports that hide them). (multi-game 1.3.9) Command & Conquer 3, Kane's Wrath: NONE
 	// with what it includes takes those (their garrisons' NONE +INFANTRY)
 	{
+		std::string seats;
+		bool fireBone = false;
 		std::vector<TokenObject> pds = m.list("PassengerData");
 		if (pds.empty() && m.object("PassengerData").valid())
 			pds.push_back(m.object("PassengerData"));
@@ -7952,6 +7956,11 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 		{
 			const std::string prefix = nameOrHash(pd, "BonePrefix");
 			const TokenObject f = pd.object("Filter");
+			// (6E8AF0, 6E8BE0, E1) each of them as it is
+			if (!tiberiumGame() && strncmp(engineModule, "RA3", 3) == 0 && !prefix.empty() && prefix[0] != '#' && f.valid())
+				seats += "    RA3PassengerData = " + prefix + " " + std::to_string((int)pd.getInt("MaxPassengers", 0)) + " " + objectFilter(f) + "\n";
+			if (fireBone)
+				continue;
 			if (pd.getBool("SlingUnderBone", false) && !prefix.empty() && prefix != "NONE" && prefix[0] != '#' && f.valid())
 			{
 				const std::string sf = objectFilter(f);
@@ -7969,9 +7978,10 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 			if (!prefix.empty() && prefix != "NONE" && prefix[0] != '#' && (rule == 1 || rule == 2 || includes))
 			{
 				s += "    FirePointBone = " + prefix + "\n";
-				break;
+				fireBone = true;
 			}
 		}
+		s += seats;
 	}
 	// (not the engine's burnt death)
 	s += "    BurnedDeathToUnits = No\n";
@@ -7990,6 +8000,8 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	if (slots)
 	{
 		s += std::string("    ScatterNearbyOnExit = ") + (m.getBool("ScatterNearbyOnExit", true) ? "Yes" : "No") + "\n";
+		if (!tiberiumGame() && m.getBool("ExtendedExitContainerChecks", false))
+			s += "    RA3ExtendedExitChecks = Yes\n";
 		if (m.getBool("OrientLikeContainerOnExit", false))
 			s += "    OrientLikeContainerOnExit = Yes\n";
 		if (m.getBool("DestroyRidersWhoAreNotFreeToExit", false))
@@ -11473,7 +11485,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 						evLines += "    Event = " + std::to_string(ev.getInt("Index", 0)) + " " + fxList(*fx) + " " +
 						           (ev.getBool("OrientToObject", true) ? "Yes" : "No") + " " +
 						           num(ev.getFloat("MinThreshold", 0.0f)) + " " + num(ev.getFloat("MaxThreshold", 0.0f)) + " " +
-						           std::to_string(ev.getInt("Direction", 4)) + "\n";
+						           std::to_string(ev.getInt("Direction", 4)) + (ev.getBool("ForceUseDoFXObj", false) ? " Yes" : "") + "\n";
 				if (!evLines.empty())
 				{
 					behaviors += "  Behavior = RA3FXListBehavior ModuleTag_RA3FXBehavior" + std::to_string(++fxDies) + "\n";
@@ -12606,6 +12618,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "    AllowAirborneCreation = Yes\n";
 			if (m.getInt("InitialBurst") > 0)
 				behaviors += "    InitialBurst = " + std::to_string(m.getInt("InitialBurst")) + "\n";
+			if (m.has("PlacementViewAngle") && m.getFloat("PlacementViewAngle") != 0)
+				behaviors += "    PlacementViewAngle = " + num(m.getFloat("PlacementViewAngle") * 180.0f / kPi) + "\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("HordeContain") && hasHordeMembers(t))
@@ -15792,6 +15806,7 @@ std::string Importer::projectileBinary(const Asset &go)
 						es.minThreshold = ev.getFloat("MinThreshold", 0.0f);
 						es.maxThreshold = ev.getFloat("MaxThreshold", 0.0f);
 						es.direction = ev.getInt("Direction", 4);
+						es.forceObject = ev.getBool("ForceUseDoFXObj", false);
 						fm.fxListDie.ra3Events.push_back(std::move(es));
 					}
 				if (!fm.fxListDie.ra3Events.empty())
@@ -17209,6 +17224,7 @@ static bool tryConvertStructureAndEconomyModuleSpec(BinaryModuleSpec &ms, const 
 			else if (k == "ExitDelayR4") { sp->hasExitDelayR4 = true; sp->exitDelayR4Ms = parseU32Ms(toks[2]); }
 			else if (k == "AllowAirborneCreation") sp->allowAirborneCreation = parseYesNoBool(toks[2]);
 			else if (k == "InitialBurst") sp->initialBurst = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (k == "PlacementViewAngle") sp->placementViewAngleDeg = (float)atof(toks[2].c_str());
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_QUEUE_EXIT;
@@ -17677,6 +17693,7 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 				es.minThreshold = (float)atof(toks[5].c_str());
 				es.maxThreshold = (float)atof(toks[6].c_str());
 				es.direction = atoi(toks[7].c_str());
+				es.forceObject = toks.size() >= 9 && parseYesNoBool(toks[8]);
 			}
 			fd.ra3Events.push_back(std::move(es));
 		}
@@ -18234,6 +18251,14 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "RA3PassDisabilityToRiders") { sp->hasRA3PassDisabilityToRiders = true; sp->ra3PassDisabilityToRiders = parseYesNoBool(toks[2]); }
 		else if (k == "RA3IgnoreDisabledBitsForRiders") { sp->hasRA3IgnoreDisabledBits = true; replaceVec(toks, sp->ra3IgnoreDisabledBits); }
 		else if (k == "RA3ShowPips") { sp->hasRA3ShowPips = true; sp->ra3ShowPips = parseYesNoBool(toks[2]); }
+		else if (k == "RA3PassengerData" && toks.size() >= 5)
+		{
+			sp->ra3PassengerData.emplace_back();
+			sp->ra3PassengerData.back().bone = toks[2];
+			sp->ra3PassengerData.back().most = atoi(toks[3].c_str());
+			sp->ra3PassengerData.back().filter = joinRestTokens(toks, 4);
+		}
+		else if (k == "RA3ExtendedExitChecks") sp->ra3ExtendedExitChecks = parseYesNoBool(toks[2]);
 		else if (k == "RA3SlingBone") sp->ra3SlingBone = toks[2];
 		else if (k == "RA3SlingMax") sp->ra3SlingMax = atoi(toks[2].c_str());
 		else if (k == "RA3SlingFilter") sp->ra3SlingFilter = joinRestTokens(toks, 2);
@@ -19832,6 +19857,7 @@ void Importer::collectEvaClientUpdates(const TokenObject &t, BinaryObjectItem &b
 				evSpec->delayFrames = (uint32_t)delay;
 			evSpec->onlyIfVisible = m.getBool("OnlyIfVisible");
 			evSpec->countAsFirstSighted = m.getBool("CountAsFirstSightedAnnouncement");
+			evSpec->useObjectsPosition = m.getBool("UseObjectsPosition");
 		}
 		if (says)
 		{

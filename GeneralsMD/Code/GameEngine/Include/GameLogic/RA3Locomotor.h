@@ -193,6 +193,9 @@ public:
 	void startMove();
 
 	Real ra3BrakePerStep( const Object *obj ) const;
+	Real ra3TopSpeedNow( const Object *obj ) const;		///< (75C8C0) its top speed as it is now, a logic frame's
+	Real ra3AccelPerStep( const Object *obj ) const;	///< (777A80) the speed it gains in a logic frame
+	Real ra3FastTurnRadiusNow( const Object *obj ) const;	///< (6FACD0) FastTurnRadius times the object's size
 	/// (777C80, E1) the way it needs to come down from that speed (a frame's) to its MinSpeed
 	Real ra3BrakeDistance( const Object *obj, Real speed ) const;
 	Real ra3HeightBlend() const { return m_ra3BlendNow; }	///< (+0x54)

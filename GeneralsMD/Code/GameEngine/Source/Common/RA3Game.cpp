@@ -895,6 +895,10 @@ void importEvaEvents()
 		info->m_framesToExpire = std::max(1u, frames(e.expiration));
 		info->m_framesQuiet = frames(e.quiet);
 		info->m_framesToWait = frames(e.wait);
+		info->m_timeBetween = e.timeBetween;
+		info->m_expiration = e.expiration;
+		info->m_quiet = e.quiet;
+		info->m_wait = e.wait;
 		for (const auto &ss : e.sideSounds)
 		{
 			EvaSideSounds side;
@@ -974,6 +978,10 @@ void importEvaEvents()
 				info->m_framesToExpire = std::max(1u, frames(e.expiration));
 				info->m_framesQuiet = frames(e.quiet);
 				info->m_framesToWait = frames(e.wait);
+				info->m_timeBetween = e.timeBetween;
+				info->m_expiration = e.expiration;
+				info->m_quiet = e.quiet;
+				info->m_wait = e.wait;
 				for (const std::string &b : e.blocks)
 					info->m_ra3Blocks.push_back(AsciiString(b.c_str()));
 				++rauEvents;

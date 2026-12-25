@@ -45,6 +45,7 @@
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <algorithm>
 
 //-------------------------------------------------------------------------------------------------
@@ -96,6 +97,13 @@ namespace
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** Command & Conquer 3's airfields, and GGC_RA3_PARKING_PLACE_OLD=1: RA3ParkingPlaceBehaviorOld.inl */
+Bool RA3ParkingPlaceBehavior::isOld()
+{
+	return !RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV( "GGC_RA3_PARKING_PLACE_OLD" ) );
+}
+
 Bool RA3ParkingPlaceBehavior::parkingDoorsFilterOn()
 {
 	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
@@ -104,6 +112,8 @@ Bool RA3ParkingPlaceBehavior::parkingDoorsFilterOn()
 	return !( v != nullptr && v[0] == '1' );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (74BF20 and the steady flag after it in 762F20, 7632D0, E1) one that moves that way or stands so already: as it is */
 void RA3ParkingPlaceBehavior::transitionDoor( Int doorIndex, Bool open )
 {
 	if ( doorIndex < 0 || doorIndex >= 5 )
@@ -132,37 +142,747 @@ void RA3ParkingPlaceBehavior::transitionDoor( Int doorIndex, Bool open )
 		obj->setModelConditionState( steadyFlag );
 }
 
-Bool RA3ParkingPlaceBehavior::hasEmptySpace() const
+static Bool rauGunshipFsmOn()
 {
-	if ( !m_gotInfo )
-		return FALSE;
-	for ( std::vector<ParkingPlaceInfo>::const_iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
+	const char *compatOld = GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" );
+	const char *gunshipOld = GGC_LOGIC_ENV( "GGC_RAU_GUNSHIP_FSM_OLD" );
+	return !( compatOld && compatOld[0] == '1' ) && !( gunshipOld && gunshipOld[0] == '1' );
+}
+
+static Bool ra3AmmoShort( const Object *obj )
+{
+	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
 	{
-		ObjectID id = it->m_objectInSpace;
-		if ( id != INVALID_ID )
-		{
-			Object *obj = TheGameLogic->findObjectByID( id );
-			if ( obj == nullptr || obj->isEffectivelyDead() )
-				id = INVALID_ID;
-		}
-		if ( id == INVALID_ID && it->m_reservedForExit == false )
+		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
+		if ( w == nullptr || w->getClipSize() <= 0 )
+			continue;
+		if ( RA3Weapon::ra3ReadsClipRounds( obj ) ? (Int)RA3Weapon::orNone(w).ra3ClipRounds() < w->getClipSize()
+			: ( (Int)w->getRemainingAmmo() < w->getClipSize() || w->getStatus() == RELOADING_CLIP ) )
 			return TRUE;
 	}
 	return FALSE;
 }
 
+static Int ra3QueueKey( const Object *obj, const Player *owner )
+{
+	if ( obj == nullptr )
+		return 0;
+	Int key = 0;
+	const BodyModuleInterface *body = obj->getBodyModule();
+	if ( body != nullptr && body->getHealth() < body->getMaxHealth() )
+		++key;
+	if ( ra3AmmoShort( obj ) )
+		++key;
+	if ( obj->getControllingPlayer() == owner )
+		++key;
+	return key;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (List_collectPoints, E1) a bone in the building; without it: its place 0, its angle 0
+static void padBone( const Object *building, const char *name, Coord3D &at, Real &angle )
+{
+	at.zero();
+	angle = 0.0f;
+	Matrix3D bone;
+	const Drawable *draw = building->getDrawable();
+	if ( draw != nullptr && draw->getPristineBonePositions( name, 0, &at, &bone, 1 ) == 1 )
+		angle = bone.Get_Z_Rotation();
+	else
+		at.zero();
+}
+
+/// a point in the building, in the world
+static Coord3D inWorld( const Object *building, const Coord3D &at )
+{
+	Coord3D there;
+	building->convertBonePosToWorldPos( &at, nullptr, &there, nullptr );
+	return there;
+}
+
+static Bool isGone( ObjectID id )
+{
+	const Object *obj = TheGameLogic->findObjectByID( id );
+	return obj == nullptr || obj->isEffectivelyDead();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7623B0, E1) once it stands: not while it is built, unpacks, or is sold. A place for each row and column at the bones
+	* Runway<column>Park<row>Han and ...Parking<row>, kept in the building's own frame (a carrier moves), its door shut (DoorsUnpackOpen: it
+	* closes now). The helipad's, a fifth with door 4, is not in the list here: it is never anybody's; its door is shut too.
+	* (The runways 7623B0 makes from RunwayStart / RunwayEnd are nobody's either: no state of Red Alert 3's takes one) */
+void RA3ParkingPlaceBehavior::buildInfo()
+{
+	if ( isOld() )
+	{
+		buildInfoOld();
+		return;
+	}
+	Object *obj = getObject();
+	if ( m_gotInfo || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) )
+		return;
+	if ( const Drawable *draw = obj->getDrawable() )
+		if ( draw->getModelConditionFlags().test( MODELCONDITION_STRUCTURE_UNPACKING ) )
+			return;
+
+	const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
+	m_places.clear();
+	m_places.reserve( d->m_numRows * d->m_numCols );
+	for ( Int row = 0; row < d->m_numRows; ++row )
+	{
+		for ( Int col = 0; col < d->m_numCols; ++col )
+		{
+			Place p;
+			AsciiString bone;
+			bone.format( "Runway%dPark%dHan", col, row );
+			padBone( obj, bone.str(), p.hangar, p.hangarAngle );
+			bone.format( "Runway%dParking%d", col, row );
+			padBone( obj, bone.str(), p.pad, p.padAngle );
+			bone.format( "Runway%dPrep%d", col, row );
+			Real unused;
+			padBone( obj, bone.str(), p.prep, unused );
+			p.door = (Int)m_places.size();
+			m_places.push_back( p );
+			shutDoorAtFirst( p.door );
+		}
+	}
+	shutDoorAtFirst( HELIPAD_DOOR );
+	m_gotInfo = TRUE;
+}
+
+void RA3ParkingPlaceBehavior::shutDoorAtFirst( Int door )
+{
+	if ( getRA3ParkingPlaceBehaviorModuleData()->m_doorsUnpackOpen )
+		transitionDoor( door, FALSE );
+	else if ( door <= HELIPAD_DOOR )
+		getObject()->setModelConditionState( kRA3ParkingDoorFlags[door][3] );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (762C20, E1) a dead one's place is free, its door closes */
+void RA3ParkingPlaceBehavior::purgeDead()
+{
+	if ( isOld() )
+	{
+		purgeDeadOld();
+		return;
+	}
+	buildInfo();
+	for ( Place &p : m_places )
+	{
+		if ( p.user == INVALID_ID || !isGone( p.user ) )
+			continue;
+		p.user = INVALID_ID;
+		p.reservedForExit = FALSE;
+		transitionDoor( p.door, FALSE );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3ParkingPlaceBehavior::Place *RA3ParkingPlaceBehavior::placeOf( ObjectID id )
+{
+	if ( m_gotInfo && id != INVALID_ID )
+		for ( Place &p : m_places )
+			if ( p.user == id )
+				return &p;
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E3B30, E1) the first nobody has or waits to come out at */
+RA3ParkingPlaceBehavior::Place *RA3ParkingPlaceBehavior::freePlace()
+{
+	if ( m_gotInfo )
+		for ( Place &p : m_places )
+			if ( p.user == INVALID_ID && !p.reservedForExit )
+				return &p;
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E3B00, E1) */
+Bool RA3ParkingPlaceBehavior::hasReservedSpace( ObjectID id ) const
+{
+	if ( isOld() )
+		return hasReservedSpaceOld( id );
+	return const_cast<RA3ParkingPlaceBehavior *>( this )->placeOf( id ) != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (72CF50, E1) a dead one's place counts as free */
+Bool RA3ParkingPlaceBehavior::hasEmptySpace() const
+{
+	if ( isOld() )
+		return hasEmptySpaceOld();
+	for ( const Place &p : m_places )
+		if ( ( p.user == INVALID_ID || isGone( p.user ) ) && !p.reservedForExit )
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E3B60, E1) one that is made at the helipad: always; else its CanParkHereFilter and a free place */
+Bool RA3ParkingPlaceBehavior::hasAvailableSpaceFor( const ThingTemplate *thing ) const
+{
+	if ( isOld() )
+		return hasAvailableSpaceForOld( thing );
+	if ( !m_gotInfo )
+		return FALSE;
+	if ( thing->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+		return TRUE;
+	const WeaponObjectFilter &filter = getRA3ParkingPlaceBehaviorModuleData()->m_canParkFilter;
+	return filter.isSet() && filter.matchesTemplate( thing, getObject()->getControllingPlayer(), getObject() ) && hasEmptySpace();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E3BD0, E1) not a clone (its status 76). Who asks looks for a free place himself */
 Bool RA3ParkingPlaceBehavior::canParkObject( const Object *jet ) const
 {
-	if ( jet == nullptr || !m_gotInfo )
+	if ( isOld() )
+		return canParkObjectOld( jet );
+	if ( jet == nullptr || !m_gotInfo || RA3WeaponStatuses::isOn( jet, "CLONED" ) || jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
 		return FALSE;
-	if ( RA3WeaponStatuses::isOn( jet, "CLONED" ) )
+	return takes( jet );
+}
+
+/** (6E3BD0, E1) */
+Bool RA3ParkingPlaceBehavior::hasRoomFor( const Object *jet ) const
+{
+	return !RA3WeaponStatuses::isOn( jet, "CLONED" ) && hasAvailableSpaceFor( jet->getTemplate() );
+}
+
+/** (6E3DA0, E1) its CanParkHereFilter */
+Bool RA3ParkingPlaceBehavior::takes( const Object *jet ) const
+{
+	const WeaponObjectFilter &filter = getRA3ParkingPlaceBehaviorModuleData()->m_canParkFilter;
+	return !filter.isSet() || filter.matches( jet, getObject() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D6530, E1) */
+Bool RA3ParkingPlaceBehavior::shouldReserveDoorWhenQueued( const ThingTemplate *thing ) const
+{
+	return !isOld() || !thing->isKindOf( KINDOF_PRODUCED_AT_HELIPAD );
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3ParkingPlaceBehavior::getSpaceIndex( ObjectID id ) const
+{
+	if ( isOld() )
+		return getSpaceIndexOld( id );
+	const Place *p = const_cast<RA3ParkingPlaceBehavior *>( this )->placeOf( id );
+	return p != nullptr ? (Int)( p - &m_places[0] ) : -1;
+}
+
+ObjectID RA3ParkingPlaceBehavior::getSpaceOccupant( Int index ) const
+{
+	if ( isOld() )
+		return index >= 0 && index < (Int)m_spaces.size() ? m_spaces[index].m_objectInSpace : INVALID_ID;
+	return index >= 0 && index < (Int)m_places.size() ? m_places[index].user : INVALID_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E3C90) where its place is now: the hangar's bone or the pad's (ParkInHangars) */
+Bool RA3ParkingPlaceBehavior::padNow( ObjectID id, Coord3D *pos, Real *orient ) const
+{
+	if ( isOld() )
+		return padNowOld( id, pos, orient );
+	const Place *p = const_cast<RA3ParkingPlaceBehavior *>( this )->placeOf( id );
+	if ( p == nullptr )
 		return FALSE;
-	if ( !shouldReserveDoorWhenQueued( jet->getTemplate() ) )
-		return FALSE;
-	const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
-	if ( d->m_canParkFilter.isSet() && !d->m_canParkFilter.matches( jet, getObject() ) )
-		return FALSE;
+	const Bool inside = getRA3ParkingPlaceBehaviorModuleData()->m_parkInHangars;
+	*pos = inWorld( getObject(), inside ? p->hangar : p->pad );
+	*orient = getObject()->getOrientation() + ( inside ? p->hangarAngle : p->padAngle );
 	return TRUE;
+}
+
+/** (6E3C90, E1) it has a place and stands within 1 of it, in space */
+Bool RA3ParkingPlaceBehavior::isInPlace( const Object *jet ) const
+{
+	Coord3D at;
+	Real angle;
+	if ( !m_gotInfo || !padNow( jet->getID(), &at, &angle ) )
+		return FALSE;
+	const Coord3D *is = jet->getPosition();
+	return sqrtf( sqr( is->z - at.z ) + sqr( is->y - at.y ) + sqr( is->x - at.x ) ) <= 1.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (762F20, E1) the one it has, else the first free one; its door opens. (The filter is asked there and not heeded) */
+Bool RA3ParkingPlaceBehavior::reserveSpace( ObjectID id, Real parkingOffset, ParkingPlaceBehaviorInterface::PPInfo *info )
+{
+	if ( isOld() )
+		return reserveSpaceOld( id, parkingOffset, info );
+	if ( rauGunshipFsmOn() )
+	{
+		const Object *candidate = TheGameLogic->findObjectByID( id );
+		if ( candidate && RA3GameObjectTemplate::of(candidate->getTemplate()).hasKindOfBit( 300 ) )
+			return FALSE;		// (Uprising's gunship)
+	}
+	purgeDead();
+	Place *p = placeOf( id );
+	if ( p == nullptr )
+		p = freePlace();
+	if ( p == nullptr )
+		return FALSE;
+	p->user = id;
+	p->reservedForExit = FALSE;
+	if ( info != nullptr )
+		fillInfo( *p, parkingOffset, *info );
+	transitionDoor( p->door, TRUE );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (762F20's record, E1) without runways: its runway starts and ends at the building's own place, and is come to ApproachHeight above */
+void RA3ParkingPlaceBehavior::fillInfo( const Place &p, Real parkingOffset, PPInfo &info ) const
+{
+	const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
+	const Object *obj = getObject();
+	const Real facing = obj->getOrientation();
+	info.parkingSpace = inWorld( obj, d->m_parkInHangars ? p.hangar : p.pad );
+	if ( parkingOffset != 0.0f )
+	{
+		info.parkingSpace.x += Cos( facing + p.padAngle ) * parkingOffset;
+		info.parkingSpace.y += Sin( facing + p.padAngle ) * parkingOffset;
+	}
+	info.parkingOrientation = facing + ( d->m_parkInHangars ? p.hangarAngle : p.padAngle );
+	info.runwayPrep = inWorld( obj, p.prep );
+	info.runwayStart = info.runwayEnd = info.runwayApproach = *obj->getPosition();
+	info.runwayApproach.z += d->m_approachHeight;
+	info.runwayExit = info.runwayApproach;
+	info.runwayTakeoffDist = 0.0f;
+	info.hangarInternal = inWorld( obj, p.hangar );
+	info.hangarInternalOrient = facing + p.hangarAngle;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ParkingPlaceBehavior::calcPPInfo( ObjectID id, PPInfo *info )
+{
+	if ( isOld() )
+	{
+		calcPPInfoOld( id, info );
+		return;
+	}
+	const Place *p = placeOf( id );
+	if ( p != nullptr && info != nullptr )
+		fillInfo( *p, 0.0f, *info );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7632D0, E1) out of every place it has; its door closes */
+void RA3ParkingPlaceBehavior::releaseSpace( ObjectID id )
+{
+	if ( isOld() )
+	{
+		releaseSpaceOld( id );
+		return;
+	}
+	purgeDead();
+	for ( Place &p : m_places )
+	{
+		if ( p.user != id )
+			continue;
+		p.user = INVALID_ID;
+		p.reservedForExit = FALSE;
+		transitionDoor( p.door, FALSE );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// No airfield of a SAGE 2 game has runways (HasRunways is not in its XSD; the importer writes No): one with a place has the way free
+Int RA3ParkingPlaceBehavior::getRunwayIndex( ObjectID id )
+{
+	purgeDead();
+	if ( isOld() )
+	{
+		const ParkingPlaceInfo *ppi = findPPI( id );
+		return ppi != nullptr ? ppi->m_runway : InvalidRunway;
+	}
+	return hasReservedSpace( id ) ? 0 : InvalidRunway;
+}
+
+Bool RA3ParkingPlaceBehavior::reserveRunway( ObjectID id, Bool /*forLanding*/ )
+{
+	purgeDead();
+	return hasReservedSpace( id );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// Nothing heals at a SAGE 2 airfield by itself (7DF190, E1; HealAmountPerSecond is not in its XSD): its drones do
+void RA3ParkingPlaceBehavior::setHealee( Object *healee, Bool add )
+{
+	if ( isOld() )
+		setHealeeOld( healee, add );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B14A0, E1) one that stands in its place goes over with it; one that is out is told to stop, if it does not belong to them. Its place
+	* stays its */
+void RA3ParkingPlaceBehavior::defectAllParkedUnits( Team *newTeam, UnsignedInt detectionTime )
+{
+	if ( isOld() )
+	{
+		defectAllParkedUnitsOld( newTeam, detectionTime );
+		return;
+	}
+	for ( size_t i = 0; i < m_places.size(); ++i )
+	{
+		Object *jet = TheGameLogic->findObjectByID( m_places[i].user );
+		if ( jet == nullptr || jet->isEffectivelyDead() )
+			continue;
+		if ( isInPlace( jet ) )
+			RA3ObjectExtension::defectWith( jet, newTeam, detectionTime, FALSE, FALSE );
+		else if ( jet->getControllingPlayer() != newTeam->getControllingPlayer() && jet->getAI() != nullptr )
+			jet->getAI()->aiIdle( CMD_FROM_PLAYER );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7A1D20, E1) those that stand in their places die, by whoever did it (its sale: nobody) */
+void RA3ParkingPlaceBehavior::killParked( ObjectID by )
+{
+	purgeDead();
+	for ( size_t i = 0; i < m_places.size(); ++i )
+	{
+		Object *jet = TheGameLogic->findObjectByID( m_places[i].user );
+		if ( jet == nullptr || jet->isEffectivelyDead() || !isInPlace( jet ) )
+			continue;
+		DamageInfo damage;		// (79EA50)
+		damage.in.m_damageType = DAMAGE_UNRESISTABLE;
+		damage.in.m_deathType = DEATH_NORMAL;
+		damage.in.m_sourceID = by;
+		damage.in.m_amount = jet->getBodyModule()->getMaxHealth();
+		damage.in.m_kill = TRUE;
+		jet->attemptDamage( &damage );
+	}
+	purgeDead();
+}
+
+/** (6D4A60) its sale */
+void RA3ParkingPlaceBehavior::killAllParkedUnits()
+{
+	if ( isOld() )
+		killAllParkedUnitsOld();
+	else
+		killParked( INVALID_ID );
+}
+
+/** (6E3C00) its death */
+void RA3ParkingPlaceBehavior::onDie( const DamageInfo *damageInfo )
+{
+	if ( isOld() )
+		killAllParkedUnitsOld();
+	else
+		killParked( damageInfo != nullptr ? damageInfo->in.m_sourceID : INVALID_ID );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D4AB0, E1) whoever takes it over sets a rally point of his own */
+void RA3ParkingPlaceBehavior::onCapture( Player *oldOwner, Player *newOwner )
+{
+	UpdateModule::onCapture( oldOwner, newOwner );
+	if ( !isOld() )
+		m_heliRallyPointExists = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7DF190, E1) those that wait to land; the new one that is sent to the rally point, five frames after it came out (74C0A0) */
+UpdateSleepTime RA3ParkingPlaceBehavior::update()
+{
+	if ( isOld() )
+		return updateOld();
+	purgeDead();
+	serveLandingQueue();
+	if ( m_toRally != INVALID_ID )
+	{
+		if ( m_rallyWait > 0 )
+		{
+			--m_rallyWait;
+			return UPDATE_SLEEP_NONE;
+		}
+		Object *jet = TheGameLogic->findObjectByID( m_toRally );
+		const Coord3D *rally = getRallyPoint();
+		if ( jet != nullptr && jet->getAI() != nullptr && rally != nullptr )
+			jet->getAI()->aiMoveToPosition( rally, CMD_FROM_AI );
+		m_toRally = INVALID_ID;
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (763790, 7B1590: Rand_rangeInt, x then y) somewhere within QueueDistance */
+Coord3D RA3ParkingPlaceBehavior::queuePoint() const
+{
+	Coord3D at = *getObject()->getPosition();
+	const Int q = (Int)getRA3ParkingPlaceBehaviorModuleData()->m_queueDistance;
+	at.x += (Real)GameLogicRandomValue( -q, q );
+	at.y += (Real)GameLogicRandomValue( -q, q );
+	return at;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (763790, E1) nobody waits and there is a place, or it has one: cleared to land (171), there; else it waits, about the airfield */
+Bool RA3ParkingPlaceBehavior::requestLanding( Object *jet, Real parkingOffset, Coord3D *point )
+{
+	if ( isOld() )
+		return requestLandingOld( jet, parkingOffset, point );
+	const ObjectID id = jet->getID();
+	if ( ( m_landingQueue.empty() && freePlace() != nullptr ) || hasReservedSpace( id ) )
+	{
+		PPInfo info;
+		*point = *getObject()->getPosition();
+		if ( reserveSpace( id, parkingOffset, &info ) )
+			*point = info.parkingSpace;
+		RA3WeaponStatuses::set( jet, "CLEARED_FOR_LANDING", TRUE );
+		return TRUE;
+	}
+	m_landingQueue.push_back( id );
+	*point = queuePoint();
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (74C5F0, E1) */
+void RA3ParkingPlaceBehavior::leaveLandingQueue( ObjectID id )
+{
+	const std::vector<ObjectID>::iterator it = std::find( m_landingQueue.begin(), m_landingQueue.end(), id );
+	if ( it != m_landingQueue.end() )
+		m_landingQueue.erase( it );
+	if ( isOld() )
+		m_landingQueue.erase( std::remove( m_landingQueue.begin(), m_landingQueue.end(), id ), m_landingQueue.end() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7DEE00, 7DE060, 7A1EF0, E1) one a frame: those that wait in order (hurt, short of ammunition, its player's: each counts one; the most
+	* first, else as they came), the first gets the place that is free; none free: one that is done leaves (7B1590) */
+void RA3ParkingPlaceBehavior::serveLandingQueue()
+{
+	if ( m_landingQueue.empty() )
+		return;
+	const Player *owner = getObject()->getControllingPlayer();
+	std::vector<std::pair<Int, ObjectID> > keyed;
+	keyed.reserve( m_landingQueue.size() );
+	for ( ObjectID id : m_landingQueue )
+		keyed.push_back( std::make_pair( ra3QueueKey( TheGameLogic->findObjectByID( id ), owner ), id ) );
+	std::stable_sort( keyed.begin(), keyed.end(),
+		[]( const std::pair<Int, ObjectID> &a, const std::pair<Int, ObjectID> &b ) { return a.first > b.first; } );
+	for ( size_t n = 0; n < keyed.size(); ++n )
+		m_landingQueue[n] = keyed[n].second;
+	if ( isOld() ? findEmptyPPI() == nullptr : freePlace() == nullptr )
+	{
+		makeRoom();
+		return;
+	}
+	const ObjectID id = m_landingQueue.front();
+	m_landingQueue.erase( m_landingQueue.begin() );		// (74C560)
+	Object *obj = TheGameLogic->findObjectByID( id );
+	if ( obj != nullptr && !obj->isEffectivelyDead() && reserveSpace( id, 0.0f, nullptr ) )
+		RA3WeaponStatuses::set( obj, "CLEARED_FOR_LANDING", TRUE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B1590, 7A1E10, E1) the first that stands in its place, parked (173), whole and with all its ammunition, goes to wait outside */
+void RA3ParkingPlaceBehavior::makeRoom()
+{
+	if ( isOld() )
+	{
+		makeRoomOld();
+		return;
+	}
+	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
+	for ( const Place &p : m_places )
+	{
+		Object *jet = p.user != INVALID_ID ? TheGameLogic->findObjectByID( p.user ) : nullptr;
+		if ( jet == nullptr || parked < 0 || !RA3WeaponStatuses::isOn( jet, parked ) )
+			continue;
+		const BodyModuleInterface *body = jet->getBodyModule();
+		if ( body->getHealth() < body->getMaxHealth() || ra3AmmoShort( jet ) || jet->getAI() == nullptr )
+			continue;
+		const Coord3D at = queuePoint();
+		jet->getAI()->aiMoveToPosition( &at, CMD_FROM_AI );
+		return;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7636E0, E1) what the filter does not take comes out without a place (-2); nothing said, or one made at the helipad: the helipad's door,
+	* 4, which is no ExitDoorType here: DOOR_NONE_NEEDED too, exitObjectViaDoor knows them apart; else the first free place, kept for it */
+ExitDoorType RA3ParkingPlaceBehavior::reserveDoorForExit( const ThingTemplate *objType, Object *specificObject )
+{
+	if ( isOld() )
+		return reserveDoorForExitOld( objType, specificObject );
+	const Bool helipad = objType == nullptr || objType->isKindOf( KINDOF_PRODUCED_AT_HELIPAD );
+	const WeaponObjectFilter &filter = getRA3ParkingPlaceBehaviorModuleData()->m_canParkFilter;
+	if ( !helipad && filter.isSet() && !filter.matchesTemplate( objType, getObject()->getControllingPlayer(), getObject() ) )
+		return DOOR_NONE_NEEDED;
+	purgeDead();
+	if ( helipad )
+		return m_gotInfo ? DOOR_NONE_NEEDED : DOOR_NONE_AVAILABLE;
+	Place *p = freePlace();
+	if ( p == nullptr )
+		return DOOR_NONE_AVAILABLE;
+	p->user = INVALID_ID;
+	p->reservedForExit = TRUE;
+	return (ExitDoorType)p->door;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E3C40, E1) */
+void RA3ParkingPlaceBehavior::unreserveDoorForExit( ExitDoorType exitDoor )
+{
+	if ( isOld() )
+	{
+		unreserveDoorForExitOld( exitDoor );
+		return;
+	}
+	if ( exitDoor == DOOR_NONE_NEEDED )
+		return;
+	for ( Place &p : m_places )
+	{
+		if ( p.door != (Int)exitDoor )
+			continue;
+		p.user = INVALID_ID;
+		p.reservedForExit = FALSE;
+		return;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (74C0A0, E1) one that comes out takes the place kept for it. It stands at the helipad's bone (made there), in its place's hangar, or, when
+	* the airfield does not take it or has none, at the building's own place. Then: one that is to leave at once (KindOf 267) goes to the rally
+	* point, else QueueDistance ahead; any other parks here, and goes to the rally point five frames later (update). The doors last */
+void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitDoor )
+{
+	if ( isOld() )
+	{
+		exitObjectViaDoorOld( newObj, exitDoor );
+		return;
+	}
+	Object *field = getObject();
+	const Bool taken = takes( newObj );
+	const Bool helipad = newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD );
+	if ( taken && exitDoor != DOOR_NONE_NEEDED )
+	{
+		Place *kept = nullptr;
+		for ( Place &p : m_places )
+			if ( p.user == INVALID_ID && p.reservedForExit && p.door == (Int)exitDoor )
+			{
+				kept = &p;
+				break;
+			}
+		if ( kept == nullptr )
+			return;
+		kept->user = newObj->getID();
+		kept->reservedForExit = FALSE;
+	}
+
+	RA3JetAIUpdate *jet = jetAIOf( newObj );
+	Coord3D at = *field->getPosition();
+	Real facing = field->getOrientation();
+	const Bool fromAbove = rauGunshipFsmOn() && RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 300 );
+	if ( fromAbove )
+		comeFromAbove( newObj, at );
+	else if ( helipad )
+	{
+		Matrix3D bone;
+		if ( field->getSingleLogicalBonePosition( helipadBone(), &at, &bone ) )
+			facing = bone.Get_Z_Rotation();
+		else
+			at = *field->getPosition();
+	}
+	else if ( taken )
+	{
+		PPInfo info;
+		if ( reserveSpace( newObj->getID(), jet != nullptr ? jet->friend_getParkingOffset() : 0.0f, &info ) )
+		{
+			at = info.hangarInternal;
+			facing = info.hangarInternalOrient;
+		}
+	}
+	newObj->setPosition( &at );
+	newObj->setOrientation( facing );
+	TheAI->pathfinder()->addObjectToPathfindMap( newObj );
+
+	if ( AIUpdateInterface *ai = newObj->getAIUpdateInterface() )
+	{
+		const Coord3D *rally = getRallyPoint();
+		if ( RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 267 ) || fromAbove )
+		{
+			Coord3D to;
+			if ( rally != nullptr )
+				to = *rally;
+			else
+			{
+				Coord3D ahead;
+				ahead.set( getRA3ParkingPlaceBehaviorModuleData()->m_queueDistance, 0.0f, 0.0f );
+				to = inWorld( field, ahead );
+			}
+			ai->aiMoveToPosition( &to, CMD_FROM_AI );
+		}
+		else
+		{
+			// (572100: command 61.) Not at a carrier yet: what its drones make of it is not tried
+			Bool entered = FALSE;
+			if ( jet != nullptr && field->isKindOf( KINDOF_FS_AIRFIELD ) )
+			{
+				jet->ra3TakeProducerLocation();
+				entered = jet->ra3EnterAtExit( field );
+			}
+			if ( !entered )
+				ai->aiMoveToPosition( field->getPosition(), CMD_FROM_AI );	// (796E70: one it does not take)
+			if ( rally != nullptr )
+			{
+				m_toRally = newObj->getID();
+				m_rallyWait = 5;
+			}
+		}
+	}
+
+	if ( exitDoor != DOOR_NONE_NEEDED )
+		transitionDoor( (Int)exitDoor, TRUE );
+	else if ( taken || helipad )
+		openHelipad();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (Uprising's gunship, KindOf 300) out of the sky over its factory
+void RA3ParkingPlaceBehavior::comeFromAbove( Object *newObj, Coord3D &at ) const
+{
+	if ( AIUpdateInterface *ai = newObj->getAIUpdateInterface() )
+		ai->chooseLocomotorSet( LOCOMOTORSET_NORMAL );
+	const Real height = getRA3ParkingPlaceBehaviorModuleData()->m_producedAboveHeight;
+	at.z += height > 0.0f ? height : 300.0f;
+	newObj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (74C0A0's door 4, E1) it opens for DoorOpenTime, closes for that and DoorCloseTime, and is closed */
+void RA3ParkingPlaceBehavior::openHelipad()
+{
+	Object *field = getObject();
+	const Drawable *draw = field->getDrawable();
+	if ( draw == nullptr )
+		return;
+	const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
+	const ModelConditionFlagType *f = kRA3ParkingDoorFlags[HELIPAD_DOOR];
+	const auto on = [draw]( ModelConditionFlagType c ) { return draw->getModelConditionFlags().test( c ) != 0; };
+	const auto start = [field]( ModelConditionFlagType c, UnsignedInt frames )
+	{
+		if ( frames > 0 )
+			RA3WeaponStatuses::setTimedCondition( field, c, TheGameLogic->getFrame() + frames );
+		else
+			field->setModelConditionState( c );
+	};
+	if ( !on( f[0] ) && !on( f[1] ) )
+	{
+		ra3ClearDoorFlags( field, HELIPAD_DOOR );
+		start( f[0], d->m_doorOpenFrames );
+	}
+	if ( !on( f[2] ) && !on( f[3] ) )
+		start( f[2], d->m_doorOpenFrames + d->m_doorCloseFrames );
+	if ( !on( f[3] ) )
+		field->setModelConditionState( f[3] );
 }
 
 const char *RA3ParkingPlaceBehavior::helipadBone() const
@@ -172,275 +892,50 @@ const char *RA3ParkingPlaceBehavior::helipadBone() const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::buildInfo()
+/** (6D4A70, E1) */
+void RA3ParkingPlaceBehavior::setRallyPoint( const Coord3D *pos )
 {
-	if ( m_gotInfo )
-		return;
+	m_heliRallyPointExists = TRUE;
+	m_heliRallyPoint.set( *pos );
+}
 
-	if ( getObject()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) ||
-		getObject()->testStatus( OBJECT_STATUS_SOLD ) )
-		return;
+//-------------------------------------------------------------------------------------------------
+/** (6D4A90, E1) */
+const Coord3D *RA3ParkingPlaceBehavior::getRallyPoint() const
+{
+	return m_heliRallyPointExists ? &m_heliRallyPoint : nullptr;
+}
 
-	const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
-	ProductionUpdateInterface *pu = getObject()->getProductionUpdateInterface();
+//-------------------------------------------------------------------------------------------------
+/** (71CBD0, E1) the bone HeliPark01, whatever HelipadBoneName says; without it the building's place, and no */
+Bool RA3ParkingPlaceBehavior::getExitPosition( Coord3D &exitPosition ) const
+{
+	Matrix3D mtx;
+	if ( isOld() )
+		return getObject()->getSingleLogicalBonePosition( helipadBone(), &exitPosition, &mtx );
+	if ( getObject()->getSingleLogicalBonePosition( "HeliPark01", &exitPosition, &mtx ) )
+		return TRUE;
+	exitPosition = *getObject()->getPosition();
+	return FALSE;
+}
 
-	m_spaces.reserve( d->m_numRows * d->m_numCols );
-
-	Int door = 0;
-	{
-		ParkingPlaceInfo info;
-		for ( Int row = 0; row < d->m_numRows; ++row )
+//-------------------------------------------------------------------------------------------------
+/** (71CAD0, E1) as getExitPosition; without the bone, where the one that is about to come out will stand */
+Bool RA3ParkingPlaceBehavior::getNaturalRallyPoint( Coord3D &rallyPoint, Bool offset ) const
+{
+	Matrix3D mtx;
+	if ( isOld() )
+		return getObject()->getSingleLogicalBonePosition( helipadBone(), &rallyPoint, &mtx );
+	if ( getObject()->getSingleLogicalBonePosition( "HeliPark01", &rallyPoint, &mtx ) )
+		return TRUE;
+	rallyPoint = *getObject()->getPosition();
+	for ( const Place &p : m_places )
+		if ( m_gotInfo && p.user == INVALID_ID && p.reservedForExit )
 		{
-			for ( Int col = 0; col < d->m_numCols; ++col )
-			{
-				AsciiString tmp;
-				Matrix3D mtx;
-
-				if ( d->m_bones )
-				{
-					tmp.format( "Runway%dPark%dHan", col, row );
-					getObject()->getSingleLogicalBonePosition( tmp.str(), &info.m_hangarStart, &mtx );
-					info.m_hangarStartOrient = mtx.Get_Z_Rotation();
-					info.m_location = info.m_hangarStart;
-					info.m_orientation = info.m_hangarStartOrient;
-					info.m_prep = info.m_hangarStart;
-					info.m_runway = col;
-					info.m_door = (ExitDoorType)door++;
-					info.m_objectInSpace = INVALID_ID;
-					info.m_reservedForExit = false;
-					if ( pu )
-						pu->setHoldDoorOpen( info.m_door, false );
-					m_spaces.push_back( info );
-					continue;
-				}
-
-				tmp.format( "Runway%dPark%dHan", col + 1, row + 1 );
-				getObject()->getSingleLogicalBonePosition( tmp.str(), &info.m_hangarStart, &mtx );
-				info.m_hangarStartOrient = mtx.Get_Z_Rotation();
-
-				tmp.format( "Runway%dParking%d", col + 1, row + 1 );
-				getObject()->getSingleLogicalBonePosition( tmp.str(), &info.m_location, &mtx );
-				info.m_orientation = mtx.Get_Z_Rotation();
-
-				tmp.format( "Runway%dPrep%d", col + 1, row + 1 );
-				getObject()->getSingleLogicalBonePosition( tmp.str(), &info.m_prep, nullptr );
-
-				info.m_runway = col;
-				info.m_door = (ExitDoorType)door++;
-				info.m_objectInSpace = INVALID_ID;
-				info.m_reservedForExit = false;
-				if ( pu )
-					pu->setHoldDoorOpen( info.m_door, false );
-
-				m_spaces.push_back( info );
-			}
+			rallyPoint = inWorld( getObject(), p.hangar );
+			break;
 		}
-	}
-
-	if ( d->m_hasRunways )
-	{
-		RunwayInfo info;
-		m_runways.reserve( d->m_numCols );
-		for ( Int col = 0; col < d->m_numCols; ++col )
-		{
-			AsciiString tmp;
-
-			tmp.format( "RunwayStart%d", col + 1 );
-			getObject()->getSingleLogicalBonePosition( tmp.str(), &info.m_start, nullptr );
-
-			tmp.format( "RunwayEnd%d", col + 1 );
-			getObject()->getSingleLogicalBonePosition( tmp.str(), &info.m_end, nullptr );
-
-			info.m_inUseBy = INVALID_ID;
-			info.m_nextInLineForTakeoff = INVALID_ID;
-			info.m_wasInLine = false;
-			m_runways.push_back( info );
-		}
-	}
-
-	m_gotInfo = true;
-	if ( d->m_bones && parkingDoorsFilterOn() )
-	{
-		const Int hangarCount = std::min( (Int)m_spaces.size(), 4 );
-		for ( Int doorIdx = 0; doorIdx <= hangarCount; ++doorIdx )
-		{
-			const Int tblDoor = doorIdx < hangarCount ? doorIdx : 4;
-			if ( d->m_doorsUnpackOpen )
-			{
-				transitionDoor( tblDoor, FALSE );
-			}
-			else
-			{
-				ra3ClearDoorFlags( getObject(), tblDoor );
-				getObject()->setModelConditionState( kRA3ParkingDoorFlags[tblDoor][3] );
-			}
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::purgeDead()
-{
-	buildInfo();
-
-	ProductionUpdateInterface *pu = getObject()->getProductionUpdateInterface();
-	{
-		for ( std::vector<ParkingPlaceInfo>::iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-		{
-			if ( it->m_objectInSpace != INVALID_ID )
-			{
-				Object *obj = TheGameLogic->findObjectByID( it->m_objectInSpace );
-				if ( obj == nullptr || obj->isEffectivelyDead() )
-				{
-					it->m_objectInSpace = INVALID_ID;
-					it->m_reservedForExit = false;
-					it->m_postponedRunwayReservationForTakeoff = false;
-					if ( pu )
-						pu->setHoldDoorOpen( it->m_door, false );
-					if ( getRA3ParkingPlaceBehaviorModuleData()->m_bones && parkingDoorsFilterOn() )
-						transitionDoor( (Int)it->m_door, FALSE );
-				}
-			}
-		}
-	}
-
-	{
-		for ( std::vector<RunwayInfo>::iterator it = m_runways.begin(); it != m_runways.end(); ++it )
-		{
-			if ( it->m_inUseBy != INVALID_ID )
-			{
-				Object *obj = TheGameLogic->findObjectByID( it->m_inUseBy );
-				if ( obj == nullptr || obj->isEffectivelyDead() )
-				{
-					it->m_inUseBy = INVALID_ID;
-					it->m_wasInLine = false;
-				}
-			}
-			if ( it->m_nextInLineForTakeoff != INVALID_ID )
-			{
-				Object *obj = TheGameLogic->findObjectByID( it->m_nextInLineForTakeoff );
-				if ( obj == nullptr || obj->isEffectivelyDead() )
-				{
-					it->m_nextInLineForTakeoff = INVALID_ID;
-				}
-			}
-		}
-	}
-
-	{
-		Bool anythingPurged = false;
-		for ( std::list<HealingInfo>::iterator it = m_healing.begin(); it != m_healing.end(); )
-		{
-			if ( it->m_gettingHealedID != INVALID_ID )
-			{
-				Object *objToHeal = TheGameLogic->findObjectByID( it->m_gettingHealedID );
-				if ( objToHeal == nullptr || objToHeal->isEffectivelyDead() )
-				{
-					it = m_healing.erase( it );
-					anythingPurged = true;
-				}
-				else
-				{
-					++it;
-				}
-			}
-		}
-		if ( anythingPurged )
-			resetWakeFrame();
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ParkingPlaceBehavior::hasReservedSpace( ObjectID id ) const
-{
-	if ( !m_gotInfo )
-		return false;
-
-	if ( id == INVALID_ID )
-		return false;
-
-	for ( std::vector<ParkingPlaceInfo>::const_iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-	{
-		if ( it->m_objectInSpace == id )
-			return true;
-	}
-	return false;
-}
-
-//-------------------------------------------------------------------------------------------------
-Int RA3ParkingPlaceBehavior::getSpaceIndex( ObjectID id ) const
-{
-	if ( id == INVALID_ID )
-		return -1;
-
-	Int index = 0;
-	for ( std::vector<ParkingPlaceInfo>::const_iterator it = m_spaces.begin(); it != m_spaces.end(); it++, index++ )
-	{
-		if ( it->m_objectInSpace == id )
-			return index;
-	}
-	return -1;
-}
-
-//-------------------------------------------------------------------------------------------------
-RA3ParkingPlaceBehavior::ParkingPlaceInfo *RA3ParkingPlaceBehavior::findPPI( ObjectID id )
-{
-	DEBUG_ASSERTCRASH( id != INVALID_ID, ( "call findEmptyPPI instead" ) );
-
-	if ( !m_gotInfo || id == INVALID_ID )
-		return nullptr;
-
-	for ( std::vector<ParkingPlaceInfo>::iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-	{
-		if ( it->m_objectInSpace == id )
-			return &( *it );
-	}
-
-	return nullptr;
-}
-
-//-------------------------------------------------------------------------------------------------
-RA3ParkingPlaceBehavior::ParkingPlaceInfo *RA3ParkingPlaceBehavior::findEmptyPPI()
-{
-	if ( !m_gotInfo )
-		return nullptr;
-
-	for ( std::vector<ParkingPlaceInfo>::iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-	{
-		if ( it->m_objectInSpace == INVALID_ID && it->m_reservedForExit == false )
-			return &( *it );
-	}
-
-	return nullptr;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ParkingPlaceBehavior::shouldReserveDoorWhenQueued( const ThingTemplate *thing ) const
-{
-	if ( thing->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
-		return false;
-
-	return true;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ParkingPlaceBehavior::hasAvailableSpaceFor( const ThingTemplate *thing ) const
-{
-	if ( !m_gotInfo )
-		return false;
-
-	if ( thing->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
-		return true;
-
-	if ( parkingDoorsFilterOn() )
-	{
-		const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
-		if ( d->m_canParkFilter.isSet() &&
-			!d->m_canParkFilter.matchesTemplate( thing, getObject()->getControllingPlayer(), getObject() ) )
-			return false;
-	}
-
-	return hasEmptySpace();
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -493,6 +988,16 @@ Bool RA3ParkingPlaceBehavior::aircraftSpotsFull( const Player *player, const Thi
 	RA3AircraftSpotsCount n = { 0, 0 };
 	player->iterateObjects( ra3CountAircraftSpots, &n );
 	return n.count >= n.spots;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7BA770 (E1): Player +4888 over +4884, fewer places than it has or makes (one of its airfields went)
+Bool RA3ParkingPlaceBehavior::aircraftSpotsExceeded( const Player *player )
+{
+	RA3AircraftSpotsCount n = { 0, 0 };
+	if ( player != nullptr )
+		player->iterateObjects( ra3CountAircraftSpots, &n );
+	return n.count > n.spots;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -550,1016 +1055,68 @@ void RA3ParkingPlaceBehavior::wearAircraftWithoutSpots( const Player *player, Un
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ParkingPlaceBehavior::padNow( ObjectID id, Coord3D *pos, Real *orient ) const
-{
-	const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
-	const Int index = getSpaceIndex( id );
-	if ( !d->m_bones || index < 0 || d->m_numCols <= 0 )
-		return FALSE;
-	AsciiString bone;
-	bone.format( "Runway%dPark%dHan", index % d->m_numCols, index / d->m_numCols );
-	Matrix3D mtx;
-	getObject()->getSingleLogicalBonePosition( bone.str(), pos, &mtx );
-	*orient = mtx.Get_Z_Rotation();
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-static Bool rauGunshipFsmOn()
-{
-	const char *compatOld = GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" );
-	const char *gunshipOld = GGC_LOGIC_ENV( "GGC_RAU_GUNSHIP_FSM_OLD" );
-	return !( compatOld && compatOld[0] == '1' ) && !( gunshipOld && gunshipOld[0] == '1' );
-}
-
-Bool RA3ParkingPlaceBehavior::reserveSpace( ObjectID id, Real parkingOffset, ParkingPlaceBehaviorInterface::PPInfo *info )
-{
-	if ( rauGunshipFsmOn() )
-	{
-		const Object *candidate = TheGameLogic->findObjectByID( id );
-		if ( candidate && RA3GameObjectTemplate::of(candidate->getTemplate()).hasKindOfBit( 300 ) )
-			return false;
-	}
-	buildInfo();
-	purgeDead();
-	if ( parkingDoorsFilterOn() && id != INVALID_ID )
-	{
-		const Object *candidate = TheGameLogic->findObjectByID( id );
-		if ( candidate && !canParkObject( candidate ) )
-			return false;
-	}
-
-	const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
-
-	ParkingPlaceInfo *ppi = findPPI( id );
-	if ( ppi == nullptr )
-	{
-		ppi = findEmptyPPI();
-		if ( ppi == nullptr )
-		{
-			DEBUG_CRASH( ( "No parking places!" ) );
-			return false;
-		}
-	}
-
-	ppi->m_objectInSpace = id;
-	ppi->m_reservedForExit = false;
-
-	if ( d->m_landingDeckHeightOffset )
-	{
-		Object *obj = TheGameLogic->findObjectByID( id );
-		if ( obj )
-		{
-			obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) );
-		}
-	}
-
-	if ( info )
-	{
-		calcPPInfo( id, info );
-		if ( parkingOffset != 0.0f )
-		{
-			info->parkingSpace.x += parkingOffset * Cos( ppi->m_orientation );
-			info->parkingSpace.y += parkingOffset * Sin( ppi->m_orientation );
-		}
-	}
-
-	ProductionUpdateInterface *pu = getObject()->getProductionUpdateInterface();
-	if ( pu )
-		pu->setHoldDoorOpen( ppi->m_door, true );
-	if ( d->m_bones && parkingDoorsFilterOn() )
-		transitionDoor( (Int)ppi->m_door, TRUE );
-
-	return true;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::calcPPInfo( ObjectID id, PPInfo *info )
-{
-	ParkingPlaceInfo *ppi = findPPI( id );
-	if ( !ppi )
-		return;
-
-	RunwayInfo padRunway;
-	if ( ppi->m_runway < 0 || ppi->m_runway >= (Int)m_runways.size() )
-	{
-		padRunway.m_start = ppi->m_hangarStart;
-		padRunway.m_end = ppi->m_hangarStart;
-		padRunway.m_inUseBy = INVALID_ID;
-		padRunway.m_nextInLineForTakeoff = INVALID_ID;
-		padRunway.m_wasInLine = false;
-	}
-	const RunwayInfo &rr = ( ppi->m_runway >= 0 && ppi->m_runway < (Int)m_runways.size() ) ? m_runways[ppi->m_runway] : padRunway;
-
-	if ( info )
-	{
-		const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
-		info->parkingSpace = d->m_parkInHangars ? ppi->m_hangarStart : ppi->m_location;
-		info->runwayPrep = ppi->m_prep;
-		info->parkingOrientation = d->m_parkInHangars ? ppi->m_hangarStartOrient : ppi->m_orientation;
-		info->runwayStart = rr.m_start;
-		info->runwayEnd = rr.m_end;
-		info->runwayApproach = rr.m_end;
-		const Real APPROACH_DIST = 0.75f;
-		info->runwayApproach.x += ( rr.m_end.x - rr.m_start.x ) * APPROACH_DIST;
-		info->runwayApproach.y += ( rr.m_end.y - rr.m_start.y ) * APPROACH_DIST;
-		info->runwayApproach.z = rr.m_end.z + d->m_approachHeight + d->m_landingDeckHeightOffset;
-		info->runwayExit = info->runwayApproach;
-		info->hangarInternal = ppi->m_hangarStart;
-		info->hangarInternalOrient = ppi->m_hangarStartOrient;
-
-		Coord3D vector = info->runwayStart;
-		vector.sub( info->runwayEnd );
-		info->runwayTakeoffDist = vector.length();
-
-		for ( std::vector<RunwayInfo>::iterator it = m_runways.begin(); it != m_runways.end(); ++it )
-		{
-			if ( it->m_inUseBy == id )
-			{
-				if ( it->m_wasInLine )
-				{
-					info->runwayStart = info->runwayPrep;
-				}
-				break;
-			}
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::releaseSpace( ObjectID id )
-{
-	buildInfo();
-	purgeDead();
-
-	ProductionUpdateInterface *pu = getObject()->getProductionUpdateInterface();
-	for ( std::vector<ParkingPlaceInfo>::iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-	{
-		if ( it->m_objectInSpace == id )
-		{
-			it->m_objectInSpace = INVALID_ID;
-			it->m_reservedForExit = false;
-			it->m_postponedRunwayReservationForTakeoff = false;
-			if ( pu )
-				pu->setHoldDoorOpen( it->m_door, false );
-			if ( getRA3ParkingPlaceBehaviorModuleData()->m_bones && parkingDoorsFilterOn() )
-				transitionDoor( (Int)it->m_door, FALSE );
-			break;
-		}
-	}
-
-	Object *obj = TheGameLogic->findObjectByID( id );
-	if ( obj )
-	{
-		obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-Int RA3ParkingPlaceBehavior::getRunwayIndex( ObjectID id )
-{
-	purgeDead();
-
-	for ( std::vector<ParkingPlaceInfo>::iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-	{
-		if ( it->m_objectInSpace == id )
-			return it->m_runway;
-	}
-	return InvalidRunway;
-}
-
-//-------------------------------------------------------------------------------------------------
-ObjectID RA3ParkingPlaceBehavior::getRunwayReservation( Int runway, RunwayReservationType type )
-{
-	buildInfo();
-	purgeDead();
-	if ( runway < 0 || runway >= (Int)m_runways.size() )
-		return INVALID_ID;
-	return m_runways[runway].m_inUseBy;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::transferRunwayReservationToNextInLineForTakeoff( ObjectID id )
-{
-	buildInfo();
-	purgeDead();
-	for ( std::vector<RunwayInfo>::iterator it = m_runways.begin(); it != m_runways.end(); ++it )
-	{
-		if ( it->m_inUseBy == id )
-		{
-			if ( it->m_nextInLineForTakeoff != INVALID_ID )
-			{
-				it->m_inUseBy = it->m_nextInLineForTakeoff;
-				it->m_wasInLine = true;
-				it->m_nextInLineForTakeoff = INVALID_ID;
-			}
-			break;
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ParkingPlaceBehavior::postponeRunwayReservation( UnsignedInt spaceIndex, Bool forLanding )
-{
-	if ( m_spaces.size() > m_runways.size() && spaceIndex >= m_runways.size() )
-	{
-		Bool &postponed = m_spaces[spaceIndex].m_postponedRunwayReservationForTakeoff;
-		if ( forLanding )
-		{
-			postponed = false;
-		}
-		else if ( !postponed )
-		{
-			postponed = true;
-			return true;
-		}
-	}
-
-	return false;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ParkingPlaceBehavior::reserveRunway( ObjectID id, Bool forLanding )
-{
-	buildInfo();
-	purgeDead();
-
-	Int runway = -1;
-	for ( UnsignedInt i = 0; i < m_spaces.size(); ++i )
-	{
-		if ( m_spaces[i].m_objectInSpace == id )
-		{
-#if !RETAIL_COMPATIBLE_CRC
-			if ( postponeRunwayReservation( i, forLanding ) )
-				return false;
-#endif
-			runway = m_spaces[i].m_runway;
-			break;
-		}
-	}
-
-	if ( runway == -1 )
-	{
-		DEBUG_CRASH( ( "only planes with reserved spaces can reserve runways" ) );
-		return false;
-	}
-
-	if ( runway >= (Int)m_runways.size() )
-		return true;
-
-	RunwayInfo &info = m_runways[runway];
-	if ( info.m_inUseBy == id )
-	{
-		return true;
-	}
-	else if ( info.m_inUseBy == INVALID_ID )
-	{
-		info.m_inUseBy = id;
-
-		if ( info.m_nextInLineForTakeoff == id )
-		{
-			info.m_nextInLineForTakeoff = INVALID_ID;
-			info.m_wasInLine = true;
-		}
-		else
-		{
-			info.m_wasInLine = false;
-		}
-
-		return true;
-	}
-	else if ( !forLanding && info.m_nextInLineForTakeoff == INVALID_ID )
-	{
-		info.m_nextInLineForTakeoff = id;
-		return false;
-	}
-
-	return false;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::releaseRunway( ObjectID id )
-{
-	buildInfo();
-	purgeDead();
-
-	for ( std::vector<RunwayInfo>::iterator it = m_runways.begin(); it != m_runways.end(); ++it )
-	{
-		if ( it->m_inUseBy == id )
-		{
-			it->m_inUseBy = INVALID_ID;
-			it->m_wasInLine = false;
-		}
-		if ( it->m_nextInLineForTakeoff == id )
-		{
-			it->m_nextInLineForTakeoff = INVALID_ID;
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-#define RA3_HEAL_RATE_FRAMES ((Int)(LOGICFRAMES_PER_SECOND / 5))
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::resetWakeFrame()
-{
-	if ( m_healing.empty() )
-	{
-		m_nextHealFrame = FOREVER;
-	}
-	else
-	{
-		m_nextHealFrame = TheGameLogic->getFrame() + RA3_HEAL_RATE_FRAMES;
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::setHealee( Object *healee, Bool add )
-{
-	if ( add )
-	{
-		for ( std::list<HealingInfo>::const_iterator it = m_healing.begin(); it != m_healing.end(); ++it )
-		{
-			if ( it->m_gettingHealedID == healee->getID() )
-				return;
-		}
-		HealingInfo info;
-		info.m_gettingHealedID = healee->getID();
-		info.m_healStartFrame = TheGameLogic->getFrame();
-		m_healing.push_back( info );
-		resetWakeFrame();
-	}
-	else
-	{
-		for ( std::list<HealingInfo>::iterator it = m_healing.begin(); it != m_healing.end(); )
-		{
-			if ( it->m_gettingHealedID == healee->getID() )
-			{
-				it = m_healing.erase( it );
-				resetWakeFrame();
-			}
-			else
-			{
-				++it;
-			}
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::defectAllParkedUnits( Team *newTeam, UnsignedInt detectionTime )
-{
-	buildInfo();
-	purgeDead();
-
-	for ( std::vector<ParkingPlaceInfo>::iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-	{
-		if ( it->m_objectInSpace != INVALID_ID )
-		{
-			Object *obj = TheGameLogic->findObjectByID( it->m_objectInSpace );
-			if ( obj == nullptr || obj->isEffectivelyDead() )
-				continue;
-
-			RA3JetAIUpdate *ju = jetAIOf( obj );
-			Bool takeoffOrLanding = ju ? ju->friend_isTakeoffOrLandingInProgress() : false;
-
-			if ( obj->isAboveTerrain() && !takeoffOrLanding )
-			{
-				if ( newTeam->getControllingPlayer() != obj->getControllingPlayer() )
-				{
-					releaseSpace( obj->getID() );
-					if ( obj->getProducerID() == getObject()->getID() )
-						obj->setProducer( nullptr );
-				}
-			}
-			else
-			{
-				obj->defect( newTeam, detectionTime );
-			}
-		}
-	}
-
-	purgeDead();
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::killAllParkedUnits()
-{
-	buildInfo();
-	purgeDead();
-
-	for ( std::vector<ParkingPlaceInfo>::iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-	{
-		if ( it->m_objectInSpace != INVALID_ID )
-		{
-			Object *obj = TheGameLogic->findObjectByID( it->m_objectInSpace );
-			if ( obj == nullptr || obj->isEffectivelyDead() )
-				continue;
-
-			RA3JetAIUpdate *ju = jetAIOf( obj );
-			Bool takeoffOrLanding = ju ? ju->friend_isTakeoffOrLandingInProgress() : false;
-
-			if ( obj->isAboveTerrain() && !takeoffOrLanding )
-				continue;
-
-			obj->kill();
-		}
-	}
-
-	purgeDead();
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::onDie( const DamageInfo *damageInfo )
-{
-	killAllParkedUnits();
-}
-
-//-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3ParkingPlaceBehavior::update()
-{
-	buildInfo();
-	purgeDead();
-	if ( !m_landingQueue.empty() && RA3JetAIUpdate::ra3LandingQueueOn() )
-		serveLandingQueue();
-
-	UnsignedInt now = TheGameLogic->getFrame();
-	if ( now >= m_nextHealFrame )
-	{
-		m_nextHealFrame = now + RA3_HEAL_RATE_FRAMES;
-		const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
-		for ( std::list<HealingInfo>::iterator it = m_healing.begin(); it != m_healing.end(); )
-		{
-			if ( it->m_gettingHealedID != INVALID_ID )
-			{
-				Object *objToHeal = TheGameLogic->findObjectByID( it->m_gettingHealedID );
-				if ( objToHeal == nullptr || objToHeal->isEffectivelyDead() )
-				{
-					it = m_healing.erase( it );
-				}
-				else
-				{
-					DamageInfo healInfo;
-					healInfo.in.m_damageType = DAMAGE_HEALING;
-					healInfo.in.m_deathType = DEATH_NONE;
-					healInfo.in.m_sourceID = getObject()->getID();
-					healInfo.in.m_amount = RA3_HEAL_RATE_FRAMES * d->m_healAmount * SECONDS_PER_LOGICFRAME_REAL;
-
-					BodyModuleInterface *body = objToHeal->getBodyModule();
-					body->attemptHealing( &healInfo );
-					++it;
-				}
-			}
-		}
-	}
-
-	return UPDATE_SLEEP_NONE;
-}
-
-//-------------------------------------------------------------------------------------------------
-static Bool ra3AmmoShort( const Object *obj )
-{
-	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
-	{
-		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
-		if ( w == nullptr || w->getClipSize() <= 0 )
-			continue;
-		if ( RA3Weapon::ra3ReadsClipRounds( obj ) ? (Int)RA3Weapon::orNone(w).ra3ClipRounds() < w->getClipSize()
-			: ( (Int)w->getRemainingAmmo() < w->getClipSize() || w->getStatus() == RELOADING_CLIP ) )
-			return TRUE;
-	}
-	return FALSE;
-}
-
-static Int ra3QueueKey( const Object *obj, const Player *owner )
-{
-	if ( obj == nullptr )
-		return 0;
-	Int key = 0;
-	const BodyModuleInterface *body = obj->getBodyModule();
-	if ( body != nullptr && body->getHealth() < body->getMaxHealth() )
-		++key;
-	if ( ra3AmmoShort( obj ) )
-		++key;
-	if ( obj->getControllingPlayer() == owner )
-		++key;
-	return key;
-}
-
-//-------------------------------------------------------------------------------------------------
-Coord3D RA3ParkingPlaceBehavior::queuePoint() const
-{
-	Coord3D at = *getObject()->getPosition();
-	const Int q = (Int)getRA3ParkingPlaceBehaviorModuleData()->m_queueDistance;
-	at.x += (Real)GameLogicRandomValue( -q, q );
-	at.y += (Real)GameLogicRandomValue( -q, q );
-	return at;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ParkingPlaceBehavior::requestLanding( Object *jet, Real parkingOffset, Coord3D *point )
-{
-	if ( parkingDoorsFilterOn() )
-	{
-		buildInfo();
-		if ( !canParkObject( jet ) )
-			return FALSE;
-	}
-	const ObjectID id = jet->getID();
-	if ( ( m_landingQueue.empty() && ( parkingDoorsFilterOn() ? hasEmptySpace() : hasAvailableSpaceFor( jet->getTemplate() ) ) ) || hasReservedSpace( id ) )
-	{
-		PPInfo info;
-		*point = *getObject()->getPosition();
-		if ( reserveSpace( id, parkingOffset, &info ) )
-			*point = info.parkingSpace;
-		RA3WeaponStatuses::set( jet, "CLEARED_FOR_LANDING", TRUE );
-		return TRUE;
-	}
-	if ( std::find( m_landingQueue.begin(), m_landingQueue.end(), id ) == m_landingQueue.end() )
-		m_landingQueue.push_back( id );
-	*point = queuePoint();
-	return FALSE;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::leaveLandingQueue( ObjectID id )
-{
-	m_landingQueue.erase( std::remove( m_landingQueue.begin(), m_landingQueue.end(), id ), m_landingQueue.end() );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::serveLandingQueue()
-{
-	const Player *owner = getObject()->getControllingPlayer();
-	std::vector<std::pair<Int, ObjectID> > keyed;
-	keyed.reserve( m_landingQueue.size() );
-	for ( std::vector<ObjectID>::const_iterator it = m_landingQueue.begin(); it != m_landingQueue.end(); ++it )
-		keyed.push_back( std::make_pair( ra3QueueKey( TheGameLogic->findObjectByID( *it ), owner ), *it ) );
-	std::stable_sort( keyed.begin(), keyed.end(),
-		[]( const std::pair<Int, ObjectID> &a, const std::pair<Int, ObjectID> &b ) { return a.first > b.first; } );
-	for ( size_t n = 0; n < keyed.size(); ++n )
-		m_landingQueue[n] = keyed[n].second;
-	if ( findEmptyPPI() == nullptr )
-	{
-		makeRoom();
-		return;
-	}
-	const ObjectID id = m_landingQueue.front();
-	m_landingQueue.erase( m_landingQueue.begin() );
-	Object *obj = TheGameLogic->findObjectByID( id );
-	if ( obj != nullptr && !obj->isEffectivelyDead() && reserveSpace( id, 0.0f, nullptr ) )
-		RA3WeaponStatuses::set( obj, "CLEARED_FOR_LANDING", TRUE );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::makeRoom()
-{
-	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
-	for ( std::vector<ParkingPlaceInfo>::const_iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-	{
-		Object *obj = it->m_objectInSpace != INVALID_ID ? TheGameLogic->findObjectByID( it->m_objectInSpace ) : nullptr;
-		if ( obj == nullptr || obj->isEffectivelyDead() || parked < 0 || !RA3WeaponStatuses::isOn( obj, parked ) )
-			continue;
-		const BodyModuleInterface *body = obj->getBodyModule();
-		if ( body == nullptr || body->getHealth() < body->getMaxHealth() || ra3AmmoShort( obj ) )
-			continue;
-		AIUpdateInterface *ai = obj->getAI();
-		if ( ai == nullptr )
-			continue;
-		const Coord3D at = queuePoint();
-		ai->aiMoveToPosition( &at, CMD_FROM_AI );
-		return;
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-ExitDoorType RA3ParkingPlaceBehavior::reserveDoorForExit( const ThingTemplate *objType, Object *specificObject )
-{
-	buildInfo();
-	purgeDead();
-
-	if ( objType == nullptr || objType->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
-	{
-		return DOOR_NONE_NEEDED;
-	}
-
-	if ( parkingDoorsFilterOn() )
-	{
-		const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
-		if ( d->m_canParkFilter.isSet() &&
-			!d->m_canParkFilter.matchesTemplate( objType, getObject()->getControllingPlayer(), getObject() ) )
-		{
-			return DOOR_NONE_AVAILABLE;
-		}
-	}
-
-	ParkingPlaceInfo *ppi = findEmptyPPI();
-	if ( ppi )
-	{
-		ppi->m_objectInSpace = INVALID_ID;
-		ppi->m_reservedForExit = true;
-		return ppi->m_door;
-	}
-
-	return DOOR_NONE_AVAILABLE;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitDoor )
-{
-	if ( exitDoor != DOOR_NONE_NEEDED )
-	{
-		ParkingPlaceInfo *ppi = nullptr;
-		for ( std::vector<ParkingPlaceInfo>::iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-		{
-			if ( it->m_objectInSpace == INVALID_ID && it->m_reservedForExit == TRUE && it->m_door == exitDoor )
-			{
-				ppi = &( *it );
-				break;
-			}
-		}
-
-		if ( !ppi )
-		{
-			DEBUG_CRASH( ( "could not find the space. what?" ) );
-			return;
-		}
-
-		ppi->m_objectInSpace = newObj->getID();
-		ppi->m_reservedForExit = false;
-	}
-
-	RA3JetAIUpdate *ju = jetAIOf( newObj );
-	Real parkingOffset = ju ? ju->friend_getParkingOffset() : 0.0f;
-	Bool producedAtHelipad = newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD );
-	const Bool ra3Slave = !producedAtHelipad && exitDoor == DOOR_NONE_NEEDED && ju == nullptr;
-	if ( ra3Slave )
-		producedAtHelipad = TRUE;
-
-	PPInfo ppinfo;
-	DUMPMATRIX3D( getObject()->getTransformMatrix() );
-	DUMPCOORD3D( getObject()->getPosition() );
-	if ( producedAtHelipad )
-	{
-		CRCDEBUG_LOG( ( "Produced at helipad (door = %d)", exitDoor ) );
-		DEBUG_ASSERTCRASH( exitDoor == DOOR_NONE_NEEDED, ( "Hmm, unlikely" ) );
-		const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" )[0] == '1' );
-		const Bool producedFromAbove = rauGunshipFsmOn() && RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 300 );
-		Matrix3D mtx( 1 );
-		Bool boneOk = !producedFromAbove && getObject()->getSingleLogicalBonePosition( helipadBone(), &ppinfo.hangarInternal, &mtx );
-		if ( boneOk || ( !producedFromAbove && !ra3HelipadExitExact &&
-			SageAssetManager::gameForEngineName( newObj->getTemplate()->getName().str() ) != Sage::Game::Uprising ) )
-		{
-			ppinfo.hangarInternalOrient = mtx.Get_Z_Rotation();
-		}
-		else
-		{
-			ppinfo.hangarInternal = *getObject()->getPosition();
-			ppinfo.hangarInternalOrient = getObject()->getOrientation();
-			if ( producedFromAbove )
-			{
-				if ( AIUpdateInterface *newAi = newObj->getAIUpdateInterface() )
-					newAi->chooseLocomotorSet( LOCOMOTORSET_NORMAL );
-				const Real aboveH = getRA3ParkingPlaceBehaviorModuleData()->m_producedAboveHeight > 0.0f
-					? getRA3ParkingPlaceBehaviorModuleData()->m_producedAboveHeight : 300.0f;
-				ppinfo.hangarInternal.z = getObject()->getPosition()->z + aboveH;
-				newObj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
-			}
-			else if ( !ra3HelipadExitExact )
-			{
-				DEBUG_ASSERTCRASH( boneOk, ( "Could not get bone!" ) );
-			}
-		}
-		ppinfo.parkingSpace = ppinfo.hangarInternal;
-		ppinfo.parkingOrientation = ppinfo.hangarInternalOrient;
-		if ( !producedFromAbove && getRA3ParkingPlaceBehaviorModuleData()->m_bones && parkingDoorsFilterOn() )
-		{
-			const RA3ParkingPlaceBehaviorModuleData *d = getRA3ParkingPlaceBehaviorModuleData();
-			Object *host = getObject();
-			Drawable *dr = host ? host->getDrawable() : nullptr;
-			if ( host != nullptr )
-			{
-				const ModelConditionFlagType openTrans = kRA3ParkingDoorFlags[4][0];
-				const ModelConditionFlagType openSteady = kRA3ParkingDoorFlags[4][1];
-				const ModelConditionFlagType closeTrans = kRA3ParkingDoorFlags[4][2];
-				const ModelConditionFlagType closeSteady = kRA3ParkingDoorFlags[4][3];
-				if ( dr == nullptr || ( !dr->getModelConditionFlags().test( openTrans ) && !dr->getModelConditionFlags().test( openSteady ) ) )
-				{
-					ra3ClearDoorFlags( host, 4 );
-					if ( d->m_doorOpenFrames > 0 )
-						RA3WeaponStatuses::setTimedCondition( host, openTrans, TheGameLogic->getFrame() + d->m_doorOpenFrames );
-					else
-						host->setModelConditionState( openTrans );
-				}
-				const UnsignedInt totalClose = d->m_doorOpenFrames + d->m_doorCloseFrames;
-				if ( dr == nullptr || ( !dr->getModelConditionFlags().test( closeTrans ) && !dr->getModelConditionFlags().test( closeSteady ) ) )
-				{
-					if ( totalClose > 0 )
-						RA3WeaponStatuses::setTimedCondition( host, closeTrans, TheGameLogic->getFrame() + totalClose );
-					else
-						host->setModelConditionState( closeTrans );
-				}
-				if ( dr == nullptr || !dr->getModelConditionFlags().test( closeSteady ) )
-					host->setModelConditionState( closeSteady );
-			}
-		}
-	}
-	else
-	{
-		CRCDEBUG_LOG( ( "Produced at hangar (door = %d)", exitDoor ) );
-		DEBUG_ASSERTCRASH( exitDoor != DOOR_NONE_NEEDED, ( "Hmm, unlikely" ) );
-		if ( !reserveSpace( newObj->getID(), parkingOffset, &ppinfo ) )
-		{
-			DEBUG_CRASH( ( "no spaces available, how did we get here?" ) );
-			ppinfo.parkingSpace = *getObject()->getPosition();
-			ppinfo.parkingOrientation = getObject()->getOrientation();
-		}
-	}
-	DUMPCOORD3D( &ppinfo.hangarInternal );
-	DUMPREAL( ppinfo.hangarInternalOrient );
-	DUMPCOORD3D( &ppinfo.parkingSpace );
-	DUMPREAL( ppinfo.parkingOrientation );
-
-	newObj->setPosition( &ppinfo.hangarInternal );
-	newObj->setOrientation( ppinfo.hangarInternalOrient );
-	TheAI->pathfinder()->addObjectToPathfindMap( newObj );
-
-	AIUpdateInterface *ai = newObj->getAIUpdateInterface();
-	if ( ai && !ra3Slave )
-	{
-		Bool movedToRallyPoint = FALSE;
-		if ( producedAtHelipad )
-		{
-			const Coord3D *rallyPoint = getRallyPoint();
-			if ( rallyPoint )
-			{
-				ai->aiMoveToPosition( rallyPoint, CMD_FROM_AI );
-				movedToRallyPoint = TRUE;
-			}
-		}
-		if ( !movedToRallyPoint && ju != nullptr && getRA3ParkingPlaceBehaviorModuleData()->m_bones && RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV( "GGC_RA3_AIRFIELD_RALLY_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_AIRFIELD_RALLY_OLD" )[0] == '1' ) )
-		{
-			const Coord3D *rallyPoint = getRallyPoint();
-			if ( rallyPoint )
-			{
-				SageMachine *sage = dynamic_cast<SageMachine *>( ai->getRootStateMachine() );
-				if ( sage != nullptr && sage->isNative( 1007 ) && !( GGC_LOGIC_ENV( "GGC_RA3_RALLY1007_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_RALLY1007_OLD" )[0] == '1' ) )
-				{
-					ju->ra3TakeProducerLocation();
-					sage->setGoalObject( nullptr );
-					sage->setGoalPosition( rallyPoint );
-					sage->enterGameState( 1007 );
-				}
-				else
-					ai->aiMoveToPosition( rallyPoint, CMD_FROM_AI );
-				movedToRallyPoint = TRUE;
-			}
-		}
-		Bool enteredAirfield = FALSE;
-		if ( !movedToRallyPoint && ju != nullptr && !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) &&
-			getRA3ParkingPlaceBehaviorModuleData()->m_bones && getObject()->isKindOf( KINDOF_FS_AIRFIELD ) &&
-			RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV( "GGC_RA3_EXIT_CMD61_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_EXIT_CMD61_OLD" )[0] == '1' ) )
-		{
-			ju->ra3TakeProducerLocation();
-			enteredAirfield = ju->ra3EnterAtExit( getObject() );
-		}
-		if ( !movedToRallyPoint && !enteredAirfield )
-		{
-			if ( !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) && ju != nullptr && SageFsm::nativeRow( newObj, 54 ) &&
-				RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_EXIT_TAXI_OLD") ) )
-			{
-				// (796E70, E1: command 61 at a field that does not take it is command 0 to where the field is; nothing of 1.12's
-				// enters 1001 UnitAITaxiFromHangerState). GGC_RA3_EXIT_TAXI_OLD=1: Zero Hour's way out of the hangar, as before
-				ai->aiMoveToPosition( getObject()->getPosition(), CMD_FROM_AI );
-			}
-			else if ( !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
-			{
-				std::vector<Coord3D> exitPath;
-				exitPath.push_back( ppinfo.parkingSpace );
-				ai->aiFollowExitProductionPath( &exitPath, getObject(), CMD_FROM_AI );
-			}
-			else
-			{
-				const Bool heliExitOld = GGC_LOGIC_ENV( "GGC_RA3_HELI_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_HELI_EXIT_OLD" )[0] == '1';
-				const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-					!( GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" )[0] == '1' );
-				const Bool leaveOnComplete = !ra3HelipadExitExact ||
-					( rauGunshipFsmOn() && RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 300 ) ) ||
-					!RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOf() ||
-					RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 267 );
-				if ( TheGlobalData->m_ra3Only && !heliExitOld && leaveOnComplete )
-				{
-					const Real queueDist = ra3HelipadExitExact
-						? getRA3ParkingPlaceBehaviorModuleData()->m_queueDistance : 100.0f;
-					Vector3 ahead( queueDist, 0.0f, 0.0f ), world;
-					getObject()->getTransformMatrix()->Transform_Vector( *getObject()->getTransformMatrix(), ahead, &world );
-					Coord3D dest;
-					dest.set( world.X, world.Y, ra3HelipadExitExact ? world.Z : TheTerrainLogic->getGroundHeight( world.X, world.Y ) );
-					ai->aiMoveToPosition( &dest, CMD_FROM_AI );
-				}
-				else
-				{
-					ai->aiMoveToPosition( &ppinfo.parkingSpace, CMD_FROM_AI );
-				}
-			}
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::unreserveDoorForExit( ExitDoorType exitDoor )
-{
-	if ( exitDoor != DOOR_NONE_NEEDED )
-	{
-		for ( std::vector<ParkingPlaceInfo>::iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-		{
-			if ( it->m_door == exitDoor )
-			{
-				it->m_objectInSpace = INVALID_ID;
-				it->m_reservedForExit = false;
-				return;
-			}
-		}
-
-		DEBUG_CRASH( ( "RA3ParkingPlaceBehavior::unreserveDoorForExit: door %d was not found", exitDoor ) );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ParkingPlaceBehavior::setRallyPoint( const Coord3D *pos )
-{
-	m_heliRallyPointExists = TRUE;
-	m_heliRallyPoint.set( *pos );
-}
-
-//-------------------------------------------------------------------------------------------------
-const Coord3D *RA3ParkingPlaceBehavior::getRallyPoint() const
-{
-	if ( m_heliRallyPointExists )
-		return &m_heliRallyPoint;
-	return nullptr;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ParkingPlaceBehavior::getExitPosition( Coord3D &exitPosition ) const
-{
-	Matrix3D mtx;
-	return getObject()->getSingleLogicalBonePosition( helipadBone(), &exitPosition, &mtx );
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ParkingPlaceBehavior::getNaturalRallyPoint( Coord3D &rallyPoint, Bool offset ) const
-{
-	Matrix3D mtx;
-	return getObject()->getSingleLogicalBonePosition( helipadBone(), &rallyPoint, &mtx );
-}
-
-//-------------------------------------------------------------------------------------------------
 void RA3ParkingPlaceBehavior::crc( Xfer *xfer )
 {
 	UpdateModule::crc( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7638F0) Version Info:
+	* 1 - 4: RA3ParkingPlaceBehaviorOld.inl
+	* 5: the places as they are kept, and the new one on its way to the rally point */
 void RA3ParkingPlaceBehavior::xfer( Xfer *xfer )
 {
-	Int i;
-
-	const XferVersion currentVersion = 4;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-
+	const XferVersion newest = 5;
+	XferVersion version = isOld() ? 4 : newest;
+	xfer->xferVersion( &version, newest );
 	UpdateModule::xfer( xfer );
-
-	if ( xfer->getXferMode() == XFER_LOAD )
+	if ( version < 5 )
 	{
-		buildInfo();
+		xferOld( xfer, version );
+		return;
 	}
 
-	UnsignedByte spacesCount = m_spaces.size();
-	xfer->xferUnsignedByte( &spacesCount );
-	if ( xfer->getXferMode() == XFER_SAVE )
+	xfer->xferBool( &m_gotInfo );
+	UnsignedShort count = (UnsignedShort)m_places.size();
+	xfer->xferUnsignedShort( &count );
+	m_places.resize( count );
+	for ( Place &p : m_places )
 	{
-		std::vector<ParkingPlaceInfo>::iterator it;
-		for ( it = m_spaces.begin(); it != m_spaces.end(); ++it )
-		{
-			xfer->xferObjectID( &( ( *it ).m_objectInSpace ) );
-			xfer->xferBool( &( ( *it ).m_reservedForExit ) );
-		}
+		xfer->xferCoord3D( &p.hangar );
+		xfer->xferReal( &p.hangarAngle );
+		xfer->xferCoord3D( &p.pad );
+		xfer->xferReal( &p.padAngle );
+		xfer->xferCoord3D( &p.prep );
+		xfer->xferInt( &p.door );
+		xfer->xferObjectID( &p.user );
+		xfer->xferBool( &p.reservedForExit );
 	}
-	else if ( xfer->getXferMode() == XFER_LOAD )
-	{
-		ObjectID objectID;
-		Bool reservedForExit;
-
-		std::vector<ParkingPlaceInfo>::iterator it = m_spaces.begin();
-		for ( i = 0; i < spacesCount; ++i )
-		{
-			xfer->xferObjectID( &objectID );
-			xfer->xferBool( &reservedForExit );
-
-			if ( it != m_spaces.end() )
-			{
-				( *it ).m_objectInSpace = objectID;
-				( *it ).m_reservedForExit = reservedForExit;
-				++it;
-			}
-		}
-	}
-
-	UnsignedByte runwaysCount = m_runways.size();
-	xfer->xferUnsignedByte( &runwaysCount );
-	if ( xfer->getXferMode() == XFER_SAVE )
-	{
-		std::vector<RunwayInfo>::iterator it;
-		for ( it = m_runways.begin(); it != m_runways.end(); ++it )
-		{
-			xfer->xferObjectID( &( ( *it ).m_inUseBy ) );
-			xfer->xferObjectID( &( ( *it ).m_nextInLineForTakeoff ) );
-			xfer->xferBool( &( ( *it ).m_wasInLine ) );
-		}
-	}
-	else if ( xfer->getXferMode() == XFER_LOAD )
-	{
-		std::vector<RunwayInfo>::iterator it = m_runways.begin();
-		for ( i = 0; i < runwaysCount; ++i )
-		{
-			ObjectID inUseBy;
-			ObjectID nextInLineForTakeoff;
-			Bool wasInLine;
-
-			xfer->xferObjectID( &inUseBy );
-			xfer->xferObjectID( &nextInLineForTakeoff );
-			xfer->xferBool( &wasInLine );
-
-			if ( it != m_runways.end() )
-			{
-				( *it ).m_inUseBy = inUseBy;
-				( *it ).m_nextInLineForTakeoff = nextInLineForTakeoff;
-				( *it ).m_wasInLine = wasInLine;
-				++it;
-			}
-		}
-	}
-
-	UnsignedByte healCount = m_healing.size();
-	xfer->xferUnsignedByte( &healCount );
-	if ( xfer->getXferMode() == XFER_SAVE )
-	{
-		std::list<HealingInfo>::iterator it;
-		for ( it = m_healing.begin(); it != m_healing.end(); ++it )
-		{
-			xfer->xferObjectID( &( ( *it ).m_gettingHealedID ) );
-			xfer->xferUnsignedInt( &( ( *it ).m_healStartFrame ) );
-		}
-	}
-	else if ( xfer->getXferMode() == XFER_LOAD )
-	{
-		m_healing.clear();
-		for ( i = 0; i < healCount; ++i )
-		{
-			HealingInfo info;
-			xfer->xferObjectID( &info.m_gettingHealedID );
-			xfer->xferUnsignedInt( &info.m_healStartFrame );
-			m_healing.push_back( info );
-		}
-	}
-
-	if ( version >= 2 )
-	{
-		xfer->xferCoord3D( &m_heliRallyPoint );
-		xfer->xferBool( &m_heliRallyPointExists );
-	}
-
-	if ( version >= 3 )
-	{
-		xfer->xferUnsignedInt( &m_nextHealFrame );
-	}
-	else if ( xfer->getXferMode() == XFER_LOAD )
-	{
-		m_nextHealFrame = 0;
-	}
-
-	if ( version >= 4 )
-	{
-		UnsignedShort queued = (UnsignedShort)m_landingQueue.size();
-		xfer->xferUnsignedShort( &queued );
-		if ( xfer->getXferMode() == XFER_LOAD )
-			m_landingQueue.assign( queued, INVALID_ID );
-		for ( UnsignedShort n = 0; n < queued; ++n )
-			xfer->xferObjectID( &m_landingQueue[n] );
-	}
-	else if ( xfer->getXferMode() == XFER_LOAD )
-	{
-		m_landingQueue.clear();
-	}
+	xfer->xferCoord3D( &m_heliRallyPoint );
+	xfer->xferBool( &m_heliRallyPointExists );
+	UnsignedShort queued = (UnsignedShort)m_landingQueue.size();
+	xfer->xferUnsignedShort( &queued );
+	m_landingQueue.resize( queued, INVALID_ID );
+	for ( ObjectID &id : m_landingQueue )
+		xfer->xferObjectID( &id );
+	xfer->xferObjectID( &m_toRally );
+	xfer->xferUnsignedInt( &m_rallyWait );
 }
 
 //-------------------------------------------------------------------------------------------------
+/** one saved with the old places: those that had one keep it */
 void RA3ParkingPlaceBehavior::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+	if ( isOld() || m_spaces.empty() )
+		return;
+	m_gotInfo = FALSE;
+	buildInfo();
+	for ( size_t i = 0; i < m_spaces.size() && i < m_places.size(); ++i )
+	{
+		m_places[i].user = m_spaces[i].m_objectInSpace;
+		m_places[i].reservedForExit = m_spaces[i].m_reservedForExit;
+	}
+	m_spaces.clear();
 }
+
+#include "RA3ParkingPlaceBehaviorOld.inl"

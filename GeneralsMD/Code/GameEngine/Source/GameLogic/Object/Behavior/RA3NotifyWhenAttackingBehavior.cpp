@@ -162,6 +162,15 @@ void RA3NotifyWhenAttackingBehavior::notifyFriends(Bool on)
 	}
 }
 
+/// 72CD70 (E1) from the attack order: the friends' list made again, and each told, or let go, by what it last said (+65)
+void RA3NotifyWhenAttackingBehavior::onAttackOrder( Object *obj )
+{
+	static const NameKeyType key = NAMEKEY("RA3NotifyWhenAttackingBehavior");
+	RA3NotifyWhenAttackingBehavior *module = static_cast<RA3NotifyWhenAttackingBehavior *>(obj->findUpdateModule(key));
+	if (module != nullptr && module->notifies())
+		module->notifyFriends(module->m_notifyOn);
+}
+
 void RA3NotifyWhenAttackingBehavior::notifyStep()
 {
 	Object *obj = getObject();

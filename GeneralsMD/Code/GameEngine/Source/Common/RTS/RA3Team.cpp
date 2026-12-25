@@ -25,11 +25,14 @@
 #include <string>
 #include <vector>
 
+#include "Common/Dict.h"
 #include "Common/LogicSwitch.h"
+#include "Common/NameKeyGenerator.h"
 #include "Common/RA3Player.h"
 #include "Common/RA3Team.h"
 #include "Common/SageGame.h"
 #include "Common/SageTeam.h"
+#include "Common/WellKnownKeys.h"
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -131,8 +134,34 @@ Team *RA3TeamFactory::makeTeam( TeamPrototype *proto, TeamID id )
 	return newInstance(SageTeam)( proto, id );
 }
 
+/// its maps name a team's units "GameObject:<name>", and its time limit is teamInitialIdleSeconds: 84B820 makes frames of it
+static void readMapKeys( Dict &team )
+{
+	Bool exists = FALSE;
+	AsciiString key;
+	for (Int i = 1; i <= TeamTemplateInfo::MAX_UNIT_TYPES; ++i)
+	{
+		key.format( "teamUnitType%d", i );
+		const NameKeyType type = NAMEKEY( key );
+		const AsciiString unit = team.getAsciiString( type, &exists );
+		if (const char *colon = exists ? strchr( unit.str(), ':' ) : nullptr)
+			team.setAsciiString( type, AsciiString( colon + 1 ) );
+	}
+	const Int seconds = team.getInt( NAMEKEY( "teamInitialIdleSeconds" ), &exists );
+	if (exists)
+		team.setInt( TheKey_teamInitialIdleFrames, seconds * LOGICFRAMES_PER_SECOND );
+}
+
 TeamPrototype *RA3TeamFactory::makePrototype( const AsciiString &name, Player *owner, Bool isSingleton, Dict *d, TeamPrototypeID id )
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_MAP_KEYS_OLD");
+	Dict own;
+	if (d != nullptr && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+	{
+		own = *d;
+		readMapKeys( own );
+		d = &own;
+	}
 	if (RA3Scripts::ownsTeamScripts())
 		return newInstance(RA3TeamPrototype)( this, name, owner, isSingleton, d, id );
 	return newInstance(SageTeamPrototype)( this, name, owner, isSingleton, d, id );
@@ -166,7 +195,9 @@ Bool RA3Team::targetsOwnWay()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// its first script, how many may be left for "destroyed", then what its units were ordered with
+/// (842910's first part, E1) its first script, how many may be left for "destroyed", then what its units were ordered with. (83D080 also waits, for a
+/// team a computer makes, until none of it is under construction and its hordes are full: what a factory lets go is complete, and the data's
+/// one HORDE is the kit's example Squad, which nothing names, E2)
 void RA3Team::begin( Team *team )
 {
 	const TeamTemplateInfo *info = team->m_proto->getTemplateInfo();
@@ -185,51 +216,58 @@ void RA3Team::begin( Team *team )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (842910's second part, E1) one of it that lives has an enemy in its sight, from centre to centre: the first one found ends the look
 Bool RA3Team::seesEnemy( const Team *team )
 {
-	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+	Bool seen = FALSE;
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !seen && !it.done(); it.advance())
 	{
-		const Object *member = it.cur();
-		if (member->isEffectivelyDead())
+		const Object *looker = it.cur();
+		if (looker->isEffectivelyDead())
 			continue;
-		EnemyFilter enemy( member );
-		PartitionFilter *filters[] = { &enemy, nullptr };
-		if (ThePartitionManager->getClosestObject( member, member->getVisionRange(), FROM_CENTER_2D, filters ) != nullptr)
-			return TRUE;
+		EnemyFilter enemies( looker );
+		PartitionFilter *filters[] = { &enemies, nullptr };
+		seen = ThePartitionManager->getClosestObject( looker, looker->getVisionRange(), FROM_CENTER_2D, filters ) != nullptr;
 	}
-	return FALSE;
+	return seen;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (842910's last part, E1) all of it that live and have an AI stand idle; anyone: there is one such
 Bool RA3Team::isIdle( const Team *team, Bool &anyone )
 {
-	Bool idle = TRUE;
-	anyone = FALSE;
+	Int thinkers = 0, idlers = 0;
 	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
 	{
-		const AIUpdateInterface *ai = it.cur()->isEffectivelyDead() ? nullptr : it.cur()->getAIUpdateInterface();
-		if (ai == nullptr)
+		if (it.cur()->isEffectivelyDead())
 			continue;
-		anyone = TRUE;
-		idle = idle && ai->isIdle();
+		if (const AIUpdateInterface *ai = it.cur()->getAIUpdateInterface())
+		{
+			++thinkers;
+			idlers += ai->isIdle() ? 1 : 0;
+		}
 	}
-	return idle;
+	anyone = thinkers > 0;
+	return idlers == thinkers;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (847F90, E1) those of it that are there, live and carry somebody are found first, then each lets all of them out
 void RA3Team::empty( const Team *team )
 {
-	std::vector<Object *> full;
+	std::vector<Object *> carriers;
 	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
 	{
-		Object *member = it.cur();
-		const ContainModuleInterface *contain = member->isDestroyed() || member->isEffectivelyDead() ? nullptr : member->getContain();
-		if (contain != nullptr && contain->getContainCount() > 0)
-			full.push_back( member );
+		Object *carrier = it.cur();
+		if (carrier->isDestroyed() || carrier->isEffectivelyDead())
+			continue;
+		const ContainModuleInterface *hold = carrier->getContain();
+		if (hold != nullptr && hold->getContainCount() != 0)
+			carriers.push_back( carrier );
 	}
-	for (Object *member : full)
-		if (ContainModuleInterface *contain = member->getContain())
-			contain->removeAllContained();
+	for (Object *carrier : carriers)
+		if (ContainModuleInterface *hold = carrier->getContain())
+			hold->removeAllContained();
 }
 
 //-------------------------------------------------------------------------------------------------

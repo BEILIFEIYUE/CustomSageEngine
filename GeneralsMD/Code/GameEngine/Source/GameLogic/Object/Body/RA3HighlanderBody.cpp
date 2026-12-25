@@ -36,10 +36,15 @@ RA3HighlanderBody::~RA3HighlanderBody()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7D3110, E1) only UNRESISTABLE takes its last 1: any other hit is cut down before its armor */
 void RA3HighlanderBody::attemptDamage(DamageInfo *damageInfo)
 {
 	if (damageInfo && damageInfo->in.m_damageType != DAMAGE_UNRESISTABLE)
-		damageInfo->in.m_amount = min(damageInfo->in.m_amount, getHealth() - 1.0f);
+	{
+		const Real spare = getHealth() - 1.0f;
+		if (spare <= damageInfo->in.m_amount)
+			damageInfo->in.m_amount = spare;
+	}
 	RA3ActiveBody::attemptDamage(damageInfo);
 }
 

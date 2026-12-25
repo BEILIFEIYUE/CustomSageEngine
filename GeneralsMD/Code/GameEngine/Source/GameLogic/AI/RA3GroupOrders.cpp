@@ -39,6 +39,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/SpawnBehavior.h"
@@ -48,6 +49,7 @@
 #include "GameLogic/RA3Formation.h"
 #include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "Common/GlobalData.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -208,10 +210,14 @@ Bool leavesDock( Object *obj, RA3AIUpdateInterface *ai, const Coord3D &to )
 	DockUpdateInterface *dock = nullptr;
 	for (BehaviorModule **m = building->getBehaviorModules(); *m != nullptr && dock == nullptr; ++m)
 		dock = (*m)->getDockUpdateInterface();
-	if (dock == nullptr)
+	RA3QueueDockBehavior *queueDock = RA3QueueDockBehavior::isOld() ? nullptr : RA3QueueDockBehavior::of( building );
+	if (dock == nullptr && queueDock == nullptr)
 		return FALSE;
 	std::vector<Coord3D> path( 1 );
-	dock->getExitPosition( obj, &path[0] );
+	if (queueDock != nullptr)
+		queueDock->getPlace( RA3QueueDockBehavior::PLACE_EXIT, path[0] );
+	else
+		dock->getExitPosition( obj, &path[0] );
 	path.push_back( to );
 	ai->aiFollowPath( &path, building, CMD_FROM_PLAYER );
 	return TRUE;
@@ -886,7 +892,10 @@ void RA3GroupOrders::evacuate( const std::vector<ObjectID> &ids )
 			continue;
 		if (!obj->isKindOf( KINDOF_AIRCRAFT ))
 		{
-			// (838580 also asks the contain's +56 and 7D1670, the enclosure it is in: not read)
+			// (838580: the contain's +56, where it stands lets them out; 7D1670, the hive over it: not here)
+			const RA3OpenContain *open = dynamic_cast<const RA3OpenContain *>( contain );
+			if (open != nullptr && RA3OpenContain::exitOn() && !open->canLetOut())
+				continue;
 			ai->aiEvacuate( FALSE, CMD_FROM_PLAYER );		// (command 26)
 			continue;
 		}

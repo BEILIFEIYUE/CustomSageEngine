@@ -20,6 +20,7 @@
 
 #include "GameLogic/Module/RA3StoreCurrentStateUpdate.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -81,10 +82,39 @@ RA3StoreCurrentStateUpdate *RA3StoreCurrentStateUpdate::of( const Object *obj, c
 void RA3StoreCurrentStateUpdate::onObjectCreated()
 {
 	m_snapshots.clear();
+	m_next = 0;
+}
+
+Bool RA3StoreCurrentStateUpdate::ringOn() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_RING_OLD");
+	return getRA3StoreCurrentStateUpdateModuleData()->m_sleepSeconds > 0.0f && RA3Pathfinder::ra3Rules4Game() &&
+		!Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/** (710D90 E2) the original's bug, kept: the frames asked for are divided by the sleep in SECONDS, so ten seconds back at 0.25 s is 600
+	places, not 50; a place before the ring's start is taken as unsigned and folded into the ring. From there on to the first that
+	holds a live object's state: in a ring of 75, one every 3 frames, the 29th back (84 to 86 frames, 5.7 s); with fewer than 29 the oldest */
+const RA3StoreCurrentStateUpdate::Snapshot *RA3StoreCurrentStateUpdate::ringBack( UnsignedInt framesBack ) const
+{
+	const UnsignedInt places = (UnsignedInt)m_snapshots.size();
+	if (places == 0)
+		return nullptr;
+	const Real steps = (Real)(Int)framesBack / getRA3StoreCurrentStateUpdateModuleData()->m_sleepSeconds;
+	UnsignedInt place = (UnsignedInt)(Int)((Real)(Int)m_next - steps);
+	for (UnsignedInt looked = 0; place != m_next && looked <= places; ++looked, ++place)
+	{
+		place %= places;
+		if (m_snapshots[place].health > 0.0f)
+			break;
+	}
+	return &m_snapshots[place % places];
 }
 
 const RA3StoreCurrentStateUpdate::Snapshot *RA3StoreCurrentStateUpdate::findSnapshotStepsBack( UnsignedInt stepsBack ) const
 {
+	if (ringOn())
+		return ringBack(stepsBack);
 	if (m_snapshots.empty())
 		return nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -104,15 +134,35 @@ UpdateSleepTime RA3StoreCurrentStateUpdate::update()
 {
 	const RA3StoreCurrentStateUpdateModuleData *d = getRA3StoreCurrentStateUpdateModuleData();
 	Object *obj = getObject();
-	if (obj->isEffectivelyDead())
+	const Bool ring = ringOn();
+	if (!ring && obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Snapshot s;
 	s.frame = now;
 	s.pos = *obj->getPosition();
 	s.health = obj->getBodyModule() ? obj->getBodyModule()->getHealth() : 0.0f;
-	m_snapshots.push_back(s);
-	while (!m_snapshots.empty() && m_snapshots.front().frame + d->m_maxTime < now)
+	s.facing = obj->getOrientation();
+	if (ring)
+	{
+		// (710C80 E1) a place for each frame of MaxTime's whole seconds, though one is only filled every SleepTime
+		const UnsignedInt second = (UnsignedInt)LOGICFRAMES_PER_SECOND;
+		const UnsignedInt places = d->m_maxTime / second * second;
+		if (m_snapshots.size() != places)
+		{
+			Snapshot none = {};
+			m_snapshots.assign(places, none);
+			m_next = 0;
+		}
+		if (places > 0)
+		{
+			m_snapshots[m_next] = s;
+			m_next = (m_next + 1) % places;
+		}
+	}
+	else
+		m_snapshots.push_back(s);
+	while (!ring && !m_snapshots.empty() && m_snapshots.front().frame + d->m_maxTime < now)
 		m_snapshots.erase(m_snapshots.begin());
 	const UnsignedInt interval = d->m_intervalR4 != UINT_MAX && ra3StoreStateTruncOn() ? d->m_intervalR4 : d->m_interval;
 	return UPDATE_SLEEP(interval > 0 ? interval : 1);
@@ -122,10 +172,12 @@ void RA3StoreCurrentStateUpdate::crc( Xfer *xfer ) { UpdateModule::crc( xfer ); 
 
 void RA3StoreCurrentStateUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = ringOn() || xfer->getXferMode() == XFER_LOAD ? 2 : 1;	// 2: the facings and the ring's next place
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
+	if (version >= 2)
+		xfer->xferUnsignedInt( &m_next );
 	UnsignedShort count = (UnsignedShort)m_snapshots.size();
 	xfer->xferUnsignedShort( &count );
 	if (xfer->getXferMode() == XFER_LOAD)
@@ -135,6 +187,8 @@ void RA3StoreCurrentStateUpdate::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &s.frame );
 		xfer->xferCoord3D( &s.pos );
 		xfer->xferReal( &s.health );
+		if (version >= 2)
+			xfer->xferReal( &s.facing );
 	}
 }
 

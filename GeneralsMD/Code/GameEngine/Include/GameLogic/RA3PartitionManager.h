@@ -132,6 +132,8 @@ private:
 
 	/// 8645F0: whether the place at that distance and angle from center will do
 	Bool tryPosition( const Coord3D &center, Real dist, Real angle, const FindPositionOptions &options, Coord3D *result );
+	static Bool groundWillDo( const Coord3D &pos, Int layer, const FindPositionOptions &options );	///< (8645F0) its cliff, its cell, its water
+	Bool isFree( const Coord3D &pos, Real angle, const FindPositionOptions &options );				///< (8645F0) nothing in the way
 	Bool isInTheWay( const Object *obj, const FindPositionOptions &options ) const;		///< (8645F0) an object standing there
 	static Bool isTiberium( const Object *obj );
 	static Bool isNoBlocker( const Object *obj );

@@ -372,6 +372,9 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 	m_ra3CirclingRadius = f( "CirclingRadius" );
 	m_ra3LateralRollFactor = t.getFloat( "LateralVelocityRollFactor", 0.0f );
 	m_ra3UniformAxialDamping = t.getFloat( "UniformAxialDamping", 1.0f );
+	m_ra3YawStiffness = t.getFloat( "YawStiffness", 0.0f );
+	m_ra3YawDamping = t.getFloat( "YawDamping", 0.0f );
+	m_ra3EnableHighSpeedTurnFlags = t.getBool( "EnableHighSpeedTurnFlags" ) ? TRUE : FALSE;
 	m_ra3HasRawVerticalStep = TRUE;
 	m_ra3RawTakeOffSpeed = f( "TakeOffAndLandingSpeed" );
 	m_ra3RawSlowDownDelta = f( "TakeOffAndLandingSlowDownDelta" );

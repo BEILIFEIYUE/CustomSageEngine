@@ -278,6 +278,30 @@ const RA3PathUnitRec *RA3PathGrid::peekRec( const Object *obj ) const
 	return TRUE;
 }
 
+/*static*/ void RA3PathGrid::cellsOfTen( const Object *obj, ICoord2D &pos, ICoord2D &goal )
+{
+	pos.x = pos.y = goal.x = goal.y = -1;
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai != nullptr)
+	{
+		pos = *ai->getCurPathfindCell();
+		goal = *ai->getPathfindGoalCell();
+	}
+	if (RA3Pathfinder::get() == nullptr || RA3Pathfinder::get()->ra3KeepsCells10())
+		return;
+	const RA3PathClaim *at = pos.x < 0 ? posClaimOf( obj ) : nullptr, *to = goal.x < 0 ? goalClaimOf( obj ) : nullptr;
+	if (at != nullptr)
+	{
+		pos.x = 2 * at->x;
+		pos.y = 2 * at->y;
+	}
+	if (to != nullptr)
+	{
+		goal.x = 2 * to->x;
+		goal.y = 2 * to->y;
+	}
+}
+
 /*static*/ Int RA3PathGrid::goalClaimExtra( const Object *obj )
 {
 	const RA3PathGrid *grid = RA3Pathfinder::get();

@@ -60,4 +60,7 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual Bool executeCrateBehavior(Object *other) override;
+
+private:
+	Bool executeCrateBehaviorOld(Object *other);
 };

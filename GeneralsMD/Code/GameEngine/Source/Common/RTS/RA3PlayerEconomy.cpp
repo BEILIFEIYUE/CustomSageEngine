@@ -210,9 +210,11 @@ Bool RA3Player::hasRadarSource() const
 }
 
 //=============================================================================
+/// (84D920, E1) once each, in the order they came. (The sound: 7D31AE)
 void RA3Player::addRadarProducer( ObjectID id )
 {
-	if (std::find( m_radarProducers.begin(), m_radarProducers.end(), id ) != m_radarProducers.end())
+	const Bool known = std::count( m_radarProducers.begin(), m_radarProducers.end(), id ) != 0;
+	if (known)
 		return;
 	const Bool had = hasRadar();
 	m_radarProducers.push_back( id );
@@ -221,13 +223,14 @@ void RA3Player::addRadarProducer( ObjectID id )
 }
 
 //=============================================================================
+/// (84A580, E1) those after it move up
 void RA3Player::removeRadarProducer( ObjectID id )
 {
-	const std::vector<ObjectID>::iterator it = std::find( m_radarProducers.begin(), m_radarProducers.end(), id );
-	if (it == m_radarProducers.end())
-		return;
 	const Bool had = hasRadar();
-	m_radarProducers.erase( it );
+	const size_t before = m_radarProducers.size();
+	m_radarProducers.erase( std::remove( m_radarProducers.begin(), m_radarProducers.end(), id ), m_radarProducers.end() );
+	if (m_radarProducers.size() == before)
+		return;
 	m_radarCount = (Int)m_radarProducers.size();
 	ra3RadarEdge( had );
 }

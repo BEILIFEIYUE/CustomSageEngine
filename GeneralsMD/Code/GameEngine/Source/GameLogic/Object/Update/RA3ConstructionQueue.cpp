@@ -26,6 +26,7 @@
 #include "GameLogic/Module/RA3WallPiece.h"
 #include "GameClient/InGameUI.h"
 #include "Common/LogicSwitch.h"
+#include "Common/RA3BuildAssistant.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/BuildAssistant.h"
 #include "Common/GameAudio.h"
@@ -454,6 +455,23 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f: our rule refuses (a footprint cell of %s %u), the original put it there\n",
 		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, other->getTemplate()->getName().str(),
 		        (unsigned)other->getID());
+	}
+	if (RA3BuildAssistant::placesByCells() && !original)
+	{
+		// 7CE3C0 -> 5535F0 (E1): the cells, the units in them, the way out
+		switch (RA3BuildAssistant::placeCode(pos, what, angle, RA3BuildAssistant::PLACE_BY_YARD, yard, player))
+		{
+			case RA3BuildAssistant::PLACE_OK:
+				return nullptr;
+			case RA3BuildAssistant::PLACE_OUTSIDE_AREAS:
+				return "not where the player may build";
+			case RA3BuildAssistant::PLACE_NOT_FLAT:
+				return "the ground is not free: not flat enough";
+			case RA3BuildAssistant::PLACE_NEAR_SUPPLIES:
+				return "the ground is not free: too close to supplies";
+			default:
+				return "the ground is not free: it may not stand there, or a unit is in the way";
+		}
 	}
 	if (RA3BuildabilityGrid::footprintExitGridOn() && !original)
 	{

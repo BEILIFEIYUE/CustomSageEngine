@@ -3300,6 +3300,8 @@ VeterancyLevel Object::getVeterancyLevel() const
 //-------------------------------------------------------------------------------------------------
 void Object::friend_bindToDrawable( Drawable *draw )
 {
+	if (m_extension && m_extension->bound(draw))
+		return;
 	m_drawable = draw;
 	if (m_drawable)
 	{
@@ -3378,6 +3380,9 @@ Bool Object::isSelectable() const
 //-------------------------------------------------------------------------------------------------
 Bool Object::isMassSelectable() const
 {
+	Bool can;
+	if (m_extension && m_extension->canBeSelectedWithOthers(can))
+		return can;
 	return isSelectable() && !isKindOf(KINDOF_STRUCTURE);
 }
 
@@ -5321,6 +5326,8 @@ void Object::handlePartitionCellMaintenance()
 {
 	if (m_partitionData)
 		ThePartitionManager->onOwnerMayChange(m_partitionData);
+	if (m_extension && m_extension->lookAgain())
+		return;
 	handleShroud();
 	handleValueMap();
 	handleThreatMap();
@@ -5464,9 +5471,6 @@ void Object::look()
 		DEBUG_CRASH( ("An Object is looking, but hasn't unlooked the last one.") );
 		return;
 	}
-	if (m_extension && m_extension->lookAround())
-		return;
-
 	Player* controller = getControllingPlayer();
 	if ( controller )
 	{
@@ -5717,6 +5721,8 @@ Real Object::getShroudClearingRange() const
 //-------------------------------------------------------------------------------------------------
 void Object::setShroudClearingRange( Real newShroudClearingRange )
 {
+	if (m_extension && m_extension->setSight(newShroudClearingRange))
+		return;
  	if( newShroudClearingRange != m_shroudClearingRange )
  	{
  		// The partition cell refresh is a slow operation, so only do it if you really have to.

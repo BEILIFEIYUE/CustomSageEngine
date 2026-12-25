@@ -126,6 +126,9 @@ public:
 	Real getRA3AccDecTrigger() const { return m_ra3AccDecTrigger; }
 	Real getRA3LateralRollFactor() const { return m_ra3LateralRollFactor; }
 	Real getRA3UniformAxialDamping() const { return m_ra3UniformAxialDamping; }
+	Real getRA3YawStiffness() const { return m_ra3YawStiffness; }
+	Real getRA3YawDamping() const { return m_ra3YawDamping; }
+	Bool getRA3EnableHighSpeedTurnFlags() const { return m_ra3EnableHighSpeedTurnFlags; }
 	Bool getRA3UseTerrainSmoothing() const { return m_ra3UseTerrainSmoothing; }
 	Real getRA3WalkDistance() const { return m_ra3WalkDistance; }
 	Real getRA3CirclingRadius() const { return m_ra3CirclingRadius; }
@@ -277,6 +280,9 @@ private:
 	Real m_ra3AccDecTrigger = 0.5f;
 	Real m_ra3LateralRollFactor = 0.0f;
 	Real m_ra3UniformAxialDamping = 1.0f;
+	Real m_ra3YawStiffness = 0.0f;	///< YawStiffness (+164)
+	Real m_ra3YawDamping = 0.0f;	///< YawDamping (+168)
+	Bool m_ra3EnableHighSpeedTurnFlags = FALSE;	///< EnableHighSpeedTurnFlags (+384)
 	Bool m_ra3UseTerrainSmoothing = FALSE;
 	Real m_ra3WalkDistance = 0.0f;
 	Real m_ra3CirclingRadius = 0.0f;

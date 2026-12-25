@@ -2701,7 +2701,8 @@ void Drawable::draw()
 #endif
 	}
 
-	if (TheGlobalData->m_showClientPhysics && getObject() && !getObject()->isDisabledByType( DISABLED_HELD ))
+	if (TheGlobalData->m_showClientPhysics && getObject() && (!getObject()->isDisabledByType( DISABLED_HELD ) ||
+		(m_extension && m_extension->posesWhileHeld())))
 	{
 		applyPhysicsXform(&transformMtx);
 	}

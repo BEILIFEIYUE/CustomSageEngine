@@ -26,6 +26,14 @@
 
 #include "GameLogic/RA3Pathfinder.h"
 
+/// 6A56E0 (E1): an aircraft's path round the AIRCRAFT_PATH_AROUND buildings: 692910 moves the end out of them for a mover on wings, 6A26F0
+/// puts three points round one a segment crosses
+struct RA3SegmentIntersectsStruct
+{
+	Object *theTallBuilding;
+	ObjectID ignoreBuilding;
+};
+
 //-------------------------------------------------------------------------------------------------
 /** Made in RA3Pathfinder's place for a game that wants it (RA3Pathfinder::chooseForGame) */
 //-------------------------------------------------------------------------------------------------
@@ -42,6 +50,42 @@ public:
 	using RA3Pathfinder::validMovementPosition;
 	using RA3Pathfinder::validMovementTerrain;
 	virtual Bool ra3Map10() const override { return m_ra3Map10; }
+	virtual Bool ra3KeepsCells10() const override { return TRUE; }
+	virtual RA3Locomotor* ra3ChooseBestLocomotor( const Object *obj, PathfindLayerEnum layer, RA3LocomotorSet *locomotorSet, const Coord3D *pos, RA3Locomotor *curLocomotor ) const override;
+	virtual Bool ra3LocomotorTemplateWorksAt( PathfindLayerEnum layer, const RA3LocomotorTemplate *lt, const Coord3D *pos ) const override;
+	virtual Bool queueForPath( ObjectID id ) override;
+	virtual Bool ra3NoRequests() const override;
+	virtual Int ra3RequestCount() const override;
+	virtual void ra3TakeRequest( ObjectID id ) override;
+	virtual ObjectID ra3NextRequest() override;
+	virtual void ra3RequestDone() override;
+	virtual void ra3RequestsFirst( const std::vector<ObjectID> &ids, size_t from ) override;
+	virtual void crc( Xfer *xfer ) override;
+	virtual void snapPosition( Object *obj, Coord3D *pos ) override;
+	virtual Bool goalPosition( Object *obj, Coord3D *pos ) override;
+	virtual void snapClosestGoalPosition( Object *obj, Coord3D *pos ) override;
+	virtual Bool adjustDestination( Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, const Coord3D *groupDest = nullptr ) override;
+	virtual Bool slowDoesPathExist( Object *obj, const Coord3D *from, const Coord3D *to, ObjectID ignoreObject = INVALID_ID ) override;
+	virtual void updateLayer( Object *obj, PathfindLayerEnum layer ) override;
+	virtual void updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer ) override;
+	virtual void updatePos( Object *obj, const Coord3D *newPos ) override;
+	virtual void removeGoal( Object *obj ) override;
+	virtual void removePos( Object *obj ) override;
+	virtual void getRadiusAndCenter( const Object *obj, Int &iRadius, Bool &center ) override;
+	virtual void adjustGoalRA3v23( Object *obj, Coord3D *dest ) override;
+	virtual Path *ra3AircraftPath( const Object *obj, const Coord3D *to, Real ahead ) override;
+	virtual void ra3AirGoalClaim( Object *obj, const Coord3D &pt, Int n ) override;
+	void ra3AirGoalUnclaim( Object *obj );		///< that claim given back
+	virtual Bool oldGoalCellOf( const Object *u, Int &gX, Int &gY ) const override;
+	// the claims, one unit a cell of 10, and an aircraft's goal in its own way
+	void updateAircraftGoal( Object *obj, const Coord3D *newGoalPos );
+	void updateGoal10( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer );
+	void removeGoal10( Object *obj );
+	void updatePos10( Object *obj, const Coord3D *newPos );
+	void removePos10( Object *obj );
+	Bool segmentIntersectsTallBuilding( const PathNode *curNode, PathNode *nextNode, ObjectID ignoreBuilding, Coord3D *insertPos1,
+		Coord3D *insertPos2, Coord3D *insertPos3 );
+	Bool circleClipsTallBuilding( const Coord3D *from, const Coord3D *to, Real radius, ObjectID ignoreBuilding, Coord3D *adjustTo );
 	virtual void internal_classifyObjectFootprint( Object *obj, Bool insert ) override;
 	virtual Path *patchPath( const Object *obj, const PathfindLocoProps& locomotorSet, Path *originalPath, Bool blocked ) override;
 	virtual Path *findClosestPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, Coord3D *to, Bool blocked, Real pathCostMultiplier, Bool moveAllies ) override;
@@ -64,13 +108,13 @@ public:
 	virtual void oldSample( Int X, Int Y, Bool &cliff, Bool &water ) const override;
 	virtual Bool oldStampedBy( ObjectID id, Int X, Int Y ) override;
 	virtual Bool oldZonesMade() override;
-	virtual void oldClaimAircraftGoal( Object *obj, const ICoord2D &newCell, Int radius, Int numCellsAbove ) override;
-	virtual void oldUnclaimGoal( Object *obj, const ICoord2D &goalCell, Int radius, Int numCellsAbove ) override;
-	virtual void oldClaimGoal( Object *obj, PathfindLayerEnum layer, const ICoord2D &newCell, Int radius, Int numCellsAbove, Bool doLayer, Bool doGround ) override;
-	virtual void oldClaimPos( Object *obj, PathfindLayerEnum layer, const ICoord2D &curCell, const ICoord2D &newCell, Int radius, Int numCellsAbove, Bool doLayer, Bool doGround ) override;
-	virtual void oldUnclaimPos( Object *obj, PathfindLayerEnum layer, const ICoord2D &curCell, Int radius, Int numCellsAbove ) override;
-	virtual void oldUnclaimAirGoal( Object *obj, const ICoord2D &gc, Int n ) override;
-	virtual void oldClaimAirGoal( Object *obj, const ICoord2D &gc, Int n ) override;
+	void oldClaimAircraftGoal( Object *obj, const ICoord2D &newCell, Int radius, Int numCellsAbove );
+	void oldUnclaimGoal( Object *obj, const ICoord2D &goalCell, Int radius, Int numCellsAbove );
+	void oldClaimGoal( Object *obj, PathfindLayerEnum layer, const ICoord2D &newCell, Int radius, Int numCellsAbove, Bool doLayer, Bool doGround );
+	void oldClaimPos( Object *obj, PathfindLayerEnum layer, const ICoord2D &curCell, const ICoord2D &newCell, Int radius, Int numCellsAbove, Bool doLayer, Bool doGround );
+	void oldUnclaimPos( Object *obj, PathfindLayerEnum layer, const ICoord2D &curCell, Int radius, Int numCellsAbove );
+	void oldUnclaimAirGoal( Object *obj, const ICoord2D &gc, Int n );
+	void oldClaimAirGoal( Object *obj, const ICoord2D &gc, Int n );
 	virtual Bool oldAirGoalFree( Int X, Int Y, Int h, Bool odd, ObjectID me ) override;
 	virtual Bool oldAirCellFree( const Object *obj, Int i, Int j ) const override;
 	virtual Bool oldAirSpotFree( const Object *obj, Int i, Int j ) override;
@@ -78,16 +122,16 @@ public:
 	virtual Int oldGoalUnitsInCell( Int rx, Int ry, PathfindLayerEnum layer, ObjectID *out, Int maxOut ) override;
 	virtual Bool oldSqueezeStepFits( const Object *obj, PathfindLayerEnum layer, Int n, Int x0, Int y0, const Object *rideIn, Bool horde, Bool throughInfantry, Bool throughEnemyVehicles ) override;
 	virtual Bool oldStandClaim( Object *obj, Int stCi, Int stCj, PathfindLayerEnum stLayer, ObjectID ignore, Bool standPTI, Bool standPTEV ) override;
-	virtual void oldAdjustGoalRA3v23( Object *obj, Coord3D *dest, Int iRadius, Bool center, Int w, Bool ra3Grid, Int step, PathfindLayerEnum layer, const ICoord2D &cell ) override;
+	void oldAdjustGoalRA3v23( Object *obj, Coord3D *dest, Int iRadius, Bool center, Int w, Bool ra3Grid, Int step, PathfindLayerEnum layer, const ICoord2D &cell );
 	virtual const char *oldGoalClaimed( Object *obj, PathfindLayerEnum bl, Int i, Int j ) override;
 	virtual Bool oldAdjustGoalNearestRA3( Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, Bool pick ) override;
-	virtual void oldSnapClosestGoalPosition( Object *obj, Coord3D *pos ) override;
-	virtual Bool oldAdjustDestination( Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, const Coord3D *groupDest ) override;
-	virtual RA3Locomotor *oldBestLocomotor( PathfindLayerEnum layer, RA3LocomotorSet *locomotorSet, const Coord3D *pos ) const override;
+	void oldSnapClosestGoalPosition( Object *obj, Coord3D *pos );
+	Bool oldAdjustDestination( Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, const Coord3D *groupDest );
+	RA3Locomotor *oldBestLocomotor( PathfindLayerEnum layer, RA3LocomotorSet *locomotorSet, const Coord3D *pos ) const;
 	virtual Bool oldLineQuery( const Object *obj, const Coord3D &from, const Coord3D &to, UnsignedInt flags, Bool optimizer, Bool *passedFriends, Bool firstCellExempt, Bool lineMoving, PathfindLayerEnum layer, LocomotorSurfaceTypeMask surfaces ) override;
 	virtual Int oldCellsAlongLine( const Coord3D &from, const Coord3D &to, PathfindLayerEnum layer, Int (*proc)( Pathfinder *, PathfindCell *, PathfindCell *, Int, Int, void * ), void *userData ) override;
 	virtual Bool oldCellFits( const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool center ) override;
-	virtual Int oldSegmentIntersects( const Coord3D &fromPos, const Coord3D &toPos, RA3SegmentIntersectsStruct &info ) override;
+	Int oldSegmentIntersects( const Coord3D &fromPos, const Coord3D &toPos, RA3SegmentIntersectsStruct &info );
 	virtual Bool oldViewBlocked( const Object *attacker, const Coord3D &attackerPos, const Object *victim, const Coord3D &victimPos ) override;
 	virtual Bool oldMoveAllies( Object *obj, Path *path ) override;
 	virtual Bool oldMoveAlliesRA3( Object *obj, Path *path ) override;

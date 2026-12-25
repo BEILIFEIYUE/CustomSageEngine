@@ -43,6 +43,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -345,15 +346,32 @@ void RA3ObjectFilter::parseString(const char *text)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (4D9310, E1) the filter's Relationship (1 ALLIES, 2 ENEMIES, 4 NEUTRAL, 8 SAME_PLAYER) against what the victim's team is to
+/// the player: an ally passes by ALLIES, or by SAME_PLAYER when it is his own
+static Bool passesFor(UnsignedInt wanted, const Object *victim, const Player *player)
+{
+	const Team *team = victim->getTeam();
+	switch (team ? player->getRelationship(team) : NEUTRAL)
+	{
+		case ENEMIES: return (wanted & 2u) != 0;
+		case ALLIES: return (wanted & 1u) != 0 || ((wanted & 8u) != 0 && victim->getControllingPlayer() == player);
+		default: return (wanted & 4u) != 0;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4E39C0, E1) by the source's player. (1.12 takes no player for a neutral; ours has callers that have no source, and mean
+	* anyone) */
 Bool RA3ObjectFilter::relationshipAllows(const Object *victim, const Object *source) const
 {
 	if (!m_relationships || !source)
 		return TRUE;
-	const Relationship r = source->getRelationship(victim);
-	UnsignedInt bits = r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u;
-	if (source->getControllingPlayer() && source->getControllingPlayer() == victim->getControllingPlayer())
-		bits |= 8u;
-	return (m_relationships & bits) != 0;
+	const Player *player = source->getControllingPlayer();
+	if (player && victim && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FILTER_PLAYER_OLD")))
+		return passesFor(m_relationships, victim, player);
+	const Relationship to = source->getRelationship(victim);
+	const UnsignedInt own = player && player == victim->getControllingPlayer() ? 8u : 0u;
+	return (m_relationships & (own | (to == ALLIES ? 1u : to == ENEMIES ? 2u : 4u))) != 0;
 }
 
 //-------------------------------------------------------------------------------------------------

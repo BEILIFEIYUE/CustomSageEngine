@@ -29,9 +29,9 @@ class RA3Path : public Path
 public:
 	RA3Path();
 
-	/// The straightening on our 10-unit cells (the original's, on its own: 6A9DE0, RA3Pathfinder::ra3G20Optimize)
+	/// (SageOldCells.cpp) the straightening on the cells of 10 (the original's: 6A9DE0, RA3Pathfinder::ra3G20Optimize)
 	virtual void optimize( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, Bool blocked ) override;
-	/// For the units RA3Mover does not move (the original's cursor and point ahead: ra3UpdateCursor, ra3Lookahead)
+	/// (SageOldCells.cpp) for Command & Conquer 3 and the old switches (the original's cursor and point ahead: ra3UpdateCursor, ra3Lookahead)
 	virtual void computePointOnPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D& pos, ClosestPointOnPathInfo& out) override;
 	virtual Real computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos ) override;	///< 691F30
 
@@ -89,6 +89,7 @@ public:
 	void ra3SetCursor( PathNode *n, Real t ) { m_ra3Cursor = n; m_ra3CursorT = t; }
 
 protected:
+	Real oldFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos );	///< (SageOldCells.cpp)
 	virtual XferVersion getXferVersion( Bool load ) const override;
 	virtual void xferExtension( Xfer *xfer, XferVersion version ) override;
 

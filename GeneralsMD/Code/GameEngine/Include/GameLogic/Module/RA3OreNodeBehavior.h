@@ -121,6 +121,7 @@ private:
 	void craneDelivered();
 	void setCraneCondition( Int phase );
 	void advanceGatheredAndNotify( Bool wasEmpty );
+	Bool ra3GiveLoad( Object *miner );
 
 	Int m_boxesStored = 0;
 	ObjectID m_recentUser = INVALID_ID;

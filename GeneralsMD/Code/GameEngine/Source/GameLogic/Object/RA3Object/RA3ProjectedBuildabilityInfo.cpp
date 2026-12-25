@@ -1503,6 +1503,7 @@ Bool RA3BuildabilityGrid::groundFlatEnough(const ThingTemplate *what, const Coor
 
 Bool RA3BuildabilityGrid::s_originalsPlace = FALSE;
 Bool RA3BuildabilityGrid::footprintBlockOn() { return ::footprintBlockOn(); }
+void RA3BuildabilityGrid::pathCellsUnder(const std::pair<Int, Int> &cell, std::vector<std::pair<Int, Int> > &out) { RA3BuildGrid::cells20(cell.first, cell.second, RA3BuildGrid::translation(), out); }
 Bool RA3BuildabilityGrid::takesCells(const Object *o) { return RA3BuildGrid::takesCells(o); }
 void RA3BuildabilityGrid::gridToWorld(Real qx, Real qy, Real tx, Real &x, Real &y) { RA3BuildGrid::toWorld(qx, qy, tx, x, y); }
 

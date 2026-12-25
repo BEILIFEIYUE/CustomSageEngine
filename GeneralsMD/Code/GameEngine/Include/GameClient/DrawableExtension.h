@@ -63,6 +63,7 @@ public:
 
 	// body and weapons -----------------------------------------------------------------------------
 	virtual Bool calcPhysicsXform(PhysicsXformInfo &info, Bool &calculated) = 0;	///< TRUE: it has a locomotor of its own
+	virtual Bool posesWhileHeld() const = 0;												///< its body moves on its locomotor though its object is HELD
 	virtual Bool skipsBounce(Real maxSpeed) const = 0;
 	virtual void weaponFired(WeaponSlotType wslot, Int specificBarrelToUse) = 0;
 

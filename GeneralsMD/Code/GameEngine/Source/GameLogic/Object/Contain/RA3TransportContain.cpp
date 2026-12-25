@@ -32,320 +32,317 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/RA3TransportContain.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
-#include "GameLogic/Weapon.h"
-#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
-RA3TransportContainModuleData::RA3TransportContainModuleData()
+RA3TransportContainModuleData::RA3TransportContainModuleData() : m_slotCapacity( 0 ), m_healthRegen( 0.0f ), m_exitDelay( 0 ),
+	m_scatterNearbyOnExit( TRUE ), m_orientLikeContainerOnExit( FALSE ), m_resetMoodCheckTimeOnExit( TRUE ),
+	m_destroyRidersWhoAreNotFreeToExit( FALSE ), m_extendedExitChecks( FALSE )
 {
-	m_slotCapacity = 0;
-	m_scatterNearbyOnExit = true;
-	m_orientLikeContainerOnExit = false;
-	m_keepContainerVelocityOnExit = false;
-	m_goAggressiveOnExit = FALSE;
-	m_armedRidersUpgradeWeaponSet = FALSE;
-	m_resetMoodCheckTimeOnExit = true;
-	m_destroyRidersWhoAreNotFreeToExit = false;
-	m_exitPitchRate = 0.0f;
 	m_initialPayload.count = 0;
-	m_healthRegen = 0.0f;
-	m_exitDelay = 0;
-	m_isDelayExitInAir = FALSE;
 	m_allowInsideKindOf = MAKE_KINDOF_MASK( KINDOF_INFANTRY );
 }
 
-void RA3TransportContainModuleData::parseInitialPayload( INI *ini, void *instance, void * /*store*/, const void * /*userData*/ )
-{
-	RA3TransportContainModuleData *self = (RA3TransportContainModuleData *)instance;
-	const char *name = ini->getNextToken();
-	const char *countStr = ini->getNextTokenOrNull();
-	Int count = countStr ? INI::scanInt( countStr ) : 1;
-
-	self->m_initialPayload.name.set( name );
-	self->m_initialPayload.count = count;
-}
-
+//-------------------------------------------------------------------------------------------------
+/** TransportContain.xsd, by the engine's names. ResetMoodCheckTimeOnExit: only GGC_RA3_TRANSPORT_RIDER_OLD=1 and Command & Conquer 3 ask */
 void RA3TransportContainModuleData::buildFieldParse( MultiIniFieldParse &p )
 {
 	RA3OpenContainModuleData::buildFieldParse( p );
-
-	static const FieldParse dataFieldParse[] =
+	typedef RA3TransportContainModuleData D;
+	static const FieldParse fields[] =
 	{
-		{ "Slots",                           INI::parseInt,                 nullptr, offsetof( RA3TransportContainModuleData, m_slotCapacity ) },
-		{ "ScatterNearbyOnExit",             INI::parseBool,                nullptr, offsetof( RA3TransportContainModuleData, m_scatterNearbyOnExit ) },
-		{ "OrientLikeContainerOnExit",       INI::parseBool,                nullptr, offsetof( RA3TransportContainModuleData, m_orientLikeContainerOnExit ) },
-		{ "KeepContainerVelocityOnExit",     INI::parseBool,                nullptr, offsetof( RA3TransportContainModuleData, m_keepContainerVelocityOnExit ) },
-		{ "GoAggressiveOnExit",              INI::parseBool,                nullptr, offsetof( RA3TransportContainModuleData, m_goAggressiveOnExit ) },
-		{ "ResetMoodCheckTimeOnExit",        INI::parseBool,                nullptr, offsetof( RA3TransportContainModuleData, m_resetMoodCheckTimeOnExit ) },
-		{ "DestroyRidersWhoAreNotFreeToExit",INI::parseBool,                nullptr, offsetof( RA3TransportContainModuleData, m_destroyRidersWhoAreNotFreeToExit ) },
-		{ "ExitBone",                        INI::parseAsciiString,         nullptr, offsetof( RA3TransportContainModuleData, m_exitBone ) },
-		{ "ExitPitchRate",                   INI::parseAngularVelocityReal, nullptr, offsetof( RA3TransportContainModuleData, m_exitPitchRate ) },
-		{ "InitialPayload",                  parseInitialPayload,           nullptr, 0 },
-		{ "HealthRegen%PerSec",              INI::parseReal,                nullptr, offsetof( RA3TransportContainModuleData, m_healthRegen ) },
-		{ "ExitDelay",                       INI::parseDurationUnsignedInt, nullptr, offsetof( RA3TransportContainModuleData, m_exitDelay ) },
-		{ "ArmedRidersUpgradeMyWeaponSet",   INI::parseBool,                nullptr, offsetof( RA3TransportContainModuleData, m_armedRidersUpgradeWeaponSet ) },
-		{ "DelayExitInAir",                  INI::parseBool,                nullptr, offsetof( RA3TransportContainModuleData, m_isDelayExitInAir ) },
+		{ "Slots", INI::parseInt, nullptr, offsetof( D, m_slotCapacity ) },		// ContainMax
+		{ "InitialPayload", []( INI *ini, void *instance, void *, const void * )
+			{
+				InitialPayload &payload = static_cast<D *>( instance )->m_initialPayload;
+				payload.name = ini->getNextToken();
+				const char *count = ini->getNextTokenOrNull();
+				payload.count = count != nullptr ? INI::scanInt( count ) : 1;
+			}, nullptr, 0 },
+		{ "ScatterNearbyOnExit", INI::parseBool, nullptr, offsetof( D, m_scatterNearbyOnExit ) },
+		{ "OrientLikeContainerOnExit", INI::parseBool, nullptr, offsetof( D, m_orientLikeContainerOnExit ) },
+		{ "DestroyRidersWhoAreNotFreeToExit", INI::parseBool, nullptr, offsetof( D, m_destroyRidersWhoAreNotFreeToExit ) },
+		{ "ExitBone", INI::parseAsciiString, nullptr, offsetof( D, m_exitBone ) },
+		{ "HealthRegen%PerSec", INI::parseReal, nullptr, offsetof( D, m_healthRegen ) },
+		{ "ExitDelay", INI::parseDurationUnsignedInt, nullptr, offsetof( D, m_exitDelay ) },
+		{ "RA3ExtendedExitChecks", INI::parseBool, nullptr, offsetof( D, m_extendedExitChecks ) },
+		{ "ResetMoodCheckTimeOnExit", INI::parseBool, nullptr, offsetof( D, m_resetMoodCheckTimeOnExit ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
-	p.add( dataFieldParse );
+	p.add( fields );
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3TransportContain::RA3TransportContain( Thing *thing, const ModuleData *moduleData ) : RA3OpenContain( thing, moduleData ),
+	m_payloadCreated( FALSE ), m_extraSlotsInUse( 0 ), m_frameExitNotBusy( 0 )		// (794EF0)
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3TransportContain::~RA3TransportContain()
+{
 }
 
 //-------------------------------------------------------------------------------------------------
 Int RA3TransportContain::getContainMax() const
 {
-	if ( getRA3TransportContainModuleData() )
-		return getRA3TransportContainModuleData()->m_slotCapacity;
-	return 0;
+	return getRA3TransportContainModuleData()->m_slotCapacity;		// (6E3F90: ContainMax)
 }
 
-RA3TransportContain::RA3TransportContain( Thing *thing, const ModuleData *moduleData ) :
-	RA3OpenContain( thing, moduleData ),
-	m_payloadCreated( FALSE ),
-	m_extraSlotsInUse( 0 ),
-	m_frameExitNotBusy( 0 )
+namespace
 {
-}
-
-RA3TransportContain::~RA3TransportContain()
+/// GGC_RA3_TRANSPORT_RIDER_OLD=1: what one gets in it and as it comes out, as before
+Bool ridersOn()
 {
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSPORT_RIDER_OLD" ) );
+}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (6E8CC0, E1) not into a frozen one, one that has changed sides for a time, or a shrunk one; what 71F570 says; what takes no slot does not
+	* go in; with room asked for, its slots left. Not here: ConditionForEntry (all data INVALID) */
 Bool RA3TransportContain::isValidContainerFor( const Object *rider, Bool checkCapacity ) const
 {
-	if ( !rider )
-		return false;
-
-	if ( rider->getContain() && rider->getContain()->isSpecialZeroSlotContainer() )
-	{
-		const ContainedItemsList *items = rider->getContain()->getContainedItemsList();
-		if ( items && !items->empty() && items->front() )
-			rider = items->front();
-	}
-
-	if ( RA3OpenContain::isValidContainerFor( rider, checkCapacity ) == false )
-		return false;
-
-	// RA3 transports allow relationships permitted by RA3OpenContain (e.g. AllowAlliesInside)
-	Int transportSlotCount = rider->getTransportSlotCount();
-	if ( transportSlotCount == 0 )
-		return false;
-
-	if ( checkCapacity )
-	{
-		Int containMax = getContainMax();
-		Int containCount = getContainCount();
-		return ( m_extraSlotsInUse + containCount + transportSlotCount <= containMax );
-	}
-	return true;
+	if ( rider == nullptr )
+		return FALSE;
+	const Object *us = getObject();
+	if ( whoOn() && ( isParalyzed( us ) || RA3WeaponStatuses::isOn( rider, "TEMPORARILY_DEFECTED" ) ||
+		( us->getDrawable() != nullptr && us->getDrawable()->getModelConditionFlags().test( MODELCONDITION_SHRINK_EFFECT ) ) ) )
+		return FALSE;
+	if ( !RA3OpenContain::isValidContainerFor( rider, checkCapacity ) )
+		return FALSE;
+	const Int slots = rider->getTransportSlotCount();
+	return slots != 0 && ( !checkCapacity || m_extraSlotsInUse + (Int)getContainCount() + slots <= getContainMax() );
 }
 
-void RA3TransportContain::letRidersUpgradeWeaponSet()
-{
-	const RA3TransportContainModuleData *d = getRA3TransportContainModuleData();
-	if ( !d->m_armedRidersUpgradeWeaponSet )
-		return;
-
-	Object *self = getObject();
-	if ( self == nullptr )
-		return;
-
-	Bool anyRiderHasViableWeapon = FALSE;
-	const ContainedItemsList *riderList = getContainedItemsList();
-	if ( riderList )
-	{
-		for ( ContainedItemsList::const_iterator it = riderList->begin(); it != riderList->end(); ++it )
-		{
-			Object *rider = *it;
-			if ( rider && rider->isKindOf( KINDOF_INFANTRY ) )
-			{
-				for ( Int w = PRIMARY_WEAPON; w < RA3_WEAPONSLOT_COUNT; ++w )
-				{
-					Weapon *weapon = rider->getWeaponInWeaponSlot( (WeaponSlotType)w );
-					if ( weapon && weapon->getTemplate()->isContactWeapon() == FALSE && weapon->isDamageWeapon() == TRUE )
-					{
-						anyRiderHasViableWeapon = TRUE;
-						break;
-					}
-				}
-			}
-		}
-	}
-
-	if ( anyRiderHasViableWeapon )
-		self->setWeaponSetFlag( WEAPONSET_PLAYER_UPGRADE );
-	else
-		self->clearWeaponSetFlag( WEAPONSET_PLAYER_UPGRADE );
-}
-
+//-------------------------------------------------------------------------------------------------
+/** (7C6060, E1) HELD for good, INSIDE_GARRISON, its slots; the first one in: LOADED. Not here: a rider's look in it (PASSENGER,
+	* TRANSPORT_MOVING, TRANSPORT_STOPPED: no model of the data's knows them), ShouldThrowOutPassengers, FadePassengerOnEnter, TypeOneForWeaponState
+	* (708AE0; no data has them) */
 void RA3TransportContain::onContaining( Object *rider, Bool wasSelected )
 {
 	RA3OpenContain::onContaining( rider, wasSelected );
-
 	rider->setDisabled( DISABLED_HELD );
-
-	Int transportSlotCount = rider->getTransportSlotCount();
-	m_extraSlotsInUse += transportSlotCount - 1;
-
+	if ( ridersOn() )
+		RA3WeaponStatuses::set( rider, "INSIDE_GARRISON", TRUE );
+	m_extraSlotsInUse += rider->getTransportSlotCount() - 1;
 	if ( getContainCount() == 1 )
-	{
 		if ( Drawable *draw = getObject()->getDrawable() )
 			draw->setModelConditionState( MODELCONDITION_LOADED );
-	}
-
-	if ( getRA3TransportContainModuleData()->m_armedRidersUpgradeWeaponSet )
-		letRidersUpgradeWeaponSet();
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (782F30, E1) not HELD, nor INSIDE_GARRISON; at the ExitBone; turned as the container; its slots; the last one out: not LOADED; from a dead one a
+	* living one to a place around it; nobody else for ExitDelay. It looks for nobody at once (ResetMoodCheckTimeOnExit is Zero Hour's), and it does
+	* not fall by itself. GGC_RA3_TRANSPORT_RIDER_OLD=1: both */
 void RA3TransportContain::onRemoving( Object *rider )
 {
 	RA3OpenContain::onRemoving( rider );
-
-	rider->clearDisabled( DISABLED_HELD );
-
 	const RA3TransportContainModuleData *d = getRA3TransportContainModuleData();
-
-	if ( !d->m_exitBone.isEmpty() )
-	{
-		if ( Drawable *draw = getObject()->getDrawable() )
-		{
-			Coord3D bonePos, worldPos;
-			if ( draw->getPristineBonePositions( d->m_exitBone.str(), 0, &bonePos, nullptr, 1 ) == 1 )
-			{
-				getObject()->convertBonePosToWorldPos( &bonePos, nullptr, &worldPos, nullptr );
-				rider->setPosition( &worldPos );
-			}
-		}
-	}
-
+	Object *us = getObject();
+	const Bool isNew = ridersOn();
+	rider->clearDisabled( DISABLED_HELD );
+	if ( isNew )
+		RA3WeaponStatuses::set( rider, "INSIDE_GARRISON", FALSE );
+	Coord3D at;
+	if ( d->m_exitBone.isNotEmpty() && us->getSingleLogicalBonePosition( d->m_exitBone.str(), &at, nullptr ) )
+		rider->setPosition( &at );
 	if ( d->m_orientLikeContainerOnExit )
-		rider->setOrientation( getObject()->getOrientation() );
-
-	Int transportSlotCount = rider->getTransportSlotCount();
-	m_extraSlotsInUse -= transportSlotCount - 1;
-
+		rider->setOrientation( us->getOrientation() );
+	m_extraSlotsInUse -= rider->getTransportSlotCount() - 1;
 	if ( getContainCount() == 0 )
-	{
-		if ( Drawable *draw = getObject()->getDrawable() )
+		if ( Drawable *draw = us->getDrawable() )
 			draw->clearModelConditionState( MODELCONDITION_LOADED );
-	}
-
-	if ( getObject()->isAboveTerrain() )
-	{
-		if ( PhysicsBehavior *physics = rider->getPhysics() )
-			physics->setAllowToFall( true );
-	}
-
-	if ( d->m_goAggressiveOnExit && rider->getAI() )
-		rider->getAI()->setAttitude( ATTITUDE_AGGRESSIVE );
-
-	if ( getObject()->isEffectivelyDead() )
-		scatterToNearbyPosition( rider );
-
-	if ( d->m_resetMoodCheckTimeOnExit && rider->getAI() )
+	if ( !isNew && us->isAboveTerrain() && rider->getPhysics() != nullptr )
+		rider->getPhysics()->setAllowToFall( TRUE );
+	if ( us->isEffectivelyDead() && !( isNew && rider->isEffectivelyDead() ) )
+		scatterAround( rider );
+	if ( !isNew && d->m_resetMoodCheckTimeOnExit && rider->getAI() != nullptr )
 		rider->getAI()->wakeUpAndAttemptToTarget();
-
 	m_frameExitNotBusy = TheGameLogic->getFrame() + d->m_exitDelay;
-
-	if ( d->m_armedRidersUpgradeWeaponSet )
-		letRidersUpgradeWeaponSet();
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (708800, E1) InitialPayload: each of them made, without a sound, and in it as far as there is room */
 void RA3TransportContain::createPayload()
 {
-	const RA3TransportContainModuleData *self = getRA3TransportContainModuleData();
-
-	Int count = self->m_initialPayload.count;
-	const ThingTemplate *payloadTemplate = count > 0 ? TheThingFactory->findTemplate( self->m_initialPayload.name ) : nullptr;
-	Object *object = getObject();
-	ContainModuleInterface *contain = object->getContain();
-
-	if ( contain && payloadTemplate )
-	{
-		contain->enableLoadSounds( FALSE );
-		for ( int i = 0; i < count; i++ )
-		{
-			Object *payload = TheThingFactory->newObject( payloadTemplate, object->getControllingPlayer()->getDefaultTeam() );
-			if ( contain->isValidContainerFor( payload, true ) )
-				contain->addToContain( payload );
-		}
-		contain->enableLoadSounds( TRUE );
-	}
-
 	m_payloadCreated = TRUE;
+	const RA3TransportContainModuleData::InitialPayload &payload = getRA3TransportContainModuleData()->m_initialPayload;
+	const ThingTemplate *made = payload.count > 0 ? TheThingFactory->findTemplate( payload.name ) : nullptr;
+	Object *us = getObject();
+	ContainModuleInterface *contain = us->getContain();
+	if ( made == nullptr || contain == nullptr )
+		return;
+	contain->enableLoadSounds( FALSE );
+	for ( Int left = payload.count; left > 0; --left )
+	{
+		Object *one = TheThingFactory->newObject( made, us->getControllingPlayer()->getDefaultTeam() );
+		if ( contain->isValidContainerFor( one, TRUE ) )
+			contain->addToContain( one );
+	}
+	contain->enableLoadSounds( TRUE );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (7A61F0, E1) HealthRegenPercentPerSec of its health to each of them that is hurt, then 7A56B0. Its payload before it all: the original makes it
+	* with the object (6D6C80). Not here: ThrowOutPassengersDelay, UpgradeCreationTrigger (no data has them), its riders' TRANSPORT_MOVING */
 UpdateSleepTime RA3TransportContain::update()
 {
-	const RA3TransportContainModuleData *moduleData = getRA3TransportContainModuleData();
-
-	if ( m_payloadCreated == FALSE )
-	{
-#if RETAIL_COMPATIBLE_CRC
+	if ( !m_payloadCreated )
 		createPayload();
-#else
-		if ( !getObject()->isDestroyed() )
-			createPayload();
-#endif
-	}
-
-	if ( moduleData && moduleData->m_healthRegen )
+	const Real percent = getRA3TransportContainModuleData()->m_healthRegen;
+	const ContainModuleInterface *contain = percent != 0.0f ? getObject()->getContain() : nullptr;
+	if ( contain != nullptr && contain->getContainedItemsList() != nullptr )
 	{
-		ContainModuleInterface *contain = getObject()->getContain();
-		if ( contain )
+		const std::vector<Object *> riders( contain->getContainedItemsList()->begin(), contain->getContainedItemsList()->end() );
+		for ( Object *rider : riders )
 		{
-			const ContainedItemsList *items = contain->getContainedItemsList();
-			if ( items )
-			{
-				for ( ContainedItemsList::const_iterator it = items->begin(); it != items->end(); )
-				{
-					Object *object = *it;
-					++it;
-					BodyModuleInterface *body = object->getBodyModule();
-					if ( body->getHealth() < body->getMaxHealth() )
-					{
-						Real regen = body->getMaxHealth() * moduleData->m_healthRegen / 100.0f * SECONDS_PER_LOGICFRAME_REAL;
-						object->attemptHealing( regen, getObject() );
-					}
-				}
-			}
+			const BodyModuleInterface *body = rider->getBodyModule();
+			if ( body->getMaxHealth() > body->getHealth() )
+				rider->attemptHealing( body->getMaxHealth() * percent / 100.0f * SECONDS_PER_LOGICFRAME_REAL, getObject() );
 		}
 	}
-
 	return RA3OpenContain::update();
 }
 
-void RA3TransportContain::unreserveDoorForExit( ExitDoorType /*exitDoor*/ )
+//-------------------------------------------------------------------------------------------------
+/** (7A6410, E1) those who may not get out where it is: gone with DestroyRidersWhoAreNotFreeToExit, else killed; whose kill it is */
+void RA3TransportContain::killRidersWhoAreNotFreeToExit( ObjectID killer )
 {
-}
-
-void RA3TransportContain::killRidersWhoAreNotFreeToExit()
-{
-	const RA3TransportContainModuleData *d = getRA3TransportContainModuleData();
-	ContainedItemsList::const_iterator it = getContainList().begin();
-	while ( it != getContainList().end() )
+	const std::vector<Object *> riders( getContainList().begin(), getContainList().end() );
+	for ( Object *rider : riders )
 	{
-		Object *obj = *it;
-		++it;
-
-		if ( !isSpecificRiderFreeToExit( obj ) )
+		if ( isSpecificRiderFreeToExit( rider ) )
+			continue;
+		if ( !getRA3TransportContainModuleData()->m_destroyRidersWhoAreNotFreeToExit )
 		{
-			if ( d->m_destroyRidersWhoAreNotFreeToExit )
-				TheGameLogic->destroyObject( obj );
-			else
-#if RETAIL_COMPATIBLE_CRC
-				obj->kill();
-#else
-				obj->kill( DAMAGE_UNRESISTABLE, d->m_isBurnedDeathToUnits ? DEATH_BURNED : DEATH_NORMAL );
-#endif
+			rider->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
+			creditKiller( killer, rider );
+			continue;
 		}
+		creditKiller( killer, rider );
+		TheGameLogic->destroyObject( rider );
 	}
 }
 
-Bool RA3TransportContain::isSpecificRiderFreeToExit( Object *specificObject )
+//-------------------------------------------------------------------------------------------------
+/** (6E8D90, E1) the container's AI lets it; from one that flies always (its own way down is its AI's: 811530); else its mover may be where the
+	* container is, on its layer (68B0B0). Not here: a SHIP's shore (693F40; no data gives a ship a TransportContain).
+	* GGC_RA3_CONTAIN_EXIT_OLD=1: as before */
+Bool RA3TransportContain::isSpecificRiderFreeToExit( Object *rider )
+{
+	if ( !exitOn() )
+		return isSpecificRiderFreeToExitOld( rider );
+	if ( rider == nullptr )
+		return TRUE;
+	const Object *us = getObject();
+	if ( const AIUpdateInterface *ai = us->getAIUpdateInterface() )
+	{
+		if ( ai->getAiFreeToExit( rider ) != FREE_TO_EXIT )
+			return FALSE;
+		const RA3AIUpdateInterface *ours = RA3AIUpdateInterface::fromAI( ai );
+		if ( ours != nullptr && ours->getRA3CurLocomotor() != nullptr && ( ours->getRA3CurLocomotor()->getLegalSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 )
+			return TRUE;
+	}
+	const Coord3D *at = us->getPosition();
+	return RA3Pathfinder::get()->ra3MoverMayBeOver( us->getLayer(), rider, *at );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (708940, E1) not out of phase nor disabled, nor from the ground under water. ExtendedExitContainerChecks: not on a cliff, a building or what
+	* nobody passes (the cell's type 4, 5, 6), and only where each of them may be */
+Bool RA3TransportContain::canLetOut() const
+{
+	if ( !RA3OpenContain::canLetOut() )
+		return FALSE;
+	const Object *us = getObject();
+	const Coord3D &at = *us->getPosition();
+	RA3Pathfinder *grid = RA3Pathfinder::get();
+	const PathfindLayerEnum layer = (PathfindLayerEnum)grid->ra3LayerOfPoint( at );		// (85F8C0)
+	if ( layer == LAYER_GROUND && TheTerrainLogic->isUnderwater( at.x, at.y ) )
+		return FALSE;
+	if ( !getRA3TransportContainModuleData()->m_extendedExitChecks )
+		return TRUE;
+	if ( grid->ra3PointObstructed( at ) )
+		return FALSE;
+	for ( const Object *rider : getContainList() )
+	{
+		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( rider );
+		if ( ai != nullptr && ai->getRA3CurLocomotor() != nullptr && !grid->ra3MoverMayBeOver( layer, rider, at ) )
+			return FALSE;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (751530, E1) as any container's, whoever it is. GGC_RA3_TRANSPORT_RIDER_OLD=1: only infantry */
+Bool RA3TransportContain::isPassengerAllowedToFire( ObjectID id ) const
+{
+	const Object *rider = ridersOn() ? nullptr : TheGameLogic->findObjectByID( id );
+	return ( rider == nullptr || rider->isKindOf( KINDOF_INFANTRY ) ) && RA3OpenContain::isPassengerAllowedToFire();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D6C30, E1) */
+ExitDoorType RA3TransportContain::reserveDoorForExit( const ThingTemplate * /*objType*/, Object *specificObject )
+{
+	return isSpecificRiderFreeToExit( specificObject ) ? DOOR_1 : DOOR_NONE_AVAILABLE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D6C50, E1) */
+Bool RA3TransportContain::isExitBusy() const
+{
+	return TheGameLogic->getFrame() < m_frameExitNotBusy;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E8ED0, E1) taken by another: nobody drives it (UNMANNED): those in it are out at once; else each is ordered out, unless the container
+	* UNIT_WANTS_TO_REGARRISON */
+void RA3TransportContain::onCapture( Player *oldOwner, Player *newOwner )
+{
+	if ( oldOwner == newOwner )
+		return;
+	if ( getObject()->isDisabledByType( DISABLED_UNMANNED ) )
+		removeAllContained( FALSE );
+	else if ( !exitOn() || !RA3WeaponStatuses::isOn( getObject(), "UNIT_WANTS_TO_REGARRISON" ) )
+		orderAllPassengersToExit( CMD_FROM_AI, FALSE );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3TransportContain::crc( Xfer *xfer )
+{
+	RA3OpenContain::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** what 7A6590 (E1) keeps: the slots, when the next may go; ours too whether its payload is made
+	* Version Info
+	* 1: Initial version */
+void RA3TransportContain::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	RA3OpenContain::xfer( xfer );
+	xfer->xferBool( &m_payloadCreated );
+	xfer->xferInt( &m_extraSlotsInUse );
+	xfer->xferUnsignedInt( &m_frameExitNotBusy );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3TransportContain::loadPostProcess()
+{
+	RA3OpenContain::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** before GGC_RA3_CONTAIN_EXIT_OLD (and, as before that, by GGC_RA3_TRANSPORT_EXIT_SURF_OLD). Command & Conquer 3's too: 5F0AED was not read for it */
+Bool RA3TransportContain::isSpecificRiderFreeToExitOld( Object *specificObject )
 {
 	if ( specificObject == nullptr )
 		return TRUE;
@@ -354,11 +351,6 @@ Bool RA3TransportContain::isSpecificRiderFreeToExit( Object *specificObject )
 	const AIUpdateInterface *ai = me->getAIUpdateInterface();
 	if ( ai && ai->getAiFreeToExit( specificObject ) != FREE_TO_EXIT )
 		return FALSE;
-
-#if !RETAIL_COMPATIBLE_CRC
-	if ( me->isContained() )
-		return FALSE;
-#endif
 
 	// Retail RA3 TransportContain 0x708940 + 0x68B0B0:
 	if ( RA3Pathfinder::ra3TransportExitSurfOn() )
@@ -392,80 +384,4 @@ Bool RA3TransportContain::isSpecificRiderFreeToExit( Object *specificObject )
 		return FALSE;
 
 	return TRUE;
-}
-
-Bool RA3TransportContain::isPassengerAllowedToFire( ObjectID id ) const
-{
-	Object *passenger = TheGameLogic->findObjectByID( id );
-	if ( passenger != nullptr && passenger->isKindOf( KINDOF_INFANTRY ) == FALSE )
-		return FALSE;
-
-	if ( !getObject() )
-		return FALSE;
-
-	const Object *heWhoContainsMe = getObject()->getContainedBy();
-	if ( heWhoContainsMe )
-	{
-		ContainModuleInterface *hisContain = heWhoContainsMe->getContain();
-		if ( hisContain && hisContain->isSpecialOverlordStyleContainer() )
-			return hisContain->isPassengerAllowedToFire( id );
-	}
-
-	return RA3OpenContain::isPassengerAllowedToFire();
-}
-
-ExitDoorType RA3TransportContain::reserveDoorForExit( const ThingTemplate * /*objType*/, Object *specificObject )
-{
-	return isSpecificRiderFreeToExit( specificObject ) ? DOOR_1 : DOOR_NONE_AVAILABLE;
-}
-
-Bool RA3TransportContain::isExitBusy() const
-{
-	const RA3TransportContainModuleData *data = getRA3TransportContainModuleData();
-	if ( data->m_isDelayExitInAir && getObject()->isAboveTerrain() )
-		return TRUE;
-	return TheGameLogic->getFrame() < m_frameExitNotBusy;
-}
-
-void RA3TransportContain::onCapture( Player *oldOwner, Player *newOwner )
-{
-	if ( oldOwner != newOwner )
-	{
-		if ( getObject()->isDisabledByType( DISABLED_UNMANNED ) )
-		{
-			removeAllContained();
-		}
-		else
-		{
-#if RETAIL_COMPATIBLE_CRC
-			orderAllPassengersToExit( CMD_FROM_AI, FALSE );
-#else
-			if ( oldOwner->getRelationship( newOwner->getDefaultTeam() ) != ALLIES )
-				orderAllPassengersToExit( CMD_FROM_AI, FALSE );
-#endif
-		}
-	}
-}
-
-void RA3TransportContain::crc( Xfer *xfer )
-{
-	RA3OpenContain::crc( xfer );
-}
-
-void RA3TransportContain::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-
-	RA3OpenContain::xfer( xfer );
-
-	xfer->xferBool( &m_payloadCreated );
-	xfer->xferInt( &m_extraSlotsInUse );
-	xfer->xferUnsignedInt( &m_frameExitNotBusy );
-}
-
-void RA3TransportContain::loadPostProcess()
-{
-	RA3OpenContain::loadPostProcess();
 }

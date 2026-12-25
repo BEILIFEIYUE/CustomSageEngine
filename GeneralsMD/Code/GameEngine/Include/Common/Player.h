@@ -475,7 +475,7 @@ public:
 	virtual void repairStructure(ObjectID structureID);
 
 	/// a structure was just created, but is under construction
-	void onStructureCreated( Object *builder, Object *structure );
+	virtual void onStructureCreated( Object *builder, Object *structure );
 
 	/// a structure that was under construction has become completed
 	virtual void onStructureConstructionComplete( Object *builder, Object *structure, Bool isRebuild ) = 0;
@@ -643,13 +643,13 @@ public:
 	ScoreKeeper* getScoreKeeper() { return &m_scoreKeeper; }
 
 	/// time to create a hotkey team based on this GameMessage
-	void processCreateTeamGameMessage(Int hotkeyNum, const GameMessage *msg);
+	virtual void processCreateTeamGameMessage(Int hotkeyNum, const GameMessage *msg);
 
 	/// time to select a hotkey team based on this GameMessage
 	virtual void processSelectTeamGameMessage(Int hotkeyNum);
 
 	// add to the player's current selection this hotkey team.
-	void processAddTeamGameMessage(Int hotkeyNum);
+	virtual void processAddTeamGameMessage(Int hotkeyNum);
 
 	// fills an AIGroup object that is the currently selected group.
 	void getCurrentSelectionAsAIGroup(AIGroup *group);

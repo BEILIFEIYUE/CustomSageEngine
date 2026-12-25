@@ -801,6 +801,39 @@ Real RA3Locomotor::ra3BrakePerStep( const Object *obj ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Real RA3Locomotor::ra3TopSpeedNow( const Object *obj ) const
+{
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	Real top = getRA3TopSpeed( body ? body->getDamageState() : BODY_PRISTINE );
+	if (m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove())
+		top *= m_template->m_ra3ReverseMoveSpeed;
+	return ra3MatchTargetsSpeed( obj, top );
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3Locomotor::ra3AccelPerStep( const Object *obj ) const
+{
+	RA3StepParams p;
+	p.maxSpeed = ra3TopSpeedNow( obj );
+	if (m_ra3SpeedCap != -1.0f && m_ra3SpeedCap <= p.maxSpeed)
+		p.maxSpeed = m_ra3SpeedCap;
+	p.accelSeconds = m_template->m_ra3AccelerationSeconds;
+	p.accelCap = m_maxAccel;
+	p.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
+	return RA3MoverStep::accelPerStep( p );
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3Locomotor::ra3FastTurnRadiusNow( const Object *obj ) const
+{
+	Real scale = 1.0f;
+	if (const SageAttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool( obj ))
+		pool->fold( SageAttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, scale );
+	return m_template->m_ra3FastTurnRadius * scale;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desiredSpeed, Real extraDistance, Bool blocked,
 	const Coord3D *point )
 {

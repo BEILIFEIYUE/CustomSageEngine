@@ -58,8 +58,16 @@ public:
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
 
+	/// (750AE0's two calls, 6E6680 and 5FFA70, E1 + E2) the player at that index is watched, those of his objects that the unit filter of
+	/// this building's RA3InfiltratorContain takes. Until it is called the module does nothing
+	void watch( Int playerIndex, const ThingTemplate *building );
+
 private:
+	static Bool watchOn();
+	void lookThrough( Bool on );
 	void clearSpied();
+	Int m_watched = -1;								///< the player watched
+	AsciiString m_filterFrom;					///< the building whose data has the filter
 	Int m_spiedForPlayer = -1;
 	std::vector<ObjectID> m_spied;
 };

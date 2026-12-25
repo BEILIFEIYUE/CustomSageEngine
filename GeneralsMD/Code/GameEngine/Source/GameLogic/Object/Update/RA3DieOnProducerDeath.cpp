@@ -40,6 +40,7 @@
 #include "GameLogic/Weapon.h"
 #include <algorithm>
 #include <set>
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
@@ -77,23 +78,22 @@ RA3DieOnProducerDeath::~RA3DieOnProducerDeath()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7AA5F0, E1) every SleepInterval (0.5 s: 7 frames): without a live producer it dies, or, with DieOnProducerDisabled,
+	* without one that works */
 UpdateSleepTime RA3DieOnProducerDeath::update()
 {
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
-	// (nothing made it: it lives on)
-	const ObjectID producerID = obj->getProducerID();
-	if (producerID == INVALID_ID)
+	const ObjectID maker = obj->getProducerID();
+	if (maker == INVALID_ID && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PRODUCERLESS_OLD")))
 		return UPDATE_SLEEP_FOREVER;
-	const Object *producer = TheGameLogic->findObjectByID(producerID);
-	if (producer == nullptr || producer->isEffectivelyDead() ||
-	    (getRA3DieOnProducerDeathModuleData()->m_dieOnProducerDisabled && producer->isDisabled()))
-	{
-		obj->kill();
-		return UPDATE_SLEEP_FOREVER;
-	}
-	return UPDATE_SLEEP(ra3DroneDieFrames());
+	const Object *producer = TheGameLogic->findObjectByID(maker);
+	const Bool stopped = producer && getRA3DieOnProducerDeathModuleData()->m_dieOnProducerDisabled && producer->isDisabled();
+	if (producer && !producer->isEffectivelyDead() && !stopped)
+		return UPDATE_SLEEP(ra3DroneDieFrames());
+	obj->kill();
+	return UPDATE_SLEEP_FOREVER;
 }
 
 //-------------------------------------------------------------------------------------------------

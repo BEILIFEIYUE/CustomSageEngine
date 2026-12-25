@@ -31,6 +31,7 @@ public:
 	UnsignedInt m_interval = 8;
 	UnsignedInt m_intervalR4 = UINT_MAX;
 	UnsignedInt m_maxTime = 150;
+	Real m_sleepSeconds = 0.0f;	///< SleepTime as the data has it (0: not known)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -46,6 +47,7 @@ public:
 		UnsignedInt frame;
 		Coord3D pos;
 		Real health;
+		Real facing = 0.0f;
 	};
 
 	RA3StoreCurrentStateUpdate( Thing *thing, const ModuleData *moduleData );
@@ -53,10 +55,15 @@ public:
 	static RA3StoreCurrentStateUpdate *of( const Object *obj, const AsciiString &moduleId = AsciiString::TheEmptyString );
 	const Snapshot *findSnapshotStepsBack( UnsignedInt stepsBack ) const;
 	void resetSnapshotsAndWake();
+	/// (710C80, 6F6510, 710D90 E1 + E2) the store is a ring that is never emptied. GGC_RA3_TIMEBELT_RING_OLD=1: a list by age, as before
+	Bool ringOn() const;
 
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;
 
 private:
+	const Snapshot *ringBack( UnsignedInt framesBack ) const;
+
 	std::vector<Snapshot> m_snapshots;
+	UnsignedInt m_next = 0;		///< the ring's place for the next one
 };

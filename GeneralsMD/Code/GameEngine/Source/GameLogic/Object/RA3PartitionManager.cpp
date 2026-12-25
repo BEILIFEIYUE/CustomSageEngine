@@ -751,76 +751,75 @@ Bool RA3PartitionManager::isInTheWay( const Object *obj, const FindPositionOptio
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 8645F0 (E1): its height (the ground's, or with the flag the highest layer's and 1 more) near enough the centre's, no cliff, no
-/// impassable cell (690540), the water as the flags want it, nothing within 5 (KindOf 105 let through), the way there (6AF940).
-/// Not the original's: FPF_CLEAR_CELLS_ONLY (its flag 0x100 lets a cliff through instead; what its callers give is not read).
-/// As the original (and Zero Hour): FPF_WATER_ONLY never finds a place, for what is under water is refused next
+/** (8645F0's middle, E1) no cliff on the ground, no impassable cell (690540: off the map's cells of 20, or its type 5), and the water as the
+	* flags want it. As the original: FPF_WATER_ONLY never finds a place, for what is under water is refused next.
+	* Not here: the original's flag 0x100 lets a cliff do; only the OCLs' USE_CLIFF sets it (7C0650), and no data has that. FPF_CLEAR_CELLS_ONLY
+	* is ours, for the powers that put their target where one can go */
+Bool RA3PartitionManager::groundWillDo( const Coord3D &pos, Int layer, const FindPositionOptions &options )
+{
+	const Bool onGround = layer == LAYER_GROUND;
+	if( onGround && TheTerrainLogic->isCliffCell( pos.x, pos.y ) )
+		return FALSE;
+
+	const Bool clearOnly = BitIsSet( options.flags, FPF_CLEAR_CELLS_ONLY );
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	if( grid != nullptr && grid->ra3Spot20Cells() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_FINDPOS_CELL20_OLD") ) )
+	{
+		const Int type = grid->ra3TypeAt( layer, pos );
+		if( type < 0 || type == 5 || ( clearOnly && type != 0 ) )
+			return FALSE;
+	}
+	else	// (GGC_RA3_FINDPOS_CELL20_OLD=1) by our cells of 10, as before
+	{
+		const PathfindCell *cell = TheAI->pathfinder()->getCell( (PathfindLayerEnum)layer, REAL_TO_INT_FLOOR( pos.x / PATHFIND_CELL_SIZE ),
+			REAL_TO_INT_FLOOR( pos.y / PATHFIND_CELL_SIZE ) );
+		if( cell == nullptr || cell->getType() == PathfindCell::CELL_IMPASSABLE || ( clearOnly && cell->getType() != PathfindCell::CELL_CLEAR ) )
+			return FALSE;
+	}
+
+	if( BitIsSet( options.flags, FPF_IGNORE_WATER ) )
+		return TRUE;
+	return !BitIsSet( options.flags, FPF_WATER_ONLY ) && !( onGround && TheTerrainLogic->isUnderwater( pos.x, pos.y ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (8645F0, E1) a ball of 5 there touches nothing that counts (its query looks 5.5 around, then 6DE4F0 asks the ball)
+Bool RA3PartitionManager::isFree( const Coord3D &pos, Real angle, const FindPositionOptions &options )
+{
+	const GeometryInfo ball( GEOMETRY_SPHERE, TRUE, 5.0f, 5.0f, 5.0f );
+	ObjectIterator *touched = iteratePotentialCollisions( &pos, ball, angle, true );
+	MemoryPoolObjectHolder hold( touched );
+	for( const Object *obj = touched->first(); obj; obj = touched->next() )
+		if( isInTheWay( obj, options ) )
+			return FALSE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (8645F0, E1) one place: on the ground, or with FPF_USE_HIGHEST_LAYER on the highest layer there and 1 above it; not more than maxZDelta higher or
+	* lower than the centre; the ground as it should be; nothing in the way; and last whether the one who is to go there can (6AF940) */
 Bool RA3PartitionManager::tryPosition( const Coord3D &center, Real dist, Real angle, const FindPositionOptions &options, Coord3D *result )
 {
 	Coord3D pos;
 	pos.x = dist * Cos( angle ) + center.x;
 	pos.y = dist * Sin( angle ) + center.y;
 	PathfindLayerEnum layer = LAYER_GROUND;
-	if( BitIsSet( options.flags, FPF_USE_HIGHEST_LAYER ) )
+	if( !BitIsSet( options.flags, FPF_USE_HIGHEST_LAYER ) )
+		pos.z = TheTerrainLogic->getGroundHeight( pos.x, pos.y );
+	else
 	{
 		pos.z = 99999.0f;
 		layer = TheTerrainLogic->getHighestLayerForDestination( &pos );
-		pos.z = TheTerrainLogic->getLayerHeight( pos.x, pos.y, layer );
-		if( layer != LAYER_GROUND )
-			pos.z += 1.0f;
+		pos.z = TheTerrainLogic->getLayerHeight( pos.x, pos.y, layer ) + ( layer != LAYER_GROUND ? 1.0f : 0.0f );
 	}
-	else
-	{
-		pos.z = TheTerrainLogic->getGroundHeight( pos.x, pos.y );
-	}
-	if( fabs( pos.z - center.z ) > options.maxZDelta )
+	if( fabs( pos.z - center.z ) > options.maxZDelta || !groundWillDo( pos, layer, options ) )
 		return FALSE;
-	if( TheTerrainLogic->isCliffCell( pos.x, pos.y ) && layer == LAYER_GROUND )
+	if( !BitIsSet( options.flags, FPF_IGNORE_ALL_OBJECTS ) && !isFree( pos, angle, options ) )
 		return FALSE;
-
-	// (690540, E1) off the map's cells of 20, or 5: no. GGC_RA3_FINDPOS_CELL20_OLD=1: by ours of 10, as before
-	const RA3Pathfinder *grid = RA3Pathfinder::get();
-	if( grid != nullptr && grid->ra3Spot20Cells() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_FINDPOS_CELL20_OLD") ) )
-	{
-		const Int type = grid->ra3TypeAt( (Int)layer, pos );
-		if( type < 0 || type == 5 || ( BitIsSet( options.flags, FPF_CLEAR_CELLS_ONLY ) && type != 0 ) )
-			return FALSE;
-	}
-	else
-	{
-		const PathfindCell *cell = TheAI->pathfinder()->getCell( layer, REAL_TO_INT_FLOOR( pos.x / PATHFIND_CELL_SIZE ),
-			REAL_TO_INT_FLOOR( pos.y / PATHFIND_CELL_SIZE ) );
-		if( cell == nullptr || cell->getType() == PathfindCell::CELL_IMPASSABLE )
-			return FALSE;
-		if( BitIsSet( options.flags, FPF_CLEAR_CELLS_ONLY ) && cell->getType() != PathfindCell::CELL_CLEAR )
-			return FALSE;
-	}
-
-	if( !BitIsSet( options.flags, FPF_IGNORE_WATER ) )
-	{
-		const Bool underWater = TheTerrainLogic->isUnderwater( pos.x, pos.y ) && layer == LAYER_GROUND;
-		if( underWater || BitIsSet( options.flags, FPF_WATER_ONLY ) )
-			return FALSE;
-	}
-
-	if( !BitIsSet( options.flags, FPF_IGNORE_ALL_OBJECTS ) )
-	{
-		GeometryInfo geometry( GEOMETRY_SPHERE, TRUE, 5.0f, 5.0f, 5.0f );
-		ObjectIterator *iter = iteratePotentialCollisions( &pos, geometry, angle, true );
-		MemoryPoolObjectHolder hold( iter );
-		for( Object *them = iter->first(); them; them = iter->next() )
-		{
-			if( isInTheWay( them, options ) )
-				return FALSE;
-		}
-	}
-
-	if( options.sourceToPathToDest != nullptr )
-	{
-		const AIUpdateInterface *ai = options.sourceToPathToDest->getAIUpdateInterface();
-		if( ai && !mayReach( options.sourceToPathToDest, ai, pos ) )
-			return FALSE;
-	}
+	const Object *goer = options.sourceToPathToDest;
+	const AIUpdateInterface *ai = goer ? goer->getAIUpdateInterface() : nullptr;
+	if( ai != nullptr && !mayReach( goer, ai, pos ) )
+		return FALSE;
 	*result = pos;
 	return TRUE;
 }
@@ -832,26 +831,24 @@ Bool RA3PartitionManager::findPositionAround( const Coord3D *center, const FindP
 {
 	if( center == nullptr || result == nullptr || options == nullptr )
 		return FALSE;
-	Region3D extent;
-	TheTerrainLogic->getMaximumPathfindExtent( &extent );
-	if( !extent.containsWithin( center->asCoord2D() ) )
+	Region3D map;
+	TheTerrainLogic->getMaximumPathfindExtent( &map );
+	if( !map.containsWithin( center->asCoord2D() ) )
 	{
 		*result = *center;
 		return TRUE;
 	}
-	const Real startAngle = options->startAngle == RANDOM_START_ANGLE ? GameLogicRandomValueReal( 0.0f, TWO_PI ) : options->startAngle;
-	const Real ringSpacing = 5.0f;
-	for( Real dist = options->minRadius; dist <= options->maxRadius; dist += ringSpacing )
+	const Real RING = 5.0f;
+	const Real first = options->startAngle != RANDOM_START_ANGLE ? options->startAngle : GameLogicRandomValueReal( 0.0f, TWO_PI );
+	for( Real radius = options->minRadius; radius <= options->maxRadius; radius += RING )
 	{
-		const Real angleSpacing = dist == options->minRadius ? TWO_PI : (ringSpacing / (dist + 1.0f)) * (TWO_PI / 6.0f);
-		const Int samples = REAL_TO_INT_CEIL( (TWO_PI / angleSpacing) / 2.0f );
-		for( Int i = 0; i < samples; ++i )
-		{
-			if( tryPosition( *center, dist, startAngle + angleSpacing * i, *options, result ) )
+		// (the first ring: one place)
+		const Real step = radius == options->minRadius ? TWO_PI : (RING / (radius + 1.0f)) * (TWO_PI / 6.0f);
+		const Int places = REAL_TO_INT_CEIL( (TWO_PI / step) / 2.0f );
+		for( Int k = 0; k < places; ++k )
+			if( tryPosition( *center, radius, first + step * k, *options, result ) ||
+				( k > 0 && tryPosition( *center, radius, first - step * k, *options, result ) ) )
 				return TRUE;
-			if( i != 0 && tryPosition( *center, dist, startAngle - angleSpacing * i, *options, result ) )
-				return TRUE;
-		}
 	}
 	return FALSE;
 }

@@ -36,7 +36,9 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3Pathfinder.h"	// OpenCNC (E260 12-14, EVA_DETECTED) RA3Pathfinder::ra3Rules4Game
 #include "Common/BuildAssistant.h"
+#include "Common/AudioHandleSpecialValues.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 #include "Common/ThingFactory.h"
 #include "Common/Upgrade.h"
@@ -92,6 +94,11 @@ void RA3Eva::reset()
 {
 	Eva::reset();
 	m_quietUntil = 0;
+	for (std::map<AsciiString, RA3EvaCheckInfo *>::iterator e = m_ra3Events.begin(); e != m_ra3Events.end(); ++e)
+		e->second->forget();
+	m_ra3Later.clear();
+	m_ra3Asked = 0;
+	m_ra3ClockFrame = 0;
 
 	// OpenCNC (Red Alert 3, R6.10 (3))
 	m_ra3Sighted.clear();
@@ -116,131 +123,109 @@ void RA3Eva::playMessage(EvaMessage messageToTest, UnsignedInt currentFrame)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_EVA_QUEUE_OLD=1 (and Command & Conquer 3, Kane's Wrath): the announcements wait and are blocked as before
+static Bool evaQueueOn()
+{
+	static const Bool s_old = getenv("GGC_RA3_EVA_QUEUE_OLD") != nullptr && getenv("GGC_RA3_EVA_QUEUE_OLD")[0] == '1';
+	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 539760 (E1), each time the client is updated: one is said when nothing is being said, then every announcement's two clocks run (the
+	* original's in client frames, 1000 / 30 ms; ours by the logic frames since the last time), then those whose TimeToWaitBeforePlaying is
+	* over begin to wait. Nothing is said in the first half second (539510) */
 void RA3Eva::processPlayingMessages(UnsignedInt currentFrame)
 {
-	// First pass, remove all the objects that can check after this frame.
-	EvaCheckVecIt it;
-	const char *evaFixOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
-	const Bool ra3EvaFix = RA3Pathfinder::ra3Rules4Game() &&
-		!(evaFixOld != nullptr && evaFixOld[0] == '1');
-	for (it = m_checks.begin(); it != m_checks.end(); /* empty */) {
-		// These are requests that will be available next frame because they've played.
-		if (it->m_timeForNextCheck <= currentFrame + 1 && it->m_alreadyPlayed) {
-			it = m_checks.erase(it);
+	if (!evaQueueOn())
+	{
+		processPlayingMessagesOld(currentFrame);
+		return;
+	}
+	if (!m_evaSpeech.isCurrentlyPlaying() && !RA3Scripts::speaking() && currentFrame > (UnsignedInt)LOGICFRAMES_PER_SECOND / 2)
+		sayNext();
+
+	const Real passed = currentFrame > m_ra3ClockFrame ? (currentFrame - m_ra3ClockFrame) * 1000.0f / LOGICFRAMES_PER_SECOND : 0.0f;
+	m_ra3ClockFrame = currentFrame;
+	for (std::map<AsciiString, RA3EvaCheckInfo *>::iterator e = m_ra3Events.begin(); e != m_ra3Events.end(); ++e)
+	{
+		e->second->m_untilAgain -= passed;
+		e->second->m_waitsFor -= passed;
+	}
+	while (!m_ra3Later.empty() && m_ra3Later.begin()->first <= currentFrame)
+	{
+		const Later later = m_ra3Later.begin()->second;
+		m_ra3Later.erase(m_ra3Later.begin());
+		beginToWait(later.event, later.hasPlace ? &later.place : nullptr);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 5390C0 (E1): the one that waits with the highest Priority, of the same the one asked for first. One whose side has no sound, or whose
+	* sound is not played, counts as said all the same and the next one is tried. (Its first part, the lines the scripts say: RA3Scripts) */
+void RA3Eva::sayNext()
+{
+	const Player *listener = rts::getObservedOrLocalPlayer();
+	if (listener == nullptr)
+		return;
+	for (;;)
+	{
+		RA3EvaCheckInfo *next = nullptr;
+		for (std::map<AsciiString, RA3EvaCheckInfo *>::iterator e = m_ra3Events.begin(); e != m_ra3Events.end(); ++e)
+		{
+			RA3EvaCheckInfo *event = e->second;
+			if (event->m_waitsFor >= 0.0f && (next == nullptr || event->m_priority > next->m_priority ||
+				(event->m_priority == next->m_priority && event->m_askedAs < next->m_askedAs)))
+				next = event;
+		}
+		if (next == nullptr)
+			return;
+		said(next);
+
+		const AsciiString side = listener->getSide();
+		const EvaSideSounds *sounds = next->soundsOf(side);
+		if (sounds == nullptr && _strnicmp(side.str(), "RAU", 3) == 0)	// (Uprising's sides beside Red Alert 3's: its own of that name)
+			sounds = next->soundsOf(AsciiString(side.str() + 3));
+		if (sounds == nullptr)
 			continue;
-		}
-
-		// These are requests that never got a chance to play and have since expired.
-		// (IDA 0x00539760: play-before-expire so ExpirationTime=0 events queued on GameLogic frame F survive Eva::update on F+1)
-		const UnsignedInt expireAt = it->m_triggeredOnFrame + it->m_evaInfo->m_framesToExpire;
-		const Bool expired = ra3EvaFix ? (expireAt < currentFrame) : (expireAt <= currentFrame);
-		if (expired && !it->m_alreadyPlayed) {
-			it = m_checks.erase(it);
+		if (TheRA3EvaObserver)
+			TheRA3EvaObserver(next->m_ra3Name, TRUE);
+		m_evaSpeech.setEventName(sounds->m_soundNames[0]);
+		m_evaSpeech.setPlayerIndex(listener->getPlayerIndex());
+		m_evaSpeech.setPlayingHandle(TheAudio->addAudioEvent(&m_evaSpeech));
+		if (m_evaSpeech.getPlayingHandle() < AHSV_FirstHandle)
 			continue;
-		}
-
-		++it;
-	}
-
-	// It's possible, although unlikely, that we removed everything in the list.
-	if (m_checks.begin() == m_checks.end()) {
+		RA3AudioSettings4::notifyEvaEventPlayed(next->m_ra3Name.str(), next->m_hasPlace ? &next->m_place : nullptr);
 		return;
 	}
+}
 
-	// If we're currently playing some audio, we're done.
-	if (m_evaSpeech.isCurrentlyPlaying()) {
-		return;
+//-------------------------------------------------------------------------------------------------
+/** 52F840 (E1): it waits no more, and is not to be asked for again before the longer of its QuietTime and TimeBetweenEvents; no more so
+	* are the ones it blocks (OtherEvaEventsToBlock), each for its own */
+void RA3Eva::said(RA3EvaCheckInfo *event)
+{
+	event->rest();
+	for (size_t i = 0; i < event->m_ra3Blocks.size(); ++i)
+		if (RA3EvaCheckInfo *blocked = findRA3Event(event->m_ra3Blocks[i]))
+			blocked->rest();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 529E40 with 520880 (E1): asked for, it waits for ExpirationTime from now, anew when it waits already. Before its time it is not to be:
+	* its rest is then QuietTime long again if that is the longer (the original compares its seconds with the milliseconds left) */
+void RA3Eva::beginToWait(RA3EvaCheckInfo *event, const Coord3D *place)
+{
+	if (event->m_untilAgain <= 0.0f)
+	{
+		event->m_waitsFor = event->m_expiration * 1000.0f;
+		event->m_hasPlace = place != nullptr;
+		if (place != nullptr)
+			event->m_place = *place;
+		event->m_askedAs = m_ra3Asked;
 	}
-
-	// OpenCNC (Red Alert 3): nor while a line of the map scripts' is
-	if (RA3Scripts::speaking()) {
-		return;
-	}
-
-	// OpenCNC (Red Alert 3, R6.8 (2)): nor while it is quiet after one (QuietTime)
-	if (m_quietUntil > currentFrame) {
-		return;
-	}
-
-	// Okay. No one is currently playing anything, so lets find an event and trigger it.
-	EvaCheckVecIt storedIt = m_checks.end();
-
-	UnsignedInt highestPriority = 0;
-	for (it = m_checks.begin(); it != m_checks.end(); ++it) {
-		// (OpenCNC: not before its time, TimeToWaitBeforePlaying)
-		if (it->m_evaInfo->m_priority > highestPriority && !it->m_alreadyPlayed && it->m_triggeredOnFrame <= currentFrame) {
-			storedIt = it;
-			highestPriority = it->m_evaInfo->m_priority;
-		}
-	}
-
-	// There wasn't anything waiting to play.
-	if (storedIt == m_checks.end()) {
-		return;
-	}
-
-	// We've got a winner!
-	AsciiString side = rts::getObservedOrLocalPlayer()->getSide();
-	Int numSides = storedIt->m_evaInfo->m_evaSideSounds.size();
-
-  // clear it. If we can't find the side we want, don't play anything
-  m_evaSpeech.setEventName(AsciiString::TheEmptyString);
-
-	for (Int i = 0; i < numSides; ++i) {
-		if (side.compareNoCase(storedIt->m_evaInfo->m_evaSideSounds[i].m_side) == 0) {
-			// Its this one.
-			if (!storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.empty()) {
-				Int soundToPlay = GameClientRandomValue(0, storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.size() - 1);
-				m_evaSpeech.setEventName(storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames[soundToPlay]);
-			}
-      break;
-		}
-	}
-	if (ra3EvaFix && m_evaSpeech.getEventName().isEmpty() && _strnicmp(side.str(), "RAU", 3) == 0) {
-		const AsciiString baseSide(side.str() + 3);
-		for (Int i = 0; i < numSides; ++i) {
-			if (baseSide.compareNoCase(storedIt->m_evaInfo->m_evaSideSounds[i].m_side) == 0) {
-				if (!storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.empty()) {
-					Int soundToPlay = GameClientRandomValue(0, storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.size() - 1);
-					m_evaSpeech.setEventName(storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames[soundToPlay]);
-				}
-				break;
-			}
-		}
-	}
-
-	// Update the entry
-	storedIt->m_alreadyPlayed = true;
-	storedIt->m_timeForNextCheck = currentFrame + storedIt->m_evaInfo->m_framesBetweenChecks;
-
-	// Now that we correctly filter messages, we need to set the player index for who should hear the
-	// sound to the local player.
-	m_evaSpeech.setPlayerIndex(m_localPlayer->getPlayerIndex());
-
-	m_evaSpeech.setPlayingHandle(TheAudio->addAudioEvent(&m_evaSpeech));
-
-	// OpenCNC (Red Alert 3, R6.8 (2)): quiet for a while after it; the ones it blocks are no longer waiting
-	const RA3EvaCheckInfo *played = static_cast<const RA3EvaCheckInfo *>(storedIt->m_evaInfo);	// (all of m_checks are playRA3's)
-	const AsciiString playedName = played->m_ra3Name;
-	if (TheRA3EvaObserver)
-		TheRA3EvaObserver(playedName, TRUE);
-	if (playedName.isNotEmpty())
-		RA3AudioSettings4::notifyEvaEventPlayed(playedName.str(), nullptr);
-	if (played->m_framesQuiet > 0)
-		m_quietUntil = currentFrame + played->m_framesQuiet;
-	if (!played->m_ra3Blocks.empty()) {
-		for (it = m_checks.begin(); it != m_checks.end(); /* empty */) {
-			Bool blocked = FALSE;
-			if (!it->m_alreadyPlayed)
-				for (size_t b = 0; b < played->m_ra3Blocks.size(); ++b)
-					if (played->m_ra3Blocks[b] == static_cast<const RA3EvaCheckInfo *>(it->m_evaInfo)->m_ra3Name)
-						blocked = TRUE;
-			if (blocked)
-				it = m_checks.erase(it);
-			else
-				++it;
-		}
-	}
+	else if (event->m_quiet > event->m_untilAgain)
+		event->m_untilAgain = event->m_quiet * 1000.0f;
+	++m_ra3Asked;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -305,11 +290,11 @@ void RA3Eva::updateLooks(UnsignedInt frame)
 				if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))
 				{
 					if (overrideEv.isNotEmpty())
-						playRA3(overrideEv);
+						playRA3(overrideEv, o->getPosition());
 				}
 				else
 				{
-					playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+					playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr, o->getPosition());
 				}
 			}
 		}
@@ -488,16 +473,19 @@ void RA3Eva::updateLooks(UnsignedInt frame)
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, R6.9 (3)): an object's own announcements of a type (Eva.h) */
 //-------------------------------------------------------------------------------------------------
-void RA3Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner)
+void RA3Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner, const Coord3D *place)
 {
 	if (!tt || !type || !TheGlobalData->m_ra3Only)
 		return;
 	if (owner && owner != rts::getObservedOrLocalPlayer())
 		return;
-	const std::vector<std::pair<AsciiString, AsciiString> > &eva = RA3GameObjectTemplate::of(tt).getEva();
-	for (size_t i = 0; i < eva.size(); ++i)
-		if (eva[i].first.compareNoCase(type) == 0)
-			playRA3(eva[i].second);
+	// (533100, E1: one of a type, its template's EvaEventArray)
+	const std::vector<std::pair<AsciiString, AsciiString> > &events = RA3GameObjectTemplate::of(tt).getEva();
+	size_t i = 0;
+	while (i < events.size() && events[i].first.compareNoCase(type) != 0)
+		++i;
+	if (i < events.size())
+		playRA3(events[i].second, place);
 }
 
 void RA3Eva::playRA3Upgrade(const RA3UpgradeTemplate *upgrade, const char *type, const Player *owner)
@@ -575,11 +563,11 @@ void RA3Eva::playRA3About(const Object *obj, const char *ownerType, const char *
 	if (RA3SoundSelectorClientUpdate::findEva(obj, type, overrideEv))
 	{
 		if (overrideEv.isNotEmpty())
-			playRA3(overrideEv);
+			playRA3(overrideEv, obj->getPosition());
 	}
 	else
 	{
-		playRA3Of(obj->getTemplate(), type, nullptr);
+		playRA3Of(obj->getTemplate(), type, nullptr, obj->getPosition());
 	}
 	if (local == owner && TheGameLogic && strncmp(type, "damaged", 7) == 0)
 	{
@@ -595,7 +583,7 @@ void RA3Eva::playRA3About(const Object *obj, const char *ownerType, const char *
 				const Real dy = pos->y - m_ra3FirstDamagePos.y;
 				if (dx * dx + dy * dy > da.scanRange * da.scanRange)
 				{
-					playRA3Of(obj->getTemplate(), "secondDamageFarFromFirstOwner", nullptr);
+					playRA3Of(obj->getTemplate(), "secondDamageFarFromFirstOwner", nullptr, pos);
 					m_ra3FirstDamagePos = *pos;
 					m_ra3FirstDamageFrame = now;
 				}
@@ -611,31 +599,35 @@ void RA3Eva::playRA3About(const Object *obj, const char *ownerType, const char *
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement asked for (Eva.h) */
-//-------------------------------------------------------------------------------------------------
-void RA3Eva::playRA3(const AsciiString &name)
+/** 536060 (E1): asked for, now or after its TimeToWaitBeforePlaying. place: where what it is about is */
+void RA3Eva::playRA3(const AsciiString &name, const Coord3D *place)
 {
-	if (!m_enabled || name.isEmpty() || !TheGameLogic)
-		return;
-	std::map<AsciiString, RA3EvaCheckInfo *>::const_iterator found = m_ra3Events.find(name);
-	if (found == m_ra3Events.end())
+	if (!evaQueueOn())
 	{
-		if (TheRA3EvaObserver)
-			TheRA3EvaObserver(name, FALSE);
+		playRA3Old(name);
 		return;
 	}
-	// waiting already, or played and not to be again yet
-	for (EvaCheckVecIt it = m_checks.begin(); it != m_checks.end(); ++it)
-		if (it->m_evaInfo == found->second)
-			return;
+	if (!m_enabled || name.isEmpty() || !TheGameLogic)
+		return;
 	if (TheRA3EvaObserver)
 		TheRA3EvaObserver(name, FALSE);
-	const UnsignedInt frame = TheGameLogic->getFrame();
-	EvaCheck check;
-	check.m_evaInfo = found->second;
-	check.m_triggeredOnFrame = frame + found->second->m_framesToWait;
-	check.m_timeForNextCheck = check.m_triggeredOnFrame + found->second->m_framesBetweenChecks;
-	check.m_alreadyPlayed = FALSE;
-	m_checks.push_back(check);
+	RA3EvaCheckInfo *event = findRA3Event(name);
+	if (event == nullptr)
+		return;
+	if (event->m_wait <= 0.0001f)
+	{
+		beginToWait(event, place);
+		return;
+	}
+	Later later;
+	later.event = event;
+	later.hasPlace = place != nullptr;
+	if (place != nullptr)
+		later.place = *place;
+	else
+		later.place.zero();
+	m_ra3Later.insert(std::make_pair(TheGameLogic->getFrame() + (UnsignedInt)(event->m_wait * LOGICFRAMES_PER_SECOND), later));
 }
+
+#include "RA3EvaOld.inl"
 

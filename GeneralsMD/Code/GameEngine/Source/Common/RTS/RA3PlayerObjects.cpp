@@ -45,10 +45,12 @@
 #include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3InfiltratorContain.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
@@ -233,67 +235,141 @@ void RA3Player::becomingTeamMember( Object *obj, Bool yes )
 }
 
 //=============================================================================
-/** (849E50, E1) for each object: whose a garrisoned one seems to be (its container's +88), and a disguised one in the colour it shows
-	* him: its own to its friends and to one who does not play, else the one it is disguised as. (OpenCNC: the radar's and the
-	* control bar's refresh are our client's) */
+/** (849E50 -> 6D76C0, 7201B0, E1) a disguised one shows its own colour to its friends and to one who does not play, else the colour of whom
+	* it is disguised as */
+void RA3Player::showDisguise( Object *disguised ) const
+{
+	Drawable *draw = disguised->getDrawable();
+	if (draw == nullptr)
+		return;
+	const Bool night = TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT;
+	const Bool fooled = isPlayerActive() && getRelationship( disguised->getTeam() ) != ALLIES;
+	const Player *shown = fooled ? ThePlayerList->getNthPlayer( disguised->getDisguisedPlayerIndex() ) : nullptr;
+	if (shown != nullptr)
+		draw->setIndicatorColor( night ? shown->getPlayerNightColor() : shown->getPlayerColor() );
+	else
+		draw->setIndicatorColor( night ? disguised->getNightIndicatorColor() : disguised->getIndicatorColor() );
+}
+
+//=============================================================================
+/** (849E50, E1) each object of the world: who a garrisoned one seems to belong to (its container's +88), then a disguised one's colour. The
+	* radar takes either of them anew. (Not here: 716E00 marks a CLONED one's drawable, +332's 0x10, for its friends; our Drawable has no
+	* such mark. OpenCNC: the team's colour and the control bar are our client's) */
 void RA3Player::becomingLocalPlayer( Bool yes )
 {
 	if (!yes)
 		return;
 	if (TheGameClient)
 	{
-		RGBColor rgb;
-		rgb.setFromInt( m_color );
-		TheGameClient->setTeamColor( REAL_TO_INT(rgb.red*255), REAL_TO_INT(rgb.green*255), REAL_TO_INT(rgb.blue*255) );
+		RGBColor mine;
+		mine.setFromInt( m_color );
+		TheGameClient->setTeamColor( REAL_TO_INT(mine.red*255), REAL_TO_INT(mine.green*255), REAL_TO_INT(mine.blue*255) );
 	}
-
 	if (ThePartitionManager)
 	{
-		const Bool night = TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT;
-		ObjectIterator *iter = ThePartitionManager->iterateAllObjects();
-		for (Object *object = iter->first(); object; object = iter->next())
+		ObjectIterator *world = ThePartitionManager->iterateAllObjects();
+		MemoryPoolObjectHolder hold( world );
+		for (Object *obj = world->first(); obj; obj = world->next())
 		{
-			Bool changed = FALSE;
-			if (ContainModuleInterface *contain = object->getContain())
-			{
+			ContainModuleInterface *contain = obj->getContain();
+			const Bool disguised = obj->isKindOf( KINDOF_DISGUISER ) && obj->getDrawable() != nullptr && obj->isDisguised();
+			if (contain)
 				contain->recalcApparentControllingPlayer();
-				changed = TRUE;
-			}
-			Drawable *draw = object->isKindOf( KINDOF_DISGUISER ) ? object->getDrawable() : nullptr;
-			if (draw && object->isDisguised())
+			if (disguised)
+				showDisguise( obj );
+			if (contain || disguised)
 			{
-				Player *shown = ThePlayerList->getNthPlayer( object->getDisguisedPlayerIndex() );
-				if (shown && getRelationship( object->getTeam() ) != ALLIES && isPlayerActive())
-					draw->setIndicatorColor( night ? shown->getPlayerNightColor() : shown->getPlayerColor() );
-				else
-					draw->setIndicatorColor( night ? object->getNightIndicatorColor() : object->getIndicatorColor() );
-				changed = TRUE;
-			}
-			if (changed)
-			{
-				TheRadar->removeObject( object );
-				TheRadar->addObject( object );
+				TheRadar->removeObject( obj );
+				TheRadar->addObject( obj );
 			}
 		}
-		deleteInstance(iter);
 	}
-
 	if (TheControlBar)
 		TheControlBar->markUIDirty();
 }
 
 //=============================================================================
-/** (84D460, E1) the scripts are told, then the engine's AI (+28), then the skirmish AI (890BF0). Not here: his red alert's modifier for
-	* it (83C6A0), the lasting effects on what is his (84A020) */
+void RA3Player::addLastingParalysis( const Object *building, const WeaponObjectFilter *units, UnsignedInt until )
+{
+	m_ra3LastingParalysis.push_back( LastingParalysis{ building->getTemplate()->getName(), units, until } );
+}
+
+/** (84A020 -> 7B4A30, E1) what joins him while a spy's paralysis lasts (its kinds 6 and 7) stops as long as the others, unless it is stopped for
+	* longer already; what is over leaves the list. GGC_RA3_LASTING_PARALYSIS_OLD=1: only those he had when the spy went in.
+	* (Its kind 4, the energy's: the status 0x1B3 only, INFILTRATED_ENERGY's display) */
+void RA3Player::applyLastingEffects( Object *joined )
+{
+	if (joined == nullptr || !isNew( GGC_LOGIC_ENV( "GGC_RA3_LASTING_PARALYSIS_OLD" ) ))
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (size_t i = 0; i < m_ra3LastingParalysis.size(); )
+	{
+		const LastingParalysis &effect = m_ra3LastingParalysis[i];
+		if (effect.until < now)
+		{
+			m_ra3LastingParalysis.erase( m_ra3LastingParalysis.begin() + i );
+			continue;
+		}
+		if (effect.units != nullptr && effect.units->matches( joined, nullptr ) && joined->getDisabledUntil( DISABLED_PARALYZED ) < effect.until)
+			joined->setDisabledUntil( DISABLED_PARALYZED, effect.until );
+		++i;
+	}
+}
+
+/// the filter of a template's paralysing infiltration
+static const WeaponObjectFilter *paralysisFilterOf( const AsciiString &building )
+{
+	const ThingTemplate *tt = TheThingFactory->findTemplate( building );
+	const ModuleInfo *modules = tt ? &tt->getBehaviorModuleInfo() : nullptr;
+	for (Int i = 0; modules != nullptr && i < modules->getCount(); ++i)
+		if (modules->getNthName( i ) == "RA3InfiltratorContain")
+		{
+			const RA3InfiltratorContainModuleData *d = static_cast<const RA3InfiltratorContainModuleData *>( modules->getNthData( i ) );
+			if (d->m_effect == RA3InfiltratorContainModuleData::PARALYZE)
+				return &d->m_units;
+		}
+	return nullptr;
+}
+
+void RA3Player::xferLastingEffects( Xfer *xfer )
+{
+	UnsignedShort count = (UnsignedShort)m_ra3LastingParalysis.size();
+	xfer->xferUnsignedShort( &count );
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3LastingParalysis.assign( count, LastingParalysis{ AsciiString::TheEmptyString, nullptr, 0 } );
+	for (LastingParalysis &effect : m_ra3LastingParalysis)
+	{
+		xfer->xferAsciiString( &effect.building );
+		xfer->xferUnsignedInt( &effect.until );
+		if (xfer->getXferMode() == XFER_LOAD)
+			effect.units = paralysisFilterOf( effect.building );
+	}
+}
+
+//=============================================================================
+/// (84A0B0, E1) what lasts on him takes the building too. (842660, the red alert's part: RA3RedAlertManager works on all he has, new or not)
+void RA3Player::onStructureCreated( Object *builder, Object *structure )
+{
+	Player::onStructureCreated( builder, structure );
+	applyLastingEffects( structure );
+}
+
+//=============================================================================
+/** (84D460, E1) the scripts are told, then his engine AI (+28), his skirmish AI (890BF0), and last what lasts on him (84A020). (83C6A0 gives it the
+	* modifier of his threat level: RA3RedAlertManager::getThreatModifier is asked for all he has. OpenCNC: the original counts it for the score in
+	* the object's constructor, 79DCC0 -> 8513A0) */
 void RA3Player::onUnitCreated( Object *factory, Object *unit )
 {
 	TheScriptEngine->notifyOfObjectCreationOrDestruction();
-	m_scoreKeeper.addObjectBuilt( unit );		// (OpenCNC; the original counts in the object's constructor: 79DCC0 -> 8513A0)
+	m_scoreKeeper.addObjectBuilt( unit );
 	onObjectBuilt( unit, factory != nullptr );
-	if (m_ai)
-		m_ai->onUnitProduced( factory, unit );
-	if (m_skirmishAI)
-		m_skirmishAI->onUnitProduced( factory, unit );
+	AIPlayer *engine = m_ai;
+	if (engine)
+		engine->onUnitProduced( factory, unit );
+	SkirmishAI *skirmish = m_skirmishAI;
+	if (skirmish)
+		skirmish->onUnitProduced( factory, unit );
+	applyLastingEffects( unit );
 }
 
 //=============================================================================
@@ -510,6 +586,42 @@ void RA3Player::selectOnly( const Object *obj )
 	setCurrentlySelectedAIGroup( nullptr );
 	if (obj != nullptr && takesOrders( obj ))
 		m_currentSelection->addObjectID( obj->getID() );
+}
+
+//=============================================================================
+/** (845810, E1) the group is emptied, then takes the objects named, each out of the group it was in; the scripts are told, whatever came of
+	* it. (The original keeps 85 groups; the interface's messages here name the first ten, the only ones it takes an object out of) */
+void RA3Player::processCreateTeamGameMessage( Int hotkeyNum, const GameMessage *msg )
+{
+	Squad *made = getHotkeySquad( hotkeyNum );
+	if (made == nullptr)
+		return;
+	made->clearSquad();
+	for (Int i = 0; i < msg->getArgumentCount(); ++i)
+	{
+		Object *member = TheGameLogic->findObjectByID( msg->getArgument( i )->objectID );
+		if (member == nullptr)
+			continue;
+		removeObjectFromHotkeySquad( member );
+		made->addObject( member );
+	}
+	RA3Scripts::noteControlGroupMade( this );
+}
+
+/// (83EDD0, E1) each living member is selected beside what is, with the checks of any selection
+void RA3Player::processAddTeamGameMessage( Int hotkeyNum )
+{
+	if (!isNew( GGC_LOGIC_ENV( "GGC_RA3_GROUP_ADD_OLD" ) ))
+	{
+		Player::processAddTeamGameMessage( hotkeyNum );
+		return;
+	}
+	Squad *group = getHotkeySquad( hotkeyNum );
+	if (group == nullptr)
+		return;
+	const VecObjectPtr members = group->getLiveObjects();
+	for (Object *member : members)
+		TheGameLogic->selectObject( member, FALSE, getPlayerMask() );
 }
 
 //=============================================================================

@@ -149,6 +149,34 @@ static Bool ra3CellLogOn( const Object *obj, Int x, Int y )
 		&& y <= s_box[3];
 }
 
+/** OpenCNC (rules 4; IDA round 21 B, round 23) the start cell of the original's goal adjust (6ACF10 / 690F20: Point_scale
+	with Count_halfOdd's parity) as adjustGoalRA3 takes it: on the original's grid of 20 for a Red Alert 3 width (an odd
+	count of its cells: the middle of one; even: a corner), else Generals' snap on ours */
+static ICoord2D ra3GoalStartCell(Pathfinder *pf, const Coord3D &dest, Int w, Bool ra3Grid, Bool center)
+{
+	ICoord2D cell;
+	if (ra3Grid)
+	{
+		const Real g = 2.0f * PATHFIND_CELL_SIZE_F;
+		const Bool odd = ((w / 2) & 1) != 0;
+		const Real gx = odd ? (Real)floor(dest.x / g) * g + 0.5f * g : (Real)floor(dest.x / g + 0.5f) * g;
+		const Real gy = odd ? (Real)floor(dest.y / g) * g + 0.5f * g : (Real)floor(dest.y / g + 0.5f) * g;
+		cell.x = REAL_TO_INT_FLOOR(gx / PATHFIND_CELL_SIZE_F + 0.5f);
+		cell.y = REAL_TO_INT_FLOOR(gy / PATHFIND_CELL_SIZE_F + 0.5f);
+	}
+	else
+	{
+		Coord3D cellDest = dest;
+		if (!center)
+		{
+			cellDest.x += PATHFIND_CELL_SIZE_F/2;
+			cellDest.y += PATHFIND_CELL_SIZE_F/2;
+		}
+		pf->worldToCell(&cellDest, &cell);
+	}
+	return cell;
+}
+
 //-------------------------------------------------------------------------------------------------
 SageOldCells::SageOldCells() : m_blockOfMapCells(nullptr), m_map(nullptr)
 {
@@ -390,7 +418,9 @@ void SageOldCells::classifyObjectFootprint( Object *obj, Bool insert )
 	if (!ra3PinchStampOld())
 		ra3ClassifyObject(obj, insert);
 	// (6A8EB0 -> 6DD330 -> 6B1C90, E1) a unit put on the map claims where it is at once
-	if (insert && m_isMapReady && claimsOn())
+	// (nothing DO_NOT_CLASSIFY; GGC_RA3_NOCLASSIFY_CLAIM_OLD=1: that too, as before)
+	if (insert && m_isMapReady && claimsOn() && !( asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_NOCLASSIFY_CLAIM_OLD") )
+		&& RA3GameObjectTemplate::of( obj->getTemplate() ).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_DO_NOT_CLASSIFY ) ))
 		claimPos( obj, *obj->getPosition(), obj->getOrientation() );
 	if (!m_ra3Map10)
 	{
@@ -9542,4 +9572,1442 @@ Bool SageOldCells::oldCellFits( const Object *obj, Int cellX, Int cellY, Pathfin
 Bool SageOldCells::oldCellsReady() const
 {
 	return !(m_map == nullptr && m_ra3Map10);
+}
+
+/// 691500 (E1) on our 10-unit cells: as before GGC_RA3_WAYPATH_SNAP_OLD and GGC_RA3_MOVEEND_CLAIM_OLD (the original's: ra3SnapToCell)
+void SageOldCells::snapPosition(Object *obj, Coord3D *pos)
+{
+	Int iRadius;
+	Bool center;
+	getRadiusAndCenter(obj, iRadius, center);
+	ICoord2D cell;
+	Coord3D adjustDest = *pos;
+	if (!center) {
+		adjustDest.x += PATHFIND_CELL_SIZE_F/2;
+		adjustDest.y += PATHFIND_CELL_SIZE_F/2;
+	}
+	worldToCell( &adjustDest, &cell );
+	adjustCoordToCell(cell.x, cell.y,  center, *pos, LAYER_GROUND);
+}
+
+/// 691690 (E1): the claimed goal cell's point (the object's +268 record: its cell +32 / +36, its layer +44); FALSE without a claim.
+/// The original asks it when it files an object again (6FB2F0), who gives way (694AA0) and for a formation (7066E0), never at a move's
+/// end (6D9320) or for an idle one (7EEE50, 7F8DC0): ours only with GGC_RA3_IDLE_CLAIM_OLD=1 or GGC_RA3_MOVEEND_CLAIM_OLD=1
+Bool SageOldCells::goalPosition(Object *obj, Coord3D *pos)
+{
+	Int iRadius;
+	Bool center;
+	AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	if (!ai) return false; // only consider ai objects.
+	getRadiusAndCenter(obj, iRadius, center);
+	ICoord2D cell = *ai->getPathfindGoalCell();
+	pos->zero();
+	if (cell.x<0 || cell.y<0) return false;
+	adjustCoordToCell(cell.x, cell.y,  center, *pos, LAYER_GROUND);
+	return true;
+}
+
+/// 6ACF10 (E1): the point's cell, else the 3 x 3 round it (x outer, y inner), else for a one-cell unit the first without another's claim. As
+/// round 23 reads it: adjustGoalRA3v23
+void SageOldCells::snapClosestGoalPosition(Object *obj, Coord3D *pos)
+{
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ADJUSTDEST_OLD") ))
+	{
+		adjustGoalRA3v23( obj, pos );	// (6ACF10)
+		return;
+	}
+	oldSnapClosestGoalPosition( obj, pos );
+}
+
+/// 690F20 (E1; 691120 calls it for the states) is the original's search for a free place near the point (adjustGoalNearestRA3). This is the
+/// spiral on our 10-unit cells
+Bool SageOldCells::adjustDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, const Coord3D *groupDest)
+{
+	GZTag gzTag( GZT_ADJUSTDEST );	// (GZ5 gzreads)
+	PerfStats::PathScope perfScope(PerfStats::PP_ADJUST);	// -perfReport (R9.5): reads only
+	if( obj->isKindOf(KINDOF_PROJECTILE) && !( asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ADJUST_SHELL_OLD") ) && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ADJUSTDEST_OLD") ) ) )
+	{
+		return true; // missiles can go wherever they want to. jba.
+	}
+	// (1.9's, 713486, is on its cells of 10 and still has the group's place and the cost of the way to it: 713274, 70C9B0)
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ADJUSTDEST_OLD") ))
+		return adjustGoalNearestRA3( obj, locomotorSet, dest );	// (690F20: no group's place in it)
+
+	return oldAdjustDestination( obj, locomotorSet, dest, groupDest );
+}
+
+/// The scripts' "can it get there". 57EDC0 (E1) asks 6AF940, no search; this one searches
+Bool SageOldCells::slowDoesPathExist( Object *obj,
+																const Coord3D *from,
+																const Coord3D *to,
+																ObjectID ignoreObject)
+{
+	AIUpdateInterface *ai = obj->getAI();
+	if (ai==nullptr) {
+		return false;
+	}
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_SLOWPATH_OLD") ))
+		return ra3FindChainReached( ra3PointFindChain( obj, *from, *to, nullptr, ignoreObject ), obj );	// (57EDC0 -> 6AF940)
+	const PathfindLocoProps locoSet = ai->getPathfindLocoProps();
+	m_ignoreObstacleID = ignoreObject;
+	Path *path = findPath(obj, locoSet, from, to);
+	m_ignoreObstacleID = INVALID_ID;
+	Bool found = (path!=nullptr);
+
+	deleteInstance(path);
+	path = nullptr;
+
+	return found;
+}
+
+/// 69F000 (E1) takes a bridge's layer through 85FC20 and else keeps the unit's own (ra3UnitLayerStep); this one gives the ground
+void SageOldCells::updateLayer(Object *obj, PathfindLayerEnum layer)
+{
+	if (ra3Rules4Game() && !ra3UnitLayerOld())
+	{
+		ra3UnitLayerStep( obj, nullptr, (Int)layer );
+		return;
+	}
+	if (layer != LAYER_GROUND) {
+		if (!TheTerrainLogic->objectInteractsWithBridgeLayer(obj, layer)) {
+			layer = LAYER_GROUND;
+		}
+	}
+	obj->setLayer(layer);
+}
+
+/// The old way of 6B1B40, one owner a cell of 10
+void SageOldCells::updateGoal10( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer )
+{
+	if (obj->isKindOf(KINDOF_IMMOBILE)) {
+		// Only consider mobile.
+		return;
+	}
+
+	AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	if (!ai) return; // only consider ai objects.
+	const Bool ra3Claims = asOriginal( GGC_LOGIC_ENV("GGC_RA3_CLAIM_RULES_OLD") );
+	if (ra3Claims && obj->isEffectivelyDead())
+		return;	// (6B1B40: object +1137 bit 0)
+	if (!ai->isDoingGroundMovement()) {
+		// exception:sniped choppers are on ground
+		Bool isUnmannedHelicopter = ( obj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) && obj->isDisabledByType( DISABLED_UNMANNED  ) ) ;
+		if (!isUnmannedHelicopter) {
+			updateAircraftGoal(obj, newGoalPos);
+			return;
+		}
+	}
+
+	PathfindLayerEnum originalLayer = obj->getDestinationLayer();
+
+	Bool layerChanged = originalLayer != layer;
+
+	Bool doGround=false;
+	Bool doLayer=false;
+	if (layer==LAYER_GROUND) {
+		doGround = true;
+	} else {
+		doLayer = true;
+		if (TheTerrainLogic->objectInteractsWithBridgeEnd(obj, layer)) {
+			doGround = true;
+		}
+	}
+
+	ICoord2D goalCell = *ai->getPathfindGoalCell();
+
+	Bool centerInCell;
+	Int radius;
+	ICoord2D newCell;
+	getRadiusAndCenter(obj, radius, centerInCell);
+	Int numCellsAbove = radius;
+	if (centerInCell) numCellsAbove++;
+	if (centerInCell) {
+		newCell.x = REAL_TO_INT_FLOOR(newGoalPos->x/PATHFIND_CELL_SIZE_F);
+		newCell.y = REAL_TO_INT_FLOOR(newGoalPos->y/PATHFIND_CELL_SIZE_F);
+	} else {
+		newCell.x = REAL_TO_INT_FLOOR(0.5f+newGoalPos->x/PATHFIND_CELL_SIZE_F);
+		newCell.y = REAL_TO_INT_FLOOR(0.5f+newGoalPos->y/PATHFIND_CELL_SIZE_F);
+	}
+	if (!layerChanged && newCell.x==goalCell.x && newCell.y == goalCell.y) {
+		return;
+	}
+	removeGoal10(obj);
+
+	obj->setDestinationLayer(layer);
+	ai->setPathfindGoalCell(newCell);
+	// (6B1B40: the template's +204 bit 10) a HORDE keeps the cell and the layer, and claims nothing. (CC3's squads: not read)
+	if (ra3Claims && Sage::isRedAlert3Family()
+		&& RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ))
+		return;
+	oldClaimGoal( obj, layer, newCell, radius, numCellsAbove, doLayer, doGround );
+}
+
+/// The old way of 6B1C90, one owner a cell of 10
+void SageOldCells::updatePos10( Object *obj, const Coord3D *newPos )
+{
+	if (obj->isKindOf(KINDOF_IMMOBILE))
+	{
+		// Only consider mobile.
+		return;
+	}
+	if (!m_isMapReady)
+		return;
+
+	AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	if (!ai)
+		return; // only consider ai objects.
+
+	ICoord2D curCell = *ai->getCurPathfindCell();
+	if (asOriginal( GGC_LOGIC_ENV("GGC_RA3_CLAIM_RULES_OLD") ))
+	{
+		// (6B1C90) dead: its claim goes; not one to go on the ground (AI vt+628): its claim stays where it was
+		if (obj->isEffectivelyDead())
+		{
+			if (curCell.x>=0 && curCell.y>=0)
+				removePos10(obj);
+			return;
+		}
+		if (!ai->isDoingGroundMovement())
+			return;
+	}
+	if (!ai->isDoingGroundMovement())
+	{
+		if (curCell.x>=0 && curCell.y>=0)
+		{
+			removePos10(obj);
+		}
+		return;
+	}
+
+	Bool centerInCell;
+	Int radius;
+	ICoord2D newCell;
+	getRadiusAndCenter(obj, radius, centerInCell);
+	Int numCellsAbove = radius;
+	if (centerInCell)
+		numCellsAbove++;
+	if (centerInCell)
+	{
+		newCell.x = REAL_TO_INT_FLOOR(newPos->x/PATHFIND_CELL_SIZE_F);
+		newCell.y = REAL_TO_INT_FLOOR(newPos->y/PATHFIND_CELL_SIZE_F);
+	}
+	else
+	{
+		newCell.x = REAL_TO_INT_FLOOR(0.5f+newPos->x/PATHFIND_CELL_SIZE_F);
+		newCell.y = REAL_TO_INT_FLOOR(0.5f+newPos->y/PATHFIND_CELL_SIZE_F);
+	}
+	if (newCell.x==curCell.x && newCell.y == curCell.y)
+	{
+		return;
+	}
+
+	PathfindLayerEnum layer = obj->getLayer();
+	Bool doGround=false;
+	Bool doLayer=false;
+	if (layer==LAYER_GROUND) {
+		doGround = true;	// just have to do ground
+	} else {
+		doLayer = true; // have to do the layer
+		if (TheTerrainLogic->objectInteractsWithBridgeEnd(obj, layer)) {
+			doGround = true; // In this case, have to both layer & ground, as they overlap here.
+		}
+	}
+
+	ai->setCurPathfindCell(newCell);
+	oldClaimPos( obj, layer, curCell, newCell, radius, numCellsAbove, doLayer, doGround );
+}
+
+void SageOldCells::removePos10( Object *obj )
+{
+	if (obj->isKindOf(KINDOF_IMMOBILE)) {
+		// Only consider mobile.
+		return;
+	}
+	if (!m_isMapReady) return;
+	AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	if (!ai) return; // only consider ai objects.
+	ICoord2D curCell = *ai->getCurPathfindCell();
+	Bool centerInCell;
+	Int radius;
+	getRadiusAndCenter(obj, radius, centerInCell);
+	Int numCellsAbove = radius;
+	if (centerInCell) numCellsAbove++;
+	PathfindLayerEnum layer = obj->getLayer();
+
+	ICoord2D newCell;
+	newCell.x = newCell.y = -1;
+	ai->setCurPathfindCell(newCell);
+
+	oldUnclaimPos( obj, layer, curCell, radius, numCellsAbove );
+}
+
+void SageOldCells::getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &center)
+{
+	enum {MAX_RADIUS = 2};
+	if (!obj)
+	{
+		center = true;
+		iRadius = 0;
+		return;
+	}
+	// (rules 4) Red Alert 3's width (always an even number of our cells: the unit on a cell corner); above
+	// 2 x MAX_RADIUS + 1 cells as Generals' rule: 5, centred
+	if (const Int w = ra3PathfindWidthCells(obj))
+	{
+		iRadius = w / 2;
+		center = (w & 1) != 0;
+		if (iRadius > MAX_RADIUS)
+		{
+			iRadius = MAX_RADIUS;
+			center = true;
+		}
+		return;
+	}
+	Real diameter = 2*obj->getGeometryInfo().getBoundingCircleRadius();
+	if (diameter>PATHFIND_CELL_SIZE_F && diameter<2.0f*PATHFIND_CELL_SIZE_F) {
+		diameter = 2.0f*PATHFIND_CELL_SIZE_F;
+	}
+	iRadius = REAL_TO_INT_FLOOR(diameter/PATHFIND_CELL_SIZE_F+0.3f);
+	center = false;
+	if (iRadius==0) iRadius++;
+	if (iRadius&1)
+	{
+		center = true;
+	}
+	iRadius /= 2;
+	if (iRadius > MAX_RADIUS)
+	{
+		iRadius = MAX_RADIUS;
+		center = true;
+	}
+}
+
+/**
+ * Updates the goal cell for an ai unit.
+ */
+void SageOldCells::updateAircraftGoal( Object *obj, const Coord3D *newGoalPos)
+{
+	if (obj->isKindOf(KINDOF_IMMOBILE)) {
+		// Only consider mobile.
+		return;
+	}
+	// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-12: the claim stays where the aircraft stops) one
+	// that holds an air goal's claim (ra3AirGoalSpread's) and still flies: its claim moved there in the same shape (the n x n box of
+	// Red Alert 3's cells), not Generals' radius below. Never with GGC_RA3_AIR_GOAL_SPREAD_OLD=1 (no such claim is made)
+	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(obj))
+		if (ra3Ai->ra3AirClaimN() != 0 && !ra3Ai->isDoingGroundMovement() && ra3AirGoalSpreadOn())
+		{
+			ra3AirGoalClaim( obj, *newGoalPos, ra3Ai->ra3AirClaimN() );
+			return;
+		}
+	// (6B1B40, E1) one that claims no place in the air (6D9430) returns before the old claim is given back.
+	// GGC_RA3_CLAIM_RULES_OLD=1: the old claim goes first
+	if (ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_CLAIM_RULES_OLD") ) && obj->getAIUpdateInterface() != nullptr
+		&& !obj->getAIUpdateInterface()->isDoingGroundMovement() && !obj->getAIUpdateInterface()->isAircraftThatAdjustsDestination())
+		return;
+	removeGoal10(obj);
+	AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	if (!ai) return; // only consider ai objects.
+	if (ai->isDoingGroundMovement()) {
+		return;  // shouldn't really happen, but just in case.
+	}
+
+	// For now, we are only doing HOVER, and WINGS.
+	if (!ai->isAircraftThatAdjustsDestination()) return;
+
+	ICoord2D goalCell = *ai->getPathfindGoalCell();
+
+	Bool centerInCell;
+	Int radius;
+	ICoord2D newCell;
+	getRadiusAndCenter(obj, radius, centerInCell);
+	Int numCellsAbove = radius;
+	if (centerInCell) numCellsAbove++;
+	if (centerInCell) {
+		newCell.x = REAL_TO_INT_FLOOR(newGoalPos->x/PATHFIND_CELL_SIZE_F);
+		newCell.y = REAL_TO_INT_FLOOR(newGoalPos->y/PATHFIND_CELL_SIZE_F);
+	} else {
+		newCell.x = REAL_TO_INT_FLOOR(0.5f+newGoalPos->x/PATHFIND_CELL_SIZE_F);
+		newCell.y = REAL_TO_INT_FLOOR(0.5f+newGoalPos->y/PATHFIND_CELL_SIZE_F);
+	}
+	if (newCell.x==goalCell.x && newCell.y == goalCell.y) {
+		return;
+	}
+
+	ai->setPathfindGoalCell(newCell);
+	oldClaimAircraftGoal( obj, newCell, radius, numCellsAbove );
+}
+
+void SageOldCells::removeGoal10( Object *obj )
+{
+	if (obj->isKindOf(KINDOF_IMMOBILE)) {
+		// Only consider mobile.
+		return;
+	}
+	AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	if (!ai) return; // only consider ai objects.
+	ICoord2D goalCell = *ai->getPathfindGoalCell();
+	// OpenCNC (rules 4, E266 12-16, AIR_GOAL_SPREAD) an air goal's claim (ra3AirGoalClaim: wider than the loop below) goes first
+	ra3AirGoalUnclaim( obj );
+
+	Bool centerInCell;
+	Int radius;
+	ICoord2D newCell;
+	getRadiusAndCenter(obj, radius, centerInCell);
+	if (radius==0) {
+		radius++;
+	}
+	Int numCellsAbove = radius;
+	if (centerInCell) numCellsAbove++;
+	newCell.x = newCell.y = -1;
+	if (newCell.x==goalCell.x && newCell.y == goalCell.y) {
+		return;
+	}
+	ai->setPathfindGoalCell(newCell);
+	oldUnclaimGoal( obj, goalCell, radius, numCellsAbove );
+}
+
+void SageOldCells::ra3AirGoalUnclaim( Object *obj )
+{
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	const Int n = ai != nullptr ? ai->ra3AirClaimN() : 0;
+	if (n == 0)
+		return;
+	ai->ra3SetAirClaimN( 0 );
+	const ICoord2D gc = *ai->getPathfindGoalCell();
+	if (gc.x < 0 || gc.y < 0)
+		return;
+	oldUnclaimAirGoal( obj, gc, n );
+}
+
+void SageOldCells::ra3AirGoalClaim( Object *obj, const Coord3D &pt, Int n )
+{
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+	if (ai == nullptr || obj->isKindOf( KINDOF_IMMOBILE ))
+		return;
+	removeGoal10( obj );	// (the old claim, an air goal's or Generals', and the goal cell)
+	if (n < 1 || n > 100)
+		return;
+	// the box in our cells: [g - n, g + n) around g = 2 X (n even: the corner) or 2 X + 1 (n odd: the cell's middle)
+	const Bool odd = (n & 1) != 0;
+	ICoord2D gc;
+	gc.x = 2 * ra3CellOf( pt.x, odd ) + (odd ? 1 : 0);
+	gc.y = 2 * ra3CellOf( pt.y, odd ) + (odd ? 1 : 0);
+	if (gc.x < 0 || gc.y < 0)
+		return;
+	ai->setPathfindGoalCell( gc );
+	if (RA3AIUpdateInterface *ra3ClaimAi = RA3AIUpdateInterface::fromAI(ai))
+		ra3ClaimAi->ra3SetAirClaimN( n );
+	oldClaimAirGoal( obj, gc, n );
+}
+
+/**
+ * OpenCNC (Red Alert 3, rules 4; IDA round 23 23.2.1 / 23.2.4, E1: sh23.c 6ACF10 (4-215)) 6ACF10 as round 23 reads it: the
+ * goal adjust of a move's start (83's enter 820DB0 -> 6114D0 -> 6ACF10, sh23.c 4929: ours 85's enter and requestPath) and
+ * 817C90's after 690F20 found nothing (ours AIInternalMoveToState::onEnter):
+ * 1. the point to its cell's point for the footprint (the original's grid of 20 for a Red Alert 3 width: ra3GoalStartCell);
+ * 2. kept if the footprint fits there (6A6E40: ra3GoalFits; its count n is always 0, so nothing else is asked);
+ * 3. else the first of the 3 x 3 cells round it that fits, x outer (x-1..x+1), y inner;
+ * 4. else, for a one-cell unit (Count_halfOdd's half 0), the first of the 3 x 3 whose goal claims (the cell's claim list 0)
+ *    are none or its own, then the first whose Grid_Accessor(cell, id) is 0 (not known; ours: no other unit present);
+ * 5. else the point of 1 (it never fails).
+ * D-4 (adjustGoalRA3) differs in 2-3 (another unit's goal claim refused as well: round 21's reading of n) and in 4's order.
+ */
+void SageOldCells::adjustGoalRA3v23(Object *obj, Coord3D *dest)
+{
+	if (obj == nullptr || dest == nullptr)
+		return;
+	// (Red Alert 3's, unless a switch takes this or the search on its cells back)
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_SNAP_ANYUNIT_OLD") ) && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_SNAP3X3_OLD") )
+		&& asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_GRID20_OLD") ) && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_NAVAL_GRID20_PATH_OLD") )
+		&& asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_AIR_GRID20_OLD") ) && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_YIELD_OLD") )
+		&& asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_PUSH_OFF") ) && !ra3PushE1Old() && ra3PathCapOn() && m_ra3LayersBuilt && !m_ra3Cells.empty())
+	{
+		RA3Pathfinder::adjustGoalRA3v23( obj, dest );
+		return;
+	}
+	// (23, GGC_RA3_SNAP3X3_OLD) on Red Alert 3's own cells
+	if (obj->getAI() != nullptr && ra3Search23( GGC_LOGIC_ENV("GGC_RA3_SNAP3X3_OLD") )
+		&& ra3Grid20On(obj, obj->getAI()->getLocomotorSetValidSurfaces(), m_ra3LayersBuilt))
+	{
+		ra3G20Snap3x3(obj, dest);
+		return;
+	}
+	Int iRadius;
+	Bool center;
+	getRadiusAndCenter(obj, iRadius, center);
+	const Int w = ra3PathfindWidthCells(obj);
+	const Bool ra3Grid = w != 0 && !center;
+	const Int step = ra3Grid ? 2 : 1;
+	const PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(dest);
+	const ICoord2D cell = ra3GoalStartCell(this, *dest, w, ra3Grid, center);
+	oldAdjustGoalRA3v23( obj, dest, iRadius, center, w, ra3Grid, step, layer, cell );
+}
+
+/// Red Alert 3's claims, and the same on the cells of 10: for what the old switches and Command & Conquer 3 read there
+void SageOldCells::updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer )
+{
+	RA3Pathfinder::updateGoal( obj, newGoalPos, layer );
+	updateGoal10( obj, newGoalPos, layer );
+}
+
+void SageOldCells::updatePos( Object *obj, const Coord3D *newPos )
+{
+	RA3Pathfinder::updatePos( obj, newPos );
+	updatePos10( obj, newPos );
+}
+
+void SageOldCells::removeGoal( Object *obj )
+{
+	RA3Pathfinder::removeGoal( obj );
+	removeGoal10( obj );
+}
+
+void SageOldCells::removePos( Object *obj )
+{
+	RA3Pathfinder::removePos( obj );
+	removePos10( obj );
+}
+
+/// (ra3GoalCellOf) taken from the goal cell of 10
+Bool SageOldCells::oldGoalCellOf( const Object *u, Int &gX, Int &gY ) const
+{
+	const AIUpdateInterface *ai = u != nullptr ? u->getAI() : nullptr;
+	if (ai == nullptr)
+		return FALSE;
+	const ICoord2D g = *ai->getPathfindGoalCell();
+	if (g.x < 0 || g.y < 0)
+		return FALSE;
+	Int radius = 0;
+	Bool center = FALSE;
+	const_cast<SageOldCells *>( this )->getRadiusAndCenter( u, radius, center );
+	const Real px = center ? ((Real)g.x + 0.5f) * PATHFIND_CELL_SIZE_F : (Real)g.x * PATHFIND_CELL_SIZE_F;
+	const Real py = center ? ((Real)g.y + 0.5f) * PATHFIND_CELL_SIZE_F : (Real)g.y * PATHFIND_CELL_SIZE_F;
+	const Int n = RA3Pathfinder::ra3FootprintN( u );
+	const Bool odd = (n & 1) != 0;
+	gX = ra3CellOf( px, odd );
+	gY = ra3CellOf( py, odd );
+	return TRUE;
+}
+
+/// 6A26F0 / 692910: how far off a tall building's radius (40.0; Zero Hour's: two of its cells, 20; 1.9's too: 70D367, 6FF98A, and Kane's
+/// Wrath's 739530)
+static Real ra3TallMargin()
+{
+	return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_AIRPATH_OLD") ) ? 40.0f : 2*PATHFIND_CELL_SIZE_F;
+}
+
+static void ra3NormalRadialOffset(const Coord3D& from,	Coord3D& insert, const Coord3D& to,
+																			Object *obj, Real radius)
+{
+	Real crossProduct;
+	Real dx = to.x - from.x;
+	Real dy = to.y -from.y;
+	Coord3D objPos = *obj->getPosition();
+
+	Real objDx = objPos.x - from.x;
+	Real objDy = objPos.y - from.y;
+
+	crossProduct = dx*objDy - dy*objDx;
+
+	Coord3D fromToNormal;
+	fromToNormal.z = 0;
+	if (crossProduct>0) {
+		fromToNormal.x = dy;
+		fromToNormal.y = -dx;
+	}	else {
+		fromToNormal.x = -dy;
+		fromToNormal.y = dx;
+	}
+	fromToNormal.normalize();
+	Real length = radius;
+	insert = *obj->getPosition();
+	insert.x += fromToNormal.x*length;
+	insert.y += fromToNormal.y*length;
+
+}
+
+Bool SageOldCells::segmentIntersectsTallBuilding(const PathNode *curNode,
+										PathNode *nextNode,  ObjectID ignoreBuilding, Coord3D *insertPos1,  Coord3D *insertPos2,  Coord3D *insertPos3 )
+{
+	RA3SegmentIntersectsStruct info;
+	info.theTallBuilding = nullptr;
+	info.ignoreBuilding = ignoreBuilding;
+
+	Coord3D fromPos = *curNode->getPosition();
+	Coord3D toPos = *nextNode->getPosition();
+
+	Int i;
+	for (i=0; i<2; i++) {
+		Int ret = 0;
+		if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_VIEW_GRID_OLD") ) && !m_ra3Cells.empty())
+			// (69AE20 -> 69A430, E1) the ground's cells between them: a structure's (4) that aircraft go round, and not the one let through
+			ra3WalkLine( (Int)(fromPos.x * 0.05f), (Int)(fromPos.y * 0.05f), (Int)(toPos.x * 0.05f), (Int)(toPos.y * 0.05f), [&]( Int X, Int Y ) -> Bool
+			{
+				const RA3Cell *cell = ra3Cell( X, Y );
+				if (cell == nullptr)
+					return TRUE;
+				if (cell->type != RA3_TYPE_OBSTACLE || cell->owner == INVALID_ID || cell->owner == ignoreBuilding)
+					return FALSE;
+				Object *building = TheGameLogic->findObjectByID( cell->owner );
+				if (building == nullptr || !building->isKindOf( KINDOF_AIRCRAFT_PATH_AROUND ))
+					return FALSE;
+				info.theTallBuilding = building;
+				ret = 1;
+				return TRUE;
+			} );
+		else
+			ret = oldSegmentIntersects( fromPos, toPos, info );
+		if (ret!=0 && info.theTallBuilding) {
+			// see if toPos is inside the radius of the tall building.
+			Coord3D bldgPos = *info.theTallBuilding->getPosition();
+			Coord2D delta;
+			Real radius = info.theTallBuilding->getGeometryInfo().getBoundingCircleRadius() + ra3TallMargin();
+			delta.x = toPos.x - bldgPos.x;
+			delta.y = toPos.y - bldgPos.y;
+			if (delta.length() <= radius*0.98) {
+				if (delta.length() < 0.1) {
+					delta.x = 1;
+				}
+				delta.normalize();
+				delta.x *= radius;
+				delta.y *= radius;
+				toPos.x = bldgPos.x+delta.x;
+				toPos.y = bldgPos.y+delta.y;
+				nextNode->setPosition(&toPos);
+				continue;
+			}
+			delta.x = fromPos.x - bldgPos.x;
+			delta.y = fromPos.y - bldgPos.y;
+			if (delta.length() <= radius*0.98) {
+				if (delta.length() < 0.1) {
+					delta.x = 1;
+				}
+				delta.normalize();
+				delta.x *= radius;
+				delta.y *= radius;
+				fromPos.x = bldgPos.x+delta.x;
+				fromPos.y = bldgPos.y+delta.y;
+			}
+
+			ra3NormalRadialOffset(fromPos, *insertPos2, toPos, info.theTallBuilding, radius);
+			ra3NormalRadialOffset(fromPos, *insertPos1, *insertPos2, info.theTallBuilding, radius);
+			ra3NormalRadialOffset(*insertPos2, *insertPos3, toPos, info.theTallBuilding, radius);
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
+Bool SageOldCells::circleClipsTallBuilding(	const Coord3D *from, const Coord3D *to, Real circleRadius, ObjectID ignoreBuilding, Coord3D *adjustTo)
+{
+	PartitionFilterAcceptByKindOf filterKindof(MAKE_KINDOF_MASK(KINDOF_AIRCRAFT_PATH_AROUND), KINDOFMASK_NONE);
+	PartitionFilter *filters[] = {
+		&filterKindof,
+		nullptr
+	};
+	Object* tallBuilding = ThePartitionManager->getClosestObject(to, circleRadius, FROM_BOUNDINGSPHERE_2D, filters);
+	if (tallBuilding) {
+		Real radius = tallBuilding->getGeometryInfo().getBoundingCircleRadius() + ra3TallMargin();
+		ra3NormalRadialOffset(*from, *adjustTo, *to, tallBuilding, circleRadius+radius);
+		Object* otherTallBuilding = ThePartitionManager->getClosestObject(adjustTo, circleRadius, FROM_BOUNDINGSPHERE_2D, filters);
+		if (otherTallBuilding && otherTallBuilding!=tallBuilding) {
+			radius = otherTallBuilding->getGeometryInfo().getBoundingCircleRadius() + ra3TallMargin();
+			Coord3D tmpTo = *adjustTo;
+			ra3NormalRadialOffset(*from, *adjustTo, tmpTo, otherTallBuilding, circleRadius+radius);
+		}
+		return true;
+	}
+	return false;
+}
+
+Path *SageOldCells::ra3AircraftPath( const Object *obj, const Coord3D *to, Real ahead )
+{
+	// (Command & Conquer 3's is this; GGC_RA3_AIRPATH_OLD=1, GGC_RA3_VIEW_GRID_OLD=1: as before)
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_AIRPATH_OLD") ) && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_VIEW_GRID_OLD") )
+		&& asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_AIRPATH_STEPS_OLD") ) && !m_ra3Cells.empty())
+		return RA3Pathfinder::ra3AircraftPath( obj, to, ahead );
+	// for now, quick path objects don't pathfind, generally airborne units
+	// build a trivial one-node path containing destination, then avoid buildings.
+	Path *thePath = Path::create();
+	const AIUpdateInterface *ai = obj->getAI();
+	ObjectID avoidObject = INVALID_ID;
+	if (ai) {
+		avoidObject = ai->getBuildingToNotPathAround();
+	}
+
+	// If it is an aircraft that circles (like raptors & migs) we need to adjust the destination
+	// to one that doesn't clip buildings.
+	Bool checkClips = false;
+	if (ai && ai->hasCurLocomotor()) {
+		if (ai->getCurLocomotorAppearance() == LOCO_WINGS) {
+			checkClips = true;
+		}
+	}
+
+	Real radius = 100;
+	Coord3D adjDest = *to;
+	if (checkClips) {
+		circleClipsTallBuilding(obj->getPosition(), to, radius, avoidObject, &adjDest);
+	}
+	thePath->prependNode(&adjDest, LAYER_GROUND);
+	Coord3D pos = *obj->getPosition();
+	pos.z = to->z;
+	if (ahead > 0.0f)
+	{
+		const Coord3D *dir = obj->getUnitDirectionVector2D();
+		Coord3D first = pos;
+		first.x += dir->x * ahead;
+		first.y += dir->y * ahead;
+		thePath->prependNode( &first, LAYER_GROUND );
+	}
+	thePath->prependNode( &pos, LAYER_GROUND );
+	Int limit = 20;
+	// (6A56E0) status 197 DO_NOT_AVOID_TALLBUILDING: straight; after the three points round a building the leg to the first of them is looked at
+	// again (Zero Hour's goes on from the third)
+	const Bool ra3Path = asOriginal( GGC_LOGIC_ENV("GGC_RA3_AIRPATH_OLD") );
+	static const Int placed = RA3WeaponStatuses::statusIndex( "DO_NOT_AVOID_TALLBUILDING" );
+	const Bool straight = ra3Path && !Sage::tiberiumGame() && placed >= 0 && RA3WeaponStatuses::isOn( obj, placed );
+	PathNode *curNode = thePath->getFirstNode();
+	while (curNode && curNode->getNext()) {
+		Coord3D newPos1, newPos2, newPos3;
+		const Bool hit = !straight && segmentIntersectsTallBuilding(curNode, curNode->getNext(), avoidObject, &newPos1, &newPos2, &newPos3);
+		if (hit) {
+			PathNode *newNode3 = newInstance(PathNode);
+			newNode3->setPosition( &newPos3 );
+			newNode3->setLayer(LAYER_GROUND);
+			curNode->append(newNode3);
+			PathNode *newNode2 = newInstance(PathNode);
+			newNode2->setPosition( &newPos2 );
+			newNode2->setLayer(LAYER_GROUND);
+			curNode->append(newNode2);
+			PathNode *newNode1 = newInstance(PathNode);
+			newNode1->setPosition( &newPos1 );
+			newNode1->setLayer(LAYER_GROUND);
+			curNode->append(newNode1);
+			if (!ra3Path)
+				curNode = newNode2;
+		}
+		if (!hit || !ra3Path)
+			curNode = curNode->getNext();
+		limit--;
+		if (limit<0) break;
+	}
+
+	curNode = thePath->getFirstNode();
+	while (curNode && curNode->getNext()) {
+		curNode->setNextOptimized(curNode->getNext());
+		curNode = curNode->getNext();
+	}
+	thePath->markOptimized();
+	if (TheGlobalData->m_debugAI==AI_DEBUG_PATHS) {
+		setDebugPath(thePath);
+	}
+
+	return thePath;
+}
+
+void RA3Path::optimize( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, Bool blocked )
+{
+	PathNode *node, *anchor;
+
+	// start with first node in the path
+	anchor = getFirstNode();
+
+	Bool firstNode = true;
+	PathfindLayerEnum firstLayer = anchor->getLayer();
+
+	// backwards.
+
+	//
+	// For each node in the path, check LOS from last node in path, working forward.
+	// When a clear LOS is found, keep the resulting straight line segment.
+	//
+	while( anchor != getLastNode() )
+	{
+		// find the farthest node in the path that has a clear line-of-sight to this anchor
+		Bool optimizedSegment = false;
+		PathfindLayerEnum layer = anchor->getLayer();
+		PathfindLayerEnum curLayer = anchor->getLayer();
+		Int count = 0;
+		const Int ALLOWED_STEPS = 3; // we can optimize 3 steps to or from a bridge.  Otherwise, we need to insert a point. jba.
+		for (node = anchor->getNext(); node->getNext(); node=node->getNext()) {
+			count++;
+			if (curLayer==LAYER_GROUND) {
+				if (node->getLayer() != curLayer) {
+					layer = node->getLayer();
+					curLayer = layer;
+					if (count > ALLOWED_STEPS) break;
+				}
+			}	else {
+				if (node->getNext()->getLayer() != curLayer) {
+					if (count > ALLOWED_STEPS) break;
+				}
+			}
+			curLayer = node->getLayer();
+			if (node->getCanOptimize()==false) {
+				break;
+			}
+		}
+		if (firstNode) {
+			layer = firstLayer;
+			firstNode = false;
+		}
+		//PathfindLayerEnum curLayer = LAYER_GROUND;
+		for( ; node != anchor; node = node->getPrevious() )
+		{
+			Bool isPassable = false;
+			if (TheAI->pathfinder()->isLinePassable( obj, acceptableSurfaces, layer, *anchor->getPosition(),
+				*node->getPosition(), blocked, false))
+			{
+				isPassable = true;
+			}
+			PathfindCell* cell = TheAI->pathfinder()->getCell( layer, node->getPosition());
+			if (cell && cell->getType()==PathfindCell::CELL_CLIFF && !cell->getPinched()) {
+				isPassable = true;
+			}
+			// Horizontal, diagonal, and vertical steps are passable.
+			if (!isPassable) {
+				Int dx = node->getPosition()->x - anchor->getPosition()->x;
+				Int dy = node->getPosition()->y - anchor->getPosition()->y;
+				Bool mightBePassable = false;
+				if (IABS(dx)==PATHFIND_CELL_SIZE && IABS(dy)==PATHFIND_CELL_SIZE) {
+					isPassable = true;
+				}
+				PathNode *tmpNode;
+				if (dx==0) {
+					mightBePassable = true;
+					for (tmpNode = node->getPrevious(); tmpNode && tmpNode != anchor; tmpNode = tmpNode->getPrevious()) {
+						dx = tmpNode->getNext()->getPosition()->x - tmpNode->getPosition()->x;
+						if (dx!=0) mightBePassable = false;
+					}
+				}
+				if (dy==0) {
+					mightBePassable = true;
+					for (tmpNode = node->getPrevious(); tmpNode && tmpNode != anchor; tmpNode = tmpNode->getPrevious()) {
+						dy = tmpNode->getNext()->getPosition()->y - tmpNode->getPosition()->y;
+						if (dy!=0) mightBePassable = false;
+					}
+				}
+				if (dx == dy) {
+					mightBePassable = true;
+					for (tmpNode = node->getPrevious(); tmpNode &&   tmpNode != anchor; tmpNode = tmpNode->getPrevious()) {
+						dx = tmpNode->getNext()->getPosition()->x - tmpNode->getPosition()->x;
+						dy = tmpNode->getNext()->getPosition()->y - tmpNode->getPosition()->y;
+						if (dy!=dx) mightBePassable = false;
+					}
+				}
+				if (dx == -dy) {
+					mightBePassable = true;
+					for (tmpNode = node->getPrevious(); tmpNode &&   tmpNode != anchor; tmpNode = tmpNode->getPrevious()) {
+						dx = tmpNode->getNext()->getPosition()->x - tmpNode->getPosition()->x;
+						dy = tmpNode->getNext()->getPosition()->y - tmpNode->getPosition()->y;
+						if (dy!=-dx) mightBePassable = false;
+					}
+				}
+				if (mightBePassable) {
+					isPassable = true;
+				}
+			}
+			if (isPassable)
+			{
+				// anchor can directly see this node, make it next in the optimized path
+				anchor->setNextOptimized( node );
+				anchor = node;
+				optimizedSegment = true;
+				break;
+			}
+		}
+
+		if (optimizedSegment == false)
+		{
+			// for some reason, there is no clear LOS between the anchor node and the very next node
+			anchor->setNextOptimized( anchor->getNext() );
+			anchor = anchor->getNext();
+		}
+	}
+
+	// the path has been optimized
+	m_isOptimized = true;
+}
+
+/// (0.1 is the same place)
+static Bool ra3ReallyClose(const Coord3D& a, const Coord3D& b)
+{
+	return fabs(a.x-b.x) <= 0.1f && fabs(a.y-b.y) <= 0.1f && fabs(a.z-b.z) <= 0.1f;
+}
+
+void RA3Path::computePointOnPath(
+	const Object* obj,
+	const PathfindLocoProps& locomotorSet,
+	const Coord3D& pos,
+	ClosestPointOnPathInfo& out
+)
+{
+
+	out.layer = LAYER_GROUND;
+	out.posOnPath.zero();
+	out.distAlongPath = 0;
+
+	if (m_path == nullptr)
+	{
+		m_cpopValid = false;
+		return;
+	}
+	out.layer = m_path->getLayer();
+
+	if (m_cpopValid && m_cpopCountdown>0 && ra3ReallyClose(pos, m_cpopIn))
+	{
+		out = m_cpopOut;
+		m_cpopCountdown--;
+		return;
+	}
+	m_cpopCountdown = MAX_CPOP;
+
+	// default pathPos to end of the path
+	out.posOnPath = *getLastNode()->getPosition();
+
+	const PathNode* closeNode = nullptr;
+	Coord2D toPos;
+	Real closeDistSqr = 99999999.9f;
+	Real totalPathLength = 0.0f;
+	Real lengthAlongPathToPos = 0.0f;
+
+	//
+	// Find the closest segment of the path
+	//
+	const PathNode* prevNode = m_path;
+	Coord2D segmentDirNorm;
+	Real segmentLength;
+
+	// note that the seg dir and len returned by this is the dist & vec from 'prevNode' to 'node'
+	for ( const PathNode* node = prevNode->getNextOptimized(&segmentDirNorm, &segmentLength);
+				node != nullptr;
+				node = node->getNextOptimized(&segmentDirNorm, &segmentLength) )
+	{
+		const Coord3D* prevNodePos = prevNode->getPosition();
+		const Coord3D* nodePos = node->getPosition();
+
+		// compute vector from start of segment to pos
+		toPos.x = pos.x - prevNodePos->x;
+		toPos.y = pos.y - prevNodePos->y;
+
+		// compute distance projection of 'toPos' onto segment
+		Real alongPathDist = segmentDirNorm.x * toPos.x + segmentDirNorm.y * toPos.y;
+
+		Coord3D pointOnPath;
+		if (alongPathDist < 0.0f)
+		{
+			// projected point is before start of segment, use starting point
+			alongPathDist = 0.0f;
+			pointOnPath = *prevNodePos;
+		}
+		else if (alongPathDist > segmentLength)
+		{
+			// projected point is beyond end of segment, use end point
+			if (node->getNextOptimized() == nullptr)
+			{
+				alongPathDist = segmentLength;
+				pointOnPath = *nodePos;
+			}
+			else
+			{
+				// beyond the end of this segment, skip this segment
+				// if bend is sharp, start of next segment will grab this point
+				// if bend is gradual, the point will project into the next segment
+				totalPathLength += segmentLength;
+				prevNode = node;
+				continue;
+			}
+		}
+		else
+		{
+			// projected point is on this segment, compute it
+			pointOnPath.x = prevNodePos->x + alongPathDist * segmentDirNorm.x;
+			pointOnPath.y = prevNodePos->y + alongPathDist * segmentDirNorm.y;
+			pointOnPath.z = 0;
+		}
+
+		// compute distance to point on path, and track the closest we've found so far
+		Coord2D offset;
+		offset.x = pos.x - pointOnPath.x;
+		offset.y = pos.y - pointOnPath.y;
+
+		Real offsetDistSqr = offset.x*offset.x + offset.y*offset.y;
+		if (offsetDistSqr < closeDistSqr)
+		{
+			closeDistSqr = offsetDistSqr;
+			closeNode = prevNode;
+			out.posOnPath = pointOnPath;
+
+			lengthAlongPathToPos = totalPathLength + alongPathDist;
+		}
+
+		// add this segment's length to find total path length
+		/// @todo Precompute this and store in path
+		totalPathLength += segmentLength;
+		prevNode = node;
+	}
+
+	//
+	// Compute the goal movement position for this agent
+	//
+	if (closeNode && closeNode->getNextOptimized())
+	{
+		// note that the seg dir and len returned by this is the dist & vec from 'closeNode' to 'closeNext'
+		const PathNode* closeNext = closeNode->getNextOptimized(&segmentDirNorm, &segmentLength);
+		const Coord3D* nextNodePos = closeNext->getPosition();
+		const Coord3D* closeNodePos = closeNode->getPosition();
+
+		const PathNode* closePrev = closeNode->getPrevious();
+		if (closePrev && closePrev->getLayer() > LAYER_GROUND)
+		{
+			out.layer = closeNode->getLayer();
+		}
+		if (closeNode->getLayer() > LAYER_GROUND)
+		{
+			out.layer = closeNode->getLayer();
+		}
+
+		if (closeNext->getLayer() > LAYER_GROUND)
+		{
+			out.layer = closeNext->getLayer();
+		}
+
+		// compute vector from start of segment to pos
+		toPos.x = pos.x - closeNodePos->x;
+		toPos.y = pos.y - closeNodePos->y;
+
+		// compute distance projection of 'toPos' onto segment
+		Real alongPathDist = segmentDirNorm.x * toPos.x + segmentDirNorm.y * toPos.y;
+
+		// we know this is the closest segment, so don't allow farther back than the start node
+		if (alongPathDist < 0.0f)
+			alongPathDist = 0.0f;
+
+		// compute distance of point from this path segment
+		Real toDistSqr = sqr(toPos.x) + sqr(toPos.y);
+		Real offsetDistSq = toDistSqr - sqr(alongPathDist);
+		Real offsetDist = (offsetDistSq <= 0.0) ? 0.0 : sqrt(offsetDistSq);
+
+		// If we are basically on the path, return the next path node as the movement goal.
+		// However, the farther off the path we get, the movement goal becomes closer to our
+		// projected position on the path.  If we are very far off the path, we will move
+		// directly towards the nearest point on the path, and not the next path node.
+		const Real maxPathError = 3.0f * PATHFIND_CELL_SIZE_F;
+		const Real maxPathErrorInv = 1.0 / maxPathError;
+		Real k = offsetDist * maxPathErrorInv;
+		if (k > 1.0f)
+			k = 1.0f;
+
+		Bool gotPos = false;
+		if (TheAI->pathfinder()->isLinePassable( obj, locomotorSet.getValidSurfaces(), out.layer, pos, *nextNodePos,
+			false, true ))
+		{
+			out.posOnPath = *nextNodePos;
+			gotPos = true;
+
+			Bool tryAhead = alongPathDist > segmentLength * 0.5;
+			if (closeNext->getCanOptimize() == false)
+			{
+				tryAhead = false; // don't go past no-opt nodes.
+			}
+			if (closeNode->getLayer() != closeNext->getLayer())
+			{
+				tryAhead = false; // don't go past layers.
+			}
+			if (obj->getLayer()!=LAYER_GROUND) {
+				tryAhead = false;
+			}
+			Bool veryClose = false;
+			if (segmentLength-alongPathDist<1.0f) {
+				tryAhead = true;
+				veryClose = true;
+			}
+			if (tryAhead)
+			{
+				// try next segment middle.
+				const PathNode *next = closeNext->getNextOptimized();
+				if (next)
+				{
+					Coord3D tryPos;
+					tryPos.x = (nextNodePos->x + next->getPosition()->x) * 0.5;
+					tryPos.y = (nextNodePos->y + next->getPosition()->y) * 0.5;
+					tryPos.z = nextNodePos->z;
+					if (veryClose || TheAI->pathfinder()->isLinePassable( obj, locomotorSet.getValidSurfaces(), closeNext->getLayer(), pos, tryPos, false, true ))
+					{
+						gotPos = true;
+						out.posOnPath = tryPos;
+					}
+				}
+			}
+		}
+		else if (k > 0.5f)
+		{
+			Real tryDist = alongPathDist + (0.5) * (segmentLength - alongPathDist);
+
+			// projected point is on this segment, compute it
+			out.posOnPath.x = closeNodePos->x + tryDist * segmentDirNorm.x;
+			out.posOnPath.y = closeNodePos->y + tryDist * segmentDirNorm.y;
+			out.posOnPath.z = closeNodePos->z;
+
+			if (TheAI->pathfinder()->isLinePassable( obj, locomotorSet.getValidSurfaces(), out.layer, pos, out.posOnPath, false, true ))
+			{
+				k = 0.5f;
+				gotPos = true;
+			}
+		}
+
+		// if we are on the path (k == 0), then alongPathDist == segmentLength
+		// if we are way off the path (k == 1), then alongPathDist is unchanged, and it projection of actual pos
+		alongPathDist += (1.0f - k) * (segmentLength - alongPathDist);
+
+		if (!gotPos)
+		{
+			if (alongPathDist > segmentLength)
+			{
+				alongPathDist = segmentLength;
+				out.posOnPath = *nextNodePos;
+			}
+			else
+			{
+				// projected point is on this segment, compute it
+				out.posOnPath.x = closeNodePos->x + alongPathDist * segmentDirNorm.x;
+				out.posOnPath.y = closeNodePos->y + alongPathDist * segmentDirNorm.y;
+				out.posOnPath.z = closeNodePos->z;
+				Real dx = fabs(pos.x - out.posOnPath.x);
+				Real dy = fabs(pos.y - out.posOnPath.y);
+				if (dx<1 && dy<1 && closeNode->getNextOptimized() && closeNode->getNextOptimized()->getNextOptimized()) {
+					out.posOnPath = *closeNode->getNextOptimized()->getNextOptimized()->getPosition();
+				}
+			}
+		}
+	}
+
+	TheAI->pathfinder()->setDebugPathPosition( &out.posOnPath );
+
+	out.distAlongPath = totalPathLength - lengthAlongPathToPos;
+
+	Coord3D delta;
+	delta.x = out.posOnPath.x - pos.x;
+	delta.y = out.posOnPath.y - pos.y;
+	delta.z = 0;
+	Real lenDelta = delta.length();
+	if (lenDelta > out.distAlongPath && out.distAlongPath > PATHFIND_CLOSE_ENOUGH)
+	{
+		out.distAlongPath = lenDelta;
+	}
+
+	m_cpopIn = pos;
+	m_cpopOut = out;
+	m_cpopValid = true;
+
+}
+
+Real RA3Path::oldFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos )
+{
+	if (m_path == nullptr)
+	{
+		goalPos.x = 0.0f;
+		goalPos.y = 0.0f;
+		goalPos.z = 0.0f;
+		return 0.0f;
+	}
+	const char *flightOld = GGC_LOGIC_ENV("GGC_RA3_FLIGHTDIST_OLD");
+	// (691F30; Command & Conquer 3's not read: 5E93D8, the distance's own code there, is only a jump)
+	const Bool fromHead = RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(flightOld != nullptr && flightOld[0] == '1');
+	const PathNode *curNode = getFirstNode();
+	if (!fromHead && m_cpopRecentStart) {
+		curNode = m_cpopRecentStart;
+	} else {
+		m_cpopRecentStart = curNode;
+	}
+	const PathNode *nextNode = curNode->getNextOptimized();
+	goalPos = *curNode->getPosition();
+	Real distance = 0;
+	Bool useNext = true;
+	while (nextNode) {
+
+		if (useNext) {
+			goalPos = *nextNode->getPosition();
+		}
+
+		Coord3D startPos = *curNode->getPosition();
+		Coord3D endPos = *nextNode->getPosition();
+
+		Coord2D posToGoalVector;
+		// posToGoalVector is pos to goalPos vector.
+		posToGoalVector.x = endPos.x - pos->x;
+		posToGoalVector.y = endPos.y - pos->y;
+
+		// pathVector is the startPos to goal pos vector.
+		Coord2D pathVector;
+		pathVector.x = endPos.x - startPos.x;
+		pathVector.y = endPos.y - startPos.y;
+
+		const Bool noLength = pathVector.x*pathVector.x + pathVector.y*pathVector.y <= 0.0001f;
+		// Normalize pathVector
+		pathVector.normalize();
+
+		// Dot product is the posToGoal vector projected onto the path vector.
+		const Real dotProduct = fromHead && noLength ? 0.0f : posToGoalVector.x*pathVector.x	+ posToGoalVector.y*pathVector.y;
+		if (dotProduct>=0) {
+			distance += dotProduct;
+			useNext = false;
+		}	else if (useNext && !fromHead) {
+			m_cpopRecentStart = nextNode;
+		}
+		curNode = nextNode;
+		nextNode = curNode->getNextOptimized();
+	}
+	return distance;
+
+}
+
+/// GGC_RA3_PATHQUEUE_RING_OLD=1, and Command & Conquer 3: the requests in Pathfinder's ring (511 at most, its slots in the checksum), as before
+static Bool oldRing()
+{
+	return !asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_PATHQUEUE_RING_OLD") );
+}
+
+Bool SageOldCells::queueForPath( ObjectID id )
+{
+	if (!oldRing())
+		return RA3Pathfinder::queueForPath( id );
+	PerfStats::count(PerfStats::CNT_PATH_QUEUED);	// (e12_ai) -perfReport (reads only)
+
+	/* Check & see if we are already queued. */
+	Int slot = m_queuePRHead;
+	while (slot != m_queuePRTail) {
+		if (m_queuedPathfindRequests[slot] == id) {
+			PerfStats::count(PerfStats::CNT_QUEUE_DUP);	// (e14_s56) -perfReport (reads only)
+			// OpenCNC (rules 4, e14_s56: S6; IDA round 27 6B0B10, gp27.c E1) an object already queued: its old entry goes and
+			// the new one is queued at the tail (the original's type 5 PATCH request keeps the old one instead: ours has no
+			// PATCH request); GGC_RA3_REPATH_OLD=1: the old place kept, as before
+			if (!ra3RepathNew())
+				return true;
+			Int to = slot;
+			Int from = slot + 1;
+			if (from >= PATHFIND_QUEUE_LEN) {
+				from = 0;
+			}
+			while (from != m_queuePRTail) {
+				m_queuedPathfindRequests[to] = m_queuedPathfindRequests[from];
+				to = from;
+				from++;
+				if (from >= PATHFIND_QUEUE_LEN) {
+					from = 0;
+				}
+			}
+			m_queuePRTail = to;
+			break;
+		}
+		slot++;
+		if (slot >= PATHFIND_QUEUE_LEN) {
+			slot = 0;
+		}
+	}
+
+	// Tail is the first available slot.
+	Int nextSlot = m_queuePRTail+1;
+	if (nextSlot >= PATHFIND_QUEUE_LEN) {
+		nextSlot = 0;
+	}
+	if (nextSlot==m_queuePRHead) {
+		DEBUG_CRASH(("Ran out of pathfind queue slots."));
+		PerfStats::pathfindQueueFull();
+		return false;
+	}
+	m_queuedPathfindRequests[m_queuePRTail] = id;
+	m_queuePRTail = nextSlot;
+	return true;
+}
+
+void SageOldCells::ra3TakeRequest( ObjectID id )
+{
+	if (!oldRing())
+	{
+		RA3Pathfinder::ra3TakeRequest( id );
+		return;
+	}
+	Int slot = m_queuePRHead;
+	while (slot != m_queuePRTail) {
+		if (m_queuedPathfindRequests[slot] == id) {
+			Int to = slot;
+			Int from = slot + 1;
+			if (from >= PATHFIND_QUEUE_LEN) {
+				from = 0;
+			}
+			while (from != m_queuePRTail) {
+				m_queuedPathfindRequests[to] = m_queuedPathfindRequests[from];
+				to = from;
+				from++;
+				if (from >= PATHFIND_QUEUE_LEN) {
+					from = 0;
+				}
+			}
+			m_queuePRTail = to;
+			break;
+		}
+		slot++;
+		if (slot >= PATHFIND_QUEUE_LEN) {
+			slot = 0;
+		}
+	}
+}
+
+Bool SageOldCells::ra3NoRequests() const
+{
+	return oldRing() ? m_queuePRTail == m_queuePRHead : RA3Pathfinder::ra3NoRequests();
+}
+
+Int SageOldCells::ra3RequestCount() const
+{
+	return oldRing() ? (m_queuePRTail - m_queuePRHead + PATHFIND_QUEUE_LEN) % PATHFIND_QUEUE_LEN : RA3Pathfinder::ra3RequestCount();
+}
+
+ObjectID SageOldCells::ra3NextRequest()
+{
+	if (!oldRing())
+		return RA3Pathfinder::ra3NextRequest();
+	const ObjectID id = m_queuedPathfindRequests[m_queuePRHead];
+	m_queuedPathfindRequests[m_queuePRHead] = INVALID_ID;	// (its slot is free only when it is served: ra3RequestDone)
+	return id;
+}
+
+void SageOldCells::ra3RequestDone()
+{
+	if (!oldRing())
+		return;
+	m_queuePRHead = m_queuePRHead+1;
+	if (m_queuePRHead >= PATHFIND_QUEUE_LEN) {
+		m_queuePRHead = 0;
+	}
+}
+
+void SageOldCells::ra3RequestsFirst( const std::vector<ObjectID> &ids, size_t from )
+{
+	if (!oldRing())
+	{
+		RA3Pathfinder::ra3RequestsFirst( ids, from );
+		return;
+	}
+	for (size_t j = ids.size(); j > from; --j)
+	{
+		m_queuePRHead = m_queuePRHead > 0 ? m_queuePRHead - 1 : PATHFIND_QUEUE_LEN - 1;
+		m_queuedPathfindRequests[m_queuePRHead] = ids[j - 1];
+	}
+}
+
+void SageOldCells::crc( Xfer *xfer )
+{
+	if (oldRing())
+		Pathfinder::crc( xfer );
+	else
+		RA3Pathfinder::crc( xfer );
+}
+
+Bool SageOldCells::ra3LocomotorTemplateWorksAt( PathfindLayerEnum layer, const RA3LocomotorTemplate *lt, const Coord3D *pos ) const
+{
+	// (Red Alert 3's; Command & Conquer 3's is this; GGC_RA3_LOCO_CHOICE_OLD=1: as before)
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_LOCO_CHOICE_OLD") ) && !m_ra3Cells.empty())
+		return RA3Pathfinder::ra3LocomotorTemplateWorksAt( layer, lt, pos );
+	if (lt == nullptr || pos == nullptr || m_ra3Cells.empty() || lt->getRA3Surfaces() == 0)
+		return FALSE;
+	const Int X = REAL_TO_INT_FLOOR( pos->x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( pos->y * 0.050000001f );
+	const Int L = ((Int)layer >= 2 && (Int)layer <= 15 && m_ra3LayersBuilt) ? (Int)layer : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	Int cellType = c != nullptr ? (Int)c->type : 0;
+	const Int rawCellType = cellType;
+	if (cellType == 4)
+	{
+		Real waterZ = 0.0f, terrainZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ, &terrainZ ))
+		{
+			const Real depth = waterZ - terrainZ;
+			cellType = depth > m_ra3DeepWaterDepth ? 7 : (depth > m_ra3WadeWaterDepth ? 1 : 0);
+		}
+		else
+			cellType = 0;
+	}
+	const UnsignedInt lsurf = lt->getRA3Surfaces();
+	if ((ra3CB122C( cellType ) & lsurf) == 0)
+		return FALSE;
+	if (rawCellType == 9)
+	{
+		Real waterZ = 0.0f, terrainZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ, &terrainZ ))
+		{
+			const Real depth = waterZ - terrainZ;
+			const Int subType = depth > m_ra3DeepWaterDepth ? 7 : (depth > m_ra3WadeWaterDepth ? 1 : 0);
+			if ((ra3CB122C( subType ) & lsurf) == 0)
+				return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+RA3Locomotor* SageOldCells::ra3ChooseBestLocomotor( const Object *obj, PathfindLayerEnum layer, RA3LocomotorSet *locomotorSet,
+	const Coord3D *pos, RA3Locomotor *curLocomotor ) const
+{
+	// (Red Alert 3's; Command & Conquer 3's is this; GGC_RA3_LOCO_CHOICE_OLD=1: as before)
+	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_LOCO_CHOICE_OLD") ) && !m_ra3Cells.empty())
+		return RA3Pathfinder::ra3ChooseBestLocomotor( obj, layer, locomotorSet, pos, curLocomotor );
+	auto fallback = [&]() -> RA3Locomotor * {
+		if (locomotorSet == nullptr || pos == nullptr)
+			return nullptr;
+		return oldBestLocomotor( layer, locomotorSet, pos );
+	};
+	if (locomotorSet == nullptr || pos == nullptr || m_ra3Cells.empty())
+		return fallback();
+	const Int count = locomotorSet->getLocomotorCount();
+	if (count <= 0)
+		return nullptr;
+	const Int X = REAL_TO_INT_FLOOR( pos->x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( pos->y * 0.050000001f );
+	const Int L = ((Int)layer >= 2 && (Int)layer <= 15 && m_ra3LayersBuilt) ? (Int)layer : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	Int cellType = c != nullptr ? (Int)c->type : 0;
+	const Int rawCellType = cellType;
+	if (cellType == 4)
+		cellType = TheTerrainLogic->isUnderwater( pos->x, pos->y ) ? 1 : 0;
+	const UnsignedInt mask = ra3CB122C( cellType );
+	RA3Locomotor *found = nullptr;
+	for (Int i = 0; i < count; ++i)
+	{
+		RA3Locomotor *cand = locomotorSet->getLocomotorAt( i );
+		if (cand == nullptr)
+			continue;
+		const UnsignedInt lsurf = cand->getLocomotorTemplate()->getRA3Surfaces();
+		if (lsurf == 0)
+			return fallback();
+		if ((mask & lsurf) != 0)
+		{
+			found = cand;
+			break;
+		}
+	}
+	if (found != nullptr)
+	{
+		if (found == curLocomotor)
+			return curLocomotor;
+		if (rawCellType == 9)
+		{
+			Real waterZ = 0.0f, terrainZ = 0.0f;
+			if (TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ, &terrainZ ))
+			{
+				const Real depth = waterZ - terrainZ;
+				const Int subType = depth > m_ra3DeepWaterDepth ? 7 : (depth > m_ra3WadeWaterDepth ? 1 : 0);
+				if ((ra3CB122C( subType ) & found->getLocomotorTemplate()->getRA3Surfaces()) == 0)
+					return curLocomotor != nullptr ? curLocomotor : found;
+			}
+		}
+		return found;
+	}
+	if (curLocomotor == nullptr)
+		return locomotorSet->getLocomotorAt( 0 );
+	return curLocomotor;
 }

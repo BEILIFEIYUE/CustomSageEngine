@@ -124,6 +124,7 @@ public:
 
 private:
 	void applyInitialFactionUpgrades();
+	SharedPowerTimer *findSharedPowerTimer(const RA3SpecialPowerTemplate *sp) const;
 	void notifyObjectsOfTechGranted(const RA3PlayerTech *tech, Bool playEffects);
 
 	Player *m_owner;

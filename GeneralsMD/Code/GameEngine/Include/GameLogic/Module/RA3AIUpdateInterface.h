@@ -203,6 +203,7 @@ public:
 
 	// Turret & weapon slot targeting
 	const RA3TurretAI *ra3SlotTurretFor(WeaponSlotType wslot) const;
+	const RA3TurretAI *ra3TurretOf(WhichTurretType which) const;	///< (RA3TurretAI.cpp) nullptr: none there
 	Bool isTurretRA3Busy(WhichTurretType tur) const;
 	Bool isTurretRA3InArc(WhichTurretType tur, Real bodyAngle) const;
 	Bool ra3TurretForcesBodyRotate(WhichTurretType tur) const;
@@ -585,7 +586,18 @@ protected:
 	void clearBlocked();
 	void dropKeptCommands( Bool lastToo );
 	void setMaxShots( Int maxShotsToFire );
-	void enterWaypointState( const Waypoint *way, CommandSourceType cmdSource, AIStateType state );
+	Bool mayBeSent() const;
+	Bool mayBePosted() const;
+	Bool offMapForAttack() const;
+	void startRoot( AIStateType state, CommandSourceType cmdSource );
+	void startAlong( const Waypoint *way, AIStateType state, CommandSourceType cmdSource, Bool leavesFormation );
+	void startExit( Object *from, AIStateType state, CommandSourceType cmdSource );
+	void goThenUnload( const Coord3D *pos, AIStateType state, CommandSourceType cmdSource );
+	void giveTarget( Object *victim );
+	void ra3OldMoveAway( Object *unit );
+	UpdateSleepTime ra3OldAttackingSet();
+	void ra3OldRestartLook();
+	void lookForPath( Int kind, const char *note, const Coord3D *to );
 	void privateAttackFollowPath( std::vector<Coord3D> *path, CommandSourceType cmdSource );
 public:
 	Bool canAttackFollowPath() const;		///< its root has 59, UnitAIAttackMoveFollowPathAsTeamState (command 36)
