@@ -503,32 +503,6 @@ void RA3Player::noteDeath()
 }
 
 //=============================================================================
-/// (717A60 with -1: the first of the object's queues, which are kept by their type) the types in the order of their numbers
-static ProductionUpdateInterface *firstQueueOf( Object *obj )
-{
-	static const char *const TYPES[] = { "INVALID", "MAIN_STRUCTURE", "OTHER_STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "UPGRADE", "WATERCRAFT" };
-	const size_t count = ARRAY_SIZE( TYPES );
-	ProductionUpdateInterface *first = nullptr;
-	size_t lowest = count;
-	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
-	{
-		RA3ProductionUpdate *queue = dynamic_cast<RA3ProductionUpdate *>( *m );
-		if (queue == nullptr)
-			continue;
-		size_t type = 0;
-		while (type < count && queue->getQueueType().compareNoCase( TYPES[type] ) != 0)
-			++type;
-		if (type == count)
-			type = 0;		// (none given)
-		if (first == nullptr || type < lowest)
-		{
-			first = queue;
-			lowest = type;
-		}
-	}
-	return first;
-}
-
 /** (852670 -> 8460C0, E1) all of his but the KindOf 89 INERT, 132 MOVE_ONLY and 48 IGNORED_IN_GUI, each one's first queue given up while it is
 	* still his (73E2F0; GGC_RA3_TRANSFER_QUEUE_OLD=1: it goes on); his finished upgrades; his money. (Not here: the status 83
 	* INHERITED_FROM_ALLY_TEAM each gets: nothing reads it. +0x125C, how many EMOTION_DISSIDENT ones he has, 8387F0, added to mine: nothing
@@ -552,8 +526,8 @@ void RA3Player::transferAssetsFromThat( Player *that )
 		const Bool queuesStop = isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSFER_QUEUE_OLD" ) );
 		for (Object *obj : all)
 		{
-			if (ProductionUpdateInterface *queue = queuesStop ? firstQueueOf( obj ) : nullptr)
-				queue->cancelAndRefundAllProduction();
+			if (queuesStop)
+				RA3ProductionUpdate::giveUpFirstQueue( obj );
 			obj->setTeam( mine );
 		}
 		if (TheRA3UpgradeCenter)
@@ -648,7 +622,7 @@ void RA3Player::processCreateTeamGameMessage( Int hotkeyNum, const GameMessage *
 	RA3Scripts::noteControlGroupMade( this );
 }
 
-/// (83EDD0, E1) each living member is selected beside what is, with the checks of any selection
+/// (83EDD0, E1) each living member is one of the selected, and is then selected as any other is: that may refuse it, but it stays among them
 void RA3Player::processAddTeamGameMessage( Int hotkeyNum )
 {
 	if (!isNew( GGC_LOGIC_ENV( "GGC_RA3_GROUP_ADD_OLD" ) ))
@@ -661,7 +635,12 @@ void RA3Player::processAddTeamGameMessage( Int hotkeyNum )
 		return;
 	const VecObjectPtr members = group->getLiveObjects();
 	for (Object *member : members)
+	{
 		TheGameLogic->selectObject( member, FALSE, getPlayerMask() );
+		const std::vector<ObjectID> selected = getSelectedIDs();
+		if (std::find( selected.begin(), selected.end(), member->getID() ) == selected.end())
+			selectToo( member );
+	}
 }
 
 //=============================================================================

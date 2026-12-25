@@ -30,6 +30,10 @@ public:
 	virtual const char *getTypeName() const override { return "TintObjects"; }
 	virtual Say sayAbout(const Object *, const Object *, Int) const override { return SAY_ACCEPTS; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const override;
+	virtual void strikePlace(const RA3WeaponHitContext &hit) const override;
+	/// (7DB1D0) only with a Radius
+	virtual Bool takesPlace(const RA3WeaponHitContext &hit) const override { return m_radius > 0.0f && RA3WeaponEffectNugget::takesPlace(hit); }
 	
 	Real m_preColorSec = 2.0f;		///< PreColorTime
 	Real m_postColorSec = 2.0f;		///< PostColorTime
@@ -37,6 +41,9 @@ public:
 	Real m_frequency = 1.0f;
 	Real m_amplitude = 1.0f;
 	RGBColor m_tintColor = {0.5f, 0.0f, 0.5f};
+
+private:
+	void tint(Object *victim) const;		///< 714890
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;

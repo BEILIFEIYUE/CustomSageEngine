@@ -23,6 +23,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3GrapplingHookNugget.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 
 #include "Common/GlobalData.h"
 #include "Common/SageBinaryBinder.h"
@@ -43,6 +44,24 @@
 #include <vector>
 
 using namespace RA3WeaponVictims;
+
+/// 79C1F0 (E1): one that is being dragged only by the shooter who drags it; then as its damage. GGC_RA3_NUGGET_LAND_OLD=1: any
+Bool RA3GrapplingHookNugget::legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const
+{
+	const RA3GrapplingHookUpdate *hook = landsOwn() && RA3WeaponStatuses::isOn(victim, "IS_BEING_DRAGGED") ? RA3GrapplingHookUpdate::of(source) : nullptr;
+	return (hook == nullptr || hook->getHooked() == victim->getID()) && RA3DamageNugget::legalAgainst(source, victim, depth, isForced);
+}
+
+/// 7CF9E0 (E1): its damage; then the shooter's hook takes the object, unless it has it. (Not here: 717480, its machine told of the target)
+void RA3GrapplingHookNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	const ObjectID id = victim->getID();
+	RA3DamageNugget::executeOnImpact(hit);
+	victim = TheGameLogic->findObjectByID(id);
+	RA3GrapplingHookUpdate *hook = RA3GrapplingHookUpdate::of(TheGameLogic->findObjectByID(hit.sourceID));
+	if (hook != nullptr && victim != nullptr && hook->getHooked() != id)
+		hook->hook(victim);
+}
 
 void RA3GrapplingHookNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {

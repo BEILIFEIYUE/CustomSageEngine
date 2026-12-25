@@ -12,11 +12,15 @@
 timebase: 15
 faction: Japan Allies
 0: anchor at 1520 1980
-1: rankpoints 360
+# (2026-12-25: the protocol needs its forerunners and their points, bought as in cold_leech.txt)
+1: rankpoints 1440
+2: protocol PlayerTech_Japan_EnhancedKamikaze
+2: protocol PlayerTech_Japan_NavalPower
+3: protocol PlayerTech_Japan_Ambush
 3: protocol PlayerTech_Japan_PointDefenseDrones
 10: spawn t1 me JapanAntiVehicleVehicleTech1 near start 300 300 facing 0
 10: everyone stance HOLD_FIRE
-20: spellbook ability RA3_SpecialPower_PointDefenseDrones t1
+20: spellbook ability RA3_SpecialPower_PointDefenseDrones near t1 0 0
 30: expect objects JapanPointDefenseDrone = 1
 30: find dr JapanPointDefenseDrone near t1 0 0
 every 5: report t1 dr

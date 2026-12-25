@@ -178,7 +178,9 @@ public:
 	};
 
 	virtual Bool keepsTreeDrawables() const { return FALSE; }		///< an optimized tree is drawn by its own drawable, not the tree buffer
+	virtual Bool waypointsHaveHeights() const { return FALSE; }		///< what the map gives a waypoint is its height over the ground
 	virtual Bool hasOneWaterLevel() const { return FALSE; }			///< the map's one level counts everywhere, not only inside its water areas
+	virtual Bool flattenGround( const Object *building ) { return FALSE; }		///< under a building put down. TRUE: done its own way
 	virtual Bool capsRoundGround() const { return FALSE; }			///< under a round building too the ground only goes down, never up
 	virtual Bool buildsOnWater() const { return FALSE; }			///< a building over water floats: the ground under it is not flattened
 	virtual void revealWithoutGameInfo( const Player *observer ) { }	///< a map without start slots begins: what its players know of it

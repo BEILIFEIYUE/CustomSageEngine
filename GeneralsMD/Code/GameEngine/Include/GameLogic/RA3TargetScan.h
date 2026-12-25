@@ -47,6 +47,10 @@ Bool ignoresPriorities();
 	more; its passengers' priorities count for a container; 0 is never attacked. GGC_RA3_AREA_PRIORITY_OLD=1: AI::findClosestEnemy */
 Object *findByPriority( const Object *me, Real range, const AttackPriorityInfo &priorities, PartitionFilter *extra );
 
+/** 814480 whole: by findByPriority, or without priorities the nearest; never one that runs off the map (the status FLEE_OFF_MAP, 54).
+	GGC_RA3_AREA_FLEEING_OLD=1: that one too. GGC_RA3_AREA_CLOSEST_OLD=1: without priorities find */
+Object *findInArea( const Object *me, const AttackPriorityInfo *priorities, PartitionFilter *area );
+
 /// how far it looks (factors: AI's AI_VISIONFACTOR_*): in a container its longest weapon range; asleep 0
 Real vision( const Object *obj, Int factors );
 

@@ -597,6 +597,8 @@ void report(UnsignedInt frame)
 //   uimove <unit> <where>              (P-F PF-10: the unit selected, the local player's click on the ground there as the
 //                                       interface takes it (CommandTranslator: a move; under rules 4 refused when nobody
 //                                       selected reaches it); "[ra3scenario] uimove ...: issued <message> | refused")
+//   ordermode <0 | 1 | 2 | 3>          (the local player's orders from now on: at once, behind what is ordered, into a plan; 3: the plan
+//                                       dropped. As RA3Plan sends it: MSG_RA3_ORDER_MODE)
 //   uimoveclient <unit> <where>        (E161 12-06, PT6-8: as uimove, asked as the interface asks it, outside the logic's update
 //                                       (GameLogic's in-update flag off while it asks; the logic's own queries before and after as
 //                                       ever): "[ra3scenario] uimoveclient ...: issued <message> | refused")
@@ -3256,6 +3258,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			m = s_uiClient.scenarioMoveOrder(&at, CommandTranslator::DO_COMMAND);
 		}
 		scn("t=%u uimoveclient %s at %.1f %.1f: %s %d", t, w[1].c_str(), at.x, at.y, m == GameMessage::MSG_INVALID ? "refused" : "issued", (int)m);
+		return;
+	}
+	if (w[0] == "ordermode" && w.size() >= 2)
+	{
+		RA3Commands::postOrderMode(atoi(w[1].c_str()));
+		scn("t=%u ordermode %s", t, w[1].c_str());
 		return;
 	}
 	// (P-F PF-10) uimove <unit> <where>: the unit selected, a click on the ground there through the interface (a move)
@@ -6230,7 +6238,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				if (!spm)
 					scn("t=%u line %d: %s has no ability %s", t, c.line, w[0].c_str(), w[2].c_str());
 				else
-					spm->setReadyFrame(TheGameLogic->getFrame());
+					spm->setReadyNow();
 				continue;
 			}
 			if (w[1] == "ability" && w.size() >= 3)
@@ -6267,11 +6275,20 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 						more.insert(more.begin(), at);
 						spm->doSpecialPowerAtPoints(more.data(), static_cast<Int>(more.size()), 0);
 					}
+					else if (RA3SpecialPowerModule::ra3FireOn())	// (as a player's order: what it needs is asked)
+						RA3SpecialPowerModule::order(o, sp, nullptr, &at, angle, 0);
 					else
 						spm->doSpecialPowerAtLocation(&at, angle, 0);
 				}
 				else if (Object *target = w.size() >= 4 ? unitByName(w[3]) : nullptr)
-					spm->doSpecialPowerAtObject(target, 0);
+				{
+					if (!RA3SpecialPowerModule::ra3FireOn())
+						spm->doSpecialPowerAtObject(target, 0);
+					else if (sp->ra3TargetAllows(target))
+						RA3SpecialPowerModule::order(o, sp, target, nullptr, INVALID_ANGLE, 0);
+				}
+				else if (RA3SpecialPowerModule::ra3FireOn())
+					RA3SpecialPowerModule::order(o, sp, nullptr, nullptr, INVALID_ANGLE, 0);
 				else
 					spm->doSpecialPower(0);
 				continue;

@@ -3514,6 +3514,12 @@ void SageAIAttackMoveStateMachine::loadPostProcess()
 /// 816990 / 8088E0: the rows 0, 39, 10, all going to 0: as 1.12
 SageAIAttackMoveStateMachine::SageAIAttackMoveStateMachine(Object *owner, AsciiString name) : SageStateMachine(owner, name)
 {
+	if (plainStates112())
+	{
+		// (8088E0) 39 is never gone to (73ACA0 finds no crate), 10 only at a target, and none of Red Alert 3's objects with these states has a weapon
+		defineState( AI_IDLE, newInstance(RA3AttackMoveRestState)( this ), AI_IDLE, AI_IDLE );
+		return;
+	}
 	// order matters: first state is the default state.
 	defineState( AI_IDLE, newInstance(SageAIIdleState)( this, SageAIIdleState::DO_NOT_LOOK_FOR_TARGETS ), AI_IDLE, AI_IDLE );
 	defineState( AI_PICK_UP_CRATE, newInstance(SageAIPickUpCrateState)( this ), AI_IDLE, AI_IDLE );
@@ -5343,13 +5349,15 @@ void SageAIEnterState::crc( Xfer *xfer )
 void SageAIEnterState::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 1;
+  XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !plainEnter112() ? 1 : 2;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
 	SageAIInternalMoveToState::xfer(xfer);
 
 	xfer->xferObjectID(&m_entryToClear);
+	if (version >= 2)
+		xfer->xferUnsignedInt(&m_letsGoAt);
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -5362,6 +5370,8 @@ void SageAIEnterState::loadPostProcess()
 /// 81B9B0: as 1.12 but for the goal point (the container's vt+324 there)
 StateReturnType SageAIEnterState::onEnter()
 {
+	if (plainEnter112())
+		return enterEnter112();
 	m_entryToClear = INVALID_ID;
 
 	Object* obj = getMachineOwner();
@@ -5397,6 +5407,11 @@ StateReturnType SageAIEnterState::onEnter()
 /// 824D40: as 1.12
 void SageAIEnterState::onExit( StateExitType status )
 {
+	if (plainEnter112())
+	{
+		exitEnter112();
+		return;
+	}
 	Object* obj = getMachineOwner();
 	SageAIInternalMoveToState::onExit( status );
 
@@ -5429,6 +5444,8 @@ void SageAIEnterState::onExit( StateExitType status )
 /// 830760
 StateReturnType SageAIEnterState::update()
 {
+	if (plainEnter112())
+		return updateEnter112();
 
 	// update the goal position to coincide with the GoalObject
 	Object* obj = getMachineOwner();
@@ -7802,8 +7819,9 @@ StateReturnType SageAIAttackAreaState::update()
 		PartitionFilterPolygonTrigger polyFilter(ai->getAreaToGuard());
 
 		// do NOT do line of sight check - we want to find everything
-		const Bool ranked = RA3TargetScan::on() && info != nullptr && info != TheScriptEngine->getDefaultAttackInfo();
-		Object *victim = ranked ? RA3TargetScan::findByPriority( owner, 9999.9f, *info, &polyFilter ) : huntLook( owner, info, &polyFilter );
+		Object *victim = RA3TargetScan::on()
+			? RA3TargetScan::findInArea( owner, info != TheScriptEngine->getDefaultAttackInfo() ? info : nullptr, &polyFilter )
+			: huntLook( owner, info, &polyFilter );
 		m_attackMachine->setGoalObject( victim );
 
 		if (m_attackMachine->getCurrentStateID() == AI_IDLE && victim)

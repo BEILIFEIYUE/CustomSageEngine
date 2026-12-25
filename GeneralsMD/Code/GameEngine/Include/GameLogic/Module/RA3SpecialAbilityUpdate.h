@@ -209,6 +209,7 @@ public:
 	virtual Bool isActive() const override { return m_state != STATE_IDLE; }
 	virtual Bool isPowerCurrentlyInUse() const override { return m_state != STATE_IDLE && !ra3CanRetriggerReplace(); }
 	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate == sp; }
+	virtual Bool ra3CanUseAt( const Coord3D *at, Real angle ) const override;
 	Bool ra3CanRetriggerReplace() const;
 
 	virtual UpdateSleepTime update() override;

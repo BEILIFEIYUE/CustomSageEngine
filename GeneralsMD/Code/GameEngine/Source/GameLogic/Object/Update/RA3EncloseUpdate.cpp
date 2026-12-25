@@ -19,6 +19,9 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
+#include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "Common/SageGame.h"
 #include <vector>
 #include "Common/GlobalData.h"	// (rules 4, E101 11-30, the garrison aura package)
@@ -117,9 +120,85 @@ void RA3EncloseUpdate::letZoneGo()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (7D8EA0) every frame while it lives: those of the last look go, then all within its radius (3D, centre to centre) that its filter takes
-	are in its zone; the later dome has one that is in two. NOT DONE: shots (7A0900: one whose firer is not in this zone is destroyed;
-	7D8C40: so is one let go that comes to another zone), our projectiles meet the domes in their own updates */
+Bool RA3EncloseUpdate::zonesOn()
+{
+	return ra3EncloseZonesOn();
+}
+
+//-------------------------------------------------------------------------------------------------
+const RA3EncloseUpdate *RA3EncloseUpdate::of(const Object *dome)
+{
+	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
+	return dome != nullptr ? static_cast<const RA3EncloseUpdate *>(dome->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// not its EnclosureRadius: nothing here reads that. (A dome that is no ring: that)
+//-------------------------------------------------------------------------------------------------
+Real RA3EncloseUpdate::reach() const
+{
+	const RA3EncloseUpdateModuleData *d = getRA3EncloseUpdateModuleData();
+	return d->m_ra3RingInnerRadius > 0.0f ? d->m_ra3RingInnerRadius : d->m_radius;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EncloseUpdate::shotStops(const Object *dome, const Coord3D &at, const Coord3D &turned)
+{
+	const RA3EncloseUpdate *its = of(dome);
+	if (its == nullptr || its->getRA3EncloseUpdateModuleData()->m_hitFX == nullptr)
+		return;
+	Vector3 way(turned.x, turned.y, turned.z);
+	way.Normalize();
+	Matrix3D facing;
+	facing.buildTransformMatrix(Vector3(at.x, at.y, at.z), way);
+	SageFXList::doFXPos(its->getRA3EncloseUpdateModuleData()->m_hitFX, &at, &facing);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (79EA50: 6 UNRESISTABLE, 1 NORMAL) a dome's end of a shot: it dies, it does not go off
+static void endShot(Object *shot, ObjectID dome)
+{
+	DamageInfo end;
+	end.in.m_damageType = DAMAGE_UNRESISTABLE;
+	end.in.m_deathType = DEATH_NORMAL;
+	end.in.m_sourceID = dome;
+	end.in.m_amount = shot->getBodyModule()->getMaxHealth();
+	end.in.m_kill = TRUE;
+	shot->attemptDamage(&end);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7D8C40 (E1): those of the last look go. A shot among them, 10 further on the way of its last step (its interface's slot 5), must
+	* still be in its own zone: one that leaves the dome it was fired in ends there */
+//-------------------------------------------------------------------------------------------------
+void RA3EncloseUpdate::leaveZone()
+{
+	for (const ObjectID id : m_zone)
+	{
+		Object *shot = TheGameLogic->findObjectByID(id);
+		if (shot == nullptr || shot->isEffectivelyDead() || !shot->isKindOf(KINDOF_PROJECTILE))
+			continue;
+		Coord3D from, to;
+		const RA3BezierProjectileUpdate *curve = RA3BezierProjectileUpdate::of(shot);
+		const RA3ProjectileUpdate *shell = RA3ProjectileUpdate::of(shot);
+		if (curve != nullptr ? !curve->ra3SweepSegment(from, to) : shell == nullptr || !shell->ra3SweepSegment(from, to))
+			continue;
+		Coord3D way = to;
+		way.sub(from);
+		way.normalize();
+		way.scale(10.0f);
+		to.add(way);
+		if (placeInOtherZone(shot, to))
+			endShot(shot, getObject()->getID());
+	}
+	letZoneGo();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7D8EA0 (E1 + E2): every frame while it lives. Those of the last look go (leaveZone); then all within its reach that its filter takes are
+	* in its zone, by their places in 3D (7A0900); the later dome has one that is in two. The shots after all the others: one whose firer is
+	* in the same zone is in it too, any other ends */
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3EncloseUpdate::update()
 {
 	Object *dome = getObject();
@@ -131,16 +210,31 @@ UpdateSleepTime RA3EncloseUpdate::update()
 	if (dome->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;	// (what it had stays its: 7D8EA0 does nothing then)
 
-	letZoneGo();
+	leaveZone();
 	const RA3EncloseUpdateModuleData *d = getRA3EncloseUpdateModuleData();
-	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(dome, d->m_radius, FROM_CENTER_3D);
+	auto takeIn = [&](const Object *in)
+	{
+		s_zones[in->getID()] = id;
+		m_zone.push_back(in->getID());
+	};
+	std::vector<Object *> shots;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(dome, reach(), FROM_CENTER_3D);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *in = iter->first(); in != nullptr; in = iter->next())
 	{
-		if (in == dome || in->isKindOf(KINDOF_PROJECTILE) || !d->m_filter.matches(in, dome))
+		if (in == dome || !d->m_filter.matches(in, dome))
 			continue;
-		s_zones[in->getID()] = id;
-		m_zone.push_back(in->getID());
+		if (in->isKindOf(KINDOF_PROJECTILE))
+			shots.push_back(in);
+		else
+			takeIn(in);
+	}
+	for (Object *shot : shots)
+	{
+		if (zoneOf(TheGameLogic->findObjectByID(shot->getProducerID())) == id)
+			takeIn(shot);
+		else if (!shot->isEffectivelyDead())
+			endShot(shot, id);
 	}
 	return UPDATE_SLEEP_NONE;
 }
@@ -150,36 +244,6 @@ ObjectID RA3EncloseUpdate::zoneOf(const Object *obj)
 {
 	const std::map<ObjectID, ObjectID>::const_iterator it = obj != nullptr ? s_zones.find(obj->getID()) : s_zones.end();
 	return it != s_zones.end() ? it->second : INVALID_ID;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3EncloseUpdate::endsShot(const Object *shot, const Object *firer, const Coord3D &next, ObjectID *dome)
-{
-	if (shot == nullptr || !ra3EncloseZonesOn())
-		return FALSE;
-	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
-	const ObjectID home = zoneOf(firer);
-	const Coord3D &at = *shot->getPosition();
-	for (const ObjectID id : s_domes)
-	{
-		const Object *over = TheGameLogic->findObjectByID(id);
-		const RA3EncloseUpdate *module = over != nullptr && !over->isEffectivelyDead() ?
-			static_cast<const RA3EncloseUpdate *>(over->findUpdateModule(key)) : nullptr;
-		if (module == nullptr)
-			continue;
-		const RA3EncloseUpdateModuleData *d = module->getRA3EncloseUpdateModuleData();
-		const Coord3D &middle = *over->getPosition();
-		const Real dx = at.x - middle.x, dy = at.y - middle.y, dz = at.z - middle.z;
-		if (dx * dx + dy * dy + dz * dz > d->m_radius * d->m_radius || !d->m_filter.matches(shot, over))
-			continue;
-		const Object *there = home == id ? domeAt(next) : nullptr;
-		if (home == id && there == over)
-			continue;
-		if (dome != nullptr)
-			*dome = id;
-		return TRUE;
-	}
-	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

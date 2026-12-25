@@ -30,6 +30,8 @@ class RA3ParalyzeNugget : public RA3WeaponEffectNugget
 public:
 	virtual const char *getTypeName() const override { return "Paralyze"; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const override;
+	virtual void strikePlace(const RA3WeaponHitContext &hit) const override;
 	
 	static const Int kTypeTemporarilyBusy = -2;
 	Real m_arc = 360.0f;				///< EffectArc, degrees
@@ -43,6 +45,9 @@ public:
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
 
+	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
+
 private:
+	void paralyze(const RA3WeaponHitContext &hit, Object *victim) const;	///< 7D78E0, 7CFA60
 	UnsignedInt duration() const;
 };

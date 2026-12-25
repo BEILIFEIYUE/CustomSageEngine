@@ -74,6 +74,8 @@ void RA3ActivateLaserNugget::onWeaponFired(const RA3WeaponTemplate *weapon, cons
 	hit.primaryVictimID = victim ? victim->getID() : INVALID_ID;
 	hit.impactPos = targetPos;
 	hit.bonus = &bonus;
+	if (landsOwn() && !(victim != nullptr ? takes(hit, victim) : takesPlace(hit)))	// (NUG-16: 75A5D0)
+		return;
 	executeOnImpact(hit);
 }
 

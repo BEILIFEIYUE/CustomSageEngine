@@ -70,12 +70,16 @@ every 15: report ba bb bc1 bc2 hp hq
 400: expect hp healthpct = 100
 # C2: over another one
 90: expect hq height > 100
-102: s fire RA3_JapanBalloonBombDropWeapon hq
-102: find bc2 JapanBalloonBomb near hq 0 0
-102: report bc2
+# (2026-12-25, 62_4: 7138F0, 78CDE0, 75A5D0, E1: the drop weapon does not take what flies, aimed at the Twinblade itself it drops nothing. The
+# game drops it on a place: here on a man under the Twinblade, 60 frames later, for it starts 350 over the ground and not over the Twinblade)
+95: spawn tc enemy AlliedAntiInfantryInfantry near start -650 800 facing 180
+95: everyone stance HOLD_FIRE
+162: s fire RA3_JapanBalloonBombDropWeapon tc
+162: find bc2 JapanBalloonBomb near tc 0 0
+162: report bc2
 # (2026-12-24: the Twinblade under it still nears its height by the original's step, the bomb starts so much lower: 3 frames sooner)
 270: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 alive
-277: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 dead
+283: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 dead   # (277 before: up to 6 frames, the man's half height)
 270: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 height > 100
 400: ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect hq healthpct < 100
 400: ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect hq healthpct = 100

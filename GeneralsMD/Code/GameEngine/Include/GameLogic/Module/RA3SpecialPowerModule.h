@@ -51,6 +51,9 @@ public:
 	virtual Bool isActive() const = 0;
 	virtual Bool doesSpecialPowerUpdatePassScienceTest() const { return TRUE; }
 	virtual Bool isPowerCurrentlyInUse() const = 0;
+	virtual Bool ra3IsForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const = 0;
+	/// (its +24, for 7204C0) may the power be used at the place, turned so (INVALID_ANGLE: no turn asked for); nullptr: nowhere
+	virtual Bool ra3CanUseAt( const Coord3D *at, Real angle ) const { return TRUE; }
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -82,6 +85,7 @@ public:
 	RA3ObjectFilter m_canAffectFilter;
 	AsciiString m_setModelCondition;
 	UnsignedInt m_setModelConditionTime = 0;
+	UnsignedInt m_setModelConditionMs = 0;		///< (what it is made of; 0: not known)
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -107,6 +111,7 @@ public:
 	void onSpecialPowerCreation();
 	void onPlayerTechUnlocked();
 	void setReadyFrame( UnsignedInt frame );
+	void setReadyNow();
 	void pauseCountdown( Bool pause );
 	virtual void doSpecialPower( UnsignedInt commandOptions );
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions );
@@ -115,7 +120,7 @@ public:
 	virtual void doSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions );
 	/// recharge: FALSE: its ability starts it at its end (StartRechargeOnExit)
 	void markSpecialPowerTriggered( const Coord3D *location, Bool recharge = TRUE );
-	void startPowerRecharge();
+	void startPowerRecharge( Real part = 1.0f );
 	const AudioEventRTS &getInitiateSound() const;
 	/// the owner's voice for this power, from the template's four voice names at firstSlot (0: when ordered, 4: when it starts);
 	/// nullptr: none
@@ -136,7 +141,7 @@ public:
 	static Bool isUpdateForPower( const BehaviorModule *m, const RA3SpecialPowerTemplate *sp );
 
 	static Bool ra3TargetValid( const Object *user, const RA3SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
-								Bool only83FA00 = FALSE );
+								Bool only83FA00 = FALSE, Real angle = INVALID_ANGLE );
 	static Bool ra3PathLineOn();
 	static Bool ra3PointsUncheckedOn();
 	static Bool ra3DisablePauseOn();
@@ -156,12 +161,29 @@ public:
 	void setIgnoreRequirements( Bool ignore ) { m_ignoreRequirements = ignore; }
 	Bool ignoresRequirements() const { return m_ignoreRequirements; }
 
+	/// (7176C0) an order for the user's power; FALSE: not taken
+	static Bool order( Object *user, const RA3SpecialPowerTemplate *sp, Object *target, const Coord3D *at, Real angle, UnsignedInt options, Bool unasked = FALSE );
+	virtual Bool ra3CanUse( const Coord3D *at ) const;		///< (7204C0) ready or not
+	Bool ra3UpdateAllows( const Coord3D *at, Real angle ) const;		///< (7204C0's last question)
+	Bool meetsRequirements( Bool moneyToo ) const;			///< (70A610)
+	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
+	static Bool ra3ChargeOn();
+	static Bool ra3FireOn();
+
 	static Bool s_ra3FromAI;
 
 protected:
 	virtual void onTriggerSpecialPower( const Coord3D *location ) { (void)location; }
 
-	Bool initiateIntentToDoSpecialPower( const Object *targetObj, const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions );
+	void startCounting();
+	void startSharedClock( Player *player );
+	UnsignedInt reloadFrames() const;
+	UnsignedInt chargeFrames() const;
+	UnsignedInt sharedFrames() const;
+	void begin( Object *target, const Coord3D *at, UnsignedInt options );
+	void fire( const Coord3D *at, const Coord3D *fxAt );
+	void giveTo( Object *target );
+	void giveAround( const Coord3D *at );
 	void triggerSpecialPower( const Coord3D *location, Bool recharge = TRUE );
 	Bool ra3CanAfford() const;
 	Bool isBlockedByDisabled() const;
@@ -170,8 +192,26 @@ protected:
 	Bool ra3SharedSyncOnCreation();
 	Int ra3ReloadFrames() const;
 	static Bool ra3ReloadTruncOn( const RA3SpecialPowerTemplate *sp );
+
+	// RA3SpecialPowerModuleOld.inl
+	void constructOld();
+	void setReadyFrameOld( UnsignedInt frame );
+	void onSpecialPowerCreationOld();
+	void onPlayerTechUnlockedOld();
+	Bool isReadyOld() const;
+	Real getPercentReadyOld() const;
+	UnsignedInt getReadyFrameOld() const;
+	void startPowerRechargeOld();
+	Bool initiateIntentToDoSpecialPowerOld( const Object *targetObj, const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions );
+	void triggerSpecialPowerOld( const Coord3D *location, Bool recharge );
 	void createViewObject( const Coord3D *location );
 	void aboutToDoSpecialPower( const Coord3D *location );
+	Bool ra3SharedSourceUsableOld() const;
+	static void chargeOnBuiltOld( Object *obj );
+	void doSpecialPowerOld( UnsignedInt commandOptions );
+	void doSpecialPowerAtObjectOld( Object *obj, UnsignedInt commandOptions );
+	void doSpecialPowerAtLocationOld( const Coord3D *loc, Real angle, UnsignedInt commandOptions );
+	void doSpecialPowerAtPointsOld( const Coord3D *points, Int count, UnsignedInt commandOptions );
 
 	UnsignedInt m_availableOnFrame = 0;
 	Int m_pausedCount = 0;
@@ -179,4 +219,5 @@ protected:
 	Real m_pausedPercent = 0.0f;
 	UnsignedInt m_chargeFrames = 0;
 	Bool m_ignoreRequirements = FALSE;
+	Bool m_firedByScript = FALSE;			///< (+64) not ready till it is over
 };

@@ -85,6 +85,8 @@ public:
 	virtual Bool isPowerCurrentlyInUse() const override { return m_state != STATE_IDLE; }
 	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3EjectPassengersUpdateModuleData()->m_specialPowerTemplate == sp; }
 
+	virtual Bool ra3CanUseAt( const Coord3D *at, Real angle ) const override;
+
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual void onDelete() override;

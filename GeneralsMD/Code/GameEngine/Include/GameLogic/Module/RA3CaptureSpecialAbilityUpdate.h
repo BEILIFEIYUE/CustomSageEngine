@@ -55,6 +55,7 @@ public:
 	// RA3SpecialPowerUpdateInterface
 	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
+	virtual Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const override { return sp != nullptr && getRA3CaptureSpecialAbilityUpdateModuleData()->m_specialPowerTemplate == sp; }
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return m_active; }

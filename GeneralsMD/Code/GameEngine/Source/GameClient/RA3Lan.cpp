@@ -42,7 +42,7 @@
 
 #include <cstdarg>
 #include <cstdio>
-#include <set>
+#include <vector>
 
 extern Bool LANbuttonPushed;
 extern Bool LANSocketErrorDetected;
@@ -753,8 +753,23 @@ bool RA3Lan::setSlot(int index, const char *state, const char *personality, Asci
 
 namespace
 {
-/// a slot's faction, colour, team, start position, checked as the host checks a player's asking (OnGameOptions);
-/// -3: unchanged
+/// GGC_RA3_LAN_RULES_OLD=1: the setup's rules as Zero Hour's screens have them
+bool ownRules()
+{
+	static const char *old = getenv("GGC_RA3_LAN_RULES_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (6537C0, E1) the host gives a start position away: whoever had it has none now
+void vacate(LANGameInfo *game, Int position, Int except)
+{
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		if (i != except && game->getConstSlot(i)->getStartPos() == position)
+			game->getSlot(i)->setStartPos(-1);
+}
+
+/** a slot's faction, colour, team and start position; -3: as it is. (665280, 6537C0, 653580, E1) the numbers in range; an observer has no
+	colour, no place and no team (62C8D0). That a colour is one player's only: ours, 1.12's place for it was not found */
 bool setOptions(LANGameInfo *game, Int index, Int faction, Int color, Int team, Int position, AsciiString &why)
 {
 	LANGameSlot *slot = game->getLANSlot(index);
@@ -799,6 +814,8 @@ bool setOptions(LANGameInfo *game, Int index, Int faction, Int color, Int team, 
 			why.format("no start position %d", position + 1);
 			return false;
 		}
+		if (ownRules())
+			vacate(game, position, index);
 		for (Int i = 0; i < MAX_SLOTS; ++i)
 			if (i != index && game->getConstSlot(i)->getStartPos() == position)
 			{
@@ -905,9 +922,57 @@ bool RA3Lan::accept(AsciiString &why)
 	return true;
 }
 
+namespace
+{
+/// (632550, E1) who is in the game: the people who play, the computers, and the first of the people without the map, or who has not accepted
+struct Present
+{
+	Int players = 0;
+	Int computers = 0;
+	const GameSlot *withoutMap = nullptr;
+	const GameSlot *undecided = nullptr;
+
+	explicit Present(const LANGameInfo *game)
+	{
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			const GameSlot *slot = game->getConstSlot(i);
+			if (slot->isAI())
+				++computers;
+			if (!slot->isHuman())
+				continue;
+			if (slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
+				++players;
+			if (withoutMap == nullptr && !slot->hasMap())
+				withoutMap = slot;
+			if (undecided == nullptr && !slot->isAccepted())
+				undecided = slot;
+		}
+	}
+};
+
+/// (B2CC30, E1) every start position somebody has is one of the map's, and his alone
+bool placesRight(const LANGameInfo *game, Int places)
+{
+	std::vector<bool> taken(static_cast<size_t>(MAX_SLOTS), false);
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const Int at = game->getConstSlot(i)->getStartPos();
+		if (at == -1)
+			continue;
+		if (at < 0 || at >= places || at >= MAX_SLOTS || taken[static_cast<size_t>(at)])
+			return false;
+		taken[static_cast<size_t>(at)] = true;
+	}
+	return true;
+}
+}
+
 bool RA3Lan::start(AsciiString &why)
 {
-	// as Zero Hour's setup screen's start (StartPressed)
+	// (B2CEA0, E1) in this order: it is not starting already and we are the host, who agrees to it; enough people play (one, GUI:NEEDHUMANPLAYERS:
+	// how many 1.12 wants in its LAN games is set where the screen is made, not read); no more play than the map has places for
+	// (LAN:TOOMANYPLAYERS); the places are right (B2CC30); everybody, the ones who only watch too, agrees
 	LANGameInfo *game = mySetup(why, TRUE);
 	if (!game)
 		return false;
@@ -917,51 +982,36 @@ bool RA3Lan::start(AsciiString &why)
 		return false;
 	}
 	game->getLANSlot(0)->setAccept();
-	Int users = 0, humans = 0;
-	std::set<Int> teams;
-	Int alone = 0;
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		const GameSlot *slot = game->getConstSlot(i);
-		if (!slot->isOccupied() || slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER)
-			continue;
-		++users;
-		if (slot->isHuman())
-			++humans;
-		if (slot->getTeamNumber() >= 0)
-			teams.insert(slot->getTeamNumber());
-		else
-			++alone;
-	}
+	const Present present(game);
 	const MapMetaData *md = TheMapCache->findMap(game->getMap());
-	if (!md || md->m_numPlayers < users)
-	{
-		why.format("%d players on a map for %d", users, md ? md->m_numPlayers : 0);
-		return false;
-	}
-	// (2026-10-28) one player is enough, and one side (all on a team): no opponent needed (a game of one side goes on,
-	// VictoryConditions; Zero Hour's sandbox, m_netMinPlayers 1); it took two sides before
-	if (users < 1)
+	const Int places = md != nullptr ? md->m_numPlayers : 0;
+	if (present.players + (ownRules() ? 0 : present.computers) < 1)
 	{
 		why = "nobody plays";
 		return false;
 	}
-	(void)alone;
-	for (Int i = 0; i < MAX_SLOTS; ++i)
+	if (present.players + present.computers > places)
 	{
-		const GameSlot *slot = game->getConstSlot(i);
-		if (slot->isHuman() && !slot->hasMap())
-		{
-			why.format("%s does not have the map", utf8(slot->getName()).c_str());
-			return false;
-		}
-		if (slot->isHuman() && !slot->isAccepted())
-		{
-			why.format("%s has not accepted", utf8(slot->getName()).c_str());
-			return false;
-		}
+		why.format("%d players on a map for %d", present.players + present.computers, places);
+		return false;
 	}
-	(void)humans;
+	if (ownRules() && !placesRight(game, places))
+	{
+		game->resetStartSpots();
+		sendSetup(game);
+		why = "the start positions were not right: they are free again";
+		return false;
+	}
+	if (present.withoutMap != nullptr)
+	{
+		why.format("%s does not have the map", utf8(present.withoutMap->getName()).c_str());
+		return false;
+	}
+	if (present.undecided != nullptr)
+	{
+		why.format("%s has not accepted", utf8(present.undecided->getName()).c_str());
+		return false;
+	}
 	game->closeOpenSlots();
 	const Int seconds = TheMultiplayerSettings ? TheMultiplayerSettings->getStartCountdownTimerSeconds() : 0;
 	TheLAN->RequestGameOptions(GenerateGameOptionsString(), true);

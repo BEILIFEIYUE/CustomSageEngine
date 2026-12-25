@@ -67,6 +67,9 @@ public:
 private:
 	Bool statusesFit() const;
 	void start(const Coord3D *at, UnsignedInt lifetime);
+	void startSteps(const Coord3D &at, UnsignedInt lifetime);
+	void strikePoint(Real along);
+	UpdateSleepTime updateSteps();
 	void hit(Object *victim);
 	void playFront(Real reach) const;
 	static Bool sweepFXOld();

@@ -63,6 +63,7 @@
 //-----------------------------------------------------------------------------
 
 class Object;
+class Thing;
 class AIObject;
 class Drawable;
 class Team;
@@ -71,6 +72,19 @@ class ThingTemplate;
 //-----------------------------------------------------------------------------
 //           Type Defines
 //-----------------------------------------------------------------------------
+
+//=====================================
+/// another game's way to put a thing somewhere, in place of Thing's
+class ThingPlacing
+{
+public:
+	virtual ~ThingPlacing() {}
+	virtual void setPosition(Thing &thing, const Coord3D &at) const = 0;
+	virtual void setOrientation(Thing &thing, Real angle) const = 0;
+	virtual void setTransform(Thing &thing, const Matrix3D &transform) const = 0;
+	virtual Real heightAboveTerrain(const Thing &thing) const = 0;
+	virtual Real heightAboveTerrainOrWater(const Thing &thing) const = 0;
+};
 
 //=====================================
 // class Thing
@@ -141,6 +155,8 @@ public:
 	void setTransformMatrix( const Matrix3D *mx );												///< set the world transformation matrix
 	const Matrix3D* getTransformMatrix() const { return &m_transform; }		///< return the world transformation matrix
 
+	static void setPlacing( const ThingPlacing *placing ) { s_placing = placing; }	///< nullptr: Thing's own
+
 	void transformPoint( const Coord3D *in, Coord3D *out );								///< transform this point using the m_transform matrix of this thing
 
 protected:
@@ -156,6 +172,9 @@ protected:
 	virtual void reactToTransformChange(const Matrix3D* oldMtx, const Coord3D* oldPos, Real oldAngle) = 0;
 
 private:
+
+	friend class RA3Placing;
+	static const ThingPlacing *s_placing;
 
 	// note that it is declared 'const' -- the assumption being that
 	// since ThingTemplates are shared between many, many Things, the Thing

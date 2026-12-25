@@ -460,7 +460,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
 				const char *invalid = nullptr;
 				const Bool original = RA3OriginalReplay::active();
-				if (!RA3SpecialPowerModule::ra3TargetValid(o, sp, mode == 1 ? &place : nullptr, mode == 2 ? target : nullptr, &invalid, unchecked))
+				if (!RA3SpecialPowerModule::ra3TargetValid(o, sp, mode == 1 ? &place : nullptr, mode == 2 ? target : nullptr, &invalid, unchecked, angle))
 				{
 					if (original)
 						fprintf(stderr, "[ra3power] frame %u: would refuse %s: %s (an original replay's command: carried out)\n",

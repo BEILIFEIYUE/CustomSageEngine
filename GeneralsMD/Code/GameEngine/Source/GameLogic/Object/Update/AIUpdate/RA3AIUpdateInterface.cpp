@@ -54,6 +54,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Visibility.h"
 #include "GameLogic/RA3Scripts.h"
+#include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -84,6 +85,7 @@
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3StateMachine.h"
+#include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
@@ -235,6 +237,9 @@ TurretAIData *RA3AIUpdateModuleData::newTurretData() const
 		{ "RA3IdleScanDelay", INI::parseReal, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3IdleScanDelay) },
 		{ "RA3ReacquireDelay", INI::parseReal, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3ReacquireDelay) },
 		{ "RA3StartupDelay", INI::parseReal, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3StartupDelay) },
+		{ "RA3OwnIdleScanDelay", INI::parseReal, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3OwnIdleScanDelay) },
+		{ "RA3OwnReacquireDelay", INI::parseReal, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3OwnReacquireDelay) },
+		{ "RA3OwnStartupDelay", INI::parseReal, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3OwnStartupDelay) },
 		{ "RA3SympathyRange", INI::parseReal, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3SympathyRange) },
 		{ "RA3CanPickDynamicTargets", INI::parseBool, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3CanPickDynamicTargets) },
 		{ "RA3CanPickDynamicTargetType", INI::parseBitString32, TheRA3DynamicTargetTypeNames, offsetof(RA3AIUpdateModuleData, m_ra3CanPickDynamicTargetType) },
@@ -379,7 +384,7 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	if (xfer->getXferMode() == XFER_CRC)
 		return;
 
-	XferVersion currentVersion = 19;
+	XferVersion currentVersion = 20;	// 20: the target choosers
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	if (version >= 18)
@@ -564,6 +569,20 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 		m_combineChildren.resize( count, INVALID_ID );
 		for (ObjectID &id : m_combineChildren)
 			xfer->xferObjectID( &id );
+	}
+	if (version >= 20)
+	{
+		// (its own, then each turret's: whether there is one, and it)
+		for (Int i = -1; i < MAX_TURRETS; ++i)
+		{
+			RA3TargetRecord *chooser = i < 0 ? ra3TargetRecord() : m_turretAI[i] != nullptr ? RA3TurretAI::of(m_turretAI[i])->ra3TargetRecord() : nullptr;
+			Bool there = chooser != nullptr;
+			xfer->xferBool( &there );
+			if (there && chooser != nullptr)
+				chooser->xfer( xfer );
+			else if (there)
+				RA3TargetRecord( getObject(), RA3TargetChooserData(), nullptr, nullptr ).xfer( xfer );	// (saved with one, none now)
+		}
 	}
 }
 
@@ -878,9 +897,11 @@ Bool RA3AIUpdateInterface::ra3MachineCreating()
 
 //-------------------------------------------------------------------------------------------------
 //=============================================================================
+/// 7FF2F0 (E1): one of the turret's InvalidIdleScanObjectStatus is on its owner
 Bool RA3AIUpdateInterface::isTurretRA3Busy(WhichTurretType tur) const
 {
-	return tur != TURRET_INVALID && m_turretAI[tur] != nullptr && RA3TurretAI::of(m_turretAI[tur])->isRA3Busy();
+	const RA3TurretAI *turret = tur != TURRET_INVALID ? RA3TurretAI::of(m_turretAI[tur]) : nullptr;
+	return turret != nullptr && turret->isRA3Busy();
 }
 
 //=============================================================================
@@ -1369,35 +1390,37 @@ Bool RA3AIUpdateInterface::hasLocomotorForSurface(LocomotorSurfaceType surfaceTy
 Bool RA3AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 {
 	DEBUG_ASSERTCRASH(wst != LOCOMOTORSET_NORMAL_UPGRADED, ("never pass LOCOMOTORSET_NORMAL_UPGRADED here"));
-	if (wst == LOCOMOTORSET_NORMAL && m_upgradedLocomotors)
-		wst = LOCOMOTORSET_NORMAL_UPGRADED;
-
-	if (wst == m_curLocomotorSet)
+	const LocomotorSetType set = wst == LOCOMOTORSET_NORMAL && m_upgradedLocomotors ? LOCOMOTORSET_NORMAL_UPGRADED : wst;
+	if (set == m_curLocomotorSet)
 		return TRUE;
 
-	const UnsignedInt ra3ResubmergeUntil = m_ra3CurLocomotor != nullptr ? m_ra3CurLocomotor->ra3ResubmergeUntil() : 0;
-	const Real ra3SpeedH = m_ra3CurLocomotor != nullptr ? m_ra3CurLocomotor->getRA3SpeedHeightOffset() : 0.0f;
-	const Bool wasGround = isDoingGroundMovement();
-	if (chooseLocomotorSetExplicit(wst))
+	const RA3Locomotor *before = m_ra3CurLocomotor;
+	const UnsignedInt noDiveTill = before != nullptr ? before->ra3ResubmergeUntil() : 0;
+	const Real bySpeed = before != nullptr ? before->getRA3SpeedHeightOffset() : 0.0f;
+	const Bool onGround = isDoingGroundMovement();
+	if (!chooseLocomotorSetExplicit(set))
+		return FALSE;
+	chooseGoodLocomotorFromCurrentSet();
+	if (RA3Locomotor *now = m_ra3CurLocomotor)
 	{
-		chooseGoodLocomotorFromCurrentSet();
-		if (m_ra3CurLocomotor != nullptr && RA3Locomotor::ra3ResubmergeHoldOn())
-			m_ra3CurLocomotor->ra3SetResubmergeUntil(ra3ResubmergeUntil);
-		if (m_ra3CurLocomotor != nullptr && RA3Locomotor::ra3LocoXsdOn(getObject()))
-			m_ra3CurLocomotor->setRA3SpeedHeightOffset(ra3SpeedH);
-		const char *airTransformOld = GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD");
-		if (RA3Pathfinder::ra3Rules4Game() && !(airTransformOld != nullptr && airTransformOld[0] == '1') &&
-		    wasGround != isDoingGroundMovement() && TheAI != nullptr && TheAI->pathfinder() != nullptr &&
-		    getObject() != nullptr && !getObject()->isEffectivelyDead())
-		{
-			TheAI->pathfinder()->removePos(getObject());
-			if (isDoingGroundMovement())
-				TheAI->pathfinder()->updatePos(getObject(), getObject()->getPosition());
-		}
-		return TRUE;
+		if (RA3Locomotor::ra3ResubmergeHoldOn())
+			now->ra3SetResubmergeUntil(noDiveTill);
+		if (RA3Locomotor::ra3LocoXsdOn(getObject()))
+			now->setRA3SpeedHeightOffset(bySpeed);
 	}
 
-	return FALSE;
+	// (ours: the engine's cells know who stands on them) from the ground into the air, or back: out of its cells, or into them
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD");
+	Object *me = getObject();
+	Pathfinder *cells = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
+	if (cells != nullptr && me != nullptr && !me->isEffectivelyDead() && onGround != isDoingGroundMovement() &&
+		RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1'))
+	{
+		cells->removePos(me);
+		if (!onGround)
+			cells->updatePos(me, me->getPosition());
+	}
+	return TRUE;
 }
 
 /// 796890 (E1): a set anew from its templates, less those forbidden now; none left, or no such set: as it was. The first keeps the speed of the
@@ -1821,8 +1844,13 @@ void RA3AIUpdateInterface::ra3AimExitSet(Int kept)
 //=============================================================================
 /** 7A8350 (E1): could it move here with that set: 796890 makes it (no such set, or all of it forbidden now: no), 70CFF0 looks for one of it for
 	the ground under it. GGC_RA3_SET_WORKS_OLD=1: yes when there is no such set or it flies, and what is forbidden counts */
+/// (802610, E1: 7A9750 at once) the set for the way out of a factory (17) is taken wherever it is: with none fit the first that goes on the ground
+/// is used (73ABC0). GGC_RA3_EXIT_SET_ASKED_OLD=1: only where one of it can go. A toggle's set is still asked for: not found in the original
 Bool RA3AIUpdateInterface::ra3LocomotorSetWorksHere(LocomotorSetType set) const
 {
+	const char *askedOld = GGC_LOGIC_ENV("GGC_RA3_EXIT_SET_ASKED_OLD");
+	if (set == LOCOMOTORSET_EXITING_PRODUCTION && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !(askedOld != nullptr && askedOld[0] == '1'))
+		return TRUE;
 	const RA3LocomotorSetTemplateVector *templates = getRA3AIUpdateModuleData()->findRA3LocomotorSetVector(set);
 	if (ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_SET_WORKS_OLD") ))
 	{
@@ -2153,13 +2181,7 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 		if ((ignoreAI >= 0 && RA3WeaponStatuses::isOn(me, ignoreAI)) || (leaving >= 0 && RA3WeaponStatuses::isOn(me, leaving)) ||
 		    ra3FrozenNow())	// (the BUSY package, B2)
 			return TRUE;
-		if (m_ra3Mover == nullptr || m_locomotorGoalType == NONE)
-			return FALSE;
-		const RA3MoverPath &p = m_ra3Mover->getPath();
-		if (p.head() < 0 || p.cursor() < 0)
-			return FALSE;
-		const Int next = p.node(p.cursor()).next;
-		return p.node(next >= 0 ? next : p.cursor()).special != RA3_NODE_NORMAL;
+		return ra3NextNodeSpecial();
 	};
 	// OpenCNC (rules 4, the BUSY package B1 / B2; STAND-IN till IDA R34-01 (b): who clears status 77 at Object+0x468, 78E560?,
 	// and with ">=" or ">") the busy time's end: IGNORE_AI_COMMAND off when the busy time put it on; the frozen time's end;
@@ -2266,7 +2288,9 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	// (a frozen unit's does not, above), not only at the looks (FREEFALL is one of ra3ScanMayRun's gates: the timer stands
 	// still then, as with 837E90 not called); also at status 25's edges (RA3SpecialAbilityUpdate), our AI sleeping between.
 	// GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: at the looks only, as before
-	ra3ScanFreezeEdge();
+	// GGC_RA3_CHOOSER_OLD unset: 837E90 itself
+	if (!ra3RunTargetRecord(subMachineSleep))
+		ra3ScanFreezeEdge();
 	// OpenCNC (rules 4, G-17; 7D9F10 aiupd.c 421-440 with 802690, E1; t22d 1027 / t22c 1021, E3: the toggle the frame after
 	// the exit flags went) what was kept while it left its factory (status 93: aiDoCommand's gate, ra3HoldWhileLeaving) runs
 	// at the first AI update after 7 ended (ra3LeftFactory), before the machine: a power's order through its module, a command
@@ -2607,13 +2631,7 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	{
 		if (TheGameLogic->getFrame() >= m_ra3Firing14Until)
 		{
-			if (m_ra3Firing14Owns)
-				getObject()->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_FIRING_WEAPON));
-			if (getenv("GGC_RA3_FIRING_LOG") && getenv("GGC_RA3_FIRING_LOG")[0] == '1')
-				fprintf(stderr, "[ra3firing] f%u %u %s: IS_FIRING_WEAPON off%s\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
-						getObject()->getTemplate()->getName().str(), m_ra3Firing14Owns ? "" : " (not ours: left on)");
-			m_ra3Firing14Until = 0;
-			m_ra3Firing14Owns = FALSE;
+			ra3FiringOver();
 			RA3OCLMonitorUpdate::ra3MonitorFiringOff(getObject());	// (rules 4, E219 12-08 / 12-09, 10'-d MONITOR_SAME_FRAME: its monitor now)
 		}
 		else
@@ -2900,6 +2918,9 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 		ra3Miner->postAIUpdate(this);
 		subMachineSleep = UPDATE_SLEEP_NONE;
 	}
+
+	if (ra3OwnMovesKept() && m_ra3RestorePending && m_ra3HasStored)
+		subMachineSleep = UPDATE_SLEEP_NONE;	// (what its states asked for just now: at the next one)
 
 	if (m_completedWaypoint != nullptr)
 	{
@@ -3738,6 +3759,23 @@ Bool RA3AIUpdateInterface::ra3WeaponSlotAllowsFireInAbility( WeaponSlotType wslo
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3AIUpdateInterface::isBridgeBrokenAhead() const
+{
+	const Real LOOK_AHEAD = 40.0f, ABOVE = 20.0f;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_AHEAD_OLD");
+	const PathfindLayerEnum layer = getObject()->getLayer();
+	if (!Sage::isRedAlert3Family() || layer <= LAYER_GROUND || layer > 15 || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	RA3MoverPath &path = m_ra3Mover->getPath();
+	if (path.head() < 0)
+		return FALSE;
+	RA3MoverGameEnv env;
+	const RA3PathSample ahead = path.sampleAhead(LOOK_AHEAD, env);
+	const Coord3D at = { ahead.pos.x, ahead.pos.y, ahead.pos.z + ABOVE };
+	return RA3Pathfinder::isBridgeBrokenUnder(at);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, M2): doLocomotor's path move with Red Alert 3's mover. 7DCFD0's path case: the speed it wants (its
 	top speed at most), held down while blocked (x 0.95 a frame from the blocked speed) and let up after (from 0.3 of it,
 	x 1.4 a frame) -- Zero Hour's bump limit with the original's numbers; then Locomotor::locoUpdate_ra3Mover (7D7BA0).
@@ -3841,6 +3879,13 @@ void RA3AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 		}
 		TheAI->pathfinder()->updateLayer(obj, layer);
 	}
+	// (7D7BA0) not one that is blocked with nothing pushing it: it only turns
+	const Bool turnsOnly = stepBlocked && RA3Push::active(obj) && getRA3Disturbances().empty();
+	if (!turnsOnly && isBridgeBrokenAhead())
+	{
+		destroyPath();
+		return;
+	}
 	m_ra3CurLocomotor->locoUpdate_ra3Mover(obj, m_ra3Mover, speed, getPathExtraDistance(), stepBlocked);
 	// (78E670 -> 6B1C90, E2; t20p1_decode 2-2, E3) its position claim goes with the step, when a coordinate's whole part changed: the
 	// units that step after it this frame see where it is now (the physics moves the object there later in the frame)
@@ -3937,12 +3982,14 @@ void RA3AIUpdateInterface::guardArea( const PolygonTrigger *area, const Coord3D 
 {
 	// 7223C0 (E1): may it be sent (717410), no PROJECTILE; the second kind of what it guards if that is free, else the first; the area and the
 	// place, its middle unless one is given; no object; the root cleared, its goal the place, AI+80, state 79.
-	// Not here: the area into its target record (+168), which scans that area alone: not read to its end
+	// The area is its target record's too (+168): it looks there from now on
 	if (area == nullptr || !mayBeSent() || getObject()->isKindOf(KINDOF_PROJECTILE))
 		return;
 	m_guardTargetType[m_guardTargetType[1] == GUARDTARGET_NONE ? 1 : 0] = GUARDTARGET_AREA;
 	m_areaToGuard = area;
 	m_guardMode = mode;
+	if (RA3TargetRecord *record = ra3TargetRecord())
+		record->setArea(area);
 	if (from != nullptr)
 		m_locationToGuard = *from;
 	else
@@ -4098,8 +4145,8 @@ Bool RA3AIUpdateInterface::isAllowedToRespondToAiCommands(const AICommandParms* 
 {
 	if (m_ra3Asleep || getObject()->isEffectivelyDead())
 		return FALSE;
-	const UnsignedInt mood = getMoodMatrixValue();
-	if ((mood & MM_Controller_AI) && (mood & MM_Mood_Sleep) && parms->m_cmd != AICMD_MOVE_TO_POSITION_EVEN_IF_SLEEPING)
+	const Player *player = getObject()->getControllingPlayer();
+	if (isAsleep() && player != nullptr && player->getPlayerType() != PLAYER_HUMAN && parms->m_cmd != AICMD_MOVE_TO_POSITION_EVEN_IF_SLEEPING)
 		return FALSE;
 	return parms->m_cmdSource != CMD_FROM_PLAYER || !getRA3AIUpdateModuleData()->m_forbidPlayerCommands;
 }
@@ -4268,25 +4315,34 @@ void RA3AIUpdateInterface::ra3AbilityDropsKeptPath()
 	destroyPath();
 }
 
+/// (ours) 7D9F10 looks at its kept order (AI+784) each frame (E1: 7DA034), before its root; our update sleeps, so it is woken for this frame,
+/// or in its own update gives it now
 Bool RA3AIUpdateInterface::ra3WakeForGiveBack()
 {
-	if (!m_ra3RestorePending || !m_ra3HasStored || getObject()->isEffectivelyDead())
+	Object *me = getObject();
+	if (!m_ra3RestorePending || !m_ra3HasStored || me->isEffectivelyDead())
 		return FALSE;
 	if (m_isInUpdate)
 		return ra3GiveStoredNow();
-	TheGameLogic->friend_awakenUpdateModule(getObject(), this, TheGameLogic->getFrame());
+	const UnsignedInt now = TheGameLogic->getFrame();
+	TheGameLogic->friend_awakenUpdateModule(me, this, now);
 	if (ra3StoredLog())
-		fprintf(stderr, "[ra3stored] frame %u object %u: its AI update woken for this frame (the give-back before its machine)\n",
-			TheGameLogic->getFrame(), (unsigned)getObject()->getID());
+		fprintf(stderr, "[ra3stored] frame %u object %u: its AI update woken for this frame (the give-back before its machine)\n", now,
+			(unsigned)me->getID());
 	return TRUE;
 }
 
+/// command 0x2D with frames: 6F0310 (E1): state 42 for that long, then the one before; whose order it was before stays so (AI+80 is written
+/// by the one without frames alone). The dead are not busy. GGC_RA3_BUSY_SOURCE_OLD=1: its own (CMD_FROM_AI) from here on
 void RA3AIUpdateInterface::ra3BusyFor( UnsignedInt frames )
 {
-	if (frames == 0 || getObject()->isEffectivelyDead() || getStateMachine() == nullptr)
+	AIStateMachine *root = getStateMachine();
+	if (frames == 0 || root == nullptr || getObject()->isEffectivelyDead())
 		return;
-	setLastCommandSource( CMD_FROM_AI );
-	getStateMachine()->setTemporaryState( AI_BUSY, (Int)frames );
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BUSY_SOURCE_OLD");
+	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		setLastCommandSource( CMD_FROM_AI );
+	root->setTemporaryState( AI_BUSY, (Int)frames );
 	if (ra3StoredLog())
 		fprintf(stderr, "[ra3stored] frame %u object %u: busy for %u frames (an ability's abort)\n", TheGameLogic->getFrame(),
 			(unsigned)getObject()->getID(), frames);
@@ -4576,18 +4632,58 @@ Bool RA3AIUpdateInterface::ra3ClipFiresOn() const
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; claude_docs/pkg10_1205.md) see AIUpdate.h */
 //-------------------------------------------------------------------------------------------------
-void RA3AIUpdateInterface::ra3NoteFiring( UnsignedInt until )
+/// GGC_RA3_FIRING_EACH_OLD=1: one time for all its weapons, the latest, and status 14 left on if another had put it on
+static Bool ra3FiringEachOld()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRING_EACH_OLD");
+	return Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
+}
+
+static void ra3FiringLog( const Object *me, const char *what, UnsignedInt until )
+{
+	if (getenv("GGC_RA3_FIRING_LOG") && getenv("GGC_RA3_FIRING_LOG")[0] == '1')
+		fprintf(stderr, "[ra3firing] f%u %u %s: IS_FIRING_WEAPON %s %u\n", TheGameLogic->getFrame(), (unsigned)me->getID(),
+			me->getTemplate()->getName().str(), what, until);
+}
+
+/** 727740, a PreFire begins, and 7AD5F0, a Fire (E1): status 14 IS_FIRING_WEAPON on, whatever it was; until: when that state is over */
+void RA3AIUpdateInterface::ra3NoteFiring( UnsignedInt until, Int slot )
 {
 	Object *me = getObject();
+	const Bool old = ra3FiringEachOld();
 	if (m_ra3Firing14Until == 0)
-		m_ra3Firing14Owns = !me->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON);
+		m_ra3Firing14Owns = !old || !me->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON);
 	me->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_FIRING_WEAPON));
-	if (until > m_ra3Firing14Until)
+	if (old)
+		m_ra3Firing14Until = max( m_ra3Firing14Until, until );
+	else
+	{
+		m_ra3FiringTill[slot] = until;
 		m_ra3Firing14Until = until;
+		for (UnsignedInt till : m_ra3FiringTill)
+			if (till != 0 && till < m_ra3Firing14Until)
+				m_ra3Firing14Until = till;
+	}
 	setWakeFrame(me, UPDATE_SLEEP_NONE);
-	if (getenv("GGC_RA3_FIRING_LOG") && getenv("GGC_RA3_FIRING_LOG")[0] == '1')
-		fprintf(stderr, "[ra3firing] f%u %u %s: IS_FIRING_WEAPON on till %u\n", TheGameLogic->getFrame(), (unsigned)me->getID(),
-				me->getTemplate()->getName().str(), m_ra3Firing14Until);
+	ra3FiringLog( me, "on till", m_ra3Firing14Until );
+}
+
+/** 7424D0, a PreFire is left, and 75A4C0, a Fire (E1): each puts 14 off, though another weapon is still in its own */
+void RA3AIUpdateInterface::ra3FiringOver()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3Firing14Owns)
+		getObject()->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_FIRING_WEAPON));
+	ra3FiringLog( getObject(), m_ra3Firing14Owns ? "off at" : "not ours: left on at", now );
+	m_ra3Firing14Until = 0;
+	for (UnsignedInt &till : m_ra3FiringTill)
+	{
+		if (till <= now)
+			till = 0;
+		else if (m_ra3Firing14Until == 0 || till < m_ra3Firing14Until)
+			m_ra3Firing14Until = till;
+	}
+	m_ra3Firing14Owns = m_ra3Firing14Until != 0;
 }
 
 Bool RA3AIUpdateInterface::ra3FiringStatusOn()
@@ -4599,19 +4695,14 @@ Bool RA3AIUpdateInterface::ra3FiringStatusOn()
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E202 12-07, 8b-3: PREFIRE_STATUS, WEAPON_TARGETSYNC, ASSIST_EXACT) see AIUpdate.h */
 //-------------------------------------------------------------------------------------------------
-void RA3AIUpdateInterface::ra3EndPreFireFiring()
+/// (7424D0, 75A4C0, E1) a weapon's PreFire or Fire is cut short
+void RA3AIUpdateInterface::ra3EndPreFireFiring( Int slot )
 {
-	if (m_ra3Firing14Until == 0)
+	if (m_ra3Firing14Until == 0 || (!ra3FiringEachOld() && m_ra3FiringTill[slot] == 0))
 		return;
-	Object *me = getObject();
-	if (m_ra3Firing14Owns)
-		me->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_FIRING_WEAPON));
-	if (getenv("GGC_RA3_FIRING_LOG") && getenv("GGC_RA3_FIRING_LOG")[0] == '1')
-		fprintf(stderr, "[ra3firing] f%u %u %s: IS_FIRING_WEAPON off%s (the PreFire cut short)\n", TheGameLogic->getFrame(), (unsigned)me->getID(),
-				me->getTemplate()->getName().str(), m_ra3Firing14Owns ? "" : " (not ours: left on)");
-	m_ra3Firing14Until = 0;
-	m_ra3Firing14Owns = FALSE;
-	RA3OCLMonitorUpdate::ra3MonitorFiringOff(getObject());	// (rules 4, E219 12-08 / 12-09, 10'-d MONITOR_SAME_FRAME: its monitor now)
+	m_ra3FiringTill[slot] = 0;
+	ra3FiringOver();
+	RA3OCLMonitorUpdate::ra3MonitorFiringOff(getObject());	// (its monitor now)
 }
 
 Int RA3AIUpdateInterface::ra3SyncTarget( ObjectID &id, Coord3D &pos ) const
@@ -4648,6 +4739,9 @@ Int RA3AIUpdateInterface::ra3SyncTarget( ObjectID &id, Coord3D &pos ) const
 //-------------------------------------------------------------------------------------------------
 void RA3AIUpdateInterface::ra3NoteOrder( const AICommandParms *parms )
 {
+	// (787500, E1: 717480(0) before its switch) every order but an AI's own lets go of the targets first
+	if ( parms != nullptr && parms->m_cmdSource != CMD_FROM_AI && RA3TargetRecord::on() )
+		setCurrentVictim( nullptr );
 	if ( parms == nullptr || parms->m_cmdSource == CMD_FROM_AI || !RA3Weapon::ra3PreFireCmdClearOn() || RA3Orders::givingModuleOrder() ||
 		 !RA3StateMachine::usedFor( getObject() ) )
 		return;
@@ -4734,6 +4828,16 @@ Int RA3AIUpdateInterface::ra3OrderClearedFor( ObjectID aimed, UnsignedInt begun,
 		how = 1;
 		return oc.object == aimed ? 2 : 0;
 	}
+	if ( RA3TargetRecord::on() )
+	{
+		// what its choosers have now, after this frame's 837E90
+		const Object *has = ra3ChosenTarget();
+		if ( has == nullptr || has->getID() != aimed )
+			return 1;
+		oc.kept = aimed;
+		oc.keptBegun = begun;
+		return 2;
+	}
 	if ( !oc.timer )
 		return 0;	// (no chooser's timer: not judged, as before)
 	ObjectID got = INVALID_ID;
@@ -4800,8 +4904,8 @@ Bool RA3AIUpdateInterface::ra3OrderKeeps( ObjectID aimed, UnsignedInt begun )
 	// (837E90 -> 831810: the record's own target tested again each frame, dropped when it no longer passes: t52a 35801 / 35814, the
 	// unit walking away) STAND-IN: alive and POSSIBLE by our attack test (in range from where it is now)
 	const Object *target = TheGameLogic->findObjectByID( aimed );
-	if ( target == nullptr || target->isEffectivelyDead() ||
-		 getObject()->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, target, CMD_FROM_AI ) != ATTACKRESULT_POSSIBLE )
+	if ( target == nullptr || target->isEffectivelyDead() || ( RA3TargetRecord::on() ? ra3ChosenTarget() != target :
+		 getObject()->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, target, CMD_FROM_AI ) != ATTACKRESULT_POSSIBLE ) )
 	{
 		oc.kept = INVALID_ID;
 		oc.keptBegun = 0;
@@ -4885,13 +4989,7 @@ void RA3AIUpdateInterface::ra3RunFireRound()
 	// 1 (742510: 14 off once its FiringDuration is over, before the next shot's Fire) as update() did after its machine
 	if (f14 && m_ra3Firing14Until != 0 && now >= m_ra3Firing14Until)
 	{
-		if (m_ra3Firing14Owns)
-			obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_FIRING_WEAPON));
-		if (getenv("GGC_RA3_FIRING_LOG") && getenv("GGC_RA3_FIRING_LOG")[0] == '1')
-			fprintf(stderr, "[ra3firing] f%u %u %s: IS_FIRING_WEAPON off%s (the fire round)\n", now, (unsigned)obj->getID(),
-				obj->getTemplate()->getName().str(), m_ra3Firing14Owns ? "" : " (not ours: left on)");
-		m_ra3Firing14Until = 0;
-		m_ra3Firing14Owns = FALSE;
+		ra3FiringOver();
 		ra3Off14 = TRUE;	// (rules 4, E219 12-08 / 12-11, 10'-d MONITOR_SAME_FRAME: its monitor after the round's shots, below)
 	}
 	// (E203, 8c WEAPON_DRAW_ENTER: 742510 and the next state's entry, 7136A0 / 7BDF60's draws) the weapons whose shot's Fire is over, before
@@ -5008,19 +5106,44 @@ void RA3AIUpdateInterface::ra3FireRoundNeutralNote( const Object *obj, const cha
 //-------------------------------------------------------------------------------------------------
 /** (the BUSY package, B2) see AIUpdate.h */
 //-------------------------------------------------------------------------------------------------
+/** 7AE860 for TEMPORARILY_BUSY (8), E1 + E2: nothing when that frame is not ahead; the cell it stands on claimed as its goal, each time; the
+	frame written over, sooner or later as it is; those inside with it (ra3FreezeRiders). (Type 8 has no sound, no look and no event) */
 void RA3AIUpdateInterface::ra3StartFreeze( UnsignedInt until )
 {
-	// (S-A1 v3, B2; R34-04, E1+E2: 7AE860 writes the deadline over, not the later one, and does nothing when it is not ahead;
-	// Q5: each call moves the unit's goal claim to where it stands)
-	if (until <= TheGameLogic->getFrame())
+	Object *me = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (until <= now)
 		return;
-	m_ra3FreezeUntil = until;
 	if (TheAI != nullptr && TheAI->pathfinder() != nullptr)
-		TheAI->pathfinder()->updateGoal(getObject(), getObject()->getPosition(), getObject()->getLayer());
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+		TheAI->pathfinder()->updateGoal(me, me->getPosition(), me->getLayer());
+	const Bool other = m_ra3FreezeUntil != until;
+	m_ra3FreezeUntil = until;
+	if (other)
+		ra3FreezeRiders(until);
+	setWakeFrame(me, UPDATE_SLEEP_NONE);
 	if (ra3StoredLog())
-		fprintf(stderr, "[ra3stored] frame %u object %u: frozen till %u\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
-			m_ra3FreezeUntil);
+		fprintf(stderr, "[ra3stored] frame %u object %u: frozen till %u\n", now, (unsigned)me->getID(), until);
+}
+
+/** (7AE860, 745A50: the container's slot 4, 6E8C60, E1) with PassDisabilityToRiders those inside have the same time (0: none), unless
+	IgnoreDisabledBitsForRiders names the type: the data's three leave it as it is, UNDERPOWERED and EMP (asked by PARALYZED, which is none of
+	them: the engine has no bit for TEMPORARILY_BUSY). GGC_RA3_FREEZE_RIDERS_OLD=1: they are not frozen */
+void RA3AIUpdateInterface::ra3FreezeRiders( UnsignedInt until )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FREEZE_RIDERS_OLD");
+	ContainModuleInterface *contain = getObject()->getContain();
+	const ContainedItemsList *inside = contain != nullptr ? contain->getContainedItemsList() : nullptr;
+	if (inside == nullptr || Sage::tiberiumGame() || (old != nullptr && old[0] == '1') ||
+		!RA3OpenContain::passesDisabledToRiders( contain, DISABLED_PARALYZED ))
+		return;
+	for (Object *rider : *inside)
+		if (RA3AIUpdateInterface *its = RA3AIUpdateInterface::of( rider ))
+		{
+			if (until != 0)
+				its->ra3StartFreeze( until );
+			else
+				its->ra3ClearFreeze();
+		}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5047,20 +5170,23 @@ void RA3AIUpdateInterface::ra3StartFreezeFrom( UnsignedInt from, UnsignedInt unt
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (Object +620 bit 8, TEMPORARILY_BUSY) from the frame it is given (a reload's: from the one it was given for) up to its last, which 745E10
+/// takes off as that frame begins (E1)
 Bool RA3AIUpdateInterface::ra3FrozenNow() const
 {
-	// (rules 4, result-A package 2 A) a reload's frozen time from its start, before update() has begun it
-	if (m_ra3FreezeAtFrom != 0 && TheGameLogic->getFrame() >= m_ra3FreezeAtFrom && TheGameLogic->getFrame() < m_ra3FreezeAtUntil)
-		return TRUE;
-	return m_ra3FreezeUntil != 0 && TheGameLogic->getFrame() < m_ra3FreezeUntil;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool byReload = m_ra3FreezeAtFrom != 0 && m_ra3FreezeAtFrom <= now && now < m_ra3FreezeAtUntil;
+	return byReload || now < m_ra3FreezeUntil;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 745A50 for the same (E1): off now, and those inside with it
 void RA3AIUpdateInterface::ra3ClearFreeze()
 {
-	m_ra3FreezeUntil = 0;
-	m_ra3FreezeAtFrom = 0;
-	m_ra3FreezeAtUntil = 0;
+	const Bool was = m_ra3FreezeUntil != 0;
+	m_ra3FreezeUntil = m_ra3FreezeAtFrom = m_ra3FreezeAtUntil = 0;
+	if (was)
+		ra3FreezeRiders( 0 );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5228,15 +5354,18 @@ Bool RA3AIUpdateInterface::ra3HoldWhileLeaving( const RA3SpecialPowerTemplate *p
 	return TRUE;
 }
 
+/// (ours, as above) 802690 (E1), the way out of a factory is over: 746B00 puts status 93 IS_LEAVING_FACTORY off, and what was kept for it is
+/// given by the next 7D9F10
 void RA3AIUpdateInterface::ra3LeftFactory()
 {
-	if (!m_ra3KeptWhileIgnoring || getObject()->isEffectivelyDead())
+	const Object *me = getObject();
+	if (me->isEffectivelyDead() || !m_ra3KeptWhileIgnoring)
 		return;
 	m_ra3GiveKeptAfterExit = TRUE;
 	wakeUpNow();
 	if (ra3StoredLog())
 		fprintf(stderr, "[ra3stored] frame %u object %u: out of its factory (7 ended): the kept one at the next AI update\n",
-			TheGameLogic->getFrame(), (unsigned)getObject()->getID());
+			TheGameLogic->getFrame(), (unsigned)me->getID());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5347,6 +5476,38 @@ Bool RA3AIUpdateInterface::ra3KeepToggleOrder( const RA3SpecialPowerTemplate *po
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (787500, 6D3AD0, E1) it is under way along a path (AI+336, +548) whose next node, or the last one at its end, is not an ordinary one (+32)
+Bool RA3AIUpdateInterface::ra3NextNodeSpecial() const
+{
+	if (m_ra3Mover == nullptr || m_locomotorGoalType == NONE)
+		return FALSE;
+	const RA3MoverPath &path = m_ra3Mover->getPath();
+	if (path.head() < 0 || path.cursor() < 0)
+		return FALSE;
+	const Int next = path.node( path.cursor() ).next;
+	return path.node( next >= 0 ? next : path.cursor() ).special != RA3_NODE_NORMAL;
+}
+
+/// GGC_RA3_ORD_RUNNING_KEEP_OLD=1: an order from the unit's own states runs at once, a move of its own as a temporary one of 20 seconds;
+/// GGC_RA3_ORD_NODE_KEEP_OLD=1: one on a special node runs at once
+Bool RA3AIUpdateInterface::ra3OwnMovesKept()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORD_RUNNING_KEEP_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && ra3StoredCommandsOn() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3AIUpdateInterface::ra3KeepsForNow() const
+{
+	const char *nodeOld = GGC_LOGIC_ENV("GGC_RA3_ORD_NODE_KEEP_OLD"), *gateOld = GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD");
+	if (RA3Orders::givingAbilityApproach())
+		return FALSE;	// (an ability's machine goes near by itself, it gives no order)
+	return (ra3OwnMovesKept() && SageFsm::rootIsRunning( this )) ||
+		(RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(nodeOld != nullptr && nodeOld[0] == '1') &&
+		 !(gateOld != nullptr && gateOld[0] == '1') && ra3StoredCommandsOn() && RA3Push::active( getObject() ) &&
+		 ra3NextNodeSpecial());
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 {
 	RA3OreMinerBehavior *ra3Miner = RA3OreMinerBehavior::of(getObject());
@@ -5437,6 +5598,22 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			if (ra3StoredLog())
 				fprintf(stderr, "[ra3stored] frame %u object %u: command %d kept, not run (IGNORE_AI_COMMAND / IS_LEAVING_FACTORY)\n",
 					TheGameLogic->getFrame(), (unsigned)getObject()->getID(), (int)parms->m_cmd);
+			return;
+		}
+		// (787500, E1, before 6EFC50 and its switch) any order that comes while the root machine is in its own update (+121), or while the
+		// next node of its path is a special one, waits in the slot; 7D9F10 gives it (update()'s pending branch)
+		if (ra3KeepsForNow() && parms->m_path == nullptr)
+		{
+			m_ra3HasStored = TRUE;
+			m_ra3Stored.store(*parms);
+			m_ra3RestorePending = TRUE;
+			m_ra3KeptWhileIgnoring = FALSE;
+			m_ra3KeptPower = nullptr;
+			wakeUpNow();
+			if (ra3StoredLog())
+				fprintf(stderr, "[ra3stored] frame %u object %u: command %d (source %d) kept, not run (%s)\n", TheGameLogic->getFrame(),
+					(unsigned)getObject()->getID(), (int)parms->m_cmd, (int)parms->m_cmdSource,
+					SageFsm::rootIsRunning(this) ? "its root is running" : "on a special path node");
 			return;
 		}
 		// OpenCNC (rules 4, E199 12-07, the 12-07 order's 8d, DISABLED_CMD_KEEP; R47T-8 / R48-A3 / R48T-12 / R48A-17: 787500 -> 6EFEA0 ->
@@ -6419,7 +6596,7 @@ Bool RA3AIUpdateInterface::ra3ScanFrozen()
 void RA3AIUpdateInterface::ra3ScanFreezeEdge()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCAN_FREEZE_EDGE_OLD");
-	if ( ra3ScanTimerOn() && !( v != nullptr && v[0] == '1' ) )
+	if ( !( v != nullptr && v[0] == '1' ) && !ra3TargetRecordsEdge() && ra3ScanTimerOn() )
 		ra3ScanFrozen();
 }
 

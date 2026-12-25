@@ -887,6 +887,7 @@ Bool Player::hasAnyBuildFacility() const
 }
 
 //=============================================================================
+/// (854290 -> 851B40, E1: the same)
 void Player::updateTeamStates()
 {
 	for (PlayerTeamList::const_iterator it = m_playerTeamPrototypes.begin();

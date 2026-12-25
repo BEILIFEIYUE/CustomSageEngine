@@ -43,6 +43,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3EngineAIPlayer.h"
@@ -310,6 +311,7 @@ void RA3EngineAI::buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBu
 	queued->m_workOrders = orders;
 	queued->m_frameStarted = TheGameLogic->getFrame();
 	queued->m_team = TheTeamFactory->createInactiveTeam(teamProto->getName());
+	m_made.insert(queued->m_team->getID());
 	if (priorityBuild)
 		prependTo_TeamBuildQueue(queued);
 	else
@@ -326,15 +328,28 @@ void RA3EngineAI::buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBu
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (83D080) somebody of it is under construction. (Not here: a HORDE that is not complete, none of the data's objects is one)
+/// GGC_RA3_TEAM_WAITS_BUILT_OLD=1: not asked
+static Bool waitsForBuilt( const Team *team )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_WAITS_BUILT_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+		if (it.cur()->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+			return TRUE;
+	return FALSE;
+}
+
 Bool RA3EngineAI::isMakingTeam( const Team *team ) const
 {
 	for (DLINK_ITERATOR<TeamInQueue> it = iterate_TeamBuildQueue(); !it.done(); it.advance())
 		if (it.cur()->m_team == team && !it.cur()->m_reinforcement)
 			return TRUE;
-	return FALSE;
+	return m_made.count(team->getID()) != 0 && waitsForBuilt(team);
 }
 
-void RA3EngineAI::xferOrdered( Xfer *xfer )
+void RA3EngineAI::xferOrdered( Xfer *xfer, XferVersion version )
 {
 	const Bool loads = xfer->getXferMode() == XFER_LOAD;
 	Int count = static_cast<Int>(m_ordered.size());
@@ -353,10 +368,24 @@ void RA3EngineAI::xferOrdered( Xfer *xfer )
 		else
 			++it;
 	}
+	if (loads)
+		m_made.clear();
+	if (version < 2)
+		return;
+	const std::vector<TeamID> made(m_made.begin(), m_made.end());
+	count = static_cast<Int>(made.size());
+	xfer->xferInt(&count);
+	for (Int i = 0; i < count; ++i)
+	{
+		TeamID id = loads ? TEAM_ID_INVALID : made[i];
+		xfer->xferUser(&id, sizeof(TeamID));
+		m_made.insert(id);
+	}
 }
 
 void RA3EngineAI::giveOrdered( Object *unit )
 {
+	m_made.erase(unit->getTeam()->getID());		// (it begins)
 	const std::map<ObjectID, Int>::iterator found = m_ordered.find(unit->getID());
 	if (found == m_ordered.end())
 		return;
@@ -440,6 +469,41 @@ Int RA3EngineAI::countRecruits( const ThingTemplate *thing ) const
 			++recruits;
 	}
 	return recruits;
+}
+
+/** (83FD40, 83D720, E1) From the player's default team always the first one found, however far, till a nearer one comes; from another only when
+	* that team matters less. A team marked for the AIs to recruit from lets them go whatever a script has said since (countRecruits heeds the
+	* script: the original's two rules). The one taken stands his ground no more. (Not here: BuildVariations, Red Alert 3's data has none) */
+Object *RA3EngineAI::recruitNear( Team *team, const ThingTemplate *thing, const Coord3D &from, Real reach ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_RECRUIT_OLD");
+	if (old != nullptr && old[0] == '1')
+		return team->tryToRecruit(thing, &from, reach);
+	const auto urgency = []( Team *of ) { return of->getPrototype()->getTemplateInfo()->m_productionPriority; };
+	Object *nearest = nullptr;
+	Real least = reach * reach;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		Team *his = obj->getTeam();
+		if (obj->isDestroyed() || his == nullptr || !his->isActive() || obj->getControllingPlayer() != m_player || !obj->getTemplate()->isEquivalentTo(thing))
+			continue;
+		const Bool isDefault = his == m_player->getDefaultTeam();
+		if (!isDefault && urgency(his) >= urgency(team))
+			continue;
+		const AIUpdateInterface *ai = obj->getAIUpdateInterface();
+		if (!(his->getPrototype()->getTemplateInfo()->m_isAIRecruitable || his->letsRecruit(isDefault)) || (ai != nullptr && !ai->isRecruitable())
+			|| obj->isDisabledByType(DISABLED_HELD))
+			continue;
+		const Real way = sqr(from.x - obj->getPosition()->x) + sqr(from.y - obj->getPosition()->y);
+		if (way <= least || (isDefault && nearest == nullptr))
+		{
+			nearest = obj;
+			least = way;
+		}
+	}
+	if (nearest != nullptr)
+		RA3WeaponStatuses::set(nearest, "STAND_GROUND", FALSE);
+	return nearest;
 }
 
 /** (7F8470, E1) for each kind of which there may be some: enough recruits for the least number, or a factory with nothing to do and the money for
@@ -642,7 +706,7 @@ Bool RA3EngineAI::selectTeamToReinforce( Int minPriority )
 	// a recruit near its first member, or near the team's home, stops where he is
 	const Object *first = team->getFirstItemIn_TeamMemberList();
 	const Coord3D from = first != nullptr ? *first->getPosition() : team->getPrototype()->getTemplateInfo()->m_homeLocation;
-	Object *recruit = team->tryToRecruit(lacking, &from, TheAI->getAiData()->m_maxRecruitDistance);
+	Object *recruit = recruitNear(team, lacking, from, TheAI->getAiData()->m_maxRecruitDistance);
 	if (recruit == nullptr)
 	{
 		if (queued != nullptr)
@@ -697,7 +761,7 @@ void RA3EngineAI::recruitFor( Team *team, WorkOrder *order )
 	const Real reach = near_ ? TheAI->getAiData()->m_maxRecruitDistance : 100000.0f;
 	while (order->m_numCompleted < order->m_numRequired)
 	{
-		Object *recruit = team->tryToRecruit(order->m_thing, &home, reach);
+		Object *recruit = recruitNear(team, order->m_thing, home, reach);
 		if (recruit == nullptr)
 			return;
 		++order->m_numCompleted;
@@ -824,6 +888,7 @@ Bool RA3EngineAI::timeIsUp( TeamInQueue *team )
 	{
 		removeFrom_TeamBuildQueue(team);
 		say(m_player, team->m_team->getPrototype(), "dismissed, out of time");
+		m_made.erase(team->m_team->getID());
 		team->disband();
 		deleteInstance(team);
 		return TRUE;

@@ -23,7 +23,10 @@ faction: Allies Soviet
 48: eb attack ga
 48: ec attack gb
 50: report ga gb eb ec
-52: ifr4new GGC_RA3_FIRED_RECENTLY_OLD expect eb attacking ga
+# (12-25; 837E90 -> 826310 -> 7FE650, 7FE6B0-7FE6B5: 7185B0 asked with no player, E2) the target record asks without the 2 seconds: eb is told, and the
+# record drops ga at once
+52: ifr4new GGC_RA3_CHOOSER_OLD expect eb attacking none
+52: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_FIRED_RECENTLY_OLD expect eb attacking ga
 52: ifr4old GGC_RA3_FIRED_RECENTLY_OLD expect eb attacking none
 52: expect ec attacking none
 60: quit

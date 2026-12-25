@@ -72,9 +72,13 @@ void RA3SpecialPowerNugget::executeOnImpact(const RA3WeaponHitContext &hit) cons
 	// hits (an object, else the place), its charge not asked (7176C0 asks the disabled types and the conditions, 83FA00: the module's
 	// own checks); with no update module it triggers at once (76B600: SelfAttributeModifier, IdleWhenStartingPower, the recharge).
 	// Option 0x400: no reader (R46B-17), not modelled. GGC_RA3_POWER_NUGGET_OLD=1 or not rules 4: nothing, as before
-	if (m_nuggetPower)
+	// (726AB0, 726AF0, E1: one way for all of them) and those the import does not mark: Natasha's bombing run, the disguises; their charge is asked.
+	// GGC_RA3_HINT_POWER_OLD=1: these do nothing
+	const char *hintOld = GGC_LOGIC_ENV("GGC_RA3_HINT_POWER_OLD");
+	const Bool hinted = !m_nuggetPower && m_ra3Power != nullptr && Sage::isRedAlert3Family() && !(hintOld != nullptr && hintOld[0] == '1');
+	if (m_nuggetPower || hinted)
 	{
-		if (!m_ra3Power || !powerNuggetOn())
+		if (!m_ra3Power || (m_nuggetPower && !powerNuggetOn()))
 			return;
 		Object *shooter = TheGameLogic->findObjectByID(hit.sourceID);
 		Object *at = hit.primaryVictimID != INVALID_ID ? TheGameLogic->findObjectByID(hit.primaryVictimID) : nullptr;
@@ -90,8 +94,15 @@ void RA3SpecialPowerNugget::executeOnImpact(const RA3WeaponHitContext &hit) cons
 		if (!spm)
 			return;
 		// (Command & Conquer 3: 5EE0C2 / 5DFC74 ask first, 49B09E -> 619A96 -> 5E757E: ready)
-		if (Sage::structuredGame(Sage::currentGame()) && !spm->isReady())
+		if ((hinted || Sage::structuredGame(Sage::currentGame())) && !spm->isReady())
 			return;
+		// (726AB0, 726AF0 -> 7176C0 with 83FA00, E1: that asks the charge as well)
+		if (RA3SpecialPowerModule::ra3FireOn())
+		{
+			if (at || hit.impactPos)
+				RA3SpecialPowerModule::order(shooter, m_ra3Power, at, hit.impactPos, INVALID_ANGLE, 0);	// (0x400 there: 73F6E0 -> 71B6C0)
+			return;
+		}
 		if (at)
 			spm->doSpecialPowerAtObject(at, 0);
 		else if (hit.impactPos)

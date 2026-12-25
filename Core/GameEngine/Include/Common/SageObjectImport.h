@@ -607,6 +607,7 @@ struct BinaryWeaponItem
 	bool ra3AttackNeedsLineOfSight = false;
 	bool ra3LineOfSightFlag = false;
 	bool ra3IgnoreWallRelationship = false;
+	bool ra3IgnoreEnclosure = false;
 	bool ra3HoldDuringReload = false;
 	bool ra3ForceEmptyEntireClip = false;
 	bool ra3ReloadWhenAttackStops = false;
@@ -1105,6 +1106,10 @@ struct BinaryTurretSpec
 	float ra3VisionMult = 1.0f;
 	bool hasRA3ScanDelay = false;
 	float ra3ScanDelay = -1.0f;
+	float ra3ReacquireDelay = 60.0f;
+	float ra3StartupDelay = 0.0f;
+	bool ra3NoDynamic = false;
+	bool ra3TakesNotAuto = false;
 	bool ra3ActiveInAbility = false;
 	bool ra3CheckVisionRange = false;
 	std::string ra3CompareList;
@@ -1143,6 +1148,9 @@ struct BinaryAIUpdateSpec
 	float ra3ReacquireDelay = 60.0f;
 	bool hasRA3StartupDelay = false;
 	float ra3StartupDelay = 0.0f;
+	float ra3OwnIdleScanDelay = -1.0f;
+	float ra3OwnReacquireDelay = -1.0f;
+	float ra3OwnStartupDelay = -1.0f;
 	bool hasRA3SympathyRange = false;
 	float ra3SympathyRange = 0.0f;
 	bool hasRA3CanPickDynamicTargets = false;

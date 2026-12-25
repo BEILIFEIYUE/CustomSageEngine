@@ -63,15 +63,19 @@ public:
 	static ObjectID zoneOf(const Object *obj);
 	/// (7D1670 E1) whether the place is in another zone than the object, FALSE with no dome up; dome: the place's (INVALID_ID: outside)
 	static Bool placeInOtherZone(const Object *obj, const Coord3D &place, ObjectID *dome = nullptr);
-	/// (7A0900, 7D8C40 E1) whether a dome ends this shot, asked each frame: it is in a dome's zone that its firer is not in, or it was in its
-	/// firer's and next (a little ahead of it on its way, 7D8C40) is outside. dome: the one that ends it. Not asked by anyone yet
-	static Bool endsShot(const Object *shot, const Object *firer, const Coord3D &next, ObjectID *dome = nullptr);
+	static Bool zonesOn();	///< GGC_RA3_ENCLOSE_ZONE_OLD not 1, Red Alert 3's or Uprising's game
+	/// (7A0900, 7D0C10: 985EC0, E1 + E2) how far its zone goes: its ring's inner radius
+	Real reach() const;
+	static const RA3EncloseUpdate *of(const Object *dome);
+	/// (7D0C10) EnclosureHitFX where a shot stops at it, turned that way
+	static void shotStops(const Object *dome, const Coord3D &at, const Coord3D &turned);
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
 
 private:
 	void letZoneGo();
+	void leaveZone();
 
 	std::vector<ObjectID> m_zone;		///< those it has in its zone (made anew every frame, not saved)
 };

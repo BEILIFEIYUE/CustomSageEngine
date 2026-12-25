@@ -38,7 +38,9 @@ public:
 	virtual const char *getTypeName() const override { return "Damage"; }
 	virtual Bool fixesVictims() const override { return !m_killShooter; }
 	virtual Bool recordsWhole() const override { return TRUE; }
+	virtual Real estimateOnTemplate(const RA3ArmorTemplate *armor, const ThingTemplate *victim) const override;
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual Real estimate(const RA3WeaponHitContext &hit, const Object *victim) const override;
 	
 	Real m_amount = 0.0f;			///< Damage
 	Real m_minRadius = 0.0f;		///< full damage this close
@@ -68,6 +70,8 @@ public:
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
 	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
+	/// the first of DamageScalarDetails that takes the victim
+	Real scaled(Real amount, const Object *victim, const Object *source) const;
 	/// (0x75B330) its damage on one victim
 	void deal(const RA3WeaponHitContext &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges = TRUE) const;
 	/// (vt+92's place) before one victim's damage, whole but for its armour: the damage over time's record

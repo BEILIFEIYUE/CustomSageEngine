@@ -39,6 +39,7 @@
 #include "Common/ThingSort.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
@@ -59,8 +60,10 @@
 #include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/WeaponSetType.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace
@@ -207,117 +210,101 @@ StealthLookType RA3SpecialDisguiseUpdate::calcStealthedStatusForPlayer( const Ob
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_DISGUISE_TRUNK_OLD=1: a change of looks in steps when it is not at once, its opacity a wave, the engine's STEALTHED looked at
+/// again each frame (not in a transport), its detection counted
+static Bool changesAtOnce()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_TRUNK_OLD" ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7CA0D0, E1) all of it in this frame, and nothing left to do in the next. (OpenCNC: STEALTHED is how the engine's targeting knows it)
 void RA3SpecialDisguiseUpdate::disguiseNow()
 {
+	if ( !changesAtOnce() )
+	{
+		disguiseNowOld();
+		return;
+	}
 	Object *self = getObject();
 	m_disguiseTransitionFramesLeft = 0;
 	m_disguiseHalfpointReached = TRUE;
 	self->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ) );
-	if ( self->getDrawable() )
+	changeVisualDisguise();
+	if ( Drawable *draw = self->getDrawable() )
 	{
-		changeVisualDisguise();
-		if ( Drawable *draw = self->getDrawable() )
-		{
-			draw->setEffectiveOpacity( 1.0f, 1.0f );
-			draw->setStealthLook( calcStealthedStatusForPlayer( self, rts::getObservedOrLocalPlayer() ) );
-		}
+		draw->setEffectiveOpacity( 1.0f, 1.0f );
+		draw->setStealthLook( calcStealthedStatusForPlayer( self, rts::getObservedOrLocalPlayer() ) );
 	}
-	static const Bool log = getenv("GGC_RA3_DISGUISE_LOG") != nullptr && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
-	if ( log )
-		fprintf( stderr, "[ra3disguise] f%u %s %u: disguised now (no transition)%s\n", (unsigned)TheGameLogic->getFrame(),
-			self->getTemplate()->getName().str(), (unsigned)self->getID(), self->getDrawable() ? "" : " (no drawable: nothing done)" );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (753BB0, E1) all of it off in this frame
+void RA3SpecialDisguiseUpdate::undisguiseNow()
+{
+	if ( !m_disguised && m_disguiseAsTemplate == nullptr )
+		return;
+	Object *self = getObject();
+	m_disguiseAsTemplate = nullptr;
+	m_disguiseAsPlayerIndex = 0;		// (takeOff makes it nobody)
+	m_transitioningToDisguise = FALSE;
+	m_disguiseTransitionFramesLeft = 0;
+	m_disguiseActive = FALSE;
+	changeVisualDisguise();
+	m_asProp = FALSE;
+	clearStealthed();
+	if ( Drawable *draw = self->getDrawable() )
+	{
+		draw->setEffectiveOpacity( 1.0f, 1.0f );
+		draw->setStealthLook( STEALTHLOOK_NONE );
+		if ( draw->isSelected() && TheControlBar != nullptr )
+			TheControlBar->markUIDirty();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7CA0D0, E1) as the target: what it is and whose it is. One that is disguised itself is taken for what it is, not for what it looks
+/// like. (Which of its draws 1.12 shows then, +208, was not made out.) No target: the disguise comes off
 void RA3SpecialDisguiseUpdate::disguiseAsObject( const Object *target )
 {
-	Object *self = getObject();
-	const RA3SpecialDisguiseUpdateModuleData *data = getRA3SpecialDisguiseUpdateModuleData();
-	if ( target && target->getControllingPlayer() )
+	if ( !changesAtOnce() )
 	{
-		const ThingTemplate *targetDisguise = target->getDisguisedTemplate();
-		if ( targetDisguise != nullptr )
-		{
-			m_disguiseAsTemplate = targetDisguise;
-			m_disguiseAsPlayerIndex = target->getDisguisedPlayerIndex();
-		}
-		else
-		{
-			m_disguiseAsTemplate = target->getTemplate();
-			m_disguiseAsPlayerIndex = target->getControllingPlayer()->getPlayerIndex();
-		}
-
-		m_asProp = FALSE;
-		m_disguiseActive = TRUE;
-		m_transitioningToDisguise = TRUE;
-		m_disguiseTransitionFramesLeft = data->m_disguiseTransitionFrames;
-		m_disguiseHalfpointReached = FALSE;
-
-		setWakeFrame( self, UPDATE_SLEEP_NONE );
-		if ( disguiseInstantOn() )
-			disguiseNow();
+		disguiseAsObjectOld( target );
+		return;
 	}
-	else if ( m_disguised || m_disguiseAsTemplate != nullptr )
+	const Player *owner = target != nullptr ? target->getControllingPlayer() : nullptr;
+	if ( owner == nullptr )
 	{
-		m_disguiseAsTemplate = nullptr;
-		m_disguiseAsPlayerIndex = 0;
-		m_disguiseTransitionFramesLeft = data->m_disguiseRevealTransitionFrames;
-		m_transitioningToDisguise = FALSE;
-		m_disguiseHalfpointReached = FALSE;
-
-		const char *revealOld = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD" );
-		if ( disguiseInstantOn() && !( revealOld != nullptr && revealOld[0] == '1' ) && self->getDrawable() )
-		{
-			m_disguiseTransitionFramesLeft = 0;
-			m_disguiseHalfpointReached = TRUE;
-			changeVisualDisguise();
-			if ( Drawable *own = self->getDrawable() )
-			{
-				own->setEffectiveOpacity( 1.0f, 1.0f );
-				own->setStealthLook( STEALTHLOOK_NONE );
-			}
-			m_disguiseActive = FALSE;
-			clearStealthed();
-			self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DETECTED ) );
-			static const Bool revealLog = getenv("GGC_RA3_DISGUISE_LOG") != nullptr && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
-			if ( revealLog )
-				fprintf( stderr, "[ra3disguise] f%u %s %u: revealed now (no transition)\n", (unsigned)TheGameLogic->getFrame(),
-					self->getTemplate()->getName().str(), (unsigned)self->getID() );
-		}
-		else
-		{
-			setWakeFrame( self, UPDATE_SLEEP_NONE );
-		}
+		undisguiseNow();
+		return;
 	}
-
-	Drawable *draw = self->getDrawable();
-	if ( draw && draw->isSelected() && TheControlBar )
-		TheControlBar->markUIDirty();
+	wear( target->getTemplate(), owner->getPlayerIndex(), FALSE );
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3SpecialDisguiseUpdate::disguiseAsTemplate( const ThingTemplate *tmpl, Int playerIndex )
+void RA3SpecialDisguiseUpdate::wear( const ThingTemplate *look, Int playerIndex, Bool asProp )
 {
-	if ( !tmpl || !ThePlayerList->getNthPlayer( playerIndex ) )
-	{
-		disguiseAsObject( nullptr );
-		return;
-	}
-	const RA3SpecialDisguiseUpdateModuleData *data = getRA3SpecialDisguiseUpdateModuleData();
-	m_asProp = TRUE;	// (disguiseAsProp's alone)
-	m_disguiseAsTemplate = tmpl;
+	m_asProp = asProp;
+	m_disguiseAsTemplate = look;
 	m_disguiseAsPlayerIndex = playerIndex;
 	m_disguiseActive = TRUE;
 	m_transitioningToDisguise = TRUE;
-	m_disguiseTransitionFramesLeft = data->m_disguiseTransitionFrames;
-	m_disguiseHalfpointReached = FALSE;
-	setWakeFrame( getObject(), UPDATE_SLEEP_NONE );
-	if ( disguiseInstantOn() )
-		disguiseNow();
-
-	Drawable *draw = getObject()->getDrawable();
-	if ( draw && draw->isSelected() && TheControlBar )
+	disguiseNow();
+	const Drawable *draw = getObject()->getDrawable();
+	if ( draw != nullptr && draw->isSelected() && TheControlBar != nullptr )
 		TheControlBar->markUIDirty();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7CA0D0, E1) without a target: a prop of the map, nobody's
+void RA3SpecialDisguiseUpdate::disguiseAsTemplate( const ThingTemplate *tmpl, Int playerIndex )
+{
+	if ( !changesAtOnce() )
+		disguiseAsTemplateOld( tmpl, playerIndex );
+	else if ( tmpl == nullptr || ThePlayerList->getNthPlayer( playerIndex ) == nullptr )
+		undisguiseNow();
+	else
+		wear( tmpl, playerIndex, TRUE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -359,7 +346,7 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguise()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7CA0D0, E1) DISGUISED; its owner's own screen alone has the sound (DisguiseStarted, 32) and DisguiseFX; then the other look
+/// (7CA0D0, E1) DISGUISED, and INVISIBLE_CAMOUFLAGE (332) for a prop; its owner's own screen alone has the sound (DisguiseStarted, 32) and DisguiseFX; then the other look
 void RA3SpecialDisguiseUpdate::putOn( Bool loaded )
 {
 	Object *self = getObject();
@@ -367,6 +354,9 @@ void RA3SpecialDisguiseUpdate::putOn( Bool loaded )
 	m_disguised = TRUE;
 	self->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
 	self->setModelConditionState( MODELCONDITION_DISGUISED );
+	const Int asProp = ModelConditionFlags::getSingleBitFromName( "INVISIBLE_CAMOUFLAGE" );
+	if ( m_asProp && asProp >= 0 )
+		self->setModelConditionState( (ModelConditionFlagType)asProp );
 
 	if ( !loaded && self->getControllingPlayer() == local )
 	{
@@ -401,13 +391,16 @@ void RA3SpecialDisguiseUpdate::putOn( Bool loaded )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (753BB0, E1) no longer DISGUISED; its own look; DisguiseFX, for everybody, and no sound
+/// (753BB0, E1) no longer DISGUISED nor INVISIBLE_CAMOUFLAGE; its own look; DisguiseFX, for everybody, and no sound
 void RA3SpecialDisguiseUpdate::takeOff()
 {
 	Object *self = getObject();
 	m_disguised = FALSE;
 	self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
 	self->clearModelConditionState( MODELCONDITION_DISGUISED );
+	const Int asProp = ModelConditionFlags::getSingleBitFromName( "INVISIBLE_CAMOUFLAGE" );
+	if ( asProp >= 0 )
+		self->clearModelConditionState( (ModelConditionFlagType)asProp );
 	m_disguiseAsPlayerIndex = -1;
 
 	const ThingTemplate *own = self->getTemplate();
@@ -445,28 +438,28 @@ void RA3SpecialDisguiseUpdate::lookLike( const ThingTemplate *tmpl, Color color 
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_DISGUISE_USABLE_OLD=1: only the statuses its power forbids are asked
+static Bool asksItsPower()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_USABLE_OLD" ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (83FA00, E1) it cannot disguise itself, or stay so, unless it has the power's module, that is charged, may be used, and the power allows
+/// one in its state: the statuses it forbids and the ones it requires
 Bool RA3SpecialDisguiseUpdate::prevented() const
 {
+	const RA3SpecialPowerTemplate *power = getRA3SpecialDisguiseUpdateModuleData()->m_specialPowerTemplate;
+	if ( !asksItsPower() || power == nullptr )
+		return preventedOld();
 	const Object *obj = getObject();
-	for (const AsciiString &st : getRA3SpecialDisguiseUpdateModuleData()->m_preventStatus)
+	for ( BehaviorModule **m = obj->getBehaviorModules(); m != nullptr && *m != nullptr; ++m )
 	{
-		if (st == "REALLYDAMAGED")
-		{
-			const BodyModuleInterface *body = obj->getBodyModule();
-			if (body && body->getDamageState() >= BODY_REALLYDAMAGED)
-				return TRUE;
-			continue;
-		}
-		if (st == "INVISIBLE_DETECTED")
-		{
-			if (obj->testStatus(OBJECT_STATUS_DETECTED) || RA3WeaponStatuses::has(obj, st.str()))
-				return TRUE;
-			continue;
-		}
-		if (RA3WeaponStatuses::has(obj, st.str()))
-			return TRUE;
+		const RA3SpecialPowerModule *module = RA3SpecialPowerModule::fromBehavior( static_cast<const BehaviorModule *>( *m ) );
+		if ( module != nullptr && module->isModuleForPower( power ) )
+			return !( module->isReady() && module->ra3CanUse( nullptr ) && power->ra3UserAllows( obj ) );
 	}
-	return FALSE;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -496,58 +489,59 @@ Bool RA3SpecialDisguiseUpdate::busy() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// what it can pass for: a prop of the map (SIMPLE_OBJECT_PROP). (OpenCNC: a tree that is no object of the game is one too)
+static Bool isProp( const ThingTemplate *tmpl )
+{
+	if ( tmpl == nullptr )
+		return FALSE;
+	return RA3GameObjectTemplate::has( tmpl ) ? RA3GameObjectTemplate::isNamedKindOf( tmpl, "SIMPLE_OBJECT_PROP" )
+		: tmpl->getEditorSorting() == ES_SHRUBBERY;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (784E00, E1) within ScanRadiusForPropDisguise, from the nearest on, a prop whose circle is less than twice as wide as its own: the first
+/// that stands on the same class of ground as it does, else the last of them. None: what the data has for the ground it stands on, else
+/// the first of that list. GGC_RA3_PROP_CHOICE_OLD=1: the nearest tree, whatever its size and ground
 const ThingTemplate *RA3SpecialDisguiseUpdate::propToLookLike() const
 {
+	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PROP_CHOICE_OLD" ) ) || s_terrainClassQuery == nullptr )
+		return propToLookLikeOld();
+
 	const RA3SpecialDisguiseUpdateModuleData *d = getRA3SpecialDisguiseUpdateModuleData();
 	const Object *obj = getObject();
-	static const bool log = getenv("GGC_RA3_DISGUISE_LOG") && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
-	if (d->m_propScanRadius > 0.0f && ThePartitionManager)
+	const Coord3D *at = obj->getPosition();
+	const Int ground = s_terrainClassQuery( at->x, at->y );
+	struct Near { Real sqr; const ThingTemplate *tmpl; Coord3D where; };
+	std::vector<Near> props;
+	const Real reach = d->m_propScanRadius * d->m_propScanRadius;
+	const Real widest = 2.0f * obj->getGeometryInfo().getBoundingCircleRadius();
+	const auto consider = [&]( const ThingTemplate *tmpl, const Coord3D &where )
 	{
-		TreeFilter trees;
-		PartitionFilter *filters[] = { &trees, nullptr };
-		Real dist = 0.0f;
-		if (Object *tree = ThePartitionManager->getClosestObject(obj, d->m_propScanRadius, FROM_CENTER_2D, filters, &dist))
-		{
-			if (log)
-				fprintf(stderr, "[ra3disguise] %u: the tree %s (id %u) %.1f away\n", obj->getID(), tree->getTemplate()->getName().str(),
-				        tree->getID(), dist);
-			return tree->getTemplate();
-		}
-		const Coord3D *at = obj->getPosition();
-		const MapObject *best = nullptr;
-		Real bestSqr = d->m_propScanRadius * d->m_propScanRadius;
-		for (const MapObject *m = MapObject::getFirstMapObject(); m; m = m->getNext())
-		{
-			const ThingTemplate *t = m->getThingTemplate();
-			if (!t || t->getEditorSorting() != ES_SHRUBBERY)
-				continue;
-			const Real dx = m->getLocation()->x - at->x, dy = m->getLocation()->y - at->y;
-			const Real sqr = dx * dx + dy * dy;
-			if (sqr <= bestSqr)
-			{
-				bestSqr = sqr;
-				best = m;
-			}
-		}
-		if (best)
-		{
-			if (log)
-				fprintf(stderr, "[ra3disguise] %u: the map's tree %s %.1f away\n", obj->getID(), best->getThingTemplate()->getName().str(),
-				        sqrtf(bestSqr));
-			return best->getThingTemplate();
-		}
-	}
-	if (s_terrainClassQuery && !d->m_terrainDisguise.empty())
+		const Real dx = where.x - at->x, dy = where.y - at->y;
+		if ( isProp( tmpl ) && dx * dx + dy * dy <= reach && tmpl->getTemplateGeometryInfo().getBoundingCircleRadius() < widest )
+			props.push_back( { dx * dx + dy * dy, tmpl, where } );
+	};
+	if ( d->m_propScanRadius > 0.0f )
 	{
-		const Int cls = s_terrainClassQuery(obj->getPosition()->x, obj->getPosition()->y);
-		if (log)
-			fprintf(stderr, "[ra3disguise] %u: no tree within %.0f; the ground's class %d\n", obj->getID(), d->m_propScanRadius, cls);
-		for (const std::pair<Int, AsciiString> &t : d->m_terrainDisguise)
-			if (t.first == cls)
-				if (const ThingTemplate *prop = TheThingFactory->findTemplate(t.second, FALSE))
-					return prop;
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( obj, d->m_propScanRadius, FROM_CENTER_2D, nullptr );
+		MemoryPoolObjectHolder hold( iter );
+		for ( const Object *one = iter->first(); one != nullptr; one = iter->next() )
+			consider( one->getTemplate(), *one->getPosition() );
+		for ( const MapObject *one = MapObject::getFirstMapObject(); one != nullptr; one = one->getNext() )
+			consider( one->getThingTemplate(), *one->getLocation() );
+		std::stable_sort( props.begin(), props.end(), []( const Near &a, const Near &b ) { return a.sqr < b.sqr; } );
 	}
-	return TheThingFactory->findTemplate(d->m_propDisguise, FALSE);
+	for ( const Near &prop : props )
+		if ( s_terrainClassQuery( prop.where.x, prop.where.y ) == ground )
+			return prop.tmpl;
+	if ( !props.empty() )
+		return props.back().tmpl;
+
+	for ( const std::pair<Int, AsciiString> &forGround : d->m_terrainDisguise )
+		if ( forGround.first == ground )
+			if ( const ThingTemplate *tmpl = TheThingFactory->findTemplate( forGround.second, FALSE ) )
+				return tmpl;
+	return TheThingFactory->findTemplate( d->m_propDisguise, FALSE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -594,121 +588,37 @@ Bool RA3SpecialDisguiseUpdate::initiateIntentToDoSpecialPower( const RA3SpecialP
 }
 
 //-------------------------------------------------------------------------------------------------
+/// what is left to do later: the looks after a load (785120), and a target once its UnpackTime is over, if its power still allows it. A
+/// tank that hides is told by its machine (7F54F0); there is nothing to do each frame
 UpdateSleepTime RA3SpecialDisguiseUpdate::update()
 {
-	const RA3SpecialDisguiseUpdateModuleData *d = getRA3SpecialDisguiseUpdateModuleData();
+	if ( !changesAtOnce() )
+		return updateOld();
 	Object *obj = getObject();
-	if (obj->isEffectivelyDead())
+	if ( obj->isEffectivelyDead() )
+		return UPDATE_SLEEP_FOREVER;
+	if ( m_xferRestoreDisguise )
+	{
+		const Bool hidden = obj->getDrawable() != nullptr && obj->getDrawable()->isDrawableEffectivelyHidden();
+		changeVisualDisguise();
+		if ( Drawable *draw = obj->getDrawable() )
+		{
+			draw->setStealthLook( calcStealthedStatusForPlayer( obj, rts::getObservedOrLocalPlayer() ) );
+			if ( hidden )
+				draw->setDrawableHidden( TRUE );
+		}
+	}
+	if ( m_target == INVALID_ID )
 		return UPDATE_SLEEP_FOREVER;
 
-	if (m_xferRestoreDisguise)
-	{
-		Drawable *draw = obj->getDrawable();
-		const Bool wasHidden = draw && draw->isDrawableEffectivelyHidden();
-		changeVisualDisguise();
-		draw = obj->getDrawable();
-		if (wasHidden && draw)
-			draw->setDrawableHidden(TRUE);
-	}
-
 	const UnsignedInt now = TheGameLogic->getFrame();
-
-	if (m_disguiseActive)
-	{
-		Drawable *draw = obj->getDrawable();
-		if (draw)
-		{
-			if (m_disguiseTransitionFramesLeft > 0)
-			{
-				--m_disguiseTransitionFramesLeft;
-				const UnsignedInt total = m_transitioningToDisguise
-					? (d->m_disguiseTransitionFrames > 0 ? d->m_disguiseTransitionFrames : 1)
-					: (d->m_disguiseRevealTransitionFrames > 0 ? d->m_disguiseRevealTransitionFrames : 1);
-				const Real factor = 1.0f - ((Real)m_disguiseTransitionFramesLeft / (Real)total);
-				if (factor >= 0.5f && !m_disguiseHalfpointReached)
-				{
-					changeVisualDisguise();
-					draw = obj->getDrawable();
-					m_disguiseHalfpointReached = TRUE;
-				}
-				if (draw)
-				{
-					const Real opacity = fabsf(1.0f - (factor * 2.0f));
-					const Real overrideOpacity = opacity < 1.0f ? 0.0f : 1.0f;
-					draw->setEffectiveOpacity(opacity, overrideOpacity);
-				}
-				if (m_disguiseTransitionFramesLeft == 0 && !m_transitioningToDisguise)
-				{
-					m_disguiseActive = FALSE;
-					clearStealthed();
-					obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_DETECTED));
-					if (draw)
-						draw->setStealthLook(STEALTHLOOK_NONE);
-				}
-			}
-			else
-			{
-				draw->setEffectiveOpacity(0.5f + (Sin(m_pulsePhase) * 0.5f));
-				m_pulsePhase += m_pulsePhaseRate;
-			}
-		}
-
-		if (m_disguiseActive)
-		{
-			const Object *containedBy = obj->getContainedBy();
-			ContainModuleInterface *contain = containedBy ? containedBy->getContain() : nullptr;
-			const Bool allowStealth = !(contain && !contain->isGarrisonable()) &&
-				!obj->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNSTEALTHED) &&
-				obj->getStatusBits().test(OBJECT_STATUS_CAN_STEALTH);
-			if (allowStealth)
-				obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_STEALTHED));
-			else
-				clearStealthed();
-
-			if (m_detectionExpiresFrame > now)
-				obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_DETECTED));
-			else
-				obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_DETECTED));
-
-			if (Drawable *curDraw = obj->getDrawable())
-				curDraw->setStealthLook(calcStealthedStatusForPlayer(obj, rts::getObservedOrLocalPlayer()));
-		}
-	}
-
-	if (m_target != INVALID_ID)
-	{
-		if (now < m_triggerFrame)
-			return m_disguiseActive ? UPDATE_SLEEP_NONE : UPDATE_SLEEP(m_triggerFrame - now);
-		const Object *target = TheGameLogic->findObjectByID(m_target);
-		m_target = INVALID_ID;
-		if (target && !target->isEffectivelyDead() && !prevented())
-			disguiseAsObject(target);
-	}
-
-	if (d->m_propDisguise.isEmpty())
-		return m_disguiseActive ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER;
-
-	if (ra3DisguiseByMachine(obj))
-		return m_disguiseActive ? UPDATE_SLEEP_NONE : UPDATE_SLEEP(3);
-
-	const Bool stop = busy() || prevented();
-	if (stop)
-	{
-		m_stillSince = 0;
-		if (isDisguised())
-			disguiseAsObject(nullptr);
-	}
-	else if (!isDisguised())
-	{
-		if (m_stillSince == 0)
-			m_stillSince = now;
-		else if (now - m_stillSince >= d->m_autoDelay)
-		{
-			disguiseAsProp();
-			m_stillSince = 0;
-		}
-	}
-	return m_disguiseActive ? UPDATE_SLEEP_NONE : UPDATE_SLEEP(3);
+	if ( now < m_triggerFrame )
+		return UPDATE_SLEEP( m_triggerFrame - now );
+	const Object *target = TheGameLogic->findObjectByID( m_target );
+	m_target = INVALID_ID;
+	if ( target != nullptr && !target->isEffectivelyDead() && !prevented() )
+		disguiseAsObject( target );
+	return UPDATE_SLEEP_FOREVER;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -736,7 +646,11 @@ void RA3SpecialDisguiseUpdate::xfer( Xfer *xfer )
 	{
 		m_disguiseAsTemplate = templateName.isNotEmpty() ? TheThingFactory->findTemplate( templateName ) : nullptr;
 		if ( m_disguiseAsTemplate != nullptr )
+		{
 			m_xferRestoreDisguise = TRUE;
+			if ( changesAtOnce() )		// (it sleeps while it is disguised: its looks have to come back)
+				friend_setNextCallFrame( TheGameLogic->getFrame() );
+		}
 	}
 	xfer->xferInt( &m_disguiseAsPlayerIndex );
 	xfer->xferBool( &m_disguised );

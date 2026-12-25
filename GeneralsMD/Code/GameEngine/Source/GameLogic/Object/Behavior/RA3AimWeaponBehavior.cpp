@@ -28,6 +28,8 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
+#include "Common/SageGame.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -69,6 +71,42 @@ void RA3AimWeaponBehavior::onObjectCreated()
 	}
 }
 
+namespace
+{
+/// GGC_RA3_AIM_LEVELS_OLD=1: AIM_HIGH alone, as before
+Bool ra3AimLevelsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AIM_LEVELS_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/** (7020E0 E2) how it aims at what is that far off, on the ground and up: one of high, low and straight, by the rise over the way (the way
+	at least 10); near or far besides, when the data has a distance for it. With no target none of the five */
+void showAim(Object *obj, const RA3AimWeaponBehaviorModuleData *d, const Coord3D *target)
+{
+	ModelConditionFlags none, now;
+	const ModelConditionFlagType all[] = { MODELCONDITION_AIM_HIGH, MODELCONDITION_AIM_STRAIGHT, MODELCONDITION_AIM_LOW,
+		MODELCONDITION_AIM_NEAR, MODELCONDITION_AIM_FAR };
+	if (target != nullptr)
+	{
+		const Coord3D *own = obj->getPosition();
+		const Real dx = target->x - own->x, dy = target->y - own->y;
+		const Real way = std::max(sqrtf(dx * dx + dy * dy), 10.0f);
+		const Real rise = (target->z - own->z) / way;
+		now.set(rise > d->m_aimHighThreshold ? MODELCONDITION_AIM_HIGH : rise < d->m_aimLowThreshold ? MODELCONDITION_AIM_LOW :
+			MODELCONDITION_AIM_STRAIGHT);
+		if (d->m_aimNearDistance != 0.0f && way < d->m_aimNearDistance)
+			now.set(MODELCONDITION_AIM_NEAR);
+		else if (d->m_aimFarDistance != 0.0f && way > d->m_aimFarDistance)
+			now.set(MODELCONDITION_AIM_FAR);
+	}
+	for (const ModelConditionFlagType one : all)
+		if (!now.test(one))
+			none.set(one);
+	obj->clearAndSetModelConditionFlags(none, now);
+}
+} // namespace
+
 UnsignedInt RA3AimWeaponBehavior::aimStep()
 {
 	Object *obj = getObject();
@@ -78,6 +116,14 @@ UnsignedInt RA3AimWeaponBehavior::aimStep()
 	const Coord3D *at = nullptr;
 	if (ai != nullptr)
 		at = ai->getCurrentVictim() != nullptr ? ai->getCurrentVictim()->getPosition() : ai->getCurrentVictimPos();
+	if (ra3AimLevelsOn())
+	{
+		if (ai == nullptr)
+			return 0;		// (one without an AI: never again)
+		if (obj->getCurrentWeapon() != nullptr)		// (without a weapon it stays as it is)
+			showAim(obj, d, at);
+		return now + 7;
+	}
 	Bool high = FALSE;
 	Real slope = 0.0f;
 	if (at != nullptr)

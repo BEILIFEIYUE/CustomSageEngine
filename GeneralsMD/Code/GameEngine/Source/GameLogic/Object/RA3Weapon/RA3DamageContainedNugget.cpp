@@ -23,6 +23,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3DamageContainedNugget.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
@@ -63,24 +64,24 @@ void RA3DamageContainedNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 		m_damageObjectFilter.parseString(spec.secondFilter.c_str());
 }
 
-/// (79C070, E1) as any damage; no clone's; a garrison that can be cleared, with a living one in it DamageObjectFilter takes
+/// (79C070, E1) as any nugget (78CDE0: its damage on the building itself is not asked); no clone's; a garrison that can be cleared, with a living one in it DamageObjectFilter takes
 Bool RA3DamageContainedNugget::legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const
 {
 	if (!blastOn())
 		return legalAgainstOld(source, victim);
-	if (victim == nullptr || source == nullptr || !RA3DamageNugget::legalAgainst(source, victim, depth, isForced) ||
+	if (victim == nullptr || source == nullptr || (!landsOwn() && !RA3DamageNugget::legalAgainst(source, victim, depth, isForced)) ||
 	    RA3WeaponStatuses::isOn(source, "CLONED"))
 		return FALSE;
 	const ContainModuleInterface *contain = victim->getContain();
 	const ContainedItemsList *inside = contain != nullptr && !contain->isImmuneToClearBuildingAttacks() ? contain->getContainedItemsList() : nullptr;
 	if (inside != nullptr)
 		for (const Object *rider : *inside)
-			if (!rider->isEffectivelyDead() && takes(rider, source))
+			if (!rider->isEffectivelyDead() && takesRider(rider, source))
 				return TRUE;
 	return FALSE;
 }
 
-Bool RA3DamageContainedNugget::takes(const Object *rider, const Object *source) const
+Bool RA3DamageContainedNugget::takesRider(const Object *rider, const Object *source) const
 {
 	return !m_damageObjectFilter.isSet() || m_damageObjectFilter.matches(rider, source);
 }
@@ -91,8 +92,56 @@ Bool RA3DamageContainedNugget::blastOn()
 	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CONTAINED_BLAST_OLD"));
 }
 
+/// 7BE5A0: the object alone, whatever the Radius
+void RA3DamageContainedNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+	hurtInside(hit, victim, source, creditOf(source, hit.sourceID));
+}
+
+/** 75B0F0 (E1): the GARRISON ones about the place (the radius at least 1), but the shooter without SELF, UNATTACKABLE and INERT ones, each
+	* that it takes and that is not too high or too near, as if the shot were on it */
+void RA3DamageContainedNugget::strikePlace(const RA3WeaponHitContext &hit) const
+{
+	if (hit.impactPos == nullptr)
+		return;
+	const Object *shooter = attackerOf(hit), *from = TheGameLogic->findObjectByID(hit.sourceID);
+	const Bool self = hit.weapon != nullptr && (hit.weapon->getAffectsMask() & WEAPON_AFFECTS_SELF) != 0;
+	static const Int s_garrison = RA3GameObjectTemplate::kindOfBit("GARRISON");
+	const Real r = ra3BlastRadius(hit, m_radius);
+	for (Object *o : ra3AllWithin(*hit.impactPos, r > 1.0f ? r : 1.0f, m_partitionFilterTestType))
+	{
+		if ((o == shooter && !self) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT) ||
+				!RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(s_garrison) || !takes(hit, o) ||
+				!ra3HeightsAllow(m_maxHeight, m_maxHeightAboveTerrain, from, o))
+			continue;
+		const Real dx = o->getPosition()->x - hit.impactPos->x, dy = o->getPosition()->y - hit.impactPos->y;
+		if (m_minRadius <= 0.0f || m_minRadius * m_minRadius <= dx * dx + dy * dy)
+			strikeObject(hit, o);
+	}
+}
+
 /// (7BE5A0, E1) of a garrison that can be cleared the first MaxUnitsToDamage living ones DamageObjectFilter takes. (WindowBlastFX at its points: all
 /// data has FX_None)
+void RA3DamageContainedNugget::hurtInside(const RA3WeaponHitContext &hit, Object *container, Object *source, ObjectID creditID) const
+{
+	ContainModuleInterface *contain = container->getContain();
+	if (contain == nullptr || source == nullptr || RA3WeaponStatuses::isOn(source, "CLONED") || !contain->isGarrisonable() ||
+	    contain->isImmuneToClearBuildingAttacks() || contain->getContainedItemsList() == nullptr)
+		return;
+	const std::vector<Object *> riders(contain->getContainedItemsList()->begin(), contain->getContainedItemsList()->end());
+	Int hurt = 0;
+	for (Object *rider : riders)
+	{
+		if (hurt >= m_maxUnits)
+			break;
+		if (rider->isEffectivelyDead() || !takesRider(rider, source))
+			continue;
+		++hurt;
+		hurtRider(hit, container, rider, source, creditID);
+	}
+}
+
 void RA3DamageContainedNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	if (!blastOn())
@@ -102,21 +151,7 @@ void RA3DamageContainedNugget::executeOnImpact(const RA3WeaponHitContext &hit) c
 	}
 	forEachVictim(hit, m_radius, m_specialObjectFilter, 360.0f, FALSE, [&](Object *container, Real, Object *source, ObjectID creditID, const Coord3D *)
 	{
-		ContainModuleInterface *contain = container->getContain();
-		if (contain == nullptr || source == nullptr || RA3WeaponStatuses::isOn(source, "CLONED") || !contain->isGarrisonable() ||
-		    contain->isImmuneToClearBuildingAttacks() || contain->getContainedItemsList() == nullptr)
-			return;
-		const std::vector<Object *> riders(contain->getContainedItemsList()->begin(), contain->getContainedItemsList()->end());
-		Int hurt = 0;
-		for (Object *rider : riders)
-		{
-			if (hurt >= m_maxUnits)
-				break;
-			if (rider->isEffectivelyDead() || !takes(rider, source))
-				continue;
-			++hurt;
-			hurtRider(hit, container, rider, source, creditID);
-		}
+		hurtInside(hit, container, source, creditID);
 	});
 }
 

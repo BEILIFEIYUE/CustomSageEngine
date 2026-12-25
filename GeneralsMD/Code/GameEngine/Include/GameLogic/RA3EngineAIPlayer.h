@@ -36,6 +36,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include "Common/Team.h"	// (AIPlayer.h names TeamPrototype)
 #include "GameLogic/AIPlayer.h"
 
@@ -53,12 +54,13 @@ public:
 	virtual Bool isMakingTeam( const Team *team ) const override;
 	/// (75D6A0, 790A90) a unit made for a team has its upgrades and its rank as the team begins. GGC_RA3_TEAM_GIFTS_OLD=1: none
 	virtual void giveOrdered( Object *unit ) override;
-	virtual void xferOrdered( Xfer *xfer ) override;
+	virtual void xferOrdered( Xfer *xfer, XferVersion version ) override;
 
 protected:
 	RA3EngineAI( Player *p, Bool skirmish );
 
 	const Bool m_skirmish;
+	std::set<TeamID> m_made;		///< the teams it has put in its queue and that have not begun (saved: xferOrdered, version 2)
 	std::map<ObjectID, Int> m_ordered;		///< the units made for a team that has not begun, and their entries in it (saved: xferOrdered)
 
 	void doTeamBuilding();
@@ -74,6 +76,8 @@ protected:
 	Lack lackFor( TeamPrototype *proto, Bool idleFactory ) const;
 	Bool canRecruit( TeamPrototype *proto ) const;		///< the least it needs is there already, or an idle factory and the money for the rest
 	Int countRecruits( const ThingTemplate *thing ) const;
+	/// the nearest one a team may take over, no farther than reach from there. GGC_RA3_TEAM_RECRUIT_OLD=1: Team::tryToRecruit
+	Object *recruitNear( Team *team, const ThingTemplate *thing, const Coord3D &from, Real reach ) const;
 	Object *factoryFor( const ThingTemplate *thing, Bool busyOK ) const;	///< any of the player's, an idle one first
 	void manTeams();									///< recruits and trains for all that are queued
 	const ThingTemplate *lackingIn( Team *team ) const;	///< (82E870)

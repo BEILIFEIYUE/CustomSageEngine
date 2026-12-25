@@ -19,6 +19,7 @@
 // RA3CrushRules.cpp -- see RA3CrushRules.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/SageGame.h"
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/SageAssetManager.h"	// (the victim's ToppleUpdate, from its GameObject)
@@ -502,6 +503,18 @@ Bool crushesEqualLevelProps(const Object *crusher)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7A3749, E2: Object+176 bit 21, the look CHARGING) one in its charge crushes whatever is in its way, its own side's too.
+/// GGC_RA3_CRUSH_CHARGING_OLD=1: its enemies only
+static Bool charges(const Object *crusher)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_CHARGING_OLD");
+	static const Int s_charging = ModelConditionFlags::getSingleBitFromName("CHARGING");
+	const Drawable *draw = crusher->getDrawable();
+	return !(old != nullptr && old[0] == '1') && !Sage::tiberiumGame() && s_charging >= 0 && draw != nullptr &&
+		draw->getModelConditionFlags().test((ModelConditionFlagType)s_charging);
+}
+
+//-------------------------------------------------------------------------------------------------
 Int relation(const Object *crusher, const Object *victim)
 {
 	if (victim == nullptr || !ra3AllyRuleOn(crusher))
@@ -511,6 +524,8 @@ Int relation(const Object *crusher, const Object *victim)
 	if ((s_rampage >= 0 && RA3WeaponStatuses::isOn(crusher, s_rampage)) || (s_flee >= 0 && RA3WeaponStatuses::isOn(crusher, s_flee)))
 		return 1;
 	const ThingTemplate *ct = crusher->getTemplate(), *vt = victim->getTemplate();
+	if (charges(crusher))
+		return 1;
 	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-4: ToppleUpdate's collide 7BCC70, E1) a victim with a ToppleUpdate (the trees, the
 	// signs, the oil drums: neutral, not CRUSHABLE_OBSTACLE) topples for any crusher of the level (no ally rule there).
 	// GGC_RA3_TOPPLE_OLD=1: by the rule below, as before (a neutral tree not crushed)

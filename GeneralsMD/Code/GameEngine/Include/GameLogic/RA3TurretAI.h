@@ -34,6 +34,9 @@
 #include "GameLogic/SageStateMachine.h"
 #include "GameLogic/WeaponEffect.h"
 #include <vector>
+#include <memory>
+
+class RA3TargetRecord;
 
 // FORWARD DECLARATIONS ///////////////////////////////////////////////////////////////////////////
 class Weapon;
@@ -249,6 +252,10 @@ public:
 	Bool						m_ra3DynOutOfRange = FALSE;
 	Real						m_ra3VisionMult = 1.0f;
 	Real						m_ra3ScanDelay = -1.0f;
+	Real						m_ra3ReacquireDelay = 60.0f;	///< (its TurretAITargetChooserData) ReacquireDelay
+	Real						m_ra3StartupDelay = 0.0f;		///< StartupDelay
+	Bool						m_ra3NoDynamic = FALSE;			///< CanPickDynamicTargets false
+	Bool						m_ra3TakesNotAuto = FALSE;		///< CanAutoAcquireNonAutoAcquirable
 	Bool						m_ra3ActiveInAbility = FALSE;
 	Bool						m_ra3CheckVisionRange = FALSE;
 	AsciiString					m_ra3CompareList;
@@ -330,6 +337,11 @@ public:
 	/// (E267) updateTurretAI's step before its machine: the assigned target given up / taken back (DROP), its own look (SCAN); the frame
 	/// it must run again at the latest (0: none asked)
 	UnsignedInt ra3TargetStep(UnsignedInt now);
+	/// (+144) its own target chooser; none without a TurretAITargetChooserData (8261F0) or with GGC_RA3_CHOOSER_OLD=1
+	RA3TargetRecord *ra3TargetRecord() const;
+	/// (838150, E1) 837E90 for the turret, then what it has is the turret's target; the frame to come again
+	UnsignedInt ra3TargetRecordStep(RA3TargetRecord &chooser, UnsignedInt now);
+	mutable std::shared_ptr<RA3TargetRecord> m_ra3TargetRecord;
 	/// (E267) it holds an object target now (alive); the one it found itself (else nullptr); its assigned target is given up now
 	Bool ra3HoldsTarget() const;
 	Object *ra3OwnTarget() const;

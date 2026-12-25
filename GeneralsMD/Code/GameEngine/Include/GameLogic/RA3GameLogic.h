@@ -137,7 +137,9 @@ public:
 	static Bool objectRollOn();						///< GGC_RA3_OBJ_ROLL_OLD=1: no draw for an object
 
 	virtual Bool keepsTreeDrawables() const override { return TRUE; }		///< (R10.3) its trees are drawn by its models
+	virtual Bool waypointsHaveHeights() const override;	///< (866300, E1) GGC_RA3_WAYPOINT_HEIGHT_OLD=1: not
 	virtual Bool hasOneWaterLevel() const override;		///< (85A780, E1) GGC_RA3_WATERLEVEL_ONE_OLD=1: not
+	virtual Bool flattenGround( const Object *building ) override;			///< 85C020
 	virtual Bool capsRoundGround() const override;			///< (85C020)
 	virtual Bool buildsOnWater() const override { return TRUE; }			///< (R7.8 (2))
 	virtual void revealWithoutGameInfo( const Player *observer ) override;

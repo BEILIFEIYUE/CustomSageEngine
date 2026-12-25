@@ -335,6 +335,8 @@ void RA3MetaImpactNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 				throwRecorded(victim, *play);
 			return;
 		}
+		if (landsOwn() && !takes(hit, victim))	// (79C240: 78CDE0's part)
+			return;
 		// OpenCNC (rules 4, E258 12-14, SHOCK_QUERY: 79C240, E2) within ShockWaveRadius of the shooter's centre in 3-D, or not taken
 		if (ra3Query)
 		{

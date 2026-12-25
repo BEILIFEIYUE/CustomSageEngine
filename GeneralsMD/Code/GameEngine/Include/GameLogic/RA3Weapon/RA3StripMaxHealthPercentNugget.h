@@ -30,6 +30,9 @@ public:
 	virtual const char *getTypeName() const override { return "StripMaxHealthPercent"; }
 	virtual Bool fixesVictims() const override { return TRUE; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const override;
+	/// (5B8550) nothing
+	virtual void strikePlace(const RA3WeaponHitContext &hit) const override {}
 	
 	Real m_amountToStrip = 0.5f;	///< AmountToStrip, a fraction
 	DamageType m_damageType = DAMAGE_EXPLOSION;

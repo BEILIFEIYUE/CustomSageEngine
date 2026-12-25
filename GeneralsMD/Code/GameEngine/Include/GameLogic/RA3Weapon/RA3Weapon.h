@@ -234,6 +234,12 @@ public:
 	/// 1 -> 2), 3 CoolDown, 5 Reload, 4 out of ammo for good (ra3RestsOutOfAmmo), else 0 Ready. Read without getStatus()'s write of m_status
 	/// (Weapon::crc reads it)
 	Int ra3MachineStateNow() const;
+	/// WEAPON_MACHINE (6DED70, E1): each weapon keeps the state it is in and the frame it is over; what changes its times enters the next one,
+	/// the end of each logic frame leaves those that are over, and getStatus only reads. Red Alert 3's; GGC_RA3_WEAPON_MACHINE_OLD=1: worked
+	/// out of the frames at each question, as before
+	enum MachineState { STATE_READY = 0, STATE_PREFIRE, STATE_FIRE, STATE_COOLDOWN, STATE_OUT_OF_AMMO, STATE_RELOAD };
+	static Bool ra3MachineOn();
+	static void ra3StepMachines( UnsignedInt now );	///< the frame now begins: every weapon whose state is over goes on
 	/// (E240, WEAPON_STATE_OOA: R50-38 = R50A-24, 75A5AE, E2) 75A540 leaves it in 4 (713310(4)): a clip, no round left, AutoReloadsClip not
 	/// AUTO (the template's +0xB8 not 0: NONE, RETURN_TO_BASE); an AUTO one goes on to its Reload at once
 	Bool ra3RestsOutOfAmmo() const { return ra3Template()->getClipSize() > 0 && m_ammoInClip == 0 && !ra3Template()->getAutoReloadsClip(); }
@@ -478,6 +484,15 @@ private:
 	Int m_ra3SyncKind = 0;	///< (E202) its slot's cache while lost: 0 no target, 1 an object (m_ra3SyncID), 2 a point (m_ra3SyncPos)
 	ObjectID m_ra3SyncID = INVALID_ID;	///< (E202) the cache's object
 	Coord3D m_ra3SyncPos = { 0.0f, 0.0f, 0.0f };	///< (E202) the cache's point
+	void ra3RoundsNow( UnsignedInt rounds );
+	void ra3Enter();						///< the state its times and its rounds now give
+	void ra3EnterFire( UnsignedInt until );	///< its shot's Fire, when it lasts; else as ra3Enter
+	void ra3Hold( MachineState state, UnsignedInt until );
+	void ra3StepMachine( UnsignedInt now );
+	MachineState m_ra3State = STATE_READY;	///< (entered again from its times when loaded)
+	UnsignedInt m_ra3StateUntil = 0;		///< the frame it is over; NEVER: only something new ends it
+	Int m_ra3Waiting = -1;					///< its place among the weapons whose state will be over
+	static constexpr UnsignedInt NEVER = 0x7fffffff;
 	UnsignedInt m_ra3EnterDue = 0;	///< OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER) its shot's Fire ends then: ra3EnterStep (saved: Weapon 6)
 	ObjectID m_ra3MarkTo = INVALID_ID;    ///< OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON) ra3MarkTo (saved: WeaponSet 4; not in the CRC)
 	UnsignedInt m_ra3MarkFrame = 0;    ///< (E253) the frame it was set
@@ -486,7 +501,9 @@ private:
 	Bool m_ra3AimFixed = FALSE;	///< (E145 12-04, WPN-2) a structure's / IMMOBILE's (not followed)
 	/// (747810) the miss settled with the aim point, at a place of the map; FALSE from ra3KeptMiss: the shot is not settled here. (not saved, as
 	/// the point: chosen again)
+public:
 	Bool ra3KeptMiss( const Object *victim, Bool &missed, Coord3D &lands ) const;
+private:
 	Bool m_ra3AimMissed = FALSE;
 	Coord3D m_ra3AimLands = { 0.0f, 0.0f, 0.0f };
 	Bool m_ra3AimValid = FALSE;	///< (E145 12-04, WPN-2) a point kept

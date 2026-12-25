@@ -143,6 +143,7 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Object/RA3Placing.h"
 #include "../../GameEngineDevice/Include/W3DDevice/GameClient/Module/W3DModelDraw.h"
 #include "GameLogic/GameLogic.h"
 #include "GameClient/RA3GameAPI.h"
@@ -185,6 +186,7 @@ RA3GameLogic::~RA3GameLogic()
 void RA3GameLogic::reset()
 {
 	Thing::setLeastHeight( 0.0f );
+	Thing::setPlacing( nullptr );
 	RA3Game::reset();
 	RA3OrderChain::reset();	// OpenCNC (S3-1)
 	RA3Formation::reset();	// OpenCNC (IDA round 13)
@@ -210,6 +212,7 @@ void RA3GameLogic::onGameRules( Bool nothingRegistered )
 {
 	RA3Pathfinder::chooseForGame();
 	// (6D3A40, E1) above the ground is higher than 0.0001. GGC_RA3_GROUND_EPS_OLD=1: than 0
+	RA3Placing::choose();
 	Thing::setLeastHeight( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GROUND_EPS_OLD") ) ? 0.0001f : 0.0f );
 	const Bool orderOld = GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD")[0] == '1';
 	clearUpdates();
@@ -910,6 +913,12 @@ Bool RA3GameLogic::capsRoundGround() const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3GameLogic::waypointsHaveHeights() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WAYPOINT_HEIGHT_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
 Bool RA3GameLogic::hasOneWaterLevel() const
 {
 	return RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_WATERLEVEL_ONE_OLD") );
@@ -1488,6 +1497,7 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 	if (!logic.m_startNewGame)
 		RA3Game::update();		// the scenarios, -ra3spawn, -ra3test
 	logic.finishFrame();
+	RA3Weapon::ra3StepMachines( logic.getFrame() );	// (WEAPON_MACHINE: the frame counted, before anything of it asks)
 	return TRUE;
 }
 

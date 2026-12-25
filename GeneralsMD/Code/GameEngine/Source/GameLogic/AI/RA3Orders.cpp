@@ -221,10 +221,13 @@ Bool keepAIPower(Object *obj, RA3SpecialPowerModule *spm, Int kind, const Object
 	return TRUE;
 }
 
-Bool aiPowerValid(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *pos, const Object *target, Bool only83FA00 = FALSE)
+Bool aiPowerValid(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *pos, const Object *target, Bool only83FA00 = FALSE, Real angle = INVALID_ANGLE)
 {
 	const char *why = nullptr;
-	if (RA3SpecialPowerModule::ra3TargetValid(obj, spm->getSpecialPowerTemplate(), pos, target, &why, only83FA00))
+	// (81D5E0: 838460 .. 838540 asked for a ready one, then 7176C0 -> 83FA00, E1) not one that is not ready when the order is carried out
+	if (RA3SpecialPowerModule::ra3FireOn() && !spm->isReady())
+		why = "not ready";
+	else if (RA3SpecialPowerModule::ra3TargetValid(obj, spm->getSpecialPowerTemplate(), pos, target, &why, only83FA00, angle))
 		return TRUE;
 	if (s_log)
 		fprintf(stderr, "[orders] f%u %u %s ai_player power %s refused: %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
@@ -254,7 +257,7 @@ void runAIPower(const AIOrder &o)
 	{
 		const Object *t = o.kind == AIO_POWER_AT_OBJECT && o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr;
 		if (!(o.kind == AIO_POWER_AT_OBJECT && t == nullptr) && !aiPowerValid(obj, spm, o.kind == AIO_POWER_AT_LOCATION ? &o.pos : nullptr, t,
-																			  !o.more.empty() && RA3SpecialPowerModule::ra3PointsUncheckedOn()))
+																			  !o.more.empty() && RA3SpecialPowerModule::ra3PointsUncheckedOn(), o.angle))
 			return;
 	}
 	switch (o.kind)
@@ -488,7 +491,7 @@ void aiPlayerPowerAtLocation(Object *obj, RA3SpecialPowerModule *spm, const Coor
 {
 	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER_AT_LOCATION, nullptr, pos, angle, commandOptions))
 		return;
-	if (pos != nullptr && !aiPowerValid(obj, spm, pos, nullptr))	// (rules 4, E114 11-30: the per-unit check)
+	if (pos != nullptr && !aiPowerValid(obj, spm, pos, nullptr, FALSE, angle))	// (rules 4, E114 11-30: the per-unit check)
 		return;
 	// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) as runAIPower's
 	RA3SpecialPowerModule::s_ra3FromAI = !aiSweepTwoPointOn();	// (rules 4, E149 12-05: SWP12's exception only while the computer sends one)

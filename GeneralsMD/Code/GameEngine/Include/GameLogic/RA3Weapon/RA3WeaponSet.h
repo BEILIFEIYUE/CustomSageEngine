@@ -130,6 +130,11 @@ private:
 	// change parks them, kept with their state (rounds, timers, reload, mark), taken back by (slot, template) when a set has them again
 	// (ra3Reuse); deleted with the weapon set. Saved by version 4; not in the CRC
 	std::vector<RA3Weapon *> m_ra3Cache;
+	/// (7AD200) what the slots' weapons were last chosen for, and in which set: not chosen again till one of them changes. (not saved: chosen anew)
+	static Bool ra3ChoiceOnceOn();
+	ObjectID m_ra3ChosenFor = INVALID_ID;
+	const RA3WeaponTemplateSet *m_ra3ChosenIn = nullptr;
+	Bool m_ra3ChosenFound = FALSE;
 	RA3Weapon *ra3Reuse(RA3Weapon *old, const WeaponTemplate *t, WeaponSlotType wslot);
 	RA3WeaponTemplateSet m_ra3LiveSets[2];
 	Byte m_ra3LiveSetIdx = 0;

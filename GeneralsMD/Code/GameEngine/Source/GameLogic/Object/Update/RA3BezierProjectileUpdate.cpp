@@ -43,6 +43,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
@@ -462,6 +463,7 @@ static Coord3D between(const Coord3D &from, const Coord3D &to, Real part)
 //-------------------------------------------------------------------------------------------------
 void RA3BezierProjectileUpdate::buildPath(Bool fresh)
 {
+	m_domeStep = -1;
 	const RA3BezierProjectileUpdateModuleData *d = getRA3BezierProjectileUpdateModuleData();
 	const Bool bounced = m_bounceCount != 0;
 	const Coord3D from = m_flightPathStart, to = m_flightPathEnd;
@@ -699,9 +701,49 @@ Bool RA3BezierProjectileUpdate::wentFarEnough()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7D0C10 (E1): a dome (EncloseBehavior: the Nanoswarm Hive) where its way ends, itself in none and its producer not in that one: at the
+	* first point of the rest of its way in the dome's reach it shows EnclosureHitFX, turned back from where it was going, and goes off */
+//-------------------------------------------------------------------------------------------------
+void RA3BezierProjectileUpdate::meetDome()
+{
+	if (!RA3EncloseUpdate::zonesOn())
+		return;
+	const Object *obj = getObject();
+	const Object *dome = nullptr;
+	if (m_domeStep < 0)
+	{
+		dome = RA3EncloseUpdate::zoneOf(obj) == INVALID_ID ? RA3EncloseUpdate::domeAt(m_flightPathEnd) : nullptr;
+		const RA3EncloseUpdate *its = RA3EncloseUpdate::of(dome);
+		if (its == nullptr || RA3EncloseUpdate::zoneOf(TheGameLogic->findObjectByID(obj->getProducerID())) == dome->getID())
+			return;
+		for (Int i = m_currentFlightPathStep + 1; i < (Int)m_flightPath.size() && m_domeStep < 0; ++i)
+		{
+			Coord3D off = m_flightPath[i];
+			off.sub(*dome->getPosition());
+			if (off.length() < its->reach())
+				m_domeStep = i;
+		}
+	}
+	if (m_domeStep < 0 || m_currentFlightPathStep != m_domeStep)
+		return;
+	if (dome == nullptr)
+		dome = RA3EncloseUpdate::domeAt(m_flightPathEnd);
+	if (dome == nullptr)
+	{
+		m_domeStep = -1;	// (gone meanwhile)
+		return;
+	}
+	Coord3D back = *obj->getPosition();
+	back.sub(m_flightPathEnd);
+	RA3EncloseUpdate::shotStops(dome, *obj->getPosition(), back);
+	logDetonation(obj, "at a dome", dome);
+	goOff();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** 7D8670 (E1): a frame of its flight. ABOUT_TO_HIT comes on PreLandingStateTime before its last point; it is at that point for two more
 	* frames before it goes off (7C3640), or with DONT_DETONATE_WITHOUT_COLLISION just ends its flight. (Not here: PreLandingEmotion,
-	* 74B530, and an EncloseBehavior its end is in, 7D0C10: neither is in the data) */
+	* 74B530, not in the data) */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3BezierProjectileUpdate::flightUpdate()
 {
@@ -753,6 +795,7 @@ UpdateSleepTime RA3BezierProjectileUpdate::flightUpdate()
 			}
 		}
 		++m_currentFlightPathStep;
+		meetDome();
 	}
 	return m_flightPath.empty() ? stuckUpdate() : UPDATE_SLEEP_NONE;
 }

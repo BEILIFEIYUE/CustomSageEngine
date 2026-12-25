@@ -23,6 +23,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3ParalyzeNugget.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
@@ -84,6 +85,103 @@ void RA3ParalyzeNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 UnsignedInt RA3ParalyzeNugget::duration() const
 {
 	return m_durationFrames >= 0 && nuggetFramesOn() ? (UnsignedInt)m_durationFrames : m_duration;
+}
+
+/** 79C380 (E1): EMP not on what has KindOf RESIST_EMP (walls, bridges, beacons), UNMANNED not on what is it already.
+	* GGC_RA3_NUGGET_LAND_OLD=1: any */
+Bool RA3ParalyzeNugget::legalAgainst(const Object *, const Object *victim, Int, Bool) const
+{
+	if (!landsOwn())
+		return TRUE;
+	if (m_type == DISABLED_EMP)
+	{
+		static const Int s_resists = RA3GameObjectTemplate::kindOfBit("RESIST_EMP");
+		return !RA3GameObjectTemplate::of(victim->getTemplate()).hasKindOfBit(s_resists);
+	}
+	return m_type != DISABLED_UNMANNED || !victim->isDisabledByType(DISABLED_UNMANNED);
+}
+
+/** 7D78E0, 7CFA60 (E1): within EffectArc in front of the shooter. RemoveParalyzeType ends that one and does nothing else but ParalyzeFX. EMP
+	* does nothing to one with RESIST_EMP over 0. Else disabled until DurationSeconds from now, for good without one: that end is written
+	* over the one it had, also a later one (7AE860). (Not here, neither in the skirmish data: the
+	* parts of a CompositeStructureInfoModule; a body with SHIELDBODY_ENABLED, whose shield takes an EMP, 71E100) */
+void RA3ParalyzeNugget::paralyze(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	if (!ra3InFrontOf(attackerOf(hit), victim, m_arc))
+		return;
+	if (m_remove == kTypeTemporarilyBusy || m_remove >= 0)
+	{
+		if (m_remove >= 0)
+			victim->clearDisabled((DisabledType)m_remove);
+		else if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(victim))
+			ai->ra3ClearFreeze();
+	}
+	else if (m_type == kTypeTemporarilyBusy)	// (Uprising's)
+	{
+		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(victim);
+		if (ai == nullptr || duration() == 0)
+			return;
+		ai->ra3StartFreeze(TheGameLogic->getFrame() + duration());
+	}
+	else if (m_type >= 0)
+	{
+		Real resists = 0.0f;
+		const SageAttributeModifierPool *pool = m_type == DISABLED_EMP ? SageAttributeModifierPool::of(victim) : nullptr;
+		if (pool != nullptr && pool->fold(SageAttributeModifierPool::RESIST_EMP, resists) && resists > 0.0f)
+			return;
+		if (m_type == DISABLED_UNMANNED)	// 716E90: its orders and its switch let go, it stands; and it is nobody's (7AE230)
+		{
+			TheGameLogic->deselectObject(victim, PLAYERMASK_ALL, TRUE);
+			if (victim->getAI() != nullptr)
+				victim->getAI()->aiIdle(CMD_FROM_AI);
+		}
+		const UnsignedInt frames = duration();
+		if (nuggetLog())
+			fprintf(stderr, "[nugget] frame %u paralyse %s %u for %u frames\n", TheGameLogic->getFrame(), victim->getTemplate()->getName().str(),
+				(unsigned)victim->getID(), frames);
+		if (frames == 0)
+			victim->setDisabled((DisabledType)m_type);
+		else
+			victim->setDisabledUntil((DisabledType)m_type, TheGameLogic->getFrame() + frames);
+		if (m_type == DISABLED_UNMANNED)
+			victim->setTeam(ThePlayerList->getNeutralPlayer()->getDefaultTeam());
+	}
+	else
+		return;
+	if (m_fx != nullptr)
+		SageFXList::doFXObj(m_fx, victim);
+}
+
+/// 7DABC0 (E1): the object, and with a Radius the place it is at
+void RA3ParalyzeNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	if (m_onlyAffectOwner)	// (Uprising's)
+	{
+		executeOnImpact(hit);
+		return;
+	}
+	const Coord3D there = *victim->getPosition();
+	paralyze(hit, victim);
+	if (m_radius <= 0.0f)
+		return;
+	RA3WeaponHitContext at = hit;
+	at.impactPos = &there;
+	strikePlace(at);
+}
+
+/// 7DAC20 (E1): all within the radius, always by their extents, that it takes
+void RA3ParalyzeNugget::strikePlace(const RA3WeaponHitContext &hit) const
+{
+	if (m_onlyAffectOwner)
+	{
+		executeOnImpact(hit);
+		return;
+	}
+	const Int EXTENTS_3D = 4;
+	if (hit.impactPos != nullptr)
+		for (Object *o : ra3AllWithin(*hit.impactPos, ra3BlastRadius(hit, m_radius), EXTENTS_3D))
+			if (takes(hit, o))
+				paralyze(hit, o);
 }
 
 void RA3ParalyzeNugget::executeOnImpact(const RA3WeaponHitContext &hit) const

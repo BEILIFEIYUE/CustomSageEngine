@@ -30,7 +30,10 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
@@ -38,6 +41,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3TargetScan.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
 
@@ -61,6 +65,19 @@ public:
 	}
 #if defined(RTS_DEBUG)
 	virtual const char *debugGetName() override { return "RA3TargetScan, left alone"; }
+#endif
+private:
+	PartitionFilter *const m_next;
+};
+
+/// who does not run off the map, before another filter
+class StayingFilter : public PartitionFilter
+{
+public:
+	explicit StayingFilter( PartitionFilter *next ) : m_next( next ) { }
+	virtual Bool allow( Object *other ) override { return !RA3WeaponStatuses::isOn( other, "FLEE_OFF_MAP" ) && m_next->allow( other ); }
+#if defined(RTS_DEBUG)
+	virtual const char *debugGetName() override { return "RA3TargetScan, staying"; }
 #endif
 private:
 	PartitionFilter *const m_next;
@@ -92,7 +109,28 @@ public:
 	virtual const char *debugGetName() override { return "RA3TargetScan, attackable"; }
 #endif
 private:
-	/// (7454F0) neither it nor the outermost thing it is in is IMMOBILE. (Its last part, on the computer's units in a container, is not read)
+	/// (7454F0's end) a human player's unit that is to stay where it is, on its own account, with a weapon that goes after no one
+	static Bool staysPut( const Object *me )
+	{
+		if (isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_STANCE_OLD") ))
+			return FALSE;
+		const Weapon *weapon = me->getCurrentWeapon();
+		if (weapon != nullptr)
+		{
+			const RA3WeaponTemplate &kind = RA3WeaponTemplate::of( weapon->getTemplate() );
+			if (kind.isRA3MeleeWeapon() || kind.isRA3ChaseWeapon())
+				return FALSE;
+		}
+		if (me->getControllingPlayer()->getPlayerType() != PLAYER_HUMAN)
+			return FALSE;
+		const RA3StancesBehavior *stances = RA3StancesBehavior::of( me );
+		if (stances != nullptr && stances->currentStance() != RA3AIUpdateInterface::RA3_STANCE_HOLD_POSITION
+			&& stances->currentStance() != RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE)
+			return FALSE;
+		return me->getAI() != nullptr && me->getAI()->getLastCommandSource() == CMD_FROM_AI;
+	}
+
+	/// (7454F0) neither it nor the outermost thing it is in is IMMOBILE, nor is it to stay put
 	static Bool canGo( const Object *me )
 	{
 		if (!Sage::isRedAlert3Family() || isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_MOVES_OLD") ))
@@ -102,7 +140,7 @@ private:
 		const Object *outer = me;
 		while (outer->getContainedBy() != nullptr)
 			outer = outer->getContainedBy();
-		return !outer->isKindOf( KINDOF_IMMOBILE );
+		return !outer->isKindOf( KINDOF_IMMOBILE ) && !staysPut( me );
 	}
 	const Object *const m_me;
 	const Bool m_moves;
@@ -233,6 +271,27 @@ Object *RA3TargetScan::findByPriority( const Object *me, Real range, const Attac
 }
 
 //-------------------------------------------------------------------------------------------------
+Object *RA3TargetScan::findInArea( const Object *me, const AttackPriorityInfo *priorities, PartitionFilter *area )
+{
+	const Real anywhere = 9999.9f;
+	StayingFilter staying( area );
+	PartitionFilter *const there = isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_FLEEING_OLD") ) ? area : &staying;
+	if (priorities != nullptr)
+		return findByPriority( me, anywhere, *priorities, there );
+	if (isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_CLOSEST_OLD") ))
+		return find( me, anywhere, AI::CAN_ATTACK, there );
+	if (!me->isAbleToAttack())
+		return nullptr;
+	CandidateFilter candidate( me, FALSE );
+	const std::unique_ptr<PartitionFilter> ownAcquire( ThePartitionManager->newAutoAcquireFilter( me ) );
+	PartitionFilterRejectBuildings noBuildings( me );
+	AttackableFilter attackable( me );
+	PartitionFilterStealthedAndUndetected visible( me, false );
+	PartitionFilter *filters[] = { &candidate, ownAcquire ? ownAcquire.get() : &noBuildings, &attackable, &visible, there, nullptr };
+	return ThePartitionManager->getClosestObject( me, anywhere, FROM_BOUNDINGSPHERE_2D, filters );
+}
+
+//-------------------------------------------------------------------------------------------------
 Real RA3TargetScan::vision( const Object *obj, Int factors )
 {
 	if (!on())
@@ -242,8 +301,8 @@ Real RA3TargetScan::vision( const Object *obj, Int factors )
 		return 0.0f;
 	if (obj->getContainedBy() != nullptr)
 		return RA3ObjectExtension::longestReach( obj );
-	const UnsignedInt mood = ai->getMoodMatrixValue();
-	if ((factors & AI_VISIONFACTOR_MOOD) && (mood & MM_Controller_Player) == 0 && (mood & MM_Mood_Bitmask) == MM_Mood_Sleep)
+	const Player *player = obj->getControllingPlayer();
+	if ((factors & AI_VISIONFACTOR_MOOD) && player != nullptr && player->getPlayerType() != PLAYER_HUMAN && RA3AIUpdateInterface::fromAI( ai )->isAsleep())
 		return 0.0f;
 	return obj->getVisionRange();
 }

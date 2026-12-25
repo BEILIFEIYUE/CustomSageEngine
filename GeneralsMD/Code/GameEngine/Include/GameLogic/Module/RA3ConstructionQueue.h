@@ -61,6 +61,7 @@ public:
 	State stateOf( const ThingTemplate *what, Real *progress = nullptr ) const;
 	const char *cancel( const ThingTemplate *what );
 	void cancelAll();
+	void cancelQueue( const AsciiString &type );		///< what is in the one of that type
 	void refreshConstructing();
 	const char *hold( const ThingTemplate *what, Bool onHold );
 	Bool isOnHold( const ThingTemplate *what ) const;

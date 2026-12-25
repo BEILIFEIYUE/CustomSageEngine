@@ -30,6 +30,8 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3StateMachine.h"
+#include "GameLogic/RA3TargetRecord.h"
+#include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/Weapon.h"
 
 /// as Red Alert 3 1.12 does it, unless this switch says as before; Command & Conquer 3 and Kane's Wrath: not read yet, as before
@@ -121,6 +123,30 @@ Object *RA3AIUpdateInterface::checkForCrateToPickup()
 void RA3AIUpdateInterface::setCurrentVictim( const Object *victim )
 {
 	m_currentVictimID = victim != nullptr ? victim->getID() : INVALID_ID;
+	if (!RA3TargetRecord::on())
+		return;
+	// (717480, E1) its chooser's and each turret's
+	RA3TargetRecord *own = ra3TargetRecord();
+	Bool changed = FALSE;
+	for (Int i = -1; i < MAX_TURRETS; ++i)
+	{
+		RA3TurretAI *turret = i >= 0 ? RA3TurretAI::of( m_turretAI[i] ) : nullptr;
+		RA3TargetRecord *chooser = i < 0 ? own : turret != nullptr ? turret->ra3TargetRecord() : nullptr;
+		if (chooser == nullptr)
+			continue;
+		const Object *had = chooser->given( FALSE );
+		if (victim != nullptr ? had == victim : had == nullptr && chooser->picked() == nullptr && !chooser->atPlace())
+			continue;
+		changed = TRUE;
+		if (victim != nullptr)
+			chooser->give( victim );
+		else
+			chooser->drop();
+		if (turret != nullptr)
+			turret->friend_notifyStateMachineChanged();
+	}
+	if (changed)
+		wakeUpNow();
 }
 
 /// (6FC780) the dead have none. GGC_RA3_DEAD_VICTIM_OLD=1: they keep it, as before
@@ -128,6 +154,13 @@ Object *RA3AIUpdateInterface::getCurrentVictim() const
 {
 	if (getObject()->isEffectivelyDead() && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_DEAD_VICTIM_OLD") ))
 		return nullptr;
+	if (RA3TargetRecord::on())
+	{
+		if (Object *target = ra3ChosenTarget())
+			return target;
+		if (ra3TargetRecord() != nullptr)
+			return nullptr;
+	}
 	return m_currentVictimID != INVALID_ID ? TheGameLogic->findObjectByID( m_currentVictimID ) : nullptr;
 }
 
@@ -185,42 +218,24 @@ UnsignedInt RA3AIUpdateInterface::getMoodMatrixValue() const
 	return value | (m_turretAI[0] != nullptr ? MM_UnitType_Turreted : MM_UnitType_NonTurreted);
 }
 
-/// whether it may do this, and how it looks for targets meanwhile
+/** the engine's question, by what a unit of Red Alert 3's has: its stance (HOLD_FIRE takes nothing by itself: 836840) and whether it sleeps (AI+600,
+	-2). There are no moods (getAttitude). GGC_RA3_ATTITUDE_OLD=1, and Command & Conquer 3's games: ra3OldMoodAdjustment */
 UnsignedInt RA3AIUpdateInterface::getMoodMatrixActionAdjustment( MoodMatrixAction action ) const
 {
+	const Object *me = getObject();
+	const Player *player = me->getControllingPlayer();
+	if (!asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ATTITUDE_OLD") ) || !TheGlobalData->m_ra3Only || player == nullptr || getStateMachine() == nullptr)
+		return ra3OldMoodAdjustment( action );
 	// (a squad's member not shown on its own goes by its squad)
-	if (getObject()->isKindOf( KINDOF_INFANTRY ) && getObject()->isKindOf( KINDOF_IGNORED_IN_GUI ))
+	if (me->isKindOf( KINDOF_INFANTRY ) && me->isKindOf( KINDOF_IGNORED_IN_GUI ))
 		return MAA_Action_Ok;
-
-	const UnsignedInt mood = getMoodMatrixValue();
-
-	// idle: by its stance, whoever controls it. HOLD_FIRE takes no target by itself (7640F0: its record and its turrets' closed, 836840)
-	if (TheGlobalData->m_ra3Only && action == MM_Action_Idle && mood != 0)
-	{
-		if (m_unitStance == UNIT_STANCE_HOLD_FIRE)
-			return MAA_Action_Ok | MAA_Affect_Range_IgnoreAll;
-		if (m_unitStance == UNIT_STANCE_AGGRESSIVE)
-			return MAA_Action_Ok | MAA_Affect_Range_Aggressive;
-		return MAA_Action_Ok;
-	}
-
-	if ((mood & MM_Controller_AI) == 0)
-		return MAA_Action_Ok;
-
-	const Bool moves = action == MM_Action_Move;
-	switch (mood & MM_Mood_Bitmask)
-	{
-		case MM_Mood_Sleep:
-			return (action == MM_Action_Idle ? MAA_Action_Ok : MAA_Action_To_Idle) | MAA_Affect_Range_IgnoreAll;
-		case MM_Mood_Passive:
-			return MAA_Action_Ok | (action == MM_Action_Idle || moves ? MAA_Affect_Range_WaitForAttack : 0);
-		case MM_Mood_Alert:
-			return action == MM_Action_Attack ? MAA_Action_Ok : (moves ? MAA_Action_To_AttackMove : MAA_Action_Ok) | MAA_Affect_Range_Alert;
-		case MM_Mood_Aggressive:
-			return action == MM_Action_Attack ? MAA_Action_Ok : (moves ? MAA_Action_To_AttackMove : MAA_Action_Ok) | MAA_Affect_Range_Aggressive;
-		default:
-			return MAA_Action_Ok;
-	}
+	if (action == MM_Action_Idle)
+		return MAA_Action_Ok | ( m_unitStance == UNIT_STANCE_HOLD_FIRE ? MAA_Affect_Range_IgnoreAll :
+			m_unitStance == UNIT_STANCE_AGGRESSIVE ? MAA_Affect_Range_Aggressive : 0 );
+	const Bool byComputer = player->getPlayerType() != PLAYER_HUMAN;
+	if (byComputer && isAsleep())
+		return MAA_Action_To_Idle | MAA_Affect_Range_IgnoreAll;
+	return MAA_Action_Ok | ( byComputer && action == MM_Action_Move && isHoldFireStance() ? MAA_Affect_Range_WaitForAttack : 0 );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -250,7 +265,11 @@ void RA3AIUpdateInterface::setUnitStance( Int stance )
 {
 	if (stance < 0 || stance >= UNIT_STANCE_COUNT)
 		return;
+	// (7640F0, E1: 836840) HOLD_FIRE shuts its choosers but for an attack move, leaving it opens them
+	const Int was = m_unitStance;
 	m_unitStance = stance;
+	if (was != stance && ( was == UNIT_STANCE_HOLD_FIRE || stance == UNIT_STANCE_HOLD_FIRE ))
+		ra3OpenTargetRecords( stance != UNIT_STANCE_HOLD_FIRE, stance == UNIT_STANCE_HOLD_FIRE );
 	setAllowedToChase( stance == UNIT_STANCE_AGGRESSIVE );
 	setAttitude( stance == UNIT_STANCE_AGGRESSIVE ? ATTITUDE_AGGRESSIVE :
 	             stance == UNIT_STANCE_HOLD_FIRE ? ATTITUDE_PASSIVE : ATTITUDE_NORMAL );

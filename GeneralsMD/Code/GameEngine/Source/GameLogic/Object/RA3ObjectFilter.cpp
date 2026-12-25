@@ -500,7 +500,7 @@ Bool RA3ObjectFilter::ra3KindsPass(const ThingTemplate *vt, Bool old2) const
 
 //-------------------------------------------------------------------------------------------------
 /** (4DFF50 with its last argument 0, E1) for a template, before there is an object: no statuses; a relationship needs both players */
-Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *victimPlayer, const Object *source) const
+Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *victimPlayer, const Object *source, Bool ignoreRelationship) const
 {
 	if (!m_set)
 		return TRUE;
@@ -508,7 +508,7 @@ Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *vic
 		return FALSE;
 	if (!alignmentAllowsTemplate(vt))
 		return FALSE;
-	if (m_relationships)
+	if (m_relationships && !ignoreRelationship)
 	{
 		if (!source || !source->getControllingPlayer() || !victimPlayer)
 			return FALSE;

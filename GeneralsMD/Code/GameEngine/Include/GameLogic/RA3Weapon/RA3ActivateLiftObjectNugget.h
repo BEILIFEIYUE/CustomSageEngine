@@ -28,6 +28,9 @@ class RA3ActivateLiftObjectNugget : public RA3WeaponEffectNugget
 public:
 	virtual const char *getTypeName() const override { return "ActivateLiftObject"; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const override;
+	/// (5B8550) nothing
+	virtual void strikePlace(const RA3WeaponHitContext &hit) const override {}
 	
 	UnsignedInt m_lifetime = 30;	///< Lifetime, logic frames
 

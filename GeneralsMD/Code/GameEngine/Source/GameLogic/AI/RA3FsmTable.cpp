@@ -159,6 +159,8 @@
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3GroupOrders.h"
+#include "GameLogic/RA3TargetRecord.h"
+#include "GameLogic/Squad.h"
 #include "GameLogic/RA3TargetScan.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Visibility.h"
@@ -2673,7 +2675,7 @@ void setAttackTarget( Object *obj, Object *victim, Bool force )
 		takeTargetAway( obj );
 		return;
 	}
-	if ( ai->getCurrentVictim() != victim )
+	if ( ai->getCurrentVictim() != victim || RA3TargetRecord::on() )
 		ai->setCurrentVictim( victim );
 	if ( attackFireOff() )
 		return;
@@ -4928,7 +4930,13 @@ public:
 		// (F4) a nested 10: its row's child (only in UNIT_ROOT's machines, modes 3 / 7: 81FCC0); its machine is not the root
 		if ( m_goalType != 1 )
 			return SageState::childDef();
-		return attackChild( static_cast<SageMachine *>( getMachine() )->getMode(), isForce() ? FORCE_ATTACK_SLOT : ATTACK_OBJECT_SLOT,
+		// (7F4930 asks the owner's root, vt+80 / vt+84, whatever machine it is in itself: 22's 10)
+		const SageMachine *root = dynamic_cast<const SageMachine *>( getMachine() );
+		if ( root == nullptr )
+			root = dynamic_cast<const SageMachine *>( getMachineOwner()->getAI()->getRootStateMachine() );
+		if ( root == nullptr )
+			return nullptr;
+		return attackChild( root->getMode(), isForce() ? FORCE_ATTACK_SLOT : ATTACK_OBJECT_SLOT,
 			getMachineGoalObject() );
 	}
 protected:
@@ -5736,6 +5744,8 @@ Object *lookRound( Object *obj, Bool idle, Real scanRadius = 0.0f )
 	if ( ai == nullptr )
 		return nullptr;
 	Object *victim = ai->getCurrentVictim();
+	if ( RA3TargetRecord::on() )
+		return victim;	// (6FC780: the states only read it, 837E90 looks)
 	if ( victim != nullptr && !victim->isEffectivelyDead() )
 	{
 		// (S-C3) with a live target the reacquire scan when it is due (8264F0's +4: rescanKept)
@@ -6151,7 +6161,7 @@ Bool guardVictimOutside( State *state, Int arg )
 /// UnitAIGuardAreaState (C550C0; enter 7F6200, the same update and cleanup): the child from the factory (8370C0 / 802BC0,
 /// goal type 0), its point the owner's position (16) or the root's (+44, 79) with no angle, and then (when the AI's
 /// vt+592 is false: ours always, no jets here) the owner's angle (+68); the child's default state. Cleanup: the child
-/// goes. Gaps: the child's +124 byte 0, AI vt+552(point), 7053A0(owner, 1, 0) (not known). isIdle / isAttack: the
+/// goes. Then the AI's +552 with that point and 7053A0(owner, 1, 0): ra3GuardFrom. isIdle / isAttack: the
 /// child's state's (SageState, as 7F10A0). (F8) 93 AIAggressiveState (C546F0; enter 7F4540, round 15 b2 E1; the same
 /// update and cleanup) too: its child 8016A0 at the owner's position, no angle (its enter sets none)
 class RA3UnitGuardState : public SageState
@@ -6175,6 +6185,8 @@ protected:
 			strcmp( getDef().origClass, "UnitAIDisguiseGuardPositionState" ) == 0 && RA3Pathfinder::ra3Rules4Game() &&
 			!( GGC_LOGIC_ENV("GGC_RA3_DISGUISE_COND_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISGUISE_COND_OLD")[0] == '1' ) )
 			child->setGoalPoint( obj->getPosition(), FLT_MAX );
+		if ( RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( getMachineOwner() ) )
+			ai->ra3GuardFrom( *child->getGoalPosition() );
 		// (7F62C0: only when the AI's vt+592 is false: 7CC300, a jet's CirclesForAttack (JetAIUpdate's data +99), E1; the others' is 0)
 		const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( obj->getAI() );
 		if ( getDef().id != RA3States::AGGRESSIVE && !( airStanceRootsOn() && jet != nullptr && jet->friend_ra3CirclesForAttack() ) )
@@ -6970,10 +6982,13 @@ static void standHere( Object *obj )
 /// GGC_RA3_HOLDFIRE_ACQUIRE_OLD=1: not called
 static void ra3TargetAcquire( Object *obj, Bool autoOn, Bool attackMoveToo )
 {
-	(void)attackMoveToo;
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOLDFIRE_ACQUIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLDFIRE_ACQUIRE_OLD")[0] == '1';
 	AIUpdateInterface *ai = obj->getAI();
-	if ( old || autoOn || ai == nullptr )
+	if ( old || ai == nullptr )
+		return;
+	if ( RA3AIUpdateInterface *its = RA3AIUpdateInterface::of( obj ) )
+		its->ra3OpenTargetRecords( autoOn, attackMoveToo );	// (836840)
+	if ( autoOn )
 		return;
 	ai->setCurrentVictim( nullptr );
 	for ( Int t = 0; t < MAX_TURRETS; ++t )
@@ -7053,6 +7068,8 @@ protected:
 	{
 		child->setGoalType( 0 );
 		child->setGoalPoint( getMachineOwner()->getPosition(), FLT_MAX );
+		if ( RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( getMachineOwner() ) )	// (7F6380)
+			ai->ra3GuardFrom( *getMachineOwner()->getPosition() );
 	}
 };
 RA3UnitHoldGroundState::~RA3UnitHoldGroundState() { }
@@ -10797,11 +10814,71 @@ const SageFsm::StateDef MOVE_TO_AND_DELETE_ROW =
 		SageFsm::SF_WAS_GENERALS };
 static Bool moveDelete30On() { return stateOf112( GGC_LOGIC_ENV("GGC_RA3_MOVE_DELETE30_OLD") ); }
 
-/// modes 7, 3 and 12: 30 its own, and none that 810BD0 has not
+/// 22 UnitAIAttackSquadState (vtable C54A08, E1: enter 7F4BE0, update 7F49B0, exit 7F73C0) and its child 7F4AA0: 2000 UnitAIPickTargetFromSquadState (C519B8:
+/// 837270, 6018F0), then 10 the attack on that one, and 2000 again however it ends; no more of them: its end. GGC_RA3_ATTACK_SQUAD_OLD=1: Zero Hour's
+class RA3PickTargetFromSquadState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PickTargetFromSquadState, "RA3PickTargetFromSquadState" )
+public:
+	RA3PickTargetFromSquadState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *obj = getMachineOwner();
+		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+		// (the child's +128: the root's vt+72)
+		SageMachine *root = ai != nullptr ? dynamic_cast<SageMachine *>( ai->getRootStateMachine() ) : nullptr;
+		Squad *squad = root != nullptr ? root->getGoalSquad() : nullptr;
+		if ( squad == nullptr )
+			return STATE_FAILURE;
+		std::vector<Object *> them;		// (8351F0, 6FC4C0: those that can be selected, and no DRONE)
+		for ( Object *one : squad->getLiveObjects() )
+			if ( one != nullptr && ( one->isKindOf( KINDOF_ALWAYS_SELECTABLE ) || ( one->isSelectable() && !one->isKindOf( KINDOF_DRONE ) ) ) )
+				them.push_back( one );
+		const RA3TargetRecord *chooser = ai->ra3TargetRecord();
+		Object *target = chooser != nullptr ? chooser->firstOf( them ) : nullptr;
+		setAttackTarget( obj, target, FALSE );
+		getMachine()->setGoalObject( target );
+		return target != nullptr ? STATE_SUCCESS : STATE_FAILURE;
+	}
+	virtual StateReturnType update() override { return STATE_FAILURE; }
+	virtual void onExit( StateExitType status ) override { }
+};
+RA3PickTargetFromSquadState::~RA3PickTargetFromSquadState() { }
+class RA3UnitAttackSquadState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitAttackSquadState, "RA3UnitAttackSquadState" )
+public:
+	RA3UnitAttackSquadState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override { releaseChild(); }
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override { }		// (only the squad is handed on)
+};
+RA3UnitAttackSquadState::~RA3UnitAttackSquadState() { }
+State *makePickFromSquad( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3PickTargetFromSquadState)( machine, def ); }
+State *makeAttackSquad( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitAttackSquadState)( machine, def ); }
+const SageFsm::StateDef ATTACK_SQUAD_ROWS[] =
+{
+	{ 2000, "UnitAIPickTargetFromSquadState", &makePickFromSquad, 0, 10, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 10,   "UnitAIAttackObjectState",        &makeAttackObject, (Int)AI_ATTACK_OBJECT, 2000, 2000, nullptr, 0, nullptr, SageFsm::SF_ATTACK },
+};
+const SageFsm::MachineDef ATTACK_SQUAD_MACHINE =
+{
+	"AttackSquadStateMachine", 0x7F4AA0, ATTACK_SQUAD_ROWS, (UnsignedShort)( sizeof(ATTACK_SQUAD_ROWS) / sizeof(ATTACK_SQUAD_ROWS[0]) )
+};
+const SageFsm::StateDef ATTACK_SQUAD_ROW =
+	{ ra3Of( AI_ATTACK_SQUAD ), "UnitAIAttackSquadState", &makeAttackSquad, (Int)AI_ATTACK_SQUAD, 0, 0, nullptr, 0, &ATTACK_SQUAD_MACHINE,
+		SageFsm::SF_WAS_GENERALS | SageFsm::SF_WAS_GENERALS_4 };
+static Bool attackSquadOn() { return RA3TargetRecord::on() && stateOf112( GGC_LOGIC_ENV("GGC_RA3_ATTACK_SQUAD_OLD") ); }
+
+/// modes 7, 3 and 12: 22 and 30 its own, and none that 810BD0 has not
 void buildRowsOf112()
 {
 	if ( moveDelete30On() )
 		addUnitRootRow( MOVE_TO_AND_DELETE_ROW );
+	if ( attackSquadOn() )
+		addUnitRootRow( ATTACK_SQUAD_ROW );
 	dropForeignRows( s_unitRootRows, UNIT_ROOT.count );
 }
 
@@ -12015,6 +12092,14 @@ void buildAircraftRoots()
 				airRow( s_airRows[v], n, row );
 		if ( moveDelete30On() )
 			airRow( s_airRows[v], n, MOVE_TO_AND_DELETE_ROW );
+		if ( attackSquadOn() )
+		{
+			// (80EE50, 80F710, 810A10: with the attacks' condition, 7F2540 -> 54)
+			SageFsm::StateDef row = ATTACK_SQUAD_ROW;
+			row.conds = AIR_RELOAD_CONDS;
+			row.numConds = 1;
+			airRow( s_airRows[v], n, row );
+		}
 		dropForeignRows( s_airRows[v], n );
 		s_airRoot[v].count = n;
 	}

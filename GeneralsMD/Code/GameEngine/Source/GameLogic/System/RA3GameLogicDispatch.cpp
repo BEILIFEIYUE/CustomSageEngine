@@ -41,6 +41,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3CollectState.h"
@@ -48,6 +49,7 @@
 #include "GameLogic/RA3Formation.h"
 #include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3GameLogic.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PlayerTech.h"
@@ -242,8 +244,36 @@ Bool RA3GameLogic::ownsSelection( GameMessage::Type type ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// the units a message is for: a kept order's, else the player's selection; only his own. With a group (ownsSelection FALSE): its members
-static std::vector<ObjectID> selectionFor( const Player *player, AIGroup *group )
+/** (4DF0E0, E1) the attacks (525, 526), firing at the ground (527) and stopping (538) go to all that is selected, not his own only, when the first of
+	it is an ally's GARRISON with somebody of his inside. (523, letting one out, too: its case is still the shared one)
+	GGC_RA3_ALLY_GARRISON_ORDER_OLD=1: never */
+static Bool goesToAlly( GameMessage::Type type, const Player *player, const std::vector<ObjectID> &ids )
+{
+	switch (type)
+	{
+		case GameMessage::MSG_DO_ATTACK_OBJECT:
+		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
+		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND:
+		case GameMessage::MSG_DO_STOP:
+			break;
+		default:
+			return FALSE;
+	}
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ALLY_GARRISON_ORDER_OLD");
+	if (ids.empty() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	static const Int s_garrison = RA3GameObjectTemplate::kindOfBit( "GARRISON" );
+	const Object *first = TheGameLogic->findObjectByID( ids.front() );
+	if (first == nullptr || !RA3GameObjectTemplate::of( first->getTemplate() ).hasKindOfBit( s_garrison ) || first->getContain() == nullptr
+		|| first->getTeam() == nullptr || first->getTeam()->getRelationship( player->getDefaultTeam() ) != ALLIES)		// (6FB960)
+		return FALSE;
+	const ContainedItemsList *inside = first->getContain()->getContainedItemsList();
+	return inside != nullptr && std::any_of( inside->begin(), inside->end(), [player]( const Object *passenger )
+		{ return passenger->getControllingPlayer() == player; } );
+}
+
+/// the units a message is for: a kept order's, else the player's selection; only his own (815090). With a group (ownsSelection FALSE): its members
+static std::vector<ObjectID> selectionFor( const Player *player, AIGroup *group, GameMessage::Type type )
 {
 	if (group != nullptr)
 		return group->getAllIDs();
@@ -251,6 +281,8 @@ static std::vector<ObjectID> selectionFor( const Player *player, AIGroup *group 
 	if (owner == nullptr || !RA3GroupOrders::withoutGroups())
 		return std::vector<ObjectID>();
 	std::vector<ObjectID> ids = RA3OrderChain::carrying() ? RA3OrderChain::keptUnits() : owner->getSelectedIDs();
+	if (goesToAlly( type, player, ids ))
+		return ids;
 	ids.erase( std::remove_if( ids.begin(), ids.end(), [player]( ObjectID id )
 	{
 		const Object *obj = TheGameLogic->findObjectByID( id );
@@ -318,7 +350,7 @@ Bool RA3GameLogic::takeMessage( GameMessage *msg, Player *player, AIGroupPtr &gr
 {
 	if (RA3Scripts::isSelectionLocked() && changesSelection(msg->getType()))
 		return TRUE;
-	return !RA3OrderChain::carrying() && RA3OrderChain::takeMessage(msg, player, selectionFor(player, pointerOf(group)));
+	return !RA3OrderChain::carrying() && RA3OrderChain::takeMessage(msg, player, selectionFor(player, pointerOf(group), msg->getType()));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -357,7 +389,7 @@ static Bool refusedPlace( GameMessage::Type type, GameMessage *msg, const Player
 
 //-------------------------------------------------------------------------------------------------
 /// 4F23E0: the orders of a selection that are no move (RA3GroupOrders). FALSE: Command & Conquer 3, or their switches: the shared cases
-static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std::vector<ObjectID> &ids )
+static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std::vector<ObjectID> &ids, const Player *player )
 {
 	const auto objectAt = [msg]( Int i ) { return TheGameLogic->findObjectByID( msg->getArgument( i )->objectID ); };
 	const auto each = [&ids]( const std::function<void( AIUpdateInterface * )> &tell )
@@ -376,14 +408,14 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std:
 			if (Object *victim = objectAt( 0 ))
 			{
 				releaseTemporaryLocks( ids );
-				RA3GroupOrders::attack( ids, victim, type == GameMessage::MSG_DO_FORCE_ATTACK_OBJECT );
+				RA3GroupOrders::attack( ids, victim, type == GameMessage::MSG_DO_FORCE_ATTACK_OBJECT, player );
 			}
 			return TRUE;
 		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND:
 			if (!RA3GroupOrders::attacksOwn() || RA3GameLogic::get()->forceAttackKeepsToPrimaryWeapon())
 				return FALSE;
 			releaseTemporaryLocks( ids );
-			RA3GroupOrders::attackGround( ids, msg->getArgument( 0 )->location );
+			RA3GroupOrders::attackGround( ids, msg->getArgument( 0 )->location, player );
 			return TRUE;
 		// (4F23E0's 529) each goes and fetches the crate; it is gone: where it was, as a plain move
 		case GameMessage::MSG_DO_SALVAGE:
@@ -421,7 +453,7 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std:
 			for (const ObjectID id : ids)
 				if (Object *obj = TheGameLogic->findObjectByID( id ))
 					units.push_back( obj );
-			RA3GroupOrders::stop( units, CMD_FROM_PLAYER );
+			RA3GroupOrders::stop( units, CMD_FROM_PLAYER, player );
 			return TRUE;
 		}
 		case GameMessage::MSG_DO_SCATTER:
@@ -465,10 +497,10 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 {
 	if (refusedPlace(type, msg, player))
 		return TRUE;
-	const std::vector<ObjectID> ids = selectionFor(player, pointerOf(group));
+	const std::vector<ObjectID> ids = selectionFor(player, pointerOf(group), type);
 	if (!group && ownsSelection(type))
 		showSelection(player, ids);
-	if (!ids.empty() && orderSelection(type, msg, ids))
+	if (!ids.empty() && orderSelection(type, msg, ids, player))
 		return TRUE;
 	switch (type)
 	{

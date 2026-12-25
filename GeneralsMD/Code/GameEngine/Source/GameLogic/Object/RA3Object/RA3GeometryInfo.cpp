@@ -276,6 +276,41 @@ const GeometryShapes *RA3GeometryInfo::Extension::xferShapes(Xfer *xfer, const G
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (985EC0) an object's shapes as one, at the object's own place. One: itself. Several, those that count all boxes: the box round them; else a
+/// circle. One less than 1 in all its measures does not count
+/*static*/ void RA3GeometryInfo::asOneShape( const GeometryInfo &whole, GeometryType &type, Real &major, Real &minor )
+{
+	const std::vector<RA3GeometryShape> *shapes = shapesOf( whole );
+	if( shapes == nullptr || shapes->empty() )
+		return;
+	if( shapes->size() == 1 )
+	{
+		type = shapes->front().type;
+		major = shapes->front().majorRadius;
+		minor = shapes->front().minorRadius;
+		return;
+	}
+	Real loX = FLT_MAX, loY = FLT_MAX, hiX = -FLT_MAX, hiY = -FLT_MAX;
+	for( const RA3GeometryShape &s : *shapes )
+	{
+		if( s.majorRadius < 1.0f && s.minorRadius < 1.0f && s.height < 1.0f )
+			continue;
+		if( s.type != GEOMETRY_BOX )
+		{
+			type = GEOMETRY_CYLINDER;
+			major = minor = whole.getBoundingCircleRadius();
+			return;
+		}
+		loX = std::min<Real>( loX, s.x - s.majorRadius );
+		loY = std::min<Real>( loY, s.y - s.minorRadius );
+		hiX = std::max<Real>( hiX, s.x + s.majorRadius );
+		hiY = std::max<Real>( hiY, s.y + s.minorRadius );
+	}
+	type = GEOMETRY_BOX;
+	major = hiX < loX ? -1.0f : (hiX - loX) * 0.5f;		// (none that counts: it covers nothing)
+	minor = hiY < loY ? -1.0f : (hiY - loY) * 0.5f;
+}
+
 /*static*/ Bool RA3GeometryInfo::withShapes(const GeometryInfo &g, const std::vector<Bool> &kept, GeometryInfo &out)
 {
 	out = g;

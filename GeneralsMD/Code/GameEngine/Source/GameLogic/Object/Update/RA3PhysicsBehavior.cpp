@@ -458,14 +458,22 @@ void RA3PhysicsBehavior::ra3StepOfCurve()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 757840 (E1): thrown along a curve to that point: from where it is, that high, that fast; who threw it (+232), what it fires as it lands (+236).
+	Inside something (but a HORDE's) it is not, and its update sleeps on. GGC_RA3_LAUNCH_INSIDE_OLD=1: its update as it was */
 Bool RA3PhysicsBehavior::ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher, const WeaponTemplate *landWeapon)
 {
-	Object *obj = getObject();
-	if (ra3HeldInside(obj))
-		return FALSE;
-	ra3StartCurveInternal(target, apex, speed, launcher, landWeapon);
-	setWakeFrame(obj, UPDATE_SLEEP_NONE);
-	return TRUE;
+	Object *me = getObject();
+	const Bool inside = ra3HeldInside(me);
+	if (!inside)
+	{
+		ra3StartCurveInternal(target, apex, speed, launcher, landWeapon);
+		setWakeFrame(me, UPDATE_SLEEP_NONE);
+		return TRUE;
+	}
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LAUNCH_INSIDE_OLD");
+	if (ra3NewUpdate() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1') && m_crushKillFrame == 0)
+		setWakeFrame(me, UPDATE_SLEEP_FOREVER);
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -796,15 +804,19 @@ Coord3D RA3PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *laun
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 777400 (E1), an object made with a speed: a projectile's own module takes it (FALSE: the caller gives it to that); any other's physics throws it
+	along a curve (771420). (Its first way, an object with a dynamics body, +912: none of ours has one) */
 Bool RA3PhysicsBehavior::ra3Throw(Object *obj, const Coord3D &v)
 {
-	RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(obj);
-	if (phys == nullptr || !ra3Ballistic(obj))
+	if (!ra3Ballistic(obj))
 		return FALSE;
-	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
-		if ((*m)->getProjectileUpdateInterface() != nullptr)
+	for (BehaviorModule **module = obj->getBehaviorModules(); *module != nullptr; ++module)
+		if ((*module)->getProjectileUpdateInterface() != nullptr)
 			return FALSE;
-	phys->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
+	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(obj);
+	if (physics == nullptr)
+		return FALSE;
+	physics->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
 	return TRUE;
 }
 
@@ -920,30 +932,31 @@ void RA3PhysicsBehavior::ra3Step()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7CE130 (E1), the last point: its GroundHitFX; a stunned or falling one's looks; then, while it may bounce (+225 or AllowBouncing) and has bounces
+	left (BounceCount), 7CDF30, else 7BA340; and it is not near the end any more (+228) */
 void RA3PhysicsBehavior::ra3CurveEnd()
 {
-	RA3Flight &f = *m_flight;
-	if (f.pts.empty())
+	RA3Flight &flight = *m_flight;
+	if (flight.pts.empty())
 		return;
-	const RA3PhysicsBehaviorModuleData *d = getRA3PhysicsBehaviorModuleData();
-	if (d->m_groundHitFX)
-		SageFXList::doFXPos(d->m_groundHitFX, getObject()->getPosition());
-	if (ra3NewUpdate())
+	const RA3PhysicsBehaviorModuleData *settings = getRA3PhysicsBehaviorModuleData();
+	Object *me = getObject();
+	if (settings->m_groundHitFX != nullptr)
+		SageFXList::doFXPos(settings->m_groundHitFX, me->getPosition());
+	const Bool asOriginal = ra3NewUpdate();
+	if (asOriginal)
 		ra3EndFlailing();
-	if ((f.forceBounce || d->m_ra3AllowBouncing) && f.bounces < d->m_bounceCount)
+	const Bool bounces = flight.forceBounce || settings->m_ra3AllowBouncing;
+	if (bounces && flight.bounces < settings->m_bounceCount)
 		ra3Bounce();
 	else
 		ra3Finish(FALSE);
-	f.nearEnd = FALSE;
-	// (ours) what listens for its landing: AudioDynamicsCollide, DamageDynamicsCollide, EnableDynamicsCollide. The old update told them in
-	// the frame it was no longer above the ground
-	Object *obj = getObject();
-	if (ra3NewUpdate() && !obj->isDestroyed() && !obj->isKindOf(KINDOF_AIRCRAFT))
+	flight.nearEnd = FALSE;
+	// (ours) what listens for its landing: AudioDynamicsCollide, DamageDynamicsCollide, EnableDynamicsCollide
+	if (asOriginal && !me->isDestroyed() && !me->isKindOf(KINDOF_AIRCRAFT))
 	{
-		Coord3D normal;
-		normal.x = normal.y = 0.0f;
-		normal.z = -1.0f;
-		obj->onCollide(nullptr, obj->getPosition(), &normal);
+		const Coord3D down = { 0.0f, 0.0f, -1.0f };
+		me->onCollide(nullptr, me->getPosition(), &down);
 	}
 }
 
@@ -1398,7 +1411,9 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 	if (!getFlag(UPDATE_EVER_RUN))
 	{
 		setFlag(UPDATE_EVER_RUN, true);
-		ra3RaiseToFloor();
+		const char *raiseOld = GGC_LOGIC_ENV("GGC_RA3_RAISE_FLOOR_OLD");
+		if (Sage::tiberiumGame() || (raiseOld != nullptr && raiseOld[0] == '1'))
+			ra3RaiseToFloor();
 	}
 	if (ra3Halted())
 		return UPDATE_SLEEP_NONE;
@@ -1432,7 +1447,8 @@ Bool RA3PhysicsBehavior::ra3Halted() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (ours, as the old update's floor) made below the ground and nothing to move it: put on it, once
+/// not the original's: 7D64E0 (E1) moves what flies along a curve and nothing else. Only with GGC_RA3_RAISE_FLOOR_OLD=1, and for Command &
+/// Conquer 3's games: made below the ground and nothing to move it: put on it, once
 void RA3PhysicsBehavior::ra3RaiseToFloor()
 {
 	Object *obj = getObject();
@@ -1568,23 +1584,22 @@ ObjectID RA3PhysicsBehavior::getPreviousOverlap() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7A3AD0 (E1), when CrushAnimTime is over: by the first that crushed it: that one's crush weapon at it, if it lives and has one (RA3Crush::kill);
+	else a crush's damage with no end, in that one's name */
 void RA3PhysicsBehavior::ra3CrushTimer()
 {
-	if (m_crushKillFrame != 0 && TheGameLogic->getFrame() >= m_crushKillFrame)
-	{
-		m_crushKillFrame = 0;
-		Object *victim = getObject();
-		if (!victim->isEffectivelyDead()
-			&& !RA3Crush::kill(TheGameLogic->findObjectByID(m_crushKiller), m_crushKiller, victim, FALSE))
-		{
-			DamageInfo damageInfo;
-			damageInfo.in.m_damageType = DAMAGE_CRUSH;
-			damageInfo.in.m_deathType = DEATH_CRUSHED;
-			damageInfo.in.m_sourceID = m_crushKiller;
-			damageInfo.in.m_amount = HUGE_DAMAGE_AMOUNT;
-			victim->attemptDamage(&damageInfo);
-		}
-	}
+	if (m_crushKillFrame == 0 || TheGameLogic->getFrame() < m_crushKillFrame)
+		return;
+	m_crushKillFrame = 0;
+	Object *crushed = getObject();
+	if (crushed->isEffectivelyDead() || RA3Crush::kill(TheGameLogic->findObjectByID(m_crushKiller), m_crushKiller, crushed, FALSE))
+		return;
+	DamageInfo crush;
+	crush.in.m_sourceID = m_crushKiller;
+	crush.in.m_damageType = DAMAGE_CRUSH;
+	crush.in.m_deathType = DEATH_CRUSHED;
+	crush.in.m_amount = HUGE_DAMAGE_AMOUNT;
+	crushed->attemptDamage(&crush);
 }
 
 //-------------------------------------------------------------------------------------------------

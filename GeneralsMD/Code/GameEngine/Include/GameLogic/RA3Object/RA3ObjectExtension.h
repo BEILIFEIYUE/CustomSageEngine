@@ -184,30 +184,60 @@ public:
 	virtual void xfer(Xfer *xfer) override;
 	virtual void loadPostProcess() override {}
 
+	// ObjectExtension: its life and the small steps (RA3ObjectLife.cpp) ------------------------------
+	virtual void makeModules(const ThingTemplate *tt, Team *team) override;
+	virtual void initialize() override;
+	virtual void destroyed() override;
+	virtual void unmake() override;
+	virtual void contained(Object *container) override;
+	virtual void uncontained(Object *container) override;
+	virtual void joinTeam(Team *team) override;
+	virtual Relationship relationshipTo(const Object *other, const Team *ownTeam, const Team *otherTeam) const override;
+	virtual void setScriptFlag(ObjectScriptStatusBit flag, Bool on) override;
+	virtual void killNow(DamageType type, DeathType death) override;
+	virtual void heal(Real amount, const Object *source) override;
+	virtual void changeLayer(PathfindLayerEnum layer) override;
+	virtual RadarPriorityType radarPriority() const override;
+	virtual Bool isMobile() const override;
+	virtual void setDead(Bool dead) override;
+	virtual void pauseAllPowers(Bool pause) override;
+	virtual void collide(Object *other, const Coord3D *at, const Coord3D *normal) override;
+	virtual Real heightAboveSurface() const override;
+	virtual void noteTriggerAreas() override;
+	virtual void fireInHand(Object *target, const Coord3D *at, Bool noRange) override;
+	virtual void applyMapProperties(Dict *properties) override;
+	virtual Bool getHealthBox(Real &height, Real &width) const override;
+	virtual void crcOfObject(Xfer *xfer) override;
+	void takeModule(BehaviorModule *module);
+	void giveUpBuilding();
+	Bool leaveTeam();
+	void outOfGame();
+	void moodOfTeam(Team *team);
+
 	// ObjectExtension: the whole steps (RA3ObjectRules.cpp) ----------------------------------------
-	virtual Bool capture(Player *oldOwner, Player *newOwner) override;
-	virtual Bool defect(Team *newTeam, UnsignedInt detectionTime) override;
-	virtual Bool die(DamageInfo *damageInfo) override;
-	virtual Bool attemptDamage(DamageInfo *damageInfo) override;
-	virtual Bool scoreTheKill(const Object *victim) override;
+	virtual void capture(Player *oldOwner, Player *newOwner) override;
+	virtual void defect(Team *newTeam, UnsignedInt detectionTime) override;
+	virtual void die(DamageInfo *damageInfo) override;
+	virtual void attemptDamage(DamageInfo *damageInfo) override;
+	virtual void scoreTheKill(const Object *victim) override;
 	virtual Bool isAbleToAttack(Bool &able) const override;
-	virtual Bool disabledEdge(Bool becomingDisabled) override;
-	virtual Bool constructionChanged() override;
+	virtual void disabledEdge(Bool becomingDisabled) override;
+	Bool constructionChanged();
 	// (RA3ObjectSteps.cpp)
 	virtual Bool changeTeam(Team *team, Bool restoring) override;
-	virtual Bool disable(DisabledType type, UnsignedInt frame) override;
-	virtual Bool enable(DisabledType type) override;
+	virtual void disable(DisabledType type, UnsignedInt frame) override;
+	virtual void enable(DisabledType type) override;
 	void runDieModules(const DamageInfo *damageInfo);
 	void diedInside();
-	virtual Bool lookAgain() override;
+	virtual void lookAgain() override;
 	virtual Bool bound(Drawable *draw) override;
 	Bool isLooking() const;
 	Real howFar() const;
 	PlayerMaskType whoSees() const;
 	void look();
 	void showToOthers();
-	virtual Bool entered(Object *container) override;
-	virtual Bool left(Object *container) override;
+	Bool entered(Object *container);
+	Bool left(Object *container);
 	virtual Bool canCrush(const Object *other, Bool &can) const override;
 	virtual Bool canBeSelected(Bool &can) const override;
 	virtual Bool canBeSelectedWithOthers(Bool &can) const override;
@@ -224,14 +254,14 @@ public:
 	Bool mayAttack() const;
 	/// the frame's end (993420): those whose eyes are at another height, or see further or less far, look again
 	static void lookFromNewHeights(Object *first);
-	virtual Int getMostTriggerAreas() const override;
-	virtual Bool moved(const Coord3D &from, Real fromAngle) override;
-	virtual Bool changeStatus(const ObjectStatusMaskType &which, Bool on) override;
+	Int getMostTriggerAreas() const;
+	virtual void moved(const Coord3D &from, Real fromAngle) override;
+	virtual void changeStatus(const ObjectStatusMaskType &which, Bool on) override;
 	virtual Bool levelChanged(VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback) override;
 	virtual Bool adjustPower(Bool incoming) override;
-	virtual Bool ignoresDisable(UnsignedInt frame) const override;
-	virtual Bool lostPilot() override;
-	virtual void deadChanged() override;
+	Bool ignoresDisable(UnsignedInt frame) const;
+	Bool lostPilot();
+	void deadChanged();
 	/// (7AEDB0, 777350) one without a pilot gets a new one: what the last had learned is gone. GGC_RA3_UNMANNED_XP_OLD=1: gone with him
 	static void newPilot(Object *obj);
 	/// Red Alert 3 and Uprising, the behaviour's switch (its value) not 1
@@ -242,8 +272,8 @@ public:
 	static UnsignedInt capturedTime();
 	/// (78DBB0) a change of owner gives no order by itself. GGC_RA3_CAPTURE_ORDER_OLD=1: it stops
 	static Bool keepsItsOrders();
-	virtual Bool hasOwnHelpers() const override;
-	virtual Bool hasOwnWeaponHelpers() const override;
+	Bool hasOwnHelpers() const;
+	Bool hasOwnWeaponHelpers() const;
 	virtual void shotFired(const Weapon *weapon, ObjectID victim) override;
 	virtual Int getShotsInRowAt(ObjectID victim) const override { return victim == m_shotVictim ? m_shotsInRow : 0; }
 	virtual ObjectID getLastShotVictim() const override { return m_shotVictim; }
@@ -259,78 +289,78 @@ public:
 	virtual void startDefection(UnsignedInt frames, Bool show) override;
 	virtual Bool attacksThroughOther(AbleToAttackType t, const Object *target, CommandSourceType commandSource, WeaponSlotType specificSlot, CanAttackResult &result) const override;
 	virtual Bool isInactiveBody(const AsciiString &moduleName) const override;
-	virtual Bool revealsToAll() const override;
+	Bool revealsToAll() const;
 
 	// ObjectExtension: the parts of a step ---------------------------------------------------------
-	virtual Bool skipsModule(const ModuleData *data) const override;
-	virtual Bool replacesContain(const ContainModuleInterface *current, const ContainModuleInterface *made) const override;
-	virtual Bool keepsAI(const AIUpdateInterface *current) const override;
-	virtual Bool isPhysicsModule(const Module *made) const override;
-	virtual Bool createExperienceTracker(const Player *controller) override;
-	virtual void createdModule(BehaviorModule *module) override;
-	virtual void createdModules() override;
-	virtual void created() override;
-	virtual void initStarted() override;
-	virtual void initDone() override;
-	virtual void removed() override;
-	virtual void teamSet(const Team *oldTeam) override;
-	virtual void teamChanged(Team *newTeam) override;
-	virtual void idleForNewOwner(AIUpdateInterface *ai) override;
-	virtual Bool canMoveWhenDisabled() const override;
+	Bool skipsModule(const ModuleData *data) const;
+	Bool replacesContain(const ContainModuleInterface *current, const ContainModuleInterface *made) const;
+	Bool keepsAI(const AIUpdateInterface *current) const;
+	Bool isPhysicsModule(const Module *made) const;
+	Bool createExperienceTracker(const Player *controller);
+	void createdModule(BehaviorModule *module);
+	void createdModules();
+	void created();
+	void initStarted();
+	void initDone();
+	void removed();
+	void teamSet(const Team *oldTeam);
+	void teamChanged(Team *newTeam);
+	void idleForNewOwner(AIUpdateInterface *ai);
+	Bool canMoveWhenDisabled() const;
 	virtual Bool seenThroughFog(Int playerIndex) const override;
-	virtual void applyMapStance(Dict *properties) override;
-	virtual void applyMapRecruitable(Bool recruitable) override;
-	virtual Bool applyMapUpgrade(const AsciiString &name) override;
-	virtual void applyMapUpgrades(Dict *properties) override;
+	void applyMapStance(Dict *properties);
+	void applyMapRecruitable(Bool recruitable);
+	Bool applyMapUpgrade(const AsciiString &name);
+	void applyMapUpgrades(Dict *properties);
 	virtual ContainModuleInterface *getContainFor(const Object *rider, Bool checkCapacity) const override;
-	virtual void statusChanged() override;
-	virtual Bool updateUpgradeModules() override;
-	virtual Bool refreshSubObjectUpgrades() override;
+	void statusChanged();
+	virtual void updateUpgradeModules() override;
+	virtual void refreshSubObjectUpgrades() override;
 	virtual Bool hasWeaponForUpgrade(const AsciiString &upgradeName) const override;
 	virtual Bool getVeterancyLevel(VeterancyLevel &level) const override;
 	virtual Bool grantVeterancy(VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback) override;
 	virtual void veterancyGranted(VeterancyLevel newLevel) override;
 	virtual Bool resetExperience() override;
-	virtual Bool gainExperience(const Object *victim) override;
+	Bool gainExperience(const Object *victim);
 	virtual void undoAutoHeal() override;
 	virtual Bool isSquad() const override;
 	virtual Bool isSquadMember() const override;
-	virtual Bool pausePower(BehaviorModule *module, Bool pause) override;
-	virtual Int getUpgradedEnergyBonus() const override;
+	Bool pausePower(BehaviorModule *module, Bool pause);
+	Int getUpgradedEnergyBonus() const;
 	virtual UnsignedByte getCrusherLevel(const Object *victim) const override;
 	virtual UnsignedByte getCrushableLevel() const override;
 	virtual void topple(const Coord3D *direction, Real speed, UnsignedInt options) override;
 	virtual Bool setFiringCondition() override;
 	virtual Bool adjustModelConditionForWeaponStatus() override;
-	virtual Object *redirectShot(Object *target) override;
-	virtual Bool fireWeapon(Weapon *weapon, Object *target, Bool redirected, Bool noRange) override;
-	virtual Bool fireWeapon(Weapon *weapon, const Coord3D *pos, Bool noRange) override;
-	virtual Bool takeDamage(DamageInfo *damageInfo) override;
-	virtual Bool holdsRadarEvent(const DamageInfo *damageInfo) const override;
-	virtual void damaged(const DamageInfo *damageInfo) override;
-	virtual void dying(const DamageInfo *damageInfo) override;
-	virtual void diedModules(const DamageInfo *damageInfo) override;
-	virtual void died(const DamageInfo *damageInfo) override;
-	virtual void collided(const Object *other) const override;
-	virtual Bool subduedIsFreeze() const override;
-	virtual Bool pausesPowersLate() const override;
-	virtual void pausePowers() override;
-	virtual void disabling(DisabledType type, UnsignedInt frame) override;
-	virtual void disabledSet(DisabledType type, Bool was) override;
-	virtual void disabledDone(DisabledType type) override;
-	virtual void enabling(DisabledType type) override;
-	virtual void enabled(DisabledType type) override;
-	virtual Bool passDisabled(ContainModuleInterface *contain, DisabledType type, UnsignedInt frame, Bool on) override;
-	virtual void getUntinted(DisabledMaskType &types) const override;
-	virtual void tintDisabled(DisabledType type, Bool on) override;
+	Object *redirectShot(Object *target);
+	Bool fireWeapon(Weapon *weapon, Object *target, Bool redirected, Bool noRange);
+	Bool fireWeapon(Weapon *weapon, const Coord3D *pos, Bool noRange);
+	Bool takeDamage(DamageInfo *damageInfo);
+	Bool holdsRadarEvent(const DamageInfo *damageInfo) const;
+	void damaged(const DamageInfo *damageInfo);
+	void dying(const DamageInfo *damageInfo);
+	void diedModules(const DamageInfo *damageInfo);
+	void died(const DamageInfo *damageInfo);
+	void collided(const Object *other) const;
+	Bool subduedIsFreeze() const;
+	Bool pausesPowersLate() const;
+	void pausePowers();
+	void disabling(DisabledType type, UnsignedInt frame);
+	void disabledSet(DisabledType type, Bool was);
+	void disabledDone(DisabledType type);
+	void enabling(DisabledType type);
+	void enabled(DisabledType type);
+	Bool passDisabled(ContainModuleInterface *contain, DisabledType type, UnsignedInt frame, Bool on);
+	void getUntinted(DisabledMaskType &types) const;
+	void tintDisabled(DisabledType type, Bool on);
 	virtual Bool checkDisabledStatus(UnsignedInt now) override;
-	virtual Real getSurfaceHeight(Real groundHeight) const override;
-	virtual Real getRevealToAllRange(Real range) const override;
+	Real getSurfaceHeight(Real groundHeight) const;
+	Real getRevealToAllRange(Real range) const;
 	virtual void getHealthBoxTop(Coord3D &pos) const override;
-	virtual void getHealthBoxSize(Real size, Real &height, Real &width) const override;
+	void getHealthBoxSize(Real size, Real &height, Real &width) const;
 	virtual Bool getDisguise(const ThingTemplate *&as, Int &playerIndex) const override;
 	virtual Bool getHidden(const Object *viewer, Bool &hidden) const override;
-	virtual void crcUpgrades(Xfer *xfer) override;
+	void crcUpgrades(Xfer *xfer);
 	virtual Snapshot *getExperienceSnapshot() override;
 	virtual void xferUpgrades(Xfer *xfer) override;
 	virtual ~RA3ObjectExtension();
@@ -364,6 +394,7 @@ private:
 	ObjectID m_shotVictim = INVALID_ID;
 	Bool m_scored = FALSE;							///< (Object+0x4D4) its loss has been counted
 	Bool m_lookLate = FALSE;							///< (its shroud proxy linked, 990F10) it looks again at the frame's end. Not saved: a load looks again
+	Bool m_inNoTeam = FALSE;							///< (outOfGame) nobody's: it has the neutral player's default team but is not in its list
 	Bool m_powerCounted = FALSE;					///< (Object+0x471, 0x20) countPower. Not saved: a load has the objects join their players again, which counts them
 	Real m_purchasePrice = 0.0f;					///< (Phase 1B-1 PURCHASE_PRICE) Object+0x430 (+1072)
 	Coord3D m_poseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) savePose: the position saved (+0x1E8)
@@ -382,4 +413,7 @@ private:
 private:
 	void sayHurt(const DamageInfo *damageInfo) const;		///< (538C50) the announcer
 	void sayHurtOld(const DamageInfo *damageInfo);
+	ContainModuleInterface *getContainForOld(const Object *rider, Bool checkCapacity) const;
+	void applyMapUpgradesOld(Dict *properties);
+	Bool warnsOnRadar(const DamageInfo *damageInfo) const;		///< (538C50) under attack
 };

@@ -160,6 +160,9 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 	const std::vector<const RA3ExperienceLevelTemplate *> *levels =
 		TheRA3ExperienceLevelStore ? TheRA3ExperienceLevelStore->findLevelsForTemplate(tt) : nullptr;
 	SageAttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj);
+	// (4DB240, whose one caller is the frame's list, 4DE030) up by one: what that rank gives, and only that. (OpenCNC: down, or over several
+	// at once, all of them are looked at)
+	const Bool one = newRank - oldRank <= 1 && newRank >= oldRank && risesByRanks();
 
 	if (levels && !levels->empty())
 	{
@@ -168,6 +171,8 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 			if (!lt)
 				continue;
 			if (isSP ? lt->isMultiPlayerOnly() : lt->isSinglePlayerOnly())
+				continue;
+			if (one && lt->getRank() != newRank)
 				continue;
 			const Bool active = (lt->getRank() <= newRank);
 			if (pool)
@@ -590,7 +595,16 @@ void RA3ExperienceTracker::rise(Bool provideFeedback)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (743920, E1) points for whoever receives them, by his own scalar too unless told not to, if he is trainable
+/// (743920, 591520, E1) a script's UNIT_SET_MAX_LEVEL: one that has the rank gains no more. The points of one gain may still take it past.
+/// GGC_RA3_MAX_LEVEL_OLD=1: the script does nothing
+Bool RA3ExperienceTracker::isAtMaxRank() const
+{
+	return m_maxRank > 0 && m_currentRank >= m_maxRank && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MAX_LEVEL_OLD"));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (743920, E1) points for whoever receives them, by his own scalar too unless told not to, if he is trainable and not at the rank a
+/// script lets him have
 void RA3ExperienceTracker::addExperienceFloat(Real experienceGain, Bool canScaleForBonus)
 {
 	if (!risesByRanks())
@@ -600,7 +614,7 @@ void RA3ExperienceTracker::addExperienceFloat(Real experienceGain, Bool canScale
 	}
 	Real gain = experienceGain;
 	RA3ExperienceTracker *who = receiver(&gain);
-	if (who == nullptr || !who->isTrainable())
+	if (who == nullptr || !who->isTrainable() || who->isAtMaxRank())
 		return;
 	who->m_currentExperienceFloat += canScaleForBonus ? gain * who->m_experienceScalar : gain;
 	who->m_currentExperience = (Int)who->m_currentExperienceFloat;
@@ -718,7 +732,7 @@ void RA3ExperienceTracker::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3ExperienceTracker::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;		// 2: the rank a script allows
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 
@@ -730,6 +744,8 @@ void RA3ExperienceTracker::xfer(Xfer *xfer)
 	xfer->xferObjectID(&m_experienceSink);
 	xfer->xferReal(&m_experienceScalar);
 	xfer->xferBool(&m_isTrainable);
+	if (version >= 2)
+		xfer->xferInt(&m_maxRank);
 }
 
 //-------------------------------------------------------------------------------------------------

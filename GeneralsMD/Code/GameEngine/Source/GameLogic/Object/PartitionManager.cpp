@@ -1242,6 +1242,7 @@ void PartitionCell::invalidateShroudedStatusForAllCois(Int playerIndex)
 }
 
 //-----------------------------------------------------------------------------
+/// (990980, E1: the same. Its count is 0 with nobody looking, 0xFFFF where nobody ever looked; ours 0, 1 and -n)
 void PartitionCell::addLooker(Int playerIndex)
 {
 	CellShroudStatus oldShroud = getShroudStatusForPlayer( playerIndex );
@@ -1273,6 +1274,7 @@ void PartitionCell::addLooker(Int playerIndex)
 }
 
 //-----------------------------------------------------------------------------
+/// (991500's inner step, E1: the same)
 void PartitionCell::removeLooker(Int playerIndex)
 {
 	CellShroudStatus oldShroud = getShroudStatusForPlayer( playerIndex );
@@ -2141,7 +2143,19 @@ void PartitionData::updateCellsTouched()
 	}
 
 	removeAllTouchedCells();
-	if (isSmall)
+	std::vector<PartitionCell *> covered;
+	if (ThePartitionManager->findCellsCovered(obj != nullptr ? &obj->getGeometryInfo() : nullptr, geom, isSmall, majorRadius, minorRadius, pos, angle, covered))
+	{
+		if ((Int)covered.size() > m_coiArrayCount)
+		{
+			delete [] m_coiArray;
+			m_coiArrayCount = (Int)covered.size();
+			m_coiArray = MSGNEW("PartitionManager_COI") CellAndObjectIntersection[m_coiArrayCount];
+		}
+		for (PartitionCell *cell : covered)
+			m_coiArray[m_coiInUseCount++].addCoverage(cell, this);
+	}
+	else if (isSmall)
 	{
 		doSmallFill(pos.x, pos.y, majorRadius);
 	}

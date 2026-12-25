@@ -34,6 +34,7 @@
 #include "Common/SageXmlView.h"
 #include "Common/Snapshot.h"
 #include "Common/Xfer.h"
+#include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/GameLogic.h"
@@ -109,13 +110,17 @@ Real distanceSqr( const Coord3D &a, const Coord3D &b )
 	return dx * dx + dy * dy;
 }
 
+/// (831D20, 82AA10, 82B410: each looks its unit up as it is told) those still there
 std::vector<Object *> livingOf( const std::vector<ObjectID> &ids )
 {
 	std::vector<Object *> units;
-	for (const ObjectID id : ids)
-		if (Object *obj = TheGameLogic->findObjectByID( id ))
-			if (!obj->isEffectivelyDead())
-				units.push_back( obj );
+	units.reserve( ids.size() );
+	for (size_t i = 0; i < ids.size(); ++i)
+	{
+		Object *unit = TheGameLogic->findObjectByID( ids[i] );
+		if (unit != nullptr && !unit->isEffectivelyDead())
+			units.push_back( unit );
+	}
 	return units;
 }
 
@@ -187,6 +192,7 @@ void markOrder( Object *obj, const Places &laid )
 		RA3Pathfinder::get()->setGoalExtra( obj, (Int)laid.order->id );
 }
 
+/// (6D92E0; AI+468) after the command
 void noteOrder( Object *obj, RA3AIUpdateInterface *ai, const Places &laid )
 {
 	RA3Push::setFormationPriority( obj, laid.priorityOf( obj->getID() ) );
@@ -349,12 +355,13 @@ Bool canAttack( const Object *obj, const Object *victim, Bool forced, CommandSou
 	return obj != victim && obj->getAbleToAttackSpecificObject( forced ? ATTACK_NEW_TARGET_FORCED : ATTACK_NEW_TARGET, victim, source ) != ATTACKRESULT_NOT_POSSIBLE;
 }
 
+/// (82A740, 82C900) command 12 (572310) when it was forced, else 11 (572280), as many shots as it takes
 void tellToAttack( AIUpdateInterface *ai, Object *victim, Bool forced, CommandSourceType source )
 {
-	if (forced)
-		ai->aiForceAttackObject( victim, NO_MAX_SHOTS_LIMIT, source );	// (command 12)
-	else
-		ai->aiAttackObject( victim, NO_MAX_SHOTS_LIMIT, source );	// (command 11)
+	AICommandParms order( forced ? AICMD_FORCE_ATTACK_OBJECT : AICMD_ATTACK_OBJECT, source );
+	order.m_obj = victim;
+	order.m_intValue = NO_MAX_SHOTS_LIMIT;
+	ai->aiDoCommand( &order );
 }
 
 /// 717480: a target (nullptr: none), not a command: what it does goes on
@@ -372,9 +379,12 @@ void setTarget( Object *obj, Object *victim )
 	ai->ra3WakeUpNow();
 }
 
-/// who sits in it; of a GARRISON (a house anyone may enter) only its owner's
-std::vector<Object *> passengersOf( const Object *obj )
+/** (7EF8A0, 7F2D50, 82CB60, E1) who sits in it; of a GARRISON (a house anyone may enter) only those of the one who gives the order: an ally's
+	bunker shoots and stops with his men alone. GGC_RA3_ALLY_GARRISON_ORDER_OLD=1, or by == nullptr: its owner's */
+std::vector<Object *> passengersOf( const Object *obj, const Player *by )
 {
+	if (by == nullptr || isOld( GGC_LOGIC_ENV("GGC_RA3_ALLY_GARRISON_ORDER_OLD") ))
+		by = obj->getControllingPlayer();
 	static const Int s_garrison = RA3GameObjectTemplate::kindOfBit( "GARRISON" );
 	std::vector<Object *> passengers;
 	const ContainModuleInterface *contain = obj->getContain();
@@ -383,7 +393,7 @@ std::vector<Object *> passengersOf( const Object *obj )
 		return passengers;
 	const Bool shared = RA3GameObjectTemplate::of( obj->getTemplate() ).hasKindOfBit( s_garrison );
 	for (Object *passenger : *inside)
-		if (!shared || passenger->getControllingPlayer() == obj->getControllingPlayer())
+		if (!shared || passenger->getControllingPlayer() == by)
 			passengers.push_back( passenger );
 	return passengers;
 }
@@ -732,7 +742,7 @@ Bool RA3GroupOrders::sendAsTheyStand( std::vector<Object *> &units, const Coord3
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3GroupOrders::attack( const std::vector<ObjectID> &ids, Object *victim, Bool forced )
+void RA3GroupOrders::attack( const std::vector<ObjectID> &ids, Object *victim, Bool forced, const Player *by )
 {
 	// (74B630: a victim with a part of its own to attack, 6DE120's module interface +76, gives that; which module: not known)
 	forgetEndedWatches();
@@ -750,7 +760,7 @@ void RA3GroupOrders::attack( const std::vector<ObjectID> &ids, Object *victim, B
 			ai->setRA3GroupOrder( number );
 		}
 		// (7F2D50 leaves out an ATTACK_FROM_STRUCTURE_ONLY_WHEN_GARRISONED in a vehicle: no unit is one)
-		for (Object *passenger : passengersOf( obj ))
+		for (Object *passenger : passengersOf( obj, by ))
 			setTarget( passenger, victim );
 	}
 	if (!watch.told)
@@ -772,7 +782,7 @@ void RA3GroupOrders::attackNearestFirst( const std::vector<Object *> &units, Obj
 		Object *obj = g.second;
 		if (const ContainModuleInterface *contain = obj->getContain())
 			if (contain->isPassengerAllowedToFire())
-				for (Object *passenger : passengersOf( obj ))
+				for (Object *passenger : passengersOf( obj, nullptr ))
 					if (canAttack( passenger, victim, FALSE, source ))
 						setTarget( passenger, victim );
 		if (obj->getAI() != nullptr && canAttack( obj, victim, FALSE, source ))
@@ -781,7 +791,7 @@ void RA3GroupOrders::attackNearestFirst( const std::vector<Object *> &units, Obj
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3GroupOrders::attackGround( const std::vector<ObjectID> &ids, const Coord3D &at )
+void RA3GroupOrders::attackGround( const std::vector<ObjectID> &ids, const Coord3D &at, const Player *by )
 {
 	for (Object *obj : livingOf( ids ))
 	{
@@ -793,7 +803,7 @@ void RA3GroupOrders::attackGround( const std::vector<ObjectID> &ids, const Coord
 		const ContainModuleInterface *contain = obj->getContain();
 		if (contain == nullptr || !contain->isPassengerAllowedToFire())
 			continue;
-		for (Object *passenger : passengersOf( obj ))
+		for (Object *passenger : passengersOf( obj, by ))
 		{
 			const CanAttackResult can = passenger->getAbleToUseWeaponAgainstTarget( ATTACK_NEW_TARGET, nullptr, &at, CMD_FROM_PLAYER );
 			if ((can == ATTACKRESULT_POSSIBLE || can == ATTACKRESULT_POSSIBLE_AFTER_MOVING) && passenger->getAI() != nullptr)
@@ -819,13 +829,13 @@ void RA3GroupOrders::enter( const std::vector<ObjectID> &ids, Object *target )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3GroupOrders::stop( const std::vector<Object *> &units, CommandSourceType source )
+void RA3GroupOrders::stop( const std::vector<Object *> &units, CommandSourceType source, const Player *by )
 {
 	for (Object *obj : units)
 	{
 		if (obj->getAI() != nullptr)
 			obj->getAI()->aiIdle( source );		// (command 5)
-		for (Object *passenger : passengersOf( obj ))
+		for (Object *passenger : passengersOf( obj, by ))
 			setTarget( passenger, nullptr );
 		if (SpawnBehaviorInterface *spawns = obj->getSpawnBehaviorInterface())
 			spawns->orderSlavesToGoIdle( source );
@@ -875,53 +885,60 @@ void RA3GroupOrders::scatter( const std::vector<ObjectID> &ids )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 838580, one that does not fly: it holds something (the contain's +268), where it stands lets them out (its +56), and it does not stand under a
+	* nano swarm hive that is not its own (7D1670: the hive it belongs to and the one at its place, 7C3880, are not the same one) */
+static Bool mayLetOut( const Object *unit, const ContainModuleInterface *contain )
+{
+	if (contain->getContainCount() == 0)
+		return FALSE;
+	const RA3OpenContain *open = RA3OpenContain::exitOn() ? dynamic_cast<const RA3OpenContain *>( contain ) : nullptr;
+	if (open == nullptr)
+		return TRUE;
+	const Bool shutIn = RA3EncloseUpdate::domeAt( *unit->getPosition() ) != nullptr && !RA3EncloseUpdate::encloses( unit );
+	return open->canLetOut() && !shutIn;
+}
+
+/// 82CFC0's four ways, one of the units at a time: a building without an AI, an aircraft, anything else with an AI, and no way at all
 void RA3GroupOrders::evacuate( const std::vector<ObjectID> &ids )
 {
-	for (Object *obj : livingOf( ids ))
+	for (Object *unit : livingOf( ids ))
 	{
-		ContainModuleInterface *contain = obj->getContain();
-		if (contain == nullptr)
+		AIUpdateInterface *ai = unit->getAI();
+		ContainModuleInterface *contain = unit->getContain();
+		if (contain == nullptr || (ai == nullptr && !unit->isKindOf( KINDOF_STRUCTURE )))
 			continue;
-		AIUpdateInterface *ai = obj->getAI();
 		if (ai == nullptr)
+			contain->orderAllPassengersToExit( CMD_FROM_PLAYER, FALSE );		// (the contain's +136)
+		else if (!unit->isKindOf( KINDOF_AIRCRAFT ))
 		{
-			if (obj->isKindOf( KINDOF_STRUCTURE ))
-				contain->orderAllPassengersToExit( CMD_FROM_PLAYER, FALSE );
-			continue;
+			if (mayLetOut( unit, contain ))
+				ai->aiEvacuate( FALSE, CMD_FROM_PLAYER );		// (572700, command 26)
 		}
-		if (contain->getContainCount() == 0)
-			continue;
-		if (!obj->isKindOf( KINDOF_AIRCRAFT ))
+		else if (unit->isAirborneTarget() && contain->getContainCount() != 0)
 		{
-			// (838580: the contain's +56, where it stands lets them out; 7D1670: it stands under a nano swarm hive that is not its own)
-			const RA3OpenContain *open = dynamic_cast<const RA3OpenContain *>( contain );
-			if (open != nullptr && RA3OpenContain::exitOn() &&
-				(!open->canLetOut() || (RA3EncloseUpdate::domeAt( *obj->getPosition() ) != nullptr && !RA3EncloseUpdate::encloses( obj ))))
-				continue;
-			ai->aiEvacuate( FALSE, CMD_FROM_PLAYER );		// (command 26)
-			continue;
+			// straight down first, onto the uppermost layer under it (85FA40, the terrain's +36)
+			Coord3D below = *unit->getPosition();
+			below.z = TheTerrainLogic->getLayerHeight( below.x, below.y, TheTerrainLogic->getHighestLayerForDestination( &below ) );
+			ai->aiMoveToAndEvacuate( &below, CMD_FROM_PLAYER );		// (571FE0, command 3)
 		}
-		if (!obj->isAirborneTarget())
-			continue;
-		Coord3D under = *obj->getPosition();
-		under.z = TheTerrainLogic->getLayerHeight( under.x, under.y, TheTerrainLogic->getHighestLayerForDestination( &under ) );
-		ai->aiMoveToAndEvacuate( &under, CMD_FROM_PLAYER );		// (command 3)
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 804CC0 (its +16): who cannot go, or has no AI, does not count, nor does one whose wounds (UnitAISettings' MovementPenaltyDamageState) slow it
 void RA3GroupOrders::noteTeam( const std::vector<Object *> &units )
 {
-	Real slowest = FAST_AS_POSSIBLE;
+	Real together = FAST_AS_POSSIBLE;
 	for (Object *unit : units)
 	{
-		AIUpdateInterface *ai = unit->getAI();
-		if (ai != nullptr && !unit->isKindOf( KINDOF_IMMOBILE ) && !unit->isDisabledByType( DISABLED_HELD )
-			&& IS_CONDITION_BETTER( unit->getBodyModule()->getDamageState(), TheGlobalData->m_movementPenaltyDamageState ))
-			slowest = std::min( slowest, ai->getCurLocomotorSpeed() );
+		if (stays( unit ) || unit->getAI() == nullptr)
+			continue;
+		const Real own = unit->getAI()->getCurLocomotorSpeed();		// (7861C0)
+		if (own < together && unit->getBodyModule()->getDamageState() < TheGlobalData->m_movementPenaltyDamageState)
+			together = own;
 	}
-	for (const Object *unit : units)
-		s_teamSpeeds[unit->getID()] = slowest;
+	for (size_t i = 0; i < units.size(); ++i)
+		s_teamSpeeds[units[i]->getID()] = together;
 }
 
 Real RA3GroupOrders::teamSpeedOf( const Object *obj )
@@ -1050,9 +1067,10 @@ private:
 	std::map<ObjectID, Numbers> m_numbers;		///< a loaded game's, till its objects have their claims again
 };
 
+/// version 2: the teams a computer player has made (AIPlayer::xferOrdered); 3: the event lists given to units (RA3ObjectScripts)
 void GroupOrdersSnapshot::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 1;
+	const XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1104,8 +1122,10 @@ void GroupOrdersSnapshot::xfer( Xfer *xfer )
 		if (makes && maker == nullptr)
 			throw SC_INVALID_DATA;		// (the players are read before: another game's)
 		if (makes)
-			maker->xferOrdered( xfer );
+			maker->xferOrdered( xfer, version );
 	}
+	if (version >= 3)
+		xferMap( xfer, RA3ObjectScripts::givenLists(), [xfer]( AsciiString &name ) { xfer->xferAsciiString( &name ); } );
 }
 
 /// (the objects come first: their claims, made again as they are read, have no number)
@@ -1133,6 +1153,7 @@ Snapshot *RA3GroupOrders::stateSnapshot()
 //-------------------------------------------------------------------------------------------------
 void RA3GroupOrders::reset()
 {
+	RA3ObjectScripts::givenLists().clear();
 	s_teamSpeeds.clear();
 	s_drags.clear();
 	s_watches.clear();

@@ -233,6 +233,40 @@ const char *RA3ProductionUpdate::hold( ProductionUpdateInterface *pu, const Thin
 	return rpu != nullptr ? rpu->hold( unitType, upgrade, onHold ) : "no hold here";
 }
 
+/// (717A60 with -1: the first of the object's queues, which are kept by their type; BED030's order) FALSE: it has none
+static RA3ProductionUpdate *firstQueueOf( Object *obj )
+{
+	static const char *const TYPES[] = { "INVALID", "MAIN_STRUCTURE", "OTHER_STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "UPGRADE", "WATERCRAFT" };
+	RA3ProductionUpdate *first = nullptr;
+	size_t lowest = 0;
+	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
+	{
+		RA3ProductionUpdate *queue = dynamic_cast<RA3ProductionUpdate *>( *m );
+		if ( queue == nullptr )
+			continue;
+		size_t type = ARRAY_SIZE( TYPES );
+		while ( --type > 0 && queue->getQueueType().compareNoCase( TYPES[type] ) != 0 )
+			;		// (none given: 0)
+		if ( first == nullptr || type < lowest )
+		{
+			first = queue;
+			lowest = type;
+		}
+	}
+	return first;
+}
+
+/// (Not here: 73E2F0 then hands the building recorded at +236 to the exit; who records one there was not found)
+void RA3ProductionUpdate::giveUpFirstQueue( Object *obj )
+{
+	RA3ProductionUpdate *queue = firstQueueOf( obj );
+	if ( queue == nullptr )
+		return;
+	queue->cancelAndRefundAllProduction();
+	if ( RA3ConstructionQueue *yard = constructionQueueOf( obj ) )
+		yard->cancelQueue( queue->getQueueType() );
+}
+
 RA3ConstructionQueue *RA3ProductionUpdate::constructionQueueOf( const Object *obj )
 {
 	if ( obj == nullptr )

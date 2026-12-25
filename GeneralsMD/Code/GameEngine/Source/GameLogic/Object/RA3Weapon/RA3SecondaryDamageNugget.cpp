@@ -137,7 +137,7 @@ void RA3SecondaryDamageNugget::reachExact(const RA3WeaponHitContext &hit, Real r
 			continue;
 		if (m_arc < 0.99f * 360.0f && !ra3DamageInArc(source, pos, victim, 0.5f * m_arc, m_arcInverted))
 			continue;
-		if (!weaponAffects(hit, source, victim, intended) || !m_specialObjectFilter.matches(victim, source))
+		if (landsOwn() ? !takes(hit, victim) : !weaponAffects(hit, source, victim, intended) || !m_specialObjectFilter.matches(victim, source))
 			continue;
 		Real amount = m_amount;
 		if (taperNew)

@@ -33,6 +33,7 @@
 #include "Common/SageGame.h"
 #include "Common/SageTeam.h"
 #include "Common/WellKnownKeys.h"
+#include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -44,6 +45,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameLogic/SidesList.h"
 #include "GameNetwork/GameInfo.h"
 
 namespace
@@ -200,19 +202,48 @@ Bool RA3Team::targetsOwnWay()
 /// one HORDE is the kit's example Squad, which nothing names, E2)
 void RA3Team::begin( Team *team )
 {
+	runCreated( team );
+	giveEventList( team );
+	countDown( team );
+	if (AIPlayer *maker = makerOf( team ))
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+			maker->giveOrdered( it.cur() );
+}
+
+/// (842910; 84B68E: teamEventsList) those that live have the list the map names for the team's events. No official map names one
+void RA3Team::giveEventList( const Team *team )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_EVENTS_OLD");
+	TeamsInfo *info = TheSidesList != nullptr ? TheSidesList->findTeamInfo( team->m_proto->getName() ) : nullptr;
+	if (info == nullptr || (old != nullptr && old[0] == '1'))
+		return;
+	Bool exists = FALSE;
+	const AsciiString list = info->getDict()->getAsciiString( NAMEKEY( "teamEventsList" ), &exists );
+	if (!exists || list.isEmpty())
+		return;
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+		if (!it.cur()->isEffectivelyDead())
+			RA3ObjectScripts::givenLists()[it.cur()->getID()] = list;
+}
+
+void RA3Team::runCreated( Team *team )
+{
 	const TeamTemplateInfo *info = team->m_proto->getTemplateInfo();
 	team->m_created = FALSE;
 	if (info->m_scriptOnCreate.isNotEmpty())
 		RA3Scripts::runTeamScript( info->m_scriptOnCreate, team );
+}
+
+/// how many may be left for its "destroyed"
+void RA3Team::countDown( Team *team )
+{
+	const TeamTemplateInfo *info = team->m_proto->getTemplateInfo();
 	if (info->m_scriptOnDestroyed.isNotEmpty())
 	{
 		const Int count = countMembers( team );
 		const Int left = static_cast<Int>(static_cast<Real>(count) - info->m_destroyedThreshold * static_cast<Real>(count));
 		team->m_destroyThreshold = std::max( 0, std::min( left, count - 1 ) );
 	}
-	if (AIPlayer *maker = makerOf( team ))
-		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
-			maker->giveOrdered( it.cur() );
 }
 
 //-------------------------------------------------------------------------------------------------

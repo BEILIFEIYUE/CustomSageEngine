@@ -53,6 +53,14 @@ void RA3SuppressionNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 	m_duration = SageBinaryBinder::iniQuantizeNum(spec.suppressionDurationSec);
 }
 
+/// 6F9D60 (E1): where the object is (at a place 6F9D90: there)
+void RA3SuppressionNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	RA3WeaponHitContext at = hit;
+	at.impactPos = victim->getPosition();
+	executeOnImpact(at);
+}
+
 void RA3SuppressionNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1: 6F9D90, E2) Red Alert 3's: an entry for the firer's player where it hits

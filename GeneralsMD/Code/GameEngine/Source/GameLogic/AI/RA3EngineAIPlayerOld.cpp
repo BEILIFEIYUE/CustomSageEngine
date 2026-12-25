@@ -181,7 +181,7 @@ Bool RA3EngineAIOld<Base>::isMakingTeam( const Team *team ) const
 
 /// Generals' keeps none: those of a save are left out
 template <class Base>
-void RA3EngineAIOld<Base>::xferOrdered( Xfer *xfer )
+void RA3EngineAIOld<Base>::xferOrdered( Xfer *xfer, XferVersion version )
 {
 	Int count = 0;
 	xfer->xferInt(&count);
@@ -191,6 +191,15 @@ void RA3EngineAIOld<Base>::xferOrdered( Xfer *xfer )
 		Int entry = 0;
 		xfer->xferObjectID(&unit);
 		xfer->xferInt(&entry);
+	}
+	if (version < 2)
+		return;
+	count = 0;
+	xfer->xferInt(&count);
+	for (Int i = 0; i < count; ++i)
+	{
+		TeamID id = TEAM_ID_INVALID;
+		xfer->xferUser(&id, sizeof(TeamID));
 	}
 }
 

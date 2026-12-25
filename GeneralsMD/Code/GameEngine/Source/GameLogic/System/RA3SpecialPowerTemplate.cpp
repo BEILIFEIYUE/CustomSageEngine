@@ -341,6 +341,7 @@ UnsignedInt RA3SpecialPowerTemplate::getReloadFrames() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (Flags bit 12: 720300, 70A580, 6EBBF0 ask it) one clock for all the objects of a player's
 Bool RA3SpecialPowerTemplate::ra3SharedSync() const
 {
 	if (!hasFlag(RA3_SPFLAG_SHARED_SYNC) || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
@@ -369,6 +370,7 @@ Bool RA3SpecialPowerTemplate::playerTechAllows(const Player *player) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (70A610) its GameDependency (+536)
 Bool RA3SpecialPowerTemplate::ra3DepAllows(const Object *user) const
 {
 	if (user == nullptr || m_dependency.isEmpty())
@@ -394,6 +396,7 @@ Bool RA3SpecialPowerTemplate::ra3ScrambleAbilityOld()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6FB480) status 6 NO_SPECIAL_ABILITY; status 215 SCRAMBLED, unless its flag 28 says it cannot be
 Bool RA3SpecialPowerTemplate::ra3ScrambleBlocks(const Object *user) const
 {
 	if (user == nullptr || !TheGlobalData  || !TheGlobalData->m_ra3Only  ||
@@ -405,6 +408,7 @@ Bool RA3SpecialPowerTemplate::ra3ScrambleBlocks(const Object *user) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (83FA00) none of the PreventConditions (+56), one of the RequiredConditions (+84) if there are any
 Bool RA3SpecialPowerTemplate::ra3UserAllows(const Object *user) const
 {
 	if (ra3ScrambleBlocks(user))
@@ -423,6 +427,7 @@ Bool RA3SpecialPowerTemplate::ra3UserAllows(const Object *user) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6EC6D0, with flag 11) all of the RequiredTargetObjectStatus (+172, 6DEE80), none of the DisallowedTargetObjectStatus (+200)
 Bool RA3SpecialPowerTemplate::ra3TargetAllows(const Object *target) const
 {
 	if (target == nullptr || !TheGlobalData  || !TheGlobalData->m_ra3Only  ||

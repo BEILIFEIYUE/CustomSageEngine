@@ -26,6 +26,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/RA3Game.h"
 #include "Common/SageGame.h"
+#include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/SageFsm.h"
@@ -173,11 +174,29 @@ void SageStateKernel::define( StateMachine &machine, StateID id, State *state, S
 		machine.m_defaultStateID = id;
 }
 
+/// (609B20) one of Red Alert 3's numbers that the machine has none of; the ones we made up are above them
+static Bool staysWithoutState( StateMachine &machine, StateID id )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NO_STATE_OLD");
+	if ( id >= RA3States::GENERALS_ONLY_BASE || !Sage::isRedAlert3Family() || ( old != nullptr && old[0] == '1' ) )
+		return FALSE;
+	static const Bool s_log = getenv( "GGC_FSM_LOG" ) != nullptr && getenv( "GGC_FSM_LOG" )[0] == '1';
+	if ( s_log )
+	{
+		const Object *owner = machine.getOwner();
+		fprintf( stderr, "[fsm] %u %u %s: its machine has no state %u (%s)\n", TheGameLogic->getFrame(), owner != nullptr ? (unsigned)owner->getID() : 0u,
+			owner != nullptr ? owner->getTemplate()->getName().str() : "?", (unsigned)id, RA3States::name( id ) );
+	}
+	return TRUE;
+}
+
 State *SageStateKernel::find( StateMachine &machine, StateID id )
 {
 	std::map<StateID, State *>::const_iterator it = machine.m_stateMap.find( id );
 	if ( it == machine.m_stateMap.end() )
 	{
+		if ( staysWithoutState( machine, id ) )
+			return nullptr;
 		DEBUG_CRASH( ("SageStateKernel: no state %u, the default one instead", (unsigned)id) );
 		it = machine.m_stateMap.find( machine.m_defaultStateID );
 		if ( it == machine.m_stateMap.end() )
@@ -207,10 +226,7 @@ StateReturnType SageStateKernel::update( StateMachine &machine )
 		return state != nullptr ? askConditions( *state, STATE_SLEEP( machine.m_sleepTill - now ) ) : STATE_FAILURE;
 	machine.m_sleepTill = 0;
 	if ( state == nullptr )
-	{
-		DEBUG_CRASH( ("SageStateKernel: updated without a state") );
 		return STATE_FAILURE;
-	}
 	RefCountPtr<StateMachine> hold( &machine );		// (the update may kill the owner, and the machine with it)
 	return settle( machine, state, state->update() );
 }
@@ -283,7 +299,7 @@ StateReturnType SageStateKernel::finish( State &state, StateReturnType status )
 StateReturnType SageStateKernel::leave( State &state, StateID to )
 {
 	StateMachine &machine = *state.getMachine();
-	if ( to == SageFsm::RESET_MACHINE && Sage::isRedAlert3Family() && !machine.isLocked() )
+	if ( to == SageFsm::RESET_MACHINE && Sage::isRedAlert3Family() )
 	{
 		const char *old = GGC_LOGIC_ENV("GGC_RA3_FSM_RESET_OLD");
 		if ( !(old != nullptr && old[0] == '1') )

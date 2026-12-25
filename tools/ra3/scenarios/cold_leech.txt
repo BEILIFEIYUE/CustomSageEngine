@@ -21,7 +21,7 @@ timebase: 15
 10: spawn t1 me JapanAntiVehicleVehicleTech1 near start 300 300 facing 0
 10: spawn t3 me JapanAntiVehicleVehicleTech1 near start 900 300 facing 0
 10: everyone stance HOLD_FIRE
-20: spellbook ability RA3_SpecialPower_PointDefenseDrones t1
+20: spellbook ability RA3_SpecialPower_PointDefenseDrones near t1 0 0
 40: expect objects JapanPointDefenseDrone = 1
 40: group dd JapanPointDefenseDrone
 every 5: within 40 120 report t1 t3 dd

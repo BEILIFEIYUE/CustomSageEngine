@@ -36,6 +36,8 @@
 Bool sageAIStates112();
 /// (so) and its moves as RA3AIStates.cpp has them. GGC_RA3_PLAIN_STATES_OLD=1: as SageAIStates.cpp has, as before
 Bool plainStates112();
+/// (so) and its 15 AIEnterState. GGC_RA3_PLAIN_ENTER_OLD=1: Zero Hour's
+Bool plainEnter112();
 
 class SageAIAttackState;
 class SageAttackStateMachine;
@@ -743,11 +745,31 @@ EMPTY_DTOR(SageAIDeadState)
 
 //-----------------------------------------------------------------------------------------------------------
 /// 15 AIEnterState (vtable C564F8: enter 81B9B0, update 830760, cleanup 824D40)
+/// 0 of the machine inside 33, 34 and 35 (8088E0): AIIdleState (C52940) with its +36 0, which does not look for anything; and it is never stepped (823B90,
+/// 8241F0 step the machine only out of it)
+class RA3AttackMoveRestState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3AttackMoveRestState, "RA3AttackMoveRestState")
+public:
+	RA3AttackMoveRestState( StateMachine *machine ) : State( machine, "AIIdleState" ) { }
+	virtual StateReturnType onEnter() override { return STATE_CONTINUE; }
+	virtual StateReturnType update() override { return STATE_CONTINUE; }
+	virtual void onExit( StateExitType status ) override { }
+	virtual Bool isIdle() const override { return TRUE; }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override { }
+};
+EMPTY_DTOR(RA3AttackMoveRestState)
+
+//-----------------------------------------------------------------------------------------------------------
 class SageAIEnterState : public SageAIInternalMoveToState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIEnterState, "SageAIEnterState")
 protected:
 	ObjectID m_entryToClear;
+	UnsignedInt m_letsGoAt = 0;		///< (+84) from this frame on it goes in wherever its way has ended
 protected:
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
@@ -758,6 +780,10 @@ public:
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
 	virtual void onExit( StateExitType status ) override;
+
+	StateReturnType enterEnter112();
+	StateReturnType updateEnter112();
+	void exitEnter112();
 };
 EMPTY_DTOR(SageAIEnterState)
 

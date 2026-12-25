@@ -435,7 +435,7 @@ Bridge::~Bridge()
 
 
 //-------------------------------------------------------------------------------------------------
-/** isPointOnBridge - see if point is on bridge. */
+/** isPointOnBridge - see if point is on bridge. (85B450, without its grid of cells: 7923D0 makes a bridge without one, E1: the same) */
 //-------------------------------------------------------------------------------------------------
 Bool Bridge::isPointOnBridge(const Coord3D *pLoc)
 {
@@ -907,7 +907,7 @@ void Bridge::updateDamageState()
 
 
 //-------------------------------------------------------------------------------------------------
-/** getHeight - Get the height for an object on bridge.. */
+/** getHeight - Get the height for an object on bridge.. (85F290, the way without a grid, E1: the same) */
 //-------------------------------------------------------------------------------------------------
 Real Bridge::getBridgeHeight(const Coord3D *pLoc, Coord3D* normal)
 {
@@ -1095,10 +1095,12 @@ void TerrainLogic::newMap( Bool saveGame )
 {
 
 	// Set waypoint's z value, now that the height map is loaded.
+	const Bool haveHeights = GameLogicExtension::current().waypointsHaveHeights();
 	for( Waypoint *way = m_waypointListHead; way; way = way->getNext() )
 	{
 		const Coord3D* loc = way->getLocation();
-		way->setLocationZ(getGroundHeight(loc->x, loc->y));
+		const Real ground = getGroundHeight(loc->x, loc->y);
+		way->setLocationZ(haveHeights ? ground + loc->z : ground);
 	}
 	//
 	// until we have a real way to specify different water planes in the map, we will check
@@ -1652,7 +1654,7 @@ Bridge * TerrainLogic::findBridgeAt( const Coord3D *pLoc) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Finds the bridge at a given x/y coordinate.  On a layer. */
+/** Finds the bridge at a given x/y coordinate.  On a layer. (85E270, E1: the same) */
 //-------------------------------------------------------------------------------------------------
 Bridge * TerrainLogic::findBridgeLayerAt( const Coord3D *pLoc, PathfindLayerEnum layer, Bool clip) const
 {
@@ -2673,6 +2675,8 @@ void TerrainLogic::setActiveBoundary(Int newActiveBoundary)
 // ------------------------------------------------------------------------------------------------
 void TerrainLogic::flattenTerrain(Object *obj)
 {
+	if (GameLogicExtension::current().flattenGround(obj))
+		return;
 	if (obj->getGeometryInfo().getIsSmall()) {
 		return;
 	}

@@ -253,6 +253,8 @@ protected:
 
 private:
 	Bool handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
+	Bool ra3OldHeight( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
+	void ra3FixedHeight( Object *obj );
 	void ra3PlacePose( Object *obj, const RA3Mover *mover ) const;
 	void ra3GroundStep( Object *obj );
 	void ra3BlendStep( Real own );

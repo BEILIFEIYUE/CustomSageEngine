@@ -62,5 +62,8 @@ public:
 	virtual UpdateSleepTime update() override;
 
 private:
+	void show( Bool on );
+	void take( LocomotorSetType set );
+
 	Bool m_active = FALSE;
 };

@@ -23,6 +23,8 @@
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3FireOnObjectsNugget.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 
 #include "Common/GlobalData.h"
 #include "Common/SageBinaryBinder.h"
@@ -61,6 +63,43 @@ static Bool ra3FireOnVictimObjOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREON_VICTIM_OBJ_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
+}
+
+/** 7BE8D0's loop, 7ADB90 (E1): the Weapon is fired at each one about the place, before anything else is asked of it: all in range but the
+	* shooter (without SELF), UNATTACKABLE and INERT ones, those with InvalidTargetStatus and the parts of bridges; those that Filter takes
+	* and, with VictimMustBeAlive, that live when their turn comes. A shot at an object does nothing: with a Damage of 0 it takes none
+	* (79C150) */
+void RA3FireOnObjectsNugget::strikePlace(const RA3WeaponHitContext &hit) const
+{
+	if (!m_weapon && TheWeaponStore)
+		m_weapon = TheRA3WeaponStore->findRA3WeaponTemplate(m_weaponName);
+	if (!m_weapon || hit.warheadDepth >= MAX_WARHEAD_DEPTH || hit.impactPos == nullptr)
+		return;
+	const Object *shooter = attackerOf(hit);
+	const Bool self = hit.weapon != nullptr && (hit.weapon->getAffectsMask() & WEAPON_AFFECTS_SELF) != 0;
+	const Real r = ra3BlastRadius(hit, m_radius);
+	std::vector<ObjectID> ids;
+	for (const Object *o : ra3AllWithin(*hit.impactPos, r > 1.0f ? r : 1.0f, m_partitionFilterTestType))
+		if ((o != shooter || self) && !o->isKindOf(KINDOF_UNATTACKABLE) && !o->isKindOf(KINDOF_INERT) &&
+				!RA3WeaponStatuses::isOn(o, "INSIDE_GARRISON") && !RA3WeaponStatuses::isOn(o, "UNATTACKABLE") &&
+				!RA3WeaponStatuses::isOn(o, "UNDER_IRON_CURTAIN") &&
+				(m_radiusAffectsBridges || !RA3BridgeBuilderBehavior::splashSpares(o, INVALID_ID, INVALID_ID, FALSE)))
+			ids.push_back(o->getID());
+	for (ObjectID id : ids)
+	{
+		const Object *o = TheGameLogic->findObjectByID(id);
+		if (o == nullptr || (m_aliveOnly && o->isEffectivelyDead()) || !m_filter.matches(o, shooter))
+			continue;
+		RA3WeaponHitContext inner = hit;
+		inner.weapon = m_weapon;
+		inner.primaryVictimID = m_fireOnVictimObject ? id : INVALID_ID;
+		inner.intendedVictimID = INVALID_ID;
+		inner.isForcedAttack = FALSE;
+		inner.impactPos = o->getPosition();
+		inner.warheadDepth = hit.warheadDepth + 1;
+		inner.isProjectileDetonation = FALSE;
+		m_weapon->applyNuggets(inner);
+	}
 }
 
 void RA3FireOnObjectsNugget::executeOnImpact(const RA3WeaponHitContext &hit) const

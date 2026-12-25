@@ -415,6 +415,12 @@ const RA3WeaponTemplate *RA3WeaponTemplate::ra3Warhead() const
 }
 
 //-------------------------------------------------------------------------------------------------
+Real RA3WeaponTemplate::ra3EstimateNuggets(const Object *source, const Object *victim, const WeaponBonus &bonus) const
+{
+	return RA3WeaponEffectNugget::estimateAll(this, m_nuggets, source, victim, bonus);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3WeaponTemplate::ra3HasSplitEffects() const
 {
 	return getProjectileTemplate() == nullptr && RA3WeaponEffectNugget::splits(m_nuggets);
@@ -537,6 +543,11 @@ Real RA3WeaponTemplate::estimateWeaponTemplateDamage(
 	if ( victimObj == nullptr )
 		return damageAmount;
 
+	// ESTIMATE_SUM (7142D0, E1): each of its effects says what it would do to that one. Before (=1): the first damage alone
+	const char *sumOld = GGC_LOGIC_ENV("GGC_RA3_ESTIMATE_SUM_OLD");
+	if ( m_ra3NuggetsGiven && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( sumOld != nullptr && sumOld[0] == '1' ) )
+		return ra3EstimateNuggets( sourceObj, victimObj, bonus );
+
 	// (7142D0 -> a DamageNugget's 75BA40 -> 78CDE0, 75B330 and the body's own estimate, E1) nothing special about a SHRUBBERY or an
 	// empty building under a SNIPER: the nuggets' filters say whom they hurt. GGC_RA3_ESTIMATE_KINDS_OLD=1: Zero Hour's two exceptions
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ESTIMATE_KINDS_OLD");
@@ -613,7 +624,10 @@ Bool RA3WeaponTemplate::shouldProjectileCollideWith(
 	// horrible special case for airplanes sitting on airfields: the projectile might
 	// "collide" with the airfield's (invisible) collision geometry when a resting plane
 	// is targeted. we don't want this. special case it:
-	if (thingWeCollidedWith->isKindOf(KINDOF_FS_AIRFIELD))
+	const char *collidesOld = GGC_LOGIC_ENV("GGC_RA3_PROJECTILE_COLLIDES_OLD");
+	const Bool byData = m_ra3CollidesWith >= 0 && !(collidesOld != nullptr && collidesOld[0] == '1');
+	const Int AIRFIELD_BIT = 36;
+	if (byData ? RA3GameObjectTemplate::of( thingWeCollidedWith->getTemplate() ).hasKindOfBit( AIRFIELD_BIT ) : thingWeCollidedWith->isKindOf(KINDOF_FS_AIRFIELD))
 	{
 		//
 		// ok, so if we are an airfield, and our intended victim has a reserved space
@@ -633,8 +647,7 @@ Bool RA3WeaponTemplate::shouldProjectileCollideWith(
 		}
 	}
 
-	const char *collidesOld = GGC_LOGIC_ENV("GGC_RA3_PROJECTILE_COLLIDES_OLD");
-	if (m_ra3CollidesWith >= 0 && !(collidesOld != nullptr && collidesOld[0] == '1'))
+	if (byData)
 	{
 		if ((m_ra3CollidesWith & collideBitsOf( projectile, thingWeCollidedWith )) == 0)
 			return false;
@@ -1103,9 +1116,12 @@ struct RA3WeaponTemplate::Shot
 	const Weapon *weapon = nullptr;	///< the one that fires (its kept miss)
 
 	ObjectID victimID() const { return victim != nullptr ? victim->getID() : INVALID_ID; }
+	Bool astray() const { return missed || strays > 0.0f; }
 	/// where its effects are drawn to
 	Coord3D drawnAt() const
 	{
+		if (astray())		// (settled before they are drawn: SHOT_ORDER)
+			return lands;
 		Coord3D middle = *at;
 		if (victim != nullptr)
 			victim->getGeometryInfo().getCenterPosition( *victim->getPosition(), middle );
@@ -1472,14 +1488,28 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 	if (!shotReaches( shot, distSqr, ignoreRanges ))
 		return 0;
 
-	if (!shot.detonation)
+	// SHOT_ORDER (75A5D0, E1): whether it goes astray, then what is seen of it, then its effects, which know its target only when it does not go
+	// astray and does not act at the shooter (DamageDealtAtSelfPosition). Uprising's was not read. Before (=1): the effects at the target
+	// itself first, then what is seen, then the miss
+	const char *orderOld = GGC_LOGIC_ENV("GGC_RA3_SHOT_ORDER_OLD");
+	const Bool ordered = RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !m_ra3FromUprising && !( orderOld != nullptr && orderOld[0] == '1' );
+	if (ordered)
+		strayShot( shot );
+	else if (!shot.detonation)
 		RA3WeaponEffectNugget::fireAll( this, m_nuggets, sourceObj, victimObj, shot.at, bonus );
 	drawShot( shot, firingWeapon );
+	if (ordered && !shot.detonation)
+	{
+		const Bool atSelf = getDamageDealtAtSelfPosition();
+		RA3WeaponEffectNugget::fireAll( this, m_nuggets, sourceObj, atSelf || shot.astray() ? nullptr : victimObj,
+			atSelf ? sourceObj->getPosition() : shot.astray() ? &shot.lands : shot.at, bonus );
+	}
 	const VeterancyLevel level = sourceObj->getVeterancyLevel();
 	if (const ObjectCreationList *made = shot.detonation ? getProjectileDetonationOCL( level ) : getFireOCL( level ))
 		ObjectCreationList::create( made, sourceObj, nullptr );
 
-	strayShot( shot );
+	if (!ordered)
+		strayShot( shot );
 	if (shot.detonation || getProjectileTemplate() == nullptr)
 		return strikeShot( shot, inflictDamage );
 	launchShot( shot, projectileID );
@@ -2399,6 +2429,7 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 			weapon->m_ra3NeedsLineOfSight = TRUE;
 		if (item.ra3LineOfSightFlag)
 			weapon->m_ra3LineOfSightFlag = TRUE;
+		weapon->m_ra3IgnoreEnclosure = item.ra3IgnoreEnclosure ? TRUE : FALSE;
 		if (item.ra3IgnoreWallRelationship)
 			weapon->m_ra3IgnoreWallRelationship = TRUE;
 		if (item.ra3HoldDuringReload)

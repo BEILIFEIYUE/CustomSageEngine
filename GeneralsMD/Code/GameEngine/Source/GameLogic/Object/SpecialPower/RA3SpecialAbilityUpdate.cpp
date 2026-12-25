@@ -421,6 +421,7 @@ static Bool packRefundTriggerOn()
 	const char *packOld = GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_OLD");
 	return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_TRIGGER_OLD")) && !(packOld != nullptr && packOld[0] == '1');
 }
+/// (6EB150, 6EAA00: KindOf 9 STRUCTURE)
 static Bool isPlacedLikeStructure( const ThingTemplate *tt )
 {
 	if (tt == nullptr)
@@ -686,6 +687,7 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPo
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (773A60, 7745E0: its goal, +80, or where its target is now; none: where it stands)
 Bool RA3SpecialAbilityUpdate::aimPoint( Coord3D &out ) const
 {
 	if (m_atPos)
@@ -1745,6 +1747,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (73F6E0 -> 71B6C0: command 85, the root state 96)
 void RA3SpecialAbilityUpdate::waitForIt()
 {
 	if (AIUpdateInterface *ai = getObject()->getAI())
@@ -1783,6 +1786,7 @@ Bool RA3SpecialAbilityUpdate::callOff()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6FB480)
 Bool RA3SpecialAbilityUpdate::ra3PowerRefused() const
 {
 	const RA3SpecialPowerTemplate *power = getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
@@ -1824,6 +1828,7 @@ Bool RA3SpecialAbilityUpdate::ra3Abort( Bool inMachine )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7EEA00 -> 70A540 -> 51C070)
 Bool RA3SpecialAbilityUpdate::activeFor(Object *obj, UnsignedInt powerID)
 {
 	if (!obj)
@@ -1839,6 +1844,7 @@ Bool RA3SpecialAbilityUpdate::activeFor(Object *obj, UnsignedInt powerID)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7EEA40 -> 773E10(0, 1)) those of this power that are under way
 void RA3SpecialAbilityUpdate::callOffFor(Object *obj, UnsignedInt powerID)
 {
 	if (!obj)
@@ -1853,6 +1859,7 @@ void RA3SpecialAbilityUpdate::callOffFor(Object *obj, UnsignedInt powerID)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// a command takes its unit out of 96 (7EEA40)
 void RA3SpecialAbilityUpdate::onCommand(Object *obj)
 {
 	if (fsmOld() || !obj)
@@ -2039,6 +2046,7 @@ Int RA3SpecialAbilityUpdate::replaceCode(const ThingTemplate *tt, Coord3D &at, R
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (70A1D0) the first of what it becomes, there
 Bool RA3SpecialAbilityUpdate::canReplaceAt(const Coord3D &where, Real angle) const
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
@@ -2047,6 +2055,54 @@ Bool RA3SpecialAbilityUpdate::canReplaceAt(const Coord3D &where, Real angle) con
 		return FALSE;
 	Coord3D at = where;
 	return replaceCode(tt, at, replaceAngleFor(angle)) == LBC_OK;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6F5F70, 7539C0, 7355F0, 7385D0) One that becomes or puts up something: not before it is done itself (unless it is under repair), not once it
+	* has gone off; at a place, what it puts there fits: for a ReplaceSelf only with CHECK_BUILD_ASSISTANT, and a person is not told of a place he does
+	* not see (720120, 70A1D0; 7099F0, 6EA8E0). One with a weapon: not nearer than its least range, 5 let; one that cannot move not farther than its
+	* range. (RequiredConditions, RejectedConditions, CHECK_CHAINED_COMMAND: Red Alert 3's data has none) */
+Bool RA3SpecialAbilityUpdate::ra3CanUseAt( const Coord3D *at, Real angle ) const
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	const Object *obj = getObject();
+	const Bool replaces = !d->m_replaceWith.empty();
+	if (replaces || !d->m_assemble.empty())
+	{
+		if (obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !RA3WeaponStatuses::isOn(obj, "UNDERGOING_REPAIR"))
+			return FALSE;
+		if (at == nullptr)
+			return TRUE;
+		if (replaces && (m_heldForReplace || m_state == STATE_REPLACE_STAGE))
+			return FALSE;
+		const Player *player = obj->getControllingPlayer();
+		if (replaces && player != nullptr && player->getPlayerType() != PLAYER_COMPUTER &&
+		    ThePartitionManager->getShroudStatusForPlayer(player->getPlayerIndex(), at) != CELLSHROUD_CLEAR)
+			return TRUE;
+		if (replaces && !(d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CHECK_BUILD_ASSISTANT))
+			return TRUE;
+		const Real turned = angle != INVALID_ANGLE ? angle : obj->getOrientation();
+		for (const AsciiString &name : replaces ? d->m_replaceWith : d->m_assemble)
+		{
+			const ThingTemplate *tt = TheThingFactory->findTemplate(name);
+			if (tt == nullptr)
+				continue;
+			Coord3D there = *at;
+			there.z = TheTerrainLogic->getGroundHeight(there.x, there.y);
+			// (6688: the map's extent alone)
+			const Int code = replaces ? replaceCode(tt, there, turned) : (Int)TheBuildAssistant->isLocationLegalToBuild(&there, tt, turned,
+				BuildAssistant::IGNORE_BUILDER, obj, obj->getControllingPlayer());
+			if (code != LBC_OK)
+				return FALSE;
+		}
+		return TRUE;
+	}
+	if (at == nullptr || d->m_weapon == nullptr)
+		return TRUE;
+	const Real dx = at->x - obj->getPosition()->x, dy = at->y - obj->getPosition()->y;
+	const Real away = std::max(0.0f, sqrtf(dx * dx + dy * dy) - obj->getGeometryInfo().getBoundingCircleRadius());
+	return away >= std::max(0.0f, d->m_weapon->getMinimumAttackRange() - 5.0f) &&
+		(!obj->isKindOf(KINDOF_IMMOBILE) || away <= d->m_weapon->getUnmodifiedAttackRange() - 5.0f);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2063,6 +2119,7 @@ const ThingTemplate *firstStructure(const std::vector<AsciiString> &names)
 }
 }
 
+/// (6EB150, 6EAA00)
 const ThingTemplate *RA3SpecialAbilityUpdate::placedBuilding(const Object *obj, const RA3SpecialPowerTemplate *sp)
 {
 	if (!obj || !sp)
@@ -2118,6 +2175,7 @@ const RA3SpecialAbilityUpdate *RA3SpecialAbilityUpdate::replacingInto(const Obje
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7DB8D0: 5535F0 where it stands, turned as it will be, 793120 / 793121 with IGNORE_TERRAIN_RESTRICTIONS or without)
 Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
@@ -2873,6 +2931,7 @@ void RA3SpecialAbilityUpdate::ra3Walk( AIUpdateInterface *ai, Coord3D aim, Unsig
 //-------------------------------------------------------------------------------------------------
 /** (RP11 (c)-1) update()'s range for the approach (kept there as it was) */
 //-------------------------------------------------------------------------------------------------
+/// (73FB70: StartAbilityRange)
 Real RA3SpecialAbilityUpdate::ra3StartRange() const
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
@@ -2979,6 +3038,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::ra3ReplaceStage( UnsignedInt now )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7D9670's last step: 5535F0 at the angle it has)
 Bool RA3SpecialAbilityUpdate::ra3StageCanPlace( Real angle ) const
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();

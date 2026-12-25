@@ -356,8 +356,7 @@ void RA3ObjectExtension::idleForNewOwner(AIUpdateInterface *ai)
 /// (rules 4, E148 12-04, GOA-1 release list; R44A-13 / R45B-7 E3: units move out of the factory through their JustBuiltTime
 /// HELD) the factory's HELD alone (timed, with MC JUST_BUILT; not another's: a container's, a slow death's, the chrono bombers'
 /// wait) does not stop an object moving.
-/// STAND-IN: the original's "can move" (717410) is false with any HELD; which of its 59 callers our commands are, E0.
-/// GGC_RA3_JUSTBUILT_HELD_OLD=1: as before
+/// Only with GGC_RA3_HELD_MOBILE_OLD=1 (canMoveWhenDisabled). GGC_RA3_JUSTBUILT_HELD_OLD=1: no such HELD
 static Bool ra3TimedHeldMoves( const Object *obj )
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
@@ -386,34 +385,45 @@ Bool RA3ObjectExtension::seenThroughFog(Int playerIndex) const
 
 Bool RA3ObjectExtension::canMoveWhenDisabled() const
 {
-	return ra3TimedHeldMoves( m_object );
+	// (717410, E1 + E2) nothing HELD may be sent anywhere, one just made neither: an order to go is dropped. It leaves the factory by the order it
+	// had before it was HELD (7BA770), and what is on its way goes on. GGC_RA3_HELD_MOBILE_OLD=1: the factory's HELD lets an order through
+	return !isNew( GGC_LOGIC_ENV("GGC_RA3_HELD_MOBILE_OLD") ) && ra3TimedHeldMoves( m_object );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6FDB00, E1) the first of its containers but the chief one that takes such a rider, full or not; else the chief one.
+/// GGC_RA3_CONTAIN_PICK_OLD=1: those anyone may enter, the engineers' and the infiltrators', then the first with room, the chief one too
 ContainModuleInterface *RA3ObjectExtension::getContainFor(const Object *rider, Bool checkCapacity) const
 {
-	for (ContainModuleInterface *c : m_object->getContains())
-		if (c != nullptr && RA3OpenContain::canAlwaysEnter(c, rider) && c->isValidContainerFor(rider, FALSE))
-			return c;
-	for (ContainModuleInterface *c : m_object->getContains())
-		if (c != nullptr && (RA3OpenContain::isEngineerContain(c) || RA3OpenContain::isInfiltratorContain(c)) && c->isValidContainerFor(rider, checkCapacity))
-			return c;
-	return nullptr;
+	if (!isNew(GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PICK_OLD")))
+		return getContainForOld(rider, checkCapacity);
+	ContainModuleInterface *chief = m_object->getContain();
+	for (ContainModuleInterface *contain : m_object->getContains())
+		if (contain != nullptr && contain != chief && contain->isValidContainerFor(rider, FALSE))
+			return contain;
+	return chief;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (78EC20, 75C200, E1) what a map says of an object, after its health: its rank, by the points it lacks and without a sound; its stance,
+/// if it has any to choose from. GGC_RA3_MAP_RANK_OLD=1: no rank; GGC_RA3_MAP_STANCE_OLD=1: a stance for one that has none, too
 void RA3ObjectExtension::applyMapStance(Dict *properties)
 {
-	Bool exists;
-	// (Red Alert 3): WorldBuilder initial stance (0=GUARD, 1=AGGRESSIVE, 2=HOLD_POSITION, 3=HOLD_FIRE)
-	const Int valInt = properties->getInt(NAMEKEY("objectInitialStance"), &exists);
-	if (exists && valInt >= 0 && valInt < RA3AIUpdateInterface::UNIT_STANCE_COUNT)
-	{
-		if (RA3StancesBehavior *sb = RA3StancesBehavior::of(m_object))
-			sb->setStance(valInt);
-		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(m_object->getAIUpdateInterface()))
-			ai->setUnitStance(valInt);
-	}
+	Bool said;
+	const Int rank = properties->getInt(NAMEKEY("objectExperienceLevel"), &said);
+	if (said && rank > 1 && m_experienceTracker != nullptr && isNew(GGC_LOGIC_ENV("GGC_RA3_MAP_RANK_OLD")))
+		m_experienceTracker->setMinVeterancyLevel(static_cast<VeterancyLevel>(rank - 1), FALSE);
+
+	const Int stance = properties->getInt(NAMEKEY("objectInitialStance"), &said);
+	if (!said || stance < 0 || stance >= RA3AIUpdateInterface::UNIT_STANCE_COUNT)
+		return;
+	RA3StancesBehavior *stances = RA3StancesBehavior::of(m_object);
+	if (stances != nullptr)
+		stances->setStance(stance);
+	else if (isNew(GGC_LOGIC_ENV("GGC_RA3_MAP_STANCE_OLD")))
+		return;
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(m_object->getAIUpdateInterface()))
+		ai->setUnitStance(stance);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -437,59 +447,27 @@ Bool RA3ObjectExtension::applyMapUpgrade(const AsciiString &name)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (79EB50, E1) every upgrade of the map's list, one after the other. An upgrade is only that: a rank is the map's own property.
+/// GGC_RA3_MAP_UPGRADE_RANK_OLD=1: one called VETERAN, ELITE or HEROIC gives the rank too
 void RA3ObjectExtension::applyMapUpgrades(Dict *properties)
 {
-	Bool exists;
-	// (Red Alert 3): space-separated objectUpgradesList from map dictionary
-	const AsciiString valStr = properties->getAsciiString(NAMEKEY("objectUpgradesList"), &exists);
-	if (exists && !valStr.isEmpty())
+	if (!isNew(GGC_LOGIC_ENV("GGC_RA3_MAP_UPGRADE_RANK_OLD")))
 	{
-		const char *p = valStr.str();
-		while (*p)
-		{
-			while (*p == ' ' || *p == '\t' || *p == ',' || *p == ';')
-				++p;
-			const char *start = p;
-			while (*p && *p != ' ' && *p != '\t' && *p != ',' && *p != ';')
-				++p;
-			if (p > start)
-			{
-				std::string tok(start, static_cast<size_t>(p - start));
-				if (TheGlobalData && TheGlobalData->m_ra3Only)
-				{
-					const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(AsciiString(tok.c_str())) : nullptr;
-					if (ut)
-						giveUpgrade(m_object, ut);
-					if (m_experienceTracker && m_experienceTracker->isTrainable())
-					{
-						if (tok.find("HEROIC") != std::string::npos)
-							m_experienceTracker->setVeterancyLevel(LEVEL_HEROIC);
-						else if (tok.find("ELITE") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_ELITE)
-							m_experienceTracker->setVeterancyLevel(LEVEL_ELITE);
-						else if (tok.find("VETERAN") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_VETERAN)
-							m_experienceTracker->setVeterancyLevel(LEVEL_VETERAN);
-					}
-				}
-				else
-				{
-					const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(AsciiString(tok.c_str()));
-					if (!ut && tok.rfind("RA3_", 0) != 0)
-						ut = TheUpgradeCenter->findUpgrade(AsciiString(("RA3_" + tok).c_str()));
-					if (ut)
-						m_object->giveUpgrade(ut);
-					ExperienceTracker *xp = m_object->getExperienceTracker();
-					if (xp && xp->isTrainable())
-					{
-						if (tok.find("HEROIC") != std::string::npos)
-							xp->setVeterancyLevel(LEVEL_HEROIC);
-						else if (tok.find("ELITE") != std::string::npos && xp->getVeterancyLevel() < LEVEL_ELITE)
-							xp->setVeterancyLevel(LEVEL_ELITE);
-						else if (tok.find("VETERAN") != std::string::npos && xp->getVeterancyLevel() < LEVEL_VETERAN)
-							xp->setVeterancyLevel(LEVEL_VETERAN);
-					}
-				}
-			}
-		}
+		applyMapUpgradesOld(properties);
+		return;
+	}
+	Bool said;
+	const AsciiString list = properties->getAsciiString(NAMEKEY("objectUpgradesList"), &said);
+	if (!said || TheRA3UpgradeCenter == nullptr)
+		return;
+	static const char BETWEEN[] = " \t,;";		// (OpenCNC: the list comes here as one line)
+	for (const char *at = list.str() + strspn(list.str(), BETWEEN); *at != 0; at += strspn(at, BETWEEN))
+	{
+		const size_t length = strcspn(at, BETWEEN);
+		const std::string name(at, length);
+		if (const RA3UpgradeTemplate *upgrade = TheRA3UpgradeCenter->findUpgrade(AsciiString(name.c_str())))
+			giveUpgrade(m_object, upgrade);
+		at += length;
 	}
 }
 
@@ -623,10 +601,8 @@ void RA3ObjectExtension::statusChanged()
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ObjectExtension::updateUpgradeModules()
+void RA3ObjectExtension::updateUpgradeModules()
 {
-	if (!TheGlobalData->m_ra3Only)
-		return FALSE;
 	RA3UpgradeMaskType ra3Mask;
 	ra3Mask.clear();
 	if( const RA3PlayerTechManager *ptm = RA3Player::techManagerOf(m_object->getControllingPlayer()) )
@@ -644,21 +620,17 @@ Bool RA3ObjectExtension::updateUpgradeModules()
 			ra3Upg->lookAgain(ra3Mask);
 	}
 	refreshNativeWeaponSet(m_object);
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ObjectExtension::refreshSubObjectUpgrades()
+void RA3ObjectExtension::refreshSubObjectUpgrades()
 {
-	if (!TheGlobalData->m_ra3Only)
-		return FALSE;
 	for (BehaviorModule** module = m_object->getBehaviorModules(); *module; ++module)
 	{
 		RA3UpgradeMuxInterface *ra3Upg = dynamic_cast<RA3UpgradeMuxInterface *>(*module);
 		if (ra3Upg && ra3Upg->isSubObjectsUpgrade())
 			ra3Upg->forceRefreshUpgrade();
 	}
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1362,15 +1334,19 @@ Bool RA3ObjectExtension::holdsRadarEvent(const DamageInfo *damageInfo) const
 /// (538C50, E1) what the announcer says when it is hurt, to the one at this machine: of an ally's damagedAlly; of his own, in this order,
 /// ambushed (by one he cannot see), by fire, from the fog, or just damaged. Nothing for a clone, for harm of his own making, for a
 /// penalty, healing or a fade, nor for what is UNATTACKABLE and MOVE_ONLY. The attacker need not be an enemy, nor be known.
-/// Not here: three states of the victim that keep it from being called an ambush (+168 bit 3, 6FB590 of 366 and of 64: not made out)
+/// One that attacks, is ENGAGED or on the alert is not ambushed. A weapon may keep it quiet, or have something of its own said to the
+/// owner. Not here: a second amount in the record that counts as harm too (+152: who writes it was not found)
 void RA3ObjectExtension::sayHurt(const DamageInfo *damageInfo) const
 {
+	const Int SELF_INFLICTED = 2;	// (DamageSubType)
 	const Player *owner = m_object->getControllingPlayer();
 	const DamageInfoInput &in = damageInfo->in;
 	if (TheEva == nullptr || owner == nullptr || damageInfo->out.m_actualDamageDealt <= 0.0f)
 		return;
 	if (in.m_damageType == DAMAGE_PENALTY || in.m_damageType == DAMAGE_HEALING || in.m_deathType == DEATH_FADED ||
 			BitIsSet(in.m_sourcePlayerMask, owner->getPlayerMask()) || RA3WeaponStatuses::isOn(m_object, "CLONED"))
+		return;
+	if (in.m_ra3SubType == SELF_INFLICTED || in.m_underAttackSilent)
 		return;
 	const ThingTemplate *kind = m_object->getTemplate();
 	if (RA3GameObjectTemplate::isNamedKindOf(kind, "UNATTACKABLE") && RA3GameObjectTemplate::isNamedKindOf(kind, "MOVE_ONLY"))
@@ -1379,14 +1355,23 @@ void RA3ObjectExtension::sayHurt(const DamageInfo *damageInfo) const
 	const RA3GameObjectTemplate &says = RA3GameObjectTemplate::of(kind);
 	const Object *attacker = TheGameLogic->findObjectByID(in.m_sourceID);
 	const char *what = "damagedOwner";
-	if (attacker != nullptr && says.hasEva("ambushed") && RA3Visibility::hiddenFrom(attacker, owner))
+	static const Int onGuard[] = { ModelConditionFlags::getSingleBitFromName("ATTACKING"), ModelConditionFlags::getSingleBitFromName("ENGAGED"),
+		ModelConditionFlags::getSingleBitFromName("EMOTION_ALERT") };
+	const Drawable *draw = m_object->getDrawable();
+	Bool wary = FALSE;
+	for (const Int bit : onGuard)
+		wary = wary || (draw != nullptr && bit >= 0 && draw->getModelConditionFlags().test((ModelConditionFlagType)bit));
+	if (attacker != nullptr && !wary && says.hasEva("ambushed") && RA3Visibility::hiddenFrom(attacker, owner))
 		what = "ambushed";
 	else if (in.m_damageType == DAMAGE_LOGICAL_FIRE)
 		what = says.hasEva("damagedByFireOwner") ? "damagedByFireOwner" : what;
 	else if (attacker != nullptr && says.hasEva("damagedFromShroudedSourceOwner") &&
 			attacker->getShroudedStatus(owner->getPlayerIndex()) >= OBJECTSHROUD_FOGGED)
 		what = "damagedFromShroudedSourceOwner";
-	RA3Eva::get()->playRA3About(m_object, what, "damagedAlly", nullptr);
+	if (in.m_underAttackEva.isNotEmpty() && owner == rts::getObservedOrLocalPlayer_Safe())
+		RA3Eva::get()->playRA3(in.m_underAttackEva, m_object->getPosition());
+	else
+		RA3Eva::get()->playRA3About(m_object, what, "damagedAlly", nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2071,7 +2056,7 @@ void RA3ObjectExtension::crc(Xfer *xfer)
 	* frame, the pose history and the view cells are not saved, as the original's */
 void RA3ObjectExtension::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 4;	// 2: its first owner; 3: how long it has NO_COLLISIONS; 4: its shots in a row, its loss counted
+	XferVersion currentVersion = 5;	// 2: its first owner; 3: how long it has NO_COLLISIONS; 4: its shots in a row, its loss counted; 5: in no team
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2104,6 +2089,12 @@ void RA3ObjectExtension::xfer(Xfer *xfer)
 		xfer->xferInt(&m_shotsInRow);
 		xfer->xferObjectID(&m_shotVictim);
 		xfer->xferBool(&m_scored);
+	}
+	if (version >= 5)
+	{
+		xfer->xferBool(&m_inNoTeam);
+		if (m_inNoTeam && xfer->getXferMode() == XFER_LOAD)
+			leaveTeam();		// (the object has just put it into the list)
 	}
 }
 

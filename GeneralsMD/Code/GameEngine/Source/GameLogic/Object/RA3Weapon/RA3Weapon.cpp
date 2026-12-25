@@ -107,11 +107,89 @@ RA3Weapon::RA3Weapon(const RA3WeaponTemplate *tmpl, WeaponSlotType wslot) : Weap
 	m_ra3AimedAt(INVALID_ID),
 	m_ra3FirstShotOfClip(FALSE)
 {
+	ra3Enter();
 }
 
 //-------------------------------------------------------------------------------------------------
 RA3Weapon::~RA3Weapon()
 {
+	ra3Hold( STATE_READY, NEVER );
+}
+
+//-------------------------------------------------------------------------------------------------
+// WEAPON_MACHINE (6DED70, and the states' ends 6DC1F0, 6DC270, 742510, 7AD3E0; E1)
+//-------------------------------------------------------------------------------------------------
+/// the weapons in a state that will be over; in no order: a step changes only its own weapon and draws nothing
+static std::vector<RA3Weapon *> s_ra3Waiting;
+
+/*static*/ Bool RA3Weapon::ra3MachineOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_MACHINE_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+void RA3Weapon::ra3Hold( MachineState state, UnsignedInt until )
+{
+	m_ra3State = state;
+	m_ra3StateUntil = until;
+	const Bool waits = until != NEVER;
+	if (waits && m_ra3Waiting < 0)
+	{
+		m_ra3Waiting = (Int)s_ra3Waiting.size();
+		s_ra3Waiting.push_back( this );
+	}
+	else if (!waits && m_ra3Waiting >= 0)
+	{
+		RA3Weapon *last = s_ra3Waiting.back();
+		s_ra3Waiting[m_ra3Waiting] = last;
+		last->m_ra3Waiting = m_ra3Waiting;
+		s_ra3Waiting.pop_back();
+		m_ra3Waiting = -1;
+	}
+}
+
+void RA3Weapon::ra3Enter()
+{
+	const UnsignedInt now = TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0;
+	if (now < m_whenPreAttackFinished)
+		ra3Hold( STATE_PREFIRE, m_whenPreAttackFinished );
+	else if (now < m_whenWeCanFireAgain && m_status == BETWEEN_FIRING_SHOTS)
+		ra3Hold( STATE_COOLDOWN, m_whenWeCanFireAgain );
+	else if (now < m_whenWeCanFireAgain && m_status == RELOADING_CLIP)
+		ra3Hold( STATE_RELOAD, m_whenWeCanFireAgain );
+	else if (now < m_whenWeCanFireAgain && m_status == OUT_OF_AMMO)
+		ra3Hold( STATE_OUT_OF_AMMO, m_whenWeCanFireAgain );	// (NEVER, but for one that shares its reloads)
+	else
+	{
+		ra3Hold( m_ammoInClip > 0 ? STATE_READY : STATE_OUT_OF_AMMO, NEVER );
+		if (ra3MachineOn())
+			m_status = m_ammoInClip > 0 ? READY_TO_FIRE : OUT_OF_AMMO;
+	}
+}
+
+void RA3Weapon::ra3EnterFire( UnsignedInt until )
+{
+	if (TheGameLogic->getFrame() < until)
+		ra3Hold( STATE_FIRE, until );
+	else
+		ra3Enter();
+}
+
+/// one whose Fire is over goes to what its owner's update enters then (ra3EnterAfterFire, 742510); without one, to what its times say
+void RA3Weapon::ra3StepMachine( UnsignedInt now )
+{
+	if (now < m_ra3StateUntil || (m_ra3State == STATE_FIRE && m_ra3EnterDue != 0 && now <= m_ra3EnterDue))
+		return;
+	ra3Enter();
+}
+
+/*static*/ void RA3Weapon::ra3StepMachines( UnsignedInt now )
+{
+	if (!ra3MachineOn())
+		return;
+	for (size_t i = s_ra3Waiting.size(); i > 0; --i)	// (from the end: the last takes the place of one that leaves)
+		s_ra3Waiting[i - 1]->ra3StepMachine( now );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -432,6 +510,12 @@ Bool RA3Weapon::ra3InterleaveFresh(const Object *owner) const
 Int RA3Weapon::ra3MachineStateNow() const
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
+	if (ra3MachineOn())
+	{
+		if (m_ra3State != STATE_FIRE && ra3PreFireUnderWay())
+			return STATE_PREFIRE;	// (aimed, its shot still to come: the original goes on to its Fire in one step)
+		return m_ra3State == STATE_OUT_OF_AMMO && !ra3RestsOutOfAmmo() ? STATE_READY : m_ra3State;
+	}
 	if (now < m_ra3FireUntil)
 		return 2;
 	if (now < m_whenPreAttackFinished || ra3PreFireUnderWay())
@@ -766,6 +850,7 @@ void RA3Weapon::ra3EnterAfterFire(const Object *owner)
 					{
 						weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 						weapon->setStatus(READY_TO_FIRE);
+						weapon->ra3Enter();
 					}
 		}
 	}
@@ -784,8 +869,10 @@ void RA3Weapon::ra3EnterAfterFire(const Object *owner)
 				{
 					weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 					weapon->setStatus(BETWEEN_FIRING_SHOTS);
+					weapon->ra3Enter();
 				}
 	}
+	ra3Enter();
 	if (ra3DrawEnterLog())
 		fprintf(stderr, "[drawenter] f%u %u %s %s: the Fire over, %s: next shot %u (rounds %d)\n", now, (unsigned)owner->getID(),
 			owner->getTemplate()->getName().str(), getName().str(), what, m_whenWeCanFireAgain, (int)m_ammoInClip);
@@ -853,7 +940,7 @@ void RA3Weapon::ra3SyncAmmoFrom(const Object *owner, const RA3Weapon &before)
 		fprintf(stderr, "[wcache] f%u %u %s: synced %s from %s: rounds %u -> %u (clip %d)\n", TheGameLogic->getFrame(), (unsigned)owner->getID(),
 			owner->getTemplate()->getName().str(), getName().str(), before.getName().str(), m_ammoInClip, n, clip);
 	if (n != m_ammoInClip)
-		m_ammoInClip = n;    // (0: out of ammo once its timer is over, getStatus; a RETURN_TO_BASE one rearms at its pad)
+		ra3RoundsNow( n );    // (0: out of ammo once its timer is over, getStatus; a RETURN_TO_BASE one rearms at its pad)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -925,6 +1012,7 @@ void RA3Weapon::ra3ToggleReload(const Object *sourceObj)
 			m_ammoInClip = ra3Template()->getClipSize() > 0 ? ra3Template()->getClipSize() : 0x7fffffff;
 			if (m_whenWeCanFireAgain == 0x7fffffff)
 				m_whenWeCanFireAgain = TheGameLogic->getFrame();	// (out of ammo: ready again)
+			ra3RoundsNow( m_ammoInClip );
 		}
 		return;
 	}
@@ -946,7 +1034,7 @@ void RA3Weapon::ra3ToggleReload(const Object *sourceObj)
 			if (ra3Now < m_ra3FireUntil)
 				m_ra3FireUntil = ra3Now;
 			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
-				ai->ra3EndPreFireFiring();
+				ai->ra3EndPreFireFiring( m_wslot );
 		}
 	}
 	// (6DC0A0 -> 609B20: the state it is in left for the reload: its aiming cut short)
@@ -955,7 +1043,7 @@ void RA3Weapon::ra3ToggleReload(const Object *sourceObj)
 		m_whenPreAttackFinished = 0;
 		clearRA3Aim();
 	}
-	m_ammoInClip = 0;	// (7A8420: 0, then 725830)
+	m_ammoInClip = 0;	// (7A8420: 0, then 725830: its Reload entered there)
 	reloadAmmo(sourceObj);
 }
 
@@ -975,6 +1063,7 @@ void RA3Weapon::setClipPercentFull(Real percent, Bool allowReduction)
 		m_whenLastReloadStarted = TheGameLogic->getFrame();
 		m_whenWeCanFireAgain = m_whenLastReloadStarted;
 		//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::setClipPercentFull", m_whenWeCanFireAgain));
+		ra3Enter();
 	}
 }
 
@@ -1021,6 +1110,7 @@ void RA3Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonu
 		reloadTime += m_ra3FiringBeforeReload;	// OpenCNC (S3-2): 0 but after a Red Alert 3 weapon's last shot of a clip
 	m_whenLastReloadStarted = TheGameLogic->getFrame();
 	m_whenWeCanFireAgain = m_whenLastReloadStarted + reloadTime;
+	ra3Enter();
 	//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::reloadWithBonus 1", m_whenWeCanFireAgain));
 	// OpenCNC (rules 4, result-A package 2 A; R40A-2 / R41B-1: 7BDF60 WeaponReloadState's entry, pg28.c, E1; masks41 7BE0BF /
 	// 7425BB, E2) the original's Reload begins when the shot's Fire (its FiringDuration) is over: with R > 0 reload frames a
@@ -1068,6 +1158,7 @@ void RA3Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonu
 				weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 				//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::reloadWithBonus 2", m_whenWeCanFireAgain));
 				weapon->setStatus(RELOADING_CLIP);
+				weapon->ra3Enter();
 			}
 		}
 	}
@@ -1111,6 +1202,7 @@ void RA3Weapon::onWeaponBonusChange(const Object *source)
 	{
 		m_whenLastReloadStarted = TheGameLogic->getFrame();
 		m_whenWeCanFireAgain = m_whenLastReloadStarted + newDelay;
+		ra3Enter();
 
 		if (source->isReloadTimeShared())
 		{
@@ -1121,6 +1213,7 @@ void RA3Weapon::onWeaponBonusChange(const Object *source)
 				{
 					weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 					weapon->setStatus(RELOADING_CLIP);
+					weapon->ra3Enter();
 				}
 			}
 		}
@@ -1664,7 +1757,7 @@ Bool RA3Weapon::privateFireWeapon(
 			}
 
 			--m_maxShotCount;
-			--m_ammoInClip;	// so we can use the delay between shots on the mine clearing weapon
+			ra3RoundsNow( m_ammoInClip - 1 );	// so we can use the delay between shots on the mine clearing weapon
 			if (m_ammoInClip <= 0 && ra3Template()->getAutoReloadsClip())
 			{
 				reloadAmmo(sourceObj);
@@ -1840,7 +1933,7 @@ Bool RA3Weapon::privateFireWeapon(
 		// on: Red Alert 3's units never, as before)
 		if (ra3Firing > 0 && RA3AIUpdateInterface::ra3FiringStatusOn() && sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
 			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
-				ai->ra3NoteFiring(now + (UnsignedInt)ra3Firing);
+				ai->ra3NoteFiring(now + (UnsignedInt)ra3Firing, m_wslot);
 		// (IDA round 14, 14.2.1: 79BDE0) a FinishAttackOnceStarted weapon's Fire: its unit takes no targets by itself for
 		// the FiringDuration (the original's timed ObjectStatus NO_AUTO_ACQUIRE)
 		if (ra3Template()->isRA3FinishAttackOnceStarted() && RA3WeaponTemplate::ra3Round14On() && ra3Firing > 0)
@@ -1895,6 +1988,7 @@ Bool RA3Weapon::privateFireWeapon(
 			m_status = m_ammoInClip > 0 ? READY_TO_FIRE : OUT_OF_AMMO;
 			m_whenLastReloadStarted = now;
 			m_whenWeCanFireAgain = now;
+			ra3Enter();
 			return reloaded;
 		}
 		// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: R47A-18 / R47T3-11; 742510 -> 7136A0 / 75A540 -> 7BDF60, E1 + E2, E3) a Fire of
@@ -1918,6 +2012,7 @@ Bool RA3Weapon::privateFireWeapon(
 					{
 						weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 						weapon->setStatus(m_status);
+						weapon->ra3Enter();
 					}
 			if (ra3DrawEnterLog())
 				fprintf(stderr, "[drawenter] f%u %u %s %s: shot, its Fire %d frames (drawn before it), its next state at %u (rounds %d)\n",
@@ -1967,11 +2062,13 @@ Bool RA3Weapon::privateFireWeapon(
 						weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 						//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::privateFireWeapon 3", m_whenWeCanFireAgain));
 						weapon->setStatus(BETWEEN_FIRING_SHOTS);
+						weapon->ra3Enter();
 					}
 				}
 			}
 
 		}
+		ra3EnterFire( m_ra3FireUntil );
 	}
 
 	return reloaded;
@@ -2125,6 +2222,7 @@ void RA3Weapon::ra3CancelPreFire(const Object *owner)
 {
 	setPreAttackFinishedFrame(0);
 	clearRA3Aim();
+	ra3Enter();
 	ra3PreFireCut(owner);
 }
 
@@ -2133,7 +2231,7 @@ void RA3Weapon::ra3PreFireCut(const Object *owner)
 	if (owner == nullptr || !ra3Template()->hasRA3Times() || !ra3PrefireStatusOn() || owner->getWeaponInWeaponSlot(m_wslot) != this)
 		return;
 	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(owner)))
-		ai->ra3EndPreFireFiring();
+		ai->ra3EndPreFireFiring( m_wslot );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2510,13 +2608,14 @@ void RA3Weapon::preFireWeapon( const Object *source, const Object *victim )
 	{
 		setStatus( PRE_ATTACK );
 		setPreAttackFinishedFrame( TheGameLogic->getFrame() + delay );
+		ra3Enter();
 		// OpenCNC (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: R47A-15, 727740 puts 14 on as a PreFire of more than 0 frames begins, 7424D0
 		// takes it off at its end, 7AD5F0 puts it on again at the shot in the same update, E1; R47T3-10 61 / 61, E3) the owner's
 		// IS_FIRING_WEAPON over the PreFire: its own weapon set's weapon, Red Alert 3's times, an AI (ra3NoteFiring: off at the PreFire's
 		// end unless the shot moves it on; cut short: ra3PreFireCut). GGC_RA3_PREFIRE_STATUS_OLD=1 (or GGC_RA3_FIRING_STATUS_OLD=1): not
 		if( ra3Template()->hasRA3Times() && ra3PrefireStatusOn() && source != nullptr && source->getWeaponInWeaponSlot( m_wslot ) == this )
 			if( RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( const_cast<Object *>( source ) ) )
-				ai->ra3NoteFiring( TheGameLogic->getFrame() + (UnsignedInt)delay );
+				ai->ra3NoteFiring( TheGameLogic->getFrame() + (UnsignedInt)delay, m_wslot );
 		if( ra3Template()->isLeechRangeWeapon() )
 		{
 			setLeechRangeActive( TRUE );
@@ -2840,10 +2939,20 @@ static Bool ra3LaunchTurretOn()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** the original's weapon machine (6DED70: 0 Ready, 1 PreFire, 2 Fire, 3 CoolDown, 4 OutOfAmmo, 5 Reload) as the frames kept here say
-	it: aiming till m_whenPreAttackFinished, then what the shot left till m_whenWeCanFireAgain, then ready while rounds are left */
+/** (6DED70, E1) the state its machine is in, only read; a Fire as what follows it (Generals' statuses have none). Before (=1): as the frames
+	kept here say it: aiming till m_whenPreAttackFinished, then what the shot left till m_whenWeCanFireAgain, then ready while rounds are left */
 WeaponStatus RA3Weapon::getStatus() const
 {
+	if (ra3MachineOn())
+		switch (m_ra3State)
+		{
+			case STATE_PREFIRE:			return PRE_ATTACK;
+			case STATE_FIRE:			return m_status;
+			case STATE_COOLDOWN:		return BETWEEN_FIRING_SHOTS;
+			case STATE_RELOAD:			return RELOADING_CLIP;
+			case STATE_OUT_OF_AMMO:		return OUT_OF_AMMO;
+			default:					return READY_TO_FIRE;
+		}
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if( now < m_whenPreAttackFinished )
 		return PRE_ATTACK;
@@ -3140,6 +3249,15 @@ void RA3Weapon::transferNextShotStatsFrom( const Weapon &weapon )
 	m_status = weapon.getStatus();
 	if (const RA3Weapon *own = of(&weapon))
 		m_ra3EnterDue = own->m_ra3EnterDue;	// (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: its Fire's end goes on with it; 0 with it off)
+	ra3Enter();
+}
+
+/// its rounds counted anew, its times as they are; at rest it is ready or out of them at once
+void RA3Weapon::ra3RoundsNow( UnsignedInt rounds )
+{
+	m_ammoInClip = rounds;
+	if (m_ra3State != STATE_FIRE)
+		ra3Enter();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3301,4 +3419,6 @@ void RA3Weapon::xfer( Xfer *xfer )
 	else
 		m_ra3StrayOn = FALSE;
 
+	if (xfer->getXferMode() == XFER_LOAD)
+		ra3Enter();
 }

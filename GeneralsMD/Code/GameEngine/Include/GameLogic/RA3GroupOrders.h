@@ -27,6 +27,7 @@
 #include "Common/MessageStream.h"
 
 class Object;
+class Player;
 class Snapshot;
 
 namespace RA3GroupOrders
@@ -66,15 +67,16 @@ Bool sendAsTheyStand( std::vector<Object *> &units, const Coord3D &to, Bool atta
 
 /** 525 and 526: 831CD0, vtable C58C60. Told in the units' order (831D20), those that can attack it (83AEE0); who sits in one of them gets
 	it as a target and stays there (7F2D50). While nobody could, each asks again at each of its updates (831E90) */
-void attack( const std::vector<ObjectID> &ids, Object *victim, Bool forced );
+void attack( const std::vector<ObjectID> &ids, Object *victim, Bool forced, const Player *by );
 /// 82C900: a script's team; the nearest first
 void attackNearestFirst( const std::vector<Object *> &units, Object *victim, CommandSourceType source );
 /// 527: 82CB60
-void attackGround( const std::vector<ObjectID> &ids, const Coord3D &at );
+void attackGround( const std::vector<ObjectID> &ids, const Coord3D &at, const Player *by );
 /** 528: 832200, vtable C58E20 (82AA10). One that is idle again and could still get in is sent again (82AB90) */
 void enter( const std::vector<ObjectID> &ids, Object *target );
-/// 82C830: who sits in one of them loses his target and stays there (7EF8A0)
-void stop( const std::vector<Object *> &units, CommandSourceType source );
+/** 82C830: who sits in one of them loses his target and stays there (7EF8A0). by (here, in attack and in attackGround): whose order it is; of a
+	GARRISON only his own are told. nullptr: its owner's */
+void stop( const std::vector<Object *> &units, CommandSourceType source, const Player *by = nullptr );
 /// 539: 82C320
 void scatter( const std::vector<ObjectID> &ids );
 /// 524: 82CFC0

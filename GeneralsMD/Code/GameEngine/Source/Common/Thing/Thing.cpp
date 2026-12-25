@@ -138,6 +138,13 @@ void Thing::getUnitDirectionVector3D(Coord3D& dir) const
 // the nice thing about this is that we don't have to recalc out cached terrain stuff.
 void Thing::setPositionZ( Real z )
 {
+	if (s_placing)
+	{
+		Coord3D pos = m_cachedPos;
+		pos.z = z;
+		s_placing->setPosition(*this, pos);
+		return;
+	}
 	//USE_PERF_TIMER(ThingMatrixStuff)
 	if( !m_template->isKindOf( KINDOF_STICK_TO_TERRAIN_SLOPE) )
 	{
@@ -174,6 +181,11 @@ void Thing::setPositionZ( Real z )
 //=============================================================================
 void Thing::setPosition( const Coord3D *pos )
 {
+	if (s_placing)
+	{
+		s_placing->setPosition(*this, *pos);
+		return;
+	}
 	//USE_PERF_TIMER(ThingMatrixStuff)
 	if( !m_template->isKindOf( KINDOF_STICK_TO_TERRAIN_SLOPE) )
 	{
@@ -203,6 +215,11 @@ void Thing::setPosition( const Coord3D *pos )
 //=============================================================================
 void Thing::setOrientation( Real angle )
 {
+	if (s_placing)
+	{
+		s_placing->setOrientation(*this, angle);
+		return;
+	}
 	//USE_PERF_TIMER(ThingMatrixStuff)
 	Coord3D u, x, y, z, pos;
 
@@ -255,6 +272,11 @@ void Thing::setOrientation( Real angle )
 //=============================================================================
 void Thing::setTransformMatrix( const Matrix3D *mx )
 {
+	if (s_placing)
+	{
+		s_placing->setTransform(*this, *mx);
+		return;
+	}
 	//USE_PERF_TIMER(ThingMatrixStuff)
 	Real oldAngle = m_cachedAngle;
 	Coord3D oldPos = m_cachedPos;
@@ -302,6 +324,8 @@ Real Thing::calculateHeightAboveTerrain() const
 //-------------------------------------------------------------------------------------------------
 Real Thing::getHeightAboveTerrain() const
 {
+	if (s_placing)
+		return s_placing->heightAboveTerrain(*this);
 	if (!(m_cacheFlags & VALID_ALTITUDE_TERRAIN))
 	{
 		m_cachedAltitudeAboveTerrain = calculateHeightAboveTerrain();
@@ -313,6 +337,8 @@ Real Thing::getHeightAboveTerrain() const
 //-------------------------------------------------------------------------------------------------
 Real Thing::getHeightAboveTerrainOrWater() const
 {
+	if (s_placing)
+		return s_placing->heightAboveTerrainOrWater(*this);
 	//USE_PERF_TIMER(ThingMatrixStuff)
 	if (!(m_cacheFlags & VALID_ALTITUDE_SEALEVEL))
 	{
@@ -332,6 +358,7 @@ Real Thing::getHeightAboveTerrainOrWater() const
 }
 
 /*static*/ Real Thing::s_leastHeight = 0.0f;
+/*static*/ const ThingPlacing *Thing::s_placing = nullptr;
 
 //=============================================================================
 /** If we treat this as airborne, then they slide down slopes.  This checks whether

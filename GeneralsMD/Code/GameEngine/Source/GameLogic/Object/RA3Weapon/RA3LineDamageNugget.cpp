@@ -149,12 +149,16 @@ void RA3LineDamageNugget::applyExact(const RA3WeaponHitContext &hit) const
 			}
 			if (!ra3BlastReaches(m_partitionFilterTestType, victim, at, w2))
 				why = "out of reach";
+			else if (landsOwn())	// (79C150 whole)
+				why = !takes(hit, victim) ? "not taken" : nullptr;
 			else if (!weaponAffects(hit, source, victim, nullptr))
 				why = "not affected (RadiusDamageAffects)";
 			else if (!m_specialObjectFilter.matches(victim, source))
 				why = "filtered out";
 			else if (byAnti && !antiMaskTakes(hit.weapon, victim))
 				why = "not what it can target";
+			if (why != nullptr)
+				;
 			else if (!ra3HeightsAllow(m_maxHeight, m_maxHeightAboveTerrain, source, victim))
 				why = "too high";
 			else if (m_minRadius > 0.0f)

@@ -2933,6 +2933,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 	const std::vector<uint32_t> wFlags = t.getFlags("Flags", 1);
 	item.ra3LineOfSightFlag = flagSet(wFlags, 4);
 	item.ra3IgnoreWallRelationship = flagSet(wFlags, 10);
+	item.ra3IgnoreEnclosure = flagSet(wFlags, 11);
 	item.ra3HoldDuringReload = t.getBool("HoldDuringReload");
 	item.ra3ForceEmptyEntireClip = flagSet(wFlags, 9);
 	item.ra3ReloadWhenAttackStops = flagSet(wFlags, 5);
@@ -10223,6 +10224,14 @@ static void ra3TurretChooserLines(std::string &turret, const TokenObject &choose
 	if (chooser.getBool("ActiveWhenPerformingSpecialAbility"))
 		turret += "      RA3ActiveWhenPerformingSpecialAbility = Yes\n";
 	turret += "      RA3TurretIdleScanDelay = " + num(chooser.getFloat("IdleScanDelay", 0.8f)) + "\n";
+	if (chooser.getFloat("ReacquireDelay", 60.0f) != 60.0f)
+		turret += "      RA3TurretReacquireDelay = " + num(chooser.getFloat("ReacquireDelay", 60.0f)) + "\n";
+	if (chooser.getFloat("StartupDelay", 0.0f) != 0.0f)
+		turret += "      RA3TurretStartupDelay = " + num(chooser.getFloat("StartupDelay", 0.0f)) + "\n";
+	if (!chooser.getBool("CanPickDynamicTargets", true))
+		turret += "      RA3TurretNoDynamicTargets = Yes\n";
+	if (chooser.getBool("CanAutoAcquireNonAutoAcquirable", false))
+		turret += "      RA3TurretTakesNotAutoAcquirable = Yes\n";
 	float multiple = 1.0f;
 	for (const TokenObject &r : chooser.list("ObjectVisionRange"))
 		multiple = std::max(multiple, r.getFloat("Range", 1.0f));
@@ -17101,6 +17110,10 @@ static bool tryConvertAIModuleSpec(BinaryModuleSpec &ms, const std::string &inne
 			else if (k == "RA3AcquireDynamicOutOfRange") { tu.ra3DynOutOfRange = parseYesNoBool(toks[2]); }
 			else if (k == "RA3TurretVisionMultiplier") { tu.hasRA3VisionMult = true; tu.ra3VisionMult = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3TurretIdleScanDelay") { tu.hasRA3ScanDelay = true; tu.ra3ScanDelay = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3TurretReacquireDelay") { tu.ra3ReacquireDelay = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3TurretStartupDelay") { tu.ra3StartupDelay = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3TurretNoDynamicTargets") { tu.ra3NoDynamic = parseYesNoBool(toks[2]); }
+			else if (k == "RA3TurretTakesNotAutoAcquirable") { tu.ra3TakesNotAuto = parseYesNoBool(toks[2]); }
 			else if (k == "RA3ActiveWhenPerformingSpecialAbility") { tu.ra3ActiveInAbility = parseYesNoBool(toks[2]); }
 			else if (k == "RA3TurretCheckVisionRange") { tu.ra3CheckVisionRange = parseYesNoBool(toks[2]); }
 			else if (k == "RA3TurretTargetingCompare") { tu.ra3CompareList = stripOuterQuotes(toks[2]); }
@@ -17159,6 +17172,9 @@ static bool tryConvertAIModuleSpec(BinaryModuleSpec &ms, const std::string &inne
 		else if (k == "RA3IdleScanDelay") { ai->hasRA3IdleScanDelay = true; ai->ra3IdleScanDelay = (float)atof(toks[2].c_str()); }
 		else if (k == "RA3ReacquireDelay") { ai->hasRA3ReacquireDelay = true; ai->ra3ReacquireDelay = (float)atof(toks[2].c_str()); }
 		else if (k == "RA3StartupDelay") { ai->hasRA3StartupDelay = true; ai->ra3StartupDelay = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3OwnIdleScanDelay") { ai->ra3OwnIdleScanDelay = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3OwnReacquireDelay") { ai->ra3OwnReacquireDelay = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3OwnStartupDelay") { ai->ra3OwnStartupDelay = (float)atof(toks[2].c_str()); }
 		else if (k == "RA3SympathyRange") { ai->hasRA3SympathyRange = true; ai->ra3SympathyRange = (float)atof(toks[2].c_str()); }
 		else if (k == "RA3CanPickDynamicTargets") { ai->hasRA3CanPickDynamicTargets = true; ai->ra3CanPickDynamicTargets = parseYesNoBool(toks[2]); }
 		else if (k == "RA3CanPickDynamicTargetType")
@@ -20822,6 +20838,13 @@ void Importer::ra3EmitChooserLines(std::string &s, const TokenObject &aiMod, flo
 		s += "    RA3IdleScanDelay = " + num(scan) + "\n";
 		s += "    RA3ReacquireDelay = " + num(reacquire) + "\n";
 		s += "    RA3StartupDelay = " + num(startup) + "\n";
+		if (own.valid() && turretScan >= 0)
+		{
+			// (its own chooser's, apart from its turrets': RA3TargetRecord)
+			s += "    RA3OwnIdleScanDelay = " + num(ownScan) + "\n";
+			s += "    RA3OwnReacquireDelay = " + num(own.getFloat("ReacquireDelay", 60.0f)) + "\n";
+			s += "    RA3OwnStartupDelay = " + num(own.getFloat("StartupDelay", 0.0f)) + "\n";
+		}
 		s += "    RA3SympathyRange = " + num(own.valid() ? own.getFloat("SympathyRange", 25.0f) : 25.0f) + "\n";
 		if (own.valid() && !own.getBool("CanPickDynamicTargets", true))
 			s += "    RA3CanPickDynamicTargets = No\n";

@@ -62,6 +62,8 @@ public:
 	void setExperienceSink(ObjectID sink) { m_experienceSink = sink; }
 	ObjectID getExperienceSink() const { return m_experienceSink; }
 
+	void setMaxRank(Int rank) { m_maxRank = rank; }		///< (591520) a script's; 0: none
+
 	Real getExperienceScalar() const { return m_experienceScalar; }
 	void setExperienceScalar(Real scalar) { m_experienceScalar = scalar; }
 
@@ -85,6 +87,7 @@ public:
 
 private:
 	RA3ExperienceTracker *receiver(Real *gain);		///< (743920) along the sinks
+	Bool isAtMaxRank() const;
 	void rise(Bool provideFeedback);		///< (6DCD20) rank by rank
 	void addExperienceFloatOld(Real experienceGain, Bool canScaleForBonus);
 	void setExperienceAndLevelOld(Int experienceIn, Bool provideFeedback);
@@ -106,4 +109,5 @@ private:
 	ObjectID m_experienceSink;
 	Real m_experienceScalar;
 	Bool m_isTrainable;
+	Int m_maxRank = 0;		///< (+40)
 };

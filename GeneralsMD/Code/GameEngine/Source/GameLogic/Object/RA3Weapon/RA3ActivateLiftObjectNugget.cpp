@@ -49,6 +49,13 @@ void RA3ActivateLiftObjectNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 	m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
 }
 
+/// 7CF980, 7CF8C0 (E1): the shooter's LiftObjectUpdate takes that object
+void RA3ActivateLiftObjectNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	if (RA3LiftObjectUpdate *lift = RA3LiftObjectUpdate::of(TheGameLogic->findObjectByID(hit.sourceID)))
+		lift->lift(victim, m_lifetime + 1);
+}
+
 void RA3ActivateLiftObjectNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	RA3LiftObjectUpdate *lift = RA3LiftObjectUpdate::of(TheGameLogic->findObjectByID(hit.sourceID));

@@ -321,6 +321,19 @@ void RA3ConstructionQueue::cancelAll()
 			cancel(m_slots[i].what);
 }
 
+void RA3ConstructionQueue::cancelQueue(const AsciiString &type)
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+	{
+		if (m_slots[i].what == nullptr || m_slots[i].queue.compareNoCase(type) != 0)
+			continue;
+		if (ra3YardPayOn())
+			ra3Cancel(m_slots[i], 3);
+		else
+			cancel(m_slots[i].what);
+	}
+}
+
 void RA3ConstructionQueue::refreshConstructing()
 {
 	Bool any = FALSE;

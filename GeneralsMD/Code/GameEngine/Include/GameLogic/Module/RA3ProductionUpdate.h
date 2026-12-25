@@ -150,6 +150,7 @@ public:
 	static Bool upgradePaysAsBuilt( const Object *factory );
 	static Bool holdByType();
 	static RA3ConstructionQueue *constructionQueueOf( const Object *obj );
+	static void giveUpFirstQueue( Object *obj );		///< (73E2F0) what it makes there is taken back, its owner paid
 
 	virtual UpdateSleepTime update() override;
 

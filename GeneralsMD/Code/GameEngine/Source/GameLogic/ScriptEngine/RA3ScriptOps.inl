@@ -2878,6 +2878,14 @@ void opUnitExperience(const RA3ScriptAction *a)
 		tracker->setExperienceAndRaiseLevel(actInt(a, 1, 0));
 }
 
+/// 0x591520: the highest rank its own experience takes it to
+void opUnitMaxLevel(const RA3ScriptAction *a)
+{
+	const Object *u = unitOrRemains(actStr(a, 0));
+	if (RA3ExperienceTracker *tracker = u ? RA3ObjectExtension::experienceTracker(u) : nullptr)
+		tracker->setMaxRank(actInt(a, 1, 0));
+}
+
 /// 0x590C20: as CAMERA_FOLLOW_NAMED, but it only comes after the unit once that is so far away
 void opCameraTether(const RA3ScriptAction *a)
 {
@@ -3092,6 +3100,7 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "TEAM_CLEAR_MODELCONDITION", opTeamClearModelCondition },
 		{ "UNIT_GAIN_LEVEL", opUnitGainLevel },
 		{ "UNIT_SET_EXPERIENCE_POINTS", opUnitExperience },
+		{ "UNIT_SET_MAX_LEVEL", opUnitMaxLevel },
 		{ "TERRAIN_RENDER_DISABLE", [](const RA3ScriptAction *a) { state().terrainHidden = actBool(a, 0); } },		// 0x556710
 		{ "CAMERA_TETHER_NAMED", opCameraTether },
 		{ "TEAM_FLASH_WHITE", [](const RA3ScriptAction *a) {

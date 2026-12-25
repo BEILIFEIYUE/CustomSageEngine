@@ -53,6 +53,13 @@ void RA3AttachNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 		m_attachModuleId.set(spec.attachModuleId.c_str());
 }
 
+/// 75AD30 (E1): the shooter's first AttachUpdate takes that object, whatever AttachModuleId says
+void RA3AttachNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	if (RA3AttachUpdate *attach = RA3AttachUpdate::of(TheGameLogic->findObjectByID(hit.sourceID)))
+		attach->attachTo(victim);
+}
+
 void RA3AttachNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	Object *source = TheGameLogic->findObjectByID(hit.sourceID);

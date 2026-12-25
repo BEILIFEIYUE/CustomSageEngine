@@ -326,3 +326,136 @@ Real RA3Locomotor::ra3EffectivePreferredHeight( const Object *obj, const Coord3D
 	}
 	return prefH;
 }
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Locomotor::ra3OldHeight( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos )
+{
+	Bool requiresConstantCalling = TRUE;
+
+	if (m_template->m_behaviorZ == Z_NO_Z_MOTIVE_FORCE && RA3PhysicsBehavior::ra3NewUpdate())
+	{
+		if (m_template->m_ra3WaterTransitionFX)
+			ra3WaterCrossing( obj );
+		ra3GroundStep( obj );
+		return m_ra3BlendFrames != 0.0f;
+	}
+
+	if (cc3KeepsHeight( obj ))
+	{
+		if (m_template->m_ra3WaterTransitionFX)
+			ra3WaterCrossing( obj );
+		cc3KeepHeight( obj, physics, goalPos );
+		return TRUE;
+	}
+
+	if (m_template->m_ra3WaterTransitionFX)
+		ra3WaterCrossing( obj );
+
+	if ((m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT ||
+		m_template->m_behaviorZ == Z_ABSOLUTE_HEIGHT || m_template->m_behaviorZ == Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER))
+	{
+		if (!obj->isDisabledByType( DISABLED_HELD ))
+			ra3FlyStep( obj, physics, goalPos );
+		return TRUE;
+	}
+
+	if ((m_template->m_takeOffAndLandingSpeed > 0.0f ||
+		 ((RA3Mover::droneHoverMoverOn( obj, this ) || (ra3KirovKinematicZOn() && RA3Mover::hoverFlyOn( obj, this ))) &&
+		  m_template->m_ra3TakeOffAndLandingSpeed > 0.0f)) &&
+		(m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT || m_template->m_behaviorZ == Z_NO_Z_MOTIVE_FORCE) &&
+		!getFlag( PRECISE_Z_POS ) &&
+		!obj->isDisabledByType( DISABLED_HELD ))
+		return handleRA3TakeOffAndLanding( obj, physics );
+
+	switch (m_template->m_behaviorZ)
+	{
+	case Z_NO_Z_MOTIVE_FORCE:
+		requiresConstantCalling = FALSE;
+		break;
+
+	case Z_SEA_LEVEL:
+		requiresConstantCalling = TRUE;
+		if (ra3SeaLevelNew())
+			ra3SeaLevelStep( obj, physics );
+		else if (!obj->isDisabledByType( DISABLED_HELD ))
+		{
+			ra3UpdateSpeedHeightOffset( obj, physics );
+			const Real speedZOff = ra3LocoXsdOn( obj ) ? m_ra3SpeedHeightOffset : 0.0f;
+			Coord3D pos = *obj->getPosition();
+			Real waterZ;
+			if (getSeaLevelZ( pos.x, pos.y, &waterZ ))
+			{
+				waterZ += speedZOff;
+				if (ra3SeaStepOn())
+				{
+					if (ra3SeaStep( obj, pos, waterZ ))
+						obj->setPosition( &pos );
+					break;
+				}
+				const Real step = m_template->m_seaLevelZSpeed;
+				if (step > 0.0f && fabs( waterZ - pos.z ) > step)
+					pos.z += (waterZ > pos.z) ? step : -step;
+				else
+					pos.z = waterZ;
+				Real ra3SeaZ = 0.0f;
+				const Bool ra3Hold = m_template->m_ra3SmoothZ && ra3ResubmergeHoldOn() &&
+				                     TheTerrainLogic->isUnderwater( pos.x, pos.y, &ra3SeaZ );
+				if (ra3Hold && pos.z < obj->getPosition()->z && TheGameLogic->getFrame() < m_ra3ResubmergeUntil)
+					break;
+				if (ra3Hold && m_template->m_ra3ResubmergeDelaySeconds >= 0.0f &&
+				    fabs( pos.z - (ra3SeaZ + m_template->m_ra3WaterSurfaceOffset) ) < 0.1f)
+					m_ra3ResubmergeUntil = TheGameLogic->getFrame() + (UnsignedInt)(Int)(m_template->m_ra3ResubmergeDelaySeconds * 15.0f);
+				Real seaZ;
+				if (m_template->m_ra3SmoothZ && !ra3SubmergeOld() && TheTerrainLogic->isUnderwater( pos.x, pos.y, &seaZ ))
+				{
+					const Bool under = fabs( pos.z - (seaZ + m_template->m_ra3WaterSurfaceOffset) ) >= 0.1f;
+					RA3WeaponStatuses::set( obj, "SUBMERGED", under );
+					RA3WeaponStatuses::set( obj, "SURFACED", !under );
+					const char *akulaDiveOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_EXIT_DIVE_OLD");
+					if (TheGlobalData && TheGlobalData->m_ra3Only && !(akulaDiveOld != nullptr && akulaDiveOld[0] == '1') && under)
+						obj->clearModelConditionState( MODELCONDITION_USER_4 );
+				}
+			}
+			else if (TheTerrainLogic->isUnderwater( pos.x, pos.y, &waterZ ))
+			{
+				pos.z = waterZ + speedZOff;
+			}
+			else
+			{
+				pos.z = TheTerrainLogic->getLayerHeight( pos.x, pos.y, obj->getLayer() );
+			}
+			obj->setPosition( &pos );
+		}
+		break;
+
+	case Z_FIXED_SURFACE_RELATIVE_HEIGHT:
+	case Z_FIXED_ABSOLUTE_HEIGHT:
+		requiresConstantCalling = TRUE;
+		{
+			Coord3D pos = *obj->getPosition();
+			const Bool surfaceRel = (m_template->m_behaviorZ == Z_FIXED_SURFACE_RELATIVE_HEIGHT);
+			const Real surfaceHt = surfaceRel ? getSurfaceHtAtPt( pos.x, pos.y, pos.z ) : 0.0f;
+			const Real basePref = ra3LocoXsdOn( obj ) ? ra3EffectivePreferredHeight( obj, pos, surfaceHt ) : m_preferredHeight;
+			pos.z = basePref + (surfaceRel ? surfaceHt : 0.0f);
+			if (ra3LocoXsdOn( obj ) && pos.z < m_template->m_ra3AbsoluteMinHeightWorldSpace)
+				pos.z = m_template->m_ra3AbsoluteMinHeightWorldSpace;
+			obj->setPosition( &pos );
+		}
+		break;
+
+	case Z_RELATIVE_TO_GROUND_AND_BUILDINGS:
+		requiresConstantCalling = TRUE;
+		{
+			Coord3D pos = *obj->getPosition();
+			const Real surfaceHt = ThePartitionManager->getGroundOrStructureHeight( pos.x, pos.y );
+			pos.z = m_preferredHeight + surfaceHt;
+			obj->setPosition( &pos );
+		}
+		break;
+
+	default:
+		break;
+	}
+
+	return requiresConstantCalling;
+}

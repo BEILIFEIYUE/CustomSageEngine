@@ -1250,7 +1250,10 @@ void bindRA3SpecialPowerBaseData(const Sage::BinarySpecialPowerBaseSpec &src, RA
 	if (!src.ra3SetModelCondition.empty())
 		dst->m_setModelCondition = src.ra3SetModelCondition.c_str();
 	if (src.ra3SetModelConditionTimeMs > 0)
+	{
 		dst->m_setModelConditionTime = SageBinaryBinder::msToFramesDuration(src.ra3SetModelConditionTimeMs);
+		dst->m_setModelConditionMs = src.ra3SetModelConditionTimeMs;
+	}
 	if (src.hasRA3DisabledTypesToIgnore)
 	{
 		dst->m_disabledTypesToIgnore.clear();
@@ -1444,6 +1447,10 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 			td->m_ra3VisionMult = SageBinaryBinder::iniQuantizeNum(ts.ra3VisionMult);
 		if (ts.hasRA3ScanDelay)
 			td->m_ra3ScanDelay = SageBinaryBinder::iniQuantizeNum(ts.ra3ScanDelay);
+		td->m_ra3ReacquireDelay = SageBinaryBinder::iniQuantizeNum(ts.ra3ReacquireDelay);
+		td->m_ra3StartupDelay = SageBinaryBinder::iniQuantizeNum(ts.ra3StartupDelay);
+		td->m_ra3NoDynamic = ts.ra3NoDynamic ? TRUE : FALSE;
+		td->m_ra3TakesNotAuto = ts.ra3TakesNotAuto ? TRUE : FALSE;
 		td->m_ra3ActiveInAbility = ts.ra3ActiveInAbility ? TRUE : FALSE;
 		td->m_ra3CheckVisionRange = ts.ra3CheckVisionRange ? TRUE : FALSE;
 		if (!ts.ra3CompareList.empty())
@@ -1493,6 +1500,9 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 			ra3ai->m_ra3ReacquireDelay = SageBinaryBinder::iniQuantizeNum(src.ra3ReacquireDelay);
 		if (src.hasRA3StartupDelay)
 			ra3ai->m_ra3StartupDelay = SageBinaryBinder::iniQuantizeNum(src.ra3StartupDelay);
+		ra3ai->m_ra3OwnIdleScanDelay = SageBinaryBinder::iniQuantizeNum(src.ra3OwnIdleScanDelay);
+		ra3ai->m_ra3OwnReacquireDelay = SageBinaryBinder::iniQuantizeNum(src.ra3OwnReacquireDelay);
+		ra3ai->m_ra3OwnStartupDelay = SageBinaryBinder::iniQuantizeNum(src.ra3OwnStartupDelay);
 		if (src.hasRA3SympathyRange)
 			ra3ai->m_ra3SympathyRange = SageBinaryBinder::iniQuantizeNum(src.ra3SympathyRange);
 		if (src.hasRA3CanPickDynamicTargets)

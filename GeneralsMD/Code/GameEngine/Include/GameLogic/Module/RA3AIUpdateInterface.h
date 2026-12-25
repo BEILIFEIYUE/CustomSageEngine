@@ -30,11 +30,14 @@
 #include "GameLogic/RA3LocomotorTemplate.h"
 #include "GameLogic/RA3PathGrid.h"
 #include "GameLogic/RA3Push.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include <memory>
 #include <vector>
 
 class RA3JetAIUpdate;
 class RA3Mover;
 class RA3SpecialPowerTemplate;
+class RA3TargetRecord;
 class RA3TurretAI;
 
 //-------------------------------------------------------------------------------------------------
@@ -45,6 +48,10 @@ public:
 	Real m_ra3IdleScanDelay;
 	Real m_ra3ReacquireDelay;
 	Real m_ra3StartupDelay;
+	/// its own UnitAITargetChooserData's three (the ones above are the soonest of its and its turrets'); below 0: the same as those
+	Real m_ra3OwnIdleScanDelay = -1.0f;
+	Real m_ra3OwnReacquireDelay = -1.0f;
+	Real m_ra3OwnStartupDelay = -1.0f;
 	Real m_ra3SympathyRange;
 	Bool m_ra3CanPickDynamicTargets;
 	UnsignedInt m_ra3CanPickDynamicTargetType;
@@ -276,6 +283,14 @@ public:
 	void ra3ClearMovingModelCondition();
 
 	// Target chooser & scan timers
+	/// (AI+1156) whom it fights. None without a UnitAITargetChooserData (7B71A0), nor with GGC_RA3_CHOOSER_OLD=1, nor in Command & Conquer 3's
+	RA3TargetRecord *ra3TargetRecord() const;
+	void ra3GuardFrom( const Coord3D &place );
+	void ra3OpenTargetRecords( Bool always, Bool attackMoving );	///< 7053A0
+	UnsignedInt ra3FirstUpdateFrame() const { return m_ra3ScanBase; }	///< (7B71A0) the frame after it was made
+	/// (6FC780) its chooser's target, else the first of its turrets' that has one
+	Object *ra3ChosenTarget() const;
+	Bool isAsleep() const { return getAttitude() == ATTITUDE_SLEEP; }
 	Bool ra3ChooserData() const;
 	Bool ra3ScanTimerOn() const;
 	Bool ra3ReacquireDue();
@@ -289,6 +304,7 @@ public:
 	Bool ra3ScanMayRun() const;
 	Bool ra3ScanFrozen();
 	void ra3ScanFreezeEdge();
+	Bool ra3TargetRecordsEdge();
 	Bool ra3CanChaseAttack() const;
 	Bool ra3CheckVisionRange() const { return getRA3AIUpdateModuleData()->m_ra3CheckVisionRange; }
 	Bool ra3CanOnlyAttackTargetsInFront() const { return getRA3AIUpdateModuleData()->m_ra3CanOnlyAttackTargetsInFront; }
@@ -372,6 +388,7 @@ public:
 	const StateMachine *ra3RootMachine() const { return getRootStateMachine(); }
 	void ra3MoverNewPath(Path *path);
 	void doRA3MoverStep(Bool &blocked);
+	Bool isBridgeBrokenAhead() const;		///< (7D7BA0) on a bridge, 40 ahead on its path
 
 	// Stored commands, dual-AI swap, busy/freeze, fire round, duplicate command filter
 	UnsignedInt &ra3AimPermitFrame() { return m_ra3AimPermitFrame; }
@@ -399,8 +416,10 @@ public:
 	void ra3StartBusy( UnsignedInt until );
 	void ra3NoteClipBusy( UnsignedInt until, Int slot );
 	Bool ra3ClipFiresOn() const;
-	void ra3NoteFiring( UnsignedInt until );
-	void ra3EndPreFireFiring();
+	void ra3NoteFiring( UnsignedInt until, Int slot );
+	void ra3EndPreFireFiring( Int slot );
+	/// at its frame: what is over by now is over (status 14 off)
+	void ra3FiringOver();
 	Int ra3SyncTarget( ObjectID &id, Coord3D &pos ) const;
 	void ra3WakeNow();
 	void ra3NoteOrder( const AICommandParms *parms );
@@ -428,6 +447,10 @@ public:
 	static void ra3FireRoundNeutralNote( const Object *obj, const char *where );
 	void ra3StartFreeze( UnsignedInt until );
 	void ra3ClearFreeze();
+	void ra3FreezeRiders( UnsignedInt until );
+	Bool ra3NextNodeSpecial() const;
+	Bool ra3KeepsForNow() const;
+	static Bool ra3OwnMovesKept();
 	Bool ra3FrozenNow() const;
 	void ra3StartFreezeFrom( UnsignedInt from, UnsignedInt until );
 	void ra3GiveKeptCommand();
@@ -612,7 +635,6 @@ protected:
 	Bool givesWayWhenAsked() const;
 	Bool isNewOrderFromAI() const;
 	Bool subduedHoldsPassengers() const;
-	Bool firesOtherSlots();
 	Bool evacuationStopsAttack() const;
 	void onStopOrder( CommandSourceType cmdSource );
 	void attackVictimNearPosition( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource );
@@ -626,6 +648,10 @@ protected:
 	void xferShared( Xfer *xfer );
 	void ra3FireRoundClear();
 	void ra3FireRoundEnqueue();
+	/// (7D9F10) 837E90 for the unit; FALSE: none to run. sleep: no longer than it lets it
+	Bool ra3RunTargetRecord( UpdateSleepTime &sleep );
+	UnsignedInt ra3OldMoodAdjustment( MoodMatrixAction action ) const;
+	Object *ra3OldNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius, PartitionFilter *ra3Filter );
 
 	Int m_unitStance = UNIT_STANCE_GUARD;
 	Bool m_ra3PathAtOnce = FALSE;
@@ -634,6 +660,7 @@ protected:
 	UnsignedInt m_ra3IdleFrames = ~0u;
 	UnsignedInt m_ra3ReacqFrames = 0;
 	UnsignedInt m_ra3ScanBase = 0;
+	mutable std::shared_ptr<RA3TargetRecord> m_ra3TargetRecord;
 	UnsignedInt m_ra3FrozenSince = ~0u;
 	Bool m_ra3SympathyTarget = FALSE;
 	Bool m_ra3MoveEndKeep = FALSE;
@@ -681,6 +708,7 @@ protected:
 	UnsignedInt m_ra3Reloading15Until = 0;
 	UnsignedInt m_ra3Firing14Until = 0;
 	Bool m_ra3Firing14Owns = FALSE;
+	UnsignedInt m_ra3FiringTill[RA3_WEAPONSLOT_COUNT] = { 0 };	///< each weapon's PreFire or Fire; 0: in neither (not saved)
 	ObjectID m_ra3AssistDropped = INVALID_ID;
 	void updateCombined();
 	ObjectID m_combineParent = INVALID_ID;	///< (+4F4)

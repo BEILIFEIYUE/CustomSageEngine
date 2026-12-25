@@ -1259,6 +1259,14 @@ static Bool ra3ReadyForChoice(const RA3Weapon *weapon)
 	way to go to be in range: too far, too near, a MeleeWeapon the whole distance; a tie: the last), SELECT_AT_RANDOM (a
 	random score; a tie: the first), USE_WEAPONSET_DEFAULT_CRITERIA (none of these: the first). None: the slot's first. */
 //-------------------------------------------------------------------------------------------------
+/// CHOICE_ONCE. Before (=1, and Command & Conquer 3's and Kane's Wrath's): chosen each time it is asked, and so in a slot without
+/// AllowInterleavedFiring a weapon that reloads had to count as ready, not to be swapped
+Bool RA3WeaponSet::ra3ChoiceOnceOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHOICE_ONCE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
 Int RA3WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *victim, CommandSourceType cmdSource, Bool &found) const
 {
 	found = FALSE;
@@ -1304,7 +1312,7 @@ Int RA3WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *v
 			continue;
 		if (!weaponTakes(weapon, obj, victim, ra3IsTargetForceAttacked(obj, victim)))
 			continue;
-		const Bool ready = m_curWeaponTemplateSet->isNoInterleavedFiring() ? weapon->getStatus() != OUT_OF_AMMO
+		const Bool ready = m_curWeaponTemplateSet->isNoInterleavedFiring() && !ra3ChoiceOnceOn() ? weapon->getStatus() != OUT_OF_AMMO
 		                                                                    : ra3ReadyForChoice(weapon);
 		const Int bucket = dist >= weapon->getTemplate()->getRA3MinimumAttackRange() && ready ? 0 : 1;
 		const Real maxRange = weapon->getAttackRange(obj);
@@ -2319,6 +2327,17 @@ Bool RA3WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* vi
 	// (the importer then writes no RA3SlotGroups): as Zero Hour
 	if (m_curWeaponTemplateSet && m_curWeaponTemplateSet->hasRA3Groups() && !ra3ChoiceOld())
 	{
+		// (7AD200, E1) again only for another target (75A070) or other weapons (7768A0), and while one a slot picks at random is Ready (6F88F0)
+		if (ra3ChoiceOnceOn())
+		{
+			const RA3Weapon *cur = m_weapons[m_curWeapon];
+			const Bool random = m_curWeaponTemplateSet->getRA3Criteria(m_curWeapon) == RA3_SELECT_AT_RANDOM;
+			if (cur != nullptr && m_ra3ChosenFor == victim->getID() && m_ra3ChosenIn == m_curWeaponTemplateSet && !(random && cur->getStatus() == READY_TO_FIRE))
+				return m_ra3ChosenFound;
+			m_ra3ChosenFor = victim->getID();
+			m_ra3ChosenIn = m_curWeaponTemplateSet;
+			m_ra3ChosenFound = FALSE;
+		}
 		Int fallback = -1;
 		for (Int g = 0; g < RA3_WEAPONSLOT_COUNT; ++g)
 		{
@@ -2327,6 +2346,7 @@ Bool RA3WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* vi
 			if (chosen)
 			{
 				m_curWeapon = (WeaponSlotType)slot;
+				m_ra3ChosenFound = TRUE;
 				return TRUE;
 			}
 			if (fallback < 0)

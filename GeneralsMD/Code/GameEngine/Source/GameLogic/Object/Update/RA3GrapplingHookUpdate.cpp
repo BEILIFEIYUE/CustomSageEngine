@@ -171,6 +171,14 @@ static Bool ra3HookLetGoOld()
 	return old != nullptr && old[0] == '1';
 }
 
+/// (7CCEA0, 7CD100 E1) what is hooked cannot drive, by its IMMOBILE status alone: it still shoots and keeps its orders. Only a dead one is
+/// not taken. GGC_RA3_GRAPPLE_HELD_OLD=1: disabled (HELD) and made idle, and only when the hook is free and allowed, as before
+static Bool ra3HookOnlyStops()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_GRAPPLE_HELD_OLD");
+	return ra3ApocHarpoonRewriteOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
 static Bool ra3HookLetsGo( const Object *hooker, const Object *victim )
 {
 	if (ra3HookLetGoOld())
@@ -264,7 +272,10 @@ static void fireHarpoonGrindWeapon( const WeaponTemplate *wt, Object *obj, Objec
 //-------------------------------------------------------------------------------------------------
 void RA3GrapplingHookUpdate::hook( Object *victim )
 {
-	if (!victim || victim == getObject() || victim->isEffectivelyDead() || !allowed() || m_victim != INVALID_ID)
+	const Bool onlyStops = ra3HookOnlyStops();
+	if (!victim || victim == getObject() || victim->isEffectivelyDead())
+		return;
+	if (!onlyStops && (!allowed() || m_victim != INVALID_ID))
 		return;
 	const Bool rewriteOn = ra3ApocHarpoonRewriteOn();
 	if (!rewriteOn && (victim->isKindOf(KINDOF_STRUCTURE) || victim->isKindOf(KINDOF_IMMOBILE)))
@@ -276,7 +287,9 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 	m_nextGrind = 0;
 	m_nextVisualBounce = 0;
 	const Bool isStructure = victim->isKindOf(KINDOF_STRUCTURE);
-	if (!rewriteOn || !isStructure)
+	if (onlyStops)
+		RA3WeaponStatuses::setByEngine(victim, "IMMOBILE", TRUE);
+	else if (!rewriteOn || !isStructure)
 		victim->setDisabled(DISABLED_HELD);
 	// (R11.1 (2)) Red Alert 3's statuses for it: the vehicle IS_BEING_DRAGGED (it cannot pack or unpack), the tank
 	// GRAPPLE_UPDATE_ACTIVE
@@ -285,7 +298,7 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
 	if (!(harpoonOld != nullptr && harpoonOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 		getObject()->setModelConditionState(MODELCONDITION_WEAPONSTATE_ONE);
-	if (!rewriteOn || !isStructure)
+	if (!onlyStops && (!rewriteOn || !isStructure))
 		if (AIUpdateInterface *ai = victim->getAI())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 	harpoonBeam(getObject(), victim, TRUE);
@@ -299,7 +312,13 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 	{
 		if (!ra3ApocHarpoonRewriteOn() || !victim->isKindOf(KINDOF_STRUCTURE))
 			victim->clearDisabled(DISABLED_HELD);
+		if (ra3HookOnlyStops())
+			RA3WeaponStatuses::setByEngine(victim, "IMMOBILE", FALSE);
 		RA3WeaponStatuses::setByEngine(victim, "IS_BEING_DRAGGED", FALSE);
+		// (7CD100 E1) let go alive it has no way any more: where it was going from is not where it is
+		if (!ra3HookLetGoOld() && !victim->isEffectivelyDead())
+			if (AIUpdateInterface *ai = victim->getAI())
+				ai->destroyPath();
 	}
 	if (m_victim != INVALID_ID)
 	{

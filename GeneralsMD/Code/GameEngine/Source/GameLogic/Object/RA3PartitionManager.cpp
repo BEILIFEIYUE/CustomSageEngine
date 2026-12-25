@@ -41,6 +41,7 @@
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3PartitionManager.h"
 #include "Common/SageGame.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -73,6 +74,7 @@ static Bool oldQueries() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_QUERY_OLD")
 static Bool oldSight() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_SIGHT_OLD") ); }
 static Bool oldShapes() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_GEOM_OLD") ); }
 static Bool oldContacts() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_CONTACT_OLD") ); }
+static Bool oldCover() { return !Sage::isRedAlert3Family() || isSet( GGC_LOGIC_ENV("GGC_RA3_CELL_COVER_OLD") ); }
 static Bool oldLineOfSight() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_LOS_OLD") ); }
 
 //-------------------------------------------------------------------------------------------------
@@ -488,6 +490,94 @@ Real RA3PartitionManager::getEyeHeight( const Object *obj ) const
 	* over is left out, by its middle's ground less that of the cell the looker is in (0 off the map). CIRCLE_SIGHT: Zero Hour's circle, a
 	* look of GGC_RA3_PART_SIGHT_OLD or of a game saved before there were eye heights */
 //-------------------------------------------------------------------------------------------------
+/// (990830, 991C60) the rows of a circle that reaches so many cells out: how far the row goes to each side, and which it is, counted from the middle
+template< class Row >
+static void eachRowOfCircle( Int reach, Row row )
+{
+	Int x = 0, y = reach, d = 2 - 2 * reach;
+	for( ;; )
+	{
+		if( d + y > 0 )
+		{
+			row( y == 0 && reach == 1 ? x + 1 : x, y );
+			if( y == 0 )
+				return;
+			row( x, -y );
+			--y;
+			d += 1 - 2 * y;
+		}
+		if( x > d )
+		{
+			++x;
+			d += 2 * x + 1;
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (98FFD0) those of a row that are on the map
+void RA3PartitionManager::coverRow( Int fromX, Int toX, Int y, std::vector<PartitionCell *> &cells )
+{
+	for( Int x = std::max<Int>( fromX, 0 ); x <= toX && x < m_cellCountX; ++x )
+		if( PartitionCell *cell = getCellAt( x, y ) )
+			cells.push_back( cell );
+}
+
+/// (990A80) points half a cell apart over the box, from a corner; the cell of each
+void RA3PartitionManager::coverBox( Real major, Real minor, const Coord3D &pos, Real angle, std::vector<PartitionCell *> &cells )
+{
+	const Real c = (Real)Cos( angle ), s = (Real)Sin( angle );
+	const Real along = m_cellSize * c, across = m_cellSize * s;
+	const Coord2D step = { along * 0.5f, across * 0.5f };			// to the next point of a row
+	const Coord2D nextRow = { across * 0.5f, along * -0.5f };
+	const Int points = (Int)ceil( m_cellSizeInv * major * 4.0 ), rows = (Int)ceil( m_cellSizeInv * minor * 4.0 );
+	Coord2D rowAt = { (pos.x - c * major) - s * minor, (c * minor + pos.y) - s * major };
+	for( Int j = 0; j < rows; ++j, rowAt.x += nextRow.x, rowAt.y += nextRow.y )
+	{
+		Coord2D at = rowAt;
+		for( Int i = 0; i < points; ++i, at.x += step.x, at.y += step.y )
+		{
+			PartitionCell *cell = getCellAt( (Int)((at.x - m_worldExtents.lo.x) * m_cellSizeInv), (Int)((at.y - m_worldExtents.lo.y) * m_cellSizeInv) );
+			if( cell != nullptr && std::find( cells.rbegin(), cells.rend(), cell ) == cells.rend() )
+				cells.push_back( cell );
+		}
+	}
+}
+
+/** (993010, E1) the cells one covers. (Not here: its mark for one that reaches off the map, +249, which makes "seen whole" into "seen in part";
+	* nothing of ours tells the two apart) */
+Bool RA3PartitionManager::findCellsCovered( const GeometryInfo *whole, GeometryType type, Bool isSmall, Real major, Real minor, const Coord3D &pos,
+	Real angle, std::vector<PartitionCell *> &cells )
+{
+	if( oldCover() )
+		return FALSE;
+	if( whole != nullptr )
+		RA3GeometryInfo::asOneShape( *whole, type, major, minor );
+	auto cellX = [this]( Real x ) { return (Int)((x - m_worldExtents.lo.x) * m_cellSizeInv); };
+	auto cellY = [this]( Real y ) { return (Int)((y - m_worldExtents.lo.y) * m_cellSizeInv); };
+	if( isSmall )
+	{
+		const Real reach = std::min<Real>( major, m_cellSize * 0.5f );
+		const Int loX = cellX( pos.x - reach ), loY = cellY( pos.y - reach );
+		const Int hiX = std::min<Int>( cellX( pos.x + reach ), loX + 1 ), hiY = std::min<Int>( cellY( pos.y + reach ), loY + 1 );
+		for( Int y = loY; y <= hiY; ++y )
+			coverRow( loX, hiX, y, cells );
+		return TRUE;
+	}
+	if( type == GEOMETRY_BOX )
+	{
+		coverBox( major, minor, pos, angle, cells );
+		return TRUE;
+	}
+	const Int atX = cellX( pos.x ), atY = cellY( pos.y ), reach = (Int)ceil( m_cellSizeInv * major ) - 1;		// (990CA0)
+	if( reach < 1 )
+		coverRow( atX, atX, atY, cells );
+	else
+		eachRowOfCircle( reach, [&]( Int half, Int row ) { coverRow( atX - half, atX + half, atY + row, cells ); } );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3PartitionManager::lookAround( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight, Bool look )
 {
 	if( eyeHeight == SightingInfo::CIRCLE_SIGHT )
@@ -511,8 +601,9 @@ void RA3PartitionManager::lookAround( Real centerX, Real centerY, Real radius, P
 	worldToCell( centerX, centerY, &atX, &atY );
 	const Real ground = getCellAt( atX, atY ) != nullptr ? m_ground[atY * m_cellCountX + atX] : 0.0f;
 
-	auto row = [&]( Int half, Int y )
+	eachRowOfCircle( cells, [&]( Int half, Int up )
 	{
+		const Int y = atY + up;
 		for( Int x = atX - half; x <= atX + half; ++x )
 		{
 			PartitionCell *cell = getCellAt( x, y );
@@ -526,26 +617,7 @@ void RA3PartitionManager::lookAround( Real centerX, Real centerY, Real radius, P
 					cell->removeLooker( player );
 			}
 		}
-	};
-
-	Int x = 0, y = cells, d = 2 - 2 * cells;
-	for( ;; )
-	{
-		if( d + y > 0 )
-		{
-			row( y == 0 && cells == 1 ? x + 1 : x, atY + y );
-			if( y == 0 )
-				return;
-			row( x, atY - y );
-			--y;
-			d += 1 - 2 * y;
-		}
-		if( x > d )
-		{
-			++x;
-			d += 2 * x + 1;
-		}
-	}
+	} );
 }
 
 //-------------------------------------------------------------------------------------------------

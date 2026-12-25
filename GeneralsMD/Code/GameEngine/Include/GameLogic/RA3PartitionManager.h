@@ -84,6 +84,8 @@ public:
 	virtual void onUnregister( PartitionData *data ) override;
 	virtual void onMoved( PartitionData *data ) override;
 	virtual void onOwnerMayChange( PartitionData *data ) override;
+	virtual Bool findCellsCovered( const GeometryInfo *whole, GeometryType type, Bool isSmall, Real major, Real minor, const Coord3D &pos, Real angle,
+		std::vector<PartitionCell *> &cells ) override;		///< 993010
 
 	virtual SimpleObjectIterator *iterateAllObjects( PartitionFilter **filters ) override;		///< 996FC0
 	virtual Bool geomCollidesWithGeom( const Coord3D *pos1, const GeometryInfo &geom1, Real angle1, const Coord3D *pos2,
@@ -124,6 +126,8 @@ private:
 	/// 9917E0: a circle of cells of which each player in the mask has one looker more, or less
 	void lookAround( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight, Bool look );
 	Bool isClearOver( const Coord3D &from, const Coord3D &to ) const;		///< 8E6F60
+	void coverRow( Int fromX, Int toX, Int y, std::vector<PartitionCell *> &cells );		///< 98FFD0
+	void coverBox( Real major, Real minor, const Coord3D &pos, Real angle, std::vector<PartitionCell *> &cells );		///< 990A80
 
 	RA3PartitionTree m_tree;
 	RA3ContactManager m_contacts;

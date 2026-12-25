@@ -9311,21 +9311,28 @@ Bool RA3Pathfinder::pickHighestLayer( const Coord3D *pos, PathfindLayerEnum &lay
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIGHEST_LAYER_OLD");
 	if (!RA3Bridge::any() || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		return FALSE;
+	layer = layerUnder( *pos, FALSE );
+	return TRUE;
+}
+
+PathfindLayerEnum RA3Pathfinder::layerUnder( const Coord3D &pos, Bool overGaps )
+{
 	const Real GROUND_HANDICAP = 1.0f, DECK_SLACK = 0.0002f;
-	layer = LAYER_GROUND;
-	Real nearest = (Real)fabs( pos->z - TheTerrainLogic->getGroundHeight( pos->x, pos->y ) + GROUND_HANDICAP );
+	PathfindLayerEnum layer = LAYER_GROUND;
+	Real nearest = (Real)fabs( pos.z - TheTerrainLogic->getGroundHeight( pos.x, pos.y ) + GROUND_HANDICAP );
 	for (Bridge *bridge = TheTerrainLogic->getFirstBridge(); bridge != nullptr; bridge = bridge->getNext())
 	{
-		if (!bridge->isPointOnBridge( pos ))		// (nor over a broken stretch)
+		RA3Bridge *ours = overGaps ? RA3Bridge::of( bridge ) : nullptr;
+		if (!(ours != nullptr ? ours->ra3OnQuad( &pos ) : bridge->isPointOnBridge( &pos )))
 			continue;
-		const Real under = pos->z - bridge->getBridgeHeight( pos, nullptr ) + DECK_SLACK;
+		const Real under = pos.z - bridge->getBridgeHeight( &pos, nullptr ) + DECK_SLACK;
 		if (under >= 0.0f && under < nearest)
 		{
 			nearest = under;
 			layer = bridge->getLayer();
 		}
 	}
-	return TRUE;
+	return layer;
 }
 
 /// 85F8C0 (E1), for TerrainLogic; without a bridge of Red Alert 3's on the map Generals' way finds the same

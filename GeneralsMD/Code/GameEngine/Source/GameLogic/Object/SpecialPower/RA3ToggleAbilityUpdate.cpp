@@ -917,6 +917,18 @@ void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
 //-------------------------------------------------------------------------------------------------
 /** Its special power: on to the next state (after the last, the first). */
 //-------------------------------------------------------------------------------------------------
+/** (7A8350) not to a state whose locomotors cannot be where it is (a Sea-wing over land stays in the air) */
+Bool RA3ToggleAbilityUpdate::ra3CanUseAt( const Coord3D *at, Real angle ) const
+{
+	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
+	const AIUpdateInterface *ai = getObject()->getAI();
+	if (d->m_states.empty() || ai == nullptr)
+		return TRUE;
+	const Int set = d->m_states[(m_state + 1) % (Int)d->m_states.size()].locomotorSet;
+	return set < 0 || RA3AIUpdateInterface::fromAI(ai)->ra3LocomotorSetWorksHere((LocomotorSetType)set);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *,
 	const Coord3D *, const Waypoint *, UnsignedInt commandOptions )	// (E226 12-11: the options named, DISABLED_TOGGLE_KEEP)
 {

@@ -34,6 +34,7 @@
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3FireWeaponWhenDeadBehavior.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -122,6 +123,8 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 		return;
 
 	if (obj->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return;
+	if (!ra3DeathWeaponLiveOnly() && RA3WeaponStatuses::isOn(obj, "BUILD_BEING_CANCELED"))	// (7A0C90 E2)
 		return;
 
 	RA3UpgradeMaskType activation, conflicting;

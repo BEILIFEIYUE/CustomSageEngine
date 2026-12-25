@@ -109,10 +109,18 @@ public:
 
 private:
 	Bool prevented() const;
+	Bool preventedOld() const;
+	void disguiseNowOld();
+	void disguiseAsObjectOld( const Object *target );
+	void disguiseAsTemplateOld( const ThingTemplate *tmpl, Int playerIndex );
+	UpdateSleepTime updateOld();
+	void undisguiseNow();		///< (753BB0)
+	void wear( const ThingTemplate *look, Int playerIndex, Bool asProp );
 	void clearStealthed();
 	Bool seesThrough( const Player *viewer ) const;
 	Bool busy() const;
 	const ThingTemplate *propToLookLike() const;
+	const ThingTemplate *propToLookLikeOld() const;
 	void disguiseAsProp();
 	Bool disguiseInstantOn() const;
 	void disguiseNow();

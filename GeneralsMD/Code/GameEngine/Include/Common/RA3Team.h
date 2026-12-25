@@ -53,6 +53,9 @@ public:
 
 private:
 	static void begin( Team *team );
+	static void runCreated( Team *team );
+	static void giveEventList( const Team *team );
+	static void countDown( Team *team );
 	static Bool seesEnemy( const Team *team );
 	static Bool isIdle( const Team *team, Bool &anyone );
 };

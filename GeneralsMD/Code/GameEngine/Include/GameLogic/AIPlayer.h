@@ -173,7 +173,7 @@ public:
 	// OpenCNC: a game whose teams are begun when they are complete, their units equipped then
 	virtual Bool isMakingTeam( const Team *team ) const {return false;}
 	virtual void giveOrdered( Object *unit ) {}
-	virtual void xferOrdered( Xfer *xfer ) {}
+	virtual void xferOrdered( Xfer *xfer, XferVersion version ) {}
 
 public: // what Generals' scripts ask for; nothing in a game that has no such script
 

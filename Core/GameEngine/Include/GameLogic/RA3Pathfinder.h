@@ -437,6 +437,10 @@ public:
 	virtual Path *holdPathToSurfaces( const Object *obj, Path *path ) override { return ra3HoldPathToSurfaces( obj, path ); }
 	virtual Bool pickLayer( const Coord3D *pos, PathfindLayerEnum &layer ) override;
 	virtual Bool pickHighestLayer( const Coord3D *pos, PathfindLayerEnum &layer ) override;		///< 85FA40
+	/// (85FA40) the layer right under a point; overGaps: a broken stretch still counts as the bridge
+	static PathfindLayerEnum layerUnder( const Coord3D &pos, Bool overGaps );
+	/// (7D7BA0) the bridge is broken under that place
+	static Bool isBridgeBrokenUnder( const Coord3D &pos ) { return layerUnder( pos, FALSE ) != layerUnder( pos, TRUE ); }
 	Bool ra3G20LayersBuilt() const { return m_ra3LayersBuilt; }	///< (e6_r30) the layers made with the cells (rules 4, not old)
 	/// (B 8.2) our cells classified by Red Alert 3's 20-unit rule (no Generals cliff expansion); GGC_RA3_CLASSIFY20_OLD=1: not
 	static Bool ra3Classify20On();

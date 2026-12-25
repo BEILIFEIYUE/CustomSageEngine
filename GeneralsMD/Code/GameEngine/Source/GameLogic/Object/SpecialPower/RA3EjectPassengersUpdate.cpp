@@ -197,6 +197,14 @@ void RA3EjectPassengersUpdate::updateOrphanedFlights()
 //-------------------------------------------------------------------------------------------------
 /** Its special power: at a place (the man-cannon), or none (below it). Only with passengers. */
 //-------------------------------------------------------------------------------------------------
+/** (709CB0) someone is in it */
+Bool RA3EjectPassengersUpdate::ra3CanUseAt( const Coord3D *at, Real angle ) const
+{
+	const ContainModuleInterface *contain = getObject()->getContain();
+	return contain != nullptr && contain->getContainCount() > 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate,
 	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt )
 {

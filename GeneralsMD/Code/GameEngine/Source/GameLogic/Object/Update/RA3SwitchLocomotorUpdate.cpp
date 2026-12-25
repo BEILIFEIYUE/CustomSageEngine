@@ -22,6 +22,7 @@
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
+#include "Common/SageGame.h"
 #include "Common/LogicSwitch.h"
 
 #define DEFINE_LOCOMOTORSET_NAMES
@@ -105,96 +106,98 @@ Bool RA3SwitchLocomotorUpdate::ra3SwitchLocoOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 70B170 (E1): the module a toggle's state names (none named: each of these) is woken, or put to sleep
 void RA3SwitchLocomotorUpdate::ra3ListWake( Object *obj, const AsciiString &moduleId, Bool on, Bool stateSetsLocomotor )
 {
 	if (obj == nullptr || !ra3SwitchLocoOn())
 		return;
-	static const NameKeyType key = NAMEKEY("RA3SwitchLocomotorUpdate");
-	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+	static const NameKeyType kind = NAMEKEY("RA3SwitchLocomotorUpdate");
+	for (BehaviorModule **module = obj->getBehaviorModules(); *module != nullptr; ++module)
 	{
-		if ((*m)->getModuleNameKey() != key)
-			continue;
-		RA3SwitchLocomotorUpdate *sw = static_cast<RA3SwitchLocomotorUpdate *>(*m);
-		if (moduleId.isEmpty() || sw->getRA3SwitchLocomotorUpdateModuleData()->m_moduleId.compareNoCase(moduleId) == 0)
-			sw->activateSwitch(on, stateSetsLocomotor);
+		RA3SwitchLocomotorUpdate *its = (*module)->getModuleNameKey() == kind ? static_cast<RA3SwitchLocomotorUpdate *>(*module) : nullptr;
+		if (its != nullptr && (moduleId.isEmpty() || moduleId.compareNoCase(its->getRA3SwitchLocomotorUpdateModuleData()->m_moduleId) == 0))
+			its->activateSwitch(on, stateSetsLocomotor);
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_SWITCHLOCO_ORDER_OLD=1, and Command & Conquer 3's games: its statuses on with the switch itself
+static Bool ra3SwitchOrderOld()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWITCHLOCO_ORDER_OLD");
+	return Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
+}
+
+/// 7412B0 (on), 741320 (off): ObjectStatusWhileActive and ModelConditionWhileActive
+void RA3SwitchLocomotorUpdate::show( Bool on )
+{
+	const RA3SwitchLocomotorUpdateModuleData *d = getRA3SwitchLocomotorUpdateModuleData();
+	Object *me = getObject();
+	for (const AsciiString &status : d->m_objectStatusWhileActive)
+		RA3WeaponStatuses::set( me, status.str(), on );
+	if (!d->m_modelConditionWhileActive.any())
+		return;
+	if (on)
+		me->setModelConditionFlags( d->m_modelConditionWhileActive );
+	else
+		me->clearModelConditionFlags( d->m_modelConditionWhileActive );
+}
+
+/// (7A9750) the set, its AI awake with it
+void RA3SwitchLocomotorUpdate::take( LocomotorSetType set )
+{
+	if (AIUpdateInterface *ai = getObject()->getAI())
+	{
+		ai->chooseLocomotorSet( set );
+		ai->wakeAIUpNow();
+	}
+}
+
+/** 7AC2B0 (E1), as a toggle's state wakes it or lets it sleep: woken, its LocomotorSet; what it shows comes with its update. Put to sleep: set 0
+	again, and nothing shown any more. stateSetsLocomotor: the state itself has given a set */
 void RA3SwitchLocomotorUpdate::activateSwitch( Bool on, Bool stateSetsLocomotor )
 {
-	const RA3SwitchLocomotorUpdateModuleData *d = getRA3SwitchLocomotorUpdateModuleData();
-	if (d->m_locomotorSet < 0 || !ra3SwitchLocoOn())
+	const Int set = getRA3SwitchLocomotorUpdateModuleData()->m_locomotorSet;
+	if (set < 0 || !ra3SwitchLocoOn())
 		return;
-	Object *obj = getObject();
-	AIUpdateInterface *ai = obj->getAI();
-	if (on)
-	{
-		if (ai != nullptr && !stateSetsLocomotor)
-		{
-			ai->chooseLocomotorSet((LocomotorSetType)d->m_locomotorSet);
-			ai->wakeAIUpNow();
-		}
-		for (const AsciiString &st : d->m_objectStatusWhileActive)
-			RA3WeaponStatuses::set(obj, st.str(), TRUE);
-		if (d->m_modelConditionWhileActive.any())
-			obj->setModelConditionFlags(d->m_modelConditionWhileActive);
-		m_active = TRUE;
-		setWakeFrame(obj, UPDATE_SLEEP(1));
-	}
-	else
-	{
-		if (ai != nullptr && !stateSetsLocomotor)
-		{
-			ai->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-			ai->wakeAIUpNow();
-		}
-		if (m_active)
-		{
-			for (const AsciiString &st : d->m_objectStatusWhileActive)
-				RA3WeaponStatuses::set(obj, st.str(), FALSE);
-			if (d->m_modelConditionWhileActive.any())
-				obj->clearModelConditionFlags(d->m_modelConditionWhileActive);
-		}
-		m_active = FALSE;
-		setWakeFrame(obj, UPDATE_SLEEP_FOREVER);
-	}
+	if (!stateSetsLocomotor)
+		take( on ? (LocomotorSetType)set : LOCOMOTORSET_NORMAL );
+	const Bool old = ra3SwitchOrderOld();
+	if (on ? old : !old || m_active)
+		show( on );
+	m_active = on;
+	setWakeFrame( getObject(), on ? UPDATE_SLEEP(1) : UPDATE_SLEEP_FOREVER );
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7BC7D0 (E1), each UpdatePeriod: its health (a part of the most) at MinimumHealth or under: set 0, nothing shown, and it sleeps; else it shows
+	what it shows. (RevealShroudToAllPlayersRadius: 0 in all the data, not here) */
 UpdateSleepTime RA3SwitchLocomotorUpdate::update()
 {
-	Object *obj = getObject();
+	Object *me = getObject();
 	const RA3SwitchLocomotorUpdateModuleData *d = getRA3SwitchLocomotorUpdateModuleData();
-	if (!m_active || d->m_locomotorSet < 0 || obj->isEffectivelyDead())
+	if (!m_active || d->m_locomotorSet < 0 || me->isEffectivelyDead())
 	{
 		m_active = FALSE;
 		return UPDATE_SLEEP_FOREVER;
 	}
-	const BodyModuleInterface *body = obj->getBodyModule();
-	const Real maxHealth = body != nullptr ? body->getMaxHealth() : 0.0f;
-	const Real ratio = maxHealth > 0.0f ? body->getHealth() / maxHealth : 0.0f;
-	if (d->m_minimumHealth >= ratio)
+	const BodyModuleInterface *body = me->getBodyModule();
+	const Real most = body != nullptr ? body->getMaxHealth() : 0.0f;
+	const Real left = most > 0.0f ? body->getHealth() / most : 0.0f;
+	if (left > d->m_minimumHealth)
 	{
-		if (AIUpdateInterface *ai = obj->getAI())
-		{
-			ai->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-			ai->wakeAIUpNow();
-		}
-		for (const AsciiString &st : d->m_objectStatusWhileActive)
-			RA3WeaponStatuses::set(obj, st.str(), FALSE);
-		if (d->m_modelConditionWhileActive.any())
-			obj->clearModelConditionFlags(d->m_modelConditionWhileActive);
-		m_active = FALSE;
-		static const Bool log = getenv("GGC_RA3_ABILITY_LOG") && getenv("GGC_RA3_ABILITY_LOG")[0] == '1';
-		if (log)
-			fprintf(stderr, "[ra3ability] frame %u %s %u: switch locomotor: health %.4f <= %.4f, NORMAL\n",
-				TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(),
-				(double)ratio, (double)d->m_minimumHealth);
-		return UPDATE_SLEEP_FOREVER;
+		if (!ra3SwitchOrderOld())
+			show( TRUE );
+		return UPDATE_SLEEP( d->m_updatePeriodFrames > 0 ? d->m_updatePeriodFrames : 1u );
 	}
-	const UnsignedInt period = d->m_updatePeriodFrames > 0 ? d->m_updatePeriodFrames : 1u;
-	return UPDATE_SLEEP(period);
+	take( LOCOMOTORSET_NORMAL );
+	show( FALSE );
+	m_active = FALSE;
+	static const Bool log = getenv("GGC_RA3_ABILITY_LOG") && getenv("GGC_RA3_ABILITY_LOG")[0] == '1';
+	if (log)
+		fprintf(stderr, "[ra3ability] frame %u %s %u: switch locomotor: health %.4f <= %.4f, NORMAL\n", TheGameLogic->getFrame(),
+			me->getTemplate()->getName().str(), (unsigned)me->getID(), (double)left, (double)d->m_minimumHealth);
+	return UPDATE_SLEEP_FOREVER;
 }
 
 //-------------------------------------------------------------------------------------------------

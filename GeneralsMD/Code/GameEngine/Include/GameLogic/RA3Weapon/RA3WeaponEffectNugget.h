@@ -37,6 +37,8 @@
 
 class SageFXList;
 class RA3UpgradeTemplate;
+class RA3ArmorTemplate;
+class ThingTemplate;
 struct RA3FixedVictim;
 namespace Sage { struct BinaryRA3NuggetSpec; struct BinaryWeaponEffectSpec; }
 
@@ -60,10 +62,36 @@ public:
 	/// (0x75A5D0 / 0x75B330) the shot lands
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const {}
 
+	/// Red Alert 3's landing (75A5D0, E1): the shot is on an object, or at a place. GGC_RA3_NUGGET_LAND_OLD=1, Command & Conquer 3: whom
+	/// executeOnImpact finds
+	static Bool landsOwn();
+	/// (slot 7) on that object, which it takes: `victim` is the hit's own
+	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const { executeOnImpact(hit); }
+	/// (slot 8) at the hit's place, no object
+	virtual void strikePlace(const RA3WeaponHitContext &hit) const { executeOnImpact(hit); }
+	/// (slot 1: 78CDE0 and the kinds' own) whether it acts on that object at all
+	Bool takes(const RA3WeaponHitContext &hit, const Object *victim) const;
+	/// (slot 3: 7D7B30 and the kinds' own) whether it acts at the hit's place
+	virtual Bool takesPlace(const RA3WeaponHitContext &hit) const;
+	/// (slot 20: 6DC290) the damage it would do to that object now; none but the damage nuggets does any
+	virtual Real estimate(const RA3WeaponHitContext &hit, const Object *victim) const { return 0.0f; }
+	/// (7142D0, E1) the damage of all a weapon's nuggets on that object, added up: as in a forced attack (75BA40), each by its own filters,
+	/// a ProjectileNugget by its warhead's
+	static Real estimateAll(const RA3WeaponTemplate *weapon, const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *source,
+		const Object *victim, const WeaponBonus &bonus);
+	/// (the request's second word, E1) whose shot it is: a projectile's shooter while he is there (creditOf), else the source itself
+	static const Object *attackerOf(const RA3WeaponHitContext &hit);
+	/// (713950, E1) whether the weapon affects that object: its RadiusDamageAffects, however it comes to it
+	static Bool weaponTakes(const RA3WeaponTemplate &weapon, const Object *source, const Object *victim, Bool forced);
+
 	/// what its own filters say of an object: ACCEPTS, REFUSES, or NEUTRAL (it does not say: for the eye, or a notice)
 	enum Say { SAY_NEUTRAL, SAY_ACCEPTS, SAY_REFUSES };
 	virtual Say sayAbout(const Object *victim, const Object *source, Int depth) const { return byFilter(m_specialObjectFilter, victim, source); }
 	static Say byFilter(const RA3ObjectFilter &filter, const Object *victim, const Object *source);
+
+	/// (vt+76; 6DC290 for the kinds without one) the damage a shot of it does to one of that kind (nullptr: to anything) in that armour, by
+	/// the data alone: RA3ConquerMetrics
+	virtual Real estimateOnTemplate(const RA3ArmorTemplate *armor, const ThingTemplate *victim) const { return 0.0f; }
 
 	/// a ProjectileNugget (a ProjectileSelf weapon's split flight runs these at the landing, the others at the fire)
 	virtual Bool isProjectile() const { return FALSE; }
@@ -130,6 +158,8 @@ private:
 	Bool forbiddenUpgradeHeld(const Object *source) const;
 	void resolveUpgrades() const;
 	void run(const RA3WeaponHitContext &hit) const;
+	void land(const RA3WeaponHitContext &hit, Object *victim) const;
+	Bool upgradesHeld(const Object *source) const;		///< 777200: all of RequiredUpgrade, none of ForbiddenUpgrade
 	void queue(const RA3WeaponHitContext &hit) const;
 	void fixVictims(const RA3WeaponHitContext &hit, const Coord3D &pos) const;
 
@@ -208,6 +238,10 @@ Bool ra3HeightsAllow(Real maxHeight, Real maxAboveTerrain, const Object *source,
 Real ra3BlastRadius(const RA3WeaponHitContext &hit, Real radius);
 Real ra3TaperedDamage(Real damage, Real taperOff, Real minRadius, Real r, const Object *victim, const Coord3D *at, Bool direct);
 Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victim, Real arc, Bool inverted);
+/// (9970F0) those in range of a place, however it measures; unsorted
+std::vector<Object *> ra3AllWithin(const Coord3D &at, Real r, Int testType);
+/// (725E20, 7D78E0, E1) within `arc` degrees of the way the source faces, in 3D; the arc is a half angle; none given: all
+Bool ra3InFrontOf(const Object *source, const Object *victim, Real arc);
 /// (9970F0's five ways, by PartitionFilterTestType) whether a blast of radius r at `at` reaches the victim
 Bool ra3BlastReaches(Int testType, const Object *victim, const Coord3D &at, Real r);
 

@@ -29,7 +29,7 @@ class SageStateKernel
 {
 public:
 	static void define( StateMachine &machine, StateID id, State *state, StateID successID, StateID failureID, const StateConditionInfo *conditions );
-	static State *find( StateMachine &machine, StateID id );		///< the default state for a number it has none of
+	static State *find( StateMachine &machine, StateID id );		///< nullptr: it has none of that number (609B20)
 
 	static StateReturnType start( StateMachine &machine );			///< into the default state, once
 	static StateReturnType update( StateMachine &machine );
@@ -69,7 +69,8 @@ template< class Base >
 class SageKernelMachine : public Base
 {
 public:
-	virtual StateReturnType updateStateMachine() override { return SageStateKernel::update( *this ); }
+	virtual StateReturnType updateStateMachine() override { return runUpdate(); }
+	Bool isRunning() const { return m_running; }		///< (6039A0, +121) in its own update
 	virtual void clear() override { SageStateKernel::clear( *this ); }
 	virtual StateReturnType resetToDefaultState() override { return SageStateKernel::reset( *this ); }
 	virtual StateReturnType initDefaultState() override { return SageStateKernel::start( *this ); }
@@ -85,11 +86,25 @@ public:
 protected:
 	SageKernelMachine( Object *owner, AsciiString name ) : Base( owner, name ) { }
 
+	/// (6039A0) one update may start another of the same machine: the mark is put back as it was
+	StateReturnType runUpdate()
+	{
+		RefCountPtr<StateMachine> hold( this );		// (its owner may go meanwhile)
+		const Bool was = m_running;
+		m_running = TRUE;
+		const StateReturnType result = SageStateKernel::update( *this );
+		m_running = was;
+		return result;
+	}
+
 	virtual void defineState( StateID id, State *state, StateID successID, StateID failureID, const StateConditionInfo *conditions = nullptr ) override
 	{
 		SageStateKernel::define( *this, id, state, successID, failureID, conditions );
 	}
 	virtual State *internalGetState( StateID id ) override { return SageStateKernel::find( *this, id ); }
+
+private:
+	Bool m_running = FALSE;		///< (not saved: only within a call)
 };
 
 typedef SageKernelMachine< StateMachine > SageStateMachine;

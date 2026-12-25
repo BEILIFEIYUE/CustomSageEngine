@@ -347,6 +347,13 @@ Bool SageFsm::nativeRow( const Object *obj, StateID id )
 	return it != s_machines.end() && it->second->isNative( id );
 }
 //-------------------------------------------------------------------------------------------------
+Bool SageFsm::rootIsRunning( const AIUpdateInterface *ai )
+{
+	const SageAIStateMachine *root = ai != nullptr ? dynamic_cast<const SageAIStateMachine *>( ai->getRootStateMachine() ) : nullptr;
+	return root != nullptr && root->isRunning();
+}
+
+//-------------------------------------------------------------------------------------------------
 void SageFsm::ra3SetObjectMachine( const Object *obj, AIStateMachine *machine )
 {
 	if ( SageMachine *m = dynamic_cast<SageMachine *>( machine ) )
@@ -767,7 +774,7 @@ void SageMachine::giveGoalBack()
 StateReturnType SageMachine::updateOfRoot()
 {
 	if ( m_temporaryState == nullptr )
-		return SageStateKernel::update( *this );
+		return runUpdate();
 	RefCountPtr<StateMachine> hold( this );
 	StateReturnType result = m_temporaryState->update();
 	if ( m_temporaryStateFramEnd < TheGameLogic->getFrame() && result == STATE_CONTINUE )
@@ -781,7 +788,7 @@ StateReturnType SageMachine::updateOfRoot()
 	m_temporaryState = nullptr;
 	if ( SageAIInternalMoveToState *under = dynamic_cast<SageAIInternalMoveToState *>( stateOf( m_root, m_states, getCurrentStateID() ) ) )
 		under->temporaryStateOver();
-	return SageStateKernel::update( *this );
+	return runUpdate();
 }
 
 /// (8234F0, before each order) the temporary state left with a reset and the goal given back. FALSE: it is one that no order moves. Not here: the
@@ -1020,10 +1027,11 @@ void SageMachine::halt()
 	*/
 State *SageMachine::internalGetState( StateID id )
 {
-	if ( m_readsOldRows )
+	if ( m_readsOldRows || m_readsRowsOf4 )
 	{
 		const SageFsm::StateDef *row = rowFor( id );
-		if ( row == nullptr || ( row->flags & SageFsm::SF_WAS_GENERALS ) != 0 )
+		if ( ( m_readsOldRows && ( row == nullptr || ( row->flags & SageFsm::SF_WAS_GENERALS ) != 0 ) ) ||
+			( row != nullptr && ( row->flags & SageFsm::SF_WAS_GENERALS_4 ) != 0 ) )
 		{
 			const SageFsm::StateDef was = { id, nullptr, &SageFsm::makeGenerals, (Int)m_table->toGenerals( m_mode, id ), id, id, nullptr, 0, nullptr, 0 };
 			if ( State *old = SageFsm::makeGenerals( this, was ) )
@@ -1038,7 +1046,7 @@ State *SageMachine::internalGetState( StateID id )
 
 void SageMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : 4;
+	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1078,8 +1086,10 @@ void SageMachine::xfer( Xfer *xfer )
 
 	// (before 4: Generals' states in rows this root has no more, or has as its own)
 	m_readsOldRows = xfer->getXferMode() == XFER_LOAD && version < 4;
+	m_readsRowsOf4 = xfer->getXferMode() == XFER_LOAD && version < 5;
 	SageAIStateMachine::xfer( xfer );
 	m_readsOldRows = FALSE;
+	m_readsRowsOf4 = FALSE;
 	for ( State *old : m_oldRows )
 	{
 		SageStateKernel::putInDefaultFor( *this, old );

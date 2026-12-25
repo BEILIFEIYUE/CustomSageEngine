@@ -27,6 +27,7 @@
 #include "Common/LogicSwitch.h"
 
 #include "Common/AudioEventRTS.h"
+#include "Common/ActionManager.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/GameAudio.h"
 #include "Common/Player.h"
@@ -36,6 +37,7 @@
 #include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Weapon.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -56,6 +58,12 @@
 #include <float.h>
 
 //-------------------------------------------------------------------------------------------------
+Bool plainEnter112()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PLAIN_ENTER_OLD");
+	return plainStates112() && !( old != nullptr && old[0] == '1' );
+}
+
 Bool plainStates112()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PLAIN_STATES_OLD");
@@ -1455,4 +1463,121 @@ void SageAIExitState::exitExit112()
 			if (ContainModuleInterface *contain = from->findContainingModule( obj ))
 				contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
 	getMachine()->setGoalObject( nullptr );
+}
+
+//-------------------------------------------------------------------------------------------------
+// 0 of the machine inside 33, 34 and 35 (8088E0)
+//-------------------------------------------------------------------------------------------------
+/** Xfer Method
+	* Version Info
+	* 1: SageAIIdleState's in this place, its three fields
+	* 2: nothing
+	*/
+void RA3AttackMoveRestState::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 2;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	if (version < 2)
+	{
+		UnsignedShort offset = 0;
+		Bool looks = FALSE, inited = FALSE;
+		xfer->xferUnsignedShort( &offset );
+		xfer->xferBool( &looks );
+		xfer->xferBool( &inited );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// 15 AIEnterState (E1: enter 81B9B0, update 830760, exit 824D40)
+//-------------------------------------------------------------------------------------------------
+/// where the door is (a contain's vt+324: 6E88A0): the container's place. (A SHIP's is the shore nearest to it: no SHIP of Red Alert 3's takes others than
+/// its own drones)
+static const Coord3D &doorOf( const Object *goal )
+{
+	return *goal->getPosition();
+}
+
+/// 81B9B0
+StateReturnType SageAIEnterState::enterEnter112()
+{
+	m_entryToClear = INVALID_ID;
+	m_letsGoAt = TheGameLogic->getFrame() + 5 * LOGICFRAMES_PER_SECOND / 15;		// (605980: 5 of its frames, E2)
+	Object *obj = getMachineOwner();
+	Object *goal = getMachineGoalObject();
+	AIUpdateInterface *ai = obj->getAI();
+	if (goal == nullptr || !TheActionManager->canEnterObject( obj, goal, ai->getLastCommandSource(), CHECK_CAPACITY ))
+		return STATE_FAILURE;
+	m_goalPosition = doorOf( goal );
+	if (ContainModuleInterface *contain = goal->getContainFor( obj, TRUE ))
+	{
+		contain->onObjectWantsToEnterOrExit( obj, WANTS_TO_ENTER );
+		m_entryToClear = goal->getID();
+	}
+	ai->ignoreObstacle( goal );
+	ai->setCurLocomotorAllowInvalidPosition( true );
+	setAdjustsDestination( false );
+	return enter112();
+}
+
+/// 830760
+StateReturnType SageAIEnterState::updateEnter112()
+{
+	Object *obj = getMachineOwner();
+	Object *goal = getMachineGoalObject();
+	// what it was sent to has been taken up into the air by another
+	if (goal == nullptr || ( goal->getContainedBy() != nullptr && goal->getHeightAboveTerrain() > 0.0001f && obj->getHeightAboveTerrain() <= 0.0001f ))
+		return STATE_FAILURE;
+	AIUpdateInterface *ai = obj->getAI();
+	m_goalPosition = doorOf( goal );
+	ai->friend_setGoalObject( goal );
+	if (obj->isDisabledByType( DISABLED_HELD ))		// (it is inside)
+	{
+		ai->setLocomotorGoalNone();
+		return STATE_SUCCESS;
+	}
+	if (!TheActionManager->canEnterObject( obj, goal, ai->getLastCommandSource(), CHECK_CAPACITY ))
+	{
+		// an enemy's now: it is attacked
+		if (obj->getRelationship( goal ) == ENEMIES)
+		{
+			const CanAttackResult can = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, goal, ai->getLastCommandSource() );
+			if (can == ATTACKRESULT_POSSIBLE || can == ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+			{
+				ai->aiAttackObject( goal, NO_MAX_SHOTS_LIMIT, ai->getLastCommandSource() );
+				return STATE_CONTINUE;
+			}
+		}
+		return STATE_FAILURE;
+	}
+	const StateReturnType moved = update112();
+	if (moved == STATE_CONTINUE)
+		return moved;
+	// its way has ended, there or not: near the door, or five frames after it set out, it goes in
+	if (ContainModuleInterface *contain = goal->getContainFor( obj, TRUE ))
+	{
+		const Coord3D &door = doorOf( goal );
+		const Real dx = obj->getPosition()->x - door.x, dy = obj->getPosition()->y - door.y;
+		if (sqr( goal->getGeometryInfo().getBoundingCircleRadius() ) > dy * dy + dx * dx || TheGameLogic->getFrame() > m_letsGoAt)
+		{
+			contain->addToContain( obj );
+			return STATE_SUCCESS;
+		}
+	}
+	return moved;
+}
+
+/// 824D40
+void SageAIEnterState::exitEnter112()
+{
+	Object *obj = getMachineOwner();
+	exit112();
+	if (AIUpdateInterface *ai = obj->getAI())
+	{
+		ai->ignoreObstacle( nullptr );
+		ai->setCurLocomotorAllowInvalidPosition( false );
+	}
+	const Object *goal = m_entryToClear != INVALID_ID ? TheGameLogic->findObjectByID( m_entryToClear ) : nullptr;
+	if (goal != nullptr && goal->getContain() != nullptr)
+		goal->getContain()->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
 }

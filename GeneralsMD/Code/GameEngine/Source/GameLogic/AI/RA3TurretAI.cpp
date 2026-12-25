@@ -47,6 +47,7 @@
 #include "GameLogic/RA3Visibility.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/SageAIStates.h"
@@ -61,6 +62,27 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 namespace RA3LosShot { Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon ); }	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT): RA3FsmTable.cpp
 static Coord3D ra3TurretAimPlace( const Object *owner, const Object *target );
+void ra3ContactLocalToWorld( const Object *victim, const Coord3D &local, Coord3D &world );	// RA3WeaponTemplate.cpp
+
+/** TURRET_AIMPOINT (831410 -> 6FEDD0, E1): it turns and pitches at the point its weapon has chosen on the target, or at where that weapon will
+	miss; without one at the target's place. Whether the target is in its arc is asked of the target's place all the same. Before (=1): the
+	place always */
+static Coord3D ra3TurretAimPoint( const Object *target, const Weapon *weapon, const Coord3D &place )
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_AIMPOINT_OLD" );
+	const RA3Weapon *own = target != nullptr && weapon != nullptr ? RA3Weapon::of( weapon ) : nullptr;
+	if (own == nullptr || target->isKindOf( KINDOF_BRIDGE ) || !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ))
+		return place;
+	Bool missed = FALSE, fixed = FALSE;
+	Coord3D point;
+	if (own->ra3KeptMiss( target, missed, point ) && missed)
+		return point;
+	Coord3D local;
+	if (!own->ra3TakeAim( target, local, fixed ))
+		return place;
+	ra3ContactLocalToWorld( target, local, point );
+	return point;
+}
 static Bool ra3TurretKeeps( const RA3TurretAI *turret, const Object *owner, AIUpdateInterface *ai, const Object *target, Bool inReach );
 namespace RA3FireRound { void fireNow( Object *obj, Object *victim, const Coord3D *pos ); }	// 759DF0 and the weapon's machine: RA3FsmTable.cpp
 static Bool ra3TurretFollows( RA3TurretAI *turret, Object *obj, Object *target, const Coord3D &place, Bool atPlace );
@@ -550,9 +572,12 @@ void RA3TurretStateMachine::loadPostProcess()
 // (4AB6C0's defaults, E1; RecenterTime is no data of Red Alert 3's: 7EE3C0 holds 2 seconds)
 RA3TurretAIData::RA3TurretAIData()
 {
-	m_turnRate = RA3_DEFAULT_TURN_RATE;
-	m_pitchRate = RA3_DEFAULT_PITCH_RATE;
-	m_minIdleScanInterval = m_maxIdleScanInterval = 9999999;	// (no scan till its data say when)
+	// TURRET_DEFAULTS (4AB6C0, E1): what its data leave out is 0: no turn, no pitch, and an interval of 0 never scans. Before (=1): 0.01, 9999999
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_DEFAULTS_OLD" );
+	const Bool none = !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
+	m_turnRate = none ? 0.0f : RA3_DEFAULT_TURN_RATE;
+	m_pitchRate = none ? 0.0f : RA3_DEFAULT_PITCH_RATE;
+	m_minIdleScanInterval = m_maxIdleScanInterval = none ? 0 : 9999999;
 	m_recenterTime = 2 * LOGICFRAMES_PER_SECOND;
 }
 
@@ -612,6 +637,10 @@ void RA3TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3AcquireDynamicOutOfRange",	INI::parseBool,	nullptr, offsetof( RA3TurretAIData, m_ra3DynOutOfRange ) },
 		{ "RA3TurretVisionMultiplier",	INI::parseReal,	nullptr, offsetof( RA3TurretAIData, m_ra3VisionMult ) },
 		{ "RA3TurretIdleScanDelay",	INI::parseReal,	nullptr, offsetof( RA3TurretAIData, m_ra3ScanDelay ) },
+		{ "RA3TurretReacquireDelay",	INI::parseReal,	nullptr, offsetof( RA3TurretAIData, m_ra3ReacquireDelay ) },
+		{ "RA3TurretStartupDelay",	INI::parseReal,	nullptr, offsetof( RA3TurretAIData, m_ra3StartupDelay ) },
+		{ "RA3TurretNoDynamicTargets",	INI::parseBool,	nullptr, offsetof( RA3TurretAIData, m_ra3NoDynamic ) },
+		{ "RA3TurretTakesNotAutoAcquirable",	INI::parseBool,	nullptr, offsetof( RA3TurretAIData, m_ra3TakesNotAuto ) },
 		{ "RA3ActiveWhenPerformingSpecialAbility",	INI::parseBool,	nullptr, offsetof( RA3TurretAIData, m_ra3ActiveInAbility ) },
 		{ "RA3TurretCheckVisionRange",	INI::parseBool,	nullptr, offsetof( RA3TurretAIData, m_ra3CheckVisionRange ) },
 		{ "RA3TurretTargetingCompare",	INI::parseQuotedAsciiString,	nullptr, offsetof( RA3TurretAIData, m_ra3CompareList ) },
@@ -903,12 +932,17 @@ StateReturnType RA3TurretAI::ra3SlotAimUpdate()
 		}
 	}
 	const Real bearing = ThePartitionManager->getRelativeAngle2D(obj, &at);
-	Bool turned = friend_turnTowardsAngle(bearing, 1.0f, 0.035f);
+	const Weapon *weapon = nullptr;
+	for (Int i = 0; weapon == nullptr && enemy != nullptr && i < RA3_WEAPONSLOT_COUNT; ++i)
+		if (RA3WeaponSet::of(m_owner).getRA3SlotIdOf((WeaponSlotType)i) == (Int)m_data->m_ra3SlotTurret)
+			weapon = m_owner->getWeaponInWeaponSlot((WeaponSlotType)i);
+	const Coord3D point = ra3TurretAimPoint(enemy, weapon, at);
+	Bool turned = friend_turnTowardsAngle(ThePartitionManager->getRelativeAngle2D(obj, &point), 1.0f, 0.035f);
 	if (turned && ra3TurretAlignedOn())
 		turned = isRA3InArc(bearing);	// (831410 -> 7F2940)
 	Bool pitched = TRUE;
 	if (isAllowsPitch())
-		pitched = friend_turnTowardsPitch(ra3AimPitch(at), 1.0f);
+		pitched = friend_turnTowardsPitch(ra3AimPitch(point), 1.0f);
 	if (turned && pitched && enemy != nullptr)
 	{
 		m_ra3SlotAimFrame = TheGameLogic->getFrame();
@@ -1084,6 +1118,11 @@ UnsignedInt RA3TurretAI::ra3TargetStep(UnsignedInt now)
 	Object *owner = getOwner();
 	if (owner == nullptr || owner->isEffectivelyDead() || !m_enabled || !RA3Pathfinder::ra3Rules4Game())
 		return 0;
+	if (RA3TargetRecord::on())
+	{
+		RA3TargetRecord *chooser = ra3TargetRecord();
+		return chooser != nullptr ? ra3TargetRecordStep( *chooser, now ) : 0;
+	}
 	UnsignedInt wake = 0;
 	const Bool drop = m_data->m_ra3DynOutOfRange && ra3DropOn();
 	if (!drop)
@@ -1928,6 +1967,8 @@ UnsignedInt RA3TurretAI::friend_getNextIdleMoodTargetFrame() const
 //----------------------------------------------------------------------------------------------------------
 void RA3TurretAI::friend_checkForIdleMoodTarget()
 {
+	if (RA3TargetRecord::on())
+		return;	// (838150: ra3TargetRecordStep)
 	Object* obj = getOwner();
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 
@@ -2164,10 +2205,11 @@ StateReturnType RA3TurretAIAimTurretState::update()
 	else
 	{
 		// (831410, E1) the turn (0.035: near enough), the target in its arc (7F2940), then the pitch: the turn is made whatever the pitch
-		aimed = turret->friend_turnTowardsAngle( bearing, 1.0f, 0.035f );
+		const Coord3D point = ra3TurretAimPoint( target, weapon, place );
+		aimed = turret->friend_turnTowardsAngle( ThePartitionManager->getRelativeAngle2D( obj, &point ), 1.0f, 0.035f );
 		if (aimed && ra3TurretAlignedOn())
 			aimed = turret->isRA3InArc( bearing );
-		if (turret->isAllowsPitch() && !turret->friend_turnTowardsPitch( turret->ra3AimPitch( place ), 1.0f ))
+		if (turret->isAllowsPitch() && !turret->friend_turnTowardsPitch( turret->ra3AimPitch( point ), 1.0f ))
 			aimed = FALSE;
 
 		const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");

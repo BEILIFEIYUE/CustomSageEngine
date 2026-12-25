@@ -23,6 +23,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3ProjectileNugget.h"
+#include "GameLogic/RA3ConquerMetrics.h"
 
 #include "Common/GlobalData.h"
 #include "Common/SageBinaryBinder.h"
@@ -59,6 +60,13 @@ const RA3WeaponTemplate *RA3ProjectileNugget::warhead() const
 	return m_weapon;
 }
 
+/// (714810) its warhead's
+Real RA3ProjectileNugget::estimateOnTemplate(const RA3ArmorTemplate *armor, const ThingTemplate *victim) const
+{
+	const RA3WeaponTemplate *const carried = m_weaponName.isNotEmpty() ? warhead() : nullptr;
+	return carried ? RA3ConquerMetrics::shotDamage(carried, armor, victim) : 0.0f;
+}
+
 /// (0x79C3D0) its warhead's AntiMask and ForbiddenAntiMask take it, and its warhead can target it
 Bool RA3ProjectileNugget::legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const
 {
@@ -69,6 +77,13 @@ Bool RA3ProjectileNugget::legalAgainst(const Object *source, const Object *victi
 	if (!RA3WeaponSet::antiMaskTakes(m_warhead->getAntiMask(), victim, m_warhead->getForbiddenAntiMask()))
 		return FALSE;
 	return depth >= MAX_WARHEAD_DEPTH || !m_warhead->hasRA3Nuggets() || m_warhead->ra3NuggetsAllow(victim, source, depth + 1, isForced);
+}
+
+/// 714850 (E1): its warhead's, added up; it asks nothing of its own of the victim
+Real RA3ProjectileNugget::estimate(const RA3WeaponHitContext &hit, const Object *victim) const
+{
+	const RA3WeaponTemplate *its = m_weaponName.isNotEmpty() && hit.warheadDepth < MAX_WARHEAD_DEPTH ? warhead() : nullptr;
+	return its != nullptr ? its->ra3EstimateNuggets(TheGameLogic->findObjectByID(hit.sourceID), victim, *hit.bonus) : 0.0f;
 }
 
 RA3ProjectileNugget::Say RA3ProjectileNugget::sayAbout(const Object *victim, const Object *source, Int depth) const

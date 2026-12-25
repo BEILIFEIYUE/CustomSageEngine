@@ -276,6 +276,8 @@ public:
 		m_deathType = DEATH_NORMAL;
 		m_amount = 0;
 		m_kill = FALSE;
+		m_underAttackSilent = FALSE;
+		m_ra3SubType = 0;
 
     m_shockWaveVector.zero();
     m_shockWaveAmount   = 0.0f;
@@ -292,6 +294,11 @@ public:
 	DeathType			 m_deathType;						///< if this kills us, death type to be used
 	Real					 m_amount;								///< # value of how much damage to inflict
 	Bool						m_kill;									///< will always cause object to die regardless of damage.
+
+	// (Red Alert 3's, filled in by its damage nugget as 75B330 does; asked by the announcer and the radar, 538C50; not saved, in no CRC)
+	Bool						m_underAttackSilent;		///< (+130 without +60) the weapon's ShouldPlayUnderAttackEvaEvent is false: nothing is said
+	AsciiString			m_underAttackEva;				///< (+60) the nugget's UnderAttackOverrideEvaEvent: said instead of the victim's own
+	Int							m_ra3SubType;						///< (+48) DamageSubType: 0 NORMAL, 1 BECOME_UNDEAD, 2 SELF, 3 UNDEFINED
 
 	// These are used for damage causing shockwave, forcing units affected to be pushed around
 	Coord3D				 m_shockWaveVector;				///< This represents the incoming damage vector

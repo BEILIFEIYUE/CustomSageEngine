@@ -256,7 +256,8 @@ Bool RA3Player::staysDead() const
 //=============================================================================
 void RA3Player::onObjectCaptured( Object *obj )
 {
-	if (RA3AutoDepositUpdate *radu = RA3AutoDepositUpdate::of(obj))
+	RA3AutoDepositUpdate *radu = obj->areModulesReady() ? RA3AutoDepositUpdate::of(obj) : nullptr;		// (not as it is made)
+	if (radu)
 		radu->awardInitialCaptureBonus( this );
 	applyLastingEffects( obj );		// (7AEDB0 -> 84D4D0)
 }

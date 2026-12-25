@@ -58,20 +58,27 @@
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 
 //-------------------------------------------------------------------------------------------------
+/// (78DBB0) out of its team's list and off its player's books; FALSE: it was not in the list
+Bool RA3ObjectExtension::leaveTeam()
+{
+	Team *team = m_object->m_team;
+	if (team == nullptr || !team->isInList_TeamMemberList( m_object ))
+		return FALSE;
+	team->removeFrom_TeamMemberList( m_object );
+	team->getControllingPlayer()->becomingTeamMember( m_object, false );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (78DBB0, 7AE280, E1) out of the old team and off its player's books, into the new and onto that one's, drawn as his, its upgrades
 	* asked again; its modules are told when another player has it now. No order: that is the defection's (7AEDB0).
 	* OpenCNC: the team's mood and list of targets, the radar, the interface */
 Bool RA3ObjectExtension::changeTeam(Team *team, Bool restoring)
 {
-	if (!ownRules())
-		return FALSE;
 	Object *obj = m_object;
-	Team *before = obj->m_team;
-	if (before && before->isInList_TeamMemberList(obj))
-	{
-		before->removeFrom_TeamMemberList(obj);
-		before->getControllingPlayer()->becomingTeamMember(obj, false);
-	}
+	Team *before = m_inNoTeam ? nullptr : obj->m_team;
+	leaveTeam();
+	m_inNoTeam = FALSE;
 
 	obj->m_team = team;
 	if (team)
@@ -81,18 +88,7 @@ Bool RA3ObjectExtension::changeTeam(Team *team, Bool restoring)
 			team->prependTo_TeamMemberList(obj);
 			team->getControllingPlayer()->becomingTeamMember(obj, true);
 		}
-		const TeamPrototype *proto = team->getPrototype();
-		AIUpdateInterface *ai = obj->getAIUpdateInterface();
-		if (ai && proto && proto->getTemplateInfo())
-		{
-			ai->setAttitude(proto->getTemplateInfo()->m_initialTeamAttitude);
-			if (proto->getAttackPriorityName().isNotEmpty())
-			{
-				const AttackPriorityInfo *info = TheScriptEngine->getAttackInfo(proto->getAttackPriorityName());
-				if (info && info->getName().isNotEmpty())
-					ai->setAttackInfo(info);
-			}
-		}
+		moodOfTeam( team );
 		if (Drawable *draw = obj->getDrawable())
 			draw->changedTeam();
 	}
@@ -269,12 +265,10 @@ void RA3ObjectExtension::tellSlaves(DisabledType type, UnsignedInt frame, Bool o
 //-------------------------------------------------------------------------------------------------
 /** (7AE860, E1) its place claimed, a sound, the type's frame and bit, its look, those it carries, its powers.
 	* A type new on it counts for its power and its powers; OpenCNC: the modules are told when the first comes */
-Bool RA3ObjectExtension::disable(DisabledType type, UnsignedInt frame)
+void RA3ObjectExtension::disable(DisabledType type, UnsignedInt frame)
 {
-	if (!ownRules())
-		return FALSE;
 	if (ignoresDisable( frame ))
-		return TRUE;
+		return;
 	Object *obj = m_object;
 	const Bool first = !obj->isDisabled();
 	disabling( type, frame );
@@ -322,15 +316,12 @@ Bool RA3ObjectExtension::disable(DisabledType type, UnsignedInt frame)
 	if (first)
 		obj->onDisabledEdge( TRUE );
 	disabledDone( type );
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (745A50, E1) a sound, those it carries, the type's frame and bit, its powers, its look */
-Bool RA3ObjectExtension::enable(DisabledType type)
+void RA3ObjectExtension::enable(DisabledType type)
 {
-	if (!ownRules())
-		return FALSE;
 	Object *obj = m_object;
 	enabling( type );
 	soundOfPower( type, TRUE );
@@ -356,16 +347,13 @@ Bool RA3ObjectExtension::enable(DisabledType type)
 	obj->checkDisabledStatus();
 	if (!obj->isDisabled())
 		obj->onDisabledEdge( FALSE );
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (727530, 727370, E1) the bits; when they changed: being built counts for its sight and its power. OpenCNC: its show to the others looked
 	* at again as it hides or is found, the weapons chosen again. No repulsor: no object of these games has CAN_BE_REPULSED */
-Bool RA3ObjectExtension::changeStatus(const ObjectStatusMaskType &which, Bool on)
+void RA3ObjectExtension::changeStatus(const ObjectStatusMaskType &which, Bool on)
 {
-	if (!ownRules())
-		return FALSE;
 	Object *obj = m_object;
 	const ObjectStatusMaskType before = obj->m_status;
 	if (on)
@@ -373,7 +361,7 @@ Bool RA3ObjectExtension::changeStatus(const ObjectStatusMaskType &which, Bool on
 	else
 		obj->m_status.clear( which );
 	if (obj->m_status == before)
-		return TRUE;
+		return;
 
 	if ((which.test( OBJECT_STATUS_STEALTHED ) || which.test( OBJECT_STATUS_DETECTED ) || which.test( OBJECT_STATUS_DISGUISED )) &&
 			obj->getTemplate()->getShroudRevealToAllRange() > 0.0f)
@@ -396,16 +384,13 @@ Bool RA3ObjectExtension::changeStatus(const ObjectStatusMaskType &which, Bool on
 			obj->m_partitionData->makeDirty( true );
 	}
 	statusChanged();
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (79E800, E1) its drawable; moved or turned by more than 0.01, its place is looked at again and its containers are told; moved, the areas
 	* it is in and whether it is on the map */
-Bool RA3ObjectExtension::moved(const Coord3D &from, Real fromAngle)
+void RA3ObjectExtension::moved(const Coord3D &from, Real fromAngle)
 {
-	if (!ownRules())
-		return FALSE;
 	Object *obj = m_object;
 	if (obj->m_drawable)
 		obj->m_drawable->setTransformMatrix( obj->getTransformMatrix() );
@@ -427,7 +412,6 @@ Bool RA3ObjectExtension::moved(const Coord3D &from, Real fromAngle)
 		obj->friend_noteMapArea();
 		m_lookLate = TRUE;
 	}
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -678,10 +662,8 @@ void RA3ObjectExtension::showToOthers()
 /** (993420, 993010, E1) what it saw goes on the list of those taken back after a while (UnlookPersistDuration), then it looks again. In 1.12
 	* there is nothing that covers what others see, and no map of what is worth or dangerous where: no object has a range for the one, and
 	* the one script that asks the other (SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE) is not among its scripts. (Command & Conquer 3: as before) */
-Bool RA3ObjectExtension::lookAgain()
+void RA3ObjectExtension::lookAgain()
 {
-	if (!ownRules())
-		return FALSE;
 	Object *obj = m_object;
 	SightingInfo &seen = *obj->m_partitionLastLook;
 	SightingInfo &shown = *obj->m_partitionRevealAllLastLook;
@@ -712,7 +694,6 @@ Bool RA3ObjectExtension::lookAgain()
 		obj->handleValueMap();
 		obj->handleThreatMap();
 	}
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -737,6 +718,7 @@ Bool RA3ObjectExtension::bound(Drawable *draw)
 		const Bool building = obj->isKindOf( KINDOF_STRUCTURE );
 		if (off && !obj->isEffectivelyDead() && !obj->isDestroyed() && (building || obj->isKindOf( KINDOF_VEHICLE )))
 		{
+			// (6FC230 asks the object for a soundDisabledOnCreation, then a soundDisabled of its own first: no object of the data has either)
 			const MiscAudio *misc = TheAudio->getMiscAudio();
 			AudioEventRTS sound = building ? misc->m_buildingDisabled : misc->m_vehicleDisabled;
 			sound.setObjectID( obj->getID() );

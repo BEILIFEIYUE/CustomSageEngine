@@ -108,6 +108,7 @@ enum StateFlags
 	SF_ATTACK = 2,
 	SF_GUARD_IDLE = 4,
 	SF_BUSY = 8,
+	SF_WAS_GENERALS_4 = 64,		///< the same of version 4
 	SF_WAS_GENERALS = 128,		///< a row that was Generals' state in saves of SageMachine's version 3 and before
 };
 
@@ -249,6 +250,8 @@ Bool rowNative( const StateDef &row );
 /// (F1) does this object's SageMachine run its root state of that number from a native row (GGC_FSM_ONLY counted).
 /// The guard of an old patch for a state a native row now has: it is per state, not per object
 Bool nativeRow( const Object *obj, StateID id );
+/// (787500, E1) the AI's root machine is in its own update: an order that comes now waits
+Bool rootIsRunning( const AIUpdateInterface *ai );
 /// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the object's AI module changed (AIUpdateInterface::ra3BecomeObjectsAI): its machine (a
 /// SageMachine; else nothing) is the object's machine here from now (xferCRC, describeObject, nativeRow). One AI module: never called
 void ra3SetObjectMachine( const Object *obj, AIStateMachine *machine );
@@ -379,6 +382,7 @@ private:
 	Coord3D m_ra3AdjustTo;
 	std::vector<State *> m_oldRows;		///< while an old save is read: the states it is in that this root has no more
 	Bool m_readsOldRows = FALSE;
+	Bool m_readsRowsOf4 = FALSE;
 	ObjectID m_keptGoalObject;			///< (+144, +148) the goal as a temporary state began, given back as it ends
 	Coord3D m_keptGoalPosition;
 	Int m_calls = 0;								///< (Call) how deep in its own calls it is

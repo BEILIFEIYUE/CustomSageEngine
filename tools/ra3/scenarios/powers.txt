@@ -32,7 +32,7 @@ faction: Japan Allies
 10: spawn i3 me JapanAntiInfantryInfantry near start 600 -300 facing 0
 10: everyone stance HOLD_FIRE
 20: spellbook ability RA3_SpecialPowerJapanAmbush near start 0 600
-20: spellbook ability RA3_SpecialPower_PointDefenseDrones t1
+20: spellbook ability RA3_SpecialPower_PointDefenseDrones near t1 0 0
 20: spellbook ability RA3_SpecialPowerJapanEmperorsResolve_L1 i1
 20: enemyspellbook ability RA3_SpecialPowerCryoSatelliteLvl1 near start 300 300
 # the ambush at once; a drone on each tank within 100 of t1, not on the far one

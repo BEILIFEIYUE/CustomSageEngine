@@ -211,6 +211,7 @@ private:
 	Real speedTo(const Coord3D &to) const;
 	void flyTo(const Coord3D &to);					///< 77B6C0
 	void buildPath(Bool fresh);						///< 760FB0
+	void meetDome();											///< 7D0C10
 	UpdateSleepTime flightUpdate();				///< 7D8670
 	void followTarget();
 	Int advance(Coord3D &at);							///< 6E0FB0
@@ -281,6 +282,7 @@ private:
 	Real m_curveScale = 1.0f;							///< +156: less than 1 nearer than CurveFlattenMinDist
 	Real m_curveHeight[2] = { 0.0f, 0.0f };		///< +160, +164: the two inner points' heights
 	Coord3D m_curveDrift[2];							///< +168, +180: how far they are moved aside
+	Int m_domeStep = -1;									///< +196: the point of its way in the dome it stops at (not saved: found again); -1 none
 	Coord3D m_nextPlace;									///< (the object's +552) where it will be the next frame
 
 	// Shield sphere & magnetic pull state

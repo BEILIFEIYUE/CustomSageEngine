@@ -1341,6 +1341,9 @@ public:
 	virtual void onUnregister( PartitionData *data ) { }
 	virtual void onMoved( PartitionData *data ) { }
 	virtual void onOwnerMayChange( PartitionData *data ) { }
+	/// OpenCNC: the cells one of this shape covers, each once (whole: all its shapes, nullptr: only this one is known). FALSE: as the fills do
+	virtual Bool findCellsCovered( const GeometryInfo *whole, GeometryType type, Bool isSmall, Real major, Real minor, const Coord3D &pos, Real angle,
+		std::vector<PartitionCell *> &cells ) { return FALSE; }
 
 	/// OpenCNC: whether the player does not even see what obj was when he last looked there, with all its cells in the fog
 	virtual Bool isHiddenInFog( const Object *obj, Int playerIndex, Bool everSeen ) const;

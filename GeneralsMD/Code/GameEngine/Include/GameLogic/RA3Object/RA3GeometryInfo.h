@@ -73,6 +73,8 @@ public:
 	/// a geometry's shapes (nullptr: just the one of the engine's fields)
 	static const std::vector<RA3GeometryShape> *shapesOf(const GeometryInfo &g)
 		{ return g.getShapes() ? &static_cast<const ShapeList *>(g.getShapes())->shapes : nullptr; }
+	/// (985EC0) all its shapes as one, at the object's place: the cells it covers, the ground it flattens
+	static void asOneShape(const GeometryInfo &whole, GeometryType &type, Real &major, Real &minor);
 	/// one of its shapes as a geometry of its own and where it is, for an object at pos facing angle
 	static void placeShape(const GeometryInfo &g, size_t i, const Coord3D &pos, Real angle, GeometryInfo &geom, Coord3D &at);
 	/// a geometry with these values as they are (no radius or height clamped) and these shapes

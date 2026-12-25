@@ -270,6 +270,64 @@ void playAttachParentEva(const Object *parent, const AsciiString &ownerEv, const
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+namespace
+{
+/// GGC_RA3_ATTACH_PICK_OLD=1: the best by a full order that ends with the nearest and the lowest id, near by their spheres in 3D, as before
+Bool ra3AttachPickOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_PICK_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// GGC_RA3_ATTACH_CHECKS_OLD=1: the parent's modifiers after the checks, reason 3 for all of them, as before
+Bool ra3AttachChecksOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_CHECKS_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// one it could go to, with what the choice asks of it
+struct Candidate
+{
+	Object *object;
+	Bool own, preferred, marked;
+	Real price, health;
+
+	/// (6F0670, 700610 E1) dearer OR more damaged is enough, so two can each go before the other: the order they are found in then counts
+	Bool goesBefore(const Candidate &other, Bool byHealth) const
+	{
+		if (own != other.own)
+			return own;
+		if (preferred != other.preferred)
+			return preferred;
+		if (byHealth && marked == other.marked && (price > other.price || health < other.health))
+			return TRUE;
+		return !marked && other.marked;
+	}
+};
+
+/// (7189B0 E1) on the ground, from the edge of its own footprint to the other's bounding circle; 0 when they touch
+Real gapOnGround(const Object *from, const Object *to)
+{
+	const GeometryInfo &shape = from->getGeometryInfo();
+	const Coord3D *a = from->getPosition(), *b = to->getPosition(), *ahead = from->getUnitDirectionVector2D();
+	const Real dx = b->x - a->x, dy = b->y - a->y;
+	const Real along = fabsf(dx * ahead->x + dy * ahead->y), across = fabsf(dy * ahead->x - dx * ahead->y);
+	const Real length = shape.getMajorRadius(), width = shape.getMinorRadius();
+	Real gap;
+	if (along <= length)
+		gap = across <= width ? 0.0f : across - width;		// beside it
+	else if (across < width)
+		gap = along - length;		// before or behind it
+	else
+	{
+		const Real way = sqrtf(along * along + across * across);
+		gap = way - (length * along + width * across) / way;		// off a corner
+	}
+	return std::max(0.0f, gap - to->getGeometryInfo().getBoundingCircleRadius());
+}
+} // namespace
+
 void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
@@ -674,6 +732,20 @@ UpdateSleepTime RA3AttachUpdate::update()
 		return UPDATE_SLEEP_FOREVER;
 	}
 	AIUpdateInterface *ai = obj->getAI();
+	const Bool inTurn = ra3AttachChecksOn();
+	if (inTurn)
+	{
+		// (7A9D30, 6F0AA0, 73BC40 E1) the parent's modifiers first, then: out of the master's range 3, inside something 0, forbidden 5
+		ra3Leech(parent);
+		const Bool inside = (d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && parent->isContained();
+		const Int why = ra3OutOfSlaveRange(parent) ? 3 : inside ? 0 : parentHasForbiddenStatus(parent) ? 5 : -1;
+		if (why >= 0)
+		{
+			const Bool listened = m_lastHitMine;
+			detach(parent);
+			return ra3AfterDetach(why, listened);
+		}
+	}
 	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6 / 8; 7A9D30 / 73BC40, E1) unmanned (+620 & 0x20) and idle: reason 5 (dies with
 	// DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS, the terror drone in an emptied vehicle); a move order: 4 (DIE_WHEN_DETACH_ALWAYS only)
 	if (ra3Flags2On())
@@ -699,7 +771,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 	// master's Range (3D, less the parent's radius; whatever its health: t22b-3 1010 off the Vindicator at 226.2), inside
 	// something (UNCONTAINED_ONLY), a ForbiddenParentStatus: let go; healed after its follow (below). GGC_RA3_ATTACH_SCAN_OLD=1:
 	// as before
-	if (ra3ScanOn() && (ra3OutOfSlaveRange(parent) || parentHasForbiddenStatus(parent) ||
+	if (!inTurn && ra3ScanOn() && (ra3OutOfSlaveRange(parent) || parentHasForbiddenStatus(parent) ||
 	    ((d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && parent->isContained())))
 	{
 		detach(parent);
@@ -720,7 +792,8 @@ UpdateSleepTime RA3AttachUpdate::update()
 			return ra3AfterDetach(3);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40)
 		}
 	}
-	ra3Leech(parent);	// (rules 4, E154 12-05, the package 10 B1: AM-13; 7227A0 from 7A9D30, each update with its parent)
+	if (!inTurn)
+		ra3Leech(parent);	// (rules 4, E154 12-05, the package 10 B1: AM-13; 7227A0 from 7A9D30, each update with its parent)
 	if (parent->getBodyModule())
 		if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
 			m_lastHitMine = di->in.m_sourceID == obj->getID();
@@ -1009,6 +1082,8 @@ Bool RA3AttachUpdate::ra3CloseToParent() const
 	if (parent == nullptr)
 		return FALSE;
 	const Real close = getRA3AttachUpdateModuleData()->m_closeEnoughRange;
+	if (ra3AttachPickOn())
+		return gapOnGround(getObject(), parent) < close;	// (73B730 -> 7189B0 E1)
 	return ThePartitionManager->getDistanceSquared(getObject(), parent, FROM_BOUNDINGSPHERE_3D, nullptr) < close * close;
 }
 
@@ -1120,11 +1195,10 @@ UpdateSleepTime RA3AttachUpdate::ra3LetGo( Object *target )
 	* way. None chosen: it looks every IdleScanDelay cut down (5 frames; t22b-1 983 f3160 / 3165, 982 f3161 / 3166; the first
 	* InitialAttachDelay after it is made, as before), from its master's centre within Range in XY (wanted, ra3), for the best:
 	* its own player's first, then one with a ParentStatusToPrefer, then (PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) the most
-	* damaged, then one without a ParentStatus (STAND-IN after those: the nearest to it, the lowest id; the object's +0x430
-	* before the health not known, left out); the one found is marked at once (ParentStatus; t22b-1 987 f3165), its status
+	* damaged or the dearest, then one without a ParentStatus, then as they were found (Candidate); the one found is marked at once (ParentStatus; t22b-1 987 f3165), its status
 	* 102 on (ra3HasParent), and the same update goes on. Chosen, each frame: gone, dead, out of its master's Range (3D, less
 	* its radius), inside something (UNCONTAINED_ONLY), a ForbiddenParentStatus, idle with DETACH_WHEN_IDLE: given up;
-	* within CloseEnoughRange (their bounding spheres in 3D, STAND-IN of 7189B0): attached (t22b-1 f3181); else after it
+	* within CloseEnoughRange (gapOnGround): attached (t22b-1 f3181); else after it
 	* (ra3Follow; GGC_RA3_ATTACH_MOVEGATE_OLD=1: when idle and every half second, as before); healed: given up */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3AttachUpdate::ra3Scan()
@@ -1146,6 +1220,8 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 		m_nextScan = now + d->m_ra3IdleScanFrames;
 		const Bool byHealth = (d->m_flags & RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) != 0;
 		const Bool usePurchasePrice = RA3ObjectExtension::purchasePriceOn();
+		const Bool pickNew = ra3AttachPickOn();
+		std::vector<Candidate> candidates;
 		Object *best = nullptr;
 		Bool bestOwn = FALSE, bestPreferred = FALSE, bestMarked = FALSE;
 		Real bestRatio = 0, bestPrice = 0, bestDist = 0;
@@ -1166,6 +1242,11 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 					marked = TRUE;
 			const Real ratio = byHealth ? healthRatio(o) : 0.0f;
 			const Real price = usePurchasePrice ? RA3ObjectExtension::purchasePrice(o) : 0.0f;
+			if (pickNew)
+			{
+				candidates.push_back({ o, own, preferred, marked, price, ratio });
+				continue;
+			}
 			const Real dist = distance2D(o, obj);
 			Bool better = TRUE;
 			if (best == nullptr)
@@ -1197,6 +1278,14 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 				bestDist = dist;
 			}
 		}
+		if (!candidates.empty())
+		{
+			// (797AF0 E1) sorted one by one as they were found; the first is taken
+			for (size_t i = 1; i < candidates.size(); ++i)
+				for (size_t k = i; k > 0 && candidates[k].goesBefore(candidates[k - 1], byHealth); --k)
+					std::swap(candidates[k], candidates[k - 1]);
+			best = candidates.front().object;
+		}
 		if (best == nullptr)
 			return UPDATE_SLEEP(d->m_ra3IdleScanFrames);
 		m_goingTo = best->getID();
@@ -1213,7 +1302,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 		return ra3LetGo(target);
 	// (GGC_RA3_ATTACH_MOVEGATE_OLD=1: it keeps its height on the way, so the attach as before: XY less the parent's edge)
 	const Real edge = (d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
-	const Bool within = ra3GateOn() ?
+	const Bool within = ra3AttachPickOn() ? gapOnGround(obj, target) < d->m_closeEnoughRange : ra3GateOn() ?
 		ThePartitionManager->getDistanceSquared(obj, target, FROM_BOUNDINGSPHERE_3D, nullptr) < d->m_closeEnoughRange * d->m_closeEnoughRange :
 		distance2D(obj, target) - edge <= d->m_closeEnoughRange;
 	if (within)

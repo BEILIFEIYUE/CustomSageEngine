@@ -23,6 +23,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/GameUtility.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/BuildAssistant.h"
 #include "Common/Energy.h"
@@ -52,6 +53,7 @@
 #include "GameLogic/Module/ObjectDefectionHelper.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/SlavedUpdate.h"
@@ -199,26 +201,48 @@ Bool RA3ObjectExtension::attacksThroughOther(AbleToAttackType t, const Object *t
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (538C50, B18AE0, E1) the radar of the one at this machine shows a hurt of his own and of his allies', whoever did it but its owner. Not
+/// a penalty, healing or a fade, nor what is UNATTACKABLE and MOVE_ONLY. GGC_RA3_RADAR_ALLY_OLD=1: only his own, by an enemy
+Bool RA3ObjectExtension::warnsOnRadar(const DamageInfo *damageInfo) const
+{
+	const DamageInfoInput &in = damageInfo->in;
+	const Player *owner = m_object->getControllingPlayer(), *viewer = rts::getObservedOrLocalPlayer_Safe();
+	if (owner == nullptr || viewer == nullptr || damageInfo->out.m_actualDamageDealt <= 0.0f || m_object->friend_getRadarData() == nullptr)
+		return FALSE;
+	if (in.m_damageType == DAMAGE_PENALTY || in.m_damageType == DAMAGE_HEALING || in.m_deathType == DEATH_FADED ||
+			BitIsSet( in.m_sourcePlayerMask, owner->getPlayerMask() ))
+		return FALSE;
+	if (in.m_ra3SubType == 2 || in.m_underAttackSilent)		// (DamageSubType SELF; a weapon that keeps quiet)
+		return FALSE;
+	const ThingTemplate *kind = m_object->getTemplate();
+	if (RA3GameObjectTemplate::isNamedKindOf( kind, "UNATTACKABLE" ) && RA3GameObjectTemplate::isNamedKindOf( kind, "MOVE_ONLY" ))
+		return FALSE;
+	return owner == viewer || owner->getRelationship( viewer->getDefaultTeam() ) == ALLIES;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (7D2310, E1) what protects it, then its body. The push of a blast is a nugget's of its own (778D00), not the damage's. (OpenCNC:
 	* the radar's warning) */
-Bool RA3ObjectExtension::attemptDamage(DamageInfo *damageInfo)
+void RA3ObjectExtension::attemptDamage(DamageInfo *damageInfo)
 {
-	if (!ownRules())
-		return FALSE;
 	if (takeDamage(damageInfo))
-		return TRUE;
+		return;
 	if (BodyModuleInterface *body = m_object->getBodyModule())
 		body->attemptDamage( damageInfo );
 
 	const Player *owner = m_object->getControllingPlayer();
 	const DamageType type = damageInfo->in.m_damageType;
-	if (damageInfo->out.m_actualDamageDealt > 0.0f && type != DAMAGE_PENALTY && type != DAMAGE_HEALING && !holdsRadarEvent(damageInfo) &&
+	if (isNew( GGC_LOGIC_ENV("GGC_RA3_RADAR_ALLY_OLD") ))
+	{
+		if (warnsOnRadar( damageInfo ))
+			TheRadar->tryUnderAttackEvent( m_object );
+	}
+	else if (damageInfo->out.m_actualDamageDealt > 0.0f && type != DAMAGE_PENALTY && type != DAMAGE_HEALING && !holdsRadarEvent(damageInfo) &&
 			owner && !BitIsSet(damageInfo->in.m_sourcePlayerMask, owner->getPlayerMask()) && m_object->friend_getRadarData() != nullptr &&
 			m_object->isLocallyControlled() && !m_object->isKindOf( KINDOF_NO_ATTACK_WARNING ))
 		TheRadar->tryUnderAttackEvent( m_object );
 
 	damaged(damageInfo);
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -232,6 +256,8 @@ void RA3ObjectExtension::runDieModules(const DamageInfo *damageInfo)
 		TheGameLogic->destroyObject( m_object );
 		return;
 	}
+	// Not here: 1.12 then asks each module for an AI and that for one step more (its slot 166). Only DozerAIUpdate's is not empty (7A8940: what it
+	// was building is killed too); no object of Red Alert 3 has a DozerAIUpdate
 	for (BehaviorModule **m = m_object->getBehaviorModules(); *m; ++m)
 		if (DieModuleInterface *dies = (*m)->getDie())
 			dies->onDie( damageInfo );
@@ -256,15 +282,14 @@ void RA3ObjectExtension::diedInside()
 	* looked at again; its team hears of it; the announcement. Not here: a building given up while it is built (model condition 169, status
 	* 89), what a mood shows (362). OpenCNC: the radar, the one that made it, the engine's announcements and idle workers. (No booby trap and no
 	* hole that builds it again: no module read here makes them) */
-Bool RA3ObjectExtension::die(DamageInfo *damageInfo)
+void RA3ObjectExtension::die(DamageInfo *damageInfo)
 {
-	if (!ownRules())
-		return FALSE;
 	Object *obj = m_object;
 #if defined(RTS_DEBUG)
 	DEBUG_ASSERTCRASH(obj->m_hasDiedAlready == false, ("RA3ObjectExtension::die has been called multiple times"));
 	obj->m_hasDiedAlready = true;
 #endif
+	giveUpBuilding();
 	dying( damageInfo );
 	runDieModules( damageInfo );
 	diedModules( damageInfo );
@@ -297,7 +322,6 @@ Bool RA3ObjectExtension::die(DamageInfo *damageInfo)
 	}
 	if (owner != nullptr)
 		TheInGameUI->removeIdleWorker( obj, owner->getPlayerIndex() );
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -354,42 +378,39 @@ void RA3ObjectExtension::scoreOnce(const Object *victim)
 //-------------------------------------------------------------------------------------------------
 /** Red Alert 3: scoreOnce. (Command & Conquer 3; GGC_RA3_SCORE_ONCE_OLD=1) each time, for a playable side's loss; a squad's members give the
 	* experience, itself the rest, once its last one is dead */
-Bool RA3ObjectExtension::scoreTheKill(const Object *victim)
+void RA3ObjectExtension::scoreTheKill(const Object *victim)
 {
-	if (!ownRules())
-		return FALSE;
 	if (scoresOnce())
 	{
 		scoreOnce( victim );
-		return TRUE;
+		return;
 	}
 	Player *loser = victim->getControllingPlayer();
 	if (!loser->isPlayableSide())
-		return TRUE;
+		return;
 	const RA3ObjectExtension *of = get(victim);
 	const Bool member = of && of->isSquadMember();
 	const Bool squad = of && of->isSquad();
 	if (victim->isKindOf( KINDOF_IGNORED_IN_GUI ) && !member)
-		return TRUE;
+		return;
 	if (!member)
 		loser->getScoreKeeper()->addObjectLost(victim);
 
 	Player *killer = m_object->getControllingPlayer();
 	if (m_object->getRelationship(victim) != ENEMIES || killer == loser)
-		return TRUE;
+		return;
 	if (killer && !member)
 	{
 		killer->getScoreKeeper()->addObjectDestroyed(victim);
 		killer->addSkillPointsForKill(m_object, victim);
 	}
 	if (squad || gainExperience(victim))
-		return TRUE;
+		return;
 
 	// one with an engine's tracker of experience
 	ExperienceTracker *own = m_object->getExperienceTracker();
 	if (own && own->isAcceptingExperiencePoints() && !victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && victim->getExperienceTracker())
 		own->addExperiencePoints( victim->getExperienceTracker()->getExperienceValue( m_object ) );
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -425,8 +446,6 @@ Bool RA3ObjectExtension::mayAttack() const
 	* OpenCNC: what the original does not ask (the disabled types, the turrets) as before */
 Bool RA3ObjectExtension::isAbleToAttack(Bool &able) const
 {
-	if (!ownRules())
-		return FALSE;
 	if (asksLess())
 	{
 		able = mayAttack();
@@ -497,10 +516,8 @@ Bool RA3ObjectExtension::heldBackAsZeroHour(Bool freeze) const
 
 //-------------------------------------------------------------------------------------------------
 /** its modules, then what it gives its player of power. (OpenCNC: an upgrade's part comes and goes with it) */
-Bool RA3ObjectExtension::disabledEdge(Bool becomingDisabled)
+void RA3ObjectExtension::disabledEdge(Bool becomingDisabled)
 {
-	if (!ownRules())
-		return FALSE;
 	for (BehaviorModule **m = m_object->getBehaviorModules(); *m; ++m)
 		(*m)->onDisabledEdge( becomingDisabled );
 
@@ -508,7 +525,6 @@ Bool RA3ObjectExtension::disabledEdge(Bool becomingDisabled)
 	Player *owner = m_object->getControllingPlayer();
 	if (made > 0 && owner != nullptr && !countsPower())		// (else counted as each type comes and goes: disabledDone, enabled)
 		owner->getEnergy()->adjustPower( made + getUpgradedEnergyBonus(), !becomingDisabled );
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -532,10 +548,8 @@ void RA3ObjectExtension::captured(Player *oldOwner, Player *newOwner)
 	* its modules are told, its place looks again, UNSELLABLE of a script goes; the skirmish AI keeps the building (it notes it).
 	* No order: that is the defection's (7AEDB0). GGC_RA3_CAPTURE_ORDER_OLD=1: it stops here, but for a script's handing over (7AE280).
 	* OpenCNC: a capture is counted for the statistics here, as before (the original's count of them was not found) */
-Bool RA3ObjectExtension::capture(Player *oldOwner, Player *newOwner)
+void RA3ObjectExtension::capture(Player *oldOwner, Player *newOwner)
 {
-	if (!ownRules())
-		return FALSE;
 	const Bool handedOver = RA3Scripts::handingOver();
 	AIUpdateInterface *ai = m_object->getAIUpdateInterface();
 	if (ai && oldOwner != newOwner && !handedOver && !keepsItsOrders())
@@ -549,19 +563,15 @@ Bool RA3ObjectExtension::capture(Player *oldOwner, Player *newOwner)
 		if (!keeps)
 			TheBuildAssistant->sellObject( m_object );
 	}
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (7AEDB0, E1) not one in a container, being built or sold, or already that team's; whoever controls it lets go; its production is given
 	* back; undetected for a while; the new team; it stops; it shows it (a flash, a sound); who is inside comes out; what is parked goes
 	* along. (Command & Conquer 3, 650DC4) (OpenCNC: the radar's warning, the unit's voice) */
-Bool RA3ObjectExtension::defect(Team *newTeam, UnsignedInt detectionTime)
+void RA3ObjectExtension::defect(Team *newTeam, UnsignedInt detectionTime)
 {
-	if (!ownRules())
-		return FALSE;
 	defectTo( newTeam, detectionTime, FALSE, FALSE );
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -589,7 +599,9 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 	RA3TemporaryOwnerSpecialPower::onDefecting( obj );
 	if (RA3AIUpdateInterface *own = RA3AIUpdateInterface::of( obj ))
 		own->combinedDefect( newTeam );		// (655CEB) those that are one with it go too
-	if (ProductionUpdateInterface *production = obj->getProductionUpdateInterface())
+	if (isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_QUEUE_OLD") ))
+		RA3ProductionUpdate::giveUpFirstQueue( obj );
+	else if (ProductionUpdateInterface *production = obj->getProductionUpdateInterface())
 		production->cancelAndRefundAllProduction();
 	newPilot( obj );
 	if (obj->friend_getRadarData() && newTeam->getControllingPlayer()->isPlayableSide() && before->getControllingPlayer()->isPlayableSide())

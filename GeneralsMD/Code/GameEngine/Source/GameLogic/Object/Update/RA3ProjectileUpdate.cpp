@@ -37,6 +37,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
@@ -227,7 +228,7 @@ void RA3ProjectileUpdate::turnTo(const Coord3D &place)
 
 //-------------------------------------------------------------------------------------------------
 /** its machine enters state 1. A bomb (6EA550, E1) has its InitialSpeed, and when a bridge is over or under it its goal is the deck there
-	* (85FE30: the first of them; after them it asks the walls and the map's other decks, 692290, not here). A shell (709680, 6EA4A0, E1 + E2) goes the way its nose points, not to its goal, in a whole number of
+	* (85FE30: the first of them. What it asks after them, 692290, is empty in 1.12: its lists have no writer, E2). A shell (709680, 6EA4A0, E1 + E2) goes the way its nose points, not to its goal, in a whole number of
 	* steps for that way, none shorter than MuzzleVelocity */
 //-------------------------------------------------------------------------------------------------
 void RA3ProjectileUpdate::start(const Coord3D &goal, const Coord3D &from)
@@ -278,7 +279,8 @@ Bool RA3ProjectileUpdate::isAtItsGoal() const
 /** 7D3BE0 (E1, E2): a frame of a bomb's fall; TRUE: that was it. It asks before it moves: as low as MinDetonationHeight (709610: over the
 	* water, the ground, or its bridge), touching its target (6FBE70), at its goal. Then faster by Acceleration up to TerminalVelocity,
 	* straight down (6EA600: what one of the OCL's wrecks has sideways is RA3ShipSlowDeathBehavior's), and its nose down by
-	* RotationSpeedPerSecond until TerminalRotation (7B56C0). (Not here: 7D3B60, an EncloseBehavior it falls into, not in the data) */
+	* RotationSpeedPerSecond until TerminalRotation (7B56C0). It ends
+	* the frame after it came into a dome it was not dropped in, or out of the one it was (7D3B60: by where it was a frame ago) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ProjectileUpdate::fall()
 {
@@ -293,7 +295,8 @@ Bool RA3ProjectileUpdate::fall()
 	if (d->m_minDetonationHeight >= at.z - under)
 		return TRUE;
 	const Object *target = TheGameLogic->findObjectByID(m_victimID);
-	if ((target != nullptr && RA3ContactManager::meet(target, obj, 0)) || isAtItsGoal())
+	if ((target != nullptr && RA3ContactManager::meet(target, obj, 0)) || isAtItsGoal() ||
+			(RA3EncloseUpdate::zonesOn() && RA3EncloseUpdate::placeInOtherZone(obj, RA3ObjectExtension::poseLast(obj))))
 		return TRUE;
 
 	m_bombSpeed = min(m_bombSpeed + d->m_bombAccel, d->m_bombTerminal);

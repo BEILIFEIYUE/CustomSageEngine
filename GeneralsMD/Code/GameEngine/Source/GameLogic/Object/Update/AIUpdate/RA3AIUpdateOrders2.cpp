@@ -41,6 +41,8 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3StateMachine.h"
+#include "GameLogic/RA3TargetRecord.h"
+#include "GameLogic/RA3Orders.h"
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
@@ -144,7 +146,7 @@ void RA3AIUpdateInterface::startRoot( AIStateType state, CommandSourceType cmdSo
 /// (717480, E1: 831880 for the AI's own target, 6F8A20 for each weapon slot's turret) they aim at it before the attack's state begins
 void RA3AIUpdateInterface::giveTarget( Object *victim )
 {
-	if (getCurrentVictim() != victim)
+	if (getCurrentVictim() != victim || RA3TargetRecord::on())
 		setCurrentVictim(victim);
 	const WhichTurretType turret = getWhichTurretForCurWeapon();
 	if (turret != TURRET_INVALID)
@@ -160,11 +162,12 @@ void RA3AIUpdateInterface::privateMoveToPosition( const Coord3D *pos, CommandSou
 {
 	if (!mayBeSent())
 		return;
-	// a module's move is an order as any other, whatever the unit does. Not one given inside this unit's own update: a temporary one for
-	// 20 seconds, as before (the original keeps a command given while the root runs, 787500 machine+121, and gives it at the next
-	// update: not here yet). GGC_RA3_ORD_AIMOVE_OLD=1: every such move of a busy unit is a temporary one
+	// a move of a module's or of its own states' is an order as any other (787500: one that comes while the root runs waits: ra3KeepsForNow).
+	// GGC_RA3_ORD_RUNNING_KEEP_OLD=1: one inside its own update is a temporary move for 20 seconds, as an ability's
+	// way to its target still is (the original's has a machine of its own for it); GGC_RA3_ORD_AIMOVE_OLD=1: every one of a busy
+	// unit's modules is
 	const Bool fromItself = cmdSource == CMD_FROM_AI && !isIdle() && !isNewOrderFromAI();
-	const Bool temporary = fromItself && (m_isInUpdate || !asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_AIMOVE_OLD")));
+	const Bool temporary = fromItself && ((m_isInUpdate && (!ra3OwnMovesKept() || RA3Orders::givingAbilityApproach())) || !asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_AIMOVE_OLD")));
 	if (!temporary)
 		getStateMachine()->clear();
 	setGoalPositionClipped(pos, cmdSource);
@@ -329,7 +332,8 @@ void RA3AIUpdateInterface::privateFollowPathAppend( const Coord3D *pos, CommandS
 	the goal; AI+80; state 10; the shots to that weapon; its friends told (NotifyWhenAttackingBehavior, 72CD70).
 	GGC_RA3_ORD_TARGET_OLD=1: they aim when the state begins. GGC_RA3_ORD_SHOTS_OLD=1: the shots to the weapon the state chose.
 	GGC_RA3_ORD_NOTIFY_OLD=1: the friends hear of it at that module's next update.
-	Not here: its return while a machine waits to replace the root (AI+64), which nothing sets */
+	Not here: its return while a machine waits to replace the root (AI+64), which nothing sets; nor the object's +1168 put to 0, the one an attack
+	on a team keeps to (8361E0): the whole program writes nothing but 0 there (its making, 76E690, 7F10C0, 8361E0, E2) */
 void RA3AIUpdateInterface::privateAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource )
 {
 	if (victim == nullptr || offMapForAttack())
@@ -436,6 +440,8 @@ void RA3AIUpdateInterface::privateAttackPosition( const Coord3D *pos, Int maxSho
 	root->clear();
 	destroyPath();
 	setGoalPositionClipped(&at, cmdSource);
+	if (RA3TargetRecord *chooser = ra3TargetRecord())
+		chooser->givePlace(at);
 	startRoot(AI_ATTACK_POSITION, cmdSource);
 	root->setGoalObject(nullptr);
 	chooseWeaponForPosition(cmdSource);

@@ -203,6 +203,10 @@ public:
 	/// OpenCNC (rules 4, r28 B 8.10): Flags IGNORE_WALL_RELATIONSHIP (the template's +172 bit 10): 713950 item 4 lets a wall
 	/// victim through whatever the relationship (RA3CrushRules.cpp, ra3WeaponAffectsVictim)
 	Bool isRA3IgnoreWallRelationship() const { return m_ra3IgnoreWallRelationship; }
+	/// Flags IGNORE_ENCLOSURE_CHECK (the template's +172 bit 11; 7D7B30 E1): its shots at a place pass the domes
+	Bool isRA3IgnoreEnclosure() const { return m_ra3IgnoreEnclosure; }
+	/// (7142D0, E1) what its nuggets would do to that object now, each by its own filters, added up; RA3WeaponEffectNugget::estimateAll
+	Real ra3EstimateNuggets(const Object *source, const Object *victim, const WeaponBonus &bonus) const;
 	/// OpenCNC (rules 4, result-A package 2 A; R40A-2 / R41B-1, E1 + E2): HoldDuringReload (the template's +297): its unit
 	/// frozen while it reloads (7BDF60; Weapon::reloadWithBonus, AIUpdateInterface::ra3StartFreezeFrom)
 	Bool isRA3HoldDuringReload() const { return m_ra3HoldDuringReload; }
@@ -277,6 +281,8 @@ public:
 	/// OpenCNC (R11.2 (4)): Red Alert 3's weapons: whether one of its nuggets is legal against the object and counts as an
 	/// attack (WeaponNuggetCheck; one without nuggets: always)
 	Bool ra3NuggetsAllow(const Object *victim, const Object *source, Int depth = 0, Bool isForced = FALSE) const;
+	/// its nuggets in the data's order (not owned)
+	const std::vector<const class RA3WeaponEffectNugget*> &getNuggets() const { return m_nuggets; }
 	/// whether the importer gave its nuggets (RA3Nuggets = Yes, then an RA3Nugget block for each)
 	Bool hasRA3Nuggets() const { return m_ra3NuggetsGiven; }
 	/// OpenCNC (R11.2 (5)): Red Alert 3's minimum range as its slots choose by it (MinimumAttackRange - 5, at least 0)
@@ -404,6 +410,7 @@ private:
 	Bool m_ra3NeedsLineOfSight = FALSE;	///< (F3-3) isRA3AttackNeedsLineOfSight
 	Bool m_ra3LineOfSightFlag = FALSE;	///< (E89) isRA3LineOfSightFlag
 	std::vector<AsciiString> m_ra3IncompatibleModifiers;	///< (E101) getRA3IncompatibleModifiers
+	Bool m_ra3IgnoreEnclosure = FALSE;		///< isRA3IgnoreEnclosure
 	Bool m_ra3IgnoreWallRelationship = FALSE;	///< (r28 B 8.10) isRA3IgnoreWallRelationship
 	Bool m_ra3HoldDuringReload = FALSE;	///< (result-A package 2 A) isRA3HoldDuringReload
 	Bool m_ra3ForceEmptyClip = FALSE;	///< (result-A package 2 B) isRA3ForceEmptyEntireClip

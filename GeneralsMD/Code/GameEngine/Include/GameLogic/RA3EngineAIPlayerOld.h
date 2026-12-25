@@ -48,7 +48,7 @@ public:
 	virtual void repairStructure( ObjectID structure ) override;
 	virtual void selectSkillset( Int skillset ) override;
 	virtual Bool isMakingTeam( const Team *team ) const override;
-	virtual void xferOrdered( Xfer *xfer ) override;
+	virtual void xferOrdered( Xfer *xfer, XferVersion version ) override;
 
 protected:
 	explicit RA3EngineAIOld( Player *p ) : Base(p) {}

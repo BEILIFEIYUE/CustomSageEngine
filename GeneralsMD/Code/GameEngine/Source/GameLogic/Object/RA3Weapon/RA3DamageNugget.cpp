@@ -23,6 +23,8 @@
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3DamageNugget.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3ArmorTemplate.h"
 
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
@@ -71,6 +73,22 @@ Bool RA3DamageNugget::logDamage()
 	return on;
 }
 
+/** (714620) Damage, by the first Scalar whose filter takes the kind (its relationships not asked; one with a RequiredUpgrade does not
+	* count: the import leaves those out), by the armour's part for the DamageType */
+Real RA3DamageNugget::estimateOnTemplate(const RA3ArmorTemplate *armor, const ThingTemplate *victim) const
+{
+	const Real byArmor = armor ? armor->coefficientForRA3Type(RA3ArmorTemplate::mapEngineDamageToRA3(m_damageType), TRUE, TRUE) : 1.0f;
+	Real byScalar = 1.0f;
+	if (victim)
+		for (const RA3DamageScalar &s : m_scalars)
+			if (s.filter.matchesTemplate(victim, nullptr, nullptr, TRUE))
+			{
+				byScalar = s.raw >= 0.0f ? s.raw : s.scalar;
+				break;
+			}
+	return m_amount * byScalar * byArmor;
+}
+
 void RA3DamageNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 {
 	m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
@@ -115,13 +133,7 @@ Bool RA3DamageNugget::legalAgainst(const Object *source, const Object *victim, I
 {
 	// what it would do there: Amount, times the first Scalar that takes it, by the victim's armour (0x75B330,
 	// ActiveBody 0x764DD0: healing one at full health is nothing)
-	Real amount = m_amount;
-	for (const RA3DamageScalar &d : m_scalars)
-		if (d.filter.matches(victim, source))
-		{
-			amount *= d.scalar;
-			break;
-		}
+	const Real amount = scaled(m_amount, victim, source);
 	if (amount <= 0.0f)
 		return FALSE;
 	if (m_damageType == DAMAGE_HEALING)
@@ -138,6 +150,54 @@ Bool RA3DamageNugget::legalAgainst(const Object *source, const Object *victim, I
 	return victim->estimateDamage(info) > 0.0f;
 }
 
+Real RA3DamageNugget::scaled(Real amount, const Object *victim, const Object *source) const
+{
+	for (const RA3DamageScalar &d : m_scalars)
+		if (d.filter.matches(victim, source))
+			return amount * (d.raw >= 0.0f && ra3RawScalarOn() ? d.raw : d.scalar);
+	return amount;
+}
+
+/** 75BA40 (E1): what it would do to that object now: when it takes it, 75B330's damage without a way to fall off over, by the body's
+	* own estimate */
+Real RA3DamageNugget::estimate(const RA3WeaponHitContext &hit, const Object *victim) const
+{
+	if (!takes(hit, victim))
+		return 0.0f;
+	Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+	const ObjectID creditID = creditOf(source, hit.sourceID);
+	DamageInfoInput info;
+	info.m_damageType = m_damageType;
+	info.m_deathType = m_deathType;
+	info.m_sourceID = creditID;
+	info.m_amount = multiplied(hit, scaled(m_amount, victim, attackerOf(hit)), m_damageType, source, creditID);
+	return victim->estimateDamage(info);
+}
+
+/** 75B330 (E1): the DAMAGE_MULT of whose shot it is; when he has none and is himself a projectile or one that hands its experience on to
+	* its producer (KindOf 209: the attack drones), his producer's. Never both. GGC_RA3_DAMAGE_MULT_WHO_OLD=1: a projectile's shooter's on
+	* top of its own, nobody else's producer's */
+static Real producersShare(const Object *source, ObjectID creditID, ObjectID sourceID)
+{
+	const Int DAMAGE_MULT = SageAttributeModifierPool::DAMAGE_MULT;
+	auto its = [DAMAGE_MULT](const Object *o, Real &fold) -> Bool
+	{
+		const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(o);
+		return pool != nullptr && pool->fold(DAMAGE_MULT, fold);
+	};
+	const Bool shot = source->isKindOf(KINDOF_PROJECTILE) && creditID != sourceID;
+	const Object *who = shot ? TheGameLogic->findObjectByID(creditID) : source;	// (its own is in the bonus already)
+	Real fold = 1.0f;
+	if (who == nullptr)
+		return 1.0f;
+	if (its(who, fold))
+		return shot ? fold : 1.0f;
+	static const Int s_passes = RA3GameObjectTemplate::kindOfBit("PASS_EXPERIENCE_TO_PRODUCER");
+	if (!who->isKindOf(KINDOF_PROJECTILE) && !RA3GameObjectTemplate::of(who->getTemplate()).hasKindOfBit(s_passes))
+		return 1.0f;
+	return its(TheGameLogic->findObjectByID(who->getProducerID()), fold) ? fold : 1.0f;
+}
+
 Real RA3DamageNugget::multiplied(const RA3WeaponHitContext &hit, Real amount, DamageType damageType, Object *source, ObjectID creditID)
 {
 	// the shooter's damage bonus (Red Alert 3: its DAMAGE_MULT attribute modifiers, Weapon::computeBonus); a
@@ -148,6 +208,9 @@ Real RA3DamageNugget::multiplied(const RA3WeaponHitContext &hit, Real amount, Da
 	// discharge's progress, an overcharge's charge: RA3Weapon::ra3FireScalarNow, 1 otherwise), not on healing
 	if (damageType != DAMAGE_HEALING)
 		amount *= RA3Weapon::ra3FireScalarNow();
+	const char *whoOld = GGC_LOGIC_ENV("GGC_RA3_DAMAGE_MULT_WHO_OLD");
+	if (Sage::isRedAlert3Family() && !(whoOld != nullptr && whoOld[0] == '1'))
+		return source != nullptr ? amount * producersShare(source, creditID, hit.sourceID) : amount;
 	if (source && source->isKindOf(KINDOF_PROJECTILE) && creditID != hit.sourceID)
 		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(TheGameLogic->findObjectByID(creditID)))
 			amount *= pool->multiplier(SageAttributeModifierPool::DAMAGE_MULT);
@@ -327,7 +390,8 @@ void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			}
 			return;
 		}
-		if (byAnti && !antiMaskTakes(hit.weapon, victim))
+		// (7BE800, 7BE8D0: slot 1, 79C150, of each) and its armour lets some of it through
+		if (landsOwn() ? !takes(hit, victim) : byAnti && !antiMaskTakes(hit.weapon, victim))
 		{
 			if (logDamage())
 				fprintf(stderr, "[ra3damage] frame %u %s: not %s (what it can target)\n", TheGameLogic->getFrame(),

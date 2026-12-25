@@ -695,6 +695,8 @@ protected:
 
 	void updateTriggerAreaFlags();
 	void setTriggerAreaFlagsForChangeInPosition();
+	/// the engine's helpers, into the list of modules from `next` on; its end. Without the general ones, without the two for weapons
+	BehaviorModule **makeHelpers(const ThingTemplate *tt, BehaviorModule **next, Bool general, Bool weapons);
 
 	/// Look and unlook are protected.  They should be called from Object::reasonToLook.  Like Capture, or death.
 	void look();

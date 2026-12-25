@@ -41,7 +41,10 @@
 
 #pragma once
 
+#include <map>
+
 #include "Common/AsciiString.h"
+#include "Common/GameType.h"
 
 class Object;
 
@@ -57,4 +60,7 @@ public:
 	static void powerChanged(Object *obj, Bool powered);
 	/// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-1) OnGenericEvent(self, eventType, data) (a disguise put on: onDisguiseAs)
 	static void genericEvent2(Object *obj, const char *eventType, const char *data);
+	/// (983700, 5AFB20) from now on this event list answers instead of its own; a name that is no list: none does. Only for an object that has a
+	/// LUAEventList module. By object: saved, and forgotten with the game (RA3GroupOrders)
+	static std::map<ObjectID, AsciiString> &givenLists();
 };
