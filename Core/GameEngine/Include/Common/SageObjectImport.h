@@ -1901,6 +1901,8 @@ struct BinaryContainFamilySpec
 	bool hasEntryPosition = false;
 	float entryX = 0.0f, entryY = 0.0f, entryZ = 0.0f;
 	uint32_t exitDelayFrames = 0;
+	bool deleteRemoved = false;
+	std::string tunnelMasterObject;
 	bool ra3Contestable = false;
 	std::vector<std::string> ra3RequiredClearingStatus;
 	std::vector<std::string> ra3ForbiddenContainerStatus;

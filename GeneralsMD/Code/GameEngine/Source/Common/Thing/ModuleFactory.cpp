@@ -358,6 +358,9 @@
 #include "GameLogic/Module/RA3InactiveBody.h"
 #include "GameLogic/Module/RA3SupplyCenterCreate.h"
 #include "GameLogic/Module/CC3SupplyCenterCreate.h"
+#include "GameLogic/Module/RA3HordeContainers.h"
+#include "GameLogic/Module/RA3MinefieldBehavior.h"
+#include "GameLogic/Module/CC3MinefieldBehavior.h"
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
@@ -1113,6 +1116,11 @@ void ModuleFactory::init()
 	addModule( RA3InactiveBody );
 	addModule( RA3SupplyCenterCreate );
 	addModule( CC3SupplyCenterCreate );
+	addModule( RA3MinefieldBehavior );
+	addModule( CC3MinefieldBehavior );
+	addModule( RA3HordeTransportContain );
+	addModule( RA3HordeGarrisonContain );
+	addModule( RA3TunnelContain );
 
 }
 

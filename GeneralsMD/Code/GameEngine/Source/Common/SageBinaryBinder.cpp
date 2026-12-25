@@ -1997,7 +1997,10 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 	const bool isRA3Contain =
 		className == "RA3OpenContain" ||
 		className == "RA3TransportContain" ||
+		className == "RA3HordeTransportContain" ||
 		className == "RA3GarrisonContain" ||
+		className == "RA3HordeGarrisonContain" ||
+		className == "RA3TunnelContain" ||
 		className == "RA3ContestableGarrisonContain" ||
 		className == "RA3EngineerContain" ||
 		className == "RA3InfiltratorContain" ||
@@ -2069,7 +2072,7 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 		if (src.hasDieMux)
 			bindRA3DieMuxData(src.dieMux, oc->m_dieMuxData);
 
-		if (className == "RA3TransportContain")
+		if (className == "RA3TransportContain" || className == "RA3HordeTransportContain")
 		{
 			RA3TransportContainModuleData *tc = static_cast<RA3TransportContainModuleData *>(md);
 			if (src.hasSlots) tc->m_slotCapacity = src.slots;
@@ -2092,7 +2095,27 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			if (src.hasDelayExitInAir) tc->m_isDelayExitInAir = src.delayExitInAir ? TRUE : FALSE;
 			return;
 		}
-		if (className == "RA3GarrisonContain" || className == "RA3ContestableGarrisonContain")
+		if (className == "RA3TunnelContain")
+		{
+			RA3TunnelContainModuleData *tuc = static_cast<RA3TunnelContainModuleData *>(md);
+			if (src.hasExitOffset)
+			{
+				tuc->m_exitOffset.x = SageBinaryBinder::iniQuantizeNum(src.exitOffsetX);
+				tuc->m_exitOffset.y = SageBinaryBinder::iniQuantizeNum(src.exitOffsetY);
+				tuc->m_exitOffset.z = SageBinaryBinder::iniQuantizeNum(src.exitOffsetZ);
+			}
+			if (src.hasEntryPosition)
+			{
+				tuc->m_entryPosition.x = SageBinaryBinder::iniQuantizeNum(src.entryX);
+				tuc->m_entryPosition.y = SageBinaryBinder::iniQuantizeNum(src.entryY);
+				tuc->m_entryPosition.z = SageBinaryBinder::iniQuantizeNum(src.entryZ);
+			}
+			tuc->m_exitDelay = src.exitDelayFrames;
+			tuc->m_deleteRemoved = src.deleteRemoved ? TRUE : FALSE;
+			tuc->m_masterObject = src.tunnelMasterObject.c_str();
+			return;
+		}
+		if (className == "RA3GarrisonContain" || className == "RA3ContestableGarrisonContain" || className == "RA3HordeGarrisonContain")
 		{
 			RA3GarrisonContainModuleData *gc = static_cast<RA3GarrisonContainModuleData *>(md);
 			if (src.hasMobileGarrison) gc->m_mobileGarrison = src.mobileGarrison ? TRUE : FALSE;
@@ -2106,6 +2129,23 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			if (src.hasImmuneToClearBuilding) gc->m_immuneToClearBuildingAttacks = src.immuneToClearBuilding ? TRUE : FALSE;
 			if (src.hasIsEnclosingContainer) gc->m_isEnclosingContainer = src.isEnclosingContainer ? TRUE : FALSE;
 			if (src.hasPassengersHoldFire) gc->m_passengersHoldFire = src.passengersHoldFire ? TRUE : FALSE;
+			if (className == "RA3HordeGarrisonContain")
+			{
+				RA3HordeGarrisonContainModuleData *hg = static_cast<RA3HordeGarrisonContainModuleData *>(md);
+				if (src.hasExitOffset)
+				{
+					hg->m_exitOffset.x = SageBinaryBinder::iniQuantizeNum(src.exitOffsetX);
+					hg->m_exitOffset.y = SageBinaryBinder::iniQuantizeNum(src.exitOffsetY);
+					hg->m_exitOffset.z = SageBinaryBinder::iniQuantizeNum(src.exitOffsetZ);
+				}
+				if (src.hasEntryPosition)
+				{
+					hg->m_entryPosition.x = SageBinaryBinder::iniQuantizeNum(src.entryX);
+					hg->m_entryPosition.y = SageBinaryBinder::iniQuantizeNum(src.entryY);
+					hg->m_entryPosition.z = SageBinaryBinder::iniQuantizeNum(src.entryZ);
+				}
+				hg->m_exitDelay = src.exitDelayFrames;
+			}
 			if (className == "RA3ContestableGarrisonContain")
 			{
 				RA3ContestableGarrisonContainModuleData *cgc = static_cast<RA3ContestableGarrisonContainModuleData *>(md);
@@ -2252,7 +2292,6 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 		break;
 	}
 	case Sage::BinaryContainFamilySpec::CNT_GARRISON:
-	case Sage::BinaryContainFamilySpec::CNT_CC3_GARRISON:
 	{
 		GarrisonContainModuleData *gc = static_cast<GarrisonContainModuleData *>(md);
 		if (src.hasMobileGarrison) gc->m_mobileGarrison = src.mobileGarrison ? TRUE : FALSE;
@@ -2266,42 +2305,6 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 		if (src.hasImmuneToClearBuilding) gc->m_immuneToClearBuildingAttacks = src.immuneToClearBuilding ? TRUE : FALSE;
 		if (src.hasIsEnclosingContainer) gc->m_isEnclosingContainer = src.isEnclosingContainer ? TRUE : FALSE;
 		if (src.hasPassengersHoldFire) gc->m_passengersHoldFire = src.passengersHoldFire ? TRUE : FALSE;
-		if (src.subKind == Sage::BinaryContainFamilySpec::CNT_CC3_GARRISON)
-		{
-			CC3HordeGarrisonContainModuleData *hg = static_cast<CC3HordeGarrisonContainModuleData *>(md);
-			if (src.hasExitOffset)
-			{
-				hg->m_exitOffset.x = SageBinaryBinder::iniQuantizeNum(src.exitOffsetX);
-				hg->m_exitOffset.y = SageBinaryBinder::iniQuantizeNum(src.exitOffsetY);
-				hg->m_exitOffset.z = SageBinaryBinder::iniQuantizeNum(src.exitOffsetZ);
-			}
-			if (src.hasEntryPosition)
-			{
-				hg->m_entryPosition.x = SageBinaryBinder::iniQuantizeNum(src.entryX);
-				hg->m_entryPosition.y = SageBinaryBinder::iniQuantizeNum(src.entryY);
-				hg->m_entryPosition.z = SageBinaryBinder::iniQuantizeNum(src.entryZ);
-			}
-			hg->m_exitDelay = src.exitDelayFrames;
-		}
-		break;
-	}
-	case Sage::BinaryContainFamilySpec::CNT_CC3_TUNNEL:
-	{
-		CC3TunnelContainModuleData *tuc = static_cast<CC3TunnelContainModuleData *>(md);
-		if (src.hasTimeForFullHeal) tuc->m_framesForFullHeal = ConvertDurationFromMsecsToFrames(SageBinaryBinder::iniQuantizeNum(src.timeForFullHealMs));
-		if (src.hasExitOffset)
-		{
-			tuc->m_exitOffset.x = SageBinaryBinder::iniQuantizeNum(src.exitOffsetX);
-			tuc->m_exitOffset.y = SageBinaryBinder::iniQuantizeNum(src.exitOffsetY);
-			tuc->m_exitOffset.z = SageBinaryBinder::iniQuantizeNum(src.exitOffsetZ);
-		}
-		if (src.hasEntryPosition)
-		{
-			tuc->m_entryPosition.x = SageBinaryBinder::iniQuantizeNum(src.entryX);
-			tuc->m_entryPosition.y = SageBinaryBinder::iniQuantizeNum(src.entryY);
-			tuc->m_entryPosition.z = SageBinaryBinder::iniQuantizeNum(src.entryZ);
-		}
-		tuc->m_exitDelay = src.exitDelayFrames;
 		break;
 	}
 	default:

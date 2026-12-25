@@ -222,6 +222,13 @@ public:
 
 	virtual void onObjectWantsToEnterOrExit( Object *obj, ObjectEnterExitType wants ) override;
 	virtual Bool hasObjectsWantingToEnterOrExit() const override;
+	Bool hasObjectsWantingToEnter() const
+	{
+		for (const auto &one : m_objectEnterExitInfo)
+			if (one.second == WANTS_TO_ENTER)
+				return TRUE;
+		return FALSE;
+	}
 
 	virtual void processDamageToContained( Real percentDamage ) override;
 #if RETAIL_COMPATIBLE_CRC
@@ -238,6 +245,8 @@ public:
 	virtual void setEvacDisposition( EvacDisposition disp ) override {}
 
 protected:
+	/// one that flies takes whoever runs into it in the air too, not only parked or down
+	virtual Bool takesWhileFlying() const { return FALSE; }
 	virtual void monitorConditionChanges();
 	virtual void putObjAtNextFirePoint( Object *obj );
 	virtual void redeployOccupants();

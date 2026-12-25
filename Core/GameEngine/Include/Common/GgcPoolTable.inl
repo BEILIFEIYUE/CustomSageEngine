@@ -1103,3 +1103,8 @@
 { "RA3SupplyCenterCreate", 16, 16 },
 { "CC3SupplyCenterCreate", 32, 32 },
 { "RA3FaceAngleState", 64, 32 },
+{ "RA3MinefieldBehavior", 32, 32 },
+{ "CC3MinefieldBehavior", 64, 64 },
+{ "RA3HordeTransportContain", 32, 16 },
+{ "RA3HordeGarrisonContain", 32, 16 },
+{ "RA3TunnelContain", 16, 16 },

@@ -29,7 +29,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3TransportHelicopterAIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
-#include "GameLogic/Module/OpenContain.h"
+#include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -405,7 +405,7 @@ UnsignedInt CC3TransportHelicopterAIUpdate::getDelay() const
 //-------------------------------------------------------------------------------------------------
 Bool CC3TransportHelicopterAIUpdate::isWantedInside( const Object *obj )
 {
-	const OpenContain *contain = obj->getContain() != nullptr ? dynamic_cast<const OpenContain *>( obj->getContain() ) : nullptr;
+	const RA3OpenContain *contain = obj->getContain() != nullptr ? dynamic_cast<const RA3OpenContain *>( obj->getContain() ) : nullptr;
 	return contain != nullptr && contain->hasObjectsWantingToEnter();
 }
 

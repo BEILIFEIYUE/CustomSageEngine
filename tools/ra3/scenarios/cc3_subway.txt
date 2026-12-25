@@ -59,10 +59,9 @@ every 60: report n1 n2 n3 r1 r2 r3
 1310: n1 kill
 1350: expect r1 inside
 1360: n2 kill
-1420: expect r1 outside
-1420: expect a1 outside
-1420: expect r1 members = 6
-1420: expect r1 distance at 1650 850 < 250
+# (12-24, 1.9: 5E6263, 666380, E1) when the last station of a net goes, those in it go with it (DeleteRemoved); before: let out alive
+1420: expect r1 gone
+1420: expect a1 gone
 1430: spawn n4 me SubwayNode at 1650 1100 facing 0
 1430: spawn n5 me SubwayNode at 1100 1300 facing 0
 1440: r2 enter n4
@@ -73,9 +72,9 @@ every 60: report n1 n2 n3 r1 r2 r3
 1950: expect hub owner enemy
 1950: expect n4 owner enemy
 1950: expect n5 owner enemy
-1950: expect r2 outside
-1950: expect a2 outside
-1950: expect r2 members = 6
+# (the same when the hub is taken: 66901C, 5E6263)
+1950: expect r2 gone
+1950: expect a2 gone
 1960: spawn n6 me SubwayNode at 1950 700 facing 0
 1970: r3 enter n6
 2250: expect r3 inside n6

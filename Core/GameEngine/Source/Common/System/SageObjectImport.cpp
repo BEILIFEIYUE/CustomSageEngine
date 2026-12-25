@@ -795,6 +795,8 @@ private:
 	bool activateModule(std::string &behaviors, const TokenObject &t, const TokenObject &m);
 	bool cloneModule(std::string &behaviors, const TokenObject &m);
 	bool combineModule(std::string &behaviors, const TokenObject &m);
+	void ra3MinefieldModule(std::string &behaviors, const TokenObject &m);
+	std::string tunnelNetwork(const TokenObject &m, std::string c);
 	bool upgradeModule(std::string &behaviors, const TokenObject &m);
 	bool replaceModule(std::string &behaviors, const TokenObject &m);
 	bool cloakModule(std::string &behaviors, const TokenObject &m);
@@ -4671,6 +4673,47 @@ std::string Importer::ra3MindChain(const TokenObject &t, const TokenObject &m)
 	return std::string();
 }
 
+/// MinefieldBehavior (RA3MinefieldBehavior.h; CC3Modules: its CC3 one), its fields as they are
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3MinefieldModule(std::string &behaviors, const TokenObject &m)
+{
+	const Asset *dw = ref(m, "DetonationWeapon", "WeaponTemplate"), *fx = ref(m, "DetonationFX", "FXList");
+	const std::vector<uint32_t> by = m.getFlags("DetonatedBy", 1);
+	static const char *const WHO[] = {"ALLIES", "ENEMIES", "NEUTRAL", "SAME_PLAYER"};
+	std::string who;
+	for (int i = 0; i < 4; ++i)
+		if (flagSet(by, i))
+			who += std::string(" ") + WHO[i];
+	behaviors += "  Behavior = RA3MinefieldBehavior ModuleTag_CC3Minefield\n";
+	if (dw)
+		behaviors += "    DetonationWeapon = " + weapon(*dw) + "\n";
+	if (fx)
+		behaviors += "    DetonationFX = " + fxList(*fx) + "\n";
+	if (!who.empty())
+		behaviors += "    DetonatedBy =" + who + "\n";
+	behaviors += "    NumVirtualMines = " + std::to_string(m.getU32("NumVirtualMines", 0)) + "\n";
+	behaviors += "    RepeatDetonateMoveThresh = " + num(m.getFloat("RepeatDetonateMoveThresh", 5.0f)) + "\n";
+	behaviors += "  End\n";
+}
+
+/// TunnelContain's DeleteRemoved and TunnelMasterObject (RA3TunnelContain), put into its module's text
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+std::string Importer::tunnelNetwork(const TokenObject &m, std::string c)
+{
+	std::string s;
+	if (m.getBool("DeleteRemoved"))
+		s += "    DeleteRemoved = Yes\n";
+	if (const uint32_t hub = refId(m, "TunnelMasterObject", "GameObject"))
+		if (const Asset *o = opt.find ? opt.find("GameObject", hub) : nullptr)
+			s += "    TunnelMasterObject = " + objectName(o->instanceName()) + "\n";
+	c.insert(c.size() - std::string("  End\n").size(), s);
+	return c;
+}
+
 /// CombineSpecialPower and UncombineSpecialPower (RA3CombineSpecialPower, RA3UncombineSpecialPower; CC3Modules: its CC3 ones)
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -7782,7 +7825,7 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	if (pf.valid())
 		s += "    PassengerFilter = " + objectFilter(pf) + "\n";
 	// (Command & Conquer 3's: its filter alone says who; Generals' transports take infantry only when nothing is said)
-	if (pf.valid() && cc3TransportAIOn() && !strcmp(engineModule, "CC3HordeTransportContain"))
+	if (pf.valid() && cc3TransportAIOn() && !strcmp(engineModule, "RA3HordeTransportContain"))
 		s += "    AllowInsideKindOf = INFANTRY VEHICLE\n";
 	s += std::string("    AllowAlliesInside = ") + (m.getBool("AllowAlliesInside", true) ? "Yes" : "No") + "\n";
 	s += std::string("    AllowEnemiesInside = ") + (m.getBool("AllowEnemiesInside", true) ? "Yes" : "No") + "\n";
@@ -11662,28 +11705,27 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		else if (m.isType("HordeTransportContain"))
 		{
 			// (multi-game 1.3.8) Command & Conquer 3, Kane's Wrath: a transport that takes infantry squads (their members
-			// with them): TransportContain's fields, CC3HordeTransportContain
-			behaviors += container(m, id, "CC3HordeTransportContain", true, passengerUpgrades);
+			// with them): TransportContain's fields, RA3HordeTransportContain (CC3Modules: its CC3 one)
+			behaviors += container(m, id, "RA3HordeTransportContain", true, passengerUpgrades);
 			hasContainer = true;
 		}
 		else if (m.isType("HordeGarrisonContain") && structuredGame(currentGame()))
 		{
 			// (multi-game 1.3.9) Command & Conquer 3, Kane's Wrath: a building infantry squads garrison (their members
-			// with them; the civilian buildings, the bunkers): GarrisonContain's fields, CC3HordeGarrisonContain.
+			// with them; the civilian buildings, the bunkers): GarrisonContain's fields, RA3HordeGarrisonContain.
 			// (Command & Conquer 4's few: with its rules, 3.2)
-			behaviors += cc3WayOut(m, container(m, id, "CC3HordeGarrisonContain", false, passengerUpgrades), true);
+			behaviors += cc3WayOut(m, container(m, id, "RA3HordeGarrisonContain", false, passengerUpgrades), true);
 			hasContainer = true;
 		}
 		else if (m.isType("TunnelContain") && structuredGame(currentGame()))
 		{
 			// (multi-game 1.3.16b) Command & Conquer 3, Kane's Wrath: a subway station (all of a player's stations one
-			// network: in at one, out at any): the engine's tunnels the games' way, CC3TunnelContain; where they come out,
-			// ExitOffset. (TunnelMasterObject, DeleteRemoved: not yet)
-			std::string c = container(m, id, "CC3TunnelContain", false, passengerUpgrades);
+			// network: in at one, out at any): RA3TunnelContain; where they come out, ExitOffset
+			std::string c = container(m, id, "RA3TunnelContain", false, passengerUpgrades);
 			if (const uint32_t off = m.offset("ExitOffset"))
 				c.insert(c.size() - std::string("  End\n").size(), "    ExitOffset = X:" + num(m.floatAt(off)) + " Y:" +
 				         num(m.floatAt(off + 4)) + " Z:" + num(m.floatAt(off + 8)) + "\n");
-			behaviors += cc3WayOut(m, c, false);
+			behaviors += tunnelNetwork(m, cc3WayOut(m, c, false));
 			hasContainer = true;
 		}
 		else if (m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain"))
@@ -12230,29 +12272,6 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "    AllowStartingFieldCrystalsToGrow = Yes\n";
 				behaviors += "  End\n";
 			}
-		}
-		else if (m.isType("TiberiumCrystal") && cc3Economy())
-		{
-			// (multi-game 1.4.1) a Tiberium crystal: one of the engine's supply warehouses (its field gives it its boxes, NumBoxes
-			// when full, each worth ValuePerBox: RA3DeliveryAmount), gone when it is harvested empty; a harvester at a time
-			behaviors += "  Behavior = SupplyWarehouseDockUpdate ModuleTag_RA3Dock\n";
-			behaviors += "    NumberApproachPositions = 1\n    AllowsPassthrough = No\n";
-			behaviors += "    StartingBoxes = " + std::to_string(m.getU32("NumBoxes", 1)) + "\n";
-			behaviors += "    DeleteWhenEmpty = Yes\n";
-			behaviors += "    CC3BoxValue = " + std::to_string(m.getU32("ValuePerBox", 0)) + "\n";
-			behaviors += "  End\n";
-			behaviors += "  Behavior = SupplyWarehouseCreate ModuleTag_RA3DockCreate\n  End\n";
-		}
-		else if (m.isType("SupplyCenterDockUpdate") && cc3Economy())
-		{
-			// (multi-game 1.4.1) a refinery: the engine's supply center (where its harvesters wait: NumberApproachPositions,
-			// -1 as many as come; AllowsPassthrough), a harvester docked at least MinDockTime (CC3MinDockTime)
-			behaviors += "  Behavior = SupplyCenterDockUpdate ModuleTag_CC3Dock\n";
-			behaviors += "    NumberApproachPositions = " + std::to_string(m.getInt("NumberApproachPositions", -1)) + "\n";
-			behaviors += std::string("    AllowsPassthrough = ") + (m.getBool("AllowsPassthrough", true) ? "Yes" : "No") + "\n";
-			if (m.getFloat("MinDockTime") > 0)
-				behaviors += "    CC3MinDockTime = " + num(roundf(m.getFloat("MinDockTime") * 1000)) + "\n";
-			behaviors += "  End\n";
 		}
 		else if (m.isType("SupplyCenterCreate") && cc3Economy())
 		{
@@ -13108,30 +13127,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("MinefieldBehavior") && structuredGame(currentGame()))
 		{
-			// (multi-game 1.3.17c2) a mine (Command & Conquer 3's, Kane's Wrath's: the Saboteur's booby trap on a bridge): the
-			// engine's MinefieldBehavior. Those it is DetonatedBy (ObjectFilterRelationshipBitMask: ALLIES ENEMIES NEUTRAL
-			// SAME_PLAYER) touching it set it off: DetonationWeapon where it is. (DetonationFX: the weapon's)
-			const Asset *dw = ref(m, "DetonationWeapon", "WeaponTemplate");
-			const std::vector<uint32_t> by = m.getFlags("DetonatedBy", 1);
-			std::string who;
-			if (flagSet(by, 0) || flagSet(by, 3))
-				who += " ALLIES";
-			if (flagSet(by, 1))
-				who += " ENEMIES";
-			if (flagSet(by, 2))
-				who += " NEUTRAL";
-			if (!dw || who.empty())
-				res.skipped.push_back("Behaviors/MinefieldBehavior (no weapon, or no one sets it off)");
-			else
-			{
-				behaviors += "  Behavior = MinefieldBehavior ModuleTag_CC3Minefield\n";
-				behaviors += "    DetonationWeapon = " + weapon(*dw) + "\n";
-				behaviors += "    DetonatedBy =" + who + "\n";
-				behaviors += "    NumVirtualMines = " + std::to_string(std::max<uint32_t>(m.getU32("NumVirtualMines", 1), 1)) + "\n";
-				behaviors += "    RepeatDetonateMoveThresh = " + num(m.getFloat("RepeatDetonateMoveThresh", 1)) + "\n";
-				behaviors += "    WorkersDetonate = Yes\n";
-				behaviors += "  End\n";
-			}
+			// mines (the Saboteur's booby trap on a bridge, the GDI and Nod minefields): RA3MinefieldBehavior (CC3Modules: its CC3 one)
+			ra3MinefieldModule(behaviors, m);
 		}
 		else if (m.isType("SlavedUpdate") || m.isType("SpawnedSlaveUpdate"))
 		{
@@ -18048,14 +18045,14 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 	BinaryContainFamilySpec::SubKind subKind;
 	if (ms.className == "OpenContain" || ms.className == "RA3OpenContain")
 		subKind = BinaryContainFamilySpec::CNT_OPEN;
-	else if (ms.className == "TransportContain" || ms.className == "CC3HordeTransportContain" || ms.className == "RA3TransportContain")
+	else if (ms.className == "TransportContain" || ms.className == "RA3HordeTransportContain" || ms.className == "RA3TransportContain")
 		subKind = BinaryContainFamilySpec::CNT_TRANSPORT;
-	else if (ms.className == "CC3HordeGarrisonContain")
+	else if (ms.className == "RA3HordeGarrisonContain")
 		subKind = BinaryContainFamilySpec::CNT_CC3_GARRISON;
 	else if (ms.className == "GarrisonContain" ||
 	         ms.className == "RA3GarrisonContain" || ms.className == "RA3ContestableGarrisonContain")
 		subKind = BinaryContainFamilySpec::CNT_GARRISON;
-	else if (ms.className == "CC3TunnelContain")
+	else if (ms.className == "RA3TunnelContain")
 		subKind = BinaryContainFamilySpec::CNT_CC3_TUNNEL;
 	else if (ms.className == "RA3EngineerContain")
 		subKind = BinaryContainFamilySpec::CNT_RA3_ENGINEER;
@@ -18186,7 +18183,9 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "ExitDelay") { sp->hasExitDelay = true; sp->exitDelayMs = parseU32Ms(toks[2]); }
 		else if (k == "ArmedRidersUpgradeMyWeaponSet") { sp->hasArmedRidersUpgrade = true; sp->armedRidersUpgradeWeaponSet = parseYesNoBool(toks[2]); }
 		else if (k == "DelayExitInAir") { sp->hasDelayExitInAir = true; sp->delayExitInAir = parseYesNoBool(toks[2]); }
-		// GarrisonContain & TunnelContain & CC3TunnelContain keys
+		// GarrisonContain & TunnelContain & RA3TunnelContain keys
+		else if (k == "DeleteRemoved") sp->deleteRemoved = parseYesNoBool(toks[2]);
+		else if (k == "TunnelMasterObject") sp->tunnelMasterObject = toks[2];
 		else if (k == "MobileGarrison") { sp->hasMobileGarrison = true; sp->mobileGarrison = parseYesNoBool(toks[2]); }
 		else if (k == "HealObjects") { sp->hasHealObjects = true; sp->healObjects = parseYesNoBool(toks[2]); }
 		else if (k == "TimeForFullHeal") { sp->hasTimeForFullHeal = true; sp->timeForFullHealMs = (float)atof(toks[2].c_str()); }
