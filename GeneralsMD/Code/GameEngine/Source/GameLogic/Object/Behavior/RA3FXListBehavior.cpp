@@ -157,13 +157,12 @@ Int RA3FXListBehavior::playCreateFX( const Object *obj )
 		const RA3FXListBehaviorModuleData *d = fxb->getRA3FXListBehaviorModuleData();
 		for (const RA3FXListBehaviorModuleData::Event &ev : d->m_events)
 		{
+			// (6E2BA0 E1) the module's first one for the birth, as any other without an object it came from
 			if (ev.index != RA3FXListBehaviorModuleData::EVENT_ON_CREATE || ev.fx == nullptr)
 				continue;
-			if (ev.orientToObject)
-				SageFXList::doFXObj(ev.fx, obj);
-			else
-				SageFXList::doFXPos(ev.fx, obj->getPosition());
+			playEvent(ev, obj, nullptr);
 			played = 2;
+			break;
 		}
 	}
 	return played;

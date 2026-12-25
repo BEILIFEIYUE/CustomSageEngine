@@ -28,6 +28,9 @@
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/LocomotorSet.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/SageAIStates.h"
+#include "GameLogic/Weapon.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -38,11 +41,20 @@
 #include "GameLogic/TurretAI.h"
 
 //-------------------------------------------------------------------------------------------------
-/// (787500 has no such order; RA3AIPowers.cpp and RA3AIStrategy.cpp still give it)
+/// (787500 has no such order; RA3AIPowers.cpp and RA3AIStrategy.cpp still give it) AIHuntTactic's (8C8E60, E1): it attacks the nearest of what its computer
+/// player's enemies have (89BF30); nothing for one no computer has. GGC_RA3_HUNT_STATE_OLD=1: Zero Hour's AIHuntState, as before
 void RA3AIUpdateInterface::privateHunt( CommandSourceType cmdSource )
 {
 	if (!getObject()->isMobile() || getObject()->isKindOf( KINDOF_PROJECTILE ))
 		return;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HUNT_STATE_OLD");
+	if (sageAIStates112() && !( old != nullptr && old[0] == '1' ))
+	{
+		const RA3AIPlayer *computer = RA3AIPlayer::of( getObject()->getControllingPlayer() );
+		if (Object *target = computer != nullptr ? computer->nearestHunted( getObject() ) : nullptr)
+			privateAttackObject( target, NO_MAX_SHOTS_LIMIT, cmdSource );
+		return;
+	}
 	getStateMachine()->clear();
 	setLastCommandSource( cmdSource );
 	getStateMachine()->setState( AI_HUNT );

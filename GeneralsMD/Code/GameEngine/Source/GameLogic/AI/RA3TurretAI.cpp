@@ -48,6 +48,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3TurretAI.h"
+#include "GameLogic/SageFsm.h"
 #include "GameLogic/SageAIStates.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
@@ -596,6 +597,7 @@ void RA3TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RecenterTime",						INI::parseDurationUnsignedInt,				nullptr, offsetof( RA3TurretAIData, m_recenterTime ) },
 		{ "InitiallyDisabled",			INI::parseBool,												nullptr, offsetof( RA3TurretAIData, m_initiallyDisabled ) },
 		{ "FiresWhileTurning",			INI::parseBool,												nullptr, offsetof( RA3TurretAIData, m_firesWhileTurning ) },
+		{ "RA3HaltJiggle",	INI::parseAngleReal,	nullptr, offsetof( RA3TurretAIData, m_ra3HaltJiggle ) },
 		{ "RA3PitchHeight",	INI::parseReal,											nullptr, offsetof( RA3TurretAIData, m_ra3PitchHeight ) },
 		{ "RA3IdleTurnRateModifier",	INI::parseReal,											nullptr, offsetof( RA3TurretAIData, m_ra3IdleTurnRate ) },
 		{ "RA3MaxDeflection",				RA3TurretAIData::parseRA3Deflection,			nullptr, 0 },
@@ -1052,8 +1054,11 @@ Bool RA3TurretAI::ra3AllowsFireInAbility() const
 {
 	if (!ra3AbilityActiveOn() || m_owner == nullptr)
 		return TRUE;
+	// (6FB7A0, E1) the status 73 alone. ABILITY_STATUS before (=1): IS_USING_ABILITY as well
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ABILITY_STATUS_OLD");
+	const Bool usingToo = Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' );
 	if (!RA3WeaponStatuses::isOn( m_owner, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" ) &&
-		!m_owner->testStatus( OBJECT_STATUS_IS_USING_ABILITY ))
+		!( usingToo && m_owner->testStatus( OBJECT_STATUS_IS_USING_ABILITY ) ))
 		return TRUE;
 	return m_data->m_ra3ActiveInAbility;
 }
@@ -1251,7 +1256,23 @@ UnsignedInt RA3TurretAI::ra3TargetStep(UnsignedInt now)
 		wake = m_ra3ScanNext > now ? m_ra3ScanNext : now + 1;
 	return wake;
 }
+/** (80DE60, E1) there: it swings by ComeToHaltJiggle, back over the way it came, when it turned at less than its full rate (a scan, a
+	recentring); at the full rate (it aims) not at all */
 Bool RA3TurretAI::friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, Real relThresh)
+{
+	const Bool wasThere = fabs( m_angle - normalizeAngle( desiredAngle ) ) <= relThresh;
+	const Bool leftwards = normalizeAngle( desiredAngle - m_angle ) < 0.0f;
+	const Bool there = turnAngle( desiredAngle, rateModifier, relThresh );
+	if (there)
+	{
+		const Real swing = rateModifier < 1.0f ? m_data->m_ra3HaltJiggle : 0.0f;
+		m_ra3Jiggle = leftwards && !wasThere ? -swing : swing;
+	}
+	return there;
+}
+
+//----------------------------------------------------------------------------------------------------------
+Bool RA3TurretAI::turnAngle(Real desiredAngle, Real rateModifier, Real relThresh)
 {
 	desiredAngle = normalizeAngle(desiredAngle);
 
@@ -1747,6 +1768,11 @@ UpdateSleepTime RA3TurretAI::updateTurretAI()
 {
 	USE_PERF_TIMER(RA3TurretAI)
 
+	// (838150, E1) the swing: over to the other side by half, each update, till it is nothing
+	m_ra3Jiggle *= -0.5f;
+	if (fabs( m_ra3Jiggle ) < 0.0001f)
+		m_ra3Jiggle = 0.0f;
+
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_sleepUntil > now)
 		return UPDATE_SLEEP( m_sleepUntil - now );
@@ -1945,7 +1971,10 @@ void RA3TurretAI::friend_checkForIdleMoodTarget()
 	// and never went after it (stancechange's g1). In test9.1 the original's idle Guardians fight as their stance says.
 	// GGC_RA3_TURRET_IDLE_OLD=1: the turret's alone, as before
 	const Bool turretIdleOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_IDLE_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRET_IDLE_OLD")[0] == '1';
-	if (enemy && !turretIdleOld && TheGlobalData->m_ra3Only && RA3StateMachine::usedFor(obj) && ai->isIdle())
+	// (its root has no 60 to go to: the turret alone, 837E90)
+	const SageMachine *root = dynamic_cast<const SageMachine *>( ai->getRootStateMachine() );
+	const Bool alone = root != nullptr && root->rowFor( RA3States::GUARD_RETALIATE ) == nullptr;
+	if (enemy && !turretIdleOld && !alone && TheGlobalData->m_ra3Only && RA3StateMachine::usedFor(obj) && ai->isIdle())
 	{
 		if (RA3AIUpdateInterface::fromAI(ai)->getUnitStance() == RA3AIUpdateInterface::UNIT_STANCE_GUARD && !obj->isKindOf(KINDOF_IMMOBILE) && !obj->getContainedBy())
 			ai->aiGuardRetaliate(enemy, obj->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);

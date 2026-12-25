@@ -134,6 +134,12 @@ Real RA3LocomotorTemplate::getRA3BounceKickTerrainMult( Int terrainClass ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Ours: the compiled asset's fields into our members (the original uses the asset as it is). Offsets of the template read so far (E1): +8 Surfaces,
+	+12 MaxSpeedDamaged, +16 MinSpeed, +20 / +24 TurnTimeSeconds, +52 AccelerationSeconds, +64 BrakingSeconds, +72 PreferredHeight,
+	+76 PreferredAttackHeight, +80 PreferredHeightDamping, +88 CirclingRadius, +92 CirclingSpeed, +96 BehaviorZ, +100 Appearance,
+	+108 ActiveModelConditions, +112 ActiveObjectStatus, +208 ReverseMoveSpeed, +308 TakeOffAndLandingSpeed, +312 ...SlowDownDelta,
+	+316 ...SlowDownTime, +320 EasingPercentage, +336 AbsoluteMinHeightWorldSpace, +340 SpeedBasedHeightOffset, +344 ResubmergeDelay,
+	+352 WaterSurfaceHeightOffset, +356 ForbiddenObjectStatus, +364 JetLocomotorData, +371 LocomotorWorksWhenDead, +392 EasingTakeOffAndLanding */
 void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::ImportOptions &opt,
                                           const char *engineName, const char *waterTransitionFxName )
 {
@@ -599,6 +605,7 @@ RA3LocomotorTemplate *RA3LocomotorTemplateStore::findLocomotorTemplate( const ch
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Ours: our table by name (the original refers to the asset itself)
 RA3LocomotorTemplate &RA3LocomotorTemplateStore::createOrReplace( const char *name )
 {
 	const NameKeyType key = TheNameKeyGenerator->nameToKey( name );

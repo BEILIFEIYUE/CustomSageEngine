@@ -135,6 +135,7 @@ public:
 	void ra3FireStraight( const Object *source, ObjectID sourceID, ObjectID victimID, const Coord3D *victimPos ) const { WeaponBonus bonus; computeBonus( source, 0, bonus ); ra3Template()->ra3DealNow( sourceID, victimID, victimPos, bonus ); }
 	/// OpenCNC (rules 4, f3d; IDA round 23 B 23.3.3): Red Alert 3's reach 713770 against a target dz above the shooter
 	Real getRA3Reach(const Object *source, Real dz) const;
+	Real getReachOfOwner(const Object *source) const;		///< (725490) as RA3ObjectExtension::longestReach asks it
 	/// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; claude_docs/wpnpkg_1204.md; Weapon_ctor 6FE7D0 (its clip 0),
 	/// WeaponInitState 742470, 725830, E1 + E2; t44w 57 / 57, test26 W-12 E3: a new Guardian's first shot 29 frames after it is
 	/// made) a weapon its unit's weapon set makes new (a Red Alert 3 object's): with InstantLoadClipOnActivate or without a clip

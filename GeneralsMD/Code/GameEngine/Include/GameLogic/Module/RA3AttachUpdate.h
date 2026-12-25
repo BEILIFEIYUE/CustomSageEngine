@@ -231,6 +231,10 @@ public:
 	static Bool ra3StartMoveOn();
 	/// Uprising SlavesAttackNugget: detach from current parent when retargeted
 	void forceDetach() { if (m_parent != INVALID_ID) detach(TheGameLogic->findObjectByID(m_parent)); }
+	/// (776A20) it flies itself as a projectile: with MOVE_ORDER_FORCES_DETACH (the burst drone) it lets go of its parent first
+	void letGoToFly();
+	/// (70D990) where it would stick on that one
+	void stickPlace(const Object *parent, Coord3D &out) const;
 	ObjectID getParentID() const { return m_parent; }
 	/// (R6.6 (3)) on its way to a parent it chose
 	Bool isGoingTo() const { return m_goingTo != INVALID_ID; }

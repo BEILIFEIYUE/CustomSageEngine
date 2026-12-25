@@ -207,13 +207,8 @@ void RA3TechUpgrade::crc( Xfer *xfer )
 	RA3UpgradeModule::crc( xfer );
 }
 
-void RA3TechUpgrade::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	RA3UpgradeModule::xfer( xfer );
-}
+/// (6F8130, E1) its version, and what every upgrade module saves
+void RA3TechUpgrade::xfer( Xfer *xfer ) { xferPlain(xfer); }
 
 void RA3TechUpgrade::loadPostProcess()
 {

@@ -39,6 +39,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -892,9 +893,10 @@ void RA3GroupOrders::evacuate( const std::vector<ObjectID> &ids )
 			continue;
 		if (!obj->isKindOf( KINDOF_AIRCRAFT ))
 		{
-			// (838580: the contain's +56, where it stands lets them out; 7D1670, the hive over it: not here)
+			// (838580: the contain's +56, where it stands lets them out; 7D1670: it stands under a nano swarm hive that is not its own)
 			const RA3OpenContain *open = dynamic_cast<const RA3OpenContain *>( contain );
-			if (open != nullptr && RA3OpenContain::exitOn() && !open->canLetOut())
+			if (open != nullptr && RA3OpenContain::exitOn() &&
+				(!open->canLetOut() || (RA3EncloseUpdate::domeAt( *obj->getPosition() ) != nullptr && !RA3EncloseUpdate::encloses( obj ))))
 				continue;
 			ai->aiEvacuate( FALSE, CMD_FROM_PLAYER );		// (command 26)
 			continue;

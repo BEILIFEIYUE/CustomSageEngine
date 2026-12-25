@@ -65,6 +65,7 @@
 #include "Common/PerfStats.h"
 
 
+#include "GameLogic/RA3CollectState.h"
 #include "GameLogic/RA3AIPlayer.h"
 
 #include "Common/NameKeyGenerator.h"
@@ -1001,6 +1002,11 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 	{
 		Coord3D place = at;
 		place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
+		if (RA3Collect::on() && RA3Collect::isCrate(target))	// (8C5850, E1) a crate it fetches
+		{
+			if (mayOrder(unit, AICMD_MOVE_TO_POSITION, nullptr, &place) && RA3Collect::send(unit, target, CMD_FROM_AI))
+				return;
+		}
 		if (distance2(*unit->getPosition(), place) > tac.distance * tac.distance)
 		{
 			if (mayOrder(unit, AICMD_ATTACKMOVE_TO_POSITION, nullptr, &place))

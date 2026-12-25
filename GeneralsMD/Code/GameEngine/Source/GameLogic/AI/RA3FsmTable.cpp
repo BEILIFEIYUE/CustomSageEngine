@@ -150,6 +150,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
 
+#include "GameLogic/RA3CollectState.h"
 #include "GameLogic/SageFsm.h"
 
 #include "Common/RA3Game.h"
@@ -224,6 +225,7 @@
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/Module/RA3GarrisonContain.h"
 #include "Common/RA3Player.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/RA3Scripts.h"
@@ -477,6 +479,8 @@ static Bool stateOf112( const char *old )
 {
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
+static Bool rootRowsOf112() { return stateOf112( GGC_LOGIC_ENV("GGC_RA3_ROOT_ROWS_OLD") ); }
+static void dropForeignRows( SageFsm::StateDef *rows, UnsignedShort &count );	// (below)
 
 /// 6FB400: its place claimed in the pathfinder's cells
 static void claimPlace( Object *obj )
@@ -2663,6 +2667,12 @@ void setAttackTarget( Object *obj, Object *victim, Bool force )
 	AIUpdateInterface *ai = obj->getAI();
 	if ( ai == nullptr )
 		return;
+	// (717480, E1) no target: also its passengers' and all its slots'. GGC_RA3_TARGET_GONE_OLD=1: its own and its turrets' only, as before
+	if ( victim == nullptr && stateOf112( GGC_LOGIC_ENV("GGC_RA3_TARGET_GONE_OLD") ) )
+	{
+		takeTargetAway( obj );
+		return;
+	}
 	if ( ai->getCurrentVictim() != victim )
 		ai->setCurrentVictim( victim );
 	if ( attackFireOff() )
@@ -5252,8 +5262,7 @@ RA3CreatePathExactState::~RA3CreatePathExactState() { }
 
 /// 7F5C30 (6's cleanup, and 7's after its own): the AI's goal-path index (AI+484) -1, AI392 and AI+384 0, the object's
 /// status 149 (IS_MOVING_TO_RALLY_POINT) cleared. Ours also: the path dropped (802FD0, 86's cleanup, drops it in the
-/// original; ours keeps it, see 86) and the locomotor's precise height off (Generals' AIFollowPathState). Gaps: AI+384,
-/// status 149 (not ours)
+/// original; ours keeps it, see 86) and the locomotor's precise height off (Generals' AIFollowPathState). Gap: AI+384
 void leavePath( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAI();
@@ -5264,6 +5273,8 @@ void leavePath( Object *obj )
 	ai->destroyPath();
 	if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
 		loco->setUsePreciseZPos( false );
+	if ( stateOf112( nullptr ) )
+		RA3WeaponStatuses::set( obj, "IS_MOVING_TO_RALLY_POINT", FALSE );
 }
 
 /// (P-D PF-15 M-21; r34_results_B.md R34-19, E1 loco34.c) GGC_RA3_EXITLOCO_OLD=1: 7's locomotor sets as before (none taken)
@@ -6621,7 +6632,19 @@ Bool garrisonVictim( State *state, Int arg )
 	if ( victim == nullptr || victim->isEffectivelyDead() || container == nullptr )
 		return false;
 	const ContainModuleInterface *contain = container->getContain();
-	return contain && contain->isPassengerAllowedToFire( obj->getID() ) && garrisonInRange( state, arg );
+	if ( contain == nullptr || !contain->isPassengerAllowedToFire( obj->getID() ) )
+		return false;
+	// (8204B0) but in a VEHICLE, one at a fire point (vt+336, 6D66B0) shoots only at what is not behind the way that point faces (vt+248, 6E8250), in the
+	// plane. GGC_RA3_GARRISON_ARC_OLD=1: at anything in reach, as before
+	if ( stateOf112( GGC_LOGIC_ENV("GGC_RA3_GARRISON_ARC_OLD") ) && !container->isKindOf( KINDOF_VEHICLE ) )
+		if ( const RA3GarrisonContain *garrison = dynamic_cast<const RA3GarrisonContain *>( contain ) )
+			if ( const Coord3D *faces = garrison->facingOf( obj ) )
+			{
+				const Coord3D *from = obj->getPosition(), *to = victim->getPosition();
+				if ( faces->x * ( to->x - from->x ) + faces->y * ( to->y - from->y ) < 0.0f )
+					return false;
+			}
+	return garrisonInRange( state, arg );
 }
 
 /// 7F6130 (fsurvey.c, E1): the unit's angle away from the container's centre (atan2 of the XY from it; within 0.01 of
@@ -9054,7 +9077,7 @@ public:
 		m_on = FALSE;
 		// OpenCNC (rules 4, result-A package 3 E; R40A-7 / R41B-9: masks41, E2) Red Alert 3's statuses by these states' callbacks:
 		// 1010 UnitAILandState's enter (800350 through 81EB30) puts 25 NO_AUTO_ACQUIRE and 207 LANDING_IN_PROGRESS on; 1002
-		// UnitAITakeOffState's enter (8006A0) clears 207 (and 149, which nothing of ours sets), its exit (812C80) 25; 1013's exit
+		// UnitAITakeOffState's enter (8006A0) clears 207 (and 149, below), its exit (812C80) 25; 1013's exit
 		// and 1014's enter and exit (800540 / 8005C0 / 800640) clear 207 too. 25 stops the target scan (ra3ScanMayRun); 207 has no
 		// reader. GGC_RA3_LAND_NOACQ_OLD=1: none, as before
 		if ( landNoAcqOn() )
@@ -9082,6 +9105,8 @@ public:
 		}
 		if ( jet != nullptr && ( getDef().param & 0xFFFF ) == RA3JetAIUpdate::RA3_JET_LANDING )
 			jet->ra3SetFlying( FALSE );	// (800350)
+		if ( ( getDef().param & 0xFFFF ) == RA3JetAIUpdate::RA3_JET_TAKING_OFF && stateOf112( nullptr ) )
+			RA3WeaponStatuses::set( getMachineOwner(), "IS_MOVING_TO_RALLY_POINT", FALSE );	// (8006A0)
 		m_on = TRUE;
 		return noteFlying( m_inner->onEnter() );
 	}
@@ -10528,6 +10553,17 @@ SageFsm::MachineDef s_oreMinerRoot = { "RA3MinerRoot", 0, s_oreMinerRows, 0 };
 SageFsm::StateDef s_oreMinerOffensiveRows[ sizeof(ORE_MINER_ROWS) / sizeof(ORE_MINER_ROWS[0]) + sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + RA3_ONLY_ROOTS ];
 SageFsm::MachineDef s_oreMinerOffensiveRoot = { "RA3MinerOffensiveRoot", 0x810170, s_oreMinerOffensiveRows, 0 };
 
+/// 55 AIMoveToAndCollectState in 810BD0, 810170 and 80FD40 (success 0, failure 0, no conditions, no child): RA3CollectState.cpp
+const SageFsm::StateDef &collectRow()
+{
+	static const SageFsm::StateDef row =
+	{
+		RA3States::MOVE_TO_AND_COLLECT, "AIMoveToAndCollectState", &RA3Collect::makeState, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ),
+		nullptr, 0, nullptr, 0
+	};
+	return row;
+}
+
 void buildOreMinerRoot()
 {
 	const Bool loop = !minerOld() && SageFsm::onlyNative( ORE_MINER_ROWS[0].id );
@@ -10596,6 +10632,19 @@ void buildOreMinerRoot()
 			s_oreMinerRows[n++] = r96;
 		}
 	}
+	if ( loop && rootRowsOf112() )
+		for ( UnsignedShort i = 0; i < n; ++i )
+			for ( const SageFsm::StateDef &r7 : MODE7_ROWS )
+				if ( s_oreMinerRows[i].id == r7.id && s_oreMinerRows[i].make == &SageFsm::makeGenerals &&
+					( r7.make == &makeFollowPath || r7.make == &makeFollowWaypointPath ) )
+				{
+					s_oreMinerRows[i] = r7;
+					s_oreMinerRows[i].flags |= SageFsm::SF_WAS_GENERALS;
+				}
+	if ( loop )
+		dropForeignRows( s_oreMinerRows, n );
+	if ( loop && rootRowsOf112() )
+		s_oreMinerRows[n++] = collectRow();
 	s_oreMinerRoot.count = n;
 
 	// Mode 10: 810170 OreMinerOffensiveStateMachine (JapanMiner, JapanMiner_Naval): miner loop + UNIT_ROOT's combat/stance/guard/special-power rows
@@ -10622,6 +10671,9 @@ void buildOreMinerRoot()
 		}
 		s_oreMinerOffensiveRows[m++] = row;
 	}
+	// (810170, E1) 14 UnitAIDeliverOreState, which the unit's root has no more
+	if ( std::none_of( s_oreMinerOffensiveRows, s_oreMinerOffensiveRows + m, []( const SageFsm::StateDef &row ) { return row.id == DELIVER_ORE_ROW.id; } ) )
+		s_oreMinerOffensiveRows[m++] = DELIVER_ORE_ROW;
 	s_oreMinerOffensiveRoot.name = "RA3MinerOffensiveRoot";
 	s_oreMinerOffensiveRoot.origCtor = 0x810170;
 	s_oreMinerOffensiveRoot.rows = s_oreMinerOffensiveRows;
@@ -10665,6 +10717,270 @@ void addUnitRootRow( const SageFsm::StateDef &row )
 		s_unitRootRows[UNIT_ROOT.count++] = row;
 }
 
+//-------------------------------------------------------------------------------------------------
+/// the states of ROOT that 810BD0, 80F5F0, 81DEE0, 80EE50, 80F710, 810A10, 81CF70, 810B20, 81DE50, 80FD40 and 810170 have not (E1, E2: s_ra3Orig's rows) go from
+/// Red Alert 3's roots. An order for one of them (14 for a unit that is no miner, 17, 18, 24, 31 ...) puts it in its root's first state (SageStateKernel::find;
+/// 1.12's 609B20 in none: it stands till its next order). GGC_RA3_ROOT_ROWS_OLD=1: Zero Hour's states there, as before
+static Bool switchOn( const char *value ) { return value != nullptr && value[0] == '1'; }
+static Bool isForeignRow( const SageFsm::StateDef &row )
+{
+	if ( row.make != &SageFsm::makeGenerals )
+		return FALSE;
+	const Bool oldIdle = switchOn( GGC_LOGIC_ENV("GGC_RA3_IDLE_STATE_OLD") );
+	switch ( row.param )
+	{
+	case AI_WAIT: case AI_ATTACK_AND_FOLLOW_OBJECT: case AI_DOCK: case AI_WANDER: case AI_PANIC: case AI_GUARD_TUNNEL_NETWORK: case AI_MOVE_AND_TIGHTEN:
+	case AI_MOVE_AND_EVACUATE_AND_EXIT: case AI_ATTACK_AREA: case AI_RAPPEL_INTO:
+		return TRUE;
+	// (what the old ways behind other switches still go to)
+	case AI_HUNT:
+		return !switchOn( GGC_LOGIC_ENV("GGC_RA3_HUNT_STATE_OLD") );
+	case AI_PICK_UP_CRATE: case AI_MOVE_AWAY_FROM_REPULSORS: case AI_WANDER_IN_PLACE:
+		return !oldIdle;
+	case AI_GUARD_RETALIATE:
+		return !oldIdle && !guardOld() && !stanceRootsOld() && !switchOn( GGC_LOGIC_ENV("GGC_RA3_RETALIATE_OLD") );
+	case AI_EXIT_INSTANTLY:
+		return !switchOn( GGC_LOGIC_ENV("GGC_RA3_EXIT_BELOW_OLD") );
+	}
+	return FALSE;
+}
+static void dropForeignRows( SageFsm::StateDef *rows, UnsignedShort &count )
+{
+	if ( rootRowsOf112() )
+		count = (UnsignedShort)( std::remove_if( rows, rows + count, &isForeignRow ) - rows );
+}
+
+/// 30 UnitAIMoveToAndDeleteState (vtable C55440, E1: enter 7F6AF0, update 7F49B0, exit 7F73C0) and its child 803470: 1 UnitAIMoveToGoalState (803CB0) to the
+/// machine's place, then 109 UnitAIDeleteState (C51080: enter 7EE8A0, the unit removed from the game, done; update 7EF2A0, done).
+/// GGC_RA3_MOVE_DELETE30_OLD=1: Zero Hour's AIMoveAndDeleteState, as before
+class RA3DeleteUnitState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DeleteUnitState, "RA3DeleteUnitState" )
+public:
+	RA3DeleteUnitState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		TheGameLogic->destroyObject( getMachineOwner() );
+		return STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override { XferVersion cv = 1; XferVersion v = cv; xfer->xferVersion( &v, cv ); }
+	virtual void loadPostProcess() override { }
+};
+RA3DeleteUnitState::~RA3DeleteUnitState() { }
+class RA3MoveToAndDeleteState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToAndDeleteState, "RA3MoveToAndDeleteState" )
+public:
+	RA3MoveToAndDeleteState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override { releaseChild(); }
+};
+RA3MoveToAndDeleteState::~RA3MoveToAndDeleteState() { }
+State *makeDeleteUnit( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3DeleteUnitState)( machine, def ); }
+State *makeMoveToAndDelete( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3MoveToAndDeleteState)( machine, def ); }
+const SageFsm::StateDef MOVE_TO_AND_DELETE_ROWS[] =
+{
+	{ 1,   "UnitAIMoveToGoalState", &makeMoveToGoal, 0, 109, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 109, "UnitAIDeleteState",     &makeDeleteUnit, 0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef MOVE_TO_AND_DELETE_MACHINE =
+{
+	"MoveToAndDeleteStateMachine", 0x803470, MOVE_TO_AND_DELETE_ROWS, (UnsignedShort)( sizeof(MOVE_TO_AND_DELETE_ROWS) / sizeof(MOVE_TO_AND_DELETE_ROWS[0]) )
+};
+const SageFsm::StateDef MOVE_TO_AND_DELETE_ROW =
+	{ ra3Of( AI_MOVE_AND_DELETE ), "UnitAIMoveToAndDeleteState", &makeMoveToAndDelete, (Int)AI_MOVE_AND_DELETE, 0, 0, nullptr, 0, &MOVE_TO_AND_DELETE_MACHINE,
+		SageFsm::SF_WAS_GENERALS };
+static Bool moveDelete30On() { return stateOf112( GGC_LOGIC_ENV("GGC_RA3_MOVE_DELETE30_OLD") ); }
+
+/// modes 7, 3 and 12: 30 its own, and none that 810BD0 has not
+void buildRowsOf112()
+{
+	if ( moveDelete30On() )
+		addUnitRootRow( MOVE_TO_AND_DELETE_ROW );
+	dropForeignRows( s_unitRootRows, UNIT_ROOT.count );
+}
+
+//-------------------------------------------------------------------------------------------------
+// mode 0's 16 AIGuardState (vtable C534E8, E1: enter 7F1790, update 7F1830, exit 7F17F0) and the machine 827A90 makes by what is guarded: 4 AIGuardReturn
+// (6 / 3; an object or an area 6 / 6), 6 AIGuardGoingIdle (1 / 1), 1 AIGuardIdle (2 / 3; 2 / 4), 2 AIGuardMoveToAttack, 3 AIAimFire (4 / 1), 5
+// AIMoveToCover. Only a unit with a weapon goes to 2 (7F7E40, 821880: 6FB4C0), and to 5 one with a cover module (6FDB80): neither is one of Red Alert 3's
+// objects with this machine, so 2 and 5 are not here, and 3 and 6 are what they are to them, a failure at once: both go on to 1. (A deploying AI's and a
+// circling one's machine, vt+432 and vt+592: other modes'.)
+//-------------------------------------------------------------------------------------------------
+/// what an object or an area guarded is now; FALSE: neither (or gone)
+static Bool guardedPlace( const AIUpdateInterface *ai, Coord3D *place, const Object **guarded )
+{
+	*guarded = ai->getGuardTargetType() == GUARDTARGET_OBJECT ? TheGameLogic->findObjectByID( ai->getGuardObject() ) : nullptr;
+	if ( *guarded != nullptr )
+		*place = *( *guarded )->getPosition();
+	else if ( ai->getGuardTargetType() == GUARDTARGET_AREA && ai->getAreaToGuard() != nullptr )
+		ai->getAreaToGuard()->getCenterPoint( place );
+	else
+		return FALSE;
+	return TRUE;
+}
+static Bool guardsPoint( const AIUpdateInterface *ai )
+{
+	return ai->getGuardTargetType() != GUARDTARGET_OBJECT && ai->getGuardTargetType() != GUARDTARGET_AREA;
+}
+
+/// 4 AIGuardReturnState: a point's (C58610: 8278B0, 8152F0) and an object's or area's (C58678: 821C00, 821D40); both leave by 808370
+class RA3PlainGuardReturnState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PlainGuardReturnState, "RA3PlainGuardReturnState" )
+public:
+	RA3PlainGuardReturnState( StateMachine *machine ) : SageAIInternalMoveToState( machine, "AIGuardReturnState" ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *obj = getMachineOwner();
+		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+		if ( guardsPoint( ai ) )
+		{
+			const Coord3D *to = ai->getGuardLocation(), *at = obj->getPosition();
+			const Real dx = to->x - at->x, dy = to->y - at->y, dz = to->z - at->z;
+			if ( dy * dy + dz * dz + dx * dx < 400.0f )
+				return STATE_SUCCESS;
+			m_goalPosition = *to;
+		}
+		else
+		{
+			const Object *guarded = nullptr;
+			if ( !guardedPlace( ai, &m_goalPosition, &guarded ) )
+				return STATE_SUCCESS;
+		}
+		if ( ai->isDoingGroundMovement() )
+			RA3Pathfinder::get()->adjustGoalNearestRA3( obj, ai->getPathfindLocoProps(), &m_goalPosition );	// (691120)
+		ai->destroyPath();
+		getMachine()->setGoalPosition( &m_goalPosition );
+		// (AI+120, the machine's +84) it ends facing as it did when it began to guard
+		ai->setRA3FinalFacing( static_cast<const SageChildMachine *>( getMachine() )->getAngle() );
+		setAdjustsDestination( true );
+		return enter112();
+	}
+	virtual StateReturnType update() override
+	{
+		const AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( guardsPoint( ai ) )
+		{
+			if ( ai->getCurrentVictim() != nullptr )
+				return STATE_FAILURE;
+			return update112();
+		}
+		const Object *guarded = nullptr;
+		if ( !guardedPlace( ai, &m_goalPosition, &guarded ) )
+			return STATE_SUCCESS;
+		getMachine()->setGoalPosition( &m_goalPosition );
+		return update112();
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		exit112();
+		if ( RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( getMachineOwner() ) )
+			ai->clearRA3FinalFacing();		// (the machine's own there: gone with it)
+	}
+};
+RA3PlainGuardReturnState::~RA3PlainGuardReturnState() { }
+
+/// 6 AIGuardGoingIdleState (C520A0: 7F7F90, 6018F0; no cover, -2) and 3 AIAimFireState (C52D68: 81B5B0, by 81B430 no weapon of its reaches the place, -2)
+class RA3PlainGuardPassState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PlainGuardPassState, "RA3PlainGuardPassState" )
+public:
+	RA3PlainGuardPassState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return STATE_FAILURE; }
+	virtual StateReturnType update() override { return STATE_FAILURE; }
+	virtual void onExit( StateExitType status ) override { }
+};
+RA3PlainGuardPassState::~RA3PlainGuardPassState() { }
+
+/// 1 AIGuardIdleState: a point's (C52038: 7EF930, 7F7E40) stays; an object's or area's (C55918: 8805C0, 821880) goes back to 4 while the object moves (its
+/// speed over 0.1: 6DDA50), or when what it guards is more than 40 in x or in y from where it was at the last time
+class RA3PlainGuardIdleState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PlainGuardIdleState, "RA3PlainGuardIdleState" )
+public:
+	RA3PlainGuardIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { m_was.zero(); }
+	virtual StateReturnType onEnter() override { return STATE_CONTINUE; }
+	virtual StateReturnType update() override
+	{
+		const AIUpdateInterface *ai = getMachineOwner()->getAI();
+		const Object *guarded = nullptr;
+		Coord3D now;
+		if ( guardsPoint( ai ) || !guardedPlace( ai, &now, &guarded ) )
+			return STATE_CONTINUE;
+		const RA3AIUpdateInterface *its = guarded != nullptr ? RA3AIUpdateInterface::of( guarded ) : nullptr;
+		const RA3Locomotor *loco = its != nullptr ? its->getRA3CurLocomotor() : nullptr;
+		const Bool moving = loco != nullptr && RA3Push::arrivalSpeed( guarded ) > 0.1f;
+		const Real dx = m_was.x - now.x, dy = m_was.y - now.y;
+		if ( !moving && dx * dx <= 1600.0f && dy * dy <= 1600.0f )
+			return STATE_CONTINUE;
+		m_was = now;
+		return STATE_FAILURE;
+	}
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion cv = 1;
+		XferVersion v = cv;
+		xfer->xferVersion( &v, cv );
+		xfer->xferCoord3D( &m_was );
+	}
+private:
+	Coord3D m_was;		///< (+32)
+};
+RA3PlainGuardIdleState::~RA3PlainGuardIdleState() { }
+
+State *makePlainGuardReturn( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3PlainGuardReturnState)( machine ); }
+State *makePlainGuardPass( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3PlainGuardPassState)( machine, def ); }
+State *makePlainGuardIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3PlainGuardIdleState)( machine, def ); }
+const SageFsm::StateDef PLAIN_GUARD_ROWS[] =
+{
+	{ 4, "AIGuardReturnState",    &makePlainGuardReturn, 0, 6, 3, nullptr, 0, nullptr, 0 },
+	{ 6, "AIGuardGoingIdleState", &makePlainGuardPass,   0, 1, 1, nullptr, 0, nullptr, 0 },
+	{ 1, "AIGuardIdleState",      &makePlainGuardIdle,   0, 1, 4, nullptr, 0, nullptr, SageFsm::SF_IDLE },
+	{ 3, "AIAimFireState",        &makePlainGuardPass,   0, 4, 1, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef PLAIN_GUARD_MACHINE =
+{
+	"AIGuardMachine", 0x827A90, PLAIN_GUARD_ROWS, (UnsignedShort)( sizeof(PLAIN_GUARD_ROWS) / sizeof(PLAIN_GUARD_ROWS[0]) )
+};
+
+class RA3PlainGuardState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PlainGuardState, "RA3PlainGuardState" )
+public:
+	RA3PlainGuardState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType update() override
+	{
+		if ( getChild() == nullptr )
+			return STATE_FAILURE;
+		getMachine()->lock( "AIGuardState::update" );		// (no order changes it meanwhile)
+		const StateReturnType result = updateChild();
+		getMachine()->unlock();
+		return result;
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		releaseChild();
+		getMachineOwner()->getAI()->clearGuardTargetType();		// (ours: the order says anew what is guarded)
+	}
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		const Object *obj = getMachineOwner();
+		child->setGoalPoint( obj->getPosition(), obj->getOrientation() );
+	}
+};
+RA3PlainGuardState::~RA3PlainGuardState() { }
+State *makePlainGuard( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3PlainGuardState)( machine, def ); }
+
 State *makeUnDeploy( StateMachine *machine, const SageFsm::StateDef &def ) { return CC3DeployStyleAIUpdate::makeUnDeployState( machine ); }
 
 /// 81 in mode 0's root as in mode 7's, and 82 AIUnDeployState (Command & Conquer 3's 84: 59D2E0; Red Alert 3's 80D7B0). Its
@@ -10680,6 +10996,9 @@ void buildPlainRoot()
 			SageFsm::StateDef &row = s_plainRootRows[i];
 			if ( row.id == ra3Of( AI_IDLE ) )
 				row = { row.id, "AIIdleState", &makePlainIdle, (Int)AI_IDLE, row.id, row.id, nullptr, 0, nullptr, SageFsm::SF_IDLE };
+			else if ( row.id == ra3Of( AI_GUARD ) && stateOf112( GGC_LOGIC_ENV("GGC_RA3_PLAIN_GUARD_OLD") ) )
+				row = { row.id, "AIGuardState", &makePlainGuard, (Int)AI_GUARD, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, &PLAIN_GUARD_MACHINE,
+					SageFsm::SF_WAS_GENERALS };
 			else if ( row.id == ra3Of( AI_MOVE_OUT_OF_THE_WAY ) )
 				row = { row.id, nullptr, &SageFsm::makeGenerals, (Int)AI_MOVE_OUT_OF_THE_WAY, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr, 0 };
 		}
@@ -10687,6 +11006,9 @@ void buildPlainRoot()
 	s_plainRootRows[ROOT_COUNT + 1] =
 		{ RA3States::UNDEPLOY, "AIUnDeployState", &makeUnDeploy, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr, 0 };
 	PLAIN_ROOT.count = (UnsignedShort)( ROOT_COUNT + 2 );
+	if ( plainStates112() && rootRowsOf112() )
+		PLAIN_ROOT.count = (UnsignedShort)( std::remove_if( s_plainRootRows, s_plainRootRows + PLAIN_ROOT.count, []( const SageFsm::StateDef &row )
+			{ return isForeignRow( row ) && ( row.param == AI_HUNT || row.param == AI_RAPPEL_INTO || row.param == AI_EXIT_INSTANTLY ); } ) - s_plainRootRows );
 }
 
 /// (F4) 33 / 34 / 35 native and 59 added in UNIT_ROOT (modes 7 and 3), unless GGC_RA3_ATTACKMOVE_OLD=1
@@ -11550,6 +11872,55 @@ void airRow( SageFsm::StateDef *rows, UnsignedShort &n, const SageFsm::StateDef 
 		DEBUG_CRASH( ( "RA3FsmTable: the aircraft roots' rows are full" ) );
 }
 
+/// 811CC0 JetAttackMoveFollowWaypointPathStateMachine and 811B40 JetAttackMoveFollowPathAsTeamStateMachine (E1): 813190's and 813070's rows, with 1002
+/// UnitAITakeOffState (-> 104) and 104 UnitAIAttemptSkipMoveState (-> success, 86) put in after 84. 83 is the first of both, so nothing goes to 1002
+#define JET_FOLLOW_TAIL \
+	{ 1002, "UnitAITakeOffState",         &makeHostedJet,       TAKE_OFF, 104, AIR_FAILURE, nullptr, 0, nullptr, 0 }, \
+	{ 104,  "UnitAIAttemptSkipMoveState", &makeAttemptSkipMove, 0, AIR_SUCCESS, 86, nullptr, 0, nullptr, 0 }, \
+	{ 10,   "UnitAIAttackObjectState",    &makeAttackVictim,    (Int)AI_ATTACK_OBJECT, 83, 83, nullptr, 0, &JET_ATTACK_STATIC_MACHINE, SageFsm::SF_ATTACK }
+const SageFsm::StateDef JET_ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_ROWS[] =
+{
+	{ 83, "UnitAIStartWaypointPathMoveState", &makeStartWaypointPathMove, 0, 85, AIR_SUCCESS, nullptr, 0, nullptr, 0 },
+	{ 85, "UnitAICreatePathState",            &makeCreatePath,            1, 86, AIR_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 86, "UnitAIMoveOnPathState",            &makeMoveToGoalOnPath,      0, 84, AIR_FAILURE, ATTACK_MOVE_WAYPOINT_CONDS, 2, nullptr, 0 },
+	{ 84, "UnitAIEndWaypointPathMoveState",   &makeEndWaypointPathMove,   0, AIR_SUCCESS, 83, nullptr, 0, nullptr, 0 },
+	JET_FOLLOW_TAIL,
+};
+const SageFsm::StateDef JET_ATTACK_MOVE_FOLLOW_PATH_ROWS[] =
+{
+	{ 83, "UnitAIStartPathMoveState", &makeStartPathMove,    0, 85, AIR_SUCCESS, nullptr, 0, nullptr, 0 },
+	{ 85, "UnitAICreatePathState",    &makeCreatePath,       1, 86, AIR_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 86, "UnitAIMoveOnPathState",    &makeMoveToGoalOnPath, 0, 84, AIR_FAILURE, ATTACK_MOVE_PATH_CONDS, 2, nullptr, 0 },
+	{ 84, "UnitAIEndPathMoveState",   &makeEndPathMove,      0, 83, AIR_FAILURE, nullptr, 0, nullptr, 0 },
+	JET_FOLLOW_TAIL,
+};
+#undef JET_FOLLOW_TAIL
+const SageFsm::MachineDef JET_ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_MACHINE =
+{
+	"JetAttackMoveFollowWaypointPathStateMachine", 0x811CC0, JET_ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_ROWS,
+	(UnsignedShort)( sizeof(JET_ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_ROWS) / sizeof(JET_ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_ROWS[0]) )
+};
+const SageFsm::MachineDef JET_ATTACK_MOVE_FOLLOW_PATH_MACHINE =
+{
+	"JetAttackMoveFollowPathAsTeamStateMachine", 0x811B40, JET_ATTACK_MOVE_FOLLOW_PATH_ROWS,
+	(UnsignedShort)( sizeof(JET_ATTACK_MOVE_FOLLOW_PATH_ROWS) / sizeof(JET_ATTACK_MOVE_FOLLOW_PATH_ROWS[0]) )
+};
+/// 80F710, 80EE50, 810A10 (E1): 34 and 35 JetAIAttackMoveFollowWaypointPathState (C57220: 7F5E30, 7F49B0, 7F5EC0, as 3's), 59
+/// JetAIAttackMoveFollowPathAsTeamState (C571A0) and 52 UnitAIFollowPathState, both 7F5BF0, 7F49B0, 7F5C30. Our orders give a path as 6 (and 7): 52's class too
+const SageFsm::StateDef AIR_PATH_ROWS[] =
+{
+	{ ra3Of( AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS ), "JetAIAttackMoveFollowWaypointPathState", &makeFollowWaypointPath,
+		(Int)AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS, 0, 0, nullptr, 0, &JET_ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_MACHINE, SageFsm::SF_WAS_GENERALS },
+	{ ra3Of( AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM ), "JetAIAttackMoveFollowWaypointPathState", &makeFollowWaypointPath,
+		(Int)AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM, 0, 0, nullptr, 0, &JET_ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_MACHINE, SageFsm::SF_WAS_GENERALS },
+	{ RA3States::ATTACKMOVE_FOLLOW_PATH_AS_TEAM, "JetAIAttackMoveFollowPathAsTeamState", &makeFollowPath, -1, 0, 0, nullptr, 0,
+		&JET_ATTACK_MOVE_FOLLOW_PATH_MACHINE, 0 },
+	{ ra3Of( AI_FOLLOW_PATH ), "UnitAIFollowPathState", &makeFollowPath, (Int)AI_FOLLOW_PATH, 0, 0, nullptr, 0, &FOLLOW_PATH_MACHINE,
+		SageFsm::SF_WAS_GENERALS },
+	{ ra3Of( AI_FOLLOW_EXITPRODUCTION_PATH ), "UnitAIFollowPathState", &makeFollowPath, (Int)AI_FOLLOW_EXITPRODUCTION_PATH, 0, 0, nullptr, 0,
+		&FOLLOW_PATH_MACHINE, SageFsm::SF_WAS_GENERALS },
+};
+
 static Bool gunshipStancesOn() { return stateOf112( GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_STANCE_OLD") ); }
 void buildAircraftRoots()
 {
@@ -11592,7 +11963,8 @@ void buildAircraftRoots()
 				airRow( s_airRows[v], n, row );
 		}
 		// (S-E2a S-1 (b)) the jets' and helicopters' 33 (80F710: modes 4 / 15 / 16; 80EE50: modes 1 / 2 / 13), unless GGC_RA3_JET33_OLD=1
-		if ( ( v == AIR_JET || v == AIR_GUNSHIP || ( v == AIR_HELI && !rauAiFsmOld() ) ) && !jet33Old() )
+		// (810A10, E1: the strafing runs' too)
+		if ( ( v == AIR_JET || v == AIR_GUNSHIP || ( v == AIR_HELI && !rauAiFsmOld() ) || ( v == AIR_STRAFE && !s8 && rootRowsOf112() ) ) && !jet33Old() )
 		{
 			SageFsm::StateDef row = JET_ATTACK_MOVE_ROW;
 			row.child = jet33CondOld() ? &JET_ATTACK_MOVE_TO_GOAL_NOCOND_MACHINE : &JET_ATTACK_MOVE_TO_GOAL_MACHINE;
@@ -11638,6 +12010,12 @@ void buildAircraftRoots()
 					s_airRows[v][0] = first;
 					break;
 				}
+		if ( rootRowsOf112() && !attackMoveOld() )
+			for ( const SageFsm::StateDef &row : AIR_PATH_ROWS )
+				airRow( s_airRows[v], n, row );
+		if ( moveDelete30On() )
+			airRow( s_airRows[v], n, MOVE_TO_AND_DELETE_ROW );
+		dropForeignRows( s_airRows[v], n );
 		s_airRoot[v].count = n;
 	}
 }
@@ -11958,6 +12336,7 @@ void SageFsm::registerRA3Tables()
 	buildFaceRows();	// (06b)
 	if ( !specialPower96Old() && !rauAiFsmOld() )
 		addUnitRootRow( DO_SPECIAL_POWER_ROW );	// (F7: added before mode 12 & mode 10 copy UNIT_ROOT)
+	buildRowsOf112();
 	buildDisguiseRoot();	// (round 24 D (c): after UNIT_ROOT is complete)
 	if ( !specialPower96Old() && rauAiFsmOld() )
 		addUnitRootRow( DO_SPECIAL_POWER_ROW );	// (F7; F4's room in UNIT_ROOT)

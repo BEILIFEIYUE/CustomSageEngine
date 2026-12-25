@@ -327,7 +327,11 @@ RA3AttachUpdate::RA3AttachUpdate( Thing *thing, const ModuleData *moduleData ) :
 	if (d->scans())
 	{
 		m_nextScan = TheGameLogic->getFrame() + d->m_initialAttachDelay;
-		setWakeFrame(getObject(), UPDATE_SLEEP(d->m_initialAttachDelay + 1));
+		// (6F0700 E1) InitialAttachDelay after it is made, the next frame when there is none. GGC_RA3_ATTACH_FIRST_OLD=1: a frame later
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_FIRST_OLD");
+		const Bool late = !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
+		const UnsignedInt delay = d->m_initialAttachDelay;
+		setWakeFrame(getObject(), UPDATE_SLEEP(late ? delay + 1 : delay > 0 ? delay : 1));
 	}
 	else
 		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
@@ -336,6 +340,19 @@ RA3AttachUpdate::RA3AttachUpdate( Thing *thing, const ModuleData *moduleData ) :
 //-------------------------------------------------------------------------------------------------
 RA3AttachUpdate::~RA3AttachUpdate()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::letGoToFly()
+{
+	if ((getRA3AttachUpdateModuleData()->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH) != 0)
+		forceDetach();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::stickPlace(const Object *parent, Coord3D &out) const
+{
+	ra3ComputeStickPos(getRA3AttachUpdateModuleData(), parent, out);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -190,8 +190,7 @@ public:
 	virtual void harmAndForceExitAllContained( DamageInfo * ) override {}
 	virtual Bool isEnclosingContainerFor( const Object *obj ) const override;
 	/// ObjectStatusOfContained, nullptr: the data says nothing
-	const std::vector<AsciiString> *getStatusOfContained() const
-		{ return getRA3OpenContainModuleData()->m_hasStatusOfContained ? &getRA3OpenContainModuleData()->m_statusOfContained : nullptr; }
+	const std::vector<AsciiString> *getStatusOfContained() const;
 	virtual Bool isPassengerAllowedToFire( ObjectID id = INVALID_ID ) const override;
 	virtual void setPassengerAllowedToFire( Bool permission = TRUE ) override { m_passengerAllowedToFire = permission; }
 
@@ -262,6 +261,7 @@ public:
 	virtual Bool canLetOut() const;
 	static Bool exitOn();		///< GGC_RA3_CONTAIN_EXIT_OLD: who may go out, and by whose order
 	/// (7E2930, 6FEFC0) USER_PARALYZED: what a freeze or the player's own switch does to it
+	static void placeAt( Object *obj, const Coord3D &at );
 	static Bool isParalyzed( const Object *obj );
 
 	virtual Bool isWeaponBonusPassedToPassengers() const override;

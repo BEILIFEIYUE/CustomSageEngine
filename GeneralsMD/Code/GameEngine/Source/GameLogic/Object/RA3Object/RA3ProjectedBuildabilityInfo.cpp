@@ -73,6 +73,7 @@
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 /*static*/ const RA3ProjectedBuildabilityInfo *RA3ProjectedBuildabilityInfo::of(const ThingTemplate *tt)
@@ -233,7 +234,7 @@ struct Span
 	Bool has(Int i, Int j) const { return i >= ilo && i < ihi && j >= jlo && j < jhi; }
 };
 
-/// a box (half sides rx along its x, ry along its y) at x, y facing heading: the cells it takes
+/// (4EB070, E1) a box (half sides rx along its x, ry along its y) at x, y facing heading: the cells it takes
 Span span(Real x, Real y, Real heading, Real rx, Real ry, Real tx)
 {
 	Real qx, qy;
@@ -255,6 +256,7 @@ Span span(Real x, Real y, Real heading, Real rx, Real ry, Real tx)
 
 typedef std::vector<std::pair<Int, Int> > Cells;
 
+/// (4EB070, E1) one shape's cells: a box's span; a round one's, those of the span with their middle within its radius
 void addShape(GeometryType type, Real major, Real minor, const Coord3D &at, Real angle, Real tx, Cells &out)
 {
 	if (type == GEOMETRY_BOX)
@@ -289,7 +291,13 @@ Bool placeShapeOn()
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PLACESHAPE_OLD");
 	return !(v && v[0] == '1');
 }
-/// the cells a building's footprint takes: each of its shapes
+/// (4EB070, 4EFEC0, E1) a footprint may take no cell; the check asks each cell it has, so nothing refuses that one
+Bool noCellIsFree()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_NOCELL_FREE_OLD"));
+}
+
+/// (4F6490, 4F6940, E1) the cells a building's footprint takes: its PlacementShape alone, else each of its shapes
 void footprint(const ThingTemplate *what, const Coord3D &pos, Real angle, Real tx, Cells &out)
 {
 	out.clear();
@@ -320,7 +328,7 @@ void footprint(const ThingTemplate *what, const Coord3D &pos, Real angle, Real t
 	// it takes the cell its centre is in. The original's answer for such a footprint is not known (round 12 had no
 	// sample with one). GGC_RA3_BUILDCELL_OLD=1: no cells, as before
 	const bool cellOld = GGC_LOGIC_ENV("GGC_RA3_BUILDCELL_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDCELL_OLD")[0] == '1';
-	if (out.empty() && !cellOld)
+	if (out.empty() && !cellOld && !noCellIsFree())
 	{
 		Real qx, qy;
 		toGrid(pos.x, pos.y, tx, qx, qy);
@@ -425,7 +433,7 @@ struct GatherQuery
 	Real tx;
 	std::vector<AreaOf> *out;
 };
-/// as coverCells takes an object's areas
+/// (4EFCC0, E1: 1.12 keeps them on the grid; ours asks each time) as coverCells takes an object's areas
 void gatherAreas(Object *obj, void *userData)
 {
 	GatherQuery *q = static_cast<GatherQuery *>(userData);
@@ -846,6 +854,7 @@ RA3BuildabilityGrid::Search::~Search()
 	}
 }
 
+/// (4E7480, 4DFF50, E1) an area's types, and its filter: the ones it names, or all but those
 Bool RA3BuildabilityGrid::areaTakes(const RA3ProjectedBuildabilityInfo::Area &a, const ThingTemplate *what, const AsciiString &placementType)
 {
 	Bool typeOK = FALSE;
@@ -921,6 +930,7 @@ void nearArea(Object *obj, void *userData)
 }
 } // namespace
 
+/// (4F6940 -> 4EFEC0 -> 4E7590, E1) every cell of its footprint lies in an area of the player's that takes it
 Bool RA3BuildabilityGrid::canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player, Real angle)
 {
 	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(what);
@@ -938,7 +948,7 @@ Bool RA3BuildabilityGrid::canPlace(const ThingTemplate *what, const Coord3D &pos
 		RA3BuildGrid::footprint(what, pos, angle, tx, cells);
 		cellCount = (Int)cells.size();
 		missing = RA3BuildGrid::uncovered(what, d->m_placementType, cells, player, tx);
-		q.ok = cellCount > 0 && missing == 0;
+		q.ok = missing == 0 && (cellCount > 0 || RA3BuildGrid::noCellIsFree());
 		static const bool gridLog = getenv("GGC_RA3_BUILDGRID_LOG") && getenv("GGC_RA3_BUILDGRID_LOG")[0] != '0';
 		if (gridLog)
 			fprintf(stderr, "[ra3grid] frame %u: %s at %.2f %.2f facing %.1f: %d cells (%d,%d .. %d,%d), %d not in an area (grid x %.2f)\n",
@@ -988,6 +998,32 @@ Real RA3BuildabilityGrid::gridTranslation()
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3BuildabilityGrid::snapToGrid(const ThingTemplate *what, Coord3D &pos, Real &angle)
+{
+	if (!what)
+		return;
+	// (4E0720) the sides: the PlacementShape's (a round one's twice its radius), else the geometry's
+	const RA3GeometryInfo::PlacementShape &own = RA3GeometryInfo::of(what).getPlacementShape();
+	const GeometryInfo &g = what->getTemplateGeometryInfo();
+	const Bool placed = own.shape != 0 && RA3BuildGrid::placeShapeOn();
+	const Real major = placed ? own.major : g.getMajorRadius();
+	const Real minor = placed ? (own.shape == 3 ? own.minor : own.major) : g.getMinorRadius();
+	Coord3D middle = pos;
+	Real turned = angle;
+	snapToGrid(middle, turned);	// (for the angle)
+	const Real cs = DETMATH_cosf(turned), sn = DETMATH_sinf(turned);
+	const Real cx = cs * major - sn * minor, cy = cs * minor + sn * major;
+	Coord3D corner = pos;
+	corner.x += cx;
+	corner.y += cy;
+	angle = turned;
+	snapToGrid(corner, turned);
+	pos.x = corner.x - cx;
+	pos.y = corner.y - cy;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4DC9E0, E1) the nearest crossing of the grid's lines; (544E30) the nearest of 45 + 90 n degrees */
 void RA3BuildabilityGrid::snapToGrid(Coord3D &pos, Real &angle)
 {
 	const bool snapOld = GGC_LOGIC_ENV("GGC_RA3_BUILDSNAP_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDSNAP_OLD")[0] == '1';
@@ -1383,6 +1419,7 @@ Int RA3BuildabilityGrid::terrainCells(const ThingTemplate *what, const Coord3D &
 	return 0;
 }
 
+/// (79ECB0, 7AE580, E1) KindOf 129
 Bool RA3BuildabilityGrid::keepsClassifiedWhenDead(const Object *obj)
 {
 	return obj != nullptr && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(129) && RA3Pathfinder::ra3Rules4Game() &&

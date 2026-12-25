@@ -43,6 +43,7 @@
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3CollectState.h"
 #include "GameLogic/RA3Commands.h"
 #include "GameLogic/RA3Formation.h"
 #include "GameLogic/RA3GroupOrders.h"
@@ -192,6 +193,8 @@ Bool RA3GameLogic::ownsSelection( GameMessage::Type type ) const
 {
 	if (!RA3GroupOrders::withoutGroups() || forceAttackKeepsToPrimaryWeapon())
 		return FALSE;
+	if (type == GameMessage::MSG_DO_SALVAGE)
+		return RA3Collect::on() && RA3GroupOrders::on();	// (orderSelection's)
 	switch (type)
 	{
 		case GameMessage::MSG_LOGIC_CRC:
@@ -382,6 +385,19 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std:
 			releaseTemporaryLocks( ids );
 			RA3GroupOrders::attackGround( ids, msg->getArgument( 0 )->location );
 			return TRUE;
+		// (4F23E0's 529) each goes and fetches the crate; it is gone: where it was, as a plain move
+		case GameMessage::MSG_DO_SALVAGE:
+		{
+			Object *crate = RA3Collect::on() && msg->getArgumentCount() > 1 ? objectAt( 1 ) : nullptr;
+			if (!RA3Collect::on() || !RA3GroupOrders::on())
+				return FALSE;
+			releaseTemporaryLocks( ids );
+			if (crate == nullptr)
+				RA3GroupOrders::order( ids, msg->getArgument( 0 )->location, RA3GroupOrders::MOVE );
+			for (const ObjectID id : ids)
+				RA3Collect::send( TheGameLogic->findObjectByID( id ), crate, CMD_FROM_PLAYER );
+			return TRUE;
+		}
 		case GameMessage::MSG_ENTER:
 			if (!RA3GroupOrders::entersOwn())
 				return FALSE;

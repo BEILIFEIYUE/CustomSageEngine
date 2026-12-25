@@ -43,6 +43,7 @@
 #pragma once
 
 #include "Common/AsciiString.h"
+#include "Lib/BaseType.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
@@ -65,6 +66,7 @@ public:
 	Real m_maxClamp = 1.25f;
 	std::vector<Effect> m_effects;      ///< by fraction, low to high
 	std::vector<AsciiString> m_forbiddenStatus;
+	RGBColor m_color = {1.0f, 1.0f, 1.0f};	///< Color: what a full one is tinted, times its own
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseEffect(INI *ini, void *instance, void *store, const void *userData);
@@ -102,6 +104,9 @@ public:
 private:
 	void setLevel(Int level);           ///< from one effect to another (-1: none)
 	Int levelFor(Real amount) const;
+	Real fullHealth() const;
+	void setAmount(Int amount);
+	Bool mayBeCold() const;	///< (6EA2A0) none of its ForbiddenStatus is on
 	static Object *ra3ColdInto(Object *obj);	///< (E238, COLD_LEECH) 7D69F0's walk: whom the cold goes to (nullptr: no one)
 
 	Real m_amount = 0.0f;

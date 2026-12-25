@@ -190,6 +190,8 @@ Bool SageAttributeModifierPool::add(const AsciiString &name, Int frames)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (4ECC60, E1) not while its anticategory holds it (IgnoreIfAnticategoryActive); ReplaceInCategoryIfLongest: only if it lasts
+	* longest; one that is there: its time anew, its StartFX, and with a StackingLimit above 1 a layer more */
 Bool SageAttributeModifierPool::addFold(const AsciiString &name, const RA3AttributeModifier *d, Int frames)
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -261,6 +263,7 @@ Bool SageAttributeModifierPool::addFold(const AsciiString &name, const RA3Attrib
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (4ECC60, 4E5C10, E1) HEALTH (15), times HEALTH_MULT: on top of the most health; off again only from one that is alive */
 void SageAttributeModifierPool::flatHealthLayer(const RA3AttributeModifier *d, Bool on)
 {
 	if (!d)
@@ -293,6 +296,7 @@ void SageAttributeModifierPool::flatHealthLayer(const RA3AttributeModifier *d, B
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (4ECC60, 4E5C10, E1) HEALTH_MULT (16), the same way */
 void SageAttributeModifierPool::healthLayer(const RA3AttributeModifier *d, Bool on)
 {
 	if (!d)
@@ -316,6 +320,7 @@ void SageAttributeModifierPool::healthLayer(const RA3AttributeModifier *d, Bool 
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (718300, 6DE0A0, 4E5C10, E1) a layer less; the last one: gone, with its EndFX. The loop below is GGC_RA3_ATTRMOD_FOLD_OLD=1's */
 void SageAttributeModifierPool::remove(const AsciiString &name)
 {
 	if (foldOn())
@@ -435,6 +440,7 @@ Real SageAttributeModifierPool::multiplier(Int attribute, const std::vector<Int>
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (4DAA10, E1) what all of them make of an attribute, and whether any does */
 Bool SageAttributeModifierPool::fold(Int attribute, Real &value) const
 {
 	if (!foldOn())
@@ -474,6 +480,8 @@ Real SageAttributeModifierPool::additiveSum(Int attribute) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (4DAA10, 4DA950, E1) those of 1 and more add what is over 1, a layer at a time; those under 1 multiply, by the power of their
+	* layers; (sum + 1) x product. One entry of a modifier alone. The categories left out: its last argument */
 Real SageAttributeModifierPool::foldOf(Int attribute, const std::vector<Int> *excluded, Bool *any) const
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -511,6 +519,7 @@ Real SageAttributeModifierPool::foldOf(Int attribute, const std::vector<Int> *ex
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (4DAA10, E1) not over, and its category not held down (15 of them) */
 Bool SageAttributeModifierPool::liveAt(const Active &a, UnsignedInt now) const
 {
 	if (a.until != 0 && now >= a.until)
@@ -542,6 +551,7 @@ Int SageAttributeModifierPool::modifierFrames(const AsciiString &name)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** ours: a modifier's own entry, for one who asks before it is on */
 Real SageAttributeModifierPool::modifierValue(const AsciiString &name, Int attribute)
 {
 	const RA3AttributeModifier *d = lookupModifier(name);
@@ -588,6 +598,7 @@ Bool SageAttributeModifierPool::has(Int attribute) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** ours: for the logs and the tests */
 AsciiString SageAttributeModifierPool::describe() const
 {
 	AsciiString s;
@@ -695,6 +706,8 @@ UpdateSleepTime SageAttributeModifierPool::nextWake() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (4E8C40, E1) those whose time is over go, every layer; then asleep until the next one's. (Awake while the speed is changed: ours,
+	* the engine's locomotor asks for it) */
 UpdateSleepTime SageAttributeModifierPool::update()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();

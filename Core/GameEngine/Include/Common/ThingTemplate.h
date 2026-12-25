@@ -633,6 +633,7 @@ public:
 
 	BuildCompletionType getBuildCompletion() const { return (BuildCompletionType)m_buildCompletion; }
 
+	BuildableStatus getBuildableOfData() const { return (BuildableStatus)m_buildable; }	///< (whatever a script says)
 	BuildableStatus getBuildable() const;
 
 	Int getPrereqCount() const { return m_prereqInfo.size(); }

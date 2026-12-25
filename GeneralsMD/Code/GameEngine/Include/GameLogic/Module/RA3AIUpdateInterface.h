@@ -224,6 +224,8 @@ public:
 	Bool ra3TurretDroppedFor(WeaponSlotType wslot) const;
 	Bool ra3SlotTurretAngles(WeaponSlotType wslot, Real *angle, Real *pitch, Real *natural) const;
 	Bool ra3GetTurretRotAndPitchBySlotId(Int slotId, Real *angle, Real *pitch) const;
+	/// (6DBF20) how far the turret of that slot (0: the first) is drawn from its angle: RA3TurretAI::getHaltJiggle. Drawn only
+	Real ra3TurretJiggle(Int slotId) const;
 	Bool ra3HullCanPickDynamicTargets() const { return getRA3AIUpdateModuleData()->m_ra3CanPickDynamicTargets; }
 	static Bool rauMultiTurretOn(const Object *obj);
 	void ra3FireSlotTurretsOwn();
@@ -616,6 +618,9 @@ protected:
 	void attackVictimNearPosition( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource );
 	void chooseWeaponForPosition( CommandSourceType cmdSource );
 	void startEntering();
+public:
+	Bool collect( Object *crate, CommandSourceType cmdSource );	///< (76DF00) fetch a crate: state 55
+protected:
 	virtual void privateHunt( CommandSourceType cmdSource ) override;
 	virtual void privateGuardObject( Object *objectToGuard, GuardMode guardMode, CommandSourceType cmdSource ) override;
 	void xferShared( Xfer *xfer );

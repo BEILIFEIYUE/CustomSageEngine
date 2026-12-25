@@ -103,6 +103,7 @@ public:
 	/// each frame after the commands, before the modules' updates (GameLogic::update): every object's pose (78E560's 6E0030; also with
 	/// GGC_RA3_MAGNET_PULL_OLD not 1), then TheShieldSphereManager's sweep (773080: 772840 / 772EB0 / 772A30)
 	static void ra3SavePoses(UnsignedInt now);	///< (segment 1's end)
+	static void ra3SavePose(Object *obj, UnsignedInt now);	///< one's, unless it has this frame's
 	static void ra3SweepShots();								///< (segment 2, after the contacts)
 	/// 776A20's table: a projectile a weapon launched (DumbProjectileBehavior), up to 400; FALSE when not taken
 	static Bool ra3RegisterShot(const Object *projectile);

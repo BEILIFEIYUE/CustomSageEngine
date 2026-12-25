@@ -155,48 +155,6 @@ float RA3FXParticleSystemManager::frameOf(const RA3FXParticleSystemTemplate &t) 
 	return (float)clockOf(t) * RA3FXBinary::kParticleFramesPerSecond;
 }
 
-RA3Render::Mat RA3FXParticleSystemManager::inverseMatrix(const RA3Render::Mat &m)
-{
-	float a[4][8];
-	for (int i = 0; i < 4; ++i)
-	{
-		for (int j = 0; j < 4; ++j)
-		{
-			a[i][j] = m.m[i][j];
-			a[i][4 + j] = (i == j) ? 1.0f : 0.0f;
-		}
-	}
-	for (int c = 0; c < 4; ++c)
-	{
-		int pivot = c;
-		for (int r = c + 1; r < 4; ++r)
-			if (fabsf(a[r][c]) > fabsf(a[pivot][c]))
-				pivot = r;
-		if (fabsf(a[pivot][c]) < 1e-12f)
-			return RA3Render::Mat::identity();
-		if (pivot != c)
-			for (int j = 0; j < 8; ++j)
-				std::swap(a[c][j], a[pivot][j]);
-		const float inv = 1.0f / a[c][c];
-		for (int j = 0; j < 8; ++j)
-			a[c][j] *= inv;
-		for (int r = 0; r < 4; ++r)
-		{
-			if (r != c)
-			{
-				const float f = a[r][c];
-				for (int j = 0; j < 8; ++j)
-					a[r][j] -= f * a[c][j];
-			}
-		}
-	}
-	RA3Render::Mat out;
-	for (int i = 0; i < 4; ++i)
-		for (int j = 0; j < 4; ++j)
-			out.m[i][j] = a[i][4 + j];
-	return out;
-}
-
 const RA3FXParticleSystemTemplate *RA3FXParticleSystemManager::findTemplate(uint32_t instanceId)
 {
 	if (!instanceId)
@@ -906,7 +864,7 @@ void RA3FXParticleSystemManager::stepAndRender(CameraClass *camera, EventFXCallb
 	view.time = (float)m_clock;
 	RA3Render::Mat viewMat, proj;
 	RA3TerrainRender::cameraMatrices(camera, viewMat, proj);
-	const RA3Render::Mat projInverse = inverseMatrix(proj);
+	const RA3Render::Mat projInverse = proj.inverse();
 
 	static std::vector<const RA3FXParticleSystem *> order;
 	order.clear();
@@ -1184,7 +1142,7 @@ void RA3FXParticleSystemManager::renderReflection(const RA3Render::View &mirrore
 	RA3Render::View view = mirrored;
 	view.time = (float)m_clock;
 	view.depthTexture = 0;
-	const RA3Render::Mat projInverse = inverseMatrix(proj);
+	const RA3Render::Mat projInverse = proj.inverse();
 	unsigned budget = 200;
 
 	for (size_t i = 0; i < order.size();)

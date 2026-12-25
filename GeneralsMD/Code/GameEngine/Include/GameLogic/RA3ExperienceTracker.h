@@ -84,6 +84,13 @@ public:
 	virtual void loadPostProcess() override;
 
 private:
+	RA3ExperienceTracker *receiver(Real *gain);		///< (743920) along the sinks
+	void rise(Bool provideFeedback);		///< (6DCD20) rank by rank
+	void addExperienceFloatOld(Real experienceGain, Bool canScaleForBonus);
+	void setExperienceAndLevelOld(Int experienceIn, Bool provideFeedback);
+	void setExperienceAndRaiseLevelOld(Int experience);
+	void setMinVeterancyLevelOld(VeterancyLevel newLevel, Bool provideFeedback);
+	const RA3ExperienceLevelTemplate *levelOfRank(Int rank) const;
 	Int computeVetLevelCap() const;
 	Int getRequiredExperienceForLevel(Int levelIndex) const;
 	Int getAwardValueForLevel(Int levelIndex) const;

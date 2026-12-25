@@ -84,6 +84,7 @@ public:
 private:
 	Bool matchesRA3(const Object *victim, const Object *source, Bool ignoreRelationship = FALSE) const;
 	Bool matchesRA3Player(const Object *victim, const Player *sourcePlayer) const;
+	Bool restAllows(const Object *victim) const;
 	Bool relationshipAllows(const Object *victim, const Object *source) const;
 	Bool relationshipAllowsPlayer(const Object *victim, const Player *sourcePlayer) const;
 	Bool alignmentAllowsTemplate(const ThingTemplate *vt) const;

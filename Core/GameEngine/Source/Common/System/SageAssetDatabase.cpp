@@ -18,6 +18,7 @@
 
 // SageAssetDatabase.cpp -- see SageAssetDatabase.h. Standard library only.
 
+#include "Common/SageTextCase.h"
 #include "Common/SageAssetDatabase.h"
 
 #include <cctype>
@@ -453,19 +454,12 @@ uint64_t key(uint32_t t, uint32_t i)
 	return (static_cast<uint64_t>(t) << 32) | i;
 }
 
-std::string lower(std::string s)
-{
-	for (char &c : s)
-		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-	return s;
-}
-
 /// the stream a file name is a version of: "static.12" -> "static"; Command & Conquer 3 and Kane's Wrath number
 /// their patches "static_common_9", "worldbuilder_5" ("static_common", "worldbuilder": a patch that names its base
 /// means that base, not the current version its .version file names)
 std::string streamFamily(const std::string &fileName)
 {
-	std::string f = lower(fileName.substr(0, fileName.find('.')));
+	std::string f = Sage::lowerCase(fileName.substr(0, fileName.find('.')));
 	size_t d = f.size();
 	while (d > 0 && f[d - 1] >= '0' && f[d - 1] <= '9')
 		--d;
@@ -533,7 +527,7 @@ AssetStream *AssetDatabase::loadStream(const std::string &requested, bool follow
 		}
 	}
 
-	const std::string name = lower(manifestPath);
+	const std::string name = Sage::lowerCase(manifestPath);
 	for (AssetStream *s : m_streams)
 		if (s->getName() == name)
 			return s;
@@ -606,7 +600,7 @@ AssetStream *AssetDatabase::loadStream(const std::string &requested, bool follow
 		{
 			bool known = false;
 			for (const std::string &m : m_missing)
-				known = known || lower(m) == lower(depPath);
+				known = known || Sage::lowerCase(m) == Sage::lowerCase(depPath);
 			if (!known)
 				m_missing.push_back(depPath);
 		}

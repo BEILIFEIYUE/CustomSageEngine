@@ -43,6 +43,7 @@ RA3PathGrid::~RA3PathGrid()
 //-------------------------------------------------------------------------------------------------
 // The claims' tables
 //-------------------------------------------------------------------------------------------------
+/// Ours: all claims away at once, for a new map
 void RA3PathGrid::claimsClear()
 {
 	m_claims.clear();
@@ -76,6 +77,7 @@ void RA3PathGrid::claimsReset( Bool on )
 		claimsAddLayer( L );
 }
 
+/// Ours: a bridge's cells (6ADB10 makes them) get their claims after those of the ground, in one table
 void RA3PathGrid::claimsAddLayer( Int L )
 {
 	if (!m_claimsOn || L < 2 || L > 15 || !m_ra3Layer[L].on)
@@ -107,6 +109,7 @@ void RA3PathGrid::freeClaim( Claim *c )
 	m_freeClaims = c;
 }
 
+/// Ours: a cell's heads of its chains, from a block of them (6A3E10 makes blocks of 256)
 RA3PathGrid::CellClaims *RA3PathGrid::newCellClaims()
 {
 	if (m_freeCells == nullptr)
@@ -205,6 +208,7 @@ void RA3PathGrid::unhang( RA3PathClaim &claim )
 //-------------------------------------------------------------------------------------------------
 // The claims, read
 //-------------------------------------------------------------------------------------------------
+/// Ours, these four: a cell's chains read (the original's callers go along the chain from the cell's own record themselves)
 const RA3PathGrid::Claim *RA3PathGrid::firstClaim( Int L, Int X, Int Y, ClaimKind kind ) const
 {
 	if (!m_claimsOn)

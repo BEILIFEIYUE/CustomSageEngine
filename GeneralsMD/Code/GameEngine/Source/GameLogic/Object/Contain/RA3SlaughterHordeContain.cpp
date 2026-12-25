@@ -27,12 +27,15 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
+#include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
@@ -101,6 +104,8 @@ Bool RA3SlaughterHordeContain::isVictim( const Object *obj ) const
 	return obj != nullptr && obj != getObject() && d->m_slaughterFilter.isSet() && ra3On() && d->m_slaughterFilter.matches(obj, getObject());
 }
 
+/** (6E7F90, E1) not into one that is packing or disabled; what can drive on the ground, or into one over water what can swim; and the filter.
+	* (CanAlwaysEnterStatus: no data has it.) GGC_RA3_CONTAIN_WHO_OLD=1: any locomotor, and a dead one, one that is built or sold takes none */
 Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool /*checkCapacity*/ ) const
 {
 	if (!isVictim(obj))
@@ -108,7 +113,11 @@ Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool /*ch
 	const Object *us = getObject();
 	if (slaughterHordeFrozenOn() && us->isDisabled())
 		return FALSE;
-	return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD);
+	if (!whoOn())
+		return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD);
+	const AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	const LocomotorSurfaceTypeMask needed = RA3WeaponStatuses::isOn(us, "OVER_WATER") ? LOCOMOTORSURFACE_WATER : LOCOMOTORSURFACE_GROUND;
+	return !RA3WeaponStatuses::isOn(us, "UNPACKING") && ai != nullptr && (ai->getLocomotorSetValidSurfaces() & needed) != 0;
 }
 
 Bool RA3SlaughterHordeContain::canAlwaysEnter( const Object *obj ) const
@@ -116,22 +125,25 @@ Bool RA3SlaughterHordeContain::canAlwaysEnter( const Object *obj ) const
 	return isVictim(obj);
 }
 
+/** (750090, E1) not one that is in something, nor while it is disabled */
 void RA3SlaughterHordeContain::addToContain( Object *obj )
 {
-	if (isVictim(obj) && !obj->isDestroyed())
+	if (!isVictim(obj) || obj->isDestroyed() || (whoOn() && obj->getContainedBy() != nullptr))
+		return;
+	const Object *us = getObject();
+	if (!slaughterHordeFrozenOn() || !us->isDisabled())
 	{
-		if (slaughterHordeFrozenOn() && getObject()->isDisabled())
-		{
-			if (slaughterHordeLog())
-				fprintf(stderr, "[ra3slaughter] f=%u %s %u disabled: %s %u not taken\n", TheGameLogic->getFrame(),
-					getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), obj->getTemplate()->getName().str(),
-					(unsigned)obj->getID());
-			return;
-		}
 		slaughter(obj);
+		return;
 	}
+	if (slaughterHordeLog())
+		fprintf(stderr, "[ra3slaughter] f=%u %s %u disabled: %s %u not taken\n", TheGameLogic->getFrame(), us->getTemplate()->getName().str(),
+			(unsigned)us->getID(), obj->getTemplate()->getName().str(), (unsigned)obj->getID());
 }
 
+/** (7D37F0, E1) CashBackPercent of its price, rounded up, times the building's PRODUCTION, rounded up again: money for its player, experience for the
+	* building; it is not seen any more; the effect where the building is; it is killed and gone. (Not here: OnSlaughtered, no script of the data's
+	* has it; the statistics, 84DF90) */
 void RA3SlaughterHordeContain::slaughter( Object *obj )
 {
 	const RA3SlaughterHordeContainModuleData *d = getRA3SlaughterHordeContainModuleData();
@@ -174,6 +186,8 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 			TheGameLogic->getFrame(), us->getTemplate()->getName().str(), (unsigned)us->getID(), obj->getTemplate()->getName().str(),
 			(unsigned)obj->getID(), (int)owner->getPlayerIndex(), obj->getBodyModule() ? obj->getBodyModule()->getHealth() : 0.0f, price,
 			d->m_cashBackPercent, fold, cash, experience, d->m_slaughterFX ? "yes" : "none");
+	if (Drawable *draw = whoOn() ? obj->getDrawable() : nullptr)
+		draw->setDrawableHidden(TRUE);
 	SageFXList::doFXPos(d->m_slaughterFX, us->getPosition());
 	if (obj->getBodyModule() != nullptr)
 		obj->kill(DAMAGE_UNRESISTABLE, DEATH_EXTRA_7);

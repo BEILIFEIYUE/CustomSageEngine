@@ -126,7 +126,9 @@ public:
 	Real getHeightAboveTerrain() const;
 	Real getHeightAboveTerrainOrWater() const;
 
-	Bool isAboveTerrain() const { return getHeightAboveTerrain() > 0.0f; }
+	Bool isAboveTerrain() const { return getHeightAboveTerrain() > s_leastHeight; }
+	static void setLeastHeight(Real height) { s_leastHeight = height; }		///< (6D3A40) Red Alert 3: 0.0001; else 0
+	static Real s_leastHeight;
 	Bool isAboveTerrainOrWater() const { return getHeightAboveTerrainOrWater() > 0.0f; }
 
  	/** Ground vehicles moving down a slope will get slightly above the terrain.

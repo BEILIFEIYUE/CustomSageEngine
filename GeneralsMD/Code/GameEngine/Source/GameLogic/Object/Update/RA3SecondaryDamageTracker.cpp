@@ -25,6 +25,7 @@
 #include "GameLogic/ArmorSet.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -32,6 +33,9 @@
 #include "GameLogic/RA3ArmorTemplateSet.h"
 #include "Common/GlobalData.h"	// (rules 4, E187 12-07, NBM-7: the entering effects)
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
@@ -102,6 +106,16 @@ void RA3SecondaryDamageTrackerModuleData::parseEffect(INI *ini, void *, void *st
 }
 
 //-------------------------------------------------------------------------------------------------
+/// "TintColor = <red> <green> <blue>": parts of one, more than one too
+static void parseColor(INI *ini, void *, void *store, const void *)
+{
+	RGBColor *color = static_cast<RGBColor *>(store);
+	color->red = INI::scanReal(ini->getNextToken());
+	color->green = INI::scanReal(ini->getNextToken());
+	color->blue = INI::scanReal(ini->getNextToken());
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3SecondaryDamageTrackerModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
@@ -112,6 +126,7 @@ void RA3SecondaryDamageTrackerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "MaxDamageClamp", INI::parsePercentToReal, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_maxClamp) },
 		{ "Effect", parseEffect, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_effects) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_forbiddenStatus) },
+		{ "TintColor", parseColor, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_color) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -136,17 +151,81 @@ RA3SecondaryDamageTracker *RA3SecondaryDamageTracker::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_COLD_TRACKER_OLD=1 (and Command & Conquer 3, Kane's Wrath): as before 7D69F0, 7D69A0 and 7CEB90 were read: the cold goes down from
+/// the first of it on, stays under a ForbiddenStatus, is measured by the health it can have now, and tints nothing
+static Bool trackerAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLD_TRACKER_OLD");
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The health its cold is measured by: its body's MaxHealth as the data has it (Body vt+76, 6D5BF0, E1), whatever modifiers it has */
+Real RA3SecondaryDamageTracker::fullHealth() const
+{
+	const BodyModuleInterface *body = getObject()->getBodyModule();
+	if (body == nullptr)
+		return 0.0f;
+	const RA3ActiveBody *active = trackerAsOriginal() ? dynamic_cast<const RA3ActiveBody *>(body) : nullptr;
+	return active != nullptr ? active->getDataMaxHealth() : body->getMaxHealth();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 6DADC0 (E1): of the effects whose part of the health is reached the one with the largest; of the same the first */
 Int RA3SecondaryDamageTracker::levelFor(Real amount) const
 {
+	const std::vector<RA3SecondaryDamageTrackerModuleData::Effect> &effects = getRA3SecondaryDamageTrackerModuleData()->m_effects;
+	const Real full = fullHealth();
+	const Real part = full > 0.0f ? amount / full : 0.0f;
+	Int best = -1;
+	for (size_t i = 0; i < effects.size() && full > 0.0f; ++i)
+		if (effects[i].fraction <= part && (best == -1 || effects[i].fraction > effects[best].fraction))
+			best = (Int)i;
+	return best;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7CEB90 (E1): it has that much cold now, at most MaxDamageClampScaler of its health: whole points. Its HAS_SECONDARY_DAMAGE status with the
+	* first and the last of it; its tint toward Color by the part of its health it is, over half a second; its effect */
+void RA3SecondaryDamageTracker::setAmount(Int amount)
+{
 	const RA3SecondaryDamageTrackerModuleData *d = getRA3SecondaryDamageTrackerModuleData();
-	const BodyModuleInterface *body = getObject()->getBodyModule();
-	const Real full = body ? body->getMaxHealth() : 0.0f;
-	Int level = -1;
-	if (full > 0.0f)
-		for (size_t i = 0; i < d->m_effects.size(); ++i)
-			if (amount >= d->m_effects[i].fraction * full)
-				level = (Int)i;
-	return level;
+	Object *obj = getObject();
+	const Real full = std::max(0.0f, fullHealth());
+	const Real most = std::max(0.0f, d->m_maxClamp * full);
+	if ((Real)amount > most)
+		amount = (Int)most;
+	if ((Real)amount == m_amount)
+		return;
+	Drawable *draw = obj->getDrawable();
+	if (m_amount == 0.0f)
+		RA3WeaponStatuses::setByEngine(obj, "HAS_SECONDARY_DAMAGE", TRUE);
+	else if (amount == 0)
+	{
+		RA3WeaponStatuses::setByEngine(obj, "HAS_SECONDARY_DAMAGE", FALSE);
+		if (draw != nullptr)
+			RA3DrawableExtension::clearCustomTint(draw);
+	}
+	m_amount = (Real)amount;
+	const Real part = full > 0.0f ? std::min(1.0f, m_amount / full) : 0.0f;
+	if (draw != nullptr && part > 0.0f)
+	{
+		RGBColor color;
+		color.red = (d->m_color.red - 1.0f) * part + 1.0f;
+		color.green = (d->m_color.green - 1.0f) * part + 1.0f;
+		color.blue = (d->m_color.blue - 1.0f) * part + 1.0f;
+		RA3DrawableExtension::keepTint(draw, color, 15);
+	}
+	setLevel(levelFor(m_amount));
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SecondaryDamageTracker::mayBeCold() const
+{
+	for (const AsciiString &status : getRA3SecondaryDamageTrackerModuleData()->m_forbiddenStatus)
+		if (RA3WeaponStatuses::isOn(getObject(), status.str()))
+			return FALSE;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -162,7 +241,9 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		const RA3SecondaryDamageTrackerModuleData::Effect &old = d->m_effects[m_level];
 		if (pool && old.modifier.isNotEmpty())
 			pool->remove(old.modifier);
-		if (old.disable)
+		// (7CEAB0: still disabled when the next one disables too)
+		const Bool goesOn = trackerAsOriginal() && level >= 0 && level < (Int)d->m_effects.size() && d->m_effects[level].disable;
+		if (old.disable && !goesOn)
 		{
 			obj->clearDisabled(DISABLED_SUBDUED);
 			if (m_frozen)	// (S-11) its frozen frames (frozenFrames)
@@ -268,6 +349,25 @@ Object *RA3SecondaryDamageTracker::ra3ColdInto(Object *obj)
 void RA3SecondaryDamageTracker::add(Object *obj, Real amount)
 {
 	RA3SecondaryDamageTracker *t = of(obj);
+	if (trackerAsOriginal())
+	{
+		// 7D69F0 (E1): whole points, less than none too; each time more comes in it is a second again until it goes down (6DB500 with CAF9D0
+		// frames, not UpdateDuration)
+		const Int more = (Int)amount;
+		if (t == nullptr || more == 0)
+			return;
+		if (ra3ColdLeechOn())
+			obj = ra3ColdInto(obj);
+		else if (!t->mayBeCold())
+			return;
+		if (obj == nullptr)
+			return;
+		t = of(obj);
+		t->setAmount(std::max(0, (Int)t->m_amount + more));
+		if (more > 0 && t->getRA3SecondaryDamageTrackerModuleData()->m_dissipate > 0.0f)
+			t->setWakeFrame(obj, UPDATE_SLEEP(LOGICFRAMES_PER_SECOND));
+		return;
+	}
 	if (!t || amount <= 0.0f || obj->isEffectivelyDead())
 		return;
 	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 7D69F0, E2) the cold goes to the LEECH drone the object was picked by last (on
@@ -318,6 +418,13 @@ UnsignedInt RA3SecondaryDamageTracker::frozenFrames(const Object *obj)
 UpdateSleepTime RA3SecondaryDamageTracker::update()
 {
 	const RA3SecondaryDamageTrackerModuleData *d = getRA3SecondaryDamageTrackerModuleData();
+	if (trackerAsOriginal())
+	{
+		// 7D69A0 (E2): with a ForbiddenStatus all of it goes; else DissipateAmount, and again after UpdateDuration
+		const Int down = (Int)d->m_dissipate, now = (Int)m_amount;
+		setAmount(mayBeCold() && down < now ? now - down : 0);
+		return m_amount == 0.0f ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(std::max(1u, d->m_updateFrames));
+	}
 	if (m_amount <= 0.0f)
 		return UPDATE_SLEEP_FOREVER;
 	m_amount = std::max(0.0f, m_amount - d->m_dissipate);

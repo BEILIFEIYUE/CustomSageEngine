@@ -33,6 +33,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/ObjectIter.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -240,7 +241,7 @@ Real RA3TargetScan::vision( const Object *obj, Int factors )
 	if (ai == nullptr)
 		return 0.0f;
 	if (obj->getContainedBy() != nullptr)
-		return obj->getLargestWeaponRange();
+		return RA3ObjectExtension::longestReach( obj );
 	const UnsignedInt mood = ai->getMoodMatrixValue();
 	if ((factors & AI_VISIONFACTOR_MOOD) && (mood & MM_Controller_Player) == 0 && (mood & MM_Mood_Bitmask) == MM_Mood_Sleep)
 		return 0.0f;

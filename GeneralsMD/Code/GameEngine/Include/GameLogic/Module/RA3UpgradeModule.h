@@ -56,6 +56,8 @@ public:
 	virtual Bool isSubObjectsUpgrade() { return FALSE; }
 	virtual void forceRefreshUpgrade() = 0;
 	virtual Bool testUpgradeConditions(const RA3UpgradeMaskType &keyMask) const = 0;
+	/// (slot 24 of the original's, 779220) the object's upgrades were looked at, whether this one is done or not
+	virtual void lookAgain(const RA3UpgradeMaskType &) {}
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -66,6 +68,15 @@ public:
 	mutable std::vector<AsciiString> m_activationUpgradeNames;
 	mutable std::vector<AsciiString> m_conflictingUpgradeNames;
 	mutable std::vector<AsciiString> m_removalUpgradeNames;
+
+	/// CustomAnimAndDuration
+	struct CustomAnim
+	{
+		Int condition = -1;	///< none
+		UnsignedInt frames = 0;	///< 0: until it is undone
+		void show(Object *obj, Bool on) const;
+	};
+	CustomAnim m_customAnim;
 
 	mutable const SageFXList *m_fxListUpgrade;
 	mutable RA3UpgradeMaskType m_activationMask;
@@ -103,10 +114,12 @@ public:
 		return dataFieldParse;
 	}
 
+	static Bool ownSteps();
+	Bool allows(const RA3UpgradeMaskType &held) const;
 	Bool requiresAllActivationUpgrades() const { return m_requiresAllTriggers; }
 	void getUpgradeActivationMasks(RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting) const;
 	void performUpgradeFX(Object *obj) const;
-	void muxDataProcessUpgradeRemoval(Object *obj) const;
+	void muxDataProcessUpgradeRemoval(Object *obj) const;	// RA3UpgradeModuleOld.inl
 	Bool isTriggeredBy(const std::string &upgrade) const;
 };
 
@@ -179,8 +192,19 @@ public:
 	}
 
 	virtual void undoUpgrade() override {}
+	virtual Bool resetUpgrade(const RA3UpgradeMaskType &keyMask) override;
+	/// (6E8580, E1) what it gave is off again and it may give it anew, unless it is for good
+	void takeBack()
+	{
+		if (isPermanent())
+			return;
+		undoUpgrade();
+		setUpgradeExecuted( FALSE );
+	}
 
 protected:
+	void xferPlain(Xfer *xfer);
+
 	virtual void processUpgradeRemoval() override
 	{
 		getRA3UpgradeModuleData()->m_upgradeMuxData.muxDataProcessUpgradeRemoval(getObject());

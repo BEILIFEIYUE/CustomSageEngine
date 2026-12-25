@@ -222,6 +222,7 @@ UnsignedShort RA3ZoneMap::takeNumber()
 	return m_free++;
 }
 
+/// 6A4430 (E1): alone in each of the seven classes' sets inside the blocks, for humans and the others, and in the two of the terrain
 void RA3ZoneMap::setAloneInBlock( UnsignedShort z )
 {
 	for (Int human = 0; human < 2; ++human)
@@ -231,6 +232,7 @@ void RA3ZoneMap::setAloneInBlock( UnsignedShort z )
 	m_terrainWater.setAlone( z );
 }
 
+/// Ours: what a zone's cells are (6A4430 has it in the zone's own dword, +12); from the first one closed to humans on theirs are kept apart
 void RA3ZoneMap::setKey( UnsignedShort z, UnsignedInt key )
 {
 	m_keys[z] = key;
@@ -248,6 +250,8 @@ void RA3ZoneMap::splitHumans()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 6A4430's first half (E1), all anew: the bridges' layers 2 to 15 get the first numbers; then the zones of every block (698CE0), then what is
+	joined inside and across them (6A0B70); then the sets over the map, from what each zone is next to */
 void RA3ZoneMap::makeAll( RA3ZoneCells &cells )
 {
 	m_free = m_top = 0;
@@ -295,6 +299,8 @@ void RA3ZoneMap::makeAll( RA3ZoneCells &cells )
 			joinPair( TRUE, (UnsignedShort)z, m_near[(size_t)z][i].zone );
 }
 
+/** 6A4430's other half (E1), for what has changed: each changed block given up (699300) and made again (698CE0, 6A0B70), and in each set over the
+	map only the sets a changed zone was in */
 void RA3ZoneMap::makeDirty( RA3ZoneCells &cells )
 {
 	const Int oldTop = m_top;

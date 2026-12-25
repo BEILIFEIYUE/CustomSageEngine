@@ -177,7 +177,6 @@ public:
 	Bool pausedOn( UnsignedInt frame ) const { return m_pausedFrame != 0 && m_pausedFrame == frame; }
 	Bool pausedBefore( UnsignedInt frame ) const { return m_pausedFrame != 0 && m_pausedFrame + 1 == frame; }
 
-	static Bool segmentTangent();	///< GGC_RA3_MOVER_TANGENT=segment
 
 	/// (the test of the shared Locomotor code: locoUpdate_ra3Mover counts its calls of what the old mover also calls)
 	enum SharedCall { SHARED_BEHAVIOR_Z = 0, SHARED_SEA_LEVEL, SHARED_SURFACE_REL, SHARED_OVER_WATER, SHARED_COUNT };

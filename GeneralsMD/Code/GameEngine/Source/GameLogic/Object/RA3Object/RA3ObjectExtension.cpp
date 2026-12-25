@@ -248,13 +248,13 @@ Bool RA3ObjectExtension::isPhysicsModule(const Module *made) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ObjectExtension::createExperienceTracker(const Player *controller)
+/// (7C1C90, 6FA160, E1) every object keeps its own experience and starts below the first rank, whose grant comes with the frame. No player
+/// has units that are made with a rank (7DF7E0: no such field). 1.12 makes none for what is INERT; ours has one that never learns
+Bool RA3ObjectExtension::createExperienceTracker(const Player *)
 {
-	if (!TheGlobalData->m_ra3Only)
+	if (!ownRules())
 		return FALSE;
 	m_experienceTracker = newInstance(RA3ExperienceTracker)(m_object);
-	if (controller)
-		m_experienceTracker->setVeterancyLevel(controller->getProductionVeterancyLevel(m_object->getTemplate()->getName()));
 	return TRUE;
 }
 
@@ -640,6 +640,8 @@ Bool RA3ObjectExtension::updateUpgradeModules()
 			continue;
 		if (!ra3Upg->isAlreadyUpgraded())
 			ra3Upg->attemptUpgrade(ra3Mask);
+		if (RA3UpgradeMuxData::ownSteps())
+			ra3Upg->lookAgain(ra3Mask);
 	}
 	refreshNativeWeaponSet(m_object);
 	return TRUE;
@@ -709,29 +711,35 @@ Bool RA3ObjectExtension::resetExperience()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (745EF0, E1) for a kill: nothing to one that keeps no experience and hands it to nobody, to one that has changed sides only for a while
+/// (TEMPORARILY_DEFECTED), or for what is still being built. Else the victim's award, times its player's bonus and its own modifiers.
+/// (A container that counts as a squad gives its members its points: no Red Alert 3 object is one.) GGC_RA3_DEFECTED_XP_OLD=1: the
+/// one that changed sides too. FALSE: it has no tracker of this kind that takes any
 Bool RA3ObjectExtension::gainExperience(const Object *victim)
 {
-	if (!m_experienceTracker || !m_experienceTracker->isAcceptingExperiencePoints())
+	if (m_experienceTracker == nullptr || !m_experienceTracker->isAcceptingExperiencePoints())
 		return FALSE;
-	const Player *controller = m_object->getControllingPlayer();
-	if (!victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
-	{
-		const Int experienceValue = experienceTracker(victim)
-			? experienceTracker(victim)->getExperienceValue(m_object)
-			: (victim->getExperienceTracker() ? victim->getExperienceTracker()->getExperienceValue(m_object) : 0);
-		Real scale = controller ? RA3Player::of(controller)->getRA3ThreatModifier(SageAttributeModifierPool::EXPERIENCE) : 1.0f;
-		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(m_object))
-			scale *= pool->multiplier(SageAttributeModifierPool::EXPERIENCE);
-		if (RA3ExperienceTracker::floatXPOn())
-		{
-			const Real ra3Gain = experienceValue * scale;
-			if (ra3Gain > 0.0f)
-				m_experienceTracker->addExperienceFloat(ra3Gain);
-			return TRUE;
-		}
-		const Int scaledValue = REAL_TO_INT_FLOOR(experienceValue * scale + 0.5f);
-		m_experienceTracker->addExperiencePoints(scaledValue);
-	}
+	if (RA3WeaponStatuses::isOn(m_object, "TEMPORARILY_DEFECTED") && isNew(GGC_LOGIC_ENV("GGC_RA3_DEFECTED_XP_OLD")))
+		return TRUE;
+	if (victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return TRUE;
+
+	Int award = 0;
+	if (const RA3ExperienceTracker *learned = experienceTracker(victim))
+		award = learned->getExperienceValue(m_object);
+	else if (victim->getExperienceTracker() != nullptr)
+		award = victim->getExperienceTracker()->getExperienceValue(m_object);
+
+	const Player *player = m_object->getControllingPlayer();
+	Real factor = player != nullptr ? RA3Player::of(player)->getRA3ThreatModifier(SageAttributeModifierPool::EXPERIENCE) : 1.0f;
+	if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(m_object))
+		factor *= pool->multiplier(SageAttributeModifierPool::EXPERIENCE);
+
+	const Real gain = award * factor;
+	if (!RA3ExperienceTracker::floatXPOn())
+		m_experienceTracker->addExperiencePoints(REAL_TO_INT_FLOOR(gain + 0.5f));
+	else if (gain > 0.0f)
+		m_experienceTracker->addExperienceFloat(gain);
 	return TRUE;
 }
 
@@ -818,15 +826,18 @@ static const RA3CrusherInfo::ExtraLevels *ra3ExtraCrush(const Object *obj, const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (716770, E1) a clone runs over nothing; else the level of the first ExtraCrushLevels that fits, or the template's. Not here: the
+/// modifier CRUSHER_LEVEL, which none of the data has. GGC_RA3_CLONE_CRUSH_OLD=1: a clone as the one it copies
 UnsignedByte RA3ObjectExtension::getCrusherLevel(const Object *victim) const
 {
-	if (victim && RA3CrusherInfo::of(m_object->getTemplate()).getCannotCrushTarget())
-		if (AIUpdateInterface *ai = m_object->getAI())
-			if (ai->getGoalObject() == victim)
-				return 0;
-	if (const RA3CrusherInfo::ExtraLevels *e = ra3ExtraCrush(m_object, victim))
-		return e->crusher;
-	return RA3CrusherInfo::of(m_object->getTemplate()).getCrusherLevel();
+	const RA3CrusherInfo &info = RA3CrusherInfo::of(m_object->getTemplate());
+	if (RA3WeaponStatuses::isOn(m_object, "CLONED") && isNew(GGC_LOGIC_ENV("GGC_RA3_CLONE_CRUSH_OLD")))
+		return 0;
+	AIUpdateInterface *ai = m_object->getAI();
+	if (victim != nullptr && info.getCannotCrushTarget() && ai != nullptr && ai->getGoalObject() == victim)
+		return 0;
+	const RA3CrusherInfo::ExtraLevels *extra = ra3ExtraCrush(m_object, victim);
+	return extra != nullptr ? extra->crusher : info.getCrusherLevel();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1345,42 +1356,47 @@ Bool RA3ObjectExtension::holdsRadarEvent(const DamageInfo *damageInfo) const
 		  TheGameLogic->findObjectByID(damageInfo->in.m_sourceID)->getRelationship(m_object) != ENEMIES));
 }
 
+#include "RA3ObjectExtensionOld.inl"
+
 //-------------------------------------------------------------------------------------------------
+/// (538C50, E1) what the announcer says when it is hurt, to the one at this machine: of an ally's damagedAlly; of his own, in this order,
+/// ambushed (by one he cannot see), by fire, from the fog, or just damaged. Nothing for a clone, for harm of his own making, for a
+/// penalty, healing or a fade, nor for what is UNATTACKABLE and MOVE_ONLY. The attacker need not be an enemy, nor be known.
+/// Not here: three states of the victim that keep it from being called an ambush (+168 bit 3, 6FB590 of 366 and of 64: not made out)
+void RA3ObjectExtension::sayHurt(const DamageInfo *damageInfo) const
+{
+	const Player *owner = m_object->getControllingPlayer();
+	const DamageInfoInput &in = damageInfo->in;
+	if (TheEva == nullptr || owner == nullptr || damageInfo->out.m_actualDamageDealt <= 0.0f)
+		return;
+	if (in.m_damageType == DAMAGE_PENALTY || in.m_damageType == DAMAGE_HEALING || in.m_deathType == DEATH_FADED ||
+			BitIsSet(in.m_sourcePlayerMask, owner->getPlayerMask()) || RA3WeaponStatuses::isOn(m_object, "CLONED"))
+		return;
+	const ThingTemplate *kind = m_object->getTemplate();
+	if (RA3GameObjectTemplate::isNamedKindOf(kind, "UNATTACKABLE") && RA3GameObjectTemplate::isNamedKindOf(kind, "MOVE_ONLY"))
+		return;
+
+	const RA3GameObjectTemplate &says = RA3GameObjectTemplate::of(kind);
+	const Object *attacker = TheGameLogic->findObjectByID(in.m_sourceID);
+	const char *what = "damagedOwner";
+	if (attacker != nullptr && says.hasEva("ambushed") && RA3Visibility::hiddenFrom(attacker, owner))
+		what = "ambushed";
+	else if (in.m_damageType == DAMAGE_LOGICAL_FIRE)
+		what = says.hasEva("damagedByFireOwner") ? "damagedByFireOwner" : what;
+	else if (attacker != nullptr && says.hasEva("damagedFromShroudedSourceOwner") &&
+			attacker->getShroudedStatus(owner->getPlayerIndex()) >= OBJECTSHROUD_FOGGED)
+		what = "damagedFromShroudedSourceOwner";
+	RA3Eva::get()->playRA3About(m_object, what, "damagedAlly", nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// it is hurt: the announcer, the battle music, the scripts. GGC_RA3_HURT_SAYS_OLD=1: the announcer as before
 void RA3ObjectExtension::damaged(const DamageInfo *damageInfo)
 {
-	// (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): attacked -- by fire, by a
-	// stealth unit not detected (ambushed), by something its owner does not see, or else (its owner); its owner's ally
-	if (TheGlobalData->m_ra3Only && TheEva && damageInfo->out.m_actualDamageDealt > 0.0f &&
-			damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING &&
-			m_object->getControllingPlayer() && !BitIsSet(damageInfo->in.m_sourcePlayerMask, m_object->getControllingPlayer()->getPlayerMask()) &&
-			!m_object->isKindOf( KINDOF_NO_ATTACK_WARNING ))
-	if (const Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
-	if (source->getRelationship(m_object) == ENEMIES)
-	{
-		// (by an enemy: not a kill or a scenario's health)
-		Player *owner = m_object->getControllingPlayer();
-		const char *ownerType = "damagedOwner";
-		if (damageInfo->in.m_damageType == DAMAGE_FLAME && RA3GameObjectTemplate::of(m_object->getTemplate()).hasEva("damagedByFireOwner"))
-			ownerType = "damagedByFireOwner";
-		// (R6.10 (3)) by a stealth unit not detected: ambushed. (R11.5 (6)) Or one that is hidden but for its firing
-		// (CAN_STEALTH, firing now): its stealth goes off while it fires (STEALTH_NOT_WHILE_ATTACKING) -- at 15 frames a
-		// second its shot lands after that, on the frame the stealth goes
-		else if ((source->testStatus(OBJECT_STATUS_STEALTHED) ||
-		          (source->testStatus(OBJECT_STATUS_CAN_STEALTH) && source->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON))) &&
-		         !source->testStatus(OBJECT_STATUS_DETECTED) && RA3GameObjectTemplate::of(m_object->getTemplate()).hasEva("ambushed"))
-			ownerType = "ambushed";
-		else if (source->getShroudedStatus(owner->getPlayerIndex()) >= OBJECTSHROUD_FOGGED &&
-		         RA3GameObjectTemplate::of(m_object->getTemplate()).hasEva("damagedFromShroudedSourceOwner"))
-			ownerType = "damagedFromShroudedSourceOwner";
-		// (R11.5 (6), a test aid) GGC_RA3_EVALOG=1: what each hurt says, and why
-		static const Bool evaLog = getenv("GGC_RA3_EVALOG") != nullptr;
-		if (evaLog)
-			fprintf(stderr, "[ra3eva] frame %u %u hurt by %u (stealthed %d can %d firing %d detected %d): %s\n",
-				TheGameLogic->getFrame(), (unsigned)m_object->getID(), (unsigned)source->getID(),
-				(int)source->testStatus(OBJECT_STATUS_STEALTHED), (int)source->testStatus(OBJECT_STATUS_CAN_STEALTH),
-				(int)source->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON), (int)source->testStatus(OBJECT_STATUS_DETECTED), ownerType);
-		RA3Eva::get()->playRA3About(m_object, ownerType, "damagedAlly", nullptr);
-	}
+	if (isNew(GGC_LOGIC_ENV("GGC_RA3_HURT_SAYS_OLD")))
+		sayHurt(damageInfo);
+	else
+		sayHurtOld(damageInfo);
 
 	if (RA3AudioSettings4::pathMusicDynamicOn() && damageInfo->out.m_actualDamageDealt > 0.0f &&
 	    damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING)

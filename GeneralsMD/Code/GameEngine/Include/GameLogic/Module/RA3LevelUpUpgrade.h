@@ -47,6 +47,8 @@ public:
 	RA3LevelUpUpgrade( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype defined by MemoryPoolObject
 
+	virtual Bool wouldUpgrade(const RA3UpgradeMaskType &keyMask) const override;
+
 protected:
 	virtual void upgradeImplementation() override;
 	virtual Bool isSubObjectsUpgrade() override { return false; }

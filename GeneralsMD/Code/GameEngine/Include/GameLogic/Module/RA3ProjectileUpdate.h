@@ -136,7 +136,6 @@ public:
 
 	// ShieldSphereUpdate / MagneticEffectUpdate / FireWeaponWhenDeadBehavior hooks
 	void ra3Redirect(const Object *victim);
-	void ra3PickAim(const Object *victim, const WeaponTemplate *weapon, Coord3D &aim);
 	ObjectID getVictimID() const { return m_victimID; }
 	const Coord3D &getRA3Destination() const { return m_flightPathEnd; }
 	ObjectID getRA3StoredTarget() const { return m_storedTargetID; }
@@ -153,24 +152,43 @@ public:
 	Bool ra3FlungTo(Coord3D &out) const;
 
 protected:
-	UpdateSleepTime flungUpdate();
-	void detonate();
-	Bool bombFallOn() const;
-	void bombLaunch(const Coord3D &aim);
-	UpdateSleepTime bombUpdate();
-	Real bombHeight() const;
-	void bombGoOff(const char *why);
-	void bombDueNow(Int why);
-
-	void lineLaunch(const Coord3D &aim);
-	void lineAdvance();
-	Bool lineFlightOn() const;
-	void lineFly(const Coord3D &aim);
-	UpdateSleepTime lineUpdate();
-
-	void goOff7ABC50(const Coord3D &at, const char *why, const Object *by);
+	// Red Alert 3's flight
+	enum { STAGE_NONE = 0, STAGE_MOVING = 1, STAGE_OVER = 2 };	///< its machine's states: Idle, MoveToGround or MoveInStraightLine, Detonate
+	Bool ownStates() const;		///< it flies the 1.12 way: a bomb or a shell of Red Alert 3 or Uprising
+	void takeOff(const Object *victim, const Coord3D *place, const Object *launcher, WeaponSlotType wslot, Int barrel, const WeaponTemplate *weapon);	///< 7BB870
+	void turnTo(const Coord3D &place);
+	void start(const Coord3D &goal, const Coord3D &from);	///< 6EA550, 709680
+	Bool isAtItsGoal() const;			///< 6EA3E0
+	Bool fall();									///< 7D3BE0
+	Bool flyOn();									///< 7096D0
+	UpdateSleepTime statesUpdate();		///< 6DAB20
+	void goOff(const char *why, const Object *by);	///< 7ABC50
 	void moveTo(const Coord3D &at);
-	Bool calcFlightPath(Bool recalcNumSegments);
+
+	// The flight before (RA3ProjectileUpdateOld.inl)
+	void ra3LaunchFlungOld(const Coord3D &to, Real speed, UnsignedInt delayFrames);
+	UpdateSleepTime flungUpdateOld();
+	void projectileLaunchAtObjectOrPositionOld(const Object *victim, const Coord3D *victimPos, const Object *launcher, WeaponSlotType wslot, Int specificBarrelToUse, const WeaponTemplate *detWeap, const ParticleSystemTemplate *exhaustSysOverride);
+	void projectileFireAtObjectOrPositionOld(const Object *victim, const Coord3D *victimPos, const WeaponTemplate *detWeap, const ParticleSystemTemplate *exhaustSysOverride);
+	void ra3PickAimOld(const Object *victim, const WeaponTemplate *weapon, Coord3D &aim);
+	void ra3RedirectOld(const Object *victim);
+	Bool projectileHandleCollisionOld(Object *other);
+	void detonateOld();
+	Bool ra3SweepSegmentOld(Coord3D &from, Coord3D &to) const;
+	void goOff7ABC50Old(const Coord3D &at, const char *why, const Object *by);
+	Bool bombFallOnOld() const;
+	void bombLaunchOld(const Coord3D &aim);
+	UpdateSleepTime bombUpdateOld();
+	Real bombHeightOld() const;
+	void bombGoOffOld(const char *why);
+	void bombDueNowOld(Int why);
+	void lineLaunchOld(const Coord3D &aim);
+	void lineAdvanceOld();
+	Bool lineFlightOnOld() const;
+	void lineFlyOld(const Coord3D &aim);
+	UpdateSleepTime lineUpdateOld();
+	Bool calcFlightPathOld(Bool recalcNumSegments);
+	UpdateSleepTime updateOld();
 
 private:
 	ObjectID m_launcherID = INVALID_ID;
@@ -224,6 +242,9 @@ private:
 
 	WeaponBonusConditionFlags m_extraBonusFlags = 0;
 	Bool m_hasDetonated = FALSE;
+
+	Int m_stage = STAGE_NONE;
+	UnsignedInt m_holdUntil = 0;		///< +88: it does not move before that frame
 
 	// FlingObject flight state (replaces synthetic RA3FlungUpdate)
 	Bool m_flungActive = FALSE;

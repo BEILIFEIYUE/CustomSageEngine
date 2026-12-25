@@ -39,10 +39,11 @@ public:
 		Bool unhideOnRemove = FALSE;
 		std::vector<AsciiString> showNames;
 		std::vector<AsciiString> hideNames;
+		RA3UpgradeMuxData::CustomAnim customAnim;
 		mutable RA3UpgradeMaskType mask;
 		mutable Bool maskInit = FALSE;
 
-		void resolveMask() const;
+		void resolveMask() const;	// RA3SubObjectsUpgradeOld.inl
 	};
 
 	RA3UpgradeMuxData m_upgradeMuxData;
@@ -73,9 +74,23 @@ public:
 	virtual void forceRefreshUpgrade() override;
 	virtual Bool testUpgradeConditions( const RA3UpgradeMaskType &keyMask ) const override;
 	virtual Bool isPermanent() const override { return getRA3SubObjectsUpgradeModuleData()->m_upgradeMuxData.m_permanent; }
-	virtual void undoUpgrade() override {}
+	virtual void undoUpgrade() override;
 
 private:
+	const AsciiString &firstHeld() const;
+	template <class F> void eachNuggetOf(const AsciiString &upgrade, F f) const;
+	void show(const RA3SubObjectsUpgradeModuleData::Nugget &n, Bool on);
+
+	Bool m_executed = FALSE;
+	AsciiString m_upgrade;	///< the one it stands for
+
+	// RA3SubObjectsUpgradeOld.inl
+	Bool isAlreadyUpgradedOld() const;
+	Bool attemptUpgradeOld( const RA3UpgradeMaskType &keyMask );
+	Bool wouldUpgradeOld( const RA3UpgradeMaskType &keyMask ) const;
+	Bool resetUpgradeOld( const RA3UpgradeMaskType &keyMask );
+	void forceRefreshUpgradeOld();
+	Bool testUpgradeConditionsOld( const RA3UpgradeMaskType &keyMask ) const;
 	Bool outerGateAllows( const RA3UpgradeMaskType &keyMask ) const;
 	std::vector<Bool> m_nuggetActive;
 };

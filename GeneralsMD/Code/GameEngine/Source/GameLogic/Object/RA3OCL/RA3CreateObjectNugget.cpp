@@ -110,50 +110,39 @@ const char *const kRA3OclAngleModeNames[] =
 	nullptr
 };
 
-void adjustVector(Coord3D *vec, const Matrix3D *mtx)
+/// (9996C0, E1) a vector turned as the matrix is: its place in the matrix is left out
+Coord3D turnedBy(const Matrix3D &m, const Coord3D &v)
 {
-	if (mtx)
-	{
-		Vector3 vectmp(vec->x, vec->y, vec->z);
-		vectmp = mtx->Rotate_Vector(vectmp);
-		vec->x = vectmp.X;
-		vec->y = vectmp.Y;
-		vec->z = vectmp.Z;
-	}
+	Coord3D out;
+	out.x = m[0][1] * v.y + m[0][2] * v.z + v.x * m[0][0];
+	out.y = m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z;
+	out.z = m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z;
+	return out;
 }
 
-void calcRandomForceDefault(Real minMag, Real maxMag, Real minPitch, Real maxPitch, Coord3D *force)
+/** (70F110, E1 + E2) RANDOM_FORCE: a yaw, then a pitch, then how hard, each a draw of the logic's; an empty range is no draw and its upper
+	* end (600B10: so the data's MinForcePitch 90d, MaxForcePitch 75d is always 75d) */
+Coord3D randomThrow(Real leastMag, Real mostMag, Real leastYaw, Real mostYaw, Real leastPitch, Real mostPitch)
 {
-	const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
-	const Real pitch = GameLogicRandomValueReal(minPitch, maxPitch);
-	const Real mag = GameLogicRandomValueReal(minMag, maxMag);
-
-	Matrix3D mtx(1);
-	mtx.Scale(mag);
-	mtx.Rotate_Z(angle);
-	mtx.Rotate_Y(-pitch);
-
-	const Vector3 v = mtx.Get_X_Vector();
-	force->x = v.X;
-	force->y = v.Y;
-	force->z = v.Z;
+	const Real yaw = GameLogicRandomValueReal(leastYaw, mostYaw);
+	const Real up = -GameLogicRandomValueReal(leastPitch, mostPitch);
+	const Real mag = GameLogicRandomValueReal(leastMag, mostMag);
+	const Real flat = DETMATH_cosf(up);
+	Coord3D out;
+	out.x = flat * (DETMATH_cosf(yaw) * mag);
+	out.y = flat * (DETMATH_sinf(yaw) * mag);
+	out.z = -(DETMATH_sinf(up) * mag);
+	return out;
 }
 
-void calcRandomForceWithYaw(Real minMag, Real maxMag, Real minYaw, Real maxYaw, Real minPitch, Real maxPitch, Coord3D *force)
+/** (7BF320, E1) the draws of SEND_IT_OUT, SEND_IT_FLYING, SEND_IT_UP and RANDOM_FORCE are made for whatever is created, also for what
+	* nothing can throw (a building's collapse: DynamicsDraw, no physics). GGC_RA3_OCL_THROW_DRAWS_OLD=1, Command & Conquer 3: not for it */
+Bool ra3DrawsThrowFor(Object *obj)
 {
-	const Real angle = GameLogicRandomValueReal(minYaw, maxYaw);
-	const Real pitch = GameLogicRandomValueReal(minPitch, maxPitch);
-	const Real mag = GameLogicRandomValueReal(minMag, maxMag);
-
-	Matrix3D mtx(1);
-	mtx.Scale(mag);
-	mtx.Rotate_Z(angle);
-	mtx.Rotate_Y(-pitch);
-
-	const Vector3 v = mtx.Get_X_Vector();
-	force->x = v.X;
-	force->y = v.Y;
-	force->z = v.Z;
+	if (obj->getPhysics() != nullptr)
+		return TRUE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_OCL_THROW_DRAWS_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 } // namespace
 
@@ -213,7 +202,7 @@ Object *RA3CreateObjectNugget::create(const Object *primary, const Object *secon
 		return nullptr;
 	}
 
-	if (m_skipIfSignificantlyAirborne && primary->isSignificantlyAboveTerrain())
+	if (m_skipIfSignificantlyAirborne && RA3ObjectExtension::isAirborne( primary ))		// (7CFBB0)
 		return nullptr;
 	if (!upgradesAllow(primary))
 		return nullptr;
@@ -257,7 +246,7 @@ Object *RA3CreateObjectNugget::create(const Object *primaryObj, const Coord3D *p
 		if (m_offsetLocal)
 		{
 			Coord3D turned = m_offset;
-			adjustVector(&turned, primaryObj->getTransformMatrix());
+			turned = turnedBy(*primaryObj->getTransformMatrix(), turned);
 			at.x += turned.x - m_offset.x;
 			at.y += turned.y - m_offset.y;
 			at.z += turned.z - m_offset.z;
@@ -438,7 +427,8 @@ void RA3CreateObjectNugget::configureCreatedObject(
 
 	Coord3D offset = m_offset;
 	if (mtx)
-		adjustVector(&offset, mtx);
+		if (mtx != nullptr)
+			offset = turnedBy(*mtx, offset);
 
 	Coord3D chunkPos;
 	chunkPos.x = pos->x + offset.x;
@@ -577,7 +567,7 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		obj->setOrientation(GameLogicRandomValueReal(0.0f, 2.0f * PI));
 		chunkPos.z = TheTerrainLogic->getGroundHeight(chunkPos.x, chunkPos.y);
 		obj->setPosition(&chunkPos);
-		if (obj->getPhysics() != nullptr)
+		if (ra3DrawsThrowFor(obj))
 		{
 			const Real horizForce = 4.0f * ra3Intensity;
 			ra3Vel.x += GameLogicRandomValueReal(-horizForce, horizForce);
@@ -590,7 +580,7 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		if (mtx)
 			obj->setTransformMatrix(mtx);
 		obj->setPosition(&chunkPos);
-		if (obj->getPhysics() != nullptr)
+		if (ra3DrawsThrowFor(obj))
 		{
 			Coord3D force;
 			if (BitIsSet(m_disposition, RA3_DISP_SEND_IT_FLYING))
@@ -614,11 +604,11 @@ void RA3CreateObjectNugget::configureCreatedObject(
 				if (ra3OclDrawsOn())
 				{
 					const Real ra3Facing = sourceObj ? sourceObj->getOrientation() : 0.0f;
-					calcRandomForceWithYaw(m_minMag, m_maxMag, m_minForceYaw + ra3Facing, m_maxForceYaw + ra3Facing, m_minPitch, m_maxPitch, &force);
+					force = randomThrow(m_minMag, m_maxMag, m_minForceYaw + ra3Facing, m_maxForceYaw + ra3Facing, m_minPitch, m_maxPitch);
 				}
 				else
 				{
-					calcRandomForceDefault(m_minMag, m_maxMag, m_minPitch, m_maxPitch, &force);
+					force = randomThrow(m_minMag, m_maxMag, 0.0f, 2.0f * PI, m_minPitch, m_maxPitch);
 				}
 			}
 
@@ -924,14 +914,12 @@ void RA3CreateObjectNugget::parseFrictionPerSec(INI *ini, void * /*instance*/, v
 //-------------------------------------------------------------------------------------------------
 void RA3CreateObjectNugget::parseObjectNames(INI *ini, void *instance, void * /*store*/, const void * /*userData*/)
 {
-	RA3CreateObjectNugget *nugget = static_cast<RA3CreateObjectNugget *>(instance);
-	for (const char *token = ini->getNextToken(); token; token = ini->getNextTokenOrNull())
-	{
-		nugget->m_names.push_back(AsciiString(token));
-#if RETAIL_COMPATIBLE_CRC
-		token = ini->getNextTokenOrNull();
-#endif
-	}
+	// (one of them is drawn for each: reallyCreate)
+	std::vector<AsciiString> &names = static_cast<RA3CreateObjectNugget *>(instance)->m_names;
+	const char *name = ini->getNextToken();
+	do
+		names.push_back(AsciiString(name));
+	while ((name = ini->getNextTokenOrNull()) != nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

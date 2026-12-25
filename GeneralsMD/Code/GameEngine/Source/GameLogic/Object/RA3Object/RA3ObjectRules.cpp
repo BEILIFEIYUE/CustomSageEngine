@@ -61,6 +61,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3Scripts.h"
@@ -511,7 +512,24 @@ Bool RA3ObjectExtension::disabledEdge(Bool becomingDisabled)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (779710, E1) its modules are told, its place looks again, UNSELLABLE of a script goes; the skirmish AI keeps the building (it notes it).
+/** (779710, E1) its modules are told; it looks again; UNSELLABLE of a script goes. No order: that is the defection's (7AEDB0). The skirmish
+	* AI that took it notes it (8B5700, its list at +1112). (OpenCNC) the statistics, the interface */
+void RA3ObjectExtension::captured(Player *oldOwner, Player *newOwner)
+{
+	if (!RA3Scripts::handingOver())
+		newOwner->getScoreKeeper()->addObjectCaptured( m_object );
+	if (RA3AIPlayer *computer = RA3AIPlayer::of( newOwner ))
+		computer->noteCaptured( m_object );
+	for (BehaviorModule **m = m_object->getBehaviorModules(); *m; ++m)
+		(*m)->onCapture( oldOwner, newOwner );
+	m_object->handlePartitionCellMaintenance();
+	m_object->clearScriptStatus( OBJECT_STATUS_SCRIPT_UNSELLABLE );
+	TheControlBar->markUIDirty();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Red Alert 3: captured, but with GGC_RA3_AI_KEEP_CAPTURED_OLD=1 its skirmish AI sells it. (Command & Conquer 3; GGC_RA3_CAPTURE_ORDER_OLD=1)
+	* its modules are told, its place looks again, UNSELLABLE of a script goes; the skirmish AI keeps the building (it notes it).
 	* No order: that is the defection's (7AEDB0). GGC_RA3_CAPTURE_ORDER_OLD=1: it stops here, but for a script's handing over (7AE280).
 	* OpenCNC: a capture is counted for the statistics here, as before (the original's count of them was not found) */
 Bool RA3ObjectExtension::capture(Player *oldOwner, Player *newOwner)
@@ -520,17 +538,9 @@ Bool RA3ObjectExtension::capture(Player *oldOwner, Player *newOwner)
 		return FALSE;
 	const Bool handedOver = RA3Scripts::handingOver();
 	AIUpdateInterface *ai = m_object->getAIUpdateInterface();
-	const Bool quiet = handedOver || keepsItsOrders();
-	if (ai && oldOwner != newOwner && !quiet)
+	if (ai && oldOwner != newOwner && !handedOver && !keepsItsOrders())
 		idleForNewOwner(ai);
-	if (!handedOver)
-		newOwner->getScoreKeeper()->addObjectCaptured(m_object);
-
-	for (BehaviorModule **m = m_object->getBehaviorModules(); *m; ++m)
-		(*m)->onCapture( oldOwner, newOwner );
-	m_object->handlePartitionCellMaintenance();
-	m_object->clearScriptStatus(OBJECT_STATUS_SCRIPT_UNSELLABLE);
-	TheControlBar->markUIDirty();
+	captured( oldOwner, newOwner );
 
 	if (oldOwner != newOwner && newOwner->isSkirmishAIPlayer() && !handedOver && m_object->isFactionStructure())
 	{

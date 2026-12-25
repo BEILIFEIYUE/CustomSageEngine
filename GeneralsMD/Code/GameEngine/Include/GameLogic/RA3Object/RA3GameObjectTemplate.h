@@ -43,6 +43,8 @@ public:
 
 	/// a template's; one with nothing set for one of Zero Hour's
 	static const RA3GameObjectTemplate &of(const ThingTemplate *tt);
+	/// (7DF770, E1) what a script has made of it, else the data's Buildable
+	static BuildableStatus buildableOf(const ThingTemplate *tt);
 	static Bool has(const ThingTemplate *tt) { return tt != nullptr && tt->getExtension() != nullptr; }
 	/// a template's, made when it has none
 	static RA3GameObjectTemplate &make(ThingTemplate *tt);

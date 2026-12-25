@@ -34,6 +34,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
+#include "GameLogic/RA3Mover.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -160,6 +161,40 @@ RA3GrapplingHookUpdate *RA3GrapplingHookUpdate::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7D5BD0 E2; the bits by the executable's own names) it lets go of what comes under the iron curtain, and when the one with the hook
+/// moves or turns itself. (7788C0, 7D8120 E1: the turn is that of its mover's last step, gone when it stands. Ours come from the mover, not
+/// from the drawable's TURN_* conditions: those are only made to draw.) GGC_RA3_GRAPPLE_LETGO_OLD=1: neither is looked at, but whether
+/// the victim is in something or off the map and whether the one with the hook is disabled, as before
+static Bool ra3HookLetGoOld()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_GRAPPLE_LETGO_OLD");
+	return old != nullptr && old[0] == '1';
+}
+
+static Bool ra3HookLetsGo( const Object *hooker, const Object *victim )
+{
+	if (ra3HookLetGoOld())
+		return victim->isContained() || RA3WeaponStatuses::isOn(victim, "NOT_IN_WORLD") || hooker->isDisabled();
+	if (RA3WeaponStatuses::isOn(victim, "UNDER_IRON_CURTAIN"))
+		return TRUE;
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(hooker);
+	if (ai == nullptr)
+		return FALSE;
+	if (ai->isMoving())
+		return TRUE;
+	const RA3Mover *mover = ai->getRA3Mover();
+	return mover != nullptr && mover->steppedBefore(TheGameLogic->getFrame()) && mover->getLoco().turnDir != 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7061C0 E2: 0x808) held or infiltrated it goes on; under any other disabling it waits, the hook kept
+DisabledMaskType RA3GrapplingHookUpdate::getDisabledTypesToProcess() const
+{
+	return ra3ApocHarpoonRewriteOn() && !ra3HookLetGoOld() ? MAKE_DISABLED_MASK2(DISABLED_HELD, DISABLED_HACKED)
+		: UpdateModule::getDisabledTypesToProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3GrapplingHookUpdate::allowed() const
 {
 	const RA3GrapplingHookUpdateModuleData *d = getRA3GrapplingHookUpdateModuleData();
@@ -234,7 +269,7 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 	const Bool rewriteOn = ra3ApocHarpoonRewriteOn();
 	if (!rewriteOn && (victim->isKindOf(KINDOF_STRUCTURE) || victim->isKindOf(KINDOF_IMMOBILE)))
 		return;
-	if (rewriteOn && (victim->isContained() || RA3WeaponStatuses::isOn(victim, "NOT_IN_WORLD") || getObject()->isDisabled()))
+	if (rewriteOn && ra3HookLetGoOld() && ra3HookLetsGo(getObject(), victim))
 		return;
 	m_victim = victim->getID();
 	m_arrived = FALSE;
@@ -298,7 +333,7 @@ UpdateSleepTime RA3GrapplingHookUpdate::update()
 	if (ra3ApocHarpoonRewriteOn())
 	{
 		// Retail 0x007D5BD0 keep-alive checks: contained/NOT_IN_WORLD, disabled Apocalypse, or AI retargeted/stopped
-		if (victim->isContained() || RA3WeaponStatuses::isOn(victim, "NOT_IN_WORLD") || obj->isDisabled())
+		if (ra3HookLetsGo(obj, victim))
 		{
 			release(victim);
 			return UPDATE_SLEEP_FOREVER;

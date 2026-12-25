@@ -97,6 +97,7 @@ public:
 	static const AsciiString &storeReplacementTemplate(const Drawable *draw);
 	/// (0x006DCAE0 / 0x0052E280) TintObjectsNugget's tint envelope
 	static void playCustomTint(Drawable *draw, const RGBColor *multColor, Real preSec, Real postSec, Real sustainSec, Real frequency = 0.0f, Real amplitude = 0.0f);
+	static void keepTint(Drawable *draw, const RGBColor &multColor, UnsignedInt attackFrames);
 	static void clearCustomTint(Drawable *draw);
 	/// VoiceSelectUnderFireTimeout: not before that frame
 	static UnsignedInt nextVoiceSelectUnderFireFrame(const Drawable *draw);

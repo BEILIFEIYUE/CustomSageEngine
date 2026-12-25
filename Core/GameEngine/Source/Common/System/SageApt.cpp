@@ -18,6 +18,7 @@
 
 // SageApt.cpp -- OpenCNC (Red Alert 3, R7.2): see SageApt.h. Standard library only.
 
+#include "Common/SageTextCase.h"
 #include "Common/SageApt.h"
 #include "Common/SageW3D.h"
 
@@ -145,13 +146,6 @@ bool sameNoCase(const std::string &a, const char *b)
 		if (tolower(static_cast<unsigned char>(a[i])) != tolower(static_cast<unsigned char>(b[i])))
 			return false;
 	return true;
-}
-
-std::string lower(std::string s)
-{
-	for (char &c : s)
-		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-	return s;
 }
 
 /// a float as the dumps write it (%g, no "-0"; tools/sage/apt.py writes the same)
@@ -941,7 +935,7 @@ std::vector<FrameCue> frameCues(const Movie &movie)
 							}
 						}
 						if (!hc.sound.empty() || !hc.subtitle.empty() || hc.showSubtitle)
-							helpers[lower(finished.name)] = std::move(hc);
+							helpers[Sage::lowerCase(finished.name)] = std::move(hc);
 					}
 				}
 				if (o >= movie.apt.size())
@@ -1000,7 +994,7 @@ std::vector<FrameCue> frameCues(const Movie &movie)
 						cue.showSubtitle = true;
 						return;
 					}
-					const auto hit = helpers.find(lower(called));
+					const auto hit = helpers.find(Sage::lowerCase(called));
 					if (hit != helpers.end())
 					{
 						if (!hit->second.sound.empty())
@@ -1613,7 +1607,7 @@ bool Screen::loadFolder(const std::string &aptPath, std::string &error)
 		memcpy(&t->data[8], &size, 4);
 		t->data.insert(t->data.end(), dds.begin(), dds.end());
 		t->asset.typeId = textureType;
-		t->asset.instanceId = hash(lower(base).c_str());
+		t->asset.instanceId = hash(Sage::lowerCase(base).c_str());
 		t->asset.name = t->name.c_str();
 		t->asset.data = t->data.data();
 		t->asset.size = static_cast<uint32_t>(t->data.size());
@@ -1753,13 +1747,13 @@ std::vector<std::string> Screen::dump() const
 std::string screenFileOf(const std::string &moviePath)
 {
 	const size_t slash = moviePath.find_last_of("/\\");
-	return lower(slash == std::string::npos ? moviePath : moviePath.substr(slash + 1));
+	return Sage::lowerCase(slash == std::string::npos ? moviePath : moviePath.substr(slash + 1));
 }
 
 //-------------------------------------------------------------------------------------------------
 const Screen *Library::screen(const std::string &file)
 {
-	const std::string key = lower(file);
+	const std::string key = Sage::lowerCase(file);
 	std::map<std::string, std::unique_ptr<Screen>>::iterator it = m_screens.find(key);
 	if (it != m_screens.end())
 		return it->second.get();
@@ -1793,7 +1787,7 @@ size_t Library::addFolder(const std::string &folder)
 		std::error_code e2;
 		if (!fs::exists(p.parent_path() / (p.stem().string() + ".const"), e2))
 			continue;
-		const std::string key = lower(p.stem().string());
+		const std::string key = Sage::lowerCase(p.stem().string());
 		if (m_folderScreens.count(key))
 			continue;
 		m_folderScreens[key] = p.string();

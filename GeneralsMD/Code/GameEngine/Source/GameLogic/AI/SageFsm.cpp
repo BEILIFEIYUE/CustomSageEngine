@@ -1018,9 +1018,27 @@ void SageMachine::halt()
 	* 2: (the dock package W1) the remembered ore node (an old save: none); 85's last adjust (104's skip test)
 	* 3: the goal kept while a temporary state runs
 	*/
+State *SageMachine::internalGetState( StateID id )
+{
+	if ( m_readsOldRows )
+	{
+		const SageFsm::StateDef *row = rowFor( id );
+		if ( row == nullptr || ( row->flags & SageFsm::SF_WAS_GENERALS ) != 0 )
+		{
+			const SageFsm::StateDef was = { id, nullptr, &SageFsm::makeGenerals, (Int)m_table->toGenerals( m_mode, id ), id, id, nullptr, 0, nullptr, 0 };
+			if ( State *old = SageFsm::makeGenerals( this, was ) )
+			{
+				m_oldRows.push_back( old );
+				return old;
+			}
+		}
+	}
+	return SageAIStateMachine::internalGetState( id );
+}
+
 void SageMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : 3;
+	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1058,7 +1076,18 @@ void SageMachine::xfer( Xfer *xfer )
 		xfer->xferReal( &m_keptGoalPosition.z );
 	}
 
+	// (before 4: Generals' states in rows this root has no more, or has as its own)
+	m_readsOldRows = xfer->getXferMode() == XFER_LOAD && version < 4;
 	SageAIStateMachine::xfer( xfer );
+	m_readsOldRows = FALSE;
+	for ( State *old : m_oldRows )
+	{
+		SageStateKernel::putInDefaultFor( *this, old );
+		if ( m_temporaryState == old )
+			m_temporaryState = nullptr;
+		deleteInstance( old );
+	}
+	m_oldRows.clear();
 	if ( version < 3 && m_temporaryState != nullptr )
 	{
 		m_keptGoalObject = getGoalObject() != nullptr ? getGoalObject()->getID() : INVALID_ID;

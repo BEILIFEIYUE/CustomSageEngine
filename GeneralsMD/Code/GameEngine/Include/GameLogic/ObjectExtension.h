@@ -86,6 +86,7 @@ public:
 	virtual Bool canCrush(const Object *other, Bool &can) const = 0;
 	virtual Bool canBeSelected(Bool &can) const = 0;
 	virtual Bool canBeSelectedWithOthers(Bool &can) const = 0;
+	virtual Bool turretMovesNobody() const = 0;		///< who is in it stays as he is while a turret turns
 	virtual Bool setSight(Real range) = 0;			///< how far it clears the shroud
 	virtual Int getMostTriggerAreas() const = 0;		///< it can be in at once
 	virtual Bool moved(const Coord3D &from, Real fromAngle) = 0;

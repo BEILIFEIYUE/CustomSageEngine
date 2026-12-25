@@ -27,6 +27,7 @@
 #include "PreRTS.h" // This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3AudioSettings4.h"
 
+#include "Common/SageTextCase.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
@@ -401,14 +402,6 @@ void compileInlineFilter(const Sage::XmlView &v, const char *field, bool &outHas
 	}
 }
 
-std::string toLowerAscii(const std::string &s)
-{
-	std::string r = s;
-	for (size_t i = 0; i < r.size(); ++i)
-		r[i] = (char)std::tolower((unsigned char)r[i]);
-	return r;
-}
-
 void stopAllLargeGroupLoops()
 {
 	for (size_t mi = 0; mi < g_cache.largeGroupRuntime.size(); ++mi)
@@ -478,7 +471,7 @@ void fireMusicEventInternal(const std::string &evName)
 		return;
 	g_cache.lastEventName = evName;
 	++g_cache.eventCount;
-	g_cache.triggeredEventCounts[toLowerAscii(evName)] += 1;
+	g_cache.triggeredEventCounts[Sage::lowerCase(evName)] += 1;
 	if (Sage::musicOutput() != nullptr && !(TheGlobalData && TheGlobalData->m_headless))
 		RA3Music::event(evName.c_str());
 }
@@ -2119,7 +2112,7 @@ Bool hasTriggeredPathMusicEvent(const char *eventName)
 	if (!eventName || !*eventName)
 		return FALSE;
 	std::map<std::string, int>::const_iterator it =
-		g_cache.triggeredEventCounts.find(toLowerAscii(eventName));
+		g_cache.triggeredEventCounts.find(Sage::lowerCase(eventName));
 	return (it != g_cache.triggeredEventCounts.end() && it->second > 0) ? TRUE : FALSE;
 }
 

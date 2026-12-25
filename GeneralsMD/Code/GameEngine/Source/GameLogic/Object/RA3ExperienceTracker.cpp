@@ -110,6 +110,15 @@ void applyTemplateModelConditions(Object *obj, const RA3ExperienceLevelTemplate 
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_RANK_STEPS_OLD=1: straight to the highest rank the points reach, one grant for all of it
+static Bool risesByRanks()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RANK_STEPS_OLD"));
+}
+
+#include "RA3ExperienceTrackerOld.inl"
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3ExperienceTracker::floatXPOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
@@ -239,23 +248,25 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (4DE030, E1) every grant of the frame in the order they came, to those that still live, and to a phantom building though it is dead;
+/// then the list is empty. (4DE030 walks a second list, of ranks taken back: ours are in the same one)
 void RA3ExperienceTracker::flushGrants()
 {
-	if (s_pendingGrants.empty())
-		return;
-	if (s_grantsUnsorted)
+	if (s_grantsUnsorted)		// (loaded: each object brought its own)
 	{
 		std::stable_sort(s_pendingGrants.begin(), s_pendingGrants.end(),
 			[](const PendingGrant &a, const PendingGrant &b) { return a.seq < b.seq; });
 		s_grantsUnsorted = FALSE;
 	}
-	for (size_t i = 0; i < s_pendingGrants.size(); ++i)
+	for (size_t i = 0; i < s_pendingGrants.size(); ++i)		// (one granted may ask for another)
 	{
-		const PendingGrant g = s_pendingGrants[i];
-		Object *obj = TheGameLogic->findObjectByID(g.id);
-		if (!obj || obj->isEffectivelyDead() || obj->isDestroyed())
+		const PendingGrant grant = s_pendingGrants[i];
+		Object *obj = TheGameLogic->findObjectByID(grant.id);
+		if (obj == nullptr || obj->isDestroyed())
 			continue;
-		applyLevelGrant(obj, g.oldLevel + 1, g.newLevel + 1, g.feedback, TRUE);
+		if (obj->isEffectivelyDead() && !(risesByRanks() && RA3WeaponStatuses::isOn(obj, "PHANTOM_STRUCTURE")))
+			continue;
+		applyLevelGrant(obj, grant.oldLevel + 1, grant.newLevel + 1, grant.feedback, TRUE);
 	}
 	s_pendingGrants.clear();
 }
@@ -349,17 +360,21 @@ void RA3ExperienceTracker::resetTrainable()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7437E0, 4F18E0, E1) the points the lowest rank asks for
 Int RA3ExperienceTracker::getRankOneStartExperience() const
 {
-	if (!m_parent || !m_parent->getTemplate())
-		return 0;
-	if (TheRA3ExperienceLevelStore)
-	{
-		const Bool isSP = RA3ExperienceLevelStore::isCurrentGameSinglePlayer();
-		if (const RA3ExperienceLevelTemplate *r1 = TheRA3ExperienceLevelStore->findLevelByRank(m_parent->getTemplate(), 1, isSP))
-			return r1->getRequiredExperience();
-	}
-	return 0;
+	const RA3ExperienceLevelTemplate *lowest = m_parent != nullptr && TheRA3ExperienceLevelStore != nullptr
+		? TheRA3ExperienceLevelStore->findNextLevel(m_parent->getTemplate(), 0, RA3ExperienceLevelStore::isCurrentGameSinglePlayer()) : nullptr;
+	return lowest != nullptr ? lowest->getRequiredExperience() : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the level of a rank in this kind of game (4F18E0: some are for single player only, some for the others)
+const RA3ExperienceLevelTemplate *RA3ExperienceTracker::levelOfRank(Int rank) const
+{
+	if (m_parent == nullptr || m_parent->getTemplate() == nullptr || TheRA3ExperienceLevelStore == nullptr)
+		return nullptr;
+	return TheRA3ExperienceLevelStore->findLevelByRank(m_parent->getTemplate(), rank, RA3ExperienceLevelStore::isCurrentGameSinglePlayer());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -383,92 +398,69 @@ Int RA3ExperienceTracker::computeVetLevelCap() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// what the rank asks for; one there is none of is never reached
 Int RA3ExperienceTracker::getRequiredExperienceForLevel(Int levelIndex) const
 {
-	if (!m_parent || !m_parent->getTemplate())
-		return 0;
 	if (levelIndex <= 0)
 		return 0;
-	if (TheRA3ExperienceLevelStore)
-	{
-		const Bool isSP = RA3ExperienceLevelStore::isCurrentGameSinglePlayer();
-		if (const RA3ExperienceLevelTemplate *lt = TheRA3ExperienceLevelStore->findLevelByRank(m_parent->getTemplate(), levelIndex + 1, isSP))
-			return lt->getRequiredExperience();
-	}
-	return 0x7FFFFFFF;
+	const RA3ExperienceLevelTemplate *level = levelOfRank(levelIndex + 1);
+	return level != nullptr ? level->getRequiredExperience() : 0x7FFFFFFF;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7438D0, 714D90, E1) what its death is worth at that rank
 Int RA3ExperienceTracker::getAwardValueForLevel(Int levelIndex) const
 {
-	if (!m_parent || !m_parent->getTemplate() || levelIndex < 0)
-		return 0;
-	if (TheRA3ExperienceLevelStore)
-	{
-		const Bool isSP = RA3ExperienceLevelStore::isCurrentGameSinglePlayer();
-		if (const RA3ExperienceLevelTemplate *lt = TheRA3ExperienceLevelStore->findLevelByRank(m_parent->getTemplate(), levelIndex + 1, isSP))
-			return lt->getExperienceAward();
-	}
-	return 0;
+	const RA3ExperienceLevelTemplate *level = levelIndex >= 0 ? levelOfRank(levelIndex + 1) : nullptr;
+	return level != nullptr ? level->getExperienceAward() : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6DCD20's walk, E1) the highest rank these points reach, one after the other; as a number from 0
 Int RA3ExperienceTracker::computeHighestLevelForXP(Int xp) const
 {
-	if (!m_parent || !m_parent->getTemplate())
+	if (m_parent == nullptr || m_parent->getTemplate() == nullptr || TheRA3ExperienceLevelStore == nullptr)
 		return 0;
 	const Int cap = computeVetLevelCap();
-	if (TheRA3ExperienceLevelStore && TheRA3ExperienceLevelStore->findLevelsForTemplate(m_parent->getTemplate()) != nullptr)
+	const Bool singlePlayer = RA3ExperienceLevelStore::isCurrentGameSinglePlayer();
+	Int rank = 1;
+	while (const RA3ExperienceLevelTemplate *next = TheRA3ExperienceLevelStore->findNextLevel(m_parent->getTemplate(), rank, singlePlayer))
 	{
-		const Bool isSP = RA3ExperienceLevelStore::isCurrentGameSinglePlayer();
-		Int rank = 1;
-		while (const RA3ExperienceLevelTemplate *next = TheRA3ExperienceLevelStore->findNextLevel(m_parent->getTemplate(), rank, isSP))
-		{
-			if (cap >= 0 && (next->getRank() - 1) > cap)
-				break;
-			if (xp < next->getRequiredExperience())
-				break;
-			rank = next->getRank();
-		}
-		Int lvl = rank - 1;
-		if (cap < 0 && lvl > (Int)LEVEL_LAST)
-			lvl = (Int)LEVEL_LAST;
-		return lvl;
+		if (xp < next->getRequiredExperience() || (cap >= 0 && next->getRank() - 1 > cap))
+			break;
+		rank = next->getRank();
 	}
-
-	return 0;
+	return cap < 0 && rank - 1 > (Int)LEVEL_LAST ? (Int)LEVEL_LAST : rank - 1;		// (cap < 0: GGC_RA3_VET_MISSING_RANK_OLD=1)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (714D90, 6DCC90, E1) nothing for a friend; else the award of the last rank granted, none before the first. (The share of a kill is the
+/// caller's: gainExperience)
 Int RA3ExperienceTracker::getExperienceValue(const Object *killer) const
 {
-	if (!killer || !m_parent)
+	if (killer == nullptr || m_parent == nullptr || killer->getRelationship(m_parent) == ALLIES)
 		return 0;
-	if (killer->getRelationship(m_parent) == ALLIES)
-		return 0;
-	if (grantDeferOn())
-		return m_awardLevel < 0 ? 0 : getAwardValueForLevel(m_awardLevel);
-	return getAwardValueForLevel(m_currentRank - 1);
+	const Int granted = grantDeferOn() ? m_awardLevel : m_currentRank - 1;
+	return granted < 0 ? 0 : getAwardValueForLevel(granted);
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (75C200, 4F7680, 743920, E1) at least that rank: the points each rank up to it lacks, not scaled, and each is granted.
+/// GGC_RA3_LEVEL_SET_OLD=1: the rank is just set, one that is not trainable too
 void RA3ExperienceTracker::setMinVeterancyLevel(VeterancyLevel newLevel, Bool provideFeedback)
 {
-	Int targetIdx = (Int)newLevel;
-	const Int cap = computeVetLevelCap();
-	if (cap >= 0 && targetIdx > cap)
-		targetIdx = cap;
-	if ((m_currentRank - 1) < targetIdx)
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LEVEL_SET_OLD")))
 	{
-		const VeterancyLevel oldLevel = m_currentLevel;
-		m_currentRank = targetIdx + 1;
-		m_currentLevel = clampToEngineLevel(targetIdx);
-		m_currentExperience = getRequiredExperienceForLevel(targetIdx);
-		if (floatXPOn())
-			m_currentExperienceFloat = (Real)m_currentExperience;
-		if (m_parent)
-			m_parent->onVeterancyLevelChanged(oldLevel, m_currentLevel, provideFeedback);
+		setMinVeterancyLevelOld(newLevel, provideFeedback);
+		return;
 	}
+	const Int cap = computeVetLevelCap();
+	const Int level = cap >= 0 && (Int)newLevel > cap ? cap : (Int)newLevel;
+	if (m_currentRank > level || !isTrainable())
+		return;
+	m_currentExperience = getRequiredExperienceForLevel(level);
+	m_currentExperienceFloat = (Real)m_currentExperience;
+	rise(provideFeedback);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -492,33 +484,28 @@ void RA3ExperienceTracker::setVeterancyLevel(VeterancyLevel newLevel, Bool provi
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (75C200, 4F7680, E1) the points it lacks for so many ranks more, as many as there are. FALSE: it has the highest
 Bool RA3ExperienceTracker::gainExpForLevel(Int levelsToGain, Bool canScaleForBonus)
 {
-	Int newIdx = (m_currentRank - 1) + levelsToGain;
-	if (newIdx > (Int)LEVEL_LAST)
-		newIdx = (Int)LEVEL_LAST;
+	if (!canGainExpForLevel(levelsToGain))
+		return FALSE;
 	const Int cap = computeVetLevelCap();
-	if (cap >= 0 && newIdx > cap)
-		newIdx = cap;
-	if (newIdx > (m_currentRank - 1))
-	{
-		const Int needed = getRequiredExperienceForLevel(newIdx) - m_currentExperience;
-		addExperiencePoints(needed, canScaleForBonus);
-		return TRUE;
-	}
-	return FALSE;
+	Int level = min(m_currentRank - 1 + levelsToGain, (Int)LEVEL_LAST);
+	if (cap >= 0)
+		level = min(level, cap);
+	addExperiencePoints(getRequiredExperienceForLevel(level) - m_currentExperience, canScaleForBonus);
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// is there a rank above that many could take it to
 Bool RA3ExperienceTracker::canGainExpForLevel(Int levelsToGain) const
 {
-	Int newIdx = (m_currentRank - 1) + levelsToGain;
-	if (newIdx > (Int)LEVEL_LAST)
-		newIdx = (Int)LEVEL_LAST;
 	const Int cap = computeVetLevelCap();
-	if (cap >= 0 && newIdx > cap)
-		newIdx = cap;
-	return newIdx > (m_currentRank - 1);
+	Int highest = (Int)LEVEL_LAST;
+	if (cap >= 0 && cap < highest)
+		highest = cap;
+	return levelsToGain > 0 && m_currentRank - 1 < highest;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -561,87 +548,126 @@ void RA3ExperienceTracker::addExperiencePoints(Int experienceGain, Bool canScale
 }
 
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+/// (743920, 743A10) who gets what this one earns: along the sinks as long as the next one is there. Each on the way takes its scalar of
+/// the gain. A sink that keeps no experience: nobody
+RA3ExperienceTracker *RA3ExperienceTracker::receiver(Real *gain)
+{
+	RA3ExperienceTracker *who = this;
+	while (who->m_experienceSink != INVALID_ID)
+	{
+		const Object *sink = TheGameLogic->findObjectByID(who->m_experienceSink);
+		if (sink == nullptr)
+			break;
+		if (gain != nullptr)
+			*gain *= who->m_experienceScalar;
+		who = RA3ObjectExtension::experienceTracker(sink);
+		if (who == nullptr)
+			return nullptr;
+	}
+	return who;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6DCD20, 75C270, E1) up one rank after the other while the whole points reach the next one's; each is granted by itself, so each has
+/// its effect and what it gives. Never down
+void RA3ExperienceTracker::rise(Bool provideFeedback)
+{
+	if (m_parent == nullptr || TheRA3ExperienceLevelStore == nullptr)
+		return;
+	const Int cap = computeVetLevelCap();
+	const Bool singlePlayer = RA3ExperienceLevelStore::isCurrentGameSinglePlayer();
+	while (const RA3ExperienceLevelTemplate *next = TheRA3ExperienceLevelStore->findNextLevel(m_parent->getTemplate(), m_currentRank, singlePlayer))
+	{
+		const Int level = next->getRank() - 1;
+		if (m_currentExperience < next->getRequiredExperience() || (cap >= 0 && level > cap))
+			break;
+		const VeterancyLevel before = m_currentLevel;
+		m_currentRank = next->getRank();
+		m_currentLevel = clampToEngineLevel(level);
+		m_parent->onVeterancyLevelChanged(before, m_currentLevel, provideFeedback);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (743920, E1) points for whoever receives them, by his own scalar too unless told not to, if he is trainable
 void RA3ExperienceTracker::addExperienceFloat(Real experienceGain, Bool canScaleForBonus)
 {
-	if (m_experienceSink != INVALID_ID)
+	if (!risesByRanks())
 	{
-		if (Object *sinkObj = TheGameLogic->findObjectByID(m_experienceSink))
-		{
-			if (RA3ExperienceTracker *sinkTracker = RA3ObjectExtension::experienceTracker(sinkObj))
-				sinkTracker->addExperienceFloat(experienceGain * m_experienceScalar, canScaleForBonus);
-			return;
-		}
-	}
-
-	if (!isTrainable())
+		addExperienceFloatOld(experienceGain, canScaleForBonus);
 		return;
-
-	const VeterancyLevel oldLevel = m_currentLevel;
-	const Int oldIdx = m_currentRank - 1;
-	m_currentExperienceFloat += canScaleForBonus ? (experienceGain * m_experienceScalar) : experienceGain;
-	m_currentExperience = (Int)m_currentExperienceFloat;
-
-	const Int newIdx = computeHighestLevelForXP(m_currentExperience);
-	m_currentRank = newIdx + 1;
-	m_currentLevel = clampToEngineLevel(newIdx);
-
-	if (oldIdx != newIdx && m_parent)
-		m_parent->onVeterancyLevelChanged(oldLevel, m_currentLevel);
+	}
+	Real gain = experienceGain;
+	RA3ExperienceTracker *who = receiver(&gain);
+	if (who == nullptr || !who->isTrainable())
+		return;
+	who->m_currentExperienceFloat += canScaleForBonus ? gain * who->m_experienceScalar : gain;
+	who->m_currentExperience = (Int)who->m_currentExperienceFloat;
+	who->rise(TRUE);
 }
 
 //-------------------------------------------------------------------------------------------------
+/// the points, and the rank that goes with them: up as 743A10 (setExperienceAndRaiseLevel); down too, at once, for a new pilot who
+/// knows nothing (7AEDB0's use) and for what takes over another's points
 void RA3ExperienceTracker::setExperienceAndLevel(Int experienceIn, Bool provideFeedback)
 {
-	if (m_experienceSink != INVALID_ID)
+	if (!risesByRanks())
 	{
-		if (Object *sinkObj = TheGameLogic->findObjectByID(m_experienceSink))
-		{
-			if (RA3ExperienceTracker *sinkTracker = RA3ObjectExtension::experienceTracker(sinkObj))
-				sinkTracker->setExperienceAndLevel(experienceIn, provideFeedback);
-			return;
-		}
-	}
-
-	if (!isTrainable())
+		setExperienceAndLevelOld(experienceIn, provideFeedback);
 		return;
-
-	const VeterancyLevel oldLevel = m_currentLevel;
-	const Int oldIdx = m_currentRank - 1;
-	m_currentExperience = experienceIn;
-	m_currentExperienceFloat = (Real)experienceIn;
-
-	const Int newIdx = computeHighestLevelForXP(m_currentExperience);
-	m_currentRank = newIdx + 1;
-	m_currentLevel = clampToEngineLevel(newIdx);
-
-	if (oldIdx != newIdx && m_parent)
-		m_parent->onVeterancyLevelChanged(oldLevel, m_currentLevel, provideFeedback);
+	}
+	RA3ExperienceTracker *who = receiver(nullptr);
+	if (who == nullptr || !who->isTrainable())
+		return;
+	who->m_currentExperience = experienceIn;
+	who->m_currentExperienceFloat = (Real)experienceIn;
+	const Int level = who->computeHighestLevelForXP(experienceIn);
+	if (level + 1 < who->m_currentRank)
+	{
+		const VeterancyLevel before = who->m_currentLevel;
+		who->m_currentRank = level + 1;
+		who->m_currentLevel = clampToEngineLevel(level);
+		if (who->m_parent != nullptr)
+			who->m_parent->onVeterancyLevelChanged(before, who->m_currentLevel, provideFeedback);
+		return;
+	}
+	who->rise(provideFeedback);
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (743A10, E1) a script's: the points of whoever receives them become these; up the ranks they reach, never down
 void RA3ExperienceTracker::setExperienceAndRaiseLevel(Int experience)
 {
-	if (m_experienceSink == INVALID_ID && computeHighestLevelForXP(experience) + 1 < m_currentRank)
+	if (!risesByRanks())
 	{
-		m_currentExperience = experience;
-		m_currentExperienceFloat = (Real)experience;
+		setExperienceAndRaiseLevelOld(experience);
 		return;
 	}
-	setExperienceAndLevel(experience, FALSE);
+	RA3ExperienceTracker *who = receiver(nullptr);
+	if (who == nullptr || !who->isTrainable())
+		return;
+	who->m_currentExperience = experience;
+	who->m_currentExperienceFloat = (Real)experience;
+	who->rise(FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (77DD90, 7437E0, E1) a building in ruins has learned nothing: its scalar 1, its experience its own again (no sink), the points of
+/// the first rank, and that rank granted if it had another. GGC_RA3_RUBBLE_SINK_OLD=1: the sink stays
 void RA3ExperienceTracker::resetToRankOne()
 {
-	const VeterancyLevel oldLevel = m_currentLevel;
-	const Int oldRank = m_currentRank;
+	const VeterancyLevel before = m_currentLevel;
+	const Bool hadRisen = m_currentRank != 1;
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_SINK_OLD")))
+		m_experienceSink = INVALID_ID;
 	m_experienceScalar = 1.0f;
 	m_currentRank = 1;
 	m_currentLevel = LEVEL_REGULAR;
 	m_currentExperienceFloat = floatXPOn() ? (Real)getRankOneStartExperience() : 0.0f;
 	m_currentExperience = (Int)m_currentExperienceFloat;
-	if (oldRank != 1 && m_parent)
-		m_parent->onVeterancyLevelChanged(oldLevel, m_currentLevel, TRUE);
+	if (hadRisen && m_parent != nullptr)
+		m_parent->onVeterancyLevelChanged(before, m_currentLevel, TRUE);
 }
 
 //-------------------------------------------------------------------------------------------------

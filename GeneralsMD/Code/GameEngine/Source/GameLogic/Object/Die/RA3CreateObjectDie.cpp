@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"
 
+#include "Common/LogicSwitch.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
@@ -28,6 +29,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3CreateObjectDie.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -54,14 +56,16 @@ RA3CreateObjectDie::~RA3CreateObjectDie()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (769120, E1) when the death and the upgrades let it: its list is made at the dead one. No health or selection goes over to
-	* what is made (1.12 has neither; its data and Command & Conquer 3's have no such field). 1.12 hands the list the killer as
-	* its second object; ours takes that for the place to make things at, so it gets none */
+/** (769120, 6FDFC0, E1) when the death and the upgrades let it: its list is made by the dead one, with the killer as the second
+	* object (a CREATE_AT_TARGET or a move goes to him). No health or selection goes over to what is made: 1.12 has neither */
 void RA3CreateObjectDie::onDie(const DamageInfo *damageInfo)
 {
 	const RA3ObjectCreationList *list = getRA3CreateObjectDieModuleData()->m_ocl;
-	if (list && isDieApplicable(damageInfo))
-		RA3ObjectCreationList::create(list, getObject(), nullptr);
+	if (!list || !isDieApplicable(damageInfo))
+		return;
+	const Object *killer = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DIE_OCL_KILLER_OLD"))
+		? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
+	RA3ObjectCreationList::create(list, getObject(), killer);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -190,6 +190,7 @@ public:
 	/// (6EB030, 7C9890, 839170 with 12) from's enemies and the neutral players: their radars jammed there, or stopped, to that frame
 	static void jamRA3Radar(const Player *from, UnsignedInt until, const Coord3D &at, Real radius);
 	static void hackRA3Radar(const Player *from, UnsignedInt until);
+	void takeRadarJam(UnsignedInt until);		///< (750600) him alone, everywhere: a spy's
 	Bool isRA3RadarHacked() const { return m_ra3RadarHacked != 0; }
 	/// (4DBFA0, B198A0) the seconds left of the first jam, rounded up; 0: no radar taken by one
 	UnsignedInt ra3RadarJamSeconds() const;

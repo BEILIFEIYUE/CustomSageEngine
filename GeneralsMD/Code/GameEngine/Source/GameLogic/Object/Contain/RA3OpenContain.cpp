@@ -281,6 +281,16 @@ UpdateSleepTime RA3OpenContain::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (491EA4, 4C4672, E2: the data is cleared before it is read) not written: no status at all, so its riders are seen and do not attack.
+	* GGC_RA3_NO_CONTAINED_STATUS_OLD=1: nullptr, they are hidden. Command & Conquer 3's data has no such field: nullptr */
+const std::vector<AsciiString> *RA3OpenContain::getStatusOfContained() const
+{
+	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
+	return d->m_hasStatusOfContained || RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_NO_CONTAINED_STATUS_OLD" ) ) ?
+		&d->m_statusOfContained : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3OpenContain::hasStatusOfContained( const char *name ) const
 {
 	const std::vector<AsciiString> *statuses = getStatusOfContained();
@@ -754,6 +764,21 @@ void RA3OpenContain::killPassenger( Object *rider )
 	rider->attemptDamage( &hurt );
 	if ( !rider->isEffectivelyDead() && d->m_damagePercentageToUnits == 1.0f )
 		rider->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (745940, E1) there at once: no way it came from, no order, no path */
+void RA3OpenContain::placeAt( Object *obj, const Coord3D &at )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	obj->setPosition( &at );
+	RA3ObjectExtension::savePose( obj, now );
+	RA3ObjectExtension::savePose( obj, now );
+	if ( AIUpdateInterface *ai = obj->getAIUpdateInterface() )
+	{
+		ai->aiIdle( CMD_FROM_AI );
+		ai->destroyPath();
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

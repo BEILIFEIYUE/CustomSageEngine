@@ -59,6 +59,7 @@
 #include "GameLogic/Module/SpecialPowerCompletionDie.h"
 #include "GameLogic/Module/AssaultTransportAIUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ZHWeapon.h"	// (createTemplate: a Generals game beside)
@@ -80,7 +81,9 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
+#include "GameLogic/RA3Weapon/RA3ProjectileNugget.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include <string>
 #include <cmath>
 #include "WWMath/DetMath.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
@@ -184,6 +187,7 @@ RA3WeaponTemplate *RA3WeaponTemplateStore::newRA3WeaponTemplate(const AsciiStrin
 void RA3WeaponTemplateStore::deleteAllDelayedDamage()
 {
 	m_delayed.clear();
+	m_due.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -390,7 +394,24 @@ void RA3WeaponTemplate::applyNuggets(const RA3WeaponHitContext &hit) const
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_NO_NUGGET_OLD");
 	if (m_nuggets.empty() && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
 		return;
+	if (RA3WeaponEffectNugget::nuggetLog())
+	{
+		std::string kinds;
+		for (const RA3WeaponEffectNugget *nugget : m_nuggets)
+			kinds += std::string(" ") + nugget->getTypeName();
+		fprintf(stderr, "[nugget] frame %u %s: standard damage, none of its %d nuggets acts:%s\n", TheGameLogic->getFrame(), m_name.str(),
+			(int)m_nuggets.size(), kinds.empty() ? " none" : kinds.c_str());
+	}
 	dealStandardDamage(hit.sourceID, hit.primaryVictimID, hit.impactPos, *hit.bonus, hit.isProjectileDetonation);
+}
+
+//-------------------------------------------------------------------------------------------------
+const RA3WeaponTemplate *RA3WeaponTemplate::ra3Warhead() const
+{
+	for (const RA3WeaponEffectNugget *nugget : m_nuggets)
+		if (nugget->isProjectile())
+			return static_cast<const RA3ProjectileNugget *>(nugget)->warhead();
+	return nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1614,7 +1635,7 @@ void RA3WeaponTemplate::dealStandardDamage(ObjectID sourceID, ObjectID victimID,
 							}
 						}
 
-						if ((affects & WEAPON_DOESNT_AFFECT_AIRBORNE) != 0 && curVictim->isSignificantlyAboveTerrain())
+						if ((affects & WEAPON_DOESNT_AFFECT_AIRBORNE) != 0 && RA3ObjectExtension::isAirborne( curVictim ))	// (713950)
 						{
 							continue;
 						}
@@ -1916,6 +1937,49 @@ void RA3WeaponTemplateStore::ra3MarkLastRecord()
 	m_delayed.back().m_ra3HitFrame = TheGameLogic->getFrame();
 }
 
+/// (78E360) counted down once a frame, due below 0: T frames after the hit in the frame F + T + 1
+void RA3WeaponTemplateStore::ra3TakeDueRecords( UnsignedInt now )
+{
+	for (std::list<DelayedDamage>::iterator next = m_delayed.begin(); next != m_delayed.end(); )
+	{
+		const std::list<DelayedDamage>::iterator record = next++;
+		if (record->m_ra3Record && now > record->m_delayDamageFrame)
+			m_due.splice( m_due.end(), m_delayed, record );
+	}
+}
+
+void RA3WeaponTemplateStore::ra3DeliverRecordsTo( const Object *victim )
+{
+	for (const DelayedDamage &due : m_due)
+	{
+		std::vector<RA3FixedVictim> his;
+		Bool any = FALSE;
+		for (const RA3FixedVictim &v : due.m_ra3Fixed)
+			if (v.id == INVALID_ID || v.id == victim->getID())	// (INVALID_ID: the mark of the nugget it is of)
+			{
+				his.push_back( v );
+				any = any || v.id != INVALID_ID;
+			}
+		if (!any)
+			continue;
+		DelayedDamage one = due;
+		one.m_ra3Fixed.swap( his );
+		if (RA3WeaponVictims::ra3DelayRecordLog())
+			fprintf( stderr, "[delayrec] f%u deliver %s to %u: hit at f%u, due f%u\n", TheGameLogic->getFrame(),
+				one.m_delayedWeapon != nullptr ? one.m_delayedWeapon->getName().str() : "-", (unsigned)victim->getID(), one.m_ra3HitFrame, one.m_delayDamageFrame );
+		ra3DealDelayed( one );
+	}
+}
+
+void RA3WeaponTemplateStore::ra3DeliverOtherRecords()
+{
+	std::list<DelayedDamage> due;
+	due.swap( m_due );
+	for (const DelayedDamage &d : due)
+		if (d.m_ra3Fixed.empty())
+			ra3DealDelayed( d );
+}
+
 void RA3WeaponTemplateStore::ra3DeliverRecords( UnsignedInt now )
 {
 	for (std::list<DelayedDamage>::iterator ddi = m_delayed.begin(); ddi != m_delayed.end(); )
@@ -2195,6 +2259,9 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 		}
 	}
 	weapon->m_weaponSpeed = SageBinaryBinder::velocityToPerFrame(item.weaponSpeed);
+	weapon->m_ra3SpeedLow = SageBinaryBinder::velocityToPerFrame(item.ra3SpeedLow);
+	weapon->m_ra3SpeedHigh = SageBinaryBinder::velocityToPerFrame(item.ra3SpeedHigh);
+	weapon->m_ra3SpeedDrawn = item.ra3SpeedDrawn ? TRUE : FALSE;
 	if (item.scaleWeaponSpeed)
 	{
 		weapon->m_isScaleWeaponSpeed = TRUE;
@@ -2443,6 +2510,11 @@ Bool RA3WeaponTemplate::ra3FiringStatusAllows( const Object *source ) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3WeaponTemplate::ra3ChoiceStatusAllows( const Object *source ) const
 {
+	// CHOICE_STATUS: Red Alert 3 asks them (6FEB30) of every weapon it chooses among or may attack with (79B8D0, 712FE0, 79A620; E1), whatever
+	// CheckStatusFlagsInRangeChecks says. Before (=1, and Command & Conquer 3's and Kane's Wrath's): only with it
+	const char *always = GGC_LOGIC_ENV("GGC_RA3_CHOICE_STATUS_OLD");
+	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(always != nullptr && always[0] == '1'))
+		return ra3FiringStatusAllows( source );
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_DEPLOYSTYLE_OLD");
 	if (!m_ra3CheckStatusFlagsInRangeChecks && !(old != nullptr && old[0] == '1'))
 		return TRUE;

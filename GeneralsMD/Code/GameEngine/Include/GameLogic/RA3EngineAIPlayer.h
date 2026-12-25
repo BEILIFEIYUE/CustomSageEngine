@@ -76,6 +76,7 @@ protected:
 	Int countRecruits( const ThingTemplate *thing ) const;
 	Object *factoryFor( const ThingTemplate *thing, Bool busyOK ) const;	///< any of the player's, an idle one first
 	void manTeams();									///< recruits and trains for all that are queued
+	const ThingTemplate *lackingIn( Team *team ) const;	///< (82E870)
 	void recruitFor( Team *team, WorkOrder *order );	///< (82F5A0)
 	Bool timeIsUp( TeamInQueue *team );				///< (828560) TRUE: it has left the queue
 	Bool isComplete( TeamInQueue *team );			///< (828560) ... the same

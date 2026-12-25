@@ -19,6 +19,7 @@
 #pragma once
 
 #include "GameLogic/Module/RA3OpenContain.h"
+#include "Common/Team.h"
 #include "Common/ModelState.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -33,17 +34,13 @@ public:
 		Int count;
 	};
 
-	Bool m_doIHealObjects;
-	Real m_framesForFullHeal;
 	Bool m_mobileGarrison;
 	Bool m_immuneToClearBuildingAttacks;
-	Bool m_isEnclosingContainer;
 	Bool m_passengersHoldFire;
 	InitialRoster m_initialRoster;
 
 	RA3GarrisonContainModuleData();
 	static void buildFieldParse( MultiIniFieldParse &p );
-	static void parseInitialRoster( INI *ini, void *instance, void *store, const void *userData );
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -54,7 +51,7 @@ class RA3GarrisonContain : public RA3OpenContain
 
 public:
 	/// (0x6D67D0) whose it is when no one is inside: a map script has given it away
-	void setOriginalTeam( Team *team ) { m_originalTeam = team; }
+	void setOriginalTeam( Team *team );
 	RA3GarrisonContain( Thing *thing, const ModuleData *moduleData );
 
 	virtual UpdateSleepTime update() override;
@@ -66,7 +63,6 @@ public:
 	virtual Bool isHealContain() const override { return false; }
 	virtual Bool isTunnelContain() const override { return FALSE; }
 	virtual Bool isPassengerAllowedToFire( ObjectID id = INVALID_ID ) const override;
-	virtual Bool isEnclosingContainerFor( const Object *obj ) const override { return getRA3GarrisonContainModuleData()->m_isEnclosingContainer; }
 	virtual Bool isSpecialOverlordStyleContainer() const override { return FALSE; }
 
 	virtual void removeAllContained( Bool exposeStealthUnits ) override;
@@ -76,6 +72,7 @@ public:
 	virtual void onContaining( Object *obj, Bool wasSelected ) override;
 	virtual void onRemoving( Object *obj ) override;
 	virtual void onSelling() override;
+	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
 	virtual void onBodyDamageStateChange( const DamageInfo *damageInfo, BodyDamageType oldState, BodyDamageType newState ) override;
 
@@ -83,9 +80,15 @@ public:
 	virtual void recalcApparentControllingPlayer() override;
 	virtual Bool isDisplayedOnControlBar() const override { return TRUE; }
 
-	virtual void onDamage( DamageInfo *info ) override;
 	virtual void setEvacDisposition( EvacDisposition disp ) override { m_evacDisposition = disp; }
 
+	/// (6D66B0, 6E8250) the way the fire point it stands at faces; nullptr: at none
+	const Coord3D *facingOf( const Object *obj ) const
+	{
+		const Int at = getObjectGarrisonPointIndex( obj );
+		const Coord3D *points = nullptr, *facing = nullptr;
+		return at >= 0 && at < getGarrisonPoints( points, facing ) ? &facing[at] : nullptr;
+	}
 protected:
 	virtual void redeployOccupants() override;
 	virtual void onObjectCreated() override;
@@ -96,56 +99,29 @@ protected:
 	virtual Bool attemptBestFirePointPosition( Object *source, Weapon *weapon, Object *victim ) override;
 	virtual Bool attemptBestFirePointPosition( Object *source, Weapon *weapon, const Coord3D *targetPos ) override;
 
-	void updateEffects();
+	Team *originalTeam() const;
 	void loadGarrisonPoints();
-	void putObjectAtBestGarrisonPoint( Object *obj, Object *target, const Coord3D *targetPos );
-	void putObjectAtGarrisonPoint( Object *obj, ObjectID targetID, Int conditionIndex, Int index );
-	enum { SEARCH_FOR_REMOVE = -1 };
-	void removeObjectFromGarrisonPoint( Object *obj, Int index = SEARCH_FOR_REMOVE );
-	void addValidObjectsToGarrisonPoints();
-	void removeInvalidObjectsFromGarrisonPoints();
-	void trackTargets();
-
+	void putObjectAtBestGarrisonPoint( Object *obj, const Coord3D *targetPos );
+	void putObjectAtAnyGarrisonPoint( Object *obj );
+	void putObjectAtGarrisonPoint( Object *obj, Int conditionIndex, Int pointIndex );
+	void removeObjectFromGarrisonPoint( Object *obj );
 	void matchObjectsToGarrisonPoints();
-	void positionObjectsAtStationGarrisonPoints();
-	void loadStationGarrisonPoints();
-	Bool pickAStationForMe( const Object *obj );
-	void removeObjectFromStationPoint( const Object *obj );
+	void trackTargets();
+	Int getGarrisonPoints( const Coord3D *&points, const Coord3D *&facing ) const;
 
 	enum { GARRISON_INDEX_INVALID = -1 };
-	Int findConditionIndex();
-	Int getObjectGarrisonPointIndex( Object *obj );
-	Int findClosestFreeGarrisonPointIndex( Int conditionIndex, const Coord3D *targetPos );
+	Int findConditionIndex() const;
+	Int getObjectGarrisonPointIndex( const Object *obj ) const;
+	Int findClosestFreeGarrisonPointIndex( Int conditionIndex, const Coord3D *targetPos ) const;
 
-	void healObjects();
-	void healSingleObject( Object *obj, Real frames );
-	void moveObjectsWithMe();
+	// as before their switches (RA3GarrisonContainOld.inl)
+	void removeInvalidObjectsFromGarrisonPointsOld();
+	void recalcApparentControllingPlayerOld();
+	void exitObjectViaDoorOld( Object *exitObj );
+	void loadOldPoints( Xfer *xfer );
 
 private:
-	enum { MAX_GARRISON_POINTS = 40 };
-
-	struct GarrisonPointData
-	{
-		union
-		{
-			Object *object;
-			ObjectID objectID;
-		};
-		ObjectID targetID;
-		UnsignedInt placeFrame;
-		UnsignedInt lastEffectFrame;
-		union
-		{
-			Drawable *effect;
-			DrawableID effectID;
-		};
-	};
-
-	struct StationPointData
-	{
-		ObjectID occupantID;
-		Coord3D position;
-	};
+	enum { MAX_GARRISON_POINTS = 20, MAX_GARRISON_POINTS_OLD = 40 };	///< (6E8340; the 40: before GGC_RA3_GARRISON_POINTS_OLD, Command & Conquer 3's)
 
 	enum
 	{
@@ -155,16 +131,15 @@ private:
 		MAX_GARRISON_POINT_CONDITIONS
 	};
 
-	Team *m_originalTeam;
-	GarrisonPointData m_garrisonPointData[MAX_GARRISON_POINTS];
-	Int m_garrisonPointsInUse;
-	Coord3D m_garrisonPoint[MAX_GARRISON_POINT_CONDITIONS][MAX_GARRISON_POINTS];
-	Coord3D m_exitRallyPoint;
-	std::vector<StationPointData> m_stationPointList;
-
-	Bool m_stationGarrisonPointsInitialized;
-	Bool m_garrisonPointsInitialized;
-	Bool m_hideGarrisonedStateFromNonallies;
-	Bool m_rallyValid;
-	EvacDisposition m_evacDisposition;
+	TeamID m_originalTeam;							///< (+328) whose it is with nobody in it
+	ObjectID m_whoIsAt[MAX_GARRISON_POINTS_OLD];	///< (+336) by the point's number
+	Int m_garrisonPointsInUse;						///< (+416)
+	Coord3D m_garrisonPoint[MAX_GARRISON_POINT_CONDITIONS][MAX_GARRISON_POINTS_OLD];	///< (+420)
+	Coord3D m_garrisonFacing[MAX_GARRISON_POINT_CONDITIONS][MAX_GARRISON_POINTS_OLD];	///< (+1140)
+	Int m_pointCount[MAX_GARRISON_POINT_CONDITIONS];	///< (+1860)
+	Coord3D m_exitRallyPoint;						///< (+1872)
+	Bool m_garrisonPointsInitialized;				///< (+1884)
+	Bool m_hideGarrisonedStateFromNonallies;		///< (+324)
+	Bool m_rallyValid;								///< (+1885)
+	EvacDisposition m_evacDisposition = EVAC_BURST_FROM_CENTER;	///< (Zero Hour's scripts)
 };

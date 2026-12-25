@@ -87,6 +87,7 @@ private:
 	};
 
 	Bool isDuplicate(const TScorch& scorch) const;
+	static Real getMapHeight(WorldHeightMap& map, Int x, Int y);	///< a point of the grid's
 	void drawSageScorches(WorldHeightMap& map, CameraClass* camera);
 	void updateScorches(WorldHeightMap& map);    ///< Update m_vertexScorch and m_indexScorch so all scorches will be drawn.
 	WriteScorchResult writeScorchToBuffer(const TScorch& scorch, WorldHeightMap& map, UnsignedInt diffuse,

@@ -153,13 +153,8 @@ RA3RemoveUpgradeUpgrade::RA3RemoveUpgradeUpgrade( Thing *thing, const ModuleData
 RA3RemoveUpgradeUpgrade::~RA3RemoveUpgradeUpgrade() { }
 void RA3RemoveUpgradeUpgrade::crc( Xfer *xfer ) { RA3UpgradeModule::crc( xfer ); }
 /** Xfer method: version 1, initial version */
-void RA3RemoveUpgradeUpgrade::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	RA3UpgradeModule::xfer( xfer );
-}
+/// (6F8130, E1) its version, and what every upgrade module saves
+void RA3RemoveUpgradeUpgrade::xfer( Xfer *xfer ) { xferPlain(xfer); }
 void RA3RemoveUpgradeUpgrade::loadPostProcess() { RA3UpgradeModule::loadPostProcess(); }
 
 //-------------------------------------------------------------------------------------------------

@@ -27,14 +27,15 @@ faction: Allies Soviet
 12: expect protocol PlayerTech_ProductionBonus_Allies
 30: find m1 AlliedMiner near ar 0 0
 # the first unload: 10 a frame, the last 22 (0.5 kept)
-194: expect money = 0
-195: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 10
-223: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 290
-223: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
-224: expect money = 312
+# (12-25: the refinery 100 nearer: the unloads 22 and 44 frames sooner, the steps the same)
+172: expect money = 0
+173: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 10
+201: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 290
+201: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
+202: expect money = 312
 # the second: the kept half makes its last 23
-418: expect money = 312
-447: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 602
-448: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 625
-448: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 624
+374: expect money = 312
+403: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 602
+404: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 625
+404: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 624
 1000: quit

@@ -64,14 +64,12 @@ Bool RA3AIUpdateInterface::isBusy() const
 	return getStateMachine()->isInBusyState();
 }
 
-/// (70D740) it is attacking (status 24) with a weapon that may hit mines
+/// +528, 70D740 (E1): it is attacking (status 24), it has a weapon in use (6F7C60, else 6F7C10), and that one's AntiMask has the mines (0x200)
 Bool RA3AIUpdateInterface::isClearingMines() const
 {
-	const Object *obj = getObject();
-	if (!obj->testStatus( OBJECT_STATUS_IS_ATTACKING ))
-		return FALSE;
-	const Weapon *weapon = obj->getCurrentWeapon();
-	return weapon != nullptr && (weapon->getAntiMask() & WEAPON_ANTI_MINE) != 0;
+	const Object *me = getObject();
+	const Weapon *inUse = me->testStatus( OBJECT_STATUS_IS_ATTACKING ) ? me->getCurrentWeapon() : nullptr;
+	return inUse != nullptr && BitIsSet( inUse->getAntiMask(), WEAPON_ANTI_MINE );
 }
 
 /// (6F0380) what it is on its way into: its goal, in the states 15, 24, 25, 43, 47, 50 and 54 (the temporary one first) or with the

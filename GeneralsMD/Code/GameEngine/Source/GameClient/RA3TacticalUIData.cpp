@@ -27,6 +27,7 @@
 #include "GameClient/RA3MouseCursors.h"
 #include "GameClient/RA3TacticalUIData.h"
 
+#include "Common/SageTextCase.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
@@ -63,14 +64,6 @@ namespace RA3TacticalUIData
 
 namespace
 {
-
-std::string toLowerAscii(const std::string &s)
-{
-	std::string out = s;
-	for (char &c : out)
-		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-	return out;
-}
 
 const Sage::Asset *newestAsset(Sage::AssetDatabase &db, const Sage::Asset *listed)
 {
@@ -446,7 +439,7 @@ void ensureLoaded()
 			const size_t idx = g_ui.quickChatList.size();
 			g_ui.quickChatList.push_back(e);
 			if (!e.id.empty())
-				g_ui.quickChatById[toLowerAscii(e.id)] = idx;
+				g_ui.quickChatById[Sage::lowerCase(e.id)] = idx;
 			g_ui.quickChatByHash[a->instanceId] = idx;
 		}
 	}
@@ -465,7 +458,7 @@ void ensureLoaded()
 			const std::string kd = v.string("KeyDef");
 			const char *an = a->instanceName();
 			if (an && *an && !kd.empty())
-				g_ui.mappableKeys[toLowerAscii(an)] = kd;
+				g_ui.mappableKeys[Sage::lowerCase(an)] = kd;
 		}
 	}
 
@@ -508,7 +501,7 @@ void ensureLoaded()
 			e.translateX = v.real("TranslateX", 0.0f);
 			e.translateY = v.real("TranslateY", 0.0f);
 			if (!e.name.empty())
-				g_ui.fontTranslations[toLowerAscii(e.name)] = e;
+				g_ui.fontTranslations[Sage::lowerCase(e.name)] = e;
 		}
 	}
 
@@ -811,7 +804,7 @@ void ensureLoaded()
 				const char *ename = m.enumName("ElementId");
 				const std::string slot = refInstanceName(db, m, "HotKeySlot");
 				if (ename && *ename && !slot.empty())
-					g_ui.hudElementSlots[toLowerAscii(ename)] = slot;
+					g_ui.hudElementSlots[Sage::lowerCase(ename)] = slot;
 			}
 		}
 	}
@@ -851,7 +844,7 @@ void ensureLoaded()
 			{
 				++typesLoaded;
 				++buttonHelpCount;
-				g_ui.buttonHelps[toLowerAscii(typeName)] = readSimpleHelp(v.child("MouseOverHelp"));
+				g_ui.buttonHelps[Sage::lowerCase(typeName)] = readSimpleHelp(v.child("MouseOverHelp"));
 			}
 		}
 	}
@@ -914,7 +907,7 @@ void ensureLoaded()
 		{
 			++typesLoaded;
 			++buttonHelpCount;
-			g_ui.buttonHelps[toLowerAscii("UIMouseTacticalPlayerTechStoreButton")] = readSimpleHelp(v.child("MouseOverHelp"));
+			g_ui.buttonHelps[Sage::lowerCase("UIMouseTacticalPlayerTechStoreButton")] = readSimpleHelp(v.child("MouseOverHelp"));
 			const std::string snd = refInstanceName(db, v, "TechPointAwardedSound");
 			if (!snd.empty())
 				g_ui.techPointSound = snd;
@@ -1307,7 +1300,7 @@ void ensureLoaded()
 			{
 				const std::string slot = refInstanceName(db, v, fn);
 				if (!slot.empty())
-					g_ui.miscHotKeySlots[toLowerAscii(fn)] = slot;
+					g_ui.miscHotKeySlots[Sage::lowerCase(fn)] = slot;
 			}
 			for (const Sage::XmlView &st : v.list("StanceSettings"))
 				g_ui.miscStanceSlots[st.integer("Stance", 0)] = refInstanceName(db, st, "Slot");
@@ -1417,7 +1410,7 @@ const QuickChatMessageEntry *findQuickChatMessage(const char *id)
 	if (!id || !*id)
 		return nullptr;
 	ensureLoaded();
-	auto it = g_ui.quickChatById.find(toLowerAscii(id));
+	auto it = g_ui.quickChatById.find(Sage::lowerCase(id));
 	if (it == g_ui.quickChatById.end() || it->second >= g_ui.quickChatList.size())
 		return nullptr;
 	return &g_ui.quickChatList[it->second];
@@ -1430,7 +1423,7 @@ bool fontTranslation(const char *fontName, float &outTranslateX, float &outTrans
 	if (!fontName || !*fontName)
 		return false;
 	ensureLoaded();
-	auto it = g_ui.fontTranslations.find(toLowerAscii(fontName));
+	auto it = g_ui.fontTranslations.find(Sage::lowerCase(fontName));
 	if (it == g_ui.fontTranslations.end())
 		return false;
 	outTranslateX = it->second.translateX;
@@ -1456,7 +1449,7 @@ std::string hudElementHotKeySlot(const char *elementName)
 	if (!elementName || !*elementName)
 		return std::string();
 	ensureLoaded();
-	auto it = g_ui.hudElementSlots.find(toLowerAscii(elementName));
+	auto it = g_ui.hudElementSlots.find(Sage::lowerCase(elementName));
 	return it != g_ui.hudElementSlots.end() ? it->second : std::string();
 }
 
@@ -1465,7 +1458,7 @@ bool buttonHelp(const char *buttonAssetName, SimpleHelp &out)
 	if (!buttonAssetName || !*buttonAssetName)
 		return false;
 	ensureLoaded();
-	auto it = g_ui.buttonHelps.find(toLowerAscii(buttonAssetName));
+	auto it = g_ui.buttonHelps.find(Sage::lowerCase(buttonAssetName));
 	if (it == g_ui.buttonHelps.end())
 		return false;
 	out = it->second;

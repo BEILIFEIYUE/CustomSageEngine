@@ -331,6 +331,8 @@ Real Thing::getHeightAboveTerrainOrWater() const
 	return m_cachedAltitudeAboveTerrainOrWater;
 }
 
+/*static*/ Real Thing::s_leastHeight = 0.0f;
+
 //=============================================================================
 /** If we treat this as airborne, then they slide down slopes.  This checks whether
 they are high enough that we should let them act like they're flying. jba. */

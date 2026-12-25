@@ -50,6 +50,7 @@ public:
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
 	DisabledMaskType m_activeWhenDisabled;
+	Bool m_aliveOnly = FALSE;		///< a dead one fires no more; else it goes on till it is taken away
 
 	RA3FireWeaponUpdateModuleData() : m_initialDelay(0), m_interval(2), m_oneShot(FALSE), m_activeWhenDisabled(DISABLEDMASK_NONE) {}
 

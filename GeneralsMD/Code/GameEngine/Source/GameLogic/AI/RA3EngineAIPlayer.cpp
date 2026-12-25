@@ -572,77 +572,91 @@ Bool RA3EngineAI::selectTeamToBuild()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (82E870) one unit for a team that is to be kept filled and matters more than minPriority: a recruit; else one is trained, unless the
+/// (82E870's inner loop, E1) the last kind a team has too few of and an idle factory could make; nullptr: none, or nobody of it is left
+const ThingTemplate *RA3EngineAI::lackingIn( Team *team ) const
+{
+	if (!team->hasAnyUnits())
+		return nullptr;
+	const TeamTemplateInfo *info = team->getPrototype()->getTemplateInfo();
+	const ThingTemplate *lacking = nullptr;
+	for (Int i = 0; i < info->m_numUnitsInfo; ++i)
+	{
+		const Int most = info->m_unitsInfo[i].maxUnits;
+		const ThingTemplate *thing = most >= 1 ? TheThingFactory->findTemplate(info->m_unitsInfo[i].unitThingName) : nullptr;
+		if (thing == nullptr)
+			continue;
+		Int have = 0;
+		team->countObjectsByThingTemplate(1, &thing, FALSE, &have);
+		if (have < most && factoryFor(thing, FALSE) != nullptr)
+			lacking = thing;
+	}
+	return lacking;
+}
+
+/// (82E870, E1) one unit for a team that is to be kept filled and matters more than minPriority: a recruit; else one is trained, unless the
 /// player has a skirmish AI. GGC_RA3_TEAM_REINFORCE_OLD=1: none
 Bool RA3EngineAI::selectTeamToReinforce( Int minPriority )
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_TEAM_REINFORCE_OLD");
 	if (v != nullptr && v[0] == '1')
 		return FALSE;
+	// the most urgent such team, the last of those alike of one prototype; none of which one is being made
 	Team *team = nullptr;
 	const ThingTemplate *lacking = nullptr;
 	for (TeamPrototype *proto : *m_player->getPlayerTeams())
 	{
-		const TeamTemplateInfo *info = proto->getTemplateInfo();
-		if (!info->m_automaticallyReinforce || info->m_productionPriority <= minPriority)
-			continue;
 		Bool queued = FALSE;
 		for (DLINK_ITERATOR<TeamInQueue> it = iterate_TeamBuildQueue(); !it.done(); it.advance())
 			queued = queued || it.cur()->m_team->getPrototype() == proto;
-		for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !queued && !it.done(); it.advance())
-		{
-			if (!it.cur()->hasAnyUnits())
-				continue;
-			for (Int i = 0; i < info->m_numUnitsInfo; ++i)
+		const TeamTemplateInfo *info = proto->getTemplateInfo();
+		if (queued || !info->m_automaticallyReinforce || info->m_productionPriority <= minPriority)
+			continue;
+		for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !it.done(); it.advance())
+			if (const ThingTemplate *thing = lackingIn(it.cur()))
 			{
-				const TCreateUnitsInfo &kind = info->m_unitsInfo[i];
-				const ThingTemplate *thing = kind.maxUnits > 0 ? TheThingFactory->findTemplate(kind.unitThingName) : nullptr;
-				Int have = 0;
-				if (thing != nullptr)
-					it.cur()->countObjectsByThingTemplate(1, &thing, FALSE, &have);
-				if (thing == nullptr || have >= kind.maxUnits || factoryFor(thing, FALSE) == nullptr)
-					continue;
 				team = it.cur();
 				lacking = thing;
 				minPriority = info->m_productionPriority;
 			}
-		}
 	}
 	if (team == nullptr)
 		return FALSE;
 	say(m_player, team->getPrototype(), "is to have one more %s", lacking->getName().str());
-	m_teamDelay = 0;
 
-	WorkOrder *order = nullptr;
-	TeamInQueue *entry = nullptr;
+	// the order goes to the head of the queue, but a player with a skirmish AI has none: he only recruits
+	TeamInQueue *queued = nullptr;
 	if (m_player->getSkirmishAI() == nullptr)
 	{
-		order = newInstance(WorkOrder);
-		order->m_thing = lacking;
-		order->m_numRequired = 1;
-		order->m_required = TRUE;
-		entry = newInstance(TeamInQueue);
-		entry->m_workOrders = order;
-		entry->m_reinforcement = TRUE;
-		entry->m_frameStarted = TheGameLogic->getFrame();
-		entry->m_team = team;
-		prependTo_TeamBuildQueue(entry);
+		queued = newInstance(TeamInQueue);
+		queued->m_reinforcement = TRUE;
+		queued->m_frameStarted = TheGameLogic->getFrame();
+		queued->m_team = team;
+		queued->m_workOrders = newInstance(WorkOrder);
+		queued->m_workOrders->m_thing = lacking;
+		queued->m_workOrders->m_numRequired = 1;
+		queued->m_workOrders->m_required = TRUE;
+		prependTo_TeamBuildQueue(queued);
 	}
+	m_teamDelay = 0;
+
+	// a recruit near its first member, or near the team's home, stops where he is
 	const Object *first = team->getFirstItemIn_TeamMemberList();
 	const Coord3D from = first != nullptr ? *first->getPosition() : team->getPrototype()->getTemplateInfo()->m_homeLocation;
-	if (Object *unit = team->tryToRecruit(lacking, &from, TheAI->getAiData()->m_maxRecruitDistance))
+	Object *recruit = team->tryToRecruit(lacking, &from, TheAI->getAiData()->m_maxRecruitDistance);
+	if (recruit == nullptr)
 	{
-		unit->setTeam(team);
-		if (entry != nullptr)
-		{
-			order->m_numCompleted = 1;
-			entry->m_reinforcementID = unit->getID();
-		}
-		if (AIUpdateInterface *ai = unit->getAIUpdateInterface())
-			ai->aiIdle(CMD_FROM_AI);
+		if (queued != nullptr)
+			startTraining(queued->m_workOrders, FALSE, team->getName());
+		return TRUE;
 	}
-	else if (entry != nullptr)
-		startTraining(order, FALSE, team->getName());
+	if (queued != nullptr)
+	{
+		queued->m_workOrders->m_numCompleted = 1;
+		queued->m_reinforcementID = recruit->getID();
+	}
+	recruit->setTeam(team);
+	if (AIUpdateInterface *ai = recruit->getAIUpdateInterface())
+		ai->aiIdle(CMD_FROM_AI);
 	return TRUE;
 }
 
@@ -650,27 +664,27 @@ Bool RA3EngineAI::selectTeamToReinforce( Int minPriority )
 /// (8229F0) only at one with nothing to make, also for a priority team. An order whose factory lost it is given there again
 Bool RA3EngineAI::startTraining( WorkOrder *order, Bool busyOK, AsciiString teamName )
 {
-	Object *factory = order->m_factoryID != INVALID_ID ? TheGameLogic->findObjectByID(order->m_factoryID) : factoryFor(order->m_thing, busyOK);
-	ProductionUpdateInterface *production = factory != nullptr ? factory->getProductionUpdateInterface() : nullptr;
-	if (production == nullptr || production->getProductionCount() > 0)
+	const Bool given = order->m_factoryID != INVALID_ID;
+	Object *factory = given ? TheGameLogic->findObjectByID(order->m_factoryID) : factoryFor(order->m_thing, busyOK);
+	ProductionUpdateInterface *queue = factory != nullptr ? factory->getProductionUpdateInterface() : nullptr;
+	if (queue != nullptr && queue->getProductionCount() == 0)
 	{
-		if (logs())
-			sayStop(m_player, teamName, order->m_factoryID != INVALID_ID && production != nullptr ? "waits for its factory"
-				: std::string(order->m_thing->getName().str()) + ": " + factoriesOf(m_player, order->m_thing));
-		return FALSE;
-	}
-	if (!production->queueCreateUnit(order->m_thing, production->requestUniqueUnitID()))
-	{
+		if (queue->queueCreateUnit(order->m_thing, queue->requestUniqueUnitID()))
+		{
+			order->m_factoryID = factory->getID();
+			if (logs())
+				fprintf(stderr, "[ra3team] f%u %s '%s': %s trains %s\n", TheGameLogic->getFrame(), KEYNAME(m_player->getPlayerNameKey()).str(),
+					teamName.str(), nameOf(factory), order->m_thing->getName().str());
+			return TRUE;
+		}
 		if (logs())
 			sayStop(m_player, teamName, std::string(nameOf(factory)) + " does not queue " + order->m_thing->getName().str() + ": "
-				+ nameOf(production->canQueueCreateUnit(order->m_thing)));
-		return FALSE;
+				+ nameOf(queue->canQueueCreateUnit(order->m_thing)));
 	}
-	order->m_factoryID = factory->getID();
-	if (logs())
-		fprintf(stderr, "[ra3team] f%u %s '%s': %s trains %s\n", TheGameLogic->getFrame(), KEYNAME(m_player->getPlayerNameKey()).str(),
-			teamName.str(), nameOf(factory), order->m_thing->getName().str());
-	return TRUE;
+	else if (logs())
+		sayStop(m_player, teamName, given && queue != nullptr ? "waits for its factory"
+			: std::string(order->m_thing->getName().str()) + ": " + factoriesOf(m_player, order->m_thing));
+	return FALSE;
 }
 
 /** (82F5A0's inner loop, E1) as many as an order still wants, the nearest first: near the team's home, or without one the middle of the base, no

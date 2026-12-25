@@ -35,6 +35,7 @@ public:
 	Int m_slotCapacity;
 	AsciiString m_exitBone;
 	InitialPayload m_initialPayload;
+	std::vector<InitialPayload> m_payloads;	///< Red Alert 3's: each InitialPayload in turn
 	Real m_healthRegen;
 	UnsignedInt m_exitDelay;
 	Bool m_scatterNearbyOnExit;
@@ -63,6 +64,7 @@ public:
 	virtual void onContaining( Object *obj, Bool wasSelected ) override;
 	virtual void onRemoving( Object *obj ) override;
 	virtual UpdateSleepTime update() override;
+	virtual void onObjectCreated() override;
 
 	virtual Bool isRiderChangeContain() const override { return FALSE; }
 	virtual Bool isSpecialOverlordStyleContainer() const override { return FALSE; }
@@ -79,6 +81,7 @@ protected:
 	virtual void killRidersWhoAreNotFreeToExit( ObjectID killer ) override;
 	virtual Bool isSpecificRiderFreeToExit( Object *obj );
 	Bool isSpecificRiderFreeToExitOld( Object *obj );
+	void putIn( const RA3TransportContainModuleData::InitialPayload &payload );
 	virtual Bool isPassengerAllowedToFire( ObjectID id = INVALID_ID ) const override;
 
 	virtual void createPayload();

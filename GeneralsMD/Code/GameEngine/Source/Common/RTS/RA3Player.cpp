@@ -357,6 +357,15 @@ static void eachRadarVictim(const Player *from, Tell tell)
 			tell(*RA3Player::of(p));
 }
 
+/// (750600, E1) as below, but only him, without an end of the place (radius -1)
+void RA3Player::takeRadarJam(UnsignedInt until)
+{
+	const Bool had = hasRadar();
+	m_ra3RadarJams.push_back(RadarJam{ until, 0.0f, 0.0f, -1.0f });
+	ra3RadarEdge(had);
+}
+
+//=============================================================================
 /// (6EB030, E1) one jam for his enemies and the neutral ones (839170 with 12), to that frame, around that place
 void RA3Player::jamRA3Radar(const Player *from, UnsignedInt until, const Coord3D &at, Real radius)
 {
@@ -667,25 +676,24 @@ static Bool ra3UnpackLowPowerOn()
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
+/// (83B0C0, E1) how much of his power he makes, 1 at most, 0 while something holds it off
+static Real powerShare( const Energy &energy )
+{
+	if (energy.isShutOff() || TheGameLogic->getFrame() < energy.getPowerSabotagedTillFrame())
+		return 0.0f;
+	const Int needed = energy.getConsumption();
+	return needed == 0 ? 1.0f : std::min( INT_TO_REAL( energy.getProduction() ) / INT_TO_REAL( needed ), 1.0f );
+}
+
+/// (83B0C0, E1; UnitAISettings +36, +28, +32) what is missing counts LowEnergyPenaltyModifier times; never below MinLowEnergyProductionSpeed, and
+/// with too little power never above MaxLowEnergyProductionSpeed; 0.01 at least
 Real RA3Player::ra3PowerRate() const
 {
-	Real ratio = 1.0f;
-	if( m_energy.isShutOff() || TheGameLogic->getFrame() < m_energy.getPowerSabotagedTillFrame() )
-		ratio = 0.0f;
-	else if( m_energy.getConsumption() != 0 )
-	{
-		ratio = INT_TO_REAL( m_energy.getProduction() ) / INT_TO_REAL( m_energy.getConsumption() );
-		if( ratio > 1.0f )
-			ratio = 1.0f;
-	}
-	Real rate = 1.0f - ( 1.0f - ratio ) * TheGlobalData->m_LowEnergyPenaltyModifier;
-	if( rate <= TheGlobalData->m_MinLowEnergyProductionSpeed )
-		rate = TheGlobalData->m_MinLowEnergyProductionSpeed;
-	if( ratio < 1.0f && TheGlobalData->m_MaxLowEnergyProductionSpeed <= rate )
-		rate = TheGlobalData->m_MaxLowEnergyProductionSpeed;
-	if( rate <= 0.0f )
-		return 0.01f;
-	return rate;
+	const Real share = powerShare( m_energy );
+	Real rate = std::max( 1.0f - (1.0f - share) * TheGlobalData->m_LowEnergyPenaltyModifier, TheGlobalData->m_MinLowEnergyProductionSpeed );
+	if (share < 1.0f)
+		rate = std::min( rate, TheGlobalData->m_MaxLowEnergyProductionSpeed );
+	return rate > 0.0f ? rate : 0.01f;
 }
 
 /// OpenCNC (rules 4, result-A package 3 D; KO-3 / R41B-8: mc40.c 841E40, E1 + E2) the low-power callback for one object, its player

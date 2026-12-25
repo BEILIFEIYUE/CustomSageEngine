@@ -46,6 +46,5 @@ public:
 
 	virtual void onObjectCreated() override;
 
-	static RA3InvisibilityBehaviorModule *of( const Object *obj );
 	const AsciiString &getInvisibilityTemplateName() const { return getRA3InvisibilityBehaviorModuleData()->m_invisibilityTemplateName; }
 };

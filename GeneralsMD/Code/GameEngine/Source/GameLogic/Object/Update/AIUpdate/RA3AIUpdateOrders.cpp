@@ -524,7 +524,7 @@ Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathSer
 		if (attackPathInRange(source, weapon, victim, nullptr))
 		{
 			Bool viewBlocked = FALSE;
-			if (isDoingGroundMovement() && !victim->isSignificantlyAboveTerrain())
+			if (isDoingGroundMovement() && !RA3ObjectExtension::isAirborne( victim ))		// (786C80)
 			{
 				viewBlocked = TheAI->pathfinder()->isAttackViewBlockedByObstacle(source, *source->getPosition(), victim, *victim->getPosition());
 			}
@@ -1198,13 +1198,15 @@ void RA3AIUpdateInterface::friend_endingMove()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 6D93C0 (E1): none without a place; else 6AF940 from where it is
 Bool RA3AIUpdateInterface::isPathAvailable( const Coord3D *destination ) const
 {
-	if( RA3Pathfinder::ra3GZQuick2New() )
-		return RA3Pathfinder::get()->ra3QuickReach( "isPathAvailable", getObject(), getPathfindLocoProps(), getObject()->getPosition(), destination );
-	if( destination == nullptr )
+	if (destination == nullptr)
 		return FALSE;
-	return TheAI->pathfinder()->gzNotedQuick( "AIUpdateInterface::isPathAvailable", getPathfindLocoProps(), getObject()->getPosition(), destination );	// (GZ2)
+	const Coord3D *from = getObject()->getPosition();
+	return RA3Pathfinder::ra3GZQuick2New()
+		? RA3Pathfinder::get()->ra3QuickReach( "isPathAvailable", getObject(), getPathfindLocoProps(), from, destination )
+		: TheAI->pathfinder()->gzNotedQuick( "AIUpdateInterface::isPathAvailable", getPathfindLocoProps(), from, destination );	// (GZ2)
 }
 
 //-------------------------------------------------------------------------------------------------

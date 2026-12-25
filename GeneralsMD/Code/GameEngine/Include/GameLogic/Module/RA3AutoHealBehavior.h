@@ -51,6 +51,7 @@ public:
 	Bool m_healOnlyIfNotUnderAttack;
 	Bool m_healOnlyIfNotInCombat;
 	std::vector<AsciiString> m_ra3RequiredStatus;
+	AsciiString m_ra3ModuleId;	///< its id in the data (RA3ActivateModuleSpecialPower)
 	UnsignedInt m_healingDelayR4;
 	UnsignedInt m_startHealingDelayR4;
 	KindOfMaskType m_kindOf;
@@ -97,6 +98,7 @@ public:
 			{ "HealOnlyIfNotUnderAttack", INI::parseBool, nullptr, offsetof(RA3AutoHealBehaviorModuleData, m_healOnlyIfNotUnderAttack) },
 			{ "HealOnlyIfNotInCombat", INI::parseBool, nullptr, offsetof(RA3AutoHealBehaviorModuleData, m_healOnlyIfNotInCombat) },
 			{ "RA3RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AutoHealBehaviorModuleData, m_ra3RequiredStatus) },
+			{ "RA3ModuleId", INI::parseAsciiString, nullptr, offsetof(RA3AutoHealBehaviorModuleData, m_ra3ModuleId) },
 			{ "HealingDelayR4", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AutoHealBehaviorModuleData, m_healingDelayR4) },
 			{ "StartHealingDelayR4", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AutoHealBehaviorModuleData, m_startHealingDelayR4) },
 			{ nullptr, nullptr, nullptr, 0 }
@@ -135,6 +137,8 @@ public:
 
 	void stopHealing();
 	void undoUpgrade();
+	/// (7098A0) a power that names it: it looks again next frame; deactivated: never by itself
+	static void activate(Object *obj, const AsciiString &moduleId, Bool deactivate);
 
 protected:
 	virtual void upgradeImplementation() override

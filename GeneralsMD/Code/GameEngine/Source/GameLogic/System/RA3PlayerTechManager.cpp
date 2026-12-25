@@ -164,11 +164,11 @@ void RA3PlayerTechManager::applyInitialFactionUpgrades()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (855180, E1: the template's +168) as many as it has TechRanks; one without them: 1
 Int RA3PlayerTechManager::getMaxRankLevel() const
 {
-	if (!m_playerTemplate || m_playerTemplate->getTechRanks().empty())
-		return 1;
-	return (Int)m_playerTemplate->getTechRanks().size();
+	const Int ranks = m_playerTemplate ? (Int)m_playerTemplate->getTechRanks().size() : 0;
+	return ranks > 0 ? ranks : 1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -229,28 +229,29 @@ Bool RA3PlayerTechManager::setRankLevel(Int newRankLevel)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (857840, 855180, E1) the points come on top of what he has, and he goes up as long as they reach for the next rank. (Its points begin at 0 again with
+	* each rank, ours add up: the same ranks.) GGC_RA3_RANK_POINTS_OLD=1, and the other games: times Generals' SkillPointsModifier, rounded up; fewer
+	* points take some away, and beyond the last rank's none are kept */
 Bool RA3PlayerTechManager::addRankPoints(Int delta)
 {
 	if (!m_owner || !m_playerTemplate || m_playerTemplate->getTechRanks().empty())
 		return FALSE;
-
-	delta = (Int)ceilf(m_owner->getSkillPointsModifier() * INT_TO_REAL(delta));
-	if (delta == 0)
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANK_POINTS_OLD");
+	const Bool original = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+	if (!original)
+		delta = (Int)ceilf(m_owner->getSkillPointsModifier() * INT_TO_REAL(delta));
+	if (delta == 0 || (original && delta < 0))
 		return FALSE;
 
-	const Int maxRanks = getMaxRankLevel();
-	const Int pointCap = m_playerTemplate->getCumulativePointsForRank(maxRanks);
-	m_rankPoints = std::min(pointCap, m_rankPoints + delta);
-	if (m_rankPoints < 0)
-		m_rankPoints = 0;
+	const Int last = getMaxRankLevel();
+	m_rankPoints += delta;
+	if (!original)
+		m_rankPoints = std::max(std::min(m_playerTemplate->getCumulativePointsForRank(last), m_rankPoints), 0);
 
-	Bool gained = FALSE;
-	while (m_rankPoints >= m_nextRankPoints && m_rankLevel < maxRanks)
-	{
+	const Int before = m_rankLevel;
+	while (m_rankLevel < last && m_rankPoints >= m_nextRankPoints)
 		setRankLevel(m_rankLevel + 1);
-		gained = TRUE;
-	}
-	return gained;
+	return m_rankLevel > before;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -392,35 +393,44 @@ void RA3PlayerTechManager::notifyObjectsOfTechGranted(const RA3PlayerTech *tech,
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_PRODUCTION_BONUS_OLD=1, and the other games: what a player who is out has given still counts, and all together may take more than all
+static Bool bonusAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PRODUCTION_BONUS_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/// (8532D0, E1) what a player's TechProductionBonuses give to himself, or to his allies
+static Real bonusFrom(const RA3PlayerTechManager &giver, Bool toHimself, Int which)
+{
+	Real given = 0.0f;
+	for (const RA3TechProductionBonusInfo &b : giver.getPlayerTemplate()->getTechProductionBonuses())
+		if (b.requiredTech != nullptr && giver.hasTech(b.requiredTech))
+			given += toHimself ? b.mine[which] : b.allies[which];
+	return given;
+}
+
+/** (83EFD0, 8529B0, E1) what he and his allies give him, added up, for those who are still in the game; no less than -1, which leaves nothing. (The
+	* original writes it into three lists at the moment a technology comes, one entry for each giver; ours asks the technologies each time) */
 Real RA3PlayerTechManager::getProductionBonus(Int which) const
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || which < 0 || which > 2 || !ThePlayerList || !m_owner)
 		return 0.0f;
-
-	Real bonus = 0.0f;
+	const Bool original = bonusAsOriginal();
+	Real sum = 0.0f;
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 	{
-		const Player *p = ThePlayerList->getNthPlayer(i);
-		const RA3PlayerTechManager *ptm = p ? RA3Player::techManagerOf(p) : nullptr;
-		const RA3PlayerTemplate *pt = ptm ? ptm->getPlayerTemplate() : nullptr;
-		if (!pt || pt->getTechProductionBonuses().empty())
+		const Player *giver = ThePlayerList->getNthPlayer(i);
+		const RA3PlayerTechManager *his = giver ? RA3Player::techManagerOf(giver) : nullptr;
+		if (his == nullptr || his->getPlayerTemplate() == nullptr || (original && giver->isPlayerDead()))
 			continue;
-
-		const Bool mine = (p == m_owner);
-		const Bool ally = !mine && p->getDefaultTeam() && m_owner->getDefaultTeam() &&
-		                  m_owner->getRelationship(p->getDefaultTeam()) == ALLIES &&
-		                  p->getRelationship(m_owner->getDefaultTeam()) == ALLIES;
-		if (!mine && !ally)
-			continue;
-
-		const std::vector<RA3TechProductionBonusInfo> &bonuses = pt->getTechProductionBonuses();
-		for (size_t k = 0; k < bonuses.size(); ++k)
-		{
-			if (bonuses[k].requiredTech && ptm->hasTech(bonuses[k].requiredTech))
-				bonus += mine ? bonuses[k].mine[which] : bonuses[k].allies[which];
-		}
+		const Bool himself = giver == m_owner;
+		const Bool friends = himself || (giver->getDefaultTeam() && m_owner->getDefaultTeam() &&
+			m_owner->getRelationship(giver->getDefaultTeam()) == ALLIES && giver->getRelationship(m_owner->getDefaultTeam()) == ALLIES);
+		if (friends)
+			sum += bonusFrom(*his, himself, which);
 	}
-	return bonus;
+	return original ? std::max(sum, -1.0f) : sum;
 }
 
 //-------------------------------------------------------------------------------------------------

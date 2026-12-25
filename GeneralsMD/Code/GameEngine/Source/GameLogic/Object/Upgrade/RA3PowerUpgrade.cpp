@@ -40,46 +40,52 @@ RA3PowerUpgrade::~RA3PowerUpgrade()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6F81C0, E1) gone: its player's power without it
 void RA3PowerUpgrade::onDelete()
 {
-	if (!isAlreadyUpgraded())
-		return;
-	if (Player *player = getObject()->getControllingPlayer())
-		player->removePowerBonus(getObject());
-	setUpgradeExecuted(FALSE);
+	if (isAlreadyUpgraded())
+		passBonus(getObject()->getControllingPlayer(), nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3PowerUpgrade::onCapture(Player *oldOwner, Player *newOwner)
+/// (84D790, 84D760) from the one, to the other
+void RA3PowerUpgrade::passBonus(Player *from, Player *to)
 {
-	if (!isAlreadyUpgraded())
-		return;
-	if (getObject()->isDisabled())
-		return;
-	if (oldOwner)
-	{
-		oldOwner->removePowerBonus(getObject());
+	Object *plant = getObject();
+	if (from != nullptr)
+		from->removePowerBonus(plant);
+	if (from != nullptr || to == nullptr)
 		setUpgradeExecuted(FALSE);
-	}
-	if (newOwner)
+	if (to != nullptr)
 	{
-		newOwner->addPowerBonus(getObject());
+		to->addPowerBonus(plant);
 		setUpgradeExecuted(TRUE);
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3PowerUpgrade::upgradeImplementation()
+/// (6F8200, E1) not while it is disabled
+void RA3PowerUpgrade::onCapture(Player *oldOwner, Player *newOwner)
 {
-	if (Player *player = getObject()->getControllingPlayer())
-		player->addPowerBonus(getObject());
+	if (isAlreadyUpgraded() && !getObject()->isDisabled() && (oldOwner != nullptr || newOwner != nullptr))
+		passBonus(oldOwner, newOwner);
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6F8270, E1)
+void RA3PowerUpgrade::upgradeImplementation()
+{
+	if (Player *owner = getObject()->getControllingPlayer())
+		owner->addPowerBonus(getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (its slot 36 is empty in 1.12, C36714: the power stays when the upgrade is taken away. Before, and in Command & Conquer 3: taken back)
 void RA3PowerUpgrade::undoUpgrade()
 {
-	if (Player *player = getObject()->getControllingPlayer())
-		player->removePowerBonus(getObject());
+	Player *owner = getObject()->getControllingPlayer();
+	if (owner != nullptr && !RA3UpgradeMuxData::ownSteps())
+		owner->removePowerBonus(getObject());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -89,23 +95,14 @@ void RA3PowerUpgrade::crc(Xfer *xfer)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3PowerUpgrade::xfer(Xfer *xfer)
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion(&version, currentVersion);
-	RA3UpgradeModule::xfer(xfer);
-}
+/// (6F8130, E1) its version, and what every upgrade module saves
+void RA3PowerUpgrade::xfer(Xfer *xfer) { xferPlain(xfer); }
 
 //-------------------------------------------------------------------------------------------------
+/// (6F8290, E1) the player's power is not in the file. (Before: a disabled one's stayed away, and nothing brought it back)
 void RA3PowerUpgrade::loadPostProcess()
 {
 	RA3UpgradeModule::loadPostProcess();
-	if (isAlreadyUpgraded())
-	{
-		Object *obj = getObject();
-		Player *player = obj->getControllingPlayer();
-		if (player && !obj->isDisabled())
-			player->addPowerBonus(obj);
-	}
+	if (isAlreadyUpgraded() && (RA3UpgradeMuxData::ownSteps() || !getObject()->isDisabled()))
+		upgradeImplementation();
 }

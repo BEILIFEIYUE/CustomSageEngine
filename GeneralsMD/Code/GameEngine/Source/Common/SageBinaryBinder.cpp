@@ -1147,8 +1147,17 @@ void bindZHUpgradeMuxData(const Sage::BinaryUpgradeMuxSpec &src, UpgradeMuxData 
 		dst.m_requiresAllTriggers = TRUE;
 }
 
+void bindRA3CustomAnim(const std::string &condition, UnsignedInt frames, RA3UpgradeMuxData::CustomAnim &dst)
+{
+	if (condition.empty())
+		return;
+	dst.condition = ModelConditionFlags::getSingleBitFromName(condition.c_str());
+	dst.frames = frames;
+}
+
 void bindRA3UpgradeMuxData(const Sage::BinaryUpgradeMuxSpec &src, RA3UpgradeMuxData &dst)
 {
+	bindRA3CustomAnim(src.customAnim, src.customAnimFrames, dst.m_customAnim);
 	if (!src.triggeredBy.empty())
 		assignAsciiVec(src.triggeredBy, dst.m_activationUpgradeNames);
 	if (!src.conflictsWith.empty())
@@ -1406,6 +1415,7 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 			td->m_initiallyDisabled = ts.initiallyDisabled ? TRUE : FALSE;
 		if (ts.hasFiresWhileTurning)
 			td->m_firesWhileTurning = ts.firesWhileTurning ? TRUE : FALSE;
+		td->m_ra3HaltJiggle = SageBinaryBinder::degToRad(ts.ra3HaltJiggleDeg);
 		if (ts.hasRA3PitchHeight)
 			td->m_ra3PitchHeight = SageBinaryBinder::iniQuantizeNum(ts.ra3PitchHeight);
 		if (ts.hasRA3IdleTurnRate)
@@ -1659,6 +1669,7 @@ void bindUpgradeFamilyData(const Sage::BinaryUpgradeModuleSpec &src, const std::
 			n.unhideOnRemove = ns.unhideOnRemove ? TRUE : FALSE;
 			for (const std::string &s : ns.showNames) n.showNames.push_back(AsciiString(s.c_str()));
 			for (const std::string &s : ns.hideNames) n.hideNames.push_back(AsciiString(s.c_str()));
+			bindRA3CustomAnim(ns.customAnim, ns.customAnimFrames, n.customAnim);
 			so->m_nuggets.push_back(std::move(n));
 		}
 		return;
@@ -2087,6 +2098,12 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			if (src.hasHealthRegen) tc->m_healthRegen = SageBinaryBinder::iniQuantizeNum(src.healthRegenPctPerSec);
 			if (src.hasExitDelay) tc->m_exitDelay = SageBinaryBinder::msToFramesDuration(src.exitDelayMs);
 			tc->m_extendedExitChecks = src.ra3ExtendedExitChecks ? TRUE : FALSE;
+			for (const std::pair<std::string, int> &payload : src.ra3InitialPayloads)
+			{
+				tc->m_payloads.emplace_back();
+				tc->m_payloads.back().name.set(payload.first.c_str());
+				tc->m_payloads.back().count = payload.second;
+			}
 			return;
 		}
 		if (className == "RA3TunnelContain")
@@ -2113,15 +2130,12 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 		{
 			RA3GarrisonContainModuleData *gc = static_cast<RA3GarrisonContainModuleData *>(md);
 			if (src.hasMobileGarrison) gc->m_mobileGarrison = src.mobileGarrison ? TRUE : FALSE;
-			if (src.hasHealObjects) gc->m_doIHealObjects = src.healObjects ? TRUE : FALSE;
-			if (src.hasTimeForFullHeal) gc->m_framesForFullHeal = ConvertDurationFromMsecsToFrames(SageBinaryBinder::iniQuantizeNum(src.timeForFullHealMs));
 			if (!src.initialRosterName.empty())
 			{
 				gc->m_initialRoster.templateName.set(src.initialRosterName.c_str());
 				gc->m_initialRoster.count = src.initialRosterCount;
 			}
 			if (src.hasImmuneToClearBuilding) gc->m_immuneToClearBuildingAttacks = src.immuneToClearBuilding ? TRUE : FALSE;
-			if (src.hasIsEnclosingContainer) gc->m_isEnclosingContainer = src.isEnclosingContainer ? TRUE : FALSE;
 			if (src.hasPassengersHoldFire) gc->m_passengersHoldFire = src.passengersHoldFire ? TRUE : FALSE;
 			if (className == "RA3HordeGarrisonContain")
 			{
@@ -2175,6 +2189,8 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 				ic->m_evaInfiltrated = src.evaInfiltrated.c_str();
 			}
 			if (!src.infiltrateStatus.empty()) assignAsciiVec(src.infiltrateStatus, ic->m_infiltrateStatus);
+			ic->m_leaves = src.infiltrateObject.c_str();
+			ic->m_deathVoice = src.infiltrateDeathVoice.c_str();
 			if (!src.infiltrations.empty())
 			{
 				const auto &infSpec = src.infiltrations.back();
@@ -3335,6 +3351,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		if (src.hasInitialDelayR4) d->m_initialDelayR4 = SageBinaryBinder::msToFramesDuration(src.initialDelayR4Ms);
 		if (src.hasInterval) d->m_interval = SageBinaryBinder::msToFramesDuration(src.intervalMs);
 		d->m_oneShot = src.oneShot ? TRUE : FALSE;
+		d->m_aliveOnly = src.aliveOnly ? TRUE : FALSE;
 		for (const std::string &s : src.requiredStatus) d->m_requiredStatus.push_back(AsciiString(s.c_str()));
 		for (const std::string &s : src.forbiddenStatus) d->m_forbiddenStatus.push_back(AsciiString(s.c_str()));
 		for (const std::string &tok : src.activeWhenDisabled)
@@ -3361,7 +3378,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 	case Sage::BinaryRA3CombatAbilitySpec::RCA_LASER_SCATTER:
 	{
 		RA3LaserScatterUpdateModuleData *d = static_cast<RA3LaserScatterUpdateModuleData *>(md);
-		if (src.hasLaserLifetime) d->m_laserLifetime = SageBinaryBinder::msToFramesDuration(src.laserLifetimeMs);
+		if (src.hasLaserLifetime) d->m_laserLifetime = RA3LaserScatterUpdate::ownNodes() ? RA3LaserScatterUpdate::lifetimeFrames(src.laserLifetimeMs) : SageBinaryBinder::msToFramesDuration(src.laserLifetimeMs);
 		if (src.hasGroundWidthMultiplier) d->m_groundWidthMultiplier = SageBinaryBinder::iniQuantizeNum(src.groundWidthMultiplierPct) / 100.0f;
 		break;
 	}
@@ -3798,6 +3815,9 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		if (src.hasInterval) d->m_updateFrames = SageBinaryBinder::msToFramesDuration(src.intervalMs);
 		d->m_dissipate = SageBinaryBinder::iniQuantizeNum(src.dissipateAmount);
 		if (src.hasMaxDamageClamp) d->m_maxClamp = SageBinaryBinder::iniQuantizeNum(src.maxDamageClampPct) / 100.0f;
+		d->m_color.red = SageBinaryBinder::iniQuantizeNum(src.tintColor[0]);
+		d->m_color.green = SageBinaryBinder::iniQuantizeNum(src.tintColor[1]);
+		d->m_color.blue = SageBinaryBinder::iniQuantizeNum(src.tintColor[2]);
 		for (const auto &ef : src.sdtEffects)
 		{
 			RA3SecondaryDamageTrackerModuleData::Effect e;
@@ -4744,6 +4764,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					bp->m_finalStuckTime = msToFramesDuration(ps.finalStuckTimeMs);
 				if (ps.hasPreLandingStateTime)
 					bp->m_preLandingStateTime = msToFramesDuration(ps.preLandingStateTimeMs);
+				bp->m_preLandingSeconds = ps.preLandingSeconds;
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_DUMB_PROJECTILE:
@@ -5761,6 +5782,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					ah->m_healOnlyIfNotInCombat = src.healOnlyIfNotInCombat ? TRUE : FALSE;
 					for (const std::string &rs : src.ra3RequiredStatus)
 						ah->m_ra3RequiredStatus.push_back(AsciiString(rs.c_str()));
+					ah->m_ra3ModuleId = src.ra3ModuleId.c_str();
 					if (src.hasHealingDelayR4)
 						ah->m_healingDelayR4 = msToFramesDuration(src.healingDelayR4Ms);
 					if (src.hasStartHealingDelayR4)

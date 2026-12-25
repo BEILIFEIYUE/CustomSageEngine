@@ -653,6 +653,24 @@ void RA3DrawableExtension::playCustomTint( Drawable *draw, const RGBColor *multC
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 51B0C0 with the tint's bit 0x80 (E1, by 7CEB90): toward that colour, times its own, over so many client frames, and it stays until
+	* clearCustomTint, whatever tint it had */
+void RA3DrawableExtension::keepTint(Drawable *draw, const RGBColor &multColor, UnsignedInt attackFrames)
+{
+	RA3DrawableExtension &x = make(draw);
+	TintEnvelope *&tint = colorTintOf(draw);
+	if (tint == nullptr)
+		tint = newInstance(TintEnvelope);
+	x.m_customTintBaseDelta.red = multColor.red - 1.0f;
+	x.m_customTintBaseDelta.green = multColor.green - 1.0f;
+	x.m_customTintBaseDelta.blue = multColor.blue - 1.0f;
+	x.m_customTintFreq = 0.0f;
+	x.m_customTintAmp = 0.0f;
+	x.m_customTintActive = TRUE;
+	tint->play(&x.m_customTintBaseDelta, attackFrames, 1, SUSTAIN_INDEFINITELY);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3DrawableExtension::clearCustomTint(Drawable *draw)
 {
 	RA3DrawableExtension *x = get(draw);
@@ -696,8 +714,12 @@ void RA3DrawableExtension::tintUnchanged()
 //-------------------------------------------------------------------------------------------------
 void RA3DrawableExtension::updateColorTint(TintEnvelope &envelope)
 {
-	const Bool flash30Hz = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && m_customTintActive;
-	envelope.update( flash30Hz ? 2.0f : 1.0f );	// (TintObjectsNugget: 30 client steps/s)
+	// (52E280, by 53A730 each client frame, E1: every tint's frames are client frames, 30 a second; GGC_RA3_TINT_STEPS_OLD=1: only a
+	// TintObjectsNugget's)
+	static const Bool s_stepsOld = getenv("GGC_RA3_TINT_STEPS_OLD") != nullptr && getenv("GGC_RA3_TINT_STEPS_OLD")[0] == '1';
+	const Bool clientSteps = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+		(m_customTintActive || (!s_stepsOld && !Sage::tiberiumGame()));
+	envelope.update( clientSteps ? 2.0f : 1.0f );
 	if (!m_customTintActive)
 		return;
 	if (!envelope.isEffective())
@@ -1836,6 +1858,46 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_HEALTHBAR_KINDS_OLD=1 (and Command & Conquer 3, Kane's Wrath): a bar over whatever is selected or under the mouse, but
+/// Generals' FORCEATTACKABLE things
+static Bool healthBarKindsOn()
+{
+	static const Bool s_old = getenv("GGC_RA3_HEALTHBAR_KINDS_OLD") != nullptr && getenv("GGC_RA3_HEALTHBAR_KINDS_OLD")[0] == '1';
+	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 52EB70 (E1): which objects have a health bar, once they are to show one: no stranger's that is invisible (but to one who only looks on);
+	* the living, SELECTABLE, of one of these kinds; a DEFENSIVE_WALL only with HAS_HEALTH_BAR; nothing UNATTACKABLE, no ROCK_VENDOR */
+static Bool hasHealthBar(const Object *obj)
+{
+	const Player *listener = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if (listener != nullptr && !listener->isPlayerObserver() && obj->getControllingPlayer() != nullptr && obj->getDrawable() != nullptr &&
+		obj->getControllingPlayer() != listener && obj->getControllingPlayer()->getRelationship(listener->getDefaultTeam()) != ALLIES)
+	{
+		const ModelConditionFlags &mc = obj->getDrawable()->getModelConditionFlags();
+		if (mc.test(MODELCONDITION_INVISIBLE_STEALTH) || mc.test(MODELCONDITION_INVISIBLE_CAMOUFLAGE))
+			return FALSE;
+	}
+	static const Int s_any[] = { RA3GameObjectTemplate::kindOfBit("MACHINE"), RA3GameObjectTemplate::kindOfBit("MONSTER"),
+		RA3GameObjectTemplate::kindOfBit("MINE"), RA3GameObjectTemplate::kindOfBit("STRUCTURE"), RA3GameObjectTemplate::kindOfBit("HAS_HEALTH_BAR"),
+		RA3GameObjectTemplate::kindOfBit("HORDE"), RA3GameObjectTemplate::kindOfBit("HUSK"), RA3GameObjectTemplate::kindOfBit("INFANTRY"),
+		RA3GameObjectTemplate::kindOfBit("VEHICLE"), RA3GameObjectTemplate::kindOfBit("CAVALRY") };
+	static const Int s_selectable = RA3GameObjectTemplate::kindOfBit("SELECTABLE"), s_wall = RA3GameObjectTemplate::kindOfBit("DEFENSIVE_WALL"),
+		s_bar = RA3GameObjectTemplate::kindOfBit("HAS_HEALTH_BAR"), s_unattackable = RA3GameObjectTemplate::kindOfBit("UNATTACKABLE"),
+		s_rockVendor = RA3GameObjectTemplate::kindOfBit("ROCK_VENDOR");
+	const RA3GameObjectTemplate &t = RA3GameObjectTemplate::of(obj->getTemplate());
+	if (!t.hasKindOf())
+		return TRUE;		// (none of the data's objects)
+	if (!t.hasKindOfBit(s_selectable) || obj->isEffectivelyDead())
+		return FALSE;
+	Bool any = FALSE;
+	for (size_t i = 0; i < ARRAY_SIZE(s_any); ++i)
+		any = any || t.hasKindOfBit(s_any[i]);
+	return any && (!t.hasKindOfBit(s_wall) || t.hasKindOfBit(s_bar)) && !t.hasKindOfBit(s_unattackable) && !t.hasKindOfBit(s_rockVendor);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool &show)
 {
 	if (!TheGlobalData->m_ra3Only)
@@ -1849,6 +1911,9 @@ Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool 
 		(all || self->isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == self->getID())));
 	if (!ra3HudBarsOn())
 		return FALSE;
+	const Object *obj = m_drawable->getObject();
+	if (show && healthBarKindsOn())
+		show = obj != nullptr && hasHealthBar(obj);
 	if (!show)
 	{
 		Real tbRatio = 0.0f;
@@ -1864,8 +1929,7 @@ Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool 
 		return TRUE;
 	}
 	// (E182 12-07, the interface package: R47D-8 .. -11) Red Alert 3's bars; GGC_RA3_HUD_BARS_OLD=1: Zero Hour's, as before
-	const Object *obj = m_drawable->getObject();
-	if (obj && !obj->isKindOf( KINDOF_FORCEATTACKABLE ))
+	if (obj && (healthBarKindsOn() || !obj->isKindOf( KINDOF_FORCEATTACKABLE )))
 		ra3DrawBars(obj, healthBarRegion);
 	return TRUE;
 }

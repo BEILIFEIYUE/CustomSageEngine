@@ -548,19 +548,26 @@ void RA3WeaponEffectNugget::deliver(const RA3WeaponHitContext &hit, const std::v
 namespace RA3WeaponVictims
 {
 
-/// damage done by a projectile counts as done by its launcher (as for the engine's weapons)
+/** whose damage it is that a projectile does where it goes off (the request's second word, E1): of one on a curve (7B0420) its producer's,
+	* else whose it was at the launch; of a bomb or a shell (7ABC50) the latter's; with him gone the projectile's own.
+	* GGC_RA3_PROJECTILE_CREDIT_OLD=1, Command & Conquer 3: who launched it, gone or not */
 ObjectID creditOf(Object *source, ObjectID sourceID)
 {
-	if (source && source->isKindOf(KINDOF_PROJECTILE))
-	{
-		for (BehaviorModule **u = source->getBehaviorModules(); *u; ++u)
-		{
-			ProjectileUpdateInterface *pui = (*u)->getProjectileUpdateInterface();
-			if (pui)
-				return pui->projectileGetLauncherID();
-		}
-	}
-	return sourceID;
+	if (source == nullptr || !source->isKindOf(KINDOF_PROJECTILE))
+		return sourceID;
+	ProjectileUpdateInterface *flight = nullptr;
+	for (BehaviorModule **module = source->getBehaviorModules(); *module != nullptr && flight == nullptr; ++module)
+		flight = (*module)->getProjectileUpdateInterface();
+	if (flight == nullptr)
+		return sourceID;
+	const ObjectID shooter = flight->projectileGetLauncherID();
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJECTILE_CREDIT_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return shooter;
+	const ObjectID maker = source->getProducerID();
+	if (RA3BezierProjectileUpdate::of(source) != nullptr && TheGameLogic->findObjectByID(maker) != nullptr)
+		return maker;
+	return TheGameLogic->findObjectByID(shooter) != nullptr ? shooter : sourceID;
 }
 
 /// whether the victim is within `arc` degrees about the shooter's facing (Red Alert 3's DamageArc, ShockWaveArc, EffectArc)

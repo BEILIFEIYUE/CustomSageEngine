@@ -163,6 +163,7 @@ private:
 	void runDamageOverTime();
 	void runKeptCrushes();
 	void startObjectsFrame( UnsignedInt now );
+	void startEachObject( UnsignedInt now );
 	void fireRound();						///< OpenCNC (rules 4, E192 12-07, FIRE_ROUND) the fire round, after phase 2
 	void reserveSpellBookIDs();
 

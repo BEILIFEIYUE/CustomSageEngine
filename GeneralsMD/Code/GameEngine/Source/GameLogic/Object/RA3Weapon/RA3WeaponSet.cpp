@@ -39,6 +39,7 @@
 #include "Common/SageGame.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
@@ -1528,6 +1529,10 @@ Int RA3WeaponSet::ra3ShotsFiredAtTarget(const Object *victim, const Coord3D *pos
 	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 		if (m_weapons[i] != nullptr)
 			total += m_weapons[i]->ra3ShotsAtTarget(victim, pos);
+	// PARKED_SHOTS: a parked weapon keeps its own count (75A210) but 6F8A80 adds only those now in the slots (+148; E1). Before (=1): all
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PARKED_SHOTS_OLD");
+	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
+		return total;
 	for (const RA3Weapon *w : m_ra3Cache)
 		if (w != nullptr)
 			total += w->ra3ShotsAtTarget(victim, pos);
@@ -1837,10 +1842,24 @@ static Bool playerMayAim( const Object *victim, Relationship seen, Relationship 
 }
 
 //-------------------------------------------------------------------------------------------------
+/** DOME_AIM (7D1670, asked by 83AEE0 before the weapons, E1): the victim stands in another dome than the one the shooter belongs to, or one of
+	them in none. Only of a player's order: what looks for a target by itself asks the weapons alone (7AE610). Before (=1): not asked */
+static Bool acrossDome( const Object *source, const Object *victim )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DOME_AIM_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ))
+		return FALSE;
+	return RA3EncloseUpdate::placeInOtherZone( source, *victim->getPosition() );
+}
+
+//-------------------------------------------------------------------------------------------------
 CanAttackResult RA3WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType attackType, const Object* source, const Object* victim, CommandSourceType commandSource, WeaponSlotType specificSlot ) const
 {
 	const Bool forced = isForcedAttack( attackType );
 	if (!victimOpen( source, victim, commandSource ) || RA3Visibility::preventsAttack( source, victim, forced ))
+		return ATTACKRESULT_NOT_POSSIBLE;
+
+	if (commandSource == CMD_FROM_PLAYER && acrossDome( source, victim ))
 		return ATTACKRESULT_NOT_POSSIBLE;
 
 	const Bool plainOrder = !forced && commandSource == CMD_FROM_PLAYER;
@@ -1867,6 +1886,20 @@ CanAttackResult RA3WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType at
 	// (E272, FRIEND_WEAPON_TARGET: R52-79 = R52C-18, B107E0 line 160 E2 + test29-1-p40 E3) outside force-attack mode, a player hover/click
 	// that no weapon accepts falls back to the plain arrow / move handler (NOT_POSSIBLE), never the cant-attack cursor (INVALID_SHOT)
 	return can == ATTACKRESULT_INVALID_SHOT && plainOrder && ra3FriendWeaponTargetOn() ? ATTACKRESULT_NOT_POSSIBLE : can;
+}
+
+//-------------------------------------------------------------------------------------------------
+namespace RA3LosShot { Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon ); }	// RA3FsmTable.cpp
+
+/** IMMOBILE_VIEW (7AE610, E1): whatever its weapons say, one that is IMMOBILE attacks nothing it does not see. 7F7990 asked without a weapon:
+	an armed one skips the terrain's line (6F7ED0) and is left with the cells' view (719630), that of a weapon which needs one: what
+	RA3LosShot::blocks tells of its current weapon. Before (=1): asked only as it fires */
+static Bool seesFromItsPlace(const Object *source, const Object *victim, AbleToAttackType attackType)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_IMMOBILE_VIEW_OLD");
+	if (!source->isKindOf(KINDOF_IMMOBILE) || victim == nullptr || attackType == ATTACK_TUNNEL_NETWORK_GUARD || (old != nullptr && old[0] == '1'))
+		return TRUE;
+	return source->getCurrentWeapon() == nullptr || !RA3LosShot::blocks(source, victim, source->getCurrentWeapon());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1943,6 +1976,8 @@ CanAttackResult RA3WeaponSet::ra3AbleAgainst( AbleToAttackType attackType, const
 		for (ContainedItemsList::const_iterator it = riders->begin(); it != riders->end() && best != ATTACKRESULT_POSSIBLE; ++it)
 			if ((*it)->isAbleToAttack())
 				best = max(best, (*it)->getAbleToUseWeaponAgainstTarget(attackType, victim, pos, commandSource));
+	if (best > ATTACKRESULT_INVALID_SHOT && !seesFromItsPlace(source, victim, attackType))
+		return ATTACKRESULT_INVALID_SHOT;
 	return max(best, ATTACKRESULT_INVALID_SHOT);
 }
 

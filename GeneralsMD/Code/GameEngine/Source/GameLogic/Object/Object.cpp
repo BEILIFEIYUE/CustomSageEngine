@@ -1970,6 +1970,8 @@ inline Bool isAngleDifferent(Real a, Real b)
 //-------------------------------------------------------------------------------------------------
 void Object::reactToTurretChange( WhichTurretType turret, Real oldRotation, Real oldPitch )
 {
+	if (m_extension && m_extension->turretMovesNobody())
+		return;
 	Real currentRotation = 0.0f;
 	Real currentPitch = 0.0f;
 	if( getAI() )

@@ -744,6 +744,16 @@ void RA3ShieldSphereUpdate::ra3SavePoses(UnsignedInt now)
 			RA3ObjectExtension::savePose(o, now);
 }
 
+/// (78E560's last step)
+void RA3ShieldSphereUpdate::ra3SavePose(Object *obj, UnsignedInt now)
+{
+	if (!ra3SweepOn() && !RA3MagneticEffectUpdate::ra3PullOn() && !RA3PhysicsBehavior::ra3NewUpdate())
+		return;
+	const Bool hasThisFrames = RA3ObjectExtension::poseHasSaved(obj) && RA3ObjectExtension::poseStamp(obj) == now;
+	if (!obj->isKindOf(KINDOF_IMMOBILE) && !hasThisFrames)
+		RA3ObjectExtension::savePose(obj, now);
+}
+
 //-------------------------------------------------------------------------------------------------
 void RA3ShieldSphereUpdate::ra3SweepShots()
 {

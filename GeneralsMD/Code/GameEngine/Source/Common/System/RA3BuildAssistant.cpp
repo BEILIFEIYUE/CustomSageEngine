@@ -203,7 +203,7 @@ Bool RA3BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTempla
 			if( made == nullptr || !made->isEquivalentTo( whatToBuild ) )
 				continue;
 			const RA3GameDependency *needs = RA3GameDependency::findForTemplate( made );
-			if( owner != nullptr && ( whatToBuild->getBuildable() != BSTATUS_YES || needs == nullptr || needs->evaluateForProducer( builder ) ) )
+			if( owner != nullptr && ( RA3GameObjectTemplate::buildableOf( whatToBuild ) != BSTATUS_YES || needs == nullptr || needs->evaluateForProducer( builder ) ) )
 				return owner->canBuild( made );
 		}
 		return FALSE;

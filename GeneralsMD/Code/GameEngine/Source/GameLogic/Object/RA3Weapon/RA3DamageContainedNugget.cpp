@@ -31,8 +31,14 @@
 #include "Common/SageObjectImport.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/LogicRandomValue.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Weapon.h"
 
 #include <cmath>
@@ -57,8 +63,99 @@ void RA3DamageContainedNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 		m_damageObjectFilter.parseString(spec.secondFilter.c_str());
 }
 
-/// (0x79C070)
-Bool RA3DamageContainedNugget::legalAgainst(const Object *source, const Object *victim, Int, Bool) const
+/// (79C070, E1) as any damage; no clone's; a garrison that can be cleared, with a living one in it DamageObjectFilter takes
+Bool RA3DamageContainedNugget::legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const
+{
+	if (!blastOn())
+		return legalAgainstOld(source, victim);
+	if (victim == nullptr || source == nullptr || !RA3DamageNugget::legalAgainst(source, victim, depth, isForced) ||
+	    RA3WeaponStatuses::isOn(source, "CLONED"))
+		return FALSE;
+	const ContainModuleInterface *contain = victim->getContain();
+	const ContainedItemsList *inside = contain != nullptr && !contain->isImmuneToClearBuildingAttacks() ? contain->getContainedItemsList() : nullptr;
+	if (inside != nullptr)
+		for (const Object *rider : *inside)
+			if (!rider->isEffectivelyDead() && takes(rider, source))
+				return TRUE;
+	return FALSE;
+}
+
+Bool RA3DamageContainedNugget::takes(const Object *rider, const Object *source) const
+{
+	return !m_damageObjectFilter.isSet() || m_damageObjectFilter.matches(rider, source);
+}
+
+/// GGC_RA3_CONTAINED_BLAST_OLD=1: anything that holds somebody; the dead are left in it
+Bool RA3DamageContainedNugget::blastOn()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CONTAINED_BLAST_OLD"));
+}
+
+/// (7BE5A0, E1) of a garrison that can be cleared the first MaxUnitsToDamage living ones DamageObjectFilter takes. (WindowBlastFX at its points: all
+/// data has FX_None)
+void RA3DamageContainedNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
+{
+	if (!blastOn())
+	{
+		executeOnImpactOld(hit);
+		return;
+	}
+	forEachVictim(hit, m_radius, m_specialObjectFilter, 360.0f, FALSE, [&](Object *container, Real, Object *source, ObjectID creditID, const Coord3D *)
+	{
+		ContainModuleInterface *contain = container->getContain();
+		if (contain == nullptr || source == nullptr || RA3WeaponStatuses::isOn(source, "CLONED") || !contain->isGarrisonable() ||
+		    contain->isImmuneToClearBuildingAttacks() || contain->getContainedItemsList() == nullptr)
+			return;
+		const std::vector<Object *> riders(contain->getContainedItemsList()->begin(), contain->getContainedItemsList()->end());
+		Int hurt = 0;
+		for (Object *rider : riders)
+		{
+			if (hurt >= m_maxUnits)
+				break;
+			if (rider->isEffectivelyDead() || !takes(rider, source))
+				continue;
+			++hurt;
+			hurtRider(hit, container, rider, source, creditID);
+		}
+	});
+}
+
+/// (7BE360, E1) its damage; whom it kills comes out with one health left, flies away from the building (1.5 a frame, up 1) and dies as he lands. Two
+/// random numbers for each
+void RA3DamageContainedNugget::hurtRider(const RA3WeaponHitContext &hit, Object *container, Object *rider, Object *source, ObjectID creditID) const
+{
+	deal(hit, rider, m_amount, 0.0f, source, creditID);
+	if (!rider->isEffectivelyDead())
+		return;
+	if (rider->getContainedBy() == container)
+		container->getContain()->removeFromContain(rider, FALSE);
+	BodyModuleInterface *body = rider->getBodyModule();
+	body->internalChangeHealth(1.0f - body->getHealth());
+	rider->setEffectivelyDead(FALSE);
+	rider->handlePartitionCellMaintenance();
+	if (AIUpdateInterface *ai = rider->getAIUpdateInterface())
+		ai->aiIdle(CMD_FROM_AI);
+	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(rider);
+	if (physics == nullptr)
+		return;
+	const Coord3D *from = container->getPosition(), *at = rider->getPosition();
+	Coord3D way;
+	way.set(at->x - from->x, at->y - from->y, 0.0f);
+	if (way.x * way.x + way.y * way.y >= 0.0001f)
+		way.normalize();
+	else
+		way.set(1.0f, 0.0f, 0.0f);
+	way.x += GameLogicRandomValueReal(-0.25f, 0.25f);
+	way.y += GameLogicRandomValueReal(-0.25f, 0.25f);
+	way.set(way.x * 1.5f, way.y * 1.5f, 1.0f);
+	physics->ra3LaunchWithVelocity(way, nullptr, nullptr, FALSE);
+	physics->setAllowToFall(TRUE);
+	physics->ra3SetKillOnLand();
+	rider->setModelConditionState(MODELCONDITION_FREEFALL);
+}
+
+// as before GGC_RA3_CONTAINED_BLAST_OLD
+Bool RA3DamageContainedNugget::legalAgainstOld(const Object *source, const Object *victim) const
 {
 	// one of those inside it passes Inside
 	const ContainModuleInterface *contain = victim->getContain();
@@ -73,7 +170,7 @@ Bool RA3DamageContainedNugget::legalAgainst(const Object *source, const Object *
 	return FALSE;
 }
 
-void RA3DamageContainedNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
+void RA3DamageContainedNugget::executeOnImpactOld(const RA3WeaponHitContext &hit) const
 {
 	forEachVictim(hit, m_radius, m_specialObjectFilter, 360.0f, FALSE, [&](Object *container, Real, Object *source, ObjectID creditID, const Coord3D *)
 	{

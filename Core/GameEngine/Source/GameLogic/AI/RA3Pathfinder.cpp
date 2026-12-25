@@ -1590,6 +1590,7 @@ Bool RA3Pathfinder::ra3ZoneBlockPortal( Int bx, Int by ) const
 	return !m_ra3ZBlocks[(size_t)(by * m_ra3ZBX + bx)].portals.empty();
 }
 
+/// The block of 16 x 16 a changed cell is in is made anew at the zones' next update (6A4430: the block's +52, the map's +85220, E1)
 void RA3Pathfinder::ra3ZoneMarkCell( Int X, Int Y )
 {
 	if (m_ra3ZoneMap.isBuilt())
@@ -4184,6 +4185,7 @@ void RA3Pathfinder::ra3PushRing1( ObjectID id )
 		return;
 	m_ra3Ring1.push_back( id );
 }
+/// (692830, E1) whether it is in the ring already
 Bool RA3Pathfinder::ra3InRing1( ObjectID id ) const
 {
 	for (size_t q = 0; q < m_ra3Ring1.size(); ++q)
@@ -5301,6 +5303,18 @@ Bool RA3Pathfinder::ra3G20Line( const Object *obj, const Coord3D &a, const Coord
 	return TRUE;
 }
 
+/// 69BB70 -> 69BAB0 -> 696FC0 (E1): the cell under the point is there and lets these surfaces through, for the human player's and what scales walls
+/// too; no obstacle is let through for a unit's sake
+Bool RA3Pathfinder::ra3PointOpen( const Object *obj, const Coord3D &p, Int layer, UnsignedInt surfaces ) const
+{
+	const Int X = (Int)(p.x * 0.050000001f), Y = (Int)(p.y * 0.050000001f);
+	const Int L = (layer >= 2 && layer <= 15 && m_ra3LayersBuilt) ? layer : 1;
+	const UnsignedInt mask = surfaces | (ra3SurfMask( obj ) & (RA3_SURF_HUMAN | RA3_SURF_SCALES));
+	return ra3G20GateC( L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y ), INVALID_ID, 0, mask ) == 0;
+}
+
+/// 69BAB0 -> 696FC0 (E1): the cell under a point is there, on its bridge's layer if it has one, and the gate lets these surfaces through (its own
+/// ignored obstacle too)
 Bool RA3Pathfinder::ra3MoverCellPassable( const Object *obj, const Coord3D &p, Int layer, UnsignedInt ra3SurfaceMask ) const
 {
 	if (m_ra3Cells.empty())
@@ -9314,6 +9328,7 @@ Bool RA3Pathfinder::pickHighestLayer( const Coord3D *pos, PathfindLayerEnum &lay
 	return TRUE;
 }
 
+/// 85F8C0 (E1), for TerrainLogic; without a bridge of Red Alert 3's on the map Generals' way finds the same
 Bool RA3Pathfinder::pickLayer( const Coord3D *pos, PathfindLayerEnum &layer )
 {
 	if (!RA3Bridge::any() || !ra3LayerPickOn())

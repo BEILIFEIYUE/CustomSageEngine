@@ -19,6 +19,7 @@
 // RA3ModelDraw.cpp -- see RA3ModelDraw.h.
 
 #include <windows.h>
+#include "Common/SageTextCase.h"
 #include "Common/LogicSwitch.h"
 #include <stdlib.h>
 
@@ -133,13 +134,6 @@ uint32_t idOf(const AsciiString &s)
 	if (p[0] == '#')
 		return (uint32_t)strtoul(p + 1, nullptr, 16);
 	return Sage::instanceHash(p);
-}
-
-std::string upperCase(std::string s)
-{
-	for (char &c : s)
-		c = (char)toupper((unsigned char)c);
-	return s;
 }
 
 // --- the states of a draw module, read from the RA3 GameObject (shared by all its drawables) ---
@@ -522,8 +516,8 @@ std::vector<std::string> flagNames(const Sage::TokenObject &t, const char *field
 			size_t j = i;
 			while (j < s.size() && !isspace((unsigned char)s[j]))
 				++j;
-			if (j > i && upperCase(s.substr(i, j - i)) != "NONE")   // ("NONE": no flag)
-				out.push_back(upperCase(s.substr(i, j - i)));
+			if (j > i && Sage::upperCase(s.substr(i, j - i)) != "NONE")   // ("NONE": no flag)
+				out.push_back(Sage::upperCase(s.substr(i, j - i)));
 			i = j;
 		}
 		return out;
@@ -708,7 +702,7 @@ void readScript(const std::string &script, std::vector<SubObjectCommand> &out)
 		if (close == std::string::npos)
 			break;
 		SubObjectCommand c;
-		c.name = upperCase(script.substr(open + 1, close - open - 1));
+		c.name = Sage::upperCase(script.substr(open + 1, close - open - 1));
 		c.show = which == 0 || which == 2;
 		c.permanent = which < 2;
 		out.push_back(c);
@@ -741,7 +735,7 @@ void readTransitions(const std::string &script, std::vector<std::vector<Transiti
 			const size_t e = script.find('"', i + 1);
 			if (e == std::string::npos)
 				break;
-			tok.push_back("\"" + upperCase(script.substr(i + 1, e - i - 1)));
+			tok.push_back("\"" + Sage::upperCase(script.substr(i + 1, e - i - 1)));
 			i = e + 1;
 			continue;
 		}
@@ -861,14 +855,6 @@ int transitionFor(const DrawStates &ds, const AnimState &st, const std::string &
 	return -1;
 }
 
-/// (rules 4, E154 12-05, the package 10 A3: DRW-4) lower case
-std::string lowerName(std::string s)
-{
-	for (char &c : s)
-		c = (char)tolower((unsigned char)c);
-	return s;
-}
-
 /// (A3) a draw module's ExtraPublicBone (a StringList: the names apart by spaces, or as list items), lower case
 std::vector<std::string> extraPublicOf(const Sage::TokenObject &d)
 {
@@ -884,7 +870,7 @@ std::vector<std::string> extraPublicOf(const Sage::TokenObject &d)
 			while (q < text.size() && !isspace((unsigned char)text[q]))
 				++q;
 			if (q > p)
-				out.push_back(lowerName(text.substr(p, q - p)));
+				out.push_back(Sage::lowerCase(text.substr(p, q - p)));
 			p = q;
 		}
 	};
@@ -961,48 +947,48 @@ void fillPublicNames(ModelState &m, const std::vector<std::string> &extra)
 	for (const std::string &s : extra)
 		m.publicNames.insert(s);
 	for (const WeaponBone &b : m.launchBones)
-		m.publicNames.insert(lowerName(b.bone));
+		m.publicNames.insert(Sage::lowerCase(b.bone));
 	for (const WeaponBone &b : m.fireFXBones)
-		m.publicNames.insert(lowerName(b.bone));
+		m.publicNames.insert(Sage::lowerCase(b.bone));
 	for (const auto &cells : m.launchTable)
 		for (const std::string &n : cells.second)
 			if (!n.empty())
-				m.publicNames.insert(lowerName(n));
+				m.publicNames.insert(Sage::lowerCase(n));
 	for (const auto &cells : m.fireFXTable)
 		for (const std::string &n : cells.second)
 			if (!n.empty())
-				m.publicNames.insert(lowerName(n));
+				m.publicNames.insert(Sage::lowerCase(n));
 	if (ra3DrawXsdBonesOn())
 	{
 		for (const WeaponBone &b : m.recoilBones)
-			m.publicNames.insert(lowerName(b.bone));
+			m.publicNames.insert(Sage::lowerCase(b.bone));
 		for (const WeaponBone &b : m.muzzleFlashBones)
-			m.publicNames.insert(lowerName(b.bone));
+			m.publicNames.insert(Sage::lowerCase(b.bone));
 		for (const auto &cells : m.recoilTable)
 			for (const std::string &n : cells.second)
 				if (!n.empty())
-					m.publicNames.insert(lowerName(n));
+					m.publicNames.insert(Sage::lowerCase(n));
 		for (const auto &cells : m.muzzleFlashTable)
 			for (const std::string &n : cells.second)
 				if (!n.empty())
-					m.publicNames.insert(lowerName(n));
+					m.publicNames.insert(Sage::lowerCase(n));
 	}
 	for (const std::pair<Int, std::string> &t : m.turrets)
 		if (!t.second.empty())
-			m.publicNames.insert(lowerName(t.second));
+			m.publicNames.insert(Sage::lowerCase(t.second));
 	for (const ModelState::TurretVisual &tv : m.turretVisuals)
 		if (!tv.pitch.empty())
-			m.publicNames.insert(lowerName(tv.pitch));
+			m.publicNames.insert(Sage::lowerCase(tv.pitch));
 	if (!m.turret.empty())
-		m.publicNames.insert(lowerName(m.turret));
+		m.publicNames.insert(Sage::lowerCase(m.turret));
 	if (!m.pitch.empty())
-		m.publicNames.insert(lowerName(m.pitch));
+		m.publicNames.insert(Sage::lowerCase(m.pitch));
 }
 
 /// (A3: 9003F0) the logic may find this bone in that state: a public name, or one with two digits after it
 bool isPublicBone(const ModelState &m, const char *name)
 {
-	const std::string n = lowerName(name ? name : "");
+	const std::string n = Sage::lowerCase(name ? name : "");
 	if (m.publicNames.count(n))
 		return true;
 	const size_t k = n.size();
@@ -1604,7 +1590,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				a.transition = true;
 			}
 			a.rawName = st.getString("StateName");
-			a.name = upperCase(a.rawName);
+			a.name = Sage::upperCase(a.rawName);
 			a.animNickName = st.getString("AnimNickName");
 			a.shareAnimation = st.getBool("ShareAnimation", false);
 			a.allowRepeatInRandomPick = st.getBool("AllowRepeatInRandomPick", false);
@@ -1637,7 +1623,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				const std::string mode = an.isStructure() ? an.getString("AnimationMode") : std::string();
 				if (!mode.empty())
 				{
-					const int v = ra3Value(Sage::Enums::RedAlert3::AnimationModeNames, upperCase(mode));
+					const int v = ra3Value(Sage::Enums::RedAlert3::AnimationModeNames, Sage::upperCase(mode));
 					e.mode = v >= 0 ? v : MODE_LOOP;
 				}
 				for (const std::string &fn : flagNames(an, "Flags", Sage::AnimationStateFlagNames, Sage::AnimationStateFlagWords))
@@ -1794,7 +1780,7 @@ struct RestPose
 			hashes[0] = (uint32_t)strtoul(nameOrHash.c_str() + 1, nullptr, 16);
 		else
 		{
-			std::string lower = nameOrHash, up = upperCase(nameOrHash);
+			std::string lower = nameOrHash, up = Sage::upperCase(nameOrHash);
 			for (char &c : lower)
 				c = (char)tolower((unsigned char)c);
 			hashes[0] = Sage::hash(nameOrHash.c_str());
@@ -3323,9 +3309,9 @@ int runStateScript(Runtime &r, const Drawable *draw, const AnimState &st, const 
 	for (const RA3DrawScripts::SubObject &c : res.subObjects)
 	{
 		if (c.permanent)
-			r.permanent[upperCase(c.name)] = c.show;
+			r.permanent[Sage::upperCase(c.name)] = c.show;
 		else if (temporary)
-			r.stateSubObjects[upperCase(c.name)] = c.show;
+			r.stateSubObjects[Sage::upperCase(c.name)] = c.show;
 	}
 	if (!res.subObjects.empty())
 		r.hiddenDirty = true;
@@ -3340,7 +3326,7 @@ int runStateScript(Runtime &r, const Drawable *draw, const AnimState &st, const 
 	int found = -1;
 	if (!res.transition.empty())
 	{
-		const std::string want = upperCase(res.transition);
+		const std::string want = Sage::upperCase(res.transition);
 		for (size_t i = 0; i < r.states->anims.size() && found < 0; ++i)
 			if (r.states->anims[i].transition && r.states->anims[i].name == want)
 				found = (int)i;
@@ -3970,7 +3956,7 @@ void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &w
 				Runtime::ActiveParticles p;
 				p.bone = &b;
 				p.pivot = r.model && !b.bone.empty() ? r.model->pivotIndex(b.bone) : -1;
-				if (log && p.pivot < 0 && !b.bone.empty() && upperCase(b.bone) != "NONE")
+				if (log && p.pivot < 0 && !b.bone.empty() && Sage::upperCase(b.bone) != "NONE")
 				{
 					static std::set<std::string> told;
 					const char *model = r.model && r.model->container ? r.model->container->name : "no model";
@@ -4109,7 +4095,7 @@ void auditParticleBones()
 					for (const ParticleBone &b : list)
 					{
 						++bones;
-						if (b.bone.empty() || upperCase(b.bone) == "NONE")
+						if (b.bone.empty() || Sage::upperCase(b.bone) == "NONE")
 						{
 							++origin;
 							continue;
@@ -4949,6 +4935,7 @@ void RA3ModelDraw::poseNow()
 			Real angle = 0, pitch = 0;
 			if (!RA3AIUpdateInterface::fromAI(obj->getAI())->ra3GetTurretRotAndPitchBySlotId(bp.id, &angle, &pitch))
 				continue;
+			angle += RA3AIUpdateInterface::fromAI(obj->getAI())->ra3TurretJiggle(bp.id);
 			if (bp.yawPivot >= 0 && controlCount < MAX_CONTROLS - 1)
 			{
 				controls[controlCount].pivot = bp.yawPivot;
@@ -4968,6 +4955,8 @@ void RA3ModelDraw::poseNow()
 		Real angle = 0, pitch = 0;
 		if (obj->getAI()->getTurretRotAndPitch(TURRET_MAIN, &angle, &pitch))
 		{
+			if (const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(obj->getAI()))
+				angle += ra3Ai->ra3TurretJiggle(0);
 			if (r.turretPivot >= 0 && controlCount < MAX_CONTROLS - 1)
 			{
 				controls[controlCount].pivot = r.turretPivot;
@@ -7920,7 +7909,7 @@ Int RA3ModelDraw::partShown(const char *name) const
 	if (!name || !m_runtime)
 		return -1;
 	const Runtime &r = *static_cast<const Runtime *>(m_runtime);
-	auto it = r.permanent.find(upperCase(name));
+	auto it = r.permanent.find(Sage::upperCase(name));
 	return it == r.permanent.end() ? -1 : (it->second ? 1 : 0);
 }
 
@@ -7934,7 +7923,7 @@ void RA3ModelDraw::showPart(const char *name, Bool show)
 		m_runtime = new Runtime;
 	Runtime &r = *static_cast<Runtime *>(m_runtime);
 	// (2026-10-29) by the name in upper case, as the scripts' (the parts' names are compared without case: one entry a part)
-	r.permanent[upperCase(name)] = show != FALSE;
+	r.permanent[Sage::upperCase(name)] = show != FALSE;
 	r.hiddenDirty = true;
 	// GGC_RA3_SUBOBJECTS=1: every part shown or hidden so in the log
 	static const bool log = getenv("GGC_RA3_SUBOBJECTS") && getenv("GGC_RA3_SUBOBJECTS")[0] == '1';
@@ -7949,7 +7938,7 @@ void RA3ModelDraw::setDestructionBone(const char *boneName, Bool show)
 	if (!m_runtime)
 		m_runtime = new Runtime;
 	Runtime &r = *static_cast<Runtime *>(m_runtime);
-	r.destructionBones[upperCase(boneName)] = show != FALSE;
+	r.destructionBones[Sage::upperCase(boneName)] = show != FALSE;
 }
 
 Int RA3ModelDraw::destructionBoneShown(const char *boneName) const
@@ -7957,7 +7946,7 @@ Int RA3ModelDraw::destructionBoneShown(const char *boneName) const
 	if (!boneName || !boneName[0] || !m_runtime)
 		return -1;
 	const Runtime &r = *static_cast<const Runtime *>(m_runtime);
-	auto it = r.destructionBones.find(upperCase(boneName));
+	auto it = r.destructionBones.find(Sage::upperCase(boneName));
 	return it == r.destructionBones.end() ? -1 : (it->second ? 1 : 0);
 }
 

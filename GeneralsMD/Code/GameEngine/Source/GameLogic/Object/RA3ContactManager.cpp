@@ -429,6 +429,7 @@ void RA3ContactManager::insertEnds( Body *body )
 	body->placed = TRUE;
 }
 
+/// 997DD0 (E1): its ends out of the lists of both ways
 void RA3ContactManager::takeOutEnds( Body *body )
 {
 	if( !body->placed )
@@ -604,6 +605,7 @@ void RA3ContactManager::removePairs( Body *body )
 	}
 }
 
+/// 998490 (E1): out of both bodies' lists and out of the table
 void RA3ContactManager::freePair( Pair *pair )
 {
 	for( Int i = 0; i < 2; ++i )

@@ -98,7 +98,7 @@ void RA3FXParticleDrawSwarm::drawBatch(const RA3FXParticleSystem *const *systems
 	fx.set("TransparentSpeed", transparent);
 	fx.set("SpeedStretchAmount", m_speedStretch);
 	fx.setMatrix("View", viewMat, 4);
-	fx.setMatrix("ViewInverse", RA3FXParticleSystemManager::inverseMatrix(viewMat), 3);
+	fx.setMatrix("ViewInverse", viewMat.inverse(), 3);
 	fx.setMatrix("WorldViewProjection", view.viewProj, 4);
 	fx.texture("Particle.Draw.Texture", RA3Render::assetTexture(t.texture));
 	if (m_environmentTexture)

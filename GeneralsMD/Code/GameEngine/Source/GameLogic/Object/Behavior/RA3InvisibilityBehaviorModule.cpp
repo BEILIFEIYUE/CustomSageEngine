@@ -62,18 +62,6 @@ void RA3InvisibilityBehaviorModule::onObjectCreated()
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3InvisibilityBehaviorModule *RA3InvisibilityBehaviorModule::of( const Object *obj )
-{
-	if (!obj)
-		return nullptr;
-	static const NameKeyType key = NAMEKEY("RA3InvisibilityBehaviorModule");
-	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
-		if ((*m)->getModuleNameKey() == key)
-			return static_cast<RA3InvisibilityBehaviorModule *>(*m);
-	return nullptr;
-}
-
-//-------------------------------------------------------------------------------------------------
 void RA3InvisibilityBehaviorModule::crc( Xfer *xfer )
 {
 	BehaviorModule::crc( xfer );

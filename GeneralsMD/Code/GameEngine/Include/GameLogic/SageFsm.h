@@ -108,6 +108,7 @@ enum StateFlags
 	SF_ATTACK = 2,
 	SF_GUARD_IDLE = 4,
 	SF_BUSY = 8,
+	SF_WAS_GENERALS = 128,		///< a row that was Generals' state in saves of SageMachine's version 3 and before
 };
 
 struct StateDef
@@ -279,6 +280,7 @@ class SageMachine : public SageAIStateMachine
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageMachine, "SageMachine" );
 
 public:
+	virtual State *internalGetState( StateID id ) override;
 	SageMachine( Object *owner, const SageFsm::GameTable *table, Int mode, const SageFsm::MachineDef *root, AsciiString name );
 
 	virtual StateID machineStateFor( StateID aiStateType ) const override;
@@ -375,6 +377,8 @@ private:
 	Bool m_ra3HasAdjust;						///< (the dock package: 104, see setRA3LastAdjust)
 	Coord3D m_ra3AdjustFrom;
 	Coord3D m_ra3AdjustTo;
+	std::vector<State *> m_oldRows;		///< while an old save is read: the states it is in that this root has no more
+	Bool m_readsOldRows = FALSE;
 	ObjectID m_keptGoalObject;			///< (+144, +148) the goal as a temporary state began, given back as it ends
 	Coord3D m_keptGoalPosition;
 	Int m_calls = 0;								///< (Call) how deep in its own calls it is

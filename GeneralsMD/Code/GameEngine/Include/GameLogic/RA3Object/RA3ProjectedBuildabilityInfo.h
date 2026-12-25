@@ -93,6 +93,9 @@ public:
 	/// (IDA round 12, 12.2.2) where the original's interface and computer put a building: on the nearest point of the
 	/// grid, turned to the nearest of 45 + 90 n degrees. GGC_RA3_BUILDGRID_OLD=1 or GGC_RA3_BUILDSNAP_OLD=1: as it is
 	static void snapToGrid(Coord3D &pos, Real &angle);
+	/// (544E30, 544E40 -> 4E0720, 4DC9E0) turned to 45 + 90 n degrees, then the corner of its footprint on the grid's lines, not its
+	/// middle: one whose half side is no whole number of cells stands half a cell from where the other one puts it
+	static void snapToGrid(const ThingTemplate *what, Coord3D &pos, Real &angle);
 	/// (IDA round 12, 12.2.5) the ground: no cell of its footprint more than AllowedHeightVariationForBuildingPlacement
 	/// (3.0; the data never sets it) above or below any of its 8 neighbours (their centres; the sea's surface over the
 	/// ground), every cell's corners inside the map. Instead of Generals' flatness (the whole footprint within 10)

@@ -77,6 +77,7 @@ public:
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 private:
 	Bool allowed() const;

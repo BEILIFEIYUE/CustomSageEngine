@@ -211,7 +211,14 @@ public:
 	virtual Bool canCrush(const Object *other, Bool &can) const override;
 	virtual Bool canBeSelected(Bool &can) const override;
 	virtual Bool canBeSelectedWithOthers(Bool &can) const override;
+	virtual Bool turretMovesNobody() const override;
 	virtual Bool setSight(Real range) override;
+	void captured(Player *oldOwner, Player *newOwner);
+	/// (713950, 7CFBB0, 786C80) in the air: the status, which its locomotor gives it. 1.12 has no height for it, nor Zero Hour's three frames
+	/// of a fall. GGC_RA3_AIRBORNE_STATUS_OLD=1: Zero Hour's
+	static Bool isAirborne(const Object *obj);
+	/// (745450) how far the longest of its weapons reaches, -1 without one
+	static Real longestReach(const Object *obj);
 	Object *whoScores() const;
 	void scoreOnce(const Object *victim);
 	Bool mayAttack() const;
@@ -371,4 +378,8 @@ private:
 	Byte m_weaponState[RA3_WEAPONSLOT_COUNT];	///< (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) each slot's state as its machine entered it (as the last weapon condition, but an attack's end does not clear it; not saved)
 	Byte m_weaponStateBefore[RA3_WEAPONSLOT_COUNT];	///< (E233) m_weaponState before this frame's first change (not saved: read in that frame only)
 	UnsignedInt m_weaponStateBeforeFrame = 0xFFFFFFFF;	///< (E233) the frame it was kept in (0xFFFFFFFF: none)
+
+private:
+	void sayHurt(const DamageInfo *damageInfo) const;		///< (538C50) the announcer
+	void sayHurtOld(const DamageInfo *damageInfo);
 };

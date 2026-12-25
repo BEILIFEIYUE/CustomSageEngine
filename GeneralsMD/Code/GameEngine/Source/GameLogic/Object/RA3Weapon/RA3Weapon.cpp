@@ -511,7 +511,7 @@ void RA3Weapon::ra3Reacquire(const Object *source, const Object *victim)
 	m_ra3AimMissed = ra3Template()->ra3KeepsMisses() && !ra3Template()->isRA3IgnoresContactPoints() &&
 		ra3Template()->ra3RollMiss(source, victim, m_ra3AimLands);
 	m_ra3AimValid = !m_ra3AimMissed && ra3PickContactPoint(source->getPosition(), victim, ra3Template(),
-		ra3ProjectileIgnoresContactPoints(ra3Template()->getProjectileTemplate()), local, fixed);
+		FALSE, local, fixed);	// (747810 does not ask the projectile: its IGNORE_CONTACT_POINTS counts at its launch, 7B0040)
 	m_ra3AimLocal = local;
 	m_ra3AimFixed = fixed;
 	// (diagnosis, reads only) GGC_RA3_CONTACT_LOG=1: each point chosen
@@ -1080,7 +1080,11 @@ void RA3Weapon::onWeaponBonusChange(const Object *source)
 	// way: its next state's draw takes the rate then; nothing set now. Never with GGC_RA3_WEAPON_DRAW_ENTER_OLD=1 (0)
 	if (m_ra3EnterDue != 0)
 		return;
-	// We are concerned with our reload times being off if our ROF just changed.
+	// ROF_CHANGE: nor a CoolDown or a Reload under way: its length is drawn at the rate it is entered at (7136A0, 7BDF60) and only waited for
+	// then (6DC1F0, 6DC270; E1). Before (=1, and a weapon without Red Alert 3's times): begun again at the new rate, its shortest
+	const char *rofOld = GGC_LOGIC_ENV("GGC_RA3_ROF_CHANGE_OLD");
+	if (ra3Template()->hasRA3Times() && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(rofOld != nullptr && rofOld[0] == '1'))
+		return;
 
 	WeaponBonus bonus;
 	computeBonus(source, 0, bonus); // The middle arg is for projectiles to inherit damage bonus from launcher
@@ -1478,6 +1482,16 @@ Real RA3Weapon::getRA3Reach(const Object *source, Real dz) const
 	if (ra3Template()->isRA3ScaleRangeByAmmo() && ra3Template()->getClipSize() > 0)
 		return reach * (Real)m_ammoInClip / (Real)ra3Template()->getClipSize();
 	return reach;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (725490, E1) its reach at something at height 0 (not at the ground's: the original's own), and times what lengthens it (6F9260) once more
+	* than 713770 has it already */
+Real RA3Weapon::getReachOfOwner(const Object *source) const
+{
+	WeaponBonus bonus;
+	computeBonus( source, 0, bonus );
+	return getRA3Reach( source, -source->getPosition()->z ) * bonus.getField( WeaponBonus::RANGE );
 }
 
 //-------------------------------------------------------------------------------------------------

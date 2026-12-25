@@ -66,7 +66,9 @@ enum DerivedStatus
 	DERIVED_NONE,
 	DERIVED_PARKED_AT_AIRFIELD,
 	DERIVED_IN_NANOHIVE,
+	DERIVED_DAMAGED,
 	DERIVED_REALLYDAMAGED,
+	DERIVED_RUBBLE,
 	DERIVED_INVISIBLE_DETECTED,
 	DERIVED_SURFACED_IMMOBILE,
 	DERIVED_GARRISONED,
@@ -128,7 +130,9 @@ struct StatusTables
 		{
 			{ "PARKED_AT_AIRFIELD", DERIVED_PARKED_AT_AIRFIELD },
 			{ "IN_NANOHIVE", DERIVED_IN_NANOHIVE },
+			{ "DAMAGED", DERIVED_DAMAGED },
 			{ "REALLYDAMAGED", DERIVED_REALLYDAMAGED },
+			{ "RUBBLE", DERIVED_RUBBLE },
 			{ "INVISIBLE_DETECTED", DERIVED_INVISIBLE_DETECTED },
 			{ "SURFACED_IMMOBILE", DERIVED_SURFACED_IMMOBILE },
 			{ "GARRISONED", DERIVED_GARRISONED },
@@ -148,6 +152,9 @@ const StatusTables &tables()
 	return s_tables;
 }
 
+/// what 1.12 sets when it happens, and ours asks when it is read: PARKED_AT_AIRFIELD (727CF0, off 746AA0), IN_NANOHIVE (72F390, the
+/// body's), the three of its damage (75CEA0), INVISIBLE_DETECTED (4D8AF0, off 4D8BC0), SURFACED_IMMOBILE (746B40: IMMOBILE and
+/// at the water's height), GARRISONED (734070, off 7B3C00), E1
 Bool derivedOn(const Object *obj, Int kind)
 {
 	switch (kind)
@@ -159,10 +166,18 @@ Bool derivedOn(const Object *obj, Int kind)
 		}
 		case DERIVED_IN_NANOHIVE:
 			return RA3EncloseUpdate::encloses(obj);
+		// (75CEA0 with its table C40EA0, E2) the one status of the body's state; none while it is pristine
+		case DERIVED_DAMAGED:
 		case DERIVED_REALLYDAMAGED:
+		case DERIVED_RUBBLE:
 		{
 			const BodyModuleInterface *body = obj->getBodyModule();
-			return body && body->getDamageState() >= BODY_REALLYDAMAGED;
+			if (!body)
+				return FALSE;
+			const BodyDamageType state = body->getDamageState();
+			if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DAMAGE_STATUS_OLD")))
+				return kind == DERIVED_REALLYDAMAGED && state >= BODY_REALLYDAMAGED;
+			return state == (kind == DERIVED_DAMAGED ? BODY_DAMAGED : kind == DERIVED_RUBBLE ? BODY_RUBBLE : BODY_REALLYDAMAGED);
 		}
 		case DERIVED_INVISIBLE_DETECTED:
 			return obj->testStatus(OBJECT_STATUS_DETECTED);
@@ -172,7 +187,9 @@ Bool derivedOn(const Object *obj, Int kind)
 				return FALSE;
 			const Coord3D *pos = obj->getPosition();
 			Real waterZ = 0.0f;
-			return TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ) && fabs(pos->z - waterZ) <= 1.0f;
+			if (!TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ))
+				return FALSE;
+			return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SURFACED_EXACT_OLD")) ? pos->z == waterZ : fabs(pos->z - waterZ) <= 1.0f;
 		}
 		case DERIVED_GARRISONED:
 		{
@@ -387,6 +404,7 @@ Int RA3WeaponStatuses::statusIndex(const char *status)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (765470, E1) once each, in the order they came; IN_SHIELD_SPHERE (174) */
 void RA3WeaponStatuses::protectorAdd(Object *obj, ObjectID protector)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -398,6 +416,7 @@ void RA3WeaponStatuses::protectorAdd(Object *obj, ObjectID protector)
 	set(obj, "IN_SHIELD_SPHERE", TRUE);
 }
 
+/** (72F4D0, E1) the status goes with the last one */
 void RA3WeaponStatuses::protectorRemove(Object *obj, ObjectID protector)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -417,6 +436,7 @@ const std::vector<ObjectID> *RA3WeaponStatuses::protectors(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (765410, E1) once each, not itself */
 void RA3WeaponStatuses::ra3LeecherAdd(Object *obj, ObjectID leecher)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -426,6 +446,7 @@ void RA3WeaponStatuses::ra3LeecherAdd(Object *obj, ObjectID leecher)
 		ws->m_ra3Leechers.push_back(leecher);
 }
 
+/** (74DC80, E1) */
 void RA3WeaponStatuses::ra3LeecherRemove(Object *obj, ObjectID leecher)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -502,6 +523,7 @@ ObjectID RA3WeaponStatuses::turnedTo(const Object *obj, UnsignedInt *frame)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7274C0, E1) one status, by its number in 1.12's own table (SageEnums; the SDK's ObjectStatus.xsd has one more, TAKEOFF_IN_PROGRESS, from 207 on) */
 Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -628,6 +650,7 @@ Bool RA3WeaponStatuses::isOnForWeaponSlot(const Object *obj, const char *status)
 	return isOn(obj, status);
 }
 
+/** the bit (object +128); else what the engine keeps under its own name, or what derivedOn asks */
 Bool RA3WeaponStatuses::isOn(const Object *obj, Int index)
 {
 	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -647,6 +670,7 @@ Bool RA3WeaponStatuses::isOn(const Object *obj, Int index)
 	return FALSE;
 }
 
+/** (734FC0, E1) a model condition for a time; one that is on already: the later end of the two */
 Bool RA3WeaponStatuses::setTimedCondition(Object *obj, Int condition, UnsignedInt until)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;

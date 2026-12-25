@@ -21,6 +21,8 @@
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
+class RA3AIUpdateInterface;
+
 //-------------------------------------------------------------------------------------------------
 class RA3SetLocomotorSpeedUpdateModuleData : public UpdateModuleData
 {
@@ -49,5 +51,11 @@ public:
 	virtual UpdateSleepTime update() override;
 
 private:
-	Real m_curSpeedCap = -1.0f;
+	Bool seesDanger() const;
+	void showScared( Bool on );
+	void slowOrLetGo( RA3AIUpdateInterface *ai, Bool danger );
+	UpdateSleepTime ra3OldUpdate();
+
+	Real m_curSpeedCap = -1.0f;		///< (the old update's)
+	Bool m_scared = FALSE;			///< (+36)
 };

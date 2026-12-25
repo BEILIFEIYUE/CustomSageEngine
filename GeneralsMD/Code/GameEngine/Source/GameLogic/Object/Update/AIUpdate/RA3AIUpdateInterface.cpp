@@ -126,6 +126,7 @@ RA3AIUpdateModuleData::RA3AIUpdateModuleData()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 7E3ED0 (E1): a set by its number, or none
 const RA3LocomotorSetTemplateVector *RA3AIUpdateModuleData::findRA3LocomotorSetVector(LocomotorSetType t) const
 {
 	if (m_ra3LocomotorSets.empty())
@@ -326,6 +327,7 @@ RA3AIUpdateInterface::~RA3AIUpdateInterface()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// The one 6D9220 asks for (its virtual +676): by the kind the module data names
 AIStateMachine *RA3AIUpdateInterface::makeStateMachine()
 {
 	if (const SageFsm::GameTable *fsm = OpenCNCRules::fsmTable(getObject()))
@@ -338,6 +340,8 @@ AIStateMachine *RA3AIUpdateInterface::makeStateMachine()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 6D9220 (E1) makes the root machine, once, and starts it. (The original in the object's constructor, ours when it is made: s_ra3MachineCreating's
+	note.) DefaultLocomotorSet: ours, its reader in the original not found */
 void RA3AIUpdateInterface::onObjectCreated()
 {
 	if (m_stateMachine == nullptr)
@@ -1102,6 +1106,15 @@ Bool RA3AIUpdateInterface::rauMultiTurretOn(const Object *obj)
 	return FALSE;
 }
 
+Real RA3AIUpdateInterface::ra3TurretJiggle(Int slotId) const
+{
+	const RA3TurretAI *drawn = m_turretAI[TURRET_MAIN] != nullptr ? RA3TurretAI::of(m_turretAI[TURRET_MAIN]) : nullptr;
+	for (int t = 0; slotId > 0 && t < MAX_TURRETS; ++t)
+		if (m_turretAI[t] != nullptr && (Int)RA3TurretAI::of(m_turretAI[t])->getRA3SlotTurretId() == slotId)
+			drawn = RA3TurretAI::of(m_turretAI[t]);
+	return drawn != nullptr ? drawn->getHaltJiggle() : 0.0f;
+}
+
 Bool RA3AIUpdateInterface::ra3GetTurretRotAndPitchBySlotId(Int slotId, Real *angle, Real *pitch) const
 {
 	if (slotId > 0)
@@ -1227,12 +1240,11 @@ static Bool ra3LocomotorForbidden(const Object *obj, const RA3LocomotorTemplate 
 	return FALSE;
 }
 
+/// 7861C0 (E1): 0 without a locomotor; else its top speed as it is now (75C8C0), or its cap (+36) if that is less
 Real RA3AIUpdateInterface::getCurLocomotorSpeed() const
 {
-	if (m_ra3CurLocomotor != nullptr)
-		return m_ra3CurLocomotor->getMaxSpeedForCondition(getObject()->getBodyModule()->getDamageState());
-	DEBUG_LOG(("no current RA3 locomotor!"));
-	return 0.0f;
+	const BodyModuleInterface *body = getObject()->getBodyModule();
+	return m_ra3CurLocomotor == nullptr ? 0.0f : m_ra3CurLocomotor->getMaxSpeedForCondition(body->getDamageState());
 }
 
 Real RA3AIUpdateInterface::getCurLocomotorMaxSpeedForCondition(BodyDamageType condition) const
@@ -1350,6 +1362,10 @@ Bool RA3AIUpdateInterface::hasLocomotorForSurface(LocomotorSurfaceType surfaceTy
 	return m_ra3LocomotorSet.findLocomotor((LocomotorSurfaceTypeMask)surfaceType) != nullptr;
 }
 
+/** 7A9750 (E1): set 0 is 1 once upgraded (AI+1083); the set in use already: done. (Its lock, AI+1096, nothing sets.) 796890: a set that is not
+	there, or of which each locomotor has a ForbiddenObjectStatus on, is refused and the old one stays; the new ones made, the first with the
+	speed of the old first when it is of the same template. Then the one for where it is (73ABC0), with the time until which it may not submerge
+	again (locomotor +168) */
 Bool RA3AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 {
 	DEBUG_ASSERTCRASH(wst != LOCOMOTORSET_NORMAL_UPGRADED, ("never pass LOCOMOTORSET_NORMAL_UPGRADED here"));
@@ -1384,6 +1400,8 @@ Bool RA3AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 	return FALSE;
 }
 
+/// 796890 (E1): a set anew from its templates, less those forbidden now; none left, or no such set: as it was. The first keeps the speed of the
+/// first one before when it is of the same template
 Bool RA3AIUpdateInterface::chooseLocomotorSetExplicit(LocomotorSetType wst)
 {
 	const RA3LocomotorSetTemplateVector *set = getRA3AIUpdateModuleData()->findRA3LocomotorSetVector(wst);
@@ -1435,6 +1453,14 @@ void RA3AIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 		{
 			newLoco = prevLoco;
 		}
+		else if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() &&
+			!(GGC_LOGIC_ENV("GGC_RA3_LOCO_FALLBACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_FALLBACK_OLD")[0] == '1'))
+		{
+			// (73ABC0, 6FB240, E1) none fits where it is and it had none: the first for deep water of a SHIP (KindOf 181), for the ground of
+			// any other. GGC_RA3_LOCO_FALLBACK_OLD=1: by whether it is over water
+			newLoco = m_ra3LocomotorSet.findLocomotor(RA3GameObjectTemplate::isNamedKindOf(getObject()->getTemplate(), "SHIP")
+				? LOCOMOTORSURFACE_WATER : LOCOMOTORSURFACE_GROUND);
+		}
 		else
 		{
 			const char *animFirstOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
@@ -1470,6 +1496,8 @@ void RA3AIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 	applyRA3LocomotorState();
 }
 
+/** 73AAE0 (E1), and 7A9750 when the set changes: the old locomotor's ActiveModelConditions and ActiveObjectStatus off, the new one's on. A
+	SEA_LEVEL_SMOOTH_Z one's data has SUBMERGED and SURFACED both; 744630 leaves the right one in the same update, here it is set at once */
 void RA3AIUpdateInterface::applyRA3LocomotorState()
 {
 	const RA3LocomotorTemplate *now = m_ra3CurLocomotor ? m_ra3CurLocomotor->getLocomotorTemplate() : nullptr;
@@ -1791,9 +1819,23 @@ void RA3AIUpdateInterface::ra3AimExitSet(Int kept)
 
 //-------------------------------------------------------------------------------------------------
 //=============================================================================
+/** 7A8350 (E1): could it move here with that set: 796890 makes it (no such set, or all of it forbidden now: no), 70CFF0 looks for one of it for
+	the ground under it. GGC_RA3_SET_WORKS_OLD=1: yes when there is no such set or it flies, and what is forbidden counts */
 Bool RA3AIUpdateInterface::ra3LocomotorSetWorksHere(LocomotorSetType set) const
 {
 	const RA3LocomotorSetTemplateVector *templates = getRA3AIUpdateModuleData()->findRA3LocomotorSetVector(set);
+	if (ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_SET_WORKS_OLD") ))
+	{
+		if (templates == nullptr)
+			return FALSE;
+		const Coord3D *at = getObject()->getPosition();
+		const PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination( at );
+		for (const RA3LocomotorSetTemplateEntry &entry : *templates)
+			if (entry.m_template != nullptr && !(ra3LocoForbidOn() && ra3LocomotorForbidden( getObject(), entry.m_template )) &&
+				RA3Pathfinder::get()->ra3LocomotorTemplateWorksAt( layer, entry.m_template, at ))
+				return TRUE;
+		return FALSE;
+	}
 	if (!templates || templates->empty())
 		return TRUE;
 	const Coord3D *pos = getObject()->getPosition();
@@ -3893,8 +3935,10 @@ static Bool ra3RootAtRest( StateID t )
 //-------------------------------------------------------------------------------------------------
 void RA3AIUpdateInterface::guardArea( const PolygonTrigger *area, const Coord3D *from, GuardMode mode, CommandSourceType source )
 {
-	const Object *obj = getObject();
-	if (area == nullptr || !obj->isMobile() || obj->isKindOf(KINDOF_PROJECTILE))
+	// 7223C0 (E1): may it be sent (717410), no PROJECTILE; the second kind of what it guards if that is free, else the first; the area and the
+	// place, its middle unless one is given; no object; the root cleared, its goal the place, AI+80, state 79.
+	// Not here: the area into its target record (+168), which scans that area alone: not read to its end
+	if (area == nullptr || !mayBeSent() || getObject()->isKindOf(KINDOF_PROJECTILE))
 		return;
 	m_guardTargetType[m_guardTargetType[1] == GUARDTARGET_NONE ? 1 : 0] = GUARDTARGET_AREA;
 	m_areaToGuard = area;
@@ -6453,17 +6497,17 @@ Bool RA3AIUpdateInterface::ra3MayPickDynamic() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// command 0x34: +124, 76DDC0 (E1): may it be sent; the root cleared; the goal (70CBA0); AI+400 and AI+1082 0; AI+80; state 30. 7A2790 gives it
 void RA3AIUpdateInterface::moveToAndDelete( const Coord3D &to, CommandSourceType cmdSource )
 {
-	if (!getObject()->isMobile())
+	if (!mayBeSent())
 		return;
 	getStateMachine()->clear();
-	getStateMachine()->setGoalPosition( &to );
+	setGoalPositionClipped( &to, cmdSource );
 	m_blockedFrames = 0;
 	m_isBlocked = FALSE;
 	m_isBlockedAndStuck = FALSE;
-	setLastCommandSource( cmdSource );
-	getStateMachine()->setState( AI_MOVE_AND_DELETE );
+	startRoot( AI_MOVE_AND_DELETE, cmdSource );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -6475,6 +6519,7 @@ Real RA3AIUpdateInterface::getRA3SympathyRange() const
 
 //-------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+/// Ours: the CirclingRadius of a set not in use (7440D0 reads it, template +88, of the one in use)
 Real RA3AIUpdateInterface::ra3LocomotorSetCirclingRadius(LocomotorSetType set) const
 {
 	const RA3AIUpdateModuleData *d = getRA3AIUpdateModuleData();

@@ -55,6 +55,22 @@ RA3AutoHealBehavior *RA3AutoHealBehavior::of(Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ void RA3AutoHealBehavior::activate(Object *obj, const AsciiString &moduleId, Bool deactivate)
+{
+	if (!obj || moduleId.isEmpty() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_WAKE_OLD")))
+		return;
+	static const NameKeyType key = NAMEKEY("RA3AutoHealBehavior");
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		RA3AutoHealBehavior *heal = static_cast<RA3AutoHealBehavior *>(*m);
+		if (heal->getRA3AutoHealBehaviorModuleData()->m_ra3ModuleId.compareNoCase(moduleId) == 0)
+			heal->setWakeFrame(obj, deactivate ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt RA3AutoHealBehavior::effectiveHealingDelay() const
 {
 	const RA3AutoHealBehaviorModuleData *d = getRA3AutoHealBehaviorModuleData();
@@ -150,8 +166,7 @@ Bool RA3AutoHealBehavior::heldBackOld() const
 
 //-------------------------------------------------------------------------------------------------
 /** (760850, E1) asleep without its upgrade, dead, or with all its health; put off by StartHealingDelay (or a second) while it
-	* fights, if it heals only out of combat; else one heal each HealingDelay. ObjectStatusValidation: 1.12 is told when the
-	* status changes (6D4110), ours looks again each HealingDelay */
+	* fights, if it heals only out of combat; else one heal each HealingDelay. Without its ObjectStatusValidation: asleep */
 UpdateSleepTime RA3AutoHealBehavior::update()
 {
 	const RA3AutoHealBehaviorModuleData *d = getRA3AutoHealBehaviorModuleData();
@@ -163,8 +178,8 @@ UpdateSleepTime RA3AutoHealBehavior::update()
 	Bool allowed = d->m_ra3RequiredStatus.empty();
 	for (const AsciiString &status : d->m_ra3RequiredStatus)
 		allowed = allowed || RA3WeaponStatuses::isOn(obj, status.str());
-	if (!allowed)
-		return UPDATE_SLEEP(interval > 0 ? interval : 1);
+	if (!allowed)	// (until something wakes it: a hit, the upgrade, the power that names it)
+		return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_WAKE_OLD")) ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(interval > 0 ? interval : 1);
 
 	const Bool own = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_COMBAT_OLD"));
 	if (own && d->m_healOnlyIfNotInCombat && obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))

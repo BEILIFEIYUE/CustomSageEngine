@@ -69,6 +69,7 @@
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/SelectionXlat.h"
 
+#include "GameLogic/RA3CollectState.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/ExperienceTracker.h"
@@ -276,10 +277,27 @@ static Bool isSystemMessage( const GameMessage *msg );
 
 enum{ DROPPED_MAX_PARTICLE_COUNT = 1000};
 
+/// (Red Alert 3, B110B0) one of the selection at least that is the player's own and can go there
+static Bool canSelectionCollect()
+{
+	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+	for (DrawableListCIt it = selected->begin(); it != selected->end(); ++it)
+	{
+		const Object *unit = *it ? (*it)->getObject() : nullptr;
+		if (unit && unit->isLocallyControlled() && unit->isMobile() && unit->getAI())
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static Bool canSelectionSalvage( const Object *targetObj)
 {
 	if (!targetObj) {
 		return FALSE;
+	}
+
+	if (RA3Collect::on() && RA3Collect::isCrate(targetObj)) {
+		return canSelectionCollect();
 	}
 
 	if (!targetObj->isSalvageCrate()) {
@@ -2115,6 +2133,8 @@ GameMessage::Type CommandTranslator::handleSalvageCommand( Object *obj, CommandE
 		if (type == DO_COMMAND) {
 			msg = TheMessageStream->appendMessage(msgType);
 			msg->appendLocationArgument(*obj->getPosition());
+			if (RA3Collect::on() && RA3Collect::isCrate(obj))
+				msg->appendObjectIDArgument(obj->getID());
 			pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), msgType);
 		}
 

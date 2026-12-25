@@ -116,6 +116,7 @@ public:
 
 	virtual Real getMaxHealth() const override;
 	virtual Real getInitialHealth() const override;
+	Real getDataMaxHealth() const { return getRA3ActiveBodyModuleData()->m_maxHealth; }	///< (vt+76, 6D5BF0) MaxHealth as the data has it
 	virtual Real getPreviousHealth() const override { return m_prevHealth; }
 
 	virtual void setIndestructible( Bool indestructible ) override;

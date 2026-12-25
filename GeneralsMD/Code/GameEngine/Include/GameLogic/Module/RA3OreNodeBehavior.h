@@ -90,7 +90,7 @@ public:
 	void ra3SetNodeDriven() { m_nodeDriven = TRUE; }
 	Bool ra3NodeDriven();
 	void ra3MinerWaits( ObjectID miner );
-	Bool ra3MinerLoaded( ObjectID miner ) const { return m_waitingMiner == miner && m_loaded; }
+	Bool ra3MinerLoaded( ObjectID miner ) const;
 	void ra3MinerLeaves( ObjectID miner );
 	void ra3NodePhase( Int phase, UnsignedInt frames );
 	Bool ra3NodePhaseDone() const;
@@ -122,6 +122,11 @@ private:
 	void setCraneCondition( Int phase );
 	void advanceGatheredAndNotify( Bool wasEmpty );
 	Bool ra3GiveLoad( Object *miner );
+	static Bool ra3DockHasMiner();
+	Object *ra3MinerAtDock();
+	Int ra3LoadWorth() const;
+	void ra3LoadStep();
+	void ra3LoadDone();
 
 	Int m_boxesStored = 0;
 	ObjectID m_recentUser = INVALID_ID;
@@ -143,4 +148,5 @@ private:
 	Int m_gatheredValue = 0;
 	Int m_notifyState = 0;
 	Int m_maxGathered = -1;			///< a script's maximum; -1: the data's
+	ObjectID m_loadedMiner = INVALID_ID;	///< the one the last load went to, till it leaves (the miner's own +56 in the original)
 };

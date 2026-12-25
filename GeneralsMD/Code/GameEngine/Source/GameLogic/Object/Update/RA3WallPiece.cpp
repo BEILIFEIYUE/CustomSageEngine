@@ -267,7 +267,7 @@ Bool wallCheck4DirAlign(const Coord3D &hubPos, const Coord3D &targetPos, Int &ou
 		ang -= 2.0f * PI;
 	while (ang <= -PI)
 		ang += 2.0f * PI;
-	const Real eps = 0.002f;
+	const Real eps = 0.0001f;
 	const Real halfPi = 0.5f * PI;
 	if (ang > -eps && ang < eps)
 	{

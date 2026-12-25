@@ -154,7 +154,7 @@ static Bool ra3WallFullHpOn()
 
 /// (S-A3c; 758F70 / 775270, E1: Object+0x90 bits 6 / 21) statuses 134 LOADED_FROM_MAP / 149 IS_MOVING_TO_RALLY_POINT: the
 /// unpack neither begins nor finishes (134: under rules 4 the map's objects and the start yards, GameLogic's ra3LoadedFromMap, E207
-/// 12-08, 9-6: never begun, R48C-20; 149: nothing of ours sets it yet)
+/// 12-08, 9-6: never begun, R48C-20; 149: a unit just produced, RA3ProductionUpdate::makeUnit)
 static Bool ra3UnpackHeld(const Object *obj)
 {
 	return RA3WeaponStatuses::isOn(obj, "LOADED_FROM_MAP") || RA3WeaponStatuses::isOn(obj, "IS_MOVING_TO_RALLY_POINT");

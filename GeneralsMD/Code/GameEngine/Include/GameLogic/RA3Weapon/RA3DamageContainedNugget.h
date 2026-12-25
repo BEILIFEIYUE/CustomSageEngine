@@ -38,4 +38,12 @@ public:
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
 	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
+
+private:
+	static Bool blastOn();
+	Bool takes(const Object *rider, const Object *source) const;
+	void hurtRider(const RA3WeaponHitContext &hit, Object *container, Object *rider, Object *source, ObjectID creditID) const;
+	// as before GGC_RA3_CONTAINED_BLAST_OLD
+	Bool legalAgainstOld(const Object *source, const Object *victim) const;
+	void executeOnImpactOld(const RA3WeaponHitContext &hit) const;
 };

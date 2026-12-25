@@ -55,6 +55,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
 
 //-------------------------------------------------------------------------------------------------
 /** (78DBB0, 7AE280, E1) out of the old team and off its player's books, into the new and onto that one's, drawn as his, its upgrades
@@ -517,6 +518,36 @@ Bool RA3ObjectExtension::canBeSelectedWithOthers(Bool &can) const
 		return FALSE;
 	can = !m_object->isKindOf( KINDOF_STRUCTURE ) && m_object->isSelectable();
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3ObjectExtension::isAirborne(const Object *obj)
+{
+	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_STATUS_OLD") ))
+		return obj->isSignificantlyAboveTerrain();
+	static const Int s_airborne = RA3WeaponStatuses::statusIndex("AIRBORNE_TARGET");
+	return obj->isAirborneTarget() || RA3WeaponStatuses::isOn( obj, s_airborne );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (745450, 741840, E1) GGC_RA3_LARGEST_RANGE_OLD=1: the longest attack range, what lengthens it once */
+/*static*/ Real RA3ObjectExtension::longestReach(const Object *obj)
+{
+	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_LARGEST_RANGE_OLD") ))
+		return obj->getLargestWeaponRange();
+	Real longest = -1.0f;
+	for (Int slot = 0; slot < obj->getWeaponSlotCount(); ++slot)
+		if (const Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)slot ))
+			longest = std::max( longest, RA3Weapon::orNone( weapon ).getReachOfOwner( obj ) );
+	return longest;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (80DE60, 7F2670, E1) a turret that turns keeps its angle and shows TURRET_ROTATE; no container hears of it.
+	* GGC_RA3_TURRET_RIDERS_OLD=1: its containers seat their riders again */
+Bool RA3ObjectExtension::turretMovesNobody() const
+{
+	return isNew( GGC_LOGIC_ENV("GGC_RA3_TURRET_RIDERS_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------

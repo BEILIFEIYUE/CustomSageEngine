@@ -45,6 +45,12 @@ public:
 	static void halt( StateMachine &machine );
 	static Object *goalObject( const StateMachine &machine );
 	static Bool isGoalObjectGone( const StateMachine &machine );
+	/// (an old save) without an exit or an enter
+	static void putInDefaultFor( StateMachine &machine, const State *gone )
+	{
+		if ( machine.m_currentState == gone )
+			machine.m_currentState = find( machine, machine.m_defaultStateID );
+	}
 	static Bool isStarted( const StateMachine &machine ) { return machine.m_defaultStateInited; }		///< (machine+122)
 
 private:

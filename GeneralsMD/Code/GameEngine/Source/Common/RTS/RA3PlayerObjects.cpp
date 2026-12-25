@@ -46,6 +46,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3InfiltratorContain.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -302,6 +303,7 @@ void RA3Player::applyLastingEffects( Object *joined )
 	if (joined == nullptr || !isNew( GGC_LOGIC_ENV( "GGC_RA3_LASTING_PARALYSIS_OLD" ) ))
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
+	const DisabledType stopped = RA3InfiltratorContain::stoppedBy();
 	for (size_t i = 0; i < m_ra3LastingParalysis.size(); )
 	{
 		const LastingParalysis &effect = m_ra3LastingParalysis[i];
@@ -310,8 +312,12 @@ void RA3Player::applyLastingEffects( Object *joined )
 			m_ra3LastingParalysis.erase( m_ra3LastingParalysis.begin() + i );
 			continue;
 		}
-		if (effect.units != nullptr && effect.units->matches( joined, nullptr ) && joined->getDisabledUntil( DISABLED_PARALYZED ) < effect.until)
-			joined->setDisabledUntil( DISABLED_PARALYZED, effect.until );
+		if (effect.units != nullptr && effect.units->matches( joined, nullptr ) && joined->getDisabledUntil( stopped ) < effect.until)
+		{
+			joined->setDisabledUntil( stopped, effect.until );
+			if (stopped != DISABLED_PARALYZED && joined->isKindOf( KINDOF_AIRCRAFT ))
+				joined->kill();		// (7B4A30)
+		}
 		++i;
 	}
 }
@@ -327,6 +333,8 @@ static const WeaponObjectFilter *paralysisFilterOf( const AsciiString &building 
 			const RA3InfiltratorContainModuleData *d = static_cast<const RA3InfiltratorContainModuleData *>( modules->getNthData( i ) );
 			if (d->m_effect == RA3InfiltratorContainModuleData::PARALYZE)
 				return &d->m_units;
+			if (d->m_effect == RA3InfiltratorContainModuleData::VISION_UNITS)
+				return &d->m_structures;
 		}
 	return nullptr;
 }
@@ -495,9 +503,36 @@ void RA3Player::noteDeath()
 }
 
 //=============================================================================
-/** (852670 -> 8460C0, E1) all of his but the KindOf 89 INERT, 132 MOVE_ONLY and 48 IGNORED_IN_GUI; his finished upgrades; his money.
-	* Not here: +0x125C, added to mine and set to 0, whose meaning is not known. GGC_RA3_TRANSFER_ALL_OLD=1: as before (all but his
-	* beacons, and the money) */
+/// (717A60 with -1: the first of the object's queues, which are kept by their type) the types in the order of their numbers
+static ProductionUpdateInterface *firstQueueOf( Object *obj )
+{
+	static const char *const TYPES[] = { "INVALID", "MAIN_STRUCTURE", "OTHER_STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "UPGRADE", "WATERCRAFT" };
+	const size_t count = ARRAY_SIZE( TYPES );
+	ProductionUpdateInterface *first = nullptr;
+	size_t lowest = count;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+	{
+		RA3ProductionUpdate *queue = dynamic_cast<RA3ProductionUpdate *>( *m );
+		if (queue == nullptr)
+			continue;
+		size_t type = 0;
+		while (type < count && queue->getQueueType().compareNoCase( TYPES[type] ) != 0)
+			++type;
+		if (type == count)
+			type = 0;		// (none given)
+		if (first == nullptr || type < lowest)
+		{
+			first = queue;
+			lowest = type;
+		}
+	}
+	return first;
+}
+
+/** (852670 -> 8460C0, E1) all of his but the KindOf 89 INERT, 132 MOVE_ONLY and 48 IGNORED_IN_GUI, each one's first queue given up while it is
+	* still his (73E2F0; GGC_RA3_TRANSFER_QUEUE_OLD=1: it goes on); his finished upgrades; his money. (Not here: the status 83
+	* INHERITED_FROM_ALLY_TEAM each gets: nothing reads it. +0x125C, how many EMOTION_DISSIDENT ones he has, 8387F0, added to mine: nothing
+	* puts that condition on.) GGC_RA3_TRANSFER_ALL_OLD=1: as before (all but his beacons, and the money) */
 void RA3Player::transferAssetsFromThat( Player *that )
 {
 	Team *mine = getDefaultTeam();
@@ -514,8 +549,13 @@ void RA3Player::transferAssetsFromThat( Player *that )
 					&& !RA3GameObjectTemplate::isNamedKindOf( obj->getTemplate(), "MOVE_ONLY" ))
 					all.push_back( obj );
 		} );
+		const Bool queuesStop = isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSFER_QUEUE_OLD" ) );
 		for (Object *obj : all)
+		{
+			if (ProductionUpdateInterface *queue = queuesStop ? firstQueueOf( obj ) : nullptr)
+				queue->cancelAndRefundAllProduction();
 			obj->setTeam( mine );
+		}
 		if (TheRA3UpgradeCenter)
 			for (const RA3UpgradeTemplate *upgrade : TheRA3UpgradeCenter->getAllUpgrades())
 				if (upgrade && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && giver->hasRA3UpgradeComplete( upgrade ))

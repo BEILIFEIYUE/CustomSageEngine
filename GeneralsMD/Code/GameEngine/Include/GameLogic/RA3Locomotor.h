@@ -39,6 +39,7 @@ class Object;
 class Path;
 class PhysicsBehavior;
 class RA3Mover;
+struct RA3StepParams;
 enum BodyDamageType CPP_11(: Int);
 enum PhysicsTurningType CPP_11(: Int);
 
@@ -74,10 +75,19 @@ public:
 	const RA3LocomotorTemplate *getLocomotorTemplate() const { return m_template; }
 
 	const Coord3D *ra3MaintainPos() const { return getFlag( MAINTAIN_POS_IS_VALID ) ? &m_maintainPos : nullptr; }
-	void ra3SetMaintainPos( const Coord3D &pos ) { m_maintainPos = pos; setFlag( MAINTAIN_POS_IS_VALID, TRUE ); }
+	void ra3SetMaintainPos( const Coord3D &pos ) { m_maintainPos = pos; m_ra3HoldLeft = 0.0f; setFlag( MAINTAIN_POS_IS_VALID, TRUE ); }
 	void ra3HoldJoin( Object *obj );
 	void ra3HoldLeave();
 	Real ra3HoldRadius( Real own ) const;
+	struct HoldPlaces { Int of[2]; Int count; };	///< places in the ring
+	enum HoldValue { HOLD_HEIGHT, HOLD_RADIUS, HOLD_SPEED_SHARE, HOLD_SPEED };
+	static Bool ra3HoldRingOn();
+	Real ra3HoldMean( HoldValue which ) const;
+	Int ra3HoldPlace( ObjectID id ) const;
+	Real ra3HoldRadii( const HoldPlaces &places ) const;
+	Real ra3HoldWider( const Object *obj, Real radius ) const;
+	void ra3HoldKeepPlace( const Object *obj, const Coord3D &centre );
+	Coord3D ra3HoldCentreNow() const;
 	Real getCirclingRadius() const { return m_template->m_circlingRadius; }
 
 	Real getRA3AttackPathTrailDistance() const { return m_template->m_ra3AttackPathTrailDistance; }
@@ -211,6 +221,7 @@ public:
 	Real getRA3BounceKickTerrainMult( const Coord3D *pos ) const;
 
 	void ra3NewPath( Object *obj, Path *path );
+	void ra3OldNewPath( Object *obj, Path *path );	///< (RA3LocomotorOld.inl)
 	/// (73ABC0) it takes over from that one: its height goes over from the other's in half a second (ra3GroundStep)
 	void ra3BlendHeightFrom( const RA3Locomotor *was );
 	Real ra3WingsTurnRadius( const Object *obj, Real speed ) const;
@@ -219,11 +230,10 @@ public:
 
 protected:
 	void computeDerivedKinematics();
-	Real scaleSpeed( Real speed ) const;
-	Real getActualMaxSpeed() const { return scaleSpeed( m_baseMaxSpeed ); }
-	Real getActualMaxSpeedDamaged() const { return scaleSpeed( m_baseMaxSpeedDamaged ); }
-	Real getActualMinSpeed() const { return scaleSpeed( m_baseMinSpeed ); }
-	Real getActualMinTurnSpeed() const { return scaleSpeed( m_baseMinTurnSpeed ); }
+	Real getActualMaxSpeed() const { return m_baseMaxSpeed; }
+	Real getActualMaxSpeedDamaged() const { return m_baseMaxSpeedDamaged; }
+	Real getActualMinSpeed() const { return m_baseMinSpeed; }
+	Real getActualMinTurnSpeed() const { return m_baseMinTurnSpeed; }
 
 	Real getMaxSpeedOverride() const;
 
@@ -237,13 +247,17 @@ protected:
 	virtual void loadPostProcess() override;
 
 	RA3Locomotor( const RA3LocomotorTemplate *tmpl, Real setSpeed, Real gravityMult );
-	RA3Locomotor( const RA3Locomotor &that );
-	RA3Locomotor &operator=( const RA3Locomotor &that );
+	/// (796890, 78DB10, E1: a set's locomotors are always made from their templates, 715100; none is copied)
+	RA3Locomotor( const RA3Locomotor &that ) = delete;
+	RA3Locomotor &operator=( const RA3Locomotor &that ) = delete;
 
 private:
 	Bool handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
 	void ra3PlacePose( Object *obj, const RA3Mover *mover ) const;
 	void ra3GroundStep( Object *obj );
+	void ra3BlendStep( Real own );
+	Bool ra3SeaLevelNew() const;
+	void ra3SeaLevelStep( Object *obj, PhysicsBehavior *physics );
 	Real ra3HeightStep( Real left ) const;	///< (6FAF10) this frame's part of the way
 	void ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
 	Bool handleRA3TakeOffAndLanding( Object *obj, PhysicsBehavior *physics );
@@ -253,11 +267,16 @@ private:
 	Bool ra3SeaStep( Object *obj, Coord3D &pos, Real target );
 	Real ra3SeaStepOf( Real d ) const;
 	void ra3UpdateSpeedHeightOffset( const Object *obj, const PhysicsBehavior *physics );
+	Real ra3HeightOver( const Object *obj, const Coord3D &pos, Real surface, Bool &ahead ) const;
 	Real ra3EffectivePreferredHeight( const Object *obj, const Coord3D &pos, Real surfaceHt, Bool *outUsedLookAhead = nullptr );
-	Bool ra3ShouldSkipCircleForSpecialPower( const Object *obj ) const;
+	Bool ra3ShouldSkipCircleForSpecialPower( const Object *obj ) const;	///< (as before)
+	Bool ra3StaysInHold( const Object *obj ) const;
 	PhysicsTurningType rotateObjAroundLocoPivot( Object *obj, const Coord3D &goalPos, Real maxTurnRate, Real *relAngle = nullptr );
 
-	Real getSurfaceHtAtPt( Real x, Real y );
+	Real getSurfaceHtAtPt( Real x, Real y, Real z );
+	Real ra3SlowestStep() const;
+	RA3StepParams ra3TurnParams( const Object *obj ) const;
+	PhysicsTurningType ra3OldRotateTowards( Object *obj, const Coord3D &goalPos, Real *relAngle );
 
 	enum LocoFlag
 	{
@@ -292,9 +311,6 @@ private:
 	Real m_baseBraking = 0.0f;
 	Real m_baseLift = 0.0f;
 	Real m_baseLiftDamaged = 0.0f;
-#if USE_RETAIL_PHYSICS_FORWARD_SPEED_AVERAGE()
-	Real m_speedScale = 1.0f;
-#endif
 
 	Coord3D m_maintainPos;
 	Real m_brakingFactor = 1.0f;
@@ -317,10 +333,8 @@ private:
 
 	Real m_angleOffset = 0.0f;
 	Real m_offsetIncrement = 0.0f;
-	UnsignedInt m_donutTimer = 0;
 	Int m_ra3WaterSide = -1;
 	UnsignedInt m_ra3ResubmergeUntil = 0;
-	Bool m_ra3StartTurn = FALSE;
 	Real m_ra3WingsRadius = -1.0f;
 	Bool m_ra3WingsMove = FALSE;
 
@@ -329,6 +343,9 @@ private:
 	ObjectID m_ra3HoldOwner = INVALID_ID;
 	Bool m_ra3HoldHasCentre = FALSE;
 	Coord3D m_ra3HoldCentre;
+	Coord3D m_ra3HoldFrom;			///< (AI+432) where it was when it began to circle
+	Real m_ra3HoldLeft = 0.0f;		///< (AI+460) the frames until it is round the ring's place
+	Real m_ra3HoldPace = 1.0f;		///< (AI+456) how fast it goes round to keep its place
 	Real m_ra3SpeedHeightOffset = 0.0f;
 	Int m_ra3AttackHeightState = 0;
 	Real m_ra3BlendFrom = 0.0f;		///< (+80) the height it goes over from

@@ -145,6 +145,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "../../GameEngineDevice/Include/W3DDevice/GameClient/Module/W3DModelDraw.h"
 #include "GameLogic/GameLogic.h"
+#include "GameClient/RA3GameAPI.h"
 #include "GameLogic/RA3GameLogic.h"
 
 DECLARE_PERF_TIMER(RA3GameLogic_updates)
@@ -183,6 +184,7 @@ RA3GameLogic::~RA3GameLogic()
 //-------------------------------------------------------------------------------------------------
 void RA3GameLogic::reset()
 {
+	Thing::setLeastHeight( 0.0f );
 	RA3Game::reset();
 	RA3OrderChain::reset();	// OpenCNC (S3-1)
 	RA3Formation::reset();	// OpenCNC (IDA round 13)
@@ -207,6 +209,8 @@ void RA3GameLogic::resetObjects()
 void RA3GameLogic::onGameRules( Bool nothingRegistered )
 {
 	RA3Pathfinder::chooseForGame();
+	// (6D3A40, E1) above the ground is higher than 0.0001. GGC_RA3_GROUND_EPS_OLD=1: than 0
+	Thing::setLeastHeight( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GROUND_EPS_OLD") ) ? 0.0001f : 0.0f );
 	const Bool orderOld = GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD")[0] == '1';
 	clearUpdates();
 	m_updateOrder = !orderOld && OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS)
@@ -712,7 +716,23 @@ void RA3GameLogic::afterMapObjects( Bool loadingSaveGame )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// a player's start: his powers' object, then his faction's construction yard. No units: the data gives no faction any
+/// GGC_RA3_START_YARD_OLD=1, and the other games: where the waypoint is, and without a name
+static Bool startYardAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_START_YARD_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (85B9D0) the ground there, or the water over it
+static Real groundOrWater( const Coord3D &at )
+{
+	Real water = 0.0f;
+	const Real ground = TheTerrainLogic->getGroundHeight( at.x, at.y );
+	return TheTerrainLogic->isUnderwater( at.x, at.y, &water ) && water > ground ? water : ground;
+}
+
+/** (605370, 605240, E1) a player's start: his powers' object (ours: the original makes it elsewhere), then his faction's construction yard, its
+	* corner on the grid as it will stand. No units: the data gives no faction any */
 Bool RA3GameLogic::placeStart( Int slotNum, Int startPos, Player *player, const PlayerTemplate *pt )
 {
 	AsciiString name;
@@ -729,9 +749,23 @@ Bool RA3GameLogic::placeStart( Int slotNum, Int startPos, Player *player, const 
 	placeSpellBook( slotNum, player, pt, pos );
 	if (pt->getStartingBuilding().isEmpty())
 		return TRUE;
+	const Bool original = startYardAsOriginal();
+	if (original)
+	{
+		const ThingTemplate *building = TheThingFactory->findTemplate( pt->getStartingBuilding() );
+		if (building != nullptr && building->isKindOf( KINDOF_STRUCTURE ))
+			RA3PlacementAssist::snapCorner( building, pos, building->getPlacementViewAngle() );
+		pos.z = groundOrWater( pos );
+	}
 	Object *yard = placeObjectAtPosition( slotNum, pt->getStartingBuilding(), pos, player, pt );
 	if (yard == nullptr)
 		return TRUE;
+	if (original)
+	{
+		AsciiString flag;
+		flag.format( "BASE_FLAG_%d", startPos + 1 );
+		yard->setName( flag );
+	}
 	onLoadedFromMap( yard );
 	player->onStructureCreated( nullptr, yard );
 	settleStartYard( slotNum, yard );
@@ -1231,8 +1265,43 @@ void RA3GameLogic::runKeptCrushes()
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool placedAsOriginal( const char *old );
+
+/** (4F89D3-4F89F1, E2: 78E560 for each, the first made first, E1) what is over goes off, what was kept for it hits it, where it is is
+	* remembered; then the next one. What its damage makes meanwhile is at the list's end: only its place is still to be remembered.
+	* (Not here: IGNORE_AI_COMMAND's end is our AI's own; the drawable's part) */
+void RA3GameLogic::startEachObject( UnsignedInt now )
+{
+	std::vector<Object *> all;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		all.push_back( obj );
+	if (!all.empty() && all.front()->getID() > all.back()->getID())
+		std::reverse( all.begin(), all.end() );		// (our list has the last one made first)
+	const Bool expiry = RA3ObjectExtension::disableExpiryOn();
+	if (TheRA3WeaponStore)
+		TheRA3WeaponStore->ra3TakeDueRecords( now );
+	for (Object *obj : all)
+	{
+		if (expiry && obj->isDisabled())
+			RA3ObjectExtension::expireDisabled( obj );
+		RA3ObjectExtension::expireNoCollisions( obj, now );
+		if (TheRA3WeaponStore)
+			TheRA3WeaponStore->ra3DeliverRecordsTo( obj );
+		RA3ShieldSphereUpdate::ra3SavePose( obj, now );
+	}
+	if (TheRA3WeaponStore)
+		TheRA3WeaponStore->ra3DeliverOtherRecords();
+	RA3ShieldSphereUpdate::ra3SavePoses( now );
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3GameLogic::startObjectsFrame( UnsignedInt now )
 {
+	if (placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_OBJECT_FRAME_OLD") ))
+	{
+		startEachObject( now );
+		return;
+	}
 	// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52, E2: 4F81F0 calls Object_onFrame
 	// 78E560 for each object at segment 1's end (4F89D3-4F89F1), whose first step is 745E10: each of the 12 disabled types with the
 	// frame >= its end frame off (745A50), 7191D0(1) when none is left; t52a 47958 -> 48108, E3) the disabled types whose frame has come

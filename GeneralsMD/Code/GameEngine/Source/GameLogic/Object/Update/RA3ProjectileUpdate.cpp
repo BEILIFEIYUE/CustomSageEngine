@@ -41,7 +41,6 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
-#include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "GameLogic/RA3ContactManager.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
@@ -116,6 +115,9 @@ void RA3ProjectileUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3ProjectileUpdate::RA3ProjectileUpdate(Thing *thing, const ModuleData *moduleData) : UpdateModule(thing, moduleData)
 {
+	// (7DFCC0, E1) nothing flown yet, asleep till its launch
+	if (ownStates())
+		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 	m_localAim.zero();
 	m_flightPathStart.zero();
 	m_flightPathEnd.zero();
@@ -135,86 +137,20 @@ RA3ProjectileUpdate::~RA3ProjectileUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames)
+static Bool logDetonations()
 {
-	Object *obj = getObject();
-	m_flightPathEnd = to;
-	m_flungSpeed = speed > 0.1f ? speed : 0.1f;
-	m_flungActive = TRUE;
-	const Bool flungTurnOld = GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD")[0] == '1';
-	m_flungOrient = !flungTurnOld;
-	const Bool delayOld = GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD")[0] == '1';
-	m_flungWaitUntil = (delayFrames > 0 && !delayOld) ? (TheGameLogic->getFrame() + delayFrames) : 0;
-	m_flungLaunchFrame = TheGameLogic->getFrame();
-	if (m_flungWaitUntil != 0)
-	{
-		if (Drawable *draw = obj->getDrawable())
-			draw->setDrawableHidden(true);
-		setWakeFrame(obj, UPDATE_SLEEP(delayFrames));
-		return;
-	}
-	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	return RA3ProjectileEnd::logOn();
 }
 
-//-------------------------------------------------------------------------------------------------
-Bool RA3ProjectileUpdate::ra3FlungTo(Coord3D &out) const
+static void logDetonation(const Object *projectile, const char *why, const Object *other)
 {
-	if (!m_flungActive)
-		return FALSE;
-	out = m_flightPathEnd;
-	return TRUE;
+	RA3ProjectileEnd::log(projectile, why, other);
 }
 
-//-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3ProjectileUpdate::flungUpdate()
+static Bool ra3LineLog()
 {
-	Object *obj = getObject();
-	if (!m_flungActive || obj->isEffectivelyDead())
-		return UPDATE_SLEEP_FOREVER;
-
-	const UnsignedInt now = TheGameLogic->getFrame();
-	if (m_flungWaitUntil != 0)
-	{
-		if (now < m_flungWaitUntil)
-			return UPDATE_SLEEP(m_flungWaitUntil - now);
-		m_flungWaitUntil = 0;
-		if (Drawable *draw = obj->getDrawable())
-			draw->setDrawableHidden(false);
-	}
-	else if (now == m_flungLaunchFrame)
-	{
-		return UPDATE_SLEEP_NONE;
-	}
-
-	const Coord3D &at = *obj->getPosition();
-	const Real dx = m_flightPathEnd.x - at.x;
-	const Real dy = m_flightPathEnd.y - at.y;
-	const Real dz = m_flightPathEnd.z - at.z;
-	const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
-	if (dist <= m_flungSpeed)
-	{
-		obj->setPosition(&m_flightPathEnd);
-		m_flungActive = FALSE;
-		obj->kill();
-		return UPDATE_SLEEP_FOREVER;
-	}
-
-	Coord3D next;
-	next.x = at.x + dx / dist * m_flungSpeed;
-	next.y = at.y + dy / dist * m_flungSpeed;
-	next.z = at.z + dz / dist * m_flungSpeed;
-	obj->setPosition(&next);
-	if (m_flungOrient)
-	{
-		Matrix3D m;
-		m.buildTransformMatrix(Vector3(next.x, next.y, next.z), Vector3(dx / dist, dy / dist, dz / dist));
-		obj->setTransformMatrix(&m);
-	}
-	else if (dx * dx + dy * dy > 1e-6f)
-	{
-		obj->setOrientation(DETMATH_atan2f(dy, dx));
-	}
-	return UPDATE_SLEEP_NONE;
+	static const Bool on = getenv("GGC_RA3_LINE_LOG") != nullptr && getenv("GGC_RA3_LINE_LOG")[0] == '1';
+	return on;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -226,579 +162,357 @@ RA3ProjectileUpdate *RA3ProjectileUpdate::of(const Object *obj)
 	return static_cast<RA3ProjectileUpdate *>(const_cast<Object *>(obj)->findUpdateModule(key));
 }
 
+//=================================================================================================
+// Red Alert 3's flight (1.12): a state machine, 6EA790 (bombs) or 6EA810 (shells): moving (1), then going off (2)
+//=================================================================================================
+
 //-------------------------------------------------------------------------------------------------
-static Bool logDetonations()
+Bool RA3ProjectileUpdate::ownStates() const
 {
-	static const Bool on = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '2';
-	return on;
-}
-
-static void logDetonation(const Object *projectile, const char *why, const Object *other)
-{
-	if (!logDetonations() || !projectile)
-		return;
-	const Coord3D *p = projectile->getPosition();
-	fprintf(stderr, "[ra3projectile] frame %u %s %u goes off (%s%s%s) at %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
-	        projectile->getTemplate()->getName().str(), (unsigned)projectile->getID(), why, other ? ": " : "",
-	        other ? other->getTemplate()->getName().str() : "", p->x, p->y, p->z);
-	if (other)
-		fprintf(stderr, "[ra3projectile]   %s %u at %.1f %.1f %.1f\n", other->getTemplate()->getName().str(), (unsigned)other->getID(),
-		        other->getPosition()->x, other->getPosition()->y, other->getPosition()->z);
-}
-
-static Bool ra3DetonateKillFlag()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD");
-	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
-}
-
-static Bool ra3LineBoneAxisOld()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LINE_BONE_AXIS_OLD");
-	return old != nullptr && old[0] == '1';
-}
-
-static Bool ra3StraightProjOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+	const Int machine = getRA3ProjectileUpdateModuleData()->m_stateMachine;
+	if (!Sage::isRedAlert3Family() || (machine != RA3ProjectileUpdateModuleData::SM_BOMB_PROJECTILE && machine != RA3ProjectileUpdateModuleData::SM_STRAIGHT_LINE_PROJECTILE))
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_PROJ_OLD");
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJECTILE_STATES_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
-static Bool ra3LineLog()
-{
-	static const Bool on = getenv("GGC_RA3_LINE_LOG") != nullptr && getenv("GGC_RA3_LINE_LOG")[0] == '1';
-	return on;
-}
-
-static Bool ra3ContactEndOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_END_OLD");
-	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
-}
-
 //-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::projectileLaunchAtObjectOrPosition(
-	const Object *victim,
-	const Coord3D *victimPos,
-	const Object *launcher,
-	WeaponSlotType wslot,
-	Int specificBarrelToUse,
-	const WeaponTemplate *detWeap,
-	const ParticleSystemTemplate *exhaustSysOverride
-)
-{
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-
-	DEBUG_ASSERTCRASH(specificBarrelToUse >= 0, ("specificBarrelToUse must now be explicit"));
-
-	m_launcherID = launcher ? launcher->getID() : INVALID_ID;
-	m_extraBonusFlags = launcher ? launcher->getWeaponBonusCondition() : 0;
-	m_victimID = victim ? victim->getID() : INVALID_ID;
-	m_detonationWeaponTmpl = detWeap;
-	m_lifespanFrame = TheGameLogic->getFrame() + d->m_maxLifespan;
-
-	Object *projectile = getObject();
-
-	RA3Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
-
-	projectileFireAtObjectOrPosition(victim, victimPos, detWeap, exhaustSysOverride);
-
-	if (RA3ShieldSphereUpdate::ra3SweepOn() || RA3MagneticEffectUpdate::ra3PullOn())
-	{
-		m_birthFrame = TheGameLogic->getFrame();
-		m_launchFrom = launcher != nullptr ? *launcher->getPosition() : *projectile->getPosition();
-		if (RA3ShieldSphereUpdate::ra3SweepOn() && !m_hasDetonated)
-			m_registered = RA3ShieldSphereUpdate::ra3RegisterShot(projectile);
-	}
-}
-
+/** 7BB870 (E1): who fired it and at what; at the shooter's bone, LAUNCH_AT_TARGET_POS turned to the place it goes to; its goal that place,
+	* else the point the weapon has chosen on its target (6FEDD0), else the target's position: it follows nothing. Its machine starts at
+	* once, its first step is the next frame's. (Not here: 73E4D0, it fades in or out of the shroud, drawing only) */
 //-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::projectileFireAtObjectOrPosition(
-	const Object *victim,
-	const Coord3D *victimPos,
-	const WeaponTemplate *detWeap,
-	const ParticleSystemTemplate * /*exhaustSysOverride*/
-)
+void RA3ProjectileUpdate::takeOff(const Object *victim, const Coord3D *place, const Object *launcher, WeaponSlotType wslot, Int barrel, const WeaponTemplate *weapon)
 {
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-	Object *projectile = getObject();
-	Real weaponSpeed = detWeap ? detWeap->getWeaponSpeed() : 0.0f;
-	Real minWeaponSpeed = detWeap ? detWeap->getMinWeaponSpeed() : 0.0f;
-
-	Coord3D victimPosToUse;
-	if (victim)
-	{
-		victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), victimPosToUse);
-		Coord3D ra3Aim;
-		if (ra3AimAtGeometry(victim, ra3Aim))
-			victimPosToUse = ra3Aim;
-		const Weapon *ra3Firing = RA3Weapon::ra3FiringNow();
-		if (ra3Firing != nullptr && RA3Weapon::orNone(ra3Firing).ra3AimsAtBase())
-		{
-			victimPosToUse = *victim->getPosition();
-			m_hasLocalAim = TRUE;
-			m_aimFixed = FALSE;
-			m_localAim.zero();
-		}
-		else
-			ra3PickAim(victim, detWeap, victimPosToUse);
-	}
-	else
-	{
-		victimPosToUse = *victimPos;
-		m_hasLocalAim = FALSE;
-	}
-
-	if (detWeap && detWeap->isScaleWeaponSpeed())
-	{
-		Real minRange = detWeap->getMinimumAttackRange();
-		Real maxRange = detWeap->getUnmodifiedAttackRange();
-		Real range = sqrt(ThePartitionManager->getDistanceSquared(projectile, &victimPosToUse, FROM_CENTER_2D));
-		Real rangeRatio = (range - minRange) / (maxRange - minRange);
-		m_flightPathSpeed = (rangeRatio * (weaponSpeed - minWeaponSpeed)) + minWeaponSpeed;
-	}
-	else
-	{
-		m_flightPathSpeed = weaponSpeed;
-	}
-
-	const Bool ra3Line = lineFlightOn();
-	if (d->m_stateMachine == RA3ProjectileUpdateModuleData::SM_STRAIGHT_LINE_PROJECTILE &&
-	    (RA3ShieldSphereUpdate::ra3SweepOn() || ra3Line))
-		lineLaunch(victimPosToUse);
-	if (bombFallOn())
-	{
-		bombLaunch(victimPosToUse);
-		return;
-	}
-	if (ra3Line)
-	{
-		lineFly(victimPosToUse);
-		return;
-	}
-
-	m_flightPathStart = *getObject()->getPosition();
-	m_flightPathEnd = victimPosToUse;
-	if (!calcFlightPath(true))
-	{
-		TheGameLogic->destroyObject(projectile);
-		return;
-	}
-	m_currentFlightPathStep = 0;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::ra3Redirect(const Object *victim)
-{
-	if (m_bombFalling && m_bombDue != 0)
-		return;
-	if (m_bombFalling && victim != nullptr)
-	{
-		m_bombFalling = FALSE;
-		getObject()->setPosition(&m_bombPos);
-		m_victimID = INVALID_ID;
-		m_flightPath.clear();
-		m_flightPath.push_back(m_bombPos);
-	}
-	if (m_lineFlying && m_lineDone)
-		return;
-	if (m_lineFlying && victim != nullptr)
-	{
-		m_lineFlying = FALSE;
-		m_victimID = INVALID_ID;
-		m_flightPath.clear();
-		m_flightPath.push_back(*getObject()->getPosition());
-	}
-	if (!victim || m_victimID == victim->getID() || m_flightPath.empty())
-		return;
-	m_victimID = victim->getID();
-	m_flightPathStart = *getObject()->getPosition();
-	victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), m_flightPathEnd);
-	Coord3D ra3Aim;
-	if (ra3AimAtGeometry(victim, ra3Aim))
-		m_flightPathEnd = ra3Aim;
-	ra3PickAim(victim, m_detonationWeaponTmpl, m_flightPathEnd);
-	if (calcFlightPath(true))
-		m_currentFlightPathStep = 0;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::ra3PickAim(const Object *victim, const WeaponTemplate *weapon, Coord3D &aim)
-{
-	m_hasLocalAim = FALSE;
-	m_aimFixed = FALSE;
-	const Object *launcher = TheGameLogic->findObjectByID(m_launcherID);
-	const Coord3D *from = launcher != nullptr ? launcher->getPosition() : getObject()->getPosition();
-	Coord3D local;
-	Bool fixed = FALSE;
-	const Weapon *ra3Firing = RA3Weapon::ra3FiringNow();
-	const Bool ra3Took = ra3Firing != nullptr && RA3Weapon::orNone(ra3Firing).ra3TakeAim(victim, local, fixed);
-	if (!ra3Took && !ra3PickContactPoint(from, victim, &RA3WeaponTemplate::of(weapon), FALSE, local, fixed))
-		return;
-	m_hasLocalAim = TRUE;
-	m_aimFixed = fixed;
-	m_localAim = local;
-	ra3ContactLocalToWorld(victim, local, aim);
-	if (getenv("GGC_RA3_CONTACT_LOG") != nullptr)
-		fprintf(stderr, "[contact] f%u %s %u -> %s %u (%zu points%s): from %.1f %.1f %.1f, local %.1f %.1f %.1f, at %.1f %.1f %.1f (victim at %.1f %.1f %.1f)\n",
-			TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(),
-			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), RA3GeometryInfo::of(victim->getTemplate()).getContactPoints().size(),
-			fixed ? ", fixed" : "", from->x, from->y, from->z, local.x, local.y, local.z, aim.x, aim.y, aim.z,
-			victim->getPosition()->x, victim->getPosition()->y, victim->getPosition()->z);
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ProjectileUpdate::calcFlightPath(Bool recalcNumSegments)
-{
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-
-	Coord3D controlPoints[4];
-	controlPoints[0] = m_flightPathStart;
-	controlPoints[3] = m_flightPathEnd;
-
-	Real highestInterveningTerrain;
-	Bool onMap = ThePartitionManager->estimateTerrainExtremesAlongLine(controlPoints[0], controlPoints[3], nullptr, &highestInterveningTerrain, nullptr, nullptr);
-	if (!onMap)
-		return false;
-
-	Vector3 targetVector;
-	targetVector.X = controlPoints[3].x - controlPoints[0].x;
-	targetVector.Y = controlPoints[3].y - controlPoints[0].y;
-	targetVector.Z = controlPoints[3].z - controlPoints[0].z;
-
-	Real targetDistance = targetVector.Length();
-	targetVector.Normalize();
-	Vector3 firstPointAlongLine = targetVector * (targetDistance * d->m_firstPercentIndent);
-	Vector3 secondPointAlongLine = targetVector * (targetDistance * d->m_secondPercentIndent);
-
-	controlPoints[1].x = firstPointAlongLine.X + controlPoints[0].x;
-	controlPoints[1].y = firstPointAlongLine.Y + controlPoints[0].y;
-	controlPoints[2].x = secondPointAlongLine.X + controlPoints[0].x;
-	controlPoints[2].y = secondPointAlongLine.Y + controlPoints[0].y;
-
-	highestInterveningTerrain = max(highestInterveningTerrain, controlPoints[0].z);
-	highestInterveningTerrain = max(highestInterveningTerrain, controlPoints[3].z);
-	controlPoints[1].z = highestInterveningTerrain + d->m_firstHeight;
-	controlPoints[2].z = highestInterveningTerrain + d->m_secondHeight;
-
-	BezierSegment flightCurve(controlPoints);
-	if (recalcNumSegments)
-	{
-		Real flightDistance = flightCurve.getApproximateLength();
-		m_flightPathSegments = m_flightPathSpeed > 0.0f ? (Int)ceil(flightDistance / m_flightPathSpeed) : 1;
-		const Bool straightOld = GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_OLD")[0] == '1';
-		if (d->m_straightLine && !straightOld && TheGlobalData->m_ra3Only && m_flightPathSpeed > 0.0f)
-		{
-			const Int per = LOGICFRAMES_PER_SECOND / 15 > 1 ? LOGICFRAMES_PER_SECOND / 15 : 1;
-			Int frames = (Int)floorf(flightDistance / (m_flightPathSpeed * per));
-			if (frames < 1)
-				frames = 1;
-			m_flightPathSegments = frames * per;
-		}
-	}
-
-	flightCurve.getSegmentPoints(m_flightPathSegments, &m_flightPath);
-	DEBUG_ASSERTCRASH(m_flightPathSegments == (Int)m_flightPath.size(), ("m_flightPathSegments mismatch"));
-	return true;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ProjectileUpdate::projectileHandleCollision(Object *other)
-{
-	if (other == nullptr && m_captured && m_magnetized && RA3MagneticEffectUpdate::ra3PullOn())
-		return true;
-
-	if (m_bombFalling)
-	{
-		if (other != nullptr && m_victimID != INVALID_ID && other->getID() == m_victimID)
-			m_bombTouched = TRUE;
-		return true;
-	}
-
-	if (m_lineFlying && !m_captured)
-		return true;
-
-	if (other != nullptr)
-	{
-		Object *projectileLauncher = TheGameLogic->findObjectByID(projectileGetLauncherID());
-		if (m_detonationWeaponTmpl && !m_detonationWeaponTmpl->shouldProjectileCollideWith(projectileLauncher, getObject(), other, m_victimID))
-			return true;
-	}
-
-	logDetonation(getObject(), other ? (other->getID() == m_victimID ? "ran into its target" : "ran into something") : "ran into the ground", other);
-	detonate();
-	getObject()->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
-	return true;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::detonate()
-{
-	if (m_hasDetonated)
-		return;
-
 	Object *obj = getObject();
-	const char *hitLifeOldEnv = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-	const Bool ra3HitLifeNew = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
+	m_launcherID = launcher != nullptr ? launcher->getID() : INVALID_ID;
+	m_victimID = victim != nullptr ? victim->getID() : INVALID_ID;
+	m_detonationWeaponTmpl = weapon;
+	m_extraBonusFlags = launcher != nullptr ? launcher->getWeaponBonusCondition() : 0;
+	RA3Weapon::positionProjectileForLaunch(obj, launcher, wslot, barrel);	// (7AF7F0)
+	if (launcher == nullptr)
+		return;
+	if (getRA3ProjectileUpdateModuleData()->m_launchAtTargetPos && place != nullptr)
+		turnTo(*place);
 
-	if (m_detonationWeaponTmpl)
+	Coord3D goal;
+	if (victim != nullptr)
 	{
-		RA3ProjectileEnd end(m_storedTargetID, obj->getPosition(), m_direct);
-		end.ra3SetShot(obj->getID(), m_hitShieldFlag);
-		TheWeaponStore->handleProjectileDetonation(m_detonationWeaponTmpl, obj, obj->getPosition(), m_extraBonusFlags);
-
-		if (getRA3ProjectileUpdateModuleData()->m_detonateCallsKill)
-		{
-			DamageInfo damageInfo;
-			damageInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
-			damageInfo.in.m_deathType = DEATH_DETONATED;
-			damageInfo.in.m_sourceID = INVALID_ID;
-			damageInfo.in.m_amount = obj->getBodyModule()->getMaxHealth();
-			damageInfo.in.m_kill = ra3DetonateKillFlag();
-			obj->attemptDamage(&damageInfo);
-		}
-		else
-		{
-			if (ra3HitLifeNew)
-			{
-				DamageInfo fxDmg;
-				fxDmg.in.m_damageType = DAMAGE_UNRESISTABLE;
-				fxDmg.in.m_deathType = DEATH_DETONATED;
-				fxDmg.in.m_sourceID = INVALID_ID;
-				for (BehaviorModule **bmi = obj->getBehaviorModules(); bmi && *bmi; ++bmi)
-					if (RA3FXListBehavior *fxd = dynamic_cast<RA3FXListBehavior *>(*bmi))
-						fxd->onDie(&fxDmg);
-			}
-			TheGameLogic->destroyObject(obj);
-		}
+		const Weapon *firing = RA3Weapon::ra3FiringNow();
+		Coord3D local;
+		Bool fixed = FALSE;
+		goal = *victim->getPosition();
+		if (firing != nullptr && RA3Weapon::orNone(firing).ra3TakeAim(victim, local, fixed))
+			ra3ContactLocalToWorld(victim, local, goal);
 	}
 	else
-	{
-		DamageInfo damageInfo;
-		damageInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
-		damageInfo.in.m_deathType = DEATH_DETONATED;
-		damageInfo.in.m_sourceID = INVALID_ID;
-		damageInfo.in.m_amount = obj->getBodyModule()->getMaxHealth();
-		damageInfo.in.m_kill = ra3DetonateKillFlag();
-		obj->attemptDamage(&damageInfo);
-	}
-
-	if (obj->getDrawable())
-		obj->getDrawable()->setDrawableHidden(true);
-
-	m_hasDetonated = TRUE;
+		goal = place != nullptr ? *place : *obj->getPosition();
+	start(goal, *launcher->getPosition());
+	if (RA3ShieldSphereUpdate::ra3SweepOn())	// (776A20)
+		m_registered = RA3ShieldSphereUpdate::ra3RegisterShot(obj);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::lineLaunch(const Coord3D &aim)
+/// (999A80) its nose to that place, where it is
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectileUpdate::turnTo(const Coord3D &place)
 {
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-	const Coord3D *p = getObject()->getPosition();
-	m_lineOn = TRUE;
-	m_lineDone = FALSE;
-	m_lineSteps = 0;
-	m_lineGoal = aim;
-	m_lineNow = *p;
-	m_linePrev = *p;
-	const Real gx = aim.x - p->x, gy = aim.y - p->y, gz = aim.z - p->z;
-	const Real dist = (Real)sqrt((double)gz * gz + (double)gy * gy + (double)gx * gx);
-	Real speed = dist;
-	if (d->m_lineMuzzle > 0.0f)
-	{
-		const double n = floor(dist / d->m_lineMuzzle);
-		if (n != 0.0)
-			speed = dist / (Real)n;
-	}
-	m_lineSpeed = speed;
-	m_lineStep.x = dist > 0.0f ? gx / dist * speed : 0.0f;
-	m_lineStep.y = dist > 0.0f ? gy / dist * speed : 0.0f;
-	m_lineStep.z = dist > 0.0f ? gz / dist * speed : 0.0f;
-	if (!d->m_launchAtTargetPos && lineFlightOn() && !ra3LineBoneAxisOld())
-	{
-		const char *akulaOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_SUPERTORPEDO_OLD");
-		Real waterZ = 0.0f;
-		if (!(akulaOld != nullptr && akulaOld[0] == '1') && TheTerrainLogic != nullptr &&
-		    TheTerrainLogic->isUnderwater(p->x, p->y, &waterZ) &&
-		    (waterZ - p->z) > 12.0f && aim.z >= waterZ - 2.0f)
-		{
-			m_lineNow.z = waterZ;
-			m_linePrev.z = waterZ;
-			getObject()->setPosition(&m_lineNow);
-		}
-		const Vector3 axis = getObject()->getTransformMatrix()->Get_X_Vector();
-		const Real len2 = (axis.Z * axis.Z + axis.Y * axis.Y) + axis.X * axis.X;
-		if (len2 > 0.0f)
-		{
-			const Real inv = 1.0f / (Real)sqrt((double)len2);
-			m_lineStep.x = axis.X * inv * speed;
-			m_lineStep.y = axis.Y * inv * speed;
-			m_lineStep.z = axis.Z * inv * speed;
-		}
-	}
+	Object *obj = getObject();
+	const Coord3D &at = *obj->getPosition();
+	Vector3 way(place.x - at.x, place.y - at.y, place.z - at.z);
+	way.Normalize();
+	Matrix3D turned;
+	turned.buildTransformMatrix(Vector3(at.x, at.y, at.z), way);
+	obj->setTransformMatrix(&turned);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::lineAdvance()
-{
-	if (!m_lineOn || m_lineDone || TheGameLogic->getFrame() <= m_birthFrame)
-		return;
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-	const Real gz = m_lineGoal.z - m_lineNow.z, gy = m_lineGoal.y - m_lineNow.y, gx = m_lineGoal.x - m_lineNow.x;
-	if (d->m_minTargetDistance * d->m_minTargetDistance >= (gz * gz + gy * gy) + gx * gx)
-	{
-		m_linePrev = m_lineNow;
-		m_lineDone = TRUE;
-		return;
-	}
-	if (d->m_lineAccel != 0.0f && m_lineSpeed != 0.0f)
-	{
-		const Real old = m_lineSpeed, sum = old + d->m_lineAccel, top = d->m_lineTerminal;
-		const Bool slowing = top < d->m_lineMuzzle;
-		m_lineSpeed = (slowing ? top <= sum : sum <= top) ? sum : top;
-		const Real k = m_lineSpeed / old;
-		m_lineStep.x *= k;
-		m_lineStep.y *= k;
-		m_lineStep.z *= k;
-	}
-	m_linePrev = m_lineNow;
-	m_lineNow.x += m_lineStep.x;
-	m_lineNow.y += m_lineStep.y;
-	m_lineNow.z += m_lineStep.z;
-	++m_lineSteps;
-}
-
+/** its machine enters state 1. A bomb (6EA550, E1) has its InitialSpeed, and when a bridge is over or under it its goal is the deck there
+	* (85FE30: the first of them; after them it asks the walls and the map's other decks, 692290, not here). A shell (709680, 6EA4A0, E1 + E2) goes the way its nose points, not to its goal, in a whole number of
+	* steps for that way, none shorter than MuzzleVelocity */
 //-------------------------------------------------------------------------------------------------
-Bool RA3ProjectileUpdate::lineFlightOn() const
-{
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-	return d->m_stateMachine == RA3ProjectileUpdateModuleData::SM_STRAIGHT_LINE_PROJECTILE &&
-		d->m_lineMuzzle > 0.0f && ra3StraightProjOn();
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::lineFly(const Coord3D &aim)
+void RA3ProjectileUpdate::start(const Coord3D &goal, const Coord3D &from)
 {
 	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
 	Object *obj = getObject();
-	m_lineFlying = TRUE;
+	const Coord3D &at = *obj->getPosition();
+	m_flightPathStart = at;
+	m_flightPathEnd = goal;
+	m_launchFrom = from;
 	m_birthFrame = TheGameLogic->getFrame();
-	m_flightPath.clear();
-	m_flightPathSegments = 0;
-	m_currentFlightPathStep = 0;
-	m_flightPathStart = m_lineNow;
-	m_flightPathEnd = aim;
-	if (m_lineStep.x * m_lineStep.x + m_lineStep.y * m_lineStep.y + m_lineStep.z * m_lineStep.z > 0.0f)
+	m_stage = STAGE_MOVING;
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	if (d->m_stateMachine == RA3ProjectileUpdateModuleData::SM_BOMB_PROJECTILE)
 	{
-		Vector3 dir(m_lineStep.x, m_lineStep.y, m_lineStep.z);
-		dir.Normalize();
-		Matrix3D mtx;
-		mtx.buildTransformMatrix(Vector3(m_lineNow.x, m_lineNow.y, m_lineNow.z), dir);
-		obj->setTransformMatrix(&mtx);
+		m_bombSpeed = d->m_bombInitialSpeed;
+		m_bombTurned = 0.0f;
+		for (Bridge *bridge = TheTerrainLogic->getFirstBridge(); bridge != nullptr; bridge = bridge->getNext())
+		{
+			if (!bridge->isPointOnBridge(&at))
+				continue;
+			m_flightPathEnd.set(at.x, at.y, bridge->getBridgeHeight(&at, nullptr));
+			break;
+		}
+		return;
 	}
-	obj->setLayer(TheTerrainLogic->getHighestLayerForDestination(&m_lineNow));
-	if (PhysicsBehavior *physics = obj->getPhysics())
-	{
-		physics->scrubVelocity2D(0.0f);
-		physics->scrubVelocityZ(0.0f);
-	}
-	if (logDetonations())
-		fprintf(stderr, "[ra3projectile] frame %u %s %u flies straight from %.1f %.1f %.1f to %.1f %.1f %.1f, %.2f a frame\n",
-			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_lineNow.x, m_lineNow.y,
-			m_lineNow.z, aim.x, aim.y, aim.z, m_lineSpeed);
-	if (ra3LineLog())
-		fprintf(stderr, "[ra3line] frame %u %s %u launch at %.4f %.4f %.4f goal %.4f %.4f %.4f step %.6f %.6f %.6f speed %.6f muzzle %.4f accel %.4f terminal %.4f min %.4f victim %u\n",
-			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_lineNow.x, m_lineNow.y,
-			m_lineNow.z, aim.x, aim.y, aim.z, m_lineStep.x, m_lineStep.y, m_lineStep.z, m_lineSpeed, d->m_lineMuzzle,
-			d->m_lineAccel, d->m_lineTerminal, d->m_minTargetDistance, (unsigned)m_victimID);
+	Coord3D way = goal;
+	way.sub(at);
+	const Real length = way.length(), steps = d->m_lineMuzzle != 0.0f ? floorf(length / d->m_lineMuzzle) : 0.0f;
+	m_lineSpeed = steps != 0.0f ? length / steps : length;
+	Vector3 nose = obj->getTransformMatrix()->Get_X_Vector();
+	nose.Normalize();
+	m_lineStep.set(nose.X * m_lineSpeed, nose.Y * m_lineSpeed, nose.Z * m_lineSpeed);
 }
 
 //-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3ProjectileUpdate::lineUpdate()
+/// 6EA3E0 (E1): no further than MinTargetDistance from its goal
+//-------------------------------------------------------------------------------------------------
+Bool RA3ProjectileUpdate::isAtItsGoal() const
 {
+	Coord3D way = m_flightPathEnd;
+	way.sub(*getObject()->getPosition());
+	const Real enough = getRA3ProjectileUpdateModuleData()->m_minTargetDistance;
+	return way.lengthSqr() <= enough * enough;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7D3BE0 (E1, E2): a frame of a bomb's fall; TRUE: that was it. It asks before it moves: as low as MinDetonationHeight (709610: over the
+	* water, the ground, or its bridge), touching its target (6FBE70), at its goal. Then faster by Acceleration up to TerminalVelocity,
+	* straight down (6EA600: what one of the OCL's wrecks has sideways is RA3ShipSlowDeathBehavior's), and its nose down by
+	* RotationSpeedPerSecond until TerminalRotation (7B56C0). (Not here: 7D3B60, an EncloseBehavior it falls into, not in the data) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3ProjectileUpdate::fall()
+{
+	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
 	Object *obj = getObject();
-	const UnsignedInt now = TheGameLogic->getFrame();
-	if (m_hasDetonated || now <= m_birthFrame)
-		return UPDATE_SLEEP_NONE;
-	if (m_lineDone)
+	Coord3D at = *obj->getPosition();
+	Real under;
+	if (obj->getLayer() > LAYER_GROUND)
+		under = TheTerrainLogic->getLayerHeight(at.x, at.y, obj->getLayer());
+	else if (!TheTerrainLogic->isUnderwater(at.x, at.y, &under))
+		under = TheTerrainLogic->getGroundHeight(at.x, at.y);
+	if (d->m_minDetonationHeight >= at.z - under)
+		return TRUE;
+	const Object *target = TheGameLogic->findObjectByID(m_victimID);
+	if ((target != nullptr && RA3ContactManager::meet(target, obj, 0)) || isAtItsGoal())
+		return TRUE;
+
+	m_bombSpeed = min(m_bombSpeed + d->m_bombAccel, d->m_bombTerminal);
+	at.z -= m_bombSpeed;
+	Matrix3D turned = *obj->getTransformMatrix();
+	if (d->m_bombRotSpeed != 0.0f && m_bombTurned < d->m_bombTerminalRot)
 	{
-		goOff7ABC50(*obj->getPosition(), "DetonateState: its flight done", nullptr);
-		if (ra3LineLog())
-		{
-			const Object *victim = TheGameLogic->findObjectByID(m_victimID);
-			fprintf(stderr, "[ra3line] frame %u %s %u off at %.4f %.4f %.4f goal %.4f %.4f %.4f victim %u at %.4f %.4f %.4f\n", now,
-				obj->getTemplate()->getName().str(), (unsigned)obj->getID(), obj->getPosition()->x, obj->getPosition()->y,
-				obj->getPosition()->z, m_lineGoal.x, m_lineGoal.y, m_lineGoal.z, (unsigned)m_victimID,
-				victim ? victim->getPosition()->x : 0.0f, victim ? victim->getPosition()->y : 0.0f, victim ? victim->getPosition()->z : 0.0f);
-		}
-		return UPDATE_SLEEP_NONE;
+		const Real by = d->m_bombRotSpeed / LOGICFRAMES_PER_SECONDS_REAL;
+		m_bombTurned += by;
+		turned.Rotate_Y(DETMATH_sinf(by), DETMATH_cosf(by));
 	}
-	lineAdvance();
-	const char *due = nullptr;
-	if (m_lineDone)
-		due = "within its MinTargetDistance";
-	else
+	turned.Set_Translation(Vector3(at.x, at.y, at.z));
+	obj->setTransformMatrix(&turned);
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7096D0, then its way out of the state 7FDD60 (E1): a frame of a shell's flight; TRUE: that was it. Not before its delay is over
+	* (6DAAA0). At its goal it stays; else faster (or slower) by Acceleration up (down) to TerminalVelocity, a step on, and past its goal
+	* (behind its nose) that was the last one. It asks neither the ground nor what it flies into */
+//-------------------------------------------------------------------------------------------------
+Bool RA3ProjectileUpdate::flyOn()
+{
+	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
+	Object *obj = getObject();
+	if (TheGameLogic->getFrame() >= m_holdUntil)
 	{
-		obj->setPosition(&m_lineNow);
-		obj->setLayer(TheTerrainLogic->getHighestLayerForDestination(&m_lineNow));
-		if (PhysicsBehavior *physics = obj->getPhysics())
+		if (isAtItsGoal())
+			return TRUE;
+		if (d->m_lineAccel != 0.0f)
 		{
-			physics->scrubVelocity2D(0.0f);
-			physics->scrubVelocityZ(0.0f);
+			const Real before = m_lineSpeed, faster = before + d->m_lineAccel;
+			m_lineSpeed = d->m_lineTerminal < d->m_lineMuzzle ? max(faster, d->m_lineTerminal) : min(faster, d->m_lineTerminal);
+			m_lineStep.scale(m_lineSpeed / before);
 		}
-		const Real ahead = ((m_lineGoal.x - m_lineNow.x) * m_lineStep.x + (m_lineGoal.y - m_lineNow.y) * m_lineStep.y) +
-			(m_lineGoal.z - m_lineNow.z) * m_lineStep.z;
+		Coord3D at = *obj->getPosition();
+		at.add(m_lineStep);
+		obj->setPosition(&at);
+		++m_lineSteps;
 		if (ra3LineLog())
-			fprintf(stderr, "[ra3line] frame %u %s %u step %u at %.4f %.4f %.4f speed %.6f ahead %.6f\n", now, obj->getTemplate()->getName().str(),
-				(unsigned)obj->getID(), m_lineSteps, m_lineNow.x, m_lineNow.y, m_lineNow.z, m_lineSpeed, ahead);
-		if (ahead < 0.0f)
-		{
-			m_lineDone = TRUE;
-			due = "past its target point";
-		}
+			fprintf(stderr, "[ra3line] frame %u %s %u step %u at %.4f %.4f %.4f speed %.6f\n", TheGameLogic->getFrame(),
+				obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_lineSteps, at.x, at.y, at.z, m_lineSpeed);
 	}
-	if (due != nullptr)
-	{
-		if (logDetonations())
-			fprintf(stderr, "[ra3projectile] frame %u %s %u %s: due at its next update\n", now, obj->getTemplate()->getName().str(),
-				(unsigned)obj->getID(), due);
-		if (ra3LineLog())
-			fprintf(stderr, "[ra3line] frame %u %s %u due (%s) at %.4f %.4f %.4f\n", now, obj->getTemplate()->getName().str(),
-				(unsigned)obj->getID(), due, m_lineNow.x, m_lineNow.y, m_lineNow.z);
-	}
+	const Coord3D &at = *obj->getPosition();
+	const Vector3 nose = obj->getTransformMatrix()->Get_X_Vector();
+	return nose.Z * (m_flightPathEnd.z - at.z) + nose.Y * (m_flightPathEnd.y - at.y) + nose.X * (m_flightPathEnd.x - at.x) < 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 6DAB20 (E1): its machine, a frame. It goes off the frame after its flight is over (6EA390) */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3ProjectileUpdate::statesUpdate()
+{
+	if (m_stage == STAGE_NONE || m_captured)	// (6F4D90: a black hole armor has it)
+		return UPDATE_SLEEP_FOREVER;
+	if (m_stage == STAGE_OVER)
+		goOff("its flight over", nullptr);
+	else if (getRA3ProjectileUpdateModuleData()->m_stateMachine == RA3ProjectileUpdateModuleData::SM_BOMB_PROJECTILE ? fall() : flyOn())
+		m_stage = STAGE_OVER;
 	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7ABC50 (E1): it goes off. A shell without MAGNETIZED is put at its goal first, and on its target when it does not touch that there. Its
+	* warhead about the place; its target is hit itself only when it is a bridge's part (7192F0). Then it dies, by a death only a DeathTypes
+	* of ALL takes (33; DETONATED here: every one in the data that dies so has ALL) */
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectileUpdate::goOff(const char *why, const Object *by)
+{
+	Object *obj = getObject();
+	if (m_hasDetonated)
+		return;
+	m_hasDetonated = TRUE;
+	m_stage = STAGE_NONE;
+	const Object *target = TheGameLogic->findObjectByID(m_victimID);
+	if (m_detonationWeaponTmpl != nullptr)
+	{
+		if (getRA3ProjectileUpdateModuleData()->m_stateMachine == RA3ProjectileUpdateModuleData::SM_STRAIGHT_LINE_PROJECTILE && !m_magnetized)
+		{
+			obj->setPosition(&m_flightPathEnd);
+			if (target != nullptr && !RA3ContactManager::meet(target, obj, 0))
+				obj->setPosition(target->getPosition());
+		}
+		if (target == nullptr && m_direct)	// (75A7B2: a shot at a bridge's part that missed keeps it as its victim)
+			target = TheGameLogic->findObjectByID(m_storedTargetID);
+		const Bool onIt = RA3ProjectileEnd::ra3BridgePartDirect(target);
+		RA3ProjectileEnd::log(obj, why, by);
+		RA3ProjectileEnd end(onIt ? target->getID() : INVALID_ID, obj->getPosition(), onIt);
+		end.ra3SetShot(obj->getID(), m_hitShieldFlag);
+		TheWeaponStore->handleProjectileDetonation(m_detonationWeaponTmpl, obj, obj->getPosition(), m_extraBonusFlags);
+	}
+	DamageInfo death;
+	death.in.m_damageType = DAMAGE_UNRESISTABLE;
+	death.in.m_deathType = DEATH_DETONATED;
+	death.in.m_sourceID = INVALID_ID;
+	death.in.m_amount = obj->getBodyModule()->getMaxHealth();
+	death.in.m_kill = TRUE;
+	obj->attemptDamage(&death);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** what a FlingObject throws (75D740, E1): its delay (6DAAA0), its nose to where it goes, and off with itself as the shooter and without a
+	* weapon: it flies as its own MoveInStraightLine says, not at the nugget's Speed. GGC_RA3_PROJECTILE_STATES_OLD=1: at that speed */
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectileUpdate::ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames)
+{
+	if (!ownStates())
+	{
+		ra3LaunchFlungOld(to, speed, delayFrames);
+		return;
+	}
+	const Object *obj = getObject();
+	m_holdUntil = TheGameLogic->getFrame() + delayFrames;
+	m_launcherID = obj->getID();
+	m_flungActive = TRUE;
+	turnTo(to);
+	start(to, *obj->getPosition());
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ProjectileUpdate::ra3FlungTo(Coord3D &out) const
+{
+	if (m_flungActive)
+		out = m_flightPathEnd;
+	return m_flungActive;
+}
+
+//=================================================================================================
+// Its interfaces
+//=================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectileUpdate::projectileLaunchAtObjectOrPosition(const Object *victim, const Coord3D *victimPos, const Object *launcher,
+	WeaponSlotType wslot, Int specificBarrelToUse, const WeaponTemplate *detWeap, const ParticleSystemTemplate *exhaustSysOverride)
+{
+	if (ownStates())
+		takeOff(victim, victimPos, launcher, wslot, specificBarrelToUse, detWeap);
+	else
+		projectileLaunchAtObjectOrPositionOld(victim, victimPos, launcher, wslot, specificBarrelToUse, detWeap, exhaustSysOverride);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectileUpdate::projectileFireAtObjectOrPosition(const Object *victim, const Coord3D *victimPos, const WeaponTemplate *detWeap,
+	const ParticleSystemTemplate *exhaustSysOverride)
+{
+	if (!ownStates())
+		projectileFireAtObjectOrPositionOld(victim, victimPos, detWeap, exhaustSysOverride);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (C1F1D0, E2) it has no collide interface: only its own fall looks for its target
+Bool RA3ProjectileUpdate::projectileHandleCollision(Object *other)
+{
+	return ownStates() ? TRUE : projectileHandleCollisionOld(other);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7D3BE0 (E1): it looks for what it hits in its own update: one with a state machine. GGC_RA3_BOMB_TOUCH_OLD=1: it is told
+Bool RA3ProjectileUpdate::asksItself() const
+{
+	if (ownStates())
+		return TRUE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BOMB_TOUCH_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && !m_flungActive &&
+		getRA3ProjectileUpdateModuleData()->m_stateMachine != RA3ProjectileUpdateModuleData::SM_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3ProjectileUpdate::update()
+{
+	return ownStates() ? statesUpdate() : updateOld();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 6DAB30 (E1): its step for the shields: from where it was at the start of the frame before (+0x21C) to where it is */
+//-------------------------------------------------------------------------------------------------
 Bool RA3ProjectileUpdate::ra3SweepSegment(Coord3D &from, Coord3D &to) const
 {
-	if (m_hasDetonated)
-		return FALSE;
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-	if (d->m_stateMachine < 0)
-	{
-		const Int n = (Int)m_flightPath.size();
-		if (n == 0)
-			return FALSE;
-		Int i = m_currentFlightPathStep;
-		if (i >= n)
-			i = n - 1;
-		const Int j = i <= 0 ? 0 : i - 1;
-		from = m_flightPath[j];
-		to = m_flightPath[i];
-		return TRUE;
-	}
-	if (d->m_stateMachine == RA3ProjectileUpdateModuleData::SM_STRAIGHT_LINE_PROJECTILE && m_lineOn && !m_captured)
-	{
-		from = m_linePrev;
-		to = m_lineNow;
-		return TRUE;
-	}
+	if (!ownStates())
+		return ra3SweepSegmentOld(from, to);
 	from = RA3ObjectExtension::poseLast(getObject());
 	to = *getObject()->getPosition();
-	return TRUE;
+	return !m_hasDetonated;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (772C40, E1) a shield has it: there, HIT_SHIELD_SPHERE, and off
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectileUpdate::ra3ShieldGoOff(const Coord3D &at, ObjectID shieldOwner)
+{
+	if (m_hasDetonated)
+		return;
+	const Object *owner = TheGameLogic->findObjectByID(shieldOwner);
+	m_hitShieldFlag = TRUE;
+	moveTo(at);
+	if (ownStates())
+		goOff("ran into a shield's sphere", owner);
+	else
+		goOff7ABC50Old(at, "ran into a shield's sphere", owner);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7AB430, E1) a black hole armor lets it go: MAGNETIZED is off already, so a shell goes off at its goal
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectileUpdate::ra3MagnetRelease()
+{
+	m_magnetized = FALSE;
+	if (ownStates())
+		goOff("let go by a black hole armor", nullptr);
+	else if (!m_hasDetonated)
+		goOff7ABC50Old(*getObject()->getPosition(), "let go by a black hole armor", nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// only with GGC_RA3_MAGNET_PULL_OLD=1 (RA3MagneticEffectUpdate)
+void RA3ProjectileUpdate::ra3Redirect(const Object *victim)
+{
+	if (!ownStates())
+		ra3RedirectOld(victim);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -810,59 +524,7 @@ void RA3ProjectileUpdate::moveTo(const Coord3D &at)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::goOff7ABC50(const Coord3D &at, const char *why, const Object *by)
-{
-	if (m_hasDetonated)
-		return;
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-	Object *obj = getObject();
-	m_captured = TRUE;
-	Coord3D where = at;
-	if (d->m_stateMachine == RA3ProjectileUpdateModuleData::SM_STRAIGHT_LINE_PROJECTILE && !m_magnetized)
-	{
-		where = m_lineOn ? m_lineGoal : m_flightPathEnd;
-		const Object *victim = TheGameLogic->findObjectByID(m_victimID);
-		const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-		if (victim != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(victim, "NOT_IN_WORLD"))
-			victim = nullptr;
-		if (victim != nullptr)
-		{
-			Bool apart = TRUE;
-			if (ra3StraightProjOn())
-			{
-				obj->setPosition(&where);
-				apart = !ThePartitionManager->geomCollidesWithGeom(obj->getPosition(), obj->getGeometryInfo(), obj->getOrientation(),
-					victim->getPosition(), victim->getGeometryInfo(), victim->getOrientation());
-			}
-			if (apart)
-				where = *victim->getPosition();
-		}
-	}
-	if (m_bombFalling)
-	{
-		m_bombPos = where;
-		bombGoOff(why);
-	}
-	else
-	{
-		obj->setPosition(&where);
-		logDetonation(obj, why, by);
-		detonate();
-	}
-	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::ra3ShieldGoOff(const Coord3D &at, ObjectID shieldOwner)
-{
-	if (m_hasDetonated)
-		return;
-	moveTo(at);
-	m_hitShieldFlag = TRUE;
-	goOff7ABC50(at, "ran into a shield's sphere", TheGameLogic->findObjectByID(shieldOwner));
-}
-
+/** 723A10 (E1): a black hole armor draws it: towards the armor, turning from its way (719F50), the faster the nearer; there it goes off */
 //-------------------------------------------------------------------------------------------------
 Int RA3ProjectileUpdate::ra3MagnetPull(const Object *armor, Real minPull, Real maxPull)
 {
@@ -875,7 +537,7 @@ Int RA3ProjectileUpdate::ra3MagnetPull(const Object *armor, Real minPull, Real m
 	const Real ref = (Real)sqrt(lx * lx + ly * ly + lz * lz);
 	m_captured = TRUE;
 	Coord3D v;
-	RA3ObjectExtension::poseVelocity(obj, v, m_stepFrame == now);
+	RA3ObjectExtension::poseVelocity(obj, v, m_stepFrame == now && !ownStates());	// (6FD340: it says nowhere where it will be next)
 	const Real vv = (v.y * v.y + v.z * v.z) + v.x * v.x;
 	const Real speed = (Real)sqrt((double)vv);
 	Coord3D dv;
@@ -949,336 +611,14 @@ Int RA3ProjectileUpdate::ra3MagnetPull(const Object *armor, Real minPull, Real m
 		return 1;
 	}
 	moveTo(*a);
+	if (ownStates())
+	{
+		goOff("pulled onto a black hole armor", armor);	// (723D5B: the interface's slot 3, 6DAB90)
+		return 2;
+	}
 	m_victimID = armor->getID();
-	goOff7ABC50(*a, "pulled onto a black hole armor", armor);
+	goOff7ABC50Old(*a, "pulled onto a black hole armor", armor);
 	return 2;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::ra3MagnetRelease()
-{
-	m_magnetized = FALSE;
-	if (m_hasDetonated)
-		return;
-	goOff7ABC50(*getObject()->getPosition(), "let go by a black hole armor", nullptr);
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ProjectileUpdate::bombFallOn() const
-{
-	if (!getRA3ProjectileUpdateModuleData()->m_bombFall || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BOMB_FALL_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::bombLaunch(const Coord3D &aim)
-{
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-	Object *obj = getObject();
-	m_bombFalling = TRUE;
-	m_bombTouched = FALSE;
-	m_bombDue = 0;
-	m_bombLaunchFrame = TheGameLogic->getFrame();
-	m_bombSpeed = d->m_bombInitialSpeed;
-	m_bombTurned = 0.0f;
-	m_bombPos = *obj->getPosition();
-	m_bombTarget = m_bombPos;
-	m_bombTarget.z = TheTerrainLogic->getGroundHeight(m_bombPos.x, m_bombPos.y);
-	if (d->m_launchAtTargetPos)
-	{
-		Vector3 dir(aim.x - m_bombPos.x, aim.y - m_bombPos.y, aim.z - m_bombPos.z);
-		if (dir.Length2() > 0.0001f)
-		{
-			dir.Normalize();
-			Matrix3D mtx;
-			mtx.buildTransformMatrix(Vector3(m_bombPos.x, m_bombPos.y, m_bombPos.z), dir);
-			obj->setTransformMatrix(&mtx);
-		}
-	}
-	obj->setLayer(TheTerrainLogic->getHighestLayerForDestination(&m_bombPos));
-	m_flightPath.clear();
-	m_flightPathSegments = 0;
-	m_currentFlightPathStep = 0;
-	m_flightPathStart = m_bombPos;
-	m_flightPathEnd = m_bombTarget;
-	if (PhysicsBehavior *physics = obj->getPhysics())
-	{
-		physics->scrubVelocity2D(0.0f);
-		physics->scrubVelocityZ(0.0f);
-	}
-	if (logDetonations())
-	{
-		fprintf(stderr, "[ra3projectile] frame %u %s %u falls from %.1f %.1f %.1f (height %.1f), its target point %.1f %.1f %.1f\n",
-			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_bombPos.x, m_bombPos.y,
-			m_bombPos.z, bombHeight(), m_bombTarget.x, m_bombTarget.y, m_bombTarget.z);
-		const Object *by = TheGameLogic->findObjectByID(m_launcherID);
-		if (by != nullptr)
-		{
-			const Coord3D *at = by->getPosition();
-			const Real cs = DETMATH_cosf(by->getOrientation()), sn = DETMATH_sinf(by->getOrientation());
-			const Real ex = m_bombPos.x - at->x, ey = m_bombPos.y - at->y;
-			fprintf(stderr, "[ra3projectile] frame %u %s %u dropped by %s %u at %.2f %.2f %.2f facing %.4f: %.3f ahead of it, %.3f aside, %.3f under it\n",
-				TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), by->getTemplate()->getName().str(),
-				(unsigned)by->getID(), at->x, at->y, at->z, by->getOrientation(), ex * cs + ey * sn, ey * cs - ex * sn, at->z - m_bombPos.z);
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-Real RA3ProjectileUpdate::bombHeight() const
-{
-	const PathfindLayerEnum layer = getObject()->getLayer();
-	Real floorZ = TheTerrainLogic->getLayerHeight(m_bombPos.x, m_bombPos.y, layer);
-	Real waterZ;
-	if (layer == LAYER_GROUND && TheTerrainLogic->isUnderwater(m_bombPos.x, m_bombPos.y, &waterZ) && waterZ > floorZ)
-		floorZ = waterZ;
-	return m_bombPos.z - floorZ;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::bombGoOff(const char *why)
-{
-	Object *obj = getObject();
-	obj->setPosition(&m_bombPos);
-	logDetonation(obj, why, nullptr);
-	detonate();
-}
-
-static const char *bombDueWhy(Int why)
-{
-	switch (why)
-	{
-		case 1: return "fell to its MinDetonationHeight";
-		case 2: return "ran into its target";
-		default: return "at its target point";
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ProjectileUpdate::bombDueNow(Int why)
-{
-	m_bombDue = why;
-	m_bombPrev = m_bombPos;
-	if (logDetonations())
-		fprintf(stderr, "[ra3projectile] frame %u %s %u %s: due at its next update\n", TheGameLogic->getFrame(),
-			getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), bombDueWhy(why));
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3ProjectileUpdate::asksItself() const
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BOMB_TOUCH_OLD");
-	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') &&
-		getRA3ProjectileUpdateModuleData()->m_stateMachine != RA3ProjectileUpdateModuleData::SM_NONE;
-}
-
-//-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3ProjectileUpdate::bombUpdate()
-{
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-	Object *obj = getObject();
-	if (m_hasDetonated || TheGameLogic->getFrame() <= m_bombLaunchFrame)
-		return UPDATE_SLEEP_NONE;
-	Coord3D atShield;
-	if (m_bombStepped && RA3ShieldSphereUpdate::ra3SweepHit(obj, m_bombPrev, m_bombPos, atShield))
-	{
-		m_bombPos = atShield;
-		bombGoOff("ran into a shield's sphere");
-		return UPDATE_SLEEP_NONE;
-	}
-	if (m_bombDue != 0)
-	{
-		bombGoOff(bombDueWhy(m_bombDue));
-		return UPDATE_SLEEP_NONE;
-	}
-	if (bombHeight() <= d->m_minDetonationHeight)
-	{
-		bombDueNow(1);
-		return UPDATE_SLEEP_NONE;
-	}
-	const Object *bombTarget = TheGameLogic->findObjectByID(m_victimID);
-	if (bombTarget != nullptr && (asksItself() ? RA3ContactManager::meet(obj, bombTarget, 0) : m_bombTouched))
-	{
-		bombDueNow(2);
-		return UPDATE_SLEEP_NONE;
-	}
-	const Real dx = m_bombTarget.x - m_bombPos.x, dy = m_bombTarget.y - m_bombPos.y, dz = m_bombTarget.z - m_bombPos.z;
-	if (dx * dx + dy * dy + dz * dz <= d->m_minTargetDistance * d->m_minTargetDistance)
-	{
-		bombDueNow(3);
-		return UPDATE_SLEEP_NONE;
-	}
-	m_bombSpeed = m_bombSpeed + d->m_bombAccel;
-	if (m_bombSpeed > d->m_bombTerminal)
-		m_bombSpeed = d->m_bombTerminal;
-	m_bombPrev = m_bombPos;
-	m_bombStepped = TRUE;
-	m_bombPos.z -= m_bombSpeed;
-	Matrix3D mtx = *obj->getTransformMatrix();
-	if (d->m_bombRotSpeed != 0.0f && m_bombTurned < d->m_bombTerminalRot)
-	{
-		const Real step = d->m_bombRotSpeed * (1.0f / 15.0f);
-		m_bombTurned += step;
-		mtx.Rotate_Y(DETMATH_sinf(step), DETMATH_cosf(step));
-	}
-	mtx.Set_Translation(Vector3(m_bombPos.x, m_bombPos.y, m_bombPos.z));
-	obj->setTransformMatrix(&mtx);
-	obj->setLayer(TheTerrainLogic->getHighestLayerForDestination(&m_bombPos));
-	if (PhysicsBehavior *physics = obj->getPhysics())
-	{
-		physics->scrubVelocity2D(0.0f);
-		physics->scrubVelocityZ(0.0f);
-	}
-	return UPDATE_SLEEP_NONE;
-}
-
-//-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3ProjectileUpdate::update()
-{
-	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
-
-	if (m_flungActive)
-		return flungUpdate();
-	if (m_launcherID == INVALID_ID && !m_bombFalling && !m_lineFlying && m_flightPath.empty())
-		return UPDATE_SLEEP_FOREVER;
-	if (m_captured)
-		return UPDATE_SLEEP_NONE;
-	m_stepFrame = TheGameLogic->getFrame();
-	if (!m_lineFlying)
-		lineAdvance();
-
-	if (m_lifespanFrame != 0 && TheGameLogic->getFrame() >= m_lifespanFrame)
-	{
-		logDetonation(getObject(), "its lifetime ran out", nullptr);
-		detonate();
-		return UPDATE_SLEEP_NONE;
-	}
-
-	if (m_bombFalling)
-		return bombUpdate();
-	if (m_lineFlying)
-		return lineUpdate();
-
-	if (m_currentFlightPathStep >= (Int)m_flightPath.size())
-	{
-		if (m_hasLocalAim)
-		{
-			Coord3D at = m_flightPathEnd;
-			if (!ra3ContactEndOn() && !m_aimFixed)
-				if (const Object *victim = TheGameLogic->findObjectByID(m_victimID))
-					ra3ContactLocalToWorld(victim, m_localAim, at);
-			getObject()->setPosition(&at);
-		}
-		logDetonation(getObject(), "at the end of its flight", nullptr);
-		detonate();
-		return UPDATE_SLEEP_NONE;
-	}
-
-	if (m_victimID != INVALID_ID && d->m_flightPathAdjustDistPerFrame > 0.0f)
-	{
-		Object *victim = TheGameLogic->findObjectByID(m_victimID);
-		if (victim && !(m_hasLocalAim && m_aimFixed))
-		{
-			Coord3D newVictimPos;
-			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), newVictimPos);
-			Coord3D ra3Aim;
-			if (m_hasLocalAim)
-				ra3ContactLocalToWorld(victim, m_localAim, newVictimPos);
-			else if (ra3AimAtGeometry(victim, ra3Aim))
-				newVictimPos = ra3Aim;
-			Coord3D delta;
-			delta.x = newVictimPos.x - m_flightPathEnd.x;
-			delta.y = newVictimPos.y - m_flightPathEnd.y;
-			delta.z = newVictimPos.z - m_flightPathEnd.z;
-			Real distVictimMovedSqr = sqr(delta.x) + sqr(delta.y) + sqr(delta.z);
-			if (distVictimMovedSqr > 0.1f)
-			{
-				Real distVictimMoved = sqrtf(distVictimMovedSqr);
-				if (distVictimMoved > d->m_flightPathAdjustDistPerFrame)
-					distVictimMoved = d->m_flightPathAdjustDistPerFrame;
-				delta.normalize();
-				m_flightPathEnd.x += distVictimMoved * delta.x;
-				m_flightPathEnd.y += distVictimMoved * delta.y;
-				m_flightPathEnd.z += distVictimMoved * delta.z;
-				if (!calcFlightPath(false))
-				{
-					detonate();
-					return UPDATE_SLEEP_NONE;
-				}
-			}
-		}
-	}
-
-	Coord3D flightStep = m_flightPath[m_currentFlightPathStep];
-	Real seaZ;
-	if (TheGlobalData->m_ra3Only && m_victimID == INVALID_ID && TheTerrainLogic->isUnderwater(flightStep.x, flightStep.y, &seaZ) &&
-	    flightStep.z < seaZ)
-		flightStep.z = seaZ;
-	if (TheGlobalData->m_ra3Only)
-		if (PhysicsBehavior *physics = getObject()->getPhysics())
-			physics->scrubVelocityZ(0.0f);
-
-	if (d->m_orientToFlightPath && !d->m_tumbleRandomly)
-	{
-		if (m_currentFlightPathStep > 0)
-		{
-			Coord3D prevPos = m_flightPath[m_currentFlightPathStep - 1];
-			Vector3 curDir(flightStep.x - prevPos.x, flightStep.y - prevPos.y, flightStep.z - prevPos.z);
-			curDir.Normalize();
-			Matrix3D orientMtx;
-			orientMtx.buildTransformMatrix(Vector3(flightStep.x, flightStep.y, flightStep.z), curDir);
-			getObject()->setTransformMatrix(&orientMtx);
-		}
-		else
-		{
-			Coord3D prevPos;
-			Coord3D curPos;
-			if (m_flightPath.size() >= 2)
-			{
-				prevPos = m_flightPath[0];
-				curPos = m_flightPath[1];
-			}
-			else
-			{
-				prevPos = m_flightPathStart;
-				curPos = m_flightPathEnd;
-				flightStep = m_flightPathEnd;
-			}
-			Vector3 curDir(curPos.x - prevPos.x, curPos.y - prevPos.y, curPos.z - prevPos.z);
-			curDir.Normalize();
-			Matrix3D orientMtx;
-			orientMtx.buildTransformMatrix(Vector3(flightStep.x, flightStep.y, flightStep.z), curDir);
-			getObject()->setTransformMatrix(&orientMtx);
-		}
-	}
-	else
-	{
-		getObject()->setPosition(&flightStep);
-	}
-
-	PathfindLayerEnum oldLayer = getObject()->getLayer();
-	PathfindLayerEnum newLayer = TheTerrainLogic->getHighestLayerForDestination(getObject()->getPosition());
-	getObject()->setLayer(newLayer);
-
-	if (oldLayer != LAYER_GROUND && newLayer == LAYER_GROUND && !ra3V4AimOn())
-	{
-		Coord3D tmp = *getObject()->getPosition();
-		tmp.z = 9999.0f;
-		PathfindLayerEnum testLayer = TheTerrainLogic->getHighestLayerForDestination(&tmp);
-		if (testLayer == oldLayer)
-		{
-			const Real FUDGE = 2.0f;
-			tmp.z = TheTerrainLogic->getLayerHeight(tmp.x, tmp.y, testLayer) + FUDGE;
-			getObject()->setPosition(&tmp);
-			detonate();
-			return UPDATE_SLEEP_NONE;
-		}
-	}
-
-	++m_currentFlightPathStep;
-	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1290,7 +630,7 @@ void RA3ProjectileUpdate::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3ProjectileUpdate::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// 2: its stage and its delay
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 
@@ -1364,6 +704,21 @@ void RA3ProjectileUpdate::xfer(Xfer *xfer)
 	xfer->xferReal(&m_flungSpeed);
 	xfer->xferUnsignedInt(&m_flungWaitUntil);
 	xfer->xferUnsignedInt(&m_flungLaunchFrame);
+
+	if (version >= 2)
+	{
+		xfer->xferInt(&m_stage);
+		xfer->xferUnsignedInt(&m_holdUntil);
+	}
+	else if (m_hasDetonated || !(m_bombFalling || m_lineFlying))
+		m_stage = STAGE_NONE;
+	else
+	{
+		// (saved in the flight before: its goal is where that one's was)
+		m_stage = m_bombDue != 0 || m_lineDone ? STAGE_OVER : STAGE_MOVING;
+		if (m_lineFlying)
+			m_flightPathEnd = m_lineGoal;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1372,7 +727,9 @@ void RA3ProjectileUpdate::loadPostProcess()
 	UpdateModule::loadPostProcess();
 
 	if (m_flightPathSegments > 0)
-		calcFlightPath(false);
+		calcFlightPathOld(false);
 	if (m_registered)
 		RA3ShieldSphereUpdate::ra3RegisterShot(getObject());
 }
+
+#include "RA3ProjectileUpdateOld.inl"

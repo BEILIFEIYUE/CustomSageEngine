@@ -22,6 +22,7 @@
 #include "GameClient/RA3InGameUI.h"
 #include "GameClient/RA3UI.h"
 
+#include "Common/SageTextCase.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/FileSystem.h"
 #include "Common/GameEngine.h"
@@ -1011,14 +1012,6 @@ int aString(lua_State *L)
 
 std::map<std::string, AudioHandle> g_uiSoundHandles;
 
-std::string lowerSoundKey(const char *s)
-{
-	std::string out = s ? s : "";
-	for (char &c : out)
-		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-	return out;
-}
-
 int aSound(lua_State *L)
 {
 	const char *name = luaL_checkstring(L, 1);
@@ -1029,7 +1022,7 @@ int aSound(lua_State *L)
 		if (TheAudio->isValidAudioEvent(&ev))
 		{
 			const AudioHandle h = TheAudio->addAudioEvent(&ev);
-			g_uiSoundHandles[lowerSoundKey(name)] = h;
+			g_uiSoundHandles[Sage::lowerCase(name)] = h;
 			played = true;
 		}
 	}
@@ -1058,7 +1051,7 @@ int aStopSound(lua_State *L)
 		lua_pushboolean(L, 0);
 		return 1;
 	}
-	const auto it = g_uiSoundHandles.find(lowerSoundKey(name));
+	const auto it = g_uiSoundHandles.find(Sage::lowerCase(name));
 	if (it != g_uiSoundHandles.end())
 	{
 		TheAudio->removeAudioEvent(it->second);

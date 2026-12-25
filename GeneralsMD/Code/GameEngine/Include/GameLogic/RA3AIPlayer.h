@@ -141,6 +141,8 @@ public:
 	/// what it is doing, one line (the report)
 	AsciiString describe() const;
 	/// (R8.8) the ones there are, in the order they were made (the players')
+	/// (779710 -> 8B5700, E1) a building he has taken: a base there is none of his own making (AIBaseType's CAPTURED)
+	void noteCaptured( const Object *building );
 	static std::vector<RA3AIPlayer *> &livePlayers();
 	/// (R8.8) the player it plays
 	const Player *ownerPlayer() const { return m_player; }
@@ -282,6 +284,11 @@ private:
 	void updateStates();
 	void look();
 	Real score( const std::vector<RA3AI::Heuristic> &heuristics );
+	Real stateScore( const RA3AI::StateDef &state );	///< (889960)
+	void payIn( Real amount, const RA3AI::StateDef &budget );	///< (87F4E0)
+	std::set<ObjectID> m_captured;						///< (SAVE, version 12) noteCaptured: a base there is of the kind CAPTURED
+	const Player *firstEnemy() const;					///< (88A7E0)
+	Bool originalValue( const RA3AI::Heuristic &h, Real &out ) const;	///< value()'s, by the original's rule
 	Real value( const RA3AI::Heuristic &h );
 	Real secondsSince( Int countFrom ) const;
 	Real power( Bool own, const RA3AI::Heuristic &h ) const;

@@ -705,7 +705,7 @@ static Bool ra3Code6( const Player *player, const Object *factory, const Product
 
 static Bool ra3UnitDepFails( const Player *player, const Object *factory, const ThingTemplate *unit )
 {
-	if ( unit == nullptr || unit->getBuildable() == BSTATUS_IGNORE_PREREQUISITES )
+	if ( unit == nullptr || RA3GameObjectTemplate::buildableOf( unit ) == BSTATUS_IGNORE_PREREQUISITES )
 		return FALSE;
 	const RA3GameDependency *dep = RA3GameDependency::findForTemplate( unit );
 	if ( dep == nullptr || dep->isEmpty() )
@@ -739,7 +739,7 @@ Bool RA3ProductionUpdate::mayWorkOnUnit( RA3ProductionEntry *entry )
 	Player *player = us->getControllingPlayer();
 	const ThingTemplate *unit = entry->m_objectToProduce;
 
-	if ( unit->getBuildable() == BSTATUS_YES && ra3UnitDepCode( player, us, unit ) != 0 )
+	if ( RA3GameObjectTemplate::buildableOf( unit ) == BSTATUS_YES && ra3UnitDepCode( player, us, unit ) != 0 )
 		for ( RA3ProductionEntry *last = m_productionQueueTail; last != nullptr; last = static_cast<RA3ProductionEntry *>( last->m_prev ) )
 		{
 			const Int code = last->m_type == PRODUCTION_UNIT ? ra3UnitDepCode( player, us, last->m_objectToProduce ) : 0;
@@ -944,6 +944,10 @@ void RA3ProductionUpdate::makeUnit( RA3ProductionEntry *entry, ExitInterface *ex
 		dropEntry( entry );
 		return;
 	}
+	// (7BA770, E1) made with status 149: on till it is out on its path (7F5C30) or takes off (8006A0). GGC_RA3_MADE149_OLD=1: not, as before
+	const char *no149 = GGC_LOGIC_ENV("GGC_RA3_MADE149_OLD");
+	if ( Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( no149 != nullptr && no149[0] == '1' ) )
+		RA3WeaponStatuses::set( unit, "IS_MOVING_TO_RALLY_POINT", TRUE );
 	if ( RA3ObjectExtension::purchasePriceOn() )
 		RA3ObjectExtension::setPurchasePrice( unit, (Real)entry->m_cost );
 	unit->setProducer( us );

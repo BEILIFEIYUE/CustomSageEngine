@@ -39,10 +39,13 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3CollectState.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3ExperienceLevelTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+
+#include <algorithm>
 
 namespace
 {
@@ -134,8 +137,8 @@ void RA3CrateCollide::onCollide(Object *other, const Coord3D *loc, const Coord3D
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (6E6D30, E1) in its order. Not here yet: only one that was sent to fetch it (state 55, 8208F0, puts its id on the crate's list; no
-/// order of ours starts that state), and the rule for CREEP units (83BCF0: no Red Alert 3 unit is one)
+/// (6E6D30, E1) in its order; the last: only one that was sent to fetch it (RA3CollectState), not whoever comes by. Not here: the rule
+/// for CREEP units (83BCF0: no Red Alert 3 unit is one)
 Bool RA3CrateCollide::isValidToExecute(const Object *other) const
 {
 	if (!ownPickup())
@@ -169,7 +172,24 @@ Bool RA3CrateCollide::isValidToExecute(const Object *other) const
 	}
 	if (d->m_pickupScience != nullptr && player != nullptr && !RA3Player::of(player)->hasRA3Tech(d->m_pickupScience))
 		return FALSE;		// Uprising's PickupScience
-	return !crate->isDestroyed();
+	if (crate->isDestroyed())
+		return FALSE;
+	return !RA3Collect::on() || std::find(m_expected.begin(), m_expected.end(), other->getID()) != m_expected.end();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// each time it is told, once more (765D40 does not look whether it is there)
+void RA3CrateCollide::expect(ObjectID id)
+{
+	m_expected.push_back(id);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3CrateCollide::forget(ObjectID id)
+{
+	const std::vector<ObjectID>::iterator it = std::find(m_expected.begin(), m_expected.end(), id);
+	if (it != m_expected.end())
+		m_expected.erase(it);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -216,12 +236,20 @@ void RA3CrateCollide::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3CrateCollide::xfer(Xfer *xfer)
 {
-	// (765D70, E1) the base, then taken; its list of the ones on their way is not kept here yet. Version 2: taken
-	XferVersion v = 2;
-	xfer->xferVersion(&v, 2);
+	// (765D70, E1) the base, taken, the ones on their way. Version 2: taken; 3: they
+	XferVersion v = 3;
+	xfer->xferVersion(&v, 3);
 	CollideModule::xfer(xfer);
 	if (v >= 2)
 		xfer->xferBool(&m_taken);
+	if (v >= 3)
+	{
+		UnsignedShort count = (UnsignedShort)m_expected.size();
+		xfer->xferUnsignedShort(&count);
+		m_expected.resize(count, INVALID_ID);
+		for (ObjectID &id : m_expected)
+			xfer->xferObjectID(&id);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

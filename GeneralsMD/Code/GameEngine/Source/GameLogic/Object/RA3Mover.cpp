@@ -95,8 +95,17 @@ void RA3MoverGameEnv::pathStepped(float speed)
 		ra3Ai->ra3PathStepped( (Real)speed );
 }
 
+/** 6A7B70 -> 69BB70 (E1): each point of an arc that is tried is looked up, an aircraft's too (one off the map: no arc), and what the unit may go
+	through is not let through here. GGC_RA3_ARC_CELLS_OLD=1: not an aircraft's, and that let through */
 bool RA3MoverGameEnv::isPassable(const RA3MoverVec &p, int layer, int surfaceMask)
 {
+	if (m_obj != nullptr && RA3AIUpdateInterface::ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_ARC_CELLS_OLD") ) && RA3Locomotor::ra3LocoXsdOn( m_obj ) &&
+		TheAI != nullptr && TheAI->pathfinder() != nullptr)
+	{
+		Coord3D at;
+		at.set( p.x, p.y, p.z );
+		return RA3Pathfinder::get()->ra3PointOpen( m_obj, at, layer, (UnsignedInt)surfaceMask ) != FALSE;
+	}
 	if (m_obj == nullptr || !RA3Locomotor::ra3LocoXsdOn( m_obj ) || TheAI == nullptr || TheAI->pathfinder() == nullptr)
 		return true;
 	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of( m_obj );
@@ -108,6 +117,7 @@ bool RA3MoverGameEnv::isPassable(const RA3MoverVec &p, int layer, int surfaceMas
 	return RA3Pathfinder::get()->ra3MoverCellPassable( m_obj, c, layer, (UnsignedInt)surfaceMask ) != FALSE;
 }
 
+/// 6A7B70 -> 6A7380 (E1), the line from the arc's end; not asked for an aircraft (its virtual +628: 6AD3A0)
 bool RA3MoverGameEnv::isLineClear(const RA3MoverVec &from, const RA3MoverVec &to, int layer, int surfaceMask, bool flag)
 {
 	if (m_obj == nullptr || !RA3Locomotor::ra3LocoXsdOn( m_obj ) || TheAI == nullptr || TheAI->pathfinder() == nullptr)
@@ -229,45 +239,13 @@ void RA3Mover::fillCurveParams( const Object *obj, const RA3Locomotor *loco, Rea
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, PF-15 M-26) GGC_RA3_HOVERAIR_OLD=1: the new mover takes a locomotor that flies too (by its appearance
-// only), as before
-static Bool ra3HoverAirOld()
-{
-	return GGC_LOGIC_ENV("GGC_RA3_HOVERAIR_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOVERAIR_OLD")[0] == '1';
-}
-
-//-------------------------------------------------------------------------------------------------
+/// 7D7BA0 (E1): the locomotor moves its object itself, whatever its Appearance. Ours: not without our new physics (PHYS_MOVER), nor with the test
+/// aid GGC_RA3_MOVER_OFF=1
 Bool RA3Mover::handles( const Object *obj, const RA3Locomotor *loco )
 {
-	// (GGC_RA3_MOVER_OFF=1, a test aid: physics on without this mover, to tell its changes from the rest of physics')
-	const Bool off = GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF") && GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF")[0] == '1';
-	if (off || !obj || !loco || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ))
-		return FALSE;
-	return TRUE;
-	if (RA3Pathfinder::ra3Rules4Game() && loco->getLocomotorTemplate()->getRA3Appearance() == RA3_APP_WINGS && wingsOn( obj ))
-		return !( GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD")[0] == '1' );
-	if (hoverFlyOn( obj, loco ))
-		return TRUE;
-	if (obj->getPhysics() == nullptr && RA3Locomotor::ra3NoPhysicsMoverOn() &&
-		loco->getLocomotorTemplate()->getRA3Appearance() == RA3_APP_HOVER)
-		return TRUE;
-	if ((loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0 && !ra3HoverAirOld())
-		return FALSE;
-	switch (loco->getLocomotorTemplate()->getRA3Appearance())
-	{
-	case RA3_APP_TWO_LEGS:
-	case RA3_APP_FOUR_WHEELS:
-	case RA3_APP_HOVER:
-	case RA3_APP_TREADS:
-	case RA3_APP_SHIP:
-		return TRUE;
-	case RA3_APP_HOVER_TANK:
-	case RA3_APP_HORDE:
-	case RA3_APP_HUGE_TWO_LEGS:
-		return RA3Locomotor::ra3LocoXsdOn( obj );
-	default:	// WINGS, OTHER: not in M2's ground batch
-		return FALSE;
-	}
+	const char *off = GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF");
+	return !(off != nullptr && off[0] == '1') && obj != nullptr && loco != nullptr &&
+		OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -432,6 +410,8 @@ Bool RA3Mover::keepsPausedSpeed()
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
+/// Ours: with the status PAUSING 7DCFD0 returns before it touches the locomotor (E1), so its speed (+56) stays. A mover of ours that does not step
+/// in a frame starts from 0, so the frames of a pause are noted
 void RA3Mover::ra3Paused( UnsignedInt frame )
 {
 	const Bool stepped = m_stepFrame != 0 && m_stepFrame + 1 >= frame;
@@ -538,6 +518,7 @@ Int RA3Mover::indexOf( const PathNode *node ) const
 	return -1;
 }
 
+/// 6AD3A0 (E1) makes the curve in the path itself, the straight nodes kept beside it (path +68); ours made apart, put into the path here
 void RA3Mover::writeCurve( Path *path )
 {
 	std::vector<Coord3D> pos;
@@ -753,12 +734,11 @@ static Bool wingsAirNoEndBrake( const Object *obj )
 	{
 		char desc[96] = "";
 		m->describePath( desc, (Int)sizeof(desc) );
-		if (strstr( desc, ":1019" ) != nullptr || strstr( desc, ":1013" ) != nullptr || strstr( desc, ":1010" ) != nullptr)
+		if (strstr( desc, ":1013" ) != nullptr || strstr( desc, ":1010" ) != nullptr)
 			return FALSE;
-		// (800260, E1) 1019 is in 54's child ("mode:54>1019>..."): it takes the flag off, a winged one brakes at its pad.
-		// GGC_RA3_APPROACH_BRAKE_OLD=1: not seen there, it does not brake, as before
-		if (strstr( desc, ">1019" ) != nullptr && RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_APPROACH_BRAKE_OLD") ))
-			return FALSE;
+		// (E1 + E2) 1019 flies to the pad without braking: its enter 800260 takes the flag off, but its child's 1002 is left at once
+		// and 1002's exit (812C80 -> 8009F0) puts it on again for a WINGS locomotor. t38k 1398 / 1401 (E3): 12.000 a frame up to
+		// the last step, the way that is left
 	}
 	return TRUE;
 }
@@ -774,7 +754,7 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 		told = TRUE;
 		fprintf(stderr, "[mover] Red Alert 3's mover on (rules 4, M2): the object goes to %s%s\n", poseS2() ?
 			"the point a step further on (GGC_RA3_MOVER_POSE=S2: Object+552)" : "the pose (S1: the locomotor's matrix, as 7D7BA0)",
-			segmentTangent() ? "; facing along the segment (GGC_RA3_MOVER_TANGENT=segment)" : "");
+			"");
 	}
 	// (not stepped the frame before: a new move; it starts from standing: 7D8120 sets Locomotor+56 to 0 while there is no goal. After a
 	// pause it goes on from the speed it had: 7DCFD0)
@@ -926,6 +906,7 @@ void RA3Mover::log( const Object *obj, const char *what, Real remaining, Bool bl
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 7C1300 puts the step's transform (locomotor +112) on the object; ours asks for it, if it is this frame's
 Bool RA3Mover::takePose( UnsignedInt frame, Coord3D *pos, Real *axisX, Real *axisY ) const
 {
 	if (m_stepFrame == 0 || m_stepFrame != frame)
@@ -966,13 +947,6 @@ void RA3Mover::ra3SlowTo( Real speed, UnsignedInt until )
 Real RA3Mover::ra3SlowedTo( Real top ) const
 {
 	return m_slowUntil != 0 && TheGameLogic->getFrame() <= m_slowUntil ? m_slowTo : top;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3Mover::segmentTangent()
-{
-	const Bool segment = GGC_LOGIC_ENV("GGC_RA3_MOVER_TANGENT") && !strcmp(GGC_LOGIC_ENV("GGC_RA3_MOVER_TANGENT"), "segment");
-	return segment;
 }
 
 //-------------------------------------------------------------------------------------------------

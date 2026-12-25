@@ -58,7 +58,20 @@ public:
 	/// original's flag: the place's 20-unit cell's centre within a dome's RING inner radius (m_ra3RingInnerRadius); =1: by the
 	/// radius (E114's STAND-IN)
 	static const Object *domeAt(const Coord3D &p);
+	/// (7D8EA0, 7D8C40, 7A0900 E1 + E2) the dome an object was in at that dome's last look, every frame; INVALID_ID: none.
+	/// GGC_RA3_ENCLOSE_ZONE_OLD=1: no looks, always none
+	static ObjectID zoneOf(const Object *obj);
+	/// (7D1670 E1) whether the place is in another zone than the object, FALSE with no dome up; dome: the place's (INVALID_ID: outside)
+	static Bool placeInOtherZone(const Object *obj, const Coord3D &place, ObjectID *dome = nullptr);
+	/// (7A0900, 7D8C40 E1) whether a dome ends this shot, asked each frame: it is in a dome's zone that its firer is not in, or it was in its
+	/// firer's and next (a little ahead of it on its way, 7D8C40) is outside. dome: the one that ends it. Not asked by anyone yet
+	static Bool endsShot(const Object *shot, const Object *firer, const Coord3D &next, ObjectID *dome = nullptr);
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
+
+private:
+	void letZoneGo();
+
+	std::vector<ObjectID> m_zone;		///< those it has in its zone (made anew every frame, not saved)
 };

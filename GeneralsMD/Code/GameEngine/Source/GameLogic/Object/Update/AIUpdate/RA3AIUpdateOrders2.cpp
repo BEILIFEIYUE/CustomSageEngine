@@ -107,6 +107,20 @@ Bool RA3AIUpdateInterface::mayBeSent() const
 	return getObject()->isMobile();
 }
 
+/// command 62 (76DF00, E1): may it be sent; the root cleared; the crate its goal; whose order; state 55. FALSE too where the machine has
+/// no such state
+Bool RA3AIUpdateInterface::collect( Object *crate, CommandSourceType cmdSource )
+{
+	SageMachine *root = dynamic_cast<SageMachine *>( getStateMachine() );
+	if (crate == nullptr || !mayBeSent() || root == nullptr || !root->isNative( RA3States::MOVE_TO_AND_COLLECT ))
+		return FALSE;
+	root->clear();
+	root->setGoalObject( crate );
+	setLastCommandSource( cmdSource );
+	root->enterGameState( RA3States::MOVE_TO_AND_COLLECT );
+	return TRUE;
+}
+
 /// (717410, then template +192 bit 26) an order to stay about a place: not for a PROJECTILE either
 Bool RA3AIUpdateInterface::mayBePosted() const
 {

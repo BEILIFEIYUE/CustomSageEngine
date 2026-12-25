@@ -49,6 +49,7 @@ static Bool isOld( const char *value )
 
 Bool RA3AIUpdateInterface::s_ra3SamePathKept = FALSE;
 
+/// Ours, no function of the original's: a switch at 1, and Command & Conquer 3's games, take the old way
 Bool RA3AIUpdateInterface::ra3PathRuleOn( const char *old )
 {
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !isOld( old );

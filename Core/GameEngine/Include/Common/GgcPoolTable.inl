@@ -67,7 +67,7 @@
 { "SageGapState", 64, 32 },	// OpenCNC (rules 4, F0): their states the engine has no class for yet
 { "SageResetState", 32, 32 },	// OpenCNC (rules 4, IDA round 17 17.2.4): their machines' "reset the machine" (999997)
 { "SageEmptyState", 32, 32 },	// OpenCNC (rules 4, F2 part 3, IDA round 19 19.6.3.1): a child machine's number none of its rows is (609B20)
-{ "RA3UnitIdleState", 600, 32 }, { "RA3UnitIdleOldState", 64, 32 }, { "RA3PlainIdleState", 128, 32 },	// OpenCNC (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
+{ "RA3UnitIdleState", 600, 32 }, { "RA3UnitIdleOldState", 64, 32 }, { "RA3PlainIdleState", 128, 32 }, { "RA3DeleteUnitState", 256, 32 }, { "RA3PlainGuardReturnState", 128, 32 }, { "RA3PlainGuardPassState", 128, 32 }, { "RA3PlainGuardIdleState", 128, 32 }, { "RA3PlainGuardState", 128, 32 }, { "RA3MoveToAndDeleteState", 256, 32 },	// OpenCNC (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
 { "RA3UnitBusyState", 600, 32 },
 { "RA3UnitDeadState", 600, 32 }, { "RA3UnitDeadOldState", 64, 32 },
 { "RA3UnitMoveOutOfTheWayState", 600, 32 },	// OpenCNC (rules 4, M3 item 3): 26 and its child's states (RA3FsmTable.cpp)
@@ -1119,3 +1119,4 @@
 { "RA3HordeTransportContain", 32, 16 },
 { "RA3HordeGarrisonContain", 32, 16 },
 { "RA3TunnelContain", 16, 16 },
+{ "RA3CollectState", 64, 32 },

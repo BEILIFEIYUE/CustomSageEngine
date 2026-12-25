@@ -69,18 +69,6 @@ void parseNuggetHide(INI *, void *, void *store, const void *)
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
-void RA3SubObjectsUpgradeModuleData::Nugget::resolveMask() const
-{
-	if (maskInit)
-		return;
-	maskInit = TRUE;
-	mask.clear();
-	if (upgradeName.isNotEmpty() && TheRA3UpgradeCenter != nullptr)
-		if (const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter->findUpgrade(upgradeName))
-			mask = ut->getUpgradeMask();
-}
-
-//-------------------------------------------------------------------------------------------------
 void RA3SubObjectsUpgradeModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	BehaviorModuleData::buildFieldParse(p);
@@ -108,196 +96,129 @@ RA3SubObjectsUpgrade::~RA3SubObjectsUpgrade()
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SubObjectsUpgrade::outerGateAllows( const RA3UpgradeMaskType &keyMask ) const
+/// (759A80, E1) the first of its TriggeredBy that the object or its player holds
+const AsciiString &RA3SubObjectsUpgrade::firstHeld() const
 {
-	const RA3SubObjectsUpgradeModuleData *d = getRA3SubObjectsUpgradeModuleData();
-	RA3UpgradeMaskType outerAct, outerConf;
-	d->m_upgradeMuxData.getUpgradeActivationMasks(outerAct, outerConf);
-	if (outerConf.any() && keyMask.testForAny(outerConf))
-		return FALSE;
-	const Object *obj = getObject();
-	if (outerConf.any())
+	const Object *us = getObject();
+	RA3UpgradeMaskType held = RA3ObjectExtension::completedUpgrades(us);
+	if (const RA3PlayerTechManager *player = RA3Player::techManagerOf(us->getControllingPlayer()))
+		held.set(player->getCompletedUpgradeMask());
+	const RA3UpgradeMuxData &d = getRA3SubObjectsUpgradeModuleData()->m_upgradeMuxData;
+	RA3UpgradeMaskType start, conflict;
+	d.getUpgradeActivationMasks(start, conflict);
+	for (const AsciiString &name : d.m_triggerUpgradeNames)
 	{
-		if (RA3ObjectExtension::completedUpgrades(obj).testForAny(outerConf))
-			return FALSE;
-		if (obj->getControllingPlayer() && RA3Player::techManagerOf(obj->getControllingPlayer()) &&
-		    RA3Player::techManagerOf(obj->getControllingPlayer())->getCompletedUpgradeMask().testForAny(outerConf))
-			return FALSE;
+		const RA3UpgradeTemplate *known = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(name) : nullptr;
+		if (known != nullptr && held.testForAny(known->getUpgradeMask()))
+			return name;
 	}
-	if (outerAct.any())
-	{
-		if (d->m_upgradeMuxData.m_requiresAllTriggers)
-		{
-			if (!keyMask.testForAll(outerAct))
-				return FALSE;
-		}
-		else if (!keyMask.testForAny(outerAct))
-			return FALSE;
-	}
-	return TRUE;
+	return AsciiString::TheEmptyString;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SubObjectsUpgrade::isAlreadyUpgraded() const
+/// (78ADD0) each Nugget of the upgrade it stands for
+template <class F> void RA3SubObjectsUpgrade::eachNuggetOf(const AsciiString &upgrade, F f) const
 {
-	if (m_nuggetActive.empty())
-		return FALSE;
-	for (Bool a : m_nuggetActive)
-		if (!a)
-			return FALSE;
-	return TRUE;
+	for (const RA3SubObjectsUpgradeModuleData::Nugget &n : getRA3SubObjectsUpgradeModuleData()->m_nuggets)
+		if (n.upgradeName.isNotEmpty() && n.upgradeName.compareNoCase(upgrade) == 0)
+			f(n);
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SubObjectsUpgrade::testUpgradeConditions( const RA3UpgradeMaskType &keyMask ) const
+/// (7ACCA0, E1; undone 7ACD60) HideSubObjects away and ShowSubObjects there; undone, each only if the Nugget says so. Its condition of the
+/// model with it. (FadeTime: ours change at once)
+void RA3SubObjectsUpgrade::show(const RA3SubObjectsUpgradeModuleData::Nugget &n, Bool on)
 {
-	if (!outerGateAllows(keyMask))
-		return FALSE;
-	const RA3SubObjectsUpgradeModuleData *d = getRA3SubObjectsUpgradeModuleData();
-	for (size_t i = 0; i < d->m_nuggets.size(); ++i)
+	Object *us = getObject();
+	Drawable *draw = us->getDrawable();
+	const Bool shown = on || n.hideOnRemove, hidden = on || n.unhideOnRemove;
+	if (draw != nullptr && (shown || hidden))
 	{
-		const RA3SubObjectsUpgradeModuleData::Nugget &n = d->m_nuggets[i];
-		n.resolveMask();
-		if (n.upgradeName.isEmpty() || (n.mask.any() && keyMask.testForAll(n.mask)))
-			return TRUE;
-	}
-	return FALSE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3SubObjectsUpgrade::wouldUpgrade( const RA3UpgradeMaskType &keyMask ) const
-{
-	if (!outerGateAllows(keyMask))
-		return FALSE;
-	const RA3SubObjectsUpgradeModuleData *d = getRA3SubObjectsUpgradeModuleData();
-	for (size_t i = 0; i < d->m_nuggets.size(); ++i)
-	{
-		if (i < m_nuggetActive.size() && m_nuggetActive[i])
-			continue;
-		const RA3SubObjectsUpgradeModuleData::Nugget &n = d->m_nuggets[i];
-		n.resolveMask();
-		if (n.upgradeName.isEmpty() || (n.mask.any() && keyMask.testForAll(n.mask)))
-			return TRUE;
-	}
-	return FALSE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3SubObjectsUpgrade::attemptUpgrade( const RA3UpgradeMaskType &keyMask )
-{
-	if (!outerGateAllows(keyMask))
-		return FALSE;
-	const RA3SubObjectsUpgradeModuleData *d = getRA3SubObjectsUpgradeModuleData();
-	if (m_nuggetActive.size() != d->m_nuggets.size())
-		m_nuggetActive.resize(d->m_nuggets.size(), FALSE);
-	Drawable *draw = getObject()->getDrawable();
-	Bool anyActivated = FALSE;
-	Bool updateSubObjects = FALSE;
-	for (size_t i = 0; i < d->m_nuggets.size(); ++i)
-	{
-		if (m_nuggetActive[i])
-			continue;
-		const RA3SubObjectsUpgradeModuleData::Nugget &n = d->m_nuggets[i];
-		n.resolveMask();
-		const Bool matches = n.upgradeName.isEmpty() || (n.mask.any() && keyMask.testForAll(n.mask));
-		if (!matches)
-			continue;
-		m_nuggetActive[i] = TRUE;
-		anyActivated = TRUE;
-		if (draw != nullptr)
-		{
-			for (const AsciiString &name : n.showNames)
-			{
-				draw->showSubObject(name, true);
-				updateSubObjects = TRUE;
-			}
-			for (const AsciiString &name : n.hideNames)
-			{
-				draw->showSubObject(name, false);
-				updateSubObjects = TRUE;
-			}
-		}
-	}
-	if (anyActivated)
-	{
-		d->m_upgradeMuxData.performUpgradeFX(getObject());
-		d->m_upgradeMuxData.muxDataProcessUpgradeRemoval(getObject());
-		if (draw != nullptr && updateSubObjects)
+		const std::vector<AsciiString> &first = on ? n.hideNames : n.showNames, &then = on ? n.showNames : n.hideNames;
+		if (on ? hidden : shown)
+			for (const AsciiString &name : first)
+				draw->showSubObject(name, FALSE);
+		if (on ? shown : hidden)
+			for (const AsciiString &name : then)
+				draw->showSubObject(name, TRUE);
+		if (!first.empty() || !then.empty())
 			draw->updateSubObjects();
 	}
-	return anyActivated;
+	n.customAnim.show(us, on);
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6DB980, E1)
+Bool RA3SubObjectsUpgrade::isAlreadyUpgraded() const
+{
+	return RA3UpgradeMuxData::ownSteps() ? m_executed : isAlreadyUpgradedOld();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (775EF0, E1)
+Bool RA3SubObjectsUpgrade::testUpgradeConditions( const RA3UpgradeMaskType &keyMask ) const
+{
+	return RA3UpgradeMuxData::ownSteps() ? wouldUpgrade(keyMask) : testUpgradeConditionsOld(keyMask);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (775EF0 -> 759D80, E1) one that is drawn, as any other upgrade module
+Bool RA3SubObjectsUpgrade::wouldUpgrade( const RA3UpgradeMaskType &keyMask ) const
+{
+	if (!RA3UpgradeMuxData::ownSteps())
+		return wouldUpgradeOld(keyMask);
+	return !m_executed && getObject()->getDrawable() != nullptr && getRA3SubObjectsUpgradeModuleData()->m_upgradeMuxData.allows(keyMask);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6DBE30 -> 7BDC40, E1) it stands for the first of its upgrades that is held: only the Nuggets of that one
+Bool RA3SubObjectsUpgrade::attemptUpgrade( const RA3UpgradeMaskType &keyMask )
+{
+	if (!RA3UpgradeMuxData::ownSteps())
+		return attemptUpgradeOld(keyMask);
+	if (!wouldUpgrade(keyMask))
+		return FALSE;
+	m_upgrade = firstHeld();
+	forceRefreshUpgrade();
+	getRA3SubObjectsUpgradeModuleData()->m_upgradeMuxData.m_customAnim.show(getObject(), TRUE);
+	m_executed = TRUE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (78B5A0, E1) one of its upgrades is taken away: its condition of the model goes. Its caller undoes the rest, but not a Permanent one's
 Bool RA3SubObjectsUpgrade::resetUpgrade( const RA3UpgradeMaskType &keyMask )
 {
-	const RA3SubObjectsUpgradeModuleData *d = getRA3SubObjectsUpgradeModuleData();
-	if (m_nuggetActive.size() != d->m_nuggets.size())
-		m_nuggetActive.resize(d->m_nuggets.size(), FALSE);
-	RA3UpgradeMaskType outerAct, outerConf;
-	d->m_upgradeMuxData.getUpgradeActivationMasks(outerAct, outerConf);
-	const Bool outerRemoved = outerAct.any() && keyMask.testForAny(outerAct);
-	Drawable *draw = getObject()->getDrawable();
-	Bool anyReset = FALSE;
-	Bool updateSubObjects = FALSE;
-	for (size_t i = 0; i < d->m_nuggets.size(); ++i)
-	{
-		if (!m_nuggetActive[i])
-			continue;
-		const RA3SubObjectsUpgradeModuleData::Nugget &n = d->m_nuggets[i];
-		n.resolveMask();
-		const Bool removed = outerRemoved || (n.mask.any() && keyMask.testForAny(n.mask));
-		if (!removed)
-			continue;
-		m_nuggetActive[i] = FALSE;
-		anyReset = TRUE;
-		if (draw != nullptr && !isPermanent() && (n.hideOnRemove || n.unhideOnRemove))
-		{
-			if (n.hideOnRemove)
-				for (const AsciiString &name : n.showNames)
-				{
-					draw->showSubObject(name, false);
-					updateSubObjects = TRUE;
-				}
-			if (n.unhideOnRemove)
-				for (const AsciiString &name : n.hideNames)
-				{
-					draw->showSubObject(name, true);
-					updateSubObjects = TRUE;
-				}
-		}
-	}
-	if (draw != nullptr && updateSubObjects)
-		draw->updateSubObjects();
-	return anyReset;
+	if (!RA3UpgradeMuxData::ownSteps())
+		return resetUpgradeOld(keyMask);
+	const RA3UpgradeMuxData &d = getRA3SubObjectsUpgradeModuleData()->m_upgradeMuxData;
+	RA3UpgradeMaskType start, conflict;
+	d.getUpgradeActivationMasks(start, conflict);
+	if (!m_executed || !keyMask.testForAny(start))
+		return FALSE;
+	d.m_customAnim.show(getObject(), FALSE);
+	if (isPermanent())
+		return FALSE;
+	m_executed = FALSE;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7BDD40, E1)
+void RA3SubObjectsUpgrade::undoUpgrade()
+{
+	if (RA3UpgradeMuxData::ownSteps())
+		eachNuggetOf(m_upgrade, [this](const RA3SubObjectsUpgradeModuleData::Nugget &n) { show(n, FALSE); });
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7BDC40, E1) its Nuggets, once more
 void RA3SubObjectsUpgrade::forceRefreshUpgrade()
 {
-	const RA3SubObjectsUpgradeModuleData *d = getRA3SubObjectsUpgradeModuleData();
-	Drawable *draw = getObject()->getDrawable();
-	if (draw == nullptr)
-		return;
-	Bool updateSubObjects = FALSE;
-	for (size_t i = 0; i < d->m_nuggets.size() && i < m_nuggetActive.size(); ++i)
-	{
-		if (!m_nuggetActive[i])
-			continue;
-		const RA3SubObjectsUpgradeModuleData::Nugget &n = d->m_nuggets[i];
-		for (const AsciiString &name : n.showNames)
-		{
-			draw->showSubObject(name, true);
-			updateSubObjects = TRUE;
-		}
-		for (const AsciiString &name : n.hideNames)
-		{
-			draw->showSubObject(name, false);
-			updateSubObjects = TRUE;
-		}
-	}
-	if (updateSubObjects)
-		draw->updateSubObjects();
+	if (!RA3UpgradeMuxData::ownSteps())
+		forceRefreshUpgradeOld();
+	else if (getObject()->getDrawable() != nullptr)
+		eachNuggetOf(m_upgrade, [this](const RA3SubObjectsUpgradeModuleData::Nugget &n) { show(n, TRUE); });
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -307,22 +228,42 @@ void RA3SubObjectsUpgrade::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7128D0, E1: the upgrade it stands for, and whether it is done) Version Info:
+	* 1: which of its Nuggets are on
+	* 2: Red Alert 3's own steps: the upgrade it stands for, whether it is done */
 void RA3SubObjectsUpgrade::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	const XferVersion newest = RA3UpgradeMuxData::ownSteps() || xfer->getXferMode() == XFER_LOAD ? 2 : 1;
+	XferVersion version = newest;
+	xfer->xferVersion( &version, newest );
 	BehaviorModule::xfer( xfer );
-	UnsignedShort n = (UnsignedShort)m_nuggetActive.size();
-	xfer->xferUnsignedShort(&n);
-	if (xfer->getXferMode() == XFER_LOAD)
-		m_nuggetActive.resize(n, FALSE);
-	for (UnsignedShort i = 0; i < n; ++i)
+	const Bool loading = xfer->getXferMode() == XFER_LOAD;
+	UnsignedShort nuggets = static_cast<UnsignedShort>(m_nuggetActive.size());
+	xfer->xferUnsignedShort(&nuggets);
+	if (loading)
+		m_nuggetActive.assign(nuggets, FALSE);
+	for (std::vector<Bool>::reference slot : m_nuggetActive)
 	{
-		Bool active = m_nuggetActive[i];
-		xfer->xferBool(&active);
-		m_nuggetActive[i] = active;
+		Bool on = slot;
+		xfer->xferBool(&on);
+		slot = on;
 	}
+	if (version >= 2)
+	{
+		xfer->xferAsciiString(&m_upgrade);
+		xfer->xferBool(&m_executed);
+		return;
+	}
+	if (!loading)
+		return;
+	m_executed = FALSE;	// (a file of before: the first Nugget that was on)
+	const std::vector<RA3SubObjectsUpgradeModuleData::Nugget> &all = getRA3SubObjectsUpgradeModuleData()->m_nuggets;
+	for (size_t i = 0; i < m_nuggetActive.size() && i < all.size() && !m_executed; ++i)
+		if (m_nuggetActive[i])
+		{
+			m_upgrade = all[i].upgradeName;
+			m_executed = TRUE;
+		}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -330,3 +271,7 @@ void RA3SubObjectsUpgrade::loadPostProcess()
 {
 	BehaviorModule::loadPostProcess();
 }
+
+//-------------------------------------------------------------------------------------------------
+// GGC_RA3_UPGRADE_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+#include "RA3SubObjectsUpgradeOld.inl"

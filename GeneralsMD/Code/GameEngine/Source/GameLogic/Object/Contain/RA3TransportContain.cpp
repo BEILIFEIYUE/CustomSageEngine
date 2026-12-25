@@ -63,6 +63,13 @@ void RA3TransportContainModuleData::buildFieldParse( MultiIniFieldParse &p )
 				const char *count = ini->getNextTokenOrNull();
 				payload.count = count != nullptr ? INI::scanInt( count ) : 1;
 			}, nullptr, 0 },
+		{ "RA3InitialPayload", []( INI *ini, void *instance, void *, const void * )		// one of them; the count always there
+			{
+				InitialPayload payload;
+				payload.name = ini->getNextToken();
+				payload.count = INI::scanInt( ini->getNextToken() );
+				static_cast<D *>( instance )->m_payloads.push_back( payload );
+			}, nullptr, 0 },
 		{ "ScatterNearbyOnExit", INI::parseBool, nullptr, offsetof( D, m_scatterNearbyOnExit ) },
 		{ "OrientLikeContainerOnExit", INI::parseBool, nullptr, offsetof( D, m_orientLikeContainerOnExit ) },
 		{ "DestroyRidersWhoAreNotFreeToExit", INI::parseBool, nullptr, offsetof( D, m_destroyRidersWhoAreNotFreeToExit ) },
@@ -167,11 +174,33 @@ void RA3TransportContain::onRemoving( Object *rider )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (708800, E1) InitialPayload: each of them made, without a sound, and in it as far as there is room */
+/** Command & Conquer 3's payload, in its first update */
 void RA3TransportContain::createPayload()
 {
 	m_payloadCreated = TRUE;
-	const RA3TransportContainModuleData::InitialPayload &payload = getRA3TransportContainModuleData()->m_initialPayload;
+	putIn( getRA3TransportContainModuleData()->m_initialPayload );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D6C80, 708800, E1) with the object itself: each InitialPayload in turn, till one of them is none or not known.
+	* GGC_RA3_PAYLOAD_OLD=1: it comes empty, as before */
+void RA3TransportContain::onObjectCreated()
+{
+	RA3OpenContain::onObjectCreated();
+	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PAYLOAD_OLD" ) ) )
+		return;
+	for ( const RA3TransportContainModuleData::InitialPayload &payload : getRA3TransportContainModuleData()->m_payloads )
+	{
+		if ( payload.count <= 0 || TheThingFactory->findTemplate( payload.name ) == nullptr )
+			break;
+		putIn( payload );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// each of them made, of its owner's, without a sound, and in it as far as there is room
+void RA3TransportContain::putIn( const RA3TransportContainModuleData::InitialPayload &payload )
+{
 	const ThingTemplate *made = payload.count > 0 ? TheThingFactory->findTemplate( payload.name ) : nullptr;
 	Object *us = getObject();
 	ContainModuleInterface *contain = us->getContain();

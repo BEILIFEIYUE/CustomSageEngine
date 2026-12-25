@@ -323,6 +323,7 @@ public:
 	/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SQUEEZE_STEP_TEST: R51-15 = R51B-49 / -50) the magnetic singularity's "may it step
 	/// there" (740A10): 690C20's footprint test at to and 6A7380's line query (0x3E) from where it is (RA3SqueezeFlingUpdate's pull)
 	Bool ra3SqueezeStepFits( const Object *obj, const Coord3D &to );
+	Bool ra3PointOpen( const Object *obj, const Coord3D &p, Int layer, UnsignedInt surfaces ) const;
 	Bool ra3MoverCellPassable( const Object *obj, const Coord3D &p, Int layer, UnsignedInt ra3SurfaceMask ) const;
 	Bool ra3MoverLineClear( const Object *obj, const Coord3D &a, const Coord3D &b, Int layer, UnsignedInt ra3SurfaceMask, Bool checkMoving );
 	virtual RA3Locomotor* ra3ChooseBestLocomotor( const Object *obj, PathfindLayerEnum layer, RA3LocomotorSet *locomotorSet, const Coord3D *pos, RA3Locomotor *curLocomotor ) const;

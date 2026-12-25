@@ -333,7 +333,7 @@ static Bool ra3WeaponAffectsVictim(const WeaponTemplate *w, const Object *crushe
 	const Relationship rel = crusher->getRelationship(victim);
 	if ((m & WEAPON_DOESNT_AFFECT_SIMILAR) && rel == ALLIES && crusher->getTemplate()->isEquivalentTo(victim->getTemplate()))
 		return FALSE;
-	if ((m & WEAPON_DOESNT_AFFECT_AIRBORNE) && victim->isSignificantlyAboveTerrain())
+	if ((m & WEAPON_DOESNT_AFFECT_AIRBORNE) && RA3ObjectExtension::isAirborne( victim ))		// (713950)
 		return FALSE;
 	if (RA3WeaponTemplate::of(w).isRA3IgnoreWallRelationship() && !ra3AllyWallOld()
 			&& (RA3GameObjectTemplate::of(victim->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_WALL_PIECE)

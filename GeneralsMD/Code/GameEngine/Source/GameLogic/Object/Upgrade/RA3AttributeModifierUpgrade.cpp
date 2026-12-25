@@ -81,13 +81,8 @@ void RA3AttributeModifierUpgrade::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierUpgrade::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	RA3UpgradeModule::xfer( xfer );
-}
+/// (6F8130, E1) its version, and what every upgrade module saves
+void RA3AttributeModifierUpgrade::xfer( Xfer *xfer ) { xferPlain(xfer); }
 
 //-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierUpgrade::loadPostProcess()

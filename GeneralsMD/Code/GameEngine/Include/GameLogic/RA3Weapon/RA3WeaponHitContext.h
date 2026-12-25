@@ -70,6 +70,9 @@ public:
 	/// (a Red Alert 3 game of rules 4, GGC_RA3_BRIDGE_PART_VICTIM_OLD not 1): the projectile's end takes it as its warheads' direct
 	/// victim (7ABDAD-7ABDB8, 7B0809-7B0814), and a shot fired at it is direct however scattered (75A7B2-75A7D9)
 	static Bool ra3BridgePartDirect( const Object *victim );
+	/// GGC_RA3_EFFECTS=2: each projectile that goes off, why and on what
+	static Bool logOn();
+	static void log( const Object *projectile, const char *why, const Object *other );
 	ObjectID m_storedTarget;	///< what the shot was fired at, or INVALID_ID
 	const Coord3D *m_at;		///< where the projectile is
 	/// (rules 4, round 24 D 24.10 (d)) fired at an object and not scattered (the original's request at an object, +28):

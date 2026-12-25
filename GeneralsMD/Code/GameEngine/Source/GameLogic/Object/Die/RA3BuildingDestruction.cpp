@@ -49,6 +49,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/Module/SpawnBehavior.h"	// (the miner package 2, MR-12 / MR-12b: ra3WakeOnUnpack)
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -130,6 +131,13 @@ static Bool debrisBonesNew()
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEBRIS_BONES_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
+/// (71BFD0, E1) an Item's FX where and when one of its pieces breaks, none as the building dies: the original's module is no die module (6E1BA0:
+/// it hears of damage and healing). GGC_RA3_PIECE_FX_OLD=1 (and Command & Conquer 3, Kane's Wrath): every Item's at all its bones as it dies
+static Bool pieceFxOn()
+{
+	static const Bool s_old = getenv("GGC_RA3_PIECE_FX_OLD") != nullptr && getenv("GGC_RA3_PIECE_FX_OLD")[0] == '1';
+	return !s_old && debrisNew() && !Sage::tiberiumGame();
+}
 /// GGC_RA3_DESTRUCTION=1: the pieces set up ([ra3pieces]), broken, healed and their debris ([ra3destruction])
 static Bool logDestruction()
 {
@@ -200,7 +208,7 @@ RA3BuildingDestruction::~RA3BuildingDestruction()
 
 void RA3BuildingDestruction::onDie( const DamageInfo *damageInfo )
 {
-	if (!isDieApplicable(damageInfo))
+	if (pieceFxOn() || !isDieApplicable(damageInfo))
 		return;
 	const Object *obj = getObject();
 	const Drawable *draw = obj->getDrawable();
@@ -384,14 +392,35 @@ void RA3BuildingDestruction::onDamage( DamageInfo *damageInfo )
 	* broken, none made later); else 702F90 makes its Item's CreationObject (by its name; none without one) at the piece's
 	* bone (the object's transform times the bone's), for no team (R39-02 (c), E1 + E3: the descriptor's team 0; STAND-IN:
 	* ours the neutral player's default team), its ObjectID kept in the piece, and the next debris not before now +
-	* trunc(1 / MaxDebrisCloudsPerSecond * 15) (fldcw 0xC00: 7 for 2). The FX (client: 71BFD0 plays the Item's FX here) and
-	* the fling (the debris' DynamicsDraw) not yet: onDie still plays every Item's FX at every bone (BASE2-16, M-81) */
+	* trunc(1 / MaxDebrisCloudsPerSecond * 15) (fldcw 0xC00: 7 for 2). The Item's FX at the bone first, whatever the rate; a
+	* WALL_PIECE's only with its debris. The fling (the debris' DynamicsDraw) not yet (M-81) */
+void RA3BuildingDestruction::playPieceFx( const Piece &piece, const Matrix3D &at ) const
+{
+	const RA3BuildingDestructionModuleData *d = getRA3BuildingDestructionModuleData();
+	const AsciiString &prefix = d->m_debris[piece.item].bonePrefix;
+	for (const RA3BuildingDestructionModuleData::Item &item : d->m_items)
+		if (item.fx && item.bonePrefix == prefix)
+		{
+			Coord3D where;
+			where.x = at.Get_X_Translation();
+			where.y = at.Get_Y_Translation();
+			where.z = at.Get_Z_Translation();
+			SageFXList::doFXPos(item.fx, &where, &at);
+			return;
+		}
+}
+
 void RA3BuildingDestruction::breakPiece( Int index )
 {
 	const RA3BuildingDestructionModuleData *d = getRA3BuildingDestructionModuleData();
 	Piece &p = m_pieces[index];
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Object *obj = getObject();
+	Matrix3D at;
+	Matrix3D::Multiply(*obj->getTransformMatrix(), p.mtx, &at);
+	const Bool wall = RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_WALL_PIECE);
+	if (pieceFxOn() && !wall)
+		playPieceFx(p, at);
 	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 71BFD0 lines 514-515 before rate check, E1):
 	// hide the broken piece bone (<BonePrefix><NN>, visibility=0) and show FillerMesh (6E1C40(..., 0), 0-CRC).
 	if (RA3VisualSettings6::drawParityOn() && RA3DrawableExtension::s_destructionVisual)
@@ -412,6 +441,8 @@ void RA3BuildingDestruction::breakPiece( Int index )
 			        obj->getTemplate()->getName().str(), (unsigned)obj->getID(), index, m_nextDebrisFrame);
 		return;
 	}
+	if (pieceFxOn() && wall)
+		playPieceFx(p, at);
 	const Real rate = d->m_debrisPerSecond;
 	m_nextDebrisFrame = now + (rate > 0.0f ? (UnsignedInt)(Int)(1.0 / (double)rate * 15.0) : 0x80000000u);
 	const AsciiString &name = d->m_debris[p.item].object;
@@ -422,9 +453,7 @@ void RA3BuildingDestruction::breakPiece( Int index )
 	Object *debris = TheThingFactory->newObject(tt, neutral->getDefaultTeam());
 	if (!debris)
 		return;
-	Matrix3D m;
-	Matrix3D::Multiply(*obj->getTransformMatrix(), p.mtx, &m);
-	debris->setTransformMatrix(&m);
+	debris->setTransformMatrix(&at);
 	p.debris = debris->getID();
 	if (logDestruction())
 	{

@@ -60,6 +60,30 @@ Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )
 		|| victim->isKindOf(KINDOF_BRIDGE_GATEHOUSE);
 }
 
+/// (prints only)
+Bool RA3ProjectileEnd::logOn()
+{
+	static const Bool on = getenv("GGC_RA3_EFFECTS") != nullptr && getenv("GGC_RA3_EFFECTS")[0] == '2';
+	return on;
+}
+
+void RA3ProjectileEnd::log( const Object *projectile, const char *why, const Object *other )
+{
+	if (!logOn() || projectile == nullptr)
+		return;
+	auto line = [](const char *head, const Object *obj, const char *tail)
+	{
+		const Coord3D &at = *obj->getPosition();
+		fprintf(stderr, "[ra3projectile] %s%s %u%s at %.1f %.1f %.1f\n", head, obj->getTemplate()->getName().str(), (unsigned)obj->getID(), tail, at.x, at.y, at.z);
+	};
+	AsciiString head, tail;
+	head.format("frame %u ", TheGameLogic->getFrame());
+	tail.format(" goes off (%s%s%s)", why, other != nullptr ? ": " : "", other != nullptr ? other->getTemplate()->getName().str() : "");
+	line(head.str(), projectile, tail.str());
+	if (other != nullptr)
+		line("  ", other, "");
+}
+
 // OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE): see the header
 ObjectID RA3StraightShot::s_target = INVALID_ID;
 Bool RA3StraightShot::gateOn()

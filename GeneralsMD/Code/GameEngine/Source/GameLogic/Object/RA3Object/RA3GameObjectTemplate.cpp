@@ -31,6 +31,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/GameLogic.h"
 
 RA3GameObjectStore *TheRA3GameObjectStore = nullptr;
 
@@ -429,4 +430,11 @@ Int RA3GameObjectStore::getTemplateCount() const
 		if (RA3GameObjectTemplate::has(tt))
 			++count;
 	return count;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ BuildableStatus RA3GameObjectTemplate::buildableOf(const ThingTemplate *tt)
+{
+	BuildableStatus scripted;
+	return TheGameLogic != nullptr && TheGameLogic->findBuildableStatusOverride( tt, scripted ) ? scripted : tt->getBuildableOfData();
 }

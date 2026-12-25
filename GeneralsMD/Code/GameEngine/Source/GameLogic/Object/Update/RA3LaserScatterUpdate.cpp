@@ -20,7 +20,9 @@
 
 #include "GameLogic/Module/RA3LaserScatterUpdate.h"
 #include "Common/DrawModule.h"
+#include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/GameLogic.h"
@@ -41,11 +43,27 @@ void RA3LaserScatterUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3LaserScatterUpdate::RA3LaserScatterUpdate( Thing *thing, const ModuleData *moduleData )
 	: UpdateModule( thing, moduleData ), m_endFrame(0)
 {
+	// (6F2E50, E2) it sleeps until its beam is lit
 	const UnsignedInt lt = getRA3LaserScatterUpdateModuleData()->m_laserLifetime;
-	setWakeFrame(getObject(), UPDATE_SLEEP(lt > 0 ? lt : 1));
+	setWakeFrame(getObject(), ownNodes() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(lt > 0 ? lt : 1));
 }
 
 RA3LaserScatterUpdate::~RA3LaserScatterUpdate() {}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3LaserScatterUpdate::ownNodes()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_NODE_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 6F2F00 (E1): the seconds times the frames of a second, the rest cut off: a Prism node's 0.5s is 7 frames, not 8
+//-------------------------------------------------------------------------------------------------
+UnsignedInt RA3LaserScatterUpdate::lifetimeFrames(UnsignedInt ms)
+{
+	return (UnsignedInt)((Real)ms * 0.001f * LOGICFRAMES_PER_SECONDS_REAL);
+}
 
 RA3LaserScatterUpdate *RA3LaserScatterUpdate::of( const Object *obj )
 {
@@ -72,19 +90,17 @@ void RA3LaserScatterUpdate::scheduleDestroyAfterLifetime()
 	setWakeFrame(getObject(), UPDATE_SLEEP(m_endFrame - now));
 }
 
+/** 7B93C0 -> 7AAE60 (E1 + E2): its beam's time is over, and it dies: 6 UNRESISTABLE, 1 NORMAL. (There a node still to scatter is left to
+	* do it itself; ours lights its beam only when that is done.) GGC_RA3_SCATTER_NODE_OLD=1, Command & Conquer 3: destroyed */
 UpdateSleepTime RA3LaserScatterUpdate::update()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if (m_endFrame == 0)
-	{
-		// Standalone LaserScatterUpdate without WeaponScatterEffectUpdate trigger
-		const UnsignedInt lt = getRA3LaserScatterUpdateModuleData()->m_laserLifetime;
-		m_endFrame = now;
-		(void)lt;
-	}
 	if (now < m_endFrame)
 		return UPDATE_SLEEP(m_endFrame - now);
-	TheGameLogic->destroyObject(getObject());
+	if (ownNodes())
+		getObject()->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+	else
+		TheGameLogic->destroyObject(getObject());
 	return UPDATE_SLEEP_FOREVER;
 }
 

@@ -224,6 +224,7 @@ public:
 	virtual BuildMultiIniFieldProc getFieldParseProc() const override { return buildFieldParse; }
 
 	// OpenCNC (S3-2, Red Alert 3's RA3TurretAIData; IDA round 11 11.9, round 13 13.6)
+	Real						m_ra3HaltJiggle = 0.0f;	///< ComeToHaltJiggle (+0x54; radians): how far it swings as a slow turn ends (getHaltJiggle)
 	Real						m_ra3PitchHeight = 0.5f;	///< PitchHeight (+0x0C; 4AB6C0's default 50%): how much of its owner's height its pitch is reckoned from (831410)
 	Real						m_ra3IdleTurnRate = 0.5f;	///< IdleTurnRateModifier: idle scan, recenter (0.5 as Zero Hour's)
 	Real						m_ra3DeflectionCW = 0.0f;		///< MaxDeflectionClockwise (radians): when m_ra3Deflects
@@ -375,6 +376,8 @@ public:
 
 	// these are only for use by the state machines... don't call them otherwise, please
 	Bool friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, Real relThresh);
+	/// (6DBF20: its +0x84) added to the angle it is drawn at, to nothing else: not saved, not in the logic's check
+	Real getHaltJiggle() const { return m_ra3Jiggle; }
 	Bool friend_turnTowardsPitch(Real pitch, Real rateModifier);
 	/// the pitch to aim at that place (831410, E1): asin(dz / the distance) from PitchHeight of its owner's height, at least its MinimumPitch
 	Real ra3AimPitch(const Coord3D &at) const;
@@ -395,6 +398,8 @@ protected:
 	virtual void loadPostProcess() override;
 
 private:
+	Bool turnAngle(Real desiredAngle, Real rateModifier, Real relThresh);
+	Real m_ra3Jiggle = 0.0f;
 	Bool isRecentering() const;
 	UpdateSleepTime runMachine( UnsignedInt now );
 	Bool takePendingAim();

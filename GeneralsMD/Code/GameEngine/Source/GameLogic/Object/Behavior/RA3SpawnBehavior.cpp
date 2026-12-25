@@ -28,6 +28,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3SpawnBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -36,6 +37,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CreateModule.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/RA3ExperienceTracker.h"
@@ -46,70 +48,31 @@
 #define RA3_NONE_SPAWNED_YET (0xffffffff)
 #define RA3_SPAWN_DELAY_MIN_FRAMES (16)
 
-//-------------------------------------------------------------------------------------------------
-RA3SpawnBehavior::RA3SpawnBehavior( Thing *thing, const ModuleData *moduleData )
-	: UpdateModule( thing, moduleData )
+/// Red Alert 3's own steps (72DAF0, 77CC40, 6E5510, 7A2B80, 72D4E0 and the slots of C37C38); GGC_RA3_SPAWN_STEPS_OLD=1, Command & Conquer 3 and
+/// Kane's Wrath: RA3SpawnBehaviorOld.inl
+static Bool ownStepsOn()
 {
-	const RA3SpawnBehaviorModuleData *md = getRA3SpawnBehaviorModuleData();
-
-	m_templateNameIterator = md->m_spawnTemplateNameData.begin();
-	m_spawnTemplate = ( m_templateNameIterator != md->m_spawnTemplateNameData.end() )
-		? TheThingFactory->findTemplate( *m_templateNameIterator )
-		: nullptr;
-
-	m_framesToWait = 0;
-	m_firstBatchCount = 0;
-	if ( md->m_isOneShotData )
-		m_oneShotCountdown = md->m_spawnNumberData;
-	else
-		m_oneShotCountdown = -1;
-
-	m_active = TRUE;
-
-	m_replacementTimes.clear();
-	m_initialBurstCountdown = md->m_initialBurst;
-	m_initialBurstTimesInited = FALSE;
-	m_aggregateHealth = md->m_aggregateHealth;
-	m_spawnCount = RA3_NONE_SPAWNED_YET;
-	m_selfTaskingSpawnCount = 0;
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SPAWN_STEPS_OLD" );
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
-//-------------------------------------------------------------------------------------------------
-RA3SpawnBehavior::~RA3SpawnBehavior()
+/// Object +908's module: the first of its modules that knows whose slave it is
+static SlavedUpdateInterface *slavery( const Object *slave )
 {
-	m_replacementTimes.clear();
+	for ( BehaviorModule **m = slave->getBehaviorModules(); *m; ++m )
+		if ( SlavedUpdateInterface *its = ( *m )->getSlavedUpdateInterface() )
+			return its;
+	return nullptr;
 }
 
-//-------------------------------------------------------------------------------------------------
-void RA3SpawnBehavior::wakeOnUnpack( UnsignedInt now )
+/// f( slave ) for each that is still there, as they were made; what f does to them does not change the round. It ends when f answers FALSE
+template <class F> void RA3SpawnBehavior::eachSlave( F f ) const
 {
-	if ( !getRA3SpawnBehaviorModuleData()->m_spawnOnUnpack || TheGameLogic->isLoadingSave() )		// (a saved game has them)
-		return;
-	m_framesToWait = 0;
-	if ( !m_initialBurstTimesInited )
-		return;
-	m_framesToWait = SPAWN_UPDATE_RATE;
-	if ( !shouldTryToSpawn() )
-		return;
-	for ( intListIterator it = m_replacementTimes.begin(); it != m_replacementTimes.end(); )
-	{
-		if ( now > (UnsignedInt)*it && createSpawn() )
-			it = m_replacementTimes.erase( it );
-		else
-			++it;
-	}
-	if ( getRA3SpawnBehaviorModuleData()->m_isOneShotData && m_oneShotCountdown <= 0 )
-		stopSpawning();
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3SpawnBehavior::wakeLoadedFromMap( Object *obj, UnsignedInt now )
-{
-	if ( obj == nullptr || !RA3WeaponStatuses::isOn( obj, "LOADED_FROM_MAP" ) )
-		return;
-	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
-		if ( RA3SpawnBehavior *spawn = dynamic_cast<RA3SpawnBehavior *>( *m ) )
-			spawn->wakeOnUnpack( now );
+	const std::vector<ObjectID> ids( m_spawnIDs.begin(), m_spawnIDs.end() );
+	for ( ObjectID id : ids )
+		if ( Object *slave = TheGameLogic->findObjectByID( id ) )
+			if ( !f( slave ) )
+				return;
 }
 
 namespace
@@ -129,6 +92,68 @@ Bool RA3SpawnBehavior::killOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 72D2E0 (E1): the first of its templates, what is left of a one-shot's number, active, nothing made. (Its first update is the unpacking's,
+/// SpawnOnUnpack, or InitialDelay from now, which no object of the data's has: wakeOnUnpack)
+RA3SpawnBehavior::RA3SpawnBehavior( Thing *thing, const ModuleData *moduleData )
+	: UpdateModule( thing, moduleData ),
+	  m_spawnTemplate( nullptr ),
+	  m_oneShotCountdown( -1 ),
+	  m_framesToWait( 0 ),
+	  m_firstBatchCount( 0 ),
+	  m_active( TRUE ),
+	  m_initialBurstTimesInited( FALSE ),
+	  m_spawnCount( RA3_NONE_SPAWNED_YET ),
+	  m_selfTaskingSpawnCount( 0 )
+{
+	const RA3SpawnBehaviorModuleData *d = getRA3SpawnBehaviorModuleData();
+	m_aggregateHealth = d->m_aggregateHealth;
+	m_initialBurstCountdown = d->m_initialBurst;
+	if ( d->m_isOneShotData )
+		m_oneShotCountdown = d->m_spawnNumberData;
+	m_templateNameIterator = d->m_spawnTemplateNameData.begin();
+	if ( !d->m_spawnTemplateNameData.empty() )
+		m_spawnTemplate = TheThingFactory->findTemplate( *m_templateNameIterator );
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SpawnBehavior::~RA3SpawnBehavior()
+{
+	m_replacementTimes.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SpawnBehavior::wakeOnUnpack( UnsignedInt now )
+{
+	if ( !getRA3SpawnBehaviorModuleData()->m_spawnOnUnpack || TheGameLogic->isLoadingSave() )		// (a saved game has them)
+		return;
+	m_framesToWait = 0;
+	if ( !m_initialBurstTimesInited )
+		return;
+	m_framesToWait = SPAWN_UPDATE_RATE;
+	if ( !statusAllows() || !shouldTryToSpawn() )
+		return;
+	for ( intListIterator it = m_replacementTimes.begin(); it != m_replacementTimes.end(); )
+	{
+		if ( now > (UnsignedInt)*it && createSpawn() )
+			it = m_replacementTimes.erase( it );
+		else
+			++it;
+	}
+	if ( getRA3SpawnBehaviorModuleData()->m_isOneShotData && m_oneShotCountdown <= 0 )
+		stopSpawning();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 6E53B0 (E1): one the map brought makes its own at once, no unpacking to wait for
+void RA3SpawnBehavior::wakeLoadedFromMap( Object *obj, UnsignedInt now )
+{
+	if ( obj != nullptr && RA3WeaponStatuses::isOn( obj, "LOADED_FROM_MAP" ) )
+		for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
+			if ( RA3SpawnBehavior *its = dynamic_cast<RA3SpawnBehavior *>( *m ) )
+				its->wakeOnUnpack( now );
+}
+
+//-------------------------------------------------------------------------------------------------
 DisabledMaskType RA3SpawnBehavior::getDisabledTypesToProcess() const
 {
 	if ( killOn() )
@@ -137,32 +162,32 @@ DisabledMaskType RA3SpawnBehavior::getDisabledTypesToProcess() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (its list, C37C38 +52, of the first such module)
 void RA3SpawnBehavior::slavesOf( const Object *obj, std::vector<ObjectID> &out )
 {
 	out.clear();
-	if ( obj == nullptr )
-		return;
-	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
-		if ( RA3SpawnBehavior *spawn = dynamic_cast<RA3SpawnBehavior *>( *m ) )
-		{
-			out.assign( spawn->m_spawnIDs.begin(), spawn->m_spawnIDs.end() );
-			return;
-		}
+	const RA3SpawnBehavior *its = nullptr;
+	if ( obj != nullptr )
+		for ( BehaviorModule **m = obj->getBehaviorModules(); *m && its == nullptr; ++m )
+			its = dynamic_cast<const RA3SpawnBehavior *>( *m );
+	if ( its != nullptr )
+		out.assign( its->m_spawnIDs.begin(), its->m_spawnIDs.end() );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 7A2F90 (E1), all of them: each living one dies (UNRESISTABLE, NORMAL)
 void RA3SpawnBehavior::killSlaves( const char *why )
 {
-	const std::vector<ObjectID> slaves( m_spawnIDs.begin(), m_spawnIDs.end() );
 	Int killed = 0;
-	for ( ObjectID id : slaves )
+	eachSlave( [&killed]( Object *slave ) -> Bool
 	{
-		Object *s = TheGameLogic->findObjectByID( id );
-		if ( s == nullptr || s->isEffectivelyDead() )
-			continue;
-		s->kill();
-		++killed;
-	}
+		if ( !slave->isEffectivelyDead() )
+		{
+			slave->kill();
+			++killed;
+		}
+		return TRUE;
+	} );
 	if ( killed > 0 && ra3SpawnLog() )
 		fprintf( stderr, "[ra3spawn] frame %u %u %s kills its %d slaves (%s)\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
 			getObject()->getTemplate()->getName().str(), (int)killed, why );
@@ -178,584 +203,293 @@ void RA3SpawnBehavior::onCapture( Player *oldOwner, Player *newOwner )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 72D4E0 (E1): those that cannot be without it belong to nobody and go with it
 void RA3SpawnBehavior::onDelete()
 {
-	const RA3SpawnBehaviorModuleData *modData = getRA3SpawnBehaviorModuleData();
-
-	if ( modData->m_spawnedRequireSpawner )
+	if ( !getRA3SpawnBehaviorModuleData()->m_spawnedRequireSpawner )
+		return;
+	const Bool freed = ownStepsOn();
+	eachSlave( [freed]( Object *slave ) -> Bool
 	{
-		for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); )
-		{
-			Object *obj = TheGameLogic->findObjectByID( *it );
-			++it;
-			if ( obj && obj->isEffectivelyDead() == FALSE )
-				TheGameLogic->destroyObject( obj );
-		}
-	}
+		if ( freed )
+			slave->setProducer( nullptr );
+		if ( !slave->isEffectivelyDead() )
+			TheGameLogic->destroyObject( slave );
+		return TRUE;
+	} );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 7A2B80 (E1), for a death its Die takes (734E00): each hears of it and belongs to nobody; then those that cannot be without it die
 void RA3SpawnBehavior::onDie( const DamageInfo *damageInfo )
 {
-	const RA3SpawnBehaviorModuleData *modData = getRA3SpawnBehaviorModuleData();
-
-	if ( modData->m_dieMuxData.isDieApplicable( getObject(), damageInfo ) == FALSE )
+	const RA3SpawnBehaviorModuleData *d = getRA3SpawnBehaviorModuleData();
+	if ( !d->m_dieMuxData.isDieApplicable( getObject(), damageInfo ) )
 		return;
-
-	for ( objectIDListIterator iter = m_spawnIDs.begin(); iter != m_spawnIDs.end(); iter++ )
+	eachSlave( [damageInfo]( Object *slave ) -> Bool
 	{
-		Object *currentSpawn = TheGameLogic->findObjectByID( *iter );
-		if ( currentSpawn )
-		{
-			for ( BehaviorModule **update = currentSpawn->getBehaviorModules(); *update; ++update )
-			{
-				SlavedUpdateInterface *sdu = ( *update )->getSlavedUpdateInterface();
-				if ( sdu != nullptr )
-				{
-					sdu->onSlaverDie( damageInfo );
-					break;
-				}
-			}
-			currentSpawn->setProducer( nullptr );
-		}
-	}
-
-	if ( modData->m_spawnedRequireSpawner )
-	{
-		for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); )
-		{
-			Object *obj = TheGameLogic->findObjectByID( *it );
-			++it;
-			if ( obj && obj->isEffectivelyDead() == FALSE )
-				obj->kill();
-		}
-	}
+		if ( SlavedUpdateInterface *its = slavery( slave ) )
+			its->onSlaverDie( damageInfo );
+		slave->setProducer( nullptr );
+		return TRUE;
+	} );
+	if ( d->m_spawnedRequireSpawner )
+		killSlaves( "it is dead" );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// the module's ObjectStatusValidation: every one of these on, none of those
+Bool RA3SpawnBehavior::statusAllows() const
+{
+	const RA3SpawnBehaviorModuleData *d = getRA3SpawnBehaviorModuleData();
+	for ( const AsciiString &status : d->m_requiredStatus )
+		if ( !RA3WeaponStatuses::isOn( getObject(), status.str() ) )
+			return FALSE;
+	for ( const AsciiString &status : d->m_forbiddenStatus )
+		if ( RA3WeaponStatuses::isOn( getObject(), status.str() ) )
+			return FALSE;
+	return TRUE;
+}
+
+/// 72DAF0's first time: when each of its number is due. With an InitialBurst: now; for one that was itself made, as many as the burst 16 frames
+/// after each other. Without: from the game's first frames, that is at once
+void RA3SpawnBehavior::planFirstSpawns( UnsignedInt now )
+{
+	const RA3SpawnBehaviorModuleData *d = getRA3SpawnBehaviorModuleData();
+	Int inBurst = getObject()->getProducerID() != INVALID_ID ? m_initialBurstCountdown : 0;
+	for ( Int i = 0; i < d->m_spawnNumberData; ++i )
+	{
+		Int due = i;
+		if ( d->m_initialBurst > 0 )
+			due = (Int)now + ( inBurst-- > 0 ? i * RA3_SPAWN_DELAY_MIN_FRAMES : 0 );
+		m_replacementTimes.push_back( due );
+	}
+	m_initialBurstTimesInited = TRUE;
+}
+
+/// 72DAF0 (E1). EMPed or without power it makes nothing, and with KillSpawnsOnDisabled what it has dies. Every half second those that are due
+/// (a frame after their time) are made. (AggregateHealth, ShareUpgrades, KillSpawnBasedOnModelConditionState, CanReclaimOrphans: nothing in the
+/// data has them)
 UpdateSleepTime RA3SpawnBehavior::update()
 {
-	if ( getRA3SpawnBehaviorModuleData()->m_killOnDisabled && killOn() &&
-		( getObject()->isDisabledByType( DISABLED_EMP ) || getObject()->isDisabledByType( DISABLED_UNDERPOWERED ) ) )
+	if ( !ownStepsOn() )
+		return updateOld();
+	const RA3SpawnBehaviorModuleData *d = getRA3SpawnBehaviorModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ( getObject()->isDisabledByType( DISABLED_EMP ) || getObject()->isDisabledByType( DISABLED_UNDERPOWERED ) )
 	{
-		killSlaves( "EMPed or underpowered" );
+		if ( d->m_killOnDisabled )
+			killSlaves( "EMPed or underpowered" );
 		return UPDATE_SLEEP_NONE;
 	}
-	const Bool rauStreamSlave = !( GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" ) && GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" )[0] == '1' ) &&
-		!( GGC_LOGIC_ENV( "GGC_RAU_STREAM_SLAVE_OLD" ) && GGC_LOGIC_ENV( "GGC_RAU_STREAM_SLAVE_OLD" )[0] == '1' );
-	if ( getRA3SpawnBehaviorModuleData()->m_killWhenInvalid && rauStreamSlave )
+	// (Uprising's KillSpawnsWhenObjectInvalid: they are there while its status is, and at once)
+	const char *rauOld = GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" ), *streamOld = GGC_LOGIC_ENV( "GGC_RAU_STREAM_SLAVE_OLD" );
+	const Bool byStatus = d->m_killWhenInvalid && !( rauOld != nullptr && rauOld[0] == '1' ) && !( streamOld != nullptr && streamOld[0] == '1' );
+	if ( !statusAllows() )
 	{
-		Bool statusValid = TRUE;
-		for ( const AsciiString &st : getRA3SpawnBehaviorModuleData()->m_requiredStatus )
-			if ( !RA3WeaponStatuses::isOn( getObject(), st.str() ) )
-				statusValid = FALSE;
-		for ( const AsciiString &st : getRA3SpawnBehaviorModuleData()->m_forbiddenStatus )
-			if ( RA3WeaponStatuses::isOn( getObject(), st.str() ) )
-				statusValid = FALSE;
-		if ( !statusValid )
-		{
-			if ( !m_spawnIDs.empty() )
-				killSlaves( "object status invalid" );
-			return UPDATE_SLEEP_NONE;
-		}
+		if ( byStatus )
+			killSlaves( "object status invalid" );
+		return UPDATE_SLEEP_NONE;
 	}
 
-	if ( m_aggregateHealth )
-	{
-		computeAggregateStates();
-	}
-
-	const RA3SpawnBehaviorModuleData *md = getRA3SpawnBehaviorModuleData();
 	if ( !m_initialBurstTimesInited )
-	{
-		m_initialBurstTimesInited = TRUE;
-
-		Bool runtimeProduced = getObject()->getProducerID() != INVALID_ID;
-		Int now = TheGameLogic->getFrame();
-		Int burstInitCount = m_initialBurstCountdown;
-		for ( int listIndex = 0; listIndex < md->m_spawnNumberData; listIndex++ )
-		{
-			if ( md->m_initialBurst > 0 )
-			{
-				UnsignedInt birthFrame = now;
-				if ( runtimeProduced && burstInitCount > 0 )
-				{
-					--burstInitCount;
-					birthFrame += ( listIndex * RA3_SPAWN_DELAY_MIN_FRAMES );
-				}
-				m_replacementTimes.push_back( runtimeProduced );
-			}
-			else
-			{
-				m_replacementTimes.push_back( listIndex );
-			}
-		}
-	}
-
-	const Bool fastUnitSpawn = md->m_killWhenInvalid && rauStreamSlave;
-	if ( !fastUnitSpawn && --m_framesToWait > 0 )
-	{
+		planFirstSpawns( now );
+	if ( !byStatus && --m_framesToWait > 0 )
 		return UPDATE_SLEEP_NONE;
-	}
-
-	m_framesToWait = fastUnitSpawn ? 1 : SPAWN_UPDATE_RATE;
-
-	if ( shouldTryToSpawn() )
+	m_framesToWait = byStatus ? 1 : SPAWN_UPDATE_RATE;
+	if ( !shouldTryToSpawn() )
+		return UPDATE_SLEEP_NONE;
+	for ( intListIterator due = m_replacementTimes.begin(); due != m_replacementTimes.end(); )
 	{
-		intListIterator iterator = m_replacementTimes.begin();
-		while ( iterator != m_replacementTimes.end() )
-		{
-			Int replacementTime = *iterator;
-			UnsignedInt currentTime = TheGameLogic->getFrame();
-			if ( fastUnitSpawn ? ( currentTime >= (UnsignedInt)replacementTime ) : ( currentTime > (UnsignedInt)replacementTime ) )
-			{
-				if ( createSpawn() )
-					iterator = m_replacementTimes.erase( iterator );
-				else
-					iterator++;
-			}
-			else
-				iterator++;
-		}
-
-		if ( md->m_isOneShotData && ( m_oneShotCountdown <= 0 ) )
-			stopSpawning();
+		const Bool time = byStatus ? now >= (UnsignedInt)*due : now > (UnsignedInt)*due;
+		if ( time && createSpawn() )
+			due = m_replacementTimes.erase( due );
+		else
+			++due;
 	}
+	if ( d->m_isOneShotData && m_oneShotCountdown <= 0 )
+		stopSpawning();
 	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 6D5450 (E1): only while it does what its own AI wants, and fewer of them than that share do
 Bool RA3SpawnBehavior::maySpawnSelfTaskAI( Real maxSelfTaskersRatio )
 {
-	if ( m_spawnCount == 0 || maxSelfTaskersRatio == 0 )
-		return FALSE;
-
-	Object *obj = getObject();
-	if ( !obj )
-		return FALSE;
-	AIUpdateInterface *ai = obj->getAI();
-	if ( !ai )
-		return FALSE;
-
-	if ( ai->getLastCommandSource() != CMD_FROM_AI )
-		return FALSE;
-
-	Real curSelfTaskersRatio = (Real)m_selfTaskingSpawnCount / (Real)m_spawnCount;
-	return ( curSelfTaskersRatio < maxSelfTaskersRatio );
+	const AIUpdateInterface *ai = m_spawnCount != 0 && maxSelfTaskersRatio != 0.0f ? getObject()->getAI() : nullptr;
+	return ai != nullptr && ai->getLastCommandSource() == CMD_FROM_AI && maxSelfTaskersRatio > (Real)m_selfTaskingSpawnCount / (Real)m_spawnCount;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 72D5F0 (E1): on the ground's plane, the first of two as near
 Object *RA3SpawnBehavior::getClosestSlave( const Coord3D *pos )
 {
-	Object *closest = nullptr;
-	Real closestDistance;
-	for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); ++it )
+	Object *nearest = nullptr;
+	Real least = 0.0f;
+	eachSlave( [&]( Object *slave ) -> Bool
 	{
-		Object *obj = TheGameLogic->findObjectByID( *it );
-		if ( obj )
+		const Real far2 = ThePartitionManager->getDistanceSquared( slave, pos, FROM_CENTER_2D );
+		if ( nearest == nullptr || least > far2 )
 		{
-			Real distance = ThePartitionManager->getDistanceSquared( obj, pos, FROM_CENTER_2D );
-			if ( !closest || closestDistance > distance )
-			{
-				closest = obj;
-				closestDistance = distance;
-			}
+			nearest = slave;
+			least = far2;
 		}
-	}
-	return closest;
+		return TRUE;
+	} );
+	return nearest;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 74CC60 (E1): not one that is at it already
 void RA3SpawnBehavior::orderSlavesToAttackTarget( Object *target, Int maxShotsToFire, CommandSourceType cmdSource )
 {
-	for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); ++it )
+	const Bool all = !ownStepsOn();
+	eachSlave( [=]( Object *slave ) -> Bool
 	{
-		Object *obj = TheGameLogic->findObjectByID( *it );
-		if ( obj )
-		{
-			AIUpdateInterface *ai = obj->getAI();
-			if ( ai )
-				ai->aiForceAttackObject( target, maxShotsToFire, cmdSource );
-		}
-	}
+		AIUpdateInterface *ai = slave->getAI();
+		if ( ai != nullptr && ( all || slave->isEffectivelyDead() || ai->getCurrentVictim() != target ) )
+			ai->aiForceAttackObject( target, maxShotsToFire, cmdSource );
+		return TRUE;
+	} );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 72D6E0 (E1)
 void RA3SpawnBehavior::orderSlavesToAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource )
 {
-	for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); ++it )
+	eachSlave( [=]( Object *slave ) -> Bool
 	{
-		Object *obj = TheGameLogic->findObjectByID( *it );
-		if ( obj )
-		{
-			AIUpdateInterface *ai = obj->getAI();
-			if ( ai )
-				ai->aiAttackPosition( pos, maxShotsToFire, cmdSource );
-		}
-	}
+		if ( AIUpdateInterface *ai = slave->getAI() )
+			ai->aiAttackPosition( pos, maxShotsToFire, cmdSource );
+		return TRUE;
+	} );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 72D7D0 (E1)
 void RA3SpawnBehavior::orderSlavesToGoIdle( CommandSourceType cmdSource )
 {
-	for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); ++it )
+	eachSlave( [cmdSource]( Object *slave ) -> Bool
 	{
-		Object *obj = TheGameLogic->findObjectByID( *it );
-		if ( obj )
-		{
-			AIUpdateInterface *ai = obj->getAI();
-			if ( ai )
-				ai->aiIdle( cmdSource );
-		}
-	}
+		if ( AIUpdateInterface *ai = slave->getAI() )
+			ai->aiIdle( cmdSource );
+		return TRUE;
+	} );
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3SpawnBehavior::orderSlavesDisabledUntil( DisabledType type, UnsignedInt frame )
+/// 7B1E50, 72D930 (E1): the first that can, now or after moving, speaks for all; else a shot that does nothing is better than none
+template <class F> CanAttackResult RA3SpawnBehavior::askSlaves( F ask ) const
 {
-	for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); ++it )
+	CanAttackResult answer = ATTACKRESULT_NOT_POSSIBLE;
+	eachSlave( [&]( Object *slave ) -> Bool
 	{
-		Object *obj = TheGameLogic->findObjectByID( *it );
-		if ( obj )
-		{
-			AIUpdateInterface *ai = obj->getAI();
-			if ( ai )
-				ai->aiIdle( CMD_FROM_AI );
-			obj->setDisabledUntil( type, frame );
-		}
-	}
+		const CanAttackResult his = ask( slave );
+		if ( his != ATTACKRESULT_NOT_POSSIBLE )
+			answer = his;
+		return his == ATTACKRESULT_NOT_POSSIBLE || his == ATTACKRESULT_INVALID_SHOT;
+	} );
+	return answer;
 }
 
-//-------------------------------------------------------------------------------------------------
-void RA3SpawnBehavior::orderSlavesToClearDisabled( DisabledType type )
-{
-	for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); ++it )
-	{
-		Object *obj = TheGameLogic->findObjectByID( *it );
-		if ( obj )
-			obj->clearDisabled( type );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
 CanAttackResult RA3SpawnBehavior::getCanAnySlavesAttackSpecificTarget( AbleToAttackType attackType, const Object *target, CommandSourceType cmdSource )
 {
-	Bool invalidShot = FALSE;
-	for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); ++it )
-	{
-		Object *obj = TheGameLogic->findObjectByID( *it );
-		if ( obj )
-		{
-			CanAttackResult result = obj->getAbleToAttackSpecificObject( attackType, target, cmdSource );
-			switch ( result )
-			{
-				case ATTACKRESULT_POSSIBLE:
-				case ATTACKRESULT_POSSIBLE_AFTER_MOVING:
-					return result;
-				case ATTACKRESULT_NOT_POSSIBLE:
-					break;
-				case ATTACKRESULT_INVALID_SHOT:
-					invalidShot = TRUE;
-					break;
-				default:
-					DEBUG_CRASH( ( "RA3SpawnBehavior::getCanAnySlavesAttackSpecificTarget encountered unhandled CanAttackResult of %d.", result ) );
-					break;
-			}
-		}
-	}
-	if ( invalidShot )
-		return ATTACKRESULT_INVALID_SHOT;
-	return ATTACKRESULT_NOT_POSSIBLE;
+	return askSlaves( [=]( const Object *slave ) { return slave->getAbleToAttackSpecificObject( attackType, target, cmdSource ); } );
 }
 
-//-------------------------------------------------------------------------------------------------
 CanAttackResult RA3SpawnBehavior::getCanAnySlavesUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *victim, const Coord3D *pos, CommandSourceType cmdSource )
 {
-	Bool invalidShot = FALSE;
-	for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); ++it )
-	{
-		Object *obj = TheGameLogic->findObjectByID( *it );
-		if ( obj )
-		{
-			CanAttackResult result = obj->getAbleToUseWeaponAgainstTarget( attackType, victim, pos, cmdSource );
-			switch ( result )
-			{
-				case ATTACKRESULT_POSSIBLE:
-				case ATTACKRESULT_POSSIBLE_AFTER_MOVING:
-					return result;
-				case ATTACKRESULT_NOT_POSSIBLE:
-					break;
-				case ATTACKRESULT_INVALID_SHOT:
-					invalidShot = TRUE;
-					break;
-				default:
-					DEBUG_CRASH( ( "RA3SpawnBehavior::getCanAnySlavesUseWeaponAgainstTarget encountered unhandled CanAttackResult of %d.", result ) );
-					break;
-			}
-		}
-	}
-	if ( invalidShot )
-		return ATTACKRESULT_INVALID_SHOT;
-	return ATTACKRESULT_NOT_POSSIBLE;
+	return askSlaves( [=]( const Object *slave ) { return slave->getAbleToUseWeaponAgainstTarget( attackType, victim, pos, cmdSource ); } );
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3SpawnBehavior::giveSlavesStealthUpgrade( Bool grantStealth )
-{
-	for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); ++it )
-	{
-		Object *obj = TheGameLogic->findObjectByID( *it );
-		if ( obj )
-			obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_CAN_STEALTH ), grantStealth );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
+/// 74CDA0 (E1)
 Bool RA3SpawnBehavior::canAnySlavesAttack()
 {
-	for ( objectIDListIterator it = m_spawnIDs.begin(); it != m_spawnIDs.end(); ++it )
-	{
-		Object *obj = TheGameLogic->findObjectByID( *it );
-		if ( obj && obj->isAbleToAttack() )
-			return true;
-	}
-	return false;
+	Bool can = FALSE;
+	eachSlave( [&can]( Object *slave ) -> Bool { can = slave->isAbleToAttack(); return !can; } );
+	return can;
 }
 
 //-------------------------------------------------------------------------------------------------
-namespace
-{
-struct RA3OrphanData
-{
-	const ThingTemplate *m_matchTemplate = nullptr;
-	Object *m_source = nullptr;
-	Object *m_closest = nullptr;
-	Real m_closestDistSq = 99999999.9f;
-};
-
-static void findClosestRA3Orphan( Object *obj, void *userData )
-{
-	RA3OrphanData *orphanData = static_cast<RA3OrphanData *>( userData );
-	if ( obj->getTemplate()->isEquivalentTo( orphanData->m_matchTemplate ) == FALSE )
-		return;
-	if ( obj->getProducerID() != INVALID_ID )
-		return;
-	Real distSq = ThePartitionManager->getDistanceSquared( orphanData->m_source, obj, FROM_CENTER_2D );
-	if ( distSq < orphanData->m_closestDistSq )
-	{
-		orphanData->m_closest = obj;
-		orphanData->m_closestDistSq = distSq;
-	}
-}
-}
-
-Object *RA3SpawnBehavior::reclaimOrphanSpawn()
-{
-	Player *player = getObject()->getControllingPlayer();
-	const RA3SpawnBehaviorModuleData *md = getRA3SpawnBehaviorModuleData();
-
-	RA3OrphanData orphanData;
-	AsciiString prevName;
-	for ( std::vector<AsciiString>::const_iterator tempName = md->m_spawnTemplateNameData.begin();
-		tempName != md->m_spawnTemplateNameData.end();
-		++tempName )
-	{
-		if ( prevName.compare( *tempName ) )
-			continue;
-		orphanData.m_matchTemplate = TheThingFactory->findTemplate( *tempName );
-		orphanData.m_source = getObject();
-		orphanData.m_closest = nullptr;
-		orphanData.m_closestDistSq = 99999999.9f;
-		player->iterateObjects( findClosestRA3Orphan, &orphanData );
-		prevName = *tempName;
-	}
-
-	return orphanData.m_closest;
-}
-
-//-------------------------------------------------------------------------------------------------
+/// 77CC40 (E1): the next of its templates, made where it stands and of its team, through its exit when it has one and that has a door for it. Its
+/// player is told, its price is kept (SetPurchasePrice), it may stand inside the building (SpawnInsideBuilding: the building is no obstacle to
+/// it), it fades in, it is this one's from now on, it goes out, and its creation is done. (RespectCommandLimit, ExitByBudding, CombineOnCreate,
+/// PassExperienceToSpawned: nothing in the data has them)
 Bool RA3SpawnBehavior::createSpawn()
 {
-	Object *parent = getObject();
-	const RA3SpawnBehaviorModuleData *md = getRA3SpawnBehaviorModuleData();
-	if ( md->m_spawnTemplateNameData.empty() )
+	if ( !ownStepsOn() )
+		return createSpawnOld();
+	const RA3SpawnBehaviorModuleData *d = getRA3SpawnBehaviorModuleData();
+	Object *us = getObject();
+	if ( d->m_spawnTemplateNameData.empty() )
 		return FALSE;
+	m_spawnTemplate = TheThingFactory->findTemplate( *m_templateNameIterator );
 
-	ExitInterface *exitInterface = parent->getObjectExitInterface();
-	ExitDoorType exitDoor = DOOR_NONE_NEEDED;
-	if ( exitInterface == nullptr )
-	{
-		const Bool ra3AllowNoExit = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" )[0] == '1' );
-		if ( !ra3AllowNoExit && ( !TheGlobalData->m_ra3Only ||
-			SageAssetManager::gameForEngineName( parent->getTemplate()->getName().str() ) != Sage::Game::Uprising ) )
-		{
-			DEBUG_ASSERTCRASH( exitInterface != nullptr, ( "Something cannot have RA3SpawnBehavior without an exit interface" ) );
-			return FALSE;
-		}
-	}
-	else
-	{
-		exitDoor = exitInterface->reserveDoorForExit( nullptr, nullptr );
-		if ( exitDoor == DOOR_NONE_AVAILABLE )
-			return FALSE;
-	}
+	ExitInterface *exit = us->getObjectExitInterface();
+	const ExitDoorType door = exit != nullptr ? exit->reserveDoorForExit( m_spawnTemplate, nullptr ) : DOOR_NONE_AVAILABLE;
+	if ( exit != nullptr && door == DOOR_NONE_AVAILABLE )
+		return FALSE;
+	Object *slave = TheThingFactory->newObject( m_spawnTemplate, us->getTeam() );
+	if ( slave == nullptr )
+		return FALSE;
+	slave->setPosition( us->getPosition() );
 
-	Object *newSpawn = nullptr;
-	Bool reclaimedOrphan = FALSE;
-	if ( md->m_canReclaimOrphans && md->m_isOneShotData == FALSE )
-	{
-		newSpawn = reclaimOrphanSpawn();
-		if ( newSpawn )
-			reclaimedOrphan = TRUE;
-	}
+	Player *player = slave->getControllingPlayer();
+	player->onUnitCreated( us, slave );
+	if ( d->m_setPurchasePrice && RA3ObjectExtension::purchasePriceOn() )
+		RA3ObjectExtension::setPurchasePrice( slave, (Real)m_spawnTemplate->calcCostToBuild( player ) );
+	if ( d->m_spawnInsideBuilding && slave->getAI() != nullptr )
+		slave->getAI()->ignoreObstacleID( us->getID() );
+	if ( Drawable *draw = d->m_fadeInFrames > 0 ? slave->getDrawable() : nullptr )
+		draw->fadeIn( d->m_fadeInFrames );
+	if ( ++m_templateNameIterator == d->m_spawnTemplateNameData.end() )
+		m_templateNameIterator = d->m_spawnTemplateNameData.begin();
 
-	if ( newSpawn == nullptr )
-	{
-		m_spawnTemplate = TheThingFactory->findTemplate( *m_templateNameIterator );
-		newSpawn = TheThingFactory->newObject( m_spawnTemplate, parent->getTeam() );
-		if ( newSpawn != nullptr )
-		{
-			if ( RA3ObjectExtension::purchasePriceOn() && md->m_setPurchasePrice && parent->getControllingPlayer() != nullptr )
-				RA3ObjectExtension::setPurchasePrice(newSpawn, (Real)m_spawnTemplate->calcCostToBuild( parent->getControllingPlayer() ) );
-			if ( TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-				!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" )[0] == '1' ) &&
-				md->m_fadeInFrames > 0 )
-			{
-				if ( Drawable *dr = newSpawn->getDrawable() )
-					dr->fadeIn( md->m_fadeInFrames );
-			}
-		}
-
-		newSpawn->getControllingPlayer()->onUnitCreated( parent, newSpawn );
-
-		++m_templateNameIterator;
-		if ( m_templateNameIterator == md->m_spawnTemplateNameData.end() )
-		{
-			m_templateNameIterator = md->m_spawnTemplateNameData.begin();
-		}
-	}
-
-	newSpawn->setProducer( parent );
-
-	for ( BehaviorModule **update = newSpawn->getBehaviorModules(); *update; ++update )
-	{
-		SlavedUpdateInterface *sdu = ( *update )->getSlavedUpdateInterface();
-		if ( sdu != nullptr )
-		{
-			sdu->onEnslave( parent );
-			break;
-		}
-	}
-
-	m_spawnIDs.push_back( newSpawn->getID() );
+	slave->setProducer( us );
+	if ( SlavedUpdateInterface *its = slavery( slave ) )
+		its->onEnslave( us );
+	m_spawnIDs.push_back( slave->getID() );
 	if ( ra3SpawnLog() )
-		fprintf( stderr, "[ra3spawn] frame %u %u %s makes %u %s for player %d\n", TheGameLogic->getFrame(), (unsigned)parent->getID(),
-			parent->getTemplate()->getName().str(), (unsigned)newSpawn->getID(), newSpawn->getTemplate()->getName().str(),
-			newSpawn->getControllingPlayer() ? (int)newSpawn->getControllingPlayer()->getPlayerIndex() : -1 );
+		fprintf( stderr, "[ra3spawn] frame %u %u %s makes %u %s for player %d\n", TheGameLogic->getFrame(), (unsigned)us->getID(),
+			us->getTemplate()->getName().str(), (unsigned)slave->getID(), m_spawnTemplate->getName().str(), (int)player->getPlayerIndex() );
 
-	if ( reclaimedOrphan == FALSE )
-	{
-		if ( exitInterface == nullptr )
-		{
-			Coord3D at = *parent->getPosition();
-			newSpawn->setPosition( &at );
-			newSpawn->setOrientation( parent->getOrientation() );
-		}
-		else if ( md->m_exitByBudding )
-		{
-			Bool barracksExitSuccess = FALSE;
-			if ( m_initialBurstCountdown > 0 )
-			{
-				Object *barracks = TheGameLogic->findObjectByID( parent->getProducerID() );
-				if ( barracks && barracks->isKindOf( KINDOF_STRUCTURE ) )
-				{
-					ExitInterface *barracksExitInterface = barracks->getObjectExitInterface();
-					if ( barracksExitInterface )
-					{
-						ExitDoorType barracksDoor = barracksExitInterface->reserveDoorForExit( nullptr, nullptr );
-						barracksExitInterface->exitObjectViaDoor( newSpawn, barracksDoor );
-						newSpawn->setProducer( parent );
-						--m_initialBurstCountdown;
-						barracksExitSuccess = TRUE;
-					}
-				}
-			}
-
-			if ( !barracksExitSuccess )
-			{
-				Object *budHost = nullptr;
-				Real closest = 999999.9f;
-				for ( objectIDListIterator iter = m_spawnIDs.begin(); iter != m_spawnIDs.end(); iter++ )
-				{
-					Object *curSpawn = TheGameLogic->findObjectByID( *iter );
-					if ( curSpawn && curSpawn != newSpawn )
-					{
-						Real tapeMeasure = ThePartitionManager->getDistanceSquared( curSpawn, parent, FROM_CENTER_2D );
-						if ( tapeMeasure < closest )
-						{
-							closest = tapeMeasure;
-							budHost = curSpawn;
-						}
-					}
-				}
-				exitInterface->exitObjectByBudding( newSpawn, budHost );
-			}
-		}
-		else
-		{
-			exitInterface->exitObjectViaDoor( newSpawn, exitDoor );
-			if ( md->m_spawnInsideBuilding && RA3Pathfinder::ra3Rules4Game() &&
-				!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_INSIDE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_INSIDE_OLD" )[0] == '1' ) )
-			{
-				Coord3D at = *parent->getPosition();
-				newSpawn->setPosition( &at );
-				if ( TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
-					!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" )[0] == '1' ) )
-				{
-					newSpawn->setOrientation( parent->getOrientation() );
-				}
-			}
-		}
-		RA3Scripts::notifyObjectReady( newSpawn );
-	}
-	else if ( exitInterface != nullptr )
-	{
-		exitInterface->unreserveDoorForExit( exitDoor );
-	}
-
-	if ( md->m_isOneShotData )
-		m_oneShotCountdown--;
-
-	if ( m_spawnCount == RA3_NONE_SPAWNED_YET )
-		m_spawnCount = 1;
+	if ( exit != nullptr )
+		exit->exitObjectViaDoor( slave, door );
 	else
-		++m_spawnCount;
+	{
+		slave->setPosition( us->getPosition() );
+		slave->setOrientation( us->getOrientation() );
+	}
+	for ( BehaviorModule **m = slave->getBehaviorModules(); *m; ++m )		// (727270)
+		if ( CreateModuleInterface *create = ( *m )->getCreate() )
+			create->onBuildComplete();
+	RA3Scripts::notifyObjectReady( slave );
 
+	if ( d->m_isOneShotData )
+		--m_oneShotCountdown;
+	m_spawnCount = m_spawnCount == RA3_NONE_SPAWNED_YET ? 1 : m_spawnCount + 1;
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 7A2DD0 (E1): another one is due SpawnReplaceDelayData from now. (The last of an AggregateHealth one is its own end: he who killed it has
+/// killed this)
 void RA3SpawnBehavior::onSpawnDeath( ObjectID deadSpawn, DamageInfo *damageInfo )
 {
-	objectIDListIterator it = std::find( m_spawnIDs.begin(), m_spawnIDs.end(), deadSpawn );
-	if ( it == m_spawnIDs.end() )
+	const objectIDListIterator dead = std::find( m_spawnIDs.begin(), m_spawnIDs.end(), deadSpawn );
+	if ( dead == m_spawnIDs.end() )
 		return;
-
-	const RA3SpawnBehaviorModuleData *md = getRA3SpawnBehaviorModuleData();
-	Int replacementTime = md->m_spawnReplaceDelayData + TheGameLogic->getFrame();
-	m_replacementTimes.push_back( replacementTime );
-	m_spawnIDs.erase( it );
-	--m_spawnCount;
-
-	if ( ( m_spawnCount == 0 ) && m_aggregateHealth )
-	{
-		Object *killer = TheGameLogic->findObjectByID( damageInfo->in.m_sourceID );
-		if ( killer != nullptr )
-			killer->scoreTheKill( getObject() );
+	m_replacementTimes.push_back( (Int)TheGameLogic->getFrame() + getRA3SpawnBehaviorModuleData()->m_spawnReplaceDelayData );
+	m_spawnIDs.erase( dead );
+	if ( --m_spawnCount != 0 || !m_aggregateHealth )
+		return;
+	if ( Object *killer = damageInfo != nullptr ? TheGameLogic->findObjectByID( damageInfo->in.m_sourceID ) : nullptr )
+		killer->scoreTheKill( getObject() );
+	if ( ownStepsOn() )
+		getObject()->kill();
+	else
 		TheGameLogic->destroyObject( getObject() );
-		return;
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -771,193 +505,35 @@ void RA3SpawnBehavior::startSpawning()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 7B1AC0 (E1)
 void RA3SpawnBehavior::onDamage( DamageInfo *info )
 {
-	for ( objectIDListIterator iter = m_spawnIDs.begin(); iter != m_spawnIDs.end(); iter++ )
+	eachSlave( [info]( Object *slave ) -> Bool
 	{
-		Object *currentSpawn = TheGameLogic->findObjectByID( *iter );
-		if ( currentSpawn )
-		{
-			for ( BehaviorModule **update = currentSpawn->getBehaviorModules(); *update; ++update )
-			{
-				SlavedUpdateInterface *sdu = ( *update )->getSlavedUpdateInterface();
-				if ( sdu != nullptr )
-				{
-					sdu->onSlaverDamage( info );
-					break;
-				}
-			}
-		}
-	}
+		if ( SlavedUpdateInterface *its = slavery( slave ) )
+			its->onSlaverDamage( info );
+		return TRUE;
+	} );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 6E5510 (E1): active, finished, not sold, alive and not standing up still (JUST_BUILT); a one-shot that is built again has made its own
 Bool RA3SpawnBehavior::shouldTryToSpawn()
 {
-	const RA3SpawnBehaviorModuleData *modData = getRA3SpawnBehaviorModuleData();
-
+	if ( !ownStepsOn() )
+		return shouldTryToSpawnOld();
+	const Object *us = getObject();
 	if ( !m_active )
 		return FALSE;
-	if ( getObject()->getStatusBits().test( OBJECT_STATUS_RECONSTRUCTING ) && modData->m_isOneShotData )
+	if ( getRA3SpawnBehaviorModuleData()->m_isOneShotData && us->testStatus( OBJECT_STATUS_RECONSTRUCTING ) )
 	{
 		stopSpawning();
 		return FALSE;
 	}
-	if ( getObject()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || getObject()->testStatus( OBJECT_STATUS_SOLD ) )
+	if ( us->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || us->testStatus( OBJECT_STATUS_SOLD ) || us->isEffectivelyDead() )
 		return FALSE;
-	if ( getObject()->isNeutralControlled() )
-		return FALSE;
-	for ( const AsciiString &st : modData->m_requiredStatus )
-		if ( !RA3WeaponStatuses::isOn( getObject(), st.str() ) )
-			return FALSE;
-	for ( const AsciiString &st : modData->m_forbiddenStatus )
-		if ( RA3WeaponStatuses::isOn( getObject(), st.str() ) )
-			return FALSE;
-
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3SpawnBehavior::computeAggregateStates()
-{
-	if ( !m_aggregateHealth )
-		return;
-
-	Object *obj = getObject();
-	const RA3SpawnBehaviorModuleData *md = getRA3SpawnBehaviorModuleData();
-
-	Int spawnCount = 0;
-	Int spawnCountMax = md->m_spawnNumberData;
-	Coord3D avgSpawnPos;
-	avgSpawnPos.set( 0, 0, 0 );
-	Real acrHealth = 0.0f;
-	Real avgHealthMax = 0.0f;
-
-	RA3ExperienceTracker *expTracker = RA3ObjectExtension::experienceTracker(obj);
-	VeterancyLevel vetLevel = expTracker ? expTracker->getVeterancyLevel() : LEVEL_REGULAR;
-
-	Bool SomebodyIsSelected = FALSE;
-	Bool SomebodyIsNotSelected = FALSE;
-
-	Drawable *spawnDraw = nullptr;
-	Object *currentSpawn = nullptr;
-
-	m_selfTaskingSpawnCount = 0;
-
-	for ( objectIDListIterator iter = m_spawnIDs.begin(); iter != m_spawnIDs.end(); iter++ )
-	{
-		currentSpawn = TheGameLogic->findObjectByID( *iter );
-		if ( currentSpawn )
-		{
-			for ( BehaviorModule **update = currentSpawn->getBehaviorModules(); *update; ++update )
-			{
-				SlavedUpdateInterface *sdu = ( *update )->getSlavedUpdateInterface();
-				if ( sdu != nullptr )
-				{
-					m_selfTaskingSpawnCount += ( sdu->isSelfTasking() );
-					break;
-				}
-			}
-
-			VeterancyLevel spawnVetLevel = currentSpawn->getVeterancyLevel();
-			if ( spawnVetLevel > vetLevel && expTracker )
-				expTracker->setVeterancyLevel( spawnVetLevel );
-			else if ( spawnVetLevel < vetLevel && RA3ObjectExtension::experienceTracker(currentSpawn) )
-				RA3ObjectExtension::experienceTracker(currentSpawn)->setVeterancyLevel( vetLevel );
-
-			avgSpawnPos.add( *currentSpawn->getPosition() );
-
-			BodyModuleInterface *body = currentSpawn->getBodyModule();
-			acrHealth += body->getHealth();
-			avgHealthMax += body->getMaxHealth();
-
-			spawnDraw = currentSpawn->getDrawable();
-			if ( spawnDraw->isSelected() )
-				SomebodyIsSelected = TRUE;
-			else
-				SomebodyIsNotSelected = TRUE;
-
-			spawnCount++;
-		}
-	}
-
-	if ( SomebodyIsSelected && ( !obj->getDrawable()->isSelected() || SomebodyIsNotSelected ) )
-	{
-		GameMessage *teamMsg = TheMessageStream->appendMessage( GameMessage::MSG_CREATE_SELECTED_GROUP );
-		teamMsg->appendBooleanArgument( FALSE );
-
-		if ( SomebodyIsNotSelected )
-		{
-			for ( objectIDListIterator iter = m_spawnIDs.begin(); iter != m_spawnIDs.end(); iter++ )
-			{
-				currentSpawn = TheGameLogic->findObjectByID( *iter );
-				if ( currentSpawn )
-				{
-					spawnDraw = currentSpawn->getDrawable();
-					if ( !spawnDraw->isSelected() )
-					{
-						TheInGameUI->selectDrawable( spawnDraw );
-						TheInGameUI->setDisplayedMaxWarning( FALSE );
-						teamMsg->appendBooleanArgument( FALSE );
-						teamMsg->appendObjectIDArgument( currentSpawn->getID() );
-					}
-				}
-			}
-		}
-		if ( !obj->getDrawable()->isSelected() )
-		{
-			TheInGameUI->selectDrawable( obj->getDrawable() );
-			TheInGameUI->setDisplayedMaxWarning( FALSE );
-			teamMsg->appendBooleanArgument( FALSE );
-			teamMsg->appendObjectIDArgument( obj->getID() );
-		}
-	}
-
-	avgSpawnPos.scale( 1.0f / spawnCount );
-	avgSpawnPos.sub( *obj->getPosition() );
-	obj->setHealthBoxOffset( avgSpawnPos );
-
-	if ( spawnCount )
-	{
-		avgHealthMax /= spawnCount;
-		Real perfectTotalHealth = avgHealthMax * spawnCountMax;
-		Real actualHealth = acrHealth / perfectTotalHealth;
-		obj->getBodyModule()->setInitialHealth( 100.0f * actualHealth );
-	}
-	else
-	{
-		obj->getBodyModule()->setInitialHealth( 0 );
-	}
-
-	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ) );
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3SpawnBehavior::areAllSlavesStealthed() const
-{
-	for ( std::list<ObjectID>::const_iterator iter = m_spawnIDs.begin(); iter != m_spawnIDs.end(); iter++ )
-	{
-		Object *currentSpawn = TheGameLogic->findObjectByID( *iter );
-		if ( currentSpawn )
-		{
-			if ( !CC3Stealth::isAllowed( currentSpawn ) )
-				return FALSE;
-		}
-	}
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3SpawnBehavior::revealSlaves()
-{
-	for ( objectIDListIterator iter = m_spawnIDs.begin(); iter != m_spawnIDs.end(); iter++ )
-	{
-		Object *currentSpawn = TheGameLogic->findObjectByID( *iter );
-		if ( currentSpawn )
-		{
-			CC3Stealth::markAsDetected( currentSpawn );
-		}
-	}
+	const Drawable *draw = us->getDrawable();
+	return draw == nullptr || !draw->getModelConditionFlags().test( MODELCONDITION_JUST_BUILT );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -967,54 +543,42 @@ void RA3SpawnBehavior::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 759D80's order of the module's own (our numbers' format). Version Info:
+	* 2: whether the first times are set; 3: what is left of the burst (not in the checksum's version 2) */
 void RA3SpawnBehavior::xfer( Xfer *xfer )
 {
-	AsciiString name;
-
 #if RETAIL_COMPATIBLE_XFER_SAVE
-	XferVersion currentVersion = 2;
+	const XferVersion summed = 2;
 #else
-	XferVersion currentVersion = 3;
+	const XferVersion summed = 3;
 #endif
-	if (xfer->getXferMode() != XFER_CRC)		// (Zero Hour reads none of Red Alert 3's saved games)
-		currentVersion = 3;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-
+	const XferVersion newest = xfer->getXferMode() == XFER_CRC ? summed : (XferVersion)3;		// (Zero Hour reads none of Red Alert 3's saved games)
+	XferVersion version = newest;
+	xfer->xferVersion( &version, newest );
 	BehaviorModule::xfer( xfer );
-
 	if ( version >= 2 )
 		xfer->xferBool( &m_initialBurstTimesInited );
-
 	if ( version >= 3 )
 		xfer->xferUnsignedInt( &m_initialBurstCountdown );
 
-	name = m_spawnTemplate ? m_spawnTemplate->getName() : AsciiString::TheEmptyString;
-	xfer->xferAsciiString( &name );
-	if ( xfer->getXferMode() == XFER_LOAD )
+	const Bool loads = xfer->getXferMode() == XFER_LOAD;
+	AsciiString made = m_spawnTemplate != nullptr ? m_spawnTemplate->getName() : AsciiString::TheEmptyString;
+	xfer->xferAsciiString( &made );
+	if ( loads )
 	{
-		m_spawnTemplate = nullptr;
-		if ( name.isEmpty() == FALSE )
+		m_replacementTimes.clear();
+		m_spawnIDs.clear();
+		m_spawnTemplate = made.isEmpty() ? nullptr : TheThingFactory->findTemplate( made );
+		if ( m_spawnTemplate == nullptr && !made.isEmpty() )
 		{
-			m_spawnTemplate = TheThingFactory->findTemplate( name );
-			if ( m_spawnTemplate == nullptr )
-			{
-				DEBUG_CRASH( ( "RA3SpawnBehavior::xfer - Unable to find template '%s'", name.str() ) );
-				throw SC_INVALID_DATA;
-			}
+			DEBUG_CRASH( ( "RA3SpawnBehavior::xfer - no '%s' to make", made.str() ) );
+			throw SC_INVALID_DATA;
 		}
 	}
-
 	xfer->xferInt( &m_oneShotCountdown );
 	xfer->xferInt( &m_framesToWait );
 	xfer->xferInt( &m_firstBatchCount );
-
-	if ( xfer->getXferMode() == XFER_LOAD )
-		m_replacementTimes.clear();
 	xfer->xferSTLIntList( &m_replacementTimes );
-
-	if ( xfer->getXferMode() == XFER_LOAD )
-		m_spawnIDs.clear();
 	xfer->xferSTLObjectIDList( &m_spawnIDs );
 	xfer->xferBool( &m_active );
 	xfer->xferBool( &m_aggregateHealth );
@@ -1027,3 +591,7 @@ void RA3SpawnBehavior::loadPostProcess()
 {
 	BehaviorModule::loadPostProcess();
 }
+
+//-------------------------------------------------------------------------------------------------
+// GGC_RA3_SPAWN_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+#include "RA3SpawnBehaviorOld.inl"

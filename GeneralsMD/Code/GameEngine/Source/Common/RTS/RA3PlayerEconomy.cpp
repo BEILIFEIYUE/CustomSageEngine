@@ -73,7 +73,7 @@ Bool RA3Player::canBuild( const ThingTemplate *tmplate ) const
 	if (!tmplate || !allowedToBuild( tmplate ))
 		return FALSE;
 	const Bool on = canBuildOn();
-	const BuildableStatus buildable = tmplate->getBuildable();
+	const BuildableStatus buildable = RA3GameObjectTemplate::buildableOf( tmplate );
 	if (buildable == BSTATUS_NO)
 		return FALSE;
 	if (buildable == BSTATUS_IGNORE_PREREQUISITES && !on)

@@ -53,6 +53,7 @@ public:
 	virtual void undoUpgrade() override;
 
 protected:
+	void passBonus(Player *from, Player *to);
 	virtual void upgradeImplementation() override;
 	virtual Bool isSubObjectsUpgrade() override { return FALSE; }
 };

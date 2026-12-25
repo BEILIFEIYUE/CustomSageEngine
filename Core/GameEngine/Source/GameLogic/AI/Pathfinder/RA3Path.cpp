@@ -34,6 +34,7 @@
 #include "GameLogic/TerrainLogic.h"
 
 //-----------------------------------------------------------------------------------
+/// Ours: which game's path. (Red Alert 3's own: 6AD3A0's this)
 Path *Path::create()
 {
 	if (TheGlobalData && TheGlobalData->m_ra3Only)

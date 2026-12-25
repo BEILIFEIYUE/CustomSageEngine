@@ -59,9 +59,6 @@ Bool ra3PickContactPoint( const Coord3D *from, const Object *victim, const RA3We
 	Coord3D &local, Bool &fixed );
 /// a point in the victim's frame where it is now
 void ra3ContactLocalToWorld( const Object *victim, const Coord3D &local, Coord3D &world );
-/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2) a projectile template whose DumbProjectileBehavior has
-/// IGNORE_CONTACT_POINTS (DumbProjectileBehavior.cpp)
-Bool ra3ProjectileIgnoresContactPoints( const ThingTemplate *projectile );
 /// OpenCNC (rules 4, E145 12-04, WPN-2) the original's ReAcquireDetailType (WeaponTemplate::getRA3ReAcquire)
 enum { RA3_REACQUIRE_PRE_SHOT = 0, RA3_REACQUIRE_PER_SHOT = 1, RA3_REACQUIRE_PER_CLIP = 2, RA3_REACQUIRE_PER_ATTACK = 3,
 	RA3_REACQUIRE_PRE_FIRE = 4, RA3_REACQUIRE_POST_FIRE = 5 };
@@ -298,6 +295,12 @@ public:
 	/// OpenCNC (rules 4, E248 12-13, BITE_SPLIT) no projectile object, a Warhead effect and another that acts where it hits (not Warhead, not
 	/// InformTarget): a ProjectileSelf weapon whose nuggets RA3SelfProjectileUpdate splits (the others at the fire, the warheads at the landing)
 	Bool ra3HasSplitEffects() const;
+	/// the warhead its projectile carries (its first ProjectileNugget's WarheadTemplate; the original launches one for each); nullptr: none
+	const RA3WeaponTemplate *ra3Warhead() const;
+	/// (77B6C0) MinWeaponSpeed and MaxWeaponSpeed, a frame's; a projectile's speed is drawn between them when WeaponSpeed is 0
+	Real getRA3SpeedLow() const { return m_ra3SpeedLow; }
+	Real getRA3SpeedHigh() const { return m_ra3SpeedHigh; }
+	Bool isRA3SpeedDrawn() const { return m_ra3SpeedDrawn; }
 	/// (8f-1: VET_PROJECTILE) the projectile its shot `index` (0: ProjectileObject's) makes from that shooter: a veteran one or `normal`
 	const ThingTemplate *ra3VetProjectile(const Object *sourceObj, Int index, const ThingTemplate *normal) const;
 	/// (8f-1: VET_PROJECTILE) every RA3VetProjectile object named (RA3Game::prepareMap imports those the engine has not got, last)
@@ -355,6 +358,9 @@ private:
 	Bool m_ra3HasAimDirection = FALSE;
 	Coord3D m_ra3AimDirection = {0.0f, 0.0f, 0.0f};
 	Bool m_ra3RevealShroudOnFire = FALSE;	///< RevealShroudOnFire (0x75A5D0 -> 0x6FBA90 -> 0x992EC0)
+	Real m_ra3SpeedLow = 0.0f;		///< MinWeaponSpeed
+	Real m_ra3SpeedHigh = 0.0f;		///< MaxWeaponSpeed
+	Bool m_ra3SpeedDrawn = FALSE;	///< WeaponSpeed is 0
 	Int m_ra3CollidesWith = -1;	///< ProjectileCollidesWith, a RA3CollideBits; -1: by m_collideMask
 	Int m_ra3VirtualDamage = 0;	///< VirtualDamage (0=NONE, 1=SOLO, 2=SHARE)
 	/// OpenCNC (Red Alert 3, R5.13): the shooter itself is the projectile (ProjectileSelf: the Sickle's leap; its
@@ -466,6 +472,11 @@ public:
 	/// (E222, DELAY_RECORD: R49-14, 78E560 Object_onFrame at segment 1's end, E1 + E2; t50e LD, E3) the records due (their frame passed:
 	/// F+T+1) delivered: GameLogic::update before the objects' frame start. STAND-IN: in the records' order, not the objects'
 	void ra3DeliverRecords( UnsignedInt now );
+	/// (78E360, E1: each object has its own records) the ones due are set aside, then each object gets its own in the order they were made, last
+	/// those of the kinds that fix no victims. All inside one step of a frame: nothing of it is saved
+	void ra3TakeDueRecords( UnsignedInt now );
+	void ra3DeliverRecordsTo( const Object *victim );
+	void ra3DeliverOtherRecords();
 	/// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b TW1) while one is alive the next weapon createAndFireTempWeapon /
 	/// createAndForceFireTempWeapon makes is a state weapon (StrafeAreaUpdate's: 6FE970 makes it in the original, it draws), that one only
 	struct RA3StateWeaponScope
@@ -540,6 +551,7 @@ private:
 	static void ra3DealDelayed(const DelayedDamage &d);
 
 	std::list<DelayedDamage> m_delayed;
+	std::list<DelayedDamage> m_due;		///< ra3TakeDueRecords'
 };
 
 extern RA3WeaponTemplateStore *TheRA3WeaponStore;

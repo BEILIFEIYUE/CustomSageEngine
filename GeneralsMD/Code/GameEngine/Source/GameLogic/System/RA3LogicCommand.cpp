@@ -25,6 +25,7 @@
 
 #include "GameLogic/RA3LogicCommand.h"
 
+#include "Common/SageTextCase.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageTokenized.h"
@@ -44,14 +45,6 @@ namespace
 unsigned long long makeInstKey(Sage::Game game, UnsignedInt id)
 {
 	return ((unsigned long long)(unsigned)game << 32) | (unsigned long long)id;
-}
-
-std::string toLowerStr(const char *s)
-{
-	std::string out = s ? s : "";
-	for (size_t i = 0; i < out.size(); ++i)
-		out[i] = (char)std::tolower((unsigned char)out[i]);
-	return out;
 }
 
 UnsignedInt resolvePtrRefSlotId(const Sage::Asset &a, UnsignedInt ptrOffset, const char *type,
@@ -312,8 +305,8 @@ void RA3LogicCommandStore::loadFromAssetManager(SageAssetManager *mgr)
 			continue;
 
 		m_byGameAndId[gk] = cmd;
-		m_byLowerName[toLowerStr(cmd->getEngineName().str())] = cmd;
-		const std::string rawLow = toLowerStr(cmd->getRawName().str());
+		m_byLowerName[Sage::lowerCase(cmd->getEngineName().str())] = cmd;
+		const std::string rawLow = Sage::lowerCase(cmd->getRawName().str());
 		if (!secondaryRau || m_byLowerName.find(rawLow) == m_byLowerName.end())
 			m_byLowerName[rawLow] = cmd;
 		if (cmd->getNameKey() != NAMEKEY_INVALID)
@@ -373,7 +366,7 @@ const RA3LogicCommand *RA3LogicCommandStore::findLogicCommand(const char *name, 
 	if (!name || !*name)
 		return nullptr;
 
-	auto it = m_byLowerName.find(toLowerStr(name));
+	auto it = m_byLowerName.find(Sage::lowerCase(name));
 	if (it != m_byLowerName.end())
 		return it->second;
 
@@ -384,7 +377,7 @@ const RA3LogicCommand *RA3LogicCommandStore::findLogicCommand(const char *name, 
 	if (const RA3LogicCommand *byGame = findLogicCommandById(id, wantGame))
 		return byGame;
 
-	it = m_byLowerName.find(toLowerStr(raw));
+	it = m_byLowerName.find(Sage::lowerCase(raw));
 	if (it != m_byLowerName.end())
 		return it->second;
 

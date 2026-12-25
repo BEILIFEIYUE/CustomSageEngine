@@ -34,11 +34,12 @@ public:
 	
 	AsciiString m_weaponName;	///< WarheadTemplate
 
+	const RA3WeaponTemplate *warhead() const;	///< nullptr: none
+
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
 	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
 
 private:
-	const RA3WeaponTemplate *warhead() const;
 	mutable const RA3WeaponTemplate *m_weapon = nullptr;
 };

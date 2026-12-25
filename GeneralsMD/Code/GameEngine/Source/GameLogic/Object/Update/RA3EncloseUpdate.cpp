@@ -19,6 +19,8 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "Common/SageGame.h"
+#include <vector>
 #include "Common/GlobalData.h"	// (rules 4, E101 11-30, the garrison aura package)
 #include "Common/LogicSwitch.h"
 #include "Common/RA3GlobalSettings1C.h"
@@ -95,12 +97,101 @@ RA3EncloseUpdate::~RA3EncloseUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+namespace
+{
+std::map<ObjectID, ObjectID> s_zones;		///< object -> the dome whose zone it is in
+
+Bool ra3EncloseZonesOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENCLOSE_ZONE_OLD");
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+void RA3EncloseUpdate::letZoneGo()
+{
+	for (const ObjectID id : m_zone)
+		s_zones.erase(id);		// (7D8C40: to no zone, whichever dome had it last)
+	m_zone.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7D8EA0) every frame while it lives: those of the last look go, then all within its radius (3D, centre to centre) that its filter takes
+	are in its zone; the later dome has one that is in two. NOT DONE: shots (7A0900: one whose firer is not in this zone is destroyed;
+	7D8C40: so is one let go that comes to another zone), our projectiles meet the domes in their own updates */
 UpdateSleepTime RA3EncloseUpdate::update()
 {
-	const ObjectID id = getObject()->getID();
+	Object *dome = getObject();
+	const ObjectID id = dome->getID();
 	if (std::find(s_domes.begin(), s_domes.end(), id) == s_domes.end())
 		s_domes.push_back(id);
-	return UPDATE_SLEEP_FOREVER;
+	if (!ra3EncloseZonesOn())
+		return UPDATE_SLEEP_FOREVER;
+	if (dome->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;	// (what it had stays its: 7D8EA0 does nothing then)
+
+	letZoneGo();
+	const RA3EncloseUpdateModuleData *d = getRA3EncloseUpdateModuleData();
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(dome, d->m_radius, FROM_CENTER_3D);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *in = iter->first(); in != nullptr; in = iter->next())
+	{
+		if (in == dome || in->isKindOf(KINDOF_PROJECTILE) || !d->m_filter.matches(in, dome))
+			continue;
+		s_zones[in->getID()] = id;
+		m_zone.push_back(in->getID());
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+ObjectID RA3EncloseUpdate::zoneOf(const Object *obj)
+{
+	const std::map<ObjectID, ObjectID>::const_iterator it = obj != nullptr ? s_zones.find(obj->getID()) : s_zones.end();
+	return it != s_zones.end() ? it->second : INVALID_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3EncloseUpdate::endsShot(const Object *shot, const Object *firer, const Coord3D &next, ObjectID *dome)
+{
+	if (shot == nullptr || !ra3EncloseZonesOn())
+		return FALSE;
+	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
+	const ObjectID home = zoneOf(firer);
+	const Coord3D &at = *shot->getPosition();
+	for (const ObjectID id : s_domes)
+	{
+		const Object *over = TheGameLogic->findObjectByID(id);
+		const RA3EncloseUpdate *module = over != nullptr && !over->isEffectivelyDead() ?
+			static_cast<const RA3EncloseUpdate *>(over->findUpdateModule(key)) : nullptr;
+		if (module == nullptr)
+			continue;
+		const RA3EncloseUpdateModuleData *d = module->getRA3EncloseUpdateModuleData();
+		const Coord3D &middle = *over->getPosition();
+		const Real dx = at.x - middle.x, dy = at.y - middle.y, dz = at.z - middle.z;
+		if (dx * dx + dy * dy + dz * dz > d->m_radius * d->m_radius || !d->m_filter.matches(shot, over))
+			continue;
+		const Object *there = home == id ? domeAt(next) : nullptr;
+		if (home == id && there == over)
+			continue;
+		if (dome != nullptr)
+			*dome = id;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3EncloseUpdate::placeInOtherZone(const Object *obj, const Coord3D &place, ObjectID *dome)
+{
+	const Object *there = domeAt(place);		// (none with no dome up)
+	const ObjectID zone = there != nullptr ? there->getID() : INVALID_ID;
+	if (zoneOf(obj) == zone)
+		return FALSE;
+	if (dome != nullptr)
+		*dome = zone;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -108,6 +199,7 @@ void RA3EncloseUpdate::onDelete()
 {
 	const ObjectID id = getObject()->getID();
 	s_domes.erase(std::remove(s_domes.begin(), s_domes.end(), id), s_domes.end());
+	letZoneGo();
 	UpdateModule::onDelete();
 }
 
