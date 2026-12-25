@@ -138,6 +138,8 @@ public:
 	static const RA3ShieldSphereUpdate *of(const Object *obj);
 	Real getRadius() const;
 	Real getAbsorbed() const { return m_absorbed; }
+	/// (7730A0, E1; read only) where the way from -> to at one a shield protects ends: on the first shield it got that is a sphere now
+	static Bool ra3EndsOnShield(const Object *target, const Coord3D &from, const Coord3D &to, Coord3D &hit);
 	/// Retail 1.12 0x005285A0 / 0x00523F80: remaining shield fraction (0..1] while shield dome is active
 	static Bool activeShieldRatioOf(const Object *obj, Real &outRatio);
 	/// (R10.18) how big its dome is drawn now: ShieldSize at RadiusMax, as the radius grows (0: down); for the eye

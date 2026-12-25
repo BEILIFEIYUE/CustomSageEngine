@@ -23,8 +23,12 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/SageGame.h"
+#include "Common/RA3Team.h"
+
 #include "GameLogic/RA3ScriptData.h"
 #include "GameLogic/RA3Scripts.h"
+#include "RA3ScriptsMore.h"
 
 #include "Common/PartitionSolver.h"
 #include "Common/AudioHandleSpecialValues.h"
@@ -92,6 +96,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3OpenContain.h"
@@ -121,6 +126,7 @@
 #include "GameLogic/RA3Visibility.h"
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "Common/GameUtility.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/Squad.h"
@@ -184,6 +190,7 @@ std::string normalizeLibraryVfsPath(const AsciiString &rawPath)
 }
 
 // ---- the switches of the corrections of 12-23 (proposed.txt); not set: as the original
+Bool opsOn();
 Bool scriptSwitchOn(const char *oldSwitch)
 {
 	return !(oldSwitch && oldSwitch[0] == '1');
@@ -194,6 +201,11 @@ Bool firstEvalOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_FIRSTEV
 Bool preparedOn() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_PREPARE_OLD")); }
 /// not set: flags, counters and timers down to the last detail (0x58B390, 0x58AF90, 0x58AEC0, 0x591820, 0x600A80)
 Bool countersOn() { return Sage::isRedAlert3Family() && scopeOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COUNTER_OLD")); }
+/// not set: what a map and its library maps say of scripts, cameras, objectives and hot spots is put together as the original does (0x868480,
+/// 0x530C70, 0x4DC4C0, 0x4EF950)
+Bool mapAsOriginal() { return Sage::isRedAlert3Family() && opsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_MAP_OLD")); }
+/// GGC_RA3_SCRIPT_LOOK_OLD (see RA3ScriptsMore.cpp): the way the camera went is what the player scrolled and turned (0x5EC230, 0x5EC4E0)
+Bool cameraTells() { return Sage::isRedAlert3Family() && opsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_LOOK_OLD")); }
 Bool sequenceOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SEQ_OLD")); }
 Bool disabledRuleOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_DISABLED_OLD")); }
 Int s_handingOver = 0;	///< inside handOver (RA3ScriptOps.inl)
@@ -361,6 +373,7 @@ struct MapScriptState
 	std::map<TeamID, std::set<ObjectID> > teamGates;	///< the gates a team needs open (its +1240)
 	std::map<TeamPrototypeID, ProtoScripts> protoScripts;
 	Bool cameraScrollLocked = FALSE;
+	Bool cameraLocked = FALSE;					///< LOCK_CAMERA; a camera that is reset leaves it (0x5ECF00)
 	Bool selectionLocked = FALSE;				///< (Uprising) isSelectionLocked
 	Bool upperSidebarHidden = FALSE;			///< (Uprising) isUpperSidebarHidden
 	std::set<std::string> activeImpassableAreas;
@@ -408,6 +421,7 @@ struct MapScriptState
 		Bool waiting = FALSE;
 	};
 	CameraWay cameraWays[3];				///< scrolled, turned, its height
+	Real cameraTold[CAMERA_MOVES] = {};		///< since the last frame (noteCameraMoved)
 	Real cumScrollDist = 0.0f;
 	Real cumRotateDeg = 0.0f;
 	Real cumZoomDist = 0.0f;
@@ -545,6 +559,7 @@ void clearRuntimeState(MapScriptState &st)
 	st.lastTypeCounts.clear();
 	st.cameraAreas.clear();
 	st.cameraScrollLocked = FALSE;
+	st.cameraLocked = FALSE;
 	st.selectionLocked = FALSE;
 	st.upperSidebarHidden = FALSE;
 	st.activeImpassableAreas.clear();
@@ -572,6 +587,7 @@ void clearRuntimeState(MapScriptState &st)
 	st.hasLastCam = false;
 	for (MapScriptState::CameraWay &way : st.cameraWays)
 		way = MapScriptState::CameraWay();
+	st.cameraTold[0] = st.cameraTold[1] = 0.0f;
 	st.cumScrollDist = 0.0f;
 	st.cumRotateDeg = 0.0f;
 	st.cumZoomDist = 0.0f;
@@ -861,6 +877,15 @@ Bool isPointInsideTrigger(const Coord3D &pos, PolygonTrigger *trig)
 	if (!trig)
 		return FALSE;
 	ICoord3D pt;
+	// (85AB20's callers, E1) without the fraction. GGC_RA3_AREA_POINT_OLD=1: the nearest whole number
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AREA_POINT_OLD");
+	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
+	{
+		pt.x = (Int)pos.x;
+		pt.y = (Int)pos.y;
+		pt.z = (Int)pos.z;
+		return trig->pointInTrigger(pt);
+	}
 	pt.x = REAL_TO_INT_FLOOR(pos.x + 0.5f);
 	pt.y = REAL_TO_INT_FLOOR(pos.y + 0.5f);
 	pt.z = REAL_TO_INT_FLOOR(pos.z + 0.5f);
@@ -934,9 +959,16 @@ void resolveTargetPlayers(const AsciiString &rawName, std::vector<Player *> &out
 	// 0x839170: who is that to whom, with himself or without
 	const auto those = [&out](const Player *whom, Relationship what, Bool himself)
 	{
+		const RA3Player *who = sidesOn() ? RA3Player::of(static_cast<const Player *>(whom)) : nullptr;
 		for (Int i = 0; whom != nullptr && i < ThePlayerList->getPlayerCount(); ++i)
 		{
 			Player *p = ThePlayerList->getNthPlayer(i);
+			if (who != nullptr && p != nullptr && p != whom)		// 0x84A940
+			{
+				if (who->standsTo(p, what))
+					out.push_back(p);
+				continue;
+			}
 			if (p == nullptr || (p == whom ? !himself : whom->getRelationship(p->getDefaultTeam()) != what))
 				continue;
 			out.push_back(p);
@@ -1105,15 +1137,16 @@ TeamPrototype *resolveTeamPrototype(const AsciiString &rawName)
 
 /** 0x84E750, 0x840150, 0x83B240: the teams there are of one of the map's, by their places: there are 32, a new one gets the first that is free. (The
 	* engine's own list has the newest first. The places are kept up to date when somebody asks: who came and went in between is not seen) */
-std::vector<Team *> instancesOf(const TeamPrototype *proto)
+enum { TEAM_PLACES = 32 };
+void teamsByPlace(const TeamPrototype *proto, Team *(&at)[TEAM_PLACES])
 {
-	enum { PLACES = 32 };
+	enum { PLACES = TEAM_PLACES };
+	std::fill(at, at + PLACES, nullptr);
 	std::map<std::pair<UnsignedInt, Int>, UnsignedInt> &places = state().teamPlaces;
 	std::map<UnsignedInt, Team *> there;		// (the numbers go up: the ones without a place yet get theirs as they were made)
 	for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !it.done(); it.advance())
 		there[it.cur()->getID()] = it.cur();
 	const UnsignedInt id = proto->getID();
-	Team *at[PLACES] = {};
 	for (Int i = 0; i < PLACES; ++i)
 	{
 		const auto place = places.find(std::make_pair(id, i));
@@ -1138,6 +1171,12 @@ std::vector<Team *> instancesOf(const TeamPrototype *proto)
 		at[free] = unplaced.second;
 		places[std::make_pair(id, free)] = unplaced.first;
 	}
+}
+
+std::vector<Team *> instancesOf(const TeamPrototype *proto)
+{
+	Team *at[TEAM_PLACES];
+	teamsByPlace(proto, at);
 	std::vector<Team *> teams;
 	for (Team *team : at)
 		if (team != nullptr)
@@ -1349,6 +1388,18 @@ Bool unitHasRA3ObjectStatus(const Object *obj, const AsciiString &statusName)
 	return obj && !obj->isEffectivelyDead() && hasRA3ObjectStatus(obj, statusName);
 }
 
+/// 0x5B9C20 (from 0x5ECF00, a camera that is reset): the way it went is forgotten, and nothing of it is locked any more
+void forgetCameraWay()
+{
+	MapScriptState &st = state();
+	st.cumScrollDist = st.cumRotateDeg = st.cumZoomDist = 0.0f;
+	std::fill_n(st.cameraTold, static_cast<Int>(CAMERA_MOVES), 0.0f);
+	st.cameraScrollLocked = FALSE;
+}
+
+/** The way the camera went, for the tutorials' three conditions: as soon as one is longer than what is asked for, the condition is told (0x91D0B0,
+	* 0x91D0F0, 0x91D170; messages 581, 579, 580: 0x4F23E0). They count as the player does it: what the map's edge, the lowest and the highest place keep
+	* back too, and a jump to another place not (0x5EC230, 0x5EC4E0, 0x5EC730). GGC_RA3_SCRIPT_LOOK_OLD=1: all three measured, jumps too */
 void updateCameraDistances()
 {
 	if (!TheTacticalView)
@@ -1358,41 +1409,31 @@ void updateCameraDistances()
 	const Real angle = TheTacticalView->getAngle();
 	const Real height = TheTacticalView->getCurrentHeightAboveGround();
 	const Real zoom = TheTacticalView->getZoom();
-
-	if (!st.hasLastCam)
-	{
-		st.hasLastCam = true;
-		st.lastCamPos = pos;
-		st.lastCamAngle = angle;
-		st.lastCamHeight = height;
-		st.lastCamZoom = zoom;
-		return;
-	}
-
-	const bool userActive = !TheTacticalView->isDoingScriptedCamera() && !RA3Tutorial::isInputDisabled();
-	if (userActive)
+	Real went[3] = { 0.0f, 0.0f, 0.0f };		// scrolled, turned (radians), up or down
+	if (st.hasLastCam && !TheTacticalView->isDoingScriptedCamera() && !RA3Tutorial::isInputDisabled())
 	{
 		const Real dx = pos.x - st.lastCamPos.x;
 		const Real dy = pos.y - st.lastCamPos.y;
-		st.cumScrollDist += std::sqrt(dx * dx + dy * dy);
-
-		const Real dAng = std::fabs(normalizeAngleRad(angle - st.lastCamAngle));
-		st.cumRotateDeg += dAng * (180.0f / 3.14159265359f);
-
-		const Real dHeight = std::fabs(height - st.lastCamHeight);
-		const Real dZoomScaled = std::fabs(zoom - st.lastCamZoom) * 550.0f;
-		st.cumZoomDist += (dHeight > dZoomScaled ? dHeight : dZoomScaled);
-
-		const Real went[3] = { std::sqrt(dx * dx + dy * dy), dAng, dHeight > dZoomScaled ? dHeight : dZoomScaled };
-		const Real all[3] = { st.cumScrollDist, st.cumRotateDeg, st.cumZoomDist };
-		for (Int kind = 0; kind < 3; ++kind)
-			if (MapScriptState::CameraWay &way = st.cameraWays[kind]; way.waiting && went[kind] > 0.0f && all[kind] > way.wanted)
-			{
-				way.told = all[kind];
-				way.waiting = FALSE;
-			}
+		went[0] = std::sqrt(dx * dx + dy * dy);
+		went[1] = std::fabs(normalizeAngleRad(angle - st.lastCamAngle));
+		went[2] = std::max(std::fabs(height - st.lastCamHeight), std::fabs(zoom - st.lastCamZoom) * 550.0f);
 	}
-
+	if (cameraTells())
+		std::copy_n(st.cameraTold, static_cast<Int>(CAMERA_MOVES), went);
+	std::fill_n(st.cameraTold, static_cast<Int>(CAMERA_MOVES), 0.0f);
+	st.cumScrollDist += went[0];
+	st.cumRotateDeg += went[1] * (180.0f / 3.14159265359f);
+	st.cumZoomDist += went[2];
+	const Real all[3] = { st.cumScrollDist, st.cumRotateDeg, st.cumZoomDist };
+	for (Int kind = 0; kind < 3; ++kind)
+	{
+		MapScriptState::CameraWay &way = st.cameraWays[kind];
+		if (!way.waiting || went[kind] <= 0.0f || all[kind] <= way.wanted)
+			continue;
+		way.told = all[kind];
+		way.waiting = FALSE;
+	}
+	st.hasLastCam = true;
 	st.lastCamPos = pos;
 	st.lastCamAngle = angle;
 	st.lastCamHeight = height;
@@ -1528,114 +1569,29 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 {
 	if (!c)
 		return FALSE;
-	MapScriptState &st = state();
 	const AsciiString &sym = c->getRA3Name();
 	Bool answer = FALSE;
 	if (sym.isEmpty())
 		return FALSE;
-	if (checkedCondition(c, answer) || rauCondition(c, answer))
+	if (checkedCondition(c, answer) || rauCondition(c, answer) || askMoreCondition(c, answer))
 		return answer;
-
-	// 1. Logic, Flags, Timers, Counters & Media
-
-	if (sym == "UI_STATE_PROPOSITION_STATE")
-		return RA3Tutorial::hasProposition(paramStr(c, 0).str()) ? TRUE : FALSE;
-
-	if (sym == "PLAYER_TRIGGERED_SCRIPT_EVENT")
-	{
-		const AsciiString &ev = paramStr(c, 1);
-		if (opsOn() && ev.compareNoCase("ATTACK_MOVE_ISSUED") == 0)	// (0x59AEB0) the event 0
-		{
-			const Player *p = resolvePlayer(paramStr(c, 0));
-			const auto has = p ? st.scriptEvents.find(p->getPlayerIndex()) : st.scriptEvents.end();
-			return has != st.scriptEvents.end() && (has->second & 1) != 0;
-		}
-		// (0x59AEB0) the event 2: made since the last pass, not one that is there
-		if (ev.compareNoCase("CONTROL_GROUP_CREATED") == 0 && Sage::isRedAlert3Family() && !(GGC_LOGIC_ENV("GGC_RA3_GROUP_EVENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_EVENT_OLD")[0] == '1'))
-		{
-			const Player *p = resolvePlayer(paramStr(c, 0));
-			const auto has = p ? st.scriptEvents.find(p->getPlayerIndex()) : st.scriptEvents.end();
-			return has != st.scriptEvents.end() && (has->second & 4) != 0;
-		}
-		if (RA3Tutorial::hasTriggeredEvent(ev.str()))
-			return TRUE;
-		if (ev.compareNoCase("CONTROL_GROUP_CREATED") == 0)
-		{
-			if (Player *p = resolvePlayer(paramStr(c, 0)))
-			{
-				for (Int sq = 0; sq < NUM_HOTKEY_SQUADS; ++sq)
-					if (Squad *s = p->getHotkeySquad(sq))
-						if (s->getSizeOfGroup() > 0)
-							return TRUE;
-			}
-		}
-		return FALSE;
-	}
-
-	// 2. Camera Conditions
-	// 3. Named Unit & Trigger Area Conditions
-
-	// 0x593180: open all the way; what is no gate is not open
-	if (sym == "GATE_IS_OPEN")
-	{
-		const RA3GateOpenAndCloseBehavior *gate = opsOn() ? RA3GateOpenAndCloseBehavior::of(resolveUnit(paramStr(c, 0))) : nullptr;
-		return gate && gate->isOpen();
-	}
-
-	// 4. Team Conditions
-	// 5. Player Conditions
-	if (sym == "SKIRMISH_PLAYER_FACTION")
-	{
-		Player *p = resolvePlayer(paramStr(c, 0));
-		const AsciiString &wantFac = paramStr(c, 1);
-		if (!p || wantFac.isEmpty())
-			return FALSE;
-		const AsciiString side = p->getSide();
-		if (side.compareNoCase(wantFac.str()) == 0)
-			return TRUE;
-		const RA3PlayerTemplate *ra3Pt = RA3Player::techManagerOf(p) ? RA3Player::techManagerOf(p)->getPlayerTemplate() : nullptr;
-		if (ra3Pt && ra3Pt->getSide().compareNoCase(wantFac.str()) == 0)
-			return TRUE;
-		return FALSE;
-	}
-
-	if (sym == "PLAYER_HAS_CREDITS")
-	{
-		Player *p = resolvePlayer(paramStr(c, 0));
-		const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
-		const Int rhs = paramInt(c, 2, 0);
-		const Int lhs = (p && p->getMoney()) ? static_cast<Int>(p->getMoney()->countMoney()) : 0;
-		return compareInts(lhs, cmp, rhs);
-	}
-
-	if (sym == "PLAYER_HAS_PLAYER_TECH")
-	{
-		Player *p = resolvePlayer(paramStr(c, 0));
-		const RA3PlayerTech *tech = resolvePlayerTech(paramStr(c, 1).str());
-		return (p && tech && RA3Player::of(p)->hasRA3Tech(tech)) ? TRUE : FALSE;
-	}
-
-	// 6. Phase 5 Campaign, Co-Op, Counter, Sighted, Combat & Area Conditions (45: 0x59AF10)
-	if (campaignScriptsP5On())
-	{
-
-		if (sym == "PLAYER_HAS_POWER")
-		{
-			Player *p = resolvePlayer(paramStr(c, 0));
-			return (p && p->getEnergy() && p->getEnergy()->hasSufficientPower()) ? TRUE : FALSE;
-		}
-
-	}
-
 	return evaluateOldCondition(c);
 }
 
-/// 0x58B810: the answer, or its opposite for one marked as such (the condition's +77); one that is off is no obstacle
+/** 0x58B810: the answer, or its opposite for one marked as such (the condition's +77); one that is off is no obstacle. Only 0x5A1170 looks at the
+	* mark, and the table's first five do not come by there: CONDITION_FALSE, COUNTER, FLAG, CONDITION_TRUE and TIMER_EXPIRED are answered as if they had
+	* none. (Two of the game's maps have such ones: camp_j07 FLAG, camp_a08 COUNTER) */
 Bool evaluateRA3Condition(const RA3ScriptCondition *c)
 {
+	enum { TIMER_EXPIRED = 4 };
 	if (c == nullptr)
 		return FALSE;
-	return !c->isRA3Enabled() || (evaluateRawRA3Condition(c) != FALSE) != (c->isRA3Inverted() != FALSE);
+	if (!c->isRA3Enabled())
+		return TRUE;
+	const Bool answer = evaluateRawRA3Condition(c) != FALSE;
+	const Int number = c->getTemplateId();
+	const Bool markCounts = number < 0 || number > TIMER_EXPIRED || !recheckedOn();
+	return c->isRA3Inverted() && markCounts ? !answer : answer;
 }
 
 /// 0x58B8A0: one of its clauses holds, all of whose conditions hold; a clause with nothing in it does not, one with all of it switched off does.
@@ -1723,6 +1679,22 @@ bool isUnitBusyInSequentialScript(const Object *u)
 		if (!ai->isIdle())
 			return true;
 	}
+	// (AI +1097: 73F6E0, 727930, 773E10)
+	if (Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SEQ_BUSY_OLD")))
+	{
+		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(u);
+		if (ai == nullptr)
+			return false;
+		if (ai->isHeldByAbility())
+			return true;
+		for (BehaviorModule **bm = u->getBehaviorModules(); bm && *bm; ++bm)
+		{
+			const RA3SpecialAbilityUpdate *ability = RA3SpecialAbilityUpdate::of(*bm);
+			if (ability != nullptr && ability->isActive())
+				return true;
+		}
+		return false;
+	}
 	for (BehaviorModule **bm = u->getBehaviorModules(); bm && *bm; ++bm)
 	{
 		if (const RA3SpecialPowerUpdateInterface *spu = dynamic_cast<const RA3SpecialPowerUpdateInterface *>(*bm))
@@ -1784,6 +1756,8 @@ void appendSequence(const SequentialScript &what, Bool copy = FALSE)
 	sequences.push_back(SequentialChain(1, next));
 }
 
+void stopTeam(Team *team);
+
 /// 0x59E310: a script marked as sequential whose conditions hold (or not)
 void startSequentialScript(RA3Script *s)
 {
@@ -1818,7 +1792,7 @@ void startSequentialScript(RA3Script *s)
 				s->setActive(FALSE);
 				return;
 			}
-			idleTeam(team);
+			stopTeam(team);
 			run.teamID = team->getID();
 		}
 		appendSequence(run);
@@ -1840,7 +1814,10 @@ void runActionsOnce(RA3Script *s, const RA3ScriptAction *actions)
 
 /** 0x594FC0: the conditions, then the one or the other list of actions. When the conditions name a team (m_conditionTeam) all that is done once
 	* for every one there is of it, which is <This Team> meanwhile. A script of the kind that runs once is over, but for the rest of this round, when
-	* its conditions hold for one of them; the other list of actions ends it only when there is no such team */
+	* its conditions hold for one of them; the other list of actions ends it only when there is no such team. It goes from place to place, as they
+	* are then: one its own actions make at a place still to come has its turn too. GGC_RA3_SCRIPT_TEAM_LIVE_OLD=1: those there were as it began */
+Bool teamsLive() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TEAM_LIVE_OLD")); }
+
 void askForEachTeam(RA3Script *s)
 {
 	MapScriptState &st = state();
@@ -1853,10 +1830,10 @@ void askForEachTeam(RA3Script *s)
 	if (!eachTeam)
 		teams.push_back(TEAM_ID_INVALID);
 	const TeamID before = st.conditionTeam;
-	for (const TeamID team : teams)
+	const auto ask = [&](TeamID team)
 	{
 		if (eachTeam && TheTeamFactory->findTeamByID(team) == nullptr)
-			continue;		// (its place is empty by now)
+			return;		// (its place is empty by now)
 		st.conditionTeam = team;
 		if (evaluateScriptOrConditions(s))
 			runActionsOnce(s, s->getAction());
@@ -1870,7 +1847,20 @@ void askForEachTeam(RA3Script *s)
 				executeActionChainImmediate(s->getFalseAction());
 			}
 		}
+	};
+	if (eachTeam && teamsLive())
+	{
+		Team *at[TEAM_PLACES];
+		for (Int place = 0; place < TEAM_PLACES; ++place)
+		{
+			teamsByPlace(proto, at);
+			if (at[place] != nullptr)
+				ask(at[place]->getID());
+		}
 	}
+	else
+		for (const TeamID team : teams)
+			ask(team);
 	st.conditionTeam = before;
 }
 
@@ -1907,7 +1897,9 @@ void gatherScripts(RA3Script *first, RA3ScriptGroup *groups, std::vector<RA3Scri
 		gatherScripts(g->getScript(), g->getFirstChildGroup(), all);
 }
 
-/// 0x5A1AB0: the players' scripts in turn, each player's from the last one read back to the first
+/** 0x5A1AB0: the players' scripts in turn, each player's from the newest name in his list of names (its +88) back to the oldest: that is his own
+	* scripts from the first to the last, then those only the libraries have (MapLibraries::layOver numbers them so).
+	* GGC_RA3_SCRIPT_MAP_OLD=1: from the last one read back to the first */
 void prepareScripts()
 {
 	if (!preparedOn() || !TheTeamFactory)
@@ -2178,7 +2170,7 @@ void advanceSequences()
 		}
 		const Player *owner = st.currentSidePlayer;
 		if ((after.obj && after.obj->isEffectivelyDead())
-			|| (after.team && after.teamDead() && (!owner || owner->getDefaultTeam() != after.team)))
+			|| (after.team && after.teamDead() && (!owner || RA3Player::givenTeam(owner) != after.team)))		// (0x5AEB9D)
 		{
 			sequences.erase(sequences.begin() + static_cast<ptrdiff_t>(i));
 			last = none;
@@ -2216,7 +2208,7 @@ void evaluateAndRunScriptGroupTree(RA3ScriptGroup *grpHead)
 	RA3ScriptGroup *group = grpHead;
 	while (group != nullptr)
 	{
-		if (group->isActive() && !group->isSubroutine())
+		if (group->isActive() && !group->isSubroutine() && !group->m_overridden)
 		{
 			evaluateAndRunScriptList(group->getScript());
 			evaluateAndRunScriptGroupTree(group->getFirstChildGroup());
@@ -2382,6 +2374,8 @@ const RA3SpecialPowerTemplate *resolveSpecialPowerTemplate(const char *rawName)
 	return nullptr;
 }
 
+/// (555E60, E1) the upgrades that are its new owner's (779220), then its colour, by day (716AC0) or night (716B90): to who is not its friend a disguised
+/// one has the colour of whom it is disguised as. GGC_RA3_TEAM_COLOR_DISGUISE_OLD=1: always its own
 void refreshObjectTeamAppearance(Object *obj)
 {
 	if (!obj)
@@ -2389,10 +2383,15 @@ void refreshObjectTeamAppearance(Object *obj)
 	obj->updateUpgradeModules();
 	if (Drawable *draw = obj->getDrawable())
 	{
-		if (TheGlobalData && TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT)
-			draw->setIndicatorColor(obj->getNightIndicatorColor());
+		const Bool night = TheGlobalData && TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT;
+		const Player *shown = nullptr;
+		if (Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_TEAM_COLOR_DISGUISE_OLD"))
+			&& rts::getObservedOrLocalPlayer()->getRelationship(obj->getTeam()) != ALLIES)
+			shown = ThePlayerList->getNthPlayer(obj->getDisguisedPlayerIndex());
+		if (shown)
+			draw->setIndicatorColor(night ? shown->getPlayerNightColor() : shown->getPlayerColor());
 		else
-			draw->setIndicatorColor(obj->getIndicatorColor());
+			draw->setIndicatorColor(night ? obj->getNightIndicatorColor() : obj->getIndicatorColor());
 	}
 }
 
@@ -2813,530 +2812,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 	if (!a)
 		return ActiveSeqRun::WAIT_NONE;
 	const AsciiString &sym = a->getRA3Name();
-	if (sym.isEmpty() || runCheckedAction(a) || runRauAction(a))
+	if (sym.isEmpty() || runCheckedAction(a) || runRauAction(a) || runMoreAction(a))
 		return ActiveSeqRun::WAIT_NONE;
-
-	MapScriptState &st = state();
-	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
-
-	// --- 1. Flow, Flags, Timers, Counters, Enable/Disable, Victory/Defeat (14) ---
-
-	if (sym == "VICTORY_SCREEN")
-	{
-		st.scriptResult = "victory";
-		if (RA3CampaignData5::campaignMissionR3On())
-			RA3CampaignData5::notifyMissionVictory();
-		if (RA3Tutorial::isActive() && RA3Tutorial::state().lesson >= 1)
-			RA3Tutorial::setLessonCompleted(RA3Tutorial::state().lesson, true, false);
-		if (opsOn())		// 0x58D3E0: it does not end the game; nothing stays selected, EVA is quiet, the computers stop
-		{
-			if (TheInGameUI)
-				TheInGameUI->deselectAllDrawables();
-			if (TheEva)
-				TheEva->setEvaEnabled(FALSE);
-			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
-				if (RA3AIPlayer *computer = RA3AIPlayer::of(ThePlayerList->getNthPlayer(i)))
-					computer->setSkirmishAIPaused(TRUE);
-		}
-		else if (st.pendingExitFrame == 0)
-			st.pendingExitFrame = now + 50; // ~3.3s fallback in case QUICKVICTORY does not follow
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	if (sym == "QUICKVICTORY")
-	{
-		st.scriptResult = "victory";
-		if (RA3CampaignData5::campaignMissionR3On())
-			RA3CampaignData5::notifyMissionVictory();
-		if (RA3Tutorial::isActive() && RA3Tutorial::state().lesson >= 1)
-			RA3Tutorial::setLessonCompleted(RA3Tutorial::state().lesson, true, false);
-		st.pendingExitFrame = now + 1;
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	// --- 2. Tutorial & Mission HUD Actions (22) ---
-
-	// 0x5916F0, 0x591670: nothing for one that is on its way
-	if (sym == "GATE_OPEN" || sym == "GATE_CLOSE")
-	{
-		if (RA3GateOpenAndCloseBehavior *gate = opsOn() ? RA3GateOpenAndCloseBehavior::of(resolveUnit(actStr(a, 0))) : nullptr)
-		{
-			if (sym == "GATE_OPEN")
-				gate->open();
-			else
-				gate->close();
-		}
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	// 0x591770
-	if (sym == "TEAM_NEEDS_OPEN_GATE")
-	{
-		const Team *team = opsOn() ? resolveTeam(actStr(a, 0)) : nullptr;
-		const Object *gate = team ? resolveUnit(actStr(a, 1)) : nullptr;
-		if (gate)
-			setTeamNeedsGate(team->getID(), gate->getID(), actBool(a, 2));
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	if (sym == "DISABLE_UI_BUILD_BUTTON")
-	{
-		RA3Tutorial::setDisableBuildButton(actStr(a, 0).str(), actBool(a, 1) != FALSE);
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	if (sym == "FLASH_UI_PLAYER_POWER_BUTTON")
-	{
-		RA3Tutorial::setFlashPowerButton(actStr(a, 0).str(), actBool(a, 1) != FALSE);
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	if (sym == "HIDE_UI")
-	{
-		RA3Tutorial::setUIHidden(true);
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	if (sym == "SHOW_UI")
-	{
-		RA3Tutorial::setUIHidden(false);
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	if (sym == "PLACE_AI_BEACON_LOCATION" || sym == "PLACE_AI_BEACON_OBJECT")
-	{
-		Player *p = resolvePlayer(actStr(a, 0));
-		Int bType = actInt(a, 1, 0);
-		const AsciiString &bStr = actStr(a, 1);
-		if (bStr.compareNoCase("HoldPosition") == 0 || bStr.compareNoCase("HOLD_POSITION") == 0)
-			bType = RA3AIPlayer::BEACON_HOLD_POSITION;
-		else if (bStr.compareNoCase("HoldObject") == 0 || bStr.compareNoCase("HOLD_OBJECT") == 0)
-			bType = RA3AIPlayer::BEACON_HOLD_OBJECT;
-		else if (bStr.compareNoCase("Assault") == 0 || bStr.compareNoCase("ASSAULT") == 0)
-			bType = RA3AIPlayer::BEACON_ASSAULT;
-		if (p)
-			st.activeAIBeacons[p->getPlayerIndex()] = 1;
-		const Coord3D *locPtr = nullptr;
-		ObjectID targetId = INVALID_ID;
-		if (sym == "PLACE_AI_BEACON_LOCATION")
-		{
-			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 2)) : nullptr;
-			if (wp)
-				locPtr = wp->getLocation();
-		}
-		else
-		{
-			if (Object *u = resolveUnit(actStr(a, 2)))
-			{
-				targetId = u->getID();
-				locPtr = u->getPosition();
-			}
-		}
-		if (locPtr && TheRadar)
-			TheRadar->createEvent(locPtr, RADAR_EVENT_BEACON_PULSE);
-		if (RA3AI::campaignSkirmishAINew() && (locPtr || targetId != INVALID_ID))
-		{
-			const Int dir = bType == RA3AIPlayer::BEACON_HOLD_POSITION ? RA3AIPlayer::DIR_HOLD_POSITION
-			              : bType == RA3AIPlayer::BEACON_HOLD_OBJECT ? RA3AIPlayer::DIR_HOLD_OBJECT
-			              : RA3AIPlayer::DIR_ASSAULT;
-			if (RA3AIPlayer *selfAI = RA3AIPlayer::of(p))
-				selfAI->setStrategicDirective(dir, bType, locPtr, targetId);
-			for (RA3AIPlayer *allyAI : RA3AIPlayer::livePlayers())
-			{
-				if (!allyAI || allyAI->ownerPlayer() == p || !p || !p->getDefaultTeam())
-					continue;
-				if (allyAI->isCoopAllowed() && (!RA3AI::coopPartnerOn() || (allyAI->getPersonality() && allyAI->getPersonality()->coopPersonality)) && allyAI->ownerPlayer() && allyAI->ownerPlayer()->getRelationship(p->getDefaultTeam()) == ALLIES)
-					allyAI->setStrategicDirective(dir, bType, locPtr, targetId);
-			}
-		}
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	// --- 3. Camera, Border, Shroud, Fade, Letterbox, Input & Impassable Areas (19) ---
-
-	if (sym == "CAMERA_LOOK_TOWARD_OBJECT")
-	{
-		if (TheTacticalView)
-		{
-			if (Object *u = resolveUnit(actStr(a, 0)))
-			{
-				const Int ms = static_cast<Int>(std::round(std::max(0.0f, actReal(a, 1, 0.0f)) * 1000.0f));
-				const Int holdMs = static_cast<Int>(std::round(std::max(0.0f, actReal(a, 2, 0.0f)) * 1000.0f));
-				const Real easeInMs = std::max(0.0f, actReal(a, 3, 0.0f)) * 1000.0f;
-				const Real easeOutMs = std::max(0.0f, actReal(a, 4, 0.0f)) * 1000.0f;
-				TheTacticalView->rotateCameraTowardObject(u->getID(), ms, holdMs, easeInMs, easeOutMs);
-			}
-		}
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	if (sym == "LOCK_CAMERA_SCROLL")
-	{
-		st.cameraScrollLocked = actBool(a, 0);
-		if (st.cameraScrollLocked && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
-		{
-			const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
-			if (!(uiOld != nullptr && uiOld[0] == '1'))
-				TheLookAtTranslator->stopScrolling();
-		}
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	// --- 4. Units, Teams, Combat, Movement, Garrison, Abilities, Statuses, Panel Flags & Outlines (53) ---
-
-	if (sym == "TEAM_FACE_NAMED")
-	{
-		Team *t = resolveTeam(actStr(a, 0));
-		Object *target = resolveUnit(actStr(a, 1));
-		if (t && target)
-		{
-			const Coord3D dst = effectiveObjectPosition(target);
-			for (DLINK_ITERATOR<Object> iter = t->iterate_TeamMemberList(); !iter.done(); iter.advance())
-				if (Object *m = iter.cur())
-					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
-					{
-						leaveForOwnOrder(m, TRUE);
-						ai->aiFacePosition(&dst, CMD_FROM_SCRIPT);
-					}
-		}
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	if (sym == "TEAM_FACE_WAYPOINT")
-	{
-		Team *t = resolveTeam(actStr(a, 0));
-		Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
-		if (t && wp)
-		{
-			for (DLINK_ITERATOR<Object> iter = t->iterate_TeamMemberList(); !iter.done(); iter.advance())
-				if (Object *m = iter.cur())
-					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
-					{
-						leaveForOwnOrder(m, TRUE);		// 0x57D160
-						ai->aiFacePosition(wp->getLocation(), CMD_FROM_SCRIPT);
-					}
-		}
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	// --- 5. Tech/Build/Upgrade/Power Restrictions, Money, Diplomacy & Co-Op AI (20) ---
-
-	if (sym == "SKIRMISH_AI_REBUILD_SYSTEM_SCAN")
-	{
-		if (RA3AI::campaignSkirmishAINew())
-		{
-			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(resolvePlayer(actStr(a, 0))))
-				ra3ai->scanRebuildSystem();
-		}
-		return ActiveSeqRun::WAIT_NONE;
-	}
-
-	// --- 6. Audio, Music & Video (6) ---
-
-	// --- 7. Phase 5 Campaign, Reinforcement, Subroutine, HUD, Power & PathMusic Actions (185: 0x5A2B40) ---
-	if (campaignScriptsP5On())
-	{
-
-		// --- 7A. Subroutines, Sequential Scripts, Counters & Timers ---
-
-		if (sym == "SET_PLAYER_MONEY_TO_COUNTER")
-		{
-			Player *p = resolvePlayer(actStr(a, 0));
-			const std::string cKey = variableKey(actStr(a, 1));
-			st.counters[cKey].value = (p && p->getMoney()) ? static_cast<Int>(p->getMoney()->countMoney()) : 0;
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "SET_PLAYER_KILLS_OF_TYPE_TO_COUNTER")
-		{
-			Player *killer = resolvePlayer(actStr(a, 0));
-			const AsciiString &typeOrList = actStr(a, 1);
-			const std::string cKey = variableKey(actStr(a, 2));
-			Int count = 0;
-			if (!killer && opsOn())		// 0x591D60
-				return ActiveSeqRun::WAIT_NONE;
-			if (killer && typeOrList.isNotEmpty())
-			{
-				auto it = st.killedTypesByPlayer.find(killer->getPlayerIndex());
-				if (it != st.killedTypesByPlayer.end())
-				{
-					if (typeOrList.startsWithNoCase("_OBJECT LIST_"))
-					{
-						auto lIt = st.objectLists.find(toLowerStr(typeOrList.str()));
-						if (lIt != st.objectLists.end())
-							for (const std::string &entry : lIt->second)
-							{
-								auto cIt = it->second.find(entry);
-								if (cIt != it->second.end())
-									count += cIt->second;
-							}
-					}
-					else
-					{
-						auto cIt = it->second.find(RA3Tutorial::normalizeName(typeOrList.str()));
-						if (cIt != it->second.end())
-							count = cIt->second;
-					}
-				}
-			}
-			st.counters[cKey].value = count;
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		// --- 7B. Mission HotSpots, Objectives & HUD Displays ---
-
-		if (sym == "SHOW_MISSION_OBJECTIVE")
-		{
-			// Retail ScriptOp403 (0x00559E60): only transitions Hidden (0) -> Active (1)
-			const AsciiString &oid = actStr(a, 0);
-			bool shouldShow = true;
-			for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
-			{
-				if (_stricmp(ob.id.c_str(), oid.str()) == 0 && ob.status != RA3Tutorial::OBJECTIVE_HIDDEN)
-				{
-					shouldShow = false;
-					break;
-				}
-			}
-			if (shouldShow)
-			{
-				const bool emitPopup = TheGameLogic && TheGameLogic->getFrame() > 3;
-				RA3Tutorial::setObjectiveStatus(oid.str(), RA3Tutorial::OBJECTIVE_ACTIVE, emitPopup);
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "MARK_MISSION_OBJECTIVE_NOT_COMPLETED")
-		{
-			// Retail ScriptOp408 (0x00559F60): reverts Completed (2) -> Active (1)
-			const AsciiString &oid = actStr(a, 0);
-			for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
-			{
-				if (_stricmp(ob.id.c_str(), oid.str()) == 0 && ob.status == RA3Tutorial::OBJECTIVE_COMPLETED)
-				{
-					RA3Tutorial::setObjectiveStatus(oid.str(), RA3Tutorial::OBJECTIVE_ACTIVE, false);
-					break;
-				}
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "ENABLE_COUNTDOWN_TIMER_DISPLAY")
-		{
-			RA3Tutorial::setCountdownTimerDisplayEnabled(true);
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "DISABLE_COUNTDOWN_TIMER_DISPLAY")
-		{
-			RA3Tutorial::setCountdownTimerDisplayEnabled(false);
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "FLASH_JOYPAD_COMMANDBAR_BUTTON" || sym == "FLASH_JOYPAD_HUD_FIXED_ELEMENT"
-		    || sym == "DISABLE_JOYPAD_COMMANDBAR_BUTTON" || sym == "CAMPAIGN_CREATE_AUTO_SAVE"
-		    || sym == "OPTIONS_SET_OCCLUSION_MODE")
-		{
-			// Joypad UI elements are Xbox 360 controller prompts (no-op on PC UI); autosave/occlusion non-fatal checkpoints.
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		// --- 7C. Spawning, Reinforcements, References, Health, Damage, Kill, Sell & Status ---
-
-		if (sym == "PLAYER_KILL")
-		{
-			if (Player *p = resolvePlayer(actStr(a, 0)))
-				p->killPlayer();
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		// --- 7D. Movement, Attack, Guard, Hunt, Garrison, Teleport & Abilities ---
-
-		if (sym == "UNIT_GUARD_AREA")
-		{
-			Object *u = resolveUnit(actStr(a, 0));
-			PolygonTrigger *trig = resolveTriggerArea(actStr(a, 1));
-			if (u && trig)
-				if (AIUpdateInterface *ai = u->getAIUpdateInterface())
-					ai->aiGuardArea(trig, GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		// --- 7E. Player Economy, Power, Special Powers, Diplomacy, Tech & AI Directives ---
-
-		if (sym == "PLAYER_TOGGLE_SKIRMISH_AI")
-		{
-			if (Player *p = resolvePlayer(actStr(a, 0)))
-			{
-				const Bool enable = actBool(a, 1);
-				if (enable)
-					st.skirmishAIActivePlayers.insert(p->getPlayerIndex());
-				else
-					st.skirmishAIActivePlayers.erase(p->getPlayerIndex());
-				if (RA3AI::campaignSkirmishAINew())
-				{
-					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(p))
-						ra3ai->setSkirmishAIPaused(!enable);
-				}
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "SKIRMISH_AI_CLEAR_ENEMY_PLAYER_PRIORITY")
-		{
-			Player *aiP = resolvePlayer(actStr(a, 0));
-			Player *enemyP = resolvePlayer(actStr(a, 1));
-			if (aiP && enemyP)
-			{
-				st.aiEnemyPriorities[aiP->getPlayerIndex()].erase(enemyP->getPlayerIndex());
-				if (RA3AI::campaignSkirmishAINew())
-				{
-					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
-						ra3ai->clearEnemyPriority(enemyP->getPlayerIndex());
-				}
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "SKIRMISH_AI_SET_ALL_ENEMY_PLAYERS_PRIORITIES")
-		{
-			Player *aiP = resolvePlayer(actStr(a, 0));
-			const Int prio = actInt(a, 1, 0);
-			if (aiP && ThePlayerList)
-			{
-				for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
-					if (Player *other = ThePlayerList->getNthPlayer(i))
-						if (other != aiP && aiP->getRelationship(other->getDefaultTeam()) == ENEMIES)
-							st.aiEnemyPriorities[aiP->getPlayerIndex()][other->getPlayerIndex()] = prio;
-				if (RA3AI::campaignSkirmishAINew())
-				{
-					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
-						ra3ai->setAllEnemyPriorities(prio);
-				}
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "SKIRMISH_AI_CLEAR_ALL_ENEMY_PLAYERS_PRIORITIES")
-		{
-			if (Player *aiP = resolvePlayer(actStr(a, 0)))
-			{
-				st.aiEnemyPriorities.erase(aiP->getPlayerIndex());
-				if (RA3AI::campaignSkirmishAINew())
-				{
-					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
-						ra3ai->clearAllEnemyPriorities();
-				}
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "SKIRMISH_AI_USE_AUTOMATIC_ENEMY_PLAYER_PRIORITY_SCHEME")
-		{
-			if (Player *aiP = resolvePlayer(actStr(a, 0)))
-			{
-				st.aiPrioritySchemes[aiP->getPlayerIndex()] = actStr(a, 1).str();
-				if (RA3AI::campaignSkirmishAINew())
-				{
-					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
-					{
-						const Int mode = RA3AI::enemyPrioNew() ? RA3AIPlayer::ra3EnemyModeOf(actStr(a, 1).str()) : -1;
-						if (mode >= 0 || !RA3AI::enemyPrioNew())	// (583EA0: an unknown scheme changes nothing)
-							ra3ai->useAutomaticEnemyPriorityScheme(mode);
-					}
-				}
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "SKIRMISH_AI_CONSIDER_ENEMY_WHEN_BUILDING" || sym == "SKIRMISH_AI_DONT_CONSIDER_ENEMY_WHEN_BUILDING")
-		{
-			if (RA3AI::campaignSkirmishAINew())
-			{
-				Player *aiP = resolvePlayer(actStr(a, 0));
-				Player *enemyP = resolvePlayer(actStr(a, 1));
-				if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
-					if (enemyP)
-						ra3ai->setConsiderEnemyWhenBuilding(enemyP->getPlayerIndex(), sym == "SKIRMISH_AI_CONSIDER_ENEMY_WHEN_BUILDING");
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "SKIRMISH_AI_CONSIDER_ALL_ENEMIES_WHEN_BUILDING")
-		{
-			if (RA3AI::campaignSkirmishAINew())
-			{
-				if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(resolvePlayer(actStr(a, 0))))
-					ra3ai->considerAllEnemiesWhenBuilding();
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "PLAYER_AI_CHANGEBASEBUILDER" || sym == "PLAYER_AI_CHANGEUNITBUILDER"
-		    || sym == "PLAYER_AI_CHANGETEAMBUILDER" || sym == "PLAYER_AI_CHANGE_ECONOMY_MANAGER"
-		    || sym == "PLAYER_AI_CHANGESCIENCEUPGRADER" || sym == "PLAYER_AI_CHANGEUNITUPGRADER"
-		    || sym == "PLAYER_AI_CHANGEWALLBUILDER" || sym == "PLAYER_AI_CHANGETACTICAL")
-		{
-			if (RA3AI::campaignSkirmishAINew())
-			{
-				if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(resolvePlayer(actStr(a, 0))))
-				{
-					Int mgr = -1;
-					if (sym == "PLAYER_AI_CHANGEBASEBUILDER") mgr = RA3AIPlayer::MGR_BASE_BUILDER;
-					else if (sym == "PLAYER_AI_CHANGE_ECONOMY_MANAGER") mgr = RA3AIPlayer::MGR_ECONOMY_BUILDER;
-					else if (sym == "PLAYER_AI_CHANGEUNITUPGRADER") mgr = RA3AIPlayer::MGR_UNIT_UPGRADER;
-					else if (sym == "PLAYER_AI_CHANGESCIENCEUPGRADER") mgr = RA3AIPlayer::MGR_SCIENCE_UPGRADER;
-					else if (sym == "PLAYER_AI_CHANGETACTICAL") mgr = RA3AIPlayer::MGR_TACTICAL;
-					else if (sym == "PLAYER_AI_CHANGETEAMBUILDER") mgr = RA3AIPlayer::MGR_TEAM_BUILDER;
-					else if (sym == "PLAYER_AI_CHANGEUNITBUILDER") mgr = RA3AIPlayer::MGR_UNIT_BUILDER;
-					else if (sym == "PLAYER_AI_CHANGEWALLBUILDER") mgr = RA3AIPlayer::MGR_WALL_BUILDER;
-					if (mgr >= 0)
-						ra3ai->setManagerEnabled(mgr, actBool(a, 1, TRUE));
-				}
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		// --- 7F. Camera, Radar, Shroud & Map Reveal ---
-
-		if (sym == "PLAYER_CAMERA_TETHER_NAMED")
-		{
-			Player *p = resolvePlayer(actStr(a, 0));
-			if (TheTacticalView && (!p || p->isLocalPlayer()))
-			{
-				if (Object *u = resolveUnit(actStr(a, 1)))
-				{
-					TheTacticalView->setCameraLock(u->getID());
-					TheTacticalView->setSnapMode(View::LOCK_TETHER, actReal(a, 3, 0.0f));
-					if (actBool(a, 2))
-						TheTacticalView->snapToCameraLock();
-				}
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		// --- 7G. PathMusic Dynamic System, Dialog, EVA, Sound & Video ---
-
-		if (sym == "PATH_MUSIC_ENABLE_DYNAMIC_SYSTEM")
-		{
-			// IDA 0x556630: enables default dynamic state system
-			RA3AudioSettings4::enableDefaultDynamicSystem();
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-		if (sym == "MUSIC_SET_VOLUME")
-		{
-			if (TheAudio)
-			{
-				const Real raw = actReal(a, 0, 100.0f);
-				const Real vol = std::max(0.0f, std::min(1.0f, raw > 1.0f ? raw / 100.0f : raw));
-				TheAudio->setVolume(vol, AudioAffect_Music);
-			}
-			return ActiveSeqRun::WAIT_NONE;
-		}
-
-	}
-
 	return executeOldAction(a, outWaitGoal);
 }
 
@@ -3566,6 +3043,8 @@ void scanGroupAssets(RA3ScriptGroup *g, std::set<std::string> &objs, std::set<st
 
 } // namespace
 
+#include "RA3ScriptsMoreLinks.inl"
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -3589,28 +3068,83 @@ void beginLogicalMapLoad()
 	clearRuntimeState(st);
 }
 
+namespace
+{
+/// GGC_RA3_SCRIPT_MAP_OLD=1: a library's own libraries before it, of all its players; no name twice whatever its case, the first stays; no order but
+/// that of the reading. Also what saved games older than version 12 have
+void mergeLibrariesOld(Int side, const std::vector<AsciiString> &paths, std::set<std::string> &names)
+{
+	std::set<std::string> visited;
+	for (const AsciiString &path : paths)
+		mergeLibraryIntoSide(side, path, visited, names);
+}
+
+/// the scripts and groups of a list in the order they are saved in
+void placesOf(const RA3Script *s, const RA3ScriptGroup *g, std::vector<RA3ScriptPlace> &out)
+{
+	for (; s; s = s->getNext())
+	{
+		RA3ScriptPlace place;
+		place.name = s->getName();
+		place.conditions = 0;
+		for (const RA3ScriptOrCondition *any = s->getOrCondition(); any; any = any->getNextOrCondition())
+			for (const RA3ScriptCondition *c = any->getFirstAndCondition(); c; c = c->getNext())
+				++place.conditions;
+		out.push_back(place);
+	}
+	for (; g; g = g->getNext())
+	{
+		RA3ScriptPlace place;
+		place.name = g->getName();
+		out.push_back(place);
+		placesOf(g->getScript(), g->getFirstChildGroup(), out);
+	}
+}
+}	// namespace
+
+/** 0x8685C0: the libraries of each player of the map go under his scripts (0x868480), also when he has none: that settles the order his scripts are
+	* made ready in. What a saved game of before has in another order is kept in m_savedBefore */
 void finishLogicalMapLoad()
 {
 	if (!TheSidesList)
 		return;
 	MapScriptState &st = state();
-	const Int numSides = TheSidesList->getNumSides();
-	for (Int i = 0; i < numSides; ++i)
+	MapLibraries libraries;
+	for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
 	{
-		std::set<std::string> existingNames;
-		Bool foundRA3 = FALSE;
-		collectListScriptNames(sideScriptList(i), existingNames, &foundRA3);
-		if (foundRA3)
-			st.hasRA3 = TRUE;
-		if (i < static_cast<Int>(st.libraryLists.perSide.size()) && !st.libraryLists.perSide[i].empty())
+		static const std::vector<AsciiString> s_none;
+		RA3ScriptList *own = sideScriptList(i);
+		const std::vector<AsciiString> &paths = i < static_cast<Int>(st.libraryLists.perSide.size()) ? st.libraryLists.perSide[i] : s_none;
+		std::set<std::string> names;
+		Bool ra3 = FALSE;
+		collectListScriptNames(own, names, &ra3);
+		if (own && mapAsOriginal())
 		{
-			std::set<std::string> visitedLibs;
-			for (const AsciiString &libPath : st.libraryLists.perSide[i])
-				mergeLibraryIntoSide(i, libPath, visitedLibs, existingNames);
-			collectListScriptNames(sideScriptList(i), existingNames, &foundRA3);
-			if (foundRA3)
-				st.hasRA3 = TRUE;
+			std::vector<RA3ScriptPlace> before, now;
+			if (!paths.empty())
+			{
+				std::unique_ptr<RA3ScriptList> unmerged = own->copy();
+				mergeLibrariesOld(i, paths, names);
+				placesOf(own->getScript(), own->getScriptGroup(), before);
+				own->m_script = std::move(unmerged->m_script);
+				own->m_group = std::move(unmerged->m_group);
+			}
+			libraries.putUnder(*own, paths);
+			placesOf(own->getScript(), own->getScriptGroup(), now);
+			if (!paths.empty() && before != now)
+				own->m_savedBefore = before;
 		}
+		else if (!paths.empty())
+			mergeLibrariesOld(i, paths, names);
+		collectListScriptNames(own, names, &ra3);
+		if (ra3)
+			st.hasRA3 = TRUE;
+	}
+	if (mapAsOriginal())
+	{
+		st.librariesMerged = libraries.m_merged;
+		st.libraryScriptsMerged = libraries.m_scripts;
+		st.libraryScriptsOverridden = libraries.m_overridden;
 	}
 	TheSidesList->validateSides();
 	if (TheGlobalData && TheGlobalData->m_ra3Only && (st.hasRA3 || !st.namedCameras.empty()))
@@ -3623,6 +3157,9 @@ Bool ParseTopLevelPlayerScriptsChunk(DataChunkInput &file, DataChunkInfo *info, 
 	state().sideScripts.clear();
 	if (!RA3ScriptList::ParsePlayerScriptsList(file, info, &state().sideScripts))
 		return FALSE;
+	if (mapAsOriginal())
+		for (std::unique_ptr<RA3ScriptList> &list : state().sideScripts)
+			MapLibraries::numberTwins(*list);
 	if (TheSidesList)
 		TheSidesList->validateSides();
 	return TRUE;
@@ -3636,10 +3173,11 @@ Bool ParseLibraryMapListsChunk(DataChunkInput &file, DataChunkInfo *info, void *
 	return file.parse(&state().libraryLists);
 }
 
+/// 0x4EADF0, 0x4EAC00: all are open from the start
 Bool ParseMissionObjectivesChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
 	(void)userData;
-	if (info->version < 3)
+	if (info->version < 3 && !mapAsOriginal())
 		return TRUE;
 	const Int count = file.readInt();
 	if (count > 0 && TheGlobalData && TheGlobalData->m_ra3Only && !RA3Tutorial::isActive())
@@ -3661,9 +3199,16 @@ Bool ParseMissionObjectivesChunk(DataChunkInput &file, DataChunkInfo *info, void
 	{
 		const AsciiString id = file.readAsciiString();
 		const AsciiString titleKey = file.readAsciiString();
-		const AsciiString descKey = file.readAsciiString();
+		// (0x4DC4C0) version 1 has a text that is thrown away, 2 none, 3 what is to be done; a kind over 4 is no objective, and the chunk is refused
+		AsciiString descKey;
+		if (info->version != 2)
+			descKey = file.readAsciiString();
+		if (info->version < 2)
+			descKey.clear();
 		const Bool isBonus = (file.readByte() != 0);
 		const Int category = file.readInt();
+		if (category > 4 && mapAsOriginal())
+			return FALSE;
 		const char *catName = "Attack";
 		switch (category)
 		{
@@ -3680,6 +3225,7 @@ Bool ParseMissionObjectivesChunk(DataChunkInput &file, DataChunkInfo *info, void
 	return TRUE;
 }
 
+/// 0x4EF950: each hidden and off at first (0x4E7050)
 Bool ParseMissionHotSpotsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
 	(void)userData;
@@ -3691,16 +3237,21 @@ Bool ParseMissionHotSpotsChunk(DataChunkInput &file, DataChunkInfo *info, void *
 		const AsciiString id = file.readAsciiString();
 		const AsciiString titleKey = file.readAsciiString();
 		const AsciiString descKey = file.readAsciiString();
+		// (0x4EF950) the first of a name stays
+		const std::vector<RA3Tutorial::HotSpot> &has = RA3Tutorial::state().hotSpots;
+		if (mapAsOriginal() && std::any_of(has.begin(), has.end(), [&id](const RA3Tutorial::HotSpot &one) { return id == one.id.c_str(); }))
+			continue;
 		if (TheGlobalData && TheGlobalData->m_ra3Only)
 			RA3Tutorial::defineHotSpot(id.str(), titleKey.str(), descKey.str());
 	}
 	return TRUE;
 }
 
+/// 0x5D5BB0
 Bool ParseNamedCamerasChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
 	(void)userData;
-	if (info->version < 2)
+	if (info->version < 2 && !mapAsOriginal())
 		return TRUE;
 	MapScriptState &st = state();
 	const Int count = file.readInt();
@@ -3712,28 +3263,12 @@ Bool ParseNamedCamerasChunk(DataChunkInput &file, DataChunkInfo *info, void *use
 		cam.lookAt.z = file.readReal();
 		cam.name = file.readAsciiString();
 		cam.pitch = file.readReal();	// (0x5D5BB0: this order)
-		cam.roll = file.readReal();
+		cam.roll = info->version >= 2 ? file.readReal() : 0.0f;
 		cam.yaw = file.readReal();
 		cam.zoom = file.readReal();
 		cam.fovRadians = file.readReal();
 		cam.height = file.readReal();
 		st.namedCameras.push_back(cam);
-	}
-	return TRUE;
-}
-
-Bool ParseBuildListsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
-{
-	(void)userData;
-	if (info->version < 1)
-		return TRUE;
-	const Int numSides = file.readInt();
-	for (Int i = 0; i < numSides && !file.atEndOfChunk(); ++i)
-	{
-		/* AsciiString playerTemplate = */ file.readAsciiString();
-		const Int numBuildings = file.readInt();
-		if (numBuildings > 0)
-			break;
 	}
 	return TRUE;
 }
@@ -3744,27 +3279,30 @@ void setMapBorders(const std::vector<IRegion2D> &borders)
 	state().activeBorder = 0;
 }
 
+/** 0x85FF10 (a border that ends at 0 is none): the part of the map that is played on is another one from now on. In turn: the things' tree
+	* (0x995260), the shroud (0x992920) and what the player sees of it (0x992120), each thing whether it is on the map now (0x6FC1A0), the
+	* camera's bounds (0x5EAD70). Here the radar is made anew too. (What listens to the terrain, 0x85E430, is told first; ours asks when it needs
+	* to know.) GGC_RA3_MAP_BORDER_OLD=1: only the camera */
 void switchMapBorder(Int borderIndex)
 {
 	MapScriptState &st = state();
 	if (borderIndex < 0 || borderIndex >= static_cast<Int>(st.borders.size()))
 		return;
 	const IRegion2D &b = st.borders[borderIndex];
-	if (b.hi.x <= b.lo.x || b.hi.y <= b.lo.y)
+	if (mapAsOriginal() ? b.hi.x == 0 || b.hi.y == 0 : b.hi.x <= b.lo.x || b.hi.y <= b.lo.y)
 		return;
+	if (mapBordersOn() && borderIndex == st.activeBorder)
+		return;
+	st.activeBorder = borderIndex;
 	if (mapBordersOn())
 	{
-		// (85FF10, E1) the one that is on already: nothing
-		if (borderIndex == st.activeBorder)
-			return;
-		st.activeBorder = borderIndex;
-		RA3PartitionManager::get()->noteMapArea();	// (995260, before 6FC1A0)
+		RA3PartitionManager::get()->noteMapArea();
 		std::vector<Object *> all;
 		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 			all.push_back(obj);
 		for (Object *obj : all)
 		{
-			obj->friend_noteMapArea();	// (6FC1A0)
+			obj->friend_noteMapArea();
 			if (TheRadar)
 				TheRadar->removeObject(obj);
 		}
@@ -3775,11 +3313,7 @@ void switchMapBorder(Int borderIndex)
 				TheRadar->addObject(obj);
 		}
 		ThePartitionManager->refreshShroudForLocalPlayer();
-		if (TheTacticalView)
-			TheTacticalView->forceCameraAreaConstraintRecalc();
-		return;
 	}
-	st.activeBorder = borderIndex;
 	if (TheTacticalView)
 		TheTacticalView->forceCameraAreaConstraintRecalc();
 }
@@ -3851,6 +3385,12 @@ const NamedCamera *findNamedCamera(const AsciiString &name)
 	if (name.isEmpty())
 		return nullptr;
 	const std::vector<NamedCamera> &cams = state().namedCameras;
+	if (mapAsOriginal())
+	{
+		// 0x530C70: the last of that very name (each was put in front of those before)
+		const auto last = std::find_if(cams.rbegin(), cams.rend(), [&name](const NamedCamera &c) { return c.name == name; });
+		return last != cams.rend() ? &*last : nullptr;
+	}
 	for (const NamedCamera &c : cams)
 		if (c.name == name)
 			return &c;
@@ -3877,6 +3417,11 @@ Bool isPositionHumanImpassable(const Coord3D &pos)
 Bool isCameraScrollLocked()
 {
 	return state().cameraScrollLocked;
+}
+
+Bool isCameraLocked()
+{
+	return state().cameraLocked;
 }
 
 Bool isSelectionLocked()
@@ -4145,35 +3690,32 @@ void update()
 	}
 }
 
+/// 0x5800C0 (from 0x7B5A80): the use is kept behind his others until a condition asks for it: the power, what used it, and where, if it was somewhere
 void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, ObjectID sourceID, const Coord3D *targetPos)
 {
 	if (!player || powerName.isEmpty())
 		return;
 	MapScriptState &st = state();
-	const std::string norm = RA3Tutorial::normalizeName(powerName.str());
-	const Int pIdx = player->getPlayerIndex();
+	const Int number = player->getPlayerIndex();
 	PowerUse use;
-	use.power = norm;
+	use.power = RA3Tutorial::normalizeName(powerName.str());
 	use.source = sourceID;
 	use.hasTarget = targetPos != nullptr;
 	if (targetPos)
 		use.target = *targetPos;
-	st.powerUses[pIdx].push_back(use);
-	st.triggeredPowers[pIdx].insert(norm);
+	st.powerUses[number].push_back(use);
+
+	// GGC_RA3_SCRIPT_OPS_OLD=1: what its conditions look at
+	st.triggeredPowers[number].insert(use.power);
 	if (sourceID != INVALID_ID)
-		st.triggeredPowersFromUnit[std::make_pair(pIdx, sourceID)].insert(norm);
-	if (campaignScriptsP5On())
-	{
-		if (targetPos)
-		{
-			st.triggeredPowersAtPos[pIdx].push_back(std::make_pair(norm, *targetPos));
-		}
-		else if (sourceID != INVALID_ID && TheGameLogic)
-		{
-			if (Object *src = TheGameLogic->findObjectByID(sourceID))
-				st.triggeredPowersAtPos[pIdx].push_back(std::make_pair(norm, effectiveObjectPosition(src)));
-		}
-	}
+		st.triggeredPowersFromUnit[std::make_pair(number, sourceID)].insert(use.power);
+	if (!campaignScriptsP5On())
+		return;
+	const Object *source = targetPos || sourceID == INVALID_ID || !TheGameLogic ? nullptr : TheGameLogic->findObjectByID(sourceID);
+	if (targetPos)
+		st.triggeredPowersAtPos[number].push_back(std::make_pair(use.power, *targetPos));
+	else if (source)
+		st.triggeredPowersAtPos[number].push_back(std::make_pair(use.power, effectiveObjectPosition(source)));
 }
 
 namespace
@@ -4253,8 +3795,17 @@ void notifyObjectKilled(Object *victim, Object *killer)
 	{
 		const std::string kilNorm = RA3Tutorial::normalizeName(killer->getTemplate()->getName().str());
 		const Int kilOwner = killer->getControllingPlayer() ? killer->getControllingPlayer()->getPlayerIndex() : -1;
+		// (0x5991C0, 0x573E70) just these two types and just these two players; who has no player is nobody's
+		const Bool exact = whoOn();
 		for (KillRecordRule &r : st.killRules)
 		{
+			if (exact)
+			{
+				if (kilOwner >= 0 && vicOwner >= 0 && r.killerPlayerIndex == kilOwner && r.victimPlayerIndex == vicOwner
+					&& r.killerTemplateNorm == kilNorm && r.victimTemplateNorm == vicNorm)
+					++r.count;
+				continue;
+			}
 			if ((r.killerPlayerIndex < 0 || r.killerPlayerIndex == kilOwner)
 			    && (r.victimPlayerIndex < 0 || r.victimPlayerIndex == vicOwner)
 			    && (r.killerTemplateNorm.empty() || r.killerTemplateNorm == kilNorm)
@@ -4352,6 +3903,24 @@ Int counterOf(const std::string &key)
 	return it != st.counters.end() ? it->second.value : 0;
 }
 
+Bool recheckedOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_RECHECK_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+Bool mostUsedOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_MOSTUSED_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+Bool sidesOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SIDES_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
 Bool checkedOpsOn()
 {
 	return opsOn();
@@ -4400,10 +3969,21 @@ void updateSequences()
 	state().scriptEvents.clear();	// (0x5AF510) the end of the pass
 }
 
+void noteCameraMoved(CameraMove how, Real amount)
+{
+	state().cameraTold[how] += amount;
+}
+
 void noteAttackMoveOrder(const Player *player)
 {
 	if (player && ownsTeamScripts())
 		state().scriptEvents[player->getPlayerIndex()] |= 1;
+}
+
+void noteWaypointOrder(const Player *player)
+{
+	if (player && ownsTeamScripts())
+		state().scriptEvents[player->getPlayerIndex()] |= 2;
 }
 
 void noteControlGroupMade(const Player *player)
@@ -4508,6 +4088,10 @@ void arrangeSideScripts(const std::vector<AsciiString> &mapSides)
 	lists = std::move(arranged);
 }
 
+/// not set: his own scripts first, then what only the skirmish side has; a group of its with a name he has too does nothing by itself, what is in it can be
+/// called. GGC_RA3_SCRIPT_SIDE_ORDER_OLD=1: the skirmish side's first, without such a group and all that is in it
+static Bool sideUnderOwn() { return mapAsOriginal() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SIDE_ORDER_OLD")); }
+
 // 0x8562F0, 0x849AA0
 void copySideScripts(const std::vector<Int> &mapSide, const std::vector<Int> &ownSide)
 {
@@ -4521,7 +4105,20 @@ void copySideScripts(const std::vector<Int> &mapSide, const std::vector<Int> &ow
 	for (size_t i = 0; i < mapSide.size(); ++i)
 	{
 		std::unique_ptr<RA3ScriptList> list = copyOf(mapSide[i]), own = copyOf(ownSide[i]);
-		if (list && own)
+		if (list && own && sideUnderOwn())
+		{
+			std::unique_ptr<RA3ScriptList> joined = list->copy();
+			joined->join(own->copy());
+			std::vector<RA3ScriptPlace> before, now;
+			placesOf(joined->getScript(), joined->getScriptGroup(), before);
+			own->m_savedBefore = list->m_savedBefore;
+			MapLibraries().putSideUnder(*own, *list);
+			placesOf(own->getScript(), own->getScriptGroup(), now);
+			if (before != now)
+				own->m_savedJoined = before;
+			list = std::move(own);
+		}
+		else if (list && own)
 			list->join(std::move(own));
 		else if (own)
 			list = std::move(own);
@@ -4534,6 +4131,38 @@ void copySideScripts(const std::vector<Int> &mapSide, const std::vector<Int> &ow
 Bool ownsTeamScripts()
 {
 	return TheGlobalData && TheGlobalData->m_ra3Only && state().hasRA3;
+}
+
+void forgetTeam(const Team &team)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_GONE_OLD");
+	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return;
+	MapScriptState &st = state();
+	std::vector<SequentialChain> &sequences = st.sequences;
+	for (size_t i = sequences.size(); i-- > 0;)
+		if (!sequences[i].empty() && sequences[i].front().teamID == team.getID())
+			sequences.erase(sequences.begin() + static_cast<ptrdiff_t>(i));
+	if (st.callingTeam == &team)
+		st.callingTeam = nullptr;
+	if (st.conditionTeam == team.getID())
+		st.conditionTeam = TEAM_ID_INVALID;
+}
+
+void turnToppling(const Object &object, Coord3D &direction)
+{
+	const Coord3D *place = object.getName().isNotEmpty() ? TheScriptEngine->getToppleDirection(object.getName()) : nullptr;
+	if (place == nullptr)
+		return;
+	direction = *place;
+	direction.sub(*object.getPosition());
+	direction.normalize();
+}
+
+void runNamedScript(const AsciiString &scriptName)
+{
+	if (scriptName.isNotEmpty() && scriptName != "<none>" && ownsTeamScripts() && teamScriptsOn())
+		callSubroutine(scriptName);
 }
 
 void runTeamScript(const AsciiString &scriptName, Team *team)
@@ -5025,6 +4654,8 @@ void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3
 		beacon = RA3AIPlayer::BEACON_INVALID;
 	}
 	forwardToCoOpAI(dir, beacon, st.coopHasPos ? &st.coopOrderPos : targetPos, targetID);
+	if (beacon != RA3AIPlayer::BEACON_INVALID && st.coopHasPos)
+		tellOfBeacon(beacon, st.coopOrderPos);		// (the same message as a script's)
 
 	if (st.hasRA3)
 		dispatchCoOpAIUnitsNow(TRUE);
@@ -5281,6 +4912,45 @@ public:
 					item(c->m_asked);
 		}
 	}
+	/// in what order a game of that version saved a list; empty: in the one it has
+	static const std::vector<RA3ScriptPlace> &orderOf(const RA3ScriptList &list, XferVersion version)
+	{
+		static const std::vector<RA3ScriptPlace> s_same;
+		return version < 12 && !list.m_savedBefore.empty() ? list.m_savedBefore : version < 13 ? list.m_savedJoined : s_same;
+	}
+	/// a list as an older game saved it: each entry by its name; one that is not among the scripts any more is read and dropped
+	void scriptsBefore(RA3ScriptList &list)
+	{
+		for (const RA3ScriptPlace &place : orderOf(list, m_version))
+		{
+			FoundScript found;
+			findScriptIn(list.getScript(), list.getScriptGroup(), place.name.str(), found);
+			if (place.conditions < 0)
+			{
+				Bool active = FALSE;
+				item(active);
+				if (found.group)
+					found.group->m_active = active;
+				continue;
+			}
+			RA3Script dropped;
+			RA3Script &s = found.script ? *found.script : dropped;
+			item(s.m_active);
+			item(s.m_sequential);
+			item(s.m_nextEvalFrame);
+			std::vector<const RA3ScriptCondition *> conditions;
+			for (const RA3ScriptOrCondition *any = s.getOrCondition(); any; any = any->getNextOrCondition())
+				for (const RA3ScriptCondition *c = any->getFirstAndCondition(); c; c = c->getNext())
+					conditions.push_back(c);
+			for (Int i = 0; i < place.conditions; ++i)
+			{
+				Bool asked = FALSE;
+				item(asked);
+				if (i < static_cast<Int>(conditions.size()))
+					conditions[static_cast<size_t>(i)]->m_asked = asked;
+			}
+		}
+	}
 	void group(RA3ScriptGroup *g)
 	{
 		for (; g; g = g->getNext())
@@ -5313,14 +4983,16 @@ protected:
 	virtual void loadPostProcess() override {}
 	virtual void xfer(Xfer *xfer) override
 	{
-		const XferVersion currentVersion = 11;
+		// 12: the scripts in the order the libraries are put in now; 13: the two sides' as they are put together now
+		const XferVersion currentVersion = 14;		// 14: LOCK_CAMERA
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
 		UnsignedInt scripts = 0;
 		for (const std::unique_ptr<RA3ScriptList> &list : st.sideScripts)
 			if (list)		// (Uprising: a side may have none, arrangeSideScripts)
-				scripts += countScripts(list->getScript(), list->getScriptGroup());
+				scripts += !StateXfer::orderOf(*list, version).empty() ? static_cast<UnsignedInt>(StateXfer::orderOf(*list, version).size())
+					: countScripts(list->getScript(), list->getScriptGroup());
 		UnsignedInt saved = scripts;
 		xfer->xferUnsignedInt(&saved);
 		if (saved != scripts)
@@ -5334,6 +5006,11 @@ protected:
 		{
 			if (!list)
 				continue;
+			if (!StateXfer::orderOf(*list, version).empty())
+			{
+				x.scriptsBefore(*list);
+				continue;
+			}
 			x.script(list->getScript());
 			x.group(list->getScriptGroup());
 		}
@@ -5442,6 +5119,10 @@ protected:
 		}
 		else
 			st.oldReferences = TRUE;
+		if (version >= 14)
+			x.item(st.cameraLocked);
+		else
+			st.cameraLocked = FALSE;
 		if (xfer->getXferMode() == XFER_LOAD)
 		{
 			// (0x91E740, 0x91E230) a film that had not played to its end is queued again, from its beginning

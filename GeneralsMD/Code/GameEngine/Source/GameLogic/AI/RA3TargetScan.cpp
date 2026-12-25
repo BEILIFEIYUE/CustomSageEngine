@@ -45,6 +45,8 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
 
+namespace RA3AI { Bool weaponsReachNow( const Object *obj, const Object *target ); }	// RA3FsmTable.cpp
+
 namespace
 {
 
@@ -114,7 +116,9 @@ private:
 	{
 		if (isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_STANCE_OLD") ))
 			return FALSE;
-		const Weapon *weapon = me->getCurrentWeapon();
+		// SCAN_FIRST_WEAPON (7454F0, E1): its first weapon, whichever it has in hand. Before (=1): the one in hand
+		const Bool inHand = Sage::tiberiumGame() || isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_FIRST_WEAPON_OLD") );
+		const Weapon *weapon = inHand ? me->getCurrentWeapon() : me->getWeaponInWeaponSlot( PRIMARY_WEAPON );
 		if (weapon != nullptr)
 		{
 			const RA3WeaponTemplate &kind = RA3WeaponTemplate::of( weapon->getTemplate() );
@@ -154,22 +158,12 @@ public:
 	virtual Bool allow( Object *other ) override
 	{
 		return !other->isEffectivelyDead() && other->isOffMap() == m_me->isOffMap() && m_me->getRelationship( other ) == ENEMIES
-			&& ( !m_inWeaponRange || reaches( other ) );
+			&& ( !m_inWeaponRange || RA3AI::weaponsReachNow( m_me, other ) );		// (813A70)
 	}
 #if defined(RTS_DEBUG)
 	virtual const char *debugGetName() override { return "RA3TargetScan"; }
 #endif
 private:
-	Bool reaches( const Object *other ) const
-	{
-		for (Int slot = 0; slot < m_me->getWeaponSlotCount(); ++slot)
-		{
-			const Weapon *weapon = m_me->getWeaponInWeaponSlot( static_cast<WeaponSlotType>(slot) );
-			if (weapon != nullptr && weapon->isWithinAttackRange( m_me, other ))
-				return TRUE;
-		}
-		return FALSE;
-	}
 	const Object *const m_me;
 	const Bool m_inWeaponRange;
 };

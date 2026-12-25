@@ -79,8 +79,8 @@ public:
 	static Bool ra3PullOn();
 	/// (NBM-11 / SHD-18, E178 12-07: round 48 mag48, 73D490's mask 0x26 = USER_PARALYZED / EMP / UNMANNED, E2) the update runs while the
 	/// owner is disabled by these alone (the frame skipped by any other: HELD, UNDERPOWERED ... a pulled shot then hangs where it is, the
-	/// original's way, r48_result_A-cont 7-3); ours one PARALYZED for the original's USER_PARALYZED (1) and PARALYZED (4), taken as the
-	/// first: STAND-IN. When ra3PullOn; else none, as before
+	/// original's way, r48_result_A-cont 7-3). USER_PARALYZED is RA3ObjectExtension::userParalyzed()'s slot; GGC_RA3_PARALYZED_SPLIT_OLD=1: one slot
+	/// for it and PARALYZED (4). When ra3PullOn; else none, as before
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	/// 770CC0 (E1): a damage to one it protects, by an attacker not MELEE, whose weapon's target it turns on itself (757060): not done
 	Bool ra3Negate(Object *victim, const DamageInfo *damage);
@@ -99,9 +99,12 @@ public:
 	/// OpenCNC (rules 4, E242 12-13, L8 MAGNET_STICKY) ra3PullOn and GGC_RA3_MAGNET_STICKY_OLD not 1
 	static Bool ra3StickyOn();
 	/// (E242, MAGNET_STICKY: 75A460, R50-33 (d), E2) at a shot of unit's current weapon at target (Object::fireCurrentWeapon, before
-	/// ra3TurnedTo): its mark let go when the weapon has entered its Ready since the mark (STAND-IN: found at the shot) and the unit is not
+	/// ra3TurnedTo): its mark let go when the weapon has entered its Ready since the mark (GGC_RA3_MAGNET_READY_OLD=1: found at the shot) and the unit is not
 	/// MAGNETIZED and target not IN_SHIELD_SPHERE. Nothing without ra3StickyOn
 	static void ra3StickyReadyCheck(Object *unit, const Object *target);
+	/// (75A460) a weapon of unit's is Ready at this update of its set: RA3WeaponSet::ra3RunWeapons, when ra3AskedWhenReady
+	static void ra3WeaponIsReady(const Object *unit, class RA3Weapon *weapon);
+	static Bool ra3AskedWhenReady();
 
 private:
 	void release(Bool all);

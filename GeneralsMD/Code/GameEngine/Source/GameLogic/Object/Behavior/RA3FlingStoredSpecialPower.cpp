@@ -19,7 +19,6 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3FlingStoredSpecialPower.h"
-#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "Common/Energy.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"

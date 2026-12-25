@@ -37,11 +37,13 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectIter.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/RA3GameLogic.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3TargetRecord.h"
@@ -54,6 +56,7 @@
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "WWMath/DetMath.h"
 
+namespace RA3AI { Bool weaponsReachNow( const Object *obj, const Object *target ); }	// RA3FsmTable.cpp
 namespace RA3LosShot { Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon ); }	// RA3FsmTable.cpp
 
 namespace
@@ -144,18 +147,6 @@ Bool mayAttack( const Object *obj, const Object *target, CommandSourceType sourc
 	return result == ATTACKRESULT_POSSIBLE || ( result == ATTACKRESULT_POSSIBLE_AFTER_MOVING && follows && mayGo( obj ) );
 }
 
-/// 813A40 -> 804620, C50428's: a weapon of its reaches that one
-Bool aWeaponReaches( const Object *obj, const Object *target )
-{
-	for (Int slot = 0; slot < obj->getWeaponSlotCount(); ++slot)
-	{
-		const Weapon *weapon = obj->getWeaponInWeaponSlot( static_cast<WeaponSlotType>(slot) );
-		if (weapon != nullptr && weapon->isWithinAttackRange( obj, target ))
-			return TRUE;
-	}
-	return FALSE;
-}
-
 /// 6FE3F0: by its middle, on the ground
 Bool isIn( const PolygonTrigger *area, const Object *obj )
 {
@@ -179,22 +170,25 @@ Int ofTwo( Int a, Int b )
 	return a < b ? 1 : b < a ? 2 : 0;
 }
 
-/// (TargetingDistanceCompare) by the way in steps of its Tolerance, squared
+/// (TargetingDistanceCompare, 7FE270, E1) by the way in steps of its Tolerance, squared; with a chasing weapon in hand a height counts five times.
+/// GGC_RA3_CHASE_HEIGHT_OLD=1: once
 Int byDistance( const Object *me, const Object *a, const Object *b, Real tolerance )
 {
 	if (tolerance <= 0.001f)
 		tolerance = 30.0f;
 	const Real step = 1.0f / ( tolerance * tolerance );
-	const auto way = [me, step]( const Object *to )
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHASE_HEIGHT_OLD");
+	const Real high = !Sage::tiberiumGame() && chases( me ) && !( old != nullptr && old[0] == '1' ) ? 5.0f : 1.0f;
+	const auto way = [me, step, high]( const Object *to )
 	{
 		const Real dx = me->getPosition()->x - to->getPosition()->x, dy = me->getPosition()->y - to->getPosition()->y;
-		const Real dz = me->getPosition()->z - to->getPosition()->z;
+		const Real dz = ( me->getPosition()->z - to->getPosition()->z ) * high;
 		return (Int)( ( dx * dx + dy * dy + dz * dz ) * step );
 	};
 	return ofTwo( way( a ), way( b ) );
 }
 
-/// (TargetingCombatChainCompare, 800030) what its kind of weapon is best against, then second best
+/// (TargetingCombatChainCompare, 7F2A80, E1) what its kind of weapon is best against, then second best
 Int byCombatChain( const Object *me, const Object *a, const Object *b )
 {
 	static const struct { Int weapon, best, second; } CHAIN[] =
@@ -293,6 +287,23 @@ Bool RA3TargetRecord::on()
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
 }
 
+Bool RA3TargetRecord::mayAttackByItself( const Object *obj, const Object *target )
+{
+	return mayAttack( obj, target, CMD_FROM_AI, FALSE, TRUE );
+}
+
+Bool RA3TargetRecord::pickStays()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PICK_STAYS_OLD");
+	return on() && !( old != nullptr && old[0] == '1' );
+}
+
+Bool RA3TargetRecord::passengersKeepPlace()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PASSENGER_POINT_OLD");
+	return on() && !( old != nullptr && old[0] == '1' );
+}
+
 //-------------------------------------------------------------------------------------------------
 /** 80E310, 81C600. Its first look: after StartupDelay, else at once but for a part of IdleScanDelay by its owner's number. +32 is the most of
 	its ObjectVisionRanges, at least 1. On HOLD_FIRE it looks only while it attack-moves */
@@ -385,10 +396,12 @@ void RA3TargetRecord::count( UnsignedInt frames )
 
 void RA3TargetRecord::edge()
 {
+	// (4F81F0) this frame too once the AIs have had their step
 	const UnsignedInt one = framesInOne(), now = TheGameLogic->getFrame();
-	if (now > m_ranAt + one)
+	const UnsignedInt till = RA3GameLogic::get() != nullptr && RA3GameLogic::get()->phaseNow() > 0 ? now + one : now;
+	if (till > m_ranAt + one)
 	{
-		const UnsignedInt frames = ( now - m_ranAt ) / one - 1;
+		const UnsignedInt frames = ( till - m_ranAt ) / one - 1;
 		m_ranAt += frames * one;
 		if (m_counts)
 			count( frames );
@@ -533,13 +546,14 @@ Bool RA3TargetRecord::takeGiven()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** 7FE650: not UNATTACKABLE (63), INSIDE_GARRISON (61), dead or gone; not hidden, unless hiding is nothing to it (6FDA80) or it attacks its own
+/** 7FE650: not UNATTACKABLE (63), INSIDE_GARRISON (61) but for the one it was told to attach to (6DE1B0), dead or gone; not hidden, unless hiding is nothing to it (6FDA80) or it attacks its own
 	side's by force; in front of it with CanOnlyAttackTargetsInFront */
 Bool RA3TargetRecord::acceptable( const Object *target ) const
 {
-	if (has( target, "UNATTACKABLE" ) || has( target, "INSIDE_GARRISON" ) || target->isEffectivelyDead() || target->isDestroyed())
-		return FALSE;
 	const Object *me = find( m_owner );
+	if (has( target, "UNATTACKABLE" ) || ( has( target, "INSIDE_GARRISON" ) && !RA3AttachUpdate::ra3ToldToTake( me, target ) ) ||
+		target->isEffectivelyDead() || target->isDestroyed())
+		return FALSE;
 	if (me == nullptr)
 		return TRUE;
 	if (me->getAI() != nullptr && RA3Visibility::hiddenFrom( target, nullptr ) && !seesHidden( me ) &&
@@ -601,7 +615,7 @@ Bool RA3TargetRecord::stillGood( const Object *target, Use use, Bool notByView, 
 	{
 		if (!looksWide())
 		{
-			if (!aWeaponReaches( me, target ))
+			if (!RA3AI::weaponsReachNow( me, target ))		// (813A40)
 				return FALSE;
 		}
 		else if (!within( target, vision() * m_times * ( chases( me ) ? 2.0f : 1.0f ) ))
@@ -780,7 +794,7 @@ void RA3TargetRecord::collect( Look look, std::vector<Object *> &found ) const
 			continue;
 		if (!mayAttack( me, other, CMD_FROM_AI, FALSE, follows ) || RA3LosShot::blocks( me, other, me->getCurrentWeapon() ))
 			continue;
-		if (( ground != nullptr ? isIn( ground, other ) : byWeapons ? aWeaponReaches( me, other ) : within( other, radius ) ) &&
+		if (( ground != nullptr ? isIn( ground, other ) : byWeapons ? RA3AI::weaponsReachNow( me, other ) : within( other, radius ) ) &&
 			isCandidate( other, look, sees ))
 			found.push_back( other );
 	}
@@ -1017,7 +1031,8 @@ Object *RA3AIUpdateInterface::ra3ChosenTarget() const
 }
 
 /** (7D9F10) once a frame, before the kept order and the root's update, but not FREEFALL (model condition 16). The states that sleep until
-	getNextMoodCheckTime wake with it. (Ours: a place it no longer attacks is let go of: each of our states does not say so) */
+	getNextMoodCheckTime wake with it. (Ours: a place it no longer attacks is let go of: each of our states does not say so; a passenger's stays, no state
+	of its attacks it) */
 Bool RA3AIUpdateInterface::ra3RunTargetRecord( UpdateSleepTime &sleep )
 {
 	if (!RA3TargetRecord::on())
@@ -1030,7 +1045,12 @@ Bool RA3AIUpdateInterface::ra3RunTargetRecord( UpdateSleepTime &sleep )
 		return TRUE;
 	}
 	if (chooser->atPlace() && getAIStateType() != AI_ATTACK_POSITION)
-		chooser->giveNone();
+	{
+		if (RA3TargetRecord::passengersKeepPlace() && getObject()->getContainedBy() != nullptr)
+			sleep = UPDATE_SLEEP_NONE;
+		else
+			chooser->giveNone();
+	}
 	if (!looks( getObject(), MODELCONDITION_FREEFALL ))
 		chooser->run();
 	// (its states look at what a turret picked too, each frame)

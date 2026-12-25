@@ -267,7 +267,8 @@ bool aiming();
 unsigned highlightOutlineFor(const Object *obj);
 /// OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) a building's
 /// ghost (game.ghost) or a wall line's (game.wallGhost) is shown: InGameUI::setMouseCursor takes Mouse::NONE over the world (over
-/// the interface its own: STAND-IN, as E229's). Never under GGC_RA3_PLACE_HIDE_POINTER_OLD=1
+/// the interface its own. Not found where the original puts it away: B14050's mode has B0FD30 and B11FA0 -> B116C0, its drag B13540
+/// and B13560, none does). Never under GGC_RA3_PLACE_HIDE_POINTER_OLD=1
 bool placing();
 }
 
@@ -325,7 +326,7 @@ struct Hint
 	Coord3D pos;                           ///< where (z: the node's transform's)
 	float angle = 0.0f;                    ///< facing the node, 45 + 90 k degrees
 	float opacity = 1.0f;                  ///< HintOpacity
-	bool shaders = false;                  ///< HintUsesShaders (not used: STAND-IN)
+	bool shaders = false;                  ///< HintUsesShaders
 };
 /// the hints are made (rules 4, GGC_RA3_ASSIST_PLACE_OLD not 1)
 bool on();
@@ -350,7 +351,7 @@ int show(const ThingTemplate *placed);
 bool dragOn();
 /// (rules 4, terrain package, BASE1-6: the user's decision of 11-27 23:51; IDA round 40 R40D-14, E2: B129E0 has no distance gate)
 /// whether a move of dx, dy pixels from where the building being placed was pressed turns it: any move (atOnce: the release
-/// turns it once more, the original's B0F0B0); GGC_RA3_DRAG_START_OLD=1: 6 pixels or more, as before (STAND-IN); client only
+/// turns it once more, the original's B0F0B0); GGC_RA3_DRAG_START_OLD=1: 6 pixels or more, as before; client only
 bool dragStarts(double dx, double dy, bool *atOnce = nullptr);
 /// B129E0 (E2): the building at pos turned toward the ground point to: the angle (fpatan) through 544E30, pos through 544E40
 /// again, then A867A0 (on a hint: its place and angle); true: on a hint. pos.z made here (the ground, or the sea over it)

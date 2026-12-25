@@ -21,6 +21,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/ThingFactory.h"
 #include "Common/Xfer.h"
@@ -198,7 +199,7 @@ void RA3TransportContain::onObjectCreated()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// each of them made, of its owner's, without a sound, and in it as far as there is room
+/// each of them made, of its own team (734730), without a sound, and in it as far as there is room
 void RA3TransportContain::putIn( const RA3TransportContainModuleData::InitialPayload &payload )
 {
 	const ThingTemplate *made = payload.count > 0 ? TheThingFactory->findTemplate( payload.name ) : nullptr;
@@ -209,7 +210,7 @@ void RA3TransportContain::putIn( const RA3TransportContainModuleData::InitialPay
 	contain->enableLoadSounds( FALSE );
 	for ( Int left = payload.count; left > 0; --left )
 	{
-		Object *one = TheThingFactory->newObject( made, us->getControllingPlayer()->getDefaultTeam() );
+		Object *one = TheThingFactory->newObject( made, RA3Player::factoryTeam( us ) );
 		if ( contain->isValidContainerFor( one, TRUE ) )
 			contain->addToContain( one );
 	}
@@ -316,7 +317,15 @@ Bool RA3TransportContain::canLetOut() const
 		return FALSE;
 	if ( !getRA3TransportContainModuleData()->m_extendedExitChecks )
 		return TRUE;
-	if ( grid->ra3PointObstructed( at ) )
+	// (the cell of the layer found above.) GGC_RA3_EXIT_CHECKS_OLD=1: of the layer 2 higher up, as before
+	if ( RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_EXIT_CHECKS_OLD") ) )
+	{
+		const RA3PathGrid::RA3Cell *cell = grid->ra3CellL( (Int)layer, (Int)( at.x * 0.05f ), (Int)( at.y * 0.05f ) );
+		if ( cell != nullptr && ( cell->type == RA3PathGrid::RA3_TYPE_OBSTACLE || cell->type == RA3PathGrid::RA3_TYPE_NO_BRIDGE
+				|| cell->type == RA3PathGrid::RA3_TYPE_IMPASSABLE ) )
+			return FALSE;
+	}
+	else if ( grid->ra3PointObstructed( at ) )
 		return FALSE;
 	for ( const Object *rider : getContainList() )
 	{

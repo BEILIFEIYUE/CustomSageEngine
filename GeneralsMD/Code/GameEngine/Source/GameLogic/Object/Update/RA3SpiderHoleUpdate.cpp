@@ -40,6 +40,14 @@
 	as before */
 static void releaseHoleParalysis(Object *obj)
 {
+	const DisabledType user = RA3ObjectExtension::userParalyzed();	// (7CEFF0, E1: type 1)
+	if (user != DISABLED_PARALYZED)
+	{
+		obj->clearDisabled(user);
+		if (obj->getDisabledUntil(DISABLED_PARALYZED) == FOREVER)	// (its own, from a save made before they were apart)
+			obj->clearDisabled(DISABLED_PARALYZED);
+		return;
+	}
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD")[0] == '1';
 	const UnsignedInt knock = RA3ObjectExtension::knockdownUntil(obj);
 	// (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) the knock-down holds no paralysis now (R49-10): nothing to renew
@@ -161,7 +169,7 @@ UpdateSleepTime RA3SpiderHoleUpdate::update()
 		if (found && !m_paralyzed)
 		{
 			m_paralyzed = TRUE;
-			obj->setDisabledUntil(DISABLED_PARALYZED, FOREVER);
+			obj->setDisabledUntil(RA3ObjectExtension::userParalyzed(), FOREVER);
 			RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", TRUE);
 		}
 		else if (!found && m_paralyzed)

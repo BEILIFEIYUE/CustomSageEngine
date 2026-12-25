@@ -17,6 +17,8 @@
 */
 
 #include <windows.h>
+#include "Common/LogicSwitch.h"
+#include "Common/SageAssetManager.h"
 #include "Common/Xfer.h"
 #include "W3DDevice/GameClient/Module/RA3ScriptedModelDraw.h"
 
@@ -39,12 +41,25 @@ void RA3ScriptedModelDraw::crc( Xfer *xfer )
 	RA3ModelDraw::crc( xfer );
 }
 
+/// GGC_RA3_DRAW_SAVE_OLD=1, and the other games: a loaded game shows each thing's animation from its beginning, and its parts as they are at first
+static Bool savesLook()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRAW_SAVE_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/** 0x90DF70 (its version 3): how far its animation is, how fast it goes and what of its parts is shown (RA3ModelDraw::xferLook). It keeps more that is not
+	* needed here: the model conditions (+400) are the Drawable's, whether it is hidden (+105) or in the fog (+16) is told anew; the thing whose
+	* bone it is fixed to (+208 to +244, 0x90CE60), further models in it (+368, 0x9035F0) and the outline (+652) are not kept: ours come from the states,
+	* or there are none */
 void RA3ScriptedModelDraw::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
+	const XferVersion currentVersion = 2;
+	XferVersion version = savesLook() ? currentVersion : 1;
 	xfer->xferVersion( &version, currentVersion );
 	RA3ModelDraw::xfer( xfer );
+	if (version >= 2)		// 2: its look
+		xferLook( xfer );
 }
 
 void RA3ScriptedModelDraw::loadPostProcess()

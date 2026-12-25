@@ -30,6 +30,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/Module/RA3OreMinerBehavior.h"
 #include "GameLogic/Module/RA3SpawnBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "Common/SageAssetManager.h"
@@ -44,6 +45,7 @@
 #include "GameLogic/CC3Stealth.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Scripts.h"
+#include "GameLogic/RA3Orders.h"
 
 #define RA3_NONE_SPAWNED_YET (0xffffffff)
 #define RA3_SPAWN_DELAY_MIN_FRAMES (16)
@@ -63,6 +65,20 @@ static SlavedUpdateInterface *slavery( const Object *slave )
 		if ( SlavedUpdateInterface *its = ( *m )->getSlavedUpdateInterface() )
 			return its;
 	return nullptr;
+}
+
+/** (77CC40 -> 7C1C90 -> 6D9220, E1) the constructor puts it where its maker is and starts its AI there, before the exit puts it where it comes out. A
+	* refinery's own miner has chosen its mine and the way to it from the refinery's middle: too far from the mine for the way straight to the dock (81F0F0:
+	* P 61 away, more than 40), so its first trip goes by the entry (t33c 989 and 999, t33c E 995 and 999, E3: the first goal is the entry's cell, the
+	* dock's place the second). GGC_RA3_SPAWN_BEGINS_OLD=1: at its first update, from where it came out, straight to the dock */
+static void minerBegins( Object *slave )
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SPAWN_BEGINS_OLD" );
+	if ( old != nullptr && old[0] == '1' )
+		return;
+	AIUpdateInterface *ai = RA3OreMinerBehavior::of( slave ) != nullptr ? slave->getAI() : nullptr;
+	if ( ai != nullptr && ai->getRootStateMachine() != nullptr )
+		ai->getRootStateMachine()->updateStateMachine();
 }
 
 /// f( slave ) for each that is still there, as they were made; what f does to them does not change the round. It ends when f answers FALSE
@@ -348,7 +364,10 @@ void RA3SpawnBehavior::orderSlavesToAttackTarget( Object *target, Int maxShotsTo
 	{
 		AIUpdateInterface *ai = slave->getAI();
 		if ( ai != nullptr && ( all || slave->isEffectivelyDead() || ai->getCurrentVictim() != target ) )
-			ai->aiForceAttackObject( target, maxShotsToFire, cmdSource );
+			{
+				const RA3Orders::AsCommand asCommand;	// (74CC60 -> 787500)
+				ai->aiForceAttackObject( target, maxShotsToFire, cmdSource );
+			}
 		return TRUE;
 	} );
 }
@@ -360,7 +379,10 @@ void RA3SpawnBehavior::orderSlavesToAttackPosition( const Coord3D *pos, Int maxS
 	eachSlave( [=]( Object *slave ) -> Bool
 	{
 		if ( AIUpdateInterface *ai = slave->getAI() )
-			ai->aiAttackPosition( pos, maxShotsToFire, cmdSource );
+			{
+				const RA3Orders::AsCommand asCommand;	// (72D6E0 -> 787500)
+				ai->aiAttackPosition( pos, maxShotsToFire, cmdSource );
+			}
 		return TRUE;
 	} );
 }
@@ -372,7 +394,10 @@ void RA3SpawnBehavior::orderSlavesToGoIdle( CommandSourceType cmdSource )
 	eachSlave( [cmdSource]( Object *slave ) -> Bool
 	{
 		if ( AIUpdateInterface *ai = slave->getAI() )
-			ai->aiIdle( cmdSource );
+			{
+				const RA3Orders::AsCommand asCommand;	// (72D7D0 -> 787500)
+				ai->aiIdle( cmdSource );
+			}
 		return TRUE;
 	} );
 }
@@ -414,7 +439,8 @@ Bool RA3SpawnBehavior::canAnySlavesAttack()
 //-------------------------------------------------------------------------------------------------
 /// 77CC40 (E1): the next of its templates, made where it stands and of its team, through its exit when it has one and that has a door for it. Its
 /// player is told, its price is kept (SetPurchasePrice), it may stand inside the building (SpawnInsideBuilding: the building is no obstacle to
-/// it), it fades in, it is this one's from now on, it goes out, and its creation is done. (RespectCommandLimit, ExitByBudding, CombineOnCreate,
+/// it), it fades in, it is this one's from now on, it goes out, and its creation is done. It is not one his player has built in the tally
+/// (7B1AC0 -> 839AF0; GGC_RA3_SPAWN_SCORED_OLD=1: it is). (RespectCommandLimit, ExitByBudding, CombineOnCreate,
 /// PassExperienceToSpawned: nothing in the data has them)
 Bool RA3SpawnBehavior::createSpawn()
 {
@@ -434,9 +460,14 @@ Bool RA3SpawnBehavior::createSpawn()
 	if ( slave == nullptr )
 		return FALSE;
 	slave->setPosition( us->getPosition() );
+	if ( RA3Pathfinder::get() != nullptr )
+		RA3Pathfinder::get()->ra3ClaimBirthPlace( slave, *us->getPosition() );
+	minerBegins( slave );
 
 	Player *player = slave->getControllingPlayer();
 	player->onUnitCreated( us, slave );
+	if ( Sage::isRedAlert3Family() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_SCORED_OLD" ) ) )
+		player->getScoreKeeper()->removeObjectBuilt( slave );
 	if ( d->m_setPurchasePrice && RA3ObjectExtension::purchasePriceOn() )
 		RA3ObjectExtension::setPurchasePrice( slave, (Real)m_spawnTemplate->calcCostToBuild( player ) );
 	if ( d->m_spawnInsideBuilding && slave->getAI() != nullptr )

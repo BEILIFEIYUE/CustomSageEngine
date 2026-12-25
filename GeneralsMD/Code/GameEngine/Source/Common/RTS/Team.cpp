@@ -1081,7 +1081,7 @@ void TeamPrototype::updateState()
 					continue; // Don't delete singleton teams, even if they are empty.
 				}
 
-				if (iter.cur()->getControllingPlayer() && iter.cur()->getControllingPlayer()->getDefaultTeam() == iter.cur())
+				if (iter.cur()->staysWhenEmpty())
 				{
 					// This is the player's default team, so don't remove it.
 					continue;
@@ -1338,6 +1338,12 @@ Team::~Team()
 	// make sure the xfer list is clear
 	m_xferMemberIDList.clear();
 
+}
+
+// ------------------------------------------------------------------------
+Bool Team::staysWhenEmpty() const
+{
+	return getControllingPlayer() && getControllingPlayer()->getDefaultTeam() == this;
 }
 
 // ------------------------------------------------------------------------

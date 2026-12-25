@@ -94,6 +94,13 @@ Bool ra3SweepStepsOn()
 		Sage::currentGame() != Sage::Game::Uprising && !(old != nullptr && old[0] == '1');
 }
 
+/// (6F3570, E1 + E2) the time takes Speed as the data hold it, a Velocity's fifth of a second's part, for a frame's. GGC_RA3_SONAR_SPAN_OLD=1: a frame's
+Real spanSpeed(Real aFrame)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SONAR_SPAN_OLD");
+	return !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') ? aFrame : aFrame * (Real)LOGICFRAMES_PER_SECOND / 5.0f;
+}
+
 /// (7B9A90, 70EA00, 6F3570 E1) how many whole steps cover the length, and how long they take: the lifetime, or less when it is faster
 struct SweepPlan
 {
@@ -105,7 +112,7 @@ struct SweepPlan
 		step(d->m_radius * 2.0f), steps((Int)ceilf(d->m_length / step)), span(lifetime)
 	{
 		if (d->m_speed > 0.0f)
-			span = std::min(span, (UnsignedInt)ceilf(((Real)steps * step + 1.0f) / d->m_speed));
+			span = std::min(span, (UnsignedInt)ceilf(((Real)steps * step + 1.0f) / spanSpeed(d->m_speed)));
 	}
 };
 
@@ -191,7 +198,7 @@ Bool RA3LinearDamageUpdate::statusesFit() const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3LinearDamageUpdate::activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime)
+void RA3LinearDamageUpdate::activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime, const RA3WeaponTemplate *weapon)
 {
 	const Bool steps = ra3SweepStepsOn();
 	if (!shooter || (!steps && shooter->isEffectivelyDead()))
@@ -205,7 +212,7 @@ void RA3LinearDamageUpdate::activate(Object *shooter, const Coord3D *at, Unsigne
 		if (steps)
 		{
 			if (sweep->statusesFit() && at != nullptr)
-				sweep->startSteps(*at, lifetime);
+				sweep->startSteps(*at, lifetime, weapon);
 		}
 		else if (sweep->statusesFit())
 		{
@@ -217,7 +224,7 @@ void RA3LinearDamageUpdate::activate(Object *shooter, const Coord3D *at, Unsigne
 
 //-------------------------------------------------------------------------------------------------
 /** (7B9A90 E1) flat towards the target from its own height; the first point at once, at the offset, the others from the next frame on */
-void RA3LinearDamageUpdate::startSteps(const Coord3D &at, UnsignedInt lifetime)
+void RA3LinearDamageUpdate::startSteps(const Coord3D &at, UnsignedInt lifetime, const RA3WeaponTemplate *weapon)
 {
 	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
 	const Coord3D *own = getObject()->getPosition();
@@ -232,6 +239,13 @@ void RA3LinearDamageUpdate::startSteps(const Coord3D &at, UnsignedInt lifetime)
 	m_done = 0.0f;
 	m_maxBlockDist = ra3StepsStopAtShore() ? shoreAhead(getObject(), m_origin, m_dir, d->m_length) : 0.0f;
 	m_hit.clear();
+	m_weaponSlot = -1;
+	for (Int slot = 0; weapon != nullptr && slot < WEAPONSLOT_COUNT && m_weaponSlot < 0; ++slot)
+	{
+		const Weapon *w = getObject()->getWeaponInWeaponSlot((WeaponSlotType)slot);
+		if (w != nullptr && RA3WeaponTemplate::cast(w->getTemplate()) == weapon)
+			m_weaponSlot = slot;
+	}
 	strikePoint(0.0f);
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
@@ -266,6 +280,13 @@ void RA3LinearDamageUpdate::strikePoint(Real along)
 /** (7B98E0 E1) as many points as the time gone by is worth, the last one at the end of the span */
 UpdateSleepTime RA3LinearDamageUpdate::updateSteps()
 {
+	// (711730, E2) no weapon any more where the one was that fired it. GGC_RA3_SONAR_WEAPON_OLD=1: it goes on
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SONAR_WEAPON_OLD");
+	if (Sage::isRedAlert3Family() && m_weaponSlot >= 0 && getObject()->getWeaponInWeaponSlot((WeaponSlotType)m_weaponSlot) == nullptr && !(old != nullptr && old[0] == '1'))
+	{
+		m_active = FALSE;
+		return UPDATE_SLEEP_FOREVER;
+	}
 	const SweepPlan plan(getRA3LinearDamageUpdateModuleData(), m_endFrame - m_startFrame);
 	const UnsignedInt gone = TheGameLogic->getFrame() - m_startFrame, span = m_endFrame - m_startFrame;
 	const Real part = gone >= span ? 1.0f : (Real)gone / (Real)span;
@@ -542,7 +563,8 @@ void RA3LinearDamageUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3LinearDamageUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	// 2: the slot of the weapon that fired it
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -559,6 +581,8 @@ void RA3LinearDamageUpdate::xfer( Xfer *xfer )
 		m_hit.resize( n );
 	for ( UnsignedShort i = 0; i < n; ++i )
 		xfer->xferObjectID( &m_hit[i] );
+	if ( version >= 2 )
+		xfer->xferInt( &m_weaponSlot );
 }
 
 //-------------------------------------------------------------------------------------------------

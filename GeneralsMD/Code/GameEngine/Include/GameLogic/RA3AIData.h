@@ -139,6 +139,7 @@ Bool mapAIOn();
 Bool coopPartnerOn();		///< one computer ally is a human player's co-commander, chosen as the original does (GGC_RA3_COOP_PARTNER_OLD)
 Bool skirmishTeamOn();		///< the AI's units are those of the player's default team (GGC_RA3_AI_TEAM_OLD)
 Bool enemyPrioNew();	///< GGC_RA3_AI_ENEMY_PRIO_OLD (RA3AIPlayer.cpp)
+Bool enemyJoinOn();	///< GGC_RA3_SCRIPT_ENEMY_JOIN_OLD (RA3AIPowers.cpp)
 /// (rules 4, KO-1) whether the AI's KindOf lists judge this template by Red Alert 3's bits (aiKindOfNew, it has RA3KindOf)
 Bool ra3KindsFor(const ThingTemplate *t);
 /// (rules 4, KO-1) a flag set of the data (a KindOf list: its names) by Red Alert 3's bits
@@ -421,6 +422,26 @@ struct ToggleStateDef
 	RA3Kinds neverRA3;
 	KindOfMaskType never;
 	Bool hasNever = FALSE;
+	// (AIToggleSpecialPowerInfo's others; 88F140's order)
+	struct Optional
+	{
+		Bool given = FALSE;
+		Real value = 0.0f;
+	};
+	Bool hasInfo = FALSE;					///< a SkirmishAiInfo at all
+	Optional powerAbove, powerBelow, costAbove, costBelow;	///< UseOnlyWhenPower / CostAdvantageIsAbove, ...Below
+	Optional notFarther, notNearer;			///< NeverUseWhenFurtherThan / CloserThanNUnitsFromTarget
+	Optional healthAbove;					///< NeverUseWhenHealthIsBelow
+	Optional maxZ;							///< MaxZDifferenceFromTarget
+	UnsignedInt neverInStates = 0, neverInTasks = 0;	///< NeverUseInState, NeverUseDuringTask
+	Bool notWhenClear = FALSE;				///< NeverUseWhenClear
+	Bool mustSee = FALSE;					///< EnemyMustBeInVisionRange
+	Optional lookAhead, lookBehind, damagePart;	///< SelfDefenseDamageLookAheadTime, ...LookBehindTime, ...Fraction
+	const RA3UpgradeTemplate *leechUpgrade = nullptr;	///< LeechWeaponUpgrade
+	Real leechTargetPart = 0.1f;			///< LeechWeaponTargetHealthFraction
+	Bool leechBySecondary = FALSE;			///< LeechWeaponSOLModuleId
+	Bool stealthsOthers = FALSE;			///< StealthOthersInvisibilityModuleId
+	Bool disabling = FALSE, affectsFriendlies = FALSE, affectsSelf = FALSE, atTarget = FALSE, forcesTarget = FALSE;	///< StateWeapon's
 };
 struct AbilityDef
 {
@@ -474,6 +495,7 @@ struct AbilityDef
 	const ThingTemplate *updateObject = nullptr;    ///< (rules 4, E149 12-05, spec E) AISpecialPowerInfo UpdateObject (the beam)
 	Real startRange = 10000000.0f;             ///< the unit's ability module of the power: its StartAbilityRange (+12, E2; the XSD's default) ...
 	const WeaponTemplate *specialWeapon = nullptr;    ///< ... its SpecialWeapon
+	const RA3SpecialPowerTemplate *nextPower = nullptr;	///< that command's
 	const char *nextLogicCommand = "";         ///< (Phase 2) NextLogicCommand (+128)
 	ObjectFilter objectFilter;                 ///< (Phase 2) AISpecialPowerInfo ObjectFilter (+156)
 	Bool toggleShortRangeForcesTarget = FALSE; ///< (Phase 2) SpecialPowerWeapon ToggleShortRangeTargetForcesTarget (+27)
@@ -507,8 +529,7 @@ Bool informTargetNew();
 /// OpenCNC (rules 4, E152 12-05, package 8B, the micromanager's combat states: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a),
 /// R43C-1 / R43C-7) a template's SkirmishAIInformation (AssetTypeGameObject.xsd; the original's GameObject +0x1CC): present (8D5D90
 /// asks), OutOfRangePenalty (+0x10, 1.3: the COMBAT score of a target out of range), ConquerMetricsOverrideDPS (+20 set: 86E5F0 takes
-/// it for the damage rate; STAND-IN for 86E410's use of it, its damage type and anti masks). Read from the Red Alert 3 GameObject
-/// once (not imported: no new key); DoesSecondaryDamage not read (its use E0: STAND-IN none). Not saved, not in the CRC
+/// it for the damage rate, 86E410: RA3ConquerMetrics). Read from the Red Alert 3 GameObject once (not imported: no new key). Not saved, not in the CRC
 struct SkAIInfo
 {
 	Bool present = FALSE;
@@ -517,6 +538,13 @@ struct SkAIInfo
 	Real overrideDps = 0.0f;
 	Real dodgeSafetyDistance = 300.0f;
 	Bool combatUnit = FALSE;                ///< UnitBuilderStandardCombatUnit (+81)
+	Bool containedProvideWeapon = FALSE;    ///< ContainedMembersProvideWeapon (+83)
+	Bool canFireUpCliffs = FALSE;           ///< (+84)
+	Bool targetDuringCrush = FALSE;         ///< TargetDuringCrush (+82)
+	Bool doesSecondaryDamage = FALSE;       ///< DoesSecondaryDamage (+85)
+	Real crushSpeedBonus = 0.0f;            ///< CrushSpeedBonus (+12), a second
+	Bool hasInnerDistance = FALSE, hasOuterDistance = FALSE;
+	Real innerDistance = 0.0f, outerDistance = 0.0f;	///< OverrideInnerDistanceToTarget (+52), OverrideOuterDistanceToTarget (+56)
 	Bool blockIfCannotRebuild = TRUE;       ///< BlockIfUnpackTargetBuildingCannotBeRebuilt (+80)
 	Int location = 0;                       ///< BaseBuildingLocation (+0): FRONT .. NEAR_RESOURCE_NODE
 	Real rotation = 0.0f;                   ///< AdditionalRotation (+4)
@@ -545,7 +573,8 @@ void informTarget(const Object *target, ObjectID firer, const WeaponTemplate *we
 				  UnsignedInt latest);
 /// (74D930 / 768FF0) it took that damage from that source: its incoming record of the source dropped; with TrackDamage the damage
 /// kept (an instant weapon's only, with InstantWeaponsOnly)
-void noteDamage(const Object *victim, ObjectID source, Real amount, Bool instant);
+/// byWeapon FALSE: no weapon did it, no record of what is coming goes; else weapon nullptr: whichever it is
+void noteDamage(const Object *victim, ObjectID source, const WeaponTemplate *weapon, Real amount, Bool instant, Bool byWeapon = TRUE);
 /// (74D8D0) the damage coming that arrives within that many frames
 Real incomingDamage(const Object *o, UnsignedInt frames);
 /// (752050) the damage it took in the last that many frames
@@ -612,6 +641,7 @@ struct TacticDef
 	Real updateTime = 1.0f;					///< seconds
 	Bool useTransports = TRUE;
 	AsciiString gatherWaypoint;				///< (Phase 2) GatherWaypoint (+40)
+	Sage::XmlView view;
 	Bool useAesthetics = FALSE;				///< UseAestheticsManager (+66): its teams go in formation
 	Real patrolIdleTime = 0.0f;				///< (seconds) AestheticsManagerPatrolIdleTime (+16)
 	Real harvesterDistance = 0.0f;			///< AestheticsManagerMinDistanceFromHarvester (+20)
@@ -747,6 +777,8 @@ struct Army
 };
 /// a side's ("Allies", ...); nullptr: none
 const Army *army(const char *side);
+/// (8D5917) every side's WallPiece
+const std::vector<const ThingTemplate *> &wallPieces();
 
 /// a personality for a difficulty (compiled once a game; nullptr: no such personality)
 const Personality *personality(const Sage::Asset *asset, Int difficulty);
@@ -759,4 +791,6 @@ void resetData();
 /// (R8.4) counts the resetData calls: what is kept by the engine's templates elsewhere is dropped when it changes
 UnsignedInt dataGeneration();
 
+/// (768FF0, 74D930, E1) the trackers hear of any damage, from the body. GGC_RA3_TRACK_DAMAGE_OLD=1: of a damage nugget's alone
+Bool trackAnyDamage();
 } // namespace RA3AI

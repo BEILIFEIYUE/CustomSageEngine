@@ -201,6 +201,8 @@ public:
 	static void parseReplaceOptions(INI *ini, void *instance, void *store, const void *userData);
 	/// (the BUSY package, B4) "AbilityOptions = 12 26 28": the bits into UnsignedInt[2] (the other ability modules too)
 	static void parseAbilityOptions(INI *ini, void *instance, void *store, const void *userData);
+	/// (758730) a time of its data's, in milliseconds, in frames
+	static UnsignedInt framesOf(UnsignedInt ms);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -230,6 +232,10 @@ public:
 
 	// what its machine asks and has it do (RA3FsmTableAbility.inl)
 	static RA3SpecialAbilityUpdate *ofPower( Object *obj, UnsignedInt power );
+	/// the order 96 that waited in the unit's slot (RA3AIUpdateInterface::ra3KeepPowerState)
+	static void takeUnitFor( Object *obj, UnsignedInt power, Object *target );
+	/// the module as an ability, or null: a toggle, EjectPassengers, the time belt and the capture are none while they go their old way
+	static RA3SpecialAbilityUpdate *of( BehaviorModule *module );
 	Bool inStartRange( const Coord3D *from = nullptr ) const;
 	Bool approachSpot( const Coord3D &goal, Coord3D &spot ) const { return ra3ApproachSpot( goal, spot ); }
 	Bool mustBeInRange() const;
@@ -243,7 +249,7 @@ public:
 	virtual void startPacking();
 	virtual Bool stepAnimation();
 	virtual void startPreparing();
-	Bool isPrepared();
+	virtual Bool isPrepared();
 	void stopPreparing();
 	virtual void trigger();
 	Bool preparesAgain();
@@ -283,8 +289,8 @@ public:
 	/// OpenCNC (E121 11-30, BTN-1; R43A-12: B15000 / B14C70 -> A94B00 -> 5535F0, E1: the build assistant, the unit the builder) the
 	/// legal build code of the building obj's ability places (placedBuilding) at `at`, turned `angle`: an Unpack's options as
 	/// replaceCode's (NO_OBJECT_OVERLAP, IGNORE_BUILDER, TERRAIN_RESTRICTIONS unless REPLACE_IGNORE_TERRAIN_RESTRICTIONS), an
-	/// AssembleStructure's as canAssembleThere's; -1 when none of its abilities places that building. STAND-IN: the original's
-	/// options 0xC0CAB (meaning E0) as ours. For the interface only (the logic asks canReplaceHere / canAssembleThere)
+	/// AssembleStructure's as canAssembleThere's; -1 when none of its abilities places that building. (B14C70 passes 0xC0CAB: the ground, and
+	/// the units and others' cells, 0xC0821, as ours; its other bits ask nothing there: 2 is for a DOZER, 8, 0x80 and 0x400 for what 2 and 4 look at, E1) For the interface only (the logic asks canReplaceHere / canAssembleThere)
 	static Int unpackCode( const Object *obj, const ThingTemplate *building, const Coord3D &at, Real angle );
 	/// (the BUSY package, B1) a status on or off by Red Alert 3's name (RA3WeaponStatuses, and the engine's of that name where
 	/// it mirrors): AIUpdateInterface's busy time (IGNORE_AI_COMMAND)
@@ -349,19 +355,30 @@ protected:
 	virtual void onEnded() { }
 
 	// AbilityOptions' numbers
-	enum { CHECK_REQUIREMENTS = 0, SKIP_PACKING_WITH_NO_TARGET = 1, FLIP_AFTER_PACKING = 6, FLIP_AFTER_UNPACKING = 7, LOSE_STEALTH = 9, INSTANT = 15,
+	enum { CHECK_REQUIREMENTS = 0, SKIP_PACKING_WITH_NO_TARGET = 1, FLIP_AFTER_PACKING = 6, FLIP_AFTER_UNPACKING = 7, DO_CAPTURE_FX = 8, LOSE_STEALTH = 9, INSTANT = 15,
 	       IGNORE_FACING = 19, USE_OBJECT_GEOMETRY = 20, RECONSTITUTE = 26, DO_NOT_DO_AI = 27, BUSY_DURING_UNPACK = 28, BUSY_DURING_PACK = 29,
-	       FAIL_WITH_INVALID_APPROACH = 30 };
+	       FAIL_WITH_INVALID_APPROACH = 30, MINIMUM_UNPACK = 31 };
 	enum { STAGE_NONE, STAGE_PACKING, STAGE_UNPACKING, STAGE_PACKED, STAGE_UNPACKED };	///< (+56)
 
 	static Bool ra3MachineOn();
-	Bool ownMachine() const;
+	/// what Uprising's program has besides (ra3ep1_1.0.game). GGC_RAU_ABILITY_MACHINE_OLD=1: 1.12's steps alone
+	static Bool uprisingSteps();
+	/// it shows that it unpacks, gets ready, packs up: all but Uprising's DISGUISERs
+	Bool showsStages() const;
+	/// the toggles, EjectPassengers, the time belt and the capture on this machine. GGC_RA3_ABILITY_KINDS_OLD=1: each its own way, as before
+	static Bool kindsOn();
+	virtual Bool ownMachine() const;
+	virtual Bool countsAsAbility() const { return TRUE; }
+	/// its unit takes no order now: the order is kept, and given to it later
+	virtual Bool keepsForLater( AIUpdateInterface *ai, const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *at, UnsignedInt options );
 	virtual Bool step();														///< a frame of it; FALSE: no more
 	virtual void end( Bool over, Bool aborted );
 	virtual Bool isHeldUp() const { return FALSE; }	///< its packing up waits
 	virtual Bool inAbortRange() const { return TRUE; }
 	Bool isAtWork() const;
 	void endOthers();
+	/// (787EC0) its unit into 96: at once with its order, or once the unit takes orders again
+	void takeUnit( AIUpdateInterface *ai, Object *target );
 	SageChildMachine *abilityMachine();
 	RA3SpecialPowerModule *powerModule() const;
 	Object *targetObject() const;
@@ -403,13 +420,14 @@ protected:
 	Bool aimPoint( Coord3D &out ) const;
 	void finishOld();
 	/// (R6.4) the building (or unit) it becomes may stand where it is
-	Bool canReplaceHere() const;
-	/// (R6.4) becomes it
+	Bool canReplaceHere( const ThingTemplate *becomes = nullptr ) const;	///< becomes: an entry of the list; nullptr: the first
+	/// (R6.4; 7D8FA0) becomes it: every entry of the list is made, then it goes itself. Command & Conquer 3: the first
 	void replaceSelf();
+	void replaceSelfWith( const ThingTemplate *tt, Bool last );
 	/// (2026-10-30) the way what it becomes faces (the order's angle; else the building's PlacementViewAngle, or its own)
 	Real replaceAngle() const;
 	/// (e19_exp) replaceAngle's rule for an angle asked (INVALID_ANGLE: none)
-	Real replaceAngleFor( Real asked ) const;
+	Real replaceAngleFor( Real asked, const ThingTemplate *becomes = nullptr ) const;
 	/// (e19_exp) the build assistant's code for what it becomes at `at`, turned so (canReplaceHere's options)
 	Int replaceCode( const ThingTemplate *tt, Coord3D &at, Real standAngle ) const;
 	/// (2026-10-30) where a building it becomes stands: the order's place when it came with an angle (a placement), else
@@ -435,7 +453,7 @@ protected:
 	Real m_bestDistance;        ///< (R8.7) at a place: the nearest it has got to it ...
 	UnsignedInt m_bestFrame;    ///< ... when
 	Real m_angle;               ///< (2026-10-30) the order's angle at the place (INVALID_ANGLE: none)
-	UnsignedInt m_failFrame = 0;	///< (e19_exp) lastFailedAt (not saved; STAND-IN with the AI's use of it)
+	UnsignedInt m_failFrame = 0;	///< (e19_exp) lastFailedAt (not saved; not the original's: only our own computer player's old way reads it)
 	Int m_failWhy = 0;				///< 0 no room there, 1 it got no nearer
 	Coord3D m_failPos = { 0.0f, 0.0f, 0.0f };
 	Bool m_madeBusy = FALSE;    ///< (S3-3) it made the unit's AI busy for its stages (not saved: Red Alert 3 has no saves yet)

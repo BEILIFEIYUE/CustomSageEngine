@@ -239,6 +239,7 @@ public:
 	AsciiString m_name;
 	Bool m_active = FALSE;
 	Bool m_subroutine = FALSE;
+	Bool m_overridden = FALSE;		///< a library's, and the map has one of that name: nothing in it runs by itself (0x5ADD30)
 	std::unique_ptr<RA3Script> m_script;
 	std::unique_ptr<RA3ScriptGroup> m_firstChild;
 	std::unique_ptr<RA3ScriptGroup> m_next;
@@ -247,6 +248,14 @@ public:
 
 private:
 	static std::unique_ptr<RA3ScriptGroup> read(DataChunkInput &file, DataChunkInfo *info);
+};
+
+/// A script or a group in the order a saved game older than version 12 of the scripts' block has them.
+struct RA3ScriptPlace
+{
+	AsciiString name;
+	Int conditions = -1;		///< how many; -1: a group
+	bool operator==(const RA3ScriptPlace &o) const { return conditions == o.conditions && name == o.name; }
 };
 
 /// The scripts of one player of the map.
@@ -268,4 +277,6 @@ public:
 
 	std::unique_ptr<RA3Script> m_script;
 	std::unique_ptr<RA3ScriptGroup> m_group;
+	std::vector<RA3ScriptPlace> m_savedBefore;		///< only if the libraries were put in another way then
+	std::vector<RA3ScriptPlace> m_savedJoined;		///< only if two sides' scripts were put together in another way before version 13
 };

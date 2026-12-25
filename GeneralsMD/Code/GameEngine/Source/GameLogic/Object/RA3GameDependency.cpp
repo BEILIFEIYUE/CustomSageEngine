@@ -98,12 +98,13 @@ struct FilterScan
 {
 	const RA3ObjectFilter &filter;
 	Bool found;
+	Bool whateverThePower;
 
-	/// (83B890, 6FC510, E1) a building of his (852550: no mine, no TIBERIUM, no wall), alive, not without power; one being built too
+	/// (83B890, 6FC510, E1) a building of his (852550: no mine, no TIBERIUM, no wall), alive, not without power (unless that is not asked); one being built too
 	static void building(Object *obj, void *data)
 	{
 		FilterScan &scan = *static_cast<FilterScan *>(data);
-		if (scan.found || !obj->isKindOf(KINDOF_STRUCTURE) || obj->isDisabledByType(DISABLED_UNDERPOWERED) || !there(obj))
+		if (scan.found || !obj->isKindOf(KINDOF_STRUCTURE) || (!scan.whateverThePower && obj->isDisabledByType(DISABLED_UNDERPOWERED)) || !there(obj))
 			return;
 		static const Int s_mine = RA3GameObjectTemplate::kindOfBit("MINE"), s_tiberium = RA3GameObjectTemplate::kindOfBit("TIBERIUM"),
 			s_segment = RA3GameObjectTemplate::kindOfBit("WALL_SEGMENT"), s_hub = RA3GameObjectTemplate::kindOfBit("WALL_HUB");
@@ -398,7 +399,7 @@ Int RA3GameDependency::evaluateNeededUpgrades(const Player *player, const Object
 
 //-------------------------------------------------------------------------------------------------
 /** (4D7D70, 83B740, E1) he has a building of each RequiredObject, or one equivalent to it */
-Bool RA3GameDependency::hasRequiredObjects(const Player *player) const
+Bool RA3GameDependency::hasRequiredObjects(const Player *player, Bool whateverThePower) const
 {
 	if (m_requiredObjects.empty())
 		return TRUE;
@@ -409,7 +410,7 @@ Bool RA3GameDependency::hasRequiredObjects(const Player *player) const
 		const ThingTemplate *what = TheThingFactory->findTemplate(name, FALSE);
 		Int count = 0;
 		if (what != nullptr)
-			RA3Player::of(player)->ra3DepCountObjects(1, &what, &count, FALSE, !TheGlobalData->m_ra3Only);
+			RA3Player::of(player)->ra3DepCountObjects(1, &what, &count, FALSE, !TheGlobalData->m_ra3Only, whateverThePower);
 		if (count == 0)
 			return FALSE;
 	}
@@ -418,7 +419,7 @@ Bool RA3GameDependency::hasRequiredObjects(const Player *player) const
 
 //-------------------------------------------------------------------------------------------------
 /** (4DB800, E1) he has a building or a unit ObjectFilter takes; with Relationship ALLIES an ally's will do */
-Bool RA3GameDependency::evaluateObjectFilter(const Player *player) const
+Bool RA3GameDependency::evaluateObjectFilter(const Player *player, Bool whateverThePower) const
 {
 	if (!m_hasObjectFilter)
 		return TRUE;
@@ -426,7 +427,7 @@ Bool RA3GameDependency::evaluateObjectFilter(const Player *player) const
 		return FALSE;
 	if (!filterScanOn())
 		return evaluateObjectFilterOld(player);
-	FilterScan scan = { m_objectFilter, FALSE };
+	FilterScan scan = { m_objectFilter, FALSE, whateverThePower };
 	if (scan.among(player))
 		return TRUE;
 	enum { WITH_ALLIES = 1 };
@@ -461,7 +462,7 @@ Bool RA3GameDependency::evaluateConditions(const Object *obj) const
 
 //-------------------------------------------------------------------------------------------------
 /** (4E2C10, 4DEA60, E1) in the original's order: what is forbidden, what is needed, whom the filter takes, which objects, how the object looks */
-Int RA3GameDependency::evaluate(const Object *contextObj, const Player *explicitPlayer) const
+Int RA3GameDependency::evaluate(const Object *contextObj, const Player *explicitPlayer, Bool whateverThePower) const
 {
 	const Player *player = explicitPlayer ? explicitPlayer : (contextObj ? contextObj->getControllingPlayer() : nullptr);
 	const Bool all = ra3DepFullOn();
@@ -470,9 +471,9 @@ Int RA3GameDependency::evaluate(const Object *contextObj, const Player *explicit
 	const Int needed = evaluateNeededUpgrades(player, contextObj);
 	if (needed != DEP_OK)
 		return needed;
-	if (!evaluateObjectFilter(player))
+	if (!evaluateObjectFilter(player, whateverThePower))
 		return DEP_OBJECT_FILTER_FAILED;
-	if (!hasRequiredObjects(player))
+	if (!hasRequiredObjects(player, whateverThePower))
 		return DEP_MISSING_REQUIRED_OBJECT;
 	return !all || evaluateConditions(contextObj) ? DEP_OK : DEP_CONDITIONS_FAILED;
 }

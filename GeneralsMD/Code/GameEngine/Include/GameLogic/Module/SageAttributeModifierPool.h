@@ -120,6 +120,7 @@ public:
 	AsciiString describe() const;
 	const Sage::Asset *shaderOverride() const;
 	void onVeterancyLevelChanged(Int newLevel);
+	void disablingBegins(DisabledType type);	///< (4E8EA0) that kind was not on it before
 	void scaleDamageFor(Real scale, UnsignedInt frames);
 
 	virtual void onDisabledEdge(Bool becomingDisabled) override;
@@ -142,6 +143,7 @@ private:
 	void healthLayer(const RA3AttributeModifier *d, Bool on);
 	void flatHealthLayer(const RA3AttributeModifier *d, Bool on);
 	void purgeDisabledModifiers();
+	void endThoseOf(UnsignedInt ra3DisMask);	///< those with one of these kinds in RemoveWhenDisabledByTypes, every layer
 	Real foldOf(Int attribute, const std::vector<Int> *excluded, Bool *any) const;
 	Bool liveAt(const Active &a, UnsignedInt now) const;
 

@@ -60,6 +60,15 @@ const RA3WeaponTemplate *RA3ProjectileNugget::warhead() const
 	return m_weapon;
 }
 
+Real RA3ProjectileNugget::reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const
+{
+	Real widest = 0.0f;
+	if (const RA3WeaponTemplate *carried = warhead())
+		for (const RA3WeaponEffectNugget *effect : carried->getNuggets())
+			widest = std::max(widest, effect->reachAround(*carried, nullptr));
+	return widest;
+}
+
 /// (714810) its warhead's
 Real RA3ProjectileNugget::estimateOnTemplate(const RA3ArmorTemplate *armor, const ThingTemplate *victim) const
 {
@@ -75,6 +84,10 @@ Bool RA3ProjectileNugget::legalAgainst(const Object *source, const Object *victi
 	if (!m_warhead)
 		return TRUE;
 	if (!RA3WeaponSet::antiMaskTakes(m_warhead->getAntiMask(), victim, m_warhead->getForbiddenAntiMask()))
+		return FALSE;
+	// (79C3D0, 713950, E1) whom its warhead affects. GGC_RA3_WARHEAD_AFFECTS_OLD=1: not asked
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WARHEAD_AFFECTS_OLD");
+	if (landsOwn() && !(old != nullptr && old[0] == '1') && source != nullptr && victim != nullptr && !weaponTakes(*m_warhead, source, victim, isForced))
 		return FALSE;
 	return depth >= MAX_WARHEAD_DEPTH || !m_warhead->hasRA3Nuggets() || m_warhead->ra3NuggetsAllow(victim, source, depth + 1, isForced);
 }

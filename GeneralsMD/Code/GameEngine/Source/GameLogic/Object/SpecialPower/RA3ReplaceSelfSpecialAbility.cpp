@@ -18,9 +18,14 @@
 
 #include "PreRTS.h"
 
+#include "Common/SageGame.h"
+
+#include "Common/LogicSwitch.h"
+#include "GameLogic/RA3Mover.h"
 #include "GameLogic/Module/RA3ReplaceSelfSpecialAbility.h"
 #include "Common/Xfer.h"
 #include "Common/SageSettings/SageBuildSystemSettings.h"
+#include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/RA3Eva.h"
@@ -45,8 +50,8 @@ RA3ReplaceSelfSpecialAbility::RA3ReplaceSelfSpecialAbility( Thing *thing, const 
 RA3ReplaceSelfSpecialAbility::~RA3ReplaceSelfSpecialAbility() {}
 
 //-------------------------------------------------------------------------------------------------
-/** (7DB8D0) UNPACKING on, what its queues hold given back; a unit it becomes is there at once; for a building its place is asked about, and it goes
-	* there first (replaceStep), or with no room packs up again. No command is taken for as long as the new one unpacks (NewObjectUnpackTime) */
+/** (7DB8D0) UNPACKING on, what its queues hold given back; then each entry of its list: a unit it becomes is there at once; for a building its place
+	* is asked about, and with room for any it goes there first (replaceStep), or else packs up again. No command is taken for as long as the new one unpacks (NewObjectUnpackTime) */
 void RA3ReplaceSelfSpecialAbility::trigger()
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3ReplaceSelfSpecialAbilityModuleData();
@@ -57,12 +62,25 @@ void RA3ReplaceSelfSpecialAbility::trigger()
 	RA3WeaponStatuses::set( obj, "UNPACKING", TRUE );
 	if( RA3ConstructionQueue *queue = RA3ConstructionQueue::of( obj ) )
 		queue->cancelAll();
-	const Bool building = isPlacedAsBuilding( becomes );
-	if( !building )
-		replaceSelf();
-	else if( canReplaceHere() )
+	Bool room = FALSE, asked = FALSE;
+	for( const AsciiString &name : d->m_replaceWith )
+	{
+		const ThingTemplate *entry = TheThingFactory->findTemplate( name );
+		if( entry == nullptr )
+			continue;
+		if( isPlacedAsBuilding( entry ) )
+		{
+			asked = TRUE;
+			room = canReplaceHere( entry ) || room;
+		}
+		else
+			replaceSelf();
+		if( Sage::tiberiumGame() )
+			break;
+	}
+	if( room )
 		m_replacing = TRUE;
-	else
+	else if( asked )
 		noteFailed( 0 );
 	if( !obj->isDestroyed() )
 		busyTill( TheGameLogic->getFrame() + replaceUnpackFrames() );
@@ -92,6 +110,13 @@ Bool RA3ReplaceSelfSpecialAbility::step()
 	return m_replacing ? replaceStep() : RA3SpecialAbilityUpdate::step();
 }
 
+/// GGC_RA3_REPLACE_MOVER_OLD=1: it slides straight there, turning nowhere
+static Bool slidesByMover()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_REPLACE_MOVER_OLD" );
+	return !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
+}
+
 /** (7D9670) more than 1 from its place: a straight step there at its speed, its facing as it is. There it turns, from the facing it has to the
 	* order's, a part of the way (RotationalSnapIterations) a frame, till the two angles are of one size: from one side to the other it does not turn
 	* (the original's error, kept). Then its place is asked about once more: it is the building, or there is no room */
@@ -101,10 +126,20 @@ Bool RA3ReplaceSelfSpecialAbility::replaceStep()
 	const Coord3D *pos = obj->getPosition();
 	const Real dx = m_targetPos.x - pos->x, dy = m_targetPos.y - pos->y, dist = sqrtf( dx * dx + dy * dy );
 	AIUpdateInterface *ai = obj->getAI();
-	const RA3Locomotor *locomotor = ai != nullptr ? RA3AIUpdateInterface::fromAI( ai )->getRA3CurLocomotor() : nullptr;
+	RA3Locomotor *locomotor = ai != nullptr ? RA3AIUpdateInterface::fromAI( ai )->getRA3CurLocomotor() : nullptr;
 	if( dist > 1.0f && locomotor != nullptr )
 	{
 		const Real speed = locomotor->getMaxSpeedForCondition( obj->getBodyModule() != nullptr ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE );
+		RA3Mover *mover = slidesByMover() ? RA3AIUpdateInterface::fromAI( ai )->ra3MoverForHold() : nullptr;
+		// (7D9670, 7D7BA0) a step of its locomotor's towards the place, at its full speed from the first. One that is clamped to its path turns only by
+		// its path's tangent while it moves (79C870, 78D6C0), and it has no path here: it slides as it stands (E3, t46c: 5 steps of 4.3333, -71.6
+		// degrees all the way)
+		if( mover != nullptr )
+		{
+			mover->ra3GoesAt( speed, TheGameLogic->getFrame() );
+			locomotor->locoUpdate_ra3Mover( obj, mover, speed, 99999.0f, FALSE, &m_targetPos );
+			return TRUE;
+		}
 		Coord3D to = *pos;
 		to.x = dist <= speed ? m_targetPos.x : pos->x + dx * ( speed / dist );
 		to.y = dist <= speed ? m_targetPos.y : pos->y + dy * ( speed / dist );

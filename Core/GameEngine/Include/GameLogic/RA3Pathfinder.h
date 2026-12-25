@@ -54,15 +54,16 @@ public:
 
 	/// OpenCNC (push E change 1, IDA round 24 A section 7; AIPathfind.cpp): Red Alert 3's unit rule, line query, search
 	/// costs, optimizer and path scan on its 20-unit cells, from rules 3 on with its giving way (ra3E1On);
-	/// GGC_RA3_PUSH_E1_OLD=1: the stand-ins before
+	/// GGC_RA3_PUSH_E1_OLD=1: ours before
 	struct RA3CellCtx
 	{
 		Bool allyPassed;			///< a5[11]: a friend of another group let through
 		Bool allyHigherOrEqual;		///< +48: ... whose priority is not below mine
 		Bool enemyUncrushable;		///< +49: a unit not friendly that I cannot crush
 		Bool goalClaim;				///< +51: a goal claimed in the cell
+		Bool otherDepth;			///< a SUBMARINE and a ship, nothing to each other: +51 is taken back
 		Int blockedCells;			///< a5[13]: the footprint's cells I cannot stand on
-		void clear() { allyPassed = allyHigherOrEqual = enemyUncrushable = goalClaim = FALSE; blockedCells = 0; }
+		void clear() { allyPassed = allyHigherOrEqual = enemyUncrushable = goalClaim = otherDepth = FALSE; blockedCells = 0; }
 	};
 	enum { RA3Q_FRIEND = 0x02, RA3Q_TERRAIN = 0x04, RA3Q_LAYER = 0x08, RA3Q_ENEMY = 0x10, RA3Q_FRIEND_PRIO = 0x20,
 		RA3Q_AVOID = 0x40,		///< (e9_stand, 69BBF0's 0x40: 6F04A0) the units of my avoid records (flagged entries) left out
@@ -72,7 +73,7 @@ public:
 	/// water, 9 a crushable obstacle's, 10 a wall piece's) and flags (0x10000 by an obstacle, 0x400000 SCALEABLE_WALL,
 	/// 0x800000 the deep water's edge band), made with the map (classifyMap: 6891F0 / 6895E0 / 689A00) and kept by the
 	/// structures (classifyObjectFootprint: 6A8EB0), read under rules 4 (ra3E1R4) by the NORMAL search, the optimizer's line
-	/// test, the box count and the MOVE AWAY FROM search. Our cells (walkability) are not changed by it (a stand-in)
+	/// test, the box count and the MOVE AWAY FROM search. (SageOldCells' cells of 10 are not changed by it)
 	enum : UnsignedInt { RA3_SURF_HUMAN = 0x80000000u };	///< in ra3SurfMask: a human player's unit, while a script closes ground to them
 	enum : UnsignedInt { RA3_SURF_SCALES = 0x40000000u };	///< in ra3SurfMask: one of its locomotors has ScalesWalls (AI+0x215)
 	// (the cells themselves, RA3Cell, and the bridges', RA3Layer: RA3PathGrid)
@@ -89,7 +90,7 @@ public:
 	};
 	/// (GZ5 gzreads, reads only) who reads Generals' zones: the users (each read in PathfindZoneManager counted for the
 	/// outermost tag); a rules-4 game prints them at its end (gzReadsPrint, from reset) when any is not 0
-	/// OpenCNC (e4_r28; the coordinator's (c) of 11-12, STAND-IN) the 20-unit search's safety net: obj's requests toward goal go
+	/// OpenCNC (e4_r28; the coordinator's (c) of 11-12) ours, off in a rules-4 game (GGC_RA3_G20_NET_OLD=1: on): the 20-unit search's safety net: obj's requests toward goal go
 	/// the way before E4 (ra3G20FallbackOn); ra3G20NoteStuck(obj, goal, stuck): a 20-unit path of obj's toward goal, stuck or
 	/// not; TRUE when it turns the net on. Not saved. GGC_RA3_G20_FALLBACK_OLD=1: never
 	struct RA3G20Fallback { Real gx, gy; Bool on; };
@@ -107,7 +108,10 @@ public:
 	// OpenCNC (e4_grid20): the 20-unit search's nodes (index (Y - m_ra3Y0) * W + (X - m_ra3X0)), the cells it touched, its heap
 	struct RA3G20Node { UnsignedShort g, f; Int parent; UnsignedByte state, mark; UnsignedShort prog; };	///< prog: 693C20's route progress (node +16)
 	struct RA3G20Heap { UnsignedShort f; Int idx; };
-	struct RA3G20Ctx { Bool reject; Int blocked; Bool allyPassed; Bool enemyUncrushable; };
+	/// ignore: whose cells the next question lets through (69C2E0's +24: once found it stays)
+	struct RA3G20Ctx { Bool reject; Int blocked; Bool allyPassed; Bool enemyUncrushable; ObjectID ignore = INVALID_ID; };
+	/// 68A870 (E1): the cell a search steps to from (X, Y) of layer L at (x, y), and its layer; nullptr: none
+	const RA3Cell *ra3StepTo( Int L, Int x, Int y ) const;
 	// OpenCNC (e6_r30; IDA round 30 A B7.1, B 30.2.4; 6A4430 / 698CE0 / 6A0B70 / 695C10 / 68C950) the zones: the raw zone of each
 	// cell (block-local, cells of one class), a block's adjacency (pairs) and bridge doors (door zone, bridge zone), the class
 	// words, and the union-find tables (level 0 / 1 by the surface class 0..2)
@@ -246,6 +250,10 @@ public:
 	const RA3Cell *ra3NearestCell( const Coord3D &p ) const;
 	/// 6AFA60: one with these surfaces of the locomotor's (no object, no human player's) gets from here to there
 	Bool ra3SurfacesReach( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore ) const;
+	Int ra3SurfacesCode( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore ) const;	///< the same, 6AF3A0's own answer
+	/// 6B2890: the same, to a place round there from which one fires, inner or else outer away
+	Int ra3FireCode( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore, Real inner, Real outer ) const;
+	static Bool ra3IsSurfaceClass( UnsignedInt surfaces ) { return surfaces != 0 && ra3ZoneClassMask( surfaces ) != -1; }	///< 688D80
 	virtual void changeBridgeState( PathfindLayerEnum layer, Bool repaired ) override { }	///< (a bridge's cells are its layer's own, 694DE0)
 	/// 690C20: nobody else stands in the footprint or has its place there (the end of a partial path)
 	Bool ra3G20NobodyIn( const Object *obj, Int X, Int Y, Int L ) const;
@@ -294,6 +302,8 @@ public:
 	/// GGC_RA3_EXIT_RALLY_REACH_OLD=1: Generals' isDoingGroundMovement + adjustDestination gate and neutral 7 leg advance on failure
 	static Bool ra3ExitRallyReachOn();
 	/// (Route 1 R1-4, 76C880 -> 73A380 Pack_Op) adjusts or appends the exit path's end ignoring factoryID; FALSE when hard-blocked
+	Bool ra3PlaceExitPoint( std::vector<Coord3D> &exitPath, Bool hasRally, Object *obj, ObjectID factoryID );
+	Bool ra3PointTakes( const Object *obj, const Coord3D &p, Int layer, ObjectID ignore ) const;	///< 69BB70
 	Bool ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRally, Object *obj, const PathfindLocoProps &locoSet, ObjectID factoryID );
 	/// (E266 12-16) the pick: *dest (the asked point) moved to the cell's point and claimed; FALSE: no cell in the budget, nothing done
 	Bool ra3AirGoalSpread( Object *obj, Coord3D *dest );
@@ -364,6 +374,8 @@ public:
 	static Bool ra3NavBridgeReachOn();	///< GGC_RA3_NAVBRIDGE_REACH_OLD: the navigation mesh's bridges by ra3QuickReach
 	/// 6FB400: the unit's goal is where it is (what the entries of the states 0, 91, 92 and 1011 do)
 	void ra3ClaimOwnPlace( Object *obj );
+	/// 7C1C90 -> 6D9220 -> 7EEE50: one made with a place claims that place as its AI enters its first state
+	void ra3ClaimBirthPlace( Object *obj, const Coord3D &at );
 	/// 691500: the point to its cell's (an odd footprint the cell truncated and its middle, an even one rounded and its corner), on the
 	/// point's own layer, at that layer's height
 	void ra3SnapToCell( const Object *obj, Coord3D *pos ) const;
@@ -378,7 +390,7 @@ public:
 	void ra3SetAllyCostMode( Bool on ) { m_ra3AllyCostMode = on; }
 	/// the flags of the cell of Red Alert 3 our cell (i, j) is in (off the map: by an obstacle)
 	UnsignedInt ra3CellFlagsOf( Int i, Int j ) const;
-	/// the classification is there and read (GGC_RA3_PINCH_CLASS_OLD=1: not: e2's stand-ins on our cells)
+	/// the classification is there and read (GGC_RA3_PINCH_CLASS_OLD=1: not: by our cells)
 	Bool ra3PinchClassOn() const;
 	/// (26.1.5) GGC_RA3_E1_NODEBOX_OLD=1: a node's box round the corner nearest its point (e2's ra3Box)
 	static Bool ra3NodeBoxOld();
@@ -393,7 +405,7 @@ public:
 	static Bool ra3Grid20Old();
 	Bool ra3Grid20On( const Object *obj, LocomotorSurfaceTypeMask surfaces, Bool forSearch = FALSE ) const;
 	/// OpenCNC (e6_r30; IDA round 30 A section 2, B1-B9) the bridges' layers on the 20-unit cells (rules 4): GGC_RA3_G20_LAYERS_OLD=1
-	/// none (the bridge's STAND-IN, as before); (B7.1) the zones: GGC_RA3_ZONE_OLD=1 E4's regions (as before)
+	/// none (a request over a bridge by the way before E4); (B7.1) the zones: GGC_RA3_ZONE_OLD=1 E4's regions (as before)
 	static Bool ra3G20LayersOld();
 	/// OpenCNC (P-D PF-07 (2)) the 20-unit path's node layers as 69A070 (85F8C0 at each node's point; a door cell's two
 	/// nodes one) and the optimizer's layer rules as 6A9DE0 (rules 4, the layers on); GGC_RA3_G20_NODE_LAYER_OLD=1: as before
@@ -415,10 +427,10 @@ public:
 	Int ra3LayerOfPoint( const Coord3D &p ) const { return ra3PointLayer( p ); }	///< 85F8C0 (for TerrainLogic)
 	static Bool ra3ZoneOld();
 	/// OpenCNC (e7_surf) obj's Red Alert 3 surface bits (its locomotor set's RA3Surfaces) for 696FC0 / 688C70: rules 4 and
-	/// GGC_RA3_SURFACES_OLD unset; else (or none given) 0: the stand-ins on our surfaces, as before
+	/// GGC_RA3_SURFACES_OLD unset; else (or none given) 0: by our surfaces, as before
 	static Bool ra3SurfacesOld();
 	UnsignedInt ra3SurfMask( const Object *obj ) const;
-	/// (pt1, E14; STAND-IN) GGC_RA3_INVALIDGOAL_SURF_OLD=1: computePath's navmesh path to a goal the unit cannot stand on is
+	/// (pt1, E14; the navmesh's paths, which a game with Red Alert 3's cells has none of) GGC_RA3_INVALIDGOAL_SURF_OLD=1: computePath's navmesh path to a goal the unit cannot stand on is
 	/// not held to Red Alert 3's cells for its surfaces (ra3HoldPathToSurfaces), as before
 	static Bool ra3InvalidGoalSurfOld();
 	/// OpenCNC (rules 4, SG2 11-22, E30; IDA round 37 batch 1, claude_docs/r37_result_A.md) the goal snap package's switches,
@@ -434,7 +446,7 @@ public:
 	/// (bridge package 2, E45 11-24) GGC_RA3_DECK_GOAL_OLD: computePath's (C3) navmesh branch kept for a goal on a bridge's
 	/// layer, as before (unset: rules 4 gives it the 20-unit layered search, AIUpdate.cpp's ra3NoC3)
 	static Bool ra3DeckGoalOld();
-	/// (pt1, E14; STAND-IN, rules 4) a path ending on a 20-unit cell whose terrain the unit's surfaces cannot use (696FC0;
+	/// (pt1, E14; the navmesh's paths, as there) a path ending on a 20-unit cell whose terrain the unit's surfaces cannot use (696FC0;
 	/// types 0 / 1 / 2 / 3 / 5 / 6 / 7) cut before the first such cell past the start's own; none left: nullptr (deleted)
 	/// (SG2, CLOSEST_SURF) closest: computePath's closest-path fallback (GGC_RA3_CLOSEST_SURF_OLD=1: not held), else the (C3)
 	/// navmesh path (GGC_RA3_INVALIDGOAL_SURF_OLD=1: not held)
@@ -492,7 +504,7 @@ public:
 		{ return ra3FindChainReached( ra3ObjectFindChain( obj, target, ignore ), obj ); }
 	static Bool ra3ObjectReachOn();		///< GGC_RA3_OBJECT_REACH_OLD unset (Command & Conquer 3 and Kane's Wrath: never)
 	/// (GZ5 A) the nearest 20-unit cell around p (within radius) whose cell 69BAB0 lets these surfaces stand on (ignore 0): its
-	/// centre; FALSE when none. STAND-IN (ours: rings out from p's cell, the nearest centre wins, the first found on a tie)
+	/// centre; FALSE when none. Ours, for GGC_RA3_AI_WAY_OLD=1's ra3AIReach; with radius 0 a test of p's own cell (rings out from p's cell, the nearest centre wins, the first found on a tie)
 	Bool ra3NearestStand20( LocomotorSurfaceTypeMask surfaces, UnsignedInt mask, const Coord3D &p, Real radius, Coord3D &out ) const;
 	/// OpenCNC (e4_r28; IDA round 28 B 8.8) the running request's req+56 (its line tests look at moving friends too: 69BBF0's
 	/// ctx+17) for the unit id (INVALID_ID: none); AIUpdateInterface::computePath. GGC_RA3_LINE_MOVING_OLD=1: never
@@ -520,13 +532,13 @@ public:
 	static Bool ra3SeedCursorOn();
 	/// (B; r32 B R32-06 4 / R32-08 5: 69D770 -> 695BE0, 6B1F50) ring 2 as the original's: pushed by the move steps (the 600 rule
 	/// not met, the path not done), popped when run, its window from the path's cursor, the cursor then back to the head and
-	/// projected; a rules-4 game and GGC_RA3_RING2_CURSOR_OLD not =1 (=1: A 4.2's stand-in)
+	/// projected; a rules-4 game and GGC_RA3_RING2_CURSOR_OLD not =1 (=1: A 4.2's)
 	static Bool ra3Ring2CursorOn();
 	/// OpenCNC (P-D PF-04) the curve in the path (6AD3A0: one chain, one cursor for 69D770 / 691A70 / 68C720 / 6B1F50 / 777DC0;
 	/// Path::ra3TakeCurve, RA3Mover): a rules-4 game and GGC_RA3_RING2_CURVE_OLD not =1 (=1: the curve the mover's own)
 	static Bool ra3Ring2CurveOn();
 	void ra3PushRing2Cursor( ObjectID id );
-	/// (e5_r29, STAND-IN: the net) the last 20-unit search's partial path was made complete by 6B26E0 (no way on); read once
+	/// (e5_r29; for the net alone, off in a rules-4 game) the last 20-unit search's partial path was made complete by 6B26E0 (no way on); read once
 	Bool ra3TakeG20NoProgress() { const Bool b = m_ra3G20NoProgress; m_ra3G20NoProgress = FALSE; return b; }
 	/// OpenCNC (rules 4, the pathfinding small package, E49 11-27; claude_docs/pf3_1127.md) the last 20-unit search gave no path
 	/// for want of a best cell (6B26E0: best 0, no path): 1; 2 when its count had reached the cap (69B68D: n 501 > 500); else
@@ -534,7 +546,7 @@ public:
 	Int ra3TakeG20NoBest() { const Int b = m_ra3G20NoBest; m_ra3G20NoBest = 0; return b; }
 	Bool ra3G20NoteStuck( const Object *obj, const Coord3D *goal, Bool stuck );
 	static Bool ra3G20FallbackOld();
-	/// OpenCNC (e4_bridge, STAND-IN) the running request of unit id needs a bridge's layer (the 20-unit cells have none): it takes
+	/// OpenCNC (e4_bridge; only with GGC_RA3_G20_LAYERS_OLD=1) the running request of unit id needs a bridge's layer (the 20-unit cells have none then): it takes
 	/// the way before E4 (ra3G20FallbackOn says yes for it); AIUpdateInterface::computePath sets it for its own request.
 	/// GGC_RA3_G20_BRIDGE_OLD=1: never (as before)
 	void ra3SetBridgeRequest( ObjectID id ) { m_ra3BridgeReqFor = id; }
@@ -543,6 +555,8 @@ public:
 	/// OpenCNC (IDA round 28 A 6.4, e4_r28) 69D240: obj may stand at p (the N x N box of Red Alert 3's cells round p's cell;
 	/// ignoreAvoid: the units of its avoid records left out). RA3PushGame.cpp: 76F200's point and the pause's early end
 	Bool ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid );
+	/// 6A2A70: the tall building on the way whose circle the way's end is in, or nullptr
+	Object *ra3TallBuildingAtEnd( const Coord3D &from, const Coord3D &to ) const;
 	/// OpenCNC (e9_stand; IDA round 29 B 29.2.1, round 30 B 30.3.2 / 30.3.3) GGC_RA3_CANSTAND_OLD=1: 69D240 (ra3CanStandAt),
 	/// the cap's release, 76F200's type 10 unit rule and 6EF7A0's step 2 (694AA0) as before e9_stand
 	static Bool ra3CanStandOld();
@@ -567,7 +581,7 @@ public:
 	Bool ra3DetourSearch( Object *obj, const Coord3D &tgt, ObjectID ignore, std::vector<ICoord3D> &cells );
 	Bool ra3DetourAllowed();
 	void ra3CountSearched( Int cells );		///< of Red Alert 3's cells, in the frame's budget
-	/// OpenCNC (IDA round 28 A 6.1, e4_r28) the same as it was before (GGC_RA3_DETOUR_SEARCH_OLD=1; Command & Conquer 3): a STAND-IN search
+	/// OpenCNC (IDA round 28 A 6.1, e4_r28) the same as it was before (GGC_RA3_DETOUR_SEARCH_OLD=1; Command & Conquer 3)
 	Path *ra3Detour76F( Object *obj, const Coord3D &tgt );
 	/// OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): the grid's path (findPath: the services interface's, private
 	/// here), for NavMeshSystem::findPathOverRA3Bridge's leg over a bridge
@@ -654,8 +668,8 @@ protected:
 	// one layer, both types in {0, 4}; +85160: one layer, both in {0, 1, 4, 7}) and 68C8E0 over them (TZ)
 	Int ra3ZoneRootH( Int level, Int cls, Int zone, Bool human ) const;
 	Int ra3ZoneTZ( Int zone, UnsignedInt mask ) const;	///< 68C8E0
-	// OpenCNC (S1, e22_reach; IDA round 31 A _p1 B / C, _p3 (4)) 6AF3A0 Point_findChain (codes 0..9; detail 13: 6AC480's
-	// stand-in said no), 68B050 (reached: 0 / 3 / 8 / 9, or 7 without ATTACHED), 68CC50 (the start and goal cells clipped to
+	// OpenCNC (S1, e22_reach; IDA round 31 A _p1 B / C, _p3 (4)) 6AF3A0 Point_findChain (codes 0..9; detail 13: 6AC480,
+	// another way through the map's portal waypoints: no), 68B050 (reached: 0 / 3 / 8 / 9, or 7 without ATTACHED), 68CC50 (the start and goal cells clipped to
 	// the grid); GGC_RA3_REACH_ZONES_OLD=1: 6B1820 as before (s_gx2)
 	Int ra3PointFindChain( const Object *obj, const Coord3D &from, const Coord3D &to, const PathfindLocoProps *locoSet, ObjectID ignore,
 		Int *detail = nullptr ) const;
@@ -674,7 +688,7 @@ protected:
 	void ra3Clip68CC50( Coord3D &from, Coord3D &to ) const;
 	Int ra3Zone0( Int cls, Int X, Int Y, Bool human = FALSE ) const;	///< 68CD90
 	Bool ra3ZoneBlockPortal( Int bx, Int by ) const;	///< 68CA00
-	static Int ra3ZoneClass( LocomotorSurfaceTypeMask surfaces );	///< 688C70 (STAND-IN: our surfaces)
+	static Int ra3ZoneClass( LocomotorSurfaceTypeMask surfaces );	///< 688C70 by our surfaces (GGC_RA3_SURFACES_OLD=1; else ra3ZoneClassMask)
 	void ra3G20Optimize( const Object *obj, Path *path, LocomotorSurfaceTypeMask surfaces );
 	Path *ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surfaces, const Coord3D *from, const Coord3D *to, Bool &partial );
 	void ra3G20Route( ObjectID who, Bool extend, Int sX, Int sY, Int gX, Int gY, LocomotorSurfaceTypeMask surfaces,

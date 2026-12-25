@@ -39,6 +39,7 @@
 #include "GameLogic/RA3CollectState.h"
 #include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3StateMachine.h"
 
@@ -605,8 +606,8 @@ void dropPlans(Int playerIndex)
 }
 
 /// (IDA round 13, 13.4.1) is this object's head order done? A position order (81D400): the object near where it was
-/// sent (its distance to there less its radius, squared, under 20: the original's 7F2F70 / 558D20; the radius taken as
-/// the bounding circle's, our guess) ends it; else its AI done (our isIdle; the original asks the AI's slot +520) at two
+/// sent (its distance to there less its radius, squared, under 20: 7F2F70, 558D20, E1; +288 is its bounding circle's, as in
+/// 719040) ends it; else its AI idle (the AI's slot +520, 76C560: its machine none, or in a state that is idle) at two
 /// checks in a row (the counter is the order's, shared by its participants), or not. The move dragged to face (556,
 /// 832480): every participant still doing it near its place (centre within 20) or done, or dead: then it is done for
 /// all of them. The others (attacks, enter, dock): the AI idle, as before
@@ -700,7 +701,7 @@ Bool headDone(UnsignedInt orderId, Object *obj, AIUpdateInterface *ai)
 		// (S3-1) a unit's ability: done when its ability no longer goes on (the original's state 96 asks it each frame); one
 		// that does not go on (a toggle, one not ready): at once
 		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
-			if (const RA3SpecialAbilityUpdate *a = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m))
+			if (const RA3SpecialAbilityUpdate *a = RA3SpecialAbilityUpdate::of(*m))
 				if (a->isActive())
 					return FALSE;
 		return TRUE;
@@ -936,6 +937,8 @@ Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, const std::vec
 			ids.erase(std::remove_if(ids.begin(), ids.end(), endsWithTerminal), ids.end());
 		if (ids.empty())
 			return TRUE;
+		if (mode == 1)
+			RA3Scripts::noteWaypointOrder(player);
 		const UnsignedInt number = s_nextOrder++;
 		Order &made = s_orders[number];
 		made.msg = copyOf(msg);

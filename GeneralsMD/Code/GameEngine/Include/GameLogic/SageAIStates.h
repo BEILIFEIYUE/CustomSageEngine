@@ -788,6 +788,25 @@ public:
 EMPTY_DTOR(SageAIEnterState)
 
 //-----------------------------------------------------------------------------------------------------------
+/// 54 AIMoveToPositionAndEnterState (vtable C568D0: enter 81C020, update 830BE0, cleanup 825120), the plain root's
+class SageAIMoveToAndEnterState : public SageAIInternalMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIMoveToAndEnterState, "SageAIMoveToAndEnterState")
+protected:
+	virtual void crc( Xfer *xfer ) override { SageAIInternalMoveToState::crc( xfer ); }
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override { SageAIInternalMoveToState::loadPostProcess(); }
+public:
+	SageAIMoveToAndEnterState( StateMachine *machine ) : SageAIInternalMoveToState( machine, "SageAIMoveToAndEnterState" ) { }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+private:
+	ObjectID m_entryToClear = INVALID_ID;	///< (+84) who has been told that it wants in
+};
+EMPTY_DTOR(SageAIMoveToAndEnterState)
+
+//-----------------------------------------------------------------------------------------------------------
 /// 38 AIExitState (vtable C53410: enter 7F1580, update 7F15D0, cleanup 824F20)
 class SageAIExitState : public State
 {

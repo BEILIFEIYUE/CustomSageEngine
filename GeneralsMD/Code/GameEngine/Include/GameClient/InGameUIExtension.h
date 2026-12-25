@@ -64,6 +64,7 @@ public:
 	virtual const Drawable *standIn( const Drawable *draw ) const { return draw; }
 	virtual Bool selectionIsLocked() const { return FALSE; }						///< nothing is selected or let go now
 	/// the template whose kind says whether draw can be picked (nullptr: the drawable's own)
+	virtual Bool pickTypes( UnsignedInt &types ) const { return FALSE; }				///< TRUE: what a click asks for, whatever is selected or to be done
 	virtual const ThingTemplate *selectionTemplate( const Drawable *draw ) const { return nullptr; }
 	enum PickStep { PICKSTEP_GO_ON, PICKSTEP_LISTED, PICKSTEP_REFUSED };
 	/// draw is about to join those picked: it may be changed to what it is a part of; LISTED: that is in the list already
@@ -91,7 +92,10 @@ public:
 	/// a message's look; TRUE: size is the one to use, not adjusted to the resolution
 	virtual Bool styleMessage( Color &color1, Color &color2, AsciiString &font, Int &size, Bool &bold ) const { return FALSE; }
 	virtual Bool placeMessages( Int &x, Int &y ) const { return TRUE; }				///< FALSE: not shown now
+	virtual UnsignedInt textFrame( UnsignedInt logicFrame ) const { return logicFrame; }	///< the clock of the messages and the floating texts
+	virtual Int messageFrames( Int frames ) const { return frames; }											///< how long a message stays, by that clock
 	virtual void styleFloatingText( DisplayString &string, Int &frames ) const { }
+	virtual Real floatingTextVanish( Real perFrame ) const { return perFrame; }
 	virtual Real floatingTextRise( Real perFrame ) const { return perFrame; }
 	virtual void rankOf( const Player *player, UnsignedInt &rank, UnsignedInt &points ) const { }
 	virtual void onControlBarMade() { }									///< made again

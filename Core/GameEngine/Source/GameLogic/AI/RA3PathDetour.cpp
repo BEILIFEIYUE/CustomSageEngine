@@ -94,6 +94,9 @@ Bool RA3Pathfinder::ra3DetourSearch( Object *obj, const Coord3D &tgt, ObjectID i
 	const Int sX = ra3CellOf( from.x, odd ), sY = ra3CellOf( from.y, odd ), sL = layers ? ra3PointLayer( from ) : 1;
 	if (cellAt( sL, sX, sY ) == nullptr)
 		return FALSE;
+	// (69F990 would refuse the cell it is on, but 69B5E0 asks that before the unit's own cell is known, +10h before +0Ch, E2: found at once.)
+	// GGC_RA3_DETOUR_STEPS_OLD=1: the playable cells' far end, and where the straightening begins, as before
+	const Bool steps = ra3Search23( GGC_LOGIC_ENV("GGC_RA3_DETOUR_STEPS_OLD") );
 
 	std::unordered_map<Int, Met> met;
 	std::vector<Waiting> waiting;
@@ -123,8 +126,10 @@ Bool RA3Pathfinder::ra3DetourSearch( Object *obj, const Coord3D &tgt, ObjectID i
 	Region3D playable;
 	const Bool human = obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN;
 	TheTerrainLogic->getExtent( &playable );
-	const Int minX = (Int)floorf( playable.lo.x * 0.05f ), minY = (Int)floorf( playable.lo.y * 0.05f );
-	const Int maxX = (Int)ceilf( playable.hi.x * 0.05f ) - 1, maxY = (Int)ceilf( playable.hi.y * 0.05f ) - 1;
+	Int minX = (Int)floorf( playable.lo.x * 0.05f ), minY = (Int)floorf( playable.lo.y * 0.05f );
+	Int maxX = (Int)ceilf( playable.hi.x * 0.05f ) - 1, maxY = (Int)ceilf( playable.hi.y * 0.05f ) - 1;
+	if (steps)
+		ra3HumanCells( obj, minX, minY, maxX, maxY );	// (6A8AB0)
 
 	static const Int DX[8] = { 1, 0, -1, 0, 1, -1, -1, 1 };	// (CB12A0, CB12C0) E N W S, NE NW SW SE
 	static const Int DY[8] = { 0, 1, 0, -1, 1, 1, -1, -1 };
@@ -163,24 +168,25 @@ Bool RA3Pathfinder::ra3DetourSearch( Object *obj, const Coord3D &tgt, ObjectID i
 			if (i >= 4 && !(opened[i & 3] && opened[(i + 1) & 3]))
 				continue;
 			const Int x = X + DX[i], y = Y + DY[i];
-			const RA3Cell *cell = cellAt( L, x, y );
-			if (cell == nullptr || met.count( keyOf( L, x, y ) ) != 0 || (human && (x < minX || y < minY || x > maxX || y > maxY)))
+			Int to = L;
+			const RA3Cell *cell = layers ? ra3StepTo( L, x, y ) : cellAt( L, x, y );
+			if (cell == nullptr || met.count( keyOf( to, x, y ) ) != 0 || (human && (x < minX || y < minY || x > maxX || y > maxY)))
 				continue;
 			++count;
 			// 69FC20
 			const Bool enters = (x == gX && y == gY && hasPath) ||
-				(ra3Units690680( obj, &leaving, x, y, (PathfindLayerEnum)L, lo, hi, TRUE, ignore ) >= 0 &&
+				(ra3Units690680( obj, &leaving, x, y, (PathfindLayerEnum)to, lo, hi, TRUE, ignore ) >= 0 &&
 				 ra3G20GateC( cell, INVALID_ID, surfaces, ra3Surfaces ) == 0);
 			if (!enters)
 			{
 				const Met refused = { key, 0, 0, TRUE };
-				met[keyOf( L, x, y )] = refused;
+				met[keyOf( to, x, y )] = refused;
 				continue;
 			}
 			opened[i] = TRUE;
 			// 693D20
 			const Bool pinched = (cell->flags & RA3_CELL_PINCHED) != 0;
-			const Int units = ra3Units690680( obj, &leaving, x, y, (PathfindLayerEnum)L, lo, hi, TRUE, costIgnore );
+			const Int units = ra3Units690680( obj, &leaving, x, y, (PathfindLayerEnum)to, lo, hi, TRUE, costIgnore );
 			Int g = here.g + (i < 4 ? 10 : 14) + (pinched ? 14 : 0);
 			g += units >= 0 ? units : 500;
 			if (pinched && abs( x - gX ) + abs( y - gY ) > 3)
@@ -188,7 +194,7 @@ Bool RA3Pathfinder::ra3DetourSearch( Object *obj, const Coord3D &tgt, ObjectID i
 			if (cell->type == RA3_TYPE_OBSTACLE)
 				g += 1000;
 			g &= 0xFFFF;
-			put( keyOf( L, x, y ), key, g, g + guess( x, y ) );
+			put( keyOf( to, x, y ), key, g, g + guess( x, y ) );
 		}
 	}
 	ra3CountSearched( count );
@@ -316,11 +322,19 @@ Path *RA3Pathfinder::ra3DetourPath( Object *obj, const Coord3D &tgt, ObjectID ig
 	for (size_t i = 0; i < chain.size() && i < 2; ++i)
 		chain[i]->setCanOptimize( FALSE );
 	Bool changed = FALSE;
+	// (689D50) or, when that is still ahead, from where the path's last straightening stopped (6B1F50)
+	Int begin = 1;
+	if (RA3Path::of( old )->ra3Ring2From() != nullptr && ra3Search23( GGC_LOGIC_ENV("GGC_RA3_DETOUR_STEPS_OLD") ))
+		for (size_t i = 0; i < left.size(); ++i)
+			if (left[i].first == RA3Path::of( old )->ra3Ring2From())
+				for (size_t k = 2; k < chain.size(); ++k)
+					if (chain[k] == left[i].second)
+						begin = (Int)k;
 	if (chain.size() > 2)
 	{
 		std::vector<Int> links( chain.size(), -1 );
 		ra3SetLineMoving( obj->getID() );
-		ra3G20Window( obj, chain, 1, 12, FALSE, way, ai->getLocomotorSetValidSurfaces(), links );
+		ra3G20Window( obj, chain, begin, 12, FALSE, way, ai->getLocomotorSetValidSurfaces(), links );
 		ra3SetLineMoving( INVALID_ID );
 		for (size_t i = 0; i < chain.size(); ++i)
 			if (links[i] > (Int)i + 1)

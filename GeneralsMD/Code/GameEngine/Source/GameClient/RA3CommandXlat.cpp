@@ -44,9 +44,12 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "GameClient/RA3AudioSettings4.h"
+#include "GameClient/RA3ContextOrders.h"
 #include "GameClient/RA3DrawableExtension.h"
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3PickAndPlayInfo.h"
+#include "GameClient/RA3Selection.h"
+#include "GameClient/RA3ViewControls.h"
 #include "GameClient/RA3UI.h"
 
 #include "GameLogic/Module/CC3Horde.h"
@@ -66,8 +69,10 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
@@ -86,6 +91,8 @@ struct RA3VoiceAttrs
 	Real underFireTimeout = 0.0f;
 	Real minZHigherGround = -1.0f;
 	Int voicePriority = 0;
+	Int campness = 0;				///< (+180) how much of a base it makes the places within campnessRadius (+184)
+	Real campnessRadius = 600.0f;
 };
 
 static const RA3VoiceAttrs &ra3VoiceAttrsOf( const ThingTemplate *t )
@@ -112,6 +119,8 @@ static const RA3VoiceAttrs &ra3VoiceAttrsOf( const ThingTemplate *t )
 			a.underFireTimeout = root.getFloat( "VoiceSelectUnderFireTimeout", 0.0f );
 			a.minZHigherGround = root.getFloat( "MinZIncreaseForVoiceMoveToHigherGround", -1.0f );
 			a.voicePriority = root.getInt( "VoicePriority", 0 );
+			a.campness = root.getInt( "CampnessValue", 0 );
+			a.campnessRadius = root.getFloat( "CampnessValueRadius", 600.0f );
 		}
 	}
 	RA3VoiceAttrs &slot = s_cache[t];
@@ -145,16 +154,274 @@ static Bool ra3UnderFire( const Object *obj )
 	return by && obj->getRelationship( by ) == ENEMIES;
 }
 
+/// 821240 -> 813AE0 with the flags 44 (E1, all of its filters): what makes a unit call out that it draws back. Not looked at here: the
+/// FiringArc of 719040, 360 for everything in the data
+class PartitionFilterVoiceEnemy : public PartitionFilter
+{
+public:
+	PartitionFilterVoiceEnemy( const Object *obj ) : m_obj( obj ) { }
+	virtual Bool allow( Object *other ) override
+	{
+		// (C51EDC, 7F75F0)
+		if( other->isEffectivelyDead() || other->isOffMap() || flungAbout( other ) || other->isKindOf( KINDOF_UNATTACKABLE ) ||
+				RA3GameObjectTemplate::isNamedKindOf( other->getTemplate(), "HORDE" ) || m_obj->getRelationship( other ) != ENEMIES )
+			return FALSE;
+		// (C202E4, 719810; C20738, 6FE2E0)
+		if( RA3Visibility::hiddenInScan( other, m_obj ) ||
+				( RA3WeaponStatuses::isOn( other, "FLEE_OFF_MAP" ) && !other->testStatus( OBJECT_STATUS_DESTROYED ) ) )
+			return FALSE;
+		// (BEE1F0, 6FE3C0: neither fogged nor shrouded)
+		const ObjectShroudStatus shroud = other->getShroudedStatus( m_obj->getControllingPlayer()->getPlayerIndex() );
+		if( shroud == OBJECTSHROUD_FOGGED || shroud == OBJECTSHROUD_SHROUDED )
+			return FALSE;
+		return !other->isKindOf( KINDOF_STRUCTURE ) || isAThreat( other );
+	}
+#if defined(RTS_DEBUG)
+	virtual const char *debugGetName() override { return "PartitionFilterVoiceEnemy"; }
+#endif
+
+private:
+	/// 6F4620: it lies stunned or falls
+	static Bool flungAbout( const Object *other )
+	{
+		const Drawable *draw = other->getPhysics() != nullptr ? other->getDrawable() : nullptr;
+		return draw != nullptr && ( draw->getModelConditionFlags().test( MODELCONDITION_STUNNED_FLAILING ) ||
+			draw->getModelConditionFlags().test( MODELCONDITION_FREEFALL ) );
+	}
+	/// 719890: a building that is armed or thinks, or one a garrison is in (Contain +24, +268); one that holds nothing and nobody could enter too
+	static Bool isAThreat( const Object *building )
+	{
+		if( building->getTemplate()->canPossiblyHaveAnyWeapon() || building->getAI() != nullptr )
+			return TRUE;
+		const ContainModuleInterface *contain = building->getContain();
+		return contain == nullptr || ( contain->isGarrisonable() && contain->getContainCount() != 0 );
+	}
+
+	const Object *m_obj;
+};
+
 static Bool ra3EnemyNear( const Object *obj, Real range )
 {
+	// (the original measures from the place it stands at to the edge of the other. GGC_RA3_VOICE_ENEMY_OLD=1: any enemy alive, from its own edge)
+	if( RA3SpecialPowerModule::ra3VoiceSwitch( GGC_LOGIC_ENV("GGC_RA3_VOICE_ENEMY_OLD") ) && !Sage::tiberiumGame() && obj->getControllingPlayer() != nullptr )
+	{
+		PartitionFilterVoiceEnemy enemy( obj );
+		PartitionFilter *one[] = { &enemy, nullptr };
+		return ThePartitionManager->getClosestObject( obj->getPosition(), range, FROM_BOUNDINGSPHERE_2D, one ) != nullptr;
+	}
 	PartitionFilterRelationship enemies( obj, PartitionFilterRelationship::ALLOW_ENEMIES );
 	PartitionFilterAlive alive;
 	PartitionFilter *filters[] = { &enemies, &alive, nullptr };
 	return ThePartitionManager->getClosestObject( obj, range, FROM_BOUNDINGSPHERE_2D, filters ) != nullptr;
 }
 
+//-------------------------------------------------------------------------------------------------
+/// 7188A0: it was hurt in the last seconds, whoever did it
+static Bool ra3HurtLately( const Object *obj, Real seconds )
+{
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const UnsignedInt *last = body ? body->getLastDamageTimestamp() : nullptr;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	return last != nullptr && *last <= now && now - *last <= (UnsignedInt)( seconds * (Real)LOGICFRAMES_PER_SECOND );
+}
+
+/// (813AE0's flag 2, BEF5C0) one that it may attack
+class PartitionFilterMayAttack : public PartitionFilter
+{
+public:
+	explicit PartitionFilterMayAttack( const Object *obj ) : m_obj( obj ) { }
+	virtual Bool allow( Object *other ) override { return RA3TargetRecord::mayAttackByItself( m_obj, other ); }
+#if defined(RTS_DEBUG)
+	virtual const char *debugGetName() override { return "PartitionFilterMayAttack"; }
+#endif
+private:
+	const Object *m_obj;
+};
+
+/// 821240: the enemy nearest to a place that it might call out about; mayAttack (its flag 2): it can attack now, and that one
+static const Object *ra3EnemyAt( const Object *obj, const Coord3D &at, Real range, Bool mayAttack = FALSE )
+{
+	if( obj->getControllingPlayer() == nullptr || ( mayAttack && !obj->isAbleToAttack() ) )
+		return nullptr;
+	PartitionFilterVoiceEnemy enemy( obj );
+	PartitionFilterMayAttack attackable( obj );
+	PartitionFilter *one[] = { &enemy, mayAttack ? &attackable : nullptr, nullptr };
+	return ThePartitionManager->getClosestObject( &at, range, FROM_BOUNDINGSPHERE_2D, one );
+}
+
+/// 87A8F0: from a place with no base of its player's to one with a base: his structures' CampnessValue within their CampnessValueRadius
+static Bool ra3GoesBackToBase( const Object *obj, const Coord3D &to )
+{
+	const Player *player = obj->getControllingPlayer();
+	if( player == nullptr )
+		return FALSE;
+	Int atStart = 0, atEnd = 0;
+	for( const ObjectID id : RA3GlobalSettings1C::playerObjectSet( player->getPlayerIndex(), RA3GlobalSettings1C::SET_STRUCTURES ) )
+	{
+		const Object *building = TheGameLogic->findObjectByID( id );
+		if( building == nullptr )
+			continue;
+		const RA3VoiceAttrs &a = ra3VoiceAttrsOf( building->getTemplate() );
+		const Coord3D &at = *building->getPosition();
+		const auto isWithin = [&at, &a]( const Coord3D &p )
+		{
+			return ( at.x - p.x ) * ( at.x - p.x ) + ( at.y - p.y ) * ( at.y - p.y ) <= a.campnessRadius * a.campnessRadius;
+		};
+		atStart += isWithin( *obj->getPosition() ) ? a.campness : 0;
+		atEnd += isWithin( to ) ? a.campness : 0;
+	}
+	return atStart <= RA3AudioSettings4::mostCampAtStart() && atEnd >= RA3AudioSettings4::leastCampAtEnd();
+}
+
+/// the VoiceRetreat of one that was hurt lately with an enemy near (877870)
+static const AudioEventRTS *ra3RetreatVoice( const Object *obj )
+{
+	return ra3HurtLately( obj, RA3AudioSettings4::voiceAttackSeconds() ) && ra3EnemyAt( obj, *obj->getPosition(), RA3AudioSettings4::voiceEnemyRange() ) != nullptr
+		? ra3NamedVoice( obj, "VoiceRetreat" ) : nullptr;
+}
+
+/// 87C1D0's events 0 and 1: under fire (one time in VoiceSelectUnderFireTimeout), in battle (878BD0: engaged, and an enemy in sight), being built
+static const AudioEventRTS *ra3SelectVoice( const Object *obj )
+{
+	const RA3VoiceAttrs &a = ra3VoiceAttrsOf( obj->getTemplate() );
+	Drawable *draw = obj->getDrawable();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( ( draw == nullptr || now >= RA3DrawableExtension::nextVoiceSelectUnderFireFrame( draw ) ) && ra3HurtLately( obj, a.underFireDamageTime ) )
+	{
+		const AudioEventRTS *v = ra3NamedVoice( obj, "VoiceSelectUnderFire" );
+		if( v != nullptr && ra3EnemyAt( obj, *obj->getPosition(), RA3AudioSettings4::voiceEnemyRange() ) != nullptr )
+		{
+			if( draw != nullptr )
+				RA3DrawableExtension::setNextVoiceSelectUnderFireFrame( draw, now + (UnsignedInt)( a.underFireTimeout * (Real)LOGICFRAMES_PER_SECOND ) );
+			return v;
+		}
+	}
+	const AudioEventRTS *v = nullptr;
+	static const Int s_engaged = ModelConditionFlags::getSingleBitFromName( "ENGAGED" );
+	// (878BD0: 46, where drawing back asks with 44.) GGC_RA3_VOICE_BATTLE_OLD=1: any enemy in sight
+	static const char *const s_anyEnemy = getenv("GGC_RA3_VOICE_BATTLE_OLD");
+	const Bool mayAttack = !Sage::tiberiumGame() && !( s_anyEnemy != nullptr && s_anyEnemy[0] == '1' );
+	if( draw != nullptr && s_engaged >= 0 && draw->getModelConditionFlags().test( (ModelConditionFlagType)s_engaged ) && ra3EnemyAt( obj, *obj->getPosition(), obj->getVisionRange(), mayAttack ) != nullptr )
+		v = ra3NamedVoice( obj, "VoiceSelectBattle" );
+	if( v == nullptr && obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		v = ra3NamedVoice( obj, "VoiceSelectUnderConstruction" );
+	return v ? v : ra3NamedVoice( obj, "VoiceSelect" );
+}
+
+/// 87AA70: back to the base under fire, up, into the water or out of it, else the plain one. (Not here: what a module of its own says, 878DA0;
+/// VoiceMoveToCamp, VoiceMoveWhileAttacking, VoiceMoveOverWalls: no unit has one)
+static const AudioEventRTS *ra3MoveVoice( const Object *obj, const Coord3D *to )
+{
+	if( obj->getAI() == nullptr )
+		return nullptr;
+	const AudioEventRTS *v = nullptr;
+	if( to != nullptr )
+	{
+		const Coord3D *at = obj->getPosition();
+		if( ra3NamedVoice( obj, "VoiceRetreat" ) != nullptr && ra3GoesBackToBase( obj, *to ) )
+			v = ra3RetreatVoice( obj );
+		const Real minZ = ra3VoiceAttrsOf( obj->getTemplate() ).minZHigherGround;
+		if( v == nullptr && minZ > 0.0f && to->z - at->z > minZ )
+			v = ra3NamedVoice( obj, "VoiceMoveToHigherGround" );
+		const Bool fromWater = TheTerrainLogic->isUnderwater( at->x, at->y );
+		if( v == nullptr && fromWater != TheTerrainLogic->isUnderwater( to->x, to->y ) )
+			v = ra3NamedVoice( obj, fromWater ? "VoiceMoveWaterToLand" : "VoiceMoveLandToWater" );
+	}
+	return v ? v : ra3NamedVoice( obj, "VoiceMove" );
+}
+
+/// 878E60: by what it is, a building with somebody in it or not; one out of reach by the going there; one in the air; else the plain one. (Not here:
+/// the weapon's own, the charge's, VoiceAttackMachine and VoiceBombard: no data has one)
+static const AudioEventRTS *ra3AttackVoice( const Object *obj, const Object *target, Bool force, Bool isInAir )
+{
+	const AudioEventRTS *v = nullptr;
+	if( target != nullptr )
+	{
+		AsciiString name( "VoiceAttackUnit_" );
+		name.concat( target->getTemplate()->getName() );
+		v = ra3NamedVoice( obj, name );
+		if( v == nullptr && target->isKindOf( KINDOF_STRUCTURE ) )
+		{
+			const Drawable *draw = target->getDrawable();
+			if( draw != nullptr && draw->getModelConditionFlags().test( MODELCONDITION_GARRISONED ) )
+				v = ra3NamedVoice( obj, "VoiceAttackGarrisonedStructure" );
+			if( v == nullptr )
+				v = ra3NamedVoice( obj, "VoiceAttackStructure" );
+		}
+		if( v == nullptr && obj->getAbleToAttackSpecificObject( force ? ATTACK_NEW_TARGET_FORCED : ATTACK_NEW_TARGET, target, CMD_FROM_PLAYER ) ==
+				ATTACKRESULT_POSSIBLE_AFTER_MOVING )
+			v = ra3NamedVoice( obj, "VoiceAttackAfterMoving" );
+	}
+	if( v == nullptr && isInAir )
+		v = ra3NamedVoice( obj, "VoiceAttackAir" );
+	return v ? v : ra3NamedVoice( obj, "VoiceAttack" );
+}
+
+/** 87C1D0 (E1), which of its lines a unit says to an order; nullptr: it has none of them. (Not here: a container's own line for who goes in, its +312,
+	* and an aircraft's VoiceRetreat to a dock, its +88: neither was read) */
+static const AudioEventRTS *ra3VoiceAsOriginal( const Object *obj, GameMessage::Type msgType, const PickAndPlayInfo *info, const Object *target )
+{
+	const Coord3D *to = info != nullptr ? info->m_destination : nullptr;
+	const Bool isInAir = info != nullptr && info->m_air;
+	if( msgType >= GameMessage::MSG_SELECT_TEAM0 && msgType <= GameMessage::MSG_SELECT_TEAM9 )
+		return ra3SelectVoice( obj );
+	switch( msgType )
+	{
+		case GameMessage::MSG_CREATE_SELECTED_GROUP:
+			return ra3SelectVoice( obj );
+		case GameMessage::MSG_DO_MOVETO:
+		case GameMessage::MSG_DO_FORCEMOVETO:
+		case GameMessage::MSG_RA3_REVERSE_MOVE:
+			return ra3MoveVoice( obj, to );
+		case GameMessage::MSG_DO_SALVAGE:			// (A81F30: no place with it)
+			return ra3MoveVoice( obj, nullptr );
+		case GameMessage::MSG_DO_ATTACKMOVETO:
+		{
+			// (event 9) an enemy in sight, or one near where it goes: an attack on him; else a move
+			const Object *enemy = ra3EnemyAt( obj, *obj->getPosition(), obj->getVisionRange() );
+			if( enemy == nullptr && to != nullptr )
+				enemy = ra3EnemyAt( obj, *to, obj->getVisionRange() * 0.5f );
+			return enemy != nullptr ? ra3AttackVoice( obj, enemy, FALSE, isInAir ) : ra3MoveVoice( obj, to );
+		}
+		case GameMessage::MSG_DO_ATTACK_OBJECT:
+		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
+			return ra3AttackVoice( obj, target, msgType == GameMessage::MSG_DO_FORCE_ATTACK_OBJECT, isInAir );
+		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND:
+			return ra3AttackVoice( obj, nullptr, TRUE, isInAir );
+		case GameMessage::MSG_DO_GUARD_POSITION:
+		case GameMessage::MSG_DO_GUARD_OBJECT:
+			return ra3NamedVoice( obj, "VoiceGuard" );
+		case GameMessage::MSG_ENTER:
+		{
+			if( target == nullptr )
+				return nullptr;
+			AsciiString name( "VoiceEnterUnit_" );
+			name.concat( target->getTemplate()->getName() );
+			const AudioEventRTS *v = ra3NamedVoice( obj, name );
+			if( v == nullptr && obj->isKindOf( KINDOF_AIRCRAFT ) && RA3GameObjectTemplate::isNamedKindOf( target->getTemplate(), "AIRFIELD" ) )
+				v = ra3RetreatVoice( obj );
+			if( v == nullptr )
+				v = ra3NamedVoice( obj, target->isKindOf( KINDOF_HEAL_PAD ) ? "VoiceGetHealed" :
+					target->isKindOf( KINDOF_STRUCTURE ) && RA3GameObjectTemplate::isNamedKindOf( target->getTemplate(), "GARRISON" ) ? "VoiceGarrison" : "VoiceEnter" );
+			return v ? v : ra3NamedVoice( obj, "VoiceMove" );
+		}
+		case GameMessage::MSG_DOCK:
+			return ra3NamedVoice( obj, target != nullptr && RA3GameObjectTemplate::isNamedKindOf( target->getTemplate(), "ORE_NODE" ) ? "VoiceSupply" : "VoiceDock" );
+		default:
+			return nullptr;
+	}
+}
+
+/// GGC_RA3_VOICE_PICK_OLD=1 (and Command & Conquer 3, Kane's Wrath): as before
+static Bool ra3PicksVoiceAsOriginal()
+{
+	return RA3ObjectExtension::isNew( getenv("GGC_RA3_VOICE_PICK_OLD") );
+}
+
 static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgType, const PickAndPlayInfo *info, const Object *target )
 {
+	if( ra3PicksVoiceAsOriginal() )
+		return ra3VoiceAsOriginal( obj, msgType, info, target );
 	const AudioEventRTS *v = nullptr;
 	switch( msgType )
 	{
@@ -503,6 +770,13 @@ public:
 		return RA3InGameUI::cursorChainOn() ? msgType : GameMessage::MSG_DO_MOVETO;
 	}
 
+	virtual ContextOrder contextOrder( const Drawable *draw, const Coord3D *pos, Bool selects ) const override
+	{
+		return RA3ContextOrders::on() ? RA3ContextOrders::at( draw, pos, selects ) : CONTEXT_NOT_SAID;
+	}
+	virtual void giveRallyPoint( const Coord3D *pos, const Object *under ) const override { RA3ContextOrders::giveRallyPoint( pos, under ); }
+	virtual Bool commandsGuests() const override { return RA3ContextOrders::commandsGuests(); }
+	virtual Bool refusesSelection( const Drawable *draw ) const override { return RA3Selection::refuses( draw ); }
 	virtual Bool refusesMove( GameMessage::Type msgType, const Coord3D *pos ) const override;
 	virtual Bool refusesGroundOrder( const Coord3D *pos, CommandTranslator::CommandEvaluateType type, GameMessage::Type &result ) const override;
 	virtual Bool ordersGroundOnly() const override
@@ -513,6 +787,7 @@ public:
 	virtual Bool beginMoveToObject( const Drawable *draw ) override;
 	virtual void endMoveToObject() override { m_reachAt = nullptr; }
 	virtual Bool hintsAttackMoveFirst() const override { return RA3InGameUI::cursorChainOn(); }
+	virtual void noteTarget( GameMessage *msg, const Object *target ) const override;
 	virtual Bool beginWeighing( const Object *obj ) override;
 	virtual void endWeighing() override { Object::setSeenTeam( nullptr, nullptr ); }
 	virtual Bool ignoresWorldClicks() const override
@@ -550,9 +825,25 @@ public:
 			RA3InGameUI::get()->refreshWorldCursor();
 	}
 
+	virtual SelectAnswer selects( const std::list<Drawable *> &under, Bool isPoint ) const override
+	{
+		return isPoint ? RA3Selection::click( under ) : RA3Selection::box( under );
+	}
+	virtual SelectAnswer selectsAlike( const ICoord2D &at ) const override { return RA3Selection::doubleClick( at ); }
+	virtual Bool takesGroupKey( GroupKey key, Int group ) const override { return RA3Selection::groupKey( key, group ); }
+	virtual Bool selectsAll() const override { return RA3Selection::all(); }
+
 	virtual Bool blocksScrolling() const override { return isLookAtScrollBlocked(); }
 	virtual Bool stopsOnlyScrolls() const override { return uiInputCamLetterboxOn(); }
 	virtual Bool dragsViewFarther() const override { return TRUE; }
+	virtual Bool scrollsBy( ScrollWay way, const Coord2D &toward, Real held, Real frames, Coord2D &offset ) const override
+	{
+		return RA3ViewControls::scroll( way, toward, held, frames, offset );
+	}
+	virtual void stopsDragAt( Bool &inX, Bool &inY ) const override { RA3ViewControls::dragStops( inX, inY ); }
+	virtual Real turnOfPixel() const override { return RA3ViewControls::turnOfPixel(); }
+	virtual Bool zoomsBy( Real steps ) const override { return RA3ViewControls::zoom( steps ); }
+	virtual void onViewSaved() const override { RA3ViewControls::saved(); }
 
 private:
 	/// (R10.1) in Red Alert 3 an order on what nothing else is done with and is not one's own (an ore node, a neutral building, an
@@ -726,6 +1017,22 @@ Bool RA3CommandXlat::beginMoveToObject( const Drawable *draw )
 		return FALSE;
 	m_reachAt = other->getPosition();
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (A827B0, A82720; 7776A0, E1) what he sees in the fog is a picture of the building as he last saw it, and the order says so: 1.12's holds the
+/// picture's number, which is the building's own, as an argument of another kind (5, an object's is 4). Its logic has every player's pictures and
+/// finds the place by it; ours has only the local player's, so the place goes with the order. GGC_RA3_FOG_ORDER_OLD=1: the number alone
+void RA3CommandXlat::noteTarget( GameMessage *msg, const Object *target ) const
+{
+	if( Sage::tiberiumGame() || !rules4Switch( GGC_LOGIC_ENV("GGC_RA3_FOG_ORDER_OLD") ) || msg == nullptr || target == nullptr )
+		return;
+	const Player *me = ThePlayerList != nullptr ? ThePlayerList->getLocalPlayer() : nullptr;
+	const PartitionData *pd = target->friend_getConstPartitionData();
+	const GhostObject *picture = pd != nullptr ? pd->getGhostObject() : nullptr;
+	if( me != nullptr && picture != nullptr && target->getShroudedStatus( me->getPlayerIndex() ) == OBJECTSHROUD_FOGGED &&
+			picture->hasClientSnapshot( me->getPlayerIndex() ) )
+		msg->appendLocationArgument( *picture->getParentPosition() );
 }
 
 //-------------------------------------------------------------------------------------------------

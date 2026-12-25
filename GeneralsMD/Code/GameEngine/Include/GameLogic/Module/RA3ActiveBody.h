@@ -132,6 +132,10 @@ public:
 	static Bool healNoArmorOn();
 	static void playObjectDamageFX( UnsignedInt damageFX, Int fxType, Real amount, const Object *source,
 		const Object *victim, UnsignedInt &nextFrame, Int &lastType, const Coord3D *fallbackHitPos = nullptr );
+	/// GGC_RA3_HURT_FX_OLD=1 (display only): the hurt effect at a point of the victim's side worked out here (playObjectDamageFX)
+	static Bool ownHurtFX();
+	/// (72F410, 60F310) the hurt effect of the hit being dealt, by the victim's DamageFX
+	static void playHurtFX( UnsignedInt damageFX, Real dealt, const Object *attacker, const Object *victim, UnsignedInt &nextFrame, Int &lastType );
 	static void playGroundDamageFX( Int fxType, Real amount, const Object *source, const Coord3D &pos );
 	static void applyStructureRubbleTransition( Object *obj );
 

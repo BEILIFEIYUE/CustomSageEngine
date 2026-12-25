@@ -48,6 +48,7 @@
 namespace Sage { struct Asset; }
 class Object;	// (E182 12-07, the interface package: the overhead rows)
 class Drawable;	// (E231 12-12, UI-4: the selection flash)
+class ThingTemplate;
 
 namespace RA3UIData
 {
@@ -166,7 +167,10 @@ struct ObjectHelp
 	std::vector<int> queues;
 	int minerCapacity = 0;
 	int nodeMaximum = 0, nodeAmount = 0;
+	float invisibilityOpacityMin = 0.4f, invisibilityOpacityMax = 0.9f;	///< (+368, +372: 52E8E0)
 };
+/// between which its invisibility's opacity goes, for who sees it all the same
+void invisibilityOpacity(const ThingTemplate *what, float &low, float &high);
 /// gameObject: the engine's template name (or the data's); false: no such GameObject. Read once, then kept
 bool objectHelp(const char *gameObject, ObjectHelp &out);
 

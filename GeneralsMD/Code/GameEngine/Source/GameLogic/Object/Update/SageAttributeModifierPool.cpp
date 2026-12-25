@@ -58,24 +58,26 @@ const RA3AttributeModifier *lookupModifier(const AsciiString &name)
 	return TheRA3AttributeModifierStore ? TheRA3AttributeModifierStore->findModifier(name) : nullptr;
 }
 
-UnsignedInt mapEngineDisabledToRA3Mask(const Object *obj)
+/// only: that one kind of them, or all it is disabled by
+UnsignedInt mapEngineDisabledToRA3Mask(const Object *obj, Int only = -1)
 {
 	if (!obj || !obj->isDisabled())
 		return 0u;
+	const auto by = [obj, only](DisabledType type) { return (only < 0 || only == (Int)type) && obj->isDisabledByType(type); };
 	UnsignedInt mask = 0u;
 	// RA3 DisabledType: 0 DEFAULT, 1 USER_PARALYZED, 2 EMP, 3 HELD, 4 PARALYZED, 5 UNMANNED,
 	// 6 UNDERPOWERED, 7 FREEFALL, 8 TEMPORARILY_BUSY, 9 SCRIPT_DISABLED, 10 SCRIPT_UNDERPOWERED, 11 INFILTRATED
-	if (obj->isDisabledByType(DISABLED_DEFAULT))             mask |= (1u << 0);
-	if (obj->isDisabledByType(DISABLED_SUBDUED))             mask |= (1u << 1);
-	if (obj->isDisabledByType(DISABLED_EMP))                 mask |= (1u << 2);
-	if (obj->isDisabledByType(DISABLED_HELD))                mask |= (1u << 3);
-	if (obj->isDisabledByType(DISABLED_PARALYZED))           mask |= (1u << 4);
-	if (obj->isDisabledByType(DISABLED_UNMANNED))            mask |= (1u << 5);
-	if (obj->isDisabledByType(DISABLED_UNDERPOWERED))        mask |= (1u << 6);
-	if (obj->isDisabledByType(DISABLED_FREEFALL))            mask |= (1u << 7);
-	if (obj->isDisabledByType(DISABLED_SCRIPT_DISABLED))     mask |= (1u << 9);
-	if (obj->isDisabledByType(DISABLED_SCRIPT_UNDERPOWERED)) mask |= (1u << 10);
-	if (obj->isDisabledByType(DISABLED_HACKED))              mask |= (1u << 11);
+	if (by(DISABLED_DEFAULT))             mask |= (1u << 0);
+	if (by(DISABLED_SUBDUED))             mask |= (1u << 1);
+	if (by(DISABLED_EMP))                 mask |= (1u << 2);
+	if (by(DISABLED_HELD))                mask |= (1u << 3);
+	if (by(DISABLED_PARALYZED))           mask |= (1u << 4);
+	if (by(DISABLED_UNMANNED))            mask |= (1u << 5);
+	if (by(DISABLED_UNDERPOWERED))        mask |= (1u << 6);
+	if (by(DISABLED_FREEFALL))            mask |= (1u << 7);
+	if (by(DISABLED_SCRIPT_DISABLED))     mask |= (1u << 9);
+	if (by(DISABLED_SCRIPT_UNDERPOWERED)) mask |= (1u << 10);
+	if (by(DISABLED_HACKED))              mask |= (1u << 11);
 	return mask;
 }
 
@@ -643,9 +645,26 @@ void SageAttributeModifierPool::onVeterancyLevelChanged(Int newLevel)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (4E8EA0, E1) a kind of disabling begins. GGC_RA3_ATTRMOD_DISABLED_OLD=1: looked at when the first of all begins, and at each update
+static Bool endsAsItBegins()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_DISABLED_OLD"));
+}
+
+void SageAttributeModifierPool::disablingBegins(DisabledType type)
+{
+	if (endsAsItBegins())
+		endThoseOf(mapEngineDisabledToRA3Mask(getObject(), type));
+}
+
 void SageAttributeModifierPool::purgeDisabledModifiers()
 {
-	const UnsignedInt ra3DisMask = mapEngineDisabledToRA3Mask(getObject());
+	if (!endsAsItBegins())
+		endThoseOf(mapEngineDisabledToRA3Mask(getObject()));
+}
+
+void SageAttributeModifierPool::endThoseOf(UnsignedInt ra3DisMask)
+{
 	if (!ra3DisMask || m_active.empty())
 		return;
 	Bool changed = FALSE;

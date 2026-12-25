@@ -37,6 +37,8 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
@@ -53,6 +55,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Orders.h"
 
 //-------------------------------------------------------------------------------------------------
 RA3OpenContainModuleData::RA3OpenContainModuleData()
@@ -572,7 +575,10 @@ void RA3OpenContain::scatterAround( Object *rider )
 	if ( hidden )
 		putAt( rider, middle );
 	ai->ignoreObstacle( us );
-	ai->aiMoveToPosition( &place, CMD_FROM_AI );
+	{
+		const RA3Orders::AsCommand asCommand;	// (751130 -> 787500)
+		ai->aiMoveToPosition( &place, CMD_FROM_AI );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -652,7 +658,10 @@ void RA3OpenContain::turnOutEnemies( const Object *other )
 		if ( AIUpdateInterface *ai = rider->getAI() )
 		{
 			RA3WeaponStatuses::markFieldInvisibilityDetected( rider, 0 );		// (4F9A00)
-			ai->aiExit( getObject(), CMD_FROM_AI );
+			{
+				const RA3Orders::AsCommand asCommand;	// (751350 -> 787500)
+				ai->aiExit( getObject(), CMD_FROM_AI );
+			}
 		}
 		else
 			removeFromContain( rider, TRUE );
@@ -678,8 +687,8 @@ void RA3OpenContain::turnOutEnemies( const Object *other )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (767AD0, E1) it is taken off the map: each one out of it first, a living one its last attacker's kill, and off the map with it.
-	* GGC_RA3_CONTAIN_DEATH_OLD=1: only off the map */
+/** (767AD0, E1) it is taken off the map: each one out of it first, a living one its last attacker's kill, or, when he is gone, its owner's loss;
+	* and off the map with it. GGC_RA3_CONTAIN_LOSS_OLD=1: no loss. GGC_RA3_CONTAIN_DEATH_OLD=1: only off the map */
 void RA3OpenContain::onDelete()
 {
 	const Bool out = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_DEATH_OLD" ) );
@@ -691,7 +700,13 @@ void RA3OpenContain::onDelete()
 		{
 			removeFromContain( rider, TRUE );
 			if ( !rider->isEffectivelyDead() && last != nullptr )
-				creditKiller( last->in.m_sourceID, rider );
+			{
+				// (72F700 E1 + E2: a body has its record from the start, there as here: one that was never hit is nobody's kill, so a loss)
+				if ( RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_LOSS_OLD" ) ) )
+					creditKillerOrLoss( last->in.m_sourceID, rider );
+				else
+					creditKiller( last->in.m_sourceID, rider );
+			}
 		}
 		TheGameLogic->destroyObject( rider );
 	}
@@ -776,16 +791,28 @@ void RA3OpenContain::killPassenger( Object *rider )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (745940, E1) there at once: no way it came from, no order, no path */
+/** (745940, E1) there at once: no way it came from; what it is at with an ability is called off (727AC0); no order, no path.
+	* GGC_RA3_PLACED_CALLS_OFF_OLD=1: its ability goes on. (Not here: 7457F0, who else hears of it: not known what they do) */
 void RA3OpenContain::placeAt( Object *obj, const Coord3D &at )
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	obj->setPosition( &at );
 	RA3ObjectExtension::savePose( obj, now );
 	RA3ObjectExtension::savePose( obj, now );
+	const Bool callsOff = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PLACED_CALLS_OFF_OLD" ) );
+	if ( callsOff )
+	{
+		RA3SpecialAbilityUpdate::ra3CancelForFreeze( obj );
+		RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze( obj );
+	}
 	if ( AIUpdateInterface *ai = obj->getAIUpdateInterface() )
 	{
-		ai->aiIdle( CMD_FROM_AI );
+		if ( callsOff )
+			RA3WeaponStatuses::set( obj, "IS_LEAVING_FACTORY", FALSE );
+		{
+			const RA3Orders::AsCommand asCommand;	// (745940 -> 787500)
+			ai->aiIdle( CMD_FROM_AI );
+		}
 		ai->destroyPath();
 	}
 }
@@ -794,8 +821,7 @@ void RA3OpenContain::placeAt( Object *obj, const Coord3D &at )
 /** USER_PARALYZED (disabled type 1): a freeze's, or what stands for it here */
 /*static*/ Bool RA3OpenContain::isParalyzed( const Object *obj )
 {
-	return obj->isDisabledByType( DISABLED_PARALYZED ) || ( RA3ObjectExtension::freezeTypeOn() && obj->isDisabledByType( DISABLED_SUBDUED ) ) ||
-		RA3WeaponStatuses::isOn( obj, "USER_PARALYZED" );
+	return RA3ObjectExtension::isUserParalyzed( obj ) || RA3WeaponStatuses::isOn( obj, "USER_PARALYZED" );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -934,7 +960,10 @@ void RA3OpenContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exitDoor
 	std::vector<Coord3D> path( 2, end );
 	if ( m_rallyPointExists )
 		path.push_back( m_rallyPoint );
-	ai->aiFollowPath( &path, us, CMD_FROM_AI );
+	{
+		const RA3Orders::AsCommand asCommand;	// (767E60 -> 787500)
+		ai->aiFollowPath( &path, us, CMD_FROM_AI );
+	}
 	TheAI->pathfinder()->updateGoal( exitObj, &end, TheTerrainLogic->getLayerForDestination( &end ) );
 }
 
@@ -1224,7 +1253,10 @@ void RA3OpenContain::orderAllPassengersToExit( CommandSourceType commandSource, 
 		if ( instantly )
 			ai->aiExitInstantly( us, commandSource );
 		else
-			ai->aiExit( us, commandSource );
+			{
+				const RA3Orders::AsCommand asCommand;	// (751630 -> 787500)
+				ai->aiExit( us, commandSource );
+			}
 	}
 }
 
@@ -1378,18 +1410,32 @@ void RA3OpenContain::xfer( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (751710, E1) the numbers become objects again, in the same order: on the list, not seen when the container hides them, off the pathfinder's
-	* map, the container theirs. (The original asks the outermost container whether they are hidden: ours each its own) */
+/** (751710, E1) the numbers become objects again, in the same order: on the list, not seen when this container or one around it hides them, off
+	* the pathfinder's map, the container theirs. One that is no more is passed over. GGC_RA3_LOAD_NO_RIDER_OLD=1: the save is refused then.
+	* GGC_RA3_LOAD_HIDDEN_OLD=1: the ones around it are not asked */
 void RA3OpenContain::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+	Bool hiddenFurtherOut = FALSE;
+	const Object *around = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_LOAD_HIDDEN_OLD" ) ) ? getObject()->getContainedBy() : nullptr;
+	for ( ; around != nullptr && !hiddenFurtherOut; around = around->getContainedBy() )
+	{
+		const RA3OpenContain *its = dynamic_cast<const RA3OpenContain *>( around->getContain() );
+		if ( its == nullptr )
+			break;
+		hiddenFurtherOut = its->hasStatusOfContained( "ENCLOSED" );
+	}
 	m_containListSize = 0;
 	m_stealthUnitsContained = 0;
 	for ( ObjectID id : m_xferContainIDList )
 	{
 		Object *rider = TheGameLogic->findObjectByID( id );
 		if ( rider == nullptr )
+		{
+			if ( RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_LOAD_NO_RIDER_OLD" ) ) )
+				continue;
 			throw SC_INVALID_DATA;
+		}
 		addToContainList( rider );
 		if ( !stepsOn() )
 		{
@@ -1398,7 +1444,7 @@ void RA3OpenContain::loadPostProcess()
 		}
 		else
 		{
-			if ( hidesRider( rider ) || RA3WeaponStatuses::isOn( rider, "ENCLOSED" ) )
+			if ( hidesRider( rider ) || RA3WeaponStatuses::isOn( rider, "ENCLOSED" ) || hiddenFurtherOut )
 				showInWorld( rider, FALSE );
 			setInPathfindMap( rider, FALSE );
 		}

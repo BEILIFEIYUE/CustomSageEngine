@@ -57,6 +57,7 @@
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptConditions.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/SidesList.h"
 
 
@@ -7573,6 +7574,15 @@ void ScriptEngine::adjustToppleDirection( Object *object, Coord2D *direction)
 }
 
 //-------------------------------------------------------------------------------------------------
+const Coord3D *ScriptEngine::getToppleDirection( const AsciiString& objectName ) const
+{
+	for (const AsciiStringCoord3DPair &one : m_toppleDirections)
+		if (one.first == objectName)
+			return &one.second;
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** if the object is named and has a specified topple direction, topple adjust direction to reflect
 /** it. */
 //-------------------------------------------------------------------------------------------------
@@ -7842,6 +7852,8 @@ void ScriptEngine::notifyOfTeamDestruction(Team *teamDestroyed)
 	if (!teamDestroyed) {
 		return;
 	}
+	if (RA3Scripts::ownsTeamScripts())
+		RA3Scripts::forgetTeam(*teamDestroyed);
 
 	VecSequentialScriptPtrIt it;
 	for (it = m_sequentialScripts.begin(); it != m_sequentialScripts.end(); /* empty */) {

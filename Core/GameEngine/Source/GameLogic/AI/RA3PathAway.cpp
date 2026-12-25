@@ -160,7 +160,9 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool to
 	Coord3D corner;
 	corner.zero();
 	const Int gX = ra3CellOf( corner.x, odd ), gY = ra3CellOf( corner.y, odd ), gL = layers ? ra3PointLayer( corner ) : 1;
-	if (toCorner && (cellAt( gL, gX, gY ) == nullptr || (gX == sX && gY == sY && gL == sL)
+	// (69B5E0 asks 69F990 before 696880, E1: the unit's own cell is not known yet, so one on the goal's cell is not refused.
+	// GGC_RA3_SAFE_CORNER_OLD=1: it is, as before)
+	if (toCorner && (cellAt( gL, gX, gY ) == nullptr || (gX == sX && gY == sY && gL == sL && !ra3Search23( GGC_LOGIC_ENV("GGC_RA3_SAFE_CORNER_OLD") ))
 		|| (ignore == INVALID_ID && !ra3CanStandAt( const_cast<Object *>( obj ), corner, FALSE ))))
 		return nullptr;
 	auto guess = [&]( Int X, Int Y ) -> Int	// 693C20
@@ -217,8 +219,9 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool to
 			if (i >= 4 && !opened[i & 3] && !opened[(i + 1) & 3])
 				continue;
 			const Int x = X + DX[i], y = Y + DY[i];
-			const RA3Cell *cell = cellAt( L, x, y );
-			if (cell == nullptr || met.count( keyOf( L, x, y ) ) != 0 || (human && (x < minX || y < minY || x > maxX || y > maxY)))
+			Int to = L;
+			const RA3Cell *cell = layers ? ra3StepTo( L, x, y ) : cellAt( L, x, y );
+			if (cell == nullptr || met.count( keyOf( to, x, y ) ) != 0 || (human && (x < minX || y < minY || x > maxX || y > maxY)))
 				continue;
 			++count;
 			// 69FA40: the cell's ground, then what comes newly under the footprint
@@ -229,7 +232,7 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool to
 			if (box.reject)
 			{
 				const Met refused = { key, 0, 0, FALSE };
-				met[keyOf( L, x, y )] = refused;
+				met[keyOf( to, x, y )] = refused;
 				continue;
 			}
 			if (i < 4)
@@ -253,7 +256,7 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool to
 			if ((cell->flags & RA3_CELL_ROAD) != 0)
 				extra >>= 1;
 			const Int g = (here.g + (i < 4 ? 10 : 14) + (pinched ? 14 : 0) + extra) & 0xFFFF;	// (68A9C0)
-			put( keyOf( L, x, y ), key, g, g + guess( x, y ), box.allyPassed );
+			put( keyOf( to, x, y ), key, g, g + guess( x, y ), box.allyPassed );
 		}
 	}
 	ra3CountSearched( count );

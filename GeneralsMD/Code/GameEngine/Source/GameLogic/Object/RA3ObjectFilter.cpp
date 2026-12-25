@@ -30,6 +30,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/ModelState.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/RA3Game.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
@@ -512,7 +513,7 @@ Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *vic
 	{
 		if (!source || !source->getControllingPlayer() || !victimPlayer)
 			return FALSE;
-		const Relationship r = source->getControllingPlayer()->getRelationship(victimPlayer->getDefaultTeam());
+		const Relationship r = source->getControllingPlayer()->getRelationship(RA3Player::givenTeam(victimPlayer));
 		UnsignedInt bits = r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u;
 		if (source->getControllingPlayer() == victimPlayer)
 			bits |= 8u;

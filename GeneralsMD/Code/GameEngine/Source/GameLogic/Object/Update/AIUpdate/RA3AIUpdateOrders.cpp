@@ -280,7 +280,9 @@ void RA3AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	if (ra3 != nullptr) ra3->m_ra3Extending = ra3Extend;
 	computePath(pathfinder, &m_requestedDestination);
 	if (ra3 != nullptr) ra3->m_ra3Extending = FALSE;
-	if (m_isFinalGoal && isDoingGroundMovement() && getPath() && !(ra3 != nullptr && ra3->m_ra3PathPartial) && !RA3AIUpdateInterface::s_ra3EmptyKept) {
+	// (70D310 -> 6988B0, 6B3100, E1) the end of any path that gets there, a way to a place to attack from too.
+	// GGC_RA3_ATTACK_CLAIM_OLD=1: of one to its last goal alone, as before
+	if ((m_isFinalGoal || RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_ATTACK_CLAIM_OLD") )) && isDoingGroundMovement() && getPath() && !(ra3 != nullptr && ra3->m_ra3PathPartial) && !RA3AIUpdateInterface::s_ra3EmptyKept) {
 		RA3Pathfinder::get()->updateGoalOfOrder(getObject(), getPath()->getLastNode()->getPosition(),
 			getPath()->getLastNode()->getLayer());
 	}
@@ -465,6 +467,25 @@ static Bool attackPathInRange( const Object *source, const Weapon *weapon, const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (786C80, E1) an attack's path is only looked for (6B3580, in the queue) for one that cannot fly, or is not in the air now, and is out of range or does
+	not see its target; the others have it at once, or need none. A contact weapon's is an ordinary path to the target: left to the queue whatever
+	it takes. GGC_RA3_ATTACK_NOW_OLD=1: always in the queue, behind the others' searches, as before */
+Bool RA3AIUpdateInterface::ra3AttackAnsweredNow() const
+{
+	const Object *obj = getObject();
+	const Weapon *weapon = obj->getCurrentWeapon();
+	if (!ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_ATTACK_NOW_OLD") ) || weapon == nullptr || weapon->isContactWeapon())
+		return FALSE;
+	if ((getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR) != 0 && obj->isAboveTerrain())
+		return TRUE;
+	const Object *victim = m_requestedVictimID != INVALID_ID ? TheGameLogic->findObjectByID( m_requestedVictimID ) : nullptr;
+	if (!attackPathInRange( obj, weapon, victim, &m_requestedDestination ))
+		return FALSE;
+	return !isDoingGroundMovement() || (victim != nullptr && RA3ObjectExtension::isAirborne( victim ))
+		|| !TheAI->pathfinder()->isAttackViewBlockedByObstacle( obj, *obj->getPosition(), victim, victim != nullptr ? *victim->getPosition() : m_requestedDestination );
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServices, const Object *victim, const Coord3D* victimPos )
 {
 	RA3AIUpdateInterface *const ra3 = this;
@@ -566,6 +587,17 @@ Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathSer
 		setCurLocomotorNoSlowDownAsApproachingDest(TRUE);
 		Bool ok = computePath(pathServices, &tmp);
 		if (m_path==nullptr) return false;
+		if (asRA3( GGC_LOGIC_ENV("GGC_RA3_CONTACT_PATH_OLD") ))
+		{
+			// (786C80 -> 558D20, 6967B0, E1) its end within 40 of the target's edge: on to the place itself. However short it is, it is a
+			// way there. GGC_RA3_CONTACT_PATH_OLD=1: its end within 30 put on the place, and one shorter than 10 is none, as before
+			const PathNode *last = m_path->getLastNode();
+			const Coord3D &his = victim != nullptr ? *victim->getPosition() : *victimPos;
+			const Real fromX = his.x - last->getPosition()->x, fromY = his.y - last->getPosition()->y;
+			if (sqrtf( fromX * fromX + fromY * fromY ) - (victim != nullptr ? victim->getGeometryInfo().getBoundingCircleRadius() : 0.0f) <= 40.0f)
+				m_path->appendNode( victimPos, last->getLayer() );
+			return ok;
+		}
 		Real dx, dy;
 		dx = victimPos->x - m_path->getLastNode()->getPosition()->x;
 		dy = victimPos->y - m_path->getLastNode()->getPosition()->y;
@@ -621,19 +653,23 @@ Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathSer
 
 		// OpenCNC (rules 4, S-E3 = SM-13 W-7; r27 C section 8, E1: 786C80 12464-12476 / 12494-12516 / 12568-12684 /
 		// 12698-12722; r34 B R34-18, E1 + E2: 7870FB-787186, 600B10) a circling jet on the winged mover (ra3CirclePathOn):
-		// 1. its path not done yet (the mover's cursor short of the last segment): kept;
+		// 1. a path in hand of two points that ends there (within 0.5) is kept (787186's end); any other is made anew, done or not: the
+		//    test at 786CA5 is of a node with a number of its own (+32), which none of ours has. GGC_RA3_CIRCLE_REMAKE_OLD=1: one not done
+		//    yet (the mover's cursor short of the last segment) is kept, as before;
 		// 2. no "in range: no move" (vt+592 skips it), no approach point;
 		// 3. T = the target's place (localVictimPos: a bridge's attack point, z the layer's height there), S = its XY at T.z;
 		// 4. trail = max(1, AttackPathTrailDistance); XY |T - S| <= 50: E = T + (cos, sin of its heading) x trail (off the
 		//    map: T minus that), the path [S, E]; else E = T + unit(T - S) x k x trail, k = a logic random value in
 		//    MinScale .. MaxScale (none drawn when MaxScale - MinScale <= 0: MaxScale, 600B10), the path [S, T, E] (E off the
-		//    map: [S, T]). STAND-IN: the spread (object +144 bit 8, the members at AI+1300) not done;
+		//    map: [S, T]). (Not here: the ring that those on their way out of a combined unit start from, status 136
+		//    EXITING_COMBINED. No object of Red Alert 3 or Uprising combines: no CombinedInfo module and no Combine power in their data);
 		// 5. the curve the locomotor's (ra3NewPath, 6AD3A0 for WINGS), as every path here;
 		// 6. done, 811FC0's 1 -> 1 asks again (the next run). The firing is the weapon set's (F3 stand-in 3).
 		// GGC_RA3_W_ATTACKPATH_OLD=1: as below ([itself, target])
 		if (RA3AIUpdateInterface::ra3CirclePathOn(source))
 		{
-			if (m_path != nullptr && ra3 != nullptr && ra3->m_ra3Mover != nullptr && ra3->m_ra3Mover->madeFrom(m_path))
+			const Bool ra3Remakes = asRA3( GGC_LOGIC_ENV("GGC_RA3_CIRCLE_REMAKE_OLD") );
+			if (!ra3Remakes && m_path != nullptr && ra3 != nullptr && ra3->m_ra3Mover != nullptr && ra3->m_ra3Mover->madeFrom(m_path))
 			{
 				const RA3MoverPath &mp = ra3->m_ra3Mover->getPath();
 				const Int at = mp.cursor() >= 0 ? mp.cursor() : mp.head();
@@ -676,6 +712,12 @@ Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathSer
 				E.y = T.y + ty / d * k * trail;
 				if (!onMap(E))
 					E = T;
+			}
+			if (ra3Remakes && m_path != nullptr && m_path->getFirstNode() != nullptr)
+			{
+				const PathNode *second = m_path->getFirstNode()->getNextOptimized();
+				if (second != nullptr && second->getNextOptimized() == nullptr && sqr( E.x - second->getPosition()->x ) + sqr( E.y - second->getPosition()->y ) < 0.25f)
+					return TRUE;
 			}
 			destroyPath();
 			m_path = Path::create();
@@ -1167,7 +1209,8 @@ void RA3AIUpdateInterface::startEntering()
 	if ( SageMachine *sage = dynamic_cast<SageMachine *>( getStateMachine() ) )
 	{
 		const SageFsm::StateDef *row = sage->rowFor( RA3States::MOVE_TO_GOAL_AND_ENTER );
-		if ( row != nullptr && row->origClass != nullptr && strcmp( row->origClass, "UnitAIMoveToGoalAndEnterState" ) == 0 &&
+		if ( row != nullptr && row->origClass != nullptr &&
+		     ( strcmp( row->origClass, "UnitAIMoveToGoalAndEnterState" ) == 0 || strcmp( row->origClass, "AIMoveToPositionAndEnterState" ) == 0 ) &&
 		     sage->isNative( RA3States::MOVE_TO_GOAL_AND_ENTER ) )
 		{
 			sage->enterGameState( RA3States::MOVE_TO_GOAL_AND_ENTER );

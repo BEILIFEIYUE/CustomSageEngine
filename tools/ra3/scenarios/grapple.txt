@@ -23,7 +23,9 @@ every 30: report ya hm ap gt h1 e1 c1
 # Yuriko
 10: measure hm
 10: ya attack hm
-30: expect hm disabled HELD
+# (12-25, 7CD840, 7D6100; E1) what she lifts is paralyzed; only an MCV or a construction yard is HELD
+30: ifr4old GGC_RA3_LIFT_RECORDS_OLD expect hm disabled HELD
+30: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect hm disabled PARALYZED
 40: expect hm height > 10
 40: expect hm health < 550
 220: expect hm dead

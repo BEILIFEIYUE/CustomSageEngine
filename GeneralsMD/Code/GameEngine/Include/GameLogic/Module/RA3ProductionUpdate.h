@@ -163,6 +163,13 @@ public:
 	static void noteLeftYard( const Object *yard, const AsciiString &queueType );
 	static void settleQueues();		///< 771BF0, once a frame
 
+	// what 7BA770 and 723F50 ask about any entry, a yard's building too (RA3ConstructionQueue)
+	static Int conditionCodeOf( const Object *factory, const ThingTemplate *what );
+	static Bool mayBuildNow( const Object *factory, const ThingTemplate *what );
+	static Int priceFor( const Object *factory, const ThingTemplate *what );
+	static Int framesFor( const Object *factory, const ThingTemplate *what );
+	static void sayNoMoney( const Player *player );
+
 protected:
 	void addToProductionQueue( RA3ProductionEntry *production );
 	void removeFromProductionQueue( RA3ProductionEntry *production );

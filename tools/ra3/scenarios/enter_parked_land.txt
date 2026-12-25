@@ -13,6 +13,13 @@
 # a straight walk at the centre, in as they touch it: 464 / 465 / 474 / 479 / 489 (the count by the frame). The aircraft parked
 # throughout. (Phase A's sub-switch that had 85 pick the first step's end is not built: with it they stood west of the pad where
 # 15's line did not pass, 1 of 5 in.)
+# Since GGC_RA3_ENTER_PARKED_OLD (7F6E70, 7F5850): 54 ignores the aircraft alone, so its first step goes to a cell outside the block, as in the
+# recording, and no longer through the block; the frames above are the old way's. The five cells by 6B1580's laps (the nearest of a lap) from the
+# aircraft's cell (276, 84): (5490, 1670), (5490, 1650), (5510, 1650), (5570, 1650), (5470, 1690). The same laps on the recording's cells of this
+# airfield (cells_6320_airfield_996.tsv, E3) from (278, 86) give its five in its order. This pad is by the far side of the block: they walk round it.
+# k5's way to (5470, 1690) round the block's corner at (5534, 1636) is 290 at the very least, at 3.3 a frame 88 frames from 423: 511; two more to
+# begin 15 and seven to come within 39 of the aircraft (the recording's: 35 to 47.5): 520 without a body's width or a cell's corner on the way.
+# In at 489 / 500 / 504 / 517 / 529: looked at at 540.
 # The Allied clearance: the upgrade lines with their source ("from p1": exitloco's way); the tech structure and two more power
 # plants are not needed for it and stay as scenery.
 # Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
@@ -56,12 +63,12 @@ every 5: within 400 899 expect cb status PARKED_AT_AIRFIELD
 # no one in at the order
 421: expect cb passengers = 0
 # new: all in
-520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 5
-520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k1 inside cb
-520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k2 inside cb
-520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k3 inside cb
-520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k4 inside cb
-520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k5 inside cb
+540: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 5
+540: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k1 inside cb
+540: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k2 inside cb
+540: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k3 inside cb
+540: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k4 inside cb
+540: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k5 inside cb
 # the HEAD's way (15 ignores the aircraft; the airfield's block in the way): no one in, to the end
 520: ifr4old GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 0
 890: ifr4old GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 0

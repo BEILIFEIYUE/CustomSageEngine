@@ -82,6 +82,8 @@ public:
 	/// Red Alert 3's and Uprising's own rules for who may have a crate (6E6D30) and what one does (7A32F0)
 	static Bool ownPickup();
 	static Bool ownEffect();
+	/// its money, to the player; what he got of it
+	static UnsignedInt payFor(Player *player, UnsignedInt money);
 
 protected:
 	virtual Bool executeCrateBehavior(Object *other);

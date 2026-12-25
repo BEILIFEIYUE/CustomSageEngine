@@ -195,7 +195,10 @@ void RA3HitReactionBehavior::ra3HitReaction(Object *obj, const DamageInfo *damag
 	if (ai != nullptr)
 	{
 		if (d->m_goIdleWhenDamaged)
+		{
+			const RA3Orders::AsCommand asCommand;	// (72C4F0 -> 787500)
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
+		}
 		if (d->m_rotateToSource && damageInfo->in.m_sourceID != INVALID_ID &&
 			(d->m_ignoreIdleCheck || obj->isEffectivelyDead() || ai->isIdle()))
 		{

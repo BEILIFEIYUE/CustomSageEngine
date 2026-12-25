@@ -82,6 +82,14 @@ static bool placesOwn()
 	return !old && Sage::isRedAlert3Family();
 }
 
+/// FX_LAND_BRIDGE (520BA0, 533400; E1 + E2): what every effect is asked first has no word of land or water; each particle system asks where it is, and on a bridge
+/// it is on land. GGC_RA3_FX_LAND_BRIDGE_OLD=1: OnlyIfOnLand asked of the ground under the effect first, so none over a bridge's water
+bool RA3ParticleSystemFXNugget::asksLandItself() const
+{
+	static const bool old = getenv("GGC_RA3_FX_LAND_BRIDGE_OLD") != nullptr && getenv("GGC_RA3_FX_LAND_BRIDGE_OLD")[0] == '1';
+	return !old && placesOwn();
+}
+
 bool RA3ParticleSystemFXNugget::passesFilter(const RA3FXPlayContext &ctx) const
 {
 	static const bool waterLandOff = getenv("GGC_RA3_FX_WATERLAND") && getenv("GGC_RA3_FX_WATERLAND")[0] == '0';

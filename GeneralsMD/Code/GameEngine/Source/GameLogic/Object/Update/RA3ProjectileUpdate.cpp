@@ -541,7 +541,8 @@ Int RA3ProjectileUpdate::ra3MagnetPull(const Object *armor, Real minPull, Real m
 	const Real ref = (Real)sqrt(lx * lx + ly * ly + lz * lz);
 	m_captured = TRUE;
 	Coord3D v;
-	RA3ObjectExtension::poseVelocity(obj, v, m_stepFrame == now && !ownStates());	// (6FD340: it says nowhere where it will be next)
+	if (!RA3ObjectExtension::speedToNext(obj, v))	// (6FD340: it says nowhere where it will be next)
+		RA3ObjectExtension::poseVelocity(obj, v, m_stepFrame == now && !ownStates());
 	const Real vv = (v.y * v.y + v.z * v.z) + v.x * v.x;
 	const Real speed = (Real)sqrt((double)vv);
 	Coord3D dv;

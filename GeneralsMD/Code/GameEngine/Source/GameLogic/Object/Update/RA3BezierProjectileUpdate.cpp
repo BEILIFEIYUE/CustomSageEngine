@@ -98,7 +98,13 @@ void logDetonation(const Object *projectile, const char *why, const Object *othe
 	RA3ProjectileEnd::log(projectile, why, other);
 }
 
-/// (its FX for a death by DETONATED: a projectile that is only destroyed does not die)
+/// (7B0420, 4EE150, E1 + E2: one that is only destroyed does not die, and its FXListBehavior, C21714, has no part in that: no FX of its death.
+/// GGC_RA3_SHOT_GONE_FX_OLD=1, and the other games: as for a death by DETONATED)
+Bool showsDeathWhenGone()
+{
+	return Sage::currentGame() != Sage::Game::RedAlert3 || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_GONE_FX_OLD"));
+}
+
 void tellFXOfDeath(Object *obj)
 {
 	DamageInfo death;
@@ -263,6 +269,10 @@ Bool RA3BezierProjectileUpdate::ra3FlightAxis(const Object *obj, Coord3D &axis)
 	const RA3BezierProjectileUpdate *self = of(obj);
 	if (self == nullptr || !self->getRA3BezierProjectileUpdateModuleData()->m_orientToFlightPath)
 		return FALSE;
+	// SHOCK_NOSE: placeAlongWay (7B08D0, E1) has turned it, a frame behind its step: its matrix is its nose. Before (=1): the last step
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_NOSE_OLD");
+	if (self->ownFlight() && !(old != nullptr && old[0] == '1'))
+		return FALSE;
 	const Coord3D &s = self->m_ra3Step;
 	const Real l2 = s.x * s.x + s.y * s.y + s.z * s.z;
 	if (l2 <= 1e-8f)
@@ -403,7 +413,7 @@ void RA3BezierProjectileUpdate::flyTo(const Coord3D &to)
 /** W3DTerrainLogic +76 (5BA680 -> 8E7400, E1): the highest corner of the height map's cells along the way, at least 0; the last cell is not
 	* looked at, and nothing after one off the map */
 //-------------------------------------------------------------------------------------------------
-static Real highestOnTheWay(const Coord3D &from, const Coord3D &to)
+Real RA3BezierProjectileUpdate::highestOnTheWay(const Coord3D &from, const Coord3D &to)
 {
 	const Real CELL = MAP_XY_FACTOR;
 	Region3D map;
@@ -712,7 +722,8 @@ void RA3BezierProjectileUpdate::meetDome()
 	const Object *dome = nullptr;
 	if (m_domeStep < 0)
 	{
-		dome = RA3EncloseUpdate::zoneOf(obj) == INVALID_ID ? RA3EncloseUpdate::domeAt(m_flightPathEnd) : nullptr;
+		// (its number must be 0: a PropBody's never is)
+		dome = RA3EncloseUpdate::zoneOf(obj) == INVALID_ID && !RA3EncloseUpdate::standsApart(obj) ? RA3EncloseUpdate::domeAt(m_flightPathEnd) : nullptr;
 		const RA3EncloseUpdate *its = RA3EncloseUpdate::of(dome);
 		if (its == nullptr || RA3EncloseUpdate::zoneOf(TheGameLogic->findObjectByID(obj->getProducerID())) == dome->getID())
 			return;
@@ -776,6 +787,7 @@ UpdateSleepTime RA3BezierProjectileUpdate::flightUpdate()
 		m_nextPlace.set(at.x * 2.0f - here.x, at.y * 2.0f - here.y, at.z * 2.0f - here.z);
 	else
 		m_nextPlace = m_flightPath[m_currentFlightPathStep + 1];
+	RA3ObjectExtension::setNextPlace(obj, m_nextPlace);
 	m_ra3StepFrame = TheGameLogic->getFrame();
 
 	if (staysInTheAir())
@@ -1068,7 +1080,8 @@ void RA3BezierProjectileUpdate::goOff()
 		killSelf(DEATH_DETONATED, obj->getProducerID());
 	else
 	{
-		tellFXOfDeath(obj);
+		if (showsDeathWhenGone())
+			tellFXOfDeath(obj);
 		TheGameLogic->destroyObject(obj);
 	}
 	if (obj->getDrawable())
@@ -1274,7 +1287,9 @@ Int RA3BezierProjectileUpdate::ra3MagnetPull(const Object *armor, Real minPull, 
 	{
 		// (6E0C20 with 0: it sleeps and forgets its target; 6FD340: its next place, once it has gone there this frame)
 		m_victimID = INVALID_ID;
-		if (m_ra3StepFrame == now)
+		if (RA3ObjectExtension::speedToNext(obj, v))
+			;
+		else if (m_ra3StepFrame == now)
 			v.set(m_nextPlace.x - obj->getPosition()->x, m_nextPlace.y - obj->getPosition()->y, m_nextPlace.z - obj->getPosition()->z);
 		else
 			RA3ObjectExtension::poseVelocity(obj, v, FALSE);

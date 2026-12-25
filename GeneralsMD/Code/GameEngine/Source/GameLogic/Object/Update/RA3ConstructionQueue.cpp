@@ -35,11 +35,13 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
+#include "Common/SageGame.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3OriginalReplay.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/SageEnums.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3Eva.h"
@@ -69,7 +71,17 @@
 #include "WWMath/DetMath.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3GameDependency.h"
 #include "GameLogic/RA3Scripts.h"
+
+/// (54E400, 7993D0 -> 6F4AB0, E1) what a sold building was making is called off aloud as any other is. GGC_RA3_SELL_EVA_OLD=1: nothing said
+static Bool saysCancelled(const Object *obj)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELL_EVA_OLD");
+	const Bool original = !(old != nullptr && old[0] == '1') && TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
+		RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+	return original || !obj->testStatus(OBJECT_STATUS_SOLD);
+}
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ConstructionQueue::ra3YardPayOn()
@@ -121,6 +133,21 @@ Int ra3Due(UnsignedInt cost, Real p)
 		due = (Int)cost;
 	return due;
 }
+}
+
+//-------------------------------------------------------------------------------------------------
+/// The yard's list in the original's own steps (7BA770, 723F50, 7CE3C0, 7993D0, 7ABA60, 757AD0). GGC_RA3_YARD_STEPS_OLD=1, one of the older switches,
+/// Command & Conquer 3 and Kane's Wrath: as before (RA3ConstructionQueueOld.inl)
+static Bool ownStepsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_STEPS_OLD");
+	return Sage::isRedAlert3Family() && RA3ConstructionQueue::ra3YardUnpackOn() && !(old != nullptr && old[0] == '1');
+}
+
+/// (a BuildTime of 0: put down at once, then paid for as it unpacks)
+static Bool goesUpInPlace(const ThingTemplate *what, const Player *player)
+{
+	return what->calcTimeToBuild(player) <= 0;
 }
 
 RA3ConstructionQueue::RA3ConstructionQueue( Object *owner, const std::vector<AsciiString> &queues )
@@ -208,23 +235,26 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 	Slot *slot = &m_slots[found];
 	Object *yard = getObject();
 	Player *player = yard->getControllingPlayer();
-	const UnsignedInt cost = what->calcCostToBuild(player);
+	const UnsignedInt cost = ownStepsOn() ? (UnsignedInt)RA3ProductionUpdate::priceFor(yard, what) : what->calcCostToBuild(player);
 	if (!ra3YardPayOn())
-		player->getMoney()->withdraw(cost);
+		RA3Player::pay(player, cost);
 	slot->what = what;
 	slot->progress = 0;
 	slot->held = FALSE;
 	slot->ra3P = 0.0f;
+	slot->ra3Done = FALSE;
 	slot->ra3Cost = cost;
 	slot->ra3Paid = 0;
 	slot->ra3Placed = INVALID_ID;
 	slot->ra3Entry = ++slot->ra3NextEntry;
 	if (instantBuildPlaceOn() && ra3YardUnpackOn() && what->calcTimeToBuild(player) <= 0)
 	{
-		slot->ra3P = 100.0f;
+		slot->ra3P = ownStepsOn() ? 0.0f : 100.0f;		// (ready at once; the next step says so)
 		slot->progress = 1.0f;
 	}
 	wake();
+	if (ownStepsOn())		// (723F50: from its first entry)
+		yard->setModelConditionState(MODELCONDITION_ACTIVELY_CONSTRUCTING);
 	refreshConstructing();
 	if (TheEva)
 		RA3Eva::get()->playRA3Of(what, "productionStarted", player);
@@ -260,7 +290,7 @@ const char *RA3ConstructionQueue::cancel(const ThingTemplate *what)
 		{
 			Player *player = getObject()->getControllingPlayer();
 			if (player)
-				player->getMoney()->deposit(m_slots[i].what->calcCostToBuild(player), FALSE, FALSE);
+				RA3Player::payBack(player, m_slots[i].what->calcCostToBuild(player), FALSE, FALSE);
 			if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
 				RA3Eva::get()->playRA3Of(m_slots[i].what, "buildCancelled", player);
 			m_slots[i].what = nullptr;
@@ -338,8 +368,11 @@ void RA3ConstructionQueue::cancelQueue(const AsciiString &type)
 	}
 }
 
+/// (the original's: on with an entry, off with the last of its list, 7243D0, whatever is in the yard's other list: start, leave)
 void RA3ConstructionQueue::refreshConstructing()
 {
+	if (ownStepsOn())
+		return;
 	Bool any = FALSE;
 	for (Int i = 0; i < m_slotCount; ++i)
 		any = any || (m_slots[i].what != nullptr && m_slots[i].ra3Placed == INVALID_ID);
@@ -390,6 +423,8 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 			slot = &m_slots[i];
 	if (!slot)
 		return "not built yet";
+	if (ownStepsOn() && !isCurrent(*slot))		// (7CE3C0 -> 6F4BA0)
+		return "on hold, or its tech building is out of work";
 	Object *yard = getObject();
 	Player *player = yard->getControllingPlayer();
 	if (RA3Player::of(player)->getRA3RedAlertManager() != nullptr && RA3Player::of(player)->getRA3RedAlertManager()->keepsBuildings())
@@ -402,9 +437,11 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 		return why;
 	}
 	TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
-	Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+	Object *obj = TheThingFactory->newObject(what, RA3Player::factoryTeam(yard), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 	if (RA3ObjectExtension::purchasePriceOn())
 		RA3ObjectExtension::setPurchasePrice(obj, (Real)(slot->ra3Cost > 0 ? slot->ra3Cost : what->calcCostToBuild(player)));
+	if (ownStepsOn() && what->isKindOf(KINDOF_STRUCTURE))		// (7AB840)
+		RA3WeaponStatuses::set(obj, "PLACED_BY_PLAYER", TRUE);
 	obj->setProducer(yard);
 	obj->setBuilder(yard);
 	obj->setPosition(&pos);
@@ -429,6 +466,8 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 		RA3ProductionUpdate::noteLeftYard(yard, slot->queue);		// (7CE3C0: 789BF0)
 		slot->what = nullptr;
 		slot->progress = 0;
+		if (ownStepsOn())
+			yard->clearModelConditionState(MODELCONDITION_ACTIVELY_CONSTRUCTING);
 	}
 	refreshConstructing();
 	if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(obj))
@@ -580,6 +619,9 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 	}
 }
 
+/// The pieces of a wall along a line the player draws: OpenCNC's own (the user asked for it, E229). The original has no such order: 521 (A94C30, 7CE3C0)
+/// carries more than one place only for a CompositeStructureInfoModule's parts, which nothing of the data has; its wall is put down hub by hub, and
+/// each hub builds the pieces to the others in line with it (793400 -> 77DAF0: RA3WallPiece::autoConnectPlacedHub)
 const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coord3D &from, const Coord3D &to, Object **first,
                                             Int *count)
 {
@@ -626,20 +668,22 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 			const UnsignedInt cost = what->calcCostToBuild(player);
 			if (cost > player->getMoney()->countMoney())
 				break;
-			player->getMoney()->withdraw(cost);
+			RA3Player::pay(player, cost);
 		}
 		else if (ra3YardPayOn() && slot->ra3Paid < slot->ra3Cost)
 		{
 			const UnsignedInt rest = slot->ra3Cost - slot->ra3Paid;
 			if (rest > player->getMoney()->countMoney())
 				return "not enough money";
-			player->getMoney()->withdraw(rest, FALSE);
+			RA3Player::pay(player, rest, FALSE);
 			slot->ra3Paid += rest;
 		}
 		TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
-		Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+		Object *obj = TheThingFactory->newObject(what, RA3Player::factoryTeam(yard), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 		if (RA3ObjectExtension::purchasePriceOn())
 			RA3ObjectExtension::setPurchasePrice(obj, (Real)((placed == 0 && slot->ra3Cost > 0) ? slot->ra3Cost : what->calcCostToBuild(player)));
+		if (ownStepsOn() && what->isKindOf(KINDOF_STRUCTURE))		// (7AB840)
+			RA3WeaponStatuses::set(obj, "PLACED_BY_PLAYER", TRUE);
 		obj->setProducer(yard);
 		obj->setBuilder(yard);
 		obj->setPosition(&pos);
@@ -664,6 +708,8 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 		return "nowhere on that line";
 	slot->what = nullptr;
 	slot->progress = 0;
+	if (ownStepsOn())
+		yard->clearModelConditionState(MODELCONDITION_ACTIVELY_CONSTRUCTING);
 	refreshConstructing();
 	if (count)
 		*count = placed;
@@ -727,119 +773,241 @@ UpdateSleepTime RA3ConstructionQueue::ra3Update()
 
 Bool RA3ConstructionQueue::ra3HasWork() const
 {
+	const Bool always = ownStepsOn();		// (7BA770 looks at what is there each frame, one that is done too)
 	for (Int i = 0; i < m_slotCount; ++i)
-		if (m_slots[i].what && (m_slots[i].ra3Placed != INVALID_ID || (!m_slots[i].held && m_slots[i].progress < 1.0f)))
+		if (m_slots[i].what && always)
+			return TRUE;
+		else if (m_slots[i].what && (m_slots[i].ra3Placed != INVALID_ID || (!m_slots[i].held && m_slots[i].progress < 1.0f)))
 			return TRUE;
 	return FALSE;
 }
 
+//-------------------------------------------------------------------------------------------------
+/// 7BA770 (E1), a building's part of it, for the one entry of each of the yard's lists: whether it may still be made; the next frame's part of it,
+/// paid for; done, that is said once, and it stays there till it is put down
 void RA3ConstructionQueue::ra3StepQueues()
 {
-	m_ra3StepFrame = TheGameLogic->getFrame();
-	Player *player = getObject()->getControllingPlayer();
-	if (!player)
+	if (!ownStepsOn())
+	{
+		ra3StepQueuesOld();
 		return;
-	Money *money = player->getMoney();
+	}
+	m_ra3StepFrame = TheGameLogic->getFrame();
+	const Object *yard = getObject();
+	Player *player = yard->getControllingPlayer();
+	if (player == nullptr || yard->testStatus(OBJECT_STATUS_SOLD))
+		return;
 	for (Int i = 0; i < m_slotCount; ++i)
 	{
 		Slot &s = m_slots[i];
-		if (!s.what)
+		if (s.what == nullptr || !isCurrent(s) || !mayGoOn(s, player))
 			continue;
 		if (s.ra3Placed != INVALID_ID)
 		{
 			ra3StepPlaced(s, player);
 			continue;
 		}
-		if (s.held || s.progress >= 1.0f)
+		const Int frames = RA3ProductionUpdate::framesFor(yard, s.what);
+		const Real step = 100.0f / INT_TO_REAL(frames < 1 ? 1 : frames);
+		const Real next = std::min(s.ra3P + step, 100.0f);
+		// (70F440: one without a BuildTime is paid for as it goes up where it stands)
+		if (!goesUpInPlace(s.what, player) && !payFor(s, next, player))
 			continue;
-		const Int frames = s.what->calcTimeToBuild(player);
-		Real next = s.ra3P + (frames <= 0 ? 100.0f : 100.0f / INT_TO_REAL(frames));
-		if (next >= 100.0f)
-			next = 100.0f;
-		if (!(frames <= 0 && ra3YardUnpackOn()))
-		{
-			const Int due = ra3Due(s.ra3Cost, next);
-			if ((Int)s.ra3Paid < due)
-			{
-				const UnsignedInt need = (UnsignedInt)due - s.ra3Paid;
-				if (money->countMoney() < need)
-					continue;
-				money->withdraw(need, FALSE);
-				RA3AIPlayer::notePayment(player, s.what, FALSE, need);
-				s.ra3Paid += need;
-			}
-		}
-		s.ra3P = next;
-		s.progress = next / 100.0f;
-		if (s.progress >= 1.0f)
-		{
-			s.progress = 1.0f;
-			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
-			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
-			if (TheEva && !deferOnSiteComplete)
-				RA3Eva::get()->playRA3Of(s.what, "productionComplete", player);
-			tellFinished(s);
-		}
+		s.ra3P = s.ra3Cost == 0 ? next + step : next;		// (what costs nothing takes half the time)
+		settleDone(s, player);
 	}
 }
 
+/// 7BA770 (E1), the one place where a thing is said to be done: in the frame it gets there (its entry's +77 goes on). One without a BuildTime gets
+/// there twice, when it can be put down and again as it stands unpacked: put down, it counts from 0 again (70F440), and +77 goes off
+void RA3ConstructionQueue::settleDone(Slot &s, const Player *player)
+{
+	const Bool wasDone = s.ra3Done;
+	s.ra3Done = s.ra3P >= 100.0f;
+	s.progress = s.ra3Done ? 1.0f : s.ra3P * 0.01f;
+	if (!s.ra3Done || wasDone)
+		return;
+	tellFinished(s);
+	if (TheEva && !ra3ActivateAfterUnpack(s.what))
+		RA3Eva::get()->playRA3Of(s.what, "productionComplete", player, getObject()->getPosition());
+}
+
+/// 7591B0 -> 799390 (E1), a building without a BuildTime has unpacked: it leaves the yard's list at once. Both are of the update's phase 2, where the
+/// yard comes first (it was there first), unless a gap was filled with the building: then its last part is never paid for
+void RA3ConstructionQueue::placedIsUp(const Object *b)
+{
+	const Object *yard = ownStepsOn() ? TheGameLogic->findObjectByID(b->getProducerID()) : nullptr;
+	RA3ConstructionQueue *queue = yard != nullptr ? RA3ProductionUpdate::constructionQueueOf(yard) : nullptr;
+	if (queue != nullptr)
+		for (Int i = 0; i < queue->m_slotCount; ++i)
+			if (queue->m_slots[i].ra3Placed == b->getID())
+				queue->leave(queue->m_slots[i]);
+}
+
+/// 6F4BA0 (E1): the one that is worked on, and that can be put down: not one on hold, nor one whose tech building is there but out of work
+/// (code 6)
+Bool RA3ConstructionQueue::isCurrent(const Slot &s) const
+{
+	return !s.held && RA3ProductionUpdate::conditionCodeOf(getObject(), s.what) != RA3GameDependency::DEP_TECH_SOURCE_BROKEN;
+}
+
+/// 7BA770 (E1): one whose conditions no longer hold is taken off, its money back (7993D0; one that is going up is halted first, 7ABA60 with 1); one
+/// that is not put down yet and that he may not build now waits
+Bool RA3ConstructionQueue::mayGoOn(Slot &s, const Player *player)
+{
+	if (RA3GameObjectTemplate::buildableOf(s.what) == BSTATUS_YES && RA3ProductionUpdate::conditionCodeOf(getObject(), s.what) != 0)
+	{
+		ra3Cancel(s, 1, FALSE);
+		return FALSE;
+	}
+	return s.ra3Placed != INVALID_ID || RA3ProductionUpdate::mayBuildNow(getObject(), s.what);
+}
+
+/// 70F440 (E1): what that much of it costs, rounded up, over what was paid. Without the money: FALSE, and it is said (BuildQueuePausedDueToFunds)
+Bool RA3ConstructionQueue::payFor(Slot &s, Real percent, Player *player)
+{
+	const Int due = ra3Due(s.ra3Cost, percent);
+	if ((Int)s.ra3Paid >= due)
+		return TRUE;
+	const UnsignedInt part = (UnsignedInt)due - s.ra3Paid;
+	if (player->getMoney()->countMoney() < part)
+	{
+		RA3ProductionUpdate::sayNoMoney(player);
+		s.ra3Gate = 0;
+		return FALSE;
+	}
+	RA3Player::pay(player, part, FALSE);
+	s.ra3Paid += part;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7BA770 with 70F440 (E1), a building without a BuildTime, put down: paid for as far as it has unpacked. Without the money it halts (7ABA60 with 0),
+/// and goes on when there is some (757AD0), unless it was halted by an order. Unpacked, it leaves the list by itself (placedIsUp)
 void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
 {
+	if (!ownStepsOn())
+	{
+		ra3StepPlacedOld(s, player);
+		return;
+	}
 	Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
-	if (!b || b->isEffectivelyDead() || b->testStatus(OBJECT_STATUS_SOLD))
+	if (b == nullptr || b->isEffectivelyDead() || b->testStatus(OBJECT_STATUS_SOLD))
 	{
 		leave(s);
-		refreshConstructing();
 		return;
 	}
 	RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b);
-	Real p = (u ? u->ra3Fraction() : 1.0f) * 100.0f;
-	if (p <= 0.0f)
-		p = 0.0f;
-	if (p >= 100.0f)
-		p = 100.0f;
-	const Bool aau = ra3ActivateAfterUnpack(b->getTemplate());
-	const Int due = ra3Due(s.ra3Cost, p);
-	if ((Int)s.ra3Paid < due)
+	const Real percent = std::min(std::max((u != nullptr ? u->ra3Fraction() : 1.0f) * 100.0f, 0.0f), 100.0f);
+	const Bool halts = u != nullptr && ra3ActivateAfterUnpack(b->getTemplate());
+	if (!payFor(s, percent, player))
 	{
-		const UnsignedInt need = (UnsignedInt)due - s.ra3Paid;
-		Money *money = player->getMoney();
-		if (money->countMoney() < need)
-		{
-			s.ra3Gate = 0;
-			if (aau && u && !u->ra3YardPaused())
-			{
-				if (RA3WallPiece::wallBuilderConnectOn())
-					if (RA3WallPiece *wp = RA3WallPiece::of(b))
-						wp->pauseSpawnedSegments();
-				u->ra3YardPause();
-			}
-			return;
-		}
-		money->withdraw(need, FALSE);
-		RA3AIPlayer::notePayment(player, s.what, FALSE, need);
-		s.ra3Paid += need;
+		if (halts && !u->ra3YardPaused())
+			haltPlaced(b, TRUE);
+		return;
 	}
-	s.ra3P = p;
-	s.progress = p / 100.0f;
-	if (aau && u && u->ra3YardPaused() && s.ra3Gate == 0)
+	if (halts && u->ra3YardPaused() && s.ra3Gate == 0)
 	{
-		if (RA3WallPiece::wallBuilderConnectOn())
-			if (RA3WallPiece *wp = RA3WallPiece::of(b))
-				wp->resumeSpawnedSegments();
-		u->ra3YardResume();
 		s.ra3Gate = s.ra3Entry;
+		if (!b->getDisabledFlags().any())
+			haltPlaced(b, FALSE);
 	}
-	if (p >= 100.0f)
+	s.ra3P = s.ra3Cost == 0 ? percent + 100.0f : percent;
+	settleDone(s, player);
+	if (percent < 100.0f || (u != nullptr && u->isActive()))
+		return;
+	// (ours: one that does not say so itself, without a StructureUnpackUpdate or with GGC_RA3_UNPACK_STEPS_OLD=1)
+	if (TheEva && !RA3StructureUnpackUpdate::ownStepsOn() && RA3WallPiece::of(b) == nullptr)
+		RA3Eva::get()->playRA3Of(b->getTemplate(), "productionComplete", player);
+	leave(s);
+}
+
+/// 746730 / 7467A0 (E1): the pieces of its wall too (72F1F0 / 72F2C0)
+void RA3ConstructionQueue::haltPlaced(Object *b, Bool halt)
+{
+	if (RA3WallPiece::wallBuilderConnectOn())
+		if (RA3WallPiece *wall = RA3WallPiece::of(b))
+		{
+			if (halt)
+				wall->pauseSpawnedSegments();
+			else
+				wall->resumeSpawnedSegments();
+		}
+	if (RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b))
 	{
-		const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
-		if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		    !(evaOld != nullptr && evaOld[0] == '1') && RA3WallPiece::of(b) == nullptr)
-			RA3Eva::get()->playRA3Of(b->getTemplate(), "productionComplete", player);
-		tellFinished(s);
-		leave(s);
-		refreshConstructing();
+		if (halt)
+			u->ra3YardPause();
+		else
+			u->ra3YardResume();
+	}
+}
+
+/// 757AD0 (E1): the list of its type is told to hold (757C30) or to go on with (757C10) that building. One without a BuildTime is the one that is going
+/// up, unless something has put that one out of work. TRUE: there was one in the list that this changed
+Bool RA3ConstructionQueue::hold757(const ThingTemplate *what, Bool halt)
+{
+	const RA3ProjectedBuildabilityInfo *d = what != nullptr ? RA3ProjectedBuildabilityInfo::of(what) : nullptr;
+	const Player *player = getObject()->getControllingPlayer();
+	if (d == nullptr || player == nullptr)
+		return FALSE;
+	for (Int i = 0; i < m_slotCount; ++i)
+	{
+		Slot &s = m_slots[i];
+		if (s.queue.compareNoCase(d->m_queueType) != 0)
+			continue;
+		s.ra3Gate = s.what != nullptr && isCurrent(s) ? s.ra3Entry : 0;
+		if (goesUpInPlace(what, player))
+		{
+			Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
+			if (b == nullptr || b->getDisabledFlags().any())
+				return FALSE;
+			haltPlaced(b, halt);
+		}
+		if (s.what == nullptr || !s.what->isEquivalentTo(what) || s.held == halt)
+			return FALSE;
+		s.held = halt;
+		wake();
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/// 741020 / 7410F0 (E1): a building that is put out of work as it unpacks, or works again, asks the list it came from first; when that has one like it
+/// to hold, or to go on with, the building itself is left alone (the original's own oddity: an Allied one's yard halts the next one instead)
+Bool RA3ConstructionQueue::takesHalt(const Object *building, Bool halt)
+{
+	const Object *yard = ownStepsOn() ? TheGameLogic->findObjectByID(building->getProducerID()) : nullptr;
+	RA3ConstructionQueue *queue = yard != nullptr ? RA3ProductionUpdate::constructionQueueOf(yard) : nullptr;
+	return queue != nullptr && queue->hold757(building->getTemplate(), halt);
+}
+
+/// 7CE7A0 / 757CD0 (E1): a yard is put out of work by something its DisabledTypesToProcess does not have, or that is over. The building it is putting
+/// up (ACTIVATE_AFTER_UNPACK) is put out of work with it, by the same, and halts; low power is no matter for that one
+void RA3ConstructionQueue::noteDisabled(Object *yard, DisabledType type, Bool on)
+{
+	RA3ConstructionQueue *queue = yard != nullptr && ownStepsOn() ? RA3ProductionUpdate::constructionQueueOf(yard) : nullptr;
+	if (queue == nullptr || RA3ProductionUpdate::of(yard)->getDisabledTypesToProcess().test(type) || (on && queue->m_outOfWork))
+		return;
+	queue->m_outOfWork = on;
+	if (type == DISABLED_UNDERPOWERED)
+		return;
+	for (Int i = 0; i < queue->m_slotCount; ++i)
+	{
+		Slot &s = queue->m_slots[i];
+		Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
+		if (b == nullptr || !ra3ActivateAfterUnpack(b->getTemplate()))
+			continue;
+		if (!on)
+		{
+			b->clearDisabled(type);
+			queue->hold757(b->getTemplate(), FALSE);
+			continue;
+		}
+		const RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b);
+		if (s.what == nullptr || !queue->isCurrent(s) || (u != nullptr && u->ra3YardPaused()))
+			continue;
+		b->setDisabled(type);
+		queue->ra3CancelOrPause(s, 2, FALSE);
 	}
 }
 
@@ -895,7 +1063,7 @@ Bool RA3ConstructionQueue::ra3Resume757(const ThingTemplate *what)
 	if (s.ra3Placed != INVALID_ID && player && what->calcTimeToBuild(player) <= 0)
 		if (Object *b = TheGameLogic->findObjectByID(s.ra3Placed))
 			if (RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b))
-				if (u->ra3YardPaused())
+				if (u->ra3YardPaused() && !(ownStepsOn() && b->getDisabledFlags().any()))
 				{
 					if (RA3WallPiece::wallBuilderConnectOn())
 						if (RA3WallPiece *wp = RA3WallPiece::of(b))
@@ -913,17 +1081,29 @@ Bool RA3ConstructionQueue::ra3Resume757(const ThingTemplate *what)
 	return changed;
 }
 
-void RA3ConstructionQueue::ra3Cancel(Slot &s, Int a)
+/// 7993D0, 7ABA60, 6F4AB0 (E1): whatever is given up is announced to its player, whoever gave it up: he himself, the yard as it goes, or what
+/// it needs being gone. GGC_RA3_CANCEL_SAYS_OLD=1: only his own order
+static Bool saysCancelled(Int a, Bool ordered)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CANCEL_SAYS_OLD");
+	if (ownStepsOn() && !(old != nullptr && old[0] == '1'))
+		return TRUE;
+	return ordered && !(ownStepsOn() && a == 3);
+}
+
+/// (ordered: the player's own order)
+void RA3ConstructionQueue::ra3Cancel(Slot &s, Int a, Bool ordered)
 {
 	if (s.ra3Placed != INVALID_ID && ra3ActivateAfterUnpack(s.what))
 	{
-		ra3CancelOrPause(s, a);
+		ra3CancelOrPause(s, a, ordered);
 		return;
 	}
+	ordered = saysCancelled(a, ordered);
 	Player *player = getObject()->getControllingPlayer();
 	if (player && s.ra3Paid > 0)
-		player->getMoney()->deposit(s.ra3Paid, FALSE, FALSE);
-	if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
+		RA3Player::payBack(player, s.ra3Paid, FALSE, FALSE);
+	if (TheEva && player && ordered && saysCancelled(getObject()))
 		RA3Eva::get()->playRA3Of(s.what, "buildCancelled", player);
 	if (SkirmishAI *brain = player != nullptr && RA3ProductionUpdate::leavesLate() ? player->getSkirmishAI() : nullptr)
 		brain->onProductionCancelled(getObject(), s.what, (ProductionID)s.ra3Entry);
@@ -931,8 +1111,9 @@ void RA3ConstructionQueue::ra3Cancel(Slot &s, Int a)
 	refreshConstructing();
 }
 
-void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a)
+void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a, Bool ordered)
 {
+	ordered = saysCancelled(a, ordered);
 	Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
 	if (!b || b->isEffectivelyDead())
 	{
@@ -941,7 +1122,7 @@ void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a)
 		return;
 	}
 	RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b);
-	if (a != 3 && !(u && u->ra3YardPaused()))
+	if (a != 3 && !(a == 1 && u && u->ra3YardPaused()))		// (7ABA60)
 	{
 		if (RA3WallPiece::wallBuilderConnectOn())
 			if (RA3WallPiece *wp = RA3WallPiece::of(b))
@@ -959,8 +1140,8 @@ void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a)
 	const UnsignedInt back = (UnsignedInt)(Int)((double)s.ra3Paid * (double)ratio);
 	Player *player = getObject()->getControllingPlayer();
 	if (player && back > 0)
-		player->getMoney()->deposit(back, FALSE, FALSE);
-	if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
+		RA3Player::gain(player, back, FALSE, FALSE);		// (7ABA60 gives it as the kind 15, not 9: an income in the tally)
+	if (TheEva && player && ordered && saysCancelled(getObject()))
 		RA3Eva::get()->playRA3Of(s.what, "buildCancelled", player);
 	leave(s);
 	refreshConstructing();
@@ -975,6 +1156,8 @@ void RA3ConstructionQueue::leave(Slot &s)
 {
 	RA3ProductionUpdate::noteLeftYard(getObject(), s.queue);
 	ra3ClearSlot(s);
+	if (ownStepsOn())
+		getObject()->clearModelConditionState(MODELCONDITION_ACTIVELY_CONSTRUCTING);
 }
 
 /// 7BA770 (E1): a building is ready to be put down, or, one without a BuildTime, stands unpacked
@@ -992,6 +1175,7 @@ void RA3ConstructionQueue::ra3ClearSlot(Slot &s)
 	s.progress = 0;
 	s.held = FALSE;
 	s.ra3P = 0.0f;
+	s.ra3Done = FALSE;
 	s.ra3Cost = 0;
 	s.ra3Paid = 0;
 	s.ra3Placed = INVALID_ID;
@@ -999,7 +1183,7 @@ void RA3ConstructionQueue::ra3ClearSlot(Slot &s)
 
 void RA3ConstructionQueue::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 6;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	if (version >= 4)
@@ -1041,4 +1225,17 @@ void RA3ConstructionQueue::xfer( Xfer *xfer )
 	}
 	if (version >= 3)
 		xfer->xferUnsignedInt( &m_ra3StepFrame );
+	if (version >= 5)
+		xfer->xferBool( &m_outOfWork );
+	else
+		m_awake = TRUE;
+	for (Int i = 0; i < m_slotCount && i < MAX_QUEUES; ++i)
+		if (version >= 6)
+			xfer->xferBool( &m_slots[i].ra3Done );
+		else
+			m_slots[i].ra3Done = m_slots[i].ra3P >= 100.0f;
 }
+
+//-------------------------------------------------------------------------------------------------
+// GGC_RA3_YARD_STEPS_OLD=1, the older switches, Command & Conquer 3 and Kane's Wrath
+#include "RA3ConstructionQueueOld.inl"

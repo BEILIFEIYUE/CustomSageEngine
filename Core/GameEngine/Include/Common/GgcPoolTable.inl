@@ -477,8 +477,6 @@
 { "RA3DestroyObjectsUpdate", 32, 16 }, // Red Alert 3 objects taken off the map round an object (RA3PlayerPowers.h)
 { "RA3ParabolicCurveUpdate", 32, 16 }, // Red Alert 3 an airstrike's bomber (RA3PlayerPowers.h)
 { "RA3StrafeAreaUpdate", 32, 16 }, // Red Alert 3 a plane sent at a place (RA3PlayerPowers.h)
-{ "SageChronoSpecialPower", 32, 16 }, // C&C3 Mastermind teleport (SageChronoSpecialPower.h)
-{ "RA3ChronoUpdate", 32, 16 }, // C&C3 Mastermind teleport timer (RA3ChronoUpdate.h)
 { "RA3StoreObjectsSpecialPower", 32, 16 }, // Red Alert 3 StoreObjectsSpecialPower (RA3StoreObjectsSpecialPower.h)
 { "RA3TeleportStoredObjectsSpecialPower", 32, 16 }, // Red Alert 3 TeleportStoredObjectsSpecialPower (RA3TeleportStoredObjectsSpecialPower.h)
 { "RA3TeleportStoredObjectsUpdate", 32, 16 }, // Red Alert 3 TeleportStoredObjectsUpdate (RA3TeleportStoredObjectsUpdate.h)
@@ -1063,7 +1061,7 @@
 { "SageAIWaitState", 600, 32 },
 { "SageAIAttackFireWeaponState", 256, 32 },
 { "SageAIDeadState", 600, 32 },
-{ "SageAIEnterState", 600, 32 },
+{ "SageAIEnterState", 600, 32 }, { "SageAIMoveToAndEnterState", 64, 32 },
 { "SageAIExitState", 600, 32 },
 { "SageAIFaceState", 1200, 32 },
 { "SageAIDockMachinePool", 256, 32 },

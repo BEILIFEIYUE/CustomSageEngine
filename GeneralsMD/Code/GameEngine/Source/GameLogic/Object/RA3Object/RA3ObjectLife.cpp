@@ -54,9 +54,14 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/RA3MeleeTouch.h"
+#include "GameLogic/RA3PathGrid.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameClient/RA3DrawableExtension.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
@@ -224,6 +229,9 @@ void RA3ObjectExtension::giveUpBuilding()
 void RA3ObjectExtension::destroyed()
 {
 	Object *obj = m_object;
+	// (4EE150 -> 727890, E1) dead from now on, whatever took it away. GGC_RA3_DESTROY_DEAD_OLD=1: only if it died
+	if (!obj->isEffectivelyDead() && isNew( GGC_LOGIC_ENV("GGC_RA3_DESTROY_DEAD_OLD") ))
+		setDead( TRUE );
 	if (Object *holder = obj->m_containedBy)
 		if (holder->getContain())
 			if (ContainModuleInterface *contain = holder->findContainingModule( obj ))
@@ -382,6 +390,11 @@ void RA3ObjectExtension::killNow(DamageType type, DeathType death)
 		hitToDeath( type, death );
 		return;
 	}
+	if (isNew( GGC_LOGIC_ENV("GGC_RA3_HIT_KEPT_OLD") ))
+	{
+		hitToDeath( type, death );		// (a hit as any other: keepsHit)
+		return;
+	}
 	if (m_killKept)
 		return;
 	m_killKept = TRUE;
@@ -389,6 +402,92 @@ void RA3ObjectExtension::killNow(DamageType type, DeathType death)
 	m_keptDeathType = (Int)death;
 	m_keptFrame = TheGameLogic->getFrame() + 1;
 	m_keptOrder = TheRA3WeaponStore ? TheRA3WeaponStore->ra3TakeOrder() : 1;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (the same steps before every hit: 79EA10, 79EA50, 7A1730, 7A5810, 7A7310, 7A8DD0, 7AA890, 7ABDF0, 7AC690, 7AD680, 7AD830, 7ADDB0; E1) one that is
+	* UPDATING_AI (75: on in 7D9F10, off as that ends) is not hit now: the hit is put at the end of what waits for it, with a delay of 1. Asked of
+	* the one that is hit, not of who hits. Till then nothing of it has happened: no damage, no death, no score. Hits of 7D4740 and 7D8FA0 do not
+	* ask; neither can come from its own AI's update */
+Bool RA3ObjectExtension::keepsHit(const DamageInfo *damageInfo)
+{
+	if (!m_aiUpdating || !isNew( GGC_LOGIC_ENV("GGC_RA3_KILL_QUEUE_OLD") ) || !isNew( GGC_LOGIC_ENV("GGC_RA3_HIT_KEPT_OLD") ))
+		return FALSE;
+	KeptHit kept;
+	kept.hit = *damageInfo;
+	kept.weapon = RA3DamageWeaponScope::current();
+	kept.frame = TheGameLogic->getFrame() + 1;
+	kept.order = TheRA3WeaponStore ? TheRA3WeaponStore->ra3TakeOrder() : 1;
+	m_keptHits.push_back( kept );
+	static const Bool log = getenv("GGC_RA3_HITKEPT_LOG") != nullptr && getenv("GGC_RA3_HITKEPT_LOG")[0] == '1';
+	if (log)
+		fprintf( stderr, "[hitkept] f%u %u %s: %.1f of type %d, death %d, from %u%s\n", TheGameLogic->getFrame(), (unsigned)m_object->getID(),
+			m_object->getTemplate()->getName().str(), damageInfo->in.m_amount, (int)damageInfo->in.m_damageType, (int)damageInfo->in.m_deathType,
+			(unsigned)damageInfo->in.m_sourceID, damageInfo->in.m_kill ? ", kills" : "" );
+	return TRUE;
+}
+
+/*static*/ void RA3ObjectExtension::dueHits(const Object *obj, UnsignedInt now, std::vector<UnsignedInt> &orders)
+{
+	if (const RA3ObjectExtension *of = get( obj ))
+		for (const KeptHit &kept : of->m_keptHits)
+			if (now > kept.frame)
+				orders.push_back( kept.order );
+}
+
+/// (78E360, E1) a dead one's is dropped
+/*static*/ void RA3ObjectExtension::deliverKeptHit(Object *obj, UnsignedInt order)
+{
+	RA3ObjectExtension *of = get( obj );
+	if (of == nullptr)
+		return;
+	for (size_t i = 0; i < of->m_keptHits.size(); ++i)
+	{
+		if (of->m_keptHits[i].order != order)
+			continue;
+		KeptHit kept = of->m_keptHits[i];
+		of->m_keptHits.erase( of->m_keptHits.begin() + i );
+		if (obj->isEffectivelyDead() || obj->isDestroyed())
+			return;
+		const RA3DamageWeaponScope by( kept.weapon );
+		of->attemptDamage( &kept.hit );
+		return;
+	}
+}
+
+/*static*/ void RA3ObjectExtension::deliverKeptHits(Object *obj, UnsignedInt now)
+{
+	std::vector<UnsignedInt> orders;
+	dueHits( obj, now, orders );
+	for (UnsignedInt order : orders)
+		deliverKeptHit( obj, order );
+}
+
+/// a hit's own save leaves out what Red Alert 3 added to it
+void RA3ObjectExtension::xferKeptHits(Xfer *xfer)
+{
+	Int count = (Int)m_keptHits.size();
+	xfer->xferInt( &count );
+	if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_keptHits.clear();
+		m_keptHits.resize( count );
+	}
+	for (KeptHit &kept : m_keptHits)
+	{
+		xfer->xferUnsignedInt( &kept.frame );
+		xfer->xferUnsignedInt( &kept.order );
+		xfer->xferSnapshot( &kept.hit );
+		xfer->xferBool( &kept.hit.in.m_underAttackSilent );
+		xfer->xferAsciiString( &kept.hit.in.m_underAttackEva );
+		xfer->xferInt( &kept.hit.in.m_ra3SubType );
+		AsciiString weapon;
+		if (xfer->getXferMode() == XFER_SAVE && kept.weapon != nullptr)
+			weapon = kept.weapon->getName();
+		xfer->xferAsciiString( &weapon );
+		if (xfer->getXferMode() == XFER_LOAD)
+			kept.weapon = weapon.isNotEmpty() ? TheWeaponStore->findWeaponTemplate( weapon ) : nullptr;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -466,7 +565,8 @@ void RA3ObjectExtension::changeLayer(PathfindLayerEnum layer)
 {
 	if (layer == m_object->m_layer)
 		return;
-	TheAI->pathfinder()->removePos( m_object );
+	if (!RA3PathGrid::layerKeepsClaim())
+		TheAI->pathfinder()->removePos( m_object );
 	m_object->m_layer = layer;
 	TheAI->pathfinder()->updatePos( m_object, m_object->getPosition() );
 }
@@ -574,7 +674,14 @@ void RA3ObjectExtension::noteTriggerAreas()
 	if (!obj->isKindOf( KINDOF_IMMOBILE ) && (obj->isKindOf( KINDOF_INFANTRY ) || obj->isKindOf( KINDOF_VEHICLE )))
 		TheGameClient->notifyTerrainObjectMoved( obj );
 	if (obj->getAIUpdateInterface())
+	{
+		const RA3PathClaim *claim = RA3PathGrid::posClaimOf( obj );
+		const RA3PathClaim before = claim != nullptr ? *claim : RA3PathClaim();
 		TheAI->pathfinder()->updatePos( obj, obj->getPosition() );
+		claim = RA3PathGrid::posClaimOf( obj );
+		if (claim != nullptr && claim->isSet() && (claim->x != before.x || claim->y != before.y || claim->dir != before.dir || claim->layer != before.layer))
+			RA3MeleeTouch::noteMoved( obj );		// (6B1C90, 4EDE70, E1)
+	}
 
 	const UnsignedInt frame = TheGameLogic->getFrame();
 	if (obj->m_enteredOrExitedFrame != 0 && obj->m_enteredOrExitedFrame != frame)
@@ -711,6 +818,9 @@ void RA3ObjectExtension::applyMapProperties(Dict *properties)
 	}
 	applyMapUpgrades( properties );
 	obj->updateDrawableValuesFromMapProperties( obj->getDrawable(), properties );
+	const Real scale = RA3DrawableExtension::mapScale( properties );
+	if (scale != 1.0f && obj->getDrawable() != nullptr)
+		obj->getDrawable()->setInstanceScale( obj->getDrawable()->getInstanceScale() * scale );
 }
 
 //-------------------------------------------------------------------------------------------------

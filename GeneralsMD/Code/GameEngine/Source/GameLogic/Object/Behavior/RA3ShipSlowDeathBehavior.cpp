@@ -28,6 +28,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3ShipSlowDeathBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
@@ -172,8 +173,15 @@ UpdateSleepTime RA3ShipSlowDeathBehavior::update()
 		wreckFallStep();
 	if (!isSlowDeathActivated())
 		return UPDATE_SLEEP_FOREVER;
+	// (7D1EB0, E1) the slow death's own step first. GGC_RA3_SHIP_TURN_LAST_OLD=1: after the turn
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIP_TURN_LAST_OLD")))
+	{
+		shipTurn();
+		return RA3SlowDeathBehavior::update();
+	}
+	const UpdateSleepTime next = RA3SlowDeathBehavior::update();
 	shipTurn();
-	return RA3SlowDeathBehavior::update();
+	return next;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -233,7 +241,7 @@ void RA3ShipSlowDeathBehavior::wreckFallStep()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ShipSlowDeathBehavior::ra3WreckInherit(Object *wreck, const Object *source)
+void RA3ShipSlowDeathBehavior::ra3WreckInherit(Object *wreck, const Object *source, Real velocityScale)
 {
 	if (wreck == nullptr || source == nullptr || !ra3WreckFallOn())
 		return;
@@ -244,12 +252,18 @@ void RA3ShipSlowDeathBehavior::ra3WreckInherit(Object *wreck, const Object *sour
 	const RA3ShipSlowDeathBehaviorModuleData *d = sd->getRA3ShipSlowDeathBehaviorModuleData();
 	if (d->m_wreckDetonate < 0.0f || d->m_wreckFallAccel < 0.0f)
 		return;
+	// (7BF320, 777400, 7BB7D0, E1) VelocityScale times the speed its maker goes at (its locomotor's +56), 0.1 when that is nothing, along its
+	// front. (Its part up or down is not kept: a Kirov flies level.) GGC_RA3_WRECK_SPEED_OLD=1: the speed its maker could go at
+	const Bool goesAt = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WRECK_SPEED_OLD"));
 	Real speed = 0.0f;
-	if (const AIUpdateInterface *ai = source->getAIUpdateInterface())
+	if (goesAt)
+		speed = velocityScale * RA3PhysicsBehavior::ra3CarrierSpeed(source);
+	else if (const AIUpdateInterface *ai = source->getAIUpdateInterface())
 		speed = ai->getCurLocomotorSpeed();
 	if (speed == 0.0f)
 		speed = 0.1f;
-	const Coord3D *dir = source->getUnitDirectionVector2D();
+	const Coord3D front = goesAt ? RA3PhysicsBehavior::ra3Facing(source) : *source->getUnitDirectionVector2D();
+	const Coord3D *dir = &front;
 	sd->m_fallArmed = TRUE;
 	sd->m_fallSpeed = 0.0f;
 	sd->m_fallVelX = dir->x * speed;

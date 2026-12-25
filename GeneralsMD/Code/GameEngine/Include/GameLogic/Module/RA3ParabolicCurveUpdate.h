@@ -68,7 +68,7 @@ public:
 
 	/// OpenCNC (rules 4, E146 12-04, spec A: r46_result_A 2-(a); 746C60 / 73D8E0 / 7B9F60 / 7576E0, E1 + E2; claude_docs/chronopkg_1204.md)
 	/// the original's curve (a Red Alert 3 game of rules 4, GGC_RA3_PP_CURVE_OLD not 1): the target (T), the place it comes from (S:
-	/// PPW-2's nearest construction yard not made, the power's way or its maker's place: STAND-IN), the OCL's seconds and rolls
+	/// the nearest of its power's secondary objects, 7C8BB0, else its maker's place), the OCL's seconds and rolls
 	struct RA3Curve
 	{
 		Coord3D target, source, offset;

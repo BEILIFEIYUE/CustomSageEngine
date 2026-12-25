@@ -200,6 +200,8 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 			engineZ = Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER;
 	}
 	m_behaviorZ = engineZ;
+	m_ra3WalksAtHeight = !air && !seaLevel && zName != nullptr && strcmp( zName, "SURFACE_RELATIVE_HEIGHT" ) == 0;
+	m_ra3WalkHeight = m_ra3WalksAtHeight ? f( "PreferredHeight" ) : 0.0f;
 	m_ra3NoMotiveZ = zName != nullptr && strcmp( zName, "NO_MOTIVE_FORCE" ) == 0;
 
 	LocomotorAppearance engineApp = LOCO_TREADS;

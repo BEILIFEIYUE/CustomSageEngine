@@ -65,6 +65,12 @@ class RA3TargetRecord
 public:
 	/// Red Alert 3's (and Uprising's) rules. GGC_RA3_CHOOSER_OLD=1: the looks as before, by AIUpdateInterface::getNextMoodTarget
 	static Bool on();
+	/// PICK_STAYS: an attack of its own leaves what it picked its pick. GGC_RA3_PICK_STAYS_OLD=1: it is given to all as an order's is, as before
+	static Bool pickStays();
+	/// a passenger told to fire at the ground has the point for its target, and no order (82CB60, 6DDBF0). GGC_RA3_PASSENGER_POINT_OLD=1: an order, as before
+	static Bool passengersKeepPlace();
+	/// (7AF7B0 over 7AE610) it may attack that one by itself: from where it is, or after a move it may make by itself
+	static Bool mayAttackByItself( const Object *obj, const Object *target );
 
 	/// turret, above: a turret's, with its unit's (nullptr: the unit has none)
 	RA3TargetRecord( const Object *owner, const RA3TargetChooserData &data, const RA3TurretAI *turret, RA3TargetRecord *above );
@@ -106,6 +112,7 @@ public:
 	/// (837270) the first of these, in its order, that is a target at all; they are left in that order
 	Object *firstOf( std::vector<Object *> &among ) const;
 	Bool takes( const Object *target ) const { return acceptable( target ); }
+	Bool inReach( const Object *target ) const;	///< 7F2B40, 7FE210
 
 	void xfer( Xfer *xfer );
 
@@ -124,7 +131,6 @@ private:
 	void count( UnsignedInt frames );															///< 837E90's a2, once a frame
 	Bool isCandidate( const Object *target, Look look, Real vision ) const;						///< 80E700, 80E250
 	Bool within( const Object *target, Real distance ) const;									///< 719040
-	Bool inReach( const Object *target ) const;													///< 7F2B40, 7FE210
 	Bool inArc( const Object *target ) const;													///< 7F2940
 	Bool takeGiven();																			///< 835610
 	void lookForOne();																			///< 8378F0

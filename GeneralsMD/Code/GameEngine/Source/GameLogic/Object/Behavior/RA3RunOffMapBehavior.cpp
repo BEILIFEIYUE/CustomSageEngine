@@ -81,9 +81,9 @@ Bool ra3RunOffOnceOn()
 }
 } // namespace
 
-/** (7A2790 E1) to the data's waypoint, else 1000 ahead of where it faces, on the ground there. One that does not fly has to have a way
+/** (7A2790 E1) to the place given, else the data's waypoint, else 1000 ahead of where it faces, on the ground there. One that does not fly has to have a way
 	there: with none it dies on the spot, a kill of whoever hurt it last. The order takes it past the edge and away (command 52) */
-void RA3RunOffMapBehavior::leaveNow()
+void RA3RunOffMapBehavior::leaveNow( const Coord3D *to )
 {
 	Object *obj = getObject();
 	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
@@ -91,7 +91,9 @@ void RA3RunOffMapBehavior::leaveNow()
 		return;
 	const RA3RunOffMapBehaviorModuleData *d = getRA3RunOffMapBehaviorModuleData();
 	const Waypoint *named = d->m_waypointName.isNotEmpty() ? TheTerrainLogic->getWaypointByName(d->m_waypointName) : nullptr;
-	if (named != nullptr)
+	if (to != nullptr)
+		m_goalPos = *to;
+	else if (named != nullptr)
 		m_goalPos = *named->getLocation();
 	else
 	{

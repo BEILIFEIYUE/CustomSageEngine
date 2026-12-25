@@ -21,7 +21,9 @@
 #include "PreRTS.h"
 
 #include "Common/INI.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
@@ -120,11 +122,14 @@ void RA3TemporaryOwnerSpecialPower::doSpecialPowerAtObject( Object *obj, Unsigne
 		return;
 	m_ownerBefore = before->getPlayerIndex();
 	emptyBuilding( target );
-	defectTo( target, player->getDefaultTeam() );
+	defectTo( target, RA3Player::givenTeam( player ) );
 	// (one in a container, being built or sold stays as it is, 7AEDB0 / 650DC4; the originals go on all the same: held, and
 	// giving it back does nothing, it is its first player's still)
 	if (AIUpdateInterface *ai = target->getAI())
-		RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_PLAYER );
+		{
+			const RA3Orders::AsCommand asCommand;	// (7CB280 -> 787500)
+			RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_PLAYER );
+		}
 	// (7CB280's +780 -> +52; 5CC361) one that was its player's to begin with stays
 	if (RA3ObjectExtension::firstOwner( target ) != player->getPlayerIndex())
 		m_controlled = target->getID();
@@ -182,12 +187,15 @@ void RA3TemporaryOwnerSpecialPower::release()
 		held->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
 		return;
 	}
+	// (7B6410, E1) who sits in it by then stays there, whosever he is; only a building is emptied (below). GGC_RA3_RETURN_RIDERS_OLD=1: they
+	// are turned out
+	const Bool ridersStay = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_RETURN_RIDERS_OLD" ) );
 	// one in a building: out of it, once it is its first player's again
 	Object *in = held->getContainedBy();
 	if (in != nullptr && in->isKindOf( KINDOF_STRUCTURE ))
 	{
 		if (RA3ObjectExtension::keepsItsOrders())		// (7B6410: it defects there too)
-			RA3ObjectExtension::defectWith( held, before->getDefaultTeam(), 0, TRUE, FALSE );
+			RA3ObjectExtension::defectWith( held, RA3Player::givenTeam( before ), 0, TRUE, FALSE, !ridersStay );
 		else
 			held->setTeam( before->getDefaultTeam() );
 		if (const CC3HordeContain *squad = CC3HordeContain::of( held ))
@@ -196,11 +204,17 @@ void RA3TemporaryOwnerSpecialPower::release()
 					member->setTeam( before->getDefaultTeam() );
 		setSlaveStatus( held, FALSE );
 		if (AIUpdateInterface *ai = held->getAI())
-			RA3Orders::aiExit( ai, RA3Orders::ORIGIN_EFFECT, in, CMD_FROM_AI );
+			{
+				const RA3Orders::AsCommand asCommand;	// (7B6410 -> 787500)
+				RA3Orders::aiExit( ai, RA3Orders::ORIGIN_EFFECT, in, CMD_FROM_AI );
+			}
 	}
 	else
 	{
-		defectTo( held, before->getDefaultTeam() );
+		if (ridersStay)
+			RA3ObjectExtension::defectWith( held, RA3Player::givenTeam( before ), 0, FALSE, FALSE, FALSE );
+		else
+			defectTo( held, before->getDefaultTeam() );
 		setSlaveStatus( held, FALSE );
 	}
 	emptyBuilding( held );

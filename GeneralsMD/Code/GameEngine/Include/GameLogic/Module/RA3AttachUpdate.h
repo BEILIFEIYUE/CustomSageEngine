@@ -236,6 +236,8 @@ public:
 	/// (70D990) where it would stick on that one
 	void stickPlace(const Object *parent, Coord3D &out) const;
 	ObjectID getParentID() const { return m_parent; }
+	/// 6DE1B0: that is the one obj was told to attach to (+48). GGC_RA3_ASSIGNED_INSIDE_OLD=1: never
+	static Bool ra3ToldToTake(const Object *obj, const Object *target);
 	/// (R6.6 (3)) on its way to a parent it chose
 	Bool isGoingTo() const { return m_goingTo != INVALID_ID; }
 	/// OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-19 / R39B-34, E1 + E3) the original's status 102 (7980F0 / 7A9BE0):
@@ -255,7 +257,8 @@ public:
 	static Bool activeAbsorbDroneRatioOf(const Object *obj, Real &outRatio);
 	static Bool ra3AbsorbOn();	///< (E214) a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_ABSORB_OLD not 1
 	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0, E1) replaceSelf: the replaced one's attachments with
-	/// TRANSFER_ON_REPLACE_SELF told to take the new one (ra3Assign; STAND-IN: found in the object list's order, ours has no parent's list)
+	/// TRANSFER_ON_REPLACE_SELF told to take the new one (ra3Assign), in the object list's order (7D8FA0: in that of the replaced one's list of
+	/// them, +1208; what the data gives that flag, the chrono marker, the vision observer and the kickback helper, does the same either way)
 	static void ra3TransferOnReplace(Object *oldObj, Object *newObj);
 	/// OpenCNC (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 7AEDB0 -> 7B7CA0, E1 + E2) synchronous defection of attached/chosen DEFECT_WHEN_PARENT_DEFECTS children
 	static void ra3OnParentTeamChanged(Object *parent, Team *newTeam);
@@ -263,12 +266,13 @@ public:
 	static Bool ra3AttachDieSyncOn();
 	static void ra3OnParentDied(Object *parent, const DamageInfo *damageInfo);
 	/// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1) told to take that parent: kept (+0x30), the parent's ParentStatus on at once;
-	/// taken at its next update (ra3PickAssigned). STAND-IN: one without a parent is not run at once, woken
+	/// one that has none, chosen or taken, runs its update at once, and then not again this frame; else taken at its next update (ra3PickAssigned).
+	/// GGC_RA3_ATTACH_AT_ONCE_OLD=1: always at its next update
 	void ra3Assign(Object *target);
 	/// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0, E1) ra3Assign, and one without a chosen parent (+0x2C) takes it at
 	/// once: 73B5E0 runs its update then, whose first step (7980F0 -> 797AF0's assigned way) is ra3PickAssigned, run here alone; its update
-	/// not run again this frame (setWakeTick(next frame): m_ra3PickedAtOnce). STAND-IN: the rest of that update (the follow's first
-	/// order) at its next frame's update
+	/// not run again this frame (setWakeTick(next frame): m_ra3PickedAtOnce). The same as ra3Assign now; GGC_RA3_ATTACH_AT_ONCE_OLD=1: only the
+	/// picking at once, the rest of that update (the follow's first order) at its next frame's
 	void ra3AssignAtOnce(Object *target);
 	Bool ra3Flags2On() const;	///< (E214) RA3Flags given, a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_FLAGS2_OLD not 1
 

@@ -73,11 +73,7 @@ struct TeamMembers
 	explicit TeamMembers(const AsciiString &raw) : team(teamOf(raw)), found(team != nullptr)
 	{
 		if (team)
-		{
-			for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
-				if (it.cur())
-					all.push_back(it.cur());
-		}
+			all = RA3Team::membersInOrder(team);
 		else if (RA3AI::campaignSkirmishAINew())
 			found = RA3AIPlayer::collectAITeamMembers(raw.str(), all) != FALSE;
 	}
@@ -217,14 +213,14 @@ Bool condDestroyedByType(const RA3ScriptCondition *)
 	return FALSE;
 }
 
-/// 0x592F80
+/// 0x592F80: where it is itself, also inside something
 Bool condNamedInsideArea(const RA3ScriptCondition *c)
 {
 	const Object *u = unitOrRemains(paramStr(c, 0));
 	PolygonTrigger *area = resolveTriggerArea(paramStr(c, 1));
 	if (!u || !area)
 		return FALSE;
-	const Coord3D at = effectiveObjectPosition(u);
+	const Coord3D at = mostUsedOn() ? *u->getPosition() : effectiveObjectPosition(u);
 	ICoord3D cell;
 	cell.x = static_cast<Int>(at.x);
 	cell.y = static_cast<Int>(at.y);
@@ -803,7 +799,9 @@ Bool typeInArea(const RA3ScriptCondition *c, Bool finished)
 	Int n = 0;
 	forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
 	{
-		if (!obj->isEffectivelyDead() && !obj->isKindOf(KINDOF_INERT) && isExactlyOfType(obj, paramStr(c, 3)) && obj->isInside(area)
+		// (0x568E60) a dead one does not count, unless it is a crate
+		const Bool counts = !obj->isEffectivelyDead() || (mostUsedOn() && objectMatchesKindOfName(obj, "CRATE"));
+		if (counts && !obj->isKindOf(KINDOF_INERT) && isExactlyOfType(obj, paramStr(c, 3)) && obj->isInside(area)
 			&& (!finished || obj->getConstructionPercent() == CONSTRUCTION_COMPLETE))
 			++n;
 	});
@@ -1081,10 +1079,8 @@ Bool condTeamCanPath(const RA3ScriptCondition *c)
 {
 	Team *team = teamOf(paramStr(c, 0));
 	const Waypoint *wp = TheTerrainLogic->getWaypointByName(paramStr(c, 1));
-	const Object *unit = nullptr;
-	if (team)
-		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done() && !unit; it.advance())
-			unit = it.cur();
+	const std::vector<Object *> members = RA3Team::membersInOrder(team);
+	const Object *unit = members.empty() ? nullptr : members.front();
 	if (!unit || !unit->getAI() || !wp)
 		return FALSE;
 	RA3Pathfinder *pf = RA3Pathfinder::get();
@@ -1241,8 +1237,8 @@ Bool canUsePowerNow(const Object *obj, const RA3SpecialPowerTemplate *sp)
 	return power && power->isReady() && RA3SpecialPowerModule::ra3TargetValid(obj, sp, nullptr, nullptr, nullptr, TRUE);
 }
 
-/** 0x594BA0: a look that finds it not ready, not to be used now (0x83FA00) or not there at all is good till it will be ready, for 10 seconds at
-	* most; one at a unit that is not finished or disabled is not. GGC_RA3_SCRIPT_SEEN_OLD=1: a look every time */
+/** 0x594BA0: a unit that does not have the power at all is not looked at again for 10 seconds; one that has it, but it is not ready or not to be used
+	* now (0x83FA00), is asked every time (0x594C98), and so is one that is not finished or disabled. GGC_RA3_SCRIPT_SEEN_OLD=1: a look every time */
 Bool condUnitPowerReady(const RA3ScriptCondition *c)
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -1255,6 +1251,8 @@ Bool condUnitPowerReady(const RA3ScriptCondition *c)
 		return FALSE;
 	const RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(u, sp);
 	UnsignedInt look = now + 10 * LOGICFRAMES_PER_SECOND;
+	if (power != nullptr && recheckedOn())
+		return power->isReady() && RA3SpecialPowerModule::ra3TargetValid(u, sp, nullptr, nullptr, nullptr, TRUE);
 	if (power && RA3SpecialPowerModule::ra3TargetValid(u, sp, nullptr, nullptr, nullptr, TRUE))
 	{
 		if (power->isReady())

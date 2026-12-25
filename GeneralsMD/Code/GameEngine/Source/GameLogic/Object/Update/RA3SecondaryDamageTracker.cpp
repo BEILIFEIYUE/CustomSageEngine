@@ -64,9 +64,9 @@ bool ra3SdtEnterOn()
 
 // (rules 4, E187 12-07, NBM-7; 727AC0 -> 6F6040, E1 + E2: every module of the SpecialAbilityUpdate family shares them) the object's abilities
 // in their unpacking .. packing up (the ability machine's 99 .. 102) called off: ours RA3SpecialAbilityUpdate (its STATE_UNPACK / STATE_PACK)
-// and RA3ToggleAbilityUpdate (its unpacking / packing up), one packing up whose power has no reload going on. STAND-IN: the family's
-// others of ours (RA3EjectPassengersUpdate, RA3TimeBeltUpdate ...) not (their stages not mapped, E0); the abilities before the toggles,
-// not in the object's module order
+// and RA3ToggleAbilityUpdate (its unpacking / packing up), one packing up whose power has no reload going on. The family's
+// others are RA3SpecialAbilityUpdate's children (RA3EjectPassengersUpdate among them): in the first pass. Still not the original's: the
+// abilities before the toggles, not in the object's module order
 void ra3CancelAbilities(Object *obj)
 {
 	const Bool sa = RA3SpecialAbilityUpdate::ra3CancelForFreeze(obj);
@@ -275,19 +275,10 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		// the disabling, as there: its abilities unpacking .. packing up called off (ra3CancelAbilities). GGC_RA3_SDT_ENTER_OLD=1: not
 		if (e.cancel && ra3SdtEnterOn())
 			ra3CancelAbilities(obj);
-		// (round 26 D 26.6.5) the original's data has the full freeze level OnEnterDisable (BaseVehicle.xml 93-124); which
-		// disabled type the SecondaryDamageTracker sets is in code not exported (round 27); Red Alert 3 has no SUBDUED:
-		// DISABLED_SUBDUED is a stand-in (another type would move rules 3: the user's decision); UNDER_FROZEN does not
-		// become a disabled type itself. OnEnterCancelSpecialAbilities: not done. (Round 27 D 27.5.1, E1 + E2) 74F200 and
-		// 7B2580 do not set disabled (a module's own update: its +620 is an object id it turns to, not Object+620);
-		// OnEnterDisable is a bool (SecondaryDamageTracker.xsd 18), so the type is fixed in the code: still to come from the
-		// original (the tracker's update)
-		// (rules 4, E187 12-07; r28 B 28.6.1, R44C-11, E1 + E2) the original's own: 7CEAB0 sets 7AE860(1 = USER_PARALYZED, 0x3FFFFFFF)
-		// entering a level with OnEnterDisable and 745A50(1) leaving it (74F200 above is not it, R44C-11); ours stays DISABLED_SUBDUED
-		// (STAND-IN, r28 8.5 not done); OnEnterCancelSpecialAbilities and DIE_ON_ENTER: above (NBM-7)
-		// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) still the SUBDUED slot, read as type 1 USER_PARALYZED
-		// (ours PARALYZED) by the readers that tell them apart (RA3ObjectExtension::freezeTypeOn: status 145, no tint, a tech source, a prerequisite,
-		// the unpack / magnet masks; not SUBDUED's own tests); GGC_RA3_FREEZE_TYPE_OLD=1: SUBDUED's ways, as before
+		// (7CEAB0 E1) disabled as type 1, USER_PARALYZED, for as long as the level lasts. DISABLED_SUBDUED is the slot that type has here
+		// (RA3ObjectExtension::userParalyzed; the importer puts USER_PARALYZED of the data there too): no stand-in. Who asks for it: the containers
+		// that take nobody in then (6E84E0, 6E8CC0, 71F570, 6E87D0, 7673A0: RA3OpenContain::isParalyzed). GGC_RA3_FREEZE_TYPE_OLD=1: Zero Hour's
+		// SUBDUED in all it does
 		if (e.disable)
 		{
 			obj->setDisabled(DISABLED_SUBDUED);
@@ -403,6 +394,13 @@ void RA3SecondaryDamageTracker::add(Object *obj, Real amount)
 		// (R11.1 (2)) Red Alert 3's HAS_SECONDARY_DAMAGE while there is any
 		RA3WeaponStatuses::setByEngine(obj, "HAS_SECONDARY_DAMAGE", t->m_amount > 0.0f);
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SecondaryDamageTracker::isFrozen(const Object *obj)
+{
+	const RA3SecondaryDamageTracker *t = of(obj);
+	return t != nullptr && t->m_frozen;
 }
 
 //-------------------------------------------------------------------------------------------------

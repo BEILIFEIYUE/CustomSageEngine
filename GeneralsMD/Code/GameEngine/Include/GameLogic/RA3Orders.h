@@ -74,6 +74,28 @@ Bool givingModuleOrder();
 /// (S-B = SM-04 W-3a step 1) TRUE while the drones give their own order here (ORIGIN_SLAVE: RA3Drones): the orders the
 /// repeated-command filter drops in its first step (AIUpdateInterface::ra3DupDrops)
 Bool givingSlaveOrder();
+/// TRUE while a unit's ability gives it an order (ORIGIN_ABILITY), but not its approach, which is no command (73F6E0)
+Bool givingAbilityOrder();
+/// While one is there, an order given is one of those the original builds and hands to 787500 (54B0A0, 571D90 and the like): 6EFC50 looks at
+/// it, and it is the unit's last command. GGC_RA3_DUPCMD_SITES_OLD=1: not
+class AsCommand
+{
+public:
+	AsCommand();
+	~AsCommand();
+	AsCommand( const AsCommand & ) = delete;
+	AsCommand &operator=( const AsCommand & ) = delete;
+};
+Bool givingCommand();
+/// While one is there, an order is OpenCNC's own means, and none of the original's
+class NoCommand
+{
+public:
+	NoCommand();
+	~NoCommand();
+	NoCommand( const NoCommand & ) = delete;
+	NoCommand &operator=( const NoCommand & ) = delete;
+};
 Bool givingAttachOrSlaveOrder();
 /// OpenCNC (Red Alert 3, 2026-11-04): TRUE while the skirmish AI player (RA3AIPlayer / RA3AIStrategy) gives an order here
 /// (ORIGIN_AI_PLAYER): AIUpdateInterface::privateMoveToPosition takes its move as an order, not as a state's own move
@@ -109,7 +131,14 @@ void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D 
 void aiHuntOld(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
 /// the computer's orders to several units at once, as a player's messages: 532 a move, 556 a move in formation to face an angle, 528 getting in
 void aiGroupMove(const std::vector<ObjectID> &units, const Coord3D &to, const Player *by);
-void aiGroupForm(const std::vector<ObjectID> &units, const Coord3D &to, Real facing, const Player *by);
+/// 556; attack: fighting on the way; formation: the selection template (RA3Formation), -1: the one for so many. No units: those the player selected last (aiSelected, or an order to a group), as a message without a 501 before it
+void aiGroupForm(const std::vector<ObjectID> &units, const Coord3D &to, Real facing, const Player *by, Bool attack = FALSE, Int formation = -1);
+void aiSelected(const std::vector<ObjectID> &units, const Player *by);		///< 501 by itself
+void aiGroupAttack(const std::vector<ObjectID> &units, const Object *target, const Player *by);	///< 525
+void aiGroupCollect(const std::vector<ObjectID> &units, const Object *crate, const Player *by);	///< 529: they go and fetch it
+void aiGroupReverse(const std::vector<ObjectID> &units, const Coord3D &to, const Player *by);	///< 566: there backwards
+void aiGroupStop(const std::vector<ObjectID> &units, const Player *by);		///< 538
+void aiGroupDock(const std::vector<ObjectID> &units, const Object *dock, const Player *by);	///< 530, 584
 void aiGroupEnter(const std::vector<ObjectID> &units, const Object *target, const Player *by);
 void aiEnter(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource);
 void aiExit(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource);

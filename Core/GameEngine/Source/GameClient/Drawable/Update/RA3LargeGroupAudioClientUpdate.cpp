@@ -22,7 +22,12 @@
 #include "Common/GameAudio.h"
 #include "Common/INI.h"
 #include "Common/Xfer.h"
+#include "Common/RandomValue.h"
+#include "Common/SageGame.h"
+#include "GameClient/ClientRandomValue.h"
 #include "GameClient/Drawable.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 namespace
 {
@@ -91,6 +96,16 @@ void RA3LargeGroupAudioClientUpdate::clientUpdate()
 	const Drawable *draw = getDrawable();
 	if (!draw || !TheAudio)
 		return;
+	// (878A30, 877690, E1) every FramesBetweenUpdatesMin (3) + 1 frames and up to FramesBetweenUpdatesVariation (2) more: no object of the data
+	// has others. (That it says nothing while nothing changed makes no difference here.) GGC_RA3_LARGE_GROUP_PACE_OLD=1: every client frame
+	static const Bool s_old = getenv("GGC_RA3_LARGE_GROUP_PACE_OLD") != nullptr && getenv("GGC_RA3_LARGE_GROUP_PACE_OLD")[0] == '1';
+	if (!s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame())
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		if (now < m_nextUpdate)
+			return;
+		m_nextUpdate = now + 3 + 1 + GameClientRandomValue(0, 2);
+	}
 	const RA3LargeGroupAudioClientUpdateModuleData *d = getRA3LargeGroupAudioClientUpdateModuleData();
 	if (!d->m_largeGroupKeys.empty() && TheRA3LargeGroupAudioUpdate)
 	{

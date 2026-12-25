@@ -260,7 +260,7 @@ void RA3ShieldSphereUpdate::setStatus(Bool on)
 	// ra3SelectionDugIn's cursor: test10's status 52 taken for 51 too, E0). (E255 12-13, the fourth cycle's no. 5: R51-86, R51C-86-1 /
 	// -2, r51_result_C-cont2, E2: 727370's jump table has a branch for the messages 2 / 90 / 122 / 190 only, and the command gate 717410
 	// reads KindOf 4, not status 51; R47B-10's "717410 drops it for IMMOBILE" was the KindOf) the message 51 not sent: the original's goes
-	// to nothing, so ours is the same: no longer a STAND-IN (the comment only). A move under way: held from the next frame, on after it
+	// to nothing, so ours is the same: settled. A move under way: held from the next frame, on after it
 	// is down (R51C-86-4: doLocomotor's gate). GGC_RA3_SHIELD_IMMOBILE_OLD=1 (and rules 2 / 3): none, as before
 	if (isYurikoReflectShield())
 		RA3WeaponStatuses::set(obj, "SHIELDED", on);
@@ -447,15 +447,26 @@ Bool RA3ShieldSphereUpdate::absorbs(const Object *victim, const DamageInfo *dama
 	where it went in and goes off there. STAND-IN: the sphere's middle the owner's position (no PositionOffset), its radius ours
 	(getRadius), a step that starts inside not caught (6F5930's case not read); used by the falling bombs only (DumbProjectileBehavior) */
 // (E249 12-13, the third cycle's group 2 no. 20 L9: t50a s = r50_t50a_result_B R50TB-21, E3: the shield on in its frame; 1379, inside
-// the sphere as it went up, not caught, 1380-1384 caught) a step that starts inside not caught: the original's, no longer a STAND-IN
+// the sphere as it went up, not caught, 1380-1384 caught) a step that starts inside not caught: the original's, settled
 // (the comment only); (E255 12-13, the fourth cycle's no. 5: R51-33 / R51TA-10 / R51TA-11, r51_result_C, r51_trace_a s, E2 + E3: t51a's
 // Athena 1376 stood still, the fit takes only its own z 210; R = 50 + 150 x (2000 - taken) / 2000) the middle (the owner's position, the
-// Athena's data has no PositionOffset) and the radius' rule (getRadius' ra3AbsorbOn way) are the original's too: no longer STAND-INs (the
+// Athena's data has no PositionOffset) and the radius' rule (getRadius' ra3AbsorbOn way) are the original's too: settled (the
 // comment only; the falling bombs' sweep here is BOMB-9's ra3SweepShot's stand-in all the same)
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::rauSurfaceHit(const Coord3D &from, const Coord3D &to, Coord3D &hit) const
 {
 	return ra3SegmentSphere(ra3Middle(), getRadius(), from, to, hit);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ShieldSphereUpdate::ra3EndsOnShield(const Object *target, const Coord3D &from, const Coord3D &to, Coord3D &hit)
+{
+	// (6DD5C0 -> 6E6B40, E1) its first protector; a black hole armor is in no table of spheres
+	const std::vector<ObjectID> *protectors = RA3WeaponStatuses::protectors(target);
+	if (protectors == nullptr || protectors->empty())
+		return FALSE;
+	const RA3ShieldSphereUpdate *shield = findActiveShieldOn(TheGameLogic->findObjectByID((*protectors)[0]));
+	return shield != nullptr && ra3SegmentSphere(shield->ra3Middle(), shield->getRadius(), from, to, hit);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -62,6 +62,8 @@ public:
 	void beginLoad( Real worth );
 	/// (71C890) more of the last load, as far as there is room
 	void addLoad( Int units );
+	/// (7043D0) the last load is that much, as far as there is room
+	void setLastLoad( Int units );
 	/// (sum over +36) the units it carries
 	Int getLoad() const;
 	/// (74BEA0) so many units out, the first load first: what they are worth
@@ -70,6 +72,9 @@ public:
 	void clearLoad() { m_loads.clear(); }
 	/// (723E30) the last load thrown away. Its worth in units
 	Int dumpLoad();
+	/// (+32; 7F3F00) the dock, a mine or a refinery, whose place it went to last
+	void setLastDock( ObjectID dock ) { m_lastDock = dock; }
+	ObjectID getLastDock() const { return m_lastDock; }
 	/// (71C8D0) its look by its load
 	void showLoad();
 
@@ -122,6 +127,7 @@ private:
 	void trimLastLoad();
 
 	std::vector<Load> m_loads;				///< (+36)
+	ObjectID m_lastDock = INVALID_ID;		///< (+32)
 	SupplyTruckStateMachine *m_legacyStateMachine = nullptr;	///< (GGC_RA3_MINER_OLD)
 	ObjectID m_preferredDock = INVALID_ID;
 	Int m_numberBoxes = 0;					///< (GGC_RA3_QUEUE_DOCK_OLD)

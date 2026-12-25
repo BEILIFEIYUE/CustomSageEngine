@@ -31,10 +31,12 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3OreMinerBehavior.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/PartitionManager.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -255,7 +257,8 @@ void RA3OreNodeBehavior::ra3LoadStep()
 	}
 }
 
-/// (81F620's last frame, 71C990) the miner's load made up to the whole; the node is that much poorer with nobody there to have it, too
+/// (81F620's last frame, 71C990, E1) the miner's load is the whole, also for one that came halfway, another having left; the node is that
+/// much poorer with nobody there to have it, too. GGC_RA3_ORE_LAST_LOAD_OLD=1: only what the steps left out, whoever got them, as before
 void RA3OreNodeBehavior::ra3LoadDone()
 {
 	const RA3OreNodeBehaviorModuleData *d = getRA3OreNodeBehaviorModuleData();
@@ -265,7 +268,10 @@ void RA3OreNodeBehavior::ra3LoadDone()
 	{
 		AIUpdateInterface *ai = miner->getAIUpdateInterface();
 		SupplyTruckAIInterface *truck = ai != nullptr ? ai->getSupplyTruckAIInterface() : nullptr;
-		if ( truck != nullptr && truck->gainOneBox( left ) && ra3LoadWorth() > m_valueGiven )
+		RA3OreMinerBehavior *load = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ORE_LAST_LOAD_OLD") ) ? RA3OreMinerBehavior::of( miner ) : nullptr;
+		if ( load != nullptr )
+			load->setLastLoad( ra3LoadWorth() );
+		else if ( truck != nullptr && truck->gainOneBox( left ) && ra3LoadWorth() > m_valueGiven )
 			truck->addCargoValue( ra3LoadWorth() - m_valueGiven );
 		miner->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
 		m_loadedMiner = miner->getID();

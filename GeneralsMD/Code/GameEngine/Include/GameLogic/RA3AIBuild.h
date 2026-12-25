@@ -81,6 +81,7 @@ public:
 
 	// what others tell it
 	void notePaid( const ThingTemplate *what, Bool upgrade, UnsignedInt amount );	///< (8878E0) for what is being made
+	void notePowerPaid( UnsignedInt amount );
 	void noteKill( const Object *killer, const Object *victim );	///< (857890)
 	void noteLoss( const Object *victim );					///< (84DF90)
 	void noteBuilt( const ThingTemplate *what );
@@ -100,6 +101,8 @@ public:
 	/// (893320, 892E50) the middle of the base those criteria take (none given: the newest that it has not captured); FALSE: none
 	Bool baseBy( const Sage::XmlView &criteria, const Coord3D &from, Coord3D &at ) const;
 	Bool baseBy( const RA3AI::TargetDef &def, Coord3D &at ) const;		///< by the heuristic's BaseSelection
+	UnsignedInt baseNumberBy( const Sage::XmlView &criteria, const Coord3D &from ) const;	///< 0: none
+	Bool baseNumbered( UnsignedInt number, Coord3D &at ) const;		///< that base's middle; FALSE: it is gone
 	Bool mainBaseAttacked() const;							///< (895D70)
 	Bool nearbyNodesFull() const;							///< (895B30)
 	Int nodesHeld() const;									///< (8824F0)
@@ -109,10 +112,15 @@ public:
 	Bool noYard() const { return m_noYard; }
 	/// (8D0590) where one unpacks that a state places (UnpackBuildingPlacement), and how it is turned; FALSE: nowhere now
 	Bool placeToUnpack( Object *unit, const ThingTemplate *building, const RA3AI::TargetDef &def, Coord3D &at, Real &angle );
-	void unpackCores();										///< its nanocores and MCVs sent to where they unpack
+	void unpackCores();										///< its nanocores and MCVs sent to where they unpack (GGC_RA3_AI_TACTICS_OLD=1)
+	Bool placeFor( Object *unit, const RA3AI::TargetDef &def, Coord3D &at );	///< (8D0590) a place found and kept for it
+	Bool tellToUnpack( Object *unit );						///< (8AE090) at the place kept for it; FALSE: there is none
+	Bool goesOnUnpacking( Object *unit );					///< (8C84E0) a step; FALSE: it gives up
 	/// (8893F0) where one unpacks that has gone to its place by itself, and how it is turned
 	void whereToUnpack( Object *unit, const RA3SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &at, Real &angle ) const;
 	void noteExpander( const Object *unit );
+	/// (8C84E0, 8C8790) looked at with every step of its tactic: for more than 30 of them it has had nothing to do and has got no further
+	Bool isStuck( const Object *unit );
 	void abortOpening();									///< (8A5470) no opening any more; what of it has not begun is dropped
 
 	void setStateScore( size_t state, Real score );			///< (8899F0) each second
@@ -129,8 +137,8 @@ public:
 private:
 	friend class RA3AIPlayer;
 
-	/// 5535F0's options for a building of its (787489); PLACE_NOT_ALLIED: not in an ally's area either (placeCode does not look at that bit yet)
-	enum { PLACE_BY_AI = 0xC0421, PLACE_NOT_ALLIED = 0x2000 };
+	/// 5535F0's options for a building of its (787489); PLACE_NOT_BY_HUMANS: not in the area of a person's (4E4120, 83C1A0)
+	enum { PLACE_BY_AI = 0xC0421, PLACE_NOT_BY_HUMANS = 0x2000 };
 
 	// the accounts (RA3AIBuildMoney.cpp)
 	struct Claim											///< what is being made on an account
@@ -226,6 +234,7 @@ private:
 		Int state = ITEM_NEW;
 		UnsignedInt since = 0;								///< since when it is built
 		Bool fromOpening = FALSE;
+		Bool tabled = FALSE;								///< (8B35E0) begun from the waiting list: isOrdered. Not saved
 		// where it goes
 		std::vector<UnsignedInt> bases;
 		Int tries = 0, base = 0;
@@ -322,7 +331,7 @@ private:
 	Int place( Item &item );								///< (8D7390, 8D7820)
 	Bool findSite( Site &s );								///< (8C2AD0)
 	Bool findNodeSite( Site &s );							///< (8C2370)
-	Bool findAnySite( Site &s );							///< (8C2F10)
+	Bool findAnySite( Site &s, Bool byChance = FALSE );							///< (8C2F10)
 	Bool fits( Site &s, Coord3D &at, Real &angle, Cells *cells ) const;	///< (89F360)
 	Bool fitsUnpacked( Site &s, Coord3D &at, Real &angle, Cells *cells ) const;	///< (8BD240)
 	Bool takesUnpacker( const RA3AI::TeamDef &team, const Object *unit ) const;
@@ -381,7 +390,7 @@ private:
 	Bool m_noIncome = FALSE;
 	Bool m_noYard = FALSE;
 	Real m_delay = 0.0f;									///< (BM +1404, seconds) between two buildings; reckoned at once after a load
-	UnsignedInt m_delayNext = 0;
+	Int m_delayLeft = 0;
 
 	std::vector<Base> m_bases;
 	std::vector<ObjectID> m_known;							///< the buildings it has looked at
@@ -397,15 +406,21 @@ private:
 		Coord3D at = {0.0f, 0.0f, 0.0f};
 		Real angle = 0.0f;
 		Int state = -1;										///< by which strategic state
-		UnsignedInt since = 0;
+		UnsignedInt toldAt = 0, lookedAt = 0;
 	};
+	struct Standing
+	{
+		UnsignedInt steps = 0;
+		Coord3D at = {0.0f, 0.0f, 0.0f};
+	};
+	std::map<ObjectID, Standing> m_standing;				///< (not saved)
+	UnsignedInt m_unpackStep = 0;							///< (not saved)
 	std::map<ObjectID, Unpacking> m_unpacking;				///< (not saved: they are told again)
 	UnsignedInt m_unpackNext = 0;							///< (not saved)
 
 	std::vector<ObjectID> m_nodes;							///< every ore mine of the map
 	Bool m_nodesFound = FALSE;
 	std::map<ObjectID, ObjectID> m_refineries;				///< its refineries, each with its harvester (INVALID_ID: none)
-	std::map<ObjectID, ObjectID> m_mineOf;					///< the ore mine each harvester of anyone's went to last
 	std::set<ObjectID> m_harvesters;						///< the harvesters it has looked at
 	std::map<ObjectID, UnsignedInt> m_refineryDone;			///< when each had unpacked
 	UnsignedInt m_refineryFrame = 0;						///< when the last refinery or harvester came

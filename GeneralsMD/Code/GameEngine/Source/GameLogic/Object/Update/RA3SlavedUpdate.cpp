@@ -127,6 +127,47 @@ void RA3SlavedUpdate::onEnslave( const Object *slaver )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_SLAVE_LEASH_OLD=1: told once to come back, not at all while its attach module has a parent; LEASHED_RETURNING till it is idle by its master
+static Bool leashAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_LEASH_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/** (73F160 E1 + E2) sent to a place by its master, or GuardWanderRange off it at a random angle, which the place is from then on. Within that range
+	of the place, LEASHED_RETURNING ends, idle or not. at once: what it does stops; else only from more than 20 away and not while ATTACHED. With a
+	weapon it fights on its way, without one its master is no obstacle to it (AI+384, 73B320) */
+static void sendBack( Object *me, AIUpdateInterface *ai, Object *master, Int range, Coord3D &place, Bool atOnce )
+{
+	const Coord3D *here = me->getPosition();
+	const Real dx = place.x - here->x, dy = place.y - here->y, dz = place.z - here->z;
+	if (RA3WeaponStatuses::isOn( me, "LEASHED_RETURNING" ) && dx * dx + dy * dy + dz * dz <= (Real)(range * range))
+		RA3WeaponStatuses::set( me, "LEASHED_RETURNING", FALSE );
+	if (range != 0)
+	{
+		const Real angle = GameLogicRandomValueReal( 0.0f, 2.0f * PI );
+		place.x += range * Cos( angle );
+		place.y += range * Sin( angle );
+	}
+	if (atOnce)
+	{
+		RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_SLAVE, CMD_FROM_AI );
+		RA3Orders::aiMoveToPosition( ai, RA3Orders::ORIGIN_SLAVE, &place, CMD_FROM_AI );
+		return;
+	}
+	const Real wayX = place.x - here->x, wayY = place.y - here->y;
+	if (wayX * wayX + wayY * wayY <= 400.0f || RA3WeaponStatuses::isOn( me, "ATTACHED" ))
+		return;
+	if (me->hasAnyWeapon())
+	{
+		RA3Orders::aiAttackMoveToPosition( ai, RA3Orders::ORIGIN_SLAVE, &place, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+		return;
+	}
+	ai->ignoreObstacle( master );
+	RA3Orders::aiMoveToPosition( ai, RA3Orders::ORIGIN_SLAVE, &place, CMD_FROM_AI );
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SlavedUpdate::update()
 {
 	const RA3SlavedUpdateModuleData *d = getRA3SlavedUpdateModuleData();
@@ -222,8 +263,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// OpenCNC (rules 4, S-E2a = SM-13 S-1 (a); r26 D S-1, r27 C 27.2.6, E1: 787500 case 0xF / 76EDD0; 73F160: a weapon in
 	// its weapon set (6F7C10: any slot's first weapon, reloading or not, r34 E R34-46 (4), E1) -> command 15, none -> 0) a
 	// native drone goes back to its master by an attack-move when it has any weapon (on the way it fights what it meets:
-	// the jets' 33, S-1 (b)), else by a move. STAND-IN: 73F160's AI+384 = its master (with command 0) not written (no
-	// reader of ours). GGC_RA3_SLAVE_CMD15_OLD=1: a move always
+	// the jets' 33, S-1 (b)), else by a move (sendBack). GGC_RA3_SLAVE_CMD15_OLD=1: a move always
 	const Bool cmd15Old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_CMD15_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_CMD15_OLD")[0] == '1';
 	const Bool attackBack = native && RA3Pathfinder::ra3Rules4Game() && !cmd15Old && me->hasAnyWeapon();
 	auto backTo = [&](const Coord3D *to)
@@ -236,10 +276,28 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	const Real dx = sp->x - mp->x, dy = sp->y - mp->y, dz = sp->z - mp->z;
 	const Real d3 = dx * dx + dy * dy + dz * dz, d2 = dx * dx + dy * dy;
 	const Bool returning = RA3WeaponStatuses::isOn(me, "LEASHED_RETURNING");
+	const RA3Locomotor *moves = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
+	const Bool ourOrbit = !RA3Mover::wingsOn(me) && moves != nullptr && moves->getAppearance() == LOCO_WINGS && moves->getMinSpeed() > 0;
+	if (wanderNew && leashAsOriginal() && !ourOrbit)
+	{
+		// (7D6C00's end, E1) GuardMaxRange: idle, more than 15 from its master or beyond it; busy, only one that attacks, beyond it, at once. Then
+		// LeashRange: idle, always; busy, beyond it, told again at each look
+		Coord3D place = *mp;
+		const Bool idle = ai->isIdle();
+		const Real most = (Real)(d->m_guardMaxRange * d->m_guardMaxRange), leash = (Real)(d->m_leashRange * d->m_leashRange);
+		if (d->m_guardMaxRange != 0 && (idle ? d3 > 225.0f || d3 > most : ai->getCurrentVictim() != nullptr && d3 > most))
+			sendBack( me, ai, master, (Int)d->m_guardWanderRange, place, !idle );
+		if (d->m_leashRange != 0 && (idle || d3 > leash))
+		{
+			if (!idle)
+				RA3WeaponStatuses::set( me, "LEASHED_RETURNING", TRUE );
+			sendBack( me, ai, master, (Int)d->m_guardWanderRange, place, FALSE );
+		}
+		return UPDATE_SLEEP(period);
+	}
 	if (!ai->isIdle())
 	{
-		// (rules 4, M-36; R39B-18, E1: 73F160) busy with its status 102 (going to its parent, on it): no order (STAND-IN: the
-		// original's state 32 beyond the leash not set then)
+		// (GGC_RA3_SLAVE_LEASH_OLD=1's from here) busy while its attach module has a parent: no order
 		if (wanderNew && busy102)
 			return UPDATE_SLEEP(period);
 		const Bool beyondLeash = d->m_leashRange > 0 && d3 > d->m_leashRange * d->m_leashRange;
@@ -312,9 +370,8 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// a LeashRange, still idle after that: 73F160 again (on from the point the first drew). 73F160: GuardWanderRange not 0,
 	// the point moved by it at a random angle (on the circle: t22b's points all G + 50.00), its z G's; without status 102
 	// and more than 20 from it (XY): there (backTo: 15 with a weapon, else 0). A flying drone (75 over G) draws a point at
-	// each idle look: the wander round its factory; on its parent the angle is drawn all the same, no order. STAND-INs:
-	// 7ABF90 (its locomotor set back to 0) not done; LEASHED_RETURNING cleared as before (idle within its home of its
-	// master), not by 73F160's (+132 & 1) test. GGC_RA3_DRONE_WANDER_OLD=1: as before
+	// each idle look: the wander round its factory; on its parent the angle is drawn all the same, no order.
+	// (7ABF90 ends a repair of the module's own, which no data has.) GGC_RA3_DRONE_WANDER_OLD=1: as before
 	if (wanderNew)
 	{
 		Coord3D at = *mp;

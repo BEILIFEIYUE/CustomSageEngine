@@ -38,6 +38,8 @@ public:
 		- its members count as long as they are there, the dying ones too, for its "destroyed" */
 	virtual void updateState() override { if (hasPlace()) step( this ); }
 	virtual Bool hasPlace() const override { return m_place < PLACES; }
+	/// (851B40) and a computer player's "team<Name>", which is not his default team
+	virtual Bool staysWhenEmpty() const override;
 	virtual void updateGenericScripts() override;
 	virtual Object *getTeamTargetObject() override { return target( this ); }
 	virtual void runScript( const AsciiString &name ) override;
@@ -60,6 +62,10 @@ public:
 	static Object *target( Team *team );
 	/// (847F90) everybody inside its members comes out at once, as its player is out of the game
 	static void empty( const Team *team );
+	/** TEAM_ORDER: all its things in the order they joined it (839E90 -> 8311B0 puts each at the end, 8350D0 and 83DBF0 read from the start; E1). Its
+		shots in flight are among them: Red Alert 3 leaves those out where it asks for units (83CE30, 83CFC0: KindOf PROJECTILE), nowhere else.
+		GGC_RA3_TEAM_ORDER_OLD=1, Command & Conquer 3's and Kane's Wrath's: our list as it is, the last one first */
+	static std::vector<Object *> membersInOrder( const Team *team );
 
 	/// the map's teams go by step: Red Alert 3's rules and scripts. GGC_RA3_TEAM_STATE_OLD=1: Generals' way
 	static Bool stepsOwnWay();

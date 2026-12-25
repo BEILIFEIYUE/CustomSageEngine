@@ -137,8 +137,8 @@ void RA3CrateCollide::onCollide(Object *other, const Coord3D *loc, const Coord3D
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (6E6D30, E1) in its order; the last: only one that was sent to fetch it (RA3CollectState), not whoever comes by. Not here: the rule
-/// for CREEP units (83BCF0: no Red Alert 3 unit is one)
+/// (6E6D30, E1) in its order; the last: only one that was sent to fetch it (RA3CollectState), not whoever comes by. Not here: a
+/// CREEP unit takes none unless its player's side is a PLAYABLE one (83BCF0); no Red Alert 3 unit is a CREEP
 Bool RA3CrateCollide::isValidToExecute(const Object *other) const
 {
 	if (!ownPickup())
@@ -225,6 +225,21 @@ void RA3CrateCollide::soundFor(const Object *other) const
 /*static*/ Bool RA3CrateCollide::ownEffect()
 {
 	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_EFFECT_OLD"));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6E6ED0, 6E6F80 -> 84CA30, E1) as an income of the kind 10: by the player's scale, under his cap, what is below 1 kept for the next; what
+/// he got counts as earned. GGC_RA3_CRATE_INCOME_OLD=1: straight into his money, all of it counted
+/*static*/ UnsignedInt RA3CrateCollide::payFor(Player *player, UnsignedInt money)
+{
+	const Int CRATE_INCOME = 10;
+	UnsignedInt got = money;
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_INCOME_OLD")))
+		got = RA3Player::of(player)->earn(money, CRATE_INCOME);
+	else
+		player->getMoney()->deposit(money);
+	player->getScoreKeeper()->addMoneyEarned(got);
+	return got;
 }
 
 //-------------------------------------------------------------------------------------------------

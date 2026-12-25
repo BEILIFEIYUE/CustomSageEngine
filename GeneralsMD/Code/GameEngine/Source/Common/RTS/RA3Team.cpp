@@ -45,6 +45,7 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3GameLogic.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
@@ -180,6 +181,19 @@ RA3Team::~RA3Team()
 	RA3Scripts::notifyTeamDestroyed( this );
 }
 
+std::vector<Object *> RA3Team::membersInOrder( const Team *team )
+{
+	std::vector<Object *> members;
+	if (team == nullptr)
+		return members;
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+		members.push_back( it.cur() );
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_ORDER_OLD");
+	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
+		std::reverse( members.begin(), members.end() );
+	return members;
+}
+
 void RA3Team::updateGenericScripts()
 {
 	if (!hasPlace())
@@ -261,7 +275,7 @@ TeamPrototype *RA3TeamFactory::makePrototype( const AsciiString &name, Player *o
 TeamPrototype *RA3TeamFactory::findByFullName( const AsciiString &name )
 {
 	// (merge 12-14) the maps without a game info only (SidesList::ParseTeamsListDataChunk)
-	const char *slash = (TheGameInfo == nullptr || RA3Scripts::uprisingRules()) ? strchr( name.str(), '/' ) : nullptr;
+	const char *slash = (TheGameInfo == nullptr || RA3GameLogic::namesByStart()) ? strchr( name.str(), '/' ) : nullptr;
 	if (slash == nullptr || slash[1] == '\0')
 		return nullptr;
 	const TeamPrototypeMap::const_iterator found = m_prototypes.find( NAMEKEY( AsciiString( slash + 1 ) ) );
@@ -292,6 +306,13 @@ Bool anyMember( const Team *team, Passes passes )
 	return FALSE;
 }
 
+}
+
+/// (851B40, E1) neither +172, the default team, nor +16 of his +140. Both are singletons (865770, 854C00), so it is said twice, as there
+Bool RA3Team::staysWhenEmpty() const
+{
+	const RA3Player *owner = RA3Player::of( getControllingPlayer() );
+	return Team::staysWhenEmpty() || (owner != nullptr && owner->getScriptTeam() == this);
 }
 
 Bool RA3Team::hasAnyUnits() const

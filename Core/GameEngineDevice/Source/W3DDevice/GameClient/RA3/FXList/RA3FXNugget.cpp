@@ -29,6 +29,7 @@
 #include "Common/Team.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleBaseModule.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
@@ -319,10 +320,17 @@ void RA3FXNugget::initBaseFromAsset(const Sage::Asset &a, uint32_t offset, const
 	}
 }
 
+/// GGC_RA3_FX_NUGGET_TEST_OLD=1 (and Command & Conquer 3, Kane's Wrath): who sees the source by its status and his side, the two filters from each other's side
+static bool fxNuggetTestOn()
+{
+	static const bool old = getenv("GGC_RA3_FX_NUGGET_TEST_OLD") && getenv("GGC_RA3_FX_NUGGET_TEST_OLD")[0] == '1';
+	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
 bool RA3FXNugget::passesFilter(const RA3FXPlayContext &ctx) const
 {
 	static const bool waterLandOff = getenv("GGC_RA3_FX_WATERLAND") && getenv("GGC_RA3_FX_WATERLAND")[0] == '0';
-	if (!waterLandOff && m_onlyIfOnLand && ctx.isOnWater())
+	if (!waterLandOff && m_onlyIfOnLand && !asksLandItself() && ctx.isOnWater())
 		return false;
 
 	if (m_weather != 6 && m_weather >= 0 && TheGlobalData && (int)TheGlobalData->m_weather != m_weather)
@@ -331,7 +339,13 @@ bool RA3FXNugget::passesFilter(const RA3FXPlayContext &ctx) const
 	static const ModelConditionFlags s_emptyMC;
 	if (const Object *primary = ctx.primary)
 	{
-		if (!m_playIfSourceIsStealthed)
+		// (520BA0, E2) not of one he who looks does not see (its drawable's stealth look, 5); nobody's filters
+		if (fxNuggetTestOn())
+		{
+			if (!m_playIfSourceIsStealthed && primary->getDrawable() && primary->getDrawable()->getStealthLook() == STEALTHLOOK_INVISIBLE)
+				return false;
+		}
+		else if (!m_playIfSourceIsStealthed)
 		{
 			const ObjectStatusMaskType &st = primary->getStatusBits();
 			if (st.test(OBJECT_STATUS_STEALTHED) && !st.test(OBJECT_STATUS_DETECTED) && !st.test(OBJECT_STATUS_DISGUISED))
@@ -350,7 +364,7 @@ bool RA3FXNugget::passesFilter(const RA3FXPlayContext &ctx) const
 			if (m_hasExclSourceMC && cur.anyIntersectionWith(m_exclSourceMC))
 				return false;
 		}
-		if (m_hasSourceFilter && !m_sourceFilter.matches(primary, ctx.secondaryObj))
+		if (m_hasSourceFilter && !m_sourceFilter.matches(primary, fxNuggetTestOn() ? nullptr : ctx.secondaryObj))
 			return false;
 		if (m_hasForbiddenDisabled && primary->getDisabledFlags().anyIntersectionWith(m_forbiddenDisabledMask))
 			return false;
@@ -377,7 +391,7 @@ bool RA3FXNugget::passesFilter(const RA3FXPlayContext &ctx) const
 			if (m_hasExclSecondaryMC && cur.anyIntersectionWith(m_exclSecondaryMC))
 				return false;
 		}
-		if (m_hasSecondaryFilter && !m_secondaryFilter.matches(secondaryObj, ctx.primary))
+		if (m_hasSecondaryFilter && !m_secondaryFilter.matches(secondaryObj, fxNuggetTestOn() ? nullptr : ctx.primary))
 			return false;
 	}
 	return true;

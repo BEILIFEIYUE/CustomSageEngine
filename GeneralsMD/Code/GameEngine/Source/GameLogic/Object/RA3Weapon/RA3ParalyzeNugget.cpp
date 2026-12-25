@@ -35,7 +35,11 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
+#include "GameLogic/RA3Mover.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
@@ -102,6 +106,28 @@ Bool RA3ParalyzeNugget::legalAgainst(const Object *, const Object *victim, Int, 
 	return m_type != DISABLED_UNMANNED || !victim->isDisabledByType(DISABLED_UNMANNED);
 }
 
+/** 716E90 (E1): those inside are told to get out, its toggle is back in its first state, its speed is gone; and it is nobody's (7AE230). It gets no
+	* order: what it was told stays, its AI does not run any more. GGC_RA3_UNMANNED_STOP_OLD=1: it is told to stop, and nothing else */
+static void leaveUnmanned(Object *victim)
+{
+	AIUpdateInterface *ai = victim->getAI();
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNMANNED_STOP_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+	{
+		if (ai != nullptr)
+			ai->aiIdle(CMD_FROM_AI);
+		return;
+	}
+	if (ContainModuleInterface *contain = victim->getContain())
+		contain->orderAllPassengersToExit(CMD_FROM_AI, FALSE);
+	RA3ToggleAbilityUpdate::backToFirst(victim);
+	const RA3AIUpdateInterface *its = RA3AIUpdateInterface::of(victim);
+	if (RA3Mover *mover = its != nullptr ? its->getRA3Mover() : nullptr)
+		mover->ra3GoesAt(0.0f, TheGameLogic->getFrame());
+	if (PhysicsBehavior *physics = victim->getPhysics())
+		physics->scrubVelocity2D(0.0f);
+}
+
 /** 7D78E0, 7CFA60 (E1): within EffectArc in front of the shooter. RemoveParalyzeType ends that one and does nothing else but ParalyzeFX. EMP
 	* does nothing to one with RESIST_EMP over 0. Else disabled until DurationSeconds from now, for good without one: that end is written
 	* over the one it had, also a later one (7AE860). (Not here, neither in the skirmish data: the
@@ -130,11 +156,10 @@ void RA3ParalyzeNugget::paralyze(const RA3WeaponHitContext &hit, Object *victim)
 		const SageAttributeModifierPool *pool = m_type == DISABLED_EMP ? SageAttributeModifierPool::of(victim) : nullptr;
 		if (pool != nullptr && pool->fold(SageAttributeModifierPool::RESIST_EMP, resists) && resists > 0.0f)
 			return;
-		if (m_type == DISABLED_UNMANNED)	// 716E90: its orders and its switch let go, it stands; and it is nobody's (7AE230)
+		if (m_type == DISABLED_UNMANNED)
 		{
 			TheGameLogic->deselectObject(victim, PLAYERMASK_ALL, TRUE);
-			if (victim->getAI() != nullptr)
-				victim->getAI()->aiIdle(CMD_FROM_AI);
+			leaveUnmanned(victim);
 		}
 		const UnsignedInt frames = duration();
 		if (nuggetLog())

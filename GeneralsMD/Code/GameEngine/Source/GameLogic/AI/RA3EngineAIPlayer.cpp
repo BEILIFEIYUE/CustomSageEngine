@@ -22,6 +22,9 @@
 
 #include "PreRTS.h"
 
+#include "Common/SageGame.h"
+#include "Common/RA3Team.h"
+
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -446,12 +449,12 @@ Object *RA3EngineAI::factoryFor( const ThingTemplate *thing, Bool busyOK ) const
 	return busyOK ? busy : nullptr;
 }
 
-/// (7F8470's middle, E1) whether a team lets one go: the default team, one AIs may recruit from, or as a script has said
+/// (7F8470's middle, E1) whether a team lets one go: the one 83B300 gives, one AIs may recruit from, or as a script has said
 static Bool letsGo( Team *team, const Player *owner )
 {
 	if (team == nullptr || !team->isActive())
 		return FALSE;
-	return team->letsRecruit( team == owner->getDefaultTeam() || team->getPrototype()->getTemplateInfo()->m_isAIRecruitable );
+	return team->letsRecruit( team == RA3Player::givenTeam( owner ) || team->getPrototype()->getTemplateInfo()->m_isAIRecruitable );
 }
 
 /// (7F8470's middle, E1) his things equivalent to it, at any distance, whatever their team's priority: one that may be recruited or has no AI,
@@ -706,7 +709,8 @@ Bool RA3EngineAI::selectTeamToReinforce( Int minPriority )
 	m_teamDelay = 0;
 
 	// a recruit near its first member, or near the team's home, stops where he is
-	const Object *first = team->getFirstItemIn_TeamMemberList();
+	const std::vector<Object *> members = RA3Team::membersInOrder(team);
+	const Object *first = members.empty() ? nullptr : members.front();
 	const Coord3D from = first != nullptr ? *first->getPosition() : team->getPrototype()->getTemplateInfo()->m_homeLocation;
 	Object *recruit = recruitNear(team, lacking, from, TheAI->getAiData()->m_maxRecruitDistance);
 	if (recruit == nullptr)
@@ -878,6 +882,23 @@ Bool allIdle( Team *team )
 
 }
 
+namespace
+{
+
+/** (83DC70, E1; its test at 83DC97, E2) who gets the things of a team that is given up: the map scripts' "team<Name>", in a mission or not. The
+	* teams that are marked (+36) go into his default team: that one itself (854FDC), which is left as it is, and those of the skirmish AI's tactics
+	* (555ED0, from 880690 and 8BC160), which ours never takes out of it. GGC_RA3_TEAM_DISBAND_OLD=1, and the other games: the default team */
+Team *heirOf( Player *player, const Team *team )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_DISBAND_OLD");
+	const RA3Player *owner = RA3Player::of(player);
+	if (owner == nullptr || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || team == player->getDefaultTeam())
+		return player->getDefaultTeam();
+	return owner->getScriptTeam();
+}
+
+}
+
 /// (828560's first half, E1) out of time (its teamInitialIdleSeconds): dismissed if its least will not be there with what is being made now; else
 /// it goes on as soon as no factory works for it
 Bool RA3EngineAI::timeIsUp( TeamInQueue *team )
@@ -891,7 +912,7 @@ Bool RA3EngineAI::timeIsUp( TeamInQueue *team )
 		removeFrom_TeamBuildQueue(team);
 		say(m_player, team->m_team->getPrototype(), "dismissed, out of time");
 		m_made.erase(team->m_team->getID());
-		team->disband();
+		team->disband(heirOf(m_player, team->m_team));
 		deleteInstance(team);
 		return TRUE;
 	}
@@ -1005,6 +1026,10 @@ static void placeListed( BuildListInfo *info, const ThingTemplate *plan, Player 
 	info->setObjectID(building->getID());
 	info->setObjectTimestamp(TheGameLogic->getFrame() + 1);
 	TheScriptEngine->addObjectToCache(building);
+	// (its last step, asking the exit for its natural rally point, leaves nothing behind)
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LISTED_SCRIPT_OLD");
+	if (!Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
+		RA3Scripts::runNamedScript(info->getScript());
 }
 
 /// (806EB0, E1) each entry of his build list whose template there is: put up if it stands from the start (placeListed), else one rebuild more,
@@ -1079,7 +1104,7 @@ void RA3EngineSkirmishPlayer::lookForEnemy()
 	for (Int i = 0; i < players; ++i)
 	{
 		Player *other = ThePlayerList->getNthPlayer(i);
-		if (m_player->getRelationship(other->getDefaultTeam()) != ENEMIES || !other->hasAnyObjects() || isCreeps(other))
+		if (m_player->getRelationship(RA3Player::givenTeam( other )) != ENEMIES || !other->hasAnyObjects() || isCreeps(other))
 			continue;
 		Real worth = HUGE_DIST * HUGE_DIST * 0.5f;		// a crippled one: only if there is no other
 		if (isStrong(other))

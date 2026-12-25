@@ -125,6 +125,7 @@ public:
 	Bool includesADozer();		///< Returns true if the team includes a dozer unit.
 	Bool areBuildsComplete();	///< Returns true if all units in factories have finished building.
 	void disband();						///< Disbands the team (moves units into the default team).
+	void disband( Team *newTeam );	///< OpenCNC: moves them into this one; none: they stay where they are
 	void stopQueueing() {m_stopQueueing=true;} ///< Stops building new units, just finishes current.
 
 public:

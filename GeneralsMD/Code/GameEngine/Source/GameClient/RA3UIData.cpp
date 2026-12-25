@@ -773,6 +773,8 @@ const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
 		h->displayNameTransformed = t.getString("DisplayNameTransformed");
 		h->typeDescriptionTransformed = t.getString("TypeDescriptionTransformed");
 		h->descriptionTransformed = t.getString("DescriptionTransformed");
+		h->invisibilityOpacityMin = t.getFloat("InvisibilityOpacityMin", 0.4f);
+		h->invisibilityOpacityMax = t.getFloat("InvisibilityOpacityMax", 0.9f);
 		auto weakImg = [&](const char *field) -> std::string
 		{
 			const uint32_t imgId = t.has(field) ? t.getU32(field) : 0;
@@ -1122,6 +1124,14 @@ const char *RA3UIData::queueTypeName(int queue)
 {
 	static const char *const NAMES[] = {"MAIN_STRUCTURE", "OTHER_STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "UPGRADE", "WATERCRAFT"};
 	return queue >= 0 && queue <= 6 ? NAMES[queue] : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3UIData::invisibilityOpacity(const ThingTemplate *what, float &low, float &high)
+{
+	const ObjectHelp *h = what ? helpOf(what->getName().str()) : nullptr;
+	low = h ? h->invisibilityOpacityMin : 0.4f;
+	high = h ? h->invisibilityOpacityMax : 0.9f;
 }
 
 //-------------------------------------------------------------------------------------------------

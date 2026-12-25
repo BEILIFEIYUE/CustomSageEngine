@@ -67,6 +67,7 @@ struct Slot					///< a slot of the game's setup
 	int color = -1;			///< -1 random
 	int team = -1;			///< -1 none
 	int position = -1;		///< a start position, -1 random
+	int handicap = 0;		///< 0, or -5 .. -100
 	bool local = false;		///< ours
 	bool accepted = false;	///< a human's: accepted the setup
 	bool hasMap = false;	///< a human's: has the map
@@ -78,6 +79,7 @@ struct Setup				///< the game's setup we are in
 	std::string name;		///< the game's name
 	std::string map;		///< the map's file
 	unsigned money = 0;		///< money to start with
+	bool randomCrates = false;
 	bool host = false;		///< we are its host
 	int localSlot = -1;
 	bool starting = false;	///< the host's countdown to the start runs (the host's own setup only)
@@ -115,6 +117,8 @@ bool leave(AsciiString &why);
 bool setMap(const char *map, AsciiString &why);	///< a map's file, its name ("map_mp_2_feasel1"), or a number n (the first
 												///< multiplayer map with at least n start positions)
 bool setMoney(unsigned money, AsciiString &why);
+bool setRandomCrates(bool on, AsciiString &why);
+bool setHandicap(int slot, int percent, AsciiString &why);
 bool setSlot(int slot, const char *state, const char *personality, AsciiString &why);	///< "open", "closed", a difficulty
 bool setSlotOptions(int slot, int faction, int color, int team, int position, AsciiString &why);	///< its own, computers'
 bool setSeed(int seed, AsciiString &why);	///< (tests) the game's seed

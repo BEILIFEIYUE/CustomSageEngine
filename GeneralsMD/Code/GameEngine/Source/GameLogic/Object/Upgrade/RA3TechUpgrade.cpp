@@ -215,13 +215,15 @@ void RA3TechUpgrade::ra3HandOn(const Player *player)
 		return;
 	}
 	const ObjectID self = getObject()->getID();
-	eachInReach(player, [self](Object *o, RA3TechUpgradeReceiver *its, const RA3UpgradeTemplate *upgrade)
+	eachInReach(player, [self, this](Object *o, RA3TechUpgradeReceiver *its, const RA3UpgradeTemplate *upgrade)
 	{
 		const Bool served = its->ra3SourceID() == self || !its->ra3SourceBroken();
 		if (served && RA3ObjectExtension::hasUpgrade(o, upgrade))
 			return;
 		RA3ObjectExtension::giveUpgrade(o, upgrade);
 		its->ra3SetSource(self);
+		if (std::find(m_handedTo.begin(), m_handedTo.end(), o->getID()) == m_handedTo.end())
+			m_handedTo.push_back(o->getID());
 	});
 }
 
@@ -246,6 +248,7 @@ void RA3TechUpgrade::ra3TakeBack(const Player *player)
 		if (its->ra3SourceID() == us->getID())
 			its->ra3SetSource(INVALID_ID);
 	});
+	m_handedTo.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -266,10 +269,24 @@ void RA3TechUpgrade::ra3SourceWell()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7ACFD0, E1) one that does not work now: those it is the source of look for another. (None: they keep it, of a broken source)
+/// (7ACFD0, E1) one that does not work now: those it is the source of look for another. (None: they keep it, of a broken source.) Only those it
+/// handed it to (7763B0), not one built later that found it by itself, and none after a loaded game: the original's own.
+/// GGC_RA3_TECH_HANDED_OLD=1: all in its reach
 void RA3TechUpgrade::sourceOut()
 {
 	const ObjectID self = getObject()->getID();
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_HANDED_OLD");
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+	{
+		const RA3UpgradeTemplate *upgrade = isAlreadyUpgraded() ? handsOn() : nullptr;
+		if (upgrade != nullptr)
+			for (ObjectID id : std::vector<ObjectID>(m_handedTo))
+				if (Object *o = TheGameLogic->findObjectByID(id))
+					if (RA3TechUpgradeReceiver *its = RA3TechUpgradeReceiver::ra3ReceiverFor(o, upgrade))
+						if (its->ra3SourceID() == self)
+							its->ra3FindSource();
+		return;
+	}
 	if (isAlreadyUpgraded())
 		eachInReach(getObject()->getControllingPlayer(), [self](Object *, RA3TechUpgradeReceiver *its, const RA3UpgradeTemplate *)
 		{
@@ -312,7 +329,7 @@ void RA3TechUpgrade::ra3NoteDisabled( Object *obj, DisabledType type, Bool on )
 		ra3NoteDisabledOld(obj, type, on);
 		return;
 	}
-	const Bool counts = type == DISABLED_EMP || type == DISABLED_PARALYZED || (type == DISABLED_SUBDUED && RA3ObjectExtension::freezeTypeOn());
+	const Bool counts = type == DISABLED_EMP || type == RA3ObjectExtension::userParalyzed() || (type == DISABLED_SUBDUED && RA3ObjectExtension::freezeTypeOn());
 	if (obj == nullptr || !counts)
 		return;
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)

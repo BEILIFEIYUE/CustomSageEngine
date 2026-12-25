@@ -30,6 +30,7 @@
 #include "Common/GameUtility.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
 #include "Common/SageGame.h"
@@ -42,6 +43,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -202,6 +204,11 @@ void showLook(Object *obj, const Record &r)
 		look = ally ? STEALTHLOOK_VISIBLE_FRIENDLY_DETECTED : STEALTHLOOK_VISIBLE_DETECTED;
 	if (look == STEALTHLOOK_NONE ? obj->testStatus(OBJECT_STATUS_DISGUISED) : obj->isEffectivelyDead())	// (the disguise's own look)
 		return;
+	if (RA3DrawableExtension::stealthFadeOn())
+	{
+		RA3DrawableExtension::showStealth(draw, look);
+		return;
+	}
 	const Bool changed = draw->getStealthLook() != look;
 	draw->setStealthLook(look);
 	// (532AC0: the opacity's wave is the frame's, the same for all)
@@ -313,7 +320,7 @@ Bool RA3InvisibilityManager::detect(Object *obj, const Object *by, UnsignedInt f
 	const UnsignedInt until = TheGameLogic->getFrame() + frames;
 	const Player *seer = by != nullptr ? by->getControllingPlayer() : nullptr;
 	const Player *owner = obj->getControllingPlayer();
-	const Bool byFriend = seer != nullptr && owner != nullptr && seer->getRelationship(owner->getDefaultTeam()) == ALLIES;
+	const Bool byFriend = seer != nullptr && owner != nullptr && seer->getRelationship(RA3Player::givenTeam(owner)) == ALLIES;
 	r.visibleUntil = max(r.visibleUntil, until);
 	if (change(obj, r, wanted(obj, r), frames, byFriend))
 		return TRUE;

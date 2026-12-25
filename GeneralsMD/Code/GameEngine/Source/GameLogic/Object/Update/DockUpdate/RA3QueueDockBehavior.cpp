@@ -417,7 +417,7 @@ void RA3QueueDockBehavior::onCapture( Player *oldOwner, Player *newOwner )
 	const Drawable *look = miner != nullptr ? miner->getDrawable() : nullptr;
 	if ( look == nullptr || miner->isEffectivelyDead() || !look->getModelConditionFlags().test( MODELCONDITION_DOCKING_ACTIVE ) )
 		return;
-	RA3ObjectExtension::defectWith( miner, newOwner->getDefaultTeam(), 0, FALSE, FALSE );
+	RA3ObjectExtension::defectWith( miner, RA3Player::givenTeam( newOwner ), 0, FALSE, FALSE );
 	if ( AIUpdateInterface *ai = miner->getAI() )
 		if ( StateMachine *machine = ai->getRootStateMachine() )
 			machine->resetToDefaultState();		// (6D9A80)

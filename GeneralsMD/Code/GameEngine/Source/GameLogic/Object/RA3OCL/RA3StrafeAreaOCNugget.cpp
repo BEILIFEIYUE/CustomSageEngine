@@ -25,6 +25,7 @@
 #include "PreRTS.h"
 
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageObjectImport.h"
@@ -57,7 +58,7 @@ Object *RA3StrafeAreaOCNugget::create(const Object *primaryObj, const Coord3D *p
 	if (!tt)
 		return nullptr;
 	Team *team = primaryObj && primaryObj->getControllingPlayer()
-		? primaryObj->getControllingPlayer()->getDefaultTeam()
+		? RA3Player::madeTeam(primaryObj)
 		: ThePlayerList->getNeutralPlayer()->getDefaultTeam();
 
 	Real dirX = 1.0f, dirY = 0.0f;

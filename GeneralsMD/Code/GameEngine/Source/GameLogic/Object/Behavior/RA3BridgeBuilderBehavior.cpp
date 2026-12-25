@@ -60,6 +60,7 @@
 #include "WWMath/DetMath.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Orders.h"
 
 #include <algorithm>
 #include <math.h>
@@ -261,7 +262,7 @@ void RA3BridgeBuilderBehavior::buildAll(Bool afterMapObjects)
 					m->getLocation()->x, m->getLocation()->y);
 			continue;
 		}
-		// its team: the point's original owner, as the ordinary map objects' (which key 616AF0 reads is a guess)
+		// its team: the point's original owner, as the ordinary map objects' (616AF0, E1 + E2: the key at CB0698; none: the neutral's)
 		Dict *props = m->getProperties();
 		Team *team = props->getType(TheKey_originalOwner) == Dict::DICT_ASCIISTRING ?
 					 ThePlayerList->validateTeam(props->getAsciiString(TheKey_originalOwner)) : nullptr;
@@ -322,6 +323,10 @@ void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool a
 		const Real ux = len > 0.0f ? dx / len : 1.0f, uy = len > 0.0f ? dy / len : 0.0f;
 		m_end.x = from.x + ux * 1.95f * d->m_endCapLen;
 		m_end.y = from.y + uy * 1.95f * d->m_endCapLen;
+		// (74B7B0, E1) and up or down by the slope between the two; on the same spot: level. No bridge of the game's maps is so short.
+		// GGC_RA3_BRIDGE_NEAR_END_OLD=1: its height is the second point's, as before
+		if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NEAR_END_OLD")))
+			m_end.z = len > 0.0f ? from.z + (end.z - from.z) / len * 1.95f * d->m_endCapLen : from.z;
 	}
 	layOut();
 	const Real angle = DetMath::atan2f(m_dir.y, m_dir.x);
@@ -369,10 +374,10 @@ void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool a
 }
 
 //-------------------------------------------------------------------------------------------------
-/** the lay-out from the shell's position and the end (also after a load: 761A30 recomputes the counts). The counts:
-	* 6E1520 is not in the export; n = (L - 2 E) / ((LA + LB) / 2), L two-dimensional, rounded as GGC_RA3_BRIDGE_NSEG says,
-	* at least 0 (a guess); nA = ceil(n / 2), nB = floor(n / 2) (the pieces alternate A, B); without CenterPieceB nA = n.
-	* The deck: the higher end (6E1370 941-946). The quadrangle's length: 2 E + nA LA + nB LB (7923D0) */
+/** the lay-out from the shell's position and the end (also after a load: 761A30 recomputes the counts). The counts (6E1520, E1): what the two
+	* end caps leave of the way on the ground, a piece at a time, A and B by turns with a CenterPieceB, as long as the one before left
+	* something or nothing: the last may reach over the end, and a way shorter than the caps has none. (GGC_RA3_BRIDGE_NSEG = nearest,
+	* floor, ceil: a division, for tests; MAX_CENTRE_PIECES: ours, 1.12 has no limit.) The deck: the higher end (6E1370 941-946). The quadrangle's length: 2 E + nA LA + nB LB (7923D0) */
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::layOut()
 {
@@ -612,6 +617,23 @@ void killPieceOwn(Object *piece, ObjectID killer)
 	s_ownKill = was;
 }
 
+/// Red Alert 3's bridges do as 1.12's: the switch is not 1
+Bool asIn112(const char *old)
+{
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !bridgeSwitchOn(old);
+}
+
+/** (7D1030, 79EA50, 78E2F0, E1 and E2) a breaking piece kills whatever is on or under it, at once (only one whose own AI is being updated waits), and
+	* that is a building too, the pieces beside it and the gatehouses among them. Such a kill is a hit from nobody: it goes to the whole bridge as any
+	* other (7D3170, 7D3270), once a frame (7659B0). So the bridge goes in one frame, and its ends are left with 1 (test13: T1, T10, E3).
+	* GGC_RA3_BRIDGE_KILL_ALL_OLD=1: buildings and what cannot move are passed over, and the cascade's kills are the piece's own, as before */
+Bool killsAll()
+{
+	return asIn112(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_KILL_ALL_OLD"));
+}
+/// (killsAll) the part that is being handed its share of a hit: that one its own body takes; any other hit meanwhile is one of its own
+ObjectID s_shareFor = INVALID_ID;
+
 /// a live centre piece (KindOf BRIDGE_SEGMENT, not dead)
 Object *livePiece(ObjectID id)
 {
@@ -750,13 +772,24 @@ Int RA3BridgeBuilderBehavior::livePieces() const
 	* its own, the shell's goes nowhere (as before; no filter). The bridge's own kills of its centre pieces (7D1030's
 	* cascade: killPieceOwn) are the piece's own. TRUE: taken here; FALSE: its body goes on */
 //-------------------------------------------------------------------------------------------------
+/// (7D3170, 7D3270, E1) GGC_RA3_BRIDGE_SAFE_PASS_OLD=1: what is indestructible hands nothing on, as before
+Bool RA3BridgeBuilderBehavior::asksPartsFirst()
+{
+	return asIn112(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_SAFE_PASS_OLD"));
+}
+
 Bool RA3BridgeBuilderBehavior::passDamage(Object *part, DamageInfo *damageInfo)
 {
 	const Bool even = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DMGSPLIT_EVEN"));
 	const Bool partOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PARTDMG_OFF"));
 	const Bool pieceOwn = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PIECEDMG_OWN"));
 	static Bool s_passing = FALSE;	// the shares handed out below: each one's own body takes its share
-	if (s_passing || s_ownKill || part == nullptr || damageInfo == nullptr)
+	if (part != nullptr && s_shareFor == part->getID())
+	{
+		s_shareFor = INVALID_ID;
+		return FALSE;
+	}
+	if ((s_passing && !killsAll()) || s_ownKill || part == nullptr || damageInfo == nullptr)
 		return FALSE;
 	const Bool gate = part->isKindOf(KINDOF_BRIDGE_GATEHOUSE) || part->isKindOf(KINDOF_BRIDGE_ENDCAP);
 	const Bool segment = !gate && part->isKindOf(KINDOF_BRIDGE_SEGMENT);	// (4b) a centre piece's kind
@@ -784,7 +817,8 @@ Bool RA3BridgeBuilderBehavior::passDamage(Object *part, DamageInfo *damageInfo)
 	// (4b) the shell's filter (7659B0): one hit or heal from each source in a logic frame
 	if (!builder->firstHitThisFrame(damageInfo->in.m_sourceID))
 		return TRUE;
-	if (!heal && builder->livePieces() <= 0)
+	// (7D3270, E1) it does not ask whether a centre piece is left: the ends go on taking it, down to 1. GGC_RA3_BRIDGE_EMPTY_OLD=1: nothing, as before
+	if (!heal && builder->livePieces() <= 0 && !asIn112(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_EMPTY_OLD")))
 		return TRUE;
 	// those it goes to: the other gatehouses and end caps (GGC_RA3_BRIDGE_PARTDMG_OFF=1: not), then the live centre
 	// pieces in the vector's order (a piece's death breaks the bridge there at once, onPieceDied, which may kill the next)
@@ -798,12 +832,22 @@ Bool RA3BridgeBuilderBehavior::passDamage(Object *part, DamageInfo *damageInfo)
 			to.push_back(builder->m_parts[i]);
 	}
 	const Real share = even ? damageInfo->in.m_amount / (Real)(to.size() + (own ? 1 : 0)) : damageInfo->in.m_amount;
+	// (7D3270, E1) the one hit has no place of its own: each in the order they were made (one made again is the last), and what the last of them took
+	// is what the hit did. GGC_RA3_BRIDGE_HIT_ORDER_OLD=1: the one hit first, and what it took, as before
+	const Bool asMade = asIn112(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_HIT_ORDER_OLD"));
+	if (asMade)
+	{
+		if (own)
+			to.push_back(part->getID());
+		std::sort(to.begin(), to.end());
+	}
 	s_passing = TRUE;
-	if (own)
+	if (own && !asMade)
 	{
 		// the one hit first, by its body (its object's part of attemptDamage is done); what it took is what the hit did
 		DamageInfo mine = *damageInfo;
 		mine.in.m_amount = share;
+		s_shareFor = killsAll() ? part->getID() : INVALID_ID;
 		if (heal)
 			part->getBodyModule()->attemptHealing(&mine);
 		else
@@ -817,11 +861,17 @@ Bool RA3BridgeBuilderBehavior::passDamage(Object *part, DamageInfo *damageInfo)
 			continue;		// a centre piece the cascade took on the way
 		DamageInfo each = *damageInfo;
 		each.in.m_amount = share;
-		if (!heal)
+		s_shareFor = killsAll() ? to[k] : INVALID_ID;
+		if (!heal && o == part)
+			o->getBodyModule()->attemptDamage(&each);	// (its object's part of it is done)
+		else if (!heal)
 			o->attemptDamage(&each);
 		else if (o->getBodyModule() != nullptr)
 			o->getBodyModule()->attemptHealing(&each);
+		if (asMade)
+			damageInfo->out = each.out;
 	}
+	s_shareFor = INVALID_ID;
 	s_passing = FALSE;
 	builder->updateDeathModifiers();
 	return TRUE;
@@ -852,14 +902,33 @@ Bool RA3BridgeBuilderBehavior::firstHitThisFrame(ObjectID source)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (4b; test15's C2, E3: two MIRV volleys, 20 warheads on the deck and its north end, took nothing off the bridge; C11:
+/** Whether a weapon's hit passes a part of a bridge by. (7BE800, E1) the one it hits is hurt whatever it is; (7BE8D0, 75B0F0, E1) those the blast
+	* finds about it are not when they are of one of the four kinds of a bridge, unless its nugget says RadiusAffectsBridges
+	* (RA3DamageNugget::deal asks that). Nothing is said of what it was fired at, of the other parts of the bridge it hits, nor of healing. The end
+	* of a shot fired at an object counts that one as hit (24.10 (d)). GGC_RA3_BRIDGE_DIRECT_ONLY_OLD=1, and Command & Conquer 3's games:
+	* splashSparesOld */
+Bool RA3BridgeBuilderBehavior::splashSpares(const Object *victim, ObjectID target, ObjectID intended, Bool heal)
+{
+	if (Sage::tiberiumGame() || bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DIRECT_ONLY_OLD")))
+		return splashSparesOld(victim, target, intended, heal);
+	if (victim == nullptr || !buildsBridges() || bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_SPLASH_ON")))
+		return FALSE;
+	if (!victim->isKindOf(KINDOF_BRIDGE) && !victim->isKindOf(KINDOF_BRIDGE_SEGMENT) &&
+		!victim->isKindOf(KINDOF_BRIDGE_GATEHOUSE) && !victim->isKindOf(KINDOF_BRIDGE_ENDCAP))
+		return FALSE;
+	const RA3ProjectileEnd *end = RA3ProjectileEnd::current();
+	const ObjectID id = victim->getID();
+	return id != target && !(end != nullptr && end->m_direct && end->m_storedTarget == id);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** As before (GGC_RA3_BRIDGE_DIRECT_ONLY_OLD=1). (4b; test15's C2, E3: two MIRV volleys, 20 warheads on the deck and its north end, took nothing off the bridge; C11:
 	* a MIRV force-fired at the shell hit the ground round it, nothing either) a weapon's blast (Weapon.cpp's
 	* dealStandardDamage; WeaponEffect.cpp's DamageEffect: radius, line and touch damage): TRUE when `victim` is a part of a
 	* Red Alert 3 bridge (its shell, a centre piece, a gatehouse or end cap) and not the shot's target (`target`: the one
 	* the damage is dealt to; `intended`: the one fired at, centred on the shooter; the projectile's stored target,
 	* RA3ProjectileEnd: what it was fired at), so the weapon passes it by: a bridge's part is hurt only as the target of a
-	* shot, not by another's blast. How the original keeps them out (its blasts' queries, a filter) is not known; the
-	* result is test15's. Heals are not kept out (heal: FALSE). GGC_RA3_BRIDGE_SPLASH_ON=1: never (as before 4b; the
+	* shot, not by another's blast. Heals are not kept out (heal: FALSE). GGC_RA3_BRIDGE_SPLASH_ON=1: never (as before 4b; the
 	* shell's filter, firstHitThisFrame, then counts one weapon's blast on several parts once). Generals: never (no
 	* bridges built: buildsBridges).
 	* A shot fired at the bridge itself counts on all of it (4b fix, coordinator 11-05; test9.2, E3: an Apocalypse
@@ -869,7 +938,7 @@ Bool RA3BridgeBuilderBehavior::firstHitThisFrame(ObjectID source)
 	* GGC_RA3_BRIDGE_SPLASH_EXACT=1: only that part itself (as first prepared: test9.2's bridge then never breaks).
 	* GGC_RA3_BRIDGE_SPLASH_LOG=1: a line for each blast on a bridge's part */
 //-------------------------------------------------------------------------------------------------
-Bool RA3BridgeBuilderBehavior::splashSpares(const Object *victim, ObjectID target, ObjectID intended, Bool heal)
+Bool RA3BridgeBuilderBehavior::splashSparesOld(const Object *victim, ObjectID target, ObjectID intended, Bool heal)
 {
 	const Bool on = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_SPLASH_ON"));
 	if (on || heal || victim == nullptr)
@@ -1101,14 +1170,22 @@ void RA3BridgeBuilderBehavior::breakPiece(Int index, ObjectID killer)
 	Coord3D centre;
 	centre.set(from->x + m_dir.x * t, from->y + m_dir.y * t, m_deckZ);
 	dropUnits(centre, r);
-	// the cascade, in the vector's order
+	// the cascade, in the vector's order. (7D1030, E1) nobody is said to have done it. GGC_RA3_BRIDGE_CASCADE_BY_OLD=1: the killer, as before
+	const ObjectID by = asIn112(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_CASCADE_BY_OLD")) ? INVALID_ID : killer;
+	const auto fell = [by](Object *piece)
+	{
+		if (killsAll() && piece != nullptr)
+			killWith(piece, DEATH_NORMAL, by);
+		else
+			killPieceOwn(piece, by);
+	};
 	if (!cascadeOff)
 	{
 		for (Int j = index - 1; j >= 1; --j)
 		{
 			if (m_parts[j] == INVALID_ID)
 			{
-				killPieceOwn(livePiece(m_parts[index - 1]), killer);
+				fell(livePiece(m_parts[index - 1]));
 				break;
 			}
 		}
@@ -1117,7 +1194,7 @@ void RA3BridgeBuilderBehavior::breakPiece(Int index, ObjectID killer)
 			if (m_parts[j] == INVALID_ID)
 			{
 				if (j - 1 > index)
-					killPieceOwn(livePiece(m_parts[j - 1]), killer);
+					fell(livePiece(m_parts[j - 1]));
 				break;
 			}
 		}
@@ -1207,9 +1284,7 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 	// not in this segment's list: a later segment's query takes it, as M2's IDs order them. GGC_RA3_BRIDGE_DEBRIS_OLD=1: passed
 	// over, as before.
 	// (7D1030's 9977B0, E1) the query has no filter: what the trees hold, that is not INERT nor a simple prop, and nothing after it asks
-	// for NO_COLLIDE or UNATTACKABLE. (Nor for STRUCTURE and IMMOBILE. That test of ours stays: the original
-	// only notes the blow, 79EA50 -> 7482F0, for the object's own turn to take; ours falls at once, and on a neighbour piece it would be
-	// the whole bridge's, 7D3170, while this one is still at it.)
+	// for NO_COLLIDE or UNATTACKABLE, nor for STRUCTURE and IMMOBILE (killsAll).
 	// GGC_RA3_BRIDGE_DROP_OLD=1: those passed over but for debris, as before
 	const Bool byTrees = !dropOld();
 	const Bool debrisOn = RA3Pathfinder::ra3Rules4Game() && !bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DEBRIS_OLD"));
@@ -1254,7 +1329,9 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 		if (o == nullptr || o->isEffectivelyDead() || o->isAirborneTarget() || o->getContainedBy() != nullptr)
 			continue;
 		const Bool debris = debrisOn && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_DEBRIS);	// (P-D R32-30)
-		if (o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_IMMOBILE) || o->isKindOf(KINDOF_PROJECTILE) ||
+		const Bool passedOver = killsAll() ? o->isKindOf(KINDOF_PROJECTILE) && !o->isKindOf(KINDOF_SMALL_MISSILE)		// (6FC830)
+			: o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_IMMOBILE) || o->isKindOf(KINDOF_PROJECTILE);
+		if (passedOver ||
 			(byTrees ? o->isKindOf(KINDOF_INERT) || RA3GameObjectTemplate::isNamedKindOf(o->getTemplate(), "SIMPLE_OBJECT_PROP")
 				: !debris && (o->isKindOf(KINDOF_NO_COLLIDE) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT))))
 			continue;
@@ -1263,7 +1340,10 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 		if (o->isKindOf(KINDOF_DONT_DESTROY_IF_ON_BRIDGE))
 		{
 			if (AIUpdateInterface *ai = o->getAI())
-				ai->aiIdle(CMD_FROM_AI);
+				{
+					const RA3Orders::AsCommand asCommand;	// (7D1030 -> 787500)
+					ai->aiIdle(CMD_FROM_AI);
+				}
 			++ordered;
 			continue;
 		}
@@ -1348,7 +1428,14 @@ void RA3BridgeBuilderBehavior::startFall(Object *o, UnsignedInt delay)
 	{
 		if (pos.z > landZ)
 			o->setLayer(LAYER_GROUND);
-		if (const PhysicsBehavior *phys = o->getPhysics())
+		Coord3D goes;
+		if (!dropOld() && !estVelZOff && RA3ObjectExtension::speedToNext(o, goes))	// (7CCCB0)
+		{
+			f.vx = goes.x;
+			f.vy = goes.y;
+			f.vz += goes.z;
+		}
+		else if (const PhysicsBehavior *phys = o->getPhysics())
 		{
 			f.vx = phys->getVelocity()->x;
 			f.vy = phys->getVelocity()->y;
@@ -1555,6 +1642,14 @@ void RA3BridgeBuilderBehavior::restoreGaps()
 }
 
 //-------------------------------------------------------------------------------------------------
+const Object *RA3BridgeBuilderBehavior::shellOf(const Object *part)
+{
+	Int index = -1;
+	const RA3BridgeBuilderBehavior *builder = ownerOf(part, &index);
+	return builder ? builder->getObject() : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (commit 5) RA3EngineerContain: a Red Alert 3 bridge's gatehouse (KindOf BRIDGE_GATEHOUSE, part 0 or 1): its bridge
 	* (750290: the building has a shell); nullptr: not one. GGC_RA3_BRIDGE_REPAIR_OFF=1: none (a gatehouse is an
 	* ordinary building to the engineers, as before) */
@@ -1635,6 +1730,11 @@ Object *RA3BridgeBuilderBehavior::makePart(Int index)
 	pos.set(from->x + m_dir.x * at, from->y + m_dir.y * at, m_deckZ);
 	part->setOrientation(turned ? normalizeAngle(angle + PI) : angle);
 	part->setPosition(&pos);
+	// (792110, E2: +272 of the bodies, the map's objectIndestructible) a centre piece made again is as indestructible as the shell is by now. (At the
+	// start the map has not said it yet.) Not here: whether it can be selected, too; no map of the game's says that of a bridge.
+	// GGC_RA3_BRIDGE_REMADE_OLD=1: it never is, as before
+	if (index >= 4 && asIn112(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_REMADE_OLD")) && shell->getBodyModule() != nullptr && part->getBodyModule() != nullptr)
+		part->getBodyModule()->setIndestructible(shell->getBodyModule()->isIndestructible());
 	m_parts[index] = part->getID();
 	TheAI->pathfinder()->addObjectToPathfindMap(part);
 	return part;

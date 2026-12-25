@@ -27,6 +27,7 @@
 #include "GameClient/RA3MouseCursors.h"
 #include "GameClient/RA3TacticalUIData.h"
 
+#include "Common/ActionManager.h"
 #include "Common/SageTextCase.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
@@ -52,6 +53,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <algorithm>
 #include <cctype>
@@ -261,6 +263,7 @@ struct TacticalState
 	std::string cmdCommAttachedBeacon = "PlaceMpBeaconAttached";
 	std::string cmdCommPingRadar = "PingRadar";
 	bool cmdCommHasFilter = false;
+	BeaconTypeCursorSpec allySignal;
 	std::string cmdDockCursor = "Dock";
 	TacticalEnterCursors cmdEnter;
 	std::string cmdForceAttackObj = "ForceAttackObject";
@@ -976,6 +979,10 @@ void ensureLoaded()
 			if (!at.empty()) g_ui.cmdCommAttachedBeacon = at;
 			if (!pr.empty()) g_ui.cmdCommPingRadar = pr;
 			g_ui.cmdCommHasFilter = v.child("BeaconAttachableObjectFilter").valid();
+			g_ui.allySignal.unattachedCursor = g_ui.cmdCommUnattachedBeacon;
+			g_ui.allySignal.attachedCursor = g_ui.cmdCommAttachedBeacon;
+			g_ui.allySignal.canTargetObjects = true;
+			g_ui.allySignal.attachable = v.child("BeaconAttachableObjectFilter");
 		}
 	}
 	if (const Sage::Asset *a = firstOfType(db, "UIMouseTacticalCommandDock"))
@@ -1392,6 +1399,7 @@ const CoopTintingSpec &coopTinting() { ensureLoaded(); return g_ui.coopTint; }
 const LocalBuildListMonitorSpec &localBuildListMonitor() { ensureLoaded(); return g_ui.buildListMonitor; }
 const ConnectionLineManagerSpec &connectionLineManager() { ensureLoaded(); return g_ui.connLineMgr; }
 const BasicMouseCursorsSpec &basicMouseCursors() { ensureLoaded(); return g_ui.basicCursors; }
+const BeaconTypeCursorSpec &allySignal() { ensureLoaded(); return g_ui.allySignal; }
 const LookAtSpec &lookAt() { ensureLoaded(); return g_ui.lookAt; }
 const QuickChatDisplayData &quickChatDisplay() { ensureLoaded(); return g_ui.quickChatMenu; }
 const std::vector<QuickChatMessageEntry> &quickChatMessages() { ensureLoaded(); return g_ui.quickChatList; }
@@ -1640,6 +1648,94 @@ bool unitUsesAirLocomotor(const Object *obj)
 	return obj->isKindOf(KINDOF_AIRCRAFT) != FALSE;
 }
 
+/// GGC_RA3_ORDER_CURSOR_OLD=1, Command & Conquer 3, Kane's Wrath: whether a unit can attack what is there is not asked for its cursor, and any unit's
+/// is shown
+bool orderCursorsAsOriginal()
+{
+	return RA3ObjectExtension::isNew(getenv("GGC_RA3_ORDER_CURSOR_OLD")) != FALSE;
+}
+
+/// (6FBA30) a unit of the local player's that can attack target (83AEE0)
+bool attacks(const Object *unit, const Object *target)
+{
+	if (!unit || !unit->isLocallyControlled() || hasRA3Kind(unit, "HORDE"))
+		return false;
+	const CanAttackResult can = TheActionManager->getCanAttackObject(unit, target, CMD_FROM_PLAYER, ATTACK_NEW_TARGET);
+	return can == ATTACKRESULT_POSSIBLE || can == ATTACKRESULT_POSSIBLE_AFTER_MOVING;
+}
+
+template <typename Test>
+bool anySelected(const DrawableList &selected, Test test)
+{
+	for (const Drawable *d : selected)
+		if (d && d->getObject() && test(d->getObject()))
+			return true;
+	return false;
+}
+
+/** B107E0 (E1): the DisguiseCursor when all that are selected (B106A0) are DISGUISERs without CAN_ATTACK that can attack it; with the force attack
+	* its own; on a building, a vehicle or a VALID_TARGET_FOR_C4 the airstrike (B10510: a SNIPER who places charges) before the charge (B105E0);
+	* on a GARRISON the clearing (B10740); else the attack */
+std::pair<std::string, Mouse::MouseCursor> attackCursor(const Object *target, bool force, const DrawableList &selected)
+{
+	if (!anySelected(selected, [target](const Object *u)
+		{ return hasRA3Kind(u, "CAN_ATTACK", KINDOF_CAN_ATTACK) || !hasRA3Kind(u, "DISGUISER", KINDOF_DISGUISER) || !attacks(u, target); }))
+		return {g_ui.cmdAttack.disguise, Mouse::DISGUISE_AS_VEHICLE};
+	if (force)
+		return {g_ui.cmdAttack.forceAttackObject, Mouse::FORCE_ATTACK_OBJECT};
+	if (hasRA3Kind(target, "STRUCTURE", KINDOF_STRUCTURE) || hasRA3Kind(target, "VEHICLE", KINDOF_VEHICLE) || hasRA3Kind(target, "VALID_TARGET_FOR_C4"))
+	{
+		if (anySelected(selected, [target](const Object *u) { return hasRA3Kind(u, "CAN_PLACE_CHARGE") && hasRA3Kind(u, "SNIPER") && attacks(u, target); }))
+			return {g_ui.cmdAttack.callAirstrike, (Mouse::MouseCursor)RA3Cursor::CALL_AIRSTRIKE};
+		if (anySelected(selected, [target](const Object *u) { return hasRA3Kind(u, "CAN_PLACE_CHARGE") && attacks(u, target); }))
+			return {g_ui.cmdAttack.explosiveCharge, Mouse::PLACE_REMOTE_CHARGE};
+	}
+	if (hasRA3Kind(target, "GARRISON", KINDOF_GARRISON)
+		&& anySelected(selected, [target](const Object *u) { return RA3WeaponStatuses::isOn(u, "ANTI_GARRISON") && attacks(u, target); }))
+		return {g_ui.cmdAttack.clearGarrison, (Mouse::MouseCursor)RA3Cursor::CLEAR_GARRISON};
+	return {g_ui.cmdAttack.attackObject, Mouse::ATTACK_OBJECT};
+}
+
+/// what a spy does in target; -1: nothing of the kind
+int infiltratorEffect(const Object *target, const Object *unit)
+{
+	for (ContainModuleInterface *c : target->getContains())
+		if (c && RA3OpenContain::isInfiltratorContain(c))
+		{
+			const Int effect = static_cast<const RA3InfiltratorContain *>(c)->getInfiltratorEffectFor(unit);
+			if (effect >= 0)
+				return effect;
+		}
+	return -1;
+}
+
+/** B10E60 (E1): the cursor of what the spies do there, when it is the same for all (A872C0, A82690: the first one's; one of another player's ends the
+	* list); an enemy's GARRISON and one selected that CAN_CONTEST_GARRISON (A8E240): the contest's; else the plain one */
+std::pair<std::string, Mouse::MouseCursor> enterCursor(const Object *target, const DrawableList &selected)
+{
+	int effect = -1;
+	for (const Drawable *d : selected)
+	{
+		const Object *u = d ? d->getObject() : nullptr;
+		if (!u || !u->isLocallyControlled())
+			break;
+		const int his = infiltratorEffect(target, u);
+		const bool isSame = effect == -1 || his == effect;
+		effect = isSame ? his : -1;
+		if (effect == -1)
+			break;
+	}
+	const auto it = g_ui.cmdEnter.infiltratorByEffect.find(effect);
+	if (effect != -1 && it != g_ui.cmdEnter.infiltratorByEffect.end())
+		return {it->second, Mouse::ENTER_AGGRESSIVELY};
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	const Player *owner = target->getControllingPlayer();
+	if (hasRA3Kind(target, "GARRISON", KINDOF_GARRISON) && me && owner && me->getRelationship(owner->getDefaultTeam()) == ENEMIES
+		&& anySelected(selected, [](const Object *u) { return u->isLocallyControlled() && RA3WeaponStatuses::isOn(u, "CAN_CONTEST_GARRISON"); }))
+		return {g_ui.cmdEnter.contestCursor, (Mouse::MouseCursor)RA3Cursor::CLEAR_GARRISON};
+	return {g_ui.cmdEnter.defaultCursor, Mouse::ENTER_FRIENDLY};
+}
+
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -1660,6 +1756,21 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 		const Mouse::MouseCursor c = engineCursorForRA3(ra3Name.c_str());
 		return c != Mouse::INVALID_MOUSE_CURSOR ? c : fallback;
 	};
+
+	if (targetObj && orderCursorsAsOriginal())
+	{
+		const bool force = hintType == GameMessage::MSG_DO_FORCE_ATTACK_OBJECT_HINT;
+		std::pair<std::string, Mouse::MouseCursor> cursor;
+		if (force || hintType == GameMessage::MSG_DO_ATTACK_OBJECT_HINT || hintType == GameMessage::MSG_DO_ATTACK_OBJECT_AFTER_MOVING_HINT)
+			cursor = attackCursor(targetObj, force, *selected);
+		else if (hintType == GameMessage::MSG_ENTER_HINT)
+			cursor = enterCursor(targetObj, *selected);
+		if (!cursor.first.empty())
+		{
+			outCursor = cursorOf(cursor.first, cursor.second);
+			return true;
+		}
+	}
 
 	// 1. Attack / ForceAttack family (0xB107E0)
 	if (hintType == GameMessage::MSG_DO_ATTACK_OBJECT_HINT ||

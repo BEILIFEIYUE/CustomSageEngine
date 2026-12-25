@@ -478,12 +478,11 @@ UpdateSleepTime RA3SqueezeFlingUpdate::ra3Update()
 /// sorted, with Filter (relationships from the effect's player) and BE8FDC (6DE850: the same +0x471 bit 3 as the effect, its OFF_MAP:
 /// STAND-IN name, r38), BE8FCC (6DE800: not dying), BE8FEC (6DEB20: not itself); 774A80: the found ones neither recorded nor waiting to the
 /// end of the waiting list; 7DA8B0: a record whose victim is not found let go (7BC460) and dropped, a waiting one not found dropped;
-/// Span_sort28: the list by the distance from the effect's place. STAND-IN: the query's distance FROM_BOUNDINGSPHERE_2D (kind 0, E0), the
-/// sort's the 3-D distance of the positions (its metric E0)
+/// Span_sort28: the list by the distance from the effect's place. How far: E257 below
 /// (E257 12-14, SQUEEZE_QUERY: R51-44 = R51D-9 / -10 / -12, E2) the original's: kind 0 = 994690, the plane distance of the centres, within
 /// EffectDistance; Span_sort28 = std::sort with 7408E0, the plane distance of the centres from the effect's place. STAND-IN kept: the tie
 /// order (std::sort is not stable, the query's own order a quadtree's; ours stable on the partition's order). GGC_RA3_SQUEEZE_QUERY_OLD=1:
-/// the stand-in above
+/// by the bounding circles, sorted in 3D
 void RA3SqueezeFlingUpdate::ra3Scan(const RA3SqueezeFlingUpdateModuleData *d, UnsignedInt now)
 {
 	Object *obj = getObject();
@@ -614,7 +613,10 @@ void RA3SqueezeFlingUpdate::ra3Dispatch(const RA3SqueezeFlingUpdateModuleData *d
 			else
 			{
 				if (AIUpdateInterface *ai = v->getAI())
-					RA3Orders::aiBusy(ai, RA3Orders::ORIGIN_POWER, CMD_FROM_AI);
+					{
+						const RA3Orders::AsCommand asCommand;	// (7CF1B0 -> 787500)
+						RA3Orders::aiBusy(ai, RA3Orders::ORIGIN_POWER, CMD_FROM_AI);
+					}
 				v->setDisabled(DISABLED_EMP);	// FOREVER = 0x3FFFFFFF, as 7AE860's
 				if (ra3SqueezeLog())
 					fprintf(stderr, "[ra3squeeze] f%u fx %u: %u (%s) EMPed for good, busy (AI state %d)\n", TheGameLogic->getFrame(),
@@ -637,9 +639,7 @@ void RA3SqueezeFlingUpdate::ra3Dispatch(const RA3SqueezeFlingUpdateModuleData *d
 /// (E224) 758B60 (E1; the data's fields E2): the victim's place; not IMMOBILE (template +192 0x10): d = the centre (the effect's place, its z the
 /// ground + HeightOffGround) - the place, 3-D unit; speed += GatherAcceleration; k = clamp(v x 0.01, 0.1, 1.0) (758AE0); p = the place +
 /// d x speed x k; (centre - p) . d <= 0 (past the centre): not moved; else p if it may step there (740A10), else the side step place + (d.y,
-/// -d.x, 0) (one unit, not times the speed), else the speed 0. Put there on the ground (its z the ground's). STAND-IN: v = the current
-/// locomotor's top speed a second (758AE0's +8 / the group's 7435B0 E0); "may step there" = Pathfinder::validMovementPosition (the cell's
-/// surfaces; 740A10's second half E0). No damage, no death, nothing outward, no draw
+/// -d.x, 0) (one unit, not times the speed), else the speed 0. Put there on the ground (its z the ground's). v and "may step there": E257 below. No damage, no death, nothing outward, no draw
 /// (E257 12-14, the 51st round, E2) v (R51-14 = R51B-46 / -47): 758AE0's +8 is the current locomotor's LocomotorSet Speed a second (715100's
 /// second argument, 78DB10's entry), undamaged, no modifier, no cap (Loc36): SQUEEZE_BASESPEED takes our current locomotor's template's
 /// getActualMaxSpeed x 15 (the importer's Speed / 15 back; a float's last bit aside); =1 the damaged / modified / capped one. The group's
@@ -744,13 +744,14 @@ void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 }
 
 /// (E224) 7BC460 -> 758E60 (E2): its victim still there: 745A50(it, 2) (EMP cleared, whatever its mode), the shader off (not done), its
-/// machine's vt+0x1C (STAND-IN: a mode-2 victim's machine, in AI_BUSY, reset to its default state: not a command, so a command kept while
+/// machine's vt+0x1C (E257 below; GGC_RA3_SQUEEZE_RELEASE_RESET_OLD=1: a mode-2 victim's machine, in AI_BUSY, reset to its default state: not a command, so a command kept while
 /// it was EMPed is given back as after any EMP); its arm killed (79EA50(arm, 6 UNRESISTABLE, 1 NORMAL)); the particles let go (not done)
 /// (E257 12-14, the 51st round: R51-13 = R51B-43 / -44, E2) the EMP cleared whatever its mode is the original's, not a reading (758E65 push 2,
 /// call 745A50 with no read of the mode; 7DA8B0 / 7BC460 read none either: E224-EMP-MODE0). The machine: 758EA3 calls vt+0x1C = 823630,
 /// resetToDefaultState (an unending temporary state kept, a locked machine not reset; the AI woken for the next frame, 6EF560), for every
 /// victim found, whatever its mode or AI state: SQUEEZE_RELEASE_RESET (so one that left the squeeze's reach in its 15 frames stops, its
-/// command gone: the original's quirk, kept). STAND-IN: one effectively dead not reset (a dying machine's lock E0); no unending temporary
+/// command gone: the original's quirk, kept). One effectively dead is not reset (its AI has locked its machine,
+/// 7A9A4E, and 6149D0 does nothing to a locked one, E2); no unending temporary
 /// state of ours. =1: a mode-2 victim in AI_BUSY only, as before
 void RA3SqueezeFlingUpdate::ra3Release(const Ra3Record &r)
 {

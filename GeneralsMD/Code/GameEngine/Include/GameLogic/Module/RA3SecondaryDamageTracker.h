@@ -89,6 +89,7 @@ public:
 	/// (rules 4 in use, S-11; test16-2 B1, E3) the frames the object has been frozen (its DISABLE effect on) since it was
 	/// made, one going on counted up to this frame; 0 without a tracker (JetAIUpdate's reload on the pad leaves them out)
 	static UnsignedInt frozenFrames(const Object *obj);
+	static Bool isFrozen(const Object *obj);	///< a DISABLE effect of its own is on now
 	/// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21 = R50D-19, E2) rules 4 and GGC_RA3_COLD_LEECH_OLD not 1
 	static Bool ra3ColdLeechOn();
 	/// (E238, COLD_LEECH) the parent's leech drone (its tracker's +0x34): set as a LEECH drone picks it (7981CB), INVALID_ID as any LEECH

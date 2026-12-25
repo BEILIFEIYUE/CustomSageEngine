@@ -42,6 +42,7 @@
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3Eva.h"
 #include "GameClient/RA3FXList/SageFXList.h"
+#include "GameClient/RA3InGameUI.h"
 
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -533,7 +534,8 @@ void RA3SpecialPowerModule::startPowerRecharge( Real part )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6EC680) Money below 0: its owner has that much, what is under way to his purse not counted */
+/** (6EC680) Money below 0: its owner has that much. (The original adds what his storage buildings hold, +20 of the account: only a
+	* DistributedMoneyBehavior gives it room there, 84CB90, and nothing of Red Alert 3 has one) */
 Bool RA3SpecialPowerModule::ra3CanAfford() const
 {
 	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
@@ -592,6 +594,15 @@ static void ra3PlayOn(UnsignedInt fx, const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 73F6E0 (E1): with a target or a place, and not an IMMOBILE one, its machine begins with the way there (1), and leaving that drops a path that is
+	* left over (7F6D30); else it begins with 99 (7EE300, 758730), which leaves the path alone, as the order's own way does (787500, 787EC0, 7F56E0).
+	* Without an update for the power there is no machine. GGC_RA3_ABILITY_PATH_APPROACH_OLD=1, and the other games: always dropped */
+static Bool ra3DropsPath( const Object *obj, Bool hasUpdate, Bool aimed )
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_PATH_APPROACH_OLD" );
+	return Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) || ( hasUpdate && aimed && !obj->isKindOf( KINDOF_IMMOBILE ) );
+}
+
 /** (76B600; not the last part, the voice: 87C1D0's 35 and the announcement, 536060, which only a player hears) its update for the power is told what to
 	* do. With none, a modifier that is its own object's too is given at once (+92). It idles first when it is to; what a script has set off keeps it
 	* from being ready till it is over; InitiateFX */
@@ -601,9 +612,6 @@ void RA3SpecialPowerModule::begin( Object *target, const Coord3D *at, UnsignedIn
 	const RA3SpecialPowerTemplate *sp = d->m_specialPowerTemplate;
 	Object *obj = getObject();
 	AIUpdateInterface *ai = obj->getAI();
-	if( ai != nullptr )
-		RA3AIUpdateInterface::fromAI( ai )->ra3AbilityDropsKeptPath();
-
 	RA3SpecialPowerUpdateInterface *update = nullptr;
 	for( BehaviorModule **m = obj->getBehaviorModules(); update == nullptr && *m; ++m )
 	{
@@ -611,12 +619,18 @@ void RA3SpecialPowerModule::begin( Object *target, const Coord3D *at, UnsignedIn
 		if( update != nullptr && !update->ra3IsForPower( sp ) )
 			update = nullptr;
 	}
+	if( ai != nullptr && ra3DropsPath( obj, update != nullptr, target != nullptr || at != nullptr ) )
+		RA3AIUpdateInterface::fromAI( ai )->ra3AbilityDropsKeptPath();
 	if( update != nullptr )
 		update->initiateIntentToDoSpecialPower( sp, target, at, nullptr, options );
 	else if( d->m_selfAttributeModifier.isNotEmpty() )
 		giveTo( obj );
 	if( d->m_idleWhenStarting && ai != nullptr )
+	{
+		// (76B600 -> 54B0A0, E1: a command as any other, remembered by 6EFC50)
+		RA3AIUpdateInterface::Ra3DupOrderScope asCommand( !Sage::tiberiumGame() && RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_ABILITY_OLD" ) );
 		RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI );
+	}
 	if( update != nullptr && update->isActive() && BitIsSet( options, COMMAND_FIRED_BY_SCRIPT ) )
 		m_firedByScript = TRUE;
 
@@ -718,9 +732,11 @@ void RA3SpecialPowerModule::fire( const Coord3D *at, const Coord3D *fxAt )
 
 	const Int money = sp->getRA3Money();
 	if( money < 0 && player != nullptr )
-		player->getMoney()->withdraw( (UnsignedInt)-money );
+		RA3AIPlayer::notePowerPayment( player, RA3Player::pay( player, (UnsignedInt)-money ) );
 	else if( money > 0 && player != nullptr )
-		player->getMoney()->deposit( (UnsignedInt)money );
+		RA3Player::gain( player, (UnsignedInt)money );
+	if( money != 0 )
+		RA3InGameUI::addPowerCashText( obj, money, at != nullptr ? *at : *obj->getPosition() );		// (86AA20)
 
 	if( const UnsignedInt fx = ra3LookupFX( obj, sp ) )
 	{
@@ -795,7 +811,10 @@ void RA3SpecialPowerModule::ra3Leech( const RA3PlayerTech *tech )
 		return;
 	const RA3SpecialPowerTemplate *from = TheRA3SpecialPowerStore->findSpecialPowerTemplate( md->m_leechFrom );
 	RA3SpecialPowerModule *low = from != nullptr ? RA3ObjectExtension::specialPowerModule(getObject(), from ) : nullptr;
-	if( low == nullptr || low == this || low->isReady() || low->getSpecialPowerTemplate()->ra3SharedSync() ||
+	// (6EC980: whether the lower one is ready is not asked: then this one is ready as well.) GGC_RA3_LEECH_READY_OLD=1: it charges on as it was
+	const char *readyOld = GGC_LOGIC_ENV( "GGC_RA3_LEECH_READY_OLD" );
+	const Bool readyToo = !Sage::tiberiumGame() && !( readyOld != nullptr && readyOld[0] == '1' );
+	if( low == nullptr || low == this || ( !readyToo && low->isReady() ) || low->getSpecialPowerTemplate()->ra3SharedSync() ||
 		low->getSpecialPowerTemplate()->isSharedNSync() )
 		return;
 	if( low->m_pausedCount > 0 || m_pausedCount > 0 || low->m_firedByScript )	// (6EC980)
@@ -961,14 +980,15 @@ Bool RA3SpecialPowerModule::ra3SharedTimerLog()
 	return on;
 }
 
-/** (70AA40, for 6E4070) alive, not disabled at all, not sold, and has what it needs but the money: its clock goes on */
+/** (70AA40, for 6E4070) alive, not disabled at all, not sold, no POWERED_POWERS_ONLY one without power (+0x300), and has what it needs but the money:
+	* its clock goes on */
 Bool RA3SpecialPowerModule::ra3SharedSourceUsable() const
 {
 	if( !ra3FireOn() )
 		return ra3SharedSourceUsableOld();
 	const Object *obj = getObject();
 	return !obj->isEffectivelyDead() && !obj->getDisabledFlags().any() && !obj->isDestroyed() && !obj->testStatus( OBJECT_STATUS_SOLD ) &&
-		meetsRequirements( FALSE );
+		!RA3WeaponStatuses::isRA3PowersOnlyLow( obj ) && meetsRequirements( FALSE );
 }
 
 Bool RA3SpecialPowerModule::ra3BuiltChargeOn()
@@ -1270,9 +1290,14 @@ Bool RA3SpecialPowerModule::ra3PointsUncheckedOn()
 Bool RA3SpecialPowerModule::s_ra3FromAI = FALSE;
 
 //-------------------------------------------------------------------------------------------------
+/** 81D5E0 (E1): an order to use a power, a player's or a computer's, waits while its unit leaves its factory (93). The power itself asks nothing of the
+	* kind: what a script fires (option 8: 7B5E70, 7B5ED0, 7B5F30) begins at once. GGC_RA3_SCRIPT_POWER_LEAVING_OLD=1, and the other games: that waits too */
 static Bool ra3SPHeldWhileLeaving( Object *me, const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *pos,
 	Real angle, UnsignedInt options )
 {
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SCRIPT_POWER_LEAVING_OLD" );
+	if( BitIsSet( options, COMMAND_FIRED_BY_SCRIPT ) && RA3SpecialPowerModule::ra3FireOn() && !( old != nullptr && old[0] == '1' ) )
+		return FALSE;
 	AIUpdateInterface *ai = me != nullptr ? me->getAI() : nullptr;
 	return ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3HoldWhileLeaving( power, target, pos, angle, options );
 }

@@ -194,6 +194,7 @@ public:
 		return p;
 	}
 	static Bool ra3LandsNow() { return s_ra3LandNow; }
+	static Real highestOnTheWay(const Coord3D &from, const Coord3D &to);	///< 8E7400
 	static Bool ra3SelfWarheadNowOn();
 	static Bool ra3FlightAxis(const Object *obj, Coord3D &axis);
 

@@ -23,6 +23,7 @@
 #include "Common/DrawModule.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -119,6 +120,51 @@ Bool ra3SegmentMeets(const RA3ShapeTest::Placed &s, const Coord3D &a, const Coor
 	const Real root = sqrtf(disc);
 	const Real u0 = (-qb - root) / (2.0f * qa), u1 = (-qb + root) / (2.0f * qa);
 	return (u0 > t0 ? u0 : t0) <= (u1 < t1 ? u1 : t1);
+}
+
+/** 986130, 9386E0 (E1) the line against one shape's surface: a sphere is a ball; a round one that has the whole line within it does not stop
+	* it, nor one the line leaves through its top or bottom. A box as ra3SegmentMeets has it. GGC_RA3_SCATTER_SHAPE_OLD=1: a sphere is an upright
+	* cylinder, and being within counts */
+Bool ra3LineStops(const RA3ShapeTest::Placed &s, const Coord3D &a, const Coord3D &b)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_SHAPE_OLD");
+	if (s.type == GEOMETRY_BOX || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return ra3SegmentMeets(s, a, b);
+	const Bool ball = s.type == GEOMETRY_SPHERE;
+	const Coord3D way = { b.x - a.x, b.y - a.y, b.z - a.z };
+	const Coord3D from = { a.x - s.x, a.y - s.y, a.z - (ball ? 0.5f * (s.zLo + s.zHi) : s.zLo) };
+	const Real height = s.zHi - s.zLo, r2 = s.major * s.major;
+	if (!ball)
+	{
+		// into its top from above, its bottom from below
+		const Real LEVEL = 0.001f;
+		const Bool above = from.z > height && way.z < -LEVEL, below = from.z < 0.0f && way.z > LEVEL;
+		if (above || below)
+		{
+			const Real t = ((above ? height : 0.0f) - from.z) / way.z;
+			const Real x = from.x + way.x * t, y = from.y + way.y * t;
+			if (t <= 1.0f && x * x + y * y < r2)
+				return TRUE;
+		}
+	}
+	const Real wz = ball ? way.z : 0.0f, fz = ball ? from.z : 0.0f;
+	const Real len2 = way.x * way.x + way.y * way.y + wz * wz;
+	const Real along = from.x * way.x + from.y * way.y + fz * wz;
+	const Real under = along * along - (from.x * from.x + from.y * from.y + fz * fz - r2) * len2;
+	if (len2 == 0.0f || under < 0.0f)
+		return FALSE;
+	const Real root = sqrtf(under);
+	for (const Real t : { (-along - root) / len2, (-along + root) / len2 })
+	{
+		if (t < 0.0f || (!ball && t == 0.0f))
+			continue;
+		if (ball)
+			return t < 1.0f;
+		const Real z = from.z + way.z * t;
+		if (z >= 0.0f && z <= height)
+			return t <= 1.0f;
+	}
+	return FALSE;
 }
 
 Bool ra3TerrainClamp(const Coord3D &a, Coord3D &b)
@@ -353,13 +399,17 @@ void RA3WeaponScatterEffectUpdate::ra3Collect(Object *mainTarget, const Coord3D 
 {
 	const RA3WeaponScatterEffectUpdateModuleData *d = getRA3WeaponScatterEffectUpdateModuleData();
 	Object *self = getObject();
+	// (6FC830, 7BCD70, E1) a small missile can be picked, no other projectile. GGC_RA3_SCATTER_KINDS_OLD=1: none
+	const char *kindsOld = GGC_LOGIC_ENV("GGC_RA3_SCATTER_KINDS_OLD");
+	const Bool missiles = Sage::isRedAlert3Family() && !(kindsOld != nullptr && kindsOld[0] == '1');
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&c, r + 100.0f, FROM_BOUNDINGSPHERE_2D, nullptr, ITER_FASTEST);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *o = iter->first(); o; o = iter->next())
 	{
 		if (m_ra3Picks.size() >= amount)
 			break;
-		if (o == self || o == mainTarget || o->isEffectivelyDead() || o->isOffMap() || o->isKindOf(KINDOF_PROJECTILE) || o->isKindOf(KINDOF_INERT) ||
+		if (o == self || o == mainTarget || o->isEffectivelyDead() || o->isOffMap() ||
+			(o->isKindOf(KINDOF_PROJECTILE) && !(missiles && o->isKindOf(KINDOF_SMALL_MISSILE))) || o->isKindOf(KINDOF_INERT) ||
 			(Int)self->getRelationship(o) != rel || !RA3ShapeTest::sphereTest(o, c, r) || !d->m_filter.matches(o, self) || !ra3NodeSees(self, o))
 			continue;
 		RA3Pick p;
@@ -423,7 +473,7 @@ Coord3D RA3WeaponScatterEffectUpdate::ra3Point(const Coord3D &c, Real r, const s
 				{
 					RA3ShapeTest::Placed s;
 					RA3ShapeTest::placeShape(o, k, s);
-					if (ra3SegmentMeets(s, c, p))
+					if (ra3LineStops(s, c, p))
 						met = o;
 				}
 				if (met != nullptr)

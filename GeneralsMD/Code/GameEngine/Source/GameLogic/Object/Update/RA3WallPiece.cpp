@@ -30,6 +30,7 @@
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3OriginalReplay.h"
 #include "Common/ThingFactory.h"
@@ -61,6 +62,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "Common/RA3BuildAssistant.h"
+#include "Common/SageGame.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
@@ -292,12 +295,22 @@ Bool wallCheck4DirAlign(const Coord3D &hubPos, const Coord3D &targetPos, Int &ou
 	return FALSE;
 }
 
+/// A wall's pieces in the original's own steps (764990, 77DAF0 with 552920). GGC_RA3_WALL_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath: as before
+Bool wallStepsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WALL_STEPS_OLD");
+	return Sage::isRedAlert3Family() && RA3BuildAssistant::placesByCells() && !(old != nullptr && old[0] == '1');
+}
+
 /// (0x004F6940 with flags 788512 = 0xC0820, E1 + E2): legality test for an intermediate wall segment cell
 Bool wallSegmentLegalAt(const ThingTemplate *what, const Coord3D &pt, Real segAngle, Player *player,
                         const Object *ignoreHub, const Object *targetHub)
 {
 	if (!what || !player || !TheTerrainLogic || !TheBuildAssistant)
 		return FALSE;
+	if (wallStepsOn())		// (its cells and the units in them, but not whose build area it is in: nothing else)
+		return RA3BuildAssistant::gridCode(pt, what, segAngle, RA3BuildAssistant::PLACE_ANYWHERE | RA3BuildAssistant::PLACE_NO_ENEMY |
+			RA3BuildAssistant::PLACE_NO_FROZEN | RA3BuildAssistant::PLACE_NO_DISABLED, player) == RA3BuildAssistant::PLACE_OK;
 	if (RA3BuildabilityGrid::restrictedBy(what, pt, segAngle))
 		return FALSE;
 	if (RA3BuildabilityGrid::oreBlockedBy(what, pt, segAngle))
@@ -475,6 +488,7 @@ void RA3WallPiece::autoConnectPlacedHub(Object *hub, Object *yard)
 	std::sort(cands.begin(), cands.end(), [](const Object *a, const Object *b) { return a->getID() < b->getID(); });
 	const UnsignedInt costPerPiece = (UnsignedInt)what->calcCostToBuild(player);
 	std::vector<Coord3D> pts;
+	Object *maker = wallStepsOn() ? hub : yard;		// (77DAF0 -> 552920: the pieces are the hub's)
 	for (Object *targetHub : cands)
 	{
 		if (!wallTemplateConnectsTo(what, wd, targetHub, player, hub))
@@ -496,15 +510,15 @@ void RA3WallPiece::autoConnectPlacedHub(Object *hub, Object *yard)
 		for (Coord3D pt : pts)
 		{
 			TheBuildAssistant->clearForConstruction(what, &pt, segAngle, player);
-			Object *seg = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+			Object *seg = TheThingFactory->newObject(what, RA3Player::givenTeam(player), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 			if (!seg)
 				continue;
 			if (RA3ObjectExtension::purchasePriceOn())
 				RA3ObjectExtension::setPurchasePrice(seg, (Real)costPerPiece);
-			if (yard)
+			if (maker)
 			{
-				seg->setProducer(yard);
-				seg->setBuilder(yard);
+				seg->setProducer(maker);
+				seg->setBuilder(maker);
 			}
 			seg->setPosition(&pt);
 			seg->setOrientation(segAngle);
@@ -512,18 +526,18 @@ void RA3WallPiece::autoConnectPlacedHub(Object *hub, Object *yard)
 			pt.z = TheTerrainLogic->getGroundHeight(pt.x, pt.y);
 			seg->setPosition(&pt);
 			TheAI->pathfinder()->addObjectToPathfindMap(seg);
-			player->onStructureCreated(yard, seg);
+			player->onStructureCreated(maker, seg);
 			if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(seg))
-				unpack->begin(yard, 0, RA3StructureUnpackUpdate::RA3_FULLHP_WALL);
+				unpack->begin(maker, 0, RA3StructureUnpackUpdate::RA3_FULLHP_WALL);
 			else
-				RA3StructureUnpackUpdate::complete(seg, yard);
+				RA3StructureUnpackUpdate::complete(seg, maker);
 			if (RA3WallPiece *segWp = of(seg))
 				segWp->setSegment(TRUE);
 			spawned.push_back(seg);
 			hubWp->m_spawnedSegments.push_back(seg->getID());
 		}
 		if (totalCost > 0)
-			player->getMoney()->withdraw(totalCost, FALSE);
+			RA3Player::pay(player, totalCost, FALSE);
 		// (0x006E6750 WallBuilderBehav_dispatchChain, E1 + E2): link 4-dir neighbor chain between targetHub, spawned[0..N-1], and hub
 		const Int opp = wallOppositeDir(dir);
 		if (spawned.empty())
@@ -604,7 +618,7 @@ void RA3WallPiece::cancelSpawnedSegments()
 		{
 			seg->kill(DAMAGE_UNRESISTABLE, DEATH_PRODUCTION_CANCELLED);
 			if (player && cost > 0)
-				player->getMoney()->deposit(cost, FALSE, FALSE);
+				RA3Player::gain(player, cost, FALSE, FALSE);		// (7A3130: the kind 16)
 		}
 	}
 	m_spawnedSegments.clear();
@@ -661,7 +675,7 @@ void RA3WallPiece::onDie( const DamageInfo * /*damageInfo*/ )
 			if (!straightTwo && nbWp->m_segment)
 				nbWp->setSegment(FALSE);
 		}
-		if (hadLinkedNeighbor)
+		if (hadLinkedNeighbor || wallStepsOn())		// (793400: settled when they are built, nobody looks again)
 			return;
 	}
 	// (it is dead now: its neighbours look again without it)

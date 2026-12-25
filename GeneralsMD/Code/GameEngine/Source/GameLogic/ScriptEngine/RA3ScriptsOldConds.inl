@@ -575,6 +575,78 @@ Bool evaluateOldCondition(const RA3ScriptCondition *c)
 	if (sym == "MISSION_HOT_SPOT_ACTIVE")
 		return RA3Tutorial::isHotSpotActive(paramStr(c, 0).str()) ? TRUE : FALSE;
 
+	if (sym == "UI_STATE_PROPOSITION_STATE")
+		return RA3Tutorial::hasProposition(paramStr(c, 0).str()) ? TRUE : FALSE;
+
+	if (sym == "PLAYER_TRIGGERED_SCRIPT_EVENT")
+	{
+		const AsciiString &ev = paramStr(c, 1);
+		if (opsOn() && ev.compareNoCase("ATTACK_MOVE_ISSUED") == 0)	// (0x59AEB0) the event 0
+		{
+			const Player *p = resolvePlayer(paramStr(c, 0));
+			const auto has = p ? st.scriptEvents.find(p->getPlayerIndex()) : st.scriptEvents.end();
+			return has != st.scriptEvents.end() && (has->second & 1) != 0;
+		}
+		// (0x59AEB0) the event 2: made since the last pass, not one that is there
+		if (ev.compareNoCase("CONTROL_GROUP_CREATED") == 0 && Sage::isRedAlert3Family() && !(GGC_LOGIC_ENV("GGC_RA3_GROUP_EVENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_EVENT_OLD")[0] == '1'))
+		{
+			const Player *p = resolvePlayer(paramStr(c, 0));
+			const auto has = p ? st.scriptEvents.find(p->getPlayerIndex()) : st.scriptEvents.end();
+			return has != st.scriptEvents.end() && (has->second & 4) != 0;
+		}
+		if (RA3Tutorial::hasTriggeredEvent(ev.str()))
+			return TRUE;
+		if (ev.compareNoCase("CONTROL_GROUP_CREATED") == 0)
+		{
+			if (Player *p = resolvePlayer(paramStr(c, 0)))
+			{
+				for (Int sq = 0; sq < NUM_HOTKEY_SQUADS; ++sq)
+					if (Squad *s = p->getHotkeySquad(sq))
+						if (s->getSizeOfGroup() > 0)
+							return TRUE;
+			}
+		}
+		return FALSE;
+	}
+
+	// 0x593180: open all the way; what is no gate is not open
+	if (sym == "GATE_IS_OPEN")
+	{
+		const RA3GateOpenAndCloseBehavior *gate = opsOn() ? RA3GateOpenAndCloseBehavior::of(resolveUnit(paramStr(c, 0))) : nullptr;
+		return gate && gate->isOpen();
+	}
+
+	if (sym == "SKIRMISH_PLAYER_FACTION")
+	{
+		Player *p = resolvePlayer(paramStr(c, 0));
+		const AsciiString &wantFac = paramStr(c, 1);
+		if (!p || wantFac.isEmpty())
+			return FALSE;
+		const AsciiString side = p->getSide();
+		if (side.compareNoCase(wantFac.str()) == 0)
+			return TRUE;
+		const RA3PlayerTemplate *ra3Pt = RA3Player::techManagerOf(p) ? RA3Player::techManagerOf(p)->getPlayerTemplate() : nullptr;
+		if (ra3Pt && ra3Pt->getSide().compareNoCase(wantFac.str()) == 0)
+			return TRUE;
+		return FALSE;
+	}
+
+	if (sym == "PLAYER_HAS_CREDITS")
+	{
+		Player *p = resolvePlayer(paramStr(c, 0));
+		const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
+		const Int rhs = paramInt(c, 2, 0);
+		const Int lhs = (p && p->getMoney()) ? static_cast<Int>(p->getMoney()->countMoney()) : 0;
+		return compareInts(lhs, cmp, rhs);
+	}
+
+	if (sym == "PLAYER_HAS_PLAYER_TECH")
+	{
+		Player *p = resolvePlayer(paramStr(c, 0));
+		const RA3PlayerTech *tech = resolvePlayerTech(paramStr(c, 1).str());
+		return (p && tech && RA3Player::of(p)->hasRA3Tech(tech)) ? TRUE : FALSE;
+	}
+
 	if (campaignScriptsP5On())
 	{
 		if (sym == "BUILT_BY_PLAYER")
@@ -1271,10 +1343,9 @@ Bool evaluateOldCondition(const RA3ScriptCondition *c)
 						return TRUE;
 				}
 
-				if (_strnicmp(pName.str(), "player", 6) == 0 && std::isdigit(static_cast<unsigned char>(pName.str()[6])))
 				{
-					const int slot = atoi(pName.str() + 6);
-					if (slot >= 0 && slot < 8)
+					const Int slot = ThePlayerList->getSlotIndex(p->getPlayerIndex());
+					if (slot >= 0 && slot < MAX_SLOTS)
 					{
 						const char *pers = RA3Game::skirmishAIPersonality(slot);
 						if (persMatch(pers, want.str()))
@@ -1373,6 +1444,12 @@ Bool evaluateOldCondition(const RA3ScriptCondition *c)
 				}
 			}
 			return compareInts(count, cmp, rhs);
+		}
+
+		if (sym == "PLAYER_HAS_POWER")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			return (p && p->getEnergy() && p->getEnergy()->hasSufficientPower()) ? TRUE : FALSE;
 		}
 	}
 

@@ -29,6 +29,7 @@ class RA3ProjectileNugget : public RA3WeaponEffectNugget
 public:
 	virtual const char *getTypeName() const override { return "Projectile"; }
 	virtual Bool isProjectile() const override { return TRUE; }
+	virtual Real reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const override;	///< (78CDB0) its warhead's, by nobody's
 	virtual Real estimateOnTemplate(const RA3ArmorTemplate *armor, const ThingTemplate *victim) const override;
 	virtual Say sayAbout(const Object *victim, const Object *source, Int depth) const override;
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;

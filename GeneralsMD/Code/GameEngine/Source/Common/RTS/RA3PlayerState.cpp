@@ -58,7 +58,9 @@ Bool RA3Player::startsAsOriginal()
 
 //=============================================================================
 /** (8557A0, E1) everything of the last game goes; then what the template says, or for none the neutral player. His technologies,
-	* ranks, protocols and red alert start in initManagers (8550F0) */
+	* ranks, protocols and red alert start in initManagers (8550F0). (Not here: +48, set to 50 and 5000 each time, it looks like the CommandPoints the
+	* data gives men and vehicles 1 of, and 852670 counts in it whom he was left things by; nobody compares with it, and 83BFB0, which could add the
+	* counts, is always asked not to, E2) */
 void RA3Player::init( const PlayerTemplate *pt )
 {
 	DEBUG_ASSERTCRASH(m_playerTeamPrototypes.empty(), ("RA3Player::init - he still has teams"));
@@ -235,9 +237,13 @@ void RA3Player::forUnitsAndBuildings( ObjectIterateFunc func, void *userData ) c
 }
 
 //=============================================================================
-/// Our client's option: a command when it is not what the logic has, looked at once a second. Never the neutral player's
+/// Our client's option: a command when it is not what the logic has, looked at once a second. Never the neutral player's.
+/// Not in Red Alert 3: 4F23E0 has no such order (its cases read, E1), who is hurt answers by his stance (7D2310), and only GGC_RA3_RETALIATE_OLD=1 asks for it
 void RA3Player::postRetaliationMode()
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RETALIATE_OLD");
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+		return;
 	if (ThePlayerList->getLocalPlayer() != this || this == ThePlayerList->getNeutralPlayer() || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)
 		return;
 	const Bool wanted = TheGlobalData->m_clientRetaliationModeEnabled;
@@ -421,7 +427,7 @@ static Bool xferPresent( Xfer *xfer, const Part *part )
 	* has written empty (xferGeneralsNone) */
 void RA3Player::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 20;
+	const XferVersion currentVersion = 23;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

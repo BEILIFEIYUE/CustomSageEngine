@@ -59,6 +59,9 @@ private:
 	Bool notifies() const;
 	void notifyStep();
 	void notifyFriends(Bool on);
+	std::vector<Object *> linkedBuildings() const;
+	void linkBuildings(Bool on);
+	void notifyBuildings();
 
 	Bool m_notifyOn = FALSE;
 	Int m_notifyCount = 0;

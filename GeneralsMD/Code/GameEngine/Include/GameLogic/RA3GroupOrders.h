@@ -79,13 +79,17 @@ void enter( const std::vector<ObjectID> &ids, Object *target );
 void stop( const std::vector<Object *> &units, CommandSourceType source, const Player *by = nullptr );
 /// 539: 82C320
 void scatter( const std::vector<ObjectID> &ids );
-/// 524: 82CFC0
-void evacuate( const std::vector<ObjectID> &ids );
+/// 524: 82CFC0. source: who says so (57A270: a script)
+void evacuate( const std::vector<ObjectID> &ids, CommandSourceType source = CMD_FROM_PLAYER );
 
 /** (804CC0) a script tells these to go a way as one: from then on each keeps to the slowest one's speed, but for who cannot move, is held in
 	something, or is slowed by its wounds. GGC_RA3_TEAM_SPEED_OLD=1: everyone his own */
 void noteTeam( const std::vector<Object *> &units );
 Real teamSpeedOf( const Object *obj );
+/// (804A00, 81AB30, 81ADD0) how far from the middle of those it was sent with it stood then; none: nothing.
+/// GGC_RA3_TEAM_WAY_PLACES_OLD=1: the place its formation gives it, none without one
+void teamPlaceOf( const Object *obj, Coord2D &place );
+Bool teamPlacesOn();
 
 /// (for the order chain) an order of its kind goes on till it says so itself (831E90, 82AB90), not till the unit is idle
 Bool endsByItself( GameMessage::Type type );

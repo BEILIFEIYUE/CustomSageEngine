@@ -74,6 +74,13 @@ public:
 	static Real shotsPerSecond(const WeaponTemplate *weapon);
 	/// (WeaponAiHintInfo, +252 -> +9) UseLongLockOnTimeCode: the wait before its first shot at a target counts (86E5F0)
 	static Bool locksOnLong(const WeaponTemplate *weapon);
+	struct Hints
+	{
+		Bool antiGarrison = FALSE;			///< (+8) IsAntiGarrisonWeapon
+		Bool hasMaxSpeed = FALSE;
+		Real maxSpeed = 0.0f;				///< (+0) MaxSpeedOfTarget, a second
+	};
+	static const Hints &hintsOf(const WeaponTemplate *weapon);
 	/// (714250) what a shot does to one of that kind in that armour: its nuggets' and those of the weapon it is told to count as its warhead
 	static Real shotDamage(const RA3WeaponTemplate *weapon, const RA3ArmorTemplate *armor, const ThingTemplate *victim);
 

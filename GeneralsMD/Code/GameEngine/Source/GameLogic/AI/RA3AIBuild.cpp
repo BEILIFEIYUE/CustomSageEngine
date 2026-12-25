@@ -49,6 +49,7 @@
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3RepairUpdate.h"
+#include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -159,10 +160,11 @@ void RA3AIBuild::update( Bool building )
 	}
 	updateRefineries();
 	updateEmergencies();
-	if (now >= m_delayNext)
+	// (8D7974, 8D79FD, E2) counted down here, below 0 it is time; half the delay in whole seconds
+	if (m_delayLeft-- < 0)
 	{
 		updateDelay();
-		m_delayNext = now + framesOf( std::max( m_delay * 0.5f, 1.0f ) );
+		m_delayLeft = (Int)std::max( m_delay * 0.5f, 1.0f ) * LOGICFRAMES_PER_SECOND;
 	}
 	updateItems();
 	updateRepairs();
@@ -313,6 +315,13 @@ void RA3AIBuild::notePaid( const ThingTemplate *what, Bool upgrade, UnsignedInt 
 			account = RA3AI::ACCOUNT_TECHNOLOGY;
 	}
 	takeOut( account, amount );
+	m_paidSince += amount;
+}
+
+/// (8878E0: 21, which 7B5A80 alone gives) what one of his special powers costs is the special operations'
+void RA3AIBuild::notePowerPaid( UnsignedInt amount )
+{
+	takeOut( RA3AI::ACCOUNT_SPECIAL_OPERATIONS, amount );
 	m_paidSince += amount;
 }
 
@@ -538,10 +547,16 @@ Bool RA3AIBuild::lookAtProducers()
 	return changed;
 }
 
+/// (895020, E1) the next one that is free and was not asked yet. One that a mission's script has put in another team makes nothing for the computer
 RA3AIBuild::Producer *RA3AIBuild::nextProducer()
 {
+	const Bool byTeam = m_ai.m_campaignMode && RA3AI::skirmishTeamOn();
+	const auto isOurs = [this, byTeam]( const Producer &p ) {
+		const Object *o = byTeam ? TheGameLogic->findObjectByID( p.id ) : nullptr;
+		return !byTeam || ( o != nullptr && o->getTeam() == player()->getDefaultTeam() );
+	};
 	for (Producer &p : m_producers)
-		if (!p.busy && !p.asked)
+		if (!p.busy && !p.asked && isOurs( p ))
 		{
 			p.asked = TRUE;
 			return &p;
@@ -677,12 +692,8 @@ void RA3AIBuild::cancel( Item &item )
 	if (RA3ProjectedBuildabilityInfo::of( item.what ) != nullptr)
 		RA3Orders::aiYardCancel( at, item.what );
 	else if (RA3ProductionUpdate *pu = RA3ProductionUpdate::of( at ))
-		for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction( e ))
-			if (e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject() == item.what)
-			{
-				pu->cancelUnitCreate( e->getProductionID() );
-				break;
-			}
+		for (Int twice = 0; twice < 2; ++twice)		// (89F260: 518 twice, as in cancelUnneeded)
+			pu->hold( item.what, nullptr, TRUE );
 }
 
 /// (88E7F0, 88E7B0)
@@ -700,7 +711,10 @@ void RA3AIBuild::queueCancelled( const Object *factory, const ThingTemplate *wha
 	}
 	for (Producer &p : m_producers)
 		if (p.id == factory->getID() && p.queue == queueOf( what ))
+		{
 			p.busy = FALSE;
+			p.timer = 0;
+		}
 }
 
 /// (88E6E0, 88E7B0)
@@ -710,7 +724,8 @@ void RA3AIBuild::queueFinished( const Object *factory, const ThingTemplate *what
 	for (const UnsignedInt number : m_begun)
 	{
 		Item *item = itemOf( number );
-		if (what != nullptr && item != nullptr && item->producer == factory->getID() && item->queue == queue && item->state < ITEM_BUILT)
+		if (what != nullptr && item != nullptr && item->producer == factory->getID() && item->queue == queue &&
+			( RA3ProductionUpdate::leavesLate() ? item->state != ITEM_BUILT : item->state < ITEM_BUILT ))
 		{
 			item->state = ITEM_BUILT;
 			item->since = frameNow();
@@ -719,7 +734,10 @@ void RA3AIBuild::queueFinished( const Object *factory, const ThingTemplate *what
 	}
 	for (Producer &p : m_producers)
 		if (p.id == factory->getID() && p.queue == queue)
+		{
 			p.busy = FALSE;
+			p.timer = 0;
+		}
 }
 
 /** (8A3480) a building that is built is put down; one that can go nowhere is given up. Once it stands, and the BuildDelay is over, its yard is free
@@ -734,14 +752,24 @@ void RA3AIBuild::updateItems()
 		if (item == nullptr)
 			continue;
 		const Object *at = TheGameLogic->findObjectByID( item->producer );
-		if (item->state <= ITEM_BUILT && (at == nullptr || at->isEffectivelyDead() || at->getControllingPlayer() != player()))
+		// (8CD630, 8AC800, E1) the yard is gone: whatever became of the order since, also put down or called off, it waits for another yard; one of the
+		// opening's is given up. What another building makes is not asked for again: the order is given up
+		const Bool ofYard = item->what != nullptr && ( RA3ProjectedBuildabilityInfo::of( item->what ) != nullptr || item->queue == Q_OTHER_STRUCTURE );
+		// (put down or called off already: only when it died, not when it packed up)
+		const Bool gone = item->state <= ITEM_BUILT ? at == nullptr || at->isEffectivelyDead() || at->getControllingPlayer() != player()
+			: ofYard && at != nullptr && at->isEffectivelyDead();
+		if (gone)
 		{
 			m_begun.erase( std::remove( m_begun.begin(), m_begun.end(), number ), m_begun.end() );
 			m_yardTaken.erase( {item->producer, item->queue} );
 			item->producer = INVALID_ID;
 			item->placed = FALSE;
-			if (item->fromOpening && item->what != nullptr && item->what->isKindOf( KINDOF_STRUCTURE ))		// (8D3460: its +40)
+			if (!ofYard || ( item->fromOpening && item->what->isKindOf( KINDOF_STRUCTURE ) ))		// (8D3460: its +40)
+			{
 				item->state = ITEM_FAILED;
+				if (!item->fromOpening)
+					dropItem( number );
+			}
 			else
 			{
 				item->state = ITEM_NEW;
@@ -749,7 +777,14 @@ void RA3AIBuild::updateItems()
 			}
 			continue;
 		}
-		if (item->state < ITEM_BUILT && item->what != nullptr)
+		// (ours: a start that waited for its frame and was refused then leaves no trace in the yard, and nobody says so)
+		if (item->state < ITEM_BUILT && item->what != nullptr && RA3ProductionUpdate::leavesLate())
+		{
+			const RA3ConstructionQueue *yard = RA3ProjectedBuildabilityInfo::of( item->what ) != nullptr ? RA3ConstructionQueue::of( at ) : nullptr;
+			if (yard != nullptr && yard->stateOf( item->what ) == RA3ConstructionQueue::NONE && RA3Orders::aiPendingAt( at, item->what ) == 0)
+				item->state = ITEM_CANCELLED;
+		}
+		else if (item->state < ITEM_BUILT && item->what != nullptr)		// (GGC_RA3_QUEUE_LEAVE_OLD=1: nobody tells it)
 		{
 			if (RA3ProjectedBuildabilityInfo::of( item->what ) != nullptr)
 			{
@@ -826,9 +861,12 @@ void RA3AIBuild::updateDelay()
 }
 
 /// (89FAE0) the construction yard for it that no other order has and that is not busy; (881FF0) of several the nearest to where it goes, which is
-/// not known yet: to 0, 0
+/// not known yet: to 0, 0. A crane gets nothing of OTHER_STRUCTURE, and one on its way to its rally point nothing at all (8D8230 asks for none such).
+/// GGC_RA3_AI_YARD_CHOICE_OLD=1: they do
 Object *RA3AIBuild::yardFor( const ThingTemplate *t, Int queue ) const
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_YARD_CHOICE_OLD");
+	const Bool choosy = !(old != nullptr && old[0] == '1') && !Sage::tiberiumGame();
 	Object *best = nullptr;
 	Real nearest = 0.0f;
 	for (const ObjectID id : playerObjectSet( player()->getPlayerIndex(), SET_UNITS_AND_STRUCTURES ))
@@ -836,6 +874,8 @@ Object *RA3AIBuild::yardFor( const ThingTemplate *t, Int queue ) const
 		Object *o = TheGameLogic->findObjectByID( id );
 		if (o == nullptr || o->isEffectivelyDead() || RA3ConstructionQueue::of( o ) == nullptr || !makes( o, queue ) ||
 			m_yardTaken.count( {id, queue} ) != 0 || !isIdle( o, queue ))
+			continue;
+		if (choosy && ((queue == Q_OTHER_STRUCTURE && hasKind( o->getTemplate(), "CRANE" )) || RA3WeaponStatuses::isOn( o, "IS_MOVING_TO_RALLY_POINT" )))
 			continue;
 		const Real d = sqr( o->getPosition()->x ) + sqr( o->getPosition()->y );
 		if (best == nullptr || d < nearest)
@@ -899,7 +939,11 @@ Int RA3AIBuild::canBegin( Item &item )
 		if (at == nullptr)
 			return 8;
 		const RA3ConstructionQueue *yard = RA3ConstructionQueue::of( at );
-		return yard == nullptr ? 9 : yard->whyNot( item.what ) != nullptr ? 1 : 0;
+		if (yard == nullptr)
+			return 9;
+		// (54C760, asked last) not one the scripts have put out of work, nor one more than he may have
+		return yard->whyNot( item.what ) != nullptr || at->isEffectivelyDead() || at->testScriptStatusBit( OBJECT_STATUS_SCRIPT_DISABLED ) ||
+			at->testScriptStatusBit( OBJECT_STATUS_SCRIPT_UNPOWERED ) || !player()->canBuildMoreOfType( item.what ) ? 1 : 0;
 	}
 	if (at == nullptr)
 		return 3;
@@ -955,6 +999,7 @@ void RA3AIBuild::runOpeningList()
 		{
 			if (begin( item ))
 			{
+				item.tabled = TRUE;
 				item.state = ITEM_BEGUN;
 				item.since = frameNow();
 				if (atYard)
@@ -1050,7 +1095,7 @@ void RA3AIBuild::abortOpening()
 }
 
 /** (8D8A10) five times a second: every order whose time has come is sent off, however many; it is over once the last one is. An attack ends it
-	* too (not in the campaign): what has not begun is dropped. The orders still to come are sent all the same */
+	* too (not in the campaign): what has not begun is dropped, and after the orders due just then no more are sent */
 void RA3AIBuild::updateOpening()
 {
 	RA3AIPlayer &ai = m_ai;
@@ -1075,6 +1120,8 @@ void RA3AIBuild::updateOpening()
 	}
 	for (const UnsignedInt number : over)
 		dropItem( number );
+	if (ai.m_openingDone)		// (8D8B35, E2) no more orders; those due when an attack ends it still go, below
+		return;
 
 	if (openingRunning() && !ai.m_campaignMode && openingAttacked())
 		abortOpening();
@@ -1195,7 +1242,8 @@ void RA3AIBuild::cancelUnneeded()
 			if (RA3ProjectedBuildabilityInfo::of( what ) != nullptr)
 				RA3Orders::aiYardCancel( o, what );
 			else if (pu != nullptr)
-				pu->cancelAllUnitsOfType( what );
+				for (Int twice = 0; twice < 2; ++twice)		// (518, 6DA800) all of the kind are held; the second takes the last of them off
+					pu->hold( what, nullptr, TRUE );
 		}
 	}
 	for (const ObjectID id : playerObjectSet( player()->getPlayerIndex(), SET_STRUCTURES ))
@@ -1215,8 +1263,8 @@ void RA3AIBuild::raiseMoney( Int amount )
 	Int made = energy->getProduction(), plants = 0;
 	std::vector<Object *> refineries, power, barracks, factories, airfields, tech, spare;
 	const std::set<ObjectID> &all = playerObjectSet( player()->getPlayerIndex(), SET_STRUCTURES );
-	auto sellable = [this]( const Object *o ) {
-		return o != nullptr && !o->isEffectivelyDead() && !o->testStatus( OBJECT_STATUS_SOLD ) && TheBuildAssistant->isSellable( o );
+	auto sellable = []( const Object *o ) {
+		return o != nullptr && !o->isEffectivelyDead() && !o->testStatus( OBJECT_STATUS_SOLD ) && RA3StructureSellUpdate::refundOf( o ) != 0;
 	};
 	auto unpacks = []( const Object *o ) {
 		const RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of( o );
@@ -1252,25 +1300,26 @@ void RA3AIBuild::raiseMoney( Int amount )
 		else if (hasKind( t, "FS_TECH_CENTER" ) || hasKind( t, "FS_TECHNOLOGY" ))
 			tech.push_back( o );
 	}
-	const auto cheaper = []( const Object *a, const Object *b ) {
-		return RA3ObjectResourceInfo::of( a->getTemplate() ).getBuildCost() < RA3ObjectResourceInfo::of( b->getTemplate() ).getBuildCost(); };
-	std::vector<Object *> *const kinds[] = {&airfields, &barracks, &factories};
+	// (8AA930, 8815C0) what brings most first: the cheapest of each kind is the last, and stays till the end
+	const auto dearer = []( const Object *a, const Object *b ) { return RA3StructureSellUpdate::refundOf( a ) > RA3StructureSellUpdate::refundOf( b ); };
+	std::vector<Object *> *const kinds[] = {&barracks, &factories, &airfields};
 	for (std::vector<Object *> *kind : kinds)
 	{
-		std::stable_sort( kind->begin(), kind->end(), cheaper );
+		std::stable_sort( kind->begin(), kind->end(), dearer );
 		if (kind->size() > 1)
 		{
 			spare.insert( spare.end(), kind->begin(), kind->end() - 1 );
 			kind->erase( kind->begin(), kind->end() - 1 );
 		}
 	}
-	std::stable_sort( spare.begin(), spare.end(), cheaper );
+	std::stable_sort( spare.begin(), spare.end(), dearer );
 	const std::vector<Object *> *const order[] = {&refineries, &power, &spare, &tech, &airfields, &barracks, &factories};
 	for (const std::vector<Object *> *group : order)
 		for (Object *o : *group)
 		{
-			amount -= (Int)RA3ObjectResourceInfo::of( o->getTemplate() ).calcCost( player(), RA3ObjectResourceInfo::NO_PRODUCER ) / 2;
-			TheBuildAssistant->sellObject( o );
+			amount -= (Int)RA3StructureSellUpdate::refundOf( o );		// (544D10; 83AFE0: counted, be it sold or not)
+			if (TheBuildAssistant->isSellable( o ))
+				TheBuildAssistant->sellObject( o );
 			if (amount <= 0)
 				return;
 		}
@@ -1432,6 +1481,8 @@ void RA3AIBuild::xfer( Xfer *xfer )
 		xfer->xferInt( &i.state );
 		xfer->xferUnsignedInt( &i.since );
 		xfer->xferBool( &i.fromOpening );
+		if (xfer->getXferMode() == XFER_LOAD)
+			i.tabled = i.fromOpening;
 		xferVector( xfer, i.bases, number );
 		xfer->xferInt( &i.tries );
 		xfer->xferInt( &i.base );
@@ -1470,7 +1521,8 @@ void RA3AIBuild::xfer( Xfer *xfer )
 	xferVector( xfer, m_nodes, id );
 	xfer->xferBool( &m_nodesFound );
 	xferMap( xfer, m_refineries, pairOfIds );
-	xferMap( xfer, m_mineOf, pairOfIds );
+	std::map<ObjectID, ObjectID> none;		// (the harvesters' mines, until part 4)
+	xferMap( xfer, none, pairOfIds );
 	xferSet( xfer, m_harvesters, id );
 	xferMap( xfer, m_refineryDone, [xfer]( std::pair<ObjectID, UnsignedInt> &r ) {
 		xfer->xferObjectID( &r.first );

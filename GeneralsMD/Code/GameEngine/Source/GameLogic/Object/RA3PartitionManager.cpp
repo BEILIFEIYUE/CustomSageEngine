@@ -50,6 +50,7 @@
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/ZHPartitionManager.h"
+#include "GameClient/RA3VisualSettings6.h"
 
 //-------------------------------------------------------------------------------------------------
 PartitionManager *PartitionManager::create()
@@ -71,6 +72,7 @@ static Bool isSet( const char *value )
 }
 
 static Bool oldQueries() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_QUERY_OLD") ); }
+static Bool oldProps() { return !Sage::isRedAlert3Family() || isSet( GGC_LOGIC_ENV("GGC_RA3_PART_PROPS_OLD") ); }
 static Bool oldSight() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_SIGHT_OLD") ); }
 static Bool oldShapes() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_GEOM_OLD") ); }
 static Bool oldContacts() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_CONTACT_OLD") ); }
@@ -80,6 +82,7 @@ static Bool oldLineOfSight() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_LOS_OLD
 //-------------------------------------------------------------------------------------------------
 RA3PartitionManager::~RA3PartitionManager()
 {
+	PartitionCell::setNeverSeenStatus( CELLSHROUD_SHROUDED );
 	for( PartitionData *data = m_moduleList; data; data = data->getNext() )
 	{
 		delete static_cast<Entry *>( data->friend_getIndexEntry() );
@@ -88,10 +91,31 @@ RA3PartitionManager::~RA3PartitionManager()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3PartitionManager::hasNeverSeenStatus()
+{
+	return Sage::isRedAlert3Family() && !isSet( GGC_LOGIC_ENV("GGC_RA3_SHROUD_UNSEEN_OLD") );
+}
+
+/// (993F50 -> D074A4, 98FEF0, E2) W3DDeviceSettings' DefaultShroudStatus: 0 FOGGED (the game's data, and the schema's without one), 1 CLEAR, 3 SHROUDED
+static CellShroudStatus neverSeenStatus()
+{
+	if( !RA3PartitionManager::hasNeverSeenStatus() )
+		return CELLSHROUD_SHROUDED;
+	const RA3VisualSettings6::W3DDeviceSettingsSpec &device = RA3VisualSettings6::w3dDeviceSettings();
+	switch( device.valid ? device.defaultShroudStatus : 0 )
+	{
+		case 1: return CELLSHROUD_CLEAR;
+		case 3: return CELLSHROUD_SHROUDED;
+		default: return CELLSHROUD_FOGGED;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /// (6234A0, E1) the shroud's cells over all of the map's areas (each with the ground's height in its middle: 9939D0, 4D5420), the
 /// queries' trees over the area that is on
 void RA3PartitionManager::init()
 {
+	PartitionCell::setNeverSeenStatus( neverSeenStatus() );
 	PartitionManager::init();
 	m_contactsDone = FALSE;
 	m_ground.clear();
@@ -133,7 +157,10 @@ void RA3PartitionManager::updateContacts()
 {
 	m_tree.update();
 	m_contacts.update();
-	RA3MovementSpecialPower::ra3SweepRams();
+	// (7C8940: a ram hears of its contacts as anything else does.) Its own pair looked at once more was for the contacts by cells.
+	// GGC_RA3_RAM_SWEEP_OLD=1: after these too
+	if( oldContacts() || Sage::tiberiumGame() || isSet( GGC_LOGIC_ENV("GGC_RA3_RAM_SWEEP_OLD") ) )
+		RA3MovementSpecialPower::ra3SweepRams();
 	m_contactsDone = TRUE;
 }
 
@@ -226,6 +253,9 @@ static RA3PartitionTree::Query queryOf( const Object *obj, const Coord3D *pos, R
 	query.radius = maxDist;
 	query.filters = filters;
 	query.except = obj;
+	query.props = oldProps();
+	for( PartitionFilter **filter = filters; filter != nullptr && *filter != nullptr && !query.props; ++filter )
+		query.props = (*filter)->takesProps();		// (76C230 no, 7A8B70 yes)
 	switch( dc )
 	{
 		case FROM_CENTER_3D:
@@ -723,6 +753,7 @@ Bool RA3PartitionManager::isNearContact( Object *a, Object *b ) const
 	return RA3Push::contactBound( a, b );
 }
 
+/// (GGC_RA3_PART_CONTACT_OLD=1 only: the contacts by cells. RA3ContactManager's are its own)
 void RA3PartitionManager::onNearContact( Object *ra, Object *rb ) const
 {
 	Coord3D loc = *ra->getPosition(), nrm = *rb->getPosition();

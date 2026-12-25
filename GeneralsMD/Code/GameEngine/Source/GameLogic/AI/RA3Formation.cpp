@@ -222,6 +222,17 @@ Bool RA3Formation::on()
 }
 
 //-------------------------------------------------------------------------------------------------
+Int RA3Formation::draggedTemplate(Real length)
+{
+	load();
+	const Int all = static_cast<Int>(s_data.selection.size());
+	for (Int i = 0; i < all; ++i)
+		if (s_data.selection[i].maxDrag >= length)
+			return i;
+	return all - 1;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex,
 	std::vector<Coord3D> &out, std::vector<Int> *slotPriority)
 {

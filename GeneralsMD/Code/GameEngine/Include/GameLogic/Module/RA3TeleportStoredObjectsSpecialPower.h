@@ -66,6 +66,9 @@ public:
 	RA3TeleportStoredObjectsUpdate *linkedUpdate() const;
 
 private:
+	void doSpecialPowerAtObjectOld( Object *obj, UnsignedInt commandOptions );
+	void doSpecialPowerAtLocationOld( const Coord3D *loc, Real angle, UnsignedInt commandOptions );
+	void showBeacon( const Coord3D &at );
 	void ra3AtObject(Object *obj);
 	void ra3AtLocation(const Coord3D &loc);
 };

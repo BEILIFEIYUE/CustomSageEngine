@@ -17,8 +17,13 @@
 */
 
 #include "PreRTS.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "Common/SageGame.h"
+#include "Common/GlobalData.h"
 
 #include "GameLogic/Module/RA3WeaponFireSpecialAbilityUpdate.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -26,9 +31,12 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameClient/RA3DrawableExtension.h"
+
+#include <algorithm>
 
 void RA3WeaponFireSpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
@@ -43,9 +51,38 @@ RA3WeaponFireSpecialAbilityUpdate::RA3WeaponFireSpecialAbilityUpdate( Thing *thi
 RA3WeaponFireSpecialAbilityUpdate::~RA3WeaponFireSpecialAbilityUpdate() {}
 
 //-------------------------------------------------------------------------------------------------
-/// (7CBD90) with FaceTarget it goes on turning to its goal where it stands while it unpacks: with no goal, to the map's corner
+/** Its weapon is its own, one from its making on (76C250), and fires when it is ready and its clip not empty (790D80). After a shot at no object it is
+	* loaded (790FB0, 725830, 7BDF60): the clip is full at once, and it is ready after ClipReloadTime, or at once without one. After a shot at an object
+	* nothing loads it: it waits with what its clip has left (75A460, 6DC190), so with a ClipSize of 1 it fires at an object once in its life.
+	* The time of the loading is seen only while the ability goes on. (Not here: what gives a weapon a faster loading. The one weapon with a time is
+	* the Mecha King's, 2 s, and its power takes 20) GGC_RA3_ABILITY_CLIP_OLD=1: a new weapon for each shot, as before */
+Bool RA3WeaponFireSpecialAbilityUpdate::mayFire() const
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_CLIP_OLD" );
+	return Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) || ( !m_loads && m_shots != 0 );
+}
+
+void RA3WeaponFireSpecialAbilityUpdate::load()
+{
+	const WeaponTemplate *weapon = getRA3WeaponFireSpecialAbilityUpdateModuleData()->m_weapon;
+	if( m_shots < 0 || m_shots >= weapon->getClipSize() )
+		return;
+	const Int frames = RA3WeaponTemplate::of( weapon ).getClipReloadTimeForReload( WeaponBonus() );
+	m_shots = weapon->getClipSize();
+	m_loads = frames > 0;
+	m_loadedOn = TheGameLogic->getFrame() + (UnsignedInt)std::max( frames, 0 );
+	// ABILITY_RELOADING (7BDF60, 742590; E1). (Not here: 7BDF60's script event 17; no reload of ours tells of one)
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_RELOADING_OLD" );
+	static const Int s_reloading = RA3WeaponStatuses::statusIndex( "IS_RELOADING_WEAPON" );
+	if( m_loads && s_reloading >= 0 && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' ) )
+		RA3WeaponStatuses::setTimedStatus( getObject(), s_reloading, TheGameLogic->getFrame(), m_loadedOn );
+}
+
+/// (7CBD90) its weapon's frame; with FaceTarget it goes on turning to its goal where it stands while it unpacks: with no goal, to the map's corner
 Bool RA3WeaponFireSpecialAbilityUpdate::step()
 {
+	if( m_loads && TheGameLogic->getFrame() >= m_loadedOn )
+		m_loads = FALSE;
 	AIUpdateInterface *ai = getObject()->getAI();
 	if( m_stage == STAGE_UNPACKING && ai != nullptr && getRA3WeaponFireSpecialAbilityUpdateModuleData()->m_faceTarget )
 		if( RA3Locomotor *locomotor = RA3AIUpdateInterface::fromAI( ai )->getRA3CurLocomotor() )
@@ -78,14 +115,34 @@ Bool RA3WeaponFireSpecialAbilityUpdate::stepAnimation()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6F9550, 713BD0) a leap has a weapon's rolls too: with HitPercentage 0 (two of the data, only used as abilities) it is
+	* aimed at a place beside the target; not at a bridge. GGC_RA3_ABILITY_LEAP_MISS_OLD=1: always at the target */
+static Bool leapMisses( const Object *leaper, const Object *target, const WeaponTemplate *weapon, Coord3D &lands )
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_LEAP_MISS_OLD" );
+	if( !TheGlobalData->m_ra3Only || Sage::tiberiumGame() || !RA3Pathfinder::ra3Rules4Game() || ( old != nullptr && old[0] == '1' ) )
+		return FALSE;
+	for( const char *kind : { "BRIDGE", "BRIDGE_ENDCAP", "BRIDGE_GATEHOUSE", "BRIDGE_SEGMENT" } )
+		if( RA3GameObjectTemplate::isNamedKindOf( target->getTemplate(), kind ) )
+			return FALSE;
+	Coord3D beside;
+	if( !RA3WeaponTemplate::of( weapon ).ra3RollMiss( leaper, target, beside ) )
+		return FALSE;
+	lands = beside;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (7CBA60) its weapon at the target, or at the place, or where it stands. Whatever the weapon's own range is: StartAbilityRange was the ability's.
-	* A weapon whose projectile is its unit: that flies there. Then BusyForDuration, and the charge anew.
-	* (Its weapon there is one it keeps, that fires only while its clip is not empty: ours is new for each shot) */
+	* A weapon whose projectile is its unit: that flies there. Then BusyForDuration. When it may not fire, none of that. The charge anew in any case.
+	* (Not here, for no data of Red Alert 3 has it: DestealthClosestObjectMatchingFilter, 738380) */
 void RA3WeaponFireSpecialAbilityUpdate::trigger()
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3WeaponFireSpecialAbilityUpdateModuleData();
 	Object *obj = getObject();
-	if( d->m_weapon != nullptr )
+	if( uprisingSteps() && targetObject() == nullptr && obj->isEffectivelyDead() )		// (7D472A)
+		return;
+	if( d->m_weapon != nullptr && mayFire() )
 	{
 		Object *target = targetObject();
 		Coord3D at = target != nullptr ? *target->getPosition() : m_atPos || m_target != INVALID_ID ? m_targetPos : *obj->getPosition();
@@ -93,7 +150,10 @@ void RA3WeaponFireSpecialAbilityUpdate::trigger()
 			scatter( at, d->m_weapon );
 		RA3BezierProjectileUpdate *flies = RA3WeaponTemplate::of( d->m_weapon ).isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of( obj ) : nullptr;
 		if( flies != nullptr )
-			flies->launch( d->m_weapon, target, at, FALSE );
+		{
+			const Bool misses = target != nullptr && leapMisses( obj, target, d->m_weapon, at );
+			flies->launch( d->m_weapon, misses ? nullptr : target, at, FALSE );
+		}
 		else
 		{
 			Int *firing = RA3DrawableExtension::firingSlot();
@@ -109,6 +169,12 @@ void RA3WeaponFireSpecialAbilityUpdate::trigger()
 			else
 				TheWeaponStore->createAndFireTempWeapon( d->m_weapon, obj, &at );
 			firing[0] = -1;
+		}
+		if( d->m_weapon->getClipSize() > 0 )
+		{
+			m_shots = ( m_shots < 0 ? d->m_weapon->getClipSize() : m_shots ) - 1;
+			if( target == nullptr )
+				load();
 		}
 		if( d->m_busyTimeR4 > 0 )
 			busyTill( TheGameLogic->getFrame() + d->m_busyTimeR4 );
@@ -129,8 +195,14 @@ void RA3WeaponFireSpecialAbilityUpdate::end( Bool over, Bool aborted )
 void RA3WeaponFireSpecialAbilityUpdate::crc( Xfer *xfer ) { RA3SpecialAbilityUpdate::crc( xfer ); }
 void RA3WeaponFireSpecialAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion v = 1;
-	xfer->xferVersion( &v, 1 );
+	XferVersion v = 2;		// 2: its weapon's clip
+	xfer->xferVersion( &v, 2 );
 	RA3SpecialAbilityUpdate::xfer( xfer );
+	if( v >= 2 )
+	{
+		xfer->xferInt( &m_shots );
+		xfer->xferBool( &m_loads );
+		xfer->xferUnsignedInt( &m_loadedOn );
+	}
 }
 void RA3WeaponFireSpecialAbilityUpdate::loadPostProcess() { RA3SpecialAbilityUpdate::loadPostProcess(); }

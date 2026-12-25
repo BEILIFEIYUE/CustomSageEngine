@@ -122,10 +122,14 @@ void RA3RedAlertManager::addThreat(Real amount)
 
 //-------------------------------------------------------------------------------------------------
 /** (79ECB0, E1) whatever dies: its price (BuildCost, without what changes it: 7DF7E0) times DeathThreatMultiplier to its player (8466C0), but not for
-	* a SUICIDED or a PRODUCTION_CANCELLED one; times KillThreatMultiplier to another player whose object killed it (8467A0). A clone: neither */
+	* a SUICIDED or a PRODUCTION_CANCELLED one; times KillThreatMultiplier to another player whose object killed it (8467A0). A clone as any other
+	* (GGC_RA3_CLONE_THREAT_OLD=1: neither) */
 /*static*/ void RA3RedAlertManager::died(const Object *victim, const DamageInfo *damageInfo)
 {
-	if (!stepsOn() || RA3WeaponStatuses::isOn(victim, "CLONED"))
+	if (!stepsOn())
+		return;
+	const char *cloneOld = GGC_LOGIC_ENV("GGC_RA3_CLONE_THREAT_OLD");
+	if (cloneOld != nullptr && cloneOld[0] == '1' && RA3WeaponStatuses::isOn(victim, "CLONED"))
 		return;
 	const Real price = (Real)RA3ObjectResourceInfo::of(victim->getTemplate()).getBuildCost();
 	Player *loser = victim->getControllingPlayer();
@@ -345,7 +349,8 @@ void RA3RedAlertManager::onStructureCreated(Object *structure)
 //-------------------------------------------------------------------------------------------------
 /** (84AE00, E1) from the red level only, once: the announcement (the others': the enemies' one, but for his allies); between players: what he has
 	* wears away, its powers charge by RedAlertEffect, its buildings are not repaired any more (83C5D0), everything of his is seen by all.
-	* GGC_RA3_REDALERT_STEPS_OLD=1: from any level */
+	* GGC_RA3_REDALERT_STEPS_OLD=1: from any level. In a mission nothing at all (its first question, 4D5400: the modes 5 to 8).
+	* GGC_RA3_REDALERT_MISSION_OLD=1: there the announcement and the alert, as before */
 void RA3RedAlertManager::activateRedAlert()
 {
 	if (!stepsOn())
@@ -354,6 +359,8 @@ void RA3RedAlertManager::activateRedAlert()
 		return;
 	}
 	if (m_owner == nullptr || m_template == nullptr || m_redAlertStartFrame != 0 || m_level != 2)
+		return;
+	if (TheGameLogic->isInSinglePlayerGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REDALERT_MISSION_OLD")))
 		return;
 	m_redAlertStartFrame = std::max(TheGameLogic->getFrame(), 1u);
 	const Player *local = rts::getObservedOrLocalPlayer();

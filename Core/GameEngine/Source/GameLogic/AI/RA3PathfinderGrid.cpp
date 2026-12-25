@@ -43,6 +43,7 @@
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 #include "GameLogic/Pathfinder/RA3Path.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/SageFsm.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -100,6 +101,22 @@ void RA3Pathfinder::ra3ClaimOwnPlace( Object *obj )
 	const Coord3D at = *obj->getPosition();
 	if (at.x != 0.0f || at.y != 0.0f || at.z != 0.0f)
 		updateGoal( obj, &at, obj->getLayer() );
+}
+
+/** 7C1C90 (E1): the constructor puts the object where its maker says, then starts its AI (6D9220), whose first state claims that place (7EEE50, 6FB400),
+	* on the ground's layer (+1108 is 1). Ours is put there after its AI has begun, so its maker says it here: the map's objects (616390), a factory's
+	* (73E390), those of an object creation list (7C0650: the place it is all about, not where its Offset puts it), of a SpawnBehavior (77CC40) and of
+	* 5978B0. Not a script's of 597690 or 58D8E0: 1.12 gives those none. Mode 0's AIs do it at their first update (7F8DC0). While the map loads its
+	* cells are not there yet: newMap. GGC_RA3_GOAL_CHAIN_OLD=1: not (who stands there counts without it) */
+void RA3Pathfinder::ra3ClaimBirthPlace( Object *obj, const Coord3D &at )
+{
+	if (obj == nullptr || !m_isMapReady || !claimsOn() || !ra3Search23( GGC_LOGIC_ENV("GGC_RA3_GOAL_CHAIN_OLD") ))
+		return;
+	AIUpdateInterface *ai = obj->getAI();
+	const SageMachine *root = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
+	// (a miner begins in 2000, which claims nothing)
+	if (root != nullptr && root->getMode() != 0 && root->getCurrentStateID() == AI_IDLE && goalClaimOf( obj ) == nullptr)
+		updateGoal( obj, &at, LAYER_GROUND );
 }
 
 /// 691500 (E1): on the point of its cell, by its footprint
@@ -337,6 +354,17 @@ Object *RA3Pathfinder::ra3TallBuildingOn( const Coord3D &from, const Coord3D &to
 	return found;
 }
 
+/// 6A2A70 (E1): the first tall building on the way (69F380), when the way's end is within 0.98 of the circle it is gone round by; else nullptr
+Object *RA3Pathfinder::ra3TallBuildingAtEnd( const Coord3D &from, const Coord3D &to ) const
+{
+	Object *building = ra3TallBuildingOn( from, to, INVALID_ID );
+	if (building == nullptr)
+		return nullptr;
+	const Real reach = (building->getGeometryInfo().getBoundingCircleRadius() + RA3_TALL_MARGIN) * 0.98f;
+	const Real dx = to.x - building->getPosition()->x, dy = to.y - building->getPosition()->y;
+	return reach * reach >= dy * dy + dx * dx ? building : nullptr;
+}
+
 /// 6A26F0 (E1): three points round the tall building between two nodes. An end inside its circle is moved out of it first and the way looked at
 /// once more; a start inside it only counts as on it
 Bool RA3Pathfinder::ra3RoundTallBuilding( const PathNode *start, PathNode *end, ObjectID through, Coord3D round[3] ) const
@@ -369,16 +397,38 @@ Bool RA3Pathfinder::ra3RoundTallBuilding( const PathNode *start, PathNode *end, 
 	return FALSE;
 }
 
-/// 692910 (E1): the end put beside the tall building within range of it (to its circle: 996960, 9946B0), and beside another one that is then
-static void clearOfTallBuildings( const Coord3D &from, const Coord3D &to, Real range, Coord3D &out )
+/// (996020 with 9946B0, E1) the tall building whose circle is nearest within range, or that at is deepest in; of equals the last
+static const Object *tallBuildingBy( const Coord3D &at, Real range )
 {
 	PartitionFilterAcceptByKindOf goneRound( MAKE_KINDOF_MASK(KINDOF_AIRCRAFT_PATH_AROUND), KINDOFMASK_NONE );
 	PartitionFilter *filters[] = { &goneRound, nullptr };
-	const Object *first = ThePartitionManager->getClosestObject( &to, range, FROM_BOUNDINGSPHERE_2D, filters );
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TALL_NEAREST_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return ThePartitionManager->getClosestObject( &at, range, FROM_BOUNDINGSPHERE_2D, filters );
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( &at, range, FROM_BOUNDINGSPHERE_2D, filters );
+	MemoryPoolObjectHolder hold( iter );
+	const Object *best = nullptr;
+	Real nearest = 0.0f;
+	for (const Object *building = iter->first(); building != nullptr; building = iter->next())
+	{
+		const Real x = building->getPosition()->x - at.x, y = building->getPosition()->y - at.y;
+		const Real away = (Real)sqrt( (double)( x * x + y * y ) ) - building->getGeometryInfo().getBoundingCircleRadius();
+		if (best != nullptr && away > nearest)
+			continue;
+		best = building;
+		nearest = away;
+	}
+	return best;
+}
+
+/// 692910 (E1): the end put beside the tall building within range of it (to its circle: 996960, 9946B0), and beside another one that is then
+static void clearOfTallBuildings( const Coord3D &from, const Coord3D &to, Real range, Coord3D &out )
+{
+	const Object *first = tallBuildingBy( to, range );
 	if (first == nullptr)
 		return;
 	besideBuilding( from, to, first, first->getGeometryInfo().getBoundingCircleRadius() + RA3_TALL_MARGIN + range, out );
-	const Object *second = ThePartitionManager->getClosestObject( &out, range, FROM_BOUNDINGSPHERE_2D, filters );
+	const Object *second = tallBuildingBy( out, range );
 	if (second == nullptr || second == first)
 		return;
 	const Coord3D beside = out;

@@ -947,9 +947,7 @@ void RA3BuildAssistant::clearRemovableForConstructionOld( const ThingTemplate *w
 																										Real angle )
 {
 	ObjectIterator *iter =
-			ThePartitionManager->iteratePotentialCollisions( pos,
-																											 whatToBuild->getTemplateGeometryInfo(),
-																											 angle );
+			touchedByBuilding( *pos, whatToBuild->getTemplateGeometryInfo(), angle );
 	MemoryPoolObjectHolder hold( iter );
 	for( Object *them = iter->first(); them; them = iter->next() )
 	{

@@ -146,10 +146,8 @@ RA3BombardAreaUpdate::RA3BombardAreaUpdate( Thing *thing, const ModuleData *modu
 				fprintf(stderr, "[drawenter] f%u %u %s: bombard offset %u: %d %d\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
 					getObject()->getTemplate()->getName().str(), (unsigned)k, (int)m_ra3Offsets[k].x, (int)m_ra3Offsets[k].y);
 	}
-	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) the first wait in the original's frames, one draw (STAND-IN: that the original waits
-	// one before its first shot, E0). GGC_RA3_BOMBARD_DRAW_OLD=1 (or no RA3DelayFramesMin): as before
-	// (E228 12-11, the third cycle's L3: R49-25 (5), r49_result_C 2 (5); 76FAF0 draws the wait as it is made, 76FBF7, and wakes it at now +
-	// the wait, 76FC0D, E1 + E2) the first wait is the original's: no longer a STAND-IN (the comment only)
+	// (76FAF0: 76FBF7, 76FC0D, E1 + E2) then the first wait, one draw, in the original's frames; it wakes when that is over.
+	// GGC_RA3_BOMBARD_DRAW_OLD=1 (or no RA3DelayFramesMin): as before
 	if (ra3BombardDrawOn() && getRA3BombardAreaUpdateModuleData()->m_ra3DelayLo >= 0)
 		m_nextFrame = TheGameLogic->getFrame() + ra3NextDelay();
 	else

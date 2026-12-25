@@ -29,6 +29,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Orders.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -79,6 +80,24 @@ Bool RA3AttackAssistResponseBehavior::hasAssist(const Object *obj)
 	return findAssistModule(obj) != nullptr;
 }
 
+/** ASSIST_ORDER (7C34D0, E1): its statuses, then the target to its AI and its weapon slots (717480), then command 11, an attack, not by force: a weapon that affects
+	allies takes one without. Before (=1): command 12 alone */
+static void orderToAssist( Object *responder, AIUpdateInterface *ai, Object *initiator )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_ORDER_OLD");
+	RA3AIUpdateInterface *own = RA3AIUpdateInterface::fromAI( ai );
+	if (own == nullptr || !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+	{
+		ai->aiForceAttackObject( initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+		return;
+	}
+	own->giveTarget( initiator );
+	{
+		const RA3Orders::AsCommand asCommand;	// (7C34D0 -> 787500)
+		ai->aiAttackObject( initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+	}
+}
+
 Bool RA3AttackAssistResponseBehavior::ra3AssistExactOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_EXACT_OLD");
@@ -110,7 +129,7 @@ Bool RA3AttackAssistResponseBehavior::assistStart(Object *responder, Object *ini
 			RA3WeaponStatuses::set(responder, s.str(), TRUE);
 		if (d->m_assistSlotType >= 0 && d->m_assistSlotType < RA3_WEAPONSLOT_COUNT)
 			responder->setWeaponLock((WeaponSlotType)d->m_assistSlotType, LOCKED_TEMPORARILY);
-		ai->aiForceAttackObject(initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		orderToAssist(responder, ai, initiator);
 		const Bool cut = mod->m_assistTarget != initiator->getID();
 		if (cut)
 		{

@@ -66,7 +66,8 @@ void RA3LeechPercentMaxHealthDamageNugget::afterStrike(const RA3WeaponHitContext
 }
 
 /** (NUG-3 / M-47; 7BEEB0, E1 r30 C p1 + the XSD) after the damage the shooter gets the victim's full health times PercentMaxHealthToTake.
-	* STAND-IN: healed as attemptHealing heals (its HEALING armour step), each victim, dead or alive (7BEEB0 asks neither, E1) */
+	* 7BEEB0 heals through 6FBB50: a HEALING damage to the shooter's body, as attemptHealing. Here only with GGC_RA3_LEECH_AT_HIT_OLD=1:
+	* 1.12 heals at the hit (afterStrike) */
 void RA3LeechPercentMaxHealthDamageNugget::onDealt(ObjectID creditID, Real, Real victimMaxHealth) const
 {
 	if (leechesAtHit() || m_percentMaxHealthToTake <= 0.0f || victimMaxHealth <= 0.0f)

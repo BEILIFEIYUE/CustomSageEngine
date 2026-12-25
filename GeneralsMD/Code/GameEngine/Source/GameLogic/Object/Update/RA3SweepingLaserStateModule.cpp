@@ -20,10 +20,12 @@
 
 #include "GameLogic/Module/RA3SweepingLaserStateModule.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"
@@ -38,6 +40,13 @@ Bool rauSweepLaserOn()
 	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 	const char *sweepOld = GGC_LOGIC_ENV("GGC_RAU_SWEEP_LASER_OLD");
 	return !(compatOld && compatOld[0] == '1') && !(sweepOld && sweepOld[0] == '1');
+}
+
+/// (7C3E80, E1) Red Alert 3 draws a side for every sweep, asked for or not
+Bool drawsASide()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_DRAW_OLD");
+	return Sage::isRedAlert3Family() && !Sage::isUprisingData() && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 }
 
@@ -79,6 +88,8 @@ void RA3SweepingLaserStateModule::onActivateLaser(const Coord3D &target, Unsigne
 	const Bool rauSweep = rauSweepLaserOn();
 	if (onlyIfInactive && rauSweep && m_active && now < m_endFrame)
 		return;
+	if (drawsASide())
+		GameLogicRandomValueReal(0.0f, 1.0f);
 	if (!d->m_sweepWeapon)
 	{
 		// Visual-only sweeping laser (e.g. Terror Drone): record state without consuming logic RNG or waking update()

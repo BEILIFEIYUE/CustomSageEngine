@@ -59,6 +59,7 @@ public:
 	RA3SecondaryObjectListenerModule( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
+	Bool knows( const Object *victim ) const;		///< (6E4CA0) one of its filters takes that one
 	/// Notified when shooter's weapon with NotifyOwnerOnVictimDeath kills victim (Hammer Tank leech beam)
 	static void notifyKill( Object *shooter, const Object *victim );
 

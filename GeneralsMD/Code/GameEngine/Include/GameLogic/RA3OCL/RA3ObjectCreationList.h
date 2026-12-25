@@ -68,6 +68,9 @@ public:
 		return ocl ? ocl->createInternal(primary, secondary, lifetimeFrames) : nullptr;
 	}
 
+	/// (714970) for a weapon's shot at a place
+	static Object *createForShotAt(const RA3ObjectCreationList *ocl, const Object *shooter, const Coord3D &from, const Coord3D &place, Real angle);
+
 	Bool m_chooseOne = FALSE; ///< @Flags CHOOSE_ONE_CREATE_NUGGET_FROM_LIST
 
 private:

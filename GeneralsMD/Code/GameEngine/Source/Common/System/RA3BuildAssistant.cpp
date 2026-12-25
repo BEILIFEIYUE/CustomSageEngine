@@ -23,6 +23,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/RA3BuildAssistant.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
@@ -60,6 +61,7 @@
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/BehaviorModule.h"
@@ -67,6 +69,7 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
+#include "GameLogic/RA3Orders.h"
 #include "WWMath/DetMath.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -195,7 +198,8 @@ Bool RA3BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTempla
 		return FALSE;
 	if( isRuleOn( GGC_LOGIC_ENV("GGC_RA3_MAKE_BUTTONS_OLD") ) )
 	{
-		// (the first of its buttons whose template's conditions hold; then what the player may build)
+		// (546680, E1: the first of its buttons whose template's conditions hold, the object's and the player's both, 4E2C10; then what the
+		// player may build, 845250)
 		Player *owner = builder->getControllingPlayer();
 		for( const RA3LogicCommand *cmd : ra3Set->getCommands() )
 		{
@@ -203,7 +207,7 @@ Bool RA3BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTempla
 			if( made == nullptr || !made->isEquivalentTo( whatToBuild ) )
 				continue;
 			const RA3GameDependency *needs = RA3GameDependency::findForTemplate( made );
-			if( owner != nullptr && ( RA3GameObjectTemplate::buildableOf( whatToBuild ) != BSTATUS_YES || needs == nullptr || needs->evaluateForProducer( builder ) ) )
+			if( owner != nullptr && ( RA3GameObjectTemplate::buildableOf( whatToBuild ) != BSTATUS_YES || needs == nullptr || needs->evaluate( builder, owner ) == RA3GameDependency::DEP_OK ) )
 				return owner->canBuild( made );
 		}
 		return FALSE;
@@ -232,8 +236,9 @@ Bool RA3BuildAssistant::isSellable( const Object *obj ) const
 {
 	if( obj == nullptr || obj->isKindOf( KINDOF_STRUCTURE ) == FALSE )
 		return FALSE;
-	// (83AFE0: the button's rule)
+	// (83AFE0: the button's rule, with what a script has made unsellable, +1136 bit 4)
 	if( ownRulesOn() && ( obj->isEffectivelyDead() || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) ||
+			( isRuleOn( GGC_LOGIC_ENV("GGC_RA3_SCRIPT_UNSELLABLE_OLD") ) && obj->testScriptStatusBit( OBJECT_STATUS_SCRIPT_UNSELLABLE ) ) ||
 			RA3WeaponStatuses::isOn( obj, "CANNOT_BE_SOLD" ) || RA3WeaponStatuses::isOn( obj, "UNPACKING" ) || RA3WeaponStatuses::isOn( obj, "NOT_IN_WORLD" ) ) )
 		return FALSE;
 	const Bool sellAll = GGC_LOGIC_ENV("GGC_RA3_SELLALL") && GGC_LOGIC_ENV("GGC_RA3_SELLALL")[0] == '1';
@@ -324,7 +329,8 @@ void RA3BuildAssistant::update()
 
 //-------------------------------------------------------------------------------------------------
 /// 552920 (E1): something put there out of nothing, or by one that is already there (no DOZER, and the thing takes room): then the place is
-/// cleared and the units on it are told aside; whether they can does not matter. No object is a DOZER
+/// cleared and the units on it are told aside; whether they can does not matter. No object is a DOZER. It stands on the ground or the water,
+/// whichever is higher (85B9D0). GGC_RA3_BUILD_ON_SURFACE_OLD=1: on the ground, till RA3BuildabilityGrid::settleOnWater
 Object *RA3BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTemplate *what,
 																			  const Coord3D *pos, Real angle, Player *owningPlayer )
 {
@@ -344,13 +350,19 @@ Object *RA3BuildAssistant::buildObjectNow( Object *constructorObject, const Thin
 	ObjectStatusMaskType begins;
 	if( structure )
 		begins.set( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) );
-	Object *obj = TheThingFactory->newObject( what, owningPlayer->getDefaultTeam(), begins );
+	Object *obj = TheThingFactory->newObject( what, RA3Player::givenTeam( owningPlayer ), begins );		// (552A1B)
 	if( obj == nullptr )
 		return nullptr;
 	if( RA3ObjectExtension::purchasePriceOn() )
 		RA3ObjectExtension::setPurchasePrice( obj, (Real)what->calcCostToBuild( owningPlayer ) );
 	Coord3D at = *pos;
-	at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+	const auto surface = [&at]() -> Real
+	{
+		const Real ground = TheTerrainLogic->getGroundHeight( at.x, at.y );
+		Real water = 0.0f;
+		return isRuleOn( GGC_LOGIC_ENV("GGC_RA3_BUILD_ON_SURFACE_OLD") ) && TheTerrainLogic->isUnderwater( at.x, at.y, &water ) ? std::max( ground, water ) : ground;
+	};
+	at.z = surface();
 	obj->setPosition( &at );
 	obj->setOrientation( angle );
 	obj->setProducer( constructorObject );
@@ -360,7 +372,7 @@ Object *RA3BuildAssistant::buildObjectNow( Object *constructorObject, const Thin
 		if( !isKind( what, "WALL_PIECE" ) )
 			RA3WeaponStatuses::set( obj, "PLACED_BY_PLAYER", TRUE );
 		TheTerrainLogic->flattenTerrain( obj );		// (85C020)
-		at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+		at.z = surface();
 		obj->setPosition( &at );
 	}
 	if( !obj->isKindOf( KINDOF_IMMOBILE ) )
@@ -421,7 +433,7 @@ Bool RA3BuildAssistant::placesByCells()
 
 /// 4D9550's last part (E1): one of the units standing in the 20-unit cells under a cell of the placement grid keeps the building out: an
 /// enemy's (PLACE_NO_ENEMY), a friend's that is frozen (PLACE_NO_FROZEN) or disabled (PLACE_NO_DISABLED). One that flies stands in no cell
-static Bool isKeptOutByUnits( const std::pair<Int, Int> &cell, const Player *player, UnsignedInt options )
+Bool RA3BuildAssistant::isKeptOutByUnits( const std::pair<Int, Int> &cell, const Player *player, UnsignedInt options )
 {
 	const RA3Pathfinder *grid = RA3Pathfinder::get();
 	std::vector<std::pair<Int, Int> > under;
@@ -462,7 +474,7 @@ Int RA3BuildAssistant::gridCode( const Coord3D &pos, const ThingTemplate *build,
 	if( RA3ProjectedBuildabilityInfo::of( build ) != nullptr )
 	{
 		RA3BuildabilityGrid::footprintCells( build, pos, angle, cells );
-		RA3BuildabilityGrid::cellVerdicts( build, player, pos, angle, cells, verdicts, ( options & PLACE_ANYWHERE ) != 0 );
+		RA3BuildabilityGrid::cellVerdicts( build, player, pos, angle, cells, verdicts, ( options & PLACE_ANYWHERE ) != 0, ( options & PLACE_NOT_BY_HUMANS ) != 0 );
 		look();
 	}
 	else		// (nothing the player puts down: the ground and the units)
@@ -471,10 +483,14 @@ Int RA3BuildAssistant::gridCode( const Coord3D &pos, const ThingTemplate *build,
 		verdicts.assign( cells.size(), (UnsignedByte)RA3BuildabilityGrid::terrainCells( build, pos, angle ) );
 		look();
 	}
-	if( worst < PLACE_NOT_THERE && RA3BuildabilityGrid::footprintExitGridOn() )
+	if( ( worst < PLACE_NOT_THERE || RA3BuildabilityGrid::ownAreaSteps() ) && RA3BuildabilityGrid::footprintExitGridOn() )
 	{
+		// (0x18800 is not given where the building itself may not stand, 6: the areas are asked for these cells too, and they may say 9)
 		RA3BuildabilityGrid::exitCells( build, pos, angle, cells );
-		RA3BuildabilityGrid::exitCellVerdicts( build, pos, angle, cells, verdicts );
+		if( worst == PLACE_NOT_THERE && RA3ProjectedBuildabilityInfo::of( build ) != nullptr )
+			RA3BuildabilityGrid::cellVerdicts( build, player, pos, angle, cells, verdicts, ( options & PLACE_ANYWHERE ) != 0, ( options & PLACE_NOT_BY_HUMANS ) != 0 );
+		else
+			RA3BuildabilityGrid::exitCellVerdicts( build, pos, angle, cells, verdicts );
 		look();
 	}
 	return worst;
@@ -590,6 +606,16 @@ Bool RA3BuildAssistant::isRemovableForConstruction( Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (54C820's query, E1: kind 3, 1.1 times its bounding sphere) all whose shape meets the building's, the props too
+static SimpleObjectIterator *touchedByBuilding( const Coord3D &pos, const GeometryInfo &shape, Real angle )
+{
+	PartitionFilterRA3Props all;
+	PartitionFilterWouldCollide meets( pos, shape, angle, true );
+	PartitionFilter *filters[] = { &all, &meets, nullptr };
+	return ThePartitionManager->iterateObjectsInRange( &pos, shape.getBoundingSphereRadius() * 1.1f, FROM_BOUNDINGSPHERE_3D, filters );
+}
+
+//-------------------------------------------------------------------------------------------------
 /// 54C820 (E1), then 85A650 (the drawn trees). Of the CAN_TOPPLE, CRUSHABLE_OBSTACLE and CLEARED_BY_BUILD things whose shape meets the
 /// building's: a CAN_TOPPLE one falls away from its middle (7AE580, force 1), or goes when it cannot; another that is removable (5467A0) and not
 /// ALWAYS_SELECTABLE dies (79EA50: UNRESISTABLE, TOPPLED)
@@ -602,7 +628,7 @@ void RA3BuildAssistant::clearRemovableForConstruction( const ThingTemplate *what
 		clearRemovableForConstructionOld( whatToBuild, pos, angle );
 		return;
 	}
-	ObjectIterator *iter = ThePartitionManager->iteratePotentialCollisions( pos, whatToBuild->getTemplateGeometryInfo(), angle );
+	ObjectIterator *iter = touchedByBuilding( *pos, whatToBuild->getTemplateGeometryInfo(), angle );
 	MemoryPoolObjectHolder hold( iter );
 	for( Object *them = iter->first(); them != nullptr; them = iter->next() )
 	{
@@ -671,7 +697,10 @@ Bool RA3BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToB
 		Coord3D to;
 		to.set( pos->x + off.X, pos->y + off.Y, pos->z + off.Z );
 		onToldAside( them );
-		ai->aiMoveToPositionEvenIfSleeping( &to, CMD_FROM_AI );
+		{
+			const RA3Orders::AsCommand asCommand;	// (551B90 -> 787500)
+			ai->aiMoveToPositionEvenIfSleeping( &to, CMD_FROM_AI );
+		}
 	}
 	return allAside;
 }
@@ -726,7 +755,10 @@ void RA3BuildAssistant::sellObject( Object *obj )
 	TheGameLogic->deselectObject( obj, PLAYERMASK_ALL, TRUE );
 	obj->setStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_SOLD, OBJECT_STATUS_UNSELECTABLE ) );
 	if( AIUpdateInterface *ai = obj->getAI() )
-		ai->aiIdle( CMD_FROM_AI );
+		{
+			const RA3Orders::AsCommand asCommand;	// (54E400 -> 787500)
+			ai->aiIdle( CMD_FROM_AI );
+		}
 
 	if( ProductionUpdateInterface *queue = obj->getProductionUpdateInterface() )
 		queue->cancelAndRefundAllProduction();
@@ -743,10 +775,12 @@ void RA3BuildAssistant::sellObject( Object *obj )
 	// (72F570: a sale that is a death by itself is noted as the last thing that befell it, by nobody, unless it was hit in this frame or the
 	// one before)
 	const UnsignedInt within = RA3StructureSellUpdate::of( obj ) != nullptr && RA3StructureSellUpdate::diesAtOrder() ? 1 : 4 * LOGICFRAMES_PER_SECOND;
-	if( hitAt != nullptr && *hitAt != 0xFFFFFFFFu && *hitAt + within >= TheGameLogic->getFrame() )		// (7188A0)
-		if( const DamageInfo *hit = body->getLastDamageInfo() )
-			if( Object *hitter = TheGameLogic->findObjectByID( hit->in.m_sourceID ) )
-				hitter->scoreTheKill( obj );
+	const DamageInfo *hit = hitAt != nullptr && *hitAt != 0xFFFFFFFFu && *hitAt + within >= TheGameLogic->getFrame() ? body->getLastDamageInfo() : nullptr;	// (7188A0)
+	Object *hitter = hit != nullptr ? TheGameLogic->findObjectByID( hit->in.m_sourceID ) : nullptr;
+	if( hitter != nullptr )
+		hitter->scoreTheKill( obj );
+	else if( obj->getControllingPlayer() != nullptr && isRuleOn( GGC_LOGIC_ENV("GGC_RA3_SOLD_IS_LOST_OLD") ) )		// (84DF90) else its player has lost it all the same
+		obj->getControllingPlayer()->getScoreKeeper()->addObjectLost( obj );
 }
 
 //-------------------------------------------------------------------------------------------------

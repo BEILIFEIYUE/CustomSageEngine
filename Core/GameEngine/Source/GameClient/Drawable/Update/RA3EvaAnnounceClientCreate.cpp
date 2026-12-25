@@ -24,6 +24,7 @@
 #include "Common/Player.h"
 #include "Common/SageGame.h"
 #include "Common/Xfer.h"
+#include <algorithm>
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3Eva.h"
 #include "GameLogic/GameLogic.h"
@@ -81,7 +82,8 @@ void RA3EvaAnnounceClientCreate::clientUpdate()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_firstFrame == 0)
 		m_firstFrame = now > 0 ? now : 1;
-	if (m_firstFrame + d->m_delay > now)
+	// (877550, E1) two frames later at least, and not before frame 7
+	if (original ? std::max(m_firstFrame + std::max(d->m_delay, 2u), 7u) > now : m_firstFrame + d->m_delay > now)
 		return;
 	m_done = TRUE;
 

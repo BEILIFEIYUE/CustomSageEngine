@@ -43,7 +43,7 @@ class RA3AttributeModifierUpgrade : public RA3UpgradeModule
 
 public:
 	RA3AttributeModifierUpgrade( Thing *thing, const ModuleData *moduleData );
-	/// (rules 4, E104 UG-4: 79AAF0, E1) its modifier taken off by name (STAND-IN: our pool's remove, one layer)
+	/// (rules 4, E104 UG-4: 79AAF0, E1) its modifier taken off by name (4E5C10 E1: one layer)
 	virtual void undoUpgrade() override;
 	// virtual destructor prototype defined by MemoryPoolObject
 

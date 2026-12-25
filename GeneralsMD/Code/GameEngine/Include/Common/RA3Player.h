@@ -36,6 +36,7 @@ enum RA3UpgradeStatusType CPP_11(: Int);
 class RA3Player : public Player
 {
 public:
+	static Int slotOf( const Player *player );	///< the slot he plays, -1 none
 	RA3Player( Int playerIndex );
 	virtual ~RA3Player() override;
 
@@ -97,6 +98,13 @@ public:
 	void addRadarProducer( ObjectID id );											///< 84D920: once each
 	void removeRadarProducer( ObjectID id );										///< 84A580
 	static Bool radarProducersOn();
+	/// (849220, 8493A0, E1) his money in the tally as it goes and comes: what he pays counts as spent, a production cancelled takes that off again
+	/// (the kind 9), any other income counts as earned. Not so a sale, a script's money and the start's. GGC_RA3_SPENT_WHEN_PAID_OLD=1, and the
+	/// other games: only the money moves, and a building's price counts as spent when it is complete
+	static Bool countsWhenPaid();
+	static UnsignedInt pay( Player *player, UnsignedInt money, Bool playSound = TRUE );		///< what he paid
+	static void payBack( Player *player, UnsignedInt money, Bool playSound = TRUE, Bool trackIncome = TRUE );
+	static void gain( Player *player, UnsignedInt money, Bool playSound = TRUE, Bool trackIncome = TRUE );
 	virtual void disableRadar() override { }		// (onPowerBrownOutChange's: nothing else asks for them)
 	virtual void enableRadar() override { }
 	virtual UnsignedInt getSupplyBoxValue() override;								///< 838B20
@@ -169,6 +177,15 @@ public:
 
 	/// (83D720, 852670) whom others of his may take units from, and who gets what an ally leaves him
 	Team *getSpareTeam() const;
+	/// (83B300) the team that gets what he is given, takes, or has made for him: that one. GGC_RA3_GIVEN_TEAM_OLD=1, and the Tiberium games: his default one
+	static Team *givenTeam( const Player *player );
+	/// (84A940) whether he stands so to the other: to the team that one gets things in; but once a script has set how he stands to any team at all, to one
+	/// or another of the other's teams (so he can be an ally and an enemy at once). (The original works it out as a relation is set, not as it is asked)
+	Bool standsTo( Player *other, Relationship what ) const;
+	/// (7C0650, 7AF3C0) ... what an object of his has made by an object creation list: his computer's own team if the object is of it
+	static Team *madeTeam( const Object *maker );
+	/// (73E390 with 6DE1E0) what a factory makes joins the factory's own team. GGC_RA3_MAKER_TEAM_OLD=1: its player's default one
+	static Team *factoryTeam( const Object *factory );
 	Team *getScriptTeam() const;		///< "team<Name>": the map scripts' (a computer player's default team is its AI's)
 
 	/// Standalone Red Alert 3 / Uprising PlayerTechManager & RedAlertManager
@@ -222,6 +239,12 @@ public:
 	void setRA3ShareResources(Bool on) { m_ra3ShareResources = on; }
 	Int getRA3HandicapPercent() const { return m_ra3HandicapPercent; }
 	void setRA3HandicapPercent(Int pct) { m_ra3HandicapPercent = pct; }
+	Bool mayBuildBy( const Player *owner ) const;				///< 4E4120: whether that player's build areas are his to build in
+	/// (4736, 4732) the marks he has set for his allies, the newest first; saved, version 22
+	struct AllySignal { Int number; ObjectID marker; UnicodeString text; };		///< (the text: version 23)
+	std::vector<AllySignal> m_allySignals;
+	Int m_nextSignal = 0;
+	void openBuildAreas( UnsignedInt owners, Bool open );		///< 83C170, a script's: those players' (a bit each)
 
 	/// OpenCNC (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, E3; 845320 -> 841E40, E1) a Tesla coil's notify tail powers the player's
 	/// objects down again (the low-power callback on each); Red Alert 3, rules 4 only (else nothing)
@@ -235,13 +258,13 @@ public:
 	    count (ra3DepCounts). GGC_RA3_DEP_HASOBJ_OLD=1 (or not rules 4: ra3DepHasObjOn): countObjectsByThingTemplate with
 	    oldIgnoreDead / oldIgnoreUnderConstruction, as before
 	*/
-	void ra3DepCountObjects( Int numTmplates, const ThingTemplate* const * things, Int *counts, Bool oldIgnoreDead, Bool oldIgnoreUnderConstruction ) const;
+	void ra3DepCountObjects( Int numTmplates, const ThingTemplate* const * things, Int *counts, Bool oldIgnoreDead, Bool oldIgnoreUnderConstruction, Bool orSwitchedOff = FALSE ) const;
 	static Bool ra3DepHasObjOn();
 	/// (GD-1) 83B740's tests: not about to die (+0x471 bit 0), not under construction (UNDER_CONSTRUCTION 2: ours without Red
 	/// Alert 3's UNPACKING; ours marks a building unpacking where it was put down under construction too), not powered down by
 	/// its player (107, the context's byte 0: every caller's), not unpacking with KindOf ACTIVATE_AFTER_UNPACK (162 / 149), not
 	/// out of the world (55), not disabled by EMP (+0x26C bit 2, E0), not USER_PARALYZED (145; ours the PARALYZED disable too)
-	static Bool ra3DepCounts( const Object *obj );
+	static Bool ra3DepCounts( const Object *obj, Bool orSwitchedOff = FALSE );		///< orSwitchedOff: its power is not asked
 
 	/// OpenCNC (Phase 1B-3, GGC_RA3_INFILTRATE_HELPER_OLD: 8503C0 / 849150 / 83B0C0, E1 + E2) the objects that hold his power off (+0x20 list)
 	void addEnergyDisabler( UnsignedInt id );
@@ -251,6 +274,7 @@ public:
 	void depositRA3Category(UnsignedInt amountToDeposit, Int category, Bool playSound = TRUE, Bool trackIncome = TRUE);
 	/// (8493A0, 841250) an income of a category (MoneyTransactionCategory), before what multiplies it; what he got himself
 	UnsignedInt earn(UnsignedInt worth, Int category, Bool playSound = TRUE, Bool trackIncome = TRUE);
+	Bool sharesWith( const RA3Player &other ) const;
 	/// (89AB20, 88F430) what his miners and his AUTO_DEPOSITs have brought in the last 90 seconds
 	Real getIncomeOfLate() const;
 	/// (8493A0: +4, +8; 8523D0) how much of an income there is room for under his cap: a script's, else his PlayerTemplate's MoneyCap
@@ -335,5 +359,6 @@ private:
 	Int										m_ra3HandicapPercent = 0;		///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x7DF870 / 0x79DCC0)
 	std::vector<UnsignedInt> m_ra3EnergyDisablers;	///< (SAVE, version 15) addEnergyDisabler
 	Real m_ra3Fraction = 0.0f;						///< (SAVE, version 15) OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: 8493A0's +16) what ra3Whole kept back
+	UnsignedInt m_ra3ClosedAreas = 0;				///< (SAVE, version 21) openBuildAreas: the players whose areas are closed to him
 	static Int s_ra3NoCheat;						///< (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) NoCheatScope's count
 };

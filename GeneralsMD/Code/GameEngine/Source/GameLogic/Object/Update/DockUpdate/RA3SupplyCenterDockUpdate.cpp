@@ -23,6 +23,7 @@
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3SupplyCenterDockUpdate.h"
@@ -66,7 +67,7 @@ void RA3SupplyCenterDockUpdate::onCapture( Player *oldOwner, Player *newOwner )
 	RA3DockUpdate::onCapture( oldOwner, newOwner );
 	Object *docker = TheGameLogic->findObjectByID( m_activeDocker );
 	if (docker != nullptr && newOwner != nullptr && docker->getControllingPlayer() != newOwner)
-		docker->defect( newOwner->getDefaultTeam(), RA3ObjectExtension::capturedTime() );
+		docker->defect( RA3Player::givenTeam( newOwner ), RA3ObjectExtension::capturedTime() );
 }
 
 //-------------------------------------------------------------------------------------------------

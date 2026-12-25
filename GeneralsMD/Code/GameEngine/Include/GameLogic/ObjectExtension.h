@@ -171,6 +171,7 @@ protected:
 
 	static DisabledMaskType &disabledMaskOf(Object *obj);
 	static WeaponSetFlags &weaponSetFlagsOf(Object *obj);
+	static ObjectStatusMaskType &statusBitsOf(Object *obj);
 	static std::vector<Byte> &lastWeaponConditionOf(Object *obj);
 
 	static Creator s_creator;

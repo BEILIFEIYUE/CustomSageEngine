@@ -70,6 +70,7 @@ public:
 
 	/// Retail 0x0077DD90 -> 0x007437E0: structure rubble transition resets to Rank 1
 	void resetToRankOne();
+	void startOver();		///< 777350: somebody new drives it
 	/// Retail Uprising 0x007F8A10 / 0x0075A100: transfer experience & scalar on ReplaceSelf
 	void transferExperienceFrom(const RA3ExperienceTracker *src, Bool provideFeedback = TRUE);
 

@@ -26,6 +26,7 @@
 
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
@@ -130,13 +131,14 @@ void RA3WeaponOCLNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), target);
 	else if (hit.impactPos)
 		target = *hit.impactPos;
+	const Bool atPlace = victim == nullptr && hit.impactPos != nullptr;
 	Object *made = m_ra3Ocl
-		? RA3ObjectCreationList::create(m_ra3Ocl, primary, &pos, &target, angle)
+		? atPlace ? RA3ObjectCreationList::createForShotAt(m_ra3Ocl, primary, pos, target, angle) : RA3ObjectCreationList::create(m_ra3Ocl, primary, &pos, &target, angle)
 		: ObjectCreationList::create(m_ocl, primary, &pos, &target, primary->getOrientation());
 	if (!made)
 		return;
 	if (m_ownedBySecondary && primary != source && source->getControllingPlayer())
-		made->setTeam(source->getControllingPlayer()->getDefaultTeam());
+		made->setTeam(RA3Player::madeTeam(source));
 	if (m_attachToPrimary)
 		if (RA3AttachUpdate *attach = RA3AttachUpdate::of(made))
 			attach->attachTo(primary);

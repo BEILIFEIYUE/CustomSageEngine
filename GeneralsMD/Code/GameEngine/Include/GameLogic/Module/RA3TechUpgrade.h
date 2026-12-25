@@ -75,6 +75,7 @@ private:
 	const RA3UpgradeTemplate *handsOn() const;
 	template <class F> void eachInReach(const Player *of, F f) const;
 	void sourceOut();
+	std::vector<ObjectID> m_handedTo;		///< (+32) those it has handed it to itself; not saved (6F8130)
 
 	// RA3TechUpgradeOld.inl
 	void upgradeImplementationOld();

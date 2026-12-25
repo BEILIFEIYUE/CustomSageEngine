@@ -86,11 +86,11 @@ class RA3Eva : public Eva
 		/// (R6.9 (1)) ... the announcement Red Alert 3 makes for its other events, by their MiscEvaEvents names
 		/// ("EnemyDefeated", "LocalPlayerVictorious"...); and asks for it
 		void setRA3Misc(const AsciiString &event, const AsciiString &name) { m_ra3Misc[event] = name; }
-		void playRA3Misc(const char *event)
+		void playRA3Misc(const char *event, const Coord3D *place = nullptr)
 		{
 			std::map<AsciiString, AsciiString>::const_iterator it = m_ra3Misc.find(AsciiString(event));
 			if (it != m_ra3Misc.end())
-				playRA3(it->second);
+				playRA3(it->second, place);
 		}
 		/// (R6.9 (3)) ... an object's own (its EvaEventArray, ThingTemplate::getRA3Eva) of a type, to the local player
 		/// when he is `owner` (nullptr: whoever)
@@ -99,6 +99,8 @@ class RA3Eva : public Eva
 		void playRA3Upgrade(const class RA3UpgradeTemplate *upgrade, const char *type, const Player *owner);
 		/// ... by what the local player is to the object's owner: himself, an ally, an enemy (a type each; nullptr: none)
 		void playRA3About(const Object *obj, const char *ownerType, const char *allyType, const char *enemyType);
+		/// one of the player's at this machine is hurt: ownerType's, or what its weapon has to say (weaponsOwn)
+		void playRA3Hurt(const Object *obj, const char *ownerType, const AsciiString &weaponsOwn);
 		void dropWaiting()		///< nothing of what waits is said
 		{
 			m_checks.clear();
@@ -106,6 +108,7 @@ class RA3Eva : public Eva
 			for (std::map<AsciiString, RA3EvaCheckInfo *>::iterator e = m_ra3Events.begin(); e != m_ra3Events.end(); ++e)
 				e->second->m_waitsFor = -1.0f;
 		}
+		void comesInSight(const Drawable *draw);		///< 538540: what the fog or the shroud hid till now
 		void markRA3Sighted(ObjectID id) { m_ra3Sighted.insert(id); }
 
 	protected:
@@ -116,11 +119,14 @@ class RA3Eva : public Eva
 		void beginToWait(RA3EvaCheckInfo *event, const Coord3D *place);
 		void processPlayingMessagesOld(UnsignedInt currentFrame);
 		void playRA3Old(const AsciiString &name);
-		/// OpenCNC (Red Alert 3, R6.10 (3)): twice a second, the objects' announcements for what the local player sees and
+		/// (updateLooksOld) OpenCNC (Red Alert 3, R6.10 (3)): twice a second, the objects' announcements for what the local player sees and
 		/// can build: an enemy object seen for the first time (enemyObjectSighted), an enemy stealth unit he now sees
 		/// detected (detectedEnemy), something he can build now that he could not at the last look
 		/// (availableForProduction). Nothing about what he sees and can build at the first look.
+		void updateLooksOld(UnsignedInt currentFrame);
 		virtual void updateLooks(UnsignedInt currentFrame) override;
+		void watchBuildList(UnsignedInt frame);		///< 6C9880
+		void watchPowers();		///< 71CF70
 
 		// OpenCNC (Red Alert 3, R6.8 (2)): Red Alert 3's announcements by name, the one Red Alert 3 has for each of the
 		// engine's messages (in Red Alert 3 mode only these play), and when something may play again after a quiet one
@@ -148,9 +154,14 @@ class RA3Eva : public Eva
 		Bool m_ra3AvailableEvaKnown;
 		UnsignedInt m_ra3LastLook;
 		const Player *m_ra3LookedFor;
+		const Player *m_ra3PowersFor = nullptr;		///< whose m_ra3AvailablePowers are
+		UnsignedInt m_ra3BuildListNext = 0;		///< the frame watchBuildList looks again
+		Int m_ra3BuildListSkip = 0;			///< how many more times it only takes note
+		Bool m_ra3BuildListAnew = TRUE;		///< a game begins
 		Coord3D m_ra3FirstDamagePos;
 		UnsignedInt m_ra3FirstDamageFrame;
 		Bool m_ra3HasFirstDamage;
+		std::map<ObjectID, UnsignedInt> m_ra3HurtUntil;		///< till when one hurt (or one of its kind near it) is no news
 };
 
 /// OpenCNC (Red Alert 3, R6.8 (2)): the scenarios' "expect eva" -- an announcement asked for (played FALSE: it waits for

@@ -124,6 +124,13 @@ Object *RA3ObjectCreationList::createInternal(const Object *primaryObj, const Co
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ Object *RA3ObjectCreationList::createForShotAt(const RA3ObjectCreationList *ocl, const Object *shooter, const Coord3D &from, const Coord3D &place,
+	Real angle)
+{
+	return ocl ? ocl->run([&](const RA3OCNugget &nugget) { return nugget.createForShotAt(shooter, from, place, angle); }) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 Object *RA3ObjectCreationList::createInternal(const Object *primary, const Object *secondary, UnsignedInt lifetimeFrames) const
 {
 	return run([&](const RA3OCNugget &nugget) { return nugget.create(primary, secondary, lifetimeFrames); });

@@ -51,6 +51,7 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PushGame.h"
+#include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/RA3StateMachine.h"
 #include "GameLogic/SageAIStates.h"
 #include "GameLogic/TerrainLogic.h"
@@ -191,10 +192,14 @@ void turnTo( const Coord3D &a, const Coord3D &b, Coord2D &offset )
 //-------------------------------------------------------------------------------------------------
 // AIInternalMoveToState (vtable C53BC0)
 //-------------------------------------------------------------------------------------------------
-/// 80D950: the unit's sound for a move's start, a REALLYDAMAGED one's own if it has one; the one before stops
+/// 80D950: the unit's sound for a move's start (7FD8F0), a REALLYDAMAGED one's own if it has one, and the loop of the move;
+/// GGC_RA3_MOVE_LOOP_OLD=1: the first ends with the move, the loop goes by the model's MOVING
 void SageAIInternalMoveToState::startMoveSound112()
 {
 	const Object *obj = getMachineOwner();
+	const Bool loops = RA3DrawableExtension::moveLoopOn();
+	if (loops)
+		RA3DrawableExtension::startMoveLoop( obj );
 	const BodyModuleInterface *body = obj->getBodyModule();
 	const AudioEventRTS *sound = nullptr;
 	if (body != nullptr && body->getDamageState() > BODY_DAMAGED)
@@ -203,14 +208,21 @@ void SageAIInternalMoveToState::startMoveSound112()
 		sound = RA3SoundSelectorClientUpdate::find( obj, "SoundMoveStart" );
 	if (sound == nullptr)
 		return;
-	stopMoveSound112();
 	AudioEventRTS event( *sound );
 	event.setObjectID( obj->getID() );
+	if (loops)
+	{
+		TheAudio->addAudioEvent( &event );
+		return;
+	}
+	stopMoveSound112();
 	m_ambientPlayingHandle = TheAudio->addAudioEvent( &event );
 }
 
 void SageAIInternalMoveToState::stopMoveSound112()
 {
+	if (RA3DrawableExtension::moveLoopOn())
+		RA3DrawableExtension::stopMoveLoop( getMachineOwner() );
 	if (m_ambientPlayingHandle >= AHSV_FirstHandle)
 		TheAudio->removeAudioEvent( m_ambientPlayingHandle );
 	m_ambientPlayingHandle = AHSV_Error;
@@ -736,8 +748,14 @@ StateReturnType SageAIFollowWaypointPathState::enterWay112()
 			obj->getFormationOffset( &m_groupOffset );
 		else if (RA3GroupOrders::withoutGroups())
 		{
-			// (the order has written each one's place, and the slowest one's speed is the group's)
-			obj->getFormationOffset( &m_groupOffset );
+			// (as they stood when they were told to go; the slowest one's speed is the group's)
+			RA3GroupOrders::teamPlaceOf( obj, m_groupOffset );
+			const Real away = m_groupOffset.length();
+			if (away > 300.0f && RA3GroupOrders::teamPlacesOn())
+			{
+				m_groupOffset.x *= 300.0f / away;
+				m_groupOffset.y *= 300.0f / away;
+			}
 			speed = RA3GroupOrders::teamSpeedOf( obj );
 		}
 		else if (AIGroup *group = ai->getGroup())
@@ -858,7 +876,7 @@ StateReturnType SageAIFollowWaypointPathExactState::enterExact112()
 	Real speed = FAST_AS_POSSIBLE;
 	if (m_moveAsGroup && RA3GroupOrders::withoutGroups())
 	{
-		obj->getFormationOffset( &offset );
+		RA3GroupOrders::teamPlaceOf( obj, offset );
 		speed = RA3GroupOrders::teamSpeedOf( obj );
 	}
 	else if (AIGroup *group = m_moveAsGroup ? ai->getGroup() : nullptr)
@@ -1565,6 +1583,83 @@ StateReturnType SageAIEnterState::updateEnter112()
 		}
 	}
 	return moved;
+}
+
+//-------------------------------------------------------------------------------------------------
+// 54 AIMoveToPositionAndEnterState
+//-------------------------------------------------------------------------------------------------
+/** 81C020 (E1): the door's place its goal, taken as it is; the goal no obstacle; one of a formation as fast as that; the goal's container told. (A
+	SHIP goes in at the shore: no SHIP of Red Alert 3's takes others) */
+StateReturnType SageAIMoveToAndEnterState::onEnter()
+{
+	m_entryToClear = INVALID_ID;
+	Object *obj = getMachineOwner();
+	Object *goal = getMachineGoalObject();
+	AIUpdateInterface *ai = obj->getAI();
+	if (goal == nullptr || ai == nullptr)
+		return STATE_FAILURE;
+	setAdjustsDestination( false );
+	m_goalPosition = doorOf( goal );
+	ai->ignoreObstacle( goal );
+	const StateReturnType entered = enter112();
+	if (obj->getFormationID() != NO_FORMATION_ID && ai->getGroup() != nullptr)
+		ai->setDesiredSpeed( ai->getGroup()->getSpeed() );
+	if (ContainModuleInterface *contain = goal->getContainFor( obj, TRUE ))
+	{
+		contain->onObjectWantsToEnterOrExit( obj, WANTS_TO_ENTER );
+		m_entryToClear = goal->getID();
+	}
+	return entered;
+}
+
+/** 830BE0 (E1): it goes where the goal is, as long as that may take it; into a TRANSPORT turned as that is. There, it picks no fight of its own for
+	10 frames (76CC20) and is told to go in (command 0x16: 15), which the row's success does. Not here: another player's men in the goal
+	are sent out when the container says so (its vt+32), and it waits for that: all six kinds of Red Alert 3's containers answer no
+	(76C230, E2); a HORDE; a SHIP */
+StateReturnType SageAIMoveToAndEnterState::update()
+{
+	Object *obj = getMachineOwner();
+	Object *goal = getMachineGoalObject();
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	if (goal == nullptr || ai == nullptr || !TheActionManager->canEnterObject( obj, goal, ai->getLastCommandSource(), CHECK_CAPACITY ))
+		return STATE_FAILURE;
+	if (goal->isKindOf( KINDOF_TRANSPORT ))
+		ai->setRA3FinalFacing( goal->getOrientation() );
+	m_goalPosition = *goal->getPosition();		// (8089F0)
+	const StateReturnType moved = update112();
+	if (moved == STATE_SUCCESS)
+		ai->ra3StatusFor( "NO_ATTACK", 10 * LOGICFRAMES_PER_SECOND / 15 );
+	return moved;
+}
+
+/// 825120 (E1)
+void SageAIMoveToAndEnterState::onExit( StateExitType status )
+{
+	Object *obj = getMachineOwner();
+	if (RA3WeaponStatuses::isOn( obj, "MARCH_OF_DEATH" ))
+	{
+		RA3WeaponStatuses::set( obj, "MARCH_OF_DEATH", FALSE );
+		RA3WeaponStatuses::set( obj, "UNSELECTABLE", FALSE );
+	}
+	RA3WeaponStatuses::set( obj, "CAN_ENTER_ANYTHING", FALSE );
+	AIUpdateInterface *ai = obj->getAI();
+	if (ai != nullptr)
+		ai->ignoreObstacle( nullptr );
+	if (Object *goal = m_entryToClear != INVALID_ID ? TheGameLogic->findObjectByID( m_entryToClear ) : nullptr)
+		if (ContainModuleInterface *contain = goal->getContain())
+			contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
+	exit112();
+	if (ai != nullptr)
+		ai->destroyPath();		// (70D440)
+}
+
+void SageAIMoveToAndEnterState::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	SageAIInternalMoveToState::xfer( xfer );
+	xfer->xferObjectID( &m_entryToClear );
 }
 
 /// 824D40

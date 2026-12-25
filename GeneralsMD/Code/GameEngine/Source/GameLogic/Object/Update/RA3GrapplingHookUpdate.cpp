@@ -37,6 +37,12 @@
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Damage.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 
@@ -177,6 +183,12 @@ static Bool ra3HookOnlyStops()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_GRAPPLE_HELD_OLD");
 	return ra3ApocHarpoonRewriteOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// GGC_RA3_GRAPPLE_STEPS_OLD=1: whether it is there worked out here (flat boxes with 1 to spare), never past its target, at most half each
+static Bool stepsAsOriginal()
+{
+	return ra3ApocHarpoonRewriteOn() && !ra3HookLetGoOld() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_GRAPPLE_STEPS_OLD"));
 }
 
 static Bool ra3HookLetsGo( const Object *hooker, const Object *victim )
@@ -323,6 +335,8 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 	if (m_victim != INVALID_ID)
 	{
 		RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", FALSE);
+		if (stepsAsOriginal())
+			RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_BEING_MOVED", FALSE);
 		const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
 		if (!(harpoonOld != nullptr && harpoonOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 		{
@@ -335,6 +349,151 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 	m_victim = INVALID_ID;
 	m_arrived = FALSE;
 	m_nextGrind = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6FC160, 7E3B80) put there, down on the ground, the water, or the bridge it is on
+static void putDown( Object *obj, const Coord3D &at )
+{
+	obj->setPosition(&at);
+	const Real over = obj->getLayer() > LAYER_GROUND ? at.z - TheTerrainLogic->getLayerHeight(at.x, at.y, obj->getLayer()) : obj->getHeightAboveTerrainOrWater();
+	if (over != 0.0f)
+	{
+		Coord3D down = at;
+		down.z -= over;
+		obj->setPosition(&down);
+	}
+}
+
+/// 73CA90 (E1): each MinBounceDelay to MaxBounceDelay (a draw of the logic's) it is shaken by BouncePercentage of how their CrushableLevels compare
+void RA3GrapplingHookUpdate::shakeVictim( Object *victim )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_nextVisualBounce > now || victim->isEffectivelyDead())
+		return;
+	const RA3GrapplingHookUpdateModuleData *d = getRA3GrapplingHookUpdateModuleData();
+	const Object *obj = getObject();
+	const Real theirs = (Real)victim->getCrushableLevel();
+	const Coord3D &at = *victim->getPosition(), &from = *obj->getPosition();
+	if (victim->getDrawable() != nullptr && theirs != 0.0f)
+		RA3DrawableExtension::applyBounce(victim->getDrawable(), (Real)obj->getCrushableLevel() / theirs * d->m_bouncePercentage, DETMATH_atan2f(at.y - from.y, at.x - from.x));
+	m_nextVisualBounce = now + (UnsignedInt)(GameLogicRandomValueReal(d->m_minBounceDelay, d->m_maxBounceDelay) * LOGICFRAMES_PER_SECOND);
+}
+
+/// 7CD500 (E1): the one hooked to there; where none of its locomotors goes on it is crushed, and the hook is free. FALSE: it is
+Bool RA3GrapplingHookUpdate::pullIn( Object *victim, const Coord3D &to )
+{
+	putDown(victim, to);
+	if (victim->getAI() != nullptr && !RA3Pathfinder::get()->ra3HasLocomotorForSurfaceAt(victim, nullptr, FALSE))
+	{
+		DamageInfo crushed;
+		crushed.in.m_damageType = DAMAGE_CRUSH;
+		crushed.in.m_deathType = DEATH_CRUSHED;
+		crushed.in.m_sourceID = getObject()->getID();
+		crushed.in.m_amount = victim->getBodyModule()->getMaxHealth();
+		crushed.in.m_kill = TRUE;
+		victim->attemptDamage(&crushed);
+		release(victim);
+		return FALSE;
+	}
+	shakeVictim(victim);
+	return TRUE;
+}
+
+/// 7CD620 (E1): itself to there, unless it is IMMOBILE. Where none of its locomotors goes it stays, and at an IMMOBILE one it lets go. FALSE: it has
+Bool RA3GrapplingHookUpdate::pullItself( Object *victim, const Coord3D &to )
+{
+	Object *obj = getObject();
+	if (RA3WeaponStatuses::isOn(obj, "IMMOBILE") || RA3WeaponStatuses::isOn(obj, "IMMOBILE_ALLOW_ROTATE"))
+		return TRUE;
+	const Coord3D was = *obj->getPosition();
+	putDown(obj, to);
+	if (obj->getAI() == nullptr || RA3Pathfinder::get()->ra3HasLocomotorForSurfaceAt(obj, nullptr, FALSE))
+		return TRUE;
+	obj->setPosition(&was);
+	if (!victim->isKindOf(KINDOF_IMMOBILE))
+		return TRUE;
+	release(victim);
+	return FALSE;
+}
+
+/** 7D5BD0's second half (E1): while it touches what it is at (6FBE70 with 0) nobody moves. Else the one of the lower crush level goes PullRate / 15 to
+	* the other, straight and however near: the tank to a building, or to one whose CrushableLevel is over its CrusherLevel; at equal
+	* levels each half of it. The tank is GRAPPLE_UPDATE_BEING_MOVED while it is the one that goes */
+UpdateSleepTime RA3GrapplingHookUpdate::pull( Object *victim )
+{
+	Object *obj = getObject();
+	if (m_arrived)
+	{
+		const Object *at = TheGameLogic->findObjectByID(m_at);
+		if (at != nullptr && ThePartitionManager->isColliding(obj, at))
+			return UPDATE_SLEEP_NONE;
+		m_arrived = FALSE;
+		m_at = INVALID_ID;
+	}
+	const Int crusher = obj->getCrusherLevel(), crushable = victim->getCrushableLevel();
+	const Bool building = victim->isKindOf(KINDOF_STRUCTURE);
+	const Bool equal = !building && crusher == crushable, itself = building || crushable > crusher;
+	const Coord3D me = *obj->getPosition(), there = *victim->getPosition();
+	Coord3D way = there;		// (from the tank to the one hooked)
+	way.sub(me);
+	way.normalize();
+	const Real step = getRA3GrapplingHookUpdateModuleData()->m_pullRate * (equal ? 0.5f : 1.0f) / LOGICFRAMES_PER_SECONDS_REAL;
+	const Coord3D meTo = { me.x + way.x * step, me.y + way.y * step, me.z + way.z * step };
+	const Coord3D itTo = { there.x - way.x * step, there.y - way.y * step, there.z - way.z * step };
+	RA3WeaponStatuses::setByEngine(obj, "GRAPPLE_UPDATE_BEING_MOVED", itself || equal);
+	if (!itself && !pullIn(victim, itTo))
+		return UPDATE_SLEEP_FOREVER;
+	if ((itself || equal) && !pullItself(victim, meTo))
+		return UPDATE_SLEEP_FOREVER;
+	return UPDATE_SLEEP_NONE;
+}
+
+/** 7CD250 (E1): it has run into the one hooked, or a building (no prop) in its way, in front of it. The first time: what the KeepAliveObjectFilter does not
+	* take is let go of; at one with a CrushableLevel below its CrusherLevel SingleFireWeapon is fired, once. Every time after that
+	* ContinuousFireWeapon, each ContinuousFireWeaponDelay. A dome they are both in is no building in its way */
+void RA3GrapplingHookUpdate::onCollide( Object *other, const Coord3D *, const Coord3D * )
+{
+	if (other == nullptr || m_victim == INVALID_ID || !stepsAsOriginal())
+		return;
+	Object *obj = getObject();
+	const RA3GameObjectTemplate &kinds = RA3GameObjectTemplate::of(other->getTemplate());
+	static const Int s_optimized = RA3GameObjectTemplate::kindOfBit("OPTIMIZED_PROP"), s_simple = RA3GameObjectTemplate::kindOfBit("SIMPLE_OBJECT_PROP");
+	const Bool inTheWay = other->isKindOf(KINDOF_STRUCTURE) && !kinds.hasKindOfBit(s_optimized) && !kinds.hasKindOfBit(s_simple);
+	if (!inTheWay && other->getID() != m_victim)
+		return;
+	const Coord3D *way = obj->getUnitDirectionVector2D();
+	if (way->x * (other->getPosition()->x - obj->getPosition()->x) + way->y * (other->getPosition()->y - obj->getPosition()->y) < 0.0f)
+		return;
+	const Object *victim = TheGameLogic->findObjectByID(m_victim);
+	if (RA3EncloseUpdate::of(other) != nullptr && RA3EncloseUpdate::zoneOf(obj) == RA3EncloseUpdate::zoneOf(victim))
+		return;
+	const RA3GrapplingHookUpdateModuleData *d = getRA3GrapplingHookUpdateModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_arrived)
+	{
+		if (Object *hooked = TheGameLogic->findObjectByID(m_victim))
+			shakeVictim(hooked);
+		if (m_nextGrind <= now && d->m_continuousFire != nullptr)
+		{
+			fireHarpoonGrindWeapon(d->m_continuousFire, obj, other);
+			m_nextGrind = now + d->m_continuousDelay;
+		}
+		return;
+	}
+	if (!d->m_keepAliveFilter.isSet() || !d->m_keepAliveFilter.matches(other, obj))
+	{
+		release(TheGameLogic->findObjectByID(m_victim));
+		setWakeFrame(obj, UPDATE_SLEEP_FOREVER);
+		return;
+	}
+	const ObjectID at = other->getID();
+	if (obj->getCrusherLevel() > other->getCrushableLevel() && d->m_singleFire != nullptr)
+		fireHarpoonGrindWeapon(d->m_singleFire, obj, other);
+	else
+		m_nextGrind = 0;
+	m_arrived = TRUE;
+	m_at = at;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -367,6 +526,8 @@ UpdateSleepTime RA3GrapplingHookUpdate::update()
 				return UPDATE_SLEEP_FOREVER;
 			}
 		}
+		if (stepsAsOriginal())
+			return pull(victim);
 		const Coord3D *me = obj->getPosition();
 		const Coord3D *vp = victim->getPosition();
 		const Real vx = vp->x - me->x, vy = vp->y - me->y;
@@ -568,17 +729,23 @@ void RA3GrapplingHookUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: the one hooked, whether it is in, the next grind */
+	* 1: Initial version: the one hooked, whether it is in, the next grind
+	* 2: what it is at, the next shake (a draw of the logic's) */
 //-------------------------------------------------------------------------------------------------
 void RA3GrapplingHookUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	xfer->xferObjectID( &m_victim );
 	xfer->xferBool( &m_arrived );
 	xfer->xferUnsignedInt( &m_nextGrind );
+	if (version >= 2)
+	{
+		xfer->xferObjectID( &m_at );
+		xfer->xferUnsignedInt( &m_nextVisualBounce );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

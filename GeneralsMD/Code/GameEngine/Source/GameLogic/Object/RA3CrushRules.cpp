@@ -40,11 +40,13 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3CrushRules.h"
+#include "GameLogic/Module/RA3ToppleUpdate.h"
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
@@ -75,7 +77,7 @@ Bool pointPassed(Real dot, Real distanceSquared, Real distanceTooFarSquared,
 }
 
 //-------------------------------------------------------------------------------------------------
-// (2026-11-08) GGC_RA3_SQUISH_DATA_OLD=1: the SquishCollide data not used (the stand-ins: 1.5 s, VEHICLE victims only for
+// (2026-11-08) GGC_RA3_SQUISH_DATA_OLD=1: the SquishCollide data not used (ours: 1.5 s, VEHICLE victims only for
 // the vehicle-style crush, the direction check for all)
 static Bool squishDataOld()
 {
@@ -95,11 +97,17 @@ static Bool killFlagOn()
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
-// (rules 4, E138 12-01, NBM-2 / R44C-4: ToppleUpdate, its collide 7BCC70 / update 7BC990 / 7AC690, E1 + E2) a crush at once of an
-// object whose Red Alert 3 GameObject has a ToppleUpdate (the trees, the street lights, the signs: all with KillWhenToppled, 86 with
-// KillWhenStartToppled too) kills it TOPPLED with the kill flag. STAND-IN: KillWhenToppled at once as well (the original's when it
-// has fallen: InitialVelocityPercent / InitialAccelPercent, E0), no fall drawn (NBM-17), MinimumToppleSpeed not read (its reader E0);
-// the collide's crusher test is the crush's (mayCrush, the direction, MinCrushVelocityPercent). GGC_RA3_TOPPLE_OLD=1: none
+// (7BCC70, 7AE580, 7BC990, E1) what has a ToppleUpdate (the trees, the street lights, the signs) is told of the contact itself: it falls, by the
+// crusher's level alone, and is dead when it lies, or as it starts to fall with KillWhenStartToppled (RA3ToppleUpdate). The crush (7A34E0) is
+// the SquishCollide's: one without it is not crushed. GGC_RA3_TOPPLE_MODULE_OLD=1, and Uprising (its own is not read): it is killed here
+// at the contact, lying or not
+static Bool ra3ToppleAlone()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_MODULE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !Sage::isUprisingData() && !(old != nullptr && old[0] == '1');
+}
+
+// (that old way: E138 12-01) a crush at once of such a one kills it TOPPLED with the kill flag. GGC_RA3_TOPPLE_OLD=1: not even that
 static Bool ra3ToppleOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_OLD");
@@ -121,7 +129,6 @@ struct RA3CrusherXsdInfo
 	Bool crushEqualLevelProps = FALSE;
 	Bool crushOnlyWhileCharging = FALSE;
 	Real crushDecelPct = 0.0f;
-	std::vector<std::pair<ModelConditionFlags, Bool> > extraEqualProps;
 };
 
 static const RA3CrusherXsdInfo &ra3CrusherXsdInfoOf(const ThingTemplate *t)
@@ -149,42 +156,6 @@ static const RA3CrusherXsdInfo &ra3CrusherXsdInfoOf(const ThingTemplate *t)
 				info.crushEqualLevelProps = ci.getBool("CrushEqualLevelProps", false) ? TRUE : FALSE;
 				info.crushOnlyWhileCharging = ci.getBool("CrushOnlyWhileCharging", false) ? TRUE : FALSE;
 				info.crushDecelPct = ci.getFloat("CrushDecelerationPercent", 0.0f);
-				static const uint32_t FLAGS = Sage::hash("ModelConditionBitFlags");
-				for (const Sage::TokenObject &ex : ci.list("ExtraCrushLevels"))
-				{
-					ModelConditionFlags mc;
-					if (ex.has("ModelConditionMatch"))
-					{
-						if (ex.fieldType("ModelConditionMatch") == FLAGS)
-						{
-							const std::vector<uint32_t> set = ex.getFlags("ModelConditionMatch", Sage::ModelConditionWords);
-							for (const Sage::EnumName *e = Sage::ModelConditionNames; e->name; ++e)
-								if (e->value >= 0 && (size_t)(e->value / 32) < set.size() && ((set[e->value / 32] >> (e->value % 32)) & 1))
-								{
-									const Int bit = ModelConditionFlags::getSingleBitFromName(e->name);
-									if (bit >= 0)
-										mc.set((ModelConditionFlagType)bit);
-								}
-						}
-						else
-						{
-							const int val = (int)ex.getU32("ModelConditionMatch");
-							for (const Sage::EnumName *e = Sage::ModelConditionNames; e->name; ++e)
-								if (e->value == val)
-								{
-									const Int bit = ModelConditionFlags::getSingleBitFromName(e->name);
-									if (bit >= 0)
-										mc.set((ModelConditionFlagType)bit);
-									break;
-								}
-						}
-					}
-					if (mc.any())
-					{
-						const Bool eq = ex.getBool("CrushEqualLevelProps", info.crushEqualLevelProps != FALSE) ? TRUE : FALSE;
-						info.extraEqualProps.push_back(std::make_pair(mc, eq));
-					}
-				}
 			}
 		}
 	}
@@ -193,19 +164,10 @@ static const RA3CrusherXsdInfo &ra3CrusherXsdInfoOf(const ThingTemplate *t)
 	return slot;
 }
 
+/// 6FB430, 77E4C0 (E1): its CrusherInfo's own (the template's +779). An ExtraCrushLevels has levels only
 static Bool ra3GetCrushEqualLevelProps(const Object *crusher, const RA3CrusherXsdInfo &info)
 {
-	if (!crusher)
-		return FALSE;
-	if (!info.extraEqualProps.empty())
-		if (const Drawable *draw = crusher->getDrawable())
-		{
-			const ModelConditionFlags &flags = draw->getModelConditionFlags();
-			for (size_t i = 0; i < info.extraEqualProps.size(); ++i)
-				if (flags.testForAll(info.extraEqualProps[i].first))
-					return info.extraEqualProps[i].second;
-		}
-	return info.crushEqualLevelProps;
+	return crusher != nullptr && info.crushEqualLevelProps;
 }
 
 // the victim's ToppleUpdate, read from its GameObject once a template (as RA3AI's DamageTracking, E132: not imported, no module, no
@@ -213,6 +175,8 @@ static Bool ra3GetCrushEqualLevelProps(const Object *crusher, const RA3CrusherXs
 static Int ra3ToppleKillOf(const Object *victim)
 {
 	if (victim == nullptr || TheSageAssetManager == nullptr || !ra3ToppleOn())
+		return 0;
+	if (ra3ToppleAlone() && RA3ToppleUpdate::of(const_cast<Object *>(victim)) != nullptr)
 		return 0;
 	struct Known
 	{
@@ -314,12 +278,9 @@ static Bool ra3AllyRuleOn(const Object *crusher)
 }
 
 //-------------------------------------------------------------------------------------------------
-// (round 26 C 8 (c) c1', E1: 713950, gl26.c 12205-12235) a weapon's direct victim filter. Not mapped (stand-ins: never):
-// PROJECTILES, SAME_HEIGHT_ONLY (not in our mask), the three victim kindof exceptions. (r28 B 8.10, E1 + E2; the user
-// 11-11) item 4's IGNORE_WALL_RELATIONSHIP (the weapon's Flags, +172 & 0x400) with a wall victim (template +208 0x1000000 /
-// 0x2000000: WALL_PIECE / WALL_HUB): through whatever the relationship (SovietCrushWeapon: an allied wall piece crushed,
-// 999999 CRUSH). Its callers are rules 4's (kill's gate). GGC_RA3_CRUSH_ALLYWALL_OLD=1: not, as before (the
-// ally's wall filtered out by the relationship bits: it stays)
+// (713950, E1) whom the crush weapon takes: as any weapon (RA3WeaponEffectNugget::weaponTakes): a standing mine, a TARGETABLE thing and, with
+// IGNORE_WALL_RELATIONSHIP (SovietCrushWeapon), a wall, whosever they are; no projectile. GGC_RA3_CRUSH_AFFECTS_OLD=1: the test below, with
+// neither the mine nor the TARGETABLE one; in it GGC_RA3_CRUSH_ALLYWALL_OLD=1: an ally's wall stays
 static Bool ra3AllyWallOld()
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLYWALL_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLYWALL_OLD")[0] == '1';
@@ -328,6 +289,9 @@ static Bool ra3AllyWallOld()
 
 static Bool ra3WeaponAffectsVictim(const WeaponTemplate *w, const Object *crusher, const Object *victim)
 {
+	const char *affectsOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_AFFECTS_OLD");
+	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !ra3AllyWallOld() && !(affectsOld != nullptr && affectsOld[0] == '1'))
+		return RA3WeaponEffectNugget::weaponTakes(RA3WeaponTemplate::of(w), crusher, victim, FALSE);
 	const Int m = w->getAffectsMask();
 	if (crusher == victim)
 		return (m & WEAPON_AFFECTS_SELF) != 0;
@@ -490,6 +454,24 @@ void runPending()
 	}
 }
 
+Bool pendingOf(ObjectID victim, UnsignedInt &frame, ObjectID &crusher)
+{
+	const std::map<ObjectID, RA3PendingCrush>::const_iterator it = s_ra3PendingCrushes.find(victim);
+	if (it == s_ra3PendingCrushes.end())
+		return FALSE;
+	frame = it->second.frame;
+	crusher = it->second.crusher;
+	return TRUE;
+}
+
+void putPending(ObjectID victim, UnsignedInt frame, ObjectID crusher)
+{
+	RA3PendingCrush p;
+	p.frame = frame;
+	p.crusher = crusher;
+	s_ra3PendingCrushes[victim] = p;
+}
+
 void resetPending()
 {
 	s_ra3PendingCrushes.clear();
@@ -515,6 +497,26 @@ static Bool charges(const Object *crusher)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// CRUSH_EQUAL (6FB430, E1) what is of the crusher's own level: only a SIMPLE_OBJECT_PROP that is a CRUSHABLE_OBSTACLE, by one with
+/// CrushEqualLevelProps, and, where the crusher has an AI, only with a set of locomotors that goes over CRUSHABLE_OBSTACLE (its surfaces, bit 9).
+/// GGC_RA3_CRUSH_EQUAL_OLD=1: any SIMPLE_OBJECT_PROP, whatever its locomotors go over
+static Bool equalLevelNew()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_EQUAL_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+static Bool overItsOwnLevel(const Object *crusher, const Object *victim)
+{
+	const RA3GameObjectTemplate &kind = RA3GameObjectTemplate::of(victim->getTemplate());
+	if (!crushesEqualLevelProps(crusher) || !kind.hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP) ||
+		!kind.hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CRUSHABLE_OBSTACLE))
+		return FALSE;
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(crusher);
+	return ai == nullptr || (ai->getRA3LocomotorSet().getValidRA3Surfaces() & (1u << 9)) != 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 Int relation(const Object *crusher, const Object *victim)
 {
 	if (victim == nullptr || !ra3AllyRuleOn(crusher))
@@ -533,7 +535,7 @@ Int relation(const Object *crusher, const Object *victim)
 		return 1;
 	if (RA3GameObjectTemplate::of(vt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CRUSHABLE_OBSTACLE) || RA3CrusherInfo::of(ct).getCrushAllies() || RA3CrusherInfo::of(vt).getAllowAllyCrush())
 		return 1;
-	if (ra3GameObjectXsdOn() && RA3GameObjectTemplate::of(vt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP) &&
+	if (!equalLevelNew() && ra3GameObjectXsdOn() && RA3GameObjectTemplate::of(vt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP) &&
 	    ra3GetCrushEqualLevelProps(crusher, ra3CrusherXsdInfoOf(ct)))
 		return 1;
 	if (crusher->getRelationship(victim) == ENEMIES)
@@ -568,7 +570,8 @@ static Bool mayCrushRule(const Object *crusher, const Object *victim, Int rel)
 		    (ra3ToppleKillOf(victim) != 0 || RA3GameObjectTemplate::of(victim->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP)) &&
 		    ra3GetCrushEqualLevelProps(crusher, cx))
 		{
-			levelOk = TRUE;
+			// (one that topples has its own rule: 7BCC70)
+			levelOk = !equalLevelNew() || ra3ToppleKillOf(victim) != 0 || overItsOwnLevel(crusher, victim);
 		}
 		if (!levelOk)
 			return FALSE;
@@ -583,6 +586,15 @@ static Bool mayCrushRule(const Object *crusher, const Object *victim, Int rel)
 	if (!stationaryOk && s_immobile >= 0 && RA3WeaponStatuses::isOn(crusher, s_immobile))
 		return FALSE;
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool takesCrushing(const Object *victim)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SQUISH_NEEDED_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || Sage::isUprisingData() || (old != nullptr && old[0] == '1'))
+		return TRUE;
+	return RA3CrusherInfo::of(victim->getTemplate()).getKillDelayMs() >= 0 || ra3ToppleKillOf(victim) != 0;
 }
 
 //-------------------------------------------------------------------------------------------------

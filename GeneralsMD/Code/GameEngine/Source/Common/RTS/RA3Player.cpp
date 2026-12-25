@@ -127,6 +127,8 @@ RA3Player::~RA3Player()
 void RA3Player::resetExtension()
 {
 	m_ra3RadarFrozen = 0;
+	m_allySignals.clear();
+	m_nextSignal = 0;
 	m_ra3IncomeMultiplier = 1.0f;
 	m_ra3RadarJams.clear();
 	m_ra3RadarHacked = 0;
@@ -139,11 +141,29 @@ void RA3Player::resetExtension()
 	m_ra3LastingParalysis.clear();
 	m_ra3Incomes.clear();
 	m_ra3Fraction = 0.0f;
+	m_ra3ClosedAreas = 0;
 
 	if (!m_ra3PlayerTechManager)
 		m_ra3PlayerTechManager = NEW RA3PlayerTechManager(this);
 	if (!m_ra3RedAlertManager)
 		m_ra3RedAlertManager = NEW RA3RedAlertManager(this);
+}
+
+//=============================================================================
+/// 4E4120 with 3 (E1): his own and his allies', but the ones that are closed to him (83C120, his PlayerList's +132).
+/// GGC_RA3_ALLY_BUILD_AREA_OLD=1, Command & Conquer 3 and Kane's Wrath: his own only, as before
+Bool RA3Player::mayBuildBy( const Player *owner ) const
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ALLY_BUILD_AREA_OLD" );
+	if (!Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+		return owner == this;
+	return (owner == this || getRelationship( owner->getDefaultTeam() ) == ALLIES) && (m_ra3ClosedAreas & (1u << owner->getPlayerIndex())) == 0;
+}
+
+//=============================================================================
+void RA3Player::openBuildAreas( UnsignedInt owners, Bool open )
+{
+	m_ra3ClosedAreas = open ? m_ra3ClosedAreas & ~owners : m_ra3ClosedAreas | owners;
 }
 
 //=============================================================================
@@ -224,6 +244,31 @@ Team *RA3Player::getSpareTeam() const
 	const Bool on = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 	Team *scripts = on && m_ai != nullptr && TheGameLogic->isInSinglePlayerGame() ? getScriptTeam() : nullptr;
 	return scripts != nullptr ? scripts : const_cast<Team *>( getDefaultTeam() );
+}
+
+//=============================================================================
+Team *RA3Player::givenTeam( const Player *player )
+{
+	if (player == nullptr)
+		return nullptr;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_GIVEN_TEAM_OLD");
+	const RA3Player *own = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? of( player ) : nullptr;
+	return own != nullptr ? own->getSpareTeam() : const_cast<Player *>( player )->getDefaultTeam();
+}
+
+Team *RA3Player::madeTeam( const Object *maker )
+{
+	const Player *player = maker->getControllingPlayer();
+	Team *his = player != nullptr ? const_cast<Player *>( player )->getDefaultTeam() : nullptr;
+	return his != nullptr && maker->getTeam() == his ? his : givenTeam( player );		// (team +36, which 854FDC sets)
+}
+
+/// (its queue is always its player's own: 852550 says so whenever it changes hands, so 73E390's other way, 83B300, is never taken)
+Team *RA3Player::factoryTeam( const Object *factory )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAKER_TEAM_OLD");
+	Team *own = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? const_cast<Object *>( factory )->getTeam() : nullptr;
+	return own != nullptr ? own : factory->getControllingPlayer()->getDefaultTeam();
 }
 
 //=============================================================================
@@ -353,8 +398,12 @@ UnsignedInt RA3Player::ra3RadarJamSeconds() const
 }
 
 //=============================================================================
+/// GGC_RA3_RADAR_SOUND_OLD=1, and the other games. (Red Alert 3's panel makes its sounds itself, B15E50: RA3UI.cpp)
 void RA3Player::ra3RadarEdge(Bool had)
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RADAR_SOUND_OLD");
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+		return;
 	const Bool has = hasRadar();
 	if (had == has || !okToPlayRadarEdgeSound())
 		return;
@@ -523,7 +572,7 @@ Bool RA3Player::ra3DepHasObjOn()
 
 //=============================================================================
 /** OpenCNC (rules 4, GD-1): see the header */
-Bool RA3Player::ra3DepCounts( const Object *obj )
+Bool RA3Player::ra3DepCounts( const Object *obj, Bool orSwitchedOff )
 {
 	// the bit and the statuses' indices once for each game's tables (Sage::KindOfNames / ObjectStatusNames: the current game's)
 	static const Sage::EnumName *s_kinds = nullptr;
@@ -547,7 +596,7 @@ Bool RA3Player::ra3DepCounts( const Object *obj )
 	const Bool unpacking = RA3WeaponStatuses::isOn(obj, s_unpacking);
 	if (obj->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION) && !unpacking)
 		return FALSE;
-	if (RA3WeaponStatuses::isOn(obj, s_userPoweredDown))
+	if (!orSwitchedOff && RA3WeaponStatuses::isOn(obj, s_userPoweredDown))
 		return FALSE;
 	if (unpacking && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(s_activateAfterUnpack))
 		return FALSE;
@@ -556,8 +605,7 @@ Bool RA3Player::ra3DepCounts( const Object *obj )
 	if (obj->isDisabledByType(DISABLED_EMP))
 		return FALSE;
 	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) a frozen one (type 1, 145) not either
-	if (RA3WeaponStatuses::isOn(obj, s_userParalyzed) || obj->isDisabledByType(DISABLED_PARALYZED) ||
-		(obj->isDisabledByType(DISABLED_SUBDUED) && RA3ObjectExtension::freezeTypeOn()))
+	if (RA3WeaponStatuses::isOn(obj, s_userParalyzed) || RA3ObjectExtension::isUserParalyzed(obj))
 		return FALSE;
 	return TRUE;
 }
@@ -573,7 +621,7 @@ struct KindCounts
 
 /// (83B740, E1: +4704, the player's table of buildings: 852550) what an object asks for is a building: neither a mine nor a TIBERIUM nor a
 /// piece of a wall. GGC_RA3_DEP_BUILDING_OLD=1, and the other games (not read): a unit will do
-static Bool dependencyCounts( const Object *obj )
+static Bool isDependencyBuilding( const Object *obj )
 {
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_DEP_BUILDING_OLD" );
 	if (Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' ))
@@ -583,8 +631,10 @@ static Bool dependencyCounts( const Object *obj )
 			|| RA3GameObjectTemplate::isNamedKindOf( tt, "WALL_SEGMENT" ) || RA3GameObjectTemplate::isNamedKindOf( tt, "WALL_HUB" ))
 			return FALSE;
 	}
-	return RA3Player::ra3DepCounts( obj );
+	return TRUE;
 }
+static Bool dependencyCounts( const Object *obj ) { return isDependencyBuilding( obj ) && RA3Player::ra3DepCounts( obj ); }
+static Bool dependencyCountsSwitchedOff( const Object *obj ) { return isDependencyBuilding( obj ) && RA3Player::ra3DepCounts( obj, TRUE ); }
 
 /// (83B280, E1) an object counts for each template it is equivalent to
 static void countKinds( Object *obj, void *userData )
@@ -601,7 +651,8 @@ static void countKinds( Object *obj, void *userData )
 }
 
 /** OpenCNC (rules 4, GD-1): see the header */
-void RA3Player::ra3DepCountObjects( Int numTmplates, const ThingTemplate* const * things, Int *counts, Bool oldIgnoreDead, Bool oldIgnoreUnderConstruction ) const
+void RA3Player::ra3DepCountObjects( Int numTmplates, const ThingTemplate* const * things, Int *counts, Bool oldIgnoreDead, Bool oldIgnoreUnderConstruction,
+	Bool orSwitchedOff ) const
 {
 	if (!ra3DepHasObjOn())
 	{
@@ -609,7 +660,7 @@ void RA3Player::ra3DepCountObjects( Int numTmplates, const ThingTemplate* const 
 		return;
 	}
 	std::fill_n( counts, numTmplates, 0 );
-	KindCounts k = { numTmplates, things, counts, dependencyCounts };
+	KindCounts k = { numTmplates, things, counts, orSwitchedOff ? dependencyCountsSwitchedOff : dependencyCounts };
 	iterateObjects( countKinds, &k );
 }
 
@@ -722,7 +773,7 @@ Real RA3Player::ra3PowerRate() const
 /// commands sets it) is left alone; (2) POWERED: disabled UNDERPOWERED (7C2E60 = 7AE860(6, FOREVER); Object::setDisabledUntil
 /// lifts it again for status 200) and the object scripts' OnPowerOutage (Lua event 19: the table at 558E00's order, E2), or
 /// enabled (745A50(6)) and OnPowerRestore (20) unless EMP'd; (3) else POWERED_POWERS_ONLY (166: the two airfields) keeps "low"
-/// (the original's object byte +0x300, its reader E0: RA3WeaponStatuses::setRA3PowersOnlyLow, kept only); (4) (Phase 1B-3,
+/// (the original's object byte +0x300, its one reader 70AA40: RA3SpecialPowerModule::ra3SharedSourceUsable); (4) (Phase 1B-3,
 /// GGC_RA3_UNPACK_LOWPOWER_OLD) ACTIVATE_AFTER_UNPACK (149) recomputes an unpack in progress by the player's power (6F6E80 / 6F6F20 / 83B0C0).
 static void ra3PowerDisable( Object *obj, Bool low )
 {
@@ -870,6 +921,17 @@ Real RA3Player::incomeScale( Int category ) const
 	return cheats ? bonus * m_ra3IncomeMultiplier : bonus;
 }
 
+/// (8414D0, 841590, E1) who is an ally: as the players themselves stand, whatever a script says of one team (PLAYER_SET_OVERRIDE_RELATION_TO_TEAM).
+/// GGC_RA3_SHARE_BY_TEAM_OLD=1: as he stands to the other's default team
+Bool RA3Player::sharesWith( const RA3Player &other ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHARE_BY_TEAM_OLD");
+	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return getRelationship( other.getDefaultTeam() ) == ALLIES;
+	const auto stands = m_playerRelations->m_map.find( other.getPlayerIndex() );
+	return stands != m_playerRelations->m_map.end() && stands->second == ALLIES;
+}
+
 /** (8493A0, 841590, 8414D0, E1) an income of a kind that is shared (ResourceSettings), of one who shares: each ally who shares too gets a whole
 	* part of it, as an income of his own (SHARED_DEPOSIT, 14: his computer's cheat multiplies it again), he the same and the rest. What is left
 	* below 1 waits for the next income */
@@ -891,7 +953,7 @@ UnsignedInt RA3Player::earn(UnsignedInt worth, Int category, Bool playSound, Boo
 		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 		{
 			RA3Player *other = RA3Player::of( ThePlayerList->getNthPlayer( i ) );
-			if (other != nullptr && other != this && other->isRA3ShareResources() && getRelationship( other->getDefaultTeam() ) == ALLIES)
+			if (other != nullptr && other != this && other->isRA3ShareResources() && sharesWith( *other ))
 				partners.push_back( other );
 		}
 		const double parts = (double)(partners.size() + 1);
@@ -1084,6 +1146,29 @@ void RA3Player::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 {
+	if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_allySignals.clear();
+		m_nextSignal = 0;
+	}
+	if (version >= 22)		// (the marks for his allies)
+	{
+		UnsignedShort signals = (UnsignedShort)m_allySignals.size();
+		xfer->xferUnsignedShort(&signals);
+		m_allySignals.resize(signals);
+		for (AllySignal &signal : m_allySignals)
+		{
+			xfer->xferInt(&signal.number);
+			xfer->xferObjectID(&signal.marker);
+			if (version >= 23)
+				xfer->xferUnicodeString(&signal.text);
+		}
+		xfer->xferInt(&m_nextSignal);
+	}
+	if (version >= 21)		// (the build areas a script has closed to him)
+		xfer->xferUnsignedInt(&m_ra3ClosedAreas);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3ClosedAreas = 0;
 	if (version >= 19)
 		xferLastingEffects(xfer);
 	if (xfer->getXferMode() == XFER_LOAD)

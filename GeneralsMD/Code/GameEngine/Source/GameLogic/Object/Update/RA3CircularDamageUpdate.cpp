@@ -25,6 +25,9 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "Common/SageGame.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -92,11 +95,97 @@ Bool RA3CircularDamageUpdate::statusesFit() const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3CircularDamageUpdate::activate(Object *shooter, const Coord3D * /*at*/, UnsignedInt lifetime)
+Bool RA3CircularDamageUpdate::hasOwnRings()
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_RING_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/// (756990, E1) a ring round the place, from nothing to MaxRadius (with the RANGE modifiers of whose it is) in that many frames; from the next frame on
+void RA3CircularDamageUpdate::startRings(const Coord3D &at, UnsignedInt lifetime)
+{
+	m_origin = at;
+	m_done = 0.0f;
+	m_reach = getRA3CircularDamageUpdateModuleData()->m_maxRadius;
+	if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject()))
+		m_reach *= pool->multiplier(SageAttributeModifierPool::RANGE);
+	m_reach = std::max(m_reach, 0.0f);
+	m_step = m_reach / (Real)std::max<UnsignedInt>(lifetime, 1u);		// (without a lifetime the original's never grows; no data has it)
+	m_nextFX = 0;
+	m_hit.clear();
+	m_active = TRUE;
+	m_startFrame = TheGameLogic->getFrame();
+	m_endFrame = m_startFrame + lifetime;
+	setWakeFrame(getObject(), UPDATE_SLEEP(1));
+}
+
+/** (7AA1A0, E1) every frame: whom the ring has reached (their bounding circle too), alive, not itself, on the map as it is, of the ObjectFilter, not
+	* airborne, not hit yet and, with ONLY_ON_WATER, over water: each is shot once with the SweepWeapon. Then the ring grows, and its FX. The first
+	* ring has no width, the last is the first one wider than the reach, which hits nobody. (It goes on when its ship is dead, as the original's) */
+UpdateSleepTime RA3CircularDamageUpdate::nextRing()
+{
+	const RA3CircularDamageUpdateModuleData *d = getRA3CircularDamageUpdateModuleData();
+	Object *obj = getObject();
+	PartitionFilterAlive alive;
+	PartitionFilterSameMapStatus sameMap(obj);
+	PartitionFilter *filters[] = { &alive, &sameMap, nullptr };
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&m_origin, m_done, FROM_BOUNDINGSPHERE_2D, filters);
+	MemoryPoolObjectHolder hold(iter);
+	std::vector<Object *> reached;
+	for (Object *o = iter->first(); o; o = iter->next())
+		if (o != obj && (!d->m_filter.isSet() || d->m_filter.matches(o, obj)) && !RA3ObjectExtension::isAirborne(o)
+			&& std::find(m_hit.begin(), m_hit.end(), o->getID()) == m_hit.end()
+			&& (!d->m_onlyOnWater || TheTerrainLogic->isUnderwater(o->getPosition()->x, o->getPosition()->y)))
+			reached.push_back(o);
+	for (Object *o : reached)
+		hit(o);
+	m_done += m_step;
+	playRingFX();
+	if (m_done <= m_reach)
+		return UPDATE_SLEEP_NONE;
+	m_active = FALSE;
+	return UPDATE_SLEEP_FOREVER;
+}
+
+/// (722BA0, E1) at once and then every FXTimeout: the SweepFX every ArcDistance along the ring, turned outwards; with ONLY_ON_WATER only where there is some
+void RA3CircularDamageUpdate::playRingFX()
+{
+	const RA3CircularDamageUpdateModuleData *d = getRA3CircularDamageUpdateModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_nextFX)
+		return;
+	m_nextFX = now + d->m_fxTimeout;
+	if (d->m_sweepFX == nullptr || sweepFXOld() || d->m_arcDistance <= 0.0f)
+		return;
+	const Real round = 2.0f * m_done * PI;
+	Real angle = 0.0f;
+	for (Real along = 0.0f; along < round; along += d->m_arcDistance, angle += 2.0f * PI / (round / d->m_arcDistance))
+	{
+		Coord3D at = m_origin;
+		at.x += m_done * DETMATH_cosf(angle);
+		at.y += m_done * DETMATH_sinf(angle);
+		if (d->m_onlyOnWater && !TheTerrainLogic->isUnderwater(at.x, at.y))
+			continue;
+		Matrix3D mtx(1);
+		mtx.Rotate_Z(angle);
+		mtx.Set_Translation(Vector3(at.x, at.y, at.z));
+		SageFXList::doFXPos(d->m_sweepFX, &at, &mtx);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3CircularDamageUpdate::activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime)
+{
+	static const NameKeyType key = NAMEKEY("RA3CircularDamageUpdate");
+	if (hasOwnRings())		// (75ABE0, E1: its first one, whatever its state)
+	{
+		RA3CircularDamageUpdate *own = shooter ? static_cast<RA3CircularDamageUpdate *>(shooter->findUpdateModule(key)) : nullptr;
+		if (own != nullptr && at != nullptr)
+			own->startRings(*at, lifetime);
+		return;
+	}
 	if (!shooter || shooter->isEffectivelyDead())
 		return;
-	static const NameKeyType key = NAMEKEY("RA3CircularDamageUpdate");
 	for (BehaviorModule **m = shooter->getBehaviorModules(); m && *m; ++m)
 	{
 		if ((*m)->getModuleNameKey() != key)
@@ -166,6 +255,8 @@ void RA3CircularDamageUpdate::hit(Object *victim)
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3CircularDamageUpdate::update()
 {
+	if (m_active && m_step > 0.0f)
+		return nextRing();
 	const RA3CircularDamageUpdateModuleData *d = getRA3CircularDamageUpdateModuleData();
 	Object *obj = getObject();
 	if (!m_active || obj->isEffectivelyDead())
@@ -215,7 +306,7 @@ void RA3CircularDamageUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3CircularDamageUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -230,6 +321,11 @@ void RA3CircularDamageUpdate::xfer( Xfer *xfer )
 		m_hit.resize( n );
 	for ( UnsignedShort i = 0; i < n; ++i )
 		xfer->xferObjectID( &m_hit[i] );
+	if ( version < 2 )
+		return;		// (one under way goes on as it began)
+	xfer->xferReal( &m_step );
+	xfer->xferReal( &m_reach );
+	xfer->xferUnsignedInt( &m_nextFX );
 }
 
 //-------------------------------------------------------------------------------------------------

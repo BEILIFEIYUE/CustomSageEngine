@@ -701,10 +701,6 @@ void RA3ContactManager::removeContact( Pair *pair )
 void RA3ContactManager::tellContacts()
 {
 	const Bool tiberium = Sage::tiberiumGame();
-	// (6FD190, E1) the second one is asked when its turn comes: what the first one did may have given either NO_COLLISIONS.
-	// GGC_RA3_CONTACT_RECHECK_OLD=1: both asked before the first is told, as before
-	const char *const old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_RECHECK_OLD");
-	const Bool askTwice = !tiberium && (old == nullptr || atoi( old ) == 0);
 	for( Pair *&list : m_contacts )
 	{
 		for( Pair *pair = list; pair; pair = m_nextContact )
@@ -735,8 +731,6 @@ void RA3ContactManager::tellContacts()
 				a->onCollide( b, &middle, &normal );
 			normal.x = -normal.x;
 			normal.y = -normal.y;
-			if( askTwice && (a->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) || b->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS )) )
-				continue;
 			if( tellB && !a->isDestroyed() && !b->isDestroyed() )
 				b->onCollide( a, &middle, &normal );
 		}

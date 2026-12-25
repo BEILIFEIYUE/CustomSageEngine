@@ -1080,7 +1080,13 @@ static void populateRandomStartPosition( GameInfo *game )
 			taken[posIdx] = TRUE;
 			if( team > -1 )
 				teamPosIdx[team] = posIdx;  //remember where this team is
-		} else
+		}
+		else if (const Int own = extension->pickStartPosition( *game, i, numPlayers, &startSpotDistance[0][0] ); own >= 0)
+		{
+			slot->setStartPos(own);
+			taken[own] = TRUE;
+		}
+		else
 		{
 			//pick teams far apart, team members close together
 			if( team < 0  ||  teamPosIdx[ team ] == -1 )  //if team None or team not yet placed
@@ -2096,6 +2102,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 				}
 				obj->setOrientation(angle);
 				obj->setPosition( &pos );
+				m_extension->onMapObjectPlaced(obj, pMapObj);
 
 				// Do this after positioning the object, because we may place objects in response to keys
 				// in the map object properties.

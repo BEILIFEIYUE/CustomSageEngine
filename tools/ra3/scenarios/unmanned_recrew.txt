@@ -1,0 +1,38 @@
+# unmanned_recrew (58_check_3; GGC_RA3_UNMANNED_STOP_OLD): a Guardian tank on its way loses its pilot to Natasha's snipe; a conscript takes it.
+# Red Alert 3 1.12 (E1): 7CFA60 -> 716E90 gives the tank no order: its speed is gone, its AI does not run, what it was told stays. The conscript
+# at it (7B78D0): 7AEDB0 gives it to his player and tells it to stop (command 5, source 2) while it has no pilot yet, so 787500 keeps that
+# one, over what was there; then 745A50 (5): it has a pilot, and its AI's next update (7D9F10) runs the stop. So it does not go on.
+# The switch at 1: told to stop at the snipe already. The lines hold both ways.
+# Not run yet: the frames are estimates (temp_draws: ordered at 30, the snipe is at 61).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn na me SovietCommandoTech1 near start -900 -900 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near na 300 -150 facing 90
+0: spawn c me SovietAntiInfantryInfantry near na 300 100 facing 90
+0: everyone stance HOLD_FIRE
+2: all stop
+20: measure gt
+20: gt move near na 300 700
+30: na ability RA3_SpecialPower_PilotSnipe gt
+50: expect gt displacement > 20
+110: expect gt alive
+110: expect gt disabled UNMANNED
+110: expect gt owner neutral
+# it stands
+110: measure gt
+160: expect gt displacement < 1
+160: c enter gt
+500: expect gt alive
+500: expect gt enabled UNMANNED
+500: expect gt owner me
+500: expect c dead
+# and does not go on to where it was sent before
+500: expect gt displacement < 30
+500: measure gt
+600: expect gt displacement < 1
+# it takes orders again
+600: gt move near na 300 700
+720: expect gt displacement > 100
+721: quit

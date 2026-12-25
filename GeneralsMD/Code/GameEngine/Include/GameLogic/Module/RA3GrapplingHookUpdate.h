@@ -21,7 +21,8 @@
 // harpoon). Its harpoon's GrapplingHook effect (GrapplingHookNugget) hooks the vehicle it hits, while the tank has one of
 // RequiredStatus (its harpoon toggle's GENERIC_TOGGLE_STATE): the vehicle is held and pulled to it at PullRate a second;
 // once there it fires SingleFireWeapon at it (the crush) and ContinuousFireWeapon every ContinuousFireWeaponDelay (the
-// grinder) until it is dead. It lets go when the tank dies or no longer has the status. One at a time.
+// grinder) until it is dead. It lets go when the tank dies or no longer has the status. One at a time. (Not here, in no data:
+// CollidingPullRateFactor, ContinuousFireWeaponBlocked.)
 //
 //   Behavior = RA3GrapplingHookUpdate ModuleTag_RA3GrapplingHook
 //     PullRate = 40
@@ -34,6 +35,7 @@
 
 #pragma once
 
+#include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
@@ -59,7 +61,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3GrapplingHookUpdate : public UpdateModule
+class RA3GrapplingHookUpdate : public UpdateModule, public CollideModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3GrapplingHookUpdate, "RA3GrapplingHookUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3GrapplingHookUpdate, RA3GrapplingHookUpdateModuleData )
@@ -79,12 +81,27 @@ public:
 	virtual void onDelete() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | MODULEINTERFACE_COLLIDE; }
+	virtual CollideModuleInterface *getCollide() override { return this; }
+	virtual void onCollide(Object *other, const Coord3D *loc, const Coord3D *normal) override;		///< (7CD250)
+	virtual Bool wouldLikeToCollideWith(const Object *) const override { return FALSE; }
+	virtual Bool isHijackedVehicleCrateCollide() const override { return FALSE; }
+	virtual Bool isCarBombCrateCollide() const override { return FALSE; }
+	virtual Bool isRailroad() const override { return FALSE; }
+	virtual Bool isSalvageCrateCollide() const override { return FALSE; }
+	virtual Bool isSabotageBuildingCrateCollide() const override { return FALSE; }
+
 private:
 	Bool allowed() const;
 	void release(Object *victim);
+	UpdateSleepTime pull(Object *victim);								///< (7D5BD0) a frame of it, till it is at something
+	Bool pullIn(Object *victim, const Coord3D &to);						///< (7CD500)
+	Bool pullItself(Object *victim, const Coord3D &to);					///< (7CD620)
+	void shakeVictim(Object *victim);									///< (73CA90)
 
 	ObjectID m_victim;
 	Bool m_arrived;             ///< pulled in: the crush fired / front-hull contact active
+	ObjectID m_at = INVALID_ID; ///< (+52) what it is at: the one hooked, or a building in its way
 	UnsignedInt m_nextGrind;
 	UnsignedInt m_nextVisualBounce = 0; ///< 0-CRC client visual bounce timer (not in crc/xfer)
 };

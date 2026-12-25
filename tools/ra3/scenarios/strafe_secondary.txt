@@ -39,9 +39,15 @@ every 1: within 200 260 report a1 a2 a3
 130: expect objects JapanFinalSquadronAircraft = 5
 141: ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
 # new: PLACEHOLDER frames (strafe_squad's 130 / 140 / 141 + about 112: the calibration's)
-242: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 5
-252: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft > 0
-253: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+242: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 5
+252: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft > 0
+253: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+# Their own flight (GGC_RA3_STRAFE_FLIGHT_OLD unset; 12-25 (67)): E3 r51_trace_e 1-4 / 1-5: n / 8 of 13.333 at the n-th step, C the first update within
+# 500 of its point, right for all ten planes there. Here the leader's way is 2993.6: C = 191 frames after it is made (212); the last's 223. They hit 21 to
+# 28 frames after their C (E3 1-9; r50 9-1): the first at 233 to 240, the last at 244 to 251. The frames before were our own calibration's
+232: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect objects JapanFinalSquadronAircraft = 5
+243: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect objects JapanFinalSquadronAircraft > 0
+252: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect objects JapanFinalSquadronAircraft = 0
 370: expect objects JapanFinalSquadronAircraft = 0
 370: expect a1 health < 380
 375: quit

@@ -144,6 +144,7 @@ public:
 	virtual void initHeightForMap() {};														///< Init the camera height for the map at the current position.
 	virtual void resetPivotToGround() {};													///< Set the camera pivot to the terrain height at the current position.
 	virtual void scrollBy( const Coord2D *delta );														///< Shift the view by the given delta
+	virtual void getScrollStops( Bool &inX, Bool &inY ) const { inX = inY = FALSE; }		///< whether the last scrollBy went past the map's end, in x or in y of the map
 
 	virtual void moveCameraTo(const Coord3D *o, Int frames, Int shutter, Bool orient, Real easeIn=0.0f, Real easeOut=0.0f) { lookAt( o ); }
 	virtual void moveCameraAlongWaypointPath(Waypoint *way, Int frames, Int shutter, Bool orient, Real easeIn=0.0f, Real easeOut=0.0f) { }
@@ -215,18 +216,18 @@ public:
 
 	// TheSuperHackers @info Functions to call for user camera controls, not by the scripted camera.
 	Bool userSetPosition(const Coord3D &pos)             { return isUserScrollLocked() ? false : doUserAction(&View::setPosition, pos); }
-	Bool userSetAngle(Real radians)                      { return doUserAction(&View::setAngle, radians); }
+	Bool userSetAngle(Real radians)                      { return isUserCameraLocked() ? false : doUserAction(&View::setAngle, radians); }
 	Bool userSetAngleToDefault()                         { return doUserAction(&View::setAngleToDefault); }
-	Bool userSetPitch(Real radians)                      { return doUserAction(&View::setPitch, radians); }
+	Bool userSetPitch(Real radians)                      { return isUserCameraLocked() ? false : doUserAction(&View::setPitch, radians); }
 	Bool userSetDefaultPitch(Real radians)               { return doUserAction(&View::setDefaultPitch, radians); }
 	Bool userSetPitchToDefault()                         { return doUserAction(&View::setPitchToDefault); }
-	Bool userZoom(Real height)                           { return doUserAction(&View::zoom, height); }
-	Bool userSetZoom(Real z)                             { return doUserAction(&View::setZoom, z); }
+	Bool userZoom(Real height)                           { return isUserCameraLocked() ? false : doUserAction(&View::zoom, height); }
+	Bool userSetZoom(Real z)                             { return isUserCameraLocked() ? false : doUserAction(&View::setZoom, z); }
 	Bool userSetZoomToDefault()                          { return doUserAction(&View::setZoomToDefault); }
 	Bool userSetFieldOfView(Real angle)                  { return doUserAction(&View::setFieldOfView, angle); }
 	Bool userLookAt(const Coord3D *o)                    { return isUserScrollLocked() ? false : doUserAction(&View::lookAt, o); }
 	Bool userResetPivotToGround()                        { return doUserAction(&View::resetPivotToGround); }
-	Bool userScrollBy(const Coord2D *delta)              { return isUserScrollLocked() ? false : doUserAction(&View::scrollBy, delta); }
+	Bool userScrollBy(const Coord2D *delta)              { return isUserScrollLocked() || isUserCameraLocked() ? false : doUserAction(&View::scrollBy, delta); }
 	Bool userSetLocation(const ViewLocation *location)   { return isUserScrollLocked() ? false : doUserAction(&View::setLocation, location); }
 	Bool userSetCameraLock(ObjectID id)                  { return doUserAction(&View::setCameraLock, id); }
 	Bool userSetCameraLockDrawable(Drawable *drawable)   { return doUserAction(&View::setCameraLockDrawable, drawable); }
@@ -236,6 +237,7 @@ public:
 	virtual void setUserControlled(Bool value) { m_isUserControlled = value; }
 	Bool isUserControlLocked() const;
 	virtual Bool isUserScrollLocked() const { return isUserControlLocked(); }
+	virtual Bool isUserCameraLocked() const { return FALSE; }		///< the player may not scroll, turn, tilt or zoom; a jump to a place he may
 
 	// for debugging
 	virtual Real getTerrainHeightAtPivot() { return m_terrainHeightAtPivot; }

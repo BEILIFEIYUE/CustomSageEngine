@@ -455,11 +455,15 @@ Bool TeamInQueue::areBuildsComplete()
 // ------------------------------------------------------------------------------------------------
 void TeamInQueue::disband()
 {
-	Team *newTeam = m_team->getPrototype()->getControllingPlayer()->getDefaultTeam();
+	disband(m_team->getPrototype()->getControllingPlayer()->getDefaultTeam());
+}
+
+void TeamInQueue::disband( Team *newTeam )
+{
 	AsciiString teamName = m_team->getPrototype()->getName();
 	teamName.concat(" - team disbanded, build time expired.");
 	TheScriptEngine->AppendDebugMessage(teamName, false);
-	if (m_team != newTeam) {
+	if (newTeam != nullptr && m_team != newTeam) {
 		m_team->transferUnitsTo(newTeam);
 		if (!m_team->getPrototype()->getIsSingleton()) {
 			deleteInstance(m_team);

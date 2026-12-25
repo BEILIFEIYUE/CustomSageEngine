@@ -56,13 +56,18 @@ public:
 	RA3CircularDamageUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
+	/// at: what was shot at, or the place the shot went to
 	static void activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime);
+	static Bool hasOwnRings();		///< GGC_RA3_SWEEP_RING_OLD not 1, Red Alert 3 or Uprising
 
 	virtual UpdateSleepTime update() override;
 
 private:
 	Bool statusesFit() const;
 	void start(UnsignedInt lifetime);
+	void startRings(const Coord3D &at, UnsignedInt lifetime);
+	UpdateSleepTime nextRing();
+	void playRingFX();
 	void hit(Object *victim);
 	void playRing(Real radius) const;
 	static Bool sweepFXOld();
@@ -71,6 +76,9 @@ private:
 	Coord3D m_origin;
 	UnsignedInt m_startFrame = 0;
 	UnsignedInt m_endFrame = 0;
-	Real m_done = 0.0f;
+	Real m_done = 0.0f;				///< the ring's radius now
+	Real m_step = 0.0f;				///< ... more each frame
+	Real m_reach = 0.0f;			///< ... till it is more than this
+	UnsignedInt m_nextFX = 0;
 	std::vector<ObjectID> m_hit;
 };

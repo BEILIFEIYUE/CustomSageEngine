@@ -32,6 +32,7 @@
 #include "GameLogic/RA3StateMachine.h"
 #include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/RA3TurretAI.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/Weapon.h"
 
 /// as Red Alert 3 1.12 does it, unless this switch says as before; Command & Conquer 3 and Kane's Wrath: not read yet, as before
@@ -130,6 +131,21 @@ void RA3AIUpdateInterface::ra3ForgetLastTarget()
 		if (RA3TurretAI *turret = each != nullptr ? RA3TurretAI::of( each ) : nullptr)
 			if (RA3TargetRecord *chooser = turret->ra3TargetRecord())
 				chooser->forgetLast();
+}
+
+/// (717480 with no target -> 6F8A20, E1) the weapons on its turrets count their shots at one target (741F10) from none again
+void RA3AIUpdateInterface::ra3ForgetShots()
+{
+	if (!RA3TargetRecord::on() || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_SHOTS_FORGOTTEN_OLD") ))
+		return;
+	for (Int slot = 0; slot < getObject()->getWeaponSlotCount(); ++slot)
+	{
+		const RA3TurretAI *turret = ra3SlotTurretFor( (WeaponSlotType)slot );
+		RA3Weapon *weapon = turret != nullptr && turret->ra3TargetRecord() != nullptr ?
+			RA3Weapon::of( getObject()->getWeaponInWeaponSlot( (WeaponSlotType)slot ) ) : nullptr;
+		if (weapon != nullptr)
+			weapon->ra3LeftAim();
+	}
 }
 
 void RA3AIUpdateInterface::setCurrentVictim( const Object *victim )

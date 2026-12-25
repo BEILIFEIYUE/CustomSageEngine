@@ -30,6 +30,10 @@
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
+#include "GameClient/RA3AudioSettings4.h"
+#include "GameClient/RA3ViewControls.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Object.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/TerrainLogic.h"
@@ -66,9 +70,102 @@ void RA3View::setLookupTexture(const AsciiString &name)
 		fx.lookupTexture = name.str();
 }
 
+//-------------------------------------------------------------------------------------------------
+/// (520490, E1: the drawable's +316 0x10, each client frame by 53FB50) shown, or one inside a garrison, and its ball, 25 larger, reaches
+/// into the four sides of the view. (Not here: 51F4C0 makes the ball larger by the largest thing attached to it)
+static bool isInView(const Drawable *draw)
+{
+	static const Int s_garrisoned = RA3WeaponStatuses::statusIndex("INSIDE_GARRISON");
+	const Object *obj = draw->getObject();
+	const W3DView *view = static_cast<const W3DView *>(TheTacticalView);
+	if (obj == nullptr || view == nullptr || view->get3DCamera() == nullptr)
+		return false;
+	if (draw->isDrawableEffectivelyHidden() && !(s_garrisoned >= 0 && RA3WeaponStatuses::isOn(obj, s_garrisoned)))
+		return false;
+	const Coord3D *at = draw->getPosition();
+	const Vector3 centre(at->x, at->y, at->z);
+	const Real reach = obj->getGeometryInfo().getBoundingSphereRadius() + 25.0f;
+	const FrustumClass &frustum = view->get3DCamera()->Get_Frustum();
+	for (int side = 1; side <= 4; ++side)
+		if (Vector3::Dot_Product(frustum.Planes[side].N, centre) - frustum.Planes[side].D >= reach)
+			return false;
+	return true;
+}
+
+static const bool s_inViewKnown = (RA3AudioSettings4::setOnScreenQuery(isInView), true);
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3View::isUserScrollLocked() const
 {
 	return W3DView::isUserScrollLocked() || RA3Scripts::isCameraScrollLocked();
+}
+
+/// 5EC230, 5EC4E0, 5EC730, 5EC840 (E1): LOCK_CAMERA holds the way, the angle, the zoom and the pitch
+Bool RA3View::isUserCameraLocked() const
+{
+	return RA3Scripts::isCameraLocked();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 5EC230: how far it is to go counts, whether the map ends before or not (it is held back later, 5C30A0)
+void RA3View::scrollBy(const Coord2D *delta)
+{
+	const Coord2D from = getPosition2D();
+	m_stopsInX = m_stopsInY = FALSE;
+	if (RA3ViewControls::scrollOn())
+	{
+		// (E1, E2) the higher the eye is over the sea, the farther: by the square of its part of the greatest height. The height goes on
+		// settling meanwhile: nothing reads the ScrollAmountCutoff
+		m_scrollAmount.x = m_scrollAmount.y = 0.0f;
+		if (delta != nullptr && (delta->x != 0.0f || delta->y != 0.0f))
+		{
+			const Real part = getCameraOffsetZ() * m_zoom / TheGlobalData->m_maxCameraHeight;
+			Vector3 way(delta->x * part * part, -delta->y * part * part, 0.0f);
+			way.Rotate_Z(m_3DCamera->Get_Transform().Get_Z_Rotation());
+			Coord2D pos = from;
+			pos.x += way.X;
+			pos.y += way.Y;
+			setPosition2D(pos);
+			if (m_cameraAreaConstraintsValid)
+			{
+				m_stopsInX = pos.x < m_cameraAreaConstraints.lo.x || pos.x > m_cameraAreaConstraints.hi.x;
+				m_stopsInY = pos.y < m_cameraAreaConstraints.lo.y || pos.y > m_cameraAreaConstraints.hi.y;
+			}
+			endScriptedRotation();
+			m_recalcCamera = true;
+		}
+	}
+	else
+		W3DView::scrollBy(delta);
+	const Coord2D to = getPosition2D();
+	RA3Scripts::noteCameraMoved(RA3Scripts::CAMERA_SCROLLED, std::sqrt((to.x - from.x) * (to.x - from.x) + (to.y - from.y) * (to.y - from.y)));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 523810 (E1): with the height the player chose (setZoom takes it as a part of the greatest), not where the camera is on its way there
+void RA3View::getLocation(ViewLocation *location)
+{
+	W3DView::getLocation(location);
+	if (RA3ViewControls::savesHeight() && m_maxHeightAboveGround > 0.0f)
+		location->init(getPosition(), getAngle(), getPitch(), m_heightAboveGround / m_maxHeightAboveGround);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 5EC4E0: from one angle to the other as the numbers are, so that a turn over the back counts a whole one; not while the bars are up
+void RA3View::setAngle(Real radians)
+{
+	const Real from = getAngle();
+	W3DView::setAngle(radians);
+	if (!RA3Tutorial::state().letterbox)
+		RA3Scripts::noteCameraMoved(RA3Scripts::CAMERA_TURNED, std::fabs(getAngle() - from));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 5EC730: how far up or down it is to go counts, though it is held between its lowest and its highest
+void RA3View::setHeightAboveGround(Real z)
+{
+	RA3Scripts::noteCameraMoved(RA3Scripts::CAMERA_RAISED, std::fabs(z - getHeightAboveGround()));
+	W3DView::setHeightAboveGround(z);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -102,19 +199,24 @@ Real RA3View::getHeightAroundPos(Real x, Real y, Real terrainSampleSize) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (V2 of the comparison with the original): Red Alert 3's view is 40.5 degrees high (up and down) whatever the
-	window's shape: at 16:9 it is 66.5 degrees across, wider than the engine's (50 across, 29.5 up and down). Found from
-	the original's test2 replay (its camera's place and turn) against its video: V2 took 38.6 (the engine's 50 across at
-	4:3) from two buildings; V3 matched SIFT features of seven frames (the eye in the same place): ours was 5.2 % larger
-	(0.948-0.950), the same at the top and the bottom of the picture, so the view, not the distance. GGC_RA3_CAMERA_OLD=1:
-	the engine's. */
+/** 5EB2F0, 5EC690 (E1): 50 degrees across; 1.33 times that on a display wider than 4:3 (525740). Up and down by the view's shape (99D480,
+	* 99D3D0): 40.5 at 16:9, as the comparison with test2's video had it (E3). GGC_RA3_CAMERA_FOV_OLD=1: 40.5 up and down whatever the shape;
+	* GGC_RA3_CAMERA_OLD=1: the engine's */
 //-------------------------------------------------------------------------------------------------
 void RA3View::applyFieldOfView()
 {
 	if (cameraOld() || getHeight() <= 0 || getWidth() <= 0)
 		return;
 	const Real aspect = (Real)getWidth() / (Real)getHeight();
-	m_3DCamera->Set_View_Plane(2.0f * atanf(0.3687f * aspect), -1);   // (tan 20.24 degrees: half the height)
+	const char *old = getenv("GGC_RA3_CAMERA_FOV_OLD");
+	if ((old != nullptr && old[0] == '1') || Sage::tiberiumGame())
+	{
+		m_3DCamera->Set_View_Plane(2.0f * atanf(0.3687f * aspect), -1);   // (tan 20.24 degrees: half the height)
+		return;
+	}
+	const Bool wide = TheDisplay != nullptr && TheDisplay->getHeight() * 4 < TheDisplay->getWidth() * 3;
+	const Real across = 0.87266463f * (wide ? 1.33f : 1.0f);
+	m_3DCamera->Set_View_Plane(across, 2.0f * atanf(tanf(across * 0.5f) / aspect));
 }
 
 //-------------------------------------------------------------------------------------------------

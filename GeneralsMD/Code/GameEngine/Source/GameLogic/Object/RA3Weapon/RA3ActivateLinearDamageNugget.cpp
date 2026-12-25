@@ -61,5 +61,5 @@ void RA3ActivateLinearDamageNugget::executeOnImpact(const RA3WeaponHitContext &h
 			return;
 	}
 	Object *src = TheGameLogic->findObjectByID(hit.sourceID);
-	RA3LinearDamageUpdate::activate(src, hit.impactPos, m_lifetime);
+	RA3LinearDamageUpdate::activate(src, hit.impactPos, m_lifetime, hit.weapon);
 }

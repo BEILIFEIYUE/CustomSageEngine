@@ -36,6 +36,10 @@ public:
 	static Bool hiddenFrom(const Object *target, const Player *player);
 	/// 719810: a scan of the viewer's leaves the candidate out
 	static Bool hiddenInScan(const Object *target, const Object *viewer);
+	/// the same for a player who looks with none of his (C202E4 is made of him, 888310)
+	static Bool hiddenInScan(const Object *target, const Player *player);
+	/// 718650 with 1: one of an enemy of the player that is not hidden from him
+	static Bool isSeenAsEnemy(const Object *target, const Player *player);
 	/// 7AC770: hidden, so that the source may not attack it
 	static Bool preventsAttack(const Object *source, const Object *victim, Bool forced);
 	/// 6FB820: stealth does not matter to it

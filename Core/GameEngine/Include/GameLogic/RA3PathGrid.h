@@ -44,6 +44,7 @@ struct RA3PathClaim
 	Int extra = 0;		///< +20: (the goal's) what the order gave: two units with the same one let each other through (6DD310)
 	void *first = nullptr;	///< +24: its nodes, by nextOfUnit (RA3PathGrid's own)
 	Int n = 0;			///< (ours) the width it was made with
+	Int wide = 0, deep = 0;	///< (ours) its cells along x and y: n each, but a LARGE_RECTANGLE_PATHFIND's
 
 	Bool isSet() const { return x != NO_CELL; }
 };
@@ -53,6 +54,7 @@ struct RA3PathUnitRec
 {
 	RA3PathClaim pos;		///< +4
 	RA3PathClaim goal;		///< +32
+	RA3PathClaim last;		///< +60..+80: the goal noted before it was given back or moved to its feet (its cells are not hung)
 	UnsignedInt map = 0;
 };
 
@@ -175,9 +177,13 @@ public:
 	void claimPos( Object *obj, const Coord3D &pt, Real facing );				///< 6B1C90 (6DD330)
 	void giveBackGoal( Object *obj );												///< 69D5F0 (6DD2C0)
 	void giveBackPos( Object *obj );												///< 69D610 (6DD340)
+	static Bool ra3ReclaimOn();	///< GGC_RA3_GOAL_RECLAIM_OLD=1: no goal is noted, none claimed again
+	void noteGoal( Object *obj );													///< 688470 (6DD320)
+	void claimNotedGoal( Object *obj );												///< 6B1E60
 	void giveBackAll( RA3PathUnitRec &rec );									///< 6A0980: the object goes
 	/// 688590: a facing in 12 steps
 	static Int ra3DirTo12( Real facing );
+	static Bool layerKeepsClaim();	///< (6DD870) another layer: the claim is not given back first (6B1C90 does what there is to do)
 
 	/// 69AB60 / 69AE20 / 6B0DA0 (one walk, E1): f( X, Y ) on the cells of a line, both ends in it; it stops where f is TRUE
 	template <class F> static void ra3WalkLine( Int x, Int y, Int ex, Int ey, F f )

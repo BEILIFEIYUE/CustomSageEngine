@@ -176,7 +176,11 @@ UpdateSleepTime RA3SwitchLocomotorUpdate::update()
 {
 	Object *me = getObject();
 	const RA3SwitchLocomotorUpdateModuleData *d = getRA3SwitchLocomotorUpdateModuleData();
-	if (!m_active || d->m_locomotorSet < 0 || me->isEffectivelyDead())
+	// (7BC7D0, E1: it does not ask whether it is dead) one shot down has no health left: set 0 and nothing shown, as with too little of it.
+	// GGC_RA3_SWITCHLOCO_DEAD_OLD=1, and Command & Conquer 3's games: it keeps both
+	const char *deadOld = GGC_LOGIC_ENV("GGC_RA3_SWITCHLOCO_DEAD_OLD");
+	const Bool keepsDead = Sage::tiberiumGame() || (deadOld != nullptr && deadOld[0] == '1');
+	if (!m_active || d->m_locomotorSet < 0 || (keepsDead && me->isEffectivelyDead()))
 	{
 		m_active = FALSE;
 		return UPDATE_SLEEP_FOREVER;

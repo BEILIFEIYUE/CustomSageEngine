@@ -45,6 +45,7 @@
 #include <cmath>
 #include "WWMath/DetMath.h"	// the logic's transcendental functions
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Orders.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -169,7 +170,10 @@ void RA3DamageContainedNugget::hurtRider(const RA3WeaponHitContext &hit, Object 
 	rider->setEffectivelyDead(FALSE);
 	rider->handlePartitionCellMaintenance();
 	if (AIUpdateInterface *ai = rider->getAIUpdateInterface())
-		ai->aiIdle(CMD_FROM_AI);
+		{
+			const RA3Orders::AsCommand asCommand;	// (7BE360 -> 787500)
+			ai->aiIdle(CMD_FROM_AI);
+		}
 	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(rider);
 	if (physics == nullptr)
 		return;
@@ -185,6 +189,8 @@ void RA3DamageContainedNugget::hurtRider(const RA3WeaponHitContext &hit, Object 
 	way.set(way.x * 1.5f, way.y * 1.5f, 1.0f);
 	physics->ra3LaunchWithVelocity(way, nullptr, nullptr, FALSE);
 	physics->setAllowToFall(TRUE);
+	if (RA3PhysicsBehavior::ra3Own(GGC_LOGIC_ENV("GGC_RA3_THROWN_STUNNED_OLD")))	// (757950) =1: not stunned
+		physics->setStunned(TRUE);
 	physics->ra3SetKillOnLand();
 	rider->setModelConditionState(MODELCONDITION_FREEFALL);
 }

@@ -59,7 +59,10 @@ void RA3ReturnToDockSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 		return;
 	if (loaded)
 	{
-		ai->aiDock( to, ai->getLastCommandSource() );
+		{
+			const RA3Orders::AsCommand asCommand;	// (7C9EB0 -> 787500)
+			ai->aiDock( to, ai->getLastCommandSource() );
+		}
 		return;
 	}
 	Coord3D at;
@@ -71,7 +74,10 @@ void RA3ReturnToDockSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 			queueDock->getPlace( RA3QueueDockBehavior::PLACE_ENTER, at );
 		else
 			dock->getEnterPosition( getObject(), &at );
-		RA3Orders::aiMoveToPosition( ai, RA3Orders::ORIGIN_EFFECT, &at, ai->getLastCommandSource() );
+		{
+			const RA3Orders::AsCommand asCommand;	// (7C9EB0 -> 787500)
+			RA3Orders::aiMoveToPosition( ai, RA3Orders::ORIGIN_EFFECT, &at, ai->getLastCommandSource() );
+		}
 	}
 }
 

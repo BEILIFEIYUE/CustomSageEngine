@@ -459,6 +459,7 @@ std::unique_ptr<RA3ScriptGroup> copyGroups(const RA3ScriptGroup *first)
 		to->m_name = from.m_name;
 		to->m_active = from.m_active;
 		to->m_subroutine = from.m_subroutine;
+		to->m_overridden = from.m_overridden;
 		to->m_script = copyScripts(from.m_script.get());
 		to->m_firstChild = copyGroups(from.m_firstChild.get());
 		return to;
@@ -471,6 +472,7 @@ std::unique_ptr<RA3ScriptList> RA3ScriptList::copy() const
 	std::unique_ptr<RA3ScriptList> made = std::make_unique<RA3ScriptList>();
 	made->m_script = copyScripts(m_script.get());
 	made->m_group = copyGroups(m_group.get());
+	made->m_savedBefore = m_savedBefore;
 	return made;
 }
 

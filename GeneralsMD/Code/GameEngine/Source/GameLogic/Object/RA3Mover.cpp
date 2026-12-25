@@ -194,6 +194,11 @@ void RA3Mover::setPath( Path *path, const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool moverAsOriginal( const char *old )
+{
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
+}
+
 void RA3Mover::fillCurveParams( const Object *obj, const RA3Locomotor *loco, Real speed, Bool reversing, RA3CurveParams &out )
 {
 	out = RA3CurveParams();
@@ -215,8 +220,11 @@ void RA3Mover::fillCurveParams( const Object *obj, const RA3Locomotor *loco, Rea
 		return;
 	const RA3LocomotorTemplate *t = loco->getLocomotorTemplate();
 	const BodyModuleInterface *body = obj->getBodyModule();
-	// 78D170: faster than a quarter of its top speed (with its speed ceiling, Loc36: the override)
-	const Real top = loco->getMaxSpeedForCondition( body ? body->getDamageState() : BODY_PRISTINE );
+	// 78D170 (E1): faster than a quarter of what it may go at now (7861C0: its share in reverse and its target's speed in it, then the ceiling, Loc36).
+	// GGC_RA3_CURVE_FAST_OLD=1: neither the reverse nor its target counts
+	const RA3AIUpdateInterface *mine = RA3AIUpdateInterface::of( obj );
+	const Real top = moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_CURVE_FAST_OLD") ) && mine != nullptr && mine->getRA3CurLocomotor() == loco ?
+		mine->getCurLocomotorSpeed() : loco->getMaxSpeedForCondition( body ? body->getDamageState() : BODY_PRISTINE );
 	out.fast = speed > top * 0.25f;
 	out.slowTurnRadius = t->getRA3SlowTurnRadius();
 	out.fastTurnRadius = t->getRA3FastTurnRadius();
@@ -363,6 +371,21 @@ void RA3Mover::ra3HoverStop()
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool slowMarkGoes()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOW_MARK_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+void RA3Mover::ra3Stands()
+{
+	if (!slowMarkGoes())
+		return;
+	m_loco.flags &= ~(unsigned)RA3_LOCO_BRAKING;
+	m_loco.slowMove = false;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3Mover::ra3StartMove( Object *obj )
 {
 	AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
@@ -411,6 +434,12 @@ Bool RA3Mover::keepsPausedSpeed()
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
+Bool RA3Mover::keepsSpeed()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SPEED_KEPT_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && RA3PhysicsBehavior::ra3NewUpdate() && !(old != nullptr && old[0] == '1');
+}
+
 /// Ours: with the status PAUSING 7DCFD0 returns before it touches the locomotor (E1), so its speed (+56) stays. A mover of ours that does not step
 /// in a frame starts from 0, so the frames of a pause are noted
 void RA3Mover::ra3Paused( UnsignedInt frame )
@@ -430,7 +459,7 @@ void RA3Mover::ra3CarrySpeed( Real speed )
 
 //-------------------------------------------------------------------------------------------------
 /** (S-E1) the hold circle's step (7D02D0's point, 777DC0 without a path); the speed: see RA3Mover.h */
-void RA3Mover::holdStep( Object *obj, const Coord3D &target, Real want, Real up, Real down )
+void RA3Mover::holdStep( Object *obj, const Coord3D &target, Real want, Real up, Real down, const RA3StepParams &turn )
 {
 	const Coord3D *pos = obj->getPosition();
 	m_loco.pos.x = pos->x;
@@ -444,6 +473,7 @@ void RA3Mover::holdStep( Object *obj, const Coord3D &target, Real want, Real up,
 		const Real now = obj->getPhysics()->getForwardSpeed2D();
 		speed = now > 0.0f ? now : 0.0f;
 	}
+	const Bool stood = speed == 0.0f && moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_HOLD_STAND_OLD") );
 	if (up <= 0.0f && down <= 0.0f)
 		speed = want;
 	else if (speed < want)
@@ -473,10 +503,24 @@ void RA3Mover::holdStep( Object *obj, const Coord3D &target, Real want, Real up,
 		m_loco.pos.x += m_loco.m00 * step;
 		m_loco.pos.y += m_loco.m10 * step;
 	}
+	// (79C870, 78D1D0, E1) one that stood: from the way it faced, a step's turn at most. GGC_RA3_HOLD_STAND_OLD=1: its nose at the point at once
+	if (stood)
+	{
+		RA3StepObject o;
+		const Coord3D *dir = obj->getUnitDirectionVector2D();
+		o.pos = { pos->x, pos->y, pos->z };
+		o.angle = obj->getOrientation();
+		o.dir = { dir->x, dir->y, 0.0f };
+		m_loco.m00 = dir->x;
+		m_loco.m10 = dir->y;
+		RA3MoverStep::turnToward( m_loco, turn, o, { target.x, target.y, target.z }, RA3MoverStep::turnPerStep( turn ), nullptr );
+	}
 	m_loco.speed = speed;
 	m_loco.moved = true;
-	m_loco.hasCandidate = false;
+	m_loco.hasCandidate = RA3ObjectExtension::nextPlaceOn() != FALSE;	// (777DC0 without a path)
+	m_loco.candidate = { pos->x, pos->y, pos->z };
 	m_loco.turnDir = 0;
+	m_loco.turnShown = 0;
 	m_stepFrame = TheGameLogic->getFrame();
 	if (logs(obj))
 		log( obj, "hold", 0.0f, FALSE );
@@ -746,6 +790,18 @@ static Bool wingsAirNoEndBrake( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3Mover::ra3GoesAt( Real speed, UnsignedInt frame )
+{
+	if (!steppedBefore( frame ) && !pausedOn( frame ) && !pausedBefore( frame ))		// (step() would take it for a move that begins, from standing)
+	{
+		m_stepFrame = frame - 1;
+		m_loco.hasCandidate = false;
+		m_loco.flags &= ~(unsigned)RA3_LOCO_BRAKING;
+	}
+	m_loco.speed = speed;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning,
 	const Coord3D *point )
 {
@@ -758,18 +814,23 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 			"the point a step further on (GGC_RA3_MOVER_POSE=S2: Object+552)" : "the pose (S1: the locomotor's matrix, as 7D7BA0)",
 			"");
 	}
-	// (not stepped the frame before: a new move; it starts from standing: 7D8120 sets Locomotor+56 to 0 while there is no goal. After a
-	// pause it goes on from the speed it had: 7DCFD0)
+	// (not stepped the frame before. keepsSpeed: its speed is what the last step or its stop left. Else a new move from standing, but after a
+	// pause: 7DCFD0)
 	if (!steppedBefore(frame) && !pausedOn(frame) && !pausedBefore(frame))
 	{
+		m_loco.turnShown = 0;	// (7D8120: gone while it stood)
 		const Real kept = m_loco.speed;
-		m_loco.speed = 0.0f;
-		m_loco.flags &= ~(unsigned)RA3_LOCO_BRAKING;
+		const Bool goesOn = keepsSpeed();
+		if (!goesOn)
+		{
+			m_loco.speed = 0.0f;
+			m_loco.flags &= ~(unsigned)RA3_LOCO_BRAKING;
+		}
 		// OpenCNC (rules 4, S-E2c) a winged one in the air comes from Zero Hour's physics at the speed it has (the
 		// original's one Locomotor+56): that speed, not standing
 		if (RA3PhysicsBehavior::ra3NewUpdate())
 		{
-			if (wingSpeedCarry( obj ))	// (Locomotor+56 is its only speed: nothing else moved it meanwhile)
+			if (goesOn || wingSpeedCarry( obj ))	// (Locomotor+56 is its only speed: nothing else moved it meanwhile)
 				m_loco.speed = kept;
 		}
 		else if (wingSpeedCarry( obj ) && obj->getPhysics() != nullptr && obj->getPhysics()->getForwardSpeed2D() > 0.0f)
@@ -834,6 +895,10 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	// (M3 item 2) with the push part on, blocked is the original's (7DCFD0's count: RA3Push::beforeStep): its branch on
 	o.blocked = RA3Push::active( obj ) ? blocked : (blocked && blockedTurn());
 	o.turning = turning;
+	Coord3D goes;
+	o.hasSpeed = RA3ObjectExtension::speedToNext( obj, goes ) != FALSE;
+	if (o.hasSpeed)
+		o.speed = { goes.x, goes.y, goes.z };
 	// (M3) the disturbance queue (AI+340), with the push part on: empty, a blocked unit turns only (7D7BA0); the step
 	// consumes it (777DC0 -> 7559A0)
 	AIUpdateInterface *ai = obj->getAI();
@@ -908,6 +973,16 @@ void RA3Mover::log( const Object *obj, const char *what, Real remaining, Bool bl
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3Mover::ra3StepsNextTo( UnsignedInt frame, Coord3D &next ) const
+{
+	if (m_stepFrame == 0 || m_stepFrame != frame || !m_loco.moved || !m_loco.hasCandidate)
+		return FALSE;
+	next.x = m_loco.candidate.x;
+	next.y = m_loco.candidate.y;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /// 7C1300 puts the step's transform (locomotor +112) on the object; ours asks for it, if it is this frame's
 Bool RA3Mover::takePose( UnsignedInt frame, Coord3D *pos, Real *axisX, Real *axisY ) const
 {
@@ -928,12 +1003,53 @@ Bool RA3Mover::takePose( UnsignedInt frame, Coord3D *pos, Real *axisX, Real *axi
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3Mover::ra3ChangeWithinSet( const RA3Locomotor *before, const RA3Locomotor *now )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOCO_OWN_SPEED_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || !RA3PhysicsBehavior::ra3NewUpdate() || (old != nullptr && old[0] == '1'))
+		return;
+	const auto motionOf = [this]( const RA3Locomotor *loco ) -> OwnMotion &
+	{
+		for (OwnMotion &m : m_leftMotions)
+			if (m.of == loco)
+				return m;
+		m_leftMotions.push_back( OwnMotion() );
+		m_leftMotions.back().of = loco;
+		return m_leftMotions.back();
+	};
+	OwnMotion &left = motionOf( before );
+	left.speed = m_loco.speed;
+	left.flags = m_loco.flags;
+	left.startAngle = m_loco.startAngle;
+	left.turnDir = m_loco.turnDir;
+	left.reverse = m_loco.reverse;
+	left.slowMove = m_loco.slowMove;
+	left.shortLeg = m_loco.shortLeg;
+	left.slowTo = m_slowTo;
+	left.slowUntil = m_slowUntil;
+
+	const OwnMotion own = motionOf( now );
+	m_loco.speed = own.speed;
+	m_loco.flags = own.flags;
+	m_loco.startAngle = own.startAngle;
+	m_loco.turnDir = own.turnDir;
+	m_loco.reverse = own.reverse;
+	m_loco.slowMove = own.slowMove;
+	m_loco.shortLeg = own.shortLeg;
+	m_slowTo = own.slowTo;
+	m_slowUntil = own.slowUntil;
+}
+
+//-------------------------------------------------------------------------------------------------
 /// 715100 (E1): a new one starts from nothing
 void RA3Mover::ra3NewLocomotor( Bool sameTemplate )
 {
+	m_leftMotions.clear();	// (the set's old ones are gone)
 	if (!sameTemplate)
 		m_loco.speed = 0.0f;
 	m_loco.flags = 0;
+	if (slowMarkGoes())
+		m_loco.slowMove = false;
 	m_slowTo = 0.0f;
 	m_slowUntil = 0;
 }

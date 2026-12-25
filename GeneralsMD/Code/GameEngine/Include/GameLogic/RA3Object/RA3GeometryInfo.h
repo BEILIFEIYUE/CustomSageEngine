@@ -59,6 +59,15 @@ public:
 	/// (round 25 D section 8 (b) step 1) its contact points, in its frame; a stand-in set: one per shape whose
 	/// ContactPointGeneration is not NONE, its centre
 	const std::vector<Coord3D> &getContactPoints() const { return m_contactPoints; }
+	/// each of the data's shapes, the inactive too: its Offset, Height, Active, and whether it has a ContactPointGeneration (98C300: +34)
+	struct AimShape
+	{
+		Coord3D at;
+		Real height = 0.0f;
+		Bool active = TRUE;
+		Bool points = FALSE;
+	};
+	const std::vector<AimShape> &getAimShapes() const { return m_aimShapes; }
 
 	/// (R40C-5 / M-42; 4F6940 / 98C300 / 4F6490, E1) PlacementShape, its offset in the building's frame; none: shape 0. Under
 	/// rules 4 the building's footprint on the placement grid in place of all its shapes (GGC_RA3_PLACESHAPE_OLD=1: the shapes)
@@ -105,5 +114,6 @@ private:
 	void parsePlacementShape(INI *ini);	///< "<BOX | CYLINDER | SPHERE> <major> <minor> <height> <x> <y> <z>"
 
 	std::vector<Coord3D> m_contactPoints;
+	std::vector<AimShape> m_aimShapes;
 	PlacementShape m_placementShape;
 };

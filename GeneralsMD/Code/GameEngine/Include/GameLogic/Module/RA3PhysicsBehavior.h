@@ -61,6 +61,7 @@ class RA3PhysicsBehavior : public RA3PhysicsOldSteps
 
 public:
 	RA3PhysicsBehavior( Thing *thing, const ModuleData *moduleData );
+	virtual Bool worksWhileBusy() const override { return FALSE; }		///< (70F090: PARALYZED and FREEFALL alone; the others: ra3Halted)
 	// virtual destructor prototype defined by MemoryPoolObject
 
 	static Int getInterfaceMask() { return PhysicsBehavior::getInterfaceMask(); }
@@ -79,6 +80,11 @@ public:
 	/// (771A20, all the original's saves: a flight and a stun) no force, velocity, turning rate, mass or friction is kept: what sets them does
 	/// nothing, but where the old steps are asked for (ra3KeepsForces)
 	static Bool ra3KeepsForces();
+	/// one of 1.12's ways its switch leaves on: not Command & Conquer 3's games
+	static Bool ra3Own(const char *old);
+	/// (757950, 778D00, E1) stunned again, one that lies or gets up goes on counting from where it was, and looks so. GGC_RA3_STUN_KEEPS_FRAMES_OLD=1:
+	/// it begins anew
+	static Bool ra3StunKeepsFrames();
 	virtual void applyForce( const Coord3D *force ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::applyForce( force ); }
 	virtual void applyShock( const Coord3D *force ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::applyShock( force ); }
 	virtual void applyRandomRotation() override { if (ra3KeepsForces()) RA3PhysicsOldSteps::applyRandomRotation(); }
@@ -130,6 +136,8 @@ public:
 	static Bool ra3Moves(const Object *obj, Real above);
 	/// (7E30A0) where the object's front points, a unit vector
 	static Coord3D ra3Facing(const Object *obj);
+	/// (757840 with 6F4640) down to a place, turning to a heading drawn
+	void ra3DropOnto(const Coord3D &to, Real speed);
 	void ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames = 0, Bool straightOnly = FALSE);
 	Bool ra3FlungTo(Coord3D &out) const;
 	Bool ra3CanLocomotorDescend() const;
@@ -141,6 +149,7 @@ public:
 	UnsignedInt ra3FlightFramesLeft() const;
 	void ra3SetTumble(Bool on);
 	void ra3SetKillOnLand();
+	void ra3SpareOnLand();	///< (7D6370: +227 off) it no longer dies where it lands
 	void ra3SetOrientToFlight(Bool on);
 	void ra3SetReleaseHeldOnLand();
 
@@ -172,6 +181,7 @@ protected:
 	void ra3RaiseToFloor();
 	Bool ra3FallsAsBefore() const;
 	void ra3StepOfCurve();
+	void ra3LaunchStep();
 	Coord3D ra3MovedNow() const;
 	void ra3AddOverlap(Object *obj);
 	Bool ra3WasOverlapped(Object *obj) const;

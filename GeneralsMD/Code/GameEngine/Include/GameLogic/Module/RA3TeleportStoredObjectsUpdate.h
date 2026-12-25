@@ -18,7 +18,6 @@
 
 #pragma once
 
-#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
@@ -28,6 +27,15 @@ class SageFXList;
 class RA3SpecialPowerTemplate;
 class RA3StoreObjectsSpecialPower;
 class RA3TeleportStoredObjectsSpecialPower;
+
+/// (R6.8 (3)) Red Alert 3's TelefragType
+enum RA3ChronoTelefrag
+{
+	RA3_TELEFRAG_NONE,
+	RA3_TELEFRAG_HEALTH_SUBTRACTION,
+	RA3_TELEFRAG_INSTANT_DEATH_TELEPORTER_ONLY,
+	RA3_TELEFRAG_SWAP,
+};
 
 //-------------------------------------------------------------------------------------------------
 // RA3TeleportStoredObjectsUpdate -- 1:1 module for TeleportStoredObjectsUpdate.xsd

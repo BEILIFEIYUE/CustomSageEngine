@@ -67,11 +67,19 @@ void ra3ContactLocalToWorld( const Object *victim, const Coord3D &local, Coord3D
 /** TURRET_AIMPOINT (831410 -> 6FEDD0, E1): it turns and pitches at the point its weapon has chosen on the target, or at where that weapon will
 	miss; without one at the target's place. Whether the target is in its arc is asked of the target's place all the same. Before (=1): the
 	place always */
+/// (831410, 6FEDD0, E1 + E2) a bridge is a target like any other: its place, or the point chosen on it. GGC_RA3_TURRET_BRIDGE_OLD=1: the nearer of its two ends
+/// always, as Zero Hour
+static Bool ra3BridgeApart( const Object *target )
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_BRIDGE_OLD" );
+	return target->isKindOf( KINDOF_BRIDGE ) && ( !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) );
+}
+
 static Coord3D ra3TurretAimPoint( const Object *target, const Weapon *weapon, const Coord3D &place )
 {
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_AIMPOINT_OLD" );
 	const RA3Weapon *own = target != nullptr && weapon != nullptr ? RA3Weapon::of( weapon ) : nullptr;
-	if (own == nullptr || target->isKindOf( KINDOF_BRIDGE ) || !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ))
+	if (own == nullptr || ra3BridgeApart( target ) || !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ))
 		return place;
 	Bool missed = FALSE, fixed = FALSE;
 	Coord3D point;
@@ -296,7 +304,7 @@ static Bool isRA3BusyState( StateID sid )
 static RA3TurretAI *ra3TurretOf( State *st ) { return ((RA3TurretStateMachine *)st->getMachine())->getTurretAI(); }
 static Bool ra3TurretBusyCond( State *st, void * ) { RA3TurretAI *t = ra3TurretOf( st ); return t != nullptr && t->isRA3Busy(); }
 static Bool ra3TurretNotBusyCond( State *st, void * ) { RA3TurretAI *t = ra3TurretOf( st ); return t != nullptr && !t->isRA3Busy(); }
-static Bool ra3TurretTargetCond( State *st, void * ) { RA3TurretAI *t = ra3TurretOf( st ); return t != nullptr && t->ra3HasTurretTargetObject(); }
+static Bool ra3TurretTargetCond( State *st, void * ) { RA3TurretAI *t = ra3TurretOf( st ); return t != nullptr && t->ra3BusyMayAim(); }
 // (r27 D S-6b (a)) the original's 10 has no range condition (7FF350 alone); GGC_RA3_TURRET_BUSY10_OLD=1: out of range -> 9
 static Bool ra3BusyFireOutOfRange( State *st, void *ud )
 {
@@ -314,6 +322,20 @@ class RA3TurretAIBusyFireState : public SageAIAttackFireWeaponState
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3TurretAIBusyFireState, "RA3TurretAIBusyFireState")
 public:
 	RA3TurretAIBusyFireState( StateMachine *machine, NotifyWeaponFiredInterface *att ) : SageAIAttackFireWeaponState( machine, att ) { }
+	/// (UnitAIBusyState, vtable C50E10, E1: enter 8805C0, exit 5FF8A0) it does nothing when it comes or goes; the shot is its slot's, in the same update,
+	/// as 3's. GGC_RA3_TURRET_BUSY_ENTER_OLD=1: Zero Hour's fire state's, which asks the mood, starts a PreFire and calls one off
+	virtual StateReturnType onEnter() override
+	{
+		if ( !doesNothing() )
+			return SageAIAttackFireWeaponState::onEnter();
+		ra3TurretSlotAsks( ra3TurretOf( this ), getMachineOwner() );
+		return STATE_CONTINUE;
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		if ( !doesNothing() )
+			SageAIAttackFireWeaponState::onExit( status );
+	}
 	virtual StateReturnType update() override
 	{
 		Object *obj = getMachineOwner();
@@ -356,6 +378,12 @@ public:
 			(void)SageAIAttackFireWeaponState::update();
 		}
 		return STATE_CONTINUE;
+	}
+private:
+	Bool doesNothing()
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_TURRET_BUSY_ENTER_OLD");
+		return !( old != nullptr && old[0] == '1' ) && ra3Busy10On( getMachineOwner() ) && ra3TurretFireStateOn( getMachineOwner() );
 	}
 };
 EMPTY_DTOR(RA3TurretAIBusyFireState)
@@ -486,6 +514,7 @@ RA3TurretStateMachine::~RA3TurretStateMachine()
 }
 
 //----------------------------------------------------------------------------------------------------------
+// (7F3070, E1)
 void RA3TurretStateMachine::clear()
 {
 	SageStateMachine::clear();
@@ -500,15 +529,12 @@ void RA3TurretStateMachine::wakeTurret()
 }
 
 //----------------------------------------------------------------------------------------------------------
+// (7F30A0, E1) 6149D0, then the turret runs again this frame
 StateReturnType RA3TurretStateMachine::resetToDefaultState()
 {
-	StateReturnType tmp = SageStateMachine::resetToDefaultState();
-
-	RA3TurretAI* turret = getTurretAI();
-	if (turret)
-		turret->friend_notifyStateMachineChanged();
-
-	return tmp;
+	const StateReturnType entered = SageStateMachine::resetToDefaultState();
+	wakeTurret();
+	return entered;
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -882,7 +908,7 @@ Bool RA3TurretAI::ra3TakesTarget() const
 	if (ra3HasNoWeapon())
 		return TRUE;		// (831880 asks for none)
 	if (!isRA3SlotTurret())
-		return isOwnersCurWeaponOnTurret();
+		return isOwnersCurWeaponOnTurret() || ( ra3AnyWeaponOn() && ra3OwnWeapon( nullptr ) != nullptr );
 	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 		if (RA3WeaponSet::of(m_owner).getRA3SlotIdOf((WeaponSlotType)i) == (Int)m_data->m_ra3SlotTurret && m_owner->getWeaponInWeaponSlot((WeaponSlotType)i) != nullptr)
 			return TRUE;
@@ -913,6 +939,63 @@ Bool RA3TurretAI::ra3SlotAimedAtPos(const Coord3D *pos) const
 }
 
 //----------------------------------------------------------------------------------------------------------
+/// TURRET_BEGINS (833580, E1): it asks each update, not only once for a target just given, and of its weapon. GGC_RA3_TURRET_BEGINS_OLD=1: once,
+/// whatever the weapon
+static Bool beginsWhenItMay()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_BEGINS_OLD" );
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
+}
+
+//----------------------------------------------------------------------------------------------------------
+Bool RA3TurretAI::ra3SlotKeeps( const Object *target ) const
+{
+	const Object *owner = getOwner();
+	const AIUpdateInterface *ai = owner->getAI();
+	if (target == nullptr || ai == nullptr || !owner->isAbleToAttack())
+		return FALSE;
+	// (833580, 833900: only that there is one; 837E90, E1: its record lets go of it) as ra3TurretKeeps. GGC_RA3_SLOT_TARGET_OLD=1: asked here again
+	if (RA3AIUpdateInterface::ra3WeaponRecordOn() && !Sage::tiberiumGame() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SLOT_TARGET_OLD" ) ))
+	{
+		const RA3TargetRecord *record = ra3TargetRecord();
+		if (const Object *fought = record != nullptr ? record->current() : nullptr)
+			return fought == target && ra3TakesTarget();
+	}
+	if (target->getTeam() != m_victimInitialTeam || !ra3TakesTarget())
+		return FALSE;
+	const Bool forced = isForceAttacking() || RA3WeaponSet::ra3IsTargetForceAttacked( owner, target );
+	const CanAttackResult can = owner->getAbleToAttackSpecificObject( forced ? ATTACK_CONTINUED_TARGET_FORCED : ATTACK_CONTINUED_TARGET, target,
+		forced ? CMD_FROM_PLAYER : ai->getLastCommandSource() );
+	return can == ATTACKRESULT_POSSIBLE || can == ATTACKRESULT_POSSIBLE_AFTER_MOVING;
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** 833580 (E1), the condition of its states 0, 1, 4 and 5 for 2: it has an object for a target and the weapon its slot has in use can do something
+	to it. (Ours too: the target still stands, as its aiming asks) */
+Bool RA3TurretAI::ra3MayBeginToAim()
+{
+	Object *target = m_turretStateMachine->getGoalObject();
+	if (target == nullptr || !ra3HasTurretTargetObject())
+		return FALSE;
+	const RA3Weapon *weapon = isRA3SlotTurret() || ra3AnyWeaponOn() ? ra3OwnWeapon( target ) : RA3Weapon::of( m_owner->getCurrentWeapon() );
+	if (weapon == nullptr || !RA3WeaponSet::ra3CanHit( weapon, m_owner, target ))
+		return FALSE;
+	return isRA3SlotTurret() ? ra3SlotKeeps( target ) :
+		m_owner->getAI() != nullptr && ra3TurretKeeps( this, m_owner, m_owner->getAI(), target, friend_isAnyWeaponInRangeOf( target ) );
+}
+
+//----------------------------------------------------------------------------------------------------------
+/// (8335E0's row 7, E1) the same question there as when it is not busy: a target its weapon can do nothing to leaves it waiting.
+/// GGC_RA3_TURRET_BUSY_BEGINS_OLD=1: any target object that lives
+Bool RA3TurretAI::ra3BusyMayAim()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_BUSY_BEGINS_OLD" );
+	if (ra3HasNoWeapon() || !beginsWhenItMay() || ( old != nullptr && old[0] == '1' ))
+		return ra3HasTurretTargetObject();
+	return ra3MayBeginToAim();
+}
+
+//----------------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM: 8338C0 -> 831410, aimed when turned to the target and its base position inside the arc,
 	R51E-86, E1; 80DE60 the turn kept inside NaturalTurretAngle +- MaxDeflection, R51C-29-4, E1) a slot turret's AIM (RA3TurretAIAimTurretState):
 	the target gone, not attackable or of another team now: a failure (HOLD), as the first turret's; else it turns at its full rate (and
@@ -934,21 +1017,13 @@ StateReturnType RA3TurretAI::ra3SlotAimUpdate()
 	}
 	if (tt == TARGET_OBJECT)
 	{
-		const Bool forcedObj = isForceAttacking() || (enemy != nullptr && RA3WeaponSet::ra3IsTargetForceAttacked(obj, enemy));
-		Bool able = enemy != nullptr && obj->isAbleToAttack();
-		if (able)
-		{
-			const CanAttackResult r = obj->getAbleToAttackSpecificObject(forcedObj ? ATTACK_CONTINUED_TARGET_FORCED : ATTACK_CONTINUED_TARGET,
-				enemy, forcedObj ? CMD_FROM_PLAYER : ai->getLastCommandSource());
-			able = r == ATTACKRESULT_POSSIBLE || r == ATTACKRESULT_POSSIBLE_AFTER_MOVING;
-		}
-		if (!able || enemy->getTeam() != m_victimInitialTeam || !ra3TakesTarget())
+		if (!ra3SlotKeeps(enemy))
 		{
 			m_ra3SlotAimTarget = INVALID_ID;
 			return STATE_FAILURE;
 		}
 		at = *enemy->getPosition();
-		if (enemy->isKindOf(KINDOF_BRIDGE))
+		if (ra3BridgeApart( enemy ))
 		{
 			TBridgeAttackInfo info;
 			TheTerrainLogic->getBridgeAttackPoints(enemy, &info);
@@ -1027,10 +1102,17 @@ private:
 };
 
 //----------------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E267 12-16, DROP: 7FE210 tu28.c, E1: 6FCA80(owner) x the record's +32, 719040 with it (the 2D centre distance
-/// against the range plus both objects' +288), then the turret data's arc 7F2940 on the target's base position). STAND-INS: 6FCA80 =
-/// Object::getVisionRange (RA3FsmTable's guardRange, stand-in 2); +288 = the bounding circle's radius (as R35-13's 7F2B00); the view
-/// sector of 719040 (a view angle under 360: the data's all 360) not done
+/// 7FE210 (E1), of the one it is given: what its unit sees times the record's multiple, and its arc; how far its weapons reach is not asked.
+/// GGC_RA3_TURRET_GIVEN_REACH_OLD=1, and without a target record: ra3AssignedInReach
+Bool RA3TurretAI::ra3GivenInReach(const Object *victim)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TURRET_GIVEN_REACH_OLD");
+	const RA3TargetRecord *chooser = RA3TargetRecord::on() && !(old != nullptr && old[0] == '1') ? ra3TargetRecord() : nullptr;
+	return chooser != nullptr ? chooser->inReach(victim) : ra3AssignedInReach(victim);
+}
+
+/// as before the target record (GGC_RA3_CHOOSER_OLD=1, or a unit without one): the same circle and arc, and for a forced attack as far as its
+/// longest weapon
 Bool RA3TurretAI::ra3AssignedInReach(const Object *victim) const
 {
 	const Object *owner = getOwner();
@@ -1188,8 +1270,8 @@ UnsignedInt RA3TurretAI::ra3TargetStep(UnsignedInt now)
 				}
 				m_ra3Dropped = TRUE;
 				// (the calibration, 12-16) asked again each frame only while given up: the frame it is in reach again counts. While
-				// held in reach the turret keeps its own sleep (its leaving is seen at its next update; STAND-IN: 835610 asks
-				// each frame), or its shots' frames move with the sleep (the Kirov's fourth bomb, bomb_fall_t24)
+				// held in reach the turret keeps its own sleep (its leaving is seen at its next update: only here, with
+				// GGC_RA3_CHOOSER_OLD=1; 835610, the target record's, asks each frame), or its shots' frames move with the sleep (the Kirov's fourth bomb, bomb_fall_t24)
 				wake = now + 1;
 			}
 		}
@@ -1329,8 +1411,12 @@ Bool RA3TurretAI::friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, 
 Bool RA3TurretAI::turnOwnAngle(Real desiredAngle, Real rateModifier, Real relThresh)
 {
 	const Bool wasThere = fabs( m_angle - normalizeAngle( desiredAngle ) ) <= relThresh;
-	const Bool leftwards = normalizeAngle( desiredAngle - m_angle ) < 0.0f;
+	Bool leftwards = normalizeAngle( desiredAngle - m_angle ) < 0.0f;
+	const Real before = m_angle;
 	const Bool there = turnAngle( desiredAngle, rateModifier, relThresh );
+	// (80DE60, E1) by the turn just made: at the end of its arc that is not the way to the angle asked for. GGC_RA3_TURRET_SWING_OLD=1: that one
+	if (there && !Sage::tiberiumGame() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TURRET_SWING_OLD" ) ))
+		leftwards = normalizeAngle( m_angle - before ) < 0.0f;
 	if (there)
 	{
 		const Real swing = rateModifier < 1.0f ? m_data->m_ra3HaltJiggle : 0.0f;
@@ -1340,6 +1426,22 @@ Bool RA3TurretAI::turnOwnAngle(Real desiredAngle, Real rateModifier, Real relThr
 }
 
 //----------------------------------------------------------------------------------------------------------
+/// (80DE60, E1; from the hull) an arc of a full circle or more (one head of the Mecha King's: 55 and 555 degrees) does not end. Outside it: its middle with
+/// RecenterWhenOutOfTurnRange, else an end by the angles' values, not the nearer one
+static Real ra3GoalInArc( Real asked, Real middle, Real clockwise, Real anticlockwise, Bool recenters )
+{
+	if (clockwise + anticlockwise >= 6.2831855f)
+		return asked;
+	middle = normalizeAngle( middle );
+	const Real from = normalizeAngle( middle - clockwise ), to = normalizeAngle( middle + anticlockwise );
+	const Bool across = from > to;		// (it holds the half turn)
+	if (across ? asked >= from || asked <= to : asked >= from && asked <= to)
+		return asked;
+	if (recenters)
+		return middle;
+	return across ? ( asked <= 0.0f ? to : from ) : ( asked < from ? from : to );
+}
+
 Bool RA3TurretAI::turnAngle(Real desiredAngle, Real rateModifier, Real relThresh)
 {
 	desiredAngle = normalizeAngle(desiredAngle);
@@ -1362,7 +1464,10 @@ Bool RA3TurretAI::turnAngle(Real desiredAngle, Real rateModifier, Real relThresh
 		if (cur < lo) cur = lo;
 		if (cur > hi) cur = hi;
 		Real goal = normalizeAngle(desiredAngle - natural);
-		if (goal < lo || goal > hi)
+		// (80DE60, E1) the two make a full circle: it has no ends. GGC_RA3_TURRET_FULL_ARC_OLD=1: it has
+		const char *fullOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_FULL_ARC_OLD");
+		const Bool allRound = hi - lo >= 6.2831855f && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( fullOld != nullptr && fullOld[0] == '1' );
+		if (!allRound && (goal < lo || goal > hi))
 		{
 			if (m_data->m_ra3RecenterOutOfRange)
 				goal = 0.0f;
@@ -1372,7 +1477,14 @@ Bool RA3TurretAI::turnAngle(Real desiredAngle, Real rateModifier, Real relThresh
 		const char *arcEndOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_END_OLD");
 		const Bool arcEnd = !( arcEndOld != nullptr && arcEndOld[0] == '1' ) && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 		const Real asked = normalizeAngle(desiredAngle - natural);
-		const Real aim = goal == asked ? desiredAngle : normalizeAngle(natural + goal);	// (80DE60: the angle asked for, or the end of its arc)
+		Real aim = goal == asked ? desiredAngle : normalizeAngle(natural + goal);	// (80DE60: the angle asked for, or the end of its arc)
+		if (arcEnd)
+		{
+			const Real parent = ra3ParentAngle(), body = normalizeAngle(desiredAngle + parent);
+			const Real to = ra3GoalInArc(body, natural + parent, m_data->m_ra3DeflectionCW, m_data->m_ra3DeflectionACW, m_data->m_ra3RecenterOutOfRange);
+			aim = to == body ? desiredAngle : to == normalizeAngle(natural + parent) ? normalizeAngle(natural) : normalizeAngle(to - parent);
+			goal = normalizeAngle(aim - natural);
+		}
 		const Real origAngle = m_angle;
 		const Real turnRate = getTurnRate() * rateModifier;
 		const Bool ra3Short = ra3ShortWayOn();	// (E267 12-16, TURRET_SHORT_WAY)
@@ -1490,6 +1602,39 @@ Bool RA3TurretAI::isTryingToAimAtTarget(const Object* victim) const
 	Object* obj;
 	Coord3D pos;
 	return (sid == TURRETAI_AIM && friend_getTurretTarget(obj, pos) == TARGET_OBJECT && obj == victim);
+}
+
+//----------------------------------------------------------------------------------------------------------
+Bool RA3TurretAI::ra3AnyWeaponOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TURRET_ANY_WEAPON_OLD");
+	return RA3TargetRecord::on() && !( old != nullptr && old[0] == '1' );
+}
+
+Bool RA3TurretAI::ra3HoldsSlot(WeaponSlotType wslot) const
+{
+	const Weapon *w = m_owner->getWeaponInWeaponSlot(wslot);
+	if (w == nullptr || !isWeaponSlotOnTurret(wslot))
+		return FALSE;
+	if (!m_data->m_ra3HardpointWeapons.empty() && ra3HardpointSplitOn(m_owner))
+		for (const AsciiString &n : m_data->m_ra3HardpointWeapons)
+			if (n == w->getName())
+				return FALSE;
+	return TRUE;
+}
+
+const RA3Weapon *RA3TurretAI::ra3OwnWeapon(const Object *victim) const
+{
+	const RA3WeaponSet &set = RA3WeaponSet::of(m_owner);
+	if (isRA3SlotTurret())
+		return set.ra3WeaponInUseOf((Int)m_data->m_ra3SlotTurret, m_owner, victim);
+	if (isOwnersCurWeaponOnTurret())
+		return RA3Weapon::of(m_owner->getCurrentWeapon());
+	if (ra3AnyWeaponOn())
+		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+			if (ra3HoldsSlot((WeaponSlotType)i))
+				return set.ra3WeaponInUseOf(set.getRA3SlotIdOf((WeaponSlotType)i), m_owner, victim);
+	return nullptr;
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -1704,7 +1849,7 @@ void RA3TurretAI::setTurretTargetObject( Object *victim, Bool forceAttacking )
 		m_ra3Assigned = ra3As != nullptr ? ra3As->getID() : INVALID_ID;
 		m_ra3AssignedForce = forceAttacking;
 		m_ra3Dropped = FALSE;
-		if (ra3As != nullptr && m_data->m_ra3DynOutOfRange && ra3DropOn() && !ra3AssignedInReach( ra3As ))
+		if (ra3As != nullptr && m_data->m_ra3DynOutOfRange && ra3DropOn() && !ra3GivenInReach( ra3As ))
 		{
 			m_ra3Dropped = TRUE;
 			friend_notifyStateMachineChanged();	// woken: ra3TargetStep asks each frame
@@ -1770,7 +1915,7 @@ void RA3TurretAI::setTurretTargetPosition( const Coord3D* pos )
 		(RA3TurretAI::ra3SlotTurretsOn() ||
 		 (!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 		  !(GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD")[0] == '1')));
-	if (!pos || !(rauSlotPos ? ra3TakesTarget() : isOwnersCurWeaponOnTurret()))
+	if (!pos || !(rauSlotPos || ra3AnyWeaponOn() ? ra3TakesTarget() : isOwnersCurWeaponOnTurret()))
 		pos = nullptr;
 
 	m_turretStateMachine->setGoalObject( nullptr );
@@ -1917,12 +2062,14 @@ UpdateSleepTime RA3TurretAI::runMachine( UnsignedInt now )
 	("able to hit it": not mapped further); else nothing. TRUE: it went into AIM */
 Bool RA3TurretAI::takePendingAim()
 {
-	if (!m_ra3AimPending)
+	// (one without a weapon has nothing to ask)
+	const Bool asks = !ra3HasNoWeapon() && beginsWhenItMay();
+	if (!asks && !m_ra3AimPending)
 		return FALSE;
 	m_ra3AimPending = FALSE;
 	const StateID sid = m_turretStateMachine->getCurrentStateID();
 	const Bool free = sid == TURRETAI_IDLE || sid == TURRETAI_IDLESCAN || sid == TURRETAI_HOLD || sid == TURRETAI_RECENTER;
-	if (!free || !ra3HasTurretTargetObject())
+	if (!free || !( asks ? ra3MayBeginToAim() : ra3HasTurretTargetObject() ))
 		return FALSE;
 	m_turretStateMachine->setState( TURRETAI_AIM );
 	return TRUE;
@@ -1964,28 +2111,21 @@ void RA3TurretAI::stopRotOrPitchSound()
 }
 
 //----------------------------------------------------------------------------------------------------------
+/** ANY_RANGE (833900, 833580, 833AA0, E1): the aiming asks for the range of the weapon in use alone, and is not over when that does not reach: whether a target is
+	still one is its record's business. So this question is answered yes. Before (=1), Command & Conquer 3's and Kane's Wrath's: whether one of the turret's weapons
+	reaches it; a target that is neither its AI's nor the record's is let go when none does */
 Bool RA3TurretAI::friend_isAnyWeaponInRangeOf(const Object* o) const
 {
-	// see if we've moved out of range, and if so, nuke the target.
-	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT;	i++ )
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TURRET_ANY_RANGE_OLD");
+	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
+		return TRUE;
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 	{
-		// ignore empty slots.
-		const Weapon* w = getOwner()->getWeaponInWeaponSlot((WeaponSlotType)i);
-		if (w == nullptr || !isWeaponSlotOnTurret((WeaponSlotType)i))
-			continue;
-
-		if (w->isWithinAttackRange(getOwner(), o)
-				// srj sez: not sure if we want to do this or not.
-				// jba sez: no, don't do this.  isWithinAttackRange checks terrain los now, and
-				// some weapons (like tomahawk) can fire beyond los, so this check is problematical here.
-				//  && w->isClearFiringLineOfSightTerrain(getOwner(), o)
-			)
-		{
-			return true;
-		}
+		const Weapon *weapon = getOwner()->getWeaponInWeaponSlot( (WeaponSlotType)i );
+		if (weapon != nullptr && isWeaponSlotOnTurret( (WeaponSlotType)i ) && weapon->isWithinAttackRange( getOwner(), o ))
+			return TRUE;
 	}
-
-	return false;
+	return FALSE;
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -2021,7 +2161,7 @@ void RA3TurretAI::friend_checkForIdleMoodTarget()
 	// scans on its own timer and its slot fires at what it finds, the unit not attacking (836A80 per turret, R51C-29-2, E1); ours: the AI's
 	// one timer (getNextMoodTarget's) and the independent slots firing at the AI's victim only: its look would be the first turret's again.
 	// The first turret's look takes what any turret's arc holds (TURRET_ARC_PICK below)
-	// (E267 12-16, SCAN: R52A-22) the STAND-IN above is gone with GGC_RA3_SLOT_TURRET_SCAN_OLD unset: a slot turret looks on its own
+	// (E267 12-16, SCAN: R52A-22) the substitute above is gone with GGC_RA3_SLOT_TURRET_SCAN_OLD unset: a slot turret looks on its own
 	// timer (ra3TargetStep) and its slot fires at what it found (RA3AIUpdateInterface::ra3FireSlotTurretsOwn); this look stays the first
 	// turret's
 	if (isRA3SlotTurret())
@@ -2085,7 +2225,7 @@ StateReturnType RA3TurretAIAimTurretState::onEnter()
 /// where it aims at an object: its place; a bridge has two, the nearer
 static Coord3D ra3TurretAimPlace( const Object *owner, const Object *target )
 {
-	if (!target->isKindOf( KINDOF_BRIDGE ))
+	if (!ra3BridgeApart( target ))
 		return *target->getPosition();
 	TBridgeAttackInfo ends;
 	TheTerrainLogic->getBridgeAttackPoints( target, &ends );
@@ -2146,7 +2286,12 @@ void RA3TurretAI::noteSlotAim( Bool aimed, const Object *target, Bool atPlace )
 /// 831410 (E1): the turn to the target (0.035: near enough), the target in its arc (7F2940), then the pitch: the turn is made whatever the pitch
 static Bool ra3TurretFollows( RA3TurretAI *turret, Object *obj, Object *target, const Coord3D &place, Bool atPlace )
 {
-	const Coord3D point = ra3TurretAimPoint( target, obj->getCurrentWeapon(), place );
+	// (831410 -> 716950, E1) the point is its own slot's weapon's, the one in use there; with none, the target's place. The unit's current weapon may be
+	// one that is not on it. GGC_RA3_TURRET_OWN_AIM_OLD=1: the current one's
+	const Weapon *weapon = obj->getCurrentWeapon();
+	if (target != nullptr && RA3TurretAI::ra3AnyWeaponOn() && !Sage::tiberiumGame() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TURRET_OWN_AIM_OLD" ) ))
+		weapon = turret->ra3OwnWeapon( target );
+	const Coord3D point = ra3TurretAimPoint( target, weapon, place );
 	const Real bearing = ThePartitionManager->getRelativeAngle2D( obj, &place );
 	Bool aimed = turret->friend_turnTowardsAngle( ThePartitionManager->getRelativeAngle2D( obj, &point ), 1.0f, 0.035f );
 	if (aimed && ra3TurretAlignedOn())
@@ -2165,8 +2310,18 @@ const RA3TurretAI *RA3AIUpdateInterface::ra3TurretOf( WhichTurretType which ) co
 	return which >= 0 && which < MAX_TURRETS && m_turretAI[which] != nullptr ? RA3TurretAI::of( m_turretAI[which] ) : nullptr;
 }
 
-/// 835540: its state is 3 or 10, and its target this one
-Bool RA3TurretAI::ra3FiresAt( const Object *target ) const
+/// Of the four kinds of slot the two with a turret ask it and nobody else (6DBFF0), the two without ask the body (712EE0); E1 + E2. A slot turret
+/// has an answer of its own (ra3SlotAimedAt); without the original's fire state there is none to ask for.
+/// GGC_RA3_TURRET_ALONE_AIMS_OLD=1: the body is asked when the turret says no
+Bool RA3TurretAI::ra3SpeaksForSlot() const
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_ALONE_AIMS_OLD" );
+	return !isRA3SlotTurret() && m_turretStateMachine != nullptr && ra3TurretFireStateOn( m_owner ) && !( old != nullptr && old[0] == '1' );
+}
+
+/// 835540: its state is 3 or 10, and its target this one. 8355A0 (E1), at a place: only in 3, and at that very place.
+/// GGC_RA3_TURRET_PLACE_FIRE_OLD=1: in 10 too, and at any place
+Bool RA3TurretAI::ra3FiresAt( const Object *target, const Coord3D *at ) const
 {
 	if (m_turretStateMachine == nullptr || !ra3TurretFireStateOn( m_owner ))
 		return FALSE;
@@ -2176,7 +2331,12 @@ Bool RA3TurretAI::ra3FiresAt( const Object *target ) const
 	Object *mine = nullptr;
 	Coord3D place;
 	const TurretTargetType kind = friend_getTurretTarget( mine, place );
-	return target != nullptr ? kind == TARGET_OBJECT && mine == target : kind == TARGET_POSITION;
+	if (target != nullptr)
+		return kind == TARGET_OBJECT && mine == target;
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TURRET_PLACE_FIRE_OLD" );
+	if (kind != TARGET_POSITION || at == nullptr || ( old != nullptr && old[0] == '1' ))
+		return kind == TARGET_POSITION;
+	return state == TURRETAI_FIRE && place.x == at->x && place.y == at->y && place.z == at->z;
 }
 
 StateReturnType RA3TurretAIAimTurretState::update()
@@ -2201,7 +2361,8 @@ StateReturnType RA3TurretAIAimTurretState::update()
 	if (!atPlace)
 	{
 		inReach = turret->friend_isAnyWeaponInRangeOf( target );
-		if (!ra3TurretKeeps( turret, obj, ai, target, inReach ))
+		const RA3TargetRecord *record = RA3TargetRecord::pickStays() ? turret->ra3TargetRecord() : nullptr;
+		if (!ra3TurretKeeps( turret, obj, ai, target, inReach || ( record != nullptr && record->current() == target ) ))	// (833900)
 		{
 			if (turret->friend_getTargetWasSetByIdleMood())
 				turret->setTurretTargetObject( nullptr, FALSE );
@@ -2211,6 +2372,11 @@ StateReturnType RA3TurretAIAimTurretState::update()
 	}
 
 	Weapon *weapon = obj->getCurrentWeapon();
+	// (833900, E1) its own slot's weapon. (Ours: one that is not the current one is turned to the target, its slot does not fire from here)
+	const RA3Weapon *its = RA3TurretAI::ra3AnyWeaponOn() ? turret->ra3OwnWeapon( target ) : nullptr;
+	const Bool inHand = its == nullptr || its == weapon;
+	if (!inHand)
+		weapon = const_cast<RA3Weapon *>( its );
 	if (weapon == nullptr)
 	{
 		DEBUG_CRASH(("RA3TurretAIAimTurretState::update: no current weapon"));
@@ -2220,10 +2386,12 @@ StateReturnType RA3TurretAIAimTurretState::update()
 	// OpenCNC (rules 4, r26 D S-5) BlindFireDistance: the request within it, before turning (ra3BlindFireOn); (r27 D S-5b
 	// (b)) and the shot this frame at the turret's target (ra3BlindFireShot)
 	const Real blind = turret->getRA3BlindFireDistance();
-	if (blind > 0.0f && ra3BlindFireOn( obj ) && !RA3Weapon::orNone( weapon ).ra3MoveGateBlocks( obj ))	// (E145 12-04, WPN-1)
+	if (blind > 0.0f && inHand && ra3BlindFireOn( obj ) && !RA3Weapon::orNone( weapon ).ra3MoveGateBlocks( obj ))	// (E145 12-04, WPN-1)
 	{
 		const Coord3D *own = obj->getPosition();
-		if (sqr( place.x - own->x ) + sqr( place.y - own->y ) <= sqr( blind ))
+		// (833900, E1; the original's bug) a bridge's place is not taken for this test: it is asked of the map's corner, 0 0, so none is fired blind at it
+		const Bool noPlace = !atPlace && target->isKindOf( KINDOF_BRIDGE ) && !ra3BridgeApart( target );
+		if (sqr( ( noPlace ? 0.0f : place.x ) - own->x ) + sqr( ( noPlace ? 0.0f : place.y ) - own->y ) <= sqr( blind ))
 		{
 			RA3Weapon::orNone( weapon ).ra3NoteRequest();
 			if (!ra3BlindFireFireOld())

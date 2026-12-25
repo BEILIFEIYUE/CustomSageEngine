@@ -294,6 +294,8 @@ static Object *nearestAirfield( Object *jet )
 	return nullptr;
 }
 
+Object *RA3JetAIUpdate::airfieldFor( Object *jet ) { return nearestAirfield( jet ); }
+
 static Object *findSuitableAirfield( Object *jet );		// RA3JetAIUpdateOld.inl
 
 //-------------------------------------------------------------------------------------------------
@@ -1764,8 +1766,8 @@ EMPTY_DTOR(RA3JetPauseBeforeTakeoffState)
 // frames after landing on its pad reloaded nothing in its 720 frozen frames (its first missile normally 75 after landing)
 // and was full within 230 frames of the thaw): the reload on the pad (1014, this state) leaves out the frames its owner is
 // frozen (RA3SecondaryDamageTracker::frozenFrames: our freeze, the DISABLE effect's DISABLED_SUBDUED with UNDER_FROZEN).
-// Which of the original's clocks stops (1014's, the whole machine's, the weapon's) the recording cannot tell. STAND-IN:
-// after the thaw it goes on where it stopped (going on or starting again: not recorded, both within the 230). Rules 4
+// 1014 keeps the frame it ends at (8005C0) and only looks at it when it is updated (7EDB90, E1): nothing loads while frozen, and one thawed
+// after that frame is full at once (within the 230 of the recording). Here, with GGC_RA3_THAW_RELOAD_OLD=1: it goes on where it stopped. Rules 4
 // proper (RA3, rules version 3 up, physics); GGC_RA3_FREEZE_RELOAD_OLD=1: the frozen frames count, as before (round 24
 // B 24.2.5's reading: 1014 times by the logic frames)
 static Bool ra3FreezeStopsReload( const Object *jet )
@@ -1823,6 +1825,8 @@ public:
 		jetAI->friend_setTakeoffInProgress(false);
 		jetAI->friend_setLandingInProgress(false);
 		jetAI->friend_setUseSpecialReturnLoco(false);
+		if (jetAI->takesSetAsked())
+			jetAI->chooseLocomotorSet(LOCOMOTORSET_TAXIING);		// (8005C0)
 
 		m_reloadTime = 0;
 		const char *rtbOldEnv = GGC_LOGIC_ENV("GGC_RA3_RELOAD_1014_RTB_OLD");
@@ -1892,7 +1896,10 @@ public:
 		UnsignedInt now = TheGameLogic->getFrame();
 		// (OpenCNC, rules 4, S-11) the frames frozen since the enter put the end off (ra3FreezeStopsReload)
 		UnsignedInt doneFrame = m_reloadDoneFrame;
-		if (ra3FreezeStopsReload(jet))
+		const Bool ownClock = RA3JetAIUpdate::ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_THAW_RELOAD_OLD"));
+		if (ownClock && RA3SecondaryDamageTracker::isFrozen(jet))
+			return STATE_CONTINUE;		// (frozen: 1.12 does not get here)
+		if (!ownClock && ra3FreezeStopsReload(jet))
 			doneFrame += RA3SecondaryDamageTracker::frozenFrames(jet) - m_ra3FrozenAtEnter;
 		const char *rtbOldEnv = GGC_LOGIC_ENV("GGC_RA3_RELOAD_1014_RTB_OLD");
 		const Bool rtb1014 = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
@@ -1905,7 +1912,9 @@ public:
 			if (rtb1014 && w->getReloadType() != RETURN_TO_BASE_TO_RELOAD)
 				continue;
 
-			if (now >= doneFrame)
+			if (RA3Weapon::ra3PadRoundsOn())
+				RA3Weapon::orNone(w).ra3LoadTo(now >= doneFrame ? 1.0f : (Real)(m_reloadTime - (doneFrame - now)) / m_reloadTime);
+			else if (now >= doneFrame)
 				w->setClipPercentFull(1.0f, false);
 			else
 				w->setClipPercentFull((Real)(m_reloadTime - (doneFrame - now)) / m_reloadTime, false);
@@ -2098,8 +2107,9 @@ Bool RA3JetAIUpdate::ra3HasPad() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (81ED60, 7550B0, E1) where 54 goes: what it is told to go to, if that takes it; else the airfield it landed at last (+1344; ours: its
-	* producer, which landing makes it); else the nearest (70B750). It is its producer from then on */
+/** (81ED60, 7550B0, E1) where 54 goes: what it is told to go to, if that takes it; else the airfield it landed at last (+1344, written as
+	* 1010 begins: one it was only on its way to is not it; one made at a helipad never has one); else the nearest (70B750). It is its producer
+	* from then on (ours: its other states look there). GGC_RA3_LANDED_AT_OLD=1: its producer for the one it landed at, as before */
 Object *RA3JetAIUpdate::ra3Airfield( Object *goal )
 {
 	if ( !isOwnField() )
@@ -2107,7 +2117,7 @@ Object *RA3JetAIUpdate::ra3Airfield( Object *goal )
 	Object *jet = getObject();
 	Object *airfield = goal;
 	if ( !ra3FieldTakes( airfield, jet ) )
-		airfield = TheGameLogic->findObjectByID( jet->getProducerID() );
+		airfield = TheGameLogic->findObjectByID( ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_LANDED_AT_OLD") ) ? m_ra3LandedAt : jet->getProducerID() );
 	if ( !ra3FieldTakes( airfield, jet ) )
 		airfield = nearestAirfield( jet );
 	if ( airfield != nullptr )
@@ -2154,7 +2164,7 @@ void RA3JetAIUpdate::ra3ReleasePad()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, R38-11 (2); STAND-IN, the coordinator 11-23) the original puts an aircraft that finds no free pad
+/** OpenCNC (rules 4, R38-11 (2); the old switches only, see below) the original puts an aircraft that finds no free pad
 	(763790) in its airfield's landing queue and clears it for landing later (171; who and when: not exported, E0);
 	ours has no queue: its 1009 calls this each frame, the first free pad (findEmptyPPI's order) reserved for it at
 	once, the waiting aircraft served in the order of their updates */
@@ -2172,11 +2182,11 @@ Bool RA3JetAIUpdate::ra3TryPad()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15 and its p2 5a, E1 + E2) the original's landing queue replaces ra3TryPad's
-	STAND-IN: 1020's enter 7F3830 asks the airfield (763790: ra3RequestLanding), 1009 (7F3A40) only waits for status 171,
+/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15 and its p2 5a, E1 + E2) the original's landing queue replaces
+	ra3TryPad: 1020's enter 7F3830 asks the airfield (763790: ra3RequestLanding), 1009 (7F3A40) only waits for status 171,
 	the airfield's update (7DEE00) clears the queue's head for a free pad or makes room (7B1590), 54's exit (7F38B0)
 	takes it out (74C5F0). In a rules-4 game unless GGC_RA3_PAD_KEPT_OLD=1 (the older way, pads kept in flight) or
-	GGC_RA3_LANDING_QUEUE_OLD=1 (ra3TryPad's STAND-IN) */
+	GGC_RA3_LANDING_QUEUE_OLD=1 (ra3TryPad) */
 Bool RA3JetAIUpdate::ra3LandingQueueOn()
 {
 	return RA3Pathfinder::ra3Rules4Game() &&
@@ -2223,7 +2233,7 @@ static Bool ra3Vstep6FAF10()
 /// sets the explicit point before its test, so its step goes nowhere, and the climb begins with the next call: the same
 /// frame's AI update when the order came before it (a player's order, t38k 1398 f24517: 1002 done 12 frames after it; a
 /// drone's birth command, t38w 1325 f13075: no AI update that frame, done 9 after its birth)) with ra3Vstep6FAF10, 1002's
-/// enter runs its update and takeOffStep goes toward the point it had before its test (this replaces the STAND-IN there,
+/// enter runs its update and takeOffStep goes toward the point it had before its test (before that,
 /// which went toward point 1 at once on its first call, after no update at the enter: frame for frame the same, but for
 /// a 1002 entered already within 1.0 of its top). AIR3-10's 13 frames after the order were the scenario tool's direct
 /// mode: RA3Game::update gives those orders at the end of GameLogic::update, after the AI updates (a GameMessage is
@@ -2355,7 +2365,8 @@ void RA3JetAIUpdate::ra3StepTo( Coord3D &at, const Coord3D &aim )
 //-------------------------------------------------------------------------------------------------
 /** 81EA70 and 81E880, E1: the surface's height there (the water's over the ground's), and over it: the highest vehicle it carries; if
 	somebody wants to get in, no more than the lowest of them (and what their locomotors hold them up), less 1: it comes to rest on
-	their heads and so touches them. Less on a slope (the normal's z under 0.99) */
+	their heads and so touches them. Less on a slope (the normal's z under 0.99). On a bridge the place's own height, and no slope.
+	GGC_RA3_LAND_LAYER_OLD=1: the bridge's height and slope there */
 Real RA3JetAIUpdate::ra3LandedHeight( const Coord3D &at, Bool *takesVehicle ) const
 {
 	*takesVehicle = FALSE;
@@ -2366,7 +2377,7 @@ Real RA3JetAIUpdate::ra3LandedHeight( const Coord3D &at, Bool *takesVehicle ) co
 	Real water = 0.0f;
 	if ( layer == LAYER_GROUND && TheTerrainLogic->isUnderwater( at.x, at.y, &water ) )
 		z = water;
-	else
+	else if ( layer == LAYER_GROUND || !ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_LAND_LAYER_OLD") ) )
 		z = TheTerrainLogic->getLayerHeight( at.x, at.y, layer, &normal );
 	const RA3OpenContain *contain = dynamic_cast<const RA3OpenContain *>( getObject()->getContain() );
 	if ( contain == nullptr )
@@ -2421,6 +2432,16 @@ void RA3JetAIUpdate::ra3CallTransport( Object *passenger, Object *transport, Com
 	static const Int called = RA3WeaponStatuses::statusIndex( "TRANSPORT_MOVING_TO_CONTAIN" );
 	if ( called >= 0 && RA3WeaponStatuses::isOn( transport, called ) )
 		return;
+	// (71BAC0 -> 787500, E1) a command as any other: it waits while they do. GGC_RA3_BOARD_HELD_OLD=1: carried out at once
+	if ( ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_BOARD_HELD_OLD") ) && jet->ra3CommandsWait() )
+	{
+		jet->dropKeptCommands( FALSE );
+		jet->m_ra3CalledBy = passenger->getID();
+		jet->m_ra3CalledSource = cmdSource;
+		jet->wakeUpNow();
+		return;
+	}
+	jet->m_ra3CalledBy = INVALID_ID;
 	jet->getProducerLocation();
 	jet->setFlag( HAS_PENDING_COMMAND, false );
 	jet->ra3ForgetKeptOrder();
@@ -2430,6 +2451,30 @@ void RA3JetAIUpdate::ra3CallTransport( Object *passenger, Object *transport, Com
 	machine->setGoalPosition( passenger->getPosition() );
 	jet->setLastCommandSource( cmdSource );
 	machine->enterGameState( RA3States::PREPARE_FOR_BOARDING );
+	// (71BAC0 has 787500 note it, E1) its last command, one with nothing to give back. GGC_RA3_MODULE_LASTCMD_OLD=1: not noted
+	const Int COMMAND_75 = 0x10000 + 75;	// (as RA3_DUP_CMD85: none of Generals' numbers)
+	if ( ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_BOARD_HELD_OLD") ) )
+		jet->ra3LastCommandIsNone( COMMAND_75 );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3JetAIUpdate::ra3CommandsWait() const
+{
+	static const Int locked = RA3WeaponStatuses::statusIndex( "IGNORE_AI_COMMAND" ), leaving = RA3WeaponStatuses::statusIndex( "IS_LEAVING_FACTORY" );
+	const Object *me = getObject();
+	const AICommandParms any( AICMD_ENTER, CMD_FROM_AI );
+	return ( locked >= 0 && RA3WeaponStatuses::isOn( me, locked ) ) || ( leaving >= 0 && RA3WeaponStatuses::isOn( me, leaving ) ) ||
+		ra3FrozenNow() || ra3KeepsForNow() || ra3DisabledKeeps( me, getDisabledTypesToProcess(), &any );
+}
+
+void RA3JetAIUpdate::ra3AnswerCall()
+{
+	if ( m_ra3CalledBy == INVALID_ID || ra3CommandsWait() )
+		return;
+	Object *passenger = TheGameLogic->findObjectByID( m_ra3CalledBy );
+	m_ra3CalledBy = INVALID_ID;
+	if ( passenger != nullptr && !passenger->isEffectivelyDead() && !getObject()->isEffectivelyDead() )
+		ra3CallTransport( passenger, getObject(), m_ra3CalledSource );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2496,11 +2541,16 @@ static Real ra3LandTolerance( const Object *jet )
 /// producer's ParkingPlaceBehavior whatever its KindOf. The carrier (AlliedAntiStructureShip: KindOf AIRFIELD, not
 /// FS_AIR_FIELD) has one (2 x 2, its bones Runway<col>Park<row>Han), which getPP (KINDOF_FS_AIRFIELD) does not give: so
 /// far its drone's 1010 was "no parking place behind it: done at once" and it went in where 1 had ended, F-18's two
-/// points never reached (air_rows.txt AIR-6). STAND-IN: what the original's vt+460 asks of the producer (E0)
+/// points never reached (air_rows.txt AIR-6). 739720 (E1): alive, not sold, KindOf 36 AIRFIELD, its first module with places.
+/// GGC_RA3_HOST_AIRFIELD_OLD=1: the KindOf not asked
 static ParkingPlaceBehaviorInterface *ra3HostPP( Object *jet )
 {
 	Object *host = TheGameLogic->findObjectByID( jet->getProducerID() );
 	if ( host == nullptr || host->isEffectivelyDead() || host->testStatus( OBJECT_STATUS_SOLD ) )
+		return nullptr;
+	const Int AIRFIELD_BIT = 36;
+	if ( RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_HOST_AIRFIELD_OLD") ) &&
+		!RA3GameObjectTemplate::of( host->getTemplate() ).hasKindOfBit( AIRFIELD_BIT ) )
 		return nullptr;
 	for ( BehaviorModule **i = host->getBehaviorModules(); *i; ++i )
 		if ( ParkingPlaceBehaviorInterface *pp = (*i)->getParkingPlaceBehaviorInterface() )
@@ -2649,6 +2699,7 @@ public:
 			if (!(hostPad ? ra3HostPadOf(jet, jetAI, &m_pad, &m_facing) : ra3PadOf(jet, jetAI, &m_pad, &m_facing)))
 				return STATE_FAILURE;
 			m_endZ = m_pad.z;
+			jetAI->ra3LandsAt(jet->getProducerID());	// (81EB30)
 			// OpenCNC (rules 4, F-18) mode 14's 54 child's 1010 (the carrier's drone going in): 81EB30's two points (point 0
 			// over the pad at its height now, point 1 the pad: returnLandStep), and its update at once (81EB30 ends with 800410)
 			m_return14 = ra3Return14(jet);
@@ -2790,7 +2841,7 @@ public:
 		(7F3980) the point it goes to is the current one; then, its position (m_at: where this state put it) within the
 		tolerance (7F3660: ra3LandTolerance, 3D) of that point, the next one; both reached: success (15 next: it goes in).
 		So it waits a frame over the pad (the record's "a frame still") and goes in from within 1.0 of the pad, the frame
-		after. The step stays ours: the slide at its top speed in the plane and ra3VerticalStep down (STAND-IN for the
+		after. The step stays ours: the slide at its top speed in the plane and ra3VerticalStep down (as it was, for the
 		mover's explicit point, AI vt+608, and the locomotor's 6FAF10) */
 	StateReturnType returnLandStep(Object *jet, RA3JetAIUpdate *jetAI, const RA3Locomotor *loco)
 	{
@@ -2843,7 +2894,7 @@ public:
 		original's t38w and t38k, E3) 1002 in a rules-4 game (ra3Vstep6FAF10). Point 0 where it was at the enter (m_pad),
 		point 1 straight over it at m_endZ (the surface, ground or water, + PreferredHeight: 6FAE90 + the locomotor's +0x54 /
 		+0x44); its position (m_at: where this state put it) within 1.0 (7ED9C0) of the point: the next one; both reached:
-		success. The step: ra3VerticalStep (6FAF10), toward the point it has after the test. STAND-IN: 7F3980 sets the point
+		success. The step: ra3VerticalStep (6FAF10), toward the point it has after the test. Before the enter's own update: 7F3980 sets the point
 		before it tests, so the first step would wait a frame on point 0; the original's does not (the drone's 1002 done 9
 		frames after it is made, t38w, E3; ours enters 1002 as it is made and runs it first the frame after), so here the
 		step is toward point 1 at once (the frame the climb begins after an order: AIR3-10, measured at the smoke) */
@@ -2861,7 +2912,7 @@ public:
 			return STATE_SUCCESS;
 		// (rules 4, AIR3-16; R39B-11, E1, t38w / t38k, E3) with the enter's update (ra3TakeoffEnterStep): toward the point it
 		// had before the test (7F3980 sets it first), so the enter's call on point 0 goes nowhere and the climb begins with
-		// the next call; GGC_RA3_TAKEOFF_ENTER_STEP_OLD=1: toward the point after the test (the STAND-IN above)
+		// the next call; GGC_RA3_TAKEOFF_ENTER_STEP_OLD=1: toward the point after the test (as above)
 		const Coord3D aim = ra3TakeoffEnterStep() ? point : ( m_point == 0 ? m_pad : up );
 		const Real left = (Real)fabs(aim.z - m_at.z);
 		if (left > 0.0f)
@@ -3253,7 +3304,7 @@ void RA3JetAIUpdate::onDelete()
 /// explicit point its take-off left, while the master stands (73F160 sends nothing within 20). Ours has no take-off here
 /// (Generals' rule below: flight on at once), so the hover of 1002 (RA3HostedJetState::noteFlying) never began: the rise
 /// is played by RA3JetAIUpdate::ra3BornRiseStep, then FLYING (a later 1002 passes at once, as the original's) and the
-/// hover at the top, its PreferredHeight over the ground. STAND-IN: the rise is ours, not 8007F0's state (its curve read
+/// hover at the top, its PreferredHeight over the ground. With GGC_RA3_BORN_RISE_OLD=1 only: the rise is ours, not 8007F0's state (its curve read
 /// from test18-1). GGC_RA3_W_HOVER_OLD=1: not
 static void ra3BornHover( RA3JetAIUpdate *self, Object *jet, const Object *producer )
 {
@@ -3282,7 +3333,7 @@ static void ra3BornHover( RA3JetAIUpdate *self, Object *jet, const Object *produ
 /// frame EasingPercentage of what is left (none: TakeOffAndLandingSpeed), at most TakeOffAndLandingSpeed, at least half
 /// a unit, straight up over where it was made (held there: what its locomotor and physics add within the frame is put
 /// right the next one, as RA3AirVerticalState), TAKING_OFF while it goes; at the top FLYING. An order meanwhile (not
-/// idle): the rise is let go, the AI's own 1002 takes it up (FLYING not set yet). STAND-IN: the step's rule is our
+/// idle): the rise is let go, the AI's own 1002 takes it up (FLYING not set yet). With GGC_RA3_BORN_RISE_OLD=1 only: the step's rule is our
 /// reading of the record (20% of 80 = 16, then 12.8, 10.2, 8.2 ...: the record's 16, 12, 10, 10, 8, 4.5 ...)
 void RA3JetAIUpdate::ra3BornRiseStep()
 {
@@ -3332,7 +3383,7 @@ void RA3JetAIUpdate::ra3BornRiseStep()
 
 //-------------------------------------------------------------------------------------------------
 /// (rules 4, S-E2b W-3d; r36 candidate 11: whether the original's drone takes an order or a target while it rises at
-/// birth is not known: STAND-IN either way) GGC_RA3_W_RISE_ACQUIRE_OFF=1: "up first, then out": while it rises an order
+/// birth is not known; with GGC_RA3_BORN_RISE_OLD=1 only) GGC_RA3_W_RISE_ACQUIRE_OFF=1: "up first, then out": while it rises an order
 /// is kept as pending (as under Generals' take-off, aiDoCommand) and its look round finds nothing; at the top the
 /// pending order is given (update's idle). Unset: "it may look while it rises": an order or what its look round finds
 /// ends the rise where it is (ra3BornRiseStep), FLYING not set (a later 1002 takes it up)
@@ -3342,39 +3393,25 @@ Bool RA3JetAIUpdate::ra3BornRiseHolds() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC: the first time it is asked, whether it stands at a place of its own (6E3B00 finds it) or is in the air. 1.12 keeps no such thing: a
+	* unit's state says it. */
 void RA3JetAIUpdate::getProducerLocation()
 {
-	if (getFlag(HAS_PRODUCER_LOCATION))
+	if ( !isOwn() )
+	{
+		getProducerLocationOld();
 		return;
-
-	Object* jet = getObject();
-	Object* airfield = TheGameLogic->findObjectByID( jet->getProducerID() );
-	if (airfield == nullptr)
-		m_producerLocation = *jet->getPosition();
-	else
-		m_producerLocation = *airfield->getPosition();
-
-	/*
-		if we aren't allowed to fly, then we should be parked (or at least taxiing),
-		which implies we have a parking place reserved. If we don't, it's probably
-		because we were directly spawned via script (or directly placed on the map).
-		So, check to see if we have no parking place, and if not, quietly enable flight.
-	*/
-	ParkingPlaceBehaviorInterface* pp = getPP(jet->getProducerID());
-	if (!pp || !pp->hasReservedSpace(jet->getID()))
-	{
-		friend_setAllowAirLoco(true);
-		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-		ra3BornHover(this, jet, airfield);	// (S-E2b W-3d) a drone its master made: it rises from where it is made, then hovers
 	}
-	else
-	{
-		friend_setAllowAirLoco(false);
-		chooseLocomotorSet(LOCOMOTORSET_TAXIING);
-	}
-
-	setFlag(HAS_PRODUCER_LOCATION, true);
-
+	if ( getFlag( HAS_PRODUCER_LOCATION ) )
+		return;
+	Object *self = getObject();
+	const ParkingPlaceBehaviorInterface *places = getPP( self->getProducerID() );
+	const Bool onPad = places != nullptr && places->hasReservedSpace( self->getID() );
+	friend_setAllowAirLoco( !onPad );
+	chooseLocomotorSet( onPad ? LOCOMOTORSET_TAXIING : LOCOMOTORSET_NORMAL );
+	if ( !onPad )
+		ra3BornHover( this, self, TheGameLogic->findObjectByID( self->getProducerID() ) );	// (one its master made rises, then hovers)
+	setFlag( HAS_PRODUCER_LOCATION, true );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3436,22 +3473,15 @@ void RA3JetAIUpdate::ra3EngineHeard( Bool runs )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7A9750 (E1): the set that is asked for; an aircraft has no rule of its own */
 Bool RA3JetAIUpdate::chooseLocomotorSet(LocomotorSetType wst)
 {
-	const RA3JetAIUpdateModuleData* d = getRA3JetAIUpdateModuleData();
-	if (!getFlag(ALLOW_AIR_LOCO))
-	{
-		wst = LOCOMOTORSET_TAXIING;
-	}
-	else if (m_attackLocoExpireFrame != 0)
-	{
-		wst = d->m_attackingLoco;
-	}
-	else if (getFlag(USE_SPECIAL_RETURN_LOCO))
-	{
-		wst = d->m_returningLoco;
-	}
-	return RA3AIUpdateInterface::chooseLocomotorSet(wst);
+	return takesSetAsked() ? RA3AIUpdateInterface::chooseLocomotorSet( wst ) : chooseLocomotorSetOld( wst );
+}
+
+Bool RA3JetAIUpdate::takesSetAsked() const
+{
+	return isOwn() && ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_JET_SET_ASKED_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3472,10 +3502,17 @@ Bool RA3JetAIUpdate::getSneakyTargetingOffset(Coord3D* offset) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (C4E268 has AIUpdateInterface's, E2) */
+/** (C4E268's +512, 70BC90 -> 6FDE10, E1) not while it is parked, comes down (statuses 173, 207) or takes off (the condition 165).
+	* GGC_RA3_JET_STEPS_ASIDE_OLD=1: always, like any other */
 Bool RA3JetAIUpdate::isAllowedToMoveAwayFromUnit() const
 {
-	return isOwn() ? RA3AIUpdateInterface::isAllowedToMoveAwayFromUnit() : isAllowedToMoveAwayFromUnitOld();
+	if ( !isOwn() )
+		return isAllowedToMoveAwayFromUnitOld();
+	const Object *jet = getObject();
+	if ( ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_JET_STEPS_ASIDE_OLD") ) && ( friend_isTakeoffOrLandingInProgress() ||
+			RA3WeaponStatuses::isOn( jet, "PARKED_AT_AIRFIELD" ) || RA3WeaponStatuses::isOn( jet, "LANDING_IN_PROGRESS" ) ) )
+		return FALSE;
+	return RA3AIUpdateInterface::isAllowedToMoveAwayFromUnit();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3569,22 +3606,13 @@ void RA3JetAIUpdate::privateEnter( Object *objectToEnter, CommandSourceType cmdS
 }
 
 //----------------------------------------------------------------------------------------
-/**
- * Get repaired at the repair depot
- */
+/// command 0x15: C4E268's +244 is 721D60 (E2), every unit's
 void RA3JetAIUpdate::privateGetRepaired( Object *repairDepot, CommandSourceType cmdSource )
 {
-	// we are already landing. just ignore it.
-	if (getFlag(LANDING_IN_PROGRESS))
-		return;
-
-	// sanity, if we can't get repaired from here get out of here
-	if( TheActionManager->canGetRepairedAt( getObject(), repairDepot, cmdSource ) == FALSE )
-		return;
-
-	// dock with the repair depot
-	doLandingCommand( repairDepot, cmdSource );
-
+	if ( isOwn() && ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_JET_REPAIR_OLD") ) )
+		RA3AIUpdateInterface::privateGetRepaired( repairDepot, cmdSource );
+	else
+		privateGetRepairedOld( repairDepot, cmdSource );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3692,6 +3720,7 @@ void RA3JetAIUpdate::aiDoCommand( const AICommandParms *parms )
 	getProducerLocation();
 	if ( !isAllowedToRespondToAiCommands( parms ) )
 		return;
+	m_ra3CalledBy = INVALID_ID;		// (one slot: this one is the last)
 	m_mostRecentCommand.store( *parms );
 	const auto keep = [this, parms]()
 	{
@@ -3899,7 +3928,7 @@ void RA3JetAIUpdate::xfer( Xfer *xfer )
 	// (rules 4, S-E2b W-3d) 7 = 6 and the hover after the take-off (on, the point), the birth rise; not in the CRC (RA3JetAIUpdate::crc is the
 	// AI's)
 	if (TheGlobalData->m_ra3Only)
-		currentVersion = 7;
+		currentVersion = 9;	// (8: the airfield it landed at; 9: the call that waits)
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -3970,6 +3999,17 @@ void RA3JetAIUpdate::xfer( Xfer *xfer )
 		xfer->xferBool(&m_ra3BornRise);
 		xfer->xferCoord3D(&m_ra3BornRisePos);
 		xfer->xferReal(&m_ra3BornRiseTop);
+	}
+	if (version >= 8)
+		xfer->xferObjectID(&m_ra3LandedAt);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3LandedAt = getObject()->getProducerID();
+	if (version >= 9)
+	{
+		xfer->xferObjectID(&m_ra3CalledBy);
+		Int source = (Int)m_ra3CalledSource;
+		xfer->xferInt(&source);
+		m_ra3CalledSource = (CommandSourceType)source;
 	}
 }
 

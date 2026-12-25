@@ -24,6 +24,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
@@ -157,7 +158,7 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 	if (price > 0 && d->m_cashBackPercent > 0.0f)
 	{
 		back = (Real)(Int)ceilf((Real)price * d->m_cashBackPercent);
-		if (Money *money = owner->getMoney())
+		if (owner->getMoney() != nullptr)
 		{
 			const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(us);
 			Real f = 1.0f;
@@ -169,9 +170,9 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 			cash = (Int)ceilf(back);
 			if (cash > 0)
 			{
-				money->deposit((UnsignedInt)cash, TRUE, FALSE);
+				RA3Player::gain(owner, (UnsignedInt)cash, TRUE, FALSE);
 				if (TheInGameUI)
-					RA3InGameUI::addCashFloatingText(us, cash, owner);
+					RA3InGameUI::addCashFloatingText(us, cash, owner, RA3InGameUI::CASH_ABOUT, obj);		// (86A860)
 			}
 		}
 		experience = (Int)ceilf(back);

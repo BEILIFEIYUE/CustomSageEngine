@@ -124,12 +124,14 @@ void RA3AutoHealBehavior::undoUpgrade()
 
 //-------------------------------------------------------------------------------------------------
 /** (6E0AC0, E1) hit: its next heal is StartHealingDelay from now; without one, the next frame, but not before the last heal's
-	* delay is over */
-void RA3AutoHealBehavior::onDamage(DamageInfo * /*damageInfo*/)
+	* delay is over. A hit of its own (DamageSubType SELF) puts nothing off. GGC_RA3_HEAL_SELF_HIT_OLD=1: it does */
+void RA3AutoHealBehavior::onDamage(DamageInfo *damageInfo)
 {
 	if (m_stopped || !isUpgradeActive() || getRA3AutoHealBehaviorModuleData()->m_radius != 0.0f)
 		return;
-	const UnsignedInt pause = effectiveStartHealingDelay();
+	const Int SELF_INFLICTED = 2;
+	const Bool own = damageInfo != nullptr && damageInfo->in.m_ra3SubType == SELF_INFLICTED && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_SELF_HIT_OLD"));
+	const UnsignedInt pause = own ? 0 : effectiveStartHealingDelay();
 	if (pause > 0)
 		setWakeFrame(getObject(), UPDATE_SLEEP(pause));
 	else if (TheGameLogic->getFrame() > m_soonestHealFrame)

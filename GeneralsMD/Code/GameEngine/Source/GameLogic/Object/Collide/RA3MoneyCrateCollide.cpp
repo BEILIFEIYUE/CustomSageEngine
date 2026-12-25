@@ -29,6 +29,7 @@
 #include "Common/MiscAudio.h"
 #include "Common/Player.h"
 #include "Common/Xfer.h"
+#include "GameClient/RA3InGameUI.h"
 #include "GameLogic/Object.h"
 
 #include "RA3MoneyCrateCollideOld.inl"
@@ -45,7 +46,8 @@ RA3MoneyCrateCollide::~RA3MoneyCrateCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (6E6ED0, E1) the money to the collector's player, counted as earned, then the crate's own sound
+/// (6E6ED0, E1) the money to the collector's player, counted as earned; what he got rises over the crate in the colour of whose it is (86A550,
+/// ABEC80); then the crate's own sound
 Bool RA3MoneyCrateCollide::executeCrateBehavior(Object *other)
 {
 	if (!ownEffect())
@@ -53,9 +55,8 @@ Bool RA3MoneyCrateCollide::executeCrateBehavior(Object *other)
 
 	if (Player *player = other->getControllingPlayer())
 	{
-		const UnsignedInt money = getRA3MoneyCrateCollideModuleData()->m_moneyProvided;
-		player->getMoney()->deposit(money);
-		player->getScoreKeeper()->addMoneyEarned(money);
+		const UnsignedInt got = payFor(player, getRA3MoneyCrateCollideModuleData()->m_moneyProvided);
+		RA3InGameUI::addCashFloatingText(getObject(), (Int)got, getObject()->getControllingPlayer());
 	}
 	soundFor(other);
 	return TRUE;

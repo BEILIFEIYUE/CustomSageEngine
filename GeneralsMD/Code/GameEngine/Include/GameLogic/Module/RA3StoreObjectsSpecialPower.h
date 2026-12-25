@@ -71,8 +71,11 @@ public:
 	void clearStored() { m_stored = INVALID_ID; m_hasPlace = FALSE; }
 	Bool storedPlace(Coord3D &place) const { place = m_place; return m_hasPlace; }
 
+	/// 1.12's steps for both chrono powers. GGC_RA3_CHRONO_POWERS_OLD=1: the bodies ...Old
+	static Bool ownSteps();
 	static Bool ra3TimeOn();
 	static Bool ra3MarkerOn();
+	static Bool markerRides();		///< by its AttachUpdate. GGC_RA3_CHRONO_MARKER_ATTACH_OLD=1: moved by ra3TendMarkers
 	static Bool ra3MarkerDieOn();
 	static Bool ra3RestoreOn();
 	static Bool ra3RiftTeleportOn();
@@ -97,6 +100,10 @@ public:
 	static std::vector<AsciiString> markerObjectsOf(const ThingTemplate *t);
 
 private:
+	void doSpecialPowerAtObjectOld( Object *obj, UnsignedInt commandOptions );
+	void doSpecialPowerAtLocationOld( const Coord3D *loc, Real angle, UnsignedInt commandOptions );
+	void beginStore( const Coord3D &at );
+	void showBeacon();
 	void ra3AtObject(Object *obj);
 	void ra3AtLocation(const Coord3D &loc);
 

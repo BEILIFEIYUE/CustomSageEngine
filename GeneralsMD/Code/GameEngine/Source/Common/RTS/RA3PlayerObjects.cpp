@@ -48,6 +48,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3InfiltratorContain.h"
+#include "GameLogic/Module/RA3LureObjectsUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -128,6 +129,8 @@ void RA3Player::initFromDict( const Dict *d )
 	m_tunnelSystem = newInstance(TunnelTracker);
 
 	m_handicap.readFromDict( d );
+	if (d->getType( NAMEKEY( "playerHandicap" ) ) == Dict::DICT_INT)
+		setRA3HandicapPercent( d->getInt( NAMEKEY( "playerHandicap" ) ) );
 	m_playerRelations->m_map.clear();
 	m_teamRelations->m_map.clear();
 	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
@@ -389,6 +392,41 @@ void RA3Player::xferLastingEffects( Xfer *xfer )
 }
 
 //=============================================================================
+Bool RA3Player::countsWhenPaid()
+{
+	return isNew( GGC_LOGIC_ENV( "GGC_RA3_SPENT_WHEN_PAID_OLD" ) );
+}
+
+/// (849220: its +8 in the tally)
+UnsignedInt RA3Player::pay( Player *player, UnsignedInt money, Bool playSound )
+{
+	const UnsignedInt paid = player->getMoney()->withdraw( money, playSound );
+	if (countsWhenPaid() && TheGameLogic->isScoringEnabled())
+		player->getScoreKeeper()->addMoneySpent( (Int)paid );
+	return paid;
+}
+
+/// what he got of it: his income's scale and his cap are in the deposit
+static Int putIn( Player *player, UnsignedInt money, Bool playSound, Bool trackIncome )
+{
+	const UnsignedInt before = player->getMoney()->countMoney();
+	player->getMoney()->deposit( money, playSound, trackIncome );
+	return RA3Player::countsWhenPaid() && TheGameLogic->isScoringEnabled() ? (Int)( player->getMoney()->countMoney() - before ) : 0;
+}
+
+/// (8493A0 with the kind 9)
+void RA3Player::payBack( Player *player, UnsignedInt money, Bool playSound, Bool trackIncome )
+{
+	player->getScoreKeeper()->addMoneySpent( -putIn( player, money, playSound, trackIncome ) );
+}
+
+/// (8493A0 -> 839B10)
+void RA3Player::gain( Player *player, UnsignedInt money, Bool playSound, Bool trackIncome )
+{
+	player->getScoreKeeper()->addMoneyEarned( putIn( player, money, playSound, trackIncome ) );
+}
+
+//=============================================================================
 /// (84A0B0, E1) what lasts on him takes the building too. (842660, the red alert's part: RA3RedAlertManager works on all he has, new or not)
 void RA3Player::onStructureCreated( Object *builder, Object *structure )
 {
@@ -445,7 +483,8 @@ void RA3Player::onStructureConstructionComplete( Object *builder, Object *struct
 	if (!isRebuild)
 	{
 		m_scoreKeeper.addObjectBuilt( structure );
-		m_scoreKeeper.addMoneySpent( structure->getTemplate()->calcCostToBuild( this ) );
+		if (!countsWhenPaid())
+			m_scoreKeeper.addMoneySpent( structure->getTemplate()->calcCostToBuild( this ) );
 	}
 	onObjectBuilt( structure, builder != nullptr );
 	structure->friend_adjustPowerForPlayer( TRUE );
@@ -468,6 +507,16 @@ static void forEachTeam( const Player::PlayerTeamList &protos, Act act )
 }
 
 //=============================================================================
+Bool RA3Player::standsTo( Player *other, Relationship what ) const
+{
+	if (m_teamRelations->m_map.empty())
+		return getRelationship( givenTeam( other ) ) == what;
+	Bool one = FALSE;
+	forEachTeam( *other->getPlayerTeams(), [this, what, &one]( const Team *team ) { one = one || getRelationship( team ) == what; } );
+	return one;
+}
+
+//=============================================================================
 /// (839E90 -> 8311B0) a team's things in the order they joined it: its squad's; our list has the last one first
 static std::vector<Object *> membersInOrder( Team *team )
 {
@@ -478,21 +527,32 @@ static std::vector<Object *> membersInOrder( Team *team )
 	return members;
 }
 
+/// (7D0A00) those of them that still are lured away, back to their own teams
+static void sendLuredHome( const std::vector<ObjectID> &lured )
+{
+	for (const ObjectID id : lured)
+		if (Object *obj = TheGameLogic->findObjectByID( id ))
+			RA3LureObjectsUpdate::sendHome( obj );
+}
+
 //=============================================================================
 /** (8480A0, E1) who is inside comes out (847F90); all of the team that are neither dead nor gone die (79EA50 with 6 UNRESISTABLE and
 	* 1 NORMAL); then those with the KindOf 199 NEVER_CULL_FOR_MP go to the neutral player, no longer CAPTURED (the model condition 219).
 	* In the data only ControlPoint has it: a captured oil derrick dies with its owner.
-	* Not here: the ones with the status 65 TEMPORARILY_DEFECTED go back to their team (7D0A00), and the Lua event 15 "neutral" */
+	* Last, the ones lured away, with the status 65 TEMPORARILY_DEFECTED, go back to their team (7D0A00). Not here: the Lua event 15 "neutral" */
 static void killTeamOf( Team *team )
 {
 	RA3Team::empty( team );
 	std::vector<Object *> dying, kept;
+	std::vector<ObjectID> lured;
 	for (Object *obj : membersInOrder( team ))
 	{
 		if (obj->isDestroyed() || obj->isEffectivelyDead())
 			continue;
 		if (RA3GameObjectTemplate::isNamedKindOf( obj->getTemplate(), "NEVER_CULL_FOR_MP" ))
 			kept.push_back( obj );
+		else if (RA3LureObjectsUpdate::isLured( obj ))
+			lured.push_back( obj->getID() );
 		else if (obj->getTeam() == team)
 			dying.push_back( obj );
 	}
@@ -503,6 +563,7 @@ static void killTeamOf( Team *team )
 		obj->setTeam( ThePlayerList->getNeutralPlayer()->getDefaultTeam() );
 		obj->clearModelConditionState( MODELCONDITION_CAPTURED );
 	}
+	sendLuredHome( lured );
 }
 
 //=============================================================================
@@ -547,7 +608,8 @@ void RA3Player::noteDeath()
 /** (852670 -> 8460C0, E1) all of his but the KindOf 89 INERT, 132 MOVE_ONLY and 48 IGNORED_IN_GUI, each one's first queue given up while it is
 	* still his (73E2F0; GGC_RA3_TRANSFER_QUEUE_OLD=1: it goes on); his finished upgrades; his money. (Not here: the status 83
 	* INHERITED_FROM_ALLY_TEAM each gets: nothing reads it. +0x125C, how many EMOTION_DISSIDENT ones he has, 8387F0, added to mine: nothing
-	* puts that condition on; one with the status 65 TEMPORARILY_DEFECTED goes back to its team instead, 7D0A00, as in killTeamOf.) GGC_RA3_TRANSFER_ALL_OLD=1: as before (all but his beacons, and the money) */
+	* puts that condition on; one with the status 65 TEMPORARILY_DEFECTED goes back to its team instead,
+	* 7D0A00, after the others) GGC_RA3_TRANSFER_ALL_OLD=1: as before (all but his beacons, and the money) */
 void RA3Player::transferAssetsFromThat( Player *that )
 {
 	Team *mine = getSpareTeam();
@@ -557,12 +619,18 @@ void RA3Player::transferAssetsFromThat( Player *that )
 	{
 		RA3Player *giver = RA3Player::of( that );
 		std::vector<Object *> all;
-		forEachTeam( *that->getPlayerTeams(), [&all, giver]( Team *team )
+		std::vector<ObjectID> lured;
+		forEachTeam( *that->getPlayerTeams(), [&all, &lured, giver]( Team *team )
 		{
 			for (Object *obj : membersInOrder( team ))
 				if (obj->getID() != giver->getRA3SpellBook() && !obj->isKindOf( KINDOF_INERT ) && !obj->isKindOf( KINDOF_IGNORED_IN_GUI )
 					&& !RA3GameObjectTemplate::isNamedKindOf( obj->getTemplate(), "MOVE_ONLY" ))
-					all.push_back( obj );
+				{
+					if (RA3LureObjectsUpdate::isLured( obj ))
+						lured.push_back( obj->getID() );
+					else
+						all.push_back( obj );
+				}
 		} );
 		const Bool queuesStop = isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSFER_QUEUE_OLD" ) );
 		for (Object *obj : all)
@@ -571,6 +639,7 @@ void RA3Player::transferAssetsFromThat( Player *that )
 				RA3ProductionUpdate::giveUpFirstQueue( obj );
 			obj->setTeam( mine );
 		}
+		sendLuredHome( lured );
 		if (TheRA3UpgradeCenter)
 			for (const RA3UpgradeTemplate *upgrade : TheRA3UpgradeCenter->getAllUpgrades())
 				if (upgrade && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && giver->hasRA3UpgradeComplete( upgrade ))

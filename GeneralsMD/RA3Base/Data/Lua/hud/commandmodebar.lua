@@ -94,6 +94,9 @@ end
 local function target(x, y)
   local at = game.pick(x, y)
   local o = at.object and game.object(at.object)
+  if o and s.mode == "repair" and o.owner ~= game.localPlayer() and o.structure then
+    return o, o.repairable == true     -- (an ally's, for one's own money)
+  end
   if not o or o.owner ~= game.localPlayer() or not o.structure then
     return o, false
   end
@@ -108,11 +111,23 @@ local CURSORS = {
   cantSell = { Allies = "CantSellAllies", Soviet = "CantSellSoviet", Japan = "CantSellJapan" },
 }
 
+-- the marks for one's allies (GameLogic/RA3AllySignals.h; B10C10, B13140, E1): on the object under the mouse that takes one, else at
+-- the place
+local function signalled(x, y)
+  local at = game.pick(x, y)
+  return at, at.object and game.signalTakes(at.object) and at.object or nil
+end
+
 local function cursorAt(x, y)
   local chainOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD")
   local hudResetOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_HUD_CURSOR_RESET_OLD")
   if (chainOn and ui.hover and ui.hover()) or (hudResetOn and game.mouseOverHud and game.mouseOverHud()) then
     ui.cursor(nil)
+    return
+  end
+  if s.mode == "signal" then
+    local _, on = signalled(x, y)
+    ui.cursor(on and "PlaceMpBeaconAttached" or "PlaceMpBeacon")
     return
   end
   local _, can = target(x, y)
@@ -170,6 +185,12 @@ local function input(event, x, y)
       end
     end
     commandmodebar.setMode(nil)
+    return true
+  elseif event == "release" and s.mode == "signal" then
+    local at, on = signalled(x, y)
+    if at.x then
+      game.signal(at.x, at.y, on)
+    end
     return true
   elseif event == "release" then
     local o, can = target(x, y)
@@ -326,6 +347,17 @@ end
 local MODE_SLOTS = { SellMode = "sell", ToggleRepairMode = "repair" }
 
 function commandmodebar.hotKey(slot, down, repeated)
+  -- (ABAD50: the key turns the mode on, or off again; ABEA70: the other one takes away the selected marks of one's own)
+  if s and (slot == "CommunicateWithAlliesMode" or slot == "DeleteBeacon") and game.allySignals and game.allySignals() then
+    if down and not repeated then
+      if slot == "DeleteBeacon" then
+        game.dropSignals()
+      else
+        commandmodebar.setMode(s.mode ~= "signal" and "signal" or nil)
+      end
+    end
+    return true
+  end
   local mode = slot and MODE_SLOTS[slot]
   if not s or not mode then
     return false

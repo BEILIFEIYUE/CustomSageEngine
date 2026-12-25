@@ -46,6 +46,7 @@
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Orders.h"
 #include <algorithm>
 
 //-------------------------------------------------------------------------------------------------
@@ -534,12 +535,16 @@ void RA3ParkingPlaceBehavior::defectAllParkedUnits( Team *newTeam, UnsignedInt d
 		if ( isInPlace( jet ) )
 			RA3ObjectExtension::defectWith( jet, newTeam, detectionTime, FALSE, FALSE );
 		else if ( jet->getControllingPlayer() != newTeam->getControllingPlayer() && jet->getAI() != nullptr )
-			jet->getAI()->aiIdle( CMD_FROM_PLAYER );
+			{
+				const RA3Orders::AsCommand asCommand;	// (7B14A0 -> 787500)
+				jet->getAI()->aiIdle( CMD_FROM_PLAYER );
+			}
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (7A1D20, E1) those that stand in their places die, by whoever did it (its sale: nobody) */
+/** (7A1D20, E1) those that stand in their places die, by whoever did it (its sale: nobody). Nobody's are lost twice in the tally: 7A1D20
+	* counts them, and so does their death (7D2310). The original's; GGC_RA3_SOLD_PLANES_TALLY_OLD=1: once */
 void RA3ParkingPlaceBehavior::killParked( ObjectID by )
 {
 	purgeDead();
@@ -548,6 +553,8 @@ void RA3ParkingPlaceBehavior::killParked( ObjectID by )
 		Object *jet = TheGameLogic->findObjectByID( m_places[i].user );
 		if ( jet == nullptr || jet->isEffectivelyDead() || !isInPlace( jet ) )
 			continue;
+		if ( by == INVALID_ID && jet->getControllingPlayer() != nullptr && RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV( "GGC_RA3_SOLD_PLANES_TALLY_OLD" ) ) )
+			jet->getControllingPlayer()->getScoreKeeper()->addObjectLost( jet );
 		DamageInfo damage;		// (79EA50)
 		damage.in.m_damageType = DAMAGE_UNRESISTABLE;
 		damage.in.m_deathType = DEATH_NORMAL;
@@ -604,7 +611,10 @@ UpdateSleepTime RA3ParkingPlaceBehavior::update()
 		Object *jet = TheGameLogic->findObjectByID( m_toRally );
 		const Coord3D *rally = getRallyPoint();
 		if ( jet != nullptr && jet->getAI() != nullptr && rally != nullptr )
-			jet->getAI()->aiMoveToPosition( rally, CMD_FROM_AI );
+			{
+				const RA3Orders::AsCommand asCommand;	// (7DF190 -> 787500)
+				jet->getAI()->aiMoveToPosition( rally, CMD_FROM_AI );
+			}
 		m_toRally = INVALID_ID;
 	}
 	return UPDATE_SLEEP_NONE;
@@ -700,7 +710,10 @@ void RA3ParkingPlaceBehavior::makeRoom()
 		if ( body->getHealth() < body->getMaxHealth() || ra3AmmoShort( jet ) || jet->getAI() == nullptr )
 			continue;
 		const Coord3D at = queuePoint();
-		jet->getAI()->aiMoveToPosition( &at, CMD_FROM_AI );
+		{
+			const RA3Orders::AsCommand asCommand;	// (7B1590 -> 787500)
+			jet->getAI()->aiMoveToPosition( &at, CMD_FROM_AI );
+		}
 		return;
 	}
 }
@@ -818,7 +831,10 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 				ahead.set( getRA3ParkingPlaceBehaviorModuleData()->m_queueDistance, 0.0f, 0.0f );
 				to = inWorld( field, ahead );
 			}
-			ai->aiMoveToPosition( &to, CMD_FROM_AI );
+			{
+				const RA3Orders::AsCommand asCommand;	// (74C0A0 -> 787500)
+				ai->aiMoveToPosition( &to, CMD_FROM_AI );
+			}
 		}
 		else
 		{
@@ -829,8 +845,19 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 				jet->ra3TakeProducerLocation();
 				entered = jet->ra3EnterAtExit( field );
 			}
-			if ( !entered )
-				ai->aiMoveToPosition( field->getPosition(), CMD_FROM_AI );	// (796E70: one it does not take)
+			// (796E70, E1) only a jet's AI that it does not take just goes there; any other (its repair drones) is told to go in like anyone.
+			// GGC_RA3_AIRFIELD_EXIT_ENTER_OLD=1: all go there, as before
+			const char *enterOld = GGC_LOGIC_ENV( "GGC_RA3_AIRFIELD_EXIT_ENTER_OLD" );
+			if ( !entered && jet == nullptr && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( enterOld != nullptr && enterOld[0] == '1' ) )
+				{
+					const RA3Orders::AsCommand asCommand;	// (74C0A0 -> 787500)
+					ai->aiEnter( field, CMD_FROM_AI );
+				}
+			else if ( !entered )
+				{
+					const RA3Orders::AsCommand asCommand;	// (796E70 -> 787500)
+					ai->aiMoveToPosition( field->getPosition(), CMD_FROM_AI );	// (796E70: one it does not take)
+				}
 			if ( rally != nullptr )
 			{
 				m_toRally = newObj->getID();

@@ -160,8 +160,7 @@ Bool RA3TechUpgradeReceiver::ra3SourceBroken() const
 	if (!RA3TechUpgrade::ownSteps())
 		return ra3SourceBrokenOld();
 	const Object *source = m_ra3SourceID != INVALID_ID ? TheGameLogic->findObjectByID(m_ra3SourceID) : nullptr;
-	return source == nullptr || source->isDisabledByType(DISABLED_PARALYZED) || source->isDisabledByType(DISABLED_EMP) ||
-		(source->isDisabledByType(DISABLED_SUBDUED) && RA3ObjectExtension::freezeTypeOn());
+	return source == nullptr || RA3ObjectExtension::isUserParalyzed(source) || source->isDisabledByType(DISABLED_EMP);
 }
 
 Bool RA3TechUpgradeReceiver::ra3SourceBrokenFor(const Object *obj, const RA3UpgradeTemplate *u)

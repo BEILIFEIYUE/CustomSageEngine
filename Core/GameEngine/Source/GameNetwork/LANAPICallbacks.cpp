@@ -467,6 +467,16 @@ void LANAPI::OnGameOptions( UnsignedInt playerIP, Int playerSlot, AsciiString op
 						DEBUG_LOG(("Rejecting invalid team %d", val));
 					}
 				}
+				// OpenCNC (665280, E1): Red Alert 3's, his own
+				else if (key == "Handicap" && TheGlobalData->m_ra3Only)
+				{
+					if (val <= 0 && val >= -100 && val % 5 == 0 && val != slot->getHandicap())
+					{
+						slot->setHandicap(val);
+						change = true;
+						shouldUnaccept = true;
+					}
+				}
 				else if (key == "NAT")
 				{
 					if ((val >= FirewallHelperClass::FIREWALL_TYPE_SIMPLE) &&

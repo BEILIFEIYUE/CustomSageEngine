@@ -1044,6 +1044,9 @@ enum
 	RA3_LOCO_START_ANGLE = 0x2000	///< 7159F0 took its facing at the path's first node (+192)
 };
 
+/// RA3MoverLoco::turnShown
+enum { RA3_TURN_SHOWN_LEFT = 0x1, RA3_TURN_SHOWN_RIGHT = 0x2, RA3_TURN_SHOWN_LEFT_FAST = 0x4, RA3_TURN_SHOWN_RIGHT_FAST = 0x8 };
+
 /// what the original's locomotor keeps between steps (Locomotor +56, +64, +160, +164, +184, +192) and its matrix
 /// (+112..156: the x axis and the translation; the step builds the pose there, 7D7BA0's end puts it on the object)
 struct RA3MoverLoco
@@ -1053,6 +1056,8 @@ struct RA3MoverLoco
 	bool reverse = false;		///< +164: it moves backwards (the reverse move order)
 	bool slowMove = false;		///< +160 (777DC0: DECELERATE may show once it went at speed)
 	int turnDir = 0;			///< +184: which way it turns (-1, 0, 1)
+	bool shortLeg = false;		///< +161 (7D7BA0, 6DFF40): the path's first leg is under 10
+	unsigned turnShown = 0;		///< Object+188's TURN_* conditions as the last step left them (RA3_TURN_SHOWN_*), not the logic's
 	float startAngle = 0.0f;	///< +192
 	float m00 = 1.0f, m10 = 0.0f;	///< the matrix's x axis (cos, sin of its facing)
 	RA3MoverVec pos = { 0, 0, 0 };	///< its translation (+124, +140, +156): where the step puts the object
@@ -1085,6 +1090,9 @@ struct RA3StepParams
 	float pivot = 0.0f;				///< Object+288 x +196: the turn's pivot ahead of its centre
 	bool backingUpStopWhenTurning = false;	///< +386
 	bool halfTurn = false;			///< the AI's virtual +632 (half the turn)
+	bool fastTurnFlags = false;		///< +384 EnableHighSpeedTurnFlags (showTurn)
+	bool noTurnFlags = false;		///< the AI's virtual +632 again: no TURN_* condition (showTurn)
+	bool shownTurns = false;		///< a path's short first leg counts for them (+161; GGC_RA3_TURN_SHOWN_OLD not 1)
 	bool shortLegs = false;			///< ask whether the leg it is on is short (+161)
 	float stepsPerSecond = 15.0f;	///< GameLogic_this[111] x flt_CDBC58
 	bool segmentTangent = false;	///< a test: the round-15 harness's tangent (the segment's direction) instead of 7159F0
@@ -1092,6 +1100,7 @@ struct RA3StepParams
 	bool ignoreLowSpeedAngleMultiplier = false;	///< EP1 +392 (0x007B36E0)
 	bool brakeBeforeReorienting = false;	///< +391 (0x00798760)
 	bool toPoint = false;			///< no path: straight to the goal (777DC0's branch without AI+336)
+	bool turnShownFirst = false;	///< (7C1C30) a winged one's first turn is on the object before the rest of its step
 };
 
 /// the object as the step sees it (its values at the step's start)
@@ -1103,6 +1112,8 @@ struct RA3StepObject
 	bool blocked = false;			///< 7DCFD0: blocked this step (+400 > 0)
 	bool noDisturbances = true;		///< AI+340 == AI+344 (M3): the queue is empty
 	bool turning = false;			///< Object+188 0x4000 / 0x8000 (TURN_LEFT / TURN_RIGHT: 6FAD50)
+	bool hasSpeed = false;			///< speed is set (GGC_RA3_POSE_NEXT_OLD=1: not)
+	RA3MoverVec speed = { 0, 0, 0 };	///< 6FD340 as the step begins
 	RA3DisturbanceQueue *disturbances = nullptr;	///< (M3) AI+340, 777DC0 consumes it (7559A0); none: no queue
 	float radius = 0.0f;			///< its radius (715630's)
 };
@@ -1139,6 +1150,7 @@ public:
 		loco.m10 = obj.dir.y;
 		loco.pos = obj.pos;
 		loco.moved = false;
+		loco.shortLeg = p.shownTurns && firstLegUnder10(path);
 		float a5 = desired;
 		if (a5 > p.maxSpeed)
 			a5 = p.maxSpeed;
@@ -1166,6 +1178,7 @@ public:
 			wheels(path, loco, p, obj, goal, remaining, a5, env);
 			break;
 		}
+		loco.shortLeg = false;	// (its end; a blocked step leaves it as it is)
 	}
 
 	/// 79C930
@@ -1244,13 +1257,21 @@ public:
 	/// (S-E3) 7C1C30 (r26 D 26.4.6 (3), E1; 7D7BA0 -> 7D02A0 for Appearance WINGS): 79C870 (the matrix turned toward the
 	/// goal, unless it moves clamped to its path's tangent), 777DC0 (placed on its path, the speed's step further), 78D6C0
 	/// (the facing along the path); no 6FAD50 (no slowing for a turn) and no going backwards
-	static void wings(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
+	/// The turn is put on the object at once (7E35D0, E1), so what follows starts from it: one that sets out from standing turns twice in that step
+	static void wings(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &was,
 		const RA3MoverVec &goal, float a4, float a5, RA3MoverEnv &env)
 	{
+		RA3StepObject obj = was;
 		loco.flags &= ~(unsigned)RA3_LOCO_BACKWARDS;
 		if (a5 > p.maxSpeed)
 			a5 = p.maxSpeed;
 		preTurn(loco, p, obj, goal);
+		if (p.turnShownFirst && (loco.m00 != obj.dir.x || loco.m10 != obj.dir.y))
+		{
+			obj.dir.x = loco.m00;
+			obj.dir.y = loco.m10;
+			obj.angle = (float)DetMath::atan2((double)loco.m10, (double)loco.m00);
+		}
 		move(path, loco, p, obj, goal, a4, a5, env);
 		faceTangent(path, loco, p, obj, env);
 	}
@@ -1292,9 +1313,15 @@ public:
 	static void move(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
 		const RA3MoverVec &goal, float a4, float a5, RA3MoverEnv &env)
 	{
-		// 6FD340 at its start: Object+552 (last step's candidate) less its position (the hover's model conditions)
+		// 6FD340 at its start (the hover's model conditions). GGC_RA3_POSE_NEXT_OLD=1: the last step's candidate less its position
 		float hintX = 0.0f, hintY = 0.0f, hintZ = 0.0f;
-		if (loco.hasCandidate)
+		if (obj.hasSpeed)
+		{
+			hintX = obj.speed.x;
+			hintY = obj.speed.y;
+			hintZ = obj.speed.z;
+		}
+		else if (loco.hasCandidate)
 		{
 			hintX = loco.candidate.x - obj.pos.x;
 			hintY = loco.candidate.y - obj.pos.y;
@@ -1459,7 +1486,10 @@ public:
 		loco.turnDir = 0;
 		float tangentAngle = 0.0f;
 		if (path.specialEnd() || !tangent(path, loco, obj, s.node, loco.pos, &tangentAngle, p.segmentTangent))
+		{
+			showTurn(loco, p);
 			return;
+		}
 		const float v11 = turnPerStep(p);
 		float v22 = obj.angle;
 		if (loco.reverse)
@@ -1480,6 +1510,32 @@ public:
 		}
 		loco.m00 = c;
 		loco.m10 = s2;
+		showTurn(loco, p);
+	}
+
+	/// 6DFF40, 68C5F0: from the path's first node to its second
+	static bool firstLegUnder10(const RA3MoverPath &path)
+	{
+		const int first = path.head();
+		const int second = first >= 0 ? path.node(first).next : -1;
+		if (second < 0)
+			return false;
+		const float dx = path.node(second).pos.x - path.node(first).pos.x, dy = path.node(second).pos.y - path.node(first).pos.y;
+		return (float)sqrt((double)(dx * dx + dy * dy)) < 10.0f;
+	}
+
+	/// 7788C0: the TURN_* conditions after a turn. On a path with a short first leg (+161) those there stay till others take their
+	/// place. Over half the top speed only with EnableHighSpeedTurnFlags, then the fast one too; none at a special node (the AI's +632)
+	static void showTurn(RA3MoverLoco &loco, const RA3StepParams &p)
+	{
+		const bool fast = loco.speed > p.maxSpeed * 0.5f;
+		if (!loco.shortLeg)
+			loco.turnShown = 0;
+		if (loco.turnDir == 0 || (fast && !p.fastTurnFlags) || p.noTurnFlags)
+			return;
+		const unsigned left = RA3_TURN_SHOWN_LEFT | (fast ? RA3_TURN_SHOWN_LEFT_FAST : 0);
+		const unsigned right = RA3_TURN_SHOWN_RIGHT | (fast ? RA3_TURN_SHOWN_RIGHT_FAST : 0);
+		loco.turnShown = loco.turnDir > 0 ? (loco.turnShown & ~right) | left : (loco.turnShown & ~left) | right;
 	}
 
 	/// 79C870: backwards, not along the path, or standing: the object's matrix, turned toward target
@@ -1499,7 +1555,7 @@ public:
 		float maxTurn, float *relOut)
 	{
 		const float v35 = obj.angle;
-		const float v33 = p.turnThreshold;
+		const float v33 = loco.shortLeg ? p.turnThreshold * 0.0625f : p.turnThreshold;	// (only turnDir is by it)
 		loco.turnDir = 0;
 		const float v34 = p.pivot;
 		const float v11 = loco.reverse ? -1.0f : 1.0f;
@@ -1534,10 +1590,11 @@ public:
 		const float m00 = loco.m00, m10 = loco.m10;
 		loco.m00 = c * m00 - s * m10;
 		loco.m10 = c * m10 + s * m00;
+		showTurn(loco, p);
 	}
 
 	/// 7159F0: the path's direction at the pose, blended from the segment before it over its first 10 (or its length);
-	/// at the first node from the facing it had there. segmentOnly: the round-15 harness's stand-in (the segment's own)
+	/// at the first node from the facing it had there. segmentOnly: the round-15 harness's substitute (the segment's own)
 	static bool tangent(const RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepObject &obj, int node,
 		const RA3MoverVec &pos, float *angleOut, bool segmentOnly)
 	{

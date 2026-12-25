@@ -19,6 +19,117 @@
 // RA3SpecialAbilityUpdateOld.inl -- the abilities as they were before they had 1.12's own machine: GGC_RA3_ABILITY_MACHINE_OLD=1, Command &
 // Conquer 3's games, and what only Uprising's abilities do (a beam, a unit that flies itself there and is another where it lands)
 
+// ---- the switches and helpers only these bodies ask
+// (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
+static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
+//-------------------------------------------------------------------------------------------------
+/** (S-A2, B6; R34-05b, E1: 7CBA60 with no target object and no place fires where it stands; 70B2A0 then moves that point by
+	the weapon's scatter: a radius above 0.001 -> angle = rand(0, 2 pi), then radius = rand(0, it), two logic draws, point
+	+= (cos, sin) x radius) the radius: the original's [[[module+0xBC]+4]+4]+0x24, its name to be checked; ours the weapon's
+	ScatterRadius (STAND-IN). No stock WeaponFire ability's weapon has one (24 of them, E6 11-19): for mods. Whether the
+	original's fire (790FB0) at that point scatters again is not known; ours does (Weapon.cpp, ScatterRadius at a place) */
+//-------------------------------------------------------------------------------------------------
+static void noTargetScatter( Coord3D &at, const Object *target, Bool atPos, const WeaponTemplate *weapon )
+{
+	if (target != nullptr || atPos || weapon == nullptr || !noTargetOn())
+		return;
+	const Real radius = weapon->getScatterRadius();
+	if (radius <= 0.001f)
+		return;
+	const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+	const Real r = GameLogicRandomValueReal(0.0f, radius);
+	at.x += r * DETMATH_cosf(angle);
+	at.y += r * DETMATH_sinf(angle);
+}
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E218 12-08, the 10' leftovers package 10'-c; R47B-1 / R47B-4: 7DB8D0, ReplaceSelfSpecialAbility's trigger (its
+	vtable C43BF8 slot 27), busy34.c 553 on, its machine code 7DBA40-7DBB05, E1 + E2)
+	GGC_RA3_REPLACE_STRUCT_GATE_OLD: the build assistant's check (5535F0) looked at for a replacement that is a STRUCTURE (KindOf 9), not
+	by ReplaceOptions' CHECK_BUILD_ASSISTANT (bit 4: no reader in the game, E2); no room at the trigger: nothing (no announcer: the
+	original's bug B-R1, kept), then the ability ends (our finish: STAND-IN for 773A60's way on, E0); lastFailedAt, our computer's
+	stand-in (e19_exp), still written.
+	GGC_RA3_REPLACE_TRIGGER_BUSY_OLD: as its stage begins its unit gets UNPACKING (162) and, with NewObjectUnpackTime > 0,
+	IGNORE_AI_COMMAND (77) and the busy deadline now + that (727930's way: ra3StartBusy): a command meanwhile is kept, not a call-off
+	(the MCVs' 2 s outlast their stage; the cores' 0 do not); finish (784C90) takes 162 off. STAND-IN: the time our frames
+	(ReplaceUnpackTime, rounded up; the original's trunc(x [CD8CE4]+0x1BC x 15), the global not known: 1); none on a unit replaced at
+	once. Not built: 7191D0, the weapon slots' vt+76, AI+0x449 */
+// (E249 12-13, the third cycle's group 2 no. 20 L9: t50e W-c = r50_trace_result-cont R50T-15, E3: the MCVs (NewObjectUnpackTime 2 s)
+// took 3-4 move orders in their stage and unpacked at +19 / +19 / +16; the Empire power plant's seed (none) stopped at the order's
+// frame, 784C90) REPLACE_TRIGGER_BUSY's way E1 -> E3 (the comment only). Correction (R50-24 = r50_result_D R50D-28, E2): "the weapon
+// slots' vt+76" is 717A60 inlined for the 7 production queues (C3F8C8+0x4C = 6DA9A0 cancel and refund), made by E238
+// (PACK_REFUND_TRIGGER); the time's global (E218-BUSYMUL) still E0
+// (E256 12-14, the 51st round: R51-81 = R51E-67, the global [CD8CE4]+0x1BC written only by 604D90 at the game's start, 1 / pct for an
+// opening setting's percentage in 0 .. 1 and modes 1 / 2 / 4, else 1, 4D5840 max(G, 1), E2; t50e / t50a G = 1, E3) the global taken as 1 is
+// the original's in an ordinary game: E218-BUSYMUL / E239-D6 settled (the comment only; a game started below 100 % would
+// differ, a test29 item). Correction (R51-23 = R51B-89, E2 + E1): R47B-1's "no room: no announcer" (B-R1) is the trigger's alone; the
+// ability's end, a PackTime later, plays it (784C90(1, 0) -> 6EB220): REPLACE_NOROOM_PACK
+//-------------------------------------------------------------------------------------------------
+static Bool replaceStructGateOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_STRUCT_GATE_OLD")); }
+static Bool replaceTriggerBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_TRIGGER_BUSY_OLD")); }
+/** OpenCNC (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b PACK_REFUND_TRIGGER: R50-24 = r50_result_D R50-24 1 (R50D-28), E2:
+	7DB8D0's step 1, 7DB930-7DB98A, 717A60 inlined for the 7 production queues, each one's C3F8C8+0x4C = 6DA9A0 cancelAndRefund, before
+	the room test) GGC_RA3_PACK_REFUND_TRIGGER_OLD: under PACK_REFUND's way, a ReplaceSelf's unit gives back what its queue holds in its
+	trigger's frame (a construction yard packing up: not at the swap, our stage's next frame). STAND-IN: our construction queue only
+	(RA3ConstructionQueue, PACK_REFUND's). (E260 12-14, the 51st round's: R51-80 = R51E-62, 6DA9A0 gives back what was paid (+0x68, type 9,
+	no cap) for an item not finished or finished and not put down, 7ABA60(..., 3) for one put down unpacking with ACTIVATE_AFTER_UNPACK,
+	nothing for one without, E2 + E1: our cancelAll's way, the refund made final; its stop at an item neither 1 nor 2, the original's
+	quirk, meets no item of ours). =1 (or GGC_RA3_PACK_REFUND_OLD=1): at the swap, as before */
+static Bool packRefundTriggerOn()
+{
+	const char *packOld = GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_OLD");
+	return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_TRIGGER_OLD")) && !(packOld != nullptr && packOld[0] == '1');
+}
+/// (E218, REPLACE_STRUCT_GATE) a ReplaceSelf looks for room: what it becomes is a STRUCTURE (=1: its CHECK_BUILD_ASSISTANT)
+static Bool replaceNeedsRoom( const RA3SpecialAbilityUpdateModuleData *d )
+{
+	if (d->m_weapon != nullptr && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf())
+		return FALSE; // Uprising ProjectileReplaceSelfSpecialAbility leaps to target first
+	if (!replaceStructGateOn())
+		return (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CHECK_BUILD_ASSISTANT) != 0;
+	const ThingTemplate *tt = d->m_replaceWith.empty() ? nullptr : TheThingFactory->findTemplate(d->m_replaceWith.front());
+	return isPlacedLikeStructure(tt);
+}
+/// (E218, REPLACE_TRIGGER_BUSY) 7DB8D0's steps 1 and 3 on its unit: UNPACKING (as its stage begins), the busy time
+static void replaceTriggerBusy( Object *obj, const RA3SpecialAbilityUpdateModuleData *d, UnsignedInt now, Bool stage )
+{
+	if (!replaceTriggerBusyOn())
+		return;
+	if (stage)
+		RA3WeaponStatuses::set(obj, "UNPACKING", TRUE);
+	AIUpdateInterface *ai = obj->getAI();
+	const UnsignedInt unpackFrames = ra3ReplaceUnpackFramesOf(d);
+	const Bool busy = ai != nullptr && unpackFrames > 0;
+	if (busy)
+		RA3AIUpdateInterface::fromAI(ai)->ra3StartBusy(now + unpackFrames);
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s: its trigger's unit: %s%s till %u\n", now, obj->getTemplate()->getName().str(),
+			stage ? "UNPACKING, " : "", busy ? "busy" : "not busy", busy ? now + unpackFrames : now);
+}
+/** OpenCNC (rules 4, E239 12-12, the third cycle's group 2 no. 12 ASSEMBLE_BUSY: E218-ASM's engineer half; t50e W-b = R50T-12, E3: the
+	trace's 1215 / 1220 / 1223; 7C6690's machine code, E2) GGC_RA3_ASSEMBLE_BUSY_OLD: AssembleStructure (the Soviet combat engineer's
+	bunker) puts its building up and is over in that frame (773E10 twice: finish, giveCommandBack), its unit TEMPORARILY_BUSY (7AE860(8,
+	now + frames) with BusyDuringAssembly: ra3StartFreeze, our stand-in for that disabled type: a command meanwhile kept in the one slot,
+	the last one wins, given at the deadline's AI update, 7DA0D9; t50e: 1215's three moves kept, the last one given at +150) and
+	ModelConditionsOnAssembly timed for the same frames (734FC0: setTimedCondition). =1: the HEAD's (the ability waits in STATE_ASSEMBLE
+	till the building is finished, its unit HELD and idle meanwhile, then given its command back) */
+static Bool assembleBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_BUSY_OLD")); }
+/** OpenCNC (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10 = R50B-16 / R50B-17, E2: 7DB8D0 puts 162 on before any
+	room test, 784C90 takes it off at the ability's end) GGC_RA3_REPLACE_NOROOM_UNPACK_OLD: a no-room trigger (REPLACE_STRUCT_GATE) puts
+	UNPACKING on its unit too, off at our end in the same update (STAND-IN: the original's end after a no-room trigger, E0). =1: none */
+static Bool replaceNoRoomUnpackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_NOROOM_UNPACK_OLD")); }
+/** OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 REPLACE_NOROOM_PACK: R51-23 = R51B-89, r51_result_B-cont2 23-2: no room, 7DB8D0
+	leaves +0xC9 0, 7D9670 goes to 773A60, whose ability machine (8107C0) runs 101 Trigger -> 102 Pack (PackTime: the Allied MCV 2 s, the
+	Japanese barracks core 3 s) -> 103 Finish; then 773DD1 calls 784C90(1, 0): +0xC9 0, its 2nd argument (quiet) 0, +0x9D (never written)
+	0 -> 6EB220, the announcer's "no room" (event 0x17, the local player's), 162 off, 773E10; E2 + E1 for the machine's order)
+	GGC_RA3_REPLACE_NOROOM_PACK_OLD: under REPLACE_STRUCT_GATE's way a no-room trigger leaves the ability on for its PackTime
+	(STATE_NOROOM_PACK: its unit in 96, UNPACKING on with REPLACE_NOROOM_UNPACK), then the announcer, UNPACKING off (finish), the end;
+	a command or the cold meanwhile calls it off quietly (callOff, ra3CancelForFreeze: 102 Pack's). This replaces REPLACE_NOROOM_UNPACK's
+	STAND-IN (the end in the trigger's update). (E274 12-18, R52-16, t52a 17637->17667, E3 + E2: end at trigger + PackTime and no command
+	given back on ReplaceSelf confirmed exact -- promoted final; packing conditions / BUSY_DURING_PACK unused on MCV / cores).
+	=1: the end in the trigger's update, as before */
+static Bool replaceNoRoomPackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_NOROOM_PACK_OLD")); }
+
+
 //-------------------------------------------------------------------------------------------------
 /** Its special power: at a unit, a place, or none (around itself). Not while it is still at the last one. */
 //-------------------------------------------------------------------------------------------------

@@ -19,9 +19,10 @@
 // FILE: RA3WeaponSounds.h ////////////////////////////////////////////////////////////////////////
 // OpenCNC (Red Alert 3, R5.12): the sounds of Red Alert 3's weapons besides FireSound (the engine's, once a shot):
 // FireSoundPerClip, once a clip (the first shot of it: the conscript's burst); FiringLoopSound, while the weapon fires
-// (the Hammer tank's leech beam, the Cryocopter's beam): started at a shot, stopped when the attack ends, when the
-// weapon has not fired for half a second past when it could have, when it reloads if it stops then
-// (RA3FiringLoopSoundStopsOnReload), when the object dies. Sounds only: nothing here touches the logic.
+// (the Hammer tank's leech beam, the Cryocopter's beam). FIRING_LOOP (6F9070, 6DC190, 7BDF60; E1): each weapon its own, begun
+// with its PreFire or its Fire unless it still plays; it ends once the weapon is ready and asked for no shot, and as it
+// reloads (not with FiringLoopSoundContinuesDuringReload); ours too, when the object dies. GGC_RA3_FIRING_LOOP_OLD=1: one an
+// object, begun at a shot, ended with the attack or a while after the last shot. Sounds only: nothing here touches the logic.
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -33,7 +34,9 @@ namespace RA3WeaponSounds
 {
 /// a shot of the object's weapon (FiringTracker::shotFired)
 void shotFired(const Object *obj, const Weapon *weapon);
-/// its firing loops stop (its attack ended)
+/// a PreFire of the object's weapon begins (RA3Weapon::preFireWeapon)
+void preFires(const Object *obj, const Weapon *weapon);
+/// its firing loops stop (its attack ended): GGC_RA3_FIRING_LOOP_OLD=1 only
 void stop(const Object *obj);
 /// each frame: the loops of the dead and of the weapons that stopped firing stop
 void update();

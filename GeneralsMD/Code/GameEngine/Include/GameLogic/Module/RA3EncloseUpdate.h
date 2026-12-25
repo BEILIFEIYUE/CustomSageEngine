@@ -61,8 +61,13 @@ public:
 	/// (7D8EA0, 7D8C40, 7A0900 E1 + E2) the dome an object was in at that dome's last look, every frame; INVALID_ID: none.
 	/// GGC_RA3_ENCLOSE_ZONE_OLD=1: no looks, always none
 	static ObjectID zoneOf(const Object *obj);
+	/// (7C9DE0) put somewhere at once: the zone of the dome there, if there is one, till the domes look again
+	static void isPut(const Object *obj);
 	/// (7D1670 E1) whether the place is in another zone than the object, FALSE with no dome up; dome: the place's (INVALID_ID: outside)
 	static Bool placeInOtherZone(const Object *obj, const Coord3D &place, ObjectID *dome = nullptr);
+	/// (6E6BE0, 5B8550, E1 + E2) a PropBody's zone is a number of its own, 999999, and no dome gives it another: most bombs, shells and torpedoes.
+	/// GGC_RA3_PROP_DOME_OLD=1: FALSE, as any other
+	static Bool standsApart(const Object *obj);
 	static Bool zonesOn();	///< GGC_RA3_ENCLOSE_ZONE_OLD not 1, Red Alert 3's or Uprising's game
 	/// (7A0900, 7D0C10: 985EC0, E1 + E2) how far its zone goes: its ring's inner radius
 	Real reach() const;

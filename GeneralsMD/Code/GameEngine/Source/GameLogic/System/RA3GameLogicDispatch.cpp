@@ -45,6 +45,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3CollectState.h"
+#include "GameLogic/RA3AllySignals.h"
 #include "GameLogic/RA3Commands.h"
 #include "GameLogic/RA3Formation.h"
 #include "GameLogic/RA3GroupOrders.h"
@@ -265,7 +266,7 @@ static Bool goesToAlly( GameMessage::Type type, const Player *player, const std:
 	static const Int s_garrison = RA3GameObjectTemplate::kindOfBit( "GARRISON" );
 	const Object *first = TheGameLogic->findObjectByID( ids.front() );
 	if (first == nullptr || !RA3GameObjectTemplate::of( first->getTemplate() ).hasKindOfBit( s_garrison ) || first->getContain() == nullptr
-		|| first->getTeam() == nullptr || first->getTeam()->getRelationship( player->getDefaultTeam() ) != ALLIES)		// (6FB960)
+		|| first->getTeam() == nullptr || first->getTeam()->getRelationship( RA3Player::givenTeam( player ) ) != ALLIES)		// (6FB960)
 		return FALSE;
 	const ContainedItemsList *inside = first->getContain()->getContainedItemsList();
 	return inside != nullptr && std::any_of( inside->begin(), inside->end(), [player]( const Object *passenger )
@@ -391,6 +392,16 @@ static Bool refusedPlace( GameMessage::Type type, GameMessage *msg, const Player
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (RA3CommandXlat::noteTarget) where what is meant stood when he last saw it; nullptr: he saw the thing itself
+static const Coord3D *rememberedPlace( GameMessage *msg, Int i )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FOG_ORDER_OLD");
+	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1') || msg->getArgumentCount() <= i || msg->getArgumentDataType( i ) != ARGUMENTDATATYPE_LOCATION)
+		return nullptr;
+	return &msg->getArgument( i )->location;
+}
+
+//-------------------------------------------------------------------------------------------------
 /// 4F23E0: the orders of a selection that are no move (RA3GroupOrders). FALSE: Command & Conquer 3, or their switches: the shared cases
 static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std::vector<ObjectID> &ids, const Player *player )
 {
@@ -406,14 +417,24 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std:
 	{
 		case GameMessage::MSG_DO_ATTACK_OBJECT:
 		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
+		{
 			if (!RA3GroupOrders::attacksOwn())
 				return FALSE;
-			if (Object *victim = objectAt( 0 ))
+			// (4F4354-4F43A7, 8498C0, 4D5A10; E2) one he only remembers: attacked if it is there and still his enemy's, else they walk to where it was
+			Object *victim = objectAt( 0 );
+			const Coord3D *seenAt = rememberedPlace( msg, 1 );
+			if (victim != nullptr && (seenAt == nullptr || player->getRelationship( victim->getTeam() ) == ENEMIES))
 			{
 				releaseTemporaryLocks( ids );
 				RA3GroupOrders::attack( ids, victim, type == GameMessage::MSG_DO_FORCE_ATTACK_OBJECT, player );
 			}
+			else if (seenAt != nullptr)
+			{
+				releaseTemporaryLocks( ids );
+				RA3GroupOrders::order( ids, *seenAt, RA3GroupOrders::MOVE );
+			}
 			return TRUE;
+		}
 		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND:
 			if (!RA3GroupOrders::attacksOwn() || RA3GameLogic::get()->forceAttackKeepsToPrimaryWeapon())
 				return FALSE;
@@ -440,6 +461,11 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std:
 			{
 				releaseTemporaryLocks( ids );
 				RA3GroupOrders::enter( ids, target );
+			}
+			else if (const Coord3D *seenAt = rememberedPlace( msg, 2 ))		// (4F3E26-4F3E83: it is gone)
+			{
+				releaseTemporaryLocks( ids );
+				RA3GroupOrders::order( ids, *seenAt, RA3GroupOrders::MOVE );
 			}
 			return TRUE;
 		case GameMessage::MSG_EVACUATE:
@@ -524,6 +550,13 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 		case GameMessage::MSG_RA3_RALLY:
 		{
 			RA3Commands::execute(msg, player);
+			break;
+		}
+		case GameMessage::MSG_RA3_SIGNAL:
+		case GameMessage::MSG_RA3_SIGNAL_REMOVE:
+		case GameMessage::MSG_RA3_SIGNAL_TEXT:
+		{
+			RA3AllySignals::execute(msg, player);
 			break;
 		}
 		// (4F23E0's cases 532, 533, 534, 535: RA3GroupOrders) FALSE: Command & Conquer 3, or their switches: the shared cases
@@ -732,7 +765,7 @@ static Bool canInherit( const Player *from, Player *to )
 {
 	if (to == nullptr || to->getPlayerIndex() == from->getPlayerIndex())
 		return FALSE;
-	const Bool friends = from->getRelationship( to->getDefaultTeam() ) == ALLIES && to->getRelationship( from->getDefaultTeam() ) == ALLIES;
+	const Bool friends = from->getRelationship( RA3Player::givenTeam( to ) ) == ALLIES && to->getRelationship( RA3Player::givenTeam( from ) ) == ALLIES;
 	return friends && !TheVictoryConditions->hasSinglePlayerBeenDefeated( to );
 }
 

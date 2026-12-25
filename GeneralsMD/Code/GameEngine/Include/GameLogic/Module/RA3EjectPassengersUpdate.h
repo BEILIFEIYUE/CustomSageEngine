@@ -36,8 +36,7 @@
 
 #pragma once
 
-#include "GameLogic/Module/RA3SpecialPowerModule.h"
-#include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 
 #include <vector>
 
@@ -45,11 +44,13 @@ class SageFXList;
 class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
-class RA3EjectPassengersUpdateModuleData : public UpdateModuleData
+class RA3EjectPassengersUpdateModuleData : public RA3SpecialAbilityUpdateModuleData
 {
 public:
-	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
-	Real m_startAbilityRange = 0.0f;    ///< 0: anywhere
+	/// 0: anywhere
+	void setRange( Real range ) { m_oldRange = range; m_startAbilityRange = range > 0.0f ? range : 10000000.0f; }
+
+	Real m_oldRange = 0.0f;
 	UnsignedInt m_timePerPassenger = 30;
 	Real m_speed = 10.0f;               ///< per Red Alert 3 frame
 	Real m_height = 100.0f;
@@ -61,13 +62,11 @@ public:
 	Bool m_runOffMapWhenDone = FALSE;   ///< OpenCNC (RAU +288 RunOffMapWhenDone)
 	Bool m_ignoreTargetLocation = FALSE; ///< OpenCNC (RAU +289 IgnoreTargetLocation)
 
-	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (the BUSY package, B4) Options' bits (AbilityOptions; for M-13)
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3EjectPassengersUpdate : public UpdateModule,
-                                 public RA3SpecialPowerUpdateInterface
+class RA3EjectPassengersUpdate : public RA3SpecialAbilityUpdate
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3EjectPassengersUpdate, "RA3EjectPassengersUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3EjectPassengersUpdate, RA3EjectPassengersUpdateModuleData )
@@ -79,16 +78,15 @@ public:
 	// RA3SpecialPowerUpdateInterface
 	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
-	virtual Bool isSpecialAbility() const override { return TRUE; }
-	virtual Bool isSpecialPower() const override { return TRUE; }
-	virtual Bool isActive() const override { return m_state != STATE_IDLE || !m_flying.empty(); }
-	virtual Bool isPowerCurrentlyInUse() const override { return m_state != STATE_IDLE; }
-	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3EjectPassengersUpdateModuleData()->m_specialPowerTemplate == sp; }
+	virtual Bool isActive() const override { return ownMachine() ? RA3SpecialAbilityUpdate::isActive() : m_state != STATE_IDLE || !m_flying.empty(); }
+	virtual Bool isPowerCurrentlyInUse() const override { return ownMachine() ? RA3SpecialAbilityUpdate::isPowerCurrentlyInUse() : m_state != STATE_IDLE; }
+	virtual Bool isPrepared() override;
 
 	virtual Bool ra3CanUseAt( const Coord3D *at, Real angle ) const override;
 
 	virtual UpdateSleepTime update() override;
-	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual DisabledMaskType getDisabledTypesToProcess() const override
+	{ return ownMachine() && m_flying.empty() ? RA3SpecialAbilityUpdate::getDisabledTypesToProcess() : DISABLEDMASK_ALL; }
 	virtual void onDelete() override;
 
 	static Bool hiddenFlight();   ///< (GGC_RA3_EJECT_HIDDEN=1: those in the air hidden, as before)
@@ -101,7 +99,12 @@ public:
 	static Bool ra3Falls( const Object *obj );
 	void callOffOnCommand();      ///< OpenCNC (0x773E10): cancel active/blocked eject sequence when unit receives a new command
 
+protected:
+	virtual Bool ownMachine() const override { return kindsOn(); }
+	virtual Bool countsAsAbility() const override { return ownMachine(); }
+
 private:
+	// (what follows but the flights, the angle and the frame of the next one: the old way's)
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_FACE, STATE_EJECTING };
 	struct Flying
 	{
@@ -124,12 +127,17 @@ private:
 	void handOffOrphanedFlights();
 	void moveFlying(Object *passenger, const Flying &f, UnsignedInt now) const;
 
+	void stepFlights();
+	void leaveMap();
+	UpdateSleepTime stepOld();
+	Bool startOld( const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *at );
 	Bool ejectOne();
 	void land(Object *passenger, const Coord3D &pos);
 
+	Bool m_ranOff = FALSE;				///< (+196) told to leave the map
 	Int m_state;
 	Bool m_targeted;
-	Coord3D m_targetPos;
+	Coord3D m_placeOld;
 	UnsignedInt m_nextEject;
 	UnsignedInt m_ejected;        ///< this time
 	Bool m_moving;

@@ -456,6 +456,77 @@ Bool RA3JetAIUpdate::isAllowedToMoveAwayFromUnitOld() const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3JetAIUpdate::chooseLocomotorSetOld(LocomotorSetType wst)
+{
+	const RA3JetAIUpdateModuleData* d = getRA3JetAIUpdateModuleData();
+	if (!getFlag(ALLOW_AIR_LOCO))
+	{
+		wst = LOCOMOTORSET_TAXIING;
+	}
+	else if (m_attackLocoExpireFrame != 0)
+	{
+		wst = d->m_attackingLoco;
+	}
+	else if (getFlag(USE_SPECIAL_RETURN_LOCO))
+	{
+		wst = d->m_returningLoco;
+	}
+	return RA3AIUpdateInterface::chooseLocomotorSet(wst);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3JetAIUpdate::getProducerLocationOld()
+{
+	if (getFlag(HAS_PRODUCER_LOCATION))
+		return;
+
+	Object* jet = getObject();
+	Object* airfield = TheGameLogic->findObjectByID( jet->getProducerID() );
+	if (airfield == nullptr)
+		m_producerLocation = *jet->getPosition();
+	else
+		m_producerLocation = *airfield->getPosition();
+
+	/*
+		if we aren't allowed to fly, then we should be parked (or at least taxiing),
+		which implies we have a parking place reserved. If we don't, it's probably
+		because we were directly spawned via script (or directly placed on the map).
+		So, check to see if we have no parking place, and if not, quietly enable flight.
+	*/
+	ParkingPlaceBehaviorInterface* pp = getPP(jet->getProducerID());
+	if (!pp || !pp->hasReservedSpace(jet->getID()))
+	{
+		friend_setAllowAirLoco(true);
+		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+		ra3BornHover(this, jet, airfield);	// (S-E2b W-3d) a drone its master made: it rises from where it is made, then hovers
+	}
+	else
+	{
+		friend_setAllowAirLoco(false);
+		chooseLocomotorSet(LOCOMOTORSET_TAXIING);
+	}
+
+	setFlag(HAS_PRODUCER_LOCATION, true);
+
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3JetAIUpdate::privateGetRepairedOld( Object *repairDepot, CommandSourceType cmdSource )
+{
+	// we are already landing. just ignore it.
+	if (getFlag(LANDING_IN_PROGRESS))
+		return;
+
+	// sanity, if we can't get repaired from here get out of here
+	if( TheActionManager->canGetRepairedAt( getObject(), repairDepot, cmdSource ) == FALSE )
+		return;
+
+	// dock with the repair depot
+	doLandingCommand( repairDepot, cmdSource );
+
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3JetAIUpdate::leaveHangarOld( Object *ignoreObject, CommandSourceType cmdSource )
 {
 	getStateMachine()->clear();
@@ -719,6 +790,7 @@ void RA3JetAIUpdate::aiDoCommandOld(const AICommandParms* parms)
 /// the switches' ways alone need an update of its own (ra3StepsAsBase)
 UpdateSleepTime RA3JetAIUpdate::update()
 {
+	ra3AnswerCall();
 	return ra3StepsAsBase() ? RA3AIUpdateInterface::update() : isOwn() ? ra3OldStep() : updateOld();
 }
 

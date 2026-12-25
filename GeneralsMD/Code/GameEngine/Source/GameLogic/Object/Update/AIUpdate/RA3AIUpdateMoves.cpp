@@ -395,9 +395,16 @@ void RA3AIUpdateInterface::lookForPath( Int kind, const char *note, const Coord3
 		setQueueForPathTime( 2 * LOGICFRAMES_PER_SECOND );
 		if (kind == ATTACK)
 			setLocomotorGoalNone();
+		// (7A96B0 ends in 6EFA70, E1: AI+1072 off too) it waits for no path: the state that asked fails at its next step (8084B0, 7F0860).
+		// The path is asked for once more all the same (7A9870: update). GGC_RA3_SAFE_WAIT_OLD=1: it stands the two seconds
+		else if (ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_SAFE_WAIT_OLD") ))
+			destroyPath();
 		return;
 	}
 	UnitTrace::pathRequest( getObject(), note, to );
+	// (7A9510 -> 796500 -> 786C80, E1) an attack's answer comes in the call unless it takes a search
+	if (kind == ATTACK && ra3AttackAnsweredNow() && RA3Pathfinder::get()->ra3ServeNow( getObject()->getID() ))
+		return;
 	TheAI->pathfinder()->queueForPath( getObject()->getID() );
 }
 
@@ -413,6 +420,12 @@ void RA3AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D *
 /// 7A9650 (E1), kind 3: the place, no target; at once
 void RA3AIUpdateInterface::requestApproachPath( Coord3D *destination )
 {
+	// (7A9510, E1) one that does not go on the ground: as any other way (786940), and in the call too. GGC_RA3_ATTACK_NOW_OLD=1: in the queue, as before
+	if (!isDoingGroundMovement() && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_ATTACK_NOW_OLD") ))
+	{
+		requestPath( destination, FALSE );
+		return;
+	}
 	m_requestedDestination = *destination;
 	m_requestedVictimID = INVALID_ID;
 	m_isFinalGoal = TRUE;
@@ -543,6 +556,10 @@ Bool RA3AIUpdateInterface::computeQuickPath( const Coord3D *destination )
 	m_ra3Push.blockedMark = FALSE;
 	if (!obj->isKindOf( KINDOF_NO_COLLIDE ))
 		TheAI->pathfinder()->moveAllies( obj, m_path );
+	// (70D310 -> 6988B0, 6B3100) and its end is claimed, as any path's that gets there. GGC_RA3_QUICKPATH_CLAIM_OLD=1: not, as before
+	const PathNode *end = m_path->getLastNode();
+	if (end != nullptr && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_QUICKPATH_CLAIM_OLD") ))
+		RA3Pathfinder::get()->updateGoalOfOrder( obj, end->getPosition(), end->getLayer() );
 	return TRUE;
 }
 
@@ -599,6 +616,10 @@ void RA3AIUpdateInterface::ra3ComputeApproachPath( PathfindServicesInterface *pa
 	m_ra3PathFromSearch = partial;
 	m_ra3ExtendNow = partial && cut;
 	m_ra3ExtendGoal = m_requestedDestination;
+	// (70D310, E2: the locomotor's flag 0x40) whatever path was asked for, its end is the very place asked for if the locomotor is to be exact; before the
+	// curve and the claim. GGC_RA3_APPROACH_EXACT_OLD=1: the end of the search's, as before
+	if (m_ra3CurLocomotor != nullptr && m_ra3CurLocomotor->isUltraAccurate() && !Sage::tiberiumGame() && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_APPROACH_EXACT_OLD") ))
+		m_path->updateLastNode( &m_requestedDestination );
 	if (cut && RA3Pathfinder::ra3Ring1On())
 	{
 		m_ra3ExtendNow = TRUE;

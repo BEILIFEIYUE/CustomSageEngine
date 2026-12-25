@@ -896,6 +896,7 @@ const StateDef *stateOf(const Sage::Asset *asset)
 		tactic.leashSlack = t.real("CombatLeashSlack", 1.5f);
 		tactic.updateTime = t.real("UpdateTime", 1.0f);
 		tactic.useTransports = t.boolean("UseTransports", true);
+		tactic.view = t;
 		tactic.useAesthetics = t.boolean("UseAestheticsManager");
 		tactic.patrolIdleTime = t.real("AestheticsManagerPatrolIdleTime");
 		tactic.harvesterDistance = t.real("AestheticsManagerMinDistanceFromHarvester");
@@ -985,6 +986,8 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 		return nullptr;
 	}
 	std::unique_ptr<Personality> p(new Personality);
+	// (the schema's, E2) where a field is not in the data. Command & Conquer 3's and Kane's Wrath's have not all of these: as they were for them
+	const Bool others = Sage::tiberiumGame();
 	p->asset = asset;
 	p->view = v;
 	p->name = asset->instanceName();
@@ -1032,7 +1035,7 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 		}
 	for (const Sage::XmlView &e : v.list("UnitCap"))
 		if (e.flag("Difficulty", difficulty))
-			p->unitCap = e.integer("Cap", -1);
+			p->unitCap = e.integer("Cap", 100);
 	for (const Sage::XmlView &e : v.list("BuildDelay"))
 		if (e.flag("Difficulty", difficulty))
 			p->buildDelay = e.real("Delay");
@@ -1088,15 +1091,15 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 	p->coopPersonality = v.boolean("CoopPersonality");
 	p->canBuildInAlliedBuildRadii = v.boolean("CanBuildInAlliedBuildRadii");
 	p->handleNoPower = v.flag("EmergencyManagerHandleNoPowerAtDifficulty", difficulty);
-	p->secondsTillTargetsExpire = v.real("SecondsTillTargetsExpire", 14.0f);
-	p->buildTechEfficiencyThreshold = v.real("BuildTechEfficiencyThreshold");
-	p->buildTechMinPowerAdvantage = v.real("BuildTechMinPowerAdvantage");
-	p->buildExtraFactoryMinTime = v.real("BuildExtraFactoryMinTime");
-	p->maxStrategicTargets = v.integer("MaxStrategicTargets", 20);
-	p->assaultBeaconRadius = v.real("AssaultBeaconRadius", 250.0f);
-	p->holdObjectBeaconRadius = v.real("HoldObjectBeaconRadius", 200.0f);
-	p->holdPositionBeaconRadius = v.real("HoldPositionBeaconRadius", 250.0f);
-	p->coopMonitorUpdateTime = v.real("CoopMonitorUpdateTime", 1.0f);
+	p->secondsTillTargetsExpire = v.real("SecondsTillTargetsExpire", others ? 14.0f : 15.0f);
+	p->buildTechEfficiencyThreshold = v.real("BuildTechEfficiencyThreshold", others ? 0.0f : 0.5f);
+	p->buildTechMinPowerAdvantage = v.real("BuildTechMinPowerAdvantage", others ? 0.0f : 1.1f);
+	p->buildExtraFactoryMinTime = v.real("BuildExtraFactoryMinTime", others ? 0.0f : 240.0f);
+	p->maxStrategicTargets = v.integer("MaxStrategicTargets", others ? 20 : 32);
+	p->assaultBeaconRadius = v.real("AssaultBeaconRadius", others ? 250.0f : 300.0f);
+	p->holdObjectBeaconRadius = v.real("HoldObjectBeaconRadius", others ? 200.0f : 300.0f);
+	p->holdPositionBeaconRadius = v.real("HoldPositionBeaconRadius", others ? 250.0f : 300.0f);
+	p->coopMonitorUpdateTime = v.real("CoopMonitorUpdateTime", others ? 1.0f : 5.0f);
 	p->structureSaveChance = difficulty == DIFFICULTY_EASY ? v.real("StructureSaveChanceEasy")
 	                       : difficulty == DIFFICULTY_MEDIUM ? v.real("StructureSaveChanceMedium")
 	                       : v.real("StructureSaveChanceHard");
@@ -1110,14 +1113,14 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 		if (e.flag("Difficulty", difficulty))
 		{
 			p->unitChoiceShape = e.integer("Shape");
-			p->unitChoiceStdDev = e.real("StandardDeviation", 0.25f);
+			p->unitChoiceStdDev = e.real("StandardDeviation", 1.0f);
 		}
 	for (const Sage::XmlView &e : v.list("UnitBuilderUnitChoiceStrategyAdaptive"))
 		if (e.flag("Difficulty", difficulty))
 		{
-			p->adaptiveMinEff = e.real("MinEffectiveness");
-			p->adaptiveMaxEff = e.real("MaxEffectiveness", 1.0f);
-			p->adaptiveMinStdDev = e.real("MinStandardDeviation");
+			p->adaptiveMinEff = e.real("MinEffectiveness", 0.5f);
+			p->adaptiveMaxEff = e.real("MaxEffectiveness", 0.5f);
+			p->adaptiveMinStdDev = e.real("MinStandardDeviation", 0.5f);
 			p->adaptiveMaxStdDev = e.real("MaxStandardDeviation", 0.5f);
 		}
 	for (const Sage::XmlView &e : v.list("UnitBuilderEvaluationDelayRange"))
@@ -1125,7 +1128,7 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 		{
 			p->unitEvalMinDelay = e.real("MinDelay");
 			p->unitEvalMaxDelay = e.real("MaxDelay");
-			p->useAllAvailableQueues = e.boolean("UseAllAvailableQueues");
+			p->useAllAvailableQueues = e.boolean("UseAllAvailableQueues", TRUE);
 		}
 	const Personality *out = p.get();
 	c.personalities[key] = std::move(p);
@@ -1163,6 +1166,22 @@ const Sage::Asset *personalityForSide(const Sage::Asset *asset, const char *side
 			if (const Sage::Asset *p = m.ref("Personality"))
 				return p;
 	return asset;
+}
+
+const std::vector<const ThingTemplate *> &wallPieces()
+{
+	static std::vector<const ThingTemplate *> walls;
+	static UnsignedInt generation = ~0u;
+	if (generation != dataGeneration())
+	{
+		generation = dataGeneration();
+		walls.clear();
+		for (const Sage::XmlView &v : all("ArmyDefinition"))
+			if (const ThingTemplate *wall = thingOf(v.id("WallPiece")))
+				if (std::find(walls.begin(), walls.end(), wall) == walls.end())
+					walls.push_back(wall);
+	}
+	return walls;
 }
 
 const Army *army(const char *side)
@@ -1439,7 +1458,12 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		a.updateObject = thingOf(info.id("UpdateObject"));    // (rules 4, E149 12-05, spec E) the magnetic satellite's beam
 		a.maxUpdatables = a.hasMaxUpdatables ? info.integer("MaxUpdatables") : 0;
 		if (const Sage::Asset *nextCmd = info.ref("NextLogicCommand"))
+		{
 			a.nextLogicCommand = nextCmd->instanceName();
+			const Sage::XmlView next = Sage::XmlView::of(nextCmd, layout());
+			const Sage::Asset *its = next.valid() ? next.ref("SpecialPower") : nullptr;
+			a.nextPower = its ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(its->instanceName(), mgr->game()) : nullptr;
+		}
 		a.objectFilter.compile(info.child("ObjectFilter"));
 		const Sage::XmlView w = info.child("SpecialPowerWeapon");
 		if (w.valid())
@@ -1476,12 +1500,48 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 					if (ai.valid())
 					{
 						state.hint = ai.getInt("ToggleHint", TH_DEFAULT);
+						const auto number = [&ai](const char *name) {
+							ToggleStateDef::Optional o;
+							o.given = ai.has(name);
+							o.value = o.given ? ai.getNumber(name, 0.0f) : 0.0f;
+							return o;
+						};
+						const auto bits = [&ai](const char *name) {
+							const std::vector<uint32_t> words = ai.has(name) ? ai.getFlags(name, 1) : std::vector<uint32_t>();
+							return words.empty() ? 0u : static_cast<UnsignedInt>(words[0]);
+						};
+						state.hasInfo = TRUE;
+						state.powerAbove = number("UseOnlyWhenPowerAdvantageIsAbove");
+						state.powerBelow = number("UseOnlyWhenPowerAdvantageIsBelow");
+						state.costAbove = number("UseOnlyWhenCostAdvantageIsAbove");
+						state.costBelow = number("UseOnlyWhenCostAdvantageIsBelow");
+						state.notFarther = number("NeverUseWhenFurtherThanNUnitsFromTarget");
+						state.notNearer = number("NeverUseWhenCloserThanNUnitsFromTarget");
+						state.healthAbove = number("NeverUseWhenHealthIsBelow");
+						state.maxZ = number("MaxZDifferenceFromTarget");
+						state.neverInStates = bits("NeverUseInState");
+						state.neverInTasks = bits("NeverUseDuringTask");
+						state.notWhenClear = ai.getBool("NeverUseWhenClear");
+						state.mustSee = ai.getBool("EnemyMustBeInVisionRange");
+						state.lookAhead = number("SelfDefenseDamageLookAheadTime");
+						state.lookBehind = number("SelfDefenseDamageLookBehindTime");
+						state.damagePart = number("SelfDefenseDamageFraction");
+						if (const Sage::Asset *upgrade = tokenRef(ai, "LeechWeaponUpgrade", "UpgradeTemplate"))
+							state.leechUpgrade = upgradeOf(upgrade->instanceId);
+						state.leechTargetPart = ai.getNumber("LeechWeaponTargetHealthFraction", 0.1f);
+						state.leechBySecondary = ai.has("LeechWeaponSOLModuleId");
+						state.stealthsOthers = ai.has("StealthOthersInvisibilityModuleId");
 						const Sage::TokenObject sw = ai.object("StateWeapon");
 						if (sw.valid())
 						{
 							state.weapon = weaponOf(tokenRef(sw, "Weapon", "WeaponTemplate"));
 							state.totalValue = sw.getInt("TotalValueGreaterThan");
 							state.hysteresis = sw.getFloat("ToggleRangeHysteresis");
+							state.disabling = sw.getBool("IsDisablingAttack");
+							state.affectsFriendlies = sw.getBool("AffectsFriendlies");
+							state.affectsSelf = sw.getBool("AffectsSelf");
+							state.atTarget = sw.getInt("AoeAttackEmanationLocation") == 1;
+							state.forcesTarget = sw.getBool("ToggleShortRangeTargetForcesTarget");
 						}
 						state.otherAttackers = ai.getInt("NumOtherAttackersOnTarget", 1);
 						state.leechOn = ai.getNumber("LeechHealthActivatePowerAdvantage", 1.7f);
@@ -1527,9 +1587,9 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7 / inf44: r44_result_C 3-(a), E1; GGC_RA3_INFORM_TARGET_OLD) see the header. The
 	* incoming records (7648F0: {firer, weapon, damage, now + earliest, now + latest}; 74D850 drops those whose latest is past;
-	* 74D930 drops the firer's when it hits, STAND-IN: the firer's first, its weapon's template not compared; 74D8D0 sums those
+	* 74D930 drops the firer's first of that weapon when it hits; 74D8D0 sums those
 	* that arrive within the window); the damage taken (768FF0: {amount, frame}, not an instant weapon's with InstantWeaponsOnly;
-	* 752050 sums those within the window; dropped past TimeToTrack, STAND-IN: the original's drop E0). Every 300 frames the
+	* 752050 sums those within the window; dropped past TimeToTrack, 751F60). Every 300 frames the
 	* objects gone or with nothing kept are forgotten. Cleared with resetData */
 //-------------------------------------------------------------------------------------------------
 namespace
@@ -1560,10 +1620,10 @@ Bool trackDiag()
 	return on;
 }
 
-/// TimeToTrack in frames (the original's ceil(15 x s); our logic runs at the original's 15 frames a second)
+/// (751F60) TimeToTrack in whole frames
 UnsignedInt trackFrames(Real seconds)
 {
-	return seconds > 0.0f ? static_cast<UnsignedInt>(static_cast<Int>(ceilf(seconds * 15.0f))) : 0u;
+	return seconds > 0.0f ? static_cast<UnsignedInt>(static_cast<Int>(seconds * LOGICFRAMES_PER_SECOND)) : 0u;
 }
 
 void pruneTracked(Tracked &t, const DamageTracking &d, UnsignedInt now)
@@ -1594,6 +1654,12 @@ Bool informTargetNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_INFORM_TARGET_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool trackAnyDamage()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TRACK_DAMAGE_OLD");
+	return informTargetNew() && !Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
 }
 
 Bool campaignSkirmishAINew()
@@ -1693,6 +1759,15 @@ const SkAIInfo &skaiOf(const ThingTemplate *t)
 	s.overrideDps = s.hasOverrideDps ? info.getFloat("ConquerMetricsOverrideDPS") : 0.0f;
 	s.dodgeSafetyDistance = info.getFloat("DodgeSafetyDistance", 300.0f);
 	s.combatUnit = info.getBool("UnitBuilderStandardCombatUnit");
+	s.containedProvideWeapon = info.getBool("ContainedMembersProvideWeapon");
+	s.canFireUpCliffs = info.getBool("CanFireUpCliffs");
+	s.targetDuringCrush = info.getBool("TargetDuringCrush");
+	s.doesSecondaryDamage = info.getBool("DoesSecondaryDamage");
+	s.crushSpeedBonus = info.getFloat("CrushSpeedBonus", 0.0f);
+	s.hasInnerDistance = info.has("OverrideInnerDistanceToTarget");
+	s.innerDistance = s.hasInnerDistance ? info.getFloat("OverrideInnerDistanceToTarget") : 0.0f;
+	s.hasOuterDistance = info.has("OverrideOuterDistanceToTarget");
+	s.outerDistance = s.hasOuterDistance ? info.getFloat("OverrideOuterDistanceToTarget") : 0.0f;
 	s.blockIfCannotRebuild = info.getBool("BlockIfUnpackTargetBuildingCannotBeRebuilt", true);
 	s.location = info.getInt("BaseBuildingLocation");
 	s.rotation = info.getFloat("AdditionalRotation");
@@ -1703,8 +1778,15 @@ const SkAIInfo &skaiOf(const ThingTemplate *t)
 	tokenStatuses(info, "DodgingRequiredObjectStatus", s.dodgingReqStatus, s.dodgingReqEngineStatus);
 	s.dodgeWithUnits.compileToken(info.object("DodgeWithUnits"));
 	if (getenv("RA3_AI_ABILITIES") != nullptr)
+	{
+		for (const SkAIInfo::BaseChoice *b : {&s.construction, &s.closeness})
+			if (b->given)
+				fprintf(stderr, "[ra3abilities] %s: %s: required %X, excluded %X, preferred %X, preferred not %X, order %d\n", t->getName().str(),
+						b == &s.construction ? "ConstructionBaseSelectionCriteria" : "ResourceNodeBaseClosenessTestSelectionCriteria",
+						b->required, b->excluded, b->preferred, b->preferredNot, b->order);
 		fprintf(stderr, "[ra3abilities] %s: SkirmishAIInformation, OutOfRangePenalty %.2f, ConquerMetricsOverrideDPS %d %.2f\n",
 				t->getName().str(), s.outOfRangePenalty, (int)s.hasOverrideDps, s.overrideDps);
+	}
 	return s;
 }
 
@@ -1723,7 +1805,7 @@ void informTarget(const Object *target, ObjectID firer, const WeaponTemplate *we
 				target->getTemplate()->getName().str(), (unsigned)firer, damage, earliest, latest);
 }
 
-void noteDamage(const Object *victim, ObjectID source, Real amount, Bool instant)
+void noteDamage(const Object *victim, ObjectID source, const WeaponTemplate *weapon, Real amount, Bool instant, Bool byWeapon)
 {
 	if (victim == nullptr)
 		return;
@@ -1737,8 +1819,10 @@ void noteDamage(const Object *victim, ObjectID source, Real amount, Bool instant
 	sweepTracked(now);
 	Tracked &t = g_tracked[victim->getID()];
 	pruneTracked(t, d, now);
-	for (size_t k = 0; k < t.incoming.size(); ++k)
-		if (t.incoming[k].firer == source)
+	const char *weaponlessOld = GGC_LOGIC_ENV("GGC_RA3_TRACK_WEAPONLESS_OLD");
+	const Bool takesOff = byWeapon || !Sage::isRedAlert3Family() || (weaponlessOld != nullptr && weaponlessOld[0] == '1');
+	for (size_t k = 0; takesOff && k < t.incoming.size(); ++k)
+		if (t.incoming[k].firer == source && (weapon == nullptr || t.incoming[k].weapon == weapon))
 		{
 			t.incoming.erase(t.incoming.begin() + k);
 			break;

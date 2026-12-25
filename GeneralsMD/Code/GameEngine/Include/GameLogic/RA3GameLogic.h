@@ -38,6 +38,7 @@ public:
 	/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md) Red Alert 3's update order is on: runUpdates
 	/// runs the fire round after phase 2 (fireRound)
 	Bool fireRoundRuns() const { return m_updateOrder; }
+	Int phaseNow() const { return m_phaseNow; }		///< (4F81F0) the phase whose updates run now, the AIs' is 0; -1: none, the commands
 	/// (FIRE_ROUND) an object whose AI update noted firing for this frame's round (RA3AIUpdateInterface::ra3RunFireRound)
 	void fireQueuePush( ObjectID id ) { m_fireQueue.push_back( id ); }
 	/// the objects' weapon sets run their weapons themselves, in phase 2 (RA3WeaponSetUpdate). GGC_RA3_WEAPONSET_UPDATE_OLD=1: not
@@ -53,6 +54,7 @@ public:
 	virtual void onGameRules( Bool nothingRegistered ) override;
 	virtual Bool positionsBeforeSides() const override;
 	virtual Int randomStartIndex( Int count ) const override;
+	virtual Int pickStartPosition( const GameInfo &game, Int slot, Int places, const Real *distances ) const override;
 	virtual void onStartDrawn( GameInfo *game ) override;
 	virtual void beforeMapLoad( const AsciiString &mapName ) override;
 	virtual void afterMapLoad( const AsciiString &mapName ) override;
@@ -60,6 +62,7 @@ public:
 	virtual Int getMapObjectPasses() const override;
 	virtual void beginMapObjectPass( Int pass ) override;
 	virtual MapObjectUse useMapObject( MapObject *mapObject, const ThingTemplate *tt, Int pass, Bool useTrees, Bool forceFluffToProp ) override;
+	virtual void onMapObjectPlaced( Object *object, const MapObject *mapObject ) override;		///< (616390: alignToTerrain)
 	virtual void onMapPropMade( Bool insteadOfObject ) override;
 	virtual void onStartObjectMade( Object *obj, Player *owner ) override;
 	virtual void onLoadedFromMap( Object *obj ) override;
@@ -67,7 +70,9 @@ public:
 	virtual Bool countsForVictory( const Player *player ) const override;
 	virtual AsciiString getSlotPlayerName( const GameInfo &game, Int slot ) const override;
 	virtual Bool savesSideRule() const override;
-	virtual void xferSideRule( Xfer *xfer, Bool said ) override;
+	virtual void xferSideRule( Xfer *xfer, Int version ) override;
+	/// (6229B0) the players of a match are called as the map calls who starts there
+	static Bool namesByStart();
 	virtual void onSidesPrepared() override;
 	virtual void onSlotSidesMade() override;
 	virtual Bool ownsSlotTeams() const override;
@@ -116,6 +121,7 @@ public:
 	virtual void beginGuardReturn( AIUpdateInterface *ai ) override;
 	virtual void endGuardReturn( AIUpdateInterface *ai ) override;
 	virtual Bool ignoresDockItself() const override;
+	virtual Bool dockBlocksAgain() const override;
 	virtual Bool drivesOnInDock( const Object *dock ) const override;
 	virtual void onAIReset() override;
 	virtual Bool updatesPlayersBeforePaths() const override;
@@ -182,6 +188,7 @@ private:
 	// run in turn and a forever list, instead of the heap (runUpdates). Fixed for a game at its start
 	Bool m_skipNextRoll = FALSE;	///< skipNextRoll: the next object made draws none
 	Bool m_updateOrder = FALSE;
+	Int m_phaseNow = -1;
 	std::vector<UpdateModulePtr> m_phase[4];
 	std::vector<UpdateModulePtr> m_forever;
 	std::vector<ObjectID> m_fireQueue;		///< (FIRE_ROUND) this frame's, filled in phase 0, emptied by the round (not saved: empty between frames)

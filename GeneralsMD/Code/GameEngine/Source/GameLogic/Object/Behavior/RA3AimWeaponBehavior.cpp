@@ -81,10 +81,11 @@ Bool ra3AimLevelsOn()
 }
 
 /** (7020E0 E2) how it aims at what is that far off, on the ground and up: one of high, low and straight, by the rise over the way (the way
-	at least 10); near or far besides, when the data has a distance for it. With no target none of the five */
+	at least 10); near or far besides, when the data has a distance for it: between the two as it was. With no target none of the five */
 void showAim(Object *obj, const RA3AimWeaponBehaviorModuleData *d, const Coord3D *target)
 {
 	ModelConditionFlags none, now;
+	Bool between = FALSE;
 	const ModelConditionFlagType all[] = { MODELCONDITION_AIM_HIGH, MODELCONDITION_AIM_STRAIGHT, MODELCONDITION_AIM_LOW,
 		MODELCONDITION_AIM_NEAR, MODELCONDITION_AIM_FAR };
 	if (target != nullptr)
@@ -99,9 +100,11 @@ void showAim(Object *obj, const RA3AimWeaponBehaviorModuleData *d, const Coord3D
 			now.set(MODELCONDITION_AIM_NEAR);
 		else if (d->m_aimFarDistance != 0.0f && way > d->m_aimFarDistance)
 			now.set(MODELCONDITION_AIM_FAR);
+		else
+			between = TRUE;
 	}
 	for (const ModelConditionFlagType one : all)
-		if (!now.test(one))
+		if (!now.test(one) && !(between && (one == MODELCONDITION_AIM_NEAR || one == MODELCONDITION_AIM_FAR)))
 			none.set(one);
 	obj->clearAndSetModelConditionFlags(none, now);
 }

@@ -34,6 +34,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Orders.h"
 
 //-------------------------------------------------------------------------------------------------
 static UnsignedInt exitDelayOf( const RA3QueueProductionExitUpdateModuleData *d )
@@ -148,8 +149,9 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 		{
 			if ( TheTerrainLogic )
 			{
-				if ( loc.Z != TheTerrainLogic->getGroundHeight( loc.X, loc.Y ) )
-					creationInAir = TRUE;
+				// (7B6A00) in the air: more than 1 over the ground. GGC_RA3_EXIT_AIR_OLD=1: anywhere but right on it, under it as well
+				const Real ground = TheTerrainLogic->getGroundHeight( loc.X, loc.Y );
+				creationInAir = RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV( "GGC_RA3_EXIT_AIR_OLD" ) ) ? loc.Z > ground + 1.0f : loc.Z != ground;
 			}
 			if ( creationInAir && !md->m_allowAirborneCreationData )
 				loc.Z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight( loc.X, loc.Y ) : 0.0f;
@@ -244,7 +246,10 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 				m_rallyPointExists ? " rally" : "", ai ? (unsigned)ai->getMachineStateID() : 0u, ra3Held ? " held" : "" );
 		if ( ai && !ra3Held )
 		{
-			ai->aiFollowExitProductionPath( &exitPath, creationObject, CMD_FROM_AI );
+			{
+				const RA3Orders::AsCommand asCommand;	// (7B6A00 -> 787500)
+				ai->aiFollowExitProductionPath( &exitPath, creationObject, CMD_FROM_AI );
+			}
 		}
 		oneCameOut();
 	}
@@ -303,7 +308,10 @@ void RA3QueueProductionExitUpdate::exitObjectByBudding( Object *newObj, Object *
 	if ( budHost != nullptr )
 		newObj->setLayer( budHost->getLayer() );
 	if ( AIUpdateInterface *ai = newObj->getAI() )
-		ai->aiMoveToPosition( newObj->getPosition(), CMD_FROM_AI );
+		{
+			const RA3Orders::AsCommand asCommand;	// (721100 -> 787500)
+			ai->aiMoveToPosition( newObj->getPosition(), CMD_FROM_AI );
+		}
 	oneCameOut();
 }
 

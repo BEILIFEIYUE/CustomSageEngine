@@ -19,6 +19,8 @@
 #pragma once
 
 #include "Common/DisabledTypes.h"
+#include "Common/AudioHandleSpecialValues.h"
+#include "Common/GameAudio.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 class ThingTemplate;
@@ -29,7 +31,7 @@ class RA3StructureUnpackUpdateModuleData : public UpdateModuleData
 public:
 	UnsignedInt m_unpackTime;   ///< frames
 	UnsignedInt m_unpackTimeR4 = ~0u;   ///< (S-A3) rules 4: the original's truncated frames (~0u: not given)
-	Real m_offsetHeightAboveWater = 0.0f;
+	Real m_offsetHeightAboveWater = 5.0f;	///< (its XSD's) of what stands on water
 	AsciiString m_unpackCompleteSound;
 
 	RA3StructureUnpackUpdateModuleData() : m_unpackTime(0) {}
@@ -65,6 +67,7 @@ public:
 	virtual UpdateSleepTime update() override;
 	/// (it goes on unpacking at low power, as a dozer goes on building; S-A3c: rules 4, the original's types only)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
+	virtual Bool worksWhileBusy() const override { return TRUE; }		///< (705F00 -> 4DABC0(6, 8, 1, 2), E2)
 	/// (S-A3c; 741020 / 7410F0) a disable of that type has begun (on) / ended on obj (Object::setDisabledUntil, clearDisabled)
 	static void ra3NoteDisabled( Object *obj, DisabledType type, Bool on );
 	/// (rules 4, E134; 6F6E80, E1 + E2) how far it has unpacked, 0..1: (now - its begin, or the pause's frame - its begin while
@@ -102,7 +105,10 @@ private:
 	Bool m_ra3FullHealth = FALSE;	///< (rules 4, E147 RP11 12) this unpack at its full health (begin's ra3FullHealth, its switch on)
 	UnsignedInt m_ra3BaseFrames = 0;	///< (Phase 1B-3: 6F6F20) unscaled base unpack frames
 	Bool m_ra3StatusCleared = FALSE;	///< ra3NoteStatusCleared, for this unpack
+	AudioHandle m_sound = AHSV_NoSound;	///< (+52) its soundUnderConstruction
+	void stopSound();
 
 public:
 	static UnsignedInt truncTime(UnsignedInt before, UnsignedInt r4);
+	static Bool ownStepsOn();
 };

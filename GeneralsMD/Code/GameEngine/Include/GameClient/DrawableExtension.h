@@ -41,6 +41,11 @@ public:
 	/// the drawable's, made now when it has none
 	static DrawableExtension *attach(Drawable *draw);
 
+	/// called for a drawable the fog or the shroud hid till now, before it shows; none in Zero Hour
+	typedef void (*SeenHook)(Drawable *draw);
+	static void setSeenHook(SeenHook hook) { s_seenHook = hook; }
+	static void seen(Drawable *draw) { if (s_seenHook != nullptr) s_seenHook(draw); }
+
 	virtual ~DrawableExtension() {}
 
 	typedef Drawable::PhysicsXformInfo PhysicsXformInfo;
@@ -56,6 +61,7 @@ public:
 	virtual Real getOpacity() const = 0;														///< times the drawable's
 	virtual void getFriendlyOpacity(Real &opacity) const = 0;				///< a stealthed one's for its own side, when it has one of its own
 	virtual const RGBColor &getDisabledTint(const RGBColor &tint) const = 0;
+	virtual Bool stepTint() = 0;																		///< TRUE: this update's tint was all its own
 	virtual Bool playTint() = 0;																		///< none of the drawable's own tints is on: TRUE one of its is
 	virtual void tintUnchanged() = 0;																///< the tint status is as the frame before
 	virtual void updateColorTint(TintEnvelope &envelope) = 0;				///< in place of the envelope's update
@@ -81,4 +87,5 @@ protected:
 	static TintEnvelope *&colorTintOf(Drawable *draw);
 
 	static Creator s_creator;
+	static SeenHook s_seenHook;
 };

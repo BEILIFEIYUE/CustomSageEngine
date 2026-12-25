@@ -21,6 +21,9 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
+#include "Common/SageEnums.h"
+#include "Common/SageGame.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -29,6 +32,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/TerrainLogic.h"
 
 static const Int CLAIMS_PER_BLOCK = 1024;	// (693360)
@@ -149,12 +153,12 @@ Int RA3PathGrid::claimCell( Int L, Int X, Int Y, Bool own ) const
 }
 
 /// 6B0620 -> 6AE100 -> 6AA170 -> 6A77C0: the unit into the cells of its n x n box, first in each chain; on the ground's cells too when it
-/// is over the end of its bridge (85FD30). (LARGE_RECTANGLE_PATHFIND's box from its geometry is not done: YOURSQUAD alone has it)
+/// is over the end of its bridge (85FD30)
 void RA3PathGrid::hang( RA3PathClaim &claim, Object *obj, Bool groundToo )
 {
-	const Int n = claim.n, x0 = claim.x - n / 2, y0 = claim.y - n / 2;
-	for (Int Y = y0; Y < y0 + n; ++Y)
-		for (Int X = x0; X < x0 + n; ++X)
+	const Int x0 = claim.x - claim.wide / 2, y0 = claim.y - claim.deep / 2;
+	for (Int Y = y0; Y < y0 + claim.deep; ++Y)
+		for (Int X = x0; X < x0 + claim.wide; ++X)
 			for (Int pass = 0; pass < (groundToo ? 2 : 1); ++pass)
 			{
 				const Int cell = claimCell( pass == 0 ? claim.layer : 1, X, Y, TRUE );
@@ -341,6 +345,36 @@ static Bool overBridgeEnd( const Object *obj, Int layer )	// (85FD30)
 	return layer >= 2 && layer <= 15 && RA3Pathfinder::get()->ra3BridgeGate( obj, layer, TRUE );
 }
 
+/// (the template's +212 bit 16, KindOf 176) YOURSQUAD alone has it. GGC_RA3_RECT_CLAIM_OLD=1: as any other
+static Bool isLargeRectangle( const Object *obj )
+{
+	if (!RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_RECT_CLAIM_OLD") ))
+		return FALSE;
+	static const Sage::EnumName *s_kinds = nullptr;
+	static Int s_bit = -1;
+	if (s_kinds != Sage::KindOfNames)
+	{
+		s_kinds = Sage::KindOfNames;
+		s_bit = RA3GameObjectTemplate::kindOfBit( "LARGE_RECTANGLE_PATHFIND" );
+	}
+	return RA3GameObjectTemplate::of( obj->getTemplate() ).hasKindOfBit( s_bit );
+}
+
+/// 6B0620 (E1 + E2): n x n cells; a LARGE_RECTANGLE_PATHFIND's shapes as one (985EC0), 8 longer and wider, never turned (6AE100 is given 0). (A
+/// HordeContain's grows with those in it: no object has one)
+static void sizeClaim( RA3PathClaim &claim, const Object *obj, Int n )
+{
+	claim.n = claim.wide = claim.deep = n;
+	if (!isLargeRectangle( obj ))
+		return;
+	const GeometryInfo &geom = obj->getGeometryInfo();
+	GeometryType type = geom.getGeomType();
+	Real major = geom.getMajorRadius(), minor = geom.getMinorRadius();
+	RA3GeometryInfo::asOneShape( geom, type, major, minor );
+	claim.wide = (Int)((major * 2.0f + 8.0f) * 0.05f);
+	claim.deep = (Int)((minor * 2.0f + 8.0f) * 0.05f);
+}
+
 /*static*/ Int RA3PathGrid::ra3DirTo12( Real facing )
 {
 	Real a = facing;
@@ -365,7 +399,9 @@ void RA3PathGrid::claimGoal( Object *obj, const Coord3D &pt, Int layer, Int extr
 	const Int x = ra3CellOf( pt.x, odd ), y = ra3CellOf( pt.y, odd );
 	if (layer < 1)
 		layer = 1;
-	if (x == goal.x && y == goal.y && layer == goal.layer)
+	// (6B1B40) a LARGE_RECTANGLE_PATHFIND's that is where it stands keeps its facing
+	const Int dir = isLargeRectangle( obj ) && x == rec->pos.x && y == rec->pos.y ? ra3DirTo12( obj->getOrientation() ) : 0;
+	if (x == goal.x && y == goal.y && dir == goal.dir && layer == goal.layer)
 	{
 		goal.extra = extra;
 		return;
@@ -385,11 +421,11 @@ void RA3PathGrid::claimGoal( Object *obj, const Coord3D &pt, Int layer, Int extr
 	}
 	goal.x = x;
 	goal.y = y;
-	goal.dir = 0;
+	goal.dir = dir;
 	goal.layer = layer;
 	goal.kind = kind;
 	goal.extra = extra;
-	goal.n = n;
+	sizeClaim( goal, obj, n );
 	if (!horde)
 		hang( goal, obj, overBridgeEnd( obj, layer ) );
 }
@@ -398,6 +434,12 @@ void RA3PathGrid::setGoalExtra( Object *obj, Int extra )
 {
 	if (RA3PathUnitRec *rec = recOf( obj ))
 		rec->goal.extra = extra;
+}
+
+/*static*/ Bool RA3PathGrid::layerKeepsClaim()
+{
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	return grid != nullptr && grid->claimsOn() && !grid->ra3KeepsCells10() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_LAYER_CLAIM_OLD") );
 }
 
 void RA3PathGrid::claimPos( Object *obj, const Coord3D &pt, Real facing )
@@ -409,11 +451,13 @@ void RA3PathGrid::claimPos( Object *obj, const Coord3D &pt, Real facing )
 	const Int layer = (Int)obj->getLayer() >= 2 ? (Int)obj->getLayer() : 1;
 	if (obj->isEffectivelyDead())
 	{
-		// (6B1CB7, E2) over a cell of the ground it keeps its claim; over a bridge's it gives it back. (There it also takes the cell's
-		// layer, 6DD870: not done, a dead one's layer is not the claims')
+		// (6B1CB7, E2) over a cell of the ground it is on the ground from now on (6DD870) and keeps its claim, even one of its bridge's cells;
+		// over a bridge's it gives it back. GGC_RA3_LAYER_CLAIM_OLD=1: its layer stays
 		const RA3Cell *c = ra3CellL( layer, (Int)(pt.x * 0.05f), (Int)(pt.y * 0.05f) );
 		if (c != nullptr && c->layer != 1)
 			unhang( pos );
+		else if (c != nullptr && layerKeepsClaim())
+			obj->setLayer( LAYER_GROUND );
 		return;
 	}
 	if (!obj->getAI()->isDoingGroundMovement())	// (AI vt+628: its claim of before stays)
@@ -436,8 +480,46 @@ void RA3PathGrid::claimPos( Object *obj, const Coord3D &pt, Real facing )
 	pos.dir = dir;
 	pos.layer = layer;
 	pos.kind = isHorde( obj ) ? CLAIM_HORDE_POS : CLAIM_POS;
-	pos.n = n;
+	sizeClaim( pos, obj, n );
 	hang( pos, obj, overBridgeEnd( obj, layer ) );
+}
+
+Bool RA3PathGrid::ra3ReclaimOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_GOAL_RECLAIM_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// (688470, E1) where it goes, noted: a group's order gives it back next (837C30), a disable moves it to its feet (7AE860). Not saved, as
+/// the whole record
+void RA3PathGrid::noteGoal( Object *obj )
+{
+	RA3PathUnitRec *rec = ra3ReclaimOn() ? recOf( obj ) : nullptr;
+	if (rec == nullptr)
+		return;
+	const RA3PathClaim &goal = rec->goal;
+	rec->last = RA3PathClaim();
+	rec->last.x = goal.x;
+	rec->last.y = goal.y;
+	rec->last.dir = goal.dir;
+	rec->last.layer = goal.layer;
+	rec->last.extra = goal.extra;
+}
+
+/// (6B1E60, E1) the noted one claimed again, once
+void RA3PathGrid::claimNotedGoal( Object *obj )
+{
+	RA3PathUnitRec *rec = ra3ReclaimOn() ? recOf( obj ) : nullptr;
+	if (rec == nullptr || !rec->last.isSet())
+		return;
+	const RA3PathClaim noted = rec->last;
+	rec->last.x = rec->last.y = RA3PathClaim::NO_CELL;
+	const Bool odd = (RA3Pathfinder::ra3FootprintN( obj ) & 1) != 0;
+	Coord3D at;
+	at.x = ra3PointOf( noted.x, odd );
+	at.y = ra3PointOf( noted.y, odd );
+	at.z = TheTerrainLogic->getLayerHeight( at.x, at.y, (PathfindLayerEnum)noted.layer );
+	claimGoal( obj, at, noted.layer, noted.extra );
 }
 
 void RA3PathGrid::giveBackGoal( Object *obj )

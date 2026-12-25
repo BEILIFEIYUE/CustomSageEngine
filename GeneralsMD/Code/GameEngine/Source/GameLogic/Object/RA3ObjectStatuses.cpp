@@ -180,7 +180,11 @@ Bool derivedOn(const Object *obj, Int kind)
 				return kind == DERIVED_REALLYDAMAGED && state >= BODY_REALLYDAMAGED;
 			return state == (kind == DERIVED_DAMAGED ? BODY_DAMAGED : kind == DERIVED_RUBBLE ? BODY_RUBBLE : BODY_REALLYDAMAGED);
 		}
+		// (4D8AF0, E1) by an enemy; by a friend it is another status, 99. RA3InvisibilityManager sets the two as they are, and the engine's for both.
+		// GGC_RA3_SEEN_BY_FRIEND_OLD=1: the engine's is enough
 		case DERIVED_INVISIBLE_DETECTED:
+			if (RA3InvisibilityManager::on() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SEEN_BY_FRIEND_OLD")))
+				return FALSE;
 			return obj->testStatus(OBJECT_STATUS_DETECTED);
 		case DERIVED_SURFACED_IMMOBILE:
 		{
@@ -559,6 +563,16 @@ ObjectID RA3WeaponStatuses::turnedTo(const Object *obj, UnsignedInt *frame)
 
 //-------------------------------------------------------------------------------------------------
 /** (7274C0, E1) one status, by its number in 1.12's own table (SageEnums; the SDK's ObjectStatus.xsd has one more, TAKEOFF_IN_PROGRESS, from 207 on) */
+/** 1.12 has one word for a status (727530, 7274C0: +128). GGC_RA3_STATUS_ONE_OLD=1: set only wrote this one, and what asks the engine
+	* (testStatus) did not see it; what the engine took off stayed on here */
+Int RA3WeaponStatuses::onlyInEngine(Int index)
+{
+	if (index < 0 || index >= MAX_STATUSES || !engineStatuses() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STATUS_ONE_OLD")))
+		return -1;
+	const Int bit = tables().engineBit[index];
+	return mirrorsToEngine(bit) ? bit : -1;
+}
+
 Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -569,10 +583,13 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 	{
 		if (on && RA3Game::gapLogging())
 			RA3Game::gapStatusSet(index);
-		if (on)
+		const Int engineBit = onlyInEngine(index);
+		if (on && engineBit < 0)
 			ws->m_on[index >> 5] |= 1u << (index & 31);
 		else
 			ws->m_on[index >> 5] &= ~(1u << (index & 31));
+		if (engineBit >= 0)
+			obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)engineBit), on);
 	}
 	const Int slot = ws->slotOf(status);
 	if (slot >= 0)
@@ -588,7 +605,7 @@ void RA3WeaponStatuses::takeAllOff(Object *obj)
 	if (ws == nullptr)
 		return;
 	for (Int i = 0; i < STATUS_WORDS * 32; ++i)
-		if ((ws->m_on[i >> 5] & (1u << (i & 31))) != 0)
+		if (onlyInEngine(i) >= 0 ? isOn(obj, i) : (ws->m_on[i >> 5] & (1u << (i & 31))) != 0)
 			if (const char *name = statusNameOf(i))
 				set(obj, name, FALSE);
 }
@@ -702,6 +719,9 @@ Bool RA3WeaponStatuses::isOn(const Object *obj, Int index)
 	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || index < 0 || index >= STATUS_WORDS * 32)
 		return FALSE;
+	const Int engineBit = onlyInEngine(index);
+	if (engineBit >= 0)
+		return obj->getStatusBits().test((ObjectStatusTypes)engineBit);
 	if ((ws->m_on[index >> 5] >> (index & 31) & 1) != 0)
 		return TRUE;
 	if (!engineStatuses() || index >= MAX_STATUSES)
@@ -716,13 +736,16 @@ Bool RA3WeaponStatuses::isOn(const Object *obj, Int index)
 	return FALSE;
 }
 
-/** (734FC0, E1) a model condition for a time; one that is on already: the later end of the two */
+/** (734FC0, E1) a model condition for a time; one that is timed already: the later end of the two, and it is not put on again, were it off by now.
+	* GGC_RA3_TIMED_CONDITION_OLD=1: it is */
 Bool RA3WeaponStatuses::setTimedCondition(Object *obj, Int condition, UnsignedInt until)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || condition < 0 || condition >= MODELCONDITION_COUNT)
 		return FALSE;
-	obj->setModelConditionState((ModelConditionFlagType)condition);
+	const Bool putAgain = !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TIMED_CONDITION_OLD"));
+	if (putAgain)
+		obj->setModelConditionState((ModelConditionFlagType)condition);
 	Bool found = FALSE;
 	for (std::pair<Int, UnsignedInt> &t : ws->m_timedConditions)
 	{
@@ -734,7 +757,11 @@ Bool RA3WeaponStatuses::setTimedCondition(Object *obj, Int condition, UnsignedIn
 		}
 	}
 	if (!found)
+	{
 		ws->m_timedConditions.push_back(std::make_pair(condition, until));
+		if (!putAgain)
+			obj->setModelConditionState((ModelConditionFlagType)condition);
+	}
 	ws->registerActive();
 	return TRUE;
 }
@@ -765,6 +792,14 @@ void RA3WeaponStatuses::xfer(Xfer *xfer)
 	xfer->xferVersion(&version, currentVersion);
 	for (Int i = 0; i < STATUS_WORDS; ++i)
 		xfer->xferUnsignedInt(&m_on[i]);
+	// (a save with two places) what was on here only is on in the one place now; the object has read its own already
+	if (xfer->getXferMode() == XFER_LOAD && m_obj)
+		for (Int i = 0; i < STATUS_WORDS * 32; ++i)
+			if ((m_on[i >> 5] & (1u << (i & 31))) != 0 && onlyInEngine(i) >= 0)
+			{
+				RA3ObjectExtension::loadStatus(m_obj, onlyInEngine(i));
+				m_on[i >> 5] &= ~(1u << (i & 31));
+			}
 	{
 		UnsignedShort count = (UnsignedShort)m_timedConditions.size();
 		xfer->xferUnsignedShort(&count);

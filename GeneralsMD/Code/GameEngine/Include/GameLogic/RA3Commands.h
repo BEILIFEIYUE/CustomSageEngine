@@ -74,6 +74,7 @@ void postResearch(const Object *building, const RA3UpgradeTemplate *upgrade);
 void postCancelResearch(const Object *building, const RA3UpgradeTemplate *upgrade);
 void postSell(const Object *building);
 void postRepair(const Object *building);
+Bool repairsAllies();
 /// AIUpdateInterface::RA3Stance
 void postStance(const std::vector<const Object *> &objects, Int stance);
 
@@ -95,7 +96,8 @@ void postScenarioPower(const Object *source, const RA3SpecialPowerTemplate *powe
 /// the places); none for the messages before (6 or 7 arguments: the replays read as they were)
 void extraPoints(const GameMessage *msg, std::vector<Coord3D> &out);
 /// under: what is at the place, if anything (514's second argument): on the building itself it has no rally point any more
-void postRallyPoint(const Object *building, const Coord3D &where, const Object *under = nullptr);
+/// all (its fourth): every building of the player's that can have one
+void postRallyPoint(const Object *building, const Coord3D &where, const Object *under = nullptr, Bool all = FALSE);
 
 // --- Generals' messages, as the control bar sends them ---
 /// what the following orders are for (a new selection)
@@ -103,6 +105,8 @@ void postSelect(const std::vector<const Object *> &objects);
 void postMoveTo(const Coord3D &where);
 void postAttackMoveTo(const Coord3D &where);
 void postAttack(const Object *target);
+/// (test scenarios) the attack, or with enters the going in, of one he only remembers in the fog, there or gone; at: where it stood
+void postSeenOrder(ObjectID target, const Coord3D &at, Bool enters);
 /// (R11.3) the orders of the selection panel's buttons and their keys: force attack (an object, the ground), force move,
 /// a waypoint (Generals' messages), reverse move (MSG_RA3_REVERSE_MOVE)
 void postForceAttack(const Object *target);

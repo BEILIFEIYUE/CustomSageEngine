@@ -115,7 +115,8 @@ Real currentSpeed( const Object *obj )
 	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
 	const RA3Mover *m = ra3Ai != nullptr ? ra3Ai->getRA3Mover() : nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if (m != nullptr && (m->steppedBefore( now ) || m->steppedBefore( now + 1 ) ||	// (it stepped this frame or the last)
+	if (m != nullptr && (RA3Mover::keepsSpeed() ||	// (whatever it did last: SPEED_KEPT)
+			m->steppedBefore( now ) || m->steppedBefore( now + 1 ) ||	// (it stepped this frame or the last)
 			m->pausedOn( now ) || m->pausedBefore( now )))	// (or paused: 7DCFD0)
 		return m->getLoco().speed > 0.0f ? m->getLoco().speed : 0.0f;
 	const PhysicsBehavior *ph = obj->getPhysics();
@@ -438,7 +439,7 @@ Bool detourSearchOn()
 }
 
 /// (IDA round 28 A 6.1) 76F200 as round 28 reads it (repath76F) under onGrid20R4; GGC_RA3_DETOUR76F_OLD=1: repath's
-/// stand-ins (a free point before the last segment, detourPath's one point beside the other, the stalled-on ignore), as before
+/// own (a free point before the last segment, detourPath's one point beside the other, the stalled-on ignore), as before
 Bool detour76FOn( Object *obj )
 {
 	const Bool old = envOn( GGC_LOGIC_ENV("GGC_RA3_DETOUR76F_OLD") );
@@ -471,12 +472,8 @@ void addAvoid( Object *obj, RA3PushState &st, const Object *other, UnsignedInt n
 	st.ignore.push_back( e );
 }
 
-/// (IDA round 28 A 6.4; E1: 7D9F10 7DA19C-7DA1DF) a pause's early end: the point a footprint ahead (6EF670: aheadPoint) where
-/// it may stand: no other unit on our cells there (pointFree), as before. 7D9F10 asks 69D240 (with 1, the avoid records'
-/// units left out); our stand-in of it (RA3Pathfinder::ra3CanStandAt) lacks 690680's rule for a moving unit coming there
-/// (its arrival time: not exported, asked in round 29) and so ends a pause where the original's goes on (t12_merge 34 in
-/// the p / o sets: A crawls on where test12's A stops ~14 frames; the user's decision of 11-12). OFF until 690680 is read:
-/// GGC_RA3_PAUSE_EARLYEND=1 (a diagnosis switch, PENDING 690680'S EXPORT) takes ra3CanStandAt under onGrid20R4
+/// (7D9F10: 7DA19C-7DA1DF, E1) a pause's early end: the point a footprint ahead (6EF670: aheadPoint) where 69D240 lets it stand, the units of
+/// its avoid records left out (a3 = 1), 690680's moving ones by when they get there too (ra3CanStandAt)
 /// (the push package P-C, 6.4; the coordinator 11-18; t20p1_decode_p2 5, E3: P1's 8 pauses end 7 times early, once run out,
 /// each by whether the point 20 ahead's 2 x 2 box meets the other's claim, 110 / 110; a frame entered pausing does not move
 /// even when it ends early: ours counts down after the move, aiUpdateAfter) ON by default under onGrid20R4, in one commit with
@@ -493,10 +490,10 @@ Bool aheadFree( Object *obj )
 	throttle (AI+416: lastRepathFrame), both repath's as before: no path -> 2 (no status 201, the throttle not written);
 	along its path from the cursor (691A70: the mover's sampleAhead) at 40, 60, 80 ... the first point it may stand on
 	(69D240 with 0: RA3Pathfinder::ra3CanStandAt), or past the path's end its end, not tested; no node -> 1. Then the way round
-	to that point (6B4E90 type 10, 69E810, 6B0AE0: RA3Pathfinder::ra3Detour76F, its search a STAND-IN): found -> the avoid
+	to that point (6B4E90 type 10, 69E810, 6B0AE0: RA3Pathfinder::ra3DetourPath): found -> the avoid
 	record (76F100: addAvoid), the path handed over (its curve made anew, 6AD3A0, and the scan, 70CD00: ra3SetDetourPath),
 	the blocked count and mark cleared, the throttle written, 4; none -> status 201 (its path made again), the throttle
-	written, 2 (no stalled-on ignore: that stand-in for test12 H is not the original's, round 20 A 20.1.3; r28 A 6.8).
+	written, 2 (nobody is ignored for it: round 20 A 20.1.3; r28 A 6.8).
 	3 (the frame's budget refusing the search) never */
 Int repath76F( Object *obj, Object *other, AIUpdateInterface *ai, RA3PushState &st, UnsignedInt now )
 {
@@ -562,6 +559,9 @@ Int repath76F( Object *obj, Object *other, AIUpdateInterface *ai, RA3PushState &
 			addAvoid( obj, st, other, now );
 			st.blockCount = 0;
 			st.blockedMark = FALSE;
+			// (70CD00) those in the way of that path are asked again. GGC_RA3_DETOUR_LASTNODE_OLD=1: not, as before
+			if (RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_DETOUR_LASTNODE_OLD") ) && !obj->isKindOf( KINDOF_NO_COLLIDE ))
+				pf->moveAllies( obj, ai->getPath() );
 			return 4;
 		}
 	}
@@ -603,7 +603,7 @@ Int repath( Object *obj, Object *other )
 		return 5;
 	st.gaveUp = TRUE;
 	// OpenCNC (IDA round 28 A 6.1, e4_r28) rules 4 on Red Alert 3's cells: 76F200 as round 28 reads it (repath76F);
-	// GGC_RA3_DETOUR76F_OLD=1: the stand-ins below
+	// GGC_RA3_DETOUR76F_OLD=1 and rules 3: ours below
 	if (detour76FOn( obj ))
 		return repath76F( obj, other, ai, st, now );
 	RA3Mover *m = RA3AIUpdateInterface::fromAI(ai)->getRA3Mover();
@@ -639,15 +639,7 @@ Int repath( Object *obj, Object *other )
 	if (way == nullptr)
 	{
 		st.rebuildPath = TRUE;
-		// Ours, a stand-in (E3, test12 H; mechanism unknown, round 19): two Hammers in a one-tank gap stand once, 13
-		// frames, then drive through each other. With 0x1A9 cleared each AI update (round 18) the code as read would have
-		// them wait again every 15 frames (contact vs blocked, 18.1.12, still open). So when this pause ends the other is
-		// ignored 2 s, as by the ignore table (not flagged). GGC_RA3_STALL_IGNORE_OFF=1: not. (M3 commit C: round 19 A,
-		// 19.2.2: the code has no such rule; what keeps the original from pausing again is round 20's question 1. Kept,
-		// a labelled stand-in: t12_head run without it after commit C decides whether it stays on by default, DEVLOG)
-		// (M3 commit D: round 20 A 20.1.3 refutes it as a rule: no ignore entry; the 201 re-plan leaves 86, AI+1081 0, and
-		// 76D470 clears 0x190 / 0x43A on the new path: stillMoving, onPathEnter. t12_head with GGC_RA3_STALL_IGNORE_OFF=1
-		// decides; if it passes, this stand-in goes in a later commit)
+		// Ours (E3, test12 H), nothing of the original's (round 20 A 20.1.3): when this pause ends the other is ignored 2 s. Off in a rules-4 game
 		if (RA3Push::logs( obj ))
 			say( obj, other, -1, "no way round: status 201, its path made again" );
 		// (the push package P-C; t20p1_decode_p3 6-4, E3: after a pause the contacts go on as before, no ignore) rules 4: off
@@ -691,9 +683,20 @@ void aircraft( Object *obj, Object *other )
 	AIUpdateInterface *ai = obj->getAI(), *aiOther = other->getAI();
 	if (ai == nullptr || aiOther == nullptr)
 		return;
-	AIGroup *g = ai->getGroup(), *go = aiOther->getGroup();
-	if ((g != nullptr && g->getCount() > 1) || (go != nullptr && go->getCount() > 1))
-		return;
+	// (AI+428, E1) not one that circles round a place with others; whom it was selected with is not asked. GGC_RA3_AIRCAP_RING_OLD=1: not one of a
+	// group of more than one, as before
+	if (ra3Way( GGC_LOGIC_ENV("GGC_RA3_AIRCAP_RING_OLD") ))
+	{
+		const RA3Locomotor *mine = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor(), *his = RA3AIUpdateInterface::fromAI(aiOther)->getRA3CurLocomotor();
+		if ((mine != nullptr && mine->ra3CirclesWithOthers()) || (his != nullptr && his->ra3CirclesWithOthers()))
+			return;
+	}
+	else
+	{
+		AIGroup *g = ai->getGroup(), *go = aiOther->getGroup();
+		if ((g != nullptr && g->getCount() > 1) || (go != nullptr && go->getCount() > 1))
+			return;
+	}
 	if (!RA3Push::stillMoving( obj ) || !RA3Push::stillMoving( other ))	// (M3 commit D: 755BD0)
 		return;
 	const Coord3D *a = obj->getUnitDirectionVector2D(), *b = other->getUnitDirectionVector2D();
@@ -771,13 +774,9 @@ Bool atGoalCell( const Object *x )
 
 #include "RA3PushGameOld.inl"	// (a switch's old way)
 
-/// (M3 commit C) 786210's a6 / a7 (my priority, its: 796AA0, template +20 -> +300, +100 moving to a rally point; not
-/// known which field), compared first (rescue_786210.c 65, 98): a stand-in, the kinds Generals' hasHigherPathPriority
-/// put first, as before this commit (a dozer over the others, a vehicle over infantry), else equal. > 0: mine higher,
-/// < 0: its, 0: a tie (6EF7A0 decides). GGC_RA3_PRIO_KINDS_OFF=1: always a tie.
 /// (M3 commit D; IDA round 20 A, 20.2.3, E1 + E2: 796AA0 prio20.c 1094-1100, the parser 4B0350 at 4B1AEC) a6 / a7 are
 /// the template's PathPriority (+0x12C: priorityValue; the XSD's default 25, BaseVehicle 30), plus 100 with the status 149
-/// IS_MOVING_TO_RALLY_POINT (Object+144 0x200000; nothing of ours sets it yet); the larger goes on (a dozer has no rank of
+/// IS_MOVING_TO_RALLY_POINT (Object+144 0x200000; set as it leaves its factory); the larger goes on (a dozer has no rank of
 /// its own: the kinds refuted). GGC_RA3_PATHPRIO_OLD=1: the kinds, as before
 Int priorityValue( const Object *obj )
 {
@@ -884,6 +883,11 @@ Bool passes( const Object *obj, RA3AIUpdateInterface *ai, const Object *other )
 	const ContainModuleInterface *contain = other->getContain();
 	if (contain != nullptr && ai->getGoalObject() == other && contain->isValidContainerFor( obj, TRUE ))
 		return TRUE;
+	// (7B78D0, E1) nor about one that is coming into it. GGC_RA3_PUSH_BOARDER_OLD=1: it does, as before
+	const ContainModuleInterface *own = obj->getContain();
+	if (own != nullptr && aiOther != nullptr && const_cast<RA3AIUpdateInterface *>( aiOther )->getGoalObject() == obj && own->isValidContainerFor( other, TRUE )
+		&& ra3Way( GGC_LOGIC_ENV("GGC_RA3_PUSH_BOARDER_OLD") ))
+		return TRUE;
 	return attachedTo( obj, other ) || attachedTo( other, obj );
 }
 
@@ -987,11 +991,13 @@ Bool movingOnPath( const Object *obj )
 Bool canMoveOnGround( const Object *obj )
 {
 	// (round 26 B / 29 B 29.2.2 (4), ai26.c 3438-3446, E1) 6EFC10: AI+528 != 8 (not the air's surface alone), a locomotor,
-	// the locomotor template's +8 bit 3 (not mapped), not HELD (+620 bit 3)
+	// the locomotor template's +8 bit 3 (its surfaces' AIR: one that flies just now), not HELD (+620 bit 3). GGC_RA3_GROUND_AIRLOCO_OLD=1: that not asked
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
 	if (ai == nullptr || !ai->hasCurLocomotor())
 		return FALSE;
 	if (ai->getLocomotorSetValidSurfaces() == LOCOMOTORSURFACE_AIR)
+		return FALSE;
+	if ((ai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0 && ra3Way( GGC_LOGIC_ENV("GGC_RA3_GROUND_AIRLOCO_OLD") ))
 		return FALSE;
 	return !obj->isDisabledByType( DISABLED_HELD );
 }
@@ -1350,6 +1356,11 @@ Bool onCollide( Object *obj, Object *other )
 }
 
 //-------------------------------------------------------------------------------------------------
+Real speedNow( const Object *obj )
+{
+	return effectiveTopSpeed( obj );
+}
+
 Real locomotorSpeed( const Object *obj )
 {
 	const AIUpdateInterface *ai = obj->getAI();
@@ -1357,7 +1368,7 @@ Real locomotorSpeed( const Object *obj )
 	const RA3Mover *m = ra3Ai != nullptr ? ra3Ai->getRA3Mover() : nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	// (7DCFD0's case 0 -> 7D8120, E1) it moved the frame before, and stands now without a goal and without a pause: 0
-	if (m != nullptr && RA3Mover::keepsPausedSpeed() && m->steppedBefore( now ) && !m->pausedOn( now ) && !ai->hasLocomotorGoal())
+	if (m != nullptr && !RA3Mover::keepsSpeed() && RA3Mover::keepsPausedSpeed() && m->steppedBefore( now ) && !m->pausedOn( now ) && !ai->hasLocomotorGoal())
 		return 0.0f;
 	return currentSpeed( obj );
 }
@@ -1547,13 +1558,26 @@ Bool aiUpdateOrderOld()
 	ten AI classes, round 21 B 21.4.1); in the original a unit in UnitAIMoveToRallyPointState counts as idle */
 Bool stillMoving( const Object *obj, Bool lv1 )
 {
+	// STILL_CARRIER (755BD0, E1): whoever is inside something with an AI, no HORDE, goes by that, a turn on the spot too; nothing IMMOBILE moves
+	if (obj != nullptr && obj->getAI() != nullptr && !Sage::tiberiumGame() && ra3Way( GGC_LOGIC_ENV("GGC_RA3_STILL_CARRIER_OLD") ))
+		while (TRUE)
+		{
+			if (obj->isKindOf( KINDOF_IMMOBILE ))
+				return FALSE;
+			const Object *carrier = obj->getContainedBy();
+			if (carrier == nullptr || carrier->getAI() == nullptr || RA3GameObjectTemplate::isNamedKindOf( carrier->getTemplate(), "HORDE" ))
+				break;
+			obj = carrier;
+			lv1 = FALSE;
+		}
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
 	if (ai == nullptr)
 		return FALSE;
 	const Bool old = envOn( GGC_LOGIC_ENV("GGC_RA3_STILLMOVING_OLD") );
 	if (old || !rules3Up( obj ))
 		return ai->isMoving();
-	if (obj->isDisabled())
+	// (not by what its AI goes on through) GGC_RA3_STILLMOVING_MASK_OLD=1: by anything, as before
+	if (obj->isDisabled() && !(ra3Way( GGC_LOGIC_ENV("GGC_RA3_STILLMOVING_MASK_OLD") ) && ai->getDisabledTypesToProcess().testForAll( obj->getDisabledFlags() )))
 		return FALSE;
 	// (IDA round 23 C rows 4 / 10) a circling locomotor (CirclingRadius > 0: the jets) is always still moving
 	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
@@ -1600,8 +1624,8 @@ Bool goalAdjust23( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (rules 4, round 23; test16-1, E3) the stand-ins of 83's 6114D0 (85's enter, requestPath) scan for the nearest cell
-	first (690F20) as 817C90 does: the original recording test16-1 (claude_docs/test16_1_decode.md) has a player's move onto
+/** (rules 4, round 23; test16-1, E3) 85's enter and requestPath scan for the nearest cell
+	first (690F20, 817C90; 693A00 for the machine's point): the original recording test16-1 (claude_docs/test16_1_decode.md) has a player's move onto
 	a dug-in Tank Buster stop at the nearest free cell (-1, 0), 33 and 38 from it, whichever way the Guardian came (round
 	23 read 6114D0 as 6ACF10 alone, sh23.c 4929, E1: its 3 x 3 with (-1, -1) first does not match the recording).
 	GGC_RA3_GOAL_ADJUST23_NEAREST_OLD=1: 6ACF10 alone (sh23f's first default) */
@@ -1742,7 +1766,7 @@ void setFormationPriority( Object *obj, Int prio )
 	then 7560C0 (aiupd.c 511-600, E1) culls the ignore table (AI+1140): an entry goes when its ID is 0, its object is gone,
 	its count (2 x 15, one off each AI update) runs out, or its object is more than 1.0 from where 76F100 saw it (XY, the
 	squares' sum above 1: 583-587). The count as our frames: the update of frame until - 1 is its last (an AI asleep counts
-	no updates: not done). So "2 s" holds only for one standing still. The stand-in's entries (not flagged; 76F100 always
+	no updates: not done). So "2 s" holds only for one standing still. stalledOn's entries (ours, off in a rules-4 game: not flagged; 76F100 always
 	flags) only by time, as before. GGC_RA3_IGNORE_CULL_OLD=1: no cull (the entries end by time alone) */
 void aiUpdateBefore( Object *obj )
 {
@@ -1800,8 +1824,8 @@ void aiUpdateBefore( Object *obj )
 	is free (6EF670 aheadPoint, 69D240 pointFree, my ignore table's units not counted); then 7DA1E4-7DA240 the cap behind
 	another (AI+0x1A8 = 2) counted down, and at 0 let go (Loc36 -1) only with that point free, else 2 again (template
 	+0xC0 bit 14, which skips that test, not mapped). test12 (E3): of two merging the straight one restarts once the other
-	is 55-60 away (D). Ours: when a pause after a failed detour (76F200's 2) ends, that unit is ignored for 2 s (stand-in,
-	see repath) */
+	is 55-60 away (D). Ours: when a pause after a failed detour (76F200's 2) ends, that unit is ignored for 2 s (off in a rules-4
+	game: see repath) */
 void aiUpdateAfter( Object *obj )
 {
 	RA3AIUpdateInterface *ra3Ai = obj != nullptr ? RA3AIUpdateInterface::fromAI(obj->getAI()) : nullptr;
@@ -1827,7 +1851,7 @@ void aiUpdateAfter( Object *obj )
 			{
 				st.addIgnore( st.stalledOn, now + 2 * kFrames, now, FALSE );
 				if (logs( obj ))
-					say( obj, nullptr, 2, "stand-in: ignores the one it could not get round, id", (Real)st.stalledOn );
+					say( obj, nullptr, 2, "ignores the one it could not get round, id", (Real)st.stalledOn );
 				st.stalledOn = 0;
 			}
 			if (logs( obj ))
@@ -1871,12 +1895,23 @@ void onFollowPathExit( Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool moveExitSteps()
+{
+	return ra3Way( GGC_LOGIC_ENV("GGC_RA3_MOVEEXIT_STEPS_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
 void onMoveStateExit( Object *obj )
 {
 	RA3AIUpdateInterface *ra3Ai = (obj != nullptr && active( obj )) ? RA3AIUpdateInterface::fromAI(obj->getAI()) : nullptr;
 	if (ra3Ai == nullptr)
 		return;
 	setCap( obj, -1.0f );
+	// (802FD0, 80BA70, E1) no more than that here: whom it met (AI+1136) and what the cap was for (AI+424) stay (76F200, 7861C0 and 76CCC0
+	// alone write them, E2), and it is 86 and the root that end the move (6D9320: friend_endingMove).
+	// GGC_RA3_MOVEEXIT_STEPS_OLD=1: all three here, as before
+	if (moveExitSteps())
+		return;
 	RA3PushState &st = ra3Ai->getRA3PushState();
 	st.obstacle = 0;
 	st.capReason = 0;

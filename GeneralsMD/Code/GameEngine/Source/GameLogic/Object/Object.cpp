@@ -7067,4 +7067,5 @@ ObjectExtension *ObjectExtension::attach(Object *obj)
 
 DisabledMaskType &ObjectExtension::disabledMaskOf(Object *obj) { return obj->m_disabledMask; }
 WeaponSetFlags &ObjectExtension::weaponSetFlagsOf(Object *obj) { return obj->m_curWeaponSetFlags; }
+ObjectStatusMaskType &ObjectExtension::statusBitsOf(Object *obj) { return obj->m_status; }
 std::vector<Byte> &ObjectExtension::lastWeaponConditionOf(Object *obj) { return obj->m_lastWeaponCondition; }

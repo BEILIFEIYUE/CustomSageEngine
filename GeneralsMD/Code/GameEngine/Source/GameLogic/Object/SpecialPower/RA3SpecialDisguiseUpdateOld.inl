@@ -430,12 +430,12 @@ UpdateSleepTime RA3SpecialDisguiseUpdate::updateOld()
 		}
 	}
 
-	if (m_target != INVALID_ID)
+	if (m_orderTarget != INVALID_ID)
 	{
 		if (now < m_triggerFrame)
 			return m_disguiseActive ? UPDATE_SLEEP_NONE : UPDATE_SLEEP(m_triggerFrame - now);
-		const Object *target = TheGameLogic->findObjectByID(m_target);
-		m_target = INVALID_ID;
+		const Object *target = TheGameLogic->findObjectByID(m_orderTarget);
+		m_orderTarget = INVALID_ID;
 		if (target && !target->isEffectivelyDead() && !prevented())
 			disguiseAsObject(target);
 	}

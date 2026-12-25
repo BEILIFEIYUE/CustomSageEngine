@@ -71,6 +71,8 @@ private:
 	GameMessage::Type issueFireWeaponCommand( const CommandButton *command, CommandEvaluateType commandType, Drawable *target, const Coord3D *pos );
 	GameMessage::Type issueCombatDropCommand( const CommandButton *command, CommandEvaluateType commandType, Drawable *target, const Coord3D *pos );
 
+	Bool givesOwnOrder( Drawable *draw, const Coord3D *pos, CommandEvaluateType type, GameMessage::Type &result );
+	GameMessage::Type issueForceAttack( Drawable *draw, const Coord3D *pos, CommandEvaluateType type );
 	void resolveContextTarget( Drawable *&draw, Object *&obj, Drawable *&drawableInWay );
 	void resolveGuiCommandTarget( const CommandButton *command, Drawable *&draw, Object *&obj );
 

@@ -455,6 +455,7 @@ struct BinaryWeaponEffectSpec
 	bool forceFXPosition = false;
 	bool notifyPreDamagePos = false;
 	std::string underAttackEva;		///< UnderAttackOverrideEvaEvent
+	std::string victimRevealer;		///< VictimShroudRevealer: an object's name
 	bool underAttackSilent = false;	///< the weapon's ShouldPlayUnderAttackEvaEvent is false
 	int damageSubType = 0;
 	float width = 0.0f;
@@ -558,6 +559,7 @@ struct BinaryWeaponItem
 	float minWeaponSpeed = 99999.0f;
 	float ra3SpeedLow = 99999.0f;		///< MinWeaponSpeed
 	float ra3SpeedHigh = 99999.0f;	///< MaxWeaponSpeed
+	float ra3SpeedAsWritten = 99999.0f;	///< WeaponSpeed itself (weaponSpeed: how fast its projectile really goes)
 	bool ra3SpeedDrawn = false;			///< WeaponSpeed is 0: a speed between the two for each projectile
 	std::string projectileObject;
 	std::vector<ProjectileEntry> ra3Projectiles;
@@ -646,6 +648,8 @@ struct BinaryWeaponItem
 	std::vector<BinaryWeaponEffectSpec> effects;
 	std::vector<BinaryRA3NuggetSpec> ra3Nuggets;	///< (ra3NuggetsGiven) instead of the effects
 	std::string ra3ImpactFX;					///< a warhead's FireFX: an SageFXList where it hits, after its nuggets
+	std::string ra3FireVeteranFX;				///< FireVeteranFX
+	std::string ra3CountsAsWeapon;				///< WeaponAiHintInfo's UseAsWarheadForDamageCalculations
 };
 
 struct BinaryDrawModuleSpec
@@ -2503,6 +2507,7 @@ struct BinaryRA3PowerDroneIntelSpec
 	float ra3DivingFloor = 0.0f;
 	float ra3JitterOffset = 0.0f;
 	bool ra3CannotIdle = false;
+	bool ra3IntoTallBuildings = false;
 	int ra3ShotsPerFrame = 1;
 	int maxAttacksPerTarget = 1;
 
@@ -2625,6 +2630,8 @@ struct BinaryRA3CombatAbilitySpec
 	std::vector<std::string> modelConditions;
 	std::vector<std::string> secondModelConditions;
 	std::vector<uint32_t> abilityOptionBits;
+	std::string unpackSound;	// (SpecialDisguiseUpdate)
+	bool faceTarget = true;
 
 	// FireWeapon / Scatter / MovementAbility
 	bool hasInitialDelay = false;
@@ -3254,6 +3261,9 @@ struct BinaryObjectItem
 	std::vector<BinaryGeometryShapeSpec> ra3Shapes;
 	struct ContactPt { float x = 0.0f, y = 0.0f, z = 0.0f; };
 	std::vector<ContactPt> ra3ContactPoints;
+	/// each Shape of the data, the inactive too (747810 draws among all); points: it has a ContactPointGeneration (98C300)
+	struct AimShape { float x = 0.0f, y = 0.0f, z = 0.0f, height = 0.0f; bool active = true, points = false; };
+	std::vector<AimShape> ra3AimShapes;
 	bool hasRA3HealthBoxHeight = false;
 	float ra3HealthBoxHeight = -1.0f;
 	bool hasRA3HealthBoxOffset = false;

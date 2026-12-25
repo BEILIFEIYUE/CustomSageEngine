@@ -23,6 +23,7 @@
 #include "GameLogic/Module/RA3MoneyGainAttachUpdate.h"
 #include "Common/Money.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/InGameUI.h"
@@ -86,9 +87,9 @@ void RA3MoneyGainAttachUpdate::onParentDiedPayout( Object *parent )
 		const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
 		if (amount > 0)
 		{
-			obj->getControllingPlayer()->getMoney()->deposit(amount);
+			RA3Player::gain(obj->getControllingPlayer(), amount);
 			if (TheInGameUI)
-				RA3InGameUI::addCashFloatingText(parent, (Int)amount, obj->getControllingPlayer());
+				RA3InGameUI::addCashFloatingText(RA3InGameUI::screenTextOn() ? obj : parent, (Int)amount, obj->getControllingPlayer());	// (6F3A20: over itself)
 		}
 	}
 }

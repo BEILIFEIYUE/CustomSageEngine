@@ -25,6 +25,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3OreMinerBehavior.h"
+#include "GameLogic/RA3AIBuild.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -101,9 +102,12 @@ RA3OreMinerBehavior::RA3OreMinerBehavior( Thing *thing, const ModuleData *module
 	: CreateModule( thing, moduleData )
 {
 	RA3ObjectExtension::make( getObject() ).m_oreMiner = this;
-	m_forcePending = TRUE;
+	// (80FD40, E1) its machine starts in 2000 and comes back there from 7: nothing sends a new miner to work, and an order it has got before its
+	// first update stays. GGC_RA3_MINER_BORN_OLD=1: it is sent at its first update that is not in 7, whatever it does, as before
+	m_forcePending = !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_MINER_BORN_OLD") );
 	if ( GGC_LOGIC_ENV("GGC_RA3_MINER_OLD") && GGC_LOGIC_ENV("GGC_RA3_MINER_OLD")[0] == '1' )
 	{
+		m_forcePending = TRUE;
 		m_legacyStateMachine = newInstance( SupplyTruckStateMachine )( getObject() );
 		m_legacyStateMachine->initDefaultState();
 	}
@@ -179,6 +183,16 @@ void RA3OreMinerBehavior::addLoad( Int units )
 	if ( m_loads.empty() )
 		beginLoad( 1.0f );
 	m_loads.back().units += units;
+	trimLastLoad();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7043D0, E1) */
+void RA3OreMinerBehavior::setLastLoad( Int units )
+{
+	if ( m_loads.empty() )
+		return;
+	m_loads.back().units = units;
 	trimLastLoad();
 }
 
@@ -412,9 +426,9 @@ void RA3OreMinerBehavior::crc( Xfer *xfer )
 	* 2: and its loads */
 void RA3OreMinerBehavior::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = isOld() ? 1 : 2;
+	XferVersion currentVersion = isOld() ? 1 : RA3AIBuild::on() ? 3 : 2;
 	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, 2 );
+	xfer->xferVersion( &version, 3 );
 	CreateModule::xfer( xfer );
 	Bool hasLegacy = ( m_legacyStateMachine != nullptr );
 	xfer->xferBool( &hasLegacy );
@@ -453,6 +467,8 @@ void RA3OreMinerBehavior::xfer( Xfer *xfer )
 		addLoad( m_cargo );
 		m_cargo = 0;
 	}
+	if ( version >= 3 )
+		xfer->xferObjectID( &m_lastDock );
 }
 
 //-------------------------------------------------------------------------------------------------

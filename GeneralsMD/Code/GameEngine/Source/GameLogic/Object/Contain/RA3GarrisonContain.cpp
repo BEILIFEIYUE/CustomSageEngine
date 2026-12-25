@@ -23,6 +23,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
 #include "Common/Team.h"
@@ -50,6 +51,7 @@
 #include "GameClient/View.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Orders.h"
 
 //-------------------------------------------------------------------------------------------------
 RA3GarrisonContainModuleData::RA3GarrisonContainModuleData() : m_mobileGarrison( FALSE ), m_immuneToClearBuildingAttacks( FALSE ),
@@ -424,7 +426,7 @@ void RA3GarrisonContain::recalcApparentControllingPlayer()
 	if ( getContainCount() > 0 )
 	{
 		const Object *first = getContainList().front();
-		Team *his = first->getControllingPlayer() != nullptr ? first->getControllingPlayer()->getDefaultTeam() : nullptr;
+		Team *his = RA3Player::givenTeam( first->getControllingPlayer() );
 		if ( his != nullptr )
 			us->setTeam( his );
 		return;
@@ -563,7 +565,10 @@ void RA3GarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exit
 		else
 			grid->adjustExitPoint( exitObj, ai->getPathfindLocoProps(), &to );
 		path.push_back( to );
-		ai->aiFollowPath( &path, us, CMD_FROM_AI );
+		{
+			const RA3Orders::AsCommand asCommand;	// (7675D0 -> 787500)
+			ai->aiFollowPath( &path, us, CMD_FROM_AI );
+		}
 		grid->updateGoal( exitObj, &to, TheTerrainLogic->getLayerForDestination( &to ) );
 	}
 	recalcApparentControllingPlayer();
@@ -643,6 +648,9 @@ void RA3GarrisonContain::onRemoving( Object *obj )
 		Coord3D v;
 		v.set( front.X * speed, front.Y * speed, speed );
 		physics->setAllowToFall( TRUE );
+		// (757950) and stunned: its body is DYING and SPLATTED where it lands (7CE130). GGC_RA3_THROWN_STUNNED_OLD=1: not
+		if ( RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV( "GGC_RA3_THROWN_STUNNED_OLD" ) ) )
+			physics->setStunned( TRUE );
 		obj->setModelConditionState( MODELCONDITION_STUNNED_FLAILING );
 		physics->ra3LaunchWithVelocity( v, nullptr, nullptr, FALSE );
 	}
@@ -684,7 +692,7 @@ void RA3GarrisonContain::onObjectCreated()
 	Object *us = getObject();
 	for ( Int left = roster.count; left > 0; --left )
 	{
-		Object *one = TheThingFactory->newObject( made, us->getControllingPlayer()->getDefaultTeam() );
+		Object *one = TheThingFactory->newObject( made, RA3Player::givenTeam( us->getControllingPlayer() ) );
 		ContainModuleInterface *contain = us->getContain();
 		if ( contain != nullptr && contain->isValidContainerFor( one, TRUE ) )
 			contain->addToContain( one );

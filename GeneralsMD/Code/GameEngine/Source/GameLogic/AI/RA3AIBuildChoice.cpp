@@ -46,6 +46,7 @@
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3Visibility.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
@@ -169,6 +170,10 @@ RA3AIBuild::Want RA3AIBuild::chooseFor( const Producer &p )
 			it->score += w.score * m_stateScores[i];
 		}
 	}
+	// (8C3B10) things before upgrades (the types' numbers are signed), each by its number
+	const auto number = []( const Want &w ) { return w.what != nullptr ? hashOf( w.what ) : w.upgrade != nullptr ? w.upgrade->getInstanceId() : 0u; };
+	std::stable_sort( sums.begin(), sums.end(), [&number]( const Want &a, const Want &b ) {
+		return (a.what != nullptr) != (b.what != nullptr) ? a.what != nullptr : number( a ) < number( b ); } );
 	std::vector<Want> alike;
 	Real most = 0.0f;
 	for (const Want &w : sums)
@@ -223,9 +228,15 @@ Real RA3AIBuild::thingScore( const BuildEntry &e, const Producer &p )
 	if (m_ai.m_useRebuildSystem && (t->isKindOf( KINDOF_STRUCTURE ) || (unpacksOf( t ).building && RA3AI::skaiOf( t ).blockIfCannotRebuild)))
 	{
 		const ThingTemplate *building = standingOf( t );
-		const Bool room = std::any_of( m_ai.m_rebuildSlots.begin(), m_ai.m_rebuildSlots.end(), [&]( const RA3AIPlayer::RebuildSlot &s ) {
-			return s.liveId == INVALID_ID && s.tmpl == building && RA3BuildAssistant::placeCode( s.pos, building, s.angle, PLACE_BY_AI, at, player() ) == 0; } );
-		if (!room)
+		const Bool core = !t->isKindOf( KINDOF_STRUCTURE );
+		Int room = (Int)std::count_if( m_ai.m_rebuildSlots.begin(), m_ai.m_rebuildSlots.end(), [&]( const RA3AIPlayer::RebuildSlot &s ) {
+			return s.liveId == INVALID_ID && s.tmpl == building && (core || !TheTerrainLogic->isCliffCell( s.pos.x, s.pos.y )) &&
+				RA3BuildAssistant::placeCode( s.pos, building, s.angle, PLACE_BY_AI, at, player() ) == 0; } );
+		if (core)		// (894020) one place for each of them there is
+			for (const ObjectID id : playerObjectSet( player()->getPlayerIndex(), SET_UNPACKING_UNITS ))
+				if (const Object *o = TheGameLogic->findObjectByID( id ))
+					room -= unpacksOf( o->getTemplate() ).building == building ? 1 : 0;
+		if (room <= 0)
 			return worth[t] = 0.0f;
 	}
 	if (e.blockNear.isSet())
@@ -248,16 +259,15 @@ Real RA3AIBuild::upgradeScore( const BuildEntry &e, const Producer &p )
 	const RA3ProductionUpdate *pu = at ? RA3ProductionUpdate::of( at ) : nullptr;
 	if (pu == nullptr || (RA3ConstructionQueue::of( at ) != nullptr && p.queue != Q_MAIN_STRUCTURE) || !RA3ObjectExtension::canProduceUpgrade( at, u ))
 		return 0.0f;
-	std::map<const void *, Real> &worth = m_worth[e.heuristic];
-	const auto known = worth.find( u );
-	if (known != worth.end())
-		return known->second;
 	const Player *me = player();
 	const Bool ofPlayer = u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER;
 	const Bool there = ofPlayer ? RA3Player::of( me )->hasRA3UpgradeComplete( u ) || RA3Player::of( me )->hasRA3UpgradeInProduction( u )
 		: RA3ObjectExtension::hasUpgrade( at, u ) || pu->isRA3UpgradeInQueue( u );
-	const Bool can = !m_noIncome && !there && u->allows( at ) && pu->canQueueRA3Upgrade( u ) == CANMAKE_OK;
-	return worth[u] = can ? worthOf( e ) : 0.0f;
+	if (there || !u->allows( at ) || pu->canQueueRA3Upgrade( u ) != CANMAKE_OK)
+		return 0.0f;		// (8B6DD0: this producer's answer, not kept)
+	std::map<const void *, Real> &worth = m_worth[e.heuristic];
+	const auto known = worth.find( u );
+	return known != worth.end() ? known->second : worth[u] = m_noIncome ? 0.0f : worthOf( e );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -278,10 +288,10 @@ Real RA3AIBuild::worthOf( const BuildEntry &e )
 		case RA3AI::B_BEST_UNIT_ACTUAL:
 		{
 			Real sample = 0.0f;
-			return actual( t, sample );
+			return darkDefense ? 0.0f : actual( t, sample );		// (88DF50)
 		}
 		case RA3AI::B_BEST_UNIT_WEIGHTED:
-			return t != nullptr ? blended( t, e ) : 0.0f;
+			return t != nullptr && !darkDefense ? blended( t, e ) : 0.0f;		// (8B5E30)
 		// (8943A0)
 		case RA3AI::B_FEWEST_UNIT:
 		{
@@ -297,7 +307,11 @@ Real RA3AIBuild::worthOf( const BuildEntry &e )
 			return e.percentLow < m_dice && m_dice < e.percentHigh ? 10000.0f : 0.0f;
 		case RA3AI::B_WORST_UNIT:
 		{
-			const Real good = t == nullptr || darkDefense ? 0.0f : expected( t );
+			// (8B5EE0: by its own kind and its own power, not its building's)
+			const Energy *energy = player()->getEnergy();
+			const Bool dark = t != nullptr && hasKind( t, "FS_BASE_DEFENSE" ) &&
+				energy->getProduction() - energy->getConsumption() + RA3GameObjectTemplate::of( t ).getEnergyProduction() < 0;
+			const Real good = t == nullptr || dark ? 0.0f : expected( t );
 			return good > 0.0f ? 1.0f / good : 0.0f;
 		}
 		case RA3AI::B_NEEDED_UNIT:
@@ -382,21 +396,10 @@ Bool RA3AIBuild::isNeeded( const ThingTemplate *t ) const
 	return std::any_of( m_needed.begin(), m_needed.end(), [t]( const ThingTemplate *n ) { return same( n, t ); } );
 }
 
-/// it is in some queue of its
+/// (8906E0, 890660) one of the waiting list's, begun and not over; not what it ordered by itself (8D2BE0)
 Bool RA3AIBuild::isOrdered( const ThingTemplate *t ) const
 {
-	for (const Producer &p : m_producers)
-	{
-		Object *o = living( p.id );
-		if (o == nullptr)
-			continue;
-		if (headOf( o, p.queue ) == t || RA3Orders::aiPendingAt( o, t ) > 0)
-			return TRUE;
-		if (ProductionUpdateInterface *pu = o->getProductionUpdateInterface())
-			if (pu->countUnitTypeInQueue( t ) > 0)
-				return TRUE;
-	}
-	return FALSE;
+	return std::any_of( m_items.begin(), m_items.end(), [t]( const Item &i ) { return i.tabled && i.state != ITEM_NEW && i.what == t; } );
 }
 
 Bool RA3AIBuild::expansionRuns() const
@@ -808,18 +811,43 @@ Real RA3AIBuild::powerAdvantage() const
 //-------------------------------------------------------------------------------------------------
 // What became of what it made
 //-------------------------------------------------------------------------------------------------
-/// (857890) its kill, by what was made for it
-void RA3AIBuild::noteKill( const Object *killer, const Object *victim )
+enum Scored { SCORED_NOT, SCORED_UNIT, SCORED_BUILDING };
+
+/// (857890, 84DF90; the kinds: 8538F0) a base's building counts, but not its price; anything else with SCORE, and its price
+static Scored scoredAs( const Object *victim )
 {
-	++m_kills[killer->getTemplate()];
-	m_destroyedWorth += (Real)RA3ObjectResourceInfo::of( victim->getTemplate() ).getBuildCost();
+	static const char *const BUILDINGS[] = {"FS_POWER", "FS_FACTORY", "FS_BASE_DEFENSE", "FS_TECHNOLOGY", "FS_CASH_PRODUCER", "FS_MONEY_STORAGE", "FS_WAR_FACTORY",
+		"FS_BARRACKS", "FS_RADAR", "FS_AIR_FIELD", "FS_TECH_CENTER", "SUPER_WEAPON", "OUTPOST"};
+	const ThingTemplate *t = victim->getTemplate();
+	if (!TheGameLogic->isScoringEnabled() || RA3WeaponStatuses::isOn( victim, "DO_NOT_SCORE" ))
+		return SCORED_NOT;
+	if (!hasKind( t, "UNPACKS_INTO_BUILDING" ) && std::any_of( std::begin( BUILDINGS ), std::end( BUILDINGS ), [t]( const char *kind ) { return hasKind( t, kind ); } ))
+		return SCORED_BUILDING;
+	return hasKind( t, "SCORE" ) ? SCORED_UNIT : SCORED_NOT;
 }
 
-/// (84E1E0)
+/// (857890) its kill, by what was made for it; a projectile's by what sent it
+void RA3AIBuild::noteKill( const Object *killer, const Object *victim )
+{
+	const Scored as = scoredAs( victim );
+	if (as == SCORED_NOT)
+		return;
+	if (as == SCORED_UNIT)
+		m_destroyedWorth += (Real)RA3ObjectResourceInfo::of( victim->getTemplate() ).getBuildCost();
+	const Object *by = hasKind( killer->getTemplate(), "PROJECTILE" ) ? TheGameLogic->findObjectByID( killer->getProducerID() ) : killer;
+	if (by != nullptr)
+		++m_kills[by->getTemplate()];
+}
+
+/// (84E1E0, 84DF90)
 void RA3AIBuild::noteLoss( const Object *victim )
 {
+	const Scored as = scoredAs( victim );
+	if (as == SCORED_NOT)
+		return;
+	if (as == SCORED_UNIT)
+		m_lostWorth += (Real)RA3ObjectResourceInfo::of( victim->getTemplate() ).getBuildCost();
 	++m_losses[victim->getTemplate()];
-	m_lostWorth += (Real)RA3ObjectResourceInfo::of( victim->getTemplate() ).getBuildCost();
 }
 
 void RA3AIBuild::noteBuilt( const ThingTemplate *what )

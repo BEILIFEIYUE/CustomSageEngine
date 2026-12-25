@@ -29,6 +29,9 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 
+/** The original has more (756AA0 every four frames, 73C500, 4DB510, 4DE580, 4ED8E0, E1: an emotion begins only while its type is marked, 746890), and its
+	* data use none of it (the compiled data of 1.12 and of Uprising, the maps' own too): the only two emotions are of the type CHEER, and nothing marks
+	* CHEER. So none ever begins, nor does one here */
 static RA3EmotionTrackerUpdate *findEmotionModule(const Object *obj)
 {
 	if (!obj)

@@ -19,6 +19,7 @@
 // RA3SlowDeathBehavior.cpp -- 1:1 module for SlowDeath.xsd
 
 #include "PreRTS.h"
+#include "Common/SageGame.h"
 #define DEFINE_SLOWDEATHPHASE_NAMES
 
 #include "Common/AudioEventRTS.h"
@@ -225,6 +226,10 @@ void RA3SlowDeathBehavior::beginSlowDeath(const DamageInfo *)
 	Object *obj = getObject();
 	Drawable *draw = obj->getDrawable();
 
+	// (7C4790: it attacks no longer; DYING_WASATTACKING, which it has instead, no data asks for)
+	const Int attacking = ModelConditionFlags::getSingleBitFromName("ATTACKING");
+	if (attacking >= 0 && isNew(GGC_LOGIC_ENV("GGC_RA3_DEATH_ATTACKING_OLD")))
+		obj->clearModelConditionState((ModelConditionFlagType)attacking);
 	if (d->m_deathFlags.any())
 		obj->setModelConditionFlags(d->m_deathFlags);
 	const Bool sinkingMan = d->m_sinkRate && obj->isKindOf(KINDOF_INFANTRY);

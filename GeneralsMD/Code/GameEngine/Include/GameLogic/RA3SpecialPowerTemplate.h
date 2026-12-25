@@ -209,6 +209,8 @@ public:
 	Bool ra3UserAllows(const Object *user) const;
 	Bool ra3ScrambleBlocks(const Object *user) const;
 	Bool ra3TargetAllows(const Object *target) const;
+	/// (795680, 7D4740) the objects in its area are of its kind: ObjectFilter (its flag NEEDS_OBJECT_FILTER does not matter here), statuses, model states
+	Bool ra3Affects(const Object *target, const Object *user) const;
 	static Bool ra3ScrambleAbilityOld();
 
 private:

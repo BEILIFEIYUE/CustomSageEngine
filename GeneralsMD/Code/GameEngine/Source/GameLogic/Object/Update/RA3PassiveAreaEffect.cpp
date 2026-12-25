@@ -31,10 +31,12 @@
 #include "GameLogic/RA3Mover.h"	// (S-E1: RA3Mover::wingsOn)
 #include "GameLogic/SageFsm.h"	// (F10 third: ra3NativeAircraft)
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/RandomValue.h"
@@ -114,9 +116,24 @@ void RA3PassiveAreaEffectModuleData::buildFieldParse(MultiIniFieldParse &p)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_PASSIVE_HEAL_OLD=1: the whole map's and the non-stacking ones every 15 frames, all on the same; several heal one patient at a time; hurt
+/// in the last 3 seconds; not itself
+static Bool healsAs112()
+{
+	return !Sage::tiberiumGame() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PASSIVE_HEAL_OLD" ) );
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3PassiveAreaEffect::RA3PassiveAreaEffect( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
 	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
+	if (healsAs112())
+	{
+		// (72D120, E1 + E2) the first time after as many frames as its object's number leaves over a whole count of pulses: so they do not all come at once
+		const UnsignedInt pulse = std::max<UnsignedInt>( d->m_surveyDelayFrames, 1 );
+		setWakeFrame( getObject(), UPDATE_SLEEP( std::max<UnsignedInt>( (UnsignedInt)getObject()->getID() % pulse, 1 ) ) );
+		return;
+	}
 	setWakeFrame(getObject(), UPDATE_SLEEP(d->m_radius < 0 || d->m_nonStackable ? toNextMapHeal() : HEAL_FRAMES));
 }
 
@@ -126,12 +143,114 @@ RA3PassiveAreaEffect::~RA3PassiveAreaEffect()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3PassiveAreaEffect::isOn() const
+{
+	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
+	const Object *obj = getObject();
+	const auto has = [obj]( const AsciiString &status ) { return RA3WeaponStatuses::isOn( obj, status.str() ) != FALSE; };
+	return !obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) && std::all_of( d->m_requiredStatus.begin(), d->m_requiredStatus.end(), has ) &&
+		std::none_of( d->m_forbiddenStatus.begin(), d->m_forbiddenStatus.end(), has );
+}
+
+/** (7A2080, 994740, E1 + E2) what it is attached to, when close enough, whatever the filter says of it; then, with a radius (between the middles, height too; below 0: the whole map), all the filter
+	* takes, itself too if so; with AffectContained those directly inside what the container filter takes. Each once. MaxBeneficiaries: the first so many */
+void RA3PassiveAreaEffect::findPatients( std::vector<Object *> &patients ) const
+{
+	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
+	const Object *obj = getObject();
+	const auto add = [&patients]( Object *one )
+	{
+		if (std::find( patients.begin(), patients.end(), one ) == patients.end())
+			patients.push_back( one );
+	};
+	const RA3AttachUpdate *attach = d->m_affectAttached ? RA3AttachUpdate::of( obj ) : nullptr;
+	Object *parent = attach != nullptr ? TheGameLogic->findObjectByID( attach->getParentID() ) : nullptr;
+	if (parent != nullptr && attach->ra3CloseToParent())
+		add( parent );
+
+	std::vector<Object *> around;
+	if (d->m_radius > 0.0f)
+	{
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( obj->getPosition(), d->m_radius, FROM_CENTER_3D );
+		MemoryPoolObjectHolder hold( iter );
+		for (Object *o = iter->first(); o != nullptr; o = iter->next())
+			around.push_back( o );
+	}
+	else if (d->m_radius < 0.0f)
+	{
+		for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
+			if (o->getContainedBy() == nullptr)
+				around.push_back( o );
+	}
+	const auto takes = [obj]( const WeaponObjectFilter &filter, const Object *o ) { return !filter.isSet() || filter.matches( o, obj ); };
+	for (Object *o : around)
+	{
+		const BodyModuleInterface *body = o->getBodyModule();
+		const Bool whole = body == nullptr || body->getHealth() >= body->getMaxHealth();
+		if (!o->isEffectivelyDead() && !( d->m_woundedOnly && whole ) && takes( d->m_filter, o ))
+			add( o );
+	}
+	if (d->m_affectContained)
+		for (const Object *o : around)
+		{
+			const ContainModuleInterface *contain = o->getContain();
+			const ContainedItemsList *riders = contain != nullptr && takes( d->m_containerFilter, o ) ? contain->getContainedItemsList() : nullptr;
+			if (riders != nullptr)
+				for (Object *rider : *riders)
+					if (rider != nullptr && !rider->isEffectivelyDead() && takes( d->m_filter, rider ))
+						add( rider );
+		}
+	if (d->m_maxBeneficiaries > 0 && patients.size() > d->m_maxBeneficiaries)
+		patients.resize( d->m_maxBeneficiaries );
+}
+
+/** (74C640, 745630, E1) what it gives in one pulse. Nobody who was hurt in the last 4 seconds, unless AffectUnderAttack; a non-stacking one nobody who was
+	* healed by anything less than a pulse ago. And one patient has one healer at a time: until the pulse of the last is over, another gives nothing */
+void RA3PassiveAreaEffect::healOne( Object *patient, UnsignedInt pulse ) const
+{
+	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
+	const BodyModuleInterface *body = patient->getBodyModule();
+	if (body == nullptr || patient->isEffectivelyDead() || body->getHealth() >= body->getMaxHealth())
+		return;
+	const UnsignedInt NEVER = 0xFFFFFFFF, HURT_FRAMES = 4 * 15, now = TheGameLogic->getFrame();
+	const UnsignedInt *hurt = body->getLastDamageTimestamp(), *healed = body->getLastHealingTimestamp();
+	if (!d->m_affectUnderAttack && hurt != nullptr && *hurt != NEVER && *hurt + HURT_FRAMES >= now)
+		return;
+	if (d->m_nonStackable && healed != nullptr && *healed != NEVER && *healed + pulse > now)
+		return;
+	const Real part = d->m_ra3PercentRaw >= 0.0f ? d->m_ra3PercentRaw : d->m_percentPerSecond;
+	const Real amount = ( part * body->getMaxHealth() + d->m_pointsPerSecond ) / 15.0f * (Real)pulse;
+	if (amount <= 0.0f)
+		return;
+	patient->attemptHealingFromSoleBenefactor( amount, getObject(), pulse );
+	if (d->m_healFX != nullptr)
+	{
+		Coord3D middle = *patient->getPosition();
+		middle.z += patient->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
+		SageFXList::doFXPos( d->m_healFX, &middle );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3PassiveAreaEffect::update()
 {
 	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
+	if (healsAs112())
+	{
+		// (763BA0, E1) every SurveyDelayFrames by its own count, whatever kind it is
+		const UnsignedInt pulse = std::max<UnsignedInt>( d->m_surveyDelayFrames, 1 );
+		if (isOn())
+		{
+			std::vector<Object *> patients;
+			findPatients( patients );
+			for (Object *patient : patients)
+				healOne( patient, pulse );
+		}
+		return UPDATE_SLEEP( pulse );
+	}
 	// (R6.9 (4)) the whole map's and the non-stacking ones heal on the same frames, more rarely
 	const Bool aligned = d->m_radius < 0 || d->m_nonStackable;
 	// OpenCNC (rules 4, M-36; IDA round 39 B R39B-21 / R39B-33, E1 + E3: 763BA0 / 7A2080 / 74C640) a local one (not the whole

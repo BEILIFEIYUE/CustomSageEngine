@@ -59,6 +59,9 @@ Bool on();
 Bool layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex, std::vector<Coord3D> &out,
 	std::vector<Int> *slotPriority = nullptr);
 
+/// (54EB60, E1) the selection template of a line dragged so far: the first whose MaxDragLength reaches it, else the last; -1: no data
+Int draggedTemplate(Real length);
+
 /// (IDA round 14, 14.6.1) where each object goes for a plain move of several (the original's 532: 82B410 calls 832C20
 /// when the order has more than one participant). The selection template that takes this many (549DF0: the smallest
 /// MaxUnitsSelected that is at least n, else the largest); its rows filled in the objects' order, each row from its

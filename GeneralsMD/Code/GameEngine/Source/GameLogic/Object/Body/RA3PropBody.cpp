@@ -106,6 +106,12 @@ void RA3PropBody::doDamageFX(const DamageInfo *damageInfo)
 	if (TheGlobalData && TheGlobalData->m_ra3Only && hitFXType >= 0 && m_curArmorSet && m_curArmorSet->getDamageFX())
 	{
 		Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+		if (RA3ActiveBody::ownHurtFX())
+		{
+			RA3ActiveBody::playHurtFX(m_curArmorSet->getDamageFX(), damageInfo->out.m_actualDamageDealt, source, getObject(),
+				m_nextRA3DamageFXFrame, m_lastRA3DamageFXType);
+			return;
+		}
 		Coord3D hitPt;
 		const Coord3D *fallbackHit = nullptr;
 		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
@@ -160,12 +166,12 @@ void RA3PropBody::attemptDamage(DamageInfo *damageInfo)
 #include "RA3PropBodyOld.inl"
 
 //-------------------------------------------------------------------------------------------------
-/** (C24238's 5: 5B8550, E1) nothing heals it */
+/** (C24238's 5: 5B8550, E1) nothing heals it, and nothing else is done here either. GGC_RA3_PROP_HEAL_OLD=1: what is no healing hurts it */
 void RA3PropBody::attemptHealing(DamageInfo *damageInfo)
 {
 	if (damageInfo && damageInfo->in.m_damageType == DAMAGE_HEALING)
 		damageInfo->out.m_noEffect = TRUE;
-	else if (damageInfo)
+	else if (damageInfo && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_HEAL_OLD")))
 		attemptDamage(damageInfo);
 }
 

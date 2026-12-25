@@ -53,10 +53,12 @@ public:
 	static Bool isUnitInTheWay( const Object *unit, Relationship rel );
 
 	/// 5535F0's and 4F6940's options, their bits, and their answers, the worst the largest
-	enum PlaceOptions { PLACE_ON_GROUND = 0x1, PLACE_NO_ENEMY = 0x20, PLACE_ANYWHERE = 0x800, PLACE_NO_FROZEN = 0x40000, PLACE_NO_DISABLED = 0x80000,
+	enum PlaceOptions { PLACE_ON_GROUND = 0x1, PLACE_NO_ENEMY = 0x20, PLACE_ANYWHERE = 0x800, PLACE_NOT_BY_HUMANS = 0x2000, PLACE_NO_FROZEN = 0x40000, PLACE_NO_DISABLED = 0x80000,
 		PLACE_BY_YARD = PLACE_ON_GROUND | PLACE_NO_ENEMY | PLACE_NO_FROZEN | PLACE_NO_DISABLED };	///< 7CE3C0's 0xC00A1 (its 0x80 is for 552C00)
 	enum PlaceCode { PLACE_OK = 0, PLACE_NEAR_SUPPLIES = 3, PLACE_NOT_FLAT = 5, PLACE_NOT_THERE = 6, PLACE_OUTSIDE_AREAS = 9 };
 	static Bool placesByCells();
+	static Bool isKeptOutByUnits( const std::pair<Int, Int> &cell, const Player *player, UnsignedInt options );
+	static Int gridCode( const Coord3D &pos, const ThingTemplate *build, Real angle, UnsignedInt options, const Player *player );
 	static Int placeCode( const Coord3D &pos, const ThingTemplate *build, Real angle, UnsignedInt options, const Object *builder, const Player *player );
 
 	static Bool judgesGround( const ThingTemplate *build, const Coord3D &at, Int cellType, Real &z, Bool &allows );
@@ -73,7 +75,6 @@ private:
 	/// clear the area of removable objects for construction
 	void clearRemovableForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle );
 
-	static Int gridCode( const Coord3D &pos, const ThingTemplate *build, Real angle, UnsignedInt options, const Player *player );
 	void dropPathsThrough( const Coord3D &pos, Real radius ) const;		///< 551B90's head: the paths through the place go
 	void beforeMovingObjects( const ThingTemplate *build, const Coord3D &pos ) const;
 	void onToldAside( Object *obj ) const;		///< AI+496: 551B90 sends it off the place

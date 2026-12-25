@@ -236,7 +236,8 @@ public:
 	Bool ra3TurretOnTurret(Int slotId) const;	///< (WeaponSlotHierarchicalTurret) that slot's turret stands on another
 	Bool ra3HullCanPickDynamicTargets() const { return getRA3AIUpdateModuleData()->m_ra3CanPickDynamicTargets; }
 	static Bool rauMultiTurretOn(const Object *obj);
-	void ra3FireSlotTurretsOwn();
+	void ra3FireSlotTurretsOwn( Int onlySlot = 0 );		///< 0: every slot turret
+	Int ra3SlotOfTurret( Int turret ) const;				///< the number of the weapon slot it is of (0: none)
 	static Int s_ra3OnlySlotTurret;
 	static Bool ra3SlotBodyAimOn();
 
@@ -346,7 +347,11 @@ public:
 	/// (0x7223C0) guards the area, going back to `from` (nullptr: its middle)
 	void guardArea( const PolygonTrigger *area, const Coord3D *from, GuardMode mode, CommandSourceType source );
 	void ra3OrderStance(Int stance);
-	void ra3NoAutoAcquireFor(UnsignedInt frames);
+	void ra3NoAutoAcquireFor(UnsignedInt frames);	///< for the old way of picking targets alone (GGC_RA3_CHOOSER_OLD=1)
+	/// (76CC20) that status for so many of its frames: on again at each of its updates till then, off at the first after it
+	void ra3StatusFor( const char *status, UnsignedInt frames );
+	static Bool ra3TimedStatusesOn();	///< GGC_RA3_AI_TIMED_STATUS_OLD=1: no such list
+	void ra3ForgetShots();
 	Bool ra3InFlightNow() const;
 	void ra3OnThrown();
 	static Bool ra3StancesOn();
@@ -416,7 +421,13 @@ public:
 	static Bool ra3MoveEndKeepPathOn();
 	static Bool ra3AttackMoveMc153On();
 	void ra3BusyFor( UnsignedInt frames );
+	/// the last command it was given (AI+880) is one with nothing to give back: an ability's 85, a busy time's 45. type: what 6EFC50 remembers
+	void ra3LastCommandIsNone( Int type );
+	static Bool ra3ModuleLastOn();	///< GGC_RA3_MODULE_LASTCMD_OLD=1: a module's order is not its last command
+	static Bool ra3IsCommand();		///< the order given now is one that goes through 787500
 	void ra3StartBusy( UnsignedInt until );
+	/// (727930) an ability holds it for a time; not a weapon that empties its clip (7AD5F0)
+	Bool isHeldByAbility() const { return m_ra3BusyUntil != 0 && m_ra3BusyUntil != m_ra3BusyClipUntil; }
 	void ra3NoteClipBusy( UnsignedInt until, Int slot );
 	Bool ra3ClipFiresOn() const;
 	void ra3NoteFiring( UnsignedInt until, Int slot );
@@ -452,13 +463,24 @@ public:
 	Bool ra3QueueWeaponSetFire( Object *victim, const Coord3D *pos );
 	void ra3RunFireRound();
 	static void ra3FireRoundNeutralNote( const Object *obj, const char *where );
+	/// its weapons learn of a new target in their weapon set's update (75A070), not here
+	static Bool ra3SetSyncsTargets( const Object *obj );
 	void ra3StartFreeze( UnsignedInt until );
 	void ra3ClearFreeze();
 	void ra3FreezeRiders( UnsignedInt until );
 	Bool ra3NextNodeSpecial() const;
 	Bool ra3KeepsForNow() const;
+	/// command 85, an ability's order to its own unit, waits in the one slot while the unit takes no order. FALSE: it can be run now
+	Bool ra3KeepPowerState( UnsignedInt power, Object *target, Bool byScript );
+	static Bool ra3AbilityStartsFirst();
+	void ra3RunKept( const AICommandParms &parms );
 	static Bool ra3OwnMovesKept();
 	Bool ra3FrozenNow() const;
+	virtual Bool worksWhileBusy() const override { return TRUE; }		///< (ours: its time is counted here; else its update does nothing then)
+	static Bool ra3BusyStopsOn();		///< GGC_RA3_BUSY_STOPS_OLD=1: its physics, its weapons and its other modules go on while it is busy, as before
+	Bool ra3WeaponsWorkWhileBusy() const;
+	/// (command 74 / 77, a2+72) the facing the next move is to end with; FLT_MAX: none. For 6EFC50 alone
+	static void ra3OrderFacing( Real facing ) { s_ra3OrderFacing = facing; }
 	void ra3StartFreezeFrom( UnsignedInt from, UnsignedInt until );
 	void ra3GiveKeptCommand();
 	Bool ra3KeepPowerOrder( const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle, UnsignedInt options );
@@ -548,6 +570,7 @@ protected:
 	virtual void setGoalPositionClipped( const Coord3D *in, CommandSourceType cmdSource ) override;
 	Bool ra3LeadsTo( Path *path, const Coord3D *destination ) const;
 	void ra3ComputeApproachPath( PathfindServicesInterface *pathServices );
+	Bool ra3AttackAnsweredNow() const;		///< the answer to its attack path takes no search (786C80)
 	Bool ra3AttackSearchAlone() const;
 	virtual Bool getTreatAsAircraftForLocoDistToGoal() const override;
 	virtual void wakeUpNow() override;
@@ -625,13 +648,13 @@ protected:
 	void startAlong( const Waypoint *way, AIStateType state, CommandSourceType cmdSource, Bool leavesFormation );
 	void startExit( Object *from, AIStateType state, CommandSourceType cmdSource );
 	void goThenUnload( const Coord3D *pos, AIStateType state, CommandSourceType cmdSource );
-	void giveTarget( Object *victim );
 	void ra3OldMoveAway( Object *unit );
 	UpdateSleepTime ra3OldAttackingSet();
 	void ra3OldRestartLook();
 	void lookForPath( Int kind, const char *note, const Coord3D *to );
 	void privateAttackFollowPath( std::vector<Coord3D> *path, CommandSourceType cmdSource );
 public:
+	void giveTarget( Object *victim );		///< (717480) to it and its turrets, no order
 	Bool canAttackFollowPath() const;		///< its root has 59, UnitAIAttackMoveFollowPathAsTeamState (command 36)
 	virtual void joinTeam() override;
 	virtual void doQuickExit( std::vector<Coord3D> *path ) override;
@@ -705,6 +728,9 @@ protected:
 	Coord3D m_ra3GuardPoint;
 	Bool m_ra3HasGuardPoint = FALSE;
 	UnsignedInt m_ra3NoAutoAcquireUntil = 0;
+	struct RA3TimedStatus { AsciiString status; UnsignedInt until; };
+	std::vector<RA3TimedStatus> m_ra3TimedStatuses;		///< (AI+1172)
+	void ra3RunTimedStatuses( UpdateSleepTime &sleep );
 	UnsignedInt m_ra3AimPermitFrame = 0;
 	Bool m_ra3AimFireOnEntry = FALSE;
 	AICommandParmsStorage m_ra3Current;
@@ -784,5 +810,8 @@ protected:
 	Coord3D m_ra3DupPos;
 	ObjectID m_ra3DupTarget = INVALID_ID;
 	UnsignedInt m_ra3DupFrame = 0;
+	Real m_ra3DupFacing = 0.0f;				///< (AI+1264)
+	UnsignedInt m_ra3ReloadHeldAt = 0;		///< the frame a reload began to hold it (not saved: that frame's)
+	static Real s_ra3OrderFacing;
 	UnsignedInt m_ra3DupDropped = 0;
 };

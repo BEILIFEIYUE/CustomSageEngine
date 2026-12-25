@@ -45,8 +45,7 @@
 #pragma once
 
 #include "Common/ModelState.h"
-#include "GameLogic/Module/RA3SpecialPowerModule.h"
-#include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 
 #include <vector>
 
@@ -54,7 +53,7 @@ class RA3SpecialPowerTemplate;
 class AIUpdateInterface;
 
 //-------------------------------------------------------------------------------------------------
-class RA3ToggleAbilityUpdateModuleData : public UpdateModuleData
+class RA3ToggleAbilityUpdateModuleData : public RA3SpecialAbilityUpdateModuleData
 {
 public:
 	struct State
@@ -65,6 +64,7 @@ public:
 		AsciiString modifier;
 		AsciiString sound;
 		Int locomotorSet = -1;     ///< LocomotorSetType, -1 none
+		Bool setByModule = FALSE;  ///< that set is the one its SwitchLocomotorUpdate takes: its data names none
 		std::vector<Int> disabled; ///< (R5.13) DisabledType, while in it
 		AsciiString luaEvent;      ///< (R10.10) the scripts' OnGenericEvent on entering it
 		std::vector<AsciiString> ra3WakeSwitchLocoIds; ///< SwitchLocomotorUpdate ModuleIds woken on entering, asleep on leaving
@@ -73,12 +73,16 @@ public:
 		std::vector<AsciiString> activeGeometries; ///< Uprising <ActiveGeometry> list (RU1-10: 0x6FEBF0): GEOMETRY:<shapeName>
 	};
 
-	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	RA3ToggleAbilityUpdateModuleData() { m_triggerModifierTime = (UnsignedInt)-1; }
+	/// UnpackTime and PackTime, in milliseconds: the old way rounds them up
+	void setUnpackTime( UnsignedInt ms, UnsignedInt oldFrames ) { m_unpackFrames = oldFrames; m_unpackTime = framesOf( ms ); }
+	void setPackTime( UnsignedInt ms, UnsignedInt oldFrames ) { m_packFrames = oldFrames; m_packTime = framesOf( ms ); }
+	/// a TriggerModifier's own time, -1 its own
+	void setModifierFrames( Int frames ) { m_ra3TriggerModFrames = frames; m_triggerModifierTime = (UnsignedInt)frames; }
+
 	std::vector<State> m_states;
-	AsciiString m_triggerModifier;
 	UnsignedInt m_unpackFrames = 0;   ///< (R5.13) to a state but the first
 	UnsignedInt m_packFrames = 0;     ///< back to the first
-	Bool m_reconstitute = FALSE;      ///< (test11b T3 / T4) Options RECONSTITUTE_STORED_COMMAND: the unit's command again after a switch (giveCommandBack)
 	Bool m_handOver = FALSE;          ///< (S-A4) a state with its own AI module (AIUpdateModuleId): the command handed over at the switch
 	Bool m_forceIdleAfterToggle = FALSE; ///< Uprising ForceIdleAfterToggle (0x7D4590): active AI forced idle on switch
 	Bool m_ra3ReloadAll = TRUE;       ///< (rules 4, E145 12-04, BHR-1) ReloadAllWeaponsOnToggle (RA3ReloadAllOnToggle): a switch reloads its weapons
@@ -87,13 +91,11 @@ public:
 	/// (one a line): every weapon of its object's weapon slots in the original's order (the importer's ra3ReloadEntryLines)
 	std::vector<AsciiString> m_ra3ReloadEntries;
 
-	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (the BUSY package, B4) Options' bits (AbilityOptions; for M-13)
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3ToggleAbilityUpdate : public UpdateModule,
-                               public RA3SpecialPowerUpdateInterface
+class RA3ToggleAbilityUpdate : public RA3SpecialAbilityUpdate
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ToggleAbilityUpdate, "RA3ToggleAbilityUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ToggleAbilityUpdate, RA3ToggleAbilityUpdateModuleData )
@@ -107,18 +109,16 @@ public:
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const override { return sp != nullptr && getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate == sp; }
 	virtual Bool ra3CanUseAt( const Coord3D *at, Real angle ) const override;
-	virtual Bool isSpecialAbility() const override { return TRUE; }
-	virtual Bool isSpecialPower() const override { return TRUE; }
-	virtual Bool isActive() const override { return FALSE; }
+	virtual Bool isActive() const override { return ownMachine() && RA3SpecialAbilityUpdate::isActive(); }
 	virtual Bool isPowerCurrentlyInUse() const override { return FALSE; }
 
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;
-	/// (R5.13) unpacking or packing up while held in place (the engineer's medical tent: its DisabledTypesToProcess)
-	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 
 	/// the state it is in (0: the first)
 	Int getState() const { return m_state; }
+	/// (7CBA40) in the first of its states at once, if it is in another
+	static void backToFirst( Object *obj );
 	/// (R7.6) the state of an object's toggle of that power (0: the first), -1 if it has none (the interface's button)
 	static Int stateOf( const Object *obj, const RA3SpecialPowerTemplate *sp );
 	/// (R10.10) the scripts' events of the states an object's toggle abilities are in (LUA:)
@@ -142,25 +142,37 @@ public:
 	static void entered( Object *obj );
 	static Bool ra3BirthReloadOn();	///< (E203) rules 4 unless GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1
 
+	virtual void trigger() override;
+
+protected:
+	virtual Bool ownMachine() const override { return kindsOn(); }
+	virtual Bool countsAsAbility() const override { return ownMachine(); }
+	virtual Bool keepsForLater( AIUpdateInterface *ai, const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *at, UnsignedInt options ) override;
+	virtual void end( Bool over, Bool aborted ) override;
+
 private:
+	void enterState( Bool born = FALSE );	///< m_state's, out of the one before it
+	Bool m_switching = FALSE;	///< (within a call)
+	Bool pressOld( const RA3SpecialPowerTemplate *power, UnsignedInt options );
+
 	/// (rules 4, E168 12-06, FIRSTMODULE) swapTo: the switch hands the object to that AI module (leaving: the old one takes swapSet)
-	void applyState( Int state, Bool on, AIUpdateInterface *swapTo = nullptr, Int swapSet = -1 );
+	void applyStateOld( Int state, Bool on, AIUpdateInterface *swapTo = nullptr, Int swapSet = -1 );
 	/// (rules 4, E168 12-06, FIRSTMODULE) the AI module a state names (made: AIUpdateInterface::ra3FirstModuleOn), nullptr none
 	AIUpdateInterface *ra3StateAI( Int state );
-	void switchTo( Int next );
-	void giveCommandBack();	///< (test11b T3 / T4) RECONSTITUTE_STORED_COMMAND: the unit's command again
+	void switchToOld( Int next );
+	void giveToggleBackOld();	///< (test11b T3 / T4) RECONSTITUTE_STORED_COMMAND: the unit's command again
 	/// (rules 4, R40D-5 / R40D-17; GGC_RA3_TOGGLE_FLOW_OLD) the ability machine's steps: a press, the switch, the end, the call-off
-	Bool ra3FlowPress( const RA3SpecialPowerTemplate *sp );
-	void ra3FlowSwitch( Int next, Bool handOver, Bool atPress );
-	void ra3FlowDone( Bool handOver, Bool atPress );
-	void ra3FlowEnd();
-	void ra3Triggered();	///< the button's time and the TriggerModifier (7BBFD0's trigger)
+	Bool ra3FlowPressOld( const RA3SpecialPowerTemplate *sp );
+	void ra3FlowSwitchOld( Int next, Bool handOver, Bool atPress );
+	void ra3FlowDoneOld( Bool handOver, Bool atPress );
+	void ra3FlowEndOld();
+	void ra3TriggeredOld();	///< the button's time and the TriggerModifier (7BBFD0's trigger)
 	/// OpenCNC (rules 4, E145 12-04, the weapon package one: BHR-1) 7CB660's end, 7A8420: every weapon of its unit reloaded
 	void ra3ReloadAll();
 	/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6; 70B170 E1) a state's Module list woken (entering it:
 	/// the next frame) or put to sleep for good (leaving it)
 	void ra3ListWake( Int state, Bool on );
-	UpdateSleepTime ra3UpdateBase();	///< (R5.13 / R40D-5) the update before package 9 (unpacked, packed up)
+	UpdateSleepTime stepOld();	///< (R5.13 / R40D-5) the update before package 9 (unpacked, packed up)
 	enum { RA3_FLOW_NONE = 0, RA3_FLOW_UNPACK = 1, RA3_FLOW_PACK = 2 };
 
 	Int m_state;

@@ -168,7 +168,10 @@ faction: Japan Allies
 48: sw attack sw_vic
 
 # E7: Yuriko slammed airborne air_vic to the ground and killed it without taking self-damage (max HP 350)
-75: expect air_vic dead
+# (12-25, 7CD840, 7D6370, 7DA4D0; E1) one in the air is thrown 300 ahead of it and dies as it lands: 80 on the ground, 84 gone
+75: ifr4old GGC_RA3_LIFT_RECORDS_OLD expect air_vic dead
+72: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect air_vic alive
+86: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect air_vic dead
 75: expect yk2 alive
 75: expect yk2 health = 350
 

@@ -21,6 +21,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3FXListBehavior.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
@@ -232,6 +233,15 @@ Bool RA3FXListBehavior::playFirst( const Object *obj, Int index )
 void RA3FXListBehavior::playImpactFX( const Object *shot )
 {
 	playFirst( shot, RA3FXListBehaviorModuleData::EVENT_ON_TERRAIN_COLLISION );
+}
+
+void RA3FXListBehavior::playSeaFX( const Object *obj, Bool under )
+{
+	static const Bool s_old = getenv("GGC_RA3_SEA_FX_OLD") != nullptr && getenv("GGC_RA3_SEA_FX_OLD")[0] == '1';
+	static const Int s_submerged = RA3WeaponStatuses::statusIndex( "SUBMERGED" ), s_surfaced = RA3WeaponStatuses::statusIndex( "SURFACED" );
+	const Int status = under ? s_submerged : s_surfaced;
+	if (!s_old && Sage::isRedAlert3Family() && status >= 0 && !RA3WeaponStatuses::isOn( obj, status ))
+		playFirst( obj, under ? RA3FXListBehaviorModuleData::EVENT_ON_SUBMERGING : RA3FXListBehaviorModuleData::EVENT_ON_SURFACING );
 }
 
 void RA3FXListBehavior::playShieldFX( const Object *shot )

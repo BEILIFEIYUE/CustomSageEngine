@@ -22,6 +22,8 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
+#include "GameLogic/Module/RA3PropBody.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/SageGame.h"
 #include <vector>
 #include "Common/GlobalData.h"	// (rules 4, E101 11-30, the garrison aura package)
@@ -41,6 +43,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3PartitionManager.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/TerrainLogic.h"
 #include <algorithm>
@@ -228,7 +231,9 @@ UpdateSleepTime RA3EncloseUpdate::update()
 		m_zone.push_back(in->getID());
 	};
 	std::vector<Object *> shots;
-	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(dome, reach(), FROM_CENTER_3D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+	PartitionFilterRA3Props all;
+	PartitionFilter *filters[] = { &all, nullptr };
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(dome, reach(), FROM_CENTER_3D, filters, ITER_SORTED_NEAR_TO_FAR);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *in = iter->first(); in != nullptr; in = iter->next())
 	{
@@ -257,11 +262,31 @@ ObjectID RA3EncloseUpdate::zoneOf(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3EncloseUpdate::isPut(const Object *obj)
+{
+	if (!zonesOn())
+		return;
+	if (const Object *dome = domeAt(*obj->getPosition()))
+		s_zones[obj->getID()] = dome->getID();
+	else
+		s_zones.erase(obj->getID());
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3EncloseUpdate::standsApart(const Object *obj)
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_DOME_OLD")) && obj != nullptr &&
+		dynamic_cast<const RA3PropBody *>(obj->getBodyModule()) != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7D1670, 7D3B60, E1) no place is another zone's to one with the number 999999
+//-------------------------------------------------------------------------------------------------
 Bool RA3EncloseUpdate::placeInOtherZone(const Object *obj, const Coord3D &place, ObjectID *dome)
 {
 	const Object *there = domeAt(place);		// (none with no dome up)
 	const ObjectID zone = there != nullptr ? there->getID() : INVALID_ID;
-	if (zoneOf(obj) == zone)
+	if (zoneOf(obj) == zone || standsApart(obj))
 		return FALSE;
 	if (dome != nullptr)
 		*dome = zone;
@@ -282,6 +307,10 @@ Bool RA3EncloseUpdate::encloses(const Object *obj)
 {
 	if (!obj)
 		return FALSE;
+	// (72F390, status 212, E1) it is in one when it is in a zone. GGC_RA3_DOME_INSIDE_OLD=1: when it is near enough in 2D, however high
+	const char *insideOld = GGC_LOGIC_ENV("GGC_RA3_DOME_INSIDE_OLD");
+	if (zonesOn() && !(insideOld != nullptr && insideOld[0] == '1'))
+		return zoneOf(obj) != INVALID_ID;
 	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
 	if (RA3GlobalSettings1C::registeredObjSetOn())
 	{
@@ -338,8 +367,10 @@ const Object *RA3EncloseUpdate::domeAt(const Coord3D &p)
 	// whose centre is within its RING shape's inner radius (MinorRadius x its scale); taken off when it goes. Ours: worked out
 	// now (a dome does not move): the place's 20-unit cell (trunc(x * 0.05f), as 6940E0), its centre half a cell in, within
 	// m_ra3RingInnerRadius of the dome (2D, <=); a dome without one none; of those that take it the nearest to the place by 2D
-	// squared distance (ties broken by ascending ObjectID in set 52). STAND-IN: the scale 1, the shape at the dome's position, every
-	// place as on the ground layer
+	// squared distance (ties broken by ascending ObjectID in set 52). (7C3880 E1 takes the nearest
+	// of all the domes, whichever flagged the cell: the same, for the one kind there is, NanoSwarmHiveEffect.) Every place as on the
+	// ground layer: 690500's callers give it 1, the ground, whatever the object is on; so do those of 7D1670, whom the orders and a shot at a
+	// place ask (E2)
 	if (ra3DomeRingOn())
 	{
 		const Int cx = (Int)(p.x * 0.05f), cy = (Int)(p.y * 0.05f);
@@ -425,6 +456,11 @@ const Object *RA3EncloseUpdate::domeAt(const Coord3D &p)
 //-------------------------------------------------------------------------------------------------
 Bool RA3EncloseUpdate::blocks(const Object *victim, const DamageInfo *damage)
 {
+	// (7D2310, E1 + E2) a hit does not ask about domes: whom a weapon can reach is settled by the zones before (6E24C0, 7D7B30), what hurts without
+	// a weapon hurts across. GGC_RA3_DOME_BLOCKS_OLD=1: no damage from the one side to the other, as before
+	const char *blocksOld = GGC_LOGIC_ENV("GGC_RA3_DOME_BLOCKS_OLD");
+	if (zonesOn() && !(blocksOld != nullptr && blocksOld[0] == '1'))
+		return FALSE;
 	const Bool useRegSet = RA3GlobalSettings1C::registeredObjSetOn();
 	if ((!useRegSet && s_domes.empty()) || !victim || !damage || damage->in.m_amount <= 0.0f)
 		return FALSE;

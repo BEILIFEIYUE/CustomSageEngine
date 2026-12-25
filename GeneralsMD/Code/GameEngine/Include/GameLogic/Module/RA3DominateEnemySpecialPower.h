@@ -38,7 +38,9 @@ public:
 	RA3DominateEnemySpecialPower( Thing *thing, const ModuleData *moduleData );
 
 	virtual void trigger() override;
+	Real radius() const { return getRA3DominateEnemySpecialPowerModuleData()->m_dominateRadius; }	///< (6D7440)
 
 protected:
 	void dominate( Object *target );
+	void changeHands( Object *target );
 };

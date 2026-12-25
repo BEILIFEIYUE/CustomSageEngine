@@ -56,6 +56,19 @@ protected:
 #endif
 };
 
+/** BEE200 (6D6530, 7A8B70; E2): everybody will do, the props too. Without it a query finds none of the KindOf 180 SIMPLE_OBJECT_PROP (parked cars, barriers,
+	* trees that are objects): only 54C820 (what a building put down takes away), 784E00 (a prop to look like) and 7A0900 (who is in a dome) have it.
+	* GGC_RA3_PART_PROPS_OLD=1: every query finds them */
+class PartitionFilterRA3Props : public PartitionFilter
+{
+public:
+	virtual Bool allow( Object * ) override { return TRUE; }
+	virtual Bool takesProps() const override { return TRUE; }
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterRA3Props"; }
+#endif
+};
+
 /**
  * The original has three managers for what is one here: the queries' (CE2F9C, "ThePartitionManager": m_tree), the shroud's (CE2FA0,
  * "TheShroudManager": the cells) and the collisions' (CE2FA4, "TheCollisionManager": m_contacts). Each part's switch, set to 1, is
@@ -79,6 +92,8 @@ public:
 	/// once. (Ours is made at the origin and moved, and a move counts from the next update.) GGC_RA3_PART_BIRTH_OLD=1: so it is here too
 	void madeAt( Object *obj, const Coord3D &at );
 	static Bool findsNewborn();
+	/// D074A4: what nobody has looked at counts as W3DDeviceSettings says. FALSE (GGC_RA3_SHROUD_UNSEEN_OLD=1): as black
+	static Bool hasNeverSeenStatus();
 
 	virtual void onRegistered( PartitionData *data ) override;
 	virtual void onUnregister( PartitionData *data ) override;

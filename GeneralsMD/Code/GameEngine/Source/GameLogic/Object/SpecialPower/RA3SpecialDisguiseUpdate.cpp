@@ -57,6 +57,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/RA3Invisibility.h"
 #include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/RA3Orders.h"
@@ -88,6 +89,7 @@ namespace
 			return other && !other->isEffectivelyDead() && other->getTemplate() &&
 				other->getTemplate()->getEditorSorting() == ES_SHRUBBERY;
 		}
+		virtual Bool takesProps() const override { return TRUE; }
 #if defined(RTS_DEBUG)
 		virtual const char *debugGetName() override { return "RA3SpecialDisguiseUpdate::TreeFilter"; }
 #endif
@@ -102,11 +104,13 @@ void RA3SpecialDisguiseUpdate::setTerrainClassQuery(TerrainClassQuery q)
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialDisguiseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
-	UpdateModuleData::buildFieldParse(p);
+	UpdateModuleData::buildFieldParse(p);	// (what else the ability has is not in its data, or bound: SageBinaryBinder)
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_specialPowerTemplate) },
 		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_unpackTime) },
+		{ "UnpackSound", INI::parseAsciiString, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_unpackSound) },
+		{ "FaceTarget", INI::parseBool, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_faceTarget) },
 		{ "PropDisguise", INI::parseAsciiString, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_propDisguise) },
 		{ "PropScanRadius", INI::parseReal, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_propScanRadius) },
 		{ "TerrainDisguise", parseTerrainDisguise, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_terrainDisguise) },
@@ -125,7 +129,7 @@ void RA3SpecialDisguiseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3SpecialDisguiseUpdate::RA3SpecialDisguiseUpdate( Thing *thing, const ModuleData *moduleData )
-	: UpdateModule( thing, moduleData )
+	: RA3SpecialAbilityUpdate( thing, moduleData )
 {
 	m_pulsePhaseRate = SageUnitAISettings::get().opacityPhasePerFrame();
 	m_pulsePhase = GameClientRandomValueReal( 0.0f, PI );
@@ -347,25 +351,31 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguise()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7CA0D0, E1) DISGUISED, and INVISIBLE_CAMOUFLAGE (332) for a prop; its owner's own screen alone has the sound (DisguiseStarted, 32) and DisguiseFX; then the other look
+/// (7CA0D0, its first half, E1) DISGUISED; its owner's own screen alone has the sound (DisguiseStarted, 32) and DisguiseFX
+void RA3SpecialDisguiseUpdate::markDisguised( Bool shown )
+{
+	Object *self = getObject();
+	m_disguised = TRUE;
+	self->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
+	self->setModelConditionState( MODELCONDITION_DISGUISED );
+	if ( !shown || self->getControllingPlayer() != ThePlayerList->getLocalPlayer() )
+		return;
+	AudioEventRTS sound = *self->getTemplate()->getPerUnitSound( "DisguiseStarted" );
+	sound.setObjectID( self->getID() );
+	TheAudio->addAudioEvent( &sound );
+	SageFXList::doFXPos( getRA3SpecialDisguiseUpdateModuleData()->m_disguiseFX, self->getPosition() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7CA0D0, E1) DISGUISED, and INVISIBLE_CAMOUFLAGE (332) for a prop; then the other look
 void RA3SpecialDisguiseUpdate::putOn( Bool loaded )
 {
 	Object *self = getObject();
 	const Player *local = ThePlayerList->getLocalPlayer();
-	m_disguised = TRUE;
-	self->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
-	self->setModelConditionState( MODELCONDITION_DISGUISED );
+	markDisguised( !loaded );
 	const Int asProp = ModelConditionFlags::getSingleBitFromName( "INVISIBLE_CAMOUFLAGE" );
 	if ( m_asProp && asProp >= 0 )
 		self->setModelConditionState( (ModelConditionFlagType)asProp );
-
-	if ( !loaded && self->getControllingPlayer() == local )
-	{
-		AudioEventRTS sound = *self->getTemplate()->getPerUnitSound( "DisguiseStarted" );
-		sound.setObjectID( self->getID() );
-		TheAudio->addAudioEvent( &sound );
-		SageFXList::doFXPos( getRA3SpecialDisguiseUpdateModuleData()->m_disguiseFX, self->getPosition() );
-	}
 
 	// (OpenCNC) a tree or a rock cannot be picked: who sees through it keeps the unit's own look
 	const Bool ownLook = local != nullptr && seesThrough( local );
@@ -555,7 +565,9 @@ const ThingTemplate *RA3SpecialDisguiseUpdate::propToLookLike() const
 	};
 	if ( d->m_propScanRadius > 0.0f )
 	{
-		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( obj, d->m_propScanRadius, FROM_CENTER_2D, nullptr );
+		PartitionFilterRA3Props all;
+		PartitionFilter *filters[] = { &all, nullptr };
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( obj, d->m_propScanRadius, FROM_CENTER_2D, filters );
 		MemoryPoolObjectHolder hold( iter );
 		for ( const Object *one = iter->first(); one != nullptr; one = iter->next() )
 			consider( one->getTemplate(), *one->getPosition() );
@@ -586,9 +598,44 @@ void RA3SpecialDisguiseUpdate::disguiseAsProp()
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SpecialDisguiseUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
-	const Coord3D *, const Waypoint *, UnsignedInt )
+/// (C4AF4C, E1) its order and its frames are the special ability's (73F6E0, 773A60). GGC_RA3_DISGUISE_ABILITY_OLD=1, and with one of the switches of
+/// the ability's machine: the unit goes on with what it does, is idle if there is an UnpackTime, and neither turns nor plays its UnpackSound
+Bool RA3SpecialDisguiseUpdate::ownMachine() const
 {
+	return kindsOn() && changesAtOnce() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_ABILITY_OLD" ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7CA0D0, E1) the ability's trigger; then it looks like its target, or, without one, like a prop. The original's error, kept: when its target went
+	* while it unpacked, and there is no prop for it (784E00 finds none: the Sudden Transport's data has none), it is DISGUISED, with the sound and
+	* DisguiseFX, but looks what it is, and is taken for its owner's (718500: whose it looks is -1) */
+void RA3SpecialDisguiseUpdate::trigger()
+{
+	RA3SpecialAbilityUpdate::trigger();
+	if ( const Object *target = targetObject() )
+		disguiseAsObject( target );
+	else if ( propToLookLike() != nullptr )
+		disguiseAsProp();
+	else
+		markDisguised( TRUE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7F54F0 -> the module's +108, 7CA0D0) its unit's machine: the trigger, with no order
+void RA3SpecialDisguiseUpdate::ra3DisguiseAsProp()
+{
+	if ( ownMachine() )
+		trigger();
+	else
+		disguiseAsProp();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialDisguiseUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions )
+{
+	if ( ownMachine() )
+		return RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( specialPowerTemplate, targetObj, targetPos, way, commandOptions );
 	const RA3SpecialDisguiseUpdateModuleData *d = getRA3SpecialDisguiseUpdateModuleData();
 	Object *obj = getObject();
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || obj->isEffectivelyDead() || prevented())
@@ -607,10 +654,10 @@ Bool RA3SpecialDisguiseUpdate::initiateIntentToDoSpecialPower( const RA3SpecialP
 		const ThingTemplate *looks = theirDisguise ? theirDisguise : targetObj->getTemplate();
 		const Int player = theirDisguise ? targetObj->getDisguisedPlayerIndex()
 		                   : targetObj->getControllingPlayer() ? targetObj->getControllingPlayer()->getPlayerIndex() : -1;
-		if (m_disguiseAsTemplate == looks && m_disguiseAsPlayerIndex == player && m_target == INVALID_ID)
+		if (m_disguiseAsTemplate == looks && m_disguiseAsPlayerIndex == player && m_orderTarget == INVALID_ID)
 			return TRUE;
 	}
-	m_target = targetObj->getID();
+	m_orderTarget = targetObj->getID();
 	m_triggerFrame = TheGameLogic->getFrame() + d->m_unpackTime;
 	if (d->m_unpackTime > 0)
 		if (AIUpdateInterface *ai = obj->getAI())
@@ -627,8 +674,9 @@ UpdateSleepTime RA3SpecialDisguiseUpdate::update()
 	if ( !changesAtOnce() )
 		return updateOld();
 	Object *obj = getObject();
+	const Bool own = ownMachine();
 	if ( obj->isEffectivelyDead() )
-		return UPDATE_SLEEP_FOREVER;
+		return own ? RA3SpecialAbilityUpdate::update() : UPDATE_SLEEP_FOREVER;
 	if ( m_xferRestoreDisguise )
 	{
 		const Bool hidden = obj->getDrawable() != nullptr && obj->getDrawable()->isDrawableEffectivelyHidden();
@@ -640,14 +688,16 @@ UpdateSleepTime RA3SpecialDisguiseUpdate::update()
 				draw->setDrawableHidden( TRUE );
 		}
 	}
-	if ( m_target == INVALID_ID )
+	if ( own )
+		return RA3SpecialAbilityUpdate::update();
+	if ( m_orderTarget == INVALID_ID )
 		return UPDATE_SLEEP_FOREVER;
 
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if ( now < m_triggerFrame )
 		return UPDATE_SLEEP( m_triggerFrame - now );
-	const Object *target = TheGameLogic->findObjectByID( m_target );
-	m_target = INVALID_ID;
+	const Object *target = TheGameLogic->findObjectByID( m_orderTarget );
+	m_orderTarget = INVALID_ID;
 	if ( target != nullptr && !target->isEffectivelyDead() && !prevented() )
 		disguiseAsObject( target );
 	return UPDATE_SLEEP_FOREVER;
@@ -656,17 +706,23 @@ UpdateSleepTime RA3SpecialDisguiseUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialDisguiseUpdate::crc( Xfer *xfer )
 {
-	UpdateModule::crc( xfer );
+	if ( ownMachine() )
+		RA3SpecialAbilityUpdate::crc( xfer );
+	else
+		UpdateModule::crc( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialDisguiseUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;	// 2: as a prop
-	XferVersion version = currentVersion;
+	XferVersion currentVersion = 3;	// 2: as a prop; 3: the ability's own
+	XferVersion version = ownMachine() ? currentVersion : 2;
 	xfer->xferVersion( &version, currentVersion );
-	UpdateModule::xfer( xfer );
-	xfer->xferObjectID( &m_target );
+	if ( version >= 3 )
+		RA3SpecialAbilityUpdate::xfer( xfer );
+	else
+		UpdateModule::xfer( xfer );
+	xfer->xferObjectID( &m_orderTarget );
 	xfer->xferUnsignedInt( &m_triggerFrame );
 	xfer->xferUnsignedInt( &m_stillSince );
 
@@ -700,7 +756,7 @@ void RA3SpecialDisguiseUpdate::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialDisguiseUpdate::loadPostProcess()
 {
-	UpdateModule::loadPostProcess();
+	RA3SpecialAbilityUpdate::loadPostProcess();
 }
 
 //-------------------------------------------------------------------------------------------------

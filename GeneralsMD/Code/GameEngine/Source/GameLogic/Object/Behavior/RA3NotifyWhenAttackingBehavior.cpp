@@ -18,6 +18,8 @@
 
 #include "PreRTS.h"
 #include "Common/LogicSwitch.h"
+#include "Common/DrawModule.h"
+#include "Common/SageGame.h"
 
 #include "GameLogic/Module/RA3NotifyWhenAttackingBehavior.h"
 #include "Common/Energy.h"
@@ -30,8 +32,11 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
+#include "GameLogic/Module/RA3LaserStateModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameClient/Drawable.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
@@ -61,6 +66,14 @@ static Bool ra3NotifyFilterExactOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_FILTER_EXACT_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (71C650's C1CC34 and 77C540's C1CC44, E1: KindOf 9, STRUCTURE) buildings are friends of another sort: linkBuildings. (Uprising: not read.)
+/// GGC_RA3_NOTIFY_LINKS_OLD=1: all are told alike
+static Bool linksBuildings()
+{
+	return ra3NotifyFilterExactOn() && Sage::currentGame() == Sage::Game::RedAlert3 &&
+		RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_NOTIFY_LINKS_OLD") );
 }
 
 static Bool ra3AssistLog()
@@ -127,7 +140,7 @@ void RA3NotifyWhenAttackingBehavior::notifyFriends(Bool on)
 			continue;
 		if (exactFilter)
 		{
-			if (f->isEffectivelyDead() || f->testStatus(OBJECT_STATUS_MASKED))
+			if (f->isEffectivelyDead() || f->testStatus(OBJECT_STATUS_MASKED) || (f->isKindOf(KINDOF_STRUCTURE) && linksBuildings()))
 				continue;
 			if (d->m_notifyFilter.isSet() && !d->m_notifyFilter.matches(f, obj))
 				continue;
@@ -162,13 +175,70 @@ void RA3NotifyWhenAttackingBehavior::notifyFriends(Bool on)
 	}
 }
 
+/** (77C540, 762250, E1) the buildings linked to it: 1.12 makes the list as either is finished, each in the other's; they do not move, so it is
+	* looked up here when it is needed (one that has changed sides since would still be in 1.12's) */
+std::vector<Object *> RA3NotifyWhenAttackingBehavior::linkedBuildings() const
+{
+	std::vector<Object *> all;
+	Object *obj = const_cast<Object *>(getObject());
+	const RA3NotifyWhenAttackingBehaviorModuleData *d = getRA3NotifyWhenAttackingBehaviorModuleData();
+	PartitionFilterAlive filterAlive;
+	PartitionFilter *filters[] = { &filterAlive, nullptr };
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_notifyRadius, FROM_CENTER_2D, filters,
+		ITER_SORTED_NEAR_TO_FAR);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *f = iter->first(); f != nullptr; f = iter->next())
+		if (f != obj && f->isKindOf(KINDOF_STRUCTURE) && RA3AttackAssistResponseBehavior::hasAssist(f) &&
+			(!d->m_notifyFilter.isSet() || d->m_notifyFilter.matches(f, obj)))
+			all.push_back(f);
+	return all;
+}
+
+/** (7C4400, E1) as it turns on or off: each of them that does nothing, or is at it already, gets it for its target, or none, and its beam 1 goes to
+	* it or ends. None of them counts for MaxFriendsToNotify; one without a LaserState 1 (a Tesla Coil) does nothing. 1.12 gives only the target,
+	* and its weapon sets fire at a target whatever the AI does; ours fire from an attack, so it is told to attack (assistStart) */
+void RA3NotifyWhenAttackingBehavior::linkBuildings(Bool on)
+{
+	enum { LINK = 1, BEAM_FRAMES = 1000 };
+	Object *obj = getObject();
+	for (Object *f : linkedBuildings())
+	{
+		const AIUpdateInterface *ai = f->getAI();
+		if (ai == nullptr || (!ai->isIdle() && ai->getCurrentVictim() != obj) || !RA3LaserStateModule::has(f, LINK))
+			continue;
+		if (on)
+			RA3AttackAssistResponseBehavior::assistStart(f, obj);
+		else
+			RA3AttackAssistResponseBehavior::assistOff(f);
+		if (Drawable *draw = f->getDrawable())
+			for (DrawModule **m = draw->getDrawModules(); *m != nullptr; ++m)
+				if (LaserBeamDrawInterface *beam = (*m)->getLaserBeamDrawInterface())
+					beam->activateLaser(LINK, PRIMARY_WEAPON, obj->getID(), *obj->getPosition(), on ? BEAM_FRAMES : 0, 0.0f);
+	}
+}
+
+/// (72CD70, E1) at an attack order they are told as the others are, and do count
+void RA3NotifyWhenAttackingBehavior::notifyBuildings()
+{
+	const Int most = getRA3NotifyWhenAttackingBehaviorModuleData()->m_notifyMax;
+	for (Object *f : linkedBuildings())
+		if (m_notifyOn)
+			m_notifyCount += m_notifyCount < most && RA3AttackAssistResponseBehavior::assistStart(f, getObject()) ? 1 : 0;
+		else
+			m_notifyCount -= m_notifyCount > 0 && RA3AttackAssistResponseBehavior::assistOff(f) ? 1 : 0;
+}
+
 /// 72CD70 (E1) from the attack order: the friends' list made again, and each told, or let go, by what it last said (+65)
 void RA3NotifyWhenAttackingBehavior::onAttackOrder( Object *obj )
 {
 	static const NameKeyType key = NAMEKEY("RA3NotifyWhenAttackingBehavior");
 	RA3NotifyWhenAttackingBehavior *module = static_cast<RA3NotifyWhenAttackingBehavior *>(obj->findUpdateModule(key));
 	if (module != nullptr && module->notifies())
+	{
 		module->notifyFriends(module->m_notifyOn);
+		if (linksBuildings())
+			module->notifyBuildings();
+	}
 }
 
 void RA3NotifyWhenAttackingBehavior::notifyStep()
@@ -201,6 +271,8 @@ void RA3NotifyWhenAttackingBehavior::notifyStep()
 	if (flip)
 	{
 		m_notifyOn = !m_notifyOn;
+		if (linksBuildings())
+			linkBuildings(m_notifyOn);
 		notifyFriends(m_notifyOn);
 	}
 	if (!d->m_notifyIgnoreDisabled)

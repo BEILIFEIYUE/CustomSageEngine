@@ -40,6 +40,7 @@ class RA3TargetRecord;
 
 // FORWARD DECLARATIONS ///////////////////////////////////////////////////////////////////////////
 class Weapon;
+class RA3Weapon;
 class RA3TurretAI;
 
 //-----------------------------------------------------------------------------------------------------------
@@ -300,8 +301,9 @@ public:
 	Bool isRA3IdleScanBlocked() const;	///< (S3-2) it has an InvalidIdleScanObjectStatus (the original's busy branch)
 	Bool isRA3Busy() const;				///< (rules 4, r26 D S-6: 7FF2F0) busy: GGC_RA3_TURRET_BUSY_OLD unset and isRA3IdleScanBlocked
 	/// (835540) it is in 3 (or 10) at this target, an object or (nullptr) a point: its slot may ask for a shot
-	Bool ra3FiresAt(const Object *target) const;
+	Bool ra3FiresAt(const Object *target, const Coord3D *at = nullptr) const;
 	Bool isRA3InArc(Real bodyAngle) const;	///< (rules 4, E235 12-12, TURRET_ARC_AIM: 7F2940) an aim at bodyAngle (from the body's facing) in its turn range
+	Bool ra3BusyMayAim();				///< (833580) busy and waiting (7): whether it gets ready to aim
 	Bool ra3HasTurretTargetObject();	///< (r26 D S-6: 833580) a live target object and the current weapon on this turret
 	Real getRA3BlindFireDistance() const { return m_data->m_ra3BlindFireDistance; }	///< (r26 D S-5) 0: none
 
@@ -313,6 +315,12 @@ public:
 	/// the slot turrets are made (RA3TurretAIData::m_ra3SlotTurret), fed, asked
 	static Bool ra3SlotTurretsOn();
 	Bool isRA3SlotTurret() const { return m_data->m_ra3SlotTurret != 0; }
+	/// (6FB720 with its slot, +148) the weapon its slot has in use, for that target; with GGC_RA3_TURRET_ANY_WEAPON_OLD=1 the unit's current one or,
+	/// where that is not on this turret, none
+	const RA3Weapon *ra3OwnWeapon(const Object *victim) const;
+	static Bool ra3AnyWeaponOn();
+	Bool ra3HoldsSlot(WeaponSlotType wslot) const;		///< a weapon there, on this turret and no hardpoint's
+	Bool ra3SpeaksForSlot() const;		///< (6DBFF0) whether its weapon fires is its answer alone, not the body's
 	Bool ra3OnTurret() const { return m_data->m_ra3ParentTurret != 0; }
 	Bool ra3HasNoWeapon() const { return m_data->m_turretWeaponSlots == 0; }
 	/// (+152's +100) how far the turret it stands on is turned; its own angle is from there
@@ -342,6 +350,7 @@ public:
 	Bool isRA3ActiveInAbility() const { return m_data->m_ra3ActiveInAbility; }
 	/// (E267, DROP) 7FE210: victim inside the owner's vision x m_ra3VisionMult beyond both bounding circles (719040, 2D) and inside its arc
 	Bool ra3AssignedInReach(const Object *victim) const;
+	Bool ra3GivenInReach(const Object *victim);	///< 7FE210
 	/// (E267) updateTurretAI's step before its machine: the assigned target given up / taken back (DROP), its own look (SCAN); the frame
 	/// it must run again at the latest (0: none asked)
 	UnsignedInt ra3TargetStep(UnsignedInt now);
@@ -420,6 +429,8 @@ protected:
 
 private:
 	Bool turnAngle(Real desiredAngle, Real rateModifier, Real relThresh);
+	Bool ra3MayBeginToAim();	///< (833580) its weapon can do something to its target
+	Bool ra3SlotKeeps( const Object *target ) const;	///< a slot turret's target still stands
 	Bool turnOwnAngle(Real desiredAngle, Real rateModifier, Real relThresh);	///< friend_turnTowardsAngle, from its parent's
 	Real m_ra3Jiggle = 0.0f;
 	Bool isRecentering() const;

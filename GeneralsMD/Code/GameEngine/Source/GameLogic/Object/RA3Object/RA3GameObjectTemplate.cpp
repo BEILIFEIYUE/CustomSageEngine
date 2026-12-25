@@ -433,6 +433,7 @@ Int RA3GameObjectStore::getTemplateCount() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// what a script has set (559B70, E1: by the type, kept by the game's logic), else its own
 /*static*/ BuildableStatus RA3GameObjectTemplate::buildableOf(const ThingTemplate *tt)
 {
 	BuildableStatus scripted;

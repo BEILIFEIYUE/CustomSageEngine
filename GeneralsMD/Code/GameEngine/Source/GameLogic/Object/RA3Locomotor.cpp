@@ -46,6 +46,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
+#include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
@@ -57,6 +58,7 @@
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Weapon.h"
 
 #include <algorithm>
 #include <cmath>
@@ -282,7 +284,7 @@ void RA3Locomotor::crc( Xfer * /*xfer*/ )
 //-------------------------------------------------------------------------------------------------
 void RA3Locomotor::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 2;	// 2: the height it goes over from
+	const XferVersion currentVersion = 3;	// 2: the height it goes over from; 3: the stage of its attack height
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -308,6 +310,8 @@ void RA3Locomotor::xfer( Xfer *xfer )
 		xfer->xferReal( &m_ra3BlendNow );
 		xfer->xferReal( &m_ra3BlendFrames );
 	}
+	if (version >= 3)
+		xfer->xferInt( &m_ra3AttackHeightState );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -522,6 +526,15 @@ Real RA3Locomotor::ra3SlowestStep() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6FAD50, E1) backing up it stops when its last step left it a TURN_LEFT or TURN_RIGHT condition (7788C0), not whenever that step turned.
+/// GGC_RA3_TURN_SHOWN_OLD=1: whenever it turned; the short first leg of a path (7D7BA0's +161) counts for nothing
+static Bool turnShownOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TURN_SHOWN_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /// (6FAA90, 78D1D0) what a turn needs of a step: the time of a whole turn, the damaged one's from the penalty's state on; the pivot; the angle
 /// from which it shows that it turns; half of it at a special node of its path (the AI's +632, 6EFAC0)
 RA3StepParams RA3Locomotor::ra3TurnParams( const Object *obj ) const
@@ -536,6 +549,10 @@ RA3StepParams RA3Locomotor::ra3TurnParams( const Object *obj ) const
 	p.turnThreshold = m_template->m_ra3TurnThreshold;
 	p.pivot = obj->getGeometryInfo().getBoundingCircleRadius() * m_template->m_ra3TurnPivotOffset;
 	p.halfTurn = RA3Push::onSpecialNode( obj ) != FALSE;
+	p.noTurnFlags = p.halfTurn;
+	p.fastTurnFlags = m_template->m_ra3EnableHighSpeedTurnFlags != FALSE;
+	// (7788C0, E1) its cap (+36) counts here. GGC_RA3_REVERSE_CAP_OLD=1: not
+	p.maxSpeed = asOriginal( GGC_LOGIC_ENV("GGC_RA3_REVERSE_CAP_OLD") ) ? ra3PaceNow( obj ) : ra3TopSpeedNow( obj );
 	p.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
 	if (ra3LocoXsdOn( obj ))
 	{
@@ -619,6 +636,7 @@ PhysicsTurningType RA3Locomotor::rotateTowardsPosition( Object *obj, const Coord
 	loco.pos = at.pos;
 	const RA3MoverVec goal = { goalPos.x, goalPos.y, goalPos.z };
 	RA3MoverStep::turnToward( loco, p, at, goal, RA3MoverStep::turnPerStep( p ), relAngle );
+	mover->ra3TurnedInPlace( TheGameLogic->getFrame() );
 	Matrix3D mtx;
 	mtx.Set( loco.m00, -loco.m10, 0.0f, pos->x,
 	         loco.m10,  loco.m00, 0.0f, pos->y,
@@ -642,8 +660,9 @@ void RA3Locomotor::setPhysicsOptions( Object *obj )
 
 //-------------------------------------------------------------------------------------------------
 /** (7D02D0, E1) the circle its least speed (75CC10) and its turn (6FAA90) make: the one it holds when its locomotor has no CirclingRadius;
-	99999 when it cannot turn. GGC_RA3_TURN_RADIUS_OLD=1, and Command & Conquer 3's games: by the capped least speed and the doubled turn */
-Real RA3Locomotor::calcMinTurnRadius( BodyDamageType condition, Real *timeToTravelThatDist ) const
+	99999 when it cannot turn. obj: who turns; one that is shrunk (COLLISION_GEOMETRY_SIZE_MULT) turns that much faster (6FAA90), so its circle is
+	as much smaller. GGC_RA3_TURN_RADIUS_SIZE_OLD=1: as wide as ever. GGC_RA3_TURN_RADIUS_OLD=1, and Command & Conquer 3's games: by the capped least speed and the doubled turn */
+Real RA3Locomotor::calcMinTurnRadius( BodyDamageType condition, Real *timeToTravelThatDist, const Object *obj ) const
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TURN_RADIUS_OLD");
 	Real least, turn;
@@ -658,6 +677,11 @@ Real RA3Locomotor::calcMinTurnRadius( BodyDamageType condition, Real *timeToTrav
 		p.turnSeconds = IS_CONDITION_BETTER( condition, (BodyDamageType)SageUnitAISettings::get().m_movementPenaltyDamageState )
 			? m_template->m_ra3TurnTimeSeconds : m_template->m_ra3TurnTimeDamagedSeconds;
 		p.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
+		const char *sizeOld = GGC_LOGIC_ENV("GGC_RA3_TURN_RADIUS_SIZE_OLD");
+		const SageAttributeModifierPool *pool = obj != nullptr && !Sage::tiberiumGame() && !(sizeOld != nullptr && sizeOld[0] == '1') ?
+			RA3ObjectExtension::attributeModifierPool( obj ) : nullptr;
+		if (pool != nullptr)
+			pool->fold( SageAttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, p.turnSizeScale );
 		least = ra3SlowestStep();
 		turn = RA3MoverStep::turnPerStep( p );
 	}
@@ -694,18 +718,31 @@ Real RA3Locomotor::ra3BrakeDistance( const Object *obj, Real speed ) const
 /// 777B80 (E1): its top speed (75C8C0, at most +36) over BrakingSeconds' whole frames, at most +44
 Real RA3Locomotor::ra3BrakePerStep( const Object *obj ) const
 {
-	const BodyModuleInterface *body = obj->getBodyModule();
-	const BodyDamageType bdt = body ? body->getDamageState() : BODY_PRISTINE;
-	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
 	RA3StepParams p;
-	p.maxSpeed = getMaxSpeedForCondition( bdt );
-	if (m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove())
-		p.maxSpeed *= m_template->m_ra3ReverseMoveSpeed;
-	p.maxSpeed = ra3MatchTargetsSpeed( obj, p.maxSpeed );
+	p.maxSpeed = ra3PaceNow( obj );
 	p.brakeSeconds = m_template->m_ra3BrakingSeconds;
 	p.brakeCap = m_maxBraking;
 	p.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
 	return RA3MoverStep::brakePerStep( p );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7D7BA0, 777A80, 777B80, E1) how fast it may go now: 75C8C0, which has ReverseMoveSpeed and the target's speed in it, then the cap (+36).
+	GGC_RA3_REVERSE_CAP_OLD=1: ReverseMoveSpeed's part of the capped one, so one that backs away under a cap is slower than the cap.
+	(Uprising's +40 in place of both: as it was) */
+Real RA3Locomotor::ra3PaceNow( const Object *obj ) const
+{
+	if (m_rauSpeedOverride == -1.0f && asOriginal( GGC_LOGIC_ENV("GGC_RA3_REVERSE_CAP_OLD") ))
+	{
+		const Real top = ra3TopSpeedNow( obj );
+		return m_ra3SpeedCap != -1.0f && m_ra3SpeedCap <= top ? m_ra3SpeedCap : top;
+	}
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	Real pace = getMaxSpeedForCondition( body ? body->getDamageState() : BODY_PRISTINE );
+	if (m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove())
+		pace *= m_template->m_ra3ReverseMoveSpeed;
+	return ra3MatchTargetsSpeed( obj, pace );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -742,6 +779,14 @@ Real RA3Locomotor::ra3FastTurnRadiusNow( const Object *obj ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// PITCH_KEPT (744BA0, 7D7BA0; E1): whether it faces along its climb (+64 bit 0x1000) is settled anew only where its height is its own to choose; going
+/// to a given height (bit 3) it stays as it was. GGC_RA3_PITCH_KEPT_OLD=1: level then
+static Bool pitchKept()
+{
+	return asOriginal( GGC_LOGIC_ENV("GGC_RA3_PITCH_KEPT_OLD") ) && !Sage::tiberiumGame();
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desiredSpeed, Real extraDistance, Bool blocked,
 	const Coord3D *point )
 {
@@ -752,6 +797,9 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 	if ((physics == nullptr && !noPhysMover) || mover == nullptr)
 		return;
 	if (physics != nullptr && physics->getIsStunned())
+		return;
+	// (7D7BA0, E1) nor one who fights for the building he is in. GGC_RA3_CONTEST_STILL_OLD=1: he goes on
+	if (asOriginal( GGC_LOGIC_ENV("GGC_RA3_CONTEST_STILL_OLD") ) && !Sage::tiberiumGame() && RA3WeaponStatuses::isOn( obj, "CONTESTING_BUILDING" ))
 		return;
 
 	Bool treatAsAirborne = FALSE;
@@ -789,14 +837,17 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 	nullAccel.zero();
 	if (physics != nullptr)
 		physics->applyMotiveForce( &nullAccel );
-	const Bool turning = physics != nullptr ? (physics->getTurning() != TURN_NONE) : (mover->getLoco().turnDir != 0);
+	const Bool turning = turnShownOn() ? mover->steppedBefore( TheGameLogic->getFrame() ) &&
+			(mover->getLoco().turnShown & (RA3_TURN_SHOWN_LEFT | RA3_TURN_SHOWN_RIGHT)) != 0
+		: physics != nullptr ? (physics->getTurning() != TURN_NONE) : (mover->getLoco().turnDir != 0);
 	if (physics != nullptr)
 		physics->setTurning( TURN_NONE );
 
 	Coord3D goalPos = pos;
 	// (79C870 copies the object's matrix, 78D6C0 makes a level one)
 	const Real noseWas = m_template->m_ra3ClampOrientationToPathTangent ? 0.0f : obj->getTransformMatrix()->Get_X_Vector().Z;
-	m_ra3Pitches = FALSE;
+	if (!pitchKept())
+		m_ra3Pitches = FALSE;
 	if (getAllowMotiveForceWhileAirborne() || !treatAsAirborne)
 	{
 		const BodyModuleInterface *body = obj->getBodyModule();
@@ -807,10 +858,7 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 		loco.reverse = m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove();
 		RA3StepParams p;
 		p.appearance = m_template->m_ra3Appearance;
-		p.maxSpeed = getMaxSpeedForCondition( bdt );
-		if (loco.reverse)
-			p.maxSpeed *= m_template->m_ra3ReverseMoveSpeed;
-		p.maxSpeed = ra3MatchTargetsSpeed( obj, p.maxSpeed );
+		p.maxSpeed = ra3PaceNow( obj );
 		p.accelSeconds = m_template->m_ra3AccelerationSeconds;
 		p.brakeSeconds = m_template->m_ra3BrakingSeconds;
 		p.accelCap = m_maxAccel;
@@ -827,6 +875,9 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 		p.halfTurn = asOriginal( GGC_LOGIC_ENV("GGC_RA3_TURN_SPECIAL_OLD") ) && !Sage::tiberiumGame() && RA3Push::onSpecialNode( obj );
 		p.pivot = obj->getGeometryInfo().getBoundingCircleRadius() * m_template->m_ra3TurnPivotOffset;
 		p.backingUpStopWhenTurning = m_template->m_ra3BackingUpStopWhenTurning;
+		p.noTurnFlags = RA3Push::onSpecialNode( obj ) != FALSE;
+		p.fastTurnFlags = m_template->m_ra3EnableHighSpeedTurnFlags != FALSE;
+		p.shownTurns = turnShownOn();
 		p.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
 		if (ra3LocoXsdOn( obj ))
 		{
@@ -838,6 +889,8 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 			p.brakeBeforeReorienting = m_template->m_ra3BrakeBeforeReorienting != FALSE;
 		}
 		p.toPoint = point != nullptr;
+		// GGC_RA3_WINGS_TURN_TWICE_OLD=1: a winged one that sets out from standing turns once in that step, as before
+		p.turnShownFirst = asOriginal( GGC_LOGIC_ENV("GGC_RA3_WINGS_TURN_TWICE_OLD") );
 		mover->step( obj, p, desiredSpeed, extraDistance, blocked, turning, point );
 		goalPos = mover->getGoal();
 		if (physics != nullptr)
@@ -872,6 +925,7 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 				         ay,  ax, 0.0f, pose.y,
 				         0.0f, 0.0f, 1.0f, z );
 				obj->setTransformMatrix( &mtx );
+				ra3NoteNextPlace( obj );
 			}
 		}
 
@@ -1045,6 +1099,7 @@ Bool RA3Locomotor::ra3SeaStep( Object *obj, Coord3D &pos, Real target )
 		m_ra3ResubmergeUntil = now + (UnsignedInt)(Int)(m_template->m_ra3ResubmergeDelaySeconds * 15.0f);
 	if (!ra3SubmergeOld())
 	{
+		RA3FXListBehavior::playSeaFX( obj, under );
 		RA3WeaponStatuses::set( obj, "SUBMERGED", under );
 		RA3WeaponStatuses::set( obj, "SURFACED", !under );
 		const char *akulaDiveOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_EXIT_DIVE_OLD");
@@ -1258,13 +1313,16 @@ Real RA3Locomotor::ra3HeightStep( Real left ) const
 	PreferredAttackHeight near what it attacks, and two places looked at ahead) */
 void RA3Locomotor::ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos )
 {
-	m_ra3Pitches = FALSE;
+	if (!pitchKept())
+		m_ra3Pitches = FALSE;
 	const Bool precise = getFlag( PRECISE_Z_POS );
 	const Bool smooth = m_template->m_behaviorZ == Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER;
 	if (RA3PhysicsBehavior *ra3Phys = dynamic_cast<RA3PhysicsBehavior *>( physics ))
 		ra3Phys->ra3HoldHeight();
 	if (m_preferredHeight == 0.0f && !m_template->m_ra3ZeroHeightToo && !precise)
 		return;
+	if (!precise)
+		m_ra3Pitches = FALSE;	// (set below when it looks ahead)
 	Coord3D pos = *obj->getPosition();
 	Real wanted = goalPos.z;
 	Real damping = smooth ? m_template->m_ra3RawPreferredHeightDamping : 1.0f;
@@ -1282,6 +1340,8 @@ void RA3Locomotor::ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coor
 		const Real surface = m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT ? getSurfaceHtAtPt( pos.x, pos.y, pos.z ) : 0.0f;
 		Bool ahead = FALSE;
 		wanted = surface + ra3HeightOver( obj, pos, surface, ahead );
+		if (!ahead && m_template->m_ra3PreferredAttackHeight > 0.0f && asOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACK_HEIGHT_OLD") ))
+			wanted = surface + ra3HeightByAttack( obj, pos.z - surface );
 		if (ahead)
 		{
 			damping = m_template->m_ra3RawPreferredHeightDamping;
@@ -1442,6 +1502,30 @@ void RA3Locomotor::ra3SeaLevelStep( Object *obj, PhysicsBehavior *physics )
 	(ra3FixedHeight). TRUE: each frame. Old switches and Command & Conquer 3's games: ra3OldHeight */
 Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos )
 {
+	const Bool again = ra3HeightStep( obj, physics, goalPos );
+	ra3NoteNextPlace( obj );
+	return again;
+}
+
+/** (78D510's end, E1; 715E40) where it will be next, for its speed (6FD340): what its step in this frame says (777DC0), else where it is; as much
+	higher or lower again as since the frame began. One with FLOATING_Z: where it is, so it has none */
+void RA3Locomotor::ra3NoteNextPlace( Object *obj ) const
+{
+	if (!RA3ObjectExtension::nextPlaceOn())
+		return;
+	Coord3D next = *obj->getPosition();
+	if (!m_template->m_ra3FloatingZ)
+	{
+		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+		if (ai != nullptr && ai->getRA3Mover() != nullptr)
+			ai->getRA3Mover()->ra3StepsNextTo( TheGameLogic->getFrame(), next );
+		next.z = next.z * 2.0f - RA3ObjectExtension::poseSaved( obj ).z;
+	}
+	RA3ObjectExtension::setNextPlace( obj, next );
+}
+
+Bool RA3Locomotor::ra3HeightStep( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos )
+{
 	enum { GROUND, FLIES, SEA, FIXED } kind = FIXED;
 	switch (m_template->m_behaviorZ)
 	{
@@ -1468,6 +1552,11 @@ Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const
 			obj->setPositionZ( goalPos.z );
 		return FALSE;
 	}
+	if (kind == GROUND && m_template->m_ra3WalksAtHeight && asOriginal( GGC_LOGIC_ENV("GGC_RA3_WALK_HEIGHT_OLD") ))
+	{
+		ra3WalkStep( obj, goalPos );
+		return TRUE;
+	}
 	if (kind == GROUND)
 	{
 		ra3GroundStep( obj );
@@ -1480,6 +1569,28 @@ Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const
 	else if (!obj->isDisabledByType( DISABLED_HELD ))
 		ra3FlyStep( obj, physics, goalPos );
 	return TRUE;
+}
+
+/** 744BA0, 744170, 6FAF10 (E1), SURFACE_RELATIVE_HEIGHT for one that does not fly (the Tengu's and the Striker-VX's sets for the ground and the
+	water): PreferredHeight over what is under it (6FAE90: a bridge, the water, the ground), by the same steps as in the air
+	(TakeOffAndLandingSpeed, EasingPercentage): one that has just folded its wings comes down in them. With no PreferredHeight its height is left
+	alone. GGC_RA3_WALK_HEIGHT_OLD=1: on the ground at once, as NO_MOTIVE_FORCE */
+void RA3Locomotor::ra3WalkStep( Object *obj, const Coord3D &goalPos )
+{
+	const Bool precise = getFlag( PRECISE_Z_POS );
+	if (obj->isDisabledByType( DISABLED_HELD ) || (!precise && m_template->m_ra3WalkHeight == 0.0f))
+		return;
+	Coord3D pos = *obj->getPosition();
+	const Real wanted = precise ? goalPos.z : getSurfaceHtAtPt( pos.x, pos.y, pos.z ) + m_template->m_ra3WalkHeight;
+	const Real step = obj->isEffectivelyDead() && !m_template->m_ra3LocomotorWorksWhenDead
+		? -64.0f / (Real)(LOGICFRAMES_PER_SECOND * LOGICFRAMES_PER_SECOND) : ra3HeightStep( wanted - pos.z );
+	if (step != 0.0f)
+	{
+		pos.z = max( pos.z + step, m_template->m_ra3AbsoluteMinHeightWorldSpace );
+		obj->setPosition( &pos );
+	}
+	obj->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2( MODELCONDITION_CLIMBING, MODELCONDITION_RAPPELLING ),
+		step > 0.5f ? MAKE_MODELCONDITION_MASK( MODELCONDITION_CLIMBING ) : ModelConditionFlags() );	// (744E08 - 744E5B, E2)
 }
 
 /** at its preferred height at once, no steps. 7448F0 (E1): FIXED_SURFACE_RELATIVE_HEIGHT above the surface under it (6FAE90), and on the layer that
@@ -1512,8 +1623,15 @@ void RA3Locomotor::ra3FixedHeight( Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool hoverAlone();
+
 Bool RA3Locomotor::locoUpdate_maintainCurrentPosition( Object *obj )
 {
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
+		if (RA3Mover *mover = ai->getRA3Mover())
+			mover->ra3Stands();
+	if (hoverAlone() && ra3OverWater744On())
+		ra3OverWater744( obj );
 	if (!getFlag( MAINTAIN_POS_IS_VALID ))
 	{
 		m_maintainPos = *obj->getPosition();
@@ -1874,8 +1992,9 @@ static Real ra3HighestAhead( const Object *obj, const Coord3D &pos, Real surface
 	out looks ahead (LookAheadMult, a second of its speed): over what rises by more than TakeOffAndLandingSpeed it goes up in good time, a part
 	of the rise in each of TakeOffAndLandingSlowDownTime's frames (7449C0). Any other, and one that looks at nothing: its PreferredHeight
 	(744170). Those that circle together: the mean of theirs.
-	Not done: 744170 coming down to let its riders out (nothing sets that status in our Red Alert 3), and its way down to PreferredAttackHeight
-	below the height of an airborne target (it goes by the weapon's state, 6DED70). In the air an attack never changes the height */
+	One with a PreferredAttackHeight that does not look ahead: ra3HeightByAttack. In the air an attack never changes the height.
+	Not done: 744170 with MOVING_TO_DISMOUNT, to the ground: only SwitchLocomotorsSpecialAbilityUpdate sets it (C44054: 76BC40, 785330, E2), which no
+	data of Red Alert 3 or Uprising has; a transport that lets its riders out does not */
 Real RA3Locomotor::ra3HeightOver( const Object *obj, const Coord3D &pos, Real surface, Bool &ahead ) const
 {
 	static const Int lettingOut = RA3WeaponStatuses::statusIndex( "MOVING_TO_DISMOUNT" );
@@ -1893,6 +2012,54 @@ Real RA3Locomotor::ra3HeightOver( const Object *obj, const Coord3D &pos, Real su
 	if (rise <= m_template->m_ra3RawTakeOffSpeed)
 		return height;
 	return height + rise / (m_template->m_ra3RawSlowDownTime == 0.0f ? 1.0f : ceilf( m_template->m_ra3RawSlowDownTime * (Real)LOGICFRAMES_PER_SECOND ));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** ATTACK_HEIGHT (744170, E1): how high over the surface one with a PreferredAttackHeight wants to be while it is no airborne target yet (in the data the
+	drone a Hammer Tank sends out, as it takes off). It needs a weapon and a CirclingRadius. Attacking within that radius of its goal it
+	comes near: from PreferredHeight at the radius to PreferredAttackHeight at the goal. Its weapon no longer ready, or no attack any more: it goes
+	away, back at PreferredHeight at half the radius; as high as that, it may begin again. Never the mean of those it circles with. (Its
+	stages 4 and 5, by its JetLocomotorData, nothing enters.) A dead one: down, SPLATTED once at the surface.
+	GGC_RA3_ATTACK_HEIGHT_OLD=1: its PreferredHeight */
+Real RA3Locomotor::ra3HeightByAttack( Object *obj, Real over )
+{
+	enum { FAR_OFF, COMES_NEAR, GOES_AWAY };
+	if (obj->isEffectivelyDead())
+	{
+		if (over <= 0.0f)
+			obj->setModelConditionState( MODELCONDITION_SPLATTED );
+		return 0.0f;
+	}
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr)
+		return m_preferredHeight;
+	const Weapon *weapon = obj->getCurrentWeapon();
+	const Real radius = m_template->m_ra3CirclingRadius;
+	if (weapon == nullptr || radius <= 0.0f)
+	{
+		m_ra3AttackHeightState = FAR_OFF;
+		return m_preferredHeight;
+	}
+	const Coord3D *goal = ai->getGoalPosition();
+	const Real dx = goal->x - obj->getPosition()->x, dy = goal->y - obj->getPosition()->y;
+	const Real off = sqrtf( dy * dy + dx * dx );
+	const Real attackHeight = m_template->m_ra3PreferredAttackHeight;
+	const auto at = [this, attackHeight]( Real part ) { return min( part, 1.0f ) * (m_preferredHeight - attackHeight) + attackHeight; };
+	switch (m_ra3AttackHeightState)
+	{
+		case COMES_NEAR:
+			if (weapon->getStatus() != READY_TO_FIRE || !ai->isAttacking())
+				m_ra3AttackHeightState = GOES_AWAY;
+			return at( off / radius );
+		case GOES_AWAY:
+			if (over >= m_preferredHeight)
+				m_ra3AttackHeightState = FAR_OFF;
+			return at( off / radius * 2.0f );
+		default:
+			if (!getFlag( MAINTAIN_POS_IS_VALID ) && radius > off && ai->isAttacking())
+				m_ra3AttackHeightState = COMES_NEAR;
+			return m_preferredHeight;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1961,7 +2128,7 @@ void RA3Locomotor::maintainCurrentPositionWings( Object *obj, PhysicsBehavior *p
 			const Real wider = ring ? ra3HoldWider( obj, radius ) : 1.0f;
 			radius *= wider;
 			if (radius == 0.0f)
-				radius = calcMinTurnRadius( wbdt, nullptr );
+				radius = calcMinTurnRadius( wbdt, nullptr, obj );
 			Real aim = PI - PI / 16.0f;
 			if (radius < 0.0f)
 			{
@@ -2016,7 +2183,16 @@ void RA3Locomotor::maintainCurrentPositionWings( Object *obj, PhysicsBehavior *p
 			const RA3JetAIUpdate *wjet = wai->getRA3JetAIUpdate();
 			if (wjet != nullptr && wjet->ra3Hover( &hoverAt ))
 				spot = hoverAt;
-			mover->holdStep( obj, spot, want, up, down );
+			mover->holdStep( obj, spot, want, up, down, ra3TurnParams( obj ) );
+			// (7D02D0's end -> 7788C0, E1) it shows that it turns to the right, whichever way it circles; over half its top speed only with
+			// EnableHighSpeedTurnFlags. GGC_RA3_CIRCLE_TURN_LOOK_OLD=1: no turn, as before
+			if (asOriginal( GGC_LOGIC_ENV("GGC_RA3_CIRCLE_TURN_LOOK_OLD") ))
+			{
+				RA3MoverLoco &circling = mover->getLoco();
+				circling.turnDir = -1;
+				circling.shortLeg = false;
+				RA3MoverStep::showTurn( circling, ra3TurnParams( obj ) );
+			}
 			if (RA3PhysicsBehavior *ra3Phys = dynamic_cast<RA3PhysicsBehavior *>( physics ))
 				ra3Phys->ra3WakeForMoverPose();
 			ra3PlacePose( obj, mover );
@@ -2036,8 +2212,18 @@ Bool RA3Locomotor::ra3OverWater744On()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OVER_WATER_HOVER (744000's two callers, 79CFA0 and 744150 of 7D8120; E1): only a HOVER one asks for the water under it, as it moves and as it stands. Any
+/// other is over water by its locomotor's ActiveModelConditions and ActiveObjectStatus alone. GGC_RA3_OVER_WATER_HOVER_OLD=1: all ask, as they
+/// move (so one on a bridge is over water)
+static Bool hoverAlone()
+{
+	return asOriginal( GGC_LOGIC_ENV("GGC_RA3_OVER_WATER_HOVER_OLD") );
+}
+
 void RA3Locomotor::ra3OverWater744( Object *obj )
 {
+	if (hoverAlone() && m_template->m_ra3Appearance != RA3_APP_HOVER && m_template->m_ra3Appearance != RA3_APP_HOVER_TANK)
+		return;
 	const Coord3D *at = obj->getPosition();
 	const Bool underwater = TheTerrainLogic->isUnderwater( at->x, at->y );
 	if (underwater == getFlag( OVER_WATER ))

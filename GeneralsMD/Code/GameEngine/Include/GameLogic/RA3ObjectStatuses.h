@@ -58,6 +58,8 @@ public:
 	static void setByEngine(Object *obj, const char *status, Bool on);
 	static Bool engineStatuses();
 	static Bool mirrorsToEngine(Int engineBit);
+	/// the engine's bit that is all there is of a status, -1: it is kept here (or in both places, as before)
+	static Int onlyInEngine(Int index);
 	static Int statusIndex(const char *status);
 
 	Int slotOf(const char *status) const;

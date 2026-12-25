@@ -944,6 +944,8 @@ void Drawable::setFullyObscuredByShroud(Bool fullyObscured)
 {
 	if (m_drawableFullyObscuredByShroud != fullyObscured)
 	{
+		if (!fullyObscured)
+			DrawableExtension::seen(this);
 		for (DrawModule** dm = getDrawModules(); *dm; ++dm)
 		{
 			(*dm)->setFullyObscuredByShroud(fullyObscured);
@@ -1278,7 +1280,11 @@ void Drawable::updateDrawable(Real timeScale)
 
 	//Lets figure out whether we should be changing colors right about now
 	// we'll use an ifelseif ladder since we are scanning bits
-	if( m_prevTintStatus != m_tintStatus )// edge test
+	if( m_extension != nullptr && m_extension->stepTint() )
+	{
+		// (all of it is the extension's)
+	}
+	else if( m_prevTintStatus != m_tintStatus )// edge test
 	{
 		if ( testTintStatus( TINT_STATUS_DISABLED ) )
 		{
@@ -5866,6 +5872,7 @@ void TintEnvelope::loadPostProcess()
 
 //-------------------------------------------------------------------------------------------------
 DrawableExtension::Creator DrawableExtension::s_creator = nullptr;
+DrawableExtension::SeenHook DrawableExtension::s_seenHook = nullptr;
 
 DrawableExtension *DrawableExtension::attach(Drawable *draw)
 {

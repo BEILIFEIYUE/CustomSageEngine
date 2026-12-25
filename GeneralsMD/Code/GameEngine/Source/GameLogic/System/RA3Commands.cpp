@@ -38,7 +38,6 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
-#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
@@ -217,6 +216,8 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 	}
 
 	Object *o = ownObject(msg, 0, player);
+	if (!o && msg->getType() == GameMessage::MSG_RA3_REPAIR && RA3Commands::repairsAllies())
+		o = TheGameLogic->findObjectByID(msg->getArgument(0)->objectID);		// (552: whoever's it is)
 	if (!o)
 	{
 		refused(msg, "", "not an object of the player's");
@@ -405,7 +406,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 		{
 			RA3RepairUpdate *ru = RA3RepairUpdate::of(o);
 			what = nameOf(o->getTemplate());
-			why = !ru ? "it cannot repair itself" : ru->toggle();
+			why = !ru ? "it cannot repair itself" : ru->toggle(player);
 			break;
 		}
 		case GameMessage::MSG_RA3_POWER:
@@ -424,8 +425,6 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					why = !sp ? "no such power" : "it has not got it";
 				else if (RA3StoreObjectsSpecialPower *storeSp = dynamic_cast<RA3StoreObjectsSpecialPower *>(spm))
 					storeSp->ra3Refund();
-				else if (SageChronoSpecialPower *chronoSp = dynamic_cast<SageChronoSpecialPower *>(spm))
-					chronoSp->ra3Refund();
 				break;
 			}
 			Coord3D at = msg->getArgument(3)->location;
@@ -504,6 +503,14 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			what = nameOf(o->getTemplate());
 			// (4F23E0's 514, 4D84C0) the order is on the building itself: it has no rally point any more
 			const Bool onItself = msg->getArgumentCount() > 2 && msg->getArgument(2)->objectID == o->getID();
+			if (msg->getArgumentCount() > 3 && msg->getArgument(3)->boolean)
+			{
+				// (4D8630, 4D85A0) each AUTO_RALLYPOINT of his that has an exit; on what the order is does not matter then
+				for (Object *other = TheGameLogic->getFirstObject(); other != nullptr; other = other->getNextObject())
+					if (other->getControllingPlayer() == player && other->isKindOf(KINDOF_AUTO_RALLYPOINT) && other->getObjectExitInterface() != nullptr)
+						other->getObjectExitInterface()->setRallyPoint(&at);
+				break;
+			}
 			if (!exit)
 				why = "it has no exit";
 			else if (!onItself)
@@ -620,6 +627,12 @@ void RA3Commands::postSell(const Object *building)
 		m->appendObjectIDArgument(idOf(building));
 }
 
+/// (B0E5C0, 789CA0, E1) an ally's building too, for one's own money. GGC_RA3_REPAIR_ALLY_OLD=1: one's own alone
+Bool RA3Commands::repairsAllies()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REPAIR_ALLY_OLD"));
+}
+
 void RA3Commands::postRepair(const Object *building)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_REPAIR))
@@ -663,6 +676,17 @@ void RA3Commands::postAttack(const Object *target)
 {
 	if (GameMessage *m = post(GameMessage::MSG_DO_ATTACK_OBJECT))
 		m->appendObjectIDArgument(idOf(target));
+}
+
+void RA3Commands::postSeenOrder(ObjectID target, const Coord3D &at, Bool enters)
+{
+	if (GameMessage *m = post(enters ? GameMessage::MSG_ENTER : GameMessage::MSG_DO_ATTACK_OBJECT))
+	{
+		if (enters)
+			m->appendObjectIDArgument(INVALID_ID);	// (what is selected)
+		m->appendObjectIDArgument(target);
+		m->appendLocationArgument(at);
+	}
 }
 
 void RA3Commands::postForceAttack(const Object *target)
@@ -832,13 +856,15 @@ void RA3Commands::postPurchaseProtocol(const RA3PlayerTech *tech)
 		m->appendIntegerArgument(static_cast<Int>(tech->getNameKey()));
 }
 
-void RA3Commands::postRallyPoint(const Object *building, const Coord3D &where, const Object *under)
+void RA3Commands::postRallyPoint(const Object *building, const Coord3D &where, const Object *under, Bool all)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_RALLY))
 	{
 		m->appendObjectIDArgument(idOf(building));
 		m->appendLocationArgument(where);
-		if (under != nullptr)
-			m->appendObjectIDArgument(idOf(under));
+		if (under != nullptr || all)
+			m->appendObjectIDArgument(under != nullptr ? idOf(under) : INVALID_ID);
+		if (all)
+			m->appendBooleanArgument(TRUE);
 	}
 }

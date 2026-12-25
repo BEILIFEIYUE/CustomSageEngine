@@ -152,10 +152,23 @@ void RA3SquishCollide::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3SquishCollide::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// 2: (7661F0) being crushed: when it dies and who does it
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	CollideModule::xfer( xfer );
+	if (version < 2)
+		return;
+	const ObjectID me = getObject()->getID();
+	UnsignedInt frame = 0;
+	ObjectID crusher = INVALID_ID;
+	Bool crushed = xfer->getXferMode() != XFER_LOAD && RA3Crush::pendingOf( me, frame, crusher );
+	xfer->xferBool( &crushed );
+	if (!crushed)
+		return;
+	xfer->xferUnsignedInt( &frame );
+	xfer->xferObjectID( &crusher );
+	if (xfer->getXferMode() == XFER_LOAD)
+		RA3Crush::putPending( me, frame, crusher );
 }
 
 //-------------------------------------------------------------------------------------------------

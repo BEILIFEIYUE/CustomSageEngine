@@ -61,6 +61,7 @@
 #include "GameClient/View.h"
 
 #include "GameLogic/RA3Scripts.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
@@ -217,6 +218,9 @@ void RA3InGameUI::refreshWorldCursor()
 	case GameMessage::MSG_SET_RALLY_POINT:
 		hintType = GameMessage::MSG_SET_RALLY_POINT_HINT;
 		break;
+	case GameMessage::MSG_DO_INVALID_HINT:		// (AC2F50: something is selected and none of them does anything here)
+		hintType = GameMessage::MSG_DO_INVALID_HINT;
+		break;
 	default:
 		break;
 	}
@@ -346,7 +350,7 @@ Bool RA3InGameUI::takesCursor( Mouse::MouseCursor &c ) const
 	}
 	// OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) the ghost
 	// shown (RA3AimCursor::placing: game.ghost's, a wall line's) and the mouse over the world: none. Over the interface its own
-	// (STAND-IN, as E229's; the original's E0). GGC_RA3_PLACE_HIDE_POINTER_OLD=1: placing() never, as before
+	// (where the original puts it away: not found, RA3GameAPI.h). GGC_RA3_PLACE_HIDE_POINTER_OLD=1: placing() never, as before
 	else if (RA3AimCursor::placing() && c != Mouse::SCROLL && !RA3UI::mouseOverInterface())
 		c = Mouse::NONE;
 	return FALSE;
@@ -506,11 +510,54 @@ Bool RA3InGameUI::placeMessages( Int &x, Int &y ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+// Messages (A8ACA0, A923F0) and floating texts (A9E080, A988B0, A8AB30, A9DF40), E1: by the client's frames, 30 a second
+//-------------------------------------------------------------------------------------------------
+Bool RA3InGameUI::screenTextOn()
+{
+	static const Bool s_old = getenv("GGC_RA3_SCREEN_TEXT_OLD") != nullptr && getenv("GGC_RA3_SCREEN_TEXT_OLD")[0] == '1';
+	return !s_old && RA3TacticalUIData::tacticalUIDataOn() && !Sage::tiberiumGame();
+}
+
+static const Real CLIENT_FRAMES = 30.0f;		// (CAF9D4)
+
+UnsignedInt RA3InGameUI::textFrame( UnsignedInt logicFrame ) const
+{
+	return screenTextOn() ? m_textFrame : logicFrame;
+}
+
+/// (A923F0) UIMessageDisplay's Delay, 60 without one; then it fades
+Int RA3InGameUI::messageFrames( Int frames ) const
+{
+	if (!screenTextOn())
+		return frames;
+	const RA3TacticalUIData::MessageDisplayDataSpec &md = RA3TacticalUIData::messageDisplay();
+	return (Int)(CLIENT_FRAMES * (md.valid ? md.delaySec : 60.0f));
+}
+
+/// (A988B0) UIFloatingTextDisplay's MoveVanishRate, 3 without one, a second
+Real RA3InGameUI::floatingTextVanish( Real perFrame ) const
+{
+	if (!screenTextOn())
+		return perFrame;
+	const RA3TacticalUIData::FloatingTextDataSpec &ft = RA3TacticalUIData::floatingText();
+	return (ft.valid ? ft.moveVanishRate : 3.0f) / CLIENT_FRAMES;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3InGameUI::styleFloatingText( DisplayString &string, Int &frames ) const
 {
 	if (RA3TacticalUIData::tacticalUIDataOn())
 	{
 		const RA3TacticalUIData::FloatingTextDataSpec &ft = RA3TacticalUIData::floatingText();
+		if (ft.valid && screenTextOn())
+		{
+			// (A9DF40: Size x the display's height / 768, cut to whole pixels, three quarters of a point each; A9E080: TimeOut)
+			const Int pixels = (Int)(ft.font.size * (Real)(TheDisplay ? TheDisplay->getHeight() : 768) / 768.0f);
+			if (!ft.font.name.empty() && TheFontLibrary)
+				string.setFont(TheFontLibrary->getFont(AsciiString(ft.font.name.c_str()), (Int)(pixels * 0.75f + 0.5f), ft.font.bold ? TRUE : FALSE));
+			frames = (Int)(CLIENT_FRAMES * ft.timeOutSec);
+			return;
+		}
 		if (ft.valid)
 		{
 			if (!ft.font.name.empty() && TheFontLibrary)
@@ -528,6 +575,8 @@ Real RA3InGameUI::floatingTextRise( Real perFrame ) const
 	if (RA3TacticalUIData::tacticalUIDataOn())
 	{
 		const RA3TacticalUIData::FloatingTextDataSpec &ft = RA3TacticalUIData::floatingText();
+		if (screenTextOn())		// (A8AB30: 30 without data)
+			return (ft.valid ? ft.moveUpSpeed : 30.0f) / CLIENT_FRAMES;
 		if (ft.valid && ft.moveUpSpeed > 0.0f)
 			return std::max(1.0f, ft.moveUpSpeed / (Real)LOGICFRAMES_PER_SECOND);
 	}
@@ -535,13 +584,58 @@ Real RA3InGameUI::floatingTextRise( Real perFrame ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3InGameUI::addCashFloatingText(const Object *whereObj, Int amount, const Player *cashOwner)
+/// (A81DC0, E1) whether the player at the screen is not to know of what happens to it: it is hidden from him and no ally's. Who only watches knows all
+static Bool isKeptFromViewer( const Object *obj )
+{
+	const Player *viewer = rts::getObservedOrLocalPlayer();
+	return viewer != nullptr && !viewer->isPlayerObserver() && RA3Visibility::hiddenFrom( obj, viewer ) && viewer->getRelationship( obj->getTeam() ) != ALLIES;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (ABF1B0, ABEBC0, E1 + E2) in its owner's colour, the amount without its sign: money a power brings is told with the words of a loss too, as in the
+	* original (no power of Red Alert 3's brings any) */
+void RA3InGameUI::addPowerCashText( const Object *user, Int money, const Coord3D &at )
+{
+	const char *cashOld = GGC_LOGIC_ENV( "GGC_RA3_CASH_FLOATING_TEXT_OLD" );
+	const Player *owner = user != nullptr ? user->getControllingPlayer() : nullptr;
+	if (owner == nullptr || money == 0 || TheInGameUI == nullptr || TheGameText == nullptr || !Sage::isRedAlert3Family() || !screenTextOn() ||
+		(cashOld != nullptr && cashOld[0] == '1') || isKeptFromViewer( user ))
+		return;
+	Coord3D rises = at;
+	rises.z += user->getGeometryInfo().getMaxHeightAbovePosition();
+	UnicodeString cash;
+	cash.format( TheGameText->fetch( "GUI:LoseCash" ), money < 0 ? -money : money );
+	TheInGameUI->addFloatingText( cash, &rises, owner->getPlayerColor() | GameMakeColor( 0, 0, 0, 230 ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3InGameUI::addCashFloatingText(const Object *whereObj, Int amount, const Player *cashOwner, CashPlace place, const Object *at)
 {
 	if (whereObj == nullptr || cashOwner == nullptr || amount <= 0 || !TheInGameUI || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return;
 	const char *cashOld = GGC_LOGIC_ENV("GGC_RA3_CASH_FLOATING_TEXT_OLD");
 	if (cashOld != nullptr && cashOld[0] == '1')
 		return;
+	if (screenTextOn())
+	{
+		// (A81DC0, E1) not to a player from whom it is hidden, but an ally's; who only watches sees them all
+		if (isKeptFromViewer(whereObj))
+			return;
+		const Object *over = at != nullptr ? at : whereObj;
+		Coord3D rises = *over->getPosition();
+		if (place == CASH_ABOUT)
+		{
+			rises.x += GameClientRandomValueReal(-10.0f, 10.0f);
+			rises.y += GameClientRandomValueReal(-10.0f, 10.0f);
+			rises.z += GameClientRandomValueReal(10.0f, 20.0f);
+		}
+		else
+			rises.z += place == CASH_AT_TOP ? over->getGeometryInfo().getMaxHeightAbovePosition() : 10.0f;
+		UnicodeString cash;		// (ABEB30)
+		cash.format(TheGameText->fetch("GUI:AddCash"), amount);
+		TheInGameUI->addFloatingText(cash, &rises, cashOwner->getPlayerColor() | GameMakeColor(0, 0, 0, 230));
+		return;
+	}
 	// 0-CRC visibility guard (0x0086A630): show when local player is the earner, or when the object is visible to the observed/local player
 	const Player *localP = rts::getObservedOrLocalPlayer();
 	if (localP != nullptr && localP != cashOwner)
@@ -606,6 +700,12 @@ void RA3InGameUI::onEvaMade()
 /// OpenCNC (R9.1) the local network's lobby and game setup (GameClient/RA3Lan.h)
 void RA3InGameUI::onClientUpdate()
 {
+	const UnsignedInt time = timeGetTime();
+	if (time - m_textTime >= 33)
+	{
+		m_textTime = time - m_textTime >= 66 ? time : m_textTime + 33;
+		++m_textFrame;
+	}
 	RA3Lan::update();
 	RA3Scripts::makeAskedSave();
 	RA3SavedGames::loadAsked();
@@ -616,6 +716,18 @@ void RA3InGameUI::onClientUpdate()
 Bool RA3InGameUI::selectionIsLocked() const
 {
 	return RA3Scripts::isSelectionLocked();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (ABFD00 -> A82250, E2) always the same: one's own, others and what the scripts made a target (0xA2). Its question to the mode (D179A4) is answered by none, so
+	* neither the forced attack nor a command adds anything. GGC_RA3_PICK_TYPES_OLD=1: they do */
+Bool RA3InGameUI::pickTypes( UnsignedInt &types ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PICK_TYPES_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	types = PICK_TYPE_SELECTABLE;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

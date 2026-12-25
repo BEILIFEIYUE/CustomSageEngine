@@ -38,6 +38,7 @@
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Team.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
@@ -137,6 +138,9 @@ void RA3PlayerTechManager::init(const RA3PlayerTemplate *tmpl)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 8557A0 (E1 + E2: 855EC5-855EED), the player's own beginning, before his technologies (8550F0): each InitialUpgrade of his template (+124) that
+	* there is is given to him, done (84D7C0 with 2), whatever its Type. He has no objects yet; the three the data have (Upgrade_AlliesFaction,
+	* _SovietFaction, _JapanFaction) have no announcement. GGC_RA3_FACTION_UPGRADE_OLD=1: none */
 void RA3PlayerTechManager::applyInitialFactionUpgrades()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_FACTION_UPGRADE_OLD");
@@ -145,21 +149,14 @@ void RA3PlayerTechManager::applyInitialFactionUpgrades()
 		return;
 
 	static const Bool log = getenv("GGC_RA3_ASSIST_LOG") != nullptr && getenv("GGC_RA3_ASSIST_LOG")[0] == '1';
-	const std::vector<const RA3UpgradeTemplate *> &initial = m_playerTemplate->getInitialUpgrades();
-	for (size_t i = 0; i < initial.size(); ++i)
+	for (const RA3UpgradeTemplate *upgrade : m_playerTemplate->getInitialUpgrades())
 	{
-		const RA3UpgradeTemplate *u = initial[i];
-		const Bool given = u != nullptr && u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER;
-		if (given)
-			addUpgrade(u, RA3_UPGRADE_STATUS_COMPLETE);
-		if (log && u)
-		{
-			fprintf(stderr, "[factionupgrade] player %d (%s): %s %s\n",
-			        m_owner ? (int)m_owner->getPlayerIndex() : -1,
-			        m_playerTemplate->getSide().str(),
-			        u->getUpgradeName().str(),
-			        given ? "given at its start" : "NOT given (no such player upgrade)");
-		}
+		if (upgrade == nullptr)
+			continue;
+		addUpgrade(upgrade, RA3_UPGRADE_STATUS_COMPLETE);
+		if (log)
+			fprintf(stderr, "[factionupgrade] player %d (%s): %s given at its start\n", m_owner ? (int)m_owner->getPlayerIndex() : -1,
+			        m_playerTemplate->getSide().str(), upgrade->getUpgradeName().str());
 	}
 }
 
@@ -344,8 +341,8 @@ Bool RA3PlayerTechManager::purchaseTech(const RA3PlayerTech *tech)
 //-------------------------------------------------------------------------------------------------
 Bool RA3PlayerTechManager::grantTech(const RA3PlayerTech *tech, Bool playEffects)
 {
-	// Retail IDA 0x00854300 / EP1 0x00862A80
-	if (!tech || hasTech(tech))
+	// (854300, 854323, E2; Uprising 862A80) one he has already: nothing at all, nobody hears of it
+	if (tech == nullptr || hasTech(tech))
 		return FALSE;
 
 	m_acquiredTechs.push_back(tech);
@@ -408,13 +405,26 @@ static Bool bonusAsOriginal()
 }
 
 /// (8532D0, E1) what a player's TechProductionBonuses give to himself, or to his allies
-static Real bonusFrom(const RA3PlayerTechManager &giver, Bool toHimself, Int which)
+Real RA3PlayerTechManager::givesBonus(Bool toHimself, Int which) const
 {
+	if (m_powerBonus[toHimself ? 1 : 0][which] != 0.0f)
+		return m_powerBonus[toHimself ? 1 : 0][which];
 	Real given = 0.0f;
-	for (const RA3TechProductionBonusInfo &b : giver.getPlayerTemplate()->getTechProductionBonuses())
-		if (b.requiredTech != nullptr && giver.hasTech(b.requiredTech))
+	for (const RA3TechProductionBonusInfo &b : getPlayerTemplate()->getTechProductionBonuses())
+		if (b.requiredTech != nullptr && hasTech(b.requiredTech))
 			given += toHimself ? b.mine[which] : b.allies[which];
 	return given;
+}
+
+void RA3PlayerTechManager::giveProductionBonus(const Real mine[3], const Real allies[3])
+{
+	for (Int which = 0; which < 3; ++which)
+	{
+		if (mine[which] != 0.0f)
+			m_powerBonus[1][which] = mine[which];
+		if (allies[which] != 0.0f)
+			m_powerBonus[0][which] = allies[which];
+	}
 }
 
 /** (83EFD0, 8529B0, E1) what he and his allies give him, added up, for those who are still in the game; no less than -1, which leaves nothing. (The
@@ -435,7 +445,7 @@ Real RA3PlayerTechManager::getProductionBonus(Int which) const
 		const Bool friends = himself || (giver->getDefaultTeam() && m_owner->getDefaultTeam() &&
 			m_owner->getRelationship(giver->getDefaultTeam()) == ALLIES && giver->getRelationship(m_owner->getDefaultTeam()) == ALLIES);
 		if (friends)
-			sum += bonusFrom(*his, himself, which);
+			sum += his->givesBonus(himself, which);
 	}
 	return original ? std::max(sum, -1.0f) : sum;
 }
@@ -657,6 +667,39 @@ void RA3PlayerTechManager::updateSharedPowerTimers()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (859690, 83BDA0, 857840, 855180, E1) every frame the template's points of a second (8550F0: / 15), times the red alert's TechPointMultiplier of now; none in the
+	* last rank, nor once the ranks have given the scripts' maximum of tech points. The original's points (+44) are a Real and begin at 0 again with each rank;
+	* ours are the whole ones of all ranks, and the fraction. GGC_RA3_RANK_PER_FRAME_OLD=1, and the other games: once a second */
+Bool RA3PlayerTechManager::gainRankPoints()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANK_PER_FRAME_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	const Int last = getMaxRankLevel();
+	if (m_rankLevel >= last || (UnsignedInt)m_rankTechPointsGiven >= (UnsignedInt)m_maxTechPoints)
+		return TRUE;
+	const RA3RedAlertManager *alert = RA3Player::of(m_owner)->getRA3RedAlertManager();
+	const Real each = (Real)((double)m_playerTemplate->getTechRankPointsPerSecond() / (double)LOGICFRAMES_PER_SECOND);
+	const Real gain = (Real)((double)(alert ? alert->getTechPointMultiplier() : 1.0f) * each);
+	if (!(gain >= 0.0f))
+		return TRUE;
+	Real points = gain + ((Real)(m_rankPoints - m_playerTemplate->getCumulativePointsForRank(m_rankLevel)) + m_rankPointCarry);
+	while (m_rankLevel < last)
+	{
+		const RA3PlayerTechRank *rank = m_playerTemplate->getTechRanks()[m_rankLevel - 1];
+		if (rank == nullptr || (double)rank->getExperiencePointsToNextRank() > points)
+			break;
+		points = std::max((Real)(points - (double)rank->getExperiencePointsToNextRank()), 0.0f);
+		m_rankPoints = m_nextRankPoints;
+		if (!setRankLevel(m_rankLevel + 1))
+			break;
+	}
+	m_rankPoints = m_playerTemplate->getCumulativePointsForRank(m_rankLevel) + REAL_TO_INT_FLOOR(points);
+	m_rankPointCarry = points - (Real)REAL_TO_INT_FLOOR(points);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3PlayerTechManager::update()
 {
 	if (!m_owner || !TheGameLogic)
@@ -666,6 +709,9 @@ void RA3PlayerTechManager::update()
 	updateSharedPowerTimers();
 	if (RA3RedAlertManager *alert = RA3Player::of(m_owner)->getRA3RedAlertManager())
 		alert->update();		// (859D50: before the rank points)
+	const Bool gains = m_playerTemplate != nullptr && m_playerTemplate->hasPlayerTechManager() && !m_owner->isPlayerObserver() &&
+		m_playerTemplate->getTechRankPointsPerSecond() != 0;
+	const Bool gained = gains && gainRankPoints();
 
 	// Per-second threat decay, RedAlert building damage, and TechRank point accumulation
 	if (TheGameLogic->getFrame() == 0 || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)
@@ -676,8 +722,7 @@ void RA3PlayerTechManager::update()
 	if (ram)
 		ram->updateOneSecond();
 
-	if (!m_playerTemplate || !m_playerTemplate->hasPlayerTechManager() || m_owner->isPlayerObserver() ||
-	    m_playerTemplate->getTechRankPointsPerSecond() == 0)
+	if (!gains || gained)
 		return;
 
 	m_rankPointCarry += (Real)m_playerTemplate->getTechRankPointsPerSecond() * techMult;

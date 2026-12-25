@@ -88,6 +88,16 @@ Bool RA3LaserStateModule::statusesFit() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3LaserStateModule::has(const Object *obj, Int laserId)
+{
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m != nullptr; ++m)
+		if (const RA3LaserStateModule *laser = dynamic_cast<const RA3LaserStateModule *>(*m))
+			if (laser->getLaserId() == laserId)
+				return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3LaserStateModule::activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime, Bool onlyIfInactive)
 {
 	if (!shooter || shooter->isEffectivelyDead())

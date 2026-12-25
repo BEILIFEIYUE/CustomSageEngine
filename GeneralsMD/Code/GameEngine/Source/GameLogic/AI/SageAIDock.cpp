@@ -560,6 +560,9 @@ void SageAIDockMoveToDockState::onExit( StateExitType status )
 
 	}
 
+	if (AIUpdateInterface *ai = GameLogicExtension::current().dockBlocksAgain() ? getMachineOwner()->getAIUpdateInterface() : nullptr)
+		ai->ignoreObstacle( nullptr );
+
 	// unlock the machine
 	getMachine()->unlock();
 
@@ -765,6 +768,9 @@ void SageAIDockMoveToExitState::onExit( StateExitType status )
 	// tell the dock we have exited
 	if (dock)
 		dock->onExitReached( getMachineOwner() );
+
+	if (AIUpdateInterface *ai = GameLogicExtension::current().dockBlocksAgain() ? getMachineOwner()->getAIUpdateInterface() : nullptr)
+		ai->ignoreObstacle( nullptr );
 
 	// unlock the machine
 	getMachine()->unlock();

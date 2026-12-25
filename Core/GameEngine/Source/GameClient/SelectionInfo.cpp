@@ -247,6 +247,8 @@ extern Bool contextCommandForNewSelection(const DrawableList *currentlySelectedD
 UnsignedInt getPickTypesForContext( Bool forceAttackMode )
 {
 	UnsignedInt types = PICK_TYPE_SELECTABLE;
+	if (InGameUIExtension::get().pickTypes(types))
+		return types;
 
 	if (forceAttackMode)
 		types |= PICK_TYPE_FORCEATTACKABLE;

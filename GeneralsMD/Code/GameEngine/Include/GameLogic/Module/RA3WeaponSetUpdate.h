@@ -62,6 +62,7 @@ public:
 	/// (6F7B30) every frame, unless it is disabled by anything but HELD
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
+	virtual Bool worksWhileBusy() const override;
 
 	// RA3UpgradeMuxInterface
 	virtual Bool isAlreadyUpgraded() const override { return m_activeIndex > 0; }

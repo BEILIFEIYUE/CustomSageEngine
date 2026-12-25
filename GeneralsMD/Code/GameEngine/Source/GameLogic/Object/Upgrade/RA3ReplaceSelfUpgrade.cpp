@@ -175,6 +175,10 @@ void RA3ReplaceSelfUpgrade::replace( Bool skipIllegal )
 			n->setPosition( &ground );
 			TheAI->pathfinder()->addObjectToPathfindMap( n );
 			player->onStructureCreated( obj, n );
+			// (7BD650, E1: 839AF0 off while it works, then as it was) not one he has built: taken off now, for what its completion adds.
+			// GGC_RA3_REPLACE_SCORED_OLD=1: it counts
+			if (Sage::isRedAlert3Family() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_REPLACE_SCORED_OLD") ))
+				player->getScoreKeeper()->removeObjectBuilt( n );
 		}
 		if (d->m_copyUpgrades && TheRA3UpgradeCenter)
 			for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())

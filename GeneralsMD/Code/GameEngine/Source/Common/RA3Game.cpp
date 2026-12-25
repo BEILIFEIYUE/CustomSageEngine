@@ -61,6 +61,8 @@
 #include "Common/SageObjectImport.h"
 #include "Common/SageW3D.h"
 #include "Common/Team.h"
+#include "Common/Dict.h"
+#include "Common/WellKnownKeys.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/ObjectCreationList.h"	// OpenCNC (E128 12-01, OC-1)
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
@@ -162,7 +164,6 @@
 // OpenCNC (E272 12-18, PICK_COLBOX: headless scenario ray-pick test aid, read only, not in CRC)
 Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedInt pickType) = nullptr;
 #include "GameLogic/Module/SageAttributeModifierPool.h"
-#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
@@ -943,7 +944,7 @@ void importEvaEvents()
 				RA3Eva::get()->setRA3Event(e.message, AsciiString(e.event));
 				mapped += std::string(" ") + Eva::messageToName(e.message).str() + "=" + e.event;
 			}
-		for (const char *e : {"AllyDefeated", "EnemyDefeated", "LocalPlayerDefeated", "LocalPlayerVictorious", "ObservedPlayerDefeated"})
+		for (const char *e : {"AllyDefeated", "EnemyDefeated", "LocalPlayerDefeated", "LocalPlayerVictorious", "ObservedPlayerDefeated", "BuildQueuePausedDueToFunds"})
 			if (RA3Eva::get()->hasRA3Event(AsciiString(e)))
 			{
 				RA3Eva::get()->setRA3Misc(AsciiString(e), AsciiString(e));
@@ -965,7 +966,9 @@ void importEvaEvents()
 		// +32 LocalPlayerVictorious, +100 ObservedPlayerDefeated
 		static const struct { uint32_t off; const char *event; } MISC[] = {
 			{20, "AllyDefeated"}, {24, "EnemyDefeated"}, {28, "LocalPlayerDefeated"}, {32, "LocalPlayerVictorious"},
+			{40, "BuildQueuePausedDueToCPLimit"}, {44, "BuildQueuePausedDueToFunds"},	// (7BA770, 70F440)
 			{64, "NewMissionObjective"}, {68, "CompletedMissionObjective"}, {72, "NewBonusObjective"}, {76, "CompletedBonusMissionObjective"},	// (0x4DFB30)
+			{92, "BeaconPlacedPlayer"}, {96, "BeaconPlacedAlly"},	// (539690)
 			{100, "ObservedPlayerDefeated"}};
 		for (const auto &e : MISC)
 			if (const Sage::Asset *ev = m->size >= e.off + 4 ? m->reference(e.off) : nullptr)
@@ -973,6 +976,15 @@ void importEvaEvents()
 				RA3Eva::get()->setRA3Misc(AsciiString(e.event), AsciiString(ev->instanceName()));
 				mapped += std::string(" ") + e.event + "=" + ev->instanceName();
 			}
+		// (0x539600: +156) an order's beacon, by its kind
+		if (Sage::isRedAlert3Family())
+			for (const Sage::TokenObject &beacon : Sage::TokenObject::root(*m).list("AIBeaconTypeSettings"))
+				if (const Sage::Asset *ev = beacon.asset() ? beacon.asset()->reference(beacon.offset("PlacedEvent")) : nullptr)
+				{
+					AsciiString event;
+					event.format("AIBeaconPlaced%d", beacon.getInt("BeaconType", -1));
+					RA3Eva::get()->setRA3Misc(event, AsciiString(ev->instanceName()));
+				}
 		break;
 	}
 	say("announcements: %u (%u sounds by side); for the engine's:%s", events, sides, mapped.empty() ? " none" : mapped.c_str());
@@ -2086,6 +2098,16 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 		                   parseWhere(w, k, pos);
 		if ((verb == "move" || verb == "attackmove" || verb == "reverse" || verb == "attackground") && !place)
 			return false;
+		// (135) "attack <unit> seen <where>", "enter <unit> seen <where>": one he only remembers in the fog, standing or gone
+		const std::map<std::string, ObjectID>::const_iterator named = w.size() >= 5 && w[3] == "seen" ? g_scn.units.find(w[2]) : g_scn.units.end();
+		if ((verb == "enter" || verb == "attack") && named != g_scn.units.end() && (k = 4, parseWhere(w, k, pos)))
+		{
+			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			RA3Commands::postSelect(objects);
+			RA3Commands::postSeenOrder(named->second, pos, verb == "enter");
+			scn("t=%u %s %s, remembered (message)", t, w[0].c_str(), verb.c_str());
+			return true;
+		}
 		if ((verb == "enter" || verb == "attack" || verb == "forceattack") && !target)
 		{
 			scn("t=%u line %d: %s: no such unit", t, c.line, verb.c_str());
@@ -4405,6 +4427,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			const RA3ScriptAction act(w[2].c_str(), parms);
 			RA3Scripts::executeActionForTest(&act);
+		}
+		// campaign5 team <owner>/<name> me|enemy <Template> <count> ...   (up to three kinds: a team as a map has it, for CREATE_REINFORCEMENT_TEAM)
+		else if (w[1] == "team" && w.size() >= 6 && TheTeamFactory != nullptr && TheTeamFactory->findTeamPrototype(AsciiString(w[2].c_str())) == nullptr)
+		{
+			const NameKeyType kinds[] = { TheKey_teamUnitType1, TheKey_teamUnitType2, TheKey_teamUnitType3 };
+			const NameKeyType least[] = { TheKey_teamUnitMinCount1, TheKey_teamUnitMinCount2, TheKey_teamUnitMinCount3 };
+			const NameKeyType most[] = { TheKey_teamUnitMaxCount1, TheKey_teamUnitMaxCount2, TheKey_teamUnitMaxCount3 };
+			const Player *const its = w[3] == "enemy" ? theEnemy : scenarioPlayer();
+			Dict what;
+			for (size_t i = 0; i < 3 && 5 + 2 * i < w.size(); ++i)
+				if (const ThingTemplate *kind = findThing(w[4 + 2 * i].c_str()))
+				{
+					what.setAsciiString(kinds[i], kind->getName());
+					what.setInt(least[i], atoi(w[5 + 2 * i].c_str()));
+					what.setInt(most[i], atoi(w[5 + 2 * i].c_str()));
+				}
+			if (its != nullptr)
+				TheTeamFactory->initTeam(AsciiString(w[2].c_str()), KEYNAME(its->getPlayerNameKey()), FALSE, &what);
 		}
 		// campaign5 sequence <unit> <ACTION> <parameters> ; <ACTION> <parameters> ...   (a sequential script of that unit)
 		else if (w[1] == "sequence" && w.size() >= 4)
@@ -7884,6 +7924,10 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		}
 		importEngineSet(shown, false);
 	}
+	// the marker at each picked place of a power that has several (its button's TargetMarkerTemplate; drawn only: game.powerMarkers)
+	if (!TheThingFactory->findTemplate(Sage::objectName("PlayerPowerTargetMarker").c_str(), FALSE) &&
+	    TheSageAssetManager->find("GameObject", "PlayerPowerTargetMarker"))
+		importOne("PlayerPowerTargetMarker", opt, done, false, TheSageAssetManager);
 	// OpenCNC (rules 4 data, E48 11-27, M-31) the buildings' debris objects (RA3BuildingDestruction's RA3Debris: what a piece
 	// makes when it breaks) the engine has not got yet, last too: the others' template numbers stay as they were (the
 	// computers' save state, in the CRC, names templates by their numbers; e48b2b5: imported with their buildings they moved
@@ -7922,7 +7966,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 				later.insert(n.str());
 		importEngineSet(later, false);
 	}
-	// OpenCNC (rules 4 data, E146 12-04, r45 2.1) what the chrono stores put on what they store (SageChronoSpecialPower's RA3TargetMarker:
+	// OpenCNC (rules 4 data, E146 12-04, r45 2.1) what the chrono stores put on what they store (RA3StoreObjectsSpecialPower's RA3TargetMarker:
 	// the Chrono Swap's ChronoTargetMarker) that the engine has not got yet, last too, as the debris above (the others' template numbers
 	// stay). GGC_RA3_PP_CHRONOMARKER_OLD=1 or GGC_RA3_PP_CHRONOTIME_OLD=1: not (no markers then)
 	if (!(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD") && GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD")[0] == '1') &&
@@ -7932,9 +7976,6 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
 		{
 			for (const AsciiString &n : RA3StoreObjectsSpecialPower::markerObjectsOf(tt))
-				if (!TheThingFactory->findTemplate(n, FALSE))
-					later.insert(n.str());
-			for (const AsciiString &n : SageChronoSpecialPower::markerObjectsOf(tt))
 				if (!TheThingFactory->findTemplate(n, FALSE))
 					later.insert(n.str());
 		}
@@ -8362,7 +8403,7 @@ void RA3Game::startSkirmish()
 }
 
 bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why,
-	const char *challenge)
+	const char *challenge, bool randomCrates)
 {
 	// (R7.7) the front end's skirmish screen: as the original's %StartGame, the game it set up starts
 	AsciiString map = mapName ? mapName : "";
@@ -8454,6 +8495,7 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 		slot.setPlayerTemplate(s.faction);
 		slot.setColor(s.color);
 		slot.setTeamNumber(s.team);
+		slot.setHandicap(s.handicap);
 		slot.setStartPos(s.faction == PLAYERTEMPLATE_OBSERVER ? -1 : s.position);
 		TheSkirmishGameInfo->setSlot(i, slot);
 	}
@@ -8462,6 +8504,7 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 	cash.deposit(money, FALSE, FALSE);
 	g_testMission = FALSE;
 	TheSkirmishGameInfo->setStartingCash(cash);
+	TheSkirmishGameInfo->setRandomCrates(randomCrates);
 	TheSkirmishGameInfo->setMap(map);
 	TheSkirmishGameInfo->setMapCRC(md->m_CRC);
 	TheSkirmishGameInfo->setMapSize(md->m_filesize);
@@ -8713,11 +8756,7 @@ void startPostGame()
 		if (!p || !p->isPlayableSide() || p->isPlayerObserver() || p->getPlayerIndex() < 0 || p->getPlayerIndex() >= MAX_PLAYER_COUNT)
 			continue;
 		RA3Game::PostGamePlayer r;
-		// its slot: its name is "player<slot>" (GameLogic::startNewGame)
-		const AsciiString key = TheNameKeyGenerator->keyToName(p->getPlayerNameKey());
-		int slot = -1;
-		if (!key.startsWith("player") || sscanf(key.str() + 6, "%d", &slot) != 1)
-			slot = -1;
+		const Int slot = ThePlayerList->getSlotIndex(p->getPlayerIndex());
 		r.slot = slot;
 		AsciiString text;
 		text.translate(p->getPlayerDisplayName());
@@ -8906,9 +8945,8 @@ const RA3Game::PostGame &RA3Game::postGame()
 // "loading" is said from the request on, 5 s at most (a start that fails). GGC_RA3_START_PENDING_OLD=1: as before.
 // (b) After a load the first drawn frames are held under the load screen: the first frame drawn after a load (logic frame
 // 1) is without the scene's shadows and lighting and the start's building stands low, the second (logic frame 2) and all
-// after it are right, the camera right from the first (diag/e263/runs/e263dg2: E3, ours). STAND-IN: 4 drawn frames and
-// logic frame 2, 1 s at most (the original's condition for taking its load screen away not read: E0; why our first frame
-// is so: not found yet). GGC_RA3_LOAD_HOLD_OLD=1: as before.
+// after it are right, the camera right from the first (diag/e263/runs/e263dg2: E3, ours). That is our renderer's own, so is
+// the remedy, not a copy of 1.12: 4 drawn frames and logic frame 2, 1 s at most (why our first frame is so: not found yet). GGC_RA3_LOAD_HOLD_OLD=1: as before.
 namespace
 {
 enum { UI_PEND_NONE = 0, UI_PEND_CLEAR, UI_PEND_LOAD };

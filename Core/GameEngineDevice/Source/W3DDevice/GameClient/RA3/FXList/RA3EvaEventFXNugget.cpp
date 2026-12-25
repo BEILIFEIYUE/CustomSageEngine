@@ -24,6 +24,8 @@
 #include "GameClient/RA3Eva.h"
 #include "GameLogic/Object.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleBaseModule.h"
+#include "Common/SageGame.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 void RA3EvaEventFXNugget::initFromAsset(const Sage::Asset &a, uint32_t offset, const Sage::TokenObject *tok)
 {
@@ -36,9 +38,20 @@ void RA3EvaEventFXNugget::initFromAsset(const Sage::Asset &a, uint32_t offset, c
 		m_evaEnemy.set(ev->instanceName());
 }
 
+/// GGC_RA3_FX_EVA_OLD=1 (and Command & Conquer 3, Kane's Wrath): without an object the owner's is said, and none with its place
+static bool fxEvaOn()
+{
+	static const bool old = getenv("GGC_RA3_FX_EVA_OLD") && getenv("GGC_RA3_FX_EVA_OLD")[0] == '1';
+	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
 void RA3EvaEventFXNugget::doFX(const RA3FXPlayContext &ctx) const
 {
 	if (!TheEva)
+		return;
+	// (536310, E1) of an object only, with its place
+	const bool original = fxEvaOn();
+	if (original && !ctx.primary)
 		return;
 	const AsciiString *selected = &m_evaOwner;
 	if (ctx.primary && ctx.primary->getControllingPlayer())
@@ -54,5 +67,5 @@ void RA3EvaEventFXNugget::doFX(const RA3FXPlayContext &ctx) const
 		}
 	}
 	if (selected && selected->isNotEmpty())
-		RA3Eva::get()->playRA3(*selected);
+		RA3Eva::get()->playRA3(*selected, original ? ctx.primary->getPosition() : nullptr);
 }

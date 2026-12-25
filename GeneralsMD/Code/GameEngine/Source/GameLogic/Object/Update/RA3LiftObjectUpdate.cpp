@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 
 
 #include "Common/NameKeyGenerator.h"
@@ -39,6 +40,9 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "WWMath/DetMath.h"
 
 namespace
 {
@@ -364,8 +368,275 @@ static void showHoldOf(Object *holder, const Object *victim, Bool crashes)
 }
 
 //-------------------------------------------------------------------------------------------------
+// what it holds, as 1.12 has it
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+Bool isOfKind(const Object *obj, const char *kind)
+{
+	return RA3GameObjectTemplate::isNamedKindOf( obj->getTemplate(), kind );
+}
+
+/// (7E2A90; on a bridge, its height) above what it is over
+Real heightOver(const Object *obj)
+{
+	const Coord3D *pos = obj->getPosition();
+	return obj->getLayer() <= LAYER_GROUND ? obj->getHeightAboveTerrain() :
+		pos->z - TheTerrainLogic->getLayerHeight( pos->x, pos->y, obj->getLayer(), nullptr, true );
+}
+
+/// (7B93E0) turned where it is about the world's x, then y, then z
+void turnBy(Object *obj, const Real (&angle)[3])
+{
+	Matrix3D m = *obj->getTransformMatrix();
+	const Real cx = DetMath::cosf( angle[0] ), sx = DetMath::sinf( angle[0] ), cy = DetMath::cosf( angle[1] ), sy = DetMath::sinf( angle[1] ),
+		cz = DetMath::cosf( angle[2] ), sz = DetMath::sinf( angle[2] );
+	for (Int c = 0; c < 3; ++c)
+	{
+		const Real y = m[1][c] * cx - m[2][c] * sx, up = m[2][c] * cx + m[1][c] * sx;
+		const Real x = up * sy + m[0][c] * cy;
+		m[2][c] = up * cy - m[0][c] * sy;
+		m[0][c] = x * cz - y * sz;
+		m[1][c] = y * cz + x * sz;
+	}
+	obj->setTransformMatrix( &m );
+}
+
+/// MCV, CONSTRUCTION_YARD: 3, HELD; others: 4, PARALYZED
+DisabledType heldAs(const Object *obj)
+{
+	return isOfKind( obj, "MCV" ) || isOfKind( obj, "CONSTRUCTION_YARD" ) ? DISABLED_HELD : DISABLED_PARALYZED;
+}
+
+/// (771420) it falls where it is; turns: to a heading drawn, on its way
+void fall(Object *obj, RA3PhysicsBehavior *physics, Object *holder, Real speed, const WeaponTemplate *atLanding, Bool turns)
+{
+	Coord3D v = { 0.0f, 0.0f, speed };
+	obj->setDisabled( DISABLED_FREEFALL );
+	physics->ra3LaunchWithVelocity( v, holder, atLanding, turns );
+}
+} // namespace
+
+/// Uprising's module has links, areas and FX of its own (6E9D70, 7D5FC0) and stays as it was. GGC_RA3_LIFT_RECORDS_OLD=1: Red Alert 3's too
+/*static*/ Bool RA3LiftObjectUpdate::holdsMany()
+{
+	return Sage::currentGame() == Sage::Game::RedAlert3 && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_LIFT_RECORDS_OLD") );
+}
+
+/** (7CD840, E1) one more hold of one it has: TimeIncrement longer, MaxTimeLifted at most. A new one: three draws for its turning (73D270); it
+	* flails; the holder shows what it took. One already in the air, and not by such a lift, is thrown down; the rest is LIFTED_INTO_AIR (nothing
+	* takes that away again). Neither moves nor acts till it is let go, all but a TIME_BOMB */
+void RA3LiftObjectUpdate::hold( Object *victim )
+{
+	if (victim == nullptr)
+		return;
+	const RA3LiftObjectUpdateModuleData *d = getRA3LiftObjectUpdateModuleData();
+	const UnsignedInt more = (UnsignedInt)d->m_timeIncrement;
+	setWakeFrame( getObject(), UPDATE_SLEEP_NONE );
+	for (Held &h : m_held)
+		if (h.id == victim->getID())
+		{
+			h.left = std::min( h.left + more, d->m_maxTimeLifted );
+			return;
+		}
+	Held h;
+	h.id = victim->getID();
+	h.left = more;
+	for (Real &t : h.turn)
+		t = GameLogicRandomValueReal( 0.0f, 1.0f );
+	h.at = *victim->getPosition();
+	h.thrown = victim->isAirborneTarget() && !RA3WeaponStatuses::isOn( victim, "LIFTED_INTO_AIR" );
+	m_held.push_back( h );
+	victim->setModelConditionState( MODELCONDITION_STUNNED_FLAILING );
+	showHoldOf( getObject(), victim, h.thrown );
+	if (h.thrown)
+		throwDown( victim );
+	else
+		RA3WeaponStatuses::set( victim, "LIFTED_INTO_AIR", TRUE );
+	if (!isOfKind( victim, "TIME_BOMB" ))
+		victim->setDisabled( heldAs( victim ) );
+}
+
+/** (770810, E1 + E2) at 20 a frame to the ground 300 ahead of where it points, and it dies there, killed by the holder. (1.12 means to go on as
+	* far as it has come when that is 50 or more, but measures it from itself: always 300. It never reads AirplaneCrashWeapon) */
+void RA3LiftObjectUpdate::throwDown( Object *victim )
+{
+	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of( victim );
+	if (physics == nullptr)
+		return;
+	const Real AHEAD = 300.0f, SPEED = 20.0f, angle = victim->getOrientation();
+	Coord3D to = *victim->getPosition();
+	to.x += DetMath::cosf( angle ) * AHEAD;
+	to.y += DetMath::sinf( angle ) * AHEAD;
+	// (85B9D0) the ground or the sea's surface, whichever is higher; no bridge
+	Real sea = 0.0f;
+	to.z = TheTerrainLogic->getGroundHeight( to.x, to.y );
+	if (TheTerrainLogic->isUnderwater( to.x, to.y, &sea ) && sea > to.z)
+		to.z = sea;
+	physics->ra3SetKillOnLand();
+	physics->ra3LaunchCurve( to, 0.0f, SPEED, getObject(), nullptr );
+}
+
+/** (7D6100, E1) infantry, a vehicle, a TIME_BOMB: taken out of its flight; below MaxElevationFromGround up by LiftVelocity, turning the faster
+	* the higher it is; its time over, it falls. Infantry with a tenth of its health or less is let go at once, to die where it lands.
+	* TRUE: no longer held */
+Bool RA3LiftObjectUpdate::raise( Held &held, Object *victim )
+{
+	const RA3LiftObjectUpdateModuleData *d = getRA3LiftObjectUpdateModuleData();
+	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of( victim );
+	if (physics != nullptr && physics->ra3InFlight())
+	{
+		physics->ra3AbortFlight();
+		victim->setModelConditionState( MODELCONDITION_STUNNED_FLAILING );
+	}
+	Bool over = held.left == 0;
+	if (!over)
+	{
+		if (d->m_maxElevation > heightOver( victim ))
+		{
+			Coord3D pos = *victim->getPosition();
+			pos.z += d->m_liftVelocity;
+			victim->setPosition( &pos );
+		}
+		const Real part = heightOver( victim ) / d->m_maxElevation;
+		const Real angle[3] = { held.turn[0] * part, held.turn[1] * part, held.turn[2] * part };
+		turnBy( victim, angle );
+		--held.left;
+	}
+	else if (physics != nullptr)
+		fall( victim, physics, getObject(), 0.0f, nullptr, TRUE );
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( victim ))
+		if (ai->getRA3CurLocomotor() != nullptr)
+			RA3AIUpdateInterface::ra3AirborneTargetStep( victim, ai->getRA3CurLocomotor() );
+
+	const Real DOOMED = 0.1f, DOWN = -15.0f;
+	const BodyModuleInterface *body = victim->getBodyModule();
+	if (!victim->isKindOf( KINDOF_INFANTRY ) || body == nullptr || body->getHealth() / body->getMaxHealth() > DOOMED)
+		return over;
+	RA3WeaponStatuses::set( victim, "UNCONTROLLABLY_SCARED", TRUE );
+	victim->setModelConditionState( MODELCONDITION_IMPENDING_DOOM );
+	if (physics != nullptr)
+	{
+		physics->ra3SetKillOnLand();
+		fall( victim, physics, getObject(), DOWN, nullptr, TRUE );
+	}
+	return TRUE;
+}
+
+/// (7CD7B0, 7B9760, E1) a building: one draw a frame, that far off along both of its own axes. TRUE: no longer held
+Bool RA3LiftObjectUpdate::shake( Held &held, Object *victim )
+{
+	if (held.left == 0)
+		return TRUE;
+	const Real most = getRA3LiftObjectUpdateModuleData()->m_maxStructureShakeVelocity, by = GameLogicRandomValueReal( -most, most );
+	Matrix3D m = *victim->getTransformMatrix();
+	for (Int r = 0; r < 3; ++r)
+		m[r][3] += (m[r][0] + m[r][1]) * by;
+	victim->setTransformMatrix( &m );
+	--held.left;
+	return FALSE;
+}
+
+/** (7D6370, E1) let go, unless it is dead: it can act again. One thrown down is caught and lives; a building is back in its place; any other falls
+	* (once more, when its time was over: 7D6100 has dropped it already), upright over water, and SoftLandingWeapon is fired at it where it lands */
+void RA3LiftObjectUpdate::letDown( const Held &held, Object *victim )
+{
+	if (victim == nullptr || victim->isEffectivelyDead())
+		return;
+	victim->clearDisabled( heldAs( victim ) );
+	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of( victim );
+	const Coord3D pos = *victim->getPosition();
+	if (held.thrown)
+	{
+		if (physics != nullptr)
+		{
+			physics->ra3SpareOnLand();
+			physics->ra3AbortFlight();
+		}
+		if (AIUpdateInterface *ai = victim->getAI())
+			{
+				const RA3Orders::AsCommand asCommand;	// (7D6370 -> 787500)
+				RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI );
+			}
+		return;
+	}
+	if (victim->isKindOf( KINDOF_STRUCTURE ))
+	{
+		if (pos.x != held.at.x || pos.y != held.at.y || pos.z != held.at.z)
+		{
+			victim->setPosition( &held.at );
+			return;
+		}
+	}
+	else if (TheTerrainLogic->isUnderwater( pos.x, pos.y ))
+		victim->setOrientation( 0.0f );
+	if (physics != nullptr)
+		fall( victim, physics, getObject(), 0.0f, getRA3LiftObjectUpdateModuleData()->m_softLandingWeapon, FALSE );	// (7CDE50's sixth argument: 0)
+}
+
+/// (7DA4D0) all of them, at once
+void RA3LiftObjectUpdate::letAllDown()
+{
+	std::vector<Held> all;
+	all.swap( m_held );
+	for (const Held &h : all)
+		letDown( h, TheGameLogic->findObjectByID( h.id ) );
+}
+
+/// (7DA2C0, E1) each frame: one gone is forgotten, for one dead the time is over; one thrown down is held till it is dead
+void RA3LiftObjectUpdate::stepHeld()
+{
+	for (size_t i = 0; i < m_held.size();)
+	{
+		Held h = m_held[i];
+		Object *victim = TheGameLogic->findObjectByID( h.id );
+		Bool over = victim == nullptr;
+		if (!over)
+		{
+			const Bool dead = victim->isEffectivelyDead();
+			if (dead)
+				h.left = 0;
+			if (h.thrown)
+				over = dead;
+			else if (victim->isKindOf( KINDOF_INFANTRY ) || victim->isKindOf( KINDOF_VEHICLE ) || isOfKind( victim, "TIME_BOMB" ))
+				over = raise( h, victim );
+			else if (victim->isKindOf( KINDOF_STRUCTURE ))
+				over = shake( h, victim );
+			if (over)
+				letDown( h, victim );
+		}
+		// (what falls can hurt others, and the holder with them: all may have been let go meanwhile)
+		if (i >= m_held.size() || m_held[i].id != h.id)
+			return;
+		if (over)
+			m_held.erase( m_held.begin() + i );
+		else
+			m_held[i++] = h;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LiftObjectUpdate::onDie( const DamageInfo * )
+{
+	if (holdsMany())
+		letAllDown();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LiftObjectUpdate::onDisabledEdge( Bool nowDisabled )
+{
+	if (nowDisabled && holdsMany())
+		letAllDown();
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3LiftObjectUpdate::lift( Object *victim, UnsignedInt lifetime )
 {
+	if (holdsMany())
+	{
+		hold( victim );
+		return;
+	}
 	if (victim && !victim->isEffectivelyDead() && m_victim != victim->getID())
 		showHoldOf(getObject(), victim, isAirborneCrashTarget(victim));
 	const Bool isCrash = !liftAaFlailOld() && isAirborneCrashTarget(victim);
@@ -468,6 +739,8 @@ void RA3LiftObjectUpdate::letGo( Object *victim )
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3LiftObjectUpdate::update()
 {
+	if (holdsMany())
+		stepHeld();
 	const RA3LiftObjectUpdateModuleData *d = getRA3LiftObjectUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -627,12 +900,13 @@ UpdateSleepTime RA3LiftObjectUpdate::update()
 			++i;
 		}
 	}
-	return (m_victim == INVALID_ID && m_lowering == INVALID_ID && m_areaVictims.empty()) ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
+	return (m_victim == INVALID_ID && m_lowering == INVALID_ID && m_areaVictims.empty() && m_held.empty()) ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3LiftObjectUpdate::onDelete()
 {
+	letAllDown();
 	const Bool wasCrash = m_victimIsAirborneCrash;
 	setCrashingAirborneFor(this, INVALID_ID);
 	m_victimIsAirborneCrash = FALSE;
@@ -692,11 +966,12 @@ void RA3LiftObjectUpdate::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version: the one it holds, till when, since when, the one coming down
 	* 2: (2026-10-30) how fast that one falls
-	* 3: (P2) how long it is held still, the holds */
+	* 3: (P2) how long it is held still, the holds
+	* 4: those it holds */
 //-------------------------------------------------------------------------------------------------
 void RA3LiftObjectUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -710,6 +985,21 @@ void RA3LiftObjectUpdate::xfer( Xfer *xfer )
 	{
 		xfer->xferReal( &m_holdLeft );
 		xfer->xferUnsignedInt( &m_holds );
+	}
+	if (version >= 4)
+	{
+		UnsignedShort count = (UnsignedShort)m_held.size();
+		xfer->xferUnsignedShort( &count );
+		m_held.resize( count );
+		for (Held &h : m_held)
+		{
+			xfer->xferObjectID( &h.id );
+			xfer->xferUnsignedInt( &h.left );
+			for (Real &t : h.turn)
+				xfer->xferReal( &t );
+			xfer->xferCoord3D( &h.at );
+			xfer->xferBool( &h.thrown );
+		}
 	}
 }
 

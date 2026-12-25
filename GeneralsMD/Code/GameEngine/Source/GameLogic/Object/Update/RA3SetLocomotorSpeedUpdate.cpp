@@ -99,7 +99,7 @@ RA3SetLocomotorSpeedUpdate::~RA3SetLocomotorSpeedUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6DAEF0, 6F5790, E1) something ahead scares it: another car that is scared itself (status 144), alike on or off the map, within
+/** (6DAEF0, 6F5790, E1) something ahead scares it: another car that is scared itself (status 144), within
 	OtherScaredScanRangeMultiplier times its own radius; or, with an ObjectFilter, one alive that the filter takes within ObjectFilterRange */
 Bool RA3SetLocomotorSpeedUpdate::seesDanger() const
 {
@@ -118,7 +118,7 @@ Bool RA3SetLocomotorSpeedUpdate::seesDanger() const
 		for (Object *other = iter->first(); other != nullptr; other = iter->next())
 		{
 			const Bool takes = look == 0
-				? scared >= 0 && RA3WeaponStatuses::isOn(other, scared) && other->isOffMap() == obj->isOffMap()
+				? scared >= 0 && RA3WeaponStatuses::isOn(other, scared)
 				: !other->isEffectivelyDead() && d->m_filter.matches(other, obj);
 			if (takes && other != obj && aheadInArc(obj, other, cosSquared))
 				return TRUE;

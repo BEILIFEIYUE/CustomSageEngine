@@ -84,7 +84,8 @@ public:
 	void setObjectFilter(const RA3ObjectFilter &filter);
 
 	/// Retail 0x004E2C10: full evaluation on `contextObj` (factory, researcher, or power caster) and its player
-	Int evaluate(const Object *contextObj, const Player *explicitPlayer = nullptr) const;
+	/// (its question's +8, 6C9880's alone) whateverThePower: a building without power, or switched off, will do
+	Int evaluate(const Object *contextObj, const Player *explicitPlayer = nullptr, Bool whateverThePower = FALSE) const;
 
 	/// Player-only evaluation (RequiredObject, ObjectFilter, player-level ForbiddenUpgrade & NeededUpgrade)
 	Bool evaluateForPlayer(const Player *player) const;
@@ -96,7 +97,7 @@ public:
 	Int evaluateNeededUpgrades(const Player *player, const Object *contextObj) const;
 
 	/// Retail 0x004DB800: player (or allied if Relationship includes ALLIES) object matching ObjectFilter
-	Bool evaluateObjectFilter(const Player *player) const;
+	Bool evaluateObjectFilter(const Player *player, Bool whateverThePower = FALSE) const;
 
 	/// Retail 0x004D7E00 / 0x004D7E80: model condition & object status checks on `obj`
 	Bool evaluateConditions(const Object *obj) const;
@@ -120,7 +121,7 @@ private:
 	enum { OF_PLAYER = 1, OF_OBJECT = 2 };		///< whose upgrades are asked for
 	Bool hasForbiddenUpgrade(const Player *player, const Object *obj, Int levels) const;
 	Int neededUpgradeCode(const Player *player, const Object *obj, Int levels) const;
-	Bool hasRequiredObjects(const Player *player) const;
+	Bool hasRequiredObjects(const Player *player, Bool whateverThePower = FALSE) const;
 	Bool evaluateObjectFilterOld(const Player *player) const;
 
 	std::vector<AsciiString> m_requiredObjects;

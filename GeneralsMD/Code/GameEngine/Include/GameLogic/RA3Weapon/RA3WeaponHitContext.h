@@ -119,6 +119,19 @@ private:
 	ObjectID m_outer;
 	static ObjectID s_target;
 };
+/** DRAWN_HITS (742640 on the weapon's +60, E1 + E2): while one lives, that weapon template's shot is of a weapon a black hole armor draws: its effects do not ask
+	* what class of target it is (AntiMask), so the flak guns that fire at a plane beside an Assault Destroyer hit the ship. A warhead is a new
+	* weapon (79F930), which no armor draws: it asks. GGC_RA3_DRAWN_HITS_OLD=1: all ask, so such a shot did nothing */
+class RA3DrawnShot
+{
+public:
+	explicit RA3DrawnShot( const RA3WeaponTemplate *weapon ) : m_outer( s_weapon ) { s_weapon = weapon; }
+	~RA3DrawnShot() { s_weapon = m_outer; }
+	static Bool isOf( const RA3WeaponTemplate *weapon );
+private:
+	const RA3WeaponTemplate *m_outer;
+	static const RA3WeaponTemplate *s_weapon;
+};
 /// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 record +0x10 -> +0x147 ShouldPlayTargetDeadEvaEvent, E2) the weapon
 /// template dealing the current attemptDamage call, so Object::onDie can suppress "Unit lost" for weapons with RA3PlayTargetDeadEva = No
 class RA3DamageWeaponScope

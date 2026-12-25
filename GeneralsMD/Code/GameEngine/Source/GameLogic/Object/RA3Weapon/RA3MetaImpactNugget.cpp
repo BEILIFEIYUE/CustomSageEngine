@@ -122,9 +122,8 @@ static Bool ra3ShockCentreLog()
 }
 /// OpenCNC (rules 4, E258 12-14, under SHOCK_ARC: R51-61 = R51E-97, 7BEF50 with the axis 0 takes the +4 object's matrix column 0, E1 (cp27 /
 /// phy44, r50_result_D-cont R50-43); the data: JapanFinalSquadronAircraft's BezierProjectile ORIENT_TO_FLIGHT_PATH, E2) source's 3-D X axis
-/// (unit length): a ProjectileSelf flyer that orients to its flight its last step's way (its nose: the Final Squadron's dive, nose down;
-/// RA3SelfProjectileUpdate::ra3FlightAxis), else its matrix's X column. STAND-IN: the nose taken as the last step's way (the original's
-/// matrix along its curve, the setter E0)
+/// (unit length): its matrix's X column, which a flight that orients to its path turns itself (7B08D0). Only where the flight does not
+/// (GGC_RA3_SELF_FLIGHT_OLD=1 or GGC_RA3_SHOCK_NOSE_OLD=1): the last step's way (RA3BezierProjectileUpdate::ra3FlightAxis)
 static Bool ra3SourceXAxis(const Object *source, Coord3D &axis)
 {
 	if (source == nullptr)
@@ -224,10 +223,9 @@ Bool RA3MetaImpactNugget::arcTakes(const Object *victim, const Object *source, c
 		return TRUE;
 	// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 SHOCK_ARC_SELF: R52-24 = R52B-22, E2 + E3) the source a ProjectileSelf
 	// flyer going off (the Final Squadron's plane): the vertex is the flyer's own place, on a unit as at a place, so the axis is
-	// its nose (below: the two the same -> ra3SourceXAxis). (R52B-21: 7B08D0 writes the nose from the step before, P(k-1) - P(k-2);
-	// ours the last step's, a frame's bend apart, nothing on the straight dive: E258-D6's "the setter E0" closed, STAND-IN for
-	// that one frame.) STAND-IN: the victims are still asked about where it hit (the record's +8 as the query's centre not
-	// changed here). GGC_RA3_SHOCK_ARC_SELF_OLD=1: the vertex where it hit, as before
+	// its nose (below: the two the same -> ra3SourceXAxis; R52B-21: 7B08D0 writes it from the step before). Who is asked: those about where
+	// it hit, which is the flyer's own place for a shot at a place (7B0420: its request has its place and no target; the only one the
+	// data has: the strafe aims at places), as RA3ProjectileNugget hands it on. GGC_RA3_SHOCK_ARC_SELF_OLD=1: the vertex where it hit, as before
 	if (source != nullptr && RA3BezierProjectileUpdate::isDetonating() && RA3BezierProjectileUpdate::of(source) != nullptr && ra3ShockArcSelfOn())
 		at = source->getPosition();
 	const Real vx = victim->getPosition()->x - at->x, vy = victim->getPosition()->y - at->y, vz = victim->getPosition()->z - at->z;
@@ -363,9 +361,8 @@ void RA3MetaImpactNugget::hitBy(const Object *owner, Object *victim) const
 	if (owner != nullptr && m_killFilter.isSet() && m_killFilter.matches(victim, owner))
 	{
 		if (record != nullptr)
-			record->rec = RA3FixedVictim::REC_KILL;
-		else
-			victim->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+			record->rec = RA3FixedVictim::REC_REFUSED;
+		victim->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);	// (at once, also when the push itself is a record for later)
 		return;
 	}
 	Real resist = 0.0f;
@@ -435,10 +432,20 @@ void RA3MetaImpactNugget::push(Object *victim, const Coord3D &way, const Coord3D
 void RA3MetaImpactNugget::fallDown(Object *victim, RA3PhysicsBehavior *physics) const
 {
 	const UnsignedInt flight = physics->ra3FlightFramesLeft();
+	// (778D00, 757950, E1) it flails first, then its physics refuses it when what it is in has a ShockwaveResistance of 100: the three looks go
+	// again, only the flight stays. GGC_RA3_KNOCK_CONTAINED_OLD=1: it flails all the same
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCK_CONTAINED_OLD");
+	const Bool first = RA3PhysicsBehavior::ra3NewUpdate() && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+	if (first)
+		victim->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 	physics->setStunned(TRUE);
-	victim->clearModelConditionState(MODELCONDITION_STUNNED);
-	victim->clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
-	victim->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+	if (!RA3PhysicsBehavior::ra3StunKeepsFrames())
+	{
+		victim->clearModelConditionState(MODELCONDITION_STUNNED);
+		victim->clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
+	}
+	if (!first)
+		victim->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 	const UnsignedInt until = TheGameLogic->getFrame() + flight + m_stunTime + m_standTime;
 	const Bool wasDisabled = victim->isDisabled();
 	if (!RA3ObjectExtension::knockNoDisableOn() && victim->getDisabledUntil(DISABLED_PARALYZED) < until)

@@ -343,6 +343,9 @@ public:
 	/// OpenCNC: FALSE: the walks over its prototype's teams pass it by (RA3Team)
 	virtual Bool hasPlace() const { return TRUE; }
 
+	/// OpenCNC: it is not removed though nobody is in it: its player's default team
+	virtual Bool staysWhenEmpty() const;
+
 	/// OpenCNC: one of its scripts, by the script engine it belongs to
 	virtual void runScript( const AsciiString &name ) = 0;
 

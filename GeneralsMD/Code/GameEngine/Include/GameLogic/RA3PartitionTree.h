@@ -52,6 +52,7 @@ public:
 		Measure measure;
 		PartitionFilter **filters;	///< nullptr ends them; nullptr: none
 		const Object *except;				///< not this one
+		Bool props;									///< the props' tree too
 	};
 
 	struct Found
@@ -86,6 +87,7 @@ public:
 	void putAt( Node *node, const Coord3D &at );		///< put in anew as if it were at that place
 	void update();											///< 994E50
 
+	static Int treesFor( const Query &query ) { return query.props ? TREES : TREES - 1; }		///< (the props' is the last)
 	void findInRange( const Query &query, std::vector<Found> &found ) const;		///< 9970F0, not sorted
 	Object *findClosest( const Query &query ) const;														///< 996020
 	const Node *getFirst() const { return m_all; }		///< every object, the last one in first (996FC0)

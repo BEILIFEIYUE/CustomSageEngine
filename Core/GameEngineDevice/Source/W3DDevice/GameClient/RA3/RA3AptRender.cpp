@@ -63,8 +63,8 @@ namespace
 /// many as the field's width takes (the font's own spacing: DisplayString::getWidth, which Render2DSentenceClass places them by,
 /// its line full at >= the width as its word wrap's); a closing mark never starts a line: the character before it goes down
 /// with it (Q9: a line of 15, then its last character and the full stop after it), an opening mark never ends one
-/// (STAND-IN, the usual rule: only the full stop seen); words of other
-/// letters at spaces, as the renderer's word wrap did (a word longer than the line left whole, as before).
+/// (words of other letters at spaces, as the renderer's word wrap did (a word longer than the line left whole)). Where the lines may end is
+/// 1.12's own (RA3LineBreaks.inl); GGC_RA3_LINE_BREAKS_OLD=1: by the marks below.
 /// GGC_RA3_APT_CJK_WRAP_OLD=1: as before (spaces only: such a text one line, out of its field)
 bool ra3CjkWrapOn()
 {
@@ -106,9 +106,62 @@ bool ra3HasCjk(const UnicodeString &text)
 	return false;
 }
 
+#include "RA3LineBreaks.inl"
+
+/// the text with its line breaks ('\n'): each line as long as it may be; the spaces a line ends with go
+UnicodeString ra3BrokenLines(DisplayString &measure, const UnicodeString &text, int width)
+{
+	const int n = text.getLength();
+	if (n <= 0 || n > 4000 || width <= 0)
+		return text;
+	const WideChar *p = text.str();
+	std::vector<int> at(n + 1, 0);	// the width of the first k characters
+	for (int k = 1; k <= n; ++k)
+		at[k] = measure.getWidth(k);
+	std::vector<unsigned char> may;
+	RA3LineBreaks::find(p, n, may);
+	std::vector<WideChar> out;
+	out.reserve(n + n / 8 + 2);
+	const auto line = [&out, p](int from, int to, bool ends)
+	{
+		while (to > from && (p[to - 1] == L' ' || p[to - 1] == L'\n' || p[to - 1] == L'\r'))
+			--to;
+		out.insert(out.end(), p + from, p + to);
+		if (ends)
+			out.push_back(L'\n');
+	};
+	int begin = 0, last = 0;		// the line's first character, the last place it may end at
+	for (int k = 1; k <= n; ++k)
+	{
+		if (p[k - 1] != L' ' && p[k - 1] != L'\n' && at[k] - at[begin] >= width && last > begin)
+		{
+			line(begin, last, true);
+			begin = last;
+		}
+		if (k < n && may[k] == 2)
+		{
+			line(begin, k, true);
+			begin = last = k;
+		}
+		else if (k < n && may[k] == 1)
+			last = k;
+	}
+	line(begin, n, false);
+	out.push_back(0);
+	return UnicodeString(out.data());
+}
+
+bool ra3LineBreaksOn()
+{
+	static const bool old = getenv("GGC_RA3_LINE_BREAKS_OLD") && getenv("GGC_RA3_LINE_BREAKS_OLD")[0] == '1';
+	return !old && Sage::isRedAlert3Family();
+}
+
 /// the text with its line breaks ('\n') where the lines end; measure: a display string of the field's font holding the text
 UnicodeString ra3CjkLines(DisplayString &measure, const UnicodeString &text, int width)
 {
+	if (ra3LineBreaksOn())
+		return ra3BrokenLines(measure, text, width);
 	const int n = text.getLength();
 	if (n <= 0 || n > 4000 || width <= 0)
 		return text;

@@ -61,6 +61,8 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Push.h"
 #include "GameLogic/RA3PushGame.h"
+#include "GameLogic/RA3TargetRecord.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 
@@ -97,6 +99,7 @@ struct Watch
 };
 std::map<UnsignedInt, Watch> s_watches;
 std::map<ObjectID, Real> s_teamSpeeds;
+std::map<ObjectID, Coord2D> s_teamPlaces;		///< from the middle of those it went with, as they were sent
 
 Bool isOld( const char *old ) { return old != nullptr && old[0] == '1'; }
 
@@ -167,10 +170,12 @@ void tellToMove( RA3AIUpdateInterface *ai, const Coord3D &to, Real facing, Bool 
 	Real was = 0.0f;
 	const Bool had = ai->getRA3FinalFacing( &was );
 	ai->setRA3FinalFacing( was );
+	RA3AIUpdateInterface::ra3OrderFacing( facing );
 	if (attack)
 		ai->aiAttackMoveToPosition( &to, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );
 	else
 		ai->aiMoveToPosition( &to, CMD_FROM_PLAYER );
+	RA3AIUpdateInterface::ra3OrderFacing( FLT_MAX );
 	if (ai->getRA3FinalFacing( nullptr ))
 	{
 		// (787500 takes it off with every command that runs) dropped
@@ -351,10 +356,27 @@ void forgetEndedWatches()
 	}
 }
 
-/// 83AEE0 (and 7AE610): any answer but no
-Bool canAttack( const Object *obj, const Object *victim, Bool forced, CommandSourceType source )
+/// 83AEE0 (and 7AE610): any answer but no; 82C900: now or after a move, not one whose clip is empty (emptyToo). ORDER_CAN (E1). Before (=1): one none of
+/// whose weapons can was told too (INVALID_SHOT is ours for that as well)
+Bool canAttack( const Object *obj, const Object *victim, Bool forced, CommandSourceType source, Bool emptyToo = TRUE )
 {
-	return obj != victim && obj->getAbleToAttackSpecificObject( forced ? ATTACK_NEW_TARGET_FORCED : ATTACK_NEW_TARGET, victim, source ) != ATTACKRESULT_NOT_POSSIBLE;
+	if (obj == victim)
+		return FALSE;
+	const AbleToAttackType how = forced ? ATTACK_NEW_TARGET_FORCED : ATTACK_NEW_TARGET;
+	const CanAttackResult can = obj->getAbleToAttackSpecificObject( how, victim, source );
+	if (can != ATTACKRESULT_INVALID_SHOT || Sage::tiberiumGame() || isOld( GGC_LOGIC_ENV("GGC_RA3_ORDER_CAN_OLD") ))
+		return can != ATTACKRESULT_NOT_POSSIBLE;
+	const RA3WeaponSet *weapons = RA3WeaponSet::cast( obj->getWeaponSet() );
+	return emptyToo && weapons != nullptr && weapons->ra3OnlyEmpty( how, obj, victim );
+}
+
+/// 82A740 asks 83AEE0: those inside first, then itself
+Bool canBeTold( const Object *obj, const Object *victim, Bool forced )
+{
+	if (!RA3WeaponSet::ra3AbleSetGateOn())
+		return canAttack( obj, victim, forced, CMD_FROM_PLAYER );
+	const CanAttackResult can = TheActionManager->getCanAttackObject( obj, victim, CMD_FROM_PLAYER, forced ? ATTACK_NEW_TARGET_FORCED : ATTACK_NEW_TARGET );
+	return can == ATTACKRESULT_INVALID_SHOT ? canAttack( obj, victim, forced, CMD_FROM_PLAYER ) : can != ATTACKRESULT_NOT_POSSIBLE;
 }
 
 /// (82A740, 82C900) command 12 (572310) when it was forced, else 11 (572280), as many shots as it takes
@@ -372,7 +394,8 @@ void setTarget( Object *obj, Object *victim )
 	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
 	if (ai == nullptr)
 		return;
-	if (ai->getCurrentVictim() != victim)
+	const RA3TargetRecord *record = RA3TargetRecord::passengersKeepPlace() ? ai->ra3TargetRecord() : nullptr;
+	if (ai->getCurrentVictim() != victim || ( record != nullptr && record->atPlace() ))		// (a point is a target too: a stop ends it)
 		ai->setCurrentVictim( victim );
 	const WhichTurretType turret = ai->getWhichTurretForCurWeapon();
 	if (turret != TURRET_INVALID)
@@ -431,7 +454,7 @@ Bool watchedStep( Object *obj, RA3AIUpdateInterface *ai, Watch &watch )
 	{
 		if (!watch.told)
 		{
-			watch.told = canAttack( obj, target, watch.forced, CMD_FROM_PLAYER );
+			watch.told = canBeTold( obj, target, watch.forced );
 			if (watch.told)
 				tellToAttack( ai, target, watch.forced, CMD_FROM_PLAYER );
 		}
@@ -643,6 +666,8 @@ void RA3GroupOrders::send( const std::vector<Object *> &units, const Coord3D &to
 	for (Object *obj : units)
 		if (!stays( obj ) && obj->getAI() != nullptr)
 		{
+			if (RA3Pathfinder *grid = RA3Pathfinder::get())
+				grid->noteGoal( obj );		// (837C30: 6DD320)
 			TheAI->pathfinder()->removeGoal( obj );		// (6DD2C0)
 			going.emplace_back( distanceSqr( *obj->getPosition(), to ), obj );
 		}
@@ -777,7 +802,7 @@ void RA3GroupOrders::attack( const std::vector<ObjectID> &ids, Object *victim, B
 	{
 		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
 		{
-			watch.told = canAttack( obj, victim, forced, CMD_FROM_PLAYER );
+			watch.told = canBeTold( obj, victim, forced );
 			if (watch.told)
 				tellToAttack( ai, victim, forced, CMD_FROM_PLAYER );
 			ai->setRA3GroupOrder( number );
@@ -806,13 +831,13 @@ void RA3GroupOrders::attackNearestFirst( const std::vector<Object *> &units, Obj
 		if (const ContainModuleInterface *contain = obj->getContain())
 			if (contain->isPassengerAllowedToFire())
 				for (Object *passenger : passengersOf( obj, nullptr ))
-					if (canAttack( passenger, victim, FALSE, source ))
+					if (canAttack( passenger, victim, FALSE, source, FALSE ))
 					{
 						if (!isOld( GGC_LOGIC_ENV("GGC_RA3_PASSENGER_FORCE_OLD") ))
 							RA3WeaponStatuses::set( passenger, "FORCE_ATTACKING", FALSE );		// (82C900: this attack is none by force)
 						setTarget( passenger, victim );
 					}
-		if (obj->getAI() != nullptr && canAttack( obj, victim, FALSE, source ))
+		if (obj->getAI() != nullptr && canAttack( obj, victim, FALSE, source, FALSE ))
 			tellToAttack( obj->getAI(), victim, FALSE, source );
 	}
 }
@@ -826,13 +851,26 @@ void RA3GroupOrders::attackGround( const std::vector<ObjectID> &ids, const Coord
 			spawns->orderSlavesToAttackPosition( &at, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );
 		if (obj->getAI() != nullptr)
 			obj->getAI()->aiAttackPosition( &at, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );		// (command 14)
-		// (6DDBF0: their target is the point; a command here, as before: who sits in a building of ours takes no point for a target)
+		// (6DDBF0) their target is the point, in reach or not
 		const ContainModuleInterface *contain = obj->getContain();
 		if (contain == nullptr || !contain->isPassengerAllowedToFire())
 			continue;
 		for (Object *passenger : passengersOf( obj, by ))
 		{
 			const CanAttackResult can = passenger->getAbleToUseWeaponAgainstTarget( ATTACK_NEW_TARGET, nullptr, &at, CMD_FROM_PLAYER );
+			const Bool pointOnly = RA3TargetRecord::passengersKeepPlace() && can == ATTACKRESULT_POSSIBLE;
+			if (pointOnly || ( can == ATTACKRESULT_POSSIBLE_AFTER_MOVING && RA3WeaponSet::ra3CarriedReachOn() ))
+			{
+				// (6DDBF0, E1) out of its reach: only its target, for when it is in reach. An order would take it out of where it is
+				RA3AIUpdateInterface *own = RA3AIUpdateInterface::of( passenger );
+				if (RA3TargetRecord *record = own != nullptr ? own->ra3TargetRecord() : nullptr)
+				{
+					record->givePlace( at );
+					if (RA3TargetRecord::passengersKeepPlace())
+						own->ra3WakeUpNow();
+				}
+				continue;
+			}
 			if ((can == ATTACKRESULT_POSSIBLE || can == ATTACKRESULT_POSSIBLE_AFTER_MOVING) && passenger->getAI() != nullptr)
 				passenger->getAI()->aiAttackPosition( &at, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );
 		}
@@ -935,7 +973,7 @@ static Bool mayLetOut( const Object *unit, const ContainModuleInterface *contain
 }
 
 /// 82CFC0's four ways, one of the units at a time: a building without an AI, an aircraft, anything else with an AI, and no way at all
-void RA3GroupOrders::evacuate( const std::vector<ObjectID> &ids )
+void RA3GroupOrders::evacuate( const std::vector<ObjectID> &ids, CommandSourceType source )
 {
 	for (Object *unit : livingOf( ids ))
 	{
@@ -944,18 +982,18 @@ void RA3GroupOrders::evacuate( const std::vector<ObjectID> &ids )
 		if (contain == nullptr || (ai == nullptr && !unit->isKindOf( KINDOF_STRUCTURE )))
 			continue;
 		if (ai == nullptr)
-			contain->orderAllPassengersToExit( CMD_FROM_PLAYER, FALSE );		// (the contain's +136)
+			contain->orderAllPassengersToExit( source, FALSE );		// (the contain's +136)
 		else if (!unit->isKindOf( KINDOF_AIRCRAFT ))
 		{
 			if (mayLetOut( unit, contain ))
-				ai->aiEvacuate( FALSE, CMD_FROM_PLAYER );		// (572700, command 26)
+				ai->aiEvacuate( FALSE, source );		// (572700, command 26)
 		}
 		else if (unit->isAirborneTarget() && contain->getContainCount() != 0)
 		{
 			// straight down first, onto the uppermost layer under it (85FA40, the terrain's +36)
 			Coord3D below = *unit->getPosition();
 			below.z = TheTerrainLogic->getLayerHeight( below.x, below.y, TheTerrainLogic->getHighestLayerForDestination( &below ) );
-			ai->aiMoveToAndEvacuate( &below, CMD_FROM_PLAYER );		// (571FE0, command 3)
+			ai->aiMoveToAndEvacuate( &below, source );		// (571FE0, command 3)
 		}
 	}
 }
@@ -975,6 +1013,39 @@ void RA3GroupOrders::noteTeam( const std::vector<Object *> &units )
 	}
 	for (size_t i = 0; i < units.size(); ++i)
 		s_teamSpeeds[units[i]->getID()] = together;
+
+	// (804A00) their middle: of those that can go, or, when none can, of all that nothing holds
+	Coord2D middle = { 0.0f, 0.0f };
+	Int counted = 0;
+	for (Int pass = 0; pass < 2 && counted == 0; ++pass)
+		for (const Object *unit : units)
+		{
+			if (unit->isDisabledByType( DISABLED_HELD ) || ( pass == 0 && ( stays( unit ) || unit->getAI() == nullptr ) ))
+				continue;
+			middle.x += unit->getPosition()->x;
+			middle.y += unit->getPosition()->y;
+			++counted;
+		}
+	for (const Object *unit : units)
+	{
+		Coord2D &place = s_teamPlaces[unit->getID()];
+		place.x = counted > 0 ? unit->getPosition()->x - middle.x / (Real)counted : 0.0f;
+		place.y = counted > 0 ? unit->getPosition()->y - middle.y / (Real)counted : 0.0f;
+	}
+}
+
+Bool RA3GroupOrders::teamPlacesOn()
+{
+	return withoutGroups() && !Sage::tiberiumGame() && !isOld( GGC_LOGIC_ENV("GGC_RA3_TEAM_WAY_PLACES_OLD") );
+}
+
+void RA3GroupOrders::teamPlaceOf( const Object *obj, Coord2D &place )
+{
+	const std::map<ObjectID, Coord2D>::const_iterator found = s_teamPlaces.find( obj->getID() );
+	if (!teamPlacesOn())
+		obj->getFormationOffset( &place );
+	else if (found != s_teamPlaces.end())
+		place = found->second;
 }
 
 Real RA3GroupOrders::teamSpeedOf( const Object *obj )
@@ -1040,6 +1111,7 @@ void RA3GroupOrders::beforeAIUpdate( Object *obj )
 void RA3GroupOrders::leave( ObjectID id )
 {
 	s_teamSpeeds.erase( id );
+	s_teamPlaces.erase( id );
 	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( TheGameLogic->findObjectByID( id ) ))
 		ai->setRA3GroupOrder( 0 );
 	for (auto &d : s_drags)
@@ -1104,15 +1176,17 @@ private:
 	std::map<ObjectID, Numbers> m_numbers;		///< a loaded game's, till its objects have their claims again
 };
 
-/// version 2: the teams a computer player has made (AIPlayer::xferOrdered); 3: the event lists given to units (RA3ObjectScripts); 4: the teams' places (RA3Team)
+/// version 5: each one's place among those it was sent with; 2: the teams a computer player has made (AIPlayer::xferOrdered); 3: the event lists given to units (RA3ObjectScripts); 4: the teams' places (RA3Team)
 void GroupOrdersSnapshot::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 4;
+	const XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
 	xfer->xferUnsignedInt( &s_lastOrder );
 	xferMap( xfer, s_teamSpeeds, [xfer]( Real &speed ) { xfer->xferReal( &speed ); } );
+	if (version >= 5)
+		xferMap( xfer, s_teamPlaces, [xfer]( Coord2D &place ) { xfer->xferCoord2D( &place ); } );
 	xferMap( xfer, s_drags, [xfer]( Drag &drag )
 	{
 		xfer->xferUnsignedInt( &drag.frame );
@@ -1199,6 +1273,7 @@ void RA3GroupOrders::reset()
 {
 	RA3ObjectScripts::givenLists().clear();
 	s_teamSpeeds.clear();
+	s_teamPlaces.clear();
 	s_drags.clear();
 	s_watches.clear();
 	s_lastOrder = 0;

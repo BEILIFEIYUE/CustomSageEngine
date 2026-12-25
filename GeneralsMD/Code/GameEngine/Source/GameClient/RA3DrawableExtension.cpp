@@ -38,6 +38,7 @@
 #include "Common/PlayerList.h"
 #include "Common/RA3Game.h"
 #include "Common/SageGame.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Display.h"
 #include "GameClient/FXList.h"
@@ -115,6 +116,21 @@ RA3DrawableExtension::~RA3DrawableExtension()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3DrawableExtension::drawsAtItsScale()
+{
+	static const char *const old = getenv("GGC_RA3_MAP_SCALE_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+Real RA3DrawableExtension::mapScale(const Dict *properties)
+{
+	static const NameKeyType key = NAMEKEY("objectPrototypeScale");
+	if (!drawsAtItsScale() || properties == nullptr || properties->getType(key) != Dict::DICT_REAL)
+		return 1.0f;
+	return properties->getReal(key);
+}
+
+//-------------------------------------------------------------------------------------------------
 Real RA3DrawableExtension::getScaleFactor(const ThingTemplate *tt)
 {
 	if (TheGlobalData && TheGlobalData->m_ra3Only)
@@ -130,9 +146,9 @@ Real RA3DrawableExtension::getScaleFactor(const ThingTemplate *tt)
 /** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 CREATE_FX: the playtest 12-09 issue 43; FXListBehavior's onCreate events, E2
 	data) the object's onCreate effects (the importer's UnitSpecificFX RA3CreateFX1, 2...: Importer::ra3CreateFXBlock), played once at
 	its place and facing (FXList::doFXObj: OrientToObject's default). Rules 4 in the Red Alert 3 mode only; GGC_RA3_CREATE_FX_OLD=1 (read
-	once): none, as before. The client's effects (TheRA3FXListPlayer: no logic random, 0 CRC). STAND-IN: at the drawable's first update
-	(the original's in the creation, its place given before its modules: r26 7C1C90; ours is placed after it is made, so the first
-	update, the same logic frame). 2: played, 1: none */
+	once): none, as before. The client's effects (TheRA3FXListPlayer: no logic random, 0 CRC). At the drawable's
+	first update: 7C1C90 plays them as the object is made, its place known already; ours gets its place a moment later in the same logic
+	frame, and nothing is drawn between the two. 2: played, 1: none */
 //-------------------------------------------------------------------------------------------------
 static Int ra3PlayCreateFX( const Object *obj )
 {
@@ -164,11 +180,17 @@ void RA3DrawableExtension::loading()
 	// (E243 12-13, V1 CREATE_FX) a loaded drawable has played its onCreate effects (not saved: the format as it is)
 	m_createFXState = 1;
 	stopSounds();
+	m_loopAfterLoad = TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3DrawableExtension::updating()
 {
+	m_clientClock += TheFramePacer->getActualLogicTimeScaleOverFpsRatio() * 30.0f / (Real)LOGICFRAMES_PER_SECOND;
+	m_clientSteps = std::min(30, (Int)m_clientClock);
+	m_clientClock -= (Int)m_clientClock;
+	stepStealth();
+
 	// (E243 12-13, V1 CREATE_FX) the first update: its object's onCreate effects (rules 4; GGC_RA3_CREATE_FX_OLD=1: none)
 	if (m_createFXState == 0)
 		m_createFXState = ra3PlayCreateFX( m_drawable->getObject() );
@@ -176,8 +198,10 @@ void RA3DrawableExtension::updating()
 	if (bodyPoseOn())
 		trackPosition();
 
-	if (TheGlobalData && TheGlobalData->m_ra3Only && TheAudio)
+	// (moveLoopOn: the moves start and stop it; one under way in a loaded game, from here once)
+	if (TheGlobalData && TheGlobalData->m_ra3Only && TheAudio && (m_loopAfterLoad || !moveLoopOn()))
 		updateMoveLoop();
+	m_loopAfterLoad = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -216,6 +240,41 @@ void RA3DrawableExtension::updateMoveLoop()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3DrawableExtension::moveLoopOn()
+{
+	static const Bool s_old = getenv("GGC_RA3_MOVE_LOOP_OLD") != nullptr && getenv("GGC_RA3_MOVE_LOOP_OLD")[0] == '1';
+	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+/** 80D950 (E1; 7F8EC0 / 817C90 and 8136B0 begin a move, 808370 and 802FD0 end it): the loop of a unit REALLYDAMAGED or worse, else, or
+	* with none, the usual one; the one before it stops */
+void RA3DrawableExtension::startMoveLoop(const Object *obj)
+{
+	Drawable *draw = obj != nullptr ? const_cast<Object *>(obj)->getDrawable() : nullptr;
+	if (draw == nullptr || TheAudio == nullptr)
+		return;
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const AudioEventRTS *loop = nullptr;
+	if (body != nullptr && body->getDamageState() > BODY_DAMAGED)
+		loop = RA3SoundSelectorClientUpdate::find(obj, "SoundMoveLoopDamaged");
+	if (loop == nullptr || loop->getEventName().isEmpty())
+		loop = RA3SoundSelectorClientUpdate::find(obj, "SoundMoveLoop");
+	if (loop == nullptr || loop->getEventName().isEmpty())
+		return;
+	RA3DrawableExtension &x = make(draw);
+	x.stopSounds();
+	AudioEventRTS sound(*loop);
+	sound.setObjectID(obj->getID());
+	RA3PlaySoundParts(sound, &x.m_moveLoops);
+}
+
+void RA3DrawableExtension::stopMoveLoop(const Object *obj)
+{
+	if (RA3DrawableExtension *x = obj != nullptr ? get(obj->getDrawable()) : nullptr)
+		x->stopSounds();
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3DrawableExtension::stopSounds()
 {
 	for (size_t ml = 0; ml < m_moveLoops.size(); ++ml)
@@ -244,6 +303,21 @@ void RA3DrawableExtension::showSubObject(const AsciiString &name, Bool show)
 //-------------------------------------------------------------------------------------------------
 // model conditions, animation
 // OpenCNC (Playtest-6 #1) GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: a miner's load drawn by its boxes, as before
+/// (5292B0, E1) a part of a whole, a mine's or a miner's: CARRYING with any, and every quarter it reaches
+static void showPart(ModelConditionFlags &now, Real part)
+{
+	if (part <= 0.0f)
+		return;
+	now.set(MODELCONDITION_CARRYING);
+	now.set(MODELCONDITION_MONEY_STORED_AMOUNT_1);
+	if (part >= 0.25f)
+		now.set(MODELCONDITION_MONEY_STORED_AMOUNT_2);
+	if (part >= 0.5f)
+		now.set(MODELCONDITION_MONEY_STORED_AMOUNT_3);
+	if (part >= 0.75f)
+		now.set(MODELCONDITION_MONEY_STORED_AMOUNT_4);
+}
+
 static Bool minerDockOreDrawOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_MINER_DOCK_ORE_DRAW_OLD");
@@ -261,24 +335,22 @@ static const RA3Mover *moverUnderWay(const Object *obj)
 	return mover != nullptr && (mover->takePose(now, nullptr, nullptr, nullptr) || mover->steppedBefore(now)) ? mover : nullptr;
 }
 
-//-------------------------------------------------------------------------------------------------
-/** 7788C0 (E1; by 78D6C0, 78D1D0 and 7D02D0 after each step): the way it turns, 1 left, -1 right, 0: no TURN_* condition. fast: over
-	* half its top speed. A fast one has a condition only with EnableHighSpeedTurnFlags (then the HIGH_SPEED one too), and none has while
-	* its path is at a special node (the AI's +632, 6EFAC0) */
-static Int turnConditionOf(const Object *obj, const RA3Mover *mover, Bool &fast)
+/// (7DB200 -> 7C1330 -> 78D1D0 -> 7788C0, E1) the one that turns where it stands shows it too, on the move or not.
+/// GGC_RA3_TURN_PLACE_LOOK_OLD=1: only while it is MOVING, as before
+static const RA3Mover *moverTurning(const Object *obj)
 {
-	const RA3Locomotor *loco = RA3AIUpdateInterface::of(obj)->getRA3CurLocomotor();
-	fast = FALSE;
-	if (loco == nullptr)
-		return 0;
-	Real top = loco->ra3TopSpeedNow(obj);
-	const Real cap = loco->getRA3SpeedCap();
-	if (cap != -1.0f && cap <= top)
-		top = cap;
-	fast = mover->getLoco().speed > top * 0.5f;
-	if ((fast && !loco->getLocomotorTemplate()->getRA3EnableHighSpeedTurnFlags()) || RA3Push::onSpecialNode(obj))
-		return 0;
-	return mover->getLoco().turnDir;
+	static const Bool s_old = getenv("GGC_RA3_TURN_PLACE_LOOK_OLD") != nullptr && getenv("GGC_RA3_TURN_PLACE_LOOK_OLD")[0] == '1';
+	const RA3AIUpdateInterface *ai = s_old || Sage::tiberiumGame() ? nullptr : RA3AIUpdateInterface::of(obj);
+	const RA3Mover *mover = ai != nullptr && ai->hasLocomotorGoal() ? ai->getRA3Mover() : nullptr;
+	return mover != nullptr && mover->turnedLately(TheGameLogic->getFrame()) ? mover : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The way its TURN_* conditions say it turns (7788C0's, RA3MoverStep::showTurn), 1 left, -1 right, 0: it has none */
+static Int turnShownOf(const RA3Mover *mover)
+{
+	const unsigned shown = mover != nullptr ? mover->getLoco().turnShown : 0;
+	return (shown & RA3_TURN_SHOWN_LEFT) ? 1 : (shown & RA3_TURN_SHOWN_RIGHT) ? -1 : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -299,18 +371,22 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 	const Object *obj = draw->getObject();
 	const Bool moving = now.test(MODELCONDITION_MOVING);
 	const RA3Mover *mover = obj && turnConditionsOn() ? moverUnderWay(obj) : nullptr;
+	if (mover == nullptr && obj && turnConditionsOn())
+		mover = moverTurning(obj);
 	if (mover != nullptr)
 	{
 		// (79CFA0, 79C930: going backwards; 777DC0 sets ACCELERATE and DECELERATE itself)
 		if (mover->getLoco().flags & RA3_LOCO_BACKWARDS)
 			now.set(MODELCONDITION_BACKING_UP);
-		Bool fast = FALSE;
-		if (const Int turn = turnConditionOf(obj, mover, fast))
-		{
-			now.set(turn > 0 ? MODELCONDITION_TURN_LEFT : MODELCONDITION_TURN_RIGHT);
-			if (fast)
-				now.set(turn > 0 ? MODELCONDITION_TURN_LEFT_HIGH_SPEED : MODELCONDITION_TURN_RIGHT_HIGH_SPEED);
-		}
+		const unsigned turn = mover->getLoco().turnShown;
+		if (turn & RA3_TURN_SHOWN_LEFT)
+			now.set(MODELCONDITION_TURN_LEFT);
+		if (turn & RA3_TURN_SHOWN_RIGHT)
+			now.set(MODELCONDITION_TURN_RIGHT);
+		if (turn & RA3_TURN_SHOWN_LEFT_FAST)
+			now.set(MODELCONDITION_TURN_LEFT_HIGH_SPEED);
+		if (turn & RA3_TURN_SHOWN_RIGHT_FAST)
+			now.set(MODELCONDITION_TURN_RIGHT_HIGH_SPEED);
 	}
 	else if (const PhysicsBehavior *phys = obj ? obj->getPhysics() : nullptr)
 	{
@@ -407,6 +483,12 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 		{
 			if (oreNode->getStartingBoxes() > 0)
 				full = (Real)oreNode->getBoxesStored() / (Real)oreNode->getStartingBoxes();
+			const char *old = GGC_LOGIC_ENV("GGC_RA3_NODE_LOOK_OLD");
+			if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+			{
+				showPart(now, full);
+				full = -1;
+			}
 		}
 		else if (const SupplyWarehouseDockUpdate *w = static_cast<const SupplyWarehouseDockUpdate *>(obj->findUpdateModule(warehouseKey)))
 		{
@@ -424,17 +506,7 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 				if (minerDockOreDrawOn() && miner != nullptr && miner->getDeliveryCapacity() > 0)
 				{
 					const Real load = (Real)miner->getCargoValue() / (Real)miner->getDeliveryCapacity();
-					if (load > 0)
-					{
-						now.set(MODELCONDITION_CARRYING);
-						now.set(MODELCONDITION_MONEY_STORED_AMOUNT_1);
-						if (load >= 0.25f)
-							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_2);
-						if (load >= 0.5f)
-							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_3);
-						if (load >= 0.75f)
-							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_4);
-					}
+					showPart(now, load);
 				}
 				else if (truck->getMaxBoxes() > 0)
 					full = (Real)truck->getNumberBoxes() / (Real)truck->getMaxBoxes();
@@ -508,7 +580,15 @@ Bool RA3DrawableExtension::mayAnimate( const Drawable *draw, Bool requirePower )
 {
 	static const Bool old = getenv("GGC_RA3_ANIM_PAUSE_OLD") && getenv("GGC_RA3_ANIM_PAUSE_OLD")[0] == '1';
 	const Object *obj = draw->getObject();
-	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || !obj->isDisabled())
+	// (51E010, E1) what its script has unpowered (+1136's 2), for a draw module that needs power; one its player switched off (107). And only
+	// USER_PARALYZED (type 1) stops it, PARALYZED (type 4) does not: status 145 goes with the first. GGC_RA3_ANIM_STOPS_OLD=1: as before
+	static const Bool stopsOld = getenv("GGC_RA3_ANIM_STOPS_OLD") && getenv("GGC_RA3_ANIM_STOPS_OLD")[0] == '1';
+	const Bool stops = !stopsOld && !Sage::tiberiumGame();
+	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+		return TRUE;
+	if (stops && requirePower && obj->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNPOWERED))
+		return FALSE;
+	if (!obj->isDisabled())
 		return TRUE;
 	static const Bool pantOld = getenv("GGC_RA3_PANT_ANIM_OLD") && getenv("GGC_RA3_PANT_ANIM_OLD")[0] == '1';
 	if (!pantOld && draw->getModelConditionFlags().anyIntersectionWith(MAKE_MODELCONDITION_MASK5(
@@ -518,7 +598,11 @@ Bool RA3DrawableExtension::mayAnimate( const Drawable *draw, Bool requirePower )
 		MODELCONDITION_BUILD_VARIATION_ONE,
 		MODELCONDITION_BUILD_VARIATION_TWO)))
 		return TRUE;
-	if (obj->isDisabledByType(DISABLED_EMP) || obj->isDisabledByType(DISABLED_PARALYZED) || obj->isDisabledByType(DISABLED_UNMANNED))
+	static const Int s_userParalyzed = RA3WeaponStatuses::statusIndex("USER_PARALYZED"), s_switchedOff = RA3WeaponStatuses::statusIndex("USER_POWERED_DOWN");
+	if (stops && s_switchedOff >= 0 && RA3WeaponStatuses::isOn(obj, s_switchedOff))
+		return FALSE;
+	const Bool paralyzed = stops && s_userParalyzed >= 0 ? RA3WeaponStatuses::isOn(obj, s_userParalyzed) : obj->isDisabledByType(DISABLED_PARALYZED);
+	if (obj->isDisabledByType(DISABLED_EMP) || paralyzed || obj->isDisabledByType(DISABLED_UNMANNED))
 		return FALSE;
 	return !(requirePower && obj->isDisabledByType(DISABLED_UNDERPOWERED));
 }
@@ -630,6 +714,15 @@ Bool RA3DrawableExtension::hasActiveTint() const
 void RA3DrawableExtension::playCustomTint( Drawable *draw, const RGBColor *multColor, Real preSec, Real postSec, Real sustainSec, Real frequency, Real amplitude )
 {
 	RA3DrawableExtension &x = make(draw);
+	if (tintLadderOn())
+	{
+		// (6DCAE0, E1) not while one waits; the seconds in whole client frames
+		if (multColor == nullptr || x.m_tintAsked)
+			return;
+		const Real colour[3] = {multColor->red, multColor->green, multColor->blue};
+		askTint(draw, colour, (UnsignedInt)(30.0f * preSec), (UnsignedInt)(30.0f * postSec), (UnsignedInt)(30.0f * sustainSec), frequency, amplitude);
+		return;
+	}
 	if (!multColor || x.hasActiveTint())
 		return;
 	TintEnvelope *&tint = colorTintOf(draw);
@@ -657,6 +750,12 @@ void RA3DrawableExtension::playCustomTint( Drawable *draw, const RGBColor *multC
 	* clearCustomTint, whatever tint it had */
 void RA3DrawableExtension::keepTint(Drawable *draw, const RGBColor &multColor, UnsignedInt attackFrames)
 {
+	if (tintLadderOn())
+	{
+		const Real colour[3] = {multColor.red, multColor.green, multColor.blue};
+		askTint(draw, colour, attackFrames, 0, SUSTAIN_INDEFINITELY, 0.0f, 0.0f);
+		return;
+	}
 	RA3DrawableExtension &x = make(draw);
 	TintEnvelope *&tint = colorTintOf(draw);
 	if (tint == nullptr)
@@ -674,6 +773,14 @@ void RA3DrawableExtension::keepTint(Drawable *draw, const RGBColor &multColor, U
 void RA3DrawableExtension::clearCustomTint(Drawable *draw)
 {
 	RA3DrawableExtension *x = get(draw);
+	if (x != nullptr && tintLadderOn())
+	{
+		// (525FC0 with 0x80, E1) whatever tint is on goes back
+		x->m_tintAsked = FALSE;
+		if (TintEnvelope *tint = colorTintOf(draw))
+			tint->m_envState = TintEnvelope::ENVELOPE_STATE_DECAY;
+		return;
+	}
 	if (!x || !x->m_customTintActive)
 		return;
 	x->m_customTintActive = FALSE;
@@ -682,6 +789,260 @@ void RA3DrawableExtension::clearCustomTint(Drawable *draw)
 	if (TintEnvelope *tint = colorTintOf(draw))
 		if (!x->hasTintStatus())
 			tint->release();
+}
+
+//-------------------------------------------------------------------------------------------------
+// The tints of 1.12 (E1): 52E280 chooses, 529450 begins one, 529500 is a client frame of it, 5261A0 and 51FBC0 what it does to the
+// colour. Its colours are multiplied, ours (TintEnvelope) are those less one. GGC_RA3_TINT_LADDER_OLD=1: Zero Hour's
+//-------------------------------------------------------------------------------------------------
+Bool RA3DrawableExtension::tintLadderOn()
+{
+	static const Bool s_old = getenv("GGC_RA3_TINT_LADDER_OLD") != nullptr && getenv("GGC_RA3_TINT_LADDER_OLD")[0] == '1';
+	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+namespace
+{
+const Real TINT_NEAR = 0.001f;		// (of the squared way: 529450, 529500)
+const Real TINT_DISABLED[3] = {0.25f, 0.25f, 0.25f};		// CAD734
+const Real TINT_CLONED[3] = {1.8f, 1.5f, 1.7f};				// CAD74C
+const Real TINT_UNMANNED[3] = {0.8f, 0.8f, 0.8f};			// CAD758
+const Real TINT_REFUSED[3] = {1.0f, 0.0f, 0.0f};			// CC9EB0
+
+enum { TINT_BIT_DISABLED = 0x01, TINT_BIT_CLONED = 0x10, TINT_BIT_ASKED = 0x20, TINT_BIT_UNMANNED = 0x40 };
+}
+
+TintEnvelope &RA3DrawableExtension::tintEnvelope()
+{
+	TintEnvelope *&tint = colorTintOf(m_drawable);
+	if (tint == nullptr)
+		tint = newInstance(TintEnvelope);
+	return *tint;
+}
+
+void RA3DrawableExtension::playEnvelope(TintEnvelope &e, const Real colour[3], UnsignedInt attack, UnsignedInt decay, UnsignedInt sustain, Real frequency, Real amplitude)
+{
+	e.m_peakColor.Set(colour[0] - 1.0f, colour[1] - 1.0f, colour[2] - 1.0f);
+	e.m_attackRate = (e.m_peakColor - e.m_currentColor) * (1.0f / (Real)std::max(attack, 1u));
+	e.m_decayRate = e.m_peakColor * (-1.0f / (Real)std::max(decay, 1u));
+	e.m_sustainCounter = sustain;
+	e.m_envState = TintEnvelope::ENVELOPE_STATE_ATTACK;
+	e.m_affect = TRUE;
+	if ((e.m_currentColor - e.m_peakColor).Length2() <= TINT_NEAR)
+		e.m_envState = TintEnvelope::ENVELOPE_STATE_SUSTAIN;
+	m_tintFrequency = frequency;
+	m_tintAmplitude = amplitude;
+}
+
+void RA3DrawableExtension::stepEnvelope(TintEnvelope &e)
+{
+	switch (e.m_envState)
+	{
+		case TintEnvelope::ENVELOPE_STATE_REST:
+			e.m_currentColor.Set(0.0f, 0.0f, 0.0f);
+			e.m_affect = FALSE;
+			break;
+		case TintEnvelope::ENVELOPE_STATE_ATTACK:
+		{
+			const Real left = (e.m_currentColor - e.m_peakColor).Length2();
+			if (left > TINT_NEAR && e.m_attackRate.Length2() <= left)
+			{
+				e.m_currentColor += e.m_attackRate;
+				e.m_affect = TRUE;
+			}
+			else
+				e.m_envState = e.m_sustainCounter > 0.0 ? TintEnvelope::ENVELOPE_STATE_SUSTAIN : TintEnvelope::ENVELOPE_STATE_DECAY;
+			break;
+		}
+		case TintEnvelope::ENVELOPE_STATE_DECAY:
+		{
+			const Real left = e.m_currentColor.Length2();
+			if (left <= TINT_NEAR || e.m_decayRate.Length2() > left)
+			{
+				e.m_envState = TintEnvelope::ENVELOPE_STATE_REST;
+				e.m_affect = FALSE;
+			}
+			else
+			{
+				e.m_currentColor += e.m_decayRate;
+				e.m_affect = TRUE;
+			}
+			break;
+		}
+		case TintEnvelope::ENVELOPE_STATE_SUSTAIN:
+			if (e.m_sustainCounter > 0.0)
+				e.m_sustainCounter -= 1.0;
+			else
+				e.m_envState = TintEnvelope::ENVELOPE_STATE_DECAY;
+			break;
+	}
+}
+
+/** 52E280: only when one of them came or went. A clone's and an asked one are played once, and with them all the others are forgotten (the
+	* original's own: a pilotless vehicle struck by a TintObjectsNugget loses its 0.8). Its bit 8 (the clone's colour, pulsing) nothing sets */
+void RA3DrawableExtension::chooseTint()
+{
+	static const Int cloned = RA3WeaponStatuses::statusIndex("CLONED");
+	const Object *obj = m_drawable->getObject();
+	if (!m_cloneSeen && obj != nullptr && cloned >= 0 && RA3WeaponStatuses::isOn(obj, cloned))
+	{
+		// (784320, 716E00) for its player and his allies
+		const Player *me = ThePlayerList->getLocalPlayer();
+		m_cloneSeen = TRUE;
+		m_cloneTint = me != nullptr && (obj->getControllingPlayer() == me || me->getRelationship(obj->getTeam()) == ALLIES);
+	}
+	const UnsignedInt now = (m_drawable->testTintStatus(TINT_STATUS_DISABLED) ? TINT_BIT_DISABLED : 0) | (m_cloneTint ? TINT_BIT_CLONED : 0) |
+		(m_tintAsked ? TINT_BIT_ASKED : 0) | (m_drawable->testTintStatus(TINT_STATUS_UNMANNED) ? TINT_BIT_UNMANNED : 0);
+	if (now == m_tintShown)
+		return;
+	m_tintShown = now;
+	TintEnvelope &e = tintEnvelope();
+	if (now & TINT_BIT_DISABLED)
+	{
+		playEnvelope(e, TINT_DISABLED, 30, 30, SUSTAIN_INDEFINITELY, 0.0f, 0.0f);
+	}
+	else if (now & (TINT_BIT_CLONED | TINT_BIT_ASKED))
+	{
+		if (now & TINT_BIT_CLONED)
+			playEnvelope(e, TINT_CLONED, 30, 30, 9999999, 0.0f, 0.0f);
+		else
+			playEnvelope(e, m_askedColour, m_askedAttack, m_askedDecay, m_askedSustain, m_askedFrequency, m_askedAmplitude);
+		m_cloneTint = FALSE;
+		m_tintAsked = FALSE;
+		m_drawable->clearTintStatus(TINT_STATUS_UNMANNED);
+		m_tintShown = 0;
+	}
+	else if (now & TINT_BIT_UNMANNED)
+	{
+		playEnvelope(e, TINT_UNMANNED, 30, 30, SUSTAIN_INDEFINITELY, 0.0f, 0.0f);
+	}
+	else
+	{
+		e.m_envState = TintEnvelope::ENVELOPE_STATE_DECAY;
+	}
+}
+
+Bool RA3DrawableExtension::stepTint()
+{
+	if (!tintLadderOn())
+		return FALSE;
+	chooseTint();
+	if (TintEnvelope *tint = colorTintOf(m_drawable))
+		for (Int k = 0; k < m_clientSteps; ++k)
+			stepEnvelope(*tint);
+	return TRUE;
+}
+
+Bool RA3DrawableExtension::tintOf(const Drawable *draw, Real out[3])
+{
+	if (!tintLadderOn())
+		return FALSE;
+	out[0] = out[1] = out[2] = 1.0f;
+	const TintEnvelope *tint = colorTintOf(const_cast<Drawable *>(draw));
+	if (tint == nullptr || !tint->m_affect)
+		return TRUE;
+	Real wave = 1.0f;
+	const RA3DrawableExtension *x = get(draw);
+	if (x != nullptr && x->m_tintFrequency != 0.0f && x->m_tintAmplitude != 0.0f)
+		wave = sinf((Real)TheGameLogic->getFrame() * x->m_tintFrequency) * x->m_tintAmplitude * 0.5f + 0.5f;
+	out[0] = (tint->m_currentColor.X + 1.0f) * wave;
+	out[1] = (tint->m_currentColor.Y + 1.0f) * wave;
+	out[2] = (tint->m_currentColor.Z + 1.0f) * wave;
+	return TRUE;
+}
+
+void RA3DrawableExtension::askTint(Drawable *draw, const Real colour[3], UnsignedInt attack, UnsignedInt decay, UnsignedInt sustain, Real frequency, Real amplitude)
+{
+	RA3DrawableExtension &x = make(draw);
+	for (Int k = 0; k < 3; ++k)
+		x.m_askedColour[k] = colour[k];
+	x.m_askedAttack = attack;
+	x.m_askedDecay = decay;
+	x.m_askedSustain = sustain;
+	x.m_askedFrequency = frequency;
+	x.m_askedAmplitude = amplitude;
+	x.m_tintAsked = TRUE;
+}
+
+void RA3DrawableExtension::tintPlaced(Drawable *draw, Bool refused)
+{
+	if (!tintLadderOn())
+	{
+		static const RGBColor s_red = {1.0f, 0.0f, 0.0f};
+		draw->colorTint(refused ? &s_red : nullptr);
+		return;
+	}
+	RA3DrawableExtension &x = make(draw);
+	if (refused)
+		x.playEnvelope(x.tintEnvelope(), TINT_REFUSED, 0, 0, SUSTAIN_INDEFINITELY, 0.0f, 0.0f);
+	else
+		x.tintEnvelope().m_envState = TintEnvelope::ENVELOPE_STATE_REST;
+}
+
+//-------------------------------------------------------------------------------------------------
+// How stealth looks (E1): 52E8E0 a new look, 532AC0 a client frame of it, 51B360 the going and the coming back.
+// GGC_RA3_STEALTH_FADE_OLD=1: at once, and as clear as Zero Hour's
+//-------------------------------------------------------------------------------------------------
+Bool RA3DrawableExtension::stealthFadeOn()
+{
+	static const Bool s_old = getenv("GGC_RA3_STEALTH_FADE_OLD") != nullptr && getenv("GGC_RA3_STEALTH_FADE_OLD")[0] == '1';
+	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+static const Int STEALTH_HIDE_FRAMES = 22;		// (51B360) 30 a second for 0.75 (CAF8EC)
+
+static Int stealthCycle()
+{
+	return std::max(1, SageUnitAISettings::get().m_invisibilityOpacityCycleFrames);	// (CE9808 + 76)
+}
+
+void RA3DrawableExtension::showStealth(Drawable *draw, StealthLookType look)
+{
+	RA3DrawableExtension &x = make(draw);
+	if (x.m_stealthShown == look)
+		return;
+	const Bool hid = x.m_stealthShown == STEALTHLOOK_INVISIBLE, hides = look == STEALTHLOOK_INVISIBLE;
+	x.m_stealthShown = look;
+	x.m_stealthFrom = x.m_stealthNow;
+	x.m_stealthLeft = stealthCycle();
+	x.m_stealthLow = x.m_stealthHigh = 1.0f;
+	if (look == STEALTHLOOK_VISIBLE_FRIENDLY || look == STEALTHLOOK_VISIBLE_FRIENDLY_DETECTED)
+	{
+		RA3UIData::invisibilityOpacity(draw->getTemplate(), x.m_stealthLow, x.m_stealthHigh);
+		x.m_stealthLow = std::min(x.m_stealthLow, x.m_stealthHigh);
+	}
+	if (hides != hid)
+		x.m_hideLeft = STEALTH_HIDE_FRAMES;
+	if (!hides)		// (else once it is gone: stepStealth)
+		draw->setStealthLook(look);
+}
+
+void RA3DrawableExtension::stepStealth()
+{
+	if ((m_stealthShown == STEALTHLOOK_NONE && m_stealthLeft == 0 && m_hideLeft == 0) || m_clientSteps == 0 || !stealthFadeOn())
+		return;
+	const Object *obj = m_drawable->getObject();
+	if (obj != nullptr && obj->isEffectivelyDead() && m_stealthShown != STEALTHLOOK_NONE)
+		showStealth(m_drawable, STEALTHLOOK_NONE);
+	const Int cycle = stealthCycle();
+	for (Int k = 0; k < m_clientSteps; ++k)
+	{
+		const Real t = (Real)(cycle - m_stealthLeft) / (Real)cycle;
+		if (m_stealthLow != m_stealthHigh)
+		{
+			const Int at = (Int)(TheGameLogic->getFrame() * 30 / LOGICFRAMES_PER_SECOND % cycle);
+			const Real wave = sinf((Real)at / (Real)cycle * 2.0f * PI) * (m_stealthHigh - m_stealthLow) * 0.5f + (m_stealthHigh + m_stealthLow) * 0.5f;
+			m_stealthNow = (1.0f - t) * m_stealthFrom + t * wave;
+		}
+		else if (m_stealthNow < 1.0f)
+			m_stealthNow = (1.0f - t) * m_stealthFrom + t;
+		if (m_stealthLeft > 0)
+			--m_stealthLeft;
+		if (m_hideLeft > 0 && --m_hideLeft == 0 && m_stealthShown == STEALTHLOOK_INVISIBLE)
+			m_drawable->setStealthLook(STEALTHLOOK_INVISIBLE);
+	}
+	const Real gone = (Real)m_hideLeft / (Real)STEALTH_HIDE_FRAMES;
+	m_drawable->setEffectiveOpacity(0.0f, m_stealthNow * (m_stealthShown == STEALTHLOOK_INVISIBLE ? gone : 1.0f - gone));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -714,6 +1075,8 @@ void RA3DrawableExtension::tintUnchanged()
 //-------------------------------------------------------------------------------------------------
 void RA3DrawableExtension::updateColorTint(TintEnvelope &envelope)
 {
+	if (tintLadderOn())		// (stepTint)
+		return;
 	// (52E280, by 53A730 each client frame, E1: every tint's frames are client frames, 30 a second; GGC_RA3_TINT_STEPS_OLD=1: only a
 	// TintObjectsNugget's)
 	static const Bool s_stepsOld = getenv("GGC_RA3_TINT_STEPS_OLD") != nullptr && getenv("GGC_RA3_TINT_STEPS_OLD")[0] == '1';
@@ -1182,8 +1545,7 @@ void RA3DrawableExtension::poseOnSuspension(const RA3Locomotor *locomotor, Drawa
 	body->m_accelerationPitchRate -= (dir->y * pushY + dir->x * pushX) * locomotor->getForwardAccelCoef();
 
 	// turning
-	Bool fast = FALSE;
-	const Int turn = mover ? turnConditionOf(obj, mover, fast) : 0;
+	const Int turn = turnShownOf(mover);
 	const Real radius = std::max(1.0f, locomotor->ra3FastTurnRadiusNow(obj));
 	const Real pull = turn * (1.0f / radius * sqrtf(moved.z * moved.z + moved.y * moved.y + moved.x * moved.x));
 	pullYaw(t, body, pull);
@@ -1228,8 +1590,7 @@ void RA3DrawableExtension::moveWheels(const RA3Locomotor *locomotor, DrawableLoc
 
 	const Object *obj = m_drawable->getObject();
 	const RA3Mover *mover = moverUnderWay(obj);
-	Bool fast = FALSE;
-	const Int turn = mover ? turnConditionOf(obj, mover, fast) : 0;
+	const Int turn = turnShownOf(mover);
 	w.m_wheelAngle += (turn * locomotor->getWheelTurnAngle() - w.m_wheelAngle) * 0.1f;
 
 	const Real UP = 0.25f, DOWN = 0.83333331f * 0.89999998f;
@@ -1320,8 +1681,7 @@ void RA3DrawableExtension::poseOnWaves(const RA3Locomotor *locomotor, DrawableLo
 	{
 		body->m_pitchRate -= (moved.x * dir->x + dir->y * moved.y) * locomotor->getForwardVelCoef();
 		body->m_accelerationPitchRate -= (pushX * dir->x + dir->y * pushY) * locomotor->getForwardAccelCoef();
-		Bool fast = FALSE;
-		const Int turn = mover ? turnConditionOf(obj, mover, fast) : 0;
+		const Int turn = turnShownOf(mover);
 		const Real radius = std::max(1.0f, locomotor->ra3FastTurnRadiusNow(obj));
 		const Real pull = turn * (1.0f / radius * sqrtf(moved.z * moved.z + moved.y * moved.y + moved.x * moved.x) * 12.0f);
 		body->m_accelerationRollRate -= pull * locomotor->getLateralAccelCoef();
@@ -1432,12 +1792,16 @@ Bool RA3DrawableExtension::healIconWanted( const Drawable *draw )
 		return FALSE;
 	// 8498C0(the local player, it) == 2: its own or an ally's (E1: the value 2 as the relationship's ALLIES, the owner's own in it)
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
-	if (me && obj->getControllingPlayer() != me && (obj->getTeam() == nullptr || me->getRelationship(obj->getTeam()) != ALLIES))
+	// (838E70: who only watches sees everybody's.) GGC_RA3_HEAL_SEEN_OLD=1: he does not
+	static const Bool seenOld = getenv("GGC_RA3_HEAL_SEEN_OLD") && getenv("GGC_RA3_HEAL_SEEN_OLD")[0] == '1';
+	const Bool watches = Sage::isRedAlert3Family() && !seenOld && me && me->isPlayerObserver();
+	if (me && !watches && obj->getControllingPlayer() != me && (obj->getTeam() == nullptr || me->getRelationship(obj->getTeam()) != ALLIES))
 		return FALSE;
 	const BodyModuleInterface *body = obj->getBodyModule();
 	if (body == nullptr || body->getHealth() >= body->getMaxHealth())
 		return FALSE;
-	// now - the body's last healing <= round(HealingIconDisplayTime x [CDBC58] + 0.5) ([CDBC58] the frame rate: 15, E0)
+	// now - the body's last healing <= round(HealingIconDisplayTime x [CDBC58] + 0.5) (CDBC58: the logic frames of a second; the frame
+	// itself 764E20 writes at each healing)
 	const UnsignedInt *healed = body->getLastHealingTimestamp();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Real secs = RA3UIData::overlayIcons().healingIconDisplayTime;
@@ -1449,8 +1813,8 @@ Bool RA3DrawableExtension::healIconWanted( const Drawable *draw )
 /** OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35 = 527900, E2) Red Alert 3's heal / repair icon over a unit
 	(healIconWanted): a VEHICLE's RepairVehicleIconImageSequence, else HealUnitIconImageSequence (UnitOverlayIconSettings),
 	its image's size x HealingIconScale x the interface's scale (51A3B0: RA3UIData::interfaceScale), centred, its bottom 2.5 pixels over the
-	anchor. STAND-INs: the anchor the health bar's top (527900's 5277A0: the drawable's place + its draw data's +0xC0 offset + its
-	geometry's top, E0 here); 1 / the display's vt+0xEC left out (as the ammo pips'); the sequence a frame a logic frame (51A4D0's rate E0).
+	anchor (5277A0: the drawable's place, the template's +192 and its geometry's top, 985D00, over it); 1 / the view's zoom (its vt+0xEC); the
+	sequence there and back, 15 of its images a second (51A4D0, CAD5F4).
 	TRUE: the Red Alert 3 way is on (drawn or not); FALSE: as before (not rules 4, GGC_RA3_HEAL_ICON_OLD=1) */
 // ------------------------------------------------------------------------------------------------
 static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
@@ -1602,8 +1966,8 @@ void ra3Bar(Int x, Int y, Int w, Int h, Real ratio, const Color rows[3])
 }
 
 /// 51EAE0: the clip's AmmoPipFrames, the first `left` of them with an AmmoPip in, AmmoPipScale big, a pixel (scaled) apart, all
-/// narrowed to the bar's width when wider; the row's height (0: not drawn: no images, no drawer). STAND-IN: 51EAE0 also scales them
-/// by the interface's size (1 / display vt+0xEC x 51A3B0, E0); ours are drawn at the images' size
+/// narrowed to the bar's width when wider; the row's height (0: not drawn: no images, no drawer), by the interface's size (51A3B0) and
+/// 1 / the view's zoom (GGC_RA3_DRAW_PARITY_P6_OLD=1: at the images' size)
 Int ra3Pips(Int x, Int y, Int barWidth, Int clip, Int left)
 {
 	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
@@ -1779,13 +2143,19 @@ Bool ra3TimeBombProgressOf(const Object *obj, Real &outRatio)
 	return TRUE;
 }
 
+/// Red Alert 3's bars, and the switch not set to 1
+static Bool barAsOriginal(const char *old)
+{
+	return !(old != nullptr && old[0] == '1') && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
 /// the health bar and the rows under it (the health bar's own test before: seen, selected or under the mouse)
 void ra3DrawBars(const Object *obj, const IRegion2D *region)
 {
 	const BodyModuleInterface *body = obj->getBodyModule();
 	const Real health = body ? body->getHealth() : 0.0f, maxHealth = body ? body->getMaxHealth() : 0.0f;
 	// (as before: none at no health or none at all; 52EEA0 draws none for a maximum of 0)
-	if (maxHealth <= 0.0f || health <= 0.0f)
+	if (maxHealth <= 0.0f || (health <= 0.0f && !(obj->isEffectivelyDead() && barAsOriginal(getenv("GGC_RA3_DEAD_BAR_OLD")))))
 		return;
 	static const Color GREEN[3] = {GameMakeColor(205, 255, 205, 255), GameMakeColor(0, 255, 0, 255), GameMakeColor(77, 180, 3, 255)};
 	static const Color YELLOW[3] = {GameMakeColor(254, 254, 202, 255), GameMakeColor(253, 193, 1, 255), GameMakeColor(184, 97, 2, 255)};
@@ -1906,7 +2276,7 @@ Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool 
 	const Drawable *self = CC3HordeMemberUpdate::standIn(m_drawable);
 	// OpenCNC (R11.3): Red Alert 3's ShowAllHealthBars key: every unit's and building's (what can be selected, anyone's;
 	// not the trees and the props: GameClient/RA3HotKeys.h)
-	const Bool all = RA3HotKeys::allHealthBars() && self->isSelectable();
+	const Bool all = RA3HotKeys::allHealthBars() && ((healthBarKindsOn() && barAsOriginal(getenv("GGC_RA3_ALL_BARS_OLD"))) || self->isSelectable());
 	show = TheGlobalData->m_showObjectHealth &&
 		(all || self->isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == self->getID())));
 	if (!ra3HudBarsOn())
@@ -1914,6 +2284,13 @@ Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool 
 	const Object *obj = m_drawable->getObject();
 	if (show && healthBarKindsOn())
 		show = obj != nullptr && hasHealthBar(obj);
+	if (healthBarKindsOn() && barAsOriginal(getenv("GGC_RA3_DEAD_BAR_OLD")))
+	{
+		if (obj != nullptr && obj->isEffectivelyDead())
+			show = m_barShown;
+		else
+			m_barShown = show;
+	}
 	if (!show)
 	{
 		Real tbRatio = 0.0f;

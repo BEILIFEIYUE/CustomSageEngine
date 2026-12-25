@@ -190,11 +190,26 @@ Bool ra3AttachGeometryTopOn()
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
-void ra3ComputeStickPos(const RA3AttachUpdateModuleData *d, const Object *parent, Coord3D &out)
+/// (70D990, E1) at the parent's own position, not the middle of its shapes; that is only for a commando on a bridge's gatehouse.
+/// GGC_RA3_ATTACH_SPOT_OLD=1: the middle for every structure
+static Bool sitsInMiddle(const Object *obj, const Object *parent)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_SPOT_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return parent->isKindOf(KINDOF_STRUCTURE);
+	static const Int gatehouse = RA3GameObjectTemplate::kindOfBit("BRIDGE_GATEHOUSE"), commando = RA3GameObjectTemplate::kindOfBit("COMMANDO"),
+		charges = RA3GameObjectTemplate::kindOfBit("CAN_PLACE_CHARGE"), sniper = RA3GameObjectTemplate::kindOfBit("SNIPER");
+	const RA3GameObjectTemplate &own = RA3GameObjectTemplate::of(obj->getTemplate());
+	return RA3GameObjectTemplate::of(parent->getTemplate()).hasKindOfBit(gatehouse) && parent->isKindOf(KINDOF_STRUCTURE) && own.hasKindOfBit(commando) &&
+		own.hasKindOfBit(charges) && !own.hasKindOfBit(sniper);
+}
+
+void ra3ComputeStickPos(const RA3AttachUpdateModuleData *d, const Object *obj, const Object *parent, Coord3D &out)
 {
 	out = *parent->getPosition();
 	if (!ra3AttachGeometryTopOn())
 		return;
+	const Bool middle = sitsInMiddle(obj, parent);
 	// OpenCNC (Soviet Playtest-20 S19: retail 0x0070D990 + 0x006FDB80 + 0x00985C70):
 	// Compute full multi-shape 3D AABB across RA3GeometryInfo::shapesOf() (so multi-shape buildings like
 	// AlliedConstructionYard / SovietConstructionYard whose Shape[0] is a Height=5.0 foundation slab use their true
@@ -229,7 +244,7 @@ void ra3ComputeStickPos(const RA3AttachUpdateModuleData *d, const Object *parent
 			if (cy + extY > maxY) maxY = cy + extY;
 			if (topZ > maxH) maxH = topZ;
 		}
-		if (parent->isKindOf(KINDOF_STRUCTURE) && maxX >= minX && maxY >= minY)
+		if (middle && maxX >= minX && maxY >= minY)
 		{
 			out.x = 0.5f * (minX + maxX);
 			out.y = 0.5f * (minY + maxY);
@@ -238,7 +253,7 @@ void ra3ComputeStickPos(const RA3AttachUpdateModuleData *d, const Object *parent
 			out.z += maxH;
 		return;
 	}
-	if (parent->isKindOf(KINDOF_STRUCTURE))
+	if (middle)
 	{
 		Coord3D center;
 		g.getCenterPosition(*parent->getPosition(), center);
@@ -283,6 +298,13 @@ Bool ra3AttachPickOn()
 Bool ra3AttachChecksOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_CHECKS_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// GGC_RA3_ATTACHED_CHOSEN_OLD=1: ATTACHED only once it is on its parent, as before
+Bool ra3AttachedWhenChosen()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACHED_CHOSEN_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -410,7 +432,7 @@ void RA3AttachUpdate::letGoToFly()
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::stickPlace(const Object *parent, Coord3D &out) const
 {
-	ra3ComputeStickPos(getRA3AttachUpdateModuleData(), parent, out);
+	ra3ComputeStickPos(getRA3AttachUpdateModuleData(), getObject(), parent, out);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -425,6 +447,16 @@ RA3AttachUpdate *RA3AttachUpdate::of(const Object *obj)
 	if (UpdateModule *u = obj->findUpdateModule(moneyKey))
 		return static_cast<RA3AttachUpdate *>(u);
 	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3ToldToTake(const Object *obj, const Object *target)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIGNED_INSIDE_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	const RA3AttachUpdate *attach = of(obj);
+	return attach != nullptr && target != nullptr && attach->m_ra3Assigned == target->getID();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -552,7 +584,7 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 	if ((d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) && !ra3GateOn())
 	{
 		Coord3D stickAt;
-		ra3ComputeStickPos(d, parent, stickAt);
+		ra3ComputeStickPos(d, obj, parent, stickAt);
 		obj->setPosition(&stickAt);
 	}
 	if (d->m_attachFX)
@@ -671,8 +703,8 @@ UpdateSleepTime RA3AttachUpdate::update()
 	{
 		// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 3 / B-ASL-2; 7980F0 -> 797AF0, E1) told to take one at this update's start:
 		// 797AF0 took its assigned way only, no look of its own this time (none taken: kept, as one its Filter turns down -- the original's
-		// B-ASL-2: no look while that one is there --, or forgotten: it looks at its next update). STAND-IN: that next update IdleScanDelay
-		// on. GGC_RA3_ASSIGN_SLAVES_OLD=1: as 9-2a's (it looks at once)
+		// B-ASL-2: no look while that one is there --, or forgotten: it looks at its next update), IdleScanDelay on (7A9D30's end,
+		// E1). GGC_RA3_ASSIGN_SLAVES_OLD=1: as 9-2a's (it looks at once)
 		if (ra3WasAssigned && m_goingTo == INVALID_ID && ra3ScanOn() && RA3AssignSlavesPower::ra3On())
 			return UPDATE_SLEEP(d->m_ra3IdleScanFrames > 0 ? d->m_ra3IdleScanFrames : 1);
 		if (ra3ScanOn())	// (rules 4, M-36: the original's scan and approach; GGC_RA3_ATTACH_SCAN_OLD=1: as before)
@@ -775,7 +807,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 	    ((d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && parent->isContained())))
 	{
 		detach(parent);
-		return ra3AfterDetach(3);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40; STAND-IN: one reason for the three)
+		return ra3AfterDetach(3);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40; GGC_RA3_ATTACH_CHECKS_OLD=1 alone comes here)
 	}
 	if ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_HEALED) && healed(parent) && !ra3ScanOn())
 	{
@@ -814,7 +846,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 		else
 		{
 			Coord3D stickAt;
-			ra3ComputeStickPos(d, parent, stickAt);
+			ra3ComputeStickPos(d, obj, parent, stickAt);
 			obj->setPosition(&stickAt);
 			obj->setOrientation(parent->getOrientation());
 		}
@@ -899,6 +931,9 @@ void RA3AttachUpdate::claim( Object *target, Bool on )
 	if (target)
 		for (const AsciiString &st : getRA3AttachUpdateModuleData()->m_parentStatus)
 			setStatus(target, st, on);
+	// (7A9BE0 E1) given up before it got there: no longer ATTACHED (ra3Select)
+	if (!on && m_parent == INVALID_ID && ra3AttachedWhenChosen() && !getObject()->isDestroyed())
+		RA3WeaponStatuses::set(getObject(), "ATTACHED", FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -946,7 +981,7 @@ UpdateSleepTime RA3AttachUpdate::scan()
 				// (after it as it moves)
 				// (rules 4, S-B3 B3-1; r35 R35-05 / drone35.c 147-160, E1: 73B7F0 -> 54B0A0 cmd 5, then 571D90 cmd 0, source 2)
 				// through 787500: its cmd 5 first (ra3DupNote5; E11's review B), so the move is never the same as the last one.
-				// STAND-INs: the idle itself not sent; when ours sends it (idle, every half second) for the original's (its
+				// (Only GGC_RA3_ATTACH_SCAN_OLD=1 comes here: what looks for a parent in the data is the two repair drones.) The idle itself not sent; when ours sends it (idle, every half second) for the original's (its
 				// landing point 20 or more away or its height off by more than 1, R39B-20: rules 4's ra3Follow, GGC_RA3_ATTACH_MOVEGATE_OLD)
 				if (ra3GateOn())
 				{
@@ -1005,7 +1040,7 @@ UpdateSleepTime RA3AttachUpdate::scan()
 		if (distance2D(obj, best) - edge <= d->m_closeEnoughRange && attachTo(best))
 			return UPDATE_SLEEP_NONE;
 	}
-	// (rules 4, S-B3 B3-1; r35 R35-05, E1: 73B7F0 -> cmd 5, then cmd 0) through 787500, its cmd 5 first (STAND-INs as above)
+	// (rules 4, S-B3 B3-1; r35 R35-05, E1: 73B7F0 -> cmd 5, then cmd 0) through 787500, its cmd 5 first (as above)
 	// (rules 4, M-36) the gate's follow (GGC_RA3_ATTACH_MOVEGATE_OLD)
 	if (ra3GateOn())
 	{
@@ -1047,8 +1082,8 @@ Bool RA3AttachUpdate::ra3GateOn() const
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 7227A0, E1, called by 7A9D30 each update while its parent is there;
 	* claude_docs/pkg10_1205.md) both with a modifier pool: each ModifierToLeechFromParent the parent has and it has not, added for good
-	* (7181F0 with -1: our 0 frames); one it has and the parent has not, taken off (718300). STAND-IN: "has" is a record of that name not
-	* run out (its category's hold not looked at); where in 7A9D30 it comes, E0 (here after the let-go checks, before the follow).
+	* (7181F0 with -1: our 0 frames); one it has and the parent has not, taken off (718300). "Has" is a record of that name (4D73A0 E1:
+	* nothing else is asked); in 7A9D30 before the let-go checks (E1).
 	* GGC_RA3_ATTACH_LEECHMOD_OLD=1 (or not rules 4): nothing, as before */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3Leech(Object *parent)
@@ -1072,9 +1107,8 @@ void RA3AttachUpdate::ra3Leech(Object *parent)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (rules 4, M-36; 73B730) attached and within CloseEnoughRange of its parent: their bounding spheres' distance in 3D, as
-	* the attach's (7189B0, not exported; E2: t22b-1 983 attached at f3181, 42.2 / 50.1 from 987's position, not at f3180's
-	* 52.6 / 59.8; STAND-IN) */
+/** (rules 4, M-36; 73B730) attached and within CloseEnoughRange of its parent: on the ground (7189B0 E1: gapOnGround).
+	* GGC_RA3_ATTACH_PICK_OLD=1: their bounding spheres' distance in 3D */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttachUpdate::ra3CloseToParent() const
 {
@@ -1135,7 +1169,7 @@ void RA3AttachUpdate::ra3HeightBack()
 /** (rules 4, M-36; R39B-20 / R39B-36, E1 + E3: 73B7F0) after its parent: to its position (USE_GEOMETRY: over its geometry's
 	* top; t22b: z + 17 over the Guardian tank); unless it is there, when that is 20 or more (XY) from where its last follow
 	* order sent it (none: its AI's goal) or its own height more than 1 off, its locomotor's height over the surface set to it,
-	* then a cmd 5 and a cmd 0 (source 2) there (STAND-IN as before: the cmd 5 only noted, ra3DupNote5). t22b-1 983: each
+	* then a cmd 5 and a cmd 0 (source 2) there (the cmd 0 takes the cmd 5's place at once: it is only noted, ra3DupNote5). t22b-1 983: each
 	* frame while it comes down (3 a frame); t22b-3 983: again each time 21.3 from the last as 988 drives on. Not parsed by
 	* ours: USE_PARENT_POSITION_ELEVATION, ParentStatusToCopy (none of Red Alert 3's repair drones has them) */
 //-------------------------------------------------------------------------------------------------
@@ -1421,8 +1455,8 @@ Bool RA3AttachUpdate::ra3Flags2On() const
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E214 12-08, 9-2a: R48B-2 3 / 7; 7980F0, E1) the parent chosen: with LEECH_DAMAGE_FROM_PARENT on its leech list (765410:
 	not itself, not twice; ATTACH_ABSORB), with ABSORB_ALL_DAMAGE too status 198 ABSORBED_DAMAGE on (never off: 7A9BE0 leaves it, as the
-	original's); the bounce's timer 0 and the parent's team as of now (ATTACH_FLAGS2). STAND-IN: the parent's SecondaryDamageTracker's +0x34
-	(the drone's id) not kept (its reader E0) */
+	original's); the bounce's timer 0 and the parent's team as of now (ATTACH_FLAGS2); the parent's SecondaryDamageTracker's +0x34
+	is this drone (7981CB E2) */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3Select( Object *target )
 {
@@ -1430,6 +1464,8 @@ void RA3AttachUpdate::ra3Select( Object *target )
 	Object *obj = getObject();
 	if (target == nullptr)
 		return;
+	if (ra3AttachedWhenChosen())
+		RA3WeaponStatuses::set(obj, "ATTACHED", TRUE);		// (7980F0 E1: status 102 from the choice on, on the way too)
 	if (d->ra3Bit(RA3AttachUpdateModuleData::RA3_LEECH_DAMAGE_FROM_PARENT) && ra3AbsorbOn())
 	{
 		RA3WeaponStatuses::ra3LeecherAdd(target, obj->getID());
@@ -1514,9 +1550,8 @@ static Bool ra3LeechHealOn()
 /** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: R48B-2 4; 7D2310 f 590-620 / 6F0B80 / 79EA10 / 78E360, E1): see the header. The hit is
 	the victim's as it came (before its armor); a leecher not there skipped; one whose DamageTypesToNotLeech has the hit's type or whose
 	DeathTypesToNotLeech its death skipped; one without 198 makes the hit delayed (+0x40 = 1.0 on the record: every one after it gets it
-	delayed too), delivered at the frame after next (STAND-IN: at its RA3WeaponStatuses update of frame f + 2; the original: f + 2's first
-	segment); one with 198 gets it (at once unless delayed) and the victim nothing more (no shield, no armor, no hit). A HEALING hit not
-	leeched (STAND-IN: the original's healing does not come through 7D2310's damage way, E0). The absorber dying of it: the rest is not given
+	delayed too), delivered at the frame after next (78E360 E1: its count goes 1, 0, -1; ours at its RA3WeaponStatuses update of frame f + 2); one with 198 gets it (at once unless delayed) and the victim nothing more (no shield, no armor, no hit). A HEALING hit is
+	leeched too (7D2310 E1: only UNRESISTABLE is not); GGC_RA3_LEECH_HEAL_OLD=1: not. The absorber dying of it: the rest is not given
 	back (the original's). (E260 12-14, the 51st round's: R51-64 = r51_result_E-cont2, 7D2341-7D2436: UNRESISTABLE (6) skipped, the two
 	64-bit masks of DamageTypesToNotLeech / DeathTypesToNotLeech, and 6F0B80, E2: the filter E1 -> E2, as ours) */
 //-------------------------------------------------------------------------------------------------
@@ -1565,7 +1600,7 @@ Bool RA3AttachUpdate::ra3LeechDamage( Object *victim, DamageInfo *damageInfo )
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 73BC40 / 7A9BE0, E1) whether it dies at this detach (reason 0 the parent gone
-	or dead, 1 healed, 3 out of its master's range / inside something (STAND-IN: the original's number E0), 4 a move order, 5 a
+	or dead, 1 healed, 3 out of its master's range (0 inside something: 7A9D30 E1), 4 a move order, 5 a
 	ForbiddenParentStatus / idle / unmanned): DIE_WHEN_DETACH_ALWAYS any; 0 with DIE_WHEN_PARENT_DIES_FROM_NOT_ME unless its last hit's death
 	was ParentDeathTypeToListenFor (listened); 1 with DIE_WHEN_DETACH_FROM_PARENT_HEAL; 5 with DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS, its death
 	ForbiddenParentStatusDieDeathType (the rest NORMAL); one of NoDieIfStatusActive on: held off (ra3DieLaterStep). Not dying: afterDetach.
@@ -1603,7 +1638,9 @@ UpdateSleepTime RA3AttachUpdate::ra3AfterDetach( Int reason, Bool listened )
 UpdateSleepTime RA3AttachUpdate::ra3ParentGone( Object *parent )
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
-	Bool listened = m_lastHitMine;
+	// (73BC40, E1) gone without a death: nobody to ask what hit it last, DIE_WHEN_PARENT_DIES_FROM_NOT_ME says nothing then.
+	// GGC_RA3_ATTACH_GONE_OLD=1: as it was seen last
+	Bool listened = m_lastHitMine || (parent == nullptr && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACH_GONE_OLD")));
 	if (parent && parent->getBodyModule())
 		if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
 			listened = d->m_ra3ParentDeath >= 0 && (Int)di->in.m_deathType == d->m_ra3ParentDeath;
@@ -1691,8 +1728,8 @@ void RA3AttachUpdate::ra3CopyStatus( Object *parent )
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 73B7F0, E1) STICK_TO_PARENT put on its parent (TELEPORT; GGC_RA3_ATTACH_MOVEGATE_OLD
 	=1 every STICK_TO_PARENT one): the bounce, ParentStatusToCopy, then when its place is not the parent's or (TELEPORT_AND_ALIGN_WITH_PARENT)
-	its facing is off (dot < 0.99): put there, with TELEPORT_AND_ALIGN_WITH_PARENT facing as the parent (the others keep their own). STAND-IN:
-	the point (70D990) the parent's position, as before */
+	its facing is off (dot < 0.99): put there, with TELEPORT_AND_ALIGN_WITH_PARENT facing as the parent (the others keep their own). The
+	point: ra3ComputeStickPos (70D990) */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3Stick( Object *parent )
 {
@@ -1701,7 +1738,7 @@ void RA3AttachUpdate::ra3Stick( Object *parent )
 	ra3BounceStep(parent);
 	ra3CopyStatus(parent);
 	Coord3D stickAt;
-	ra3ComputeStickPos(d, parent, stickAt);
+	ra3ComputeStickPos(d, obj, parent, stickAt);
 	const Coord3D *me = obj->getPosition();
 	const Bool moved = stickAt.x != me->x || stickAt.y != me->y || stickAt.z != me->z;
 	const Bool align = d->ra3Bit(RA3AttachUpdateModuleData::RA3_TELEPORT_AND_ALIGN_WITH_PARENT);
@@ -1748,16 +1785,29 @@ void RA3AttachUpdate::ra3EachUpdate( Object *parent )
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1): see the header */
 //-------------------------------------------------------------------------------------------------
+static Bool ra3AssignRunsAtOnce()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_AT_ONCE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
 void RA3AttachUpdate::ra3Assign( Object *target )
 {
 	if (target == nullptr)
 		return;
+	const Bool had = ra3HasParent();
 	m_ra3Assigned = target->getID();
 	claim(target, TRUE);
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 	if (ra3AttachLog())
 		fprintf(stderr, "[ra3att2] frame %u %u %s told to take %u %s\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
 			getObject()->getTemplate()->getName().str(), (unsigned)target->getID(), target->getTemplate()->getName().str());
+	if (!had && ra3AssignRunsAtOnce() && !getObject()->isEffectivelyDead())
+	{
+		m_ra3PickedAtOnce = 0;
+		update();
+		m_ra3PickedAtOnce = TheGameLogic->getFrame() + 1;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2024,7 +2074,7 @@ void RA3AttachUpdate::ra3AssignAtOnce( Object *target )
 {
 	const Bool had = ra3HasParent();
 	ra3Assign( target );
-	if (had || m_ra3Assigned == INVALID_ID || getObject()->isEffectivelyDead())
+	if (had || ra3AssignRunsAtOnce() || m_ra3Assigned == INVALID_ID || getObject()->isEffectivelyDead())
 		return;
 	ra3PickAssigned();
 	m_ra3PickedAtOnce = TheGameLogic->getFrame() + 1;

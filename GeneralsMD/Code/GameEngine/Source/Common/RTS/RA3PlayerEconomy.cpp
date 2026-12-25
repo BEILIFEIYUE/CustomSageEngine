@@ -20,6 +20,8 @@
 // Desc: Red Alert 3's player (RA3Player.h): what he may build, his radar and power, his difficulty
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "Common/PlayerList.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
@@ -29,6 +31,7 @@
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -131,13 +134,27 @@ GameDifficulty RA3Player::getPlayerDifficulty() const
 }
 
 //=============================================================================
+/// the slot he plays, -1 none. While the players are being made (their computers with them) the list does not know it yet: by his name
+Int RA3Player::slotOf( const Player *player )
+{
+	const Int known = ThePlayerList->getSlotIndex( player->getPlayerIndex() );
+	if (known >= 0 || TheGameInfo == nullptr)
+		return known;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = TheGameInfo->getConstSlot( i );
+		if (slot != nullptr && slot->isOccupied() &&
+				TheNameKeyGenerator->nameToKey( GameLogicExtension::current().getSlotPlayerName( *TheGameInfo, i ) ) == player->getPlayerNameKey())
+			return i;
+	}
+	return -1;
+}
+
+//=============================================================================
 /// Red Alert 3's difficulty (RA3AI::Difficulty, 3 brutal) of the slot he plays, else getPlayerDifficulty
 Int RA3Player::aiLevel() const
 {
-	const AsciiString name = TheNameKeyGenerator->keyToName( getPlayerNameKey() );
-	Int slot = -1;
-	if (sscanf( name.str(), "player%d", &slot ) != 1)
-		slot = -1;
+	const Int slot = slotOf( this );
 	const GameSlot *gs = TheGameInfo && slot >= 0 && slot < MAX_SLOTS ? TheGameInfo->getConstSlot( slot ) : nullptr;
 	return gs && gs->isAI() && gs->getAILevel() >= 0 ? gs->getAILevel() : (Int)getPlayerDifficulty();
 }

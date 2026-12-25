@@ -51,6 +51,7 @@ enum RA3NuggetTargetVerdict
 
 class RA3WeaponEffectNugget
 {
+	friend class RA3WeaponTemplate;		///< (78C800) asks its upgrades
 public:
 	virtual ~RA3WeaponEffectNugget() {}
 	virtual const char *getTypeName() const { return "Unhandled"; }
@@ -94,6 +95,9 @@ public:
 	/// (vt+76; 6DC290 for the kinds without one) the damage a shot of it does to one of that kind (nullptr: to anything) in that armour, by
 	/// the data alone: RA3ConquerMetrics
 	virtual Real estimateOnTemplate(const RA3ArmorTemplate *armor, const ThingTemplate *victim) const { return 0.0f; }
+
+	/// (vt+68, E1) how far round where it lands it works, from that owner
+	virtual Real reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const;
 
 	/// a ProjectileNugget (a ProjectileSelf weapon's split flight runs these at the landing, the others at the fire)
 	virtual Bool isProjectile() const { return FALSE; }

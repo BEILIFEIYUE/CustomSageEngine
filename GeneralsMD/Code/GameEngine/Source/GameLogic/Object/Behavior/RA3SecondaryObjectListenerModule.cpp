@@ -104,6 +104,15 @@ void RA3SecondaryObjectListenerModule::notifyPassengerChanged( Object *container
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3SecondaryObjectListenerModule::knows( const Object *victim ) const
+{
+	for (const RA3SecondaryObjectListenerModuleData::Entry &e : getRA3SecondaryObjectListenerModuleData()->m_entries)
+		if (e.filter && e.filter->matches(victim, getObject()))
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3SecondaryObjectListenerModule::onKill( const Object *victim )
 {
 	if (!passesSelfValidation())

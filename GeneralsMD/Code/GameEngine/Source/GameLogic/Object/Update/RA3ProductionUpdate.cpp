@@ -23,6 +23,7 @@
 #include "Common/BuildAssistant.h"
 #include "Common/CRCDebug.h"
 #include "Common/GameState.h"
+#include "Common/GameUtility.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
@@ -399,7 +400,8 @@ void RA3ProductionUpdate::noteLeftYard( const Object *yard, const AsciiString &q
 }
 
 /// 771BF0 -> 7243D0 (E1), after the updates, before what was destroyed goes: each one's door is free, the queue is shorter, the building no
-/// longer looks at work after the last; and its computer player hears of it (890BE0: the building and the queue)
+/// longer looks at work after the last; and its computer player hears of it (890BE0: the building and the queue). 7243D0 also calls 86BF60, slot +12 of
+/// whoever listens on CE9188: two do (86C040), the screen's texts (C7ECAC) and the radar (C894D8), and that slot of both is empty (6D8CF0)
 void RA3ProductionUpdate::settleQueues()
 {
 	std::vector<LeftEntry> left;
@@ -557,7 +559,7 @@ Bool RA3ProductionUpdate::queueRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 	entry->m_paid = upgradePriceAtOnce( upgrade, player, entry->m_paysAsBuilt );
 	if ( entry->m_paid > 0 )
 	{
-		player->getMoney()->withdraw( entry->m_paid );
+		RA3Player::pay( player, entry->m_paid );
 		RA3AIPlayer::notePayment( player, nullptr, TRUE, entry->m_paid );
 	}
 
@@ -590,6 +592,17 @@ Bool RA3ProductionUpdate::cancelRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (723F50) its price, once and for all: nothing for a BUILD_FOR_FREE; a PRODUCTION_COST of the building's divides it
+Int RA3ProductionUpdate::priceFor( const Object *factory, const ThingTemplate *what )
+{
+	const Int cost = hasKind( what, "BUILD_FOR_FREE" ) ? 0 : what->calcCostToBuild( factory->getControllingPlayer() );
+	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of( factory );
+	if ( pool == nullptr || !pool->has( SageAttributeModifierPool::PRODUCTION_COST ) )
+		return cost;
+	const Real part = pool->multiplier( SageAttributeModifierPool::PRODUCTION_COST );
+	return part == 0.0f ? 0x7FFFFFFF : (Int)( INT_TO_REAL( cost ) / part );
+}
+
 /// 723F50 (E1), for one unit: five of them (the player's shift) are five calls of the command's. It does not ask whether the
 /// player's buildings allow the unit: the update takes it off again (7BA770)
 Bool RA3ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, ProductionID productionID )
@@ -610,14 +623,7 @@ Bool RA3ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, Produc
 		return FALSE;
 	}
 
-	// its price, once and for all: nothing for a BUILD_FOR_FREE; a PRODUCTION_COST of the building's divides it
-	Int cost = hasKind( unitType, "BUILD_FOR_FREE" ) ? 0 : unitType->calcCostToBuild( player );
-	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of( us );
-	if ( pool != nullptr && pool->has( SageAttributeModifierPool::PRODUCTION_COST ) )
-	{
-		const Real part = pool->multiplier( SageAttributeModifierPool::PRODUCTION_COST );
-		cost = part == 0.0f ? 0x7FFFFFFF : (Int)( INT_TO_REAL( cost ) / part );
-	}
+	const Int cost = priceFor( us, unitType );
 
 	// a building with places for its units: one of them is kept for this one
 	Int door = DOOR_NONE_AVAILABLE;
@@ -657,7 +663,7 @@ Bool RA3ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, Produc
 	entry->m_paid = entry->m_paysAsBuilt ? 0 : cost;
 	if ( entry->m_paid > 0 )
 	{
-		player->getMoney()->withdraw( entry->m_paid );
+		RA3Player::pay( player, entry->m_paid );
 		RA3AIPlayer::notePayment( player, unitType, FALSE, entry->m_paid );
 	}
 
@@ -901,27 +907,55 @@ Bool RA3ProductionUpdate::mayWorkOnUnit( RA3ProductionEntry *entry )
 		return FALSE;
 	}
 
-	// (8451F0: allowed by the scripts, and of a UNIQUE_UNIT there is none yet)
-	if ( hasKind( us->getTemplate(), "IGNORE_CAN_NOT_BUILD" ) )
+	return mayBuildNow( us, unit );
+}
+
+/// 4E2C10 (E1): 0, its GameDependency holds for that building; else what of it does not
+Int RA3ProductionUpdate::conditionCodeOf( const Object *factory, const ThingTemplate *what )
+{
+	return ra3UnitDepCode( factory->getControllingPlayer(), factory, what );
+}
+
+/// 8451F0 (E1): allowed by the scripts, and of a UNIQUE_UNIT there is none yet
+Bool RA3ProductionUpdate::mayBuildNow( const Object *factory, const ThingTemplate *what )
+{
+	const Player *player = factory->getControllingPlayer();
+	if ( hasKind( factory->getTemplate(), "IGNORE_CAN_NOT_BUILD" ) )
 		return TRUE;
-	if ( !player->allowedToBuild( unit ) )
+	if ( !player->allowedToBuild( what ) )
 		return FALSE;
 	Int there = 0;
-	if ( hasKind( unit, "UNIQUE_UNIT" ) )
-		RA3Player::of( player )->ra3DepCountObjects( 1, &unit, &there, FALSE, FALSE );
+	if ( hasKind( what, "UNIQUE_UNIT" ) )
+		RA3Player::of( player )->ra3DepCountObjects( 1, &what, &there, FALSE, FALSE );
 	return there == 0;
 }
 
 /// 6F4C30: the frames it takes in all, by the player's rate and the building's PRODUCTION
-Int RA3ProductionUpdate::framesFor( const RA3ProductionEntry *entry ) const
+static Int framesAt( const Object *factory, Int frames )
 {
-	const Player *player = getObject()->getControllingPlayer();
-	const Int frames = entry->m_type == PRODUCTION_UNIT ? entry->m_objectToProduce->calcTimeToBuild( player )
-		: entry->m_ra3UpgradeToResearch->calcTimeToBuild( player );
-	const SageAttributeModifierPool *pool = ra3AttrModProductionOn() ? SageAttributeModifierPool::of( getObject() ) : nullptr;
+	const SageAttributeModifierPool *pool = ra3AttrModProductionOn() ? SageAttributeModifierPool::of( factory ) : nullptr;
 	if ( pool == nullptr || !pool->has( SageAttributeModifierPool::PRODUCTION ) )
 		return frames;
 	return (Int)( INT_TO_REAL( frames ) / pool->multiplier( SageAttributeModifierPool::PRODUCTION ) );
+}
+
+Int RA3ProductionUpdate::framesFor( const Object *factory, const ThingTemplate *what )
+{
+	return framesAt( factory, what->calcTimeToBuild( factory->getControllingPlayer() ) );
+}
+
+Int RA3ProductionUpdate::framesFor( const RA3ProductionEntry *entry ) const
+{
+	return entry->m_type == PRODUCTION_UNIT ? framesFor( getObject(), entry->m_objectToProduce )
+		: framesAt( getObject(), entry->m_ra3UpgradeToResearch->calcTimeToBuild( getObject()->getControllingPlayer() ) );
+}
+
+/// 70F440 (E1): MiscEvaEvents' BuildQueuePausedDueToFunds, to the player who watches. GGC_RA3_EVA_FUNDS_OLD=1: nothing said, as before
+void RA3ProductionUpdate::sayNoMoney( const Player *player )
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_EVA_FUNDS_OLD" );
+	if ( !Sage::tiberiumGame() && RA3Eva::get() != nullptr && player == rts::getObservedOrLocalPlayer() && !( old != nullptr && old[0] == '1' ) )
+		RA3Eva::get()->playRA3Misc( "BuildQueuePausedDueToFunds" );
 }
 
 /// 70F440 (E1): the next frame's part of it, paid for: what its share of the price (rounded up) has over what was paid. Not enough money
@@ -941,8 +975,11 @@ Bool RA3ProductionUpdate::payNextFrame( RA3ProductionEntry *entry, Real step )
 		Money *money = getObject()->getControllingPlayer()->getMoney();
 		const Int part = due - entry->m_paid;
 		if ( money->countMoney() < (UnsignedInt)part )
+		{
+			sayNoMoney( getObject()->getControllingPlayer() );
 			return FALSE;
-		money->withdraw( part, FALSE );
+		}
+		RA3Player::pay( getObject()->getControllingPlayer(), part, FALSE );
 		RA3AIPlayer::notePayment( getObject()->getControllingPlayer(), entry->m_objectToProduce, entry->m_type == PRODUCTION_UPGRADE, part );
 		entry->m_paid += part;
 	}
@@ -1135,12 +1172,14 @@ void RA3ProductionUpdate::makeUnit( RA3ProductionEntry *entry, ExitInterface *ex
 			at = *us->getPosition();
 			placed = TRUE;
 		}
-	Object *unit = TheThingFactory->newObject( what, player->getDefaultTeam() );
+	Object *unit = TheThingFactory->newObject( what, RA3Player::factoryTeam( us ) );
 	if ( unit == nullptr )
 	{
 		dropEntry( entry );
 		return;
 	}
+	if ( placed && RA3Pathfinder::get() != nullptr )
+		RA3Pathfinder::get()->ra3ClaimBirthPlace( unit, at );		// (7BAFF9: 73E390 is given the place)
 	// (7BA770, E1) made with status 149: on till it is out on its path (7F5C30) or takes off (8006A0). GGC_RA3_MADE149_OLD=1: not, as before
 	const char *no149 = GGC_LOGIC_ENV("GGC_RA3_MADE149_OLD");
 	if ( Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( no149 != nullptr && no149[0] == '1' ) )
@@ -1292,7 +1331,7 @@ Bool RA3ProductionUpdate::cancelUpgrade( RA3ProductionEntry *production )
 	const Bool ofPlayer = upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER;
 	if ( ofPlayer && !player->hasRA3UpgradeInProduction( upgrade ) )
 		return FALSE;
-	player->getMoney()->deposit( production->m_paid, TRUE, FALSE );
+	RA3Player::payBack( player, production->m_paid, TRUE, FALSE );
 	dropEntry( production );
 	if ( ofPlayer )
 		player->removeRA3Upgrade( upgrade );
@@ -1308,7 +1347,7 @@ Bool RA3ProductionUpdate::cancelUnitCreate( RA3ProductionEntry *production )
 	if ( !ownStepsOn() )
 		return cancelUnitCreateOld( production );
 	Player *player = getObject()->getControllingPlayer();
-	player->getMoney()->deposit( production->m_paid, TRUE, FALSE );
+	RA3Player::payBack( player, production->m_paid, TRUE, FALSE );
 	if ( TheEva )
 		RA3Eva::get()->playRA3Of( production->m_objectToProduce, "buildCancelled", player );
 	if ( SkirmishAI *brain = leavesLate() ? brainOf( getObject() ) : nullptr )		// (88E7F0, 88E7B0)

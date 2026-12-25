@@ -58,6 +58,7 @@ public:
 	Bool m_forceFXToVictim = FALSE;	///< ForceFXPositionToVictim: another victim of its blast hit at its own position
 	Bool m_notifyPreDamagePos = FALSE;	///< NotifyObserversOnPreDamageEffectPosition
 	AsciiString m_underAttackEva;	///< UnderAttackOverrideEvaEvent
+	AsciiString m_victimRevealer;	///< VictimShroudRevealer
 	Bool m_underAttackSilent = FALSE;	///< its weapon's ShouldPlayUnderAttackEvaEvent is false
 	Int m_subType = 0;				///< DamageSubType
 	Real m_maxHeight = -1.0f;		///< DamageMaxHeight (-1: none)
@@ -72,6 +73,7 @@ public:
 	/// (742A60) whose shield caught the shot that goes off now: its blast is his alone; nullptr: none did
 	static Object *shieldOwnerOf(const RA3WeaponHitContext &hit);
 	static Bool logDamage();	///< GGC_RA3_DAMAGE=1: every hit in the log (prints only)
+	static Bool isOfALandedShot(const DamageInfo *damageInfo);	///< the damage being dealt now is a projectile's where it lands
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
@@ -80,6 +82,8 @@ protected:
 	Real scaled(Real amount, const Object *victim, const Object *source) const;
 	/// (0x75B330) its damage on one victim
 	void deal(const RA3WeaponHitContext &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges = TRUE) const;
+	/// (75BBF0) VictimShroudRevealer: whoever is hit sees where the one that did it is, by an object of his there
+	void revealAttacker(const RA3WeaponHitContext &hit, const Object *victim) const;
 	/// (6F98D0) what the blast itself shows: the shot's own effect, or that on the ground
 	void showBlast(const RA3WeaponHitContext &hit) const;
 	/// (vt+92's place) before one victim's damage, whole but for its armour: the damage over time's record

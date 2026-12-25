@@ -51,6 +51,13 @@ Bool ra3FlingPrimaryOn()
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_FLING_PRIMARY_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
+/// GGC_RA3_FLING_THROWER_OLD=1: round the second place when there is one, for the thrower's player's own team, with the thrower as its producer, and thrown as
+/// late as InitialDelay says whatever it is
+Bool ra3FlingThrowerOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_FLING_THROWER_OLD");
+	return ra3FlingPrimaryOn() && !(v != nullptr && v[0] == '1');
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -89,8 +96,14 @@ Object *RA3FlingObjectNugget::create(const Object *primaryObj, const Coord3D *pr
 		: ThePlayerList->getNeutralPlayer()->getDefaultTeam();
 
 	const Coord3D &target = secondary ? *secondary : *primary;
-	if (ra3FlingPrimaryOn())
+	if (ra3FlingPrimaryOn() && !ra3FlingThrowerOn())
 		return createRetail(tt, team, primaryObj, target);
+	if (ra3FlingPrimaryOn())
+	{
+		// (75D740, E1) round the first place alone; for the very team whoever throws it is in
+		Team *own = primaryObj != nullptr ? const_cast<Object *>(primaryObj)->getTeam() : nullptr;
+		return createRetail(tt, own != nullptr ? own : team, primaryObj, *primary);
+	}
 
 	Object *first = nullptr;
 	for (Int i = 0; i < m_count; ++i)
@@ -118,6 +131,13 @@ Object *RA3FlingObjectNugget::create(const Object *primaryObj, const Coord3D *pr
 			first = obj;
 	}
 	return first;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (714970, 75D740, E2) the place the shot went to is the one it throws round
+Object *RA3FlingObjectNugget::createForShotAt(const Object *shooter, const Coord3D &from, const Coord3D &place, Real angle) const
+{
+	return ra3FlingThrowerOn() ? create(shooter, &place, nullptr, angle) : create(shooter, &from, &place, angle);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -154,10 +174,18 @@ Object *RA3FlingObjectNugget::createRetail(const ThingTemplate *tt, Team *team, 
 			to.x += DETMATH_cosf(la) * ld;
 			to.y += DETMATH_sinf(la) * ld;
 		}
-		obj->setProducer(primaryObj);
-		obj->setPosition(&from);
+		const Bool thrower = ra3FlingThrowerOn();
+		if (!thrower)
+			obj->setProducer(primaryObj);
+		obj->setPosition(&from);		// (it does not know who threw it)
 		obj->setOrientation(DETMATH_atan2f(to.y - from.y, to.x - from.x));
-		launchFlungObject(obj, to);
+		// (75D740's end, 757840; E1) without a ProjectileUpdate it is thrown at once, InitialDelay or not, as high as Height says; whether it dies as it
+		// lands is its own physics' KillWhenRestingOnGround
+		RA3PhysicsBehavior *physics = thrower && RA3ProjectileUpdate::of(obj) == nullptr ? RA3PhysicsBehavior::of(obj) : nullptr;
+		if (physics != nullptr)
+			physics->ra3LaunchCurve(to, m_height, m_speed, nullptr, nullptr);
+		else
+			launchFlungObject(obj, to);
 		if (!first)
 			first = obj;
 	}

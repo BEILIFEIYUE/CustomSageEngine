@@ -21,6 +21,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/ActionManager.h"
 #include "Common/BitFlagsIO.h"
 #include "Common/CRCDebug.h"
 #include "Common/DamageFX.h"
@@ -63,6 +64,7 @@
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3BuildingDestruction.h"
 #include "GameLogic/Module/RA3HitReactionBehavior.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -72,6 +74,8 @@
 #include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
+#include "GameLogic/RA3Weapon/RA3DamageNugget.h"
+#include "GameLogic/RA3AIData.h"
 #include "Common/SageGame.h"
 #include "WWMath/DetMath.h"
 
@@ -126,7 +130,8 @@ void ra3Retaliate(Object *obj, Object *damager)
 	const RA3AIUpdateInterface *stances = RA3AIUpdateInterface::fromAI(ai);
 	if (!stances->ra3StancesApply() || stances->getRA3Stance() != RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE || !damager)
 		return;
-	switch (obj->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, damager, CMD_FROM_PLAYER))
+	switch (RA3WeaponSet::ra3AbleSetGateOn() ? TheActionManager->getCanAttackObject(obj, damager, CMD_FROM_PLAYER, ATTACK_NEW_TARGET)
+		: obj->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, damager, CMD_FROM_PLAYER))
 	{
 		case ATTACKRESULT_POSSIBLE:
 		case ATTACKRESULT_POSSIBLE_AFTER_MOVING:
@@ -225,14 +230,23 @@ Real RA3ActiveBody::computeArmorStep(const Object *obj, const RA3Armor &curArmor
 }
 
 //-------------------------------------------------------------------------------------------------
+/// the height a building has as rubble
+static void lowerToRubble(Object *obj)
+{
+	if (!obj->isKindOf(KINDOF_STRUCTURE))
+		return;
+	const Real own = obj->getTemplate()->getStructureRubbleHeight();
+	obj->setGeometryInfoZ(own > 0.0f ? own : SageUnitAISettings::get().m_defaultStructureRubbleHeight);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (77DE00, 77DD90, E1) a building that is rubble: its height, its place on the path grid, what it had learned, and nothing
 	* collides with it. Again each time its health changes while it is rubble */
 void RA3ActiveBody::applyStructureRubbleTransition(Object *obj)
 {
 	if (!obj || !obj->isKindOf(KINDOF_STRUCTURE))
 		return;
-	const Real own = obj->getTemplate()->getStructureRubbleHeight();
-	obj->setGeometryInfoZ(own > 0.0f ? own : SageUnitAISettings::get().m_defaultStructureRubbleHeight);
+	lowerToRubble(obj);
 	if (!RA3BuildabilityGrid::keepsClassifiedWhenDead(obj))
 	{
 		Pathfinder *grid = TheAI->pathfinder();
@@ -383,6 +397,122 @@ void RA3ActiveBody::playObjectDamageFX(UnsignedInt damageFX, Int fxType, Real am
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6024E0, E1) the number of DamageFXType DEFAULT. GGC_RA3_HURT_DEFAULT_OLD=1, and the other games: 0
+static Int defaultHurtType()
+{
+	static const char *const old = getenv("GGC_RA3_HURT_DEFAULT_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? -1 : 0;
+}
+
+Bool RA3ActiveBody::ownHurtFX()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HURT_FX_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+namespace
+{
+/// the group of that DamageFXType, else the DEFAULT one
+Sage::XmlView hurtGroup(const Sage::XmlView &fx, Int type)
+{
+	Sage::XmlView any;
+	for (const Sage::XmlView &g : fx.list("FXGroup"))
+	{
+		const Int its = g.integer("Type");
+		if (its == type)
+			return g;
+		if (its == defaultHurtType() && !any.valid())
+			any = g;
+	}
+	return any;
+}
+
+/** 602540 (E2): nothing for a hit that dealt nothing. From an attacker on the ground, by the angle between where the victim faces and the
+	* attacker: over 135 degrees RearFX, over 45 SideFX; else MajorFX from Amount on, else MinorFX. What a group lacks is passed over. An
+	* attacker of the highest rank looks among the Veteran ones first. (Retail reads TopFX nowhere) */
+UnsignedInt hurtList(const Sage::XmlView &group, Real dealt, const Object *attacker, const Object *victim)
+{
+	if (dealt == 0.0f)
+		return 0;
+	const char *side = nullptr;
+	static const Int s_airborne = RA3WeaponStatuses::statusIndex("AIRBORNE_TARGET");
+	if (attacker != nullptr && victim != nullptr && !attacker->isAirborneTarget() && !RA3WeaponStatuses::isOn(attacker, s_airborne))
+	{
+		const Real dx = attacker->getPosition()->x - victim->getPosition()->x, dy = attacker->getPosition()->y - victim->getPosition()->y;
+		const Real turn = dx == 0.0f && dy == 0.0f ? 0.0f : fabsf(normalizeAngle(DETMATH_atan2f(dy, dx) - victim->getOrientation()));
+		side = turn > 0.75f * PI ? "RearFX" : turn > 0.25f * PI ? "SideFX" : nullptr;
+	}
+	const RA3ExperienceTracker *rank = attacker != nullptr ? RA3ObjectExtension::experienceTracker(attacker) : nullptr;
+	const Int HIGHEST = 4;
+	const Bool major = dealt >= group.real("Amount");
+	for (Int veteran = rank != nullptr && rank->getCurrentRank() == HIGHEST ? 1 : 0; veteran >= 0; --veteran)
+		for (const char *field : { side, major ? "MajorFX" : nullptr, "MinorFX" })
+			if (field != nullptr)
+				if (const UnsignedInt id = group.id((std::string(veteran ? "Veteran" : "") + field).c_str()))
+					return id;
+	return 0;
+}
+
+/// at a place, facing the way the hit goes
+void showHurt(UnsignedInt list, const Coord3D &from, const Coord3D &to, const Coord3D &at)
+{
+	Matrix3D turned(true);
+	turned.Rotate_Z(DETMATH_atan2f(to.y - from.y, to.x - from.x));
+	turned.Set_Translation(Vector3(at.x, at.y, at.z));
+	SageFXListStore::playFXListById(list, &at, &turned, nullptr, nullptr, nullptr);
+}
+}
+
+/** 72F410, 60F310 (E1): not the same type again before its ThrottleTime is over. A shot's hit is shown where the shot is, facing the victim
+	* (nowhere when the shot is gone); another's at the hit's point, facing from the attacker to it; without a point or an attacker on the
+	* victim itself. (Not here: 60F310 marks the shot's module, +153, which nothing in 1.12 was found to read) */
+void RA3ActiveBody::playHurtFX(UnsignedInt damageFX, Real dealt, const Object *attacker, const Object *victim, UnsignedInt &nextFrame, Int &lastType)
+{
+	const Int type = RA3DamageHitScope::currentDamageFXType();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (type == lastType && now < nextFrame)
+		return;
+	SageAssetManager *mgr = TheSageAssetManager ? SageAssetManager::forEngineName(victim->getTemplate()->getName().str()) : nullptr;
+	if (mgr == nullptr)
+		return;
+	Sage::ScopedGame sg(mgr->game());
+	const Sage::XmlLayout *layout = Sage::structLayout();
+	const Sage::XmlView fx = layout != nullptr ? Sage::XmlView::of(mgr->find(Sage::hash("DamageFX"), damageFX), *layout) : Sage::XmlView();
+	const Sage::XmlView group = fx.valid() ? hurtGroup(fx, type) : Sage::XmlView();
+	const UnsignedInt list = group.valid() ? hurtList(group, dealt, attacker, victim) : 0;
+	if (list == 0)
+		return;
+	lastType = type;
+	nextFrame = now + (UnsignedInt)(group.real("ThrottleTime") * LOGICFRAMES_PER_SECOND);
+	const ObjectID shotID = RA3DamageHitScope::currentShot();
+	const Coord3D *point = RA3DamageHitScope::currentPoint();
+	const char *how = "on it";
+	if (attacker != nullptr && (shotID != INVALID_ID || attacker->isKindOf(KINDOF_PROJECTILE)))
+	{
+		const Object *shot = shotID != INVALID_ID ? TheGameLogic->findObjectByID(shotID) : attacker;
+		how = shot != nullptr ? "at the shot" : "nowhere";
+		if (shot != nullptr)
+			showHurt(list, *shot->getPosition(), *victim->getPosition(), *shot->getPosition());
+	}
+	else if (attacker != nullptr && point != nullptr && (point->x != 0.0f || point->y != 0.0f || point->z != 0.0f))
+	{
+		how = "at the point";
+		showHurt(list, *attacker->getPosition(), *point, *point);
+	}
+	else
+		SageFXListStore::playFXListById(list, victim->getPosition(), victim->getTransformMatrix(), victim, nullptr, attacker);
+	static const Bool log = getenv("GGC_RA3_DAMAGEFX") != nullptr;
+	if (log)
+	{
+		const Sage::Asset *its = TheSageAssetManager->find(Sage::hash("FXList"), list);
+		fprintf(stderr, "[ra3damagefx] frame %u %s hurt (type %d, %.0f) by %s: %s %s\n", now, victim->getTemplate()->getName().str(), (int)type,
+			dealt, attacker ? attacker->getTemplate()->getName().str() : "-", its ? its->instanceName() : "-", how);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6F98D0 is told by RA3DamageNugget::showBlast) GroundDamageFX counts as a hit that dealt 1, at the hit's point, facing from the shooter to
+	* it, each time: it has no throttle. GGC_RA3_HURT_FX_OLD=1: by the nugget's Damage, turned back to the shooter, throttled */
 void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *source, const Coord3D &pos)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_GROUND_DAMAGE_FX_OLD");
@@ -391,6 +521,9 @@ void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *so
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return;
 	if (!TheSageAssetManager || fxType < 0)
+		return;
+	const Bool own = ownHurtFX();
+	if (own && source == nullptr)
 		return;
 	SageAssetManager *mgr = source ? SageAssetManager::forEngineName(source->getTemplate()->getName().str()) : nullptr;
 	if (!mgr)
@@ -412,13 +545,19 @@ void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *so
 		const Int type = g.integer("Type");
 		if (type == fxType && !group.valid())
 			group = g;
-		if (type == 0 && !fallback.valid())
+		if (type == defaultHurtType() && !fallback.valid())
 			fallback = g;
 	}
 	if (!group.valid())
 		group = fallback;
 	if (!group.valid())
 		return;
+	if (own)
+	{
+		if (const UnsignedInt list = hurtList(group, 1.0f, source, nullptr))
+			showHurt(list, *source->getPosition(), pos, pos);
+		return;
+	}
 	static UnsignedInt s_nextGroundFXFrame = 0;
 	static Int s_lastGroundFXType = -1;
 	static ObjectID s_lastGroundFXSource = INVALID_ID;
@@ -540,7 +679,9 @@ void RA3ActiveBody::setCorrectDamageState()
 {
 	const BodyDamageType before = m_curDamageState;
 	m_curDamageState = calcBodyDamageState(m_currentHealth, m_maxHealth);
-	if (m_curDamageState == BODY_RUBBLE)
+	if (m_curDamageState == BODY_RUBBLE && before == BODY_RUBBLE && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_ONCE_OLD")))
+		lowerToRubble(getObject());		// (the rest of it was done as it became rubble)
+	else if (m_curDamageState == BODY_RUBBLE)
 		applyStructureRubbleTransition(getObject());	// (a building only)
 	else if (before == BODY_RUBBLE)
 		backFromRubble(getObject());
@@ -616,6 +757,11 @@ void RA3ActiveBody::doDamageFX(const DamageInfo *damageInfo)
 	if (type < 0 || !effects || !TheGlobalData->m_ra3Only)
 		return;
 	const Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+	if (ownHurtFX())
+	{
+		playHurtFX(effects, damageInfo->out.m_actualDamageDealt, source, getObject(), m_nextRA3DamageFXFrame, m_lastRA3DamageFXType);
+		return;
+	}
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
 	Coord3D where;
 	const Bool placed = !source && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1') &&
@@ -794,7 +940,8 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 	validateArmorAndDamageFX();
 	// UNRESISTABLE hurts what the scripts made indestructible, too
 	const Bool untouched = m_indestructible && !(type == DAMAGE_UNRESISTABLE && RA3Scripts::checkedOpsOn());
-	if (untouched ? !effectOnTheDead : RA3BridgeBuilderBehavior::passDamage(obj, damageInfo))
+	if (untouched && !RA3BridgeBuilderBehavior::asksPartsFirst() ? !effectOnTheDead
+		: RA3BridgeBuilderBehavior::passDamage(obj, damageInfo) || (untouched && !effectOnTheDead))
 		return;
 	const Bool spared = untouched || obj->isEffectivelyDead();
 	if (spared && effectOnTheDead)
@@ -853,6 +1000,14 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 				if (DamageModuleInterface *d = (*m)->getDamage())
 					d->onDamage(damageInfo);
+			// (768FF0, 74D930, E1) the trackers are damage modules too: the amount sent, before the armor
+			if (RA3AI::trackAnyDamage())
+			{
+				// (74D930, E1) by the weapon too; of a projectile that lands only the warhead is known here: any of that shooter's
+				const Bool landed = RA3DamageNugget::isOfALandedShot(damageInfo);
+				RA3AI::noteDamage(obj, damageInfo->in.m_sourceID, landed ? nullptr : RA3DamageWeaponScope::current(), damageInfo->in.m_amount, !landed,
+					landed || RA3DamageWeaponScope::current() != nullptr);
+			}
 			RA3HitReactionBehavior::ra3HitReaction(obj, damageInfo);
 		}
 		if (m_curDamageState != oldState)

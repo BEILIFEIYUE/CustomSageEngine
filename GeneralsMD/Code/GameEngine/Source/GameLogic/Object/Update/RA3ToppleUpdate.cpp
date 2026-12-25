@@ -48,6 +48,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameLogic/RA3Scripts.h"
 #include "WWMath/DetMath.h"
 
 namespace
@@ -200,7 +201,10 @@ void RA3ToppleUpdate::applyTopplingForce(const Coord3D *toppleDirection, Real to
 	m_angularAcceleration = d->m_initialAccelPercent * toppleSpeed;
 	m_toppleDirection = *toppleDirection;
 	m_toppleDirection.normalize();
-	TheScriptEngine->adjustToppleDirection(obj, &m_toppleDirection);
+	if (RA3Scripts::ownsTeamScripts())
+		RA3Scripts::turnToppling(*obj, m_toppleDirection);
+	else
+		TheScriptEngine->adjustToppleDirection(obj, &m_toppleDirection);
 
 	const Real facing = normalizeAngle(obj->getOrientation());
 	Real way = normalizeAngle(DETMATH_atan2(m_toppleDirection.y, m_toppleDirection.x));

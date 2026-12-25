@@ -222,6 +222,8 @@ public:
 	}
 
 	virtual Int getUpdatePhaseSlot() const { return 2; }
+	/// (Red Alert 3) it runs while its object is TEMPORARILY_BUSY, a disabled type getDisabledTypesToProcess has no bit for
+	virtual Bool worksWhileBusy() const { return getDisabledTypesToProcess() == DISABLEDMASK_ALL; }
 	UPDATEMODULE_FRIEND_DECLARATOR Int friend_getPhaseArray() const { return m_phaseArray; }
 	UPDATEMODULE_FRIEND_DECLARATOR void friend_setPhaseArray(Int a) { m_phaseArray = (Char)a; }
 

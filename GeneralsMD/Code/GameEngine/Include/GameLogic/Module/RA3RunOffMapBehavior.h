@@ -43,13 +43,14 @@ public:
 
 	static RA3RunOffMapBehavior *of(const Object *obj);
 	void triggerRunOffMap();
+	void leaveTo( const Coord3D &to ) { leaveNow( &to ); }	///< (7A2790 with a place)
 	/// (Command & Conquer 3 1.9: 65BCDE, a place given) FLEE_OFF_MAP: it moves there, past the edge too, and is taken away
 	void runOffMapTo( const Coord3D &to );
 
 	virtual UpdateSleepTime update() override;
 
 private:
-	void leaveNow();
+	void leaveNow( const Coord3D *to = nullptr );
 
 	Bool m_triggered = FALSE;
 	Bool m_orderIssued = FALSE;

@@ -1,0 +1,23 @@
+# 95_2 (JET_STEPS_ASIDE; the jets' own +512, 70BC90, E1): a jet that is parked, comes down or takes off is not told to step aside. Two Vindicators on
+# their pads; tanks drive to and fro along the airfield and into its edge. Neither jet moves nor takes off.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near af -160 0 facing 0
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near af 0 -160 facing 90
+2: af produce AlliedAntiGroundAircraft 2
+600: find v1 AlliedAntiGroundAircraft near af 0 0
+600: expect v1 height < 8
+600: measure v1
+605: h1 move near af 160 0
+605: h2 move near af 0 160
+700: h1 move near af 0 0
+700: h2 move near af 40 40
+every 10: within 600 900 report v1 h1 h2
+900: expect v1 moved < 1
+900: expect v1 height < 8
+905: quit

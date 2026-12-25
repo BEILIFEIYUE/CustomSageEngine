@@ -123,6 +123,10 @@ private:
 	Bool m_hasTarget = FALSE;					///< (+125)
 	void endMovement();
 	void ra3Contact(Object *other);
+	/// (7C8940) before its target is asked for: a frozen one it runs into is crushed, and one that is SHRUNK dies at a building. TRUE: that was all
+	Bool ra3Shatters(Object *other);
+	void ra3Listen(Bool on);			///< (7C8380's end) what it touches counts from its start on, whatever it goes to, until its end (7B58F0)
+	Bool m_ra3Listens = FALSE;			///< as its state says; not saved
 	void ra3Arm(Bool on);
 	static Int s_ra3Rams;
 

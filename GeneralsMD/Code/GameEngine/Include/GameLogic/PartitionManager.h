@@ -303,6 +303,7 @@ private:
 	Real													m_loTerrainZ;			///< lowest terrain-pt in this cell
 	Real													m_hiTerrainZ;			///< highest terrain-pt in this cell
 #endif
+	static CellShroudStatus			s_neverSeen;				///< see setNeverSeenStatus
 	Int														m_threatValue[MAX_PLAYER_COUNT];
 	Int														m_cashValue[MAX_PLAYER_COUNT];
 	Short													m_coiCount;					///< number of COIs in this cell.
@@ -334,6 +335,8 @@ public:
 	void addShrouder( Int playerIndex );
 	void removeShrouder( Int playerIndex );
 	CellShroudStatus getShroudStatusForPlayer( Int playerIndex ) const;
+	/// what a cell counts as for a player who has never looked at it: SHROUDED unless a game's manager says otherwise
+	static void setNeverSeenStatus( CellShroudStatus status ) { s_neverSeen = status; }
 
 	// @todo: All of these are inline candidates
 	UnsignedInt getThreatValue( Int playerIndex );
@@ -607,6 +610,8 @@ class PartitionFilter
 {
 public:
 	virtual Bool allow(Object *objOther) = 0;
+	/// OpenCNC (Red Alert 3's +12): its query is to find the map's props too. Asked by RA3PartitionManager only
+	virtual Bool takesProps() const { return FALSE; }
 #if defined(RTS_DEBUG)
 	virtual const char* debugGetName() = 0;
 #endif

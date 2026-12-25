@@ -77,6 +77,7 @@
 #include <cmath>
 #include "WWMath/DetMath.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Orders.h"
 
 namespace
 {
@@ -371,7 +372,10 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 				Coord3D downGoal = *obj->getPosition();
 				downGoal.z = TheTerrainLogic->getGroundHeight(downGoal.x, downGoal.y);
 				if (ai != nullptr)
-					ai->aiMoveToPosition(&downGoal, CMD_FROM_PLAYER);
+					{
+						const RA3Orders::AsCommand asCommand;	// (7CFE10 -> 787500)
+						ai->aiMoveToPosition(&downGoal, CMD_FROM_PLAYER);
+					}
 				phys->ra3StartLocomotorDescent(downGoal);
 				if (m_orientToMoveDest)
 					obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
@@ -394,9 +398,15 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 				goal.z = TheTerrainLogic->getGroundHeight(goal.x, goal.y);
 			}
 			if (m_evacuateAndExit)
-				ai->aiMoveToAndEvacuateAndExit(&goal, CMD_FROM_AI);
+				{
+					const RA3Orders::AsCommand asCommand;	// (7CFE10 -> 787500)
+					ai->aiMoveToAndEvacuateAndExit(&goal, CMD_FROM_AI);
+				}
 			else
-				ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
+				{
+					const RA3Orders::AsCommand asCommand;	// (7CFE10 -> 787500)
+					ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
+				}
 		}
 		if (m_orientToMoveDest)
 			obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
@@ -516,7 +526,7 @@ void RA3CreateObjectNugget::configureCreatedObject(
 			ra3Vel.y += front.y * scale;
 			ra3Vel.z += front.z * scale;
 		}
-		RA3ShipSlowDeathBehavior::ra3WreckInherit(obj, sourceObj);
+		RA3ShipSlowDeathBehavior::ra3WreckInherit(obj, sourceObj, m_velocityScale);
 	}
 
 	// (7BF320, E1) BUILDING_CHUNKS: out the way its Offset points, on the level, VelocityScale times DispositionIntensity.
@@ -785,11 +795,11 @@ Object *RA3CreateObjectNugget::reallyCreate(
 
 	Team *ownerTeam = (ThePlayerList && ThePlayerList->getNeutralPlayer()) ? ThePlayerList->getNeutralPlayer()->getDefaultTeam() : nullptr;
 	if (sourceObj && sourceObj->getControllingPlayer())
-		ownerTeam = sourceObj->getControllingPlayer()->getDefaultTeam();
+		ownerTeam = RA3Player::madeTeam(sourceObj);
 	if (!m_destinationPlayer.isEmpty() && ThePlayerList)
 	{
 		if (Player *destP = ThePlayerList->findPlayerWithNameKey(NAMEKEY(m_destinationPlayer)))
-			ownerTeam = destP->getDefaultTeam();
+			ownerTeam = RA3Player::givenTeam(destP);
 	}
 
 	Coord3D wpPos;
@@ -808,6 +818,8 @@ Object *RA3CreateObjectNugget::reallyCreate(
 	{
 		if (partition != nullptr && pos != nullptr)
 			partition->madeAt(obj, *pos);
+		if (RA3Pathfinder::get() != nullptr && pos != nullptr)
+			RA3Pathfinder::get()->ra3ClaimBirthPlace(obj, *pos);
 	};
 
 	Object *container = nullptr;

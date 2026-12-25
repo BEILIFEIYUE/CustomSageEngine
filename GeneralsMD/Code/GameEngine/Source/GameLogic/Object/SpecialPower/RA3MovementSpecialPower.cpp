@@ -24,7 +24,9 @@
 
 #include "Common/SageGame.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Module/RA3MovementSpecialPower.h"
 
 #include "Common/BitFlagsIO.h"
@@ -34,6 +36,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/Damage.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -264,8 +267,20 @@ void RA3MovementSpecialPower::ra3Bounce()
 }
 
 //-------------------------------------------------------------------------------------------------
+static Int s_ra3Listeners = 0;		///< how many are on their way: without one no contact is looked at
+
+void RA3MovementSpecialPower::ra3Listen( Bool on )
+{
+	if (on != m_ra3Listens)
+		s_ra3Listeners += on ? 1 : -1;
+	m_ra3Listens = on;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3MovementSpecialPower::ra3Arm( Bool on )
 {
+	if (!on)
+		ra3Listen(FALSE);
 	if (on == m_ra3Counted)
 		return;
 	m_ra3Counted = on;
@@ -287,18 +302,60 @@ void RA3MovementSpecialPower::ra3Arm( Bool on )
 //-------------------------------------------------------------------------------------------------
 void RA3MovementSpecialPower::ra3OnContact( Object *obj, Object *other )
 {
-	if (s_ra3Rams <= 0 || obj == nullptr || other == nullptr || obj == other)
+	if ((s_ra3Rams <= 0 && s_ra3Listeners <= 0) || obj == nullptr || other == nullptr || obj == other)
 		return;
 	static const NameKeyType key = NAMEKEY("RA3MovementSpecialPower");
 	RA3MovementSpecialPower *ram = static_cast<RA3MovementSpecialPower *>(obj->findUpdateModule(key));
-	if (ram != nullptr && ram->m_ra3Counted)
+	if (ram == nullptr || (ram->m_ra3Listens && ram->ra3Shatters(other)))
+		return;
+	if (ram->m_ra3Counted)
 		ram->ra3Contact(other);
+}
+
+//-------------------------------------------------------------------------------------------------
+static void dieWhole( Object *victim, DamageType how, DeathType death, ObjectID by )
+{
+	DamageInfo blow;
+	blow.in.m_damageType = how;
+	blow.in.m_deathType = death;
+	blow.in.m_sourceID = by;
+	blow.in.m_amount = victim->getBodyModule() != nullptr ? victim->getBodyModule()->getMaxHealth() : 0.0f;
+	blow.in.m_kill = TRUE;
+	victim->attemptDamage( &blow );
+}
+
+/// GGC_RA3_RAM_FROZEN_OLD=1: neither
+Bool RA3MovementSpecialPower::ra3Shatters( Object *other )
+{
+	Object *obj = getObject();
+	if (m_state != STATE_MOVING || obj->isEffectivelyDead() || other->isEffectivelyDead()
+		|| !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_RAM_FROZEN_OLD") ))
+		return FALSE;
+	if (RA3WeaponStatuses::isOn( other, "UNDER_FROZEN" ))
+	{
+		const Bool wasTarget = other->getID() == m_target;
+		dieWhole( other, DAMAGE_CRUSH, DEATH_CRUSHED, obj->getID() );
+		if (wasTarget && m_ticks > 0)
+			stopMoving();
+		else if (wasTarget)
+			endMovement();
+		return TRUE;
+	}
+	if (RA3WeaponStatuses::isOn( obj, "SHRUNK" ) && other->isKindOf( KINDOF_STRUCTURE ))
+	{
+		const Int explosive = DamageTypeFlags::getSingleBitFromName( "EXPLOSIVE" );
+		dieWhole( obj, explosive >= 0 ? static_cast<DamageType>(explosive) : DAMAGE_EXPLOSION, DEATH_EXPLODED, INVALID_ID );
+		return TRUE;
+	}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3MovementSpecialPower::ra3Contact( Object *other )
 {
 	Object *obj = getObject();
+	if (ra3Shatters( other ))
+		return;
 	if (m_state != STATE_MOVING || other->getID() != m_target || obj->isEffectivelyDead())
 		return;
 	if (ra3RamContactPairOn())
@@ -387,6 +444,7 @@ Bool RA3MovementSpecialPower::initiateIntentToDoSpecialPower( const RA3SpecialPo
 	m_ra3Hits = 0;
 	ra3Arm(d->m_targeted && targetObj != nullptr && ra3RamCollideFireOn());
 	m_ra3Fire = m_ra3Counted;
+	ra3Listen(TRUE);
 	apply(TRUE);
 	markSpecialPowerTriggered(&m_targetPos);
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
@@ -482,11 +540,18 @@ void RA3MovementSpecialPower::startMoving( const Object *targetObj, const Coord3
 		if (m_hasTarget && !(target->isKindOf(KINDOF_STRUCTURE) && nearestContactPoint(target, *obj->getPosition(), at)))
 			RA3Orders::aiMoveToObject(ai, RA3Orders::ORIGIN_ABILITY, target, CMD_FROM_AI);
 		else
+		{
 			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ABILITY, &at, CMD_FROM_AI);
+			// (73B2D0, 727930, E1) till Duration is over it takes no command. GGC_RA3_MOVE_POWER_HOLDS_OLD=1: it does
+			const char *holdsOld = GGC_LOGIC_ENV("GGC_RA3_MOVE_POWER_HOLDS_OLD");
+			if (d->m_duration > 0 && moves112On() && !(holdsOld != nullptr && holdsOld[0] == '1'))
+				RA3AIUpdateInterface::fromAI(ai)->ra3StartBusy(TheGameLogic->getFrame() + d->m_duration);
+		}
 	}
 	m_ra3Hits = 0;
 	ra3Arm(m_hasTarget && ra3RamCollideFireOn());
 	m_ra3Fire = m_ra3Counted;
+	ra3Listen(TRUE);
 	if (d->m_conditions.any())
 		obj->setModelConditionFlags(d->m_conditions);
 	for (const AsciiString &status : d->m_statuses)
@@ -496,7 +561,7 @@ void RA3MovementSpecialPower::startMoving( const Object *targetObj, const Coord3
 	setWakeFrame(obj, UPDATE_SLEEP(m_tickFrames > 0 ? m_tickFrames : 1));
 }
 
-/// (7C8870) over after Duration, or once its target is gone, or without one it does not move any more
+/// (7C8870) over after Duration, or once its target is gone, or without one its AI is idle (vt+520). GGC_RA3_MOVE_POWER_IDLE_OLD=1: or it stands
 UpdateSleepTime RA3MovementSpecialPower::moveTick()
 {
 	const AIUpdateInterface *ai = getObject()->getAI();
@@ -505,7 +570,9 @@ UpdateSleepTime RA3MovementSpecialPower::moveTick()
 	if (getRA3MovementSpecialPowerModuleData()->m_targeted)
 	{
 		const Object *target = TheGameLogic->findObjectByID(m_target);
-		over = over || (m_hasTarget ? target == nullptr || target->isEffectivelyDead() : ai == nullptr || !(ai->isMoving() || ai->isWaitingForPath()));
+		const char *idleOld = GGC_LOGIC_ENV("GGC_RA3_MOVE_POWER_IDLE_OLD");
+		const Bool goes = ai != nullptr && (moves112On() && !(idleOld != nullptr && idleOld[0] == '1') ? !ai->isIdle() : ai->isMoving() || ai->isWaitingForPath());
+		over = over || (m_hasTarget ? target == nullptr || target->isEffectivelyDead() : !goes);
 	}
 	if (over)
 	{
@@ -666,7 +733,10 @@ void RA3MovementSpecialPower::xfer( Xfer *xfer )
 		xfer->xferBool( &m_ra3Fire );
 		xfer->xferInt( &m_ra3Hits );
 		if (xfer->getXferMode() == XFER_LOAD)
+		{
 			ra3Arm(counted);
+			ra3Listen(m_state == STATE_MOVING);
+		}
 	}
 	if (version >= 4)
 	{

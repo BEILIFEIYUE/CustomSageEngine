@@ -31,6 +31,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/ModelState.h"
 #include "Common/SageEnums.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
@@ -254,7 +255,7 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 
 //-------------------------------------------------------------------------------------------------
 /// (4DE030, E1) every grant of the frame in the order they came, to those that still live, and to a phantom building though it is dead;
-/// then the list is empty. (4DE030 walks a second list, of ranks taken back: ours are in the same one)
+/// then the ranks taken back; then the list is empty. (The original keeps those in a list of their own)
 void RA3ExperienceTracker::flushGrants()
 {
 	if (s_grantsUnsorted)		// (loaded: each object brought its own)
@@ -263,6 +264,9 @@ void RA3ExperienceTracker::flushGrants()
 			[](const PendingGrant &a, const PendingGrant &b) { return a.seq < b.seq; });
 		s_grantsUnsorted = FALSE;
 	}
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANKS_BACK_OLD");
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+		std::stable_partition(s_pendingGrants.begin(), s_pendingGrants.end(), [](const PendingGrant &g) { return g.newLevel >= g.oldLevel; });
 	for (size_t i = 0; i < s_pendingGrants.size(); ++i)		// (one granted may ask for another)
 	{
 		const PendingGrant grant = s_pendingGrants[i];
@@ -707,6 +711,19 @@ void RA3ExperienceTracker::resetToRankOne()
 	m_currentExperience = (Int)m_currentExperienceFloat;
 	if (hadRisen && m_parent != nullptr)
 		m_parent->onVeterancyLevelChanged(before, m_currentLevel, TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (777350, 7437E0 with 1, E1) as above, and the first rank is given anew, from none, with all that shows a promotion. The frame's list gives
+/// first and takes back then (4DE030), so what the higher ranks brought goes with it. One that has no ranks: nothing
+void RA3ExperienceTracker::startOver()
+{
+	if (levelOfRank(m_currentRank) == nullptr)
+		return;
+	m_experienceSink = INVALID_ID;
+	resetToRankOne();
+	if (grantDeferOn())
+		queueGrant(m_parent, static_cast<VeterancyLevel>(LEVEL_REGULAR - 1), LEVEL_REGULAR, TRUE);
 }
 
 //-------------------------------------------------------------------------------------------------

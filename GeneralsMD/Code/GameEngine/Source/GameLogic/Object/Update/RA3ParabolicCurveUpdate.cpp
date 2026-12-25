@@ -343,7 +343,7 @@ Real ra3Len3(Real x, Real y, Real z)
 	they are one); P0 = T - StartDistance n, P1 = T + EndDistance n; an Offset turned by n's yaw added to P0, P1, T; the total |P1 - P0|,
 	the turn |T - P0| / the total, the step |T - P0| / (15 x ApproachTime); then T's z the water's or the ground's; its step along P1 -
 	P0; where it is P0, where it was P0 less a step; its first wake trunc(15 x InitialDelay) from now (till then where it was made: 746C60's
-	(-200, -200, 0), not hidden; HELD: STAND-IN, so that our jet AI does not fly it, the original's has no orders) */
+	(-200, -200, 0), not hidden; HELD is ours: our jet AI would fly it, the original's has no orders) */
 void RA3ParabolicCurveUpdate::ra3Launch(const RA3Curve &c)
 {
 	Object *obj = getObject();
@@ -519,7 +519,7 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 	if (!m_ra3Handed)
 	{
 		// OpenCNC (rules 4, E247 12-13, PP_CURVE_HAND) T (the followed object's place now, or the point) within its weapon's AttackRange
-		// in XY, centre to centre (STAND-IN: the range's form E0, R51-04: the original's +78 / +79 so); handed, not fired in this update
+		// in XY, centre to centre (GGC_RA3_PP_CURVE_HAND_REACH_OLD=1's way; else 725950's reach, below); handed, not fired in this update
 		// (its weapon fires from the next: 7576E0 only hands it, E1)
 		if (ra3CurveHandOn())
 		{
@@ -590,8 +590,8 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 	its step, at the end of the curve (distance / total >= 1) it dies FADED (79EA50(it, 6 UNRESISTABLE, 17 FADED, 0): the support bomber's
 	death OCL makes its dying one); after its followed object while its id is found (its 3D place, the step towards it); on; its height
 	(Cruise - Attack) x h + T's z + Attack, h = 1 - sin(s pi/2) before the turn (s its part of the way to it), 1 - sin(s pi/2 + pi/2)
-	after (s its part of the rest); its roll (1 - s) ApproachRoll, s LeaveRoll; facing from where it was to where it is (yaw, pitch;
-	STAND-IN for 999A80's axes), rolled */
+	after (s its part of the rest); its roll (1 - s) ApproachRoll, s LeaveRoll; facing from where it was to where it is (yaw, pitch:
+	999A80's axes, E1), rolled */
 UpdateSleepTime RA3ParabolicCurveUpdate::ra3Update()
 {
 	Object *obj = getObject();

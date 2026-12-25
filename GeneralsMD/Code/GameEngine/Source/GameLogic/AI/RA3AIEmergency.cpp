@@ -308,7 +308,7 @@ void RA3AIPlayer::packYardInDanger()
 		for (const Seen *f : m_foes)
 		{
 			const Real reach = near_ + f->obj->getGeometryInfo().getBoundingCircleRadius();
-			danger = danger || (RA3GameObjectTemplate::of(f->obj->getTemplate()).hasKindOfBit(engineer) && !f->obj->isEffectivelyDead() &&
+			danger = danger || (RA3GameObjectTemplate::of(f->obj->getTemplate()).hasKindOfBit(engineer) && !f->obj->isEffectivelyDead() && RA3AI::isAbout(f->obj) &&
 				!f->obj->isOffMap() && distance2(*f->obj->getPosition(), *yard->getPosition()) <= reach * reach);
 		}
 		if (!danger && hitWithin(yard, 3.0f))

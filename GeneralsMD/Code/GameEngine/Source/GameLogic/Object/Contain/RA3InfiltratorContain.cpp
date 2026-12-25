@@ -50,6 +50,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 namespace
 {
@@ -88,9 +89,7 @@ Bool ra3InfContainerParalyzed(const Object *us)
 {
 	if (us == nullptr)
 		return FALSE;
-	return us->isDisabledByType(DISABLED_PARALYZED) ||
-	       (RA3ObjectExtension::freezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
-	       RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
+	return RA3ObjectExtension::isUserParalyzed(us) || RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
 }
 } // namespace
 
@@ -199,8 +198,21 @@ void RA3InfiltratorContain::onCollide( Object *other, const Coord3D *loc, const 
 		return;
 	}
 	AIUpdateInterface *ai = other != nullptr ? other->getAIUpdateInterface() : nullptr;
-	if (ai != nullptr && ai->getEnterTarget() == getObject() && isValidContainerFor(other, TRUE) && other->getContainedBy() != getObject())
+	if (ai == nullptr || ai->getEnterTarget() != getObject() || !isValidContainerFor(other, TRUE) || other->getContainedBy() == getObject())
+		return;
+	if (!RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SPY_EACH_MODULE_OLD") ))
+	{
 		addToContain(other);
+		return;
+	}
+	// (each module is told of the touch by itself there; ours has no order of his left once the first has destroyed him)
+	std::vector<RA3InfiltratorContain *> takers;
+	for (BehaviorModule **module = getObject()->getBehaviorModules(); *module != nullptr; ++module)
+		if (RA3InfiltratorContain *way = dynamic_cast<RA3InfiltratorContain *>(*module))
+			if (way == this || way->isValidContainerFor(other, TRUE))
+				takers.push_back(way);
+	for (RA3InfiltratorContain *way : takers)
+		way->addToContain(other);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -268,8 +280,8 @@ void RA3InfiltratorContain::take( Object *spy )
 		case RA3InfiltratorContainModuleData::STEAL_MONEY:		// (750780) he gets Amount, whatever the other has; the other loses what he has of it
 		{
 			const UnsignedInt amount = (UnsignedInt)d->m_amount;
-			thief->getMoney()->deposit(amount);
-			victim->getMoney()->withdraw(std::min(amount, victim->getMoney()->countMoney()));
+			RA3Player::gain(thief, amount);
+			RA3Player::pay(victim, std::min(amount, victim->getMoney()->countMoney()));
 			shows(us, "INFILTRATED_STEAL_MONEY", LOGICFRAMES_PER_SECOND);
 			break;
 		}
@@ -310,7 +322,7 @@ Object *RA3InfiltratorContain::leave( Player *owner, UnsignedInt frames, Bool fo
 {
 	const Object *us = getObject();
 	const ThingTemplate *what = TheThingFactory->findTemplate(getRA3InfiltratorContainModuleData()->m_leaves);
-	Object *left = what != nullptr ? TheThingFactory->newObject(what, owner->getDefaultTeam()) : nullptr;
+	Object *left = what != nullptr ? TheThingFactory->newObject(what, RA3Player::givenTeam(owner)) : nullptr;		// (75091A, 750B48, 7B485B)
 	static const Bool s_log = getenv("GGC_RA3_SPY_LOG") != nullptr;
 	if (s_log)
 		fprintf(stderr, "[ra3spy] f=%u %s %u: %s %s (id %u) for player %d, %d frames, lifetime %s\n", TheGameLogic->getFrame(),

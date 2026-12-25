@@ -28,14 +28,20 @@ every 15: report ys ym
 20: expect ys scandue = -1
 20: expect ym scandue = -2
 41: expect ym nostatus NO_AUTO_ACQUIRE
-41: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ys scandue = 9
-41: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 8
-41: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ys scandue = -22
-41: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = -23
-42: expect ys scandue = 8
-42: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 7
-42: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 13
-49: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 13
-49: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 6
-50: expect ys scandue = 13
+41: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ys scandue = 9
+41: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 8
+41: ifr4old GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ys scandue = -22
+41: ifr4old GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = -23
+42: ifr4old GGC_RA3_CHOOSER_OLD expect ys scandue = 8
+42: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 7
+42: ifr4old GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 13
+49: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 13
+49: ifr4old GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 6
+50: ifr4old GGC_RA3_CHOOSER_OLD expect ys scandue = 13
+# (12-25) the target record itself (GGC_RA3_CHOOSER_OLD unset): 837E90 runs in the AI's step (4F81F0, segments 3 / 4) and the ability ends in segment 5, after it, E1: at
+# 41 it still found 25 on, the clock runs from 42 on and both scans are a frame later than ours were (ys 51, ym 50)
+42: ifr4new GGC_RA3_CHOOSER_OLD expect ys scandue = 9
+42: ifr4new GGC_RA3_CHOOSER_OLD expect ym scandue = 8
+50: ifr4new GGC_RA3_CHOOSER_OLD expect ys scandue = 1
+50: ifr4new GGC_RA3_CHOOSER_OLD expect ym scandue = 13
 51: quit

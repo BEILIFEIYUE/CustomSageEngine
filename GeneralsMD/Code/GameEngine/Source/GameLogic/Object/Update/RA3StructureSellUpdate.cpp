@@ -155,6 +155,11 @@ static UnsignedInt saleMoney(const Object *obj, const Player *owner)
 	return whole > 0.0f ? REAL_TO_UNSIGNEDINT((Real)money * (body->getHealth() / whole)) : 0;
 }
 
+UnsignedInt RA3StructureSellUpdate::refundOf(const Object *obj)
+{
+	return obj != nullptr ? saleMoney(obj, obj->getControllingPlayer()) : 0;
+}
+
 //-------------------------------------------------------------------------------------------------
 /// 7BC6E0 (E1), asked by the sale's order 54E400: its look (ActiveCondition) is on, it dies at once (7AC220 -> 79ECB0: only the death, SUICIDED,
 /// its health is not touched; so the one who lived in it comes out now), and SellTime from now it is gone. Then the order's own: the money
@@ -187,7 +192,7 @@ Bool RA3StructureSellUpdate::begin()
 	if (owner != nullptr)
 		owner->getMoney()->deposit(money, TRUE, FALSE);
 	if (money > 0)
-		RA3InGameUI::addCashFloatingText(obj, (Int)money, owner);
+		RA3InGameUI::addCashFloatingText(obj, (Int)money, owner, RA3InGameUI::CASH_AT_TOP);		// (86A7F0)
 	if (TheEva != nullptr)
 		RA3Eva::get()->playRA3Of(obj->getTemplate(), "soldOwner", owner);
 	return TRUE;

@@ -72,6 +72,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3CollectState.h"
 #include "GameLogic/RA3Commands.h"
+#include "GameClient/Keyboard.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/ExperienceTracker.h"
@@ -1085,7 +1086,10 @@ GameMessage::Type CommandTranslator::issueMoveToLocationCommand( const Coord3D *
 		{
 			GameMessage *movemsg = TheMessageStream->appendMessage( msgType );
 			if (msgType == GameMessage::MSG_DO_ATTACK_OBJECT)
+			{
 				movemsg->appendObjectIDArgument( obj->getID() );
+				CommandXlatExtension::get().noteTarget( movemsg, obj );
+			}
 			else
 				movemsg->appendLocationArgument( *pos );
 
@@ -1135,6 +1139,7 @@ GameMessage::Type CommandTranslator::createAttackMessage( Drawable *draw,
 		GameMessage *attackmsg = TheMessageStream->appendMessage( msgType );
 
 		attackmsg->appendObjectIDArgument( other->getObject()->getID() );	// must pass object IDs to logic
+		CommandXlatExtension::get().noteTarget( attackmsg, other->getObject() );
 
 	}
 
@@ -1191,6 +1196,7 @@ GameMessage::Type CommandTranslator::issueAttackCommand( Drawable *target,
 			attackMsg = TheMessageStream->appendMessage( msgType );
 
 			attackMsg->appendObjectIDArgument( targetObj->getID() );	// must pass target object ID to logic
+			CommandXlatExtension::get().noteTarget( attackMsg, targetObj );
 
 			// if we have a stats collector, increment the stats
 			if(TheStatsCollector)
@@ -1496,6 +1502,7 @@ GameMessage::Type CommandTranslator::createEnterMessage( Drawable *enter,
 		GameMessage *enterMsg = TheMessageStream->appendMessage( msgType );
 		enterMsg->appendObjectIDArgument( INVALID_ID );		// 0 means current "selection team" of this player
 		enterMsg->appendObjectIDArgument( enter->getObject()->getID() );
+		CommandXlatExtension::get().noteTarget( enterMsg, enter->getObject() );
 
 	}
 	else
@@ -1528,6 +1535,90 @@ CommandTranslator::~CommandTranslator()
 
 //-------------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------------
+/// the order to attack whatever it is: draw, or the ground at pos
+GameMessage::Type CommandTranslator::issueForceAttack( Drawable *draw, const Coord3D *pos, CommandEvaluateType type )
+{
+	const Object *victim = draw ? draw->getObject() : nullptr;
+	if( type == DO_HINT )
+	{
+		const GameMessage::Type hint = victim ? GameMessage::MSG_DO_FORCE_ATTACK_OBJECT_HINT : GameMessage::MSG_DO_FORCE_ATTACK_GROUND_HINT;
+		TheMessageStream->appendMessage( hint );
+		return hint;
+	}
+	const GameMessage::Type order = victim ? GameMessage::MSG_DO_FORCE_ATTACK_OBJECT : GameMessage::MSG_DO_FORCE_ATTACK_GROUND;
+	if( type == DO_COMMAND )
+	{
+		PickAndPlayInfo info;
+		info.m_air = victim != nullptr && victim->isUsingAirborneLocomotor();
+		info.m_drawTarget = draw;
+		info.m_destination = victim ? nullptr : pos;
+		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), order, &info );
+		GameMessage *msg = TheMessageStream->appendMessage( order );
+		if( victim )
+		{
+			msg->appendObjectIDArgument( victim->getID() );
+			CommandXlatExtension::get().noteTarget( msg, victim );
+		}
+		else
+			msg->appendLocationArgument( *pos );
+	}
+	return order;
+}
+
+/// the order of a game whose questions are its own (CommandXlatExtension::contextOrder); FALSE: it has none
+Bool CommandTranslator::givesOwnOrder( Drawable *draw, const Coord3D *pos, CommandEvaluateType type, GameMessage::Type &result )
+{
+	const CommandXlatExtension &game = CommandXlatExtension::get();
+	Object *obj = draw ? draw->getObject() : nullptr;
+	// (with the orders on the right button a click on the left one never comes here, and the cursor is for both)
+	const Bool selects = type != DO_COMMAND || !TheGlobalData->m_useAlternateMouse;
+	result = GameMessage::MSG_INVALID;
+	switch( game.contextOrder( draw, pos, selects ) )
+	{
+		case CommandXlatExtension::CONTEXT_NOT_SAID:
+			return FALSE;
+		case CommandXlatExtension::CONTEXT_NOTHING:
+			if( type == DO_COMMAND || TheInGameUI->getSelectCount() == 0 )
+				break;
+			result = GameMessage::MSG_DO_INVALID_HINT;
+			if( type == DO_HINT )
+				TheMessageStream->appendMessage( result )->appendLocationArgument( *pos );
+			break;
+		case CommandXlatExtension::CONTEXT_SELECT:
+			break;
+		case CommandXlatExtension::CONTEXT_ENTER:
+			result = handleEnterObjectCommand( draw, obj, type );
+			break;
+		case CommandXlatExtension::CONTEXT_ATTACK:
+			result = handleAttackObjectCommand( draw, obj, type, GameMessage::MSG_DO_ATTACK_OBJECT_HINT );
+			break;
+		case CommandXlatExtension::CONTEXT_FORCE_ATTACK:
+			result = issueForceAttack( draw, pos, type );
+			break;
+		case CommandXlatExtension::CONTEXT_FORCE_ATTACK_GROUND:
+			result = issueForceAttack( nullptr, pos, type );
+			break;
+		case CommandXlatExtension::CONTEXT_DOCK:
+			result = handleDockAtCommand( obj, type );
+			break;
+		case CommandXlatExtension::CONTEXT_CRATE:
+			result = handleSalvageCommand( obj, type );
+			break;
+		case CommandXlatExtension::CONTEXT_RALLY:
+			result = type == DO_HINT ? GameMessage::MSG_SET_RALLY_POINT_HINT : GameMessage::MSG_SET_RALLY_POINT;
+			if( type == DO_HINT )
+				TheMessageStream->appendMessage( result )->appendLocationArgument( *pos );
+			else if( type == DO_COMMAND )
+				game.giveRallyPoint( pos, obj );
+			break;
+		case CommandXlatExtension::CONTEXT_MOVE:
+			if( draw == nullptr || !game.refusesGroundOrder( pos, type, result ) )
+				result = handleDefaultMoveCommand( nullptr, nullptr, pos, type );
+			break;
+	}
+	return TRUE;
+}
+
 GameMessage::Type CommandTranslator::evaluateForceAttack( Drawable *draw, const Coord3D *pos, CommandEvaluateType type )
 {
 	// evaluateForceAttack is used to determine whether or not we can force attack the
@@ -1538,6 +1629,8 @@ GameMessage::Type CommandTranslator::evaluateForceAttack( Drawable *draw, const 
 	{
 		return retVal;
 	}
+	if( pos && givesOwnOrder( draw, pos, type, retVal ) )
+		return retVal;
 
 	const DrawableList *allSelected = TheInGameUI->getAllSelectedDrawables();
 
@@ -1560,6 +1653,7 @@ GameMessage::Type CommandTranslator::evaluateForceAttack( Drawable *draw, const 
 				pickAndPlayUnitVoiceResponse( allSelected, retVal );
 				GameMessage *newMsg = TheMessageStream->appendMessage( retVal );
 				newMsg->appendObjectIDArgument( obj->getID() );
+				CommandXlatExtension::get().noteTarget( newMsg, obj );
 
 			}
 			else if( type == DO_HINT )
@@ -2310,12 +2404,26 @@ GameMessage::Type CommandTranslator::handlePickUpPrisonerCommand( Drawable *draw
 }
 #endif
 
+/// (B0F6D0: the keyboard's state & 0x230, A86000, 4D8630) with SHIFT it is for all the player's factories. GGC_RA3_RALLY_ALL_OLD=1: for the selected
+static Bool ralliesAll()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RALLY_ALL_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && TheKeyboard != nullptr && TheKeyboard->isShift();
+}
+
 GameMessage::Type CommandTranslator::handleSetRallyPointCommand( const Coord3D *pos, CommandEvaluateType type )
 {
 	GameMessage::Type msgType = GameMessage::MSG_SET_RALLY_POINT;
 
 	if (type == DO_COMMAND) {
 		const DrawableList *allSelectedDrawables = TheInGameUI->getAllSelectedDrawables();
+		if (ralliesAll())
+		{
+			for (const Drawable *draw : *allSelectedDrawables)
+				if (draw != nullptr && draw->getObject() != nullptr)
+					RA3Commands::postRallyPoint( draw->getObject(), *pos, nullptr, TRUE );
+			return msgType;
+		}
 
 		for (DrawableList::const_iterator it = allSelectedDrawables->begin(); it != allSelectedDrawables->end(); ++it) {
 			Drawable *draw = (*it);
@@ -2355,7 +2463,7 @@ static GameMessage::Type rallyOnFactory( const Object *under, CommandTranslator:
 	if (type == CommandTranslator::DO_COMMAND)
 		for (const Drawable *draw : *TheInGameUI->getAllSelectedDrawables())
 			if (draw != nullptr && draw->getObject() != nullptr)
-				RA3Commands::postRallyPoint( draw->getObject(), *under->getPosition(), under );
+				RA3Commands::postRallyPoint( draw->getObject(), *under->getPosition(), under, ralliesAll() );
 	return GameMessage::MSG_SET_RALLY_POINT;
 }
 
@@ -2527,7 +2635,7 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 		return msgType;
 	}
 
-	const Bool canPerformActions = TheInGameUI->areSelectedObjectsControllable() ||
+	const Bool canPerformActions = TheInGameUI->areSelectedObjectsControllable() || CommandXlatExtension::get().commandsGuests() ||
 		( command && command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT );
 
 	if( !canPerformActions )
@@ -2546,6 +2654,7 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 	}
 
 	CanAttackResult result = ATTACKRESULT_NOT_POSSIBLE;
+	GameMessage::Type ownOrder;
 
 	if(command &&
 		(command->isContextCommand() ||
@@ -2558,6 +2667,10 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 					 command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT) )
 	{
 		return handleSpecialPowerConstructCommand( command, draw, pos, type );
+	}
+	else if( pos && givesOwnOrder( draw, pos, type, ownOrder ) )
+	{
+		return ownOrder;
 	}
 	else if( TheInGameUI->canSelectedObjectsOverrideSpecialPowerDestination( pos, InGameUI::SELECTION_ANY, SPECIAL_INVALID ) )
 	{
@@ -3229,6 +3342,11 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		case GameMessage::MSG_META_SELECT_ALL:
 		case GameMessage::MSG_META_SELECT_ALL_AIRCRAFT:
 		{
+			if( t == GameMessage::MSG_META_SELECT_ALL && CommandXlatExtension::get().selectsAll() )
+			{
+				disp = DESTROY_MESSAGE;
+				break;
+			}
 			KindOfMaskType requiredKindofs;
 			KindOfMaskType disqualifyingKindofs;
 			disqualifyingKindofs.set(KINDOF_DOZER);
@@ -4169,7 +4287,7 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 
 				const CommandButton *command = TheInGameUI->getGUICommand();
 				Bool isPoint = (msg->getArgument(0)->pixelRegion.height() == 0 && msg->getArgument(0)->pixelRegion.width() == 0);
-				Bool controllable = TheInGameUI->areSelectedObjectsControllable() ||
+				Bool controllable = TheInGameUI->areSelectedObjectsControllable() || CommandXlatExtension::get().commandsGuests() ||
 														(command && command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT);
 				if (isPoint && controllable)
 				{
@@ -4256,7 +4374,7 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 				break;
 
 			Bool isPoint = (msg->getArgument(0)->pixelRegion.height() == 0 && msg->getArgument(0)->pixelRegion.width() == 0);
-			Bool controllable = TheInGameUI->areSelectedObjectsControllable() ||
+			Bool controllable = TheInGameUI->areSelectedObjectsControllable() || CommandXlatExtension::get().commandsGuests() ||
 													(command && command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT);
 			if (isPoint && controllable)
 			{

@@ -33,6 +33,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/MiscAudio.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
 #include "Common/SageGame.h"
@@ -83,6 +84,7 @@
 		!(old != nullptr && old[0] == '1');
 }
 static Bool countsPower() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_POWER_COUNTED_OLD") ); }
+static Bool unpackingHasNone() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_UNPACK_POWER_OLD") ); }
 static Bool learnsAnew() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_UNMANNED_XP_OLD") ); }
 static Bool asksLess() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ABLE_ATTACK_OLD") ); }
 static Bool pastIsNothing() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_DISABLE_PAST_OLD") ); }
@@ -94,7 +96,8 @@ static Bool insideGoesAlong() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV(
 //-------------------------------------------------------------------------------------------------
 /** (7191D0, E1) counted once, and taken off once: while its player has it, it is not being built and not dead; what makes power also
 	* while nothing disables it but the low power itself. So a power plant's goes as it dies, not when its wreck is gone.
-	* Not here: PENDING_CONSTRUCTION (nothing of ours sets it), the unpacking (its end calls this, RA3Player::onStructureConstructionComplete) */
+	* (status 162) Nor while it unpacks: GGC_RA3_UNPACK_POWER_OLD=1, it does. Not here: PENDING_CONSTRUCTION (nothing of ours sets it); +769, which
+	* ACTIVATE_AFTER_UNPACK asks: set where the unpacking ends (6FB280), so it says no more than the status */
 void RA3ObjectExtension::countPower(Bool joined)
 {
 	const Int made = m_object->getTemplate()->getEnergyProduction();
@@ -108,7 +111,8 @@ void RA3ObjectExtension::countPower(Bool joined)
 				stopped = TRUE;
 	// (status 107) one its player has switched off neither makes nor takes any. GGC_RA3_POWERED_DOWN_COUNT_OLD=1: it takes it all the same
 	const Bool switchedOff = RA3WeaponStatuses::isOn( m_object, "USER_POWERED_DOWN" ) && isNew( GGC_LOGIC_ENV("GGC_RA3_POWERED_DOWN_COUNT_OLD") );
-	const Bool counts = joined && !stopped && !switchedOff && !m_object->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) && !m_object->isEffectivelyDead();
+	const Bool unpacks = unpackingHasNone() && RA3WeaponStatuses::isOn( m_object, "UNPACKING" );
+	const Bool counts = joined && !stopped && !switchedOff && !unpacks && !m_object->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) && !m_object->isEffectivelyDead();
 	if (counts == m_powerCounted)
 		return;
 	m_powerCounted = counts;
@@ -133,6 +137,14 @@ void RA3ObjectExtension::deadChanged()
 {
 	if (countsPower())
 		countPower( TRUE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void RA3ObjectExtension::unpackingChanged(Object *obj)
+{
+	RA3ObjectExtension *its = get( obj );
+	if (its != nullptr && unpackingHasNone())
+		its->powerMayChange();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -179,7 +191,9 @@ Bool RA3ObjectExtension::constructionChanged()
 		return FALSE;
 	if (PartitionData *place = m_object->friend_getPartitionData())
 		place->makeDirty(true);
-	if (countsPower() && m_object->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ))
+	if (countsPower() && unpackingHasNone())
+		countPower( TRUE );
+	else if (countsPower() && m_object->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ))
 		countPower( FALSE );
 	return TRUE;
 }
@@ -203,7 +217,8 @@ Bool RA3ObjectExtension::attacksThroughOther(AbleToAttackType t, const Object *t
 
 //-------------------------------------------------------------------------------------------------
 /// (538C50, B18AE0, E1) the radar of the one at this machine shows a hurt of his own and of his allies', whoever did it but its owner. Not
-/// a penalty, healing or a fade, nor what is UNATTACKABLE and MOVE_ONLY. GGC_RA3_RADAR_ALLY_OLD=1: only his own, by an enemy
+/// a penalty, healing or a fade, nor what is UNATTACKABLE and MOVE_ONLY. One who plays no more (838E70) sees everybody's who does with a PLAYABLE
+/// side (83BCF0), quiet weapons' too. GGC_RA3_RADAR_ALLY_OLD=1: only his own, by an enemy; GGC_RA3_RADAR_WATCHER_OLD=1: not everybody's
 Bool RA3ObjectExtension::warnsOnRadar(const DamageInfo *damageInfo) const
 {
 	const DamageInfoInput &in = damageInfo->in;
@@ -213,12 +228,15 @@ Bool RA3ObjectExtension::warnsOnRadar(const DamageInfo *damageInfo) const
 	if (in.m_damageType == DAMAGE_PENALTY || in.m_damageType == DAMAGE_HEALING || in.m_deathType == DEATH_FADED ||
 			BitIsSet( in.m_sourcePlayerMask, owner->getPlayerMask() ))
 		return FALSE;
-	if (in.m_ra3SubType == 2 || in.m_underAttackSilent)		// (DamageSubType SELF; a weapon that keeps quiet)
+	if (in.m_ra3SubType == 2)		// (DamageSubType SELF)
 		return FALSE;
 	const ThingTemplate *kind = m_object->getTemplate();
 	if (RA3GameObjectTemplate::isNamedKindOf( kind, "UNATTACKABLE" ) && RA3GameObjectTemplate::isNamedKindOf( kind, "MOVE_ONLY" ))
 		return FALSE;
-	return owner == viewer || owner->getRelationship( viewer->getDefaultTeam() ) == ALLIES;
+	if (owner == viewer || owner->getRelationship( viewer->getDefaultTeam() ) == ALLIES)
+		return !in.m_underAttackSilent;		// (a weapon that keeps quiet)
+	const Player *local = ThePlayerList->getLocalPlayer();
+	return local != nullptr && !local->isPlayerActive() && owner->isPlayerActive() && owner->isPlayableSide() && isNew( GGC_LOGIC_ENV("GGC_RA3_RADAR_WATCHER_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -237,6 +255,8 @@ void RA3ObjectExtension::warnOfAttack(Object *victim, const DamageInfo *damageIn
 	* the radar's warning) */
 void RA3ObjectExtension::attemptDamage(DamageInfo *damageInfo)
 {
+	if (keepsHit(damageInfo))
+		return;
 	if (takeDamage(damageInfo))
 		return;
 	if (BodyModuleInterface *body = m_object->getBodyModule())
@@ -541,12 +561,17 @@ void RA3ObjectExtension::disabledEdge(Bool becomingDisabled)
 		owner->getEnergy()->adjustPower( made + getUpgradedEnergyBonus(), !becomingDisabled );
 }
 
+Bool RA3ObjectExtension::engineersCaptureCounts()
+{
+	return isNew( GGC_LOGIC_ENV("GGC_RA3_CAPTURE_COUNT_OLD") );
+}
+
 //-------------------------------------------------------------------------------------------------
 /** (779710, E1) its modules are told; it looks again; UNSELLABLE of a script goes. No order: that is the defection's (7AEDB0). The skirmish
 	* AI that took it notes it (8B5700, its list at +1112). (OpenCNC) the statistics, the interface */
 void RA3ObjectExtension::captured(Player *oldOwner, Player *newOwner)
 {
-	if (!RA3Scripts::handingOver())
+	if (!RA3Scripts::handingOver() && !engineersCaptureCounts())
 		newOwner->getScoreKeeper()->addObjectCaptured( m_object );
 	if (RA3AIPlayer *computer = RA3AIPlayer::of( newOwner ))
 		computer->noteCaptured( m_object );
@@ -589,14 +614,14 @@ void RA3ObjectExtension::defect(Team *newTeam, UnsignedInt detectionTime)
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void RA3ObjectExtension::defectWith(Object *obj, Team *team, UnsignedInt detectionTime, Bool evenInside, Bool along)
+/*static*/ void RA3ObjectExtension::defectWith(Object *obj, Team *team, UnsignedInt detectionTime, Bool evenInside, Bool along, Bool turnsOut)
 {
 	if (RA3ObjectExtension *x = ownRules() ? get(obj) : nullptr)
-		x->defectTo( team, detectionTime, evenInside, along );
+		x->defectTo( team, detectionTime, evenInside, along, turnsOut );
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool evenInside, Bool along)
+void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool evenInside, Bool along, Bool turnsOut)
 {
 	Object *obj = m_object;
 	Player *owner = obj->getControllingPlayer();
@@ -606,7 +631,7 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 	const RA3GameObjectTemplate &kinds = RA3GameObjectTemplate::of( obj->getTemplate() );
 	if (kinds.hasKindOfBit( s_spells ) && isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_KINDS_OLD") ))
 		return;
-	const Team *before = owner->getDefaultTeam();
+	const Team *before = RA3Player::givenTeam( owner );		// (7AEE08)
 	if (before == newTeam || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
 		return;
 
@@ -648,7 +673,10 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 	for (ContainModuleInterface *contain : obj->getContains())
 	{
 		if (contain && contain->isKickOutOnCapture() && !(along && insideGoesAlong()))
-			contain->removeAllContained( TRUE );
+		{
+			if (turnsOut)
+				contain->removeAllContained( TRUE );
+		}
 		else if (contain && insideGoesAlong() && contain->getContainedItemsList())		// (7B53B0)
 		{
 			const std::vector<Object *> inside( contain->getContainedItemsList()->begin(), contain->getContainedItemsList()->end() );

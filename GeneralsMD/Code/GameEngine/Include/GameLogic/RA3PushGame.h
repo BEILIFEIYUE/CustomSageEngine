@@ -39,7 +39,7 @@
 //
 // Test switches (single player; read once): GGC_RA3_PUSH_OFF=1: the push part off (physics on: the M2 movement alone);
 // GGC_RA3_PUSH_LOG=1 (or an ObjectID): every write, consume and response ("[push] ...");
-// GGC_RA3_STALL_IGNORE_OFF=1: no stand-in pass-through after a pause with no way round (RA3PushGame.cpp repath; the push
+// GGC_RA3_STALL_IGNORE_OFF=1: no pass-through of ours after a pause with no way round (RA3PushGame.cpp repath; the push
 // package P-C: none by default in rules 4, GGC_RA3_STALL_IGNORE_OLD=1 back).
 // M3 commit C (IDA round 19 A's corrections; each =1: as before): GGC_RA3_AHEAD_EXCEPT_OLD (classes 5 / 6 count the other
 // in the ahead check and 76F200),
@@ -59,10 +59,9 @@
 // GGC_RA3_FOOTPRINT_YIELD_ANYPATH=1 (a test, with _ON): every new path scanned.
 // Push E rewrite 3 + IDA round 28 A section 6 (e4_r28; rules 4 on Red Alert 3's 20-unit cells: RA3Pathfinder::ra3E1R4 and
 // ra3Grid20On; each =1: as before): GGC_RA3_DETOUR76F_OLD (76F200 as round 28 reads it: the point along the path or its end,
-// the type-10 way round (a STAND-IN search), the splice, 6B0AE0's optimizer, the scan), GGC_RA3_AVOIDREC_OLD (76F100's
-// record: 30 AI updates, no older one of the ID taken out); GGC_RA3_PAUSE_EARLYEND=1 (a diagnosis switch, off by default
-// until 690680 is exported: 7D9F10's early end by our 69D240 stand-in; the push package P-C: on by default, =1 still on,
-// GGC_RA3_PAUSE_EARLYEND_OLD=1 off); GGC_RA3_CONTACT_BOUND_OLD (the contact manager's
+// the type-10 way round, the splice, 6B0AE0's optimizer, the scan), GGC_RA3_AVOIDREC_OLD (76F100's
+// record: 30 AI updates, no older one of the ID taken out); GGC_RA3_PAUSE_EARLYEND_OLD (7D9F10's early
+// end by 69D240, ra3CanStandAt); GGC_RA3_CONTACT_BOUND_OLD (the contact manager's
 // reach, as the trace's model has it: PartitionManager.cpp, contactBound).
 // AI+0x1A9 (round 28 A 6.3) is RA3PushState::gaveUp as before (M3 commit C): no change.
 // Also (e4_r28; each =1: as before): GGC_RA3_CONTACT_BOUND_OLD (6.6: the contact bound, RA3Push::contactBound, called by
@@ -112,6 +111,8 @@ Bool contactBound( Object *a, Object *b );
 /// its current locomotor's speed (+56), a frame's way: 6FBE70, 6FCEC0; 0 without an AI or a locomotor. For the contacts, after all
 /// have moved: what a pausing unit kept (RA3Mover::keepsPausedSpeed), 0 for one that has no goal any more
 Real locomotorSpeed( const Object *obj );
+/// 777A40: how fast it can go as it is now (damaged, behind another)
+Real speedNow( const Object *obj );
 
 /// 7DCFD0's start, in AIUpdateInterface::doRA3MoverStep before the step: the blocked frames counted (a mark: one more,
 /// none: 0). FALSE: it pauses (status 53: the step is not taken this frame). *blocked: AI+400 > 0
@@ -157,7 +158,7 @@ Bool goalAdjust3x3( const Object *obj );
 /// object: Red Alert 3's rule set with rules 4's physics or state machine on, and not GGC_RA3_GOAL_ADJUST23_OLD=1. It
 /// comes before D-4 (goalAdjust3x3) and Generals' spiral
 Bool goalAdjust23( const Object *obj );
-/// (test16-1, E3) the stand-ins of 83's 6114D0 (85's enter, requestPath) scan first (690F20);
+/// (6114D0, 690F20) 85's enter and requestPath scan first for the nearest place;
 /// GGC_RA3_GOAL_ADJUST23_NEAREST_OLD=1: 6ACF10 alone
 Bool goalAdjust23Nearest();
 
@@ -196,6 +197,8 @@ Bool canMoveOnGround( const Object *obj );
 /// cap goes (802FD0, the onExit of UnitAIMoveOnPathState 86; 80BA70, of AIFollowPathState: round 17's state_defs.tsv, E2),
 /// (AI+0x1A9: each AI update clears it, aiUpdate)
 void onMoveStateExit( Object *obj );
+/// (802FD0) a move's end leaves what else there is alone. GGC_RA3_MOVEEXIT_STEPS_OLD=1: not
+Bool moveExitSteps();
 /// (80BA70, E1) a path followed ended: AI+1084 is 0 again, whoever refused to give way
 void onFollowPathExit( Object *obj );
 

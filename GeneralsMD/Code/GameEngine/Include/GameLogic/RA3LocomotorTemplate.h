@@ -224,6 +224,8 @@ private:
 
 	Bool m_ra3HasRawVerticalStep = FALSE;
 	Bool m_ra3ZeroHeightToo = FALSE;	///< SURFACE_RELATIVE_HEIGHT_ALLOW_ZERO_HEIGHT
+	Bool m_ra3WalksAtHeight = FALSE;	///< (SURFACE_RELATIVE_HEIGHT without the AIR surface: the Tengu and the Striker-VX on the ground) RA3Locomotor::ra3WalkStep
+	Real m_ra3WalkHeight = 0.0f;		///< and its PreferredHeight
 	Real m_ra3RawTakeOffSpeed = 0.0f;
 	Real m_ra3RawSlowDownDelta = 0.0f;
 	Real m_ra3RawSlowDownTime = 2.0f;

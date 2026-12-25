@@ -41,6 +41,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameClient/Drawable.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
@@ -439,6 +440,20 @@ Bool RA3SpecialPowerTemplate::ra3TargetAllows(const Object *target) const
 	for (size_t i = 0; i < m_disallowedTargetStatus.size(); ++i)
 		if (RA3WeaponStatuses::isOn(target, m_disallowedTargetStatus[i].str()))
 			return FALSE;
+	return TRUE;
+}
+
+Bool RA3SpecialPowerTemplate::ra3Affects(const Object *target, const Object *user) const
+{
+	if (!ra3TargetAllows(target) || (m_objectFilter.isSet() && !m_objectFilter.matches(target, user)))
+		return FALSE;
+	if (const Drawable *look = target->getDrawable())
+		for (const AsciiString &state : m_disallowedTargetModelStates)
+		{
+			const Int bit = ModelConditionFlags::getSingleBitFromName(state.str());
+			if (bit >= 0 && look->getModelConditionFlags().test((ModelConditionFlagType)bit))
+				return FALSE;
+		}
 	return TRUE;
 }
 

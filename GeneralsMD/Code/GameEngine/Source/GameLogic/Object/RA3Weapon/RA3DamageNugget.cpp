@@ -23,14 +23,17 @@
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3DamageNugget.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3ArmorTemplate.h"
 
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
+#include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
@@ -120,6 +123,7 @@ void RA3DamageNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 	m_notifyPreDamagePos = spec.notifyPreDamagePos ? TRUE : FALSE;
 	m_underAttackEva.set(spec.underAttackEva.c_str());
 	m_underAttackSilent = spec.underAttackSilent ? TRUE : FALSE;
+	m_victimRevealer.set(spec.victimRevealer.c_str());
 	m_subType = spec.damageSubType;
 	for (const Sage::BinaryWeaponDamageScalarSpec &sc : spec.scalars)
 	{
@@ -236,6 +240,48 @@ Real RA3DamageNugget::multiplied(const RA3WeaponHitContext &hit, Real amount, Da
 	return amount;
 }
 
+/** 75B330 (E1): what the hurt effect goes by (60F310): the shot, and the point: that of the victim the weapon keeps its aim at (6FEDD0), else,
+	* with ForceFXPositionToVictim, the victim's, else the place the shot is at. A shot on an object whose weapon keeps no aim has none */
+static Bool showHitAt(RA3DamageHitScope &scope, const RA3WeaponHitContext &hit, const Object *victim, const Object *source, ObjectID creditID,
+	Bool forceFXToVictim, Coord3D &where)
+{
+	const RA3ProjectileEnd *end = RA3ProjectileEnd::current();
+	const Bool isShot = creditID != hit.sourceID || (source != nullptr && source->isKindOf(KINDOF_PROJECTILE)) ||
+		(end != nullptr && end->m_ra3Shot == hit.sourceID);
+	const RA3Weapon *firing = RA3Weapon::ra3FiringNow();
+	Coord3D local, kept;
+	Bool fixed = FALSE;
+	const Coord3D *point = nullptr;
+	if (firing != nullptr && firing->getTemplate() == hit.weapon && firing->ra3TakeAim(victim, local, fixed))
+	{
+		ra3ContactLocalToWorld(victim, local, kept);
+		point = &kept;
+	}
+	else if (forceFXToVictim)
+		point = victim->getPosition();
+	else if (hit.primaryVictimID != victim->getID())
+		point = hit.impactPos;
+	scope.showAt(isShot ? hit.sourceID : INVALID_ID, point);
+	if (point != nullptr)
+		where = *point;
+	return point != nullptr;
+}
+
+/// HIT_POINT: the building's pieces go by the point the hurt effect goes by. Before (=1): the object fired at by its position
+static Bool hitPointOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIT_POINT_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// the damage a shot does where it lands (not a straight one), while it is dealt
+static const DamageInfo *s_ofALandedShot = nullptr;
+
+Bool RA3DamageNugget::isOfALandedShot(const DamageInfo *damageInfo)
+{
+	return damageInfo != nullptr && damageInfo == s_ofALandedShot;
+}
+
 void RA3DamageNugget::inflict(const RA3WeaponHitContext &hit, Object *victim, Real amount, DamageType damageType, DeathType deathType,
 	Int damageFXType, Bool forceFXToVictim, Object *source, ObjectID creditID, DamageInfo &damageInfo)
 {
@@ -250,7 +296,7 @@ void RA3DamageNugget::inflict(const RA3WeaponHitContext &hit, Object *victim, Re
 	// blast hurts: its own position when the weapon template's +150 says so, else the caller's point) where the damage
 	// lands, for the building's pieces (RA3BuildingDestruction::onDamage): the object fired at (the target, or the intended
 	// one of a shot centred on the shooter) at its position; any other victim, and a shot at the ground, at the hit's point
-	// (STAND-IN: +150 not named; the hit's point for the point fired at). Read only by that module, under rules 4
+	// (+150 is ForceFXPositionToVictim, below). Read only by that module, under rules 4
 	Coord3D hitAt;
 	hitAt.zero();
 	ObjectID aimedID = hit.primaryVictimID != INVALID_ID ? hit.primaryVictimID : hit.intendedVictimID;
@@ -266,15 +312,26 @@ void RA3DamageNugget::inflict(const RA3WeaponHitContext &hit, Object *victim, Re
 		hitAt = *victim->getPosition();
 	else if (hit.impactPos)
 		hitAt = *hit.impactPos;
-	RA3BuildingDestruction::HitScope hitScope(&damageInfo, hitAt);
 	RA3DamageWeaponScope weaponScope(hit.weapon);
 	RA3DamageHitScope ra3HitFX(damageFXType);
+	Coord3D shownAt;
+	shownAt.zero();
+	const Bool shown = showHitAt(ra3HitFX, hit, victim, source, creditID, forceFXToVictim, shownAt);
+	// HIT_POINT (75B330, 7BE800; E1): the point the weapon keeps on its target; a direct hit whose weapon keeps none has no point, and the
+	// pieces then go by the world's origin (4D6FD0 leaves it 0). A weapon that hurts round its shooter: at what it was fired at (t22g-2, E3)
+	if (hitPointOn() && (shown || hit.primaryVictimID == victim->getID()) && !(hit.primaryVictimID == INVALID_ID && victim->getID() == aimedID))
+		hitAt = shownAt;
+	RA3BuildingDestruction::HitScope hitScope(&damageInfo, hitAt);
+	const DamageInfo *const landedBefore = s_ofALandedShot;
+	s_ofALandedShot = hit.isProjectileDetonation ? &damageInfo : nullptr;
 	victim->attemptDamage(&damageInfo);
+	s_ofALandedShot = landedBefore;
 	// OpenCNC (rules 4, E132 12-01, NBM-5; GGC_RA3_INFORM_TARGET_OLD) TrackIncomingWeaponFireBehavior's hit (74D930: that shooter's
-	// incoming record off) and TrackDamage's (768FF0: the damage kept; STAND-IN: a damage nugget's only, "instant" = not a
-	// projectile's detonation)
-	if (RA3AI::informTargetNew())
-		RA3AI::noteDamage(victim, creditID, damageInfo.out.m_actualDamageDealt, !hit.isProjectileDetonation);
+	// incoming record off) and TrackDamage's (768FF0): both hear of any damage, from the body (RA3ActiveBody). Only with
+	// GGC_RA3_TRACK_DAMAGE_OLD=1 from here, a damage nugget's alone
+	if (RA3AI::informTargetNew() && !RA3AI::trackAnyDamage())
+		// (74D930 compares the weapon as well, or the one that launched it: of a projectile that lands only the warhead is known here)
+		RA3AI::noteDamage(victim, creditID, hit.isProjectileDetonation ? nullptr : hit.weapon, damageInfo.out.m_actualDamageDealt, !hit.isProjectileDetonation);
 }
 
 Bool RA3DamageNugget::leechesAtHit()
@@ -289,6 +346,21 @@ static Bool crushAsksHook()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_RECORD_OLD");
 	return old != nullptr && old[0] == '1';
+}
+
+/// GGC_RA3_VICTIM_REVEAL_OLD=1: nothing, as before
+void RA3DamageNugget::revealAttacker(const RA3WeaponHitContext &hit, const Object *victim) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTIM_REVEAL_OLD");
+	if (m_victimRevealer.isEmpty() || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return;
+	const Object *attacker = attackerOf(hit);
+	const ThingTemplate *what = attacker != nullptr && victim->getControllingPlayer() != nullptr ? TheThingFactory->findTemplate(m_victimRevealer) : nullptr;
+	if (what == nullptr)
+		return;
+	const Coord3D at = *attacker->getPosition();
+	if (Object *revealer = TheThingFactory->newObject(what, RA3Player::givenTeam(victim->getControllingPlayer())))
+		revealer->setPosition(&at);
 }
 
 void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges) const
@@ -335,6 +407,7 @@ void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real 
 	{
 		ra3Rec->rec = RA3FixedVictim::REC_DAMAGE;
 		ra3Rec->amount = amount;
+		revealAttacker(hit, victim);
 		return;
 	}
 	if (crushAsksHook() && m_damageType == DAMAGE_CRUSH && hit.weapon != nullptr &&
@@ -364,6 +437,8 @@ void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real 
 		RA3ShieldSphereUpdate::Blast blast(ra3BlastRadius(hit, m_radius), m_partitionFilterTestType);
 		inflict(hit, victim, amount, m_damageType, m_deathType, m_damageFXType, m_forceFXToVictim, source, creditID, damageInfo);
 	}
+	if (!ra3Scaled)		// (a record handed on: at the hit already)
+		revealAttacker(hit, victim);
 	if (creditID != INVALID_ID)
 	{
 		onDealt(creditID, damageInfo.out.m_actualDamageDealt, maxHealth);

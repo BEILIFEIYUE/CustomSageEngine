@@ -29,6 +29,7 @@
 #include "Common/MiscAudio.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3Player.h"
 #include "Common/Radar.h"
 #include "Common/SageGame.h"
 #include "Common/Team.h"
@@ -53,6 +54,7 @@
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3RedAlertManager.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
@@ -71,7 +73,8 @@ Bool RA3ObjectExtension::leaveTeam()
 
 //-------------------------------------------------------------------------------------------------
 /** (78DBB0, 7AE280, E1) out of the old team and off its player's books, into the new and onto that one's, drawn as his, its upgrades
-	* asked again; its modules are told when another player has it now. No order: that is the defection's (7AEDB0).
+	* asked again; its modules are told when another player has it now, before the upgrades. No order: that is the defection's (7AEDB0).
+	* GGC_RA3_TEAM_NOTICE_OLD=1: they are told at each change of the team, after the upgrades, and it counts as a capture
 	* OpenCNC: the team's mood and list of targets, the radar, the interface */
 Bool RA3ObjectExtension::changeTeam(Team *team, Bool restoring)
 {
@@ -94,8 +97,18 @@ Bool RA3ObjectExtension::changeTeam(Team *team, Bool restoring)
 	}
 
 	teamSet(before);
+	const Bool eachTime = !isNew( GGC_LOGIC_ENV("GGC_RA3_TEAM_NOTICE_OLD") );
+	if (eachTime)
+		askUpgradesAgain( before );
 	if (before && team && !restoring)
-		obj->onCapture( before->getControllingPlayer(), team->getControllingPlayer() );
+	{
+		if (eachTime || before->getControllingPlayer() != team->getControllingPlayer())
+			obj->onCapture( before->getControllingPlayer(), team->getControllingPlayer() );
+		else
+			obj->handlePartitionCellMaintenance();		// (7AE280: +156 looks again)
+	}
+	if (!eachTime)
+		askUpgradesAgain( before );
 	if (before && team)
 		teamChanged( team );
 
@@ -171,9 +184,13 @@ Bool RA3ObjectExtension::seesWhileBuilt(Real &range) const
 			obj->adjustModelConditionForWeaponStatus();
 }
 
+/// (6F7B30, 7AD200, E1) of a HELD object too, as its weapon set runs; one disabled by anything else does not get here (7114B0, E1).
+/// GGC_RA3_HELD_WEAPON_LOOK_OLD=1: not of a HELD one
 /*static*/ void RA3ObjectExtension::lookAtWeaponsOf(Object *obj)
 {
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_WEAPON_HELPERS_OLD") ) && !obj->isDisabled() && obj->getTemplate()->canPossiblyHaveAnyWeapon())
+	if (obj->isDisabled() && !isNew( GGC_LOGIC_ENV("GGC_RA3_HELD_WEAPON_LOOK_OLD") ))
+		return;
+	if (isNew( GGC_LOGIC_ENV("GGC_RA3_WEAPON_HELPERS_OLD") ) && obj->getTemplate()->canPossiblyHaveAnyWeapon())
 		obj->adjustModelConditionForWeaponStatus();
 }
 
@@ -212,8 +229,13 @@ void RA3ObjectExtension::startDefection(UnsignedInt frames, Bool show)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7AE860, 745A50, E1) not of one that is dead, destroyed or has no drawable. (soundDisabled and soundReenabled of its own would come first:
+/// nothing in the data has them.) GGC_RA3_DISABLE_SOUND_OLD=1: of those too
 void RA3ObjectExtension::soundOfPower(DisabledType type, Bool on) const
 {
+	if ((m_object->isEffectivelyDead() || m_object->isDestroyed() || m_object->getDrawable() == nullptr) &&
+			isNew( GGC_LOGIC_ENV("GGC_RA3_DISABLE_SOUND_OLD") ))
+		return;
 	const Bool freeze = subduedIsFreeze();
 	static const DisabledType DEAD[] = { DISABLED_UNDERPOWERED, DISABLED_EMP, DISABLED_SUBDUED, DISABLED_HACKED };
 	Bool one = FALSE;
@@ -241,8 +263,11 @@ void RA3ObjectExtension::soundOfPower(DisabledType type, Bool on) const
 void RA3ObjectExtension::tellSlaves(DisabledType type, UnsignedInt frame, Bool on)
 {
 	Object *obj = m_object;
+	const ContainModuleInterface *chief = isNew( GGC_LOGIC_ENV("GGC_RA3_RIDERS_CHIEF_OLD") ) ? obj->getContain() : nullptr;
 	for (ContainModuleInterface *contain : obj->m_contains)
 	{
+		if (chief != nullptr && contain != chief)		// (7AE860, 745A50: +808, else the first at +812)
+			continue;
 		if (contain == nullptr || passDisabled( contain, type, frame, on ))
 			continue;
 		Object *rider = const_cast<Object *>(contain->friend_getRider());
@@ -341,7 +366,11 @@ void RA3ObjectExtension::enable(DisabledType type)
 	tintDisabled( type, FALSE );
 	DisabledMaskType dark = obj->getDisabledFlags();
 	dark.clearAndSet( plain, DISABLEDMASK_NONE );
-	if (dark.count() == 0 && obj->m_drawable)
+	// (745A50, 6FEFC0, E1) what is counted is which of HELD and SCRIPT_DISABLED it has not: light again without any type left, or with both.
+	// GGC_RA3_TINT_LAST_OLD=1: as soon as only those that do not darken are left
+	const Bool light = isNew(GGC_LOGIC_ENV("GGC_RA3_TINT_LAST_OLD")) ?
+		!obj->isDisabled() || (obj->isDisabledByType( DISABLED_HELD ) && obj->isDisabledByType( DISABLED_SCRIPT_DISABLED )) : dark.count() == 0;
+	if (light && obj->m_drawable)
 		obj->m_drawable->clearTintStatus( TINT_STATUS_DISABLED );
 
 	obj->checkDisabledStatus();
@@ -482,6 +511,17 @@ Bool RA3ObjectExtension::canCrush(const Object *other, Bool &can) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (8EF5B0, 8E9980, E2: the draw module's +508: -1 never told, else what setSelectable said.) Ours has no "never told": m_isSelectable starts as the kind is;
+	* the other two kinds are asked of one that is not SELECTABLE (no data has them) */
+Bool RA3ObjectExtension::canBeClicked( const Object *obj )
+{
+	static const Int s_targetable = RA3GameObjectTemplate::kindOfBit("TARGETABLE"), s_onWall = RA3GameObjectTemplate::kindOfBit("WALK_ON_TOP_OF_WALL");
+	const RA3GameObjectTemplate &of = RA3GameObjectTemplate::of( obj->getTemplate() );
+	return obj->m_isSelectable || (!obj->isKindOf( KINDOF_SELECTABLE ) &&
+		((s_targetable >= 0 && of.hasKindOfBit( s_targetable )) || (s_onWall >= 0 && of.hasKindOfBit( s_onWall ))));
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (6FC4C0, E1) always with ALWAYS_SELECTABLE; else not while UNSELECTABLE or dead, and never a DRONE. (KeepSelectableWhenDead: no data
 	* has it) GGC_RA3_DRONE_SELECT_OLD=1: a drone as any other */
 Bool RA3ObjectExtension::canBeSelected(Bool &can) const
@@ -610,11 +650,22 @@ Real RA3ObjectExtension::howFar() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (717F70, 839170, E1) everyone with REVEAL_TO_ALL, the KindOf or the status; else its player, his allies, and who spies on it. Not here: a
-	* commentator's players (838F10, 4DBFE0) and a player's own list of others (838E40) */
+/** (717F70, 838EF0, 838F10, 4D4590, E1) in a game between players all share the sight of one whose player is in his red alert, where the red
+	* alert's data shows all he has. GGC_RA3_REDALERT_SIGHT_OLD=1: only a circle of its own size shows, in any game */
+Bool RA3ObjectExtension::redAlertShares() const
+{
+	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_REDALERT_SIGHT_OLD") ) || TheGameLogic->isInSinglePlayerGame() || TheGameLogic->isInShellGame())
+		return FALSE;
+	const RA3RedAlertManager *alert = RA3Player::of( m_object->getControllingPlayer() )->getRA3RedAlertManager();
+	return alert != nullptr && alert->isShowAllActive();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (717F70, 839170, E1) everyone with REVEAL_TO_ALL, the KindOf or the status, or by a red alert; else its player, his allies, and who spies on
+	* it. Not here: a commentator's players (4DBFE0) and a player's own list of others (838E40) */
 PlayerMaskType RA3ObjectExtension::whoSees() const
 {
-	if (m_object->isKindOf( KINDOF_REVEAL_TO_ALL ) || revealsToAll())
+	if (m_object->isKindOf( KINDOF_REVEAL_TO_ALL ) || revealsToAll() || redAlertShares())
 		return PLAYERMASK_ALL;
 	const Player *owner = m_object->getControllingPlayer();
 	PlayerMaskType who = m_object->m_visionSpiedMask;

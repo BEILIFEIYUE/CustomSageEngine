@@ -23,6 +23,7 @@
 
 #include "GameClient/RA3Lan.h"
 
+#include "Common/SageGame.h"
 #include "Common/GameEngine.h"
 #include "Common/GlobalData.h"
 #include "Common/Money.h"
@@ -99,6 +100,7 @@ Bool g_useFpsLimit = TRUE;			///< the frame rate limit before the lobby (a netwo
 UnsignedInt g_localIP = 0;
 AsciiString g_lastMap;				///< the host's last map (the next game's to begin with)
 unsigned g_lastMoney = 0;
+bool g_lastCrates = false;
 std::vector<RA3Lan::Event> g_events;
 
 void addEvent(const char *kind, const std::string &text = std::string())
@@ -342,6 +344,7 @@ void setUpHostedGame()
 		cash = TheMultiplayerSettings->getDefaultStartingMoney();
 	game->setStartingCash(cash);
 	game->setSuperweaponRestriction(0);
+	game->setRandomCrates(g_lastCrates);
 	TheMapCache->updateCache();
 	// (the last game's map, else the skirmish's first: Cabana Republic)
 	AsciiString file;
@@ -622,6 +625,7 @@ bool RA3Lan::setup(Setup &out)
 	out.name = utf8(game->getName());
 	out.map = game->getMap().str();
 	out.money = game->getStartingCash().countMoney();
+	out.randomCrates = game->hasRandomCrates() != FALSE;
 	out.host = game->amIHost() != FALSE;
 	out.localSlot = game->getLocalSlotNum();
 	out.starting = TheLAN->IsStartTimerRunning() != FALSE;
@@ -638,6 +642,7 @@ bool RA3Lan::setup(Setup &out)
 		s.team = slot->getTeamNumber();
 		s.position = slot->getStartPos();
 		s.local = i == out.localSlot;
+		s.handicap = slot->getHandicap();
 		s.accepted = slot->isAccepted() != FALSE;
 		s.hasMap = slot->hasMap() != FALSE;
 		s.ip = slot->getIP();
@@ -683,6 +688,44 @@ bool RA3Lan::setMoney(unsigned money, AsciiString &why)
 	cash.deposit(money, FALSE, FALSE);
 	game->setStartingCash(cash);
 	g_lastMoney = money;
+	sendSetup(game);
+	return true;
+}
+
+bool RA3Lan::setHandicap(int index, int percent, AsciiString &why)
+{
+	LANGameInfo *game = mySetup(why, FALSE);
+	if (!game)
+		return false;
+	if (!game->amIHost())
+	{
+		if (index != game->getLocalSlotNum())
+		{
+			why = "not our slot";
+			return false;
+		}
+		AsciiString options;
+		options.format("Handicap=%d", percent);		// (the host checks it: OnGameOptions)
+		TheLAN->RequestGameOptions(options, true);
+		return true;
+	}
+	if (index < 0 || index >= MAX_SLOTS || !game->getConstSlot(index)->isOccupied())
+	{
+		why = "nobody plays that slot";
+		return false;
+	}
+	game->getSlot(index)->setHandicap(percent);
+	sendSetup(game);
+	return true;
+}
+
+bool RA3Lan::setRandomCrates(bool on, AsciiString &why)
+{
+	LANGameInfo *game = mySetup(why, TRUE);
+	if (!game)
+		return false;
+	game->setRandomCrates(on);
+	g_lastCrates = on;
 	sendSetup(game);
 	return true;
 }
@@ -753,11 +796,11 @@ bool RA3Lan::setSlot(int index, const char *state, const char *personality, Asci
 
 namespace
 {
-/// GGC_RA3_LAN_RULES_OLD=1: the setup's rules as Zero Hour's screens have them
+/// GGC_RA3_LAN_RULES_OLD=1, and the other games: the setup's rules as Zero Hour's screens have them
 bool ownRules()
 {
 	static const char *old = getenv("GGC_RA3_LAN_RULES_OLD");
-	return !(old != nullptr && old[0] == '1');
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
 /// (6537C0, E1) the host gives a start position away: whoever had it has none now

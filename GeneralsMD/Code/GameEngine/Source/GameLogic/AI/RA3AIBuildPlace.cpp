@@ -24,10 +24,13 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/SageGame.h"
+
 #include "GameLogic/RA3AIBuild.h"
 #include "GameLogic/RA3AIPlayer.h"
 
 #include "Common/BuildAssistant.h"
+#include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/RA3BuildAssistant.h"
@@ -46,11 +49,13 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AssistedPlacementBehavior.h"
+#include "GameLogic/Module/RA3OreMinerBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/SageFsm.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
@@ -101,10 +106,21 @@ Coord3D onGround( Real x, Real y )
 	return at;
 }
 
+/// (the terrain's slot 56, 5C6290, E1) all the borders the map has, whichever is in force. GGC_RA3_GRID_BORDER_OLD=1: that one
+void wholeMap( Region3D &map )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_GRID_BORDER_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		TheTerrainLogic->getExtent( &map );
+	else
+		TheTerrainLogic->getMaximumPathfindExtent( &map );
+}
+
+/// 85DF00
 Coord3D middleOfMap()
 {
 	Region3D map;
-	TheTerrainLogic->getExtent( &map );
+	wholeMap( map );
 	return onGround( (map.lo.x + map.hi.x) * 0.5f, (map.lo.y + map.hi.y) * 0.5f );
 }
 
@@ -754,6 +770,25 @@ Bool RA3AIBuild::baseBy( const Sage::XmlView &criteria, const Coord3D &from, Coo
 	return base != nullptr;
 }
 
+UnsignedInt RA3AIBuild::baseNumberBy( const Sage::XmlView &criteria, const Coord3D &from ) const
+{
+	Criteria c;
+	readCriteria( criteria, c );
+	const Base *base = closestBase( c, from );
+	return base != nullptr ? base->number : 0;
+}
+
+Bool RA3AIBuild::baseNumbered( UnsignedInt number, Coord3D &at ) const
+{
+	for (const Base &b : m_bases)
+		if (number != 0 && b.number == number)
+		{
+			at = middleOf( b );
+			return TRUE;
+		}
+	return FALSE;
+}
+
 Bool RA3AIBuild::baseBy( const RA3AI::TargetDef &def, Coord3D &at ) const
 {
 	const Coord3D nowhere = {0.0f, 0.0f, 0.0f};
@@ -798,7 +833,7 @@ Int RA3AIBuild::place( Item &item )
 		Site s;
 		s.what = t;
 		s.builder = yard;
-		s.options = PLACE_BY_AI | (personality().canBuildInAlliedBuildRadii || hasKind( t, "FS_BASE_DEFENSE" ) ? 0 : PLACE_NOT_ALLIED);
+		s.options = PLACE_BY_AI | (personality().canBuildInAlliedBuildRadii || hasKind( t, "FS_BASE_DEFENSE" ) ? 0 : PLACE_NOT_BY_HUMANS);
 		s.attempts = TRIES;
 		if (item.bases.empty())
 			item.bases = basesBy( criteriaOf( info.construction ) );
@@ -986,12 +1021,21 @@ Real RA3AIBuild::facingAt( const Site &s, const Coord3D &at ) const
 	return a;
 }
 
+/// (89F360, 5BA720, E1) its middle on a cell of the map where nothing may be built: not there, and no word of the cells, so it is not pushed on from
+/// there. GGC_RA3_AI_SITE_NOBUILD_OLD=1, and the other games: only the cells tell
+static Bool middleMayNotBeBuiltOn( const Coord3D &at )
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_AI_SITE_NOBUILD_OLD" ) ) && TheTerrainLogic->isNoBuildCell( at.x, at.y );
+}
+
 /// (89F360) on the grid, and free. cells: those it takes, and which of them are not
 Bool RA3AIBuild::fits( Site &s, Coord3D &at, Real &angle, Cells *cells ) const
 {
 	RA3BuildabilityGrid::snapToGrid( s.what, at, angle );
 	if (s.unit != nullptr)
 		return fitsUnpacked( s, at, angle, cells );
+	if (middleMayNotBeBuiltOn( at ))
+		return FALSE;
 	const Bool free = RA3BuildAssistant::placeCode( at, s.what, angle, s.options, s.builder, player() ) == RA3BuildAssistant::PLACE_OK;
 	if (cells != nullptr)
 	{
@@ -1200,9 +1244,14 @@ Bool RA3AIBuild::findNodeSite( Site &s )
 	const Criteria closeness = criteriaOf( info.closeness );
 	const Real reach = p.view.real( "ResourceNodeSearchRadius" );
 	std::vector<Mine> mines;
+	// (882550, E1) only those that have room for one more harvester, and none that is off the map. GGC_RA3_AI_SITE_OPEN_NODE_OLD=1: all, as before
+	const char *oldNodes = GGC_LOGIC_ENV("GGC_RA3_AI_SITE_OPEN_NODE_OLD");
+	const Bool openOnly = !Sage::tiberiumGame() && !(oldNodes != nullptr && oldNodes[0] == '1');
 	for (const ObjectID id : globalObjectSet( SET_ORE_MINES ))
 	{
 		const Object *node = living( id );
+		if (node != nullptr && openOnly && (node->isOffMap() || !nodeIsOpen( node )))
+			continue;
 		if (node == nullptr || RA3WeaponStatuses::isOn( node, "SKIRMISH_AI_DO_NOT_TAKE" ) || (s.fromEnemy > 0.0f && enemyNearNode( node, s.fromEnemy )))
 			continue;
 		const Base *b = closestBase( closeness, *node->getPosition() );
@@ -1254,9 +1303,58 @@ Bool RA3AIBuild::findNodeSite( Site &s )
 	return FALSE;
 }
 
+typedef std::pair<Int, std::pair<Int, Int> > FarCell;		///< how far, squared; the cell
+
+/// (8A2180: 881A40, 892380) quick sort down to 28; a depth of 0 (892420) takes what is left as it is, sorted
+static void sortCellsPart( FarCell *first, FarCell *last, Int depth )
+{
+	while (last - first > 28 && depth > 0)
+	{
+		const Int a = first->first, b = first[(last - first) / 2].first, c = last[-1].first;
+		const Int middle = a < b ? (b < c ? b : a < c ? c : a) : (a < c ? a : b < c ? c : b);
+		--depth;
+		FarCell *low = first, *high = last;
+		for (;; ++low)
+		{
+			while (low->first < middle)
+				++low;
+			do
+				--high;
+			while (middle < high->first);
+			if (low >= high)
+				break;
+			std::swap( *low, *high );
+		}
+		sortCellsPart( low, last, depth );
+		last = low;
+	}
+	if (depth == 0)
+		std::stable_sort( first, last, []( const FarCell &a, const FarCell &b ) { return a.first < b.first; } );
+}
+
+/// (8AA9B0: 8816C0, 881730) the nearest first; those as far as each other as the original's sort leaves them
+static void sortCells( std::vector<FarCell> &cells )
+{
+	if (cells.empty())
+		return;
+	Int bits = 0;
+	for (size_t n = cells.size(); n != 0; n >>= 1)
+		++bits;
+	sortCellsPart( cells.data(), cells.data() + cells.size(), 2 * bits - 2 );
+	for (size_t i = 1; i < cells.size(); ++i)
+	{
+		const FarCell c = cells[i];
+		size_t k = i;
+		for (; k > 0 && c.first < cells[k - 1].first; --k)
+			cells[k] = cells[k - 1];
+		cells[k] = c;
+	}
+}
+
 /** (8C2F10) anywhere it may build: the cells by their distance from its main building, its four sides. A large one tries every second cell. (The original goes
-	* through all the map's cells; those outside its buildings' areas are none) */
-Bool RA3AIBuild::findAnySite( Site &s )
+	* through all the map's cells; those outside its buildings' areas are none.) byChance (4E7870): all the map's, but only one in five of them, drawn;
+	* its areas do not matter */
+Bool RA3AIBuild::findAnySite( Site &s, Bool byChance )
 {
 	const Real tx = RA3BuildabilityGrid::gridTranslation();
 	Coord3D zero, i1, j1;
@@ -1279,7 +1377,7 @@ Bool RA3AIBuild::findAnySite( Site &s )
 			seat = o;
 		const Real reach = buildRadius( o->getTemplate() );
 		const std::pair<Int, Int> c = cellAt( *o->getPosition(), 0.0f );
-		const Int n = reach > 0.0f ? (Int)(reach / 30.0f) + 1 : -1;
+		const Int n = reach > 0.0f && !byChance ? (Int)(reach / 30.0f) + 1 : -1;
 		for (Int i = -n; i <= n; ++i)
 			for (Int j = -n; j <= n; ++j)
 				if (i * i + j * j <= (n + 1) * (n + 1))
@@ -1289,12 +1387,25 @@ Bool RA3AIBuild::findAnySite( Site &s )
 	const Bool every = radiusOf( s.what ) * 2.0f <= 33.0f;
 	std::vector<std::pair<Int, Int> > cells( open.begin(), open.end() );
 	std::vector<UnsignedByte> verdicts;
-	RA3BuildabilityGrid::cellVerdicts( s.what, player(), s.center, 0.0f, cells, verdicts );
+	if (byChance)
+	{
+		// (4FB2C0) the grid is as wide as it is high; a draw for every cell
+		Region3D map;
+		wholeMap( map );
+		const Int n = 1 + (Int)(((map.hi.x - map.lo.x) + (map.hi.y - map.lo.y)) * 0.70710677f / 30.0f);
+		for (Int i = 0; i < n; ++i)
+			for (Int j = 0; j < n; ++j)
+				if (GameLogicRandomValue( 0, 4 ) == 0)
+					cells.push_back( {i, j} );
+		verdicts.assign( cells.size(), 0 );		// (each asked below, when its turn comes)
+	}
+	else
+		RA3BuildabilityGrid::cellVerdicts( s.what, player(), s.center, 0.0f, cells, verdicts );
 	std::vector<std::pair<Int, std::pair<Int, Int> > > order;
 	for (size_t i = 0; i < cells.size(); ++i)
 		if (verdicts[i] == 0 && (every || ((cells[i].first + cells[i].second) & 1) == 0))
 			order.push_back( {(middle.first - cells[i].first) * (middle.first - cells[i].first) + (middle.second - cells[i].second) * (middle.second - cells[i].second), cells[i]} );
-	std::stable_sort( order.begin(), order.end(), []( const std::pair<Int, std::pair<Int, Int> > &a, const std::pair<Int, std::pair<Int, Int> > &b ) { return a.first < b.first; } );
+	sortCells( order );
 
 	Site here = s;
 	here.base = nullptr;
@@ -1303,6 +1414,12 @@ Bool RA3AIBuild::findAnySite( Site &s )
 		Coord3D p;
 		RA3BuildabilityGrid::gridToWorld( 30.0f * o.second.first, 30.0f * o.second.second, tx, p.x, p.y );
 		p = onGround( p.x, p.y );
+		if (byChance)
+		{
+			RA3BuildabilityGrid::cellVerdicts( s.what, player(), p, 0.0f, {o.second}, verdicts, TRUE );
+			if (verdicts.front() != 0)
+				continue;
+		}
 		const Real facing = facingAt( here, p );
 		for (const Real turn : {0.0f, PI / 2, -PI / 2, PI})
 		{
@@ -1354,15 +1471,15 @@ Bool RA3AIBuild::fitsUnpacked( Site &s, Coord3D &at, Real &angle, Cells *cells )
 }
 
 /** (8D0590, 8C9CD0, 8C9DD0) round where it stands, further out with every BuildingPlacementDistance; a base defense round that building of its an enemy is
-	* nearest to; a refinery at an ore mine first. The campaign's rebuilding: only where one of that kind stood. (The original goes through the map's cells
-	* at random when all of that fails: here it asks again the next time) */
+	* nearest to; a refinery at an ore mine first; when all of that fails, anywhere on the map. The campaign's rebuilding: only where one of that kind stood */
 Bool RA3AIBuild::placeToUnpack( Object *unit, const ThingTemplate *building, const RA3AI::TargetDef &def, Coord3D &at, Real &angle )
 {
 	Site s;
 	s.what = building;
 	s.unit = unit;
 	for (const std::pair<const ObjectID, Unpacking> &u : m_unpacking)
-		if (u.first != unit->getID())
+		if (u.first != unit->getID() && (!RA3AIPlayer::tacticsAsOriginal() || std::any_of( m_ai.m_slots.begin(), m_ai.m_slots.end(),
+			[&u]( const RA3AIPlayer::TargetSlot &slot ) { return slot.valid && !slot.expired && slot.tactic != 0 && square( slot.at, u.second.at ) == 0.0f; } )))
 		{
 			std::vector<std::pair<Int, Int> > his;
 			RA3BuildabilityGrid::footprintCells( u.second.building, u.second.at, u.second.angle, his );
@@ -1380,7 +1497,11 @@ Bool RA3AIBuild::placeToUnpack( Object *unit, const ThingTemplate *building, con
 			}
 		return FALSE;
 	}
-	if (m_ai.m_buildStarted && started() > def.ignoreConyardEntranceTime)
+	// (8C9B70, E2) one that may unpack beside a construction yard (kind 143: the refinery's core) does not mind its way out.
+	// GGC_RA3_AI_UNPACK_YARD_OLD=1: it does, as before
+	const char *oldYard = GGC_LOGIC_ENV("GGC_RA3_AI_UNPACK_YARD_OLD");
+	const Bool besideYard = !Sage::tiberiumGame() && !(oldYard != nullptr && oldYard[0] == '1') && hasKind( unit->getTemplate(), "AI_CAN_UNPACK_NEAR_CONYARD" );
+	if (!besideYard && m_ai.m_buildStarted && started() > def.ignoreConyardEntranceTime)
 		for (const ObjectID id : playerObjectSet( player()->getPlayerIndex(), SET_CONYARDS ))
 			if (Object *yard = living( id ))
 				if (const ExitInterface *exit = yard->getObjectExitInterface())
@@ -1426,7 +1547,11 @@ Bool RA3AIBuild::placeToUnpack( Object *unit, const ThingTemplate *building, con
 			s.most = far_[s.attempt];
 		}
 	}
-	return FALSE;
+	if (!findAnySite( s, TRUE ))
+		return FALSE;
+	at = s.at;
+	angle = s.angle;
+	return TRUE;
 }
 
 Bool RA3AIBuild::takesUnpacker( const RA3AI::TeamDef &team, const Object *unit ) const
@@ -1435,33 +1560,129 @@ Bool RA3AIBuild::takesUnpacker( const RA3AI::TeamDef &team, const Object *unit )
 	return (!team.includeRA3.any() || team.includeRA3.anyOf( t )) && !team.excludeRA3.anyOf( t ) && (!team.filter.isSet() || team.filter.matches( unit, player() ));
 }
 
-/** (8C84E0) the units that unpack and no other team wants (JapanEggUnpacker: the nanocores, the MCVs), as many at a time as the state has MaxTargets: one. Each is told
-	* the place and how it is turned; when it can go there no more, or stands still, it is given another */
+Bool RA3AIBuild::isStuck( const Object *unit )
+{
+	const AIUpdateInterface *ai = unit->getAI();
+	if (ai == nullptr || !ai->isIdle() || RA3AI::usingPower( unit ))
+	{
+		m_standing.erase( unit->getID() );
+		return FALSE;
+	}
+	Standing &s = m_standing[unit->getID()];
+	if (s.steps > 30 && distance2( *unit->getPosition(), s.at ) < 400.0f)
+	{
+		m_standing.erase( unit->getID() );
+		return TRUE;
+	}
+	++s.steps;
+	s.at = *unit->getPosition();
+	return FALSE;
+}
+
+Bool RA3AIBuild::placeFor( Object *unit, const RA3AI::TargetDef &def, Coord3D &at )
+{
+	for (auto it = m_unpacking.begin(); it != m_unpacking.end();)
+		it = living( it->first ) == nullptr ? m_unpacking.erase( it ) : std::next( it );
+	Unpacking u;
+	u.building = RA3AI::unpacksOf( unit->getTemplate() ).building;
+	if (!placeToUnpack( unit, u.building, def, u.at, u.angle ))
+		return FALSE;
+	at = u.at;
+	m_unpacking[unit->getID()] = u;
+	return TRUE;
+}
+
+Bool RA3AIBuild::tellToUnpack( Object *unit )
+{
+	const auto it = m_unpacking.find( unit->getID() );
+	if (it == m_unpacking.end() || unit->getAI() == nullptr)		// (a load: its angle is not kept; its tactic begins anew)
+		return FALSE;
+	Unpacking &u = it->second;
+	const RA3AI::Unpacks &into = RA3AI::unpacksOf( unit->getTemplate() );
+	RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule( unit, into.power );
+	const RA3SpecialAbilityUpdate *ability = RA3SpecialAbilityUpdate::replacingInto( unit, u.building );
+	if (power != nullptr && power->isReady() && ability != nullptr && ability->canReplaceAt( u.at, u.angle ))
+	{
+		RA3Orders::aiPlayerPowerAtLocation( unit, power, &u.at, u.angle, 0 );
+		noteExpander( unit );
+	}
+	else		// (while it can not do it there yet it walks there)
+		RA3Orders::aiMoveToPosition( unit->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &u.at, CMD_FROM_AI );
+	if (u.toldAt == 0)
+	{
+		u.lookedAt = TheGameLogic->getFrame();
+		if (reportFrames())
+			say( "%s: %s to unpack at %.0f %.0f", TheNameKeyGenerator->keyToName( player()->getPlayerNameKey() ).str(), unit->getTemplate()->getName().str(), u.at.x, u.at.y );
+	}
+	u.toldAt = TheGameLogic->getFrame();
+	return TRUE;
+}
+
+Bool RA3AIBuild::goesOnUnpacking( Object *unit )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const auto it = m_unpacking.find( unit->getID() );
+	if (it == m_unpacking.end() || unit->getAI() == nullptr || isStuck( unit ))
+		return FALSE;
+	Unpacking &u = it->second;
+	if (RA3AI::usingPower( unit ))
+		return TRUE;
+	if (now > u.lookedAt + 2 * LOGICFRAMES_PER_SECOND)
+	{
+		u.lookedAt = now;
+		const RA3SpecialAbilityUpdate *ability = RA3SpecialAbilityUpdate::replacingInto( unit, u.building );
+		if (ability == nullptr || !ability->canReplaceAt( u.at, u.angle ))
+			return FALSE;
+	}
+	return now <= u.toldAt + 4 || !unit->getAI()->isIdle() || tellToUnpack( unit );
+}
+
+/** (8C84E0) the units that unpack and no other team wants (JapanEggUnpacker: the nanocores, the MCVs), as many at a time as the state has MaxTargets: one. A step
+	* is every 0.2 seconds, as the tactics' are. Each is told the place and how it is turned, and again when it has nothing to do; every 2 seconds it is asked whether
+	* it can still go there. If not, or when it is stuck, it is given another place */
 void RA3AIBuild::unpackCores()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if (now < m_unpackNext)
+	if (now < m_unpackStep)
 		return;
-	m_unpackNext = now + LOGICFRAMES_PER_SECOND;
+	m_unpackStep = now + LOGICFRAMES_PER_SECOND / 5;
 	std::vector<RA3AIPlayer::EggOrder> &told = m_ai.m_eggs;		// (what the others go by: nodeTaken)
 	const auto forget = [&told]( ObjectID id ) {
 		told.erase( std::remove_if( told.begin(), told.end(), [id]( const RA3AIPlayer::EggOrder &e ) { return e.egg == id; } ), told.end() );
 	};
 	for (auto it = m_unpacking.begin(); it != m_unpacking.end();)
 	{
+		Unpacking &u = it->second;
 		Object *unit = living( it->first );
-		const AIUpdateInterface *ai = unit ? unit->getAI() : nullptr;
-		const Bool there = unit != nullptr && distance2( *unit->getPosition(), it->second.at ) < 1600.0f;
-		const RA3SpecialAbilityUpdate *ability = unit ? RA3SpecialAbilityUpdate::replacingInto( unit, it->second.building ) : nullptr;
-		if (ai != nullptr && ability != nullptr && unit->getControllingPlayer() == player() && !(now > it->second.since + LOGICFRAMES_PER_SECOND && ai->isIdle() && !RA3AI::usingPower( unit )) &&
-			(there || ability->canReplaceAt( it->second.at, it->second.angle )))
+		const RA3SpecialAbilityUpdate *ability = unit ? RA3SpecialAbilityUpdate::replacingInto( unit, u.building ) : nullptr;
+		Bool goes = ability != nullptr && unit->getAI() != nullptr && unit->getControllingPlayer() == player() && !isStuck( unit );
+		if (goes && now > u.lookedAt + 2 * LOGICFRAMES_PER_SECOND)
 		{
+			u.lookedAt = now;
+			goes = RA3AI::usingPower( unit ) || ability->canReplaceAt( u.at, u.angle );
+		}
+		if (goes)
+		{
+			if (now > u.toldAt + 4 && unit->getAI()->isIdle() && !RA3AI::usingPower( unit ))
+			{
+				const RA3AI::Unpacks &into = RA3AI::unpacksOf( unit->getTemplate() );
+				RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule( unit, into.power );
+				// (8AE090) while it can not do it there yet it walks there
+				if (power != nullptr && power->isReady() && ability->canReplaceAt( u.at, u.angle ))
+					RA3Orders::aiPlayerPowerAtLocation( unit, power, &u.at, u.angle, 0 );
+				else
+					RA3Orders::aiMoveToPosition( unit->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &u.at, CMD_FROM_AI );
+				u.toldAt = now;
+			}
 			++it;
 			continue;
 		}
 		forget( it->first );
 		it = m_unpacking.erase( it );
 	}
+	if (now < m_unpackNext)
+		return;
+	m_unpackNext = now + LOGICFRAMES_PER_SECOND;
 
 	const std::vector<const RA3AI::StateDef *> &states = personality().strategicStates;
 	for (size_t i = 0; i < states.size() && i < m_ai.m_strategicOn.size(); ++i)
@@ -1489,7 +1710,7 @@ void RA3AIBuild::unpackCores()
 					continue;
 				u.building = into.building;
 				u.state = (Int)i;
-				u.since = now;
+				u.toldAt = u.lookedAt = now;
 				m_unpacking[id] = u;
 				forget( id );
 				told.push_back( {id, u.at, now} );
@@ -1609,17 +1830,6 @@ void RA3AIBuild::updateRefineries()
 			home->second = id;
 	}
 
-	const std::set<ObjectID> &all = globalObjectSet( SET_GLOBAL_HARVESTERS );
-	for (auto it = m_mineOf.begin(); it != m_mineOf.end();)
-		it = all.count( it->first ) == 0 ? m_mineOf.erase( it ) : std::next( it );
-	for (const ObjectID id : all)
-	{
-		const Object *o = living( id );
-		const AIUpdateInterface *ai = o ? o->getAI() : nullptr;
-		const Object *goal = ai ? const_cast<AIUpdateInterface *>(ai)->getGoalObject() : nullptr;
-		if (goal != nullptr && std::find( m_nodes.begin(), m_nodes.end(), goal->getID() ) != m_nodes.end())
-			m_mineOf[id] = goal->getID();
-	}
 }
 
 Int RA3AIBuild::harvestersAt( const Object *node, const Player **first ) const
@@ -1627,12 +1837,17 @@ Int RA3AIBuild::harvestersAt( const Object *node, const Player **first ) const
 	Int n = 0;
 	if (first != nullptr)
 		*first = nullptr;
-	for (const std::pair<const ObjectID, ObjectID> &h : m_mineOf)
+	for (const ObjectID id : globalObjectSet( SET_GLOBAL_HARVESTERS ))
 	{
-		const Object *o = h.second == node->getID() ? living( h.first ) : nullptr;
-		if (o == nullptr)
+		const Object *o = TheGameLogic->findObjectByID( id );
+		const RA3OreMinerBehavior *miner = o ? RA3OreMinerBehavior::of( o ) : nullptr;
+		if (miner == nullptr)
 			continue;
-		if (++n == 1 && first != nullptr)
+		// (the module's +52: where it was loaded last; +32: where it went to its place last, a mine or a refinery)
+		const SageMachine *root = o->getAI() ? dynamic_cast<const SageMachine *>( o->getAI()->getRootStateMachine() ) : nullptr;
+		const Bool loaded = root != nullptr && root->getRA3OreNode() == node->getID();
+		n += loaded || miner->getLastDock() == node->getID() ? 1 : 0;
+		if (loaded && first != nullptr && *first == nullptr)
 			*first = o->getControllingPlayer();
 	}
 	return n;
@@ -1668,10 +1883,14 @@ Bool RA3AIBuild::nodeIsOpen( const Object *node ) const
 /// something of an enemy's but his walls
 Bool RA3AIBuild::enemyNearNode( const Object *node, Real reach ) const
 {
+	// (C202E4 in all four: 88848F, 88A485, 8A84E6, 8A98B4; E2) only what it sees. GGC_RA3_AI_NODE_HIDDEN_OLD=1: hidden or not
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_NODE_HIDDEN_OLD");
+	const Bool seenOnly = !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( node->getPosition(), reach, FROM_BOUNDINGSPHERE_2D );
 	MemoryPoolObjectHolder hold( iter );
 	for (const Object *o = iter->first(); o != nullptr; o = iter->next())
-		if (enemyOf( player(), o, nullptr ) && !hasKind( o->getTemplate(), "WALL_PIECE" ) && !hasKind( o->getTemplate(), "WALL_HUB" ) && !hasKind( o->getTemplate(), "WALL_SEGMENT" ))
+		if (enemyOf( player(), o, nullptr ) && !hasKind( o->getTemplate(), "WALL_PIECE" ) && !hasKind( o->getTemplate(), "WALL_HUB" ) && !hasKind( o->getTemplate(), "WALL_SEGMENT" )
+			&& !(seenOnly && RA3Visibility::hiddenInScan( o, player() )))
 			return TRUE;
 	return FALSE;
 }
@@ -1756,7 +1975,8 @@ Bool RA3AIBuild::nearbyNodesFull() const
 	return TRUE;
 }
 
-/// (8824F0) whose the first harvester at a mine is, his is the mine
+/// (8824F0, E2) whose the first harvester at a mine is, his is the mine. (It asks too that no refinery of his that is up stands by it, 8A3E60; but it
+/// looks for them in the player's own list 8, GLOBAL_ORE_REFINERIES, which no player has, so that is always so. A bug of the original's)
 Int RA3AIBuild::nodesHeld() const
 {
 	Int n = 0;

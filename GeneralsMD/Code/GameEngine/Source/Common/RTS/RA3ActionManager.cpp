@@ -51,6 +51,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/Weapon.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -338,6 +339,7 @@ static Bool takesIn( const Object *what, const Object *obj, Bool checkCapacity )
 					return !standsInItsPlace( places, obj ) && places->canParkObject( obj );
 		return FALSE;
 	}
+	// (716480's end, E1: one already on his way in is asked for room as anybody is; what his being on his way clears is another flag)
 	const ContainModuleInterface *contain = what->getContainFor( obj, FALSE );
 	return contain != nullptr && !( checkCapacity && obj->getTransportSlotCount() == 0 ) && contain->isValidContainerFor( obj, checkCapacity );
 }
@@ -379,14 +381,34 @@ CanAttackResult RA3ActionManager::getCanRidersAttack( const Object *obj, const O
 	if( riders != nullptr )
 		for( ContainedItemsList::const_iterator it = riders->begin(); it != riders->end(); ++it )
 		{
-			const CanAttackResult his = getCanAttackObject( *it, objectToAttack, commandSource, attackType );
+			CanAttackResult his = getCanAttackObject( *it, objectToAttack, commandSource, attackType );
+			if( RA3WeaponSet::ra3AbleSetGateOn() )
+			{
+				// (838400, 838430; an INVALID_SHOT of ours is a no, but for one who only has to load)
+				const RA3WeaponSet *weapons = his == ATTACKRESULT_INVALID_SHOT ? RA3WeaponSet::cast( (*it)->getWeaponSet() ) : nullptr;
+				if( his == ATTACKRESULT_INVALID_SHOT && ( weapons == nullptr || !weapons->ra3OnlyEmpty( attackType, *it, objectToAttack ) ) )
+					his = ATTACKRESULT_NOT_POSSIBLE;
+				if( building && his != ATTACKRESULT_POSSIBLE )
+					his = ATTACKRESULT_NOT_POSSIBLE;
+			}
 			if( !building || his != ATTACKRESULT_NOT_POSSIBLE )
 				answer = his;
 		}
 	return answer;
 }
 
-/// 83AEE0 (E1): neither dead, it may attack (746380); a PARALYZED one only by itself, not by its player's order; the target there. Those in it
+/// (83AEE0, E1) one who is PARALYZED: not without force, whoever tells him. GGC_RA3_PARALYZED_FORCED_OLD=1: not when his player tells him
+static Bool isTooStiff( const Object *obj, CommandSourceType commandSource, AbleToAttackType attackType )
+{
+	if( !obj->isDisabledByType( DISABLED_PARALYZED ) )
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PARALYZED_FORCED_OLD");
+	if( Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) )
+		return commandSource == CMD_FROM_PLAYER;
+	return attackType != ATTACK_NEW_TARGET_FORCED && attackType != ATTACK_CONTINUED_TARGET_FORCED;
+}
+
+/// 83AEE0 (E1): neither dead, it may attack (746380); a PARALYZED one only by force; the target there. Those in it
 /// first, then itself: the target's place in the same hive, a weapon of its own for it (7AE610)
 CanAttackResult RA3ActionManager::getCanAttackObject( const Object *obj, const Object *objectToAttack, CommandSourceType commandSource, AbleToAttackType attackType )
 {
@@ -394,7 +416,7 @@ CanAttackResult RA3ActionManager::getCanAttackObject( const Object *obj, const O
 		return getCanAttackObjectOld( obj, objectToAttack, commandSource, attackType );
 	if( obj == nullptr || objectToAttack == nullptr || obj->isEffectivelyDead() || objectToAttack->isEffectivelyDead() || !obj->isAbleToAttack() )
 		return ATTACKRESULT_NOT_POSSIBLE;
-	if( ( obj->isDisabledByType( DISABLED_PARALYZED ) && commandSource == CMD_FROM_PLAYER ) || hasStatus( objectToAttack, "NOT_IN_WORLD" ) )
+	if( isTooStiff( obj, commandSource, attackType ) || hasStatus( objectToAttack, "NOT_IN_WORLD" ) )
 		return ATTACKRESULT_NOT_POSSIBLE;
 	const CanAttackResult riders = getCanRidersAttack( obj, objectToAttack, commandSource, attackType );
 	if( riders != ATTACKRESULT_NOT_POSSIBLE )

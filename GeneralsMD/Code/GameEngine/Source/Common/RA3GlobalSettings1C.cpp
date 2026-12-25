@@ -700,16 +700,8 @@ Object *spawnRandomCrateSpawner()
 		return nullptr;
 	Player *neutral = ThePlayerList->getNeutralPlayer();
 	Team *team = neutral ? neutral->getDefaultTeam() : nullptr;
-	Object *spawner = TheThingFactory->newObject(tmpl, team);
-	if (spawner)
-	{
-		Coord3D pos;
-		pos.x = 10.0f;
-		pos.y = 10.0f;
-		pos.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
-		spawner->setPosition(&pos);
-	}
-	return spawner;
+	// (616D60, E1) the original gives it neither a team nor a place; ours needs a team, and the neutral player's is nobody's too
+	return TheThingFactory->newObject(tmpl, team);
 }
 
 Bool matchesCamouflageDetector(const Object *detector, const Object *stealthedSelf)
@@ -741,7 +733,7 @@ Int giftObjects(Player *src, Player *dst, const std::vector<ObjectID> &ids)
 		return 0;
 	if (!s_giftAllowTransferToSkirmish && dst->getPlayerType() == PLAYER_COMPUTER)
 		return 0;
-	Team *dstTeam = dst->getDefaultTeam();
+	Team *dstTeam = RA3Player::givenTeam(dst);		// (4E9DE1)
 	if (!dstTeam)
 		return 0;
 	Int count = 0;

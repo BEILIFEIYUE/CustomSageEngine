@@ -32,6 +32,8 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -85,7 +87,7 @@ Coord3D ra3PlaceToReturnTo( const Object *obj, const Coord3D &stored, Int stored
 			place.z = stored.z;
 		if (cannotStand != nullptr)
 			if (AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI())
-				*cannotStand = !TheAI->pathfinder()->validMovementPosition(obj->getCrusherLevel() > 0, layer, ai->getLocomotorSet(), &place);
+				*cannotStand = !RA3Pathfinder::get()->ra3PointTakes(obj, place, (Int)layer, ai->getIgnoredObstacleID());	// (69BB70 E1)
 		return place;
 	}
 	// (one stored above the ground there keeps its height)
@@ -97,93 +99,132 @@ Coord3D ra3PlaceToReturnTo( const Object *obj, const Coord3D &stored, Int stored
 
 void RA3ReconstituteStateSpecialAbilityModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
-	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_specialPowerTemplate) },
 		{ "UpdateModuleId", INI::parseAsciiString, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_updateModuleId) },
 		{ "TimeStepsBack", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_stepsBack) },
 		{ "LeaveFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_leaveFX) },
 		{ "ReturnFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_returnFX) },
 		{ "Modifier", INI::parseAsciiString, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_modifier) },
-		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_abilityOptions) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
+	RA3SpecialAbilityUpdateModuleData::buildFieldParse(p);
 }
 
 RA3ReconstituteStateSpecialAbility::RA3ReconstituteStateSpecialAbility( Thing *thing, const ModuleData *moduleData )
-	: UpdateModule( thing, moduleData )
+	: RA3SpecialAbilityUpdate( thing, moduleData )
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
 RA3ReconstituteStateSpecialAbility::~RA3ReconstituteStateSpecialAbility() {}
 
-Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *,
-	const Coord3D *, const Waypoint *, UnsignedInt )
+#include "RA3ReconstituteStateSpecialAbilityOld.inl"
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *at,
+	const Waypoint *way, UnsignedInt options )
 {
-	const RA3ReconstituteStateSpecialAbilityModuleData *d = getRA3ReconstituteStateSpecialAbilityModuleData();
-	Object *obj = getObject();
-	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || obj->isEffectivelyDead())
-		return FALSE;
-	RA3StoreCurrentStateUpdate *store = RA3StoreCurrentStateUpdate::of(obj, d->m_updateModuleId);
-	if (!store)
-		return FALSE;
-	const RA3StoreCurrentStateUpdate::Snapshot *backPtr = store->findSnapshotStepsBack(d->m_stepsBack);
-	if (!backPtr)
-		return FALSE;
-	const RA3StoreCurrentStateUpdate::Snapshot back = *backPtr;
-	const Bool ra3Restore = ra3ReconstituteRestoreOn() && RA3SpecialAbilityUpdate::optParseOn() && ((d->m_abilityOptions[0] >> 26) & 1u) != 0;
-	if (ra3Restore)
-		if (AIUpdateInterface *ai = obj->getAI())
-			RA3AIUpdateInterface::fromAI(ai)->ra3StoreCommand();
-	if (d->m_leaveFX)
-		SageFXList::doFXObj(d->m_leaveFX, obj);
-	if (store->ringOn())
-	{
-		obj->setOrientation(back.facing);	// (7D42E0 E1) the health, the facing, the statuses, the layer, then the place
-		if (ra3BeltStateOn())
-		{
-			RA3WeaponStatuses::takeAllOff(obj);
-			if (back.layer != 0)
-				obj->setLayer((PathfindLayerEnum)back.layer);
-		}
-	}
-	Bool cannotStand = FALSE;
-	const Coord3D place = store->ringOn() ? ra3PlaceToReturnTo(obj, back.pos, back.layer, &cannotStand) : back.pos;
-	if (cannotStand)
-		obj->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);	// (7D42E0 E1: where it was, before it is put there)
-	obj->setPosition(&place);
-	if (cannotStand)
-	{
-		if (d->m_returnFX)
-			SageFXList::doFXObj(d->m_returnFX, obj);
-		return TRUE;
-	}
-	if (BodyModuleInterface *body = obj->getBodyModule())
-		if (back.health > 0.0f && back.health != body->getHealth())
-			body->internalChangeHealth(back.health - body->getHealth());
-	if (AIUpdateInterface *ai = obj->getAI())
-		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
-	if (d->m_returnFX)
-		SageFXList::doFXObj(d->m_returnFX, obj);
-	if (d->m_modifier.isNotEmpty())
-		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
-			pool->add(d->m_modifier);
-	if (ra3Restore)
-		RA3SpecialAbilityUpdate::ra3GiveBackStored(obj);
-	if (!store->ringOn())	// (7D42E0 E1: nothing empties the store)
-		store->resetSnapshotsAndWake();
-	return TRUE;
+	return ownMachine() ? RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( power, target, at, way, options ) : goBackOld( power );
 }
 
-void RA3ReconstituteStateSpecialAbility::crc( Xfer *xfer ) { UpdateModule::crc( xfer ); }
+//-------------------------------------------------------------------------------------------------
+/** (7D42E0) the ability's trigger; LeavePositionFX; then all its module has kept of it from TimeStepsBack ago: its health, its facing, its statuses
+	* gone, its layer, its place, or the nearest free one. Where it could not stand it dies, and is put there all the same. More than 5 over the
+	* surface there, or coming from more than 5 higher, it falls from that place (771420 with no speed), and in the first case is told to come down
+	* (command 89). The dome at that place has it now (7C9DE0). PostReconstituteAttributeModifier; ReturnPositionFX. It is told nothing else: its
+	* command is given back */
+void RA3ReconstituteStateSpecialAbility::trigger()
+{
+	RA3SpecialAbilityUpdate::trigger();
+	const RA3ReconstituteStateSpecialAbilityModuleData *d = getRA3ReconstituteStateSpecialAbilityModuleData();
+	Object *obj = getObject();
+	if( d->m_leaveFX != nullptr )
+		SageFXList::doFXPos( d->m_leaveFX, obj->getPosition() );
+	RA3StoreCurrentStateUpdate *store = RA3StoreCurrentStateUpdate::of( obj, d->m_updateModuleId );
+	const RA3StoreCurrentStateUpdate::Snapshot *kept = store != nullptr ? store->findSnapshotStepsBack( d->m_stepsBack ) : nullptr;
+	if( kept == nullptr )
+		return;
+	const RA3StoreCurrentStateUpdate::Snapshot then = *kept;
+
+	BodyModuleInterface *body = obj->getBodyModule();
+	if( body != nullptr && then.health != body->getHealth() )
+		body->internalChangeHealth( then.health - body->getHealth() );
+	obj->setOrientation( then.facing );
+	RA3WeaponStatuses::takeAllOff( obj );
+	if( then.layer != 0 && then.layer != (Int)obj->getLayer() )
+		obj->setLayer( (PathfindLayerEnum)then.layer );
+
+	Coord3D place = then.pos;
+	Bool falls = FALSE, comesDown = FALSE;
+	const Coord3D *now = obj->getPosition();
+	if( place.x != now->x || place.y != now->y || place.z != now->z )
+	{
+		FindPositionOptions search;
+		search.flags = FPF_IGNORE_WATER;
+		search.maxRadius = 1000.0f;
+		ThePartitionManager->findPositionAround( &then.pos, &search, &place );
+		if( const AIUpdateInterface *ai = obj->getAI() )
+			if( !RA3Pathfinder::get()->ra3PointTakes( obj, place, (Int)obj->getLayer(), ai->getIgnoredObstacleID() ) )	// (69BB70 E1)
+				obj->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
+		place.z = TheTerrainLogic->getLayerHeight( place.x, place.y, obj->getLayer() );
+		// (85B9D0) off the bridges the sea's surface where it is higher. GGC_RA3_RETURN_WATER_OLD=1: the ground under it
+		Real sea = 0.0f;
+		const Bool water = TheTerrainLogic->isUnderwater( place.x, place.y, &sea );
+		if( water && sea > place.z && obj->getLayer() <= LAYER_GROUND && RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV("GGC_RA3_RETURN_WATER_OLD") ) )
+			place.z = sea;
+		if( then.pos.z > place.z && !water )
+		{
+			falls = comesDown = then.pos.z - place.z > 5.0f;
+			place.z = then.pos.z;
+		}
+		else
+		{
+			// (7D45C2-7D45DB, E2) higher than where it was then, not than the ground there. GGC_RA3_RETURN_FALL_OLD=1: than the ground
+			const Bool old = !RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV("GGC_RA3_RETURN_FALL_OLD") );
+			falls = !water && now->z - ( old ? place.z : then.pos.z ) > 5.0f;
+		}
+	}
+	obj->setPosition( &place );
+	if( falls && obj->getPhysics() != nullptr )
+	{
+		Coord3D still;
+		still.zero();
+		obj->setDisabledUntil( DISABLED_FREEFALL, FOREVER );
+		RA3PhysicsBehavior::ra3Throw( obj, still );
+	}
+	if( comesDown && obj->getAI() != nullptr && !obj->isEffectivelyDead() )
+		if( RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ) )
+			if( !ai->ra3UnderChute() )
+				ai->ra3ComeDownByChute( ai->getLastCommandSource() );
+	RA3EncloseUpdate::isPut( obj );
+	if( d->m_modifier.isNotEmpty() )
+		if( SageAttributeModifierPool *pool = SageAttributeModifierPool::of( obj ) )
+			pool->add( d->m_modifier );
+	if( d->m_returnFX != nullptr )
+		SageFXList::doFXPos( d->m_returnFX, obj->getPosition() );
+}
+
+void RA3ReconstituteStateSpecialAbility::crc( Xfer *xfer )
+{
+	if( ownMachine() )
+		RA3SpecialAbilityUpdate::crc( xfer );
+	else
+		UpdateModule::crc( xfer );
+}
+
+/** Version Info:
+	* 1: Initial version
+	* 2: the ability it is, whole */
 void RA3ReconstituteStateSpecialAbility::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	UpdateModule::xfer( xfer );
+	if (version >= 2)
+		RA3SpecialAbilityUpdate::xfer( xfer );
+	else
+		UpdateModule::xfer( xfer );
 }
-void RA3ReconstituteStateSpecialAbility::loadPostProcess() { UpdateModule::loadPostProcess(); }
+void RA3ReconstituteStateSpecialAbility::loadPostProcess() { RA3SpecialAbilityUpdate::loadPostProcess(); }

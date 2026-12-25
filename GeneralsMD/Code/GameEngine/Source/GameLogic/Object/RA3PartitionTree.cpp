@@ -310,15 +310,14 @@ struct RA3PartitionTree::Walk
 };
 
 //-------------------------------------------------------------------------------------------------
-/** The original leaves out the props' tree unless a filter asks for it, 7A8B70: BEE200, in 54C820 (what a building put down takes away), 784E00 (a prop
-	* to look like) and 7A0900 (who is in a dome) only (E2). DIFFERENT here: every tree is gone through, the props' last, so any other query finds props too.
-	* The players its filters cannot take (their +8) are left out there; here the filters say no. The order is the same */
+/** (9970F0, E1) the players its filters cannot take (their +8) are left out there; here the filters say no: every player's tree is gone through. The
+	* order is the same */
 //-------------------------------------------------------------------------------------------------
 void RA3PartitionTree::findInRange( const Query &query, std::vector<Found> &found ) const
 {
 	const Real r = query.radius;
 	const Walk walk = { query, found, cellX( query.pos.x - r ), cellY( query.pos.y - r ), cellX( query.pos.x + r ), cellY( query.pos.y + r ) };
-	for( Int tree = 0; tree < TREES; ++tree )
+	for( Int tree = 0; tree < treesFor( query ); ++tree )
 		walk.go( &m_squares[tree * SQUARES], SQUARES >> 2, 0, 0, SIDE );
 }
 
@@ -349,7 +348,7 @@ Object *RA3PartitionTree::findClosest( const Query &query ) const
 
 	if( query.radius < 0.0000099999997f )
 		return nullptr;
-	for( Int tree = 0; tree < TREES; ++tree )
+	for( Int tree = 0; tree < treesFor( query ); ++tree )
 		heap.push_back( Pending{ 0, &m_squares[tree * SQUARES], SQUARES >> 2, 0, 0, SIDE } );
 
 	const double cellsPerUnit = (double)SIDE * m_sideInv;

@@ -130,6 +130,7 @@ private:
 	// change parks them, kept with their state (rounds, timers, reload, mark), taken back by (slot, template) when a set has them again
 	// (ra3Reuse); deleted with the weapon set. Saved by version 4; not in the CRC
 	std::vector<RA3Weapon *> m_ra3Cache;
+	void ra3MakeAll( const Object *owner, const RA3WeaponTemplateSet &first );	///< BIRTH_WEAPONS: all it will ever have, parked
 	/// (7AD200) what the slots' weapons were last chosen for, and in which set: not chosen again till one of them changes. (not saved: chosen anew)
 	static Bool ra3ChoiceOnceOn();
 	Bool ra3FireHanded( Object *owner );	///< TRUE: over
@@ -244,6 +245,31 @@ public:
 	void ra3LeftAimAll();
 	void fireIndependentWeapons(Object *source, Object *victim);
 	void fireIndependentWeapons(Object *source, const Coord3D *pos);
+	/// SLOT_ORDER: the slots can be run one by one; the group that is in hand; the slot number a group has (0: none)
+	Bool ra3RunsByNumber() const;
+	Int ra3GroupInHand() const;
+	Int ra3SlotIdOfGroup(Int group) const;
+	static Int s_ra3OnlyGroup;		///< fireIndependentWeapons: that group alone (-1: all but the one in hand)
+private:
+	Bool ra3AskHanded( Object *owner, Object *victim );
+	/// (7AD200, E1) every slot but the one in hand, or the one slot of s_ra3OnlySlotTurret: at the object, or at the place
+	void ra3FireOtherSlots(Object *source, Object *victim, const Coord3D *pos);
+	Int ra3SlotsChoice(Int group, const Object *source, const Object *victim, const Coord3D *pos);
+	/// what each slot chose and for which target (+28, +32, +36 of a slot; not saved, as m_ra3ChosenFor: chosen anew after a load)
+	struct SlotChoice
+	{
+		const RA3WeaponTemplateSet *in = nullptr;
+		ObjectID target = INVALID_ID;
+		Coord3D place = { 0.0f, 0.0f, 0.0f };
+		Int slot = -1;
+	};
+	SlotChoice m_ra3SlotChoice[RA3_WEAPONSLOT_COUNT];
+public:
+	static Bool ra3EverySlotOn();
+	Bool ra3OnlyEmpty( AbleToAttackType attackType, const Object *source, const Object *victim ) const;	///< (759420's 1) of an INVALID_SHOT: it could, were a clip not empty just now
+	Bool ra3SlotsAsk() const;		///< every slot of it has its weapon note its request (759DF0), each update it has one
+	/// that slot's weapon the current one; the slot that was
+	Int ra3TakeInHand(Int slot);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);
 	/// (R11.2 (3)) one of the wanted classes and none of the forbidden ones (Red Alert 3's RequiredAntiMask and
@@ -253,6 +279,14 @@ public:
 	/// filters not looked at when choosing a target)
 	static Bool ra3AntiOld();
 	static Bool ra3ReachOld();
+	/// (747260, E1) the weapon can do something to that one: one of its classes, and an effect that takes it. Nothing of its state or its range
+	static Bool ra3CanHit( const RA3Weapon *weapon, const Object *source, const Object *victim );
+	/// CARRIED_REACH (759420, E1): one inside something can attack what is out of its reach "after moving", as any that is not IMMOBILE itself.
+	/// Whoever would move it asks whether it may go (7454F0). GGC_RA3_CARRIED_REACH_OLD=1: it cannot
+	static Bool ra3CarriedReachOn();
+	/// ABLE_SET_GATE (79A620, 83AEE0; E1): those inside are asked before the thing itself, and by its weapons only when these take that class of
+	/// target. GGC_RA3_ABLE_SET_GATE_OLD=1: by its weapons, always
+	static Bool ra3AbleSetGateOn();
 	/// (R11.2 (5)) GGC_RA3_CHOICE_OLD=1: Red Alert 3's weapon sets choose as Zero Hour's (chooseBestWeaponForTarget)
 	static Bool ra3ChoiceOld();
 	/// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16 / -17 / -18, rcu52 E2 + test29-1-p40 E3) a Red Alert 3 game of

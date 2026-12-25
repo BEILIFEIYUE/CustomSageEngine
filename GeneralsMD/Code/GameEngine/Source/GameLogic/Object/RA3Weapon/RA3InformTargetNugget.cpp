@@ -87,7 +87,10 @@ void RA3InformTargetNugget::onWeaponFired(const RA3WeaponTemplate *w, const Obje
 	else if (victim == nullptr && pos == nullptr)
 		return;
 	const Coord3D point = victim != nullptr ? *victim->getPosition() : *pos;
-	const Real speed = w->getWeaponSpeed();
+	// (742B60, E1) WeaponSpeed as written, whatever its projectile does. GGC_RA3_INFORM_SPEED_OLD=1: the projectile's
+	const char *speedOld = GGC_LOGIC_ENV("GGC_RA3_INFORM_SPEED_OLD");
+	const Bool written = Sage::isRedAlert3Family() && !(speedOld != nullptr && speedOld[0] == '1');
+	const Real speed = written ? w->getRA3SpeedAsWritten() : w->getWeaponSpeed();
 	Real t = 0.0f;
 	if (speed >= 1.0e-4f)
 	{

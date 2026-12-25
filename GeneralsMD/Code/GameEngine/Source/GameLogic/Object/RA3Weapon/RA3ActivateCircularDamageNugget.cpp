@@ -61,5 +61,6 @@ void RA3ActivateCircularDamageNugget::executeOnImpact(const RA3WeaponHitContext 
 			return;
 	}
 	Object *src = TheGameLogic->findObjectByID(hit.sourceID);
-	RA3CircularDamageUpdate::activate(src, hit.impactPos, m_lifetime);
+	const Object *aim = hit.primaryVictimID != INVALID_ID ? TheGameLogic->findObjectByID(hit.primaryVictimID) : nullptr;
+	RA3CircularDamageUpdate::activate(src, aim != nullptr ? aim->getPosition() : hit.impactPos, m_lifetime);		// (776910, 776930)
 }

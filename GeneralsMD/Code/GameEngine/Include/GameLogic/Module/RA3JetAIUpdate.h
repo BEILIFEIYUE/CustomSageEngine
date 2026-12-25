@@ -67,6 +67,7 @@ public:
 	RA3JetAIUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
+	static Object *airfieldFor( Object *jet );		///< (70B750) the nearest it may go to
 	static RA3JetAIUpdate *fromAI( AIUpdateInterface *ai )
 	{
 		RA3AIUpdateInterface *ra3 = RA3AIUpdateInterface::fromAI( ai );
@@ -110,6 +111,8 @@ public:
 
 	void ra3SetReturnTo(ObjectID source) { m_ra3ReturnTo = source; m_ra3Returning = FALSE; }
 	void ra3ReturnToBase();
+	/// (81EB30, +1344) its landing there begins
+	void ra3LandsAt( ObjectID airfield ) { m_ra3LandedAt = airfield; }
 	void ra3SetAttackAfterCreation( ObjectID victim, const Coord3D &pos, CommandSourceType cmdSource );
 	Bool ra3StepsAsBase() const;
 	virtual Bool ra3HoldsKeptOrder() const override;
@@ -117,6 +120,7 @@ public:
 
 	const Coord3D *friend_getProducerLocation() const { return &m_producerLocation; }
 	void ra3TakeProducerLocation() { getProducerLocation(); }
+	Bool takesSetAsked() const;		///< GGC_RA3_JET_SET_ASKED_OLD unset
 	virtual void ra3TakingOver() override;
 	Bool ra3EnterAtExit( Object *airfield );
 	Real friend_getOutOfAmmoDamagePerSecond() const { return getRA3JetAIUpdateModuleData()->m_outOfAmmoDamagePerSecond; }
@@ -158,6 +162,10 @@ public:
 	static Bool ra3VerticalByMover();
 	/// (796E70's last part, E1) the passenger ordered in calls the transport helicopter: command 75
 	static void ra3CallTransport( Object *passenger, Object *transport, CommandSourceType cmdSource );
+	/// (787500, E1) its commands wait now: it is locked, frozen, in the middle of its own step, or disabled
+	Bool ra3CommandsWait() const;
+	/// the call that came while they did, once they do not any more
+	void ra3AnswerCall();
 	/// it is down over them (68's 3004): it takes them in, however high that is
 	static Bool ra3TakesBoarders( const Object *transport );
 	Bool ra3HasPad() const;
@@ -233,6 +241,9 @@ protected:
 	Bool getSneakyTargetingOffsetOld( Coord3D *offset ) const;
 	Bool isAllowedToMoveAwayFromUnitOld() const;
 	void leaveHangarOld( Object *ignoreObject, CommandSourceType cmdSource );
+	Bool chooseLocomotorSetOld( LocomotorSetType wst );
+	void getProducerLocationOld();
+	void privateGetRepairedOld( Object *repairDepot, CommandSourceType cmdSource );
 	void privateEnterOld( Object *objectToEnter, CommandSourceType cmdSource );
 
 private:
@@ -260,6 +271,9 @@ private:
 	Bool m_enginesOn = TRUE;
 	ObjectID m_ra3ReturnTo = INVALID_ID;
 	Bool m_ra3Returning = FALSE;
+	ObjectID m_ra3LandedAt = INVALID_ID;	///< (+1344) the airfield it came down at last
+	ObjectID m_ra3CalledBy = INVALID_ID;	///< the passenger whose call waits (the last command wins, as the kept ones)
+	CommandSourceType m_ra3CalledSource = CMD_FROM_AI;
 	Bool m_ra3AttackPending = FALSE;
 	ObjectID m_ra3AttackVictim = INVALID_ID;
 	Coord3D m_ra3AttackPos;

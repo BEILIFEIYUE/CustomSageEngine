@@ -22,6 +22,8 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
+#include "Common/ScoreKeeper.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -46,9 +48,7 @@ Bool ra3EngineerContainerParalyzed(const Object *us)
 {
 	if (us == nullptr)
 		return FALSE;
-	return us->isDisabledByType(DISABLED_PARALYZED) ||
-	       (RA3ObjectExtension::freezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
-	       RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
+	return RA3ObjectExtension::isUserParalyzed(us) || RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
 }
 } // namespace
 
@@ -187,8 +187,12 @@ void RA3EngineerContain::addToContain( Object *engineer )
 	else if (!keptOut)
 	{
 		const Player *was = us->getControllingPlayer();
-		Team *his = engineer->getControllingPlayer()->getDefaultTeam();
+		Team *his = RA3Player::givenTeam(engineer->getControllingPlayer());		// (7C5A53)
 		us->defect(his, 0);		// (7B38F0, 7AEDB0)
+		// (84DF30; 84DF60 notes it for its old owner too, in a table that is only saved: not here)
+		if (RA3ObjectExtension::engineersCaptureCounts() && us->getControllingPlayer() == engineer->getControllingPlayer()
+			&& !RA3WeaponStatuses::isOn(us, "DO_NOT_SCORE"))
+			engineer->getControllingPlayer()->getScoreKeeper()->addObjectCaptured(us);
 		for (ContainModuleInterface *contain : us->getContains())
 			if (RA3GarrisonContain *garrison = dynamic_cast<RA3GarrisonContain *>(contain))
 				garrison->setOriginalTeam(his);

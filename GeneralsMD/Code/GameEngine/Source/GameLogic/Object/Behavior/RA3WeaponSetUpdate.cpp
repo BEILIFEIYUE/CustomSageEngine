@@ -23,12 +23,15 @@
 #include "GameLogic/Module/RA3WeaponSetUpdate.h"
 
 #include "Common/Player.h"
+#include "Common/LogicSwitch.h"
 #include "Common/RA3Player.h"
 #include "Common/Xfer.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameNetwork/NetworkDefs.h"
 #include "GameLogic/RA3GameLogic.h"
@@ -54,6 +57,14 @@ void setUpgradeIndex(Object *obj, Int index)
 			on.set(UPGRADE_BITS[b]);
 	}
 	RA3ObjectExtension::setWeaponSetFlags(obj, which, on);
+}
+
+/// (776670, 776710, E1; C458E8, E2) the object's weapon slots ask for the upgrades themselves: the module has no part in it.
+/// GGC_RA3_WEAPONSET_UPGRADES_OLD=1: it sets the index bits beside them, as before
+Bool slotsAskThemselves(const Object *obj)
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WEAPONSET_UPGRADES_OLD")) && RA3WeaponSet::ra3NativeWeaponSlotsOn() &&
+		!RA3GameObjectTemplate::of(obj->getTemplate()).getWeaponSlots().empty();
 }
 
 void parseWeaponUpgrades(INI *, void *, void *store, const void *)
@@ -107,8 +118,18 @@ RA3WeaponSetUpdate::~RA3WeaponSetUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7114B0: HELD alone; Uprising's data may name more) but in the frame its own reload begins to hold its unit
+Bool RA3WeaponSetUpdate::worksWhileBusy() const
+{
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( getObject() );
+	return ai == nullptr || ai->ra3WeaponsWorkWhileBusy();
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3WeaponSetUpdate::testUpgradeConditions( const RA3UpgradeMaskType &keyMask ) const
 {
+	if (slotsAskThemselves( getObject() ))
+		return FALSE;
 	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
 	for (const RA3WeaponSetUpdateModuleData::Entry &e : d->m_weaponUpgrades)
 	{
@@ -122,6 +143,8 @@ Bool RA3WeaponSetUpdate::testUpgradeConditions( const RA3UpgradeMaskType &keyMas
 //-------------------------------------------------------------------------------------------------
 Bool RA3WeaponSetUpdate::wouldUpgrade( const RA3UpgradeMaskType &keyMask ) const
 {
+	if (slotsAskThemselves( getObject() ))
+		return FALSE;
 	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
 	Int found = 0;
 	for (size_t i = 0; i < d->m_weaponUpgrades.size(); ++i)
@@ -136,6 +159,8 @@ Bool RA3WeaponSetUpdate::wouldUpgrade( const RA3UpgradeMaskType &keyMask ) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3WeaponSetUpdate::attemptUpgrade( const RA3UpgradeMaskType &keyMask )
 {
+	if (slotsAskThemselves( getObject() ))
+		return FALSE;
 	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
 	if (d->m_weaponUpgrades.empty())
 		return FALSE;
@@ -237,6 +262,12 @@ UpdateSleepTime RA3WeaponSetUpdate::update()
 	if (!m_runsWeapons)
 		return UPDATE_SLEEP_FOREVER;
 	Object *obj = getObject();
+	// (7AD200 asks 75A070 before it runs any weapon, E1)
+	if (RA3AIUpdateInterface::ra3SetSyncsTargets( obj ))
+	{
+		RA3Weapon::ra3TargetSyncStep( obj );
+		RA3Weapon::ra3ReacquireStep( obj );
+	}
 	RA3WeaponSet::of( obj ).ra3RunWeapons( obj );
 	if (obj->isDestroyed())
 		return UPDATE_SLEEP_NONE;

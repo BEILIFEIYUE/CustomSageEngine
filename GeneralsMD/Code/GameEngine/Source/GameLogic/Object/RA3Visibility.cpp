@@ -22,6 +22,7 @@
 
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageGame.h"
 #include "Common/Team.h"
@@ -63,7 +64,7 @@ Bool looksHarmless(const Object *obj, const Player *player)
 	if (!obj->testStatus(OBJECT_STATUS_DISGUISED) || !obj->isDisguised())
 		return FALSE;
 	const Player *looks = ThePlayerList->getNthPlayer(obj->getDisguisedPlayerIndex());
-	return looks != nullptr && player->getRelationship(looks->getDefaultTeam()) != ENEMIES;
+	return looks != nullptr && player->getRelationship(RA3Player::givenTeam(looks)) != ENEMIES;
 }
 
 } // namespace
@@ -112,14 +113,29 @@ Bool RA3Visibility::hiddenFrom(const Object *target, const Player *player)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 718650 (E1) for the player's own eyes: how he stands to the player, not to the very team it is in (83B300). (Its transports with none but stealthed ones in them: the game has none)
+Bool RA3Visibility::isSeenAsEnemy(const Object *target, const Player *player)
+{
+	return player->getRelationship(RA3Player::givenTeam(target->getControllingPlayer())) == ENEMIES && !looksHarmless(target, player) &&
+		(!isInvisible(target) || target->testStatus(OBJECT_STATUS_DETECTED));
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Visibility::hiddenInScan(const Object *target, const Player *player)
+{
+	if (!testsOn())
+		return hiddenFrom(target, player);
+	return (looksHarmless(target, player) || (isInvisible(target) && !target->testStatus(OBJECT_STATUS_DETECTED))) &&
+		!player->seesStealthed(target);
+}
+
 Bool RA3Visibility::hiddenInScan(const Object *target, const Object *viewer)
 {
 	const Player *player = viewer->getControllingPlayer();
 	// 719810, 718650 (E1): the disguise first; a computer player sees through either what fired lately. (Its buildings with
 	// none but stealthed ones in them: no unit of Red Alert 3's is a STEALTH_GARRISON)
 	if (player != nullptr && testsOn())
-		return (looksHarmless(target, player) || (isInvisible(target) && !target->testStatus(OBJECT_STATUS_DETECTED))) &&
-			!player->seesStealthed(target);
+		return hiddenInScan(target, player);
 	if (target->testStatus(OBJECT_STATUS_STEALTHED) && !target->testStatus(OBJECT_STATUS_DETECTED))
 	{
 		if (!target->isKindOf(KINDOF_DISGUISER))

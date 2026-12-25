@@ -155,9 +155,7 @@ Player *thePlayer()
 		return nullptr;
 	if (S().slot == 0)
 		return ThePlayerList->getLocalPlayer();
-	AsciiString name;
-	name.format("player%d", (int)S().slot);
-	return ThePlayerList->findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(name));
+	return ThePlayerList->getPlayerFromSlotIndex((Int)S().slot);
 }
 
 void say(const char *fmt, ...)

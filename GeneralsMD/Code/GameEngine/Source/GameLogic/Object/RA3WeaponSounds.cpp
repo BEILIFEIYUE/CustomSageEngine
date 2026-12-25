@@ -26,6 +26,8 @@
 
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "GameClient/Module/RA3ModelConditionAudioLoopClientBehavior.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -47,6 +49,15 @@ struct Loop
 
 std::map<ObjectID, Loop> s_loops;
 
+/// (6F9070: the handle is the weapon's own machine's, +84h)
+std::map<std::pair<ObjectID, Int>, Loop> s_loopOf;
+
+Bool byWeaponState()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRING_LOOP_OLD");
+	return RA3Weapon::ra3MachineOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
 void stopLoop(Loop &l)
 {
 	if (TheAudio)
@@ -55,7 +66,51 @@ void stopLoop(Loop &l)
 	l.handles.clear();
 	l.weapon = nullptr;
 }
+
+/// (6F9070) unless it still plays
+void begin(const Object *obj, const Weapon *weapon)
+{
+	const AudioEventRTS &sound = RA3WeaponTemplate::of(weapon->getTemplate()).getRA3FiringLoopSound();
+	if (sound.getEventName().isEmpty())
+		return;
+	Loop &its = s_loopOf[std::make_pair(obj->getID(), (Int)weapon->getWeaponSlot())];
+	if (its.weapon == weapon->getTemplate())
+		for (const AudioHandle handle : its.handles)
+			if (TheAudio->isCurrentlyPlaying(handle))
+				return;
+	stopLoop(its);
+	its.weapon = weapon->getTemplate();
+	its.slot = weapon->getWeaponSlot();
+	AudioEventRTS loop(sound);
+	loop.setObjectID(obj->getID());
+	RA3PlaySoundParts(loop, &its.handles);
+}
+
+/// (6DC190, 7BDF60) as the weapon stands now
+bool goesOn(ObjectID id, const Loop &its, UnsignedInt now)
+{
+	const Object *obj = TheGameLogic->findObjectByID(id);
+	const Weapon *weapon = obj != nullptr && !obj->isEffectivelyDead() ? obj->getWeaponInWeaponSlot(its.slot) : nullptr;
+	if (weapon == nullptr || weapon->getTemplate() != its.weapon)
+		return false;
+	const RA3Weapon &own = RA3Weapon::orNone(weapon);
+	switch (own.ra3MachineState())
+	{
+		case RA3Weapon::STATE_READY:
+			return own.ra3RequestFrame() + 1 >= now;
+		case RA3Weapon::STATE_RELOAD:
+			return !RA3WeaponTemplate::of(its.weapon).getRA3FiringLoopSoundStopsOnReload();
+		default:
+			return true;
+	}
+}
 } // namespace
+
+void RA3WeaponSounds::preFires(const Object *obj, const Weapon *weapon)
+{
+	if (obj != nullptr && weapon != nullptr && TheAudio && byWeaponState())
+		begin(obj, weapon);
+}
 
 void RA3WeaponSounds::shotFired(const Object *obj, const Weapon *weapon)
 {
@@ -67,6 +122,11 @@ void RA3WeaponSounds::shotFired(const Object *obj, const Weapon *weapon)
 		AudioEventRTS clip(RA3WeaponTemplate::of(wt).getRA3FireSoundPerClip());
 		clip.setObjectID(obj->getID());
 		TheAudio->addAudioEvent(&clip);
+	}
+	if (byWeaponState())
+	{
+		begin(obj, weapon);
+		return;
 	}
 	if (RA3WeaponTemplate::of(wt).getRA3FiringLoopSound().getEventName().isEmpty())
 		return;
@@ -94,9 +154,19 @@ void RA3WeaponSounds::stop(const Object *obj)
 
 void RA3WeaponSounds::update()
 {
-	if (s_loops.empty() || !TheGameLogic)
+	if (!TheGameLogic)
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
+	for (auto it = s_loopOf.begin(); it != s_loopOf.end();)
+	{
+		if (goesOn(it->first.first, it->second, now))
+		{
+			++it;
+			continue;
+		}
+		stopLoop(it->second);
+		it = s_loopOf.erase(it);
+	}
 	for (std::map<ObjectID, Loop>::iterator it = s_loops.begin(); it != s_loops.end();)
 	{
 		Loop &l = it->second;
@@ -124,4 +194,7 @@ void RA3WeaponSounds::reset()
 	for (std::map<ObjectID, Loop>::iterator it = s_loops.begin(); it != s_loops.end(); ++it)
 		stopLoop(it->second);
 	s_loops.clear();
+	for (auto &each : s_loopOf)
+		stopLoop(each.second);
+	s_loopOf.clear();
 }

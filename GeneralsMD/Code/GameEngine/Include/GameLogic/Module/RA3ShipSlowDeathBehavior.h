@@ -57,7 +57,7 @@ public:
 	}
 
 	static Bool ra3ShipOn();
-	static void ra3WreckInherit(Object *wreck, const Object *source);
+	static void ra3WreckInherit(Object *wreck, const Object *source, Real velocityScale);
 
 private:
 	void shipTurn();

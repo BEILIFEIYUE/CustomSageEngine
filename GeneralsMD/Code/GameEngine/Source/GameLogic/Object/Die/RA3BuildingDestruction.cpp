@@ -341,10 +341,9 @@ void RA3BuildingDestruction::onDamage( DamageInfo *damageInfo )
 	if (!damageInfo || m_pieces.empty() || !debrisNew())
 		return;
 	const Object *obj = getObject();
-	// a sale's end (RA3StructureSellUpdate: a death of its own, through kill) breaks no piece: the original's test6 (solo, E3)
-	// made 994 right after 993 across the naval yard's sale (f1943; its DieMux takes SUICIDED). STAND-IN: how the
-	// original's sale ends without hurting the pieces is not known
-	if (obj->testStatus(OBJECT_STATUS_SOLD))
+	// a sale breaks no piece: it is a death alone, without damage (7BC6E0 -> 7AC220 -> 79ECB0, RA3StructureSellUpdate::begin), and a dead
+	// building takes none. The older sale (GGC_RA3_SELL_STEPS_OLD=1, Command & Conquer 3) ends in a blow: not of the pieces
+	if (!RA3StructureSellUpdate::diesAtOrder() && obj->testStatus(OBJECT_STATUS_SOLD))
 		return;
 	Vector3 world(0.0f, 0.0f, 0.0f), local;
 	if (damageInfo == s_hitInfo)
@@ -390,8 +389,8 @@ void RA3BuildingDestruction::onDamage( DamageInfo *damageInfo )
 
 /** 71BFD0 (deb39, E1): a piece broken. Before the frame the last debris allowed (now < +0x28): no debris (the piece stays
 	* broken, none made later); else 702F90 makes its Item's CreationObject (by its name; none without one) at the piece's
-	* bone (the object's transform times the bone's), for no team (R39-02 (c), E1 + E3: the descriptor's team 0; STAND-IN:
-	* ours the neutral player's default team), its ObjectID kept in the piece, and the next debris not before now +
+	* bone (the object's transform times the bone's), for no team (R39-02 (c), E1 + E3: the descriptor's team 0, which
+	* 7C1C90 makes the neutral player's: ours by his default team), its ObjectID kept in the piece, and the next debris not before now +
 	* trunc(1 / MaxDebrisCloudsPerSecond * 15) (fldcw 0xC00: 7 for 2). The Item's FX at the bone first, whatever the rate; a
 	* WALL_PIECE's only with its debris. The fling (the debris' DynamicsDraw) not yet (M-81) */
 void RA3BuildingDestruction::playPieceFx( const Piece &piece, const Matrix3D &at ) const

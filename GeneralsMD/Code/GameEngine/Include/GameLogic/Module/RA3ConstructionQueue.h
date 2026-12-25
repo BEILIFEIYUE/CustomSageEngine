@@ -72,6 +72,9 @@ public:
 
 	UpdateSleepTime update();
 	void onDie( const DamageInfo *damageInfo );
+	static void noteDisabled( Object *yard, DisabledType type, Bool on );		///< 7CE7A0, 757CD0
+	static void placedIsUp( const Object *b );									///< 7591B0: it has unpacked
+	static Bool takesHalt( const Object *building, Bool halt );				///< 741020, 7410F0: its yard's list has seen to it
 	void xfer( Xfer *xfer );
 
 private:
@@ -82,6 +85,7 @@ private:
 		Real progress;
 		Bool held;
 		Real ra3P = 0.0f;
+		Bool ra3Done = FALSE;		///< (SAVE, version 6; the entry's +77) it was done in the frame before
 		UnsignedInt ra3Cost = 0;
 		UnsignedInt ra3Paid = 0;
 		ObjectID ra3Placed = INVALID_ID;
@@ -94,17 +98,26 @@ private:
 	Slot m_slots[MAX_QUEUES];
 	Int m_slotCount;
 	UnsignedInt m_ra3StepFrame = ~0u;
+	Bool m_outOfWork = FALSE;		///< (SAVE, version 5; its ProductionUpdate's +308) noteDisabled
 
 	UpdateSleepTime ra3Update();
 	Bool ra3HasWork() const;
 	void ra3StepQueues();
 	void ra3StepPlaced( Slot &s, Player *player );
+	void ra3StepQueuesOld();
+	void ra3StepPlacedOld( Slot &s, Player *player );
+	Bool isCurrent( const Slot &s ) const;
+	Bool mayGoOn( Slot &s, const Player *player );
+	Bool payFor( Slot &s, Real percent, Player *player );
+	void settleDone( Slot &s, const Player *player );
+	static void haltPlaced( Object *b, Bool halt );
+	Bool hold757( const ThingTemplate *what, Bool halt );
 	Bool ra3PlacedPaused( const Slot &s ) const;
 	Slot *ra3SlotFor( const ThingTemplate *what );
 	const char *ra3RightClick( Slot &s );
 	Bool ra3Resume757( const ThingTemplate *what );
-	void ra3Cancel( Slot &s, Int a );
-	void ra3CancelOrPause( Slot &s, Int a );
+	void ra3Cancel( Slot &s, Int a, Bool ordered = TRUE );
+	void ra3CancelOrPause( Slot &s, Int a, Bool ordered = TRUE );
 	static void ra3ClearSlot( Slot &s );
 	void leave( Slot &s );
 	void tellFinished( const Slot &s ) const;

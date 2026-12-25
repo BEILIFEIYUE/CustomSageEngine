@@ -65,13 +65,15 @@ public:
 	virtual void onGameRules( Bool nothingRegistered ) { }	///< the game's rules are fixed
 	virtual Bool positionsBeforeSides() const { return FALSE; }				///< the random start positions are drawn first
 	virtual Int randomStartIndex( Int count ) const;		///< a random slot's position, side or colour: 0 .. count - 1
+	/// the start position of a slot that chose none, when others have theirs; distances: MAX_SLOTS to a row. -1: not decided here
+	virtual Int pickStartPosition( const GameInfo &game, Int slot, Int places, const Real *distances ) const { return -1; }
 	virtual void onStartDrawn( GameInfo *game ) { }			///< ... all drawn (with positionsBeforeSides)
 	virtual Int randomFactionIndex( Int slot, Int count ) const { return randomStartIndex( 1001 ) % count; }	///< of the playable ones: 0 .. count - 1
 	/// the name of a slot's player: its side's in TheSidesList (and "team" + it its default team's)
 	virtual AsciiString getSlotPlayerName( const GameInfo &game, Int slot ) const;
-	/// by which rule the sides are set up is part of the save, before the load's own start (GameStateMap, version 3); said: the save has it
+	/// by which rule the sides are set up is part of the save, before the load's own start (GameStateMap, versions 3 and 4); said: the save has it
 	virtual Bool savesSideRule() const { return FALSE; }
-	virtual void xferSideRule( Xfer *xfer, Bool said ) { }
+	virtual void xferSideRule( Xfer *xfer, Int version ) { }
 	virtual void onSidesPrepared() { }						///< the map's own sides are put aside, the slots' are not added yet
 	virtual void onSlotSidesMade() { }						///< ... added; the players and the teams are not made yet
 	virtual Bool ownsSlotTeams() const { return FALSE; }	///< a computer player keeps the teams his side has, not those of his faction's skirmish side
@@ -93,6 +95,7 @@ public:
 	virtual void onLoadedFromMap( Object *obj ) { }							///< ... placed; before its onBuildComplete
 	virtual void onStartObjectReady( Object *obj ) { }						///< ... after its onBuildComplete
 	virtual Bool countsForVictory( const Player *player ) const { return TRUE; }	///< FALSE: neither to be beaten nor one who can win
+	virtual void onMapObjectPlaced( Object *object, const MapObject *mapObject ) { }		///< where the map says, its values not read yet
 	virtual void onMapObjectsMade() { }
 	virtual void afterMapObjects( Bool loadingSaveGame ) { }
 	/// what a slot's player starts with, at that start position. FALSE: Generals' building and units
@@ -158,6 +161,7 @@ public:
 	virtual void beginGuardReturn( AIUpdateInterface *ai ) { }
 	virtual void endGuardReturn( AIUpdateInterface *ai ) { }
 	virtual Bool ignoresDockItself() const { return FALSE; }		///< the moves inside a dock go through it
+	virtual Bool dockBlocksAgain() const { return FALSE; }		///< each of these moves over, the dock is in its way again
 	virtual Bool drivesOnInDock( const Object *dock ) const { return FALSE; }		///< from the entry to the dock at once
 	virtual void onAIReset() { }
 	virtual Bool updatesPlayersBeforePaths() const { return FALSE; }

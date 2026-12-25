@@ -21,6 +21,7 @@
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
+#include "GameClient/Drawable.h"
 
 #define DEFINE_DEATH_NAMES
 #include "Common/AudioEventRTS.h"
@@ -290,9 +291,13 @@ UpdateSleepTime RA3LifetimeUpdate::update()
 	if (!ld->m_ignoreProjectileState && RA3Pathfinder::ra3Rules4Game() &&
 		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 	{
-		if (const RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(getObject()))
-			if (phys->ra3InFlight())
-				return UPDATE_SLEEP(1);
+		// (7AAFB0, E1: the model condition THROWN_PROJECTILE, nothing else in the air.) GGC_RA3_LIFETIME_THROWN_OLD=1: whatever flies
+		const char *thrownOld = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_THROWN_OLD");
+		const Bool byLook = !Sage::tiberiumGame() && !(thrownOld != nullptr && thrownOld[0] == '1');
+		const Drawable *look = getObject()->getDrawable();
+		const RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(getObject());
+		if (byLook ? look != nullptr && look->getModelConditionFlags().test(MODELCONDITION_THROWN_PROJECTILE) : phys != nullptr && phys->ra3InFlight())
+			return UPDATE_SLEEP(1);
 	}
 
 	DeathType ra3Death = ld->m_deathType;

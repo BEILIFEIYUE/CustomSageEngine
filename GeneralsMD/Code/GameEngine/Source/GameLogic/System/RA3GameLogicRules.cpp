@@ -191,6 +191,7 @@ Bool RA3GameLogic::runSequentialScripts()
 	return TRUE;
 }
 
+/// (6BAEC0, E2) the data's BreezeInfo, as the original takes it in; there nothing reads it (CB1330). OpenCNC: our own drawing of the trees sways by it
 void RA3GameLogic::setBreeze( BreezeInfo &breeze ) const
 {
 	if (RA3VisualSettings6::visualSettingsOn() && RA3VisualSettings6::breezeInfo().valid)
@@ -314,11 +315,17 @@ void RA3GameLogic::endGuardReturn( AIUpdateInterface *ai )
 	* inside a dock, C58450 / C584A8 / C58500) Red Alert 3's moves to the entry, the dock and the exit ignore the dock in
 	* their path whatever its passthrough (Generals': a passthrough dock only; its "do not adjust" stays so); its approach
 	* (C58390) sets none (ours clears it, as Generals: a stand-in, the original's C583F8 whose enter clears it is not
-	* placed). Not mapped: the two cleanups that clear it (814D80 / 814E90). GGC_RA3_DOCK_IGNORE_OLD=1: as before */
+	* placed). The exits of the last two clear it: dockBlocksAgain. GGC_RA3_DOCK_IGNORE_OLD=1: as before */
 Bool RA3GameLogic::ignoresDockItself() const
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD")[0] == '1';
 	return !old && ( OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) );
+}
+
+/// (814D80, 814E90, E1: the exits of the moves to the dock and out of it) GGC_RA3_DOCK_IGNORE_END_OLD=1: it goes on ignoring it
+Bool RA3GameLogic::dockBlocksAgain() const
+{
+	return ignoresDockItself() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_END_OLD"));
 }
 
 /// OpenCNC (Red Alert 3, the miner module): a turntable dock's miner drives on from its entry at once (its path to the

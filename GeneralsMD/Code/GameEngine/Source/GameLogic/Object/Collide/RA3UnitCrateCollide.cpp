@@ -31,6 +31,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/MiscAudio.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingFactory.h"
 #include "Common/Xfer.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -51,8 +52,8 @@ RA3UnitCrateCollide::~RA3UnitCrateCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (6E7010, E1) UnitCount of UnitType, or of the collector's own kind when there is no such type, for the collector's player's default
-/// team; each at a free place found within 20 of the collector (866350: Generals' findPositionAround, as here), turned as he is
+/// (6E7010, E1) UnitCount of UnitType, or of the collector's own kind when there is no such type, for the team the collector's player
+/// gets things in (83B300); each at a free place found within 20 of the collector (866350: Generals' findPositionAround, as here), turned as he is
 Bool RA3UnitCrateCollide::executeCrateBehavior(Object *other)
 {
 	if (!ownEffect())
@@ -67,7 +68,7 @@ Bool RA3UnitCrateCollide::executeCrateBehavior(Object *other)
 
 	for (UnsignedInt left = d->m_unitCount; left != 0; --left)
 	{
-		Object *unit = TheThingFactory->newObject(kind, other->getControllingPlayer()->getDefaultTeam());
+		Object *unit = TheThingFactory->newObject(kind, RA3Player::givenTeam(other->getControllingPlayer()));
 		if (unit == nullptr)
 			continue;
 		Coord3D place = *other->getPosition();

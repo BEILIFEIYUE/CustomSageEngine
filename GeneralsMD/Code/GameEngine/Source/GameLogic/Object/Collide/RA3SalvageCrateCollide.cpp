@@ -103,8 +103,7 @@ void RA3SalvageCrateCollide::doMoney(Object *other)
 	if (money <= 0 || player == nullptr)
 		return;
 
-	player->getMoney()->deposit(money);
-	player->getScoreKeeper()->addMoneyEarned(money);
+	payFor(player, (UnsignedInt)money);
 
 	UnicodeString text;
 	text.format(TheGameText->fetch("GUI:AddCash"), money);

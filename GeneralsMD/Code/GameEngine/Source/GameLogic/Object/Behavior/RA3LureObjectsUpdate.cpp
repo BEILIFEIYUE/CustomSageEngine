@@ -151,6 +151,29 @@ void RA3LureObjectsUpdate::releaseEntry(size_t index)
 					RA3AIUpdateInterface::fromAI(ai)->setRAUGuardOffset(guardOffset(i));
 }
 
+Bool RA3LureObjectsUpdate::isLured(const Object *unit)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEFECTOR_HOME_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && RA3WeaponStatuses::isOn(unit, "TEMPORARILY_DEFECTED");
+}
+
+void RA3LureObjectsUpdate::sendHome(Object *unit)
+{
+	if (!isLured(unit))
+		return;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+		for (BehaviorModule **m = obj->getBehaviorModules(); m != nullptr && *m != nullptr; ++m)
+			if (RA3LureObjectsUpdate *lure = dynamic_cast<RA3LureObjectsUpdate *>(*m))
+				for (size_t i = 0; i < lure->m_lured.size(); ++i)
+					if (lure->m_lured[i].victimId == unit->getID())
+					{
+						lure->releaseEntry(i);
+						return;
+					}
+	RA3WeaponStatuses::set(unit, "TEMPORARILY_DEFECTED", FALSE);
+	unit->restoreOriginalTeam();
+}
+
 void RA3LureObjectsUpdate::releaseAll()
 {
 	while (!m_lured.empty())

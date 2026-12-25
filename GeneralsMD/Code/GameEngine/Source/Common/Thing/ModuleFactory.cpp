@@ -172,8 +172,6 @@
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
 #include "GameLogic/Module/RA3StrafeChooser.h"
 #include "GameLogic/Module/RA3LineSegmentDamageUpdate.h"
-#include "GameLogic/Module/SageChronoSpecialPower.h"
-#include "GameLogic/Module/RA3ChronoUpdate.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportStoredObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportStoredObjectsUpdate.h"
@@ -852,8 +850,6 @@ void ModuleFactory::init()
 	addModule( RA3DestroyObjectsUpdate );
 	addModule( RA3ParabolicCurveUpdate );
 	addModule( RA3StrafeAreaUpdate );
-	addModule( SageChronoSpecialPower );
-	addModule( RA3ChronoUpdate );
 	addModule( RA3StoreObjectsSpecialPower );
 	addModule( RA3TeleportStoredObjectsSpecialPower );
 	addModule( RA3TeleportStoredObjectsUpdate );

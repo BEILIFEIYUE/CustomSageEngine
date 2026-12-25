@@ -166,7 +166,7 @@ public:
 	Real getWanderWidthFactor() const { return m_template->m_wanderWidthFactor; }
 	Real getWanderAboutPointRadius() const { return m_template->m_wanderAboutPointRadius; }
 
-	Real calcMinTurnRadius( BodyDamageType condition, Real *timeToTravelThatDist ) const;
+	Real calcMinTurnRadius( BodyDamageType condition, Real *timeToTravelThatDist, const Object *obj = nullptr ) const;
 
 	void setMaxLift( Real lift ) { m_maxLift = lift; }
 	void setMaxSpeed( Real speed )
@@ -182,6 +182,7 @@ public:
 	Real getRA3SpeedCap() const { return m_ra3SpeedCap; }
 	/// (Uprising 0x70C6C0) the speed it moves at whatever its own is; -1: none, else 0.1 at least
 	void setRAUSpeedOverride( Real speed ) { m_rauSpeedOverride = speed == -1.0f ? -1.0f : ( speed <= 0.1f ? 0.1f : speed ); }
+	Bool hasRAUSpeedOverride() const { return m_rauSpeedOverride != -1.0f; }
 	Real getRA3TopSpeed( BodyDamageType condition ) const;
 	void setMaxAcceleration( Real accel ) { m_maxAccel = accel; }
 	void setMaxBraking( Real braking ) { m_maxBraking = braking; }
@@ -205,6 +206,9 @@ public:
 	void startMove();
 
 	Real ra3BrakePerStep( const Object *obj ) const;
+	Bool ra3HasLeastSpeed() const { return ra3SlowestStep() != 0.0f; }	///< (75CC10)
+	Bool ra3CirclesWithOthers() const { return m_ra3HoldTable != nullptr && m_ra3HoldTable->ids.size() > 1; }	///< (AI+428) round one place
+	Real ra3PaceNow( const Object *obj ) const;			///< the same, no faster than its cap (+36)
 	Real ra3TopSpeedNow( const Object *obj ) const;		///< (75C8C0) its top speed as it is now, a logic frame's
 	Real ra3AccelPerStep( const Object *obj ) const;	///< (777A80) the speed it gains in a logic frame
 	Real ra3FastTurnRadiusNow( const Object *obj ) const;	///< (6FACD0) FastTurnRadius times the object's size
@@ -256,8 +260,11 @@ protected:
 
 private:
 	Bool handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
+	Bool ra3HeightStep( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
+	void ra3NoteNextPlace( Object *obj ) const;
 	Bool ra3OldHeight( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
 	void ra3FixedHeight( Object *obj );
+	void ra3WalkStep( Object *obj, const Coord3D &goalPos );
 	void ra3PitchAlong( Object *obj, const Coord3D &from, Real noseWas ) const;
 	void ra3PlacePose( Object *obj, const RA3Mover *mover ) const;
 	void ra3GroundStep( Object *obj );
@@ -274,6 +281,7 @@ private:
 	Real ra3SeaStepOf( Real d ) const;
 	void ra3UpdateSpeedHeightOffset( const Object *obj, const PhysicsBehavior *physics );
 	Real ra3HeightOver( const Object *obj, const Coord3D &pos, Real surface, Bool &ahead ) const;
+	Real ra3HeightByAttack( Object *obj, Real over );
 	Real ra3EffectivePreferredHeight( const Object *obj, const Coord3D &pos, Real surfaceHt, Bool *outUsedLookAhead = nullptr );
 	Bool ra3ShouldSkipCircleForSpecialPower( const Object *obj ) const;	///< (as before)
 	Bool ra3StaysInHold( const Object *obj ) const;

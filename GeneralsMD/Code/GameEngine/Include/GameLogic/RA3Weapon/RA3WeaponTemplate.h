@@ -47,7 +47,7 @@ enum RA3WeaponAntiMask CPP_11(: Int)
 };
 
 /// OpenCNC (rules 4; round 24 D 24.8 (b) change 1; test16-8 case D, E3): the point a projectile fired at an object with
-/// Red Alert 3 shapes goes to (the stand-in for its geometry's contact point: the shape's centre); FALSE: aim as Generals
+/// Red Alert 3 shapes goes to (the shape's centre; only the old flights ask: ra3PickContactPoint); FALSE: aim as Generals
 /// does. GGC_RA3_V4AIM_OLD=1: always FALSE (Weapon.cpp)
 Bool ra3AimAtGeometry( const Object *victim, Coord3D &out );
 /// OpenCNC (rules 4; round 24 D 24.8 (b) change 2): GGC_RA3_V4AIM_OLD=1 off; Red Alert 3's game in rules 4
@@ -308,6 +308,8 @@ public:
 	/// (77B6C0) MinWeaponSpeed and MaxWeaponSpeed, a frame's; a projectile's speed is drawn between them when WeaponSpeed is 0
 	Real getRA3SpeedLow() const { return m_ra3SpeedLow; }
 	Real getRA3SpeedHigh() const { return m_ra3SpeedHigh; }
+	/// WeaponSpeed as the data has it, a frame's (getWeaponSpeed: its projectile's own)
+	Real getRA3SpeedAsWritten() const { return m_ra3SpeedAsWritten; }
 	Bool isRA3SpeedDrawn() const { return m_ra3SpeedDrawn; }
 	/// (8f-1: VET_PROJECTILE) the projectile its shot `index` (0: ProjectileObject's) makes from that shooter: a veteran one or `normal`
 	const ThingTemplate *ra3VetProjectile(const Object *sourceObj, Int index, const ThingTemplate *normal) const;
@@ -315,6 +317,8 @@ public:
 	static const std::vector<AsciiString> &ra3VetProjectileNames();
 
 private:
+	const SageFXList* m_ra3FireVeteranFX = nullptr;	///< (+100) in place of m_ra3FireFX from a HEROIC shooter
+	AsciiString m_ra3CountsAsName;	///< (+252 -> +4) UseAsWarheadForDamageCalculations: its damage is counted with this one's (7142D0)
 	const SageFXList* m_ra3FireFX = nullptr;														///< Red Alert 3 / Uprising standalone FireFX (Stage 8 -> RA3WeaponTemplate)
 	Int m_clipReloadTimeMax;								///< OpenCNC: the longest reload (frames); the same as m_clipReloadTime but for Red Alert 3's weapons
 	Int m_forbiddenAntiMask;								///< OpenCNC (R11.2 (3)): Red Alert 3's ForbiddenAntiMask
@@ -369,6 +373,7 @@ private:
 	Bool m_ra3RevealShroudOnFire = FALSE;	///< RevealShroudOnFire (0x75A5D0 -> 0x6FBA90 -> 0x992EC0)
 	Real m_ra3SpeedLow = 0.0f;		///< MinWeaponSpeed
 	Real m_ra3SpeedHigh = 0.0f;		///< MaxWeaponSpeed
+	Real m_ra3SpeedAsWritten = 0.0f;	///< WeaponSpeed
 	Bool m_ra3SpeedDrawn = FALSE;	///< WeaponSpeed is 0
 	Int m_ra3CollidesWith = -1;	///< ProjectileCollidesWith, a RA3CollideBits; -1: by m_collideMask
 	Int m_ra3VirtualDamage = 0;	///< VirtualDamage (0=NONE, 1=SOLO, 2=SHARE)
@@ -406,6 +411,11 @@ private:
 	void logMiss( const Shot &shot, Real dx, Real dy ) const;
 	UnsignedInt strikeShot( const Shot &shot, Bool inflictDamage ) const;
 	void launchShot( const Shot &shot, ObjectID *projectileID ) const;
+	void fireNuggets( const Shot &shot, ObjectID *projectileID ) const;
+	Object *launchNugget( const Shot &shot, size_t which, Object *victim, const Coord3D &place ) const;
+	Bool hasAttackOffset( size_t which ) const;	///< (6F9C30) that ProjectileNugget has an AttackOffset
+	Bool ra3ShotNuggetsOn() const;
+	Bool ra3HitsWithFlame( const Object *holder, Int depth = 0 ) const;	///< (78C800, 4)
 	void ra3NoteOnItsWay( const Shot &shot, size_t which, ObjectID projectile ) const;	///< (776A20) which: of its ProjectileNuggets
 	Bool m_ra3TimesGiven = FALSE;
 	Int m_ra3PreAttackPer = 0;				///< (IDA round 14) getRA3PreAttackPer
@@ -481,7 +491,8 @@ public:
 	/// delivered at F+T+1's segment 1 by ra3DeliverRecords, not by update
 	void ra3MarkLastRecord();
 	/// (E222, DELAY_RECORD: R49-14, 78E560 Object_onFrame at segment 1's end, E1 + E2; t50e LD, E3) the records due (their frame passed:
-	/// F+T+1) delivered: GameLogic::update before the objects' frame start. STAND-IN: in the records' order, not the objects'
+	/// F+T+1) delivered: GameLogic::update before the objects' frame start, in the records' order: 78E360 gives each object its own
+	/// (ra3TakeDueRecords, ra3DeliverRecordsTo), this only with that one's old switch
 	void ra3DeliverRecords( UnsignedInt now );
 	/// (78E360, E1: each object has its own records) the ones due are set aside, then each object gets its own in the order they were made, last
 	/// those of the kinds that fix no victims. All inside one step of a frame: nothing of it is saved

@@ -26,6 +26,7 @@
 #include "Common/INI.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
@@ -91,7 +92,7 @@ Bool RA3RandomCrateCollide::executeCrateBehavior(Object *other)
 	const size_t kind = (size_t)chooseKind();
 	const ThingTemplate *tmpl = kind < d->m_randomTemplates.size() ? TheThingFactory->findTemplate(d->m_randomTemplates[kind]) : nullptr;
 	Player *player = other->getControllingPlayer();
-	Object *crate = tmpl != nullptr && player != nullptr ? TheThingFactory->newObject(tmpl, player->getDefaultTeam()) : nullptr;
+	Object *crate = tmpl != nullptr && player != nullptr ? TheThingFactory->newObject(tmpl, RA3Player::givenTeam(player)) : nullptr;
 	if (crate == nullptr)
 		return TRUE;
 

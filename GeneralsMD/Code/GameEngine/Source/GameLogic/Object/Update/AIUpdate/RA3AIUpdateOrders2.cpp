@@ -22,6 +22,7 @@
 //       (AI+80) and sets the state (vt+32). The slot and the function are at each body.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/RA3Team.h"
 
 #include "Common/ActionManager.h"
 #include "Common/LogicSwitch.h"
@@ -109,8 +110,8 @@ Bool RA3AIUpdateInterface::mayBeSent() const
 	return getObject()->isMobile();
 }
 
-/// command 62 (76DF00, E1): may it be sent; the root cleared; the crate its goal; whose order; state 55. FALSE too where the machine has
-/// no such state
+/// command 62 (76DF00, E1): may it be sent; the root cleared; the crate its goal; it is not blocked any more; whose order; state 55. FALSE
+/// too where the machine has no such state. GGC_RA3_COLLECT_BLOCKED_OLD=1: as blocked as it was
 Bool RA3AIUpdateInterface::collect( Object *crate, CommandSourceType cmdSource )
 {
 	SageMachine *root = dynamic_cast<SageMachine *>( getStateMachine() );
@@ -118,6 +119,8 @@ Bool RA3AIUpdateInterface::collect( Object *crate, CommandSourceType cmdSource )
 		return FALSE;
 	root->clear();
 	root->setGoalObject( crate );
+	if (Sage::isRedAlert3Family() && asOriginal(GGC_LOGIC_ENV("GGC_RA3_COLLECT_BLOCKED_OLD")))
+		clearBlocked();
 	setLastCommandSource( cmdSource );
 	root->enterGameState( RA3States::MOVE_TO_AND_COLLECT );
 	return TRUE;
@@ -176,6 +179,8 @@ void RA3AIUpdateInterface::giveTarget( Object *victim )
 	if (turret != TURRET_INVALID)
 		setTurretTargetObject(turret, victim, FALSE);
 	ra3SetSlotTurretTargets(victim, FALSE);
+	if (victim == nullptr)
+		ra3ForgetShots();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -702,10 +707,9 @@ void RA3AIUpdateInterface::joinTeam()
 	if (isAiInDeadState() || !mayBeSent())
 		return;
 	Object *example = nullptr;
-	for (DLINK_ITERATOR<Object> it = getObject()->getTeam()->iterate_TeamMemberList(); example == nullptr && !it.done(); it.advance())
-		if (Object *member = it.cur())
-			if (member != getObject() && member->getAI() != nullptr && !member->isDisabledByType(DISABLED_HELD))
-				example = member;
+	for (Object *member : RA3Team::membersInOrder( getObject()->getTeam() ))
+		if (example == nullptr && member != getObject() && member->getAI() != nullptr && !member->isDisabledByType(DISABLED_HELD))
+			example = member;
 	if (example == nullptr && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_JOIN_OLD")))
 		return;
 	AIStateMachine *root = getStateMachine();

@@ -65,5 +65,7 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	Real getBroadcastRange() const { return getRA3InvisibilityBroadcastUpdateModuleData()->m_range; }
+	Bool takes( const Object *o ) const;		///< (6F2690) within its range as the data have it, and one its filter takes
 };

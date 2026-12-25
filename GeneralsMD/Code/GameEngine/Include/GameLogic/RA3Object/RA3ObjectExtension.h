@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <vector>
+#include "GameLogic/Damage.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectExtension.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
@@ -115,10 +117,18 @@ public:
 	/// GGC_RA3_FREEZE_TYPE_OLD not 1: the freeze's disable (RA3SecondaryDamageTracker, kept in the SUBDUED slot, which nothing else of Red
 	/// Alert 3 sets) read as the original's type 1 USER_PARALYZED (ours PARALYZED) where ours tells them apart
 	static Bool freezeTypeOn();
+	/// The engine's slot of Red Alert 3's disabled type 1, USER_PARALYZED: SUBDUED, as Red Alert 3 deals no subdual damage; its type 4, PARALYZED,
+	/// has PARALYZED. GGC_RA3_PARALYZED_SPLIT_OLD=1, and any other game: PARALYZED for both
+	static DisabledType userParalyzed();
+	static Bool isUserParalyzed(const Object *obj);	///< (+620 bit 1) either slot when they are not apart
 	// price, place, sight --------------------------------------------------------------------------
 	/// (rules 4, Phase 1B-1 PURCHASE_PRICE: Object+0x430 / +1072, 7C1C90 / 7BA770 / 754B70 / 77CC40, E1 + E2)
 	/// purchase price recorded at creation/production/spawn (0.0f by default; saved)
 	/// (Command & Conquer 3, 5CC361) the index of the player it was made for; -1: none
+	/// (+236) the unit that is capturing it
+	static ObjectID captorOf(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_captor : INVALID_ID; }
+	static void setCaptor(Object *obj, ObjectID who) { if (RA3ObjectExtension *x = get(obj)) x->m_captor = who; }
+	static void takeUpgradesBack(Object *obj);	///< (7279C0) its own upgrades go, and what every upgrade gave it, unless for good
 	static Int firstOwner(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_firstOwner : -1; }
 	static void setPurchasePrice(Object *obj, Real price) { make(obj).m_purchasePrice = price; }
 	static Real purchasePrice(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_purchasePrice : 0.0f; }
@@ -134,9 +144,15 @@ public:
 	static const Coord3D &poseSaved(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x && x->m_poseHasSaved ? x->m_poseSaved : *obj->getPosition(); }
 	/// 6DAB30's start of a projectile's step: the last one (+0x21C) when there is one, else where it is
 	static const Coord3D &poseLast(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x && x->m_poseHasLast ? x->m_poseLast : *obj->getPosition(); }
-	/// 6FD340 (E1): its speed a frame by the pose history; steppedNow (STAND-IN for the mover's own step this frame, +0x236): where it
-	/// is less where it was at the frame's start
+	/// its speed a frame by the pose history. steppedNow: where it is less where it was at the frame's start. For PhysicsBehavior's getVelocity, which
+	/// the original does not have; what asks 6FD340 there asks speedToNext
 	static void poseVelocity(const Object *obj, Coord3D &v, Bool steppedNow);
+	/// (+552, +566) where it will be after its next step, as what moved it in this frame reckons: a locomotor (777DC0, 78D510), a curve it was
+	/// thrown along (7D64E0), a Bezier flight (7D8670). savePose takes it off
+	static void setNextPlace(Object *obj, const Coord3D &next);
+	/// 6FD340 (E1): its speed a frame: to that place; none known: by the pose history. FALSE, v as it was: GGC_RA3_POSE_NEXT_OLD=1
+	static Bool speedToNext(const Object *obj, Coord3D &v);
+	static Bool nextPlaceOn();
 	/// (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 LOS_CACHE: R49-19 = R49B-15, 6DD370, tu27.c E1 + the callers'
 	/// pushes E2; R50-36 = R50B-24, E2: not saved) the original's two view cells (+0x23C: {target id, frame, result} x 2; +0x254 the cell a
 	/// new target takes), cleared at construction (7C1DF6) and written by 6DD370 alone (RA3FsmTable.cpp lineOfSightCached): never let go,
@@ -178,6 +194,8 @@ public:
 	static void setAttributeModifierPool(Object *obj, SageAttributeModifierPool *pool);
 	static RA3WeaponStatuses *weaponStatuses(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_weaponStatuses : nullptr; }	///< (R5.9)
 	static void setWeaponStatuses(Object *obj, RA3WeaponStatuses *ws);
+	/// (a load) a status on without what else its going on does
+	static void loadStatus(Object *obj, Int engineBit) { statusBitsOf(obj).set((ObjectStatusTypes)engineBit); }
 
 	// Snapshot -------------------------------------------------------------------------------------
 	virtual void crc(Xfer *xfer) override;
@@ -195,6 +213,10 @@ public:
 	virtual Relationship relationshipTo(const Object *other, const Team *ownTeam, const Team *otherTeam) const override;
 	virtual void setScriptFlag(ObjectScriptStatusBit flag, Bool on) override;
 	virtual void killNow(DamageType type, DeathType death) override;
+	/// (78E560, 78E360) the hits kept from its AI's update that are due: their numbers; the one with that number carried out; all of them
+	static void dueHits(const Object *obj, UnsignedInt now, std::vector<UnsignedInt> &orders);
+	static void deliverKeptHit(Object *obj, UnsignedInt order);
+	static void deliverKeptHits(Object *obj, UnsignedInt now);
 	void hitToDeath(DamageType type, DeathType death);
 	/// (7AE230) without a pilot it is nobody's, for the time being; (7B78D0) it has one again
 	static void nobodyDrives(Object *obj);
@@ -258,11 +280,15 @@ public:
 	Bool entered(Object *container);
 	Bool left(Object *container);
 	virtual Bool canCrush(const Object *other, Bool &can) const override;
+	/// 8EF5B0: the mouse meets it: as it was told last, else SELECTABLE, TARGETABLE or WALK_ON_TOP_OF_WALL. It may still not be selected (6FC4C0)
+	static Bool canBeClicked( const Object *obj );
 	virtual Bool canBeSelected(Bool &can) const override;
 	virtual Bool canBeSelectedWithOthers(Bool &can) const override;
 	virtual Bool turretMovesNobody() const override;
 	virtual Bool setSight(Real range) override;
 	void captured(Player *oldOwner, Player *newOwner);
+	/// (7C5990) only a building an engineer takes counts as captured. GGC_RA3_CAPTURE_COUNT_OLD=1: whatever comes to a new owner, but by a script
+	static Bool engineersCaptureCounts();
 	/// (713950, 7CFBB0, 786C80) in the air: the status, which its locomotor gives it. 1.12 has no height for it, nor Zero Hour's three frames
 	/// of a fall. GGC_RA3_AIRBORNE_STATUS_OLD=1: Zero Hour's
 	static Bool isAirborne(const Object *obj);
@@ -281,12 +307,14 @@ public:
 	Bool ignoresDisable(UnsignedInt frame) const;
 	Bool lostPilot();
 	void deadChanged();
+	static void unpackingChanged(Object *obj);	///< (775270) it began or ended to unpack: its power anew
 	/// (7AEDB0, 777350) one without a pilot gets a new one: what the last had learned is gone. GGC_RA3_UNMANNED_XP_OLD=1: gone with him
 	static void newPilot(Object *obj);
 	/// Red Alert 3 and Uprising, the behaviour's switch (its value) not 1
 	static Bool isNew(const char *old);
-	/// (7AEDB0) it defects; evenInside: one in a container too; along: those in it go with it, even out of a container that turns them out
-	static void defectWith(Object *obj, Team *team, UnsignedInt detectionTime, Bool evenInside, Bool along);
+	/// (7AEDB0) it defects; evenInside: one in a container too; along: those in it go with it, even out of a container that turns them out;
+	/// turnsOut FALSE: such a container leaves them where and whose they are
+	static void defectWith(Object *obj, Team *team, UnsignedInt detectionTime, Bool evenInside, Bool along, Bool turnsOut = TRUE);
 	/// (7C7190, 7B6960) how long one that is captured, or docks at what is, passes for nobody's. GGC_RA3_DEFECT_TIME_OLD=1: not
 	static UnsignedInt capturedTime();
 	/// (78DBB0) a change of owner gives no order by itself. GGC_RA3_CAPTURE_ORDER_OLD=1: it stops
@@ -302,6 +330,8 @@ public:
 	static void lookAtWeaponsOf(Object *obj);
 	/// (RA3WeaponSetUpdate) TRUE for the object's first one: it runs the weapons
 	static Bool claimWeapons(Object *obj);
+	/// its weapons are run by a RA3WeaponSetUpdate of its own (claimWeapons)
+	static Bool weaponsAreClaimed(const Object *obj);
 	/// (7B7CA0) what is attached to one that changes hands defects too. GGC_RA3_ATTACH_DEFECT_OLD=1: only its team changes
 	static void followTeam(Object *attached, Team *team);
 	virtual void endSpecialConditionAt(UnsignedInt frame) override;
@@ -309,6 +339,8 @@ public:
 	virtual Bool attacksThroughOther(AbleToAttackType t, const Object *target, CommandSourceType commandSource, WeaponSlotType specificSlot, CanAttackResult &result) const override;
 	virtual Bool isInactiveBody(const AsciiString &moduleName) const override;
 	Bool revealsToAll() const;
+	/// (717F70) its player is in his red alert, which shows all he has to the others
+	Bool redAlertShares() const;
 
 	// ObjectExtension: the parts of a step ---------------------------------------------------------
 	Bool skipsModule(const ModuleData *data) const;
@@ -322,6 +354,7 @@ public:
 	void initStarted();
 	void initDone();
 	void removed();
+	void askUpgradesAgain(const Team *oldTeam);
 	void teamSet(const Team *oldTeam);
 	void teamChanged(Team *newTeam);
 	void idleForNewOwner(AIUpdateInterface *ai);
@@ -395,7 +428,7 @@ private:
 	void powerMayChange() { deadChanged(); }	///< a disabled type came or went: the same question
 	void countPower(Bool joined);			///< (7191D0) its power is its player's, or no more: once each
 	Bool heldBackAsZeroHour(Bool freeze) const;	///< tests of isAbleToAttack that are Zero Hour's
-	void defectTo(Team *newTeam, UnsignedInt detectionTime, Bool evenInside, Bool along);
+	void defectTo(Team *newTeam, UnsignedInt detectionTime, Bool evenInside, Bool along, Bool turnsOut = TRUE);
 	void soundOfPower(DisabledType type, Bool on) const;	///< a building or a vehicle goes dead or comes back
 	void tellSlaves(DisabledType type, UnsignedInt frame, Bool on);	///< whom it carries, those that are its weapons
 	static Bool ownRules();		///< a SAGE 2 game: its objects' steps are these, not Zero Hour's
@@ -410,6 +443,7 @@ private:
 	RA3WeaponStatuses *m_weaponStatuses = nullptr;
 	UnsignedInt m_standUpFrame = 0;				///< setStandUpFrame
 	UnsignedInt m_knockdownUntil = 0;			///< setKnockdownUntil
+	ObjectID m_captor = INVALID_ID;			///< (+236) whose capture it is; not saved: the capture says it again
 	Int m_firstOwner = -1;							///< (Command & Conquer 3, 6584CC) the index of the player it was made for
 	UnsignedInt m_noCollisionsUntil = 0;		///< setNoCollisionsUntil (0: none)
 	Bool m_weaponsClaimed = FALSE;				///< (claimWeapons)
@@ -418,6 +452,16 @@ private:
 	Bool m_scored = FALSE;							///< (Object+0x4D4) its loss has been counted
 	Bool m_lookLate = FALSE;							///< (its shroud proxy linked, 990F10) it looks again at the frame's end. Not saved: a load looks again
 	Bool m_inNoTeam = FALSE;							///< (outOfGame) nobody's: it has the neutral player's default team but is not in its list
+	/// (+256 of the object, 7482F0) a hit on it that waits: by whose weapon, its number among the things kept, and when; it is due after that frame
+	struct KeptHit
+	{
+		DamageInfo hit;
+		const WeaponTemplate *weapon = nullptr;
+		UnsignedInt frame = 0, order = 0;
+	};
+	std::vector<KeptHit> m_keptHits;
+	Bool keepsHit(const DamageInfo *damageInfo);
+	void xferKeptHits(Xfer *xfer);
 	Bool m_aiUpdating = FALSE;							///< (AIUpdateScope) not saved: no save is made meanwhile
 	Bool m_killKept = FALSE;							///< (killNow) it is killed as a frame after m_keptFrame starts, by these
 	UnsignedInt m_keptFrame = 0;
@@ -431,6 +475,8 @@ private:
 	UnsignedInt m_poseStamp = 0;					///< (E178, SYS-2) the frame of the last save (+0x218)
 	Bool m_poseHasSaved = FALSE;					///< (E178, SYS-2) +0x234
 	Bool m_poseHasLast = FALSE;						///< (E178, SYS-2) +0x235
+	Bool m_poseHasNext = FALSE;						///< +566. Not saved, as the poses: gone at the next frame's start
+	Coord3D m_poseNext = { 0.0f, 0.0f, 0.0f };	///< +552
 	ObjectID m_losCacheId[2] = { INVALID_ID, INVALID_ID };	///< (E242 12-13, L8 LOS_CACHE) 6DD370's cells: the target (+0x23C)
 	UnsignedInt m_losCacheFrame[2] = { 0, 0 };	///< (E242, LOS_CACHE) the frame each was computed in (+0x240 / +0x24C)
 	Bool m_losCacheClear[2] = { FALSE, FALSE };	///< (E242, LOS_CACHE) its result (+0x244 / +0x250)

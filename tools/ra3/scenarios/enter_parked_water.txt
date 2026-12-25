@@ -36,7 +36,8 @@ messages: on
 3: expect e3 land
 400: find cb AlliedBomberAircraft near af 0 0
 400: expect cb status PARKED_AT_AIRFIELD
-400: expect cb height < 8
+# (12-25, E3: trace t47q-a, 68) an airfield on water stands 5 above it, the aircraft on it at 210.35 over water of 200
+400: expect cb height < 11
 400: expect cb passengers = 0
 400: expect e1 mayenter cb
 400: expect e1 canenter cb

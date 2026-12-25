@@ -210,9 +210,9 @@ Bool RA3StrafeChooser::pick(const Object *plane, Coord3D &at, Object *&victim)
 
 //-------------------------------------------------------------------------------------------------
 /** 764350 (E1): with an ObjectFilter (data +20) the objects within Radius of the seed (SPHERE: 994770), not the seed, alive (BE8FCC),
-	* on the map (BEC210: +1137 bit 3, STAND-IN Generals' OFF_MAP), that the filter takes from the seed's player; each {id, 0}, in the
+	* on the map (BEC210: +1137 bit 3, 6FC1A0: outside the playable ground, isOffMap), that the filter takes from the seed's player; each {id, 0}, in the
 	* query's order (Query_arg0 = (out, place, radius, distance kind, filters, sort), (E236 12-12, R49B-32 / R50D-42, E2) 764350: the
-	* distance kind 3 (3D, to the bounding spheres' surfaces), the sort 0: unsorted; STAND-IN ours the partition's) */
+	* distance kind 3 (3D, to the bounding spheres' surfaces), the sort 0: as its tree has them, 9970F0: RA3PartitionManager::findInRange) */
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeChooser::build()
 {

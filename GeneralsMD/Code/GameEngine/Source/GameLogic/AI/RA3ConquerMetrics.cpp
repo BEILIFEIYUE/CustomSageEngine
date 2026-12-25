@@ -198,6 +198,7 @@ struct RA3ConquerMetrics::WeaponData
 	UnsignedInt neverAgainst = 0;					///< (+212) ForbiddenAntiMask
 	Real shotsPerSecond = 1.0f;
 	Bool longLockOn = FALSE;						///< (+252 -> +9) UseLongLockOnTimeCode
+	Hints hints;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -387,6 +388,9 @@ const RA3ConquerMetrics::WeaponData &RA3ConquerMetrics::weaponData(const WeaponT
 		{
 			d.countsAs = weaponOf(referenced(hint, "UseAsWarheadForDamageCalculations", "WeaponTemplate"));
 			d.longLockOn = hint.getBool("UseLongLockOnTimeCode");
+			d.hints.antiGarrison = hint.getBool("IsAntiGarrisonWeapon");
+			d.hints.hasMaxSpeed = hint.has("MaxSpeedOfTarget");
+			d.hints.maxSpeed = d.hints.hasMaxSpeed ? hint.getNumber("MaxSpeedOfTarget", 0.0f) : 0.0f;
 		}
 		// (6F9680) its period in frames: each time by its mean, rounded up; PreAttackDelay for each shot (PreAttackType PER_SHOT) or once
 		// (PER_CLIP), not at all for the other types; the reload only when it reloads by itself (AutoReloadsClip AUTO)
@@ -433,6 +437,11 @@ UnsignedInt RA3ConquerMetrics::locomotorSurfaces(const ThingTemplate *kind)
 }
 
 //-------------------------------------------------------------------------------------------------
+const RA3ConquerMetrics::Hints &RA3ConquerMetrics::hintsOf(const WeaponTemplate *weapon)
+{
+	return weaponData(weapon).hints;
+}
+
 Bool RA3ConquerMetrics::locksOnLong(const WeaponTemplate *weapon)
 {
 	return weapon && weaponData(weapon).longLockOn;

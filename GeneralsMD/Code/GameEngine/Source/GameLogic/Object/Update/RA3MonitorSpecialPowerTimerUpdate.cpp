@@ -17,6 +17,8 @@
 */
 
 #include "PreRTS.h"
+#include "Common/SageGame.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 #include "GameLogic/Module/RA3MonitorSpecialPowerTimerUpdate.h"
 #include "Common/GlobalData.h"	// (rules 4, E101 11-30, the garrison aura package)
@@ -75,8 +77,29 @@ RA3MonitorSpecialPowerTimerUpdate::~RA3MonitorSpecialPowerTimerUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_READY_CONDITION_OLD=1, and Command & Conquer 3's games: every third frame, when it is ready to be used and its object is built
+static Bool ownSteps()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_READY_CONDITION_OLD" );
+	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+/// (70EBF0) every frame: ReadyCondition is on its object while the power is charged, whole, whether it may be used or not
 UpdateSleepTime RA3MonitorSpecialPowerTimerUpdate::update()
 {
+	if (ownSteps())
+	{
+		const RA3MonitorSpecialPowerTimerUpdateModuleData *own = getRA3MonitorSpecialPowerTimerUpdateModuleData();
+		const RA3SpecialPowerModule *power = own->m_specialPower != nullptr ? RA3ObjectExtension::specialPowerModule(getObject(), own->m_specialPower) : nullptr;
+		if (power == nullptr)
+			return UPDATE_SLEEP_NONE;
+		m_ready = power->getPercentReady() == 1.0f;
+		if (m_ready)
+			getObject()->setModelConditionFlags(own->m_readyCondition);
+		else
+			getObject()->clearModelConditionFlags(own->m_readyCondition);
+		return UPDATE_SLEEP_NONE;
+	}
 	const RA3MonitorSpecialPowerTimerUpdateModuleData *d = getRA3MonitorSpecialPowerTimerUpdateModuleData();
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead() || !d->m_specialPower)
