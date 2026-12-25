@@ -42,6 +42,7 @@
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3RepairUpdate.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
@@ -501,10 +502,16 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			Coord3D at = msg->getArgument(1)->location;
 			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
 			what = nameOf(o->getTemplate());
+			// (4F23E0's 514, 4D84C0) the order is on the building itself: it has no rally point any more
+			const Bool onItself = msg->getArgumentCount() > 2 && msg->getArgument(2)->objectID == o->getID();
 			if (!exit)
 				why = "it has no exit";
-			else
+			else if (!onItself)
 				exit->setRallyPoint(&at);
+			else if (dynamic_cast<RA3QueueProductionExitUpdate *>(exit) != nullptr)
+				exit->setRallyPoint(nullptr);
+			else
+				why = "its rally point cannot be taken away";
 			break;
 		}
 		default:
@@ -825,11 +832,13 @@ void RA3Commands::postPurchaseProtocol(const RA3PlayerTech *tech)
 		m->appendIntegerArgument(static_cast<Int>(tech->getNameKey()));
 }
 
-void RA3Commands::postRallyPoint(const Object *building, const Coord3D &where)
+void RA3Commands::postRallyPoint(const Object *building, const Coord3D &where, const Object *under)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_RALLY))
 	{
 		m->appendObjectIDArgument(idOf(building));
 		m->appendLocationArgument(where);
+		if (under != nullptr)
+			m->appendObjectIDArgument(idOf(under));
 	}
 }

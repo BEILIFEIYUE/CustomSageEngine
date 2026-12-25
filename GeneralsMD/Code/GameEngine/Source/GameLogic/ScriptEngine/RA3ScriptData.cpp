@@ -28,6 +28,7 @@
 #include "Common/SageGame.h"
 
 #include <cstdlib>
+#include <set>
 #include <string>
 #include <unordered_map>
 
@@ -251,7 +252,9 @@ RA3Script::~RA3Script()
 // 0x5959F0; versions 5 and 6 are Kane's Wrath's and Uprising's (0x59FA30, 0x59FA6B of ra3ep1_1.0.game)
 std::unique_ptr<RA3Script> RA3Script::read(DataChunkInput &file, UnsignedShort version)
 {
+	static UnsignedInt s_read = 0;
 	std::unique_ptr<RA3Script> s = std::make_unique<RA3Script>();
+	s->m_number = ++s_read;
 	s->m_name = file.readAsciiString();
 	/* comment = */ file.readAsciiString();
 	/* condition comment = */ file.readAsciiString();
@@ -420,6 +423,8 @@ std::unique_ptr<RA3Script> copyScripts(const RA3Script *first)
 	{
 		std::unique_ptr<RA3Script> to = std::make_unique<RA3Script>();
 		to->m_name = from.m_name;
+		to->m_number = from.m_number;
+		to->m_conditionTeam = from.m_conditionTeam;
 		to->m_active = from.m_active;
 		to->m_oneShot = from.m_oneShot;
 		to->m_easy = from.m_easy;
@@ -467,6 +472,61 @@ std::unique_ptr<RA3ScriptList> RA3ScriptList::copy() const
 	made->m_script = copyScripts(m_script.get());
 	made->m_group = copyGroups(m_group.get());
 	return made;
+}
+
+namespace
+{
+typedef std::set<std::string> Names;	///< (small letters)
+
+std::string nameOf(const AsciiString &name)
+{
+	std::string low(name.str());
+	for (char &c : low)
+		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+	return low;
+}
+
+void collectNames(const RA3Script *script, const RA3ScriptGroup *group, Names &scripts, Names &groups)
+{
+	for (; script; script = script->getNext())
+		scripts.insert(nameOf(script->getName()));
+	for (; group; group = group->getNext())
+	{
+		groups.insert(nameOf(group->getName()));
+		collectNames(group->m_script.get(), group->m_firstChild.get(), scripts, groups);
+	}
+}
+
+template <class T>
+void dropNamed(std::unique_ptr<T> &first, const Names &names)
+{
+	for (std::unique_ptr<T> *link = &first; *link;)
+		if (names.count(nameOf((*link)->getName())) != 0)
+		{
+			std::unique_ptr<T> rest = std::move((*link)->m_next);
+			*link = std::move(rest);
+		}
+		else
+			link = &(*link)->m_next;
+}
+
+void dropNamed(std::unique_ptr<RA3Script> &script, std::unique_ptr<RA3ScriptGroup> &group, const Names &scripts, const Names &groups)
+{
+	dropNamed(script, scripts);
+	dropNamed(group, groups);
+	for (RA3ScriptGroup *g = group.get(); g; g = g->m_next.get())
+		dropNamed(g->m_script, g->m_firstChild, scripts, groups);
+}
+
+}
+
+void RA3ScriptList::join(std::unique_ptr<RA3ScriptList> other)
+{
+	Names scripts, groups;
+	collectNames(other->m_script.get(), other->m_group.get(), scripts, groups);
+	dropNamed(m_script, m_group, scripts, groups);
+	append(m_script, std::move(other->m_script));
+	append(m_group, std::move(other->m_group));
 }
 
 // 0x5998D0

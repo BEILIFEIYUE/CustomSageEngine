@@ -14,7 +14,7 @@ messages: on
 0: spawn t1 me JapanAntiVehicleInfantry near st -80 0 facing 0
 0: spawn ht enemy SovietAntiVehicleVehicleTech1 near st 150 0 facing 180
 0: spawn g1 me SovietAntiVehicleVehicleTech1 near start 300 100 facing 0
-0: spawn g2 me SovietAntiVehicleVehicleTech1 near start 300 400 facing 0
+0: spawn g2 me SovietAntiVehicleVehicleTech1 near start 300 160 facing 0   # (12-25: was 300 400: from there the place is out of view)
 0: everyone stance HOLD_FIRE
 2: t1 enter st
 2: p1 enter rt
@@ -37,7 +37,7 @@ messages: on
 9: measure g1
 9: measure g2
 10: g1 attackground near start 450 100
-every 4: g2 attackground near start 450 400
+every 4: g2 attackground near start 450 160
 every 20: report g1 g2
 130: expect g1 shots >= 2
 130: expect g2 shots >= 0

@@ -92,6 +92,7 @@ public:
 	void ra3KillFx();
 	void ra3ForgetPlace() { m_place.zero(); m_hasPlace = FALSE; }
 	const std::vector<ObjectID> &ra3Stored() const { return m_ra3Stored; }
+	Real ra3Radius() const { return getRA3StoreObjectsSpecialPowerModuleData()->m_radius; }
 	Bool ra3TendMarkers();
 	static std::vector<AsciiString> markerObjectsOf(const ThingTemplate *t);
 

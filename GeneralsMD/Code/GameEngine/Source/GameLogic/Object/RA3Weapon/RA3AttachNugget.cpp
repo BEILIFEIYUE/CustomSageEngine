@@ -31,6 +31,9 @@
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
@@ -58,6 +61,37 @@ void RA3AttachNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victi
 {
 	if (RA3AttachUpdate *attach = RA3AttachUpdate::of(TheGameLogic->findObjectByID(hit.sourceID)))
 		attach->attachTo(victim);
+}
+
+/** 75AD70 (E1): the shooter's first AttachUpdate takes the first one there is about the place, in the order the queries find them (9970F0
+	* unsorted: whose it is, nobody's first, then the square it is in), not the nearest: not UNATTACKABLE, INERT, INSIDE_GARRISON, a
+	* bridge's part, nor the shooter without SELF. Neither its SpecialObjectFilter nor anything of slot 1 is asked; one that does not do is
+	* not followed by the next. GGC_RA3_ATTACH_PLACE_OLD=1: the nearest its filter takes and that will do, as before */
+void RA3AttachNugget::strikePlace(const RA3WeaponHitContext &hit) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_PLACE_OLD");
+	if (old != nullptr && old[0] == '1')
+	{
+		executeOnImpact(hit);
+		return;
+	}
+	RA3AttachUpdate *attach = RA3AttachUpdate::of(TheGameLogic->findObjectByID(hit.sourceID));
+	if (attach == nullptr || hit.impactPos == nullptr)
+		return;
+	const Object *shooter = attackerOf(hit);
+	const Bool self = hit.weapon != nullptr && (hit.weapon->getAffectsMask() & WEAPON_AFFECTS_SELF) != 0;
+	static const Int s_bridge[] = { RA3GameObjectTemplate::kindOfBit("BRIDGE"), RA3GameObjectTemplate::kindOfBit("BRIDGE_ENDCAP"),
+		RA3GameObjectTemplate::kindOfBit("BRIDGE_GATEHOUSE"), RA3GameObjectTemplate::kindOfBit("BRIDGE_SEGMENT") };
+	for (Object *o : ra3AllWithin(*hit.impactPos, m_radius, m_partitionFilterTestType))
+	{
+		const RA3GameObjectTemplate &its = RA3GameObjectTemplate::of(o->getTemplate());
+		if ((o == shooter && !self) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT) ||
+				RA3WeaponStatuses::isOn(o, "INSIDE_GARRISON") || RA3WeaponStatuses::isOn(o, "UNATTACKABLE") ||
+				std::any_of(std::begin(s_bridge), std::end(s_bridge), [&its](Int kind) { return its.hasKindOfBit(kind); }))
+			continue;
+		attach->attachTo(o);
+		return;
+	}
 }
 
 void RA3AttachNugget::executeOnImpact(const RA3WeaponHitContext &hit) const

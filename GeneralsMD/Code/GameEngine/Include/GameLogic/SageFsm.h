@@ -259,12 +259,21 @@ void ra3SetObjectMachine( const Object *obj, AIStateMachine *machine );
 /// 6018B0: 96's power id), set just before it and taken (once, then 0) by the root state it enters
 void setCommandArg( Int arg );
 Int takeCommandArg();
+/// the machine of owner's special ability of that power
+SageChildMachine *makeAbilityMachine( Object *owner, UnsignedInt power );
+/// its unit's machine is in 96 for that power
+Bool waitsForPower( const AIUpdateInterface *ai, UnsignedInt power );
+/// an ability is over: its unit's machine back to its default state
+void endWaitForPower( AIUpdateInterface *ai );
 
 /// -dumpFsmTables: the tables built in, to a file (nullptr / "": stdout)
 void dumpTables( const char *path );
 
 /// the neutral row: the plain state of AIStateType def.param (SageAIStates.h), or Generals' where that has none yet
 State *makeGenerals( StateMachine *machine, const StateDef &def );
+/// the row a root had in saves before version 6 of SageMachine's and has no more; nullptr: it never had one of that number
+const StateDef *droppedRow( const MachineDef *root, StateID id );
+Bool rowsAreDropped();
 /// the gap row: behaves as the idle state; written to the gap log ("[ra3gap]") the first time it is entered
 State *makeGap( StateMachine *machine, const StateDef &def );
 /// the name of Generals' class makeGenerals makes for an AIStateType ("" when none)
@@ -383,6 +392,7 @@ private:
 	std::vector<State *> m_oldRows;		///< while an old save is read: the states it is in that this root has no more
 	Bool m_readsOldRows = FALSE;
 	Bool m_readsRowsOf4 = FALSE;
+	Bool m_readsRowsOf5 = FALSE;
 	ObjectID m_keptGoalObject;			///< (+144, +148) the goal as a temporary state began, given back as it ends
 	Coord3D m_keptGoalPosition;
 	Int m_calls = 0;								///< (Call) how deep in its own calls it is

@@ -23,6 +23,7 @@
 //     is within SAFE_RADIUS of it, else by the safest building of its or its allies' (else where it is).
 //   - No construction yard (EmergencyManagerHandleNoConyardAtDifficulty), and no MCV: it makes one (at a factory that
 //     can: the war factory's, the naval yard's "..._Naval"); till then it saves for it (the unit builder makes nothing).
+//   - The construction yard in danger and Under attack: packYardInDanger, callOffUnderAttack (each frame). GGC_RA3_AI_EMERGENCY_OLD=1, as follows:
 //   - The construction yard in danger (EmergencyManagerHandleConyardInDangerAtDifficulty): under attack within
 //     ConyardInDangerEmergencyUnderAttackTime and below ConyardInDangerEmergencyHealthPercent of its health, or an enemy
 //     engineer that could capture it within ConyardInDangerEmergencyEngineerDistance: it is packed up (its MCV then goes
@@ -46,6 +47,7 @@
 
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3AIBuild.h"
 
 #include "Common/BuildAssistant.h"
 #include "Common/Money.h"
@@ -67,6 +69,11 @@
 #include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameLogic/Module/RA3RepairUpdate.h"
 #include "GameLogic/Module/RA3WallPiece.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "Common/LogicSwitch.h"
+#include "Common/RA3GlobalSettings1C.h"
+#include "Common/SageGame.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 
@@ -271,10 +278,130 @@ void RA3AIPlayer::deployMCV( Object *mcv )
 		say("%s: %s to unpack at %.0f %.0f", nameOf(m_player), mcv->getTemplate()->getName().str(), pos.x, pos.y);
 }
 
+/// GGC_RA3_AI_EMERGENCY_OLD=1, and the other games: a yard hit in the last ten seconds and hurt is packed up, once in two minutes; idle units go to a
+/// building under attack
+static Bool emergenciesAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_EMERGENCY_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/** (8B11E0, E1) a construction yard that can pack up does when an enemy engineer is within ConyardInDangerEmergencyEngineerDistance, or when the yards
+	* have been attacked for longer than ConyardInDangerEmergencyUnderAttackTime (a hit every three seconds; the vacuum imploder's pull is none) and
+	* it is below ConyardInDangerEmergencyHealthPercent. m_packedFrame (+36): since when they are attacked, 0: they are not */
+void RA3AIPlayer::packYardInDanger()
+{
+	static const Int engineer = RA3GameObjectTemplate::kindOfBit("ENGINEER");
+	static const NameKeyType pull = NAMEKEY("GatherEjectUpdate");
+	const RA3AI::Personality &p = *m_personality;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Real near_ = p.view.real("ConyardInDangerEmergencyEngineerDistance", 200.0f);
+	Bool attacked = FALSE;
+	for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(m_player->getPlayerIndex(), RA3GlobalSettings1C::SET_CONYARDS))
+	{
+		Object *yard = TheGameLogic->findObjectByID(id);
+		const RA3AI::Unpacks &pk = packsOf(yard ? yard->getTemplate() : nullptr);
+		RA3SpecialPowerModule *spm = pk.building ? RA3ObjectExtension::specialPowerModule(yard, pk.power) : nullptr;
+		if (!spm || !spm->isReady() || usingPower(yard) || yard->isDisabled())
+			continue;
+		Bool danger = FALSE;
+		for (const Seen *f : m_foes)
+		{
+			const Real reach = near_ + f->obj->getGeometryInfo().getBoundingCircleRadius();
+			danger = danger || (RA3GameObjectTemplate::of(f->obj->getTemplate()).hasKindOfBit(engineer) && !f->obj->isEffectivelyDead() &&
+				!f->obj->isOffMap() && distance2(*f->obj->getPosition(), *yard->getPosition()) <= reach * reach);
+		}
+		if (!danger && hitWithin(yard, 3.0f))
+		{
+			const Object *by = TheGameLogic->findObjectByID(yard->getBodyModule()->getLastDamageInfo()->in.m_sourceID);
+			if (by == nullptr || by->findUpdateModule(pull) == nullptr)
+			{
+				attacked = TRUE;
+				if (m_packedFrame == 0)
+					m_packedFrame = now;
+				danger = p.view.real("ConyardInDangerEmergencyHealthPercent", 0.5f) > healthOf(yard) &&
+					now > m_packedFrame + static_cast<UnsignedInt>(p.view.real("ConyardInDangerEmergencyUnderAttackTime", 10.0f) * LOGICFRAMES_PER_SECOND);
+			}
+		}
+		if (!danger)
+			continue;
+		RA3Orders::aiPlayerPower(yard, spm, 0);
+		if (m_build)
+			m_build->abortOpening();	// (8A5470)
+		if (reportFrames())
+			say("%s: its construction yard in danger: packs it up", nameOf(m_player));
+		return;
+	}
+	if (!attacked)
+		m_packedFrame = 0;
+}
+
+/** (8C1BC0, 885B10, E1) while the first of its buildings, or of its harvesters, that was hit in the last four seconds was hit by one who is there: the upgrades it researches are called off, and what
+	* its yards build but for base defenses, power plants, factories and, while it has no income, refineries. Its units are given no order for it */
+void RA3AIPlayer::callOffUnderAttack()
+{
+	using namespace RA3GlobalSettings1C;
+	static const Int kept[] = {RA3GameObjectTemplate::kindOfBit("FS_BASE_DEFENSE"), RA3GameObjectTemplate::kindOfBit("FS_POWER"),
+		RA3GameObjectTemplate::kindOfBit("FS_FACTORY")};
+	static const Int refinery = RA3GameObjectTemplate::kindOfBit("REFINERY");
+	const Int me = m_player->getPlayerIndex();
+	Bool attacked = FALSE;
+	for (const Int set : {SET_FACTION_STRUCTURES, SET_HARVESTERS})
+		for (const ObjectID id : playerObjectSet(me, set))
+		{
+			const Object *o = TheGameLogic->findObjectByID(id);
+			if (o == nullptr || !hitWithin(o, 4.0f))
+				continue;
+			const DamageInfo *by = o->getBodyModule()->getLastDamageInfo();
+			attacked = attacked || (by != nullptr && TheGameLogic->findObjectByID(by->in.m_sourceID) != nullptr);
+			break;
+		}
+	if (!attacked)
+		return;
+	for (const ObjectID id : playerObjectSet(me, SET_STRUCTURES))
+	{
+		Object *o = TheGameLogic->findObjectByID(id);
+		if (o == nullptr)
+			continue;
+		if (RA3ProductionUpdate *pu = RA3ProductionUpdate::of(o))
+			if (const ProductionEntry *first = pu->firstProduction())
+				if (const RA3UpgradeTemplate *upgrade = RA3ProductionUpdate::getEntryRA3Upgrade(first))
+					pu->cancelRA3Upgrade(upgrade);
+		std::vector<const ThingTemplate *> off;
+		if (const RA3ConstructionQueue *yard = RA3ConstructionQueue::of(o))
+			for (Int q = 0; q < yard->queueCount(); ++q)
+				if (const ThingTemplate *what = yard->queueWhat(q, nullptr, nullptr, TRUE))
+				{
+					// (the first of each of its queues)
+					Bool first = TRUE;
+					for (Int before = 0; before < q && first; ++before)
+						first = !(yard->queueName(before) == yard->queueName(q) && yard->queueWhat(before, nullptr, nullptr, TRUE) != nullptr);
+					if (!first)
+						continue;
+					const RA3GameObjectTemplate &kind = RA3GameObjectTemplate::of(what);
+					if (!kind.hasKindOfBit(kept[0]) && !kind.hasKindOfBit(kept[1]) && !kind.hasKindOfBit(kept[2]) &&
+						!(kind.hasKindOfBit(refinery) && (m_build ? m_build->noIncome() : (m_emergency & EM_NO_INCOME) != 0)))
+						off.push_back(what);
+				}
+		for (const ThingTemplate *what : off)
+			RA3Orders::aiYardCancel(o, what);
+	}
+}
+
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::updateEmergencies()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool asOriginal = emergenciesAsOriginal();
+	// (8D17F0, 8CC130, E1: each frame; the yard also while the opening goes on)
+	if (asOriginal && (!(m_campaignMode && RA3AI::campaignSkirmishAINew()) || m_buildStarted))
+	{
+		look();
+		if (m_personality->view.flag("EmergencyManagerHandleConyardInDangerAtDifficulty", m_level))
+			packYardInDanger();
+		if (m_openingDone && m_personality->view.flag("EmergencyManagerHandleUnderAttackAtDifficulty", m_level))
+			callOffUnderAttack();
+	}
 	if (now < m_nextEmergencies)
 		return;
 	m_nextEmergencies = now + EMERGENCY_FRAMES;
@@ -346,8 +473,8 @@ void RA3AIPlayer::updateEmergencies()
 		it = there ? std::next(it) : m_mcvSeen.erase(it);
 	}
 
-	// its MCVs: unpacked, once no operation has taken them for a while
-	if (!campNew || (m_buildStarted && m_mgrEnabled[MGR_BASE_BUILDER]))
+	// its MCVs: unpacked, once no operation has taken them for a while (RA3AIBuild::unpackCores)
+	if (!m_build && (!campNew || (m_buildStarted && m_mgrEnabled[MGR_BASE_BUILDER])))
 		for (Object *mcv : mcvs)
 		{
 			if (!isUnitRecruitable(mcv))
@@ -362,8 +489,10 @@ void RA3AIPlayer::updateEmergencies()
 				deployMCV(mcv);
 		}
 
-	// no construction yard, no MCV: one made (saving for it meanwhile)
-	if ((!campNew || (m_buildStarted && m_mgrEnabled[MGR_BASE_BUILDER] && m_mgrEnabled[MGR_UNIT_BUILDER])) &&
+	// no construction yard, no MCV: one made (saving for it meanwhile). RA3AIBuild sees to it, to the income and to the repairs itself
+	if (m_build)
+		m_emergency |= (m_build->noYard() ? EM_NO_YARD : 0) | (m_build->noIncome() ? EM_NO_INCOME : 0);
+	else if ((!campNew || (m_buildStarted && m_mgrEnabled[MGR_BASE_BUILDER] && m_mgrEnabled[MGR_UNIT_BUILDER])) &&
 	    p.view.flag("EmergencyManagerHandleNoConyardAtDifficulty", m_level) && yards == 0 && pendingYards == 0 && mcvs.empty() &&
 	    !makingMCV)
 	{
@@ -404,7 +533,7 @@ void RA3AIPlayer::updateEmergencies()
 
 	// the construction yard in danger: packed up
 	if ((!campNew || (m_buildStarted && m_mgrEnabled[MGR_BASE_BUILDER])) &&
-	    p.view.flag("EmergencyManagerHandleConyardInDangerAtDifficulty", m_level) && (m_packedFrame == 0 || now >= m_packedFrame + PACK_AGAIN))
+	    !asOriginal && p.view.flag("EmergencyManagerHandleConyardInDangerAtDifficulty", m_level) && (m_packedFrame == 0 || now >= m_packedFrame + PACK_AGAIN))
 	{
 		const Real attackTime = p.view.real("ConyardInDangerEmergencyUnderAttackTime", 10.0f);
 		const Real health = p.view.real("ConyardInDangerEmergencyHealthPercent", 0.5f);
@@ -427,6 +556,8 @@ void RA3AIPlayer::updateEmergencies()
 				continue;
 			RA3Orders::aiPlayerPower(yard, spm, 0);
 			m_packedFrame = now;
+			if (m_build)
+				m_build->abortOpening();	// (8A5470)
 			m_emergency |= EM_YARD_IN_DANGER;
 			if (reportFrames())
 				say("%s: its construction yard in danger (%s): packs it up", nameOf(m_player),
@@ -436,7 +567,7 @@ void RA3AIPlayer::updateEmergencies()
 	}
 
 	// no income: a refinery begun (while there is a place for one), a miner made; the rest waits
-	if ((!campNew || (m_buildStarted && m_mgrEnabled[MGR_ECONOMY_BUILDER])) &&
+	if (!m_build && (!campNew || (m_buildStarted && m_mgrEnabled[MGR_ECONOMY_BUILDER])) &&
 	    p.view.flag("EmergencyManagerHandleNoIncomeAtDifficulty", m_level) && (refineries == 0 || miners == 0))
 	{
 		std::vector<const Object *> nodes;
@@ -481,7 +612,7 @@ void RA3AIPlayer::updateEmergencies()
 	}
 
 	// under attack: the idle units near go there
-	if (p.view.flag("EmergencyManagerHandleUnderAttackAtDifficulty", m_level) && now >= m_nextDefend)
+	if (!asOriginal && p.view.flag("EmergencyManagerHandleUnderAttackAtDifficulty", m_level) && now >= m_nextDefend)
 	{
 		const Real keepOn = p.view.real("BaseBuilderKeepUnderAttackFlagOnTime", 4.0f);
 		const Real radius = p.view.real("ReactiveDefenseRadius", 1200.0f);
@@ -524,7 +655,7 @@ void RA3AIPlayer::updateEmergencies()
 	}
 
 	// (R8.9: CleanupRefineries) its refineries at empty ore mines sold (another refinery is not built there: openNodes)
-	if (p.view.boolean("CleanupRefineries") && now % CLEANUP_FRAMES < EMERGENCY_FRAMES)
+	if (!m_build && p.view.boolean("CleanupRefineries") && now % CLEANUP_FRAMES < EMERGENCY_FRAMES)
 	{
 		for (const Seen &s : m_seen)
 		{
@@ -547,7 +678,7 @@ void RA3AIPlayer::updateEmergencies()
 
 	// (RepairBuildingsAtDifficulty / SKIRMISH_AI_USE_REPAIRS) its damaged buildings repaired (the repair switch: it costs), not while it has no income
 	const Bool allowRepairs = campNew ? m_useRepairs : (p.repairBuildings && (!RA3AI::campaignSkirmishAINew() || m_useRepairs));
-	if (allowRepairs && !(m_emergency & EM_NO_INCOME))
+	if (!m_build && allowRepairs && !(m_emergency & EM_NO_INCOME))
 	{
 		Int started = 0;
 		for (const Seen &s : m_seen)

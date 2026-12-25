@@ -291,6 +291,8 @@ static std::vector<ObjectID> selectionFor( const Player *player, AIGroup *group,
 	return ids;
 }
 
+/// (4F23E0 has no such step, E1: neither the attacks, 523 to 527, nor a stop; what ends a lock there was not found. OpenCNC: RA3AttackAssistResponseBehavior
+/// and an ATTACK of an object creation list lock ours)
 static void releaseTemporaryLocks( const std::vector<ObjectID> &ids )
 {
 	for (const ObjectID id : ids)
@@ -298,7 +300,8 @@ static void releaseTemporaryLocks( const std::vector<ObjectID> &ids )
 			obj->releaseWeaponLock( LOCKED_TEMPORARILY );
 }
 
-/// a replay seen through a player's eyes shows what he has selected
+/// a replay seen through a player's eyes shows what he has selected. (OpenCNC: 4F23E0 selects nothing for the one who looks on; 86B500 tells the client
+/// what each player has selected)
 static void showSelection( const Player *player, const std::vector<ObjectID> &ids )
 {
 	if (ids.empty() || RA3OrderChain::carrying() || !TheRecorder->isPlaybackMode() || !TheGlobalData->m_useCameraInReplay
@@ -675,7 +678,21 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 }
 
 //-------------------------------------------------------------------------------------------------
-/// the first argument: a new selection, not added to the old one; then the objects
+/// (4D54A0, 7462C0, E1) one who is not selected with others (a building) is taken alone, and also when nobody is selected yet.
+/// GGC_RA3_SELECT_FIRST_OLD=1, and the other games: only as a new selection
+static Bool joinsSelection( const Object *obj, const Player *player )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELECT_FIRST_OLD");
+	if (obj->isMassSelectable())
+		return TRUE;
+	const RA3Player *owner = RA3Player::of( player );
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && RA3GroupOrders::withoutGroups() && owner != nullptr
+		&& owner->getSelectedIDs().empty();
+}
+
+/** (4F23E0's 500, 4D54A0, E1) the first argument: a new selection, not added to the old one; then the objects, and once one was there the rest are
+	* added. (Not here: the original's second argument gives those selected before to the owner of the first object, an ally: 4E9D10, the GiftManager;
+	* that it tells the client who is selected, 86B500; and the modules, 7170A0, whose list was not found) */
 void RA3GameLogic::select( GameMessage *msg, Player *player )
 {
 	Bool anew = msg->getArgument( 0 )->boolean;
@@ -687,11 +704,16 @@ void RA3GameLogic::select( GameMessage *msg, Player *player )
 			obj = selectedFor( obj, taken );
 		if (obj == nullptr)
 			continue;
-		TheGameLogic->selectObject( obj, anew, player->getPlayerMask() );
+		if (anew || joinsSelection( obj, player ))
+		{
+			if (!changeSelection( player, obj, anew ? SELECT_ONLY : SELECT_TOO ))
+				TheGameLogic->selectObject( obj, anew, player->getPlayerMask() );
+		}
 		anew = FALSE;
 	}
 }
 
+/// (4F23E0's 505, E1) each of them, whoever's it is
 void RA3GameLogic::removeFromSelection( GameMessage *msg, Player *player )
 {
 	for (Int i = 0; i < msg->getArgumentCount(); ++i)

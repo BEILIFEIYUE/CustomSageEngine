@@ -34,6 +34,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -203,7 +204,7 @@ static WorkOrder *orderFor( TeamInQueue *team, const Object *factory, const Obje
 
 /** (82E310, E1) a unit has come out: it fills an order, joins the team, and walks on to the team's home, by where it is going already if it moves; the
 	* factory is free for the order's next one. What the order gives its units is kept until the team begins (842910). In any case the teams are looked
-	* at again at once. (Not here: its harvesters, which want a build list, and Red Alert 3's maps have none) */
+	* at again at once. (Not here: its harvesters, and the DOZER it waits for (+96, +116), which want a build list, and Red Alert 3's maps have none) */
 void RA3EngineAI::onUnitProduced( Object *factory, Object *unit )
 {
 	if (factory == nullptr || !hasWork())
@@ -471,7 +472,7 @@ Int RA3EngineAI::countRecruits( const ThingTemplate *thing ) const
 	return recruits;
 }
 
-/** (83FD40, 83D720, E1) From the player's default team always the first one found, however far, till a nearer one comes; from another only when
+/** (83FD40, 83D720, E1) From the player's default team (in a mission the map's own, getSpareTeam) always the first one found, however far, till a nearer one comes; from another only when
 	* that team matters less. A team marked for the AIs to recruit from lets them go whatever a script has said since (countRecruits heeds the
 	* script: the original's two rules). The one taken stands his ground no more. (Not here: BuildVariations, Red Alert 3's data has none) */
 Object *RA3EngineAI::recruitNear( Team *team, const ThingTemplate *thing, const Coord3D &from, Real reach ) const
@@ -480,6 +481,7 @@ Object *RA3EngineAI::recruitNear( Team *team, const ThingTemplate *thing, const 
 	if (old != nullptr && old[0] == '1')
 		return team->tryToRecruit(thing, &from, reach);
 	const auto urgency = []( Team *of ) { return of->getPrototype()->getTemplateInfo()->m_productionPriority; };
+	const Team *spare = RA3Player::of(m_player)->getSpareTeam();
 	Object *nearest = nullptr;
 	Real least = reach * reach;
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
@@ -487,7 +489,7 @@ Object *RA3EngineAI::recruitNear( Team *team, const ThingTemplate *thing, const 
 		Team *his = obj->getTeam();
 		if (obj->isDestroyed() || his == nullptr || !his->isActive() || obj->getControllingPlayer() != m_player || !obj->getTemplate()->isEquivalentTo(thing))
 			continue;
-		const Bool isDefault = his == m_player->getDefaultTeam();
+		const Bool isDefault = his == spare;
 		if (!isDefault && urgency(his) >= urgency(team))
 			continue;
 		const AIUpdateInterface *ai = obj->getAIUpdateInterface();
@@ -675,7 +677,7 @@ Bool RA3EngineAI::selectTeamToReinforce( Int minPriority )
 		const TeamTemplateInfo *info = proto->getTemplateInfo();
 		if (queued || !info->m_automaticallyReinforce || info->m_productionPriority <= minPriority)
 			continue;
-		for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !it.done(); it.advance())
+		for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !it.done() && it.cur()->hasPlace(); it.advance())
 			if (const ThingTemplate *thing = lackingIn(it.cur()))
 			{
 				team = it.cur();
@@ -986,7 +988,9 @@ RA3EngineAIPlayer::~RA3EngineAIPlayer()
 {
 }
 
-/// (806680) one of the list's stands from the start
+/// (82EE30 mends the bridges 822AD0 has been told of, and is not here: 822AD0's only way in is 838A10, which nothing was found to call, the script action
+/// PLAYER_REPAIR_NAMED_STRUCTURE is not in 1.12, and no object of the data is a DOZER, E2)
+/// (806680, E1) one of the list's stands from the start. (Not here: its script, +52, is run, and its production queue told, +44: the maps have no such list)
 static void placeListed( BuildListInfo *info, const ThingTemplate *plan, Player *owner )
 {
 	Object *building = TheBuildAssistant->buildObjectNow(nullptr, plan, info->getLocation(), info->getAngle(), owner);
@@ -1044,9 +1048,14 @@ Player *RA3EngineSkirmishPlayer::getAiEnemy()
 	return m_enemy;
 }
 
-/// has both units and something to build with
+/** (815FC0 -> 841B20, 841CE0, E2) meant to be: he has both units and something to build with. But 841B20 asks for things of every kind there is at once
+	* (83A400 turns the empty mask round), which nothing is: nobody is strong, so the enemy is chosen anew each time and all count as crippled. A bug
+	* of the original's, kept. GGC_RA3_ENGINE_AI_ENEMY_OLD=1, and the other games: as it was meant */
 static Bool isStrong( const Player *player )
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGINE_AI_ENEMY_OLD");
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+		return FALSE;
 	return player->hasAnyUnits() && player->hasAnyBuildFacility();
 }
 

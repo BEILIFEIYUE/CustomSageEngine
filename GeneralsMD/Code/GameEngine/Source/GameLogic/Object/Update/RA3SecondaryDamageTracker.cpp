@@ -171,12 +171,14 @@ Real RA3SecondaryDamageTracker::fullHealth() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** 6DADC0 (E1): of the effects whose part of the health is reached the one with the largest; of the same the first */
+/** 6DADC0, 7CEB90 (E1): of the effects whose part of the health (all of it at most) is reached the one with the largest; of the same the first */
 Int RA3SecondaryDamageTracker::levelFor(Real amount) const
 {
 	const std::vector<RA3SecondaryDamageTrackerModuleData::Effect> &effects = getRA3SecondaryDamageTrackerModuleData()->m_effects;
 	const Real full = fullHealth();
-	const Real part = full > 0.0f ? amount / full : 0.0f;
+	Real part = full > 0.0f ? amount / full : 0.0f;
+	if (part > 1.0f && trackerAsOriginal())
+		part = 1.0f;
 	Int best = -1;
 	for (size_t i = 0; i < effects.size() && full > 0.0f; ++i)
 		if (effects[i].fraction <= part && (best == -1 || effects[i].fraction > effects[best].fraction))

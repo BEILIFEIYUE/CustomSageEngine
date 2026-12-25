@@ -714,3 +714,64 @@ void RA3JetAIUpdate::aiDoCommandOld(const AICommandParms* parms)
 	setFlag(HAS_PENDING_COMMAND, false);
 	RA3AIUpdateInterface::aiDoCommand(parms);
 }
+
+//-------------------------------------------------------------------------------------------------
+/// the switches' ways alone need an update of its own (ra3StepsAsBase)
+UpdateSleepTime RA3JetAIUpdate::update()
+{
+	return ra3StepsAsBase() ? RA3AIUpdateInterface::update() : isOwn() ? ra3OldStep() : updateOld();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// its place, a drone's rise at birth, an attack or a way back it was made with, an order kept, its engine's sound
+UpdateSleepTime RA3JetAIUpdate::ra3OldStep()
+{
+	if ( getObject()->getAI() != this && getObject()->getAI() != nullptr )
+		return UPDATE_SLEEP_FOREVER;		// (722700, 7AF220) the Sea-Wing on the water
+	getProducerLocation();
+	ra3BornRiseStep();
+
+	if ( m_ra3AttackPending )
+	{
+		m_ra3AttackPending = FALSE;
+		Object *victim = TheGameLogic->findObjectByID( m_ra3AttackVictim );
+		if ( victim != nullptr && !victim->isEffectivelyDead() )
+			aiAttackObject( victim, NO_MAX_SHOTS_LIMIT, m_ra3AttackSource );
+		else
+			aiAttackPosition( &m_ra3AttackPos, NO_MAX_SHOTS_LIMIT, m_ra3AttackSource );
+	}
+	if ( m_ra3ReturnTo != INVALID_ID )
+	{
+		const SageMachine *machine = dynamic_cast<const SageMachine *>( getStateMachine() );
+		if ( !( machine != nullptr && machine->getMode() == 14 ) && ra3UpdateReturnToSource() )		// (14's 54 is its way back)
+			return UPDATE_SLEEP_NONE;
+	}
+
+	m_returnToBaseFrame = 0;
+	if ( getFlag( HAS_PENDING_COMMAND ) && RA3AIUpdateInterface::isIdle() &&
+		getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ) != RELOAD_AMMO )
+	{
+		AICommandParms kept( AICMD_MOVE_TO_POSITION, CMD_FROM_AI );
+		m_mostRecentCommand.reconstitute( kept );
+		setFlag( HAS_PENDING_COMMAND, false );
+		aiDoCommand( &kept );
+	}
+	engineSound();
+
+	RA3AIUpdateInterface::update();
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3JetAIUpdate::engineSound()
+{
+	const Object *jet = getObject();
+	Drawable *draw = jet->getDrawable();
+	if ( draw == nullptr || jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+		return;
+	const Bool runs = getFlag( TAKEOFF_IN_PROGRESS ) || getFlag( LANDING_IN_PROGRESS ) || jet->isSignificantlyAboveTerrain() || isMoving() || isWaitingForPath();
+	if ( runs == m_enginesOn )
+		return;
+	draw->enableAmbientSound( runs );
+	m_enginesOn = runs;
+}

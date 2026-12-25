@@ -110,13 +110,10 @@ public:
 
 	void ra3SetReturnTo(ObjectID source) { m_ra3ReturnTo = source; m_ra3Returning = FALSE; }
 	void ra3ReturnToBase();
-	void ra3SetAttackAfterCreation(ObjectID victim, const Coord3D &pos, CommandSourceType cmdSource)
-	{
-		m_ra3AttackVictim = victim;
-		m_ra3AttackPos = pos;
-		m_ra3AttackSource = cmdSource;
-		m_ra3AttackPending = TRUE;
-	}
+	void ra3SetAttackAfterCreation( ObjectID victim, const Coord3D &pos, CommandSourceType cmdSource );
+	Bool ra3StepsAsBase() const;
+	virtual Bool ra3HoldsKeptOrder() const override;
+	void ra3EngineHeard( Bool runs );
 
 	const Coord3D *friend_getProducerLocation() const { return &m_producerLocation; }
 	void ra3TakeProducerLocation() { getProducerLocation(); }
@@ -229,6 +226,7 @@ protected:
 
 	// RA3JetAIUpdateOld.inl's
 	UpdateSleepTime updateOld();
+	UpdateSleepTime ra3OldStep();
 	void aiDoCommandOld( const AICommandParms *parms );
 	Object *ra3AirfieldOld();
 	void setLocomotorGoalNoneOld();

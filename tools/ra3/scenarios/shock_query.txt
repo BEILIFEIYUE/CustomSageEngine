@@ -34,10 +34,10 @@ faction: Allies Soviet
 15: expect q2 moved > 1
 15: expect q4 moved > 1
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect q1 moved = 0
-15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect q1 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q1 moved = 0
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect q1 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q1 moved = 0
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved = 0
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved > 1
 15: expect q3 healthpct < 100
 15: expect q1 healthpct = 100
 40: expect q2 moved > 1

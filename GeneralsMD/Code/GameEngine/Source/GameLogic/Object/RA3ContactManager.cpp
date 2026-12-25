@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Common/LogicSwitch.h"
+#include "Common/LogicSwitch.h"
 #include "Common/SageEnums.h"
 #include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
@@ -277,6 +279,7 @@ void RA3ContactManager::destroy( Body *body )
 //-------------------------------------------------------------------------------------------------
 void RA3ContactManager::rebuild()
 {
+	m_unsorted = TRUE;
 	for( Body *body = m_all; body; body = body->next )
 	{
 		removePairs( body );
@@ -393,12 +396,25 @@ static void closeBody( RA3ContactManager::Body *body )
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool sortsAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_END_SORT_OLD" );
+	return Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' );
+}
+
 /// (998AF1 - 998C37, E2) its ends among the others', and it overlaps those open where it begins and those that begin before it ends
 void RA3ContactManager::insertEnds( Body *body )
 {
+	const Bool gatherOnly = m_unsorted && sortsAsOriginal();
 	for( Int way = 0; way < WAYS; ++way )
 	{
 		End &begin = body->ends[way][0], &end = body->ends[way][1];
+		if( gatherOnly )
+		{
+			linkEnd( m_ends[way], &end, nullptr );
+			linkEnd( m_ends[way], &begin, nullptr );
+			continue;
+		}
 		Body *opened = nullptr;
 		End *prev = nullptr, *at = m_ends[way];
 		for( ; at && at->at <= begin.at; prev = at, at = at->next )
@@ -476,7 +492,9 @@ void RA3ContactManager::findContacts()
 		cost += box( m_moved );
 		unlinkMoved( m_moved );
 	}
-	if( cost > (UnsignedInt)m_count )
+	const Bool first = m_unsorted && sortsAsOriginal();
+	m_unsorted = FALSE;
+	if( first || cost > (UnsignedInt)m_count )
 		sortAll();
 	else
 		sortAgain();
@@ -511,7 +529,36 @@ void RA3ContactManager::sortAgain()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 9979C0 (a merge sort: those at the same place keep their order), then every pair and contact anew
+/// 9979C0: the ends dealt out to two lists, each the last one first; then runs of the two merged, twice as long each time, each merged run to the one
+/// and the other list by turns. Of two at the same place the first list's goes first (so they do not keep their order)
+static void sortEnds( std::vector<RA3ContactManager::End *> &ends )
+{
+	std::vector<RA3ContactManager::End *> from[2], to[2];
+	for( size_t i = ends.size(); i-- > 0; )
+		from[i & 1].push_back( ends[i] );
+	for( size_t run = 1; !from[1].empty(); run *= 2 )
+	{
+		to[0].clear();
+		to[1].clear();
+		size_t at[2] = { 0, 0 };
+		for( Int out = 0; at[0] < from[0].size(); out ^= 1 )
+		{
+			size_t stop[2];
+			for( Int i = 0; i < 2; ++i )
+				stop[i] = at[i] + run < from[i].size() ? at[i] + run : from[i].size();
+			while( at[0] < stop[0] || at[1] < stop[1] )
+			{
+				const Bool second = at[0] == stop[0] || (at[1] < stop[1] && from[0][at[0]]->at > from[1][at[1]]->at);
+				to[out].push_back( from[second ? 1 : 0][at[second ? 1 : 0]++] );
+			}
+		}
+		from[0].swap( to[0] );
+		from[1].swap( to[1] );
+	}
+	ends.swap( from[0] );
+}
+
+/// sortEnds, then every pair and contact anew
 void RA3ContactManager::sortAll()
 {
 	for( Body *body = m_all; body; body = body->next )
@@ -522,7 +569,10 @@ void RA3ContactManager::sortAll()
 		ends.clear();
 		for( End *end = m_ends[way]; end; end = end->next )
 			ends.push_back( end );
-		std::stable_sort( ends.begin(), ends.end(), []( const End *a, const End *b ) { return a->at < b->at; } );
+		if( sortsAsOriginal() )
+			sortEnds( ends );
+		else
+			std::stable_sort( ends.begin(), ends.end(), []( const End *a, const End *b ) { return a->at < b->at; } );
 		m_ends[way] = nullptr;
 		End *prev = nullptr;
 		for( End *end : ends )
@@ -651,6 +701,10 @@ void RA3ContactManager::removeContact( Pair *pair )
 void RA3ContactManager::tellContacts()
 {
 	const Bool tiberium = Sage::tiberiumGame();
+	// (6FD190, E1) the second one is asked when its turn comes: what the first one did may have given either NO_COLLISIONS.
+	// GGC_RA3_CONTACT_RECHECK_OLD=1: both asked before the first is told, as before
+	const char *const old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_RECHECK_OLD");
+	const Bool askTwice = !tiberium && (old == nullptr || atoi( old ) == 0);
 	for( Pair *&list : m_contacts )
 	{
 		for( Pair *pair = list; pair; pair = m_nextContact )
@@ -681,6 +735,8 @@ void RA3ContactManager::tellContacts()
 				a->onCollide( b, &middle, &normal );
 			normal.x = -normal.x;
 			normal.y = -normal.y;
+			if( askTwice && (a->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) || b->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS )) )
+				continue;
 			if( tellB && !a->isDestroyed() && !b->isDestroyed() )
 				b->onCollide( a, &middle, &normal );
 		}

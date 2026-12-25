@@ -88,6 +88,7 @@ double RA3MoverGameEnv::randomTurnRadiusScale(float lo, float hi)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Ours: what the path itself does as its cursor goes on (69D770's tail) is the AI's here
 void RA3MoverGameEnv::pathStepped(float speed)
 {
 	AIUpdateInterface *ai = m_obj != nullptr ? m_obj->getAI() : nullptr;
@@ -603,6 +604,7 @@ void RA3Mover::ra3Resync( Path *path )
 		m_sourceLast = *nodes.back()->getPosition();
 }
 
+/// Ours, and the next: our mover has the path's curve in its own arrays; the original's mover reads the path
 void RA3Mover::ra3TakeCursor( Path *path )
 {
 	if (!m_curved || path != m_source)
@@ -926,6 +928,7 @@ Bool RA3Mover::takePose( UnsignedInt frame, Coord3D *pos, Real *axisX, Real *axi
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 715100 (E1): a new one starts from nothing
 void RA3Mover::ra3NewLocomotor( Bool sameTemplate )
 {
 	if (!sameTemplate)

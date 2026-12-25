@@ -340,6 +340,9 @@ public:
 	*/
 	virtual void updateState() = 0;
 
+	/// OpenCNC: FALSE: the walks over its prototype's teams pass it by (RA3Team)
+	virtual Bool hasPlace() const { return TRUE; }
+
 	/// OpenCNC: one of its scripts, by the script engine it belongs to
 	virtual void runScript( const AsciiString &name ) = 0;
 
@@ -400,7 +403,7 @@ public:
 		size. It fills in the array to the correct counts. This is handy because we must traverse
 		the team's list-of-objects only once.
 	*/
-	void countObjectsByThingTemplate(Int numTmplates, const ThingTemplate* const* things, Bool ignoreDead, Int *counts, Bool ignoreUnderConstruction = TRUE ) const;
+	virtual void countObjectsByThingTemplate(Int numTmplates, const ThingTemplate* const* things, Bool ignoreDead, Int *counts, Bool ignoreUnderConstruction = TRUE ) const;
 
 
 	/**
@@ -436,12 +439,12 @@ public:
 	/**
 		a convenience routine to quickly check if any units are owned.
 	*/
-	Bool hasAnyUnits() const;
+	virtual Bool hasAnyUnits() const;
 
 	/**
 		a convenience routine to quickly check if any objects are owned.
 	*/
-	Bool hasAnyObjects() const;
+	virtual Bool hasAnyObjects() const;
 
 	/**
 		a convenience routine to quickly check if all the units are idle.

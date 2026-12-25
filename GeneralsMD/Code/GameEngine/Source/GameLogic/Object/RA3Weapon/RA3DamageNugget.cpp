@@ -34,6 +34,7 @@
 #include "Common/ThingTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
@@ -41,6 +42,7 @@
 #include "GameLogic/Module/RA3BuildingDestruction.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
 #include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3AIData.h"
 #include "GameLogic/Weapon.h"
@@ -116,6 +118,9 @@ void RA3DamageNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 	m_radiusAffectsBridges = spec.radiusAffectsBridges ? TRUE : FALSE;
 	m_forceFXToVictim = spec.forceFXPosition ? TRUE : FALSE;
 	m_notifyPreDamagePos = spec.notifyPreDamagePos ? TRUE : FALSE;
+	m_underAttackEva.set(spec.underAttackEva.c_str());
+	m_underAttackSilent = spec.underAttackSilent ? TRUE : FALSE;
+	m_subType = spec.damageSubType;
 	for (const Sage::BinaryWeaponDamageScalarSpec &sc : spec.scalars)
 	{
 		RA3DamageScalar s;
@@ -172,6 +177,20 @@ Real RA3DamageNugget::estimate(const RA3WeaponHitContext &hit, const Object *vic
 	info.m_sourceID = creditID;
 	info.m_amount = multiplied(hit, scaled(m_amount, victim, attackerOf(hit)), m_damageType, source, creditID);
 	return victim->estimateDamage(info);
+}
+
+void RA3DamageNugget::expect(const RA3WeaponHitContext &hit, const Object *victim, ObjectID shot) const
+{
+	RA3ActiveBody *body = takes(hit, victim) ? RA3ActiveBody::ra3Of(victim) : nullptr;
+	if (body == nullptr)
+		return;
+	Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+	DamageInfoInput info;
+	info.m_damageType = m_damageType;
+	info.m_deathType = m_deathType;
+	info.m_sourceID = creditOf(source, hit.sourceID);
+	info.m_amount = multiplied(hit, scaled(m_amount, victim, attackerOf(hit)), m_damageType, source, info.m_sourceID);
+	body->ra3ExpectHit(shot, info);
 }
 
 /** 75B330 (E1): the DAMAGE_MULT of whose shot it is; when he has none and is himself a projectile or one that hands its experience on to
@@ -258,6 +277,20 @@ void RA3DamageNugget::inflict(const RA3WeaponHitContext &hit, Object *victim, Re
 		RA3AI::noteDamage(victim, creditID, damageInfo.out.m_actualDamageDealt, !hit.isProjectileDetonation);
 }
 
+Bool RA3DamageNugget::leechesAtHit()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LEECH_AT_HIT_OLD");
+	return landsOwn() && !(old != nullptr && old[0] == '1');
+}
+
+/// 78E360 (E1): a delayed record is dealt when its frame comes, whatever the shooter does meanwhile. GGC_RA3_CRUSH_RECORD_OLD=1: the harpoon's
+/// crush is not when the shooter no longer drags that one, as before (79C1F0, given for it then, is the GrapplingHookNugget's at the hit)
+static Bool crushAsksHook()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_RECORD_OLD");
+	return old != nullptr && old[0] == '1';
+}
+
 void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges) const
 {
 	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD) a record's amount handed on (its multipliers in) / one being recorded (kept, not
@@ -304,10 +337,7 @@ void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real 
 		ra3Rec->amount = amount;
 		return;
 	}
-	// OpenCNC (Soviet Playtest-20 S3: retail 0x0079C1F0 CrushDamageNugget::canAffect):
-	// SovietHarpoonCrushWeapon (DelayTimeSeconds="1s", Damage=999999 CRUSH) cancels its delayed crush if the
-	// Apocalypse Tank released, died, got EMP'd, or switched targets before the 1.0s grinder delay completes!
-	if (m_damageType == DAMAGE_CRUSH && hit.weapon != nullptr &&
+	if (crushAsksHook() && m_damageType == DAMAGE_CRUSH && hit.weapon != nullptr &&
 	    strstr(hit.weapon->getName().str(), "HarpoonCrush") != nullptr)
 	{
 		const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
@@ -324,12 +354,21 @@ void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real 
 	const Bool wasAlive = !victim->isEffectivelyDead();
 	const Real maxHealth = victim->getBodyModule() ? victim->getBodyModule()->getMaxHealth() : 0.0f;
 	DamageInfo damageInfo;
-	inflict(hit, victim, amount, m_damageType, m_deathType, m_damageFXType, m_forceFXToVictim, source, creditID, damageInfo);
+	// (75B330: +60, +130, +48) what is said of it
+	damageInfo.in.m_underAttackEva = m_underAttackEva;
+	damageInfo.in.m_underAttackSilent = m_underAttackEva.isEmpty() && m_underAttackSilent;
+	damageInfo.in.m_ra3SubType = m_subType;
+	const Bool bodyTells = m_notifyOnKill && creditID != INVALID_ID && RA3ActiveBody::ra3KillNoticeOn() && RA3ActiveBody::ra3Of(victim) != nullptr;
+	{
+		RA3ActiveBody::TellOfDeath tell(bodyTells ? creditID : INVALID_ID);
+		RA3ShieldSphereUpdate::Blast blast(ra3BlastRadius(hit, m_radius), m_partitionFilterTestType);
+		inflict(hit, victim, amount, m_damageType, m_deathType, m_damageFXType, m_forceFXToVictim, source, creditID, damageInfo);
+	}
 	if (creditID != INVALID_ID)
 	{
 		onDealt(creditID, damageInfo.out.m_actualDamageDealt, maxHealth);
 		// (R5.10) the shooter hears of what it killed
-		if (m_notifyOnKill && wasAlive && victim->isEffectivelyDead())
+		if (m_notifyOnKill && !bodyTells && wasAlive && victim->isEffectivelyDead())
 			if (Object *shooter = TheGameLogic->findObjectByID(creditID))
 				if (!shooter->isEffectivelyDead())
 					RA3SecondaryObjectListenerModule::notifyKill(shooter, victim);
@@ -341,6 +380,46 @@ void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real 
 		        damageInfo.out.m_actualDamageDealt);
 		fflush(stderr);
 	}
+}
+
+/** 742A60 (E1): the shot that goes off now has HIT_SHIELD_SPHERE and the shield's owner is still there: the blast hurts him alone.
+	* GGC_RA3_SHIELD_BLAST_OLD=1: everybody in it, as before */
+Object *RA3DamageNugget::shieldOwnerOf(const RA3WeaponHitContext &hit)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_BLAST_OLD");
+	const RA3ProjectileEnd *end = RA3ProjectileEnd::current();
+	if (!landsOwn() || (old != nullptr && old[0] == '1') || end == nullptr || !end->m_ra3ShotHitShield || end->m_ra3Shot != hit.sourceID)
+		return nullptr;
+	return TheGameLogic->findObjectByID(end->m_shieldOwner);
+}
+
+/// GGC_RA3_BLAST_FX_OLD=1 (display only): the ground's effect for every shot at a place, a shot's own never
+static Bool showsBlast()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BLAST_FX_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/** 6F98D0, 742A60 (E1): a shot shows its own FXListBehavior's onTerrainCollision, one a shield caught the shield's; a weapon without a shot the
+	* GroundDamageFX of its DamageFXType. (Not here: the request's +61, which a blast of more than 20 without an arc sets for the DamageFX of
+	* those it hurts) */
+void RA3DamageNugget::showBlast(const RA3WeaponHitContext &hit) const
+{
+	const Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+	if (source == nullptr || isDelivering())	// (a delayed one's was at the hit)
+		return;
+	if (source->isKindOf(KINDOF_PROJECTILE))
+	{
+		if (shieldOwnerOf(hit) != nullptr)
+			RA3FXListBehavior::playShieldFX(source);
+		else
+			RA3FXListBehavior::playImpactFX(source);
+		return;
+	}
+	const Object *target = hit.primaryVictimID != INVALID_ID ? TheGameLogic->findObjectByID(hit.primaryVictimID) : nullptr;
+	const Coord3D *at = hit.impactPos != nullptr ? hit.impactPos : target != nullptr ? target->getPosition() : nullptr;
+	if (at != nullptr && m_damageFXType >= 0)
+		RA3ActiveBody::playGroundDamageFX(m_damageFXType, m_amount, source, *at);
 }
 
 void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
@@ -374,6 +453,7 @@ void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		ways.invalidStatus = &m_invalidStatus;
 		ways.maxHeight = m_maxHeight;
 		ways.maxHeightAboveTerrain = m_maxHeightAboveTerrain;
+		ways.shieldOwner = ways.radiusNew ? shieldOwnerOf(hit) : nullptr;
 	}
 	forEachVictim(hit, m_radius, m_specialObjectFilter, m_arc, m_arcInverted,
 	              [&](Object *victim, Real dist, Object *source, ObjectID creditID, const Coord3D *at)
@@ -391,7 +471,8 @@ void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			return;
 		}
 		// (7BE800, 7BE8D0: slot 1, 79C150, of each) and its armour lets some of it through
-		if (landsOwn() ? !takes(hit, victim) : byAnti && !antiMaskTakes(hit.weapon, victim))
+		const Bool shielded = victim == ways.shieldOwner;	// (742A60 asks nothing of him)
+		if (shielded ? FALSE : landsOwn() ? !takes(hit, victim) : byAnti && !antiMaskTakes(hit.weapon, victim))
 		{
 			if (logDamage())
 				fprintf(stderr, "[ra3damage] frame %u %s: not %s (what it can target)\n", TheGameLogic->getFrame(),
@@ -408,8 +489,17 @@ void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
 			amount += (m_taperOff - m_amount) * f;
 		}
-		deal(hit, victim, amount, dist, source, creditID);
+		// (75B330, 995290) the blast has to reach the shield's owner for what his shield cannot take to go on to him
+		const RA3ProjectileEnd::KeepsRest rest(shielded && at != nullptr && !ra3BlastReaches(m_partitionFilterTestType, victim, *at, std::max(1.0f, m_radius)));
+		deal(hit, victim, amount, dist, source, creditID, !shielded);
 	}, rules4 ? &ways : nullptr);
+	if (showsBlast())
+	{
+		// (7BE800, 7BE8D0) with an object only when it has a radius
+		if (hit.primaryVictimID == INVALID_ID || m_radius > 0.0f)
+			showBlast(hit);
+		return;
+	}
 	if (hit.primaryVictimID == INVALID_ID && hit.impactPos != nullptr && m_damageFXType >= 0)
 		RA3ActiveBody::playGroundDamageFX(m_damageFXType, m_amount, TheGameLogic->findObjectByID(hit.sourceID), *hit.impactPos);
 }

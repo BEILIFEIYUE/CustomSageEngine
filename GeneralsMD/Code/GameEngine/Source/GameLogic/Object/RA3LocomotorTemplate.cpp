@@ -171,6 +171,7 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 
 	const int behaviorZ = t.getInt( "BehaviorZ" );
 	const char *zName = Sage::enumName( Sage::LocoZNames, behaviorZ );
+	m_ra3FloatingZ = zName != nullptr && strcmp( zName, "FLOATING_Z" ) == 0;
 	const bool air = airBit >= 0 && ((surfaces >> airBit) & 1u) != 0;
 	m_isAirSurface = air ? TRUE : FALSE;
 

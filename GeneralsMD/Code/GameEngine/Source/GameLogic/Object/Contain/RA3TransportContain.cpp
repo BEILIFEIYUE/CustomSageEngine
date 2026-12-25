@@ -238,6 +238,12 @@ UpdateSleepTime RA3TransportContain::update()
 	return RA3OpenContain::update();
 }
 
+/// GGC_RA3_RIDER_KILLER_OLD=1: nobody has killed those who cannot get out, he is only given the score
+static Bool killerOn()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_RIDER_KILLER_OLD" ) );
+}
+
 //-------------------------------------------------------------------------------------------------
 /** (7A6410, E1) those who may not get out where it is: gone with DestroyRidersWhoAreNotFreeToExit, else killed; whose kill it is */
 void RA3TransportContain::killRidersWhoAreNotFreeToExit( ObjectID killer )
@@ -249,11 +255,25 @@ void RA3TransportContain::killRidersWhoAreNotFreeToExit( ObjectID killer )
 			continue;
 		if ( !getRA3TransportContainModuleData()->m_destroyRidersWhoAreNotFreeToExit )
 		{
-			rider->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
-			creditKiller( killer, rider );
+			if ( !killerOn() )
+			{
+				rider->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
+				creditKiller( killer, rider );
+				continue;
+			}
+			DamageInfo end;			// (79EA50: killed by whoever killed us)
+			end.in.m_damageType = DAMAGE_UNRESISTABLE;
+			end.in.m_deathType = DEATH_NORMAL;
+			end.in.m_sourceID = killer;
+			end.in.m_amount = rider->getBodyModule()->getMaxHealth();
+			end.in.m_kill = TRUE;
+			rider->attemptDamage( &end );
 			continue;
 		}
-		creditKiller( killer, rider );
+		if ( killerOn() )
+			creditKillerOrLoss( killer, rider );
+		else
+			creditKiller( killer, rider );
 		TheGameLogic->destroyObject( rider );
 	}
 }

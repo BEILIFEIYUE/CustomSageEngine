@@ -169,6 +169,9 @@ Bool RA3PlayerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game game,
 	m_startingBuilding = resolveGameObjectRefName(pt, "StartingBuilding", mgr);
 	m_spellBookSP = resolveGameObjectRefName(pt, "SpellBookSP", mgr);
 	m_spellBookMP = resolveGameObjectRefName(pt, "SpellBookMP", mgr);
+	const UnsignedInt chuteId = pt.has("ParachuteOCL") ? resolveRefSlotId(asset, pt.offset("ParachuteOCL"), "ObjectCreationList") : 0;
+	if (const Sage::Asset *chute = chuteId != 0 && mgr != nullptr ? mgr->find(Sage::hash("ObjectCreationList"), chuteId) : nullptr)
+		m_parachuteOCL = AsciiString(chute->instanceName());
 	m_unattachedMpBeaconTemplate = resolveGameObjectRefName(pt, "UnattachedMpBeaconTemplate", mgr);
 	m_attachedMpBeaconTemplate = resolveGameObjectRefName(pt, "AttachedMpBeaconTemplate", mgr);
 

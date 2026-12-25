@@ -64,11 +64,11 @@ void RA3SubStructureBehavior::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6E07E0, E1) its version, and its base's
 void RA3SubStructureBehavior::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	XferVersion one = 1;
+	xfer->xferVersion( &one, one );
 	BehaviorModule::xfer( xfer );
 }
 

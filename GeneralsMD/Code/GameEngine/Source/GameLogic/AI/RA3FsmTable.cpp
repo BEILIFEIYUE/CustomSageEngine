@@ -147,7 +147,8 @@
 // out, 8204B0 -> 10 AimFireAtObject -> 0 by its 3 conditions); 15's success and 7F2430 go to 77 (F6: 0). 68 / 81 not
 // built (unreached). GGC_RA3_GARRISON_OLD=1: no 77, as before.
 
-#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "PreRTS.h"
+#include <list>	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
 
 #include "GameLogic/RA3CollectState.h"
@@ -162,6 +163,9 @@
 #include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/RA3TargetScan.h"
+#include "Common/PlayerTemplate.h"
+#include "GameLogic/RA3PlayerTemplate.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Visibility.h"
 #include "GameLogic/AIStateMachine.h"
@@ -228,9 +232,11 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Module/RA3GarrisonContain.h"
+#include "GameLogic/Module/RA3TransportContain.h"
 #include "Common/RA3Player.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/RA3Scripts.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 
 #include <float.h>
 #include <stdio.h>
@@ -492,7 +498,7 @@ static void claimPlace( Object *obj )
 }
 
 /// 717480 with no target: the AI's record empty (835720: neither an object nor a point), then every weapon slot's (6F8A20); what is inside loses its AI's
-/// target too (6DD080 for each, but not in a HORDE). Not here: a SLAVE_OWNER's slaves (6DDDA0's interface, vt+60: not read)
+/// target too (6DD080 for each, but not in a HORDE). Not here: a SLAVE_OWNER's slaves (6DDDA0): no object of the data is one
 static void takeTargetAway( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAI();
@@ -792,10 +798,12 @@ public:
 	{
 		if ( giveWay86On() )
 			getMachineOwner()->clearModelConditionState( MODELCONDITION_MOVING_OUT_OF_THE_WAY );
-		releaseChild();
+		if ( !giveWay86On() )
+			releaseChild();
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		if ( ai )
 			RA3AIUpdateInterface::fromAI(ai)->ra3EndMoveOutOfTheWay();
+		releaseChild();
 	}
 protected:
 	/// (803300) the root's goal object, which 755CD0 made the asker, and nothing else
@@ -1470,6 +1478,18 @@ const SageFsm::MachineDef MOVE_OUT_OF_THE_WAY_MACHINE =
 /// not known (not written; round 20)
 extern const SageFsm::MachineDef RAU_GUARD_OBJECT_MACHINE;
 extern const SageFsm::MachineDef HELI_BOARD_MACHINE;
+extern const SageFsm::MachineDef ENTER54_MACHINE;
+extern const SageFsm::MachineDef ENTER54_WAIT_MACHINE;
+/// 803EC0's walk to what is to be entered (609A70, 6114D0, E1; the trace r31 T3, E3: five men told into one Riptide, five goals next to each other,
+/// (1510, 1970), (1530, 1970), (1510, 1990) ..): its machine has the point alone, so the end is picked as any move's, the thing entered passed
+/// over but not the others' places. With the object 6114D0 leaves the point as it is: that is 15's move after it (8022B0, +124 0), where it stands.
+/// GGC_RA3_ENTER_SPREAD_OLD=1: all to the middle, as before
+static Bool spreadsToEnter( const SageFsm::MachineDef *parent )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENTER_SPREAD_OLD");
+	return ( parent == &ENTER54_MACHINE || parent == &ENTER54_WAIT_MACHINE ) && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame()
+		&& !( old != nullptr && old[0] == '1' );
+}
 class RA3UnitMoveToGoalState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitMoveToGoalState, "RA3UnitMoveToGoalState" )
@@ -1519,7 +1539,7 @@ protected:
 		{
 			// (Uprising 0x6156B0: the point only, not the object: a guard walks to its place by what it guards)
 			// (609A70, E1: the point, the second point, the angle and +124, never the object: 68's point is not where its passenger stands)
-			if ( parent->getDef() == &RAU_GUARD_OBJECT_MACHINE || parent->getDef() == &HELI_BOARD_MACHINE )
+			if ( parent->getDef() == &RAU_GUARD_OBJECT_MACHINE || parent->getDef() == &HELI_BOARD_MACHINE || spreadsToEnter( parent->getDef() ) )
 				child->setGoalObject( nullptr );
 			child->setAngle( parent->getAngle() );
 			// (SG2, MAYADJUST) 609A70 copies the machine's +124 too (7FF410: the guard's 0 into its move)
@@ -2482,6 +2502,8 @@ Bool losShotNew();
 Bool lineOfSightClear( const Object *obj, const Object *target, const Weapon *weapon );
 Bool lineOfSightCached( const Object *obj, const Object *target, const Weapon *weapon, UnsignedInt maxAge );	// (rules 4, E242 12-13, LOS_CACHE: below)
 Bool mayStopHere( Object *obj );
+static Bool anotherSlotReaches( const Object *obj, const Weapon *current, const Object *target, const Coord3D *place );
+Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker, Bool aiMicro );
 static Int s_inRangeF3Only = 0;
 static const Object *s_wallAttackOwner = nullptr;
 struct LosInRangeF3Only
@@ -2513,7 +2535,7 @@ Bool attackInRange( State *state, Int arg )
 		&& RA3WeaponStatuses::isOn( obj, matchSpeed ) )
 		return false;
 	// (f3d, IDA round 23 B 23.3.3) 7421B0's 725950, its object branch (GGC_RA3_RANGE_OBJ_OLD=1: Weapon's)
-	if ( !objectInRange( weapon, obj, obj->getPosition(), target ) )
+	if ( !objectInRange( weapon, obj, obj->getPosition(), target ) && !anotherSlotReaches( obj, weapon, target, nullptr ) )
 		return false;
 	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: r23_results_B 23.3.2, fa23.c E1; GGC_RA3_UNIT_LOS_SHOT_OLD) the rest of 81C350:
 	// with the machine's +125 the view (6DD370 maxAge 0 -> 7F7990: lineOfSightClear) and, with the argument (1 -> 91 passes 1), 7FDA80
@@ -2568,15 +2590,58 @@ Bool pointInRange( const Weapon *weapon, const Object *obj, const Coord3D *from,
 	return reach * reach >= distSqr;
 }
 
+/// ANY_SLOT_REACH (6F7E20, E1): every slot is asked, each for the weapon it has in use; one that reaches is enough. Here the slots but the
+/// current weapon's: an object, or else a place. Before (=1): at a place the current weapon alone; at an object another's only when the current
+/// one cannot take it
+static Bool anotherSlotReaches( const Object *obj, const Weapon *current, const Object *target, const Coord3D *place )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ANY_SLOT_REACH_OLD");
+	if ( !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) )
+		return false;
+	const RA3WeaponSet &set = RA3WeaponSet::of( obj );
+	std::vector<Int> asked;
+	asked.push_back( set.getRA3SlotIdOf( current->getWeaponSlot() ) );
+	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
+	{
+		if ( obj->getWeaponInWeaponSlot( (WeaponSlotType)i ) == nullptr )
+			continue;
+		const Int id = set.getRA3SlotIdOf( (WeaponSlotType)i );
+		if ( std::find( asked.begin(), asked.end(), id ) != asked.end() )
+			continue;
+		asked.push_back( id );
+		const Weapon *weapon = set.ra3WeaponInUseOf( id, obj, target );
+		if ( weapon != nullptr && ( target != nullptr ? weaponAntiTakes( weapon, target ) && objectInRange( weapon, obj, obj->getPosition(), target )
+			: weaponPointAntiTakes( weapon, place ) && pointInRange( weapon, obj, obj->getPosition(), place ) ) )
+			return true;
+	}
+	return false;
+}
+
 /// 81C5E0 (8233C0's 92 -> 1; IDA round 21 A item 13, E1: !81C560): not (the point in the weapon set's reach and a clear
 /// line to it, 10 above it: Gate_add10, skipped for the weapons with the template flags 6DC390 / 6DC380). No busy test.
-/// Ours: the current weapon's range (F3-3b: pointInRange); the clear line is not ours (F3 stand-in 2)
+/// Ours: the current weapon's range (F3-3b: pointInRange); the clear line: placeInView
+static Bool placeInView( const Object *obj, const Weapon *weapon, const Coord3D *at )
+{
+	// PLACE_VIEW (7F7A40, 719790; E1): not of a MeleeWeapon or a ContactWeapon; an armed owner is left with the cells' view (as at an object:
+	// lineOfSightClear). Before (=1): not asked
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PLACE_VIEW_OLD");
+	const RA3WeaponTemplate &t = RA3WeaponTemplate::of(weapon->getTemplate());
+	if ( !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) || t.isRA3MeleeWeapon() || t.isRA3ContactWeapon() )
+		return true;
+	Coord3D over = *at;
+	over.z += 10.0f;
+	ObjectID blocker = INVALID_ID;
+	return !attackViewBlocker( const_cast<Object *>( obj ), *obj->getPosition(), nullptr, over, &blocker, false );
+}
+
 Bool attackPositionOutOfRange( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
 	const Weapon *weapon = obj->getCurrentWeapon();
 	const Coord3D *goalPos = state->getMachineGoalPosition();
-	return !( weapon != nullptr && weaponPointAntiTakes( weapon, goalPos ) && pointInRange( weapon, obj, obj->getPosition(), goalPos ) );
+	return !( weapon != nullptr && ( ( weaponPointAntiTakes( weapon, goalPos ) && pointInRange( weapon, obj, obj->getPosition(), goalPos ) ) ||
+			anotherSlotReaches( obj, weapon, nullptr, goalPos ) ) &&
+		placeInView( obj, weapon, goalPos ) );
 }
 
 /// 7F22B0 (8233C0's 92 -> 9999; IDA round 22 A 22.1.1 / change 9, f3e22.c E1 for its structure, E0 for what the
@@ -2688,8 +2753,8 @@ void setAttackTarget( Object *obj, Object *victim, Bool force )
 }
 
 /// a base slot's aim (759DF0's slot vt+0x40 for a base slot, 712EE0; IDA round 21 A item 1, E1): the angle from the
-/// facing to the target within the template's +28 (AcceptableAimDelta), at least 0.035; less the template's +32
-/// (AimDirection), and 0.30 with the owner's +620 bit 8: not ours
+/// facing to the target within the template's +28 (AcceptableAimDelta), at least 0.035; less the template's +32 (AimDirection, more than 0);
+/// 0.30 with the owner's +620 bit 8 (HELD)
 Bool bodyAimed( const Object *obj, const Coord3D *at )
 {
 	const Weapon *weapon = obj->getCurrentWeapon();
@@ -2704,10 +2769,17 @@ Bool bodyAimed( const Object *obj, const Coord3D *at )
 			 obj->isDisabledByType( DISABLED_HELD ) )
 			tolerance = 0.3f;
 	}
-	return fabs( ThePartitionManager->getRelativeAngle2D( obj, at ) ) <= tolerance;
+	Real off = ThePartitionManager->getRelativeAngle2D( obj, at );
+	// AIM_DIRECTION (712EE0, E1). Before (=1): not taken off
+	const char *directionOld = GGC_LOGIC_ENV("GGC_RA3_AIM_DIRECTION_OLD");
+	const Real aside = weapon ? RA3WeaponTemplate::of(weapon->getTemplate()).getRA3AimAside() : 0.0f;
+	if ( aside > 0.0f && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( directionOld != nullptr && directionOld[0] == '1' ) )
+		off = normalizeAngle( off - aside );
+	return fabs( off ) <= tolerance;
 }
 
 void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos );	// (rules 4, E192 12-07, FIRE_ROUND: below)
+Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker, Bool aiMicro );
 Bool losShotBlocks( const Object *obj, const Object *victim, const Weapon *weapon );	// (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: below)
 
 /// (F3 stand-in 3) the firing. IDA round 21 A item 1 (fire21.c, E1): no Red Alert 3 state fires; each frame the weapon
@@ -2813,6 +2885,35 @@ static Bool weaponSetSlotAimed( Object *obj, Object *victim, const Coord3D *pos 
 	return bodyAimed( obj, victim ? victim->getPosition() : pos );
 }
 
+/// (759DF0, E1) GGC_RA3_SLOT_REQUEST_OLD=1: a point out of reach or out of sight, a target its weapon does nothing to and the aim of a squad and of
+/// infantry in a building as before
+static Bool slotRequestOf112() { return stateOf112( GGC_LOGIC_ENV("GGC_RA3_SLOT_REQUEST_OLD") ); }
+
+/// (759DF0) no aim is asked of a HORDE, nor of infantry INSIDE_GARRISON
+static Bool slotNeedsNoAim( const Object *obj )
+{
+	return slotRequestOf112() && ( RA3GameObjectTemplate::of( obj->getTemplate() ).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ) ||
+		( obj->isKindOf( KINDOF_INFANTRY ) && RA3WeaponStatuses::isOn( obj, "INSIDE_GARRISON" ) ) );
+}
+
+/// (759DF0) a point: in reach (7471E0, busy or not) and seen (7F7A40: ten above it; a MeleeWeapon and a ContactWeapon see it always); an object: 747260, one of
+/// its classes (unless the weapon is turned on an armour's owner, +60) and not refused by all its effects
+static Bool slotTakes( const Weapon *weapon, Object *obj, const Object *victim, const Coord3D *pos )
+{
+	const RA3WeaponTemplate &tmpl = RA3WeaponTemplate::of( weapon->getTemplate() );
+	if ( victim != nullptr )
+		return ( RA3Weapon::orNone(weapon).ra3MarkTo( nullptr ) != INVALID_ID || weaponAntiTakes( weapon, victim ) ) &&
+			!tmpl.ra3EffectsRefuse( victim, obj, 0, RA3WeaponStatuses::isOn( obj, "FORCE_ATTACKING" ) );
+	if ( !pointInRange( weapon, obj, obj->getPosition(), pos ) )
+		return FALSE;
+	if ( tmpl.isRA3MeleeWeapon() || tmpl.isRA3ContactWeapon() )
+		return TRUE;
+	Coord3D above = *pos;
+	above.z += 10.0f;
+	ObjectID blocker = INVALID_ID;
+	return !attackViewBlocker( obj, *obj->getPosition(), nullptr, above, &blocker, FALSE );
+}
+
 /// (rules 4, E192 12-07, FIRE_ROUND) weaponSetFire's second half, as it was: the owner's gates, the body's aim, the range, the move gate,
 /// the request, the PreFire and the shot; from weaponSetFire (now) or from the fire round (RA3FireRound::fireNow)
 void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
@@ -2864,7 +2965,9 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 		if ( !(strictOld != nullptr && strictOld[0] == '1') && !weaponPointAntiTakes( weapon, pos ) )
 			return;
 	}
-	if ( !weaponSetSlotAimed( obj, victim, pos ) )	// (E254, SLOT_TURRET_AIM: a slot turret's aim, else the body's)
+	if ( slotRequestOf112() && !slotTakes( weapon, obj, victim, pos ) )
+		return;
+	if ( !slotNeedsNoAim( obj ) && !weaponSetSlotAimed( obj, victim, pos ) )	// (E254, SLOT_TURRET_AIM: a slot turret's aim, else the body's)
 		return;
 	// (f3d, IDA round 23 B 23.3.3) the first request's range: 747220 = 725950's object branch, as 81C350's
 	if ( !weaponBusy( obj ) && ( victim ? !objectInRange( weapon, obj, obj->getPosition(), victim )
@@ -2878,6 +2981,9 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// E2; R48A-22 the gate at the request, E1 + E2; GGC_RA3_UNIT_LOS_SHOT_OLD) the view to an object target blocked: no fire request
 	// (no PreFire, no shot) this frame (losShotBlocks). =1: as before
 	if ( victim && losShotBlocks( obj, victim, weapon ) )
+		return;
+	// (PLACE_VIEW: 759DF0's place branch asks 7F7A40, busy or not, E1) nor for a place out of view
+	if ( victim == nullptr && pos != nullptr && !placeInView( obj, weapon, pos ) )
 		return;
 	// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) an interleaved slot's weapon in its
 	// Reload is not picked: no request (Weapon::ra3InterleaveHolds). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
@@ -4885,6 +4991,8 @@ public:
 				setAttackTarget( obj, target, isForce() );
 		}
 		m_relationship = (Int)obj->getRelationship( target );
+		if ( RA3ActiveBody *body = RA3ActiveBody::ra3Of( target ) )
+			body->ra3ForgetHitsOf( obj->getID() );	// (7F4930)
 		obj->chooseBestWeaponForTarget( target, PREFER_MOST_DAMAGE, ai->getLastCommandSource() );
 		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_ATTACKING ) );
 		// OpenCNC (rules 4, E251 12-14, ATTACK_MC64: R51-20, 727690 in 7F4930, E2) ATTACKING on (ra3AttackMc64On)
@@ -5270,7 +5378,7 @@ RA3CreatePathExactState::~RA3CreatePathExactState() { }
 
 /// 7F5C30 (6's cleanup, and 7's after its own): the AI's goal-path index (AI+484) -1, AI392 and AI+384 0, the object's
 /// status 149 (IS_MOVING_TO_RALLY_POINT) cleared. Ours also: the path dropped (802FD0, 86's cleanup, drops it in the
-/// original; ours keeps it, see 86) and the locomotor's precise height off (Generals' AIFollowPathState). Gap: AI+384
+/// original; ours keeps it, see 86) and the locomotor's precise height off (Generals' AIFollowPathState)
 void leavePath( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAI();
@@ -5279,6 +5387,9 @@ void leavePath( Object *obj )
 	ai->friend_setCurrentGoalPathIndex( -1 );
 	ai->setPathExtraDistance( 0 );
 	ai->destroyPath();
+	// GGC_RA3_PATH_FORGETS_OLD=1: not for 6, as before (7 does it itself)
+	if ( stateOf112( GGC_LOGIC_ENV("GGC_RA3_PATH_FORGETS_OLD") ) )
+		ai->ignoreObstacleID( INVALID_ID );
 	if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
 		loco->setUsePreciseZPos( false );
 	if ( stateOf112( nullptr ) )
@@ -6611,10 +6722,27 @@ Bool garrisonOutOfRange( State *state, Int arg )
 	return !weaponBusy( state->getMachineOwner() ) && !garrisonInRange( state, arg );
 }
 
+static Bool garrisonedOf112() { return stateOf112( GGC_LOGIC_ENV("GGC_RA3_GARRISONED_OLD") ); }
+
+/// (802B70, 802AD0: a container's, vt+8, vt+112: only a garrison has something there) at a fire point anew
+static void placeAnewIn( const Object *container, Object *obj )
+{
+	if ( RA3GarrisonContain *garrison = dynamic_cast<RA3GarrisonContain *>( const_cast<ContainModuleInterface *>( container->getContain() ) ) )
+		garrison->placeAnew( obj );
+}
+/// (744EE0) the outermost of what holds it; nullptr: nothing does
+static const Object *outermostOf( const Object *obj )
+{
+	const Object *outer = obj->getContainedBy();
+	while ( outer != nullptr && outer->getContainedBy() != nullptr )
+		outer = outer->getContainedBy();
+	return outer;
+}
+
 /// 7F25E0 (fsurvey.c, E1; root 77 -> 0): no container (744EE0), or a dead one (+1137 bit 0)
 Bool notGarrisoned( State *state, Int arg )
 {
-	const Object *container = state->getMachineOwner()->getContainedBy();
+	const Object *container = garrisonedOf112() ? outermostOf( state->getMachineOwner() ) : state->getMachineOwner()->getContainedBy();
 	return container == nullptr || container->isEffectivelyDead();
 }
 
@@ -6648,8 +6776,9 @@ Bool garrisonVictim( State *state, Int arg )
 		return false;
 	// (8204B0) but in a VEHICLE, one at a fire point (vt+336, 6D66B0) shoots only at what is not behind the way that point faces (vt+248, 6E8250), in the
 	// plane. GGC_RA3_GARRISON_ARC_OLD=1: at anything in reach, as before
-	if ( stateOf112( GGC_LOGIC_ENV("GGC_RA3_GARRISON_ARC_OLD") ) && !container->isKindOf( KINDOF_VEHICLE ) )
-		if ( const RA3GarrisonContain *garrison = dynamic_cast<const RA3GarrisonContain *>( contain ) )
+	const Object *outer = garrisonedOf112() ? outermostOf( obj ) : container;		// (744EE0)
+	if ( stateOf112( GGC_LOGIC_ENV("GGC_RA3_GARRISON_ARC_OLD") ) && !outer->isKindOf( KINDOF_VEHICLE ) )
+		if ( const RA3GarrisonContain *garrison = dynamic_cast<const RA3GarrisonContain *>( outer->getContain() ) )
 			if ( const Coord3D *faces = garrison->facingOf( obj ) )
 			{
 				const Coord3D *from = obj->getPosition(), *to = victim->getPosition();
@@ -6679,11 +6808,17 @@ class RA3GarrisonedIdleState : public SageState
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3GarrisonedIdleState, "RA3GarrisonedIdleState" )
 public:
 	RA3GarrisonedIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { return update(); }
+	virtual StateReturnType onEnter() override
+	{
+		if ( garrisonedOf112() )
+			if ( const Object *container = outermostOf( getMachineOwner() ) )
+				placeAnewIn( container, getMachineOwner() );
+		return update();
+	}
 	virtual StateReturnType update() override
 	{
 		Object *obj = getMachineOwner();
-		if ( const Object *container = obj->getContainedBy() )
+		if ( const Object *container = garrisonedOf112() ? outermostOf( obj ) : obj->getContainedBy() )
 			faceOutOf( obj, container );
 		return STATE_CONTINUE;
 	}
@@ -6701,7 +6836,9 @@ public:
 	RA3UnitGarrisonedState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
-		if ( !garrisonStatusOff() )
+		if ( garrisonedOf112() )
+			getMachineOwner()->setModelConditionState( MODELCONDITION_INSIDE_GARRISON );		// (802AD0: the object's +160, its model conditions, bit 21)
+		else if ( !garrisonStatusOff() )
 			setStatusAt( getMachineOwner(), 21, "SOLD", TRUE );
 		return enterChild();
 	}
@@ -6715,7 +6852,9 @@ public:
 	}
 	virtual void onExit( StateExitType status ) override
 	{
-		if ( !garrisonStatusOff() )
+		if ( garrisonedOf112() )
+			getMachineOwner()->clearModelConditionState( MODELCONDITION_INSIDE_GARRISON );
+		else if ( !garrisonStatusOff() )
 			setStatusAt( getMachineOwner(), 21, "SOLD", FALSE );
 		Object *obj = getMachineOwner();
 		if ( AIUpdateInterface *ai = obj->getAI() )
@@ -7730,7 +7869,7 @@ private:
 		UnsignedInt units = (UnsignedInt)miner->getDeliveryCapacity();
 		if ( frames > 0 )
 			units /= frames;
-		if ( player != nullptr && RA3Scripts::incomeUnderCap( player->getPlayerIndex(), player->getMoney()->countMoney(), units ) < units )
+		if ( player != nullptr && RA3Player::of( player )->underMoneyCap( units ) < units )
 		{
 			++m_next;
 			return STATE_CONTINUE;
@@ -7762,15 +7901,9 @@ private:
 	/// (84CA30 -> 8493A0 with category 2) to the miner's player, whole money only, the rest kept
 	void pay( Player *player, Real worth )
 	{
-		RA3Player *own = RA3Player::of( player );
-		const Real income = (Real)(UnsignedInt)worth * ( 1.0f + own->getRA3ProductionBonus( 2 ) ) * own->getRA3IncomeMultiplier();
-		const UnsignedInt paid = own->ra3Whole( income );
+		const UnsignedInt paid = RA3Player::of( player )->earn( (UnsignedInt)worth, 2 );
 		if ( paid > 0 )
-		{
-			const RA3Player::NoCheatScope ra3NoCheat;
-			own->depositRA3Category( paid, 2 );
 			player->getScoreKeeper()->addMoneyEarned( paid );
-		}
 		if ( RA3QueueDockBehavior::ra3RefineLog() )
 			fprintf( stderr, "[ra3refine] f%u miner %u: paid %u for %.0f, money %u\n", TheGameLogic->getFrame(), (unsigned)getMachineOwner()->getID(),
 				paid, worth, player->getMoney()->countMoney() );
@@ -8037,7 +8170,7 @@ const SageFsm::StateDef DELIVER_ORE_ROW =
 // at each class). 54 MoveToGoalAndEnter (803EC0; IDA round 22 C item 2, E1: the player's enter order is AI command 61
 // (from the group move 833E80, and five script actions) -> AI vt+0x84 (796E70) setState(54), not 15) is S-C1's (below
 // ENTER_EXIT_ROWS; GGC_RA3_ENTER54_OLD=1: the enter to 15, as before). Not here, as nothing in our engine reaches them:
-// 107 ParachuteToGround (7EEE80: CMD_PARACHUTE has no caller), mode 0's 32
+// mode 0's 32
 // BackAwayAndCower (809090, its enter 818270: mode 0's rows have no 32 and nothing starts it), mode 3's own 54 / 38
 // (802D90 / 7F6550: mode 3 takes mode 7's rows). GGC_RA3_ENTER_OLD=1, GGC_RA3_EXIT_OLD=1, GGC_RA3_MOVE_EVACUATE_OLD=1:
 // that root neutral (Generals' state), as before
@@ -8322,7 +8455,49 @@ public:
 		if ( RA3JetAIUpdate::of( goal ) != nullptr && SageFsm::nativeRow( goal, 54 ) &&
 			RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_EXIT_BELOW_OLD") ) )
 			return outBelow( goal, contain );
+		if ( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_EXIT_ATONCE_OLD") ) )
+		{
+			const Bool garrison = dynamic_cast<RA3GarrisonContain *>( contain ) != nullptr;
+			if ( garrison || dynamic_cast<RA3TransportContain *>( contain ) != nullptr )
+				return outAtOnce( goal, contain, garrison );
+		}
 		return STATE_CONTINUE;
+	}
+	/// 802450, E1: he is out before the state's enter is over, so each of them takes the place nearest to it that those told before him have left,
+	/// in the order they went in (751630). From its middle: a transport's (768C90) to the nearest place he may stand, as high as that is; a
+	/// building's (7674B0) to where it sends them, else as the transport's. He collides with nothing for two seconds (727980).
+	/// GGC_RA3_EXIT_ATONCE_OLD=1: by the door, each at his own next update: in the order of their numbers
+	StateReturnType outAtOnce( Object *goal, ContainModuleInterface *contain, Bool garrison )
+	{
+		Object *obj = getMachineOwner();
+		AIUpdateInterface *ai = obj->getAI();
+		RA3Pathfinder *grid = RA3Pathfinder::get();
+		Coord3D from = *goal->getPosition(), to = from;
+		ExitInterface *door = contain->getContainExitInterface();
+		const Coord3D *rally = garrison && door != nullptr ? door->getRallyPoint() : nullptr;
+		if ( rally != nullptr )
+			to = *rally;
+		else
+			grid->adjustExitPoint( obj, ai->getPathfindLocoProps(), &to );
+		PathfindLayerEnum layer = goal->getLayer();
+		if ( !garrison )
+		{
+			Real water = 0.0f;
+			layer = TheTerrainLogic->getHighestLayerForDestination( &to );
+			to.z = TheTerrainLogic->isUnderwater( to.x, to.y, &water ) ? water : TheTerrainLogic->getLayerHeight( to.x, to.y, layer );
+			from.z = to.z;
+		}
+		contain->removeFromContain( obj, FALSE );
+		obj->setPosition( &from );
+		obj->setOrientation( goal->getOrientation() );
+		obj->setLayer( layer );
+		grid->addObjectToPathfindMap( obj );
+		ai->setIgnoreCollisionTime( 2 * LOGICFRAMES_PER_SECOND );
+		m_exited = TRUE;
+		getMachine()->setGoalPosition( &to );
+		const StateReturnType result = enterChild();
+		grid->updateGoal( obj, &to, TheTerrainLogic->getLayerForDestination( &to ) );		// (his: the next one looks for another)
+		return result;
 	}
 	/// 802450 with TransportContain's vt+104 (768C90), E1: out as the state begins, wherever the aircraft is: a place that has room for him
 	/// is looked for from under it, he is put under it as high as that place is (the water's, else its layer's), facing as it does, and
@@ -8543,9 +8718,8 @@ const SageFsm::StateDef ENTER_EXIT_ROWS[] =
 // (IMMOBILE or any disabled bit; ours has no TEMPORARILY_BUSY bit, a deadline on the AI: the same; no siege tower in
 // the data). Not here: 796E70's call for the transport (75 -> 68: 68 is not built), its event 27 (76D930: a voice
 // event through 87C1D0, presentation only, R35-33, E1), the jets' branch (vt+0x1CC: RA3JetAIUpdate::privateEnter as
-// before), mode 3's own 54 (802D90: mode 3 takes mode 7's rows, as for 38). STAND-IN: privateEnter's canEnterObject
-// kept before 54 (the original's 796E70 checks none for the base AI class, vt+0x1CC 8805C0 returns 0: the child's 15
-// fails it later; the coordinator to decide).
+// before), mode 3's own 54 (802D90: mode 3 takes mode 7's rows, as for 38). privateEnter asks nothing else, as 796E70 for
+// the base AI class (vt+0x1CC 8805C0 returns 0): who may not go in walks up to it and the child's 15 fails (GGC_RA3_ENTER_UNASKED_OLD).
 // GGC_RA3_ENTER54_OLD=1: no 54, the enter goes to 15 as before; GGC_RA3_CAPTURE_WAIT_OFF=1: 7F6DB0 never true
 //-------------------------------------------------------------------------------------------------
 
@@ -9302,16 +9476,26 @@ protected:
 RA3WaitForClearanceState::~RA3WaitForClearanceState() { }
 
 /// 1011 UnitAIPArkedState (vtable C542A8, E1: enter 7F3730, update 8805C0, exit 7EDB60): its place claimed (6FB400), and there it stays till
-/// 80DDD0 or an order. 7F3730's status PARKED_AT_AIRFIELD and its JETEXHAUST off, 7EDB60's the other way round: RA3JetAIUpdate has both by where
-/// the aircraft is. Not here: 528FB0 (the drawing's +317 bit 2, not read)
+/// 80DDD0 or an order. 7F3730 (727CF0): status PARKED_AT_AIRFIELD on, JETEXHAUST off, the drawing's sound off (528FB0); 7EDB60 (746AA0) the other
+/// way round. RA3JetAIUpdate has the first two by where the aircraft is. GGC_RA3_JET_STEP_OLD=1: the sound by RA3JetAIUpdate::engineSound
 class RA3ParkedState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ParkedState, "RA3ParkedState" )
 public:
 	RA3ParkedState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { claimPlace( getMachineOwner() ); return STATE_CONTINUE; }
+	virtual StateReturnType onEnter() override
+	{
+		if ( RA3JetAIUpdate *jet = RA3JetAIUpdate::of( getMachineOwner() ) )
+			jet->ra3EngineHeard( FALSE );
+		claimPlace( getMachineOwner() );
+		return STATE_CONTINUE;
+	}
 	virtual StateReturnType update() override { return STATE_CONTINUE; }
-	virtual void onExit( StateExitType status ) override { }
+	virtual void onExit( StateExitType status ) override
+	{
+		if ( RA3JetAIUpdate *jet = RA3JetAIUpdate::of( getMachineOwner() ) )
+			jet->ra3EngineHeard( TRUE );
+	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override { xferNoData( xfer, rootMachineOf( getMachine() ), &readOldIdle ); }
@@ -10240,6 +10424,16 @@ public:
 	}
 	virtual StateReturnType update() override
 	{
+		// (rules 4, R40D-5) or a toggle of the power unpacking or packing up (RA3ToggleAbilityUpdate::ra3FlowActiveFor: none with
+		// GGC_RA3_TOGGLE_FLOW_OLD=1)
+		if ( RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) || RA3ToggleAbilityUpdate::ra3FlowActiveFor( getMachineOwner(), m_power ) )
+			return STATE_CONTINUE;
+		abilityOver();
+		return STATE_FAILURE;
+	}
+	/// its ability is over: its target goes, or stays
+	void abilityOver()
+	{
 		// OpenCNC (rules 4, E256 12-14, ABILITY_TARGET_LEAK: E255-D6, E3 ours + the original's E2 + E1) its ability over (the -> 0 below): the
 		// target its entry wrote let go: the AI's victim when it is still that one (setAttackTarget: the current weapon's turret too) and the
 		// machine's goal object, so its idle picks its own. STAND-INs: the original writes none (ours writes and lets go: the same after the
@@ -10248,33 +10442,21 @@ public:
 		// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 ABILITY_REACQUIRE: R52A-28, E1 + E2) its ability over and its target an
 		// enemy it can attack: kept (the victim and the goal object as its entry wrote them; 830470's command 11 is 0's idle here);
 		// else E256's below. GGC_RA3_ABILITY_REACQUIRE_OLD=1: E256's always
-		if ( !RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) &&
-			!RA3ToggleAbilityUpdate::ra3FlowActiveFor( getMachineOwner(), m_power ) &&
-			ra3AbilityKeepsTarget( getMachineOwner(), getMachineGoalObject() ) )
-		{
-		}
-		else
-		if ( ra3TargetLeakOn() && !RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) &&
-			!RA3ToggleAbilityUpdate::ra3FlowActiveFor( getMachineOwner(), m_power ) )
-		{
-			Object *owner = getMachineOwner();
-			Object *goal = getMachineGoalObject();
-			AIUpdateInterface *ai = owner->getAI();
-			const Bool victim = goal != nullptr && ai != nullptr && ai->getCurrentVictim() == goal;
-			if ( victim )
-				setAttackTarget( owner, nullptr, FALSE );
-			if ( goal != nullptr )
-				getMachine()->setGoalObject( nullptr );
-			static const bool tell = getenv( "GGC_RA3_ABILITY" ) && getenv( "GGC_RA3_ABILITY" )[0] == '1';
-			if ( tell && goal != nullptr )
-				fprintf( stderr, "[ra3ability] frame %u %s %u: 96 over: its target %u let go (%s)\n", TheGameLogic->getFrame(),
-					owner->getTemplate()->getName().str(), (unsigned)owner->getID(), (unsigned)goal->getID(),
-					victim ? "the victim and the goal object" : "the goal object" );
-		}
-		// (rules 4, R40D-5) or a toggle of the power unpacking or packing up (RA3ToggleAbilityUpdate::ra3FlowActiveFor: none with
-		// GGC_RA3_TOGGLE_FLOW_OLD=1)
-		return ( RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) ||
-		         RA3ToggleAbilityUpdate::ra3FlowActiveFor( getMachineOwner(), m_power ) ) ? STATE_CONTINUE : STATE_FAILURE;
+		if ( ra3AbilityKeepsTarget( getMachineOwner(), getMachineGoalObject() ) || !ra3TargetLeakOn() )
+			return;
+		Object *owner = getMachineOwner();
+		Object *goal = getMachineGoalObject();
+		AIUpdateInterface *ai = owner->getAI();
+		const Bool victim = goal != nullptr && ai != nullptr && ai->getCurrentVictim() == goal;
+		if ( victim )
+			setAttackTarget( owner, nullptr, FALSE );
+		if ( goal != nullptr )
+			getMachine()->setGoalObject( nullptr );
+		static const bool tell = getenv( "GGC_RA3_ABILITY" ) && getenv( "GGC_RA3_ABILITY" )[0] == '1';
+		if ( tell && goal != nullptr )
+			fprintf( stderr, "[ra3ability] frame %u %s %u: 96 over: its target %u let go (%s)\n", TheGameLogic->getFrame(),
+				owner->getTemplate()->getName().str(), (unsigned)owner->getID(), (unsigned)goal->getID(),
+				victim ? "the victim and the goal object" : "the goal object" );
 	}
 	virtual void onExit( StateExitType status ) override
 	{
@@ -10306,6 +10488,8 @@ private:
 RA3DoSpecialPowerState::~RA3DoSpecialPowerState() { }
 
 State *makeDoSpecialPower( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3DoSpecialPowerState)( machine, def ); }
+
+#include "RA3FsmTableAbility.inl"
 
 /// (F7) 7EDA50 (96 -> 0 on 810BD0 / 81DEE0 / Horde, E1): no template, or 6FB480: status 6 (owner+128 & 0x40), or status
 /// 215 (owner+152 & 0x800000) unless the template has 0x10000000 (P5)
@@ -10374,12 +10558,12 @@ const UnsignedShort ROOT_COUNT = (UnsignedShort)( sizeof(ROOT_ROWS) / sizeof(ROO
 /// AIStateMachine: AIMoveToState, success and failure 76; the helicopters' and jets' modes: JetAIMoveToGoalState with
 /// 812610). (F2 part 2) Mode 3 (Horde) has these rows too; the miners' 9 / 10 only 1 (MINER_ROOT)
 /// (F4) and after them, mode 7's roots Generals has no AIStateType for (addUnitRootRow)
-const UnsignedShort RA3_ONLY_ROOTS = 21;	// 59 (F4), 79 (F5), 80 (Uprising), 77 (F9), 81, 93 / 94 / 95 (F8), 96 (F7), 54 (S-C1), JET_ROWS (11)
+const UnsignedShort RA3_ONLY_ROOTS = 22;	// 59 (F4), 79 (F5), 80 (Uprising), 77 (F9), 81, 93 / 94 / 95 (F8), 96 (F7), 54 (S-C1), 107, JET_ROWS (11)
 SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + RA3_ONLY_ROOTS ];
 SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
 
 /// mode 0 (AIStateMachine, 816990; every unit of Command & Conquer 3's, 59CE30): ROOT's rows, then 81 (buildPlainRoot)
-SageFsm::StateDef s_plainRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + 2 ];
+SageFsm::StateDef s_plainRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + 3 ];
 SageFsm::MachineDef PLAIN_ROOT = { "RA3Root", 0, s_plainRootRows, ROOT_COUNT };
 
 //-------------------------------------------------------------------------------------------------
@@ -10581,6 +10765,50 @@ const SageFsm::StateDef &collectRow()
 	return row;
 }
 
+/// the rows taken from a root, for a save from before (SageFsm::droppedRow)
+static std::list< std::pair<const SageFsm::MachineDef *, SageFsm::StateDef> > s_droppedRows;
+
+/// 80FD40's 16 rows, and the 10 more of 810170 (E1); and, no row of theirs, a player's way along points (6: 76E4B0 gives it to a miner too, E1; what it does
+/// then without a state is not known) and giving way (26, the same). Theirs differ from a unit's: 96 has no condition, 42 is UnitAIIdleState and 13 goes on to
+/// itself. A script's way along waypoints (2 to 5: 76E020, 76E0D0 and theirs, for any unit, E1) leaves it without a state, till its next order
+static Bool minerRootOf112() { return rootRowsOf112() && stateOf112( GGC_LOGIC_ENV("GGC_RA3_MINER_ROOT_OLD") ); }
+static void keepMinerRows( const SageFsm::MachineDef *root, SageFsm::StateDef *rows, UnsignedShort &count, Bool armed )
+{
+	if ( !minerRootOf112() )
+		return;
+	static const StateID BOTH[] = { 2000, 2002, 105, 2001, 2003, 14, 0, 42, 13, 1, 7, 54, 55, 96, 33, 38, 6, 26 };
+	static const StateID ARMED[] = { 10, 9, 11, 93, 16, 79, 94, 95, 35, 34 };
+	UnsignedShort kept = 0;
+	Bool collects = FALSE;
+	for ( UnsignedShort i = 0; i < count; ++i )
+	{
+		SageFsm::StateDef row = rows[i];
+		if ( std::find( std::begin( BOTH ), std::end( BOTH ), row.id ) == std::end( BOTH ) &&
+			!( armed && std::find( std::begin( ARMED ), std::end( ARMED ), row.id ) != std::end( ARMED ) ) )
+		{
+			s_droppedRows.push_back( { root, row } );
+			continue;
+		}
+		if ( row.id == RA3States::MOVE_TO_AND_COLLECT )
+		{
+			if ( collects )
+				continue;
+			collects = TRUE;
+		}
+		else if ( row.id == RA3States::DO_SPECIAL_POWER )
+		{
+			row.conds = nullptr;
+			row.numConds = 0;
+		}
+		else if ( row.id == ra3Of( AI_BUSY ) )
+			row = STRUCTURE_ROOT_ROWS[1];
+		else if ( row.id == ra3Of( AI_DEAD ) )
+			row.onSuccess = row.onFailure = row.id;
+		rows[kept++] = row;
+	}
+	count = kept;
+}
+
 void buildOreMinerRoot()
 {
 	const Bool loop = !minerOld() && SageFsm::onlyNative( ORE_MINER_ROWS[0].id );
@@ -10662,6 +10890,8 @@ void buildOreMinerRoot()
 		dropForeignRows( s_oreMinerRows, n );
 	if ( loop && rootRowsOf112() )
 		s_oreMinerRows[n++] = collectRow();
+	if ( loop )
+		keepMinerRows( &s_oreMinerRoot, s_oreMinerRows, n, FALSE );
 	s_oreMinerRoot.count = n;
 
 	// Mode 10: 810170 OreMinerOffensiveStateMachine (JapanMiner, JapanMiner_Naval): miner loop + UNIT_ROOT's combat/stance/guard/special-power rows
@@ -10691,6 +10921,9 @@ void buildOreMinerRoot()
 	// (810170, E1) 14 UnitAIDeliverOreState, which the unit's root has no more
 	if ( std::none_of( s_oreMinerOffensiveRows, s_oreMinerOffensiveRows + m, []( const SageFsm::StateDef &row ) { return row.id == DELIVER_ORE_ROW.id; } ) )
 		s_oreMinerOffensiveRows[m++] = DELIVER_ORE_ROW;
+	if ( minerRootOf112() )
+		s_oreMinerOffensiveRows[m++] = collectRow();
+	keepMinerRows( &s_oreMinerOffensiveRoot, s_oreMinerOffensiveRows, m, TRUE );
 	s_oreMinerOffensiveRoot.name = "RA3MinerOffensiveRoot";
 	s_oreMinerOffensiveRoot.origCtor = 0x810170;
 	s_oreMinerOffensiveRoot.rows = s_oreMinerOffensiveRows;
@@ -11033,7 +11266,12 @@ class RA3PlainGuardState : public SageState
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PlainGuardState, "RA3PlainGuardState" )
 public:
 	RA3PlainGuardState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType onEnter() override
+	{
+		if ( getMachineOwner()->getAI()->getGuardTargetType() == GUARDTARGET_NONE )		// (7F1790: 6D94D0, then -2 all the same: idle)
+			return STATE_FAILURE;
+		return enterChild();
+	}
 	virtual StateReturnType update() override
 	{
 		if ( getChild() == nullptr )
@@ -11056,6 +11294,72 @@ protected:
 	}
 };
 RA3PlainGuardState::~RA3PlainGuardState() { }
+/// 77 AIGarrisonedState (vtable C52660, E1: enter 807AA0, update 807B60, exit 807B10) and its machine 7F8AD0: 0 AIGarrisonedIdleState (C52530: 7EFF60,
+/// 816890), and 10 AIAimFireState at a target in front of its fire point (807950); no object with this root has a weapon, so 10 is not here
+class RA3PlainGarrisonedIdleState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PlainGarrisonedIdleState, "RA3PlainGarrisonedIdleState" )
+public:
+	RA3PlainGarrisonedIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_left( 0 ) { }
+	virtual StateReturnType onEnter() override
+	{
+		m_left = GameLogicRandomValue( 2, 4 ) * LOGICFRAMES_PER_SECOND;
+		RA3WeaponStatuses::set( getMachineOwner(), "FORCE_ATTACKING", FALSE );
+		return STATE_CONTINUE;
+	}
+	virtual StateReturnType update() override
+	{
+		Object *obj = getMachineOwner();
+		const Object *container = outermostOf( obj );
+		if ( container == nullptr )
+			return STATE_CONTINUE;
+		const Coord3D *at = obj->getPosition(), *from = container->getPosition();
+		obj->setOrientation( DETMATH_atan2( at->y - from->y, at->x - from->x ) );
+		if ( m_left > 0 && --m_left == 0 )		// (once)
+			placeAnewIn( container, obj );
+		return STATE_CONTINUE;
+	}
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion cv = 1;
+		XferVersion v = cv;
+		xfer->xferVersion( &v, cv );
+		xfer->xferInt( &m_left );
+	}
+private:
+	Int m_left;		///< (+32) frames till it goes to another fire point
+};
+RA3PlainGarrisonedIdleState::~RA3PlainGarrisonedIdleState() { }
+class RA3PlainGarrisonedState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PlainGarrisonedState, "RA3PlainGarrisonedState" )
+public:
+	RA3PlainGarrisonedState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		getMachineOwner()->setModelConditionState( MODELCONDITION_INSIDE_GARRISON );
+		return enterChild();
+	}
+	virtual StateReturnType update() override { return getChild() != nullptr ? updateChild() : STATE_FAILURE; }
+	virtual void onExit( StateExitType status ) override
+	{
+		releaseChild();
+		getMachineOwner()->clearModelConditionState( MODELCONDITION_INSIDE_GARRISON );
+	}
+};
+RA3PlainGarrisonedState::~RA3PlainGarrisonedState() { }
+State *makePlainGarrisonedIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3PlainGarrisonedIdleState)( machine, def ); }
+State *makePlainGarrisoned( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3PlainGarrisonedState)( machine, def ); }
+const SageFsm::StateDef PLAIN_GARRISONED_ROWS[] =
+{
+	{ 0, "AIGarrisonedIdleState", &makePlainGarrisonedIdle, 0, 0, 0, nullptr, 0, nullptr, SageFsm::SF_IDLE },
+};
+const SageFsm::MachineDef PLAIN_GARRISONED_MACHINE = { "GarrisonedStateMachine", 0x7F8AD0, PLAIN_GARRISONED_ROWS, 1 };
+const SageFsm::StateDef PLAIN_GARRISONED_ROW =
+	{ RA3States::GARRISONED, "AIGarrisonedState", &makePlainGarrisoned, -1, 0, 0, nullptr, 0, &PLAIN_GARRISONED_MACHINE, 0 };
+
 State *makePlainGuard( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3PlainGuardState)( machine, def ); }
 
 State *makeUnDeploy( StateMachine *machine, const SageFsm::StateDef &def ) { return CC3DeployStyleAIUpdate::makeUnDeployState( machine ); }
@@ -11086,6 +11390,14 @@ void buildPlainRoot()
 	if ( plainStates112() && rootRowsOf112() )
 		PLAIN_ROOT.count = (UnsignedShort)( std::remove_if( s_plainRootRows, s_plainRootRows + PLAIN_ROOT.count, []( const SageFsm::StateDef &row )
 			{ return isForeignRow( row ) && ( row.param == AI_HUNT || row.param == AI_RAPPEL_INTO || row.param == AI_EXIT_INSTANTLY ); } ) - s_plainRootRows );
+	// (816990) 15 goes to 77 when it is in
+	if ( plainEnter112() && stateOf112( GGC_LOGIC_ENV("GGC_RA3_PLAIN_GARRISONED_OLD") ) )
+	{
+		for ( UnsignedShort k = 0; k < PLAIN_ROOT.count; ++k )
+			if ( s_plainRootRows[k].id == ra3Of( AI_ENTER ) )
+				s_plainRootRows[k].onSuccess = RA3States::GARRISONED;
+		s_plainRootRows[PLAIN_ROOT.count++] = PLAIN_GARRISONED_ROW;
+	}
 }
 
 /// (F4) 33 / 34 / 35 native and 59 added in UNIT_ROOT (modes 7 and 3), unless GGC_RA3_ATTACKMOVE_OLD=1
@@ -11353,6 +11665,133 @@ void buildDisguiseRoot()
 	s_disguiseRoot.origCtor = 0;
 	s_disguiseRoot.rows = s_disguiseRows;
 	s_disguiseRoot.count = UNIT_ROOT.count;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 107 UnitAIParachuteToGroundState (8041A0, 7F7010) and its machine 7EEE80 (E1): 2000 UnitAIFreeFallState (7EE060, 7F41C0) falls 5 a frame for a
+	quarter of a second, 2001 UnitAIDriftState (801480, 7F40D0, 7EE000) comes down at ParachuteDriftSpeed. Its locomotor is not run meanwhile
+	(7A9870 asks this state, E2: RA3AIUpdateInterface::ra3UnderChute). Who starts it: a curve's end (RA3PhysicsBehavior::ra3SetUnderChute).
+	In a campaign (4D5400) it drifts at 2, whatever the data say; down, its player's ParachuteOCL is made where it is (6FDFC0).
+	GGC_RA3_CHUTE_STATE_OLD=1: no such state */
+enum { CHUTE_ROOT = 1, CHUTE_FREE_FALL, CHUTE_DRIFT };
+class RA3ChuteState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ChuteState, "RA3ChuteState" )
+public:
+	RA3ChuteState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *me = getMachineOwner();
+		switch ( getDef().param )
+		{
+			case CHUTE_ROOT:
+				me->clearModelConditionState( MODELCONDITION_LAUNCHED );
+				heldBack( me, TRUE );
+				return enterChild();
+			case CHUTE_FREE_FALL:
+				m_until = TheGameLogic->getFrame() + (UnsignedInt)( (Real)LOGICFRAMES_PER_SECOND * 0.25f );
+				return STATE_CONTINUE;
+			default:
+				me->setModelConditionState( MODELCONDITION_PARACHUTING );
+				return STATE_CONTINUE;
+		}
+	}
+	virtual StateReturnType update() override
+	{
+		if ( getDef().param == CHUTE_ROOT )
+			return updateChild();
+		Object *me = getMachineOwner();
+		Coord3D at = *me->getPosition();
+		if ( getDef().param == CHUTE_FREE_FALL )
+		{
+			at.z -= 5.0f;
+			if ( TheTerrainLogic->getGroundHeight( at.x, at.y ) >= at.z )
+				return STATE_FAILURE;
+			me->setPosition( &at );
+			return TheGameLogic->getFrame() < m_until ? STATE_CONTINUE : STATE_SUCCESS;
+		}
+		const Real surface = surfaceUnder( at );
+		at.z -= TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER ? 2.0f : SageUnitAISettings::get().m_parachuteDriftSpeed;
+		if ( surface < at.z )
+		{
+			me->setPosition( &at );
+			return STATE_CONTINUE;
+		}
+		const Player *player = me->getControllingPlayer();
+		const RA3PlayerTemplate *side = player != nullptr && player->getPlayerTemplate() != nullptr && TheRA3PlayerTemplateStore != nullptr ?
+			TheRA3PlayerTemplateStore->findPlayerTemplateByKey( player->getPlayerTemplate()->getNameKey() ) : nullptr;
+		if ( side != nullptr && !side->getParachuteOCL().isEmpty() && TheRA3ObjectCreationListStore != nullptr )
+			if ( const RA3ObjectCreationList *chute = TheRA3ObjectCreationListStore->findObjectCreationList( side->getParachuteOCL() ) )
+				RA3ObjectCreationList::create( chute, me, (const Object *)nullptr );
+		me->setLayer( TheTerrainLogic->getHighestLayerForDestination( me->getPosition() ) );
+		return STATE_SUCCESS;
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		Object *me = getMachineOwner();
+		const UnsignedInt now = TheGameLogic->getFrame();
+		if ( getDef().param == CHUTE_ROOT )
+		{
+			RA3WeaponStatuses::setTimedCondition( me, MODELCONDITION_PARACHUTING, now + 1 );
+			heldBack( me, FALSE );
+			releaseChild();
+		}
+		else if ( getDef().param == CHUTE_DRIFT )
+		{
+			static const Int landed = ModelConditionFlags::getSingleBitFromName( "PARACHUTE_LAND" );
+			if ( landed >= 0 )
+				RA3WeaponStatuses::setTimedCondition( me, landed,
+					now + (UnsignedInt)( SageUnitAISettings::get().m_parachuteLandTime * (Real)LOGICFRAMES_PER_SECOND ) );
+		}
+	}
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	/** Xfer Method
+		* Version Info
+		* 1: Initial version: SageState's (the child), the frame its free fall ends
+		*/
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		SageState::xfer( xfer );
+		xfer->xferUnsignedInt( &m_until );
+	}
+private:
+	/// what it may not do on its way: be told anything, shoot. The engine's bits too, where it has them: their readers ask those alone
+	static void heldBack( Object *me, Bool on )
+	{
+		RA3WeaponStatuses::setByData( me, "PARACHUTING", on );
+		RA3WeaponStatuses::set( me, "IGNORE_AI_COMMAND", on );
+		RA3WeaponStatuses::setByData( me, "NO_ATTACK", on );
+	}
+	/// 7F4030: the layer's it is over; on the ground the water's, where there is any
+	static Real surfaceUnder( const Coord3D &at )
+	{
+		const PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination( &at );
+		if ( layer != LAYER_GROUND )
+			return TheTerrainLogic->getLayerHeight( at.x, at.y, layer );
+		Real water = 0.0f;
+		return TheTerrainLogic->isUnderwater( at.x, at.y, &water ) ? water : TheTerrainLogic->getGroundHeight( at.x, at.y );
+	}
+	UnsignedInt m_until = 0;
+};
+RA3ChuteState::~RA3ChuteState() { }
+State *makeChute( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3ChuteState)( machine, def ); }
+const SageFsm::StateDef CHUTE_ROWS[] =
+{
+	{ 2000, "UnitAIFreeFallState", &makeChute, CHUTE_FREE_FALL, 2001, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2001, "UnitAIDriftState", &makeChute, CHUTE_DRIFT, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef CHUTE_MACHINE = { "ParachuteToGroundStateMachine", 0x7EEE80, CHUTE_ROWS, 2 };
+const SageFsm::StateDef CHUTE_ROW = { RA3States::PARACHUTE_TO_GROUND, "UnitAIParachuteToGroundState", &makeChute, CHUTE_ROOT, ra3Of( AI_IDLE ),
+	ra3Of( AI_IDLE ), nullptr, 0, &CHUTE_MACHINE, 0 };
+void buildChuteRow()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHUTE_STATE_OLD");
+	if ( !( old != nullptr && old[0] == '1' ) )
+		addUnitRootRow( CHUTE_ROW );
 }
 
 void buildGarrisonRows()
@@ -11999,6 +12438,28 @@ const SageFsm::StateDef AIR_PATH_ROWS[] =
 };
 
 static Bool gunshipStancesOn() { return stateOf112( GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_STANCE_OLD") ); }
+
+/// (80EE50, 80F710, 810A10, 810B20, 81DE50, 81CF70, E1) no aircraft enters (15: 796E70 is 54), gives way (26), leaves (38), turns to face something (36, 37) or is
+/// busy (42) by a state of its root's, and only a helicopter evacuates (28): the order leaves it without one. GGC_RA3_AIR_ROOT_OLD=1: they do, as before
+static void dropGroundRows( const SageFsm::MachineDef *root, SageFsm::StateDef *rows, UnsignedShort &count, Bool heli )
+{
+	if ( !rootRowsOf112() || !stateOf112( GGC_LOGIC_ENV("GGC_RA3_AIR_ROOT_OLD") ) )
+		return;
+	static const Int GROUND[] = { AI_ENTER, AI_MOVE_OUT_OF_THE_WAY, AI_EXIT, AI_FACE_OBJECT, AI_FACE_POSITION, AI_BUSY };
+	UnsignedShort kept = 0;
+	for ( UnsignedShort i = 0; i < count; ++i )
+	{
+		const StateID id = rows[i].id;
+		Bool ground = !heli && id == ra3Of( AI_MOVE_AND_EVACUATE );
+		for ( const Int state : GROUND )
+			ground = ground || id == ra3Of( state );
+		if ( ground )
+			s_droppedRows.push_back( { root, rows[i] } );
+		else
+			rows[kept++] = rows[i];
+	}
+	count = kept;
+}
 void buildAircraftRoots()
 {
 	const Bool s8 = strafe14Old();
@@ -12101,6 +12562,7 @@ void buildAircraftRoots()
 			airRow( s_airRows[v], n, row );
 		}
 		dropForeignRows( s_airRows[v], n );
+		dropGroundRows( &s_airRoot[v], s_airRows[v], n, v == AIR_HELI );
 		s_airRoot[v].count = n;
 	}
 }
@@ -12406,6 +12868,19 @@ Int checkNeutral()
 }
 
 //-------------------------------------------------------------------------------------------------
+const SageFsm::StateDef *SageFsm::droppedRow( const MachineDef *root, StateID id )
+{
+	for ( const std::pair<const MachineDef *, StateDef> &dropped : s_droppedRows )
+		if ( dropped.first == root && dropped.second.id == id )
+			return &dropped.second;
+	return nullptr;
+}
+
+Bool SageFsm::rowsAreDropped()
+{
+	return !s_droppedRows.empty();
+}
+
 void SageFsm::registerRA3Tables()
 {
 	checkNeutral();
@@ -12414,6 +12889,7 @@ void SageFsm::registerRA3Tables()
 	buildAttackMoveRows();	// (F4)
 	buildGuardRows();	// (F5)
 	buildGarrisonRows();	// (F9: after F6's 15)
+	buildChuteRow();
 	addUnitRootRow( COMBINED_ROW );	// (nothing but the combining powers starts it)
 	buildPlainRoot();
 	buildEnter54Rows();	// (S-C1: after F9's 77; before mode 12 copies UNIT_ROOT)
@@ -12433,4 +12909,37 @@ void SageFsm::registerRA3Tables()
 	buildOreNodeRoot();	// (rules 4, M4)
 	buildAircraftRoots();	// (F10)
 	registerGame( &s_ra3Table );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (8107C0, 710250)
+SageChildMachine *SageFsm::makeAbilityMachine( Object *owner, UnsignedInt power )
+{
+	SageChildMachine *machine = newInstance(SageChildMachine)( owner, &ABILITY_MACHINE );
+	machine->setCursor( (Int)power );
+	return machine;
+}
+
+static RA3DoSpecialPowerState *specialPowerStateOf( const AIUpdateInterface *ai )
+{
+	SageMachine *root = ai != nullptr ? dynamic_cast<SageMachine *>( const_cast<AIUpdateInterface *>( ai )->getRootStateMachine() ) : nullptr;
+	StateID now = INVALID_STATE_ID;
+	if ( root == nullptr || root->getPath( &now, 1 ) < 1 || now != (StateID)RA3States::DO_SPECIAL_POWER )
+		return nullptr;
+	return dynamic_cast<RA3DoSpecialPowerState *>( root->internalGetState( now ) );
+}
+
+Bool SageFsm::waitsForPower( const AIUpdateInterface *ai, UnsignedInt power )
+{
+	const RA3DoSpecialPowerState *state = specialPowerStateOf( ai );
+	return state != nullptr && state->getPower() == power;
+}
+
+/// (773A60 -> 6D9A80: its reset)
+void SageFsm::endWaitForPower( AIUpdateInterface *ai )
+{
+	if ( RA3DoSpecialPowerState *state = specialPowerStateOf( ai ) )
+		state->abilityOver();
+	if ( StateMachine *root = ai->getRootStateMachine() )
+		root->resetToDefaultState();
 }

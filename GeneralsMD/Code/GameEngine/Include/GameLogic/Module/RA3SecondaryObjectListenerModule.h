@@ -69,4 +69,5 @@ private:
 	Bool passesSelfValidation() const;
 	void onKill( const Object *victim );
 	void onPassengerChanged( Object *rider, Bool entered, const ContainedItemsList &containList );
+	void onPassengerChangedOld( Object *rider, Bool entered, const ContainedItemsList &containList );
 };

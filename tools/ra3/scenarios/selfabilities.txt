@@ -64,9 +64,13 @@ every 30: report iw ts t2 sh ko en sg
 130: expect ko nocondition USER_6
 # then it stops (and the ship)
 165: expect ko still
-220: expect sg still
+# (12-25) 7B58F0 (MovementSpecialPower's end, E1) gives a TARGETED one no order: with its Duration (5 s) over the ship has its own speed again (50)
+# and goes on to the place it was sent to, y 2680. The King Oni is at his by then. As before (GGC_RA3_MOVE_POWER_OLD=1): told to stop there
+220: ifr4new GGC_RA3_MOVE_POWER_OLD expect sg moving
+220: ifr4old GGC_RA3_MOVE_POWER_OLD expect sg still
 170: expect sg locomotorset SET_NORMAL
 330: expect iw unmodified AttributeModifier_JapanAntiInfantryInfantryBonzai
 330: expect iw nostatus WEAPON_UPGRADED_02
 330: expect ts nostatus GENERIC_TOGGLE_STATE
-335: quit
+370: expect sg still
+375: quit

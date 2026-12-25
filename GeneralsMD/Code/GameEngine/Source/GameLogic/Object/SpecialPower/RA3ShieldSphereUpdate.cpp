@@ -46,6 +46,8 @@
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
+#include "Common/SageGame.h"
 
 namespace
 {
@@ -619,8 +621,8 @@ void RA3ShieldSphereUpdate::ra3DropProtected()
 	IgnoreInsideToInsideCheck takes the source (the Athena's satellite strike): brought by a projectile (75B330's +12) -> taken only when
 	a shield caught it (+132), else a source within its radius now (3D, from its middle) -> not taken; with ALLOW_ALLIES_PROJECTTILE_GOTHROUGH
 	and not caught: the projectile's or the source's an ally of its owner -> not taken; taken: what it has taken + the damage (at most
-	MaxDamage), the damage what was over (+133: a blast that does not reach its owner, nothing over: STAND-IN not done); TRUE when
-	nothing was over */
+	MaxDamage), the damage what was over (+133: a blast that does not reach the owner of the shield that caught it: nothing over,
+	ra3StopsShortOfOwner); TRUE when nothing was over */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3Absorb(const Object *victim, DamageInfo *damage, ObjectID shot, Bool shotHitShield)
 {
@@ -669,6 +671,10 @@ Bool RA3ShieldSphereUpdate::ra3Absorb(const Object *victim, DamageInfo *damage, 
 		over = 0.0f;
 	if (taken > top)
 		m_absorbed = top;
+	if (shotHitShield && ra3StopsShortOfOwner(TheGameLogic->findObjectByID(shot)))
+		over = 0.0f;
+	if (RA3ProjectileEnd::isRestLost())	// (73EAE0, the damage's +133)
+		over = 0.0f;
 	if (damage->in.m_amount > over)
 		damage->in.m_amount = over;
 	// (Uprising 0x7CAC80: only a hit it took whole; no longer the amount left)
@@ -847,10 +853,31 @@ void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, RA3ProjectileUpdate *proj
 			(unsigned)shot->getID(), at.x, at.y, at.z, middle.x, middle.y, middle.z, radius, gap, from.x, from.y, from.z, to.x, to.y, to.z);
 	if (caught->onShieldCaughtShot(shot, at))
 		return;
+	const ObjectID outer = s_caughtFor;
+	s_caughtFor = owner->getID();
 	if (bezier != nullptr)
 		bezier->ra3ShieldGoOff(at, owner->getID());
 	else if (proj != nullptr)
 		proj->ra3ShieldGoOff(at, owner->getID());
+	s_caughtFor = outer;
+}
+
+//-------------------------------------------------------------------------------------------------
+ObjectID RA3ShieldSphereUpdate::s_caughtFor = INVALID_ID;
+Real RA3ShieldSphereUpdate::s_blastRadius = 0.0f;
+Int RA3ShieldSphereUpdate::s_blastType = 0;
+
+/** (75B330, 995290; E1 + E2) SHIELD_WHOLE: from where the shot is, at least 1 wide. A damage that comes later (a nugget's delay): not asked.
+	Before (=1): what the shield has no room for goes through whatever the blast reaches */
+Bool RA3ShieldSphereUpdate::ra3StopsShortOfOwner(const Object *shot)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_WHOLE_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	const Object *owner = s_caughtFor != INVALID_ID ? TheGameLogic->findObjectByID(s_caughtFor) : nullptr;
+	if (owner == nullptr || shot == nullptr)
+		return FALSE;
+	return !RA3WeaponVictims::ra3BlastReaches(s_blastType, owner, *shot->getPosition(), s_blastRadius > 1.0f ? s_blastRadius : 1.0f);
 }
 
 //-------------------------------------------------------------------------------------------------

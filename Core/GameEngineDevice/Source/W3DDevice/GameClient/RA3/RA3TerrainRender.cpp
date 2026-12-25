@@ -121,6 +121,7 @@ struct Scorch
 {
 	float x = 0, y = 0, radius = 10;
 	int type = 1;                                   // 1..16
+	float turn = 0;
 };
 
 /// (V4, step 3) a decal for a while (DynamicDecal)
@@ -750,11 +751,13 @@ void drawScorches(const RA3Render::View &view)
 		const int tile = s.type - 1;
 		const float u0 = (float)(tile % 4) / 4.0f, v0 = (float)(tile / 4) / 4.0f;
 		const uint32_t first = (uint32_t)vertices.size();
+		const float turnC = cosf(s.turn), turnS = sinf(s.turn);
 		for (int j = 0; j <= n; ++j)
 			for (int i = 0; i <= n; ++i)
 			{
 				const float fu = (float)i / n, fv = (float)j / n;
-				const float x = s.x - s.radius + 2 * s.radius * fu, y = s.y - s.radius + 2 * s.radius * fv;
+				const float ox = 2 * s.radius * fu - s.radius, oy = 2 * s.radius * fv - s.radius;
+				const float x = s.x + ox * turnC - oy * turnS, y = s.y + ox * turnS + oy * turnC;
 				Coord3D nrm;
 				nrm.set(0, 0, 1);
 				const float z = TheTerrainLogic->getGroundHeight(x, y, &nrm);
@@ -768,15 +771,15 @@ void drawScorches(const RA3Render::View &view)
 				v.normal[2] = pack(nrm.z);
 				v.normal[3] = 0;
 				v.color[0] = v.color[1] = v.color[2] = v.color[3] = 255;
-				// (V down the texture: north is up in the picture)
+				// (V down the texture: north is up in the picture, then turned)
 				v.uv[0] = (u0 + fu * 0.25f) * UV_SCALE;
 				v.uv[1] = (v0 + (1 - fv) * 0.25f) * UV_SCALE;
-				v.tangent[0] = pack(1);
-				v.tangent[1] = pack(0);
+				v.tangent[0] = pack(turnC);
+				v.tangent[1] = pack(turnS);
 				v.tangent[2] = pack(0);
 				v.tangent[3] = 0;
-				v.binormal[0] = pack(0);
-				v.binormal[1] = pack(1);
+				v.binormal[0] = pack(-turnS);
+				v.binormal[1] = pack(turnC);
 				v.binormal[2] = pack(0);
 				v.binormal[3] = 0;
 				vertices.push_back(v);
@@ -1098,7 +1101,7 @@ int terrainClassAt(float x, float y)
 	return kind;
 }
 
-void addScorch(float x, float y, float radius, int type)
+void addScorch(float x, float y, float radius, int type, float turn)
 {
 	if (type < 1 || type > 16 || radius <= 0 || !g.map)
 		return;
@@ -1111,6 +1114,7 @@ void addScorch(float x, float y, float radius, int type)
 	s.y = y;
 	s.radius = radius;
 	s.type = type;
+	s.turn = turn;
 	g.scorches.push_back(s);
 	// GGC_RA3_SCORCH_TEST=1: with the first one, the 16 marks in a row east of it, 60 apart (types 1..16, radius 25)
 	static bool test = getenv("GGC_RA3_SCORCH_TEST") != nullptr;

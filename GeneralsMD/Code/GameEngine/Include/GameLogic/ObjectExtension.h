@@ -81,6 +81,7 @@ public:
 	virtual void killNow(DamageType type, DeathType death) = 0;
 	virtual void heal(Real amount, const Object *source) = 0;
 	virtual void changeLayer(PathfindLayerEnum layer) = 0;
+	virtual Bool changeHeight(Real height) = 0;		///< of its geometry; FALSE: Object's own way
 	virtual RadarPriorityType radarPriority() const = 0;
 	virtual Bool isMobile() const = 0;
 	virtual void setDead(Bool dead) = 0;
@@ -164,8 +165,7 @@ public:
 
 	// at their places in the object's own ----------------------------------------------------------
 	virtual void crcOfObject(Xfer *xfer) = 0;
-	virtual Snapshot *getExperienceSnapshot() = 0;	///< nullptr: the object's own tracker
-	virtual void xferUpgrades(Xfer *xfer) = 0;
+	virtual void xferObject(Xfer *xfer, Int version) = 0;		///< all of it but the version
 
 protected:
 

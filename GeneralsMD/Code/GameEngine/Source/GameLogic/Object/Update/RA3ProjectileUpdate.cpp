@@ -385,7 +385,7 @@ void RA3ProjectileUpdate::goOff(const char *why, const Object *by)
 		const Bool onIt = RA3ProjectileEnd::ra3BridgePartDirect(target);
 		RA3ProjectileEnd::log(obj, why, by);
 		RA3ProjectileEnd end(onIt ? target->getID() : INVALID_ID, obj->getPosition(), onIt);
-		end.ra3SetShot(obj->getID(), m_hitShieldFlag);
+		end.ra3SetShot(obj->getID(), m_hitShieldFlag, m_shieldOwner);
 		TheWeaponStore->handleProjectileDetonation(m_detonationWeaponTmpl, obj, obj->getPosition(), m_extraBonusFlags);
 	}
 	DamageInfo death;
@@ -491,6 +491,7 @@ void RA3ProjectileUpdate::ra3ShieldGoOff(const Coord3D &at, ObjectID shieldOwner
 		return;
 	const Object *owner = TheGameLogic->findObjectByID(shieldOwner);
 	m_hitShieldFlag = TRUE;
+	m_shieldOwner = shieldOwner;
 	moveTo(at);
 	if (ownStates())
 		goOff("ran into a shield's sphere", owner);

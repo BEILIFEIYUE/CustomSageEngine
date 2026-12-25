@@ -123,6 +123,30 @@ Bool RA3AIUpdateInterface::collect( Object *crate, CommandSourceType cmdSource )
 	return TRUE;
 }
 
+/// command 0x59: 6F0050 (E2): the root cleared; whose order; state 107. FALSE where the machine has no such state
+Bool RA3AIUpdateInterface::ra3ComeDownByChute( CommandSourceType cmdSource )
+{
+	SageMachine *root = dynamic_cast<SageMachine *>( getStateMachine() );
+	if (root == nullptr || !root->isNative( RA3States::PARACHUTE_TO_GROUND ))
+		return FALSE;
+	root->clear();
+	setLastCommandSource( cmdSource );
+	root->enterGameState( RA3States::PARACHUTE_TO_GROUND );
+	wakeUpNow();
+	return TRUE;
+}
+
+Bool RA3AIUpdateInterface::ra3HasChuteState() const
+{
+	const SageMachine *root = dynamic_cast<const SageMachine *>( getStateMachine() );
+	return root != nullptr && root->isNative( RA3States::PARACHUTE_TO_GROUND );
+}
+
+Bool RA3AIUpdateInterface::ra3UnderChute() const
+{
+	return ra3HasChuteState() && getStateMachine()->getCurrentStateID() == RA3States::PARACHUTE_TO_GROUND;
+}
+
 /// (717410, then template +192 bit 26) an order to stay about a place: not for a PROJECTILE either
 Bool RA3AIUpdateInterface::mayBePosted() const
 {

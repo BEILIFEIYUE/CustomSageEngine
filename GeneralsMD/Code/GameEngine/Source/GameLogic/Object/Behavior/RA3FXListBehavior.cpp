@@ -208,3 +208,35 @@ void RA3FXListBehavior::loadPostProcess()
 {
 	RA3DieModule::loadPostProcess();
 }
+
+//-------------------------------------------------------------------------------------------------
+/// the first of an object's events of that kind is played where it is; whether it has one
+Bool RA3FXListBehavior::playFirst( const Object *obj, Int index )
+{
+	static const NameKeyType key = NAMEKEY("RA3FXListBehavior");
+	BehaviorModule **m = obj != nullptr ? obj->getBehaviorModules() : nullptr;
+	while (m != nullptr && *m != nullptr && (*m)->getModuleNameKey() != key)
+		++m;
+	if (m == nullptr || *m == nullptr)
+		return FALSE;
+	for (const RA3FXListBehaviorModuleData::Event &ev : static_cast<const RA3FXListBehavior *>(*m)->getRA3FXListBehaviorModuleData()->m_events)
+		if (ev.index == index)
+		{
+			if (ev.fx != nullptr)
+				playEvent( ev, obj, nullptr );
+			return TRUE;
+		}
+	return FALSE;
+}
+
+void RA3FXListBehavior::playImpactFX( const Object *shot )
+{
+	playFirst( shot, RA3FXListBehaviorModuleData::EVENT_ON_TERRAIN_COLLISION );
+}
+
+void RA3FXListBehavior::playShieldFX( const Object *shot )
+{
+	if (!playFirst( shot, RA3FXListBehaviorModuleData::EVENT_ON_SHIELD_SPHERE_COLLISION ) &&
+			!playFirst( shot, RA3FXListBehaviorModuleData::EVENT_ON_DAMAGED ))
+		playFirst( shot, RA3FXListBehaviorModuleData::EVENT_ON_DEATH );
+}

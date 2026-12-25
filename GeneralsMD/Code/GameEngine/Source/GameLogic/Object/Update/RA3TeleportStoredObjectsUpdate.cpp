@@ -25,6 +25,8 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
@@ -88,6 +90,24 @@ Real ra3TpSurfaceZ(const Coord3D &p)
 	if (TheTerrainLogic->isUnderwater(p.x, p.y, &water, &ground))
 		return water;
 	return TheTerrainLogic->getGroundHeight(p.x, p.y);
+}
+
+/// GGC_RA3_TELEPORT_LAND_OLD=1: all within 250 of each arrival, levelled to its height; the ground's or the water's height, as before
+Bool ra3TpLandOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TELEPORT_LAND_OLD");
+	return ra3TpUpdSwitch(old) && !Sage::tiberiumGame();
+}
+
+/// (7D4740 E1) the water's top, else that of the bridge or the ground the point is on
+Real ra3TpStandZ(const Coord3D &p, PathfindLayerEnum &layer)
+{
+	Real water = 0.0f;
+	layer = LAYER_GROUND;
+	if (TheTerrainLogic->isUnderwater(p.x, p.y, &water))
+		return water;
+	layer = TheTerrainLogic->getLayerForDestination(&p);
+	return TheTerrainLogic->getLayerHeight(p.x, p.y, layer);
 }
 
 void ra3TpKill(Object *victim, const Object *by)
@@ -481,6 +501,57 @@ void RA3TeleportStoredObjectsUpdate::arrived(const std::vector<ObjectID> &ids, B
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (7D4740 E1) those an arrival can hit: their centres within the power's radius of the place, the nearest first, looked for once, before
+	anyone is back */
+//-------------------------------------------------------------------------------------------------
+std::vector<ObjectID> RA3TeleportStoredObjectsUpdate::standingAt(const Coord3D &place, Real radius) const
+{
+	std::vector<ObjectID> there;
+	const WeaponObjectFilter &takes = data()->m_collidesWith;
+	const Int inert = RA3GameObjectTemplate::kindOfBit("INERT");
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&place, radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o != nullptr; o = iter->next())
+		if (!o->isEffectivelyDead() && !o->testStatus(OBJECT_STATUS_MASKED) && (!takes.isSet() || takes.matches(o, getObject())) &&
+			(inert < 0 || !RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(inert)))
+			there.push_back(o->getID());
+	return there;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7D4740 E1) each arrival with each of those its shape touches where both really are: the two take each other's health from each other, or
+	(INSTANT_DEATH_TELEPORTER_ONLY) the arrival alone is crushed */
+//-------------------------------------------------------------------------------------------------
+void RA3TeleportStoredObjectsUpdate::landOn(const std::vector<ObjectID> &arrivals, const std::vector<ObjectID> &there)
+{
+	const Int rule = data()->m_telefrag;
+	if (rule != RA3_TELEFRAG_HEALTH_SUBTRACTION && rule != RA3_TELEFRAG_INSTANT_DEATH_TELEPORTER_ONLY)
+		return;
+	for (const ObjectID id : arrivals)
+		for (const ObjectID other : there)
+		{
+			Object *comer = TheGameLogic->findObjectByID(id), *stander = TheGameLogic->findObjectByID(other);
+			if (comer == nullptr || stander == nullptr || std::find(arrivals.begin(), arrivals.end(), other) != arrivals.end())
+				continue;
+			BodyModuleInterface *comers = comer->getBodyModule(), *standers = stander->getBodyModule();
+			if (comers == nullptr || standers == nullptr || !ThePartitionManager->geomCollidesWithGeom(comer->getPosition(),
+				comer->getGeometryInfo(), comer->getOrientation(), stander->getPosition(), stander->getGeometryInfo(), stander->getOrientation()))
+				continue;
+			if (logTpArrivals())
+				fprintf(stderr, "[ra3chrono] frame %u %u lands on %s %u\n", TheGameLogic->getFrame(), (unsigned)id,
+					stander->getTemplate()->getName().str(), (unsigned)other);
+			if (rule == RA3_TELEFRAG_INSTANT_DEATH_TELEPORTER_ONLY)
+			{
+				ra3TpKill(comer, getObject());
+				continue;
+			}
+			const Real mine = comers->getHealth(), its = standers->getHealth();
+			hurtTelefrag(comer, stander, its);
+			hurtTelefrag(stander, comer, mine);
+		}
+}
+
 Bool RA3TeleportStoredObjectsUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 {
 	RA3StoreObjectsSpecialPower *store = RA3StoreObjectsSpecialPower::findByLink(getObject(), j.link);
@@ -567,6 +638,8 @@ void RA3TeleportStoredObjectsUpdate::ra3SecondWake(Job &j)
 		secs = ceilf(dist / d->m_ra3FadeScale) * secs;
 	}
 	const UnsignedInt frames = (UnsignedInt)(Int)(15.0f * secs);
+	const Bool lands = ra3TpLandOn();
+	const std::vector<ObjectID> there = lands && store != nullptr ? standingAt(j.to, store->ra3Radius()) : std::vector<ObjectID>();
 	std::vector<ObjectID> back;
 	std::vector<size_t> order;
 	for (size_t k = 0; k < j.ids.size(); ++k)
@@ -587,8 +660,18 @@ void RA3TeleportStoredObjectsUpdate::ra3SecondWake(Job &j)
 			to.x += j.to.x - j.from.x;
 			to.y += j.to.y - j.from.y;
 		}
-		to.z = ra3TpSurfaceZ(to);
+		PathfindLayerEnum layer = LAYER_GROUND;
+		if (lands)
+		{
+			if (o->getID() != j.partner)
+				to.z += j.to.z - j.from.z;
+			to.z = ra3TpStandZ(to, layer);
+		}
+		else
+			to.z = ra3TpSurfaceZ(to);
 		ra3Appear(o, to, frames, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
+		if (lands)
+			o->setLayer(layer);
 		if (d->m_ra3TargetFX && ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")))
 			SageFXList::doFXPos(d->m_ra3TargetFX, &to);
 		if (logTpArrivals())
@@ -599,7 +682,9 @@ void RA3TeleportStoredObjectsUpdate::ra3SecondWake(Job &j)
 	}
 	if (logTpArrivals())
 		fprintf(stderr, "[ra3chrono] frame %u second wake: %u back, paralysed %u frames\n", TheGameLogic->getFrame(), (unsigned)back.size(), frames);
-	if (!back.empty())
+	if (lands)
+		landOn(back, there);
+	else if (!back.empty())
 		arrived(back, FALSE);
 	if (!back.empty() && RA3Pathfinder::ra3ChronoTerrainKillOn())
 	{

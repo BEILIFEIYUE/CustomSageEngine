@@ -4928,7 +4928,10 @@ void RA3ModelDraw::poseNow()
 	unsigned controlCount = 0;
 	const float yawAxisY = (r.states && r.states->useYAxisForTurretRotation) ? 1.0f : 0.0f;
 	const float yawAxisZ = (r.states && r.states->useYAxisForTurretRotation) ? 0.0f : 1.0f;
-	if (obj && obj->getAI() && RA3AIUpdateInterface::rauMultiTurretOn(obj) && r.turretPivots.size() >= 2)
+	// (a head of the Mecha King's: the one turret of a model of its own)
+	const bool ownHead = obj && obj->getAI() && r.turretPivots.size() == 1 && RA3AIUpdateInterface::fromAI(obj->getAI()) != nullptr &&
+		RA3AIUpdateInterface::fromAI(obj->getAI())->ra3TurretOnTurret(r.turretPivots[0].id);
+	if (obj && obj->getAI() && RA3AIUpdateInterface::rauMultiTurretOn(obj) && (r.turretPivots.size() >= 2 || ownHead))
 	{
 		for (const Runtime::TurretBonePair &bp : r.turretPivots)
 		{

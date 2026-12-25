@@ -86,6 +86,7 @@ public:
 
 	/// an object's turret with these data; nullptr: it gets none
 	virtual TurretAI *createTurret(Object *owner, WhichTurretType tur) const = 0;
+	virtual Bool mayHoldNoWeapon() const { return FALSE; }		///< it may turn without a weapon (ControlledWeaponSlots none)
 	/// new data for an AI module: a later engine's own class (setFactory; its function returns nullptr: not its game), else Zero Hour's
 	static TurretAIData *create();
 	typedef TurretAIData *(*Factory)();

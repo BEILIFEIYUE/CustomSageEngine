@@ -145,6 +145,9 @@ public:
 	/// the map, the slope (3.0 against the 8 neighbours), the 20-unit cells the corners span (the map's buildability plane,
 	/// R40C-3; their type against where it may stand): 0 it may stand, 1 restricted terrain, 2 not flat enough
 	static Int terrainCells(const ThingTemplate *what, const Coord3D &pos, Real angle);
+	/// (4E7950, 4E7590 without a building, E1) on how many cells of his and his allies' build areas something may stand that stands where `buildOn`
+	/// (BUILD_ON_*) says; it stops at the first beyond `most`
+	static Int countOpenCells(const Player *player, UnsignedInt buildOn, Int most);
 	/// (R40C-17; 4F6490 / 4E7480, E1) the live structure one of whose footprint cells that building's footprint there takes,
 	/// nullptr: none. Rules 4 only; GGC_RA3_FOOTPRINT_BLOCK_OLD=1: none, as before
 	static const Object *footprintBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle);

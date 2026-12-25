@@ -46,6 +46,7 @@
 
 // (R11.2 (8)) the projectile going off
 const RA3ProjectileEnd *RA3ProjectileEnd::s_current = nullptr;
+Bool RA3ProjectileEnd::s_restLost = FALSE;
 const WeaponTemplate *RA3DamageWeaponScope::s_current = nullptr;
 
 // OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM): see the header

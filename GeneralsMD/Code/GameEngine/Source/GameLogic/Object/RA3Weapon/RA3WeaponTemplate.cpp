@@ -87,6 +87,7 @@
 #include <cmath>
 #include "WWMath/DetMath.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameClient/RA3DrawableExtension.h"
 #include <cstdio>
 #include <cstdlib>
@@ -282,7 +283,7 @@ const ThingTemplate *RA3WeaponTemplate::ra3VetProjectile( const Object *sourceOb
 		}
 	return normal;
 }
-void RA3WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards,
+void RA3WeaponTemplate::launchRA3Projectiles( const Shot &shot, const Object *sourceObj, Object *mainProjectile, const Coord3D *towards,
 	const Coord3D *aim, WeaponSlotType wslot, Int specificBarrelToUse, const Object *victimObj ) const
 {
 	const Coord3D *src = sourceObj->getPosition();
@@ -368,6 +369,7 @@ void RA3WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *m
 			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, barrelIdx, this, m_projectileExhausts[v]);
 			// (R11.2 (8)) what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd)
 			pui->setStoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
+			ra3NoteOnItsWay( shot, i, projectile->getID() );
 		}
 		else
 			projectile->setPosition(&at);
@@ -412,6 +414,13 @@ const RA3WeaponTemplate *RA3WeaponTemplate::ra3Warhead() const
 		if (nugget->isProjectile())
 			return static_cast<const RA3ProjectileNugget *>(nugget)->warhead();
 	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponTemplate::ra3ExpectNuggets(const RA3WeaponHitContext &hit, const Object *victim, ObjectID shot) const
+{
+	for (const RA3WeaponEffectNugget *n : m_nuggets)
+		n->expect( hit, victim, shot );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1426,6 +1435,28 @@ static void ra3TellPowerOf( const Object *source, Object *projectile )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// only of a weapon with VirtualDamage that does not scatter against that object, and a shot that goes at it. Uprising's was not read
+void RA3WeaponTemplate::ra3NoteOnItsWay( const Shot &shot, size_t which, ObjectID projectile ) const
+{
+	if (m_ra3VirtualDamage == 0 || m_ra3FromUprising || shot.victim == nullptr || shot.astray() || !RA3ActiveBody::ra3VirtualDamageOn() ||
+		ra3ScatterAt( shot.source, shot.victim ) != 0.0f)
+		return;
+	RA3WeaponHitContext hit;
+	hit.weapon = this;
+	hit.sourceID = shot.source->getID();
+	hit.primaryVictimID = shot.victimID();
+	hit.isForcedAttack = TRUE;
+	hit.impactPos = shot.victim->getPosition();
+	hit.bonus = &shot.bonus;
+	for (const RA3WeaponEffectNugget *n : m_nuggets)
+		if (n->isProjectile() && which-- == 0)
+		{
+			n->expect( hit, shot.victim, projectile );
+			return;
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
 /// its projectile, made and sent: at the victim, or a miss and a scatter at the place it lands
 void RA3WeaponTemplate::launchShot( const Shot &shot, ObjectID *projectileID ) const
 {
@@ -1440,7 +1471,7 @@ void RA3WeaponTemplate::launchShot( const Shot &shot, ObjectID *projectileID ) c
 	if (!m_ra3Projectiles.empty())
 	{
 		// OpenCNC (Red Alert 3, R5.10): several, each at its place
-		launchRA3Projectiles( source, projectile, &shot.lands, shot.at, shot.slot, shot.barrel, shot.victim );
+		launchRA3Projectiles( shot, source, projectile, &shot.lands, shot.at, shot.slot, shot.barrel, shot.victim );
 		return;
 	}
 	ProjectileUpdateInterface *flight = nullptr;
@@ -1456,6 +1487,7 @@ void RA3WeaponTemplate::launchShot( const Shot &shot, ObjectID *projectileID ) c
 		m_projectileExhausts[source->getVeterancyLevel()] );
 	// OpenCNC (R11.2 (8)): what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd), whatever its scatter
 	flight->setStoredTarget( shot.victimID() );
+	ra3NoteOnItsWay( shot, 0, projectile->getID() );
 	// (rules 4, round 24 D 24.10 (d), E1: only the original's request at an object carries its victim, +28) its end may count the stored
 	// target as a direct hit (splashSpares) unless it went astray; (E269, BRIDGE_PART_VICTIM; R52A-4, 75A7B2-75A7D9, E2) a bridge's part
 	// is direct whatever its scatter: the original's oddity, kept. GGC_RA3_BRIDGE_PART_VICTIM_OLD=1: as before
@@ -1965,6 +1997,7 @@ void RA3WeaponTemplateStore::ra3MarkLastRecord()
 		return;
 	m_delayed.back().m_ra3Record = TRUE;
 	m_delayed.back().m_ra3HitFrame = TheGameLogic->getFrame();
+	m_delayed.back().m_ra3Order = ra3TakeOrder();
 }
 
 /// (78E360) counted down once a frame, due below 0: T frames after the hit in the frame F + T + 1
@@ -1978,10 +2011,12 @@ void RA3WeaponTemplateStore::ra3TakeDueRecords( UnsignedInt now )
 	}
 }
 
-void RA3WeaponTemplateStore::ra3DeliverRecordsTo( const Object *victim )
+void RA3WeaponTemplateStore::ra3DeliverRecordsTo( const Object *victim, UnsignedInt after, UnsignedInt upTo )
 {
 	for (const DelayedDamage &due : m_due)
 	{
+		if ((after != 0 && due.m_ra3Order <= after) || due.m_ra3Order > upTo)
+			continue;
 		std::vector<RA3FixedVictim> his;
 		Bool any = FALSE;
 		for (const RA3FixedVictim &v : due.m_ra3Fixed)
@@ -2058,15 +2093,17 @@ static Bool ra3DdiSaveLog()
 
 void RA3WeaponTemplateStore::ra3XferDelayed( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;		// 2: the order they were made in
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
+	if (version >= 2)
+		xfer->xferUnsignedInt( &m_ra3LastOrder );
 	const Bool loading = xfer->getXferMode() == XFER_LOAD;
 	UnsignedInt count = (UnsignedInt)m_delayed.size();
 	xfer->xferUnsignedInt( &count );
 	// one record: its weapon by name (the store's), where, when, who, the bonus, the projectile's end (R11.2 (8)), the victims fixed at the
 	// hit (8f-2 DELAY_VICTIMS: the nugget as its index in the delayed weapon's nuggets, -1 none) and what the hit fixed of each (DELAY_RECORD)
-	auto one = [xfer, loading, this]( DelayedDamage &d )
+	auto one = [xfer, loading, version, this]( DelayedDamage &d )
 	{
 		AsciiString name = d.m_delayedWeapon != nullptr ? d.m_delayedWeapon->getName() : AsciiString::TheEmptyString;
 		xfer->xferAsciiString( &name );
@@ -2093,6 +2130,8 @@ void RA3WeaponTemplateStore::ra3XferDelayed( Xfer *xfer )
 		xfer->xferBool( &d.m_ra3HasFixed );
 		xfer->xferBool( &d.m_ra3Record );
 		xfer->xferUnsignedInt( &d.m_ra3HitFrame );
+		if (version >= 2)
+			xfer->xferUnsignedInt( &d.m_ra3Order );
 		UnsignedInt n = (UnsignedInt)d.m_ra3Fixed.size();
 		xfer->xferUnsignedInt( &n );
 		if (loading)
@@ -2461,6 +2500,7 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 		if (item.ra3ContactWeapon)
 			weapon->m_ra3ContactWeapon = TRUE;
 		weapon->m_ra3CheckStatusFlagsInRangeChecks = item.ra3CheckStatusFlagsInRangeChecks ? TRUE : FALSE;
+		weapon->m_ra3AimAside = item.ra3AimAside;
 		if (item.ra3HasAimDirection)
 		{
 			weapon->m_ra3HasAimDirection = TRUE;

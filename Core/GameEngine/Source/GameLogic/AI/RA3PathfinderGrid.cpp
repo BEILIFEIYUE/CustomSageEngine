@@ -22,6 +22,8 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include <set>
+#include <utility>
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/PerfStats.h"
@@ -63,6 +65,25 @@ Bool asRedAlert3( const char *old )
 	return asOriginal( old ) && !Sage::tiberiumGame();
 }
 
+void RA3Pathfinder::askedCells10( const char *what ) const
+{
+	enum { FRAMES = 4, MOST = 64 };
+	static std::set< std::pair< const char *, void * > > s_said;
+	if (ra3Map10() || s_said.size() >= MOST)
+		return;
+	void *frames[FRAMES] = { };
+	CaptureStackBackTrace( 2, FRAMES, frames, nullptr );	// (this and the question itself left out)
+	if (!s_said.insert( std::make_pair( what, frames[0] ) ).second)
+		return;
+	const UnsignedInt64 base = (UnsignedInt64)GetModuleHandleA( nullptr );
+	fprintf( stderr, "[cells10] f%u %s: asked of cells this game does not have, from", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, what );
+	for (void *frame : frames)
+		if (frame != nullptr)
+			fprintf( stderr, " %llx", (unsigned long long)((UnsignedInt64)frame - base) );
+	fprintf( stderr, "\n" );
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Pathfinder::ra3IdleClaimOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_IDLE_CLAIM_OLD") ); }
 Bool RA3Pathfinder::ra3MoveEndClaimOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_MOVEEND_CLAIM_OLD") ); }
 Bool RA3Pathfinder::ra3WayPathSnapOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_WAYPATH_SNAP_OLD") ); }

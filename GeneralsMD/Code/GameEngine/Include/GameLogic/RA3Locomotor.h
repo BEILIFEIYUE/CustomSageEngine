@@ -52,6 +52,8 @@ class RA3Locomotor : public MemoryPoolObject, public Snapshot
 public:
 	void setPhysicsOptions( Object *obj );
 
+	/// (7C1330) a frame's turn where it stands, to a point
+	void turnTowards( Object *obj, const Coord3D &to ) { rotateTowardsPosition( obj, to ); }
 	void locoUpdate_moveTowardsAngle( Object *obj, Real angle );
 	Bool locoUpdate_maintainCurrentPosition( Object *obj );
 
@@ -220,6 +222,7 @@ public:
 	Bool getRA3DontNegateDecelPitch() const { return m_template->m_ra3DontNegateDecelPitch; }
 	Real getRA3BounceKickTerrainMult( const Coord3D *pos ) const;
 
+	void ra3PlayTransitionFX( Object *obj ) const;
 	void ra3NewPath( Object *obj, Path *path );
 	void ra3OldNewPath( Object *obj, Path *path );	///< (RA3LocomotorOld.inl)
 	/// (73ABC0) it takes over from that one: its height goes over from the other's in half a second (ra3GroundStep)
@@ -255,6 +258,7 @@ private:
 	Bool handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
 	Bool ra3OldHeight( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos );
 	void ra3FixedHeight( Object *obj );
+	void ra3PitchAlong( Object *obj, const Coord3D &from, Real noseWas ) const;
 	void ra3PlacePose( Object *obj, const RA3Mover *mover ) const;
 	void ra3GroundStep( Object *obj );
 	void ra3BlendStep( Real own );
@@ -352,5 +356,6 @@ private:
 	Int m_ra3AttackHeightState = 0;
 	Real m_ra3BlendFrom = 0.0f;		///< (+80) the height it goes over from
 	Real m_ra3BlendNow = 0.0f;		///< (+84) what is left of it in this frame
+	Bool m_ra3Pitches = FALSE;		///< (+64 bit 0x1000, each frame) its height looked ahead: its nose goes up and down with its way
 	Real m_ra3BlendFrames = 0.0f;	///< (+88)
 };

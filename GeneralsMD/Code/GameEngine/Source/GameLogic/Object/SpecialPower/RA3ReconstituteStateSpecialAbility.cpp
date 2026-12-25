@@ -26,6 +26,7 @@
 #include "Common/SageGame.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -55,7 +56,14 @@ Bool ra3BeltLandsOn()
 
 /// (7D42E0, 866350, 85B3A0 E1) not onto the stored place itself but the nearest free one, within 1000 of it, under water too: one logic
 /// draw, the search's first angle. Nothing is searched for when it has not moved. GGC_RA3_TIMEBELT_SPOT_OLD=1: the stored place, as before
-Coord3D ra3PlaceToReturnTo( const Object *obj, const Coord3D &stored, Bool *cannotStand )
+/// GGC_RA3_TIMEBELT_STATE_OLD=1: it keeps its statuses, its layer is worked out from the place, as before
+Bool ra3BeltStateOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_STATE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+Coord3D ra3PlaceToReturnTo( const Object *obj, const Coord3D &stored, Int storedLayer, Bool *cannotStand )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_SPOT_OLD");
 	const Coord3D *now = obj->getPosition();
@@ -70,7 +78,8 @@ Coord3D ra3PlaceToReturnTo( const Object *obj, const Coord3D &stored, Bool *cann
 	{
 		// (7D42E0 E1) on the surface it was on, a bridge or the ground; higher only when it was higher, and never over water: there
 		// it is on the bottom
-		const PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(&stored);
+		const PathfindLayerEnum layer = storedLayer != 0 && ra3BeltStateOn() ? (PathfindLayerEnum)storedLayer :
+			TheTerrainLogic->getLayerForDestination(&stored);
 		place.z = TheTerrainLogic->getLayerHeight(place.x, place.y, layer);
 		if (stored.z > place.z && !TheTerrainLogic->isUnderwater(place.x, place.y))
 			place.z = stored.z;
@@ -132,9 +141,17 @@ Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const R
 	if (d->m_leaveFX)
 		SageFXList::doFXObj(d->m_leaveFX, obj);
 	if (store->ringOn())
-		obj->setOrientation(back.facing);	// (7D42E0 E1) the health, the facing, then the place
+	{
+		obj->setOrientation(back.facing);	// (7D42E0 E1) the health, the facing, the statuses, the layer, then the place
+		if (ra3BeltStateOn())
+		{
+			RA3WeaponStatuses::takeAllOff(obj);
+			if (back.layer != 0)
+				obj->setLayer((PathfindLayerEnum)back.layer);
+		}
+	}
 	Bool cannotStand = FALSE;
-	const Coord3D place = store->ringOn() ? ra3PlaceToReturnTo(obj, back.pos, &cannotStand) : back.pos;
+	const Coord3D place = store->ringOn() ? ra3PlaceToReturnTo(obj, back.pos, back.layer, &cannotStand) : back.pos;
 	if (cannotStand)
 		obj->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);	// (7D42E0 E1: where it was, before it is put there)
 	obj->setPosition(&place);

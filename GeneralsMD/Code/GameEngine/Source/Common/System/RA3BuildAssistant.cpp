@@ -498,7 +498,7 @@ Int RA3BuildAssistant::placeCode( const Coord3D &pos, const ThingTemplate *build
 		PartitionFilterAcceptByKindOf sources( MAKE_KINDOF_MASK( KINDOF_SUPPLY_SOURCE ), KINDOFMASK_NONE );
 		PartitionFilter *filters[] = { &sources, nullptr };
 		const Real reach = border + border + build->getTemplateGeometryInfo().getBoundingCircleRadius();
-		if( const Object *source = ThePartitionManager->getClosestObject( &pos, reach, FROM_BOUNDINGSPHERE_2D, filters ) )
+		if( const Object *source = ThePartitionManager->getClosestObject( &pos, reach, FROM_CENTER_3D, filters ) )
 		{
 			GeometryInfo wide = source->getGeometryInfo();
 			wide.expandFootprint( border );
@@ -706,7 +706,8 @@ Bool RA3BuildAssistant::clearForConstruction( const ThingTemplate *whatToBuild, 
 //-------------------------------------------------------------------------------------------------
 /// 54E400 (E1): a STRUCTURE, not NOT_SELLABLE, finished, not sold yet, alive. It is SOLD from now on, what it was at stops, each of its
 /// modules hears of it (its queue's money comes back, what is in it comes out, what is parked on it dies, the sale's own time begins:
-/// 7BC6E0), its price is paid (RA3StructureSellUpdate::begin). A badly damaged one that somebody hit in the last 4 seconds is his kill
+/// 7BC6E0), its price is paid (RA3StructureSellUpdate::begin). A badly damaged one is the kill of whom it was hit by just now (without a sale's
+/// module: in the last 4 seconds)
 void RA3BuildAssistant::sellObject( Object *obj )
 {
 	if( !ownStepsOn() )
@@ -739,7 +740,10 @@ void RA3BuildAssistant::sellObject( Object *obj )
 
 	const BodyModuleInterface *body = obj->getBodyModule();
 	const UnsignedInt *hitAt = body != nullptr && body->getDamageState() >= BODY_REALLYDAMAGED ? body->getLastDamageTimestamp() : nullptr;
-	if( hitAt != nullptr && *hitAt != 0xFFFFFFFFu && *hitAt + 4 * LOGICFRAMES_PER_SECOND >= TheGameLogic->getFrame() )		// (7188A0)
+	// (72F570: a sale that is a death by itself is noted as the last thing that befell it, by nobody, unless it was hit in this frame or the
+	// one before)
+	const UnsignedInt within = RA3StructureSellUpdate::of( obj ) != nullptr && RA3StructureSellUpdate::diesAtOrder() ? 1 : 4 * LOGICFRAMES_PER_SECOND;
+	if( hitAt != nullptr && *hitAt != 0xFFFFFFFFu && *hitAt + within >= TheGameLogic->getFrame() )		// (7188A0)
 		if( const DamageInfo *hit = body->getLastDamageInfo() )
 			if( Object *hitter = TheGameLogic->findObjectByID( hit->in.m_sourceID ) )
 				hitter->scoreTheKill( obj );

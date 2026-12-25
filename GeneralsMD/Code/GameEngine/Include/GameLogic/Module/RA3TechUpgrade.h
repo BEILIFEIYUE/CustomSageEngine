@@ -22,9 +22,12 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3UpgradeModule.h"
 
+#include "GameLogic/PartitionManager.h"	// IterOrderType
+
 #include <vector>
 
 class Player;
+class RA3TechUpgradeReceiver;
 class RA3UpgradeTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -51,6 +54,8 @@ public:
 
 	/// whether a place is within its reach of that object (a circle, or a square)
 	static Bool within(const Object *from, const Coord3D &pos, Real radius, Bool rectangular);
+	static Bool ownSteps();
+	static std::vector<Object *> reach(const Object *from, const Player *of, const std::vector<AsciiString> &things, Real radius, Bool rectangular, IterOrderType order);
 	const AsciiString &fxLineBoneName() const { return getRA3TechUpgradeModuleData()->m_fxLineBoneName; }
 	static const AsciiString &sourceBoneNameFor( const Object *sourceObj, const RA3UpgradeTemplate *u );
 
@@ -67,6 +72,16 @@ public:
 	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
 private:
+	const RA3UpgradeTemplate *handsOn() const;
+	template <class F> void eachInReach(const Player *of, F f) const;
+	void sourceOut();
+
+	// RA3TechUpgradeOld.inl
+	void upgradeImplementationOld();
+	void ra3HandOnOld( const Player *player );
+	void ra3TakeBackOld( const Player *player );
+	void ra3SourceWellOld();
+	static void ra3NoteDisabledOld( Object *obj, DisabledType type, Bool on );
 	/// (GD-5) the objects of `player` within its reach that it hands on to (STAND-IN: its ObjectFilter as the import's Objects)
 	std::vector<Object *> ra3InReach( const Player *player ) const;
 	/// (GD-5) what it hands on that its object has (the object upgrades of its activation mask)

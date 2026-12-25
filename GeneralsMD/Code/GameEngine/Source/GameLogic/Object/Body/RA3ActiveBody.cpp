@@ -69,6 +69,10 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
+#include "GameLogic/Module/RA3EjectPassengersUpdate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
+#include "Common/SageGame.h"
 #include "WWMath/DetMath.h"
 
 namespace
@@ -703,6 +707,77 @@ void RA3ActiveBody::voiceOfFear() const
 }
 
 //-------------------------------------------------------------------------------------------------
+// VIRTUAL_DAMAGE, KILL_NOTICE
+//-------------------------------------------------------------------------------------------------
+ObjectID RA3ActiveBody::s_tellOfDeath = INVALID_ID;
+
+static Bool ra3OwnRule(const char *old)
+{
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3ActiveBody::ra3VirtualDamageOn() { return ra3OwnRule(GGC_LOGIC_ENV("GGC_RA3_VIRTUAL_DAMAGE_OLD")); }
+Bool RA3ActiveBody::ra3KillNoticeOn() { return ra3OwnRule(GGC_LOGIC_ENV("GGC_RA3_KILL_NOTICE_OLD")); }
+
+RA3ActiveBody *RA3ActiveBody::ra3Of(const Object *obj)
+{
+	return obj != nullptr ? dynamic_cast<RA3ActiveBody *>(obj->getBodyModule()) : nullptr;
+}
+
+/// (74DC10)
+void RA3ActiveBody::ra3DropDueHits()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	std::erase_if(m_ra3OnItsWay, [now](const OnItsWay &h) { return now >= h.goneAt; });
+}
+
+/// (765270) as its armor lets it through; not while something leeches the damage off it
+void RA3ActiveBody::ra3ExpectHit(ObjectID shot, const DamageInfoInput &hit)
+{
+	const std::vector<ObjectID> *leechers = RA3WeaponStatuses::ra3Leechers(getObject());
+	if (!ra3VirtualDamageOn() || (leechers != nullptr && !leechers->empty()))
+		return;
+	ra3DropDueHits();
+	validateArmorAndDamageFX();
+	const OnItsWay h = { hit.m_sourceID, shot, ra3ArmorStep(hit, FALSE), TheGameLogic->getFrame() + 10 * LOGICFRAMES_PER_SECOND };
+	m_ra3OnItsWay.push_back(h);
+}
+
+/// (765360) never of one that is being repaired
+Bool RA3ActiveBody::ra3IsAsGoodAsDead(ObjectID by, Bool fromAll)
+{
+	if (m_ra3OnItsWay.empty() || !ra3VirtualDamageOn() || RA3WeaponStatuses::isOn(getObject(), "UNDERGOING_REPAIR"))
+		return FALSE;
+	ra3DropDueHits();
+	Real all = 0.0f;
+	for (const OnItsWay &h : m_ra3OnItsWay)
+		if (fromAll || h.by == by)
+			all += h.amount;
+	return !m_ra3OnItsWay.empty() && all >= getHealth();
+}
+
+/// (74DB30)
+void RA3ActiveBody::ra3ForgetHitsOf(ObjectID by)
+{
+	std::erase_if(m_ra3OnItsWay, [by](const OnItsWay &h) { return h.by == by; });
+}
+
+/// (74DB90) the first of its shooter's that is of the same projectile, or just as much
+void RA3ActiveBody::ra3SettleHit(Real delta)
+{
+	if (m_ra3HitNow == nullptr || delta >= 0.0f || m_ra3OnItsWay.empty())
+		return;
+	const RA3ProjectileEnd *end = RA3ProjectileEnd::current();
+	const ObjectID shot = end != nullptr ? end->m_ra3Shot : INVALID_ID, by = m_ra3HitNow->in.m_sourceID;
+	for (auto h = m_ra3OnItsWay.begin(); h != m_ra3OnItsWay.end(); ++h)
+		if (h->by == by && (h->shot == shot || h->amount == -delta))
+		{
+			m_ra3OnItsWay.erase(h);
+			return;
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (7D2310, E1 and E2) a hit, in the original's order: the bridges' parts; the dead and the indestructible, which show the
 	* effect alone; healing; its armor; the fog around the attacker; the health; who did it; the modules; the state; the
 	* voice; the kill and the death; the effect; the attacker answered. FLAME's burning death (BurningDeathBehavior) and the
@@ -762,7 +837,11 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 	{
 		if (kill)
 			amount = m_currentHealth;
+		if (s_tellOfDeath != INVALID_ID)
+			m_ra3TellDeathTo = s_tellOfDeath;
+		m_ra3HitNow = damageInfo;
 		internalChangeHealth(-absorbDamage(damageInfo, amount));
+		m_ra3HitNow = nullptr;
 		damageInfo->out.m_actualDamageDealt = amount;
 		damageInfo->out.m_actualDamageClipped = m_prevHealth - m_currentHealth;
 		noteHit(*damageInfo);
@@ -791,6 +870,14 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 				source->scoreTheKill(obj);	// (75D230)
 			else if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LOSS_UNSCORED_OLD")))
 				obj->getControllingPlayer()->getScoreKeeper()->addObjectLost(obj);	// (84DF90)
+			Object *told = m_ra3TellDeathTo != INVALID_ID ? TheGameLogic->findObjectByID(m_ra3TellDeathTo) : nullptr;
+			if (told != nullptr && !told->isEffectivelyDead())
+				RA3SecondaryObjectListenerModule::notifyKill(told, obj);	// (7B1A00)
+			if (RA3EjectPassengersUpdate::ra3FallToDeath(obj))	// (nothing else of the hit then: no effect, no answer)
+			{
+				m_currentHealth = 1.0f;
+				return;
+			}
 			obj->onDie(damageInfo);	// (79ECB0)
 		}
 	}
@@ -848,7 +935,9 @@ void RA3ActiveBody::attemptHealing(DamageInfo *damageInfo)
 			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 				if (DamageModuleInterface *d = (*m)->getDamage())
 					d->onHealing(damageInfo);
-			if (TheRA3DOTManager)
+			// (764E20, 75B330, E1) only healing by a nugget with NotifyOwnerOnVictimDeath ends the damage over time that has RemoveIfHealed: no
+			// data has such a one (the original's own). GGC_RA3_DOT_HEAL_OLD=1: any healing does
+			if (TheRA3DOTManager && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOT_HEAL_OLD")))
 				TheRA3DOTManager->onHealed(obj);
 		}
 		if (m_curDamageState != oldState)
@@ -912,6 +1001,7 @@ void RA3ActiveBody::internalChangeHealth(Real delta)
 	const Real least = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEALTH_DUST_OLD")) ? kLeastHealth : 0.0f;
 	m_prevHealth = m_currentHealth;
 	m_currentHealth = m_prevHealth + delta;
+	ra3SettleHit(delta);
 	if (m_currentHealth > m_maxHealth)
 		m_currentHealth = m_maxHealth;
 	if (m_currentHealth < least)
@@ -1066,11 +1156,27 @@ void RA3ActiveBody::crc(Xfer *xfer)
 /** (765500, E1: the same things in the same order) version 2: the effect it played last, not Zero Hour's; no particle systems */
 void RA3ActiveBody::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 2;
+	// version 3: the hits on their way to it, and who is told of its death
+	const XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 
 	BodyModule::xfer(xfer);
+
+	if (version >= 3)
+	{
+		UnsignedShort hits = (UnsignedShort)m_ra3OnItsWay.size();
+		xfer->xferUnsignedShort(&hits);
+		m_ra3OnItsWay.resize(hits);
+		for (OnItsWay &h : m_ra3OnItsWay)
+		{
+			xfer->xferObjectID(&h.by);
+			xfer->xferObjectID(&h.shot);
+			xfer->xferReal(&h.amount);
+			xfer->xferUnsignedInt(&h.goneAt);
+		}
+		xfer->xferObjectID(&m_ra3TellDeathTo);
+	}
 
 	xfer->xferReal(&m_currentHealth);
 	xfer->xferReal(&m_prevHealth);

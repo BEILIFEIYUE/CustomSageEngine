@@ -794,6 +794,9 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 		physics->setTurning( TURN_NONE );
 
 	Coord3D goalPos = pos;
+	// (79C870 copies the object's matrix, 78D6C0 makes a level one)
+	const Real noseWas = m_template->m_ra3ClampOrientationToPathTangent ? 0.0f : obj->getTransformMatrix()->Get_X_Vector().Z;
+	m_ra3Pitches = FALSE;
 	if (getAllowMotiveForceWhileAirborne() || !treatAsAirborne)
 	{
 		const BodyModuleInterface *body = obj->getBodyModule();
@@ -820,6 +823,8 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 		p.circlingRadius = m_template->m_ra3CirclingRadius;
 		p.clamp = m_template->m_ra3ClampOrientationToPathTangent;
 		p.turnThreshold = m_template->m_ra3TurnThreshold;
+		p.shortLegs = asOriginal( GGC_LOGIC_ENV("GGC_RA3_TURN_SHORT_OLD") ) && !Sage::tiberiumGame();
+		p.halfTurn = asOriginal( GGC_LOGIC_ENV("GGC_RA3_TURN_SPECIAL_OLD") ) && !Sage::tiberiumGame() && RA3Push::onSpecialNode( obj );
 		p.pivot = obj->getGeometryInfo().getBoundingCircleRadius() * m_template->m_ra3TurnPivotOffset;
 		p.backingUpStopWhenTurning = m_template->m_ra3BackingUpStopWhenTurning;
 		p.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
@@ -896,6 +901,7 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 	{
 		RA3Mover::countShared( RA3Mover::SHARED_BEHAVIOR_Z );
 		handleBehaviorZ( obj, physics, goalPos );
+		ra3PitchAlong( obj, pos, noseWas );
 	}
 	obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_BRAKING ) );
 }
@@ -1130,8 +1136,24 @@ Bool RA3Locomotor::handleRA3TakeOffAndLanding( Object *obj, PhysicsBehavior *phy
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 73AEA0 (E1): the locomotor's WaterToAirTransitionFX (+348, read there alone), on its object, as it becomes an airborne target and as it stops
+/// being one. GGC_RA3_WATER_FX_OLD=1, and Command & Conquer 3's games: ra3WaterCrossing
+static Bool transitionByStatus()
+{
+	return asOriginal( GGC_LOGIC_ENV("GGC_RA3_WATER_FX_OLD") );
+}
+
+void RA3Locomotor::ra3PlayTransitionFX( Object *obj ) const
+{
+	if (m_template->m_ra3WaterTransitionFX != nullptr && transitionByStatus())
+		SageFXList::doFXObj( m_template->m_ra3WaterTransitionFX, obj );
+}
+
+/// Not the original's: played at the water's surface, as it comes up through it or goes down
 void RA3Locomotor::ra3WaterCrossing( const Object *obj )
 {
+	if (transitionByStatus())
+		return;
 	const Coord3D *pos = obj->getPosition();
 	Real waterZ = 0.0f;
 	if (!TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ ))
@@ -1236,6 +1258,7 @@ Real RA3Locomotor::ra3HeightStep( Real left ) const
 	PreferredAttackHeight near what it attacks, and two places looked at ahead) */
 void RA3Locomotor::ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coord3D &goalPos )
 {
+	m_ra3Pitches = FALSE;
 	const Bool precise = getFlag( PRECISE_Z_POS );
 	const Bool smooth = m_template->m_behaviorZ == Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER;
 	if (RA3PhysicsBehavior *ra3Phys = dynamic_cast<RA3PhysicsBehavior *>( physics ))
@@ -1260,7 +1283,13 @@ void RA3Locomotor::ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coor
 		Bool ahead = FALSE;
 		wanted = surface + ra3HeightOver( obj, pos, surface, ahead );
 		if (ahead)
+		{
 			damping = m_template->m_ra3RawPreferredHeightDamping;
+			// (744BA0, E1: +372 AllowMotiveForceWhileAirborne, +56 above 1)
+			const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+			const RA3Mover *mover = ai != nullptr ? ai->getRA3Mover() : nullptr;
+			m_ra3Pitches = m_template->m_allowMotiveForceWhileAirborne && mover != nullptr && mover->getLoco().speed > 1.0f;
+		}
 	}
 	else if (!precise)
 	{
@@ -1290,6 +1319,31 @@ void RA3Locomotor::ra3FlyStep( Object *obj, PhysicsBehavior *physics, const Coor
 }
 
 //-------------------------------------------------------------------------------------------------
+/** the end of 7D7BA0 (E1), with +64 bit 0x1000 (ra3FlyStep): the object faces along the way it went this frame. The climb counted is the mean of
+	this frame's and the last one's. Steeper than level flight, or no farther than PreferredHeightPitchingEpsilon in the frame: it keeps the
+	heading of its step, and half of the pitch it had, which a step along its path's tangent (78D6C0) has made level already.
+	GGC_RA3_FLY_PITCH_OLD=1, and Command & Conquer 3's games: level */
+void RA3Locomotor::ra3PitchAlong( Object *obj, const Coord3D &from, Real noseWas ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FLY_PITCH_OLD");
+	if (!m_ra3Pitches || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return;
+	const Coord3D at = *obj->getPosition();
+	const Real climb = at.z - from.z, climbBefore = from.z - RA3ObjectExtension::poseLast( obj ).z;
+	const Real flat = sqr( at.x - from.x ) + sqr( at.y - from.y );
+	const Coord3D *heading = obj->getUnitDirectionVector2D();
+	Vector3 nose( heading->x, heading->y, noseWas * 0.5f );
+	if (flat >= climb * climb && flat > sqr( m_template->m_ra3PreferredHeightPitchingEpsilon ))
+		nose.Set( at.x - from.x, at.y - from.y, (climb + climbBefore) * 0.5f );
+	if (nose.Length2() <= 0.0f)
+		return;
+	nose.Normalize();
+	Matrix3D mtx;
+	mtx.buildTransformMatrix( Vector3( at.x, at.y, at.z ), nose );
+	obj->setTransformMatrix( &mtx );
+}
+
+//-------------------------------------------------------------------------------------------------
 /// (7D7BA0 -> 7C1300) the pose of this frame's step, at once; its height is handleBehaviorZ's (78D510). The old update: its physics did it
 void RA3Locomotor::ra3PlacePose( Object *obj, const RA3Mover *mover ) const
 {
@@ -1305,6 +1359,7 @@ void RA3Locomotor::ra3PlacePose( Object *obj, const RA3Mover *mover ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 73ABC0's end (E1): from where the one before kept it (+84, +68), in half a second (+80, +88)
 void RA3Locomotor::ra3BlendHeightFrom( const RA3Locomotor *was )
 {
 	if (!RA3PhysicsBehavior::ra3NewUpdate() || was == nullptr)
@@ -1404,6 +1459,15 @@ Bool RA3Locomotor::handleBehaviorZ( Object *obj, PhysicsBehavior *physics, const
 
 	if (m_template->m_ra3WaterTransitionFX)
 		ra3WaterCrossing( obj );
+	const char *floatingOld = GGC_LOGIC_ENV("GGC_RA3_FLOATING_Z_OLD");
+	if (m_template->m_ra3FloatingZ && !(floatingOld != nullptr && floatingOld[0] == '1'))
+	{
+		// (715E40, E1) as high as the place it goes to; one that goes nowhere has the place it stopped at for that (714C50), so it stays as high as
+		// its landing left it (7F3980: within 1 of its pad). GGC_RA3_FLOATING_Z_OLD=1: on the floor under it
+		if (goalPos.z != obj->getPosition()->z)
+			obj->setPositionZ( goalPos.z );
+		return FALSE;
+	}
 	if (kind == GROUND)
 	{
 		ra3GroundStep( obj );

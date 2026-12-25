@@ -42,16 +42,13 @@
 //   - The enemies' powers (RA3AI::noticePower, from SpecialPowerModule, any player's): where a player's power that harms
 //     (PLAYER_AOE_ATTACK, PLAYER_AOE_DEBUFF, PLAYER_POWER_MAGNETIC_SATELLITE) comes down, its units within its reach (and
 //     DODGE_MARGIN) get out of the way and are held out for STRIKE_FRAMES (RA3AIMicro.cpp: updateDodge).
-//   - The red alert (AIRedAlertManager): once the opening is done, every RED_ALERT_FRAMES: its strength against the
-//     enemies' (on average) below RedAlertPowerAdvantage, its income below RedAlertIncome a minute and fewer production
-//     buildings (factories, construction yards) than RedAlertProductionBuildings: it calls its red alert
-//     (Player::activateRA3RedAlert: its powers charge faster, its structures wear away, it is seen by all); from
-//     RedAlertAttackTime later its units go for the enemy (hunt), the ones that stand idle again every RED_ALERT_FRAMES.
+//   - The red alert (AIRedAlertManager): updateRedAlert.
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 
+#include "GameLogic/RA3AIBuild.h"
 #include "GameLogic/RA3AIPlayer.h"
 
 #include "Common/Money.h"
@@ -97,6 +94,9 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Scripts.h"
+#include "GameLogic/RA3ConquerMetrics.h"
+#include "GameLogic/RA3RedAlertManager.h"
+#include "Common/RA3GlobalSettings1C.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -435,11 +435,25 @@ void RA3AIPlayer::noticeStrike( const Coord3D &at, Real radius )
 	m_nextDodge = 0;
 }
 
+/// GGC_RA3_AI_RED_ALERT_OLD=1, and the other games: RA3AIPowersOld.inl
+static Bool redAlertAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_RED_ALERT_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// GGC_RA3_AI_PROTOCOL_OLD=1, and the other games: a look every five seconds, a protocol the data have twice is one with both weights
+static Bool protocolsAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_PROTOCOL_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::updatePowers()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if (now >= m_nextProtocols)
+	if (protocolsAsOriginal() ? now >= 10 : now >= m_nextProtocols)
 	{
 		m_nextProtocols = now + PROTOCOL_FRAMES;
 		buyProtocols();
@@ -548,12 +562,12 @@ void RA3AIPlayer::updatePowers()
 	}
 	if (now >= m_nextRedAlert)
 	{
-		m_nextRedAlert = now + RED_ALERT_FRAMES;
+		m_nextRedAlert = redAlertAsOriginal() ? nextTick(now, LOGICFRAMES_PER_SECOND) : now + RED_ALERT_FRAMES;
 		updateRedAlert();
 	}
 }
 
-//-------------------------------------------------------------------------------------------------
+/// (88BF30, 886540, E1) as soon as it can pay for one: of the PowerChoices it has not got, may have and can pay for one is drawn by their weights
 void RA3AIPlayer::buyProtocols()
 {
 	RA3PlayerTechManager *tm = m_player ? RA3Player::techManagerOf(m_player) : nullptr;
@@ -573,7 +587,7 @@ void RA3AIPlayer::buyProtocols()
 				continue;
 			Bool known = FALSE;
 			for (auto &p : m_protocols)
-				if (p.first == tech)
+				if (p.first == tech && !protocolsAsOriginal())
 				{
 					p.second += c.weight;
 					known = TRUE;
@@ -600,7 +614,7 @@ void RA3AIPlayer::buyProtocols()
 	for (size_t i = 0; i < can.size(); ++i)
 	{
 		pick -= can[i].second;
-		if (pick <= 0.0f)
+		if (protocolsAsOriginal() ? pick < 0.0f : pick <= 0.0f)
 		{
 			chosen = i;
 			break;
@@ -1406,61 +1420,86 @@ void RA3AIPlayer::usePlayerPowers()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// what he has of a registered set, by their kinds
+static void countSet( RA3ConquerMetrics::Army &army, Int player, Int set )
+{
+	for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(player, set))
+		if (const Object *obj = TheGameLogic->findObjectByID(id))
+			army.add(obj->getTemplate());
+}
+
+/// (893320 with the types MAIN_BASE and UNDER_ATTACK) one of its main bases is attacked: a building of it was hit in the last second when the
+/// base looked (8C48A0), and that holds for BaseBuilderKeepUnderAttackFlagOnTime. A building is the nearest base's here
+Bool RA3AIPlayer::mainBaseUnderAttack() const
+{
+	if (m_build)
+		return m_build->mainBaseAttacked();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt held = LOGICFRAMES_PER_SECOND +
+		static_cast<UnsignedInt>(m_personality->view.real("BaseBuilderKeepUnderAttackFlagOnTime", 4.0f) * LOGICFRAMES_PER_SECOND);
+	for (const Seen &s : m_seen)
+	{
+		if (s.relation != 8 || !s.obj->isKindOf(KINDOF_STRUCTURE))
+			continue;
+		const BodyModuleInterface *body = s.obj->getBodyModule();
+		const UnsignedInt *hit = body ? body->getLastDamageTimestamp() : nullptr;
+		if (hit == nullptr || *hit == 0 || *hit == 0xffffffff || *hit + held < now)
+			continue;
+		const Object *nearest = nullptr;
+		for (const Object *base : bases())
+			if (nearest == nullptr || distance2(*base->getPosition(), *s.obj->getPosition()) < distance2(*nearest->getPosition(), *s.obj->getPosition()))
+				nearest = base;
+		if (nearest != nullptr && isYard(nearest))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/** (895D70 from 8CC130, E1 and E2; each second) RedAlertAttackTime after it began to lose it calls the red alert. It is losing while its threat is at the red level and a main base of its
+	* is under attack and, against the enemy it goes for first (his units; its own and its base defenses), it would be destroyed in less than
+	* RedAlertPowerAdvantage of the time it needs, its income a second is below RedAlertIncome, and it has RedAlertProductionBuildings unit factories
+	* or more. A look without: from the beginning again. Its units are given no order. m_redAlertFrame (+24): since when */
 void RA3AIPlayer::updateRedAlert()
 {
-	if (m_campaignMode && RA3AI::campaignSkirmishAINew())
+	if (!redAlertAsOriginal())
+	{
+		updateRedAlertOld();
+		return;
+	}
+	if (m_campaignMode && RA3AI::campaignSkirmishAINew())		// (612D40's game modes 5 to 8)
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	const RA3AI::Personality &p = *m_personality;
+	const Sage::XmlView &p = m_personality->view;
 	look();
-	if (m_redAlertFrame == 0)
+	const Player *enemy = firstEnemy();
+	Bool losing = FALSE;
+	// (83BD70: the level of threat, +20, the red one, and no alert yet, +28)
+	const RA3RedAlertManager *alerts = RA3Player::of(m_player)->getRA3RedAlertManager();
+	if (alerts != nullptr && alerts->getThreatLevel() == 2 && !alerts->isRedAlertActive() && mainBaseUnderAttack())
 	{
-		if (!m_openingDone || RA3Player::of(m_player)->isRA3RedAlert())
+		using namespace RA3GlobalSettings1C;
+		if (enemy == nullptr)
 			return;
-		// weak, no income, (almost) nothing to make anything with
-		RA3AI::Heuristic all;
-		const Real mine = power(TRUE, all), theirs = power(FALSE, all);
-		const Real advantage = theirs > 0.0f ? mine / theirs : 1.0e9f;
-		const Real income = static_cast<Real>(m_player->getMoney()->getCashPerMinute());
-		// (its factories, construction yards, and its MCVs: yards to be)
-		const ThingTemplate *yard = m_army ? RA3AI::unpacksOf(m_army->mcv).building : nullptr;
-		Int production = 0;
-		for (const Seen &s : m_seen)
-		{
-			if (s.relation != 8)
-				continue;
-			Object *o = s.obj;
-			if (o->isKindOf(KINDOF_STRUCTURE) ? !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
-			                                    (o->isKindOf(KINDOF_FS_FACTORY) || RA3ConstructionQueue::of(o) ||
-			                                     o->getProductionUpdateInterface())
-			                                  : yard && RA3AI::same(RA3AI::unpacksOf(o->getTemplate()).building, yard))
-				++production;
-		}
-		if (advantage >= p.view.real("RedAlertPowerAdvantage", 0.5f) || income >= p.view.real("RedAlertIncome", 50.0f) ||
-		    production >= p.view.integer("RedAlertProductionBuildings", 2))
-			return;
-		RA3Player::of(m_player)->activateRA3RedAlert();
-		if (!RA3Player::of(m_player)->isRA3RedAlert())
-			return;
+		const Int me = m_player->getPlayerIndex(), UNIT_FACTORIES = 35;		// (RegisteredObjectSetId)
+		RA3ConquerMetrics::Army mine, theirs;
+		countSet(mine, me, SET_UNITS);
+		countSet(mine, me, SET_BASE_DEFENSES);
+		countSet(theirs, enemy->getPlayerIndex(), SET_UNITS);
+		const Real winning = RA3ConquerMetrics::timeToKillAll(mine, theirs), destroyed = RA3ConquerMetrics::timeToKillAll(theirs, mine);
+		losing = winning != 0.0f && p.real("RedAlertPowerAdvantage", 0.5f) > destroyed / winning &&
+			p.real("RedAlertIncome", 50.0f) > RA3Player::of(m_player)->getIncomeOfLate() / 90.0f &&
+			static_cast<Int>(playerObjectSet(me, UNIT_FACTORIES).size()) >= p.integer("RedAlertProductionBuildings", 2);
+	}
+	if (!losing)
+		m_redAlertFrame = 0;
+	else if (m_redAlertFrame == 0)
 		m_redAlertFrame = now;
-		if (reportFrames())
-			say("%s: red alert (strength %.2f of the enemies', income %.0f a minute, %d production buildings)", nameOf(m_player),
-			    advantage, income, production);
-		return;
-	}
-	// RedAlertAttackTime on: everything goes for the enemy
-	if (now < m_redAlertFrame + static_cast<UnsignedInt>(p.view.real("RedAlertAttackTime", 15.0f) * LOGICFRAMES_PER_SECOND))
-		return;
-	Int sent = 0;
-	for (Object *u : m_mine)
+	else if (now - m_redAlertFrame > static_cast<UnsignedInt>(p.real("RedAlertAttackTime", 15.0f) * LOGICFRAMES_PER_SECOND))
 	{
-		AIUpdateInterface *ai = u->getAI();
-		if (!ai || !u->isKindOf(KINDOF_CAN_ATTACK) || u->isKindOf(KINDOF_HARVESTER) || u->getContainedBy() || !ai->isIdle() ||
-		    RA3AI::unpacksOf(u->getTemplate()).building)
-			continue;
-		RA3Orders::aiHunt(ai, RA3Orders::ORIGIN_AI_PLAYER, CMD_FROM_AI);
-		++sent;
+		RA3Player::of(m_player)->activateRA3RedAlert();		// (message 575)
+		if (reportFrames())
+			say("%s: red alert", nameOf(m_player));
 	}
-	if (sent && reportFrames())
-		say("%s: red alert: %d units go for the enemy", nameOf(m_player), sent);
 }
+
+#include "RA3AIPowersOld.inl"

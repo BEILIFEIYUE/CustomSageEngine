@@ -48,6 +48,7 @@ public:
 		Coord3D pos;
 		Real health;
 		Real facing = 0.0f;
+		Int layer = 0;		///< 0: not known (an older save)
 	};
 
 	RA3StoreCurrentStateUpdate( Thing *thing, const ModuleData *moduleData );

@@ -34,6 +34,7 @@
 #include "Common/SageSettings/SagePathfindSettings.h"
 #include "GameLogic/RA3PushGame.h"	// (rules 4, M3 commit D2: RA3Push::rules3Up)
 #include "GameLogic/RA3AIData.h"	// (OpenCNC, e4_r28: AIData's WadeWaterDepth / DeepWaterDepth for Red Alert 3's cells)
+#include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (push E change 1: statuses 205 / 60 / 54 / 51)
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 #include "Common/PerfStats.h"
@@ -2639,10 +2640,246 @@ Bool RA3Pathfinder::ra3StampRA3Cell( RA3Cell &c, const Object *obj, Bool bridgeP
 	return TRUE;
 }
 
+/// 694BD0 (E1): a cell given back. Rubble (3), and a crushable obstacle or a wall piece nobody owns, go with any structure near; its own go with it.
+/// TRUE: it changed
+static Bool giveBackCell( RA3Pathfinder::RA3Cell &c, ObjectID id )
+{
+	Bool changed = FALSE;
+	if (c.type == RA3Pathfinder::RA3_TYPE_RUBBLE)
+	{
+		c.type = 0;
+		changed = TRUE;
+	}
+	else if ((c.type == 9 || c.type == 10) && c.owner == INVALID_ID)
+	{
+		c.type = 0;
+		c.flags &= ~(UnsignedInt)RA3Pathfinder::RA3_CELL_PINCHED;
+		changed = TRUE;
+	}
+	if (c.owner == INVALID_ID || c.owner != id)
+		return changed;
+	c.type = 0;
+	c.owner = INVALID_ID;
+	c.ownerBits = 0;
+	return TRUE;
+}
+
+/// 688610 (E1): a cell somebody owns stays, or becomes, his (4, a wall piece's 10); else the type is taken
+static void takeType( RA3Pathfinder::RA3Cell &c, Int type )
+{
+	if (c.owner == INVALID_ID)
+		c.type = (UnsignedByte)type;
+	else if (c.type != 4 && c.type != 9 && c.type != 10)
+		c.type = (c.ownerBits & 4) != 0 ? 10 : 4;
+}
+
+/** 6A8EB0 (E1; its boxes' and circles' samples as below), step by step: no structure, one that can move, a small one, a PHANTOM_STRUCTURE or one more
+	than 20 up (a bridge's piece 30): nothing, neither on nor off. The cells under its shapes (none more than 20 up) become its own, or are given
+	back, and in either case get its SCALEABLE_WALL bit or lose the bit another left (6A8E00). Then its box and a cell more each way:
+	- taken off: every cell given back and read from the terrain again (6891F0: the cliffs 6895E0 put along the deep water do not come back), and
+	  its block's zones made again whatever has changed. The zones' numbers go by that, and a structure's zone is found by its number (68C8E0)
+	- not for a wall's piece: a clear cell with fewer than 2 clear sides is by an obstacle, and one with fewer than 4 clear ones round it, unless
+	  one owner (nobody too) has two of the others: then it goes the way of those under the shapes
+	- nor these: those by an obstacle closed: a CRUSHABLE_BUILDING's own, also when that is just being taken off, as the original has it; else 688610's 5
+	- the clear ones beside a structure's (4) or a crushable obstacle's (9) are by an obstacle.
+	A RING (the Nanoswarm Hive's dome alone) closes only the cells from its inner radius to its outer one: inside, they are left as they are.
+	(There they get 0x20000, 687C50, "in the dome": here RA3EncloseUpdate::domeAt works that out.)
+	Not here: a shape that is not Active, WALK_ON_TOP_OF_WALL: no object of the data has any */
+void RA3Pathfinder::ra3StructureCells( Object *obj, Bool insert )
+{
+	static const Int s_phantom = RA3WeaponStatuses::statusIndex( "PHANTOM_STRUCTURE" );
+	if (!obj->isKindOf( KINDOF_STRUCTURE ) || obj->isMobile() || obj->getGeometryInfo().getIsSmall()
+		|| (s_phantom >= 0 && RA3WeaponStatuses::isOn( obj, s_phantom )))
+		return;
+	const RA3GameObjectTemplate &t = RA3GameObjectTemplate::of( obj->getTemplate() );
+	const Bool bridgePiece = obj->isKindOf( KINDOF_BRIDGE_SEGMENT ) || obj->isKindOf( KINDOF_BRIDGE_ENDCAP );
+	if (obj->getHeightAboveTerrainOrWater() > (bridgePiece ? 30.0f : 20.0f))
+		return;
+	const Bool wallPiece = t.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_WALL_PIECE );
+	const Bool scaleable = insert && t.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_SCALEABLE_WALL );
+	const ObjectID id = obj->getID();
+
+	// 6A8E00
+	const auto touch = [&]( Int X, Int Y )
+	{
+		RA3Cell &c = *ra3CellW( X, Y );
+		const UnsignedInt was = c.flags & RA3_CELL_SCALEABLE;
+		const Bool changed = insert ? ra3StampRA3Cell( c, obj, bridgePiece, wallPiece ) : giveBackCell( c, id );
+		if (scaleable)
+			c.flags |= RA3_CELL_SCALEABLE;
+		else
+			c.flags &= ~(UnsignedInt)RA3_CELL_SCALEABLE;
+		if (changed || (c.flags & RA3_CELL_SCALEABLE) != was)
+			ra3ZoneMarkCell( X, Y );
+	};
+
+	// the cells under its shapes, each once; the map's last column and row never (sic)
+	std::vector<ICoord2D> under;
+	const auto addCell = [&]( Int X, Int Y )
+	{
+		for (const ICoord2D &one : under)
+			if (one.x == X && one.y == Y)
+				return;
+		const ICoord2D at = { X, Y };
+		under.push_back( at );
+		if (X >= 0 && Y >= 0 && X < m_ra3X1 && Y < m_ra3Y1 && ra3In( X, Y ))
+			touch( X, Y );
+	};
+	const Coord3D where = *obj->getPosition();
+	const Real facing = obj->getOrientation();
+	const GeometryInfo &geom = obj->getGeometryInfo();
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf( geom );
+	const size_t count = shapes != nullptr ? shapes->size() : 1;
+	const Bool entire = t.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CLASSIFY_ENTIRE_FOOTPRINT );
+	// GGC_RA3_STAMP_RING_OLD=1: a RING is a full circle, as before
+	const RA3EncloseUpdate *dome = ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_STAMP_RING_OLD") ) ? nullptr : RA3EncloseUpdate::of( obj );
+	const Real inner = dome != nullptr ? dome->ringInner() * 0.05f : 0.0f;
+	Region2D whole;
+	for (size_t k = 0; k < count; ++k)
+	{
+		GeometryInfo shape = geom;
+		Coord3D at = where;
+		if (shapes != nullptr)
+			RA3GeometryInfo::placeShape( geom, k, where, facing, shape, at );
+		Region2D box;
+		shape.get2DBounds( at, facing, box );
+		if (k == 0)
+			whole = box;
+		whole.lo.x = std::min( whole.lo.x, box.lo.x );
+		whole.lo.y = std::min( whole.lo.y, box.lo.y );
+		whole.hi.x = std::max( whole.hi.x, box.hi.x );
+		whole.hi.y = std::max( whole.hi.y, box.hi.y );
+		if (shapes != nullptr && (*shapes)[k].z > 20.0f)
+			continue;
+		const Real major = shape.getMajorRadius(), minor = shape.getMinorRadius();
+		if (shape.getGeomType() == GEOMETRY_BOX)
+		{
+			// a sample every 2 units along both its sides; unless CLASSIFY_ENTIRE_FOOTPRINT only one near its cell's middle counts (68CEB0)
+			const Real c = (Real)cos( facing ), s = (Real)sin( facing );
+			const Int along = (Int)ceilf( major ), across = (Int)ceilf( minor );
+			Real rowX = at.x - major * c - minor * s, rowY = minor * c + at.y - major * s;
+			for (Int j = 0; j < across; ++j, rowX += 2.0f * s, rowY -= 2.0f * c)
+			{
+				Real x = rowX, y = rowY;
+				for (Int i = 0; i < along; ++i, x += 2.0f * c, y += 2.0f * s)
+				{
+					const Real cellX = x * 0.05f, cellY = y * 0.05f;
+					if (entire || ((Int)(cellX + 0.35f) == (Int)(cellX - 0.35f) && (Int)(cellY + 0.35f) == (Int)(cellY - 0.35f)))
+						addCell( (Int)cellX, (Int)cellY );
+				}
+			}
+			continue;
+		}
+		// a round one: the cells whose middle is no further from its own than its radius and 0.4 of a cell
+		const Real r = major * 0.05f + 0.4f, midX = at.x * 0.05f, midY = at.y * 0.05f;
+		const Int firstX = (Int)((at.x - major) * 0.05f + 0.5f) - 1, firstY = (Int)((at.y - major) * 0.05f + 0.5f) - 1;
+		const Int endX = (Int)((Real)firstX + r * 2.0f + 2.0f), endY = (Int)((Real)firstY + r * 2.0f + 2.0f);
+		for (Int Y = firstY; Y < endY; ++Y)
+			for (Int X = firstX; X < endX; ++X)
+			{
+				const Real dx = (Real)X + 0.5f - midX, dy = (Real)Y + 0.5f - midY;
+				const Real away = dx * dx + dy * dy;
+				if (away <= r * r && (inner <= 0.0f || away > inner * inner))
+					addCell( X, Y );
+			}
+	}
+
+	const Int x0 = std::max( m_ra3X0, -1 - (Int)(whole.lo.x * -0.05f) ), y0 = std::max( m_ra3Y0, -1 - (Int)(whole.lo.y * -0.05f) );
+	const Int x1 = std::min( m_ra3X1, (Int)ceilf( whole.hi.x * 0.05f ) + 1 ), y1 = std::min( m_ra3Y1, (Int)ceilf( whole.hi.y * 0.05f ) + 1 );
+	const auto each = [&]( auto what )
+	{
+		for (Int Y = y0; Y <= y1; ++Y)
+			for (Int X = x0; X <= x1; ++X)
+				what( X, Y, *ra3CellW( X, Y ) );
+	};
+	if (!insert)
+		each( [&]( Int X, Int Y, RA3Cell &c )
+		{
+			giveBackCell( c, id );
+			// 6891F0
+			c.flags &= ~(UnsignedInt)RA3_CELL_PINCHED;
+			takeType( c, c.base != 2 && (c.type == 4 || c.type == 10) ? c.type : c.base );
+			ra3ZoneMarkCell( X, Y );
+		} );
+	if (!wallPiece)
+	{
+		each( [&]( Int X, Int Y, RA3Cell &c )
+		{
+			c.flags &= ~(UnsignedInt)RA3_CELL_PINCHED;
+			if (c.type != 0)
+				return;
+			Int clear = 0, clearSides = 0, others = 0;
+			ObjectID owners[8];
+			for (Int i = X - 1; i <= X + 1; ++i)
+				for (Int j = Y - 1; j <= Y + 1; ++j)
+				{
+					const RA3Cell *n = i == X && j == Y ? nullptr : ra3Cell( i, j );
+					if (n == nullptr)
+						continue;
+					if (n->type != 0)
+						owners[others++] = n->owner;
+					else
+					{
+						++clear;
+						if (i == X || j == Y)
+							++clearSides;
+					}
+				}
+			if (clearSides >= 2)
+			{
+				if (clear >= 4)
+					return;
+				std::sort( owners, owners + others );
+				if (std::adjacent_find( owners, owners + others ) != owners + others)
+				{
+					touch( X, Y );
+					return;
+				}
+			}
+			c.flags |= RA3_CELL_PINCHED;
+		} );
+		const Bool crushable = t.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CRUSHABLE_BUILDING );
+		each( [&]( Int X, Int Y, RA3Cell &c )
+		{
+			if (c.type != 0 || (c.flags & RA3_CELL_PINCHED) == 0)
+				return;
+			if (crushable)
+				ra3StampRA3Cell( c, obj, bridgePiece, wallPiece );
+			else
+				takeType( c, 5 );
+			c.flags &= ~(UnsignedInt)RA3_CELL_PINCHED;
+			ra3ZoneMarkCell( X, Y );
+		} );
+	}
+	each( [&]( Int X, Int Y, RA3Cell &c )
+	{
+		if (c.type != 0)
+			return;
+		static const Int SIDE_X[4] = { -1, 0, 0, 1 }, SIDE_Y[4] = { 0, -1, 1, 0 };
+		for (Int k = 0; k < 4; ++k)
+		{
+			const RA3Cell *n = ra3Cell( X + SIDE_X[k], Y + SIDE_Y[k] );
+			if (n != nullptr && (n->type == 4 || n->type == 9))
+			{
+				c.flags |= RA3_CELL_PINCHED;
+				return;
+			}
+		}
+	} );
+}
+
 void RA3Pathfinder::ra3ClassifyObject( Object *obj, Bool insert )
 {
 	if (m_ra3Cells.empty() || obj == nullptr)
 		return;
+	// GGC_RA3_STAMP_STEPS_OLD=1 (each of the switches of the old way too, and Command & Conquer 3's games): as before, below
+	if (ra3StampRulesOn() && !ra3PinchStampOld() && !ra3PinchWallPieceOld() && !ra3PinchPass1Old() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_STAMP_STEPS_OLD") )
+		&& !obj->isKindOf( KINDOF_PROJECTILE )
+		&& !RA3GameObjectTemplate::of( obj->getTemplate() ).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_DO_NOT_CLASSIFY ))
+	{
+		ra3StructureCells( obj, insert );
+		return;
+	}
 	const ThingTemplate *t = obj->getTemplate();
 	// 6A8EB0's gates: no projectile, nothing DO_NOT_CLASSIFY; a fence (FenceWidth, not WALK_ON_TOP_OF_WALL nor
 	// DEFENSIVE_WALL) stamps its cells along it by 6A8BC0 -> 6A7900 (not done here: no template of Red Alert 3's has a FenceWidth); a structure
@@ -2692,8 +2929,7 @@ void RA3Pathfinder::ra3ClassifyObject( Object *obj, Bool insert )
 	const Int hy = std::min( m_ra3Y1, (Int)ceilf( bounds.hi.y / RA3_CELL_UNITS ) + 1 );
 	if (lx > hx || ly > hy)
 		return;
-	// OpenCNC (e6_r30; r30 B 30.2.4: 688ED0 from 6A8EB0 / 6A8E00, "only when a cell really changed") a cell of the range whose
-	// type or 0x400000 changed here: its block's zones made again before the next frame's searches
+	// OpenCNC (e6_r30; r30 B 30.2.4) ours, not what 6A8EB0 does (ra3StructureCells): a cell of the range whose type or 0x400000 changed here: its block's zones made again before the next frame's searches
 	struct RA3ZoneWatch
 	{
 		RA3Pathfinder *pf;
@@ -4921,6 +5157,66 @@ void RA3Pathfinder::adjustExitPoint( Object *obj, const PathfindLocoProps &locom
 		adjustGoalNearestRA3( obj, locomotorSet, dest );	// (none: dest as it was)
 	else
 		adjustToPossibleDestination( obj, locomotorSet, dest );
+}
+
+/** 6ACAF0 (E1): where one that gets out goes. dest stays when the ground there is joined to the cell it is on (693E50, 68C950; on a structure's
+	cell: to the ground that would be there, 68C8E0) and it fits there, nobody's place taken (6AC440). Else the cells round it in laps, 1 to the
+	right, 1 up, 2 left, 2 down, 3 right and so on, MaxCellsAdjustToPossibleDestination of them (whole laps): the first such one of that very layer
+	that is no structure's nor impassable. As there: the point of each joined cell looked at goes into dest at once, so when none will do dest is
+	the last of them, not what was asked. GGC_RA3_POSSIBLE_DEST_OLD=1: adjustExitPoint */
+Bool RA3Pathfinder::ra3PossibleDestination( Object *obj, const PathfindLocoProps &locomotorSet, Coord3D *dest )
+{
+	if (m_ra3Cells.empty() || !ra3Search23( GGC_LOGIC_ENV("GGC_RA3_POSSIBLE_DEST_OLD") ))
+	{
+		adjustExitPoint( obj, locomotorSet, dest );
+		return TRUE;
+	}
+	LocomotorSurfaceTypeMask surfaces = 0;
+	UnsignedInt mask = 0;
+	Int cls = 0;
+	Bool human = FALSE;
+	if (obj->getAI() == nullptr || ra3ReachSurfaces( obj, nullptr, surfaces, mask, cls, human ) != 0)
+		return FALSE;
+	const Bool odd = (ra3FootprintN( obj ) & 1) != 0;
+	Int X = ra3G20CellOf( dest->x, odd ), Y = ra3G20CellOf( dest->y, odd );	// (68D060)
+	if (!ra3In( X, Y ))
+		return FALSE;
+	const Int layer = ra3LayersActive() ? ra3PointLayer( *dest ) : 1;
+	const Coord3D *at = obj->getPosition();
+	const RA3Cell *start = ra3CellL( (Int)obj->getLayer(), std::max( m_ra3X0, std::min( m_ra3X1, (Int)(at->x * 0.05f) ) ),
+		std::max( m_ra3Y0, std::min( m_ra3Y1, (Int)(at->y * 0.05f) ) ) );	// (68F0B0)
+	if (start == nullptr)
+		return FALSE;
+	const auto joined = [&]( Int zone ) { return zone < 0 ? 0 : ra3ZoneRootH( 1, cls, zone, human ); };	// (692270)
+	const Bool onStructure = start->type == 4;
+	Int mine = joined( start->zone );
+	if (onStructure)
+		mine = joined( ra3ZoneTZ( mine, mask ) );
+	const RA3Cell *there = ra3CellL( layer, X, Y );
+	if (mine == (there != nullptr ? joined( there->zone ) : 0) && ra3G20Fit( obj, X, Y, layer ))
+		return TRUE;
+	static const Int WAY_X[4] = { 1, 0, -1, 0 }, WAY_Y[4] = { 0, 1, 0, -1 };
+	Int left = SagePathfindSettings::get().m_maxCellsAdjustToPossibleDestination;
+	for (Int side = 1; left > 0; side += 2)
+		for (Int way = 0; way < 4; ++way)
+			for (Int i = 0; i < side + way / 2; ++i)
+			{
+				--left;
+				X += WAY_X[way];
+				Y += WAY_Y[way];
+				const RA3Cell *c = ra3In( X, Y ) ? ra3CellL( layer, X, Y ) : nullptr;
+				if (c == nullptr || c->layer != layer || c->type == 4 || c->type == 5 || (human && (c->flags & RA3_CELL_HUMAN_CLOSED) != 0))
+					continue;
+				Int zone = joined( c->zone );
+				if (onStructure)
+					zone = ra3ZoneTZ( zone, mask );
+				if (zone != mine)
+					continue;
+				*dest = ra3Spot20Point( obj, X, Y, layer );
+				if (ra3G20Fit( obj, X, Y, layer ))
+					return TRUE;
+			}
+	return FALSE;
 }
 
 Bool RA3Pathfinder::ra3PointObstructed( const Coord3D &p ) const

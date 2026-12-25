@@ -932,7 +932,8 @@ void Object::setGeometryInfo(const GeometryInfo& geom)
 void Object::setGeometryInfoZ( Real newZ )
 {
 	// A Z change only does not need to un/register with the PartitionManager
-	m_geometryInfo.setMaxHeightAbovePosition( newZ );
+	if (!(m_extension && m_extension->changeHeight( newZ )))
+		m_geometryInfo.setMaxHeightAbovePosition( newZ );
 
 	if (m_drawable)
 		m_drawable->reactToGeometryChange();
@@ -4459,6 +4460,11 @@ void Object::xfer( Xfer *xfer )
 	xfer->xferVersion( &version, currentVersion );
 	if (version >= 13)
 		ObjectExtension::attach(this);
+	if (m_extension)
+	{
+		m_extension->xferObject(xfer, version);
+		return;
+	}
 
 	// object ID
 	ObjectID id = getID();
@@ -4666,10 +4672,7 @@ void Object::xfer( Xfer *xfer )
 		TheRadar->removeObject( this );
 
 	// experience tracker
-	if (Snapshot *experience = m_extension ? m_extension->getExperienceSnapshot() : nullptr)
-		xfer->xferSnapshot( experience );
-	else
-		xfer->xferSnapshot( m_experienceTracker );
+	xfer->xferSnapshot( m_experienceTracker );
 
 	//
 	// we do not need to do anything with our m_containedBy pointer, the post process
@@ -4701,8 +4704,6 @@ void Object::xfer( Xfer *xfer )
 
 	// upgrades completed
 	xfer->xferUpgradeMask( &m_objectUpgradesCompleted );
-	if (version >= 13)
-		m_extension->xferUpgrades( xfer );
 
 	// original team name
 	xfer->xferAsciiString( &m_originalTeamName );
@@ -4914,8 +4915,6 @@ void Object::xfer( Xfer *xfer )
 	else
 		m_isReceivingDifficultyBonus = FALSE;
 
-	if (version >= 13)
-		xfer->xferSnapshot(m_extension);
 
 }
 

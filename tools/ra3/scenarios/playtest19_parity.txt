@@ -85,7 +85,7 @@ faction: Allies Soviet
 
 # Check #38 at frame 35 (Vehicle unmoved in d, thrown in o; Infantry thrown in both!)
 35: ifr4new GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD expect tank_res moved = 0
-35: ifr4old GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD expect tank_res moved > 10
+35: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD expect tank_res moved > 10
 35: expect inf_res moved > 10
 36: pk_veh stop
 36: pk_inf stop

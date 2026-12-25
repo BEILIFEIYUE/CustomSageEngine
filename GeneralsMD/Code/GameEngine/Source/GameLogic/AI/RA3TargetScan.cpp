@@ -292,6 +292,8 @@ Object *RA3TargetScan::findInArea( const Object *me, const AttackPriorityInfo *p
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Only the looks of before RA3TargetRecord and the guard machines of before RA3FsmTable ask. The original's look (836A80, E1) goes 6FCA80, its vision
+/// range, far, in a container too: RA3TargetRecord's does so
 Real RA3TargetScan::vision( const Object *obj, Int factors )
 {
 	if (!on())

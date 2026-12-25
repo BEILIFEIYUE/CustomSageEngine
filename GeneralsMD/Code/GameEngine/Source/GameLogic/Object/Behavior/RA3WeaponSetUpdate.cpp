@@ -32,6 +32,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameNetwork/NetworkDefs.h"
 #include "GameLogic/RA3GameLogic.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 namespace
 {
@@ -236,6 +237,9 @@ UpdateSleepTime RA3WeaponSetUpdate::update()
 	if (!m_runsWeapons)
 		return UPDATE_SLEEP_FOREVER;
 	Object *obj = getObject();
+	RA3WeaponSet::of( obj ).ra3RunWeapons( obj );
+	if (obj->isDestroyed())
+		return UPDATE_SLEEP_NONE;
 	RA3GameLogic::get()->runFireRoundOf( obj );
 	if (!obj->isDestroyed())
 		RA3ObjectExtension::lookAtWeaponsOf( obj );

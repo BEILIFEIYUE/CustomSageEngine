@@ -159,6 +159,10 @@ public:
 
 	virtual void onDie( const DamageInfo *damageInfo ) override;
 
+	static Bool leavesLate();
+	static void noteLeftYard( const Object *yard, const AsciiString &queueType );
+	static void settleQueues();		///< 771BF0, once a frame
+
 protected:
 	void addToProductionQueue( RA3ProductionEntry *production );
 	void removeFromProductionQueue( RA3ProductionEntry *production );
@@ -171,7 +175,10 @@ protected:
 	Bool doorStandsOpenFor( Int exitDoor, UnsignedInt now );
 
 	static RA3ProductionEntry *after( const RA3ProductionEntry *entry ) { return static_cast<RA3ProductionEntry *>( entry->m_next ); }
-	void dropEntry( RA3ProductionEntry *entry ) { removeFromProductionQueue( entry ); deleteInstance( entry ); }
+	void dropEntry( RA3ProductionEntry *entry );
+	void unlinkEntry( RA3ProductionEntry *entry );
+	void settleOne( ExitDoorType door );
+	void tellFinished( const RA3ProductionEntry *entry );
 	Bool isQueueFull() const { return m_productionCount >= (UnsignedInt)getRA3ProductionUpdateModuleData()->m_maxQueueEntries; }	///< 6DA700
 	Bool looksAtWork() const;
 	Bool isAffectedBy( const RA3UpgradeTemplate *upgrade ) const;

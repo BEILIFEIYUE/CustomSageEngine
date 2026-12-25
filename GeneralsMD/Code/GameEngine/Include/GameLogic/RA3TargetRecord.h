@@ -83,6 +83,7 @@ public:
 	void giveNone();							///< 831880 without one: what it picked stays
 	void givePlace( const Coord3D &place );		///< (76EA80: +112 1, +116)
 	void drop();								///< 835720: given and picked
+	void forgetLast() { m_lastGiven = INVALID_ID; }	///< 7F2C40: whom it was given last is no longer its first choice
 	void open( Bool always, Bool attackMoving );	///< 836840: whether it may pick (HOLD_FIRE: only while it attack-moves)
 	Bool isOpen() const { return m_open && !m_openAttackMoving; }
 
@@ -104,6 +105,7 @@ public:
 	Bool isInArc( const Object *target ) const { return inArc( target ); }		///< 7F2940
 	/// (837270) the first of these, in its order, that is a target at all; they are left in that order
 	Object *firstOf( std::vector<Object *> &among ) const;
+	Bool takes( const Object *target ) const { return acceptable( target ); }
 
 	void xfer( Xfer *xfer );
 

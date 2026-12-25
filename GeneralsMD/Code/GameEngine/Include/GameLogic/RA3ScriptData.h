@@ -210,6 +210,8 @@ public:
 	Bool m_sequentialOnUnit = TRUE;
 	AsciiString m_sequentialTarget;
 	Int m_event = -1;				///< getEvent
+	UnsignedInt m_number = 0;		///< the how manieth of all that were read
+	AsciiString m_conditionTeam;	///< (its +64) a team its conditions name: they are asked for each there is of it (0x57F610, 0x594FC0)
 	std::unique_ptr<RA3ScriptOrCondition> m_or;
 	std::unique_ptr<RA3ScriptAction> m_action;
 	std::unique_ptr<RA3ScriptAction> m_falseAction;
@@ -257,6 +259,8 @@ public:
 	void addGroup(std::unique_ptr<RA3ScriptGroup> group);
 	/// (5AF830, 599730) all of it once more, as it is now
 	std::unique_ptr<RA3ScriptList> copy() const;
+	/// (5AEC90, 58BB70) the other's behind its own; of two of a name, scripts or groups, wherever they are, the other's stays
+	void join(std::unique_ptr<RA3ScriptList> other);
 
 	/// PlayerScriptsList: userData is a std::vector<std::unique_ptr<RA3ScriptList>>, one per player of the map
 	static Bool ParsePlayerScriptsList(DataChunkInput &file, DataChunkInfo *info, void *userData);

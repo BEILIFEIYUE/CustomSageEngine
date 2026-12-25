@@ -87,16 +87,16 @@ void RA3AudioLoopUpgrade::stopSound()
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/// (6DB720, E1) the one that still plays ends, its own begins. (KillAfterMS: nothing in Red Alert 3's data has it)
 void RA3AudioLoopUpgrade::upgradeImplementation()
 {
-	const RA3AudioLoopUpgradeModuleData *d = getRA3AudioLoopUpgradeModuleData();
 	stopSound();
-	if (!d->m_soundToPlay.isEmpty() && TheAudio)
-	{
-		AudioEventRTS ev(d->m_soundToPlay, getObject()->getID());
-		ev.setPosition(getObject()->getPosition());
-		m_playingHandle = TheAudio->addAudioEvent(&ev);
-	}
+	const AsciiString &sound = getRA3AudioLoopUpgradeModuleData()->m_soundToPlay;
+	if (TheAudio == nullptr || sound.isEmpty())
+		return;
+	AudioEventRTS loop(sound, getObject()->getID());
+	m_playingHandle = TheAudio->addAudioEvent(&loop);
 }
 
 void RA3AudioLoopUpgrade::undoUpgrade()

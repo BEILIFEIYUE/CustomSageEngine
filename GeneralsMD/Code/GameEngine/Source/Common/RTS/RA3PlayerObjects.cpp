@@ -20,6 +20,8 @@
 // Desc: Red Alert 3's player (RA3Player.h): his start, his objects and teams, his end
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3RedAlertManager.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/PlayerList.h"
@@ -67,10 +69,11 @@ static Bool isNew( const char *old )
 }
 
 //=============================================================================
-/** (8562F0, E1) his template, his names, whether a skirmish side has his faction, his colours, a human or a computer with its
-	* difficulty, the teams of his skirmish side, the managers, no relations nor attackers, his money, no squads.
-	* The names of the skirmish side's teams are still the ones from before: the original keeps them, but for "team<Side>", which
-	* becomes "team<Player>", and tells them apart by their owner; our TeamFactory knows a team by its name only */
+/** (8562F0, E1) his template, his names, whether a skirmish side has his faction (844A70: his very template), his colours, a human or a
+	* computer with its difficulty (the game's, when his side says none), the managers, no relations nor attackers, his money, no squads. The
+	* teams and the scripts of his skirmish side: RA3GameLogic's giveSkirmishSides, before there are players.
+	* Not here: playerRadarColor (+132, which only the radar's picture of a bridge asks for, A98E70), playerFactionIcon (+4672), and the place of
+	* his Player_N_Start (+4900), which ours looks up when it is asked for */
 void RA3Player::initFromDict( const Dict *d )
 {
 	const PlayerTemplate *pt = ThePlayerTemplateStore->findPlayerTemplate( NAMEKEY( d->getAsciiString( TheKey_playerFaction ) ) );
@@ -82,6 +85,7 @@ void RA3Player::initFromDict( const Dict *d )
 	m_playerName = pname;
 	m_playerNameKey = NAMEKEY( pname );
 
+	const Bool teamsAreGiven = GameLogicExtension::current().ownsSlotTeams();	// (giveSkirmishSides; else the way before it)
 	Bool exists;
 	Int skirmishNdx = -1;
 	if (d->getBool( TheKey_playerIsSkirmish, &exists ))
@@ -90,7 +94,7 @@ void RA3Player::initFromDict( const Dict *d )
 		{
 			const AsciiString faction = TheSidesList->getSkirmishSideInfo( i )->getDict()->getAsciiString( TheKey_playerFaction );
 			const PlayerTemplate *spt = ThePlayerTemplateStore->findPlayerTemplate( NAMEKEY( faction ) );
-			if (spt && spt->getSide() == getSide())
+			if (spt && (teamsAreGiven ? spt == pt : spt->getSide() == getSide()))
 			{
 				skirmishNdx = i;
 				break;
@@ -109,14 +113,14 @@ void RA3Player::initFromDict( const Dict *d )
 		setPlayerType( PLAYER_COMPUTER, skirmishNdx >= 0 );
 
 	m_mpStartIndex = d->getInt( TheKey_multiplayerStartIndex, &exists );
-	if (skirmishNdx >= 0)
+	if (skirmishNdx >= 0 || teamsAreGiven)
 	{
 		const Int given = d->getInt( TheKey_skirmishDifficulty, &exists );
 		if (m_ai)
 			m_ai->setAIDifficulty( exists ? (GameDifficulty)given : TheScriptEngine->getGlobalDifficulty() );
-		if (!GameLogicExtension::current().ownsSlotTeams())
-			takeSkirmishTeams( skirmishNdx, pname );
 	}
+	if (skirmishNdx >= 0 && !teamsAreGiven)
+		takeSkirmishTeams( skirmishNdx, pname );
 
 	deleteInstance(m_resourceGatheringManager);
 	m_resourceGatheringManager = newInstance(ResourceGatheringManager);
@@ -153,7 +157,8 @@ void RA3Player::initFromDict( const Dict *d )
 }
 
 //=============================================================================
-/// (8562F0, E1) his own teams go, those of the skirmish side come, his
+/// (GGC_RA3_SIDES_OLD=1, and the other games) his own teams go, those of the skirmish side come, each with his place's number behind its name and its
+/// scripts'. Red Alert 3's own way: RA3GameLogic's giveSkirmishSides
 void RA3Player::takeSkirmishTeams( Int skirmishNdx, const AsciiString &pname )
 {
 	const AsciiString sideName = TheSidesList->getSkirmishSideInfo( skirmishNdx )->getDict()->getAsciiString( TheKey_playerName );
@@ -295,6 +300,19 @@ void RA3Player::addLastingParalysis( const Object *building, const WeaponObjectF
 	m_ra3LastingParalysis.push_back( LastingParalysis{ building->getTemplate()->getName(), units, until } );
 }
 
+/// GGC_RA3_SPY_DARK_OLD=1: what he gets meanwhile is stopped but does not show it, and one without energy is not told apart
+static Bool lateOnesShow()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SPY_DARK_OLD" ) );
+}
+
+/// (7B4770, E1)
+void RA3Player::addLastingDark( const Object *building, const WeaponObjectFilter *structures, UnsignedInt until )
+{
+	if (lateOnesShow())
+		m_ra3LastingParalysis.push_back( LastingParalysis{ building->getTemplate()->getName(), structures, until, TRUE } );
+}
+
 /** (84A020 -> 7B4A30, E1) what joins him while a spy's paralysis lasts (its kinds 6 and 7) stops as long as the others, unless it is stopped for
 	* longer already; what is over leaves the list. GGC_RA3_LASTING_PARALYSIS_OLD=1: only those he had when the spy went in.
 	* (Its kind 4, the energy's: the status 0x1B3 only, INFILTRATED_ENERGY's display) */
@@ -312,8 +330,18 @@ void RA3Player::applyLastingEffects( Object *joined )
 			m_ra3LastingParalysis.erase( m_ra3LastingParalysis.begin() + i );
 			continue;
 		}
-		if (effect.units != nullptr && effect.units->matches( joined, nullptr ) && joined->getDisabledUntil( stopped ) < effect.until)
+		// (7B4A30, E1) it shows for as long as is left
+		const Bool taken = effect.units != nullptr && effect.units->matches( joined, nullptr );
+		const UnsignedInt left = effect.until > now ? effect.until - now : 0;
+		if (effect.dark)
 		{
+			if (taken && left > 0)
+				RA3Scripts::setBuildingState( joined, "INFILTRATED_ENERGY", left );
+		}
+		else if (taken && joined->getDisabledUntil( stopped ) < effect.until)
+		{
+			if (left > 0 && lateOnesShow())
+				RA3Scripts::setBuildingState( joined, "INFILTRATED_DISABLE", left );
 			joined->setDisabledUntil( stopped, effect.until );
 			if (stopped != DISABLED_PARALYZED && joined->isKindOf( KINDOF_AIRCRAFT ))
 				joined->kill();		// (7B4A30)
@@ -323,8 +351,9 @@ void RA3Player::applyLastingEffects( Object *joined )
 }
 
 /// the filter of a template's paralysing infiltration
-static const WeaponObjectFilter *paralysisFilterOf( const AsciiString &building )
+static const WeaponObjectFilter *paralysisFilterOf( const AsciiString &building, Bool &dark )
 {
+	dark = FALSE;
 	const ThingTemplate *tt = TheThingFactory->findTemplate( building );
 	const ModuleInfo *modules = tt ? &tt->getBehaviorModuleInfo() : nullptr;
 	for (Int i = 0; modules != nullptr && i < modules->getCount(); ++i)
@@ -335,6 +364,11 @@ static const WeaponObjectFilter *paralysisFilterOf( const AsciiString &building 
 				return &d->m_units;
 			if (d->m_effect == RA3InfiltratorContainModuleData::VISION_UNITS)
 				return &d->m_structures;
+			if (d->m_effect == RA3InfiltratorContainModuleData::ENERGY)
+			{
+				dark = TRUE;
+				return &d->m_structures;
+			}
 		}
 	return nullptr;
 }
@@ -350,7 +384,7 @@ void RA3Player::xferLastingEffects( Xfer *xfer )
 		xfer->xferAsciiString( &effect.building );
 		xfer->xferUnsignedInt( &effect.until );
 		if (xfer->getXferMode() == XFER_LOAD)
-			effect.units = paralysisFilterOf( effect.building );
+			effect.units = paralysisFilterOf( effect.building, effect.dark );
 	}
 }
 
@@ -360,6 +394,11 @@ void RA3Player::onStructureCreated( Object *builder, Object *structure )
 {
 	Player::onStructureCreated( builder, structure );
 	applyLastingEffects( structure );
+	if (m_ra3RedAlertManager)
+	{
+		m_ra3RedAlertManager->onStructureCreated( structure );		// (842660)
+		m_ra3RedAlertManager->onObjectCreated( structure );
+	}
 }
 
 //=============================================================================
@@ -377,6 +416,8 @@ void RA3Player::onUnitCreated( Object *factory, Object *unit )
 	SkirmishAI *skirmish = m_skirmishAI;
 	if (skirmish)
 		skirmish->onUnitProduced( factory, unit );
+	if (m_ra3RedAlertManager)
+		m_ra3RedAlertManager->onObjectCreated( unit );		// (83C6A0)
 	applyLastingEffects( unit );
 }
 
@@ -422,7 +463,7 @@ template <typename Act>
 static void forEachTeam( const Player::PlayerTeamList &protos, Act act )
 {
 	for (TeamPrototype *proto : protos)
-		for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !it.done(); it.advance())
+		for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !it.done() && it.cur()->hasPlace(); it.advance())
 			act( it.cur() );
 }
 
@@ -506,10 +547,10 @@ void RA3Player::noteDeath()
 /** (852670 -> 8460C0, E1) all of his but the KindOf 89 INERT, 132 MOVE_ONLY and 48 IGNORED_IN_GUI, each one's first queue given up while it is
 	* still his (73E2F0; GGC_RA3_TRANSFER_QUEUE_OLD=1: it goes on); his finished upgrades; his money. (Not here: the status 83
 	* INHERITED_FROM_ALLY_TEAM each gets: nothing reads it. +0x125C, how many EMOTION_DISSIDENT ones he has, 8387F0, added to mine: nothing
-	* puts that condition on.) GGC_RA3_TRANSFER_ALL_OLD=1: as before (all but his beacons, and the money) */
+	* puts that condition on; one with the status 65 TEMPORARILY_DEFECTED goes back to its team instead, 7D0A00, as in killTeamOf.) GGC_RA3_TRANSFER_ALL_OLD=1: as before (all but his beacons, and the money) */
 void RA3Player::transferAssetsFromThat( Player *that )
 {
-	Team *mine = getDefaultTeam();
+	Team *mine = getSpareTeam();
 	if (!mine)
 		return;
 	if (isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSFER_ALL_OLD" ) ))

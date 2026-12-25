@@ -405,12 +405,17 @@ void RA3WeaponEffectNugget::land(const RA3WeaponHitContext &hit, Object *victim)
 	if (m_delay != 0)
 	{
 		queue(hit);
+		if (victim != nullptr)
+			afterStrike(hit, victim);
 		return;
 	}
 	if (s_ra3FixIn != nullptr)	// (a delayed nugget is handing on its victims: this one is another's)
 		s_ra3FixNugget = this;
 	if (victim != nullptr)
+	{
 		strikeObject(hit, victim);
+		afterStrike(hit, victim);
+	}
 	else
 		strikePlace(hit);
 }
@@ -686,6 +691,11 @@ void RA3WeaponEffectNugget::fixVictims(const RA3WeaponHitContext &hit, const Coo
 	}
 }
 
+Bool RA3WeaponEffectNugget::isDelivering()
+{
+	return s_ra3FixIn != nullptr;
+}
+
 void RA3WeaponEffectNugget::deliver(const RA3WeaponHitContext &hit, const std::vector<RA3FixedVictim> *fixed) const
 {
 	if (hit.sourceID == INVALID_ID)	// must have a source
@@ -959,9 +969,9 @@ Real ra3TaperedDamage(Real damage, Real taperOff, Real minRadius, Real r, const 
 /// (IDA round 29 C 29.3.1 step 8, E1 dm29.c 551-792) 7BE8D0's DamageArc: a half angle (radians in the data, degrees here)
 /// about the way from the source to the point, its apex the point. A victim on the point (XY squared within 1e-4) always;
 /// else in when cos(its angle) >= cos(DamageArc), DamageArcInverted the other way round; 0.99 x 360 or more: no arc. The
-/// source and the point on one spot (a weapon with DamageDealtAtSelfPosition): the original's next way (req[11] less the
-/// source) is not mapped (STAND-IN), its last one, the source's facing, is taken. No source: in
-Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victim, Real arc, Bool inverted)
+/// source and the point on one spot (a weapon with DamageDealtAtSelfPosition): the way to what it aims at (req[11]), when that is known;
+/// else the source's facing. No source: in
+Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victim, Real arc, Bool inverted, const Coord3D *aim)
 {
 	if (arc >= 0.99f * 360.0f)
 		return TRUE;
@@ -972,6 +982,11 @@ Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victi
 	if (source == nullptr)
 		return TRUE;
 	Real rx = at->x - source->getPosition()->x, ry = at->y - source->getPosition()->y;
+	if (fabs(rx) <= 1.19e-7f && fabs(ry) <= 1.19e-7f && aim != nullptr)
+	{
+		rx = aim->x - source->getPosition()->x;
+		ry = aim->y - source->getPosition()->y;
+	}
 	if (fabs(rx) <= 1.19e-7f && fabs(ry) <= 1.19e-7f)
 	{
 		const Coord3D *dir = source->getUnitDirectionVector2D();
@@ -1095,9 +1110,13 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 			d2 = ra3ShapeDistSqr(victim, pos, d2);
 		return sqrtf(d2);
 	};
+	// (7BE8D0: req[11], what a weapon that hurts round its shooter was fired at) GGC_RA3_ARC_AIM_OLD=1: the way he faces, as before
+	const char *aimOld = GGC_LOGIC_ENV("GGC_RA3_ARC_AIM_OLD");
+	const Bool aims = atSelf && intended != nullptr && RA3WeaponEffectNugget::landsOwn() && !(aimOld != nullptr && aimOld[0] == '1');
+	const Coord3D *aim = aims ? intended->getPosition() : nullptr;
 	auto inTheArc = [&](const Object *victim) -> Bool
 	{
-		return ways.arcNew ? ra3DamageInArc(source, pos, victim, arc, arcInverted) : inArc(source, victim, arc, arcInverted);
+		return ways.arcNew ? ra3DamageInArc(source, pos, victim, arc, arcInverted, aim) : inArc(source, victim, arc, arcInverted);
 	};
 	if (logVictims)
 		fprintf(stderr, "[ra3effects] %s: blast %.1f (test %d) at %.1f %.1f %.1f%s\n", hit.weapon ? hit.weapon->getName().str() : "?",
@@ -1118,6 +1137,11 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 	if (hit.primaryVictimID != INVALID_ID && ways.radius <= 0.0f)
 		return;
 	const Real r = ways.radius < 1.0f ? 1.0f : ways.radius;
+	if (ways.shieldOwner != nullptr)	// (742A60, E1) a shield caught the shot: its owner has it, whatever the nugget takes, and nobody round it
+	{
+		f(ways.shieldOwner, oldDist(ways.shieldOwner), source, creditID, pos);
+		return;
+	}
 	const Real SEARCH_MARGIN = 100.0f;
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(pos, r + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D);
 	MemoryPoolObjectHolder hold(iter);
@@ -1214,14 +1238,10 @@ Bool ra3DelayRecordLog()
 	return on;
 }
 
-/** The objects an effect reaches where a shot lands, and their distance from it: those within `radius` of the hit (from
-	* their bounding spheres, as the engine's weapons), or without a radius the targeted object (a projectile's warhead: the
-	* nearest object it touches, the launcher and the projectile excepted). Then by the weapon's RadiusDamageAffects (the
-	* targeted object always), the filter and the arc about the shooter's facing. (rules 4, e11_dmg) `ways`: the Damage
-	* effect's; with GGC_RA3_RADIUS_TEST_OLD=0 ra3BlastVictims instead (e13_dmgc: also without a radius, the direct hit and
-	* the point hit of 7BE800 / 7BE8D0), with GGC_RA3_DAMAGEARC_OLD=0 the arc ra3DamageInArc */
-void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectFilter &filter, Real arc, Bool arcInverted, const Callback &f,
-	const RA3DamageWays *ways)
+static void reachAll(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectFilter &filter, Real arc, Bool arcInverted, const Callback &f,
+	const RA3DamageWays *ways);
+
+void reachEach(const RA3WeaponHitContext &hit, const std::function<void(const Callback &)> &gather, const Callback &f)
 {
 	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) a delayed run's victims: recorded at the hit; handed on from
 	// the record at the frame (the effect marked: no new search)
@@ -1254,10 +1274,10 @@ void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectF
 					f(victim, dist, src, credit, at);
 					s_ra3RecSlot = nullptr;
 				};
-				forEachVictim(hit, radius, filter, arc, arcInverted, whole, ways);
+				gather(whole);
 			}
 			else
-				forEachVictim(hit, radius, filter, arc, arcInverted, rec, ways);
+				gather(rec);
 			s_ra3FixInner = FALSE;
 			return;
 		}
@@ -1283,6 +1303,24 @@ void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectF
 			}
 		}
 	}
+	gather(f);
+}
+
+/** The objects an effect reaches where a shot lands, and their distance from it: those within `radius` of the hit (from
+	* their bounding spheres, as the engine's weapons), or without a radius the targeted object (a projectile's warhead: the
+	* nearest object it touches, the launcher and the projectile excepted). Then by the weapon's RadiusDamageAffects (the
+	* targeted object always), the filter and the arc about the shooter's facing. (rules 4, e11_dmg) `ways`: the Damage
+	* effect's; with GGC_RA3_RADIUS_TEST_OLD=0 ra3BlastVictims instead (e13_dmgc: also without a radius, the direct hit and
+	* the point hit of 7BE800 / 7BE8D0), with GGC_RA3_DAMAGEARC_OLD=0 the arc ra3DamageInArc */
+void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectFilter &filter, Real arc, Bool arcInverted, const Callback &f,
+	const RA3DamageWays *ways)
+{
+	reachEach(hit, [&](const Callback &each) { reachAll(hit, radius, filter, arc, arcInverted, each, ways); }, f);
+}
+
+static void reachAll(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectFilter &filter, Real arc, Bool arcInverted, const Callback &f,
+	const RA3DamageWays *ways)
+{
 	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) the test type handed (RA3VictimTestScope), taken once
 	const Int ra3TestType = s_ra3VictimTestType;
 	s_ra3VictimTestType = -1;

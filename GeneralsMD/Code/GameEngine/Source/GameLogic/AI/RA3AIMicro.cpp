@@ -106,6 +106,9 @@
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3ConquerMetrics.h"
+#include "Common/RA3GlobalSettings1C.h"
+#include "Common/SageGame.h"
 #include <cfloat>
 
 using RA3AI::reportFrames;
@@ -482,6 +485,35 @@ Real healthNow(const Object *o)
 /// player's order (86E5F0: 7AE610's last argument 0), which looks at the relation (7AC770): none at an ally it only follows
 static Bool microTargetNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_TARGET_OLD")); }
 
+/// GGC_RA3_AI_MICRO_DPS_OLD=1, and the other games: one that cannot attack now counts too, the data's own rate is good against everything, and
+/// the first shot's wait counts for the weapons with a clip
+static Bool microDpsNew() { return Sage::isRedAlert3Family() && r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_DPS_OLD")); }
+
+/// (868DF0, E1) the seconds until its first shot at t: nothing while it fires at it already or waits between two shots, what is left of its
+/// aiming, else the mean of its PreAttackDelay
+static Real firstShotWait( const Object *a, const Weapon *w, const Object *t )
+{
+	const RA3WeaponTemplate &wt = RA3WeaponTemplate::of(w->getTemplate());
+	const Object *now = a->getAI() != nullptr ? a->getAI()->getCurrentVictim() : nullptr;
+	const RA3Weapon *weapon = dynamic_cast<const RA3Weapon *>(w);
+	if (now == t && weapon != nullptr)
+	{
+		const UnsignedInt frame = TheGameLogic->getFrame();
+		switch (weapon->ra3MachineStateNow())
+		{
+			case RA3Weapon::STATE_PREFIRE:
+				return weapon->getPreAttackFinishedFrame() > frame ?
+					static_cast<Real>(weapon->getPreAttackFinishedFrame() - frame) / LOGICFRAMES_PER_SECOND : 0.0f;
+			case RA3Weapon::STATE_FIRE:
+			case RA3Weapon::STATE_COOLDOWN:
+				return 0.0f;
+			default:
+				break;
+		}
+	}
+	return static_cast<Real>((wt.getRA3TimeMin(RA3WeaponTemplate::RA3_TIME_PREATTACK) + wt.getRA3TimeMax(RA3WeaponTemplate::RA3_TIME_PREATTACK) + 1) >> 1) / 15.0f;
+}
+
 /// (E152, R43C-7: 86E880 / 86E5F0 / 86EDC0 / 86F030, E1 + E2) the micromanager's damage rates and times to kill, the rates kept for one
 /// think (86E880's cache is a frame's)
 class MicroDps
@@ -489,11 +521,10 @@ class MicroDps
 public:
 	/// 86E880 / 86E5F0: a's damage a second at t. t gone or dead: 0; a GARRISON with someone in it: theirs summed; else only when a can
 	/// attack it (7AE610(a, 32, t) 2 / 3: STAND-IN getAbleToAttackSpecificObject POSSIBLE / POSSIBLE_AFTER_MOVING): its
-	/// SkirmishAIInformation's ConquerMetricsOverrideDPS (STAND-IN for 86E410: as it is), else over its weapon set's weapons (all of
+	/// SkirmishAIInformation's ConquerMetricsOverrideDPS (86E410: RA3ConquerMetrics::dps), else over its weapon set's weapons (all of
 	/// them, not only the current one): a shot's damage (7142D0: STAND-IN Weapon::estimateWeaponDamage) x its shots a second (6F9680) x
-	/// its RATE_OF_FIRE modifier (6DE100(a, 22), R44A-23; <= 0: 1); a weapon with a clip (STAND-IN for its +0xFC's byte +9: ClipSize > 1)
-	/// with the first shot's wait put in: hp / (wait + hp / rate), the wait 0 when it attacks t now, else m(PreAttackDelay) / 15
-	/// (868DF0: STAND-IN for its weapon-state branch); Bits_or128's gate not made (E0)
+	/// its RATE_OF_FIRE modifier (6DE100(a, 22), R44A-23; <= 0: 1); a weapon with UseLongLockOnTimeCode with the first shot's wait put in:
+	/// hp / (firstShotWait + hp / rate). One that cannot attack (746380) does none
 	Real dps(Object *a, Object *t)
 	{
 		if (a == nullptr || t == nullptr || t->isEffectivelyDead())
@@ -505,7 +536,10 @@ public:
 		static const KindNamed garrison("GARRISON");
 		Real d = 0.0f;
 		ContainModuleInterface *c = a->getContain();
-		if (garrison.of(a) && c != nullptr && c->getContainCount() > 0)
+		const Bool asOriginal = microDpsNew();
+		if (asOriginal && !a->isAbleToAttack())
+			;
+		else if (garrison.of(a) && c != nullptr && (asOriginal || c->getContainCount() > 0))		// (nobody in it: none)
 		{
 			if (const ContainedItemsList *items = c->getContainedItemsList())
 				for (Object *p : *items)
@@ -518,7 +552,7 @@ public:
 			{
 				const RA3AI::SkAIInfo &sk = RA3AI::skaiOf(a->getTemplate());
 				if (sk.hasOverrideDps)
-					d = sk.overrideDps;
+					d = asOriginal ? RA3ConquerMetrics::dps(a->getTemplate(), t->getTemplate()) : sk.overrideDps;
 				else
 				{
 					Real k = 1.0f;
@@ -534,8 +568,13 @@ public:
 						if (w == nullptr)
 							continue;
 						const WeaponTemplate *wt = w->getTemplate();
-						Real dw = w->estimateWeaponDamage(a, t) * shotsPerSecond(wt) * k;
-						if (dw > 0.0f && wt->getClipSize() > 1)
+						Real dw = w->estimateWeaponDamage(a, t) * (asOriginal ? RA3ConquerMetrics::shotsPerSecond(wt) : shotsPerSecond(wt)) * k;
+						if (asOriginal)
+						{
+							if (dw > 0.0f && hp > 0.0f && RA3ConquerMetrics::locksOnLong(wt))
+								dw = hp / (firstShotWait(a, w, t) + hp / dw);
+						}
+						else if (dw > 0.0f && wt->getClipSize() > 1)
 						{
 							const Real wait = now == t ? 0.0f
 								: static_cast<Real>(static_cast<Int>((RA3WeaponTemplate::of(wt).getRA3TimeMin(RA3WeaponTemplate::RA3_TIME_PREATTACK) +
@@ -603,6 +642,13 @@ Bool hitsGround(const Object *o)
 }
 
 } // namespace
+
+//-------------------------------------------------------------------------------------------------
+/// (86F030) the seconds the units take to destroy the targets as they are now
+Real RA3AIPlayer::timeToDestroy( const std::vector<Object *> &units, const std::vector<Object *> &targets )
+{
+	return MicroDps().timeToKillAll(units, targets);
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::strengthAt( const Coord3D &at, Real radius, Real &mine, Real &theirs ) const
@@ -794,7 +840,8 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 void RA3AIPlayer::updateMicro()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
-	updateDodge();
+	if (!teamMovesAsOriginal())
+		updateDodge();
 	updateHarvesters();	// (c50)
 	// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) each team's micromanager: its time every frame, it thinks
 	// every UpdateTime (updateTeamMicro)
@@ -802,7 +849,7 @@ void RA3AIPlayer::updateMicro()
 		for (size_t i = 0; i < m_ops.size(); ++i)
 			for (Team &t : m_ops[i].teams)
 				updateTeamMicro(i, t);
-	if (now < m_nextMicro)
+	if (now < m_nextMicro || teamMovesAsOriginal())
 		return;
 	m_nextMicro = now + MICRO_FRAMES;
 	look();
@@ -1635,9 +1682,11 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	Operation &op = m_ops[i];
 	const RA3AI::StateDef &st = *m_personality->strategicStates[op.state];
 	const RA3AI::TacticDef &tac = st.tactics[op.tactic];
-	if (tac.kind == RA3AI::TK_NULL || t.def < 0 || t.def >= static_cast<Int>(tac.teams.size()))
+	if (tac.kind == RA3AI::TK_NULL || t.def < 0 || t.def >= static_cast<Int>(tac.teams.size()) || !t.fights)
 		return;
 	const RA3AI::MicroDef *micro = tac.teams[t.def].micro;
+	if (micro != nullptr && micro->harvesterManager && teamMovesAsOriginal())
+		dodgeWithMiners(t, *micro);
 	if (micro == nullptr || micro->harvesterManager || t.members.empty())
 		return;
 	TeamMicro &ms = t.micro;
@@ -1946,6 +1995,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		++it;
 	}
 	ms.idle.clear();
+	const Bool teamMoves = teamMovesAsOriginal();
 	for (Object *m : members)
 	{
 		if (m_dodging.count(m->getID()) || (lifting && std::find(op.lifted.begin(), op.lifted.end(), m->getID()) != op.lifted.end()))
@@ -1956,6 +2006,10 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		// OpenCNC (rules 4, E132 12-01; GGC_RA3_AI_POWER_DRAWS_OLD) not while it carries out a power (STAND-IN for the task table's 6 / 7:
 		// when the original frees it E0)
 		if (powerDriverNew() && RA3AI::usingPower(m))
+			continue;
+		// (8D2E80: nor one that waits to get into a building)
+		static const Int entering = RA3WeaponStatuses::statusIndex("DELAYED_ENTER_STRUCTURE");
+		if (teamMoves && (!errandOver(m_player, ms, m) || RA3WeaponStatuses::isOn(m, entering)))
 			continue;
 		ms.idle.push_back(m->getID());
 	}
@@ -2045,10 +2099,20 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 				}
 			}
 	}
+	// (+0x23C, 8CDDAF: the hostiles' time to destroy the army over the army's to destroy them)
+	const auto strengthNow = [&]() -> Real
+	{
+		std::vector<Object *> foes;
+		for (Object *h : hostiles)
+			if (!(h->isAirborneTarget() && !hitsGround(h)))
+				foes.push_back(h);
+		const Real down = conquer.timeToKillAll(armyObjs, foes);
+		return down > 0.0f ? conquer.timeToKillAll(foes, armyObjs) / down : FLT_MAX;
+	};
 	Int state = 8;
 	if (alpha)
 		state = 0;
-	else if (op.retreating)
+	else if (teamMoves ? fallsBack(ms, *micro, hostiles, center, strengthNow()) : op.retreating)
 		state = 1;
 	else if (!attacked && ms.wallObstacle)
 		state = 9;
@@ -2115,8 +2179,24 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	ms.hostileIds.clear();
 	for (Object *h : hostiles)
 		ms.hostileIds.push_back(h->getID());
+	if (teamMoves && state != 0)
+		dodgeThreats(ms, *micro);
 	if (powerDriverNew() && micro->useSpecialPowers)
 		microPowers(i, t, *micro, members, hostiles, center);
+	// (8D8990, 8D31B0, 8D31E0, 8D3250, 8D3330, 8D32C0, 8D32E0, 8D33B0: each state's, before its own orders)
+	if (teamMoves && state != 0)
+	{
+		using namespace RA3GlobalSettings1C;
+		if (state == 1)
+			fallBack(t, *micro, center);
+		if (state == 2 || state == 3)
+			clearGarrisons(t, *micro, hostiles);
+		if (micro->enterBaseDefenses && (state == 2 || state == 4 || state == 5 || (state == 8 && micro->enterBaseDefensesWhenIdle)))
+			enterBuildings(t, *micro, playerObjectSet(m_player->getPlayerIndex(), SET_BASE_DEFENSES));
+		if (micro->enterGarrisons && (state == 2 || state == 4 || state == 5))
+			enterBuildings(t, *micro, globalObjectSet(SET_GARRISONS));
+		sendInjured(ms, *micro);
+	}
 	// OpenCNC (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a), E1 + E2) the combat states' orders
 	// (each its switch; our dodging, garrisons, the injured and the rest run in handleUnits on their own beat as before: STAND-IN)
 	static const KindNamed dontMultiK("SKIRMISH_AI_DONT_MULTI_TARGET"), immobileK("IMMOBILE");

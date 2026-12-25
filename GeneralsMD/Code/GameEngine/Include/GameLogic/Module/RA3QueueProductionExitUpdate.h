@@ -102,10 +102,12 @@ protected:
 };
 
 /// (7210A0, E1: with CanRallyToSlaughter, 720F10, a point within 15 of an ally that slaughters is that one's place; no data sets it)
+/// nullptr: none any more (the exit's +32, 4D84C0)
 inline void RA3QueueProductionExitUpdate::setRallyPoint( const Coord3D *pos )
 {
-	m_rallyPoint = *pos;
-	m_rallyPointExists = true;
+	m_rallyPointExists = pos != nullptr;
+	if ( pos != nullptr )
+		m_rallyPoint = *pos;
 }
 
 inline const Coord3D *RA3QueueProductionExitUpdate::getRallyPoint() const

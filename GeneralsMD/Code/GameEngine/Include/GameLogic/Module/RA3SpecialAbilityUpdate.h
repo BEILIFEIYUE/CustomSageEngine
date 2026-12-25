@@ -85,6 +85,7 @@
 #include <vector>
 
 class AIUpdateInterface;
+class SageChildMachine;
 class SageFXList;
 class RA3ObjectCreationList;
 class RA3SpecialPowerTemplate;
@@ -169,6 +170,18 @@ public:
 		Int at;	///< 0 SELF_POSITION, 1 TARGET_POSITION, 2 TARGET_OBJECT
 	};
 	std::vector<Activated> m_activated;
+	UnsignedInt m_persistentPrepTime = 0;	///< frames; it gets ready and triggers again, m_persistentCount times in all
+	Int m_persistentCount = 0;
+	UnsignedInt m_preTriggerUnstealth = 0;	///< frames before its unpacking is done
+	Real m_timeVariation = 0.0f;
+	Int m_packingVariation = 0;	///< 1 to 6: PACKING_TYPE_n
+	AsciiString m_packSound;
+	AsciiString m_unpackSound;
+	UnsignedInt m_paralyzeDoneTime = 0;
+	Int m_triggerXP = 0;
+	AsciiString m_triggerModifier;
+	UnsignedInt m_triggerModifierTime = 0;
+	Real m_fleeRange = 0.0f;
 	UnsignedInt m_minimumUnpackTime = 0;    ///< Uprising RU1-17 (0x0076E7E0): MinimumUnpackTimeAfterSpecialPowerInitiation frames
 
 	enum
@@ -206,17 +219,42 @@ public:
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
-	virtual Bool isActive() const override { return m_state != STATE_IDLE; }
-	virtual Bool isPowerCurrentlyInUse() const override { return m_state != STATE_IDLE && !ra3CanRetriggerReplace(); }
+	virtual Bool isActive() const override { return m_state != STATE_IDLE || m_stage != STAGE_NONE; }	///< (51C070)
+	virtual Bool isPowerCurrentlyInUse() const override { return isActive() && !ra3CanRetriggerReplace(); }
 	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate == sp; }
+	const RA3SpecialPowerTemplate *ra3ChainedPower() const { return getRA3SpecialAbilityUpdateModuleData()->m_chainedPower; }	///< (ChainedButton's) used next
 	virtual Bool ra3CanUseAt( const Coord3D *at, Real angle ) const override;
 	Bool ra3CanRetriggerReplace() const;
 
 	virtual UpdateSleepTime update() override;
+
+	// what its machine asks and has it do (RA3FsmTableAbility.inl)
+	static RA3SpecialAbilityUpdate *ofPower( Object *obj, UnsignedInt power );
+	Bool inStartRange( const Coord3D *from = nullptr ) const;
+	Bool approachSpot( const Coord3D &goal, Coord3D &spot ) const { return ra3ApproachSpot( goal, spot ); }
+	Bool mustBeInRange() const;
+	Bool facesTarget() const;
+	void sawTargetAt( const Coord3D &at ) { m_walkGoal = at; }
+	const Coord3D &targetSeenAt() const { return m_walkGoal; }
+	void noteFailed( Int why );
+	Bool needsUnpacking() const;
+	Bool needsPacking() const;
+	virtual void startUnpacking();
+	virtual void startPacking();
+	virtual Bool stepAnimation();
+	virtual void startPreparing();
+	Bool isPrepared();
+	void stopPreparing();
+	virtual void trigger();
+	Bool preparesAgain();
+	void finished();
+
 	/// (S3-3, IDA round 11 11.6) a command of the player's or a script's has come (AIUpdateInterface::aiDoCommand): the
 	/// object's abilities going on are called off, as the original's main machine leaving state 96 cancels the ability
 	/// (when it may be: not MUST_FINISH_ABILITY, not in a BUSY_DURING_* stage), without packing first
 	static void onCommand(Object *obj);
+	/// one of its abilities is turning it to its target (87)
+	static Bool turnsNow( const Object *obj );
 	/// (rules 4, F7) state 96's questions (IDA round 22 B 22.4.1): an ability of this power going on (7EEA00's module,
 	/// its vt[1]: 70A540 -> the update module's +36 interface [2] isActive, IDA round 23 B 23.4.6), and calling it off
 	/// as 96 is left (7EEA40 -> 773E10(0, 1): callOff's rules; isSpecialAbility && isActive, 23.4.6)
@@ -310,7 +348,50 @@ protected:
 	/// (773E10) it is over, or called off
 	virtual void onEnded() { }
 
-private:
+	// AbilityOptions' numbers
+	enum { CHECK_REQUIREMENTS = 0, SKIP_PACKING_WITH_NO_TARGET = 1, FLIP_AFTER_PACKING = 6, FLIP_AFTER_UNPACKING = 7, LOSE_STEALTH = 9, INSTANT = 15,
+	       IGNORE_FACING = 19, USE_OBJECT_GEOMETRY = 20, RECONSTITUTE = 26, DO_NOT_DO_AI = 27, BUSY_DURING_UNPACK = 28, BUSY_DURING_PACK = 29,
+	       FAIL_WITH_INVALID_APPROACH = 30 };
+	enum { STAGE_NONE, STAGE_PACKING, STAGE_UNPACKING, STAGE_PACKED, STAGE_UNPACKED };	///< (+56)
+
+	static Bool ra3MachineOn();
+	Bool ownMachine() const;
+	virtual Bool step();														///< a frame of it; FALSE: no more
+	virtual void end( Bool over, Bool aborted );
+	virtual Bool isHeldUp() const { return FALSE; }	///< its packing up waits
+	virtual Bool inAbortRange() const { return TRUE; }
+	Bool isAtWork() const;
+	void endOthers();
+	SageChildMachine *abilityMachine();
+	RA3SpecialPowerModule *powerModule() const;
+	Object *targetObject() const;
+	void show( const char *condition, Bool on );
+	void showNothing();
+	void showPackingType( Bool on );
+	void busyTill( UnsignedInt frame );
+	void uncover();
+	UnsignedInt varied( UnsignedInt frames ) const;
+	static Bool isThrown( const Object *obj );
+	/// a place moved by the weapon's scatter
+	static void scatter( Coord3D &at, const WeaponTemplate *weapon );
+	UnsignedInt replaceUnpackFrames() const;
+	static Bool isPlacedAsBuilding( const ThingTemplate *tt );
+	UpdateSleepTime updateOld();
+	Bool initiateOld( const RA3SpecialPowerTemplate *power, const Object *targetObj, const Coord3D *targetPos, const Waypoint *way, UnsignedInt options );
+
+	SageChildMachine *m_machine = nullptr;	///< (+64)
+	Int m_stage = STAGE_NONE;
+	UnsignedInt m_animLeft = 0;							///< (+48) frames of its unpacking or packing up
+	UnsignedInt m_prepLeft = 0;							///< (+60)
+	UnsignedInt m_triggers = 0;							///< (+44)
+	Int m_timesLeft = 0;										///< (+112)
+	Bool m_active = FALSE;									///< (+148)
+	Bool m_goesBack = FALSE;								///< (+149) to m_targetPos when it is over
+	Bool m_noTarget = FALSE;								///< (+157)
+	Bool m_inUpdate = FALSE;								///< (+179; not saved: only within a call)
+	Bool m_replacing = FALSE;								///< (+201) triggered: it goes to its place, turns and is replaced
+	static Bool s_rootLeaves;								///< its unit's machine is leaving 96
+
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE,
 	             STATE_LAND,	///< (multi-game 1.3.10b) coming down (SWITCH_LAND)
 	             STATE_REPLACE_STAGE,	///< OpenCNC (rules 4, E147 RP11 (a)) a ReplaceSelf triggered: to its place, turned, replaced
@@ -320,7 +401,7 @@ private:
 
 	/// where it is aimed now (the target's position, the place, or its own); FALSE when the target is gone
 	Bool aimPoint( Coord3D &out ) const;
-	void finish();
+	void finishOld();
 	/// (R6.4) the building (or unit) it becomes may stand where it is
 	Bool canReplaceHere() const;
 	/// (R6.4) becomes it
@@ -340,7 +421,7 @@ private:
 	Object *assemble();
 	/// (multi-game 1.3.17a) Teleport: there at once (a squad's members with it)
 	void teleportTo( const Coord3D &aim );
-	void giveCommandBack();
+	void giveCommandBackOld();
 
 	Int m_state;
 	ObjectID m_target;
@@ -359,9 +440,9 @@ private:
 	Coord3D m_failPos = { 0.0f, 0.0f, 0.0f };
 	Bool m_madeBusy = FALSE;    ///< (S3-3) it made the unit's AI busy for its stages (not saved: Red Alert 3 has no saves yet)
 	/// (S3-3) the unit waits for it (the original's state 96): its AI busy, not looking for targets (the old way: idle)
-	void waitForIt();
+	void waitForItOld();
 	/// (S3-3) called off by a command (not packing first); FALSE: it may not be now
-	Bool callOff();
+	Bool callOffOld();
 	/// (rules 4, F-13) its unit may not use its power now (SpecialPowerTemplate::ra3ScrambleBlocks), not an aircraft (their 96
 	/// row has no 7EDA50)
 	Bool ra3PowerRefused() const;
@@ -370,11 +451,11 @@ private:
 	/// (rules 4, F-13; 773E10(0, 1)) aborted: whatever MUST_FINISH / BUSY_DURING_*, no give-back, not back to idle, its walk
 	/// stopped; ParalyzeDurationWhenAborted's busy time now, or (inMachine: its unit's machine is leaving 96) later this frame
 	/// in its own update. FALSE: one of our stages that go on (becoming a building, putting one up, coming down)
-	Bool ra3Abort( Bool inMachine );
+	Bool ra3AbortOld( Bool inMachine );
 	UnsignedInt m_abortBusy = 0;	///< (rules 4, F-13) the busy time left by an abort inside its unit's machine (not saved)
 	/// (the BUSY package) into STATE_PACK: its length
-	void startPack( UnsignedInt now );
-	void startUnpackBusy( UnsignedInt now );	///< (S-A1 v3, B4) BUSY_DURING_UNPACK as the unpack starts
+	void startPackOld( UnsignedInt now );
+	void startUnpackBusyOld( UnsignedInt now );	///< (S-A1 v3, B4) BUSY_DURING_UNPACK as the unpack starts
 	/// (the BUSY package, B4) the Options: AbilityOptions' (optParseOn), else the old keys'
 	Bool optBit( Int bit ) const;
 	Bool mustFinish() const;
@@ -382,11 +463,11 @@ private:
 	Bool busyDuringPack() const;
 	Bool reconstitute() const;
 	/// (rules 4, SM-17) 73FB70: within range (StartAbilityRange, or its weapon's) of where it is aimed (Options bit 20 at a place)
-	Bool ra3InStartRange( const Coord3D &aim, Real range ) const;
+	Bool ra3InStartRangeOld( const Coord3D &aim, Real range ) const;
 	/// (rules 4, SM-17) 7FDC60(157): its target object has moved off its walk's goal
-	Bool ra3TargetMoved( const Coord3D &aim ) const;
+	Bool ra3TargetMovedOld( const Coord3D &aim ) const;
 	/// (rules 4, SM-17) its walk into range given (again), to aim
-	void ra3Walk( AIUpdateInterface *ai, Coord3D aim, UnsignedInt now );
+	void ra3WalkOld( AIUpdateInterface *ai, Coord3D aim, UnsignedInt now );
 	enum { CC3_LAND_WAITS, CC3_LAND_THERE, CC3_LAND_OVER };
 	/// (6411DE, 6354C6, 623740) a glider's way to its landing place, an update of it
 	Int cc3LandApproach( Coord3D aim, Real range, UnsignedInt now );
@@ -403,7 +484,7 @@ private:
 	/// it may not stand on (or off the map). FALSE: none (the walk goes to aim)
 	Bool ra3ApproachSpot( const Coord3D &aim, Coord3D &spot ) const;
 	/// (E208; 7F23F0 -> 7745E0 at a cell's place) ra3InStartRange from `at` (not from where it is)
-	Bool ra3InStartRangeAt( const Coord3D &at, const Coord3D &aim, Real range ) const;
+	Bool ra3InStartRangeAtOld( const Coord3D &at, const Coord3D &aim, Real range ) const;
 	Coord3D m_walkGoal = { 0.0f, 0.0f, 0.0f };	///< (rules 4, SM-17) where its walk goes (not saved: Red Alert 3 has no saves yet)
 	/// OpenCNC (rules 4, E147 12-04, the RP11 package: claude_docs/rp11pkg_1204.md; R46T-1 / R46T-5: 7D9670, E2; t46c E3) the stage
 	/// after a ReplaceSelf's trigger (STATE_REPLACE_STAGE), one step an update from the next: more than 1 (2D) from its place, with
@@ -411,7 +492,7 @@ private:
 	/// 99999, 777A40, 0)); then a quarter of the angle to the order's a frame while | |now| - |to| | >= 0.0001 (the absolute
 	/// values: B-1); then the build assistant's check at the angle it has (5535F0) and it becomes the building, turned to the
 	/// order's angle (7D8FA0), or fails as R6.4's. GGC_RA3_REPLACE_SLIDE_OLD=1: replaced as it triggers, as before
-	UpdateSleepTime ra3ReplaceStage( UnsignedInt now );
+	UpdateSleepTime ra3ReplaceStageOld( UnsignedInt now );
 	/// (RP11 (a)) the build assistant's code for what it becomes at its place (replacePlace), turned `angle`, is LBC_OK
 	/// (canReplaceHere's options)
 	Bool ra3StageCanPlace( Real angle ) const;
@@ -420,7 +501,7 @@ private:
 	/// what it becomes, turned as the unit faces now (B-2), the unit itself left out. GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1: none
 	void ra3EarlyClear( UnsignedInt now );
 	/// (RP11 (c)-1) its StartAbilityRange as the approach measures it (its weapon's range, a little inside, when none)
-	Real ra3StartRange() const;
+	Real ra3StartRangeOld() const;
 	Bool m_stageTurning = FALSE;	///< (RP11 (a)) its turn has started (7D9670's +0xC8)
 	Real m_stageNow = 0.0f;		///< (RP11 (a)) the angle it has turned to (from its facing, folded)
 	Real m_stageTo = 0.0f;			///< (RP11 (a)) the order's angle (folded), or its facing when none

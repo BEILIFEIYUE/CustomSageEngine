@@ -804,6 +804,26 @@ Coord3D RA3PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *laun
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3PhysicsBehavior::ra3NotUnderChute()
+{
+	ra3Flight().nearEnd = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3PhysicsBehavior::ra3SetUnderChute()
+{
+	Object *obj = getObject();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHUTE_STATE_OLD");
+	if (ai == nullptr || !ra3NewUpdate() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1') || !ai->ra3HasChuteState())
+		return FALSE;
+	ra3Flight().nearEnd = TRUE;
+	obj->setDisabled(DISABLED_FREEFALL);
+	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_AIRBORNE_TARGET));
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** 777400 (E1), an object made with a speed: a projectile's own module takes it (FALSE: the caller gives it to that); any other's physics throws it
 	along a curve (771420). (Its first way, an object with a dynamics body, +912: none of ours has one) */
 Bool RA3PhysicsBehavior::ra3Throw(Object *obj, const Coord3D &v)
@@ -1085,7 +1105,7 @@ void RA3PhysicsBehavior::ra3Bounce()
 	turning's end pose, unless taken out; no bounces. One that a landing kills (+227, KillWhenRestingOnGround): SPLATTED, and killed by who threw
 	it (+232; 79EA50, UNRESISTABLE, NORMAL). The weapon of its landing (+236), the thrower's, at it. Its FREEFALL off (745A50). Then, unless
 	IMMOBILE or without an AI: on ground no locomotor of its set can go on, it is killed too, by the same (70CEB0). The thrower forgotten.
-	Not here: command 0x59 for one near its end (+228): nothing of ours sets that.
+	One thrown out with a parachute (+228: ra3SetUnderChute) is told to come down by it (command 0x59).
 	GGC_RA3_FLIGHT_ABORT_OLD=1: one taken out of its flight is spared all from SPLATTED on. GGC_RA3_FALL_KILLER_OLD=1: nobody killed it */
 void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 {
@@ -1154,6 +1174,9 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 	}
 	if (original && obj->isDisabledByType(DISABLED_FREEFALL))
 		obj->clearDisabled(DISABLED_FREEFALL);
+	if (f.nearEnd && !keepMatrix && !obj->isDestroyed() && !obj->isEffectivelyDead())	// (7BA340: command 0x59, whoever ordered it last)
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
+			ai->ra3ComeDownByChute(ai->getLastCommandSource());
 	if (!spared && TheAI && !obj->isDestroyed() && !obj->isEffectivelyDead())
 		RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(obj, f.launcher, TRUE);
 	f.launcher = INVALID_ID;
@@ -1660,6 +1683,7 @@ Bool RA3PhysicsBehavior::ra3NewCrew(Object *pilot)
 		return FALSE;
 	obj->defect(pilot->getControllingPlayer()->getDefaultTeam(), 0);
 	obj->clearDisabled(DISABLED_UNMANNED);
+	RA3ObjectExtension::drivenAgain(obj);
 	TheGameLogic->destroyObject(pilot);
 	return TRUE;
 }

@@ -85,10 +85,21 @@ public:
 	/// 175: a shield caught it), E1) for 73EAE0 (RA3ShieldSphereUpdate::ra3Protect); set by DumbProjectileBehavior::detonate
 	ObjectID m_ra3Shot = INVALID_ID;
 	Bool m_ra3ShotHitShield = FALSE;
-	void ra3SetShot( ObjectID shot, Bool hitShield ) { m_ra3Shot = shot; m_ra3ShotHitShield = hitShield; }
+	void ra3SetShot( ObjectID shot, Bool hitShield, ObjectID shieldOwner = INVALID_ID )
+	{ m_ra3Shot = shot; m_ra3ShotHitShield = hitShield; m_shieldOwner = shieldOwner; }
+	ObjectID m_shieldOwner = INVALID_ID;	///< (the request's fifth word) whose shield it is
+	/// (75B330's +133) while one lives: the blast does not reach the shield's owner, so what the shield cannot take is lost (73EAE0)
+	struct KeepsRest
+	{
+		explicit KeepsRest( Bool on ) : m_was( s_restLost ) { s_restLost = on; }
+		~KeepsRest() { s_restLost = m_was; }
+		const Bool m_was;
+	};
+	static Bool isRestLost() { return s_restLost; }
 private:
 	const RA3ProjectileEnd *m_outer;
 	static const RA3ProjectileEnd *s_current;
+	static Bool s_restLost;
 };
 
 /** OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE; R52TC-4: 714170 asks each effect whether it takes the

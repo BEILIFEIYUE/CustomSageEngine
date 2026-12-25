@@ -148,7 +148,8 @@ static UnsignedInt startingMoney( const PlayerTemplate &pt )
 
 //=============================================================================
 /** (8557A0, E1) his side, no name yet, a computer; the template's colour for him and at night; one of an observer's (its Type 2 or 4)
-	* looks on, and is out from the start; his money (8523D0) */
+	* looks on, and is out from the start; his money (8523D0: one account; the data's NumberOfResourceAccounts is 1, E2; its cap: underMoneyCap).
+	* (Not here: PreferredCampaignRadarColor, +132, as playerRadarColor in initFromDict) */
 void RA3Player::takeTemplate( const PlayerTemplate &pt )
 {
 	m_playerName.clear();
@@ -420,7 +421,7 @@ static Bool xferPresent( Xfer *xfer, const Part *part )
 	* has written empty (xferGeneralsNone) */
 void RA3Player::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 19;
+	const XferVersion currentVersion = 20;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

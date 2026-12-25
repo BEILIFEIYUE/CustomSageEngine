@@ -631,6 +631,7 @@ void RA3TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3HardpointWeapons",	INI::parseAsciiStringVectorAppend,		nullptr, offsetof( RA3TurretAIData, m_ra3HardpointWeapons ) },
 		{ "RA3TurretWeapons",	INI::parseAsciiStringVectorAppend,		nullptr, offsetof( RA3TurretAIData, m_ra3TurretWeapons ) },	// OpenCNC (E245 12-13)
 		{ "RA3BlindFireDistance",	INI::parseReal,										nullptr, offsetof( RA3TurretAIData, m_ra3BlindFireDistance ) },
+		{ "RA3ParentTurret",	INI::parseUnsignedInt,	nullptr, offsetof( RA3TurretAIData, m_ra3ParentTurret ) },
 		{ "RA3SlotTurret",	INI::parseUnsignedInt,	nullptr, offsetof( RA3TurretAIData, m_ra3SlotTurret ) },	// OpenCNC (E254 12-14, SLOT_TURRET_AIM)
 		{ "RA3CanPickTargetsOutOfTurretAngle",	INI::parseBool,	nullptr, offsetof( RA3TurretAIData, m_ra3PickOutOfArc ) },	// OpenCNC (E254 12-14, TURRET_ARC_PICK)
 		// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": the turret's own chooser, TurretAI.h)
@@ -821,9 +822,29 @@ Bool RA3TurretAI::isRA3Busy() const
 	exactly behind, is outside 180 / 180; not taken)
 	(E254 12-14, comments only: R51-58 = R51E-81, 6FD230 Vec_angleFrom = acos of the clamped dot product, negative while the cross product is,
 	6FD2F4 / 6FD31B, E2: our bodyAngle's PartitionManager::getRelativeAngle2D is the same algorithm; E235-D5's angle half the original's) */
+Bool RA3TurretAI::ra3HierarchicalOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIER_TURRET_OLD");
+	return !( old != nullptr && old[0] == '1' );
+}
+
+/// (7BDEB0, 6F8CB0: when its target is in its slot's reach too, a turret makes its parent follow it, by +156, till the parent's next update. Not here: a
+/// parent has the lower slot ID in all data, so it has been updated in that frame and +156 is cleared again unread)
+Real RA3TurretAI::ra3ParentAngle() const
+{
+	Real angle = 0.0f;
+	const RA3AIUpdateInterface *ai = m_data->m_ra3ParentTurret != 0 ? RA3AIUpdateInterface::of( m_owner ) : nullptr;
+	if (ai != nullptr)
+		ai->ra3GetTurretRotAndPitchBySlotId( (Int)m_data->m_ra3ParentTurret, &angle, nullptr );
+	return angle;
+}
+
 Bool RA3TurretAI::isRA3InArc(Real bodyAngle) const
 {
-	if (!m_data->m_ra3Deflects)
+	bodyAngle -= ra3ParentAngle();		// (7F2940: the arc's middle is its natural angle and its parent's)
+	// TURRET_BEHIND: one without a MaxDeflection has 180 and 180, and either end is outside: what is right behind it. Before (=1): inside
+	const char *behindOld = GGC_LOGIC_ENV( "GGC_RA3_TURRET_BEHIND_OLD" );
+	if (!m_data->m_ra3Deflects && ( !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || ( behindOld != nullptr && behindOld[0] == '1' ) ))
 		return TRUE;
 	const Real pi = 3.1415927f, twoPi = 6.2831855f;
 	Real a = bodyAngle - getNaturalTurretAngle();
@@ -831,6 +852,8 @@ Bool RA3TurretAI::isRA3InArc(Real bodyAngle) const
 		a -= twoPi;
 	while (a <= -pi)
 		a += twoPi;
+	if (!m_data->m_ra3Deflects)
+		return a < pi;
 	return a > -m_data->m_ra3DeflectionCW && m_data->m_ra3DeflectionACW > a;
 }
 
@@ -856,6 +879,8 @@ Bool RA3TurretAI::ra3SlotTurretsOn()
 	its weapon set has none there); another turret while the current weapon is on it (Generals') */
 Bool RA3TurretAI::ra3TakesTarget() const
 {
+	if (ra3HasNoWeapon())
+		return TRUE;		// (831880 asks for none)
 	if (!isRA3SlotTurret())
 		return isOwnersCurWeaponOnTurret();
 	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
@@ -932,10 +957,7 @@ StateReturnType RA3TurretAI::ra3SlotAimUpdate()
 		}
 	}
 	const Real bearing = ThePartitionManager->getRelativeAngle2D(obj, &at);
-	const Weapon *weapon = nullptr;
-	for (Int i = 0; weapon == nullptr && enemy != nullptr && i < RA3_WEAPONSLOT_COUNT; ++i)
-		if (RA3WeaponSet::of(m_owner).getRA3SlotIdOf((WeaponSlotType)i) == (Int)m_data->m_ra3SlotTurret)
-			weapon = m_owner->getWeaponInWeaponSlot((WeaponSlotType)i);
+	const Weapon *weapon = enemy != nullptr ? RA3WeaponSet::of(m_owner).ra3WeaponInUseOf((Int)m_data->m_ra3SlotTurret, m_owner, enemy) : nullptr;
 	const Coord3D point = ra3TurretAimPoint(enemy, weapon, at);
 	Bool turned = friend_turnTowardsAngle(ThePartitionManager->getRelativeAngle2D(obj, &point), 1.0f, 0.035f);
 	if (turned && ra3TurretAlignedOn())
@@ -1299,6 +1321,13 @@ UnsignedInt RA3TurretAI::ra3TargetStep(UnsignedInt now)
 	recentring); at the full rate (it aims) not at all */
 Bool RA3TurretAI::friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, Real relThresh)
 {
+	if (ra3OnTurret())
+		desiredAngle -= ra3ParentAngle();		// (80DE60: asked for from the hull, kept from the parent)
+	return turnOwnAngle( desiredAngle, rateModifier, relThresh );
+}
+
+Bool RA3TurretAI::turnOwnAngle(Real desiredAngle, Real rateModifier, Real relThresh)
+{
 	const Bool wasThere = fabs( m_angle - normalizeAngle( desiredAngle ) ) <= relThresh;
 	const Bool leftwards = normalizeAngle( desiredAngle - m_angle ) < 0.0f;
 	const Bool there = turnAngle( desiredAngle, rateModifier, relThresh );
@@ -1340,6 +1369,10 @@ Bool RA3TurretAI::turnAngle(Real desiredAngle, Real rateModifier, Real relThresh
 			else
 				goal = (goal < lo) ? lo : hi;
 		}
+		const char *arcEndOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_END_OLD");
+		const Bool arcEnd = !( arcEndOld != nullptr && arcEndOld[0] == '1' ) && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+		const Real asked = normalizeAngle(desiredAngle - natural);
+		const Real aim = goal == asked ? desiredAngle : normalizeAngle(natural + goal);	// (80DE60: the angle asked for, or the end of its arc)
 		const Real origAngle = m_angle;
 		const Real turnRate = getTurnRate() * rateModifier;
 		const Bool ra3Short = ra3ShortWayOn();	// (E267 12-16, TURRET_SHORT_WAY)
@@ -1357,10 +1390,10 @@ Bool RA3TurretAI::turnAngle(Real desiredAngle, Real rateModifier, Real relThresh
 			getOwner()->setModelConditionState(MODELCONDITION_TURRET_ROTATE);
 			m_playRotSound = true;
 		}
-		m_angle = normalizeAngle(natural + cur);
+		m_angle = arcEnd && fabs(diff) < turnRate ? aim : normalizeAngle(natural + cur);
 		if( m_angle != origAngle )
 			getOwner()->reactToTurretChange( m_whichTurret, origAngle, m_pitch );
-		return fabs(normalizeAngle(m_angle - desiredAngle)) <= relThresh;
+		return fabs(arcEnd ? m_angle - aim : normalizeAngle(m_angle - desiredAngle)) <= relThresh;
 	}
 
 	// rotate turret back to zero angle
@@ -1432,7 +1465,7 @@ Bool RA3TurretAI::isWeaponSlotOkToFire(WeaponSlotType wslot) const
 /// a turn to that angle from its natural one, and level: both there
 Bool RA3TurretAI::turnFromNatural( Real angle, Real rateModifier )
 {
-	const Bool turned = friend_turnTowardsAngle( getNaturalTurretAngle() + angle, rateModifier, 0.0f );
+	const Bool turned = turnOwnAngle( getNaturalTurretAngle() + angle, rateModifier, 0.0f );		// (812F20, 812FD0: and its parent's, both ways)
 	const Bool level = friend_turnTowardsPitch( getNaturalTurretPitch(), rateModifier );
 	return turned && level;
 }
@@ -2068,6 +2101,11 @@ static Bool ra3TurretKeeps( const RA3TurretAI *turret, const Object *owner, AIUp
 {
 	if (target == nullptr || !owner->isAbleToAttack())
 		return FALSE;
+	// WEAPON_RECORD (833900, 837E90; E1): its record lets go of one that no longer counts; here it only has to be the record's still. A target
+	// the record does not know (set by an ability) is asked as before
+	const RA3TargetRecord *record = RA3AIUpdateInterface::ra3WeaponRecordOn() ? turret->ra3TargetRecord() : nullptr;
+	if (const Object *fought = record != nullptr ? record->current() : nullptr)
+		return fought == target;
 	const CanAttackResult can = owner->getAbleToAttackSpecificObject(
 		turret->isForceAttacking() ? ATTACK_CONTINUED_TARGET_FORCED : ATTACK_CONTINUED_TARGET, target, ai->getLastCommandSource() );
 	if (can != ATTACKRESULT_POSSIBLE && can != ATTACKRESULT_POSSIBLE_AFTER_MOVING)
@@ -2108,11 +2146,12 @@ void RA3TurretAI::noteSlotAim( Bool aimed, const Object *target, Bool atPlace )
 /// 831410 (E1): the turn to the target (0.035: near enough), the target in its arc (7F2940), then the pitch: the turn is made whatever the pitch
 static Bool ra3TurretFollows( RA3TurretAI *turret, Object *obj, Object *target, const Coord3D &place, Bool atPlace )
 {
+	const Coord3D point = ra3TurretAimPoint( target, obj->getCurrentWeapon(), place );
 	const Real bearing = ThePartitionManager->getRelativeAngle2D( obj, &place );
-	Bool aimed = turret->friend_turnTowardsAngle( bearing, 1.0f, 0.035f );
+	Bool aimed = turret->friend_turnTowardsAngle( ThePartitionManager->getRelativeAngle2D( obj, &point ), 1.0f, 0.035f );
 	if (aimed && ra3TurretAlignedOn())
 		aimed = turret->isRA3InArc( bearing );
-	if (turret->isAllowsPitch() && !turret->friend_turnTowardsPitch( turret->ra3AimPitch( place ), 1.0f ))
+	if (turret->isAllowsPitch() && !turret->friend_turnTowardsPitch( turret->ra3AimPitch( point ), 1.0f ))
 		aimed = FALSE;
 
 	const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
@@ -2204,17 +2243,7 @@ StateReturnType RA3TurretAIAimTurretState::update()
 	}
 	else
 	{
-		// (831410, E1) the turn (0.035: near enough), the target in its arc (7F2940), then the pitch: the turn is made whatever the pitch
-		const Coord3D point = ra3TurretAimPoint( target, weapon, place );
-		aimed = turret->friend_turnTowardsAngle( ThePartitionManager->getRelativeAngle2D( obj, &point ), 1.0f, 0.035f );
-		if (aimed && ra3TurretAlignedOn())
-			aimed = turret->isRA3InArc( bearing );
-		if (turret->isAllowsPitch() && !turret->friend_turnTowardsPitch( turret->ra3AimPitch( point ), 1.0f ))
-			aimed = FALSE;
-
-		const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
-		if (RA3AIUpdateInterface::rauMultiTurretOn( obj ) && !( multi2Old != nullptr && multi2Old[0] == '1' ))
-			turret->noteSlotAim( aimed, target, atPlace );
+		aimed = ra3TurretFollows( turret, obj, target, place, atPlace );
 	}
 
 	if (!aimed || !( atPlace ? weapon->isWithinAttackRange( obj, &place ) : weapon->isWithinAttackRange( obj, target ) ) || !inReach)

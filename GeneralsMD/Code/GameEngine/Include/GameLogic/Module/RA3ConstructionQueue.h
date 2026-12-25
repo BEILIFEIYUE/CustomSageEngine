@@ -106,4 +106,6 @@ private:
 	void ra3Cancel( Slot &s, Int a );
 	void ra3CancelOrPause( Slot &s, Int a );
 	static void ra3ClearSlot( Slot &s );
+	void leave( Slot &s );
+	void tellFinished( const Slot &s ) const;
 };

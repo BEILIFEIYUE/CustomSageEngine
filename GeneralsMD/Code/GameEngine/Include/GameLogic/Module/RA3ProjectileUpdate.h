@@ -223,6 +223,7 @@ private:
 	// ShieldSphereUpdate / MagneticEffectUpdate runtime state
 	Bool m_registered = FALSE;
 	Bool m_hitShieldFlag = FALSE;
+	ObjectID m_shieldOwner = INVALID_ID;	///< whose (not saved: it goes off at once)
 	Bool m_magnetized = FALSE;
 	Bool m_captured = FALSE;
 	UnsignedInt m_birthFrame = 0;

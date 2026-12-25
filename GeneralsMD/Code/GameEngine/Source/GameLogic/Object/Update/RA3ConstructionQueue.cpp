@@ -34,6 +34,7 @@
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3OriginalReplay.h"
 #include "Common/ThingFactory.h"
@@ -42,9 +43,11 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3Eva.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3RedAlertManager.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -53,6 +56,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/SkirmishAI.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include <cmath>
@@ -388,6 +392,8 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 		return "not built yet";
 	Object *yard = getObject();
 	Player *player = yard->getControllingPlayer();
+	if (RA3Player::of(player)->getRA3RedAlertManager() != nullptr && RA3Player::of(player)->getRA3RedAlertManager()->keepsBuildings())
+		return "his red alert";		// (73E190)
 	const char *why = whyNotHere(what, pos, angle);
 	if (why)
 	{
@@ -420,6 +426,7 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	}
 	else
 	{
+		RA3ProductionUpdate::noteLeftYard(yard, slot->queue);		// (7CE3C0: 789BF0)
 		slot->what = nullptr;
 		slot->progress = 0;
 	}
@@ -591,6 +598,8 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 		return "not a wall piece";
 	Object *yard = getObject();
 	Player *player = yard->getControllingPlayer();
+	if (RA3Player::of(player)->getRA3RedAlertManager() != nullptr && RA3Player::of(player)->getRA3RedAlertManager()->keepsBuildings())
+		return "his red alert";		// (73E190)
 	const Real spacing = RA3WallPiece::spacingOf(what);
 	const Real dx = to.x - from.x, dy = to.y - from.y;
 	const Real length = sqrtf(dx * dx + dy * dy);
@@ -756,6 +765,7 @@ void RA3ConstructionQueue::ra3StepQueues()
 				if (money->countMoney() < need)
 					continue;
 				money->withdraw(need, FALSE);
+				RA3AIPlayer::notePayment(player, s.what, FALSE, need);
 				s.ra3Paid += need;
 			}
 		}
@@ -769,6 +779,7 @@ void RA3ConstructionQueue::ra3StepQueues()
 				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
 			if (TheEva && !deferOnSiteComplete)
 				RA3Eva::get()->playRA3Of(s.what, "productionComplete", player);
+			tellFinished(s);
 		}
 	}
 }
@@ -778,7 +789,7 @@ void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
 	Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
 	if (!b || b->isEffectivelyDead() || b->testStatus(OBJECT_STATUS_SOLD))
 	{
-		ra3ClearSlot(s);
+		leave(s);
 		refreshConstructing();
 		return;
 	}
@@ -807,6 +818,7 @@ void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
 			return;
 		}
 		money->withdraw(need, FALSE);
+		RA3AIPlayer::notePayment(player, s.what, FALSE, need);
 		s.ra3Paid += need;
 	}
 	s.ra3P = p;
@@ -825,7 +837,8 @@ void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
 		if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(evaOld != nullptr && evaOld[0] == '1') && RA3WallPiece::of(b) == nullptr)
 			RA3Eva::get()->playRA3Of(b->getTemplate(), "productionComplete", player);
-		ra3ClearSlot(s);
+		tellFinished(s);
+		leave(s);
 		refreshConstructing();
 	}
 }
@@ -912,7 +925,9 @@ void RA3ConstructionQueue::ra3Cancel(Slot &s, Int a)
 		player->getMoney()->deposit(s.ra3Paid, FALSE, FALSE);
 	if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
 		RA3Eva::get()->playRA3Of(s.what, "buildCancelled", player);
-	ra3ClearSlot(s);
+	if (SkirmishAI *brain = player != nullptr && RA3ProductionUpdate::leavesLate() ? player->getSkirmishAI() : nullptr)
+		brain->onProductionCancelled(getObject(), s.what, (ProductionID)s.ra3Entry);
+	leave(s);
 	refreshConstructing();
 }
 
@@ -921,7 +936,7 @@ void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a)
 	Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
 	if (!b || b->isEffectivelyDead())
 	{
-		ra3ClearSlot(s);
+		leave(s);
 		refreshConstructing();
 		return;
 	}
@@ -947,12 +962,28 @@ void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a)
 		player->getMoney()->deposit(back, FALSE, FALSE);
 	if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
 		RA3Eva::get()->playRA3Of(s.what, "buildCancelled", player);
-	ra3ClearSlot(s);
+	leave(s);
 	refreshConstructing();
 	if (RA3WallPiece::wallBuilderConnectOn())
 		if (RA3WallPiece *wp = RA3WallPiece::of(b))
 			wp->cancelSpawnedSegments();
 	b->kill(DAMAGE_UNRESISTABLE, DEATH_PRODUCTION_CANCELLED);
+}
+
+/// 789BF0 (E1): the entry leaves its list; its computer player hears of it after the updates (RA3ProductionUpdate::settleQueues)
+void RA3ConstructionQueue::leave(Slot &s)
+{
+	RA3ProductionUpdate::noteLeftYard(getObject(), s.queue);
+	ra3ClearSlot(s);
+}
+
+/// 7BA770 (E1): a building is ready to be put down, or, one without a BuildTime, stands unpacked
+void RA3ConstructionQueue::tellFinished(const Slot &s) const
+{
+	const Player *owner = getObject()->getControllingPlayer();
+	SkirmishAI *brain = owner != nullptr && RA3ProductionUpdate::leavesLate() ? owner->getSkirmishAI() : nullptr;
+	if (brain != nullptr)
+		brain->onProductionFinished(getObject(), s.what, nullptr, (ProductionID)s.ra3Entry);
 }
 
 void RA3ConstructionQueue::ra3ClearSlot(Slot &s)

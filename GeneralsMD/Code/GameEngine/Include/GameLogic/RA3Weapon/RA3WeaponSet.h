@@ -132,6 +132,13 @@ private:
 	std::vector<RA3Weapon *> m_ra3Cache;
 	/// (7AD200) what the slots' weapons were last chosen for, and in which set: not chosen again till one of them changes. (not saved: chosen anew)
 	static Bool ra3ChoiceOnceOn();
+	Bool ra3FireHanded( Object *owner );	///< TRUE: over
+	Bool m_ra3Handed = FALSE;
+	Int m_ra3HandedSlot = 0;
+	ObjectID m_ra3HandedAt = INVALID_ID;
+	Coord3D m_ra3HandedPlace = { 0.0f, 0.0f, 0.0f };
+	UnsignedInt m_ra3HandedSeen = 0;		///< the updates since
+	Bool m_ra3Runs = FALSE;					///< ra3RunWeapons runs it
 	ObjectID m_ra3ChosenFor = INVALID_ID;
 	const RA3WeaponTemplateSet *m_ra3ChosenIn = nullptr;
 	Bool m_ra3ChosenFound = FALSE;
@@ -166,6 +173,18 @@ public:
 	static RA3WeaponSet *cast(WeaponSet *s);
 	/// an object's, for asking and stepping it: one without weapons for an object with Zero Hour's weapon set
 	static RA3WeaponSet &of(const Object *obj);
+	/// 7AD200's machines, from its module's update (RA3WeaponSetUpdate), before the frame's requests and shots: every weapon it has, the parked
+	/// ones too; then the shot handed to it
+	void ra3RunWeapons( Object *owner );
+	/** (7576E0, E1) one shot of that slot's weapon handed to it, at an object, else (INVALID_ID) at a place: it fires by itself at its weapon
+		set's second update from then on (the first leaves Ready), so a frame sooner when the set stands behind the module that hands it (test27:
+		1046, 1038), once it is ready, asking neither range nor aim, whether its owner has an AI or not. An object that is gone: no shot.
+		Handed again before it fired: at the new one. ra3TakeShotBack: not any more */
+	void ra3HandShot( const Object *owner, WeaponSlotType slot, ObjectID victim, const Coord3D &place );
+	void ra3TakeShotBack();
+	Bool ra3HasShotHanded() const { return m_ra3Handed; }
+	static void ra3RunHandedShots();	///< each frame, after the objects' updates
+	static void ra3ListHandedShots( Object *first );	///< the list anew, of the objects from that one on (nullptr: empty)
 	static const RA3WeaponSet *cast(const WeaponSet *s) { return cast(const_cast<WeaponSet *>(s)); }
 
 	/// (rules 4, E252 12-14, KNOCK_NOFIRE: R51-05, 759DF0 asked for each slot, E2) an object's independent weapons fired; none while it is
@@ -248,6 +267,8 @@ public:
 	/// (R11.2 (5)) Red Alert 3: the weapon one of its slots (a group of engine slots) chooses against the victim, by the
 	/// slot's WeaponChoiceCriteria (the original's 0x79B8D0); -1 when the group has no weapon. `found`: one that can
 	/// target it (else the group's first, the original's 0x712FE0)
+	Int ra3ChooseForPlace(Int group, const Object *obj, const Coord3D *place) const;
+	const RA3Weapon *ra3WeaponInUseOf(Int slotId, const Object *owner, const Object *victim) const;
 	Int ra3ChooseInGroup(Int group, const Object *obj, const Object *victim, CommandSourceType cmdSource, Bool &found) const;
 	/// (R11.2) what a weapon must be able to target to target the victim (ra3: with Red Alert 3's classes)
 	static Int victimAntiMask(const Object *victim, Bool ra3);

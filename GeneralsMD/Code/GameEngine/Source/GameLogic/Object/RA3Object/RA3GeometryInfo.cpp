@@ -250,6 +250,30 @@ const GeometryShapes *RA3GeometryInfo::Extension::xferShapes(Xfer *xfer, const G
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ GeometryInfo RA3GeometryInfo::withHeight(const GeometryInfo &g, Real height)
+{
+	const std::vector<RA3GeometryShape> *own = shapesOf( g );
+	const GeometryShapes *list = nullptr;
+	if (own != nullptr && !own->empty())
+	{
+		static std::map<std::pair<const void *, Real>, const ShapeList *> s_made;	// (lists are kept for the session: each made once)
+		const ShapeList *&made = s_made[std::pair<const void *, Real>( own, height )];
+		if (made == nullptr)
+		{
+			std::vector<RA3GeometryShape> shapes = *own;
+			for (RA3GeometryShape &s : shapes)
+				if (s.type != GEOMETRY_SPHERE)
+					s.height = height;
+			made = keep( shapes );
+		}
+		list = made;
+	}
+	GeometryInfo out = g;
+	out.setRaw( g.getGeomType(), g.getIsSmall(), g.getGeomType() == GEOMETRY_SPHERE ? g.getRawHeight() : height, g.getMajorRadius(), g.getMinorRadius(), list );
+	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ GeometryInfo RA3GeometryInfo::filteredByNames(const GeometryInfo &g, const std::vector<Int> &activeNameKeys)
 {
 	const std::vector<RA3GeometryShape> *own = shapesOf(g);

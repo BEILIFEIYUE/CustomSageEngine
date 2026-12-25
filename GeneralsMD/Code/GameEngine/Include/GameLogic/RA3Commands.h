@@ -94,7 +94,8 @@ void postScenarioPower(const Object *source, const RA3SpecialPowerTemplate *powe
 /// OpenCNC (E121 11-30, BTN-2) a MSG_RA3_POWER's places after its first (postPower's `more`: after a 7th argument, their count, then
 /// the places); none for the messages before (6 or 7 arguments: the replays read as they were)
 void extraPoints(const GameMessage *msg, std::vector<Coord3D> &out);
-void postRallyPoint(const Object *building, const Coord3D &where);
+/// under: what is at the place, if anything (514's second argument): on the building itself it has no rally point any more
+void postRallyPoint(const Object *building, const Coord3D &where, const Object *under = nullptr);
 
 // --- Generals' messages, as the control bar sends them ---
 /// what the following orders are for (a new selection)

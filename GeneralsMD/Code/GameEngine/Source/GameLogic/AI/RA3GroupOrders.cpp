@@ -34,6 +34,7 @@
 #include "Common/SageXmlView.h"
 #include "Common/Snapshot.h"
 #include "Common/Xfer.h"
+#include "Common/RA3Team.h"
 #include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPlayer.h"
@@ -44,6 +45,7 @@
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Object.h"
@@ -398,6 +400,25 @@ std::vector<Object *> passengersOf( const Object *obj, const Player *by )
 	return passengers;
 }
 
+/// (6FC7C0) GGC_RA3_ORDER_FORGETS_OLD=1: it remembers
+void forgetLastTarget( Object *obj )
+{
+	if (!isOld( GGC_LOGIC_ENV("GGC_RA3_ORDER_FORGETS_OLD") ))
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
+			ai->ra3ForgetLastTarget();
+}
+
+/// (82B180, 7ED7E0) as an attack move begins: it and everybody in it, whoever's they are
+void forgetLastTargets( Object *obj )
+{
+	forgetLastTarget( obj );
+	const ContainModuleInterface *contain = obj->getContain();
+	const ContainedItemsList *inside = contain != nullptr ? contain->getContainedItemsList() : nullptr;
+	if (inside != nullptr)
+		for (Object *passenger : *inside)
+			forgetLastTarget( passenger );
+}
+
 /// 831E90, 82AB90: TRUE: its order is over
 Bool watchedStep( Object *obj, RA3AIUpdateInterface *ai, Watch &watch )
 {
@@ -565,6 +586,8 @@ void RA3GroupOrders::order( const std::vector<ObjectID> &ids, const Coord3D &to,
 		// nobody gets out in 1.12 either: not told
 		if (obj->getContainedBy() != nullptr)
 			continue;
+		if (how == ATTACK_MOVE)
+			forgetLastTargets( obj );
 		markOrder( obj, laid );
 		if (how == ATTACK_MOVE)
 			ai->aiAttackMoveToPosition( &place, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );		// (5724D0, command 15: no facing)
@@ -784,7 +807,11 @@ void RA3GroupOrders::attackNearestFirst( const std::vector<Object *> &units, Obj
 			if (contain->isPassengerAllowedToFire())
 				for (Object *passenger : passengersOf( obj, nullptr ))
 					if (canAttack( passenger, victim, FALSE, source ))
+					{
+						if (!isOld( GGC_LOGIC_ENV("GGC_RA3_PASSENGER_FORCE_OLD") ))
+							RA3WeaponStatuses::set( passenger, "FORCE_ATTACKING", FALSE );		// (82C900: this attack is none by force)
 						setTarget( passenger, victim );
+					}
 		if (obj->getAI() != nullptr && canAttack( obj, victim, FALSE, source ))
 			tellToAttack( obj->getAI(), victim, FALSE, source );
 	}
@@ -833,10 +860,19 @@ void RA3GroupOrders::stop( const std::vector<Object *> &units, CommandSourceType
 {
 	for (Object *obj : units)
 	{
+		// (82C830, 7EF8A0) by a player or a script, not by an AI: whom they had is no longer their first choice
 		if (obj->getAI() != nullptr)
+		{
+			if (source != CMD_FROM_AI)
+				forgetLastTarget( obj );
 			obj->getAI()->aiIdle( source );		// (command 5)
+		}
 		for (Object *passenger : passengersOf( obj, by ))
+		{
 			setTarget( passenger, nullptr );
+			if (source != CMD_FROM_AI)
+				forgetLastTarget( passenger );
+		}
 		if (SpawnBehaviorInterface *spawns = obj->getSpawnBehaviorInterface())
 			spawns->orderSlavesToGoIdle( source );
 	}
@@ -1064,13 +1100,14 @@ private:
 		UnsignedInt order = 0;
 		Int claim = 0;
 	};
+	std::map<UnsignedInt, Int> m_places;		///< the teams', by their IDs
 	std::map<ObjectID, Numbers> m_numbers;		///< a loaded game's, till its objects have their claims again
 };
 
-/// version 2: the teams a computer player has made (AIPlayer::xferOrdered); 3: the event lists given to units (RA3ObjectScripts)
+/// version 2: the teams a computer player has made (AIPlayer::xferOrdered); 3: the event lists given to units (RA3ObjectScripts); 4: the teams' places (RA3Team)
 void GroupOrdersSnapshot::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 3;
+	const XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1126,11 +1163,18 @@ void GroupOrdersSnapshot::xfer( Xfer *xfer )
 	}
 	if (version >= 3)
 		xferMap( xfer, RA3ObjectScripts::givenLists(), [xfer]( AsciiString &name ) { xfer->xferAsciiString( &name ); } );
+	m_places.clear();
+	if (xfer->getXferMode() == XFER_SAVE)
+		m_places = RA3Team::places();
+	if (version >= 4)
+		xferMap( xfer, m_places, [xfer]( Int &place ) { xfer->xferInt( &place ); } );
 }
 
 /// (the objects come first: their claims, made again as they are read, have no number)
 void GroupOrdersSnapshot::loadPostProcess()
 {
+	RA3Team::setPlaces( m_places );
+	m_places.clear();
 	for (const auto &entry : m_numbers)
 	{
 		Object *obj = TheGameLogic->findObjectByID( entry.first );

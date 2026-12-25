@@ -113,6 +113,14 @@ private:
 	enum State { STATE_IDLE, STATE_MOVING, STATE_BUSY };
 
 	void apply( Bool on );
+	static Bool moves112On();
+	void startMoving( const Object *targetObj, const Coord3D *targetPos );
+	UpdateSleepTime moveTick();
+	void stopMoving();
+	Int m_ticks = 0;									///< (+132) how often it is still looked after; 0: not under way, or the old way
+	UnsignedInt m_tickFrames = 0;			///< (+136)
+	Int m_oldLocomotorSet = -1;				///< (+116)
+	Bool m_hasTarget = FALSE;					///< (+125)
 	void endMovement();
 	void ra3Contact(Object *other);
 	void ra3Arm(Bool on);

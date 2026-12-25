@@ -347,7 +347,7 @@ void RA3InfiltratorContain::watchBuilding( Player *thief )
 
 //-------------------------------------------------------------------------------------------------
 /** (7B4770, E1) no energy for Amount seconds for each unit the building makes (whole seconds): an EnergyDisabler of his own; the building is
-	* UNDERPOWERED as long; those StructureFilter takes show it. (Those he builds meanwhile, 7B4A30, do not) */
+	* UNDERPOWERED as long; those StructureFilter takes show it, those he builds meanwhile too (7B4A30) */
 void RA3InfiltratorContain::cutEnergy( Player *victim )
 {
 	Object *us = getObject();
@@ -362,6 +362,7 @@ void RA3InfiltratorContain::cutEnergy( Player *victim )
 	for (Object *one = TheGameLogic->getFirstObject(); one != nullptr; one = one->getNextObject())
 		if (one->getControllingPlayer() == victim && d->m_structures.isSet() && d->m_structures.matches(one, nullptr))
 			shows(one, "INFILTRATED_ENERGY", frames);
+	RA3Player::of(victim)->addLastingDark(us, &d->m_structures, TheGameLogic->getFrame() + frames);
 }
 
 //-------------------------------------------------------------------------------------------------

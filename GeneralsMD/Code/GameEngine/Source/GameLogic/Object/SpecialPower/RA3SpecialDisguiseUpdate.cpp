@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/DrawModule.h"
 #include "Common/AcademyStats.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/FramePacer.h"
@@ -372,6 +373,8 @@ void RA3SpecialDisguiseUpdate::putOn( Bool loaded )
 	{
 		if ( self->getPhysics() )
 			self->getPhysics()->resetDynamicPhysics();
+		if ( showsOneDraw() )
+			tellScript();
 		return;
 	}
 	const Player *worn = ThePlayerList->getNthPlayer( m_disguiseAsPlayerIndex );
@@ -380,7 +383,36 @@ void RA3SpecialDisguiseUpdate::putOn( Bool loaded )
 	if ( worn != nullptr && local != nullptr && !ownLook )
 		color = night ? worn->getPlayerNightColor() : worn->getPlayerColor();
 	lookLike( m_disguiseAsTemplate, color );
+	if ( showsOneDraw() )
+		hideOtherDraws();
+	tellScript();
+}
 
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_DISGUISE_DRAW_OLD=1: all the draws of what it looks like; and its script does not hear of a disguise its owner sees through
+/*static*/ Bool RA3SpecialDisguiseUpdate::showsOneDraw()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_DRAW_OLD" ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7CA0D0, 737980, E1) the disguise is the first draw of the target's, and nothing of the others
+void RA3SpecialDisguiseUpdate::hideOtherDraws()
+{
+	Drawable *draw = getObject()->getDrawable();
+	DrawModule **module = draw != nullptr ? draw->getDrawModules() : nullptr;
+	if ( module == nullptr || *module == nullptr )
+		return;
+	for ( ++module; *module != nullptr; ++module )
+		if ( ObjectDrawInterface *other = (*module)->getObjectDrawInterface() )
+			other->setHidden( TRUE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (737980, E1) its object script: onDisguiseAs, with the number of what it looks like; whoever looks at it
+void RA3SpecialDisguiseUpdate::tellScript()
+{
+	Object *self = getObject();
 	const char *luaOld = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_LUA_OLD" );
 	if ( !( luaOld != nullptr && luaOld[0] == '1' ) )
 	{

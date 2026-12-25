@@ -117,6 +117,21 @@ RA3Weapon::~RA3Weapon()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// FIRE_SHOWN (75A5D0, 6FBA90; E1) RevealShroudOnFire: only to a victim's player who does not see the shooter, whatever they are to each other.
+/// Before (=1): to an enemy's player, seen or not
+static Bool ra3FireShows( const Object *shooter, const Object *victim )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRE_SHOWN_OLD");
+	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return shooter->getRelationship( victim ) == ENEMIES;
+	const Player *player = victim->getControllingPlayer();
+	if (player == nullptr)
+		return FALSE;
+	const ObjectShroudStatus seen = shooter->getShroudedStatus( player->getPlayerIndex() );
+	return seen != OBJECTSHROUD_INVALID && seen != OBJECTSHROUD_CLEAR && seen != OBJECTSHROUD_PARTIAL_CLEAR;
+}
+
+//-------------------------------------------------------------------------------------------------
 // WEAPON_MACHINE (6DED70, and the states' ends 6DC1F0, 6DC270, 742510, 7AD3E0; E1)
 //-------------------------------------------------------------------------------------------------
 /// the weapons in a state that will be over; in no order: a step changes only its own weapon and draws nothing
@@ -189,7 +204,8 @@ void RA3Weapon::ra3StepMachine( UnsignedInt now )
 	if (!ra3MachineOn())
 		return;
 	for (size_t i = s_ra3Waiting.size(); i > 0; --i)	// (from the end: the last takes the place of one that leaves)
-		s_ra3Waiting[i - 1]->ra3StepMachine( now );
+		if (!s_ra3Waiting[i - 1]->m_ra3SetSteps)
+			s_ra3Waiting[i - 1]->ra3StepMachine( now );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -296,16 +312,16 @@ static Bool ra3ReacqLog()
 	if (!RA3AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(owner))
 		return;
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(owner);
-	ObjectID id = INVALID_ID;
-	Coord3D pos = { 0.0f, 0.0f, 0.0f };
-	const Int kind = ai ? ai->ra3SyncTarget(id, pos) : 0;
-	Object *victim = kind == 1 ? TheGameLogic->findObjectByID(id) : nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
 	{
 		RA3Weapon *w = RA3Weapon::of(owner->getWeaponInWeaponSlot((WeaponSlotType)k));
 		if (w == nullptr)
 			continue;
+		ObjectID id = INVALID_ID;
+		Coord3D pos = { 0.0f, 0.0f, 0.0f };
+		const Int kind = ai ? ai->ra3SlotTarget((WeaponSlotType)k, id, pos) : 0;
+		Object *victim = kind == 1 ? TheGameLogic->findObjectByID(id) : nullptr;
 		// 75A070: the target against the one stored (+32 / +48 / +36..+44): another object or another point (4FDC00) -> changed. (R50-28
 		// (2)) the cache is the slot's: a new weapon set's weapons have it carried (WeaponSet::updateWeaponSet), so nothing is chosen again
 		// for the change of set
@@ -1498,10 +1514,20 @@ Bool RA3Weapon::isWithinAttackRange(const Object *source, const Coord3D* pos) co
 }
 
 //-------------------------------------------------------------------------------------------------
-/// a bridge: at either of its two attack points, as the attack machine has it
+/// BRIDGE_REACH: a bridge measured by its attack points, only before (=1, and Command & Conquer 3's and Kane's Wrath's). 725950 and 804620 know
+/// no bridge (E1)
+static Bool measuredAsBridge( const Object *target )
+{
+	if (target == nullptr || !target->isKindOf( KINDOF_BRIDGE ))
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_REACH_OLD");
+	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
+}
+
+/// a bridge (measuredAsBridge): at either of its two attack points, as the attack machine has it
 Bool RA3Weapon::isWithinAttackRange(const Object *source, const Object *target) const
 {
-	const Bool bridge = target->isKindOf( KINDOF_BRIDGE );
+	const Bool bridge = measuredAsBridge( target );
 	if (!bridge && ra3ReachOn())
 		return ra3ReachesFrom( source, *source->getPosition(), target, nullptr );
 
@@ -1854,7 +1880,7 @@ Bool RA3Weapon::privateFireWeapon(
 		// OpenCNC (rules 4, Phase 1B-2: WeaponTemplate::RevealShroudOnFire, 0x75A5D0 -> 0x6FBA90 -> 0x839170 -> 0x992EC0, E1/E2)
 		if (!isProjectileDetonation && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(GGC_LOGIC_ENV("GGC_RA3_REVEAL_SHROUD_FIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REVEAL_SHROUD_FIRE_OLD")[0] == '1') &&
-			ra3Template()->isRA3RevealShroudOnFire() && sourceObj && victimObj && sourceObj->getRelationship(victimObj) == ENEMIES)
+			ra3Template()->isRA3RevealShroudOnFire() && sourceObj && victimObj && ra3FireShows(sourceObj, victimObj))
 		{
 			if (Player *vp = victimObj->getControllingPlayer())
 			{
@@ -2141,7 +2167,7 @@ void RA3Weapon::ra3MarkTargetLost(const Object *owner)
 	if (!m_ra3TargetLost)
 	{
 		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(owner);
-		m_ra3SyncKind = ai ? ai->ra3SyncTarget(m_ra3SyncID, m_ra3SyncPos) : 0;
+		m_ra3SyncKind = ai ? ai->ra3SlotTarget(m_wslot, m_ra3SyncID, m_ra3SyncPos) : 0;
 		m_ra3TargetLost = TRUE;
 		if (ra3TargetSyncLog())
 			fprintf(stderr, "[tsync] f%u %u %s: %s lost (+0x5C -1), the cache %s %u\n", TheGameLogic->getFrame(), (unsigned)owner->getID(),
@@ -2167,9 +2193,6 @@ Bool RA3Weapon::ra3TargetSyncStep(Object *owner)
 	if (!RA3AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(owner))
 		return TRUE;
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(owner);
-	ObjectID id = INVALID_ID;
-	Coord3D pos = { 0.0f, 0.0f, 0.0f };
-	const Int kind = ai ? ai->ra3SyncTarget(id, pos) : 0;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Bool still = FALSE;
 	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
@@ -2177,6 +2200,9 @@ Bool RA3Weapon::ra3TargetSyncStep(Object *owner)
 		RA3Weapon *w = RA3Weapon::of(owner->getWeaponInWeaponSlot((WeaponSlotType)k));
 		if (w == nullptr || !w->m_ra3TargetLost)
 			continue;
+		ObjectID id = INVALID_ID;
+		Coord3D pos = { 0.0f, 0.0f, 0.0f };
+		const Int kind = ai ? ai->ra3SlotTarget((WeaponSlotType)k, id, pos) : 0;
 		// 75A070: a target or none against the cache's, another object, or another point (4FDC00) -> synced: +0x5C from the target
 		const Bool changed = kind != w->m_ra3SyncKind || (kind == 1 && id != w->m_ra3SyncID) ||
 			(kind == 2 && (pos.x != w->m_ra3SyncPos.x || pos.y != w->m_ra3SyncPos.y || pos.z != w->m_ra3SyncPos.z));
@@ -2710,7 +2736,13 @@ Bool RA3Weapon::ra3Finishing() const
 {
 	if( !ra3Template()->isRA3FinishAttackOnceStarted() || !RA3WeaponTemplate::ra3Round14On() )
 		return FALSE;
-	return getStatus() == PRE_ATTACK || m_ra3PreFired || TheGameLogic->getFrame() < m_ra3FireUntil;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( getStatus() == PRE_ATTACK || m_ra3PreFired || now < m_ra3FireUntil )
+		return TRUE;
+	// FINISH_ASKED (6FED50, E1): one that is Ready and whose shot was asked for, too, till its weapon set's next update. Before (=1): not
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FINISH_ASKED_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1') && getStatus() == READY_TO_FIRE &&
+		m_ra3RequestFrame != 0 && m_ra3RequestFrame + 1 >= now;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3104,7 +3136,7 @@ Bool RA3Weapon::ra3ReachesFrom(const Object *source, const Coord3D &from, const 
 // (804620: the attack's places are asked with 725950 from each. GGC_RA3_GOAL_RANGE_OLD=1, and a bridge: a quarter of a cell off either end)
 Bool RA3Weapon::isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const
 {
-	const Bool bridge = target != nullptr && target->isKindOf( KINDOF_BRIDGE );
+	const Bool bridge = measuredAsBridge( target );
 	if (!bridge && ra3GoalRangeOn())
 		return ra3ReachesFrom( source, *goalPos, target, targetPos );
 	const Real margin = PATHFIND_CELL_SIZE_F * 0.25f;
@@ -3121,7 +3153,7 @@ Bool RA3Weapon::isGoalPosWithinAttackRange(const Object *source, const Coord3D* 
 /// the same for one in a garrison, from the window it would fire at
 Bool RA3Weapon::isSourceObjectWithGoalPositionWithinAttackRange( const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos ) const
 {
-	if (ra3GoalRangeOn() && (target != nullptr || targetPos != nullptr) && !(target != nullptr && target->isKindOf(KINDOF_BRIDGE)))
+	if (ra3GoalRangeOn() && (target != nullptr || targetPos != nullptr) && !measuredAsBridge( target ))
 		return ra3ReachesFrom(source, *goalPos, target, targetPos);
 	Real distSqr;
 	if( target )

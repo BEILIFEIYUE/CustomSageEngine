@@ -31,6 +31,7 @@ public:
 	virtual Bool fixesVictims() const override { return TRUE; }
 	virtual Bool recordsWhole() const override { return TRUE; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual Bool takes(const RA3WeaponHitContext &hit, const Object *victim) const override;
 	
 	/// (the GameObject's +224) its ShockwaveResistance; none: 0
 	static Real shockResistanceOf(const Object *obj);
@@ -43,6 +44,8 @@ public:
 	Bool m_skipStunned = FALSE;	///< not those already thrown down (ForbiddenTargetModelCondition STUNNED...)
 	UnsignedInt m_stunTime = LOGICFRAMES_PER_SECOND;			///< lying, once landed (ShockStunnedTime: 1 s)
 	UnsignedInt m_standTime = LOGICFRAMES_PER_SECOND * 3 / 2;	///< getting up (ShockStandingTime: 1.5 s)
+	Int m_forbidStunned = 0;	///< (its ForbiddenTargetModelCondition) not one STUNNED (1), STUNNED_STANDING_UP (2), STUNNED_FLAILING (4)
+	Bool m_inverted = FALSE;	///< InvertShockWave: drawn to it, not pushed away
 	RA3ObjectFilter m_killFilter;	///< KillObjectFilter: those it kills, not throws
 
 protected:
@@ -50,5 +53,11 @@ protected:
 
 private:
 	Bool arcTakes(const Object *victim, const Object *source, const Coord3D *at) const;
+	/// (7ADC50, 742E30) one it reaches: killed, unmoved, or pushed
+	void hitBy(const Object *owner, Object *victim) const;
+	void push(Object *victim, const Coord3D &way, const Coord3D &from) const;	///< (778D00) the way it is pushed, and where from
+	void fallDown(Object *victim, class RA3PhysicsBehavior *physics) const;
+	// as before GGC_RA3_SHOCK_WAVE_OLD
+	void executeOnImpactOld(const RA3WeaponHitContext &hit) const;
 	void throwRecorded(Object *victim, const RA3FixedVictim &r) const;
 };

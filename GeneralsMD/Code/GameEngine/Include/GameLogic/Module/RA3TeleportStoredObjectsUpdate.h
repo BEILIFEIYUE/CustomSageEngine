@@ -95,6 +95,8 @@ private:
 	};
 	static void setOutOfTime(Object *o, Bool on);
 	void arrived(const std::vector<ObjectID> &ids, Bool sent);
+	std::vector<ObjectID> standingAt(const Coord3D &place, Real radius) const;
+	void landOn(const std::vector<ObjectID> &arrivals, const std::vector<ObjectID> &there);
 	Bool ra3FirstWake(Job &j, UnsignedInt now);
 	void ra3SecondWake(Job &j);
 	static void ra3Vanish(Job &j, Object *o);

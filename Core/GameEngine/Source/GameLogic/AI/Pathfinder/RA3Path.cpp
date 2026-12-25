@@ -185,6 +185,7 @@ Bool RA3Path::ra3PassesWithin( const Coord3D &p, Real r )
 	return FALSE;
 }
 
+/// 69D770 (E1)
 Bool RA3Path::ra3UpdateCursor( const Coord3D &P, Bool opt )
 {
 	if (m_path == nullptr)
@@ -302,6 +303,7 @@ Real RA3Path::ra3LenFromCursor( const Coord3D &P )
 	return L;
 }
 
+/// Ours: a path the original makes without 6ADDD0 (the straight ones, 7866A0) or 6AD3A0 (the curve) is not to go through ours
 void RA3Path::ra3KeepAsIs( Bool ring2 )
 {
 	for (PathNode *n = m_path; n != nullptr; n = n->getNext())

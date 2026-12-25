@@ -55,11 +55,11 @@ public:
 	enum ResultCode
 	{
 		DEP_OK = 0,
-		DEP_FORBIDDEN_UPGRADE = 1,
+		DEP_FORBIDDEN_UPGRADE = 3,		// (4E2C10's numbers; its 5, a missing status, is our 4 too)
 		DEP_MISSING_NEEDED_UPGRADE = 2,
-		DEP_MISSING_REQUIRED_OBJECT = 3,
-		DEP_OBJECT_FILTER_FAILED = 4,
-		DEP_CONDITIONS_FAILED = 5,
+		DEP_MISSING_REQUIRED_OBJECT = 1,
+		DEP_OBJECT_FILTER_FAILED = 1,
+		DEP_CONDITIONS_FAILED = 4,
 		DEP_TECH_SOURCE_BROKEN = 6
 	};
 
@@ -117,6 +117,12 @@ public:
 	static Bool ra3DepObjFilterOn();
 
 private:
+	enum { OF_PLAYER = 1, OF_OBJECT = 2 };		///< whose upgrades are asked for
+	Bool hasForbiddenUpgrade(const Player *player, const Object *obj, Int levels) const;
+	Int neededUpgradeCode(const Player *player, const Object *obj, Int levels) const;
+	Bool hasRequiredObjects(const Player *player) const;
+	Bool evaluateObjectFilterOld(const Player *player) const;
+
 	std::vector<AsciiString> m_requiredObjects;
 	std::vector<AsciiString> m_neededUpgrades;
 	std::vector<AsciiString> m_forbiddenUpgrades;

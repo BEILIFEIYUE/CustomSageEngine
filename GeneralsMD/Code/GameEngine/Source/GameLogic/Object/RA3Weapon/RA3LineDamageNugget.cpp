@@ -110,7 +110,11 @@ void RA3LineDamageNugget::applyExact(const RA3WeaponHitContext &hit) const
 	}
 	const Real dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
 	const Real len2 = dx * dx + dy * dy + dz * dz;
-	const Real chargeWidthScale = (RA3Weapon::ra3ChargeScalarOn() && m_damageType != DAMAGE_HEALING) ? RA3Weapon::ra3FireScalarNow() : 1.0f;
+	// (72614E - 726171, E2) half its LineWidth, whatever the charge: that is the damage's alone (7AD680). GGC_RA3_LINE_CHARGE_WIDTH_OLD=1: the
+	// width too, as before
+	const char *widthOld = GGC_LOGIC_ENV("GGC_RA3_LINE_CHARGE_WIDTH_OLD");
+	const Bool chargedWidth = !Sage::isRedAlert3Family() || (widthOld != nullptr && widthOld[0] == '1');
+	const Real chargeWidthScale = chargedWidth && RA3Weapon::ra3ChargeScalarOn() && m_damageType != DAMAGE_HEALING ? RA3Weapon::ra3FireScalarNow() : 1.0f;
 	const Real w2 = m_width * 0.5f * chargeWidthScale;
 	const ObjectID creditID = creditOf(source, hit.sourceID);
 	const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';

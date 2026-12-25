@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include <map>
+
 #include "Common/Team.h"
 
 class RA3Team : public Team
@@ -34,10 +36,23 @@ public:
 		- a team its computer player still makes is not begun: no script of its yet;
 		- an enemy is looked for every 8th frame, each team on its own; things INERT or MOVE_ONLY are none; the last one's death is "all clear";
 		- its members count as long as they are there, the dying ones too, for its "destroyed" */
-	virtual void updateState() override { step( this ); }
+	virtual void updateState() override { if (hasPlace()) step( this ); }
+	virtual Bool hasPlace() const override { return m_place < PLACES; }
 	virtual void updateGenericScripts() override;
 	virtual Object *getTeamTargetObject() override { return target( this ); }
 	virtual void runScript( const AsciiString &name ) override;
+	/// (83CE30) one that lives and is no STRUCTURE, PROJECTILE or IGNORE_FOR_VICTORY; a MINE is one
+	virtual Bool hasAnyUnits() const override;
+	/// (83CFC0) one that lives and is no PROJECTILE or INERT; a MINE counts
+	virtual Bool hasAnyObjects() const override;
+	/// (83CBF0) a CLONED one is none of them
+	virtual void countObjectsByThingTemplate( Int numTmplates, const ThingTemplate* const* things, Bool ignoreDead, Int *counts,
+		Bool ignoreUnderConstruction = TRUE ) const override;
+
+	/// where each team of the players stands among those of its prototype; and back, as a game is loaded: one that has no place there comes after
+	/// the others, the older first
+	static std::map<TeamID, Int> places();
+	static void setPlaces( const std::map<TeamID, Int> &places );
 
 	/// the same for any team of a SAGE 2.0 game (SageTeam.h)
 	static void step( Team *team );
@@ -52,6 +67,10 @@ public:
 	static Bool targetsOwnWay();
 
 private:
+	enum { PLACES = 32 };
+	void takePlace();
+	Int m_place = -1;		///< (84E750, E1; its store at 84E974, E2: the first empty one of 32) -1: GGC_RA3_TEAM_PLACES_OLD=1, the newest is the first
+
 	static void begin( Team *team );
 	static void runCreated( Team *team );
 	static void giveEventList( const Team *team );

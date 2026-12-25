@@ -75,6 +75,7 @@ public:
 	virtual void onDelete() override;
 
 	/// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) rules 4 and GGC_RA3_MAGNET_PULL_OLD not 1 (NBM-11 / MCB1-5 / WPN-19)
+	static Bool isOnAt(const Object *obj);	///< (747D80) it has a black hole armor and that is on
 	static Bool ra3PullOn();
 	/// (NBM-11 / SHD-18, E178 12-07: round 48 mag48, 73D490's mask 0x26 = USER_PARALYZED / EMP / UNMANNED, E2) the update runs while the
 	/// owner is disabled by these alone (the frame skipped by any other: HELD, UNDERPOWERED ... a pulled shot then hangs where it is, the

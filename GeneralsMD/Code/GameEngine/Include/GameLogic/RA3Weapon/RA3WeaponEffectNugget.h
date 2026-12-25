@@ -70,11 +70,13 @@ public:
 	/// (slot 8) at the hit's place, no object
 	virtual void strikePlace(const RA3WeaponHitContext &hit) const { executeOnImpact(hit); }
 	/// (slot 1: 78CDE0 and the kinds' own) whether it acts on that object at all
-	Bool takes(const RA3WeaponHitContext &hit, const Object *victim) const;
+	virtual Bool takes(const RA3WeaponHitContext &hit, const Object *victim) const;
 	/// (slot 3: 7D7B30 and the kinds' own) whether it acts at the hit's place
 	virtual Bool takesPlace(const RA3WeaponHitContext &hit) const;
 	/// (slot 20: 6DC290) the damage it would do to that object now; none but the damage nuggets does any
 	virtual Real estimate(const RA3WeaponHitContext &hit, const Object *victim) const { return 0.0f; }
+	/// (its +58h: 776950, 7147A0; E1) that projectile is on its way to the victim with it
+	virtual void expect(const RA3WeaponHitContext &hit, const Object *victim, ObjectID shot) const { }
 	/// (7142D0, E1) the damage of all a weapon's nuggets on that object, added up: as in a forced attack (75BA40), each by its own filters,
 	/// a ProjectileNugget by its warhead's
 	static Real estimateAll(const RA3WeaponTemplate *weapon, const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *source,
@@ -139,6 +141,7 @@ public:
 	static Bool delayRecordOn();
 	static Bool delayRecordPhaseOn();
 	static Bool nuggetLog();	///< GGC_RA3_NUGGET_LOG=1: [nugget] lines (prints only)
+	static Bool isDelivering();	///< a delayed nugget hands on the victims it had at the hit
 
 protected:
 	/// its own data (the common part is read by create())
@@ -159,6 +162,8 @@ private:
 	void resolveUpgrades() const;
 	void run(const RA3WeaponHitContext &hit) const;
 	void land(const RA3WeaponHitContext &hit, Object *victim) const;
+	/// (slot 7 of the leech nuggets, after the damage nugget's) the shot has been on that object: at once, also when its damage comes later
+	virtual void afterStrike(const RA3WeaponHitContext &hit, Object *victim) const {}
 	Bool upgradesHeld(const Object *source) const;		///< 777200: all of RequiredUpgrade, none of ForbiddenUpgrade
 	void queue(const RA3WeaponHitContext &hit) const;
 	void fixVictims(const RA3WeaponHitContext &hit, const Coord3D &pos) const;
@@ -232,12 +237,13 @@ struct RA3DamageWays
 	const RA3ObjectFilter *invalidStatus = nullptr;	///< InvalidTargetStatus ("ALL -STATUS:...")
 	Real maxHeight = -1.0f;              ///< DamageMaxHeight (-1: none)
 	Real maxHeightAboveTerrain = -1.0f;  ///< DamageMaxHeightAboveTerrain (-1: none)
+	Object *shieldOwner = nullptr;	///< (742A60) a shield caught the shot: its owner, alone, for the blast
 };
 
 Bool ra3HeightsAllow(Real maxHeight, Real maxAboveTerrain, const Object *source, const Object *victim);
 Real ra3BlastRadius(const RA3WeaponHitContext &hit, Real radius);
 Real ra3TaperedDamage(Real damage, Real taperOff, Real minRadius, Real r, const Object *victim, const Coord3D *at, Bool direct);
-Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victim, Real arc, Bool inverted);
+Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victim, Real arc, Bool inverted, const Coord3D *aim = nullptr);
 /// (9970F0) those in range of a place, however it measures; unsorted
 std::vector<Object *> ra3AllWithin(const Coord3D &at, Real r, Int testType);
 /// (725E20, 7D78E0, E1) within `arc` degrees of the way the source faces, in 3D; the arc is a half angle; none given: all
@@ -273,6 +279,9 @@ struct RA3VictimQueryScope
 	* frame */
 void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectFilter &filter, Real arc, Bool arcInverted, const Callback &f,
 	const RA3DamageWays *ways = nullptr);
+
+/// those `gather` hands on, each to `f`; for a delayed nugget as forEachVictim: recorded at the hit, handed on at the frame
+void reachEach(const RA3WeaponHitContext &hit, const std::function<void(const Callback &)> &gather, const Callback &f);
 
 /// (DELAY_RECORD) the record a callback fills now (nothing done to the victim then), or nullptr
 RA3FixedVictim *ra3RecordingNow();

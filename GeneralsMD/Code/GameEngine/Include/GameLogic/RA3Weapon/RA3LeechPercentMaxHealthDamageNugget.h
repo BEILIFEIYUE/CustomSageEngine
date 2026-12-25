@@ -34,5 +34,6 @@ public:
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
+	virtual void afterStrike(const RA3WeaponHitContext &hit, Object *victim) const override;
 	virtual void onDealt(ObjectID creditID, Real dealt, Real victimMaxHealth) const override;
 };

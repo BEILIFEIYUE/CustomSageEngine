@@ -281,13 +281,10 @@ Int RA3UpgradeTemplate::calcCostToBuild(const Player *player) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (4E2C10, E1: 0 for one without a GameDependency)
 Bool RA3UpgradeTemplate::allows(const Object *producer) const
 {
-	if (m_dependency.isEmpty())
-		return TRUE;
-	if (!producer || !producer->getControllingPlayer())
-		return FALSE;
-	return m_dependency.evaluate(producer) == RA3GameDependency::DEP_OK;
+	return m_dependency.isEmpty() || (producer != nullptr && producer->getControllingPlayer() != nullptr && m_dependency.evaluate(producer) == RA3GameDependency::DEP_OK);
 }
 
 //=================================================================================================
@@ -482,18 +479,10 @@ const RA3UpgradeTemplate *RA3UpgradeCenter::findUpgrade(const char *name, Sage::
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3UpgradeCenter::canAffordUpgrade(Player *player, const RA3UpgradeTemplate *upgradeTemplate, Bool displayReason) const
+/// whether he has its price now (one for a player only; an object's is paid as it is made: 70F440)
+Bool RA3UpgradeCenter::canAffordUpgrade(Player *player, const RA3UpgradeTemplate *upgradeTemplate) const
 {
-	if (!player || !upgradeTemplate)
-		return FALSE;
-	Money *money = player->getMoney();
-	if ((Int)money->countMoney() < upgradeTemplate->calcCostToBuild(player))
-	{
-		if (displayReason && TheInGameUI)
-			TheInGameUI->message("GUI:NotEnoughMoneyToUpgrade");
-		return FALSE;
-	}
-	return TRUE;
+	return player != nullptr && upgradeTemplate != nullptr && upgradeTemplate->calcCostToBuild(player) <= (Int)player->getMoney()->countMoney();
 }
 
 //-------------------------------------------------------------------------------------------------

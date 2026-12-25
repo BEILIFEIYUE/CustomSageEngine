@@ -309,6 +309,7 @@ private:
 	Real m_ra3SpeedBasedHeightOffset = 0.0f;
 	Real m_ra3PreferredAttackHeight = 0.0f;
 	Real m_ra3PreferredHeightPitchingEpsilon = 10.0f;
+	Bool m_ra3FloatingZ = FALSE;	///< BehaviorZ FLOATING_Z (9)
 	Bool m_ra3BrakeBeforeReorienting = FALSE;
 	Bool m_ra3ScalesWalls = FALSE;	///< ScalesWalls (+387)
 	Bool m_ra3IgnoreLowSpeedAngleMultiplier = FALSE;

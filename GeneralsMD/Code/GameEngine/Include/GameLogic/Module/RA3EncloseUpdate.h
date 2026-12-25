@@ -67,6 +67,8 @@ public:
 	/// (7A0900, 7D0C10: 985EC0, E1 + E2) how far its zone goes: its ring's inner radius
 	Real reach() const;
 	static const RA3EncloseUpdate *of(const Object *dome);
+	/// its RING shape's inner radius; 0: it is no ring
+	Real ringInner() const { return getRA3EncloseUpdateModuleData()->m_ra3RingInnerRadius; }
 	/// (7D0C10) EnclosureHitFX where a shot stops at it, turned that way
 	static void shotStops(const Object *dome, const Coord3D &at, const Coord3D &turned);
 
@@ -76,6 +78,10 @@ public:
 private:
 	void letZoneGo();
 	void leaveZone();
+public:
+	/// (7D8EE0, its onDie) an object with a dome of its own has died: what was in it is let go
+	static void domeDied(const Object *dome);
+private:
 
 	std::vector<ObjectID> m_zone;		///< those it has in its zone (made anew every frame, not saved)
 };

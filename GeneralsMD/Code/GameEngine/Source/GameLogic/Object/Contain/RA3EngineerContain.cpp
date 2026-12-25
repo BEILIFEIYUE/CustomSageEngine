@@ -149,6 +149,9 @@ void RA3EngineerContain::onCollide( Object *other, const Coord3D *loc, const Coo
 		return;
 	}
 	AIUpdateInterface *ai = other != nullptr ? other->getAIUpdateInterface() : nullptr;
+	// (its status 137) he still waits before it (801BB0, CaptureWaitTime): not yet. GGC_RA3_ENGINEER_WAIT_OLD=1: the touch is enough
+	if (ai != nullptr && RA3WeaponStatuses::isOn(other, "DELAYED_ENTER_STRUCTURE") && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ENGINEER_WAIT_OLD")))
+		return;
 	if (ai != nullptr && ai->getEnterTarget() == getObject() && isValidContainerFor(other, TRUE) && other->getContainedBy() != getObject())
 		addToContain(other);
 }

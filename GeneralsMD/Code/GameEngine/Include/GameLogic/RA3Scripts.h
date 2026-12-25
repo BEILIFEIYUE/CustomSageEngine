@@ -137,8 +137,9 @@ Bool uprisingRules();
 /// (Uprising) the map's lists of scripts put to TheSidesList's sides as they are now; mapSides: the names of the map's own, in
 /// its order
 void arrangeSideScripts(const std::vector<AsciiString> &mapSides);
-/// (8562F0) the scripts of each side as it is now: a copy of those of the map's side with that number, -1: none
-void copySideScripts(const std::vector<Int> &mapSide);
+/// (8562F0, 849AA0) the scripts of each side as it is now: a copy of those of the map's side with that number, and of the one of his own
+/// name, whose scripts stand for the first ones' of the same names; -1: none
+void copySideScripts(const std::vector<Int> &mapSide, const std::vector<Int> &ownSide);
 
 /// Whether the teams' scripts are Red Alert 3's; Zero Hour's Team then asks the functions below instead of its own engine
 Bool ownsTeamScripts();
@@ -155,8 +156,8 @@ void runProductionActions(const TeamPrototype *proto, Team *team);
 /// the upgrades and the rank a map's team wants for the units of its entry (0 and up)
 void equipTeamUnit(Object *unit, const TeamPrototype *proto, Int entry);
 
-/// how much of an income a player may keep under his money cap (PLAYER_SET_MONEY_CAP, 0x8493A0)
-UnsignedInt incomeUnderCap(Int playerIndex, UnsignedInt money, UnsignedInt income);
+/// how much of an income a player may keep under his money cap (PLAYER_SET_MONEY_CAP, else his own, 0: none; 0x8493A0)
+UnsignedInt incomeUnderCap(Int playerIndex, UnsignedInt money, UnsignedInt income, UnsignedInt ownCap = 0);
 /// REDALERT_DISABLE_THREAT_LEVEL_BONUS (0x585C40): the threat level gives this player's units nothing
 Bool threatBonusDisabled(Int playerIndex);
 /// *_ALLOW_AI_AUTOACQUIRE (717540): it may pick targets with the KindOf AUTO_ACQUIRABLE_BY_AI by itself

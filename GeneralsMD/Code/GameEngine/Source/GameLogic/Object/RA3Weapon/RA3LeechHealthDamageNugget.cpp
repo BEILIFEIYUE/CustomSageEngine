@@ -30,6 +30,7 @@
 #include "Common/SageObjectImport.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 
@@ -50,9 +51,20 @@ void RA3LeechHealthDamageNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 		m_percentDamageToHeal = SageBinaryBinder::percentToReal(spec.healShooterFraction);
 }
 
+/** 7BEE50 (E1): of the object the shot was on, when the last damage it had is this shooter's: PercentDamageToHeal of that. Those round it, or a
+	* place, give nothing. (72F700: for one with an attached drone that takes its damage the drone's; not here) */
+void RA3LeechHealthDamageNugget::afterStrike(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	Object *shooter = const_cast<Object *>(attackerOf(hit));
+	const BodyModuleInterface *body = victim->getBodyModule();
+	const DamageInfo *last = body != nullptr ? body->getLastDamageInfo() : nullptr;
+	if (leechesAtHit() && shooter != nullptr && last != nullptr && last->in.m_sourceID == shooter->getID())
+		shooter->attemptHealing(last->out.m_actualDamageDealt * m_percentDamageToHeal, shooter);
+}
+
 void RA3LeechHealthDamageNugget::onDealt(ObjectID creditID, Real dealt, Real) const
 {
-	if (m_percentDamageToHeal <= 0.0f || dealt <= 0.0f)
+	if (leechesAtHit() || m_percentDamageToHeal <= 0.0f || dealt <= 0.0f)
 		return;
 	Object *shooter = TheGameLogic->findObjectByID(creditID);
 	if (shooter != nullptr && !shooter->isEffectivelyDead())

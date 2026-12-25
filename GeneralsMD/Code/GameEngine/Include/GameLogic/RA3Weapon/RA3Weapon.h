@@ -235,11 +235,11 @@ public:
 	/// (Weapon::crc reads it)
 	Int ra3MachineStateNow() const;
 	/// WEAPON_MACHINE (6DED70, E1): each weapon keeps the state it is in and the frame it is over; what changes its times enters the next one,
-	/// the end of each logic frame leaves those that are over, and getStatus only reads. Red Alert 3's; GGC_RA3_WEAPON_MACHINE_OLD=1: worked
+	/// its weapon set's update leaves those that are over (7AD200; a weapon in no weapon set that runs: the frame's end), and getStatus only reads. Red Alert 3's; GGC_RA3_WEAPON_MACHINE_OLD=1: worked
 	/// out of the frames at each question, as before
 	enum MachineState { STATE_READY = 0, STATE_PREFIRE, STATE_FIRE, STATE_COOLDOWN, STATE_OUT_OF_AMMO, STATE_RELOAD };
 	static Bool ra3MachineOn();
-	static void ra3StepMachines( UnsignedInt now );	///< the frame now begins: every weapon whose state is over goes on
+	static void ra3StepMachines( UnsignedInt now );	///< the frame now begins: every weapon no weapon set steps and whose state is over goes on
 	/// (E240, WEAPON_STATE_OOA: R50-38 = R50A-24, 75A5AE, E2) 75A540 leaves it in 4 (713310(4)): a clip, no round left, AutoReloadsClip not
 	/// AUTO (the template's +0xB8 not 0: NONE, RETURN_TO_BASE); an AUTO one goes on to its Reload at once
 	Bool ra3RestsOutOfAmmo() const { return ra3Template()->getClipSize() > 0 && m_ammoInClip == 0 && !ra3Template()->getAutoReloadsClip(); }
@@ -491,6 +491,7 @@ private:
 	void ra3StepMachine( UnsignedInt now );
 	MachineState m_ra3State = STATE_READY;	///< (entered again from its times when loaded)
 	UnsignedInt m_ra3StateUntil = 0;		///< the frame it is over; NEVER: only something new ends it
+	Bool m_ra3SetSteps = FALSE;				///< its weapon set steps it (RA3WeaponSet::ra3RunWeapons)
 	Int m_ra3Waiting = -1;					///< its place among the weapons whose state will be over
 	static constexpr UnsignedInt NEVER = 0x7fffffff;
 	UnsignedInt m_ra3EnterDue = 0;	///< OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER) its shot's Fire ends then: ra3EnterStep (saved: Weapon 6)

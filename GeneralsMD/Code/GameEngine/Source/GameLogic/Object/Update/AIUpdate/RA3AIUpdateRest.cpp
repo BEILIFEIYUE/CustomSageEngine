@@ -120,6 +120,18 @@ Object *RA3AIUpdateInterface::checkForCrateToPickup()
 
 //-------------------------------------------------------------------------------------------------
 /// (831880, 835720) the target of the AI's own record (AI+484); nobody is told that he is a target
+void RA3AIUpdateInterface::ra3ForgetLastTarget()
+{
+	if (!RA3TargetRecord::on())
+		return;
+	if (RA3TargetRecord *own = ra3TargetRecord())
+		own->forgetLast();
+	for (TurretAI *each : m_turretAI)
+		if (RA3TurretAI *turret = each != nullptr ? RA3TurretAI::of( each ) : nullptr)
+			if (RA3TargetRecord *chooser = turret->ra3TargetRecord())
+				chooser->forgetLast();
+}
+
 void RA3AIUpdateInterface::setCurrentVictim( const Object *victim )
 {
 	m_currentVictimID = victim != nullptr ? victim->getID() : INVALID_ID;

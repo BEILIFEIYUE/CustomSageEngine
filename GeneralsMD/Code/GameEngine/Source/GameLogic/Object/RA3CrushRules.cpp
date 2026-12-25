@@ -624,17 +624,31 @@ Bool crushesStationary(const Object *crusher)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 78E220 (E1): a crusher with no MinCrushVelocityPercent always; else its speed against that part of what its locomotor may go at now, as damaged and
+	capped as it is (7861C0). None without an AI, no clone (status 76). (A squad's member by its squad, one dragged by its grapple by that: nothing
+	of ours is either.) GGC_RA3_CRUSH_SPEED_OLD=1: against its undamaged top speed, and one without an AI too */
 Bool fastEnough(const Object *crusher)
 {
 	if (!ra3AllyRuleOn(crusher))
 		return TRUE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_SPEED_OLD");
+	const Bool before = Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
 	const AIUpdateInterface *ai = crusher->getAI();
 	const PhysicsBehavior *phys = crusher->getPhysics();
-	if (ai == nullptr || !ai->hasCurLocomotor() || phys == nullptr)
+	const Real part = RA3CrusherInfo::of(crusher->getTemplate()).getMinCrushVelocity();
+	if (before && (ai == nullptr || !ai->hasCurLocomotor() || phys == nullptr))
 		return TRUE;
-	const Real top = ai->getCurLocomotorMaxSpeedForCondition(BODY_PRISTINE);
-	const Real speed = RA3PhysicsBehavior::ra3NewUpdate() ? RA3PhysicsBehavior::ra3CarrierSpeed(crusher) : phys->getVelocityMagnitude();	// (6DDA50)
-	return speed >= top * RA3CrusherInfo::of(crusher->getTemplate()).getMinCrushVelocity();
+	if (!before)
+	{
+		if (ai == nullptr || RA3WeaponStatuses::isOn(crusher, "CLONED"))
+			return FALSE;
+		if (part <= 0.0f)
+			return TRUE;
+	}
+	const Real top = before ? ai->getCurLocomotorMaxSpeedForCondition(BODY_PRISTINE) : ai->getCurLocomotorSpeed();
+	const Real speed = RA3PhysicsBehavior::ra3NewUpdate() ? RA3PhysicsBehavior::ra3CarrierSpeed(crusher) :
+		phys != nullptr ? phys->getVelocityMagnitude() : 0.0f;	// (6DDA50)
+	return speed >= top * part;
 }
 
 //-------------------------------------------------------------------------------------------------

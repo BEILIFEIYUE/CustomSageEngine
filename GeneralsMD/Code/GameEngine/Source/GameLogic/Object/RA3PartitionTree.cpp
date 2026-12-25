@@ -310,8 +310,9 @@ struct RA3PartitionTree::Walk
 };
 
 //-------------------------------------------------------------------------------------------------
-/** The original leaves out the props unless a filter asks for them (only 6D6530's, of three weapon queries), and the players its filters
-	* cannot take. Ours do not say either: every tree is gone through, the props' last. The order is the same */
+/** The original leaves out the props' tree unless a filter asks for it, 7A8B70: BEE200, in 54C820 (what a building put down takes away), 784E00 (a prop
+	* to look like) and 7A0900 (who is in a dome) only (E2). DIFFERENT here: every tree is gone through, the props' last, so any other query finds props too.
+	* The players its filters cannot take (their +8) are left out there; here the filters say no. The order is the same */
 //-------------------------------------------------------------------------------------------------
 void RA3PartitionTree::findInRange( const Query &query, std::vector<Found> &found ) const
 {

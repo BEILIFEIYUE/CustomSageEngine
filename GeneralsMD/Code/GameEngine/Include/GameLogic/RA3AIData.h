@@ -305,6 +305,7 @@ Bool targetStatusesTake(const char *heuristic, const Object *o, Bool &known);
 struct MicroDef
 {
 	const char *name = "";
+	Sage::XmlView view;
 	Real retreatPowerAdvantage = 0.25f;		///< it retreats below this strength against the enemies round it ...
 	Real retreatMinDistanceFromBase = 900.0f;	///< ... when it is this far from home
 	Bool pullbackInjured = TRUE;			///< a unit hurt below PullbackInjuredHealthPct goes home
@@ -319,6 +320,7 @@ struct MicroDef
 	Bool clearGarrisons = FALSE;			///< the enemies' garrisons near are attacked
 	Bool dodgeThreats = FALSE;				///< out of where an enemy shot comes down (DodgeThreatsReactionTime*: after that long)
 	Real dodgeReaction = 0.0f;				///< (seconds)
+	Real dodgeReactionMin = 0.0f, dodgeReactionMax = 0.0f;	///< (seconds) DodgeThreatsReactionTimeMin (+108), ...Max (+112)
 	Real unitIdleTime = 10.0f;				///< (seconds) MaxUnitIdleTime: a unit that moved less than ...
 	Real unitIdleDistance = 30.0f;			///< ... MaxUnitIdleDistanceChange in that time is stuck
 	Real blockedToDestroyWalls = 0.5f;		///< FractionBlockedToDestroyWalls: that much of a team stuck: it breaks the walls near
@@ -514,6 +516,20 @@ struct SkAIInfo
 	Bool hasOverrideDps = FALSE;
 	Real overrideDps = 0.0f;
 	Real dodgeSafetyDistance = 300.0f;
+	Bool combatUnit = FALSE;                ///< UnitBuilderStandardCombatUnit (+81)
+	Bool blockIfCannotRebuild = TRUE;       ///< BlockIfUnpackTargetBuildingCannotBeRebuilt (+80)
+	Int location = 0;                       ///< BaseBuildingLocation (+0): FRONT .. NEAR_RESOURCE_NODE
+	Real rotation = 0.0f;                   ///< AdditionalRotation (+4)
+	Int maxNudges = 3;                      ///< BaseBuildingMaxNudges (+8)
+	Int nodeType = 1;                       ///< NearResourceNodeType (+44): 1 ORE
+	/// AIBaseSelectionCriteria: which bases, the best first
+	struct BaseChoice
+	{
+		Bool given = FALSE;
+		UnsignedInt required = 0, excluded = 0, preferred = 0, preferredNot = 0;
+		Int order = 1;
+	};
+	BaseChoice construction, closeness;     ///< ConstructionBaseSelectionCriteria (+68), ResourceNodeBaseClosenessTestSelectionCriteria (+72)
 	RA3Statuses dodgingReqStatus;
 	ObjectStatusMaskType dodgingReqEngineStatus;
 	ObjectFilter dodgeWithUnits;
@@ -596,6 +612,9 @@ struct TacticDef
 	Real updateTime = 1.0f;					///< seconds
 	Bool useTransports = TRUE;
 	AsciiString gatherWaypoint;				///< (Phase 2) GatherWaypoint (+40)
+	Bool useAesthetics = FALSE;				///< UseAestheticsManager (+66): its teams go in formation
+	Real patrolIdleTime = 0.0f;				///< (seconds) AestheticsManagerPatrolIdleTime (+16)
+	Real harvesterDistance = 0.0f;			///< AestheticsManagerMinDistanceFromHarvester (+20)
 	std::vector<TeamDef> teams;
 };
 

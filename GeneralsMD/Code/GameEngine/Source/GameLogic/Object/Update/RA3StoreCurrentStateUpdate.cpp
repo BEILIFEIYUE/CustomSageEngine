@@ -143,6 +143,7 @@ UpdateSleepTime RA3StoreCurrentStateUpdate::update()
 	s.pos = *obj->getPosition();
 	s.health = obj->getBodyModule() ? obj->getBodyModule()->getHealth() : 0.0f;
 	s.facing = obj->getOrientation();
+	s.layer = (Int)obj->getLayer();
 	if (ring)
 	{
 		// (710C80 E1) a place for each frame of MaxTime's whole seconds, though one is only filled every SleepTime
@@ -172,7 +173,7 @@ void RA3StoreCurrentStateUpdate::crc( Xfer *xfer ) { UpdateModule::crc( xfer ); 
 
 void RA3StoreCurrentStateUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = ringOn() || xfer->getXferMode() == XFER_LOAD ? 2 : 1;	// 2: the facings and the ring's next place
+	XferVersion currentVersion = ringOn() || xfer->getXferMode() == XFER_LOAD ? 3 : 1;	// 2: the facings and the ring's next place; 3: the layers
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -189,6 +190,8 @@ void RA3StoreCurrentStateUpdate::xfer( Xfer *xfer )
 		xfer->xferReal( &s.health );
 		if (version >= 2)
 			xfer->xferReal( &s.facing );
+		if (version >= 3)
+			xfer->xferInt( &s.layer );
 	}
 }
 

@@ -32,6 +32,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3RunOffMapBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
 #include "GameLogic/Object.h"
@@ -43,6 +44,8 @@
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "GameLogic/AI.h"
+#include "Common/SageGame.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/RA3Pathfinder.h"	// OpenCNC (rules 4, E179 12-06, M-13's rest) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
@@ -160,6 +163,62 @@ void RA3EjectPassengersUpdate::clearOrphanedFlights()
 }
 
 //-------------------------------------------------------------------------------------------------
+static void setFlying( Object *passenger, Bool on );
+
+static ModelConditionFlagType ra3Collapsing()
+{
+	static const Int bit = ModelConditionFlags::getSingleBitFromName("COLLAPSING");
+	return (ModelConditionFlagType)bit;
+}
+
+Bool RA3EjectPassengersUpdate::ra3Falls(const Object *obj)
+{
+	return ra3Collapsing() >= 0 && obj->getDrawable() != nullptr && obj->getDrawable()->getModelConditionFlags().test(ra3Collapsing());
+}
+
+Bool RA3EjectPassengersUpdate::ra3FallToDeath(Object *obj)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FALL_TO_DEATH_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1') || ra3Collapsing() < 0)
+		return FALSE;
+	const Drawable *draw = obj->getDrawable();
+	const Bool shot = draw != nullptr && draw->getModelConditionFlags().test(MODELCONDITION_LAUNCHED);
+	if (!shot && !RA3WeaponStatuses::isOn(obj, "PARACHUTING"))
+		return FALSE;
+	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(obj);
+	AIUpdateInterface *ai = obj->getAI();
+	if (physics == nullptr || ai == nullptr)
+		return FALSE;
+
+	Coord3D way;
+	RA3ObjectExtension::poseVelocity(obj, way, FALSE);
+	auto atMost3 = [](Real x) { return x < -3.0f ? -3.0f : x > 3.0f ? 3.0f : x; };
+	way.set(atMost3(way.x), atMost3(way.y), 0.0f);
+
+	obj->setEffectivelyDead(FALSE);
+	setFlying(obj, FALSE);
+	RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", FALSE);
+	RA3WeaponStatuses::setByData(obj, "AIRBORNE_TARGET", FALSE);
+	obj->clearDisabled(DISABLED_FREEFALL);
+	ai->aiBusy(CMD_FROM_AI);	// (71B640, command 45) its state 107 left; what that puts on or off as it ends goes below
+	RA3WeaponStatuses::setByData(obj, "PARACHUTING", FALSE);
+	obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_LAUNCHED, MODELCONDITION_PARACHUTING));
+	obj->setModelConditionState(ra3Collapsing());
+	obj->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+	physics->ra3NotUnderChute();
+	physics->ra3LaunchWithVelocity(way, nullptr, nullptr, FALSE);
+	physics->ra3SetKillOnLand();
+	return TRUE;
+}
+
+/// one of the flights below: it falls already, its launcher has no more to do with it
+static Bool fallsById(ObjectID id)
+{
+	const Object *obj = TheGameLogic->findObjectByID(id);
+	return obj != nullptr && RA3EjectPassengersUpdate::ra3Falls(obj);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3EjectPassengersUpdate::updateOrphanedFlights()
 {
 	if (s_orphanedFlights.empty() || !TheGameLogic)
@@ -176,7 +235,15 @@ void RA3EjectPassengersUpdate::updateOrphanedFlights()
 		f.startFrame = of.startFrame;
 		f.fallFrame = of.fallFrame;
 		f.topZ = of.topZ;
-		if (now >= of.landFrame)
+		if (isThrown(f) || fallsById(f.id))
+		{
+			const ObjectID launcher = of.launcherId;
+			if (!stepThrown(f, launcher))
+				++i;
+			else if (i < s_orphanedFlights.size() && s_orphanedFlights[i].passengerId == f.id)
+				s_orphanedFlights.erase(s_orphanedFlights.begin() + static_cast<ptrdiff_t>(i));
+		}
+		else if (now >= of.landFrame)
 		{
 			if (Object *p = TheGameLogic->findObjectByID(of.passengerId))
 				if (!p->isEffectivelyDead())
@@ -324,6 +391,96 @@ void RA3EjectPassengersUpdate::moveFlying( Object *passenger, const Flying &f, U
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_EJECT_THROW_OLD=1: its launcher moves it, up and over in so many frames, as before
+static Bool ra3EjectThrowOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_EJECT_THROW_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && RA3Pathfinder::ra3EjectSurfaceFifoOn() &&
+		!RA3EjectPassengersUpdate::hiddenFlight() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7D3E80, 757840 E1) its orders gone, put at the bone when there is one, and thrown: its physics takes it along a curve that ends Height
+	above the surface it is to land on. Its launcher has no more to do with it */
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::throwOut( Object *passenger, const Coord3D &surface, const Coord3D *from )
+{
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	if (AIUpdateInterface *ai = passenger->getAI())
+		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+	if (from != nullptr)
+	{
+		passenger->setPosition(from);
+		passenger->setOrientation(getObject()->getOrientation());
+	}
+	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(passenger);
+	const Bool byItself = physics->ra3SetUnderChute();		// (7CDEB0) its own state 107 takes it from the curve's end to the ground
+	if (!byItself)
+		setFlying(passenger, TRUE);
+	Coord3D top = surface;
+	top.z += d->m_height;
+	physics->ra3LaunchCurve(top, d->m_apexHeight, d->m_speed, getObject());
+	passenger->setModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_LAUNCHED, MODELCONDITION_PARACHUTING));
+	if (byItself)
+		return;
+	Flying f;
+	f.id = passenger->getID();
+	f.landFrame = 0;
+	f.landPos = surface;
+	f.fromPos = *passenger->getPosition();
+	m_flying.push_back(f);
+}
+
+//-------------------------------------------------------------------------------------------------
+static Bool landsOnBridges()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRIFT_BRIDGE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (85F8C0, 7F4030) how high the surface under it is: the nearest bridge's, else the water's or the ground's
+static Real surfaceUnder( const Coord3D &at )
+{
+	const PathfindLayerEnum layer = (PathfindLayerEnum)RA3Pathfinder::get()->ra3LayerOfPoint(at);
+	if (layer > LAYER_GROUND && layer <= 15)
+		return TheTerrainLogic->getLayerHeight(at.x, at.y, layer);
+	Real water;
+	if (TheTerrainLogic->isUnderwater(at.x, at.y, &water))
+		return water;
+	return TheTerrainLogic->getGroundHeight(at.x, at.y);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7F40D0 E1) at the end of its curve it comes down ParachuteDriftSpeed a frame, straight, till it is on the surface. TRUE: no more to do */
+//-------------------------------------------------------------------------------------------------
+Bool RA3EjectPassengersUpdate::stepThrown( const Flying &f, ObjectID launcherId )
+{
+	Object *passenger = TheGameLogic->findObjectByID(f.id);
+	if (passenger == nullptr || passenger->isEffectivelyDead() || ra3Falls(passenger))
+		return TRUE;
+	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(passenger);
+	if (physics != nullptr && physics->ra3InFlight())
+		return FALSE;
+	setFlying(passenger, TRUE);		// (the curve's end let it go: it would fall)
+	passenger->clearModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_LAUNCHED));
+	Coord3D at = *passenger->getPosition();
+	const Real surface = landsOnBridges() ? surfaceUnder(at) : f.landPos.z;
+	at.z -= SageUnitAISettings::get().m_parachuteDriftSpeed;
+	if (at.z > surface)
+	{
+		passenger->setPosition(&at);
+		if (physics != nullptr)
+			physics->resetDynamicPhysics();
+		return FALSE;
+	}
+	at.z = surface;
+	if (landsOnBridges())
+		passenger->setLayer(RA3Pathfinder::layerUnder(*passenger->getPosition(), TRUE));
+	landPassenger(passenger, at, launcherId);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** The next passenger out: to the place (spread around it), or below it */
 //-------------------------------------------------------------------------------------------------
 Bool RA3EjectPassengersUpdate::ejectOne()
@@ -410,6 +567,20 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 		else
 			SageFXList::doFXObj(d->m_ejectionFX, obj);
 	}
+	if (ra3EjectThrowOn() && RA3PhysicsBehavior::of(passenger) != nullptr)
+	{
+		Coord3D from = bonePos;
+		const Bool atBone = d->m_ejectionFX != nullptr && hasEjectBone;		// (only with an effect is the bone looked at)
+		if (atBone)
+		{
+			Vector3 world;
+			Matrix3D::Transform_Vector(ejectMtx, Vector3(d->m_ejectionBoneOffset.x, d->m_ejectionBoneOffset.y, d->m_ejectionBoneOffset.z), &world);
+			from.set(world.X, world.Y, world.Z);
+		}
+		throwOut(passenger, land, atBone ? &from : nullptr);
+		++m_ejected;
+		return TRUE;
+	}
 	setFlying(passenger, TRUE);
 	Flying f;
 	f.id = passenger->getID();
@@ -480,7 +651,15 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 	// those in the air: down when their time comes
 	for (size_t i = 0; i < m_flying.size();)
 	{
-		if (now >= m_flying[i].landFrame)
+		if (isThrown(m_flying[i]) || fallsById(m_flying[i].id))
+		{
+			const Flying one = m_flying[i];		// (its landing can end it, and this object with it)
+			if (!stepThrown(one, obj->getID()))
+				++i;
+			else if (i < m_flying.size() && m_flying[i].id == one.id)
+				m_flying.erase(m_flying.begin() + i);
+		}
+		else if (now >= m_flying[i].landFrame)
 		{
 			if (Object *p = TheGameLogic->findObjectByID(m_flying[i].id))
 				if (!p->isEffectivelyDead())

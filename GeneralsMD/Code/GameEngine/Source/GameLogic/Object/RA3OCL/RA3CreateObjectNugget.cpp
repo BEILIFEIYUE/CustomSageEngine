@@ -35,6 +35,7 @@
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
+#include "Common/SageGame.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageObjectImport.h"
 #include "Common/ThingFactory.h"
@@ -98,6 +99,7 @@ const char *const kRA3DispositionNames[] =
 	"FLOATING",
 	"INHERIT_VELOCITY",
 	"WHIRLING",
+	"BUILDING_CHUNKS",
 	nullptr
 };
 
@@ -215,7 +217,14 @@ Object *RA3CreateObjectNugget::create(const Object *primary, const Object *secon
 	if ((m_issueMove || firePower) && !atSecondary && ra3OclMoveOn())
 		return create(primary, primary->getPosition(), secondary ? secondary->getPosition() : nullptr, INVALID_ANGLE, lifetimeFrames);
 	if (atSecondary)
-		return reallyCreate(secondary->getPosition(), secondary->getTransformMatrix(), secondary->getOrientation(), primary, lifetimeFrames);
+	{
+		// (7CFBB0, E1) in the middle of its height. GGC_RA3_OCL_TARGET_MIDDLE_OLD=1: where it stands
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_OCL_TARGET_MIDDLE_OLD");
+		Coord3D there = *secondary->getPosition();
+		if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+			there.z += secondary->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
+		return reallyCreate(&there, secondary->getTransformMatrix(), secondary->getOrientation(), primary, lifetimeFrames);
+	}
 
 	return reallyCreate(primary->getPosition(), primary->getTransformMatrix(), primary->getOrientation(), primary, lifetimeFrames);
 }
@@ -508,6 +517,16 @@ void RA3CreateObjectNugget::configureCreatedObject(
 			ra3Vel.z += front.z * scale;
 		}
 		RA3ShipSlowDeathBehavior::ra3WreckInherit(obj, sourceObj);
+	}
+
+	// (7BF320, E1) BUILDING_CHUNKS: out the way its Offset points, on the level, VelocityScale times DispositionIntensity.
+	// GGC_RA3_OCL_CHUNKS_OLD=1: not
+	const char *chunksOld = GGC_LOGIC_ENV("GGC_RA3_OCL_CHUNKS_OLD");
+	const Real out = sqrtf(offset.x * offset.x + offset.y * offset.y);
+	if (BitIsSet(m_disposition, RA3_DISP_BUILDING_CHUNKS) && out > 0.0f && !(chunksOld != nullptr && chunksOld[0] == '1'))
+	{
+		ra3Vel.x += offset.x / out * (ra3Intensity * m_velocityScale);
+		ra3Vel.y += offset.y / out * (ra3Intensity * m_velocityScale);
 	}
 
 	const Bool ra3Angle = ra3OclAngleOn();

@@ -21,6 +21,7 @@
 #include "GameLogic/Module/RA3ParabolicCurveUpdate.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
@@ -474,14 +475,40 @@ Bool ra3CurveInReach(const Weapon *w, const Object *obj, const Coord3D &at, Real
 }
 } // namespace
 
-/** 7576E0: not handed yet, the target (T, or the followed object) within its weapon's reach: handed (once); given up: no more.
-	STAND-IN: the original's weapon / AI then fires as at any target; ours fires here, when it is ready and the target in reach */
+/// GGC_RA3_CURVE_HANDSHOT_OLD=1: it fires its weapon itself, in its second update after the hand, as before
+static Bool ra3CurveHandShotOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CURVE_HANDSHOT_OLD");
+	return ra3CurveHandReachOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/** 7576E0 (E1): the target (the followed object, else T) in its weapon's reach: handed to the weapon, once, which fires by itself then
+	(RA3WeaponSet::ra3HandShot). Given up: taken back */
 void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 {
 	Object *obj = getObject();
 	Weapon *w = obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
 	if (w == nullptr)
 		return;
+	if (ra3CurveHandShotOn())
+	{
+		Real flat = 0.0f;
+		if (giveUp && m_ra3Handed)
+		{
+			RA3WeaponSet::of(obj).ra3TakeShotBack();
+			m_ra3Handed = FALSE;
+		}
+		else if (!giveUp && !m_ra3Handed && ra3CurveInReach(w, obj, m_ra3T, &flat))
+		{
+			RA3WeaponSet::of(obj).ra3HandShot(obj, PRIMARY_WEAPON, m_ra3Target, m_ra3T);
+			m_ra3Handed = TRUE;
+			m_ra3HandAge = 2;		// (a save read with the switch on: nothing left to do here)
+			if (ra3CurveHandLog())
+				fprintf(stderr, "[curvehand] frame %u bomber %u: target handed to its weapon, %.2f off in XY\n", TheGameLogic->getFrame(),
+					(unsigned)obj->getID(), flat);
+		}
+		return;
+	}
 	if (giveUp)
 	{
 		m_ra3Handed = FALSE;

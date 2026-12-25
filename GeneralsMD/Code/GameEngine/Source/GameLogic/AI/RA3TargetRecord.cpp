@@ -19,7 +19,7 @@
 // RA3TargetRecord.cpp -- see RA3TargetRecord.h. Every function is 1.12's at the address beside it (E1 unless noted).
 // Not here: what is a HORDE's (KindOf 106: no object of Red Alert 3's is one: its member to hit, +44, 8298A0; 837E90's and 8318D0's steps for it);
 // a chooser of the kind 1 (831970: none is made so); the damage on its way to the target
-// (its body's +52, 765360: VirtualDamage's sums are not kept yet); a leeched target's stand-in (status 183, no object's in the data)
+// (its body's +52, 765360: RA3ActiveBody::ra3IsAsGoodAsDead); a leeched target's stand-in (status 183, no object's in the data)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -50,6 +50,8 @@
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "WWMath/DetMath.h"
 
 namespace RA3LosShot { Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon ); }	// RA3FsmTable.cpp
@@ -551,8 +553,11 @@ Bool RA3TargetRecord::acceptable( const Object *target ) const
 			return FALSE;
 	}
 	// (7FE70D, its last question, asked with a weapon in use (6FB720, -1): the target's body (+828), vt+52, 765360 (this unit's id, that weapon's
-	// template): enough damage on its way to be its end, then not. To be asked here once the body keeps those sums: VirtualDamage)
-	return TRUE;
+	// template): enough damage on its way to be its end, then not. VirtualDamage: 1 SOLO, 2 SHARE)
+	const Weapon *weapon = me->getCurrentWeapon();
+	const Int counts = weapon != nullptr ? RA3WeaponTemplate::of( weapon->getTemplate() ).getRA3VirtualDamage() : 0;
+	RA3ActiveBody *body = counts != 0 ? RA3ActiveBody::ra3Of( target ) : nullptr;
+	return body == nullptr || !body->ra3IsAsGoodAsDead( me->getID(), counts == 2 );
 }
 
 Object *RA3TargetRecord::firstOf( std::vector<Object *> &among ) const
@@ -1084,12 +1089,27 @@ Bool RA3AIUpdateInterface::ra3TargetRecordsEdge()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** 838150: its chooser's frame; then the target it has is the turret's, or none. (A place is given to it by its AI: setTurretTargetPosition.) For
-	the shared code: whether it was its own pick, and the weapon for that */
+/** 838150: its chooser's frame; then the target or the place it has is the turret's, or none. (A place that no record holds is given to it by its
+	AI: setTurretTargetPosition; and every one with GGC_RA3_WEAPON_RECORD_OLD=1.) For the shared code: whether it was its own pick, and the weapon for that */
 UnsignedInt RA3TurretAI::ra3TargetRecordStep( RA3TargetRecord &chooser, UnsignedInt now )
 {
 	chooser.run();
 	const UnsignedInt wait = chooser.nextRun(), next = wait < (UnsignedInt)UPDATE_SLEEP_FOREVER ? now + wait : 0;
+	const Coord3D *place = RA3AIUpdateInterface::ra3WeaponRecordOn() ? chooser.place() : nullptr;
+	if (place != nullptr)
+	{
+		const Coord3D *aimed = m_target == TARGET_POSITION ? m_turretStateMachine->getGoalPosition() : nullptr;
+		if (aimed == nullptr || aimed->x != place->x || aimed->y != place->y || aimed->z != place->z)
+			setTurretTargetPosition( place );
+		m_ra3PlaceOfRecord = TRUE;
+		return next;
+	}
+	if (m_ra3PlaceOfRecord)
+	{
+		m_ra3PlaceOfRecord = FALSE;
+		if (m_target == TARGET_POSITION)
+			setTurretTargetPosition( nullptr );
+	}
 	if (m_target == TARGET_POSITION)
 		return next;
 	Object *target = chooser.current();
@@ -1102,7 +1122,10 @@ UnsignedInt RA3TurretAI::ra3TargetRecordStep( RA3TargetRecord &chooser, Unsigned
 		m_ra3OwnSet = FALSE;
 		if (own && !isRA3SlotTurret())
 		{
-			m_owner->chooseBestWeaponForTarget( target, PREFER_MOST_DAMAGE, CMD_FROM_AI );
+			// (838150, E1: no weapon is chosen here) GGC_RA3_TURRET_WEAPON_OLD=1: the unit's best one for it, as Zero Hour's turret does
+			const char *weaponOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_WEAPON_OLD");
+			if (Sage::tiberiumGame() || (weaponOld != nullptr && weaponOld[0] == '1'))
+				m_owner->chooseBestWeaponForTarget( target, PREFER_MOST_DAMAGE, CMD_FROM_AI );
 			m_targetWasSetByIdleMood = true;
 		}
 		// (ours: the unit's own update may sleep) its states see it at their next

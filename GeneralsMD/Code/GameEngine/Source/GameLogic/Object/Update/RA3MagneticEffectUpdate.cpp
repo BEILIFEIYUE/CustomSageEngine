@@ -218,6 +218,14 @@ void RA3MagneticEffectUpdate::onDelete()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3MagneticEffectUpdate::isOnAt(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3MagneticEffectUpdate");
+	const RA3MagneticEffectUpdate *m = obj != nullptr ? static_cast<const RA3MagneticEffectUpdate *>(obj->findUpdateModule(key)) : nullptr;
+	return m != nullptr && m->m_ra3Active;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) rules 4 and GGC_RA3_MAGNET_PULL_OLD not 1 */
 //-------------------------------------------------------------------------------------------------
 Bool RA3MagneticEffectUpdate::ra3PullOn()

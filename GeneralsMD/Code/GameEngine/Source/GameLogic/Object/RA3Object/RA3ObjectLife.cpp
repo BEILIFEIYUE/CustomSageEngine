@@ -28,6 +28,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
+#include "Common/RA3Player.h"
 #include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
@@ -46,6 +47,7 @@
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -53,7 +55,9 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3ExperienceTracker.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
@@ -289,6 +293,7 @@ void RA3ObjectExtension::contained(Object *container)
 		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
 		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ), holder && holder->isEnclosingContainerFor( obj ) );
 	}
+	RA3ToggleAbilityUpdate::entered( obj );
 	obj->m_containedBy = container;
 	obj->m_containedByFrame = TheGameLogic->getFrame();
 	obj->handlePartitionCellMaintenance();
@@ -336,7 +341,8 @@ Relationship RA3ObjectExtension::relationshipTo(const Object *other, const Team 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (75CC80, E1) a script's flag: another sight, and DISABLED / UNPOWERED disable it for as long as the flag is on */
+/** (75CC80, E1) a script's flag: another sight; DISABLED disables it for as long as the flag is on; UNPOWERED, on or off, switches its power as its
+	* player would (850350): off when it was on, on when it was off. GGC_RA3_SCRIPT_POWER_OLD=1: UNPOWERED disables it too */
 void RA3ObjectExtension::setScriptFlag(ObjectScriptStatusBit flag, Bool on)
 {
 	Object *obj = m_object;
@@ -352,6 +358,12 @@ void RA3ObjectExtension::setScriptFlag(ObjectScriptStatusBit flag, Bool on)
 			continue;
 		if (obj->m_partitionData)
 			obj->m_partitionData->makeDirty( true );
+		if (d.flag == OBJECT_STATUS_SCRIPT_UNPOWERED && isNew( GGC_LOGIC_ENV("GGC_RA3_SCRIPT_POWER_OLD") ))
+		{
+			if (obj->getControllingPlayer())
+				RA3Player::switchPowerOf( obj );
+			continue;
+		}
 		if (now & d.flag)
 			obj->setDisabledUntil( d.type, FOREVER );
 		else
@@ -360,9 +372,69 @@ void RA3ObjectExtension::setScriptFlag(ObjectScriptStatusBit flag, Bool on)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (79EA50, E1) a hit as large as its greatest health, from nobody, that kills whatever it is hurt by. The original puts it in its queue of
-	* hits while its AI is being updated; ours takes it at once */
+/** (79EA50, 78E360, E1) at once; but for one whose own AI is being updated it is kept with a delay of 1, and so carried out as the frame after
+	* the next starts: the delay goes down by 1 as each frame starts, and it is due below 0. Till then the unit goes on. The first of several
+	* counts, the others would find it dead. GGC_RA3_KILL_QUEUE_OLD=1: always at once */
 void RA3ObjectExtension::killNow(DamageType type, DeathType death)
+{
+	if (!m_aiUpdating || !isNew( GGC_LOGIC_ENV("GGC_RA3_KILL_QUEUE_OLD") ))
+	{
+		hitToDeath( type, death );
+		return;
+	}
+	if (m_killKept)
+		return;
+	m_killKept = TRUE;
+	m_keptDamageType = (Int)type;
+	m_keptDeathType = (Int)death;
+	m_keptFrame = TheGameLogic->getFrame() + 1;
+	m_keptOrder = TheRA3WeaponStore ? TheRA3WeaponStore->ra3TakeOrder() : 1;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ UnsignedInt RA3ObjectExtension::dueKill(const Object *obj, UnsignedInt now)
+{
+	const RA3ObjectExtension *of = get( obj );
+	return of != nullptr && of->m_killKept && now > of->m_keptFrame ? max( of->m_keptOrder, (UnsignedInt)1 ) : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void RA3ObjectExtension::deliverKeptKill(Object *obj, UnsignedInt now)
+{
+	if (dueKill( obj, now ) == 0)
+		return;
+	RA3ObjectExtension *of = get( obj );
+	of->m_killKept = FALSE;
+	if (!obj->isEffectivelyDead() && !obj->isDestroyed())
+		of->hitToDeath( (DamageType)of->m_keptDamageType, (DeathType)of->m_keptDeathType );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7AE230, E1) TEMPORARILY_DEFECTED and in the neutral player's default team, but it keeps the name of its own; once only.
+	* GGC_RA3_UNMANNED_TEAM_OLD=1: in that team for good */
+/*static*/ void RA3ObjectExtension::nobodyDrives(Object *obj)
+{
+	Team *nobodys = ThePlayerList->getNeutralPlayer()->getDefaultTeam();
+	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_UNMANNED_TEAM_OLD") ))
+		obj->setTeam( nobodys );
+	else if (!RA3WeaponStatuses::isOn( obj, "TEMPORARILY_DEFECTED" ) && obj->getTeam() != nobodys)
+	{
+		RA3WeaponStatuses::set( obj, "TEMPORARILY_DEFECTED", TRUE );
+		obj->setTemporaryTeam( nobodys );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7B78D0's end, E1) after it has gone over to the new one's player and is UNMANNED no more
+/*static*/ void RA3ObjectExtension::drivenAgain(Object *obj)
+{
+	if (isNew( GGC_LOGIC_ENV("GGC_RA3_UNMANNED_TEAM_OLD") ))
+		RA3WeaponStatuses::set( obj, "TEMPORARILY_DEFECTED", FALSE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (79EA50, 4D6FD0) a hit as large as its greatest health, from nobody, that kills whatever it is hurt by
+void RA3ObjectExtension::hitToDeath(DamageType type, DeathType death)
 {
 	DamageInfo hit;
 	hit.in.m_damageType = type;
@@ -397,6 +469,17 @@ void RA3ObjectExtension::changeLayer(PathfindLayerEnum layer)
 	TheAI->pathfinder()->removePos( m_object );
 	m_object->m_layer = layer;
 	TheAI->pathfinder()->updatePos( m_object, m_object->getPosition() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (77DE00 -> 989760, E1) a building becomes a ruin, or is whole again: its shapes stay, each with that height.
+	* GGC_RA3_SHAPES_HEIGHT_OLD=1: only the first of them is left */
+Bool RA3ObjectExtension::changeHeight(Real height)
+{
+	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_SHAPES_HEIGHT_OLD") ))
+		return FALSE;
+	m_object->m_geometryInfo = RA3GeometryInfo::withHeight( m_object->m_geometryInfo, height );
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -449,9 +532,12 @@ void RA3ObjectExtension::pauseAllPowers(Bool pause)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6FD190, E1) each collide module, until one of them (or something before) gives it NO_COLLISIONS */
+/** (6FD190, E1) none when the other one has NO_COLLISIONS: the one told first may have got it by that. Else each collide module, until one of
+	* them (or something before) gives it to this one. (Command & Conquer 3 asks only this one.) GGC_RA3_COLLIDE_OTHER_OLD=1: as there */
 void RA3ObjectExtension::collide(Object *other, const Coord3D *at, const Coord3D *normal)
 {
+	if (other != nullptr && other->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) && isNew( GGC_LOGIC_ENV("GGC_RA3_COLLIDE_OTHER_OLD") ))
+		return;
 	collided( other );
 	for (BehaviorModule **m = m_object->m_behaviors; *m; ++m)
 		if (CollideModuleInterface *module = (*m)->getCollide())
@@ -532,7 +618,8 @@ void RA3ObjectExtension::noteTriggerAreas()
 
 //-------------------------------------------------------------------------------------------------
 /** (79BDE0, E1, read by the weapons' package) a shot of the weapon in hand, when it is ready: at the one that draws the shot to itself, if any.
-	* A clip emptied frees its choice of weapon; who fires is found out */
+	* A clip emptied frees its choice of weapon; a defector who fires at somebody is found out, one who fires at a place is not.
+	* GGC_RA3_GROUND_SHOT_HIDDEN_OLD=1: either way */
 void RA3ObjectExtension::fireInHand(Object *target, const Coord3D *at, Bool noRange)
 {
 	Object *obj = m_object;
@@ -546,7 +633,8 @@ void RA3ObjectExtension::fireInHand(Object *target, const Coord3D *at, Bool noRa
 	obj->notifyFiringTrackerShotFired( weapon, target ? target->getID() : INVALID_ID );
 	if (emptied)
 		obj->releaseWeaponLock( LOCKED_TEMPORARILY );
-	obj->friend_setUndetectedDefector( FALSE );
+	if (target != nullptr || !isNew( GGC_LOGIC_ENV("GGC_RA3_GROUND_SHOT_HIDDEN_OLD") ))
+		obj->friend_setUndetectedDefector( FALSE );
 }
 
 //-------------------------------------------------------------------------------------------------

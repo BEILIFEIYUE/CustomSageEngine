@@ -60,6 +60,7 @@ public:
 	Real m_partitionCellSize = 40.0f;				///< +92: 6234A0
 	Int m_movementPenaltyDamageState = 2;			///< +104: 6FAA90, 75C8C0 (a BodyDamageType)
 	Real m_parachuteDriftSpeed = 4.5f;				///< +108: 7F40D0 (UnitAIDriftState), down a logic frame
+	Real m_parachuteLandTime = 1.5f;				///< +112: 7EE000, seconds
 	Real m_skipMoveMinDistance = 10.0f;				///< +128: 7F4C20
 	Real m_scatterDistance = 35.0f;					///< +136: 82C320
 	Int m_attackMovementPersistFrames = 0;			///< Uprising only, +140: 811000

@@ -861,7 +861,7 @@ Real gapSquared( const Object *a, const Object *b )
 	return gap < 0.0f ? 0.0f : gap * gap;
 }
 
-/** 7B78D0: obj does nothing about other. Its AI goes through units (+1084: out of a factory, at a dock, along an exact path; or one it asked
+/** 7B78D0: obj does nothing about other. It is the one it looks past (AI+384; GGC_RA3_PUSH_OBSTACLE_OLD=1: not asked). Its AI goes through units (+1084: out of a factory, at a dock, along an exact path; or one it asked
 	to give way refused, 755CD0), is at a special node of its path (+1085), takes no notice for now (+412), is combined with other (+1296,
 	+1300), goes into other, which takes it, or one is attached to the other.
 	GGC_RA3_PUSH_FILTERS_OLD=1: not looked at, as before */
@@ -871,6 +871,9 @@ Bool passes( const Object *obj, RA3AIUpdateInterface *ai, const Object *other )
 	// (Command & Conquer 3 and Kane's Wrath: as before. 1.9's 655A83 asks 5ED226 first, whose test of the AI, vt+488, is not read)
 	if (!ra3Way( GGC_LOGIC_ENV("GGC_RA3_PUSH_FILTERS_OLD") ))
 		return FALSE;
+	const char *obstacleOld = GGC_LOGIC_ENV("GGC_RA3_PUSH_OBSTACLE_OLD");
+	if (ai->getIgnoredObstacleID() == other->getID() && !(obstacleOld != nullptr && obstacleOld[0] == '1'))
+		return TRUE;
 	if (ai->getCombineParent() == other->getID() || (aiOther != nullptr && aiOther->getCombineParent() == obj->getID()))
 		return TRUE;
 	// (out of a factory only as long as its status 93 lasts, 746B00: ra3Ai1084; ours goes through units to the end of the state)

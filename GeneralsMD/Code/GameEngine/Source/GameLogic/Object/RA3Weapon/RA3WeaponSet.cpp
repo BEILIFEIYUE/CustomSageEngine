@@ -48,6 +48,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3TurretAI.h"
@@ -247,6 +249,95 @@ RA3WeaponSet::~RA3WeaponSet()
 	m_ra3Cache.clear();
 }
 
+//-------------------------------------------------------------------------------------------------
+/// the owners with a shot handed to them, in the order they got it
+static std::vector<ObjectID> s_ra3Handed;
+
+void RA3WeaponSet::ra3HandShot( const Object *owner, WeaponSlotType slot, ObjectID victim, const Coord3D &place )
+{
+	if (!m_ra3Handed)
+		s_ra3Handed.push_back( owner->getID() );
+	m_ra3Handed = TRUE;
+	m_ra3HandedSlot = slot;
+	m_ra3HandedAt = victim;
+	m_ra3HandedPlace = place;
+	m_ra3HandedSeen = 0;
+}
+
+void RA3WeaponSet::ra3RunWeapons( Object *owner )
+{
+	m_ra3Runs = RA3Weapon::ra3MachineOn();
+	if (!m_ra3Runs)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	auto step = [now]( RA3Weapon *weapon )
+	{
+		if (weapon == nullptr)
+			return;
+		weapon->m_ra3SetSteps = TRUE;
+		if (weapon->m_ra3Waiting >= 0)
+			weapon->ra3StepMachine( now );
+	};
+	for (RA3Weapon *weapon : m_weapons)
+		step( weapon );
+	for (RA3Weapon *weapon : m_ra3Cache)
+		step( weapon );
+	if (m_ra3Handed)
+		ra3FireHanded( owner );
+}
+
+void RA3WeaponSet::ra3TakeShotBack()
+{
+	m_ra3Handed = FALSE;	// (its owner leaves the list at the next step)
+}
+
+Bool RA3WeaponSet::ra3FireHanded( Object *owner )
+{
+	RA3Weapon *weapon = m_ra3Handed ? m_weapons[m_ra3HandedSlot] : nullptr;
+	Object *victim = m_ra3HandedAt != INVALID_ID ? TheGameLogic->findObjectByID( m_ra3HandedAt ) : nullptr;
+	if (weapon == nullptr || (victim == nullptr && m_ra3HandedAt != INVALID_ID))
+	{
+		m_ra3Handed = FALSE;
+		return TRUE;
+	}
+	if (!RA3AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled( owner ) || ++m_ra3HandedSeen < 2 || weapon->getStatus() != READY_TO_FIRE)
+		return FALSE;
+	m_ra3Handed = FALSE;
+	Weapon *base = weapon;
+	if (victim != nullptr)
+		base->fireWeapon( owner, victim );
+	else
+		base->fireWeapon( owner, &m_ra3HandedPlace );
+	return TRUE;
+}
+
+/*static*/ void RA3WeaponSet::ra3ListHandedShots( Object *first )
+{
+	s_ra3Handed.clear();
+	for (Object *obj = first; obj != nullptr; obj = obj->getNextObject())
+		if (of( obj ).ra3HasShotHanded())
+			s_ra3Handed.push_back( obj->getID() );
+}
+
+/*static*/ void RA3WeaponSet::ra3RunHandedShots()
+{
+	if (s_ra3Handed.empty())
+		return;
+	std::vector<ObjectID> now;
+	now.swap( s_ra3Handed );	// (a shot may hand another)
+	std::vector<ObjectID> waiting;
+	for (ObjectID id : now)
+	{
+		Object *owner = TheGameLogic->findObjectByID( id );
+		if (owner == nullptr || owner->isEffectivelyDead() || owner->isDestroyed())
+			continue;
+		RA3WeaponSet &set = of( owner );
+		if (set.m_ra3Runs ? set.m_ra3Handed : !set.ra3FireHanded( owner ))	// (one that its module runs fires there)
+			waiting.push_back( id );
+	}
+	s_ra3Handed.insert( s_ra3Handed.begin(), waiting.begin(), waiting.end() );
+}
+
 // ------------------------------------------------------------------------------------------------
 /** CRC */
 // ------------------------------------------------------------------------------------------------
@@ -277,8 +368,9 @@ void RA3WeaponSet::xfer( Xfer *xfer )
 #else
 	XferVersion currentVersion = 3;
 #endif
+	// 8: the shot handed to it
 	if (xfer->getXferMode() != XFER_CRC)
-		currentVersion = 7;
+		currentVersion = 8;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -426,6 +518,14 @@ void RA3WeaponSet::xfer( Xfer *xfer )
 			}
 			xfer->xferSnapshot(m_weapons[i]);
 		}
+	}
+	if (version >= 8)
+	{
+		xfer->xferBool(&m_ra3Handed);
+		xfer->xferInt(&m_ra3HandedSlot);
+		xfer->xferObjectID(&m_ra3HandedAt);
+		xfer->xferCoord3D(&m_ra3HandedPlace);
+		xfer->xferUnsignedInt(&m_ra3HandedSeen);
 	}
 	xfer->xferUser(&m_curWeapon, sizeof(m_curWeapon));
 	xfer->xferUser(&m_curWeaponLockedStatus, sizeof(m_curWeaponLockedStatus));
@@ -590,6 +690,11 @@ void RA3WeaponSet::evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet 
 		return FALSE;
 	};
 
+	auto rankOf = [](const RA3GameObjectTemplate::WeaponSlotEntry &entry) -> Int
+	{
+		return entry.upgradeName.isNotEmpty() ? 3 : !entry.requiredStatuses.empty() || !entry.forbiddenStatuses.empty() ? 2 : 1;
+	};
+
 	std::vector<ActiveSlot> activeSlots;
 	activeSlots.reserve(specs.size());
 
@@ -621,7 +726,12 @@ void RA3WeaponSet::evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet 
 		// OpenCNC (Empire Playtest-2 E3, IDA 0x007AD200 -> 0x007768A0 / 0x0079B8D0 _this+148[0..5]): each WeaponSlot holds at most ONE
 		// active weapon per Ordering (0..5), where a later matching conditional <Weapon> (e.g. JapanAntiInfantryInfantryWeaponBonzai on
 		// WEAPON_UPGRADED_02) overwrites an earlier unconditional <Weapon> sharing Ordering="PRIMARY_WEAPON".
+		// ORDERING_BEST (776710, E1): of those that may be, the most particular: 3 one with an upgrade, 2 one with a status, 1 any other; the first
+		// written of equals. Before (=1): the last written
+		const char *bestOld = GGC_LOGIC_ENV("GGC_RA3_ORDERING_BEST_OLD");
+		const Bool best = !Sage::tiberiumGame() && !(bestOld != nullptr && bestOld[0] == '1');
 		Int orderingPos[6] = { -1, -1, -1, -1, -1, -1 };
+		Int orderingRank[6] = { 0, 0, 0, 0, 0, 0 };
 
 		for (size_t e = 0; e < spec.entries.size(); ++e)
 		{
@@ -650,12 +760,19 @@ void RA3WeaponSet::evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet 
 			{
 				if (dedupOrdering && entry.ordering >= 0 && entry.ordering < 6 && orderingPos[entry.ordering] >= 0)
 				{
-					active.weapons[(size_t)orderingPos[entry.ordering]] = wt;
+					if (!best || rankOf(entry) > orderingRank[entry.ordering])
+					{
+						active.weapons[(size_t)orderingPos[entry.ordering]] = wt;
+						orderingRank[entry.ordering] = rankOf(entry);
+					}
 				}
 				else
 				{
 					if (dedupOrdering && entry.ordering >= 0 && entry.ordering < 6)
+					{
 						orderingPos[entry.ordering] = (Int)active.weapons.size();
+						orderingRank[entry.ordering] = rankOf(entry);
+					}
 					active.weapons.push_back(wt);
 				}
 			}
@@ -1207,7 +1324,36 @@ Bool RA3WeaponSet::ra3IsTargetForceAttacked(const Object *source, const Object *
 	const AIUpdateInterface *ai = source->getAI();
 	if (!ai)
 		return TRUE;
+	// WEAPON_RECORD (833580, 6FB7D0; E1): by force it is only at what its record is at, or was given
+	const RA3AIUpdateInterface *own = RA3AIUpdateInterface::ra3WeaponRecordOn() ? RA3AIUpdateInterface::fromAI(const_cast<AIUpdateInterface *>(ai)) : nullptr;
+	if (const RA3TargetRecord *record = own != nullptr ? own->ra3TargetRecord() : nullptr)
+		return victim != nullptr && (victim == ai->getCurrentVictim() || victim == record->given(TRUE));
 	return victim != nullptr && (victim == ai->getCurrentVictim() || victim == const_cast<AIUpdateInterface *>(ai)->getGoalObject());
+}
+
+/// (831410, TURRET_AIMPOINT) the weapon a slot has in use: the current one when it is that slot's, else what the slot would take for that
+/// target (not asked of one that picks at random: that draws), else its first
+const RA3Weapon *RA3WeaponSet::ra3WeaponInUseOf(Int slotId, const Object *owner, const Object *victim) const
+{
+	if (m_curWeaponTemplateSet == nullptr)
+		return nullptr;
+	if (m_weapons[m_curWeapon] != nullptr && getRA3SlotIdOf(m_curWeapon) == slotId)
+		return m_weapons[m_curWeapon];
+	const RA3Weapon *first = nullptr;
+	Int firstSlot = -1, several = 0;
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+		if (m_weapons[i] != nullptr && getRA3SlotIdOf((WeaponSlotType)i) == slotId && several++ == 0)
+		{
+			first = m_weapons[i];
+			firstSlot = i;
+		}
+	if (several < 2 || victim == nullptr || m_curWeaponTemplateSet->getRA3Criteria((WeaponSlotType)firstSlot) == RA3_SELECT_AT_RANDOM)
+		return first;
+	Bool found = FALSE;
+	const AIUpdateInterface *ai = owner->getAI();
+	const Int slot = ra3ChooseInGroup(m_curWeaponTemplateSet->getRA3Group((WeaponSlotType)firstSlot), owner, victim,
+		ai != nullptr ? ai->getLastCommandSource() : CMD_FROM_AI, found);
+	return found && slot >= 0 ? m_weapons[slot] : first;
 }
 
 Bool RA3WeaponSet::ra3IsSourceForceAttacking(const Object *source, Bool explicitForced)
@@ -1259,6 +1405,56 @@ static Bool ra3ReadyForChoice(const RA3Weapon *weapon)
 	way to go to be in range: too far, too near, a MeleeWeapon the whole distance; a tie: the last), SELECT_AT_RANDOM (a
 	random score; a tie: the first), USE_WEAPONSET_DEFAULT_CRITERIA (none of these: the first). None: the slot's first. */
 //-------------------------------------------------------------------------------------------------
+/// PLACE_CHOICE. Before (=1, and Command & Conquer 3's and Kane's Wrath's): by the criteria as at an object, where a tie goes to the last one
+static Bool ra3PlaceChoiceOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PLACE_CHOICE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (725530, E1 + E2) what a slot takes to fire at a place: the first of its weapons, in their Ordering, that may: not out of ammo for good, no
+	MeleeWeapon, one that attacks what is on the ground. Two criteria compare them: PREFER_LONGEST_RANGE, the longest reach (a tie: the first);
+	PREFER_LEAST_MOVEMENT, the least way to go to be in range (a tie: the last). -1: none may. place: nullptr, not known: as from where it is */
+Int RA3WeaponSet::ra3ChooseForPlace(Int group, const Object *obj, const Coord3D *place) const
+{
+	const Coord3D &own = *obj->getPosition();
+	const Coord3D at = place != nullptr ? *place : own;
+	Int best = -1;
+	Real score = 0.0f;
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+	{
+		const RA3Weapon *weapon = m_weapons[i];
+		if (weapon == nullptr || m_curWeaponTemplateSet->getRA3Group((WeaponSlotType)i) != group || !weapon->getTemplate()->ra3ChoiceStatusAllows(obj))
+			continue;
+		if (weapon->ra3PickSkipsEmpty() || weapon->getTemplate()->isRA3MeleeWeapon() ||
+			(weapon->getAntiMask() & (WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND)) == 0)
+			continue;
+
+		const Int criteria = m_curWeaponTemplateSet->getRA3Criteria((WeaponSlotType)i);
+		if (criteria != RA3_PREFER_LONGEST_RANGE && criteria != RA3_PREFER_LEAST_MOVEMENT)
+			return i;
+		const Real reach = weapon->getRA3Reach(obj, at.z - own.z);
+		if (criteria == RA3_PREFER_LONGEST_RANGE)
+		{
+			if (reach > score)
+			{
+				best = i;
+				score = reach;
+			}
+			continue;
+		}
+		const Real away = sqrtf(sqr(own.x - at.x) + sqr(own.y - at.y) + sqr(own.z - at.z)), least = weapon->getTemplate()->getRA3MinimumAttackRange();
+		const Real way = away < least ? least - away : away > reach ? away - reach : 0.0f;
+		if (best < 0 || way <= score)
+		{
+			best = i;
+			score = way;
+		}
+	}
+	return best;
+}
+
 /// CHOICE_ONCE. Before (=1, and Command & Conquer 3's and Kane's Wrath's): chosen each time it is asked, and so in a slot without
 /// AllowInterleavedFiring a weapon that reloads had to count as ready, not to be swapped
 Bool RA3WeaponSet::ra3ChoiceOnceOn()
@@ -1417,7 +1613,12 @@ void RA3WeaponSet::ra3InterleavePick(const Object *obj)
 		const RA3Weapon *mw = m_weapons[mem];
 		const Int s = mw->ra3MachineStateNow();
 		const Int clipCap = mw->getTemplate() ? mw->getTemplate()->getClipSize() : 0;
-		const Bool midClip = keepMidClip && clipCap > 1 && mw->getRemainingAmmo() > 0 && (Int)mw->getRemainingAmmo() < clipCap;
+		// INTERLEAVE_KEEP (78B5F0 asks the state alone; 6DC1F0: a CoolDown that is over goes straight on to the PreFire or the Fire while the shot
+		// is asked for, else to Ready; E1). Ours goes by Ready: such a one is kept, only while asked. Before (=1): asked or not
+		const char *keepOld = GGC_LOGIC_ENV("GGC_RA3_INTERLEAVE_KEEP_OLD");
+		const UnsignedInt now = TheGameLogic->getFrame();
+		const Bool asked = Sage::tiberiumGame() || (keepOld != nullptr && keepOld[0] == '1') || mw->ra3RequestedAt(now) || (now > 0 && mw->ra3RequestedAt(now - 1));
+		const Bool midClip = keepMidClip && asked && clipCap > 1 && mw->getRemainingAmmo() > 0 && (Int)mw->getRemainingAmmo() < clipCap;
 		if (s != 5 && (mem == cur || s != 0 || midClip))
 			pick = mem;
 	}
@@ -1573,6 +1774,13 @@ Bool RA3WeaponSet::antiAllows(Int antiMask, Int forbiddenMask, Int victimMask)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// ATTACK_REFUSED. Before (=1, and Command & Conquer 3's and Kane's Wrath's): none of the three
+static Bool ra3AttackRefusedOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_REFUSED_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
 /** (R11.2 (3)) whether a weapon may target the victim: one of its RequiredAntiMask classes, none of its ForbiddenAntiMask
 	ones (Red Alert 3), and, for Red Alert 3's weapons, not every one of its effects refusing it */
 static Bool weaponTakes(const RA3Weapon *weapon, const Object *source, const Object *victim, Bool isForced)
@@ -1581,7 +1789,9 @@ static Bool weaponTakes(const RA3Weapon *weapon, const Object *source, const Obj
 		return false;
 	const Int anti = weapon->getAntiMask(), forbidden = RA3WeaponSet::ra3AntiOld() ? 0 : weapon->getForbiddenAntiMask();
 	const Int mask = getVictimAntiMask(victim, ((anti | forbidden) & WEAPON_ANTI_RA3_SURFACE) != 0);
-	if (!RA3WeaponSet::antiAllows(anti, forbidden, mask))
+	// (747260, E1) a weapon that a black hole armor draws (its +60) fires at whatever class of target
+	const Bool drawn = ra3AttackRefusedOn() && weapon->ra3MarkTo(nullptr) != INVALID_ID;
+	if (!drawn && !RA3WeaponSet::antiAllows(anti, forbidden, mask))
 		return false;
 	return !weapon->getTemplate()->ra3EffectsRefuse(victim, source, 0, isForced);
 }
@@ -1841,9 +2051,12 @@ static Bool victimOpen( const Object *source, const Object *victim, CommandSourc
 //-------------------------------------------------------------------------------------------------
 /** whom a player's plain order may be aimed at: an enemy, what a script made targetable, a mine not an ally's; with FRIEND_WEAPON_TARGET an
 	ally, left to its weapons' RadiusDamageAffects (E272; R52-79 = R52C-16: 83AEE0 -> 79A620 -> 713950). The AI's and the scripts' orders
-	are not asked. The original leaves a neutral to its weapons too; whether a plain click then attacks it is not known: refused as before */
+	are not asked. NEUTRAL_AIM (6F9410, E1): a neutral too, by their NEUTRALS bit. Before (=1): refused here */
 static Bool playerMayAim( const Object *victim, Relationship seen, Relationship real )
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NEUTRAL_AIM_OLD");
+	if (seen == NEUTRAL && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
+		return TRUE;
 	if (seen == ENEMIES || ( seen == ALLIES && RA3WeaponSet::ra3FriendWeaponTargetOn() ))
 		return TRUE;
 	return real != ALLIES && victim->testScriptStatusBit( OBJECT_STATUS_SCRIPT_TARGETABLE );
@@ -1866,6 +2079,15 @@ CanAttackResult RA3WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType at
 	const Bool forced = isForcedAttack( attackType );
 	if (!victimOpen( source, victim, commandSource ) || RA3Visibility::preventsAttack( source, victim, forced ))
 		return ATTACKRESULT_NOT_POSSIBLE;
+	if (ra3AttackRefusedOn())
+	{
+		// (83AEE0, E1) one NOT_IN_WORLD (55); (7AE610, E1) one ATTACHED (102) to the shooter itself
+		if (RA3WeaponStatuses::isOn( victim, "NOT_IN_WORLD" ))
+			return ATTACKRESULT_NOT_POSSIBLE;
+		const RA3AttachUpdate *clings = RA3WeaponStatuses::isOn( victim, "ATTACHED" ) ? RA3AttachUpdate::of( victim ) : nullptr;
+		if (clings != nullptr && clings->getParentID() == source->getID())
+			return ATTACKRESULT_NOT_POSSIBLE;
+	}
 
 	if (commandSource == CMD_FROM_PLAYER && acrossDome( source, victim ))
 		return ATTACKRESULT_NOT_POSSIBLE;
@@ -2266,6 +2488,17 @@ Bool RA3WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* vi
 				? ((TheTerrainLogic && TheTerrainLogic->isUnderwater(vPos->x, vPos->y)) ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND)
 				: (WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND | WEAPON_ANTI_WATER);
 			const Real dist = vPos ? sqrtf(sqr(obj->getPosition()->x - vPos->x) + sqr(obj->getPosition()->y - vPos->y) + sqr(obj->getPosition()->z - vPos->z)) : 0.0f;
+			if (ra3PlaceChoiceOn())
+			{
+				Int taken = -1;
+				for (Int g = 0; taken < 0 && g < RA3_WEAPONSLOT_COUNT; ++g)
+					taken = ra3ChooseForPlace(g, obj, vPos);
+				for (Int i = 0; taken < 0 && i < RA3_WEAPONSLOT_COUNT; ++i)		// (712FE0: none may: the first its status lets it have)
+					if (m_weapons[i] != nullptr && m_weapons[i]->getTemplate()->ra3ChoiceStatusAllows(obj))
+						taken = i;
+				m_curWeapon = taken >= 0 ? (WeaponSlotType)taken : PRIMARY_WEAPON;
+				return TRUE;
+			}
 			Int fallback = -1;
 			for (Int g = 0; g < RA3_WEAPONSLOT_COUNT; ++g)
 			{

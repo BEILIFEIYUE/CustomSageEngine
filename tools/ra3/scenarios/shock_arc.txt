@@ -37,19 +37,19 @@ faction: Allies Soviet
 5: s1 fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t0
 15: expect e0 moved = 0
 15: expect e1 moved = 0
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved > 1
 15: expect r2 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved > 1
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved = 0
 16: expect e0 moved > 1
 16: ifr4new GGC_RA3_SHOCK_ARC_OLD expect e1 moved > 1
-16: ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
+16: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
 40: expect e0 moved > 1
 40: ifr4new GGC_RA3_SHOCK_ARC_OLD expect e1 moved > 1
-40: ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
+40: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
 40: expect e2 moved = 0
-40: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
+40: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
 40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved > 1
 40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved = 0
 41: quit

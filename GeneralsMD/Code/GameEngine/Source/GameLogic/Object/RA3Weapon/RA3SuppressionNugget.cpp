@@ -30,6 +30,7 @@
 #include "Common/SageObjectImport.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Object.h"
@@ -68,7 +69,15 @@ void RA3SuppressionNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 	if (RA3Suppression::on())
 	{
 		if (hit.impactPos != nullptr)
-			RA3Suppression::addEntry(TheGameLogic->findObjectByID(hit.sourceID), *hit.impactPos, m_radius, m_amount, m_duration);
+		{
+			// (6F9D90 -> 6F9260's slot 56, E1) its radius by the AREA_OF_EFFECT of whose shot it is, not of the projectile.
+			// GGC_RA3_SUPPRESS_SHOOTER_OLD=1: a projectile's own, none
+			const char *old = GGC_LOGIC_ENV("GGC_RA3_SUPPRESS_SHOOTER_OLD");
+			const Object *source = TheGameLogic->findObjectByID(hit.sourceID), *shooter = attackerOf(hit);
+			const SageAttributeModifierPool *pool = shooter != source && landsOwn() && !(old != nullptr && old[0] == '1') ? SageAttributeModifierPool::of(shooter) : nullptr;
+			RA3Suppression::addEntry(source, *hit.impactPos, pool != nullptr ? m_radius * pool->multiplier(SageAttributeModifierPool::AREA_OF_EFFECT) : m_radius,
+				m_amount, m_duration);
+		}
 		return;
 	}
 	if (m_amount <= 0.0f || m_duration <= 0.0f)

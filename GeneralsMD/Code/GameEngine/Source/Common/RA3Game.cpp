@@ -379,13 +379,29 @@ std::string scienceName(const std::string &name)
 	return name.compare(0, prefix.size(), prefix) == 0 ? name : prefix + name;
 }
 
-/// a script's parameter in a scenario line: @me, @enemy, and ~ for a space
+/// a player as a map's scripts name him
+std::string scriptNameOf(const Player *player)
+{
+	return player ? TheNameKeyGenerator->keyToName(player->getPlayerNameKey()).str() : "";
+}
+
+/// a team as they name it from another player's script: its owner in front
+AsciiString scriptNameOf(const Player *owner, const Team *team)
+{
+	AsciiString name;
+	if (owner && team)
+		name.format("%s/%s", scriptNameOf(owner).c_str(), team->getName().str());
+	return name;
+}
+
+/// a script's parameter in a scenario line: @me, @enemy (their names: <This Player's Enemy> of a human is the first human, 0x5572B0), and ~ for a space
 std::string scriptWord(const std::string &w)
 {
+	Player *const me = scenarioPlayer();
 	if (w == "@me")
-		return "<Local Player>";
+		return scriptNameOf(me);
 	if (w == "@enemy")
-		return "<This Player's Enemy>";
+		return scriptNameOf(me ? enemyOf(me) : nullptr);
 	std::string word = w;
 	std::replace(word.begin(), word.end(), '~', ' ');
 	return word;
@@ -4232,13 +4248,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		return;
 	}
 	// (Phase 5 Campaign Data, Victory KeepAlive & Map Script Engine commands)
-	// (@enemyteam: the enemy's team that the map's scripts have, "team<Name>")
+	// (@enemyteam: the enemy's team that the map's scripts have, "<Name>/team<Name>")
 	Player *const theEnemy = w[0] == "campaign5" || (w.size() > 1 && w[1] == "campaign5") ? enemyOf(scenarioPlayer()) : nullptr;
 	const Team *const theirs = theEnemy ? RA3Player::of(theEnemy)->getScriptTeam() : nullptr;
-	const AsciiString enemyTeam = theirs ? theirs->getName() : AsciiString::TheEmptyString;
+	const AsciiString enemyTeam = scriptNameOf(theEnemy, theirs);
 	Player *const theOwn = theEnemy ? scenarioPlayer() : nullptr;
 	const Team *const ours = theOwn ? RA3Player::of(theOwn)->getScriptTeam() : nullptr;
-	const AsciiString myTeam = ours ? ours->getName() : AsciiString::TheEmptyString;
+	const AsciiString myTeam = scriptNameOf(theOwn, ours);
 	if (w[0] == "campaign5" && w.size() >= 2)
 	{
 		if (w[1] == "scripts_on")
@@ -4289,8 +4305,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		else if (w[1] == "set_personality" && w.size() >= 4)
 		{
-			const char *who = (w[2] == "@me") ? "<Local Player>" : (w[2] == "@enemy") ? "<This Player's Enemy>" : w[2].c_str();
-			RA3Scripts::setSidePersonalityForTest(who, w[3].c_str());
+			RA3Scripts::setSidePersonalityForTest(scriptWord(w[2]).c_str(), w[3].c_str());
 		}
 		else if (w[1] == "set_skirmish_personality" && w.size() >= 4)
 		{
@@ -8117,6 +8132,20 @@ const char *RA3Game::activeChallenge()
 	return TheGameLogic && TheGameLogic->isInSkirmishGame() ? g_challenge.c_str() : "";
 }
 
+static Bool g_testMission = FALSE;
+
+static Bool isMissionMap(const AsciiString &map)
+{
+	const char *slash = strrchr(map.str(), '\\');
+	const char *name = slash ? slash + 1 : map.str();
+	return _strnicmp(name, "camp_", 5) == 0 || _strnicmp(name, "tutorial_", 9) == 0;
+}
+
+Bool RA3Game::isTestMission()
+{
+	return g_testMission;
+}
+
 void RA3Game::startSkirmish()
 {
 	if (!TheGlobalData || TheGlobalData->m_ra3Skirmish.isEmpty())
@@ -8315,6 +8344,7 @@ void RA3Game::startSkirmish()
 	TheSkirmishGameInfo->setSeed((Int)ra3Seed);
 	TheSkirmishGameInfo->startGame(0);
 
+	g_testMission = isMissionMap(map);
 	TheWritableGlobalData->m_mapName = map;
 	TheWritableGlobalData->m_shellMapOn = FALSE;
 	TheWritableGlobalData->m_playIntro = FALSE;
@@ -8430,6 +8460,7 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 	Money cash;
 	cash.init();
 	cash.deposit(money, FALSE, FALSE);
+	g_testMission = FALSE;
 	TheSkirmishGameInfo->setStartingCash(cash);
 	TheSkirmishGameInfo->setMap(map);
 	TheSkirmishGameInfo->setMapCRC(md->m_CRC);

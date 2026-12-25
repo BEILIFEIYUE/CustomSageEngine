@@ -152,6 +152,7 @@ void RA3JetAIUpdate::ra3ReturnToBase()
 	if (!getFlag(ALLOW_AIR_LOCO) || getObject()->isEffectivelyDead() || m_ra3ReturnTo != INVALID_ID)
 		return;
 	setFlag(HAS_PENDING_COMMAND, false);
+	ra3ForgetKeptOrder();
 	m_returnToBaseFrame = 0;
 	getStateMachine()->clear();
 	setLastCommandSource( CMD_FROM_AI );
@@ -2422,6 +2423,7 @@ void RA3JetAIUpdate::ra3CallTransport( Object *passenger, Object *transport, Com
 		return;
 	jet->getProducerLocation();
 	jet->setFlag( HAS_PENDING_COMMAND, false );
+	jet->ra3ForgetKeptOrder();
 	jet->setFlag( ALLOW_INTERRUPT_AND_RESUME_OF_CUR_STATE_FOR_RELOAD, false );
 	machine->clear();
 	machine->setGoalObject( passenger );
@@ -3229,8 +3231,10 @@ Bool RA3JetAIUpdate::isIdle() const
 void RA3JetAIUpdate::onObjectCreated()
 {
 	RA3AIUpdateInterface::onObjectCreated();
-	friend_setAllowAirLoco(false);
-	chooseLocomotorSet(LOCOMOTORSET_TAXIING);
+	// (one with a place at an airfield goes over to its TAXIING set as it is put there: ra3EnterAtExit, getProducerLocation)
+	const Bool flies = ra3StepsAsBase();
+	friend_setAllowAirLoco(flies);
+	chooseLocomotorSet(flies ? LOCOMOTORSET_NORMAL : LOCOMOTORSET_TAXIING);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3387,58 +3391,45 @@ Bool RA3JetAIUpdate::isOwnField() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (its table C4E268 has AIUpdateInterface's update, 7D9F10, E2) nothing of its own but what our machine still leaves to it: the place
-	* it was made at, a drone's rise at birth, an attack or a way back it was made with, an order kept while a state of ours holds it, and
-	* its engine's sound (whose that is in 1.12 is not known) */
-UpdateSleepTime RA3JetAIUpdate::update()
+/** its table C4E268 has AIUpdateInterface's update (7D9F10, E2), and so has ours: what it did besides is where 1.12 has it. An order one of our own
+	* states holds up, and the attack it was made with, wait in AI+784's slot; its climb at birth is 1002's; its way back to what made it mode 14's 54;
+	* its engine is silent in 1011. GGC_RA3_JET_STEP_OLD=1, those of its climb at birth, and Command & Conquer 3's games: ra3OldStep */
+Bool RA3JetAIUpdate::ra3StepsAsBase() const
 {
-	if ( !isOwn() )
-		return updateOld();
-	if ( getObject()->getAI() != this && getObject()->getAI() != nullptr )
-		return UPDATE_SLEEP_FOREVER;		// (722700, 7AF220) the Sea-Wing on the water
-	getProducerLocation();
-	ra3BornRiseStep();
-
-	if ( m_ra3AttackPending )
-	{
-		m_ra3AttackPending = FALSE;
-		Object *victim = TheGameLogic->findObjectByID( m_ra3AttackVictim );
-		if ( victim != nullptr && !victim->isEffectivelyDead() )
-			aiAttackObject( victim, NO_MAX_SHOTS_LIMIT, m_ra3AttackSource );
-		else
-			aiAttackPosition( &m_ra3AttackPos, NO_MAX_SHOTS_LIMIT, m_ra3AttackSource );
-	}
-	if ( m_ra3ReturnTo != INVALID_ID )
-	{
-		const SageMachine *machine = dynamic_cast<const SageMachine *>( getStateMachine() );
-		if ( !( machine != nullptr && machine->getMode() == 14 ) && ra3UpdateReturnToSource() )		// (14's 54 is its way back)
-			return UPDATE_SLEEP_NONE;
-	}
-
-	m_returnToBaseFrame = 0;
-	if ( getFlag( HAS_PENDING_COMMAND ) && RA3AIUpdateInterface::isIdle() &&
-		getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ) != RELOAD_AMMO )
-	{
-		AICommandParms kept( AICMD_MOVE_TO_POSITION, CMD_FROM_AI );
-		m_mostRecentCommand.reconstitute( kept );
-		setFlag( HAS_PENDING_COMMAND, false );
-		aiDoCommand( &kept );
-	}
-	engineSound();
-
-	RA3AIUpdateInterface::update();
-	return UPDATE_SLEEP_NONE;
+	return isOwn() && ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_JET_STEP_OLD") ) && ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_BORN_RISE_OLD") ) &&
+		ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_AIR_BORN_STATE_OLD") );
 }
 
-//-------------------------------------------------------------------------------------------------
-void RA3JetAIUpdate::engineSound()
+/// (ours) not idle, or loading: a row of ours that is none of 1.12's has it
+Bool RA3JetAIUpdate::ra3HoldsKeptOrder() const
 {
-	const Object *jet = getObject();
-	Drawable *draw = jet->getDrawable();
-	if ( draw == nullptr || jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+	return ra3StepsAsBase() && getFlag( HAS_PENDING_COMMAND ) && ( !RA3AIUpdateInterface::isIdle() ||
+		getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ) == RELOAD_AMMO );
+}
+
+void RA3JetAIUpdate::ra3SetAttackAfterCreation( ObjectID victim, const Coord3D &pos, CommandSourceType cmdSource )
+{
+	if ( ra3StepsAsBase() )
+	{
+		Object *target = TheGameLogic->findObjectByID( victim );
+		AICommandParms attack( target != nullptr ? AICMD_ATTACK_OBJECT : AICMD_ATTACK_POSITION, cmdSource );
+		attack.m_obj = target;
+		attack.m_pos = pos;
+		attack.m_intValue = NO_MAX_SHOTS_LIMIT;
+		ra3KeepOrder( attack );
 		return;
-	const Bool runs = getFlag( TAKEOFF_IN_PROGRESS ) || getFlag( LANDING_IN_PROGRESS ) || jet->isSignificantlyAboveTerrain() || isMoving() || isWaitingForPath();
-	if ( runs == m_enginesOn )
+	}
+	m_ra3AttackVictim = victim;
+	m_ra3AttackPos = pos;
+	m_ra3AttackSource = cmdSource;
+	m_ra3AttackPending = TRUE;
+}
+
+/// (528FB0) the drawing's sound; not one of KindOf 72, as before
+void RA3JetAIUpdate::ra3EngineHeard( Bool runs )
+{
+	Drawable *draw = getObject()->getDrawable();
+	if ( !ra3StepsAsBase() || draw == nullptr || runs == m_enginesOn || getObject()->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
 		return;
 	draw->enableAmbientSound( runs );
 	m_enginesOn = runs;
@@ -3702,7 +3693,12 @@ void RA3JetAIUpdate::aiDoCommand( const AICommandParms *parms )
 	if ( !isAllowedToRespondToAiCommands( parms ) )
 		return;
 	m_mostRecentCommand.store( *parms );
-	const auto keep = [this]() { setFlag( HAS_PENDING_COMMAND, true ); };
+	const auto keep = [this, parms]()
+	{
+		setFlag( HAS_PENDING_COMMAND, true );
+		if ( ra3StepsAsBase() )
+			ra3KeepOrder( *parms );
+	};
 	if ( ra3BornRiseHolds() )
 	{
 		keep();
@@ -3778,7 +3774,6 @@ Bool RA3JetAIUpdate::ra3IsFight( AICommandType cmd )
 		case AICMD_GUARD_OBJECT:
 		case AICMD_GUARD_POSITION:
 		case AICMD_GUARD_RETALIATE:
-		case AICMD_HUNT:
 			return TRUE;
 		default:
 			return FALSE;

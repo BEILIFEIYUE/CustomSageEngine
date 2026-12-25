@@ -183,6 +183,20 @@ Bool RA3EmotionTrackerUpdate::ra3IsEmotionPreventingPlayerCommands(const Object 
 	return mod && mod->m_activeIdx >= 0 && mod->m_preventPlayerCmds;
 }
 
+/// GGC_RA3_TEMP_EMOTION_OLD=1: it goes on to its end, as before
+void RA3EmotionTrackerUpdate::ra3TemporaryStateCut(const Object *obj)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEMP_EMOTION_OLD");
+	RA3EmotionTrackerUpdate *mod = !(old != nullptr && old[0] == '1') && RA3GlobalSettings1C::emotionTrackerOn() ? findEmotionModule(obj) : nullptr;
+	if (mod == nullptr || mod->m_activeIdx < 0)
+		return;
+	const std::vector<AsciiString> &emotions = mod->getRA3EmotionTrackerUpdateModuleData()->m_emotions;
+	const RA3GlobalSettings1C::EmotionTemplateData *tpl =
+		mod->m_activeIdx < (Int)emotions.size() ? RA3GlobalSettings1C::findEmotionTemplate(emotions[mod->m_activeIdx].str()) : nullptr;
+	if (tpl != nullptr && tpl->aiState != 0)
+		mod->endEmotion();
+}
+
 Int RA3EmotionTrackerUpdate::ra3ActiveEmotionIndex(const Object *obj)
 {
 	const RA3EmotionTrackerUpdate *mod = findEmotionModule(obj);

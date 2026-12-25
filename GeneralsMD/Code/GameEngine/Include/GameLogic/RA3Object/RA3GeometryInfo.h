@@ -83,6 +83,8 @@ public:
 	/// (GEOM_SCALE; R33-11 / R33-15 (4): 989690 sets each shape's +36, then 987FE0) a copy with every shape's offset, radii
 	/// and height (and the engine's fields) times scale, its bounding circle and sphere made again
 	static GeometryInfo scaled(const GeometryInfo &g, Real scale);
+	/// (989760) a copy with every cylinder and box that high, a sphere as it is, its bounds made again
+	static GeometryInfo withHeight(const GeometryInfo &g, Real height);
 	/// Uprising's ActiveGeometry (0x7D42D0 -> 0x6FEBF0): a copy with the unnamed shapes and those of these names
 	static GeometryInfo filteredByNames(const GeometryInfo &g, const std::vector<Int> &activeNameKeys);
 	/// (989730: a shape's Active) a copy with the shapes whose place in kept is TRUE (beyond its end: TRUE); none left: FALSE, out as g

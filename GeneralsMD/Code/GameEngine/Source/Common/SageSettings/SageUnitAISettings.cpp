@@ -73,6 +73,7 @@ void SageUnitAISettings::load(SageAssetManager *mgr)
 	m_partitionCellSize = s.real("PartitionCellSize", 40.0f);
 	m_movementPenaltyDamageState = s.integer("MovementPenaltyDamageState", 2);
 	m_parachuteDriftSpeed = s.real("ParachuteDriftSpeed", 2.0f);
+	m_parachuteLandTime = s.real("ParachuteLandTime", 1.5f);
 	s.filter("VictoryConditionUnitObjectFilter", m_victoryUnitFilter);
 	s.filter("VictoryConditionStructureObjectFilter", m_victoryStructureFilter);
 }

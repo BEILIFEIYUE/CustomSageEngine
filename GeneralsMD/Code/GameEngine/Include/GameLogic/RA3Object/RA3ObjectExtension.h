@@ -195,8 +195,27 @@ public:
 	virtual Relationship relationshipTo(const Object *other, const Team *ownTeam, const Team *otherTeam) const override;
 	virtual void setScriptFlag(ObjectScriptStatusBit flag, Bool on) override;
 	virtual void killNow(DamageType type, DeathType death) override;
+	void hitToDeath(DamageType type, DeathType death);
+	/// (7AE230) without a pilot it is nobody's, for the time being; (7B78D0) it has one again
+	static void nobodyDrives(Object *obj);
+	static void drivenAgain(Object *obj);
+	/// (78E560, 78E360) a kill kept from its AI's update: which of the things kept for it (ra3TakeOrder) when it is due, 0 not; carried out
+	static UnsignedInt dueKill(const Object *obj, UnsignedInt now);
+	static void deliverKeptKill(Object *obj, UnsignedInt now);
+	/// (status 75 UPDATING_AI, 7D9F10) as long as its AI is being updated
+	class AIUpdateScope
+	{
+	public:
+		explicit AIUpdateScope(Object *obj) : m_of(get(obj)) { if (m_of) m_of->m_aiUpdating = TRUE; }
+		~AIUpdateScope() { if (m_of) m_of->m_aiUpdating = FALSE; }
+	private:
+		AIUpdateScope(const AIUpdateScope &) = delete;
+		AIUpdateScope &operator=(const AIUpdateScope &) = delete;
+		RA3ObjectExtension *m_of;
+	};
 	virtual void heal(Real amount, const Object *source) override;
 	virtual void changeLayer(PathfindLayerEnum layer) override;
+	virtual Bool changeHeight(Real height) override;
 	virtual RadarPriorityType radarPriority() const override;
 	virtual Bool isMobile() const override;
 	virtual void setDead(Bool dead) override;
@@ -361,8 +380,12 @@ public:
 	virtual Bool getDisguise(const ThingTemplate *&as, Int &playerIndex) const override;
 	virtual Bool getHidden(const Object *viewer, Bool &hidden) const override;
 	void crcUpgrades(Xfer *xfer);
-	virtual Snapshot *getExperienceSnapshot() override;
-	virtual void xferUpgrades(Xfer *xfer) override;
+	Snapshot *getExperienceSnapshot();		///< nullptr: the object's own tracker
+	void xferUpgrades(Xfer *xfer);
+	// (RA3ObjectSave.cpp)
+	virtual void xferObject(Xfer *xfer, Int version) override;
+	void xferAreas(Xfer *xfer);
+	void xferModules(Xfer *xfer);
 	virtual ~RA3ObjectExtension();
 
 private:
@@ -395,6 +418,12 @@ private:
 	Bool m_scored = FALSE;							///< (Object+0x4D4) its loss has been counted
 	Bool m_lookLate = FALSE;							///< (its shroud proxy linked, 990F10) it looks again at the frame's end. Not saved: a load looks again
 	Bool m_inNoTeam = FALSE;							///< (outOfGame) nobody's: it has the neutral player's default team but is not in its list
+	Bool m_aiUpdating = FALSE;							///< (AIUpdateScope) not saved: no save is made meanwhile
+	Bool m_killKept = FALSE;							///< (killNow) it is killed as a frame after m_keptFrame starts, by these
+	UnsignedInt m_keptFrame = 0;
+	UnsignedInt m_keptOrder = 0;						///< ra3TakeOrder
+	Int m_keptDamageType = 0;
+	Int m_keptDeathType = 0;
 	Bool m_powerCounted = FALSE;					///< (Object+0x471, 0x20) countPower. Not saved: a load has the objects join their players again, which counts them
 	Real m_purchasePrice = 0.0f;					///< (Phase 1B-1 PURCHASE_PRICE) Object+0x430 (+1072)
 	Coord3D m_poseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) savePose: the position saved (+0x1E8)
@@ -409,6 +438,10 @@ private:
 	Byte m_weaponState[RA3_WEAPONSLOT_COUNT];	///< (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) each slot's state as its machine entered it (as the last weapon condition, but an attack's end does not clear it; not saved)
 	Byte m_weaponStateBefore[RA3_WEAPONSLOT_COUNT];	///< (E233) m_weaponState before this frame's first change (not saved: read in that frame only)
 	UnsignedInt m_weaponStateBeforeFrame = 0xFFFFFFFF;	///< (E233) the frame it was kept in (0xFFFFFFFF: none)
+
+public:
+	/// (538C50) its owner is told that it is under attack: the announcer and the radar
+	static void warnOfAttack(Object *victim, const DamageInfo *damageInfo);
 
 private:
 	void sayHurt(const DamageInfo *damageInfo) const;		///< (538C50) the announcer

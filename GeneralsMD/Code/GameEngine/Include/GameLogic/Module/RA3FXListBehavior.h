@@ -44,6 +44,8 @@ public:
 		EVENT_ON_BECOMING_TEMPORARY_OWNER = 7,
 		EVENT_ON_ENDING_TEMPORARY_SLAVE = 8,
 		EVENT_ON_ENDING_TEMPORARY_OWNER = 9,
+		EVENT_ON_TERRAIN_COLLISION = 10,
+		EVENT_ON_SHIELD_SPHERE_COLLISION = 11,
 	};
 
 	struct Event
@@ -90,4 +92,9 @@ public:
 	static Int playCreateFX( const Object *obj );
 	/// (Command & Conquer 3) the effects of that event on obj
 	static void playEventFX( const Object *obj, Int index );
+	/// (6E2F00, E1) a shot has gone off: its onTerrainCollision
+	static void playImpactFX( const Object *shot );
+	/// (6E2FB0, E1) a shield has caught it: its onShieldSphereCollision; without one its onDamaged, else its onDeath
+	static void playShieldFX( const Object *shot );
+	static Bool playFirst( const Object *obj, Int index );
 };

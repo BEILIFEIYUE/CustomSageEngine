@@ -93,64 +93,40 @@ void RA3ObjectCreationList::addNugget(RA3OCNugget *nugget)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ObjectCreationList::chosenNuggets(NuggetVector::const_iterator &begin, NuggetVector::const_iterator &end) const
+/** (6FDFC0, E1) with ChooseOne one of them at random (one number of the logic's), else all in turn; what the first that makes something made */
+template <class Make>
+Object *RA3ObjectCreationList::run(Make make) const
 {
-	const NuggetVector &list = ra3OclNuggetOrderOn() ? m_ordered : m_nuggets;
-	begin = list.begin();
-	end = list.end();
-	if (m_chooseOne && list.size() > 1)
+	const NuggetVector &all = ra3OclNuggetOrderOn() ? m_ordered : m_nuggets;
+	const Int count = (Int)all.size();
+	if (m_chooseOne && count > 1)
+		return make(*all[GameLogicRandomValue(0, count - 1)]);
+	Object *made = nullptr;
+	for (const RA3OCNugget *nugget : all)
 	{
-		begin += GameLogicRandomValue(0, (Int)list.size() - 1);
-		end = begin + 1;
+		Object *his = make(*nugget);
+		if (made == nullptr)
+			made = his;
 	}
+	return made;
 }
 
 //-------------------------------------------------------------------------------------------------
 Object *RA3ObjectCreationList::createInternal(const Object *primaryObj, const Coord3D *primary, const Coord3D *secondary, Bool createOwner, UnsignedInt lifetimeFrames) const
 {
-	DEBUG_ASSERTCRASH(primaryObj != nullptr, ("RA3ObjectCreationList::create called with null primaryObj"));
-	Object *firstObj = nullptr;
-	NuggetVector::const_iterator first, last;
-	chosenNuggets(first, last);
-	for (NuggetVector::const_iterator it = first; it != last; ++it)
-	{
-		Object *curObj = (*it)->create(primaryObj, primary, secondary, createOwner, lifetimeFrames);
-		if (firstObj == nullptr)
-			firstObj = curObj;
-	}
-	return firstObj;
+	return run([&](const RA3OCNugget &nugget) { return nugget.create(primaryObj, primary, secondary, createOwner, lifetimeFrames); });
 }
 
 //-------------------------------------------------------------------------------------------------
 Object *RA3ObjectCreationList::createInternal(const Object *primaryObj, const Coord3D *primary, const Coord3D *secondary, Real angle, UnsignedInt lifetimeFrames) const
 {
-	DEBUG_ASSERTCRASH(primaryObj != nullptr, ("RA3ObjectCreationList::create called with null primaryObj"));
-	Object *firstObj = nullptr;
-	NuggetVector::const_iterator first, last;
-	chosenNuggets(first, last);
-	for (NuggetVector::const_iterator it = first; it != last; ++it)
-	{
-		Object *curObj = (*it)->create(primaryObj, primary, secondary, angle, lifetimeFrames);
-		if (firstObj == nullptr)
-			firstObj = curObj;
-	}
-	return firstObj;
+	return run([&](const RA3OCNugget &nugget) { return nugget.create(primaryObj, primary, secondary, angle, lifetimeFrames); });
 }
 
 //-------------------------------------------------------------------------------------------------
 Object *RA3ObjectCreationList::createInternal(const Object *primary, const Object *secondary, UnsignedInt lifetimeFrames) const
 {
-	DEBUG_ASSERTCRASH(primary != nullptr, ("RA3ObjectCreationList::create called with null primary"));
-	Object *firstObj = nullptr;
-	NuggetVector::const_iterator first, last;
-	chosenNuggets(first, last);
-	for (NuggetVector::const_iterator it = first; it != last; ++it)
-	{
-		Object *curObj = (*it)->create(primary, secondary, lifetimeFrames);
-		if (firstObj == nullptr)
-			firstObj = curObj;
-	}
-	return firstObj;
+	return run([&](const RA3OCNugget &nugget) { return nugget.create(primary, secondary, lifetimeFrames); });
 }
 
 //-------------------------------------------------------------------------------------------------

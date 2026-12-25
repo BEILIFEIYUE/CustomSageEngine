@@ -54,6 +54,7 @@ public:
 	virtual Bool hasRadar() const override;
 	virtual UnsignedInt scaleIncome( UnsignedInt amount ) override;		///< cheatScaled, then the scripts' money cap
 	UnsignedInt cheatScaled( UnsignedInt amount );
+	Real incomeScale( Int category ) const;
 	virtual Bool seesStealthed( const Object *obj ) const override;
 	virtual void setDefaultTeam() override;
 
@@ -166,6 +167,8 @@ private:
 public:
 	// economy, tech, powers (07)
 
+	/// (83D720, 852670) whom others of his may take units from, and who gets what an ally leaves him
+	Team *getSpareTeam() const;
 	Team *getScriptTeam() const;		///< "team<Name>": the map scripts' (a computer player's default team is its AI's)
 
 	/// Standalone Red Alert 3 / Uprising PlayerTechManager & RedAlertManager
@@ -246,6 +249,12 @@ public:
 
 	/// OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings SharedMoneyTransactionCategories, 0x8493A0 / 0x841590, E1 + E2)
 	void depositRA3Category(UnsignedInt amountToDeposit, Int category, Bool playSound = TRUE, Bool trackIncome = TRUE);
+	/// (8493A0, 841250) an income of a category (MoneyTransactionCategory), before what multiplies it; what he got himself
+	UnsignedInt earn(UnsignedInt worth, Int category, Bool playSound = TRUE, Bool trackIncome = TRUE);
+	/// (89AB20, 88F430) what his miners and his AUTO_DEPOSITs have brought in the last 90 seconds
+	Real getIncomeOfLate() const;
+	/// (8493A0: +4, +8; 8523D0) how much of an income there is room for under his cap: a script's, else his PlayerTemplate's MoneyCap
+	UnsignedInt underMoneyCap(UnsignedInt income) const;
 
 	/// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: R50C-4, 8493A0 E1) an amount with a fraction (a miner's step x its rate): the whole
 	/// of it with the fraction kept from before; the new fraction kept for the next (floor). Only the refinery's step payment uses it
@@ -278,10 +287,12 @@ public:
 	/// (7B4480, 850D40) a spy in one of his buildings: until that frame what joins him and passes the filter of the building's infiltration
 	/// is paralyzed too
 	void addLastingParalysis( const Object *building, const WeaponObjectFilter *units, UnsignedInt until );
+	void addLastingDark( const Object *building, const WeaponObjectFilter *structures, UnsignedInt until );
 
 private:
 	/// (the list at the original's +476) the filter is the data's: the building's template finds it again after a load
-	struct LastingParalysis { AsciiString building; const WeaponObjectFilter *units; UnsignedInt until; };
+	/// what a spy has done that also takes those he gets while it lasts: stopped, or (dark) only shown without energy
+	struct LastingParalysis { AsciiString building; const WeaponObjectFilter *units; UnsignedInt until; Bool dark = FALSE; };
 	std::vector<LastingParalysis> m_ra3LastingParalysis;	///< (SAVE, version 19)
 	void applyLastingEffects( Object *joined );				///< 84A020
 	void xferLastingEffects( Xfer *xfer );
@@ -316,6 +327,9 @@ private:
 	UnsignedInt m_ra3NoSpotsSince = 0;				///< (1223, 845ED0) the frame it had more planes than places for them; 0: it has not
 	UnsignedInt m_ra3ScanTime = 0;					///< (SAVE, version 17) setRA3ScanTime
 	UnsignedInt m_ra3RadarHacked = 0;				///< (SAVE, version 16) hackRA3Radar: the last frame of it; 0: none
+	struct Income { UnsignedInt frame; Real amount; };
+	std::vector<Income>		m_ra3Incomes;			///< (SAVE, version 20) getIncomeOfLate
+	void noteIncome( UnsignedInt amount, Int category );
 	Real									m_ra3IncomeMultiplier;	///< OpenCNC (Red Alert 3, R8.2): getRA3IncomeMultiplier
 	Bool									m_ra3ShareResources = FALSE;	///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x841590)
 	Int										m_ra3HandicapPercent = 0;		///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x7DF870 / 0x79DCC0)

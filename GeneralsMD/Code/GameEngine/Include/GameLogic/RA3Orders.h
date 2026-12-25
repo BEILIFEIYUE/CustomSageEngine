@@ -35,8 +35,11 @@
 #include "Lib/BaseType.h"
 #include "GameLogic/AI.h"
 
+#include <vector>
+
 class AIUpdateInterface;
 class Object;
+class Player;
 class RA3SpecialPowerModule;
 class RA3UpgradeTemplate;
 class ThingTemplate;	// (S-C2)
@@ -103,7 +106,11 @@ void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *po
 void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource);
 void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, Int maxShotsToFire,
 	CommandSourceType cmdSource);
-void aiHunt(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
+void aiHuntOld(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
+/// the computer's orders to several units at once, as a player's messages: 532 a move, 556 a move in formation to face an angle, 528 getting in
+void aiGroupMove(const std::vector<ObjectID> &units, const Coord3D &to, const Player *by);
+void aiGroupForm(const std::vector<ObjectID> &units, const Coord3D &to, Real facing, const Player *by);
+void aiGroupEnter(const std::vector<ObjectID> &units, const Object *target, const Player *by);
 void aiEnter(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource);
 void aiExit(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource);
 void aiExitInstantly(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource);
@@ -204,7 +211,8 @@ Bool aiQueueUnit(Object *factory, const ThingTemplate *t);
 /// (S-C2) RA3ProductionUpdate::queueRA3Upgrade at the building, or kept: TRUE for either
 Bool aiQueueUpgrade(Object *building, const RA3UpgradeTemplate *u);
 /// (S-C2) RA3ConstructionQueue::start at the yard, or kept: nullptr for either, else why not
-const char *aiYardStart(Object *yard, const ThingTemplate *t);
+/// (paidLater: the whole price need not be there, it is paid as it is built)
+const char *aiYardStart(Object *yard, const ThingTemplate *t, Bool paidLater = FALSE);
 /// (S-C2) RA3ConstructionQueue::place of the built one at the yard, or kept: nullptr for either, else why not
 const char *aiYardPlace(Object *yard, const ThingTemplate *t, const Coord3D &pos, Real angle);
 /// (S-C2) RA3ConstructionQueue::cancel at the yard, or kept

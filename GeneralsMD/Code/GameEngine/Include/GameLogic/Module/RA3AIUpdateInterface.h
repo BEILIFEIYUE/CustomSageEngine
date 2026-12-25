@@ -233,6 +233,7 @@ public:
 	Bool ra3GetTurretRotAndPitchBySlotId(Int slotId, Real *angle, Real *pitch) const;
 	/// (6DBF20) how far the turret of that slot (0: the first) is drawn from its angle: RA3TurretAI::getHaltJiggle. Drawn only
 	Real ra3TurretJiggle(Int slotId) const;
+	Bool ra3TurretOnTurret(Int slotId) const;	///< (WeaponSlotHierarchicalTurret) that slot's turret stands on another
 	Bool ra3HullCanPickDynamicTargets() const { return getRA3AIUpdateModuleData()->m_ra3CanPickDynamicTargets; }
 	static Bool rauMultiTurretOn(const Object *obj);
 	void ra3FireSlotTurretsOwn();
@@ -257,6 +258,7 @@ public:
 	const RA3PathUnitRec &ra3PathRec() const { return m_ra3PathRec; }
 	void setRA3PathAtOnce( Bool on ) { m_ra3PathAtOnce = on; }
 	Bool ra3PathPartial() const { return m_ra3PathPartial; }
+	static Bool rollsOnWaiting();	///< GGC_RA3_WAIT_ROLL_OLD unset, Red Alert 3's data
 	void ra3MaybeExtendPath( Bool fromCursor = FALSE );
 	void ra3PathStepped( Real speed );
 	Bool ra3Cursor600On() const;
@@ -288,6 +290,7 @@ public:
 	void ra3GuardFrom( const Coord3D &place );
 	void ra3OpenTargetRecords( Bool always, Bool attackMoving );	///< 7053A0
 	UnsignedInt ra3FirstUpdateFrame() const { return m_ra3ScanBase; }	///< (7B71A0) the frame after it was made
+	void ra3ForgetLastTarget();		///< 6FC7C0: its own chooser and each turret's
 	/// (6FC780) its chooser's target, else the first of its turrets' that has one
 	Object *ra3ChosenTarget() const;
 	Bool isAsleep() const { return getAttitude() == ATTITUDE_SLEEP; }
@@ -421,6 +424,10 @@ public:
 	/// at its frame: what is over by now is over (status 14 off)
 	void ra3FiringOver();
 	Int ra3SyncTarget( ObjectID &id, Coord3D &pos ) const;
+	/// WEAPON_RECORD (75A070, 712DF0; E1): the same of one weapon slot: what the record of its own turret, else the unit's, is at.
+	/// GGC_RA3_WEAPON_RECORD_OLD=1, or no record: ra3SyncTarget
+	Int ra3SlotTarget( WeaponSlotType slot, ObjectID &id, Coord3D &pos ) const;
+	static Bool ra3WeaponRecordOn();
 	void ra3WakeNow();
 	void ra3NoteOrder( const AICommandParms *parms );
 	void ra3NoteSpecialPowerOrder( Object *assignedGoal, CommandSourceType cmdSource );
@@ -642,8 +649,16 @@ protected:
 	void startEntering();
 public:
 	Bool collect( Object *crate, CommandSourceType cmdSource );	///< (76DF00) fetch a crate: state 55
+	Bool ra3ComeDownByChute( CommandSourceType cmdSource );		///< (6F0050) state 107; FALSE: its machine has none
+	Bool ra3HasChuteState() const;
+	/// an order that waits in its slot (AI+784) till the next update gives it (7D9F10); one there already is written over
+	void ra3KeepOrder( const AICommandParms &parms );
+	void ra3ForgetKeptOrder();
+	void ra3OldHunt( CommandSourceType cmdSource );		///< RA3AIUpdateOrdersOld.inl
+	/// (ours) a state of our own, none of 1.12's, has it: the kept order waits on
+	virtual Bool ra3HoldsKeptOrder() const { return FALSE; }
+	Bool ra3UnderChute() const;									///< in it
 protected:
-	virtual void privateHunt( CommandSourceType cmdSource ) override;
 	virtual void privateGuardObject( Object *objectToGuard, GuardMode guardMode, CommandSourceType cmdSource ) override;
 	void xferShared( Xfer *xfer );
 	void ra3FireRoundClear();
@@ -666,6 +681,8 @@ protected:
 	Bool m_ra3MoveEndKeep = FALSE;
 	Bool m_ra3SentAside = FALSE;
 	Bool m_ra3PathPartial = FALSE;
+	void rollOnWaiting();
+	ModelConditionFlags m_ra3ConditionsBefore;	///< (6EF5A0: AI+696) its model conditions as this update began; not saved, each update writes it
 	Bool m_ra3Extending = FALSE;
 	Int m_ra3ExtendCount = 0;
 	Bool m_ra3PathFromSearch = FALSE;

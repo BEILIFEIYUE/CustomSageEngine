@@ -41,25 +41,6 @@
 #include "GameLogic/TurretAI.h"
 
 //-------------------------------------------------------------------------------------------------
-/// (787500 has no such order; RA3AIPowers.cpp and RA3AIStrategy.cpp still give it) AIHuntTactic's (8C8E60, E1): it attacks the nearest of what its computer
-/// player's enemies have (89BF30); nothing for one no computer has. GGC_RA3_HUNT_STATE_OLD=1: Zero Hour's AIHuntState, as before
-void RA3AIUpdateInterface::privateHunt( CommandSourceType cmdSource )
-{
-	if (!getObject()->isMobile() || getObject()->isKindOf( KINDOF_PROJECTILE ))
-		return;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HUNT_STATE_OLD");
-	if (sageAIStates112() && !( old != nullptr && old[0] == '1' ))
-	{
-		const RA3AIPlayer *computer = RA3AIPlayer::of( getObject()->getControllingPlayer() );
-		if (Object *target = computer != nullptr ? computer->nearestHunted( getObject() ) : nullptr)
-			privateAttackObject( target, NO_MAX_SHOTS_LIMIT, cmdSource );
-		return;
-	}
-	getStateMachine()->clear();
-	setLastCommandSource( cmdSource );
-	getStateMachine()->setState( AI_HUNT );
-}
-
 /** command 0x1E: +328, 7222D0 (E1): may it be sent, and not a projectile; an object is guarded: the second kind (AI+92) while that is NONE, else
 	the first (AI+88); how (AI+84); whom (AI+108); the root cleared; AI+80; state 80. Only the machine of mode 0 has an 80 (816990), and Uprising's:
 	with none the root is left without a state (609B20): it stands, and is idle (76C560).

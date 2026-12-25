@@ -896,6 +896,9 @@ const StateDef *stateOf(const Sage::Asset *asset)
 		tactic.leashSlack = t.real("CombatLeashSlack", 1.5f);
 		tactic.updateTime = t.real("UpdateTime", 1.0f);
 		tactic.useTransports = t.boolean("UseTransports", true);
+		tactic.useAesthetics = t.boolean("UseAestheticsManager");
+		tactic.patrolIdleTime = t.real("AestheticsManagerPatrolIdleTime");
+		tactic.harvesterDistance = t.real("AestheticsManagerMinDistanceFromHarvester");
 		if (t.has("GatherWaypoint"))
 			tactic.gatherWaypoint = t.string("GatherWaypoint").c_str();
 		for (const Sage::XmlView &tt : t.list("TeamTemplate"))
@@ -1244,6 +1247,7 @@ const MicroDef *microOf(const Sage::Asset *asset)
 	}
 	std::unique_ptr<MicroDef> m(new MicroDef);
 	m->name = asset->instanceName();
+	m->view = v;
 	m->retreatPowerAdvantage = v.real("RetreatPowerAdvantage", 0.25f);
 	m->retreatMinDistanceFromBase = v.real("RetreatMinDistanceFromBase", 900.0f);
 	m->pullbackInjured = v.boolean("PullbackInjured", true);
@@ -1258,6 +1262,8 @@ const MicroDef *microOf(const Sage::Asset *asset)
 	m->garrisonDistance = v.real("EnterGarrisonableStructureDistance", 150.0f);
 	m->clearGarrisons = v.boolean("ClearGarrisons", true);
 	m->dodgeThreats = v.boolean("DodgeThreats", true);
+	m->dodgeReactionMin = v.real("DodgeThreatsReactionTimeMin");
+	m->dodgeReactionMax = v.real("DodgeThreatsReactionTimeMax");
 	m->dodgeReaction = 0.5f * (v.real("DodgeThreatsReactionTimeMin") + v.real("DodgeThreatsReactionTimeMax"));
 	m->unitIdleTime = v.real("MaxUnitIdleTime", 10.0f);
 	m->unitIdleDistance = v.real("MaxUnitIdleDistanceChange", 50.0f);
@@ -1648,6 +1654,19 @@ const DamageTracking &damageTrackingOf(const ThingTemplate *t)
 	return d;
 }
 
+static void readBaseChoice(const Sage::TokenObject &o, SkAIInfo::BaseChoice &out)
+{
+	if (!o.valid())
+		return;
+	out.given = TRUE;
+	auto flags = [&o](const char *field) { return o.has(field) ? o.getFlags(field, 1)[0] : 0u; };
+	out.required = flags("RequiredBaseTypes");
+	out.excluded = flags("ExcludedBaseTypes");
+	out.preferred = flags("PreferredBaseTypes");
+	out.preferredNot = flags("PreferredNotBaseTypes");
+	out.order = o.getInt("SortOrder", 1);
+}
+
 const SkAIInfo &skaiOf(const ThingTemplate *t)
 {
 	static const SkAIInfo none;
@@ -1673,6 +1692,14 @@ const SkAIInfo &skaiOf(const ThingTemplate *t)
 	s.hasOverrideDps = info.has("ConquerMetricsOverrideDPS");
 	s.overrideDps = s.hasOverrideDps ? info.getFloat("ConquerMetricsOverrideDPS") : 0.0f;
 	s.dodgeSafetyDistance = info.getFloat("DodgeSafetyDistance", 300.0f);
+	s.combatUnit = info.getBool("UnitBuilderStandardCombatUnit");
+	s.blockIfCannotRebuild = info.getBool("BlockIfUnpackTargetBuildingCannotBeRebuilt", true);
+	s.location = info.getInt("BaseBuildingLocation");
+	s.rotation = info.getFloat("AdditionalRotation");
+	s.maxNudges = info.getInt("BaseBuildingMaxNudges", 3);
+	s.nodeType = info.getInt("NearResourceNodeType", 1);
+	readBaseChoice(info.object("ConstructionBaseSelectionCriteria"), s.construction);
+	readBaseChoice(info.object("ResourceNodeBaseClosenessTestSelectionCriteria"), s.closeness);
 	tokenStatuses(info, "DodgingRequiredObjectStatus", s.dodgingReqStatus, s.dodgingReqEngineStatus);
 	s.dodgeWithUnits.compileToken(info.object("DodgeWithUnits"));
 	if (getenv("RA3_AI_ABILITIES") != nullptr)

@@ -29,6 +29,7 @@ public:
 	virtual const char *getTypeName() const override { return "Attach"; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
 	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const override;
+	virtual void strikePlace(const RA3WeaponHitContext &hit) const override;
 	
 	AsciiString m_attachModuleId;	///< AttachModuleId
 

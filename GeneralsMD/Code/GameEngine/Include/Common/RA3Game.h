@@ -115,6 +115,8 @@ void noteUiFrame();
 bool uiHold();
 /// GameEngine::init, at the end: -ra3skirmish
 void startSkirmish();
+/// -ra3skirmish has started a mission's map (camp_, tutorial_) as a skirmish, for a test: its scripts decide it, as in the campaign
+Bool isTestMission();
 /// (rules 4, E131 12-01, SD-3 of claude_docs/seed_1130.md 4.2 (6)) GameLogic, right after Red Alert 3's start draws: an
 /// original replay scenario's known start positions and colours ("starts:", "colors:"); one drawn otherwise is set to the
 /// known one and logged ("[ra3original] ... drawn ..., the original's ...": STAND-IN, the stream has parted already)

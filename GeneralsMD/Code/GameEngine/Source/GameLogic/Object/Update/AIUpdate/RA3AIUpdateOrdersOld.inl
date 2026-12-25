@@ -429,3 +429,23 @@ UnsignedInt RA3AIUpdateInterface::ra3OldMoodAdjustment( MoodMatrixAction action 
 			return MAA_Action_Ok;
 	}
 }
+
+//-------------------------------------------------------------------------------------------------
+/// what an order to hunt came to, for the switches that bring the computer's old ways back (GGC_RA3_AI_HUNT_OLD, GGC_RA3_AI_RED_ALERT_OLD): the
+/// nearest of what its player's enemies have (nearestHunted); GGC_RA3_HUNT_STATE_OLD=1: Zero Hour's AIHuntState
+void RA3AIUpdateInterface::ra3OldHunt( CommandSourceType cmdSource )
+{
+	if (!getObject()->isMobile() || getObject()->isKindOf( KINDOF_PROJECTILE ))
+		return;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HUNT_STATE_OLD");
+	if (sageAIStates112() && !( old != nullptr && old[0] == '1' ))
+	{
+		const RA3AIPlayer *computer = RA3AIPlayer::of( getObject()->getControllingPlayer() );
+		if (Object *target = computer != nullptr ? computer->nearestHunted( getObject() ) : nullptr)
+			privateAttackObject( target, NO_MAX_SHOTS_LIMIT, cmdSource );
+		return;
+	}
+	getStateMachine()->clear();
+	setLastCommandSource( cmdSource );
+	getStateMachine()->setState( AI_HUNT );
+}

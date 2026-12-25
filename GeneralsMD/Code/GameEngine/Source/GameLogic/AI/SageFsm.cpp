@@ -30,6 +30,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Squad.h"
@@ -802,6 +803,7 @@ Bool SageMachine::endTemporaryState()
 	m_temporaryState->onExit( EXIT_RESET );
 	giveGoalBack();
 	m_temporaryState = nullptr;
+	RA3EmotionTrackerUpdate::ra3TemporaryStateCut( getOwner() );
 	return TRUE;
 }
 
@@ -1027,6 +1029,13 @@ void SageMachine::halt()
 	*/
 State *SageMachine::internalGetState( StateID id )
 {
+	const SageFsm::StateDef *dropped = m_readsRowsOf5 && rowFor( id ) == nullptr ? SageFsm::droppedRow( m_root, id ) : nullptr;
+	if ( dropped != nullptr )
+		if ( State *old = dropped->make( this, *dropped ) )
+		{
+			m_oldRows.push_back( old );
+			return old;
+		}
 	if ( m_readsOldRows || m_readsRowsOf4 )
 	{
 		const SageFsm::StateDef *row = rowFor( id );
@@ -1046,7 +1055,7 @@ State *SageMachine::internalGetState( StateID id )
 
 void SageMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : 5;
+	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : SageFsm::rowsAreDropped() ? 6 : 5;	// 6: rows dropped (droppedRow)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1087,9 +1096,11 @@ void SageMachine::xfer( Xfer *xfer )
 	// (before 4: Generals' states in rows this root has no more, or has as its own)
 	m_readsOldRows = xfer->getXferMode() == XFER_LOAD && version < 4;
 	m_readsRowsOf4 = xfer->getXferMode() == XFER_LOAD && version < 5;
+	m_readsRowsOf5 = xfer->getXferMode() == XFER_LOAD && version < 6;
 	SageAIStateMachine::xfer( xfer );
 	m_readsOldRows = FALSE;
 	m_readsRowsOf4 = FALSE;
+	m_readsRowsOf5 = FALSE;
 	for ( State *old : m_oldRows )
 	{
 		SageStateKernel::putInDefaultFor( *this, old );

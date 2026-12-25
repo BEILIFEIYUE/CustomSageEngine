@@ -994,6 +994,7 @@ void TeamPrototype::iterateObjects( ObjectIterateFunc func, void *userData )
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		iter.cur()->iterateObjects( func, userData );
 	}
 }
@@ -1006,6 +1007,7 @@ Int TeamPrototype::countTeamInstances()
 {
 	Int count = 0;
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
+		if (iter.cur()->hasPlace())
 		count++;
 
 	return count;
@@ -1017,6 +1019,7 @@ Bool TeamPrototype::hasAnyBuildings() const
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		if (iter.cur()->hasAnyBuildings()) return true;
 	}
 	return false;
@@ -1027,6 +1030,7 @@ Bool TeamPrototype::hasAnyBuildings(KindOfMaskType kindOf) const
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		if (iter.cur()->hasAnyBuildings(kindOf)) return true;
 	}
 	return false;
@@ -1037,6 +1041,7 @@ Bool TeamPrototype::hasAnyUnits() const
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		if (iter.cur()->hasAnyUnits()) return true;
 	}
 	return false;
@@ -1047,6 +1052,7 @@ Bool TeamPrototype::hasAnyObjects() const
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		if (iter.cur()->hasAnyObjects()) return true;
 	}
 	return false;
@@ -1057,6 +1063,7 @@ void TeamPrototype::updateState()
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		iter.cur()->updateState();
 	}
 	/* remove empty teams. */
@@ -1065,6 +1072,7 @@ void TeamPrototype::updateState()
 		done = true;
 		for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 		{
+			if (!iter.cur()->hasPlace()) continue;
 			if (iter.cur()->getFirstItemIn_TeamMemberList() == nullptr)
 			{
 				// Team has no members.
@@ -1101,6 +1109,7 @@ Bool TeamPrototype::hasAnyBuildFacility() const
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		if (iter.cur()->hasAnyBuildFacility()) return true;
 	}
 	return false;

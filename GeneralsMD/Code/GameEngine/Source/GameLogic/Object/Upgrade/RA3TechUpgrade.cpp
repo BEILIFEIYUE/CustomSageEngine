@@ -22,6 +22,7 @@
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -29,12 +30,14 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3Pathfinder.h"	// (rules 4, E91 11-29, GD-5: RA3Pathfinder::ra3Rules4Game)
 #include "Common/LogicSwitch.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -46,56 +49,66 @@ static Bool ra3TechRotatedRangeLinesOn()
 	return (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
 }
+} // namespace
 
-Bool named(const Object *obj, const std::vector<AsciiString> &names)
+namespace
 {
-	const Bool equivOn = ra3TechRotatedRangeLinesOn();
-	for (const AsciiString &n : names)
+Bool isOneOf(const Object *obj, const std::vector<AsciiString> &things)
+{
+	const ThingTemplate *its = obj->getTemplate();
+	return std::any_of(things.begin(), things.end(), [its](const AsciiString &name)
 	{
-		if (n.compareNoCase(obj->getTemplate()->getName()) == 0)
-			return TRUE;
-		if (equivOn && TheThingFactory)
-			if (const ThingTemplate *nt = TheThingFactory->findTemplate(n, FALSE))
-				if (obj->getTemplate()->isEquivalentTo(nt))
-					return TRUE;
-	}
-	return FALSE;
-}
-
-struct TechQuery
-{
-	const Object *from;
-	const std::vector<AsciiString> *names;
-	Real radius;
-	Bool rectangular;
-	std::vector<Object *> found;
-};
-
-void findTech(Object *obj, void *userData)
-{
-	TechQuery *q = static_cast<TechQuery *>(userData);
-	if (obj == q->from || obj->isEffectivelyDead() || !named(obj, *q->names))
-		return;
-	if (RA3TechUpgrade::within(q->from, *obj->getPosition(), q->radius, q->rectangular))
-		q->found.push_back(obj);
-}
-
-/// those named, its own and its allies' (in the players' order: the same on every machine), within reach of it
-std::vector<Object *> techNear(const Object *from, const std::vector<AsciiString> &names, Real radius, Bool rectangular)
-{
-	TechQuery q = {from, &names, radius, rectangular, {}};
-	const Player *mine = from->getControllingPlayer();
-	if (!mine || !ThePlayerList)
-		return q.found;
-	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
-	{
-		Player *p = ThePlayerList->getNthPlayer(i);
-		if (p && (p == mine || mine->getRelationship(p->getDefaultTeam()) == ALLIES))
-			p->iterateObjects(findTech, &q);
-	}
-	return q.found;
+		const ThingTemplate *thing = its->getName().compareNoCase(name) != 0 ? TheThingFactory->findTemplate(name, FALSE) : its;
+		return thing == its || (thing != nullptr && its->isEquivalentTo(thing));
+	});
 }
 } // namespace
+
+//-------------------------------------------------------------------------------------------------
+/// Red Alert 3's own steps (79B240, 79B360, 79B450, 7ACF20, 7ACF50, 7ACFD0, 7AD0D0). GGC_RA3_TECH_STEPS_OLD=1, one of the older switches,
+/// Command & Conquer 3 and Kane's Wrath: RA3TechUpgradeOld.inl, RA3TechUpgradeReceiverOld.inl
+Bool RA3TechUpgrade::ownSteps()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_STEPS_OLD");
+	return Sage::isRedAlert3Family() && RA3TechUpgradeReceiver::ra3TechSourceOn() && ra3TechRotatedRangeLinesOn() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (78B0C0, 79B450, E1) those of a player's within its reach, its ObjectFilter's: a ball about it, about the square's corners when it is
+/// RECTANGULAR; of those the ones inside the square, which turns with it
+std::vector<Object *> RA3TechUpgrade::reach(const Object *from, const Player *of, const std::vector<AsciiString> &things, Real radius, Bool rectangular, IterOrderType order)
+{
+	std::vector<Object *> in;
+	const Real ball = rectangular ? sqrtf(radius * radius + radius * radius) : radius;
+	SimpleObjectIterator *near3 = ThePartitionManager->iterateObjectsInRange(from->getPosition(), ball, FROM_CENTER_3D, nullptr, order);
+	MemoryPoolObjectHolder hold(near3);
+	for (Object *o = near3->first(); o != nullptr; o = near3->next())
+		if (o != from && o->getControllingPlayer() == of && within(from, *o->getPosition(), radius, rectangular) && isOneOf(o, things))
+			in.push_back(o);
+	return in;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the first of its TriggeredBy: what it hands on
+const RA3UpgradeTemplate *RA3TechUpgrade::handsOn() const
+{
+	const RA3UpgradeMuxData &d = getRA3TechUpgradeModuleData()->m_upgradeMuxData;
+	RA3UpgradeMaskType start, conflict;
+	d.getUpgradeActivationMasks(start, conflict);
+	return d.m_triggerUpgradeNames.empty() || TheRA3UpgradeCenter == nullptr ? nullptr : TheRA3UpgradeCenter->findUpgrade(d.m_triggerUpgradeNames.front());
+}
+
+//-------------------------------------------------------------------------------------------------
+/// f( its object, the receiver, the upgrade ) for each receiver of what it hands on, of a player's, within its reach, the nearest first
+template <class F> void RA3TechUpgrade::eachInReach(const Player *of, F f) const
+{
+	const RA3TechUpgradeModuleData *d = getRA3TechUpgradeModuleData();
+	const RA3UpgradeTemplate *upgrade = handsOn();
+	if (upgrade != nullptr)
+		for (Object *o : reach(getObject(), of, d->m_objects, d->m_radius, d->m_rectangular, ITER_SORTED_NEAR_TO_FAR))
+			if (RA3TechUpgradeReceiver *its = RA3TechUpgradeReceiver::ra3ReceiverFor(o, upgrade))
+				f(o, its, upgrade);
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3TechUpgradeModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -167,39 +180,14 @@ const AsciiString &RA3TechUpgrade::sourceBoneNameFor( const Object *sourceObj, c
 	return AsciiString::TheEmptyString;
 }
 
+//-------------------------------------------------------------------------------------------------
+/// (7ACFB0, E1)
 void RA3TechUpgrade::upgradeImplementation()
 {
-	const RA3TechUpgradeModuleData *d = getRA3TechUpgradeModuleData();
-	const Object *obj = getObject();
-	// (the upgrades that started it, those of its activation mask: what it hands on)
-	RA3UpgradeMaskType activation, conflicting;
-	d->m_upgradeMuxData.getUpgradeActivationMasks(activation, conflicting);
-	std::vector<const RA3UpgradeTemplate *> give;
-	if (TheRA3UpgradeCenter)
-	{
-		for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())
-			if (u && activation.testForAny(u->getUpgradeMask()) && RA3ObjectExtension::hasUpgrade(obj, u))
-				give.push_back(u);
-	}
-	// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 79B240, E1) handed on as the original's: to its own player's receivers within
-	// its reach, each noting this as its source (ra3HandOn). GGC_RA3_DEP_TECH_SOURCE_OLD=1: to its own and its allies' objects
-	// named, as before (below)
-	if (RA3TechUpgradeReceiver::ra3TechSourceOn())
-	{
-		if (getenv("GGC_RA3_TECH"))
-			fprintf(stderr, "[ra3tech] frame %u %s %u: %d upgrades handed on (sources noted)\n", TheGameLogic->getFrame(),
-			        obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (int)give.size());
-		ra3HandOn(obj->getControllingPlayer());
-		return;
-	}
-	const std::vector<Object *> targets = techNear(obj, d->m_objects, d->m_radius, d->m_rectangular);
-	if (getenv("GGC_RA3_TECH"))
-		fprintf(stderr, "[ra3tech] frame %u %s: %d upgrades to %d objects\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
-		        (int)give.size(), (int)targets.size());
-	for (Object *o : targets)
-		for (const RA3UpgradeTemplate *u : give)
-			if (u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && !RA3ObjectExtension::hasUpgrade(o, u))
-				RA3ObjectExtension::giveUpgrade(o, u);
+	if (ownSteps())
+		ra3HandOn(getObject()->getControllingPlayer());
+	else
+		upgradeImplementationOld();
 }
 
 void RA3TechUpgrade::crc( Xfer *xfer )
@@ -216,185 +204,127 @@ void RA3TechUpgrade::loadPostProcess()
 }
 
 
-namespace
-{
-void collectObject(Object *obj, void *userData)
-{
-	static_cast<std::vector<Object *> *>(userData)->push_back(obj);
-}
 
-/// the objects of `player`, in its objects' order (the same on every machine)
-std::vector<Object *> objectsOf(const Player *player)
-{
-	std::vector<Object *> v;
-	if (player)
-		player->iterateObjects(collectObject, &v);
-	return v;
-}
-
-/// each of its receivers (a factory has one for each clearance)
-template <class F> void eachReceiver(const Object *obj, F f)
-{
-	static const NameKeyType key = NAMEKEY("RA3TechUpgradeReceiver");
-	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
-		if ((*m)->getModuleNameKey() == key)
-			f(static_cast<RA3TechUpgradeReceiver *>(*m));
-}
-
-/// (79B450: EMP, status 141 POWERED_DOWN_EMP or 206 UNDER_FROZEN; under GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD also UNDER_CONSTRUCTION / SOLD)
-Bool cannotSource(const Object *src)
-{
-	if (ra3TechRotatedRangeLinesOn() &&
-	    (src->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || src->testStatus(OBJECT_STATUS_SOLD)))
-		return TRUE;
-	return src->isDisabledByType(DISABLED_EMP) || RA3WeaponStatuses::isOn(src, "POWERED_DOWN_EMP") ||
-	       RA3WeaponStatuses::isOn(src, "UNDER_FROZEN");
-}
-} // namespace
-
-std::vector<Object *> RA3TechUpgrade::ra3InReach(const Player *player) const
-{
-	const RA3TechUpgradeModuleData *d = getRA3TechUpgradeModuleData();
-	const Object *obj = getObject();
-	std::vector<Object *> v;
-	for (Object *o : objectsOf(player))
-		if (o != obj && !o->isEffectivelyDead() && named(o, d->m_objects) && within(obj, *o->getPosition(), d->m_radius, d->m_rectangular))
-			v.push_back(o);
-	return v;
-}
-
-std::vector<const RA3UpgradeTemplate *> RA3TechUpgrade::ra3Gives() const
-{
-	const RA3TechUpgradeModuleData *d = getRA3TechUpgradeModuleData();
-	RA3UpgradeMaskType activation, conflicting;
-	d->m_upgradeMuxData.getUpgradeActivationMasks(activation, conflicting);
-	std::vector<const RA3UpgradeTemplate *> give;
-	if (TheRA3UpgradeCenter)
-	{
-		for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())
-			if (u && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && activation.testForAny(u->getUpgradeMask()) && RA3ObjectExtension::hasUpgrade(getObject(), u))
-				give.push_back(u);
-	}
-	return give;
-}
-
+//-------------------------------------------------------------------------------------------------
+/// (79B240, E1) to each that has not got it, or whose source is another and broken; this is its source from now on
 void RA3TechUpgrade::ra3HandOn(const Player *player)
 {
-	if (ra3TechRotatedRangeLinesOn() && cannotSource(getObject()))
-		return;
-	const ObjectID self = getObject()->getID();
-	const std::vector<const RA3UpgradeTemplate *> give = ra3Gives();
-	if (give.empty())
-		return;
-	for (Object *o : ra3InReach(player))
-		for (const RA3UpgradeTemplate *u : give)
-		{
-			RA3TechUpgradeReceiver *r = RA3TechUpgradeReceiver::ra3ReceiverFor(o, u);
-			if (!r || (RA3ObjectExtension::hasUpgrade(o, u) && (r->ra3SourceID() == self || !r->ra3SourceBroken())))
-				continue;
-			if (!RA3ObjectExtension::hasUpgrade(o, u))
-				RA3ObjectExtension::giveUpgrade(o, u);
-			r->ra3SetSource(self);
-		}
-}
-
-void RA3TechUpgrade::ra3TakeBack(const Player *player)
-{
-	const ObjectID self = getObject()->getID();
-	const std::vector<const RA3UpgradeTemplate *> give = ra3Gives();
-	if (give.empty())
-		return;
-	if (ra3TechRotatedRangeLinesOn())
+	if (!ownSteps())
 	{
-		for (Object *o : objectsOf(player))
-		{
-			if (!o || o == getObject() || o->isEffectivelyDead())
-				continue;
-			for (const RA3UpgradeTemplate *u : give)
-			{
-				RA3TechUpgradeReceiver *r = RA3TechUpgradeReceiver::ra3ReceiverFor(o, u);
-				if (!r || r->ra3SourceID() != self)
-					continue;
-				r->ra3SetSource(INVALID_ID);
-				if (r->ra3FindSource())
-					continue;
-				if (RA3ObjectExtension::hasUpgrade(o, u))
-					RA3ObjectExtension::removeUpgrade(o, u);
-				if (getenv("GGC_RA3_TECH"))
-					fprintf(stderr, "[ra3tech] frame %u %s %u: %s taken back (its source %u gone)\n", TheGameLogic->getFrame(),
-					        o->getTemplate()->getName().str(), (unsigned)o->getID(), u->getUpgradeName().str(), (unsigned)self);
-			}
-		}
+		ra3HandOnOld(player);
 		return;
 	}
-	for (Object *o : ra3InReach(player))
-		for (const RA3UpgradeTemplate *u : give)
-		{
-			RA3TechUpgradeReceiver *r = RA3TechUpgradeReceiver::ra3ReceiverFor(o, u);
-			if (!r)
-				continue;
-			if (RA3ObjectExtension::hasUpgrade(o, u))
-				RA3ObjectExtension::removeUpgrade(o, u);
-			if (r->ra3SourceID() == self)
-				r->ra3SetSource(INVALID_ID);
-			if (getenv("GGC_RA3_TECH"))
-				fprintf(stderr, "[ra3tech] frame %u %s %u: %s taken back (its source %u gone)\n", TheGameLogic->getFrame(),
-				        o->getTemplate()->getName().str(), (unsigned)o->getID(), u->getUpgradeName().str(), (unsigned)self);
-		}
+	const ObjectID self = getObject()->getID();
+	eachInReach(player, [self](Object *o, RA3TechUpgradeReceiver *its, const RA3UpgradeTemplate *upgrade)
+	{
+		const Bool served = its->ra3SourceID() == self || !its->ra3SourceBroken();
+		if (served && RA3ObjectExtension::hasUpgrade(o, upgrade))
+			return;
+		RA3ObjectExtension::giveUpgrade(o, upgrade);
+		its->ra3SetSource(self);
+	});
 }
 
+//-------------------------------------------------------------------------------------------------
+/// (79B360, E1) each loses it, looks for another source as it does (its undoing, 7AD1B0), and is not this one's any more. (Whether the original
+/// can find the one that is going once more is not known: ours does not)
+void RA3TechUpgrade::ra3TakeBack(const Player *player)
+{
+	if (!ownSteps())
+	{
+		ra3TakeBackOld(player);
+		return;
+	}
+	const Object *us = getObject();
+	eachInReach(player, [us](Object *o, RA3TechUpgradeReceiver *its, const RA3UpgradeTemplate *upgrade)
+	{
+		if (RA3ObjectExtension::hasUpgrade(o, upgrade))
+		{
+			RA3ObjectExtension::removeUpgrade(o, upgrade);
+			its->ra3FindSource(us);
+		}
+		if (its->ra3SourceID() == us->getID())
+			its->ra3SetSource(INVALID_ID);
+	});
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7AD0D0, E1) one that works again: those without it, or whose source is broken, look for one
 void RA3TechUpgrade::ra3SourceWell()
 {
-	for (Object *o : ra3InReach(getObject()->getControllingPlayer()))
-		eachReceiver(o, [&](RA3TechUpgradeReceiver *r)
+	if (!ownSteps())
+	{
+		ra3SourceWellOld();
+		return;
+	}
+	if (isAlreadyUpgraded())
+		eachInReach(getObject()->getControllingPlayer(), [](Object *o, RA3TechUpgradeReceiver *its, const RA3UpgradeTemplate *upgrade)
 		{
-			const RA3UpgradeTemplate *u = r->ra3Upgrade();
-			if (u && (!RA3ObjectExtension::hasUpgrade(o, u) || r->ra3SourceBroken()))
-				r->ra3FindSource();
+			if (!RA3ObjectExtension::hasUpgrade(o, upgrade) || its->ra3SourceBroken())
+				its->ra3FindSource();
 		});
 }
 
+//-------------------------------------------------------------------------------------------------
+/// (7ACFD0, E1) one that does not work now: those it is the source of look for another. (None: they keep it, of a broken source)
+void RA3TechUpgrade::sourceOut()
+{
+	const ObjectID self = getObject()->getID();
+	if (isAlreadyUpgraded())
+		eachInReach(getObject()->getControllingPlayer(), [self](Object *, RA3TechUpgradeReceiver *its, const RA3UpgradeTemplate *)
+		{
+			if (its->ra3SourceID() == self)
+				its->ra3FindSource();
+		});
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7ACF20, E1)
 void RA3TechUpgrade::onDelete()
 {
 	RA3UpgradeModule::onDelete();
-	if (RA3TechUpgradeReceiver::ra3TechSourceOn() && TheGameLogic && !TheGameLogic->isClearingGameData())
+	const Bool ending = TheGameLogic == nullptr || TheGameLogic->isClearingGameData();
+	if (!ending && RA3TechUpgradeReceiver::ra3TechSourceOn() && (isAlreadyUpgraded() || !ownSteps()))
 		ra3TakeBack(getObject()->getControllingPlayer());
 }
 
+//-------------------------------------------------------------------------------------------------
+/// (7ACF50, E1) not while it is disabled
 void RA3TechUpgrade::onCapture( Player *oldOwner, Player *newOwner )
 {
 	RA3UpgradeModule::onCapture(oldOwner, newOwner);
-	if (!RA3TechUpgradeReceiver::ra3TechSourceOn() || oldOwner == newOwner)
+	if (oldOwner == newOwner || !RA3TechUpgradeReceiver::ra3TechSourceOn())
 		return;
-	ra3TakeBack(oldOwner);
-	ra3HandOn(newOwner);
+	if (ownSteps() && (!isAlreadyUpgraded() || getObject()->isDisabled()))
+		return;
+	if (oldOwner != nullptr || !ownSteps())
+		ra3TakeBack(oldOwner);
+	if (newOwner != nullptr || !ownSteps())
+		ra3HandOn(newOwner);
 }
 
+//-------------------------------------------------------------------------------------------------
+/// (7ACFD0, 7AD0D0, E1: types 1 and 2 only)
 void RA3TechUpgrade::ra3NoteDisabled( Object *obj, DisabledType type, Bool on )
 {
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze (type 1) too
-	if ((type != DISABLED_EMP && type != DISABLED_PARALYZED && !(type == DISABLED_SUBDUED && RA3ObjectExtension::freezeTypeOn())) || !obj ||
-		!RA3TechUpgradeReceiver::ra3TechSourceOn())
+	if (!ownSteps())
+	{
+		ra3NoteDisabledOld(obj, type, on);
 		return;
-	static const NameKeyType key = NAMEKEY("RA3TechUpgrade");
-	Bool source = FALSE;
-	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
-		if ((*m)->getModuleNameKey() == key)
+	}
+	const Bool counts = type == DISABLED_EMP || type == DISABLED_PARALYZED || (type == DISABLED_SUBDUED && RA3ObjectExtension::freezeTypeOn());
+	if (obj == nullptr || !counts)
+		return;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (RA3TechUpgrade *its = dynamic_cast<RA3TechUpgrade *>(*m))
 		{
-			source = TRUE;
-			if (!on)
-				static_cast<RA3TechUpgrade *>(*m)->ra3SourceWell();
+			if (on)
+				its->sourceOut();
+			else
+				its->ra3SourceWell();
 		}
-	if (!source || !on)
-		return;
-	const ObjectID id = obj->getID();
-	for (Object *o : objectsOf(obj->getControllingPlayer()))
-		eachReceiver(o, [&](RA3TechUpgradeReceiver *r)
-		{
-			if (r->ra3SourceID() == id)
-				r->ra3FindSource();
-		});
-	if (getenv("GGC_RA3_TECH"))
-		fprintf(stderr, "[ra3tech] frame %u %s %u: a source %s\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
-		        (unsigned)obj->getID(), on ? "broken" : "well");
 }
+
+//-------------------------------------------------------------------------------------------------
+// GGC_RA3_TECH_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+#include "RA3TechUpgradeOld.inl"

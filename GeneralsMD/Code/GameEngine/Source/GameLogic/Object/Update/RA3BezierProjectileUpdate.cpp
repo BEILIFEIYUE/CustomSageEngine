@@ -823,6 +823,13 @@ void RA3BezierProjectileUpdate::letGo()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (791FD0: B52EA0, E2) the dome its launcher belongs to
+static Bool isOwnHive(const Object *launcher, const Object *other)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_OWN_HIVE_SHOT_OLD");
+	return launcher != nullptr && RA3EncloseUpdate::zoneOf(launcher) == other->getID() && !(old != nullptr && old[0] == '1');
+}
+
 /** 791FD0 (E1): whether it runs into that object: only while it flies with a warhead; no HORDE, nothing dead, nothing stuck on it (+1208);
 	* the one it was fired at, and what the warhead collides with (78C900). The mask is the warhead's (+68), not the firing weapon's: in the data it is on the
 	* warheads. GGC_RA3_WARHEAD_COLLIDES_OLD=1: the firing weapon's, as before */
@@ -833,8 +840,13 @@ Bool RA3BezierProjectileUpdate::runsInto(const Object *other) const
 		return FALSE;
 	if (RA3GameObjectTemplate::of(other->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_HORDE) || other->isEffectivelyDead())
 		return FALSE;
+	// (one fired in a dome does not run into that dome)
+	if (RA3EncloseUpdate::zonesOn() && RA3EncloseUpdate::zoneOf(TheGameLogic->findObjectByID(m_launcherID)) == other->getID())
+		return FALSE;
 	const RA3AttachUpdate *stuck = RA3AttachUpdate::of(other);
 	if (stuck != nullptr && stuck->getParentID() == getObject()->getID())
+		return FALSE;
+	if (isOwnHive(TheGameLogic->findObjectByID(m_launcherID), other))
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_WARHEAD_COLLIDES_OLD");
 	const RA3WeaponTemplate &weapon = RA3WeaponTemplate::of(m_detonationWeaponTmpl);
@@ -1009,7 +1021,7 @@ void RA3BezierProjectileUpdate::deal(Object *victim, const Coord3D &at)
 		return;
 	Object *obj = getObject();
 	RA3ProjectileEnd end(victim != nullptr ? victim->getID() : INVALID_ID, &at, victim != nullptr);
-	end.ra3SetShot(obj->getID(), m_ra3HitShieldFlag);
+	end.ra3SetShot(obj->getID(), m_ra3HitShieldFlag, m_shieldOwner);
 	if (obj->isKindOf(KINDOF_PROJECTILE))
 	{
 		TheWeaponStore->handleProjectileDetonation(m_detonationWeaponTmpl, obj, &at, m_extraBonusFlags);
@@ -1124,6 +1136,15 @@ static Bool uprisingMiscOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (776C30, 776FCB on) a weapon that throws its shooter to a place throws it to the nearest one where it may stand (690F20), and that is claimed for
+/// it. GGC_RA3_SELF_LAND_OLD=1: to the place itself
+static Bool landsWhereItMayStand()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELF_LAND_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /** a weapon whose projectile is its shooter (776A20, E1): one stuck on another that a move order frees lets go first; from where it
 	* stands. idle: an ability's, its unit's orders end */
 //-------------------------------------------------------------------------------------------------
@@ -1146,11 +1167,21 @@ Bool RA3BezierProjectileUpdate::launch(const WeaponTemplate *weapon, const Objec
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	obj->setDisabled(DISABLED_HELD);
 	Coord3D place = pos;
+	const Bool lands = target == nullptr && obj->getAI() != nullptr && landsWhereItMayStand();
+	if (lands)	// (776C30: 691120)
+		RA3Pathfinder::get()->adjustGoalNearestRA3(obj, obj->getAI()->getPathfindLocoProps(), &place, FALSE);
 	const Bool finds = target != nullptr && RA3WeaponTemplate::of(weapon).isRA3ProjectileSelfUsesPathfinder() && !target->isKindOf(KINDOF_INFANTRY) &&
 		!target->isAirborneTarget() && obj->getAI() != nullptr && uprisingMiscOn();
 	if (finds)
 		RA3Pathfinder::get()->adjustGoalNearestRA3(obj, obj->getAI()->getPathfindLocoProps(), &place, FALSE);
 	place.z = surfaceAt(place.x, place.y);	// (ours: the callers' places have no height of their own)
+	if (lands)
+	{
+		static const Int submerged = RA3WeaponStatuses::statusIndex("SUBMERGED");
+		if (submerged >= 0 && RA3WeaponStatuses::isOn(obj, submerged))
+			place.z = obj->getPosition()->z;
+		RA3Pathfinder::get()->updateGoalOfOrder(obj, &place, TheTerrainLogic->getLayerForDestination(&place));	// (6B30A0)
+	}
 	takeOff(target, &place, obj, weapon, finds);
 	if (logSelfFlight())
 		fprintf(stderr, "[ra3ability] frame %u %s flies itself from %.1f %.1f %.1f to %.1f %.1f %.1f in %d points\n", TheGameLogic->getFrame(),
@@ -1221,6 +1252,7 @@ void RA3BezierProjectileUpdate::ra3ShieldGoOff(const Coord3D &at, ObjectID shiel
 		return;
 	getObject()->setPosition(&at);
 	m_ra3HitShieldFlag = TRUE;
+	m_shieldOwner = shieldOwner;
 	ra3GoOffAt(at, "ran into a shield's sphere", TheGameLogic->findObjectByID(shieldOwner));
 }
 

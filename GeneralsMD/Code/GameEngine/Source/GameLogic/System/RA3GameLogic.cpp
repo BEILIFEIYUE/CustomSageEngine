@@ -68,6 +68,7 @@
 #include "Common/XferCRC.h"
 #include "Common/XferSave.h"
 #include <algorithm>
+#include <string>
 #include "Common/XferDeepCRC.h"
 #include "Common/GameSpyMiscPreferences.h"
 #include "GameClient/ControlBar.h"
@@ -97,6 +98,7 @@
 #include "GameLogic/FPUControl.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -118,6 +120,7 @@
 #include "GameLogic/RA3CrushRules.h"	// OpenCNC (rules 4, E138 12-01) the kept crushes
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3PartitionManager.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptConditions.h"
@@ -190,6 +193,7 @@ void RA3GameLogic::reset()
 	RA3Game::reset();
 	RA3OrderChain::reset();	// OpenCNC (S3-1)
 	RA3Formation::reset();	// OpenCNC (IDA round 13)
+	RA3WeaponSet::ra3ListHandedShots( nullptr );
 	RA3BuildabilityGrid::resetCreated();
 	RA3Suppression::reset();	// OpenCNC (rules 4, E138 12-01, NBM-3)
 	RA3Crush::resetPending();	// OpenCNC (rules 4, E138 12-01, NBM-2)
@@ -421,57 +425,72 @@ static Int skirmishSideNamed( const AsciiString &name )
 	return -1;
 }
 
-/// (8562F0, E1) the human gets the teams of SkirmishHuman too: his now, "teamSkirmishHuman" is "team<his name>". (The original keeps two of a name
-/// apart by their owners; our factory knows them by name, so that a second human gets none of them)
-static void takeHumanTeams( const AsciiString &player )
+/// (8562F0, 849AA0, E1) the teams of a side of the map's become the player's, one of a name he has already in its place. 1.12 knows a team as
+/// "<owner>/<name>", so do our scripts; "team<Side>" becomes "team<Player>"
+static void takeTeams( const AsciiString &side, const AsciiString &player )
 {
-	static const AsciiString HUMAN("SkirmishHuman");
+	const std::string his = std::string("team") + side.str();
 	for (Int i = 0; i < TheSidesList->getNumSkirmishTeams(); ++i)
 	{
 		Dict team = *TheSidesList->getSkirmishTeamInfo(i)->getDict();
-		if (team.getAsciiString(TheKey_teamOwner) != HUMAN)
+		if (team.getAsciiString(TheKey_teamOwner) != side)
 			continue;
-		if (team.getAsciiString(TheKey_teamName) == "teamSkirmishHuman")
-		{
-			AsciiString own("team");
-			own.concat(player);
-			team.setAsciiString(TheKey_teamName, own);
-		}
+		const AsciiString called = team.getAsciiString(TheKey_teamName);
+		const char *slash = strchr(called.str(), '/'), *bare = slash != nullptr ? slash + 1 : called.str();
+		AsciiString name;
+		name.format(his == bare ? "team%s" : "%s/%s", player.str(), bare);
+		team.setAsciiString(TheKey_teamName, name);
 		team.setAsciiString(TheKey_teamOwner, player);
-		TeamsInfo *there = TheSidesList->findTeamInfo(team.getAsciiString(TheKey_teamName));
-		if (there == nullptr)
-			TheSidesList->addTeam(&team);
-		else if (there->getDict()->getAsciiString(TheKey_teamOwner) == player)
+		if (TeamsInfo *there = TheSidesList->findTeamInfo(name))
 			there->init(&team);
+		else
+			TheSidesList->addTeam(&team);
 	}
 }
 
-/** (868610, 8562F0, E1) whose scripts each side has: one that stayed on the map its own; a computer those of the first skirmish side of his faction;
-	* a human who plays those of SkirmishHuman, with its teams. Several may have the same side's: each a copy */
+static void dropTeamsOf( const AsciiString &player )
+{
+	for (Int i = TheSidesList->getNumTeams(); i-- > 0;)
+		if (TheSidesList->getTeamInfo(i)->getDict()->getAsciiString(TheKey_teamOwner) == player)
+			TheSidesList->removeTeam(i);
+}
+
+/** (868610, 8562F0, 849AA0, E1) whose scripts and teams each side has: one that stayed on the map its own; a computer those of the first skirmish
+	* side of his faction, instead of the teams he had; a human who plays those of SkirmishHuman; then either also those of the map's side with
+	* his own name (Player_1), whose scripts stand for the others' of the same names. Several may have the same side's: each a copy */
 static void giveSkirmishSides()
 {
-	std::vector<Int> scriptsOf;
+	std::vector<Int> scriptsOf, ownScripts;
 	for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
 	{
 		const Dict *side = TheSidesList->getSideInfo(i)->getDict();
 		const AsciiString name = side->getAsciiString(TheKey_playerName), faction = side->getAsciiString(TheKey_playerFaction);
 		const PlayerTemplate *pt = ThePlayerTemplateStore->findPlayerTemplate(NAMEKEY(faction));
+		const Bool plays = !staysOnTheMap(name) && pt != nullptr && !pt->isObserver();
+		const Bool human = side->getBool(TheKey_playerIsHuman);
 		Bool exists = FALSE;
-		Int from = -1;
+		Int from = -1, own = -1;
 		if (staysOnTheMap(name))
 			from = skirmishSideNamed(name);
-		else if (pt == nullptr || pt->isObserver())
-			from = -1;
-		else if (side->getBool(TheKey_playerIsHuman))
-		{
+		else if (plays && human)
 			from = skirmishSideNamed("SkirmishHuman");
-			takeHumanTeams(name);
-		}
-		else if (side->getBool(TheKey_playerIsSkirmish, &exists))
+		else if (plays && side->getBool(TheKey_playerIsSkirmish, &exists))
 			from = skirmishSideOf(faction);
+		if (plays && (human || from >= 0))
+		{
+			if (!human)
+				dropTeamsOf(name);
+			if (from >= 0)
+				takeTeams(TheSidesList->getSkirmishSideInfo(from)->getDict()->getAsciiString(TheKey_playerName), name);
+			own = skirmishSideNamed(name);
+			if (own >= 0)
+				takeTeams(name, name);
+		}
 		scriptsOf.push_back(from);
+		ownScripts.push_back(own);
 	}
-	RA3Scripts::copySideScripts(scriptsOf);
+	TheSidesList->validateSides();		// (OpenCNC: everybody has a "team<Player>")
+	RA3Scripts::copySideScripts(scriptsOf, ownScripts);
 }
 
 /// (Uprising 0x858050) a player gets the teams and the scripts of the map's side that has his name; those of the sides that
@@ -515,10 +534,10 @@ void RA3GameLogic::onSlotSidesMade()
 	RA3Scripts::arrangeSideScripts(mapSides);
 }
 
-/// (Uprising 0x864D20: the default team of his faction's skirmish side is his own, and the maps' have no others)
+/// (Uprising 0x864D20: the default team of his faction's skirmish side is his own, and the maps' have no others; Red Alert 3: giveSkirmishSides)
 Bool RA3GameLogic::ownsSlotTeams() const
 {
-	return RA3Scripts::uprisingRules();
+	return sidesAsOriginal();
 }
 
 /// (Uprising 0x621F40) what the map gives to a Player_N who does not play is not made, but for the KindOf NEVER_CULL_FOR_MP
@@ -735,7 +754,8 @@ static Real groundOrWater( const Coord3D &at )
 }
 
 /** (605370, 605240, E1) a player's start: his powers' object (ours: the original makes it elsewhere), then his faction's construction yard, its
-	* corner on the grid as it will stand. No units: the data gives no faction any */
+	* corner on the grid as it will stand. No units: the data gives no faction any. (Not here: a start whose
+	* waypointType, +96, is not Normal has no yard: the maps have none) */
 Bool RA3GameLogic::placeStart( Int slotNum, Int startPos, Player *player, const PlayerTemplate *pt )
 {
 	AsciiString name;
@@ -1276,6 +1296,34 @@ void RA3GameLogic::runKeptCrushes()
 //-------------------------------------------------------------------------------------------------
 static Bool placedAsOriginal( const char *old );
 
+/** (78E360, E1) the things kept for an object that are due reach it in the order they were made: the weapons' records, the hits it leeches for what
+	* it is attached to, a kill from its AI's update. GGC_RA3_ONE_QUEUE_OLD=1: the leeched hits not here but in its statuses' update */
+static void deliverKept( Object *obj, UnsignedInt now )
+{
+	std::vector<UnsignedInt> others;		// which of them are not records
+	if (RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ONE_QUEUE_OLD") ))
+		RA3WeaponStatuses::ra3DueLeeched( obj, now, others );
+	const UnsignedInt kill = RA3ObjectExtension::dueKill( obj, now );
+	if (kill != 0)
+		others.push_back( kill );
+	std::sort( others.begin(), others.end() );
+	others.erase( std::unique( others.begin(), others.end() ), others.end() );
+
+	UnsignedInt done = 0;
+	for (UnsignedInt next : others)
+	{
+		if (TheRA3WeaponStore)
+			TheRA3WeaponStore->ra3DeliverRecordsTo( obj, done, next );
+		RA3WeaponStatuses::ra3LeechDeliverOne( obj, next, now );
+		if (next == kill)
+			RA3ObjectExtension::deliverKeptKill( obj, now );
+		done = next;
+	}
+	if (TheRA3WeaponStore)
+		TheRA3WeaponStore->ra3DeliverRecordsTo( obj, done );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (4F89D3-4F89F1, E2: 78E560 for each, the first made first, E1) what is over goes off, what was kept for it hits it, where it is is
 	* remembered; then the next one. What its damage makes meanwhile is at the list's end: only its place is still to be remembered.
 	* (Not here: IGNORE_AI_COMMAND's end is our AI's own; the drawable's part) */
@@ -1294,8 +1342,7 @@ void RA3GameLogic::startEachObject( UnsignedInt now )
 		if (expiry && obj->isDisabled())
 			RA3ObjectExtension::expireDisabled( obj );
 		RA3ObjectExtension::expireNoCollisions( obj, now );
-		if (TheRA3WeaponStore)
-			TheRA3WeaponStore->ra3DeliverRecordsTo( obj );
+		deliverKept( obj, now );
 		RA3ShieldSphereUpdate::ra3SavePose( obj, now );
 	}
 	if (TheRA3WeaponStore)
@@ -1328,7 +1375,10 @@ void RA3GameLogic::startObjectsFrame( UnsignedInt now )
 			if (ra3Obj->isDisabled())
 				RA3ObjectExtension::expireDisabled(ra3Obj);
 	for (Object *ra3Obj = TheGameLogic->getFirstObject(); ra3Obj; ra3Obj = ra3Obj->getNextObject())	// (78E560's second timer, E1)
+	{
 		RA3ObjectExtension::expireNoCollisions(ra3Obj, now);
+		RA3ObjectExtension::deliverKeptKill(ra3Obj, now);
+	}
 
 	// OpenCNC (rules 4, E178 12-06, SYS-2 / BOMB-9: Object_onFrame 78E560 at segment 1's end, TheShieldSphereManager 773080 in segment 2,
 	// before the modules' updates, E1 + E2; claude_docs/pkg_shield_1206.md) every object's pose saved, then the shields' sweep of the
@@ -1455,6 +1505,7 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 		runUpdates( now, logic.m_curUpdateModule );
 	else
 		runSleepyUpdates( logic, now );
+	RA3WeaponSet::ra3RunHandedShots();
 	RA3ObjectExtension::lookAtWeapons( logic.m_objList );
 	RA3ObjectExtension::lookFromNewHeights( logic.m_objList );
 	logic.validateSleepyUpdate();
@@ -1475,6 +1526,7 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 	if (!destroyLast)
 	{
 		PerfStats::SubScope perfSub(PerfStats::SUB_DESTROY);
+		RA3ProductionUpdate::settleQueues();		// (619BD0: 771BF0, then what was destroyed goes)
 		logic.processDestroyList();
 	}
 	TheCommandList->reset();
@@ -1487,7 +1539,10 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 		if (grantsLast)
 			RA3ExperienceTracker::flushGrants();
 		if (destroyLast)
+		{
+			RA3ProductionUpdate::settleQueues();
 			logic.processDestroyList();
+		}
 		// the disabled types whose frame has come, and a knock-down's own frames (E226)
 		for (Object *obj = logic.m_objList; obj; obj = obj->getNextObject())
 			if (obj->isDisabled() || RA3ObjectExtension::knockTicks(obj))
@@ -1536,4 +1591,6 @@ void RA3GameLogic::xferSaved( Xfer *xfer, XferVersion version )
 		TheRA3WeaponStore->ra3XferDelayed( xfer );
 	if (version >= 13 && TheRA3DOTManager)
 		TheRA3DOTManager->xferAll( xfer );
+	if (xfer->getXferMode() == XFER_LOAD)
+		RA3WeaponSet::ra3ListHandedShots( TheGameLogic->getFirstObject() );
 }

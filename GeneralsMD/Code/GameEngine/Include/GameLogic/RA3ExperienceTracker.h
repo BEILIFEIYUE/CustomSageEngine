@@ -53,7 +53,8 @@ public:
 	void setVeterancyLevel(VeterancyLevel newLevel, Bool provideFeedback = TRUE);
 	void setMinVeterancyLevel(VeterancyLevel newLevel, Bool provideFeedback = TRUE);
 	void addExperiencePoints(Int experienceGain, Bool canScaleForBonus = TRUE);
-	void addExperienceFloat(Real experienceGain, Bool canScaleForBonus = TRUE);
+	void addExperienceFloat(Real experienceGain, Bool canScaleForBonus = TRUE, Bool provideFeedback = TRUE);
+	Bool gainRanks(Int ranks, Bool canScaleForBonus, Bool provideFeedback);		///< (75C200)
 	Bool gainExpForLevel(Int levelsToGain, Bool canScaleForBonus = TRUE);
 	Bool canGainExpForLevel(Int levelsToGain) const;
 	void setExperienceAndLevel(Int experienceIn, Bool provideFeedback = TRUE);

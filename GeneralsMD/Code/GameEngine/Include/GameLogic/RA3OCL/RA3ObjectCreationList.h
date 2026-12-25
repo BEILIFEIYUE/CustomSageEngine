@@ -75,7 +75,7 @@ private:
 	Object *createInternal(const Object *primaryObj, const Coord3D *primary, const Coord3D *secondary, Real angle, UnsignedInt lifetimeFrames = 0) const;
 	Object *createInternal(const Object *primary, const Object *secondary, UnsignedInt lifetimeFrames = 0) const;
 
-	void chosenNuggets(NuggetVector::const_iterator &begin, NuggetVector::const_iterator &end) const;
+	template <class Make> Object *run(Make make) const;
 
 	NuggetVector m_nuggets;
 	NuggetVector m_ordered; ///< Retail 0x00790AD0 kind-sorted execution list

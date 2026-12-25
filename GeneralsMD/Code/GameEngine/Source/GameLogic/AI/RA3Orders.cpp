@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/RA3GroupOrders.h"
 
 #include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
 #include "Common/Player.h"
@@ -123,6 +124,11 @@ enum AIProductionKind
 {
 	AIO_PRODUCE = AIO_POWER_AT_LOCATION + 1, AIO_RESEARCH, AIO_YARD_START, AIO_YARD_PLACE, AIO_YARD_CANCEL
 };
+/// its orders to several units at once
+enum AIGroupOrderKind
+{
+	AIO_GROUP_MOVE = AIO_YARD_CANCEL + 1, AIO_GROUP_FORM, AIO_GROUP_ENTER
+};
 struct AIOrder
 {
 	Int kind;
@@ -137,6 +143,7 @@ struct AIOrder
 	UnsignedInt options;	///< (item 2b) a power order's command options
 	const ThingTemplate *thing = nullptr;	///< (S-C2) a production order's unit or building (its template id in arg)
 	const RA3UpgradeTemplate *upgrade = nullptr;	///< (S-C2) a research order's upgrade (its name key in arg)
+	std::vector<ObjectID> group;	///< a group order's units
 	std::vector<Coord3D> more;	///< (rules 4, E149 12-05) AIO_POWER_AT_LOCATION's places after the first (the computer's sweep: one 562)
 };
 std::vector<AIOrder> s_aiOrders;
@@ -348,6 +355,64 @@ void runAIProduction(const AIOrder &o)
 		fprintf(stderr, "[orders] f%u %u %s ai_player production %d dropped: %s\n", TheGameLogic->getFrame(),
 			(UnsignedInt)producer->getID(), producer->getTemplate()->getName().str(), o.kind, why);
 }
+/// a group order, as the message of a player is dispatched
+void runGroupOrder(const AIOrder &o)
+{
+	std::vector<ObjectID> units;
+	for (ObjectID id : o.group)
+		if (Object *unit = TheGameLogic->findObjectByID(id))
+		{
+			unit->releaseWeaponLock(LOCKED_TEMPORARILY);
+			units.push_back(id);
+		}
+	if (units.empty())
+		return;
+	Object *target = o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr;
+	if (o.kind == AIO_GROUP_ENTER)
+	{
+		if (target != nullptr)
+			RA3GroupOrders::enter(units, target);
+	}
+	else if (o.kind == AIO_GROUP_FORM && RA3GroupOrders::dragsOwn())
+		RA3GroupOrders::drag(units, o.pos, o.angle, -1, FALSE, FALSE);
+	else if (RA3GroupOrders::on())
+		RA3GroupOrders::order(units, o.pos, RA3GroupOrders::MOVE);
+	else
+		for (ObjectID id : units)
+			if (AIUpdateInterface *ai = TheGameLogic->findObjectByID(id)->getAI())
+				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &o.pos, o.source);
+}
+
+void giveGroupOrder(Int kind, const std::vector<ObjectID> &units, const Object *target, const Coord3D *pos, Real angle, const Player *by)
+{
+	AIOrder o;
+	o.kind = kind;
+	o.unit = INVALID_ID;
+	o.target = target != nullptr ? target->getID() : INVALID_ID;
+	o.pos.zero();
+	if (pos != nullptr)
+		o.pos = *pos;
+	o.arg = 0;
+	o.source = CMD_FROM_PLAYER;
+	o.player = by != nullptr ? by->getPlayerIndex() : -1;
+	o.power = nullptr;
+	o.angle = angle;
+	o.options = 0;
+	for (ObjectID id : units)
+	{
+		// (one unpacking is left alone: keepAIOrder)
+		const Object *unit = TheGameLogic->findObjectByID(id);
+		if (unit != nullptr && !(RA3Orders::aiDeployBusyOn() && deployBusy(unit)))
+			o.group.push_back(id);
+	}
+	if (o.group.empty())
+		return;
+	if (s_aiOrdersRunning || s_aiOrderNow > 0 || !RA3Orders::aiOrderListOn())
+		runGroupOrder(o);
+	else
+		s_aiOrders.push_back(o);
+}
+
 Int s_abilityApproach = 0;	// (e21_amove) RA3Orders::givingAbilityApproach
 Int s_abilitySpot = 0;	// (rules 4, E218-SPOT 12-08, SPOT124) RA3Orders::givingAbilitySpot
 Int s_attachOrSlaveOrders = 0;	// (Playtest-11 #4) RA3Orders::givingAttachOrSlaveOrder
@@ -586,7 +651,7 @@ Bool aiQueueUpgrade(Object *building, const RA3UpgradeTemplate *u)
 	return pu->queueRA3Upgrade(u);
 }
 
-const char *aiYardStart(Object *yard, const ThingTemplate *t)
+const char *aiYardStart(Object *yard, const ThingTemplate *t, Bool paidLater)
 {
 	RA3ConstructionQueue *cq = RA3ConstructionQueue::of(yard);
 	if (cq == nullptr)
@@ -612,7 +677,7 @@ const char *aiYardStart(Object *yard, const ThingTemplate *t)
 			if ((o.kind == AIO_YARD_START && other == slot) || (o.kind == AIO_RESEARCH && slot == 0))
 				return "busy: an order waits";
 		}
-		if (player != nullptr && cost > player->getMoney()->countMoney())
+		if (player != nullptr && !paidLater && cost > player->getMoney()->countMoney())
 			return "not enough money";
 		return keepAIProduction(yard, AIO_YARD_START, t, nullptr, nullptr, 0.0f) ? nullptr : "not kept";
 	}
@@ -684,6 +749,21 @@ void clearAIPlayerOrders()
 	s_aiOrders.clear();
 }
 
+void aiGroupMove(const std::vector<ObjectID> &units, const Coord3D &to, const Player *by)
+{
+	giveGroupOrder(AIO_GROUP_MOVE, units, nullptr, &to, 0.0f, by);
+}
+
+void aiGroupForm(const std::vector<ObjectID> &units, const Coord3D &to, Real facing, const Player *by)
+{
+	giveGroupOrder(AIO_GROUP_FORM, units, nullptr, &to, facing, by);
+}
+
+void aiGroupEnter(const std::vector<ObjectID> &units, const Object *target, const Player *by)
+{
+	giveGroupOrder(AIO_GROUP_ENTER, units, target, nullptr, 0.0f, by);
+}
+
 void runAIPlayerOrders()
 {
 	if (s_aiOrders.empty())
@@ -695,6 +775,11 @@ void runAIPlayerOrders()
 	for (size_t i = 0; i < list.size(); ++i)
 	{
 		AIOrder o = list[i];
+		if (o.kind >= AIO_GROUP_MOVE)
+		{
+			runGroupOrder(o);
+			continue;
+		}
 		if (o.kind >= AIO_PRODUCE)
 		{
 			runAIProduction(o);	// (S-C2) the call itself
@@ -726,7 +811,7 @@ void runAIPlayerOrders()
 		case AIO_MOVE_EVACUATE: aiMoveToAndEvacuate(ai, ORIGIN_AI_PLAYER, &o.pos, o.source); break;
 		case AIO_ATTACK: if (target != nullptr) aiAttackObject(ai, ORIGIN_AI_PLAYER, target, o.arg, o.source); break;
 		case AIO_ATTACK_MOVE: aiAttackMoveToPosition(ai, ORIGIN_AI_PLAYER, &o.pos, o.arg, o.source); break;
-		case AIO_HUNT: aiHunt(ai, ORIGIN_AI_PLAYER, o.source); break;
+		case AIO_HUNT: aiHuntOld(ai, ORIGIN_AI_PLAYER, o.source); break;
 		case AIO_ENTER: if (target != nullptr) aiEnter(ai, ORIGIN_AI_PLAYER, target, o.source); break;
 		case AIO_EXIT: aiExit(ai, ORIGIN_AI_PLAYER, target, o.source); break;
 		case AIO_EXIT_INSTANTLY: aiExitInstantly(ai, ORIGIN_AI_PLAYER, target, o.source); break;
@@ -757,6 +842,8 @@ void crcAIPlayerOrders(Xfer *xfer, Int playerIndex)
 		xfer->xferInt(&o.arg);
 		Int src = (Int)o.source;
 		xfer->xferInt(&src);
+		for (ObjectID &id : o.group)
+			xfer->xferObjectID(&id);
 		if (o.kind >= AIO_POWER)	// (item 2b) a power order's angle and options too (its power's ID: arg)
 		{
 			xfer->xferReal(&o.angle);
@@ -889,13 +976,15 @@ void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D 
 	ai->aiAttackMoveToPosition(pos, maxShotsToFire, cmdSource);
 }
 
-void aiHunt(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
+/// (the switches of ra3OldHunt alone)
+void aiHuntOld(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 {
 	if (keepAIOrder(ai, origin, AIO_HUNT, nullptr, nullptr, 0, cmdSource))
 		return;
 	logOrder(ai, origin, "hunt", cmdSource);
 	const ModuleOrder moduleOrder(origin);
-	ai->aiHunt(cmdSource);
+	if (RA3AIUpdateInterface *its = RA3AIUpdateInterface::fromAI(ai))
+		its->ra3OldHunt(cmdSource);
 }
 
 void aiEnter(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource)

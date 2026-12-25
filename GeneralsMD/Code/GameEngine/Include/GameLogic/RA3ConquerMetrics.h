@@ -62,18 +62,25 @@ public:
 	/// (86F330 -> 86EEF0) the seconds it takes to destroy all of `victims`, one after another; FLT_MAX when it can destroy none of them,
 	/// also when there are none
 	static Real timeToKillAll(const Army &army, const Army &victims);
+	/// (86EEF0) the same for an army with more in it that counts `weight` times, against victims of which the further ones have `health` times theirs
+	static Real timeToKillAll(const Army &army, const Army &more, Real weight, const Army &victims, const Army &further, Real health);
 	/// (89AE70 from 89B2DE) whether `mine` against `theirs` is above (or, not `above`, at most) `value`: the time they take to destroy mine
 	/// over the time mine take to destroy them. They cannot harm mine: above; mine cannot harm them: below
 	static Bool advantage(const Army &mine, const Army &theirs, Real value, Bool above);
 
+	/// (7E3720) the surfaces of all the locomotors of all its locomotor sets
+	static UnsignedInt locomotorSurfaces(const ThingTemplate *kind);
 	/// (6F9680) a weapon's shots a second, by the means of its times
 	static Real shotsPerSecond(const WeaponTemplate *weapon);
+	/// (WeaponAiHintInfo, +252 -> +9) UseLongLockOnTimeCode: the wait before its first shot at a target counts (86E5F0)
+	static Bool locksOnLong(const WeaponTemplate *weapon);
 	/// (714250) what a shot does to one of that kind in that armour: its nuggets' and those of the weapon it is told to count as its warhead
 	static Real shotDamage(const RA3WeaponTemplate *weapon, const RA3ArmorTemplate *armor, const ThingTemplate *victim);
 
 	static const Real CANNOT_KILL;	///< (C5CAF0) 10000
 
 private:
+	static Real timeToKill(const Army &army, const Army *more, Real weight, const ThingTemplate *victim, Real health);
 	struct WeaponData;
 	struct KindData;
 	struct Tables;

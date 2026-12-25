@@ -242,6 +242,9 @@ public:
 	/// E1 + E2) RA3SlotTurret: the Red Alert 3 slot ID of the later turret slot this turret is (the importer's AltTurret / RA3Turret3); 0: not
 	/// one. Made only while RA3TurretAI::ra3SlotTurretsOn (AIUpdateInterface's constructor)
 	UnsignedInt					m_ra3SlotTurret = 0;
+	/// (7AD330: +152) the slot ID of the turret it stands on (WeaponSlotHierarchicalTurret's ParentID); 0: on the hull
+	UnsignedInt					m_ra3ParentTurret = 0;
+	virtual Bool mayHoldNoWeapon() const override { return m_ra3ParentTurret != 0; }
 	/// (E254, TURRET_ARC_PICK: R51E-84, 80E250's +0x2A, E2) RA3CanPickTargetsOutOfTurretAngle: its look takes a target out of its arc (the data: none)
 	Bool						m_ra3PickOutOfArc = FALSE;
 	/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; the turret's own TurretAITargetChooserData, the importer's
@@ -310,6 +313,11 @@ public:
 	/// the slot turrets are made (RA3TurretAIData::m_ra3SlotTurret), fed, asked
 	static Bool ra3SlotTurretsOn();
 	Bool isRA3SlotTurret() const { return m_data->m_ra3SlotTurret != 0; }
+	Bool ra3OnTurret() const { return m_data->m_ra3ParentTurret != 0; }
+	Bool ra3HasNoWeapon() const { return m_data->m_turretWeaponSlots == 0; }
+	/// (+152's +100) how far the turret it stands on is turned; its own angle is from there
+	Real ra3ParentAngle() const;
+	static Bool ra3HierarchicalOn();	///< GGC_RA3_HIER_TURRET_OLD is not 1
 	UnsignedInt getRA3SlotTurretId() const { return m_data->m_ra3SlotTurret; }
 	/// (E254) it takes an object target: a slot turret while a slot of its Red Alert 3 slot holds a weapon; another, the current weapon on it
 	Bool ra3TakesTarget() const;
@@ -342,6 +350,7 @@ public:
 	/// (838150, E1) 837E90 for the turret, then what it has is the turret's target; the frame to come again
 	UnsignedInt ra3TargetRecordStep(RA3TargetRecord &chooser, UnsignedInt now);
 	mutable std::shared_ptr<RA3TargetRecord> m_ra3TargetRecord;
+	Bool m_ra3PlaceOfRecord = FALSE;	///< the place it aims at is its record's (not saved: known again at the next step)
 	/// (E267) it holds an object target now (alive); the one it found itself (else nullptr); its assigned target is given up now
 	Bool ra3HoldsTarget() const;
 	Object *ra3OwnTarget() const;
@@ -411,6 +420,7 @@ protected:
 
 private:
 	Bool turnAngle(Real desiredAngle, Real rateModifier, Real relThresh);
+	Bool turnOwnAngle(Real desiredAngle, Real rateModifier, Real relThresh);	///< friend_turnTowardsAngle, from its parent's
 	Real m_ra3Jiggle = 0.0f;
 	Bool isRecentering() const;
 	UpdateSleepTime runMachine( UnsignedInt now );

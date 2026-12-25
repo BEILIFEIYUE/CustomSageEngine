@@ -44,14 +44,15 @@ timebase: 15
 # ~400 behind them: (1123, 1534) -> (1121, 1541); (1123, 1834) -> (1121, 1841)
 90: ap move near start -397 -446
 90: mg move near start -397 -146
-# T0 = 91 (cal e191ca1: our logic frame 93 takes the path): the first step on the curve, full speed. KNOWN DIFF (AIRM-18, open):
-# the original turns about half (5.94, 983 f1808, E3) and faces each frame exactly along the step it made (slip 0.00, t47q-a);
-# ours turns 9.2 first, then 11.46 a frame (15 / 75 rad), the facing 3.0-3.7 ahead of the step (78D6C0 / 7159F0 port or the
-# pose: not in this package; the lines below hold ours so a change shows)
+# T0 = 91 (cal e191ca1: our logic frame 93 takes the path): the first step on the curve, full speed: it turns about half (5.94, 983
+# f1808, E3) and faces each frame exactly along the step it made (slip 0.00, t47q-a; the end of 7D7BA0, E1: GGC_RA3_FLY_PITCH_OLD).
+# With that switch at 1, as before (AIRM-18): 9.2 first, then 11.46 a frame, the facing 3.0-3.7 ahead of the step
 91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 14.9
 91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 15.05
-91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 8.7
-91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 9.8
+91: ifr4new GGC_RA3_FLY_PITCH_OLD expect ap frameturn >= 5.6
+91: ifr4new GGC_RA3_FLY_PITCH_OLD expect ap frameturn <= 6.3
+91: ifr4new GGC_RA3_FLY_PITCH_OLD expect ap frameslip < 0.5
+92: ifr4new GGC_RA3_FLY_PITCH_OLD expect ap frameslip < 0.5
 91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg framestep >= 13.9
 91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg framestep <= 14.1
 92: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 14.9

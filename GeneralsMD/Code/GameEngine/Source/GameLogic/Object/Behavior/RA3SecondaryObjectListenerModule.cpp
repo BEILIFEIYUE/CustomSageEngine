@@ -28,6 +28,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/WeaponEffect.h"
+#include "Common/LogicSwitch.h"
+#include <algorithm>
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -131,7 +133,40 @@ void RA3SecondaryObjectListenerModule::onKill( const Object *victim )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7B19C0, 792DE0, E1) in: with its SelfValidation met the upgrade of the first entry that takes the rider. Out, whatever its statuses: that
+	* upgrade goes, but not while another one inside is one of that entry's. GGC_RA3_LISTENER_FIRST_OLD=1: every entry that takes him, without the
+	* SelfValidation */
 void RA3SecondaryObjectListenerModule::onPassengerChanged( Object *rider, Bool entered, const ContainedItemsList &containList )
+{
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LISTENER_FIRST_OLD")))
+	{
+		onPassengerChangedOld(rider, entered, containList);
+		return;
+	}
+	if (TheRA3UpgradeCenter == nullptr || (entered && !passesSelfValidation()))
+		return;
+	Object *us = getObject();
+	const std::vector<RA3SecondaryObjectListenerModuleData::Entry> &entries = getRA3SecondaryObjectListenerModuleData()->m_entries;
+	const auto his = std::find_if(entries.begin(), entries.end(),
+		[&]( const RA3SecondaryObjectListenerModuleData::Entry &entry ) { return entry.filter != nullptr && entry.filter->matches(rider, us); });
+	const RA3UpgradeTemplate *upgrade = his != entries.end() ? TheRA3UpgradeCenter->findUpgrade(his->upgrade) : nullptr;
+	if (upgrade == nullptr)
+		return;
+	if (entered)
+	{
+		if (!RA3ObjectExtension::hasUpgrade(us, upgrade))
+			RA3ObjectExtension::giveUpgrade(us, upgrade);
+		return;
+	}
+	for (const Object *other : containList)
+		if (other != rider && his->filter->matches(other, us))
+			return;
+	if (RA3ObjectExtension::hasUpgrade(us, upgrade))
+		RA3ObjectExtension::removeUpgrade(us, upgrade);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SecondaryObjectListenerModule::onPassengerChangedOld( Object *rider, Bool entered, const ContainedItemsList &containList )
 {
 	if (!TheRA3UpgradeCenter)
 		return;

@@ -195,8 +195,18 @@ void RA3EncloseUpdate::leaveZone()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 7D8EE0 (E1): as each frame begins (leaveZone): a shot that is on its way out of it ends with it, the others are in no zone
+//-------------------------------------------------------------------------------------------------
+void RA3EncloseUpdate::domeDied(const Object *dome)
+{
+	RA3EncloseUpdate *its = zonesOn() ? const_cast<RA3EncloseUpdate *>(of(dome)) : nullptr;
+	if (its != nullptr)
+		its->leaveZone();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** 7D8EA0 (E1 + E2): every frame while it lives. Those of the last look go (leaveZone); then all within its reach that its filter takes are
-	* in its zone, by their places in 3D (7A0900); the later dome has one that is in two. The shots after all the others: one whose firer is
+	* in its zone, by their places in 3D, the nearest first, not the dead (7A0900); the later dome has one that is in two. The shots after all the others: one whose firer is
 	* in the same zone is in it too, any other ends */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3EncloseUpdate::update()
@@ -208,7 +218,7 @@ UpdateSleepTime RA3EncloseUpdate::update()
 	if (!ra3EncloseZonesOn())
 		return UPDATE_SLEEP_FOREVER;
 	if (dome->isEffectivelyDead())
-		return UPDATE_SLEEP_FOREVER;	// (what it had stays its: 7D8EA0 does nothing then)
+		return UPDATE_SLEEP_FOREVER;	// (domeDied has let all go)
 
 	leaveZone();
 	const RA3EncloseUpdateModuleData *d = getRA3EncloseUpdateModuleData();
@@ -218,11 +228,11 @@ UpdateSleepTime RA3EncloseUpdate::update()
 		m_zone.push_back(in->getID());
 	};
 	std::vector<Object *> shots;
-	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(dome, reach(), FROM_CENTER_3D);
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(dome, reach(), FROM_CENTER_3D, nullptr, ITER_SORTED_NEAR_TO_FAR);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *in = iter->first(); in != nullptr; in = iter->next())
 	{
-		if (in == dome || !d->m_filter.matches(in, dome))
+		if (in == dome || in->isEffectivelyDead() || in->isOffMap() != dome->isOffMap() || !d->m_filter.matches(in, dome))
 			continue;
 		if (in->isKindOf(KINDOF_PROJECTILE))
 			shots.push_back(in);

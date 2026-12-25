@@ -271,7 +271,7 @@ StateReturnType SageAIInternalMoveToState::enter112()
 		ai->friend_endingMove();
 		return STATE_FAILURE;
 	}
-	if (ai->getPath() != nullptr)
+	if (ai->getPath() != nullptr || (m_waitingForPath && RA3AIUpdateInterface::rollsOnWaiting()))
 		ai->setLocomotorGoalPositionOnPath();
 	ai->setPathExtraDistance( 0.0f );
 	ai->setDesiredSpeed( FAST_AS_POSSIBLE );
@@ -397,7 +397,7 @@ StateReturnType SageAIInternalMoveToState::update112()
 	{
 		if (!computePath())
 			return STATE_FAILURE;
-		if (ai->getPath() != nullptr)
+		if (ai->getPath() != nullptr || (m_waitingForPath && RA3AIUpdateInterface::rollsOnWaiting()))
 			ai->setLocomotorGoalPositionOnPath();
 	}
 	return arrival112();

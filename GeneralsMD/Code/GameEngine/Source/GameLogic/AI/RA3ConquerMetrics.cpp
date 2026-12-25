@@ -197,6 +197,7 @@ struct RA3ConquerMetrics::WeaponData
 	UnsignedInt against = 0;						///< (+208) RequiredAntiMask
 	UnsignedInt neverAgainst = 0;					///< (+212) ForbiddenAntiMask
 	Real shotsPerSecond = 1.0f;
+	Bool longLockOn = FALSE;						///< (+252 -> +9) UseLongLockOnTimeCode
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -383,7 +384,10 @@ const RA3ConquerMetrics::WeaponData &RA3ConquerMetrics::weaponData(const WeaponT
 		d.neverAgainst = antiBits(t, "ForbiddenAntiMask");
 		const Sage::TokenObject hint = t.object("WeaponAiHintInfo");
 		if (hint.valid())
+		{
 			d.countsAs = weaponOf(referenced(hint, "UseAsWarheadForDamageCalculations", "WeaponTemplate"));
+			d.longLockOn = hint.getBool("UseLongLockOnTimeCode");
+		}
 		// (6F9680) its period in frames: each time by its mean, rounded up; PreAttackDelay for each shot (PreAttackType PER_SHOT) or once
 		// (PER_CLIP), not at all for the other types; the reload only when it reloads by itself (AutoReloadsClip AUTO)
 		auto mean = [&d](RA3WeaponTemplate::RA3Time time) -> UnsignedInt {
@@ -420,6 +424,18 @@ const RA3ConquerMetrics::WeaponData &RA3ConquerMetrics::weaponData(const WeaponT
 Real RA3ConquerMetrics::shotsPerSecond(const WeaponTemplate *weapon)
 {
 	return weapon ? weaponData(weapon).shotsPerSecond : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt RA3ConquerMetrics::locomotorSurfaces(const ThingTemplate *kind)
+{
+	return surfacesOf(kind);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ConquerMetrics::locksOnLong(const WeaponTemplate *weapon)
+{
+	return weapon && weaponData(weapon).longLockOn;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -501,12 +517,20 @@ void RA3ConquerMetrics::Army::add(const ThingTemplate *kind, Int count)
 //-------------------------------------------------------------------------------------------------
 Real RA3ConquerMetrics::timeToKill(const Army &army, const ThingTemplate *victim)
 {
-	const Real health = victim ? kindData(victim).health : 0.0f;
+	return timeToKill(army, nullptr, 1.0f, victim, 1.0f);
+}
+
+Real RA3ConquerMetrics::timeToKill(const Army &army, const Army *more, Real weight, const ThingTemplate *victim, Real times)
+{
+	const Real health = victim ? kindData(victim).health * times : 0.0f;
 	if (health <= 0.0f)
 		return 0.0f;
 	Real damage = 0.0f;
 	for (const auto &k : army.m_kinds)
 		damage = static_cast<Real>(static_cast<double>(dps(k.second.first, victim)) * k.second.second + damage);
+	if (more)
+		for (const auto &k : more->m_kinds)
+			damage = static_cast<Real>(static_cast<double>(dps(k.second.first, victim)) * k.second.second * weight + damage);
 	if (damage <= 0.0f)
 		return CANNOT_KILL;
 	const Real time = health / damage;
@@ -524,6 +548,25 @@ Real RA3ConquerMetrics::timeToKillAll(const Army &army, const Army &victims)
 		any = any || one < CANNOT_KILL;
 		total += static_cast<Real>(k.second.second) * one;
 	}
+	return any ? total : FLT_MAX;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3ConquerMetrics::timeToKillAll(const Army &army, const Army &more, Real weight, const Army &victims, const Army &further, Real health)
+{
+	Real total = 0.0f;
+	Bool any = FALSE;
+	auto add = [&](const Army &those, Real times)
+	{
+		for (const auto &k : those.m_kinds)
+		{
+			const Real one = timeToKill(army, &more, weight, k.second.first, times);
+			any = any || one < CANNOT_KILL;
+			total += static_cast<Real>(k.second.second) * one;
+		}
+	};
+	add(victims, 1.0f);
+	add(further, health);
 	return any ? total : FLT_MAX;
 }
 

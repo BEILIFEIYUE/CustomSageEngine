@@ -1441,6 +1441,7 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 			td->m_ra3BlindFireDistance = SageBinaryBinder::iniQuantizeNum(ts.ra3BlindFireDistance);
 		if (ts.ra3SlotTurret != 0)
 			td->m_ra3SlotTurret = ts.ra3SlotTurret;
+		td->m_ra3ParentTurret = ts.ra3ParentTurret;
 		td->m_ra3PickOutOfArc = ts.ra3PickOutOfArc ? TRUE : FALSE;
 		td->m_ra3DynOutOfRange = ts.ra3DynOutOfRange ? TRUE : FALSE;
 		if (ts.hasRA3VisionMult)

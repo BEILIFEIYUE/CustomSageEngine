@@ -454,6 +454,9 @@ struct BinaryWeaponEffectSpec
 	bool radiusAffectsBridges = false;
 	bool forceFXPosition = false;
 	bool notifyPreDamagePos = false;
+	std::string underAttackEva;		///< UnderAttackOverrideEvaEvent
+	bool underAttackSilent = false;	///< the weapon's ShouldPlayUnderAttackEvaEvent is false
+	int damageSubType = 0;
 	float width = 0.0f;
 	bool dynamic = false;
 	float overShoot = 0.0f;
@@ -474,6 +477,8 @@ struct BinaryWeaponEffectSpec
 	bool circle = false;
 	float zMult = 1.0f;
 	bool skipStunned = false;
+	int forbidStunned = 0;			///< STUNNED 1, STUNNED_STANDING_UP 2, STUNNED_FLAILING 4
+	bool shockInverted = false;		///< InvertShockWave
 	float preColorSec = 0.0f;
 	float postColorSec = 0.0f;
 	float sustainedColorSec = 0.0f;
@@ -632,6 +637,7 @@ struct BinaryWeaponItem
 	int ra3VirtualDamage = 0;
 	uint32_t suspendFXDelayMs = 0;
 	bool ra3CheckStatusFlagsInRangeChecks = true;
+	float ra3AimAside = 0.0f;	///< Red Alert 3's AimDirection: an angle, in radians
 	bool ra3HasAimDirection = false;
 	float ra3AimDirectionX = 0.0f;
 	float ra3AimDirectionY = 0.0f;
@@ -1100,6 +1106,7 @@ struct BinaryTurretSpec
 	bool hasRA3BlindFireDistance = false;
 	float ra3BlindFireDistance = 0.0f;
 	uint32_t ra3SlotTurret = 0;
+	uint32_t ra3ParentTurret = 0;
 	bool ra3PickOutOfArc = false;
 	bool ra3DynOutOfRange = false;
 	bool hasRA3VisionMult = false;

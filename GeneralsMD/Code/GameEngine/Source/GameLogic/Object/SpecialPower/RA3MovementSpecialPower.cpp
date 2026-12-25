@@ -22,6 +22,9 @@
 
 #define DEFINE_LOCOMOTORSET_NAMES
 
+#include "Common/SageGame.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/Module/RA3MovementSpecialPower.h"
 
 #include "Common/BitFlagsIO.h"
@@ -50,6 +53,7 @@
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
+#include <cfloat>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -325,7 +329,14 @@ void RA3MovementSpecialPower::ra3Contact( Object *other )
 			fprintf(stderr, "[ra3ability] frame %u %s %u: the ram ends at its 4th contact\n", TheGameLogic->getFrame(),
 				obj->getTemplate()->getName().str(), (unsigned)obj->getID());
 		ra3Bounce();
-		endMovement();
+		if (m_ticks > 0)		// (7C8940 -> 71FF00, 7B58F0)
+		{
+			if (AIUpdateInterface *ai = obj->getAI())
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+			stopMoving();
+		}
+		else
+			endMovement();
 	}
 }
 
@@ -358,6 +369,11 @@ Bool RA3MovementSpecialPower::initiateIntentToDoSpecialPower( const RA3SpecialPo
 	const RA3MovementSpecialPowerModuleData *d = getRA3MovementSpecialPowerModuleData();
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_spData.m_specialPowerTemplate || m_state != STATE_IDLE)
 		return FALSE;
+	if (moves112On())
+	{
+		startMoving(targetObj, targetPos);
+		return TRUE;
+	}
 	if (d->m_targeted && !targetObj && !targetPos)
 		return FALSE;
 	Object *obj = getObject();
@@ -405,6 +421,137 @@ void RA3MovementSpecialPower::endMovement()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_MOVE_POWER_OLD=1: its move ordered a frame later, by its update, and every frame looked at
+Bool RA3MovementSpecialPower::moves112On()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVE_POWER_OLD");
+	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (717190 with 0: 9892A0) the contact point of target nearest to from; FALSE: it has none
+static Bool nearestContactPoint(const Object *target, const Coord3D &from, Coord3D &at)
+{
+	const std::vector<Coord3D> &points = RA3GeometryInfo::of(target->getTemplate()).getContactPoints();
+	const Coord3D *pos = target->getPosition();
+	const Real c = Cos(target->getOrientation()), s = Sin(target->getOrientation());
+	Real nearest = FLT_MAX;
+	for (const Coord3D &p : points)
+	{
+		const Coord3D there = { pos->x + p.x * c - p.y * s, pos->y + p.x * s + p.y * c, pos->z + p.z };
+		const Real dx = there.x - from.x, dy = there.y - from.y, dz = there.z - from.z, off = dx * dx + dy * dy + dz * dz;
+		if (off < nearest)
+		{
+			nearest = off;
+			at = there;
+		}
+	}
+	return !points.empty();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D74B0, 6D7480, 7C8380) its locomotor set, its power's effects (its modifier too), then with MovementType TARGETED the order to go, all as it is
+	* used: to its target, which it does not go round, a building's nearest contact point (its draw is not used); or to the place. ModelCondition and
+	* ObjectStatus on. It is looked after every tenth of Duration */
+void RA3MovementSpecialPower::startMoving( const Object *targetObj, const Coord3D *targetPos )
+{
+	const RA3MovementSpecialPowerModuleData *d = getRA3MovementSpecialPowerModuleData();
+	Object *obj = getObject();
+	AIUpdateInterface *ai = obj->getAI();
+	m_target = targetObj ? targetObj->getID() : INVALID_ID;
+	m_targetPos = targetObj ? *targetObj->getPosition() : targetPos ? *targetPos : *obj->getPosition();
+	m_state = STATE_MOVING;
+	m_ticks = 10;
+	m_tickFrames = d->m_duration / 10;
+	m_hasTarget = FALSE;
+	m_oldLocomotorSet = -1;
+	if (d->m_locomotorSet >= 0 && ai != nullptr)
+	{
+		m_oldLocomotorSet = (Int)ai->getCurLocomotorSetType();
+		ai->chooseLocomotorSet((LocomotorSetType)d->m_locomotorSet);
+	}
+	markSpecialPowerTriggered(nullptr);
+	Object *target = TheGameLogic->findObjectByID(m_target);
+	if (d->m_targeted && ai != nullptr)
+	{
+		Coord3D at = m_targetPos;
+		m_hasTarget = target != nullptr && !target->isEffectivelyDead();
+		if (m_hasTarget)
+			ai->ignoreObstacle(target);
+		if (m_hasTarget && target->isKindOf(KINDOF_STRUCTURE))
+			GameLogicRandomValue(0, 12345678);
+		if (m_hasTarget && !(target->isKindOf(KINDOF_STRUCTURE) && nearestContactPoint(target, *obj->getPosition(), at)))
+			RA3Orders::aiMoveToObject(ai, RA3Orders::ORIGIN_ABILITY, target, CMD_FROM_AI);
+		else
+			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ABILITY, &at, CMD_FROM_AI);
+	}
+	m_ra3Hits = 0;
+	ra3Arm(m_hasTarget && ra3RamCollideFireOn());
+	m_ra3Fire = m_ra3Counted;
+	if (d->m_conditions.any())
+		obj->setModelConditionFlags(d->m_conditions);
+	for (const AsciiString &status : d->m_statuses)
+		setStatus(obj, status, TRUE);
+	if (ai != nullptr)
+		ai->wakeAIUpNow();
+	setWakeFrame(obj, UPDATE_SLEEP(m_tickFrames > 0 ? m_tickFrames : 1));
+}
+
+/// (7C8870) over after Duration, or once its target is gone, or without one it does not move any more
+UpdateSleepTime RA3MovementSpecialPower::moveTick()
+{
+	const AIUpdateInterface *ai = getObject()->getAI();
+	const Int left = m_ticks - 1;
+	Bool over = left <= 0 || getObject()->isEffectivelyDead();
+	if (getRA3MovementSpecialPowerModuleData()->m_targeted)
+	{
+		const Object *target = TheGameLogic->findObjectByID(m_target);
+		over = over || (m_hasTarget ? target == nullptr || target->isEffectivelyDead() : ai == nullptr || !(ai->isMoving() || ai->isWaitingForPath()));
+	}
+	if (over)
+	{
+		stopMoving();
+		return UPDATE_SLEEP_FOREVER;
+	}
+	m_ticks = left;
+	return UPDATE_SLEEP(m_tickFrames > 0 ? m_tickFrames : 1);
+}
+
+/// (7B58F0) its conditions, statuses and modifier off, commands taken again, its own locomotors; it goes on where it was going. Then
+/// BusyDurationOnExit: PARALYZED, with PACKING_TYPE_1
+void RA3MovementSpecialPower::stopMoving()
+{
+	const RA3MovementSpecialPowerModuleData *d = getRA3MovementSpecialPowerModuleData();
+	Object *obj = getObject();
+	AIUpdateInterface *ai = obj->getAI();
+	if (d->m_conditions.any())
+		obj->clearModelConditionFlags(d->m_conditions);
+	for (const AsciiString &status : d->m_statuses)
+		setStatus(obj, status, FALSE);
+	RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", FALSE);
+	if (d->m_spData.m_selfAttributeModifier.isNotEmpty())
+		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
+			pool->remove(d->m_spData.m_selfAttributeModifier);
+	if (ai != nullptr)
+	{
+		if (m_oldLocomotorSet >= 0)
+			ai->chooseLocomotorSet((LocomotorSetType)m_oldLocomotorSet);
+		ai->ignoreObstacle(nullptr);
+		ai->wakeAIUpNow();
+	}
+	ra3Arm(FALSE);
+	m_target = INVALID_ID;
+	m_hasTarget = FALSE;
+	m_ticks = 0;
+	m_state = STATE_IDLE;
+	if (d->m_busyOnExit > 0 && !obj->isEffectivelyDead())
+	{
+		const UnsignedInt until = TheGameLogic->getFrame() + d->m_busyOnExit;
+		obj->setDisabledUntil(DISABLED_PARALYZED, until);
+		RA3WeaponStatuses::setTimedCondition(obj, MODELCONDITION_PACKING_TYPE_1, until);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3MovementSpecialPower::update()
 {
 	const RA3MovementSpecialPowerModuleData *d = getRA3MovementSpecialPowerModuleData();
@@ -412,6 +559,8 @@ UpdateSleepTime RA3MovementSpecialPower::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_state == STATE_IDLE)
 		return UPDATE_SLEEP_FOREVER;
+	if (m_ticks > 0)
+		return moveTick();
 	if (obj->isEffectivelyDead())
 	{
 		if (m_state == STATE_MOVING)
@@ -498,7 +647,7 @@ void RA3MovementSpecialPower::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3MovementSpecialPower::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -518,6 +667,13 @@ void RA3MovementSpecialPower::xfer( Xfer *xfer )
 		xfer->xferInt( &m_ra3Hits );
 		if (xfer->getXferMode() == XFER_LOAD)
 			ra3Arm(counted);
+	}
+	if (version >= 4)
+	{
+		xfer->xferInt( &m_ticks );
+		xfer->xferUnsignedInt( &m_tickFrames );
+		xfer->xferInt( &m_oldLocomotorSet );
+		xfer->xferBool( &m_hasTarget );
 	}
 }
 

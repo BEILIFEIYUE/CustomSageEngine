@@ -59,6 +59,8 @@ struct RA3FXPlayContext
 	double clockSec = 0.0;
 
 	bool isOnWater() const;
+	/// it is played on an object (52A660), not at a place (52A5D0): where that is
+	bool isOnObject() const;
 };
 
 namespace RA3FXUtil

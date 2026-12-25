@@ -267,7 +267,7 @@ protected:
 	virtual void privateAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource ) = 0;						///< attack given spot
 	virtual void privateAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource ) = 0;			///< attack move to the given location
 	virtual void privateAttackFollowWaypointPath( const Waypoint *way, Int maxShotsToFire, Bool asTeam, CommandSourceType cmdSource ) = 0;			///< attack move along the following waypoint path, potentially as a team
-	virtual void privateHunt( CommandSourceType cmdSource ) = 0;														///< begin "seek and destroy"
+	virtual void privateHunt( CommandSourceType ) { }		///< begin "seek and destroy": Generals' (Red Alert 3 has no such order, 787500)
 	virtual void privateRepair( Object *obj, CommandSourceType cmdSource ) = 0;						///< repair the given object
 #ifdef ALLOW_SURRENDER
 	virtual void privatePickUpPrisoner( Object *prisoner, CommandSourceType cmdSource ) { }			///< pick up prisoner

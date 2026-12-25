@@ -46,6 +46,7 @@ public:
 	/// the player's repair switch: starts (damaged, finished, not being sold) or stops it; null when it does, else why not
 	const char *toggle();
 	Bool isRepairing() const { return m_active; }
+	void forbid() { m_forbidden = TRUE; }		///< (83C5D0) a red alert: not started any more
 
 	virtual UpdateSleepTime update() override;
 	/// (0x0070E190: repair continues at low power, but pauses while EMP'd / frozen / paralyzed under !GGC_RA3_REPAIR_SPEED_OLD)
@@ -55,6 +56,7 @@ private:
 	void stop();
 
 	Bool m_active;
+	Bool m_forbidden = FALSE;	///< (+76, read by 73E6E0)
 	Int m_cost;        ///< the money for this repair session
 	Real m_owed;       ///< what it has cost that is not taken yet (less than 1)
 	Real m_pendingHeal = 0.0f; ///< (0x00772480) accumulated HP waiting for the next 1-credit deduction

@@ -48,7 +48,7 @@
 #define RA3_NONE_SPAWNED_YET (0xffffffff)
 #define RA3_SPAWN_DELAY_MIN_FRAMES (16)
 
-/// Red Alert 3's own steps (72DAF0, 77CC40, 6E5510, 7A2B80, 72D4E0 and the slots of C37C38); GGC_RA3_SPAWN_STEPS_OLD=1, Command & Conquer 3 and
+/// Red Alert 3's own steps (7B1AC0, 77CC40, 6E5510, 7A2B80, 72D4E0 and the slots of C37C38); GGC_RA3_SPAWN_STEPS_OLD=1, Command & Conquer 3 and
 /// Kane's Wrath: RA3SpawnBehaviorOld.inl
 static Bool ownStepsOn()
 {
@@ -251,7 +251,7 @@ Bool RA3SpawnBehavior::statusAllows() const
 	return TRUE;
 }
 
-/// 72DAF0's first time: when each of its number is due. With an InitialBurst: now; for one that was itself made, as many as the burst 16 frames
+/// 7B1AC0's first time: when each of its number is due. With an InitialBurst: now; for one that was itself made, as many as the burst 16 frames
 /// after each other. Without: from the game's first frames, that is at once
 void RA3SpawnBehavior::planFirstSpawns( UnsignedInt now )
 {
@@ -267,7 +267,7 @@ void RA3SpawnBehavior::planFirstSpawns( UnsignedInt now )
 	m_initialBurstTimesInited = TRUE;
 }
 
-/// 72DAF0 (E1). EMPed or without power it makes nothing, and with KillSpawnsOnDisabled what it has dies. Every half second those that are due
+/// 7B1AC0 (E1). EMPed or without power it makes nothing, and with KillSpawnsOnDisabled what it has dies. Every half second those that are due
 /// (a frame after their time) are made. (AggregateHealth, ShareUpgrades, KillSpawnBasedOnModelConditionState, CanReclaimOrphans: nothing in the
 /// data has them)
 UpdateSleepTime RA3SpawnBehavior::update()
@@ -505,7 +505,7 @@ void RA3SpawnBehavior::startSpawning()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 7B1AC0 (E1)
+/// 72DAF0 (E1)
 void RA3SpawnBehavior::onDamage( DamageInfo *info )
 {
 	eachSlave( [info]( Object *slave ) -> Bool

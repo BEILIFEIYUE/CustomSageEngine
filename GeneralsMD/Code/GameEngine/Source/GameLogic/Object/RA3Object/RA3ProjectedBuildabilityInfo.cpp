@@ -823,7 +823,7 @@ void gatherKept(const ThingTemplate *what, const Coord3D &pos, Real reach, Real 
 			continue;
 		for (const RA3ProjectedBuildabilityInfo::Area &a : d->m_areas)
 		{
-			if (!blockedArea(a) || !areaRefuses(a, what))
+			if (!blockedArea(a) || (what != nullptr && !areaRefuses(a, what)))
 				continue;
 			const Span s = span(o->getPosition()->x, o->getPosition()->y, o->getOrientation(), a.radiusX, a.radiusY, tx);
 			for (Int j = s.jlo; j < s.jhi; ++j)
@@ -1380,6 +1380,87 @@ void RA3BuildabilityGrid::cellVerdicts(const ThingTemplate *what, const Player *
 			code = 1;
 		out[k] = code;
 	}
+}
+
+namespace RA3BuildGrid
+{
+/// (4F6880, 4E7480, E1) the cells of a building's areas but the BLOCKED ones, whatever type and filter they have: without a building nobody asks
+static void collectAreas(Object *obj, void *userData)
+{
+	const RA3ProjectedBuildabilityInfo *info = RA3ProjectedBuildabilityInfo::of(obj->getTemplate());
+	if (info == nullptr || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return;
+	const Real tx = translation();
+	for (const RA3ProjectedBuildabilityInfo::Area &a : info->m_areas)
+	{
+		if (a.radiusX <= 0 || a.radiusY <= 0 || blockedArea(a))
+			continue;
+		const Span s = span(obj->getPosition()->x, obj->getPosition()->y, obj->getOrientation(), a.radiusX, a.radiusY, tx);
+		for (Int j = s.jlo; j < s.jhi; ++j)
+			for (Int i = s.ilo; i < s.ihi; ++i)
+				if (a.heightVariation < 0 || fabsf(cellHeight(i, j, tx) - obj->getPosition()->z) <= a.heightVariation)
+					static_cast<Cells *>(userData)->push_back(std::make_pair(i, j));
+	}
+}
+
+/// (4D9550's end, E1) one who stands there keeps it: an enemy, or a friend who is frozen or disabled
+static Bool isStoodOn(const std::pair<Int, Int> &cell, const Player *player)
+{
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	if (grid == nullptr || !grid->claimsOn())
+		return FALSE;
+	Cells under;
+	RA3BuildabilityGrid::pathCellsUnder(cell, under);
+	for (const std::pair<Int, Int> &c : under)
+		for (const RA3PathGrid::Claim *claim = grid->firstClaim(LAYER_GROUND, c.first, c.second, RA3PathGrid::CLAIM_POS); claim != nullptr; claim = claim->next)
+			if (RA3BuildAssistant::isUnitInTheWay(claim->obj, player->getRelationship(claim->obj->getTeam())))
+				return TRUE;
+	return FALSE;
+}
+
+/// (4E7480, E1) a building's footprint, what a building keeps free (its StructurePlacementBehavior), and any BLOCKED area
+static Bool isKept(const std::pair<Int, Int> &cell, const Coord3D &middle, Real tx)
+{
+	Cells taken, blocked;
+	gatherKept(nullptr, middle, 300.0f, tx, TRUE, TRUE, taken, blocked);
+	return std::binary_search(taken.begin(), taken.end(), cell) || std::binary_search(blocked.begin(), blocked.end(), cell)
+		|| RA3BuildabilityGrid::restrictedCellAt(middle) != nullptr;
+}
+}
+
+/** (4E7950, 4E7590, E1) every cell of the grid that is in an area of his or of a friend's (839170 with 3; a script may take one friend's out,
+	* PLAYER_SET_ALLY_BUILDABILITY, 83C170: not read by ours) and is not kept, has its corners on the map, is flat, lies on ground of the kind asked for,
+	* and has nobody on it who would not go. (The order of the questions is ours: the answer is the same) */
+Int RA3BuildabilityGrid::countOpenCells(const Player *player, UnsignedInt buildOn, Int most)
+{
+	RA3BuildGrid::Cells cells;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		const Player *owner = ThePlayerList->getNthPlayer(i);
+		if (owner == player || (owner != nullptr && player->getRelationship(owner->getDefaultTeam()) == ALLIES))
+			owner->iterateObjects(RA3BuildGrid::collectAreas, &cells);
+	}
+	RA3BuildGrid::sortJI(cells);
+
+	const Real tx = RA3BuildGrid::translation();
+	const Bool plane = planeOn();
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	Int open = 0, X = 0, Y = 0;
+	for (const std::pair<Int, Int> &cell : cells)
+	{
+		const Int i = cell.first, j = cell.second;
+		if (!RA3BuildGrid::cornersInside(i, j, tx, extent) || RA3BuildGrid::terrain30(i, j, tx, buildOn, plane, &X, &Y) || !RA3BuildGrid::cellFlat(i, j, tx))
+			continue;
+		Coord3D middle;
+		RA3BuildGrid::toWorld(30.0f * i + 15.0f, 30.0f * j + 15.0f, tx, middle.x, middle.y);
+		middle.z = 0.0f;
+		if (RA3BuildGrid::isKept(cell, middle, tx) || RA3BuildGrid::isStoodOn(cell, player))
+			continue;
+		if (++open > most)
+			break;
+	}
+	return open;
 }
 
 Int RA3BuildabilityGrid::terrainCells(const ThingTemplate *what, const Coord3D &pos, Real angle)

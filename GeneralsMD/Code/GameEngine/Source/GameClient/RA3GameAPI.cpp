@@ -114,6 +114,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3ProductionUpdateInfo.h"
 #include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
@@ -5724,6 +5725,23 @@ int cHold(lua_State *L)
 	return posted(L);
 }
 
+/// game.tabPlace(id, page [, place]) -> its place among that page's producers as its ProductionUpdateInfo keeps it (AA9A90), nil: it has no
+/// such module, or no place yet. GGC_RA3_TAB_PLACE_OLD=1: nil, nothing kept, as before
+int cTabPlace(lua_State *L)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TAB_PLACE_OLD");
+	const Object *o = objectArg(L, 1);
+	RA3ProductionUpdateInfo *info = o && !(old && old[0] == '1') ? RA3ProductionUpdateInfo::of(o) : nullptr;
+	const Int page = static_cast<Int>(luaL_checkinteger(L, 2));
+	if (info && !lua_isnoneornil(L, 3))
+		info->setPlace(page, static_cast<Int>(luaL_checkinteger(L, 3)));
+	if (info && info->getPlace(page) >= 0)
+		lua_pushinteger(L, info->getPlace(page));
+	else
+		lua_pushnil(L);
+	return 1;
+}
+
 int cProduce(lua_State *L)
 {
 	NEED_OBJECT(factory, 1);
@@ -8123,6 +8141,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"place", cPlace},
 	{"placeWall", cPlaceWall},
 	{"hold", cHold},
+	{"tabPlace", cTabPlace},
 	{"produce", cProduce},
 	{"cancelProduce", cCancelProduce},
 	{"research", cResearch},

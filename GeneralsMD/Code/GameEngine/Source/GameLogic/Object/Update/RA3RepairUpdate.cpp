@@ -118,6 +118,8 @@ const char *RA3RepairUpdate::toggle()
 		stop();
 		return nullptr;
 	}
+	if (m_forbidden)
+		return "red alert";
 	BodyModuleInterface *body = obj->getBodyModule();
 	if (!body || obj->isEffectivelyDead())
 		return "no body";
@@ -284,16 +286,19 @@ void RA3RepairUpdate::crc( Xfer *xfer )
 
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: repairing, its price, what is owed */
+	* 1: Initial version: repairing, its price, what is owed
+	* 2: whether a red alert forbids it */
 void RA3RepairUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	xfer->xferBool( &m_active );
 	xfer->xferInt( &m_cost );
 	xfer->xferReal( &m_owed );
+	if (version >= 2)
+		xfer->xferBool( &m_forbidden );
 }
 
 void RA3RepairUpdate::loadPostProcess()

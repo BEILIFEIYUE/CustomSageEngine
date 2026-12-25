@@ -19,6 +19,7 @@
 #include "GameClient/RA3FXList/RA3TerrainScorchFXNugget.h"
 
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleBaseModule.h"
@@ -90,5 +91,8 @@ void RA3TerrainScorchFXNugget::doFX(const RA3FXPlayContext &ctx) const
 	{
 		type += 1;
 	}
-	RA3TerrainRender::addScorch(x, y, m_radius, type);
+	// (52A4B0, E1) turned at random. GGC_RA3_FX_PLACE_OLD=1: not
+	static const bool old = getenv("GGC_RA3_FX_PLACE_OLD") != nullptr && getenv("GGC_RA3_FX_PLACE_OLD")[0] == '1';
+	const float turn = !old && Sage::isRedAlert3Family() ? 6.2831853f * RA3FXUtil::rand01() - 3.1415927f : 0.0f;
+	RA3TerrainRender::addScorch(x, y, m_radius, type, turn);
 }

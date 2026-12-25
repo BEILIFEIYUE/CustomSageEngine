@@ -128,4 +128,5 @@ private:
 	Pair *m_contacts[CONTACT_LISTS];
 	Pair *m_nextContact;				///< the one tellContacts goes on with
 	Bool m_updating;
+	Bool m_unsorted = TRUE;			///< (+49260) no update has been yet: the ends are only gathered, then all sorted
 };

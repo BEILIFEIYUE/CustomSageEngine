@@ -28,10 +28,12 @@
 #include "Common/Dict.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/PlayerList.h"
 #include "Common/RA3Player.h"
 #include "Common/RA3Team.h"
 #include "Common/SageGame.h"
 #include "Common/SageTeam.h"
+#include "Common/ThingTemplate.h"
 #include "Common/WellKnownKeys.h"
 #include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/AIPlayer.h"
@@ -86,6 +88,91 @@ Int countMembers( const Team *team )
 //-------------------------------------------------------------------------------------------------
 RA3Team::RA3Team( TeamPrototype *proto, TeamID id ) : Team( proto, id )
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_PLACES_OLD");
+	if (proto != nullptr && !(old != nullptr && old[0] == '1'))
+		takePlace();
+}
+
+/// the first free place, and into the list after the one before it. Only this team's own links change: somebody may be walking the list
+void RA3Team::takePlace()
+{
+	Int place = 0;
+	Team *before = nullptr;
+	for (DLINK_ITERATOR<Team> it = m_proto->iterate_TeamInstanceList(); !it.done(); it.advance())
+	{
+		const RA3Team *other = it.cur() != this ? dynamic_cast<const RA3Team *>(it.cur()) : nullptr;
+		if (other == nullptr || other->m_place < 0)
+			continue;
+		if (other->m_place > place)
+			break;		// (they stand in their order)
+		place = other->m_place + 1;
+		before = it.cur();
+	}
+	m_place = place;
+	if (before == nullptr)
+		return;			// (Team has put it first)
+	m_proto->removeFrom_TeamInstanceList( this );
+	Team *after = before->m_dlink_TeamInstanceList.m_next;
+	m_dlink_TeamInstanceList.m_prev = before;
+	m_dlink_TeamInstanceList.m_next = after;
+	before->m_dlink_TeamInstanceList.m_next = this;
+	if (after != nullptr)
+		after->m_dlink_TeamInstanceList.m_prev = this;
+}
+
+namespace
+{
+
+template <class Act>
+void forEachPrototype( Act act )
+{
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+		for (TeamPrototype *proto : *ThePlayerList->getNthPlayer( i )->getPlayerTeams())
+			act( proto );
+}
+
+}
+
+std::map<TeamID, Int> RA3Team::places()
+{
+	std::map<TeamID, Int> all;
+	forEachPrototype( [&all]( TeamPrototype *proto )
+	{
+		for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !it.done(); it.advance())
+			if (const RA3Team *team = dynamic_cast<const RA3Team *>(it.cur()))
+				if (team->m_place >= 0)
+					all[team->getID()] = team->m_place;
+	} );
+	return all;
+}
+
+void RA3Team::setPlaces( const std::map<TeamID, Int> &places )
+{
+	forEachPrototype( [&places]( TeamPrototype *proto )
+	{
+		std::vector<RA3Team *> known, others;
+		for (DLINK_ITERATOR<Team> it = proto->iterate_TeamInstanceList(); !it.done(); it.advance())
+			if (RA3Team *team = dynamic_cast<RA3Team *>(it.cur()))
+				if (team->m_place >= 0)
+					(places.count( team->getID() ) != 0 ? known : others).push_back( team );
+		Int next = 0;
+		for (RA3Team *team : known)
+		{
+			team->m_place = places.find( team->getID() )->second;
+			next = std::max( next, team->m_place + 1 );
+		}
+		std::sort( known.begin(), known.end(), []( const RA3Team *a, const RA3Team *b ) { return a->m_place < b->m_place; } );
+		std::sort( others.begin(), others.end(), []( const RA3Team *a, const RA3Team *b ) { return a->getID() < b->getID(); } );
+		for (RA3Team *team : others)
+		{
+			team->m_place = next++;
+			known.push_back( team );
+		}
+		for (RA3Team *team : known)
+			proto->removeFrom_TeamInstanceList( team );
+		for (size_t i = known.size(); i-- > 0;)
+			proto->prependTo_TeamInstanceList( known[i] );
+	} );
 }
 
 RA3Team::~RA3Team()
@@ -95,6 +182,8 @@ RA3Team::~RA3Team()
 
 void RA3Team::updateGenericScripts()
 {
+	if (!hasPlace())
+		return;
 	RA3Scripts::updateGenericScripts( this );
 }
 
@@ -181,6 +270,68 @@ TeamPrototype *RA3TeamFactory::findByFullName( const AsciiString &name )
 	const std::string owner( name.str(), static_cast<size_t>(slash - name.str()) );
 	const Player *player = found->second->getControllingPlayer();
 	return owner.empty() || player == nullptr || player->getPlayerNameKey() == NAMEKEY( AsciiString( owner.c_str() ) ) ? found->second : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+
+Bool queriesAsBefore()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_QUERIES_OLD");
+	return old != nullptr && old[0] == '1';
+}
+
+/// somebody of the team who is there and passes
+template <class Passes>
+Bool anyMember( const Team *team, Passes passes )
+{
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+		if (!it.cur()->isEffectivelyDead() && !it.cur()->isDestroyed() && passes( it.cur() ))
+			return TRUE;
+	return FALSE;
+}
+
+}
+
+Bool RA3Team::hasAnyUnits() const
+{
+	if (queriesAsBefore())
+		return Team::hasAnyUnits();
+	return anyMember( this, []( const Object *obj )
+	{
+		return !obj->isKindOf( KINDOF_STRUCTURE ) && !obj->isKindOf( KINDOF_PROJECTILE )
+			&& !RA3GameObjectTemplate::isNamedKindOf( obj->getTemplate(), "IGNORE_FOR_VICTORY" );
+	} );
+}
+
+Bool RA3Team::hasAnyObjects() const
+{
+	if (queriesAsBefore())
+		return Team::hasAnyObjects();
+	return anyMember( this, []( const Object *obj ) { return !obj->isKindOf( KINDOF_PROJECTILE ) && !obj->isKindOf( KINDOF_INERT ); } );
+}
+
+void RA3Team::countObjectsByThingTemplate( Int numTmplates, const ThingTemplate* const* things, Bool ignoreDead, Int *counts, Bool ignoreUnderConstruction ) const
+{
+	if (queriesAsBefore())
+	{
+		Team::countObjectsByThingTemplate( numTmplates, things, ignoreDead, counts, ignoreUnderConstruction );
+		return;
+	}
+	for (DLINK_ITERATOR<Object> it = iterate_TeamMemberList(); !it.done(); it.advance())
+	{
+		const Object *obj = it.cur();
+		if (RA3WeaponStatuses::isOn( obj, "CLONED" ) || (ignoreDead && obj->isEffectivelyDead())
+			|| (ignoreUnderConstruction && obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION )))
+			continue;
+		for (Int i = 0; i < numTmplates; ++i)
+			if (obj->getTemplate()->isEquivalentTo( things[i] ))
+			{
+				++counts[i];
+				break;
+			}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

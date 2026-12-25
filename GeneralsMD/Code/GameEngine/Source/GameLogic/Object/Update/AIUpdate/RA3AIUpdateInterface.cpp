@@ -384,7 +384,7 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	if (xfer->getXferMode() == XFER_CRC)
 		return;
 
-	XferVersion currentVersion = 20;	// 20: the target choosers
+	XferVersion currentVersion = RA3TurretAI::ra3HierarchicalOn() ? 21 : 20;	// 21: the turrets on turrets; 20: the target choosers
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	if (version >= 18)
@@ -404,7 +404,7 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	{
 		for (Int i = 0; i < MAX_TURRETS; ++i)
 		{
-			if (m_turretAI[i] && RA3TurretAI::of(m_turretAI[i])->isRA3SlotTurret())
+			if (m_turretAI[i] && RA3TurretAI::of(m_turretAI[i])->isRA3SlotTurret() && ( version >= 21 || !RA3TurretAI::of(m_turretAI[i])->ra3OnTurret() ))
 				xfer->xferSnapshot(m_turretAI[i]);
 		}
 	}
@@ -996,8 +996,16 @@ void RA3AIUpdateInterface::ra3SetSlotTurretTargets(Object *victim, Bool forceAtt
 			m_turretAI[i]->setTurretTargetObject(victim, forceAttacking);
 }
 
+/// (835610: a place that the unit's record holds its turrets take themselves, each if it may: ra3TargetRecordStep. None any more: nor the record)
 void RA3AIUpdateInterface::ra3SetSlotTurretTargetPositions(const Coord3D *pos)
 {
+	RA3TargetRecord *record = ra3WeaponRecordOn() ? ra3TargetRecord() : nullptr;
+	if (record != nullptr && record->atPlace())
+	{
+		if (pos != nullptr)
+			return;
+		record->drop();
+	}
 	for (int i = 0; i < MAX_TURRETS; ++i)
 		if (m_turretAI[i] != nullptr && RA3TurretAI::of(m_turretAI[i])->isRA3SlotTurret())
 			m_turretAI[i]->setTurretTargetPosition(pos);
@@ -1009,7 +1017,7 @@ Bool RA3AIUpdateInterface::ra3AnyTurretInArc(Real bodyAngle) const
 {
 	Bool any = FALSE;
 	for (int i = 0; i < MAX_TURRETS; ++i)
-		if (m_turretAI[i] != nullptr)
+		if (m_turretAI[i] != nullptr && !RA3TurretAI::of(m_turretAI[i])->ra3HasNoWeapon())
 		{
 			if (RA3TurretAI::of(m_turretAI[i])->isRA3InArc(bodyAngle))
 				return TRUE;
@@ -1124,6 +1132,14 @@ Bool RA3AIUpdateInterface::rauMultiTurretOn(const Object *obj)
 			return slotTurrets >= 1 && ai != nullptr && ai->m_turretAI[TURRET_MAIN] != nullptr;
 		return slotTurrets >= 2;
 	}
+	return FALSE;
+}
+
+Bool RA3AIUpdateInterface::ra3TurretOnTurret(Int slotId) const
+{
+	for (Int t = 0; slotId > 0 && t < MAX_TURRETS; ++t)
+		if (m_turretAI[t] != nullptr && (Int)RA3TurretAI::of(m_turretAI[t])->getRA3SlotTurretId() == slotId)
+			return RA3TurretAI::of(m_turretAI[t])->ra3OnTurret();
 	return FALSE;
 }
 
@@ -1704,7 +1720,11 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 						if (!getPath())
 						{
 							if (m_waitingForPath)
+							{
+								if (rollsOnWaiting())
+									rollOnWaiting();
 								return UPDATE_SLEEP_FOREVER;
+							}
 							DEBUG_CRASH(("must have a path here (RA3AIUpdateInterface::doLocomotor)"));
 							break;
 						}
@@ -1800,6 +1820,7 @@ void RA3AIUpdateInterface::ra3AirborneTargetStep(Object *obj, RA3Locomotor *loco
 	// between their states. GGC_RA3_AIRBORNE_ARMOR_OLD=1: not, as before
 	if ( ra3WasAirborneTarget != obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) )
 	{
+		loco->ra3PlayTransitionFX( obj );	// (73AEA0's end)
 		// (merge 12-14) the weapon status only without a game info (the tutorials, the scripted single player maps): in a skirmish, a
 		// network game or their replays as before (the frozen rules 3); in rules 4 skirmishes enabled unless GGC_RA3_SEAWING_WEAPON_STATUS_OLD=1
 		const Bool seawingStatusOld = GGC_LOGIC_ENV("GGC_RA3_SEAWING_WEAPON_STATUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_SEAWING_WEAPON_STATUS_OLD")[0] == '1';
@@ -2060,6 +2081,7 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	// as it is. An object with one AI module: never
 	if (getObject()->getAI() != this && getObject()->getAI() != nullptr)
 		return UPDATE_SLEEP_FOREVER;
+	const RA3ObjectExtension::AIUpdateScope updating( getObject() );	// (7D9F10: status 75)
 	RA3OreMinerBehavior *ra3Miner = RA3OreMinerBehavior::of(getObject());
 	if (ra3Miner != nullptr)
 	{
@@ -2078,6 +2100,8 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	UnitTrace::AIScope unitTraceScope(this, getObject());	// OpenCNC (T1): the unit trace, after this update
 
 	m_isInUpdate = TRUE;
+	const Drawable *shown = getObject()->getDrawable();
+	m_ra3ConditionsBefore = shown != nullptr ? shown->getModelConditionFlags() : ModelConditionFlags();
 
 	m_completedWaypoint = nullptr; // Reset so state machine update can set it if we just completed the path.
 
@@ -2163,6 +2187,8 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	// update does not run while those types are on)
 	auto ra3StoredWaits = [this]() -> Bool
 	{
+		if (ra3HoldsKeptOrder())
+			return TRUE;
 		const Bool gateOld = GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD")[0] == '1';
 		Object *me = getObject();
 		// OpenCNC (rules 4, F-21c) the one slot may hold a command kept while 77 / 93 / frozen: it waits for them whatever the
@@ -2685,7 +2711,10 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 		m_ra3ReverseMove = FALSE;	// OpenCNC (R11.3): there
 		setQueueForPathTime(0);
 
-		const Bool ra3HitTurn = m_locomotorGoalType == ANGLE && RA3HitReactionBehavior::ra3HitTurnPending(getObject());	// (rules 4, E195 12-07, NBM-6)
+		// (6D9320, E1; E3 e3_sickle_leap) and one an ability asked for: its state 1 is left, its move ended, in the very frame of the order, and the
+		// turn (87) comes after it. Cleared here, it began a frame late
+		const Bool ra3HitTurn = m_locomotorGoalType == ANGLE &&	// (rules 4, E195 12-07, NBM-6)
+			(RA3HitReactionBehavior::ra3HitTurnPending(getObject()) || RA3SpecialAbilityUpdate::turnsNow(getObject()));
 		// destroy path
 		destroyPath();
 		setLocomotorGoalNone();
@@ -2863,7 +2892,8 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	if (ra3AirborneAthOn() && m_ra3CurLocomotor != nullptr)
 		ra3AirborneTargetStep(getObject(), m_ra3CurLocomotor);
 	// do this objects movement
-	UpdateSleepTime tmp = ra3Aloft ? UPDATE_SLEEP_NONE : doLocomotor();
+	// (7A9870, E2: no state but 107 says so) under its parachute it does not move by itself
+	UpdateSleepTime tmp = ra3Aloft || ra3UnderChute() ? UPDATE_SLEEP_NONE : doLocomotor();
 	if (tmp < subMachineSleep)
 		subMachineSleep = tmp;
 
@@ -3242,7 +3272,9 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 	const Bool ra3NoC3 = ra3E1 && RA3Pathfinder::ra3Rules4Game() && !RA3Pathfinder::ra3NavMeshGoalOld() && !m_isBlockedAndStuck
 		// (786940, E1: one search, whatever is over the goal) GGC_RA3_DECKSHADE_GOAL_OLD=1: a goal under a deck by the navmesh, as before
 		&& (destinationLayer == LAYER_GROUND ? ( TheTerrainLogic->findBridgeAt(destination) == nullptr || ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_DECKSHADE_GOAL_OLD") ) )
-			: (destinationLayer > LAYER_GROUND && destinationLayer < LAYER_WALL && !RA3Pathfinder::ra3DeckGoalOld()
+			: (destinationLayer > LAYER_GROUND && !RA3Pathfinder::ra3DeckGoalOld()
+				// (693DE0, E1: 2 to 15 are all bridges', the last one too) GGC_RA3_BRIDGE15_OLD=1: 15 is the walls', as before
+				&& (destinationLayer < LAYER_WALL || (!RA3Pathfinder::get()->ra3Map10() && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_BRIDGE15_OLD") )))
 				&& RA3Pathfinder::get()->ra3G20LayersBuilt()))	// (bridge package 2, DECK_GOAL: above)
 		&& RA3Pathfinder::get()->ra3Grid20On(getObject(), m_ra3LocomotorSet.getValidSurfaces(), TRUE)
 		&& !RA3Pathfinder::get()->ra3G20FallbackOn(getObject(), destination);
@@ -3756,6 +3788,40 @@ Bool RA3AIUpdateInterface::ra3WeaponSlotAllowsFireInAbility( WeaponSlotType wslo
 		if (m_turretAI[t] != nullptr && RA3TurretAI::of(m_turretAI[t])->ra3OwnsSlot(wslot))
 			return RA3TurretAI::of(m_turretAI[t])->ra3AllowsFireInAbility();
 	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIUpdateInterface::rollsOnWaiting()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WAIT_ROLL_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/// 7DCFD0's case 1 without a path: two frames' way ahead of it is its goal, at the speed it has; what it showed of its move stays shown
+void RA3AIUpdateInterface::rollOnWaiting()
+{
+	const Real FAR_OFF = 999999.0f, LEAST_SHARE = 0.25f;
+	Object *obj = getObject();
+	const Real speed = m_ra3Mover != nullptr ? m_ra3Mover->getLoco().speed : 0.0f;
+	if (speed > RA3Push::arrivalSpeed(obj) * LEAST_SHARE && m_queueForPathFrame == 0)
+	{
+		const Real facing = obj->getOrientation();
+		Coord3D ahead = *obj->getPosition();
+		ahead.x += Cos(facing) * (speed * 2.0f);
+		ahead.y += Sin(facing) * (speed * 2.0f);
+		if (RA3Pathfinder::get()->ra3QuickReach("waitroll", obj, getPathfindLocoProps(), obj->getPosition(), &ahead))
+			m_ra3CurLocomotor->locoUpdate_ra3Mover(obj, m_ra3Mover, speed, FAR_OFF, FALSE, &ahead);
+	}
+	static const ModelConditionFlagType OF_A_MOVE[] =
+	{
+		MODELCONDITION_MOVING, MODELCONDITION_ACCELERATE, MODELCONDITION_DECELERATE, MODELCONDITION_WALKING, MODELCONDITION_TURN_LEFT, MODELCONDITION_TURN_RIGHT,
+		MODELCONDITION_TURN_LEFT_HIGH_SPEED, MODELCONDITION_TURN_RIGHT_HIGH_SPEED, MODELCONDITION_WADING, MODELCONDITION_SWIMMING, MODELCONDITION_BACKING_UP
+	};
+	ModelConditionFlags kept;
+	for (ModelConditionFlagType one : OF_A_MOVE)
+		if (m_ra3ConditionsBefore.test(one))
+			kept.set(one);
+	obj->setModelConditionFlags(kept);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4705,6 +4771,29 @@ void RA3AIUpdateInterface::ra3EndPreFireFiring( Int slot )
 	RA3OCLMonitorUpdate::ra3MonitorFiringOff(getObject());	// (its monitor now)
 }
 
+Bool RA3AIUpdateInterface::ra3WeaponRecordOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_RECORD_OLD");
+	return RA3TargetRecord::on() && !( old != nullptr && old[0] == '1' );
+}
+
+Int RA3AIUpdateInterface::ra3SlotTarget( WeaponSlotType slot, ObjectID &id, Coord3D &pos ) const
+{
+	if (!ra3WeaponRecordOn())
+		return ra3SyncTarget( id, pos );
+	const RA3TurretAI *turret = ra3SlotTurretFor( slot );
+	const RA3TargetRecord *record = turret != nullptr ? turret->ra3TargetRecord() : ra3TargetRecord();
+	Object *target = nullptr;
+	if (record != nullptr && record->aim( target, pos ))
+	{
+		if (target == nullptr)
+			return 2;
+		id = target->getID();
+		return 1;
+	}
+	return record != nullptr && turret != nullptr ? 0 : ra3SyncTarget( id, pos );	// (a unit's without one: its turrets', 6FC780)
+}
+
 Int RA3AIUpdateInterface::ra3SyncTarget( ObjectID &id, Coord3D &pos ) const
 {
 	// (712DF0: the manager's +0x70 == 1 -> its point, else its object) attacking a point (no goal object: root 9, the ground) -> the
@@ -5508,6 +5597,21 @@ Bool RA3AIUpdateInterface::ra3KeepsForNow() const
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3AIUpdateInterface::ra3KeepOrder( const AICommandParms &parms )
+{
+	m_ra3Stored.store(parms);
+	m_ra3HasStored = m_ra3RestorePending = TRUE;
+	m_ra3KeptWhileIgnoring = FALSE;
+	m_ra3KeptPower = nullptr;
+	wakeUpNow();
+}
+
+void RA3AIUpdateInterface::ra3ForgetKeptOrder()
+{
+	m_ra3HasStored = m_ra3RestorePending = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 {
 	RA3OreMinerBehavior *ra3Miner = RA3OreMinerBehavior::of(getObject());
@@ -5880,9 +5984,6 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		case AICMD_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM:
 			privateAttackFollowWaypointPath(parms->m_waypoint, parms->m_intValue, TRUE, parms->m_cmdSource);
 			break;
-		case AICMD_HUNT:
-			privateHunt(parms->m_cmdSource);
-			break;
 		case AICMD_ATTACK_AREA:
 			privateAttackArea(parms->m_polygon, parms->m_cmdSource);
 			break;
@@ -6249,6 +6350,7 @@ Bool RA3AIUpdateInterface::ra3FootprintYieldOn()
 }
 
 //----------------------------------------------------------------------------------------
+/// 755CD0 (E1) keeps the last two askers (+488, +492), as here. The question itself is ours
 Bool RA3AIUpdateInterface::ra3GivingWayTo( ObjectID id ) const
 {
 	const Bool root = m_stateMachine->aiStateTypeOf(m_stateMachine->getCurrentStateID()) == AI_MOVE_OUT_OF_THE_WAY;

@@ -39,6 +39,8 @@ void SageAIDataSettings::load(SageAssetManager *mgr)
 	m_maxRecruitDistance = s.real("MaxRecruitDistance", 0.0f);
 	m_repulsedDistance = s.real("RepulsedDistance", 0.0f);
 	m_minDistanceForGroup = s.real("MinDistanceForGroup", 100.0f);
+	m_numTeamsToRecruit = s.integer("Optimization_NumTeamsToRecruit", 10);
+	m_tacticsEmergencyKickPeriod = s.real("Optimization_TacticsEmergencyKickPeriod", 4.0f);
 	m_rebuildDelaySeconds = s.integer("RebuildDelaySeconds", 10);
 	m_supplyCenterSafeRadius = s.real("SupplyCenterSafeRadius", 250.0f);
 	m_aiDozerBoredRadiusModifier = s.real("AIDozerBoredRadiusModifier", 2.0f);

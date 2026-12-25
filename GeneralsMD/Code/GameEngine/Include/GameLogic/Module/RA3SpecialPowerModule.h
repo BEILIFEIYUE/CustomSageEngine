@@ -121,6 +121,7 @@ public:
 	/// recharge: FALSE: its ability starts it at its end (StartRechargeOnExit)
 	void markSpecialPowerTriggered( const Coord3D *location, Bool recharge = TRUE );
 	void startPowerRecharge( Real part = 1.0f );
+	void firedByScriptIsOver() { m_firedByScript = FALSE; }		///< (its slot 21, 773E10)
 	const AudioEventRTS &getInitiateSound() const;
 	/// the owner's voice for this power, from the template's four voice names at firstSlot (0: when ordered, 4: when it starts);
 	/// nullptr: none

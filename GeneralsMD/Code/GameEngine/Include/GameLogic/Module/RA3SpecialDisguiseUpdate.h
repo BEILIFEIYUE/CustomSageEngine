@@ -128,6 +128,9 @@ private:
 	void changeVisualDisguiseOld();
 	void putOn( Bool loaded );
 	void takeOff();
+	static Bool showsOneDraw();
+	void hideOtherDraws();
+	void tellScript();
 	void lookLike( const ThingTemplate *tmpl, Color color );
 	StealthLookType calcStealthedStatusForPlayer( const Object *obj, const Player *player ) const;
 

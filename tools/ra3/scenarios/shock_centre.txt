@@ -47,12 +47,12 @@ faction: Allies Soviet
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a31 moved = 0
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a39 moved = 0
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a17 moved = 0
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect rb moved = 0
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a38 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a35 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a31 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a39 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a17 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect rb moved = 0
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a38 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a35 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a31 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a39 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a17 moved > 1
 15: expect a38 alive
 15: expect a35 alive
 15: expect a13 alive
@@ -60,6 +60,6 @@ faction: Allies Soviet
 40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect rb moved > 1
 40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a38 moved = 0
 40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a35 moved = 0
-40: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect rb moved = 0
+40: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect rb moved = 0
 40: report ko a13 a38 a35 a31 a39 a17 rb
 41: quit

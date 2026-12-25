@@ -1085,6 +1085,7 @@ struct RA3StepParams
 	float pivot = 0.0f;				///< Object+288 x +196: the turn's pivot ahead of its centre
 	bool backingUpStopWhenTurning = false;	///< +386
 	bool halfTurn = false;			///< the AI's virtual +632 (half the turn)
+	bool shortLegs = false;			///< ask whether the leg it is on is short (+161)
 	float stepsPerSecond = 15.0f;	///< GameLogic_this[111] x flt_CDBC58
 	bool segmentTangent = false;	///< a test: the round-15 harness's tangent (the segment's direction) instead of 7159F0
 	float turnSizeScale = 1.0f;		///< 0x0070C700: COLLISION_GEOMETRY_SIZE_MULT (33) divides turnPerStep
@@ -1109,11 +1110,31 @@ struct RA3StepObject
 class RA3MoverStep
 {
 public:
+	/// 6DFF40: from the cursor's node to the next one it is less than 10
+	static bool onShortLeg(const RA3MoverPath &path)
+	{
+		if (path.head() < 0 || path.cursor() < 0)
+			return false;
+		const RA3MoverNode &from = path.node(path.cursor());
+		if (from.next < 0)
+			return false;
+		const RA3MoverNode &to = path.node(from.next);
+		const float dx = to.pos.x - from.pos.x, dy = to.pos.y - from.pos.y;
+		return dx * dx + dy * dy < 100.0f;
+	}
 	/// 7D7BA0: one step toward goal (the point desired ahead on the path: 7DCFD0's 691A70), remaining the rest of the way
 	/// (68C720 from goal, plus AI392). The pose is in loco (m00, m10, pos) when it returns
 	static void run(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
 		const RA3MoverVec &goal, float remaining, float desired, RA3MoverEnv &env)
 	{
+		if (p.shortLegs && onShortLeg(path))
+		{
+			RA3StepParams q = p;
+			q.shortLegs = false;
+			q.turnThreshold *= 0.0625f;
+			run(path, loco, q, obj, goal, remaining, desired, env);
+			return;
+		}
 		loco.m00 = obj.dir.x;	// (the object's matrix into the locomotor's)
 		loco.m10 = obj.dir.y;
 		loco.pos = obj.pos;

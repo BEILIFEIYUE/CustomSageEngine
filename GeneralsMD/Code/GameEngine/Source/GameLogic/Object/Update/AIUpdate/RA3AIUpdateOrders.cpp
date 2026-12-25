@@ -42,6 +42,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"  // useful for printing quick debug strings when we need to
 #include "GameLogic/AI.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/Pathfinder/RA3Path.h"
 #include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/RA3TargetScan.h"
@@ -1244,6 +1245,14 @@ Bool RA3AIUpdateInterface::evacuationStopsAttack() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (787500's 61, 796E70, E1) the order to go in asks only whether the unit can move (717410), not whether it may go in there: one that may not walks
+	* up to it and stops, the state on the way in (54, its child's 15) finds out. GGC_RA3_ENTER_UNASKED_OLD=1: who may not stays where he is */
+static Bool asksBeforeEntering()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENTER_UNASKED_OLD");
+	return !Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1');
+}
+
 /// OpenCNC (Command & Conquer 3, 5F2C13) a squad: it goes in itself, its members on their way after it
 void RA3AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSource )
 {
@@ -1252,7 +1261,9 @@ void RA3AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSourc
 	if (horde == nullptr || !me->isMobile() || !CC3HordeContain::enterOn() || !CC3HordeContain::takesSquads( obj )
 		|| !TheActionManager->canEnterObject( me, obj, cmdSource, DONT_CHECK_CAPACITY ))
 	{
-		if (!me->isMobile() || !TheActionManager->canEnterObject( me, obj, cmdSource, DONT_CHECK_CAPACITY ))
+		if (!me->isMobile() || obj == nullptr)
+			return;
+		if (asksBeforeEntering() && !TheActionManager->canEnterObject( me, obj, cmdSource, DONT_CHECK_CAPACITY ))
 			return;
 		getStateMachine()->clear();
 		getStateMachine()->setGoalObject( obj );

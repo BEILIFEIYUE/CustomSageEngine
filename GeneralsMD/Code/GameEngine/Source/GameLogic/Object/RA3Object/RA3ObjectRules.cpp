@@ -22,6 +22,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameLogic/RA3RedAlertManager.h"
 
 #include "Common/GameUtility.h"
 #include "Common/AudioEventRTS.h"
@@ -221,6 +222,17 @@ Bool RA3ObjectExtension::warnsOnRadar(const DamageInfo *damageInfo) const
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3ObjectExtension::warnOfAttack(Object *victim, const DamageInfo *damageInfo)
+{
+	const RA3ObjectExtension *its = get( victim );
+	if (its == nullptr)
+		return;
+	if (its->warnsOnRadar( damageInfo ))
+		TheRadar->tryUnderAttackEvent( victim );
+	its->sayHurt( damageInfo );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (7D2310, E1) what protects it, then its body. The push of a blast is a nugget's of its own (778D00), not the damage's. (OpenCNC:
 	* the radar's warning) */
 void RA3ObjectExtension::attemptDamage(DamageInfo *damageInfo)
@@ -306,6 +318,7 @@ void RA3ObjectExtension::die(DamageInfo *damageInfo)
 	obj->handlePartitionCellMaintenance();
 	if (Team *team = obj->getTeam())
 		team->notifyTeamOfObjectDeath();
+	RA3RedAlertManager::died( obj, damageInfo );
 	died( damageInfo );
 
 	const Player *owner = obj->getControllingPlayer();
@@ -358,6 +371,7 @@ void RA3ObjectExtension::scoreOnce(const Object *victim)
 		return;
 
 	loser->getScoreKeeper()->addObjectLost( victim );
+	RA3AIPlayer::noteKill( who->getRelationship( victim ) == ENEMIES && killer != loser ? who : nullptr, victim );
 	if (who->getRelationship( victim ) != ENEMIES)
 	{
 		if (killer != nullptr && victim->isKindOf( KINDOF_BRIDGE_SEGMENT ) && isNew( GGC_LOGIC_ENV("GGC_RA3_SCORE_BRIDGE_OLD") ))

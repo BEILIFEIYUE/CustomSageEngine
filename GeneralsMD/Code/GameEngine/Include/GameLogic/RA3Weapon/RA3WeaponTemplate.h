@@ -206,6 +206,7 @@ public:
 	/// Flags IGNORE_ENCLOSURE_CHECK (the template's +172 bit 11; 7D7B30 E1): its shots at a place pass the domes
 	Bool isRA3IgnoreEnclosure() const { return m_ra3IgnoreEnclosure; }
 	/// (7142D0, E1) what its nuggets would do to that object now, each by its own filters, added up; RA3WeaponEffectNugget::estimateAll
+	void ra3ExpectNuggets(const RA3WeaponHitContext &hit, const Object *victim, ObjectID shot) const;	///< (7147A0) each of its effects is on its way
 	Real ra3EstimateNuggets(const Object *source, const Object *victim, const WeaponBonus &bonus) const;
 	/// OpenCNC (rules 4, result-A package 2 A; R40A-2 / R41B-1, E1 + E2): HoldDuringReload (the template's +297): its unit
 	/// frozen while it reloads (7BDF60; Weapon::reloadWithBonus, AIUpdateInterface::ra3StartFreezeFrom)
@@ -249,6 +250,7 @@ public:
 	Int getRA3VirtualDamage() const { return m_ra3VirtualDamage; }
 	Bool isRA3ContactWeapon() const { return m_ra3ContactWeapon; }
 	Bool isRA3CheckStatusFlagsInRangeChecks() const { return m_ra3CheckStatusFlagsInRangeChecks; }
+	Real getRA3AimAside() const { return m_ra3AimAside; }	///< AimDirection: how far round from its front it aims (712EE0)
 	Bool hasRA3AimDirection() const { return m_ra3HasAimDirection; }
 	const Coord3D& getRA3AimDirection() const { return m_ra3AimDirection; }
 	/// IDA round 14 switch: GGC_RA3_WEAPON14_OLD=1, PER_TARGET / PER_POSITION and FinishAttackOnceStarted as before
@@ -361,6 +363,7 @@ private:
 	Bool m_ra3IgnoresContactPoints = FALSE;
 	Bool m_ra3PlayTargetDeadEva = TRUE;	///< (E272, DEATH_EVA) ShouldPlayTargetDeadEvaEvent (RA3PlayTargetDeadEva)
 	Bool m_ra3CheckStatusFlagsInRangeChecks = TRUE;
+	Real m_ra3AimAside = 0.0f;
 	Bool m_ra3HasAimDirection = FALSE;
 	Coord3D m_ra3AimDirection = {0.0f, 0.0f, 0.0f};
 	Bool m_ra3RevealShroudOnFire = FALSE;	///< RevealShroudOnFire (0x75A5D0 -> 0x6FBA90 -> 0x992EC0)
@@ -403,6 +406,7 @@ private:
 	void logMiss( const Shot &shot, Real dx, Real dy ) const;
 	UnsignedInt strikeShot( const Shot &shot, Bool inflictDamage ) const;
 	void launchShot( const Shot &shot, ObjectID *projectileID ) const;
+	void ra3NoteOnItsWay( const Shot &shot, size_t which, ObjectID projectile ) const;	///< (776A20) which: of its ProjectileNuggets
 	Bool m_ra3TimesGiven = FALSE;
 	Int m_ra3PreAttackPer = 0;				///< (IDA round 14) getRA3PreAttackPer
 	const RA3ObjectFilter *m_combinedAttackFilter = nullptr;	///< getCombinedAttackFilter
@@ -430,7 +434,7 @@ private:
 	Bool m_ra3ContactWeapon = FALSE;		///< (f3d) isRA3ContactWeapon
 	AudioEventRTS m_ra3FiringLoopSound;
 	Bool m_ra3FiringLoopSoundStopsOnReload;
-	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,
+	void launchRA3Projectiles( const Shot &shot, const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,
 		WeaponSlotType wslot, Int specificBarrelToUse, const Object *victimObj ) const;
 
 protected:
@@ -482,7 +486,10 @@ public:
 	/// (78E360, E1: each object has its own records) the ones due are set aside, then each object gets its own in the order they were made, last
 	/// those of the kinds that fix no victims. All inside one step of a frame: nothing of it is saved
 	void ra3TakeDueRecords( UnsignedInt now );
-	void ra3DeliverRecordsTo( const Object *victim );
+	/// those made after the `after`th thing kept (0: from the first) and up to the `upTo`th
+	void ra3DeliverRecordsTo( const Object *victim, UnsignedInt after = 0, UnsignedInt upTo = 0xFFFFFFFF );
+	/// the number of the next thing kept for an object: a record's, or a kill's (RA3ObjectExtension::killNow)
+	UnsignedInt ra3TakeOrder() { return ++m_ra3LastOrder; }
 	void ra3DeliverOtherRecords();
 	/// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b TW1) while one is alive the next weapon createAndFireTempWeapon /
 	/// createAndForceFireTempWeapon makes is a state weapon (StrafeAreaUpdate's: 6FE970 makes it in the original, it draws), that one only
@@ -552,6 +559,7 @@ private:
 		Bool m_ra3Record = FALSE;	///< OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE) delivered by ra3DeliverRecords (F+T+1)
 		const RA3WeaponEffectNugget *m_ra3Nugget = nullptr;	///< that nugget's alone (not owned), else the weapon's whole damage
 		UnsignedInt m_ra3HitFrame = 0;	///< (E222, DELAY_RECORD) the hit's frame F
+		UnsignedInt m_ra3Order = 0;		///< ra3TakeOrder; 0: from a save without them, before all others
 		Bool m_ra3Forced = FALSE;	///< (rules 4, GGC_RA3_FORCE_ATTACK_FRIEND_OLD: 0x790D80 -> 0x6FB7D0) force-attack flag at shot/detonation
 	};
 
@@ -559,6 +567,7 @@ private:
 
 	std::list<DelayedDamage> m_delayed;
 	std::list<DelayedDamage> m_due;		///< ra3TakeDueRecords'
+	UnsignedInt m_ra3LastOrder = 0;
 };
 
 extern RA3WeaponTemplateStore *TheRA3WeaponStore;

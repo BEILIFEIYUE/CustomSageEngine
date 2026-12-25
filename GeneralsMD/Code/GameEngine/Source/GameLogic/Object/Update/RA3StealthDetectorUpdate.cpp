@@ -141,10 +141,21 @@ UpdateSleepTime RA3StealthDetectorUpdate::scan()
 {
 	const RA3StealthDetectorUpdateModuleData *data = getRA3StealthDetectorUpdateModuleData();
 	Object *self = getObject();
-	if (self->isEffectivelyDead() || self->testStatus(OBJECT_STATUS_SOLD) || RA3WeaponStatuses::isOn(self, "CLONED"))
+	// (in 774B20's order) a clone finds nothing, ever; a phantom building waits, though it counts as dead; the dead stop; one that is being
+	// built waits, though it is sold; the sold stop. GGC_RA3_DETECT_ORDER_OLD=1: the dead and the sold first
+	const char *orderOld = GGC_LOGIC_ENV("GGC_RA3_DETECT_ORDER_OLD");
+	const Bool endedFirst = orderOld != nullptr && orderOld[0] == '1';
+	const Bool dead = self->isEffectivelyDead(), sold = self->testStatus(OBJECT_STATUS_SOLD);
+	if (RA3WeaponStatuses::isOn(self, "CLONED") || (endedFirst && (dead || sold)))
 		return UPDATE_SLEEP_FOREVER;
-	if (self->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || RA3WeaponStatuses::isOn(self, "PHANTOM_STRUCTURE"))
+	if (RA3WeaponStatuses::isOn(self, "PHANTOM_STRUCTURE"))
 		return UPDATE_SLEEP_NONE;
+	if (dead)
+		return UPDATE_SLEEP_FOREVER;
+	if (self->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return UPDATE_SLEEP_NONE;
+	if (sold)
+		return UPDATE_SLEEP_FOREVER;
 
 	const UnsignedInt period = data->m_updateRate > 0 ? data->m_updateRate : 1;
 	const UnsignedInt sleep = m_drowsy ? 4 * period : period;

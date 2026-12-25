@@ -155,7 +155,11 @@ private:
 	Real m_sideDamageScalar;
 	Real m_rearDamageScalar;
 	Real m_flankedPenalty;
+	enum { WHOLE, SIDE, REAR };
+	Real m_rawScalars[3] = { 1.0f, 1.0f, 1.0f };	///< DamageScalar, SideDamageScalar, RearDamageScalar as the data has them
 	std::vector<Entry> m_entries;
+	static Bool rawOn();
+	static Bool sidesOn();
 };
 
 class RA3Armor
@@ -212,7 +216,6 @@ private:
 	struct TemplateArmorTable
 	{
 		RA3ArmorTemplateSetVector sets;
-		mutable RA3ArmorTemplateSetFinder finder;
 	};
 
 	std::map<NameKeyType, RA3ArmorTemplate> m_templates;

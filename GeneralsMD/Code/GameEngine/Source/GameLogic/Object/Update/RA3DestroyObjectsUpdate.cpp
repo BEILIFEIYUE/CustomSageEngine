@@ -146,7 +146,7 @@ UpdateSleepTime RA3DestroyObjectsUpdate::update()
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *found = iter->first(); found != nullptr; found = iter->next())
 	{
-		if (found->isDestroyed() || (found == obj && !centres))
+		if (found->isDestroyed() || (found == obj && !centres) || (centres && found->isEffectivelyDead()))	// (6DE800 E1: the living alone)
 			continue;
 		if (d->m_filter.matches(found, obj))
 			TheGameLogic->destroyObject(found);

@@ -109,8 +109,15 @@ struct SweepPlan
 	}
 };
 
-/** How far ahead of a swimmer the water ends, 0 when it does not or it can leave the water. Not in 7B9A90 / 7B98E0 / 7AB180: kept for
-	playtest item 33 (GGC_RA3_WATER_ANTIMASK_SWEEP_OLD) */
+/// GGC_RA3_SONAR_SHORE_OLD=1: the stepped sweep stops at the shore, when GGC_RA3_WATER_ANTIMASK_SWEEP_OLD does not say otherwise, as before.
+/// 1.12 has no such stop anywhere on its way (7B9A90, 70EA00, 7AB180, 7B98E0, 79F9F0, 790D80, 75A5D0 and the damage nugget, E1)
+Bool ra3StepsStopAtShore()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SONAR_SHORE_OLD");
+	return old != nullptr && old[0] == '1' && ra3WaterSweepShoreStopOn();
+}
+
+/** How far ahead of a swimmer the water ends, 0 when it does not or it can leave the water (ra3StepsStopAtShore) */
 Real shoreAhead(const Object *caster, const Coord3D &from, const Coord3D &dir, Real length)
 {
 	const AIUpdateInterface *ai = caster->getAI();
@@ -223,7 +230,7 @@ void RA3LinearDamageUpdate::startSteps(const Coord3D &at, UnsignedInt lifetime)
 	m_startFrame = TheGameLogic->getFrame();
 	m_endFrame = m_startFrame + SweepPlan(d, lifetime).span;
 	m_done = 0.0f;
-	m_maxBlockDist = ra3WaterSweepShoreStopOn() ? shoreAhead(getObject(), m_origin, m_dir, d->m_length) : 0.0f;
+	m_maxBlockDist = ra3StepsStopAtShore() ? shoreAhead(getObject(), m_origin, m_dir, d->m_length) : 0.0f;
 	m_hit.clear();
 	strikePoint(0.0f);
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);

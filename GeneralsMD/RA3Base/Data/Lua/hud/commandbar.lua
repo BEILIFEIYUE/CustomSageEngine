@@ -523,10 +523,16 @@ local function number(k, id)
   local n = order.of[id]
   if not n then
     local carried = s.carry[id]
-    n = carried and carried[k]
+    -- (AA9A90, E1) what its ProductionUpdateInfo has, saved with it, first; the counter goes on after it
+    n = game.tabPlace and game.tabPlace(id, k) or carried and carried[k]
     if not n then
       order.counter = order.counter + 1
       n = order.counter
+    elseif n > order.counter then
+      order.counter = n
+    end
+    if game.tabPlace then
+      game.tabPlace(id, k, n)
     end
     order.of[id] = n
   end

@@ -120,6 +120,10 @@ public:
 	/// (777400) a throw by a velocity, distance a frame, of an object whose physics carries it: 771420. FALSE: it has no such
 	/// physics, or a projectile module moves it
 	static Bool ra3Throw(Object *obj, const Coord3D &v);
+	/// (7CDEB0: +228, by 7D3E80 before it is thrown out) FREEFALL and an AIRBORNE_TARGET from now on; at the end of its curve it is told to come
+	/// down by parachute. FALSE: its AI has no such state, whoever threw it takes it down
+	Bool ra3SetUnderChute();
+	void ra3NotUnderChute();	///< (7D2150: its +228 off)
 	/// the current locomotor's speed, distance a frame, 0 or more (AI +540 -> +56, as 7BF320 and 7B6A00 read it)
 	static Real ra3CarrierSpeed(const Object *obj);
 	/// (6DDA50) its locomotor's speed is above that

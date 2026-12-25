@@ -13,9 +13,18 @@ ai p2: hard
 faction: Allies Soviet
 0: find cy SovietConstructionYard at 0 0
 0: money 30000 enemy
-9000: cy health 60
-9090: expect objects SovietMCV >= 1
-9090: expect objects SovietConstructionYard = 0
+# (2026-12-25, 8B11E0, 7188A0, E1: under attack for more than ConyardInDangerEmergencyUnderAttackTime = 5 s, each hit counting for 3 s, and below
+# 70%: one hit is not enough. GGC_RA3_AI_EMERGENCY_OLD=1: packed up at the first)
+9000: ifr4old GGC_RA3_AI_EMERGENCY_OLD cy health 60
+9090: ifr4old GGC_RA3_AI_EMERGENCY_OLD expect objects SovietMCV >= 1
+9090: ifr4old GGC_RA3_AI_EMERGENCY_OLD expect objects SovietConstructionYard = 0
+9000: ifr4new GGC_RA3_AI_EMERGENCY_OLD cy health 65
+9060: ifr4new GGC_RA3_AI_EMERGENCY_OLD cy health 62
+9090: ifr4new GGC_RA3_AI_EMERGENCY_OLD expect objects SovietConstructionYard = 1
+9120: ifr4new GGC_RA3_AI_EMERGENCY_OLD cy health 59
+9180: ifr4new GGC_RA3_AI_EMERGENCY_OLD cy health 56
+9400: ifr4new GGC_RA3_AI_EMERGENCY_OLD expect objects SovietMCV >= 1
+9400: ifr4new GGC_RA3_AI_EMERGENCY_OLD expect objects SovietConstructionYard = 0
 12600: expect objects SovietConstructionYard >= 1
 12601: find cy2 SovietConstructionYard at 0 0
 12602: cy2 kill

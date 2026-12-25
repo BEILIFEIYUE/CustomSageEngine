@@ -649,6 +649,25 @@ void RA3ToggleAbilityUpdate::ra3FlowCallOffFor( Object *obj, UnsignedInt powerID
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (745030, 7CBA40, E1) the first toggle of an object that is put into a container goes to its first state: no packing, no order kept, as one
+	* that comes out of a spider hole. GGC_RA3_TOGGLE_ENTER_OLD=1: it stays as it is */
+void RA3ToggleAbilityUpdate::entered( Object *obj )
+{
+	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
+	if (!RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_TOGGLE_ENTER_OLD") ))
+		return;
+	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		RA3ToggleAbilityUpdate *toggle = static_cast<RA3ToggleAbilityUpdate *>(*m);
+		if (toggle->m_state != 0 && !toggle->getRA3ToggleAbilityUpdateModuleData()->m_states.empty())
+			toggle->switchTo( 0 );
+		return;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E187 12-07, the damage package: NBM-7): see the header */
 Bool RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze( Object *obj )
 {

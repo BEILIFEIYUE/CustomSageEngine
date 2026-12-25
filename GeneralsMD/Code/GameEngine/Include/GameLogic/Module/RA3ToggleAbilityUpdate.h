@@ -138,6 +138,8 @@ public:
 	/// weapons are made (Object::initObject), not at onObjectCreated. Not with "loadclips" (TEST-ONLY). GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1:
 	/// nothing here (onObjectCreated's, before the weapons), as before
 	static void ra3BirthReload( Object *obj );
+	/// (745030) put into a container: its toggle is back in its first state at once
+	static void entered( Object *obj );
 	static Bool ra3BirthReloadOn();	///< (E203) rules 4 unless GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1
 
 private:

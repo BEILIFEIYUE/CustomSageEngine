@@ -19,6 +19,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3SuckUpObjectsUpdate.h"
+#include "Common/SageGame.h"
 #include "GameLogic/Module/RA3StoreTemplateIDBehavior.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
@@ -250,6 +251,72 @@ void RA3SuckUpObjectsUpdate::release()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_SUCK_STEPS_OLD=1: all let go when its time is over, taken by their bounding circles, as before
+static Bool ra3SuckStepsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUCK_STEPS_OLD");
+	return RA3PhysicsBehavior::ra3NewUpdate() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// the ground, or a bridge over it, under a point however high
+static Real highestUnder(const Coord3D &p)
+{
+	Coord3D sky = p;
+	sky.z = 10000.0f;
+	return TheTerrainLogic->getLayerHeight(p.x, p.y, TheTerrainLogic->getHighestLayerForDestination(&sky), nullptr, true);
+}
+
+/** (7CF340, 759360 E1) whatever it was disabled by is over; it falls freely, is LIFTED_INTO_AIR, and its physics takes it, tumbling, along a
+	curve to the satellite's place with its top 1.25 DeathHeight up */
+void RA3SuckUpObjectsUpdate::take(Object *victim)
+{
+	const RA3SuckUpObjectsUpdateModuleData *d = getRA3SuckUpObjectsUpdateModuleData();
+	m_held.push_back(victim->getID());
+	for (Int type = 0; type < DISABLED_COUNT; ++type)
+		if (victim->isDisabledByType((DisabledType)type))
+			victim->clearDisabled((DisabledType)type);
+	RA3WeaponStatuses::set(victim, "LIFTED_INTO_AIR", TRUE);
+	victim->setDisabled(DISABLED_FREEFALL);
+	if (RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(victim))
+	{
+		const Coord3D to = *getObject()->getPosition();
+		physics->ra3SetTumble(TRUE);
+		physics->ra3LaunchCurve(to, highestUnder(to) + 1.25f * d->m_deathHeight, d->m_liftVelocity);
+	}
+}
+
+/** (7D7450 E1) for Duration it takes who comes within Radius, centre to centre; after that it takes nobody new, but goes on with those it
+	has: one that is DeathHeight over what is under it is stored and gone */
+UpdateSleepTime RA3SuckUpObjectsUpdate::liftStep()
+{
+	const RA3SuckUpObjectsUpdateModuleData *d = getRA3SuckUpObjectsUpdateModuleData();
+	Object *obj = getObject();
+	if (TheGameLogic->getFrame() < m_end)
+	{
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_CENTER_2D);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *close = iter->first(); close != nullptr; close = iter->next())
+			if (close != obj && !close->isEffectivelyDead() && close->isOffMap() == obj->isOffMap() && d->m_filter.matches(close, obj) &&
+				!hasHeld(m_held, close->getID()))
+				take(close);
+	}
+	const std::vector<ObjectID> held = m_held;
+	for (const ObjectID id : held)
+	{
+		Object *up = TheGameLogic->findObjectByID(id);
+		if (up == nullptr || up->isEffectivelyDead())
+			continue;
+		const Coord3D at = *up->getPosition();
+		if (at.z < highestUnder(at) + d->m_deathHeight)
+			continue;
+		m_held.erase(std::remove(m_held.begin(), m_held.end(), id), m_held.end());
+		ra3StoreSucked(obj, up);
+		ra3SuckDone(up);
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 {
 	const RA3SuckUpObjectsUpdateModuleData *d = getRA3SuckUpObjectsUpdateModuleData();
@@ -257,6 +324,8 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_start)
 		return UPDATE_SLEEP(m_start - now);
+	if (ra3SuckStepsOn())
+		return liftStep();
 	if (obj->isEffectivelyDead() || now >= m_end)
 	{
 		release();

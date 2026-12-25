@@ -48,6 +48,7 @@
 #include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
@@ -471,6 +472,8 @@ void RA3WeaponStatuses::ra3LeechQueue(Object *obj, const DamageInfoInput &in, Un
 	RA3LeechHit hit;
 	hit.due = due;
 	hit.in = in;
+	if (TheRA3WeaponStore)
+		hit.place = TheRA3WeaponStore->ra3TakeOrder();
 	ws->m_ra3LeechHits.push_back(hit);
 	ws->registerActive();
 }
@@ -488,11 +491,43 @@ void RA3WeaponStatuses::ra3LeechDeliver(UnsignedInt now)
 		}
 		++i;
 	}
-	static const bool log = getenv("GGC_RA3_ATTACH_LOG") && getenv("GGC_RA3_ATTACH_LOG")[0] == '1';
 	for (const DamageInfoInput &in : due)
+		ra3LeechDeal(in, now);
+}
+
+/*static*/ void RA3WeaponStatuses::ra3DueLeeched(const Object *obj, UnsignedInt now, std::vector<UnsignedInt> &places)
+{
+	if (const RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj))
+		for (const RA3LeechHit &hit : ws->m_ra3LeechHits)
+			if (hit.due <= now)
+				places.push_back(hit.place);
+}
+
+/*static*/ void RA3WeaponStatuses::ra3LeechDeliverOne(Object *obj, UnsignedInt place, UnsignedInt now)
+{
+	RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj);
+	if (!ws)
+		return;
+	std::vector<DamageInfoInput> dealt;
+	std::vector<RA3LeechHit> &hits = ws->m_ra3LeechHits;
+	for (size_t i = 0; i < hits.size();)
+		if (hits[i].place == place && hits[i].due <= now)
+		{
+			dealt.push_back(hits[i].in);
+			hits.erase(hits.begin() + i);
+		}
+		else
+			++i;
+	for (const DamageInfoInput &in : dealt)
+		ws->ra3LeechDeal(in, now);
+}
+
+void RA3WeaponStatuses::ra3LeechDeal(const DamageInfoInput &in, UnsignedInt now)
+{
+	static const bool log = getenv("GGC_RA3_ATTACH_LOG") && getenv("GGC_RA3_ATTACH_LOG")[0] == '1';
 	{
 		if (!m_obj || m_obj->isDestroyed())
-			break;
+			return;
 		DamageInfo hit;
 		hit.in = in;
 		const Real before = m_obj->getBodyModule() ? m_obj->getBodyModule()->getHealth() : 0.0f;
@@ -545,6 +580,17 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 	else
 		RA3ObjectExtension::refreshNativeWeaponSet(obj);
 	return index >= 0 || slot >= 0;
+}
+
+void RA3WeaponStatuses::takeAllOff(Object *obj)
+{
+	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
+	if (ws == nullptr)
+		return;
+	for (Int i = 0; i < STATUS_WORDS * 32; ++i)
+		if ((ws->m_on[i >> 5] & (1u << (i & 31))) != 0)
+			if (const char *name = statusNameOf(i))
+				set(obj, name, FALSE);
 }
 
 void RA3WeaponStatuses::setRA3PowersOnlyLow(Object *obj, Bool low)
@@ -714,7 +760,7 @@ Bool RA3WeaponStatuses::setTimedStatus(Object *obj, Int index, UnsignedInt from,
 
 void RA3WeaponStatuses::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 3;	// 3: its InvisibilityManager's record
+	XferVersion currentVersion = 4;	// 3: its InvisibilityManager's record; 4: the leeched hits' places
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	for (Int i = 0; i < STATUS_WORDS; ++i)
@@ -770,6 +816,8 @@ void RA3WeaponStatuses::xfer(Xfer *xfer)
 		{
 			xfer->xferUnsignedInt(&h.due);
 			xfer->xferSnapshot(&h.in);
+			if (version >= 4)
+				xfer->xferUnsignedInt(&h.place);
 		}
 	}
 	if (version >= 2)

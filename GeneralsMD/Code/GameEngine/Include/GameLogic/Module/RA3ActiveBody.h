@@ -135,6 +135,29 @@ public:
 	static void playGroundDamageFX( Int fxType, Real amount, const Object *source, const Coord3D &pos );
 	static void applyStructureRubbleTransition( Object *obj );
 
+	/** VIRTUAL_DAMAGE: the hits on their way here from weapons with VirtualDamage, so that no more shots go at one that will be dead (765270,
+		765360, 74DB90, 74DB30, 74DC10, E1 + E2). A projectile sent at it adds one for each damage of its warhead (776A20, 776950); a hit takes
+		one of the same shooter off, that of its projectile or of its size (765190); one that begins to attack it takes its own off
+		(7F4930); ten seconds take off any. GGC_RA3_VIRTUAL_DAMAGE_OLD=1: none are kept */
+	static RA3ActiveBody *ra3Of( const Object *obj );
+	static Bool ra3VirtualDamageOn();
+	void ra3ExpectHit( ObjectID shot, const DamageInfoInput &hit );
+	/// whether what is on its way kills it: from that one alone, or from everybody (SHARE)
+	Bool ra3IsAsGoodAsDead( ObjectID by, Bool fromAll );
+	void ra3ForgetHitsOf( ObjectID by );
+
+	/// KILL_NOTICE (75B330, 7D2310; E1): while one lives, a hit that lands leaves its shooter here to be told of the death, whoever brings it.
+	/// GGC_RA3_KILL_NOTICE_OLD=1: told only of what that hit itself kills
+	class TellOfDeath
+	{
+	public:
+		explicit TellOfDeath( ObjectID shooter ) : m_outer( s_tellOfDeath ) { s_tellOfDeath = shooter; }
+		~TellOfDeath() { s_tellOfDeath = m_outer; }
+	private:
+		ObjectID m_outer;
+	};
+	static Bool ra3KillNoticeOn();
+
 protected:
 	/// what is left of `amount` for its health (CC3ShieldBody: its shield takes some first)
 	virtual Real absorbDamage( const DamageInfo * /*damageInfo*/, Real amount ) { return amount; }
@@ -166,5 +189,18 @@ private:
 	RA3ArmorSetFlags m_curArmorSetFlags;
 	mutable const RA3ArmorTemplateSet *m_curArmorSet;
 	mutable RA3Armor m_curArmor;
+	struct OnItsWay
+	{
+		ObjectID by;
+		ObjectID shot;
+		Real amount;
+		UnsignedInt goneAt;
+	};
+	void ra3DropDueHits();
+	void ra3SettleHit( Real delta );
+	std::vector<OnItsWay> m_ra3OnItsWay;
+	const DamageInfo *m_ra3HitNow = nullptr;	///< the one that changes its health now
+	ObjectID m_ra3TellDeathTo = INVALID_ID;
+	static ObjectID s_tellOfDeath;
 	mutable Bool m_armorValid;	///< (+284) the flags are the same since it was looked for
 };

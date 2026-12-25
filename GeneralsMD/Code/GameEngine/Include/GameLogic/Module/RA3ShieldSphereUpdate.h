@@ -109,6 +109,17 @@ public:
 	static Bool ra3RegisterShot(const Object *projectile);
 	/// 7D2310's protector list: the shields (73EAE0) and black hole armors (770CC0) protecting the victim; TRUE: the damage is not done
 	static Bool ra3Protect(Object *victim, DamageInfo *damage);
+	/// (75B330, for 73EAE0's last question) while one lives, the damage dealt is that of a blast this wide, measured this way
+	/// (PartitionFilterTestType); 0: none
+	class Blast
+	{
+	public:
+		Blast( Real radius, Int testType ) : m_outerRadius( s_blastRadius ), m_outerType( s_blastType ) { s_blastRadius = radius; s_blastType = testType; }
+		~Blast() { s_blastRadius = m_outerRadius; s_blastType = m_outerType; }
+	private:
+		Real m_outerRadius;
+		Int m_outerType;
+	};
 
 	// RA3SpecialPowerUpdateInterface
 	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
@@ -157,6 +168,10 @@ private:
 	void ra3Scan();				///< 7731D0: the ones it protects now
 	void ra3DropProtected();	///< 73E9F0: all of them let go
 	Bool ra3Absorb(const Object *victim, DamageInfo *damage, ObjectID shot, Bool shotHitShield);	///< 73EAE0
+	static Bool ra3StopsShortOfOwner( const Object *shot );		///< the blast of a shot a shield caught does not reach that shield's owner
+	static ObjectID s_caughtFor;		///< whose shield has caught the shot that goes off now
+	static Real s_blastRadius;
+	static Int s_blastType;
 	static void ra3SweepShot(Object *shot, RA3ProjectileUpdate *proj, RA3BezierProjectileUpdate *bezier);	///< 772C40
 
 	UnsignedInt m_started;

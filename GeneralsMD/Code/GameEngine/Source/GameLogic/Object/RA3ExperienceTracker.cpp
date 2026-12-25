@@ -459,6 +459,11 @@ void RA3ExperienceTracker::setMinVeterancyLevel(VeterancyLevel newLevel, Bool pr
 		setMinVeterancyLevelOld(newLevel, provideFeedback);
 		return;
 	}
+	if (risesByRanks() && floatXPOn())
+	{
+		gainRanks((Int)newLevel + 1 - m_currentRank, FALSE, provideFeedback);
+		return;
+	}
 	const Int cap = computeVetLevelCap();
 	const Int level = cap >= 0 && (Int)newLevel > cap ? cap : (Int)newLevel;
 	if (m_currentRank > level || !isTrainable())
@@ -490,8 +495,28 @@ void RA3ExperienceTracker::setVeterancyLevel(VeterancyLevel newLevel, Bool provi
 
 //-------------------------------------------------------------------------------------------------
 /// (75C200, 4F7680, E1) the points it lacks for so many ranks more, as many as there are. FALSE: it has the highest
+/// (75C200, 4F7680, E1) so many times the points it lacks for its next rank, until there is none. They go where all its points go: to its
+/// sink, if it has one, and then its own rank stays. FALSE: there was no next rank
+Bool RA3ExperienceTracker::gainRanks(Int ranks, Bool canScaleForBonus, Bool provideFeedback)
+{
+	Bool any = FALSE;
+	for (; ranks > 0 && canGainExpForLevel(1); --ranks)
+	{
+		const Int lacks = getRequiredExperienceForLevel(m_currentRank) - m_currentExperience;
+		if (lacks <= 0)
+			break;
+		addExperienceFloat((Real)lacks, canScaleForBonus, provideFeedback);
+		any = TRUE;
+	}
+	return any;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_RANK_STEPS_OLD=1 (and Command & Conquer 3): all of it at once
 Bool RA3ExperienceTracker::gainExpForLevel(Int levelsToGain, Bool canScaleForBonus)
 {
+	if (risesByRanks() && floatXPOn())
+		return gainRanks(levelsToGain, canScaleForBonus, TRUE);
 	if (!canGainExpForLevel(levelsToGain))
 		return FALSE;
 	const Int cap = computeVetLevelCap();
@@ -605,7 +630,7 @@ Bool RA3ExperienceTracker::isAtMaxRank() const
 //-------------------------------------------------------------------------------------------------
 /// (743920, E1) points for whoever receives them, by his own scalar too unless told not to, if he is trainable and not at the rank a
 /// script lets him have
-void RA3ExperienceTracker::addExperienceFloat(Real experienceGain, Bool canScaleForBonus)
+void RA3ExperienceTracker::addExperienceFloat(Real experienceGain, Bool canScaleForBonus, Bool provideFeedback)
 {
 	if (!risesByRanks())
 	{
@@ -618,7 +643,7 @@ void RA3ExperienceTracker::addExperienceFloat(Real experienceGain, Bool canScale
 		return;
 	who->m_currentExperienceFloat += canScaleForBonus ? gain * who->m_experienceScalar : gain;
 	who->m_currentExperience = (Int)who->m_currentExperienceFloat;
-	who->rise(TRUE);
+	who->rise(provideFeedback || who != this);		// (handed on: always shown)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -663,7 +688,7 @@ void RA3ExperienceTracker::setExperienceAndRaiseLevel(Int experience)
 		return;
 	who->m_currentExperience = experience;
 	who->m_currentExperienceFloat = (Real)experience;
-	who->rise(FALSE);
+	who->rise(TRUE);		// (+64, set by 7C1C90; only 7BF320 turns it off, for what an object that is made copies from its maker)
 }
 
 //-------------------------------------------------------------------------------------------------

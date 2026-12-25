@@ -311,24 +311,31 @@ void RA3PlayerTechManager::setTechDisabled(const RA3PlayerTech *tech, Bool disab
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_PURCHASE_TECH_OLD=1, and the other games: one that costs nothing is not for sale; an order for one he has already, or one a script has
+/// closed, does nothing
+static Bool sellsAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PURCHASE_TECH_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/// (886540, E1) what the computer asks before it wants one, and our interface
 Bool RA3PlayerTechManager::canPurchaseTech(const RA3PlayerTech *tech) const
 {
-	// Retail IDA 0x00886540: cost > 0 && cost <= techPoints && !hasTech && hasPrerequisites && !isDisabled
-	if (!tech)
+	if (tech == nullptr || hasTech(tech) || isTechDisabled(tech) || !hasPrerequisites(tech))
 		return FALSE;
-	const UnsignedInt cost = tech->getTechPointsRequired();
-	if (cost == 0 || (Int)cost > m_techPoints)
-		return FALSE;
-	if (hasTech(tech) || isTechDisabled(tech) || !hasPrerequisites(tech))
-		return FALSE;
-	return TRUE;
+	const Int cost = (Int)tech->getTechPointsRequired();
+	return cost <= m_techPoints && (cost != 0 || sellsAsOriginal());
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (8543B0, E1) the order itself only asks for what it depends on and for the points: they go also for one he has already (two orders in one
+/// frame: a bug of the original's, kept)
 Bool RA3PlayerTechManager::purchaseTech(const RA3PlayerTech *tech)
 {
-	// Retail IDA 0x008543B0: deduct points and grantTech (no ZH AcademyStats side effects!)
-	if (!canPurchaseTech(tech))
+	const Bool sells = sellsAsOriginal() ? tech != nullptr && hasPrerequisites(tech) && (Int)tech->getTechPointsRequired() <= m_techPoints
+		: canPurchaseTech(tech);
+	if (!sells)
 		return FALSE;
 	addTechPoints(-(Int)tech->getTechPointsRequired());
 	return grantTech(tech, TRUE);
@@ -475,7 +482,8 @@ static Bool lossUndoesModules()
 }
 
 /** (84D7C0, 84A320, E1) in production, or complete: then it is no longer in production and his objects' modules are told, again when he
-	* had it already. (The announcement: RA3Eva::playRA3Upgrade) */
+	* had it already. (Not here: who hears that somebody has it now or has lost it, the template's six ...GainsUpgrade / ...LosesUpgradeEvaEvent,
+	* 84A320, 84A400; the data has none, E2) */
 void RA3PlayerTechManager::addUpgrade(const RA3UpgradeTemplate *upg, RA3UpgradeStatusType status)
 {
 	if (upg == nullptr)
@@ -499,7 +507,7 @@ void RA3PlayerTechManager::addUpgrade(const RA3UpgradeTemplate *upg, RA3UpgradeS
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (84A4E0, 84A400 -> 83F240 -> 75D4B0, E1) out of both sets; when it was complete, each of his objects loses it: the modules it had set
+/** (84A4E0, 84A400 -> 83F240 -> 75D4B0, E1) out of both sets; when it was complete, or is one of the objects' own, each of his objects loses it: the modules it had set
 	* off are undone, but the permanent ones (RA3ObjectExtension::removeUpgrade) */
 void RA3PlayerTechManager::removeUpgrade(const RA3UpgradeTemplate *upg)
 {
@@ -510,7 +518,7 @@ void RA3PlayerTechManager::removeUpgrade(const RA3UpgradeTemplate *upg)
 	m_completedUpgrades.clear(upg->getUpgradeMask());
 	takeOut(m_inProgressUpgradeList, upg);
 	takeOut(m_completedUpgradeList, upg);
-	if (!had)
+	if (!had && !(lossUndoesModules() && upg->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT))
 		return;
 	if (lossUndoesModules())
 		tellObjects(m_owner, [upg](Object *obj) { RA3ObjectExtension::removeUpgrade(obj, upg); });
@@ -656,6 +664,8 @@ void RA3PlayerTechManager::update()
 
 	// Per-frame shared special-power timer maintenance (0x006E40E0)
 	updateSharedPowerTimers();
+	if (RA3RedAlertManager *alert = RA3Player::of(m_owner)->getRA3RedAlertManager())
+		alert->update();		// (859D50: before the rank points)
 
 	// Per-second threat decay, RedAlert building damage, and TechRank point accumulation
 	if (TheGameLogic->getFrame() == 0 || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)

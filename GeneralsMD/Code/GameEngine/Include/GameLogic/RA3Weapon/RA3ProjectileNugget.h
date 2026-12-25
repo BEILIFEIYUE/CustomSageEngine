@@ -33,6 +33,7 @@ public:
 	virtual Say sayAbout(const Object *victim, const Object *source, Int depth) const override;
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
 	virtual Real estimate(const RA3WeaponHitContext &hit, const Object *victim) const override;
+	virtual void expect(const RA3WeaponHitContext &hit, const Object *victim, ObjectID shot) const override;	///< its warhead's do
 	
 	AsciiString m_weaponName;	///< WarheadTemplate
 

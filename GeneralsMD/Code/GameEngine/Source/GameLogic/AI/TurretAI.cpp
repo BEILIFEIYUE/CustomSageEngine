@@ -52,7 +52,7 @@ TurretAI::TurretAI(Object* owner, const TurretAIData* data, WhichTurretType tur)
 	m_target(TARGET_NONE),
 	m_enabled(!data->m_initiallyDisabled)
 {
-	if (m_data->m_turretWeaponSlots == 0)
+	if (m_data->m_turretWeaponSlots == 0 && !m_data->mayHoldNoWeapon())
 	{
 		DEBUG_CRASH(("TurretAI MUST specify controlled weapon slots!"));
 		throw INI_INVALID_DATA;

@@ -108,6 +108,7 @@ public:
 	const AsciiString &getStartingBuilding() const { return m_startingBuilding; }
 	const AsciiString &getSpellBookSP() const { return m_spellBookSP; }
 	const AsciiString &getSpellBookMP() const { return m_spellBookMP; }
+	const AsciiString &getParachuteOCL() const { return m_parachuteOCL; }		///< +92 (7F40D0)
 	const AsciiString &getSpellBookForMode(Bool isSinglePlayerCampaign) const;
 
 	const AsciiString &getUnattachedMpBeaconTemplate() const { return m_unattachedMpBeaconTemplate; }
@@ -155,6 +156,7 @@ private:
 	AsciiString m_startingBuilding;
 	AsciiString m_spellBookSP;
 	AsciiString m_spellBookMP;
+	AsciiString m_parachuteOCL;
 	AsciiString m_unattachedMpBeaconTemplate;
 	AsciiString m_attachedMpBeaconTemplate;
 	UnsignedInt m_maxMpBeacons;

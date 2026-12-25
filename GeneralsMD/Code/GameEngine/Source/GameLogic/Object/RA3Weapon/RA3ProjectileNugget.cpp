@@ -86,6 +86,12 @@ Real RA3ProjectileNugget::estimate(const RA3WeaponHitContext &hit, const Object 
 	return its != nullptr ? its->ra3EstimateNuggets(TheGameLogic->findObjectByID(hit.sourceID), victim, *hit.bonus) : 0.0f;
 }
 
+void RA3ProjectileNugget::expect(const RA3WeaponHitContext &hit, const Object *victim, ObjectID shot) const
+{
+	if (const RA3WeaponTemplate *its = m_weaponName.isNotEmpty() && hit.warheadDepth < MAX_WARHEAD_DEPTH ? warhead() : nullptr)
+		its->ra3ExpectNuggets(hit, victim, shot);
+}
+
 RA3ProjectileNugget::Say RA3ProjectileNugget::sayAbout(const Object *victim, const Object *source, Int depth) const
 {
 	if (byFilter(m_specialObjectFilter, victim, source) == SAY_REFUSES)

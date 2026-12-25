@@ -91,6 +91,12 @@ bool RA3FXPlayContext::isOnWater() const
 	return onWater == 1;
 }
 
+bool RA3FXPlayContext::isOnObject() const
+{
+	return primary != nullptr && where != nullptr && where->t[0] == primary->getPosition()->x && where->t[1] == primary->getPosition()->y &&
+		where->t[2] == primary->getPosition()->z;
+}
+
 namespace RA3FXUtil
 {
 
@@ -352,7 +358,17 @@ bool RA3FXNugget::passesFilter(const RA3FXPlayContext &ctx) const
 
 	if (const Object *secondaryObj = ctx.secondaryObj)
 	{
-		if (m_hasReqSecondaryMC || m_hasExclSecondaryMC)
+		// (520CC9 - 520D18, E2) the other object is asked for the source's two lists again, never for its own: the original's bug, kept.
+		// GGC_RA3_FX_FILTER_OLD=1 (drawing and sound only): for its own
+		static const bool filterOld = getenv("GGC_RA3_FX_FILTER_OLD") && getenv("GGC_RA3_FX_FILTER_OLD")[0] == '1';
+		if (!filterOld && Sage::isRedAlert3Family())
+		{
+			const Drawable *draw = secondaryObj->getDrawable();
+			const ModelConditionFlags &cur = draw ? draw->getModelConditionFlags() : s_emptyMC;
+			if ((m_hasReqSourceMC && !cur.testForAll(m_reqSourceMC)) || (m_hasExclSourceMC && cur.anyIntersectionWith(m_exclSourceMC)))
+				return false;
+		}
+		else if (m_hasReqSecondaryMC || m_hasExclSecondaryMC)
 		{
 			const Drawable *draw = secondaryObj->getDrawable();
 			const ModelConditionFlags &cur = draw ? draw->getModelConditionFlags() : s_emptyMC;

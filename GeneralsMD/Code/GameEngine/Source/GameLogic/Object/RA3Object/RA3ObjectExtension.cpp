@@ -1444,6 +1444,7 @@ void RA3ObjectExtension::diedModules(const DamageInfo *damageInfo)
 	// (Route 1 Batch R1-3, GGC_RA3_ATTACH_DIE_SYNC_OLD: 0x79ECB0 lines 2053-2118 -> 0x73BBC0 -> 0x7A9BE0(0), E1 + E2)
 	// retail Object::onDie synchronously detaches/kills children in parent+0x4B8 right after DieModule::onDie
 	RA3AttachUpdate::ra3OnParentDied(m_object, damageInfo);
+	RA3EncloseUpdate::domeDied(m_object);
 
 	// (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's centre piece: the bridge breaks there, after the
 	// piece's own die modules (its *_Dying, its DestroyDie): RA3BridgeBuilderBehavior::onPieceDied (7D1030)
@@ -1612,6 +1613,14 @@ static Bool ra3KnockLog()
 /// (E252, KNOCK_NOFIRE) see the header; GGC_RA3_KNOCK_LOG=1: each request held, a line (prints only)
 /*static*/ Bool RA3ObjectExtension::knockHoldsFire(const Object *obj)
 {
+	// STUNNED_FIRE (759DF0, E1): by the model conditions 228 and 229 alone. Before (=1): only one knocked down, by its times
+	const char *stunnedOld = GGC_LOGIC_ENV("GGC_RA3_STUNNED_FIRE_OLD");
+	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(stunnedOld != nullptr && stunnedOld[0] == '1') && obj->getDrawable() != nullptr)
+	{
+		const ModelConditionFlags &now = obj->getDrawable()->getModelConditionFlags();
+		if (now.test(MODELCONDITION_STUNNED_FLAILING) || now.test(MODELCONDITION_STUNNED))
+			return TRUE;
+	}
 	if (knockdownUntil(obj) == 0 || standUpFrame(obj) == 0 || !knockNoFireOn())
 		return FALSE;
 	if (ra3KnockLog())
@@ -2056,7 +2065,7 @@ void RA3ObjectExtension::crc(Xfer *xfer)
 	* frame, the pose history and the view cells are not saved, as the original's */
 void RA3ObjectExtension::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 5;	// 2: its first owner; 3: how long it has NO_COLLISIONS; 4: its shots in a row, its loss counted; 5: in no team
+	XferVersion currentVersion = 7;	// 2: its first owner; 3: how long it has NO_COLLISIONS; 4: its shots in a row, its loss counted; 5: in no team; 6: a kill kept; 7: till when, and its place among the things kept
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2095,6 +2104,17 @@ void RA3ObjectExtension::xfer(Xfer *xfer)
 		xfer->xferBool(&m_inNoTeam);
 		if (m_inNoTeam && xfer->getXferMode() == XFER_LOAD)
 			leaveTeam();		// (the object has just put it into the list)
+	}
+	if (version >= 6)
+	{
+		xfer->xferBool(&m_killKept);
+		xfer->xferInt(&m_keptDamageType);
+		xfer->xferInt(&m_keptDeathType);
+	}
+	if (version >= 7)
+	{
+		xfer->xferUnsignedInt(&m_keptFrame);
+		xfer->xferUnsignedInt(&m_keptOrder);
 	}
 }
 

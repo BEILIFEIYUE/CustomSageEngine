@@ -47,6 +47,8 @@ public:
 	static Bool ra3TriggerEmotion(Object *obj, Int emotionType);
 	static Bool ra3IsEmotionPreventingPlayerCommands(const Object *obj);
 	static Int ra3ActiveEmotionIndex(const Object *obj);
+	/// (8234F0, E1) its AI's temporary state was cut short: over with an emotion that has an AI state
+	static void ra3TemporaryStateCut(const Object *obj);
 
 private:
 	void endEmotion();

@@ -37,8 +37,10 @@
 #include "GameClient/Drawable.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameClient/RA3Eva.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CreateModule.h"
@@ -49,6 +51,7 @@
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/SkirmishAI.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PushGame.h"
@@ -73,6 +76,13 @@ static Bool ownStepsOn()
 static Bool hasKind( const ThingTemplate *what, const char *kind )
 {
 	return RA3GameObjectTemplate::isNamedKindOf( what, kind );
+}
+
+/// (723F50, 7898A0, E1: 6DA710) "productionStarted" is said for the first one of an empty queue only. GGC_RA3_PRODUCTION_VOICE_OLD=1: for each
+static Bool saysStarted( Bool queueEmpty )
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PRODUCTION_VOICE_OLD" );
+	return queueEmpty || ( old != nullptr && old[0] == '1' );
 }
 
 /// the money at once, or as the thing is made: what its entry has been charged
@@ -256,7 +266,8 @@ static RA3ProductionUpdate *firstQueueOf( Object *obj )
 	return first;
 }
 
-/// (Not here: 73E2F0 then hands the building recorded at +236 to the exit; who records one there was not found)
+/// (73E2F0's end does nothing in the data: the building at +236, 7AB840's, is one with BuildTime 0 that still goes up, the Soviets'. Each has
+/// ACTIVATE_AFTER_UNPACK, so the cancel above has taken it down and forgotten it: 7993D0 -> 7ABA60 with 3 -> 799360, E1 + E2)
 void RA3ProductionUpdate::giveUpFirstQueue( Object *obj )
 {
 	RA3ProductionUpdate *queue = firstQueueOf( obj );
@@ -339,12 +350,106 @@ RA3ProductionUpdate::RA3ProductionUpdate( Thing *thing, const ModuleData *module
 {
 }
 
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_QUEUE_LEAVE_OLD=1 (and with the older steps): what leaves a queue is gone at once, and the computer player is not told of it
+Bool RA3ProductionUpdate::leavesLate()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_QUEUE_LEAVE_OLD" );
+	return ownStepsOn() && !( old != nullptr && old[0] == '1' );
+}
+
+namespace
+{
+/// (CE59C0, and each queue's +316) what left a queue this frame
+struct LeftEntry
+{
+	ObjectID factory;
+	RA3ProductionUpdate *queue;		///< nullptr: a construction yard's (RA3ConstructionQueue)
+	ExitDoorType door;
+	AsciiString queueType;
+};
+std::vector<LeftEntry> theLeft;
+
+/// the computer player whose a building is (his +144)
+SkirmishAI *brainOf( const Object *factory )
+{
+	const Player *owner = factory != nullptr ? factory->getControllingPlayer() : nullptr;
+	return owner != nullptr ? owner->getSkirmishAI() : nullptr;
+}
+}
+
+/// 789BF0 (E1): from now on nothing sees it; the queue is as long as it was, and its door kept, until all the frame's updates are done
+void RA3ProductionUpdate::dropEntry( RA3ProductionEntry *entry )
+{
+	if ( leavesLate() )
+	{
+		theLeft.push_back( { getObject()->getID(), this, entry->m_type == PRODUCTION_UNIT ? entry->m_exitDoor : DOOR_NONE_AVAILABLE, getQueueType() } );
+		unlinkEntry( entry );
+	}
+	else
+		removeFromProductionQueue( entry );
+	deleteInstance( entry );
+}
+
+/// (a yard's list: the original has a queue of this kind for each of them)
+void RA3ProductionUpdate::noteLeftYard( const Object *yard, const AsciiString &queueType )
+{
+	if ( leavesLate() )
+		theLeft.push_back( { yard->getID(), nullptr, DOOR_NONE_AVAILABLE, queueType } );
+}
+
+/// 771BF0 -> 7243D0 (E1), after the updates, before what was destroyed goes: each one's door is free, the queue is shorter, the building no
+/// longer looks at work after the last; and its computer player hears of it (890BE0: the building and the queue)
+void RA3ProductionUpdate::settleQueues()
+{
+	std::vector<LeftEntry> left;
+	left.swap( theLeft );
+	for ( const LeftEntry &one : left )
+	{
+		Object *factory = TheGameLogic->findObjectByID( one.factory );
+		if ( factory == nullptr )
+			continue;
+		if ( one.queue != nullptr )
+			one.queue->settleOne( one.door );
+		if ( SkirmishAI *brain = brainOf( factory ) )
+			brain->onProductionLeft( factory, one.queueType );
+	}
+}
+
+void RA3ProductionUpdate::settleOne( ExitDoorType door )
+{
+	if ( door != DOOR_NONE_AVAILABLE )
+		if ( ExitInterface *exit = getObject()->getObjectExitInterface() )
+			exit->unreserveDoorForExit( door );
+	if ( --m_productionCount == 0 && looksAtWork() )
+		swapDoorState( MODELCONDITION_ACTIVELY_CONSTRUCTING, -1 );
+}
+
+/// its neighbours meet
+void RA3ProductionUpdate::unlinkEntry( RA3ProductionEntry *entry )
+{
+	RA3ProductionEntry *before = static_cast<RA3ProductionEntry *>( entry->m_prev ), *next = after( entry );
+	if ( before != nullptr )
+		before->m_next = next;
+	else
+		m_productionQueue = next;
+	if ( next != nullptr )
+		next->m_prev = before;
+	else
+		m_productionQueueTail = before;
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3ProductionUpdate::~RA3ProductionUpdate()
 {
 	delete m_constructionQueue;
 	m_constructionQueue = nullptr;
-	while ( m_productionQueue != nullptr )
-		dropEntry( m_productionQueue );
+	theLeft.erase( std::remove_if( theLeft.begin(), theLeft.end(), [this]( const LeftEntry &one ) { return one.queue == this; } ), theLeft.end() );
+	while ( RA3ProductionEntry *entry = m_productionQueue )
+	{
+		removeFromProductionQueue( entry );
+		deleteInstance( entry );
+	}
 }
 
 void RA3ProductionUpdate::onObjectCreated()
@@ -451,9 +556,12 @@ Bool RA3ProductionUpdate::queueRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 	entry->m_paysAsBuilt = upgradePaysAsBuilt( us );
 	entry->m_paid = upgradePriceAtOnce( upgrade, player, entry->m_paysAsBuilt );
 	if ( entry->m_paid > 0 )
+	{
 		player->getMoney()->withdraw( entry->m_paid );
+		RA3AIPlayer::notePayment( player, nullptr, TRUE, entry->m_paid );
+	}
 
-	if ( TheEva )
+	if ( TheEva && saysStarted( m_productionCount == 0 ) )
 		RA3Eva::get()->playRA3Upgrade( upgrade, "productionStarted", player );
 	addToProductionQueue( entry );
 	player->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_IN_PRODUCTION );
@@ -548,9 +656,12 @@ Bool RA3ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, Produc
 	entry->m_paysAsBuilt = paysAsBuilt( us );
 	entry->m_paid = entry->m_paysAsBuilt ? 0 : cost;
 	if ( entry->m_paid > 0 )
+	{
 		player->getMoney()->withdraw( entry->m_paid );
+		RA3AIPlayer::notePayment( player, unitType, FALSE, entry->m_paid );
+	}
 
-	if ( TheEva )
+	if ( TheEva && saysStarted( m_productionCount == 0 ) )
 		RA3Eva::get()->playRA3Of( unitType, "productionStarted", player );
 	addToProductionQueue( entry );
 	return TRUE;
@@ -832,6 +943,7 @@ Bool RA3ProductionUpdate::payNextFrame( RA3ProductionEntry *entry, Real step )
 		if ( money->countMoney() < (UnsignedInt)part )
 			return FALSE;
 		money->withdraw( part, FALSE );
+		RA3AIPlayer::notePayment( getObject()->getControllingPlayer(), entry->m_objectToProduce, entry->m_type == PRODUCTION_UPGRADE, part );
 		entry->m_paid += part;
 	}
 	entry->m_percentComplete = percent;
@@ -896,6 +1008,8 @@ UpdateSleepTime RA3ProductionUpdate::update()
 		entry->m_percentComplete += step;
 	if ( entry->m_percentComplete < 100.0f )
 		return UPDATE_SLEEP_NONE;
+	if ( !wasDone )
+		tellFinished( entry );
 	if ( !wasDone && entry->m_type == PRODUCTION_UNIT && !hasKind( entry->m_objectToProduce, "ACTIVATE_AFTER_UNPACK" ) && TheEva )
 		RA3Eva::get()->playRA3Of( entry->m_objectToProduce, "productionComplete", player );
 
@@ -926,6 +1040,53 @@ UpdateSleepTime RA3ProductionUpdate::update()
 	return UPDATE_SLEEP_NONE;
 }
 
+/// 7BA770 (E1), as it is done: its computer player hears of it. (The engine's own AI first, 838BB0 -> 7F8630, for a building of its build list
+/// that a yard has made: ours puts those down itself, without a queue, and there is nothing it could take)
+void RA3ProductionUpdate::tellFinished( const RA3ProductionEntry *entry )
+{
+	SkirmishAI *brain = leavesLate() ? brainOf( getObject() ) : nullptr;
+	if ( brain != nullptr )
+		brain->onProductionFinished( getObject(), entry->m_objectToProduce, entry->m_ra3UpgradeToResearch, entry->m_productionID );
+}
+
+/// (86BE10: the command bar and the radar hear of an upgrade that is done, A8B430 and B18A90, E1) one of the local player's: its message, its
+/// announcement, its two sounds, a point on the radar. Then its UpgradeFX. GGC_RA3_UPGRADE_SHOWN_OLD=1: the announcement only, and only for a
+/// PLAYER upgrade
+static Bool showsResearched()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_UPGRADE_SHOWN_OLD" );
+	return !( old != nullptr && old[0] == '1' );
+}
+
+static void showResearched( Object *us, const RA3UpgradeTemplate *upgrade )
+{
+	if ( us->isLocallyViewed() )
+	{
+		UnicodeString text;
+		const UnicodeString name = upgrade->getDisplayName().isEmpty() ? UnicodeString::TheEmptyString : TheGameText->fetch( upgrade->getDisplayName() );
+		text.format( TheGameText->fetch( "UPGRADE:UpgradeComplete" ), name.str() );
+		TheInGameUI->message( text );
+		if ( TheEva != nullptr )
+		{
+			if ( upgrade->getResearchCompleteEvaEvent().isNotEmpty() )
+				RA3Eva::get()->playRA3( upgrade->getResearchCompleteEvaEvent() );
+			else
+				TheEva->setShouldPlay( EVA_UpgradeComplete );
+		}
+		for ( const AudioEventRTS *sound : { upgrade->getResearchCompleteSound(), upgrade->getUnitSpecificSound() } )
+		{
+			AudioEventRTS its = *sound;
+			if ( !TheAudio->isValidAudioEvent( &its ) )
+				continue;
+			its.setObjectID( us->getID() );
+			TheAudio->addAudioEvent( &its );
+		}
+		TheRadar->createEvent( us->getPosition(), RADAR_EVENT_UPGRADE );
+	}
+	if ( upgrade->getUpgradeFXId() != 0 && TheSageFXListStore != nullptr )
+		SageFXList::doFXObj( TheSageFXListStore->findFXListById( upgrade->getUpgradeFXId() ), us );
+}
+
 /// 7BA770, an upgrade that is done
 void RA3ProductionUpdate::giveResearched( RA3ProductionEntry *entry )
 {
@@ -935,12 +1096,14 @@ void RA3ProductionUpdate::giveResearched( RA3ProductionEntry *entry )
 
 	ra3GiveProduceXP( getRA3ProductionUpdateModuleData(), us, upgrade->calcCostToBuild( nullptr ) );
 	TheScriptEngine->notifyOfCompletedUpgrade( player->getPlayerIndex(), upgrade->getUpgradeName(), us->getID() );
+	if ( showsResearched() )
+		showResearched( us, upgrade );
 	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT )
 		RA3ObjectExtension::giveUpgrade( us, upgrade );
 	else
 	{
 		RA3Player::of( player )->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
-		if ( TheEva && us->isLocallyViewed() )		// (84A320)
+		if ( TheEva && us->isLocallyViewed() && !showsResearched() )
 		{
 			if ( upgrade->getResearchCompleteEvaEvent().isNotEmpty() )
 				RA3Eva::get()->playRA3( upgrade->getResearchCompleteEvaEvent() );
@@ -1111,27 +1274,11 @@ void RA3ProductionUpdate::addToProductionQueue( RA3ProductionEntry *production )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 7243D0 (E1): the door kept for it is free again, its neighbours meet, and with the last one the building no longer looks at work. (The
-/// original marks an entry and takes it off after all the updates of the frame, 771BF0; until then nothing sees it but the queue's length)
+/// 7243D0 at once (GGC_RA3_QUEUE_LEAVE_OLD=1, the older steps, and as the building goes)
 void RA3ProductionUpdate::removeFromProductionQueue( RA3ProductionEntry *production )
 {
-	if ( production->m_type == PRODUCTION_UNIT && production->m_exitDoor != DOOR_NONE_AVAILABLE )
-		if ( ExitInterface *exit = getObject()->getObjectExitInterface() )
-			exit->unreserveDoorForExit( production->m_exitDoor );
-
-	RA3ProductionEntry *before = static_cast<RA3ProductionEntry *>( production->m_prev );
-	RA3ProductionEntry *next = after( production );
-	if ( before != nullptr )
-		before->m_next = next;
-	else
-		m_productionQueue = next;
-	if ( next != nullptr )
-		next->m_prev = before;
-	else
-		m_productionQueueTail = before;
-
-	if ( --m_productionCount == 0 && looksAtWork() )
-		swapDoorState( MODELCONDITION_ACTIVELY_CONSTRUCTING, -1 );
+	unlinkEntry( production );
+	settleOne( production->m_type == PRODUCTION_UNIT ? production->m_exitDoor : DOOR_NONE_AVAILABLE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1164,6 +1311,8 @@ Bool RA3ProductionUpdate::cancelUnitCreate( RA3ProductionEntry *production )
 	player->getMoney()->deposit( production->m_paid, TRUE, FALSE );
 	if ( TheEva )
 		RA3Eva::get()->playRA3Of( production->m_objectToProduce, "buildCancelled", player );
+	if ( SkirmishAI *brain = leavesLate() ? brainOf( getObject() ) : nullptr )		// (88E7F0, 88E7B0)
+		brain->onProductionCancelled( getObject(), production->m_objectToProduce, production->m_productionID );
 	dropEntry( production );
 	return TRUE;
 }

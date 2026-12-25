@@ -44,6 +44,7 @@ void opSetCanBuildBase(const RA3ScriptAction *a, Bool on)
 		p->setCanBuildBase(on);
 }
 
+/// 0x5837E0 (his +260)
 void opSetCanBuildUnits(const RA3ScriptAction *a, Bool on)
 {
 	for (Player *p : playersOf(a, 0))
@@ -80,17 +81,21 @@ private:
 };
 Int ScriptMoney::s_scriptMoney = 0;
 
+/// 0x584800: all of it goes (0x84C9E0), then the amount comes (0x84CA30)
 void opSetMoney(const RA3ScriptAction *a)
 {
 	const ScriptMoney scope;
+	const Int amount = actInt(a, 1, 0);
 	for (Player *p : playersOf(a, 0))
 	{
-		p->getMoney()->withdraw(p->getMoney()->countMoney(), FALSE);
-		if (actInt(a, 1, 0) > 0)
-			p->getMoney()->deposit(static_cast<UnsignedInt>(actInt(a, 1, 0)), FALSE, FALSE);
+		Money *purse = p->getMoney();
+		purse->withdraw(purse->countMoney(), FALSE);
+		if (amount > 0)
+			purse->deposit(static_cast<UnsignedInt>(amount), FALSE, FALSE);
 	}
 }
 
+/// 0x5848E0: less than nothing is taken away
 void opGiveMoney(const RA3ScriptAction *a)
 {
 	const ScriptMoney scope;
@@ -309,7 +314,9 @@ void opFaceNamed(const RA3ScriptAction *a)
 		ai->aiFaceObject(target, CMD_FROM_SCRIPT);
 }
 
-/// 0x58ECD0: finds its way from point to point, as an ordinary order; only NAMED_FOLLOW_WAYPOINTS_EXACT goes straight
+Bool namedOrdersOn();
+
+/// 0x58ECD0: finds its way from point to point, as an ordinary order; only NAMED_FOLLOW_WAYPOINTS_EXACT goes straight. It leaves its group first
 void opFollowWaypointsStartingAt(const RA3ScriptAction *a)
 {
 	Object *u = resolveUnit(actStr(a, 0));
@@ -319,8 +326,11 @@ void opFollowWaypointsStartingAt(const RA3ScriptAction *a)
 	Waypoint *start = TheTerrainLogic->getWaypointByName(actStr(a, 2));
 	if (!start)
 		start = TheTerrainLogic->getClosestWaypointOnPath(u->getPosition(), actStr(a, 1));
-	if (start)
-		ai->aiFollowWaypointPath(start, CMD_FROM_SCRIPT);
+	if (!start)
+		return;
+	if (namedOrdersOn())
+		leaveForOwnOrder(u, FALSE);
+	ai->aiFollowWaypointPath(start, CMD_FROM_SCRIPT);
 }
 
 // ---- orders to teams
@@ -345,15 +355,6 @@ std::vector<Object *> commandableMembers(Team *team)
 	return members;
 }
 
-AIGroupPtr groupOf(const std::vector<Object *> &members)
-{
-	AIGroupPtr group = TheAI->createGroup();
-	if (group)
-		for (Object *m : members)
-			group->add(m);
-	return group;
-}
-
 /// a team that gets one order. The group is made only for what still asks for one (Generals' group orders, by their switches)
 class TeamOrder
 {
@@ -361,13 +362,13 @@ public:
 	explicit TeamOrder(const std::vector<Object *> &members) : m_members(members)
 	{
 		if (!RA3GroupOrders::withoutGroups())
-			m_group = groupOf(m_members);
+			gather();
 	}
 	explicit operator bool() const { return m_group || !m_members.empty(); }
 	AIGroupPtr operator->()
 	{
 		if (!m_group)
-			m_group = groupOf(m_members);
+			gather();
 		return m_group;
 	}
 	std::vector<ObjectID> ids() const
@@ -378,6 +379,12 @@ public:
 		return ids;
 	}
 private:
+	void gather()
+	{
+		m_group = TheAI->createGroup();
+		for (size_t i = 0; m_group && i < m_members.size(); ++i)
+			m_group->add(m_members[i]);
+	}
 	const std::vector<Object *> &m_members;
 	AIGroupPtr m_group = nullptr;
 };
@@ -439,12 +446,14 @@ void followPath(Team *team, Waypoint *start, Bool asTeam, Bool inFormation)
 	}
 }
 
+/// 0x57A480 without a waypoint to start at
 void opTeamFollowWaypoints(const RA3ScriptAction *a)
 {
 	if (Team *team = resolveTeam(actStr(a, 0)))
 		followPath(team, pathStartOfTeam(team, actStr(a, 1)), actBool(a, 2), actBool(a, 3));
 }
 
+/// 0x57A480: from the waypoint of that name, if there is one
 void opTeamFollowWaypointsStartingAt(const RA3ScriptAction *a)
 {
 	Team *team = resolveTeam(actStr(a, 0));
@@ -535,12 +544,17 @@ void opTeamAttackTeam(const RA3ScriptAction *a)
 			m->getAIUpdateInterface()->aiAttackTeam(victims, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 }
 
+/// 0x58E720: out of its group first
 void opNamedAttackTeam(const RA3ScriptAction *a)
 {
 	Object *u = resolveUnit(actStr(a, 0));
 	const Team *victims = resolveTeam(actStr(a, 1));
-	if (AIUpdateInterface *ai = u && victims ? u->getAIUpdateInterface() : nullptr)
-		ai->aiAttackTeam(victims, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+	AIUpdateInterface *ai = u && victims ? u->getAIUpdateInterface() : nullptr;
+	if (ai == nullptr)
+		return;
+	if (namedOrdersOn())
+		leaveForOwnOrder(u, FALSE);
+	ai->aiAttackTeam(victims, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 }
 
 /// 0x58E780
@@ -674,14 +688,36 @@ void opTeamPartCommand(const RA3ScriptAction *a)
 		runUnitCommand(able[i], actStr(a, 2), nullptr, nullptr);
 }
 
+/// 0x597690: somebody alive has the name already (the dead do not keep it)
+Bool nameTaken(const AsciiString &name)
+{
+	const Object *holder = name.isNotEmpty() ? resolveUnit(name) : nullptr;
+	return holder != nullptr && !holder->isEffectivelyDead();
+}
+
+/// 0x597690: what a script made has the name as it is written. GGC_RA3_SCRIPT_NAMES_OLD=1: without the player in front of it, and a reference too
+void nameMadeObject(const AsciiString &name, Object *obj)
+{
+	if (exactNames())
+	{
+		transferObjectName(name, obj);
+		return;
+	}
+	const char *slash = strchr(name.str(), '/');
+	const AsciiString own(slash && slash[1] ? slash + 1 : name.str());
+	transferObjectName(own, obj);
+	setUnitReference(name, obj);
+	setUnitReference(own, obj);
+}
+
 /// 0x59A700, 0x597690: where the other one is, facing east; none when there is one of that name, or no such team
 void opSpawnAtNamed(const RA3ScriptAction *a)
 {
 	const AsciiString &name = actStr(a, 0);
 	const Object *at = unitOrRemains(actStr(a, 3));
 	const ThingTemplate *what = resolveThingTemplate(actStr(a, 1).str());
-	Team *team = resolveTeam(actStr(a, 2));
-	if (!at || !what || !team || (name.isNotEmpty() && resolveUnit(name)))
+	Team *team = resolveTeam(actStr(a, 2), TRUE);
+	if (!at || !what || !team || nameTaken(name))
 		return;
 	Object *obj = TheThingFactory->newObject(what, team);
 	if (!obj)
@@ -693,13 +729,7 @@ void opSpawnAtNamed(const RA3ScriptAction *a)
 	obj->setProducer(nullptr);
 	MapScriptState &st = state();
 	if (name.isNotEmpty() && name.compareNoCase("<This Object>") != 0)
-	{
-		const char *slash = strchr(name.str(), '/');
-		const AsciiString own(slash && slash[1] ? slash + 1 : name.str());
-		transferObjectName(own, obj);
-		st.unitRefs[normalizeScriptKey(name)] = obj->getID();
-		st.unitRefs[normalizeScriptKey(own)] = obj->getID();
-	}
+		nameMadeObject(name, obj);
 	st.populatedTeams.insert(team);
 	if (team->getPrototype())
 		st.createdTeamProtos.insert(team->getPrototype());
@@ -737,6 +767,21 @@ void opTeamCommandAtWaypoint(const RA3ScriptAction *a)
 
 // ---- into containers at once
 
+/// GGC_RA3_SCRIPT_SETTLE_OLD=1: who is put into something at once stays idle there, and nothing is done with what holds nobody
+Bool settleOn() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SETTLE_OLD")); }
+
+/// (0x572D80) command 82 from the script, root state 77: whoever was put into something looks for targets from there
+void settleInside(Object *passenger)
+{
+	AIUpdateInterface *ai = settleOn() ? passenger->getAIUpdateInterface() : nullptr;
+	SageMachine *machine = ai ? dynamic_cast<SageMachine *>(ai->getRootStateMachine()) : nullptr;
+	const StateID root = machine ? machine->rootForCommand(SageFsm::CMD_GARRISON) : INVALID_STATE_ID;
+	if (root == INVALID_STATE_ID || !machine->isNative(root) || !passenger->getContainedBy())
+		return;
+	ai->friend_setLastCommandSource(CMD_FROM_SCRIPT);
+	machine->enterGameState(root);
+}
+
 /// 0x7B4B40, 0x573730: no question whether it fits; who is inside something stays there
 Bool putInside(Object *passenger, Object *container)
 {
@@ -744,6 +789,7 @@ Bool putInside(Object *passenger, Object *container)
 	if (!passenger || !contain || passenger == container || passenger->getContainedBy())
 		return FALSE;
 	contain->addToContain(passenger);
+	settleInside(passenger);
 	return TRUE;
 }
 
@@ -757,11 +803,20 @@ std::vector<Object *> membersOf(Team *team)
 	return members;
 }
 
+/// 0x58F860: into something that holds nobody he goes as he is told to enter it, if he may (0x83AC60)
 void opNamedGarrisonInstantly(const RA3ScriptAction *a)
 {
-	putInside(resolveUnit(actStr(a, 0)), resolveUnit(actStr(a, 1)));
+	Object *u = resolveUnit(actStr(a, 0)), *into = resolveUnit(actStr(a, 1));
+	if (settleOn() && u && into && !into->getContain())
+	{
+		if (u->getAIUpdateInterface() && TheActionManager->canEnterObject(u, into, CMD_FROM_SCRIPT, CHECK_CAPACITY))
+			u->getAIUpdateInterface()->aiEnter(into, CMD_FROM_SCRIPT);
+		return;
+	}
+	putInside(u, into);
 }
 
+/// 0x584610, 0x573730
 void opTeamGarrisonInstantly(const RA3ScriptAction *a)
 {
 	Object *container = resolveUnit(actStr(a, 1));
@@ -825,7 +880,7 @@ void opTeamKill(const RA3ScriptAction *a)
 /// 0x597EA0: the team they come to is active from then on (and runs its own scripts, if it is new)
 void opTeamMerge(const RA3ScriptAction *a)
 {
-	Team *to = resolveTeam(actStr(a, 1));
+	Team *to = resolveTeam(actStr(a, 1), TRUE);
 	Team *from = resolveTeam(actStr(a, 0));
 	if (!from || !to || from == to)
 		return;
@@ -892,7 +947,7 @@ void setNearestReference(const RA3ScriptAction *a, Bool unnamedOnly)
 		}
 	}
 	if (best)
-		st.unitRefs[normalizeScriptKey(actStr(a, 3))] = best->getID();
+		setUnitReference(actStr(a, 3), best);
 }
 
 // ---- the map
@@ -1058,12 +1113,8 @@ void createOnTeamAt(const AsciiString &name, const ThingTemplate *what, Team *te
 	Player *owner = team ? team->getControllingPlayer() : nullptr;
 	if (!what || !owner || !TheTerrainLogic)
 		return;
-	if (name.isNotEmpty())
-	{
-		const Object *holder = resolveUnit(name);
-		if (holder && !holder->isEffectivelyDead())
-			return;
-	}
+	if (nameTaken(name))
+		return;
 	Object *obj = nullptr;
 	if (what->isKindOf(KINDOF_STRUCTURE))
 		obj = buildNow(what, pos, angle, owner);
@@ -1079,13 +1130,7 @@ void createOnTeamAt(const AsciiString &name, const ThingTemplate *what, Team *te
 		return;
 	MapScriptState &st = state();
 	if (name.isNotEmpty())
-	{
-		const char *slash = strchr(name.str(), '/');
-		const AsciiString clean(slash && slash[1] ? slash + 1 : name.str());
-		transferObjectName(clean, obj);
-		st.unitRefs[normalizeScriptKey(name)] = obj->getID();
-		st.unitRefs[normalizeScriptKey(clean)] = obj->getID();
-	}
+		nameMadeObject(name, obj);
 	st.populatedTeams.insert(obj->getTeam());
 	if (team->getPrototype())
 		st.createdTeamProtos.insert(team->getPrototype());
@@ -1099,7 +1144,7 @@ void createOnTeamAt(const AsciiString &name, const ThingTemplate *what, Team *te
 /// ... a place that is no waypoint is a type of thing
 void createOnTeam(const AsciiString &name, const AsciiString &type, const AsciiString &teamName, const AsciiString &place, Real angle)
 {
-	Team *team = resolveTeam(teamName);
+	Team *team = resolveTeam(teamName, TRUE);
 	if (!team || !TheTerrainLogic)
 		return;
 	if (const Waypoint *wp = TheTerrainLogic->getWaypointByName(place))
@@ -1147,10 +1192,11 @@ void teamRelationSet(Team *team)
 			handPassengersTo(m, team);
 }
 
+/// 0x57BB90: to one player, by his own name: a name that stands for others is nobody here
 void opTeamRelationToPlayer(const RA3ScriptAction *a)
 {
 	Team *team = resolveTeam(actStr(a, 0));
-	const Player *p = resolvePlayer(actStr(a, 1));
+	const Player *p = exactNames() ? ThePlayerList->findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(actStr(a, 1))) : resolvePlayer(actStr(a, 1));
 	if (team && p && a->getNumParameters() >= 3)
 	{
 		team->setOverridePlayerRelationship(p->getPlayerIndex(), parseScriptRelation(a->getParameter(2)));
@@ -1158,6 +1204,7 @@ void opTeamRelationToPlayer(const RA3ScriptAction *a)
 	}
 }
 
+/// 0x57BA80
 void opTeamRelationToTeam(const RA3ScriptAction *a)
 {
 	Team *team = resolveTeam(actStr(a, 0));
@@ -1191,41 +1238,55 @@ void opTeamTransferToPlayer(const RA3ScriptAction *a)
 	}
 }
 
-/// 0x852670: his upgrades and his money too
+void playerTransferAsBefore(Player *from, Player *to);		// RA3ScriptsOldActions.inl
+
+/** 0x583910, 0x852670, 0x8460C0: all that is in his teams goes to the other's first team, what a building was making is given back before; then his
+	* player upgrades, the units have come by then; then his money: an income like another (kind 25: times a computer player's cheat, 0x841250, and
+	* not above the cap, 0x8493A0), unlike what a script gives. GGC_RA3_SCRIPT_TRANSFER_OLD=1: in the other order, the money as it is.
+	* Not here: one that is his for a while only (TEMPORARILY_DEFECTED) goes back to its own at once (0x7D0A00): ours stays till it is let go; and
+	* what the end of 0x852670 adds up (the player's +48, +4700), whose meaning was not found */
 void opPlayerTransfer(const RA3ScriptAction *a)
 {
 	Player *from = resolvePlayer(actStr(a, 0)), *to = resolvePlayer(actStr(a, 1));
 	if (!from || !to || from == to || !to->getDefaultTeam())
 		return;
-	if (TheRA3UpgradeCenter)
-		for (const RA3UpgradeTemplate *upgrade : TheRA3UpgradeCenter->getAllUpgrades())
-			if (upgrade && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && RA3Player::of(from)->hasRA3UpgradeComplete(upgrade))
-				RA3Player::of(to)->addRA3Upgrade(upgrade, RA3_UPGRADE_STATUS_COMPLETE);
+	if (!Sage::isRedAlert3Family() || !scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TRANSFER_OLD")))
 	{
-		const ScriptMoney notAnIncome;
-		const UnsignedInt money = from->getMoney()->countMoney();
-		from->getMoney()->withdraw(money, FALSE);
-		to->getMoney()->deposit(money, FALSE);
+		playerTransferAsBefore(from, to);
+		return;
 	}
 	std::vector<Object *> things;
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 		if (obj->getControllingPlayer() == from && obj->getID() != RA3Player::of(from)->getRA3SpellBook() && !obj->isKindOf(KINDOF_INERT)
-			&& !objectMatchesKindOfName(obj, "IGNORED_IN_GUI") && !objectMatchesKindOfName(obj, "MOVE_ONLY"))
+			&& !objectMatchesKindOfName(obj, "IGNORED_IN_GUI") && !objectMatchesKindOfName(obj, "MOVE_ONLY")
+			&& !RA3WeaponStatuses::isOn(obj, "TEMPORARILY_DEFECTED"))
 			things.push_back(obj);
 	for (Object *obj : things)
 	{
+		RA3ProductionUpdate::giveUpFirstQueue(obj);		// (0x717A60)
 		if (TheInGameUI && obj->getDrawable() && obj->getDrawable()->isSelected() && !to->isLocalPlayer())
 			TheInGameUI->deselectDrawable(obj->getDrawable());
 		obj->setTeam(to->getDefaultTeam());
 		refreshObjectTeamAppearance(obj);
 	}
+	if (TheRA3UpgradeCenter)
+		for (const RA3UpgradeTemplate *upgrade : TheRA3UpgradeCenter->getAllUpgrades())
+			if (upgrade && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && RA3Player::of(from)->hasRA3UpgradeComplete(upgrade))
+				RA3Player::of(to)->addRA3Upgrade(upgrade, RA3_UPGRADE_STATUS_COMPLETE);
+	const UnsignedInt money = from->getMoney()->countMoney();
+	from->getMoney()->withdraw(money, FALSE);
+	to->getMoney()->deposit(money);
 }
 
-/// 0x58F0B0: no order at all: the player's computer may use it from now on, if he has one
+/// 0x58F0B0: no order at all: it is marked (model condition 388), and the player's computer, if he has one, may use it from now on (0x838820)
 void opNamedHunt(const RA3ScriptAction *a)
 {
 	Object *u = resolveUnit(actStr(a, 0));
-	Player *owner = u && u->getAIUpdateInterface() ? u->getControllingPlayer() : nullptr;
+	if (u == nullptr || u->getAIUpdateInterface() == nullptr)
+		return;
+	if (namedOrdersOn())
+		u->setModelConditionState(MODELCONDITION_MARKED_FOR_HUNT_TACTIC);
+	Player *owner = u->getControllingPlayer();
 	if (RA3AIPlayer *computer = owner ? RA3AIPlayer::of(owner) : nullptr)
 	{
 		u->setTeam(owner->getDefaultTeam());
@@ -1233,7 +1294,8 @@ void opNamedHunt(const RA3ScriptAction *a)
 	}
 }
 
-/// 0x57AA00: only a computer's team hunts
+/// 0x57AA00: each of the team is marked; then a computer's team hunts (0x83E920, 0x8C8E60: who has nothing to do
+/// attack-moves, 0x571F60, to where its target is then)
 void opTeamHunt(const RA3ScriptAction *a)
 {
 	Team *team = resolveTeam(actStr(a, 0));
@@ -1468,7 +1530,7 @@ void opTeamNearestToReference(const RA3ScriptAction *a)
 	if (!owner || actStr(a, 2).isEmpty())
 		return;
 	if (const Object *best = nearestOfType(middleOf(membersOf(team)), actStr(a, 0), owner))
-		state().unitRefs[normalizeScriptKey(actStr(a, 2))] = best->getID();
+		setUnitReference(actStr(a, 2), best);
 }
 
 /// 0x591FA0 with the dead ones that are still there
@@ -1494,31 +1556,36 @@ void allowAutoAcquire(std::set<ObjectID> &allowed, ObjectID id, Bool on)
 		allowed.erase(id);
 }
 
+/// 0x584220
 void opUnitAllowAutoAcquire(const RA3ScriptAction *a)
 {
 	if (const Object *u = resolveUnit(actStr(a, 0)))
 		allowAutoAcquire(state().autoAcquireUnits, u->getID(), actBool(a, 1, TRUE));
 }
 
+/// 0x57B170
 void opTeamAllowAutoAcquire(const RA3ScriptAction *a)
 {
 	for (const Object *m : membersOf(resolveTeam(actStr(a, 0))))
 		allowAutoAcquire(state().autoAcquireUnits, m->getID(), actBool(a, 1, TRUE));
 }
 
+/// 0x5841B0 (his +265)
 void opPlayerAllowAutoAcquire(const RA3ScriptAction *a)
 {
+	std::set<Int> &allowed = state().autoAcquirePlayers;
+	const Bool on = actBool(a, 1, TRUE);
 	for (const Player *p : playersOf(a, 0))
 	{
-		if (actBool(a, 1, TRUE))
-			state().autoAcquirePlayers.insert(p->getPlayerIndex());
-		else
-			state().autoAcquirePlayers.erase(p->getPlayerIndex());
+		allowed.erase(p->getPlayerIndex());
+		if (on)
+			allowed.insert(p->getPlayerIndex());
 	}
 }
 
 // ---- the camera
 
+/// (0x559780) the cameras' times are thousandths of a second
 Int milliseconds(Real seconds)
 {
 	return static_cast<Int>(std::round(std::max(0.0f, seconds) * 1000.0f));
@@ -1552,6 +1619,7 @@ void moveCamera(const AsciiString &place, Real seconds, Real easeIn, Real easeOu
 	TheTacticalView->pitchCamera(camera->pitch, ms, in, out);
 }
 
+/// 0x559780
 void opMoveCamera(const RA3ScriptAction *a)
 {
 	moveCamera(actStr(a, 0), actReal(a, 1, 0.0f), actReal(a, 3, 0.0f), actReal(a, 4, 0.0f));
@@ -2090,16 +2158,25 @@ void sell(Object *building)
 		TheBuildAssistant->sellObject(building);
 }
 
+/// 0x5834B0: each of a player's buildings (his set 10, by their numbers) that is alive. GGC_RA3_SCRIPT_SELL_OLD=1: every STRUCTURE of his on the map
 void opSellEverything(const RA3ScriptAction *a)
 {
+	const Bool fromHisSet = Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SELL_OLD"));
 	for (const Player *p : playersOf(a, 0))
 	{
-		std::vector<Object *> buildings;
-		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
-			if (obj->getControllingPlayer() == p && obj->isKindOf(KINDOF_STRUCTURE))
-				buildings.push_back(obj);
-		for (Object *building : buildings)
-			sell(building);
+		if (!fromHisSet)
+		{
+			std::vector<Object *> buildings;
+			for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+				if (obj->getControllingPlayer() == p && obj->isKindOf(KINDOF_STRUCTURE))
+					buildings.push_back(obj);
+			for (Object *building : buildings)
+				sell(building);
+			continue;
+		}
+		const std::set<ObjectID> his = RA3GlobalSettings1C::playerObjectSet(p->getPlayerIndex(), 10);
+		for (const ObjectID id : his)
+			sell(TheGameLogic->findObjectByID(id));
 	}
 }
 
@@ -2188,7 +2265,7 @@ void opExitAllBuildings(const RA3ScriptAction *a)
 			Bool exists = FALSE;
 			if (info && !info->getDict()->getBool(s_oldWay, &exists) && exists)
 				continue;
-			for (DLINK_ITERATOR<Team> team = proto->iterate_TeamInstanceList(); !team.done(); team.advance())
+			for (DLINK_ITERATOR<Team> team = proto->iterate_TeamInstanceList(); !team.done() && team.cur()->hasPlace(); team.advance())
 				for (DLINK_ITERATOR<Object> it = team.cur()->iterate_TeamMemberList(); !it.done(); it.advance())
 					if (it.cur()->isKindOf(KINDOF_STRUCTURE) && it.cur()->getAIUpdateInterface())
 						it.cur()->getAIUpdateInterface()->aiEvacuate(FALSE, CMD_FROM_SCRIPT);
@@ -2292,16 +2369,19 @@ void opMusicTrack(const RA3ScriptAction *a, Bool fadeOut, Bool fadeIn)
 	TheAudio->addAudioEvent(&track);
 }
 
-/// heard as the player (of that index) does
+/// (0x5B0F60, the audio's +100, 0x5958E0) a sound of the scripts is that player's; from now on it has been played for HAS_FINISHED_AUDIO
 void play(AudioEventRTS &sound, const AsciiString &name, const Player *as)
 {
-	notifyAudioPlayed(name);
-	if (as)
-		sound.setPlayerIndex(as->getPlayerIndex());
-	if (TheAudio)
+	if (TheAudio != nullptr)
+	{
+		if (as != nullptr)
+			sound.setPlayerIndex(as->getPlayerIndex());
 		TheAudio->addAudioEvent(&sound);
+	}
+	notifyAudioPlayed(name);
 }
 
+/// 0x597400
 void opPlaySound(const RA3ScriptAction *a)
 {
 	if (!playable(actStr(a, 0)))
@@ -2311,6 +2391,7 @@ void opPlaySound(const RA3ScriptAction *a)
 	play(sound, actStr(a, 0), ThePlayerList->getLocalPlayer());
 }
 
+/// 0x5974A0
 void opPlaySoundAt(const RA3ScriptAction *a)
 {
 	const Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
@@ -2422,6 +2503,7 @@ void radarEvent(const Coord3D &at, Int kind)
 	TheRadar->createEvent(&at, type);
 }
 
+/// 0x57B1E0, 0x576BD0
 void opRadarEvent(const RA3ScriptAction *a)
 {
 	if (a->getNumParameters() < 1 || !a->getParameter(0))
@@ -2431,6 +2513,7 @@ void opRadarEvent(const RA3ScriptAction *a)
 	radarEvent(at, actInt(a, 1, 0));
 }
 
+/// 0x58F6E0
 void opObjectRadarEvent(const RA3ScriptAction *a)
 {
 	if (const Object *u = unitOrRemains(actStr(a, 0)))
@@ -2559,12 +2642,949 @@ void opSetUnitReference(const RA3ScriptAction *a)
 	const AsciiString &name = actStr(a, 0);
 	if (!u || name.isEmpty())
 		return;
-	state().unitRefs[normalizeScriptKey(name)] = u->getID();
-	if (u->getName().isEmpty())
+	setUnitReference(name, u);
+	if (!exactNames() && u->getName().isEmpty())
 	{
 		const char *slash = strchr(name.str(), '/');
 		state().namesSeen.insert(toLowerStr(slash && slash[1] ? slash + 1 : name.str()));
 	}
+}
+
+// ---- reinforcements
+
+/// what is made at a place, looking along the x axis (0x4D8420, 0x7E3170)
+Object *makeAt(const ThingTemplate *what, Team *team, const Coord3D &at)
+{
+	Object *made = TheThingFactory->newObject(what, team);
+	if (made == nullptr)
+		return nullptr;
+	Coord3D on = at;
+	on.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+	made->setPosition(&on);
+	made->setOrientation(0.0f);
+	return made;
+}
+
+/** 0x58D8E0, its second part: who is not of the transport's kind and not inside something yet gets into the transport; when one that may get in
+	* finds it full, the next is made beside it. Then the transports go and let them out, and go off the map after that if the team says so;
+	* who found no room goes too. (A team like that is not marked as made: 0x83CB60 is only for the others) */
+void loadTransports(Team *team, Object *transport, const Coord3D &from, const Coord3D &to, Bool leave)
+{
+	const ThingTemplate *kind = transport->getTemplate();
+	Int made = 1;
+	for (Object *unit : membersOf(team))
+	{
+		ContainModuleInterface *room = transport->getContain();
+		if (room == nullptr)
+			break;
+		if (unit->getTemplate()->isEquivalentTo(kind) || unit->getContainedBy() != nullptr || !room->isValidContainerFor(unit, FALSE))
+			continue;
+		if (!room->isValidContainerFor(unit, TRUE))
+		{
+			Coord3D beside = from;
+			beside.x += static_cast<Real>(made) * transport->getGeometryInfo().getMajorRadius();
+			Object *next = makeAt(kind, team, beside);
+			if (next == nullptr || next->getContain() == nullptr)
+				break;
+			notifyObjectReady(next);
+			++made;
+			transport = next;
+			room = next->getContain();
+		}
+		room->addToContain(unit);
+	}
+	for (Object *unit : membersOf(team))
+	{
+		AIUpdateInterface *ai = unit->getAIUpdateInterface();
+		if (ai == nullptr)
+			continue;
+		if (!unit->getTemplate()->isEquivalentTo(kind))
+		{
+			if (!unit->isDisabledByType(DISABLED_HELD))
+				ai->aiMoveToPosition(&to, CMD_FROM_SCRIPT);
+		}
+		else if (leave)
+			ai->aiMoveToAndEvacuateAndExit(&to, CMD_FROM_SCRIPT);		// (0x572070)
+		else
+			ai->aiMoveToAndEvacuate(&to, CMD_FROM_SCRIPT);		// (0x571FE0)
+	}
+}
+
+/// 0x58D8E0's PartitionSolver (0x614450, 0x619F10): who gets into which transport of a team that starts full. Ours fills them one after the other:
+/// how the original shares them out was not read to its end. No official map has such a team
+void fillTeamsTransports(Team *team, const Object *notThis)
+{
+	std::vector<Object *> transports, others;
+	for (Object *unit : membersOf(team))
+		if (unit != notThis)
+			(unit->isKindOf(KINDOF_TRANSPORT) ? transports : others).push_back(unit);
+	size_t at = 0;
+	for (Object *unit : others)
+	{
+		while (at < transports.size() && (transports[at]->getContain() == nullptr
+			|| transports[at]->getContain()->getContainCount() >= transports[at]->getContain()->getContainMax()))
+			++at;
+		if (at < transports.size())
+			instantContainObject(unit, transports[at]);
+	}
+}
+
+/** 0x58D8E0: one more of a map's team, at the place or at the waypoint the team comes in at: its units in rows along the x axis, a row for each
+	* entry, 2 1/4 of its radius apart, the next row two radii of the last one behind it. Round a building each at the nearest place it may stand
+	* (0x691120). Each gets its entry's upgrades (0x790A20) and rank (0x75D670). If it came in elsewhere it goes to the place as a team (0x833E80) */
+void createReinforcements(const AsciiString &teamName, const Coord3D &place, Bool atBuilding)
+{
+	const TeamPrototype *proto = resolveTeamPrototype(teamName);
+	const TeamTemplateInfo *entries = proto != nullptr ? proto->getTemplateInfo() : nullptr;
+	if (entries == nullptr)
+		return;
+	Coord3D from = place;
+	if (entries->m_startReinforceWaypoint.isNotEmpty())
+		if (const Waypoint *in = TheTerrainLogic->getWaypointByName(entries->m_startReinforceWaypoint))
+			from = *in->getLocation();
+	const Bool elsewhere = from.x != place.x || from.y != place.y;
+	Team *team = TheTeamFactory->createInactiveTeam(proto->getName());		// (0x84F7F0)
+	if (team == nullptr)
+		return;
+	MapScriptState &st = state();
+	st.createdTeamProtos.insert(proto);
+	st.populatedTeams.insert(team);
+
+	const ThingTemplate *carrier = entries->m_transportUnitType.isNotEmpty() ? resolveThingTemplate(entries->m_transportUnitType.str()) : nullptr;
+	Object *transport = carrier != nullptr ? makeAt(carrier, team, from) : nullptr;
+	if (transport != nullptr)
+		notifyObjectReady(transport);
+	Real row = from.y;
+	for (Int i = 0; i < entries->m_numUnitsInfo; ++i)
+	{
+		const ThingTemplate *kind = resolveThingTemplate(entries->m_unitsInfo[i].unitThingName.str());
+		const Object *last = nullptr;
+		for (Int k = 0; kind != nullptr && k < entries->m_unitsInfo[i].maxUnits; ++k)
+		{
+			Object *unit = TheThingFactory->newObject(kind, team);
+			if (unit == nullptr)
+				continue;
+			if (RA3ObjectExtension::purchasePriceOn() && unit->getControllingPlayer())
+				RA3ObjectExtension::setPurchasePrice(unit, static_cast<Real>(kind->calcCostToBuild(unit->getControllingPlayer())));
+			Coord3D at = { from.x + 2.25f * static_cast<Real>(k) * unit->getGeometryInfo().getMajorRadius(), row, from.z };
+			if (atBuilding && !elsewhere && unit->getAIUpdateInterface() != nullptr && RA3Pathfinder::get() != nullptr)
+				RA3Pathfinder::get()->adjustGoalNearestRA3(unit, unit->getAIUpdateInterface()->getPathfindLocoProps(), &at, FALSE);
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			unit->setPosition(&at);
+			unit->setOrientation(0.0f);
+			notifyObjectReady(unit);
+			equipReinforcement(unit, proto->getName(), i);
+			last = unit;
+		}
+		if (last != nullptr)
+			row += 2.0f * last->getGeometryInfo().getMajorRadius();
+	}
+	if (entries->m_teamStartsFull)
+		fillTeamsTransports(team, transport);
+	if (transport != nullptr)
+	{
+		loadTransports(team, transport, from, place, entries->m_transportsExit);
+		return;
+	}
+	team->setActive();
+	if (!elsewhere)
+		return;
+	const std::vector<Object *> members = commandableMembers(team);
+	if (RA3GroupOrders::teamsOwn())
+	{
+		if (TeamOrder group{members})
+			RA3GroupOrders::send(members, place, FALSE, CMD_FROM_SCRIPT);
+	}
+	else		// GGC_RA3_TEAMMOVE_OLD=1: each to the very place
+		for (Object *unit : members)
+			unit->getAIUpdateInterface()->aiMoveToPosition(&place, CMD_FROM_SCRIPT);
+}
+
+/// 5A2B40's two cases of it: at a waypoint; where a unit is. GGC_RA3_SCRIPT_REINFORCE_OLD=1: as before 12-25 (nobody gets into the transport)
+void opReinforce(const RA3ScriptAction *a, Bool atUnit)
+{
+	if (!Sage::isRedAlert3Family() || !scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_REINFORCE_OLD")))
+	{
+		executeOldAction(a, nullptr);
+		return;
+	}
+	if (atUnit)
+	{
+		if (const Object *unit = resolveUnit(actStr(a, 1)))
+			createReinforcements(actStr(a, 0), *unit->getPosition(), unit->isKindOf(KINDOF_STRUCTURE));
+	}
+	else if (const Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 1)))
+		createReinforcements(actStr(a, 0), *wp->getLocation(), FALSE);
+}
+
+// ---- a computer player's settings
+
+/// 0x583D00, 0x8BDB50: the enemy's place in the computer's table: 0 or less is none, and the creeps (0x88FDE0) have none
+void opEnemyPriority(const RA3ScriptAction *a)
+{
+	const Player *enemy = resolvePlayer(actStr(a, 1));
+	RA3AIPlayer *computer = RA3AIPlayer::of(resolvePlayer(actStr(a, 0)));
+	if (computer != nullptr && enemy != nullptr)
+		computer->setEnemyPriority(enemy->getPlayerIndex(), std::max(0, actInt(a, 2, 0)));
+}
+
+/// 0x583C80: he alone, with 10
+void opFavoredEnemy(const RA3ScriptAction *a)
+{
+	const Player *enemy = resolvePlayer(actStr(a, 1));
+	RA3AIPlayer *computer = RA3AIPlayer::of(resolvePlayer(actStr(a, 0)));
+	if (computer != nullptr && enemy != nullptr)
+		computer->setFavoredEnemy(enemy->getPlayerIndex());
+}
+
+/// 0x584250, 0x8B5770
+void opMakeBase(const RA3ScriptAction *a)
+{
+	Player *p = resolvePlayer(actStr(a, 0));
+	const Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 1));
+	if (p != nullptr)
+		state().aiMakeBasePlayers.insert(p->getPlayerIndex());		// (the older co-operation's only)
+	RA3AIPlayer *computer = RA3AIPlayer::of(p);
+	if (computer != nullptr && wp != nullptr)
+		computer->makeBaseAt(*wp->getLocation());
+}
+
+/// 0x584170, 0x880E80 (its +1672); 0x5840F0, 0x8C3570: only a change is one
+void opComputerUses(const RA3ScriptAction *a, Bool rebuilding)
+{
+	RA3AIPlayer *computer = RA3AIPlayer::of(resolvePlayer(actStr(a, 0)));
+	if (computer == nullptr)
+		return;
+	if (rebuilding)
+		computer->setUseRebuildSystem(actBool(a, 1, TRUE));
+	else
+		computer->setUseRepairs(actBool(a, 1, TRUE));
+}
+
+/// 0x585E80: an upgrade on, or off, the player's list of those he cannot have (0x845AA0, 0x841FF0)
+void opAllowUpgrade(const RA3ScriptAction *a)
+{
+	const std::string upgrade = RA3Tutorial::normalizeName(actStr(a, 1).str());
+	if (upgrade.empty())
+		return;
+	for (const Player *p : playersOf(a, 0))
+	{
+		auto &cannot = state().disallowedUpgrades[p->getPlayerIndex()];
+		if (actBool(a, 2))
+			cannot.erase(upgrade);
+		else
+			cannot.insert(upgrade);
+	}
+}
+
+/// 0x585C40, 0x846910: the bonus of his red alert goes, and there is none any more (its +30: RA3RedAlertManager asks threatBonusDisabled)
+void opNoRedAlertBonus(const RA3ScriptAction *a)
+{
+	for (const Player *p : playersOf(a, 0))
+		state().threatBonusDisabledPlayers.insert(p->getPlayerIndex());
+}
+
+// ---- who kills whom
+
+/// what a script asks to be counted: the types, and whose they are
+KillRecordRule killRuleOf(const RA3ScriptAction *a, Bool &known)
+{
+	const Player *killer = resolvePlayer(actStr(a, 1)), *victim = resolvePlayer(actStr(a, 3));
+	KillRecordRule rule;
+	rule.killerTemplateNorm = RA3Tutorial::normalizeName(actStr(a, 0).str());
+	rule.victimTemplateNorm = RA3Tutorial::normalizeName(actStr(a, 2).str());
+	rule.killerPlayerIndex = killer != nullptr ? killer->getPlayerIndex() : -1;
+	rule.victimPlayerIndex = victim != nullptr ? victim->getPlayerIndex() : -1;
+	known = killer != nullptr && victim != nullptr;
+	return rule;
+}
+
+const KillRecordRule *sameKillRule(const KillRecordRule &rule)
+{
+	for (const KillRecordRule &has : state().killRules)
+		if (has.killerPlayerIndex == rule.killerPlayerIndex && has.victimPlayerIndex == rule.victimPlayerIndex
+			&& has.killerTemplateNorm == rule.killerTemplateNorm && has.victimTemplateNorm == rule.victimTemplateNorm)
+			return &has;
+	return nullptr;
+}
+
+/// 0x59AB90, 0x596040: counted from now on (0x5991C0). For a player there is not, nothing is ever counted
+void opCountKills(const RA3ScriptAction *a)
+{
+	Bool known = FALSE;
+	const KillRecordRule rule = killRuleOf(a, known);
+	if ((known || !whoOn()) && sameKillRule(rule) == nullptr)
+		state().killRules.push_back(rule);
+}
+
+/// 0x592830: how many up to now; -1 when nobody asked for them to be counted
+void opKillsToCounter(const RA3ScriptAction *a)
+{
+	Bool known = FALSE;
+	const KillRecordRule *rule = sameKillRule(killRuleOf(a, known));
+	state().counters[variableKey(actStr(a, 4))].value = rule != nullptr ? rule->count : -1;
+}
+
+// ---- the map
+
+/// 0x992110 (0x991260): every cell seen by the players from now on; 0x992DD0 (0x992CE0): no longer
+void opRevealAll(const RA3ScriptAction *a, Bool on)
+{
+	for (const Player *p : playersOf(a, 0))
+		if (on)
+			ThePartitionManager->revealMapForPlayerPermanently(p->getPlayerIndex());
+		else
+			ThePartitionManager->undoRevealMapForPlayerPermanently(p->getPlayerIndex());
+}
+
+/// 0x591550, 0x57FFE0, 0x58BB00: what was revealed under that name is not any more: round a waypoint (0x992A90) or in an area (0x992B20)
+void opUndoReveal(const RA3ScriptAction *a)
+{
+	std::map<std::string, NamedShroudReveal> &all = state().namedReveals;
+	const auto it = all.find(toLowerStr(actStr(a, 0).str()));
+	if (it == all.end())
+		return;
+	const NamedShroudReveal reveal = it->second;
+	all.erase(it);
+	if (reveal.area.isNotEmpty())
+		lookAtArea(reveal, FALSE);
+	else
+		ThePartitionManager->undoShroudReveal(reveal.x, reveal.y, reveal.radius, reveal.playerMask);
+}
+
+/// 0x59AB00, 0x68CAB0, 0x599100: the paths of the people who play do not go there; which areas are so is kept by their names
+void opCloseArea(const RA3ScriptAction *a)
+{
+	const AsciiString &name = actStr(a, 0);
+	if (resolveTriggerArea(name) == nullptr)
+		return;
+	const Bool closed = actBool(a, 1);
+	closeAreaToHumans(name, closed);
+	if (closed)
+		state().activeImpassableAreas.insert(name.str());
+	else
+		state().activeImpassableAreas.erase(name.str());
+}
+
+/// 0x58D4D0: each of the team that has an AI, command 69: attacking on its way to where the unit is now (76EE90)
+void opTeamAttackMoveToNamed(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 0));
+	const Object *target = resolveUnit(actStr(a, 1));
+	if (team == nullptr || target == nullptr)
+		return;
+	const Coord3D to = *target->getPosition();
+	for (Object *unit : membersOf(team))
+		if (AIUpdateInterface *ai = unit->getAIUpdateInterface())
+			ai->aiAttackMoveToPosition(&to, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+}
+
+// ---- the mission's list, the interface and the camera
+
+/// 0x559FA0 (one of its four states), 0x559F30, 0x4DFC60, 0x4DFB30: what is said and shown only after the first 3 frames
+void opObjective(const RA3ScriptAction *a, Int status)
+{
+	if (status >= 0 && status <= 3)
+		RA3Tutorial::setObjectiveStatus(actStr(a, 0).str(), static_cast<RA3Tutorial::ObjectiveStatus>(status), TheGameLogic->getFrame() > 3);
+}
+
+/** 0x57B670, 0x57B6B0: the interface is told (0x577700 with the radar or without, 0x577760), and what stands behind a building is not drawn
+	* through it meanwhile; afterwards it is, whatever it was before (the display's +312). GGC_RA3_SCRIPT_VIEW_OLD=1: it stays as it is */
+void opLetterbox(Bool on, Bool withRadar)
+{
+	RA3Tutorial::setLetterbox(on, withRadar);
+	if (Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_VIEW_OLD")))
+		TheGameLogic->setShowBehindBuildingMarkers(!on);
+}
+
+/// 0x573480: to a waypoint; a camera of that name is not asked for. (0x5ECF00) GGC_RA3_SCRIPT_VIEW_OLD=1: a camera first
+void opResetCamera(const RA3ScriptAction *a)
+{
+	if (!Sage::isRedAlert3Family() || !scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_VIEW_OLD")))
+	{
+		executeOldAction(a, nullptr);
+		return;
+	}
+	const Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 0));
+	if (wp != nullptr && TheTacticalView != nullptr)
+		resetCameraTo(wp->getLocation(), nullptr, a);
+}
+
+/// 0x57DE40: nothing is selected any more. (The original sends message 504 for it, and the logic hears of it a little later; here at once)
+void opDeselect(const RA3ScriptAction *a)
+{
+	Player *local = ThePlayerList->getLocalPlayer();
+	if (!RA3GroupOrders::withoutGroups() || !RA3Player::of(local))
+	{
+		executeOldAction(a, nullptr);
+		return;
+	}
+	const ScriptSelects free(state().selectionLocked);
+	if (TheInGameUI)
+		TheInGameUI->deselectAllDrawables();
+	RA3Player::of(local)->selectOnly(nullptr);
+}
+
+// ---- a unit told what to do by its name
+
+/// GGC_RA3_SCRIPT_NAMED_ORDER_OLD=1: a unit told to go stays in its group, and the details that came with it (12-25)
+Bool namedOrdersOn() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_NAMED_ORDER_OLD")); }
+
+/// one that is there and can be told something, with where it is told to go
+struct NamedOrder
+{
+	Object *unit;
+	AIUpdateInterface *ai;
+	const Waypoint *to;
+
+	explicit NamedOrder(const RA3ScriptAction *a, Int waypoint = -1)
+		: unit(resolveUnit(actStr(a, 0))), ai(unit != nullptr ? unit->getAIUpdateInterface() : nullptr),
+			to(waypoint >= 0 ? TheTerrainLogic->getWaypointByName(actStr(a, waypoint)) : nullptr) { }
+};
+
+/// 0x58D620: out of its group, the rest of its way forgotten, command 0. (Its other half, command 78 for what 0x7A8B80 says, never comes: it says no)
+void opMoveNamed(const RA3ScriptAction *a)
+{
+	const NamedOrder order(a, 1);
+	if (order.ai == nullptr || order.to == nullptr)
+		return;
+	if (namedOrdersOn())
+		leaveForOwnOrder(order.unit, TRUE);
+	applyReverseMoveIfArmed(order.unit);
+	order.ai->aiMoveToPosition(order.to->getLocation(), CMD_FROM_SCRIPT);
+}
+
+/// 0x58D700: the same with command 15
+void opAttackMoveNamed(const RA3ScriptAction *a)
+{
+	const NamedOrder order(a, 1);
+	if (order.ai == nullptr || order.to == nullptr)
+		return;
+	leaveForOwnOrder(order.unit, TRUE);
+	order.ai->aiAttackMoveToPosition(order.to->getLocation(), NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+}
+
+/// 0x590CA0
+void opStopNamed(const RA3ScriptAction *a)
+{
+	const NamedOrder order(a);
+	if (order.ai != nullptr)
+		order.ai->aiIdle(CMD_FROM_SCRIPT);
+}
+
+/// 0x58E560 (command 11, out of its group), 0x592BF0 (command 12, stays in it)
+void opNamedAttackNamed(const RA3ScriptAction *a, Bool forced)
+{
+	const NamedOrder order(a);
+	Object *target = resolveUnit(actStr(a, 1));
+	if (order.ai == nullptr || target == nullptr)
+		return;
+	if (forced)
+	{
+		order.ai->aiForceAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+		return;
+	}
+	leaveForOwnOrder(order.unit, FALSE);
+	order.ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+}
+
+/// 0x592C40: command 14, at the ground there
+void opNamedAttackWaypoint(const RA3ScriptAction *a)
+{
+	const NamedOrder order(a, 1);
+	if (order.ai == nullptr || order.to == nullptr)
+		return;
+	Coord3D at = *order.to->getLocation();
+	at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+	order.ai->aiAttackPosition(&at, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+}
+
+/// 0x58E600: command 34
+void opNamedAttackArea(const RA3ScriptAction *a)
+{
+	const NamedOrder order(a);
+	const PolygonTrigger *area = resolveTriggerArea(actStr(a, 1));
+	if (order.ai == nullptr || area == nullptr)
+		return;
+	leaveForOwnOrder(order.unit, FALSE);
+	order.ai->aiAttackArea(area, CMD_FROM_SCRIPT);
+}
+
+/** 0x58ECD0 (command 6; without the name of a waypoint to begin at: that one is opFollowWaypointsStartingAt), 0x58EE00 (command 7, exactly along
+	* it): from the nearest waypoint (2D, 0x861C80) that has the path's label as any of its three, case or not */
+void opNamedFollowPath(const RA3ScriptAction *a, Bool exactly)
+{
+	const NamedOrder order(a);
+	const AsciiString &label = actStr(a, 1);
+	if (order.ai == nullptr || label.isEmpty())
+		return;
+	Waypoint *from = TheTerrainLogic->getClosestWaypointOnPath(order.unit->getPosition(), label);
+	if (from == nullptr)
+		return;
+	if (namedOrdersOn())
+		leaveForOwnOrder(order.unit, FALSE);
+	applyReverseMoveIfArmed(order.unit);
+	if (exactly)
+		order.ai->aiFollowWaypointPathExact(from, CMD_FROM_SCRIPT);
+	else
+		order.ai->aiFollowWaypointPath(from, CMD_FROM_SCRIPT);
+}
+
+/// 0x58FB70: command 25, without saying out of what: he leaves through its exit in the frames that follow (755E20, root state 38).
+/// GGC_RA3_SCRIPT_EXIT_OLD=1: he is out at once
+void opNamedExit(const RA3ScriptAction *a)
+{
+	if (!Sage::isRedAlert3Family() || !scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_EXIT_OLD")))
+	{
+		executeOldAction(a, nullptr);
+		return;
+	}
+	const NamedOrder order(a);
+	if (order.ai != nullptr && order.unit->getContainedBy() != nullptr)
+		order.ai->aiExit(order.unit->getContainedBy(), CMD_FROM_SCRIPT);
+}
+
+/// 0x590DE0: it stops, and its sequential script rests: frames, or whole seconds
+void opNamedIdle(const RA3ScriptAction *a, Bool seconds)
+{
+	const NamedOrder order(a);
+	if (order.ai == nullptr)
+		return;
+	order.ai->aiIdle(CMD_FROM_SCRIPT);
+	SequentialScript target;
+	target.objectID = order.unit->getID();
+	setSequenceTimer(target, seconds ? actInt(a, 1, 0) * LOGICFRAMES_PER_SECOND : actInt(a, 1, 0));
+}
+
+/// 0x57BC30: the same for a team, which stops as a group does (0x82C830). Also what TEAM_GUARD_FOR_SECONDS is: nobody guards anything
+void opTeamIdleFor(const RA3ScriptAction *a, Bool seconds)
+{
+	Team *team = resolveTeam(actStr(a, 0));
+	if (team == nullptr)
+		return;
+	if (namedOrdersOn())
+		teamIdle(a);
+	else
+		idleTeam(team);
+	SequentialScript target;
+	target.teamID = team->getID();
+	setSequenceTimer(target, seconds ? actInt(a, 1, 0) * LOGICFRAMES_PER_SECOND : actInt(a, 1, 0));
+}
+
+void opTeamGuardFor(const RA3ScriptAction *a)
+{
+	if (namedOrdersOn())
+		opTeamIdleFor(a, TRUE);
+	else
+		teamIdle(a);
+}
+
+// ---- what is done to a unit, or to each of a team
+
+/// 0x58F380, 0x79EA50: as much damage as it can have at most, of the kind nothing is proof against; one that is indestructible dies of it too
+void opKillNamed(const RA3ScriptAction *a)
+{
+	Object *unit = resolveUnit(actStr(a, 0));
+	if (unit == nullptr)
+		return;
+	if (BodyModuleInterface *body = unit->getBodyModule())
+		body->setIndestructible(FALSE);
+	unit->kill();
+}
+
+/// 0x58F100, 0x79EA10: so many whole points of that kind, from nobody
+void opDamageNamed(const RA3ScriptAction *a)
+{
+	Object *unit = resolveUnit(actStr(a, 0));
+	if (unit == nullptr)
+		return;
+	DamageInfo hit;
+	hit.in.m_sourceID = INVALID_ID;
+	hit.in.m_damageType = DAMAGE_UNRESISTABLE;
+	hit.in.m_deathType = DEATH_NORMAL;
+	hit.in.m_amount = static_cast<Real>(std::max(0, actInt(a, 1, 0)));
+	unit->attemptDamage(&hit);
+}
+
+/// 0x592600, 0x57DFC0
+void opChangeStatus(const RA3ScriptAction *a, Bool ofTeam)
+{
+	for (Object *unit : ofTeam ? membersOf(resolveTeam(actStr(a, 0))) : std::vector<Object *>(1, resolveUnit(actStr(a, 0))))
+		applyStatusChangeToObject(unit, actStr(a, 1), actBool(a, 2));
+}
+
+/// 0x591640, 0x57D200
+void opPanelFlag(const RA3ScriptAction *a, Bool ofTeam)
+{
+	for (Object *unit : ofTeam ? membersOf(resolveTeam(actStr(a, 0))) : std::vector<Object *>(1, resolveUnit(actStr(a, 0))))
+		applyPanelFlagToSingleObject(unit, actStr(a, 1), actBool(a, 2));
+}
+
+/// 0x591000: for so many whole seconds, or, without a time, from now on
+void opShowCondition(const RA3ScriptAction *a)
+{
+	applyModelConditionToObject(resolveUnit(actStr(a, 0)), actStr(a, 1), actReal(a, 2, 0.0f), TRUE);
+}
+
+/// 0x590EE0, 0x57BD80, 0x75CE70: the same, but here less than a second is no time either
+void opShowConditionFor(const RA3ScriptAction *a, Bool ofTeam)
+{
+	const Real time = namedOrdersOn() ? std::floor(std::max(0.0f, actReal(a, 2, 0.0f))) : actReal(a, 2, 1.0f);
+	for (Object *unit : ofTeam ? membersOf(resolveTeam(actStr(a, 0))) : std::vector<Object *>(1, resolveUnit(actStr(a, 0))))
+		applyModelConditionToObject(unit, actStr(a, 1), time, TRUE);
+}
+
+/// 0x5913A0, 0x779650; 0x5913F0, 0x75D4B0: the upgrade comes first
+void opNamedUpgrade(const RA3ScriptAction *a, Bool give)
+{
+	const RA3UpgradeTemplate *upgrade = resolveUpgradeTemplate(actStr(a, 0).str());
+	Object *unit = resolveUnit(actStr(a, 1));
+	if (upgrade == nullptr || unit == nullptr)
+		return;
+	if (give)
+		RA3ObjectExtension::giveUpgrade(unit, upgrade);
+	else
+		RA3ObjectExtension::removeUpgrade(unit, upgrade);
+}
+
+/// 0x57D3C0, 0x83CAE0
+void opTeamUpgrade(const RA3ScriptAction *a)
+{
+	const RA3UpgradeTemplate *upgrade = resolveUpgradeTemplate(actStr(a, 1).str());
+	for (Object *unit : membersOf(resolveTeam(actStr(a, 0))))
+		if (upgrade != nullptr && !unit->isEffectivelyDead())
+			RA3ObjectExtension::giveUpgrade(unit, upgrade);
+}
+
+/// 0x58FCD0: ready in so many seconds from now
+void opPowerCountdown(const RA3ScriptAction *a)
+{
+	const Object *unit = resolveUnit(actStr(a, 0));
+	const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
+	RA3SpecialPowerModule *power = unit != nullptr && sp != nullptr ? RA3ObjectExtension::specialPowerModule(unit, sp) : nullptr;
+	if (power != nullptr)
+		power->setReadyFrame(TheGameLogic->getFrame() + static_cast<UnsignedInt>(std::max(0, actInt(a, 2, 0)) * LOGICFRAMES_PER_SECOND));
+}
+
+// ---- players
+
+/// 0x585000, 0x851140: a tech on the player's list of those he cannot have, or off it
+void opLockTech(const RA3ScriptAction *a)
+{
+	const RA3PlayerTech *tech = resolvePlayerTech(actStr(a, 1).str());
+	if (tech == nullptr)
+		return;
+	for (Player *p : playersOf(a, 0))
+		if (auto *techs = RA3Player::techManagerOf(p))
+			techs->setTechDisabled(tech, actBool(a, 2));
+}
+
+/// 0x585F30 (his +244)
+void opShareIncome(const RA3ScriptAction *a)
+{
+	for (Player *p : playersOf(a, 0))
+		RA3Player::of(p)->setRA3ShareResources(actBool(a, 1));
+}
+
+/// 0x5839C0, 0x84D240: what the second is to the first, not the other way round
+void opPlayerRelation(const RA3ScriptAction *a)
+{
+	Player *who = resolvePlayer(actStr(a, 0));
+	const Player *to = resolvePlayer(actStr(a, 1));
+	if (who != nullptr && to != nullptr && a->getNumParameters() > 2)
+		who->setPlayerRelationship(to, parseScriptRelation(a->getParameter(2)));
+}
+
+/// 0x585BD0, 0x84C6D0: his power before any building makes some, never less than none; only what is new of it counts
+void opBasePower(const RA3ScriptAction *a)
+{
+	const Int wanted = namedOrdersOn() ? std::max(0, actInt(a, 1, 0)) : actInt(a, 1, 0);
+	for (Player *p : playersOf(a, 0))
+	{
+		Int &has = state().playerBasePower[p->getPlayerIndex()];
+		if (p->getEnergy() == nullptr || (namedOrdersOn() && has == wanted))
+			continue;
+		if (has != 0)
+			p->getEnergy()->adjustPower(has, FALSE);
+		if (wanted != 0)
+			p->getEnergy()->adjustPower(wanted, TRUE);
+		has = wanted;
+	}
+}
+
+/// 0x584FA0, 0x841D40, 0x84D670: a power is on one of the player's two lists, or on none. A word that is none of the three does nothing
+void opPowerAvailability(const RA3ScriptAction *a)
+{
+	static const struct { const char *word; Int code; } s_words[] = {
+		{ "Available", POWER_AVAIL_AVAILABLE }, { "Disabled", POWER_AVAIL_DISABLED }, { "Hidden", POWER_AVAIL_HIDDEN } };
+	const std::string power = RA3Tutorial::normalizeName(actStr(a, 1).str());
+	for (const auto &known : s_words)
+		if (actStr(a, 2).compareNoCase(known.word) == 0 || (!namedOrdersOn() && known.code == POWER_AVAIL_AVAILABLE))
+			for (const Player *p : playersOf(a, 0))
+				state().specialPowerAvail[p->getPlayerIndex()][power] = known.code;
+}
+
+/// 0x59AAE0, 0x5994B0, 0x779A70, 0x75DD90: a list is there from its first name on, and gone with its last
+void opObjectList(const RA3ScriptAction *a, Bool add)
+{
+	const std::string type = RA3Tutorial::normalizeName(actStr(a, 0).str());
+	const std::string list = toLowerStr(actStr(a, 1).str());
+	if (type.empty() || list.empty())
+		return;
+	std::map<std::string, std::set<std::string> > &lists = state().objectLists;
+	if (add)
+	{
+		lists[list].insert(type);
+		return;
+	}
+	const auto known = lists.find(list);
+	if (known != lists.end() && known->second.erase(type) != 0 && known->second.empty())
+		lists.erase(known);
+}
+
+// ---- flags, counters and timers (0x5AE1A0's own cases)
+
+/// 0x58A820: the counter of that name, there from now on
+ScriptCounter &counterOf(const RA3ScriptAction *a, Int parameter)
+{
+	return state().counters[variableKey(actStr(a, parameter))];
+}
+
+/// 0x600A80: no lot is drawn when the lower one is not lower
+Int drawn(Int low, Int high)
+{
+	return low < high ? GameLogicRandomValue(low, high) : low;
+}
+
+/// GGC_RA3_SCRIPT_COUNTER_OLD=1: as before
+Bool byOlderCounters(const RA3ScriptAction *a)
+{
+	if (countersOn())
+		return FALSE;
+	executeOldAction(a, nullptr);
+	return TRUE;
+}
+
+/// 0x58B240
+void opSetFlag(const RA3ScriptAction *a)
+{
+	if (!byOlderCounters(a))
+		state().flags[variableKey(actStr(a, 0))] = actInt(a, 1, 0) != 0;
+}
+
+/// 0x58B390: how long, and it runs: so many frames, or seconds. By lot it is a whole number of either
+void opStartTimer(const RA3ScriptAction *a, Bool seconds, Bool byLot)
+{
+	if (byOlderCounters(a))
+		return;
+	ScriptCounter &timer = counterOf(a, 0);
+	if (seconds)
+	{
+		const Real time = byLot ? static_cast<Real>(drawn(static_cast<Int>(actReal(a, 1, 0.0f)), static_cast<Int>(actReal(a, 2, 0.0f)))) : actReal(a, 1, 0.0f);
+		timer.value = secondsToFrames(time);
+	}
+	else
+		timer.value = byLot ? drawn(actInt(a, 1, 0), actInt(a, 2, 0)) : actInt(a, 1, 0);
+	timer.duration = timer.value;
+	timer.seconds = seconds;
+	timer.running = TRUE;
+}
+
+/// 0x5AE1A0's case 2, 0x58AF90: only the number: one that runs goes on from there. (310, 311: in seconds, by lot any part of one)
+void opSetCounter(const RA3ScriptAction *a, Bool seconds, Bool byLot)
+{
+	if (byOlderCounters(a))
+		return;
+	ScriptCounter &counter = counterOf(a, 0);
+	if (seconds)
+	{
+		const Real low = actReal(a, 1, 0.0f), high = actReal(a, 2, 0.0f);
+		counter.value = secondsToFrames(!byLot ? low : high > low ? GameLogicRandomValueReal(low, high) : high);		// (0x600B10)
+	}
+	else
+		counter.value = byLot ? drawn(actInt(a, 1, 0), actInt(a, 2, 0)) : actInt(a, 1, 0);
+	counter.seconds = seconds;
+}
+
+/// 0x58AF90 with another counter: what it is shown as stays; one nobody has set gives a plain 0
+void opCounterToCounter(const RA3ScriptAction *a)
+{
+	if (byOlderCounters(a))
+		return;
+	const auto other = state().counters.find(variableKey(actStr(a, 1)));
+	const Bool known = other != state().counters.end();
+	const Int value = known ? other->second.value : 0;
+	ScriptCounter &counter = counterOf(a, 0);
+	counter.value = value;
+	if (!known)
+		counter.seconds = FALSE;
+}
+
+/// 0x58B170, 0x58B1B0
+void opChangeCounter(const RA3ScriptAction *a, Int sign)
+{
+	if (!byOlderCounters(a))
+		counterOf(a, 1).value += sign * actInt(a, 0, 0);
+}
+
+/// 0x591820, 0x5918C0: more, less, times, divided by; any other way leaves it as it is. (The original divides by nothing too, and falls over)
+void opCounterMath(const RA3ScriptAction *a, Bool byCounter)
+{
+	if (byOlderCounters(a))
+		return;
+	const Int with = byCounter ? numberOf(actStr(a, 2)) : actInt(a, 2, 0);
+	Int &value = counterOf(a, 0).value;
+	switch (actInt(a, 1, 0))
+	{
+		case 0: value += with; break;
+		case 1: value -= with; break;
+		case 2: value *= with; break;
+		case 3: value = with != 0 ? value / with : value; break;
+		default: break;
+	}
+}
+
+/// 0x58B580: longer or shorter; the time is rounded up after its sign is on
+void opChangeTimer(const RA3ScriptAction *a, Real sign)
+{
+	if (!byOlderCounters(a))
+		counterOf(a, 1).value += secondsToFrames(sign * actReal(a, 0, 0.0f));
+}
+
+/// 0x58B510
+void opStopTimer(const RA3ScriptAction *a)
+{
+	if (!byOlderCounters(a))
+		counterOf(a, 0).running = FALSE;
+}
+
+/// 0x58B540: goes on with what is left of it, if anything is
+void opRestartTimer(const RA3ScriptAction *a)
+{
+	if (byOlderCounters(a))
+		return;
+	ScriptCounter &timer = counterOf(a, 0);
+	if (timer.value > 0)
+		timer.running = TRUE;
+}
+
+// ---- scripts about scripts
+
+/// 0x58B6B0, 0x58B760: the group and the script of that name; and it is asked again, or not, for the team the script was called for (0x842FD0)
+void opEnableScript(const RA3ScriptAction *a, Bool on)
+{
+	if (byOlderCounters(a))
+		return;
+	const AsciiString &name = actStr(a, 0);
+	const FoundScript found = findScoped(name);
+	if (found.group != nullptr)
+		found.group->setActive(on);
+	if (found.script != nullptr)
+		found.script->setActive(on);
+	enableTeamScripts(found.owner, name, on);
+}
+
+/// 0x59A8E0, 0x59A9C0: behind what the unit or the team has to do already; a team stops first (0x82C830)
+void opRunSequence(const RA3ScriptAction *a, Bool ofTeam)
+{
+	if (!countersOn() || !sequenceOn())
+	{
+		executeOldAction(a, nullptr);
+		return;
+	}
+	SequentialScript run;
+	Team *team = ofTeam ? resolveTeam(actStr(a, 0)) : nullptr;
+	const Object *unit = ofTeam ? nullptr : resolveUnit(actStr(a, 0));
+	if (team == nullptr && unit == nullptr)
+		return;
+	const FoundScript found = findScoped(actStr(a, 1));
+	if (found.script == nullptr)
+		return;
+	run.script = found.script;
+	run.owner = found.owner;
+	if (team != nullptr)
+	{
+		idleTeam(team);
+		run.teamID = team->getID();
+	}
+	else
+		run.objectID = unit->getID();
+	appendSequence(run);
+}
+
+/// 0x598280, 0x595690: all of them are dropped; a team is then no longer the one at hand (+97636, +97644)
+void opStopSequences(const RA3ScriptAction *a, Bool ofTeam)
+{
+	if (!countersOn() || !sequenceOn())
+	{
+		executeOldAction(a, nullptr);
+		return;
+	}
+	MapScriptState &st = state();
+	SequentialScript target;
+	if (!ofTeam)
+	{
+		const Object *unit = resolveUnit(actStr(a, 0));
+		if (unit == nullptr)
+			return;
+		target.objectID = unit->getID();
+		stopSequences(target);
+		return;
+	}
+	const Team *team = resolveTeam(actStr(a, 0));
+	if (team == nullptr)
+		return;
+	target.teamID = team->getID();
+	stopSequences(target);
+	if (st.callingTeam == team)
+		st.callingTeam = nullptr;
+	if (st.conditionTeam == team->getID())
+		st.conditionTeam = TEAM_ID_INVALID;
+}
+
+/// 0x598480, 0x58AA70: one reference like another there is of a unit; the object has no new name by that
+void opUnitReferenceToReference(const RA3ScriptAction *a)
+{
+	MapScriptState &st = state();
+	std::string owner, name;
+	splitName(actStr(a, 1).str(), owner, name);
+	const auto from = st.unitRefs.find(referenceKey(owner, AsciiString(name.c_str())));
+	if (from != st.unitRefs.end())
+	{
+		const ObjectID id = from->second;
+		st.unitRefs[referenceKey(st.scope, actStr(a, 0))] = id;
+	}
+}
+
+/// 0x5917C0, 0x58ABB0: the name stands for the team there is now. (The original does not ask whether there is one, and reads from nowhere: here
+/// nothing happens then)
+void opTeamReference(const RA3ScriptAction *a)
+{
+	if (const Team *team = resolveTeam(actStr(a, 1)))
+		state().teamRefs[state().scope + '\n' + actStr(a, 0).str()] = team->getID();
+}
+
+/// 0x5917C0, 0x58AC60
+void opTeamReferenceToReference(const RA3ScriptAction *a)
+{
+	MapScriptState &st = state();
+	std::string owner, name;
+	splitName(actStr(a, 1).str(), owner, name);
+	const auto from = st.teamRefs.find(owner + '\n' + name);
+	if (from != st.teamRefs.end())
+	{
+		const UnsignedInt id = from->second;
+		st.teamRefs[st.scope + '\n' + actStr(a, 0).str()] = id;
+	}
+}
+
+/// 0x58B240 with its flag: as the other flag is; one nobody has set is off
+void opFlagToFlag(const RA3ScriptAction *a)
+{
+	std::map<std::string, bool> &flags = state().flags;
+	const auto other = flags.find(variableKey(actStr(a, 1)));
+	const bool on = other != flags.end() && other->second;
+	flags[variableKey(actStr(a, 0))] = on;
 }
 
 /// 0x59A8E0: so many times, 0 for good
@@ -2622,7 +3642,7 @@ void opNamedGarrisonNearest(const RA3ScriptAction *a)
 		u->getAIUpdateInterface()->aiEnter(best, CMD_FROM_SCRIPT);
 }
 
-/// of each player's nearest one the nearest to the team (3D), and the team goes there
+/// (0x57D700, 0x585270, 0x585430) of each player's nearest one the nearest to the team (3D), and the team goes there
 void moveTeamToNearest(const RA3ScriptAction *a, const std::function<const Object *(const Coord3D &, const Player *)> &nearestOf)
 {
 	Team *team = resolveTeam(actStr(a, 0));
@@ -3083,6 +4103,110 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "AUDIO_MAKE_SOUND_IMMUNE_TO_FADE", opSoundImmuneToFade },
 		{ "AUDIO_FADE_VOLUME", opFadeVolume },
 		{ "SET_UNIT_REFERENCE", opSetUnitReference },
+		{ "CREATE_REINFORCEMENT_TEAM", [](const RA3ScriptAction *a) { opReinforce(a, FALSE); } },
+		{ "CREATE_REINFORCEMENT_TEAM_AT_UNIT_POSITION", [](const RA3ScriptAction *a) { opReinforce(a, TRUE); } },
+		{ "SKIRMISH_AI_SET_ENEMY_PLAYER_PRIORITY", opEnemyPriority },
+		{ "SKIRMISH_AI_SET_FAVORED_ENEMY", opFavoredEnemy },
+		{ "SKIRMISH_AI_MAKE_BASE", opMakeBase },
+		{ "SKIRMISH_AI_USE_REPAIRS", [](const RA3ScriptAction *a) { opComputerUses(a, FALSE); } },
+		{ "SKIRMISH_AI_USE_REBUILD_SYSTEM", [](const RA3ScriptAction *a) { opComputerUses(a, TRUE); } },
+		{ "PLAYER_ALLOWED_TOBE_COOPAI", [](const RA3ScriptAction *a) { executeOldAction(a, nullptr); } },		// (opAllowCoop: runCheckedAction)
+		{ "ALLOW_DISALLOW_ONE_UPGRADE", opAllowUpgrade },
+		{ "REDALERT_DISABLE_THREAT_LEVEL_BONUS", opNoRedAlertBonus },
+		{ "REGISTER_OBJECT_VS_OBJECT_KILL_RECORDING", opCountKills },
+		{ "STORE_OBJECT_KILL_COUNT_TO_COUNTER", opKillsToCounter },
+		{ "MAP_REVEAL_ALL_PERM", [](const RA3ScriptAction *a) { opRevealAll(a, TRUE); } },
+		{ "MAP_REVEAL_ALL_UNDO_PERM", [](const RA3ScriptAction *a) { opRevealAll(a, FALSE); } },
+		{ "MAP_UNDO_REVEAL_PERMANENTLY_AT_WAYPOINT", opUndoReveal },
+		{ "MAP_UNDO_REVEAL_PERMANENTLY_IN_TRIGGER", opUndoReveal },
+		{ "MAP_SWITCH_BORDER", [](const RA3ScriptAction *a) { switchMapBorder(actInt(a, 0, 0)); } },		// 0x556730, 0x85FF10
+		{ "HUMAN_IMPASSABLE_AREA", opCloseArea },
+		{ "ATTACK_MOVE_TEAM_TO_NAMED_OBJECT", opTeamAttackMoveToNamed },
+		{ "SET_MISSION_OBJECTIVE_STATUS", [](const RA3ScriptAction *a) { opObjective(a, actInt(a, 1, 0)); } },
+		{ "MARK_MISSION_OBJECTIVE_COMPLETED", [](const RA3ScriptAction *a) { opObjective(a, RA3Tutorial::OBJECTIVE_COMPLETED); } },
+		{ "SET_MISSION_HOT_SPOT_ACTIVENESS", [](const RA3ScriptAction *a) { RA3Tutorial::setHotSpotActiveness(actStr(a, 0).str(), actBool(a, 1) != FALSE); } },	// 0x556B70, 0x4DF9B0
+		{ "FADE_OUT_TO_BLACK", [](const RA3ScriptAction *a) { RA3Tutorial::fadeToBlack(actReal(a, 0, 0.0f)); } },		// 0x577270
+		{ "FADE_IN_FROM_BLACK", [](const RA3ScriptAction *a) { RA3Tutorial::fadeInFromBlack(actReal(a, 0, 0.0f)); } },		// 0x577200
+		{ "CAMERA_LETTERBOX_BEGIN", [](const RA3ScriptAction *) { opLetterbox(TRUE, FALSE); } },
+		{ "CAMERA_LETTERBOX_BEGIN_WITH_RADAR", [](const RA3ScriptAction *) { opLetterbox(TRUE, TRUE); } },
+		{ "CAMERA_LETTERBOX_END", [](const RA3ScriptAction *) { opLetterbox(FALSE, FALSE); } },
+		{ "DISPLAY_TUTORIAL_TEXT", [](const RA3ScriptAction *a) { RA3Tutorial::showTutorialText(actStr(a, 0).str()); } },		// 0x57E0E0, 0x577B00
+		{ "HIDE_TUTORIAL_TEXT", [](const RA3ScriptAction *) { RA3Tutorial::hideTutorialText(); } },		// 0x57E0E0 with no text
+		{ "FLASH_MOUSE_HUD_FIXED_ELEMENT", [](const RA3ScriptAction *a) { RA3Tutorial::setFlashHudElement(actStr(a, 0).str(), actBool(a, 1) != FALSE); } },	// 0x57E0F0
+		{ "DISABLE_MOUSE_HUD_FIXED_ELEMENT", [](const RA3ScriptAction *a) { RA3Tutorial::setDisableHudElement(actStr(a, 0).str(), actBool(a, 1) != FALSE); } },	// 0x57E1C0
+		{ "FLASH_UI_BUILD_BUTTON", [](const RA3ScriptAction *a) { RA3Tutorial::setFlashBuildButton(actStr(a, 0).str(), actBool(a, 1) != FALSE); } },	// 0x57E190
+		{ "SET_COOP_AI_COMMAND_UI_ENABLED", [](const RA3ScriptAction *a) { RA3Tutorial::setCoopAIEnabled(actBool(a, 0) != FALSE); } },	// 0x5779C0
+		{ "PATH_MUSIC_ENABLE_SPECIFIC_DYNAMIC_SYSTEM", [](const RA3ScriptAction *a) {		// 0x5565F0, 0x9168C0
+			RA3AudioSettings4::setDynamicStateSet(actStr(a, 0).str());
+			RA3AudioSettings4::setDynamicSystemEnabled(TRUE); } },
+		{ "RESET_CAMERA", opResetCamera },
+		{ "DESELECT", opDeselect },
+		{ "MOVE_NAMED_UNIT_TO", opMoveNamed },
+		{ "ATTACK_MOVE_NAMED_UNIT_TO", opAttackMoveNamed },
+		{ "NAMED_STOP", opStopNamed },
+		{ "NAMED_ATTACK_NAMED", [](const RA3ScriptAction *a) { opNamedAttackNamed(a, FALSE); } },
+		{ "NAMED_FORCE_ATTACK_NAMED", [](const RA3ScriptAction *a) { opNamedAttackNamed(a, TRUE); } },
+		{ "NAMED_FORCE_ATTACK_WAYPOINT", opNamedAttackWaypoint },
+		{ "NAMED_ATTACK_AREA", opNamedAttackArea },
+		{ "NAMED_FOLLOW_WAYPOINTS", [](const RA3ScriptAction *a) { opNamedFollowPath(a, FALSE); } },
+		{ "NAMED_FOLLOW_WAYPOINTS_EXACT", [](const RA3ScriptAction *a) { opNamedFollowPath(a, TRUE); } },
+		{ "NAMED_EXIT_BUILDING", opNamedExit },
+		{ "UNIT_IDLE_FOR_FRAMECOUNT", [](const RA3ScriptAction *a) { opNamedIdle(a, FALSE); } },
+		{ "UNIT_IDLE_FOR_SECONDS", [](const RA3ScriptAction *a) { opNamedIdle(a, TRUE); } },
+		{ "TEAM_IDLE_FOR_FRAMECOUNT", [](const RA3ScriptAction *a) { opTeamIdleFor(a, FALSE); } },
+		{ "TEAM_IDLE_FOR_SECONDS", [](const RA3ScriptAction *a) { opTeamIdleFor(a, TRUE); } },
+		{ "TEAM_GUARD_FOR_SECONDS", opTeamGuardFor },
+		{ "NAMED_KILL", opKillNamed },
+		{ "NAMED_DAMAGE", opDamageNamed },
+		{ "UNIT_CHANGE_OBJECT_STATUS", [](const RA3ScriptAction *a) { opChangeStatus(a, FALSE); } },
+		{ "TEAM_CHANGE_OBJECT_STATUS", [](const RA3ScriptAction *a) { opChangeStatus(a, TRUE); } },
+		{ "UNIT_AFFECT_OBJECT_PANEL_FLAGS", [](const RA3ScriptAction *a) { opPanelFlag(a, FALSE); } },
+		{ "TEAM_AFFECT_OBJECT_PANEL_FLAGS", [](const RA3ScriptAction *a) { opPanelFlag(a, TRUE); } },
+		{ "UNIT_SET_MODELCONDITION_GENERIC", opShowCondition },
+		{ "UNIT_SET_MODELCONDITION_FOR_DURATION", [](const RA3ScriptAction *a) { opShowConditionFor(a, FALSE); } },
+		{ "TEAM_SET_MODELCONDITION_FOR_DURATION", [](const RA3ScriptAction *a) { opShowConditionFor(a, TRUE); } },
+		{ "UNIT_CLEAR_MODELCONDITION", [](const RA3ScriptAction *a) { applyModelConditionToObject(resolveUnit(actStr(a, 0)), actStr(a, 1), 0.0f, FALSE); } },	// 0x591140
+		{ "NAMED_RECEIVE_UPGRADE", [](const RA3ScriptAction *a) { opNamedUpgrade(a, TRUE); } },
+		{ "NAMED_REMOVE_UPGRADE", [](const RA3ScriptAction *a) { opNamedUpgrade(a, FALSE); } },
+		{ "TEAM_UPGRADE", opTeamUpgrade },
+		{ "NAMED_SET_SPECIAL_POWER_COUNTDOWN", opPowerCountdown },
+		{ "PLAYER_LOCK_PLAYER_TECH", opLockTech },
+		{ "PLAYER_TOGGLE_RESOURCE_SHARING", opShareIncome },
+		{ "PLAYER_RELATES_PLAYER", opPlayerRelation },
+		{ "PLAYER_SET_BASE_POWER", opBasePower },
+		{ "PLAYER_SPECIAL_POWER_AVAILABILITY", opPowerAvailability },
+		{ "OBJECTLIST_ADDOBJECTTYPE", [](const RA3ScriptAction *a) { opObjectList(a, TRUE); } },
+		{ "OBJECTLIST_REMOVEOBJECTTYPE", [](const RA3ScriptAction *a) { opObjectList(a, FALSE); } },
+		{ "SET_FLAG", opSetFlag },
+		{ "SET_TIMER", [](const RA3ScriptAction *a) { opStartTimer(a, FALSE, FALSE); } },
+		{ "SET_MILLISECOND_TIMER", [](const RA3ScriptAction *a) { opStartTimer(a, TRUE, FALSE); } },
+		{ "SET_RANDOM_TIMER", [](const RA3ScriptAction *a) { opStartTimer(a, FALSE, TRUE); } },
+		{ "SET_RANDOM_MSEC_TIMER", [](const RA3ScriptAction *a) { opStartTimer(a, TRUE, TRUE); } },
+		{ "STOP_TIMER", opStopTimer },
+		{ "RESTART_TIMER", opRestartTimer },
+		{ "ADD_TO_MSEC_TIMER", [](const RA3ScriptAction *a) { opChangeTimer(a, 1.0f); } },
+		{ "SUB_FROM_MSEC_TIMER", [](const RA3ScriptAction *a) { opChangeTimer(a, -1.0f); } },
+		{ "SET_COUNTER", [](const RA3ScriptAction *a) { opSetCounter(a, FALSE, FALSE); } },
+		{ "SET_RANDOM_COUNTER", [](const RA3ScriptAction *a) { opSetCounter(a, FALSE, TRUE); } },
+		{ "SET_COUNTER_IN_SECONDS", [](const RA3ScriptAction *a) { opSetCounter(a, TRUE, FALSE); } },
+		{ "SET_RANDOM_COUNTER_IN_SECONDS", [](const RA3ScriptAction *a) { opSetCounter(a, TRUE, TRUE); } },
+		{ "SET_COUNTER_TO_COUNTER", opCounterToCounter },
+		{ "INCREMENT_COUNTER", [](const RA3ScriptAction *a) { opChangeCounter(a, 1); } },
+		{ "DECREMENT_COUNTER", [](const RA3ScriptAction *a) { opChangeCounter(a, -1); } },
+		{ "COUNTER_MATH_COUNTER", [](const RA3ScriptAction *a) { opCounterMath(a, TRUE); } },
+		{ "COUNTER_MATH_VALUE", [](const RA3ScriptAction *a) { opCounterMath(a, FALSE); } },
+		{ "NO_OP", opNothing },		// 0x5AE1A0's case 5
+		{ "ENABLE_SCRIPT", [](const RA3ScriptAction *a) { opEnableScript(a, TRUE); } },
+		{ "DISABLE_SCRIPT", [](const RA3ScriptAction *a) { opEnableScript(a, FALSE); } },
+		{ "CALL_SUBROUTINE", [](const RA3ScriptAction *a) { if (!byOlderCounters(a)) callSubroutine(actStr(a, 0)); } },		// 0x5ADFD0
+		{ "UNIT_EXECUTE_SEQUENTIAL_SCRIPT", [](const RA3ScriptAction *a) { opRunSequence(a, FALSE); } },
+		{ "TEAM_EXECUTE_SEQUENTIAL_SCRIPT", [](const RA3ScriptAction *a) { opRunSequence(a, TRUE); } },
+		{ "UNIT_STOP_SEQUENTIAL_SCRIPT", [](const RA3ScriptAction *a) { opStopSequences(a, FALSE); } },
+		{ "TEAM_STOP_SEQUENTIAL_SCRIPT", [](const RA3ScriptAction *a) { opStopSequences(a, TRUE); } },
+		{ "SET_UNIT_REFERENCE_TO_REFERENCE", opUnitReferenceToReference },
+		{ "SET_TEAM_REFERENCE", opTeamReference },
+		{ "SET_TEAM_REFERENCE_TO_REFERNECE", opTeamReferenceToReference },
+		{ "SET_FLAG_TO_FLAG", opFlagToFlag },
 		{ "UNIT_EXECUTE_SEQUENTIAL_SCRIPT_LOOPING", opUnitSequenceLooping },
 		{ "SET_COUNTER_TO_NUMBER_OBJECTS_PLAYER_OWNS_WITH_KINDOF", opKindToCounter },
 		{ "NAMED_GARRISON_NEAREST_BUILDING", opNamedGarrisonNearest },
@@ -3140,7 +4264,7 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "TEAM_SET_OVERRIDE_RELATION_TO_TEAM", opTeamRelationToTeam },
 		{ "TEAM_TRANSFER_TO_PLAYER", opTeamTransferToPlayer },
 		{ "PLAYER_TRANSFER_OWNERSHIP_PLAYER", opPlayerTransfer },
-		{ "UNIT_SET_TEAM", [](const RA3ScriptAction *a) { handOver(resolveUnit(actStr(a, 0)), resolveTeam(actStr(a, 1))); } },
+		{ "UNIT_SET_TEAM", [](const RA3ScriptAction *a) { handOver(resolveUnit(actStr(a, 0)), resolveTeam(actStr(a, 1), TRUE)); } },
 		{ "NAMED_TRANSFER_OWNERSHIP_PLAYER", [](const RA3ScriptAction *a) {
 			if (Player *p = resolvePlayer(actStr(a, 1)))
 				handOver(resolveUnit(actStr(a, 0)), p->getDefaultTeam()); } },
@@ -3223,6 +4347,13 @@ void opAllowCoop(const RA3ScriptAction *a)
 Bool runCheckedAction(const RA3ScriptAction *a)
 {
 	if (!opsOn())
+		return FALSE;
+	// GGC_RA3_SCRIPT_SEQ_OLD=1: the older sequences are told by the older action what to wait for
+	static const std::set<std::string> s_waitedFor = {
+		"MOVE_NAMED_UNIT_TO", "ATTACK_MOVE_NAMED_UNIT_TO", "NAMED_STOP", "NAMED_FOLLOW_WAYPOINTS", "NAMED_FOLLOW_WAYPOINTS_EXACT",
+		"NAMED_EXIT_BUILDING", "UNIT_IDLE_FOR_FRAMECOUNT", "UNIT_IDLE_FOR_SECONDS", "TEAM_IDLE_FOR_FRAMECOUNT", "TEAM_IDLE_FOR_SECONDS",
+		"TEAM_GUARD_FOR_SECONDS" };
+	if (!sequenceOn() && s_waitedFor.count(a->getRA3Name().str()) != 0)
 		return FALSE;
 	if (RA3AI::coopPartnerOn() && a->getRA3Name().compareNoCase("PLAYER_ALLOWED_TOBE_COOPAI") == 0)
 	{

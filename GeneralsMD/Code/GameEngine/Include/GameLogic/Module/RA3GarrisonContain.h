@@ -89,6 +89,12 @@ public:
 		const Coord3D *points = nullptr, *facing = nullptr;
 		return at >= 0 && at < getGarrisonPoints( points, facing ) ? &facing[at] : nullptr;
 	}
+	/// (707B60, E1) one that has just nothing to shoot at: from the point it is at to any free one, by chance
+	void placeAnew( Object *obj )
+	{
+		removeObjectFromGarrisonPoint( obj );
+		putObjectAtAnyGarrisonPoint( obj );
+	}
 protected:
 	virtual void redeployOccupants() override;
 	virtual void onObjectCreated() override;

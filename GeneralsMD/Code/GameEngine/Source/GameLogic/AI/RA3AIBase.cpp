@@ -41,6 +41,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3AIBuild.h"
 
 #include "Common/BuildAssistant.h"
 #include "Common/Energy.h"
@@ -226,6 +227,17 @@ Real RA3AIPlayer::aiSeconds() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::baseCenter( Coord3D &pos, const Object **yard ) const
 {
+	if (m_build)
+	{
+		Coord3D at = {0.0f, 0.0f, 0.0f};
+		if (m_build->home(at) != nullptr)
+		{
+			pos = at;
+			if (yard)
+				*yard = nullptr;
+			return TRUE;
+		}
+	}
 	// (R8.7) the main base: its oldest construction yard (else its oldest base, else scripted base, else its oldest structure)
 	const std::vector<Object *> &b = bases();
 	if (const Coord3D *scripted = scriptedMainBase())
@@ -920,6 +932,15 @@ static Bool ra3RefinerySpotOn()
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+/// (544E30, 544E40) the corner of its footprint on the grid's lines. GGC_RA3_AI_BUILD_OLD=1: its middle
+static void snapBuilding( const ThingTemplate *t, Coord3D &at, Real &angle )
+{
+	if (RA3AIBuild::on())
+		RA3BuildabilityGrid::snapToGrid(t, at, angle);
+	else
+		RA3BuildabilityGrid::snapToGrid(at, angle);
+}
+
 Bool RA3AIPlayer::ra3SuggestedSpot( const ThingTemplate *t, const Object *node, Coord3D &at, Real &angle ) const
 {
 	const RA3AssistedPlacementInfoBehaviorModuleData *info = RA3AssistedPlacementInfoBehavior::dataOf(node->getTemplate());
@@ -961,7 +982,7 @@ Bool RA3AIPlayer::ra3RefinerySpot( const ThingTemplate *t, const Object *builder
 	auto take = [&](Coord3D c, Real turned, const Object *node, const char *how) -> Bool
 	{
 		if (atYard)
-			RA3BuildabilityGrid::snapToGrid(c, turned);
+			snapBuilding(t, c, turned);
 		c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
 		if (avoid && distance2(c, *avoid) < mine * mine)
 			return FALSE;
@@ -1144,7 +1165,7 @@ const ThingTemplate *RA3AIPlayer::ra3RefinerySpots( std::vector<RefinerySpot> &o
 		RefinerySpot s;
 		if (!ra3SuggestedSpot(refinery, node, s.at, s.angle))
 			continue;
-		RA3BuildabilityGrid::snapToGrid(s.at, s.angle);
+		snapBuilding(refinery, s.at, s.angle);
 		s.at.z = TheTerrainLogic->getGroundHeight(s.at.x, s.at.y);
 		out.push_back(s);
 	}
@@ -1317,6 +1338,11 @@ Bool RA3AIPlayer::unpackSpot( Object *user, const RA3SpecialPowerTemplate *power
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_UNPACK_SPOT_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || user == nullptr || building == nullptr)
 		return FALSE;
+	if (m_build)		// (read anew: by an ore mine, not by a building of its own; a factory faces the enemy)
+	{
+		m_build->whereToUnpack(user, power, building, pos, angle);
+		return TRUE;
+	}
 	look();
 	const Coord3D from = pos;
 	auto dist3 = [](const Coord3D &a, const Coord3D &b)
@@ -1381,7 +1407,7 @@ Bool RA3AIPlayer::unpackSpot( Object *user, const RA3SpecialPowerTemplate *power
 			cand[k].x += reach * DETMATH_cosf(side);
 			cand[k].y += reach * DETMATH_sinf(side);
 			Real snapped = a;
-			RA3BuildabilityGrid::snapToGrid(cand[k], snapped);
+			snapBuilding(building, cand[k], snapped);
 			cand[k].z = TheTerrainLogic->getGroundHeight(cand[k].x, cand[k].y);
 			ok[k] = (TheRA3SpecialPowerStore && TheRA3SpecialPowerStore->canUseSpecialPower(user, power)) && ability != nullptr && ability->canReplaceAt(cand[k], a);
 		}
@@ -1489,7 +1515,7 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 			// (IDA round 12) put down from a yard: on the original's grid, turned to 45 + 90 n degrees
 			Real turned = angle;
 			if (atYard)
-				RA3BuildabilityGrid::snapToGrid(c, turned);
+				snapBuilding(t, c, turned);
 			c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
 			Bool clear = TRUE;
 			for (const Keep &kp : keep)
@@ -1686,7 +1712,7 @@ Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *build
 				// (IDA round 12) put down from a yard: on the original's grid, turned to 45 + 90 n degrees
 				Real turned = toBase;
 				if (atYard)
-					RA3BuildabilityGrid::snapToGrid(c, turned);
+					snapBuilding(t, c, turned);
 				c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
 				if (avoid && distance2(c, *avoid) < mine * mine)
 					continue;
@@ -1707,6 +1733,12 @@ void RA3AIPlayer::updatePlacement()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	look();
+	if (m_build)
+	{
+		// (it puts its buildings down itself)
+		m_build->unpackCores();
+		return;
+	}
 	// buildings built at a yard: put down
 	for (const Seen &s : m_seen)
 	{

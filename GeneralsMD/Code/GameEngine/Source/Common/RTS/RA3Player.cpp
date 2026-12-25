@@ -60,6 +60,7 @@
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "Common/LogicSwitch.h"	// (XSD fixes package 1)
+#include "Common/SageGame.h"
 #include "Common/SageEnums.h"	// (rules 4, GD-1) the current game's tables
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, GD-1)
 #include "GameClient/RA3ObjectScripts.h"	// (rules 4, result-A package 3 D: OnPowerOutage / OnPowerRestore)
@@ -136,6 +137,7 @@ void RA3Player::resetExtension()
 	m_ra3HandicapPercent = 0;
 	m_ra3EnergyDisablers.clear();
 	m_ra3LastingParalysis.clear();
+	m_ra3Incomes.clear();
 	m_ra3Fraction = 0.0f;
 
 	if (!m_ra3PlayerTechManager)
@@ -211,6 +213,17 @@ Team *RA3Player::getScriptTeam() const
 	AsciiString name( "team" );
 	name.concat( m_playerName );
 	return TheTeamFactory->findTeam( name );
+}
+
+//=============================================================================
+/// (83D720, 852670: 4D5400 and the engine AI's +16, 854EF0, E1) in a mission a computer's "team<Name>", which has what the map gave him; else the default
+/// team. GGC_RA3_MISSION_TEAM_OLD=1, and the other games: always that
+Team *RA3Player::getSpareTeam() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MISSION_TEAM_OLD");
+	const Bool on = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+	Team *scripts = on && m_ai != nullptr && TheGameLogic->isInSinglePlayerGame() ? getScriptTeam() : nullptr;
+	return scripts != nullptr ? scripts : const_cast<Team *>( getDefaultTeam() );
 }
 
 //=============================================================================
@@ -311,10 +324,17 @@ Bool RA3Player::hasRadar() const
 }
 
 //=============================================================================
-/** (845B10, 4DBF50; 49EC97, 4BB11B) a jam with a negative radius: no radar at all; the computer's players always have one */
+/// CC3's computer players always have a radar (49EC97, 4BB11B); 1.12 asks only whom the jam is for (4D5BF0). GGC_RA3_JAM_COMPUTER_OLD=1: no jam for them
+static Bool jamSparesComputer()
+{
+	static const char *old = GGC_LOGIC_ENV("GGC_RA3_JAM_COMPUTER_OLD");
+	return Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
+}
+
+/** (845B10, 4DBF50; 49EC97, 4BB11B) a jam with a negative radius: no radar at all */
 Bool RA3Player::ra3RadarJammed() const
 {
-	if (m_ra3RadarJams.empty() || getPlayerType() == PLAYER_COMPUTER)
+	if (m_ra3RadarJams.empty() || (getPlayerType() == PLAYER_COMPUTER && jamSparesComputer()))
 		return FALSE;
 	for (const RadarJam &j : m_ra3RadarJams)
 		if (j.radius < 0.0f)
@@ -834,6 +854,103 @@ void RA3Player::removeEnergyDisabler( UnsignedInt id )
 }
 
 // ------------------------------------------------------------------------------------------------
+/// GGC_RA3_SHARED_DEPOSIT_OLD=1, and the other games: the income is made whole before it is shared, and an ally's share is not multiplied for him
+static Bool sharesAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHARED_DEPOSIT_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (841250, E1) an income counts so many times: a miner's with his protocols' bonus (83EFD0), all but the starting cash (1), a cheat (7) and a
+/// script's (20) with the cheat of a computer
+Real RA3Player::incomeScale( Int category ) const
+{
+	const Real bonus = category == RA3GlobalSettings1C::MONEY_CATEGORY_HARVESTER ? 1.0f + getRA3ProductionBonus( 2 ) : 1.0f;
+	const Bool cheats = category != 1 && category != 7 && category != 20;
+	return cheats ? bonus * m_ra3IncomeMultiplier : bonus;
+}
+
+/** (8493A0, 841590, 8414D0, E1) an income of a kind that is shared (ResourceSettings), of one who shares: each ally who shares too gets a whole
+	* part of it, as an income of his own (SHARED_DEPOSIT, 14: his computer's cheat multiplies it again), he the same and the rest. What is left
+	* below 1 waits for the next income */
+UnsignedInt RA3Player::earn(UnsignedInt worth, Int category, Bool playSound, Bool trackIncome)
+{
+	const NoCheatScope noCheat;
+	if (!sharesAsOriginal())
+	{
+		const Real bonus = category == RA3GlobalSettings1C::MONEY_CATEGORY_HARVESTER ? 1.0f + getRA3ProductionBonus( 2 ) : 1.0f;
+		const UnsignedInt paid = ra3Whole( (Real)worth * bonus * m_ra3IncomeMultiplier );
+		if (paid > 0)
+			depositRA3Category( paid, category, playSound, trackIncome );
+		return paid;
+	}
+	double income = (double)incomeScale( category ) * (double)worth;
+	if (isRA3ShareResources() && RA3GlobalSettings1C::isSharedMoneyCategory( category ))
+	{
+		std::vector<RA3Player *> partners;
+		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+		{
+			RA3Player *other = RA3Player::of( ThePlayerList->getNthPlayer( i ) );
+			if (other != nullptr && other != this && other->isRA3ShareResources() && getRelationship( other->getDefaultTeam() ) == ALLIES)
+				partners.push_back( other );
+		}
+		const double parts = (double)(partners.size() + 1);
+		const double part = std::floor( income / parts );
+		income = std::fmod( income, parts ) + part;
+		for (RA3Player *partner : partners)
+			if (const UnsignedInt got = partner->earn( (UnsignedInt)part, 14 ))
+				partner->getScoreKeeper()->addMoneyEarned( got );
+	}
+	const UnsignedInt before = m_money.countMoney(), whole = ra3Whole( (Real)income );
+	if (whole > 0)
+		m_money.deposit( whole, playSound, trackIncome );
+	const UnsignedInt got = m_money.countMoney() - before;
+	noteIncome( got, category );
+	return got;
+}
+
+// ------------------------------------------------------------------------------------------------
+static const UnsignedInt INCOME_WINDOW = 90 * LOGICFRAMES_PER_SECOND;		// (89A8D0)
+
+static UnsignedInt incomesFrom()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	return now > INCOME_WINDOW ? now - INCOME_WINDOW : 0;
+}
+
+/// (86F190 -> 89AB20, 89A9A0, E1) HARVESTER and AUTO_DEPOSIT, those of a frame together; an ally's share of them (14) does not count
+void RA3Player::noteIncome( UnsignedInt amount, Int category )
+{
+	if (amount == 0 || (category != RA3GlobalSettings1C::MONEY_CATEGORY_HARVESTER && category != RA3GlobalSettings1C::MONEY_CATEGORY_AUTO_DEPOSIT))
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame(), from = incomesFrom();
+	m_ra3Incomes.erase( std::remove_if( m_ra3Incomes.begin(), m_ra3Incomes.end(), [from]( const Income &i ) { return i.frame < from; } ),
+		m_ra3Incomes.end() );
+	if (m_ra3Incomes.empty() || m_ra3Incomes.back().frame != now)
+		m_ra3Incomes.push_back( Income{ now, 0.0f } );
+	m_ra3Incomes.back().amount += (Real)amount;
+}
+
+Real RA3Player::getIncomeOfLate() const
+{
+	const UnsignedInt from = incomesFrom();
+	Real sum = 0.0f;
+	for (const Income &income : m_ra3Incomes)
+		sum += income.frame >= from ? income.amount : 0.0f;
+	return sum;
+}
+
+// ------------------------------------------------------------------------------------------------
+/// (8523D0, E1: the money's +8) GGC_RA3_MONEY_CAP_OLD=1, and the other games: only a script's cap
+UnsignedInt RA3Player::underMoneyCap(UnsignedInt income) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONEY_CAP_OLD");
+	const Bool on = Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	const RA3PlayerTemplate *pt = on && m_ra3PlayerTechManager ? m_ra3PlayerTechManager->getPlayerTemplate() : nullptr;
+	return RA3Scripts::incomeUnderCap( m_playerIndex, m_money.countMoney(), income, pt ? pt->getDefaultMoneyCap() : 0 );
+}
+
+// ------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings SharedMoneyTransactionCategories, 0x8493A0 / 0x841590, E1 + E2)
 	* When ResourceSettings sharing is active on the receiving player and `category` is in SharedMoneyTransactionCategories
 	* (HARVESTER = 2, AUTO_DEPOSIT = 4), collects allied players who also have ShareResources enabled. For N > 0 sharing allies:
@@ -844,6 +961,11 @@ void RA3Player::depositRA3Category(UnsignedInt amountToDeposit, Int category, Bo
 	if (!RA3GlobalSettings1C::globalSettings1COn() || !ThePlayerList)
 	{
 		m_money.deposit(amountToDeposit, playSound, trackIncome);
+		return;
+	}
+	if (sharesAsOriginal())
+	{
+		earn(amountToDeposit, category, playSound, trackIncome);
 		return;
 	}
 	amountToDeposit = cheatScaled(amountToDeposit);
@@ -870,6 +992,7 @@ void RA3Player::depositRA3Category(UnsignedInt amountToDeposit, Int category, Bo
 			const UnsignedInt allyAmount = (UnsignedInt)allyShareF;
 			if (ownAmount > 0)
 				m_money.deposit(ownAmount, playSound, trackIncome);
+			noteIncome(ownAmount, category);
 			if (allyAmount > 0)
 			{
 				for (Player *ally : allies)
@@ -878,6 +1001,7 @@ void RA3Player::depositRA3Category(UnsignedInt amountToDeposit, Int category, Bo
 			return;
 		}
 	}
+	noteIncome(amountToDeposit, category);
 	m_money.deposit(amountToDeposit, playSound, trackIncome);
 }
 
@@ -910,7 +1034,7 @@ UnsignedInt RA3Player::ra3Whole( Real amount )
 // ------------------------------------------------------------------------------------------------
 UnsignedInt RA3Player::scaleIncome( UnsignedInt amount )
 {
-	return RA3Scripts::incomeUnderCap( m_playerIndex, m_money.countMoney(), cheatScaled( amount ) );
+	return underMoneyCap( cheatScaled( amount ) );
 }
 
 UnsignedInt RA3Player::cheatScaled( UnsignedInt amount )
@@ -956,12 +1080,26 @@ void RA3Player::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Versions: 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; 11, R6.9 (4): the red alert; 12: OpenCNC
 	* (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the store; 13: the shared resources and the handicap; 14: the managers;
-	* 15: the money's fraction and the energy disablers (Money's version 3 and Energy's 4 before); 19: the lasting paralysis */
+	* 15: the money's fraction and the energy disablers (Money's version 3 and Energy's 4 before); 19: the lasting paralysis; 20: the incomes of late */
 // ------------------------------------------------------------------------------------------------
 void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 {
 	if (version >= 19)
 		xferLastingEffects(xfer);
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3Incomes.clear();
+	if (version >= 20)
+	{
+		UnsignedShort incomes = (UnsignedShort)m_ra3Incomes.size();
+		xfer->xferUnsignedShort(&incomes);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Incomes.resize(incomes);
+		for (Income &income : m_ra3Incomes)
+		{
+			xfer->xferUnsignedInt(&income.frame);
+			xfer->xferReal(&income.amount);
+		}
+	}
 	if (version >= 18)
 		xfer->xferUnsignedInt(&m_ra3NoSpotsSince);
 	if (version >= 17)

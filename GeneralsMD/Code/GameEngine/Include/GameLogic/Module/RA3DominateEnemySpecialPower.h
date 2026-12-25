@@ -36,4 +36,9 @@ class RA3DominateEnemySpecialPower : public RA3SpecialAbilityUpdate
 
 public:
 	RA3DominateEnemySpecialPower( Thing *thing, const ModuleData *moduleData );
+
+	virtual void trigger() override;
+
+protected:
+	void dominate( Object *target );
 };

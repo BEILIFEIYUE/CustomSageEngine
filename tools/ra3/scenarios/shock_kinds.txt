@@ -25,13 +25,13 @@ timebase: 15
 5: p2 attack e
 20: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD expect v disabled PARALYZED
 20: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD expect v enabled
-20: ifr4old GGC_RA3_SHOCK_KINDS_OLD expect v enabled
-40: ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4old GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD expect v moved > 10
+20: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_KINDS_OLD expect v enabled
+40: ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD expect v moved > 10
 40: ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD expect v moved = 0
-40: ifr4old GGC_RA3_SHOCK_KINDS_OLD expect v moved = 0
+40: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_KINDS_OLD expect v moved = 0
 20: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect e disabled PARALYZED
 20: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect e enabled
 20: ifr4new GGC_RA3_SHOCK_FACE_OLD expect e facing = 180
-20: ifr4old GGC_RA3_SHOCK_FACE_OLD expect e facing = 0
+20: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_FACE_OLD expect e facing = 0
 60: report v e
 61: quit

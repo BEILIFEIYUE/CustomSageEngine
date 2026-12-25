@@ -94,6 +94,11 @@ public:
 	static Bool hiddenFlight();   ///< (GGC_RA3_EJECT_HIDDEN=1: those in the air hidden, as before)
 	static void updateOrphanedFlights(); ///< Continue mid-air trajectories if the launching transport died or was deleted
 	static void clearOrphanedFlights();  ///< Clear any orphaned flights on GameLogic::reset
+	/** FALL_TO_DEATH (7D2150, E1 + E2): one just killed in the air, LAUNCHED or PARACHUTING, with an AI and a physics of its own, is not dead yet:
+		it is let go, falls on as fast as it moved (3 a frame at most either way, not up or down), flailing, and dies as it lands, killed by nobody.
+		TRUE: it falls (its health is the caller's). GGC_RA3_FALL_TO_DEATH_OLD=1: it dies in the air */
+	static Bool ra3FallToDeath( Object *obj );
+	static Bool ra3Falls( const Object *obj );
 	void callOffOnCommand();      ///< OpenCNC (0x773E10): cancel active/blocked eject sequence when unit receives a new command
 
 private:
@@ -112,6 +117,10 @@ private:
 	};
 	static void moveFlyingWithApex(Object *passenger, const Flying &f, Real apexHeight, UnsignedInt now);
 	static void landPassenger(Object *passenger, const Coord3D &pos, ObjectID launcherId);
+	/// one that flies by its own physics: no frames of its flight are known (both 0)
+	static Bool isThrown(const Flying &f) { return f.landFrame == 0 && f.fallFrame == 0; }
+	void throwOut(Object *passenger, const Coord3D &surface, const Coord3D *from);
+	static Bool stepThrown(const Flying &f, ObjectID launcherId);
 	void handOffOrphanedFlights();
 	void moveFlying(Object *passenger, const Flying &f, UnsignedInt now) const;
 

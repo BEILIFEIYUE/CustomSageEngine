@@ -668,6 +668,15 @@ void RA3OpenContain::turnOutEnemies( const Object *other )
 		killer->scoreTheKill( victim );
 }
 
+/// (767C70, 7A6410) nobody killed him: still a loss of his player's (84DF90)
+/*static*/ void RA3OpenContain::creditKillerOrLoss( ObjectID killer, Object *victim )
+{
+	if ( TheGameLogic->findObjectByID( killer ) != nullptr )
+		creditKiller( killer, victim );
+	else if ( victim->getControllingPlayer() != nullptr )
+		victim->getControllingPlayer()->getScoreKeeper()->addObjectLost( victim );
+}
+
 //-------------------------------------------------------------------------------------------------
 /** (767AD0, E1) it is taken off the map: each one out of it first, a living one its last attacker's kill, and off the map with it.
 	* GGC_RA3_CONTAIN_DEATH_OLD=1: only off the map */
@@ -716,7 +725,7 @@ void RA3OpenContain::onDie( const DamageInfo *damageInfo )
 			continue;
 		if ( Drawable *draw = rider->getDrawable() )
 			draw->setDrawableHidden( TRUE );
-		creditKiller( killer, rider );
+		creditKillerOrLoss( killer, rider );
 		TheGameLogic->destroyObject( rider );
 	}
 }
@@ -921,7 +930,7 @@ void RA3OpenContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exitDoor
 		return;
 	ai->ignoreObstacleID( exitObj->getID() );		// (itself: so none)
 	ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
-	RA3Pathfinder::get()->adjustExitPoint( exitObj, ai->getPathfindLocoProps(), &end );
+	RA3Pathfinder::get()->ra3PossibleDestination( exitObj, ai->getPathfindLocoProps(), &end );	// (6ACAF0)
 	std::vector<Coord3D> path( 2, end );
 	if ( m_rallyPointExists )
 		path.push_back( m_rallyPoint );
@@ -969,7 +978,7 @@ void RA3OpenContain::exitObjectInAHurry( Object *exitObj )
 	}
 	ai->ignoreObstacle( nullptr );
 	ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
-	RA3Pathfinder::get()->adjustExitPoint( exitObj, ai->getPathfindLocoProps(), &end );
+	RA3Pathfinder::get()->ra3PossibleDestination( exitObj, ai->getPathfindLocoProps(), &end );	// (6ACAF0)
 	path.push_back( end );
 	if ( m_rallyPointExists )
 		path.push_back( m_rallyPoint );

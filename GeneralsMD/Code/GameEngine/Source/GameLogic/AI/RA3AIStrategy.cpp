@@ -67,6 +67,7 @@
 
 #include "GameLogic/RA3CollectState.h"
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3AIBuild.h"
 
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
@@ -98,6 +99,7 @@
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/OpenCNCRules.h"	// (e16_ai) rules 4
 #include "Common/LogicSwitch.h"	// (e16_ai) GGC_LOGIC_ENV
+#include "Common/SageGame.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (e16_ai) IMMOBILE / IMMOBILE_ALLOW_ROTATE
 #include "GameLogic/RA3Pathfinder.h"	// (rules 4, E148 12-04: RA3Pathfinder::ra3Rules4Game)
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -808,6 +810,11 @@ Int RA3AIPlayer::createdAs( const RA3AI::TeamDef &team, const Object *unit )
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::endOperation( size_t i, Bool home )
 {
+	if (tacticsAsOriginal())
+	{
+		endTactic(i);
+		return;
+	}
 	Operation &op = m_ops[i];
 	Coord3D base;
 	const Bool haveBase = baseCenter(base);
@@ -936,6 +943,15 @@ Bool RA3AIPlayer::alreadyEntering( const Object *unit, const Object *target ) co
 	PerfStats::count(PerfStats::CNT_AI_SKIP_REENTER);
 	return TRUE;
 }
+
+/// GGC_RA3_AI_HUNT_OLD=1, and the other games: a unit is told to hunt, a command 1.12 has not got; a team of the scripts', to attack
+Bool RA3AIPlayer::huntsAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_HUNT_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+#include "RA3AIStrategyOld.inl"
 
 void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 {
@@ -1098,8 +1114,10 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 			break;
 		}
 		case RA3AI::TK_HUNT:
-			if (mayOrder(unit, AICMD_HUNT, nullptr, unit->getPosition()))
-				RA3Orders::aiHunt(ai, RA3Orders::ORIGIN_AI_PLAYER, CMD_FROM_AI);
+			if (huntsAsOriginal())
+				goHunting(unit);
+			else
+				oldHuntOrder(unit, ai);
 			break;
 		default:
 			break;
@@ -1537,7 +1555,18 @@ void RA3AIPlayer::updateStrategy()
 		// of money, kept for it from the production
 		const Bool canTeamBuild = !(m_campaignMode && RA3AI::campaignSkirmishAINew()) ||
 		                          (m_buildStarted && m_mgrEnabled[MGR_TEAM_BUILDER] && m_mgrEnabled[MGR_UNIT_BUILDER]);
-		if (!op.started && canTeamBuild)
+		if (m_build)
+		{
+			// (8DA720) asked for once, all of it: a NEEDED_UNIT entry has it made
+			if (!op.started && canTeamBuild && !team.asked)
+				for (size_t e = 0; e < def.create.size(); ++e)
+					for (Int n = created[e]; n < def.create[e].minUnits; ++n)
+					{
+						m_build->need(def.create[e].thing);
+						team.asked = TRUE;
+					}
+		}
+		else if (!op.started && canTeamBuild)
 			for (size_t e = 0; e < def.create.size(); ++e)
 				if (created[e] < def.create[e].minUnits && created[e] + making(def.create[e].thing) < def.create[e].minUnits &&
 				    makeFor(def.create[e].thing) < 0)
@@ -1873,6 +1902,10 @@ void RA3AIPlayer::updateExpansion( size_t i )
 	if (!node)
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
+	// (8C8790: each time the manager calls, every third frame, on whichever frames that is; ExactExpansion once a second)
+	const Bool byTactics = tacticsAsOriginal();
+	if (m_build && !(byTactics && tac.kind == RA3AI::TK_SIMPLE_EXPANSION) && now % LOGICFRAMES_PER_SECOND >= (byTactics ? 3u : 1u))
+		return;
 	const RA3AI::Personality &p = *m_personality;
 	for (const Team &t : op.teams)
 		for (ObjectID id : t.members)
@@ -1907,6 +1940,39 @@ void RA3AIPlayer::updateExpansion( size_t i )
 						m_expandFailed.push_back({ failedAt, now + 60 * LOGICFRAMES_PER_SECOND });
 					}
 				}
+			if (m_build)
+			{
+				Coord3D at;
+				Real turned = 0.0f;
+				if (tac.kind == RA3AI::TK_EXACT_EXPANSION)
+				{
+					// (8D0590, 8C84E0) the state's own heuristic says where, and by which mine
+					const std::vector<RA3AI::StateDef::Target> &targets = p.strategicStates[op.state]->targets;
+					if (targets.empty() || !m_build->placeToUnpack(u, un.building, *targets.front().def, at, turned))
+						continue;
+					for (const Object *n : m_nodes)
+						if (distance2(*n->getPosition(), at) < distance2(*node->getPosition(), at))
+							node = n;
+					op.target = node->getID();
+					if (TargetSlot *slot = slotOfTactic(op))
+						slot->object = op.target;
+				}
+				else
+				{
+					// (8C8790) it goes to the mine, and unpacks once it is within Distance of it and not much higher or lower
+					const Coord3D &to = *node->getPosition();
+					if (distance2(*u->getPosition(), to) >= tac.distance * tac.distance || fabsf(u->getPosition()->z - to.z) >= 35.0f)
+					{
+						if (u->getAI()->isIdle())
+							RA3Orders::aiMoveToPosition(u->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &to, CMD_FROM_AI);
+						continue;
+					}
+					m_build->whereToUnpack(u, un.power, un.building, at, turned);
+				}
+				RA3Orders::aiPlayerPowerAtLocation(u, spm, &at, turned, 0);
+				m_build->noteExpander(u);
+				continue;
+			}
 			// by the mine (told from where it is: its ability takes it there; a miner off work meanwhile): an outpost within Distance of it (the mine in its build radius); a refinery (ExactExpansion,
 			// a nanocore) as one is put by a mine
 			const Real reach = tac.kind == RA3AI::TK_EXACT_EXPANSION || un.building->isKindOf(KINDOF_CASH_GENERATOR)
@@ -1954,7 +2020,7 @@ Bool RA3AIPlayer::expansionOver( size_t i )
 	const char *name = m_personality->strategicStates[op.state]->name;
 	if (expander)
 	{
-		if (!node || !nodeTaken(node, nullptr))
+		if (m_build || !node || !nodeTaken(node, nullptr))		// (8C84E0, 8C8790: it goes on while it has its unit)
 			return FALSE;
 		if (reportFrames())
 			say("%s: %s: the ore mine at %.0f %.0f is someone else's", me, name, at.x, at.y);

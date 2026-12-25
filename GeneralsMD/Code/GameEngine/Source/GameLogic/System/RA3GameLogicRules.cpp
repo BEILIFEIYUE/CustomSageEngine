@@ -277,9 +277,11 @@ Real RA3GameLogic::getScatterDistance( Real distance ) const
 	return SageUnitAISettings::get().m_scatterDistance;
 }
 
+/// (4F3C7E, 805290, E1 + E2) it only looks so: SPECIAL_CHEERING, by the caller
 Bool RA3GameLogic::cheers( Object *obj )
 {
-	if (!RA3GlobalSettings1C::emotionTrackerOn())
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHEER_EMOTION_OLD");
+	if (!(old != nullptr && old[0] == '1') || !RA3GlobalSettings1C::emotionTrackerOn())
 		return FALSE;
 	RA3EmotionTrackerUpdate::ra3TriggerEmotion( obj, RA3GlobalSettings1C::EMOTION_TYPE_CHEER );
 	return TRUE;

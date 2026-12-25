@@ -302,6 +302,7 @@ protected:
 	void killPassengers();
 	void killPassenger( Object *rider );
 	static void creditKiller( ObjectID killer, Object *victim );
+	static void creditKillerOrLoss( ObjectID killer, Object *victim );
 	void turnOutEnemies( const Object *other );
 	void openDoor();
 	AsciiString nextExitBones( AsciiString &endBone );

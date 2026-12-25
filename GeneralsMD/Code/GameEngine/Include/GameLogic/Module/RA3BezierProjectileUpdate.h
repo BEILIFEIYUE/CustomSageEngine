@@ -288,6 +288,7 @@ private:
 	// Shield sphere & magnetic pull state
 	Bool m_ra3Registered = FALSE;
 	Bool m_ra3HitShieldFlag = FALSE;
+	ObjectID m_shieldOwner = INVALID_ID;	///< whose (not saved: it goes off at once)
 	Bool m_ra3Magnetized = FALSE;
 	Bool m_ra3Captured = FALSE;
 	UnsignedInt m_ra3BirthFrame = 0;

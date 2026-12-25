@@ -38,6 +38,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Weapon.h"
 
 #include <cmath>
@@ -144,7 +145,7 @@ void RA3ParalyzeNugget::paralyze(const RA3WeaponHitContext &hit, Object *victim)
 		else
 			victim->setDisabledUntil((DisabledType)m_type, TheGameLogic->getFrame() + frames);
 		if (m_type == DISABLED_UNMANNED)
-			victim->setTeam(ThePlayerList->getNeutralPlayer()->getDefaultTeam());
+			RA3ObjectExtension::nobodyDrives(victim);
 	}
 	else
 		return;
