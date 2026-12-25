@@ -57,7 +57,7 @@ struct Game
 
 const Game GAMES[] = {
 	{ L"ra3", L"红色警戒 3", L"RA3_", KIND_RA3 },
-	{ L"ra3ep1", L"红色警戒 3：起义时刻（实验）", L"RA3EP1_", KIND_SAGE },
+	{ L"ra3ep1", L"红色警戒 3：起义时刻", L"RA3EP1_", KIND_SAGE },
 	{ L"zh", L"将军：绝命时刻", nullptr, KIND_ZEROHOUR },
 	{ L"cnc3", L"命令与征服 3：泰伯利亚战争（实验）", L"CNC3_", KIND_SAGE },
 	{ L"cnc3ep1", L"命令与征服 3：凯恩之怒（实验）", L"CNC3EP1_", KIND_SAGE },
@@ -68,6 +68,13 @@ const wchar_t *const GENERALS_KEY = L"generals";	// launcher.ini: the original G
 
 const wchar_t *const RESOLUTIONS[] = { L"游戏默认", L"1280 x 720", L"1600 x 900", L"1920 x 1080", L"2560 x 1440", L"3840 x 2160" };
 const int RESOLUTION_COUNT = (int)(sizeof(RESOLUTIONS) / sizeof(RESOLUTIONS[0]));
+
+/// the resolution of a first start: 1600 x 900, or 1280 x 720 on a screen a window of that size does not fit in (the game's own
+/// default is 800 x 600)
+int defaultResolution()
+{
+	return GetSystemMetrics(SM_CXSCREEN) > 1600 && GetSystemMetrics(SM_CYSCREEN) > 900 ? 2 : 1;
+}
 
 enum
 {
@@ -349,7 +356,7 @@ void refreshHint()
 	{
 		if (zeroHour)
 			problem = L"目录正确，可以启动。";
-		else if (game.kind == KIND_RA3)
+		else if (game.kind == KIND_RA3 || wcscmp(game.key, L"ra3ep1") == 0)
 			problem = L"目录正确，可以启动。游戏只读取这个目录，不会改动里面的文件。";
 		else
 			problem = L"目录正确。这个游戏目前是实验内容：资源能读、部分单位能玩。";
@@ -529,6 +536,8 @@ void startGame()
 	{
 		SetWindowTextW(g_start, L"启动游戏");
 		EnableWindow(g_start, TRUE);
+		if (code == 0x564B0001)		// (the game has said why itself: VULKAN_FAILURE_EXIT_CODE, VulkanFailure.h)
+			return;
 		wchar_t hex[32];
 		swprintf_s(hex, L"0x%08lX", code);
 		std::wstring text = std::wstring(L"游戏刚启动就退出了（退出码 ") + hex + L"）。\n\n常见原因：显卡或驱动不支持 Vulkan 1.3；游戏目录不完整或补丁不全。";
@@ -643,9 +652,9 @@ void createControls()
 	SetWindowTextW(g_path, g_paths[g_current].c_str());
 	SetWindowTextW(g_generals, g_generalsDir.c_str());
 	SendMessageW(g_windowed, BM_SETCHECK, iniGet(L"options", L"windowed", L"1") == L"0" ? BST_UNCHECKED : BST_CHECKED, 0);
-	int res = _wtoi(iniGet(L"options", L"resolution", L"0").c_str());
+	int res = _wtoi(iniGet(L"options", L"resolution", std::to_wstring(defaultResolution()).c_str()).c_str());
 	if (res < 0 || res >= RESOLUTION_COUNT)
-		res = 0;
+		res = defaultResolution();
 	SendMessageW(g_resolution, CB_SETCURSEL, (WPARAM)res, 0);
 	SendMessageW(g_switches, BM_SETCHECK, iniGet(L"options", L"all_switches_on", L"1") == L"0" ? BST_UNCHECKED : BST_CHECKED, 0);
 	SendMessageW(g_log, BM_SETCHECK, iniGet(L"options", L"log", L"1") == L"0" ? BST_UNCHECKED : BST_CHECKED, 0);
