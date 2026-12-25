@@ -341,7 +341,7 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		if (modName.isEmpty())
 			continue;
 
-		if( modName.compare("InactiveBody") == 0 )
+		if( modName.compare("InactiveBody") == 0 || modName.compare("RA3InactiveBody") == 0 )
 		{
 			isInactiveBody = TRUE;
 			break;

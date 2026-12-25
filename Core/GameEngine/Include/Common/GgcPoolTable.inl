@@ -569,13 +569,9 @@
 { "CC3SupplyCenterDockUpdate", 32, 16 }, // Command & Conquer 3 (CC3SupplyCenterDockUpdate.h)
 { "CC3ShieldBody", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Scrin's force field (CC3ShieldBody.h)
 { "CC3ShieldBodyUpdate", 16, 16 }, // Command & Conquer 3, Kane's Wrath the force field's status and recharge (CC3ShieldBody.h)
-{ "CC3CreateAndEnterSpecialPower", 128, 64 }, // Command & Conquer 3, Kane's Wrath digging in, calling for a transport (CC3TransportPowers.h)
-{ "CC3MoveAndEvacuateSpecialPower", 32, 16 }, // Command & Conquer 3, Kane's Wrath a transport's move and evacuate (CC3TransportPowers.h)
 { "CC3FlyOffAfterUnloadUpdate", 16, 16 }, // Command & Conquer 3, Kane's Wrath a called transport leaving (CC3TransportPowers.h)
 { "CC3TunnelContain", 32, 16 }, // Command & Conquer 3, Kane's Wrath a subway station (CC3TunnelContain.h)
 { "CC3TemporaryOwnerSpecialPower", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Mastermind's mind control (CC3TemporaryOwnerSpecialPower.h)
-{ "CC3CombineUpdate", 64, 32 }, // Command & Conquer 3, Kane's Wrath buzzers combining with a vehicle (CC3Combine.h)
-{ "CC3UncombineSpecialPower", 64, 32 }, // Command & Conquer 3, Kane's Wrath a vehicle letting its buzzers go (CC3Combine.h)
 { "CC3TiberiumField", 64, 32 }, // Command & Conquer 3, Kane's Wrath a Tiberium field growing its crystals (CC3Tiberium.h)
 { "CC3DistributedMoney", 64, 32 }, // Command & Conquer 3, Kane's Wrath a refinery's, a silo's storage (CC3Tiberium.h)
 { "W3DTruckDraw", 128, 32 },
@@ -1104,3 +1100,6 @@
 { "SageAIAttackAreaState", 600, 32 },
 { "SageAIRappelState", 600, 32 },
 { "SageAIAttackThenIdleStateMachine", 512, 32 },
+{ "RA3InactiveBody", 256, 32 },
+{ "RA3SupplyCenterCreate", 16, 16 },
+{ "CC3SupplyCenterCreate", 32, 32 },

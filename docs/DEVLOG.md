@@ -36,6 +36,22 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：红警 3 和绝命时刻脱钩：AI 子状态、物理、玩家、寻路、空间分区、管理器、剩下的模块（分支 work-c）
+
+做法和前几块一样，只切继承，行为不变；分七次提交，合在一起测。
+
+- **AI 子状态机**（06b）：攻击、守卫、码头等 45 个类换成 SAGE 自己的（`SageAIDock`、`SageAIGuard`、`SageAIGuardRetaliate`、`SageAITNGuard`、`SageAIStates`）。`AIStates`、`AIDock`、`AIGuard` 里的 SAGE 分支去掉，只剩将军的。
+- **物理**（12）：`PhysicsBehavior` 只剩接口；将军的在 `ZHPhysicsBehavior`；红警 3 还在用的旧步骤先放在 `RA3PhysicsOldSteps`，等新的每帧更新（0x7D64E0）接上后删。
+- **玩家**（07、08、08b）：`Player` 只剩两边共用的；绝命时刻的在 `ZHPlayer`（86 个函数），红警 3 的在 `RA3PlayerObjects`、`RA3PlayerState`、`RA3PlayerEconomy`。
+- **寻路**（09）：绝命时刻的寻路器叫 `ZHPathfinder`；红警 3 原来继承来的格子函数有自己的一份（`RA3PathfinderGrid`、`RA3Path`）。
+- **空间分区**（11）：`ZHPartitionManager` 和 `RA3PartitionManager` 分开。
+- **管理器**（14）：行为许可、建造、胜负判定分开（`ZHActionManager`、`ZHBuildAssistant`；`VictoryConditions` 只归将军）。
+- **剩下的模块**（13）：`RA3InactiveBody`、`RA3SupplyCenterCreate`、`CC3SupplyCenterCreate`；CC3 旧的结合模块 `CC3Combine`（只有 `GGC_CC3_COMBINE_OLD=1` 才用）删掉。
+- **验证**：红警 3 31 个、CC3 39 个、凯恩之怒 11 个、起义时刻 6 个场景 0 差，红警 3 和 CC4 同时载入 0 差；将军 5 个回放 0 差（都完整跑完）；红警 3、CC3、将军的存档新旧程序互读，接着跑 300 帧 CRC 相同。
+- **测出来并改掉的错**：行为许可拆开时漏了 CC3 的矿厂（`CC3SupplyCenterDockUpdate` 沿用将军码头的模块名），采矿车会被判定不能在自己的矿厂卸货。场景的检查项没有发现，CRC 发现了。现在单列一支。
+- **测试方法**：读档后的随机种子取自时钟的秒数（将军原来就这样，存档不存随机状态），所以新旧程序要同一秒启动才能逐帧比；几个程序同时读将军的存档还会互相删掉临时地图，要重试。
+- **还没做**：函数体多数是照搬的；和原版不同的地方在各块的 C 补丁里，下一步逐个接上。
+
 ## 2026-12-24：红警 3 和绝命时刻脱钩：单位 AI（分支 work-c）
 
 - `AIUpdateInterface` 现在只有接口、两边都用的数据和不带规则的函数。绝命时刻的实现搬到 `ZHAIUpdateInterface`（新 `ZHAIUpdate.h` / `.cpp`），将军的 AI 模块都从它派生。

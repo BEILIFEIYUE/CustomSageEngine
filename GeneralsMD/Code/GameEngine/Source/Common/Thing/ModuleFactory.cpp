@@ -355,7 +355,9 @@
 #include "GameLogic/Module/CC3ReturnToDockSpecialPower.h"
 #include "GameLogic/Module/CC3CombineSpecialPowerModule.h"
 #include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
-#include "GameLogic/Module/CC3Combine.h"
+#include "GameLogic/Module/RA3InactiveBody.h"
+#include "GameLogic/Module/RA3SupplyCenterCreate.h"
+#include "GameLogic/Module/CC3SupplyCenterCreate.h"
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
@@ -973,8 +975,6 @@ void ModuleFactory::init()
 	addModule( CC3AIUpdateInterface );
 	addModule( CC3JetAIUpdate );
 	addModule( CC3ShieldBodyUpdate );
-	addModule( CC3CreateAndEnterSpecialPower );
-	addModule( CC3MoveAndEvacuateSpecialPower );
 	addModule( CC3FlyOffAfterUnloadUpdate );
 	addModule( CC3TunnelContain );
 	addModule( CC3TemporaryOwnerSpecialPower );
@@ -1013,8 +1013,6 @@ void ModuleFactory::init()
 	addModule( CC3CombineSpecialPowerModule );
 	addModule( CC3UncombineSpecialPowerModule );
 	addModule( RA3TemporaryOwnerSpecialPower );
-	addModule( CC3CombineUpdate );
-	addModule( CC3UncombineSpecialPower );
 	addModule( CC3TiberiumField );
 	addModule( CC3DistributedMoney );
 	// OpenCNC (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate (the Japanese miners' ore dump:
@@ -1112,6 +1110,9 @@ void ModuleFactory::init()
 	addModule( RA3ObjectDefectionHelper );
 	addModule( RA3HordeAIUpdate );
 	addModule( RA3SpecialPowerAssistResponseBehavior );
+	addModule( RA3InactiveBody );
+	addModule( RA3SupplyCenterCreate );
+	addModule( CC3SupplyCenterCreate );
 
 }
 

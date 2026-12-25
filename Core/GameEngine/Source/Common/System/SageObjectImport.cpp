@@ -509,8 +509,7 @@ static bool deployStyleOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
-/// units that are one with another (combineModule): Command & Conquer 3's (GGC_CC3_COMBINE_OLD=1: its own CC3CombineUpdate as
-/// before), Red Alert 3's (none of its units; GGC_RA3_COMBINE_OLD=1: not read, as before)
+/// units that are one with another (combineModule): Command & Conquer 3's (GGC_CC3_COMBINE_OLD=1: not read), Red Alert 3's (none of its units; GGC_RA3_COMBINE_OLD=1: not read, as before)
 static bool combineOn()
 {
 	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_COMBINE_OLD") : GGC_LOGIC_ENV("GGC_RA3_COMBINE_OLD");
@@ -11585,13 +11584,13 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		{
 			// (multi-game 1.3.17a) Command & Conquer 3, Kane's Wrath: a power of its own usable from when an upgrade comes
 			// (StartsPaused till then: the Shock Troopers' blink packs, the Firehawk's stratofighter booster, the Venom's
-			// signature generator): the engine's UnpauseSpecialPowerUpgrade
+			// signature generator): CC3UnpauseSpecialPowerUpgrade
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			if (!spId)
 				res.skipped.push_back("Behaviors/UnpauseSpecialPowerUpgrade (no template)");
 			else
 			{
-				behaviors += "  Behavior = UnpauseSpecialPowerUpgrade ModuleTag_CC3Unpause" + std::to_string(++unpauseUpgrades) + "\n" + upgradeMux(m);
+				behaviors += "  Behavior = CC3UnpauseSpecialPowerUpgrade ModuleTag_CC3Unpause" + std::to_string(++unpauseUpgrades) + "\n" + upgradeMux(m);
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				if (m.getBool("ObeyRechageOnTrigger"))
 					behaviors += "    ObeyRechageOnTrigger = Yes\n";
@@ -11726,7 +11725,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// (into StartAbilityRange, facing its target) that switches on the modules it names (SpecialPowerModules) at the
 			// target: RA3SpecialAbilityUpdate, its ChainedPower the power of the module it switches on (the Mastermind's,
 			// the cultist's mind control: TemporaryOwnerSpecialPower). The order goes to the plain SpecialPower module of
-			// its power (one without: a SpecialAbility of its own). (Those switching on others, the GDI snipers' airstrike,
+			// its power. (Those switching on others, the GDI snipers' airstrike,
 			// Nod's radar jamming missile: not yet)
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			const uint32_t chained = refId(activatedModule(t, m, "TemporaryOwnerSpecialPower"), "SpecialPowerTemplate", "SpecialPowerTemplate");
@@ -11748,14 +11747,6 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				if (cc3NuggetPower() && m.flagNamed("Options", "CHECK_SPECIALPOWER_REQUIREMENTS_DURING_UPDATE"))
 					behaviors += "    AbilityOptions = 0\n";
 				behaviors += "  End\n";
-				if (!plainPower(t, spId).valid())
-				{
-					behaviors += "  Behavior = SpecialAbility ModuleTag_RA3SpecialPower" + std::to_string(++specialPowers) + "\n";
-					behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
-					behaviors += "    UpdateModuleStartsAttack = Yes\n";
-					behaviors += "    StartsReady = Yes\n";
-					behaviors += "  End\n";
-				}
 			}
 		}
 		else if ((structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) || activateModule(behaviors, t, m) :
@@ -11784,43 +11775,6 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "  End\n";
 			}
 		}
-		else if ((m.isType("CombineSpecialPower") || m.isType("UncombineSpecialPower")) && structuredGame(currentGame()))
-		{
-			// (multi-game 1.3.17c1) Command & Conquer 3, Kane's Wrath: the buzzers combine with a Scrin vehicle (the order goes
-			// to a SpecialAbility of the power, its CC3CombineUpdate does it: Filter, the template's ObjectFilter, or the
-			// module's CombineWithObjectFilter), the vehicle lets them go (CC3UncombineSpecialPower)
-			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
-			const bool combine = m.isType("CombineSpecialPower");
-			if (!spId)
-				res.skipped.push_back(std::string("Behaviors/") + (combine ? "CombineSpecialPower" : "UncombineSpecialPower") + " (no template)");
-			else if (combine)
-			{
-				behaviors += "  Behavior = SpecialAbility ModuleTag_RA3SpecialPower" + std::to_string(++specialPowers) + "\n";
-				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
-				behaviors += "    UpdateModuleStartsAttack = Yes\n";
-				const std::string voice = abilityVoice(t, spId);
-				if (!voice.empty())
-					behaviors += "    InitiateSound = " + voice + "\n";
-				if (m.getBool("AvailableAtStart", true))
-					behaviors += "    StartsReady = Yes\n";
-				behaviors += "  End\n";
-				behaviors += "  Behavior = CC3CombineUpdate ModuleTag_CC3Combine\n";
-				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
-				const TokenObject own = m.object("CombineWithObjectFilter");
-				const std::string filter = own.valid() && own.has("Rule") && own.getInt("Rule", 3) != 0 ? objectFilter(own) : powerFilter(spId);
-				if (!filter.empty())
-					behaviors += "    Filter = " + filter + "\n";
-				behaviors += "  End\n";
-			}
-			else
-			{
-				behaviors += "  Behavior = CC3UncombineSpecialPower ModuleTag_CC3Uncombine\n";
-				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
-				if (m.getBool("AvailableAtStart", true))
-					behaviors += "    StartsReady = Yes\n";
-				behaviors += "  End\n";
-			}
-		}
 		else if (m.isType("SpecialPower") && chronoPower(t, refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate")))
 		{
 			// (multi-game 1.3.17b) the plain SpecialPower module of the Mastermind's teleport: its SageChronoSpecialPower is the
@@ -11842,7 +11796,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			else
 			{
 				++specialPowers;
-				const char *spClassAndTag = "SpecialAbility ModuleTag_RA3SpecialPower";
+				const char *spClassAndTag = "RA3SpecialPowerModule ModuleTag_RA3SpecialPower";
 				if (movement)
 					spClassAndTag = "RA3MovementSpecialPower ModuleTag_RA3Movement";
 				else
@@ -12289,7 +12243,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		else if (m.isType("SupplyCenterCreate") && cc3Economy())
 		{
 			// (multi-game 1.4.1) a refinery the player's harvesters know of
-			behaviors += "  Behavior = SupplyCenterCreate ModuleTag_CC3DockCreate\n  End\n";
+			behaviors += "  Behavior = RA3SupplyCenterCreate ModuleTag_CC3DockCreate\n  End\n";
 		}
 		else if (m.isType("DistributedMoney") && cc3Economy())
 		{
@@ -12832,7 +12786,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		else if (m.isType("CreateAndEnterObjectSpecialPower") && structuredGame(currentGame()))
 		{
 			// (multi-game 1.3.16) made and got into: the foxhole at the target (digging in), a transport above itself (calling
-			// for one): CC3CreateAndEnterSpecialPower (an OCLSpecialPower)
+			// for one): CC3CreateAndEnterObjectSpecialPower
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			const int loc = m.getInt("CreateLocation", 3);
 			bool atTarget = false;
@@ -12842,7 +12796,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				res.skipped.push_back("Behaviors/CreateAndEnterObjectSpecialPower (no template, nothing to make, or made elsewhere)");
 			else
 			{
-				behaviors += "  Behavior = CC3CreateAndEnterSpecialPower ModuleTag_CC3CreateAndEnter" + std::to_string(++oclPowers) + "\n";
+				behaviors += "  Behavior = CC3CreateAndEnterObjectSpecialPower ModuleTag_CC3CreateAndEnter" + std::to_string(++oclPowers) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    OCL = " + list + "\n";
 				behaviors += std::string("    CreateLocation = ") + (loc == 5 ? "CREATE_ABOVE_LOCATION" : "CREATE_AT_LOCATION") + "\n";
@@ -12853,13 +12807,13 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("MoveToPositionAndEvacuateSpecialPower") && structuredGame(currentGame()))
 		{
-			// (multi-game 1.3.16) a transport to the target, then everyone out: CC3MoveAndEvacuateSpecialPower
+			// (multi-game 1.3.16) a transport to the target, then everyone out: CC3MoveToPositionAndEvacuateSpecialPower
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			if (!spId)
 				res.skipped.push_back("Behaviors/MoveToPositionAndEvacuateSpecialPower (no template)");
 			else
 			{
-				behaviors += "  Behavior = CC3MoveAndEvacuateSpecialPower ModuleTag_CC3MoveAndEvacuate\n";
+				behaviors += "  Behavior = CC3MoveToPositionAndEvacuateSpecialPower ModuleTag_CC3MoveAndEvacuate\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				if (m.getBool("AvailableAtStart", true))
 					behaviors += "    StartsReady = Yes\n";
@@ -14432,7 +14386,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	// (R11.1 (2)) OpenContain INSIDE_GARRISON (the Shinobi's sword not from a garrison)
 	std::vector<std::string> dynamicNames = {"AIRBORNE_TARGET", "SUBMERGED", "SURFACED", "WEAPON_UPGRADED_01", "WEAPON_UPGRADED_02",
 	                                         "WEAPON_UPGRADED_03", "CONTAINER_OCCUPIED", "ATTACHED", "INSIDE_GARRISON"};
-	// (multi-game 1.3.17c1) Command & Conquer 3's, Kane's Wrath's buzzers combined with a vehicle (CC3CombineUpdate)
+	// (multi-game 1.3.17c1) Command & Conquer 3's, Kane's Wrath's buzzers combined with a vehicle
 	if (structuredGame(currentGame()))
 		dynamicNames.push_back("COMBINED_ATTACHED");
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -14988,12 +14942,12 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	if (spellBook)
 		s += std::string("  Body = ") + ("RA3ImmortalBody") + " ModuleTag_RA3Body\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n";
 	else if (!hasBody)
-		s += "  Body = InactiveBody ModuleTag_RA3Body\n  End\n";
+		s += "  Body = RA3InactiveBody ModuleTag_RA3Body\n  End\n";
 	} // end if (!binOut)
 
 	// --- AI ---
 	bool ai = false;
-	TokenObject jet, harvester, aiModule;
+	TokenObject jet, aiModule;
 	for (const TokenObject &a : modules(t, "AI"))
 	{
 		// (R6.6) an aircraft's: the engine's JetAIUpdate (below); (multi-game 1.3.16) Command & Conquer 3's transport helicopters
@@ -15019,22 +14973,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		ai = true;
 	}
 	auto machineMode = [](const TokenObject &m) { return "    StateMachineMode = " + num((float)m.getInt("StateMachine", 0)) + "\n"; };
-	if (harvester.valid())
-	{
-		// (multi-game 1.4.1) Command & Conquer 3's, Kane's Wrath's harvester (SupplyTruckAIUpdate with HarvestTiberium)
-		s += "  Behavior = SupplyTruckAIUpdate ModuleTag_RA3AI\n";
-		s += turret;
-		s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
-		s += "    MaxBoxes = " + std::to_string(harvester.getU32("MaxBoxes", 1)) + "\n";
-		s += "    SupplyCenterActionDelay = " + num(roundf(harvester.getFloat("SupplyCenterActionDelay") * 1000)) + "\n";
-		s += "    SupplyWarehouseActionDelay = 0\n";
-		s += "    SupplyWarehouseScanDistance = " + num(harvester.getFloat("SupplyWarehouseScanDistance", 5000)) + "\n";
-		s += "    CC3HarvestTime = " + num(roundf((harvester.getFloat("HarvestPreparationTime") + harvester.getFloat("HarvestActionTime")) * 1000)) + "\n";
-		s += "    CC3HarvestNearRange = 250\n";
-		s += "    CC3StartsGathering = Yes\n";
-		s += "  End\n";
-	}
-	else if (jet.valid() && transportHelicopterAI(jet) && cc3TransportAIOn())
+	if (jet.valid() && transportHelicopterAI(jet) && cc3TransportAIOn())
 		cc3TransportHelicopterAI(s, jet, turret, turretScan, turretReacquire, turretStartup, weaponSetUpdates);
 	else if (jet.valid())
 	{
@@ -16686,9 +16625,9 @@ void Importer::collectBodyModule(const TokenObject &t, bool spellBook, BinaryObj
 		BinaryModuleSpec bm;
 		bm.kind = BinaryModuleSpec::MOD_BODY;
 		bm.moduleType = 0;
-		bm.className = "InactiveBody";
+		bm.className = "RA3InactiveBody";
 		bm.moduleTag = "ModuleTag_RA3Body";
-		bm.body.className = "InactiveBody";
+		bm.body.className = "RA3InactiveBody";
 		bm.body.moduleTag = "ModuleTag_RA3Body";
 		bm.body.isInactive = true;
 		bin.modules.push_back(std::move(bm));
@@ -17447,7 +17386,7 @@ static bool tryConvertPoolStatusesStancesUpgradeSpec(BinaryModuleSpec &ms, const
 	else if (ms.className == "ModelConditionUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_MODEL_CONDITION;
 	else if (ms.className == "CommandSetUpgrade" || ms.className == "RA3CommandSetUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_COMMAND_SET;
 	else if (ms.className == "ObjectCreationUpgrade" || ms.className == "RA3ObjectCreationUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_OBJECT_CREATION;
-	else if (ms.className == "UnpauseSpecialPowerUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER;
+	else if (ms.className == "CC3UnpauseSpecialPowerUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER;
 	else if (ms.className == "ArmorUpgrade" || ms.className == "RA3ArmorUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_ARMOR;
 	else if (ms.className == "RA3StatusBitsUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_RA3_STATUS_BITS;
 	else if (ms.className == "RA3LevelUpUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_RA3_LEVEL_UP;
@@ -19180,10 +19119,8 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 	BinaryCC3ModuleSpec::SubKind subKind;
 	bool isSPBase = false;
 	if (ms.className == "CC3CaptureBehavior") subKind = BinaryCC3ModuleSpec::CC3_CAPTURE;
-	else if (ms.className == "CC3CombineUpdate") subKind = BinaryCC3ModuleSpec::CC3_COMBINE;
-	else if (ms.className == "CC3UncombineSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_UNCOMBINE; isSPBase = true; }
-	else if (ms.className == "CC3CreateAndEnterSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_CREATE_AND_ENTER; isSPBase = true; }
-	else if (ms.className == "CC3MoveAndEvacuateSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_MOVE_AND_EVACUATE; isSPBase = true; }
+	else if (ms.className == "CC3CreateAndEnterObjectSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_CREATE_AND_ENTER; isSPBase = true; }
+	else if (ms.className == "CC3MoveToPositionAndEvacuateSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_MOVE_AND_EVACUATE; isSPBase = true; }
 	else if (ms.className == "CC3DispatchSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_DISPATCH; isSPBase = true; }
 	else if (ms.className == "CC3HordeDispatchSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_HORDE_DISPATCH; isSPBase = true; }
 	else if (ms.className == "CC3TiberiumField") subKind = BinaryCC3ModuleSpec::CC3_TIBERIUM_FIELD;

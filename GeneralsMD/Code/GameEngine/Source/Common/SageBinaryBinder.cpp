@@ -86,7 +86,6 @@
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/CC3CaptureBehavior.h"
-#include "GameLogic/Module/CC3Combine.h"
 #include "GameLogic/Module/CC3DispatchSpecialPower.h"
 #include "GameLogic/Module/CC3SpecialPowerDispatchSpecialPower.h"
 #include "GameLogic/Module/CC3UnpauseSpecialPowerUpgrade.h"
@@ -3886,50 +3885,10 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 		if (!src.slavedCaptureObject.empty()) d->m_slaved = src.slavedCaptureObject.c_str();
 		break;
 	}
-	case Sage::BinaryCC3ModuleSpec::CC3_COMBINE:
-	{
-		CC3CombineUpdateModuleData *d = static_cast<CC3CombineUpdateModuleData *>(md);
-		if (!src.specialPowerTemplate.empty() && TheSpecialPowerStore)
-			d->m_specialPowerTemplate = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(src.specialPowerTemplate.c_str()));
-		if (!src.filter.empty()) d->m_filter.parseString(src.filter.c_str());
-		if (src.hasCloseEnough) d->m_closeEnough = SageBinaryBinder::iniQuantizeNum(src.closeEnough);
-		break;
-	}
-	case Sage::BinaryCC3ModuleSpec::CC3_UNCOMBINE:
-	case Sage::BinaryCC3ModuleSpec::CC3_MOVE_AND_EVACUATE:
 	case Sage::BinaryCC3ModuleSpec::CC3_HORDE_DISPATCH:
 	{
 		SpecialPowerModuleData *d = static_cast<SpecialPowerModuleData *>(md);
 		bindZHSpecialPowerBaseData(src.spBase, d);
-		break;
-	}
-	case Sage::BinaryCC3ModuleSpec::CC3_CREATE_AND_ENTER:
-	{
-		OCLSpecialPowerModuleData *oclSp = static_cast<OCLSpecialPowerModuleData *>(md);
-		static const char *const kOCLCreateLocNames[] = {
-			"CREATE_AT_EDGE_NEAR_SOURCE", "CREATE_AT_EDGE_NEAR_TARGET", "CREATE_AT_LOCATION",
-			"USE_OWNER_OBJECT", "CREATE_ABOVE_LOCATION", "CREATE_AT_EDGE_FARTHEST_FROM_TARGET",
-			nullptr
-		};
-		bindZHSpecialPowerBaseData(src.spBase, oclSp);
-		for (const auto &uo : src.upgradeOCLs)
-		{
-			OCLSpecialPowerModuleData::Upgrades u;
-			u.m_science = INI::scanScience(uo.first.c_str());
-			u.m_ocl = TheObjectCreationListStore ? TheObjectCreationListStore->findObjectCreationList(uo.second.c_str()) : nullptr;
-			oclSp->m_upgradeOCL.push_back(u);
-		}
-		if (!src.defaultOCL.empty() && TheObjectCreationListStore)
-			oclSp->m_defaultOCL = TheObjectCreationListStore->findObjectCreationList(src.defaultOCL.c_str());
-		if (!src.createLocation.empty())
-		{
-			const int locIdx = indexInList(src.createLocation.c_str(), kOCLCreateLocNames);
-			if (locIdx >= 0 && locIdx < OCL_CREATE_LOC_COUNT)
-				oclSp->m_createLoc = (OCLCreateLocType)locIdx;
-		}
-		if (!src.referenceObject.empty())
-			oclSp->m_referenceThingName = src.referenceObject.c_str();
-		oclSp->m_isOCLAdjustPositionToPassable = src.adjustPositionToPassable ? TRUE : FALSE;
 		break;
 	}
 	case Sage::BinaryCC3ModuleSpec::CC3_DISPATCH:

@@ -465,6 +465,9 @@ void TeamFactory::xfer( Xfer *xfer )
 
 		DEBUG_CRASH(( "TeamFactory::xfer - Prototype count mismatch '%d should be '%d'",
 									prototypeCount, m_prototypes.size() ));
+		fprintf( stderr, "[savegame] the save has %d team prototypes, this game %d\n", (int)prototypeCount, (int)m_prototypes.size() );
+		if (getenv( "GGC_SAVE_CHECK" ) != nullptr) for( TeamPrototypeMap::iterator p = m_prototypes.begin(); p != m_prototypes.end(); ++p )
+			fprintf( stderr, "[savegame] team %s of player %d\n", p->second->getName().str(), p->second->getControllingPlayer() ? p->second->getControllingPlayer()->getPlayerIndex() : -1 );
 		throw SC_INVALID_DATA;
 
 	}

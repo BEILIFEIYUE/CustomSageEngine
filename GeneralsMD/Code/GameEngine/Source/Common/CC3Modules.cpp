@@ -57,12 +57,10 @@ const ClassPair s_core[] =
 	{ "RA3AIUpdateInterface", "CC3AIUpdateInterface" },
 	{ "RA3DeployStyleAIUpdate", "CC3DeployStyleAIUpdate" },
 	{ "RA3JetAIUpdate", "CC3JetAIUpdate" },
-	{ "UnpauseSpecialPowerUpgrade", "CC3UnpauseSpecialPowerUpgrade" },
+	{ "RA3SupplyCenterCreate", "CC3SupplyCenterCreate" },
 	// the names the importer writes, Zero Hour's special powers, to the ones over Red Alert 3's
 	{ "CC3DispatchSpecialPower", "CC3SpecialPowerDispatchSpecialPower" },
 	{ "CC3HordeDispatchSpecialPower", "CC3HordeDispatchSpecialPowerModule" },
-	{ "CC3MoveAndEvacuateSpecialPower", "CC3MoveToPositionAndEvacuateSpecialPower" },
-	{ "CC3CreateAndEnterSpecialPower", "CC3CreateAndEnterObjectSpecialPower" },
 	{ "RA3TeleportToCasterSpecialPower", "CC3TeleportToCasterSpecialPower" },
 	{ "RA3OCLSpecialPower", "CC3OCLSpecialPower" },
 	{ "RA3StrafeAreaUpdate", "CC3StrafeAreaUpdate" },
