@@ -20,6 +20,7 @@
 // RA3ActivateLinearDamageNugget.cpp -- see RA3ActivateLinearDamageNugget.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3ActivateLinearDamageNugget.h"
@@ -61,5 +62,8 @@ void RA3ActivateLinearDamageNugget::executeOnImpact(const RA3WeaponHitContext &h
 			return;
 	}
 	Object *src = TheGameLogic->findObjectByID(hit.sourceID);
-	RA3LinearDamageUpdate::activate(src, hit.impactPos, m_lifetime, hit.weapon);
+	// 7CF9A0 (E1): towards the place of the object it is on, not the point aimed at. GGC_RA3_SONAR_AIM_OLD=1: that point
+	const Object *aim = hit.primaryVictimID != INVALID_ID && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SONAR_AIM_OLD")) ?
+		TheGameLogic->findObjectByID(hit.primaryVictimID) : nullptr;
+	RA3LinearDamageUpdate::activate(src, aim != nullptr ? aim->getPosition() : hit.impactPos, m_lifetime, hit.weapon);
 }

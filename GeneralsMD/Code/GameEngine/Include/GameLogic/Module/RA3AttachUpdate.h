@@ -233,6 +233,9 @@ public:
 	void forceDetach() { if (m_parent != INVALID_ID) detach(TheGameLogic->findObjectByID(m_parent)); }
 	/// (776A20) it flies itself as a projectile: with MOVE_ORDER_FORCES_DETACH (the burst drone) it lets go of its parent first
 	void letGoToFly();
+	/** (7457F0, the end of 745940 and 7AE770; E1) that object was put where it is now, at once: its trail starts anew there (LineSegmentDamageUpdate,
+		7DEB20), and what is attached to it goes along in the same moment, a DRONE lets go of it (76F8F0). GGC_RA3_PLACED_TELLS_OLD=1: nobody hears of it */
+	static void placedAtOnce(Object *obj);
 	/// (70D990) where it would stick on that one
 	void stickPlace(const Object *parent, Coord3D &out) const;
 	ObjectID getParentID() const { return m_parent; }
@@ -311,6 +314,7 @@ private:
 	// the follow's part (73B7F0 / 6F0860), the assigned parent (797AF0), the defect (7B7CA0)
 	void ra3Select(Object *target);
 	void ra3Unregister(Object *parent);
+	void goWithParent( Object *parent );
 	UpdateSleepTime ra3AfterDetach(Int reason, Bool listened = FALSE);
 	UpdateSleepTime ra3ParentGone(Object *parent);
 	UpdateSleepTime ra3DieLaterStep();

@@ -21,6 +21,9 @@
 #define DEFINE_DEATH_NAMES
 
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "Common/SageAssetManager.h"
+#include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3LineSegmentDamageUpdate.h"
 #include "GameLogic/Module/RA3AssignSlavesPower.h"
 #include "Common/BitFlagsIO.h"
 #include "Common/Money.h"
@@ -427,6 +430,41 @@ void RA3AttachUpdate::letGoToFly()
 {
 	if ((getRA3AttachUpdateModuleData()->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH) != 0)
 		forceDetach();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::placedAtOnce(Object *obj)
+{
+	if (obj == nullptr || Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PLACED_TELLS_OLD")))
+		return;
+	static const NameKeyType trailKey = NAMEKEY("RA3LineSegmentDamageUpdate");
+	if (UpdateModule *trail = obj->findUpdateModule(trailKey))
+		static_cast<RA3LineSegmentDamageUpdate *>(trail)->startTrack(*obj->getPosition());
+	std::vector<Object *> attached;
+	for (Object *other = TheGameLogic->getFirstObject(); other != nullptr; other = other->getNextObject())
+		if (const RA3AttachUpdate *attach = of(other); attach != nullptr && other != obj && attach->getParentID() == obj->getID() && !other->isDestroyed())
+			attached.push_back(other);
+	for (Object *other : attached)
+		of(other)->goWithParent(obj);
+}
+
+/// 76F8F0 (E1): there, turned as its parent, its order over (745940). One whose parent is out of the world goes out too as it updates
+void RA3AttachUpdate::goWithParent(Object *parent)
+{
+	Object *obj = getObject();
+	static const Int drone = RA3GameObjectTemplate::kindOfBit("DRONE");
+	if (drone >= 0 && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(drone))
+	{
+		detach(parent);
+		setWakeFrame(obj, ra3AfterDetach(4, FALSE));
+		return;
+	}
+	if (RA3WeaponStatuses::isOn(parent, "NOT_IN_WORLD"))
+		return;
+	Coord3D at;
+	stickPlace(parent, at);
+	obj->setOrientation(parent->getOrientation());
+	RA3OpenContain::placeAt(obj, at);
 }
 
 //-------------------------------------------------------------------------------------------------

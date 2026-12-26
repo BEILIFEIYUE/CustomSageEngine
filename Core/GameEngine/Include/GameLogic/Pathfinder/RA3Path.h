@@ -41,11 +41,13 @@ public:
 
 	/// OpenCNC (rules 4, the four-switch package B; r32 B R32-06, E1 + E2) Red Alert 3's cursor on the path (+0x24 the node,
 	/// +0x28 its t), moved on by 69D770 only (each move step: AIUpdateInterface::ra3PathStepped); a new path: none (the head),
-	/// t 0. Not saved (as the path's other rules-4 state: a loaded game's cursor is the head)
+	/// t 0. Saved (version 3)
 	PathNode *ra3CursorNode() { return m_ra3Cursor != nullptr ? m_ra3Cursor : m_path; }
 	Real ra3CursorT() const { return m_ra3CursorT; }
 	void ra3ResetCursor() { m_ra3Cursor = m_path; m_ra3CursorT = 0.0f; }
-	/// 691A70: the point R on along the optimized chain from the cursor (no special nodes here: STAND-IN, as the mover's)
+	/// 691A70: the point R on along the optimized chain from the cursor. (It has two kinds of leg of its own, to a node with a waypoint's
+	/// number, +0x20, of type 1 or 3. In Red Alert 3 no node has one: 69A070 gives it only where the cell's info +8 is set, which nothing in the
+	/// pathfinder writes (E1), 73B200 and 73ACC0 are called by a HordeContain alone (E2: 706EC0, 7A4570, 74EB20), and no object has that)
 	void ra3Lookahead( Real R, Coord3D &out );
 	/// 69D770 without its tail (the 600 rule / ring 2: the caller's): the cursor to P's segment, from the cursor on only
 	/// (a tie: the later segment); opt: along the optimized chain (else the nodes)
@@ -67,7 +69,7 @@ public:
 	/// (+0x1D) this walk over the path, in as many windows as it takes, has changed something
 	Bool ra3Ring2Changed() const { return m_ra3Ring2Changed; }
 	void ra3SetRing2Changed( Bool changed ) { m_ra3Ring2Changed = changed; }
-	/// (its request's +56, E1: 6B4830 copies the request, 6B1F50 reads it) the lines tested for it look at moving friends too. Not saved
+	/// (its request's +56, E1: 6B4830 copies the request, 6B1F50 reads it) the lines tested for it look at moving friends too
 	Bool ra3LineMoving() const { return m_ra3LineMoving; }
 	void ra3SetLineMoving( Bool moving ) { m_ra3LineMoving = moving; }
 	/// OpenCNC (rules 4, P-D PF-04; RA3Pathfinder::ra3Ring2CurveOn, GGC_RA3_RING2_CURVE_OLD) 6AD3A0 (goal20.c) builds the curve in
@@ -80,7 +82,7 @@ public:
 	/// (6AD3A0's callers, E2: 6B20A0, 6B22E0, 6B26E0, 76F200, 7866A0, 786C80 for WINGS) a path made another way is followed as it is: the
 	/// mover rounds none of its corners. ring2: may it straighten it: a searched one (6A3CD0's); else not (6B1F50: its request has no object)
 	void ra3KeepAsIs( Bool ring2 = FALSE );
-	/// (+0x21: 6A56E0 with 1) its first leg is there to brake on: 777DC0 brakes on it, 8084B0 asks for the path again after it. Not saved
+	/// (+0x21: 6A56E0 with 1) its first leg is there to brake on: 777DC0 brakes on it, 8084B0 asks for the path again after it
 	void ra3SetBrakesFirst() { m_ra3BrakesFirst = TRUE; }
 	Bool ra3BrakesFirst() const { return m_ra3BrakesFirst; }
 	/// (0x691DA0, E1) what is left of it, from the cursor's node on along the optimized chain, comes within r of p (3D)
@@ -93,6 +95,7 @@ public:
 
 protected:
 	Real oldFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos );	///< (SageOldCells.cpp)
+	void xferNode( Xfer *xfer, PathNode *&node, Bool takes );		///< by its place among the path's nodes; -1: none
 	virtual XferVersion getXferVersion( Bool load ) const override;
 	virtual void xferExtension( Xfer *xfer, XferVersion version ) override;
 
@@ -102,8 +105,8 @@ protected:
 	Real										m_ra3CursorT;					///< +0x28
 	Bool										m_ra3Ring2Done;				///< +0x1E
 	PathNode*								m_ra3Ring2From;
-	Bool										m_ra3Ring2Changed = FALSE;	///< not saved
-	Bool										m_ra3LineMoving = FALSE;		///< not saved
+	Bool										m_ra3Ring2Changed = FALSE;
+	Bool										m_ra3LineMoving = FALSE;
 	PathNode*								m_ra3SeedCursor;			///< (B) the raw chain's cursor (nullptr: the head)
 	Real										m_ra3SeedT;
 	RA3Path*								m_ra3Raw;					///< (P-D PF-04) the +0x40 / +0x44 copy, owned (nullptr: none: the path is its own)

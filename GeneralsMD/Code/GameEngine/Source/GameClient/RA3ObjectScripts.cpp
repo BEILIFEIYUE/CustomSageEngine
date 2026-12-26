@@ -415,6 +415,12 @@ void RA3ObjectScripts::powerChanged(Object *obj, Bool powered)
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3ObjectScripts::clipEvent(Object *obj, Bool full)
+{
+	dispatch(obj, full ? "OnClipFull" : "OnClipEmpty", nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ObjectScripts::genericEvent2(Object *obj, const char *eventType, const char *data)
 {
 	dispatch2(obj, "OnGenericEvent", eventType, data);

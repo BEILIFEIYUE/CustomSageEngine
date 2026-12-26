@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
 
 class RA3MetaImpactNugget : public RA3WeaponEffectNugget
@@ -32,9 +33,14 @@ public:
 	virtual Bool recordsWhole() const override { return TRUE; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
 	virtual Bool takes(const RA3WeaponHitContext &hit, const Object *victim) const override;
+	/// (6B5920, E1: the nugget's own Radius, which no data gives a wave; not ShockWaveRadius)
+	virtual Real reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const override
+	{ return widthByOwner() ? 0.0f : RA3WeaponEffectNugget::reachAround(weapon, owner); }
 	
 	/// (the GameObject's +224) its ShockwaveResistance; none: 0
 	static Real shockResistanceOf(const Object *obj);
+	/// (778D00) a push that was kept (RA3ObjectExtension::keepsShock)
+	static void pushBy(Object *victim, const RA3ObjectExtension::Shock &shock);
 
 	Real m_amount = 0.0f;		///< ShockWaveAmount: the push at the centre, distance a second
 	Real m_taperOff = 0.0f;	///< ShockWaveTaperOff: what is left of the push at the edge, a fraction
@@ -50,9 +56,14 @@ public:
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
+	/// 747260, 79C3D0 -> 79C240 (E1): a weapon is fired at nobody for the sake of its wave whom the wave would not take, from where the shooter stands: no
+	/// STRUCTURE, nobody further than ShockWaveRadius. GGC_RA3_SHOCK_LEGAL_OLD=1: whoever its filter takes
+	virtual Bool targetsFrom(const Object *source, const Object *victim) const override;
 
 private:
 	Bool arcTakes(const Object *victim, const Object *source, const Coord3D *at) const;
+	/// (79C240) what it asks before any nugget's own: about, the projectile or whose shot it is
+	Bool waveTakes(const Object *about, const Object *victim) const;
 	/// (7ADC50, 742E30) one it reaches: killed, unmoved, or pushed
 	void hitBy(const Object *owner, Object *victim) const;
 	void push(Object *victim, const Coord3D &way, const Coord3D &from) const;	///< (778D00) the way it is pushed, and where from

@@ -100,7 +100,7 @@ public:
 
 	virtual UpdateSleepTime update() override;
 	/// (the cold goes while it is frozen: shut down by it)
-	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 private:
 	void setLevel(Int level);           ///< from one effect to another (-1: none)

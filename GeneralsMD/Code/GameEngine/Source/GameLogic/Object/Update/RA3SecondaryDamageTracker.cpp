@@ -21,6 +21,8 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/ThingTemplate.h"
+#include "Common/SageAssetManager.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/Xfer.h"
 #include "GameLogic/ArmorSet.h"
 #include "GameLogic/GameLogic.h"
@@ -141,6 +143,14 @@ RA3SecondaryDamageTracker::RA3SecondaryDamageTracker( Thing *thing, const Module
 //-------------------------------------------------------------------------------------------------
 RA3SecondaryDamageTracker::~RA3SecondaryDamageTracker()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (C2BCF8: 70FD00 = 0Ah, E2) USER_PARALYZED, the freeze, and HELD: under EMP or without power the cold stays. GGC_RA3_SHOT_MASKS_OLD=1: under all
+DisabledMaskType RA3SecondaryDamageTracker::getDisabledTypesToProcess() const
+{
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? MAKE_DISABLED_MASK2(DISABLED_HELD, RA3ObjectExtension::userParalyzed()) :
+		DISABLEDMASK_ALL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -317,11 +327,10 @@ void RA3SecondaryDamageTracker::ra3SetLeechDrone(Object *parent, ObjectID drone)
 
 /// (E238, COLD_LEECH) 7D69F0's walk: at each object its own ObjectStatusValidation first (6EA2A0 with its ForbiddenStatus: one on, no cold
 /// at all: nullptr); then its +0x34: a drone there, not dying (+0x471 bit 0), with a tracker of its own: on to it (its +0x34 next); else
-/// the cold is this one's. STAND-IN: the walk stops after 8 drones (the original's loop has no bound; no drone in the data leeches from
-/// a drone)
+/// the cold is this one's. However many there are, as there
 Object *RA3SecondaryDamageTracker::ra3ColdInto(Object *obj)
 {
-	for (Int step = 0; obj != nullptr; ++step)
+	while (obj != nullptr)
 	{
 		const RA3SecondaryDamageTracker *t = of(obj);
 		if (t == nullptr)
@@ -330,7 +339,7 @@ Object *RA3SecondaryDamageTracker::ra3ColdInto(Object *obj)
 			if (RA3WeaponStatuses::isOn(obj, st.str()))
 				return nullptr;
 		Object *drone = t->m_ra3LeechDrone != INVALID_ID ? TheGameLogic->findObjectByID(t->m_ra3LeechDrone) : nullptr;
-		if (drone == nullptr || drone == obj || drone->isEffectivelyDead() || of(drone) == nullptr || step >= 8)
+		if (drone == nullptr || drone == obj || drone->isEffectivelyDead() || of(drone) == nullptr)
 			return obj;
 		obj = drone;
 	}

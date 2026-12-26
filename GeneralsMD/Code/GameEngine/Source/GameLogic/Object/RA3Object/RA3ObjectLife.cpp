@@ -52,6 +52,7 @@
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3MeleeTouch.h"
@@ -61,6 +62,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Weapon/RA3MetaImpactNugget.h"
 #include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/ScriptEngine.h"
@@ -416,6 +418,7 @@ Bool RA3ObjectExtension::keepsHit(const DamageInfo *damageInfo)
 	KeptHit kept;
 	kept.hit = *damageInfo;
 	kept.weapon = RA3DamageWeaponScope::current();
+	kept.fired = RA3DamageWeaponScope::firedOf( damageInfo );
 	kept.frame = TheGameLogic->getFrame() + 1;
 	kept.order = TheRA3WeaponStore ? TheRA3WeaponStore->ra3TakeOrder() : 1;
 	m_keptHits.push_back( kept );
@@ -430,17 +433,45 @@ Bool RA3ObjectExtension::keepsHit(const DamageInfo *damageInfo)
 /*static*/ void RA3ObjectExtension::dueHits(const Object *obj, UnsignedInt now, std::vector<UnsignedInt> &orders)
 {
 	if (const RA3ObjectExtension *of = get( obj ))
+	{
 		for (const KeptHit &kept : of->m_keptHits)
 			if (now > kept.frame)
 				orders.push_back( kept.order );
+		for (const Shock &shock : of->m_keptShocks)
+			if (now > shock.frame)
+				orders.push_back( shock.order );
+	}
 }
 
-/// (78E360, E1) a dead one's is dropped
+/*static*/ Bool RA3ObjectExtension::keepsShock(Object *obj, const Shock &shock)
+{
+	RA3ObjectExtension *of = get( obj );
+	if (of == nullptr || !of->m_aiUpdating || !isNew( GGC_LOGIC_ENV("GGC_RA3_KILL_QUEUE_OLD") ) || !isNew( GGC_LOGIC_ENV("GGC_RA3_HIT_KEPT_OLD") ) ||
+		!isNew( GGC_LOGIC_ENV("GGC_RA3_SHOCK_KEPT_OLD") ))
+		return FALSE;
+	Shock kept = shock;
+	kept.frame = TheGameLogic->getFrame() + 1;
+	kept.order = TheRA3WeaponStore ? TheRA3WeaponStore->ra3TakeOrder() : 1;
+	of->m_keptShocks.push_back( kept );
+	return TRUE;
+}
+
+/// (78E360, E1) a dead one's is dropped, but a push throws the dead too
 /*static*/ void RA3ObjectExtension::deliverKeptHit(Object *obj, UnsignedInt order)
 {
 	RA3ObjectExtension *of = get( obj );
 	if (of == nullptr)
 		return;
+	for (size_t i = 0; i < of->m_keptShocks.size(); ++i)
+	{
+		if (of->m_keptShocks[i].order != order)
+			continue;
+		const Shock shock = of->m_keptShocks[i];
+		of->m_keptShocks.erase( of->m_keptShocks.begin() + i );
+		if (!obj->isDestroyed())
+			RA3MetaImpactNugget::pushBy( obj, shock );
+		return;
+	}
 	for (size_t i = 0; i < of->m_keptHits.size(); ++i)
 	{
 		if (of->m_keptHits[i].order != order)
@@ -449,7 +480,7 @@ Bool RA3ObjectExtension::keepsHit(const DamageInfo *damageInfo)
 		of->m_keptHits.erase( of->m_keptHits.begin() + i );
 		if (obj->isEffectivelyDead() || obj->isDestroyed())
 			return;
-		const RA3DamageWeaponScope by( kept.weapon );
+		const RA3DamageWeaponScope by( kept.weapon, kept.fired, &kept.hit );
 		of->attemptDamage( &kept.hit );
 		return;
 	}
@@ -580,6 +611,11 @@ Bool RA3ObjectExtension::changeHeight(Real height)
 		return FALSE;
 	m_object->m_geometryInfo = RA3GeometryInfo::withHeight( m_object->m_geometryInfo, height );
 	return TRUE;
+}
+
+void RA3ObjectExtension::relinkShapes(const GeometryInfo &made)
+{
+	RA3GeometryInfo::relink( m_object->m_geometryInfo, made );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -738,7 +774,7 @@ void RA3ObjectExtension::fireInHand(Object *target, const Coord3D *at, Bool noRa
 		return;
 	const Bool emptied = target ? fireWeapon( weapon, target, drawn != nullptr, noRange ) : fireWeapon( weapon, at, noRange );
 	obj->notifyFiringTrackerShotFired( weapon, target ? target->getID() : INVALID_ID );
-	if (emptied)
+	if (emptied && RA3WeaponSet::ra3HasLocks())		// (79BDE0, E1: no such step)
 		obj->releaseWeaponLock( LOCKED_TEMPORARILY );
 	if (target != nullptr || !isNew( GGC_LOGIC_ENV("GGC_RA3_GROUND_SHOT_HIDDEN_OLD") ))
 		obj->friend_setUndetectedDefector( FALSE );

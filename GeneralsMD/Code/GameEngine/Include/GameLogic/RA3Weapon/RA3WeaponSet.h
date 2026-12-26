@@ -154,8 +154,8 @@ private:
 	const RA3WeaponTemplateSet *takeSet(const WeaponTemplateSet *set);
 	static void evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet &outSet);
 
-	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;		///< (RA3WeaponSetOld.inl, as the three below)
-	CanAttackResult ableAgainstOld( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const;
+	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;
+	CanAttackResult ableAgainstOld( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const;	///< (RA3WeaponSetOld.inl, as the two below)
 	Bool lockWeaponOld( WeaponSlotType weaponSlot, WeaponLockType lockType );
 	Bool chooseBestOld( const Object *obj, const Object *victim, WeaponChoiceCriteria criteria, CommandSourceType cmdSource );
 	CanAttackResult ra3AbleAgainst( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const;	///< (79A620) the best any of its weapons, or its riders, can do
@@ -195,7 +195,8 @@ public:
 	void ra3NoteInUse( Int group );
 	/// CHOICE_FIRST (7AD200: 79B8D0 after 75A070, before the machines; E1): what the slot takes for the target it has now, the slot in hand too
 	void ra3ChooseFirst( const Object *owner, Int group );
-	/// CHOICE_NONE (712FE0): each slot (or that one) that has just been left without a target. After its weapons have looked (ra3ReacquireStep)
+	/// CHOICE_NONE (712FE0): each slot (or that one) that has just been left without a target; TURRET_RETARGET (6DC060): one that has another object now, its turret
+	/// is told. After its weapons have looked (ra3ReacquireStep)
 	void ra3ChoiceWithout( const Object *owner, Int onlyGroup = -1 );
 	/// PARKED_IN_SLOT (7AD200, E1): a parked weapon steps with the others of its slot
 	Bool ra3StepTakesParked( const Object *owner, RA3Weapon *weapon ) const;
@@ -218,9 +219,12 @@ public:
 	virtual Bool isOutOfAmmo() const override;
 	virtual Bool hasAnyWeapon() const override { return m_filledWeaponSlotMask != 0; }
 	virtual Bool hasAnyDamageWeapon() const override { return m_hasDamageWeapon; }
+	const std::vector<RA3Weapon *> &ra3Parked() const { return m_ra3Cache; }	///< those of its slots that are not in use now
 	virtual Bool hasWeaponToDealDamageType(DamageType typeToDeal) const override { return m_totalDamageTypeMask.test(typeToDeal); }
 	virtual Bool hasSingleDamageType(DamageType typeToDeal) const override { return (m_totalDamageTypeMask.test(typeToDeal) && (m_totalDamageTypeMask.count() == 1) ); }
-	virtual Bool isCurWeaponLocked() const override { return m_curWeaponLockedStatus != NOT_LOCKED; }
+	virtual Bool isCurWeaponLocked() const override { return ra3HasLocks() && m_curWeaponLockedStatus != NOT_LOCKED; }
+	/// WEAPON_LOCK: Red Alert 3 has none; GGC_RA3_WEAPON_LOCK_OLD=1 and Command & Conquer 3's games do. Who would lock a weapon or free it asks this first
+	static Bool ra3HasLocks();
 	virtual RA3Weapon* getCurWeapon() override { return m_weapons[m_curWeapon]; }
 	virtual const RA3Weapon* getCurWeapon() const override { return m_weapons[m_curWeapon]; }
 	virtual WeaponSlotType getCurWeaponSlot() const override { return m_curWeapon; }
@@ -289,7 +293,9 @@ private:
 		UnsignedInt at = ~0u;		///< the update ra3ChooseFirst asked in: one draw in it
 	};
 	SlotChoice m_ra3SlotChoice[RA3_WEAPONSLOT_COUNT];
-	UnsignedInt m_ra3HadTarget = 0;		///< the slots (a bit each) with a target at their last look (not saved)
+	UnsignedInt m_ra3HadTarget = 0;		///< the slots (a bit each) with a target at their last look (version 9)
+	ObjectID m_ra3LookedAt[RA3_WEAPONSLOT_COUNT] = {};		///< the object each had then (INVALID_ID: none or a place; version 9)
+	void ra3TellTurret( const Object *owner, Int group ) const;
 	void fireOthersOld( Object *source, Object *victim );				///< (RA3WeaponSetOld.inl)
 	void fireOthersOld( Object *source, const Coord3D *pos );
 public:

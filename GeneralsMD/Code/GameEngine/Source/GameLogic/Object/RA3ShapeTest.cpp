@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameLogic/RA3ShapeTest.h"
 #include "Common/Geometry.h"
+#include "Common/LogicSwitch.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
 
@@ -72,7 +73,7 @@ void placeShape( const Object *obj, Int i, Placed &out )
 	placeShape( obj->getGeometryInfo(), *obj->getPosition(), obj->getOrientation(), i, out );
 }
 
-void placeShape( const GeometryInfo &g, const Coord3D &at, Real angle, Int i, Placed &out )
+static void placeScaled( const GeometryInfo &g, const Coord3D &at, Real angle, Int i, Placed &out )
 {
 	const Real c = Cos( angle ), s = Sin( angle );
 	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
@@ -87,6 +88,26 @@ void placeShape( const GeometryInfo &g, const Coord3D &at, Real angle, Int i, Pl
 	}
 	const RA3GeometryShape &r = (*shapes)[i];
 	place( out, r.type, r.height, r.majorRadius, r.minorRadius, r.x, r.y, r.z, at, c, s );
+}
+
+void placeForLine( const Object *obj, Int i, Placed &out )
+{
+	placeScaled( obj->getGeometryInfo(), *obj->getPosition(), obj->getOrientation(), i, out );
+}
+
+/// (988110, 9881D0, E1) the heights as it adds them up: high, the place's and (the measure and the offset); low, the place's less (a sphere's radius less the
+/// offset unscaled). GGC_RA3_SHAPE_SCALE_OLD=1: from the offset scaled
+void placeShape( const GeometryInfo &g, const Coord3D &at, Real angle, Int i, Placed &out )
+{
+	placeScaled( g, at, angle, i, out );
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHAPE_SCALE_OLD");
+	if ( shapes == nullptr || shapes->empty() || (old != nullptr && old[0] == '1') )
+		return;
+	const RA3GeometryShape &r = (*shapes)[i];
+	const Bool sphere = r.type == GEOMETRY_SPHERE;
+	out.zHi = at.z + ((sphere ? r.majorRadius : r.height) + r.z);
+	out.zLo = at.z - ((sphere ? r.majorRadius : 0.0f) - RA3GeometryInfo::wholeOffsetZ( g, i ));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -176,7 +197,7 @@ Bool geometriesTouch( const GeometryInfo &a, const Coord3D &posA, Real angleA, c
 	offset counted twice, as the original), at least 0; +32 the z of the middle of their local box (987B70; a sphere from
 	its centre less to plus its radius, a box or a cylinder from its offset's z up its height), which starts as the
 	origin's (so it holds it). The engine's one shape (no Red Alert 3 shapes) the same way (a cylinder's radius then
-	sqrt(r^2 + (h / 2)^2), not Generals' max(h / 2, r)). The shapes' scale (+36) is not read (a stand-in, as everywhere) */
+	sqrt(r^2 + (h / 2)^2), not Generals' max(h / 2, r)). A scale (+36) is in the shapes' measures (RA3GeometryInfo::scaled) */
 void boundingSphere( const Object *obj, Coord3D &centre, Real &radius )
 {
 	const GeometryInfo &g = obj->getGeometryInfo();

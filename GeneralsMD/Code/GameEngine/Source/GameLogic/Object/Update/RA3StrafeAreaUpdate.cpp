@@ -17,6 +17,7 @@
 */
 
 #include "PreRTS.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
@@ -73,43 +74,6 @@ Real groundUnder(const Coord3D &p)
 	return TheTerrainLogic->getGroundHeight(p.x, p.y);
 }
 
-Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
-{
-	for (ObjectID h : v)
-		if (h == id)
-			return TRUE;
-	return FALSE;
-}
-
-/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP: t50e G / BB = R50T-8 / R50T-9, E3) rules 4 and
-/// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
-Bool ra3HdAfterStepOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_TOP: R50-20 (1) = R50D-45, 985C70 E1) rules 4 and GGC_RA3_HEIGHT_DIE_TOP_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdTopOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_CIRCLE: R50-20 (1) = R50D-45, E2) rules 4 and GGC_RA3_HEIGHT_DIE_CIRCLE_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdCircleOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
 } // namespace
 
 static Real ra3Step6FAF10(Real d, Real speed, Real delta, Real time, Real easing)
@@ -466,7 +430,7 @@ void RA3StrafeAreaUpdate::comes()
 
 //-------------------------------------------------------------------------------------------------
 /** (799CC0, 6F6830, 6F6780, E1) it dives, half a wave over the way from PreattackDistance to Radius, down to DivingFloor. Its weapon, ready and in reach
-	* (from the middle, or less its own radius, on the ground; not nearer than MinimumAttackRange unless it is up in the air), is told of the point, up to
+	* (from the middle, or less its own radius, on the ground; not nearer than MinimumAttackRange unless it fights for a building), is told of the point, up to
 	* half TargetJitterOffset off each way (two draws), on the water or the ground; it fires in the next frame. Within Radius of its point, or past it and
 	* nearer its way out: it goes there. (SecondaryWeaponName, fired in the same frame: in no data) */
 void RA3StrafeAreaUpdate::strafes()
@@ -489,7 +453,8 @@ void RA3StrafeAreaUpdate::strafes()
 	{
 		const Real off = weapon->ra3Template()->isRA3UseCenterForRangeCheck() ? away : std::max( away - obj->getGeometryInfo().getBoundingCircleRadius(), 0.0f );
 		const Real reach = weapon->getRA3Reach( obj, m_aim.z - pos.z ) - 5.0f;
-		const Real least = RA3WeaponStatuses::isOn( obj, "AIRBORNE_TARGET" ) ? 0.0f : std::max( weapon->ra3Template()->getMinimumAttackRange() - 5.0f, 0.0f );
+		// (+132, bit 7: the status 39. No weapon of a plane that strafes has a MinimumAttackRange)
+		const Real least = RA3WeaponStatuses::isOn( obj, "CONTESTING_BUILDING" ) ? 0.0f : std::max( weapon->ra3Template()->getMinimumAttackRange() - 5.0f, 0.0f );
 		if( least * least - 1.0f <= off * off && reach * reach >= off * off )
 		{
 			m_shotAt = m_aim;
@@ -500,7 +465,13 @@ void RA3StrafeAreaUpdate::strafes()
 				m_shotAt.y += GameLogicRandomValueReal( 0.0f, jitter ) - jitter * 0.5f;
 			}
 			Real water = 0.0f;
-			m_shotAt.z = TheTerrainLogic->isUnderwater( m_shotAt.x, m_shotAt.y, &water ) ? water : groundUnder( m_shotAt );
+			// (799CC0, E1) the water's top, else the ground or the deck of the bridge it is on. GGC_RA3_CURVE_DECK_OLD=1: a bridge does not count
+			if( TheTerrainLogic->isUnderwater( m_shotAt.x, m_shotAt.y, &water ) )
+				m_shotAt.z = water;
+			else if( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CURVE_DECK_OLD") ) )
+				m_shotAt.z = TheTerrainLogic->getLayerHeight( m_shotAt.x, m_shotAt.y, TheTerrainLogic->getHighestLayerForDestination( &m_shotAt, TRUE ) );
+			else
+				m_shotAt.z = groundUnder( m_shotAt );
 			m_ra3FirePending = TRUE;
 		}
 	}
@@ -572,6 +543,9 @@ void RA3StrafeAreaUpdate::fliesInto()
 	{
 		m_into = INVALID_ID;
 		m_flight = COMING;
+		// (758F55 -> 4D44E0(it, 197), E2) it keeps clear of tall buildings again. GGC_RA3_STRAFE_TALL_OLD=1: it does not
+		if( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_STRAFE_TALL_OLD") ) )
+			RA3WeaponStatuses::set( getObject(), "DO_NOT_AVOID_TALLBUILDING", FALSE );
 	}
 	else if( flatDistance( *building->getPosition(), *getObject()->getPosition() ) <= ( building->getGeometryInfo().getBoundingCircleRadius() + 40.0f ) * 0.98f )
 		m_flight = HITS_IT;
@@ -623,7 +597,8 @@ void RA3StrafeAreaUpdate::ra3SeedChoice(Coord3D &at, Object *&victim)
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *o = iter->first(); o; o = iter->next())
 	{
-		if (o == obj)
+		// (BE8FCC, E1) nor a dead one. GGC_RA3_STRAFE_SEED_OLD=1: a dead one too
+		if (o == obj || (o->isEffectivelyDead() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STRAFE_SEED_OLD"))))
 			continue;
 		const Real dx = o->getPosition()->x - m_center.x, dy = o->getPosition()->y - m_center.y;
 		const Real reach = 1.0f + o->getGeometryInfo().getBoundingCircleRadius();

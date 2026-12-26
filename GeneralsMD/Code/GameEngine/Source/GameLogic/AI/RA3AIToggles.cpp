@@ -151,10 +151,12 @@ private:
 	Weapon *m_made = nullptr;
 };
 
-/// (725BA0) its class of target, and one of its effects does something to it
+/// (725BA0) its class of target, and one of its effects does something to it. GGC_RA3_AI_TAKES_OLD=1: and its RadiusDamageAffects names that side
 Bool takes( const WeaponTemplate *weapon, const Object *owner, const Object *target )
 {
 	const RA3WeaponTemplate *t = RA3WeaponTemplate::cast(weapon);
+	if (t != nullptr && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_TAKES_OLD")))
+		return t->ra3WouldDo(target, owner);
 	return t != nullptr && RA3WeaponSet::antiMaskTakes(t->getAntiMask(), target, t->getForbiddenAntiMask()) && !t->ra3EffectsRefuse(target, owner);
 }
 

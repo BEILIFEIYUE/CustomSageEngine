@@ -56,16 +56,53 @@ void RA3SpecialPowerNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 	m_nuggetPower = spec.ra3NuggetPower ? TRUE : FALSE;
 }
 
+void RA3SpecialPowerNugget::look() const
+{
+	if (m_looked)
+		return;
+	if (m_nuggetPower || (TheGlobalData && TheGlobalData->m_ra3Only))
+		m_ra3Power = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(m_powerName) : nullptr;
+	else
+		m_power = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(m_powerName) : nullptr;
+	m_looked = TRUE;
+}
+
+/// 79C690, 7DB120 (E1): the shooter has the power, it is charged (its slot 3), and 7D9C50 (an object) or 7DBD50 / 7DBCE0 (a place) lets it be used there
+Bool RA3SpecialPowerNugget::powerAllows(const Object *shooter, const Object *victim, const Coord3D *place) const
+{
+	look();
+	if (m_ra3Power == nullptr)		// (79C690, 7DB120: no power, no)
+		return FALSE;
+	const RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(shooter, m_ra3Power);
+	if (power == nullptr || power->getPercentReady() < 1.0f)
+		return FALSE;
+	Real way = INVALID_ANGLE;
+	if (place != nullptr && m_ra3Power->getRA3TargetType() == RA3_SPTARGET_LOCATION_AND_ANGLE)
+		way = DETMATH_atan2f(place->y - shooter->getPosition()->y, place->x - shooter->getPosition()->x);
+	return RA3SpecialPowerModule::ra3TargetValid(shooter, m_ra3Power, place, victim, nullptr, FALSE, way);
+}
+
+static Bool asksPower()
+{
+	return RA3WeaponEffectNugget::landsOwn() && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_ASKS_OLD"));
+}
+
+Bool RA3SpecialPowerNugget::legalAgainst(const Object *source, const Object *victim, Int, Bool) const
+{
+	return !asksPower() || source == nullptr || powerAllows(source, victim, nullptr);
+}
+
+Bool RA3SpecialPowerNugget::takesPlace(const RA3WeaponHitContext &hit) const
+{
+	if (!RA3WeaponEffectNugget::takesPlace(hit))
+		return FALSE;
+	const Object *shooter = attackerOf(hit);
+	return !asksPower() || (shooter != nullptr && hit.impactPos != nullptr && powerAllows(shooter, nullptr, hit.impactPos));
+}
+
 void RA3SpecialPowerNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
-	if (!m_looked)
-	{
-		if (m_nuggetPower || (TheGlobalData && TheGlobalData->m_ra3Only))
-			m_ra3Power = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(m_powerName) : nullptr;
-		else
-			m_power = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(m_powerName) : nullptr;
-		m_looked = TRUE;
-	}
+	look();
 	// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; NUG-6 / R44C-12 / R45C-12 / R46B-17: 726AB0 / 726AF0 ->
 	// 7176C0(shooter, power, 0x400, ...), E1 + E2) a Red Alert 3 SpecialPowerNugget of the shooter's own power (RA3NuggetPower: the
 	// Guardian's target painter, the Hydrofoil's scrambler, the Burst Drone's attach dummy): the shooter's module for it used at what it

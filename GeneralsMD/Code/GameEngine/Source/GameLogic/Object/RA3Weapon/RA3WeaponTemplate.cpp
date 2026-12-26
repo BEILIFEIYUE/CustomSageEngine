@@ -423,6 +423,7 @@ void RA3WeaponTemplate::applyNuggets(const RA3WeaponHitContext &hit) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (its first ProjectileNugget's; in the data only the Desolator bomb has two that differ, and neither says what it collides with)
 const RA3WeaponTemplate *RA3WeaponTemplate::ra3Warhead() const
 {
 	for (const RA3WeaponEffectNugget *nugget : m_nuggets)
@@ -827,8 +828,7 @@ Bool ra3AimAtGeometry( const Object *victim, Coord3D &out )
 }
 
 //-------------------------------------------------------------------------------------------------
-// The point on an object that a weapon aims at: 747810 (E1), aimPointOn below; ra3PickContactPointOld (RA3WeaponTemplateOld.inl) before that. Not done:
-// 9892A0's last factor, the geometry's +144 (a scale; set by 989690 from 6FCD60 alone, whose callers have not been read).
+// The point on an object that a weapon aims at: 747810 (E1), aimPointOn below; ra3PickContactPointOld (RA3WeaponTemplateOld.inl) before that.
 // GGC_RA3_CONTACT_POINT_OLD=1: none (the shape's centre, ra3AimAtGeometry); GGC_RA3_V4AIM_OLD=1 the same
 /// CONTACT_POINTS: Red Alert 3's own aim points (aimPointOn) of its own contact points (98C300, the importer)
 static Bool ra3ContactPointsOn()
@@ -843,6 +843,7 @@ struct RA3CpShape
 {
 	GeometryType type;
 	Real height, major, minor, x, y, z;
+	Real wholeZ = 0.0f;		///< its Offset's z unscaled
 };
 
 void ra3CpShapes( const Object *victim, std::vector<RA3CpShape> &out )
@@ -854,7 +855,8 @@ void ra3CpShapes( const Object *victim, std::vector<RA3CpShape> &out )
 		for ( size_t i = 0; i < shapes->size(); ++i )
 		{
 			const RA3GeometryShape &s = (*shapes)[i];
-			const RA3CpShape c = { s.type, s.height, s.majorRadius, s.type == GEOMETRY_BOX ? s.minorRadius : s.majorRadius, s.x, s.y, s.z };
+			const RA3CpShape c = { s.type, s.height, s.majorRadius, s.type == GEOMETRY_BOX ? s.minorRadius : s.majorRadius, s.x, s.y, s.z,
+				RA3GeometryInfo::wholeOffsetZ( g, i ) };
 			out.push_back( c );
 		}
 		return;
@@ -891,134 +893,6 @@ Bool ra3CpInside( const RA3CpShape &s, const Coord3D &p )
 	if ( s.type == GEOMETRY_BOX )
 		return fabs( dx ) <= s.major + e && fabs( dy ) <= s.minor + e;
 	return dx * dx + dy * dy <= s.major * s.major + e;
-}
-
-/// where the segment a -> b first goes into the shape (t in 0..1) and the face's outward normal; FALSE when it does not
-/// go in (or starts inside)
-Bool ra3CpEnter( const RA3CpShape &s, const Coord3D &a, const Coord3D &b, Real &tHit, Coord3D &n )
-{
-	if ( ra3CpInside( s, a ) )
-		return FALSE;
-	const Real dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
-	n.zero();
-	if ( s.type == GEOMETRY_BOX )
-	{
-		const Real lo[3] = { s.x - s.major, s.y - s.minor, s.z }, hi[3] = { s.x + s.major, s.y + s.minor, s.z + s.height };
-		const Real o[3] = { a.x, a.y, a.z }, d[3] = { dx, dy, dz };
-		Real tEnter = 0.0f, tExit = 1.0f, sign = 0.0f;
-		Int axis = -1;
-		for ( Int k = 0; k < 3; ++k )
-		{
-			if ( fabs( d[k] ) < 1.0e-6f )
-			{
-				if ( o[k] < lo[k] || o[k] > hi[k] )
-					return FALSE;
-				continue;
-			}
-			Real t0 = ( lo[k] - o[k] ) / d[k], t1 = ( hi[k] - o[k] ) / d[k], sg = -1.0f;
-			if ( t0 > t1 )
-			{
-				const Real tmp = t0;
-				t0 = t1;
-				t1 = tmp;
-				sg = 1.0f;
-			}
-			if ( t0 > tEnter )
-			{
-				tEnter = t0;
-				axis = k;
-				sign = sg;
-			}
-			if ( t1 < tExit )
-				tExit = t1;
-			if ( tEnter > tExit )
-				return FALSE;
-		}
-		if ( axis < 0 )
-			return FALSE;
-		tHit = tEnter;
-		if ( axis == 0 ) n.x = sign; else if ( axis == 1 ) n.y = sign; else n.z = sign;
-		return TRUE;
-	}
-	const Real ox = a.x - s.x, oy = a.y - s.y;
-	if ( s.type == GEOMETRY_SPHERE )
-	{
-		const Real oz = a.z - s.z;
-		const Real qa = dx * dx + dy * dy + dz * dz, qb = 2.0f * ( ox * dx + oy * dy + oz * dz );
-		const Real qc = ox * ox + oy * oy + oz * oz - s.major * s.major, disc = qb * qb - 4.0f * qa * qc;
-		if ( qa < 1.0e-9f || disc < 0.0f )
-			return FALSE;
-		const Real t = ( -qb - sqrtf( disc ) ) / ( 2.0f * qa );
-		if ( t < 0.0f || t > 1.0f || s.major <= 0.0f )
-			return FALSE;
-		tHit = t;
-		n.x = ( ox + t * dx ) / s.major;
-		n.y = ( oy + t * dy ) / s.major;
-		n.z = ( oz + t * dz ) / s.major;
-		return TRUE;
-	}
-	// a cylinder: its side, then its two ends
-	Real best = 2.0f;
-	const Real qa = dx * dx + dy * dy;
-	if ( qa > 1.0e-9f && s.major > 0.0f )
-	{
-		const Real qb = 2.0f * ( ox * dx + oy * dy ), qc = ox * ox + oy * oy - s.major * s.major, disc = qb * qb - 4.0f * qa * qc;
-		if ( disc >= 0.0f )
-		{
-			const Real t = ( -qb - sqrtf( disc ) ) / ( 2.0f * qa );
-			const Real z = a.z + t * dz;
-			if ( t >= 0.0f && t <= 1.0f && z >= s.z && z <= s.z + s.height )
-			{
-				best = t;
-				n.x = ( ox + t * dx ) / s.major;
-				n.y = ( oy + t * dy ) / s.major;
-				n.z = 0.0f;
-			}
-		}
-	}
-	if ( fabs( dz ) > 1.0e-6f )
-	{
-		const Real zc = dz > 0.0f ? s.z : s.z + s.height;
-		const Real t = ( zc - a.z ) / dz;
-		const Real px = ox + t * dx, py = oy + t * dy;
-		if ( t >= 0.0f && t <= 1.0f && t < best && px * px + py * py <= s.major * s.major )
-		{
-			best = t;
-			n.x = 0.0f;
-			n.y = 0.0f;
-			n.z = dz > 0.0f ? -1.0f : 1.0f;
-		}
-	}
-	if ( best > 1.0f )
-		return FALSE;
-	tHit = best;
-	return TRUE;
-}
-
-/// the ray from a to p against all the shapes: the nearest face hit -> p = 1 inside it; FALSE when none
-Bool ra3CpRay( const std::vector<RA3CpShape> &shapes, const Coord3D &a, Coord3D &p )
-{
-	Real best = 2.0f;
-	Coord3D bn;
-	bn.zero();
-	for ( size_t i = 0; i < shapes.size(); ++i )
-	{
-		Real t;
-		Coord3D n;
-		if ( ra3CpEnter( shapes[i], a, p, t, n ) && t < best )
-		{
-			best = t;
-			bn = n;
-		}
-	}
-	if ( best > 1.0f )
-		return FALSE;
-	Coord3D hit;
-	hit.x = a.x + best * ( p.x - a.x ) - bn.x;
-	hit.y = a.y + best * ( p.y - a.y ) - bn.y;
-	hit.z = a.z + best * ( p.z - a.z ) - bn.z;
-	p = hit;
-	return TRUE;
 }
 
 void ra3CpToLocal( const Object *victim, const Coord3D &w, Coord3D &l )
@@ -1063,6 +937,141 @@ void ra3ContactLocalToWorld( const Object *victim, const Coord3D &local, Coord3D
 
 #include "RA3WeaponTemplateOld.inl"
 
+namespace
+{
+/// what a line has met so far (the result the engine's collision tests fill): how far along it, where, and the way out of the face there
+struct AimHit
+{
+	Real share = 1.0f;
+	Coord3D at = { 0.0f, 0.0f, 0.0f }, out = { 0.0f, 0.0f, 0.0f };
+};
+
+/// 9386E0 (E1): a ball. Its oddity, kept: from within it, the way out is reckoned at the near side though the line leaves at the far one
+Bool lineMeetsBall( const RA3CpShape &s, const Coord3D &from, const Coord3D &way, AimHit &hit )
+{
+	const Real length = way.length();
+	if (length <= 0.0f || s.major <= 0.0f)
+		return FALSE;
+	const Coord3D to = { s.x - from.x, s.y - from.y, s.z - from.z };
+	const Coord3D dir = { way.x / length, way.y / length, way.z / length };
+	const Real along = to.x * dir.x + to.y * dir.y + to.z * dir.z;
+	const Real left = s.major * s.major - ( to.x * to.x + to.y * to.y + to.z * to.z - along * along );
+	if (left < 0.0f)
+		return FALSE;
+	const Real half = sqrtf( left ), first = along - half;
+	Real share = first / length;
+	if (share < 0.0f)
+		share = ( along + half ) / length;
+	if (share < 0.0f || share >= hit.share)
+		return FALSE;
+	hit.share = share;
+	hit.out.set( ( from.x + dir.x * first - s.x ) / s.major, ( from.y + dir.y * first - s.y ) / s.major, ( from.z + dir.z * first - s.z ) / s.major );
+	hit.at.set( from.x + way.x * share, from.y + way.y * share, from.z + way.z * share );
+	return TRUE;
+}
+
+/// 939560, 9388C0 (E1): a box. From within it the line has met it and nothing is noted: the place met before, at first the object's own
+Bool lineMeetsBox( const RA3CpShape &s, const Coord3D &from, const Coord3D &way, AimHit &hit )
+{
+	const Real lo[3] = { s.x - s.major, s.y - s.minor, s.z }, hi[3] = { s.x + s.major, s.y + s.minor, s.z + s.height };
+	const Real start[3] = { from.x, from.y, from.z }, go[3] = { way.x, way.y, way.z };
+	Real plane[3] = { 0.0f, 0.0f, 0.0f }, share[3] = { -1.0f, -1.0f, -1.0f }, side[3] = { 0.0f, 0.0f, 0.0f };
+	for (Int k = 0; k < 3; ++k)
+	{
+		side[k] = start[k] < lo[k] ? -1.0f : start[k] > hi[k] ? 1.0f : 0.0f;
+		plane[k] = side[k] < 0.0f ? lo[k] : hi[k];
+		if (side[k] != 0.0f && go[k] != 0.0f)
+			share[k] = ( plane[k] - start[k] ) / go[k];
+	}
+	if (side[0] == 0.0f && side[1] == 0.0f && side[2] == 0.0f)
+		return TRUE;
+	Int last = share[1] > share[0] ? 1 : 0;
+	if (share[2] > share[last])
+		last = 2;
+	if (share[last] < 0.0f)
+		return FALSE;
+	for (Int k = 0; k < 3; ++k)
+		if (k != last && ( start[k] + go[k] * share[last] < lo[k] || start[k] + go[k] * share[last] > hi[k] ))
+			return FALSE;
+	if (share[last] >= hit.share)
+		return FALSE;
+	hit.share = share[last];
+	hit.out.set( last == 0 ? side[0] : 0.0f, last == 1 ? side[1] : 0.0f, last == 2 ? side[2] : 0.0f );
+	hit.at.set( from.x + way.x * hit.share, from.y + way.y * hit.share, from.z + way.z * hit.share );
+	return TRUE;
+}
+
+/// 986130 (E1): a cylinder, its top, its bottom, then its side; from within it, where the line leaves by the side. Its oddity, kept: whether the line
+/// comes in by the top or the bottom is asked round the object's own middle, not the shape's
+Bool lineMeetsCylinder( const RA3CpShape &s, const Coord3D &from, const Coord3D &way, AimHit &hit )
+{
+	const Real x = from.x - s.x, y = from.y - s.y, z = from.z - s.z, round = s.major * s.major;
+	for (Int end = 0; end < 2; ++end)
+	{
+		const Bool top = end == 0;
+		if (top ? z <= s.height || way.z >= -0.001f : z >= 0.0f || way.z <= 0.001f)
+			continue;
+		const Real share = ( top ? s.height - z : -z ) / way.z;
+		const Coord3D at = { from.x + way.x * share, from.y + way.y * share, from.z + way.z * share };
+		if (share > 1.0f || at.x * at.x + at.y * at.y >= round)
+			continue;
+		hit.share = share;
+		hit.at = at;
+		hit.out.set( 0.0f, 0.0f, top ? 1.0f : -1.0f );
+		return TRUE;
+	}
+	const Real a = way.x * way.x + way.y * way.y, b = x * way.x + y * way.y, left = b * b - ( x * x + y * y - round ) * a;
+	if (a <= 0.0f || left < 0.0f || s.major <= 0.0f)		// (straight up or down: the original divides by 0)
+		return FALSE;
+	auto within = [&]( Real share ) { const Real h = way.z * share + z; return h >= 0.0f && h <= s.height; };
+	const Real first = ( -b - sqrtf( left ) ) / a, second = ( sqrtf( left ) - b ) / a;
+	const Real share = first > 0.0f && within( first ) ? first : second > 0.0f && within( second ) ? second : -1.0f;
+	if (share < 0.0f || share > 1.0f)
+		return FALSE;
+	hit.share = share;
+	hit.at.set( from.x + way.x * share, from.y + way.y * share, from.z + way.z * share );
+	hit.out.set( ( hit.at.x - s.x ) / s.major, ( hit.at.y - s.y ) / s.major, 0.0f );
+	return TRUE;
+}
+
+/// AIM_LINE (988D40, 986670; E1): the nearest of the shapes the line from one place to another meets: the place becomes 1 inside it. FALSE: none.
+/// GGC_RA3_AIM_LINE_OLD=1: ra3CpRay
+Bool aimLine( const std::vector<RA3CpShape> &shapes, const Coord3D &from, Coord3D &to, Bool asBefore )
+{
+	if (asBefore)
+		return ra3CpRay( shapes, from, to );
+	const Coord3D way = { to.x - from.x, to.y - from.y, to.z - from.z };
+	AimHit now, best;
+	Bool any = FALSE;
+	for (const RA3CpShape &s : shapes)
+	{
+		if (!( s.type == GEOMETRY_SPHERE ? lineMeetsBall( s, from, way, now ) : s.type == GEOMETRY_BOX ? lineMeetsBox( s, from, way, now ) :
+				lineMeetsCylinder( s, from, way, now ) ))
+			continue;
+		if (!any || now.share < best.share)
+			best = now;
+		any = TRUE;
+	}
+	if (any)
+		to.set( best.at.x - best.out.x, best.at.y - best.out.y, best.at.z - best.out.z );
+	return any;
+}
+}
+
+/// AIM_BALL (9892A0, 9881D0, BB95A0; E1 + E2): "in a shape" is asked of a ball of 2 round the point, by its height and on the map, not of the point.
+/// GGC_RA3_AIM_BALL_OLD=1: of the point
+static Bool ballMeets( const RA3CpShape &s, const Coord3D &p )
+{
+	const Real BALL = 2.0f;
+	const Real low = s.type == GEOMETRY_SPHERE ? s.wholeZ - s.major : s.wholeZ;		// (9881D0's v49: not scaled)
+	if ( p.z - BALL > ra3CpTop( s ) || low > p.z + BALL )
+		return FALSE;
+	const Real dx = fabs( p.x - s.x ), dy = fabs( p.y - s.y );
+	if ( s.type == GEOMETRY_BOX )
+		return sqr( max( dx - s.major, 0.0f ) ) + sqr( max( dy - s.minor, 0.0f ) ) <= sqr( BALL );
+	return dx * dx + dy * dy <= sqr( s.major + BALL );
+}
+
 /** 747810 once the shot is no miss, with 717190, 9892A0 and 988D40 (E1): the point of that object it goes to, in the object's frame. Only of a
 	STRUCTURE, an IMMOBILE, or one with contact points. PreferredTargetBone's place; else a random number, always drawn: one point is taken as
 	it is; of more, a place on the way from one to the next; of none, 0.67 of its top; held within its shapes and [0.1, 1] of its top; a RUBBLE's
@@ -1077,11 +1086,18 @@ static Bool aimPointOn( const Coord3D *from, const Object *victim, const RA3Weap
 	if ( !fixed && count <= 0 )
 		return FALSE;
 
+	const char *lineOld = GGC_LOGIC_ENV("GGC_RA3_AIM_LINE_OLD");
+	const Bool asBefore = lineOld != nullptr && lineOld[0] == '1';
 	std::vector<RA3CpShape> shapes;
 	ra3CpShapes( victim, shapes );
+	// one that is shrunk (4E5C10, 4ECC60 -> 6FCD60: COLLISION_GEOMETRY_SIZE_MULT; its shapes here are so already): its points are the data's times that, and
+	// all is reckoned at its whole size (985C70), but whether a point is in a shape is asked of the shrunk ones (9881D0): the original's oddity, kept
+	const SageAttributeModifierPool *pool = asBefore ? nullptr : SageAttributeModifierPool::of( victim );
+	const Real size = pool != nullptr && pool->multiplier( SageAttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT ) > 0.0f ?
+		pool->multiplier( SageAttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT ) : 1.0f;
 	Real top = 0.0f;
 	for ( const RA3CpShape &s : shapes )
-		top = max( top, ra3CpTop( s ) );
+		top = max( top, ra3CpTop( s ) / size );
 
 	Coord3D p, bone;
 	const Bool onBone = weapon != nullptr && weapon->getRA3PreferredTargetBone().isNotEmpty() && RA3WeaponTemplate::ra3TargetBoneOn() &&
@@ -1105,15 +1121,17 @@ static Bool aimPointOn( const Coord3D *from, const Object *victim, const RA3Weap
 				p.z = next.z * ( 1.0f - share ) + one.z * share;
 			}
 			p.z = min( p.z, top );
-			if ( !shapes.empty() && std::none_of( shapes.begin(), shapes.end(), [&p]( const RA3CpShape &s ) { return ra3CpInside( s, p ) != FALSE; } ) )
-				p.set( shapes[0].x, shapes[0].y, shapes[0].z + 0.5f * shapes[0].height );
+			const Bool ball = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_AIM_BALL_OLD") );
+			if ( !shapes.empty() && std::none_of( shapes.begin(), shapes.end(), [&p, ball]( const RA3CpShape &s ) { return ( ball ? ballMeets( s, p ) : ra3CpInside( s, p ) ) != FALSE; } ) )
+				p.set( shapes[0].x / size, shapes[0].y / size, ( shapes[0].z + 0.5f * shapes[0].height ) / size );
 			p.z = max( min( p.z, top ), 0.1f * top );
 		}
+		p.scale( size );
 		if ( victim->getBodyModule() != nullptr && victim->getBodyModule()->getDamageState() == BODY_RUBBLE )
-			p.z = top;
+			p.z = top * size;
 	}
 	local = p;
-	if ( from == nullptr || ( victim->isKindOf( KINDOF_INFANTRY ) && count == 1 ) )
+	if ( from == nullptr || ( victim->isKindOf( KINDOF_INFANTRY ) && count == 1 && ( asBefore || !fixed ) ) )	// (747810 counts them of what is not fixed alone)
 		return TRUE;
 
 	// (986670) those of its active shapes that have contact points; their places are the data's, so all when a shape has gone since
@@ -1127,7 +1145,7 @@ static Bool aimPointOn( const Coord3D *from, const Object *victim, const RA3Weap
 		withPoints = shapes;
 	Coord3D shooter;
 	ra3CpToLocal( victim, *from, shooter );
-	if ( ra3CpRay( withPoints, shooter, p ) )
+	if ( aimLine( withPoints, shooter, p, asBefore ) )
 	{
 		local = p;
 		return TRUE;
@@ -1139,8 +1157,11 @@ static Bool aimPointOn( const Coord3D *from, const Object *victim, const RA3Weap
 	if ( all.empty() )
 		p.set( shapes[which].x, shapes[which].y, shapes[which].z + shapes[which].height * 0.33333334f );
 	else
+	{
 		p.set( all[which].at.x, all[which].at.y, all[which].at.z + all[which].height * 0.33333334f );
-	if ( ra3CpRay( shapes, shooter, p ) )
+		p.scale( size );
+	}
+	if ( aimLine( shapes, shooter, p, asBefore ) )
 		local = p;
 	else
 		local.zero();
@@ -2086,6 +2107,7 @@ void RA3WeaponTemplateStore::update()
 		}
 		RA3WeaponHitContext hit;
 		hit.weapon = RA3WeaponTemplate::cast(d.m_delayedWeapon);
+		hit.firedWeapon = d.m_ra3Fired;
 		hit.sourceID = d.m_delaySourceID;
 		hit.primaryVictimID = d.m_delayIntendedVictimID;
 		hit.isForcedAttack = d.m_ra3Forced;
@@ -2232,7 +2254,7 @@ static Bool ra3DdiSaveLog()
 
 void RA3WeaponTemplateStore::ra3XferDelayed( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;		// 2: the order they were made in
+	XferVersion currentVersion = 3;		// 2: the order they were made in; 3: the weapon that was fired
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	if (version >= 2)
@@ -2271,6 +2293,13 @@ void RA3WeaponTemplateStore::ra3XferDelayed( Xfer *xfer )
 		xfer->xferUnsignedInt( &d.m_ra3HitFrame );
 		if (version >= 2)
 			xfer->xferUnsignedInt( &d.m_ra3Order );
+		if (version >= 3)
+		{
+			AsciiString fired = d.m_ra3Fired != nullptr ? d.m_ra3Fired->getName() : AsciiString::TheEmptyString;
+			xfer->xferAsciiString( &fired );
+			if (loading)
+				d.m_ra3Fired = fired.isEmpty() ? nullptr : findRA3WeaponTemplate( fired );
+		}
 		UnsignedInt n = (UnsignedInt)d.m_ra3Fixed.size();
 		xfer->xferUnsignedInt( &n );
 		if (loading)
@@ -2680,6 +2709,24 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 	if (item.ra3RevealShroudOnFire)
 		weapon->m_ra3RevealShroudOnFire = TRUE;
 	weapon->m_ra3VirtualDamage = item.ra3VirtualDamage;
+	// CONTINUE_RANGE (76EA80, E1: the template's +144): one told to attack a place (the Century bomber's bombs) attacks what is within that of it, else drops
+	// one alone (RA3AIUpdateInterface::privateAttackPosition). GGC_RA3_CONTINUE_RANGE_OLD=1: not read
+	const char *continueOld = GGC_LOGIC_ENV("GGC_RA3_CONTINUE_RANGE_OLD");
+	if (item.ra3ContinueAttackRange > 0.0f && !(continueOld != nullptr && continueOld[0] == '1'))
+		weapon->m_continueAttackRange = SageBinaryBinder::iniQuantizeNum(item.ra3ContinueAttackRange);
+	weapon->m_ra3BombardType = item.ra3BombardType ? TRUE : FALSE;
+	weapon->m_ra3IdleAfterFiring = (Int)ceilf( item.ra3IdleAfterFiringSeconds * LOGICFRAMES_PER_SECOND );	// (6DC930, E1)
+	// TARGET_PITCH (6FE7D0, 79B8D0 -> 6FEBE0; E1) a weapon of either limit is asked for the pitch as its slot chooses; none is the full half turn. It is
+	// seen where a slot has another beside it: a Hammer Tank with an Apocalypse's gun takes its own at what is steeply above or below.
+	// GGC_RA3_TARGET_PITCH_OLD=1: not read
+	const char *pitchOld = GGC_LOGIC_ENV("GGC_RA3_TARGET_PITCH_OLD");
+	const Bool pitches = !(pitchOld != nullptr && pitchOld[0] == '1');
+	if (pitches && item.ra3MinTargetPitchDeg > -179.99f)
+		weapon->m_minTargetPitch = SageBinaryBinder::degToRad(item.ra3MinTargetPitchDeg);
+	if (pitches && item.ra3MaxTargetPitchDeg < 179.99f)
+		weapon->m_maxTargetPitch = SageBinaryBinder::degToRad(item.ra3MaxTargetPitchDeg);
+	if (item.ra3ShotsPerBarrel > 0)		// (790D80: 0, the data's default, goes on to the next barrel after each shot, as 1 does)
+		weapon->m_shotsPerBarrel = item.ra3ShotsPerBarrel;
 
 	for (const Sage::BinaryRA3NuggetSpec &ns : item.ra3Nuggets)
 		weapon->m_nuggets.push_back(RA3WeaponEffectNugget::create(ns));
@@ -2814,6 +2861,12 @@ Bool RA3WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *sou
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (4)) whether one of its nuggets is legal against `victim` and counts as an attack (none: it can) */
 //-------------------------------------------------------------------------------------------------
+Bool RA3WeaponTemplate::ra3WouldDo(const Object *victim, const Object *source) const
+{
+	return RA3WeaponSet::antiMaskTakes( getAntiMask(), victim, getForbiddenAntiMask() ) && RA3WeaponEffectNugget::weaponTakes( *this, source, victim, TRUE ) &&
+		RA3WeaponEffectNugget::allowEstimated( m_nuggets, victim, source );
+}
+
 Bool RA3WeaponTemplate::ra3NuggetsAllow(const Object *victim, const Object *source, Int depth, Bool isForced) const
 {
 	return RA3WeaponEffectNugget::allowTarget(m_nuggets, victim, source, depth, isForced);

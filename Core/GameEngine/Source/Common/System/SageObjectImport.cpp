@@ -3019,6 +3019,12 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			item.ra3FireVeteranFX = fxList(*veteranFX);
 		if (const Asset *preAttackFX = depth == 0 ? ref(t, "PreAttackFX", "FXList") : nullptr)
 			item.ra3PreAttackFX = fxList(*preAttackFX);
+		item.ra3MinTargetPitchDeg = t.getFloat("MinTargetPitch", -kPi) * 180.0f / kPi;
+		item.ra3MaxTargetPitchDeg = t.getFloat("MaxTargetPitch", kPi) * 180.0f / kPi;
+		item.ra3ShotsPerBarrel = t.getInt("ShotsPerBarrel");
+		item.ra3ContinueAttackRange = t.getFloat("ContinueAttackRange");
+		item.ra3BombardType = t.getBool("BombardType");
+		item.ra3IdleAfterFiringSeconds = t.getFloat("IdleAfterFiringDelaySeconds", -1.0f);
 		const Asset *countsAs = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate");
 		if (countsAs != nullptr)
 			item.ra3CountsAsWeapon = weapon(*countsAs, depth + 1);
@@ -6238,6 +6244,12 @@ static std::string circularFxTime(float seconds)
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_RING_OLD");
 	return !isRedAlert3Family() || (old != nullptr && old[0] == '1') ? num(roundf(seconds * 1000)) : ra3TruncatedMs(seconds);
 }
+/// (6F5660, 7ABED0, E1) a SetLocomotorSpeedUpdate's UpdatePeriod, truncated too. GGC_RA3_SCARED_PERIOD_OLD=1: rounded up
+static std::string scaredPeriod(float seconds)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCARED_PERIOD_OLD");
+	return !isRedAlert3Family() || (old != nullptr && old[0] == '1') ? num(roundf(seconds * 1000.0f)) : ra3TruncatedMs(seconds);
+}
 static uint32_t ra3TruncatedMsU32(float seconds, int minFrames = 0)
 {
 	if (!ra3TimesOn())
@@ -8583,12 +8595,14 @@ void Importer::fillBezierProjectileSpec(BinaryRA3BezierProjectileSpec &spec, con
 	spec.targetOffsetAlongVec = flag("TARGET_OFFSET_ALONG_TARGET_VECTOR");
 
 	const float maxDistance = m.getFloat("MaxDistanceToTravel", 1000000.0f);
-	if (maxDistance > 0.0f && maxDistance < 1000000.0f)
-	{
+	const bool withDistance = maxDistance > 0.0f && maxDistance < 1000000.0f;
+	if (withDistance)
 		spec.maxDistanceToTravel = maxDistance;
+	// (7D8670, E1) shown at the end of its way too, MaxDistanceToTravel or not (the Flak Trooper's). GGC_RA3_END_FX_OLD=1: only with one
+	const char *endFXOld = GGC_LOGIC_ENV("GGC_RA3_END_FX_OLD");
+	if (withDistance || (currentGame() == Game::RedAlert3 && !(endFXOld != nullptr && endFXOld[0] == '1')))
 		if (const Asset *fx = ref(m, "MaxDistanceReachedFX", "FXList"))
 			spec.maxDistanceReachedFX = fxList(*fx);
-	}
 
 	const bool importGroundHitFX = !standaloneProjectile || (isUprisingData()
 		? !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1')
@@ -8718,11 +8732,9 @@ void Importer::emitBezierProjectileLines(std::string &out, const TokenObject &m,
 	if (spec.targetOffsetAlongVec)
 		out += "    RA3TargetOffsetAlongVec = Yes\n";
 	if (spec.maxDistanceToTravel > 0.0f)
-	{
 		out += "    RA3MaxDistanceToTravel = " + rawNum(spec.maxDistanceToTravel) + "\n";
-		if (!spec.maxDistanceReachedFX.empty())
-			out += "    RA3MaxDistanceReachedFX = " + spec.maxDistanceReachedFX + "\n";
-	}
+	if (!spec.maxDistanceReachedFX.empty())
+		out += "    RA3MaxDistanceReachedFX = " + spec.maxDistanceReachedFX + "\n";
 	if (!spec.groundHitFX.empty())
 		out += "    GroundHitFX = " + spec.groundHitFX + "\n";
 	if (!spec.groundHitWeapon.empty())
@@ -14235,7 +14247,10 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			const char *lsOldTop = GGC_LOGIC_ENV("GGC_RAU_LINESEG_WEAPON_OLD");
 			const bool rauLineSeg = isUprisingData() && !(lsCompatOld && lsCompatOld[0] == '1') && !(lsOldTop && lsOldTop[0] == '1');
 			behaviors += "    NodeLifetime = " + ra3TruncatedMs(m.getFloat("NodeLifetime", 0)) + "\n";
-			behaviors += "    DamageInterval = " + (rauLineSeg ? ra3TruncatedMs(m.getFloat("DamageInterval", 0))
+			// (7DF530, E2: 0.1s is one frame, not two. GGC_RA3_TRAIL_DAMAGE_OLD=1: two)
+			const char *trailOld = GGC_LOGIC_ENV("GGC_RA3_TRAIL_DAMAGE_OLD");
+			const bool wholeFrames = rauLineSeg || (!isUprisingData() && !(trailOld && trailOld[0] == '1'));
+			behaviors += "    DamageInterval = " + (wholeFrames ? ra3TruncatedMs(m.getFloat("DamageInterval", 0))
 			                                                   : num(roundf(m.getFloat("DamageInterval", 0) * 1000))) + "\n";
 			behaviors += "    Distance = " + num(m.getFloat("Distance", 0)) + "\n";
 			float damage = m.getFloat("Damage", 0);
@@ -16092,6 +16107,11 @@ std::string Importer::projectileBinary(const Asset &go)
 	item->geometryMajorRadius = runnerRadius > 1.0f ? runnerRadius : 1.0f;
 	item->geometryMinorRadius = 1.0f;
 	item->geometryHeight = 1.0f;
+	// (6FBE70 asks the Geometry's own shapes, a projectile's as any other's; without one it is what 7EC920 starts it with, a ball of 1; E1.)
+	// GGC_RA3_RUNNER_SHAPE_OLD=1: a ball of 1, or as wide as the first shape of one that runs into things
+	const char *runnerOld = GGC_LOGIC_ENV("GGC_RA3_RUNNER_SHAPE_OLD");
+	if (currentGame() == Game::RedAlert3 && !(runnerOld != nullptr && runnerOld[0] == '1'))
+		collectGeometry(t, name, *item);
 
 	res.binaryProjectiles.push_back(std::move(*item));
 	return name;
@@ -21408,7 +21428,7 @@ bool Importer::ra3EmitBehaviorP2Module(std::string &behaviors, const TokenObject
 		e += "    LocomotorDeltaPerUpdate = " + num(m.getFloat("LocomotorDeltaPerUpdate", 0.0f)) + "\n";
 		e += "    OtherScaredScanRangeMultiplier = " + num(m.getFloat("OtherScaredScanRangeMultiplier", 0.0f)) + "\n";
 		e += "    ObjectFilterRange = " + num(m.getFloat("ObjectFilterRange", 0.0f)) + "\n";
-		e += "    UpdatePeriod = " + num(roundf(m.getFloat("UpdatePeriod", 1.0f) * 1000.0f)) + "\n";
+		e += "    UpdatePeriod = " + scaredPeriod(m.getFloat("UpdatePeriod", 1.0f)) + "\n";
 		e += "    VisionArc = " + num(m.getFloat("VisionArc", kPi) * 180.0f / kPi) + "\n";
 		const TokenObject f = m.object("ObjectFilter");
 		if (f.valid())

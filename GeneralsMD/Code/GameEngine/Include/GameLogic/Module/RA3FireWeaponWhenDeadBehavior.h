@@ -72,7 +72,11 @@ public:
 
 	virtual void onDie(const DamageInfo *damageInfo) override;
 
+	/// (7CFD4A, E2) that object's first one has that target: it shoots at it, not at its own place (7A0C90, 75A692)
+	static void aimAt( Object *obj, ObjectID target );
+
 protected:
+	ObjectID m_target = INVALID_ID;		///< +208
 	virtual void upgradeImplementation() override {}
 
 	virtual void getUpgradeActivationMasks(RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting) const override

@@ -80,7 +80,7 @@ public:
 	/// 73D8E0: its curve worked out, its first wake InitialDelay later (it waits where it was made)
 	void ra3Launch(const RA3Curve &c);
 
-	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	virtual UpdateSleepTime update() override;
 
 private:

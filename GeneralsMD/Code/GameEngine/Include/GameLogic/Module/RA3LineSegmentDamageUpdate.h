@@ -60,8 +60,9 @@ public:
 	RA3LineSegmentDamageUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	/// (its trail goes on while it dies slowly)
-	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	void startTrack(const Coord3D &pos);		///< also for who puts it somewhere else at once (745940 -> its modules' slot 66)
+
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	virtual UpdateSleepTime update() override;
 
 private:
@@ -70,8 +71,19 @@ private:
 		Coord3D pos;
 		UnsignedInt until = 0;
 	};
-	void hurt();
+	typedef std::vector<Node> Line;			///< of points in a row, the first one first
+	typedef std::vector<Line> Track;		///< of lines, each from where the one before ends
+	static Bool hasTracks();
+	Node nodeAt(const Coord3D &pos) const;
+	Bool isLowEnough();
+	void leaveTrail();
+	void dropOld();
+	void hurtOnTrail();
+	UpdateSleepTime updateOld();
+	void hurtOld();
 
-	std::vector<Node> m_nodes;
+	std::vector<Track> m_tracks;
+	Bool m_tooHigh = FALSE;
+	std::vector<Node> m_nodes;			///< GGC_RA3_TRAIL_DAMAGE_OLD=1
 	UnsignedInt m_nextDamage;
 };

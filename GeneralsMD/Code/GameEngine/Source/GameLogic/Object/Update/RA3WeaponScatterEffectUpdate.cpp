@@ -31,7 +31,9 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3ShapeTest.h"
@@ -67,7 +69,10 @@ Real ra3NodeReach(const WeaponTemplate *w)
 
 Bool ra3NodeSees(Object *node, Object *o)
 {
-	if (!ThePartitionManager->isClearLineOfSightTerrain(node, *node->getPosition(), o, *o->getPosition()))
+	// (719630, E1) a SUBMARINE is looked for where it is, not at its top
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_BORN_OLD");
+	const Bool low = !(old != nullptr && old[0] == '1') && Sage::isRedAlert3Family() && RA3GameObjectTemplate::isNamedKindOf(o->getTemplate(), "SUBMARINE");
+	if (!ThePartitionManager->isClearLineOfSightTerrain(node, *node->getPosition(), low ? nullptr : o, *o->getPosition()))
 		return FALSE;
 	ObjectID blocker = INVALID_ID;
 	return !RA3AI::attackViewBlocked(node, *node->getPosition(), o, *o->getPosition(), &blocker);
@@ -123,9 +128,10 @@ Bool ra3SegmentMeets(const RA3ShapeTest::Placed &s, const Coord3D &a, const Coor
 }
 
 /** 986130, 9386E0 (E1) the line against one shape's surface: a sphere is a ball; a round one that has the whole line within it does not stop
-	* it, nor one the line leaves through its top or bottom. A box as ra3SegmentMeets has it. GGC_RA3_SCATTER_SHAPE_OLD=1: a sphere is an upright
+	* it, nor one the line leaves through its top or bottom. Whether it comes in by one of these is asked round the object's own middle, not the shape's:
+	* the original's oddity. A box as ra3SegmentMeets has it. GGC_RA3_SCATTER_SHAPE_OLD=1: a sphere is an upright
 	* cylinder, and being within counts */
-Bool ra3LineStops(const RA3ShapeTest::Placed &s, const Coord3D &a, const Coord3D &b)
+Bool ra3LineStops(const RA3ShapeTest::Placed &s, const Coord3D &a, const Coord3D &b, const Coord3D &middle)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_SHAPE_OLD");
 	if (s.type == GEOMETRY_BOX || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
@@ -142,7 +148,7 @@ Bool ra3LineStops(const RA3ShapeTest::Placed &s, const Coord3D &a, const Coord3D
 		if (above || below)
 		{
 			const Real t = ((above ? height : 0.0f) - from.z) / way.z;
-			const Real x = from.x + way.x * t, y = from.y + way.y * t;
+			const Real x = a.x - middle.x + way.x * t, y = a.y - middle.y + way.y * t;
 			if (t <= 1.0f && x * x + y * y < r2)
 				return TRUE;
 		}
@@ -233,6 +239,69 @@ RA3WeaponScatterEffectUpdate::RA3WeaponScatterEffectUpdate( Thing *thing, const 
 
 RA3WeaponScatterEffectUpdate::~RA3WeaponScatterEffectUpdate() {}
 
+static Bool bornAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_BORN_OLD");
+	return Sage::isRedAlert3Family() && RA3WeaponScatterEffectUpdate::ra3PickOn() && !(old != nullptr && old[0] == '1');
+}
+
+/** (775560, E1) its main target is the first there whose circle it stands in (reach 0, 2D), an enemy or a neutral, on the map, that its filter takes; when
+	* that one deflects what comes at it, there is none, nor when the shot hit a friend. One another node's shot made has that shot's target (78A7C0), none
+	* when it was at a place. Then, with no ScatterDelay, it scatters at once (727270 -> 7BD5D0) */
+void RA3WeaponScatterEffectUpdate::ra3Made(const Object *victim)
+{
+	if (!bornAsOriginal())
+	{
+		if (victim != nullptr)
+			setExcluded(victim->getID());
+		return;
+	}
+	const RA3WeaponScatterEffectUpdateModuleData *d = getRA3WeaponScatterEffectUpdateModuleData();
+	Object *self = getObject();
+	if (s_ra3Firing == nullptr)
+	{
+		m_excluded = INVALID_ID;
+		const Coord3D at = *self->getPosition();
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&at, 100.0f, FROM_BOUNDINGSPHERE_2D, nullptr, ITER_FASTEST);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *o = iter->first(); o; o = iter->next())
+		{
+			Coord3D middle;
+			Real radius;
+			RA3ShapeTest::boundingSphere(o, middle, radius);
+			const Real dx = middle.x - at.x, dy = middle.y - at.y;
+			// (6FC830: of the projectiles only a small missile is in the grid)
+			if (o == self || o->isOffMap() || (o->isKindOf(KINDOF_PROJECTILE) && !o->isKindOf(KINDOF_SMALL_MISSILE)) || o->isKindOf(KINDOF_INERT) ||
+				dx * dx + dy * dy > radius * radius || self->getRelationship(o) == ALLIES || !d->m_filter.matches(o, self))
+				continue;
+			if (!RA3WeaponStatuses::isOn(o, "DEFLECT_INCOMING_FIRE"))
+				m_excluded = o->getID();
+			break;
+		}
+		if (logScatter())
+			fprintf(stderr, "[ra3scatter] frame %u node %u made: main %u (the shot hit %u)\n", TheGameLogic->getFrame(), (unsigned)self->getID(),
+					(unsigned)m_excluded, victim != nullptr ? (unsigned)victim->getID() : 0u);
+	}
+	else if (RA3LaserScatterUpdate *beam = RA3LaserScatterUpdate::of(self))
+	{
+		// (78A7C0, 6F2F00, E1) its beam is from what the other one scattered from, or, with that gone, from the other one
+		const Object *scattered = s_ra3Firing->getObject();
+		const Object *from = s_ra3Firing->m_excluded != INVALID_ID ? TheGameLogic->findObjectByID(s_ra3Firing->m_excluded) : nullptr;
+		if (from == nullptr)
+			from = scattered;
+		Coord3D there;
+		from->getGeometryInfo().getCenterPosition(*from->getPosition(), there);
+		beam->activateScatterLaser(from->getID(), there);
+		beam->scheduleDestroyAfterLifetime();
+		m_lit = TRUE;
+	}
+	if (d->m_delay == 0 && m_endFrame == 0)
+	{
+		const UpdateSleepTime sleep = update();
+		setWakeFrame(self, sleep);
+	}
+}
+
 RA3WeaponScatterEffectUpdate *RA3WeaponScatterEffectUpdate::of( const Object *obj )
 {
 	static const NameKeyType key = NAMEKEY("RA3WeaponScatterEffectUpdate");
@@ -269,6 +338,14 @@ UpdateSleepTime RA3WeaponScatterEffectUpdate::update()
 	if (m_endFrame == 0)
 	{
 		scatter();
+		if (bornAsOriginal())
+		{
+			// (7BCD70's end, E1) no beam ends here: it is gone at once
+			m_endFrame = ~0u;
+			if (!m_lit)
+				getObject()->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+			return UPDATE_SLEEP_FOREVER;
+		}
 		if (RA3LaserScatterUpdate *ls = RA3LaserScatterUpdate::of(getObject()))
 		{
 			ls->scheduleDestroyAfterLifetime();
@@ -391,7 +468,8 @@ void RA3WeaponScatterEffectUpdate::ra3Scatter()
 			TheWeaponStore->createAndFireTempWeapon(wt, self, &p.pos);
 		s_ra3Firing = nullptr;
 		m_ra3FiringID = INVALID_ID;
-		activateBeamTo(target, p.pos);
+		if (!bornAsOriginal())
+			activateBeamTo(target, p.pos);
 	}
 }
 
@@ -472,8 +550,8 @@ Coord3D RA3WeaponScatterEffectUpdate::ra3Point(const Coord3D &c, Real r, const s
 				for (Int k = 0, n = RA3ShapeTest::shapeCount(o); k < n && met == nullptr; ++k)
 				{
 					RA3ShapeTest::Placed s;
-					RA3ShapeTest::placeShape(o, k, s);
-					if (ra3LineStops(s, c, p))
+					RA3ShapeTest::placeForLine(o, k, s);
+					if (ra3LineStops(s, c, p, *o->getPosition()))
 						met = o;
 				}
 				if (met != nullptr)

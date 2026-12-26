@@ -322,7 +322,9 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 {
 	if (victim)
 	{
-		if (!ra3ApocHarpoonRewriteOn() || !victim->isKindOf(KINDOF_STRUCTURE))
+		// (7CD100, E1) its two statuses and its way, nothing else: whoever else holds it goes on. GGC_RA3_GRAPPLE_FREE_OLD=1: it is not HELD any more
+		if ((!ra3ApocHarpoonRewriteOn() || !victim->isKindOf(KINDOF_STRUCTURE)) &&
+				!(ra3HookOnlyStops() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_GRAPPLE_FREE_OLD"))))
 			victim->clearDisabled(DISABLED_HELD);
 		if (ra3HookOnlyStops())
 			RA3WeaponStatuses::setByEngine(victim, "IMMOBILE", FALSE);
@@ -349,6 +351,15 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 	m_victim = INVALID_ID;
 	m_arrived = FALSE;
 	m_nextGrind = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7CD790 (E2; by 6DD630 from 7AE860, as a kind of disabling comes on): it lets go, unless that is HELD (3). GGC_RA3_DISABLED_TELLS_OLD=1: it holds on
+void RA3GrapplingHookUpdate::ra3NoteDisabled( Object *obj, DisabledType type )
+{
+	RA3GrapplingHookUpdate *hook = type != DISABLED_HELD ? of(obj) : nullptr;
+	if (hook != nullptr && hook->m_victim != INVALID_ID && ra3HookOnlyStops() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DISABLED_TELLS_OLD")))
+		hook->release(TheGameLogic->findObjectByID(hook->m_victim));
 }
 
 //-------------------------------------------------------------------------------------------------

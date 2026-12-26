@@ -167,7 +167,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 		{
 			if ( RA3AIUpdateInterface *newAI = RA3AIUpdateInterface::of( newObj ) )
 				if ( const RA3Locomotor *loco = newAI->getRA3CurLocomotor() )
-					if ( loco->ra3SeaStepOn() && loco->getPreferredHeight() < -5.0f )
+					if ( RA3Locomotor::ra3BreachShownOld() && loco->ra3SeaStepOn() && loco->getPreferredHeight() < -5.0f )
 					{
 						newObj->setModelConditionState( MODELCONDITION_USER_4 );
 					}

@@ -196,6 +196,8 @@ struct RA3PushState
 						///< drops the entry once the other is more than 1.0 from it (aiupd.c 583-587, E1)
 	};
 	std::vector<Ignore> ignore;		///< AI+1140 (AI+0x474, 76F100): after a detour, the other for 2 seconds (7B78D0 drops collisions with it)
+	bool countsUpdates = false;		///< (7560C0) a flagged entry lives by its AI's updates, not by the frames: one asleep keeps it
+	unsigned int lastUpdate = 0;	///< (for that) the frame of the last of them; not saved
 	unsigned int stalledOn = 0;		///< (ours, off in a rules-4 game: GGC_RA3_STALL_IGNORE_OLD) the unit a pause after a failed detour is against: ignored 2 s when it ends
 	unsigned int queryExcept = 0;	///< (M3 commit C) AI+0x180 (384): the unit 69D240's query does not count (6F0360 -> 690680,
 									///< headon.c 4056, E1); 786210 classes 5 / 6 name the other round the ahead check and 76F200
@@ -211,7 +213,7 @@ struct RA3PushState
 	bool ignoring(unsigned int id, unsigned int now) const
 	{
 		for (size_t i = 0; i < ignore.size(); ++i)
-			if (ignore[i].id == id && ignore[i].until > now)
+			if (ignore[i].id == id && ((ignore[i].flagged && countsUpdates) || ignore[i].until > now))
 				return true;
 		return false;
 	}
@@ -219,7 +221,7 @@ struct RA3PushState
 	bool ignoringAny(unsigned int now) const
 	{
 		for (size_t i = 0; i < ignore.size(); ++i)
-			if (ignore[i].flagged && ignore[i].until > now)
+			if (ignore[i].flagged && (countsUpdates || ignore[i].until > now))
 				return true;
 		return false;
 	}

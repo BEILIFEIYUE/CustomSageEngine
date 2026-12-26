@@ -217,6 +217,15 @@ public:
 	static void dueHits(const Object *obj, UnsignedInt now, std::vector<UnsignedInt> &orders);
 	static void deliverKeptHit(Object *obj, UnsignedInt order);
 	static void deliverKeptHits(Object *obj, UnsignedInt now);
+	/// a shock wave's push (778D00): the way, from where, and the nugget's numbers
+	struct Shock
+	{
+		Coord3D way, from;
+		Real amount = 0.0f, radius = 0.0f, taperOff = 0.0f, zMult = 1.0f;
+		UnsignedInt frame = 0, order = 0;		///< as a kept hit's
+	};
+	/// (7ADC50 -> 79EA10) one that is UPDATING_AI is pushed as any hit is: two frames later. TRUE: it is kept. GGC_RA3_SHOCK_KEPT_OLD=1: at once
+	static Bool keepsShock(Object *obj, const Shock &shock);
 	void hitToDeath(DamageType type, DeathType death);
 	/// (7AE230) without a pilot it is nobody's, for the time being; (7B78D0) it has one again
 	static void nobodyDrives(Object *obj);
@@ -238,6 +247,8 @@ public:
 	virtual void heal(Real amount, const Object *source) override;
 	virtual void changeLayer(PathfindLayerEnum layer) override;
 	virtual Bool changeHeight(Real height) override;
+	/// (after a load) its shapes are made's: RA3GeometryInfo::relink
+	void relinkShapes(const GeometryInfo &made);
 	virtual RadarPriorityType radarPriority() const override;
 	virtual Bool isMobile() const override;
 	virtual void setDead(Bool dead) override;
@@ -433,6 +444,7 @@ private:
 	void tellSlaves(DisabledType type, UnsignedInt frame, Bool on);	///< whom it carries, those that are its weapons
 	static Bool ownRules();		///< a SAGE 2 game: its objects' steps are these, not Zero Hour's
 	void keepWeaponStateBefore();	///< (E233) keep it, on this frame's first change
+	void showWeaponStates(Drawable *draw);	///< MC_BY_WEAPON (713310)
 	void noteWeaponState(Int slot);	///< (E233) m_weaponState[slot] = the object's last weapon condition (after a state entered)
 	static const Bool s_registered;
 
@@ -457,9 +469,11 @@ private:
 	{
 		DamageInfo hit;
 		const WeaponTemplate *weapon = nullptr;
+		const WeaponTemplate *fired = nullptr;	///< (RA3DamageWeaponScope::firedOf) not saved: it waits a frame at most
 		UnsignedInt frame = 0, order = 0;
 	};
 	std::vector<KeptHit> m_keptHits;
+	std::vector<Shock> m_keptShocks;		///< among them
 	Bool keepsHit(const DamageInfo *damageInfo);
 	void xferKeptHits(Xfer *xfer);
 	Bool m_aiUpdating = FALSE;							///< (AIUpdateScope) not saved: no save is made meanwhile

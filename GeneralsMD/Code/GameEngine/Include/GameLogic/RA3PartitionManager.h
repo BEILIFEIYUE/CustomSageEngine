@@ -91,6 +91,8 @@ public:
 	/// the object has just been made, and the original's constructor was given this place (7C1C90's record +20): the queries find it there at
 	/// once. (Ours is made at the origin and moved, and a move counts from the next update.) GGC_RA3_PART_BIRTH_OLD=1: so it is here too
 	void madeAt( Object *obj, const Coord3D &at );
+	/// (998670) from now on it touches nothing (its place among the contacts, +116, is given up). FALSE: GGC_RA3_TOUCH_NOTHING_OLD=1
+	Bool touchesNothing( Object *obj );
 	static Bool findsNewborn();
 	/// D074A4: what nobody has looked at counts as W3DDeviceSettings says. FALSE (GGC_RA3_SHROUD_UNSEEN_OLD=1): as black
 	static Bool hasNeverSeenStatus();

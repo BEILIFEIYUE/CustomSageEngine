@@ -23,6 +23,9 @@
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "Common/SageGame.h"
+#include "Common/LogicSwitch.h"
 
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
@@ -159,7 +162,9 @@ Object *RA3StrafeAreaOCNugget::create(const Object *primaryObj, const Coord3D *p
 			Object *obj = TheThingFactory->newObject(tt, team);
 			if (!obj)
 				continue;
-			obj->setProducer(primaryObj);
+			// (7AF3C0, E1: 6FB9B0 is not called here as it is for CreateObject's, 7C0650; it does not know who made it) GGC_RA3_STRAFE_MAKER_OLD=1: it does
+			if (Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STRAFE_MAKER_OLD")))
+				obj->setProducer(primaryObj);
 			obj->setPosition(&from);
 
 			if (RA3StrafeAreaUpdate::ra3SquadClaimOn() && TheAI != nullptr && TheAI->pathfinder() != nullptr)

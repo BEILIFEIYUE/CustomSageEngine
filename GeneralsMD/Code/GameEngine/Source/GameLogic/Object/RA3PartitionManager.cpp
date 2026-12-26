@@ -233,6 +233,20 @@ void RA3PartitionManager::madeAt( Object *obj, const Coord3D &at )
 		m_tree.putAt( entry->node, at );
 }
 
+Bool RA3PartitionManager::touchesNothing( Object *obj )
+{
+	if( Sage::tiberiumGame() || isSet( GGC_LOGIC_ENV("GGC_RA3_TOUCH_NOTHING_OLD") ) )
+		return FALSE;
+	PartitionData *data = obj->friend_getPartitionData();
+	Entry *entry = data != nullptr ? static_cast<Entry *>( data->friend_getIndexEntry() ) : nullptr;
+	if( entry != nullptr && entry->body )
+	{
+		m_contacts.remove( entry->body );
+		entry->body = nullptr;
+	}
+	return TRUE;
+}
+
 /// (779710) its owner's tree is another one
 void RA3PartitionManager::onOwnerMayChange( PartitionData *data )
 {

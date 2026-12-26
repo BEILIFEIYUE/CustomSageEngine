@@ -25,6 +25,10 @@
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
+#include "GameClient/ControlBar.h"
+#include "Common/SageAssetManager.h"
+#include "GameLogic/Module/RA3FireWeaponWhenDeadBehavior.h"
+#include "GameLogic/Module/RA3FireWeaponUpdate.h"
 
 #define NO_DEBUG_CRC
 
@@ -197,6 +201,14 @@ Bool RA3CreateObjectNugget::upgradesAllow(const Object *sourceObj) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_OCL_BRIDGE_AIM_OLD=1: none is
+Bool RA3CreateObjectNugget::isShotAt( const Object *target )
+{
+	return (target->isKindOf(KINDOF_BRIDGE) || target->isKindOf(KINDOF_BRIDGE_SEGMENT) || target->isKindOf(KINDOF_BRIDGE_GATEHOUSE) ||
+		target->isKindOf(KINDOF_BRIDGE_ENDCAP)) && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_BRIDGE_AIM_OLD"));
+}
+
+//-------------------------------------------------------------------------------------------------
 Object *RA3CreateObjectNugget::create(const Object *primary, const Object *secondary, UnsignedInt lifetimeFrames) const
 {
 	if (!primary)
@@ -224,7 +236,16 @@ Object *RA3CreateObjectNugget::create(const Object *primary, const Object *secon
 		Coord3D there = *secondary->getPosition();
 		if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 			there.z += secondary->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
-		return reallyCreate(&there, secondary->getTransformMatrix(), secondary->getOrientation(), primary, lifetimeFrames);
+		// (7CFC7F - 7CFD5D, E2) at a bridge's part: the FireWeaponUpdate and the FireWeaponWhenDead of all it makes have that one as their target
+		std::vector<Object *> made;
+		const Bool atBridge = isShotAt(secondary);
+		Object *first = reallyCreate(&there, secondary->getTransformMatrix(), secondary->getOrientation(), primary, lifetimeFrames, atBridge ? &made : nullptr);
+		for (Object *obj : made)
+		{
+			RA3FireWeaponUpdate::aimAt(obj, secondary->getID());
+			RA3FireWeaponWhenDeadBehavior::aimAt(obj, secondary->getID());
+		}
+		return first;
 	}
 
 	return reallyCreate(primary->getPosition(), primary->getTransformMatrix(), primary->getOrientation(), primary, lifetimeFrames);
@@ -355,7 +376,9 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 		{
 			if (RA3SpecialPowerModule *mod = RA3ObjectExtension::specialPowerModule(obj, fireSpTmpl))
 			{
-				mod->doSpecialPowerAtLocation(&goal, INVALID_ANGLE, 0);
+				// (7CFE10 -> 7B5F30 with option 8, E1) neither its clock nor what disables it is asked. GGC_RA3_OCL_POWER_SURE_OLD=1: they are
+				mod->doSpecialPowerAtLocation(&goal, INVALID_ANGLE,
+					RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_POWER_SURE_OLD")) ? COMMAND_FIRED_BY_SCRIPT : 0);
 				if (m_orientToMoveDest)
 					obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
 				continue;
@@ -376,7 +399,8 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 						const RA3Orders::AsCommand asCommand;	// (7CFE10 -> 787500)
 						ai->aiMoveToPosition(&downGoal, CMD_FROM_PLAYER);
 					}
-				phys->ra3StartLocomotorDescent(downGoal);
+				if (ai == nullptr || !RA3HeightDieUpdate::fallsByMover())
+					phys->ra3StartLocomotorDescent(downGoal);
 				if (m_orientToMoveDest)
 					obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
 				continue;
@@ -1057,15 +1081,9 @@ void RA3CreateObjectNugget::parse(INI *ini, void *instance, void * /*store*/, co
 //-------------------------------------------------------------------------------------------------
 void RA3CreateObjectNugget::bindFromSageBinary(const Sage::BinaryOCLCreateObjectNugget &cn)
 {
-	for (size_t i = 0; i < cn.objectNames.size();)
-	{
-		m_names.push_back(AsciiString(cn.objectNames[i].c_str()));
-#if RETAIL_COMPATIBLE_CRC
-		i += 2;
-#else
-		++i;
-#endif
-	}
+	// (7C0650, E1: one of all of them is drawn. No list of the data has two)
+	for (const std::string &name : cn.objectNames)
+		m_names.push_back(AsciiString(name.c_str()));
 	if (!cn.putInContainer.empty())
 		m_putInContainer.set(cn.putInContainer.c_str());
 	if (!cn.ra3CreateFX.empty())

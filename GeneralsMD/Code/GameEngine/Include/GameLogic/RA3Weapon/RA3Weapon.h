@@ -306,6 +306,8 @@ public:
 	/// again (ra3Reacquire), none / a point: the kept point dropped. Not while disabled by more than HELD
 	static void ra3ReacquireStep( Object *owner );
 	Object *ra3SlotVictim() const;		///< the object its slot is at now, as ra3ReacquireStep left it
+	void clipFull();						///< its Reload is left: the scripts of the one it reloaded for hear of it
+	ObjectID m_ra3ReloadsFor = INVALID_ID;	///< whose Reload it is in (not saved: only the scripts are told)
 	/// (E222, R47B-17) at its Fire's end (ra3EnterAfterFire, before the next state's draw): POST_FIRE (75A4C0), PER_CLIP with no rounds
 	/// (75A540), at the shot's victim still there and not lost
 	void ra3ReacquireAtFireEnd( const Object *owner );
@@ -396,6 +398,7 @@ public:
 	void ra3AskOff() { m_ra3Asked = FALSE; }
 	void ra3DropRequest() { m_ra3Asked = FALSE; m_ra3RequestFrame = m_ra3RequestBefore = 0; }		///< (7C4400: +96 = 0)
 	Bool ra3IsAsked() const { return m_ra3Asked; }
+	Int m_ra3Shown = -1;		///< MC_BY_WEAPON: the state its drawing was last told of; -1: none (not saved: told again)
 	Int m_ra3ParkedOf = 0;		///< PARKED_IN_SLOT: the slot (its ID) a parked one is of; 0: to be looked up (not saved)
 	static void ra3ReadyStep( Object *owner );
 	/// (7AD200: +96) asked in the update before this one too
@@ -529,7 +532,16 @@ private:
 	UnsignedInt m_ra3AskedOn = 0;
 	ObjectID m_ra3AskedAt = INVALID_ID;	///< INVALID_ID: at the place
 	Coord3D m_ra3AskedPlace = { 0.0f, 0.0f, 0.0f };
+	void xferMachine( Xfer *xfer );		///< (saved: Weapon 8) what it asks for, aims at and is about
+	Int m_ra3LetGoOf = 0;		///< (ra3LetGo) how long its PreFire was to be
 	Bool m_ra3LetGo = FALSE;	///< (ra3LetGo) its next step fires it, a turret's too (not saved: that step is this frame's or the next)
+public:
+	/// CLIP_STRAIGHT (6016A0): the states still to enter before its next shot goes, where its last step had to stop; asked in the update after. (not saved)
+	Int ra3StraightFrom( UnsignedInt now ) const { return m_ra3StraightAt != 0 && m_ra3StraightAt + 1 == now ? m_ra3StraightFrom : 0; }
+	void ra3StraightStops( UnsignedInt now, Int from ) { m_ra3StraightAt = now; m_ra3StraightFrom = from; }
+private:
+	UnsignedInt m_ra3StraightAt = 0;
+	Int m_ra3StraightFrom = 0;
 	Real m_ra3PreProgress = 1.0f;	///< (E145 12-04, BHR-2) ra3SetPreProgress (not saved)
 	mutable UnsignedInt				m_ra3RequestBefore = 0;			///< OpenCNC (rules 4, round 24 D (a)): the one before it (not saved)
 	Int												m_ra3FiringBeforeReload = 0;	///< OpenCNC (S3-2): the last shot's FiringDuration while privateFireWeapon reloads

@@ -19,6 +19,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3CircularDamageUpdate.h"
+#include "Common/SageAssetManager.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
@@ -79,6 +80,13 @@ RA3CircularDamageUpdate::RA3CircularDamageUpdate( Thing *thing, const ModuleData
 //-------------------------------------------------------------------------------------------------
 RA3CircularDamageUpdate::~RA3CircularDamageUpdate()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (C33420: 7062C0, E2) under all: once begun it goes on whatever its ship has. GGC_RA3_SHOT_MASKS_OLD=1: under none
+DisabledMaskType RA3CircularDamageUpdate::getDisabledTypesToProcess() const
+{
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? DISABLEDMASK_ALL : UpdateModule::getDisabledTypesToProcess();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -174,6 +182,18 @@ void RA3CircularDamageUpdate::playRingFX()
 }
 
 //-------------------------------------------------------------------------------------------------
+Real RA3CircularDamageUpdate::reachOf(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3CircularDamageUpdate");
+	const RA3CircularDamageUpdate *own = obj != nullptr ? static_cast<const RA3CircularDamageUpdate *>(const_cast<Object *>(obj)->findUpdateModule(key)) : nullptr;
+	if (own == nullptr)
+		return -1.0f;
+	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj);
+	const Real reach = own->getRA3CircularDamageUpdateModuleData()->m_maxRadius * (pool != nullptr ? pool->multiplier(SageAttributeModifierPool::RANGE) : 1.0f);
+	return reach > 0.0f ? reach : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3CircularDamageUpdate::activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime)
 {
 	static const NameKeyType key = NAMEKEY("RA3CircularDamageUpdate");
@@ -248,7 +268,10 @@ void RA3CircularDamageUpdate::hit(Object *victim)
 {
 	const RA3CircularDamageUpdateModuleData *d = getRA3CircularDamageUpdateModuleData();
 	m_hit.push_back(victim->getID());
-	if (d->m_sweepWeapon && RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask()))
+	// (7AA1A0 -> 79F9F0, 790D80, 75A5D0, 713950, E1) RequiredAntiMask is not asked: only one who looks for a target does (7138F0).
+	// GGC_RA3_SWEEP_ANTI_OLD=1: it is
+	const Bool asks = Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SWEEP_ANTI_OLD"));
+	if (d->m_sweepWeapon && (!asks || RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask())))
 		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
 }
 

@@ -96,6 +96,7 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3FireWeaponCollide.h"
+#include "GameLogic/Module/RA3GrapplingHookUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3PowerUpgrade.h"
@@ -185,6 +186,8 @@ RA3ObjectExtension::RA3ObjectExtension(Object *obj) : m_object(obj)
 RA3ObjectExtension::~RA3ObjectExtension()
 {
 	RA3WeaponStatuses::destroyForObject(m_object);
+	if (RA3Pathfinder *grid = RA3Pathfinder::get())	// (7C2700 -> 6A0980)
+		grid->giveBackWithoutAI( m_object->getID() );
 	if (TheRA3DOTManager && m_object->getID() != INVALID_ID)
 		TheRA3DOTManager->clearForObject(m_object->getID());
 	deleteInstance(m_experienceTracker);
@@ -968,6 +971,68 @@ static Int ra3WeaponOrderingLetter(const Object *obj, Int engineSlot)
 	return engineSlot;
 }
 
+/// MC_BY_WEAPON (713310, E1): each weapon tells its unit's drawing as it enters a state, one that is not in use now too, and the last to tell is what is
+/// seen: one that becomes Ready takes its letter's conditions away though another with that letter is firing. Before (=1): not while that one is, and
+/// what no weapon in use stands for is taken away
+static Bool eachWeaponShows()
+{
+	return weaponLetters() == 5 && ra3LaserTargetBoneOrderingOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MC_BY_WEAPON_OLD"));
+}
+
+/// (the weapon's +20) its Ordering in its slot; -1: it is in none of the unit's
+static Int orderingOf(const Object *obj, const RA3Weapon *weapon, Int slotId)
+{
+	const AsciiString &name = weapon->getTemplate()->getName();
+	Int elsewhere = -1;
+	for (const RA3GameObjectTemplate::WeaponSlotSpec &slot : RA3GameObjectTemplate::of(obj->getTemplate()).getWeaponSlots())
+		for (const RA3GameObjectTemplate::WeaponSlotEntry &entry : slot.entries)
+			if (entry.weaponName == name)
+			{
+				if (slotId <= 0 || slot.slotId == slotId)
+					return entry.ordering;
+				if (elsewhere < 0)
+					elsewhere = entry.ordering;
+			}
+	return elsewhere;
+}
+
+/// 713310(n) for a weapon of that Ordering in that slot
+static void showWeaponState(Drawable *draw, Int ordering, Int slotId, Int n)
+{
+	static const ModelConditionFlagType PRE[5] = {MODELCONDITION_PREATTACK_A, MODELCONDITION_PREATTACK_B, MODELCONDITION_PREATTACK_C,
+		MODELCONDITION_PREATTACK_D, MODELCONDITION_PREATTACK_E};
+	static const ModelConditionFlagType FIR[5] = {MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_C,
+		MODELCONDITION_FIRING_D, MODELCONDITION_FIRING_E};
+	static const ModelConditionFlagType BET[5] = {MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
+		MODELCONDITION_BETWEEN_FIRING_SHOTS_C, MODELCONDITION_BETWEEN_FIRING_SHOTS_D, MODELCONDITION_BETWEEN_FIRING_SHOTS_E};
+	static const ModelConditionFlagType REL[5] = {MODELCONDITION_RELOADING_A, MODELCONDITION_RELOADING_B, MODELCONDITION_RELOADING_C,
+		MODELCONDITION_RELOADING_D, MODELCONDITION_RELOADING_E};
+	static const ModelConditionFlagType USE[5] = {MODELCONDITION_USING_WEAPON_A, MODELCONDITION_USING_WEAPON_B, MODELCONDITION_USING_WEAPON_C,
+		MODELCONDITION_USING_WEAPON_D, MODELCONDITION_USING_WEAPON_E};
+	static const ModelConditionFlagType FOP[5] = {MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
+		MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_PREATTACK_D, MODELCONDITION_FIRING_OR_PREATTACK_E};
+	static const ModelConditionFlagType FORL[5] = {MODELCONDITION_FIRING_OR_RELOADING_A, MODELCONDITION_FIRING_OR_RELOADING_B,
+		MODELCONDITION_FIRING_OR_RELOADING_C, MODELCONDITION_FIRING_OR_RELOADING_D, MODELCONDITION_FIRING_OR_RELOADING_E};
+	ModelConditionFlags off, on;
+	if (slotId >= 1 && slotId <= 5)
+		(n != 0 ? on : off).set((ModelConditionFlagType)(MODELCONDITION_WEAPONSLOTID_01 + slotId - 1));
+	if (ordering >= 0 && ordering < 5)
+	{
+		for (const ModelConditionFlagType *each : { PRE, FIR, BET, REL, USE, FOP, FORL })
+			off.set(each[ordering]);
+		const ModelConditionFlagType *its = n == 1 ? PRE : n == 2 ? FIR : n == 3 ? BET : n == 5 ? REL : nullptr;
+		if (its != nullptr)
+			on.set(its[ordering]);
+		if (n != 0)
+			on.set(USE[ordering]);
+		if (n == 1 || n == 2)
+			on.set(FOP[ordering]);
+		if (n == 2 || n == 5)
+			on.set(FORL[ordering]);
+	}
+	draw->clearAndSetModelConditionFlags(off, on);
+}
+
 static void ra3ApplyWeaponState(const Object *obj, Drawable *d, std::vector<Byte> &last, Int slot, Int n, Int letterOverride = -1)
 {
 	static const ModelConditionFlagType PRE[5] = {MODELCONDITION_PREATTACK_A, MODELCONDITION_PREATTACK_B, MODELCONDITION_PREATTACK_C,
@@ -1110,6 +1175,16 @@ Bool RA3ObjectExtension::setFiringCondition()
 	if (draw && ra3WeaponStateMcOn())
 	{
 		keepWeaponStateBefore();	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: the states as at the frame's start)
+		RA3Weapon *shot = eachWeaponShows() ? RA3Weapon::of(m_object->getCurrentWeapon()) : nullptr;
+		if (shot != nullptr)
+		{
+			const Int slot = (Int)shot->getWeaponSlot(), id = RA3WeaponSet::of(m_object).getRA3SlotIdOf((WeaponSlotType)slot);
+			showWeaponState(draw, orderingOf(m_object, shot, id), id, 2);
+			shot->m_ra3Shown = 2;
+			if (slot >= 0 && slot < (Int)lastWeaponConditionOf(m_object).size())
+				lastWeaponConditionOf(m_object)[slot] = (Byte)(RA3_WSTATE_BASE + 2);
+		}
+		else
 		ra3ApplyWeaponState(m_object, draw, lastWeaponConditionOf(m_object), (Int)m_object->getWeaponSet()->getCurWeaponSlot(), 2);
 		noteWeaponState( (Int)m_object->getWeaponSet()->getCurWeaponSlot() );	// (E233)
 		return TRUE;
@@ -1138,12 +1213,71 @@ static ModelConditionFlags allFireFlags(size_t slot)
 		if (obj->getDrawable())
 			obj->getDrawable()->clearModelConditionFlags(allFireFlags(i));
 		last[i] = WSF_NONE;
+		if (RA3Weapon *weapon = RA3Weapon::of(obj->getWeaponInWeaponSlot((WeaponSlotType)i)))
+			weapon->m_ra3Shown = -1;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectExtension::showWeaponStates(Drawable *draw)
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	std::vector<Byte> &last = lastWeaponConditionOf(m_object);
+	const RA3WeaponSet &set = RA3WeaponSet::of(m_object);
+	auto show = [this, draw, now, &set](RA3Weapon *w, Int slotId)
+	{
+		Int n = ra3WeaponStateOf(w, now);
+		if (n == 0 && w->isRA3PreFired() && w->m_ra3Shown == 1)		// (its aiming over, its shot still to come: 1 goes on to 2 in one step)
+			n = 1;
+		if (w->m_ra3Shown == n)
+			return FALSE;
+		keepWeaponStateBefore();
+		if (n == 1)		// (727740) as the unit begins to aim: no slot's was
+		{
+			Bool busy = FALSE;
+			for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
+				if (const RA3Weapon *other = RA3Weapon::of(m_object->getWeaponInWeaponSlot((WeaponSlotType)k)))
+					busy = busy || other->m_ra3Shown == 1 || other->m_ra3Shown == 2;
+			if (!busy)
+				draw->clearModelConditionFlags(MAKE_MODELCONDITION_MASK5(MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
+					MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_PREATTACK_D, MODELCONDITION_FIRING_OR_PREATTACK_E));
+		}
+		showWeaponState(draw, orderingOf(m_object, w, slotId), slotId, n);
+		w->m_ra3Shown = n;
+		return TRUE;
+	};
+	for (Int i = 0; i < (Int)last.size(); ++i)
+	{
+		RA3Weapon *w = RA3Weapon::of(m_object->getWeaponInWeaponSlot((WeaponSlotType)i));
+		if (w == nullptr)
+		{
+			last[i] = WSF_NONE;
+			continue;
+		}
+		draw->updateDrawableClipStatus(w->getRemainingAmmo(), w->getClipSize(), w->getWeaponSlot());
+		const Bool told = show(w, set.getRA3SlotIdOf((WeaponSlotType)i));
+		const Byte is = (Byte)(RA3_WSTATE_BASE + w->m_ra3Shown);
+		if (told || last[i] != is)
+		{
+			keepWeaponStateBefore();
+			last[i] = is;
+			noteWeaponState(i);
+		}
+		if (told && w->m_ra3Shown == 1 && w->getPreAttackFinishedFrame() > now)
+			draw->setAnimationLoopDuration(w->getPreAttackFinishedFrame() - now);
+	}
+	for (RA3Weapon *w : set.ra3Parked())
+		show(w, max(w->m_ra3ParkedOf, 0));
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::adjustModelConditionForWeaponStatus()
 {
+	if (m_object->getDrawable() != nullptr && ra3WeaponStateMcOn() && eachWeaponShows())
+	{
+		showWeaponStates(m_object->getDrawable());
+		return TRUE;
+	}
 	Drawable *draw = m_object->getDrawable();
 	std::vector<Byte> &last = lastWeaponConditionOf(m_object);
 	// (rules 4, E201 12-07, 8b-2 WEAPON_STATE_MC: R47A-20 713310, E1 + E2) each slot's weapon (attacking or not, current or
@@ -1873,7 +2007,11 @@ void RA3ObjectExtension::disabledSet(DisabledType type, Bool was)
 	// bit goes from 0 to 1, E2 + E1) a non-infantry disguised unit revealed by its disabling (RA3DisguiseUpdate::ra3NoteDisabled: the
 	// types, the switch GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD)
 	if( !was && m_object->isDisabledByType( type ) && TheGlobalData->m_ra3Only )
+	{
 		RA3SpecialDisguiseUpdate::ra3NoteDisabled( m_object, type );
+		RA3MagneticEffectUpdate::ra3NoteDisabled( m_object, type );
+		RA3GrapplingHookUpdate::ra3NoteDisabled( m_object, type );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2204,7 +2342,7 @@ void RA3ObjectExtension::crc(Xfer *xfer)
 	* frame, the pose history and the view cells are not saved, as the original's */
 void RA3ObjectExtension::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 8;		// 8: any hit kept, not only a kill
+	XferVersion currentVersion = 9;		// 8: any hit kept, not only a kill; 9: a shock wave's push too
 	//	// 2: its first owner; 3: how long it has NO_COLLISIONS; 4: its shots in a row, its loss counted; 5: in no team; 6: a kill kept; 7: till when, and its place among the things kept
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -2258,5 +2396,23 @@ void RA3ObjectExtension::xfer(Xfer *xfer)
 	}
 	if (version >= 8)
 		xferKeptHits(xfer);
+	if (version >= 9)
+	{
+		Int shocks = (Int)m_keptShocks.size();
+		xfer->xferInt(&shocks);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_keptShocks.assign(shocks, Shock());
+		for (Shock &shock : m_keptShocks)
+		{
+			xfer->xferCoord3D(&shock.way);
+			xfer->xferCoord3D(&shock.from);
+			xfer->xferReal(&shock.amount);
+			xfer->xferReal(&shock.radius);
+			xfer->xferReal(&shock.taperOff);
+			xfer->xferReal(&shock.zMult);
+			xfer->xferUnsignedInt(&shock.frame);
+			xfer->xferUnsignedInt(&shock.order);
+		}
+	}
 }
 

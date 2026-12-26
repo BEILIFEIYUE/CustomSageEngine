@@ -65,15 +65,46 @@ RA3Path::~RA3Path()
 
 //-----------------------------------------------------------------------------------
 /** (P-D PF-04) 2: the curved flag; written only with the curve in the path on (rules 4, GGC_RA3_RING2_CURVE_OLD unset:
-	* RA3Pathfinder::ra3Ring2CurveOn), else 1 as before; a version-1 save: not curved */
+	* RA3Pathfinder::ra3Ring2CurveOn), else 1 as before; a version-1 save: not curved. 3: how far along it is (6A3F80, E1: +24, +36, +40, +29, +30, +33, and
+	* its request's +56). GGC_RA3_PATH_SAVE_OLD=1, and Command & Conquer 3's: 2, its cursor at the head and ring 2's work begun again, as before */
 XferVersion RA3Path::getXferVersion( Bool load ) const
 {
-	return load || RA3Pathfinder::ra3Ring2CurveOn() ? 2 : 1;
+	if (load)
+		return 3;
+	return RA3Pathfinder::ra3Ring2CurveOn() ? (RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PATH_SAVE_OLD") ) ? 3 : 2) : 1;
+}
+
+void RA3Path::xferNode( Xfer *xfer, PathNode *&node, Bool takes )
+{
+	Int place = -1, i = 0;
+	for (PathNode *n = m_path; n != nullptr && place < 0; n = n->getNext(), ++i)
+		if (n == node)
+			place = i;
+	xfer->xferInt( &place );
+	if (!takes)
+		return;
+	node = place >= 0 ? m_path : nullptr;
+	for (i = 0; i < place && node != nullptr; ++i)
+		node = node->getNext();
 }
 
 void RA3Path::xferExtension( Xfer *xfer, XferVersion version )
 {
 	xfer->xferBool(&m_ra3Curved);
+	if (version < 3)
+		return;
+	const Bool takes = xfer->getXferMode() == XFER_LOAD && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PATH_SAVE_OLD") );
+	const auto flag = [&]( Bool &member ) { Bool v = member; xfer->xferBool( &v ); if (takes) member = v; };
+	xferNode( xfer, m_ra3Cursor, takes );
+	Real t = m_ra3CursorT;
+	xfer->xferReal( &t );
+	if (takes)
+		m_ra3CursorT = t;
+	xferNode( xfer, m_ra3Ring2From, takes );
+	flag( m_ra3Ring2Done );
+	flag( m_ra3Ring2Changed );
+	flag( m_ra3BrakesFirst );
+	flag( m_ra3LineMoving );
 }
 
 /** 691F30 (E1): what an aircraft has yet to fly: of each leg from the head on, how far its end is ahead along it; a leg whose end it has passed
@@ -117,7 +148,7 @@ Real RA3Path::computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos )
 }
 
 // OpenCNC (rules 4, the four-switch package B; r32 B R32-06 1-3, E1: gp27.c 10354) 691A70 on the optimized chain from the
-// cursor, its float steps as the mover's (RA3MoverPath::sampleAhead); the special nodes (rec+0x60 1 / 3) not mapped here
+// cursor, its float steps as the mover's (RA3MoverPath::sampleAhead)
 void RA3Path::ra3Lookahead( Real R, Coord3D &out )
 {
 	float a3 = R;
@@ -162,9 +193,29 @@ Bool RA3Path::ra3PassesWithin( const Coord3D &p, Real r )
 	const PathNode *a = ra3CursorNode();
 	if (a == nullptr)
 		return FALSE;
+	// (E2: 691DE0-691F09) its sums in its order, and times 1 / length: the last bits. GGC_RA3_PASSES_BITS_OLD=1: divided by the length, x first, as before
+	const Bool bits = RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PASSES_BITS_OLD") );
 	for (const PathNode *b = a->getNextOptimized(); b != nullptr; a = b, b = b->getNextOptimized())
 	{
 		const Coord3D &s = *a->getPosition();
+		if (bits)
+		{
+			const Real vx = b->getPosition()->x - s.x, vy = b->getPosition()->y - s.y, vz = b->getPosition()->z - s.z;
+			const Real l2 = vz * vz + vy * vy + vx * vx;
+			if (l2 < 0.0001f)
+				continue;
+			const Real len = sqrtf( l2 ), one = 1.0f / len;
+			const Real ux = one * vx, uy = vy * one, uz = vz * one;
+			Real t = (p.z - s.z) * uz + (p.y - s.y) * uy + (p.x - s.x) * ux;
+			if (0.0f > t)
+				t = 0.0f;
+			else if (t > len)
+				t = len;
+			const Real dx = ux * t + s.x - p.x, dy = uy * t + s.y - p.y, dz = uz * t + s.z - p.z;
+			if (r * r >= dz * dz + dy * dy + dx * dx)
+				return TRUE;
+			continue;
+		}
 		Real ux = b->getPosition()->x - s.x, uy = b->getPosition()->y - s.y, uz = b->getPosition()->z - s.z;
 		const Real l2 = ux * ux + uy * uy + uz * uz;
 		if (l2 < 0.0001f)

@@ -1152,6 +1152,14 @@ const Sage::Asset *RA3DrawableExtension::riftShader(const Drawable *draw)
 	return x ? x->m_riftShader : nullptr;
 }
 
+void RA3DrawableExtension::setBoneArcs(Drawable *draw, const std::vector<BoneArc> &arcs) { make(draw).m_boneArcs = arcs; }
+
+const std::vector<RA3DrawableExtension::BoneArc> *RA3DrawableExtension::boneArcs(const Drawable *draw)
+{
+	const RA3DrawableExtension *x = get(draw);
+	return x && !x->m_boneArcs.empty() ? &x->m_boneArcs : nullptr;
+}
+
 void RA3DrawableExtension::setStoreReplacementTemplate(Drawable *draw, const AsciiString &name) { make(draw).m_storeReplacementTemplate = name; }
 
 const AsciiString &RA3DrawableExtension::storeReplacementTemplate(const Drawable *draw)

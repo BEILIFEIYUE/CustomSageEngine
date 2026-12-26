@@ -73,6 +73,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
+#include "GameLogic/Module/RA3TrackDamage.h"
 #include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
 #include "GameLogic/RA3Weapon/RA3DamageNugget.h"
 #include "GameLogic/RA3AIData.h"
@@ -1001,7 +1002,10 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 				if (DamageModuleInterface *d = (*m)->getDamage())
 					d->onDamage(damageInfo);
 			// (768FF0, 74D930, E1) the trackers are damage modules too: the amount sent, before the armor
-			if (RA3AI::trackAnyDamage())
+			if (RA3AI::trackAnyDamage() && RA3TrackDamage::knowsShots())
+				RA3AI::noteDamage(obj, damageInfo->in.m_sourceID, RA3DamageWeaponScope::current(), damageInfo->in.m_amount,
+					RA3DamageWeaponScope::isInstant(damageInfo), RA3DamageWeaponScope::current() != nullptr, RA3DamageWeaponScope::firedOf(damageInfo));
+			else if (RA3AI::trackAnyDamage())
 			{
 				// (74D930, E1) by the weapon too; of a projectile that lands only the warhead is known here: any of that shooter's
 				const Bool landed = RA3DamageNugget::isOfALandedShot(damageInfo);

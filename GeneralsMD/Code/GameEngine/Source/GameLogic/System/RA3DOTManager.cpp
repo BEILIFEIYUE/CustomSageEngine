@@ -26,6 +26,7 @@
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/RA3ArmorTemplate.h"
 
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -33,6 +34,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -73,7 +75,11 @@ void RA3DOTManager::put(ObjectID victimID, const Entry &entry)
 		return;
 	}
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if ((double)(entry.next - now) * entry.damage > (double)(it->second.next - now) * it->second.damage)
+	// (4D4EC0, E2: the event's +160, when it is over, not its +164, the next hit) the one with more left to do: the same one again starts anew,
+	// whose it is now. GGC_RA3_DOT_RANK_OLD=1: by the next hit
+	const Bool byEnd = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOT_RANK_OLD"));
+	auto left = [now, byEnd](const Entry &e) { return (double)(byEnd ? (e.until != 0 ? e.until - now : 0u) : e.next - now) * e.damage; };
+	if (left(entry) > left(it->second))
 		it->second = entry;
 }
 

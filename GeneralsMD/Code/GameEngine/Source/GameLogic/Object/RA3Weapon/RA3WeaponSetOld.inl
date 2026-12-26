@@ -315,9 +315,6 @@ CanAttackResult RA3WeaponSet::ableAgainstOld( AbleToAttackType attackType, const
 			return okResult;
 		}
 
-		if (!isAnyWithinTargetPitch(source, victim))
-			return ATTACKRESULT_INVALID_SHOT;
-
 		Int first, last;
 		if( isCurWeaponLocked() )
 		{
@@ -475,9 +472,6 @@ Bool RA3WeaponSet::chooseBestOld( const Object *obj, const Object *victim, Weapo
 		// weapon not allowed to target this kind of thing.
 		// OpenCNC (R11.2 (3)): nor one Red Alert 3 forbids it (ForbiddenAntiMask), nor one whose effects all refuse it
 		if (!weaponTakes(weapon, obj, victim, ra3IsTargetForceAttacked(obj, victim)))
-			continue;
-
-		if (!weapon->isWithinTargetPitch(obj, victim))
 			continue;
 
 		Real damage = weapon->estimateWeaponDamage(obj, victim);
@@ -736,7 +730,7 @@ void RA3WeaponSet::fireOthersOld( Object *source, Object *victim )
 			RA3Weapon *weapon = m_weapons[slot];
 			if (!weapon || weapon->getStatus() != READY_TO_FIRE)
 				continue;
-			if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
+			if (!weapon->isWithinAttackRange(source, victim))
 				continue;
 			// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, slot->getTurretChooser()), E1 + E2)
 			if (RA3AIUpdateInterface::of(source) != nullptr && !RA3AIUpdateInterface::of(source)->ra3WeaponSlotAllowsFireInAbility((WeaponSlotType)slot))
@@ -759,7 +753,7 @@ void RA3WeaponSet::fireOthersOld( Object *source, Object *victim )
 			continue;
 		if (!weaponTakes(weapon, source, victim, ra3IsTargetForceAttacked(source, victim)))
 			continue;
-		if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
+		if (!weapon->isWithinAttackRange(source, victim))
 			continue;
 		// (E254, SLOT_TURRET_AIM / SLOT_BODY_AIM) as above
 		if (!ra3SlotAimPasses(m_curWeaponTemplateSet, source, slot, weapon, victim))

@@ -1050,4 +1050,9 @@ void SageAttributeModifierPool::xfer(Xfer *xfer)
 void SageAttributeModifierPool::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+	// (its shapes are saved as they are, scaled: whose they are is not)
+	Object *obj = getObject();
+	if (m_geomMult != 1.0f)
+		if (RA3ObjectExtension *its = RA3ObjectExtension::get(obj))
+			its->relinkShapes(RA3GeometryInfo::scaled(obj->getTemplate()->getTemplateGeometryInfo(), m_geomMult));
 }

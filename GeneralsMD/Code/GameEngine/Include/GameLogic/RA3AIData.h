@@ -574,7 +574,9 @@ void informTarget(const Object *target, ObjectID firer, const WeaponTemplate *we
 /// (74D930 / 768FF0) it took that damage from that source: its incoming record of the source dropped; with TrackDamage the damage
 /// kept (an instant weapon's only, with InstantWeaponsOnly)
 /// byWeapon FALSE: no weapon did it, no record of what is coming goes; else weapon nullptr: whichever it is
-void noteDamage(const Object *victim, ObjectID source, const WeaponTemplate *weapon, Real amount, Bool instant, Bool byWeapon = TRUE);
+/// fired: the weapon that launched it
+void noteDamage(const Object *victim, ObjectID source, const WeaponTemplate *weapon, Real amount, Bool instant, Bool byWeapon = TRUE,
+	const WeaponTemplate *fired = nullptr);
 /// (74D8D0) the damage coming that arrives within that many frames
 Real incomingDamage(const Object *o, UnsignedInt frames);
 /// (752050) the damage it took in the last that many frames

@@ -52,6 +52,13 @@ void RA3ActivateCircularDamageNugget::bind(const Sage::BinaryWeaponEffectSpec &s
 	m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
 }
 
+/// 714350, 70DC60 (E1): as far as the owner's rings go; without a CircularDamageUpdate as any other
+Real RA3ActivateCircularDamageNugget::reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const
+{
+	const Real rings = widthByOwner() ? RA3CircularDamageUpdate::reachOf(owner) : -1.0f;
+	return rings >= 0.0f ? rings : RA3WeaponEffectNugget::reachAround(weapon, owner);
+}
+
 void RA3ActivateCircularDamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	if (m_specialObjectFilter.isSet() && hit.primaryVictimID != INVALID_ID && !RA3WeaponSet::ra3ReachOld())

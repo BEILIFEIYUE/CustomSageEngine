@@ -60,12 +60,13 @@ const RA3WeaponTemplate *RA3ProjectileNugget::warhead() const
 	return m_weapon;
 }
 
+/// 7147E0 -> 7141F0 (E1): the widest of its warhead's, each by the same owner
 Real RA3ProjectileNugget::reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const
 {
 	Real widest = 0.0f;
 	if (const RA3WeaponTemplate *carried = warhead())
 		for (const RA3WeaponEffectNugget *effect : carried->getNuggets())
-			widest = std::max(widest, effect->reachAround(*carried, nullptr));
+			widest = std::max(widest, effect->reachAround(*carried, widthByOwner() ? owner : nullptr));
 	return widest;
 }
 
@@ -129,8 +130,10 @@ void RA3ProjectileNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 	}
 	RA3WeaponHitContext inner = hit;
 	inner.weapon = m_weapon;
+	inner.firedWeapon = hit.fired();
 	inner.warheadDepth = hit.warheadDepth + 1;
 	inner.isProjectileDetonation = TRUE;   // the warhead lands where the shot did
+	inner.victimWord = nullptr;		// (a request of its own)
 	// (R11.2 (8)) at a projectile's end, the weapon it carries: its warhead on the target it was fired at
 	// (HitStoredTarget), or where the projectile is (RA3ProjectileEnd)
 	const Bool hitStoredOld = (GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD") && GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD")[0] == '1');

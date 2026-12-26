@@ -320,7 +320,6 @@ public:
 	static Bool ra3OnlyAsks( const Object *owner );
 	UpdateSleepTime ra3UpdateAskLater();
 	void ra3AskNow();
-	void ra3NoteSlotShot();		///< SHOT_GOES: the weapon in hand, one of its own, has just fired in its slot's step: told (+139)
 	Bool ra3KeepsAsk( Bool blind, const Object *victim, const Coord3D *pos );		///< TRUE: kept, not now
 	Bool isRA3SlotTurret() const { return m_data->m_ra3SlotTurret != 0; }
 	/// (6FB720 with its slot, +148) the weapon its slot has in use, for that target; with GGC_RA3_TURRET_ANY_WEAPON_OLD=1 the unit's current one or,
@@ -432,6 +431,7 @@ public:
 	/// TURRET_STATES (833900, 833AA0, 833580, 7F27A0; E1): its states ask no more than the original's: its record's target or place, the reach of its slot's
 	/// weapon if there is one. FALSE: as before, and always without a target record of its own
 	Bool ra3AimsByRecord() const;
+	void ra3SlotRetargets();		///< TURRET_RETARGET (6DC060): its slot has just got another object for a target
 	Bool ra3HasNoRecord() const;	///< (838150, 717480; E1) one without a TurretAITargetChooserData never has a target, whoever attacks (the Allied MCV's)
 	virtual TurretTargetType friend_getTurretTarget( Object*& obj, Coord3D& pos, Bool clearDeadTargets = TRUE ) const override;
 	Bool friend_getTargetWasSetByIdleMood() const { return m_targetWasSetByIdleMood; }

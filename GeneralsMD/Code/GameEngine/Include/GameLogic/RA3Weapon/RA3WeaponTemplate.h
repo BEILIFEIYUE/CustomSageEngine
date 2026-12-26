@@ -225,6 +225,8 @@ public:
 	Bool isRA3NotAttractedByMagnets() const { return m_ra3NotAttracted; }
 	/// CapableOfFollowingWaypoints (+307); read only with the old switches of the chase, which now asks isRA3ChaseWeapon
 	Bool isRA3CapableOfFollowingWaypoints() const { return m_ra3FollowsWaypoints; }
+	Int getRA3IdleAfterFiring() const { return m_ra3IdleAfterFiring; }		///< (6DC930) below 0: none
+	Bool isRA3BombardType() const { return m_ra3BombardType; }		///< (79B8D0) never chosen for a target, only as its slot's first
 	/// ChaseWeapon (+304): 836700 asks it: only such a weapon's chase is leashed by its path
 	Bool isRA3ChaseWeapon() const { return m_ra3ChaseWeapon; }
 	/// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; 742470 E1): InstantLoadClipOnActivate (the template's +319): a
@@ -284,6 +286,8 @@ public:
 	/// OpenCNC (R11.2 (4)): Red Alert 3's weapons: whether one of its nuggets is legal against the object and counts as an
 	/// attack (WeaponNuggetCheck; one without nuggets: always)
 	Bool ra3NuggetsAllow(const Object *victim, const Object *source, Int depth = 0, Bool isForced = FALSE) const;
+	/// (725BA0, E1) as the computer's units ask it: whoever's the target is, the weapon takes its class and does something to it
+	Bool ra3WouldDo(const Object *victim, const Object *source) const;
 	/// its nuggets in the data's order (not owned)
 	const std::vector<const class RA3WeaponEffectNugget*> &getNuggets() const { return m_nuggets; }
 	/// whether the importer gave its nuggets (RA3Nuggets = Yes, then an RA3Nugget block for each)
@@ -432,6 +436,8 @@ private:
 	Bool m_ra3ForceEmptyClip = FALSE;	///< (result-A package 2 B) isRA3ForceEmptyEntireClip
 	Bool m_ra3ReloadWhenStops = FALSE;	///< (E203 12-07, 8c RELOAD_STOPS) isRA3ReloadWhenAttackStops
 	Bool m_ra3NotAttracted = FALSE;	///< (E178 12-06, WPN-19) isRA3NotAttractedByMagnets
+	Bool m_ra3BombardType = FALSE;		///< (+321)
+	Int m_ra3IdleAfterFiring = -1;		///< (+56) IdleAfterFiringDelaySeconds, in frames
 	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
 	Bool m_ra3ChaseWeapon = FALSE;		///< (round 25 B) isRA3ChaseWeapon
 	Bool m_ra3InstantLoadClip = FALSE;	///< (E145 12-04, WPN-3) isRA3InstantLoadClip
@@ -474,11 +480,13 @@ public:
 	void createAndForceFireTempWeapon(const WeaponTemplate* w, const Object *source, const Coord3D* pos);
 	void bindFromSageBinary(const Sage::BinaryWeaponItem &item);
 
-	/// the delayed damage just set is one nugget's alone (its DelayTimeSeconds)
-	void ra3SetLastDelayedNugget(const RA3WeaponEffectNugget *nugget)
+	/// the delayed damage just set is one nugget's alone (its DelayTimeSeconds); fired: RA3WeaponHitContext::firedWeapon
+	void ra3SetLastDelayedNugget(const RA3WeaponEffectNugget *nugget, const RA3WeaponTemplate *fired)
 	{
-		if (!m_delayed.empty())
-			m_delayed.back().m_ra3Nugget = nugget;
+		if (m_delayed.empty())
+			return;
+		m_delayed.back().m_ra3Nugget = nugget;
+		m_delayed.back().m_ra3Fired = fired;
 	}
 	/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) the delayed damage just set, its victims fixed (the Delayed effect)
 	void ra3FixLastDelayed(const std::vector<RA3FixedVictim> &fixed)
@@ -573,6 +581,7 @@ private:
 		Bool m_ra3HasFixed = FALSE;
 		Bool m_ra3Record = FALSE;	///< OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE) delivered by ra3DeliverRecords (F+T+1)
 		const RA3WeaponEffectNugget *m_ra3Nugget = nullptr;	///< that nugget's alone (not owned), else the weapon's whole damage
+		const RA3WeaponTemplate *m_ra3Fired = nullptr;	///< (the record keeps it, 75B330) RA3WeaponHitContext::firedWeapon
 		UnsignedInt m_ra3HitFrame = 0;	///< (E222, DELAY_RECORD) the hit's frame F
 		UnsignedInt m_ra3Order = 0;		///< ra3TakeOrder; 0: from a save without them, before all others
 		Bool m_ra3Forced = FALSE;	///< (rules 4, GGC_RA3_FORCE_ATTACK_FRIEND_OLD: 0x790D80 -> 0x6FB7D0) force-attack flag at shot/detonation

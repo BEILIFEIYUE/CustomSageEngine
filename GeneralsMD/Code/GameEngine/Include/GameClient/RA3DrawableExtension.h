@@ -92,6 +92,13 @@ public:
 	/// 539060; RA3TeleportStoredObjectsUpdate sets it, its return clears it); nullptr: none
 	static void setRiftShader(Drawable *draw, const Sage::Asset *shader);
 	static const Sage::Asset *riftShader(const Drawable *draw);
+	/// (7DDB60) a lightning from one of its bones to another (SqueezeFlingUpdate's ParticleData): RA3ModelDraw makes it once and moves it
+	struct BoneArc
+	{
+		AsciiString from, to, system;
+	};
+	static void setBoneArcs(Drawable *draw, const std::vector<BoneArc> &arcs);
+	static const std::vector<BoneArc> *boneArcs(const Drawable *draw);		///< nullptr: none
 	/// (0x0077C770 ReplaceDrawModuleBehavior) the template whose draws it takes in a store
 	static void setStoreReplacementTemplate(Drawable *draw, const AsciiString &name);
 	static const AsciiString &storeReplacementTemplate(const Drawable *draw);
@@ -216,6 +223,7 @@ private:
 	UnsignedInt m_timedModelConditionUntil = 0;		///< until this logic frame; 0: not
 	Int m_createFXState = 0;
 	const Sage::Asset *m_riftShader = nullptr;
+	std::vector<BoneArc> m_boneArcs;
 	AsciiString m_storeReplacementTemplate;
 
 	Bool m_customTintActive = FALSE;

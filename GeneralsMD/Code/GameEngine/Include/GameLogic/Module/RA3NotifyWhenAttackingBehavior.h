@@ -77,5 +77,6 @@ private:
 	Int m_notifyCount = 0;
 	Bool m_built = FALSE;
 	Bool m_linksMade = FALSE;
+	UnsignedInt m_builtOn = 0;		///< (not saved: a save's links are looked for once more, if they were not done)
 	std::vector<ObjectID> m_links;		///< (+48) the buildings linked to it, in the order they were
 };

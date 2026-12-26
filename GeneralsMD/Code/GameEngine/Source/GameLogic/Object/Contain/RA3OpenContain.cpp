@@ -223,6 +223,7 @@ void putAt( Object *obj, const Coord3D *at )
 	obj->setPosition( at );
 	RA3ObjectExtension::savePose( obj, now );
 	RA3ObjectExtension::savePose( obj, now );
+	RA3AttachUpdate::placedAtOnce( obj );
 }
 
 /// (AptRenderItem_Op_582890) who is in it now: a rider's way out changes the list under a loop
@@ -792,7 +793,7 @@ void RA3OpenContain::killPassenger( Object *rider )
 
 //-------------------------------------------------------------------------------------------------
 /** (745940, E1) there at once: no way it came from; what it is at with an ability is called off (727AC0); no order, no path.
-	* GGC_RA3_PLACED_CALLS_OFF_OLD=1: its ability goes on. (Not here: 7457F0, who else hears of it: not known what they do) */
+	* GGC_RA3_PLACED_CALLS_OFF_OLD=1: its ability goes on. Last (7457F0) who else hears of it: RA3AttachUpdate::placedAtOnce */
 void RA3OpenContain::placeAt( Object *obj, const Coord3D &at )
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -815,6 +816,7 @@ void RA3OpenContain::placeAt( Object *obj, const Coord3D &at )
 		}
 		ai->destroyPath();
 	}
+	RA3AttachUpdate::placedAtOnce( obj );
 }
 
 //-------------------------------------------------------------------------------------------------

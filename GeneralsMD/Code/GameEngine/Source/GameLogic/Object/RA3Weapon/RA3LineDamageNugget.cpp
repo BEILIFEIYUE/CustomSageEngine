@@ -20,6 +20,7 @@
 // RA3LineDamageNugget.cpp -- see RA3LineDamageNugget.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3LineDamageNugget.h"
@@ -74,6 +75,13 @@ void RA3LineDamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		applyExact(hit);
 	else
 		applyLine(hit);
+}
+
+/** 726090, 7262D0 -> 7AD680 -> 75B330 (E1 + E2): the line's walk never writes the request's victim word, so its scalars ask the one it was fired at, for
+	* everybody on the line; fired at a place, nobody is asked and the first counts. The original's, kept. GGC_RA3_LINE_SCALAR_OLD=1: each is asked */
+const Object *RA3LineDamageNugget::scalarsAsk(const RA3WeaponHitContext &hit, const Object *victim) const
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LINE_SCALAR_OLD")) ? TheGameLogic->findObjectByID(hit.namedVictimID()) : victim;
 }
 
 /** (rules 4, e13_dmgc; IDA round 31 C p1 4 / 4.1, E2: 742CE0 / 726090 / 9974A0 / 994920 / 996D30; GGC_RA3_LINEDMG_OLD=0)

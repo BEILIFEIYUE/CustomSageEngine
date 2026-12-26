@@ -96,6 +96,11 @@ namespace
 	};
 }
 
+RA3SpecialDisguiseUpdate::TerrainClassQuery RA3SpecialDisguiseUpdate::terrainClassQuery()
+{
+	return s_terrainClassQuery;
+}
+
 void RA3SpecialDisguiseUpdate::setTerrainClassQuery(TerrainClassQuery q)
 {
 	s_terrainClassQuery = q;

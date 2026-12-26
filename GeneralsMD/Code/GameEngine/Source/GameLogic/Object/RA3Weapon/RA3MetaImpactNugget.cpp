@@ -276,11 +276,21 @@ Bool RA3MetaImpactNugget::takes(const RA3WeaponHitContext &hit, const Object *vi
 {
 	if (!ownWave())
 		return RA3WeaponEffectNugget::takes(hit, victim);
+	const Object *shot = TheGameLogic->findObjectByID(hit.sourceID);
+	const Object *about = shot != nullptr && shot->isKindOf(KINDOF_PROJECTILE) ? shot : attackerOf(hit);
+	return waveTakes(about, victim) && RA3WeaponEffectNugget::takes(hit, victim);
+}
+
+Bool RA3MetaImpactNugget::targetsFrom(const Object *source, const Object *victim) const
+{
+	return !ownWave() || Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOCK_LEGAL_OLD")) || waveTakes(source, victim);
+}
+
+Bool RA3MetaImpactNugget::waveTakes(const Object *about, const Object *victim) const
+{
 	static const Int s_horde = RA3GameObjectTemplate::kindOfBit("HORDE");
 	if (victim == nullptr || victim->isKindOf(KINDOF_STRUCTURE) || RA3GameObjectTemplate::of(victim->getTemplate()).hasKindOfBit(s_horde))
 		return FALSE;
-	const Object *shot = TheGameLogic->findObjectByID(hit.sourceID);
-	const Object *about = shot != nullptr && shot->isKindOf(KINDOF_PROJECTILE) ? shot : attackerOf(hit);
 	if (about == nullptr)
 		return FALSE;
 	const Coord3D &v = *victim->getPosition(), &a = *about->getPosition();
@@ -305,7 +315,7 @@ Bool RA3MetaImpactNugget::takes(const RA3WeaponHitContext &hit, const Object *vi
 					((m_forbidStunned & 4) && is.test(MODELCONDITION_STUNNED_FLAILING)))
 				return FALSE;
 		}
-	return RA3WeaponEffectNugget::takes(hit, victim);
+	return TRUE;
 }
 
 /** 7BEEF0, 7BEF50 (E1): the object the shot is on, when it takes it; then all round it, itself once more. Round a place: the radius, at least
@@ -389,7 +399,25 @@ void RA3MetaImpactNugget::hitBy(const Object *owner, Object *victim) const
 		record->ballistic = TRUE;
 		return;
 	}
-	push(victim, way, from);
+	RA3ObjectExtension::Shock shock;		// (79EA10) not one that is in its own AI's update
+	shock.way = way;
+	shock.from = from;
+	shock.amount = m_amount;
+	shock.radius = m_radius;
+	shock.taperOff = m_taperOff;
+	shock.zMult = m_zMult;
+	if (!RA3ObjectExtension::keepsShock(victim, shock))
+		push(victim, way, from);
+}
+
+/*static*/ void RA3MetaImpactNugget::pushBy(Object *victim, const RA3ObjectExtension::Shock &shock)
+{
+	RA3MetaImpactNugget wave;
+	wave.m_amount = shock.amount;
+	wave.m_radius = shock.radius;
+	wave.m_taperOff = shock.taperOff;
+	wave.m_zMult = shock.zMult;
+	wave.push(victim, shock.way, shock.from);
 }
 
 /** 778D00 (E1): the push itself. Not without physics, nor with a ShockwaveResistance of 100, nor with RESIST_KNOCKBACK 1 or more. Infantry

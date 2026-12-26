@@ -56,8 +56,7 @@ public:
 
 	static const RA3GeometryInfo &of(const ThingTemplate *tt);
 
-	/// (round 25 D section 8 (b) step 1) its contact points, in its frame; a stand-in set: one per shape whose
-	/// ContactPointGeneration is not NONE, its centre
+	/// (98C300) its contact points, in its frame: the data's, and those each shape with a ContactPointGeneration makes (SageBinaryBinder)
 	const std::vector<Coord3D> &getContactPoints() const { return m_contactPoints; }
 	/// (98C300's end, E1: the geometry's +128) its HighestContactPoint: the highest the data itself has, at least 0.67 of the top of its shapes
 	Real getHighestContactPoint(Real top) const { return 0.67f * top > m_highestOwnPoint ? 0.67f * top : m_highestOwnPoint; }
@@ -84,6 +83,9 @@ public:
 	/// a geometry's shapes (nullptr: just the one of the engine's fields)
 	static const std::vector<RA3GeometryShape> *shapesOf(const GeometryInfo &g)
 		{ return g.getShapes() ? &static_cast<const ShapeList *>(g.getShapes())->shapes : nullptr; }
+	/// shape i's Offset's z as the data has it, whatever the scale: what its lower end goes by (9881D0's v49, 985D70). GGC_RA3_SHAPE_SCALE_OLD=1:
+	/// scaled
+	static Real wholeOffsetZ(const GeometryInfo &g, size_t i);
 	/// (985EC0) all its shapes as one, at the object's place: the cells it covers, the ground it flattens
 	static void asOneShape(const GeometryInfo &whole, GeometryType &type, Real &major, Real &minor);
 	/// one of its shapes as a geometry of its own and where it is, for an object at pos facing angle
@@ -94,6 +96,8 @@ public:
 	/// (GEOM_SCALE; R33-11 / R33-15 (4): 989690 sets each shape's +36, then 987FE0) a copy with every shape's offset, radii
 	/// and height (and the engine's fields) times scale, its bounding circle and sphere made again
 	static GeometryInfo scaled(const GeometryInfo &g, Real scale);
+	/// (after a load) g's shapes are those of made (scaled): they are these again, with their whole ones
+	static void relink(GeometryInfo &g, const GeometryInfo &made);
 	/// (989760) a copy with every cylinder and box that high, a sphere as it is, its bounds made again
 	static GeometryInfo withHeight(const GeometryInfo &g, Real height);
 	/// Uprising's ActiveGeometry (0x7D42D0 -> 0x6FEBF0): a copy with the unnamed shapes and those of these names
@@ -108,7 +112,11 @@ private:
 	struct ShapeList : public GeometryShapes
 	{
 		std::vector<RA3GeometryShape> shapes;
+		const ShapeList *whole = nullptr;		///< the ones these were scaled from, by
+		Real scale = 1.0f;
 	};
+	static const ShapeList *listOf(const GeometryInfo &g) { return static_cast<const ShapeList *>(g.getShapes()); }
+	static Bool scaleApart();		///< GGC_RA3_SHAPE_SCALE_OLD is not 1
 	class Extension;	///< what GeometryInfo asks about the shapes
 
 	static const ShapeList *keep(const std::vector<RA3GeometryShape> &shapes);

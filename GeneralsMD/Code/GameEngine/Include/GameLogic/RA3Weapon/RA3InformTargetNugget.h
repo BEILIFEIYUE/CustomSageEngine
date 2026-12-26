@@ -35,6 +35,9 @@ public:
 	Real m_minFudge = 0.85f;	///< MinTimeToImpactFudgeFactor
 	Real m_maxFudge = 1.15f;	///< MaxTimeToImpactFudgeFactor
 
+private:
+	void tellAround(const RA3WeaponTemplate &w, const Object *source, const Object *target, const Coord3D &point, Real radius, UnsignedInt earliest,
+		UnsignedInt latest, const WeaponBonus &bonus) const;
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
 	virtual Bool countsAsAttack() const override { return FALSE; }

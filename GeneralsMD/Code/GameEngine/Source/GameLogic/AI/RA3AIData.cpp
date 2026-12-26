@@ -1805,7 +1805,7 @@ void informTarget(const Object *target, ObjectID firer, const WeaponTemplate *we
 				target->getTemplate()->getName().str(), (unsigned)firer, damage, earliest, latest);
 }
 
-void noteDamage(const Object *victim, ObjectID source, const WeaponTemplate *weapon, Real amount, Bool instant, Bool byWeapon)
+void noteDamage(const Object *victim, ObjectID source, const WeaponTemplate *weapon, Real amount, Bool instant, Bool byWeapon, const WeaponTemplate *fired)
 {
 	if (victim == nullptr)
 		return;
@@ -1822,7 +1822,7 @@ void noteDamage(const Object *victim, ObjectID source, const WeaponTemplate *wea
 	const char *weaponlessOld = GGC_LOGIC_ENV("GGC_RA3_TRACK_WEAPONLESS_OLD");
 	const Bool takesOff = byWeapon || !Sage::isRedAlert3Family() || (weaponlessOld != nullptr && weaponlessOld[0] == '1');
 	for (size_t k = 0; takesOff && k < t.incoming.size(); ++k)
-		if (t.incoming[k].firer == source && (weapon == nullptr || t.incoming[k].weapon == weapon))
+		if (t.incoming[k].firer == source && (weapon == nullptr || t.incoming[k].weapon == weapon || (fired != nullptr && t.incoming[k].weapon == fired)))	// (74D930)
 		{
 			t.incoming.erase(t.incoming.begin() + k);
 			break;

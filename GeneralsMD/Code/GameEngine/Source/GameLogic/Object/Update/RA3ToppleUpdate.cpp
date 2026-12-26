@@ -44,6 +44,7 @@
 #include "GameLogic/Module/RA3ToppleUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
@@ -220,6 +221,8 @@ void RA3ToppleUpdate::applyTopplingForce(const Coord3D *toppleDirection, Real to
 	m_numAngleDeltaX = max(1, (Int)REAL_TO_INT_FLOOR(ANGULAR_LIMIT / (m_angularVelocity * 2)));
 	m_angleDeltaX = (across - facing) / m_numAngleDeltaX;
 
+	if (RA3PartitionManager *partition = RA3PartitionManager::get())
+		partition->touchesNothing(obj);		// (7AC320 -> 998670)
 	Drawable *draw = obj->getDrawable();
 	if (draw)
 		draw->setModelConditionState(MODELCONDITION_TOPPLED);

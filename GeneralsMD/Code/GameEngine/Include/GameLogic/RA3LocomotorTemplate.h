@@ -235,7 +235,8 @@ private:
 
 	Bool m_locomotorWorksWhenDead = FALSE;
 	Bool m_ra3LocomotorWorksWhenDead = FALSE;
-	Bool m_allowMotiveForceWhileAirborne = FALSE;
+	Bool m_allowMotiveForceWhileAirborne = FALSE;	///< (the old update's: TRUE for every one with an AIR surface)
+	Bool m_ra3AllowMotiveAirborne = FALSE;			///< +372, as the data has it
 	Bool m_apply2DFrictionWhenAirborne = FALSE;
 	Bool m_downhillOnly = FALSE;
 	Bool m_stickToGround = FALSE;

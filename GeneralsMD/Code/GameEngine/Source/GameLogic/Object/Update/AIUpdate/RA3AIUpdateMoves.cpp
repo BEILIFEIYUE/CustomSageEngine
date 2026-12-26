@@ -312,8 +312,45 @@ void RA3AIUpdateInterface::ignoreObstacleID( ObjectID id )
 }
 
 /// (6F0360, E1) that one, or the one it is letting go of (ra3IgnoreToo)
+RA3AIUpdateInterface::RA3AsAsked::RA3AsAsked( RA3AIUpdateInterface &ai, Bool longer ) : m_ai( nullptr )
+{
+	if (ai.m_ra3Asking || !(longer || ai.m_ra3FromRequest) || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_REQUEST_IGNORE_OLD") ))
+		return;
+	m_ai = &ai;
+	ai.m_ra3AskedIgnored = longer ? ai.m_ra3PathIgnored : ai.m_ra3RequestedIgnored;
+	ai.m_ra3Asking = TRUE;
+}
+
+void RA3AIUpdateInterface::RA3AsAsked::end()
+{
+	if (m_ai != nullptr)
+		m_ai->m_ra3Asking = FALSE;
+	m_ai = nullptr;
+}
+
+void RA3AIUpdateInterface::ra3NotePathRequest()
+{
+	m_ra3PathIgnored = m_ra3FromRequest ? m_ra3RequestedIgnored : getIgnoredObstacleID();
+	m_ra3PathWeapon = m_ra3FromRequest ? m_ra3RequestedWeapon : nullptr;
+}
+
+Bool RA3AIUpdateInterface::ra3AsksRoom() const
+{
+	return !getObject()->isKindOf( KINDOF_NO_COLLIDE )
+		|| (RA3Pathfinder::ra3E1R4( getObject() ) && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_NOCOLLIDE_SCAN_OLD") ));
+}
+
+const Weapon *RA3AIUpdateInterface::ra3AttackWeapon() const
+{
+	const Object *obj = getObject();
+	const Weapon *weapon = obj->getCurrentWeapon();
+	return weapon != nullptr || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_REQUEST_WEAPON_OLD") ) ? weapon : obj->getWeaponInWeaponSlot( PRIMARY_WEAPON );
+}
+
 ObjectID RA3AIUpdateInterface::getIgnoredObstacleID() const
 {
+	if (m_ra3Asking)
+		return m_ra3AskedIgnored;
 	return m_ignoreObstacleID != INVALID_ID ? m_ignoreObstacleID : m_ra3IgnoredToo;
 }
 
@@ -370,6 +407,119 @@ void RA3AIUpdateInterface::setQueueForPathTime( Int frames )
 // Asking for a path (requestPath: RA3AIUpdateOrders.cpp)
 //-------------------------------------------------------------------------------------------------
 
+/// now FALSE: what is searched next does not begin where something was asked for
+void RA3AIUpdateInterface::ra3NoteRequest( Bool now )
+{
+	m_ra3LineRefused = FALSE;
+	m_ra3FromRequest = now && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_REQUEST_FROM_OLD") );
+	if (m_ra3FromRequest)
+	{
+		m_ra3RequestedFrom = *getObject()->getPosition();
+		m_ra3RequestedHeldUp = m_ra3Push.blockCount > 0;
+		if (m_isSafePath)
+			ra3AwayFrom( m_ra3RequestedAway, m_ra3RequestedRadius );
+		m_ra3RequestedKind = m_isSafePath ? RA3_ASKS_AWAY : m_isAttackPath ? RA3_ASKS_ATTACK : m_isApproachPath ? RA3_ASKS_APPROACH : RA3_ASKS_WAY;
+		m_ra3RequestedIgnored = getIgnoredObstacleID();
+		const Weapon *weapon = m_isAttackPath ? ra3AttackWeapon() : nullptr;
+		m_ra3RequestedWeapon = weapon != nullptr ? weapon->getTemplate() : nullptr;
+		if (m_isAttackPath)
+			m_ra3RequestedPlace = ra3AttackPlace( m_requestedVictimID != INVALID_ID ? TheGameLogic->findObjectByID( m_requestedVictimID ) : nullptr,
+				m_requestedDestination );
+	}
+}
+
+void RA3AIUpdateInterface::ra3CursorToPlace()
+{
+	const Coord3D *at = getObject()->getPosition();
+	const PathNode *first = m_path != nullptr ? m_path->getFirstNode() : nullptr;
+	if (first == nullptr || (first->getPosition()->x == at->x && first->getPosition()->y == at->y) || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_REQUEST_FROM_OLD") ))
+		return;
+	RA3Path::of( m_path )->ra3UpdateCursor( *at, TRUE );
+	if (m_ra3Mover != nullptr)
+		m_ra3Mover->ra3TakeCursor( m_path );
+}
+
+Bool RA3AIUpdateInterface::ra3RequestStepsOn()
+{
+	return ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_REQUEST_STEPS_OLD") );
+}
+
+/// (73A920, E1) the places of the one it runs from and of the one before (none: far off the map; one alone: his for both), and how far: what it sees and
+/// RepulsedDistance
+void RA3AIUpdateInterface::ra3AwayFrom( Coord3D away[2], Real &radius ) const
+{
+	away[0].set( -1000.0f, -1000.0f, 0.0f );
+	if (const Object *repulsor = TheGameLogic->findObjectByID( m_repulsor1 ))
+		away[0] = *repulsor->getPosition();
+	away[1] = away[0];
+	if (const Object *before = TheGameLogic->findObjectByID( m_repulsor2 ))
+		away[1] = *before->getPosition();
+	radius = getObject()->getVisionRange() + TheAI->getAiData()->m_repulsedDistance;
+}
+
+/** (7A9510's case 1 -> 73A920 -> 6B3470 -> 70D310, E1) from where it was as it asked, away from where they were then; handed over as any path: rounded,
+	those in its way asked to make room (70CD00), its end claimed; none found: the path in hand stays. GGC_RA3_SAFE_DELIVER_OLD=1: the path in hand
+	dropped first, and the new one only put in its place, as before */
+void RA3AIUpdateInterface::ra3ComputeSafePath( PathfindServicesInterface *pathServices )
+{
+	Object *obj = getObject();
+	Coord3D away[2] = { m_ra3RequestedAway[0], m_ra3RequestedAway[1] };
+	Real radius = m_ra3RequestedRadius;
+	if (!m_ra3FromRequest || radius <= 0.0f)
+		ra3AwayFrom( away, radius );
+	RA3AsAsked asAsked( *this, FALSE );
+	Path *found = pathServices->findSafePath( obj, getPathfindLocoProps(), ra3PathFrom(), &away[0], &away[1], radius );
+	asAsked.end();
+	if (found != nullptr && found->getFirstNode() == nullptr)
+	{
+		deleteInstance( found );
+		found = nullptr;
+	}
+	m_blockedFrames = 0;
+	if (found != nullptr)
+	{
+		destroyPath();
+		m_path = found;
+		m_ra3ExtendNow = FALSE;
+		ra3NotePathRequest();
+		if (RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_SAFE_ROUTE_OLD") ))
+			ra3NoteSafePath( away, radius );
+		if (m_ra3CurLocomotor != nullptr)
+			m_ra3CurLocomotor->ra3NewPath( obj, m_path );
+		// (70D310, E1) an ultra accurate one's path ends at AI+0x168 whatever it is for: here where it was as it asked (7A96B0). The original's own mistake, kept
+		if (ra3ExactEndLate())
+			ra3ExactEnd();
+		setLocomotorGoalPositionOnPath();
+		if (ra3AsksRoom())
+			TheAI->pathfinder()->moveAllies( obj, m_path );
+		if (m_path->getLastNode() != nullptr)
+			RA3Pathfinder::get()->updateGoalOfOrder( obj, m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer() );
+	}
+	m_ra3Push.blockCount = 0;
+	m_ra3Push.blockedMark = FALSE;
+}
+
+Bool RA3AIUpdateInterface::ra3ExactEndLate()
+{
+	return ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_EXACT_END_OLD") ) && RA3Pathfinder::ra3Ring2CurveOn();
+}
+
+void RA3AIUpdateInterface::ra3ExactEnd()
+{
+	if (m_path == nullptr || m_ra3CurLocomotor == nullptr || !m_ra3CurLocomotor->isUltraAccurate())
+		return;
+	m_path->updateLastNode( &m_requestedDestination );
+	if (m_ra3Mover != nullptr && m_ra3Mover->ra3Source() == m_path && m_ra3Mover->ra3TakesAsIs( m_path ))
+		m_ra3Mover->ra3Resync( m_path );
+}
+
+void RA3AIUpdateInterface::ra3StampPath( Bool straight )
+{
+	m_ra3PathStraight = straight;
+	if (straight || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_PATH_STAMP_OLD") ))
+		m_pathTimestamp = TheGameLogic->getFrame();
+}
+
 /// GGC_RA3_PATH_REQUEST_WAIT_OLD=1: a path asked for within 3 frames of the last one waits two seconds, whatever it is, as before
 static Bool requestWaitOld()
 {
@@ -387,9 +537,11 @@ void RA3AIUpdateInterface::lookForPath( Int kind, const char *note, const Coord3
 	m_isAttackPath = kind == ATTACK;
 	m_isApproachPath = kind == APPROACH;
 	m_waitingForPath = TRUE;
+	m_ra3AttackAsked = FALSE;
 	// GGC_RA3_PATH_REQUEST_WAIT_OLD=1: one asked for within 3 frames of the last waits two seconds, whatever it is
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Bool tooSoon = requestWaitOld() ? m_pathTimestamp > now - 3 : kind == AWAY && m_pathTimestamp > now - 2;
+	ra3NoteRequest( !tooSoon );
 	if (tooSoon)
 	{
 		setQueueForPathTime( 2 * LOGICFRAMES_PER_SECOND );
@@ -405,6 +557,8 @@ void RA3AIUpdateInterface::lookForPath( Int kind, const char *note, const Coord3
 	// (7A9510 -> 796500 -> 786C80, E1) an attack's answer comes in the call unless it takes a search
 	if (kind == ATTACK && ra3AttackAnsweredNow() && RA3Pathfinder::get()->ra3ServeNow( getObject()->getID() ))
 		return;
+	const Weapon *weapon = kind == ATTACK ? ra3AttackWeapon() : nullptr;
+	m_ra3AttackAsked = weapon != nullptr && !weapon->isContactWeapon() && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_ATTACK_NOW_OLD") );
 	TheAI->pathfinder()->queueForPath( getObject()->getID() );
 }
 
@@ -525,7 +679,7 @@ Bool RA3AIUpdateInterface::computeQuickPath( const Coord3D *destination )
 		if (TheGlobalData->m_debugAI == AI_DEBUG_PATHS)
 			TheAI->pathfinder()->setDebugPath( m_path );
 	}
-	m_pathTimestamp = TheGameLogic->getFrame();
+	ra3StampPath( TRUE );
 	m_blockedFrames = 0;
 	m_isBlockedAndStuck = FALSE;
 	if (m_path == nullptr || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_QUICKPATH_CURVE_OLD") ))
@@ -547,6 +701,8 @@ Bool RA3AIUpdateInterface::computeQuickPath( const Coord3D *destination )
 			loco->ra3NewPath( obj, m_path );
 		}
 	}
+	if (ra3ExactEndLate())
+		ra3ExactEnd();
 	m_path->setBlockedByAlly( ra3Ai1084() );
 	RA3Path::of( m_path )->ra3SetRing2Done();
 	// (70D310)
@@ -554,7 +710,7 @@ Bool RA3AIUpdateInterface::computeQuickPath( const Coord3D *destination )
 	setLocomotorGoalPositionOnPath();
 	m_ra3Push.blockCount = 0;
 	m_ra3Push.blockedMark = FALSE;
-	if (!obj->isKindOf( KINDOF_NO_COLLIDE ))
+	if (ra3AsksRoom())
 		TheAI->pathfinder()->moveAllies( obj, m_path );
 	// (70D310 -> 6988B0, 6B3100) and its end is claimed, as any path's that gets there. GGC_RA3_QUICKPATH_CLAIM_OLD=1: not, as before
 	const PathNode *end = m_path->getLastNode();
@@ -584,25 +740,27 @@ void RA3AIUpdateInterface::ra3ComputeApproachPath( PathfindServicesInterface *pa
 	pf->ra3TakeG20NoProgress();
 	pf->ra3TakeG20NoBest();
 	const ObjectID wasMoving = pf->ra3LineMovingId();
-	pf->ra3SetLineMoving( m_ra3Push.blockCount > 0 ? obj->getID() : INVALID_ID );	// (req+56: AI+400 > 0)
+	pf->ra3SetLineMoving( ra3AskedHeldUp() ? obj->getID() : INVALID_ID );	// (req+56: AI+400 > 0)
+	RA3AsAsked asAsked( *this, FALSE );
 	pf->setIgnoreObstacleID( getIgnoredObstacleID() );
 	pf->ra3SetAllyCostMode( TRUE );
 	pf->ra3SetWantPartial( TRUE );
 	pf->ra3SetBestFactor( RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_APPROACH_COST_OLD") ) ? 0.05f : 0.0f );
-	Path *found = pathServices->findPath( obj, m_ra3LocomotorSet, obj->getPosition(), &m_requestedDestination );
+	Path *found = pathServices->findPath( obj, m_ra3LocomotorSet, ra3PathFrom(), &m_requestedDestination );
 	pf->ra3SetBestFactor( 0.0f );
 	pf->ra3SetWantPartial( FALSE );
 	pf->ra3SetAllyCostMode( FALSE );
 	const Bool partial = pf->ra3TakePartial();
 	const Bool cut = pf->ra3TakeHierCut( obj->getID() );
 	pf->setIgnoreObstacleID( INVALID_ID );
+	asAsked.end();
 	pf->ra3SetLineMoving( wasMoving );
 	if (found != nullptr && found->getFirstNode() == nullptr)
 	{
 		deleteInstance( found );
 		found = nullptr;
 	}
-	m_pathTimestamp = TheGameLogic->getFrame();
+	ra3StampPath( FALSE );
 	m_blockedFrames = 0;
 	if (found == nullptr)
 	{
@@ -612,13 +770,15 @@ void RA3AIUpdateInterface::ra3ComputeApproachPath( PathfindServicesInterface *pa
 	}
 	destroyPath();
 	m_path = found;
+	ra3NotePathRequest();
 	m_ra3PathPartial = partial;
 	m_ra3PathFromSearch = partial;
 	m_ra3ExtendNow = partial && cut;
 	m_ra3ExtendGoal = m_requestedDestination;
 	// (70D310, E2: the locomotor's flag 0x40) whatever path was asked for, its end is the very place asked for if the locomotor is to be exact; before the
 	// curve and the claim. GGC_RA3_APPROACH_EXACT_OLD=1: the end of the search's, as before
-	if (m_ra3CurLocomotor != nullptr && m_ra3CurLocomotor->isUltraAccurate() && !Sage::tiberiumGame() && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_APPROACH_EXACT_OLD") ))
+	const Bool exact = !Sage::tiberiumGame() && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_APPROACH_EXACT_OLD") );
+	if (m_ra3CurLocomotor != nullptr && m_ra3CurLocomotor->isUltraAccurate() && exact && !ra3ExactEndLate())
 		m_path->updateLastNode( &m_requestedDestination );
 	if (cut && RA3Pathfinder::ra3Ring1On())
 	{
@@ -628,8 +788,10 @@ void RA3AIUpdateInterface::ra3ComputeApproachPath( PathfindServicesInterface *pa
 	}
 	if (m_ra3CurLocomotor != nullptr)
 		m_ra3CurLocomotor->ra3NewPath( obj, m_path );
+	if (exact && ra3ExactEndLate())
+		ra3ExactEnd();
 	setLocomotorGoalPositionOnPath();
-	if (!obj->isKindOf( KINDOF_NO_COLLIDE ))
+	if (ra3AsksRoom())
 		pf->moveAllies( obj, m_path );
 	if (!partial && m_path->getLastNode() != nullptr)
 		pf->updateGoalOfOrder( obj, m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer() );
@@ -642,7 +804,7 @@ void RA3AIUpdateInterface::friend_setPath( Path *path )
 {
 	destroyPath();
 	m_path = path;
-	if (m_path != nullptr && !getObject()->isKindOf( KINDOF_NO_COLLIDE ) && !isOld( GGC_LOGIC_ENV("GGC_RA3_SETPATH_OLD") ))
+	if (m_path != nullptr && ra3AsksRoom() && !isOld( GGC_LOGIC_ENV("GGC_RA3_SETPATH_OLD") ))
 		TheAI->pathfinder()->moveAllies( getObject(), m_path );
 }
 

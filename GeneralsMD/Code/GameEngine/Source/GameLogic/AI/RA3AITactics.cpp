@@ -1458,7 +1458,7 @@ Bool RA3AIPlayer::teamsReady( const Operation &op ) const
 static Int drawnFormation( size_t units )
 {
 	const Real length = GameLogicRandomValueReal(0.0f, units < 4 ? 160.0f : 400.0f);
-	return stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_FORMATION_DRAWN_OLD")) ? RA3Formation::draggedTemplate(length) : -1;
+	return stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_FORMATION_DRAWN_OLD")) ? RA3Formation::draggedTemplate(length, units) : -1;
 }
 
 /// (88F730: 532; 8BA820: 556) a team sent there together: with UseAestheticsManager in a formation that faces the enemy nearest there

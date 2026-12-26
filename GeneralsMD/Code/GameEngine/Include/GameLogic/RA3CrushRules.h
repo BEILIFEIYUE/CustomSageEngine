@@ -54,7 +54,8 @@ Bool crushesEqualLevelProps(const Object *crusher);
 Bool mayCrush(const Object *crusher, const Object *victim, Bool generals);
 /// (7A34E0, 716770, 78E220, E1) by their statuses crusher does not crush victim: a CLONED crusher (76) nothing, an ATTACHED victim
 /// (102) by nobody, a grappler (GRAPPLE_UPDATE_ACTIVE, 189) not the one on its own hook (IS_BEING_DRAGGED, 170; anyone else it does,
-/// and others may crush the dragged one); one being dragged crushes nothing (its locomotor stands: 6DDA50)
+/// and others may crush the dragged one). One being dragged crushes like any other, by its locomotor's speed (6DDA50): 7A34E0 does not ask
+/// that status of the crusher (E2). GGC_RA3_CRUSH_DRAGGED_OLD=1: it crushes nothing
 Bool statusForbids(const Object *crusher, const Object *victim);
 /// (7A34E0, 7BCC70, E1) a contact crushes only what has a SquishCollide or a ToppleUpdate: not a time bomb, a heap of ore or a drone, whatever their
 /// CrushableLevel. (Uprising: always, as its own is not read.) GGC_RA3_SQUISH_NEEDED_OLD=1: always
@@ -74,10 +75,9 @@ Bool fastEnough(const Object *crusher);
 /// GGC_RA3_CRUSH_MAXHEALTH_OLD=1: HUGE damage
 Bool kill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOnce);
 /// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3: 7A34E0 / 7A3AD0 / 79EA50, E1 + E2; claude_docs/dmgpkg1_1201.md) a vehicle-style crush
-/// of a victim without physics (the crushable obstacles' and the parked cars' SquishCollide has UseVehicleStyleCrush; the original
-/// keeps the timer in the SquishCollide, ours in the victim's physics: ra3StartVehicleCrush): IMMOBILE now, kill(.., FALSE)
-/// after killDelay (runPending. STAND-IN: 7A3AD0 is the SquishCollide's own update, in its object's turn of that frame; ours comes
-/// before all the objects' turns. Saved by the victim's SquishCollide, as there: 7661F0), when the
+/// of a victim without physics (the crushable obstacles' and the parked cars' SquishCollide has UseVehicleStyleCrush), only where
+/// RA3SquishCollide::ownsCrush is FALSE (else its own update kills, 7A3AD0): IMMOBILE now, kill(.., FALSE)
+/// after killDelay (runPending, before all the objects' turns), when the
 /// direction check passes (directionPasses: velocity, backwards). FALSE: not started (not under rules 4,
 /// GGC_RA3_CRUSH_KILLFLAG_OLD=1 (nothing looked at then), the direction, started already, dead)
 Bool startPending(Object *crusher, Object *victim, const Coord3D &velocity, Bool backwards);
@@ -87,6 +87,11 @@ void applyDeceleration(Object *crusher, const Object *victim);
 /// (77B610 with 6DFEB0, by 7A34E0 as the crush starts; 76D410 from the victim's SquishCollide as it dies or goes: 77E6F0, 77E7B0) the
 /// victim a crusher rides over meanwhile: its radius, its height and where it is. For the crusher's pose only: not saved
 void addBump(const Object *crusher, const Object *victim);
+/// (77E7B0) nobody rides over it any more
+void dropBumps(const Object *victim);
+/// (75A5D0 -> 713B70, E1) the crusher's weapon has CRUSH_VEHICLE (SovietCrushWeapon alone), and one of its nuggets does not take that one: of its two one
+/// never does, the one that needs the protocol or the one it forbids
+Bool weaponLetsGo(const Object *crusher, const Object *victim);
 /// (6EF990) how much higher the ground is there for the crusher: within a victim's radius its height times the way from its middle
 Real bumpAt(const Object *crusher, const Coord3D &point);
 /// (template +748: CrushDecelerationPercent, a fraction of its top speed) what a crusher loses by a crush (78DE40)

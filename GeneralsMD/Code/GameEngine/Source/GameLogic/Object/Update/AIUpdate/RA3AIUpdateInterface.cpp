@@ -386,7 +386,7 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	if (xfer->getXferMode() == XFER_CRC)
 		return;
 
-	XferVersion currentVersion = 23;	// 23: the timed statuses; 22: the last command's facing; 21: the turrets on turrets; 20: the target choosers
+	XferVersion currentVersion = 25;	// 25: whom its path's request looks past, its weapon, a safe path's; 24: its path's request and the one it waits for; 23: the timed statuses; 22: the last command's facing; 21: the turrets on turrets; 20: the target choosers
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	if (version >= 18)
@@ -599,6 +599,88 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 			xfer->xferUnsignedInt( &timed.until );
 		}
 	}
+	if (version >= 24)
+		xferPathRequest( xfer );
+	if (version >= 25)
+		xferPathAsked( xfer );
+}
+
+/// (688780, E1: the request's +0x10, +0x44, +0x50, +0x5C, +0x68) xferPathRequest's rest, taken back as that is
+void RA3AIUpdateInterface::xferPathAsked( Xfer *xfer )
+{
+	const Bool takes = xfer->getXferMode() == XFER_LOAD && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PATH_SAVE_OLD") );
+	const auto id = [&]( ObjectID &member ) { ObjectID v = member; xfer->xferObjectID( &v ); if (takes) member = v; };
+	const auto weapon = [&]( const WeaponTemplate *&member )
+	{
+		AsciiString name = member != nullptr ? member->getName() : AsciiString::TheEmptyString;
+		xfer->xferAsciiString( &name );
+		if (takes)
+			member = name.isEmpty() ? nullptr : TheWeaponStore->findWeaponTemplate( name );
+	};
+	id( m_ra3RequestedIgnored );
+	id( m_ra3PathIgnored );
+	weapon( m_ra3RequestedWeapon );
+	weapon( m_ra3PathWeapon );
+	Int kind = m_ra3RequestedKind;
+	Bool asked = m_ra3AttackAsked, safe = m_ra3PathOfSafe;
+	Coord3D away[2] = { m_ra3PathAway[0], m_ra3PathAway[1] };
+	Real radius = m_ra3PathRadius;
+	xfer->xferInt( &kind );
+	xfer->xferBool( &asked );
+	xfer->xferBool( &safe );
+	xfer->xferCoord3D( &away[0] );
+	xfer->xferCoord3D( &away[1] );
+	xfer->xferReal( &radius );
+	Coord3D place = m_ra3RequestedPlace;
+	xfer->xferCoord3D( &place );
+	if (!takes)
+		return;
+	m_ra3RequestedPlace = place;
+	m_ra3RequestedKind = kind;
+	m_ra3AttackAsked = asked;
+	m_ra3PathOfSafe = safe;
+	m_ra3PathAway[0] = away[0];
+	m_ra3PathAway[1] = away[1];
+	m_ra3PathRadius = radius;
+}
+
+/// (796FD0 -> 6AD8D0 -> 6A3F80 -> 688A10: 688780, 688920; 689D00 -> 6B21A0, E1) a path has its request with it in 1.12, and the requests not served yet are
+/// saved whole: from where and to where, held up or not, an attack's target, whether it gets there. How often it was made longer is not (+152). Here the unit
+/// has them; RA3Pathfinder::requestsSnapshot has its place in the queue and the rings.
+/// GGC_RA3_PATH_SAVE_OLD=1, and Command & Conquer 3's and Kane's Wrath's games: written, not taken back, so that it drops out of ring 1, as before
+void RA3AIUpdateInterface::xferPathRequest( Xfer *xfer )
+{
+	const Bool takes = xfer->getXferMode() == XFER_LOAD && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PATH_SAVE_OLD") );
+	const auto flag = [&]( Bool &member ) { Bool v = member; xfer->xferBool( &v ); if (takes) member = v; };
+	const auto point = [&]( Coord3D &member ) { Coord3D v = member; xfer->xferCoord3D( &v ); if (takes) member = v; };
+	// (688920, 688A10, E1: the route a path's request found, +0xA4, is not among what is saved; 6988B0: one without a route, whose start was not in a
+	// structure, gets there) once the game is loaded a path that ends short counts as one that gets there: it is not made longer near its end, and the unit stops
+	// at it. The original's own mistake, kept
+	Bool endsShort = m_ra3PathPartial;
+	if (xfer->getXferMode() != XFER_LOAD && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PATH_SAVE_OLD") ))
+		endsShort = endsShort && !RA3Pathfinder::get()->ra3RouteLookedFor( getObject()->getID() );
+	flag( endsShort );
+	if (takes)
+		m_ra3PathPartial = endsShort;
+	flag( m_ra3PathFromSearch );
+	flag( m_ra3ExtendNow );
+	flag( m_ra3Extending );
+	point( m_ra3ExtendGoal );
+	flag( m_ra3PathOfAttack );
+	ObjectID victim = m_ra3PathVictim;
+	xfer->xferObjectID( &victim );
+	if (takes)
+		m_ra3PathVictim = victim;
+	flag( m_ra3FromRequest );
+	point( m_ra3RequestedFrom );
+	flag( m_ra3RequestedHeldUp );
+	flag( m_ra3LineRefused );
+	point( m_ra3RequestedAway[0] );
+	point( m_ra3RequestedAway[1] );
+	Real radius = m_ra3RequestedRadius;
+	xfer->xferReal( &radius );
+	if (takes)
+		m_ra3RequestedRadius = radius;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -745,10 +827,137 @@ Bool RA3AIUpdateInterface::ra3RingExtendReady() const
 void RA3AIUpdateInterface::ra3RunRingExtend( PathfindServicesInterface *pathfinder )
 {
 	m_ra3ExtendNow = FALSE;
+	// (6B4830, 70D310, E1) a straight path's request names nobody: it is not made longer, only handed over again; an attack's is, by its own search
+	// (ra3ExtendAttackPath), and so is a safe one's
+	const Bool attackLonger = (m_ra3PathOfAttack && ra3ExtendsAttacks()) || m_ra3PathOfSafe;
+	if ((!m_ra3PathFromSearch || (!attackLonger && (m_isAttackPath || m_isSafePath))) && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_RING_ANY_PATH_OLD") ))
+	{
+		m_ra3Push.blockCount = 0;
+		m_ra3Push.blockedMark = FALSE;
+		ra3IgnoreToo( INVALID_ID );
+		if (ra3AsksRoom())
+			TheAI->pathfinder()->moveAllies( getObject(), m_path );
+		return;
+	}
+	if (attackLonger)	// (the path's own request, not what the unit asked for since and did not get)
+		m_isApproachPath = m_isSafePath = FALSE;
 	m_requestedDestination = m_ra3ExtendGoal;
+	ra3NoteRequest( FALSE );	// (6B4830: from where it is)
 	m_waitingForPath = TRUE;
 	m_ra3Extending = TRUE;
+	// (6B4830 on 6B3250's record, E1) an approach's way is made longer as any other, on from the path in hand (6A61A0), with its own 0.05; ours looked for
+	// a new one from where it is
+	const Bool approach = m_isApproachPath && ra3RequestStepsOn();
+	if (approach)
+	{
+		m_isApproachPath = FALSE;
+		RA3Pathfinder::get()->ra3SetBestFactor( RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_APPROACH_COST_OLD") ) ? 0.05f : 0.0f );
+	}
 	doPathfind(pathfinder);
+	if (approach)
+	{
+		m_isApproachPath = TRUE;
+		RA3Pathfinder::get()->ra3SetBestFactor( 0.0f );
+	}
+}
+
+/** (70D950 -> 6B4830 -> 70D310, E1) the path in hand, an attack's, made longer: the same request from where it is now, the search begun with what is left of
+	the path (its cursor moved there first), what it finds in the path's place. Nothing found: the path stays as it is, and is asked about again. Either way it
+	is handed over anew: held up by nobody, those on it asked to make room, its end claimed if it gets there */
+void RA3AIUpdateInterface::ra3ExtendAttackPath( PathfindServicesInterface *pathServices )
+{
+	Object *obj = getObject();
+	RA3Pathfinder *pf = RA3Pathfinder::get();
+	const Weapon *weapon = ra3AttackWeapon();
+	const Bool safe = m_ra3PathOfSafe;
+	const Coord3D away[2] = { m_ra3PathAway[0], m_ra3PathAway[1] };	// (the request's own places: not where they are by now)
+	const Real radius = m_ra3PathRadius;
+	const ObjectID victimID = m_ra3PathVictim;
+	const Object *victim = victimID != INVALID_ID ? TheGameLogic->findObjectByID( victimID ) : nullptr;
+	const Coord3D goal = m_ra3ExtendGoal;
+	if (m_path == nullptr)
+		return;
+	Path *found = nullptr;
+	if (safe || weapon != nullptr)
+	{
+		PathNode *from = nullptr;
+		if (RA3Pathfinder::ra3SeedCursorOn())
+		{
+			RA3Path::of(m_path)->ra3UpdateSeedCursor( *obj->getPosition() );
+			from = RA3Path::of(m_path)->ra3SeedCursorNode();
+		}
+		else
+			ra3PathLeft( m_path, *obj->getPosition(), &from );
+		pf->ra3TakePartial();
+		const RA3AsAsked asAsked( *this, TRUE );
+		pf->setIgnoreObstacleID( getIgnoredObstacleID() );
+		pf->ra3SetSeed( m_path, from );
+		if (safe)
+			found = pathServices->findSafePath( obj, getPathfindLocoProps(), obj->getPosition(), &away[0], &away[1], radius );
+		else
+		{
+			// (6B4830 copies the request: +0x44) the weapon it was asked for with, not the one it has by now. GGC_RA3_REQUEST_WEAPON_OLD=1: that, as before
+			if (ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_REQUEST_WEAPON_OLD") ))
+				pf->ra3SetAskedWeapon( m_ra3PathWeapon );
+			found = pathServices->findAttackPath( obj, getPathfindLocoProps(), obj->getPosition(), victim, &goal, weapon );
+			pf->ra3SetAskedWeapon( nullptr );
+		}
+		pf->ra3SetSeed( nullptr, nullptr );
+		pf->setIgnoreObstacleID( INVALID_ID );
+	}
+	if (found != nullptr && found->getFirstNode() == nullptr)
+	{
+		deleteInstance( found );
+		found = nullptr;
+	}
+	m_blockedFrames = 0;
+	if (found != nullptr)
+	{
+		const LocoGoalType goalBefore = m_locomotorGoalType;
+		const Coord3D goalDataBefore = m_locomotorGoalData;
+		destroyPath();
+		m_path = found;
+		if (safe)
+		{
+			m_isSafePath = TRUE;
+			m_requestedDestination = goal;
+			ra3NoteSafePath( away, radius );
+		}
+		else
+		{
+			m_isAttackPath = TRUE;
+			m_ra3PathVictim = victimID;
+			ra3NoteAttackPath( goal );
+		}
+		RA3Path::of(m_path)->ra3ResetCursor();
+		RA3Path::of(m_path)->ra3UpdateCursor( *obj->getPosition(), TRUE );
+		if (m_ra3CurLocomotor != nullptr)
+			m_ra3CurLocomotor->ra3NewPath( obj, m_path );
+		if (RA3Path::of(m_path)->ra3Curved())
+		{
+			RA3Path::of(m_path)->ra3ResetCursor();
+			RA3Path::of(m_path)->ra3UpdateCursor( *obj->getPosition(), TRUE );
+			if (m_ra3Mover != nullptr)
+				m_ra3Mover->ra3TakeCursor( m_path );
+		}
+		// (70D310, E1) it is the very path it has: what the locomotor makes for (AI vt+604) is not touched, as in computePath
+		if (ra3RequestStepsOn())
+		{
+			m_locomotorGoalType = goalBefore;
+			m_locomotorGoalData = goalDataBefore;
+		}
+		else
+			setLocomotorGoalPositionOnPath();
+	}
+	if (RA3Push::logs( obj ))
+		fprintf( stderr, safe ? "[yield] f%u %u %s: a safe path made longer toward %.0f %.0f: %s%s\n" : "[yield] f%u %u %s: an attack's path made longer toward %.0f %.0f: %s%s\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), goal.x, goal.y, found != nullptr ? "a path" : "none", m_ra3PathPartial ? " (partial)" : "" );
+	m_ra3Push.blockCount = 0;
+	m_ra3Push.blockedMark = FALSE;
+	if (ra3AsksRoom())
+		pf->moveAllies( obj, m_path );
+	if (!m_ra3PathPartial && m_path->getLastNode() != nullptr)
+		pf->updateGoalOfOrder( obj, m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer() );
 }
 
 Bool RA3AIUpdateInterface::ra3Cursor600On() const
@@ -849,6 +1058,7 @@ void RA3AIUpdateInterface::ra3MaybeExtendPath( Bool fromCursor )
 	m_requestedDestination = m_ra3ExtendGoal;
 	m_waitingForPath = TRUE;
 	m_ra3Extending = TRUE;
+	ra3NoteRequest( FALSE );
 	if (!TheAI->pathfinder()->queueForPath(getObject()->getID()))
 	{
 		m_waitingForPath = FALSE;
@@ -1231,14 +1441,18 @@ Bool RA3AIUpdateInterface::ra3GetTurretRotAndPitchBySlotId(Int slotId, Real *ang
 /// target (RA3TurretAI::ra3OwnTarget), when it is not the victim the round's fireIndependentWeapons has just had: the independent
 /// slots' way, let through for that turret's slot ID alone (ra3SlotAimPasses: its turret aimed at it). STAND-IN: a slot that is
 /// not independent (the current weapon's group) does not fire at its turret's own target
-void RA3AIUpdateInterface::ra3FireSlotTurretsOwn( Int onlySlot )
+void RA3AIUpdateInterface::ra3FireSlotTurretsOwn( Int onlySlot, Bool othersRan )
 {
+	// (7AD200, 6DBF80; E1) what its turret has, given or picked. GGC_RA3_SLOT_OWN_ASKS_OLD=1: its own pick alone
+	const Bool whateverItHas = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SLOT_OWN_ASKS_OLD"));
 	if (!RA3TurretAI::ra3ScanOn() || !RA3TurretAI::ra3SlotTurretsOn())
 		return;
 	Object *obj = getObject();
 	if (RA3WeaponSet::of(obj).getIndependentSlots() == 0)
 		return;
-	const Object *had = obj->testStatus(OBJECT_STATUS_IS_ATTACKING) ? getCurrentVictim() : nullptr;
+	// (that round was for the place, when it attacks one)
+	const Bool atPlace = whateverItHas && getStateMachine() != nullptr && getStateMachine()->getGoalObject() == nullptr && getAIStateType() == AI_ATTACK_POSITION;
+	const Object *had = othersRan && !atPlace && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) ? getCurrentVictim() : nullptr;
 	const Bool multiOn = rauMultiTurretOn(obj);
 	for (int t = 0; t < MAX_TURRETS; ++t)
 	{
@@ -1261,8 +1475,11 @@ void RA3AIUpdateInterface::ra3FireSlotTurretsOwn( Int onlySlot )
 		}
 		if (slotId <= 0 || (onlySlot != 0 && slotId != onlySlot))
 			continue;
-		Object *own = RA3TurretAI::of(m_turretAI[t])->ra3OwnTarget();
-		if (own == nullptr || own == had)
+		Object *own = nullptr;
+		Coord3D place;
+		if (!whateverItHas || m_turretAI[t]->friend_getTurretTarget(own, place, FALSE) != TARGET_OBJECT)
+			own = RA3TurretAI::of(m_turretAI[t])->ra3OwnTarget();
+		if (own == nullptr || own->isEffectivelyDead() || own == had)
 			continue;
 		if (!RA3TurretAI::of(m_turretAI[t])->ra3AllowsFireInAbility())
 			continue;
@@ -1727,6 +1944,7 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 		return UPDATE_SLEEP_NONE;
 	}
 
+	RA3Push::countBlocked(getObject());	// (7DCFD0's start)
 	if (ra3MoverImmobileHolds(getObject(), m_locomotorGoalType == ANGLE))
 	{
 		if (m_locomotorGoalType == NONE && m_ra3Mover != nullptr && RA3Mover::h0ClearOn(getObject()) && !RA3Mover::h0ClearNowOn(getObject()))
@@ -1785,10 +2003,7 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 						if (RA3BridgeBuilderBehavior::buildsBridges() && RA3Pathfinder::ra3Rules4Game() && !RA3Pathfinder::ra3UnitLayerOld() &&
 							RA3Mover::handles(getObject(), m_ra3CurLocomotor))
 							RA3Pathfinder::get()->ra3DirectLayer(getObject());
-						Real speed = m_desiredSpeed;
-						Real myMaxSpeed = m_ra3CurLocomotor->getMaxSpeedForCondition(getObject()->getBodyModule()->getDamageState());
-						if (speed == FAST_AS_POSSIBLE || speed > myMaxSpeed)
-							speed = myMaxSpeed;
+						const Real speed = ra3SpeedWanted();
 						// (7DCFD0's cases 2 and 4) straight there by the same step, the whole way in space left
 						const Coord3D *at = getObject()->getPosition();
 						const Real gx = at->x - m_locomotorGoalData.x, gy = at->y - m_locomotorGoalData.y, gz = at->z - m_locomotorGoalData.z;
@@ -2465,7 +2680,7 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 			AICommandParms parms(AICMD_NO_COMMAND, CMD_FROM_AI);
 			m_ra3Stored.reconstitute(parms);
 			// (76D5D0: backwards again if its locomotor is going backwards now)
-			const Bool reversing = m_ra3ReverseMove;
+			const Bool reversing = !ra3GivesBackwards() && m_ra3ReverseMove;
 			if (ra3StoredLog())
 				fprintf(stderr, "[ra3stored] frame %u object %u: command %d given back\n", TheGameLogic->getFrame(),
 					(unsigned)getObject()->getID(), (int)parms.m_cmd);
@@ -2896,6 +3111,7 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 			// (7A9870 -> 7A9510, E1) the last one it asked for, whether anything still waits for it or not. GGC_RA3_SAFE_WAIT_OLD=1: only then
 			if (ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_SAFE_WAIT_OLD") ))
 				m_waitingForPath = TRUE;
+			ra3NoteRequest( TRUE );	// (7A9510 makes the request now)
 			TheAI->pathfinder()->queueForPath(getObject()->getID());
 			setQueueForPathTime(0);
 		}
@@ -3162,7 +3378,7 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 			if (RA3Pathfinder::ra3E1R4(getObject())) {
 				if (m_path != nullptr) {
 					m_path->setBlockedByAlly(TRUE);
-					if (!getObject()->isKindOf(KINDOF_NO_COLLIDE))
+					if (ra3AsksRoom())
 						TheAI->pathfinder()->moveAllies(getObject(), m_path);
 				}
 			} else
@@ -3174,6 +3390,7 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 	}
 
 	Path *theNewPath = nullptr;
+	RA3AsAsked ra3AsAsked( *this, m_ra3Extending );
 	TheAI->pathfinder()->setIgnoreObstacleID( getIgnoredObstacleID() );
 	Bool ra3Partial = FALSE;	// OpenCNC (P0-5 path cap): the new path is partial
 	Bool ra3HierCut = FALSE;	// (round 25 C b4) its hierarchical search was cut (RA3Pathfinder::ra3TakeHierCut)
@@ -3191,8 +3408,7 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 	// (e4_r28; IDA round 28 B 8.8, 28.2.2, E1 + E2: 786940 -> 6B3360) a unit blocked before (AI+400: the push's blockCount
 	// > 0) with a path in hand asks with req+56 = 1: this request's line tests (the line query below and the optimizer's)
 	// look at moving friends too (69BBF0's ctx+17: one not at its goal cell, not still moving, within 2 s, by 0x20); a
-	// first path, an extend (6B4830) and a giving way (6B4CF0) with 0. STAND-INs: the path in hand as computePath begins;
-	// 786940's region test (Pack_call440) taken as passed (its other branch, 6B3250 with AI+400 > 0 alone: not mapped).
+	// first path, an extend (6B4830) and a giving way (6B4CF0) with 0.
 	// GGC_RA3_LINE_MOVING_OLD=1: never, as before
 	struct RA3LineMovingScope
 	{
@@ -3203,7 +3419,7 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 	// (786940, E1) without one in hand it is 1 too when the goal's cell is not one to stand on (69BB70 -> 6B3250); and 786940's own line
 	// query has none of it (68B140's arg 5 is 0). GGC_RA3_LINE56_OLD=1: only with a path in hand, the line query too, as before
 	const Bool ra3Line56New = ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_LINE56_OLD") );
-	Bool ra3LineMoving = ra3E1 && !RA3Pathfinder::ra3LineMovingOld() && !m_ra3Extending && m_ra3Push.blockCount > 0;
+	Bool ra3LineMoving = ra3E1 && !RA3Pathfinder::ra3LineMovingOld() && !m_ra3Extending && ra3AskedHeldUp();
 	if (ra3LineMoving && !ra3HadPath)
 		ra3LineMoving = ra3Line56New && !RA3Pathfinder::get()->ra3MoverCellPassable(getObject(), *destination,
 			(Int)TheTerrainLogic->getLayerForDestination(destination), RA3Pathfinder::get()->ra3SurfMask(getObject()));
@@ -3316,7 +3532,7 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 			RA3LineMovingScope ra3LineScope( ra3Line56New ? INVALID_ID : RA3Pathfinder::get()->ra3LineMovingId() );
 			return RA3Pathfinder::get()->ra3LineQuery(getObject(), *getObject()->getPosition(), originalDestination, flags, FALSE, &passed);
 		};
-		if (ra3Line == RA3_LINE_OFFMAP || (ra3Line == RA3_LINE_QUERY && ra3LineGoes())) {
+		if (ra3Line == RA3_LINE_OFFMAP || (ra3Line == RA3_LINE_QUERY && !m_ra3LineRefused && ra3LineGoes())) {
 			// (7866A0's head, E1) the path in hand ends there already (within 0.5, in 3-D): it stays as it is, nothing is delivered (no new
 			// curve, no scan, AI+0x184, +0x190 and +0x43A as they are). GGC_RA3_SAMEPATH_KEEP_OLD=1: made anew, as before
 			if (ra3Held != nullptr && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_SAMEPATH_KEEP_OLD") ) && ra3LeadsTo( ra3Held, destination ))
@@ -3333,12 +3549,19 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 			ra3Straight = TRUE;
 			// the straight path (computeQuickPath's two nodes), handed over below as the others are (the curve, the goal
 			// on the path, the scan: 70D310)
-			theNewPath = Path::create();
-			theNewPath->prependNode( destination, LAYER_GROUND );
-			Coord3D from = *getObject()->getPosition();
-			from.z = destination->z;
-			theNewPath->prependNode( &from, getObject()->getLayer() );
-			theNewPath->getFirstNode()->setNextOptimized(theNewPath->getFirstNode()->getNext());
+			// (7866A0, E1: KindOf AIRCRAFT and not PROJECTILE -> 6A56E0) an aircraft that rolls goes round the tall buildings on its way as one
+			// that flies. GGC_RA3_STRAIGHT_AIRCRAFT_OLD=1: straight through, as before
+			if (getObject()->isKindOf( KINDOF_AIRCRAFT ) && !getObject()->isKindOf( KINDOF_PROJECTILE ) && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_AIRCRAFT_OLD") ))
+				theNewPath = TheAI->pathfinder()->getAircraftPath( getObject(), destination );
+			else
+			{
+				theNewPath = Path::create();
+				theNewPath->prependNode( destination, LAYER_GROUND );
+				Coord3D from = *getObject()->getPosition();
+				from.z = destination->z;
+				theNewPath->prependNode( &from, getObject()->getLayer() );
+				theNewPath->getFirstNode()->setNextOptimized(theNewPath->getFirstNode()->getNext());
+			}
 			theNewPath->setBlockedByAlly(passed || ai1084);
 			if (RA3Push::logs(getObject()))
 				fprintf(stderr, "[yield] f%u %u %s: line query 0x%X through%s\n", TheGameLogic->getFrame(),
@@ -3346,7 +3569,9 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 					(passed || ai1084) ? ", flagged" : "");
 		}
 	}
-	else if (!m_isFinalGoal && TheAI->pathfinder()->isLinePassable( getObject(), surfaces,
+	// (786940, E1) its layer or the goal's 2 to 15: never straight there, the search alone, whatever the way is for. Ours asked our cells of 10, which
+	// this game has none of, and they answer yes: a way to shoot from went off the bridge's side. GGC_RA3_BRIDGE_STRAIGHT_OLD=1: so, as before
+	else if (!(ra3LineNew && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_BRIDGE_STRAIGHT_OLD") )) && !m_isFinalGoal && TheAI->pathfinder()->isLinePassable( getObject(), surfaces,
 			getObject()->getLayer(), *getObject()->getPosition(), originalDestination, false, true)) {
 		ra3DropHeld();	// (P-D (4) EMPTYPATH)
 		return computeQuickPath(destination);
@@ -3426,12 +3651,12 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 		// (23, GGC_RA3_PATCH_SEARCH_OLD; 786940, E1) held up before (AI+400) with a path in hand, and the goal's cell one it can be on (69BB70):
 		// the way back onto that path (6B3360, type 5) in place of a new one; none: the path stays (70D310)
 		Path *const inHand = m_path != nullptr ? m_path : ra3Held;
-		const Bool patch = RA3Pathfinder::ra3PatchSearchOn() && !m_ra3Extending && m_ra3Push.blockCount > 0 && inHand != nullptr
+		const Bool patch = RA3Pathfinder::ra3PatchSearchOn() && !m_ra3Extending && ra3AskedHeldUp() && inHand != nullptr
 			&& RA3Pathfinder::get()->ra3MoverCellPassable(getObject(), *destination, (Int)destinationLayer, RA3Pathfinder::get()->ra3SurfMask(getObject()));
 		RA3Pathfinder::get()->ra3SetAllyCostMode(TRUE);
 		RA3Pathfinder::get()->ra3SetWantPartial(TRUE);
 		Path *grid = patch ? RA3Pathfinder::get()->ra3G20Patch(getObject(), m_ra3LocomotorSet.getValidSurfaces(), inHand)
-			: pathServices->findPath(getObject(), m_ra3LocomotorSet, getObject()->getPosition(), destination);
+			: pathServices->findPath(getObject(), m_ra3LocomotorSet, ra3PathFrom(), destination);
 		RA3Pathfinder::get()->ra3SetWantPartial(FALSE);
 		RA3Pathfinder::get()->ra3SetAllyCostMode(FALSE);
 		const Bool gridPartial = RA3Pathfinder::get()->ra3TakePartial();
@@ -3681,6 +3906,7 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 		}
 	}
 	TheAI->pathfinder()->setIgnoreObstacleID( INVALID_ID );
+	ra3AsAsked.end();
 	// OpenCNC (diagnosis, 2026-11-04): GGC_PATH_LOG=<object ID>: each path computePath gives that unit, with the layer of
 	// each node ("[pathlog]"); only prints
 	static const UnsignedInt s_pathLogId = getenv("GGC_PATH_LOG") ? (UnsignedInt)atoi(getenv("GGC_PATH_LOG")) : 0u;
@@ -3705,9 +3931,13 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 		fprintf(stderr, "\n");
 	}
 	if (theNewPath) {
+		const LocoGoalType ra3GoalBefore = m_locomotorGoalType;
+		const Coord3D ra3GoalDataBefore = m_locomotorGoalData;
 		// destroy previous path
 		destroyPath();
 		m_path = theNewPath;
+		if (!m_ra3Extending)
+			ra3NotePathRequest();
 		// (the four-switch package B; r32 B R32-08 4: 6B4830) an extend's path: its cursor the head, t 0, then 69D770 with the
 		// unit's position (no speed: no 600 rule)
 		if (m_ra3Extending && RA3Pathfinder::ra3SeedCursorOn() && ra3E1)
@@ -3755,6 +3985,15 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 		m_ra3PathPartial = ra3Partial;
 		m_ra3PathFromSearch = ra3Partial && ra3FromSearch;	// (push E change 1: its extend is seeded)
 		m_ra3ExtendNow = ra3Partial && ra3HierCut;	// (round 25 C b4)
+		// (70D950 -> 6B4830, E1) one that waits in ring 1 gets the path longer that it has when its turn comes, a new one too, be it whole or not.
+		// GGC_RA3_RING_ANY_PATH_OLD=1: a new path takes it out, as before
+		if (RA3Pathfinder::ra3ExtendRingOn() && RA3Pathfinder::get()->ra3InRing1( getObject()->getID() )
+			&& ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_RING_ANY_PATH_OLD") ))
+		{
+			m_ra3ExtendNow = TRUE;
+			m_ra3PathFromSearch = ra3FromSearch && ra3G20Searched;
+			m_ra3ExtendGoal = originalDestination;
+		}
 		// (e5_r29; r29 A 29.1.1 (1), E1: 6ABD90 -> 6D9200) the 20-unit route search cut: its extend in ring 1, this frame while
 		// the frame's count is under its budget, the path partial or not (6D9200 is the cut's; 6B4830 extends any path: seeded,
 		// toward this goal). Unless GGC_RA3_ROUTE_RESUME_OLD=1 (on by default in a rules-4 game since the four-switch package B;
@@ -3771,13 +4010,15 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 			m_ra3ExtendGoal = originalDestination;
 			m_retryPath = true;
 		}
-		if (m_ra3CurLocomotor && m_ra3CurLocomotor->isUltraAccurate()) {
+		if (m_ra3CurLocomotor && m_ra3CurLocomotor->isUltraAccurate() && !ra3ExactEndLate()) {
 			// Move exactly to the destination.  Normal ground pathfinding moves to a gridded location.
 			theNewPath->updateLastNode(&originalDestination);
 		}
 		// OpenCNC (IDA round 14, 14.4.1) Red Alert 3: a path with straight lines stops it if too sharp a step ahead
 		if (m_ra3CurLocomotor)
 			m_ra3CurLocomotor->ra3NewPath(getObject(), m_path);
+		if (!m_ra3Extending && ra3ExactEndLate())
+			ra3ExactEnd();
 		// (P-D PF-04) the curve written into the path there (the original's 6AD3A0 comes before 6B4830): an extend's cursor put
 		// on it again as 6B4830 puts it (the head, t 0, then 69D770 with the unit's position, no speed), the mover's with it
 		if (m_ra3Extending && RA3Pathfinder::ra3SeedCursorOn() && ra3E1 && RA3Path::of(m_path)->ra3Curved())
@@ -3792,7 +4033,13 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 		if (ra3Straight && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_RING2_OLD") ))
 			RA3Path::of(m_path)->ra3SetRing2Done();
 		setLocomotorGoalPositionOnPath();
- 		if( !getObject()->isKindOf(KINDOF_NO_COLLIDE))// If I don't collide with things, I don't need to tell them to get out of the way
+		// (70D310, E1) but for one made longer: 70D950 hands over the very path it has, and what the locomotor makes for (AI vt+604) is not touched
+		if (m_ra3Extending && ra3RequestStepsOn())
+		{
+			m_locomotorGoalType = ra3GoalBefore;
+			m_locomotorGoalData = ra3GoalDataBefore;
+		}
+ 		if( ra3AsksRoom())// If I don't collide with things, I don't need to tell them to get out of the way
 			TheAI->pathfinder()->moveAllies(getObject(), theNewPath);
 	} else {
 		// OpenCNC (P0-5 path cap): an extend that found none: the partial path is all there is (no more extends)
@@ -3800,6 +4047,15 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 		// for: as it was (partial, extended again)
 		if (m_ra3Extending && !ra3ExtendKeep && !ra3NoClosest)
 			m_ra3PathPartial = FALSE;
+		// (70D950 -> 70D310, E1) one that got no longer is handed over again all the same: it counts as held up by nobody (AI+0x190, +0x43A),
+		// and those on it are asked to make room once more (70CD00). GGC_RA3_EXTEND_DELIVER_OLD=1: not, as before
+		if (m_ra3Extending && m_path != nullptr && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_EXTEND_DELIVER_OLD") ))
+		{
+			m_ra3Push.blockCount = 0;
+			m_ra3Push.blockedMark = FALSE;
+			if (ra3AsksRoom())
+				TheAI->pathfinder()->moveAllies( getObject(), m_path );
+		}
 		// Keep using the old path.
  		if (m_path && m_isBlockedAndStuck) {
 			destroyPath();
@@ -3822,8 +4078,7 @@ Bool RA3AIUpdateInterface::computePath( PathfindServicesInterface *pathServices,
 			m_isBlockedAndStuck = FALSE;
 		}
 	}
-	// timestamp when the path was created
-	m_pathTimestamp = TheGameLogic->getFrame();
+	ra3StampPath( ra3Straight );
 
 	m_blockedFrames = 0;
 	m_isBlockedAndStuck = FALSE;
@@ -3948,6 +4203,16 @@ Bool RA3AIUpdateInterface::isBridgeBrokenAhead() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// STEP_PACE (7DCFD0 -> 777A40, E1) what it wants to go at (AI+76), at most what it may go at now: in reverse its share, no faster than the target whose speed
+/// it keeps to. GGC_RA3_STEP_PACE_OLD=1: neither counts here
+Real RA3AIUpdateInterface::ra3SpeedWanted() const
+{
+	const Real most = !Sage::tiberiumGame() && ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_STEP_PACE_OLD") ) ? m_ra3CurLocomotor->ra3PaceNow( getObject() )
+		: m_ra3CurLocomotor->getMaxSpeedForCondition( getObject()->getBodyModule()->getDamageState() );
+	return m_desiredSpeed == FAST_AS_POSSIBLE || m_desiredSpeed > most ? most : m_desiredSpeed;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, M2): doLocomotor's path move with Red Alert 3's mover. 7DCFD0's path case: the speed it wants (its
 	top speed at most), held down while blocked (x 0.95 a frame from the blocked speed) and let up after (from 0.3 of it,
 	x 1.4 a frame) -- Zero Hour's bump limit with the original's numbers; then Locomotor::locoUpdate_ra3Mover (7D7BA0).
@@ -3978,10 +4243,7 @@ void RA3AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 		stepBlocked = ra3Blocked;
 		blocked = ra3Blocked;
 	}
-	Real speed = m_desiredSpeed;
-	const Real myMaxSpeed = m_ra3CurLocomotor->getMaxSpeedForCondition(obj->getBodyModule()->getDamageState());
-	if (speed == FAST_AS_POSSIBLE || speed > myMaxSpeed)
-		speed = myMaxSpeed;
+	Real speed = ra3SpeedWanted();
 	if (blocked && speed > m_curMaxBlockedSpeed)
 	{
 		if (m_bumpSpeedLimit > m_curMaxBlockedSpeed)
@@ -4000,6 +4262,16 @@ void RA3AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 		}
 		if (speed > m_bumpSpeedLimit)
 			speed = m_bumpSpeedLimit;
+	}
+	switch (m_ra3Mover->portalStep(obj, m_ra3CurLocomotor, speed))
+	{
+		case RA3Mover::PORTAL_TAKEN:
+			return;
+		case RA3Mover::PORTAL_ENDS:
+			destroyPath();
+			return;
+		default:
+			break;
 	}
 	// OpenCNC (Red Alert 3, bridges, commit 3): the layer from the path, as Generals' path follower takes it (doLocomotor:
 	// Path::computePointOnPath, then Pathfinder::updateLayer, which this case does not reach): the bridge layer of the
@@ -4085,7 +4357,7 @@ void RA3AIUpdateInterface::ra3SetDetourPath(Path *path)
 	// partial end for good (game_soviet's Conscript 991, e6b4). Rules 4; GGC_RA3_DETOUR_KEEP_PARTIAL_OLD=1: cleared, as before
 	const Bool keepPartial = RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_DETOUR_KEEP_PARTIAL_OLD")
 		&& GGC_LOGIC_ENV("GGC_RA3_DETOUR_KEEP_PARTIAL_OLD")[0] == '1');
-	const Bool wasPartial = m_ra3PathPartial, wasFromSearch = m_ra3PathFromSearch;
+	const Bool wasPartial = m_ra3PathPartial, wasFromSearch = m_ra3PathFromSearch, wasOfAttack = m_ra3PathOfAttack, wasOfSafe = m_ra3PathOfSafe;
 	const Coord3D extendGoal = m_ra3ExtendGoal;
 	destroyPath();
 	m_path = path;
@@ -4093,6 +4365,8 @@ void RA3AIUpdateInterface::ra3SetDetourPath(Path *path)
 	{
 		m_ra3PathPartial = wasPartial;
 		m_ra3PathFromSearch = wasFromSearch;
+		m_ra3PathOfAttack = wasOfAttack;
+		m_ra3PathOfSafe = wasOfSafe;
 		m_ra3ExtendGoal = extendGoal;
 	}
 	if (keepFlag)
@@ -4102,7 +4376,7 @@ void RA3AIUpdateInterface::ra3SetDetourPath(Path *path)
 	setLocomotorGoalPositionOnPath();
 	m_blockedFrames = 0;
 	// (70CD00 on the new path too, round 18: the scan, behind its blocked-by-an-ally gate)
-	if (!getObject()->isKindOf(KINDOF_NO_COLLIDE))
+	if (ra3AsksRoom())
 		TheAI->pathfinder()->moveAllies(getObject(), m_path);
 }
 
@@ -4217,6 +4491,16 @@ void RA3AIUpdateInterface::ra3StoreCommand()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// TRUE: done here, nothing after the order
+Bool RA3AIUpdateInterface::ra3GivesBackwards()
+{
+	if (!ra3OneSlotOn() || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_GIVEBACK_REVERSE_OLD") ))
+		return FALSE;
+	if (m_ra3StoredBackwards)
+		RA3WeaponStatuses::set( getObject(), "NEXT_MOVE_IS_REVERSE", TRUE );
+	return TRUE;
+}
+
 void RA3AIUpdateInterface::ra3RestoreStoredCommand()
 {
 	// OpenCNC (rules 4, F-21c; 773E10 -> 76D5D0 only with AI+0x3D0 set: 76D500 copies it over the stored slot, whatever was
@@ -4226,6 +4510,7 @@ void RA3AIUpdateInterface::ra3RestoreStoredCommand()
 		if (!m_ra3Has976)
 			return;
 		m_ra3Stored = m_ra3Kept976;
+		m_ra3StoredBackwards = m_ra3ReverseMove;
 		m_ra3Has976 = FALSE;
 		m_ra3HasStored = TRUE;
 		m_ra3KeptWhileIgnoring = FALSE;
@@ -4570,7 +4855,7 @@ Bool RA3AIUpdateInterface::ra3GiveStoredNow()
 		return FALSE;
 	AICommandParms parms(AICMD_NO_COMMAND, CMD_FROM_AI);
 	m_ra3Stored.reconstitute(parms);
-	const Bool reversing = m_ra3ReverseMove;
+	const Bool reversing = !ra3GivesBackwards() && m_ra3ReverseMove;
 	if (ra3StoredLog())
 		fprintf(stderr, "[ra3stored] frame %u object %u: command %d given back at once (the switch's or the ability's frame)\n",
 			TheGameLogic->getFrame(), (unsigned)me->getID(), (int)parms.m_cmd);
@@ -5415,8 +5700,6 @@ void RA3AIUpdateInterface::ra3RunFireRound( Bool slotBySlot )
 			for (Int t = 0; t < MAX_TURRETS && !obj->isEffectivelyDead(); ++t)
 				if (turnedNow >> t & 1)
 				{
-					if (ra3ShotsGo())
-						RA3TurretAI::of(m_turretAI[t])->ra3NoteSlotShot();
 					RA3TurretAI::of(m_turretAI[t])->ra3AskNow();
 				}
 			if (obj->isEffectivelyDead())
@@ -5433,8 +5716,11 @@ void RA3AIUpdateInterface::ra3RunFireRound( Bool slotBySlot )
 			fireOthers();
 			RA3WeaponSet::s_ra3OnlyGroup = -1;
 		}
-		if (id != 0 && indep && !obj->isEffectivelyDead())
-			ra3FireSlotTurretsOwn(id);
+		// SLOT_OWN_ASKS (7AD3C0, E1): one whose turret has just had its step asks for its target, whatever the AI had in its own step
+		const Bool asksItself = turnedNow != 0 && !ra3InFlightNow() && !RA3LiftObjectUpdate::isCrashingAirborne(obj) && rauMultiTurretOn(obj) &&
+			RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SLOT_OWN_ASKS_OLD"));
+		if (id != 0 && ( indep || asksItself ) && !obj->isEffectivelyDead())
+			ra3FireSlotTurretsOwn(id, indep);
 	}
 	if (slotBySlot)
 	{
@@ -5811,9 +6097,10 @@ Bool RA3AIUpdateInterface::ra3Ai1084() const
 /** OpenCNC (rules 4, E199 12-07, the 12-07 order's 8d, DISABLED_CMD_KEEP; GGC_RA3_DISABLED_CMD_KEEP_OLD) TRUE: aiDoCommand keeps this
 	command in the one slot, not run (787500 -> 6EFEA0: the object has a disabled type its AI module does not process, 6DEDC0's subset
 	test against the module's mask, vt+8; R48-A2 / R48A-16, E2: 0x8 HELD for the AI family; ours getDisabledTypesToProcess). Not with
-	GGC_RA3_STORED_ONESLOT_OLD=1 (no slot of the original's), not for one dead, nor a command with a path object (the slot keeps none:
-	STAND-IN, run as before), nor an ability's approach (the original's ability machine, no command), nor a module's command with
-	GGC_RA3_MODULE_CMD_STORE_OLD=1 (as the 77 / 93 slot) */
+	GGC_RA3_STORED_ONESLOT_OLD=1 (no slot of the original's), not for one dead,
+	nor an ability's approach (the original's ability machine, no command), nor a module's command with
+	GGC_RA3_MODULE_CMD_STORE_OLD=1 (as the 77 / 93 slot). (An order can have a path of its own, +0x50, which the slot keeps too: 830220. None is
+	given one, and none of 787500's cases reads it, E1.) 787500 also puts status 167 on one with 168: only state 68's child of a ship does (7EF4B0) */
 // (rules 4, E226 12-11, the third cycle's L2; R49-24 (b), r49_result_C 1 (b): 787500's entry vt+0x29C = 755AF0 refuses a dying object
 // (+0x471 bit 0) before the slot, 787527 -> 787D42; one kept is refused again when 7DA034 gives it, the slot -1, E1 + E2) "not for one dead"
 // here and update()'s pending branch's "not given to one dead" are the original's: settled
@@ -5822,7 +6109,7 @@ Bool RA3AIUpdateInterface::ra3DisabledKeeps( const Object *obj, const DisabledMa
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DISABLED_CMD_KEEP_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || !RA3AIUpdateInterface::ra3OneSlotOn())
 		return FALSE;
-	if (obj == nullptr || obj->isEffectivelyDead() || parms->m_path != nullptr)
+	if (obj == nullptr || obj->isEffectivelyDead())
 		return FALSE;
 	DisabledMaskType dis = obj->getDisabledFlags();
 	// (GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1's way; E199 phase B: e199dg1 / dg2, debris_t22g2 and ai_combat_assign) our knock-down's lying (ShockEffect: PARALYZED till it
@@ -6023,8 +6310,8 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// IGNORE_AI_COMMAND (77: Object+136 0x2000, counted from Object+128 bit 0; ours: RA3SpiderHoleUpdate's, a Tank Bounty
 	// Hunter in its hole with a vehicle on top of it) or IS_LEAVING_FACTORY (93: Object+136 0x20000000; nothing of ours
 	// sets it), a command is not run: it only becomes its current one (AI+784; the last one wins), given back by a toggle
-	// with RECONSTITUTE_STORED_COMMAND (RA3ToggleAbilityUpdate: out of the hole). Not here: the original's exception
-	// (its command 45 with +68 above 0: which of ours is not known; our abilities' buttons are let through), nor its
+	// with RECONSTITUTE_STORED_COMMAND (RA3ToggleAbilityUpdate: out of the hole). The original's exception, its
+	// command 45 with +68 above 0 (busy for so many frames: 71B640), runs all the same: ra3BusyFor, which does not come here. Not here its
 	// disabled bits (ours refuse a command, isAllowedToRespondToAiCommands). GGC_RA3_DIG_KEEP_ORDER_OLD=1: run, as before
 	// (rules 4, E199 12-07, 8d: those disabled bits are kept now, below the 77 / 93 slot: ra3DisabledKeeps; ours never refused them,
 	// isAllowedToRespondToAiCommands does not look. GGC_RA3_DISABLED_CMD_KEEP_OLD=1: run, as before)
@@ -6063,20 +6350,18 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			  !(GGC_LOGIC_ENV("GGC_RA3_MODULE_CMD_STORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_MODULE_CMD_STORE_OLD")[0] == '1');
 			if ((!RA3Orders::givingModuleOrder() || ra3ModuleKept) && ra3OneSlotOn())
 			{
-				m_ra3HasStored = parms->m_path == nullptr;	// (a path object is not kept: none then)
-				if (m_ra3HasStored)
-					m_ra3Stored.store(*parms);
-				m_ra3RestorePending = m_ra3HasStored;
+				m_ra3HasStored = TRUE;
+				m_ra3Stored.store(*parms);
+				m_ra3RestorePending = TRUE;
 				m_ra3KeptWhileIgnoring = FALSE;
 				m_ra3KeptPower = nullptr;
 				wakeUpNow();
 			}
 			else if (!RA3Orders::givingModuleOrder())
 			{
-				m_ra3HasCurrent = parms->m_path == nullptr;
-				if (m_ra3HasCurrent)
-					m_ra3Current.store(*parms);
-				m_ra3CurrentPending = m_ra3HasCurrent;	// (rules 4, S-A4b) not run yet
+				m_ra3HasCurrent = TRUE;
+				m_ra3Current.store(*parms);
+				m_ra3CurrentPending = TRUE;	// (rules 4, S-A4b) not run yet
 				m_ra3HasStored = FALSE;
 				m_ra3RestorePending = FALSE;
 				m_ra3KeptWhileIgnoring = TRUE;	// (the BUSY package, B3: ra3GiveKeptCommand)
@@ -6089,7 +6374,7 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		}
 		// (787500, E1, before 6EFC50 and its switch) any order that comes while the root machine is in its own update (+121), or while the
 		// next node of its path is a special one, waits in the slot; 7D9F10 gives it (update()'s pending branch)
-		if (ra3KeepsForNow() && parms->m_path == nullptr)
+		if (ra3KeepsForNow())
 		{
 			m_ra3HasStored = TRUE;
 			m_ra3Stored.store(*parms);
@@ -6183,9 +6468,8 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	if (ra3StoredCommandsOn() && RA3StateMachine::usedFor(getObject()) && (!ra3ByModule || (ra3ModuleLastOn() && ra3IsCommand())) &&
 	    parms->m_cmd != AICMD_COMMANDBUTTON && parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ && !ra3SlotKept)
 	{
-		m_ra3HasCurrent = parms->m_path == nullptr;	// (a path object is not kept: it may be gone by then)
-		if (m_ra3HasCurrent)
-			m_ra3Current.store(*parms);
+		m_ra3HasCurrent = TRUE;
+		m_ra3Current.store(*parms);
 		// OpenCNC (rules 4, F-21c corrected; GB-5; R39-03 (a), E3: t22d-2 / t22c, every working miner's last = 9, dupt 10, from its
 		// birth, given back with no point and no target) 787500 keeps an exit path (10) in AI+0x370 as a plain path (9), with no
 		// point, path or target. GGC_RA3_STORED_ONESLOT_OLD=1: as it came, as before
@@ -6958,7 +7242,7 @@ Bool RA3AIUpdateInterface::ra3FindMoveAwayPath()
 		&& !(GGC_LOGIC_ENV("GGC_RA3_MOVEAWAY_CLAIM_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVEAWAY_CLAIM_OLD")[0] == '1'))
 		RA3Pathfinder::get()->updateGoalOfOrder(getObject(), m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer());
 	wakeUpNow();
-	if (!getObject()->isKindOf(KINDOF_NO_COLLIDE))
+	if (ra3AsksRoom())
 		TheAI->pathfinder()->moveAllies(getObject(), m_path);
 	return TRUE;
 }

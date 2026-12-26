@@ -184,9 +184,12 @@ Real RA3DamageNugget::estimate(const RA3WeaponHitContext &hit, const Object *vic
 	return victim->estimateDamage(info);
 }
 
+/// 7147A0, 776950 (E1): each damage nugget of its warhead, whether that one takes the victim or not (the original's, kept).
+/// GGC_RA3_EXPECT_ALL_OLD=1: only those that take it
 void RA3DamageNugget::expect(const RA3WeaponHitContext &hit, const Object *victim, ObjectID shot) const
 {
-	RA3ActiveBody *body = takes(hit, victim) ? RA3ActiveBody::ra3Of(victim) : nullptr;
+	const Bool all = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_EXPECT_ALL_OLD"));
+	RA3ActiveBody *body = all || takes(hit, victim) ? RA3ActiveBody::ra3Of(victim) : nullptr;
 	if (body == nullptr)
 		return;
 	Object *source = TheGameLogic->findObjectByID(hit.sourceID);
@@ -313,7 +316,7 @@ void RA3DamageNugget::inflict(const RA3WeaponHitContext &hit, Object *victim, Re
 		hitAt = *victim->getPosition();
 	else if (hit.impactPos)
 		hitAt = *hit.impactPos;
-	RA3DamageWeaponScope weaponScope(hit.weapon);
+	RA3DamageWeaponScope weaponScope(hit.weapon, hit.fired(), &damageInfo);
 	RA3DamageHitScope ra3HitFX(damageFXType);
 	Coord3D shownAt;
 	shownAt.zero();
@@ -396,8 +399,9 @@ void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real 
 	// (R11.2 (4)) the first DamageScalarDetails that takes it (the original: 0x75B330); GGC_RA3_SCALAR_OLD=1: all
 	// that take it, one after the other
 	const Bool scalarOld = GGC_LOGIC_ENV("GGC_RA3_SCALAR_OLD") && GGC_LOGIC_ENV("GGC_RA3_SCALAR_OLD")[0] == '1';
+	const Object *const asked = scalarsAsk(hit, victim);
 	for (const RA3DamageScalar &d : m_scalars)
-		if (d.filter.matches(victim, source))
+		if (asked == nullptr || d.filter.matches(asked, source))
 		{
 			// (rules 4, E153 12-05, package 9B: ARP-8) the Scalar as the data holds it (the compiled n x 0.01f, 75B330's);
 			// GGC_RA3_RAWPCT_SCALAR_OLD=1: the percent read back, as before
@@ -562,6 +566,7 @@ void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		ways.maxHeight = m_maxHeight;
 		ways.maxHeightAboveTerrain = m_maxHeightAboveTerrain;
 		ways.shieldOwner = ways.radiusNew ? shieldOwnerOf(hit) : nullptr;
+		ways.bridgesToo = m_radiusAffectsBridges;
 	}
 	const Bool largeBlast = rules4 && blastRadius > 20.0f && m_arc >= 0.99f * 360.0f && ways.shieldOwner == nullptr;
 	forEachVictim(hit, m_radius, m_specialObjectFilter, m_arc, m_arcInverted,

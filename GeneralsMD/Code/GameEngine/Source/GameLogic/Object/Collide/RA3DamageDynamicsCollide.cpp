@@ -23,12 +23,17 @@
 
 #include "GameLogic/Module/RA3DamageDynamicsCollide.h"
 #include "Common/INI.h"
+#include "Common/LogicSwitch.h"
+#include "Common/ModelState.h"
+#include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
+#include "GameClient/Drawable.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/PartitionManager.h"
 #include <algorithm>
 
@@ -64,6 +69,40 @@ RA3DamageDynamicsCollide::RA3DamageDynamicsCollide(Thing *thing, const ModuleDat
 
 RA3DamageDynamicsCollide::~RA3DamageDynamicsCollide() {}
 
+/** Uprising's 7E8CB0 (E2), only while its dynamics run, and not against another one whose do. With OnlyKillOwnerWhenTriggered it dies, by the nugget's
+	* types, and nothing else is hurt. Else what it hits, if it hits a thing: a SIMPLE_OBJECT_PROP that a contact would knock off (EnableDynamicsCollide, not
+	* bouncing yet) is killed by those types; any other takes the damage. Not here: its share of it, how hard it hits of MaxMagnitude (the rigid body's own
+	* number, the contact's +36, which ours has not: all of it); more than one nugget (the importer takes the first; a campaign map alone has four).
+	* GGC_RAU_DYNAMICS_DAMAGE_OLD=1: both hurt, and one thrown by a shock wave hurts what is round it */
+void RA3DamageDynamicsCollide::hitWith(const RA3DamageDynamicsCollideModuleData &nugget, Object *other)
+{
+	Object *obj = getObject();
+	if (!RA3WeaponStatuses::isOn(obj, "DYNAMICS_SIMULATION_ACTIVE") || (other != nullptr && RA3WeaponStatuses::isOn(other, "DYNAMICS_SIMULATION_ACTIVE")))
+		return;
+	if (nugget.m_killSelfOnImpact)
+	{
+		obj->kill(nugget.m_damageType, nugget.m_deathType);
+		return;
+	}
+	if (other == nullptr || other->isEffectivelyDead())
+		return;
+	static const Int s_bouncing = ModelConditionFlags::getSingleBitFromName("EXPLODED_BOUNCING");
+	static const NameKeyType s_knockedOff = NAMEKEY("RA3EnableDynamicsCollide");
+	const Drawable *draw = other->getDrawable();
+	const Bool bounces = s_bouncing >= 0 && draw != nullptr && draw->getModelConditionFlags().test((ModelConditionFlagType)s_bouncing);
+	if (RA3GameObjectTemplate::isNamedKindOf(other->getTemplate(), "SIMPLE_OBJECT_PROP") && !bounces && other->findUpdateModule(s_knockedOff) != nullptr)
+	{
+		other->kill(nugget.m_damageType, nugget.m_deathType);
+		return;
+	}
+	DamageInfo hit;
+	hit.in.m_damageType = nugget.m_damageType;
+	hit.in.m_deathType = nugget.m_deathType;
+	hit.in.m_sourceID = obj->getID();
+	hit.in.m_amount = nugget.m_damageAmount;
+	other->attemptDamage(&hit);
+}
+
 void RA3DamageDynamicsCollide::onCollide(Object *other, const Coord3D *, const Coord3D *)
 {
 	Object *obj = getObject();
@@ -74,8 +113,12 @@ void RA3DamageDynamicsCollide::onCollide(Object *other, const Coord3D *, const C
 	if (m_lastImpactFrame == now)
 		return;
 
-	// (0x7E8CB0: only while its dynamics run, and not against another one; what it hits takes the damage, all of it from MaxMagnitude
-	// on, and with OnlyKillOwnerWhenTriggered it dies)
+	const char *old = GGC_LOGIC_ENV("GGC_RAU_DYNAMICS_DAMAGE_OLD");
+	if (!(old != nullptr && old[0] == '1'))
+	{
+		hitWith(*d, other);
+		return;
+	}
 	if (RA3WeaponStatuses::isOn(obj, "DYNAMICS_SIMULATION_ACTIVE"))
 	{
 		if (other != nullptr && RA3WeaponStatuses::isOn(other, "DYNAMICS_SIMULATION_ACTIVE"))

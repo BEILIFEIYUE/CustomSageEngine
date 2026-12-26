@@ -45,19 +45,8 @@ struct Met
 	Int parent;
 	UnsignedShort g, f;
 	Bool throughFriend;
+	UnsignedShort prog;		///< (+16) how far along the route
 };
-
-struct Waiting
-{
-	UnsignedShort f;
-	Int key;
-};
-
-/// the least f is taken first (6A5B30: a std heap)
-Bool later( const Waiting &a, const Waiting &b )
-{
-	return a.f > b.f;
-}
 
 /// (85B610) the path, as it is driven, goes through the box
 Bool meets( Path *path, const Region2D &box )
@@ -126,9 +115,11 @@ struct FarFromBoth : public RA3Pathfinder::RA3SearchEnd
 //-------------------------------------------------------------------------------------------------
 /** 69B5E0 with 6AA960's steps (69FA40, 69C2E0; 68A9C0, 687F80): from obj's cell to the first one taken off the open list where end says so,
 	nullptr after 500. toCorner (type 3): the map's first cell is its goal, so it goes that way first (693C20); it has to be there and,
-	when obj ignores nothing, obj has to have room on it (69F990). The path as 69A070 and 6ADDD0 (mode 0) make it */
+	when obj ignores nothing, obj has to have room on it (69F990). The path as 69A070 and 6ADDD0 (mode 0) make it.
+	(6A2350, 6B3C90, 68A720, 68F480, 6A61A0, E1) a search of type 3 has its route to that corner first, as any other of the queue (one of type 7 has none:
+	6B4CF0), keeps to it, and goes on from the path it is to make longer (ra3SetSeed). GGC_RA3_SAFE_ROUTE_OLD=1: neither, as before */
 //-------------------------------------------------------------------------------------------------
-Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool toCorner )
+Path *RA3Pathfinder::ra3SearchOut( const Object *obj, const Coord3D &from, RA3SearchEnd &end, Bool toCorner )
 {
 	const AIUpdateInterface *ai = obj->getAI();
 	if (ai == nullptr || m_ra3Cells.empty())
@@ -138,7 +129,6 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool to
 	const ObjectID ignore = ai->getIgnoredObstacleID();
 	const LocomotorSurfaceTypeMask surfaces = ai->getLocomotorSetValidSurfaces();
 	const UnsignedInt ra3Surfaces = ra3SurfMask( obj );
-	const Coord3D from = *obj->getPosition();
 	const Bool layers = ra3LayersActive();
 	const Int width = m_ra3X1 - m_ra3X0 + 1, all = width * (m_ra3Y1 - m_ra3Y0 + 1);
 	auto keyOf = [&]( Int L, Int X, Int Y ) -> Int { return (L - 1) * all + (Y - m_ra3Y0) * width + (X - m_ra3X0); };
@@ -150,38 +140,109 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool to
 		return c != nullptr && (!layers || c->layer == L) ? c : nullptr;
 	};
 
+	const Bool withRoute = toCorner && ra3Search23( GGC_LOGIC_ENV("GGC_RA3_SAFE_ROUTE_OLD") );
+	Coord3D corner, begin = from;
+	corner.zero();
+	if (withRoute)
+		ra3Clip68CC50( begin, corner );	// (68F480)
 	// 696880
-	const Int sX = ra3CellOf( from.x, odd ), sY = ra3CellOf( from.y, odd ), sL = layers ? ra3PointLayer( from ) : 1;
+	const Int sX = ra3CellOf( begin.x, odd ), sY = ra3CellOf( begin.y, odd ), sL = layers ? ra3PointLayer( begin ) : 1;
 	const RA3Cell *start = cellAt( sL, sX, sY );
 	if (start == nullptr)
 		return nullptr;
-	const ObjectID startOwner = start->owner;
 	// 69F990
-	Coord3D corner;
-	corner.zero();
 	const Int gX = ra3CellOf( corner.x, odd ), gY = ra3CellOf( corner.y, odd ), gL = layers ? ra3PointLayer( corner ) : 1;
 	// (69B5E0 asks 69F990 before 696880, E1: the unit's own cell is not known yet, so one on the goal's cell is not refused.
 	// GGC_RA3_SAFE_CORNER_OLD=1: it is, as before)
+	std::vector<RA3RoutePt> route;
+	RA3RouteOut routeOut;
+	routeOut.ranV8 = FALSE;
+	if (withRoute && cellAt( gL, gX, gY ) != nullptr)
+		ra3RouteFor( obj, begin, corner, sX, sY, sL, gX, gY, gL, route, routeOut );
 	if (toCorner && (cellAt( gL, gX, gY ) == nullptr || (gX == sX && gY == sY && gL == sL && !ra3Search23( GGC_LOGIC_ENV("GGC_RA3_SAFE_CORNER_OLD") ))
 		|| (ignore == INVALID_ID && !ra3CanStandAt( const_cast<Object *>( obj ), corner, FALSE ))))
 		return nullptr;
-	auto guess = [&]( Int X, Int Y ) -> Int	// 693C20
+	const Bool exact = ra3Search23( GGC_LOGIC_ENV("GGC_RA3_CORRIDOR_PREC_OLD") );
+	auto guess = [&]( Int X, Int Y, Bool hasParent, UnsignedShort parentProg, UnsignedShort &prog ) -> Int	// 693C20
 	{
 		const Int dx = abs( X - gX ), dy = abs( Y - gY );
-		return toCorner ? 10 * std::max( dx, dy ) + 4 * std::min( dx, dy ) : 0;
+		return toCorner ? ra3RouteCost( route, X, Y, hasParent, parentProg, prog, exact ) + 10 * std::max( dx, dy ) + 4 * std::min( dx, dy ) : (prog = 0);
 	};
 
 	std::unordered_map<Int, Met> met;
-	std::vector<Waiting> waiting;
-	auto put = [&]( Int key, Int parent, Int g, Int f, Bool throughFriend )
+	std::vector<Int> waiting;
+	// the least f is taken first (6A5B30: a std heap), as it is by now (68A370, 68DE70, E2)
+	auto later = [&met]( Int a, Int b ) -> Bool { return met.find( a )->second.f > met.find( b )->second.f; };
+	auto put = [&]( Int key, Int parent, Int g, Int f, Bool throughFriend, UnsignedShort prog )
 	{
-		const Met m = { parent, (UnsignedShort)g, (UnsignedShort)std::min( f, 0xFFFF ), throughFriend };
+		const Met m = { parent, (UnsignedShort)g, (UnsignedShort)std::min( f, 0xFFFF ), throughFriend, prog };
 		met[key] = m;
-		const Waiting w = { m.f, key };
-		waiting.push_back( w );
+		waiting.push_back( key );
 		std::push_heap( waiting.begin(), waiting.end(), later );
 	};
-	put( keyOf( sL, sX, sY ), -1, 0, guess( sX, sY ), FALSE );
+	Int first = keyOf( sL, sX, sY ), before = -1;
+	if (withRoute && m_ra3SeedPath != nullptr)
+	{
+		// 6A61A0, as ra3Grid20Search has it: the cells of the old path's points from the cursor on, each the one before's child; the last one is where the
+		// search begins. One whose route was cut goes on from the cursor's piece (69DB00)
+		if (m_ra3SeedNode == nullptr)
+			return nullptr;
+		auto cellIn = []( Int c, Int least, Int most ) -> Int { return c < least ? least : c > most ? most : c; };
+		PathNode *const last = !routeOut.ranV8 ? nullptr : m_ra3SeedNode->getNext() != nullptr ? m_ra3SeedNode->getNext() : m_ra3SeedNode;
+		UnsignedShort along = 0;
+		first = -1;
+		for (PathNode *q = m_ra3SeedNode; q != nullptr; q = q->getNext())
+		{
+			const Int L = layers && q->getLayer() >= 2 ? (Int)q->getLayer() : 1;
+			const Int atX = ra3CellOf( q->getPosition()->x, odd ), atY = ra3CellOf( q->getPosition()->y, odd );
+			if (q == m_ra3SeedNode)
+				along = ra3RouteStart( route, atX, atY, L );
+			const Int X = cellIn( atX, m_ra3X0, m_ra3X1 ), Y = cellIn( atY, m_ra3Y0, m_ra3Y1 );
+			const RA3Cell *cell = cellAt( L, X, Y );
+			first = cell != nullptr ? keyOf( L, X, Y ) : -1;
+			if (cell != nullptr && first != before)
+			{
+				if (met.count( first ) != 0 || q->getNext() == nullptr || q == last)
+					break;
+				// (68A9C0, 687F80 from itself)
+				const Bool pinched = (cell->flags & RA3_CELL_PINCHED) != 0;
+				Int extra = 0;
+				if (cell->type == RA3_TYPE_CLIFF && !pinched)
+					extra = 98;
+				else if ((pinched || (cell->flags & RA3_CELL_WATER_EDGE) != 0) && abs( X - gX ) + abs( Y - gY ) > 3)
+					extra = 10;
+				if (cell->type == RA3_TYPE_OBSTACLE && cell->owner != ignore)
+					extra += 1000;
+				if ((cell->flags & RA3_CELL_ROAD) != 0)
+					extra >>= 1;
+				const Int g = 10 + (pinched ? 14 : 0) + extra;
+				UnsignedShort prog = 0;
+				const Int f = std::min( g + guess( X, Y, before >= 0, before >= 0 ? met[before].prog : (UnsignedShort)0, prog ), 0xFFFF );
+				ra3RouteCost( route, X, Y, FALSE, along, prog, exact );
+				put( first, before, g, f == 0xFF9B ? 0xFFFF : (f + 100) & 0xFFFF, FALSE, prog );
+				along = prog;
+				before = first;
+			}
+			if (q == last)
+				break;
+		}
+		if (first < 0)
+			return nullptr;
+	}
+	// 6AA8E0
+	const Int beginL = first / all + 1, beginX = m_ra3X0 + (first % all) % width, beginY = m_ra3Y0 + (first % all) / width;
+	const ObjectID startOwner = cellAt( beginL, beginX, beginY )->owner;
+	const Bool again = met.count( first ) != 0;
+	if (again)
+		before = met[first].parent;
+	UnsignedShort startProg = again ? met[first].prog : ra3RouteStart( route, beginX, beginY, beginL );
+	const Int startF = guess( beginX, beginY, before >= 0, before >= 0 ? met[before].prog : startProg, startProg );
+	// one of the old path's cells already: it stays where it is in the list, its f alone made anew; any other goes in with an f of 0, before all of those
+	// (E2, as ra3Grid20Search's: GGC_RA3_HEAP_LIVE_F_OLD)
+	if (!again)
+		put( first, before, 0, 0, FALSE, startProg );
+	met[first].f = (UnsignedShort)std::min( startF, 0xFFFF );
+	met[first].prog = startProg;
 
 	Int minX = 0, minY = 0, maxX = 0, maxY = 0;
 	const Bool human = ra3HumanCells( obj, minX, minY, maxX, maxY );	// 68A870
@@ -192,7 +253,7 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool to
 	while (!waiting.empty())
 	{
 		std::pop_heap( waiting.begin(), waiting.end(), later );
-		const Int key = waiting.back().key;
+		const Int key = waiting.back();
 		waiting.pop_back();
 		const Met here = met[key];
 		const Int L = key / all + 1, X = m_ra3X0 + (key % all) % width, Y = m_ra3Y0 + (key % all) / width;
@@ -210,7 +271,7 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool to
 		{
 			const Int other = door == 1 || door >= 17 ? 1 : door;
 			if (cellAt( other, X, Y ) != nullptr && met.count( keyOf( other, X, Y ) ) == 0)
-				put( keyOf( other, X, Y ), key, here.g, here.f, FALSE );
+				put( keyOf( other, X, Y ), key, here.g, here.f, FALSE, here.prog );
 		}
 
 		Bool opened[4] = { FALSE, FALSE, FALSE, FALSE };
@@ -231,7 +292,7 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool to
 				ra3G20Box( obj, n, x, y, TRUE, X, Y, RA3Q_TERRAIN | RA3Q_LAYER, TRUE, TRUE, TRUE, ignore, surfaces, box, L );
 			if (box.reject)
 			{
-				const Met refused = { key, 0, 0, FALSE };
+				const Met refused = { key, 0, 0, FALSE, 0 };
 				met[keyOf( to, x, y )] = refused;
 				continue;
 			}
@@ -256,7 +317,9 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool to
 			if ((cell->flags & RA3_CELL_ROAD) != 0)
 				extra >>= 1;
 			const Int g = (here.g + (i < 4 ? 10 : 14) + (pinched ? 14 : 0) + extra) & 0xFFFF;	// (68A9C0)
-			put( keyOf( to, x, y ), key, g, g + guess( x, y ), box.allyPassed );
+			UnsignedShort prog = 0;
+			const Int left = guess( x, y, TRUE, here.prog, prog );
+			put( keyOf( to, x, y ), key, g, g + left, box.allyPassed, prog );
 		}
 	}
 	ra3CountSearched( count );
@@ -325,16 +388,19 @@ Path *RA3Pathfinder::ra3AwayPath( Object *obj, const Object *asker, Path *askerP
 	end.startX = ra3CellOf( obj->getPosition()->x, end.odd );
 	end.startY = ra3CellOf( obj->getPosition()->y, end.odd );
 	end.half = 10.0f * (Real)(n + ra3FootprintN( asker )) - 5.0f;
-	return ra3SearchOut( obj, end, FALSE );
+	return ra3SearchOut( obj, *obj->getPosition(), end, FALSE );
 }
 
 //-------------------------------------------------------------------------------------------------
-Path *RA3Pathfinder::ra3SafePath( const Object *obj, const Coord3D &place1, const Coord3D &place2, Real radius )
+Path *RA3Pathfinder::ra3SafePath( const Object *obj, const Coord3D &from, const Coord3D &place1, const Coord3D &place2, Real radius )
 {
 	FarFromBoth end;
 	end.places[0] = &place1;
 	end.places[1] = &place2;
 	end.radius = radius;
 	end.odd = (ra3FootprintN( obj ) & 1) != 0;
-	return ra3SearchOut( obj, end, TRUE );
+	Path *way = ra3SearchOut( obj, from, end, TRUE );
+	if (way == nullptr)
+		ra3TakeHierCut( obj->getID() );		// (a cut route is told with the path: RA3AIUpdateInterface::ra3NoteSafePath)
+	return way;
 }

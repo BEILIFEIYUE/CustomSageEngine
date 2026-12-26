@@ -120,8 +120,11 @@ void RA3DamageContainedNugget::strikePlace(const RA3WeaponHitContext &hit) const
 	const Bool self = hit.weapon != nullptr && (hit.weapon->getAffectsMask() & WEAPON_AFFECTS_SELF) != 0;
 	static const Int s_garrison = RA3GameObjectTemplate::kindOfBit("GARRISON");
 	const Real r = ra3BlastRadius(hit, m_radius);
+	const ObjectID passedOver = hit.primaryVictimID == INVALID_ID ? hit.namedVictimID() : INVALID_ID;	// (75B0F0: not who the request names)
 	for (Object *o : ra3AllWithin(*hit.impactPos, r > 1.0f ? r : 1.0f, m_partitionFilterTestType))
 	{
+		if (passedOver != INVALID_ID && o->getID() == passedOver)
+			continue;
 		if ((o == shooter && !self) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT) ||
 				!RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(s_garrison) || !takes(hit, o) ||
 				!ra3HeightsAllow(m_maxHeight, m_maxHeightAboveTerrain, from, o))

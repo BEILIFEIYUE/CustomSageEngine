@@ -651,6 +651,11 @@ struct BinaryWeaponItem
 	std::string ra3ImpactFX;					///< a warhead's FireFX: an SageFXList where it hits, after its nuggets
 	std::string ra3FireVeteranFX;				///< FireVeteranFX
 	std::string ra3PreAttackFX;					///< PreAttackFX
+	float ra3MinTargetPitchDeg = -180.0f, ra3MaxTargetPitchDeg = 180.0f;	///< MinTargetPitch, MaxTargetPitch
+	int32_t ra3ShotsPerBarrel = 0;				///< ShotsPerBarrel
+	float ra3ContinueAttackRange = 0.0f;		///< ContinueAttackRange
+	bool ra3BombardType = false;				///< BombardType
+	float ra3IdleAfterFiringSeconds = -1.0f;	///< IdleAfterFiringDelaySeconds
 	std::string ra3CountsAsWeapon;				///< WeaponAiHintInfo's UseAsWarheadForDamageCalculations
 };
 

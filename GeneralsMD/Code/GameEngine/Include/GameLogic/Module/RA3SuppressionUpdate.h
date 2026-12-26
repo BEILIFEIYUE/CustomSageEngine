@@ -95,4 +95,5 @@ public:
 	static void update();
 	static void reset();
 	static Bool isSuppressed(const Object *obj);
+	static void xferAll(Xfer *xfer);			///< CHUNK_SuppressionSystem and each module's own (6F75C0's bytes): the entries, who is suppressed until when
 };

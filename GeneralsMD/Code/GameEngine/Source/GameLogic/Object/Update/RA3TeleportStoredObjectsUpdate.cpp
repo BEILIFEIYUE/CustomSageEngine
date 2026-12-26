@@ -19,6 +19,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3TeleportStoredObjectsUpdate.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportStoredObjectsSpecialPower.h"
 #include "Common/GlobalData.h"
@@ -415,6 +416,8 @@ UpdateSleepTime RA3TeleportStoredObjectsUpdate::update()
 				const Coord3D pa = *a->getPosition(), pb = *b->getPosition();
 				a->setPosition(&pb);
 				b->setPosition(&pa);
+				RA3AttachUpdate::placedAtOnce(a);
+				RA3AttachUpdate::placedAtOnce(b);
 				if (AIUpdateInterface *ai = a->getAI())
 					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 				if (AIUpdateInterface *ai = b->getAI())
@@ -806,6 +809,7 @@ void RA3TeleportStoredObjectsUpdate::ra3Appear(Object *o, const Coord3D &to, Uns
 	if (BodyModuleInterface *body = o->getBodyModule())
 		body->setIndestructible(wasIndestructible);
 	o->setPosition(&to);
+	RA3AttachUpdate::placedAtOnce(o);		// (7CABF0 -> 745940)
 	if (phaseCollide && TheAI && TheAI->pathfinder() && !o->isEffectivelyDead())		// (a body holds no place)
 	{
 		TheAI->pathfinder()->addObjectToPathfindMap(o);

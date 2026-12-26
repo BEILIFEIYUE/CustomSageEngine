@@ -395,6 +395,54 @@ void addBump(const Object *crusher, const Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
+void dropBumps(const Object *victim)
+{
+	for (size_t i = s_ra3Bumps.size(); i-- > 0;)
+		if (s_ra3Bumps[i].victim == victim->getID())
+			s_ra3Bumps.erase(s_ra3Bumps.begin() + i);
+}
+
+//-------------------------------------------------------------------------------------------------
+static Bool crushVehicleFlag(const WeaponTemplate *weapon)
+{
+	static std::map<std::string, Bool> s_known;
+	const std::string name = weapon->getName().str();
+	const std::map<std::string, Bool>::const_iterator it = s_known.find(name);
+	if (it != s_known.end())
+		return it->second;
+	const unsigned CRUSH_VEHICLE = 8;		// (WeaponFlagsType)
+	Bool has = FALSE;
+	if (SageAssetManager *mgr = TheSageAssetManager != nullptr ? SageAssetManager::forEngineName(name.c_str()) : nullptr)
+	{
+		Sage::ScopedGame sg(mgr->game());
+		Sage::AssetDatabase &db = mgr->database();
+		const Sage::Asset *listed = mgr->find("WeaponTemplate", Sage::dataObjectName(name.c_str()).c_str());
+		const Sage::Asset *own = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
+		if (own != nullptr && db.ensureData(own))
+			has = (Sage::TokenObject::root(*own).getFlags("Flags", 1)[0] >> CRUSH_VEHICLE) & 1;
+	}
+	s_known[name] = has;
+	return has;
+}
+
+Bool weaponLetsGo(const Object *crusher, const Object *victim)
+{
+	const WeaponTemplate *w = crusher != nullptr && !crusher->isEffectivelyDead() ? RA3CrusherInfo::of(crusher->getTemplate()).getCrushWeapon() : nullptr;
+	if (w == nullptr || RA3GameObjectTemplate::of(victim->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP) ||
+		!ra3WeaponAffectsVictim(w, crusher, victim) || !crushVehicleFlag(w))	// (7A3AD0, E1: at a prop it is not fired)
+		return FALSE;
+	RA3WeaponHitContext hit;
+	hit.weapon = &RA3WeaponTemplate::of(w);
+	hit.sourceID = crusher->getID();
+	hit.primaryVictimID = victim->getID();
+	hit.impactPos = victim->getPosition();
+	for (const RA3WeaponEffectNugget *nugget : hit.weapon->getNuggets())
+		if (!nugget->takes(hit, victim))
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Real bumpAt(const Object *crusher, const Coord3D &point)
 {
 	Real sum = 0.0f;
@@ -613,7 +661,8 @@ Bool statusForbids(const Object *crusher, const Object *victim)
 	static const Int s_dragged = RA3WeaponStatuses::statusIndex("IS_BEING_DRAGGED");
 	static const Int s_grappling = RA3WeaponStatuses::statusIndex("GRAPPLE_UPDATE_ACTIVE");
 	auto on = [](const Object *obj, Int status) { return status >= 0 && RA3WeaponStatuses::isOn(obj, status); };
-	if (on(crusher, s_cloned) || on(victim, s_attached) || on(crusher, s_dragged))
+	if (on(crusher, s_cloned) || on(victim, s_attached) ||
+		(on(crusher, s_dragged) && !RA3PhysicsBehavior::ra3Own(GGC_LOGIC_ENV("GGC_RA3_CRUSH_DRAGGED_OLD"))))
 		return TRUE;
 	if (!on(crusher, s_grappling) || !on(victim, s_dragged))
 		return FALSE;
@@ -645,8 +694,9 @@ Bool crushesStationary(const Object *crusher)
 
 //-------------------------------------------------------------------------------------------------
 /** 78E220 (E1): a crusher with no MinCrushVelocityPercent always; else its speed against that part of what its locomotor may go at now, as damaged and
-	capped as it is (7861C0). None without an AI, no clone (status 76). (A squad's member by its squad, one dragged by its grapple by that: nothing
-	of ours is either.) GGC_RA3_CRUSH_SPEED_OLD=1: against its undamaged top speed, and one without an AI too */
+	capped as it is (7861C0). None without an AI, no clone (status 76). One that its own grapple moves (status 219) goes as fast as that pulls (6DA0F0).
+	(A squad's member by its squad: nothing of ours is.) GGC_RA3_CRUSH_SPEED_OLD=1: against its undamaged top speed, and one without an AI too.
+	GGC_RA3_CRUSH_HOOK_SPEED_OLD=1: one its grapple moves by its locomotor's speed */
 Bool fastEnough(const Object *crusher)
 {
 	if (!ra3AllyRuleOn(crusher))
@@ -666,6 +716,12 @@ Bool fastEnough(const Object *crusher)
 			return TRUE;
 	}
 	const Real top = before ? ai->getCurLocomotorMaxSpeedForCondition(BODY_PRISTINE) : ai->getCurLocomotorSpeed();
+	const char *hookOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_HOOK_SPEED_OLD");
+	if (!before && !(hookOld != nullptr && hookOld[0] == '1') && pullsItself(crusher))
+	{
+		const RA3GrapplingHookUpdate *hook = RA3GrapplingHookUpdate::of(crusher);
+		return (hook != nullptr ? hook->getPullSpeed() : 0.0f) >= top * part;
+	}
 	const Real speed = RA3PhysicsBehavior::ra3NewUpdate() ? RA3PhysicsBehavior::ra3CarrierSpeed(crusher) :
 		phys != nullptr ? phys->getVelocityMagnitude() : 0.0f;	// (6DDA50)
 	return speed >= top * part;

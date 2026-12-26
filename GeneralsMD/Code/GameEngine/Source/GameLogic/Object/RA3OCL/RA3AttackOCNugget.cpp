@@ -31,6 +31,7 @@
 #include "Common/SageObjectImport.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3OCL/RA3AttackOCNugget.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/WeaponSet.h"
@@ -52,7 +53,8 @@ Object *RA3AttackOCNugget::create(const Object *primaryObj, const Coord3D *prima
 	Object *primaryObject = const_cast<Object *>(primaryObj);
 	if (AIUpdateInterface *ai = primaryObject->getAIUpdateInterface())
 	{
-		primaryObject->setWeaponLock(m_weaponSlot, LOCKED_TEMPORARILY);
+		if (RA3WeaponSet::ra3HasLocks())		// (727D50, E1: the order alone, to the place with its number of shots; WeaponSlot is not read)
+			primaryObject->setWeaponLock(m_weaponSlot, LOCKED_TEMPORARILY);
 		{
 			const RA3Orders::AsCommand asCommand;	// (727D50 -> 787500)
 			ai->aiAttackPosition(secondary, m_numberOfShots, CMD_FROM_AI);

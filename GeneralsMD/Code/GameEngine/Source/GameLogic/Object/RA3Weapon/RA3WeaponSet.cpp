@@ -25,6 +25,7 @@
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3DamageNugget.h"
+#include "GameLogic/RA3Weapon/RA3ProjectileNugget.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "Common/LogicSwitch.h"
@@ -445,9 +446,9 @@ void RA3WeaponSet::xfer( Xfer *xfer )
 #else
 	XferVersion currentVersion = 3;
 #endif
-	// 8: the shot handed to it
+	// 8: the shot handed to it; 9: what each slot had for a target at its last look (78BA30)
 	if (xfer->getXferMode() != XFER_CRC)
-		currentVersion = 8;
+		currentVersion = 9;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -603,6 +604,12 @@ void RA3WeaponSet::xfer( Xfer *xfer )
 		xfer->xferObjectID(&m_ra3HandedAt);
 		xfer->xferCoord3D(&m_ra3HandedPlace);
 		xfer->xferUnsignedInt(&m_ra3HandedSeen);
+	}
+	if (version >= 9)
+	{
+		xfer->xferUnsignedInt(&m_ra3HadTarget);
+		for (ObjectID &at : m_ra3LookedAt)
+			xfer->xferObjectID(&at);
 	}
 	xfer->xferUser(&m_curWeapon, sizeof(m_curWeapon));
 	xfer->xferUser(&m_curWeaponLockedStatus, sizeof(m_curWeaponLockedStatus));
@@ -856,6 +863,17 @@ void RA3WeaponSet::evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet 
 			}
 		}
 
+		// SLOT_ORDERING (776800, E1): they stand by their Ordering. (combinedOnly above is Command & Conquer 3's swarms' alone: 776710 has no such question, and no
+		// weapon of Red Alert 3's or Uprising's data asks for that status). Before (=1): as written
+		if (dedupOrdering && active.weapons.size() > 1 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SLOT_ORDERING_OLD")))
+		{
+			std::vector<const WeaponTemplate *> byOrdering;
+			for (Int o = 0; o < 6; ++o)
+				if (orderingPos[o] >= 0)
+					byOrdering.push_back(active.weapons[(size_t)orderingPos[o]]);
+			if (byOrdering.size() == active.weapons.size())
+				active.weapons.swap(byOrdering);
+		}
 		if (!active.weapons.empty())
 			activeSlots.push_back(active);
 	}
@@ -1008,6 +1026,14 @@ static Bool birthWeaponsOn()
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && RA3Weapon::ra3InstantClipOn() && !(old != nullptr && old[0] == '1');
 }
 
+/// (75A210, 713310; E1) no condition is taken off the model as a weapon is put aside: its own machine does that, as it enters its next state.
+/// GGC_RA3_MC_BY_WEAPON_OLD=1 and the older switches of the same: taken off at once
+static Bool weaponsTellTheirStates()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MC_BY_WEAPON_OLD")) && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WEAPON_STATE_MC_OLD")) &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SLOT_CONDITIONS_OLD")) && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD"));
+}
+
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponSet::updateWeaponSet(const Object* obj)
 {
@@ -1091,7 +1117,7 @@ void RA3WeaponSet::updateWeaponSet(const Object* obj)
 		// Sea-Wing ordering A missiles), clear orphaned _A/_B/_C weapon firing/using model conditions from replaced slots.
 		const char *seawingTracerOld = GGC_LOGIC_ENV("GGC_RA3_SEAWING_TRACER_SLOT_OLD");
 		if (before != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		    !(seawingTracerOld != nullptr && seawingTracerOld[0] == '1'))
+		    !(seawingTracerOld != nullptr && seawingTracerOld[0] == '1') && !( ra3Cache && weaponsTellTheirStates() ))
 		{
 			Bool anySlotChanged = FALSE;
 			for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
@@ -1247,13 +1273,16 @@ static Bool ra3VictimClassesOn()
 		!RA3WeaponSet::ra3AntiOld() && !RA3Locomotor::ra3SubmergeOld();
 }
 
-/// (6DDAC0) its locomotor goes on the water and keeps it up there; WATER_ANTIMASK_SWEEP (ours): not one of land and water that stands on land
+/** (6DDAC0, E1) the locomotor it has in use (AI+540) goes on the water (+8 & 0x82: WATER, DEEP_WATER) and keeps it up there (more than -19); where it stands is
+	not asked. GGC_RA3_SWIMS_OLD=1: not one of land and water that stands on land */
 static Bool swims(const Object *victim)
 {
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(victim->getAI());
 	const RA3Locomotor *loco = ai != nullptr ? ai->getRA3CurLocomotor() : nullptr;
 	if (loco == nullptr || !loco->isRA3OnWater())
 		return FALSE;
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SWIMS_OLD")))
+		return TRUE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
 	const Coord3D *at = victim->getPosition();
 	return (old != nullptr && old[0] == '1') || (loco->getLegalSurfaces() & LOCOMOTORSURFACE_GROUND) == 0 ||
@@ -1453,11 +1482,15 @@ static Bool hasUnresistable(const RA3WeaponTemplate *weapon, const Object *sourc
 		return FALSE;
 	for (const RA3WeaponEffectNugget *nugget : weapon->getNuggets())
 	{
+		if (!nugget->takesUpgrades(source))
+			continue;
 		const RA3DamageNugget *damage = dynamic_cast<const RA3DamageNugget *>(nugget);
-		if (damage != nullptr && damage->m_damageType == DAMAGE_UNRESISTABLE && damage->takesUpgrades(source))
+		if (damage != nullptr && damage->m_damageType == DAMAGE_UNRESISTABLE)
+			return TRUE;
+		if (nugget->isProjectile() && hasUnresistable(static_cast<const RA3ProjectileNugget *>(nugget)->warhead(), source, depth + 1))
 			return TRUE;
 	}
-	return hasUnresistable(weapon->ra3Warhead(), source, depth + 1);
+	return FALSE;
 }
 
 /// CHOICE_PREFIRE: 79B8D0 has a weapon in its states 0 and 1 (Ready, PreFire) as ready. Before (=1): the state 0 alone, so one that had
@@ -1480,8 +1513,7 @@ static Bool ra3ReadyForChoice(const RA3Weapon *weapon)
 	their damage: the last one), LONGEST_RANGE (the longest attack range; a tie: the first), LEAST_MOVEMENT (the least
 	way to go to be in range: too far, too near, a MeleeWeapon the whole distance; a tie: the last), SELECT_AT_RANDOM (a
 	random score; a tie: the first), USE_WEAPONSET_DEFAULT_CRITERIA (none of these: the first). None: the slot's first.
-	(Not here, as nothing in the data comes to it: a BombardType weapon (+321) is no candidate; 6FEBE0, one with MinTargetPitch / MaxTargetPitch is none
-	at a target 10 or more higher or lower outside them: its slot has no other weapon beside it, and then takes it all the same (712FE0); an
+	(Not here, as nothing in the data comes to it: an
 	AutoChooseWeapon of FALSE (the slot's +25, 7AD200), chosen again only as its weapons change: those slots never have two at a time) */
 //-------------------------------------------------------------------------------------------------
 /// PLACE_CHOICE. Before (=1, and Command & Conquer 3's and Kane's Wrath's): by the criteria as at an object, where a tie goes to the last one
@@ -1578,6 +1610,8 @@ Int RA3WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *v
 		if (first < 0)
 			first = i;
 		criteria = m_curWeaponTemplateSet->getRA3Criteria((WeaponSlotType)i);
+		if (weapon->getTemplate()->isRA3BombardType())		// (79B8D0, E1)
+			continue;
 		// weapon not allowed to be specified via this command source (the engine's)
 		const CommandSourceMask okSrcs = m_curWeaponTemplateSet->getNthCommandSourceMask((WeaponSlotType)i);
 		if ((okSrcs & (1 << cmdSource)) == 0 && !(okSrcs & CMD_DEFAULT_SWITCH_WEAPON))
@@ -1585,8 +1619,8 @@ Int RA3WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *v
 		// OpenCNC (rules 4, E240 12-12, the third cycle's group 2 no. 13 L8 AMMO_PICK: R49-07 = R49A-24, 79B8D0 79BA6E-79BA93: a weapon whose
 		// machine is in 4 (6DED70) is a candidate only with AutoReloadsClip AUTO (+0xB8 0, R50-38) and IdleAfterFiringDelaySeconds < 0, E2)
 		// one out of ammo, not AUTO, is left out once its last shot's Fire is over (4), not from the shot on (the original's 2 till then). The
-		// AUTO half is not reachable (an AUTO weapon never rests in 4: 75A540 -> 5 at once, R50-38 E2; ours reloads at once): not read, its
-		// IdleAfterFiringDelaySeconds not imported. GGC_RA3_AMMO_PICK_OLD=1: from the shot on, as before
+		// AUTO half is not reachable (an AUTO weapon never rests in 4: 75A540 -> 5 at once, R50-38 E2; ours reloads at once), asked all the
+		// same. GGC_RA3_AMMO_PICK_OLD=1: from the shot on, as before
 		if (RA3Weapon::ra3AmmoPickOn())
 		{
 			if (weapon->ra3PickSkipsEmpty())
@@ -1594,6 +1628,9 @@ Int RA3WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *v
 		}
 		else
 		if (weapon->getStatus() == OUT_OF_AMMO && !weapon->getAutoReloadsClip())
+			continue;
+		// (79B8D0 -> 6FEBE0, E1) nor one whose Min / MaxTargetPitch the target is out of: the one place that asks. With none left, the slot's first (712FE0)
+		if (!weapon->isWithinTargetPitch(obj, victim))
 			continue;
 		// (79B8D0, E1) one that cannot be fired at it is a candidate too when it has such a damage; by the damage it counts for less than any that
 		// can. No slot of Red Alert 3's data has one beside another weapon. GGC_RA3_CHOICE_HARMLESS_OLD=1: it is none
@@ -1607,7 +1644,7 @@ Int RA3WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *v
 		const Bool ready = m_curWeaponTemplateSet->isNoInterleavedFiring() && !ra3ChoiceOnceOn() ? weapon->getStatus() != OUT_OF_AMMO
 		                                                                    : ra3ReadyForChoice(weapon);
 		const Int bucket = dist >= weapon->getTemplate()->getRA3MinimumAttackRange() && ready ? 0 : 1;
-		const Real maxRange = weapon->getAttackRange(obj);
+		const Real maxRange = weapon->getRA3Reach(obj, b->z - a->z);	// (719C40)
 		Real v = 0.0f;
 		Bool take = FALSE;
 		switch (criteria)
@@ -2023,12 +2060,28 @@ Bool RA3WeaponSet::ra3StepTakesParked( const Object *owner, RA3Weapon *weapon ) 
 	return of == s_ra3StepGroup;
 }
 
+/// (75A070's end, the slot's vt+76; E1) its turret, not one that another slot has
+void RA3WeaponSet::ra3TellTurret( const Object *owner, Int group ) const
+{
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( owner );
+	const Int slot = ra3SlotIdOfGroup( group );
+	if (ai == nullptr || slot <= 0 || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_TURRET_RETARGET_OLD") ))
+		return;
+	for (Int t = 0; t < MAX_TURRETS; ++t)
+	{
+		RA3TurretAI *turret = const_cast<RA3TurretAI *>( ai->ra3TurretOf( (WhichTurretType)t ) );
+		if (turret != nullptr && ai->ra3SlotOfTurret( t ) == slot && turret->ra3AimsByRecord())
+			turret->ra3SlotRetargets();
+	}
+}
+
 /** CHOICE_NONE (E1): 75A070 tells the slot that it has no target any more, and 79B8D0 then takes 712FE0's: the first of its weapons whose statuses let it fire,
 	the first of all when none may. Once as the target goes, as the original's: what is taken in hand afterwards without a target stays. Before (=1): the
 	last one chosen stays in use till the next target */
 void RA3WeaponSet::ra3ChoiceWithout( const Object *owner, Int onlyGroup )
 {
-	if (!ra3SlotsAsk() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CHOICE_NONE_OLD") ))
+	const Bool chooses = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CHOICE_NONE_OLD") );
+	if (!ra3SlotsAsk() || ( !chooses && !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_TURRET_RETARGET_OLD") ) ))
 		return;
 	UnsignedInt looked = 0;
 	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
@@ -2046,13 +2099,19 @@ void RA3WeaponSet::ra3ChoiceWithout( const Object *owner, Int onlyGroup )
 		if (kind == 2 || ( victim != nullptr && !victim->isEffectivelyDead() ))
 		{
 			m_ra3HadTarget |= 1u << group;
+			const ObjectID now = kind == 1 ? id : INVALID_ID;
+			const Bool another = now != INVALID_ID && m_ra3LookedAt[group] != now;
+			m_ra3LookedAt[group] = now;
+			if (another)
+				ra3TellTurret( owner, group );
 			continue;
 		}
 		m_ra3HadTarget &= ~( 1u << group );
-		if (!had)
+		m_ra3LookedAt[group] = INVALID_ID;
+		if (!had || !chooses)
 			continue;
 		m_ra3SlotChoice[group] = SlotChoice();
-		if (group != ra3GroupInHand() || m_curWeaponLockedStatus != NOT_LOCKED || m_ra3IlRestore >= 0)
+		if (group != ra3GroupInHand() || isCurWeaponLocked() || m_ra3IlRestore >= 0)
 			continue;
 		Int first = i;
 		for (Int k = i; k < RA3_WEAPONSLOT_COUNT; ++k)
@@ -2087,7 +2146,7 @@ void RA3WeaponSet::ra3ChooseFirst( const Object *owner, Int group )
 		return;
 	const Int slot = ra3SlotsChoice( group, owner, victim, kind == 1 ? nullptr : &place );
 	m_ra3SlotChoice[group].at = TheGameLogic->getFrame();
-	if (group == ra3GroupInHand() && m_curWeaponLockedStatus == NOT_LOCKED && slot >= 0 && m_weapons[slot] != nullptr)
+	if (group == ra3GroupInHand() && !isCurWeaponLocked() && slot >= 0 && m_weapons[slot] != nullptr)
 		ra3TakeInHand( slot );
 }
 
@@ -2366,7 +2425,11 @@ static Bool weaponReaches(const RA3Weapon *weapon, const Object *source, const O
 static CanAttackResult weaponCan(const RA3Weapon *weapon, AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos)
 {
 	const Bool selfReloads = weapon->getAutoReloadsClip();
-	if (!selfReloads && weapon->getStatus() == OUT_OF_AMMO)
+	// LAST_SHOT_EMPTY (747260 refuses in state 4 alone, 759420 then says it is empty; E1): in the Fire of its last round it is in 2, so no clear shot.
+	// Before (=1): not possible from that shot on
+	const Bool firesLast = weapon->ra3MachineStateNow() == RA3Weapon::STATE_FIRE && RA3Weapon::ra3MachineOn() &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LAST_SHOT_EMPTY_OLD"));
+	if (!selfReloads && weapon->getStatus() == OUT_OF_AMMO && !firesLast)
 		return ATTACKRESULT_NOT_POSSIBLE;
 	if (!(victim != nullptr ? weaponTakes(weapon, source, victim, isForcedAttack(attackType)) : weaponTakesPlace(weapon, source, pos)))
 		return ATTACKRESULT_NOT_POSSIBLE;
@@ -2665,7 +2728,7 @@ UnsignedInt RA3WeaponSet::getMostPercentReadyToFireAnyWeapon() const
 /** WEAPON_LOCK (7AD200, 7768A0, 776710, 79B8D0, 712FE0, 79A620, E1; E2: LockWhenUsing, +320, is only ever read in): Red Alert 3 has no lock, a slot's choice follows its
 	target, its criteria and the statuses its weapons ask for (7C34D0: an assisting tower gets its statuses and its target, WeaponSlotType is not looked at).
 	So nothing is locked, and releaseWeaponLock has nothing to release. Before (=1), Command & Conquer 3's and Kane's Wrath's: that slot's weapon till it is released */
-static Bool ra3LocksWeapons()
+/*static*/ Bool RA3WeaponSet::ra3HasLocks()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_LOCK_OLD");
 	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
@@ -2674,7 +2737,7 @@ static Bool ra3LocksWeapons()
 /// whether it has a weapon there
 Bool RA3WeaponSet::setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType )
 {
-	return ra3LocksWeapons() ? lockWeaponOld( weaponSlot, lockType ) : m_weapons[weaponSlot] != nullptr;
+	return ra3HasLocks() ? lockWeaponOld( weaponSlot, lockType ) : m_weapons[weaponSlot] != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------

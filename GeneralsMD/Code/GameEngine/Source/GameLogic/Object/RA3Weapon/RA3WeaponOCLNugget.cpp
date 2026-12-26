@@ -35,6 +35,9 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3FireWeaponUpdate.h"
+#include "GameLogic/Module/RA3FireWeaponWhenDeadBehavior.h"
+#include "GameLogic/RA3OCL/RA3CreateObjectNugget.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3WeaponScatterEffectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -142,8 +145,11 @@ void RA3WeaponOCLNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 	if (m_attachToPrimary)
 		if (RA3AttachUpdate *attach = RA3AttachUpdate::of(made))
 			attach->attachTo(primary);
-	// what it makes earns its maker experience (Red Alert 3's PASS_EXPERIENCE_TO_PRODUCER)
-	if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(made))
+	// (714930, 7C0650, E1: nothing here. A tracker's sink, its +60, is set for a launched projectile alone, 7AF7F0 and 7BB870; whose kill it is follows
+	// PASS_EXPERIENCE_TO_PRODUCER, 75D230: RA3ObjectExtension::whoScores.) GGC_RA3_OCL_SINK_OLD=1: whatever is made earns its maker the experience
+	if (!Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_SINK_OLD")))
+		;
+	else if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(made))
 		ra3Xp->setExperienceSink(credit);
 	else if (ExperienceTracker *xp = made->getExperienceTracker())
 		xp->setExperienceSink(credit);
@@ -168,8 +174,11 @@ void RA3WeaponOCLNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			}
 		}
 	}
-	// a Prism node does not fire again at what the shot hit
-	if (victim)
-		if (RA3WeaponScatterEffectUpdate *scatter = RA3WeaponScatterEffectUpdate::of(made))
-			scatter->setExcluded(victim->getID());
+	if (m_atTarget && victim != nullptr && primary != victim && !reflectToSource && RA3CreateObjectNugget::isShotAt(victim))
+	{
+		RA3FireWeaponUpdate::aimAt(made, victim->getID());
+		RA3FireWeaponWhenDeadBehavior::aimAt(made, victim->getID());
+	}
+	if (RA3WeaponScatterEffectUpdate *scatter = RA3WeaponScatterEffectUpdate::of(made))
+		scatter->ra3Made(victim);
 }

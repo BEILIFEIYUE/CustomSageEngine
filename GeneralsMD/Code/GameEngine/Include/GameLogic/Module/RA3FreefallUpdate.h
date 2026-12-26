@@ -54,5 +54,17 @@ public:
 	static RA3FreefallUpdate *of( const Object *obj );
 	static const RA3FreefallUpdateModuleData *dataOf( const ThingTemplate *t );
 
+	/// (7CCCB0) it falls, from so many frames on, as fast on as it goes now: dead for all from now on, killed where it lands
+	void startFall( UnsignedInt delay );
+	Bool isFalling() const { return m_falling; }
+	/// GGC_RA3_FREEFALL_MODULE_OLD=1: the bridge moves what falls from it (RA3BridgeBuilderBehavior::updateAll), after all the updates
+	static Bool fallsItself();
+
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }	///< (7062C0)
+
+private:
+	Bool m_falling = FALSE;
+	Coord3D m_speed = { 0.0f, 0.0f, 0.0f };	///< (+36) a frame
+	Real m_landZ = 0.0f;										///< (+48)
 };

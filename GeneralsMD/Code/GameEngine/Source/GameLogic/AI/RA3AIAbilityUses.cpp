@@ -52,6 +52,7 @@
 #include "GameLogic/RA3Object/RA3ObjectResourceInfo.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
@@ -182,7 +183,7 @@ public:
 	Bool pays( const Coord3D &place ) const { return worthAt(place) > static_cast<Real>(m_use.totalValue); }
 
 private:
-	/// (8834E0)
+	/// (8834E0) GGC_RA3_AI_TAKES_OLD=1: only what its RadiusDamageAffects names, and of whatever class
 	Real valueOf( const Object *o, const Coord3D &place ) const
 	{
 		static const Int wall = RA3GameObjectTemplate::kindOfBit("WALL_SEGMENT");
@@ -190,7 +191,8 @@ private:
 			return 0.0f;
 		if (m_use.disabling && (o->isDisabled() || RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(wall)))
 			return 0.0f;
-		if (m_weapon != nullptr && m_weapon->ra3EffectsRefuse(o, m_unit))
+		if (m_weapon != nullptr && (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_TAKES_OLD")) ? !m_weapon->ra3WouldDo(o, m_unit) :
+				m_weapon->ra3EffectsRefuse(o, m_unit)))
 			return 0.0f;
 		return m_use.disabling ? costOf(o) : 1.0f;
 	}

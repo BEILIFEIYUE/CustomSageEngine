@@ -23,13 +23,21 @@
 
 #include "PreRTS.h"
 
+#include <algorithm>
+
 #include "Common/INI.h"
+#include "Common/LogicSwitch.h"
 #include "Common/ModelState.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameLogic/Damage.h"
+#include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3FreefallUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/TerrainLogic.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3FreefallUpdateModuleData::parseConditions(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
@@ -91,8 +99,62 @@ const RA3FreefallUpdateModuleData *RA3FreefallUpdate::dataOf( const ThingTemplat
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3FreefallUpdate::fallsItself()
+{
+	return RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV("GGC_RA3_FREEFALL_MODULE_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7CCCB0 (E1): its speed is the one it goes at (6FD340) and InitialVelocity up; it lands on the ground or the sea, whichever is higher (85B9D0). It gets
+	* its ModelConditionsToSet, FREEFALL (nothing of its own moves it any more), and the mark of a dead one; it is killed only where it lands */
+void RA3FreefallUpdate::startFall( UnsignedInt delay )
+{
+	const RA3FreefallUpdateModuleData *d = getRA3FreefallUpdateModuleData();
+	Object *obj = getObject();
+	const Coord3D at = *obj->getPosition();
+	if (!RA3ObjectExtension::speedToNext( obj, m_speed ))
+		RA3ObjectExtension::poseVelocity( obj, m_speed, FALSE );
+	m_speed.z += d->m_initialVelocity;
+	m_landZ = TheTerrainLogic->getGroundHeight( at.x, at.y );
+	Real sea = 0.0f;
+	if (TheTerrainLogic->isUnderwater( at.x, at.y, &sea ) && sea > m_landZ)
+		m_landZ = sea;
+	for (Int one : d->m_conditions)
+		obj->setModelConditionState( (ModelConditionFlagType)one );
+	if (at.z > m_landZ)
+		obj->setLayer( LAYER_GROUND );		// (ours: the bridge's cells are gone)
+	obj->setDisabled( DISABLED_FREEFALL );
+	obj->setEffectivelyDead( TRUE );
+	TheGameLogic->deselectObject( obj, PLAYERMASK_ALL, TRUE );
+	m_falling = TRUE;
+	setWakeFrame( obj, UPDATE_SLEEP( delay + 1 ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7AA980 (E2): Acceleration slower up, TerminalVelocity down at most, then on by that. No higher than where it lands: there; its ModelConditionsToSet go, it
+	* is SPLATTED, no longer dead, and killed (79EA50: UNRESISTABLE, NORMAL, nobody's) */
 UpdateSleepTime RA3FreefallUpdate::update()
 {
+	if (!m_falling)
+		return UPDATE_SLEEP_FOREVER;
+	const RA3FreefallUpdateModuleData *d = getRA3FreefallUpdateModuleData();
+	Object *obj = getObject();
+	m_speed.z = std::max( m_speed.z - d->m_acceleration, -d->m_terminalVelocity );
+	Coord3D to = *obj->getPosition();
+	to.add( m_speed );
+	if (to.z > m_landZ)
+	{
+		obj->setPosition( &to );
+		return UPDATE_SLEEP_NONE;
+	}
+	for (Int one : d->m_conditions)
+		obj->clearModelConditionState( (ModelConditionFlagType)one );
+	obj->setModelConditionState( MODELCONDITION_SPLATTED );
+	to.z = m_landZ;
+	obj->setPosition( &to );
+	m_falling = FALSE;
+	obj->setEffectivelyDead( FALSE );
+	obj->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
 	return UPDATE_SLEEP_FOREVER;
 }
 
@@ -105,10 +167,15 @@ void RA3FreefallUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3FreefallUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// 2: its fall
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
+	if (version < 2)
+		return;
+	xfer->xferBool( &m_falling );
+	xfer->xferCoord3D( &m_speed );
+	xfer->xferReal( &m_landZ );
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -21,9 +21,11 @@
 #include "GameLogic/Module/RA3SqueezeFlingUpdate.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/SageAssetManager.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/GameLogic.h"
@@ -66,42 +68,13 @@ Real groundUnder(const Coord3D &p)
 	return TheTerrainLogic->getGroundHeight(p.x, p.y);
 }
 
-Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
+/// (85B9D0, E1) the ground, or the sea where that is higher. GGC_RA3_SQUEEZE_SEA_OLD=1: the ground, the sea's floor too
+Real floorUnder(const Coord3D &p)
 {
-	for (ObjectID h : v)
-		if (h == id)
-			return TRUE;
-	return FALSE;
-}
-
-/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP: t50e G / BB = R50T-8 / R50T-9, E3) rules 4 and
-/// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
-Bool ra3HdAfterStepOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_TOP: R50-20 (1) = R50D-45, 985C70 E1) rules 4 and GGC_RA3_HEIGHT_DIE_TOP_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdTopOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_CIRCLE: R50-20 (1) = R50D-45, E2) rules 4 and GGC_RA3_HEIGHT_DIE_CIRCLE_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdCircleOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
-	return !(old != nullptr && old[0] == '1');
+	const Real ground = groundUnder(p);
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_SEA_OLD");
+	Real sea = 0.0f;
+	return !(old != nullptr && old[0] == '1') && TheTerrainLogic->isUnderwater(p.x, p.y, &sea) && sea > ground ? sea : ground;
 }
 } // namespace
 
@@ -405,6 +378,25 @@ static Bool ra3SqueezeQueryOn()
 	return !(v != nullptr && v[0] == '1');
 }
 
+/// how it looks (not a loaded game's own: looked at each frame, so it has it back). GGC_RA3_SQUEEZE_LOOK_OLD=1: neither
+static Bool ra3SqueezeLooks()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_LOOK_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+/// (7CF1B0, 758E60: the drawable's +388 list) what is drawn in looks as VictimShader says till it is let go
+static void ra3SqueezeShader(const RA3SqueezeFlingUpdateModuleData *d, Object *victim, Bool on)
+{
+	Drawable *draw = ra3SqueezeLooks() && d->m_ra3VictimShader.isNotEmpty() && TheSageAssetManager != nullptr ? victim->getDrawable() : nullptr;
+	if (draw == nullptr)
+		return;
+	const Sage::Asset *look = TheSageAssetManager->find("ShaderOverride", d->m_ra3VictimShader.str());
+	const Sage::Asset *has = RA3DrawableExtension::riftShader(draw);
+	if (on ? has == nullptr && look != nullptr : has == look && look != nullptr)
+		RA3DrawableExtension::setRiftShader(draw, on ? look : nullptr);
+}
+
 /// (E224) as the original's 79EA50(o, type, death, 0): damage of its whole health that kills (the kill flag), from no one
 static void ra3SqueezeKill(Object *o, DamageType type, DeathType death)
 {
@@ -433,7 +425,7 @@ std::vector<AsciiString> RA3SqueezeFlingUpdate::armObjectsOf(const ThingTemplate
 	return out;
 }
 
-/// (E224) 7DE9F0 (sm27, E1; returns 1: every frame): the effect at HeightOffGround over the ground (7E3D00), the scan when due (7DAA10),
+/// (E224) 7DE9F0 (sm27, E1; returns 1: every frame): the effect at HeightOffGround over the ground or the sea (7E3D00), the scan when due (7DAA10),
 /// the interval (7DE8E0, E2: its counter at +68 taken down when not 0; at 0 the waiting list's head gets a record (7DDB60) when its object
 /// is found, the head dropped either way, then Rand(1, trunc(15 x DelayBetweenVictimsTime)) drawn (600A80, the list empty or not: the
 /// original's quirk, kept), then each record (7CF270; a new one in its own frame: its count 14 there, 0 at k + 14)
@@ -447,7 +439,7 @@ UpdateSleepTime RA3SqueezeFlingUpdate::ra3Update()
 		return UPDATE_SLEEP_FOREVER;
 	}
 	Coord3D at = *obj->getPosition();
-	at.z = groundUnder(at) + d->m_heightOffGround;
+	at.z = floorUnder(at) + d->m_heightOffGround;
 	obj->setPosition(&at);
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now >= m_ra3NextScan)
@@ -475,13 +467,13 @@ UpdateSleepTime RA3SqueezeFlingUpdate::ra3Update()
 }
 
 /// (E224) 7DAA10 (sm27, E1 + E2): next = now + trunc(trunc(15 x ScanTime) x G) (CAF9D0 = 15; G = 1 here); Query_arg0 within EffectDistance,
-/// sorted, with Filter (relationships from the effect's player) and BE8FDC (6DE850: the same +0x471 bit 3 as the effect, its OFF_MAP:
-/// STAND-IN name, r38), BE8FCC (6DE800: not dying), BE8FEC (6DEB20: not itself); 774A80: the found ones neither recorded nor waiting to the
+/// sorted, with Filter (relationships from the effect's player) and BE8FDC (6DE850: the same +0x471 bit 3 as the effect: it is off the map,
+/// 6FC1A0), BE8FCC (6DE800: not dying), BE8FEC (6DEB20: not itself); 774A80: the found ones neither recorded nor waiting to the
 /// end of the waiting list; 7DA8B0: a record whose victim is not found let go (7BC460) and dropped, a waiting one not found dropped;
 /// Span_sort28: the list by the distance from the effect's place. How far: E257 below
 /// (E257 12-14, SQUEEZE_QUERY: R51-44 = R51D-9 / -10 / -12, E2) the original's: kind 0 = 994690, the plane distance of the centres, within
-/// EffectDistance; Span_sort28 = std::sort with 7408E0, the plane distance of the centres from the effect's place. STAND-IN kept: the tie
-/// order (std::sort is not stable, the query's own order a quadtree's; ours stable on the partition's order). GGC_RA3_SQUEEZE_QUERY_OLD=1:
+/// EffectDistance; 7AFA80 with 7408E0, the plane distance of the centres from the effect's place: up to 28 an insertion sort, which keeps the order
+/// of those as far as each other, as here (of more, two exactly as far could change places: not done). GGC_RA3_SQUEEZE_QUERY_OLD=1:
 /// by the bounding circles, sorted in 3D
 void RA3SqueezeFlingUpdate::ra3Scan(const RA3SqueezeFlingUpdateModuleData *d, UnsignedInt now)
 {
@@ -552,7 +544,8 @@ void RA3SqueezeFlingUpdate::ra3Scan(const RA3SqueezeFlingUpdateModuleData *d, Un
 }
 
 /// (E224) 7DDB60 (E1 + E2): the record (its count 15: CB1580, E2; mode 0, the pull's speed 0, the victim's place) and, with ArmTemplate, its arm:
-/// a real object (Object_create: object ids, the CRC) at the effect's place, facing the victim, the effect's team. Its drawn scale (+604) not set
+/// a real object (Object_create: object ids, the CRC) at the effect's place, facing the victim, the effect's team. Its drawn scale (+604) and its
+/// ParticleData's systems: ra3ArmStep, in this very frame
 void RA3SqueezeFlingUpdate::ra3MakeRecord(const RA3SqueezeFlingUpdateModuleData *d, Object *victim)
 {
 	Object *obj = getObject();
@@ -578,8 +571,8 @@ void RA3SqueezeFlingUpdate::ra3MakeRecord(const RA3SqueezeFlingUpdateModuleData 
 /// (E224) 7CF270 (E1): its victim by id; mode 1: 7AC130 (its count down, at 0 its arm killed); found, mode 0: 7CF1B0 (E2: the place, the
 /// count down; at 0: KillFilter takes it (4E39C0 with the effect's player) -> 79EA50(it, 35 TESLA, 11 ELECTROCUTED, 0), mode 2, its id
 /// cleared; else mode 2, its AI's command 45 (71B640(AI+0x24, 0, 2): frame 0 -> 6F0310: the machine reset, the source AI, state 42 for
-/// good: our AICMD_BUSY through RA3Orders, the command entry 787500 as any module's) THEN 7AE860(it, 2 EMP, 0x3FFFFFFF); the shader not
-/// done); found, mode 2: 758B60 (ra3Pull); not found: mode 1, the count 15; then 7BC230 (the arm). A kill may come back to this module
+/// good: our AICMD_BUSY through RA3Orders, the command entry 787500 as any module's) THEN 7AE860(it, 2 EMP, 0x3FFFFFFF); the shader with
+/// the first pull); found, mode 2: 758B60 (ra3Pull); not found: mode 1, the count 15; then 7BC230 (the arm). A kill may come back to this module
 /// (onDelete: the records emptied, the HEAD's Q1): nothing of the record used after it but through its index
 void RA3SqueezeFlingUpdate::ra3Dispatch(const RA3SqueezeFlingUpdateModuleData *d, size_t i)
 {
@@ -651,6 +644,7 @@ void RA3SqueezeFlingUpdate::ra3Dispatch(const RA3SqueezeFlingUpdateModuleData *d
 void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra3Record &r, Object *victim)
 {
 	r.pos = *victim->getPosition();
+	ra3SqueezeShader(d, victim, TRUE);
 	if (victim->isKindOf(KINDOF_IMMOBILE))
 		return;
 	const Coord3D c = *getObject()->getPosition();
@@ -708,7 +702,7 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 		return;
 	}
 	Coord3D put = *to;
-	put.z = groundUnder(put);
+	put.z = floorUnder(put);
 	victim->setPosition(&put);
 	// OpenCNC (rules 4, E257 12-14, SQUEEZE_STEP_TEST: 6B1B40 after 758B60's step, R49-08 E1) its goal claim where it is now, so that the next
 	// one's footprint test meets it (its place's claim: setPosition's Pathfinder::updatePos)
@@ -716,8 +710,9 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 		TheAI->pathfinder()->updateGoal(victim, &put, victim->getLayer());
 }
 
-/// (E224) 7BC230 (E1): the arm at the effect's place, facing its victim's last place (its drawn scale, distance / ModelLength, and the
-/// particles between its bones not done: drawn only)
+/// (E224) 7BC230 (E1): the arm at the effect's place, pointing at its victim's last place, down to it too (999A80), as long as that is far (distance /
+/// ModelLength; nearer than a ten-thousandth of that it stays as it points), with ParticleData's lightnings between its bones (7248E0).
+/// GGC_RA3_SQUEEZE_ARM_OLD=1: level
 void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 {
 	const Ra3Record &r = m_ra3Records[i];
@@ -725,8 +720,33 @@ void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 	if (arm == nullptr || arm->isEffectivelyDead())
 		return;
 	const Coord3D at = *getObject()->getPosition();
-	arm->setPosition(&at);
-	arm->setOrientation(DETMATH_atan2f(r.pos.y - at.y, r.pos.x - at.x));
+	const std::vector<RA3SqueezeFlingUpdateModuleData::RA3ParticleBonePair> &pairs = getRA3SqueezeFlingUpdateModuleData()->m_ra3Particles;
+	Drawable *look = arm->getDrawable();
+	if (look != nullptr && !pairs.empty() && ra3SqueezeLooks() && RA3DrawableExtension::boneArcs(look) == nullptr)
+	{
+		std::vector<RA3DrawableExtension::BoneArc> arcs;
+		for (const RA3SqueezeFlingUpdateModuleData::RA3ParticleBonePair &pair : pairs)
+			arcs.push_back({ pair.srcBone, pair.dstBone, pair.particleSys });
+		RA3DrawableExtension::setBoneArcs(look, arcs);
+	}
+	const char *armOld = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_ARM_OLD");
+	if (armOld != nullptr && armOld[0] == '1')
+	{
+		arm->setPosition(&at);
+		arm->setOrientation(DETMATH_atan2f(r.pos.y - at.y, r.pos.x - at.x));
+	}
+	else
+	{
+		Coord3D way = { r.pos.x - at.x, r.pos.y - at.y, r.pos.z - at.z };
+		const Real away = way.length();
+		if (away > 0.000099999997f * getRA3SqueezeFlingUpdateModuleData()->m_ra3ModelLength)
+		{
+			way.scale(1.0f / away);
+			Matrix3D m;
+			m.buildTransformMatrix(Vector3(at.x, at.y, at.z), Vector3(way.x, way.y, way.z));
+			arm->setTransformMatrix(&m);
+		}
+	}
 	const char *visOld = GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1'))
 	{
@@ -743,9 +763,9 @@ void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 	}
 }
 
-/// (E224) 7BC460 -> 758E60 (E2): its victim still there: 745A50(it, 2) (EMP cleared, whatever its mode), the shader off (not done), its
+/// (E224) 7BC460 -> 758E60 (E2): its victim still there: 745A50(it, 2) (EMP cleared, whatever its mode), the shader off, its
 /// machine's vt+0x1C (E257 below; GGC_RA3_SQUEEZE_RELEASE_RESET_OLD=1: a mode-2 victim's machine, in AI_BUSY, reset to its default state: not a command, so a command kept while
-/// it was EMPed is given back as after any EMP); its arm killed (79EA50(arm, 6 UNRESISTABLE, 1 NORMAL)); the particles let go (not done)
+/// it was EMPed is given back as after any EMP); its arm killed (79EA50(arm, 6 UNRESISTABLE, 1 NORMAL)), its lightnings gone with its drawable
 /// (E257 12-14, the 51st round: R51-13 = R51B-43 / -44, E2) the EMP cleared whatever its mode is the original's, not a reading (758E65 push 2,
 /// call 745A50 with no read of the mode; 7DA8B0 / 7BC460 read none either: E224-EMP-MODE0). The machine: 758EA3 calls vt+0x1C = 823630,
 /// resetToDefaultState (an unending temporary state kept, a locked machine not reset; the AI woken for the next frame, 6EF560), for every
@@ -758,6 +778,7 @@ void RA3SqueezeFlingUpdate::ra3Release(const Ra3Record &r)
 	if (Object *v = r.victim != INVALID_ID ? TheGameLogic->findObjectByID(r.victim) : nullptr)
 	{
 		v->clearDisabled(DISABLED_EMP);
+		ra3SqueezeShader(getRA3SqueezeFlingUpdateModuleData(), v, FALSE);
 		// OpenCNC (rules 4, E257 12-14, SQUEEZE_RELEASE_RESET: 758E60 -> 823630 -> 6EF560, R51-13, E2) any victim found
 		if (ra3SqueezeReleaseResetOn())
 		{

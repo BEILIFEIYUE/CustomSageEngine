@@ -236,7 +236,7 @@ public:
 	Bool ra3TurretOnTurret(Int slotId) const;	///< (WeaponSlotHierarchicalTurret) that slot's turret stands on another
 	Bool ra3HullCanPickDynamicTargets() const { return getRA3AIUpdateModuleData()->m_ra3CanPickDynamicTargets; }
 	static Bool rauMultiTurretOn(const Object *obj);
-	void ra3FireSlotTurretsOwn( Int onlySlot = 0 );		///< 0: every slot turret
+	void ra3FireSlotTurretsOwn( Int onlySlot = 0, Bool othersRan = TRUE );		///< 0: every slot turret. othersRan: the unit's victim has been asked for
 	Int ra3SlotOfTurret( Int turret ) const;				///< the number of the weapon slot it is of (0: none)
 	static Int s_ra3OnlySlotTurret;
 	static Bool ra3SlotBodyAimOn();
@@ -267,6 +267,59 @@ public:
 	void ra3DropExtend() { if (m_ra3Extending) { m_ra3Extending = FALSE; m_waitingForPath = FALSE; } m_ra3ExtendNow = FALSE; m_ra3PathPartial = FALSE; }
 	Bool ra3RingExtendReady() const;
 	void ra3RunRingExtend( PathfindServicesInterface *pathfinder );
+	/// (6B3150, 6B3250, 6B3580: the request's +0x18; 68A720, E1) a path asked for begins where the unit was as it asked, not where it has got
+	/// to when the search is made. (A path made longer begins where it is: 6B4830.) GGC_RA3_REQUEST_FROM_OLD=1: where it is, as before
+	void ra3NoteRequest( Bool now );
+	/// (76D5D0: the slot's +93; 830320, E1) an order an ability gives back is noted with whether its unit goes backwards then (its locomotor's flag 0x80,
+	/// +164), and its next move begins backwards (status 50) once it is given. The original's bug, kept: 830220 leaves +93 as it was, so later orders
+	/// that wait in the slot go by the last ability's. Not saved. GGC_RA3_GIVEBACK_REVERSE_OLD=1: as it goes when it is given, after it, as before
+	Bool ra3GivesBackwards();
+	const Coord3D *ra3PathFrom() const { return m_ra3FromRequest ? &m_ra3RequestedFrom : getObject()->getPosition(); }
+	/// (786940, 7A9510: AI+0x190 > 0 is asked there, E1) somebody held it up as it asked. The same switch
+	Bool ra3AskedHeldUp() const { return m_ra3FromRequest ? m_ra3RequestedHeldUp : m_ra3Push.blockCount > 0; }
+	/// (6B3250, 6B3360, 6B3470, 6B3580: the request's +0x10; 68A720, E1) whom it looks past is fixed as it asks, and its path's extends look past the same one
+	/// (6B4830 copies the request). While one of these lives, getIgnoredObstacleID tells him. GGC_RA3_REQUEST_IGNORE_OLD=1: whom it looks past as the search
+	/// is made, as before
+	class RA3AsAsked
+	{
+	public:
+		RA3AsAsked( RA3AIUpdateInterface &ai, Bool longer );
+		~RA3AsAsked() { end(); }
+		void end();
+	private:
+		RA3AIUpdateInterface *m_ai;
+	};
+	/// a new path in hand: what its request had is the path's now
+	void ra3NotePathRequest();
+	/// (786940) asked for now, held up, with a path in hand and its goal's cell one it can be on (69BB70), it is type 5 that is asked for (6B3360)
+	Bool ra3AsksWayBack() const;
+	/// (AI+0x17C, E2: only a straight path writes the frame there, 7866A0; 7A96B0 alone reads it) GGC_RA3_PATH_STAMP_OLD=1: any path does, as before
+	void ra3StampPath( Bool straight );
+	/// (7F51E0, E1) a path that begins where the unit was as it asked (ra3PathFrom): its cursor to the piece the unit is at now
+	void ra3CursorToPlace();
+	/// GGC_RA3_REQUEST_STEPS_OLD=1: a request and its answer as before in what 7A9580, 70D310, 70D950 and 6B4830 have besides
+	static Bool ra3RequestStepsOn();
+	/// (70D310 -> 688AD0, E1) a locomotor that is to be exact: the last point of a new path is the very place asked for, put there once the path has its
+	/// curve; a path made longer keeps its end. GGC_RA3_EXACT_END_OLD=1: before the curve, and of a path made longer too, as before
+	static Bool ra3ExactEndLate();
+	void ra3ExactEnd();
+	/// (698960, 6D9200, 70D950, 6B4830, E1) an attack's path that ends short is made longer as any other's, by the ATTACK search from the path it has.
+	/// GGC_RA3_ATTACK_EXTEND_OLD=1: not, as before
+	static Bool ra3ExtendsAttacks();
+	void ra3NoteAttackPath( const Coord3D &goal );
+	/// (6B3470, 6ABD90, 6D9200) the path in hand is the SAFE search's; its way was cut: ring 1 makes it longer
+	void ra3NoteSafePath( const Coord3D away[2], Real radius );
+	void ra3ExtendAttackPath( PathfindServicesInterface *pathServices );	///< a SAFE search's too
+	/// (6B4160, 70D310, E1) a request nobody waits for any more is searched for all the same, and its cells count; the answer is thrown away.
+	/// Not one of type 5 (6B3360), which wants the path of then. GGC_RA3_DROPPED_SEARCH_OLD=1: not searched for, as before
+	void ra3SearchDropped( PathfindServicesInterface *pathServices );
+	/// (70CD00, E1) those on its way are asked to make room, unless nothing can lie in its way; a NO_COLLIDE one that is PATH_THROUGH_INFANTRY (a magnetic
+	/// satellite's beam) asks too, which moveAllies looks at itself. GGC_RA3_NOCOLLIDE_SCAN_OLD=1: no NO_COLLIDE one, as before
+	Bool ra3AsksRoom() const;
+	/// (786C80, E1) the weapon in use, or the first slot's
+	const Weapon *ra3AttackWeapon() const;
+	/// (786C80, E1) where an attack's search is to look toward: the target's place at its layer's height (a bridge's nearer attack point), or the place told
+	Coord3D ra3AttackPlace( const Object *victim, const Coord3D &place ) const;
 
 	// Locomotor sets & active state
 	void ra3WakeUpNow() { wakeAIUpNow(); }
@@ -396,6 +449,7 @@ public:
 	const StateMachine *ra3RootMachine() const { return getRootStateMachine(); }
 	void ra3MoverNewPath(Path *path);
 	void doRA3MoverStep(Bool &blocked);
+	Real ra3SpeedWanted() const;	///< (7DCFD0) its step's speed
 	Bool isBridgeBrokenAhead() const;		///< (7D7BA0) on a bridge, 40 ahead on its path
 
 	// Stored commands, dual-AI swap, busy/freeze, fire round, duplicate command filter
@@ -575,6 +629,8 @@ protected:
 	virtual void setGoalPositionClipped( const Coord3D *in, CommandSourceType cmdSource ) override;
 	Bool ra3LeadsTo( Path *path, const Coord3D *destination ) const;
 	void ra3ComputeApproachPath( PathfindServicesInterface *pathServices );
+	void ra3AwayFrom( Coord3D away[2], Real &radius ) const;
+	void ra3ComputeSafePath( PathfindServicesInterface *pathServices );
 	Bool ra3AttackAnsweredNow() const;		///< the answer to its attack path takes no search (786C80)
 	Bool ra3AttackSearchAlone() const;
 	virtual Bool getTreatAsAircraftForLocoDistToGoal() const override;
@@ -709,6 +765,7 @@ protected:
 	Bool m_ra3MoveEndKeep = FALSE;
 	Bool m_ra3SentAside = FALSE;
 	Bool m_ra3PathPartial = FALSE;
+	void xferPathRequest( Xfer *xfer );
 	void rollOnWaiting();
 	ModelConditionFlags m_ra3ConditionsBefore;	///< (6EF5A0: AI+696) its model conditions as this update began; not saved, each update writes it
 	Bool m_ra3Extending = FALSE;
@@ -716,6 +773,28 @@ protected:
 	Bool m_ra3PathFromSearch = FALSE;
 	Bool m_ra3ExtendNow = FALSE;
 	Coord3D m_ra3ExtendGoal;
+	Coord3D m_ra3RequestedFrom = { 0.0f, 0.0f, 0.0f };	///< ra3PathFrom (saved, version 24)
+	Bool m_ra3FromRequest = FALSE;
+	Bool m_ra3RequestedHeldUp = FALSE;
+	Bool m_ra3LineRefused = FALSE;	///< requestPath has asked whether it can go straight there, and it cannot
+	Coord3D m_ra3RequestedAway[2] = {};	///< (6B3470) from whom it was to run, and how far, as it asked. Not saved, as those above
+	Real m_ra3RequestedRadius = 0.0f;
+	enum RA3RequestKind { RA3_ASKS_WAY, RA3_ASKS_AWAY, RA3_ASKS_ATTACK, RA3_ASKS_APPROACH };
+	Int m_ra3RequestedKind = RA3_ASKS_WAY;
+	ObjectID m_ra3RequestedIgnored = INVALID_ID, m_ra3PathIgnored = INVALID_ID;	///< RA3AsAsked
+	ObjectID m_ra3AskedIgnored = INVALID_ID;
+	Bool m_ra3Asking = FALSE;
+	const WeaponTemplate *m_ra3RequestedWeapon = nullptr, *m_ra3PathWeapon = nullptr;	///< (the request's +0x44)
+	Bool m_ra3AttackAsked = FALSE;	///< (786C80) an attack's search waits: whether it has to go at all is not asked again
+	Coord3D m_ra3RequestedPlace = {};	///< (786C80 -> 6B3580: the request's +0x24) its ra3AttackPlace then
+	Bool m_ra3PathOfSafe = FALSE;	///< ra3NoteSafePath, with whom it runs from and how far
+	Coord3D m_ra3PathAway[2] = {};
+	Real m_ra3PathRadius = 0.0f;
+	void xferPathAsked( Xfer *xfer );
+	Bool m_ra3PathStraight = FALSE;	///< ra3StampPath's last
+	Bool m_ra3StoredBackwards = FALSE;	///< ra3GivesBackwards
+	Bool m_ra3PathOfAttack = FALSE;	///< the path in hand is the ATTACK search's (its request's +8), at m_ra3PathVictim
+	ObjectID m_ra3PathVictim = INVALID_ID;
 	Bool m_ra3ReverseMove = FALSE;
 	RA3DisturbanceQueue m_ra3Disturbances;
 	RA3PushState m_ra3Push;

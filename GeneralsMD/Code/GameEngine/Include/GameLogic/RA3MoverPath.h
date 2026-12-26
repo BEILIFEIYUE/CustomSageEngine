@@ -29,7 +29,7 @@
 // Float (32 bits) in the original's order of operations. Where the original used the x87 (segment lengths, the arc
 // count, the random scale times the radius, the acos it keeps as double) double stands in: only a value on an integer
 // step (an arc count) can differ. Transcendentals go through DetMath (the C runtime, or CORE-MATH with FEATURE_DET_MATH).
-// Assumed, not in the export (IDA round 17 to confirm): dword_CB1200 = 2 pi and flt_CB1204 = pi / 2, from their use.
+// dword_CB1200 is 2 pi, flt_CB1204 pi / 2 (E2, the program's data).
 //
 // The step (M2): RA3MoverStep at the end; its 777DC0 reads the disturbance queue (7559A0, M3: GameLogic/RA3Push.h).
 
@@ -105,7 +105,8 @@ public:
 	/// 691A70: for a node whose special value is not RA3_NODE_NORMAL, the type (+96) of GameLogic_auxState's record for
 	/// it: 1 or 3 change the sampling (sampleAhead); 0: no record
 	virtual int specialNodeKind(int special) { return 0; }
-	/// Point_classify (85F8C0): the layer at a sample inside a segment (the stand-in: its node's)
+	/// Point_classify (85F8C0): the layer at a sample inside a segment. Ours: its node's, which nothing reads (7DCFD0's layer step classifies the place
+	/// itself: RA3AIUpdateInterface::doRA3MoverStep)
 	virtual int classifyLayer(const RA3MoverVec &p, int nodeLayer) { return nodeLayer; }
 	/// 69D770's tail after a projection with a speed above 0: 698960 (the owner's path request when the path's request
 	/// record is unfinished and its rest is within 600) or else 695BE0 (queue the path worker)
@@ -277,6 +278,7 @@ public:
 	int cursor() const { return m_cursor; }	///< -1: none yet (the head)
 	float fraction() const { return m_fraction; }
 	void setCursor(int node, float fraction) { m_cursor = node; m_fraction = fraction; }
+	void setSpecial(int node, int special) { m_nodes[node].special = special; }	///< (69A070) the waypoint a node stands for
 	const RA3MoverNode &node(int i) const { return m_nodes[i]; }
 	int nodeIndexInPath(int node) const	///< 0 for the head ... (-1: not in the path)
 	{
@@ -296,7 +298,7 @@ public:
 	const RA3MoverVec &sampleCache() const { return m_cache; }
 	bool reorientPending() const { return m_reorient; }	///< Path32
 	void setReorientPending(bool on) { m_reorient = on; }
-	bool specialEnd() const { return m_specialEnd; }	///< Path33 (who sets it: not known yet)
+	bool specialEnd() const { return m_specialEnd; }	///< Path33 (6A0A10, from 6A56E0 as 7866A0 asks it again: it brakes before it turns)
 	void setSpecialEnd(bool on) { m_specialEnd = on; }
 	/// (e14_s56: S6; 8084B0, E1) +34: the path was asked again once for its Path33 (AIInternalMoveToState::update)
 	bool specialEndRepathed() const { return m_specialEndRepathed; }
@@ -365,8 +367,8 @@ private:
 namespace RA3MoverMath
 {
 const float kPi = 3.1415927f;
-const float kTwoPi = 6.2831855f;	///< dword_CB1200 (assumed)
-const float kHalfPi = 1.5707964f;	///< flt_CB1204 (assumed)
+const float kTwoPi = 6.2831855f;	///< dword_CB1200
+const float kHalfPi = 1.5707964f;	///< flt_CB1204
 const float kShort = 0.000099999997f;	///< a way whose square is not over this has no direction
 
 typedef RA3MoverFlat Flat;
@@ -906,8 +908,9 @@ inline void RA3MoverPath::buildCurve(const RA3CurveParams &prm, RA3MoverEnv &env
 // (the facing along the path), 79C870 / 78D1D0 (a turn toward a point), 7159F0 (the path's tangent), 6FAD50 (slowing for
 // a turn) -- and 68C720 (the rest of the path, as the brake chain measures it). Engine-free like the rest: the engine's
 // mover (RA3Mover) fills RA3StepParams and RA3StepObject each step and applies what RA3MoverLoco holds after it.
-// Not here yet: CanMoveBackward's own backing up (79C930 v18: its distances need Locomotor+12/+16, not known), the path
-// layer checks of 7D7BA0, the pitch (Loc64 0x1000), the disturbances (7559A0: M3), 7D7BA0's timed speed cap (+100/+104).
+// Not here, for no locomotor of Red Alert 3's or Uprising's data has them: CanMoveBackward's own backing up (79C930: unless where it was as its order came,
+// Locomotor+12 / +16, is farther than BackingUpDistanceMin and its way longer than BackingUpDistanceMax, or the turn over BackingUpAngle), DownhillOnly
+// (79CD10), the HOVER_TANK's and the HORDE's own steps (79D2C0, 7C1370). In RA3Mover and RA3Locomotor: the bridge ahead, the pitch, the timed cap.
 
 enum
 {
@@ -918,7 +921,7 @@ enum
 enum
 {
 	RA3_LOCO_BRAKING = 0x1,			///< Loc64 bit 1: it brakes for the end
-	RA3_LOCO_NO_END_BRAKING = 0x10,	///< no braking for the end (who sets it: not known)
+	RA3_LOCO_NO_END_BRAKING = 0x10,	///< no braking for the end (73ABC0: a WINGS one; 800260 takes it off, 8009F0 puts it on again)
 	RA3_LOCO_BACKWARDS = 0x80,		///< it moves backwards this step
 	RA3_LOCO_START_ANGLE = 0x2000	///< 7159F0 took its facing at the path's first node (+192)
 };
@@ -946,6 +949,7 @@ struct RA3MoverLoco
 	bool accelerate = false;	///< Object+188 0x1000 ACCELERATE
 	bool decelerate = false;	///< Object+188 0x2000 DECELERATE
 	bool moved = false;			///< this step ran the path part (777DC0 with a path)
+	bool level = false;			///< this step set it along its path (78D6C0), its nose neither up nor down
 	RA3PushVec disturbance = { 0.0f, 0.0f, 0.0f };	///< (M3) 7559A0's output this step (a log's)
 };
 
@@ -973,6 +977,7 @@ struct RA3StepParams
 	bool noTurnFlags = false;		///< the AI's virtual +632 again: no TURN_* condition (showTurn)
 	bool shownTurns = false;		///< a path's short first leg counts for them (+161; GGC_RA3_TURN_SHOWN_OLD not 1)
 	bool shortLegs = false;			///< ask whether the leg it is on is short (+161)
+	bool legAtCursor = false;		///< (6DFF40, E1) one leg counts for both, the one it is on (GGC_RA3_SHORT_LEG_OLD not 1)
 	float stepsPerSecond = 15.0f;	///< GameLogic_this[111] x flt_CDBC58
 	bool segmentTangent = false;	///< a test: the round-15 harness's tangent (the segment's direction) instead of 7159F0
 	float turnSizeScale = 1.0f;		///< 0x0070C700: COLLISION_GEOMETRY_SIZE_MULT (33) divides turnPerStep
@@ -1017,7 +1022,7 @@ public:
 	static void run(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
 		const RA3MoverVec &goal, float remaining, float desired, RA3MoverEnv &env)
 	{
-		if (p.shortLegs && onShortLeg(path))
+		if (p.shortLegs && !p.legAtCursor && onShortLeg(path))
 		{
 			RA3StepParams q = p;
 			q.shortLegs = false;
@@ -1028,8 +1033,9 @@ public:
 		loco.m00 = obj.dir.x;	// (the object's matrix into the locomotor's)
 		loco.m10 = obj.dir.y;
 		loco.pos = obj.pos;
-		loco.moved = false;
-		loco.shortLeg = p.shownTurns && firstLegUnder10(path);
+		loco.moved = loco.level = false;
+		// (6DFF40, E1: path +36, its cursor's node; none before its first step) not the path's first leg
+		loco.shortLeg = p.legAtCursor ? onShortLeg(path) : p.shownTurns && firstLegUnder10(path);
 		const float wanted = desired > p.maxSpeed ? p.maxSpeed : desired;
 		if (obj.blocked && obj.noDisturbances)
 		{
@@ -1064,14 +1070,14 @@ public:
 	{
 		const float toGoal = goalAngle(obj, goal);
 		const float off = turnThatSlows(loco, p, wrapPi(toGoal - obj.angle), !p.ignoreLowSpeedAngleMultiplier);
-		turnAhead(loco, p, obj, frontFor(loco, toGoal));	// (CanMoveBackward's own backing up not yet)
+		turnAhead(loco, p, obj, frontFor(loco, toGoal));
 		if (!(p.maxSpeed > 0.0f))
 			return;
 		move(path, loco, p, obj, goal, remaining, slowForTurn(loco, p, obj, off, wanted), env);
 		faceTangent(path, loco, p, obj, env);
 	}
 
-	/// 79CD10 (its +374 check, a goal above it, not known): only the huge ones slow down for a turn, by a tenth of their speed at least
+	/// 79CD10: only the huge ones slow down for a turn, to a tenth of their speed at least
 	static void legs(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
 		const RA3MoverVec &goal, float remaining, float wanted, RA3MoverEnv &env)
 	{
@@ -1270,11 +1276,12 @@ public:
 			const float c = (float)DetMath::cos((double)to), s = (float)DetMath::sin((double)to);
 			loco.m00 = loco.reverse ? -c : c;
 			loco.m10 = loco.reverse ? -s : s;
+			loco.level = true;
 		}
 		showTurn(loco, p);
 	}
 
-	/// 6DFF40, 68C5F0: from the path's first node to its second
+	/// (GGC_RA3_SHORT_LEG_OLD=1) from the path's first node to its second
 	static bool firstLegUnder10(const RA3MoverPath &path)
 	{
 		const int first = path.head();
@@ -1285,7 +1292,7 @@ public:
 		return (float)sqrt((double)(dx * dx + dy * dy)) < 10.0f;
 	}
 
-	/// 7788C0: the TURN_* conditions after a turn. On a path with a short first leg (+161) those there stay till others take their
+	/// 7788C0: the TURN_* conditions after a turn. On a short leg (+161) those there stay till others take their
 	/// place. Over half the top speed only with EnableHighSpeedTurnFlags, then the fast one too; none at a special node (the AI's +632)
 	static void showTurn(RA3MoverLoco &loco, const RA3StepParams &p)
 	{

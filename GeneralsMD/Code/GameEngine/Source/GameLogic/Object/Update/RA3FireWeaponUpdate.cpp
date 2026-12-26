@@ -21,6 +21,8 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3FireWeaponUpdate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "Common/NameKeyGenerator.h"
 
 #include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
@@ -153,6 +155,20 @@ RA3FireWeaponUpdate::~RA3FireWeaponUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3FireWeaponUpdate::aimAt( Object *obj, ObjectID target )
+{
+	static const NameKeyType key = NAMEKEY("RA3FireWeaponUpdate");
+	RA3FireWeaponUpdate *fires = static_cast<RA3FireWeaponUpdate *>(obj->findUpdateModule(key));
+	if (fires == nullptr || fires->m_target != INVALID_ID)
+		return;
+	fires->m_target = target;
+	const RA3FireWeaponUpdateModuleData *d = fires->getRA3FireWeaponUpdateModuleData();
+	for (size_t i = 0; i < fires->m_nextFireFrames.size(); ++i)
+		fires->m_nextFireFrames[i] = TheGameLogic->getFrame() + (d->m_nuggets.empty() ? ra3TruncTime(d->m_initialDelay, d->m_initialDelayR4) :
+			ra3TruncTime(d->m_nuggets[i].initialDelay, d->m_nuggets[i].initialDelayR4));
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3FireWeaponUpdate::update()
 {
 	const RA3FireWeaponUpdateModuleData *d = getRA3FireWeaponUpdateModuleData();
@@ -202,7 +218,9 @@ UpdateSleepTime RA3FireWeaponUpdate::update()
 		{
 			if (const WeaponTemplate *wt = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(wName) : nullptr)
 			{
-				if (parent != nullptr)
+				if (Object *target = m_target != INVALID_ID ? TheGameLogic->findObjectByID(m_target) : nullptr)
+					TheRA3WeaponStore->createAndForceFireTempWeapon(wt, obj, target);
+				else if (parent != nullptr)
 					TheWeaponStore->createAndFireTempWeapon(wt, obj, parent);
 				else
 					TheWeaponStore->createAndFireTempWeapon(wt, obj, obj->getPosition());
@@ -237,7 +255,7 @@ void RA3FireWeaponUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;		// 3: its target
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -258,6 +276,8 @@ void RA3FireWeaponUpdate::xfer( Xfer *xfer )
 			m_fired[i] = fired;
 		}
 	}
+	if (version >= 3)
+		xfer->xferObjectID(&m_target);
 }
 
 //-------------------------------------------------------------------------------------------------

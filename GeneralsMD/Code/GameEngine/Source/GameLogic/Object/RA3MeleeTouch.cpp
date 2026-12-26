@@ -210,12 +210,19 @@ Bool reaches( const Object *obj, const Footprint &on, const Object *target )
 	return on.x0 - cells <= its.x1 && its.x0 <= on.x1 + cells && on.y0 - cells <= its.y1 && its.y0 <= on.y1 + cells;
 }
 
+/// (vtable +524, 6D9520, E2) it attacks as it moves (RA3Push::attacksOnItsWay): one ordered to attack something is not turned from it by whom it touches.
+/// GGC_RA3_MELEE_WAY_OLD=1: any attack
+Bool isOnTheAttack( const Object *obj )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MELEE_WAY_OLD");
+	return old != nullptr && old[0] == '1' ? obj->getAI()->isAttacking() : RA3Push::attacksOnItsWay( obj );
+}
+
 /// (6D9520: 716660) whom it attacks
 Object *attackedBy( Object *obj )
 {
-	const AIUpdateInterface *ai = obj->getAI();
-	const RA3AIUpdateInterface *ra3 = RA3AIUpdateInterface::fromAI( ai );
-	return ra3 != nullptr && ai->isAttacking() ? ra3->ra3ChosenTarget() : nullptr;
+	const RA3AIUpdateInterface *ra3 = RA3AIUpdateInterface::of( obj );
+	return ra3 != nullptr && isOnTheAttack( obj ) ? ra3->ra3ChosenTarget() : nullptr;
 }
 
 /// (79E2C0) an enemy it may take on; a building only when it attacks that one
@@ -239,10 +246,15 @@ Bool goesAway( const Object *obj, const Object *it )
 		ahead = -ahead;
 	if (ahead < 0.0f)
 		return FALSE;
-	const BodyModuleInterface *body = it->getBodyModule();
-	Real top = ai->getCurLocomotorMaxSpeedForCondition( body != nullptr ? body->getDamageState() : BODY_PRISTINE );
-	if (const RA3Mover *mover = const_cast<RA3AIUpdateInterface *>( ra3 )->getRA3Mover())
-		top = mover->ra3SlowedTo( top );
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MELEE_WAY_OLD");
+	Real top = RA3Push::speedNow( it );		// (78D170: 75C8C0 within +36, not what a crush has left it)
+	if (old != nullptr && old[0] == '1')
+	{
+		const BodyModuleInterface *body = it->getBodyModule();
+		top = ai->getCurLocomotorMaxSpeedForCondition( body != nullptr ? body->getDamageState() : BODY_PRISTINE );
+		if (const RA3Mover *mover = const_cast<RA3AIUpdateInterface *>( ra3 )->getRA3Mover())
+			top = mover->ra3SlowedTo( top );
+	}
 	return RA3Push::locomotorSpeed( it ) > top * 0.25f;
 }
 
@@ -251,7 +263,8 @@ Bool isHidden( const Object *obj )
 	return RA3InvisibilityManager::isInvisible( obj );
 }
 
-/// (79E0B0) obj's player knows that it is there
+/// (79E0B0) obj's player knows that it is there. (Not here: a look whose draw has AffectedByStealth false, +318 bit 0, 53A570: the data's 470 are
+/// civilian buildings and things, and none of them hides)
 Bool isSeen( const Object *obj, const Object *it )
 {
 	const Player *player = obj->getControllingPlayer();
@@ -261,9 +274,12 @@ Bool isSeen( const Object *obj, const Object *it )
 		(player != nullptr && RA3Player::of( player )->seesStealthed( it ));
 }
 
-/// (75CD30, 78E220) it would rather crush it: it may, it is fast enough, and it is on its way or could get there
+/// (75CE20 with 2, 78E220) it would rather crush it: it may, it is fast enough, and it is on its way or could get there
 Bool wouldCrush( Object *obj, Object *it )
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MELEE_WAY_OLD");
+	if (!(old != nullptr && old[0] == '1'))
+		return RA3Push::crushes( obj, it, FALSE ) && RA3Crush::fastEnough( obj );
 	if (RA3WeaponStatuses::isOn( it, "ENCLOSED" ) || RA3WeaponStatuses::isOn( it, "INSIDE_GARRISON" ))
 		return FALSE;
 	if (!RA3Crush::mayCrush( obj, it, obj->canCrushOrSquish( it ) ) || !RA3Crush::fastEnough( obj ))
@@ -291,7 +307,7 @@ Bool wouldEngage( Object *obj, Object *it )
 	const ContainModuleInterface *contain = in != nullptr ? in->getContain() : nullptr;
 	if (contain != nullptr && !contain->isPassengerAllowedToFire( obj->getID() ))
 		return FALSE;
-	if (!ai->isIdle() && !ai->isAttacking())
+	if (!ai->isIdle() && !isOnTheAttack( obj ))
 		return FALSE;
 	if (RA3WeaponStatuses::isOn( obj, "UNCONTROLLABLY_SCARED" ) || RA3WeaponStatuses::isOn( obj, "IS_MELEE_ATTACKING" ))
 		return FALSE;
@@ -299,11 +315,12 @@ Bool wouldEngage( Object *obj, Object *it )
 }
 
 /// (7217E0) it is the one it fights: the target of the attack it is at, or of one of its own
-void giveTarget( AIUpdateInterface *ai, Object *it )
+void giveTarget( Object *obj, Object *it )
 {
+	AIUpdateInterface *ai = obj->getAI();
 	const StateID state = RA3States::fromGenerals( ai->getCurrentStateID() );
 	const StateID ATTACK_MOVE_FOLLOW_PATH_AS_TEAM = 59;
-	if (!ai->isAttacking() && state != RA3States::ATTACK_MOVE_TO && state != ATTACK_MOVE_FOLLOW_PATH_AS_TEAM)
+	if (!isOnTheAttack( obj ) && state != RA3States::ATTACK_MOVE_TO && state != ATTACK_MOVE_FOLLOW_PATH_AS_TEAM)
 	{
 		{
 			const RA3Orders::AsCommand asCommand;	// (7217E0 -> 787500)
@@ -327,7 +344,7 @@ void engage( Object *obj, Object *it )
 	if (!wouldEngage( obj, it ))
 		return;
 	const ObjectID id = obj->getID();
-	giveTarget( obj->getAI(), it );
+	giveTarget( obj, it );
 	RA3Pathfinder::get()->ra3ClaimOwnPlace( obj );
 	obj->getAI()->setLocomotorGoalNone();
 	s_engaging.push_back( id );

@@ -75,7 +75,10 @@ public:
 
 	/// hooks it (the GrapplingHook effect), if it may
 	void hook(Object *victim);
+	static void ra3NoteDisabled(Object *obj, DisabledType type);	///< (7CD790) obj is disabled by that from now on
 	ObjectID getHooked() const { return m_victim; }
+	/// (6DA0F0) how fast it pulls, a frame: PullRate, or, up against something, CollidingPullRateFactor of it (0 %, the XSD's; the data sets none)
+	Real getPullSpeed() const { return m_arrived ? 0.0f : getRA3GrapplingHookUpdateModuleData()->m_pullRate / LOGICFRAMES_PER_SECONDS_REAL; }
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;

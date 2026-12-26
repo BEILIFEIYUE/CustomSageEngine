@@ -58,6 +58,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "Common/RA3CampaignData5.h"
 #include "GameLogic/RA3GroupOrders.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
@@ -327,6 +328,7 @@ void GameState::init()
 	{
 		addSnapshotBlock( "CHUNK_RA3Scripts",						RA3Scripts::stateSnapshot(),	SNAPSHOT_SAVELOAD );
 		addSnapshotBlock( "CHUNK_RA3GroupOrders",				RA3GroupOrders::stateSnapshot(),	SNAPSHOT_SAVELOAD );
+		addSnapshotBlock( "CHUNK_RA3Pathfinder",				RA3Pathfinder::requestsSnapshot(),	SNAPSHOT_SAVELOAD );
 	}
 	addSnapshotBlock( "CHUNK_TacticalView",						TheTacticalView,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_GameClient",							TheGameClient,						SNAPSHOT_SAVELOAD );

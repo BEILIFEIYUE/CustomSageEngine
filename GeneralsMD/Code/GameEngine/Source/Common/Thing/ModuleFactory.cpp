@@ -1230,8 +1230,8 @@ Module *ModuleFactory::newModule( Thing *thing, const AsciiString& name, const M
 			DEBUG_ASSERTCRASH(
 				((mt->m_whichInterfaces & (MODULEINTERFACE_SPECIAL_POWER)) != 0) == (bm->getSpecialPower() != nullptr),
 				("getInterfaceMask bad for MODULE_SPECIAL_POWER (%s)",name.str()));
-			DEBUG_ASSERTCRASH(
-				((mt->m_whichInterfaces & (MODULEINTERFACE_UPDATE)) != 0) == (bm->getUpdate() != nullptr),
+			DEBUG_ASSERTCRASH(		// (RA3SquishCollide says COLLIDE alone, and is an update too)
+				((mt->m_whichInterfaces & (MODULEINTERFACE_UPDATE)) != 0) == (bm->getUpdate() != nullptr) || bm->getCollide() != nullptr,
 				("getInterfaceMask bad for MODULE_UPDATE (%s)",name.str()));
 			DEBUG_ASSERTCRASH(
 				((mt->m_whichInterfaces & (MODULEINTERFACE_UPGRADE)) != 0) == (bm->getUpgrade() != nullptr),

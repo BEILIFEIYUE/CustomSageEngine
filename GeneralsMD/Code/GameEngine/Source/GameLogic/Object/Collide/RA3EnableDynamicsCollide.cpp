@@ -29,6 +29,7 @@
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3Mover.h"
@@ -68,7 +69,8 @@ void RA3EnableDynamicsCollide::knockOff(Object *other)
 	static const Int s_bouncing = ModelConditionFlags::getSingleBitFromName("EXPLODED_BOUNCING");
 	if (s_bouncing >= 0)
 		obj->setModelConditionState((ModelConditionFlagType)s_bouncing);
-	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
+	if (RA3PartitionManager::get() == nullptr || !RA3PartitionManager::get()->touchesNothing(obj))
+		obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(other);
 	const RA3Locomotor *locomotor = ai != nullptr ? ai->getRA3CurLocomotor() : nullptr;
 	const RA3Mover *mover = ai != nullptr ? ai->getRA3Mover() : nullptr;

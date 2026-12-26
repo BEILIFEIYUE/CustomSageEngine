@@ -149,6 +149,7 @@ public:
 	/// whether what is on its way kills it: from that one alone, or from everybody (SHARE)
 	Bool ra3IsAsGoodAsDead( ObjectID by, Bool fromAll );
 	void ra3ForgetHitsOf( ObjectID by );
+	void ra3ForgetAllHits() { m_ra3OnItsWay.clear(); }		///< 74DAF0 (E1)
 
 	/// KILL_NOTICE (75B330, 7D2310; E1): while one lives, a hit that lands leaves its shooter here to be told of the death, whoever brings it.
 	/// GGC_RA3_KILL_NOTICE_OLD=1: told only of what that hit itself kills

@@ -47,6 +47,7 @@
 #include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -245,7 +246,8 @@ ProjectileUpdateInterface *RA3BezierProjectileUpdate::getProjectileUpdateInterfa
 DisabledMaskType RA3BezierProjectileUpdate::getDisabledTypesToProcess() const
 {
 	if (ownFlight())
-		return DISABLEDMASK_ALL;	// (6EAA50, E1)
+		// (C376A8: 6EAA50, E2) under none; HELD is ours, a unit in flight has it (takeOff). GGC_RA3_SHOT_MASKS_OLD=1: under all
+		return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? MAKE_DISABLED_MASK(DISABLED_HELD) : DISABLEDMASK_ALL;
 	return getObject()->isKindOf(KINDOF_PROJECTILE) ? DISABLEDMASK_NONE : MAKE_DISABLED_MASK(DISABLED_HELD);
 }
 
@@ -813,7 +815,7 @@ UpdateSleepTime RA3BezierProjectileUpdate::flightUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** where it lands with FinalStuckTime a unit is told to wait for that time (7A02F0 -> 71B640, E1); here it is held for it */
+/// held for FinalStuckTime: only with GGC_RA3_SELF_STUCK_OLD=1 (finishFlight), and Uprising's
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3BezierProjectileUpdate::stuckUpdate()
 {
@@ -1002,7 +1004,12 @@ void RA3BezierProjectileUpdate::finishFlight()
 	if (obj->getAI() == nullptr)
 		return;
 	obj->setOrientation(obj->getOrientation());	// (level again: the original's mover sets it each frame)
-	if (d->m_finalStuckTime > 0)
+	// (7A02F0 -> 71B640, E1: a command 45, busy for FinalStuckTime, from itself: it still turns its turrets and shoots, and the next order ends it.)
+	// GGC_RA3_SELF_STUCK_OLD=1: held for that long
+	RA3AIUpdateInterface *ai = Sage::isUprisingData() ? nullptr : RA3AIUpdateInterface::of(obj);
+	if (ai != nullptr && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SELF_STUCK_OLD")))
+		ai->ra3BusyFor(d->m_finalStuckTime);
+	else if (d->m_finalStuckTime > 0)
 	{
 		m_state = STATE_STUCK;
 		m_stuckUntil = TheGameLogic->getFrame() + d->m_finalStuckTime;

@@ -159,6 +159,10 @@ public:
 	void ra3WakeForMoverPose() { if (!ra3NewUpdate()) setWakeFrame(getObject(), (UpdateSleepTime)0); }
 	/// a dead one its locomotor no longer holds up (ra3FallsAsBefore)
 	void ra3WakeToFall();
+	/// (C33E58: 6D8CF0, empty) a contact is the other modules' (GGC_RA3_COLLIDE_OLD=1, and Command & Conquer 3's games: not)
+	static Bool ra3AsksModules();
+	/// (7A34E0) that one's SquishCollide told of this one
+	void ra3CrushOver(Object *victim);
 	Bool ra3StartVehicleCrush(Object *crusher);
 
 protected:
@@ -167,7 +171,6 @@ protected:
 
 	Bool checkForRA3OverlapCollision(Object *other);
 	void ra3OldCollide(Object *other, const Coord3D *loc, const Coord3D *normal);
-	void ra3CrushOver(Object *victim);
 	void ra3SlowForCrush(Object *victim);
 	Bool ra3NewCrew(Object *pilot);
 

@@ -84,6 +84,7 @@ public:
 
 	typedef Int (*TerrainClassQuery)(Real x, Real y);
 	static void setTerrainClassQuery(TerrainClassQuery q);
+	static TerrainClassQuery terrainClassQuery();	///< the Class (TerrainClassType) of the map's own ground at a place
 
 	static RA3SpecialDisguiseUpdate *of( Object *obj );
 	static const RA3SpecialDisguiseUpdate *of( const Object *obj );

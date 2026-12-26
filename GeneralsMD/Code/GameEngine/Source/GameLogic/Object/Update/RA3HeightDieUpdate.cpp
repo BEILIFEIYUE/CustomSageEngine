@@ -27,6 +27,7 @@
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -105,6 +106,14 @@ Bool RA3HeightDieUpdate::ra3HeightDieOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3HeightDieUpdate::fallsByMover()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BALLOON_MOVER_OLD");
+	return ra3HeightDieOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7AAAE0 answers 1: each frame)
 void RA3HeightDieUpdate::onObjectCreated()
 {
 	if (m_drivenByFaller)
@@ -173,9 +182,10 @@ static Real tallestAround(const Object *obj, const Coord3D &pos)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (7AAAE0, E1) from its first look and InitialDelay on, unless something carries it: below TargetHeight over the floor, or
-	* below the top of the tallest building there if that is taller, it dies, set down on the floor when it is under it or
-	* SnapToGroundOnDeath. TRUE: it did. (OnlyWhenMovingDown has no data) */
+/** (7AAAE0, E1) from InitialDelay after its first look on, unless something carries it: below TargetHeight over the floor (the ground, the water, with
+	* TargetHeightIncludesStructures a bridge), or below the top of the tallest building that touches it when that is over TargetHeight, it dies, set down
+	* on the floor when it is under it or SnapToGroundOnDeath. OnlyWhenMovingDown (no data): only when it is lower than at its last look; one it has not
+	* looked at yet was at -1 (GGC_RA3_HEIGHT_DIE_LAST_OLD=1: looked at while InitialDelay runs too). TRUE: it died */
 Bool RA3HeightDieUpdate::evaluateHeightDie()
 {
 	if (!ra3HeightDieOn())
@@ -184,14 +194,22 @@ Bool RA3HeightDieUpdate::evaluateHeightDie()
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Coord3D pos = *obj->getPosition();
-	const Real before = m_lastZ;
-	m_lastZ = pos.z;
+	const char *lastOld = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_LAST_OLD");
+	const Bool looksEarly = lastOld != nullptr && lastOld[0] == '1';
 	if (!m_started)
 	{
 		m_started = TRUE;
 		m_startFrame = now + d->m_initialDelayFrames;
+		if (!looksEarly)
+			m_lastZ = -1.0f;
 	}
-	if (now < m_startFrame || obj->isContained() || m_died || obj->isEffectivelyDead())
+	if (now < m_startFrame && !looksEarly)
+		return FALSE;
+	const Real before = m_lastZ;
+	m_lastZ = pos.z;
+	if (now < m_startFrame)
+		return FALSE;
+	if (obj->isContained() || m_died || obj->isEffectivelyDead())
 		return FALSE;
 
 	const Real floor = floorBelow(pos, d->m_targetHeightIncludesStructures);

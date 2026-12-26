@@ -244,6 +244,16 @@ Bool RA3AttackAssistResponseBehavior::assistOff(Object *responder)
 	if (its != nullptr)
 	{
 		its->giveTarget(nullptr);
+		// (835720, E1; 6D5280, E2: only orders, 76EA80 and 82CB60, and an attack's or an ability's own steps write the place) one that shoots at the ground loses that as well: it goes on
+		// aiming there and fires no more till it is told something else
+		if (startsAsOriginal())
+		{
+			for (Int t = 0; t < MAX_TURRETS; ++t)
+				ai->setTurretTargetPosition((WhichTurretType)t, nullptr);
+			its->ra3SetSlotTurretTargetPositions(nullptr);
+			if (ai->getAIStateType() == AI_ATTACK_POSITION)
+				its->ra3NoteAssistDropped(responder->getID());		// (itself: the place)
+		}
 		return TRUE;
 	}
 	ai->setCurrentVictim(nullptr);

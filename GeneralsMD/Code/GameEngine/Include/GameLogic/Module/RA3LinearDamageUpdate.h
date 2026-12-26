@@ -63,6 +63,7 @@ public:
 
 	static void activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime, const RA3WeaponTemplate *weapon);
 
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	virtual UpdateSleepTime update() override;
 
 private:

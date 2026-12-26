@@ -51,6 +51,8 @@ public:
 	static void chooseForGame();
 	/// the game's, nullptr in Zero Hour
 	static RA3Pathfinder *get() { return s_the; }
+	static Snapshot *requestsSnapshot();	///< (689D00) what it has waiting, for a saved game
+	void ra3XferRequests( Xfer *xfer );	///< 6B21A0
 
 	/// OpenCNC (push E change 1, IDA round 24 A section 7; AIPathfind.cpp): Red Alert 3's unit rule, line query, search
 	/// costs, optimizer and path scan on its 20-unit cells, from rules 3 on with its giving way (ra3E1On);
@@ -104,7 +106,8 @@ public:
 		Bool r169, r181, hasRecord; Real bestD2; };	///< (e5_r29: ra3G20RouteR29) the request's +169 / +181, its record +196 (the lists, best, bestD2)
 	/// OpenCNC (e5_r29) what ra3G20RouteR29 tells the NORMAL search: cut (6ABD90's ring 1 push), ranV8 (an extend that ran the
 	/// hierarchical search: 6AB630's 69DB00 cuts the old path after the cursor's next node), r181 (the request's +181)
-	struct RA3RouteOut { Bool cut, ranV8, r181; };
+	/// ranOut: the lists ran out before the goal, the route goes to the best node (the request's +168 with +169 0: 6ABD90)
+	struct RA3RouteOut { Bool cut, ranV8, r181; Bool ranOut = FALSE; };
 	// OpenCNC (e4_grid20): the 20-unit search's nodes (index (Y - m_ra3Y0) * W + (X - m_ra3X0)), the cells it touched, its heap
 	struct RA3G20Node { UnsignedShort g, f; Int parent; UnsignedByte state, mark; UnsignedShort prog; };	///< prog: 693C20's route progress (node +16)
 	struct RA3G20Heap { UnsignedShort f; Int idx; };
@@ -184,6 +187,7 @@ public:
 	/// batches (AIUpdateInterface::requestPath, its line going through): its entry in the queue (one not yet served) goes,
 	/// then its doPathfind as the queue serves one. False: no AI (nothing done)
 	Bool ra3ServeNow(ObjectID id);
+	Bool ra3HasWaiting(ObjectID id) const;	///< (6B0B10) a request of this one is in the queue
 	/// OpenCNC (rules 4, the four-switch package A; r31 trace T6 E3, 6B4C00 / 6B4F90 static): Red Alert 3 serves the queue
 	/// twice a frame, after the commands and after the objects' updates; GameLogic::update calls this first batch before the
 	/// objects (processPathfindQueue, from AI::update, is then the second). ra3PfTwiceOn: rules 4 and not GGC_RA3_PF_TWICE_OLD=1
@@ -277,7 +281,7 @@ public:
 	Path *ra3AwayPath( Object *obj, const Object *asker, Path *askerPath, Path *path2 );
 	Bool ra3TakeAwayOverBudget() { const Bool was = m_ra3AwayOverBudget; m_ra3AwayOverBudget = FALSE; return was; }	///< (6B3C90, a2+184) was the last one refused
 	/// (RA3PathAway.cpp) 6B3470 (type 3, SAFE): the way to where both places are further than radius
-	Path *ra3SafePath( const Object *obj, const Coord3D &place1, const Coord3D &place2, Real radius );
+	Path *ra3SafePath( const Object *obj, const Coord3D &from, const Coord3D &place1, const Coord3D &place2, Real radius );
 	/// where such a search ends: asked of each cell taken off its open list
 	struct RA3SearchEnd
 	{
@@ -289,7 +293,9 @@ public:
 	/// 7A9510's case 3: the request's req+60 (6AEA20: what the way so far counts against a best cell), 0 for the others
 	void ra3SetBestFactor( Real f ) { m_ra3BestFactor = f; }
 	/// 6B3580 (type 1, ATTACK): what the running search attacks, and AI+396 (7EE790: the cap's scale)
-	struct RA3AttackAsk { const Object *victim; Coord3D pos; const Weapon *weapon; Real cap; };
+	struct RA3AttackAsk { const Object *victim; Coord3D pos; const Weapon *weapon; Real cap; const WeaponTemplate *asked; };
+	/// (6B3580: the request's +0x44) the weapon the next ATTACK search was asked for with; nullptr: the one it is given
+	void ra3SetAskedWeapon( const WeaponTemplate *weapon ) { m_ra3AskedWeapon = weapon; }
 	/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-10 / -12, r52_result_TA 4: 6114D0 -> 693A00 with
 	/// 6A6E40 / 6D9430 / 6B1B40, E2; t52a p29's eleven aircraft, E3) an aircraft's move end is picked by the units' spiral on Red
 	/// Alert 3's cells, a cell fitting when no cell of its n x n box holds ANOTHER aircraft's goal claim (the cell data's +20: nothing
@@ -522,6 +528,8 @@ public:
 	/// (698960 -> 6D9200) a path about to run out waits in that ring too. GGC_RA3_EXTEND_RING_OLD=1: a request of the queue, as before
 	static Bool ra3ExtendRingOn();
 	Bool ra3InRing1( ObjectID id ) const;
+	/// (the request's +0xB5) its route was looked for: its start was not in a structure
+	Bool ra3RouteLookedFor( ObjectID id ) const;
 	/// OpenCNC (e5_r29; r29 A 29.1.3, 6B26E0 / 6988B0) GGC_RA3_G20_COMPLETE_OLD (=1 / anything but 0 the way before, a 20-unit
 	/// partial path complete when it ends within 40 of the unit, P0-5's rule, with E4's safety net; =0 6B26E0 / 6988B0's
 	/// rule; unset: 6B26E0's in a rules-4 game since the four-switch package B, the way before elsewhere: ra3FourDefaultOld)
@@ -639,7 +647,13 @@ public:
 		Int moving = -1, Bool road = TRUE, UnsignedInt ra3Mask = 0 );	///< moving: 1 / 0, -1 as the request has it; road: (68B140's +92); ra3Mask: 0 the unit's own
 	Int ra3G20GateC( const RA3Cell *c, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3Surfaces = 0 ) const;
 	Bool ra3LayersActive() const { return m_ra3LayersBuilt && m_ra3MaxL >= 2; }
-	Path *ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool toCorner );
+	Path *ra3SearchOut( const Object *obj, const Coord3D &from, RA3SearchEnd &end, Bool toCorner );
+	/// (6A2350) the route search that comes before a search, for one with no grid search of ours; heights as that has them
+	void ra3RouteFor( const Object *obj, const Coord3D &from, const Coord3D &to, Int sX, Int sY, Int sL, Int gX, Int gY, Int gL,
+		std::vector<RA3RoutePt> &route, RA3RouteOut &out );
+	/// 693C20's part for the route, and the progress there; 68C0C0: the progress a search begins with
+	static Int ra3RouteCost( const std::vector<RA3RoutePt> &route, Int X, Int Y, Bool hasParent, UnsignedShort parentProg, UnsignedShort &prog, Bool exact );
+	UnsignedShort ra3RouteStart( const std::vector<RA3RoutePt> &route, Int X, Int Y, Int L ) const;
 	Bridge *ra3BridgeOfLayer( Int L ) const;
 	void ra3LayerAlloc( Int L );
 	void ra3PaveLayer( Int L );
@@ -772,6 +786,7 @@ protected:
 	Coord3D m_ra3RouteFrom, m_ra3RouteTo;	///< (e10_perf) the request's start and goal points (6AB380's this+20 / +32) for the route search
 	Int m_ra3DiagHier;						///< (e5_r29, GGC_RA3_PFFRAME_LOG only) this frame's route search count
 	Int m_ra3DiagExtends;					///< (e5_r29, GGC_RA3_PFFRAME_LOG only) this frame's extends run (put aside, ring 1)
+	const WeaponTemplate	*m_ra3AskedWeapon = nullptr;	///< ra3SetAskedWeapon
 	const RA3AttackAsk		*m_ra3Attack = nullptr;			///< (23) the running 20-unit search is an ATTACK one
 	Real					m_ra3BestFactor = 0.0f;			///< (23) ra3SetBestFactor
 

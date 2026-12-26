@@ -32,6 +32,8 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3AIData.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3Pathfinder.h"	// (SG2: RA3Pathfinder::ra3PickAskedZOld)
 
@@ -48,18 +50,17 @@ namespace
 struct UnitDef
 {
 	std::vector<RA3AI::ObjectFilter> include, exclude;
+	/// (546990, E1) none of those left out, and one of those it names: a definition that names nobody takes nobody (the data has none).
+	/// GGC_RA3_FORMATION_STEPS_OLD=1: everybody, as before
 	Bool takes(const Object *obj) const
 	{
-		Bool in = include.empty();
-		for (const RA3AI::ObjectFilter &f : include)
-			if (f.matches(obj, nullptr))
-				in = TRUE;
-		if (!in)
-			return FALSE;
 		for (const RA3AI::ObjectFilter &f : exclude)
 			if (f.matches(obj, nullptr))
 				return FALSE;
-		return TRUE;
+		for (const RA3AI::ObjectFilter &f : include)
+			if (f.matches(obj, nullptr))
+				return TRUE;
+		return include.empty() && !RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_FORMATION_STEPS_OLD") );
 	}
 };
 
@@ -90,6 +91,7 @@ struct Data
 	Bool loaded = FALSE;
 	Real rowPadding = 20.0f;
 	Real columnPadding = 20.0f;
+	Real activateDragDistance = 0.0f;
 	std::map<UnsignedInt, UnitDef> defs;
 	std::vector<Template> selection;	///< by MaxDragLength
 };
@@ -140,6 +142,7 @@ void load()
 		{
 			s_data.rowPadding = fa.real("RowPadding", 20.0f);
 			s_data.columnPadding = fa.real("ColumnPadding", 20.0f);
+			s_data.activateDragDistance = fa.real("ActivateDragDistance", 0.0f);
 		}
 	for (const Sage::XmlView &d : allOf("FormationAssistantUnitDefinition", *layout))
 	{
@@ -209,6 +212,142 @@ Int templateFor(size_t n)
 	return k < 0 ? largest : k;
 }
 
+/// (550C00, 554D40; E1 + E2) the last bits of a turned place, a LARGE_RECTANGLE_PATHFIND's room, and who changes places with whom when there are more than
+/// 28. GGC_RA3_FORMATION_STEPS_OLD=1: as before
+Bool stepsAsTheirs()
+{
+	return RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_FORMATION_STEPS_OLD") );
+}
+
+/// 546890 (E1): the room a unit has in its row, across and behind
+void roomOf(const Object *obj, Int &across, Int &behind)
+{
+	across = behind = (Int)(obj->getGeometryInfo().getBoundingCircleRadius() * 2.0f + 1.0f);
+	if (!stepsAsTheirs() || !RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(RA3GameObjectTemplate::kindOfBit("LARGE_RECTANGLE_PATHFIND")))
+		return;
+	const GeometryInfo &geom = obj->getGeometryInfo();
+	GeometryType type = geom.getGeomType();
+	Real major = geom.getMajorRadius(), minor = geom.getMinorRadius();
+	RA3GeometryInfo::asOneShape(geom, type, major, minor);
+	behind = (Int)(major * 2.0f + 8.0f);
+	across = (Int)(minor * 2.0f + 8.0f);
+}
+
+/// (54E640, E1) which of two comes first: by the template's id (its name's hash), then the one that is not TRANSFORMATION_TOGGLE_STATE
+struct Sorted
+{
+	UnsignedInt id;
+	Bool toggled;
+	size_t slot;
+	Bool operator<(const Sorted &o) const { return id != o.id ? id < o.id : !toggled && o.toggled; }
+};
+
+void insertInPlace(Sorted *first, Sorted *from, Sorted *last)	///< 54F550; 54F5A0 the same, sure of a smaller one in front
+{
+	for (Sorted *i = from; i != last; ++i)
+	{
+		const Sorted v = *i;
+		Sorted *p = i;
+		for (; p != first && v < p[-1]; --p)
+			*p = p[-1];
+		*p = v;
+	}
+}
+
+/** (554C20, 554290, 54F600, 54F690, E1) the original's library sort: halves down to 28 by the middle one of three, then each put into its place. Those alike do
+	not keep their order, and 554D40 looks at them in the order this leaves. (552590, its way out when the halves come out bad 2 log2 n times:
+	not reached with what a player can select; the standard library's) */
+void sortAsTheirs(std::vector<Sorted> &v)
+{
+	const Int LEAF = 28;
+	if (v.empty())
+		return;
+	Int bits = 0;
+	for (size_t n = v.size(); n != 0; n >>= 1)
+		++bits;
+	struct Halves
+	{
+		static const Sorted *middle(const Sorted *a, const Sorted *b, const Sorted *c)
+		{
+			if (*a < *b)
+				return *b < *c ? b : *a < *c ? c : a;
+			return *a < *c ? a : *b < *c ? c : b;
+		}
+		static void of(Sorted *first, Sorted *last, Int depth)
+		{
+			while (last - first > LEAF && depth > 0)
+			{
+				const Sorted pivot = *middle(first, first + (last - first) / 2, last - 1);
+				--depth;
+				Sorted *a = first, *b = last;
+				for (;; ++a)
+				{
+					while (*a < pivot)
+						++a;
+					--b;
+					while (pivot < *b)
+						--b;
+					if (a >= b)
+						break;
+					std::swap(*a, *b);
+				}
+				of(a, last, depth);
+				last = a;
+			}
+			if (depth == 0 && last - first > 1)
+			{
+				std::make_heap(first, last);
+				std::sort_heap(first, last);
+			}
+		}
+	};
+	Sorted *first = &v[0], *last = first + v.size();
+	Halves::of(first, last, 2 * bits - 2);
+	insertInPlace(first, first + 1, (Int)v.size() <= LEAF ? last : first + LEAF);
+	if ((Int)v.size() > LEAF)
+		insertInPlace(first, first + LEAF, last);
+}
+
+/// 554D40 (E1 + E2: 554F00-5550D5): units alike change places when that makes the two's squared distances smaller, at most n^2 times
+void changePlaces(std::vector<RA3Formation::Slot> &out)
+{
+	static const Int s_toggled = RA3WeaponStatuses::statusIndex("TRANSFORMATION_TOGGLE_STATE");
+	std::vector<Sorted> in;
+	for (size_t i = 0; i < out.size(); ++i)
+	{
+		const Sorted s = { Sage::instanceHash(out[i].unit->getTemplate()->getName().str()),
+			s_toggled >= 0 && RA3WeaponStatuses::isOn(out[i].unit, s_toggled) ? TRUE : FALSE, i };
+		in.push_back(s);
+	}
+	sortAsTheirs(in);
+	Int left = (Int)(out.size() * out.size());
+	for (size_t from = 0, to = 0; from < in.size(); from = to)
+	{
+		while (to < in.size() && !(in[from] < in[to]))
+			++to;
+		for (size_t a = from; a < to; ++a)
+		{
+			RA3Formation::Slot &A = out[in[a].slot];
+			const Coord3D *one = A.unit->getPosition();
+			Real mine = sqr(one->x - A.place.x) + sqr(one->y - A.place.y);
+			for (size_t b = a + 1; b < to; ++b)
+			{
+				RA3Formation::Slot &B = out[in[b].slot];
+				const Coord3D *other = B.unit->getPosition();
+				if (!(sqr(other->x - B.place.x) + sqr(other->y - B.place.y) + mine >
+				      sqr(one->x - B.place.x) + sqr(other->x - A.place.x) + sqr(one->y - B.place.y) + sqr(other->y - A.place.y)))
+					continue;
+				if (--left < 0)
+					return;
+				std::swap(A.unit, B.unit);
+				one = A.unit->getPosition();
+				mine = sqr(one->x - A.place.x) + sqr(one->y - A.place.y);
+				b = a;	// (from the next one again)
+			}
+		}
+	}
+}
+
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -222,10 +361,12 @@ Bool RA3Formation::on()
 }
 
 //-------------------------------------------------------------------------------------------------
-Int RA3Formation::draggedTemplate(Real length)
+Int RA3Formation::draggedTemplate(Real length, size_t units)
 {
 	load();
 	const Int all = static_cast<Int>(s_data.selection.size());
+	if (stepsAsTheirs() && all > 0 && s_data.activateDragDistance > length)
+		return templateFor(units);
 	for (Int i = 0; i < all; ++i)
 		if (s_data.selection[i].maxDrag >= length)
 			return i;
@@ -642,7 +783,9 @@ Bool RA3Formation::layoutDragged(const std::vector<Object *> &objs, const Coord3
 
 	// (550C00) the filled cells across, centred, the rows one behind the other, in whole units; (546890) a cell is as wide and as deep
 	// as its unit's circle. (54CDE0) turned by the angle + pi/2
-	const Real c = Cos(angle), s = Sin(angle);
+	const Bool theirs = stepsAsTheirs();
+	const Real c = Cos(angle), s = Sin(angle), turn = 1.5707964f + angle;	// (54CDE0, 547D00)
+	const Real turnC = Cos(turn), turnS = Sin(turn);
 	Int depth = 0;
 	for (size_t r = 0; r < rows.size(); ++r)
 	{
@@ -652,10 +795,11 @@ Bool RA3Formation::layoutDragged(const std::vector<Object *> &objs, const Coord3
 		for (size_t i = 0; i < units.size(); ++i)
 			if (units[i])
 			{
-				const Int size = (Int)(units[i]->getGeometryInfo().getBoundingCircleRadius() * 2.0f + 1.0f);
+				Int size = 0, deep = 0;
+				roomOf(units[i], size, deep);
 				centre[i] = x + size / 2;
 				x = (Int)((Real)size + s_data.columnPadding + (Real)x);
-				deepest = std::max(deepest, size);
+				deepest = std::max(deepest, deep);
 			}
 		const Int half = (Int)(((Real)x - s_data.columnPadding) * 0.5f);
 		Int idx = ((Int)units.size() - 1) >> 1, sign = 1;
@@ -668,6 +812,11 @@ Bool RA3Formation::layoutDragged(const std::vector<Object *> &objs, const Coord3
 				slot.unit = units[idx];
 				slot.place.x = at.x - across * s - behind * c;
 				slot.place.y = at.y + across * c - behind * s;
+				if (theirs)
+				{
+					slot.place.x = -turnS * behind + turnC * across + at.x;
+					slot.place.y = turnC * behind + turnS * across + at.y;
+				}
 				slot.place.z = at.z;
 				slot.priority = (Int)rows.size() + 1 - (Int)r;
 				out.push_back(slot);
@@ -678,6 +827,15 @@ Bool RA3Formation::layoutDragged(const std::vector<Object *> &objs, const Coord3
 		depth = (Int)((Real)deepest + s_data.rowPadding + (Real)depth);
 	}
 
+	if (theirs)
+	{
+		changePlaces(out);
+		if (logOn())
+			for (const Slot &slot : out)
+				fprintf(stderr, "[ra3formation] frame %u: dragged, %u %s -> %.1f %.1f (%d)\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
+					(unsigned)slot.unit->getID(), slot.unit->getTemplate()->getName().str(), slot.place.x, slot.place.y, slot.priority);
+		return !out.empty();
+	}
 	// (554D40) units of one template (54E640: and alike in the status 195) change places when that makes the two's squared distances
 	// smaller, at most n^2 times; after a change the place is compared with the later ones again
 	static const Int s_toggled = RA3WeaponStatuses::statusIndex("TRANSFORMATION_TOGGLE_STATE");

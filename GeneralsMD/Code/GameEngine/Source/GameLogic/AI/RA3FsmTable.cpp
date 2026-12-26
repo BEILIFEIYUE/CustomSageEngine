@@ -233,6 +233,8 @@
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3ConquerMetrics.h"
+#include "GameLogic/RA3ArmorTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Module/RA3GarrisonContain.h"
 #include "GameLogic/Module/RA3TransportContain.h"
@@ -1571,6 +1573,8 @@ public:
 		// idle as well (GGC_RA3_ROTATE_ANGLE_OLD=1: it does, as before)
 		if ( !rotateAngleOld() && obj->getAI() )
 			RA3AIUpdateInterface::fromAI(obj->getAI())->clearRA3FinalFacing();
+		if ( leavesGoal( obj ) )
+			return;
 		static const Int resetGoal = ra3Status( "RESET_GOAL_POSITION" );
 		if ( resetGoal >= 0 && RA3WeaponStatuses::isOn( obj, resetGoal ) )
 		{
@@ -1583,6 +1587,18 @@ public:
 			ai->destroyPath();
 			ai->friend_endingMove();
 		}
+	}
+	/** JetAIMoveToGoalState (C541C8) is a class of its own: its cleanup 7F73C0 only drops the child (E1), it leaves the path, the locomotor's goal
+		and status 157 as they are. When the child has flown a way, its 86 has let them go already (802FD0). When it only took off (1002, then 104:
+		it is there), the point above that 1002 gave stays the goal (+548 = 2) and it hangs there, not turning: a drone its master makes
+		(E3: test18-1 f7172 to f9301, test21 S2, r31 M3 1405). Ours: a way our 86 has kept (on the ground), or one still asked for, goes here.
+		GGC_RA3_JET_MOVE_EXIT_OLD=1: all as 7F6D30, the ground units', so it circles */
+	Bool leavesGoal( const Object *obj ) const
+	{
+		if ( getDef().origClass == nullptr || strcmp( getDef().origClass, "JetAIMoveToGoalState" ) != 0 || !stateOf112( GGC_LOGIC_ENV("GGC_RA3_JET_MOVE_EXIT_OLD") ) )
+			return false;
+		const AIUpdateInterface *ai = obj->getAI();
+		return ai == nullptr || !ai->isLocomotorGoalOnPath() || RA3WeaponStatuses::isOn( obj, "RESET_GOAL_POSITION" );
 	}
 protected:
 	/// 609A70 (round 18 fsm_child.c 958-990, E1): the root's goal into the child (not when the child is locked): ours
@@ -1899,6 +1915,8 @@ public:
 			if ( !pickOff && own != nullptr && stateOf112( GGC_LOGIC_ENV("GGC_RA3_MOVE_POINT_KEPT_OLD") ) )
 				own->setGoalPosition( &goal );
 		}
+		else if ( !airClaim && claimsAlways() )
+			RA3Pathfinder::get()->updateGoalOfOrder( obj, &goal, TheTerrainLogic->getLayerForDestination( &goal ) );
 		PerfStats::count( PerfStats::CNT_REQ_CREATE85 );	// (e14_s56) -perfReport (reads only)
 		ai->requestPath( &goal, adjust, !pickOff );	// (SG2: the +124, MAYADJUST)
 		ai->friend_startingMove();
@@ -1926,6 +1944,10 @@ protected:
 	}
 	virtual void loadPostProcess() override { }
 private:
+	/// (801F90 -> 6DD230, 7F51E0, 70D310, E1) where it goes is claimed as it asks for the way, picked or not, and nothing gives that back when the way is
+	/// there: its end takes its place if it gets there. GGC_RA3_CREATE_CLAIM_OLD=1: only one that was picked, any other given back then, as before
+	static Bool claimsAlways() { return stateOf112( GGC_LOGIC_ENV("GGC_RA3_CREATE_CLAIM_OLD") ) && !Sage::tiberiumGame(); }
+
 	/// 7F51E0
 	StateReturnType answer()
 	{
@@ -1938,6 +1960,7 @@ private:
 		Path *path = ai->getPath();
 		if ( path == nullptr )
 			return STATE_FAILURE;
+		RA3AIUpdateInterface::fromAI(ai)->ra3CursorToPlace();
 		// OpenCNC (P0-5 path cap, rules 4): a partial path moves no claim (70D310: 6988B0 false)
 		if ( RA3AIUpdateInterface::fromAI(ai)->ra3PathPartial() )
 		{
@@ -1947,6 +1970,9 @@ private:
 		else if ( m_airClaim )
 		{
 			// (E266 12-16, AIR_GOAL_SPREAD; R52TA-12) the air goal's claim stays where the pick made it (6B1B40 at 85's enter)
+		}
+		else if ( claimsAlways() )
+		{
 		}
 		else
 			TheAI->pathfinder()->removeGoal( obj );
@@ -3048,6 +3074,8 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 	AIUpdateInterface *ai = obj->getAI();
 	if ( ai == nullptr || ( victim == nullptr && pos == nullptr ) || attackFireOff() )
 		return;
+	if ( victim == nullptr && RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3AssistDropped( obj ) )
+		return;		// (72AD40 -> 835720) its place was taken from it (RA3AttackAssistResponseBehavior::assistOff)
 	if ( victim && attackVictimOld() )
 		setAttackTarget( obj, victim, force );
 	else if ( victim )
@@ -4144,7 +4172,7 @@ public:
 			claim( pos );
 			ai->requestAttackPath( goalObj != nullptr ? goalObj->getID() : INVALID_ID, &pos );
 			ai->friend_startingMove();
-			return answer();
+			return RA3Mover::startFacingNew() ? STATE_CONTINUE : answer();
 		}
 		Coord3D spot;
 		Bool backwards = FALSE;
@@ -4192,7 +4220,8 @@ public:
 		ai->friend_startingMove();
 		if ( backwards )
 			RA3AIUpdateInterface::fromAI(ai)->setRA3ReverseMove( TRUE );
-		return answer();
+		// (82B930, E1) every way out of it is 0: the path is looked at in the next frame (801FE0), while the mover already goes along it
+		return RA3Mover::startFacingNew() ? STATE_CONTINUE : answer();
 	}
 	virtual StateReturnType update() override { return answer(); }
 	virtual void onExit( StateExitType status ) override { }
@@ -4614,7 +4643,13 @@ Bool killBlockerQuicker( Object *obj, Object *blocker )
 	if ( weapon == nullptr || ai == nullptr )
 		return false;
 	const BodyModuleInterface *body = blocker->getBodyModule();
-	const Real shots = ( body ? body->getHealth() : 0.0f ) / weapon->estimateWeaponDamage( obj, blocker );
+	// BLOCKER_SHOTS (714250, E1): its nuggets' damage against the blocker's kind in the armour that kind is made with; none: never quicker. Before (=1): the
+	// weapon's estimate, which says 1 for one that does no harm
+	const RA3ArmorTemplateSet *made = TheRA3ArmorTemplateStore != nullptr ? TheRA3ArmorTemplateStore->findArmorTemplateSet( blocker->getTemplate(), RA3ArmorSetFlags() ) : nullptr;
+	const Real harm = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_BLOCKER_SHOTS_OLD") ) ?
+		RA3ConquerMetrics::shotDamage( RA3WeaponTemplate::cast( weapon->getTemplate() ), made != nullptr ? made->getArmorTemplate() : nullptr, blocker->getTemplate() ) :
+		weapon->estimateWeaponDamage( obj, blocker );
+	const Real shots = ( body ? body->getHealth() : 0.0f ) / harm;
 	const WeaponTemplate *tmpl = weapon->getTemplate();
 	Int frames = (Int)( RA3WeaponTemplate::of(tmpl).getAverageDelayBetweenShots() + 0.5f ) + (Int)RA3WeaponTemplate::of(tmpl).getRA3FiringDuration();
 	if ( !preAttackOld() && RA3WeaponTemplate::of(tmpl).hasRA3Times() )

@@ -2321,6 +2321,7 @@ struct Runtime
 	std::vector<ActiveParticles> particles;
 	std::vector<ActiveParticles> autoParticles; // AutoParticleSystemSettings (0x90BAC0)
 	uint8_t autoParticleMask = 0;
+	std::vector<RA3Particles::SystemId> boneArcs;	// (RA3DrawableExtension::boneArcs) one each, made once
 	bool particlesDirty = true;
 	uint32_t random = 1;
 	UnsignedInt lastRenderTime = 0;
@@ -3701,6 +3702,9 @@ void stopParticles(Runtime &r)
 	for (const Runtime::ActiveParticles &p : r.autoParticles)
 		RA3Particles::stop(p.id);
 	r.autoParticles.clear();
+	for (RA3Particles::SystemId id : r.boneArcs)
+		RA3Particles::stop(id);
+	r.boneArcs.clear();
 	r.autoParticleMask = 0;
 	if (r.terrainLeftSys)
 	{
@@ -3713,6 +3717,37 @@ void stopParticles(Runtime &r)
 		RA3Particles::stop(r.terrainRightSys);
 		r.terrainRightSys = 0;
 		r.terrainRightTmpl = nullptr;
+	}
+}
+
+/// (7DDB60, 7BC230 -> 7248E0, E1) each lightning goes from its one bone to its other, wherever they are now; without one of them it stays
+void moveBoneArcs(Runtime &r, const Drawable *draw, const RA3Render::Xform &world)
+{
+	const std::vector<RA3DrawableExtension::BoneArc> *arcs = draw && r.model ? RA3DrawableExtension::boneArcs(draw) : nullptr;
+	if (!arcs)
+		return;
+	const bool made = !r.boneArcs.empty();
+	for (size_t i = 0; i < arcs->size(); ++i)
+	{
+		const RA3DrawableExtension::BoneArc &arc = (*arcs)[i];
+		RA3Render::Xform ends[2];
+		bool known = true;
+		for (int e = 0; e < 2; ++e)
+		{
+			const int pivot = r.model->pivotIndex(e == 0 ? arc.from.str() : arc.to.str());
+			known = known && pivot >= 0 && (size_t)pivot < r.pivots.size();
+			if (!known)
+				break;
+			ends[e] = r.pivots[pivot];
+			for (int k = 0; k < 3; ++k)
+				ends[e].t[k] = world.t[k] + (ends[e].t[k] - world.t[k]) * r.scale;
+		}
+		if (!made)
+			r.boneArcs.push_back(RA3Particles::create(RA3Particles::findTemplate(arc.system.str()), known ? ends[0] : world));
+		if (!known || i >= r.boneArcs.size())
+			continue;
+		RA3Particles::move(r.boneArcs[i], ends[0]);
+		RA3Particles::aim(r.boneArcs[i], ends[1].t);
 	}
 }
 
@@ -5479,6 +5514,7 @@ void RA3ModelDraw::poseNow()
 		r.scaleOrigin[1] = at.Y;
 		r.scaleOrigin[2] = at.Z;
 	}
+	moveBoneArcs(r, draw, world);
 	// (R10.18, the user's issue 24) the Athena's shield up: its dome (what hangs off the shield's bone) drawn the
 	// shield's size, growing with it
 	r.partScales.clear();

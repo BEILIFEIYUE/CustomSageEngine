@@ -422,6 +422,10 @@ Object *create(const char *templateName, Player *owner, const Coord3D &where, Re
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	obj->setOrientation(angle);
 	obj->setPosition(&pos);
+	// (and as a factory's its place is its own, 73E390: else it would not stand there for the others, 68C030)
+	const char *goalOld = GGC_LOGIC_ENV("GGC_RA3_STAND_GOAL_OLD");
+	if (!(goalOld != nullptr && goalOld[0] == '1') && RA3Pathfinder::get() != nullptr)
+		RA3Pathfinder::get()->ra3ClaimBirthPlace(obj, pos);
 	// (R6.1) as if it had been built (the map's objects and a factory's units are): its create modules' build-complete
 	// work (a refinery joins its players' supply centres)
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)

@@ -88,6 +88,7 @@ public:
 	Int ra3HoldPlace( ObjectID id ) const;
 	Real ra3HoldRadii( const HoldPlaces &places ) const;
 	Real ra3HoldWider( const Object *obj, Real radius ) const;
+	Real ra3HoldPart( const Object *obj ) const;
 	void ra3HoldKeepPlace( const Object *obj, const Coord3D &centre );
 	Coord3D ra3HoldCentreNow() const;
 	Real getCirclingRadius() const { return m_template->m_circlingRadius; }
@@ -135,6 +136,9 @@ public:
 	Bool isRA3OnWater() const;
 	static Bool ra3SubmergeOld();
 	static Bool ra3ResubmergeHoldOn();
+	/// AKULA_BREACH (744630, 7B6A00, E1; its model bit is set by one command alone, 805290, E2): neither a yard's exit nor the way down gives or takes
+	/// USER_4. GGC_RA3_AKULA_BREACH_OLD=1: an Akula shows it from its yard until it is under water
+	static Bool ra3BreachShownOld();
 	Bool ra3SeaStepOn() const;
 	Bool hasRA3RawVerticalStep() const { return m_template->m_ra3HasRawVerticalStep; }
 	Real getRA3RawTakeOffSpeed() const { return m_template->m_ra3RawTakeOffSpeed; }
@@ -146,7 +150,7 @@ public:
 	UnsignedInt ra3ResubmergeUntil() const { return m_ra3ResubmergeUntil; }
 	void ra3SetResubmergeUntil( UnsignedInt frame ) { m_ra3ResubmergeUntil = frame; }
 	static Bool ra3OverWater744On();
-	void ra3OverWater744( Object *obj );
+	void ra3OverWater744( Object *obj, const Coord3D *was = nullptr );	///< was: where it was as its step began
 	Bool getSeaLevelZ( Real x, Real y, Real *z ) const;
 
 	Real getCloseEnoughDist() const { return m_closeEnoughDist; }
@@ -266,8 +270,8 @@ private:
 	void ra3FixedHeight( Object *obj );
 	void ra3WalkStep( Object *obj, const Coord3D &goalPos );
 	void ra3PitchAlong( Object *obj, const Coord3D &from, Real noseWas ) const;
-	void ra3PlacePose( Object *obj, const RA3Mover *mover ) const;
-	void ra3GroundStep( Object *obj );
+	void ra3PlacePose( Object *obj, const RA3Mover *mover, Real aboutItself = 0.0f ) const;
+	Bool ra3GroundStep( Object *obj );
 	void ra3BlendStep( Real own );
 	Bool ra3SeaLevelNew() const;
 	void ra3SeaLevelStep( Object *obj, PhysicsBehavior *physics );
@@ -290,6 +294,7 @@ private:
 	Real getSurfaceHtAtPt( Real x, Real y, Real z );
 	Real ra3SlowestStep() const;
 	RA3StepParams ra3TurnParams( const Object *obj ) const;
+	RA3StepParams ra3StepParams( const Object *obj ) const;
 	PhysicsTurningType ra3OldRotateTowards( Object *obj, const Coord3D &goalPos, Real *relAngle );
 
 	enum LocoFlag

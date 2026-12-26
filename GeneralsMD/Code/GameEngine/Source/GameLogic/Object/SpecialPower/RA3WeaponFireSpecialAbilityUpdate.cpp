@@ -212,6 +212,13 @@ void RA3WeaponFireSpecialAbilityUpdate::end( Bool over, Bool aborted )
 {
 	RA3SpecialAbilityUpdate::end( over, aborted );
 	getObject()->clearModelConditionFlags( getRA3WeaponFireSpecialAbilityUpdateModuleData()->m_specialWeaponConditions );
+	// (its slot's WEAPONSLOTID_n off too, whatever weapon of the unit put it on)
+	static const ModelConditionFlagType SLOT[] = { MODELCONDITION_WEAPONSLOTID_01, MODELCONDITION_WEAPONSLOTID_02, MODELCONDITION_WEAPONSLOTID_03,
+		MODELCONDITION_WEAPONSLOTID_04, MODELCONDITION_WEAPONSLOTID_05, MODELCONDITION_WEAPONSLOTID_06, MODELCONDITION_WEAPONSLOTID_07,
+		MODELCONDITION_WEAPONSLOTID_08, MODELCONDITION_WEAPONSLOTID_09, MODELCONDITION_WEAPONSLOTID_10 };
+	const Int given = getRA3WeaponFireSpecialAbilityUpdateModuleData()->m_weaponSlotId, slot = given >= 1 ? given : 1;		// (WeaponSlotID's default: 1)
+	if( slot <= 10 )
+		getObject()->clearModelConditionState( SLOT[slot - 1] );
 }
 
 

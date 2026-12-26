@@ -1395,6 +1395,12 @@ void RA3BridgeBuilderBehavior::startFall(Object *o, UnsignedInt delay)
 	const RA3FreefallUpdateModuleData *ff = RA3FreefallUpdate::dataOf(o->getTemplate());
 	if (ff == nullptr)
 		return;
+	RA3FreefallUpdate *itself = RA3FreefallUpdate::of(o);
+	if (itself != nullptr && !fallOld() && !dropOld() && !estVelZOff && RA3FreefallUpdate::fallsItself())
+	{
+		itself->startFall(delay);
+		return;
+	}
 	const Coord3D pos = *o->getPosition();
 	Real landZ = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	Real waterZ = 0.0f;
@@ -1579,6 +1585,8 @@ void fallAgainAfterLoad()
 		const RA3FreefallUpdateModuleData *ff = RA3FreefallUpdate::dataOf(o->getTemplate());
 		const BodyModuleInterface *body = o->getBodyModule();
 		if (ff == nullptr || !o->isEffectivelyDead() || body == nullptr || body->getHealth() <= 0.0f)
+			continue;
+		if (RA3FreefallUpdate::of(o) != nullptr && RA3FreefallUpdate::of(o)->isFalling())
 			continue;
 		const Coord3D pos = *o->getPosition();
 		Real landZ = TheTerrainLogic->getGroundHeight(pos.x, pos.y);

@@ -24,9 +24,12 @@
 #include "GameLogic/Pathfinder/RA3Path.h"
 #include "GameLogic/RA3Mover.h"
 
+#include "Common/MapObject.h"
+#include "Common/NameKeyGenerator.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
+#include "GameClient/Drawable.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
@@ -80,6 +83,8 @@ Bool poseS2()
 }
 }
 
+static Bool moverAsOriginal( const char *old );
+
 //-------------------------------------------------------------------------------------------------
 double RA3MoverGameEnv::randomTurnRadiusScale(float lo, float hi)
 {
@@ -94,6 +99,33 @@ void RA3MoverGameEnv::pathStepped(float speed)
 	AIUpdateInterface *ai = m_obj != nullptr ? m_obj->getAI() : nullptr;
 	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai))
 		ra3Ai->ra3PathStepped( (Real)speed );
+}
+
+/// (690470, E1, for 715630) what pushes it does not push it on into a cliff's cell (type 2) of its layer, when it would push it farther than its
+/// own radius. GGC_RA3_PUSH_CLIFF_OLD=1: wherever
+bool RA3MoverGameEnv::boundaryHit(const RA3MoverVec &p)
+{
+	if (m_obj == nullptr || !moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_PUSH_CLIFF_OLD") ) || RA3Pathfinder::get() == nullptr)
+		return false;
+	Coord3D at;
+	at.set( p.x, p.y, p.z );
+	return RA3Pathfinder::get()->ra3TypeAt( (Int)m_obj->getLayer(), at ) == 2;
+}
+
+/// (864240, +96, E1; the names: C5C290, E2) 0 Normal, 1 Portal, 2 WalkPortal, 3 ClimbPortal, 4 PreClimbPortal, 5 Beacon, 6 Spline, 7 FakePathfindPortal,
+/// 8 MineshaftPortal: the map's waypointType
+int RA3MoverGameEnv::specialNodeKind(int special)
+{
+	if (!moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_PORTAL_STEP_OLD") ))
+		return 0;
+	for (MapObject *on = MapObject::getFirstMapObject(); on != nullptr; on = on->getNext())
+		if (on->isWaypoint() && (int)on->getWaypointID() == special)
+		{
+			Bool has = FALSE;
+			const Int kind = on->getProperties()->getInt( NAMEKEY("waypointType"), &has );
+			return has ? kind : 0;
+		}
+	return 0;
 }
 
 /** 6A7B70 -> 69BB70 (E1): each point of an arc that is tried is looked up, an aircraft's too (one off the map: no arc), and what the unit may go
@@ -379,8 +411,20 @@ static Bool slowMarkGoes()
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
-void RA3Mover::ra3Stands()
+void RA3Mover::ra3Stands( Object *obj, Bool circles )
 {
+	const Drawable *draw = obj->getDrawable();
+	if (moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_STAND_LOOK_OLD") ) &&
+		!( draw != nullptr && draw->getModelConditionFlags().test( MODELCONDITION_MOVING ) ))
+	{
+		m_loco.turnShown = 0;
+		if (!circles)
+		{
+			const Bool walked = m_loco.walking, hurried = m_loco.accelerate, slowed = m_loco.decelerate;
+			m_loco.walking = m_loco.accelerate = m_loco.decelerate = false;
+			showGait( obj, walked, hurried, slowed );
+		}
+	}
 	if (!slowMarkGoes())
 		return;
 	m_loco.flags &= ~(unsigned)RA3_LOCO_BRAKING;
@@ -388,12 +432,23 @@ void RA3Mover::ra3Stands()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3Mover::startFacingNew()
+{
+	return moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_START_FACING_OLD") );
+}
+
 void RA3Mover::ra3StartMove( Object *obj )
 {
 	AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
 	RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
 	if (ra3Ai == nullptr)
 		return;
+	if (startFacingNew() && h0ClearNowOn( obj ))
+	{
+		if (ra3Ai->getRA3Mover() != nullptr)
+			ra3Ai->getRA3Mover()->ra3H0Drop();
+		return;
+	}
 	if (hoverFlyOn( obj, ra3Ai->getRA3CurLocomotor() ))
 		ra3Ai->ra3MoverForHold()->ra3H0Renew();
 	// OpenCNC (rules 4, E197 12-07, the miner's facing 8e; R48A-19, E2 + E1: 6FAA30 clears Loc64 0x2000 for every locomotor) any other
@@ -526,6 +581,123 @@ void RA3Mover::holdStep( Object *obj, const Coord3D &target, Real want, Real up,
 	m_stepFrame = TheGameLogic->getFrame();
 	if (logs(obj))
 		log( obj, "hold", 0.0f, FALSE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** its nose is put straight at the point whatever way it faced (one right over or under it: along x, the angle of no way at all), and that is all
+	the turning a moving one does: 79C870 turns only one that stands, from the way it faced and no farther than a step's turn. Its first turn is on
+	the object before the rest (7E35D0). It shows a turn to the right whichever way it goes round (+184) */
+Real RA3Mover::circleStep( Object *obj, const Coord3D &target, Real want, const RA3StepParams &p )
+{
+	const Bool stood = m_loco.speed == 0.0f;
+	Real turned = 0.0f;
+	RA3StepObject o;
+	see( obj, o );
+	m_loco.m00 = o.dir.x;
+	m_loco.m10 = o.dir.y;
+	m_loco.pos = o.pos;
+	const Real dx = target.x - o.pos.x, dy = target.y - o.pos.y, dz = target.z - o.pos.z;
+	if (dz * dz + dy * dy + dx * dx != 0.0f)
+	{
+		const Real off = RA3MoverStep::wrapPi( (Real)DetMath::atan2( (double)dy, (double)dx ) - o.angle );
+		const RA3MoverMath::Flat nose = RA3MoverMath::Turn( off )( { o.dir.x, o.dir.y } );
+		m_loco.m00 = nose.x;
+		m_loco.m10 = nose.y;
+		if (!stood)
+			turned = off;
+	}
+	m_loco.moved = m_loco.level = false;
+	m_loco.shortLeg = true;
+	m_loco.flags = (m_loco.flags & ~(unsigned)RA3_LOCO_BRAKING) | (unsigned)RA3_LOCO_NO_END_BRAKING;
+	const Bool walked = m_loco.walking, hurried = m_loco.accelerate, slowed = m_loco.decelerate;
+	m_loco.walking = false;		// (7D8120: gone as it began to stand)
+	RA3MoverPath none;
+	RA3MoverGameEnv env;
+	env.m_obj = obj;
+	RA3MoverStep::wings( none, m_loco, p, o, { target.x, target.y, target.z }, 0.0f, want, env );
+	m_loco.shortLeg = false;
+	m_loco.turnDir = -1;
+	RA3MoverStep::showTurn( m_loco, p );
+	m_stepFrame = TheGameLogic->getFrame();
+	showGait( obj, walked, hurried, slowed );
+	if (logs(obj))
+		log( obj, "circle", 0.0f, FALSE );
+	return turned;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// what the step sees of the object as it begins
+RA3DisturbanceQueue *RA3Mover::see( Object *obj, RA3StepObject &o )
+{
+	const Coord3D *pos = obj->getPosition(), *dir = obj->getUnitDirectionVector2D();
+	o.pos = { pos->x, pos->y, pos->z };
+	o.angle = obj->getOrientation();
+	o.dir = { dir->x, dir->y, 0.0f };
+	Coord3D goes;
+	o.hasSpeed = RA3ObjectExtension::speedToNext( obj, goes ) != FALSE;
+	if (o.hasSpeed)
+		o.speed = { goes.x, goes.y, goes.z };
+	// (AI+340) what pushes it, taken by the step (777DC0 -> 7559A0)
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	RA3DisturbanceQueue *queue = ai != nullptr && RA3Push::active( obj ) ? &ai->getRA3Disturbances() : nullptr;
+	o.disturbances = queue;
+	o.noDisturbances = queue == nullptr || queue->empty();
+	o.radius = obj->getGeometryInfo().getBoundingCircleRadius();
+	m_loco.disturbance.x = m_loco.disturbance.y = m_loco.disturbance.z = 0.0f;
+	return queue;
+}
+
+/// 777DC0's model conditions, those that changed
+void RA3Mover::showGait( Object *obj, Bool wasWalking, Bool wasAccelerating, Bool wasDecelerating ) const
+{
+	const auto show = [obj]( ModelConditionFlagType what, Bool was, Bool is )
+	{
+		if (is && !was)
+			obj->setModelConditionState( what );
+		else if (was && !is)
+			obj->clearModelConditionState( what );
+	};
+	show( MODELCONDITION_WALKING, wasWalking, m_loco.walking );
+	show( MODELCONDITION_ACCELERATE, wasAccelerating, m_loco.accelerate );
+	show( MODELCONDITION_DECELERATE, wasDecelerating, m_loco.decelerate );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** by the waypoint of the node after the one it is over at the speed it is to have (6D3A90), for one that goes on the ground (the AI's +628). Portal: its
+	speed by a step's share toward that (78D0E0), and it is put where that leads (691D70: past the portal's leg), on that place's layer, its height and
+	facing as they come. FakePathfindPortal: its path ends there. In Red Alert 3's maps only the Soviets' third mission has portals (four), one
+	FakePathfindPortal is in Uprising's; none has the other three kinds, nor an object that makes one, so theirs is not here: WalkPortal, ClimbPortal,
+	PreClimbPortal, MineshaftPortal go on as on any way */
+RA3Mover::PortalStep RA3Mover::portalStep( Object *obj, const RA3Locomotor *loco, Real desired )
+{
+	enum { PORTAL = 1, FAKE_PATHFIND_PORTAL = 7 };
+	if (m_path.head() < 0 || loco == nullptr || !moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_PORTAL_STEP_OLD") ) || !RA3Push::canMoveOnGround( obj ))
+		return PORTAL_NONE;
+	RA3MoverGameEnv env;
+	env.m_obj = obj;
+	const RA3PathSample ahead = m_path.sampleAhead( desired, env );
+	const Int after = m_path.node( ahead.node ).next;
+	const Int special = m_path.node( after >= 0 ? after : ahead.node ).special;
+	const Int kind = special != RA3_NODE_NORMAL ? env.specialNodeKind( special ) : 0;
+	if (kind == FAKE_PATHFIND_PORTAL)
+		return PORTAL_ENDS;
+	if (kind != PORTAL)
+		return PORTAL_NONE;
+	const Real top = loco->ra3PaceNow( obj );
+	m_loco.speed = desired > m_loco.speed ? min( m_loco.speed + loco->ra3AccelPerStep( obj ), desired ) : desired;
+	m_loco.speed = max( 0.0f, min( m_loco.speed, top ) );
+	const RA3PathSample on = m_path.sampleLookahead( &m_loco.speed, env );
+	Coord3D place;
+	place.set( on.pos.x, on.pos.y, on.pos.z );
+	obj->setPosition( &place );
+	const Int next = m_path.node( on.node ).next;
+	obj->setLayer( (PathfindLayerEnum)( on.layer != 0 ? on.layer : m_path.node( next >= 0 ? next : on.node ).layer ) );
+	m_path.projectAndCommit( on.pos, m_loco.speed, true, env );
+	env.pathStepped( m_loco.speed );
+	m_loco.pos = on.pos;
+	m_loco.moved = m_loco.hasCandidate = false;
+	m_stepFrame = TheGameLogic->getFrame();
+	return PORTAL_TAKEN;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -741,6 +913,14 @@ void RA3Mover::newPath( Object *obj, const RA3Locomotor *loco, Path *path )
 	// min from Loc+12 / +16, a point no code writes (so (0, 0): the distance to the map's origin). Not built here: only
 	// the reverse order's (m_loco.reverse). When built, log each time the distance part decides
 	fillCurveParams( obj, loco, m_loco.speed, m_loco.reverse, prm );
+	// (6AD3A0, E1: the AI's +628, 6EFC10) one that does not go on the ground just now, or is held, does not ask about the line on from its arc.
+	// GGC_RA3_ARC_HELD_OLD=1: a held one does
+	if (moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ARC_HELD_OLD") ))
+		prm.skipFinalLineCheck = !RA3Push::canMoveOnGround( obj );
+	// (6B20A0, 6B22E0, 6B26E0, E1: the request's +56) that line minds friends on the move too for a unit that was blocked as it asked; not a path made
+	// without a request (7866A0, 786C80, 76F200). GGC_RA3_ARC_MOVING_OLD=1: never
+	if (moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ARC_MOVING_OLD") ) && RA3Pathfinder::get() != nullptr)
+		prm.lineFlag = RA3Pathfinder::get()->ra3LineMovingFor( obj ) != FALSE;
 	RA3MoverGameEnv env;
 	env.m_obj = obj;
 	m_path.buildCurve( prm, env );
@@ -789,6 +969,17 @@ static Bool wingsAirNoEndBrake( const Object *obj )
 		// the last step, the way that is left
 	}
 	return TRUE;
+}
+
+/** the locomotor's +64 bit 0x10 (E1): 73ABC0 puts it on for every WINGS one as it is taken; 8006A0 (1002) and 800350 (1010) take it off as they begin
+	and 8009F0 puts it on as they end. (800260, 1019: off, and at once on again: its child 7F35A0 runs 812610, whose 1002 ends as it begins.)
+	GGC_RA3_END_BRAKE_FLAG_OLD=1: by the names of the states, only in the air, and never in mode 14's 54, not even as it lands */
+static Bool noEndBrake( const Object *obj )
+{
+	if (!moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_END_BRAKE_FLAG_OLD") ) || !RA3Mover::wingsNoEndBrakeOn())
+		return returnNoBrake( obj ) || wingsAirNoEndBrake( obj );
+	const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( obj );
+	return jet == nullptr || !jet->friend_isTakeoffOrLandingInProgress();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -866,6 +1057,8 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 		m_loco.flags &= ~(unsigned)RA3_LOCO_START_ANGLE;
 		m_h0Renew = FALSE;
 	}
+	// (7DCFD0, E1) the place ahead is the one the speed it wanted leads to; 7D7BA0 cuts that speed down after. GGC_RA3_SLOWED_GOAL_OLD=1: the cut one's
+	const Real aheadBy = desiredSpeed;
 	if (m_slowUntil != 0 && frame <= m_slowUntil && desiredSpeed > m_slowTo)	// (7D7BA0)
 		desiredSpeed = m_slowTo;
 	RA3MoverGameEnv env;
@@ -873,7 +1066,7 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	// (68C720) plus the AI's extra (AI392)
 	static RA3MoverPath s_noPath;
 	RA3MoverPath &path = point != nullptr ? s_noPath : m_path;
-	RA3PathSample goal = path.sampleAhead( desiredSpeed, env );
+	RA3PathSample goal = path.sampleAhead( moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_SLOWED_GOAL_OLD") ) ? aheadBy : desiredSpeed, env );
 	if (point != nullptr)
 	{
 		goal.pos.x = point->x;
@@ -882,41 +1075,21 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	}
 	const Real remaining = (point != nullptr ? 0.0f : RA3MoverStep::lenWalk( m_path, goal )) + extraDistance;
 	RA3StepObject o;
-	const Coord3D *pos = obj->getPosition();
-	const Coord3D *dir = obj->getUnitDirectionVector2D();
-	o.pos.x = pos->x;
-	o.pos.y = pos->y;
-	o.pos.z = pos->z;
-	o.angle = obj->getOrientation();
-	o.dir.x = dir->x;
-	o.dir.y = dir->y;
-	o.dir.z = 0.0f;
+	// (M3) the disturbance queue (AI+340), with the push part on: empty, a blocked unit turns only (7D7BA0)
+	const RA3DisturbanceQueue *queue = see( obj, o );
 	// (7D7BA0 turns a blocked unit with nothing pushing it toward its goal and does not move it. Our blocked is Zero Hour's
 	// collision flag, not the original's, and nothing pushes yet (the disturbances: M3), so it would stay put for good:
 	// only with GGC_RA3_MOVER_BLOCKED=turn; else being blocked only holds its speed down, 7DCFD0's bump limit)
 	// (M3 item 2) with the push part on, blocked is the original's (7DCFD0's count: RA3Push::beforeStep): its branch on
 	o.blocked = RA3Push::active( obj ) ? blocked : (blocked && blockedTurn());
 	o.turning = turning;
-	Coord3D goes;
-	o.hasSpeed = RA3ObjectExtension::speedToNext( obj, goes ) != FALSE;
-	if (o.hasSpeed)
-		o.speed = { goes.x, goes.y, goes.z };
-	// (M3) the disturbance queue (AI+340), with the push part on: empty, a blocked unit turns only (7D7BA0); the step
-	// consumes it (777DC0 -> 7559A0)
-	AIUpdateInterface *ai = obj->getAI();
-	RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
-	RA3DisturbanceQueue *queue = (ra3Ai != nullptr && RA3Push::active( obj )) ? &ra3Ai->getRA3Disturbances() : nullptr;
-	o.disturbances = queue;
-	o.noDisturbances = queue == nullptr || queue->empty();
-	o.radius = obj->getGeometryInfo().getBoundingCircleRadius();
 	const size_t queued = queue != nullptr ? queue->count() : 0;
-	m_loco.disturbance.x = m_loco.disturbance.y = m_loco.disturbance.z = 0.0f;
 	const Bool wasAccelerating = m_loco.accelerate, wasDecelerating = m_loco.decelerate, wasWalking = m_loco.walking;
 	env.m_obj = obj;	// (the four-switch package B: the path's cursor in the step)
 	// OpenCNC (rules 4, F-18) mode 14's 54 (returnNoBrake; its units are winged ones on this mover): no braking for the
 	// path's end (777DC0's Loc64 0x10, RA3_LOCO_NO_END_BRAKING. 73ABC0, E1: on for every WINGS locomotor as it is taken, off for the
 	// others; ours not while RA3JetAIUpdate lands or takes off, which the original does with its TAXIING set and its own states)
-	if (p.appearance == RA3_APP_WINGS && (returnNoBrake( obj ) || wingsAirNoEndBrake( obj )))
+	if (p.appearance == RA3_APP_WINGS && noEndBrake( obj ))
 		m_loco.flags |= (unsigned)RA3_LOCO_NO_END_BRAKING;
 	else
 		m_loco.flags &= ~(unsigned)RA3_LOCO_NO_END_BRAKING;
@@ -933,28 +1106,7 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	m_goal.z = goal.pos.z;
 	m_stepFrame = frame;
 	++s_steps;
-	// 777DC0's model conditions
-	if (m_loco.walking != wasWalking)
-	{
-		if (m_loco.walking)
-			obj->setModelConditionState( MODELCONDITION_WALKING );
-		else
-			obj->clearModelConditionState( MODELCONDITION_WALKING );
-	}
-	if (m_loco.accelerate != wasAccelerating)
-	{
-		if (m_loco.accelerate)
-			obj->setModelConditionState( MODELCONDITION_ACCELERATE );
-		else
-			obj->clearModelConditionState( MODELCONDITION_ACCELERATE );
-	}
-	if (m_loco.decelerate != wasDecelerating)
-	{
-		if (m_loco.decelerate)
-			obj->setModelConditionState( MODELCONDITION_DECELERATE );
-		else
-			obj->clearModelConditionState( MODELCONDITION_DECELERATE );
-	}
+	showGait( obj, wasWalking, wasAccelerating, wasDecelerating );
 	if (logs(obj))
 		log( obj, "step", remaining, blocked );
 }

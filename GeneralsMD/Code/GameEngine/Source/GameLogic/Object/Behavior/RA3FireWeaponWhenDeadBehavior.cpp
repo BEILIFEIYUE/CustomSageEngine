@@ -21,6 +21,7 @@
 #include "PreRTS.h"
 
 #include "Common/INI.h"
+#include "Common/NameKeyGenerator.h"
 #include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "Common/Player.h"
@@ -108,6 +109,18 @@ RA3FireWeaponWhenDeadBehavior::RA3FireWeaponWhenDeadBehavior(Thing *thing, const
 //-------------------------------------------------------------------------------------------------
 RA3FireWeaponWhenDeadBehavior::~RA3FireWeaponWhenDeadBehavior()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3FireWeaponWhenDeadBehavior::aimAt( Object *obj, ObjectID target )
+{
+	static const NameKeyType key = NAMEKEY("RA3FireWeaponWhenDeadBehavior");
+	for (BehaviorModule **module = obj->getBehaviorModules(); *module != nullptr; ++module)
+		if ((*module)->getModuleNameKey() == key)
+		{
+			static_cast<RA3FireWeaponWhenDeadBehavior *>(*module)->m_target = target;
+			return;
+		}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -216,6 +229,12 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 			w->forceFireWeapon(source, at);
 		deleteInstance(w);
 	}
+	else if (Object *target = m_target != INVALID_ID ? TheGameLogic->findObjectByID(m_target) : nullptr)
+	{
+		// (7A10F5 names the bridge's part in the request for the place, 79F9F0 fires it as any shot, no warhead, and 75A692 puts the part's place for the
+		// one asked, E2) a shot at that part: its blast is round the part, not round the one that dies
+		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_deathWeapon, source, target);
+	}
 	else
 	{
 		TheWeaponStore->createAndFireTempWeapon(d->m_deathWeapon, source, at);
@@ -232,11 +251,13 @@ void RA3FireWeaponWhenDeadBehavior::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponWhenDeadBehavior::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;		// 2: its target
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	BehaviorModule::xfer(xfer);
 	RA3UpgradeMux::upgradeMuxXfer(xfer);
+	if (version >= 2)
+		xfer->xferObjectID(&m_target);
 }
 
 //-------------------------------------------------------------------------------------------------

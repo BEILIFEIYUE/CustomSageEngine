@@ -149,11 +149,16 @@ UnsignedInt RA3ContactManager::groupsOf( const Object *object )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// where it will be: on along the way it faces (7E2920) at its locomotor's speed (+56; without one 0; one that pauses has kept its own)
+/// where it will be: on along the way it faces, level (7E2920: the cosine and the sine of its angle, no height) at its locomotor's speed (+56; without one
+/// 0; one that pauses has kept its own). GGC_RA3_CONTACT_FLAT_OLD=1: along its own X axis, up or down as it leans
 static Coord3D placeAhead( const Object *object, Int frames )
 {
 	Coord3D at = *object->getPosition(), dir;
-	object->getUnitDirectionVector3D( dir );
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_CONTACT_FLAT_OLD" );
+	if( Sage::tiberiumGame() || (old != nullptr && old[0] == '1') )
+		object->getUnitDirectionVector3D( dir );
+	else
+		dir = *object->getUnitDirectionVector2D();
 	const Real way = (Real)frames * RA3Push::locomotorSpeed( object );
 	at.x += dir.x * way;
 	at.y += dir.y * way;

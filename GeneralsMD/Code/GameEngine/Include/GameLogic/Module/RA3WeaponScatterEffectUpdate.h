@@ -50,6 +50,7 @@ public:
 
 	static RA3WeaponScatterEffectUpdate *of( const Object *obj );
 	void setExcluded(ObjectID id) { m_excluded = id; }
+	void ra3Made(const Object *victim);		///< (775560, 7BD5D0) it is made, and where it is to be
 
 	virtual UpdateSleepTime update() override;
 
@@ -68,5 +69,6 @@ private:
 	std::vector<RA3Pick> m_ra3Picks;
 	std::vector<RA3Pick> m_ra3Taken;
 	ObjectID m_ra3FiringID = INVALID_ID;
+	Bool m_lit = FALSE;			///< (78A7C0) a beam ends here: its LaserScatterUpdate ends it
 	static RA3WeaponScatterEffectUpdate *s_ra3Firing;
 };

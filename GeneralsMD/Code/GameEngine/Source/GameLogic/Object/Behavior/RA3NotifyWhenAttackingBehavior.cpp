@@ -213,7 +213,6 @@ Bool RA3NotifyWhenAttackingBehavior::takeLink( ObjectID other )
 void RA3NotifyWhenAttackingBehavior::makeLinks()
 {
 	static const NameKeyType key = NAMEKEY("RA3NotifyWhenAttackingBehavior");
-	m_linksMade = TRUE;
 	for (Object *f : buildingsNear())
 		if (RA3NotifyWhenAttackingBehavior *its = static_cast<RA3NotifyWhenAttackingBehavior *>(f->findUpdateModule(key)))
 			if (its->takeLink(getObject()->getID()))
@@ -223,15 +222,16 @@ void RA3NotifyWhenAttackingBehavior::makeLinks()
 void RA3NotifyWhenAttackingBehavior::onBuildComplete()
 {
 	m_built = TRUE;
+	m_builtOn = TheGameLogic->getFrame();
 	if (notifies() && linksStay() && getObject()->isKindOf(KINDOF_STRUCTURE))
-		makeLinks();
+		makeLinks();		// (one put down in this frame is not in the partition's cells yet: update())
 }
 
 std::vector<Object *> RA3NotifyWhenAttackingBehavior::linkedBuildings()
 {
 	if (!linksStay())
 		return buildingsNear();
-	if (!m_linksMade)		// (a save from before the list)
+	if (!m_linksMade)		// (a save from before the list; not looked for to the end yet)
 		makeLinks();
 	std::vector<Object *> all;
 	for (ObjectID id : m_links)
@@ -257,9 +257,16 @@ std::vector<Object *> RA3NotifyWhenAttackingBehavior::buildingsNear() const
 	return all;
 }
 
-/** (7C4400, E1) as it turns on or off: each of them that does nothing, or is at it already, gets it for its target, or none, and its beam 1 goes to
-	* it or ends. None of them counts for MaxFriendsToNotify; one without a LaserState 1 (a Tesla Coil) does nothing. 1.12 gives only the target,
-	* and its weapon sets fire at a target whatever the AI does; ours fire from an attack, so it is told to attack (assistStart) */
+static Bool linksGiveTarget()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LINK_TARGET_OLD");
+	return stepsAsOriginal() && !(old != nullptr && old[0] == '1');
+}
+
+/** (7C4400, E1) as it turns on or off: each of them that does nothing, or is at it already, gets it for its target, or none (717480), no order, and its beam 1
+	* goes to it or ends. None of them counts for MaxFriendsToNotify; one without a LaserState 1 (a Tesla Coil) does nothing. The rest is the tower's own: on
+	* HOLD_POSITION its root holds its ground (94), whose machine has its target for its goal (6112F0, type 0): with one in reach it aims and its slot's weapon
+	* fires (820700: 0 to 10), without one that ends (80DB20: 10 to 0). GGC_RA3_LINK_TARGET_OLD=1: it is told to attack, as one that assists (assistStart) */
 void RA3NotifyWhenAttackingBehavior::linkBuildings(Bool on)
 {
 	enum { LINK = 1, BEAM_FRAMES = 1000 };
@@ -271,7 +278,9 @@ void RA3NotifyWhenAttackingBehavior::linkBuildings(Bool on)
 		if (ai == nullptr || (own != nullptr && f->isEffectivelyDead()) ||
 			(!ai->isIdle() && (own != nullptr ? own->ra3ChosenTarget() : ai->getCurrentVictim()) != obj) || !RA3LaserStateModule::has(f, LINK))
 			continue;
-		if (on)
+		if (linksGiveTarget() && own != nullptr)
+			RA3AIUpdateInterface::fromAI(f->getAI())->giveTarget(on ? obj : nullptr);
+		else if (on)
 			RA3AttackAssistResponseBehavior::assistStart(f, obj);
 		else
 			RA3AttackAssistResponseBehavior::assistOff(f);
@@ -379,6 +388,11 @@ UpdateSleepTime RA3NotifyWhenAttackingBehavior::update()
 {
 	if (!notifies())
 		return UPDATE_SLEEP_FOREVER;
+	if (m_built && !m_linksMade && linksStay() && getObject()->isKindOf(KINDOF_STRUCTURE))
+	{
+		makeLinks();
+		m_linksMade = TheGameLogic->getFrame() >= m_builtOn + 2;
+	}
 	notifyStep();
 	return UPDATE_SLEEP_NONE;
 }

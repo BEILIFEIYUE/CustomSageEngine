@@ -368,7 +368,8 @@ void runGroupOrder(const AIOrder &o)
 		{
 			if (his != nullptr && unit->getControllingPlayer() != his)
 				continue;
-			unit->releaseWeaponLock(LOCKED_TEMPORARILY);
+			if (RA3WeaponSet::ra3HasLocks())		// (4F23E0, E1: no such step)
+				unit->releaseWeaponLock(LOCKED_TEMPORARILY);
 			units.push_back(id);
 		}
 	if (units.empty())

@@ -51,100 +51,117 @@ struct Shape
 	bool ignoreTerrainHeight = false;                           ///< IgnoreTerrainHeight
 };
 
-/// 6F4210 (§1.1): the control points from S to E, the apex h (0.5 at least). bounce: a bounce's curve (the Bounce* fields);
-/// nearEnd (the original's +228): the second indent 0.99; terrainMax: the highest ground along S..E (not asked with
-/// ignoreTerrainHeight). apexOut (+204): S's height over E (not below 0) plus h
-inline void controlPoints(const Shape &s, const Vec &S, const Vec &E, float h, bool bounce, bool nearEnd, float terrainMax,
-	Vec cp[4], float *apexOut)
-{
-	if (0.5f > h)	// (comiss: a NaN stays)
-		h = 0.5f;
-	const float i1 = bounce ? s.bounceFirstIndent : s.firstIndent;
-	const float i2 = nearEnd ? 0.99f : (bounce ? s.bounceSecondIndent : s.secondIndent);
-	float dz = S.z - E.z;
-	if (0.0f > dz)
-		dz = 0.0f;
-	float r = (h - dz) / h;	// coming down: only the second control point's height
-	if (0.0f > r)
-		r = 0.0f;
-	if (apexOut)
-		*apexOut = dz + h;
-	const float ex = E.x - S.x, ey = E.y - S.y, ez = E.z - S.z;
-	Vec p1, p2;
-	p1.x = ex * i1 + S.x;
-	p1.y = ey * i1 + S.y;
-	p2.x = ex * i2 + S.x;
-	p2.y = ey * i2 + S.y;
-	if (s.ignoreTerrainHeight)
-	{
-		// (h only goes into the apex here; no ground asked)
-		p1.z = s.firstPercentHeight * ez + S.z;
-		p2.z = s.secondPercentHeight * ez + S.z;
-	}
-	else
-	{
-		const float h1 = bounce ? s.bounceFirstHeight : s.firstHeight;
-		const float h2 = bounce ? s.bounceSecondHeight : s.secondHeight;
-		const float b = h1 * h;
-		const float a = (h2 * r) * h;
-		if (s.flattenMinDist > 0.0f)
-		{
-			// (x87: ez as a float, the other differences extended)
-			const double dx = (double)E.x - (double)S.x, dy = (double)E.y - (double)S.y;
-			const double f87 = std::sqrt((double)ez * (double)ez + dx * dx + dy * dy) / (double)s.flattenMinDist;
-			const float f = f87 > 1.0 ? 1.0f : (float)f87;
-			const float l1 = ez * i1 + S.z, l2 = ez * i2 + S.z;
-			const float base1 = terrainMax > l1 ? terrainMax : l1;
-			const float base2 = terrainMax > l2 ? terrainMax : l2;
-			p1.z = f * b + base1;
-			p2.z = f * a + base2;
-		}
-		else
-		{
-			float base = terrainMax > S.z ? terrainMax : S.z;
-			base = base > E.z ? base : E.z;
-			p1.z = b + base;
-			p2.z = a + base;
-		}
-	}
-	cp[0] = S;
-	cp[1] = p1;
-	cp[2] = p2;
-	cp[3] = E;
-}
-
 namespace detail
 {
-inline double dist(const Vec &a, const Vec &b)
+inline float higher(float a, float b) { return a > b ? a : b; }
+inline float between(float from, float to, float part) { return (to - from) * part + from; }
+inline double lengthOf(double x, double y, double z) { return std::sqrt(x * x + y * y + z * z); }
+
+/// 870190 (E1): the two halves of a curve, each point half the way from one to the next. The point they share is the curve's polynomial at a half
+/// (86FFA0, CB1F48: an eighth, three, three and one), not half the way between its neighbours, so its last bits are its own
+inline void halve(const Vec cp[4], Vec left[4], Vec right[4])
 {
-	const double dx = (double)b.x - a.x, dy = (double)b.y - a.y, dz = (double)b.z - a.z;
-	return std::sqrt(dx * dx + dy * dy + dz * dz);
+	const auto half = [](const Vec &a, const Vec &b)
+	{
+		return Vec{ a.x + (b.x - a.x) * 0.5f, a.y + (b.y - a.y) * 0.5f, a.z + (b.z - a.z) * 0.5f };
+	};
+	const auto middle = [](float a, float b, float c, float d) { return ((d * 0.125f + c * 0.375f) + b * 0.375f) + a * 0.125f; };
+	const Vec inner = half(cp[1], cp[2]);
+	left[0] = cp[0];
+	left[1] = half(cp[0], cp[1]);
+	left[2] = half(left[1], inner);
+	right[3] = cp[3];
+	right[2] = half(cp[2], cp[3]);
+	right[1] = half(inner, right[2]);
+	left[3] = right[0] = { middle(cp[0].x, cp[1].x, cp[2].x, cp[3].x), middle(cp[0].y, cp[1].y, cp[2].y, cp[3].y), middle(cp[0].z, cp[1].z, cp[2].z, cp[3].z) };
 }
 
-/// 870190: de Casteljau at t = 0.5
-inline void split(const Vec cp[4], Vec left[4], Vec right[4])
+/// halve as before (GGC_RA3_CURVE_SPLIT_OLD=1, and Command & Conquer 3's games): half the sum, for the middle too
+inline void halveOld(const Vec cp[4], Vec left[4], Vec right[4])
 {
-	auto mid = [](const Vec &a, const Vec &b) { Vec m; m.x = (a.x + b.x) * 0.5f; m.y = (a.y + b.y) * 0.5f; m.z = (a.z + b.z) * 0.5f; return m; };
-	const Vec p01 = mid(cp[0], cp[1]), p12 = mid(cp[1], cp[2]), p23 = mid(cp[2], cp[3]);
-	const Vec p012 = mid(p01, p12), p123 = mid(p12, p23);
-	const Vec p = mid(p012, p123);
-	left[0] = cp[0]; left[1] = p01; left[2] = p012; left[3] = p;
-	right[0] = p; right[1] = p123; right[2] = p23; right[3] = cp[3];
+	const auto half = [](const Vec &a, const Vec &b) { return Vec{ (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f }; };
+	const Vec inner = half(cp[1], cp[2]);
+	left[0] = cp[0];
+	left[1] = half(cp[0], cp[1]);
+	left[2] = half(left[1], inner);
+	right[3] = cp[3];
+	right[2] = half(cp[2], cp[3]);
+	right[1] = half(inner, right[2]);
+	left[3] = right[0] = half(left[2], right[1]);
 }
 } // namespace detail
 
-/// 870920 (§1.2: BezierSegment::getApproximateLength): the chord and the polygon; when they differ by more than the
-/// tolerance, the two halves (the right one first, kept as a float), else their mean
-inline double approximateLength(const Vec cp[4], double tolerance = 1.0)
+/// 6F4210 (E1): the curve's four points, from S to E. It rises over them by h, a half at least (apexOut, +204: with how much higher S is than E); on the
+/// way down that much less at its second point, down to nothing. bounce: a bounce's curve (the Bounce* fields); nearEnd (+228): the second point 0.99
+/// of the way. terrainMax: the highest ground between them. With IgnoreTerrainHeight h counts for apexOut alone, and no ground is asked about
+inline void controlPoints(const Shape &s, const Vec &S, const Vec &E, float h, bool bounce, bool nearEnd, float terrainMax,
+	Vec cp[4], float *apexOut)
 {
-	const double chord = detail::dist(cp[0], cp[3]);
-	const double poly = detail::dist(cp[0], cp[1]) + detail::dist(cp[1], cp[2]) + detail::dist(cp[2], cp[3]);
-	if (poly - chord <= tolerance)
-		return (poly + chord) * 0.5;
-	Vec l[4], r[4];
-	detail::split(cp, l, r);
-	const float right = (float)approximateLength(r, tolerance);
-	return approximateLength(l, tolerance) + right;
+	using namespace detail;
+	const float rise = 0.5f > h ? 0.5f : h;	// (a NaN stays one)
+	const float drop = 0.0f > S.z - E.z ? 0.0f : S.z - E.z;
+	if (apexOut)
+		*apexOut = drop + rise;
+	const float part[2] = { bounce ? s.bounceFirstIndent : s.firstIndent, nearEnd ? 0.99f : bounce ? s.bounceSecondIndent : s.secondIndent };
+	float up[2];
+	if (s.ignoreTerrainHeight)
+	{
+		up[0] = between(S.z, E.z, s.firstPercentHeight);
+		up[1] = between(S.z, E.z, s.secondPercentHeight);
+	}
+	else
+	{
+		const float left = (rise - drop) / rise;
+		const float over[2] = { (bounce ? s.bounceFirstHeight : s.firstHeight) * rise,
+			((bounce ? s.bounceSecondHeight : s.secondHeight) * (0.0f > left ? 0.0f : left)) * rise };
+		if (s.flattenMinDist > 0.0f)
+		{
+			// a short one is flatter, by its part of CurveFlattenMinDist, and each point is over the ground or the straight way between the two
+			const double x = (double)E.x - (double)S.x, y = (double)E.y - (double)S.y, z = (double)(E.z - S.z);
+			const double share = std::sqrt(z * z + x * x + y * y) / (double)s.flattenMinDist;
+			const float flat = share > 1.0 ? 1.0f : (float)share;
+			for (int i = 0; i < 2; ++i)
+				up[i] = flat * over[i] + higher(terrainMax, between(S.z, E.z, part[i]));
+		}
+		else
+		{
+			const float base = higher(higher(terrainMax, S.z), E.z);
+			up[0] = over[0] + base;
+			up[1] = over[1] + base;
+		}
+	}
+	cp[0] = S;
+	for (int i = 0; i < 2; ++i)
+		cp[i + 1] = { between(S.x, E.x, part[i]), between(S.y, E.y, part[i]), up[i] };
+	cp[3] = E;
+}
+
+/// 870920 (E1): a curve's length: the mean of the straight way and of the one by its points, once they are within the tolerance; else its halves', the
+/// second one's first (kept as a float). before: GGC_RA3_CURVE_SPLIT_OLD=1
+inline double approximateLength(const Vec cp[4], double tolerance = 1.0, bool before = false)
+{
+	using namespace detail;
+	const Vec &a = cp[0], &b = cp[1], &c = cp[2], &d = cp[3];
+	double straight, byPoints;
+	if (before)
+	{
+		const auto way = [](const Vec &p, const Vec &q) { return lengthOf((double)q.x - p.x, (double)q.y - p.y, (double)q.z - p.z); };
+		straight = way(a, d);
+		byPoints = way(a, b) + way(b, c) + way(c, d);
+	}
+	else
+	{
+		// (some of the differences are floats, as the original's; the rest have the x87's precision there)
+		straight = lengthOf((double)d.y - a.y, d.z - a.z, d.x - a.x);
+		byPoints = lengthOf((double)c.z - b.z, (double)c.y - b.y, c.x - b.x) + lengthOf(b.z - a.z, b.y - a.y, b.x - a.x) +
+			lengthOf((double)d.x - c.x, (double)d.y - c.y, (double)d.z - c.z);
+	}
+	if (byPoints - straight <= tolerance)
+		return (byPoints + straight) * 0.5;
+	Vec first[4], second[4];
+	(before ? halveOld : halve)(cp, first, second);
+	const float rest = (float)approximateLength(second, tolerance, before);
+	return approximateLength(first, tolerance, before) + rest;
 }
 
 /// §1.2: ceil(length / speed) + 1, at most 128 (an unsigned test: a negative count too), at least 3
@@ -160,49 +177,44 @@ inline int sampleCount(double length, float speed)
 	return n;
 }
 
-/// 871AB0 + 870450 (§1.3): n points, t = i / (n - 1) (both ends), by third-order forward differences in float. The last
-/// may miss E by a rounding (the object stays where it ends). The coefficients in the original's order of additions (the
-/// t^3 one differs per axis; the others as the z axis's)
+/// 871AB0, 870450 (E1): n points of the curve at even times, both ends among them, by forward differences in floats: the last may miss the end by a
+/// rounding (what flies stays where it ends). The cubic's sum goes in another order on each axis
 inline void samples(const Vec cp[4], int n, std::vector<Vec> &out)
 {
+	struct Axis
+	{
+		float at, first, second, third;	// where it is, and its three differences
+
+		Axis(float start, float cubic, float p1, float p2, float p3, float step) : at(start)
+		{
+			const float square = step * step;
+			const float t2 = (((p1 * -6.0f + p2 * 3.0f) + p3 * 0.0f) + start * 3.0f) * square, t3 = cubic * (square * step);
+			first = ((((p1 * 3.0f + p2 * 0.0f) + p3 * 0.0f) + start * -3.0f) * step + t2) + t3;
+			third = t3 * 6.0f;
+			second = t2 * 2.0f + third;
+		}
+		void goOn()
+		{
+			at += first;
+			first += second;
+			second += third;
+		}
+	};
 	out.clear();
 	if (n <= 0)
 		return;
 	out.reserve((size_t)n);
-	const float d = 1.0f / (float)(n - 1), d2 = d * d, d3 = d2 * d;
-	const float *p0 = &cp[0].x, *p1 = &cp[1].x, *p2 = &cp[2].x, *p3 = &cp[3].x;
-	float pos[3], D1[3], D2[3], D3[3];
-	for (int j = 0; j < 3; ++j)
-	{
-		const float P0 = p0[j], P1 = p1[j], P2 = p2[j], P3 = p3[j];
-		float a;
-		if (j == 0)
-			a = ((P3 + P1 * 3.0f) - P0) - P2 * 3.0f;
-		else if (j == 1)
-			a = ((P3 - P2 * 3.0f) + P1 * 3.0f) - P0;
-		else
-			a = ((P1 * 3.0f - P2 * 3.0f) + P3) - P0;
-		const float b = ((P1 * -6.0f + P2 * 3.0f) + P3 * 0.0f) + P0 * 3.0f;
-		const float c = ((P1 * 3.0f + P2 * 0.0f) + P3 * 0.0f) + P0 * -3.0f;
-		const float bd2 = b * d2, ad3 = a * d3;
-		D1[j] = (c * d + bd2) + ad3;
-		D3[j] = ad3 * 6.0f;
-		D2[j] = bd2 * 2.0f + D3[j];
-		pos[j] = P0;
-	}
+	const Vec &a = cp[0], &b = cp[1], &c = cp[2], &d = cp[3];
+	const float step = 1.0f / (float)(n - 1);
+	Axis x(a.x, ((d.x + b.x * 3.0f) - a.x) - c.x * 3.0f, b.x, c.x, d.x, step);
+	Axis y(a.y, ((d.y - c.y * 3.0f) + b.y * 3.0f) - a.y, b.y, c.y, d.y, step);
+	Axis z(a.z, ((b.z * 3.0f - c.z * 3.0f) + d.z) - a.z, b.z, c.z, d.z, step);
 	for (int i = 0; i < n; ++i)
 	{
-		Vec v;
-		v.x = pos[0];
-		v.y = pos[1];
-		v.z = pos[2];
-		out.push_back(v);
-		for (int j = 0; j < 3; ++j)
-		{
-			pos[j] += D1[j];
-			D1[j] += D2[j];
-			D2[j] += D3[j];
-		}
+		out.push_back({ x.at, y.at, z.at });
+		x.goOn();
+		y.goOn();
+		z.goOn();
 	}
 }
 

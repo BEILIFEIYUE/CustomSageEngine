@@ -1,5 +1,136 @@
 // RA3WeaponTemplateOld.inl -- what RA3WeaponTemplate.cpp did before, for its switches alone.
 
+namespace
+{
+/// where the segment a -> b first goes into the shape (t in 0..1) and the face's outward normal; FALSE when it does not
+/// go in (or starts inside)
+Bool ra3CpEnter( const RA3CpShape &s, const Coord3D &a, const Coord3D &b, Real &tHit, Coord3D &n )
+{
+	if ( ra3CpInside( s, a ) )
+		return FALSE;
+	const Real dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+	n.zero();
+	if ( s.type == GEOMETRY_BOX )
+	{
+		const Real lo[3] = { s.x - s.major, s.y - s.minor, s.z }, hi[3] = { s.x + s.major, s.y + s.minor, s.z + s.height };
+		const Real o[3] = { a.x, a.y, a.z }, d[3] = { dx, dy, dz };
+		Real tEnter = 0.0f, tExit = 1.0f, sign = 0.0f;
+		Int axis = -1;
+		for ( Int k = 0; k < 3; ++k )
+		{
+			if ( fabs( d[k] ) < 1.0e-6f )
+			{
+				if ( o[k] < lo[k] || o[k] > hi[k] )
+					return FALSE;
+				continue;
+			}
+			Real t0 = ( lo[k] - o[k] ) / d[k], t1 = ( hi[k] - o[k] ) / d[k], sg = -1.0f;
+			if ( t0 > t1 )
+			{
+				const Real tmp = t0;
+				t0 = t1;
+				t1 = tmp;
+				sg = 1.0f;
+			}
+			if ( t0 > tEnter )
+			{
+				tEnter = t0;
+				axis = k;
+				sign = sg;
+			}
+			if ( t1 < tExit )
+				tExit = t1;
+			if ( tEnter > tExit )
+				return FALSE;
+		}
+		if ( axis < 0 )
+			return FALSE;
+		tHit = tEnter;
+		if ( axis == 0 ) n.x = sign; else if ( axis == 1 ) n.y = sign; else n.z = sign;
+		return TRUE;
+	}
+	const Real ox = a.x - s.x, oy = a.y - s.y;
+	if ( s.type == GEOMETRY_SPHERE )
+	{
+		const Real oz = a.z - s.z;
+		const Real qa = dx * dx + dy * dy + dz * dz, qb = 2.0f * ( ox * dx + oy * dy + oz * dz );
+		const Real qc = ox * ox + oy * oy + oz * oz - s.major * s.major, disc = qb * qb - 4.0f * qa * qc;
+		if ( qa < 1.0e-9f || disc < 0.0f )
+			return FALSE;
+		const Real t = ( -qb - sqrtf( disc ) ) / ( 2.0f * qa );
+		if ( t < 0.0f || t > 1.0f || s.major <= 0.0f )
+			return FALSE;
+		tHit = t;
+		n.x = ( ox + t * dx ) / s.major;
+		n.y = ( oy + t * dy ) / s.major;
+		n.z = ( oz + t * dz ) / s.major;
+		return TRUE;
+	}
+	// a cylinder: its side, then its two ends
+	Real best = 2.0f;
+	const Real qa = dx * dx + dy * dy;
+	if ( qa > 1.0e-9f && s.major > 0.0f )
+	{
+		const Real qb = 2.0f * ( ox * dx + oy * dy ), qc = ox * ox + oy * oy - s.major * s.major, disc = qb * qb - 4.0f * qa * qc;
+		if ( disc >= 0.0f )
+		{
+			const Real t = ( -qb - sqrtf( disc ) ) / ( 2.0f * qa );
+			const Real z = a.z + t * dz;
+			if ( t >= 0.0f && t <= 1.0f && z >= s.z && z <= s.z + s.height )
+			{
+				best = t;
+				n.x = ( ox + t * dx ) / s.major;
+				n.y = ( oy + t * dy ) / s.major;
+				n.z = 0.0f;
+			}
+		}
+	}
+	if ( fabs( dz ) > 1.0e-6f )
+	{
+		const Real zc = dz > 0.0f ? s.z : s.z + s.height;
+		const Real t = ( zc - a.z ) / dz;
+		const Real px = ox + t * dx, py = oy + t * dy;
+		if ( t >= 0.0f && t <= 1.0f && t < best && px * px + py * py <= s.major * s.major )
+		{
+			best = t;
+			n.x = 0.0f;
+			n.y = 0.0f;
+			n.z = dz > 0.0f ? -1.0f : 1.0f;
+		}
+	}
+	if ( best > 1.0f )
+		return FALSE;
+	tHit = best;
+	return TRUE;
+}
+
+/// the ray from a to p against all the shapes: the nearest face hit -> p = 1 inside it; FALSE when none
+Bool ra3CpRay( const std::vector<RA3CpShape> &shapes, const Coord3D &a, Coord3D &p )
+{
+	Real best = 2.0f;
+	Coord3D bn;
+	bn.zero();
+	for ( size_t i = 0; i < shapes.size(); ++i )
+	{
+		Real t;
+		Coord3D n;
+		if ( ra3CpEnter( shapes[i], a, p, t, n ) && t < best )
+		{
+			best = t;
+			bn = n;
+		}
+	}
+	if ( best > 1.0f )
+		return FALSE;
+	Coord3D hit;
+	hit.x = a.x + best * ( p.x - a.x ) - bn.x;
+	hit.y = a.y + best * ( p.y - a.y ) - bn.y;
+	hit.z = a.z + best * ( p.z - a.z ) - bn.z;
+	p = hit;
+	return TRUE;
+}
+}
+
 /// GGC_RA3_CONTACT_POINTS_OLD=1, and Uprising's
 static Bool ra3PickContactPointOld( const Object *victim, const Coord3D *from, const RA3WeaponTemplate *weapon, Coord3D &local, Bool &fixed )
 {

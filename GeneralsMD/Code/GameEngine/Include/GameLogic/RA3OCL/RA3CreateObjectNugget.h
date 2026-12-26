@@ -62,6 +62,8 @@ class RA3CreateObjectNugget : public RA3OCNugget
 {
 public:
 	RA3CreateObjectNugget();
+	/// (7CFC7F - 7CFD5D, E2) a part of a bridge: what is made at it shoots at it
+	static Bool isShotAt( const Object *target );
 	virtual ~RA3CreateObjectNugget() override = default;
 
 	virtual Int orderKind() const override { return RA3_OCNUGGET_CREATE_OBJECT; }

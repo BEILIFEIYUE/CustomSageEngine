@@ -59,7 +59,10 @@ public:
 	/// at: what was shot at, or the place the shot went to
 	static void activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime);
 	static Bool hasOwnRings();		///< GGC_RA3_SWEEP_RING_OLD not 1, Red Alert 3 or Uprising
+	/// (70DC60, E1) how far its rings go: MaxRadius times its RANGE; below 0: it has none
+	static Real reachOf(const Object *obj);
 
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	virtual UpdateSleepTime update() override;
 
 private:

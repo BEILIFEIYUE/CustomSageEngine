@@ -78,13 +78,16 @@ void RA3FireOnObjectsNugget::strikePlace(const RA3WeaponHitContext &hit) const
 	const Object *shooter = attackerOf(hit);
 	const Bool self = hit.weapon != nullptr && (hit.weapon->getAffectsMask() & WEAPON_AFFECTS_SELF) != 0;
 	const Real r = ra3BlastRadius(hit, m_radius);
+	const ObjectID passedOver = hit.primaryVictimID == INVALID_ID ? hit.namedVictimID() : INVALID_ID;	// (7BE8D0)
 	std::vector<ObjectID> ids;
 	for (const Object *o : ra3AllWithin(*hit.impactPos, r > 1.0f ? r : 1.0f, m_partitionFilterTestType))
-		if ((o != shooter || self) && !o->isKindOf(KINDOF_UNATTACKABLE) && !o->isKindOf(KINDOF_INERT) &&
+		if ((o != shooter || self) && (passedOver == INVALID_ID || o->getID() != passedOver) && !o->isKindOf(KINDOF_UNATTACKABLE) && !o->isKindOf(KINDOF_INERT) &&
 				!RA3WeaponStatuses::isOn(o, "INSIDE_GARRISON") && !RA3WeaponStatuses::isOn(o, "UNATTACKABLE") &&
 				!RA3WeaponStatuses::isOn(o, "UNDER_IRON_CURTAIN") &&
 				(m_radiusAffectsBridges || !RA3BridgeBuilderBehavior::splashSpares(o, INVALID_ID, INVALID_ID, FALSE)))
 			ids.push_back(o->getID());
+	if (hit.victimWord != nullptr && !ids.empty())
+		*hit.victimWord = ids.back();	// (7BEDC6)
 	for (ObjectID id : ids)
 	{
 		const Object *o = TheGameLogic->findObjectByID(id);
@@ -92,7 +95,9 @@ void RA3FireOnObjectsNugget::strikePlace(const RA3WeaponHitContext &hit) const
 			continue;
 		RA3WeaponHitContext inner = hit;
 		inner.weapon = m_weapon;
+		inner.firedWeapon = hit.fired();
 		inner.primaryVictimID = m_fireOnVictimObject ? id : INVALID_ID;
+		inner.victimWord = nullptr;		// (a request of its own)
 		inner.intendedVictimID = INVALID_ID;
 		inner.isForcedAttack = FALSE;
 		inner.impactPos = o->getPosition();
@@ -124,7 +129,9 @@ void RA3FireOnObjectsNugget::executeOnImpact(const RA3WeaponHitContext &hit) con
 			continue;
 		RA3WeaponHitContext inner = hit;
 		inner.weapon = m_weapon;
+		inner.firedWeapon = hit.fired();
 		inner.primaryVictimID = (!useVictimFlag || m_fireOnVictimObject) ? id : INVALID_ID;
+		inner.victimWord = nullptr;
 		inner.impactPos = victim->getPosition();
 		inner.warheadDepth = hit.warheadDepth + 1;
 		inner.isProjectileDetonation = FALSE;

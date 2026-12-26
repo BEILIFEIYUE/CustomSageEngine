@@ -21,6 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/RA3Game.h"
+#include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/RA3Formation.h"
@@ -1862,7 +1863,7 @@ XferVersion RA3GameLogic::getXferVersion( Xfer *xfer, XferVersion version ) cons
 {
 	DEBUG_ASSERTCRASH(m_fireQueue.empty(), ("the fire round's queue is not empty at a save (E192 FIRE_ROUND: it lives inside a frame)"));
 	const Int used = RA3WeaponTemplateStore::ra3GameLogicVersion( xfer, version );
-	return (XferVersion)(used == 12 ? 13 : used);	// 13: 12's way, then the damage over time
+	return (XferVersion)(used == 12 ? 14 : used);	// 13: 12's way, then the damage over time; 14: then the suppression
 }
 
 /// the delayed damage and its records (the objects are in by now; read back, a record whole goes off at the frame its due
@@ -1873,6 +1874,8 @@ void RA3GameLogic::xferSaved( Xfer *xfer, XferVersion version )
 		TheRA3WeaponStore->ra3XferDelayed( xfer );
 	if (version >= 13 && TheRA3DOTManager)
 		TheRA3DOTManager->xferAll( xfer );
+	if (version >= 14)
+		RA3Suppression::xferAll( xfer );
 	if (xfer->getXferMode() == XFER_LOAD)
 		RA3WeaponSet::ra3ListHandedShots( TheGameLogic->getFirstObject() );
 }

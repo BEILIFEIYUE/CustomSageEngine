@@ -11,6 +11,7 @@ faction: Japan Allies
 timebase: 15
 0: anchor at 1520 1980
 1: rankpoints 1440
+2: protocol PlayerTech_Japan_AdvancedMissilePacks
 3: protocol PlayerTech_Japan_FinalSquadron_Rank1
 10: spawn t enemy AlliedAntiVehicleVehicleTech1 near start 620 330 facing 180
 10: everyone stance HOLD_FIRE

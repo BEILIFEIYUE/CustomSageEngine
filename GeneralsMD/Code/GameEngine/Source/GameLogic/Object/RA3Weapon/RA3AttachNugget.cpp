@@ -20,6 +20,7 @@
 // RA3AttachNugget.cpp -- see RA3AttachNugget.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3AttachNugget.h"
@@ -82,16 +83,19 @@ void RA3AttachNugget::strikePlace(const RA3WeaponHitContext &hit) const
 	const Bool self = hit.weapon != nullptr && (hit.weapon->getAffectsMask() & WEAPON_AFFECTS_SELF) != 0;
 	static const Int s_bridge[] = { RA3GameObjectTemplate::kindOfBit("BRIDGE"), RA3GameObjectTemplate::kindOfBit("BRIDGE_ENDCAP"),
 		RA3GameObjectTemplate::kindOfBit("BRIDGE_GATEHOUSE"), RA3GameObjectTemplate::kindOfBit("BRIDGE_SEGMENT") };
-	// (75AD70, E1 + E2: its status filters are 55, 89, 61 and 63, its kinds the bridge's parts alone; and not the shot's target, which 75A5D0 leaves in
-	// place when the weapon may not hit it) GGC_RA3_ATTACH_WHO_OLD=1: the kinds UNATTACKABLE and INERT passed over instead of 55, 89 and the target
+	// (75AD70) not the shot's target, which 75A5D0 leaves in place when the weapon may not hit it. 55 and 89 are KindOfs, UNATTACKABLE and INERT: their
+	// filter, C1CC34 -> 6FE340, looks at the template's +192 (E1); C20728's 61 and 63 are statuses. GGC_RA3_ATTACH_KINDS_OLD=1: 55 and 89 as the
+	// statuses NOT_IN_WORLD and BUILD_BEING_CANCELED, as before (and with GGC_RA3_ATTACH_WHO_OLD=1 too the kinds, and the target not passed over)
 	const char *whoOld = GGC_LOGIC_ENV("GGC_RA3_ATTACH_WHO_OLD");
-	const Bool byStatus = Sage::isRedAlert3Family() && !(whoOld != nullptr && whoOld[0] == '1');
+	const Bool whoBefore = whoOld != nullptr && whoOld[0] == '1';
+	const Bool byKind = !whoBefore && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACH_KINDS_OLD"));
+	const Bool byStatus = !byKind && Sage::isRedAlert3Family() && !whoBefore;
 	for (Object *o : ra3AllWithin(*hit.impactPos, m_radius, m_partitionFilterTestType))
 	{
 		const RA3GameObjectTemplate &its = RA3GameObjectTemplate::of(o->getTemplate());
 		const Bool passed = byStatus ? RA3WeaponStatuses::isOn(o, "NOT_IN_WORLD") || RA3WeaponStatuses::isOn(o, "BUILD_BEING_CANCELED") ||
-			o->getID() == hit.primaryVictimID :
-			o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT);
+			o->getID() == hit.namedVictimID() :
+			o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT) || (byKind && o->getID() == hit.namedVictimID());
 		if ((o == shooter && !self) || passed ||
 				RA3WeaponStatuses::isOn(o, "INSIDE_GARRISON") || RA3WeaponStatuses::isOn(o, "UNATTACKABLE") ||
 				std::any_of(std::begin(s_bridge), std::end(s_bridge), [&its](Int kind) { return its.hasKindOfBit(kind); }))

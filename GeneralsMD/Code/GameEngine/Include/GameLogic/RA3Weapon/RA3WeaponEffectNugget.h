@@ -98,6 +98,8 @@ public:
 
 	/// (vt+68, E1) how far round where it lands it works, from that owner
 	virtual Real reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const;
+	/// GGC_RA3_WIDTH_OWNER_OLD=1: with the owner's RANGE for one that acts at its shooter, a warhead's bare, a shock wave's own radius
+	static Bool widthByOwner();
 
 	/// a ProjectileNugget (a ProjectileSelf weapon's split flight runs these at the landing, the others at the fire)
 	virtual Bool isProjectile() const { return FALSE; }
@@ -116,6 +118,8 @@ public:
 		const RA3WeaponHitContext &hit);
 	/// one of them is legal against `victim` and counts as an attack (no nugget at all: it can)
 	static Bool allowTarget(const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *victim, const Object *source, Int depth, Bool isForced);
+	/// (725BA0, 79C3D0, 78CDE0; E1) the same as an estimate asks it (3): a warhead's side is not asked, a filter's is, and no dome is between them
+	static Bool allowEstimated(const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *victim, const Object *source);
 	/// (GGC_RA3_LEGAL_OLD=1) every one that has a say refuses `victim` by its filters
 	static Bool allRefuse(const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *victim, const Object *source, Int depth);
 	/// a ProjectileNugget and another that acts where it hits: a ProjectileSelf weapon's shot is split between the fire and the landing
@@ -157,6 +161,8 @@ protected:
 	/// its kind's own part of evaluateTarget, once its upgrades and its filter have taken the object; `source` is never null
 	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const { return TRUE; }
 	virtual Bool countsAsAttack() const { return TRUE; }
+	/// what its kind asks more of one a weapon may be fired at; where it lands takes asks it itself
+	virtual Bool targetsFrom(const Object *source, const Object *victim) const { return TRUE; }
 	/// (0x7138F0) whether the weapon's AntiMask and ForbiddenAntiMask let it hurt `victim`. GGC_RA3_UPGNUG_ANTI_OLD=1: one with a
 	/// RequiredUpgrade by the engine's default mask (the ground), as before (it ran as a weapon of its own, without the data's)
 	Bool antiMaskTakes(const RA3WeaponTemplate *weapon, const Object *victim) const;
@@ -250,6 +256,7 @@ struct RA3DamageWays
 	Real maxHeight = -1.0f;              ///< DamageMaxHeight (-1: none)
 	Real maxHeightAboveTerrain = -1.0f;  ///< DamageMaxHeightAboveTerrain (-1: none)
 	Object *shieldOwner = nullptr;	///< (742A60) a shield caught the shot: its owner, alone, for the blast
+	Bool bridgesToo = FALSE;	///< RadiusAffectsBridges
 };
 
 Bool ra3HeightsAllow(Real maxHeight, Real maxAboveTerrain, const Object *source, const Object *victim);

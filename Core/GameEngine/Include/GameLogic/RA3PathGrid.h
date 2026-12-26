@@ -25,6 +25,7 @@
 
 #include "Lib/BaseType.h"
 #include "Common/GameType.h"
+#include <map>
 #include <vector>
 
 class Object;
@@ -181,6 +182,7 @@ public:
 	void noteGoal( Object *obj );													///< 688470 (6DD320)
 	void claimNotedGoal( Object *obj );												///< 6B1E60
 	void giveBackAll( RA3PathUnitRec &rec );									///< 6A0980: the object goes
+	void giveBackWithoutAI( ObjectID id );										///< the same, of one without an AI
 	/// 688590: a facing in 12 steps
 	static Int ra3DirTo12( Real facing );
 	static Bool layerKeepsClaim();	///< (6DD870) another layer: the claim is not given back first (6B1C90 does what there is to do)
@@ -315,6 +317,7 @@ private:
 	void unhang( RA3PathClaim &claim );						///< 6982C0
 	RA3PathUnitRec *recOf( Object *obj ) const;				///< nullptr: none (6B1B40: IMMOBILE, no AI); emptied first when of another map
 	const RA3PathUnitRec *peekRec( const Object *obj ) const;	///< nullptr: no claims
+	mutable std::map<ObjectID, RA3PathUnitRec> m_recsWithoutAI;	///< (7C1C90: a record is the object's, AI or not) theirs; the others' are their AI's
 
 	std::vector<CellClaims *>	m_claims;			///< by cell: the ground's, then each bridge's (claimBase)
 	std::vector<Claim *>		m_claimBlocks;

@@ -67,6 +67,8 @@ Bool RA3DrawnShot::Asks::now()
 
 Bool RA3ProjectileEnd::s_restLost = FALSE;
 const WeaponTemplate *RA3DamageWeaponScope::s_current = nullptr;
+const WeaponTemplate *RA3DamageWeaponScope::s_fired = nullptr;
+const DamageInfo *RA3DamageWeaponScope::s_of = nullptr;
 
 // OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM): see the header
 Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )

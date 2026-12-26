@@ -23,6 +23,9 @@
 #include "PreRTS.h"
 
 #include "Common/GlobalData.h"
+#include "Common/SageAssetManager.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "Common/INI.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
@@ -280,7 +283,13 @@ void ra3SuppressionLook(Object *obj, RA3SuppressionState &s, const RA3Suppressio
 	if (pool != nullptr && d.m_ra3SuppressedModifier.isNotEmpty())
 	{
 		if (s.on && !s.modifierOn)
+		{
 			s.modifierOn = pool->add(d.m_ra3SuppressedModifier);
+			// (6F7530, E1 + E2) the shots counted as on their way to it no more: it is shot at again. GGC_RA3_SUPPRESS_FORGETS_OLD=1: still counted
+			RA3ActiveBody *body = RA3ActiveBody::ra3Of(obj);
+			if (body != nullptr && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SUPPRESS_FORGETS_OLD")))
+				body->ra3ForgetAllHits();
+		}
 		else if (!s.on && s.modifierOn)
 		{
 			pool->remove(d.m_ra3SuppressedModifier);
@@ -378,6 +387,60 @@ void RA3Suppression::reset()
 	s_ra3Objects.clear();
 }
 
+void RA3Suppression::xferAll(Xfer *xfer)
+{
+	const Bool loading = xfer->getXferMode() == XFER_LOAD;
+	if (loading)
+		reset();
+	UnsignedInt players = (UnsignedInt)s_ra3Entries.size();
+	xfer->xferUnsignedInt(&players);
+	auto xferPlayer = [xfer, loading](Int player, std::vector<RA3SuppressionEntry> *entries)
+	{
+		xfer->xferInt(&player);
+		UnsignedInt count = entries != nullptr ? (UnsignedInt)entries->size() : 0;
+		xfer->xferUnsignedInt(&count);
+		if (loading)
+		{
+			entries = &s_ra3Entries[player];
+			entries->resize(count);
+		}
+		for (RA3SuppressionEntry &e : *entries)
+		{
+			xfer->xferCoord3D(&e.at);
+			xfer->xferReal(&e.radius);
+			xfer->xferReal(&e.amount);
+			xfer->xferInt(&e.frames);
+			xfer->xferObjectID(&e.source);
+		}
+	};
+	if (loading)
+		for (UnsignedInt i = 0; i < players; ++i)
+			xferPlayer(0, nullptr);
+	else
+		for (auto &player : s_ra3Entries)
+			xferPlayer(player.first, &player.second);
+
+	UnsignedInt objects = (UnsignedInt)s_ra3Objects.size();
+	xfer->xferUnsignedInt(&objects);
+	auto xferObject = [xfer](ObjectID id, RA3SuppressionState state)
+	{
+		xfer->xferObjectID(&id);
+		xfer->xferUnsignedInt(&state.next);
+		xfer->xferUnsignedInt(&state.until);
+		xfer->xferBool(&state.on);
+		xfer->xferBool(&state.modifierOn);
+		if (xfer->getXferMode() == XFER_LOAD)
+			s_ra3Objects[id] = state;
+	};
+	if (loading)
+		for (UnsignedInt i = 0; i < objects; ++i)
+			xferObject(INVALID_ID, RA3SuppressionState());
+	else
+		for (const auto &object : s_ra3Objects)
+			xferObject(object.first, object.second);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Suppression::isSuppressed(const Object *obj)
 {
 	if (obj == nullptr)

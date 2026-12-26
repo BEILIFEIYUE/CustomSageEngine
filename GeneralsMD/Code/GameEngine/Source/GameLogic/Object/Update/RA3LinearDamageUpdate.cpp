@@ -19,6 +19,8 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3LinearDamageUpdate.h"
+#include "Common/SageAssetManager.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
@@ -36,6 +38,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
@@ -182,6 +185,13 @@ RA3LinearDamageUpdate::RA3LinearDamageUpdate( Thing *thing, const ModuleData *mo
 //-------------------------------------------------------------------------------------------------
 RA3LinearDamageUpdate::~RA3LinearDamageUpdate()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (C33C90: 7062C0, E2) under all: once begun it goes on whatever its ship has. GGC_RA3_SHOT_MASKS_OLD=1: under none
+DisabledMaskType RA3LinearDamageUpdate::getDisabledTypesToProcess() const
+{
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? DISABLEDMASK_ALL : UpdateModule::getDisabledTypesToProcess();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -453,7 +463,10 @@ void RA3LinearDamageUpdate::hit(Object *victim)
 {
 	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
 	m_hit.push_back(victim->getID());
-	if (d->m_sweepWeapon && RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask()))
+	// (7AB180 -> 79F9F0, 790D80, 75A5D0, 713950, E1) RequiredAntiMask is not asked: whoever the line touches is struck.
+	// GGC_RA3_SWEEP_ANTI_OLD=1: it is
+	const Bool asks = Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SWEEP_ANTI_OLD"));
+	if (d->m_sweepWeapon && (!asks || RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask())))
 		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
 }
 

@@ -49,6 +49,7 @@
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/RA3TurretAI.h"
 #include "Common/SageGame.h"
@@ -219,6 +220,26 @@ void RA3MagneticEffectUpdate::onDelete()
 	}
 	release(TRUE);
 	UpdateModule::onDelete();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7570F0 (E2; by 6DD630 from 7AE860, as a kind of disabling comes on): one of those it goes on under (73D490) while it is on: the ability that
+	* switches it goes to its first state (6FBC10, 7CBA40), or without one it is off itself (757010). GGC_RA3_DISABLED_TELLS_OLD=1: it stays on */
+//-------------------------------------------------------------------------------------------------
+void RA3MagneticEffectUpdate::ra3NoteDisabled(Object *obj, DisabledType type)
+{
+	static const NameKeyType key = NAMEKEY("RA3MagneticEffectUpdate"), toggleKey = NAMEKEY("RA3ToggleAbilityUpdate");
+	RA3MagneticEffectUpdate *m = static_cast<RA3MagneticEffectUpdate *>(obj->findUpdateModule(key));
+	if (m == nullptr || !m->m_ra3Active || !ra3PullOn() || !m->getDisabledTypesToProcess().test(type) ||
+			!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DISABLED_TELLS_OLD")))
+		return;
+	if (obj->findUpdateModule(toggleKey) != nullptr)
+	{
+		RA3ToggleAbilityUpdate::backToFirst(obj);
+		return;
+	}
+	m->m_ra3Active = FALSE;
+	m->ra3DropProtected();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -417,13 +438,36 @@ static Object *weaponsTarget(AIUpdateInterface *ai)
 	return target != nullptr ? target : ai->getCurrentVictim();
 }
 
+/// (6F7C60 with -1, then 6F7C10; E1) the weapon in use of the unit's first weapon slot: the slots by their numbers
+static RA3Weapon *firstSlotsWeapon(const Object *unit)
+{
+	const RA3WeaponSet &set = RA3WeaponSet::of(unit);
+	Int first = 0;
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+		if (set.getWeaponInWeaponSlot((WeaponSlotType)i) != nullptr)
+			if (const Int id = set.getRA3SlotIdOf((WeaponSlotType)i); id > 0 && (first == 0 || id < first))
+				first = id;
+	const AIUpdateInterface *ai = unit->getAI();
+	return first > 0 ? const_cast<RA3Weapon *>(set.ra3WeaponInUseOf(first, unit, ai != nullptr ? ai->getCurrentVictim() : nullptr)) : nullptr;
+}
+
 Bool RA3MagneticEffectUpdate::ra3Retarget(Object *unit)
 {
-	const Weapon *weapon = unit ? unit->getCurrentWeapon() : nullptr;
+	// GGC_RA3_MAGNET_FIRST_SLOT_OLD=1: the weapon in hand, whichever slot's it is
+	const Bool firstSlot = RA3Weapon::ra3MagnetMarkWeaponOn() && ra3StickyOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MAGNET_FIRST_SLOT_OLD"));
+	RA3Weapon *slots = unit != nullptr && firstSlot ? firstSlotsWeapon(unit) : nullptr;
+	const Weapon *weapon = slots != nullptr ? slots : unit != nullptr ? unit->getCurrentWeapon() : nullptr;
 	if (!weapon || RA3WeaponTemplate::of(weapon->getTemplate()).isRA3NotAttractedByMagnets())
 		return FALSE;
 	AIUpdateInterface *ai = unit->getAI();
-	const Object *target = ai != nullptr ? weaponsTarget(ai) : nullptr;
+	const RA3TargetRecord *record = slots != nullptr && ai != nullptr ? weaponsRecord(ai, ai->getWhichTurretForWeaponSlot(slots->getWeaponSlot(), nullptr)) : nullptr;
+	const Object *target = record != nullptr ? record->current() : ai != nullptr ? weaponsTarget(ai) : nullptr;
+	if (slots != nullptr)
+	{
+		const Bool drawn = target != nullptr && (RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE") || ra3IsDrawn(unit));
+		slots->ra3MarkSet(drawn ? getObject()->getID() : INVALID_ID, drawn ? TheGameLogic->getFrame() : 0);
+		return drawn;
+	}
 	Object *me = getObject();
 	if (!target || !(RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE") || ra3IsDrawn(unit)))
 	{
@@ -696,7 +740,8 @@ UpdateSleepTime RA3MagneticEffectUpdate::ra3Update()
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *o = iter->first(); o; o = iter->next())
 		{
-			if (o == obj || ra3IsDrawn(o))
+			// (7B9C60: BE8FCC, E1) nobody dead. GGC_RA3_MAGNET_DEAD_OLD=1: a dead one is drawn too, and let go the frame after
+			if (o == obj || ra3IsDrawn(o) || (o->isEffectivelyDead() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MAGNET_DEAD_OLD"))))
 				continue;
 			if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
 				continue;

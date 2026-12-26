@@ -19,6 +19,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3ReconstituteStateSpecialAbility.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3StoreCurrentStateUpdate.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Xfer.h"
@@ -187,6 +188,7 @@ void RA3ReconstituteStateSpecialAbility::trigger()
 		}
 	}
 	obj->setPosition( &place );
+	RA3AttachUpdate::placedAtOnce( obj );		// (7D42E0 -> 745940)
 	if( falls && obj->getPhysics() != nullptr )
 	{
 		Coord3D still;

@@ -44,6 +44,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3CollectState.h"
 #include "GameLogic/RA3AllySignals.h"
 #include "GameLogic/RA3Commands.h"
@@ -292,10 +293,11 @@ static std::vector<ObjectID> selectionFor( const Player *player, AIGroup *group,
 	return ids;
 }
 
-/// (4F23E0 has no such step, E1: neither the attacks, 523 to 527, nor a stop; what ends a lock there was not found. OpenCNC: RA3AttackAssistResponseBehavior
-/// and an ATTACK of an object creation list lock ours)
+/// (4F23E0 has no such step, E1: neither the attacks, 523 to 527, nor a stop: there are no locks) GGC_RA3_WEAPON_LOCK_OLD=1 and Command & Conquer 3's games
 static void releaseTemporaryLocks( const std::vector<ObjectID> &ids )
 {
+	if (!RA3WeaponSet::ra3HasLocks())
+		return;
 	for (const ObjectID id : ids)
 		if (Object *obj = TheGameLogic->findObjectByID( id ))
 			obj->releaseWeaponLock( LOCKED_TEMPORARILY );
@@ -598,7 +600,8 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 			}
 			if( group )
 			{
-				group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);	// release any temporary locks.
+				if (RA3WeaponSet::ra3HasLocks())
+					group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);	// release any temporary locks.
 				// (IDA round 14, 14.6.1) several: Red Alert 3's auto formation, facing away from the place
 				if (!autoFormationMove( dest, TRUE, group ))
 					group->groupMoveToPosition( &dest, false, CMD_FROM_PLAYER );
@@ -641,7 +644,8 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 				const Int formation = msg->getArgumentCount() > 3 ? msg->getArgument( 3 )->integer : -1;
 				if (!objs.empty() && RA3Formation::layout(objs, msg->getArgument( 0 )->location, msg->getArgument( 1 )->real, formation, places, &prios))
 				{
-					group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+					if (RA3WeaponSet::ra3HasLocks())
+						group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
 					for (size_t i = 0; i < objs.size(); ++i)
 					{
 						objs[i]->getAI()->aiMoveToPosition(&places[i], CMD_FROM_PLAYER);
@@ -653,7 +657,8 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 			if (!formed && group)
 			{
 				Coord3D dest = msg->getArgument( 0 )->location;
-				group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+				if (RA3WeaponSet::ra3HasLocks())
+					group->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
 				group->groupMoveToPosition( &dest, false, CMD_FROM_PLAYER );
 			}
 			if( group && msg->getArgumentCount() > 1 )

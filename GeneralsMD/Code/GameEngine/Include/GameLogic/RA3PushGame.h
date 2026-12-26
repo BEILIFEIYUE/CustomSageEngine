@@ -114,8 +114,10 @@ Real locomotorSpeed( const Object *obj );
 /// 777A40: how fast it can go as it is now (damaged, behind another)
 Real speedNow( const Object *obj );
 
-/// 7DCFD0's start, in AIUpdateInterface::doRA3MoverStep before the step: the blocked frames counted (a mark: one more,
-/// none: 0). FALSE: it pauses (status 53: the step is not taken this frame). *blocked: AI+400 > 0
+/// 7DCFD0's start (E1), before anything of the move, whatever its goal and whether it can move at all: the blocked frames counted (a mark: one more,
+/// none: 0). GGC_RA3_BLOCK_COUNT_OLD=1: by beforeStep, on a path only: one that has stopped stays blocked for the others
+void countBlocked( Object *obj );
+/// in AIUpdateInterface::doRA3MoverStep before the step. FALSE: it pauses (status 53: the step is not taken this frame). *blocked: AI+400 > 0
 Bool beforeStep( Object *obj, Bool *blocked );
 /// (M3 commit C) 7D9F10's first part (aiupd.c 391-392), in AIUpdateInterface::update before the order chain, the stored
 /// command and the machine: AI+0x1A9 cleared, the ignore table culled (7560C0)
@@ -197,6 +199,11 @@ Bool canMoveOnGround( const Object *obj );
 /// cap goes (802FD0, the onExit of UnitAIMoveOnPathState 86; 80BA70, of AIFollowPathState: round 17's state_defs.tsv, E2),
 /// (AI+0x1A9: each AI update clears it, aiUpdate)
 void onMoveStateExit( Object *obj );
+/// (6D9520, vtable +524: its state's +40, E2) of a unit's states only the attack move's (33, UnitAIAttackMoveToGoalState) answers that it attacks:
+/// a plain attack's (10, 11), a stance's or a guard's do not, nor an aircraft's 33
+Bool attacksOnItsWay( const Object *obj );
+/// (716660, E1) whom it attacks (6FC780), when it is attacking so
+Object *victimOnItsWay( const Object *obj );
 /// (802FD0) a move's end leaves what else there is alone. GGC_RA3_MOVEEXIT_STEPS_OLD=1: not
 Bool moveExitSteps();
 /// (80BA70, E1) a path followed ended: AI+1084 is 0 again, whoever refused to give way

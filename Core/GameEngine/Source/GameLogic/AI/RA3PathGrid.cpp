@@ -26,6 +26,7 @@
 #include "Common/SageGame.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/InactiveBody.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PathGrid.h"
@@ -61,6 +62,7 @@ void RA3PathGrid::claimsClear()
 	m_freeClaims = nullptr;
 	m_freeCells = nullptr;
 	m_claimsOn = FALSE;
+	m_recsWithoutAI.clear();
 	++m_claimsMap;	// (the units' records are of the map before from here on)
 }
 
@@ -252,6 +254,11 @@ Bool RA3PathGrid::claimedByOther( Int L, Int X, Int Y, ClaimKind kind, const Obj
 const RA3PathUnitRec *RA3PathGrid::peekRec( const Object *obj ) const
 {
 	const RA3AIUpdateInterface *ai = m_claimsOn ? RA3AIUpdateInterface::of( obj ) : nullptr;
+	if (ai == nullptr && m_claimsOn && obj != nullptr && !m_recsWithoutAI.empty())
+	{
+		const std::map<ObjectID, RA3PathUnitRec>::const_iterator own = m_recsWithoutAI.find( obj->getID() );
+		return own != m_recsWithoutAI.end() ? &own->second : nullptr;
+	}
 	return ai != nullptr && ai->ra3PathRec().map == m_claimsMap ? &ai->ra3PathRec() : nullptr;
 }
 
@@ -330,7 +337,16 @@ RA3PathUnitRec *RA3PathGrid::recOf( Object *obj ) const
 	// (7C1C90: an IMMOBILE object has no record)
 	RA3AIUpdateInterface *ai = m_claimsOn && obj != nullptr && !obj->isKindOf( KINDOF_IMMOBILE ) ? RA3AIUpdateInterface::of( obj ) : nullptr;
 	if (ai == nullptr)
-		return nullptr;
+	{
+		// (7C236B-7C23AD, E2) but any other has, unless it has no body or an InactiveBody (its vt+184); without an AI it claims where it is only as a
+		// place to go to, when it is disabled (7AE860), and never where it stands (6B1C90). GGC_RA3_NOAI_CLAIM_OLD=1: none without an AI, as before
+		if (!m_claimsOn || obj == nullptr || obj->isKindOf( KINDOF_IMMOBILE ) || obj->getAI() != nullptr || obj->getBodyModule() == nullptr
+			|| !RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_NOAI_CLAIM_OLD") ) || dynamic_cast<const InactiveBody *>( obj->getBodyModule() ) != nullptr)
+			return nullptr;
+		RA3PathUnitRec &own = m_recsWithoutAI[obj->getID()];
+		own.map = m_claimsMap;
+		return &own;
+	}
 	RA3PathUnitRec &rec = ai->ra3PathRec();
 	if (rec.map != m_claimsMap)
 	{
@@ -416,7 +432,7 @@ void RA3PathGrid::claimGoal( Object *obj, const Coord3D &pt, Int layer, Int extr
 	if (!horde)
 	{
 		const AIUpdateInterface *ai = obj->getAI();
-		if (!ai->isDoingGroundMovement())
+		if (ai != nullptr && !ai->isDoingGroundMovement())
 		{
 			if (!ai->isAircraftThatAdjustsDestination())	// (6D9430: its claim of before stays)
 				return;
@@ -465,7 +481,7 @@ void RA3PathGrid::claimPos( Object *obj, const Coord3D &pt, Real facing )
 			obj->setLayer( LAYER_GROUND );
 		return;
 	}
-	if (!obj->getAI()->isDoingGroundMovement())	// (AI vt+628: its claim of before stays)
+	if (obj->getAI() == nullptr || !obj->getAI()->isDoingGroundMovement())	// (AI vt+628: its claim of before stays)
 		return;
 	if (RA3Push::onSpecialNode( obj ))	// (AI vt+632, 6EFAC0)
 	{
@@ -537,6 +553,15 @@ void RA3PathGrid::giveBackPos( Object *obj )
 {
 	if (RA3PathUnitRec *rec = recOf( obj ))
 		unhang( rec->pos );
+}
+
+void RA3PathGrid::giveBackWithoutAI( ObjectID id )
+{
+	const std::map<ObjectID, RA3PathUnitRec>::iterator own = m_recsWithoutAI.find( id );
+	if (own == m_recsWithoutAI.end())
+		return;
+	giveBackAll( own->second );
+	m_recsWithoutAI.erase( own );
 }
 
 void RA3PathGrid::giveBackAll( RA3PathUnitRec &rec )
