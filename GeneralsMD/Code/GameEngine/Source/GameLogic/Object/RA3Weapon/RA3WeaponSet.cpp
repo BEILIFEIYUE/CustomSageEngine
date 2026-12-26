@@ -258,6 +258,13 @@ RA3WeaponSet::~RA3WeaponSet()
 /// the owners with a shot handed to them, in the order they got it
 static std::vector<ObjectID> s_ra3Handed;
 
+static Bool handGatesOn();
+static Bool handPlaceOn();
+static Bool ra3HandedWaits( const Object *owner );
+
+/** HAND_PLACE (7576E0 -> 6E0280, 75A070, 712DF0, 75A460; E1 + E2) one handed a place has it in the weapon itself, asked for there and then: its slot has no target,
+	* before or after, so nothing takes the request off, and it goes in the weapon's next step, this frame's when that is still to come. (One handed an object is a new
+	* target of its slot: 75A070 takes the request off, 759DF0 asks anew, and it goes a step later.) */
 void RA3WeaponSet::ra3HandShot( const Object *owner, WeaponSlotType slot, ObjectID victim, const Coord3D &place )
 {
 	if (!m_ra3Handed)
@@ -267,9 +274,14 @@ void RA3WeaponSet::ra3HandShot( const Object *owner, WeaponSlotType slot, Object
 	m_ra3HandedAt = victim;
 	m_ra3HandedPlace = place;
 	m_ra3HandedSeen = 0;
+	RA3Weapon *weapon = m_weapons[slot];
+	if (victim == INVALID_ID && weapon != nullptr && handPlaceOn() && ra3HandedWaits( owner ))
+	{
+		m_ra3HandedSeen = 1;
+		weapon->m_ra3TargetLost = FALSE;
+		weapon->ra3Ask( nullptr, &place );
+	}
 }
-
-static Bool handGatesOn();
 
 /// SHOT_GOES: ra3HandedAsks is its turn
 static Bool ra3HandedWaits( const Object *owner )
@@ -341,7 +353,16 @@ void RA3WeaponSet::ra3RunWeapons( Object *owner )
 
 void RA3WeaponSet::ra3TakeShotBack()
 {
+	if (m_ra3Handed && m_weapons[m_ra3HandedSlot] != nullptr && handPlaceOn())
+		m_weapons[m_ra3HandedSlot]->ra3DropRequest();		// (757810: +96 = 0; what was asked for does not go off)
 	m_ra3Handed = FALSE;	// (its owner leaves the list at the next step)
+}
+
+/// GGC_RA3_HAND_PLACE_OLD=1: one handed a place a step later too, as at an object; taken back, what was asked for still goes off
+static Bool handPlaceOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HAND_PLACE_OLD");
+	return handGatesOn() && !(old != nullptr && old[0] == '1');
 }
 
 /// HAND_GATES. GGC_RA3_HAND_GATES_OLD=1, and the other games: it goes off whatever 759DF0 would say

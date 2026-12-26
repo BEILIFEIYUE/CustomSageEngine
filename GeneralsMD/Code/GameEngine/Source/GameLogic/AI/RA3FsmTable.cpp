@@ -4242,7 +4242,11 @@ private:
 			return STATE_FAILURE;
 		if ( ai->isWaitingForPath() )
 			return STATE_CONTINUE;
-		return ai->getPath() ? STATE_SUCCESS : STATE_FAILURE;
+		if ( ai->getPath() == nullptr )
+			return STATE_FAILURE;
+		if ( stateOf112( GGC_LOGIC_ENV("GGC_RA3_PATH_FROM_ASKED_OLD") ) )	// (801FE0 -> 7F51E0, E1: its update is UnitAICreatePathState's)
+			RA3AIUpdateInterface::fromAI(ai)->ra3CursorToPlace();
+		return STATE_SUCCESS;
 	}
 };
 RA3CreateAttackPathState::~RA3CreateAttackPathState() { }

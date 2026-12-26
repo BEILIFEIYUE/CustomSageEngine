@@ -1165,8 +1165,8 @@ static Bool landsWhereItMayStand()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** a weapon whose projectile is its shooter (776A20, E1): one stuck on another that a move order frees lets go first; from where it
-	* stands. idle: an ability's, its unit's orders end */
+/** a weapon whose projectile is its shooter (776A20, E1): one stuck on another that a move order frees lets go first, but not to fly to a place (776C30, E2);
+	* from where it stands. idle: an ability's, its unit's orders end */
 //-------------------------------------------------------------------------------------------------
 Bool RA3BezierProjectileUpdate::launch(const WeaponTemplate *weapon, const Object *target, const Coord3D &pos, Bool idle)
 {
@@ -1175,7 +1175,7 @@ Bool RA3BezierProjectileUpdate::launch(const WeaponTemplate *weapon, const Objec
 	Object *obj = getObject();
 	if (isBusy() || weapon == nullptr || obj->isEffectivelyDead())
 		return FALSE;
-	if (RA3AttachUpdate *attach = RA3AttachUpdate::of(obj))
+	if (RA3AttachUpdate *attach = target != nullptr ? RA3AttachUpdate::of(obj) : nullptr)
 		attach->letGoToFly();
 	m_isSelfFlight = TRUE;
 	m_hasDetonated = FALSE;

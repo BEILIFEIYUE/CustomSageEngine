@@ -62,6 +62,8 @@ Object *RA3AttackOCNugget::create(const Object *primaryObj, const Coord3D *prima
 	}
 
 	static const NameKeyType key_RadiusDecalUpdate = NAMEKEY("RadiusDecalUpdate");
+	if (!RA3WeaponSet::ra3HasLocks())	// (727D50: nothing but the order)
+		return nullptr;
 	if (RadiusDecalUpdate *rd = static_cast<RadiusDecalUpdate *>(primaryObject->findUpdateModule(key_RadiusDecalUpdate)))
 	{
 		rd->createRadiusDecal(m_deliveryDecalTemplate, m_deliveryDecalRadius, *secondary);

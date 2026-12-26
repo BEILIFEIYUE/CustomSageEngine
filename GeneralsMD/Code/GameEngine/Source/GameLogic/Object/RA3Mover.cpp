@@ -181,7 +181,12 @@ RA3Mover::~RA3Mover()
 {
 }
 
+static Bool moverAsOriginal( const char *old );	// (below)
+
 //-------------------------------------------------------------------------------------------------
+/** (69A070, 7866A0, 6AD3A0, E1) the path's first point is the place it was asked from, a straight one's as high as its goal, and its curve is made from
+	there; where the unit has got to by then only moves the cursor (7F51E0: RA3AIUpdateInterface::ra3CursorToPlace). Any other first point (a cell's) is where
+	the unit is. GGC_RA3_PATH_FROM_ASKED_OLD=1: always where the unit is, as before */
 void RA3Mover::setPath( Path *path, const Object *obj )
 {
 	std::vector<RA3MoverVec> points;
@@ -197,9 +202,14 @@ void RA3Mover::setPath( Path *path, const Object *obj )
 	if (obj && !points.empty())
 	{
 		const Coord3D *at = obj->getPosition();
-		points[0].x = at->x;
-		points[0].y = at->y;
-		points[0].z = at->z;
+		const RA3AIUpdateInterface *asker = RA3AIUpdateInterface::of( obj );
+		const Coord3D *asked = asker != nullptr ? asker->ra3PathFrom() : at;
+		if (!moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_PATH_FROM_ASKED_OLD") ) || points[0].x != asked->x || points[0].y != asked->y)
+		{
+			points[0].x = at->x;
+			points[0].y = at->y;
+			points[0].z = at->z;
+		}
 	}
 	// OpenCNC (rules 4, E191 12-07, the aircraft move package; GGC_RA3_HOVER_FLY_MOVER_OLD) a HOVER flier: every point of its path at
 	// its own height. 6A7B70 measures the first leg in 3D, and our pathfinder's points are on the ground (175 below it), so a short
@@ -210,8 +220,8 @@ void RA3Mover::setPath( Path *path, const Object *obj )
 	{
 		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of( obj );
 		if (ra3Ai != nullptr && (hoverFlyOn( obj, ra3Ai->getRA3CurLocomotor() ) || (wingsNoEndBrakeOn() && wingsOn( obj ))))
-			for (size_t k = 1; k < points.size(); ++k)
-				points[k].z = points[0].z;
+			for (size_t k = 0; k < points.size(); ++k)
+				points[k].z = obj->getPosition()->z;
 	}
 	// (P-D PF-04) the curve going into the path: each node with its canOptimize (+28; the curve's copies keep it)
 	if (RA3Pathfinder::ra3Ring2CurveOn() && path != nullptr && !points.empty())

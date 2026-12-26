@@ -8142,9 +8142,14 @@ Int RA3Pathfinder::ra3RouteCost( const std::vector<RA3RoutePt> &route, Int X, In
 }
 
 //-------------------------------------------------------------------------------------------------
-UnsignedShort RA3Pathfinder::ra3RouteStart( const std::vector<RA3RoutePt> &route, Int X, Int Y, Int L ) const
+/// how high it looks for the route's points: at the cell's height (68D0F0), in whole units for the one the search begins in (68F510, 6AA8E0, E2), as it is for
+/// the one of an old path's cursor (6A61A0: 6A620F writes over the height of the cursor's own point, E2). GGC_RA3_ROUTE_START_HEIGHT_OLD=1: never in whole
+/// units, as before
+UnsignedShort RA3Pathfinder::ra3RouteStart( const std::vector<RA3RoutePt> &route, Int X, Int Y, Int L, Bool ofCursor ) const
 {
 	const Bool zOn = ra3LayersActive() || ra3Search23( GGC_LOGIC_ENV("GGC_RA3_G20_HEIGHTS_OLD") );
+	if (zOn && !ofCursor && ra3Search23( GGC_LOGIC_ENV("GGC_RA3_ROUTE_START_HEIGHT_OLD") ))
+		return ra3RouteStartProg( route, X, Y, zOn, (Real)(Int)ra3NodeZ( X, Y, L ) );
 	return ra3RouteStartProg( route, X, Y, zOn, zOn ? ra3NodeZ( X, Y, L ) : 0.0f );
 }
 
@@ -8793,7 +8798,7 @@ Path *RA3Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surf
 		{
 			const Int cx0 = ra3G20CellOf( m_ra3SeedNode->getPosition()->x, odd ), cy0 = ra3G20CellOf( m_ra3SeedNode->getPosition()->y, odd );
 			const Int cl0 = m_ra3SeedNode->getLayer() >= 2 ? (Int)m_ra3SeedNode->getLayer() : 1;
-			const Real z0 = zOn ? ra3NodeZ( cx0, cy0, cl0 ) : 0.0f;
+			const Real z0 = zOn ? ra3NodeZ( cx0, cy0, cl0 ) : 0.0f;		// (6A620F, E2: its cell's, not its own)
 			t = ra3RouteStartProg( route, cx0, cy0, zOn, seedSteps ? z0 : (Real)(Int)z0 );
 		}
 		Int prev = -1, start = -1;

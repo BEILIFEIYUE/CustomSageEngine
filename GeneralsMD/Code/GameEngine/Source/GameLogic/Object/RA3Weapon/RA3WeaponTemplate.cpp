@@ -1723,7 +1723,7 @@ static Bool goesIntoGround( const Coord3D &from, const Coord3D &to, const Region
 		if (x < map.lo.x || x > map.hi.x || y < map.lo.y || y > map.hi.y)
 			return FALSE;		// (no ground beyond it)
 		const Real now = from.z + way.z * share - TheTerrainLogic->getGroundHeight( x, y );
-		if (above >= 0.0f && now < 0.0f)
+		if (( above >= 0.0f ) != ( now >= 0.0f ))		// (9393D0: from below as well)
 		{
 			const Real hit = before + ( share - before ) * above / ( above - now );
 			at.set( from.x + way.x * hit, from.y + way.y * hit, from.z + way.z * hit );

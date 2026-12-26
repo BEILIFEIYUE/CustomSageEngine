@@ -393,8 +393,6 @@ Object *RA3Weapon::ra3SlotVictim() const
 		w->m_ra3SetID = kind == 1 ? id : INVALID_ID;
 		if (kind == 2)
 			w->m_ra3SetPos = pos;
-		else
-			w->m_ra3SetPos.zero();
 		// (75A070, E1) what was asked for was for the target before: a PreFire under way at it ends at its next step (6F9100)
 		w->m_ra3Asked = FALSE;
 		if (latch)
@@ -2082,7 +2080,8 @@ Bool RA3Weapon::privateFireWeapon(
 			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
 				ai->ra3NoteClipBusy(now + (UnsignedInt)ra3Firing, (Int)m_wslot);
 		// (OpenCNC, Red Alert 3) the first shot of a clip (its FireSoundPerClip); without a clip, every one
-		m_ra3FirstShotOfClip = ra3Template()->getClipSize() <= 0 || (Int)m_ammoInClip >= ra3Template()->getClipSize();
+		// (741F10 -> 6E0230, E1: no clip, or all of it but one there after the shot; one that nobody sees takes no round, 79BDE0)
+		m_ra3FirstShotOfClip = ra3Template()->getClipSize() <= 0 || (!unseen && (Int)m_ammoInClip >= ra3Template()->getClipSize());
 		if (!unseen)
 			--m_ammoInClip;
 		// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2) after the shot (79BDE0 after 790D80: PER_SHOT; POST_FIRE: ours

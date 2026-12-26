@@ -178,8 +178,9 @@ Object *RA3FlingObjectNugget::createRetail(const ThingTemplate *tt, Team *team, 
 		if (!thrower)
 			obj->setProducer(primaryObj);
 		obj->setPosition(&from);		// (it does not know who threw it)
-		obj->setOrientation(DETMATH_atan2f(to.y - from.y, to.x - from.x));
-		// (75D740's end, 757840; E1) without a ProjectileUpdate it is thrown at once, InitialDelay or not, as high as Height says; whether it dies as it
+		if (!thrower || RA3ProjectileUpdate::of(obj) != nullptr)
+			obj->setOrientation(DETMATH_atan2f(to.y - from.y, to.x - from.x));
+		// (75D740's end, 757840; E1) without a ProjectileUpdate it is not turned, and thrown at once, InitialDelay or not, as high as Height says; whether it dies as it
 		// lands is its own physics' KillWhenRestingOnGround
 		RA3PhysicsBehavior *physics = thrower && RA3ProjectileUpdate::of(obj) == nullptr ? RA3PhysicsBehavior::of(obj) : nullptr;
 		if (physics != nullptr)

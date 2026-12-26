@@ -164,7 +164,9 @@ void RA3NotifyWhenAttackingBehavior::notifyFriends(Bool on)
 			continue;
 		if (exactFilter)
 		{
-			if (f->isEffectivelyDead() || f->testStatus(OBJECT_STATUS_MASKED) || (f->isKindOf(KINDOF_STRUCTURE) && linksBuildings()))
+			// (71C650 asks no status; who is inside something is not in its grid)
+			if (f->isEffectivelyDead() || (f->testStatus(OBJECT_STATUS_MASKED) && (!stepsAsOriginal() || f->getContainedBy() != nullptr)) ||
+				(f->isKindOf(KINDOF_STRUCTURE) && linksBuildings()))
 				continue;
 			if (!isFriend(obj, f) || (d->m_notifyFilter.isSet() && !d->m_notifyFilter.matches(f, obj)))
 				continue;

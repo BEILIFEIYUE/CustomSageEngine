@@ -196,7 +196,7 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, const Coord3D &from, RA3Se
 			const Int L = layers && q->getLayer() >= 2 ? (Int)q->getLayer() : 1;
 			const Int atX = ra3CellOf( q->getPosition()->x, odd ), atY = ra3CellOf( q->getPosition()->y, odd );
 			if (q == m_ra3SeedNode)
-				along = ra3RouteStart( route, atX, atY, L );
+				along = ra3RouteStart( route, atX, atY, L, TRUE );
 			const Int X = cellIn( atX, m_ra3X0, m_ra3X1 ), Y = cellIn( atY, m_ra3Y0, m_ra3Y1 );
 			const RA3Cell *cell = cellAt( L, X, Y );
 			first = cell != nullptr ? keyOf( L, X, Y ) : -1;

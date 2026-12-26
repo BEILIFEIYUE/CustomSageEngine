@@ -77,6 +77,12 @@ static Bool ra3InformTargetExactOn()
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
+/// INFORM_PLACE. GGC_RA3_INFORM_PLACE_OLD=1: the target's place when its weapon has no point on it, or will miss
+static Bool informsByWeaponsPlace()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INFORM_PLACE_OLD"));
+}
+
 /// 742B60, 75BC70 (E1): those round the point within the radius, by PartitionFilterTestType, alive and not INERT, that the weapon may be fired at
 /// (75DE40 -> 747260 with no force: its AntiMask, whom it affects, one of its nuggets), but the target
 void RA3InformTargetNugget::tellAround(const RA3WeaponTemplate &w, const Object *source, const Object *target, const Coord3D &point, Real radius,
@@ -104,12 +110,21 @@ void RA3InformTargetNugget::onWeaponFired(const RA3WeaponTemplate *w, const Obje
 		hit.bonus = &bonus;
 		if (victim != nullptr ? !takes(hit, victim) : pos == nullptr || !takesPlace(hit))
 			return;
-		// (6FEDD0) its point on the target the weapon keeps. (Without one the original takes the weapon's +64, whose writer was not found: here the target)
+		// (6FEDD0) its point on the target the weapon keeps, or where it will miss. Without one 75BDB1 takes the weapon's +64, the last place that weapon was told to
+		// shoot at, -1 -1 -1 when never at any (6FE7D0, 6E0280; E1): the original's oddity, kept. So what goes to one without contact points is counted
+		// for later than it comes, and nobody round it is told
 		Coord3D at = victim != nullptr ? *victim->getPosition() : *pos, local;
 		Bool fixed = FALSE;
 		const RA3Weapon *firing = RA3Weapon::ra3FiringNow();
-		if (victim != nullptr && firing != nullptr && firing->getTemplate() == w && firing->ra3TakeAim(victim, local, fixed))
-			ra3ContactLocalToWorld(victim, local, at);
+		if (victim != nullptr && firing != nullptr && firing->getTemplate() == w)
+		{
+			Bool missed = FALSE;
+			Coord3D lands;
+			if (firing->ra3TakeAim(victim, local, fixed))
+				ra3ContactLocalToWorld(victim, local, at);
+			else if (informsByWeaponsPlace())
+				at = firing->ra3KeptMiss(victim, missed, lands) && missed ? lands : firing->ra3LastPlace();
+		}
 		Coord3D way = at;
 		way.sub(*source->getPosition());
 		const Real speed = w->getRA3SpeedAsWritten(), t = speed >= 1.0e-4f ? way.length() / speed : 0.0f;

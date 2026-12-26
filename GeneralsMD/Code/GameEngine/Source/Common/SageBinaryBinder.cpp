@@ -3703,6 +3703,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 			if (!src.fxName.empty() && TheSageFXListStore) sd->m_sweepFX = TheSageFXListStore->findFXList(src.fxName.c_str());
 			if (!src.secondFXName.empty() && TheSageFXListStore) sd->m_veteranSweepFX = TheSageFXListStore->findFXList(src.secondFXName.c_str());
 			if (src.hasFXTimeout) sd->m_sweepFXTimeout = SageBinaryBinder::msToFramesDuration(src.fxTimeoutMs);
+			if (src.hasFXTimeout) sd->m_sweepFXTimeoutMs = src.fxTimeoutMs;
 			if (!src.weaponName.empty() && TheWeaponStore) sd->m_sweepWeapon = TheWeaponStore->findWeaponTemplate(AsciiString(src.weaponName.c_str()));
 		}
 		else if (src.subKind == Sage::BinaryRA3CombatAbilitySpec::RCA_CONVERGING_LASER_STATE)

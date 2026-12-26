@@ -1018,8 +1018,8 @@ Bool ra3LineDamageNew()
 
 
 /// (e13_dmgc; IDA round 29 C 29.3.1 7146E0, round 30 C 7BE800, round 31 C 726090, E1) DamageMaxHeight / AboveTerrain: when
-/// not -1, the victim at most that far above the request's source (req[1]: the shooter firing straight, the projectile
-/// for a warhead) / at most that high above the ground
+/// not -1, the victim at most that far above the request's source (7BE8D0: its projectile, +12, when it is a warhead's; 7BE800, a target:
+/// its shooter all the same, +4) / at most that high above the ground
 Bool ra3HeightsAllow(Real maxHeight, Real maxAboveTerrain, const Object *source, const Object *victim)
 {
 	if (maxHeight != -1.0f && source != nullptr && victim->getPosition()->z - source->getPosition()->z > maxHeight)
@@ -1242,7 +1242,8 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 	if (primaryVictim)
 	{
 		const Bool matches = filter.matches(primaryVictim, source, ignoreRel);
-		const Bool heights = ra3HeightsAllow(ways.maxHeight, ways.maxHeightAboveTerrain, source, primaryVictim);
+		const Bool heights = ra3HeightsAllow(ways.maxHeight, ways.maxHeightAboveTerrain,
+			RA3WeaponEffectNugget::landsOwn() ? RA3WeaponEffectNugget::attackerOf(hit) : source, primaryVictim);
 		const Bool ok = matches && heights && inTheArc(primaryVictim);
 		if (logVictims)
 			fprintf(stderr, "[ra3effects]   %s %u, the target: %s\n", primaryVictim->getTemplate()->getName().str(),

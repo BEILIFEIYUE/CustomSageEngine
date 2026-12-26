@@ -314,7 +314,9 @@ public:
 	/// (E222, R50-28 (2): the cache is the slot's, its weapons kept across the weapon sets) the cache read / put: WeaponSet::updateWeaponSet
 	/// carries it to the new weapons
 	void ra3GetSetCache( Int &kind, ObjectID &id, Coord3D &pos ) const { kind = m_ra3SetKind; id = m_ra3SetID; pos = m_ra3SetPos; }
-	void ra3PutSetCache( Int kind, ObjectID id, const Coord3D &pos ) { m_ra3SetKind = kind; m_ra3SetID = id; m_ra3SetPos = pos; }
+	void ra3PutSetCache( Int kind, ObjectID id, const Coord3D &pos ) { m_ra3SetKind = kind; m_ra3SetID = id; if (kind == 2) m_ra3SetPos = pos; }
+	/// (+64: 6FE7D0, 6E0280; E1) the last place it was given to shoot at; -1 -1 -1: never one
+	const Coord3D &ra3LastPlace() const { return m_ra3SetPos; }
 	/// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; R45C-4 / R45C-5) the damage multiplier of the shot being fired
 	/// now (1 but in privateFireWeapon: a premature discharge's PreFire progress, an overcharge's charge); DamageEffect::deal
 	static Real ra3FireScalarNow();
@@ -557,7 +559,7 @@ private:
 	Bool m_ra3Ability = FALSE;	///< (E222, R50-28 (1)) an ability's temporary weapon: ra3SetAbility (never saved)
 	Int m_ra3SetKind = 0;	///< (E222, R47B-17) the owner's target the cache holds: 0 none, 1 an object, 2 a point (not saved, as m_ra3Aim*)
 	ObjectID m_ra3SetID = INVALID_ID;	///< (E222, R47B-17) that object
-	Coord3D m_ra3SetPos = { 0.0f, 0.0f, 0.0f };	///< (E222, R47B-17) that point
+	Coord3D m_ra3SetPos = { -1.0f, -1.0f, -1.0f };	///< (E222, R47B-17) that point; it stays when the target is none any more (ra3LastPlace)
 	/// (719E80, called by 79BDE0) where its next shot at m_ra3StrayOf goes; forgotten at another target (75A070). (saved: Weapon 7)
 	void ra3StrayFor( const Coord3D &place );
 	Bool m_ra3StrayOn = FALSE;

@@ -35,6 +35,8 @@
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameClient/RA3DrawableExtension.h"
+#include "GameClient/RA3ObjectScripts.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 
 #include <algorithm>
 
@@ -62,8 +64,7 @@ static Bool refills()
 /** Its weapon is its own, one from its making on (76C250), and fires when it is ready (its machine in state 0) and its clip not empty (790D80). At an object the
 	* clip is filled first (719BF0). After a shot at no object it is loaded (790FB0, 725830, 7BDF60), had it a round or not: the clip is full at once, and it is
 	* ready after ClipReloadTime, or at once without one. After a shot at an object nothing loads it (75A460, 6DC190).
-	* The time of the loading is seen only while the ability goes on. (Not here: what gives a weapon a faster loading. The one weapon with a time is
-	* the Mecha King's, 2 s, and its power takes 20) GGC_RA3_ABILITY_CLIP_OLD=1: a new weapon for each shot, as before */
+	* The time of the loading is seen only while the ability goes on. GGC_RA3_ABILITY_CLIP_OLD=1: a new weapon for each shot, as before */
 Bool RA3WeaponFireSpecialAbilityUpdate::mayFire() const
 {
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_CLIP_OLD" );
@@ -75,14 +76,25 @@ void RA3WeaponFireSpecialAbilityUpdate::load()
 	const WeaponTemplate *weapon = getRA3WeaponFireSpecialAbilityUpdateModuleData()->m_weapon;
 	if( m_shots < 0 || m_shots >= weapon->getClipSize() )
 		return;
-	const Int frames = RA3WeaponTemplate::of( weapon ).getClipReloadTimeForReload( WeaponBonus() );
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_RELOADING_OLD" );
+	const Bool states = RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
+	WeaponBonus bonus;
+	if( const SageAttributeModifierPool *pool = states ? SageAttributeModifierPool::of( getObject() ) : nullptr )		// (6F8FE0, as RA3Weapon::computeBonus)
+	{
+		const Real rate = pool->multiplier( SageAttributeModifierPool::RATE_OF_FIRE );
+		bonus.setField( WeaponBonus::RATE_OF_FIRE, rate < 0.01f && !SageAttributeModifierPool::zeroOn() ? 0.01f : rate );
+	}
+	if( states )
+		RA3ObjectScripts::clipEvent( getObject(), FALSE );		// (7BDF60: event 17, before the draw)
+	const Int frames = RA3WeaponTemplate::of( weapon ).getClipReloadTimeForReload( bonus );
 	m_shots = weapon->getClipSize();
 	m_loads = frames > 0;
 	m_loadedOn = TheGameLogic->getFrame() + (UnsignedInt)std::max( frames, 0 );
-	// ABILITY_RELOADING (7BDF60, 742590; E1). (Not here: 7BDF60's script event 17; no reload of ours tells of one)
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_RELOADING_OLD" );
+	// ABILITY_RELOADING (7BDF60, 742590; E1): its status meanwhile, event 18 at its end. GGC_RA3_ABILITY_RELOADING_OLD=1: neither, nor event 17, nor its rate of fire
 	static const Int s_reloading = RA3WeaponStatuses::statusIndex( "IS_RELOADING_WEAPON" );
-	if( m_loads && s_reloading >= 0 && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' ) )
+	if( states && !m_loads )
+		RA3ObjectScripts::clipEvent( getObject(), TRUE );
+	if( m_loads && s_reloading >= 0 && states )
 		RA3WeaponStatuses::setTimedStatus( getObject(), s_reloading, TheGameLogic->getFrame(), m_loadedOn );
 }
 
@@ -90,7 +102,12 @@ void RA3WeaponFireSpecialAbilityUpdate::load()
 Bool RA3WeaponFireSpecialAbilityUpdate::step()
 {
 	if( m_loads && TheGameLogic->getFrame() >= m_loadedOn )
+	{
 		m_loads = FALSE;
+		const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_RELOADING_OLD" );
+		if( RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' ) )
+			RA3ObjectScripts::clipEvent( getObject(), TRUE );		// (742590)
+	}
 	AIUpdateInterface *ai = getObject()->getAI();
 	if( m_stage == STAGE_UNPACKING && ai != nullptr && getRA3WeaponFireSpecialAbilityUpdateModuleData()->m_faceTarget )
 		if( RA3Locomotor *locomotor = RA3AIUpdateInterface::fromAI( ai )->getRA3CurLocomotor() )

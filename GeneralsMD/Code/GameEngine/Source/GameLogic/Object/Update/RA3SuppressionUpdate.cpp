@@ -72,7 +72,7 @@ void RA3SuppressionUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3SuppressionUpdate::RA3SuppressionUpdate(Thing *thing, const ModuleData *moduleData)
 	: UpdateModule(thing, moduleData), m_suppressedUntil(0), m_suppressedOn(FALSE), m_forceMoveOn(FALSE), m_looking(FALSE)
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+	setWakeFrame(getObject(), RA3Suppression::byModule() ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER);	// (4EE040: awake as it is made, in its place)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -128,6 +128,8 @@ void RA3SuppressionUpdate::setModifier(const AsciiString &name, Bool &on, Bool w
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SuppressionUpdate::update()
 {
+	if (RA3Suppression::byModule())
+		return RA3Suppression::look(this);
 	const RA3SuppressionUpdateModuleData *d = getRA3SuppressionUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -327,13 +329,36 @@ void RA3Suppression::addEntry(const Object *firer, const Coord3D &at, Real radiu
 			static_cast<int>(firer->getControllingPlayer()->getPlayerIndex()), static_cast<unsigned>(e.source), at.x, at.y, amount, e.radius, static_cast<int>(e.frames));
 }
 
+/// GGC_RA3_SUPPRESS_LOOK_OLD=1: all are looked at together, before the frame's commands, the first time in the frame after they were made
+Bool RA3Suppression::byModule()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUPPRESS_LOOK_OLD");
+	return on() && !(old != nullptr && old[0] == '1');
+}
+
+/// (4D7200, 6F74B0, 4EE040; E1) its first look is in the frame it is made in, frame 1 for what is made in frame 0
 void RA3Suppression::created(const Object *obj)
 {
-	if (obj == nullptr || !on() || RA3SuppressionUpdate::of(obj) == nullptr)
+	RA3SuppressionUpdate *module = obj != nullptr && on() ? RA3SuppressionUpdate::of(obj) : nullptr;
+	if (module == nullptr)
 		return;
 	RA3SuppressionState &s = s_ra3Objects[obj->getID()];
 	s = RA3SuppressionState();
-	s.next = TheGameLogic->getFrame() + 1;
+	s.next = TheGameLogic->getFrame() + (byModule() && TheGameLogic->getFrame() > 0 ? 0 : 1);
+	if (byModule())
+		TheGameLogic->friend_awakenUpdateModule(module->getObject(), module, s.next);
+}
+
+/// 7112B0 (E1), the module's update; under none of what disables a unit (C2CA10: 6EAA50, E2), then it looks as soon as it may
+UpdateSleepTime RA3Suppression::look(RA3SuppressionUpdate *module)
+{
+	Object *obj = module->getObject();
+	const std::map<ObjectID, RA3SuppressionState>::iterator it = s_ra3Objects.find(obj->getID());
+	if (it == s_ra3Objects.end() || obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	ra3SuppressionLook(obj, it->second, *module->getRA3SuppressionUpdateModuleData(), now);
+	return UPDATE_SLEEP(it->second.next - now);
 }
 
 void RA3Suppression::update()
@@ -369,6 +394,14 @@ void RA3Suppression::update()
 		++it;
 		if (now < s.next || obj->isEffectivelyDead())
 			continue;
+		if (byModule())
+		{
+			// (a save from before: its module sleeps)
+			RA3SuppressionUpdate *module = now > s.next && !obj->isDisabled() ? RA3SuppressionUpdate::of(obj) : nullptr;
+			if (module != nullptr)
+				TheGameLogic->friend_awakenUpdateModule(obj, module, now);
+			continue;
+		}
 		if (obj->isDisabled())
 		{
 			s.next = now + 1;

@@ -48,6 +48,13 @@ Bool drawsASide()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_DRAW_OLD");
 	return Sage::isRedAlert3Family() && !Sage::isUprisingData() && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
+
+/// SWEEP_SPARK (display only). GGC_RA3_SWEEP_SPARK_OLD=1: no SweepFXList is shown
+Bool showsSparks()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_SPARK_OLD");
+	return drawsASide() && !(old && old[0] == '1');
+}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -89,15 +96,17 @@ void RA3SweepingLaserStateModule::onActivateLaser(const Coord3D &target, Unsigne
 	if (onlyIfInactive && rauSweep && m_active && now < m_endFrame)
 		return;
 	if (drawsASide())
-		GameLogicRandomValueReal(0.0f, 1.0f);
+		m_fromLeft = GameLogicRandomValueReal(0.0f, 1.0f) < 0.5f;
 	if (!d->m_sweepWeapon)
 	{
-		// Visual-only sweeping laser (e.g. Terror Drone): record state without consuming logic RNG or waking update()
+		// (the Terror Drone's, all there is in Red Alert 3) it hurts nobody: seen only
 		m_origin = *getObject()->getPosition();
 		m_targetPos = target;
 		m_active = TRUE;
 		m_startFrame = now;
 		m_endFrame = now + std::max<UnsignedInt>(lifetime, 1u);
+		if (showsSparks() && (d->m_sweepFX != nullptr || d->m_veteranSweepFX != nullptr))
+			setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 		return;
 	}
 	Object *obj = getObject();
@@ -136,10 +145,51 @@ void RA3SweepingLaserStateModule::onActivateLaser(const Coord3D &target, Unsigne
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7C3E80, 6E3710, 703F40 (E1): the beam's end goes from one side of the target, Radius off square to the way there, to the other in its Lifetime; there, and
+	* again SweepFXTimeout after, its SweepFXList is shown, turned the way the beam goes; a HEROIC's its VeteranSweepFXList when there is one. It stops as its
+	* statuses no longer fit (7C3B30). (Not here: 7C3B30 also stops it when its weapon is at another target) */
+Bool RA3SweepingLaserStateModule::sparks()
+{
+	const RA3SweepingLaserStateModuleData *d = getRA3SweepingLaserStateModuleData();
+	const Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now > m_endFrame || obj->isEffectivelyDead() || !statusesFit())
+		return FALSE;
+	const SageFXList *fx = d->m_veteranSweepFX != nullptr && obj->getVeterancyLevel() == LEVEL_HEROIC ? d->m_veteranSweepFX : d->m_sweepFX;
+	if (fx == nullptr)
+		return TRUE;
+	if (m_sparkWait > 0)
+	{
+		--m_sparkWait;
+		return TRUE;
+	}
+	m_sparkWait = (Int)((Real)d->m_sweepFXTimeoutMs * 0.001f * LOGICFRAMES_PER_SECONDS_REAL);
+	const Real wx = m_targetPos.x - m_origin.x, wy = m_targetPos.y - m_origin.y, wz = m_targetPos.z - m_origin.z;
+	const Real sqr = (wz * wz + wy * wy) + wx * wx, inv = sqr > 0.0001f ? 1.0f / sqrtf(sqr) : 0.0f;
+	const Real ux = sqr > 0.0001f ? wx * inv : 1.0f, uy = wy * inv;
+	const Real left = (Real)(m_endFrame - now) / (Real)(m_endFrame - m_startFrame), part = m_fromLeft ? 1.0f - left : left;
+	const Real off = d->m_radius * (2.0f * part - 1.0f);
+	const Coord3D at = { m_targetPos.x + uy * off, m_targetPos.y - ux * off, m_targetPos.z };
+	Vector3 way(at.x - m_origin.x, at.y - m_origin.y, at.z - m_origin.z);
+	if (way.Length2() <= 0.0001f)
+		way.Set(1.0f, 0.0f, 0.0f);
+	way.Normalize();
+	Matrix3D turned;
+	turned.buildTransformMatrix(Vector3(at.x, at.y, at.z), way);
+	SageFXList::doFXPos(fx, &at, &turned);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SweepingLaserStateModule::update()
 {
 	const RA3SweepingLaserStateModuleData *d = getRA3SweepingLaserStateModuleData();
 	Object *obj = getObject();
+	if (m_active && d->m_sweepWeapon == nullptr && showsSparks())
+	{
+		m_active = sparks();
+		return m_active ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER;
+	}
 	if (!m_active || obj->isEffectivelyDead())
 	{
 		m_active = FALSE;

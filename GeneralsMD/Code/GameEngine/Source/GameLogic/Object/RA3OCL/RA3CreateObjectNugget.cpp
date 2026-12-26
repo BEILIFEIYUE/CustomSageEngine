@@ -161,12 +161,15 @@ RA3CreateObjectNugget::RA3CreateObjectNugget()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 75C320, 7CFE10 (E1): none that is forbidden, and one of those required; each one is had by the object or by its player, whatever kind of upgrade it is; nobody
+/// is asked when nobody makes it. (No list of the data names an upgrade.) GGC_RA3_OCL_UPGRADE_OLD=1, Uprising's and Command & Conquer 3's: by its kind
 Bool RA3CreateObjectNugget::upgradesAllow(const Object *sourceObj) const
 {
 	if (m_requiredUpgrades.empty() && m_forbiddenUpgrades.empty())
 		return TRUE;
+	const Bool either = Sage::isRedAlert3Family() && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_UPGRADE_OLD"));
 	if (!sourceObj)
-		return m_requiredUpgrades.empty();
+		return either || m_requiredUpgrades.empty();
 
 	const Player *player = sourceObj->getControllingPlayer();
 	auto has = [&](const AsciiString &uName) -> Bool
@@ -174,7 +177,9 @@ Bool RA3CreateObjectNugget::upgradesAllow(const Object *sourceObj) const
 		const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(uName) : nullptr;
 		if (!ut)
 			return FALSE;
-		if (ut->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
+		if (either && RA3ObjectExtension::hasUpgrade(sourceObj, ut))
+			return TRUE;
+		if (either || ut->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
 			return player != nullptr && RA3Player::of(player)->hasRA3UpgradeComplete(ut);
 		return RA3ObjectExtension::hasUpgrade(sourceObj, ut);
 	};

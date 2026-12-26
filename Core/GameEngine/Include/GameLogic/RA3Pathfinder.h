@@ -653,7 +653,7 @@ public:
 		std::vector<RA3RoutePt> &route, RA3RouteOut &out );
 	/// 693C20's part for the route, and the progress there; 68C0C0: the progress a search begins with
 	static Int ra3RouteCost( const std::vector<RA3RoutePt> &route, Int X, Int Y, Bool hasParent, UnsignedShort parentProg, UnsignedShort &prog, Bool exact );
-	UnsignedShort ra3RouteStart( const std::vector<RA3RoutePt> &route, Int X, Int Y, Int L ) const;
+	UnsignedShort ra3RouteStart( const std::vector<RA3RoutePt> &route, Int X, Int Y, Int L, Bool ofCursor = FALSE ) const;
 	Bridge *ra3BridgeOfLayer( Int L ) const;
 	void ra3LayerAlloc( Int L );
 	void ra3PaveLayer( Int L );

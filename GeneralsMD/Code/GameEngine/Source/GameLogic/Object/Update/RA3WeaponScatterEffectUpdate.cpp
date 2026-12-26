@@ -284,14 +284,12 @@ void RA3WeaponScatterEffectUpdate::ra3Made(const Object *victim)
 	}
 	else if (RA3LaserScatterUpdate *beam = RA3LaserScatterUpdate::of(self))
 	{
-		// (78A7C0, 6F2F00, E1) its beam is from what the other one scattered from, or, with that gone, from the other one
+		// (78A7C0, 6F2F00, E1) its beam is from the place of what the other one scattered from, or, with that gone, of the other one
 		const Object *scattered = s_ra3Firing->getObject();
 		const Object *from = s_ra3Firing->m_excluded != INVALID_ID ? TheGameLogic->findObjectByID(s_ra3Firing->m_excluded) : nullptr;
 		if (from == nullptr)
 			from = scattered;
-		Coord3D there;
-		from->getGeometryInfo().getCenterPosition(*from->getPosition(), there);
-		beam->activateScatterLaser(from->getID(), there);
+		beam->activateScatterLaser(from->getID(), *from->getPosition());
 		beam->scheduleDestroyAfterLifetime();
 		m_lit = TRUE;
 	}
