@@ -1,10 +1,13 @@
 # sold_spots (E81 11-29; the toggle-flow and sale package: claude_docs/togsale_1129.md; R40D-12 / PD-4; r40_result_D-cont 4.3,
 # E2: the player's aircraft spots (+0x1314) are taken off in the airfield pad module's death interface 6E3C00; r41_result_B-cont
-# R40D item 5: the sale's own interface 6D4A60 only kills the parked aircraft). Rules 4, as the original: a sold airfield's
-# LimitedProductionAircraftSpots (4) count till it is gone. Three Allied airfields (12 spots) and eight Vindicators of the
-# player's (spawned off the pads): a3 sold, one more queued at a1 while a3 is being sold (8 of 12; =1, the HEAD: 8 of 8,
-# refused); a3 gone, no more (9 of 8 both ways). Frames of the calibration (E81 cal 2, e81tsc2): a3 SOLD from t 21, gone by
-# t 60.
+# R40D item 5: the sale's own interface 6D4A60 only kills the parked aircraft). Rounds 40 and 41 took the death to come at the
+# sale's end. It comes at its order (12-26, E1 + E2): 54E400 asks each module for its sale's interface there and then,
+# StructureSellUpdate's 7BC6E0 -> 7AC220 -> 79ECB0 runs the die modules, 6E3C00 among them, and only starts the timer after that.
+# So a sold airfield's LimitedProductionAircraftSpots (4) are gone with the order. Three Allied airfields (12 spots) and eight
+# Vindicators of the player's (spawned off the pads): a3 sold, one more asked of a1 while a3 is being sold: refused (8 of 8), and
+# when a3 is gone too. GGC_RA3_AIRCRAFT_COUNT_OLD=1: they count till it is gone (8 of 12; then 9 of 8). GGC_RA3_SOLD_SPOTS_OLD=1:
+# not from SOLD on (8 of 8). That there were 12 before: 187_sale_takes_places. Frames of the calibration (E81 cal 2, e81tsc2):
+# a3 SOLD from t 21, gone by t 60.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay, as padlimit.txt); without graphics.
 timebase: 15
 0: anchor at 1520 1980
@@ -27,13 +30,15 @@ every 20: report a1 a3 v1 v8
 20: a3 sell
 21: expect a3 status SOLD
 22: a1 produce AlliedAntiGroundAircraft
-24: ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
+24: ifr4new GGC_RA3_AIRCRAFT_COUNT_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
+24: ifr4old GGC_RA3_AIRCRAFT_COUNT_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
 24: ifr4old GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
 40: expect a3 status SOLD
 60: expect a3 gone
 62: a1 produce AlliedAntiGroundAircraft
 # (7BA770, E1: with more planes than places, those being made too, the one it works on is given back: 9 of 8 when a3 is gone)
 64: ifr4new GGC_RA3_PRODUCTION_STEPS_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
-64: ifr4old GGC_RA3_PRODUCTION_STEPS_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
+64: ifr4old GGC_RA3_PRODUCTION_STEPS_OLD ifr4old GGC_RA3_AIRCRAFT_COUNT_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
+64: ifr4old GGC_RA3_PRODUCTION_STEPS_OLD ifr4new GGC_RA3_AIRCRAFT_COUNT_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
 64: ifr4old GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
 65: quit

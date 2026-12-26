@@ -22,56 +22,32 @@ timebase: 15
 24: find d1 AlliedAttackDrone near cv 0 0
 24: measure d1 vs ef
 60: expect objects AlliedAttackDrone = 5
-# new: back after the shot, never within 140 of the target's centre (orig: turns at 185-194, an arc of radius about 36)
-40: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-42: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-44: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-46: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-48: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-50: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-52: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-54: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-56: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-58: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-60: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-62: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-64: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-66: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-68: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+# new: back after the shot, never near the target's centre (orig: turns at 185-194, an arc of radius about 36, nearest 162). (12-26: 100 for every frame, the header's; the curve it
+# turns on is drawn, 6AD3A0, E1, 0.6 to 1.7 of 40: over fourteen seeds it came to 125 to 156)
+every 1: within 40 110 ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 100
 # (E145 12-04, RP21: the user 12-04, recalibrated for the new random sequence (the random package df6c8dfb7, its draws as the original's); the ifr4old lines: the values before, the switches set back): d1 turns back nearer, 135.0 at 70 (134.9 at 71); the last drone in at 150 (calibration e145rc1)
-70: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect d1 distance ef > 140
-70: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect d1 distance ef > 130
 # (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: d1 comes to 126.7 of the airfield (71) before it turns, the last ones in 3 frames later (152 / 153); the ifr4old lines: the values before, GGC_RA3_REACQUIRE_OLD=1)
-72: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-72: ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 125
 # (139.7: the curve it turns on is drawn, 6AD3A0, E1: 0.6 to 1.7 of 40)
-74: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 135
-76: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-78: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-80: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-82: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-84: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-86: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-88: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-90: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-92: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-94: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-96: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-98: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-100: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-102: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-104: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-106: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-108: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
-110: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
 # =1: on to the target's centre (ours at a war factory: there at logic 77, 10 done at 78)
 73: ifr4old GGC_RA3_RELOAD_7251_OLD expect d1 distance ef < 40
 75: ifr4old GGC_RA3_RELOAD_7251_OLD expect d1 distance ef < 10
 110: expect d1 shots >= 1
 110: measure d1 report
 # all back in (orig +161 at 725, the order at logic 5; ours with the package +154: the last in at t 157)
-156: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_DRONE_WANDER_OLD expect objects AlliedAttackDrone = 1
-157: ifr4new GGC_RA3_RELOAD_7251_OLD expect objects AlliedAttackDrone = 0
+# (12-26) each by itself, from its making (21 / 29 / 37 / 45 / 53) to the frame it is in: 95 to 117; test21 R1, E3: 100 / 104 / 100 / 104 / 110; ours over fourteen seeds 97 to 111. The last
+# of all in by 161 after the order. (Before: how many were left at 149 to 157, one run's draws)
+60: group dr AlliedAttackDrone
+115: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#5 here
+138: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#5 gone
+123: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#4 here
+146: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#4 gone
+131: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#3 here
+154: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#3 gone
+139: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#2 here
+162: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#2 gone
+147: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#1 here
+170: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#1 gone
+164: ifr4new GGC_RA3_RELOAD_7251_OLD expect objects AlliedAttackDrone = 0
 195: expect objects AlliedAttackDrone = 0
 195: expect cv health = 1500
 60: report d1
@@ -102,15 +78,5 @@ timebase: 15
 # (d1's path from its shot at t 68 on, 150 and more from them): the last drone in at t 152 (+149 from the order; the
 # line at 156 above, +154, for GGC_RA3_DRONE_WANDER_OLD=1; the original's +161). The new value accepted by the user
 # 11-28 20:04 (Toronto; a random-stream shift from the drone wander, recorded: DRN-14), carried in E72's package
-151: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 1
-149: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 1
 # (E192 12-07, the fire round package; e192dg2) the shots after the moves: the last drone in at about +151 / 152 (before +149),
 # toward the original's +161 (test21 R1, E3, above). GGC_RA3_FIRE_ROUND_OLD=1: as before
-152: ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 1
-152: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 2
-152: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 1
-150: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 0
-153: ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 0
-153: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 1
-152: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect objects AlliedAttackDrone = 0
-155: ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect objects AlliedAttackDrone = 0

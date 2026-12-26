@@ -47,6 +47,7 @@
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -198,6 +199,7 @@ void RA3ObjectExtension::outOfGame()
 {
 	Object *obj = m_object;
 	Team *before = m_inNoTeam ? nullptr : obj->m_team;
+	RA3ParkingPlaceBehavior::changesHands( obj, before ? before->getControllingPlayer() : nullptr, nullptr );
 	const Bool listed = leaveTeam();
 	m_inNoTeam = TRUE;
 	obj->m_team = ThePlayerList->getNeutralPlayer()->getDefaultTeam();

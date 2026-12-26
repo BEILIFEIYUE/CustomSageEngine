@@ -54,6 +54,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectIter.h"
+#include "GameLogic/SageStateMachine.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/RA3PushGame.h"
@@ -2237,7 +2238,7 @@ Real RA3Locomotor::ra3HeightByAttack( Object *obj, Real over )
 		m_ra3AttackHeightState = FAR_OFF;
 		return m_preferredHeight;
 	}
-	const Coord3D *goal = ai->getGoalPosition();
+	const Coord3D *goal = SageStateKernel::point( *ai->getRootStateMachine() );
 	const Real dx = goal->x - obj->getPosition()->x, dy = goal->y - obj->getPosition()->y;
 	const Real off = sqrtf( dy * dy + dx * dx );
 	const Real attackHeight = m_template->m_ra3PreferredAttackHeight;

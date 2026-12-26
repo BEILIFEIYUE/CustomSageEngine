@@ -64,7 +64,7 @@ namespace
 {
 
 /// what a member was sent for (the micromanager's table of its members, +96)
-enum Errand { ERRAND_CLEAR = 3, ERRAND_REPAIR = 4, ERRAND_BACK_OFF = 5, ERRAND_DODGE = 9 };
+enum Errand { ERRAND_CLEAR = 3, ERRAND_REPAIR = 4, ERRAND_BACK_OFF = 5, ERRAND_LET_OUT = 8, ERRAND_DODGE = 9 };
 
 Bool hasKind( const Object *o, Int bit )
 {
@@ -107,7 +107,8 @@ Bool RA3AIPlayer::teamMovesAsOriginal()
 
 /// (8D2E80's table) what it was sent for is over: what it cleared is no enemy's any more; it is whole again, or was neither hit nor
 /// repaired for 20 seconds (87FB50; one that never was: from 20 seconds into the game on, its frame is -1, 7934C0.
-/// GGC_RA3_AI_NEVER_HIT_OLD=1: at once); it stands
+/// GGC_RA3_AI_NEVER_HIT_OLD=1: at once); who backs off or dodges does not move any more (5 and 9: 755BD0 with 0); who lets his passengers
+/// out (8) is in none of the states 28, 29, 108 (6D9AE0)
 Bool RA3AIPlayer::errandOver( const Player *player, TeamMicro &ms, const Object *unit )
 {
 	const auto it = ms.errands.find(unit->getID());
@@ -137,8 +138,16 @@ Bool RA3AIPlayer::errandOver( const Player *player, TeamMicro &ms, const Object 
 			over = healthPart(unit) >= 1.0f || (longAgo(hit) && longAgo(healed));
 			break;
 		}
+		case ERRAND_LET_OUT:
+			if (const AIUpdateInterface *ai = asksRootState() ? unit->getAI() : nullptr)
+			{
+				const StateID state = ai->getMachineStateID();
+				over = state != 28 && state != 29 && state != 108;
+				break;
+			}
+			[[fallthrough]];
 		default:
-			over = unit->getAI() == nullptr || unit->getAI()->isIdle();
+			over = unit->getAI() == nullptr || (asksRootState() ? !unit->getAI()->isMoving() : unit->getAI()->isIdle());
 			break;
 	}
 	if (over)
@@ -579,7 +588,7 @@ Bool RA3AIPlayer::fallsBack( const TeamMicro &ms, const RA3AI::MicroDef &micro, 
 	return square(micro.retreatMinDistanceFromBase) <= away && micro.retreatPowerAdvantage > strength;
 }
 
-/// (896980) all of it to that base; again each time one of them has nothing to do
+/// (896980) all of it to that base; again each time one of them does not move (755BD0 with 0)
 void RA3AIPlayer::fallBack( Team &team, const RA3AI::MicroDef &micro, const Coord3D &middle )
 {
 	TeamMicro &ms = team.micro;
@@ -594,7 +603,7 @@ void RA3AIPlayer::fallBack( Team &team, const RA3AI::MicroDef &micro, const Coor
 		if (o == nullptr || o->isEffectivelyDead() || o->getContainedBy() != nullptr)
 			continue;
 		ids.push_back(id);
-		idle = idle || (o->getAI() != nullptr && o->getAI()->isIdle());
+		idle = idle || (o->getAI() != nullptr && (asksRootState() ? !o->getAI()->isMoving() : o->getAI()->isIdle()));
 	}
 	Coord3D base;
 	if (!idle || !fallbackBase(micro, middle, base))

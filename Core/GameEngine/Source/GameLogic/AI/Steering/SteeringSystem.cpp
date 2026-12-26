@@ -307,7 +307,7 @@ void SteeringSystem::registerUnit(const Object *obj)
 	{
 		ndx = m_impl->sim.addAgent(
 			RVO::Vector2(obj->getPosition()->x, obj->getPosition()->y),
-			60.0f,		// neighborDist (tuned; was 15: audit A2 — addAgent args override setAgentDefaults)
+			60.0f,		// neighborDist (tuned; was 15: audit A2 - addAgent args override setAgentDefaults)
 			15,			// maxNeighbors (tuned; was 10: audit A2)
 			5.0f,		// timeHorizon
 			5.0f,		// timeHorizonObst

@@ -238,11 +238,13 @@ void RA3Player::forUnitsAndBuildings( ObjectIterateFunc func, void *userData ) c
 
 //=============================================================================
 /// Our client's option: a command when it is not what the logic has, looked at once a second. Never the neutral player's.
-/// Not in Red Alert 3: 4F23E0 has no such order (its cases read, E1), who is hurt answers by his stance (7D2310), and only GGC_RA3_RETALIATE_OLD=1 asks for it
+/// Not in Red Alert 3: 4F23E0 has no such order (its cases read, E1), who is hurt answers by his stance (7D2310), and only GGC_RA3_RETALIATE_OLD=1 asks for it.
+/// GGC_RA3_RETALIATE_ORDER_OLD=1: it is given all the same, as before (nobody goes by it then, but each one makes an AI group, whose numbers are in the checksum)
 void RA3Player::postRetaliationMode()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_RETALIATE_OLD");
-	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+	const char *oldOrder = GGC_LOGIC_ENV("GGC_RA3_RETALIATE_ORDER_OLD");
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && !(oldOrder != nullptr && oldOrder[0] == '1'))
 		return;
 	if (ThePlayerList->getLocalPlayer() != this || this == ThePlayerList->getNeutralPlayer() || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)
 		return;
@@ -427,7 +429,7 @@ static Bool xferPresent( Xfer *xfer, const Part *part )
 	* has written empty (xferGeneralsNone) */
 void RA3Player::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 23;
+	const XferVersion currentVersion = 24;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

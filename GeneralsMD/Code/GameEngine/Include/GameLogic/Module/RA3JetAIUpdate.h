@@ -94,6 +94,9 @@ public:
 	virtual void onDelete() override;
 
 	virtual void aiDoCommand(const AICommandParms *parms) override;
+	virtual void ra3TakesOrder( const AICommandParms &order, Bool slot ) override;
+	/// (82CFC0, E1) told to let them out while it flies with somebody in it: down first (command 3). FALSE: it is no such one
+	static Bool ra3LetOutBelow( AIUpdateInterface *ai, CommandSourceType source );
 	virtual Bool chooseLocomotorSet(LocomotorSetType wst) override;
 	virtual void setLocomotorGoalNone() override;
 	// a goal ends the hover

@@ -29,7 +29,7 @@ static RA3SpecialAbilityUpdate *abilityOf( State *state )
 static void turnToGoal( State *state )
 {
 	const Object *obj = state->getMachineOwner(), *goal = state->getMachineGoalObject();
-	const Coord3D *to = goal != nullptr ? goal->getPosition() : state->getMachineGoalPosition();
+	const Coord3D *to = goal != nullptr ? goal->getPosition() : SageStateKernel::point( *state->getMachine() );
 	childOf( state )->setAngle( ThePartitionManager->getRelativeAngle2D( obj, to ) + obj->getOrientation() );		// (6FD230)
 }
 

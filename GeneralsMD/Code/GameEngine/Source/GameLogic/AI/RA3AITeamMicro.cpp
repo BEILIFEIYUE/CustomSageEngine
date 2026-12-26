@@ -368,6 +368,21 @@ void RA3AIPlayer::testWalls( MicroLook &look )
 //--- who is free, and the state
 //-------------------------------------------------------------------------------------------------
 
+/// GGC_RA3_AI_ROOT_STATE_OLD=1: whether it is idle is asked instead, as before
+Bool RA3AIPlayer::asksRootState()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_ROOT_STATE_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/** (8ACB40 -> 6D9AE0, E1) the number of its root's state, 0, not what the state says of itself: one without a state, one that waits in the air for its
+	* landing (54) and one that holds its ground (94) are idle to the orders' chain and to the scripts, not to the computer player */
+Bool RA3AIPlayer::standsIdle( const Object *unit )
+{
+	const AIUpdateInterface *ai = unit->getAI();
+	return asksRootState() ? ai->getMachineStateID() == 0 : ai->isIdle();
+}
+
 /// (8ACB40) one of them has nothing to do: it stands, attacks (16), is garrisoned (77) or parked (1011), or has not got anywhere for MaxUnitIdleTime
 Bool RA3AIPlayer::hasNothingToDo( const TeamMicro &ms, const RA3AI::MicroDef &micro, const Object *unit )
 {
@@ -378,7 +393,7 @@ Bool RA3AIPlayer::hasNothingToDo( const TeamMicro &ms, const RA3AI::MicroDef &mi
 	if (RA3WeaponStatuses::isOn(unit, parked) || ai == nullptr)
 		return TRUE;
 	const StateID state = ai->getMachineStateID();
-	if (ai->isIdle() || state == 16 || state == 77 || state == 1011)
+	if (standsIdle(unit) || state == 16 || state == 77 || state == 1011)
 		return TRUE;
 	const auto still = ms.still.find(unit->getID());
 	return (ms.state == GATHER || ms.state == HARVEST || ms.state == IDLE) && still != ms.still.end() && still->second.stood > micro.unitIdleTime &&

@@ -1435,7 +1435,7 @@ Bool RA3AIPlayer::teamsReady( const Operation &op ) const
 				return FALSE;
 			}
 			const AIUpdateInterface *ai = o->getAI();
-			if (ai == nullptr || ai->isIdle() || RA3WeaponStatuses::isOn(o, parked))
+			if (ai == nullptr || standsIdle(o) || RA3WeaponStatuses::isOn(o, parked))
 				continue;
 			// (8ACB40) one that attacks, is garrisoned or parked has nothing to do either, also in a team without a MicroManager.
 			// GGC_RA3_AI_READY_STATES_OLD=1: only one that stands

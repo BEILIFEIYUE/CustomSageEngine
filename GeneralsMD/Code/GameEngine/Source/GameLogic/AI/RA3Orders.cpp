@@ -47,6 +47,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/SageFsm.h"	// (F7: order96)
 #include "GameLogic/Weapon.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
@@ -1079,6 +1080,7 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 	if (!Sage::tiberiumGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ABILITY_OWN_TARGET_OLD")))
 		goal = RA3AIUpdateInterface::fromAI(ai)->ra3ChosenTarget();
 	// 787EC0: vt+56 / 76D500 / vt+60 (the goal), 6018B0 (machine+112), AI+0x50, setState(96)
+	SageStateKernel::forgetPoint(*machine);
 	machine->setGoalObject(goal);
 	SageFsm::setCommandArg((Int)powerID);
 	ai->friend_setLastCommandSource(cmdSource);
@@ -1197,6 +1199,16 @@ void aiEvacuate(AIUpdateInterface *ai, Origin origin, Bool exposeStealthUnits, C
 		return;
 	logOrder(ai, origin, "evacuate", cmdSource);
 	const ModuleOrder moduleOrder(origin);
+	// (883700, E1) the computer player's is a player's: messages 501 and 524, and 4F23E0's 524 is 82CFC0. GGC_RA3_AI_LETS_OUT_OLD=1: command 0x1A
+	// to the unit itself, but what flies goes down first
+	if (origin == ORIGIN_AI_PLAYER && Sage::isRedAlert3Family() && RA3GroupOrders::evacuatesOwn() &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_LETS_OUT_OLD")))
+	{
+		RA3GroupOrders::evacuate(std::vector<ObjectID>(1, ObjectOfModule::get(ai)->getID()), CMD_FROM_PLAYER);
+		return;
+	}
+	if (origin == ORIGIN_AI_PLAYER && RA3JetAIUpdate::ra3LetOutBelow(ai, cmdSource))
+		return;
 	ai->aiEvacuate(exposeStealthUnits, cmdSource);
 }
 

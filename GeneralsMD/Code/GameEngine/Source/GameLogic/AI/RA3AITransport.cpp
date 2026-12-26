@@ -52,6 +52,7 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/SageStateMachine.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
@@ -210,7 +211,7 @@ Bool RA3AIPlayer::hasWayTo( Int check, const Object *unit, const Object *carrier
 	{
 		// (one on its way to the rally point: from there)
 		static const Int rallying = RA3WeaponStatuses::statusIndex("IS_MOVING_TO_RALLY_POINT");
-		const Coord3D *rally = RA3WeaponStatuses::isOn(unit, rallying) ? unit->getAI()->getGoalPosition() : nullptr;
+		const Coord3D *rally = RA3WeaponStatuses::isOn(unit, rallying) ? SageStateKernel::point(*unit->getAI()->getRootStateMachine()) : nullptr;
 		const Coord3D from = rally ? *rally : *unit->getPosition();
 		const RA3AI::SkAIInfo &info = RA3AI::skaiOf(unit->getTemplate());
 		code = paths->ra3FireCode(unit, surfaces, from, to, ignore, info.hasInnerDistance ? info.innerDistance : std::max(weapon->getTemplate()->getMinimumAttackRange() - 5.0f, 0.0f),
@@ -696,7 +697,8 @@ Bool RA3AIPlayer::stillBoarding( Team &team )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (8A5DB0) where a transport throws its passengers to: the target, or on the way to it as near as the power goes; else round itself; else where it is */
+/** (8A5DB0, E1) where a transport throws its passengers to: the target, or without one the end of its path (AI+336, its +20), or on the way to it as near as the
+	power goes; else round itself; else where it is. GGC_RA3_AI_THROW_PATH_OLD=1: its goal in place of the path's end, with a path or without */
 //-------------------------------------------------------------------------------------------------
 Coord3D RA3AIPlayer::throwTo( const Object *unit, const RA3AI::AbilityDef &a, const Team &team, const Coord3D *target ) const
 {
@@ -708,8 +710,16 @@ Coord3D RA3AIPlayer::throwTo( const Object *unit, const RA3AI::AbilityDef &a, co
 		return RA3SpecialPowerModule::ra3TargetValid(unit, a.power, &p, nullptr, &why);
 	};
 	const Coord3D *goal = team.micro.tacticalInRange ? target : nullptr;
-	if (goal == nullptr && unit->getAI() != nullptr && !unit->getAI()->isIdle())
-		goal = unit->getAI()->getGoalPosition();
+	const char *goalOld = GGC_LOGIC_ENV("GGC_RA3_AI_THROW_PATH_OLD");
+	if (goal == nullptr && unit->getAI() != nullptr)
+	{
+		Path *path = const_cast<Path *>(unit->getAI()->getPath());
+		const PathNode *last = path != nullptr ? path->getLastNode() : nullptr;
+		if (!(goalOld != nullptr && goalOld[0] == '1'))
+			goal = last != nullptr ? last->getPosition() : nullptr;
+		else if (!unit->getAI()->isIdle())
+			goal = unit->getAI()->getGoalPosition();
+	}
 	if (goal != nullptr)
 	{
 		const Real x = goal->x - at.x, y = goal->y - at.y, z = goal->z - at.z, away = std::sqrt(x * x + y * y + z * z);

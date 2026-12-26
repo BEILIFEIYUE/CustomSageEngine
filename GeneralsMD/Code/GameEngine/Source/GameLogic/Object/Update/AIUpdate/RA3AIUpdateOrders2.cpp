@@ -42,6 +42,7 @@
 #include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Scripts.h"
+#include "GameLogic/SageStateMachine.h"
 #include "GameLogic/RA3StateMachine.h"
 #include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/RA3Orders.h"
@@ -358,7 +359,10 @@ Bool RA3AIUpdateInterface::canAttackFollowPath() const
 
 /** command 0x31: +176, 76E200 (E1): under way when it moves (755BD0) or waits for a path (AI+1072), and is not on guard (root 16). Under
 	way on a path (6, the temporary state first) that has points: this one after the last, unless it is the same (617F30). Under way else:
-	from its goal (root+44) on to this one. Not under way: to this one alone. The path by +164, source and all.
+	from its point (root+44) on to this one: 0 0 0, the corner of the map, for one on its way to attack or to enter something. Not under way: to this one alone.
+	The path by +164, source and all. 82A0F0 makes the command, for 833E80 with its +4 set, and only message 535 sets that (4F3A30, E2). Nothing in the program was
+	found to post 535 (recordings have the waypoint key as the order chain's mode 1). Ours posts it in waypoint mode, which the screen has only with the chain off
+	(RA3Plan::chainMode), and by game.addWaypoint
 	GGC_RA3_ORD_APPEND_OLD=1: one on guard is under way as any other */
 void RA3AIUpdateInterface::privateFollowPathAppend( const Coord3D *pos, CommandSourceType cmdSource )
 {
@@ -372,7 +376,7 @@ void RA3AIUpdateInterface::privateFollowPathAppend( const Coord3D *pos, CommandS
 	}
 	std::vector<Coord3D> points;
 	if (underWay)
-		points.push_back(*root->getGoalPosition());
+		points.push_back(*SageStateKernel::point(*root));
 	points.push_back(*pos);
 	privateFollowPath(&points, nullptr, cmdSource, FALSE);
 }
@@ -770,7 +774,7 @@ void RA3AIUpdateInterface::joinTeam()
 	if (Object *goal = its->getGoalObject())
 		root->setGoalObject(goal);
 	else
-		root->setGoalPosition(its->getGoalPosition());
+		root->setGoalPosition(SageStateKernel::point(*its->getRootStateMachine()));
 	const StateID none = getCurrentStateID();
 	setLastCommandSource(CMD_FROM_AI);
 	root->setState(none);

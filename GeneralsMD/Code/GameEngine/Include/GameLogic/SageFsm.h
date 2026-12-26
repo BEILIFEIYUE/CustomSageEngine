@@ -289,7 +289,7 @@ void registerRA3Tables();		///< RA3FsmTable.cpp: Red Alert 3 and Uprising
 
 //-----------------------------------------------------------------------------------------------------------
 /// the root machine of an AI module, from its game's table
-class SageMachine : public SageAIStateMachine
+class SageMachine : public SageAIStateMachine, public SageOwnPoint
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageMachine, "SageMachine" );
 
@@ -390,13 +390,14 @@ private:
 	Bool m_readsRowsOf5 = FALSE;
 	ObjectID m_keptGoalObject;			///< (+144, +148) the goal as a temporary state began, given back as it ends
 	Coord3D m_keptGoalPosition;
+	SageOwnPoint m_keptOwn;					///< (+148) its own point then
 	Int m_calls = 0;								///< (Call) how deep in its own calls it is
 	Bool m_leaving = FALSE;					///< (leaveForGood) asked for in one of them
 };
 
 //-----------------------------------------------------------------------------------------------------------
 /// a machine owned by a SageState
-class SageChildMachine : public SageStateMachine
+class SageChildMachine : public SageStateMachine, public SageOwnPoint
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageChildMachine, "SageChildMachine" );
 
@@ -497,6 +498,8 @@ public:
 
 	const SageFsm::StateDef &getDef() const { return *m_def; }
 	SageChildMachine *getChild() const { return m_child; }
+	/// (+44) the point its machine was given, in place of State's: a goal object's place is asked of the object
+	const Coord3D *getMachineGoalPosition() const { return SageStateKernel::point( *const_cast<SageState *>( this )->getMachine() ); }
 	/// (F3) the definition of the child machine this state builds: its row's, unless the class picks another (the
 	/// original's factory slot of the state, vt+80: the attack roots ask the main machine's +0x50 / +0x54 / +0x58)
 	virtual const SageFsm::MachineDef *childDef() { return m_def->child; }

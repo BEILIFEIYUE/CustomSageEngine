@@ -184,6 +184,7 @@ protected:
 	static RA3ProductionEntry *after( const RA3ProductionEntry *entry ) { return static_cast<RA3ProductionEntry *>( entry->m_next ); }
 	void dropEntry( RA3ProductionEntry *entry );
 	void unlinkEntry( RA3ProductionEntry *entry );
+	void countLeft( const RA3ProductionEntry *entry );
 	void settleOne( ExitDoorType door );
 	void tellFinished( const RA3ProductionEntry *entry );
 	Bool isQueueFull() const { return m_productionCount >= (UnsignedInt)getRA3ProductionUpdateModuleData()->m_maxQueueEntries; }	///< 6DA700

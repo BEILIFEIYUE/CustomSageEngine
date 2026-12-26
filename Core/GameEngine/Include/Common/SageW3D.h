@@ -21,7 +21,7 @@
 // W3DMesh, Texture) out of a loaded asset stream.
 //
 // The instance layouts were derived from the SDK's XSD and checked against
-// compiled data with tools/sage (README.md, "W3D 美术资源"):
+// compiled data with tools/sage (README.md, its section on W3D art):
 //
 //   W3DMesh (96 bytes)         4 -> vertex data block   8 GeometryType
 //                              12 BoundingBox min/max  36 BoundingSphere radius, centre

@@ -510,7 +510,7 @@ StateReturnType SageAIMoveToState::enterMove112()
 	if (goal != nullptr && ai != nullptr && goal->getID() == ai->getIgnoredObstacleID())
 		setAdjustsDestination( false );
 	if (goal == nullptr)
-		m_goalPosition = *getMachineGoalPosition();
+		m_goalPosition = *SageStateKernel::point( *getMachine() );
 	else
 	{
 		m_goalPosition = *goal->getPosition();
@@ -535,7 +535,7 @@ StateReturnType SageAIMoveToState::updateMove112()
 	if (goal != nullptr)
 		m_goalPosition = *goal->getPosition();
 	else if (projectile)
-		m_goalPosition = *getMachineGoalPosition();
+		m_goalPosition = *SageStateKernel::point( *getMachine() );
 	if (projectile)
 	{
 		if (goal != nullptr)
@@ -607,7 +607,7 @@ StateReturnType SageAIMoveAndTightenState::enterTighten112()
 	m_okToRepathTimes = 1;
 	m_checkForPath = true;
 	TheAI->pathfinder()->removeGoal( getMachineOwner() );
-	m_goalPosition = *getMachineGoalPosition();
+	m_goalPosition = *SageStateKernel::point( *getMachine() );
 	getMachineOwner()->getAI()->requestApproachPath( &m_goalPosition );
 	return enter112();
 }
@@ -1304,7 +1304,7 @@ StateReturnType SageAIMoveAndEvacuateState::enterEvacuate112()
 	m_origin = *getMachineOwner()->getPosition();
 	setAdjustsDestination( true );
 	const Object *goal = getMachineGoalObject();
-	m_goalPosition = goal != nullptr ? *goal->getPosition() : *getMachineGoalPosition();
+	m_goalPosition = goal != nullptr ? *goal->getPosition() : *SageStateKernel::point( *getMachine() );
 	return enter112();
 }
 
@@ -1338,7 +1338,7 @@ StateReturnType SageAIMoveAndDeleteState::enterDelete112()
 	setAdjustsDestination( false );
 	getMachine()->lock( "AIMoveAndDeleteState::onEnter" );
 	const Object *goal = getMachineGoalObject();
-	m_goalPosition = goal != nullptr ? *goal->getPosition() : *getMachineGoalPosition();
+	m_goalPosition = goal != nullptr ? *goal->getPosition() : *SageStateKernel::point( *getMachine() );
 	m_appendGoalPosition = true;
 	getMachineOwner()->setModelConditionState( MODELCONDITION_MOVING );
 	getMachineOwner()->setModelConditionState( MODELCONDITION_RUNNING_OFF_MAP );
@@ -1390,7 +1390,7 @@ StateReturnType SageAIAttackMoveToState::enterAttackMove112()
 	const Object *goal = getMachineGoalObject();
 	m_orderedObject = goal != nullptr ? goal->getID() : INVALID_ID;
 	if (goal == nullptr)
-		m_orderedPosition = *getMachineGoalPosition();
+		m_orderedPosition = *SageStateKernel::point( *getMachine() );
 	if (hasStatus( obj, "NEXT_MOVE_IS_FORCE_ATTACK_MOVE" ))
 	{
 		RA3WeaponStatuses::set( obj, "NEXT_MOVE_IS_FORCE_ATTACK_MOVE", FALSE );
@@ -1430,7 +1430,7 @@ StateReturnType SageAIAttackMoveToState::updateAttackMove112()
 	const Coord3D to = goal != nullptr ? *goal->getPosition() : m_orderedPosition;
 	if (!goOn)
 	{
-		const Coord3D *was = getMachineGoalPosition(), *at = obj->getPosition();
+		const Coord3D *was = SageStateKernel::point( *getMachine() ), *at = obj->getPosition();
 		const Real mx = to.x - was->x, my = to.y - was->y, dx = to.x - at->x, dy = to.y - at->y;
 		if (my * my + mx * mx > ( dy * dy + dx * dx ) * 0.01f)
 		{
@@ -1536,7 +1536,7 @@ StateReturnType SageAIFaceState::updateFace112()
 {
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
-	const Coord3D *at = getMachineGoalPosition();
+	const Coord3D *at = SageStateKernel::point( *getMachine() );
 	if (m_obj)
 	{
 		const Object *goal = getMachineGoalObject();

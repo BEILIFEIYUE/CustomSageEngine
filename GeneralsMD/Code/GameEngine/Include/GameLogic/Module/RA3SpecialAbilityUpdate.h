@@ -265,7 +265,7 @@ public:
 	/// its vt[1]: 70A540 -> the update module's +36 interface [2] isActive, IDA round 23 B 23.4.6), and calling it off
 	/// as 96 is left (7EEA40 -> 773E10(0, 1): callOff's rules; isSpecialAbility && isActive, 23.4.6)
 	static Bool activeFor(Object *obj, UnsignedInt powerID);
-	static void callOffFor(Object *obj, UnsignedInt powerID);
+	static void callOffFor(Object *obj, UnsignedInt powerID, Bool orderDriven = TRUE);
 	/// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0 -> 727AC0 -> 6F6040 -> vt+144 773E10(0, 1), E1 + E2)
 	/// a cold level with OnEnterCancelSpecialAbilities entered (RA3SecondaryDamageTracker): each of obj's abilities whose machine is in
 	/// 99 Unpack .. 102 Pack (ours STATE_UNPACK, STATE_PACK) aborted (ra3Abort), but one packing up (the module's +56 1 / 3: 774230 /

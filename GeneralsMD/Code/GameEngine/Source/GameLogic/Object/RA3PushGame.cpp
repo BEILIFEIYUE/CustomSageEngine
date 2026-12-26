@@ -1079,7 +1079,7 @@ Int classify( const Object *obj, const Object *other )
 	// as before (our cells of 10, 716850 not, the dead AI alone, no locomotor -> 0)
 	const Bool c76 = !envOn( GGC_LOGIC_ENV("GGC_RA3_CLASSIFY76C_OLD") ) && RA3Pathfinder::ra3E1R4( obj );
 	const Coord3D *pos = obj->getPosition();
-	const Coord3D *goal = ai->getGoalPosition();
+	const Coord3D *goal = SageStateKernel::point( *ai->getRootStateMachine() );
 	if (c76)
 	{
 		const Bool odd = (originalWidthCells( obj ) & 1) != 0;

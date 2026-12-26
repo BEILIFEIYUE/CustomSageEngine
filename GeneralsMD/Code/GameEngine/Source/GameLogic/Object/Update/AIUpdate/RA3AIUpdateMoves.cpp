@@ -39,6 +39,7 @@
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/SageStateMachine.h"
 #include "GameLogic/TerrainLogic.h"
 
 // (SAGE 2.0, 12-24: the AI's movement cut from Zero Hour's; claude_docs 04_ai_moves.md) TRUE: this switch says as before
@@ -207,7 +208,7 @@ Real RA3AIUpdateInterface::getLocomotorDistanceToGoal()
 	const PathNode *last = m_path->getLastNode();
 	if (isCurLocomotorCloseEnoughDist3D() || obj->isKindOf( KINDOF_PROJECTILE ))
 	{
-		const Coord3D *dest = last != nullptr ? last->getPosition() : getGoalPosition();
+		const Coord3D *dest = last != nullptr ? last->getPosition() : SageStateKernel::point( *getStateMachine() );
 		return sqrt( ThePartitionManager->getDistanceSquared( obj, dest, FROM_CENTER_3D ) );
 	}
 

@@ -16,6 +16,9 @@
 # (162_11, 12-26) Its units stand 700 further north: at 1600 1200 they were at the foot of a cliff (z 135, the ground round it 210), from where there is no way out, and 1.12 takes
 # for a team only those that get there (8AFE80, E1). It meets them sooner now, for it finds its weapons' data (869010, E1; GGC_RA3_AI_WEAPON_DATA_OLD) and its attack is not given up
 # at the first look (8C9290). The state a team was in is asked with teamseen, which its tactic keeps. GGC_RA3_AI_TEAM_MICRO_OLD=1: the lines of the old rules, at their own times.
+# (182, 12-26) Whom they shoot at first is asked by the order in which the tanks fall, not by what one of them has left at one moment: g3 first, g1 not
+# before it, all three by t 2230. How fast depends on what backs off (8B7DD0 by the unit's own target, 6DDC10, E1; GGC_RA3_AI_KEEPDIST_OWN_OLD) and on who
+# came along (8878E0, E1; GGC_RA3_AI_YARD_PAID_OLD): g1 had 100, 73, 8 or 4 % at t 2150 by these two.
 players: 2
 observe: on
 ai p2: hard 1SovietBalanced
@@ -46,8 +49,9 @@ every 600: report h1 g1 g2 k2
 3900: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate COMBAT
 3900: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamseen CLEANUP
 4300: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k4 gone
-4300: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect g2 gone
-4300: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect g1 healthpct = 100
+4200: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect g3 gone
+4200: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect g1 alive
+4460: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect g2 gone
 4460: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect g1 gone
 4900: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect h1 teamnotseen CLEANUP
 5080: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect h1 teamseen CLEANUP

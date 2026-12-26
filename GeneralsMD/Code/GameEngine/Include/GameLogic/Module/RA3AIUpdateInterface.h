@@ -483,6 +483,8 @@ public:
 	static Bool ra3GiveBackRememberOn();
 	static Bool ra3GiveBackSegmentOn();
 	Bool ra3WakeForGiveBack();
+	/// (76D5D0, 7DA034, E1) what an ability gives back is given out by the AI's update alone, before its machine
+	static Bool ra3SlotWaitsForUpdate();
 	static Bool ra3OneSlotOn();
 	static Bool ra3MoveEndKeepPathOn();
 	static Bool ra3AttackMoveMc153On();
@@ -541,6 +543,8 @@ public:
 	void ra3FreezeRiders( UnsignedInt until );
 	Bool ra3NextNodeSpecial() const;
 	Bool ra3KeepsForNow() const;
+	/// (787500, after 755AF0 and 6EFC50) an order is taken: kept for now, or carried out. slot: what waited in the one slot (AI+784) is gone with it
+	virtual void ra3TakesOrder( const AICommandParms &order, Bool slot ) { }
 	/// command 85, an ability's order to its own unit, waits in the one slot while the unit takes no order. FALSE: it can be run now
 	Bool ra3KeepPowerState( UnsignedInt power, Object *target, Bool byScript );
 	static Bool ra3AbilityStartsFirst();

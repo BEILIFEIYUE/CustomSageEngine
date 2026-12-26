@@ -102,6 +102,7 @@
 #include "GameLogic/RA3ScriptData.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3HitReactionBehavior.h"
 #include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
 #include "GameLogic/SageFsm.h"	// (E47) expect <unit> fsm
@@ -6003,6 +6004,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		if (what == "rootpoint" && w.size() >= 5)
+		{
+			// (171_9) how far from the corner of the map, 0 0, the point of its root machine lies (SageStateKernel::point): 0 for one that has only an object
+			const Coord3D *p = o->getAI() != nullptr ? SageStateKernel::point(*o->getAI()->getRootStateMachine()) : nullptr;
+			const Real v = p != nullptr ? sqrtf(p->x * p->x + p->y * p->y) : -1.0f;
+			snprintf(text, sizeof(text), "%s rootpoint %.1f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, p != nullptr && compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "ammo" && w.size() >= 5)
 		{
 			// (S-11) the rounds left in its weapons' clips (every slot whose weapon has a clip)
@@ -6828,6 +6838,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				ai->aiIdle(CMD_FROM_SCRIPT);
 			else if (w[1] == "playerstop")
 				ai->aiIdle(CMD_FROM_PLAYER);	// (as the player's own order: a harvester then does not go to work by itself)
+			else if (w[1] == "modulestop")
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);	// (171_8: as what is done to a unit stops it)
 			else if (w[1] == "playerdock" && w.size() >= 3)
 			{
 				if (Object *dock = unitByName(w[2]))
@@ -6850,7 +6862,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					ai->aiExit(in, CMD_FROM_SCRIPT);
 			}
 			else if (w[1] == "evacuate")
-				ai->aiEvacuate(FALSE, CMD_FROM_SCRIPT);
+			{
+				// (as the player's; "evacuate now": command 0x1A to the unit itself, 5846E0)
+				if ((w.size() >= 3 && w[2] == "now") || !RA3JetAIUpdate::ra3LetOutBelow(ai, CMD_FROM_SCRIPT))
+					ai->aiEvacuate(FALSE, CMD_FROM_SCRIPT);
+			}
 			else if (w[1] == "attack" && w.size() >= 3)
 			{
 				Object *target = unitByName(w[2]);

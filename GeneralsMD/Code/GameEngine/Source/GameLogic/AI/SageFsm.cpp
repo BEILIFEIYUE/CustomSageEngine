@@ -801,6 +801,8 @@ void SageMachine::giveGoalBack()
 	}
 	setGoalObject( m_keptGoalObject != INVALID_ID ? TheGameLogic->findObjectByID( m_keptGoalObject ) : nullptr );
 	setGoalPosition( &m_keptGoalPosition );
+	if ( !isLocked() )
+		m_ownPoint = m_keptOwn.m_ownPoint;
 	m_keptGoalObject = INVALID_ID;
 }
 
@@ -889,6 +891,7 @@ StateReturnType SageMachine::setTemporaryState( StateID newStateID, Int frameLim
 	const Object *goal = getGoalObject();
 	m_keptGoalObject = goal != nullptr ? goal->getID() : INVALID_ID;
 	m_keptGoalPosition = *getGoalPosition();
+	m_keptOwn.m_ownPoint = m_ownPoint;
 	State *state = stateOf( m_root, m_states, machineState );
 	if ( m_temporaryState != nullptr )
 		m_temporaryState->onExit( EXIT_RESET );
@@ -1061,6 +1064,7 @@ void SageMachine::halt()
 	* 2: (the dock package W1) the remembered ore node (an old save: none); 85's last adjust (104's skip test)
 	* 3: the goal kept while a temporary state runs
 	* 7: (609B20) whether it is in no state at all
+	* 8: (603A40, 603A70) its own point, and the one kept while a temporary state runs. Before: where its goal was as it was told
 	*/
 State *SageMachine::internalGetState( StateID id )
 {
@@ -1090,7 +1094,8 @@ State *SageMachine::internalGetState( StateID id )
 
 void SageMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : SageFsm::rowsAreDropped() ? 7 : 5;	// 6: rows dropped (droppedRow)
+	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : !SageFsm::rowsAreDropped() ? 5 :	// 6: rows dropped (droppedRow)
+		xfer->getXferMode() == XFER_LOAD || SageStateKernel::hasOwnPoints() ? 8 : 7;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1156,6 +1161,16 @@ void SageMachine::xfer( Xfer *xfer )
 	{
 		m_keptGoalObject = getGoalObject() != nullptr ? getGoalObject()->getID() : INVALID_ID;
 		m_keptGoalPosition = *getGoalPosition();
+	}
+	if ( version >= 8 )
+	{
+		xfer->xferCoord3D( &m_ownPoint );
+		xfer->xferCoord3D( &m_keptOwn.m_ownPoint );
+	}
+	else if ( xfer->getXferMode() == XFER_LOAD )
+	{
+		m_ownPoint = *getGoalPosition();
+		m_keptOwn.m_ownPoint = m_keptGoalPosition;
 	}
 }
 
@@ -1246,10 +1261,11 @@ void SageChildMachine::crc( Xfer *xfer )
 	* 2: (F2 part 2) the cursor, the offset and the flags
 	* 3: (F2 part 3) the angle (+84)
 	* 4: (F3) the goal type (+108) and the relationship (+128)
+	* 5: (603A40, 603A70) its own point. Before: where its goal was as it was told
 	*/
 void SageChildMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = xfer->getXferMode() == XFER_LOAD || SageStateKernel::hasOwnPoints() ? 5 : 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	StateMachine::xfer( xfer );
@@ -1267,6 +1283,10 @@ void SageChildMachine::xfer( Xfer *xfer )
 		xfer->xferInt( &m_goalType );
 		xfer->xferInt( &m_relationship );
 	}
+	if ( version >= 5 )
+		xfer->xferCoord3D( &m_ownPoint );
+	else if ( xfer->getXferMode() == XFER_LOAD )
+		m_ownPoint = *getGoalPosition();
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -1315,7 +1315,7 @@ static void pickAtStart( State *state, const Object *goalObj )
 {
 	StateMachine *machine = state->getMachine();
 	AIUpdateInterface *ai = state->getMachineOwner()->getAI();
-	const Coord3D told = *machine->getGoalPosition();
+	const Coord3D told = *SageStateKernel::point( *machine );
 	Coord3D place = told;
 	if ( !pickPlace( state, goalObj, &place ) )
 		return;
@@ -3062,7 +3062,7 @@ Bool attackPositionOutOfRange( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
 	const Weapon *weapon = firstInUse( obj );
-	const Coord3D *goalPos = state->getMachineGoalPosition();
+	const Coord3D *goalPos = SageStateKernel::point( *state->getMachine() );
 	if ( slotAsks112() )	// (81C560, E1)
 		return !( weapon != nullptr && anySlotReaches( obj, nullptr, *obj->getPosition(), nullptr, goalPos, TRUE ) &&
 			ridersReach( obj, *obj->getPosition(), nullptr, goalPos ) && placeInView( obj, weapon, goalPos ) );
@@ -3096,10 +3096,10 @@ Bool attackPositionNotAllowed( State *state, Int arg )
 	if ( TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !pointConds112() &&
 	     !(waterAntiOld != nullptr && waterAntiOld[0] == '1') )
 	{
-		if ( !anySlotTakesPoint( state->getMachineOwner(), state->getMachineGoalPosition() ) )
+		if ( !anySlotTakesPoint( state->getMachineOwner(), SageStateKernel::point( *state->getMachine() ) ) )
 			return true;
 	}
-	if ( placeInOtherZone( state->getMachineOwner(), state->getMachineGoalPosition() ) )
+	if ( placeInOtherZone( state->getMachineOwner(), SageStateKernel::point( *state->getMachine() ) ) )
 		return true;
 	if ( !attackRegionOld() )
 		return false;
@@ -3837,7 +3837,7 @@ Bool resetGoalTaken( State *state, Int arg )
 		if ( target == nullptr || target->isKindOf( KINDOF_IMMOBILE ) )
 			return false;
 		const Coord3D *t = target->getPosition();
-		const Coord3D *at = state->getMachineGoalPosition();
+		const Coord3D *at = SageStateKernel::point( *state->getMachine() );
 		const Coord3D *o = obj->getPosition();
 		const Coord2D kept = childOf( state )->getOffset();
 		const Real mx = t->x - ( goalRecordOn() ? kept.x : at->x ), ox = t->x - o->x, my = t->y - ( goalRecordOn() ? kept.y : at->y ), oy = t->y - o->y;
@@ -7125,7 +7125,7 @@ Bool guardVictim( State *state, Int arg )
 /// the square of the 2D distance from a point to the machine's point (+44, the guard point)
 Real fromGuardPoint2( State *state, const Coord3D *pos )
 {
-	const Coord3D *at = state->getMachineGoalPosition();
+	const Coord3D *at = SageStateKernel::point( *state->getMachine() );
 	const Real dx = pos->x - at->x, dy = pos->y - at->y;
 	return dx * dx + dy * dy;
 }
@@ -7142,8 +7142,8 @@ Bool guardTooFar( State *state, Int arg )
 	static const UnsignedInt s_guardLog = getenv( "GGC_RA3_GUARD_LOG" ) ? (UnsignedInt)atoi( getenv( "GGC_RA3_GUARD_LOG" ) ) : 0u;
 	if ( s_guardLog != 0u && (UnsignedInt)obj->getID() == s_guardLog )
 		fprintf( stderr, "[guard] f%u %u: 7FDB60 at %.0f %.0f, guard point %.0f %.0f, range %.0f, state %u\n", TheGameLogic->getFrame(),
-			(unsigned)obj->getID(), obj->getPosition()->x, obj->getPosition()->y, state->getMachineGoalPosition()->x,
-			state->getMachineGoalPosition()->y, range, (unsigned)state->getID() );
+			(unsigned)obj->getID(), obj->getPosition()->x, obj->getPosition()->y, SageStateKernel::point( *state->getMachine() )->x,
+			SageStateKernel::point( *state->getMachine() )->y, range, (unsigned)state->getID() );
 	return fromGuardPoint2( state, obj->getPosition() ) > range * range;
 }
 
@@ -8465,7 +8465,7 @@ RA3LocateNodeState::~RA3LocateNodeState() { }
 /// within 100000 of the miner's player (Obj_fieldPointer418X) with KindOf 131 (a refinery), not the miner (a partition
 /// query, Query_mid0): the goal, the goal point its position (the angle FLT_MAX), success; none: failure (-> 2003).
 /// With GGC_RA3_LOCATE_REFINERY_OLD=1: ResourceGatheringManager::findBestSupplyCenter (the supply truck's: its preferred dock first,
-/// else the nearest of the player's supply centres); setGoalObject also sets the point
+/// else the nearest of the player's supply centres)
 static Bool switchedOff( const char *old )
 {
 	return !RA3Pathfinder::ra3Rules4Game() || ( old != nullptr && old[0] == '1' );
@@ -8511,6 +8511,7 @@ public:
 		if ( refinery == nullptr )
 			return STATE_FAILURE;
 		getMachine()->setGoalObject( refinery );
+		getMachine()->setGoalPosition( refinery->getPosition() );
 		return STATE_SUCCESS;
 	}
 	virtual StateReturnType update() override { return STATE_CONTINUE; }
@@ -9765,7 +9766,7 @@ Bool goalMovedAway( State *state, Int arg )
 	if ( target == nullptr || target->isKindOf( KINDOF_IMMOBILE ) )
 		return false;
 	const Coord3D *t = target->getPosition();
-	const Coord3D *at = state->getMachineGoalPosition();
+	const Coord3D *at = SageStateKernel::point( *state->getMachine() );
 	const Coord3D *o = obj->getPosition();
 	const Real mx = t->x - at->x, my = t->y - at->y, ox = t->x - o->x, oy = t->y - o->y;
 	if ( !( mx * mx + my * my > 0.16f * ( ox * ox + oy * oy ) ) )
@@ -10502,6 +10503,10 @@ private:
 };
 RA3RequestClearanceState::~RA3RequestClearanceState() { }
 
+/// (E2: the states' +36) what waits for its clearance (C54458: 7A8B70) and what is parked (C542A8: the same) is idle, and 54 as its child's state is
+/// (C54378: 7F10A0): an order that waits behind its way home by an ability begins while it still circles (81D5E0). GGC_RA3_LANDING_IDLE_OLD=1: only once it is parked
+static Bool landingIsIdle() { return stateOf112( GGC_LOGIC_ENV("GGC_RA3_LANDING_IDLE_OLD") ); }
+
 /// 812990's 1009 UnitAIWaitForClearanceState (vtable C54458, E1: enter and update 7F3A40): done once it has status 171 CLEARED_FOR_LANDING
 class RA3WaitForClearanceState : public SageState
 {
@@ -10523,6 +10528,7 @@ public:
 		return ownerStatusBit( this, getDef().param ) ? STATE_SUCCESS : STATE_CONTINUE;
 	}
 	virtual void onExit( StateExitType status ) override { }
+	virtual Bool isIdle() const override { return landingIsIdle() || SageState::isIdle(); }
 protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
@@ -10556,6 +10562,7 @@ public:
 		if ( RA3JetAIUpdate *jet = RA3JetAIUpdate::of( getMachineOwner() ) )
 			jet->ra3EngineHeard( TRUE );
 	}
+	virtual Bool isIdle() const override { return landingIsIdle() || SageState::isIdle(); }
 protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override { xferNoData( xfer, rootMachineOf( getMachine() ), &readOldIdle ); }
@@ -11547,14 +11554,19 @@ public:
 				owner->getTemplate()->getName().str(), (unsigned)owner->getID(), (unsigned)goal->getID(),
 				victim ? "the victim and the goal object" : "the goal object" );
 	}
+	/// 7EEA40 (E1): each ability of its power that is under way (+56 not 0) is aborted, 773E10 with 0 and 1, whoever gave the order it goes by: a drone called
+	/// back, one lifted or drawn away as it unpacks too. What starts ends the same one first (73F6E0's lock: RA3SpecialAbilityUpdate::takeUnit), and one that is
+	/// over is under way no more (799660). GGC_RA3_POWER_LEFT_OLD=1: not by a module's order
 	virtual void onExit( StateExitType status ) override
 	{
-		if ( !RA3Orders::givingModuleOrder() )
-		{
-			RA3SpecialAbilityUpdate::callOffFor( getMachineOwner(), m_power );
-			// (rules 4, R40D-5) a toggle's sequence too (773E10's abort: no switch not made yet, nothing given back)
+		if ( RA3Orders::givingModuleOrder() && !stateOf112( GGC_LOGIC_ENV("GGC_RA3_POWER_LEFT_OLD") ) )
+			return;
+		// (ours: those few that have no machine of their own yet, and the old toggles, walk by orders to their unit; these do not end them)
+		const Bool byAbility = RA3Orders::givingAbilityOrder() || RA3Orders::givingAbilityApproach();
+		RA3SpecialAbilityUpdate::callOffFor( getMachineOwner(), m_power, !byAbility );
+		// (rules 4, R40D-5) a toggle's sequence too (773E10's abort: no switch not made yet, nothing given back)
+		if ( !byAbility )
 			RA3ToggleAbilityUpdate::ra3FlowCallOffFor( getMachineOwner(), m_power );
-		}
 	}
 	UnsignedInt getPower() const { return m_power; }
 protected:
@@ -13040,6 +13052,8 @@ public:
 	/// command then, as after Generals' RELOAD_AMMO (AI_IDLE)
 	virtual Bool isIdle() const override
 	{
+		if ( landingIsIdle() )
+			return SageState::isIdle();
 		const State *now = getChild() ? getChild()->getCurrent() : nullptr;
 		return now != nullptr && now->getID() == 1011;
 	}
@@ -13184,7 +13198,7 @@ Bool returnNearMovingSource( State *state, Int arg )
 	if ( src == nullptr || src->isKindOf( KINDOF_IMMOBILE ) || src->getPhysics() == nullptr
 		|| !RA3PhysicsBehavior::ra3Moves( src, 0.1f ) )
 		return false;
-	const Coord3D *at = state->getMachineGoalPosition();
+	const Coord3D *at = SageStateKernel::point( *state->getMachine() );
 	const Real dx = obj->getPosition()->x - at->x, dy = obj->getPosition()->y - at->y;
 	return dx * dx + dy * dy <= (Real)arg * (Real)arg;
 }
@@ -13197,7 +13211,7 @@ Bool returnSourceMoved( State *state, Int arg )
 	if ( src == nullptr || src->isKindOf( KINDOF_IMMOBILE ) )
 		return false;
 	const Coord3D *t = src->getPosition();
-	const Coord3D *at = state->getMachineGoalPosition();
+	const Coord3D *at = SageStateKernel::point( *state->getMachine() );
 	const Coord3D *o = obj->getPosition();
 	const Real mx = t->x - at->x, my = t->y - at->y, ox = t->x - o->x, oy = t->y - o->y;
 	if ( mx * mx + my * my <= ( ox * ox + oy * oy ) * 0.16f )

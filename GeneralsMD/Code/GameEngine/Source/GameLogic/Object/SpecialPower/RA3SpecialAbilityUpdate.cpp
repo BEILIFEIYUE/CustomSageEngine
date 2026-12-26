@@ -1159,8 +1159,11 @@ void RA3SpecialAbilityUpdate::end( Bool over, Bool aborted )
 	{																																				// in this one's own update that has been, this frame; at the order it is to come)
 		ra3Ai->ra3DupForgetB3();
 		ra3Ai->ra3RestoreStoredCommand();
-		if( m_inUpdate )
-			ra3Ai->ra3GiveStoredNow();
+		if( m_inUpdate )		// (880710, 8805C0, E2: phase 2, the AI's 0: the next frame's)
+		{
+			if( !RA3AIUpdateInterface::ra3SlotWaitsForUpdate() )
+				ra3Ai->ra3GiveStoredNow();
+		}
 		else if( !s_rootLeaves && kindsOn() )
 			ra3Ai->ra3WakeForGiveBack();
 	}
@@ -1253,8 +1256,8 @@ Bool RA3SpecialAbilityUpdate::activeFor(Object *obj, UnsignedInt powerID)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7EEA40 -> 773E10(0, 1)) those of this power that are under way
-void RA3SpecialAbilityUpdate::callOffFor(Object *obj, UnsignedInt powerID)
+/// (7EEA40 -> 773E10(0, 1)) those of this power that are under way; orderDriven: also one without a machine of its own
+void RA3SpecialAbilityUpdate::callOffFor(Object *obj, UnsignedInt powerID, Bool orderDriven)
 {
 	if (!obj)
 		return;
@@ -1265,7 +1268,10 @@ void RA3SpecialAbilityUpdate::callOffFor(Object *obj, UnsignedInt powerID)
 			if (a->isActive() && power && power->getID() == powerID)
 			{
 				if (!a->ownMachine())
-					a->callOffOld();
+				{
+					if (orderDriven)
+						a->callOffOld();
+				}
 				else	// (7EEA40)
 				{
 					s_rootLeaves = TRUE;

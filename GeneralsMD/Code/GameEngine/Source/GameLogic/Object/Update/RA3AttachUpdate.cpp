@@ -45,6 +45,7 @@
 #include "GameLogic/Module/RA3SlavedUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/SageStateMachine.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 #include <cstdio>
@@ -1228,7 +1229,7 @@ void RA3AttachUpdate::ra3Follow( Object *target )
 	Coord3D last = *me;
 	if (m_ra3HasOrder)
 		last = m_ra3LastOrder;
-	else if (const Coord3D *goal = ai->getGoalPosition())
+	else if (const Coord3D *goal = SageStateKernel::point( *ai->getRootStateMachine() ))
 		last = *goal;
 	const Real dx = last.x - at.x, dy = last.y - at.y;
 	if (dx * dx + dy * dy < 400.0f && fabs(me->z - at.z) <= 1.0f)

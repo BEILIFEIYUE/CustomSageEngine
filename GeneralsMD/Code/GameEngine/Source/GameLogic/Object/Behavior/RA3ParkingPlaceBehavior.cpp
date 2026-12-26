@@ -36,6 +36,9 @@
 #include "GameLogic/TerrainLogic.h"
 #include "Common/Team.h"
 #include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/RA3Player.h"
+#include "Common/GameState.h"
 #include "Common/RandomValue.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -96,6 +99,105 @@ namespace
 		static NameKeyType jetKey = TheNameKeyGenerator->nameToKey( "RA3JetAIUpdate" );
 		return (RA3JetAIUpdate *)obj->findUpdateModule( jetKey );
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// KindOf 266
+static Bool isLimited( const ThingTemplate *thing )
+{
+	return thing != nullptr && RA3GameObjectTemplate::of(thing).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT );
+}
+
+/// one saved without them: counted once, as it was before each time
+static void ra3FillAircraftBook( Object *obj, void *userData )
+{
+	RA3Player::AircraftBook &book = *static_cast<RA3Player::AircraftBook *>( userData );
+	if ( obj == nullptr )
+		return;
+	if ( isLimited( obj->getTemplate() ) )
+	{
+		++book.count;
+		book.planes.push_back( obj->getID() );
+	}
+	if ( const ProductionUpdateInterface *pu = obj->getProductionUpdateInterface() )
+		for ( const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction( e ) )
+			if ( e->getProductionType() == PRODUCTION_UNIT && isLimited( e->getProductionObject() ) )
+				++book.count;
+	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
+		if ( const RA3ParkingPlaceBehavior *pp = dynamic_cast<const RA3ParkingPlaceBehavior *>( *m ) )
+			if ( pp->spotsCounted() )
+				book.places += pp->limitedSpots();
+}
+
+static RA3Player::AircraftBook *aircraftBookOf( Player *player )
+{
+	RA3Player *his = RA3Player::of( player );
+	if ( his == nullptr )
+		return nullptr;
+	RA3Player::AircraftBook &book = his->aircraftBook();
+	if ( !book.known )
+	{
+		book = RA3Player::AircraftBook();
+		his->iterateObjects( ra3FillAircraftBook, &book );
+		std::sort( book.planes.begin(), book.planes.end() );
+	}
+	return &book;
+}
+
+static void addPlaces( Player *player, Int places )
+{
+	if ( RA3Player::AircraftBook *book = aircraftBookOf( player ) )
+		book->places += places;
+}
+
+/** (723F50, E1) one more, as it goes into the queue of a building with places for its units; elsewhere it is not counted, though 789BF0 takes it off
+	* there too (no such building in the data) */
+void RA3ParkingPlaceBehavior::aircraftQueued( Player *player, const ThingTemplate *thing )
+{
+	if ( !isLimited( thing ) )
+		return;
+	if ( RA3Player::AircraftBook *book = aircraftBookOf( player ) )
+		++book->count;
+}
+
+/** (789BF0, E1) one less, as it leaves the queue, made or not. (Not when the building is deleted with it, E2: 789BF0 is called where one is made or
+	* given back, and nowhere else) */
+void RA3ParkingPlaceBehavior::aircraftUnqueued( Player *player, const ThingTemplate *thing )
+{
+	if ( !isLimited( thing ) )
+		return;
+	if ( RA3Player::AircraftBook *book = aircraftBookOf( player ) )
+		--book->count;
+}
+
+/** (79DFD0, E1) from any team of one player to one of another: off the one's list, onto the other's. The neutral player (index 0) has none */
+void RA3ParkingPlaceBehavior::changesHands( Object *obj, Player *from, Player *to )
+{
+	if ( from == to || !isLimited( obj->getTemplate() ) || ( TheGameState != nullptr && TheGameState->isInLoadGame() ) )
+		return;
+	RA3Player::AircraftBook *his = from != nullptr && from->getPlayerIndex() != 0 ? aircraftBookOf( from ) : nullptr;
+	if ( his != nullptr )
+	{
+		const std::vector<ObjectID>::iterator it = std::find( his->planes.begin(), his->planes.end(), obj->getID() );
+		if ( it != his->planes.end() )
+		{
+			--his->count;
+			his->planes.erase( it );
+		}
+	}
+	RA3Player::AircraftBook *other = to != nullptr && to->getPlayerIndex() != 0 ? aircraftBookOf( to ) : nullptr;
+	if ( other != nullptr && std::find( other->planes.begin(), other->planes.end(), obj->getID() ) == other->planes.end() )
+	{
+		++other->count;
+		other->planes.push_back( obj->getID() );
+	}
+}
+
+/// GGC_RA3_AIRCRAFT_COUNT_OLD=1, or one of the older two that change what is counted: counted anew each time
+static Bool ra3KeepsAircraftBook()
+{
+	return RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_COUNT_OLD") ) &&
+		RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_SPOT_TILL_GONE_OLD") ) && RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_SOLD_SPOTS_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -615,15 +717,44 @@ void RA3ParkingPlaceBehavior::onDie( const DamageInfo *damageInfo )
 		killAllParkedUnitsOld();
 	else
 		killParked( damageInfo != nullptr ? damageInfo->in.m_sourceID : INVALID_ID );
+	// (6E3C00, E1) its places for aircraft are gone. Nothing else takes them off: one that goes without dying (a script's deletion) leaves them to
+	// its player for good (704590, its destructor, does not look at them, E2; an error of the original's, kept)
+	if ( m_spotsCounted )
+	{
+		addPlaces( getObject()->getControllingPlayer(), -limitedSpots() );
+		m_spotsCounted = FALSE;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6D4AB0, E1) whoever takes it over sets a rally point of his own */
+/** (6E3AE0, E1) its player has so many places more for aircraft. It is the create interface's third function, which 727270 calls for what is finished
+	* as it is put there, and 775270 for a building when it has unpacked (6FB280, by the statuses 134 and 165) */
+void RA3ParkingPlaceBehavior::onBuildComplete()
+{
+	const Object *obj = getObject();
+	if ( m_spotsCounted || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || RA3WeaponStatuses::isOn( obj, "UNPACKING" ) )
+		return;
+	addPlaces( obj->getControllingPlayer(), limitedSpots() );
+	m_spotsCounted = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D4AB0, E1) whoever takes it over sets a rally point of his own; its places for aircraft go with it */
 void RA3ParkingPlaceBehavior::onCapture( Player *oldOwner, Player *newOwner )
 {
 	UpdateModule::onCapture( oldOwner, newOwner );
 	if ( !isOld() )
 		m_heliRallyPointExists = FALSE;
+	if ( m_spotsCounted )
+	{
+		// (who is not counted yet after an old save will be with the airfield where it is now)
+		if ( RA3Player *his = RA3Player::of( oldOwner ) )
+			if ( his->aircraftBook().known )
+				addPlaces( oldOwner, -limitedSpots() );
+		if ( RA3Player *his = RA3Player::of( newOwner ) )
+			if ( his->aircraftBook().known )
+				addPlaces( newOwner, limitedSpots() );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1065,6 +1196,27 @@ static void ra3CountAircraftSpots( Object *obj, void *userData )
 	}
 }
 
+/// how many places the player has for them, how many he has and makes
+static RA3AircraftSpotsCount aircraftSpotsOf( const Player *player )
+{
+	RA3AircraftSpotsCount n = { 0, 0 };
+	if ( player == nullptr )
+		return n;
+	if ( ra3KeepsAircraftBook() )
+	{
+		if ( const RA3Player::AircraftBook *book = aircraftBookOf( const_cast<Player *>( player ) ) )
+		{
+			n.spots = book->places;
+			n.count = book->count;
+		}
+	}
+	else
+		player->iterateObjects( ra3CountAircraftSpots, &n );
+	return n;
+}
+
+/** (6F48F0, 723F50, E1) as many as places, or more: no other. (Besides that 6F48F0 wants a free place at the very building, 6E3B60 -> 72CF50, and
+	* 7636E0 keeps it as the aircraft is ordered: RA3ProductionUpdate::canQueueCreateUnit) */
 Bool RA3ParkingPlaceBehavior::aircraftSpotsFull( const Player *player, const ThingTemplate *thing )
 {
 	if ( player == nullptr || thing == nullptr || !RA3GameObjectTemplate::of(thing).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
@@ -1072,8 +1224,7 @@ Bool RA3ParkingPlaceBehavior::aircraftSpotsFull( const Player *player, const Thi
 	if ( !RA3Pathfinder::ra3Rules4Game() ||
 		( GGC_LOGIC_ENV( "GGC_RA3_AIRCRAFT_SPOTS_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_AIRCRAFT_SPOTS_OLD" )[0] == '1' ) )
 		return FALSE;
-	RA3AircraftSpotsCount n = { 0, 0 };
-	player->iterateObjects( ra3CountAircraftSpots, &n );
+	const RA3AircraftSpotsCount n = aircraftSpotsOf( player );
 	return n.count >= n.spots;
 }
 
@@ -1081,9 +1232,7 @@ Bool RA3ParkingPlaceBehavior::aircraftSpotsFull( const Player *player, const Thi
 /// 7BA770 (E1): Player +4888 over +4884, fewer places than it has or makes (one of its airfields went)
 Bool RA3ParkingPlaceBehavior::aircraftSpotsExceeded( const Player *player )
 {
-	RA3AircraftSpotsCount n = { 0, 0 };
-	if ( player != nullptr )
-		player->iterateObjects( ra3CountAircraftSpots, &n );
+	const RA3AircraftSpotsCount n = aircraftSpotsOf( player );
 	return n.count > n.spots;
 }
 
@@ -1095,7 +1244,7 @@ static void ra3CollectLimitedAircraft( Object *obj, void *userData )
 }
 
 /** 845ED0 (each frame of the player, after his red alert), 7A8D20, 7A8DD0, E1: as long as he has more planes (KindOf 266, the ones he makes
-	too) than places for them, as many as are too many wear out, the oldest first: one with a JetAIUpdate, not parked (status 173), whose
+	too) than places for them, as many as are too many wear out, those he had first first: one with a JetAIUpdate, not parked (status 173), whose
 	weapons that load at the base are all empty (7A8B90). A frame's OutOfAmmoDamagePerSecond of its greatest health, unresistable. The
 	first frame of it none (7A8D20: more than OutOfAmmoDamageDelay past; no unit of the data sets that or OutOfAmmoEvaEvent, not read).
 	GGC_RA3_AIRCRAFT_WEAR_OLD=1: one waiting in 8 wears out, whatever places there are, as before */
@@ -1104,10 +1253,16 @@ void RA3ParkingPlaceBehavior::wearAircraftWithoutSpots( const Player *player, Un
 	if ( player == nullptr || !RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_WEAR_OLD") ) )
 		return;
 	std::vector<Object *> planes;
-	player->iterateObjects( ra3CollectLimitedAircraft, &planes );
+	const Bool kept = ra3KeepsAircraftBook();
 	RA3AircraftSpotsCount n = { 0, 0 };
-	if ( !planes.empty() )
-		player->iterateObjects( ra3CountAircraftSpots, &n );
+	if ( kept )
+		n = aircraftSpotsOf( player );
+	else
+	{
+		player->iterateObjects( ra3CollectLimitedAircraft, &planes );
+		if ( !planes.empty() )
+			player->iterateObjects( ra3CountAircraftSpots, &n );
+	}
 	if ( n.spots >= n.count )
 	{
 		since = 0;
@@ -1118,7 +1273,15 @@ void RA3ParkingPlaceBehavior::wearAircraftWithoutSpots( const Player *player, Un
 		since = now;
 	if ( now <= since )
 		return;
-	std::sort( planes.begin(), planes.end(), []( const Object *a, const Object *b ) { return a->getID() < b->getID(); } );
+	if ( kept )		// (845ED0: his list, in the order they came to him)
+	{
+		if ( const RA3Player::AircraftBook *book = aircraftBookOf( const_cast<Player *>( player ) ) )
+			for ( ObjectID id : book->planes )
+				if ( Object *plane = TheGameLogic->findObjectByID( id ) )
+					planes.push_back( plane );
+	}
+	else
+		std::sort( planes.begin(), planes.end(), []( const Object *a, const Object *b ) { return a->getID() < b->getID(); } );
 	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
 	Int left = n.count - n.spots;
 	for ( size_t i = 0; i < planes.size() && left > 0; ++i )
@@ -1150,13 +1313,18 @@ void RA3ParkingPlaceBehavior::crc( Xfer *xfer )
 /** (7638F0) Version Info:
 	* 1 - 4: RA3ParkingPlaceBehaviorOld.inl
 	* 5: the places as they are kept, and the new one on its way to the rally point
-	* 6: the helipad's among them */
+	* 6: the helipad's among them
+	* 7: whether its player has its places for aircraft */
 void RA3ParkingPlaceBehavior::xfer( Xfer *xfer )
 {
-	const XferVersion newest = 6;
+	const XferVersion newest = 7;
 	XferVersion version = isOld() ? 4 : doorsOf112() ? newest : 5;
 	xfer->xferVersion( &version, newest );
 	UpdateModule::xfer( xfer );
+	if ( version >= 7 )
+		xfer->xferBool( &m_spotsCounted );
+	else if ( xfer->getXferMode() == XFER_LOAD )
+		m_spotsSaved = FALSE;
 	if ( version < 5 )
 	{
 		xferOld( xfer, version );
@@ -1194,6 +1362,9 @@ void RA3ParkingPlaceBehavior::xfer( Xfer *xfer )
 void RA3ParkingPlaceBehavior::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+	if ( !m_spotsSaved )
+		m_spotsCounted = !getObject()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) && !getObject()->isEffectivelyDead();
+	m_spotsSaved = TRUE;
 	if ( !isOld() && m_gotInfo && m_spaces.empty() )
 		addHelipad();		// (one saved without it)
 	if ( isOld() || m_spaces.empty() )

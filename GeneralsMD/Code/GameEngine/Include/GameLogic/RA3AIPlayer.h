@@ -799,6 +799,9 @@ private:
 	Bool passesOver( const MicroLook &look, const Object *o ) const;
 	Bool worthShooting( const MicroLook &look, const Object *o ) const;
 	static Bool hasNothingToDo( const TeamMicro &ms, const RA3AI::MicroDef &micro, const Object *unit );
+	/// (6D9AE0) its root is in state 0
+	static Bool standsIdle( const Object *unit );
+	static Bool asksRootState();
 	Bool sendAt( Team &team, const RA3AI::MicroDef &micro, Object *unit, Object *target, Bool mayCrush, Bool &crushes );
 	void allAt( MicroLook &look, Object *target, Bool mayCrush );
 	void fight( MicroLook &look );

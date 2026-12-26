@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// LogicSwitch.h -- OpenCNC (net0, P0-7 of the network test plan, claude_docs/网络测试就绪差距11-05.md): the game logic's
+// LogicSwitch.h -- OpenCNC (net0, P0-7 of the network test plan, claude_docs, the network readiness note of 11-05): the game logic's
 // test switches.
 //
 // A logic switch is an environment variable that changes what the game logic does, and so the CRC: the *_OLD, *_OFF and

@@ -46,6 +46,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3ObjectDefectionHelper.h"
 #include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3ObjectSMCHelper.h"
 #include "GameLogic/Module/SpawnBehavior.h"
@@ -80,6 +81,7 @@ Bool RA3ObjectExtension::changeTeam(Team *team, Bool restoring)
 {
 	Object *obj = m_object;
 	Team *before = m_inNoTeam ? nullptr : obj->m_team;
+	RA3ParkingPlaceBehavior::changesHands( obj, before ? before->getControllingPlayer() : nullptr, team ? team->getControllingPlayer() : nullptr );
 	leaveTeam();
 	m_inNoTeam = FALSE;
 

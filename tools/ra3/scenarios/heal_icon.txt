@@ -14,14 +14,22 @@ timebase: 15
 every 20: report dr t1
 100: t1 move near start 0 450
 # hurt, not healed yet: none
-120: expect t1 healicon no
-# healed every 20 frames: the icon on (its own unit, a VEHICLE: the repair sequence)
-154: ifr4new GGC_RA3_HEAL_ICON_OLD expect t1 healicon yes   # (e260vk1: the first pulse at 153, as drone_repair)
-154: ifr4old GGC_RA3_HEAL_ICON_OLD expect t1 healicon no
+100: expect t1 healicon no
+# healed every 20 frames: the icon on (its own unit, a VEHICLE: the repair sequence). (12-26: which drone is nearest, and when its pulse comes, goes by the draws: over fourteen seeds the first
+# pulse at 126, 146 or 166, whole at 366, 386 or 406. So asked where every one of them has it)
+200: ifr4new GGC_RA3_HEAL_ICON_OLD expect t1 healicon yes
+200: ifr4old GGC_RA3_HEAL_ICON_OLD expect t1 healicon no
 300: ifr4new GGC_RA3_HEAL_ICON_OLD expect t1 healicon yes
 300: ifr4old GGC_RA3_HEAL_ICON_OLD expect t1 healicon no
 # whole: none
-394: expect t1 healicon no   # (e260vk1: whole at 393, as drone_repair)
+410: expect t1 healthpct = 100
+410: expect t1 healicon no
+# t3, away from the drones, healed whole: none, not even in the 45 frames after
+0: spawn t3 me AlliedAntiVehicleVehicleTech1 near start 1100 560 facing 270
+100: t3 health 30
+200: t3 heal
+202: expect t3 healthpct = 100
+202: expect t3 healicon no
 # the time (HealingIconDisplayTime 3 s read as seconds: round(3 x 15 + 0.5) = 45 frames): t2, away from the drones, healed whole at 200
 # and hurt again at once (a hurt is no healing): the icon on to 245, off from 246 (e260 probe hi_time)
 0: spawn t2 me AlliedAntiVehicleVehicleTech1 near start 900 560 facing 270

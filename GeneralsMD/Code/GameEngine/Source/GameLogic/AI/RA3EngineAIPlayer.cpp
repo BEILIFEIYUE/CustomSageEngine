@@ -53,6 +53,7 @@
 #include "GameLogic/RA3EngineAIPlayer.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Scripts.h"
+#include "GameLogic/SageStateMachine.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 
@@ -236,7 +237,7 @@ void RA3EngineAI::onUnitProduced( Object *factory, Object *unit )
 	{
 		std::vector<Coord3D> way;
 		if (ai->isMoving())
-			way.push_back(*ai->getGoalPosition());
+			way.push_back(*SageStateKernel::point(*ai->getRootStateMachine()));
 		way.push_back(info->m_homeLocation);
 		ai->aiFollowExitProductionPath(&way, nullptr, CMD_FROM_AI);
 	}

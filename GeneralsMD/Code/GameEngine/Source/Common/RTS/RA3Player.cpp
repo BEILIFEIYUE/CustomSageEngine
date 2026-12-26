@@ -137,6 +137,7 @@ void RA3Player::resetExtension()
 	m_radarProducers.clear();
 	m_ra3ScanTime = 0;
 	m_ra3NoSpotsSince = 0;
+	m_aircraftBook = AircraftBook();
 	m_ra3ShareResources = FALSE;
 	m_ra3HandicapPercent = 0;
 	m_ra3EnergyDisablers.clear();
@@ -1156,7 +1157,8 @@ void RA3Player::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Versions: 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; 11, R6.9 (4): the red alert; 12: OpenCNC
 	* (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the store; 13: the shared resources and the handicap; 14: the managers;
-	* 15: the money's fraction and the energy disablers (Money's version 3 and Energy's 4 before); 19: the lasting paralysis; 20: the incomes of late */
+	* 15: the money's fraction and the energy disablers (Money's version 3 and Energy's 4 before); 19: the lasting paralysis; 20: the incomes of late;
+	* 24: the aircraft and the places for them */
 // ------------------------------------------------------------------------------------------------
 void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 {
@@ -1164,6 +1166,22 @@ void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 	{
 		m_allySignals.clear();
 		m_nextSignal = 0;
+	}
+	if (version >= 24)
+	{
+		xfer->xferBool(&m_aircraftBook.known);
+		xfer->xferInt(&m_aircraftBook.places);
+		xfer->xferInt(&m_aircraftBook.count);
+		UnsignedShort planes = (UnsignedShort)m_aircraftBook.planes.size();
+		xfer->xferUnsignedShort(&planes);
+		m_aircraftBook.planes.resize(planes, INVALID_ID);
+		for (ObjectID &plane : m_aircraftBook.planes)
+			xfer->xferObjectID(&plane);
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_aircraftBook = AircraftBook();
+		m_aircraftBook.known = FALSE;
 	}
 	if (version >= 22)		// (the marks for his allies)
 	{

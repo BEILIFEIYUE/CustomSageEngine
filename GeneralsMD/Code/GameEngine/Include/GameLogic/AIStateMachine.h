@@ -965,7 +965,7 @@ public:
 	virtual Bool isWeaponSlotOkToFire(WeaponSlotType wslot) const = 0;
 	virtual Bool isAttackingObject() const = 0;
 	virtual const Coord3D* getOriginalVictimPos() const = 0;
-	/// OpenCNC (S3-2, IDA round 11 §11.5): Red Alert 3's weapon is let fire a frame ahead (its weapon slot works out
+	/// OpenCNC (S3-2, IDA round 11, 11.5): Red Alert 3's weapon is let fire a frame ahead (its weapon slot works out
 	/// "allowed to fire" after the weapons' machines), so it fires on the frame it is ready when it was let fire the
 	/// frame before, and the frame after when it is let fire for the first time. TRUE (once): this aim's check passed
 	/// the frame before too, so the Fire state fires as it is entered

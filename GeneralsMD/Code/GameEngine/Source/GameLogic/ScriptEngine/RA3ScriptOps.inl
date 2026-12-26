@@ -650,7 +650,9 @@ void carryOutCommand(Object *u, const RA3UIData::Command &rc, Object *target, co
 	}
 	else if (rc.type == "EVACUATE")
 	{
-		if (ai && u->isKindOf(KINDOF_AIRCRAFT) && u->isAboveTerrain())
+		// GGC_RA3_JET_EVACUATE_OLD=1: any above the ground, not only one that flies (status 7)
+		const Bool flies = Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_JET_EVACUATE_OLD")) ? u->isAirborneTarget() : u->isAboveTerrain();
+		if (ai && u->isKindOf(KINDOF_AIRCRAFT) && flies)
 		{
 			Coord3D below = *u->getPosition();
 			// (7904E0's EVACUATE: 85FA40, E1 + E2) onto the uppermost layer under it, as the player's. GGC_RA3_SCRIPT_EVAC_LAYER_OLD=1: the ground's

@@ -41,6 +41,11 @@ public:
 	virtual ~RA3Player() override;
 
 	virtual Bool hasExtendedPlayer() const override { return TRUE; }
+	/// (+4852, +4884, +4888) his aircraft of a limited number (KindOf 266), the places for them, and how many he has and makes. Who writes it:
+	/// RA3ParkingPlaceBehavior. known: FALSE, loaded from a save without it
+	struct AircraftBook { Int places = 0; Int count = 0; std::vector<ObjectID> planes; Bool known = TRUE; };
+	AircraftBook &aircraftBook() { return m_aircraftBook; }
+
 	static RA3Player *of( Player *player ) { return player != nullptr && player->hasExtendedPlayer() ? static_cast<RA3Player *>( player ) : nullptr; }
 	static const RA3Player *of( const Player *player ) { return player != nullptr && player->hasExtendedPlayer() ? static_cast<const RA3Player *>( player ) : nullptr; }
 	/// his technologies; nullptr: not a Red Alert 3 player
@@ -349,6 +354,7 @@ private:
 	Bool ra3RadarJammed() const;
 	void ra3RadarEdge(Bool had);					///< (7D31AE) the radar's sound, if it has come or gone
 	std::vector<RadarJam> m_ra3RadarJams;			///< (SAVE, version 16) jamRA3Radar
+	AircraftBook m_aircraftBook;					///< (SAVE, version 24)
 	UnsignedInt m_ra3NoSpotsSince = 0;				///< (1223, 845ED0) the frame it had more planes than places for them; 0: it has not
 	UnsignedInt m_ra3ScanTime = 0;					///< (SAVE, version 17) setRA3ScanTime
 	UnsignedInt m_ra3RadarHacked = 0;				///< (SAVE, version 16) hackRA3Radar: the last frame of it; 0: none

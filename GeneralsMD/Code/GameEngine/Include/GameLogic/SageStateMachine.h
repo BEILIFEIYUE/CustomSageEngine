@@ -25,6 +25,15 @@
 #include "Common/StateMachine.h"
 
 //-------------------------------------------------------------------------------------------------
+/// What a machine of Red Alert 3's has besides StateMachine's: the point it was given itself (1.12: +44, by 603A70). A goal object is another thing (+40, 603A40)
+/// and does not move it; StateMachine's own point goes to the object's place. A class that has one saves it
+struct SageOwnPoint
+{
+	SageOwnPoint() { m_ownPoint.zero(); }
+	Coord3D m_ownPoint;
+};
+
+//-------------------------------------------------------------------------------------------------
 class SageStateKernel
 {
 public:
@@ -41,6 +50,12 @@ public:
 	static void clear( StateMachine &machine );
 	static void setGoalObject( StateMachine &machine, const Object *object );
 	static void setGoalPosition( StateMachine &machine, const Coord3D *at );
+
+	/// (its +44) the point it was given, wherever its goal object is or was. A machine without one of its own (SageOwnPoint), and any with
+	/// GGC_RA3_OWN_POINT_OLD=1: StateMachine's
+	static const Coord3D *point( const StateMachine &machine );
+	static void forgetPoint( StateMachine &machine );		///< (614950) as an order empties it; not a locked machine's
+	static Bool hasOwnPoints();
 
 	static void halt( StateMachine &machine );
 	static Object *goalObject( const StateMachine &machine );

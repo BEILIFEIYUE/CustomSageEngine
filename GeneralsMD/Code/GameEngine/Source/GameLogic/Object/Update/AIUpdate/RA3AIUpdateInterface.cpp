@@ -4982,15 +4982,22 @@ void RA3AIUpdateInterface::ra3AbilityDropsKeptPath()
 	destroyPath();
 }
 
+/// ABILITY_GIVE_PHASE. GGC_RA3_ABILITY_GIVE_PHASE_OLD=1: at once, when the ability ends in its own update or in the AI's
+Bool RA3AIUpdateInterface::ra3SlotWaitsForUpdate()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ABILITY_GIVE_PHASE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && ra3OneSlotOn() && ra3OwnMovesKept() && !(old != nullptr && old[0] == '1');
+}
+
 /// (ours) 7D9F10 looks at its kept order (AI+784) each frame (E1: 7DA034), before its root; our update sleeps, so it is woken for this frame,
-/// or in its own update gives it now
+/// or in its own update gives it where that looks: in this one when it has not yet, else in the next
 Bool RA3AIUpdateInterface::ra3WakeForGiveBack()
 {
 	Object *me = getObject();
 	if (!m_ra3RestorePending || !m_ra3HasStored || me->isEffectivelyDead())
 		return FALSE;
 	if (m_isInUpdate)
-		return ra3GiveStoredNow();
+		return !ra3SlotWaitsForUpdate() && ra3GiveStoredNow();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	TheGameLogic->friend_awakenUpdateModule(me, this, now);
 	if (ra3StoredLog())
@@ -6623,10 +6630,12 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 				m_ra3RestorePending = TRUE;
 				m_ra3KeptWhileIgnoring = FALSE;
 				m_ra3KeptPower = nullptr;
+				ra3TakesOrder(*parms, TRUE);
 				wakeUpNow();
 			}
 			else if (!RA3Orders::givingModuleOrder())
 			{
+				ra3TakesOrder(*parms, TRUE);
 				m_ra3HasCurrent = TRUE;
 				m_ra3Current.store(*parms);
 				m_ra3CurrentPending = TRUE;	// (rules 4, S-A4b) not run yet
@@ -6649,6 +6658,7 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			m_ra3RestorePending = TRUE;
 			m_ra3KeptWhileIgnoring = FALSE;
 			m_ra3KeptPower = nullptr;
+			ra3TakesOrder(*parms, TRUE);
 			wakeUpNow();
 			if (ra3StoredLog())
 				fprintf(stderr, "[ra3stored] frame %u object %u: command %d (source %d) kept, not run (%s)\n", TheGameLogic->getFrame(),
@@ -6669,6 +6679,7 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			m_ra3RestorePending = TRUE;
 			m_ra3KeptWhileIgnoring = FALSE;
 			m_ra3KeptPower = nullptr;
+			ra3TakesOrder(*parms, TRUE);
 			wakeUpNow();
 			if (ra3StoredLog())
 				fprintf(stderr, "[ra3stored] frame %u object %u: command %d (source %d) kept, not run (disabled %s)\n",
@@ -6687,6 +6698,8 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR: R52TB-14, 787613-787618 after 6EFC50, E3 + E1) the command
 	// is run: noted for the weapon step (ra3NoteOrder; nothing else changes here). GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1: nothing
 	ra3NoteOrder(parms);
+	// (an ability's button is command 85: it empties the slot as any other)
+	ra3TakesOrder(*parms, parms->m_cmd == AICMD_COMMANDBUTTON || parms->m_cmd == AICMD_COMMANDBUTTON_POS || parms->m_cmd == AICMD_COMMANDBUTTON_OBJ);
 	// OpenCNC (rules 4, SM-18; r34 R34-45, E1: cmdsrc34.c + gs27 787500) the original's 787500 has two branches by the
 	// command's source here, after 6EFC50 and before its switch: (1) AI+0x40 set and the source not 2 (the computer):
 	// 6D9920 puts the pending root machine AI+0x40 in AI+0x3C (the old one deleted unless AI+0x50C) and calls vt+0x1AC
@@ -6772,6 +6785,7 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			if (ra3OneSlotOn() && !ra3ByModule)
 				m_ra3Has976 = FALSE;
 			m_ra3HasStored = FALSE;
+			ra3TakesOrder(*parms, TRUE);
 			m_ra3RestorePending = FALSE;
 			m_ra3KeptWhileIgnoring = FALSE;	// (the BUSY package, B3: it runs)
 			m_ra3KeptPower = nullptr;	// (S-A2, K)

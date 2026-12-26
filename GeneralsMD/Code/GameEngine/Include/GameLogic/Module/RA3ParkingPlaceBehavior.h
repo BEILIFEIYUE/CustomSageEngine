@@ -19,6 +19,7 @@
 #pragma once
 
 #include "GameLogic/Module/BehaviorModule.h"
+#include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
@@ -113,7 +114,8 @@ public:
 class RA3ParkingPlaceBehavior : public UpdateModule,
                                 public DieModuleInterface,
                                 public ParkingPlaceBehaviorInterface,
-                                public ExitInterface
+                                public ExitInterface,
+                                public CreateModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ParkingPlaceBehavior, "RA3ParkingPlaceBehavior" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ParkingPlaceBehavior, RA3ParkingPlaceBehaviorModuleData )
@@ -121,10 +123,11 @@ class RA3ParkingPlaceBehavior : public UpdateModule,
 public:
 	RA3ParkingPlaceBehavior( Thing *thing, const ModuleData *moduleData );
 
-	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_DIE); }
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_DIE) | (MODULEINTERFACE_CREATE); }
 
 	// BehaviorModule
 	virtual DieModuleInterface *getDie() override { return this; }
+	virtual CreateModuleInterface *getCreate() override { return this; }
 	virtual ParkingPlaceBehaviorInterface *getParkingPlaceBehaviorInterface() override { return this; }
 	virtual ExitInterface *getUpdateExitInterface() override { return this; }
 	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
@@ -146,6 +149,11 @@ public:
 
 	// DieModule
 	virtual void onDie( const DamageInfo *damageInfo ) override;
+
+	// CreateModuleInterface
+	virtual void onCreate() override {}
+	virtual void onBuildComplete() override;
+	virtual Bool shouldDoOnBuildComplete() const override { return TRUE; }		// (7A8B70)
 
 	// ParkingPlaceBehaviorInterface
 	virtual Bool shouldReserveDoorWhenQueued( const ThingTemplate *thing ) const override;
@@ -179,6 +187,12 @@ public:
 	static Bool aircraftSpotsFull( const Player *player, const ThingTemplate *thing );
 	static Bool aircraftSpotsExceeded( const Player *player );		///< more of them than places
 	static void wearAircraftWithoutSpots( const Player *player, UnsignedInt &since );
+	/// (723F50, 789BF0) one is in a building's queue now, or no longer: made, given back or taken off it
+	static void aircraftQueued( Player *player, const ThingTemplate *thing );
+	static void aircraftUnqueued( Player *player, const ThingTemplate *thing );
+	/// (79DFD0) an object goes from one player's teams (nullptr: from none) to another's (nullptr: to none, it is deleted)
+	static void changesHands( Object *obj, Player *from, Player *to );
+	Bool spotsCounted() const { return m_spotsCounted; }
 	Bool padNow( ObjectID id, Coord3D *pos, Real *orient ) const;
 	Bool requestLanding( Object *jet, Real parkingOffset, Coord3D *point );
 	void leaveLandingQueue( ObjectID id );
@@ -215,6 +229,8 @@ private:
 	void openHelipad();
 
 	std::vector<Place> m_places;
+	Bool m_spotsCounted = FALSE;				///< (+129) its player has its places for aircraft
+	Bool m_spotsSaved = TRUE;					///< loaded from a save that says so
 	ObjectID m_toRally = INVALID_ID;			///< the last one that came out: sent to the rally point
 	UnsignedInt m_rallyWait = 0;				///< in so many updates
 

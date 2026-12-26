@@ -54,6 +54,7 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/SkirmishAI.h"
+#include "GameLogic/SageStateMachine.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PushGame.h"
@@ -386,6 +387,7 @@ void RA3ProductionUpdate::dropEntry( RA3ProductionEntry *entry )
 	if ( leavesLate() )
 	{
 		theLeft.push_back( { getObject()->getID(), this, entry->m_type == PRODUCTION_UNIT ? entry->m_exitDoor : DOOR_NONE_AVAILABLE, getQueueType() } );
+		countLeft( entry );
 		unlinkEntry( entry );
 	}
 	else
@@ -428,6 +430,13 @@ void RA3ProductionUpdate::settleOne( ExitDoorType door )
 		swapDoorState( MODELCONDITION_ACTIVELY_CONSTRUCTING, -1 );
 }
 
+/// (789BF0, E1) the player whose the building is by now makes one aircraft less
+void RA3ProductionUpdate::countLeft( const RA3ProductionEntry *entry )
+{
+	if ( entry->m_type == PRODUCTION_UNIT )
+		RA3ParkingPlaceBehavior::aircraftUnqueued( getObject()->getControllingPlayer(), entry->m_objectToProduce );
+}
+
 /// its neighbours meet
 void RA3ProductionUpdate::unlinkEntry( RA3ProductionEntry *entry )
 {
@@ -450,7 +459,9 @@ RA3ProductionUpdate::~RA3ProductionUpdate()
 	theLeft.erase( std::remove_if( theLeft.begin(), theLeft.end(), [this]( const LeftEntry &one ) { return one.queue == this; } ), theLeft.end() );
 	while ( RA3ProductionEntry *entry = m_productionQueue )
 	{
-		removeFromProductionQueue( entry );
+		// (73DFA0 -> 7243D0, not 789BF0: what was being made stays on its player's count, E2. The building has its player still: 7C2700, its team goes last)
+		unlinkEntry( entry );
+		settleOne( entry->m_type == PRODUCTION_UNIT ? entry->m_exitDoor : DOOR_NONE_AVAILABLE );
 		deleteInstance( entry );
 	}
 }
@@ -670,6 +681,8 @@ Bool RA3ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, Produc
 
 	if ( TheEva && saysStarted( m_productionCount == 0 ) )
 		RA3Eva::get()->playRA3Of( unitType, "productionStarted", player );
+	if ( door != DOOR_NONE_AVAILABLE )
+		RA3ParkingPlaceBehavior::aircraftQueued( player, unitType );
 	addToProductionQueue( entry );
 	return TRUE;
 }
@@ -1271,7 +1284,7 @@ void RA3ProductionUpdate::clearWayOut( Object *unit, const Coord3D &from, const 
 				continue;
 			if ( RA3Push::stillMoving( friendly ) )
 			{
-				const Coord3D *goal = ai->getGoalPosition();
+				const Coord3D *goal = SageStateKernel::point( *ai->getRootStateMachine() );
 				const Real dx = goal->x - to.x, dy = goal->y - to.y, dz = goal->z - to.z;
 				if ( ai->isMovingAwayFrom( unit ) || dx * dx + dy * dy + dz * dz >= radius * radius )
 					continue;
@@ -1317,6 +1330,7 @@ void RA3ProductionUpdate::addToProductionQueue( RA3ProductionEntry *production )
 /// 7243D0 at once (GGC_RA3_QUEUE_LEAVE_OLD=1, the older steps, and as the building goes)
 void RA3ProductionUpdate::removeFromProductionQueue( RA3ProductionEntry *production )
 {
+	countLeft( production );
 	unlinkEntry( production );
 	settleOne( production->m_type == PRODUCTION_UNIT ? production->m_exitDoor : DOOR_NONE_AVAILABLE );
 }

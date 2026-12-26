@@ -2454,17 +2454,23 @@ Real RA3JetAIUpdate::ra3LandedHeight( const Coord3D &at, Bool *takesVehicle ) co
 //-------------------------------------------------------------------------------------------------
 /** 796E70 after its setState(54), E1: the goal an aircraft with room inside, not one of those that take them only at the airfield
 	(KindOf 251), and not on its way to somebody already (status 41): command 75 (71BAC0) to it, with who comes and whose order it is.
-	75 (6D9780, E1): the machine cleared, its goal the passenger and where it stands, the root's 68 */
+	75 (6D9780, E1): the machine cleared, its goal the passenger and where it stands, the root's 68. A helicopter's root (810A10: AlliedMarine1) and a jet's
+	(80EE50: the campaign's Century transports, without KindOf 251) have no 68: 609B20 leaves them without a state, so they stop what they do and wait
+	till their next order. Whether it can move is asked of the passenger alone. GGC_RA3_BOARD_ANY_OLD=1: only mode 13's hears it, as before */
 void RA3JetAIUpdate::ra3CallTransport( Object *passenger, Object *transport, CommandSourceType cmdSource )
 {
 	if ( passenger == nullptr || transport == nullptr || !ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_HELI_BOARD68_OLD") ) )
 		return;
 	RA3JetAIUpdate *jet = of( transport );
-	if ( jet == nullptr || transport->getContain() == nullptr || !transport->isKindOf( KINDOF_AIRCRAFT ) || !transport->isMobile() ||
+	const Bool any = ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_BOARD_ANY_OLD") );
+	if ( jet == nullptr || transport->getContain() == nullptr || !transport->isKindOf( KINDOF_AIRCRAFT ) || ( !any && !transport->isMobile() ) ||
 		RA3GameObjectTemplate::of( transport->getTemplate() ).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED ) )
 		return;
 	SageMachine *machine = dynamic_cast<SageMachine *>( jet->getStateMachine() );
-	if ( machine == nullptr || machine->getMode() != 13 || !machine->isNative( RA3States::PREPARE_FOR_BOARDING ) )
+	if ( machine == nullptr )
+		return;
+	const Bool comes = machine->getMode() == 13;
+	if ( comes ? !machine->isNative( RA3States::PREPARE_FOR_BOARDING ) : !any )
 		return;
 	static const Int called = RA3WeaponStatuses::statusIndex( "TRANSPORT_MOVING_TO_CONTAIN" );
 	if ( called >= 0 && RA3WeaponStatuses::isOn( transport, called ) )
@@ -2487,7 +2493,8 @@ void RA3JetAIUpdate::ra3CallTransport( Object *passenger, Object *transport, Com
 	machine->setGoalObject( passenger );
 	machine->setGoalPosition( passenger->getPosition() );
 	jet->setLastCommandSource( cmdSource );
-	machine->enterGameState( RA3States::PREPARE_FOR_BOARDING );
+	if ( comes )
+		machine->enterGameState( RA3States::PREPARE_FOR_BOARDING );
 	// (71BAC0 has 787500 note it, E1) its last command, one with nothing to give back. GGC_RA3_MODULE_LASTCMD_OLD=1: not noted
 	const Int COMMAND_75 = 0x10000 + 75;	// (as RA3_DUP_CMD85: none of Generals' numbers)
 	if ( ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_BOARD_HELD_OLD") ) )
@@ -2748,7 +2755,7 @@ private:
 		if (m_here)
 		{
 			Bool takesVehicle = FALSE;
-			m_pad = *getMachineGoalPosition();
+			m_pad = *SageStateKernel::point( *getMachine() );
 			m_pad.z = jetAI->ra3LandedHeight(m_pad, &takesVehicle);
 			if (!RA3JetAIUpdate::ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_LANDED_HERE_OLD")))
 				return STATE_CONTINUE;		// (=1: the airfield it landed at before stays that)
@@ -2926,7 +2933,7 @@ public:
 		m_facing = jet->getOrientation();
 		m_at = *jet->getPosition();
 		m_over = m_at;
-		m_pad = *getMachineGoalPosition();
+		m_pad = *SageStateKernel::point( *getMachine() );
 		Bool takesVehicle = FALSE;
 		m_pad.z = jetAI->ra3LandedHeight(m_pad, &takesVehicle);
 		m_endZ = m_pad.z;
@@ -3951,9 +3958,50 @@ Bool RA3JetAIUpdate::ra3CommandsOf112()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (787500; its table has AIUpdateInterface's, E2) nothing of its own but: let them out while it flies is command 3, to the ground under it
-	* (7904E0's 7, 82CFC0, E1). On its place too the order is carried out at once: a row that flies begins with 1002. One that says stop is not heard by
-	* a parked one (721AD0: status 173), and ends the loading of one that loads. GGC_RA3_JET_COMMANDS_OLD=1: taken off first, the order kept till then */
+/// GGC_RA3_JET_ENTRY_OLD=1: an order it has already (6EFC50) makes it forget who called it, as before
+static Bool forgetsFirst()
+{
+	return !RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_JET_ENTRY_OLD") );
+}
+
+/// GGC_RA3_JET_EVACUATE_OLD=1: whoever tells it to let them out in the air, it goes down first, and with nobody in it, it does nothing, as before
+static Bool alwaysDownFirst()
+{
+	return !RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_JET_EVACUATE_OLD") );
+}
+
+/// (787500) the call of 75 waits in the one slot too: what is written there, or carried out, is the last one
+void RA3JetAIUpdate::ra3TakesOrder( const AICommandParms &order, Bool slot )
+{
+	if ( !isOwn() || !ra3CommandsOf112() || forgetsFirst() || !ra3StoredCommandsOn() )
+		return;
+	if ( slot )
+		m_ra3CalledBy = INVALID_ID;
+	m_mostRecentCommand.store( order );
+	setFlag( HAS_PENDING_COMMAND, false );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3JetAIUpdate::ra3LetOutBelow( AIUpdateInterface *ai, CommandSourceType source )
+{
+	RA3JetAIUpdate *jet = ai != nullptr ? fromAI( ai ) : nullptr;
+	if ( jet == nullptr || !jet->isOwn() || !ra3CommandsOf112() || alwaysDownFirst() || !jet->ra3TakesStateItself( AICMD_EVACUATE ) )
+		return FALSE;
+	const Object *me = jet->getObject();
+	const ContainModuleInterface *contain = me->getContain();
+	if ( !me->isAirborneTarget() || contain == nullptr || contain->getContainCount() == 0 )
+		return FALSE;
+	Coord3D below = *me->getPosition();
+	below.z = TheTerrainLogic->getLayerHeight( below.x, below.y, TheTerrainLogic->getHighestLayerForDestination( &below ) );
+	ai->aiMoveToAndEvacuate( &below, source );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (787500; its table has AIUpdateInterface's, E2) nothing of its own: command 0x1A in the air is 721F70 (it stops, they get out); that it goes down first
+	* is whose who give it 3 instead (82CFC0, 7904E0's 7, E1). On its place too the order is carried out at once: a row that flies begins with 1002. One
+	* that says stop is not heard by a parked one (721AD0: status 173), and ends the loading of one that loads.
+	* GGC_RA3_JET_COMMANDS_OLD=1: taken off first, the order kept till then */
 void RA3JetAIUpdate::aiDoCommand( const AICommandParms *parms )
 {
 	if ( !isOwn() )
@@ -3969,10 +4017,13 @@ void RA3JetAIUpdate::aiDoCommand( const AICommandParms *parms )
 	getProducerLocation();
 	if ( !isAllowedToRespondToAiCommands( parms ) )
 		return;
-	m_ra3CalledBy = INVALID_ID;		// (one slot: this one is the last)
-	m_mostRecentCommand.store( *parms );
-	setFlag( HAS_PENDING_COMMAND, false );
-	if ( parms->m_cmd != AICMD_EVACUATE || !getObject()->isAirborneTarget() || !ra3TakesStateItself( AICMD_EVACUATE ) )
+	if ( forgetsFirst() || !ra3StoredCommandsOn() )
+	{
+		m_ra3CalledBy = INVALID_ID;		// (one slot: this one is the last)
+		m_mostRecentCommand.store( *parms );
+		setFlag( HAS_PENDING_COMMAND, false );
+	}
+	if ( parms->m_cmd != AICMD_EVACUATE || !alwaysDownFirst() || !getObject()->isAirborneTarget() || !ra3TakesStateItself( AICMD_EVACUATE ) )
 	{
 		RA3AIUpdateInterface::aiDoCommand( parms );
 		return;

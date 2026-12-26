@@ -29,6 +29,7 @@
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/SageStateMachine.h"
 
@@ -372,8 +373,30 @@ void SageStateKernel::forgetGoal( StateMachine &machine )
 {
 	machine.m_goalObjectID = INVALID_ID;
 	machine.m_goalPosition.zero();
+	if ( SageOwnPoint *own = dynamic_cast<SageOwnPoint *>( &machine ) )
+		own->m_ownPoint.zero();
 }
 
+Bool SageStateKernel::hasOwnPoints()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_OWN_POINT_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+const Coord3D *SageStateKernel::point( const StateMachine &machine )
+{
+	const SageOwnPoint *own = hasOwnPoints() ? dynamic_cast<const SageOwnPoint *>( &machine ) : nullptr;
+	return own != nullptr ? &own->m_ownPoint : &machine.m_goalPosition;
+}
+
+void SageStateKernel::forgetPoint( StateMachine &machine )
+{
+	SageOwnPoint *own = machine.m_locked ? nullptr : dynamic_cast<SageOwnPoint *>( &machine );
+	if ( own != nullptr )
+		own->m_ownPoint.zero();
+}
+
+/// (603A40: the number alone. StateMachine's point goes there too, for the readers of the other games; Red Alert 3's ask point())
 void SageStateKernel::setGoalObject( StateMachine &machine, const Object *object )
 {
 	if ( machine.m_locked )
@@ -383,11 +406,15 @@ void SageStateKernel::setGoalObject( StateMachine &machine, const Object *object
 		machine.m_goalPosition = *object->getPosition();
 }
 
-/// a goal object stays (a building being built has both)
+/// (603A70) a goal object stays (a building being built has both)
 void SageStateKernel::setGoalPosition( StateMachine &machine, const Coord3D *at )
 {
-	if ( !machine.m_locked && at != nullptr )
-		machine.m_goalPosition = *at;
+	if ( machine.m_locked || at == nullptr )
+		return;
+	const Coord3D to = *at;
+	machine.m_goalPosition = to;
+	if ( SageOwnPoint *own = dynamic_cast<SageOwnPoint *>( &machine ) )
+		own->m_ownPoint = to;
 }
 
 Object *SageStateKernel::goalObject( const StateMachine &machine )

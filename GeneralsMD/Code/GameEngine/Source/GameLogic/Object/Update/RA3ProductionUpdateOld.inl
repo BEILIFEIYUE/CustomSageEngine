@@ -167,6 +167,8 @@ Bool RA3ProductionUpdate::queueCreateUnitOld( const ThingTemplate *unitType, Pro
 	production->m_productionID = productionID;
 	production->m_exitDoor = exitDoor;
 
+	if ( exitDoor != DOOR_NONE_AVAILABLE )
+		RA3ParkingPlaceBehavior::aircraftQueued( player, unitType );
 	addToProductionQueue( production );
 
 	if ( TheGlobalData->m_ra3Only && TheEva )

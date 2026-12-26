@@ -127,6 +127,18 @@ void RA3SlavedUpdate::onEnslave( const Object *slaver )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7247E0, E1) its master's target, unless it fights that one already, whatever it is at: to its own record and its weapons (717480), then the order
+	to attack it (command 11, no limit of shots), its AI's own (source 2) */
+static void fightWithMaster( Object *me, AIUpdateInterface *ai, Object *target )
+{
+	if (ai->getCurrentVictim() == target)	// (6FC780)
+		return;
+	if (RA3AIUpdateInterface *own = RA3AIUpdateInterface::of( me ))
+		own->giveTarget( target );
+	RA3Orders::aiAttackObject( ai, RA3Orders::ORIGIN_SLAVE, target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+}
+
+//-------------------------------------------------------------------------------------------------
 /// GGC_RA3_SLAVE_LEASH_OLD=1: told once to come back, not at all while its attach module has a parent; LEASHED_RETURNING till it is idle by its master
 static Bool leashAsOriginal()
 {
@@ -231,7 +243,15 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// only a target within the master's AttackRange, as before
 	const Bool attackRangeOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_ATTACKRANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_ATTACKRANGE_OLD")[0] == '1';
 	const AIUpdateInterface *masterAI = master->getAI();
-	if (d->m_attackRange > 0 && masterAI)
+	// (7D6C00, 7247E0, E1) GGC_RA3_SLAVE_TARGET_OLD=1: told again whenever its order is not that one or it is idle, as its master's last order came
+	const Bool asMaster = d->m_attackRange > 0 && masterAI != nullptr && !attackRangeOld &&
+		RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_TARGET_OLD") );
+	if (Object *target = asMaster ? masterAI->getCurrentVictim() : nullptr)
+	{
+		fightWithMaster( me, ai, target );
+		return UPDATE_SLEEP(period);
+	}
+	if (d->m_attackRange > 0 && masterAI && !asMaster)
 	{
 		Object *victim = masterAI->getCurrentVictim();
 		if (victim && !victim->isEffectivelyDead() && (!attackRangeOld ||
@@ -281,15 +301,18 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	if (wanderNew && leashAsOriginal() && !ourOrbit)
 	{
 		// (7D6C00's end, E1) GuardMaxRange: idle, more than 15 from its master or beyond it; busy, only one that attacks, beyond it, at once. Then
-		// LeashRange: idle, always; busy, beyond it, told again at each look
+		// LeashRange: idle, always; busy, beyond it, told again at each look. Asked anew: the one just sent is not idle any more, so it gets a second
+		// point only when the first gave no order (t22b-3, E3: 11 of 12 points 50.00 from the place, one 62.07). GGC_RA3_SLAVE_TWICE_OLD=1: two
+		// points and two orders each time
 		Coord3D place = *mp;
 		const Bool idle = ai->isIdle();
 		const Real most = (Real)(d->m_guardMaxRange * d->m_guardMaxRange), leash = (Real)(d->m_leashRange * d->m_leashRange);
 		if (d->m_guardMaxRange != 0 && (idle ? d3 > 225.0f || d3 > most : ai->getCurrentVictim() != nullptr && d3 > most))
 			sendBack( me, ai, master, (Int)d->m_guardWanderRange, place, !idle );
-		if (d->m_leashRange != 0 && (idle || d3 > leash))
+		const Bool still = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_TWICE_OLD") ) ? ai->isIdle() : idle;
+		if (d->m_leashRange != 0 && (still || d3 > leash))
 		{
-			if (!idle)
+			if (!still)
 				RA3WeaponStatuses::set( me, "LEASHED_RETURNING", TRUE );
 			sendBack( me, ai, master, (Int)d->m_guardWanderRange, place, FALSE );
 		}
