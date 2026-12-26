@@ -461,7 +461,12 @@ public:
 	static Bool ra3FiringStatusOn();
 	static Bool ra3FireRoundOn( const Object *obj );
 	Bool ra3QueueWeaponSetFire( Object *victim, const Coord3D *pos );
-	void ra3RunFireRound();
+	/// slotBySlot: with the steps of the weapons before the shots (RA3WeaponSetUpdate), each slot's just before its own
+	void ra3RunFireRound( Bool slotBySlot = FALSE );
+	Bool ra3RunsSlotBySlot() const;
+	/// SHOT_GOES: a shot asked for in one update of its weapon set goes in the next, wherever its target is by then
+	Bool ra3ShotsGo() const;
+	void ra3StepSlot( Bool firing, Bool entersDue, Bool &off14 );
 	static void ra3FireRoundNeutralNote( const Object *obj, const char *where );
 	/// its weapons learn of a new target in their weapon set's update (75A070), not here
 	static Bool ra3SetSyncsTargets( const Object *obj );

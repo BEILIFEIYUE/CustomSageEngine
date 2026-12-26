@@ -1,0 +1,17 @@
+# t72_topple (72_6): a tank knocks a street light over, and a soldier then walks over the place where it stood. Red Alert 3 1.12 (7AE580, 7AC320,
+# E1): what falls over leaves the path grid first. The same with every switch: this watches that 72_6 breaks nothing.
+# Not run yet: the frames are estimates.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sl neutral YU_StreetLight01 near start -380 -300 facing 0 nosolid
+0: spawn h me SovietAntiVehicleVehicleTech1 near sl -180 0 facing 0
+0: spawn p me SovietAntiInfantryInfantry near sl 0 -150 facing 90
+0: everyone stance HOLD_FIRE
+2: all stop
+5: h move near sl 280 0
+every 15: report h p sl
+120: expect sl dead
+121: p move near sl 0 150
+300: expect p distance near start -380 -150 < 25
+301: quit

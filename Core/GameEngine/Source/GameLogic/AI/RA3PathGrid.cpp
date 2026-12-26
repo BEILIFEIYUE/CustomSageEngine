@@ -33,6 +33,7 @@
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/TerrainLogic.h"
 
 static const Int CLAIMS_PER_BLOCK = 1024;	// (693360)
@@ -274,6 +275,7 @@ const RA3PathUnitRec *RA3PathGrid::peekRec( const Object *obj ) const
 	return pos != nullptr && goal != nullptr && pos->x == goal->x && pos->y == goal->y;
 }
 
+/// (6DD2D0, 68F110, 68D0F0) over a cell of water it is at the water's surface. GGC_RA3_GOAL_WATER_OLD=1: at the bottom
 /*static*/ Bool RA3PathGrid::goalClaimPoint( const Object *obj, Coord3D &out )
 {
 	const RA3PathClaim *goal = goalClaimOf( obj );
@@ -282,7 +284,10 @@ const RA3PathUnitRec *RA3PathGrid::peekRec( const Object *obj ) const
 	const Bool odd = (goal->n & 1) != 0;
 	out.x = ra3PointOf( goal->x, odd );
 	out.y = ra3PointOf( goal->y, odd );
-	out.z = TheTerrainLogic->getLayerHeight( out.x, out.y, (PathfindLayerEnum)goal->layer );
+	if (RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GOAL_WATER_OLD") ))
+		out.z = RA3Pathfinder::get()->ra3Spot20Point( obj, goal->x, goal->y, goal->layer ).z;
+	else
+		out.z = TheTerrainLogic->getLayerHeight( out.x, out.y, (PathfindLayerEnum)goal->layer );
 	return TRUE;
 }
 

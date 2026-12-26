@@ -638,125 +638,110 @@ Bool cellFlat(Int i, Int j, Real tx)
 	return TRUE;
 }
 
-/// (R40C-2; 4DD250, E1: gs27.c, replayed line by line in claude_docs/r40_C_tools/fill4dd250.py; this code gives the same as it
-/// for every cell 0..259 x 0..259 of map_mp_2_feasel1's grid: diag/e63/ut) the original's polygon fill on the 20-unit lattice:
-/// the repeated points dropped; from the highest point (y least, then x least) the left edge backwards and the right edge
-/// forwards, their x in 1/256 from half a row on; each row's X from the left edge rounded to the right edge rounded (both
-/// in); the last row as the edges go on (mostly empty). The guards (8) only stop what the points 4E08F0 hands it never make
-void fill4DD250(Int *a1, Int *a2, Int n, Cells &out)
+/// a corner of a shape on the 20-unit lattice
+struct LatticeCorner
 {
-	Int v7 = 1;
-	for (Int k = 1; k < n; ++k)
-		if (a1[k] != a1[v7 - 1] || a2[k] != a2[v7 - 1])
+	Int x, y;
+};
+
+/// One side of a shape, followed from corner to corner down its rows. Where it is in the row's middle, in 1/256 of a cell
+class LatticeSide
+{
+public:
+	LatticeSide(const std::vector<LatticeCorner> &ring, size_t from, Bool backwards) : m_ring(ring), m_at(from), m_backwards(backwards) {}
+
+	/// takes its next leg that goes down, past those along a row; FALSE: the side ends here, and it goes on as it did
+	Bool takeLeg()
+	{
+		for (;;)
 		{
-			a1[v7] = a1[k];
-			a2[v7] = a2[k];
-			++v7;
+			const LatticeCorner &top = m_ring[m_at], &foot = m_ring[after(m_at)];
+			const Int rows = foot.y - top.y;
+			if (rows < 0)
+				return FALSE;
+			m_at = after(m_at);
+			m_rowsLeft = rows;
+			if (rows == 0)
+				continue;
+			m_perRow = (foot.x - top.x) * FINE / rows;
+			m_x = top.x * FINE + m_perRow / 2;
+			return TRUE;
 		}
-	Int v13 = v7;
-	while (v13 > 2 && a1[0] == a1[v13 - 1] && a2[0] == a2[v13 - 1])
-		--v13;
-	if (v13 < 3)
-		return;
-	Int v15 = 0, v49 = 0;
-	for (Int k = 1; k < v13; ++k)
-	{
-		if (a2[k] < a2[v15] || (a2[k] == a2[v15] && a1[k] < a1[v15]))
-			v15 = k;
-		if (a2[k] > v49)
-			v49 = a2[k];
 	}
-	Int v48 = a2[v15];
-	if (v48 == v49)
-		return;
-	auto prev = [v13](Int k) { return k != 0 ? k - 1 : v13 - 1; };
-	auto next = [v13](Int k) { return k + 1 != v13 ? k + 1 : 0; };
-	const Int v23 = prev(v15), v24 = a1[v15];
-	Int v54 = a2[v23] - v48, v53 = 0, v52 = 0;
-	Bool left = FALSE, right = FALSE;
-	if (v54 > 0)
+
+	void nextRow()
 	{
-		v53 = ((a1[v23] - v24) * 256) / v54;
-		v52 = v53 / 2 + v24 * 256;
-		left = TRUE;
+		m_x += m_perRow;
+		if (--m_rowsLeft == 0)
+			takeLeg();
 	}
-	Int v55 = v23;
-	for (Int guard = 0; a2[v15] == a2[next(v15)] && guard < 8; ++guard)
-		v15 = next(v15);
-	const Int v27 = a2[next(v15)] - a2[v15], v28 = a1[v15];
-	Int v58 = v27, v57 = 0, v56 = 0;
-	if (v27 > 0)
-	{
-		v57 = ((a1[next(v15)] - v28) * 256) / v27;
-		v56 = v57 / 2 + v28 * 256;
-		right = TRUE;
-	}
-	Int v30 = next(v15);
-	if (!left || !right)
+
+	/// the lattice point nearest to it
+	Int column() const { return (m_x + FINE / 2) / FINE; }
+
+	Bool startsAlongRow() const { return m_ring[after(m_at)].y == m_ring[m_at].y; }
+
+private:
+	enum { FINE = 256 };
+
+	size_t after(size_t k) const { return m_backwards ? (k == 0 ? m_ring.size() : k) - 1 : (k + 1) % m_ring.size(); }
+
+	const std::vector<LatticeCorner> &m_ring;
+	size_t m_at;		///< the corner its leg goes to
+	Bool m_backwards;
+	Int m_rowsLeft = 0, m_x = 0, m_perRow = 0;
+};
+
+/// (R40C-2; 4DD250, E1; every cell 0..259 x 0..259 of map_mp_2_feasel1's grid is what its replay gives) the lattice points a
+/// shape covers, row by row, both ends in. Its two sides go down from its first corner, the one before it being on the left.
+/// Its last row is the lowest corner's, where both have gone on past their end, so mostly nothing is there
+void fillShape(std::vector<LatticeCorner> ring, Cells &out)
+{
+	const auto same = [](const LatticeCorner &a, const LatticeCorner &b) { return a.x == b.x && a.y == b.y; };
+	ring.erase(std::unique(ring.begin(), ring.end(), same), ring.end());
+	while (ring.size() > 2 && same(ring.front(), ring.back()))
+		ring.pop_back();
+	if (ring.size() < 3)
 		return;
-	while (v48 <= v49)
+	const auto higher = [](const LatticeCorner &a, const LatticeCorner &b) { return a.y != b.y ? a.y < b.y : a.x < b.x; };
+	const size_t first = std::min_element(ring.begin(), ring.end(), higher) - ring.begin();
+	Int lastRow = 0;	// (its first corner is not asked: never the lowest of those we hand it)
+	for (size_t k = 1; k < ring.size(); ++k)
+		lastRow = max(lastRow, ring[k].y);
+	Int row = ring[first].y;
+	if (row == lastRow)
+		return;
+
+	LatticeSide left(ring, first, TRUE), right(ring, first, FALSE);
+	if (left.startsAlongRow() || !left.takeLeg() || !right.takeLeg())
+		return;
+	for (; row <= lastRow; ++row)
 	{
-		const Int lx = (v52 + 128) / 256, rx = (v56 + 128) / 256;
-		for (Int x = lx; x <= rx; ++x)
-			out.push_back(std::make_pair(x, v48));
-		v52 += v53;
-		++v48;
-		if (--v54 == 0)
-			for (Int guard = 0; guard < 8; ++guard)
-			{
-				const Int v40 = prev(v55), v42 = a2[v40] - a2[v55];
-				if (v42 < 0)
-					break;
-				const Int v44 = a1[v55];
-				v54 = v42;
-				if (v42 > 0)
-				{
-					v53 = ((a1[v40] - v44) * 256) / v42;
-					v52 = v53 / 2 + v44 * 256;
-				}
-				v55 = prev(v55);
-				if (v42 != 0)
-					break;
-			}
-		v56 += v57;
-		if (--v58 == 0)
-			for (Int guard = 0; guard < 8; ++guard)
-			{
-				const Int v46 = a2[next(v30)] - a2[v30];
-				if (v46 < 0)
-					break;
-				const Int v47 = a1[v30];
-				v58 = v46;
-				if (v46 > 0)
-				{
-					v57 = ((a1[next(v30)] - v47) * 256) / v46;
-					v56 = v57 / 2 + v47 * 256;
-				}
-				v30 = next(v30);
-				if (v46 != 0)
-					break;
-			}
+		for (Int x = left.column(); x <= right.column(); ++x)
+			out.push_back(std::make_pair(x, row));
+		left.nextRow();
+		right.nextRow();
 	}
 }
 
 /// (R40C-2; 4E08F0, E1: ter40.c) the 20-unit cells a cell (i, j) of 30 asks about: its corners P1, P2, P3, P0 on the map by
 /// the grid's matrix (x = S v + S u - S tx, y = S v - S u + S tx, the floats in that order: toWorld's matrix; 4FB2C0 with
-/// 4F63C0, E1: tx the map's height x sin 45, nothing in y), each to the 20-unit lattice ((int)(c * 0.05 + 0.5)), filled by 4DD250
+/// 4F63C0, E1: tx the map's height x sin 45, nothing in y), each to the 20-unit lattice ((int)(c * 0.05 + 0.5)), filled by fillShape
 void cells20(Int i, Int j, Real tx, Cells &out)
 {
 	out.clear();
-	const Real m46 = -(SQRT_HALF * tx), m47 = SQRT_HALF * tx;
+	const Real left = -(SQRT_HALF * tx), up = SQRT_HALF * tx;
 	const Real u = (Real)(30 * i), v = (Real)(30 * j), u1 = u + 30.0f, v1 = v + 30.0f;
-	const Real a[4] = {u1, u1, u, u}, b[4] = {v, v1, v1, v};
-	Int xs[4], ys[4];
-	for (Int k = 0; k < 4; ++k)
+	const Real corners[4][2] = { { u1, v }, { u1, v1 }, { u, v1 }, { u, v } };
+	std::vector<LatticeCorner> ring;
+	ring.reserve(4);
+	for (const Real (&c)[2] : corners)
 	{
-		const Real sb = SQRT_HALF * b[k], sa = SQRT_HALF * a[k];
-		const Real x = (sb + sa) + m46, y = (sb + -sa) + m47;
-		xs[k] = (Int)(x * 0.05f + 0.5f);
-		ys[k] = (Int)(y * 0.05f + 0.5f);
+		const Real alongU = SQRT_HALF * c[0], alongV = SQRT_HALF * c[1];
+		const Real x = (alongV + alongU) + left, y = (alongV + -alongU) + up;
+		ring.push_back({ (Int)(x * 0.05f + 0.5f), (Int)(y * 0.05f + 0.5f) });
 	}
-	fill4DD250(xs, ys, 4, out);
+	fillShape(ring, out);
 }
 
 /// (R40C-3 / R40C-4; 4D9550's ground part, E1) whether a 20-unit cell (of the ground: 4E08F0 asks for layer 1) refuses a

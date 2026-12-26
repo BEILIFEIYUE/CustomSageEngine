@@ -41,5 +41,6 @@ Int numberOf( const Player *player, ObjectID marker );	///< -1: none of his
 
 // --- the logic ---
 void execute( const GameMessage *msg, Player *player );
+void dropUnseen( Player *player );			///< each frame of his
 
 }

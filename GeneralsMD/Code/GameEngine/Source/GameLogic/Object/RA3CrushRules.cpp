@@ -548,6 +548,14 @@ Int relation(const Object *crusher, const Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7A34E0, E2: 7A361B) one its own grapple moves (status 219) crushes, held in its place or not. GGC_RA3_CRUSH_GRAPPLE_OLD=1: as any other
+static Bool pullsItself(const Object *crusher)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_GRAPPLE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1') &&
+		RA3WeaponStatuses::isOn(crusher, "GRAPPLE_UPDATE_BEING_MOVED");
+}
+
 static Bool mayCrushRule(const Object *crusher, const Object *victim, Int rel)
 {
 	if (rel == 0)
@@ -582,7 +590,7 @@ static Bool mayCrushRule(const Object *crusher, const Object *victim, Int rel)
 	}
 	static const Int s_immobile = RA3WeaponStatuses::statusIndex("IMMOBILE");
 	const Bool stationaryOk = RA3CrusherInfo::of(crusher->getTemplate()).getCrushWhileStationary() ||
-		(RA3CrusherInfo::of(crusher->getTemplate()).getCrushAircraftWhileStationary() && victim->isKindOf(KINDOF_AIRCRAFT));
+		(RA3CrusherInfo::of(crusher->getTemplate()).getCrushAircraftWhileStationary() && victim->isKindOf(KINDOF_AIRCRAFT)) || pullsItself(crusher);
 	if (!stationaryOk && s_immobile >= 0 && RA3WeaponStatuses::isOn(crusher, s_immobile))
 		return FALSE;
 	return TRUE;
@@ -632,7 +640,7 @@ Bool mayCrush(const Object *crusher, const Object *victim, Bool generals)
 //-------------------------------------------------------------------------------------------------
 Bool crushesStationary(const Object *crusher)
 {
-	return ra3AllyRuleOn(crusher) && RA3CrusherInfo::of(crusher->getTemplate()).getCrushWhileStationary();
+	return ra3AllyRuleOn(crusher) && (RA3CrusherInfo::of(crusher->getTemplate()).getCrushWhileStationary() || pullsItself(crusher));
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -434,11 +434,12 @@ Real RA3Locomotor::getMaxSpeedForCondition( BodyDamageType condition ) const
 /** 75C8C0 (E1): Speed, less when hurt (MovementPenaltyDamageState), at most the locomotor's own limit (+32: SetLocomotorSpeed's), then what
 	the modifiers make of it. (Not done: the river's share +304, the charge's +240 and +382, +383: each is 1 or off in all of the
 	data. Those that circle together: ra3HoldPace) */
-Real RA3Locomotor::getRA3TopSpeed( BodyDamageType condition ) const
+Real RA3Locomotor::getRA3TopSpeed( BodyDamageType condition, Real share ) const
 {
 	Real speed = IS_CONDITION_BETTER( condition, (BodyDamageType)SageUnitAISettings::get().m_movementPenaltyDamageState )
 		? getActualMaxSpeed()
 		: getActualMaxSpeedDamaged();
+	speed *= share;		// (what it goes at in reverse: before the limit)
 
 	if (SageAttributeModifierPool::zeroOn())
 	{
@@ -750,9 +751,12 @@ Real RA3Locomotor::ra3TopSpeedNow( const Object *obj ) const
 {
 	const BodyModuleInterface *body = obj->getBodyModule();
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
-	Real top = getRA3TopSpeed( body ? body->getDamageState() : BODY_PRISTINE );
-	if (m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove())
-		top *= m_template->m_ra3ReverseMoveSpeed;
+	const Real share = m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove() ? m_template->m_ra3ReverseMoveSpeed : 1.0f;
+	// (75C8C0, E1) GGC_RA3_REVERSE_LIMIT_OLD=1, and the other games: the share of what the limit leaves
+	const Bool first = asOriginal( GGC_LOGIC_ENV("GGC_RA3_REVERSE_LIMIT_OLD") ) && !Sage::tiberiumGame();
+	Real top = getRA3TopSpeed( body ? body->getDamageState() : BODY_PRISTINE, first ? share : 1.0f );
+	if (!first)
+		top *= share;
 	return ra3MatchTargetsSpeed( obj, top );
 }
 

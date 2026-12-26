@@ -183,7 +183,7 @@ public:
 	/// (Uprising 0x70C6C0) the speed it moves at whatever its own is; -1: none, else 0.1 at least
 	void setRAUSpeedOverride( Real speed ) { m_rauSpeedOverride = speed == -1.0f ? -1.0f : ( speed <= 0.1f ? 0.1f : speed ); }
 	Bool hasRAUSpeedOverride() const { return m_rauSpeedOverride != -1.0f; }
-	Real getRA3TopSpeed( BodyDamageType condition ) const;
+	Real getRA3TopSpeed( BodyDamageType condition, Real share = 1.0f ) const;
 	void setMaxAcceleration( Real accel ) { m_maxAccel = accel; }
 	void setMaxBraking( Real braking ) { m_maxBraking = braking; }
 	void setMaxTurnRate( Real turn ) { m_maxTurnRate = turn; }

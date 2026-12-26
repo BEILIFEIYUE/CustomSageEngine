@@ -159,9 +159,9 @@ Bool takes( const WeaponTemplate *weapon, const Object *owner, const Object *tar
 }
 
 /// (725950) from where it is
-Bool reaches( const RA3Weapon *weapon, const Object *owner, const Object *target )
+Bool reaches( const RA3Weapon *weapon, const Object *owner, const Object *target, Real apart = 0.0f )
 {
-	return weapon != nullptr && weapon->ra3ReachesFrom(owner, *owner->getPosition(), target, nullptr);
+	return weapon != nullptr && weapon->ra3ReachesFrom(owner, *owner->getPosition(), target, nullptr, TRUE, nullptr, apart);
 }
 
 /// (813A40; without its riders 711A10) one of its weapons does. GGC_RA3_AI_REACH_OLD=1: any in range, whether it takes such a target or not,
@@ -657,14 +657,17 @@ Bool RA3AIPlayer::shortRangeServes( const TeamMicro &ms, const Object *unit, con
 	if (state.weapon == nullptr)
 		return FALSE;
 	const StateWeapon weapon(unit, state.weapon);
+	// (89A280, 725950, E1) ToggleRangeHysteresis, negative while the other state is on: only its square is used, added to the distance's, so it
+	// makes the reach shorter in both states (the original's error, kept). GGC_RA3_AI_TOGGLE_HYSTERESIS_OLD=1: not asked
+	const Real apart = switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_TOGGLE_HYSTERESIS_OLD")) ? state.hysteresis : 0.0f;
 	if (!state.forcesTarget)
 	{
 		const Object *target = targetIn(ms, unit);
-		return target != nullptr && reaches(weapon, unit, target);
+		return target != nullptr && reaches(weapon, unit, target, apart);
 	}
 	Real most = -1.0f;
 	for (Object *h : hostiles)
-		if (costOf(h) > most && reaches(weapon, unit, h) && takes(state.weapon, unit, h))
+		if (costOf(h) > most && reaches(weapon, unit, h, apart) && takes(state.weapon, unit, h))
 		{
 			goFor = h;
 			most = costOf(h);

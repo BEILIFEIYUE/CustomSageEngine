@@ -68,6 +68,8 @@
 #include "GameLogic/SkirmishAI.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Scripts.h"
+#include "GameLogic/RA3AllySignals.h"
+#include "GameClient/RA3Eva.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Object.h"
@@ -208,6 +210,7 @@ void RA3Player::update()
 	if (m_ra3PlayerTechManager)
 		m_ra3PlayerTechManager->update();
 	RA3ParkingPlaceBehavior::wearAircraftWithoutSpots( this, m_ra3NoSpotsSince );
+	RA3AllySignals::dropUnseen( this );
 	// (4C6E2E, 4B0F35) the radar's records whose last frame is past go
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_ra3RadarHacked != 0 && m_ra3RadarHacked < now)
@@ -786,7 +789,10 @@ static void ra3PowerDisable( Object *obj, Bool low )
 		s_powersOnly = RA3GameObjectTemplate::kindOfBit( "POWERED_POWERS_ONLY" );
 		s_activateAfterUnpack = RA3GameObjectTemplate::kindOfBit( "ACTIVATE_AFTER_UNPACK" );
 	}
-	if( !RA3WeaponStatuses::isOn( obj, "USER_POWERED_DOWN" ) )
+	const Bool switchedOff = RA3WeaponStatuses::isOn( obj, "USER_POWERED_DOWN" );
+	if( switchedOff && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_POWERED_DOWN_UNPACK_OLD" ) ) )
+		return;		// (841E40, E1: nothing at all of it. =1: its unpacking heard of the power)
+	if( !switchedOff )
 	{
 		if( obj->isKindOf( KINDOF_POWERED ) )
 		{
@@ -812,10 +818,15 @@ static void ra3PowerDisable( Object *obj, Bool low )
 }
 
 /// (0x850350, 0x7C2E80, E1) off: status 107, disabled as without power, the object scripts' OnPowerOutage; on again: the other way
-/// round, and OnPowerRestored unless an EMP holds it. Not here: the announcement of its owner (its EvaEventArray's types 28 / 29)
+/// round, and OnPowerRestored unless an EMP holds it. Then the announcer to its owner (its EvaEventArray's types 28 / 29).
+/// GGC_RA3_POWER_SAID_OLD=1 (sound only): he says nothing
 void RA3Player::switchPowerOf( Object *building )
 {
-	const Bool off = !RA3WeaponStatuses::isOn( building, "USER_POWERED_DOWN" );
+	turnPowerOf( building, !RA3WeaponStatuses::isOn( building, "USER_POWERED_DOWN" ) );
+}
+
+void RA3Player::turnPowerOf( Object *building, Bool off )
+{
 	RA3WeaponStatuses::set( building, "USER_POWERED_DOWN", off );
 	if( off )
 		building->setDisabled( DISABLED_UNDERPOWERED );
@@ -823,6 +834,9 @@ void RA3Player::switchPowerOf( Object *building )
 		building->clearDisabled( DISABLED_UNDERPOWERED );
 	if( off || !building->isDisabledByType( DISABLED_EMP ) )
 		RA3ObjectScripts::powerChanged( building, !off );
+	const Player *owner = building->getControllingPlayer();
+	if( TheEva != nullptr && owner != nullptr && owner->isLocalPlayer() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_POWER_SAID_OLD" ) ) )
+		RA3Eva::get()->playRA3Of( building->getTemplate(), off ? "manuallyPoweredOff" : "manuallyPoweredOn", owner, building->getPosition() );
 }
 
 static void ra3DoPowerDisable( Object *obj, void *userData )
@@ -1283,7 +1297,7 @@ void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 
 //-------------------------------------------------------------------------------------------------
 /** 7183F0 (E1): did it fire lately: one inside it did (6DE180 on each), or the frame its weapons last fired + trunc(G x 15 x its
-	* template's HasFiredRecentlyTime) is still to come. STAND-IN: 2 s, the schema's default, for all (no object of the data says another) */
+	* template's HasFiredRecentlyTime) is still to come. No object of the data says another than the schema's 2 s */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3FiredLately( const Object *obj )
 {
@@ -1296,7 +1310,8 @@ static Bool ra3FiredLately( const Object *obj )
 	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 		if (const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i ))
 			last = max( last, w->getLastShotFrame() );
-	return last + 2 * LOGICFRAMES_PER_SECOND > TheGameLogic->getFrame();
+	const Real lately = RA3GameObjectTemplate::of( obj->getTemplate() ).getFiredRecentlyTime();
+	return last + (UnsignedInt)( (Real)LOGICFRAMES_PER_SECOND * lately ) > TheGameLogic->getFrame();
 }
 
 /** 7185B0, 7AC770, 719810, 79E0B0 (E1): a stealthed object is hidden from the player p "&& (p+44 != 1 || !7183F0(object))": a computer

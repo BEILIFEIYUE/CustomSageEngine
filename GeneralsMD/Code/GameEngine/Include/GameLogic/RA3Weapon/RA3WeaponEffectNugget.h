@@ -128,6 +128,8 @@ public:
 
 	/// whether it does anything where it hits (the import knows what to do with it)
 	Bool acts() const { return m_acts; }
+	/// (777200) its upgrades let that one have it
+	Bool takesUpgrades(const Object *source) const { return upgradesHeld(source); }
 
 	// WeaponEffectNugget (XSD)
 	RA3ObjectFilter m_specialObjectFilter;	///< SpecialObjectFilter with ForbiddenTargetObjectStatus
@@ -146,6 +148,8 @@ public:
 	static Bool delayRecordPhaseOn();
 	static Bool nuggetLog();	///< GGC_RA3_NUGGET_LOG=1: [nugget] lines (prints only)
 	static Bool isDelivering();	///< a delayed nugget hands on the victims it had at the hit
+	/// (6F98D0, the request's +61) the shot that hits now has had a large blast
+	static Bool &largeBlastSeen();
 
 protected:
 	/// its own data (the common part is read by create())
@@ -184,6 +188,10 @@ private:
 	mutable std::vector<const RA3UpgradeTemplate *> m_forbiddenUpgrades;	///< none of them
 	UnsignedInt m_delay = 0;					///< logic frames, its milliseconds rounded up (GGC_RA3_NUGGET_FRAMES_OLD=1)
 	Int m_delayFrames = -1;						///< the original's frames (-1: none given)
+	Real m_damageSpeed = 0.0f;					///< DamageSpeed
+	/// (75B330) each it reaches has its damage later by how far it is
+	Bool spreads() const;
+	UnsignedInt spreadOf(const RA3WeaponHitContext &hit, const RA3FixedVictim &victim, UnsignedInt frames) const;
 };
 
 // --- one victim a delayed nugget reaches, fixed at the hit ---------------------------------------------

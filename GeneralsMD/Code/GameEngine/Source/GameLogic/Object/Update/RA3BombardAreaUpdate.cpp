@@ -278,7 +278,10 @@ UpdateSleepTime RA3BombardAreaUpdate::update()
 {
 	const RA3BombardAreaUpdateModuleData *d = getRA3BombardAreaUpdateModuleData();
 	Object *obj = getObject();
-	if (obj->isEffectivelyDead() || m_shots >= d->m_maxShots)
+	// (722A60, E1) only its shots are counted: while a dead one is still there it goes on. GGC_RA3_BOMBARD_DEAD_OLD=1: a dead one stops, as before
+	const char *deadOld = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_DEAD_OLD");
+	const Bool deadStops = !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (deadOld != nullptr && deadOld[0] == '1');
+	if ((deadStops && obj->isEffectivelyDead()) || m_shots >= d->m_maxShots)
 		return UPDATE_SLEEP_FOREVER;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_nextFrame)

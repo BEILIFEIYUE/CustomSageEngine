@@ -36,6 +36,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -106,6 +107,15 @@ void RA3DamageContainedNugget::strikePlace(const RA3WeaponHitContext &hit) const
 {
 	if (hit.impactPos == nullptr)
 		return;
+	// (742A60) a shield stopped the shot: its damage is the shield owner's alone. What the shield can not take goes on to him when the blast reaches him (995290)
+	if (Object *owner = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIELD_CONTAINED_OLD")) ? shieldOwnerOf(hit) : nullptr)
+	{
+		Object *shot = TheGameLogic->findObjectByID(hit.sourceID);
+		const RA3ProjectileEnd::KeepsRest rest(!ra3BlastReaches(m_partitionFilterTestType, owner, *hit.impactPos, std::max(1.0f, m_radius)));
+		deal(hit, owner, m_amount, 0.0f, shot, creditOf(shot, hit.sourceID), FALSE);
+		RA3FXListBehavior::playShieldFX(shot);	// (6E2FB0)
+		return;
+	}
 	const Object *shooter = attackerOf(hit), *from = TheGameLogic->findObjectByID(hit.sourceID);
 	const Bool self = hit.weapon != nullptr && (hit.weapon->getAffectsMask() & WEAPON_AFFECTS_SELF) != 0;
 	static const Int s_garrison = RA3GameObjectTemplate::kindOfBit("GARRISON");

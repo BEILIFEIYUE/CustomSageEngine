@@ -155,7 +155,11 @@ public:
 
 private:
 	int triggerDepth(int event, unsigned (*random)(unsigned below), int depth);
+	bool isNode(int node) const { return node >= 0 && static_cast<size_t>(node) < m_map.nodes().size(); }
 	int branchNext(int node, int controlVal, bool commit);
+	int passMarker(int node, int controlVal, unsigned (*random)(unsigned below), int depth);
+	int entryNode(int number, int section) const;
+	void stop();
 	int resolvePlayable(int fromNode, int targetNode, int controlVal, bool commit, unsigned (*random)(unsigned below), int depth);
 
 	const PathMusicMap &m_map;

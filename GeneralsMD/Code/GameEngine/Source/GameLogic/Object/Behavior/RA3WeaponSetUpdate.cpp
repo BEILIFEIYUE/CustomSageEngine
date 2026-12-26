@@ -262,16 +262,24 @@ UpdateSleepTime RA3WeaponSetUpdate::update()
 	if (!m_runsWeapons)
 		return UPDATE_SLEEP_FOREVER;
 	Object *obj = getObject();
+	// (6F7B30, 7AD200; E1) a slot does all it has to before the next begins. Only where something may fire does it matter which is first
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	// (SHOT_GOES) one asked for the last time goes now, though nothing is asked this time
+	const RA3WeaponSet &weapons = RA3WeaponSet::of( obj );
+	const Bool slotBySlot = ai != nullptr && ai->ra3RunsSlotBySlot() && (RA3GameLogic::get()->firesThisRound( obj ) ||
+		((weapons.ra3AnyAsked() || weapons.ra3HasShotHanded()) && ai->ra3ShotsGo()));
 	// (7AD200 asks 75A070 before it runs any weapon, E1)
-	if (RA3AIUpdateInterface::ra3SetSyncsTargets( obj ))
+	if (!slotBySlot && RA3AIUpdateInterface::ra3SetSyncsTargets( obj ))
 	{
 		RA3Weapon::ra3TargetSyncStep( obj );
 		RA3Weapon::ra3ReacquireStep( obj );
+		RA3WeaponSet::of( obj ).ra3ChoiceWithout( obj );
 	}
-	RA3WeaponSet::of( obj ).ra3RunWeapons( obj );
+	if (!slotBySlot)
+		RA3WeaponSet::of( obj ).ra3RunWeapons( obj );
 	if (obj->isDestroyed())
 		return UPDATE_SLEEP_NONE;
-	RA3GameLogic::get()->runFireRoundOf( obj );
+	RA3GameLogic::get()->runFireRoundOf( obj, slotBySlot );
 	if (!obj->isDestroyed())
 		RA3ObjectExtension::lookAtWeaponsOf( obj );
 	return UPDATE_SLEEP_NONE;

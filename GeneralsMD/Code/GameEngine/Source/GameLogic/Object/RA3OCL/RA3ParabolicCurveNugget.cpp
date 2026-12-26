@@ -24,6 +24,7 @@
 
 #include "PreRTS.h"
 
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageBinaryBinder.h"
@@ -32,6 +33,7 @@
 #include "GameLogic/Module/RA3OCLSpecialPower.h"
 #include "GameLogic/Module/RA3ParabolicCurveUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/RA3OCL/RA3ParabolicCurveNugget.h"
 
@@ -58,6 +60,11 @@ Object *RA3ParabolicCurveNugget::create(const Object *primaryObj, const Coord3D 
 	Team *team = primaryObj && primaryObj->getControllingPlayer()
 		? primaryObj->getControllingPlayer()->getDefaultTeam()
 		: ThePlayerList->getNeutralPlayer()->getDefaultTeam();
+	// (746C60, E2) its maker's own team; the player's default one only for a team without a table of relations (+504), and every team has one (84E750).
+	// GGC_RA3_CURVE_TEAM_OLD=1: always the default one
+	Team *makers = primaryObj ? const_cast<Object *>(primaryObj)->getTeam() : nullptr;
+	if (makers && !Sage::tiberiumGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CURVE_TEAM_OLD")))
+		team = makers;
 
 	// Retail 0x00746C60 -> 0x0073D8E0 curve setup:
 	if (m_ra3InitialDelay >= 0.0f && RA3ParabolicCurveUpdate::ra3CurveOn())

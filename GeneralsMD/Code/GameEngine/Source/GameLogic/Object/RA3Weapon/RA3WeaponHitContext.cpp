@@ -47,12 +47,21 @@
 // (R11.2 (8)) the projectile going off
 const RA3ProjectileEnd *RA3ProjectileEnd::s_current = nullptr;
 const RA3WeaponTemplate *RA3DrawnShot::s_weapon = nullptr;
+Bool RA3DrawnShot::Asks::s_asks = FALSE;
 
 Bool RA3DrawnShot::isOf( const RA3WeaponTemplate *weapon )
 {
 	if (weapon == nullptr || weapon != s_weapon)
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRAWN_HITS_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3DrawnShot::Asks::now()
+{
+	if (!s_asks)
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRAWN_WARHEAD_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 

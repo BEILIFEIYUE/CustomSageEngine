@@ -837,6 +837,14 @@ void RA3AIUpdateInterface::ra3MaybeExtendPath( Bool fromCursor )
 	}
 	else if (getLocomotorDistanceToGoal() > (extendOld ? RA3_PATH_EXTEND_DIST : RA3_PATH_EXTEND_DIST24))
 		return;
+	// (698960 -> 6D9200 -> 692830, 6B45F0 -> 70D950, E1) it waits in the ring the cut ones wait in, first come first served, and goes on with the path it
+	// has meanwhile: it is not waiting for one. A full ring does not take it: it asks again with its next step. GGC_RA3_EXTEND_RING_OLD=1: a request of
+	// the queue, as before
+	if (RA3Pathfinder::ra3ExtendRingOn())
+	{
+		m_ra3ExtendNow = RA3Pathfinder::get()->ra3PushRing1( getObject()->getID() );
+		return;
+	}
 	m_ra3ExtendNow = FALSE;
 	m_requestedDestination = m_ra3ExtendGoal;
 	m_waitingForPath = TRUE;
@@ -4899,9 +4907,11 @@ void RA3AIUpdateInterface::ra3FiringOver()
 		getObject()->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_FIRING_WEAPON));
 	ra3FiringLog( getObject(), m_ra3Firing14Owns ? "off at" : "not ours: left on at", now );
 	m_ra3Firing14Until = 0;
-	for (UnsignedInt &till : m_ra3FiringTill)
+	const RA3WeaponSet &set = RA3WeaponSet::of(getObject());
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 	{
-		if (till <= now)
+		UnsignedInt &till = m_ra3FiringTill[i];
+		if (till <= now && (till == 0 || set.ra3StepTakes(i)))
 			till = 0;
 		else if (m_ra3Firing14Until == 0 || till < m_ra3Firing14Until)
 			m_ra3Firing14Until = till;
@@ -5236,7 +5246,63 @@ Int RA3AIUpdateInterface::ra3SlotOfTurret( Int turret ) const
 	return 0;
 }
 
-void RA3AIUpdateInterface::ra3RunFireRound()
+/// SLOT_BY_SLOT. GGC_RA3_SLOT_BY_SLOT_OLD=1, the other games, and one that does not fire by its slots' numbers: every slot's weapons step before any fires
+Bool RA3AIUpdateInterface::ra3RunsSlotBySlot() const
+{
+	const Object *obj = getObject();
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOT_BY_SLOT_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1') && RA3WeaponSet::of(obj).ra3RunsByNumber() &&
+		ra3SetSyncsTargets(obj) && RA3TurretAI::ra3OnlyAsks(obj) && !obj->isEffectivelyDead() && ra3WeaponSetAllowsDisabled();
+}
+
+/// SHOT_GOES. GGC_RA3_SHOT_GOES_OLD=1 (and where a shot is not asked for an update before, or the slots do not run one by one): the shot is asked for again in
+/// the update it goes, its range, aim and view too
+Bool RA3AIUpdateInterface::ra3ShotsGo() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOT_GOES_OLD"), *next = GGC_LOGIC_ENV("GGC_RA3_REQUEST_NEXT_OLD");
+	return !(old != nullptr && old[0] == '1') && !(next != nullptr && next[0] == '1') && Sage::isRedAlert3Family() && ra3RunsSlotBySlot();
+}
+
+/** (7AD200 up to its request, E1) of the slot RA3WeaponSet::s_ra3StepGroup: its target (75A070), then its weapons' machines, every one: a Fire that is over
+	(742510, with 75A4C0's 14 off), the next state, a PreFire and the shot it ends in. firing: it is the slot in hand */
+void RA3AIUpdateInterface::ra3StepSlot( Bool firing, Bool entersDue, Bool &off14 )
+{
+	Object *obj = getObject();
+	RA3WeaponSet &set = RA3WeaponSet::of(obj);
+	RA3Weapon::ra3TargetSyncStep(obj);
+	RA3Weapon::ra3ReacquireStep(obj);
+	if (RA3WeaponSet::s_ra3StepGroup < RA3WeaponSet::STEP_REST)
+		set.ra3ChooseFirst(obj, RA3WeaponSet::s_ra3StepGroup);
+	set.ra3RunWeapons(obj);
+	const UnsignedInt now = TheGameLogic->getFrame();
+	Bool over = ra3FiringEachOld();
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+		if (m_ra3FiringTill[i] != 0 && m_ra3FiringTill[i] <= now && set.ra3StepTakes(i))
+			over = TRUE;
+	if (over && m_ra3Firing14Until != 0 && now >= m_ra3Firing14Until)
+	{
+		ra3FiringOver();
+		off14 = TRUE;
+	}
+	if (entersDue)
+		RA3Weapon::ra3EnterStep(obj);
+	const Bool shotsGo = ra3ShotsGo();
+	if (shotsGo)
+	{
+		if (RA3WeaponSet::s_ra3StepGroup < RA3WeaponSet::STEP_REST)
+			set.ra3NoteInUse(RA3WeaponSet::s_ra3StepGroup);
+		RA3Weapon::ra3ReadyStep(obj);
+	}
+	if (firing)
+		set.ra3InterleavePick(obj);
+	RA3Weapon::ra3PreFireStep(obj);
+	if (firing)
+		set.ra3InterleaveRepick(obj);
+	if (shotsGo && !obj->isEffectivelyDead())
+		set.ra3HandedAsks(obj);
+}
+
+void RA3AIUpdateInterface::ra3RunFireRound( Bool slotBySlot )
 {
 	Object *obj = getObject();
 	const Bool turrets = m_ra3FireTurrets, set = m_ra3FireSet, indep = m_ra3FireIndependent, clip = m_ra3ClipCheckDue;
@@ -5258,35 +5324,37 @@ void RA3AIUpdateInterface::ra3RunFireRound()
 		return;
 	Bool ra3Off14 = FALSE;	// (rules 4, E219 12-08 / 12-11, 10'-d MONITOR_SAME_FRAME) 14 taken off at step 1
 	// 1 (742510: 14 off once its FiringDuration is over, before the next shot's Fire) as update() did after its machine
-	if (f14 && m_ra3Firing14Until != 0 && now >= m_ra3Firing14Until)
+	if (!slotBySlot && f14 && m_ra3Firing14Until != 0 && now >= m_ra3Firing14Until)
 	{
 		ra3FiringOver();
 		ra3Off14 = TRUE;	// (rules 4, E219 12-08 / 12-11, 10'-d MONITOR_SAME_FRAME: its monitor after the round's shots, below)
 	}
 	// (E203, 8c WEAPON_DRAW_ENTER: 742510 and the next state's entry, 7136A0 / 7BDF60's draws) the weapons whose shot's Fire is over, before
 	// this round's shots (Weapon::ra3EnterStep)
-	if (m_ra3EnterDueNow)
-	{
-		m_ra3EnterDueNow = FALSE;
+	const Bool entersDue = m_ra3EnterDueNow;
+	m_ra3EnterDueNow = FALSE;
+	if (entersDue && !slotBySlot)
 		RA3Weapon::ra3EnterStep(obj);
-	}
 	// OpenCNC (rules 4, E240 12-12, the third cycle's group 2 no. 13 L8 INTERLEAVE_PICK: R49-15 (1), 78B5F0, E1 + E2; 7AD200 calls it per slot
 	// before 759DF0's request, R49B-11) an interleaved slot's weapon to ask this round, after the Fire ends' entries (the states as they are
 	// now): the current weapon for the PreFire step (its due shot is the current weapon's), the base slot's and the turrets' steps below, the
 	// AI's own put back after them (WeaponSet::ra3InterleavePick / ra3InterleaveRestore). Before the PreFire step; made again after the
 	// machines' push below (ra3InterleaveRepick), where the original's is (7AD2DA). Only here (the fire round: GGC_RA3_FIRE_ROUND_OLD=1, none).
 	// GGC_RA3_INTERLEAVE_PICK_OLD=1: nothing, as before
-	RA3WeaponSet::of(obj).ra3InterleavePick(obj);
+	if (!slotBySlot)
+		RA3WeaponSet::of(obj).ra3InterleavePick(obj);
 	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a PREFIRE_ABORT / LOS-10-1 (b): 7AD200 pushes the weapons' machines (6F9100, the
 	// PreFire's update) before 759DF0's request, E1 + E2; R50TA-2, E3: a PreFire due as the unit starts to move fires after its step) the
 	// weapon step, before this round's requests and shots (Weapon::ra3PreFireStep). Both switches =1: nothing
-	RA3Weapon::ra3PreFireStep(obj);
+	if (!slotBySlot)
+		RA3Weapon::ra3PreFireStep(obj);
 	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 INTERLEAVE_PICK_AFTER: R51-82 = R51E-13, 7AD200: every weapon's machine pushed
 	// (7AD291-7AD2CB), then 78B5F0 (7AD2DA), then 759DF0 (7AD2F6), nothing between, E2) the interleaved slot's pick made again from the states
 	// the PreFire step left (a PreFire ended this frame reads 0: the substitute above gone); the first pick stays, putting the weapon whose
 	// PreFire is due current for the step (ours fires through the current weapon). GGC_RA3_INTERLEAVE_PICK_AFTER_OLD=1: the first only, as
 	// before (WeaponSet::ra3InterleaveRepick)
-	RA3WeaponSet::of(obj).ra3InterleaveRepick(obj);
+	if (!slotBySlot)
+		RA3WeaponSet::of(obj).ra3InterleaveRepick(obj);
 	// 2 the base slot: 759DF0's request and its weapon's own machine (weaponSetFire's half, unchanged), at the victim (by its id: gone,
 	// no shot) or the point noted; then the slots firing at the same time (fireIndependentWeapons) at the victim it has now
 	auto fireInHand = [&]()
@@ -5325,15 +5393,35 @@ void RA3AIUpdateInterface::ra3RunFireRound()
 	UpdateSleepTime soonest = UPDATE_SLEEP_FOREVER;
 	for (Int g = 0; byNumber && g < RA3_WEAPONSLOT_COUNT && !obj->isEffectivelyDead(); ++g)
 	{
+		if (slotBySlot && !RA3WeaponSet::of(obj).ra3HasGroup(g))
+			continue;
 		const Int id = RA3WeaponSet::of(obj).ra3SlotIdOfGroup(g);
+		UnsignedInt turnedNow = 0;
 		for (Int t = 0; id != 0 && turrets && t < MAX_TURRETS; ++t)
 			if (!turned[t] && ra3SlotOfTurret(t) == id)
 			{
 				turned[t] = TRUE;
-				soonest = min(soonest, m_turretAI[t]->updateTurretAI());
+				soonest = min(soonest, slotBySlot ? RA3TurretAI::of(m_turretAI[t])->ra3UpdateAskLater() : m_turretAI[t]->updateTurretAI());
+				turnedNow |= 1u << t;
 			}
 		if (obj->isEffectivelyDead())
 			break;
+		if (slotBySlot)
+		{
+			// (7AD200, E1) this slot's weapons, before it asks for a shot: what the slots before it have done, a target gone too, is known to them
+			RA3WeaponSet::s_ra3StepGroup = g;
+			ra3StepSlot(g == RA3WeaponSet::of(obj).ra3GroupInHand(), entersDue, ra3Off14);
+			RA3WeaponSet::s_ra3StepGroup = RA3WeaponSet::STEP_ALL;
+			for (Int t = 0; t < MAX_TURRETS && !obj->isEffectivelyDead(); ++t)
+				if (turnedNow >> t & 1)
+				{
+					if (ra3ShotsGo())
+						RA3TurretAI::of(m_turretAI[t])->ra3NoteSlotShot();
+					RA3TurretAI::of(m_turretAI[t])->ra3AskNow();
+				}
+			if (obj->isEffectivelyDead())
+				break;
+		}
 		if (g == RA3WeaponSet::of(obj).ra3GroupInHand())
 		{
 			if (set)
@@ -5347,6 +5435,12 @@ void RA3AIUpdateInterface::ra3RunFireRound()
 		}
 		if (id != 0 && indep && !obj->isEffectivelyDead())
 			ra3FireSlotTurretsOwn(id);
+	}
+	if (slotBySlot)
+	{
+		RA3WeaponSet::s_ra3StepGroup = RA3WeaponSet::STEP_REST;
+		ra3StepSlot(FALSE, entersDue, ra3Off14);
+		RA3WeaponSet::s_ra3StepGroup = RA3WeaponSet::STEP_ALL;
 	}
 	if (!byNumber)
 	{

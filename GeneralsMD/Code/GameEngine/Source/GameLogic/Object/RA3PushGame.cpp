@@ -27,6 +27,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Push.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -1647,7 +1648,7 @@ Bool goalAdjust23Nearest()
 	  path: stillMoving) or a quick path from obj to other (6AF940: clientSafeQuickDoesPathExist with obj's locomotors);
 	  code 2's last test (other+1232, or the levels again) holds;
 	- 75CE20: and other is obj's enemy (6FB8D0 == 0): a neutral or an ally is not crushed here.
-	Not mapped: 75CD30's first test (obj's status 205 with other's 206: yes at once), 75CE20's other+620 0x20 with its
+	(GGC_RA3_PUSH_CRUSH_OLD: canCrush has 75CD30's first test, obj's status 205 with other's 206, too.) Not mapped with it =1: that one, 75CE20's other+620 0x20 with its
 	template's +216 0x1000, 716770's zero cases (template +778, Object+0xB0 / +0x88 bits), the attribute modifiers
 	CRUSHER_LEVEL (24) / CRUSHABLE_LEVEL (26) that 716770 / 716800 add (no Red Alert 3 AttributeModifier has them:
 	GlobalData/AttributeModifier.xml); without an AI, obj crushes nothing here (no locomotors for the quick path).
@@ -1660,6 +1661,16 @@ Bool crushes( const Object *obj, const Object *other, Bool squishToo )
 	const Bool old = envOn( GGC_LOGIC_ENV("GGC_RA3_EXTRACRUSH_OLD") );
 	if (old || OpenCNCRules::ruleSetOf( obj ) != OpenCNCRules::RULESET_RA3)
 		return obj->canCrushOrSquish( const_cast<Object *>(other), squishToo ? TEST_CRUSH_OR_SQUISH : TEST_CRUSH_ONLY );
+	Bool can = FALSE;
+	const RA3ObjectExtension *its = envOn( GGC_LOGIC_ENV("GGC_RA3_PUSH_CRUSH_OLD") ) ? nullptr : RA3ObjectExtension::get( obj );
+	if (its != nullptr && !Sage::tiberiumGame() && its->canCrush( other, can ))
+	{
+		if (!can || (RA3WeaponStatuses::isOn( obj, "UNDER_RUSH_ATTACK" ) && RA3WeaponStatuses::isOn( other, "UNDER_FROZEN" )))
+			return can;
+		const AIUpdateInterface *his = obj->getAI();
+		return his != nullptr && ((stillMoving( obj ) && his->getPath() != nullptr) ||
+			RA3Pathfinder::get()->ra3QuickReach( "crushes", obj, his->getPathfindLocoProps(), obj->getPosition(), other->getPosition() ));
+	}
 	if (other->isContained())
 		return FALSE;
 	const UnsignedByte crusher = obj->getCrusherLevel();

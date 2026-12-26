@@ -209,6 +209,7 @@ RA3WeaponEffectNugget *RA3WeaponEffectNugget::create(const Sage::BinaryRA3Nugget
 			n->m_delay = 1;
 		n->m_delayFrames = spec.delayFrames;
 	}
+	n->m_damageSpeed = spec.damageSpeed;
 	n->bind(spec.effect);
 	return n;
 }
@@ -407,6 +408,7 @@ Bool RA3WeaponEffectNugget::takes(const RA3WeaponHitContext &hit, const Object *
 	if (hit.weapon != nullptr && ((!(antiOld != nullptr && antiOld[0] == '1') && !RA3DrawnShot::isOf(hit.weapon) && !antiMaskTakes(hit.weapon, victim)) ||
 			!weaponTakes(*hit.weapon, shooter, victim, hit.isForcedAttack)))
 		return FALSE;
+	const RA3DrawnShot::Asks asks(RA3DrawnShot::isOf(hit.weapon));
 	return legalAgainst(shooter, victim, hit.warheadDepth, hit.isForcedAttack);
 }
 
@@ -425,7 +427,7 @@ Bool RA3WeaponEffectNugget::takesPlace(const RA3WeaponHitContext &hit) const
 
 void RA3WeaponEffectNugget::land(const RA3WeaponHitContext &hit, Object *victim) const
 {
-	if (m_delay != 0)
+	if (m_delay != 0 || spreads())
 	{
 		queue(hit);
 		if (victim != nullptr)
@@ -525,6 +527,20 @@ Bool RA3WeaponEffectNugget::splits(const std::vector<const RA3WeaponEffectNugget
 	return warhead && other;
 }
 
+Bool &RA3WeaponEffectNugget::largeBlastSeen()
+{
+	static Bool s_seen = FALSE;
+	return s_seen;
+}
+
+/// each shot has a request of its own
+struct LargeBlastScope
+{
+	const Bool before;
+	LargeBlastScope() : before(RA3WeaponEffectNugget::largeBlastSeen()) { RA3WeaponEffectNugget::largeBlastSeen() = FALSE; }
+	~LargeBlastScope() { RA3WeaponEffectNugget::largeBlastSeen() = before; }
+};
+
 Bool RA3WeaponEffectNugget::runAll(const RA3WeaponTemplate *weapon, const std::vector<const RA3WeaponEffectNugget *> &nuggets, const SageFXList *impactFX,
 	const RA3WeaponHitContext &hit)
 {
@@ -541,6 +557,7 @@ Bool RA3WeaponEffectNugget::runAll(const RA3WeaponTemplate *weapon, const std::v
 	RA3WeaponHitContext at = hit;
 	Object *target = nullptr;
 	Coord3D where;
+	const LargeBlastScope blastScope;
 	const Bool own = landsOwn();
 	if (own)
 	{
@@ -616,7 +633,7 @@ void RA3WeaponEffectNugget::fireAll(const RA3WeaponTemplate *weapon, const std::
 
 void RA3WeaponEffectNugget::run(const RA3WeaponHitContext &hit) const
 {
-	if (m_delay != 0)
+	if (m_delay != 0 || spreads())
 	{
 		queue(hit);
 		return;
@@ -657,7 +674,7 @@ void RA3WeaponEffectNugget::queue(const RA3WeaponHitContext &hit) const
 	if (nuggetLog())
 		fprintf(stderr, "[nugget] frame %u delayed %s of %s: %u frames%s\n", TheGameLogic->getFrame(), getTypeName(), hit.weapon->getName().str(),
 			frames, frames == 0 ? " (at once)" : "");
-	if (frames == 0)
+	if (frames == 0 && !spreads())
 	{
 		if (hit.sourceID != INVALID_ID)
 			executeOnImpact(delayedHit(hit, &pos));
@@ -666,6 +683,28 @@ void RA3WeaponEffectNugget::queue(const RA3WeaponHitContext &hit) const
 	TheWeaponStore->setDelayedDamage(hit.weapon, &pos, TheGameLogic->getFrame() + frames, hit.sourceID, hit.primaryVictimID, *hit.bonus);
 	TheRA3WeaponStore->ra3SetLastDelayedNugget(this);
 	fixVictims(hit, pos);
+	if (spreads())
+		TheRA3WeaponStore->ra3SpreadLastRecord([&](const RA3FixedVictim &victim) { return spreadOf(hit, victim, frames); });
+}
+
+/// GGC_RA3_DAMAGE_SPEED_OLD=1: all at once. (It is by the records of their bodies: with one of the DELAY_RECORD switches at 1 too, all at once)
+Bool RA3WeaponEffectNugget::spreads() const
+{
+	return m_damageSpeed > 0.0f && fixesVictims() && delayRecordPhaseOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DAMAGE_SPEED_OLD"));
+}
+
+/** 75B330 (75B81A to 75B87B, E1 + E2): how many whole frames after `frames` its record is due: its way from the shooter through DamageSpeed is added
+	* to the frames of its delay. The original's oddity, kept: every other speed is made one of a frame first, this one is not, so 800 a second is 800
+	* a frame there, and all within 800 have it in the frame after the hit (78E360 deals no record in its own) */
+UnsignedInt RA3WeaponEffectNugget::spreadOf(const RA3WeaponHitContext &hit, const RA3FixedVictim &victim, UnsignedInt frames) const
+{
+	const Object *shooter = attackerOf(hit), *its = TheGameLogic->findObjectByID(victim.id);
+	if (shooter == nullptr || its == nullptr)
+		return 0;
+	Coord3D way = *its->getPosition();
+	way.sub(*shooter->getPosition());
+	const Real due = static_cast<Real>(frames) + way.length() / m_damageSpeed;
+	return static_cast<UnsignedInt>(due) - frames;
 }
 
 /// (DELAY_VICTIMS, DELAY_RECORD) whom the record just queued reaches, fixed now
@@ -1005,7 +1044,7 @@ Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victi
 		return TRUE;
 	if (source == nullptr)
 		return TRUE;
-	Real rx = at->x - source->getPosition()->x, ry = at->y - source->getPosition()->y;
+	Real rx = at->x - source->getPosition()->x, ry = at->y - source->getPosition()->y, rz = 0.0f;
 	if (fabs(rx) <= 1.19e-7f && fabs(ry) <= 1.19e-7f && aim != nullptr)
 	{
 		rx = aim->x - source->getPosition()->x;
@@ -1013,12 +1052,24 @@ Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victi
 	}
 	if (fabs(rx) <= 1.19e-7f && fabs(ry) <= 1.19e-7f)
 	{
-		const Coord3D *dir = source->getUnitDirectionVector2D();
-		rx = dir->x;
-		ry = dir->y;
+		// (7BE8D0, E1) his nose, as it points up or down. GGC_RA3_ARC_FRONT_OLD=1: flat
+		const char *frontOld = GGC_LOGIC_ENV("GGC_RA3_ARC_FRONT_OLD");
+		if (Sage::isRedAlert3Family() && !(frontOld != nullptr && frontOld[0] == '1'))
+		{
+			const Vector3 front = source->getTransformMatrix()->Get_X_Vector();
+			rx = front.X;
+			ry = front.Y;
+			rz = front.Z;
+		}
+		else
+		{
+			const Coord3D *dir = source->getUnitDirectionVector2D();
+			rx = dir->x;
+			ry = dir->y;
+		}
 	}
 	const Real dot = rx * vx + ry * vy;
-	const Real lengths = (Real)sqrt((rx * rx + ry * ry) * (vx * vx + vy * vy));
+	const Real lengths = (Real)sqrt((rx * rx + ry * ry + rz * rz) * (vx * vx + vy * vy));
 	const Bool inside = dot >= lengths * DETMATH_cosf(arc * PI / 180.0f);
 	return inside != inverted;
 }

@@ -2053,6 +2053,8 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 				nug.delayFrames = ra3NuggetTrunc(n.getFloat("DelayTimeSeconds"));
 			else if (n.isType("MetaImpactNugget"))
 				nug.delayFrames = ra3NuggetCeil(n.getFloat("ShockwaveDelaySeconds"));
+			if (n.isType("DamageNugget") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+				nug.damageSpeed = n.getFloat("DamageSpeed");
 			const bool never = nug.requiresUpgrade && nug.requiredUpgrades.empty();
 			binNuggets.push_back(std::move(nug));
 			if (never)
@@ -3015,6 +3017,8 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		const Asset *veteranFX = depth == 0 ? ref(t, "FireVeteranFX", "FXList") : nullptr;
 		if (veteranFX != nullptr)
 			item.ra3FireVeteranFX = fxList(*veteranFX);
+		if (const Asset *preAttackFX = depth == 0 ? ref(t, "PreAttackFX", "FXList") : nullptr)
+			item.ra3PreAttackFX = fxList(*preAttackFX);
 		const Asset *countsAs = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate");
 		if (countsAs != nullptr)
 			item.ra3CountsAsWeapon = weapon(*countsAs, depth + 1);
@@ -10340,7 +10344,10 @@ static void ra3TurretChooserLines(std::string &turret, const TokenObject &choose
 {
 	if (!chooser.valid())
 	{
-		if (emitDefaultDelay)
+		// (1.12: 8261F0, from the turret's constructor 8353F0; E1) without the element the turret has no chooser: it never looks for a target by itself.
+		// The defaults are those of an element that is there. GGC_RA3_TURRET_NO_CHOOSER_OLD=1: a chooser with the default delay
+		const char *noneOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_NO_CHOOSER_OLD");
+		if (emitDefaultDelay && (currentGame() != Game::RedAlert3 || (noneOld && noneOld[0] == '1')))
 			turret += "      RA3TurretIdleScanDelay = 0.8\n";
 		return;
 	}
@@ -10388,10 +10395,10 @@ static bool rauMultiTurretSlotsOn()
 	return !(compatOld && compatOld[0] == '1') && !(multiOld && multiOld[0] == '1');
 }
 
-// OpenCNC (Soviet Playtest-20 S4: retail 0x0080DF10 / 0x007E7BB0): base RA3 multi-turret objects (e.g. SovietAntiInfantryVehicle
-// Sickle with 3 WeaponSlotTurret entries whose TurretSettings omit child <TurretAITargetChooserData>, relying on XSD default
-// IdleScanDelay="0.8s" and ForceRotateObjectToMaintainFiringArc="false"). Gated to objects with >= 2 turret slots so single-turret
-// units keep identical scan timing. GGC_RA3_SICKLE_MULTITURRET_OLD=1 restores legacy single-turret behavior.
+// OpenCNC (Soviet Playtest-20 S4) base RA3 objects of two turret slots or more (the Sickle has three): their turrets' ForceRotateObjectToMaintainFiringArc
+// is read. It was also to give a turret without <TurretAITargetChooserData> the XSD's default IdleScanDelay, with 0x80DF10 and 0x7E7BB0 for it: neither
+// has to do with that (the middle of 80DE60, the turn; the middle of 7E5560, the list of the modules), and 1.12 does otherwise (ra3TurretChooserLines).
+// All three of the Sickle's have the element. GGC_RA3_SICKLE_MULTITURRET_OLD=1: as single-turret units
 static bool ra3BaseMultiTurretObjectOn(const std::vector<TokenObject> &weaponSetUpdates)
 {
 	if (currentGame() != Game::RedAlert3)
@@ -10701,6 +10708,13 @@ void Importer::ra3CreateFXBlock(std::string &s, const TokenObject &t)
 	}
 	if (!lines.empty())
 		s += "  UnitSpecificFX\n" + lines + "  End\n";
+}
+
+/// how long it counts as having fired lately (HasFiredRecentlyTime, 0x7183F0): Red Alert 3's and Uprising's. Out of object(), whose stack is full
+__declspec(noinline) static void importFiredRecently(const TokenObject &t, BinaryObjectItem &out)
+{
+	if (!structuredGame(currentGame()))
+		out.ra3FiredRecentlySec = t.getFloat("HasFiredRecentlyTime", 2.0f);
 }
 
 std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
@@ -15362,6 +15376,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	if (binOut)
 	{
 		appendModulesFromBlockText(*binOut, behaviors, 0);
+		importFiredRecently(t, *binOut);
 		if ((vehicle || infantry) && !structuredGame(currentGame()))
 		{
 			binOut->hasRA3ReinvisibilityDelay = true;
@@ -20187,6 +20202,10 @@ void Importer::collectGeometry(const TokenObject &t, const std::string &id, Bina
 	// CONTACT_POINTS (98C300, E1): each shape's points by its ContactPointGeneration, active or not, at 0.8 of its radii: VEHICLE the four
 	// corners at half its height and the first again; STRUCTURE the corners at 0.8 of its height and at its foot, by turns; INFANTRY at 0.1 and
 	// 0.9 of its height; SQUAD_MEMBER at half of it. Then the data's own ContactPoints. Before (=1), Uprising's and the others': one a shape
+	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+		for (const TokenObject &own : geo.list("ContactPoint"))
+			if (const uint32_t off = own.offset("Pos"))
+				bin.ra3HighestOwnPoint = std::max(bin.ra3HighestOwnPoint, own.floatAt(off + 8));
 	const char *pointsOld = GGC_LOGIC_ENV("GGC_RA3_CONTACT_POINTS_OLD");
 	const bool ownPoints = currentGame() == Game::RedAlert3 && !(pointsOld != nullptr && pointsOld[0] == '1');
 	if (ownPoints)

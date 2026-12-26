@@ -218,7 +218,8 @@ public:
 	/// OpenCNC (P-B PF-08, SPOT20; IDA round 33 R33-11, r33_results_C.md section 2.5, E3) 813540's cell test on Red Alert 3's
 	/// 20-unit cells for the attack spot (RA3FsmTable.cpp: 82B560 / 82B7D0): the cell through 696FC0's gate, obj's footprint
 	/// there (6AC440 -> 6A6E40 -> 69FCF0's cell types); L: 1 the ground, 2..15 a bridge's layer
-	Bool ra3Spot20Fits( const Object *obj, Int X, Int Y, Int L ) const;
+	/// noClaims: (7F4310, an ability's place) nobody's place looked at
+	Bool ra3Spot20Fits( const Object *obj, Int X, Int Y, Int L, Bool noClaims = FALSE ) const;
 	/// (the same) the cell's place (Point_times20 / 68D0F0: an odd footprint the centre, an even 20X + 1) at the layer's height
 	Coord3D ra3Spot20Point( const Object *obj, Int X, Int Y, Int L ) const;
 	Bool ra3Spot20Cells() const { return !m_ra3Cells.empty(); }
@@ -252,7 +253,7 @@ public:
 	Bool ra3SurfacesReach( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore ) const;
 	Int ra3SurfacesCode( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore ) const;	///< the same, 6AF3A0's own answer
 	/// 6B2890: the same, to a place round there from which one fires, inner or else outer away
-	Int ra3FireCode( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore, Real inner, Real outer ) const;
+	Int ra3FireCode( const Object *unit, UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore, Real inner, Real outer ) const;
 	static Bool ra3IsSurfaceClass( UnsignedInt surfaces ) { return surfaces != 0 && ra3ZoneClassMask( surfaces ) != -1; }	///< 688D80
 	virtual void changeBridgeState( PathfindLayerEnum layer, Bool repaired ) override { }	///< (a bridge's cells are its layer's own, 694DE0)
 	/// 690C20: nobody else stands in the footprint or has its place there (the end of a partial path)
@@ -331,7 +332,7 @@ public:
 	static Int ra3FootprintN( const Object *obj );
 	static void ra3Box( Int n, const Coord3D &pos, Int &x0, Int &y0 );
 	Bool ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLayerEnum layer, UnsignedInt flags, Bool movingToo,
-		RA3CellCtx &ctx );
+		RA3CellCtx &ctx, ObjectID *lastSeen = nullptr );	///< lastSeen: (69BBF0's last argument) the unit just looked at, not again in the box's next cell
 	Bool ra3LineQuery( const Object *obj, const Coord3D &from, const Coord3D &to, UnsignedInt flags, Bool optimizer,
 		Bool *passedFriends, Bool firstCellExempt = FALSE );
 	Bool ra3BandHasStandingFriends( const Object *obj, Path *path );
@@ -496,8 +497,8 @@ public:
 	/// The skirmish AI's micromanager's walls test (8A4CB0)
 	Int ra3FindChainCode( const Object *obj, const Coord3D &from, const Coord3D &to ) const
 	 { return ra3PointFindChain( obj, from, to, nullptr, INVALID_ID ); }
-	/// 6AFAE0: can obj get to an object, whose own cells it may not stand on. 6AF3A0's codes, and 3 from one of those cells. Only for
-	/// an object that takes nobody in: the original asks for the place its contain takes obj in at first (+324: not read yet)
+	/// 6AFAE0: can obj get to an object, whose own cells it may not stand on. 6AF3A0's codes, and 3 from one of those cells. (One that takes obj in is
+	/// asked for the place where, its contain's +324, 6E88A0: its own place, as here; a SHIP's the shore's, and none takes others in)
 	Int ra3ObjectFindChain( const Object *obj, const Object *target, ObjectID ignore = INVALID_ID ) const;
 	/// 6AFFC0: that, then 68B050
 	Bool ra3ObjectReach( const Object *obj, const Object *target, ObjectID ignore = INVALID_ID ) const
@@ -517,7 +518,9 @@ public:
 	/// frame: unless GGC_RA3_ROUTE_RESUME_OLD=1 (E4's, no ring 1, asked for at once through the queue; on by default in a
 	/// rules-4 game since the four-switch package B: ra3FourDefaultOld)
 	static Bool ra3Ring1On();
-	void ra3PushRing1( ObjectID id );
+	Bool ra3PushRing1( ObjectID id );	///< (692830) it is in it; FALSE: full
+	/// (698960 -> 6D9200) a path about to run out waits in that ring too. GGC_RA3_EXTEND_RING_OLD=1: a request of the queue, as before
+	static Bool ra3ExtendRingOn();
 	Bool ra3InRing1( ObjectID id ) const;
 	/// OpenCNC (e5_r29; r29 A 29.1.3, 6B26E0 / 6988B0) GGC_RA3_G20_COMPLETE_OLD (=1 / anything but 0 the way before, a 20-unit
 	/// partial path complete when it ends within 40 of the unit, P0-5's rule, with E4's safety net; =0 6B26E0 / 6988B0's
@@ -632,7 +635,8 @@ public:
 		UnsignedInt ra3SurfOverride = 0 );
 	Bool ra3G20Line( const Object *obj, const Coord3D &a, const Coord3D &b, Bool anySuccess, Bool pinchCheck,
 		LocomotorSurfaceTypeMask surfaces, Bool *allyPassed, Int L = 1,
-		UnsignedInt flags = RA3Q_TERRAIN | RA3Q_LAYER | RA3Q_ENEMY | RA3Q_FRIEND_PRIO );
+		UnsignedInt flags = RA3Q_TERRAIN | RA3Q_LAYER | RA3Q_ENEMY | RA3Q_FRIEND_PRIO,
+		Int moving = -1, Bool road = TRUE, UnsignedInt ra3Mask = 0 );	///< moving: 1 / 0, -1 as the request has it; road: (68B140's +92); ra3Mask: 0 the unit's own
 	Int ra3G20GateC( const RA3Cell *c, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3Surfaces = 0 ) const;
 	Bool ra3LayersActive() const { return m_ra3LayersBuilt && m_ra3MaxL >= 2; }
 	Path *ra3SearchOut( const Object *obj, RA3SearchEnd &end, Bool toCorner );

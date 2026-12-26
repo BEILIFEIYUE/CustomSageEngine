@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 #include <vector>
@@ -40,7 +41,7 @@ public:
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
-class RA3NotifyWhenAttackingBehavior : public UpdateModule
+class RA3NotifyWhenAttackingBehavior : public UpdateModule, public CreateModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3NotifyWhenAttackingBehavior, "RA3NotifyWhenAttackingBehavior" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3NotifyWhenAttackingBehavior, RA3NotifyWhenAttackingBehaviorModuleData )
@@ -51,7 +52,13 @@ public:
 	/// (76E690 -> 72CD70) its object is ordered to attack: its friends told as it stands (m_notifyOn), at once
 	static void onAttackOrder( Object *obj );
 
+	static Int getInterfaceMask() { return MODULEINTERFACE_UPDATE | MODULEINTERFACE_CREATE; }
+	virtual CreateModuleInterface *getCreate() override { return this; }
+
 	virtual void onObjectCreated() override;
+	virtual void onCreate() override {}
+	virtual void onBuildComplete() override;		///< (77C540)
+	virtual Bool shouldDoOnBuildComplete() const override { return !m_built; }
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
@@ -59,10 +66,16 @@ private:
 	Bool notifies() const;
 	void notifyStep();
 	void notifyFriends(Bool on);
-	std::vector<Object *> linkedBuildings() const;
+	std::vector<Object *> linkedBuildings();
+	std::vector<Object *> buildingsNear() const;
+	void makeLinks();
+	Bool takeLink( ObjectID other );		///< (762250) FALSE: it has it
 	void linkBuildings(Bool on);
 	void notifyBuildings();
 
 	Bool m_notifyOn = FALSE;
 	Int m_notifyCount = 0;
+	Bool m_built = FALSE;
+	Bool m_linksMade = FALSE;
+	std::vector<ObjectID> m_links;		///< (+48) the buildings linked to it, in the order they were
 };

@@ -209,9 +209,26 @@ static Bool crushesAnew()
 	return !Sage::isUprisingData() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CRUSH_REVENGE_OLD") );
 }
 
-/// (75CE20 -> 75CD30 with 2, then 78E220, E1) it may crush me, is on its way or could get here, and is fast enough for it
+/** (75CE20 -> 75CD30 with 2, then 78E220, E1) a rush over one that is frozen; else neither ENCLOSED nor INSIDE_GARRISON, its level above mine (716770, 716800), on
+	* its way with a path or a quick one to me (755BD0, 6AF940). Then in either case my enemy, unless I am a VEHICLE without a crew; and fast enough.
+	* GGC_RA3_CRUSHED_BY_OLD=1: by the crusher's own rule (its own side's too when it crushes those), and at a rush whoever it is */
 static Bool isCrushedBy( Object *me, Object *it )
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSHED_BY_OLD");
+	if (!(old != nullptr && old[0] == '1'))
+	{
+		if (!RA3WeaponStatuses::isOn( it, "UNDER_RUSH_ATTACK" ) || !RA3WeaponStatuses::isOn( me, "UNDER_FROZEN" ))
+		{
+			const UnsignedByte level = it->getCrusherLevel();
+			if (RA3WeaponStatuses::isOn( me, "ENCLOSED" ) || RA3WeaponStatuses::isOn( me, "INSIDE_GARRISON" ) || level == 0 || me->getCrushableLevel() >= level)
+				return FALSE;
+			const AIUpdateInterface *ai = it->getAI();
+			if (ai == nullptr || (!( RA3Push::stillMoving( it, FALSE ) && ai->getPath() != nullptr ) &&
+				!RA3Pathfinder::get()->ra3QuickReach( "RA3FireWeaponCollide", it, ai->getPathfindLocoProps(), it->getPosition(), me->getPosition() )))
+				return FALSE;
+		}
+		return ((me->isDisabledByType( DISABLED_UNMANNED ) && me->isKindOf( KINDOF_VEHICLE )) || it->getRelationship( me ) == ENEMIES) && RA3Crush::fastEnough( it );
+	}
 	if (!RA3WeaponStatuses::isOn( it, "UNDER_RUSH_ATTACK" ) || !RA3WeaponStatuses::isOn( me, "UNDER_FROZEN" ))
 	{
 		if (RA3WeaponStatuses::isOn( me, "ENCLOSED" ) || RA3WeaponStatuses::isOn( me, "INSIDE_GARRISON" ) || RA3Crush::statusForbids( it, me ) ||
@@ -236,13 +253,13 @@ Bool RA3FireWeaponCollide::rauGrinderCollideOn()
 /** OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48 / MCA-7 / PPW-16; 7A3350, E1; the data E2) an object's own
 	FireWeaponCollide (the balloon bomb's: JapanBalloonBombSuicideWeapon, FireOnce, DESTROY_SELF_ON_COLLIDE DO_NOT_COLLIDE_WITH_PRODUCER,
 	OWNER_POSITION) in the collision's callback: only with an object (a collision with the ground has none: never); TARGET_MUST_BE_MOVING
-	(RA3MustBeMoving): the other's speed above 0.1 (STAND-IN: ours a logic frame's, the original's unit E0; no data has it);
+	(RA3MustBeMoving): the other's speed above 0.1 (its locomotor's +56, the number the mover keeps: ra3LocomotorCurrentSpeed; no data has it);
 	DO_NOT_COLLIDE_WITH_PRODUCER: not its producer (+0xE4); vt+88: its RequiredStatus / ForbiddenStatus, FireOnce once fired; the
-	weapon's readiness (747260: STAND-IN, ours a temporary weapon, always ready); then its weapon fired as this object (790D80), at
-	once: at the other (TARGET_OBJECT), at the other's place (TARGET_POSITION) or at its own (OWNER_POSITION); fired (+0x20);
+	weapon at the other (747260: mayFireAt; its last argument 1: the clip is not asked about), its clip filled (719BF0) and its weapon, one of its own
+	whose machine nothing moves, fired as this object (790D80), so always ready as a temporary one is; at once: at the other (TARGET_OBJECT), at the other's place (TARGET_POSITION) or at its own (OWNER_POSITION); fired (+0x20);
 	DESTROY_SELF_ON_COLLIDE: kill(NORMAL) (ours not when its weapon has killed it already: the balloon's suicide weapon kills it
-	SUICIDED, OnlyKillOwnerWhenTriggered). No relationship test (the original has none). STAND-IN: which pairs collide (our
-	partition's; the original's E0), a dead one or a projectile as the other left out (the HEAD's way) */
+	SUICIDED, OnlyKillOwnerWhenTriggered). No relationship test (the original has none). Which pairs collide is not asked here: the contacts of
+	RA3ContactManager (7B78D0), dead ones and projectiles as the others */
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 {

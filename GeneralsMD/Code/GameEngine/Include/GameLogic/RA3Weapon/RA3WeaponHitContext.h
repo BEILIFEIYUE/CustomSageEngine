@@ -128,6 +128,18 @@ public:
 	explicit RA3DrawnShot( const RA3WeaponTemplate *weapon ) : m_outer( s_weapon ) { s_weapon = weapon; }
 	~RA3DrawnShot() { s_weapon = m_outer; }
 	static Bool isOf( const RA3WeaponTemplate *weapon );
+	/// DRAWN_WARHEAD (79C3D0, E1 + E2) while such a weapon asks whom it may fire at, its warhead's AntiMask is not asked either.
+	/// GGC_RA3_DRAWN_WARHEAD_OLD=1: it is, so a missile for planes alone never left for the armor that drew it
+	class Asks
+	{
+	public:
+		explicit Asks( Bool drawn ) : m_was( s_asks ) { s_asks = drawn; }
+		~Asks() { s_asks = m_was; }
+		static Bool now();
+	private:
+		const Bool m_was;
+		static Bool s_asks;
+	};
 private:
 	const RA3WeaponTemplate *m_outer;
 	static const RA3WeaponTemplate *s_weapon;

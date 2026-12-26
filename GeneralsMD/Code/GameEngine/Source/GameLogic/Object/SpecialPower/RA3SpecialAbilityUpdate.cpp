@@ -1993,7 +1993,7 @@ Bool RA3SpecialAbilityUpdate::ra3ApproachSpot( const Coord3D &aim, Coord3D &spot
 			why = "off the map";
 			break;
 		}
-		if (!pathfinder->ra3Spot20Fits(obj, x, y, L))
+		if (!pathfinder->ra3Spot20Fits(obj, x, y, L, TRUE))	// (7F4310: 6A6E40's last argument 1)
 		{
 			why = "a cell it may not stand on";
 			break;

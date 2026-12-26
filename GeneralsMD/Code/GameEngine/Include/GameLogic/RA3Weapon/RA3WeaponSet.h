@@ -119,7 +119,7 @@ private:
 	Bool											m_hasDamageWeapon;
 	// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0's remembered weapon (the slot's +24: -1 = its 5, none), the AI's current weapon
 	// to put back after the fire round and the one picked for it (-1: none). Not in the CRC. (E253 12-14, E240-D5) the remembered one saved by
-	// version 4 (a rules-4 game with WEAPON_CACHE or MAGNET_MARK_WEAPON on; else not saved, the HEAD's STAND-IN)
+	// version 4 and up: every saved game
 	Int m_ra3IlMem = -1;
 	Int m_ra3IlRestore = -1;
 	Int m_ra3IlPicked = -1;
@@ -140,6 +140,7 @@ private:
 	Coord3D m_ra3HandedPlace = { 0.0f, 0.0f, 0.0f };
 	UnsignedInt m_ra3HandedSeen = 0;		///< the updates since
 	Bool m_ra3Runs = FALSE;					///< ra3RunWeapons runs it
+	const RA3Weapon *m_ra3InUse[RA3_WEAPONSLOT_COUNT] = {};		///< each slot's at its last step (+20; only compared; not saved)
 	ObjectID m_ra3ChosenFor = INVALID_ID;
 	const RA3WeaponTemplateSet *m_ra3ChosenIn = nullptr;
 	Bool m_ra3ChosenFound = FALSE;
@@ -153,7 +154,10 @@ private:
 	const RA3WeaponTemplateSet *takeSet(const WeaponTemplateSet *set);
 	static void evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet &outSet);
 
-	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;
+	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;		///< (RA3WeaponSetOld.inl, as the three below)
+	CanAttackResult ableAgainstOld( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const;
+	Bool lockWeaponOld( WeaponSlotType weaponSlot, WeaponLockType lockType );
+	Bool chooseBestOld( const Object *obj, const Object *victim, WeaponChoiceCriteria criteria, CommandSourceType cmdSource );
 	CanAttackResult ra3AbleAgainst( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const;	///< (79A620) the best any of its weapons, or its riders, can do
 
 protected:
@@ -184,6 +188,19 @@ public:
 	void ra3HandShot( const Object *owner, WeaponSlotType slot, ObjectID victim, const Coord3D &place );
 	void ra3TakeShotBack();
 	Bool ra3HasShotHanded() const { return m_ra3Handed; }
+	/// SHOT_GOES: the shot handed to it asked for once its slot's weapons have stepped, till that shot is gone; a shot asked for of any weapon
+	void ra3HandedAsks( Object *owner );
+	Bool ra3AnyAsked() const;
+	/// (7AD200, E1) a slot that takes another weapon in use: the one before is no more asked for
+	void ra3NoteInUse( Int group );
+	/// CHOICE_FIRST (7AD200: 79B8D0 after 75A070, before the machines; E1): what the slot takes for the target it has now, the slot in hand too
+	void ra3ChooseFirst( const Object *owner, Int group );
+	/// CHOICE_NONE (712FE0): each slot (or that one) that has just been left without a target. After its weapons have looked (ra3ReacquireStep)
+	void ra3ChoiceWithout( const Object *owner, Int onlyGroup = -1 );
+	/// PARKED_IN_SLOT (7AD200, E1): a parked weapon steps with the others of its slot
+	Bool ra3StepTakesParked( const Object *owner, RA3Weapon *weapon ) const;
+	WeaponLockType ra3LockNow() const { return m_curWeaponLockedStatus; }
+	void ra3LockAs( WeaponLockType lock ) { m_curWeaponLockedStatus = lock; }
 	static void ra3RunHandedShots();	///< each frame, after the objects' updates
 	static void ra3ListHandedShots( Object *first );	///< the list anew, of the objects from that one on (nullptr: empty)
 	static const RA3WeaponSet *cast(const WeaponSet *s) { return cast(const_cast<WeaponSet *>(s)); }
@@ -250,6 +267,13 @@ public:
 	Int ra3GroupInHand() const;
 	Int ra3SlotIdOfGroup(Int group) const;
 	static Int s_ra3OnlyGroup;		///< fireIndependentWeapons: that group alone (-1: all but the one in hand)
+	/// SLOT_BY_SLOT (7AD200, E1): the group whose weapons the steps before a shot are for. ALL: every weapon's; REST: those of no group, the parked ones
+	/// and what is done once
+	enum { STEP_ALL = -1, STEP_REST = RA3_WEAPONSLOT_COUNT };
+	static Int s_ra3StepGroup;
+	Bool ra3StepTakes(Int slot) const;
+	static Bool ra3StepEnds() { return s_ra3StepGroup == STEP_ALL || s_ra3StepGroup == STEP_REST; }
+	Bool ra3HasGroup(Int group) const;
 private:
 	Bool ra3AskHanded( Object *owner, Object *victim );
 	/// (7AD200, E1) every slot but the one in hand, or the one slot of s_ra3OnlySlotTurret: at the object, or at the place
@@ -262,8 +286,12 @@ private:
 		ObjectID target = INVALID_ID;
 		Coord3D place = { 0.0f, 0.0f, 0.0f };
 		Int slot = -1;
+		UnsignedInt at = ~0u;		///< the update ra3ChooseFirst asked in: one draw in it
 	};
 	SlotChoice m_ra3SlotChoice[RA3_WEAPONSLOT_COUNT];
+	UnsignedInt m_ra3HadTarget = 0;		///< the slots (a bit each) with a target at their last look (not saved)
+	void fireOthersOld( Object *source, Object *victim );				///< (RA3WeaponSetOld.inl)
+	void fireOthersOld( Object *source, const Coord3D *pos );
 public:
 	static Bool ra3EverySlotOn();
 	Bool ra3OnlyEmpty( AbleToAttackType attackType, const Object *source, const Object *victim ) const;	///< (759420's 1) of an INVALID_SHOT: it could, were a clip not empty just now
@@ -309,6 +337,7 @@ public:
 	virtual UnsignedInt getMostPercentReadyToFireAnyWeapon() const override;
 	virtual UnsignedInt getNthCommandSourceMask( WeaponSlotType n ) const override { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getNthCommandSourceMask( n ) : 0; }
 
+	/// Red Alert 3 has no weapon lock (RA3WeaponSet.cpp, WEAPON_LOCK): the first says whether there is a weapon there, the second does nothing
 	virtual Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType ) override;
 	virtual void releaseWeaponLock(WeaponLockType lockType) override;
 	virtual Bool isSharedReloadTime() const override;

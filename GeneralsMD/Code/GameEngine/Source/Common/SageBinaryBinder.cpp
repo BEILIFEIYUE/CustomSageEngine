@@ -4494,6 +4494,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			gameObject.m_visionInfo.m_scanMultiplier = iniQuantizeNum(item.ra3VisionScanMultiplier);
 		if (item.hasRA3ReinvisibilityDelay)
 			gameObject.m_reinvisibilityDelay = iniQuantizeNum(item.ra3ReinvisibilityDelay);
+		gameObject.m_firedRecentlyTime = item.ra3FiredRecentlySec;
 
 		// 7. ArmorSets, RA3WeaponSlots, WeaponSets
 		if (!item.armorSets.empty())
@@ -6358,6 +6359,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					shapes);
 			}
 		}
+		gameObject.m_geometryInfo.m_highestOwnPoint = iniQuantizeNum(item.ra3HighestOwnPoint);
 		for (const Sage::BinaryObjectItem::ContactPt &cp : item.ra3ContactPoints)
 		{
 			Coord3D pt;

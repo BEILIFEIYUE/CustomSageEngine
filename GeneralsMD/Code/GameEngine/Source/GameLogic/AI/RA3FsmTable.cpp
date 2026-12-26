@@ -2521,11 +2521,12 @@ static Bool propOutOfReach( const Object *obj, const Object *victim )
 	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_PROP_DOME_OLD") ) && isProp( victim ) && !isProp( obj );
 }
 
-/// 7FDA30 (E1 + E2): out of the owner's reach, for it is inside something, or shut in (status 64 ENCLOSED), or the two are in different domes' zones
+/// 7FDA30 (E1 + E2): out of the owner's reach, for it is inside something (but for the one he was told to attach to, 6DE1B0), or shut in (status 64 ENCLOSED), or the two are in different domes' zones
 static Bool victimShutAway( const Object *obj, const Object *victim )
 {
 	static const Int enclosed = ra3Status( "ENCLOSED" );
-	return victim->getContainedBy() != nullptr || ( enclosed >= 0 && RA3WeaponStatuses::isOn( victim, enclosed ) ) ||
+	return ( victim->getContainedBy() != nullptr && !RA3AttachUpdate::ra3ToldToTake( obj, victim ) ) ||
+		( enclosed >= 0 && RA3WeaponStatuses::isOn( victim, enclosed ) ) ||
 		RA3EncloseUpdate::zoneOf( obj ) != RA3EncloseUpdate::zoneOf( victim ) || propOutOfReach( obj, victim );
 }
 
@@ -3236,6 +3237,12 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	if ( RA3Weapon::orNone(weapon).ra3InterleaveHolds( obj ) )
 		return;
 	RA3Weapon::orNone(weapon).ra3NoteRequest();	// (round 24 D 24.7 (a): 759DF0 held, in any weapon state)
+	// SHOT_GOES (7AD200, E1): all it does is ask; the weapon's next step fires it (RA3Weapon::ra3ReadyStep)
+	if ( RA3AIUpdateInterface::of( obj ) != nullptr && RA3AIUpdateInterface::of( obj )->ra3ShotsGo() )
+	{
+		RA3Weapon::orNone(weapon).ra3Ask( victim, pos );
+		return;
+	}
 	if ( weapon->getStatus() != READY_TO_FIRE )
 		return;
 	// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: 7AD200 sets the request after the machines, E1) an interleaved slot's
@@ -4291,8 +4298,8 @@ ObjectID losSlaverOf( const Object *o )
 ///   - a wall: not when the owner is off the ground or the wall UNPACKING (status 162); a target off the ground -> not; an owner
 ///     neither CAN_SHOOT_OVER_WALLS nor in the air (with a target) -> blocked, the wall the blocker (the only place it is written);
 ///     over it: not when the target is farther from the cell's corner (flat; the corner (10 x, 10 y) of ours, not the centre: as
-///     the original's) than the owner, nor when the target's top is above the wall's (target z + its top: STAND-IN for its +0x190;
-///     the wall's z + its top), else blocked; no target: over, a weapon without the flag -> not when the place is farther than the
+///     the original's) than the owner, nor when the target's highest contact point (its +0x190, 98C300; GGC_RA3_WALL_AIM_TOP_OLD=1: its top,
+///     as before) is above the wall's top, else blocked; no target: over, a weapon without the flag -> not when the place is farther than the
 ///     owner from the corner (3D, the corner's z 0), else blocked
 /// (21e) the cells of the original (RA3PathGrid) are its print map itself: ViewCell20; ViewCell10 is GGC_RA3_VIEW_GRID_OLD=1's
 struct ViewCell10
@@ -4319,6 +4326,16 @@ struct ViewCell20
 	ObjectID targetOwner() const { return target != nullptr ? target->owner : INVALID_ID; }
 	Int unit() const { return 20; }
 };
+/// (its +0x190 = its geometry's +128) how high over its place it is seen: 0.67 of its top, or a higher contact point of the data's
+Real losHighestPoint( const Object *o )
+{
+	const Real top = losGeomTop( o );
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_WALL_AIM_TOP_OLD");
+	if ( Sage::tiberiumGame() || ( v != nullptr && v[0] == '1' ) )
+		return top;
+	return RA3GeometryInfo::of( o->getTemplate() ).getHighestContactPoint( top );
+}
+
 template <class C> Int wallCellRule697930( const C &cell, WallLine *d )
 {
 	if ( d->skip > 0 )
@@ -4396,7 +4413,7 @@ template <class C> Int wallCellRule697930( const C &cell, WallLine *d )
 		const Coord3D &t = *d->victim->getPosition();
 		if ( ( t.x - cx ) * ( t.x - cx ) + ( t.y - cy ) * ( t.y - cy ) > ( o.x - cx ) * ( o.x - cx ) + ( o.y - cy ) * ( o.y - cy ) )
 			return 0;
-		if ( t.z + losGeomTop( d->victim ) > b->getPosition()->z + losGeomTop( b ) )
+		if ( t.z + losHighestPoint( d->victim ) > b->getPosition()->z + losGeomTop( b ) )
 			return 0;
 		return 1;
 	}
@@ -4629,6 +4646,10 @@ Bool killBlockerQuicker( Object *obj, Object *blocker )
 		const BodyModuleInterface *own = obj->getBodyModule();
 		// (743C70, E1: a whole one's, whatever has befallen it) GGC_RA3_KILL_QUICKER_SPEED_OLD=1: as it is damaged
 		speed = loco->getMaxSpeedForCondition( own && !stateOf112( GGC_LOGIC_ENV("GGC_RA3_KILL_QUICKER_SPEED_OLD") ) ? own->getDamageState() : BODY_PRISTINE );
+		// (743C70, E1: the locomotor's Speed as it is written, a second's, of which 75C8C0 takes 1/15; no modifier, no cap. The time below is in frames: the
+		// original's own error, so it seldom shoots its way through) GGC_RA3_KILL_QUICKER_SECOND_OLD=1: a frame's
+		if ( stateOf112( GGC_LOGIC_ENV("GGC_RA3_KILL_QUICKER_SECOND_OLD") ) )
+			speed = loco->ra3BaseSpeed() * LOGICFRAMES_PER_SECOND;
 	}
 	return walk / ( speed * speed ) > time;
 }
@@ -5001,8 +5022,7 @@ RA3AimFireState::~RA3AimFireState() { }
 /// machine's point; update 7F49B0, the child's only; cleanup 7F6D30, then status 157 off or 70D440 / 6D9320: ours 157
 /// off; no conditions in 8233C0). The enter: no goal object -> failure; the child (vt+80: 8038F0 -> 8036B0 MoveToAttackObjectStateMachine;
 /// the point's 803AF0 -> 803970) gets the goal object and its position, its angle none (Goal_setPoint, FLT_MAX), and
-/// starts. Gaps: 7F6B40's team-path branch (the target template's +224 0x2 with the owner's KindOf bits: 6D96F0 and
-/// FollowTeamPath_Op's point), the child's +124 (the owner template's +226 0x1) and the weapon's bit 6 (6D96F0). The
+/// starts. A bridge's gatehouse: goesIntoGatehouse. Gaps: the child's +124 (the owner template's +226 0x1) and the weapon's bit 6 (6D96F0). The
 /// update: no goal object -> failure; the child's step; status 115 (MATCH_TARGETS_SPEED) off, then on when the weapon
 /// could hit it now (6DC3B0, not circling (AI vt+592), Slot_match52 / 8044E0 with the lead point) and the target runs
 /// away (80DB80; round 21 A item 10, E1): ours the current weapon's range and targetRunsAway; the child's result. No
@@ -5039,6 +5059,19 @@ static Bool attackMayNotChase( Object *obj, Object *target )
 	return ai->getLastCommandSource() == CMD_FROM_AI && !ai->isAllowedToChase() && !weapon->isContactWeapon();
 }
 
+static Coord3D entryPointOf( const Object *goal );	// (6FDB80, below)
+/// (7F6B40, E1; the kinds by the table 0xBD64D8, E2) a COMMANDO that can place charges, no SNIPER, sent at a bridge's gatehouse goes into it: its child goes to
+/// the building's middle and not to an object, and the building is not in its way. GGC_RA3_GATEHOUSE_APPROACH_OLD=1: to the object's place, as before
+static Bool goesIntoGatehouse( const Object *obj, const Object *target )
+{
+	static const Int gatehouse = RA3GameObjectTemplate::kindOfBit( "BRIDGE_GATEHOUSE" );
+	if ( obj == nullptr || target == nullptr || !RA3GameObjectTemplate::of( target->getTemplate() ).hasKindOfBit( gatehouse ) )
+		return FALSE;
+	const RA3GameObjectTemplate &mine = RA3GameObjectTemplate::of( obj->getTemplate() );
+	return mine.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_COMMANDO ) && mine.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CAN_PLACE_CHARGE )
+		&& !mine.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_SNIPER ) && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV( "GGC_RA3_GATEHOUSE_APPROACH_OLD" ) );
+}
+
 class RA3MoveToAttackState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToAttackState, "RA3MoveToAttackState" )
@@ -5059,6 +5092,8 @@ public:
 				if ( AIUpdateInterface *ai = obj->getAI() )
 					ai->ignoreObstacle( goalOf( this ) );
 		}
+		if ( !isPosition() && getMachineOwner()->getAI() != nullptr && goesIntoGatehouse( getMachineOwner(), goalOf( this ) ) )
+			getMachineOwner()->getAI()->ignoreObstacle( goalOf( this ) );	// (6D96F0)
 		return enterChild();
 	}
 	virtual StateReturnType update() override
@@ -5087,6 +5122,8 @@ public:
 		releaseChild();
 		if ( AIUpdateInterface *ai = obj->getAI() )
 		{
+			if ( !isPosition() && goesIntoGatehouse( obj, goalOf( this ) ) )
+				ai->ignoreObstacle( nullptr );	// (803920: 6D96F0 with 0)
 			if ( !isPosition() && RA3WeaponTemplate::ra3TargetObstacleOn() )
 			{
 				const Weapon *w = obj->getCurrentWeapon();
@@ -5119,6 +5156,13 @@ protected:
 			return;
 		}
 		Object *target = goalOf( this );
+		if ( goesIntoGatehouse( getMachineOwner(), target ) )
+		{
+			const Coord3D middle = entryPointOf( target );
+			child->setGoalObject( nullptr );
+			child->setGoalPoint( &middle, FLT_MAX );
+			return;
+		}
 		child->setGoalObject( target );
 		if ( target )
 			child->setGoalPoint( target->getPosition(), FLT_MAX );
@@ -13330,6 +13374,13 @@ Bool weaponsReachFrom( const Object *obj, const Weapon *weapon, const Coord3D &f
 	return weaponPointAntiTakes( weapon, &at ) && pointInRange( weapon, obj, &from, &at );
 }
 
+/// 813A40 with a slot's number (E1): that slot's weapon alone, and its riders'
+Bool weaponReachesNow( const Object *obj, const Weapon *weapon, const Object *target )
+{
+	const Coord3D &here = *obj->getPosition();
+	return weapon != nullptr && weaponAntiTakes( weapon, target ) && objectInRange( weapon, obj, &here, target ) && ridersReach( obj, here, target, nullptr );
+}
+
 /// 813A40, 813A70 (E1): 804620 from where it is, at an object. As before (GGC_RA3_SPOT_ANY_SLOT_OLD=1): any weapon it has, whatever its masks
 Bool weaponsReachNow( const Object *obj, const Object *target )
 {
@@ -13370,6 +13421,12 @@ namespace RA3FireRound
 void heldRequest( Object *obj, Object *victim, const Coord3D *pos = nullptr )
 {
 	weaponSetFire( obj, victim, pos, FALSE );
+}
+
+/// 7F7A40, which 79BDE0 asks of a place too (RA3Weapon::ra3ReadyStep)
+Bool placeSeen( const Object *obj, const Weapon *weapon, const Coord3D *pos )
+{
+	return placeInView( obj, weapon, pos );
 }
 
 /// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) weaponSetFire's second half from the fire round (RA3AIUpdateInterface::ra3RunFireRound)

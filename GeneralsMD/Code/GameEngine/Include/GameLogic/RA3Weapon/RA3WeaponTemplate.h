@@ -24,6 +24,7 @@
 
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
+#include <functional>
 
 class SageFXList;
 class RA3Weapon;
@@ -125,7 +126,7 @@ public:
 		const WeaponBonus& bonus
 	) const override;
 	/// the Effect blocks (SageWeaponEffects.cpp) of a weapon without RA3 nuggets; none: its standard damage
-	virtual void applyEffects(const struct WeaponHit &hit) const override;
+	virtual void applyEffects(const struct WeaponHit &hit) const override {}		///< none: its nuggets (applyNuggets) are all it does
 	/// WeaponCollideType's bits
 	enum RA3CollideBits CPP_11(: Int)
 	{
@@ -148,7 +149,8 @@ public:
 		const Object* thingWeCollidedWith,
 		ObjectID intendedVictimID	// could be INVALID_ID for a position-shot
 	) const override;
-	virtual void dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const override;
+	virtual void dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const override {}	///< none (75A5D0)
+	void standardDamageOld(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const;	///< (RA3WeaponTemplateOld.inl)
 
 	/// OpenCNC: the time a reload takes this time: random between the shortest and the longest (ClipReloadTime =
 	/// Min:<ms> Max:<ms>, Red Alert 3's weapons); logic only (it draws a random number when they differ)
@@ -177,6 +179,7 @@ public:
 	/// PER_ATTACK stands for (0: neither)
 	Int getRA3PreAttackPer() const { return m_ra3PreAttackPer; }
 	const AsciiString& getRA3PreAttackWeaponName() const { return m_ra3PreAttackWeaponName; }
+	const SageFXList* getRA3PreAttackFX() const { return m_ra3PreAttackFX; }
 	const AsciiString& getRA3PreferredTargetBone() const { return m_ra3PreferredTargetBone; }
 	Bool isRA3IgnoreTargetAsObstacle() const { return m_ra3IgnoreTargetAsObstacle; }
 	Bool ra3FiringStatusAllows( const Object *source ) const;
@@ -220,11 +223,9 @@ public:
 	/// OpenCNC (rules 4, E178 12-06, WPN-19 / MCB1-5: Flags bit 7 NOT_ATTRACTED_BY_MAGNETS, the template's +172 & 0x80, 757060 E1): a black
 	/// hole armor does not turn the unit firing it on itself (RA3MagneticEffectUpdate, GGC_RA3_MAGNET_PULL_OLD)
 	Bool isRA3NotAttractedByMagnets() const { return m_ra3NotAttracted; }
-	/// OpenCNC (round 24 B 24.3.1): 836700's weapon test reads the template's byte +304 (its name not pinned: a STAND-IN,
-	/// CapableOfFollowingWaypoints, the XSD's neighbour; default false): only such a weapon's chase is leashed by its path
+	/// CapableOfFollowingWaypoints (+307); read only with the old switches of the chase, which now asks isRA3ChaseWeapon
 	Bool isRA3CapableOfFollowingWaypoints() const { return m_ra3FollowsWaypoints; }
-	/// OpenCNC (F10 third, IDA round 25 B 25.4.1): the template's +304 is ChaseWeapon (836700's weapon test; the stand-in
-	/// above was +307, CapableOfFollowingWaypoints' own place)
+	/// ChaseWeapon (+304): 836700 asks it: only such a weapon's chase is leashed by its path
 	Bool isRA3ChaseWeapon() const { return m_ra3ChaseWeapon; }
 	/// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; 742470 E1): InstantLoadClipOnActivate (the template's +319): a
 	/// new weapon of it (Weapon::ra3StartNew), or one its unit's toggle reloads (Weapon::ra3ToggleReload), is full at once
@@ -318,6 +319,7 @@ public:
 
 private:
 	const SageFXList* m_ra3FireVeteranFX = nullptr;	///< (+100) in place of m_ra3FireFX from a HEROIC shooter
+	const SageFXList* m_ra3PreAttackFX = nullptr;		///< (+108) as its PreFire begins (79FAC0)
 	AsciiString m_ra3CountsAsName;	///< (+252 -> +4) UseAsWarheadForDamageCalculations: its damage is counted with this one's (7142D0)
 	const SageFXList* m_ra3FireFX = nullptr;														///< Red Alert 3 / Uprising standalone FireFX (Stage 8 -> RA3WeaponTemplate)
 	Int m_clipReloadTimeMax;								///< OpenCNC: the longest reload (frames); the same as m_clipReloadTime but for Red Alert 3's weapons
@@ -490,6 +492,8 @@ public:
 	/// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE) the delayed damage just set has its records whole (the Delayed effect):
 	/// delivered at F+T+1's segment 1 by ra3DeliverRecords, not by update
 	void ra3MarkLastRecord();
+	/// the last record as one for each number of frames its victims have it later
+	void ra3SpreadLastRecord(const std::function<UnsignedInt(const RA3FixedVictim &)> &later);
 	/// (E222, DELAY_RECORD: R49-14, 78E560 Object_onFrame at segment 1's end, E1 + E2; t50e LD, E3) the records due (their frame passed:
 	/// F+T+1) delivered: GameLogic::update before the objects' frame start, in the records' order: 78E360 gives each object its own
 	/// (ra3TakeDueRecords, ra3DeliverRecordsTo), this only with that one's old switch
@@ -575,6 +579,7 @@ private:
 	};
 
 	static void ra3DealDelayed(const DelayedDamage &d);
+	void dealUnrecorded( UnsignedInt now );		///< (RA3WeaponTemplateOld.inl)
 
 	std::list<DelayedDamage> m_delayed;
 	std::list<DelayedDamage> m_due;		///< ra3TakeDueRecords'

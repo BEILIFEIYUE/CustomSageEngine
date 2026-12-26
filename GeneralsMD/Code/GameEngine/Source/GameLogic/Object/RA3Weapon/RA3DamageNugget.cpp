@@ -57,6 +57,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <map>
 #include <vector>
 
@@ -363,6 +364,12 @@ void RA3DamageNugget::revealAttacker(const RA3WeaponHitContext &hit, const Objec
 		revealer->setPosition(&at);
 }
 
+/// GGC_RA3_BLAST_HURT_FX_OLD=1: whoever a large blast hurts shows it
+static Bool hidesHurtFX()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_BLAST_HURT_FX_OLD"));
+}
+
 void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges) const
 {
 	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD) a record's amount handed on (its multipliers in) / one being recorded (kept, not
@@ -435,7 +442,8 @@ void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real 
 	{
 		RA3ActiveBody::TellOfDeath tell(bodyTells ? creditID : INVALID_ID);
 		RA3ShieldSphereUpdate::Blast blast(ra3BlastRadius(hit, m_radius), m_partitionFilterTestType);
-		inflict(hit, victim, amount, m_damageType, m_deathType, m_damageFXType, m_forceFXToVictim, source, creditID, damageInfo);
+		inflict(hit, victim, amount, m_damageType, m_deathType, largeBlastSeen() && hidesHurtFX() ? -1 : m_damageFXType, m_forceFXToVictim, source, creditID,
+			damageInfo);
 	}
 	if (!ra3Scaled)		// (a record handed on: at the hit already)
 		revealAttacker(hit, victim);
@@ -497,13 +505,38 @@ void RA3DamageNugget::showBlast(const RA3WeaponHitContext &hit) const
 		RA3ActiveBody::playGroundDamageFX(m_damageFXType, m_amount, source, *at);
 }
 
+/** 7AD830 (E1): the shooter hit by himself, killed whatever the Damage; with the DamageFXType's hurt effect. GGC_RA3_KILL_SHOOTER_OLD=1: a hit of
+	* nobody's, without an effect */
+void RA3DamageNugget::killShooter(const RA3WeaponHitContext &hit) const
+{
+	Object *shooter = TheGameLogic->findObjectByID(hit.sourceID);
+	if (shooter == nullptr || shooter->isEffectivelyDead())
+		return;
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_KILL_SHOOTER_OLD")))
+	{
+		shooter->kill(m_damageType, m_deathType);
+		return;
+	}
+	DamageInfo self;
+	self.in.m_damageType = m_damageType;
+	self.in.m_deathType = m_deathType;
+	self.in.m_sourceID = shooter->getID();
+	self.in.m_sourcePlayerMask = shooter->getControllingPlayer() != nullptr ? shooter->getControllingPlayer()->getPlayerMask() : 0;
+	self.in.m_amount = scaled(m_amount, shooter, shooter);
+	self.in.m_kill = TRUE;
+	self.in.m_underAttackEva = m_underAttackEva;
+	self.in.m_underAttackSilent = m_underAttackEva.isEmpty() && m_underAttackSilent;
+	self.in.m_ra3SubType = m_subType;
+	RA3DamageWeaponScope weaponScope(hit.weapon);
+	RA3DamageHitScope shown(m_damageFXType);
+	shooter->attemptDamage(&self);
+}
+
 void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	if (m_killShooter)
 	{
-		Object *shooter = TheGameLogic->findObjectByID(hit.sourceID);
-		if (shooter && !shooter->isEffectivelyDead())
-			shooter->kill(m_damageType, m_deathType);
+		killShooter(hit);
 		return;
 	}
 	// (R11.2 (6)) Red Alert 3: only what the weapon can target (its RequiredAntiMask and ForbiddenAntiMask; the
@@ -530,6 +563,7 @@ void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		ways.maxHeightAboveTerrain = m_maxHeightAboveTerrain;
 		ways.shieldOwner = ways.radiusNew ? shieldOwnerOf(hit) : nullptr;
 	}
+	const Bool largeBlast = rules4 && blastRadius > 20.0f && m_arc >= 0.99f * 360.0f && ways.shieldOwner == nullptr;
 	forEachVictim(hit, m_radius, m_specialObjectFilter, m_arc, m_arcInverted,
 	              [&](Object *victim, Real dist, Object *source, ObjectID creditID, const Coord3D *at)
 	{
@@ -545,6 +579,9 @@ void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			}
 			return;
 		}
+		// (6F98D0: after the direct hit, before the blast)
+		if (largeBlast && victim->getID() != hit.primaryVictimID)
+			largeBlastSeen() = TRUE;
 		// (7BE800, 7BE8D0: slot 1, 79C150, of each) and its armour lets some of it through
 		const Bool shielded = victim == ways.shieldOwner;	// (742A60 asks nothing of him)
 		if (shielded ? FALSE : landsOwn() ? !takes(hit, victim) : byAnti && !antiMaskTakes(hit.weapon, victim))
@@ -568,6 +605,8 @@ void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		const RA3ProjectileEnd::KeepsRest rest(shielded && at != nullptr && !ra3BlastReaches(m_partitionFilterTestType, victim, *at, std::max(1.0f, m_radius)));
 		deal(hit, victim, amount, dist, source, creditID, !shielded);
 	}, rules4 ? &ways : nullptr);
+	if (largeBlast)
+		largeBlastSeen() = TRUE;
 	if (showsBlast())
 	{
 		// (7BE800, 7BE8D0) with an object only when it has a radius

@@ -27,6 +27,9 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/Object.h"
 #include "Common/SageGame.h"
 #include <algorithm>
@@ -123,6 +126,11 @@ UnsignedInt RA3AimWeaponBehavior::aimStep()
 	{
 		if (ai == nullptr)
 			return 0;		// (one without an AI: never again)
+		// (7020E0, E1) the place its record is at comes before the one it has picked. GGC_RA3_AIM_PLACE_OLD=1: after
+		const RA3AIUpdateInterface *own = RA3AIUpdateInterface::of(obj);
+		const RA3TargetRecord *record = own != nullptr && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AIM_PLACE_OLD")) ? own->ra3TargetRecord() : nullptr;
+		if (record != nullptr && record->place() != nullptr)
+			at = record->place();
 		if (obj->getCurrentWeapon() != nullptr)		// (without a weapon it stays as it is)
 			showAim(obj, d, at);
 		return now + 7;

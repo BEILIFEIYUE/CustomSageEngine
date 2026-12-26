@@ -57,6 +57,8 @@
 #include "GameLogic/TerrainLogic.h"
 
 #include <float.h>
+#include "GameLogic/Module/SlavedUpdate.h"
+#include "Common/SageGame.h"
 
 //-------------------------------------------------------------------------------------------------
 Bool plainEnter112()
@@ -138,6 +140,18 @@ Bool repulsorNear( Object *obj, Int &count, Int every )
 	return TheAI->findClosestRepulsor( obj, obj->getVisionRange() ) != nullptr;
 }
 
+/// (83C8D0: +908, E1) one that has a master is none of its team's group. GGC_RA3_TEAM_MIDDLE_SLAVES_OLD=1: it is
+static Bool hasMaster( const Object *member )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_MIDDLE_SLAVES_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	for (BehaviorModule **m = const_cast<Object *>(member)->getBehaviorModules(); *m; ++m)
+		if (const SlavedUpdateInterface *slaved = (*m)->getSlavedUpdateInterface())
+			return slaved->getSlaverID() != INVALID_ID;
+	return FALSE;
+}
+
 /// 804A00: the middle of a team's units that can move and are not HELD, or, with none of those, of all that are not HELD
 Bool middleOf( const Team *team, Coord3D &middle, Int &count )
 {
@@ -149,7 +163,7 @@ Bool middleOf( const Team *team, Coord3D &middle, Int &count )
 	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
 	{
 		Object *member = it.cur();
-		if (member->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ))	// (83C8D0)
+		if (member->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || hasMaster( member ))	// (83C8D0)
 			continue;
 		++count;
 		if (member->isDisabledByType( DISABLED_HELD ))

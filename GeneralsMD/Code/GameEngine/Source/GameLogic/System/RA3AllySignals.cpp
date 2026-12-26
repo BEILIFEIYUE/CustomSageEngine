@@ -135,6 +135,25 @@ static void place( Player *player, Object *on, Coord3D at )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (84A700, E1; 859D50: each frame, after his planes) a mark on something he does not see any more goes, those at a place stay.
+/// GGC_RA3_SIGNAL_LOST_OLD=1: it stays on it
+void dropUnseen( Player *player )
+{
+	Signals &signals = RA3Player::of( player )->m_allySignals;
+	if (signals.empty() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SIGNAL_LOST_OLD" ) ))
+		return;
+	for (size_t i = 0; i < signals.size(); )
+	{
+		const RA3AttachUpdate *attach = RA3AttachUpdate::of( TheGameLogic->findObjectByID( signals[i].marker ) );
+		const Object *on = attach != nullptr ? TheGameLogic->findObjectByID( attach->getParentID() ) : nullptr;
+		if (on != nullptr && on->getShroudedStatus( player->getPlayerIndex() ) >= OBJECTSHROUD_FOGGED)
+			remove( signals, signals.begin() + i );
+		else
+			++i;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void execute( const GameMessage *msg, Player *player )
 {
 	if (!mayUse( player ))

@@ -4047,6 +4047,15 @@ void findProtoScript(const std::string &teamOwner, const AsciiString &name, Prot
 	out.active = found.script && found.script->isActive();
 }
 
+/// (854EF0, 840250; E1 + E2: +44) a player's own "team<Name>" counts as looked at from the start: its generic scripts never run.
+/// GGC_RA3_OWN_TEAM_GENERIC_OLD=1: they do
+Bool runsNoGenericScripts(const TeamPrototype *proto)
+{
+	const RA3Player *his = RA3Player::of(proto->getControllingPlayer());
+	Team *own = his && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OWN_TEAM_GENERIC_OLD")) ? his->getScriptTeam() : nullptr;
+	return own && own->getPrototype() == proto;
+}
+
 /// 0x840250
 ProtoScripts &genericScriptsOf(const TeamPrototype *proto)
 {
@@ -4054,6 +4063,8 @@ ProtoScripts &genericScriptsOf(const TeamPrototype *proto)
 	if (!scripts.retrieved)
 	{
 		scripts.retrieved = TRUE;
+		if (runsNoGenericScripts(proto))
+			return scripts;
 		const std::string owner = nameOfPlayer(proto->getControllingPlayer());
 		for (Int i = 0; i < MAX_GENERIC_SCRIPTS; ++i)
 			findProtoScript(owner, proto->getTemplateInfo()->m_teamGenericScripts[i], scripts.generic[i]);

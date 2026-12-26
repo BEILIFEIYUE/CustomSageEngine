@@ -76,14 +76,15 @@ Real RA3ProjectileNugget::estimateOnTemplate(const RA3ArmorTemplate *armor, cons
 	return carried ? RA3ConquerMetrics::shotDamage(carried, armor, victim) : 0.0f;
 }
 
-/// (0x79C3D0) its warhead's AntiMask and ForbiddenAntiMask take it, and its warhead can target it
+/// (0x79C3D0) its warhead's AntiMask and ForbiddenAntiMask take it (but for a weapon a black hole armor draws), and its warhead can target it.
+/// (A ProjectileSelf weapon's warhead is asked nothing: all of the data's take whoever the weapon itself does)
 Bool RA3ProjectileNugget::legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const
 {
 	const RA3WeaponTemplate *const m_warhead = m_weaponName.isNotEmpty() ? warhead() : nullptr;
 	// its warhead's classes, and what the warhead can target
 	if (!m_warhead)
 		return TRUE;
-	if (!RA3WeaponSet::antiMaskTakes(m_warhead->getAntiMask(), victim, m_warhead->getForbiddenAntiMask()))
+	if (!RA3DrawnShot::Asks::now() && !RA3WeaponSet::antiMaskTakes(m_warhead->getAntiMask(), victim, m_warhead->getForbiddenAntiMask()))
 		return FALSE;
 	// (79C3D0, 713950, E1) whom its warhead affects. GGC_RA3_WARHEAD_AFFECTS_OLD=1: not asked
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_WARHEAD_AFFECTS_OLD");
@@ -137,7 +138,10 @@ void RA3ProjectileNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 	if (end && !hitStoredOld  && TheGlobalData->m_ra3Only)
 	{
 		Object *stored = end->m_storedTarget != INVALID_ID ? TheGameLogic->findObjectByID(end->m_storedTarget) : nullptr;
-		if (stored && stored->isEffectivelyDead())
+		// (7B0420, E1) dead or not, as long as it is there. GGC_RA3_HITSTORED_DEAD_OLD=1: a dead one is none
+		const char *deadOld = GGC_LOGIC_ENV("GGC_RA3_HITSTORED_DEAD_OLD");
+		const Bool deadToo = landsOwn() && !(deadOld != nullptr && deadOld[0] == '1');
+		if (stored && !deadToo && stored->isEffectivelyDead())
 			stored = nullptr;
 		const RA3ObjectFilter *storedFilter = m_weapon->getRA3HitStoredFilter();
 		if (stored && m_weapon->isRA3HitStoredTarget() &&

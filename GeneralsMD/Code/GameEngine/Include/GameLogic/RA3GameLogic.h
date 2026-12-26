@@ -43,7 +43,9 @@ public:
 	void fireQueuePush( ObjectID id ) { m_fireQueue.push_back( id ); }
 	/// the objects' weapon sets run their weapons themselves, in phase 2 (RA3WeaponSetUpdate). GGC_RA3_WEAPONSET_UPDATE_OLD=1: not
 	Bool weaponSetsRun() const;
-	void runFireRoundOf( Object *obj );		///< if it noted firing this frame
+	/// if it noted firing this frame; slotBySlot: RA3AIUpdateInterface::ra3RunFireRound
+	void runFireRoundOf( Object *obj, Bool slotBySlot = FALSE );
+	Bool firesThisRound( const Object *obj ) const;
 
 	virtual void reset() override;
 	virtual void resetObjects() override;

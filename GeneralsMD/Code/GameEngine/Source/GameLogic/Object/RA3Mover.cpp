@@ -226,6 +226,8 @@ void RA3Mover::fillCurveParams( const Object *obj, const RA3Locomotor *loco, Rea
 	const Real top = moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_CURVE_FAST_OLD") ) && mine != nullptr && mine->getRA3CurLocomotor() == loco ?
 		mine->getCurLocomotorSpeed() : loco->getMaxSpeedForCondition( body ? body->getDamageState() : BODY_PRISTINE );
 	out.fast = speed > top * 0.25f;
+	// GGC_RA3_ARC_QUARTER_OLD=1: exactly a quarter of a turn does not go the long way round
+	out.quarterOld = !moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ARC_QUARTER_OLD") );
 	out.slowTurnRadius = t->getRA3SlowTurnRadius();
 	out.fastTurnRadius = t->getRA3FastTurnRadius();
 	if (RA3Locomotor::ra3LocoXsdOn( obj ))

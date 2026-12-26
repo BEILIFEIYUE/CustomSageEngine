@@ -1,0 +1,27 @@
+# t72_wall_aim (133_2; GGC_RA3_WALL_AIM_TOP_OLD): a flying unit whose gun needs a line of sight (the rocket angel's lock down gun, range 250)
+# attacks a tall vehicle (its shape 30 high) close behind an enemy's wall (25 high). Red Alert 3 1.12 (697930, 98C300, E1): it is seen over the
+# wall by its highest contact point, 0.67 of its top = 20.1, so the wall hides it and she has to fly to another place first. =1: by its top,
+# 30, so she fires from where she is, as before.
+# Not run yet: the frames and distances are estimates. Look at the log first: she must be in the air and have the lock down gun out.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn w1 enemy AlliedWallPiece near start -400 -150 facing 0
+0: spawn w2 enemy AlliedWallPiece near w1 0 20 facing 0
+0: spawn w3 enemy AlliedWallPiece near w1 0 -20 facing 0
+0: spawn w4 enemy AlliedWallPiece near w1 0 40 facing 0
+0: spawn w5 enemy AlliedWallPiece near w1 0 -40 facing 0
+0: spawn w6 enemy AlliedWallPiece near w1 0 60 facing 0
+0: spawn w7 enemy AlliedWallPiece near w1 0 -60 facing 0
+0: spawn tg enemy AlliedAntiStructureVehicle near w1 50 0 facing 180
+0: spawn ra me JapanAntiVehicleInfantryTech3 near w1 -150 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: ra ability RA3_SpecialPower_ToggleLockDownGun
+59: expect ra weapon RA3_JapanAntiVehicleInfantryTech3LockDownGun
+60: ra attack tg
+every 15: report ra tg w1
+90: ifr4new GGC_RA3_WALL_AIM_TOP_OLD expect ra distance near w1 -150 0 > 15
+90: ifr4old GGC_RA3_WALL_AIM_TOP_OLD expect ra distance near w1 -150 0 < 5
+300: expect w1 alive
+301: quit

@@ -525,6 +525,7 @@ struct BinaryRA3NuggetSpec
 	std::string filter;						///< SpecialObjectFilter
 	int delayMs = 0;						///< DelayTimeSeconds, ShockwaveDelaySeconds
 	int delayFrames = -1;					///< ... as the original's frames (-1: its milliseconds)
+	float damageSpeed = 0.0f;				///< DamageSpeed (a DamageNugget of Red Alert 3's or Uprising's)
 	BinaryWeaponEffectSpec effect;
 };
 
@@ -649,6 +650,7 @@ struct BinaryWeaponItem
 	std::vector<BinaryRA3NuggetSpec> ra3Nuggets;	///< (ra3NuggetsGiven) instead of the effects
 	std::string ra3ImpactFX;					///< a warhead's FireFX: an SageFXList where it hits, after its nuggets
 	std::string ra3FireVeteranFX;				///< FireVeteranFX
+	std::string ra3PreAttackFX;					///< PreAttackFX
 	std::string ra3CountsAsWeapon;				///< WeaponAiHintInfo's UseAsWarheadForDamageCalculations
 };
 
@@ -3241,6 +3243,7 @@ struct BinaryObjectItem
 	float ra3ShroudClearingHeight = 50.0f;
 	bool hasRA3ReinvisibilityDelay = false;
 	float ra3ReinvisibilityDelay = 0.5f;
+	float ra3FiredRecentlySec = 2.0f;		// HasFiredRecentlyTime
 
 	std::vector<BinaryArmorSetSpec> armorSets;
 	std::vector<BinaryWeaponSlotSpec> ra3WeaponSlots;
@@ -3261,6 +3264,7 @@ struct BinaryObjectItem
 	std::vector<BinaryGeometryShapeSpec> ra3Shapes;
 	struct ContactPt { float x = 0.0f, y = 0.0f, z = 0.0f; };
 	std::vector<ContactPt> ra3ContactPoints;
+	float ra3HighestOwnPoint = 0.0f;		///< the z of the highest ContactPoint the data itself has (98C300); none: 0
 	/// each Shape of the data, the inactive too (747810 draws among all); points: it has a ContactPointGeneration (98C300)
 	struct AimShape { float x = 0.0f, y = 0.0f, z = 0.0f, height = 0.0f; bool active = true, points = false; };
 	std::vector<AimShape> ra3AimShapes;

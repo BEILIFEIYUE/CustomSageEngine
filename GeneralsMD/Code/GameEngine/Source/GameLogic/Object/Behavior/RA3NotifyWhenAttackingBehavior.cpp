@@ -31,6 +31,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
 #include "GameLogic/Module/RA3LaserStateModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -41,6 +42,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -74,6 +76,28 @@ static Bool linksBuildings()
 {
 	return ra3NotifyFilterExactOn() && Sage::currentGame() == Sage::Game::RedAlert3 &&
 		RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_NOTIFY_LINKS_OLD") );
+}
+
+/** 7C4400, 71C650 (E1). What it goes by is the weapon's request (+96) alone; one that has told the others and loses its power, without IgnoreDisabledStatus, has its
+	* request taken from it, so what it was charging begins anew; one that ignores it loses all its slots' targets (717480). Its friends are its allies, on the
+	* map as it is, whatever the filter says. GGC_RA3_NOTIFY_STEP_OLD=1: attacking counts as a request; the request stays; its own target and no more;
+	* whoever the filter takes */
+static Bool stepsAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_STEP_OLD");
+	return ra3NotifyFilterExactOn() && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/// (77C540, 762250, E1) a building's links are made once, as either of the two is finished. GGC_RA3_NOTIFY_LIST_OLD=1: looked up each time they are needed
+static Bool linksStay()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_LIST_OLD");
+	return linksBuildings() && !(old != nullptr && old[0] == '1');
+}
+
+static Bool isFriend( const Object *obj, const Object *it )
+{
+	return !stepsAsOriginal() || (obj->isOffMap() == it->isOffMap() && obj->getRelationship(it) == ALLIES);
 }
 
 static Bool ra3AssistLog()
@@ -142,7 +166,7 @@ void RA3NotifyWhenAttackingBehavior::notifyFriends(Bool on)
 		{
 			if (f->isEffectivelyDead() || f->testStatus(OBJECT_STATUS_MASKED) || (f->isKindOf(KINDOF_STRUCTURE) && linksBuildings()))
 				continue;
-			if (d->m_notifyFilter.isSet() && !d->m_notifyFilter.matches(f, obj))
+			if (!isFriend(obj, f) || (d->m_notifyFilter.isSet() && !d->m_notifyFilter.matches(f, obj)))
 				continue;
 			if (!RA3AttackAssistResponseBehavior::hasAssist(f))
 				continue;
@@ -175,9 +199,48 @@ void RA3NotifyWhenAttackingBehavior::notifyFriends(Bool on)
 	}
 }
 
-/** (77C540, 762250, E1) the buildings linked to it: 1.12 makes the list as either is finished, each in the other's; they do not move, so it is
-	* looked up here when it is needed (one that has changed sides since would still be in 1.12's) */
-std::vector<Object *> RA3NotifyWhenAttackingBehavior::linkedBuildings() const
+/// (762250, E1) FALSE: it has it already
+Bool RA3NotifyWhenAttackingBehavior::takeLink( ObjectID other )
+{
+	if (std::find(m_links.begin(), m_links.end(), other) != m_links.end())
+		return FALSE;
+	m_links.push_back(other);
+	return TRUE;
+}
+
+/** (77C540, 7621E0, E1) from the nearest on, each that can assist and tells others itself takes this one, and is taken when it did not have it. Neither one's
+	* side nor its filter is asked again after that */
+void RA3NotifyWhenAttackingBehavior::makeLinks()
+{
+	static const NameKeyType key = NAMEKEY("RA3NotifyWhenAttackingBehavior");
+	m_linksMade = TRUE;
+	for (Object *f : buildingsNear())
+		if (RA3NotifyWhenAttackingBehavior *its = static_cast<RA3NotifyWhenAttackingBehavior *>(f->findUpdateModule(key)))
+			if (its->takeLink(getObject()->getID()))
+				takeLink(f->getID());
+}
+
+void RA3NotifyWhenAttackingBehavior::onBuildComplete()
+{
+	m_built = TRUE;
+	if (notifies() && linksStay() && getObject()->isKindOf(KINDOF_STRUCTURE))
+		makeLinks();
+}
+
+std::vector<Object *> RA3NotifyWhenAttackingBehavior::linkedBuildings()
+{
+	if (!linksStay())
+		return buildingsNear();
+	if (!m_linksMade)		// (a save from before the list)
+		makeLinks();
+	std::vector<Object *> all;
+	for (ObjectID id : m_links)
+		if (Object *f = TheGameLogic->findObjectByID(id))
+			all.push_back(f);
+	return all;
+}
+
+std::vector<Object *> RA3NotifyWhenAttackingBehavior::buildingsNear() const
 {
 	std::vector<Object *> all;
 	Object *obj = const_cast<Object *>(getObject());
@@ -188,7 +251,7 @@ std::vector<Object *> RA3NotifyWhenAttackingBehavior::linkedBuildings() const
 		ITER_SORTED_NEAR_TO_FAR);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *f = iter->first(); f != nullptr; f = iter->next())
-		if (f != obj && f->isKindOf(KINDOF_STRUCTURE) && RA3AttackAssistResponseBehavior::hasAssist(f) &&
+		if (f != obj && f->isKindOf(KINDOF_STRUCTURE) && isFriend(obj, f) && RA3AttackAssistResponseBehavior::hasAssist(f) &&
 			(!d->m_notifyFilter.isSet() || d->m_notifyFilter.matches(f, obj)))
 			all.push_back(f);
 	return all;
@@ -204,7 +267,9 @@ void RA3NotifyWhenAttackingBehavior::linkBuildings(Bool on)
 	for (Object *f : linkedBuildings())
 	{
 		const AIUpdateInterface *ai = f->getAI();
-		if (ai == nullptr || (!ai->isIdle() && ai->getCurrentVictim() != obj) || !RA3LaserStateModule::has(f, LINK))
+		const RA3AIUpdateInterface *own = stepsAsOriginal() ? RA3AIUpdateInterface::fromAI(ai) : nullptr;
+		if (ai == nullptr || (own != nullptr && f->isEffectivelyDead()) ||
+			(!ai->isIdle() && (own != nullptr ? own->ra3ChosenTarget() : ai->getCurrentVictim()) != obj) || !RA3LaserStateModule::has(f, LINK))
 			continue;
 		if (on)
 			RA3AttackAssistResponseBehavior::assistStart(f, obj);
@@ -256,6 +321,8 @@ void RA3NotifyWhenAttackingBehavior::notifyStep()
 	Bool request = (RA3Weapon::orNone(w).ra3RequestFrame() != 0 && RA3Weapon::orNone(w).ra3RequestFrame() + 1 >= now) ||
 		(reqAi != nullptr && (reqAi->getCurrentVictim() != nullptr || reqAi->getCurrentVictimPos() != nullptr) &&
 		 obj->testStatus(OBJECT_STATUS_IS_ATTACKING));
+	if (stepsAsOriginal())
+		request = RA3Weapon::orNone(w).ra3RequestHeld(obj);
 	if (RA3Weapon::orNone(w).ra3TargetLost())
 		request = FALSE;
 	Bool flip;
@@ -268,6 +335,8 @@ void RA3NotifyWhenAttackingBehavior::notifyStep()
 		flip = (w->getStatus() == PRE_ATTACK) != m_notifyOn;
 	if (obj->isDisabled() && m_notifyOn && d->m_notifyIgnoreDisabled)
 		flip = TRUE;
+	else if (obj->isDisabled() && m_notifyOn && stepsAsOriginal() && RA3Weapon::of(w) != nullptr)
+		RA3Weapon::of(w)->ra3DropRequest();
 	if (flip)
 	{
 		m_notifyOn = !m_notifyOn;
@@ -285,7 +354,11 @@ void RA3NotifyWhenAttackingBehavior::notifyStep()
 		else if (AIUpdateInterface *ai = obj->getAI())
 		{
 			RA3Weapon::orNone(w).ra3MarkTargetLost(obj);
-			ai->setCurrentVictim(nullptr);
+			RA3AIUpdateInterface *own = stepsAsOriginal() ? RA3AIUpdateInterface::fromAI(ai) : nullptr;
+			if (own != nullptr)
+				own->giveTarget(nullptr);
+			else
+				ai->setCurrentVictim(nullptr);
 			ai->aiIdle(CMD_FROM_AI);
 		}
 	}
@@ -322,11 +395,23 @@ void RA3NotifyWhenAttackingBehavior::crc( Xfer *xfer )
 
 void RA3NotifyWhenAttackingBehavior::xfer( Xfer *xfer )
 {
-	XferVersion v = 1;
-	xfer->xferVersion( &v, 1 );
+	XferVersion v = 2;		// 2: its links
+	xfer->xferVersion( &v, 2 );
 	UpdateModule::xfer( xfer );
 	xfer->xferBool( &m_notifyOn );
 	xfer->xferInt( &m_notifyCount );
+	if (v < 2)
+	{
+		m_built = !getObject()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION );
+		return;
+	}
+	xfer->xferBool( &m_built );
+	xfer->xferBool( &m_linksMade );
+	UnsignedShort count = (UnsignedShort)m_links.size();
+	xfer->xferUnsignedShort( &count );
+	m_links.resize( count, INVALID_ID );
+	for (ObjectID &id : m_links)
+		xfer->xferObjectID( &id );
 }
 
 void RA3NotifyWhenAttackingBehavior::loadPostProcess()

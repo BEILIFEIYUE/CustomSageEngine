@@ -1421,6 +1421,11 @@ void RA3GameLogic::fireRound()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3GameLogic::firesThisRound( const Object *obj ) const
+{
+	return std::find( m_fireQueue.begin(), m_fireQueue.end(), obj->getID() ) != m_fireQueue.end();
+}
+
 Bool RA3GameLogic::weaponSetsRun() const
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPONSET_UPDATE_OLD");
@@ -1429,17 +1434,17 @@ Bool RA3GameLogic::weaponSetsRun() const
 
 /// in phase 2, where its weapon set is. A projectile it makes is put at the phase's end and would still run this frame: it begins with the
 /// next one (7BB870)
-void RA3GameLogic::runFireRoundOf( Object *obj )
+void RA3GameLogic::runFireRoundOf( Object *obj, Bool slotBySlot )
 {
 	const std::vector<ObjectID>::iterator noted = std::find( m_fireQueue.begin(), m_fireQueue.end(), obj->getID() );
-	if (noted == m_fireQueue.end())
+	if (noted == m_fireQueue.end() && !slotBySlot)
 		return;
 	m_fireQueue.erase( std::remove( noted, m_fireQueue.end(), obj->getID() ), m_fireQueue.end() );
 	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
 	if (ai == nullptr)
 		return;
 	const size_t before = m_phase[PHASE_NORMAL].size();
-	ai->ra3RunFireRound();
+	ai->ra3RunFireRound( slotBySlot );
 	const UnsignedInt next = TheGameLogic->getFrame() + 1;
 	for (size_t i = before; i < m_phase[PHASE_NORMAL].size(); ++i)
 	{

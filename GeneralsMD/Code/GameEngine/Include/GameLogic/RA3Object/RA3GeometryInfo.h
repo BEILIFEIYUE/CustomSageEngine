@@ -59,6 +59,8 @@ public:
 	/// (round 25 D section 8 (b) step 1) its contact points, in its frame; a stand-in set: one per shape whose
 	/// ContactPointGeneration is not NONE, its centre
 	const std::vector<Coord3D> &getContactPoints() const { return m_contactPoints; }
+	/// (98C300's end, E1: the geometry's +128) its HighestContactPoint: the highest the data itself has, at least 0.67 of the top of its shapes
+	Real getHighestContactPoint(Real top) const { return 0.67f * top > m_highestOwnPoint ? 0.67f * top : m_highestOwnPoint; }
 	/// each of the data's shapes, the inactive too: its Offset, Height, Active, and whether it has a ContactPointGeneration (98C300: +34)
 	struct AimShape
 	{
@@ -114,6 +116,7 @@ private:
 	void parsePlacementShape(INI *ini);	///< "<BOX | CYLINDER | SPHERE> <major> <minor> <height> <x> <y> <z>"
 
 	std::vector<Coord3D> m_contactPoints;
+	Real m_highestOwnPoint = 0.0f;
 	std::vector<AimShape> m_aimShapes;
 	PlacementShape m_placementShape;
 };

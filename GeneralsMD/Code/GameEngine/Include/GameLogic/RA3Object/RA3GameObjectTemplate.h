@@ -105,6 +105,8 @@ public:
 	Real getJustBuiltTime() const { return m_justBuiltTime; }
 	/// ReinvisibilityDelay in seconds
 	Real getReinvisibilityDelay() const { return m_reinvisibilityDelay; }
+	/// HasFiredRecentlyTime in seconds (template +356, 7183F0)
+	Real getFiredRecentlyTime() const { return m_firedRecentlyTime; }
 
 	/// native 256-bit ObjectStatus state: whether it has it, the statuses mapped to WEAPONSET_STATUS_1..8, those active on
 	/// creation, and those of the first list that only rules 4 takes
@@ -243,6 +245,7 @@ private:
 	Bool m_isTrainable = FALSE;
 	Real m_justBuiltTime = 0.0f;
 	Real m_reinvisibilityDelay = 0.5f;
+	Real m_firedRecentlyTime = 2.0f;
 	std::vector<AsciiString> m_weaponStatusSlots;
 	std::vector<AsciiString> m_initialStatuses;
 	std::vector<AsciiString> m_rules4Statuses;

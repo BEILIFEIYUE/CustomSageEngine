@@ -213,7 +213,7 @@ Bool RA3AIPlayer::hasWayTo( Int check, const Object *unit, const Object *carrier
 		const Coord3D *rally = RA3WeaponStatuses::isOn(unit, rallying) ? unit->getAI()->getGoalPosition() : nullptr;
 		const Coord3D from = rally ? *rally : *unit->getPosition();
 		const RA3AI::SkAIInfo &info = RA3AI::skaiOf(unit->getTemplate());
-		code = paths->ra3FireCode(surfaces, from, to, ignore, info.hasInnerDistance ? info.innerDistance : std::max(weapon->getTemplate()->getMinimumAttackRange() - 5.0f, 0.0f),
+		code = paths->ra3FireCode(unit, surfaces, from, to, ignore, info.hasInnerDistance ? info.innerDistance : std::max(weapon->getTemplate()->getMinimumAttackRange() - 5.0f, 0.0f),
 			info.hasOuterDistance ? info.outerDistance : weapon->getAttackRange(unit));
 	}
 	const Bool there = code == 0 || code == 2 || code == 3 || code == 8;

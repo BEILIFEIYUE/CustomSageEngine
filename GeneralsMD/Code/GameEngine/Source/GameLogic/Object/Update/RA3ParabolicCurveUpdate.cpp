@@ -54,6 +54,7 @@
 #include "GameLogic/Module/RA3AttachUpdate.h"	// (E257, SUCK_DESTROY) what is attached to a lifted object goes with it
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -493,6 +494,17 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 	if (ra3CurveHandShotOn())
 	{
 		Real flat = 0.0f;
+		// (7576E0, E1) a weapon at work is not given the target: later, when it is at rest; and given up before that, the unit has nothing to attack any more
+		// (717480). GGC_RA3_CURVE_HAND_IDLE_OLD=1: given whatever it does, and its unit's target stays
+		if (!m_ra3Handed && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CURVE_HAND_IDLE_OLD")))
+		{
+			AIUpdateInterface *ai = giveUp ? obj->getAI() : nullptr;
+			if (ai != nullptr && ai->getCurrentVictim() != nullptr)
+				ai->setCurrentVictim(nullptr);
+			const RA3Weapon *own = RA3Weapon::of(w);
+			if (giveUp || (own != nullptr && own->ra3MachineStateNow() != RA3Weapon::STATE_READY))
+				return;
+		}
 		if (giveUp && m_ra3Handed)
 		{
 			RA3WeaponSet::of(obj).ra3TakeShotBack();

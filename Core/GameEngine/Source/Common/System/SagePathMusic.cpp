@@ -235,103 +235,92 @@ PathMusicState::PathMusicState(const PathMusicMap &map)
 {
 }
 
+/// the node after one: the first branch whose range holds the control value, else the one it is nearest to; -1: none. (0xB868C0) A
+/// loop's marker goes by the rounds it has left, one less each time when they are counted (commit) and not for ever (16 on)
 int PathMusicState::branchNext(int node, int controlVal, bool commit)
 {
-	if (node < 0 || static_cast<size_t>(node) >= m_map.nodes().size())
+	if (!isNode(node))
 		return -1;
 	const PathMusicMap::Node &n = m_map.nodes()[node];
-	int v10 = controlVal;
-	// 0xB868C0: loop marker (-1) repeat counter overrides control value while m_loopNode == node.
+	int value = controlVal;
 	if (m_loopNode == node)
 	{
-		const int v9 = m_loopLeft;
-		v10 = v9 & 0x7F;
-		if (n.repeatCount > 0 && n.repeatCount < 16 && commit)
-		{
-			m_loopLeft = v9 - 1;
-			if (v9 == 0)
-				m_loopNode = -1;
-		}
+		value = m_loopLeft & 0x7F;
+		if (commit && n.repeatCount > 0 && n.repeatCount < 16 && m_loopLeft-- == 0)
+			m_loopNode = -1;
 	}
+	int nearest = -1, off = 0x7FFFFFFF;
 	for (const PathMusicMap::Branch &b : n.branches)
 	{
-		if (v10 >= b.min && v10 <= b.max)
+		const int distance = value < b.min ? b.min - value : (value > b.max ? value - b.max : 0);
+		if (distance == 0)
 			return b.node;
-	}
-	// 0xB86860 closest-branch fallback when no [min, max] range contains v10.
-	if (n.branches.empty())
-		return -1;
-	int bestNode = n.branches.front().node;
-	int bestDist = 0x7FFFFFFF;
-	for (const PathMusicMap::Branch &b : n.branches)
-	{
-		if (b.node < 0)
-			continue;
-		const int dist = (v10 < b.min) ? (b.min - v10) : ((v10 > b.max) ? (v10 - b.max) : 0);
-		if (dist < bestDist)
+		if (b.node >= 0 && distance < off)	// (0xB86860)
 		{
-			bestDist = dist;
-			bestNode = b.node;
+			nearest = b.node;
+			off = distance;
 		}
 	}
-	return bestNode;
+	return nearest;
 }
 
+/// what passing a marker does: a loop begins (-1), another event's actions run (-3); and the value its branch is chosen by, which
+/// may be a random one (0, -2)
+int PathMusicState::passMarker(int node, int controlVal, unsigned (*random)(unsigned below), int depth)
+{
+	const PathMusicMap::Node &n = m_map.nodes()[node];
+	const bool drawn = n.rawSample == -2 || (n.rawSample == 0 && n.randomMarker0);
+	if (drawn)
+		return random ? static_cast<int>(random(128u)) : 0;
+	if (n.rawSample == -1 && n.repeatCount != 0 && m_loopNode != node)
+	{
+		m_loopNode = node;
+		m_loopLeft = n.repeatCount;
+	}
+	else if (n.rawSample == -3 && n.subEventId != 0 && depth < 8)
+	{
+		const int event = m_map.findEvent(n.subEventId);
+		if (event >= 0)
+			triggerDepth(event, random, depth + 1);
+	}
+	return controlVal;
+}
+
+/// from a node on, past its markers, to the first that plays; -1: the path ends, or goes round without one. The router of the node it
+/// comes from may send it elsewhere at every step (0xB869D0), and once more at the end
 int PathMusicState::resolvePlayable(int fromNode, int targetNode, int controlVal, bool commit, unsigned (*random)(unsigned below), int depth)
 {
-	if (targetNode < 0)
-		return -1;
-	int v6 = m_map.routeTarget(fromNode, targetNode);
-	if (v6 < 0 || static_cast<size_t>(v6) >= m_map.nodes().size())
-		return -1;
-	if (!m_map.nodes()[v6].marker)
-		return m_map.routeTarget(fromNode, v6);
-
-	const size_t maxSteps = m_map.nodes().size() + 4u;
-	for (size_t steps = 0; steps <= maxSteps; ++steps)
+	size_t stepsLeft = m_map.nodes().size() + 5u;
+	for (int next = targetNode; next >= 0; --stepsLeft)
 	{
-		const PathMusicMap::Node &n = m_map.nodes()[v6];
-		int v4 = controlVal;
-		if (commit)
-		{
-			switch (n.rawSample)
-			{
-			case 0:
-				if (n.randomMarker0)
-					v4 = random ? static_cast<int>(random(128u)) : 0;
-				break;
-			case -1:
-				if (n.repeatCount != 0 && v6 != m_loopNode)
-				{
-					m_loopNode = v6;
-					m_loopLeft = static_cast<int>(n.repeatCount);
-				}
-				break;
-			case -2:
-				v4 = random ? static_cast<int>(random(128u)) : 0;
-				break;
-			case -3:
-				if (depth < 8 && n.subEventId != 0)
-				{
-					const int subEv = m_map.findEvent(n.subEventId);
-					if (subEv >= 0)
-						triggerDepth(subEv, random, depth + 1);
-				}
-				break;
-			default:
-				break;
-			}
-		}
-		const int v15 = branchNext(v6, v4, commit);
-		if (v15 < 0)
+		const int at = m_map.routeTarget(fromNode, next);
+		if (!isNode(at))
 			break;
-		v6 = m_map.routeTarget(fromNode, v15);
-		if (v6 < 0 || static_cast<size_t>(v6) >= m_map.nodes().size())
+		if (!m_map.nodes()[at].marker)
+			return m_map.routeTarget(fromNode, at);
+		if (stepsLeft == 0)
 			break;
-		if (!m_map.nodes()[v6].marker)
-			return m_map.routeTarget(fromNode, v6);
+		next = branchNext(at, commit ? passMarker(at, controlVal, random, depth) : controlVal, commit);
 	}
 	return -1;
+}
+
+/// (0xB85AB0) the node an action goes to: that number, or the number'th entry of a section (from 1 on); -1: there is none
+int PathMusicState::entryNode(int number, int section) const
+{
+	if (section < 0)
+		return isNode(number) ? number : -1;
+	const std::vector<PathMusicMap::Node> &nodes = m_map.nodes();
+	for (size_t i = 0; i < nodes.size(); ++i)
+		if (nodes[i].rawSample == 0 && nodes[i].section == section && --number == 0)
+			return static_cast<int>(i);
+	return -1;
+}
+
+void PathMusicState::stop()
+{
+	m_curNode = m_loopNode = -1;
+	m_loopLeft = 0;
 }
 
 int PathMusicState::triggerDepth(int event, unsigned (*random)(unsigned below), int depth)
@@ -475,63 +464,28 @@ int PathMusicState::triggerDepth(int event, unsigned (*random)(unsigned below), 
 		{
 			if (!forTrack0)
 				break;
-			int v9 = evalOp(static_cast<int>(static_cast<int16_t>(u16(a.payload))), (a.w1 >> 16) & 3u);
-			const int v42 = evalOp(static_cast<int>(static_cast<int8_t>(a.payload[2])), (a.w1 >> 18) & 3u);
-			const int totalNodes = static_cast<int>(m_map.nodes().size());
-			if (v9 < -1 || v9 > totalNodes)
-				v9 = -1;
-			if (v9 < 0)
+			const int number = evalOp(static_cast<int>(static_cast<int16_t>(u16(a.payload))), (a.w1 >> 16) & 3u);
+			const int section = evalOp(static_cast<int>(static_cast<int8_t>(a.payload[2])), (a.w1 >> 18) & 3u);
+			if (number < 0 || static_cast<size_t>(number) > m_map.nodes().size())	// (0xB85AB0) no node: the music ends
 			{
-				// 0xB85AB0: v9 == -1 stops track playback.
-				m_curNode = -1;
-				m_loopNode = -1;
-				m_loopLeft = 0;
+				stop();
 				go = -2;
 				break;
 			}
-			int targetNode = -1;
-			if (v42 < 0)
-			{
-				if (v9 < totalNodes)
-					targetNode = v9;
-			}
+			const int entry = entryNode(number, section);
+			if (entry < 0 || m_map.nodes()[entry].trackIdx != 0)
+				break;
+			const int cur = m_curNode, loopNode = m_loopNode, loopLeft = m_loopLeft;
+			if ((a.w2 & 0x1000000u) != 0u)	// (from anywhere: no router asked)
+				stop();
+			const int playing = resolvePlayable(m_curNode, entry, m_control & 0x7F, true, random, depth);
+			if (playing >= 0)
+				go = m_curNode = playing;
 			else
 			{
-				// 0xB85AB0:2131-2146: scan for the v9-th section-entry marker (rawSample == 0 && section == v42).
-				int ord = v9;
-				for (int ni = 0; ni < totalNodes; ++ni)
-				{
-					const PathMusicMap::Node &cand = m_map.nodes()[ni];
-					if (static_cast<int>(cand.section) == v42 && cand.rawSample == 0 && --ord == 0)
-					{
-						targetNode = ni;
-						break;
-					}
-				}
-			}
-			if (targetNode >= 0 && targetNode < totalNodes && m_map.nodes()[targetNode].trackIdx == 0)
-			{
-				const int prevCur = m_curNode;
-				const int prevLoopNode = m_loopNode;
-				const int prevLoopLeft = m_loopLeft;
-				if ((a.w2 & 0x1000000u) != 0u)
-				{
-					m_curNode = -1;
-					m_loopNode = -1;
-					m_loopLeft = 0;
-				}
-				const int resolved = resolvePlayable(m_curNode, targetNode, m_control & 0x7F, true, random, depth);
-				if (resolved >= 0)
-				{
-					m_curNode = resolved;
-					go = resolved;
-				}
-				else
-				{
-					m_curNode = prevCur;
-					m_loopNode = prevLoopNode;
-					m_loopLeft = prevLoopLeft;
-				}
+				m_curNode = cur;
+				m_loopNode = loopNode;
+				m_loopLeft = loopLeft;
 			}
 			break;
 		}
@@ -539,9 +493,7 @@ int PathMusicState::triggerDepth(int event, unsigned (*random)(unsigned below), 
 		{
 			if (forTrack0)
 			{
-				m_curNode = -1;
-				m_loopNode = -1;
-				m_loopLeft = 0;
+				stop();
 				go = -2;
 			}
 			break;

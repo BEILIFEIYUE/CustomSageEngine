@@ -56,7 +56,11 @@
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "WWMath/DetMath.h"
 
-namespace RA3AI { Bool weaponsReachNow( const Object *obj, const Object *target ); }	// RA3FsmTable.cpp
+namespace RA3AI		// RA3FsmTable.cpp
+{
+Bool weaponsReachNow( const Object *obj, const Object *target );
+Bool weaponReachesNow( const Object *obj, const Weapon *weapon, const Object *target );
+}
 namespace RA3LosShot { Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon ); }	// RA3FsmTable.cpp
 
 namespace
@@ -138,6 +142,15 @@ Bool mayGo( const Object *obj )
 	const Bool stays = stance < 0 || stance >= RA3AIUpdateInterface::RA3_STANCE_HOLD_POSITION;
 	return player == nullptr || player->getPlayerType() != PLAYER_HUMAN || !stays || obj->getAI() == nullptr ||
 		obj->getAI()->getLastCommandSource() != CMD_FROM_AI;
+}
+
+/// 6DEBF0 -> 813A40 with the record's +28: a unit's asks all its slots (-1), a turret's its own alone (8261F0). GGC_RA3_TURRET_OWN_SLOT_OLD=1: all
+Bool reachesNow( const Object *obj, const RA3TurretAI *turret, const Object *target )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TURRET_OWN_SLOT_OLD");
+	if (turret == nullptr || ( old != nullptr && old[0] == '1' ))
+		return RA3AI::weaponsReachNow( obj, target );
+	return RA3AI::weaponReachesNow( obj, turret->ra3OwnWeapon( target ), target );
 }
 
 /// 7AF7B0 over 7AE610: it may, from where it is, or after a move it may make
@@ -615,7 +628,7 @@ Bool RA3TargetRecord::stillGood( const Object *target, Use use, Bool notByView, 
 	{
 		if (!looksWide())
 		{
-			if (!RA3AI::weaponsReachNow( me, target ))		// (813A40)
+			if (!reachesNow( me, m_turret, target ))		// (813A40)
 				return FALSE;
 		}
 		else if (!within( target, vision() * m_times * ( chases( me ) ? 2.0f : 1.0f ) ))
@@ -794,7 +807,7 @@ void RA3TargetRecord::collect( Look look, std::vector<Object *> &found ) const
 			continue;
 		if (!mayAttack( me, other, CMD_FROM_AI, FALSE, follows ) || RA3LosShot::blocks( me, other, me->getCurrentWeapon() ))
 			continue;
-		if (( ground != nullptr ? isIn( ground, other ) : byWeapons ? RA3AI::weaponsReachNow( me, other ) : within( other, radius ) ) &&
+		if (( ground != nullptr ? isIn( ground, other ) : byWeapons ? reachesNow( me, m_turret, other ) : within( other, radius ) ) &&
 			isCandidate( other, look, sees ))
 			found.push_back( other );
 	}
@@ -1135,7 +1148,7 @@ UnsignedInt RA3TurretAI::ra3TargetRecordStep( RA3TargetRecord &chooser, Unsigned
 	Object *target = chooser.current();
 	const Bool own = target != nullptr && target == chooser.picked() && target != chooser.given( TRUE );
 	m_ra3Dropped = chooser.ownInstead();
-	if (target != ( m_target == TARGET_OBJECT ? m_turretStateMachine->getGoalObject() : nullptr ) && ( target == nullptr || ra3TakesTarget() ))
+	if (target != ( m_target == TARGET_OBJECT ? m_turretStateMachine->getGoalObject() : nullptr ) && ( target == nullptr || ra3TakesTarget() || ra3AimsByRecord() ))
 	{
 		m_ra3OwnSet = TRUE;
 		setTurretTargetObject( target, !own && m_ra3AssignedForce );

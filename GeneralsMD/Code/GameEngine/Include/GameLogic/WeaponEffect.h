@@ -144,8 +144,6 @@ public:
 
 	/// parses "Effect = <type>" ... "End"; the new effect is kept until deleteAll()
 	static WeaponEffect *parse(INI *ini);
-	/// builds an effect directly from a SAGE 2.0 binary descriptor; kept until deleteAll()
-	static WeaponEffect *createFromSageBinary(const Sage::BinaryWeaponEffectSpec &spec);
 	/// the effect every weapon without Effect blocks runs (its standard fields)
 	static const WeaponEffect *standard();
 	/// parses a filter from the rest of the INI line (kept, like the effects, until deleteAll())

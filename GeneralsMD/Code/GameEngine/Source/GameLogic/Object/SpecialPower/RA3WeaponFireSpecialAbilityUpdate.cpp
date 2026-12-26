@@ -51,9 +51,17 @@ RA3WeaponFireSpecialAbilityUpdate::RA3WeaponFireSpecialAbilityUpdate( Thing *thi
 RA3WeaponFireSpecialAbilityUpdate::~RA3WeaponFireSpecialAbilityUpdate() {}
 
 //-------------------------------------------------------------------------------------------------
-/** Its weapon is its own, one from its making on (76C250), and fires when it is ready and its clip not empty (790D80). After a shot at no object it is
-	* loaded (790FB0, 725830, 7BDF60): the clip is full at once, and it is ready after ClipReloadTime, or at once without one. After a shot at an object
-	* nothing loads it: it waits with what its clip has left (75A460, 6DC190), so with a ClipSize of 1 it fires at an object once in its life.
+/// (7CBBE5-7CBBED, E2) 719BF0: before each shot at an object the clip is filled. GGC_RA3_ABILITY_REFILL_OLD=1: it is not, so a ClipSize of 1 did for one shot
+/// at an object in a life (a Burst Drone held on to something once and never again)
+static Bool refills()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_REFILL_OLD" );
+	return !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
+}
+
+/** Its weapon is its own, one from its making on (76C250), and fires when it is ready (its machine in state 0) and its clip not empty (790D80). At an object the
+	* clip is filled first (719BF0). After a shot at no object it is loaded (790FB0, 725830, 7BDF60), had it a round or not: the clip is full at once, and it is
+	* ready after ClipReloadTime, or at once without one. After a shot at an object nothing loads it (75A460, 6DC190).
 	* The time of the loading is seen only while the ability goes on. (Not here: what gives a weapon a faster loading. The one weapon with a time is
 	* the Mecha King's, 2 s, and its power takes 20) GGC_RA3_ABILITY_CLIP_OLD=1: a new weapon for each shot, as before */
 Bool RA3WeaponFireSpecialAbilityUpdate::mayFire() const
@@ -122,11 +130,17 @@ static Bool leapMisses( const Object *leaper, const Object *target, const Weapon
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_LEAP_MISS_OLD" );
 	if( !TheGlobalData->m_ra3Only || Sage::tiberiumGame() || !RA3Pathfinder::ra3Rules4Game() || ( old != nullptr && old[0] == '1' ) )
 		return FALSE;
-	for( const char *kind : { "BRIDGE", "BRIDGE_ENDCAP", "BRIDGE_GATEHOUSE", "BRIDGE_SEGMENT" } )
-		if( RA3GameObjectTemplate::isNamedKindOf( target->getTemplate(), kind ) )
-			return FALSE;
+	auto isBridge = [target]()
+	{
+		for( const char *kind : { "BRIDGE", "BRIDGE_ENDCAP", "BRIDGE_GATEHOUSE", "BRIDGE_SEGMENT" } )
+			if( RA3GameObjectTemplate::isNamedKindOf( target->getTemplate(), kind ) )
+				return TRUE;
+		return FALSE;
+	};
+	if( !refills() && isBridge() )
+		return FALSE;
 	Coord3D beside;
-	if( !RA3WeaponTemplate::of( weapon ).ra3RollMiss( leaper, target, beside ) )
+	if( !RA3WeaponTemplate::of( weapon ).ra3RollMiss( leaper, target, beside ) || isBridge() )		// (747810 rolls for a bridge too; 75A7B2-75A7D9 keeps it)
 		return FALSE;
 	lands = beside;
 	return TRUE;
@@ -142,6 +156,8 @@ void RA3WeaponFireSpecialAbilityUpdate::trigger()
 	Object *obj = getObject();
 	if( uprisingSteps() && targetObject() == nullptr && obj->isEffectivelyDead() )		// (7D472A)
 		return;
+	if( refills() && targetObject() != nullptr && m_shots >= 0 && !m_loads && d->m_weapon != nullptr )
+		m_shots = d->m_weapon->getClipSize();
 	if( d->m_weapon != nullptr && mayFire() )
 	{
 		Object *target = targetObject();
@@ -176,6 +192,13 @@ void RA3WeaponFireSpecialAbilityUpdate::trigger()
 			if( target == nullptr )
 				load();
 		}
+		if( d->m_busyTimeR4 > 0 )
+			busyTill( TheGameLogic->getFrame() + d->m_busyTimeR4 );
+	}
+	else if( refills() && d->m_weapon != nullptr && !m_loads )
+	{
+		// (790FB0, 725830) at a place, what the shot at an object before left was nothing: no shot; loaded, and busy
+		load();
 		if( d->m_busyTimeR4 > 0 )
 			busyTill( TheGameLogic->getFrame() + d->m_busyTimeR4 );
 	}

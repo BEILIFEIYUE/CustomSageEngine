@@ -87,6 +87,7 @@
 #include "GameLogic/RA3Weapon/RA3DamageNugget.h"
 #include "GameClient/Line2D.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include <map>
 #include <string>
 #include <cmath>
 #include "WWMath/DetMath.h"
@@ -301,7 +302,6 @@ void RA3WeaponTemplate::launchRA3Projectiles( const Shot &shot, const Object *so
 	}
 	dx /= len;
 	dy /= len;
-	const VeterancyLevel v = sourceObj->getVeterancyLevel();
 	Player *owningPlayer = sourceObj->getControllingPlayer();
 	const Bool walks = towards && m_ra3ScatterIndependently && !m_ra3FromUprising && m_scatterRadius > 0.0f && ra3ScatterWalkOn();
 	Coord3D walked;
@@ -370,7 +370,7 @@ void RA3WeaponTemplate::launchRA3Projectiles( const Shot &shot, const Object *so
 			const Bool useBarrelOverride = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(barrelOld != nullptr && barrelOld[0] == '1') && p.m_barrelOverride >= 0;
 			const Int barrelIdx = useBarrelOverride ? p.m_barrelOverride : specificBarrelToUse;
-			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, barrelIdx, this, m_projectileExhausts[v]);
+			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, barrelIdx, this, nullptr);
 			// (R11.2 (8)) what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd)
 			pui->setStoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
 			ra3NoteOnItsWay( shot, i, projectile->getID() );
@@ -415,11 +415,11 @@ void RA3WeaponTemplate::applyNuggets(const RA3WeaponHitContext &hit) const
 			(int)m_nuggets.size(), kinds.empty() ? " none" : kinds.c_str());
 	}
 	// (75A5D0, E1) a weapon does what its nuggets do and no more. NO_NUGGET: one without any (DummyWeaponWarhead, ConfettiWeapon, BlankWeapon);
-	// STANDARD_DAMAGE: one with none that we can do. Before (=1), Command & Conquer 3's and Kane's Wrath's: Zero Hour's standard damage
+	// STANDARD_DAMAGE: one with none that we can do. Before (=1), Command & Conquer 3's and Kane's Wrath's: standardDamageOld
 	const char *old = m_nuggets.empty() ? GGC_LOGIC_ENV("GGC_RA3_NO_NUGGET_OLD") : GGC_LOGIC_ENV("GGC_RA3_STANDARD_DAMAGE_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
 		return;
-	dealStandardDamage(hit.sourceID, hit.primaryVictimID, hit.impactPos, *hit.bonus, hit.isProjectileDetonation);
+	standardDamageOld(hit.sourceID, hit.primaryVictimID, hit.impactPos, *hit.bonus, hit.isProjectileDetonation);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -516,23 +516,6 @@ void RA3WeaponTemplate::postProcessLoad()
 	}
 	m_projectileTmpl = m_projectileName.isEmpty() ? nullptr : TheThingFactory->findTemplate(m_projectileName);
 	DEBUG_ASSERTCRASH(m_projectileTmpl || m_projectileName.isEmpty(), ("projectile %s not found!", m_projectileName.str()));
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3WeaponTemplate::applyEffects(const WeaponHit &hit) const
-{
-	if (getProjectileTemplate() != nullptr && !hit.isProjectileDetonation)
-	{
-		DEBUG_CRASH(("projectile weapons should never get dealDamage called directly"));
-		return;
-	}
-	if (m_effects.empty())
-	{
-		dealStandardDamage(hit.sourceID, hit.victimID, hit.pos, *hit.bonus, hit.isProjectileDetonation);
-		return;
-	}
-	for (size_t i = 0; i < m_effects.size(); ++i)
-		m_effects[i]->apply(hit);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -844,20 +827,9 @@ Bool ra3AimAtGeometry( const Object *victim, Coord3D &out )
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, round 25 D section 8 (b) step 1, E1: 747810 + 7B0040, 717190 / 9892A0 / 988D40, 7D8670) the contact
-// point a projectile fired at an object goes to. The rule is the original's: a weapon with IgnoresContactPoints or a
-// projectile with IGNORE_CONTACT_POINTS -> the victim's position (as Generals); a victim that is a STRUCTURE or IMMOBILE,
-// or has contact points -> r = a logic random number (0..12345678); n points: 0 -> the innermost (none: the object's
-// position), 1 -> it, 2 or more -> on segment r % (n - 1) at t = ((r >> 8) & 255) / 255 (t * p[i] + (1 - t) * p[i + 1]);
-// z held to [0.1, 1] x the highest top of its shapes (a sphere's: its radius); a point in none of its shapes -> the first
-// shape's centre (z + half its height); then a ray from the firer to it against the shapes: hit -> 1 inside the face it
-// hits; none -> a random shape's centre at a third of its height, the ray again; none -> the victim's position; no ray
-// for INFANTRY with exactly one point. Kept in the victim's frame (where it is when the shot is launched, and followed
-// unless the victim is a STRUCTURE or IMMOBILE: 7D8670). Stand-ins: the points (one per shape whose
-// ContactPointGeneration is not NONE: its centre; the original's are the asset compiler's: step 2 reads them); chosen
-// when the projectile is launched (the original: on a new target, entering the pre-attack, before / after firing); the
-// firer's position is its object's; no scale; USE_ATTACHPOS_ON_VICTIM / TARGET_OFFSET_ALONG_TARGET_VECTOR not read.
-// GGC_RA3_CONTACT_POINT_OLD=1: FALSE (the shape's centre, ra3AimAtGeometry, as before); GGC_RA3_V4AIM_OLD=1 also FALSE
+// The point on an object that a weapon aims at: 747810 (E1), aimPointOn below; ra3PickContactPointOld (RA3WeaponTemplateOld.inl) before that. Not done:
+// 9892A0's last factor, the geometry's +144 (a scale; set by 989690 from 6FCD60 alone, whose callers have not been read).
+// GGC_RA3_CONTACT_POINT_OLD=1: none (the shape's centre, ra3AimAtGeometry); GGC_RA3_V4AIM_OLD=1 the same
 /// CONTACT_POINTS: Red Alert 3's own aim points (aimPointOn) of its own contact points (98C300, the importer)
 static Bool ra3ContactPointsOn()
 {
@@ -1222,7 +1194,10 @@ struct RA3WeaponTemplate::Shot
 	Coord3D kept;						///< (6FEDD0) with onKept: the place or the point its weapon has settled on, where it is now
 	Bool onKept = FALSE;
 	Bool exact = FALSE;				///< SHOT_NUGGETS
+	const Coord3D *drawnTo = nullptr;	///< DRAWN_SELF: where the black hole armor is that draws its weapon
 
+	/// where a weapon with DamageDealtAtSelfPosition does its harm
+	const Coord3D *ownPlace() const { return drawnTo != nullptr ? drawnTo : source->getPosition(); }
 	ObjectID victimID() const { return victim != nullptr ? victim->getID() : INVALID_ID; }
 	Bool astray() const { return missed || strays > 0.0f; }
 	/// where its effects are drawn to
@@ -1279,7 +1254,7 @@ Real RA3WeaponTemplate::ra3ScatterAt( const Object *source, const Object *victim
 }
 
 //-------------------------------------------------------------------------------------------------
-/** MISS_HEIGHT (713BD0's last steps, E1): a miss of one that moves along the ground, no MINE and not SUBMERGED, that falls where there is water
+/** MISS_HEIGHT (713BD0's last steps, E1): a miss of one that moves along the ground, no MINE and not SUBMERGED, and is itself where there is water
 	is at the water's surface; any other as high as the object. Before (=1): always as high as the object */
 static Bool ra3MissHeightOn()
 {
@@ -1290,9 +1265,11 @@ static Bool ra3MissHeightOn()
 static void setMissHeight( const Object &victim, Coord3D &lands )
 {
 	Real water;
+	// MISS_WATER: the water is asked for where the object is, not where the miss falls. Before (=1): where it falls
+	const Coord3D &where = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_MISS_WATER_OLD") ) ? *victim.getPosition() : lands;
 	const AIUpdateInterface *ai = victim.getAI();
 	if (!victim.isKindOf( KINDOF_MINE ) && ai != nullptr && ai->isDoingGroundMovement() && !RA3WeaponStatuses::isOn( &victim, "SUBMERGED" ) &&
-			TheTerrainLogic->isUnderwater( lands.x, lands.y, &water ))
+			TheTerrainLogic->isUnderwater( where.x, where.y, &water ))
 		lands.z = water;
 }
 
@@ -1352,7 +1329,7 @@ Bool RA3WeaponTemplate::shotReaches( const Shot &shot, Real distSqr, Bool ignore
 	if (ignoreRanges && !( s_log && RA3Weapon::ra3ShotNoRangeOn() ))
 		return TRUE;
 	const Real most = getAttackRange( shot.bonus ), least = getMinimumAttackRange();
-	const Bool reaches = ( isLeechRangeWeapon() || distSqr <= sqr( most ) ) && ( shot.detonation || distSqr >= sqr( least ) );
+	const Bool reaches = distSqr <= sqr( most ) && ( shot.detonation || distSqr >= sqr( least ) );
 	if (ignoreRanges && !reaches)
 		fprintf(stderr, "[shotnorange] f%u %u %s %s: at %u %s, %.3f off, range %.3f / min %.3f%s: fired\n", TheGameLogic->getFrame(),
 			(unsigned)shot.source->getID(), shot.source->getTemplate()->getName().str(), m_name.str(), (unsigned)shot.victimID(),
@@ -1390,22 +1367,15 @@ void RA3WeaponTemplate::drawShot( const Shot &shot, const Weapon *weapon ) const
 	if (draw == nullptr && !lifeNew)
 		return;
 
-	const VeterancyLevel level = source->getVeterancyLevel();
-	const FXList *fx = shot.detonation ? getProjectileDetonateFX( level ) : getFireFX( level );
 	const Bool ownAtEnd = lifeNew && m_ra3ImpactFX == nullptr;
-	if (fx == nullptr && shot.detonation && ownAtEnd)
-		fx = getFireFX( level );
 	const SageFXList *ra3Fx = !shot.detonation || ownAtEnd ? m_ra3FireFX : nullptr;
 	// VETERAN_FX (6F9650, E1): from a HEROIC shooter FireVeteranFX, when there is one. (FireFlankFX never: 746A20 says no to all, E2)
 	const char *vetOld = GGC_LOGIC_ENV("GGC_RA3_VETERAN_FX_OLD");
 	if (ra3Fx != nullptr || !shot.detonation)
-		if (m_ra3FireVeteranFX != nullptr && level == LEVEL_HEROIC && !( vetOld != nullptr && vetOld[0] == '1' ) && !Sage::tiberiumGame())
+		if (m_ra3FireVeteranFX != nullptr && source->getVeterancyLevel() == LEVEL_HEROIC && !( vetOld != nullptr && vetOld[0] == '1' ) && !Sage::tiberiumGame())
 			ra3Fx = m_ra3FireVeteranFX;
 	if (weapon != nullptr && TheGameLogic->getFrame() < weapon->getSuspendFXFrame())
-	{
-		fx = nullptr;
 		ra3Fx = nullptr;
-	}
 
 	const Coord3D to = shot.drawnAt();
 	const Real radius = getPrimaryDamageRadius( shot.bonus );
@@ -1433,7 +1403,7 @@ void RA3WeaponTemplate::drawShot( const Shot &shot, const Weapon *weapon ) const
 		const Coord3D *from = source->getPosition();
 		const Real recoil = getWeaponRecoilAmount();
 		const Real recoilDir = recoil != 0.0f ? DETMATH_atan2( shot.at->y - from->y, shot.at->x - from->x ) : 0.0f;
-		if (RA3DrawableExtension::handleWeaponFireFX( draw, shot.slot, shot.barrel, fx, speed, recoil, recoilDir, &to, radius, ra3Fx ))
+		if (RA3DrawableExtension::handleWeaponFireFX( draw, shot.slot, shot.barrel, nullptr, speed, recoil, recoilDir, &to, radius, ra3Fx ))
 			return;
 		// SHOT_FX_OBJECT (75A5D0 -> 4D44B0, 52A660, E1): what no barrel showed is the shooter's own, with its target when it did not go astray; only a
 		// ContactWeapon's is at a place (4D4470). GGC_RA3_SHOT_FX_OBJECT_OLD=1, Uprising's: all at a place, nobody's
@@ -1448,8 +1418,6 @@ void RA3WeaponTemplate::drawShot( const Shot &shot, const Weapon *weapon ) const
 	const Matrix3D *turned = draw != nullptr ? draw->getTransformMatrix() : source->getTransformMatrix();
 	if (ra3Fx != nullptr)
 		SageFXList::doFXPos( ra3Fx, where, turned, speed, &to, radius );
-	else if (fx != nullptr)
-		FXList::doFXPos( fx, where, turned, speed, &to, radius );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1577,14 +1545,18 @@ UnsignedInt RA3WeaponTemplate::strikeShot( const Shot &shot, Bool inflictDamage 
 	const Bool missed = shot.missed && !( ra3ShotNuggetsOn() && RA3ProjectileEnd::ra3BridgePartDirect( shot.victim ) );
 	// (one the weapon does not affect: a shot at the point it aimed at)
 	const Bool atPoint = shot.onKept && !missed && !RA3WeaponEffectNugget::weaponTakes( *this, source, shot.victim, firesByForce( source ) );
-	const Coord3D *place = atSelf ? source->getPosition() : missed ? &shot.lands : atPoint ? &shot.kept : shot.at;
+	const Coord3D *place = atSelf ? shot.ownPlace() : missed ? &shot.lands : atPoint ? &shot.kept : shot.at;
 	const ObjectID hitID = atSelf || missed || atPoint ? INVALID_ID : shot.victimID();
 
 	Coord3D way = *shot.at;
 	way.sub( *source->getPosition() );
 	// OpenCNC (rules 4, E248 12-13, BITE_SPLIT) a split flight's landing (RA3SelfProjectileUpdate::detonate): its warheads now, as the
 	// original's ProjectileNugget warhead where its projectile goes off (t50a e-2: F+3, our landing frame)
-	const Real frames = RA3BezierProjectileUpdate::ra3LandsNow() ? 0.0f : way.length() / getWeaponSpeed();
+	// SPEED_DELAY (75A5D0, 7BE800, 7BE8D0, 75B330; E1): its nuggets are done as it fires. What a hit waits for is the nugget's own (DelayTime,
+	// DamageSpeed), not the weapon's WeaponSpeed. Uprising's was not read. Before (=1, and the other games): the way at WeaponSpeed
+	const char *delayOld = GGC_LOGIC_ENV("GGC_RA3_SPEED_DELAY_OLD");
+	const Bool atOnce = Sage::isRedAlert3Family() && !m_ra3FromUprising && !( delayOld != nullptr && delayOld[0] == '1' );
+	const Real frames = atOnce || RA3BezierProjectileUpdate::ra3LandsNow() ? 0.0f : way.length() / getWeaponSpeed();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (frames >= 1.0f)
 	{
@@ -1671,8 +1643,7 @@ void RA3WeaponTemplate::launchShot( const Shot &shot, ObjectID *projectileID ) c
 		return;
 	}
 	const Bool astray = shot.missed || shot.strays > 0.0f;
-	flight->projectileLaunchAtObjectOrPosition( astray ? nullptr : shot.victim, &shot.lands, source, shot.slot, shot.barrel, this,
-		m_projectileExhausts[source->getVeterancyLevel()] );
+	flight->projectileLaunchAtObjectOrPosition( astray ? nullptr : shot.victim, &shot.lands, source, shot.slot, shot.barrel, this, nullptr );
 	// OpenCNC (R11.2 (8)): what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd), whatever its scatter
 	flight->setStoredTarget( shot.victimID() );
 	ra3NoteOnItsWay( shot, 0, projectile->getID() );
@@ -1835,7 +1806,7 @@ Object *RA3WeaponTemplate::launchNugget( const Shot &shot, size_t which, Object 
 	}
 	const Bool barrels = own != nullptr && own->m_barrelOverride >= 0 && !isSet( GGC_LOGIC_ENV("GGC_RA3_PROJ_BARREL_OVERRIDE_OLD") );
 	flight->projectileLaunchAtObjectOrPosition( shot.astray() ? nullptr : victim, &goal, source, shot.slot,
-		barrels ? own->m_barrelOverride : shot.barrel, this, m_projectileExhausts[source->getVeterancyLevel()] );
+		barrels ? own->m_barrelOverride : shot.barrel, this, nullptr );
 	flight->setStoredTarget( victim != nullptr ? victim->getID() : INVALID_ID );
 	flight->setDirectShot( victim != nullptr );
 	if (victim != nullptr)
@@ -1853,7 +1824,7 @@ void RA3WeaponTemplate::fireNuggets( const Shot &shot, ObjectID *projectileID ) 
 	const Object *source = shot.source;
 	const Bool atSelf = getDamageDealtAtSelfPosition();
 	const Bool astray = shot.astray();
-	Coord3D place = atSelf ? *source->getPosition() : astray ? shot.lands : shot.onKept ? shot.kept : *shot.at;
+	Coord3D place = atSelf ? *shot.ownPlace() : astray ? shot.lands : shot.onKept ? shot.kept : *shot.at;
 	Object *victim = atSelf || ( astray && !RA3ProjectileEnd::ra3BridgePartDirect( shot.victim ) ) ? nullptr : shot.victim;
 	const Bool walks = victim == nullptr && m_ra3ScatterIndependently &&
 		( m_scatterRadius > 0.0f || ( m_ra3HitPercentage < 1.0f && GameLogicRandomValueReal( 0.0f, 1.0f ) >= m_ra3HitPercentage ) );
@@ -1895,7 +1866,7 @@ void RA3WeaponTemplate::fireNuggets( const Shot &shot, ObjectID *projectileID ) 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** one shot (75A5D0, 75BD90; E1): its nuggets hear of it, its FX and FireOCL, then where it lands, then the hit or the projectile. The frame
+/** one shot (75A5D0, E1): where it goes, its FX, then its nuggets. (No FireOCL: a WeaponOCLNugget is what makes objects.) The frame
 	its hit is due; 0: none, or a projectile brings it */
 UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 (
@@ -1919,6 +1890,11 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 	const RA3DrawnShot drawn( firingWeapon != nullptr && victimObj != nullptr && RA3Weapon::orNone( firingWeapon ).ra3MarkTo( nullptr ) != INVALID_ID ?
 		this : nullptr );
 	shot.exact = ra3ShotNuggetsOn() && !isProjectileDetonation;
+	// DRAWN_SELF (75A5D0's last steps, E1: its weapon's +60 after DamageDealtAtSelfPosition): one an armor draws does its harm round the armor, not round
+	// the shooter (of the data's three such weapons only the Peacekeeper's shotgun can be drawn). GGC_RA3_DRAWN_SELF_OLD=1: round the shooter
+	if (firingWeapon != nullptr && victimObj != nullptr && RA3Weapon::orNone( firingWeapon ).ra3MarkTo( nullptr ) == victimObj->getID() &&
+			RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_DRAWN_SELF_OLD") ))
+		shot.drawnTo = victimObj->getPosition();
 	const Real distSqr = aimShot( shot );
 	if (!shotReaches( shot, distSqr, ignoreRanges ))
 		return 0;
@@ -1945,12 +1921,8 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 	{
 		const Bool atSelf = getDamageDealtAtSelfPosition();
 		RA3WeaponEffectNugget::fireAll( this, m_nuggets, sourceObj, atSelf || shot.astray() ? nullptr : victimObj,
-			atSelf ? sourceObj->getPosition() : shot.astray() ? &shot.lands : shot.at, bonus );
+			atSelf ? shot.ownPlace() : shot.astray() ? &shot.lands : shot.at, bonus );
 	}
-	const VeterancyLevel level = sourceObj->getVeterancyLevel();
-	if (const ObjectCreationList *made = shot.detonation ? getProjectileDetonationOCL( level ) : getFireOCL( level ))
-		ObjectCreationList::create( made, sourceObj, nullptr );
-
 	if (!ordered)
 		strayShot( shot );
 	if (shot.detonation || getProjectileTemplate() == nullptr)
@@ -1969,275 +1941,18 @@ void RA3WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID,
 	if (victimID == 0 && pos == nullptr)	// must have some sort of destination
 		return;
 
-	// what the weapon does where it hits: its nuggets or its Effect blocks, else its standard damage
-	if (m_ra3NuggetsGiven)
-	{
-		RA3WeaponHitContext at;
-		at.weapon = this;
-		at.sourceID = sourceID;
-		at.primaryVictimID = victimID;
-		at.intendedVictimID = intendedID;
-		at.isForcedAttack = forced;
-		at.impactPos = pos;
-		at.bonus = &bonus;
-		at.isProjectileDetonation = isProjectileDetonation;
-		applyNuggets(at);
+	if (!m_ra3NuggetsGiven)		// (no game's data made it: of())
 		return;
-	}
-	WeaponHit hit;
-	hit.weapon = this;
-	hit.sourceID = sourceID;
-	hit.victimID = victimID;
-	hit.intendedID = intendedID;
-	hit.forced = forced;
-	hit.pos = pos;
-	hit.bonus = &bonus;
-	hit.isProjectileDetonation = isProjectileDetonation;
-	hit.depth = 0;
-	applyEffects(hit);
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3WeaponTemplate::dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const
-{
-	Object *source = TheGameLogic->findObjectByID(sourceID);	// might be null...
-
-//DEBUG_LOG(("WeaponTemplate::dealDamageInternal: dealing damage %s at frame %d",m_name.str(),TheGameLogic->getFrame()));
-
-	// if there's a specific victim, use it's pos (overriding the value passed in)
-	Object *primaryVictim = victimID ? TheGameLogic->findObjectByID(victimID) : nullptr;	// might be null...
-	if (primaryVictim)
-	{
-		pos = primaryVictim->getPosition();
-	}
-
-	DamageType damageType = getDamageType();
-	DeathType deathType = getDeathType();
-	ObjectStatusTypes damageStatusType = getDamageStatusType();
-	if (getProjectileTemplate() == nullptr || isProjectileDetonation)
-	{
-		SimpleObjectIterator *iter;
-		Object *curVictim;
-		Real curVictimDistSqr;
-
-		Real primaryRadius = getPrimaryDamageRadius(bonus);
-		Real secondaryRadius = getSecondaryDamageRadius(bonus);
-		Real primaryDamage = getPrimaryDamage(bonus);
-		Real secondaryDamage = getSecondaryDamage(bonus);
-		Int affects = getAffectsMask();
-
-		DEBUG_ASSERTCRASH(secondaryRadius >= primaryRadius || secondaryRadius == 0.0f, ("secondary radius should be >= primary radius (or zero)"));
-
-		Real primaryRadiusSqr = sqr(primaryRadius);
-		Real radius = max(primaryRadius, secondaryRadius);
-		if (radius > 0.0f)
-		{
-			iter = ThePartitionManager->iterateObjectsInRange(pos, radius, DAMAGE_RANGE_CALC_TYPE);
-			curVictim = iter->firstWithNumeric(&curVictimDistSqr);
-		}
-		else
-		{
-			//DEBUG_ASSERTCRASH(primaryVictim != nullptr, ("weapons without radii should always pass in specific victims"));
-			// check against victimID rather than primaryVictim, since we may have targeted a legitimate victim
-			// that got killed before the damage was dealt... (srj)
-			//DEBUG_ASSERTCRASH(victimID != 0, ("weapons without radii should always pass in specific victims"));
-			iter = nullptr;
-			curVictim = primaryVictim;
-			curVictimDistSqr = 0.0f;
-
-			if( affects & WEAPON_KILLS_SELF )
-			{
-				DamageInfo damageInfo;
-				damageInfo.in.m_damageType = damageType;
-				damageInfo.in.m_deathType = deathType;
-				damageInfo.in.m_sourceID = sourceID;
-				damageInfo.in.m_sourcePlayerMask = 0;
-				damageInfo.in.m_damageStatusType = damageStatusType;
-				damageInfo.in.m_amount = HUGE_DAMAGE_AMOUNT;
-				source->attemptDamage( &damageInfo );
-				return;
-			}
-		}
-		MemoryPoolObjectHolder hold(iter);
-
-		for (; curVictim != nullptr; curVictim = iter ? iter->nextWithNumeric(&curVictimDistSqr) : nullptr)
-		{
-			const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-			if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(curVictim, "NOT_IN_WORLD"))
-				continue;
-			Bool killSelf = false;
-			// OpenCNC (Red Alert 3, bridges, commit 4b; test15's C2): a Red Alert 3 bridge's part is hurt only as the shot's
-			// target, not by another's blast (RA3BridgeBuilderBehavior::splashSpares; Generals: never)
-			if (RA3BridgeBuilderBehavior::splashSpares(curVictim, victimID, INVALID_ID, damageType == DAMAGE_HEALING))
-				continue;
-			if (source != nullptr)
-			{
-				// anytime something is designated as the "primary victim" (ie, the direct target
-				// of the weapon), we ignore all the "affects" flags.
-				if (curVictim != primaryVictim)
-				{
-
-					if( (affects & WEAPON_KILLS_SELF) && source == curVictim )
-					{
-						killSelf = true;
-					}
-					else
-					{
-
-						// should object ever be allowed to damage themselves? methinks not...
-						// exception: a few weapons allow this (eg, for suicide bombers).
-						if( (affects & WEAPON_AFFECTS_SELF) == 0 )
-						{
-							// Remember that source is a missile for some units, and they don't want to injure them'selves' either
-							if( source == curVictim || source->getProducerID() == curVictim->getID() )
-							{
-								//DEBUG_LOG(("skipping damage done to SELF..."));
-								continue;
-							}
-						}
-
-						if( affects & WEAPON_DOESNT_AFFECT_SIMILAR )
-						{
-							//This means we probably are affecting allies, but don't want to kill nearby members that are the same type as us.
-							//A good example are a group of terrorists blowing themselves up. We don't want to cause a domino effect that kills
-							//all of them.
-							if( source->getTemplate()->isEquivalentTo(curVictim->getTemplate()) && source->getRelationship( curVictim ) == ALLIES )
-							{
-								continue;
-							}
-						}
-
-						if ((affects & WEAPON_DOESNT_AFFECT_AIRBORNE) != 0 && RA3ObjectExtension::isAirborne( curVictim ))	// (713950)
-						{
-							continue;
-						}
-
-						/*
-							The idea here is: if its our ally(/enemies), AND it's not the direct target, AND the weapon doesn't
-							do radius-damage to allies(/enemies)... skip it.
-						*/
-						Relationship r = curVictim->getRelationship(source);
-						Int requiredMask;
-						if (r == ALLIES)
-							requiredMask = WEAPON_AFFECTS_ALLIES;
-						else if (r == ENEMIES)
-							requiredMask = WEAPON_AFFECTS_ENEMIES;
-						else /* r == NEUTRAL */
-							requiredMask = WEAPON_AFFECTS_NEUTRALS;
-
-						if( !(affects & requiredMask) )
-						{
-							//Skip if we aren't affected by this weapon.
-							continue;
-						}
-					}
-				}
-			}
-
-			DamageInfo damageInfo;
-			damageInfo.in.m_damageType = damageType;
-			damageInfo.in.m_deathType = deathType;
-			damageInfo.in.m_sourceID = sourceID;
-			damageInfo.in.m_sourcePlayerMask = 0;
-			damageInfo.in.m_damageStatusType = damageStatusType;
-
-			Coord3D damageDirection;
-			damageDirection.zero();
-			if( curVictim && source )
-			{
-				damageDirection.set( *curVictim->getPosition() );
-				damageDirection.sub( *source->getPosition() );
-			}
-
-			Real allowedAngle = getRadiusDamageAngle();
-			if( allowedAngle < PI )
-			{
-				if( curVictim == nullptr  ||  source == nullptr )
-					continue; // We are directional damage, but can't figure out our direction.  Just bail.
-
-				// People can only be hit in a cone oriented as the firer is oriented
-				Vector3 sourceVector = source->getTransformMatrix()->Get_X_Vector();
-				Vector3 damageVector(damageDirection.x, damageDirection.y, damageDirection.z);
-				sourceVector.Normalize();
-				damageVector.Normalize();
-
-				// These are now normalized, so the dot productis actually the Cos of the angle they form
-				// A smaller Cos would mean a more obtuse angle
-				if( Vector3::Dot_Product(sourceVector, damageVector) < Cos(allowedAngle) )
-					continue;// Too far to the side, can't hurt them.
-			}
-
-			// Grab the vector between the source object causing the damage and the victim in order that we can
-			// simulate a shockwave pushing objects around
-			damageInfo.in.m_shockWaveAmount = m_shockWaveAmount;
-			if (damageInfo.in.m_shockWaveAmount > 0.0f)
-			{
-				// Calculate the vector of the shockwave
-				Coord3D shockWaveVector = damageDirection;
-
-				// Guard against zero vector. Make vector straight up if that is the case
-				if (fabs(shockWaveVector.x) < WWMATH_EPSILON &&
-						fabs(shockWaveVector.y) < WWMATH_EPSILON &&
-						fabs(shockWaveVector.z) < WWMATH_EPSILON)
-				{
-					shockWaveVector.z = 1.0f;
-				}
-
-				// Populate the damage information with the shockwave information
-				damageInfo.in.m_shockWaveVector = shockWaveVector;
-				damageInfo.in.m_shockWaveRadius = m_shockWaveRadius;
-				damageInfo.in.m_shockWaveTaperOff = m_shockWaveTaperOff;
-			}
-
-      if (source && source->getControllingPlayer()) {
-				damageInfo.in.m_sourcePlayerMask = source->getControllingPlayer()->getPlayerMask();
-			}
-			// note, don't bother with damage multipliers here...
-			// that's handled internally by the attemptDamage() method.
-			damageInfo.in.m_amount = (curVictimDistSqr <= primaryRadiusSqr) ? primaryDamage : secondaryDamage;
-
-			if( killSelf )
-			{
-				//Deal enough damage to kill yourself. I thought about getting the current health and applying
-				//enough unresistable damage to die... however it's possible that we have different types of
-				//deaths based on damage type and/or the possibility to resist certain damage types and
-				//surviving -- so instead, I'm blindly inflicting a very high value of the intended damage type.
-				damageInfo.in.m_amount = HUGE_DAMAGE_AMOUNT;
-				//BodyModuleInterface* body = curVictim->getBodyModule();
-				//if( body )
-				//{
-				//	Real curVictimHealth = curVictim->getBodyModule()->getHealth();
-				//	damageInfo.in.m_amount = __max( damageInfo.in.m_amount, curVictimHealth );
-				//}
-			}
-
-			// if the damage-dealer is a projectile, designate the damage as done by its launcher, not the projectile.
-			// this is much more useful for the AI...
-			if (source && source->isKindOf(KINDOF_PROJECTILE))
-			{
-				for (BehaviorModule** u = source->getBehaviorModules(); *u; ++u)
-				{
-					ProjectileUpdateInterface* pui = (*u)->getProjectileUpdateInterface();
-					if (pui != nullptr)
-					{
-						damageInfo.in.m_sourceID = pui->projectileGetLauncherID();
-						break;
-					}
-				}
-			}
-
-			RA3DamageWeaponScope weaponScope(this);
-			curVictim->attemptDamage(&damageInfo);
-			//DEBUG_ASSERTLOG(damageInfo.out.m_noEffect, ("WeaponTemplate::dealDamageInternal: dealt to %s %08lx: attempted %f, actual %f (%f)",
-			//	curVictim->getTemplate()->getName().str(),curVictim,
-			//	damageInfo.in.m_amount, damageInfo.out.m_actualDamageDealt, damageInfo.out.m_actualDamageClipped));
-		}
-	}
-	else
-	{
-		DEBUG_CRASH(("projectile weapons should never get dealDamage called directly"));
-	}
+	RA3WeaponHitContext at;
+	at.weapon = this;
+	at.sourceID = sourceID;
+	at.primaryVictimID = victimID;
+	at.intendedVictimID = intendedID;
+	at.isForcedAttack = forced;
+	at.impactPos = pos;
+	at.bonus = &bonus;
+	at.isProjectileDetonation = isProjectileDetonation;
+	applyNuggets(at);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2349,6 +2064,13 @@ void RA3WeaponTemplateStore::createAndForceFireTempWeapon(const WeaponTemplate* 
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3WeaponTemplateStore::update()
+{
+	if (!m_delayed.empty())
+		dealUnrecorded( TheGameLogic->getFrame() );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** a delayed damage due: a nugget's own, or the weapon's (never as a projectile's detonation) */
 /*static*/ void RA3WeaponTemplateStore::ra3DealDelayed(const DelayedDamage &d)
 {
@@ -2381,25 +2103,6 @@ void RA3WeaponTemplateStore::createAndForceFireTempWeapon(const WeaponTemplate* 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** what is due of the damage that is no record of its victim's body (those: 78E360, ra3DeliverRecords). None in Red Alert 3: a shot without a projectile hits
-	as it is fired (75A5D0, E1; the importer gives it no WeaponSpeed) and a nugget's delay makes records (75B330). Command & Conquer 3's, and the ones of
-	GGC_RA3_SPEED_OLD, GGC_RA3_DELAY_VICTIMS_OLD, GGC_RA3_DELAY_RECORD_OLD and GGC_RA3_DELAY_RECORD_PHASE_OLD */
-void RA3WeaponTemplateStore::update()
-{
-	const UnsignedInt now = TheGameLogic->getFrame();
-	for (std::list<DelayedDamage>::iterator next = m_delayed.begin(); next != m_delayed.end(); )
-	{
-		if (next->m_ra3Record || now < next->m_delayDamageFrame)
-		{
-			++next;
-			continue;
-		}
-		ra3DealDelayed( *next );		// (it may queue more, at the end)
-		next = m_delayed.erase( next );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b: DELAY_RECORD, E205-DDI) see Weapon.h */
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponTemplateStore::ra3MarkLastRecord()
@@ -2409,6 +2112,31 @@ void RA3WeaponTemplateStore::ra3MarkLastRecord()
 	m_delayed.back().m_ra3Record = TRUE;
 	m_delayed.back().m_ra3HitFrame = TheGameLogic->getFrame();
 	m_delayed.back().m_ra3Order = ra3TakeOrder();
+}
+
+void RA3WeaponTemplateStore::ra3SpreadLastRecord( const std::function<UnsignedInt(const RA3FixedVictim &)> &later )
+{
+	if (m_delayed.empty())
+		return;
+	std::vector<RA3FixedVictim> marks;		// (INVALID_ID: whose nugget it is)
+	std::map<UnsignedInt, std::vector<RA3FixedVictim>> byFrames;
+	for (const RA3FixedVictim &v : m_delayed.back().m_ra3Fixed)
+		if (v.id == INVALID_ID)
+			marks.push_back( v );
+		else
+			byFrames[later( v )].push_back( v );
+	if (byFrames.empty())
+		return;
+	const DelayedDamage whole = m_delayed.back();
+	m_delayed.pop_back();
+	for (const auto &group : byFrames)
+	{
+		m_delayed.push_back( whole );
+		DelayedDamage &one = m_delayed.back();
+		one.m_delayDamageFrame += group.first;
+		one.m_ra3Fixed = marks;
+		one.m_ra3Fixed.insert( one.m_ra3Fixed.end(), group.second.begin(), group.second.end() );
+	}
 }
 
 /// (78E360) counted down once a frame, due below 0: T frames after the hit in the frame F + T + 1
@@ -2943,6 +2671,8 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 		}
 		if (!item.ra3FireVeteranFX.empty() && TheSageFXListStore != nullptr)
 			weapon->m_ra3FireVeteranFX = TheSageFXListStore->findFXList(item.ra3FireVeteranFX.c_str());
+		if (!item.ra3PreAttackFX.empty() && TheSageFXListStore != nullptr)
+			weapon->m_ra3PreAttackFX = TheSageFXListStore->findFXList(item.ra3PreAttackFX.c_str());
 		weapon->m_ra3CountsAsName.set(item.ra3CountsAsWeapon.c_str());
 		if (item.ra3NuggetsGiven)
 			weapon->m_ra3NuggetsGiven = TRUE;
@@ -2951,8 +2681,6 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 		weapon->m_ra3RevealShroudOnFire = TRUE;
 	weapon->m_ra3VirtualDamage = item.ra3VirtualDamage;
 
-	for (const Sage::BinaryWeaponEffectSpec &es : item.effects)
-		weapon->m_effects.push_back(WeaponEffect::createFromSageBinary(es));
 	for (const Sage::BinaryRA3NuggetSpec &ns : item.ra3Nuggets)
 		weapon->m_nuggets.push_back(RA3WeaponEffectNugget::create(ns));
 	if (!item.ra3ImpactFX.empty())

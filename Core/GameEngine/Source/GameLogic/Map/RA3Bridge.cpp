@@ -280,7 +280,10 @@ static void classifyRA3BridgeGround(Int i, Int j, PathfindCell *cell, RA3Bridge 
 	}
 	if (block)
 	{
-		if (!(groundCell->getType() == PathfindCell::CELL_OBSTACLE))
+		// (694DE0, E1) neither what stands there nor a cliff is touched. GGC_RA3_BRIDGE_CLIFF_OLD=1: a cliff is closed too, as before
+		const char *cliffOld = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_CLIFF_OLD");
+		const Bool cliffStays = RA3Pathfinder::ra3Rules4Game() && !(cliffOld != nullptr && cliffOld[0] == '1');
+		if (groundCell->getType() != PathfindCell::CELL_OBSTACLE && !(cliffStays && groundCell->getType() == PathfindCell::CELL_CLIFF))
 			groundCell->setType(blocked);
 	}
 	else if (groundCell->getType() == blocked)

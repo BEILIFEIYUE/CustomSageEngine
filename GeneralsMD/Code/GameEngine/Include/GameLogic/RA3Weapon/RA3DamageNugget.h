@@ -84,6 +84,7 @@ protected:
 	void deal(const RA3WeaponHitContext &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges = TRUE) const;
 	/// (75BBF0) VictimShroudRevealer: whoever is hit sees where the one that did it is, by an object of his there
 	void revealAttacker(const RA3WeaponHitContext &hit, const Object *victim) const;
+	void killShooter(const RA3WeaponHitContext &hit) const;
 	/// (6F98D0) what the blast itself shows: the shot's own effect, or that on the ground
 	void showBlast(const RA3WeaponHitContext &hit) const;
 	/// (vt+92's place) before one victim's damage, whole but for its armour: the damage over time's record

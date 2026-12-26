@@ -156,7 +156,7 @@ void RA3Path::ra3Lookahead( Real R, Coord3D &out )
 	out.z = a.z + (b.z - a.z) * t;
 }
 
-// (B; r32 B R32-06 4, E1 + E2: gp27.asm 69D770, 1e10 / 0.1 / 0.2) the cursor to P's segment: from the cursor on only
+// (Red Alert 3 1.12: 691DA0, E1) whether what is left of the way, from the cursor on, comes within r of p, in three dimensions
 Bool RA3Path::ra3PassesWithin( const Coord3D &p, Real r )
 {
 	const PathNode *a = ra3CursorNode();
