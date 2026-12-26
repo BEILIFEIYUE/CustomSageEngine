@@ -1510,6 +1510,12 @@ Bool Team::removeOverrideTeamRelationship( TeamID teamID )
 }
 
 // ------------------------------------------------------------------------
+Bool Team::hasOverrideRelationship() const
+{
+	return !m_teamRelations->m_map.empty() || !m_playerRelations->m_map.empty();
+}
+
+// ------------------------------------------------------------------------
 void Team::setOverridePlayerRelationship( Int playerIndex, Relationship r )
 {
 	if (playerIndex != PLAYER_INDEX_INVALID)

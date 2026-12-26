@@ -538,6 +538,24 @@ void RA3AIUpdateInterface::startExit( Object *from, AIStateType state, CommandSo
 		dropKeptCommands(FALSE);
 }
 
+/** command 0x52: +420, 6D97D0 (E1; E3: r31's trace, given in the frame it is taken in): the root cleared, AI+80, state 77; no command is kept to be given back. An
+	order but an AI's own lets go of its targets first (787500: 717480 with none) */
+void RA3AIUpdateInterface::ra3Garrison( CommandSourceType cmdSource )
+{
+	SageMachine *root = dynamic_cast<SageMachine *>( getStateMachine() );
+	if (root == nullptr || root->isLocked() || !root->isNative( RA3States::GARRISONED ) || getObject()->isEffectivelyDead())
+		return;
+	if (cmdSource != CMD_FROM_AI)
+	{
+		setCurrentVictim(nullptr);
+		ra3ForgetShots();
+	}
+	root->clear();
+	setLastCommandSource(cmdSource);
+	root->enterGameState( RA3States::GARRISONED );
+	dropKeptCommands(TRUE);
+}
+
 /// command 0x19: +284, 755E20, state 38: what it gets out of is seen as it is (753BB0: its SpecialDisguiseUpdate)
 /// GGC_RA3_ORD_EXITDISG_OLD=1: it keeps its disguise
 void RA3AIUpdateInterface::privateExit( Object *objectToExit, CommandSourceType cmdSource )

@@ -2465,7 +2465,9 @@ static CanAttackResult weaponCan(const RA3Weapon *weapon, AbleToAttackType attac
 //-------------------------------------------------------------------------------------------------
 /** PLACE_ABLE (759680, E1): what one weapon can do about a place. It has to take land or water at all; which of the two is there is asked of all its set's
 	weapons together (everyAnti), not of this one, nor what this one forbids. An empty clip that does not fill by itself: no clear shot. In its reach:
-	now; else after moving, but nothing for one that cannot. GGC_RA3_PLACE_ABLE_OLD=1: weaponCan, what is there asked of each weapon */
+	now; else after moving, but nothing for one that cannot. Its RequiredFiringObjectStatus and ForbiddenFiringObjectStatus are asked by 79A620, its one
+	caller, just before it, for a place as for an object (79A71B-79A72A: 6FEB30 with the statuses at +128, no: past 759680; E2): here with the first question.
+	GGC_RA3_PLACE_ABLE_OLD=1: weaponCan, what is there asked of each weapon */
 static CanAttackResult weaponCanAtPlace(const RA3Weapon *weapon, Int everyAnti, AbleToAttackType attackType, const Object *source, const Coord3D *pos)
 {
 	if ((weapon->getAntiMask() & (WEAPON_ANTI_LAND | WEAPON_ANTI_WATER)) == 0 || !weapon->getTemplate()->ra3ChoiceStatusAllows(source))
@@ -2478,6 +2480,17 @@ static CanAttackResult weaponCanAtPlace(const RA3Weapon *weapon, Int everyAnti, 
 	if (weaponReaches(weapon, source, nullptr, pos))
 		return ATTACKRESULT_POSSIBLE;
 	return source->isKindOf(KINDOF_IMMOBILE) && attackType != ATTACK_TUNNEL_NETWORK_GUARD ? ATTACKRESULT_NOT_POSSIBLE : ATTACKRESULT_POSSIBLE_AFTER_MOVING;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** RIDERS_AT_PLACE (759820, E2): 79A620 hands it the target object and the place, but it hands each rider the object alone:
+		75988E mov eax,[esp+24h] / 759892 mov ecx,[esp+1Ch] / 759896 push ebp / 759897 push 0 / 759899 push eax / 75989A push ecx / 75989D call 7169B0
+	the 0 is 7169B0's place. So of a place there is nothing its riders could say (an armed one's weapons would read that null place, 7596AA: ours does not ask
+	him). A building without weapons of its own is 7169B0's own case, which does hand its men the place (716A68). An order to fire at the ground asks each rider
+	itself (82CC74). GGC_RA3_RIDERS_AT_PLACE_OLD=1: they answer for the place */
+static Bool ridersAnswer( const Object *victim )
+{
+	return victim != nullptr || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_RIDERS_AT_PLACE_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2508,7 +2521,7 @@ CanAttackResult RA3WeaponSet::ra3AbleAgainst( AbleToAttackType attackType, const
 			best = max(best, byPlace ? weaponCanAtPlace(m_weapons[i], m_totalAntiMask, attackType, source, pos) : weaponCan(m_weapons[i], attackType, source, victim, pos));
 
 	ContainModuleInterface *contain = source->getContain();
-	const ContainedItemsList *riders = contain != nullptr && contain->isPassengerAllowedToFire() ? contain->getContainedItemsList() : nullptr;
+	const ContainedItemsList *riders = ridersAnswer(victim) && contain != nullptr && contain->isPassengerAllowedToFire() ? contain->getContainedItemsList() : nullptr;
 	if (riders != nullptr)
 		for (ContainedItemsList::const_iterator it = riders->begin(); it != riders->end() && best != ATTACKRESULT_POSSIBLE; ++it)
 			if ((*it)->isAbleToAttack())

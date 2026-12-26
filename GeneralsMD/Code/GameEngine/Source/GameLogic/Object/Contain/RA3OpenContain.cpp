@@ -628,8 +628,10 @@ Bool RA3OpenContain::passesDisabledToRiders( DisabledType type ) const
 
 //-------------------------------------------------------------------------------------------------
 /** (751460, E1) one with an AI that is on its way into this: the others' stealthy ones out; if it may go in with the room there is, and is
-	* not in it, in it goes. Its state is then the garrisoned one (572D80, command 82; ours by the state table: 7F2430). Not here: a squad (KindOf
-	* HORDE: no data makes one), CollidePickup (all data yes) */
+	* not in it, in it goes. Its state is the garrisoned one at once (572D80, command 82, by whoever gave its last command). Not here: a squad (KindOf
+	* HORDE: no data makes one), CollidePickup (all data yes).
+	* GGC_RA3_TOUCH_GARRISONED_OLD=1: when its state machine has come to it (7F2430, asked in 15 alone). It walks on till then, inside; and one made IMMOBILE
+	* in there (the Sudden Transport's ObjectStatusOfContained) stays on its way for good (813800) */
 void RA3OpenContain::onCollide( Object *other, const Coord3D * /*loc*/, const Coord3D * /*normal*/ )
 {
 	Object *us = getObject();
@@ -644,8 +646,12 @@ void RA3OpenContain::onCollide( Object *other, const Coord3D * /*loc*/, const Co
 		return;
 	}
 	turnOutEnemies( other );
-	if ( isValidContainerFor( other, TRUE ) && other->getContainedBy() != us )
-		addToContain( other );
+	if ( !isValidContainerFor( other, TRUE ) || other->getContainedBy() == us )
+		return;
+	addToContain( other );
+	RA3AIUpdateInterface *its = !other->isDestroyed() && other->getContainedBy() == us ? RA3AIUpdateInterface::of( other ) : nullptr;
+	if ( its != nullptr && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TOUCH_GARRISONED_OLD" ) ) )
+		its->ra3Garrison( its->getLastCommandSource() );
 }
 
 //-------------------------------------------------------------------------------------------------

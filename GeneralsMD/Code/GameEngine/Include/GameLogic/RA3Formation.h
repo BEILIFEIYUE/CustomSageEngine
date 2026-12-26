@@ -26,14 +26,15 @@
 //
 // The layout: the template's rows in order, each repeated while it takes units (a cell takes the first unit left that
 // passes one of its definitions); units no row takes, in rows as wide as the template. A cell is int(2r + 1) across
-// and deep (r: the unit's bounding circle; the original's cached radius, our guess). Each row is centred across; the
+// and deep (r: the unit's bounding circle, Object+288: 546890, E1). Each row is centred across; the
 // first row is at depth 0 and each next one deeper by the row before's deepest cell plus RowPadding (cells apart by
 // ColumnPadding). Turned by angle + pi/2 and put at the place: the front row's centre is the place, the others behind
 // it. Then within each definition two units swap places when that makes the sum of their squared distances to go
-// strictly smaller, at most n^2 times (so the start positions decide who goes where).
+// strictly smaller, at most n^2 times (so the start positions decide who goes where). Each place is as high as the place clicked (832680, E2).
 //
-// Not as the original (yet): the template KindOf whose cells use the geometry's two extents (int(2 x extent + 8));
-// the status bit 195 that also splits the swap groups; flagA (the attack move); FormationPriority.
+// That is layout, for GGC_RA3_DRAGFORM_OLD=1. layoutDragged is 1.12's all the way: a unit no row takes gets no place (553FD0), a
+// LARGE_RECTANGLE_PATHFIND's cell by its two extents (546890), TRANSFORMATION_TOGGLE_STATE splits who changes places (54E640), each has its row's
+// priority (550C00); the attack move is RA3GroupOrders::drag's.
 
 #pragma once
 

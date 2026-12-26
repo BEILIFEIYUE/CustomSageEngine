@@ -216,9 +216,10 @@ void RA3AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 				m_path->markOptimized();
 		}
 		// OpenCNC (P-B PF-09; GGC_RA3_GENERALS_ZONES_OLD) without Generals' zones a unit the 20-unit search serves takes it first
-		// (its goal backed off by 6B1820, its partial path: as near as it gets); none: the closest path, which then searches
-		// our cells without the zones (STAND-IN: the original's 20-unit search gives none there; pbs2: a miner's dock goal
-		// the 20-unit search cannot reach, powers6 line 88)
+		// (its goal backed off by 6B1820, its partial path: as near as it gets); none: the closest path on our cells of 10. Command & Conquer 3's and
+		// GGC_RA3_APPROACH_GRID_OLD=1's alone: Red Alert 3's went to ra3ComputeApproachPath above, one search and no other after it (7A9510's case 3,
+		// 6B3250, 70D310, E1). Nor is it a miner's: only the states 8180F0 and 8236F0 ask for this kind (7A9650); a miner's way is asked as any move's
+		// (7A9580), and none found is none (computePath: GGC_RA3_CLOSEST_FALLBACK_OLD)
 		if (m_path == nullptr && RA3Pathfinder::ra3NoGeneralsZones()
 			&& RA3Pathfinder::get()->ra3Grid20On(getObject(), getLocomotorSetValidSurfaces(), TRUE))
 		{
@@ -269,8 +270,8 @@ void RA3AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 			ignoreObstacle(victim);
 		}
 	}
-	// OpenCNC (rules 4, M3): a stand-in, E3 (test11: of two vehicles sent to one point the later stops ~36 short; round
-	// 18 A's guess: whichever plans first claims the goal; mechanism not found, round 19): the final goal moved to the
+	// OpenCNC (rules 4, M3; GGC_RA3_GOALCLAIM_EARLY_OLD=1 alone: 1.12 picks and claims as the move begins, 820DB0 -> 6114D0 and 801F90, E1) a stand-in, E3
+	// (test11: of two vehicles sent to one point the later stops ~36 short): the final goal moved to the
 	// nearest spot no other unit claims (Pathfinder::adjustDestination: no other unit's goal, nor a standing unit, on its
 	// cells), then claimed (updateGoal below); the claim goes with the unit's next goal. Red Alert 3's pushing does not
 	// keep units apart (they may overlap), so 25 sent to one point stood on one spot. GGC_RA3_GOALCLAIM_OFF=1: the goal as given.
@@ -1097,12 +1098,14 @@ void RA3AIUpdateInterface::destroyPath()
 void RA3AIUpdateInterface::friend_startingMove()
 {
 	m_ra3MoveEndKeep = FALSE;
+	m_ra3MoveEndDropped = FALSE;
 	AIUpdateInterface::friend_startingMove();
 }
 
 void RA3AIUpdateInterface::friend_endingMove()
 {
 	m_ra3MoveEndKeep = FALSE;
+	m_ra3MoveEndDropped = FALSE;
 	m_ra3SentAside = FALSE;
 	AIUpdateInterface::friend_endingMove();
 	RA3Push::onMoveEnd(getObject());
@@ -1182,8 +1185,8 @@ Bool RA3AIUpdateInterface::isNewOrderFromAI() const
 	// "into range first": RA3Orders::aiAbilityApproach) is an order too, not a state's own move. A unit just out of its
 	// factory (7 AIFollowExitProductionPathState) went on the 20 s temporary move, then 7 took it back to the exit path's
 	// end, and the ability, which sends its move again only to a unit not moving, never did: a nanocore 512 from its place
-	// to the game's end, the AI's new MCV driving back to the war factory's exit until it gave up (e20a). STAND-IN: what
-	// command the original's ability (73F6E0) moves the unit with is not known (round 32). (c50, the coordinator 11-15) new by
+	// to the game's end, the AI's new MCV driving back to the war factory's exit until it gave up (e20a). Reached
+	// from RA3SpecialAbilityUpdateOld.inl alone: 1.12's ability moves its unit by its own machine (state 96), no order. (c50, the coordinator 11-15) new by
 	// default: old at first (with it ai2 forked and its third refinery was bombed, line 13), the other half of that was the AI's
 	// miners left idle after a dodge (RA3AIPlayer::updateHarvesters, c50); both new, ai2 passes (e23e). GGC_RA3_ABILITY_MOVE_OLD=1,
 	// or not rules 4: as before

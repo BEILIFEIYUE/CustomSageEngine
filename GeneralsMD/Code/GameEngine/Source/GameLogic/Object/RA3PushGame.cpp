@@ -1611,7 +1611,7 @@ Bool aiUpdateOrderOld()
 	goal or m_isMoving: friend_startingMove, which our 85 calls too). GGC_RA3_STILLMOVING_OLD=1, or before rules 3 (rules3Up: rules 2 as it was): isMoving().
 	(Round 21 B, D-1, E1: 86's exit 802FD0 drops the path and AI+1081 (70D440 -> vt+624), 85's request drops it again
 	(6EFA70); AI+548 is set again only as the new path is delivered (70D310 -> vt+604): while a path is asked for 755BD0 is
-	FALSE. Ours keeps the path at 86's exit (the mover brakes on it) and the POSITION_ON_PATH goal through requestPath:
+	FALSE. (GGC_RA3_MOVE86_DROP_OLD=1: ours keeps the path at 86's exit and the POSITION_ON_PATH goal through requestPath.)
 	so FALSE while waiting for a path (AI+0x430: m_waitingForPath), and the path's goal counts only with AI+1081 where our
 	mover sets it (the physics' mover part: onPathEnter; elsewhere nothing sets it, so it counts as before).
 	GGC_RA3_STILLMOVING_REPLAN_OLD=1: round 20's reading, without the two.) The AI's virtual +520 is isIdle (76C560 in all

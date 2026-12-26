@@ -686,17 +686,21 @@ protected:
 	// one layer, both types in {0, 4}; +85160: one layer, both in {0, 1, 4, 7}) and 68C8E0 over them (TZ)
 	Int ra3ZoneRootH( Int level, Int cls, Int zone, Bool human ) const;
 	Int ra3ZoneTZ( Int zone, UnsignedInt mask ) const;	///< 68C8E0
-	// OpenCNC (S1, e22_reach; IDA round 31 A _p1 B / C, _p3 (4)) 6AF3A0 Point_findChain (codes 0..9; detail 13: 6AC480,
-	// another way through the map's portal waypoints: no), 68B050 (reached: 0 / 3 / 8 / 9, or 7 without ATTACHED), 68CC50 (the start and goal cells clipped to
+	// OpenCNC (S1, e22_reach; IDA round 31 A _p1 B / C, _p3 (4)) 6AF3A0 Point_findChain (codes 0..9; detail 13: 6AC480 too,
+	// ra3PortalsJoin: no), 68B050 (reached: 0 / 3 / 8 / 9, or 7 without ATTACHED), 68CC50 (the start and goal cells clipped to
 	// the grid); GGC_RA3_REACH_ZONES_OLD=1: 6B1820 as before (s_gx2)
 	Int ra3PointFindChain( const Object *obj, const Coord3D &from, const Coord3D &to, const PathfindLocoProps *locoSet, ObjectID ignore,
 		Int *detail = nullptr ) const;
 	static Bool ra3FindChainReached( Int code, const Object *obj );
+	/// 6ADB10's last step but one: the map's waypoints of the kinds 6AC480 goes by, and which of them each leads to
+	void ra3NotePortals();
+	/// 6AC480 (E1): can one get from one zone to the other by them. GGC_RA3_PORTAL_ZONES_OLD=1: no, as before
+	Bool ra3PortalsJoin( Int from, Int to, Int cls, Bool human ) const;
 	/// (GZ2) 6AF3A0's part after the object's tests (the same code; ra3PointFindChain's rest)
 	Int ra3ReachSurfaces( const Object *obj, const PathfindLocoProps *locoSet, LocomotorSurfaceTypeMask &surfaces, UnsignedInt &mask,
 		Int &cls, Bool &human ) const;		///< its first part: what obj goes on; not 0: the answer already
 	Int ra3PointFindChainCore( const Coord3D &from, const Coord3D &to, ObjectID ignore, Int *detail, LocomotorSurfaceTypeMask surfaces,
-		UnsignedInt mask, Int cls, Bool human ) const;
+		UnsignedInt mask, Int cls, Bool human, Bool forObject = FALSE ) const;	///< forObject FALSE: asked for no object, the portals do not count
 
 	static Bool ra3ReachZonesOld();
 	/// (c50) GGC_RA3_ADJUST_REACH_OLD=1: the goal snap's reach tests (690F20 / 693A00) on our zones' quick path, as before
@@ -746,6 +750,8 @@ protected:
 	std::vector<RA3G20Node> m_ra3G20Nodes;
 	std::vector<Int> m_ra3G20Touched;
 	std::vector<RA3G20Heap> m_ra3G20Heap;
+	struct RA3Portal { Coord3D at; std::vector<Int> to; };	///< to: which of them its links lead to
+	std::vector<RA3Portal> m_ra3Portals;	///< ra3NotePortals; the map's, not saved
 	Bool m_ra3Repave;			///< pf+86264: all the layers paved again before the next frame's searches
 	RA3ZoneMap m_ra3ZoneMap;		///< (+44) the zones; not built with GGC_RA3_ZONE_TABLES_OLD=1, then the ones below
 	std::vector<RA3ZBlock> m_ra3ZBlocks;

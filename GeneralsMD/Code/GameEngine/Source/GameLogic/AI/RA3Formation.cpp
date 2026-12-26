@@ -519,7 +519,7 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 		if (TheTerrainLogic)
 			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
 		// OpenCNC (rules 4, SG2 11-22, E30; IDA r37 form37.c 145-185, 832C20, E1: R37-04 (d)) a slot's z is the click's, not the
-		// ground's: pick's height (693A00) is the asked point's own (the drag's layout taken alike, E0).
+		// ground's: pick's height (693A00) is the asked point's own. (The drag's is alike: 832836 to 832847, E2.)
 		// GGC_RA3_PICK_ASKEDZ_OLD=1: the ground's height, as before
 		if (RA3Pathfinder::ra3Rules4Game() && !RA3Pathfinder::ra3PickAskedZOld())
 			p.z = at.z;
@@ -713,7 +713,7 @@ Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &
 		if (TheTerrainLogic)
 			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
 		// OpenCNC (rules 4, SG2 11-22, E30; IDA r37 form37.c 145-185, 832C20, E1: R37-04 (d)) a slot's z is the click's, not the
-		// ground's: pick's height (693A00) is the asked point's own (the drag's layout taken alike, E0).
+		// ground's: pick's height (693A00) is the asked point's own. (The drag's is alike: 832836 to 832847, E2.)
 		// GGC_RA3_PICK_ASKEDZ_OLD=1: the ground's height, as before
 		if (RA3Pathfinder::ra3Rules4Game() && !RA3Pathfinder::ra3PickAskedZOld())
 			p.z = at.z;
@@ -817,7 +817,7 @@ Bool RA3Formation::layoutDragged(const std::vector<Object *> &objs, const Coord3
 					slot.place.x = -turnS * behind + turnC * across + at.x;
 					slot.place.y = turnC * behind + turnS * across + at.y;
 				}
-				slot.place.z = at.z;
+				slot.place.z = at.z;	// (832836 to 832847, E2: the place clicked's, not the ground's there)
 				slot.priority = (Int)rows.size() + 1 - (Int)r;
 				out.push_back(slot);
 			}

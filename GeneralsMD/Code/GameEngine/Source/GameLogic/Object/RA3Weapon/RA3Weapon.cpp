@@ -2218,7 +2218,9 @@ void RA3Weapon::ra3FireStraight( const Object *source, ObjectID sourceID, Object
 		return;
 	WeaponBonus bonus;
 	computeBonus( source, 0, bonus );
-	ra3Template()->ra3DealNow( sourceID, victimID, victimPos, bonus );
+	// (790E87, 714170; E1 + E2) the weapon is asked with the shooter's FORCE_ATTACKING, as any shot's. RAM_REFUSED's switch: never forced
+	const Bool forced = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_RAM_REFUSED_OLD") ) && RA3WeaponSet::ra3IsSourceForceAttacking( source );
+	ra3Template()->ra3DealNow( sourceID, victimID, victimPos, bonus, forced );
 }
 
 //-------------------------------------------------------------------------------------------------

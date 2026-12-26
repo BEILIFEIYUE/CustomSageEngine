@@ -533,6 +533,16 @@ Bool crushesEqualLevelProps(const Object *crusher)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool waitsForItsCharge(const Object *crusher)
+{
+	static const Int s_charging = ModelConditionFlags::getSingleBitFromName("CHARGING");
+	if (crusher == nullptr || !ra3CrusherXsdInfoOf(crusher->getTemplate()).crushOnlyWhileCharging)
+		return FALSE;
+	const Drawable *draw = crusher->getDrawable();
+	return s_charging < 0 || draw == nullptr || !draw->getModelConditionFlags().test((ModelConditionFlagType)s_charging);
+}
+
+//-------------------------------------------------------------------------------------------------
 /// (7A3749, E2: Object+176 bit 21, the look CHARGING) one in its charge crushes whatever is in its way, its own side's too.
 /// GGC_RA3_CRUSH_CHARGING_OLD=1: its enemies only
 static Bool charges(const Object *crusher)

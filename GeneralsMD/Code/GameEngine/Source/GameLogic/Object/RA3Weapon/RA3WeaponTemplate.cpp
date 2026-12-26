@@ -1567,7 +1567,8 @@ UnsignedInt RA3WeaponTemplate::strikeShot( const Shot &shot, Bool inflictDamage 
 	// (one the weapon does not affect: a shot at the point it aimed at)
 	const Bool atPoint = shot.onKept && !missed && !RA3WeaponEffectNugget::weaponTakes( *this, source, shot.victim, firesByForce( source ) );
 	const Coord3D *place = atSelf ? shot.ownPlace() : missed ? &shot.lands : atPoint ? &shot.kept : shot.at;
-	const ObjectID hitID = atSelf || missed || atPoint ? INVALID_ID : shot.victimID();
+	// (75AB1F to 75AB86, E2: the word stays; RA3WeaponEffectNugget::runAll asks the same again, and it is a shot at the place that passes that one over)
+	const ObjectID hitID = atSelf || missed || ( atPoint && !RA3WeaponEffectNugget::keepsWord() ) ? INVALID_ID : shot.victimID();
 
 	Coord3D way = *shot.at;
 	way.sub( *source->getPosition() );
@@ -1839,7 +1840,9 @@ Object *RA3WeaponTemplate::launchNugget( const Shot &shot, size_t which, Object 
 /** 75A5D0's last part (E1). On its target when it still has one and the weapon affects it (713950): each nugget that takes it, but a projectile
 	with an AttackOffset (6F9C30) not at all. Else each that takes the place: the shooter's own (DamageDealtAtSelfPosition), where it went
 	astray, the point it aimed at. With ScatterIndependently and no target it is asked once whether it strays (6F9550), then each goes on from
-	where the one before it went. (Not here: 713B70, a CRUSH_VEHICLE weapon's word to a target its nugget does not take; none in the data) */
+	where the one before it went. The one it names (the request's +1C, E2) is one word for all of them: a blast leaves the last one it came to there for the
+	next nugget (7BEDC6), one the weapon does not affect stays there and no blast hurts it (75AB1F, 7BEAA1), and a scatter of its own empties it (75AABD).
+	(Not here: 713B70, a CRUSH_VEHICLE weapon's word to a target its nugget does not take; 713BD0 about one a blast has just named: none in the data) */
 void RA3WeaponTemplate::fireNuggets( const Shot &shot, ObjectID *projectileID ) const
 {
 	const Object *source = shot.source;
@@ -1850,8 +1853,11 @@ void RA3WeaponTemplate::fireNuggets( const Shot &shot, ObjectID *projectileID ) 
 	const Bool walks = victim == nullptr && m_ra3ScatterIndependently &&
 		( m_scatterRadius > 0.0f || ( m_ra3HitPercentage < 1.0f && GameLogicRandomValueReal( 0.0f, 1.0f ) >= m_ra3HitPercentage ) );
 	const Bool forced = firesByForce( source );
+	ObjectID word = victim != nullptr ? victim->getID() : INVALID_ID;
 	if (victim != nullptr && !RA3WeaponEffectNugget::weaponTakes( *this, source, victim, forced ))
 		victim = nullptr;
+	const Bool onObject = victim != nullptr;
+	const Coord3D *aimed = shot.at;
 
 	RA3WeaponHitContext hit;
 	hit.weapon = this;
@@ -1859,15 +1865,28 @@ void RA3WeaponTemplate::fireNuggets( const Shot &shot, ObjectID *projectileID ) 
 	hit.primaryVictimID = victim != nullptr ? victim->getID() : INVALID_ID;
 	hit.isForcedAttack = forced;
 	hit.bonus = &shot.bonus;
+	if (RA3WeaponEffectNugget::keepsWord())
+		hit.victimWord = &word;
 	size_t projectiles = 0;
 	for (const RA3WeaponEffectNugget *nugget : m_nuggets)
 	{
 		if (walks)
 			place = ra3StrayedFrom( place );
+		if (walks && hit.victimWord != nullptr)
+			word = INVALID_ID;
 		hit.impactPos = victim != nullptr ? shot.at : &place;
 		const size_t which = projectiles;
 		if (nugget->isProjectile())
 			++projectiles;
+		if (onObject && hit.victimWord != nullptr && word != hit.primaryVictimID)		// (75AB30, 75AB46: read anew)
+		{
+			hit.primaryVictimID = word;
+			victim = TheGameLogic->findObjectByID( word );
+			if (victim != nullptr)
+				aimed = victim->getPosition();
+		}
+		if (onObject && victim == nullptr)
+			continue;
 		if (victim != nullptr ? !nugget->takes( hit, victim ) : !nugget->takesPlace( hit ))
 			continue;
 		if (!nugget->isProjectile())
@@ -1880,7 +1899,7 @@ void RA3WeaponTemplate::fireNuggets( const Shot &shot, ObjectID *projectileID ) 
 		}
 		if (victim != nullptr && hasAttackOffset( which ))
 			continue;
-		const Object *sent = launchNugget( shot, which, victim, victim == nullptr ? place : astray ? shot.lands : *shot.at );
+		const Object *sent = launchNugget( shot, which, victim, victim == nullptr ? place : astray ? shot.lands : *aimed );
 		if (sent != nullptr && projectileID != nullptr && *projectileID == INVALID_ID)
 			*projectileID = sent->getID();
 	}

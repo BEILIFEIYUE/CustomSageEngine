@@ -69,7 +69,9 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/GameText.h"
 #include "Common/GameAudio.h"
+#include "Common/MapObject.h"
 #include "Common/MiscAudio.h"
+#include "Common/NameKeyGenerator.h"
 #include "Common/UnitTimings.h" //Contains the DO_UNIT_TIMINGS define jba.
 #include "GameLogic/ScriptEngine.h"
 #include "Common/Xfer.h"
@@ -137,6 +139,7 @@ PathfindLayerEnum RA3Pathfinder::addBridge( Bridge *theBridge )
 void RA3Pathfinder::newMap()
 {
 	newMap20();
+	ra3NotePortals();
 	if (ra3ZoneTablesOn())
 		ra3ZoneRebuild();
 	// (6234A0: 1.12 makes the cells first and then the map's objects, which claim as they are made; ours the other way round)
@@ -265,6 +268,7 @@ void RA3Pathfinder::ra3ResetGrid()
 	m_ra3LayersBuilt = FALSE;
 	m_ra3MaxL = 1;
 	m_ra3Repave = FALSE;	// (+86264)
+	m_ra3Portals.clear();
 
 	m_ra3ZoneMap.clear();
 	m_ra3ZBlocks.clear();
@@ -439,9 +443,8 @@ Bool RA3Pathfinder::ra3WaterStructObstacleOn()
  *   aircraft then passes; else its point not over 100 above or below the goal's height (when that is above 0), and a quick
  *   path from the object to it, or, when there is none to the goal, from the goal to it (6AF940: clientSafeQuickDoesPathExist);
  * - found: the goal is that cell's point (Point_times20), TRUE; none: the goal as it was, FALSE (then 6ACF10).
- * Not mapped: AI+1084 (6A6E40's a8, the units not looked at: taken as 0), the height for template +212 0x200000
- * (Sample_below15), 6B0180's layer test of each footprint cell (our cells are the layer's own). Generals' adjustDestination
- * differs: the first cell that passes (no lap), checkDestination's test, the exact point kept for a human's single unit.
+ * All of it is ra3G20AdjustGoal's below: AI+1084 and the layer of each cell of the footprint with GGC_RA3_G20_FIT_OLD unset, a SHIP's height with
+ * GGC_RA3_ADJUST_HEIGHT_OLD unset. Generals' adjustDestination differs: the first cell that passes (no lap), checkDestination's test, the exact point kept for a human's single unit.
  */
 static Int ra3UnitsInCell( Pathfinder *pf, Int rx, Int ry, PathfindLayerEnum layer, ObjectID *out, Int maxOut );	// (below)
 // OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 B 8.1: 690F20 / 68D810 / 68A130, fits = 6B0180 + 6A6E40 + 69FCF0) the
@@ -582,8 +585,8 @@ Bool RA3Pathfinder::ra3G20AdjustGoal(Object *obj, const PathfindLocoProps& locom
 	// 100), and 6F0360(AI) (AI+384, else +388, the ignored obstacle, as the gate's and the box's here) as the
 	// ignore of the object->cell and goal->cell tests (object->goal: 0). The rest is the same: 68DC60 walks 68D810's laps (budget
 	// [CE3E2C]+0x10, MaxCellsAdjustDestination: 400, as +0x28's), 693A00's start cell is ours, 6A6E40 takes a8 0 (ours always).
-	// Not mapped (round 32): 693A00's height (Sample_below15 for a unit on the water, else the asked point's z; ours the layer's,
-	// as 690F20's), 68A690's fewest-units cell (6A6E40's count: the record's +28 / +32 / +36; ours counts none).
+	// 693A00's height is ra3PickHeight's. 68A690's cell with the fewest units (the record's +28 / +32 / +36) never comes: 69FCF0 counts only with its
+	// block's +8 set, and 6A6E40 makes it 0 both ways (E1).
 	// GGC_RA3_PICK_POINT_OLD=1, or not rules 4: 6B0180's test, as before
 	const Bool pickNew = pick && !ra3PickPointOld() && ra3Rules4Game();
 	const Real heightWindow = pickNew ? 60.0f : 100.0f;
@@ -1209,7 +1212,7 @@ void RA3Pathfinder::ra3BuildCells()
 // - a structure's stamp on a layer cell: none, as the original's (P-D PF-07 (3); r31_results_B_p2 31.1.8 (1), E1 + E2: 6A8EB0
 //   reaches the ground's cells only, those whose layer field is 1; ours has no layer 17 / >= 18, so every ground cell). Its
 //   other gates are ra3ClassifyObject's (no PROJECTILE / DO_NOT_CLASSIFY, STRUCTURE only, at most 20 up, a bridge piece 30);
-//   not done: its v6 (WALK_ON_TOP_OF_WALL, not WALL_UPGRADE: stamped at any height; DEFERRED, walls have no sample).
+//   not here: its v6 (WALK_ON_TOP_OF_WALL, not WALL_UPGRADE: stamped at any height): no object of the data is WALK_ON_TOP_OF_WALL.
 //-------------------------------------------------------------------------------------------------
 Bool RA3Pathfinder::ra3G20LayersOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_LAYERS_OLD") ); }
 Bool RA3Pathfinder::ra3G20NodeLayerOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_NODE_LAYER_OLD") ); }	// (P-D PF-07 (2))
@@ -2366,9 +2369,8 @@ Int RA3Pathfinder::ra3ZoneTZ( Int zone, UnsignedInt mask ) const
 //  cliff (not for the air) or one it may not stand on; 0 the two cells' level-1 zones the same (68F0B0: the cells clamped to the
 //  grid; when either cell is a structure's (type 4) both are TZ(L1(TZ(zone)))); 8 / 9 the goal / the start on a bridge (2..15)
 //  with a broken stretch (85E240: the first bridge whose quad holds the point; 85B5C0: ra3Gaps not empty) one of whose ends'
-//  ground cells is in the other end's zone; else 6AC480 (another way between the zones through the map's portal waypoints,
-//  CE8F64: of the 150 maps one has any, camp_s03_vladivostok_davis, its four in one zone: never)
-//  -> 1 (detail 13); no object -> 1. Every zone query at level 1, by the tier (human:
+//  ground cells is in the other end's zone; else 0 when 6AC480 finds another way between the zones through the map's portal waypoints
+//  (ra3PortalsJoin), 1 when not (detail 13); no object -> 1, the portals not asked about. Every zone query at level 1, by the tier (human:
 //  the controlling player a human; ra3ZoneRootH). Code 3 comes only from 6AFAE0 (to an object): not here
 //-------------------------------------------------------------------------------------------------
 Bool RA3Pathfinder::ra3ReachZonesOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_REACH_ZONES_OLD") ); }
@@ -2486,7 +2488,7 @@ Bool RA3Pathfinder::ra3QuickReachInteraction( const Object *obj, LocomotorSurfac
 	const Bool human = obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN;
 	// (6AF3A0's gate knows a human's unit, E1) not from or to a cell that is closed to the humans. GGC_RA3_UI_HUMAN_AREA_OLD=1: those too, as before
 	const UnsignedInt mask = ra3SurfaceMask | (ra3Search23( GGC_LOGIC_ENV("GGC_RA3_UI_HUMAN_AREA_OLD") ) ? ra3SurfMask( obj ) & RA3_SURF_HUMAN : 0u);
-	return ra3FindChainReached( ra3PointFindChainCore( *a, *b, ignore, nullptr, surfaces, mask, cls, human ), obj );
+	return ra3FindChainReached( ra3PointFindChainCore( *a, *b, ignore, nullptr, surfaces, mask, cls, human, TRUE ), obj );
 }
 
 // (GZ2) the users of Generals' zones no rules-4 game reached in GZ0 (140 games: the xr4 set, the ai set's, four bridge maps,
@@ -2610,7 +2612,7 @@ Int RA3Pathfinder::ra3PointFindChain( const Object *obj, const Coord3D &from, co
 	Bool human = FALSE;
 	if (const Int code = ra3ReachSurfaces( obj, locoSet, surfaces, mask, cls, human ))
 		return code;
-	return ra3PointFindChainCore( from, to, ignore, detail, surfaces, mask, cls, human );
+	return ra3PointFindChainCore( from, to, ignore, detail, surfaces, mask, cls, human, obj != nullptr );
 }
 
 Int RA3Pathfinder::ra3ReachSurfaces( const Object *obj, const PathfindLocoProps *locoSet, LocomotorSurfaceTypeMask &surfaces,
@@ -2705,15 +2707,83 @@ Int RA3Pathfinder::ra3ObjectFindChain( const Object *obj, const Object *target, 
 				break;
 			}
 		}
-		if (zone != -1 && joined( zone ) == startZone)
+		if (zone != -1 && (joined( zone ) == startZone || ra3PortalsJoin( startZone, joined( zone ), cls, human )))		// (6ACA30)
 			return 0;
 	}
 	return 1;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (6ADB10, 6AC480, E1; the names: C5C290, E2) Portal, WalkPortal, ClimbPortal, PreClimbPortal, FakePathfindPortal, MineshaftPortal; not Beacon (5) nor
+	Spline (6). 861620's further conditions on each (+104 to +200) are never set for one of a map (861320 makes them all "anybody", E1), nor is one ever
+	switched off (+72). Of Red Alert 3's maps only the third Soviet mission's has any: 9 -> 3, 11 -> 2 */
+void RA3Pathfinder::ra3NotePortals()
+{
+	m_ra3Portals.clear();
+	std::vector<const Waypoint *> those;
+	for (MapObject *on = MapObject::getFirstMapObject(); on != nullptr; on = on->getNext())
+	{
+		if (!on->isWaypoint())
+			continue;
+		Bool has = FALSE;
+		const Int kind = on->getProperties()->getInt( NAMEKEY("waypointType"), &has );
+		if (!has || !((kind >= 1 && kind <= 4) || kind == 7 || kind == 8))
+			continue;
+		if (const Waypoint *waypoint = TheTerrainLogic->getWaypointByID( on->getWaypointID() ))
+			those.push_back( waypoint );
+	}
+	for (const Waypoint *waypoint : those)
+	{
+		RA3Portal portal;
+		portal.at = *waypoint->getLocation();
+		for (Int link = 0; link < waypoint->getNumLinks(); ++link)
+			for (size_t other = 0; other < those.size(); ++other)
+				if (those[other] == waypoint->getLink( link ))
+					portal.to.push_back( (Int)other );
+		m_ra3Portals.push_back( portal );
+	}
+}
+
+/** Each portal is in the zone of the cell under it, as the asker's surfaces join zones, whatever stands there by now; a link leads one way, and only to
+	another portal. From the first zone on, each zone met once.
+	What a yes does in 1.12: the search keeps the goal it was asked for (6B1820) and ends at its best cell (6B26E0), for it goes from cell to cell and
+	knows no links (6AA960), and the path it makes has no portal in it: 69A070 gives a node a waypoint's number only by the cell's +0 (+8 there), and 0
+	alone is ever written there (E2). So the unit walks as near as it gets and stops; nothing takes it across */
+Bool RA3Pathfinder::ra3PortalsJoin( Int from, Int to, Int cls, Bool human ) const
+{
+	if (m_ra3Portals.empty() || !ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PORTAL_ZONES_OLD") ))
+		return FALSE;
+	enum { NO_CELL = -2 };
+	std::vector<Int> zoneOf;
+	for (const RA3Portal &portal : m_ra3Portals)
+	{
+		const RA3Cell *cell = ra3CellL( ra3LayersActive() ? ra3PointLayer( portal.at ) : 1, (Int)(portal.at.x * 0.05f), (Int)(portal.at.y * 0.05f) );
+		zoneOf.push_back( cell != nullptr ? ra3ZoneRootH( 1, cls, cell->zone, human ) : (Int)NO_CELL );
+	}
+	std::vector<Int> met( 1, from );
+	for (size_t next = 0; next < met.size(); ++next)
+	{
+		const Int here = met[next];
+		if (here == to)
+			return TRUE;
+		for (size_t i = 0; i < m_ra3Portals.size(); ++i)
+		{
+			if (zoneOf[i] != here)
+				continue;
+			for (const Int other : m_ra3Portals[i].to)
+			{
+				const Int there = zoneOf[(size_t)other];
+				if (there != NO_CELL && std::find( met.begin(), met.end(), there ) == met.end())
+					met.push_back( there );
+			}
+		}
+	}
+	return FALSE;
+}
+
 // (GZ2) 6AF3A0 after the object's tests: ra3PointFindChain's rest, unchanged (no object in it)
 Int RA3Pathfinder::ra3PointFindChainCore( const Coord3D &from, const Coord3D &to, ObjectID ignore, Int *detail,
-	LocomotorSurfaceTypeMask surfaces, UnsignedInt mask, Int cls, Bool human ) const
+	LocomotorSurfaceTypeMask surfaces, UnsignedInt mask, Int cls, Bool human, Bool forObject ) const
 {
 	PerfStats::SubScope chainScope( PerfStats::SUB_REACHCHAIN );	// (GZ2, reads only)
 	PerfStats::count( PerfStats::CNT_CHAIN_CALLS );
@@ -2795,7 +2865,8 @@ Int RA3Pathfinder::ra3PointFindChainCore( const Coord3D &from, const Coord3D &to
 		return 8;
 	if (zs >= 2 && zs <= 15 && brokenBridgeTo( from, Z2 ))
 		return 9;
-	// (6AC480) no map's portal waypoints join two zones (above)
+	if (forObject && ra3PortalsJoin( Z1, Z2, cls, human ))
+		return 0;
 	if (detail != nullptr)
 		*detail = 13;
 	return 1;
@@ -4008,9 +4079,9 @@ Bool ra3LineHarvBoxOn()
 // OpenCNC (rules 4, M2; IDA round 38 R38-08 (b), 696E40 gp27.c 551-582, E1) a miner (KindOf 17 HARVESTER) leaving its factory
 // (status 93 IS_LEAVING_FACTORY, set first in 802610; with GGC_RA3_EXIT_LEG1_OLD=1 by its machine in 7,
 // AIFollowExitProductionPath, instead) passes an ore node's (KindOf 159 ORE_NODE) structure cells.
-// 696FC0 has the object in 69BBF0's new cells, 6A01E0's own cell and 69FCF0's expansion (ours: ra3LineQuery's new cells,
-// the 20-unit search's expansion; E0 one to one), not under 69C2E0's parent box (0). GGC_RA3_ORENODE_LEAVING_OLD=1 (and
-// rules 2 / 3): as before
+// 696FC0 is given the object by 69BBF0 (a box's new cells), 6A01E0 (the line's own cell) and 69FA40 (the search's next cell), 69FCF0 (the footprint) asks
+// 696E40 itself: ra3G20Box, ra3G20Line, ra3GateObj, ra3G20Fit, one to one (E1); not by 69C2E0 (the parent box), 69BAB0, 69D240, 69FC20 (0).
+// GGC_RA3_ORENODE_LEAVING_OLD=1 (and rules 2 / 3): as before
 Bool ra3LeavingOreNodePass( const Object *obj, ObjectID owner )
 {
 	if (obj == nullptr || owner == INVALID_ID || !obj->isKindOf( KINDOF_HARVESTER ))
@@ -4635,8 +4706,8 @@ static Bool ra3LineWalkOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_LINEWA
 // along the route, then the least h; without one the least h; the start never); =0 6AEA20's. GGC_RA3_G20_SEED_OLD (r29 A
 // 29.1.4, E1: 6A61A0): unset / 1 an extend's 20-unit NORMAL search from the unit; =0 seeded with its old path.
 // GGC_RA3_G20_COMPLETE_OLD (r29 A 29.1.3, E1: 6B26E0 / 6988B0): see the .h; =0 6B26E0's own rule (its reading of an odd
-// footprint, 68D0F0 with 0 against the path's 0.5, to be checked: DEFERRED, round 31)
-// (the four-switch package B, the coordinator 11-16: "四开关转默认新") the four are ON BY DEFAULT in a rules-4 game: unset the
+// footprint, 68D0F0 with 0 against the path's 0.5, is right: E1. So an odd one is never at its old path's end)
+// (the four-switch package B, the coordinator 11-16: "the four switches new by default") the four are ON BY DEFAULT in a rules-4 game: unset the
 // E1 way there (and the way before outside rules 4: r4g2, rules 2 with the physics forced); =1 (anything but "0") the way
 // before; =0 the E1 way anywhere, as before. GGC_RA3_PARTIAL_ARRIVE_OLD turns with them (r31 T6-4: AIStates.cpp,
 // RA3FsmTable.cpp)
@@ -4662,7 +4733,7 @@ static Bool ra3EdgeStartListOn() { return RA3Pathfinder::ra3Rules4Game() && !ra3
 // keep the f they were pushed with, a start in a list pushed again with its f, a new one with f = h, as before. The NORMAL
 // expansion (6AA960) never changes an f in a list (a node in a list is passed over), so only the start's can change. Types 6
 // (6A64E0: no +21 test, the start pushed again) and 7 (6A6CC0) do not take 6AA8E0: ours of type 7 (ra3MoveAwaySearch) has
-// its own heap, not touched; none of ours is known as type 6 (DEFERRED). ra3Detour76F (type 10, 6AA8E0 too) pushes its start
+// its own heap, not touched; nobody asks for type 6 (69D630's callers make 0, 1, 3, 4, 5, 7 and 10, E2). ra3Detour76F (type 10, 6AA8E0 too) pushes its start
 // alone and changes no f in the heap: as before
 static Bool ra3HeapLiveFOn() { return RA3Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_HEAP_LIVE_F_OLD") ); }
 // (B4 item 3, the coordinator 11-17; IDA round 33 R33-06, r33_static_zone_p2.md 3.1, E2 693C51-693CB9: 691730's d is the x87
@@ -4674,7 +4745,7 @@ static Bool ra3CorridorPrecOn() { return RA3Pathfinder::ra3Rules4Game() && !ra3P
 // loop: when Slot_code0 (S+0x10's object: its player +0x2C == 0) and the edge cell is outside the map's playable rectangle
 // (map +0x1C..+0x28), the edge cell is closed (when +21 == 0 and +0x1C == 0), not counted, and the next cell taken. Rules 4
 // only; GGC_RA3_EDGE_PLAYABLE_OLD=1: none, as before. Slot_code0 (6DD470, E1): the unit has a player and its type (+44) is 0, human
-// (PLAYER_HUMAN, r33_static_zone.md: "人类玩家的单位"); the rectangle as TerrainLogic::getExtent (the active boundary, from 0), a
+// (PLAYER_HUMAN, r33_static_zone.md: "a human player's unit"); the rectangle as TerrainLogic::getExtent (the active boundary, from 0), a
 // cell outside when it does not overlap it
 static Bool ra3EdgePlayableOn() { return RA3Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EDGE_PLAYABLE_OLD") ); }
 // (B4 item 2) the route search's neighbour test by 689130 (ra3Link689130) in place of our gate (ra3G20Gate on the neighbour,
@@ -6570,7 +6641,8 @@ Int RA3Pathfinder::ra3G20Window( const Object *obj, const std::vector<PathNode *
 	// per anchor run = qL = its layer, win its window's number (from 1); a test (not a memo's): not optimizable -> no; a
 	// bridge layer (2..15) on one side of cand / run only -> no (run kept); else the line on qL; run a bridge's: past window 3
 	// cand's node before it (+4) must be on run; run the ground's (or >= 17) and cand's layer not run: qL = run = it, past
-	// window 3 no; then run = cand's layer. (Its "r > 5 at the path's end: |dir . direction| >= 0.9" is not ours, as before)
+	// window 3 no; then run = cand's layer. (Its "r > 5 at the path's end: |dir . direction| >= 0.9" is for the walk from the end back, 6B0A30 with its
+	// block's +19 set: an ATTACK request's +81, which 7874BA alone gives, and gives as 0, E2. Never reached)
 	const Bool nodeRules = ra3LayersActive() && !ra3G20NodeLayerOld();
 	auto nodeL = []( const PathNode *n ) -> Int { return n != nullptr && n->getLayer() >= 2 ? (Int)n->getLayer() : 1; };
 	auto isBridgeL = []( Int L ) -> Bool { return L >= 2 && L <= 15; };
@@ -9336,7 +9408,7 @@ Path *RA3Pathfinder::ra3G20Patch( const Object *obj, LocomotorSurfaceTypeMask su
 		return nullptr;
 	const Int n = ra3FootprintN( obj );
 	const Bool odd = (n & 1) != 0;
-	const ObjectID ignore = ai->getIgnoredObstacleID();
+	const ObjectID ignore = ai->getIgnoredObstacleID();	// (6B3360, the request's +0x10: fixed as it asked, 6F0360. computePath's RA3AsAsked has it here)
 	const UnsignedInt rsurf = ra3SurfMask( obj );
 	const Coord3D own = *obj->getPosition();
 	Coord3D from = own;

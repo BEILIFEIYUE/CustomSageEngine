@@ -400,6 +400,9 @@ public:
 	*/
 	Bool removeOverridePlayerRelationship( Int playerIndex );
 
+	/// OpenCNC: it has a relationship of its own with a team or a player
+	Bool hasOverrideRelationship() const;
+
 	/**
 		a convenience routine to count the number of owned objects that match a set of ThingTemplates.
 		You input the count and an array of ThingTemplate*, and provide an array of Int of the same

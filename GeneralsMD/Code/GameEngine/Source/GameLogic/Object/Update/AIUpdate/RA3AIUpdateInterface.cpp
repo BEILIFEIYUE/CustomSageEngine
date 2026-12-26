@@ -765,7 +765,7 @@ Bool RA3AIUpdateInterface::ra3LineNowOn()
 
 //-------------------------------------------------------------------------------------------------
 /// (aiwalls step 6, round 24 C 24.4.1 (7): 69D770 -> 698960, the path not complete (6988B0) and 600 or less of it left
-/// -> ring 1; E0 from round 23's pth23.c, its caller E1 in hp24) RA3_PATH_EXTEND_DIST24; GGC_RA3_EXTEND600_OLD=1 (or
+/// -> ring 1; E1) RA3_PATH_EXTEND_DIST24; GGC_RA3_EXTEND600_OLD=1 (or
 /// GGC_RA3_HIER24_OLD=1): 4 cells, as before
 static const Real RA3_PATH_EXTEND_DIST = 4.0f * PATHFIND_CELL_SIZE_F;
 static const Real RA3_PATH_EXTEND_DIST24 = 600.0f;
@@ -1290,11 +1290,61 @@ Bool RA3AIUpdateInterface::ra3AimHeldSlotOn()
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
+//-------------------------------------------------------------------------------------------------
+/// HELD_BY_RECORD. GGC_RA3_HELD_BY_RECORD_OLD=1, one of the older switches of the hull's aim, Command & Conquer 3's games: ra3HeldSlotTurret and what aimTurn
+/// (RA3FsmTable.cpp) asks beside it
+Bool RA3AIUpdateInterface::ra3SlotsByTargetOn()
+{
+	return RA3TargetRecord::on() && ra3AimHeldSlotOn() && ra3SlotBodyAimOn() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_HELD_BY_RECORD_OLD") ) &&
+		RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_FIRST_HOLDER_OLD") ) && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ROTATE_AIM_OLD") ) &&
+		RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_AIM_OLD") ) && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD") );
+}
+
+WhichTurretType RA3AIUpdateInterface::ra3TurretOfSlot( WeaponSlotType slot ) const
+{
+	const RA3WeaponSet &set = RA3WeaponSet::of(getObject());
+	const Int id = set.getRA3SlotIdOf(slot);
+	for (Int t = 0; t < MAX_TURRETS && !set.isRA3HardpointSlotOf(slot); ++t)
+		if (const RA3TurretAI *turret = ra3TurretOf((WhichTurretType)t))
+			if (turret->isRA3SlotTurret() ? id > 0 && (Int)turret->getRA3SlotTurretId() == id : turret->isWeaponSlotOnTurret(slot))
+				return (WhichTurretType)t;
+	return TURRET_INVALID;
+}
+
+/** 6FB750 (E1). The weapon a slot has in use (6DBE80) holds a target when its +92 is not -1. That is written for all of a slot's weapons by 75A070, from its slot's
+	target: a turret's slot has what its turret has (6DBF80: +120, an object or a place), a hardpoint's its unit's (712DF0: a place it was given, else whom its record
+	has, else whom one of its turrets has; 6FC780); whether that weapon can hit it, or may fire now, is not asked. A weapon whose notify took its target away
+	(7C475D) has none till another one comes. (Ours looks at the records as they are now; the original at what its weapon set took from them at the last frame's
+	end: a frame's difference as an attack begins.) */
+Bool RA3AIUpdateInterface::ra3FirstSlotWithTarget( WeaponSlotType &slot, WhichTurretType &turret ) const
+{
+	const Object *obj = getObject(), *target = ra3ChosenTarget();
+	const RA3WeaponSet &set = RA3WeaponSet::of(obj);
+	const RA3TargetRecord *own = ra3TargetRecord();
+	const Bool unitHas = target != nullptr || (own != nullptr && own->atPlace());
+	Int first = 0;
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+	{
+		const WeaponSlotType at = (WeaponSlotType)i;
+		const Int id = set.getRA3SlotIdOf(at);
+		if (id <= 0 || obj->getWeaponInWeaponSlot(at) == nullptr || (first != 0 && id >= first))
+			continue;
+		const WhichTurretType its = ra3TurretOfSlot(at);
+		const RA3Weapon *weapon = (its != TURRET_INVALID ? ra3TurretHoldsTarget(its) : unitHas) ? set.ra3WeaponInUseOf(id, obj, target) : nullptr;
+		if (weapon == nullptr || weapon->ra3TargetLost())
+			continue;
+		first = id;
+		slot = weapon->getWeaponSlot();
+		turret = its;
+	}
+	return first != 0;
+}
+
+/// (before HELD_BY_RECORD)
 /// (E267, AIM_HELD_SLOT: R52TB-3, 7F4650 asks 601580(1) -> 6FB750: the first slot in the slot table's order (by ID, 6DF2D0) whose
 /// weapon holds a target, else the current weapon; E2 + E3 t52b: the Shogun's hull does not turn for a target astern, its rear
 /// turret holds it) the lowest Red Alert 3 slot ID whose turret holds an object target: a slot turret by its ID, the first turret for
-/// a slot it controls. STAND-INS: only an object with a slot turret (the others as before); a hardpoint's slot never "holds" (E254's
-/// SLOT_BODY_AIM is its branch, before this one); "holds" is the turret's, not the weapon's +0x5C
+/// a slot it controls. Only of an object with a slot turret; a hardpoint's slot is asked before this one (E254's SLOT_BODY_AIM)
 WhichTurretType RA3AIUpdateInterface::ra3HeldSlotTurret(WeaponSlotType *wslot) const
 {
 	if (!ra3AimHeldSlotOn() || !RA3TurretAI::ra3SlotTurretsOn())
@@ -1439,8 +1489,8 @@ Bool RA3AIUpdateInterface::ra3GetTurretRotAndPitchBySlotId(Int slotId, Real *ang
 
 /// (E267, SCAN: R52A-22, the slot fires at its turret record's target, the unit attacking or not, E1 + E3) each slot turret's own
 /// target (RA3TurretAI::ra3OwnTarget), when it is not the victim the round's fireIndependentWeapons has just had: the independent
-/// slots' way, let through for that turret's slot ID alone (ra3SlotAimPasses: its turret aimed at it). STAND-IN: a slot that is
-/// not independent (the current weapon's group) does not fire at its turret's own target
+/// slots' way, let through for that turret's slot ID alone (ra3SlotAimPasses: its turret aimed at it), the slot in hand too (7AD200, E1: every slot has the
+/// same update at its own target: RA3WeaponSet::ra3FireOtherSlots leaves the one in hand out only when no slot is named)
 void RA3AIUpdateInterface::ra3FireSlotTurretsOwn( Int onlySlot, Bool othersRan )
 {
 	// (7AD200, 6DBF80; E1) what its turret has, given or picked. GGC_RA3_SLOT_OWN_ASKS_OLD=1: its own pick alone
@@ -2417,7 +2467,7 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	// assume we can sleep forever, unless the state machine (or turret, etc) demand otherwise
 	UpdateSleepTime subMachineSleep = UPDATE_SLEEP_FOREVER;
 
-	// OpenCNC (S3-2, IDA round 11 §11.9): Red Alert 3's AI update runs the turrets first, then the order chain, the
+	// OpenCNC (S3-2, IDA round 11 sec. 11.9): Red Alert 3's AI update runs the turrets first, then the order chain, the
 	// pending command, the order chain again, the machine and the move (Generals': the machine first, the turrets after
 	// it). So a target the machine gives the turret this frame is aimed at from the next. GGC_RA3_FSM_TURRET_OLD=1: as
 	// Generals
@@ -2986,12 +3036,11 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	// which we just called. thus we should
 	// never have worry about waking ourselves up when this changes, since
 	// if it changes the code will always flow thru here anyway. (srj)
-	// OpenCNC (rules 4, F-21c corrected; R39-03 (d) / R39A-21, E3: t22d-2 995 / 996, t22c 1024 drove the way they had to its end
-	// after the give-back's cmd 9) a move ended into the empty 6 (AIFollowPathState / RA3UnitFollowPathState with no point): its
-	// path and locomotor goal kept, the mover drives it to its end (STAND-IN: what the original does with AI+1080 after 6D9320
-	// not read, E0); with no path yet (one still asked for: t22d-2 992 stopped at once, E0) as before. GGC_RA3_STORED_ONESLOT_OLD=1:
-	// as before
-	if (m_movementComplete && getPath() != nullptr && ra3OneSlotOn() && getStateMachine() != nullptr &&
+	// OpenCNC (R39-03 (d) / R39A-21, E3: t22d-2 995 / 996, t22c 1024) miners told to go on with nothing (the empty 6) drove the way they had to
+	// its end. No rule of its own: 7EDCA0, leaving 2003 / 2010, puts status 157 on, so neither 802FD0 nor 7F6D30 drops that way (E1), and
+	// nothing reads AI+1080 (E2): m_ra3MoveEndKeep below has it; without 157 it is gone. Only with GGC_RA3_MOVE86_DROP_OLD=1 any path a
+	// move left for the empty 6 is kept here; GGC_RA3_STORED_ONESLOT_OLD=1: not
+	if (!ra3Move86DropsOn() && m_movementComplete && getPath() != nullptr && ra3OneSlotOn() && getStateMachine() != nullptr &&
 	    getAIStateType() == AI_FOLLOW_PATH && getStateMachine()->getGoalPathPosition( 0 ) == nullptr)
 	{
 		m_ra3ReverseMove = FALSE;
@@ -3001,15 +3050,14 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	// OpenCNC (rules 4, R40D-6; the user 11-27 23:51: as the original) a move's end drops no path by itself: 6D9320
 	// (friend_endingMove) sets AI+0x438, which nothing in the original reads (E2: 6D9322 sets it, 76D473 clears it, 797449
 	// saves it); a path goes where a state's cleanup drops it (7F6D30 / 802FD0 without status 157 RESET_GOAL_POSITION, E1;
-	// ours: RA3UnitMoveToGoalState, RA3MoveToAttackState and the aircraft's 86 drop it themselves, a ground 86 leaves it to
-	// below: its path kept to brake on till this update's end, STAND-IN). A move whose cleanup keeps it (AIInternalMoveToState's,
-	// 808370 / 80BA70, E1; an 86 with status 157, 802FD0, E1: ra3SetMoveEndKeep) keeps its path and the locomotor's goal here:
-	// the mover drives it to its end, nothing else starts or stops it (MT-2's empty 6 above was one case). Its moving look goes
-	// (808370: model condition 143). Only while the locomotor's goal is still the path (POSITION_ON_PATH): a goal another
-	// state gave it since (an aircraft's park orient's angle after its landing approach, JetAIUpdate's hosted 1019 -> 1013)
-	// goes as before (STAND-IN: those classes' cleanups in the original E0; air3_vstep's t38k landing, E3, is the old way's).
+	// ours: RA3UnitMoveToGoalState, RA3MoveToAttackState and 86 drop it themselves: ra3MoveEndDropped). A move whose cleanup keeps
+	// it (AIInternalMoveToState's, 808370 / 80BA70, E1; an 86 with status 157, 802FD0, E1: ra3SetMoveEndKeep) keeps its path and
+	// the locomotor's goal here: the mover drives it to its end, nothing else starts or stops it. Its moving look goes (808370:
+	// model condition 143). Whatever that goal is: none of these cleanups asks (808370 takes off its own angle alone, E1).
+	// GGC_RA3_MOVE_END_GOAL_OLD=1: only while it is still the path, else both go below.
 	// GGC_RA3_MOVEEND_KEEPPATH_OLD=1: dropped below, as before
-	if (m_movementComplete && m_ra3MoveEndKeep && getPath() != nullptr && m_locomotorGoalType == POSITION_ON_PATH &&
+	const Bool ra3GoalStays = ra3MoveEndGoalOn();
+	if (m_movementComplete && m_ra3MoveEndKeep && getPath() != nullptr && (ra3GoalStays || m_locomotorGoalType == POSITION_ON_PATH) &&
 		ra3MoveEndKeepPathOn())
 	{
 		static const Bool s_keepLog = getenv("GGC_RA3_KEEPPATH_LOG") != nullptr;
@@ -3023,6 +3071,11 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 		m_movementComplete = FALSE;
 	}
 	m_ra3MoveEndKeep = FALSE;
+	// (802FD0, 7F6D30, E1) its cleanup has dropped both already, and nothing in the original does so again at the update's end: a turn (87, 1013's
+	// 8004B0 -> 7EF080) or a place the next state has asked for in this same update stays, so it begins now. GGC_RA3_MOVE_END_GOAL_OLD=1:
+	// it went, and began a frame late
+	const Bool ra3Dropped = ra3GoalStays && m_ra3MoveEndDropped;
+	m_ra3MoveEndDropped = FALSE;
 	if (m_movementComplete)
 	{
 		m_ra3ReverseMove = FALSE;	// OpenCNC (R11.3): there
@@ -3033,8 +3086,11 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 		const Bool ra3HitTurn = m_locomotorGoalType == ANGLE &&	// (rules 4, E195 12-07, NBM-6)
 			(RA3HitReactionBehavior::ra3HitTurnPending(getObject()) || RA3SpecialAbilityUpdate::turnsNow(getObject()));
 		// destroy path
-		destroyPath();
-		setLocomotorGoalNone();
+		if (!ra3Dropped)
+		{
+			destroyPath();
+			setLocomotorGoalNone();
+		}
 		// OpenCNC (rules 4, E195 12-07, the damage package: NBM-6; 6EFBF0 only writes AI +0x224 / +0x228, E1) a turn a HitReactionBehavior
 		// asked for after this move ended (the conscript's GoIdleWhenDamaged stopped it, then turned it: the same hit) is kept: its angle
 		// still in m_locomotorGoalData (destroyPath and setLocomotorGoalNone change only the type). GGC_RA3_HIT_REACTION_OLD=1: cleared
@@ -3249,8 +3305,9 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	if (m_ra3GiveKeptAfterExit)
 		subMachineSleep = UPDATE_SLEEP_NONE;
 
-	// (FIRE_ROUND) anything noted: to the round (GameLogic::ra3FireRound); the turrets' sleep of their last round kept (STAND-IN: the
-	// original's weapon set never sleeps; ours, as before, not while the AI sleeps)
+	// (FIRE_ROUND) anything noted: to the round (GameLogic::ra3FireRound). (7AD3C0 runs each frame.) So does ours: a turret that is enabled asks for the
+	// next frame each time (RA3TurretAI::updateTurretAI), and its AI does not sleep longer than that. Not so for a unit a script has put to sleep (722700):
+	// its AI does not come here, and its turrets stay as they are; the original's go home
 	if (ra3FireOn)
 	{
 		if (m_ra3FireTurrets && m_ra3TurretSleepLast < subMachineSleep)
@@ -4757,6 +4814,18 @@ Bool RA3AIUpdateInterface::ra3MoveEndKeepPathOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_MOVEEND_KEEPPATH_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool RA3AIUpdateInterface::ra3Move86DropsOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_MOVE86_DROP_OLD");
+	return Sage::isRedAlert3Family() && ra3MoveEndKeepPathOn() && !(v != nullptr && v[0] == '1');
+}
+
+Bool RA3AIUpdateInterface::ra3MoveEndGoalOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_MOVE_END_GOAL_OLD");
+	return Sage::isRedAlert3Family() && ra3MoveEndKeepPathOn() && !(v != nullptr && v[0] == '1');
 }
 
 /** (rules 4, result-A package 1) see AIUpdate.h */

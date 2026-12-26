@@ -23,7 +23,7 @@
 // most MaxTimeLifted; when she lets go it comes down as fast, unhurt (her SoftLandingWeapon's modifier: landing safely).
 // Ours goes no higher than 25 over the ground (Red Alert 3: MaxElevationFromGround, 200): above its locomotor's
 // AirborneTargetingHeight (30) it would be an air target, which her weapon does not take. One at a time.
-// (P2, the ballistic flight: claude/P2弹道运动规格.md §2) LiftVelocity each logic frame, up to MaxElevationFromGround; each
+// (P2, the ballistic flight: claude/P2 ballistic motion spec sec. 2) LiftVelocity each logic frame, up to MaxElevationFromGround; each
 // hold adds TimeIncrement to how long it is held (MaxTimeLifted at most: the original's counter); let go, it is thrown
 // with no velocity (PhysicsBehavior::ra3LaunchWithVelocity: straight down, turning to a random heading). Lifting one in
 // flight takes it out of its flight. GGC_RA3_BALLISTIC_OLD=1 (or GGC_RA3_LIFT_OLD=1): as before

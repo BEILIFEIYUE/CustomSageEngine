@@ -227,6 +227,10 @@ public:
 	Bool ra3RotateToTargetOn() const;
 	static Bool ra3AimHeldSlotOn();
 	WhichTurretType ra3HeldSlotTurret(WeaponSlotType *wslot) const;
+	/// (6FB750) the first of its weapon slots, by their IDs, whose weapon in use has a target: that weapon's place, and its turret (none: a hardpoint's)
+	Bool ra3FirstSlotWithTarget( WeaponSlotType &slot, WhichTurretType &turret ) const;
+	WhichTurretType ra3TurretOfSlot( WeaponSlotType slot ) const;	///< the turret that slot's weapons are on; TURRET_INVALID: none
+	static Bool ra3SlotsByTargetOn();		///< GGC_RA3_HELD_BY_RECORD_OLD unset
 	Bool ra3TurretHoldsTarget(WhichTurretType tur) const;
 	Bool ra3TurretDroppedFor(WeaponSlotType wslot) const;
 	Bool ra3SlotTurretAngles(WeaponSlotType wslot, Real *angle, Real *pitch, Real *natural) const;
@@ -245,6 +249,10 @@ public:
 	Bool ra3LineNow();
 	static Bool ra3LineNowOn();
 	void ra3SetMoveEndKeep( Bool keep ) { m_ra3MoveEndKeep = keep; }
+	/// (802FD0, 7F6D30: 70D440 and 6D9320) the cleanup of the move that ended has dropped its path and goal itself: what the next state gives stays
+	void ra3MoveEndDropped() { m_ra3MoveEndDropped = TRUE; }
+	static Bool ra3Move86DropsOn();	///< GGC_RA3_MOVE86_DROP_OLD unset, Red Alert 3's rules
+	static Bool ra3MoveEndGoalOn();	///< GGC_RA3_MOVE_END_GOAL_OLD unset, Red Alert 3's rules
 	/// (AI+496, E2: 0x551B90 writes 2, the end of a move 0x6D9320 writes 0, 0x6FE6E0 alone reads it) sent off a building's place.
 	/// Not saved: after a load its path may be asked for once more
 	Bool ra3SentAside() const { return m_ra3SentAside; }
@@ -716,6 +724,7 @@ protected:
 	void privateAttackFollowPath( std::vector<Coord3D> *path, CommandSourceType cmdSource );
 public:
 	void giveTarget( Object *victim );		///< (717480) to it and its turrets, no order
+	void ra3Garrison( CommandSourceType cmdSource );		///< command 0x52: it is inside something now, state 77
 	Bool canAttackFollowPath() const;		///< its root has 59, UnitAIAttackMoveFollowPathAsTeamState (command 36)
 	virtual void joinTeam() override;
 	virtual void doQuickExit( std::vector<Coord3D> *path ) override;
@@ -763,6 +772,7 @@ protected:
 	UnsignedInt m_ra3FrozenSince = ~0u;
 	Bool m_ra3SympathyTarget = FALSE;
 	Bool m_ra3MoveEndKeep = FALSE;
+	Bool m_ra3MoveEndDropped = FALSE;	///< (as m_ra3MoveEndKeep: read by the same update's end, not saved)
 	Bool m_ra3SentAside = FALSE;
 	Bool m_ra3PathPartial = FALSE;
 	void xferPathRequest( Xfer *xfer );

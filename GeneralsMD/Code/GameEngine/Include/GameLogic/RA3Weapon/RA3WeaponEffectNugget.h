@@ -66,6 +66,10 @@ public:
 	/// Red Alert 3's landing (75A5D0, E1): the shot is on an object, or at a place. GGC_RA3_NUGGET_LAND_OLD=1, Command & Conquer 3: whom
 	/// executeOnImpact finds
 	static Bool landsOwn();
+	/// SHOT_WORD (75A5D0, 7BEDC6, 7BEAA1; E2) one shot has one word for whom it names, all its nuggets through, as it is fired too; a target the weapon does not
+	/// affect stays in it. GGC_RA3_SHOT_WORD_OLD=1 (and REQUEST_VICTIM's): as a weapon with a projectile fires each nugget has its target anew, and a refused
+	/// target is forgotten there and at a kept aim point
+	static Bool keepsWord();
 	/// (slot 7) on that object, which it takes: `victim` is the hit's own
 	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const { executeOnImpact(hit); }
 	/// (slot 8) at the hit's place, no object

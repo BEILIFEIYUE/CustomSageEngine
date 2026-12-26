@@ -22,10 +22,13 @@
 
 #include <cmath>
 
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/Team.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3PartitionTree.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -66,7 +69,8 @@ RA3PartitionTree::~RA3PartitionTree()
 
 //-------------------------------------------------------------------------------------------------
 /** 6FCE50 (E1; this = the object + 0x6C): a prop's tree is the last; that of nobody's: no owner, a defector not found out, a mine; else
-	* its player's. Not here: a team with relationships of its own is nobody's there too (83CBB0, 83CBD0) */
+	* its player's. TREE_TEAM: one of a team with a relationship of its own to a team or a player (a map's scripts give it: 83CBB0, 83CBD0, 84ED60, E1) is
+	* nobody's there too, so it is found before every player's. GGC_RA3_TREE_TEAM_OLD=1, and the other games: in its player's */
 //-------------------------------------------------------------------------------------------------
 Int RA3PartitionTree::treeOf( const Object *object )
 {
@@ -77,6 +81,9 @@ Int RA3PartitionTree::treeOf( const Object *object )
 		return TREES - 1;
 	if( object->getIsUndetectedDefector() || object->isKindOf( KINDOF_MINE ) )
 		return 0;
+	if( const Team *team = object->getTeam() )
+		if( team->hasOverrideRelationship() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_TREE_TEAM_OLD") ) )
+			return 0;
 	const Int tree = player->getPlayerIndex() + 1;
 	return tree > 0 && tree < TREES - 1 ? tree : 0;
 }

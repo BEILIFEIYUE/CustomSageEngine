@@ -67,8 +67,9 @@ bool ra3SdtEnterOn()
 // (rules 4, E187 12-07, NBM-7; 727AC0 -> 6F6040, E1 + E2: every module of the SpecialAbilityUpdate family shares them) the object's abilities
 // in their unpacking .. packing up (the ability machine's 99 .. 102) called off: ours RA3SpecialAbilityUpdate (its STATE_UNPACK / STATE_PACK)
 // and RA3ToggleAbilityUpdate (its unpacking / packing up), one packing up whose power has no reload going on. The family's
-// others are RA3SpecialAbilityUpdate's children (RA3EjectPassengersUpdate among them): in the first pass. Still not the original's: the
-// abilities before the toggles, not in the object's module order
+// others are RA3SpecialAbilityUpdate's children, the toggle and RA3EjectPassengersUpdate among them (RA3SpecialAbilityUpdate::of): the first pass is
+// over them all, in the object's module order, as 727AC0's. The second finds nothing: only GGC_RA3_ABILITY_KINDS_OLD=1's (or ABILITY_MACHINE's) toggles
+// have the sequence it calls off, and those the first leaves out
 void ra3CancelAbilities(Object *obj)
 {
 	const Bool sa = RA3SpecialAbilityUpdate::ra3CancelForFreeze(obj);

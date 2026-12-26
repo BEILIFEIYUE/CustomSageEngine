@@ -1474,8 +1474,8 @@ TurretTargetType RA3TurretAI::friend_getTurretTarget( Object*& obj, Coord3D& pos
 // OpenCNC (rules 4, round 25 D (a) change 2, E1: 838150 / 8335E0 / 6039A0; round 26 D S-4) an object target goes into AIM
 // by the turret's own update only, after its state's update (833580: a target object, the weapon on this turret, able to
 // hit it), so AIM's first update is the next one; a point target (setTurretTargetPosition) goes into AIM at once (838150
-// 1632-1636 -> 7F27A0 10-41 -> 7F30D0 262-282; the original reads the point again at each turret update, ours sets it once
-// as ordered: a small difference, noted). GGC_RA3_TURRET_AIM_LATENCY_OLD=1: at once for both, as before
+// 1632-1636 -> 7F27A0 10-41 -> 7F30D0 262-282; the point is read again from its record at each update, as there:
+// ra3TargetRecordStep). GGC_RA3_TURRET_AIM_LATENCY_OLD=1: at once for both, as before
 // (E251 12-14: R51-07 = R51B-18 / -20, r51_result_B 3-2, E2: 6039A0 / 6016A0 / 609B20 (a new state's enter, not its update), 835540 (the
 // turret in 3 or 10, its target the weapon's) and 838216 (the turret AI's frame gate) for the object; 7F27A0 / 7F30D0 for the point; E3:
 // t50a r the Guardian 19904 -> 19906, c + 2) the object's c + 2 and the point's c + 1 are the original's: the object branch E2 + E3 now
@@ -1804,6 +1804,8 @@ UpdateSleepTime RA3TurretAI::updateTurretAI()
 	if (fabs( m_ra3Jiggle ) < 0.0001f)
 		m_ra3Jiggle = 0.0f;
 
+	// (838150: +128 is asked after the target's step, 83821C, so that step is made each frame. It comes to the same here: no state of an enabled turret's sleeps,
+	// ra3TurretPollOn, as none of 1.12's does; the ones that do sleep, the disabled one, +140, and that of a dead owner, +1137, have no target's step there either)
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_sleepUntil > now)
 		return UPDATE_SLEEP( m_sleepUntil - now );

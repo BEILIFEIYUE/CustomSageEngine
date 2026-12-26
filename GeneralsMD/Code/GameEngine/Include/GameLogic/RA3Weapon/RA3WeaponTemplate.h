@@ -304,7 +304,7 @@ public:
 	void applyNuggets(const RA3WeaponHitContext &hit) const;
 	/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: NUGGET_FRAMES) its effects now, as WeaponStore::update runs a delayed one (a
 	/// Delayed effect of 0 frames: 75B78B, none later)
-	void ra3DealNow(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus &bonus) const { dealDamageInternal(sourceID, victimID, pos, bonus, FALSE); }
+	void ra3DealNow(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus &bonus, Bool forced = FALSE) const { dealDamageInternal(sourceID, victimID, pos, bonus, FALSE, INVALID_ID, forced); }
 	/// OpenCNC (rules 4, E248 12-13, BITE_SPLIT) no projectile object, a Warhead effect and another that acts where it hits (not Warhead, not
 	/// InformTarget): a ProjectileSelf weapon whose nuggets RA3SelfProjectileUpdate splits (the others at the fire, the warheads at the landing)
 	Bool ra3HasSplitEffects() const;

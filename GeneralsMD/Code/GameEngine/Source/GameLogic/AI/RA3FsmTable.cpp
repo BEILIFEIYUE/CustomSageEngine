@@ -115,7 +115,7 @@
 // refinery docks (their bones 0 / 1 / 2 and the line 1000 + i) are the engine's supply warehouse and centre docks
 // (stand-ins, see the F11 block). GGC_RA3_MINER_OLD=1: the miners as before (Generals' machine and the brain).
 //
-// F10 (IDA round 22 B 22.3, air22.c, E1; claude_docs/r22_results_B.md "给施工的结论"): the aircraft's machines native.
+// F10 (IDA round 22 B 22.3, air22.c, E1; claude_docs/r22_results_B.md "conclusions for the work"): the aircraft's machines native.
 // RA3JetAIUpdate (all of Red Alert 3's aircraft: modes 1 / 2 / 13 helicopters, 4 / 15 jets and dive bombers, 14 strafing
 // runs) is now built here too (SITE_JET): its root has the neutral rows (Generals' states, and RA3JetAIUpdate's own,
 // HeliAIStateMachine's, under 3000 + n), and native 0 (+ 7F2540 -> 54), 1 (812610), 10 / 11 / 9 (the aircraft's
@@ -1586,19 +1586,21 @@ public:
 		{
 			ai->destroyPath();
 			ai->friend_endingMove();
+			RA3AIUpdateInterface::fromAI(ai)->ra3MoveEndDropped();
 		}
 	}
 	/** JetAIMoveToGoalState (C541C8) is a class of its own: its cleanup 7F73C0 only drops the child (E1), it leaves the path, the locomotor's goal
 		and status 157 as they are. When the child has flown a way, its 86 has let them go already (802FD0). When it only took off (1002, then 104:
 		it is there), the point above that 1002 gave stays the goal (+548 = 2) and it hangs there, not turning: a drone its master makes
-		(E3: test18-1 f7172 to f9301, test21 S2, r31 M3 1405). Ours: a way our 86 has kept (on the ground), or one still asked for, goes here.
+		(E3: test18-1 f7172 to f9301, test21 S2, r31 M3 1405). GGC_RA3_MOVE86_DROP_OLD=1: a way our 86 has kept (on the ground) goes here.
 		GGC_RA3_JET_MOVE_EXIT_OLD=1: all as 7F6D30, the ground units', so it circles */
 	Bool leavesGoal( const Object *obj ) const
 	{
 		if ( getDef().origClass == nullptr || strcmp( getDef().origClass, "JetAIMoveToGoalState" ) != 0 || !stateOf112( GGC_LOGIC_ENV("GGC_RA3_JET_MOVE_EXIT_OLD") ) )
 			return false;
 		const AIUpdateInterface *ai = obj->getAI();
-		return ai == nullptr || !ai->isLocomotorGoalOnPath() || RA3WeaponStatuses::isOn( obj, "RESET_GOAL_POSITION" );
+		return ai == nullptr || RA3AIUpdateInterface::ra3Move86DropsOn() || !ai->isLocomotorGoalOnPath() ||
+			RA3WeaponStatuses::isOn( obj, "RESET_GOAL_POSITION" );
 	}
 protected:
 	/// 609A70 (round 18 fsm_child.c 958-990, E1): the root's goal into the child (not when the child is locked): ours
@@ -2014,14 +2016,14 @@ Bool ra3Immobile( const Object *obj )
 ///   (6FBFD0 -> AI virtual +624: setLocomotorGoalNone; 6FBFD0 not exported: taken as "the path's end is the move's",
 ///   AI392 0, as Generals' moves (only when the destination is adjusted: at the last point));
 /// - cleanup (802FD0): the moving look off, the path dropped and the move ended (70D440 with no path, 6D9320), the
-///   speed cap let go (Loc36 = -1: RA3Push::onMoveStateExit). Ours: the move ended (friend_endingMove) but the path
-///   kept: our mover cannot brake without one, dropping it here stopped a unit dead on the frame 7FDEB0 took it back to
-///   83 (t12_head: the Hammers 38 apart, not 28; the original brakes 14-15 frames); 85's request replaces it, the
-///   root's cleanup (7F6D30) drops it.
+///   speed cap let go (Loc36 = -1: RA3Push::onMoveStateExit). Nothing brakes after that: with no goal (AI+548 0) 7DCFD0
+///   goes to 7D8120, which sets the speed (Loc+56) to 0 at once for all but wings (E1; E3: r32 t20p1, unit 985, each of six
+///   times 3.3 a frame, 0.0 in the frame it asks for its path again). What brakes at a path's end is 777DC0, before 86
+///   ends, by the way left. GGC_RA3_MOVE86_DROP_OLD=1: a ground unit's path kept, it went on along it till the new one came
 /// Stand-ins / gaps: the sound as Generals' Red Alert 3 one; 78D170 /
 /// 777A40 without the speed cap (Loc36); 6FB3D0's status 53; Flag_or140 (8136B0, not known); 802FD0's exceptions
-/// (status 157 RESET_GOAL_POSITION, 78: not ours), its model conditions 157-159 (BACKING_UP ...), Loc+164 (reverse:
-/// not ours) and AI+380
+/// (with status 157, or 78, its moving look stays on: ours goes), its model conditions 157-159 (BACKING_UP ...), Loc+164 (reverse:
+/// not ours)
 class RA3MoveToGoalOnPathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToGoalOnPathState, "RA3MoveToGoalOnPathState" )
@@ -2093,17 +2095,25 @@ public:
 		if ( ai && !( RA3Push::moveExitSteps() && keepsGoal >= 0 && RA3WeaponStatuses::isOn( obj, keepsGoal ) ) )
 			ai->friend_endingMove();
 		// (F10 third, r25 B D-4, E1: 802FD0) on the native aircraft path an airborne unit's move ends as the original's:
-		// the locomotor's goal and the path go (without status 157 RESET_GOAL_POSITION); a ground mover keeps its path
-		// to brake on (as above). GGC_RA3_MOVE86_EXIT_OLD=1: kept, as before
+		// the locomotor's goal and the path go (without status 157 RESET_GOAL_POSITION). GGC_RA3_MOVE86_EXIT_OLD=1: kept, as
+		// before. Any other's too (70D440, then 6D9320: it does not ask what moves it): GGC_RA3_MOVE86_DROP_OLD=1: kept
 		static const Int resetGoal = ra3Status( "RESET_GOAL_POSITION" );
-		if ( ai && nativeAircraftMove( obj ) && !ai->isDoingGroundMovement()
-			&& !( resetGoal >= 0 && RA3WeaponStatuses::isOn( obj, resetGoal ) ) )
+		const char *exitOld = GGC_LOGIC_ENV("GGC_RA3_MOVE86_EXIT_OLD");
+		const Bool flies = ai != nullptr && !ai->isDoingGroundMovement();
+		const Bool drops = ai != nullptr && ( ( flies && nativeAircraftMove( obj ) ) ||
+			( RA3AIUpdateInterface::ra3Move86DropsOn() && !( flies && exitOld != nullptr && exitOld[0] == '1' ) ) );
+		if ( drops && !( resetGoal >= 0 && RA3WeaponStatuses::isOn( obj, resetGoal ) ) )
 		{
 			ai->setLocomotorGoalNone();
 			ai->destroyPath();
+			RA3AIUpdateInterface::fromAI(ai)->ra3MoveEndDropped();
 		}
+		// (802FD0's end, E1: AI+380 0, with status 157 too) when its last straight path was made is forgotten: 7A96B0, the way away from
+		// another, reads it alone, and does not wait two seconds then. GGC_RA3_MOVE86_DROP_OLD=1: it stays
+		if ( ai && RA3AIUpdateInterface::ra3Move86DropsOn() )
+			ai->friend_forgetPathTime();
 		// (rules 4, R40D-6; r25 B, E1: 802FD0 drops the path only without status 157) with 157 the path stays past the move's
-		// end (AIUpdateInterface::update keeps it); without, as before (dropped there at the update's end)
+		// end (AIUpdateInterface::update keeps it)
 		if ( ai && resetGoal >= 0 && RA3WeaponStatuses::isOn( obj, resetGoal ) )
 			RA3AIUpdateInterface::fromAI(ai)->ra3SetMoveEndKeep( TRUE );
 		RA3Push::onMoveStateExit( obj );
@@ -3464,6 +3474,39 @@ static const Weapon *ra3LowestHardpointWeapon( Object *obj, const Coord3D *at = 
 	return bw;
 }
 
+/** 7F4650 (E1, E2), HELD_BY_RECORD. The weapon is 601580(1)'s: that of the first slot with a target (6FB750), else the one in hand (6FB720). It is on a turret, and the
+	unit's chooser does not say RotateToTargetWhenAiming (6D93A0): the turret's record says whether it takes that place (80E2B0: none of its
+	InvalidIdleScanObjectStatus on, and in its arc, 7F2940); if so the hull stays, and a turn under way is over (AI+548 == 3: vt+624). Else, and for a hardpoint's
+	(its unit's record never takes it: C58C44's third, 7A8B80), the hull turns by that weapon: its AimDirection (+32) off the place, to within its
+	AcceptableAimDelta (+28), 0.035 at least */
+static Bool aimTurnBySlot( Object *obj, RA3AIUpdateInterface *ai, const Coord3D *at, Real *tolerance, Real *turnBy )
+{
+	WeaponSlotType slot = PRIMARY_WEAPON;
+	WhichTurretType turret = TURRET_INVALID;
+	const Weapon *weapon = nullptr;
+	if ( ai->ra3FirstSlotWithTarget( slot, turret ) )
+		weapon = obj->getWeaponInWeaponSlot( slot );
+	else if ( ( weapon = obj->getCurrentWeapon( &slot ) ) != nullptr )
+		turret = ai->ra3TurretOfSlot( slot );
+	*turnBy = ThePartitionManager->getRelativeAngle2D( obj, at );
+	if ( turret != TURRET_INVALID && !ai->ra3RotateToTargetOn() && !ai->isTurretRA3Busy( turret ) &&
+		( ai->isTurretRA3InArc( turret, *turnBy ) || !ai->ra3TurretForcesBodyRotate( turret ) ) )	// (the last: Uprising's own field)
+	{
+		if ( ai->isLocomotorGoalAngle() )
+			ai->setLocomotorGoalNone();
+		*tolerance = 0.0f;
+		*turnBy = 0.0f;
+		return false;
+	}
+	*tolerance = std::max( weapon != nullptr ? weapon->getAimDelta() : 0.0f, 0.035f );
+	const Real aside = weapon != nullptr && stateOf112( GGC_LOGIC_ENV("GGC_RA3_AIM_DIRECTION_OLD") ) ?
+		RA3WeaponTemplate::of( weapon->getTemplate() ).getRA3AimAside() : 0.0f;
+	if ( aside > 0.0f )
+		*turnBy = normalizeAngle( *turnBy - aside );
+	return fabs( *turnBy ) > *tolerance;
+}
+
+/// (before HELD_BY_RECORD: aimTurnBySlot)
 /// 7F4650 (atk20.c, E1): does the body still turn to aim at `at` (true), with the angle d it has left (*turnBy) and the
 /// tolerance (*tolerance). The weapon's turret takes the aim when it can (6F7D10's turret, its virtual +8 with the
 /// point): the body not; a locomotor goal that is an angle (AI+548 == 3) goes (vt+624). Else the tolerance is the
@@ -3475,6 +3518,8 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 {
 	Object *obj = state->getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
+	if ( RA3AIUpdateInterface *its = RA3AIUpdateInterface::ra3SlotsByTargetOn() && !attackAimWeaponOld() ? RA3AIUpdateInterface::of( obj ) : nullptr )
+		return aimTurnBySlot( obj, its, at, tolerance, turnBy );
 	WhichTurretType tur = TURRET_INVALID;
 	const Weapon *weapon = position ? aimWeapon( obj, &tur ) : obj->getCurrentWeapon();
 	if ( weapon && ai )
@@ -5172,6 +5217,7 @@ public:
 			}
 			ai->destroyPath();
 			ai->friend_endingMove();
+			RA3AIUpdateInterface::fromAI(ai)->ra3MoveEndDropped();
 		}
 	}
 	virtual const SageFsm::MachineDef *childDef() override
@@ -5824,8 +5870,8 @@ protected:
 RA3CreatePathExactState::~RA3CreatePathExactState() { }
 
 /// 7F5C30 (6's cleanup, and 7's after its own): the AI's goal-path index (AI+484) -1, AI392 and AI+384 0, the object's
-/// status 149 (IS_MOVING_TO_RALLY_POINT) cleared. Ours also: the path dropped (802FD0, 86's cleanup, drops it in the
-/// original; ours keeps it, see 86) and the locomotor's precise height off (Generals' AIFollowPathState)
+/// status 149 (IS_MOVING_TO_RALLY_POINT) cleared. Ours also: the path dropped (86's cleanup, 802FD0, has done it already; here
+/// one still asked for goes too) and the locomotor's precise height off (Generals' AIFollowPathState)
 void leavePath( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAI();
@@ -7220,8 +7266,11 @@ Bool garrisonVictim( State *state, Int arg )
 	Object *obj = state->getMachineOwner();
 	// (F9 seam, 2026-11-07) the look round honours the stance as Generals' idle look does (the mood matrix: HOLD_FIRE
 	// ignores all); the original's targeting module takes no target on HOLD_FIRE. lookRound alone does not ask it
+	// (8204B0 -> 6FC780, E1) no stance is asked here: on HOLD_FIRE the target record picks nobody (836840), but one an order has given it is shot at.
+	// GGC_RA3_GARRISON_STANCE_OLD=1: not that either
+	const Bool byStance = !RA3TargetRecord::on() || !stateOf112( GGC_LOGIC_ENV("GGC_RA3_GARRISON_STANCE_OLD") );
 	const AIUpdateInterface *ai = obj->getAI();
-	if ( ai != nullptr && !garrisonHoldOld() &&
+	if ( byStance && ai != nullptr && !garrisonHoldOld() &&
 			( ai->getMoodMatrixActionAdjustment( MM_Action_Idle ) & MAA_Affect_Range_IgnoreAll ) != 0 )
 		return false;
 	const Object *victim = lookRound( obj, TRUE );

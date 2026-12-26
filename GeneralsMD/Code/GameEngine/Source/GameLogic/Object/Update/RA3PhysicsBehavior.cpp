@@ -336,7 +336,7 @@ const RA3PhysicsBehavior *RA3PhysicsBehavior::of(const Object *obj)
 //-------------------------------------------------------------------------------------------------
 /// (P2) Red Alert 3's ballistic flight: what is thrown (a shock wave, Yuriko's lift let go, the Magnetic Satellite, a
 /// FlingObject) goes along a precomputed cubic Bezier, a sample a logic frame (ra3LaunchCurve; the spec
-/// claude/P2弹道运动规格.md). Red Alert 3's objects only (C&C 3 and 4 not checked yet). GGC_RA3_BALLISTIC_OLD=1: as before
+/// claude/P2 ballistic motion spec). Red Alert 3's objects only (C&C 3 and 4 not checked yet). GGC_RA3_BALLISTIC_OLD=1: as before
 /// (straight FlingObjects, the satellite's steady lift, the 225 units/s^2 fall, the shock wave's integrated velocity)
 static Bool ballisticFlight(const Object *obj)
 {

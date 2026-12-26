@@ -165,7 +165,7 @@ void setLifted(Object *o, Bool on)
 	}
 }
 
-/// (P2) the ballistic flight's way (claude/P2弹道运动规格.md §2): what it holds rises LiftVelocity a frame, held while its
+/// (P2) the ballistic flight's way (claude/P2 ballistic motion spec sec. 2): what it holds rises LiftVelocity a frame, held while its
 /// holds last, thrown when let go; not with GGC_RA3_LIFT_OLD=1
 RA3PhysicsBehavior *ballisticPhysics(Object *o)
 {

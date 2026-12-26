@@ -322,6 +322,11 @@ Bool RA3WeaponEffectNugget::landsOwn()
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
+Bool RA3WeaponEffectNugget::keepsWord()
+{
+	return landsOwn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REQUEST_VICTIM_OLD")) && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_WORD_OLD"));
+}
+
 /// 75BA40, 725BA0 (E1): the request's word for how it is asked: 1 a forced attack, 3 an estimate. Both pass over the weapon's RadiusDamageAffects
 /// (6F9410, bit 0), only 1 over the relationships of a nugget's filter (78CDE0). GGC_RA3_ESTIMATE_SIDES_OLD=1: an estimate as a forced attack
 static Bool s_estimates = FALSE;
@@ -586,7 +591,8 @@ Bool RA3WeaponEffectNugget::runAll(const RA3WeaponTemplate *weapon, const std::v
 	// 75AB30 to 75AB7A, 75AB94 to 75ABC9 (E2): the word is read anew for each nugget, so after a damage nugget with a Radius those behind it act on the
 	// last one its blast came to, not on the target; at a place the next blast passes that one over. The original's, kept. 714170 (a straight shot)
 	// names its target anew each time. GGC_RA3_REQUEST_VICTIM_OLD=1: each on the target
-	ObjectID named = hit.primaryVictimID;
+	ObjectID mine = hit.primaryVictimID;
+	ObjectID &named = hit.victimWord != nullptr ? *hit.victimWord : mine;		// (SHOT_WORD: the shot's, when it hands its nuggets over one by one)
 	at.victimWord = own && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REQUEST_VICTIM_OLD")) ? &named : nullptr;
 	const Bool straight = hit.primaryVictimID != INVALID_ID && RA3StraightShot::target() == hit.primaryVictimID;
 	if (own)
@@ -602,6 +608,10 @@ Bool RA3WeaponEffectNugget::runAll(const RA3WeaponTemplate *weapon, const std::v
 		}
 		if (target != nullptr && !weaponTakes(*weapon, shooter, target, hit.isForcedAttack))
 			target = nullptr;
+		// RAM_REFUSED (714170, E1 + E2: 7141A9) a straight shot at one the weapon does not affect does nothing at all. (Red Alert 3's data: the Emperor's
+		// rush alone affects ENEMIES only.) GGC_RA3_RAM_REFUSED_OLD=1: it was a shot at the place
+		if (target == nullptr && straight && hit.warheadDepth == 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RAM_REFUSED_OLD")))
+			return TRUE;
 		if (target == nullptr)
 			at.primaryVictimID = INVALID_ID;
 	}

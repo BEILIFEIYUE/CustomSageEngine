@@ -18,8 +18,8 @@
 
 // RA3Ballistic.h -- OpenCNC (the four-line plan, P2): the arithmetic of Red Alert 3's ballistic flight, PhysicsBehavior's
 // precomputed cubic Bezier (1.12: 6F4210 the control points, 870920 the length, 871AB0 + 870450 the samples by forward
-// differences, 771420 the launch by velocity, 6D4010 the gravity). The spec: claude/P2弹道运动规格.md (§1.1, §1.2, §1.3,
-// §1.10, §1.12; IDA round 11, batch 2). PhysicsBehavior (ra3Launch...) uses it; it has no engine types, so the unit test
+// differences, 771420 the launch by velocity, 6D4010 the gravity). The spec: claude/P2 ballistic motion spec (sec. 1.1, sec. 1.2, sec. 1.3,
+// sec. 1.10, sec. 1.12; IDA round 11, batch 2). PhysicsBehavior (ra3Launch...) uses it; it has no engine types, so the unit test
 // (ra3ballistic_test: the delivery's four CPU fixtures and the spec's launch examples) builds it alone.
 //
 // Float (32 bits) in the original's order of operations unless noted; where the original used the x87 (the flatten
@@ -164,7 +164,7 @@ inline double approximateLength(const Vec cp[4], double tolerance = 1.0, bool be
 	return approximateLength(first, tolerance, before) + rest;
 }
 
-/// §1.2: ceil(length / speed) + 1, at most 128 (an unsigned test: a negative count too), at least 3
+/// sec. 1.2: ceil(length / speed) + 1, at most 128 (an unsigned test: a negative count too), at least 3
 inline int sampleCount(double length, float speed)
 {
 	const double q = length / (double)speed;
@@ -218,13 +218,13 @@ inline void samples(const Vec cp[4], int n, std::vector<Vec> &out)
 	}
 }
 
-/// 6D4010 (§1.10): the gravity in a logic frame squared, (dt * dt) * -64 (15 frames a second: -0.28444448)
+/// 6D4010 (sec. 1.10): the gravity in a logic frame squared, (dt * dt) * -64 (15 frames a second: -0.28444448)
 inline float gravity(float secondsPerFrame)
 {
 	return (secondsPerFrame * secondsPerFrame) * -64.0f;
 }
 
-/// 771420 (§1.12) steps 3-10 and 13: thrown with v (a logic frame) from h0 above the ground. nDown: the steps it would
+/// 771420 (sec. 1.12) steps 3-10 and 13: thrown with v (a logic frame) from h0 above the ground. nDown: the steps it would
 /// take to fall h0; up: the steps up; T their sum; H the apex; disp where it lands, from where it is (z 0); speed the
 /// curve's (a sample's arc)
 struct VelocityLaunch

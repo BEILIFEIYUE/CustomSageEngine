@@ -132,6 +132,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3LogicCommandSet.h"
@@ -824,7 +825,10 @@ static const RA3CrusherInfo::ExtraLevels *ra3ExtraCrush(const Object *obj, const
 
 //-------------------------------------------------------------------------------------------------
 /// (716770, E1) a clone runs over nothing; else the level of the first ExtraCrushLevels that fits, or the template's. Not here: the
-/// modifier CRUSHER_LEVEL, which none of the data has. GGC_RA3_CLONE_CRUSH_OLD=1: a clone as the one it copies
+/// modifier CRUSHER_LEVEL, which none of the data has. GGC_RA3_CLONE_CRUSH_OLD=1: a clone as the one it copies.
+/// One with CrushOnlyWhileCharging that is not CHARGING runs over nothing either: here, so the paths (75CD30), the push, the crush (7A34E0)
+/// and the topple (7BCC70) all have it, as all eight callers of 716770 (none of the games' data has it on).
+/// GGC_RA3_CRUSH_ONLY_CHARGE_OLD=1: only the crush asks
 UnsignedByte RA3ObjectExtension::getCrusherLevel(const Object *victim) const
 {
 	const RA3CrusherInfo &info = RA3CrusherInfo::of(m_object->getTemplate());
@@ -834,7 +838,10 @@ UnsignedByte RA3ObjectExtension::getCrusherLevel(const Object *victim) const
 	if (victim != nullptr && info.getCannotCrushTarget() && ai != nullptr && ai->getGoalObject() == victim)
 		return 0;
 	const RA3CrusherInfo::ExtraLevels *extra = ra3ExtraCrush(m_object, victim);
-	return extra != nullptr ? extra->crusher : info.getCrusherLevel();
+	const UnsignedByte level = extra != nullptr ? extra->crusher : info.getCrusherLevel();
+	if (level != 0 && isNew(GGC_LOGIC_ENV("GGC_RA3_CRUSH_ONLY_CHARGE_OLD")) && RA3Crush::waitsForItsCharge(m_object))
+		return 0;
+	return level;
 }
 
 //-------------------------------------------------------------------------------------------------

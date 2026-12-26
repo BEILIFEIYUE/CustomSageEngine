@@ -34,7 +34,7 @@
 #include "GameLogic/RA3ArmorTemplateSet.h"
 
 //-------------------------------------------------------------------------------------------------
-/** (11-02, claude/红警3麻痹来源核对.md) its own paralysis let go: a knock-down meanwhile (WeaponEffect's shock: the same
+/** (11-02, claude/RA3 paralysis sources check) its own paralysis let go: a knock-down meanwhile (WeaponEffect's shock: the same
 	DISABLED_PARALYZED, to the end of its flight, lying and getting up) goes on to its end instead of ending with it (the
 	vehicle on top driving off had the tank buster act while it still lay). GGC_RA3_HOLE_KNOCKDOWN_OLD=1: all of it gone,
 	as before */
