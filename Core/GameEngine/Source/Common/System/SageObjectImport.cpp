@@ -761,6 +761,21 @@ private:
 	{
 		return structuredGame(currentGame()) && a.isType("TransportHelicopterAIUpdate");
 	}
+	/** what comes out at the airfield's helipad and has no place there. Red Alert 3: its KindOf 72, PRODUCED_AT_HELIPAD, and nothing else (all nine that ask:
+		6E3B74, 74C162, 7636EC, 76373B, 8004BD, 812C3A, 82AC83, 89DC9B, 8A8C2F, E2): the Twinblade, the Kirov, the Cryocopter. Uprising's nine ask for
+		285, PRODUCED_FROM_ABOVE, with it (ra3ep1_1.0: 6F3D44, 762DB8, 77884C, 7788A9, 80E56D, 820FFA, 83A767, 8DEA4B, 8E8EFF, E2): its gunship.
+		GGC_RA3_HELIPAD_KIND_OLD=1, and the other games: every aircraft without KeepsParkingSpaceWhenAirborne (R6.6), so the leeched carrier's drone, the
+		campaign's Marine One and the Sea-Wing in the air too */
+	__declspec(noinline) bool madeAtHelipad(const TokenObject &t)
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_HELIPAD_KIND_OLD");
+		if (isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+			return hasKindOf(t, "PRODUCED_AT_HELIPAD") || hasKindOf(t, "PRODUCED_FROM_ABOVE");
+		for (const TokenObject &a : modules(t, "AI"))
+			if ((a.isType("JetAIUpdate") || transportHelicopterAI(a)) && !a.getBool("KeepsParkingSpaceWhenAirborne"))
+				return true;
+		return false;
+	}
 	/// (R6.7 (5)) an aircraft the engine's JetAIUpdate flies (it needs physics)
 	bool jetAI(const TokenObject &t)
 	{
@@ -10795,11 +10810,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		else if (dock)
 			kinds += std::string(kinds.empty() ? "" : " ") + "CASH_GENERATOR";
 	}
-	// (R6.6) an aircraft that keeps no parking space (JetAIUpdate without KeepsParkingSpaceWhenAirborne: the Twinblade,
-	// the Kirov, the Cryocopter) comes out at the airfield's helipad and lands there for nothing
-	for (const TokenObject &a : modules(t, "AI"))
-		if ((a.isType("JetAIUpdate") || transportHelicopterAI(a)) && !a.getBool("KeepsParkingSpaceWhenAirborne"))
-			kinds += std::string(kinds.empty() ? "" : " ") + "PRODUCED_AT_HELIPAD";
+	if (madeAtHelipad(t))
+		kinds += std::string(kinds.empty() ? "" : " ") + "PRODUCED_AT_HELIPAD";
 	// (1.3.1) a squad (Command & Conquer 3, Kane's Wrath) is the engine's mob nexus (nobody sees it; it is what is
 	// selected and given orders); its members are ignored by the GUI
 	if (hasHordeMembers(t))

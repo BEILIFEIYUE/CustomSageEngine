@@ -117,8 +117,8 @@ Int RA3StancesBehavior::currentStance() const
 	structure's StancesBehavior wakes in the frame it is made (ra3PlacedFrame) and there, its root idle (0) on a stance whose
 	root its machine has (ra3StanceRootNative: mode 5's 94 / 95; mode 6 none: the airfield, the naval yard stay in 0 as
 	978 / 991), gives it that idle through the filter: 0 entered again, its stance condition (structStanceIs) holds, 94.
-	Units: nothing (their 771F65 / the AI's first update, round 26). STAND-IN: the idle's root path (0 -> - -> 0 -> 94) for
-	the original's 0 -> 94. GGC_RA3_STRUCT_STANCE_OLD=1 (or not rules 4): never woken, as before */
+	Units: nothing (their 771F65 / the AI's first update, round 26). The root goes 0 -> none -> 0 -> 94 in the original too (command 5,
+	721AD0: its vt+56, then its vt+32 with 0; E1). GGC_RA3_STRUCT_STANCE_OLD=1 (or not rules 4): never woken, as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3StancesBehavior::ra3PlacedFrame(const Object *obj)
 {

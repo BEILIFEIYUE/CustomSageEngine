@@ -5,25 +5,22 @@
 # (InformTarget, ai_inform_target) and taken within as many (TrackDamage: the Peacekeepers' shotguns, instant) over its health
 # now; at least 0.6: used; 0.4 .. 0.6: used unless its weapon reaches its target (then 0.6 wanted). t3, in its team
 # (LandEmergencyDefense), switches it on at t 1229. =1: the old rule, at t 1201 (and again at t 1261).
-# Expectations: ours (the E132 12-01 calibration apwc7, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1,
 # GGC_DIAG_AITRACK=1); which unit and when follows the computer's own choices (any change to them may move it).
 # (t: the logic frame; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_11, 12-26) The soldiers are put down beside t3 and told to shoot at it: the ground east of the yard is a hole from where they did not get out any more, and setting the
+# tanks' health counted as harm taken, so that they switched it on at once. Nine shotguns: one round takes most of its health, and before the second it is on (897E90, E1). Run on u25.
 players: 2
 observe: on
 ai p2: hard 1JapanBalanced
 faction: Japan Allies
 0: find cy JapanConstructionYard at 1600 1200
-0: spawn t1 p2 JapanAntiVehicleVehicleTech1 near cy 420 -80
-0: spawn t2 p2 JapanAntiVehicleVehicleTech1 near cy 420 0
-0: spawn t3 p2 JapanAntiVehicleVehicleTech1 near cy 420 80
-0: squad pa p3 AlliedAntiInfantryInfantry 10 near cy 1100 0 spacing 30
-1700: t1 health 30
-1700: t2 health 30
-1700: t3 health 30
-1800: pa attackmove near cy 420 0
-2380: expect t3 ready RA3_SpecialPower_ToggleEnergizedArmor
-2420: ifr4new GGC_RA3_AI_INVULN_OLD expect t3 ready RA3_SpecialPower_ToggleEnergizedArmor
-2420: ifr4old GGC_RA3_AI_INVULN_OLD expect t3 notready RA3_SpecialPower_ToggleEnergizedArmor
-2480: expect t3 notready RA3_SpecialPower_ToggleEnergizedArmor
-2490: quit
+0: spawn t1 p2 JapanAntiVehicleVehicleTech1 near cy 420 570
+0: spawn t2 p2 JapanAntiVehicleVehicleTech1 near cy 420 650
+0: spawn t3 p2 JapanAntiVehicleVehicleTech1 near cy 420 730
+0: t3 stance HOLD_POSITION
+1700: expect t3 ready RA3_SpecialPower_ToggleEnergizedArmor
+1700: squad pa p3 AlliedAntiInfantryInfantry 9 near t3 90 0 spacing 20
+1702: pa attack t3
+1770: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect t3 notready RA3_SpecialPower_ToggleEnergizedArmor
+1780: quit

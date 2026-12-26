@@ -838,6 +838,11 @@ void RA3ObjectExtension::applyMapProperties(Dict *properties)
 	const Int sees = properties->getInt( TheKey_objectVisualRange, &has );
 	if (has)
 		obj->m_visionRange = (Real)max( sees, 0 );
+	// (78EC20: 78EF10, the key at 0xCB0760; 6FCA80: +604 x +600; E1 + E2) how far it sees, times this: eleven of the campaign's maps have it.
+	// GGC_RA3_MAP_VISION_MOD_OLD=1: not read
+	const Real seesBy = properties->getReal( NAMEKEY( "objectVisionRangeMod" ), &has );
+	if (has && isNew( GGC_LOGIC_ENV("GGC_RA3_MAP_VISION_MOD_OLD") ))
+		obj->m_visionRange *= max( seesBy, 0.0f );
 	const Int clears = properties->getInt( TheKey_objectShroudClearingDistance, &has );
 	if (has)
 		obj->m_shroudClearingRange = (Real)max( clears, 0 );

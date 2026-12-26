@@ -614,6 +614,10 @@ Bool RA3Pathfinder::ra3G20AdjustGoal(Object *obj, const PathfindLocoProps& locom
 		const RA3Cell *c = ra3CellL(gL, X, Y);
 		if (aircraft29)
 		{
+			// (6B1580, 6B0180, E1) the playable cells are asked for before the KindOf is: a player's aircraft picks no place outside them either.
+			// GGC_RA3_AIR_PICK_EDGE_OLD=1: it does
+			if (c != nullptr && isHuman && edge20 && !playable.has(X, Y) && ra3Search23( GGC_LOGIC_ENV("GGC_RA3_AIR_PICK_EDGE_OLD") ))
+				return why(X, Y, "an aircraft: the logical edge");
 			if (c == nullptr || !ra3G20Fit(obj, X, Y, gL, noClaims23))
 				return why(X, Y, "an aircraft: off, or the footprint (6A6E40)");
 			p = ra3Spot20Point(obj, X, Y, c->layer);
@@ -1703,10 +1707,10 @@ static inline Int ra3G20CellOf( Real v, Bool odd ) { return odd ? (Int)(v * 0.05
 
 /** (6B2890, 6B0F00, 6AF980, E1) the square rings of cells round the target, from the one inner away outwards as far as there are steps, then from the
 	* one outer away: the first cell one gets to (0), or that fails for good, decides; 1 or 8 when none does */
-Int RA3Pathfinder::ra3FireCode( const Object *unit, UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore, Real inner, Real outer ) const
+Int RA3Pathfinder::ra3FireCode( const Object *unit, UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore, Real inner, Real outer, Bool byKind ) const
 {
-	// (68EFE0, 68F1D0) on the unit's own grid, each place at its own height
-	const Bool own = ra3Search23( GGC_LOGIC_ENV("GGC_RA3_FIRE_CODE_OLD") ), odd = !own || (ra3FootprintN( unit ) & 1) != 0;
+	// (68EFE0, 68F1D0) on the unit's own grid, each place at its own height; for one of its kind (6B2B00) in the cells' middles
+	const Bool own = !byKind && ra3Search23( GGC_LOGIC_ENV("GGC_RA3_FIRE_CODE_OLD") ), odd = !own || (ra3FootprintN( unit ) & 1) != 0;
 	const Int cx = ra3G20CellOf( to.x, odd ), cy = ra3G20CellOf( to.y, odd );
 	const Real across = (Real)std::min( m_ra3X1 - m_ra3X0, m_ra3Y1 - m_ra3Y0 ) * 20.0f;
 	inner = std::min( std::max( inner, 0.0f ), across );

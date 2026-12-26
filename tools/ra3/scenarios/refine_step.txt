@@ -22,17 +22,18 @@ timebase: 15
 # A: the first unload
 173: expect money = 0
 173: expect m1 cargo = 250
-174: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 8
-174: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 242
+# (the way there is another, a frame longer: the frames of the unload go with it, its steps are the same)
+175: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 8
+175: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 242
 174: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
-175: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 16
-188: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 120
-202: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 232
-202: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 18
+176: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 16
+189: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 120
+203: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 232
+203: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 18
 202: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
 202: ifr4old GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 250
-203: expect money = 250
-203: expect m1 cargo = 0
+204: expect money = 250
+204: expect m1 cargo = 0
 # B: the second unload, the refinery EMP'd from its 10th frame for 5
 371: expect money = 250
 380: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 322

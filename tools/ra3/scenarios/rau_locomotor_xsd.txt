@@ -6,7 +6,8 @@
 # 2. Hydrofoil (AlliedAntiAirShip, SpeedBasedHeightOffset=7) rises onto hydrofoils (> 4.5 above water) at cruising speed and
 #    settles back down (< 0.6) when stopped;
 # 3. Leeched Sky Knight drone (AlliedAttackDrone_Leeched, PreferredHeight=80, PreferredAttackHeight=300, CirclingRadius=60)
-#    cruises at ~80 and climbs toward 300 when attacking within CirclingRadius;
+#    cruises at ~80; an attack does not change its height in the air (75B300, 1.12's 744BA0, E1: an airborne target with a LookAheadMult never comes
+#    to 75A8B0, 1.12's 744170, which alone knows PreferredAttackHeight);
 # 4. Cryocopter Shrink Ray (COLLISION_GEOMETRY_SIZE_MULT=0.5, type 33) scales vehicle turn radius & turn step cleanly;
 # 5. Amphibious Stingray (SovietAntiNavyShipTech1) transitions across 20-unit RA3Cell water/land boundary via 0x0070CEB0.
 
@@ -70,7 +71,8 @@ timebase: 15
 77: dr attack st_tgt
 
 84: report dr st_tgt
-84: ifr4new GGC_RA3_LOCO_XSD_OLD ifr4new GGC_RAU_LOCOMOTOR_OLD expect dr height > 85
+84: ifr4new GGC_RA3_FLY_HEIGHT_OLD ifr4new GGC_RA3_LOCO_XSD_OLD expect dr height < 85
+84: ifr4old GGC_RA3_FLY_HEIGHT_OLD ifr4new GGC_RA3_LOCO_XSD_OLD ifr4new GGC_RAU_LOCOMOTOR_OLD expect dr height > 85
 84: ifr4old GGC_RA3_LOCO_XSD_OLD expect dr height < 81
 
 105: report gr1 hf dr st_tgt gr2

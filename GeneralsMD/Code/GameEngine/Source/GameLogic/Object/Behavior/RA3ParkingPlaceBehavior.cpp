@@ -208,9 +208,15 @@ static Bool isGone( ObjectID id )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7623B0, 7636E0, 74C0A0, E1) the helipad is the last of its places, with door 4: kept for each that comes out there and never anybody's (6E3B30, 72CF50
+	* pass it over); a door that is none (-2) opens nothing; one that is told to come in is told so whatever it comes out of (572100).
+	* GGC_RA3_AIRFIELD_DOOR_OLD=1: no place of the list, opened for what comes out by no door, and only an airfield tells its planes to come in */
+static Bool doorsOf112() { return RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_AIRFIELD_DOOR_OLD") ); }
+
+//-------------------------------------------------------------------------------------------------
 /** (7623B0, E1) once it stands: not while it is built, unpacks, or is sold. A place for each row and column at the bones
 	* Runway<column>Park<row>Han and ...Parking<row>, kept in the building's own frame (a carrier moves), its door shut (DoorsUnpackOpen: it
-	* closes now). The helipad's, a fifth with door 4, is not in the list here: it is never anybody's; its door is shut too.
+	* closes now). Then the helipad's.
 	* (The runways 7623B0 makes from RunwayStart / RunwayEnd are nobody's either: no state of Red Alert 3's takes one) */
 void RA3ParkingPlaceBehavior::buildInfo()
 {
@@ -247,8 +253,22 @@ void RA3ParkingPlaceBehavior::buildInfo()
 			shutDoorAtFirst( p.door );
 		}
 	}
+	addHelipad();
 	shutDoorAtFirst( HELIPAD_DOOR );
 	m_gotInfo = TRUE;
+}
+
+/// (7623B0, 717B10) its bone, and its way both
+void RA3ParkingPlaceBehavior::addHelipad()
+{
+	if ( !doorsOf112() || std::any_of( m_places.begin(), m_places.end(), []( const Place &p ) { return p.door == HELIPAD_DOOR; } ) )
+		return;
+	Place p;
+	padBone( getObject(), helipadBone(), p.hangar, p.hangarAngle );
+	p.pad = p.prep = p.hangar;
+	p.padAngle = p.hangarAngle;
+	p.door = HELIPAD_DOOR;
+	m_places.push_back( p );
 }
 
 void RA3ParkingPlaceBehavior::shutDoorAtFirst( Int door )
@@ -295,7 +315,7 @@ RA3ParkingPlaceBehavior::Place *RA3ParkingPlaceBehavior::freePlace()
 {
 	if ( m_gotInfo )
 		for ( Place &p : m_places )
-			if ( p.user == INVALID_ID && !p.reservedForExit )
+			if ( p.user == INVALID_ID && !p.reservedForExit && p.door != HELIPAD_DOOR )
 				return &p;
 	return nullptr;
 }
@@ -316,7 +336,7 @@ Bool RA3ParkingPlaceBehavior::hasEmptySpace() const
 	if ( isOld() )
 		return hasEmptySpaceOld();
 	for ( const Place &p : m_places )
-		if ( ( p.user == INVALID_ID || isGone( p.user ) ) && !p.reservedForExit )
+		if ( ( p.user == INVALID_ID || isGone( p.user ) ) && !p.reservedForExit && p.door != HELIPAD_DOOR )
 			return TRUE;
 	return FALSE;
 }
@@ -336,20 +356,33 @@ Bool RA3ParkingPlaceBehavior::hasAvailableSpaceFor( const ThingTemplate *thing )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6E3BD0, E1) not a clone (its status 76). Who asks looks for a free place himself */
+/** (6E3BD0, E1) not a clone (its status 76). Who asks looks for a free place himself. (716480 asks 6E3B60 and 6E3BD0 besides for a TRANSPORT, KindOf 22, when the
+	* airfield's own container says yes to its +28. An airfield's is an EngineerContain, whose +28 is a plain no: C30F80, 76C230, E2) */
 Bool RA3ParkingPlaceBehavior::canParkObject( const Object *jet ) const
 {
 	if ( isOld() )
 		return canParkObjectOld( jet );
+	if ( RA3JetAIUpdate::ra3OwnFields() )
+		return jet != nullptr && takes( jet );		// (716480, who asks for the player's pointer, asks 6E3DA0 and nothing more)
 	if ( jet == nullptr || !m_gotInfo || RA3WeaponStatuses::isOn( jet, "CLONED" ) || jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
 		return FALSE;
 	return takes( jet );
 }
 
-/** (6E3BD0, E1) */
+/** (6E3BD0, 6E3B60, E1) its CanParkHereFilter asks whose the aircraft is, not whose the airfield (Uprising's Soviet one takes no ally's).
+	* GGC_RA3_JET_FIELD_OLD=1: the airfield's own, whoever asks */
 Bool RA3ParkingPlaceBehavior::hasRoomFor( const Object *jet ) const
 {
-	return !RA3WeaponStatuses::isOn( jet, "CLONED" ) && hasAvailableSpaceFor( jet->getTemplate() );
+	if ( RA3WeaponStatuses::isOn( jet, "CLONED" ) )
+		return FALSE;
+	if ( isOld() || !RA3JetAIUpdate::ra3OwnFields() )
+		return hasAvailableSpaceFor( jet->getTemplate() );
+	if ( !m_gotInfo )
+		return FALSE;
+	if ( jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+		return TRUE;
+	const WeaponObjectFilter &filter = getRA3ParkingPlaceBehaviorModuleData()->m_canParkFilter;
+	return filter.isSet() && filter.matchesTemplate( jet->getTemplate(), jet->getControllingPlayer(), getObject() ) && hasEmptySpace();
 }
 
 /** (6E3DA0, E1) its CanParkHereFilter */
@@ -719,8 +752,8 @@ void RA3ParkingPlaceBehavior::makeRoom()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (7636E0, E1) what the filter does not take comes out without a place (-2); nothing said, or one made at the helipad: the helipad's door,
-	* 4, which is no ExitDoorType here: DOOR_NONE_NEEDED too, exitObjectViaDoor knows them apart; else the first free place, kept for it */
+/** (7636E0, E1) what the filter does not take comes out without a place (-2); nothing said, or one made at the helipad: the helipad's place, door 4,
+	* kept (Uprising's gunship, 7788E2, E2: a door that is none); else the first free place, kept for it */
 ExitDoorType RA3ParkingPlaceBehavior::reserveDoorForExit( const ThingTemplate *objType, Object *specificObject )
 {
 	if ( isOld() )
@@ -730,6 +763,20 @@ ExitDoorType RA3ParkingPlaceBehavior::reserveDoorForExit( const ThingTemplate *o
 	if ( !helipad && filter.isSet() && !filter.matchesTemplate( objType, getObject()->getControllingPlayer(), getObject() ) )
 		return DOOR_NONE_NEEDED;
 	purgeDead();
+	if ( helipad && doorsOf112() )
+	{
+		if ( objType != nullptr && rauGunshipFsmOn() && RA3GameObjectTemplate::of(objType).hasKindOfBit( 300 ) )
+			return m_gotInfo ? DOOR_NONE_NEEDED : DOOR_NONE_AVAILABLE;
+		for ( Place &p : m_places )
+		{
+			if ( !m_gotInfo || p.door != HELIPAD_DOOR )
+				continue;
+			p.user = INVALID_ID;
+			p.reservedForExit = TRUE;
+			return (ExitDoorType)p.door;
+		}
+		return DOOR_NONE_AVAILABLE;
+	}
 	if ( helipad )
 		return m_gotInfo ? DOOR_NONE_NEEDED : DOOR_NONE_AVAILABLE;
 	Place *p = freePlace();
@@ -775,7 +822,7 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 	Object *field = getObject();
 	const Bool taken = takes( newObj );
 	const Bool helipad = newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD );
-	if ( taken && exitDoor != DOOR_NONE_NEEDED )
+	if ( taken && exitDoor != DOOR_NONE_NEEDED && (Int)exitDoor != HELIPAD_DOOR )
 	{
 		Place *kept = nullptr;
 		for ( Place &p : m_places )
@@ -838,9 +885,9 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 		}
 		else
 		{
-			// (572100: command 61.) Not at a carrier yet: what its drones make of it is not tried
+			// (572100: command 61, whatever it comes out of)
 			Bool entered = FALSE;
-			if ( jet != nullptr && field->isKindOf( KINDOF_FS_AIRFIELD ) )
+			if ( jet != nullptr && ( doorsOf112() || field->isKindOf( KINDOF_FS_AIRFIELD ) ) )
 			{
 				jet->ra3TakeProducerLocation();
 				entered = jet->ra3EnterAtExit( field );
@@ -866,20 +913,22 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 		}
 	}
 
-	if ( exitDoor != DOOR_NONE_NEEDED )
+	if ( (Int)exitDoor == HELIPAD_DOOR )
+		openHelipad();
+	else if ( exitDoor != DOOR_NONE_NEEDED )
 		transitionDoor( (Int)exitDoor, TRUE );
-	else if ( taken || helipad )
+	else if ( !doorsOf112() && ( taken || helipad ) )
 		openHelipad();
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (Uprising's gunship, KindOf 300) out of the sky over its factory
+/// (Uprising's gunship, KindOf 285, here 300; ra3ep1_1.0 762E85, E2) out of the sky, ProducedAboveHeight over its factory, facing as it does
 void RA3ParkingPlaceBehavior::comeFromAbove( Object *newObj, Coord3D &at ) const
 {
 	if ( AIUpdateInterface *ai = newObj->getAIUpdateInterface() )
 		ai->chooseLocomotorSet( LOCOMOTORSET_NORMAL );
 	const Real height = getRA3ParkingPlaceBehaviorModuleData()->m_producedAboveHeight;
-	at.z += height > 0.0f ? height : 300.0f;
+	at.z += height > 0.0f || doorsOf112() ? height : 300.0f;
 	newObj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
 }
 
@@ -922,12 +971,13 @@ const char *RA3ParkingPlaceBehavior::helipadBone() const
 /** (6D4A70, E1) */
 void RA3ParkingPlaceBehavior::setRallyPoint( const Coord3D *pos )
 {
-	m_heliRallyPointExists = TRUE;
-	m_heliRallyPoint.set( *pos );
+	m_heliRallyPointExists = pos != nullptr;		// (4D84C0: none any more)
+	if (pos != nullptr)
+		m_heliRallyPoint.set( *pos );
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6D4A90, E1) */
+/** (6D4A90, E1). It asks for GameLogic +164 besides, which is always 1: all that write it are 4E2D39, 4F7ACC and 4F7D38, and they write 1 (E2) */
 const Coord3D *RA3ParkingPlaceBehavior::getRallyPoint() const
 {
 	return m_heliRallyPointExists ? &m_heliRallyPoint : nullptr;
@@ -975,13 +1025,23 @@ namespace
 	};
 }
 
+/// (79DFD0, E1) the player's planes (+4888, his list +4852) lose one as it leaves his teams, and a dead one leaves them when it is deleted (7C2700): one
+/// that is still falling has its place. GGC_RA3_SPOT_TILL_GONE_OLD=1: till it dies
+static Bool ra3HasAircraftSpot( const Object *obj )
+{
+	return RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) &&
+		( !obj->isEffectivelyDead() || RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_SPOT_TILL_GONE_OLD") ) );
+}
+
 static void ra3CountAircraftSpots( Object *obj, void *userData )
 {
 	RA3AircraftSpotsCount *n = static_cast<RA3AircraftSpotsCount *>( userData );
-	if ( obj == nullptr || obj->isEffectivelyDead() )
+	if ( obj == nullptr )
 		return;
-	if ( RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
+	if ( ra3HasAircraftSpot( obj ) )
 		++n->count;
+	if ( obj->isEffectivelyDead() )
+		return;
 	if ( const ProductionUpdateInterface *pu = obj->getProductionUpdateInterface() )
 	{
 		for ( const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction( e ) )
@@ -1030,8 +1090,7 @@ Bool RA3ParkingPlaceBehavior::aircraftSpotsExceeded( const Player *player )
 //-------------------------------------------------------------------------------------------------
 static void ra3CollectLimitedAircraft( Object *obj, void *userData )
 {
-	if ( obj != nullptr && !obj->isEffectivelyDead() &&
-		RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
+	if ( obj != nullptr && ra3HasAircraftSpot( obj ) )
 		static_cast<std::vector<Object *> *>( userData )->push_back( obj );
 }
 
@@ -1090,11 +1149,12 @@ void RA3ParkingPlaceBehavior::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** (7638F0) Version Info:
 	* 1 - 4: RA3ParkingPlaceBehaviorOld.inl
-	* 5: the places as they are kept, and the new one on its way to the rally point */
+	* 5: the places as they are kept, and the new one on its way to the rally point
+	* 6: the helipad's among them */
 void RA3ParkingPlaceBehavior::xfer( Xfer *xfer )
 {
-	const XferVersion newest = 5;
-	XferVersion version = isOld() ? 4 : newest;
+	const XferVersion newest = 6;
+	XferVersion version = isOld() ? 4 : doorsOf112() ? newest : 5;
 	xfer->xferVersion( &version, newest );
 	UpdateModule::xfer( xfer );
 	if ( version < 5 )
@@ -1134,6 +1194,8 @@ void RA3ParkingPlaceBehavior::xfer( Xfer *xfer )
 void RA3ParkingPlaceBehavior::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+	if ( !isOld() && m_gotInfo && m_spaces.empty() )
+		addHelipad();		// (one saved without it)
 	if ( isOld() || m_spaces.empty() )
 		return;
 	m_gotInfo = FALSE;

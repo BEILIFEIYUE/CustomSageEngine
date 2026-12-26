@@ -9,10 +9,12 @@
 # landed t 22; again every 30 frames). incoming / tracked <frames>: the sum of those within that many frames.
 # (t: the logic frame; a line's time below is twice that; the scenario's frame 18 is the logic's 20.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_11, 12-26) On flat ground now (1400 1900): at 2750 2000 g1 stood at the foot of a cliff, 210 and 280 high; it climbed it before, and since it cannot any more it had no way to its
+# target and never shot. Run on u25: tt is told at 15 and again at 45, each time for three frames, which is when the shell lands; all the old rules: at 12 and 42. So 15 and 45 hold for both.
 players: 2
 faction: Japan Allies
 0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
-0: anchor at 2500 2000
+0: anchor at 1400 1900
 0: spawn tt me JapanAntiVehicleVehicleTech1 near start 0 0 facing 0
 0: spawn tm me JapanAntiVehicleVehicleTech1 near start 0 300 facing 0
 0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near start 250 0 facing 180
@@ -21,26 +23,15 @@ faction: Japan Allies
 10: pk#1 attack tm
 10: pk#2 attack tm
 10: pk#3 attack tm
-32: expect tt incoming 60 < 1
-36: ifr4old GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
-# (E152 12-05, package 8A: GGC_RA3_UNIT_LOS_OLD: g1 and tt stand across a ridge; g1's spot search asks its own view (the terrain),
-# it walks on (2713.6 2041.1, z 280) and fires at t 22 (told t 22 / 24, then every 30): cal6 / cal7 e152cal6los5 / e152cal7los5)
-36: ifr4new GGC_RA3_UNIT_LOS_OLD expect tt incoming 60 < 1
-44: ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
-36: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
-# (E249 12-13, L9: D0 = diag/e223/D0_result.md 2, E3 ours: g1 aimed from logic 10, in range at 21 = a, fires at 22 = a + 1, as the
-# original's r + 1 (R49-02, t50a f-5 = R50TA-4, E3)) with GGC_RA3_FIRE_ROUND_OLD unset tt is warned at logic 22 (this line's frame);
-# =1: the turret runs before the move, g1 in range at 22, fires at 23: the HEAD's line
-40: ifr4old GGC_RA3_FIRE_ROUND_OLD expect tt incoming 60 < 1
-40: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59   # (E249: D0, fired at 22 = a + 1)
-40: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
-40: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 < 1
+22: expect tt incoming 60 < 1
+30: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
+90: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
+30: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
+90: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
+50: expect tt incoming 60 < 1
 50: expect tt tracked 60 < 1
 50: expect tm incoming 60 < 1
-96: ifr4old GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
-104: ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
-96: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
-100: expect tt tracked 60 < 1
-100: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
-100: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 < 1
+62: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
+108: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
+62: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 < 1
 120: quit

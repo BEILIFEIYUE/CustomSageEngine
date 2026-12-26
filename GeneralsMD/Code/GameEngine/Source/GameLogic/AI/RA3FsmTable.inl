@@ -301,6 +301,8 @@ static const SageFsm::OrigCond s_conds[] = {
 	{0x7FDEB0, 83, 201, 0x00000000},	// GunshipMoveToAttackObjectStateMachine 86
 	{0x7FDA00, 83, 0, 0x00000000},	// GunshipMoveToAttackPositionStateMachine 37
 	{0x7FDA00, 83, 0, 0x00000000},	// GunshipMoveToAttackPositionStateMachine 86
+	{0x7FDA00, 83, 0, 0xCACC9E47},	// FollowWaypointPathStateMachine 86 (C57AFC; the one at 180 is no row's any more)
+	{0x7F5C90, 83, 0, 0xD2888D1E},	// FollowWaypointPathStateMachine 86
 };
 
 static const SageFsm::OrigRow s_rows[] = {
@@ -834,7 +836,7 @@ static const SageFsm::OrigRow s_rows[] = {
 	// 45 FollowWaypointPathStateMachine (802830)
 	{83, "UnitAIStartWaypointPathMoveState", 85, 9998, 180, 0, 0x000000},
 	{85, "UnitAICreatePathState", 86, 9999, 180, 0, 0x000000},
-	{86, "UnitAIMoveOnPathState", 84, 9999, 180, 1, 0x000000},
+	{86, "UnitAIMoveOnPathState", 84, 9999, 295, 2, 0x000000},
 	{84, "UnitAIEndWaypointPathMoveState", 9998, 83, 181, 0, 0x000000},
 	// 46 FollowPathStateMachine (8026D0)
 	{83, "UnitAIStartPathMoveState", 85, 9998, 181, 0, 0x000000},
@@ -1165,7 +1167,7 @@ static const SageFsm::OrigMachine s_machines[] = {
 static const SageFsm::OrigTable s_table =
 {
 	"IDA 20261102T034441Z_b2 + 20261103T032232Z_b1 + 20261104T014247Z_b1234 + 20261104T153640Z_b1234 + 20261105T041536Z_b1234 + ra3 + ep1",
-	s_machines, 87, s_rows, 680, s_conds, 295,
+	s_machines, 87, s_rows, 680, s_conds, 297,
 	{ 28, 29, 20, 81, 21, 31, 18, 27, 24, 22, 23, -1, 30, 26, 25, 21, 82 },
 	{
 		"AIStateMachine",

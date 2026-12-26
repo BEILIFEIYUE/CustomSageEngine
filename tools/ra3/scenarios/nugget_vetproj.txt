@@ -7,13 +7,15 @@
 #      either way (e204ca1). Same damage (550 left) either way.
 # The process: GGC_RA3_NUGGET_LOG=1 [nugget] "veteran projectile" lines (new only); the late import's line in the load log.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (164, 12-26) At conscripts: a tank's armor lets nothing of SNIPER through, and a nugget whose warhead would do no harm does not take the target, so no
+# shuriken leaves (75AB52, 79C3D0, 79C150; E1).
 timebase: 15
 faction: Japan Soviet
 0: anchor at 1520 1980
 5: spawn s3 me JapanInfiltrationInfantry near start -420 -140 facing 0
 5: spawn s0 me JapanInfiltrationInfantry near start -420 160 facing 0
-5: spawn e1 enemy SovietAntiVehicleVehicleTech1 near s3 120 0 facing 180
-5: spawn e2 enemy SovietAntiVehicleVehicleTech1 near s0 120 0 facing 180
+5: spawn e1 enemy SovietAntiInfantryInfantry near s3 120 0 facing 180
+5: spawn e2 enemy SovietAntiInfantryInfantry near s0 120 0 facing 180
 6: s3 level 3
 8: everyone stance HOLD_FIRE
 8: all stop
@@ -24,6 +26,6 @@ faction: Japan Soviet
 21: ifr4old GGC_RA3_VET_PROJECTILE_OLD expect objects JapanShurikenProjectile = 1
 40: s0 fire RA3_JapanInfiltrationShiruken e2
 41: expect objects JapanShurikenProjectile = 1   # (either way)
-60: expect e1 health = 550
-60: expect e2 health = 550
+60: expect e1 dead
+60: expect e2 dead
 70: quit

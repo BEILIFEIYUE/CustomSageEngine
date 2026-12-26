@@ -5,6 +5,8 @@
 # GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before, with the bomb package's falls): the bombs caught by its stand-in (ra3SweepHit), no count here.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
+# (164, 12-26) The Athena stands in its own shield (73EAE0 leaves nobody out), so the bombs on the dome use it up (MaxDamage 2000 by the time and by what it
+# takes): the sixth, at 331, is its last. GGC_RA3_SHIELD_BLAST_OLD=1: the time alone, down at 425.
 faction: Allies Soviet
 timebase: 15
 0: anchor at 1520 1980
@@ -17,7 +19,9 @@ every 5: report ath tk kv
 125: ath ability RA3_SpecialPower_ToggleShieldSphere
 127: expect ath status GENERIC_TOGGLE_STATE
 130: kv attack tk
-340: expect ath status GENERIC_TOGGLE_STATE
+330: expect ath status GENERIC_TOGGLE_STATE
+340: ifr4old GGC_RA3_SHIELD_BLAST_OLD expect ath status GENERIC_TOGGLE_STATE
+340: ifr4new GGC_RA3_SHIELD_BLAST_OLD expect ath nostatus GENERIC_TOGGLE_STATE
 340: expect tk healthpct = 100
 340: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 2  # (cal e178cal: 2, frames 259 / 273, 0.00 off the sphere)
 340: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldgap < 0.5

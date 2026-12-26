@@ -42,7 +42,8 @@ every 30: report dg e1 e2 e3 na gt n2 g2 ya c1 c2 c3
 90: expect c2 dead
 90: expect c3 alive
 90: expect ya notready RA3_SpecialPower_PsyonicBlast
-300: expect na distance gt < 520
+# (7745E0, 73FB70, E1: 500 from the edge of its target, 20 or so nearer than its middle)
+300: expect na distance gt < 526
 300: expect na moved > 150
 300: expect gt disabled UNMANNED
 300: expect gt owner neutral

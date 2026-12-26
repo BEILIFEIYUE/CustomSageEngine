@@ -208,6 +208,7 @@ private:
 	Place *placeOf( ObjectID id );
 	Place *freePlace();
 	void shutDoorAtFirst( Int door );
+	void addHelipad();
 	void fillInfo( const Place &p, Real parkingOffset, PPInfo &info ) const;
 	void killParked( ObjectID by );
 	void comeFromAbove( Object *newObj, Coord3D &at ) const;

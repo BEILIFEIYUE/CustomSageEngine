@@ -6,6 +6,8 @@
 #    when idle, allowing another unit to claim that cell while it lies thrown away.
 # 4. GGC_RA3_SLOT_ID_ORDER_OLD (R52-53 = R52B-26, E2): weapon slots sorted by ascending ID (Twinblade Hardpoint 1 RocketPod before Turret 2).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (164, 12-26) pk stands 15 nearer: the shotgun's wave takes those whose middle is within its 40 of the shooter, in 3D (79C240, E1); c1 stood 45 off, and
+# was hurt but not thrown. What is asked is as it was.
 timebase: 15
 0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
 0: anchor at 1520 1980
@@ -13,7 +15,7 @@ timebase: 15
 0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
 0: spawn ef enemy AlliedWarFactory at 1100 2280 facing 180
 0: spawn tb me SovietAntiGroundAircraft near start -300 400 facing 0
-0: spawn pk me AlliedAntiInfantryInfantry near start -440 -200 facing 0
+0: spawn pk me AlliedAntiInfantryInfantry near start -425 -190 facing 0
 0: spawn c1 enemy SovietAntiInfantryInfantry near start -415 -200 facing 0
 0: spawn c2 enemy SovietAntiInfantryInfantry near start -395 -280 facing 90
 0: everyone stance HOLD_FIRE

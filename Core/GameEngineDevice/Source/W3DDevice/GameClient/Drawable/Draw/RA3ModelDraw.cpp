@@ -8523,6 +8523,14 @@ RA3GhostSnapshot *RA3GhostSnapshot::capture(Drawable *draw, Int playerIndex)
 			info.health = body->getHealth();
 			info.maxHealth = body->getMaxHealth();
 		}
+		info.place = *obj->getPosition();
+		info.kind = obj->getTemplate();
+		info.garrisoned = draw->getModelConditionFlags().test(MODELCONDITION_GARRISONED);
+		info.open = !obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !obj->testStatus(OBJECT_STATUS_SOLD);
+		for (const char *shut : {"NOT_IN_WORLD", "DEPLOYED", "IN_STASIS", "UNPACKING"})
+			info.open = info.open && !RA3WeaponStatuses::isOn(obj, shut);
+		info.antiMask[0] = RA3WeaponSet::victimAntiMask(obj, FALSE);
+		info.antiMask[1] = RA3WeaponSet::victimAntiMask(obj, TRUE);
 		info.underConstruction = obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
 		info.constructed = info.underConstruction ? obj->getConstructionPercent() : 100.0f;
 	}
@@ -8615,6 +8623,29 @@ UnsignedInt RA3GhostSnapshot::renderOutlines(const void *viewPtr, UnsignedInt (*
 		marked |= mark;
 	}
 	return marked;
+}
+
+Bool RA3GhostSnapshot::pickGone(const Vector3 &start, const Vector3 &dir, ObjectID &object, GhostClientInfo &seen)
+{
+	Real nearest = 1.0f;
+	Bool found = FALSE;
+	for (const RA3GhostSnapshot *s = s_shown; s; s = s->m_nextShown)
+	{
+		if (s->m_object == INVALID_ID || TheGameLogic->findObjectByID(s->m_object) != nullptr)
+			continue;
+		for (const Piece &p : *s->m_pieces)
+		{
+			Real hit = 2;
+			if (p.model && segmentHitsSizedBox(p.transform, p.model->center, p.model->extent, p.scale, p.scaleOrigin, start, dir, hit) && hit <= nearest)
+			{
+				nearest = hit;
+				object = s->m_object;
+				seen = s->m_info;
+				found = TRUE;
+			}
+		}
+	}
+	return found;
 }
 
 Drawable *RA3GhostSnapshot::pick(const Vector3 &start, const Vector3 &dir, Real &t, Bool (*pickable)(Drawable *, UnsignedInt),

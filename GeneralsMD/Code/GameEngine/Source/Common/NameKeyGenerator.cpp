@@ -41,6 +41,8 @@ NameKeyGenerator::NameKeyGenerator()
 
 	for (Int i = 0; i < SOCKET_COUNT; ++i)
 		m_sockets[i] = nullptr;
+	for (Int i = 0; i < PAGE_COUNT; ++i)
+		m_pages[i] = nullptr;
 
 }
 
@@ -85,6 +87,11 @@ void NameKeyGenerator::freeSockets()
 		}
 		m_sockets[i] = nullptr;
 	}
+	for (Int i = 0; i < PAGE_COUNT; ++i)
+	{
+		delete [] m_pages[i];
+		m_pages[i] = nullptr;
+	}
 
 }
 
@@ -111,15 +118,9 @@ inline UnsignedInt calcHashForLowercaseString(const char* p)
 //-------------------------------------------------------------------------------------------------
 AsciiString NameKeyGenerator::keyToName(NameKeyType key)
 {
-	for (Int i = 0; i < SOCKET_COUNT; ++i)
-	{
-		for (Bucket *b = m_sockets[i]; b; b = b->m_nextInSocket)
-		{
-			if (key == b->m_key)
-				return b->m_nameString;
-		}
-	}
-	return AsciiString::TheEmptyString;
+	const UnsignedInt page = (UnsignedInt)key / KEYS_IN_PAGE;
+	const Bucket *b = page < PAGE_COUNT && m_pages[page] != nullptr ? m_pages[page][(UnsignedInt)key % KEYS_IN_PAGE] : nullptr;
+	return b != nullptr ? b->m_nameString : AsciiString::TheEmptyString;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -228,6 +229,13 @@ NameKeyType NameKeyGenerator::createNameKey(UnsignedInt hash, const AsciiString&
 	b->m_nameString = name;
 	b->m_nextInSocket = m_sockets[hash];
 	m_sockets[hash] = b;
+	const UnsignedInt page = (UnsignedInt)b->m_key / KEYS_IN_PAGE;
+	if (page < PAGE_COUNT)
+	{
+		if (m_pages[page] == nullptr)
+			m_pages[page] = NEW const Bucket *[KEYS_IN_PAGE]();
+		m_pages[page][(UnsignedInt)b->m_key % KEYS_IN_PAGE] = b;
+	}
 
 	NameKeyType result = b->m_key;
 

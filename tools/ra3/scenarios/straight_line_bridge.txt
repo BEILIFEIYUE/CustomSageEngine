@@ -9,6 +9,8 @@
 # negative) and its blast reaches no part; d's line goes off on its point (203.5, under the deck, touching the piece: not moved).
 # GGC_RA3_STRAIGHT_PROJ_OLD=1 (the HEAD's): our curve, the bridge untouched.
 # Map: -ra3skirmish map_mp_2_feasel5 (bridge 2, the low one: bridge_break.txt); without graphics: -headless -noFPSLimit.
+# (164, 12-26) By force, as in test9.2: these shells affect ENEMIES (their data), a bridge's part is nobody's, and without FORCE_ATTACKING a weapon does not
+# take a neutral (713950, 6FB7D0; E1): its shell is then a shot at the place.
 timebase: 15
 faction: Allied
 players: 1
@@ -21,7 +23,7 @@ players: 1
 2: expect g1 land
 5: all stop
 9: expect b2p4 healthpct = 100
-10: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon b2p4
+10: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon b2p4 force
 every 1: within 10 25 report b2p4
 14: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2p4 healthpct = 100
 15: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4old GGC_RA3_TEMP_AIM_BASE_OLD expect b2p4 healthpct < 100   # (e211ca2: launch f12, 4 steps, past its point f16, off f17 = t 15, on its point)

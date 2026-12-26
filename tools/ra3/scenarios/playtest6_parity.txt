@@ -16,6 +16,8 @@ faction: Allies Soviet
 0: spawn cy me AlliedConstructionYard at 1520 1980 facing -45
 0: spawn p1 me AlliedPowerPlant at 1420 2080 facing -45
 0: spawn p2 me AlliedPowerPlant at 1420 1980 facing -45
-0: spawn ar me AlliedRefinery near ne 180 60 facing 180
+# (12-26) on the west side, not the east: at 1842 1516 the refinery's way out, cell (90, 75), is a cliff (the map's first plane). The original lets nobody
+# build on one (r40_result_C 6), and no miner gets out of one (6A7900, 696FC0, 6AEA20, E1). Here it is where ra3_miner has it
+0: spawn ar me AlliedRefinery near ne -180 60 facing 0
 0: everyone stance HOLD_FIRE
 480: quit

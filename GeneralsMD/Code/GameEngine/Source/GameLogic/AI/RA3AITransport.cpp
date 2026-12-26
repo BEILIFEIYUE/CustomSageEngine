@@ -230,6 +230,30 @@ Bool RA3AIPlayer::hasWayTo( Int check, const Object *unit, const Object *carrier
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (8BB860 -> 6B2D40, or without a weapon 6AFA60; E1) as hasWayTo for a unit by itself, but reckoned at each look, by its kind (cells' middles, no grid of its
+	* own); and it goes on as well when it stands where it could not (7), or behind a broken bridge (9): only no way (1), no such ground (2, 4, 5) or no map (6) is
+	* none. GGC_RA3_AI_REACH_CODES_OLD=1: hasWayTo */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::staysOnWay( Int check, const Object *unit, const Coord3D &to, const Object *target, Bool wallsOpen ) const
+{
+	const RA3Pathfinder *paths = RA3Pathfinder::get();
+	const UnsignedInt all = allSurfaces(unit);
+	if (check == CHECK_NOTHING || unit->getAI() == nullptr || paths == nullptr || all == 0 || (all & SURFACE_AIR) != 0)
+		return TRUE;
+	const UnsignedInt surfaces = firstClass(all, surfacesNow(unit), wallsOpen ? SURFACES_WALLS : 0);
+	if (surfaces == 0)
+		return FALSE;
+	const ObjectID ignore = target ? target->getID() : INVALID_ID;
+	const Weapon *weapon = check == CHECK_ATTACK_PATH ? unit->getCurrentWeapon() : nullptr;
+	const RA3AI::SkAIInfo &info = RA3AI::skaiOf(unit->getTemplate());
+	const Int code = weapon == nullptr ? paths->ra3SurfacesCode(surfaces, *unit->getPosition(), to, ignore)
+		: paths->ra3FireCode(unit, surfaces, *unit->getPosition(), to, ignore,
+			info.hasInnerDistance ? info.innerDistance : std::max(weapon->getTemplate()->getMinimumAttackRange() - 5.0f, 0.0f),
+			info.hasOuterDistance ? info.outerDistance : weapon->getAttackRange(unit), TRUE);
+	return code == 0 || code == 3 || code == 7 || code == 8 || code == 9;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (8BB860, 8BB650, E1 + E2) one of the tactic's gets there: by itself, the walls open when one of all its teams opens them, or, when it is no
 	* SIEGE_WEAPON, by getting to one of its SIEGE_WEAPONs that goes nowhere it does not go itself but over walls. inReach: to where its weapon
 	* reaches the target; else as the tactic asks */
@@ -249,13 +273,36 @@ Bool RA3AIPlayer::getsThere( const Operation &op, const Object *unit, const Coor
 				if (hasKind(o, siege))
 					weapons.push_back(o);
 			}
-	if (hasWayTo(inReach ? static_cast<Int>(CHECK_ATTACK_PATH) : pathCheckOf(op), unit, nullptr, to, target, wallsOpen, FALSE))	// (8BB650: only one that breaks them)
+	const Int check = inReach ? static_cast<Int>(CHECK_ATTACK_PATH) : pathCheckOf(op);
+	const char *codesOld = GGC_LOGIC_ENV("GGC_RA3_AI_REACH_CODES_OLD");
+	if (codesOld != nullptr && codesOld[0] == '1' ? hasWayTo(check, unit, nullptr, to, target, wallsOpen, FALSE)	// (8BB650: only one that breaks them)
+		: staysOnWay(check, unit, to, target, wallsOpen))
 		return TRUE;
 	const RA3Pathfinder *paths = RA3Pathfinder::get();
 	const UnsignedInt mine = allSurfaces(unit), others = ~(mine | static_cast<UnsignedInt>(SURFACES_WALLS));
 	return !hasKind(unit, siege) && std::any_of(weapons.begin(), weapons.end(), [&](const Object *o) {
 		return paths->ra3SurfacesReach(mine, *unit->getPosition(), *o->getPosition(), o->getID()) && o->getAI() != nullptr && (allSurfaces(o) & others) == 0;
 	});
+}
+
+/// (8A89C0, E1) whether the unit may get into that one, as a team that looks for its units asks: the answer holds for AIData's
+/// Optimization_TimeToCacheCanEnterTransport, whatever becomes of the two. GGC_RA3_AI_BOARD_KEPT_OLD=1: asked anew each time
+Bool RA3AIPlayer::keptMayBoard( const Object *unit, const Object *carrier )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_BOARD_KEPT_OLD");
+	if (old != nullptr && old[0] == '1')
+		return mayBoard(unit, carrier);
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	const std::pair<ObjectID, ObjectID> key(carrier->getID(), unit->getID());
+	const auto kept = m_boards.find(key);
+	if (kept != m_boards.end() && kept->second.until >= frame)
+		return kept->second.there;
+	if (m_boards.size() > 4000)		// (ours: the original never forgets one)
+		for (auto it = m_boards.begin(); it != m_boards.end();)
+			it = it->second.until < frame ? m_boards.erase(it) : std::next(it);
+	const Bool may = mayBoard(unit, carrier);
+	m_boards[key] = {frame + static_cast<UnsignedInt>(SageAIDataSettings::get().m_timeToKeepMayBoard * LOGICFRAMES_PER_SECOND), may};
+	return may;
 }
 
 /// (8D9E20, E1 + E2) one for whom the team is full, or that goes nowhere while the team is on foot, waits too: a siege weapon that comes may still open
@@ -354,7 +401,7 @@ Int RA3AIPlayer::weigh( Recruits &r, Object *unit )
 	for (const Ride &one : r.rides)
 	{
 		Object *carrier = one.room >= unit->getTransportSlotCount() ? livingObject(one.carrier) : nullptr;
-		if (carrier == nullptr || !mayBoard(unit, carrier) || !hasWayTo(r.check, unit, carrier, r.to, r.target, r.wallsOpen))
+		if (carrier == nullptr || !keptMayBoard(unit, carrier) || !hasWayTo(r.check, unit, carrier, r.to, r.target, r.wallsOpen))
 			continue;
 		take(unit);
 		ride(carrier, unit);
@@ -363,8 +410,8 @@ Int RA3AIPlayer::weigh( Recruits &r, Object *unit )
 	for (size_t i = 0; i < r.waiting.size(); ++i)
 	{
 		Object *other = r.waiting[i];
-		const Bool carried = mayBoard(unit, other);
-		if ((!carried && !mayBoard(other, unit)) || !hasWayTo(r.check, unit, other, r.to, r.target, r.wallsOpen) || !fits(unit, other))
+		const Bool carried = keptMayBoard(unit, other), carries = keptMayBoard(other, unit);
+		if ((!carried && !carries) || !hasWayTo(r.check, unit, other, r.to, r.target, r.wallsOpen) || !fits(unit, other))
 			continue;
 		r.waiting.erase(r.waiting.begin() + i);
 		take(unit);

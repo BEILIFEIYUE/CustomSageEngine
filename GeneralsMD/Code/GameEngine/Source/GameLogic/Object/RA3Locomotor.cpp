@@ -530,6 +530,10 @@ static Bool parkedOrLanding( const Object *obj, Bool before )
 	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
 	static const Int landing = RA3WeaponStatuses::statusIndex( "LANDING_IN_PROGRESS" );
 	const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( obj );
+	// (a transformer has it from its AttributeModifier for a second and a half, and goes up undamped meanwhile)
+	const Drawable *draw = obj->getDrawable();
+	if (draw != nullptr && draw->getModelConditionFlags().test( MODELCONDITION_TAKING_OFF ))
+		return TRUE;
 	return (parked >= 0 && RA3WeaponStatuses::isOn( obj, parked )) || (landing >= 0 && RA3WeaponStatuses::isOn( obj, landing )) ||
 		(jet != nullptr && jet->friend_isTakeoffOrLandingInProgress());
 }
@@ -1938,6 +1942,19 @@ void RA3Locomotor::ra3HoldLeave()
 		delete table;
 }
 
+/// 76D470 (E1): one with a CirclingRadius; its place goes too (AI+432 to 460), so that nobody joins it where it was
+void RA3Locomotor::ra3HoldForget()
+{
+	if (m_template->m_ra3CirclingRadius <= 0.0f)
+		return;
+	ra3HoldLeave();
+	m_ra3HoldFrom.zero();
+	m_ra3HoldCentre.zero();
+	m_ra3HoldHasCentre = FALSE;
+	m_ra3HoldPace = 1.0f;
+	m_ra3HoldLeft = 0.0f;
+}
+
 //-------------------------------------------------------------------------------------------------
 /** 7435B0 (E1): the mean over those of its ring (their PreferredHeight with what is left to go over, CirclingRadius, CirclingSpeed, Speed); one
 	alone has none: 0 */
@@ -2187,6 +2204,14 @@ Real RA3Locomotor::ra3HeightOver( const Object *obj, const Coord3D &pos, Real su
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (744170 -> 6D9520, E2) an attack it makes as it moves: one ordered to attack something does not count. GGC_RA3_HEIGHT_ORDERED_OLD=1: any attack
+static Bool attacksFromOnHigh( const Object *obj )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_ORDERED_OLD");
+	return Sage::tiberiumGame() || (old != nullptr && old[0] == '1') ? obj->getAI()->isAttacking() : RA3Push::attacksOnItsWay( obj );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** ATTACK_HEIGHT (744170, E1): how high over the surface one with a PreferredAttackHeight wants to be while it is no airborne target yet (in the data the
 	drone a Hammer Tank sends out, as it takes off). It needs a weapon and a CirclingRadius. Attacking within that radius of its goal it
 	comes near: from PreferredHeight at the radius to PreferredAttackHeight at the goal. Its weapon no longer ready, or no attack any more: it goes
@@ -2220,7 +2245,7 @@ Real RA3Locomotor::ra3HeightByAttack( Object *obj, Real over )
 	switch (m_ra3AttackHeightState)
 	{
 		case COMES_NEAR:
-			if (weapon->getStatus() != READY_TO_FIRE || !ai->isAttacking())
+			if (weapon->getStatus() != READY_TO_FIRE || !attacksFromOnHigh( obj ))
 				m_ra3AttackHeightState = GOES_AWAY;
 			return at( off / radius );
 		case GOES_AWAY:
@@ -2228,7 +2253,7 @@ Real RA3Locomotor::ra3HeightByAttack( Object *obj, Real over )
 				m_ra3AttackHeightState = FAR_OFF;
 			return at( off / radius * 2.0f );
 		default:
-			if (!getFlag( MAINTAIN_POS_IS_VALID ) && radius > off && ai->isAttacking())
+			if (!getFlag( MAINTAIN_POS_IS_VALID ) && radius > off && attacksFromOnHigh( obj ))
 				m_ra3AttackHeightState = COMES_NEAR;
 			return m_preferredHeight;
 	}

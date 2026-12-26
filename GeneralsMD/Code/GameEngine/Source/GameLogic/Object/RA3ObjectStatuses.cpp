@@ -53,6 +53,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3NameIndex.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <algorithm>
 #include <cmath>
@@ -388,11 +389,17 @@ Int RA3WeaponStatuses::statusIndex(const char *status)
 {
 	if (!status)
 		return -1;
-	for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
-		if (stricmp(e->name, status) == 0)
-			return e->value;
-	if (ra3StatusNumbers())
+	if (!ra3StatusNumbers())
 	{
+		for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
+			if (stricmp(e->name, status) == 0)
+				return e->value;
+	}
+	else
+	{
+		static const RA3NameIndex s_names( Sage::Enums::RedAlert3::ObjectStatusNames, true );
+		if (const Sage::EnumName *e = s_names.find( status ))
+			return e->value;
 		if (stricmp(status, "IS_FLEEING") == 0)
 			return RAU_STATUS_IS_FLEEING;
 		for (const Sage::EnumName *e = RAU_EXTRA_OBJECT_STATUSES; e->name; ++e)

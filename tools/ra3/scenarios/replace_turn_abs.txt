@@ -29,9 +29,10 @@ every 1: report e1 e2 e3
 # the stage: e1 not turning (B-1), e3 stopping half way (B-1), e2 the 4 steps
 8: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e1 gone
 8: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e2 here
-8: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e3 here
+# (the order carried out in its own frame, the stage from the next, 7DB8D0: +201, awake at the frame + 1)
+7: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e3 here
 10: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e3 gone
-10: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e2 here
+9: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e2 here
 13: expect objects JapanPowerPlant = 3
 13: find p1 JapanPowerPlant near start -300 150
 13: find p2 JapanPowerPlant near start 0 150

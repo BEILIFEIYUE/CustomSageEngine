@@ -28,9 +28,17 @@ faction: Allies Soviet
 60: expect notdefeated enemy
 70: emcv kill
 80: expect defeated enemy
-80: expect eu dead
-80: expect victorious
+80: ifr4old GGC_RA3_VICTORY_RULES_OLD expect eu dead
+80: ifr4old GGC_RA3_VICTORY_RULES_OLD expect victorious
 80: expect notdefeated
-80: expect evaasked EnemyDefeated = 1
-80: expect evaasked LocalPlayerVictorious = 1
-90: quit
+80: ifr4old GGC_RA3_VICTORY_RULES_OLD expect evaasked EnemyDefeated = 1
+80: ifr4old GGC_RA3_VICTORY_RULES_OLD expect evaasked LocalPlayerVictorious = 1
+# (570B30, E1; 605980, E2) nobody is taken out of the game before its fifth second is over: what he has left dies then
+80: ifr4new GGC_RA3_VICTORY_RULES_OLD expect eu alive
+160: ifr4new GGC_RA3_VICTORY_RULES_OLD expect eu dead
+160: ifr4new GGC_RA3_VICTORY_RULES_OLD expect victorious
+160: ifr4new GGC_RA3_VICTORY_RULES_OLD expect notdefeated
+# (its end: an enemy's defeat is announced only when it did not end the game)
+160: ifr4new GGC_RA3_VICTORY_RULES_OLD expect evaasked EnemyDefeated = 0
+160: ifr4new GGC_RA3_VICTORY_RULES_OLD expect evaasked LocalPlayerVictorious = 1
+170: quit

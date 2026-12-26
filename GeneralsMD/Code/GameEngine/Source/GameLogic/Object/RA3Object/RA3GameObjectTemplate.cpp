@@ -31,6 +31,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3NameIndex.h"
 #include "GameLogic/GameLogic.h"
 
 RA3GameObjectStore *TheRA3GameObjectStore = nullptr;
@@ -380,9 +381,9 @@ void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
 		return -1;
 	if (Sage::isRedAlert3Family() || Sage::inDualGame())
 	{
-		for (const Sage::EnumName *e = Sage::Enums::RedAlert3::KindOfNames; e->name; ++e)
-			if (strcmp(e->name, name) == 0)
-				return e->value;
+		static const RA3NameIndex s_names( Sage::Enums::RedAlert3::KindOfNames, false );
+		if (const Sage::EnumName *e = s_names.find( name ))
+			return e->value;
 		if (strcmp(name, "PRODUCED_FROM_ABOVE") == 0)
 			return 300;
 		if (strcmp(name, "PATH_THROUGH_ENEMY_VEHICLES") == 0)

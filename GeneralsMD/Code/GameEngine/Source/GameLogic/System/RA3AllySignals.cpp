@@ -110,6 +110,12 @@ static void announce( const Player *player, const Object *marker )
 		RA3Eva::get()->playRA3Misc( "BeaconPlacedAlly", marker->getPosition() );
 }
 
+/// GGC_RA3_SIGNAL_PLACE_OLD=1: a mark on the ground, on a bridge too; his default team's
+static Bool placeOld()
+{
+	return !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SIGNAL_PLACE_OLD" ) );
+}
+
 /// 84DA20 with 845CC0 (at a place) and 845DB0 (on an object): the new one comes first; when that is one too many the oldest goes
 static void place( Player *player, Object *on, Coord3D at )
 {
@@ -117,7 +123,8 @@ static void place( Player *player, Object *on, Coord3D at )
 	if (data == nullptr || data->getMaxMpBeacons() == 0)
 		return;
 	const ThingTemplate *kind = TheThingFactory->findTemplate( on != nullptr ? data->getAttachedMpBeaconTemplate() : data->getUnattachedMpBeaconTemplate() );
-	Object *marker = kind != nullptr ? TheThingFactory->newObject( kind, player->getDefaultTeam() ) : nullptr;
+	// (845CC0, 845DB0, E1: as anything made for him, 83B300)
+	Object *marker = kind != nullptr ? TheThingFactory->newObject( kind, placeOld() ? player->getDefaultTeam() : RA3Player::givenTeam( player ) ) : nullptr;
 	if (marker == nullptr)
 		return;
 	marker->setPosition( on != nullptr ? on->getPosition() : &at );
@@ -154,9 +161,12 @@ void dropUnseen( Player *player )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (4F53CD, E2) 587 asks whether he is still in it; 588 and 589 (84A800, 83BE70, 841330) only that he is there: who has just lost may still take one away or
+/// write on it, if the order was given before. GGC_RA3_SIGNAL_ALWAYS_OLD=1: all three ask
 void execute( const GameMessage *msg, Player *player )
 {
-	if (!mayUse( player ))
+	const Bool asks = msg->getType() == GameMessage::MSG_RA3_SIGNAL || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SIGNAL_ALWAYS_OLD" ) );
+	if (!isOn() || player == nullptr || (asks && !mayUse( player )))
 		return;
 	if (msg->getType() == GameMessage::MSG_RA3_SIGNAL_REMOVE)		// 84A800
 	{
@@ -195,6 +205,14 @@ void execute( const GameMessage *msg, Player *player )
 	Coord3D at = msg->getArgument( 1 )->location;		// (85C400: on the map)
 	Region3D map;
 	TheTerrainLogic->getExtent( &map );
+	if (!placeOld())
+	{
+		// (85C400, E1) as it was pointed at, a bridge too; one off the map or on its very edge: the nearest on the edge (the terrain's +60)
+		if (at.x <= map.lo.x || map.hi.x <= at.x || at.y <= map.lo.y || map.hi.y <= at.y)
+			at = TheTerrainLogic->findClosestEdgePoint( &at );
+		place( player, nullptr, at );
+		return;
+	}
 	at.x = std::min( std::max( at.x, map.lo.x ), map.hi.x );
 	at.y = std::min( std::max( at.y, map.lo.y ), map.hi.y );
 	at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );

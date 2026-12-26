@@ -113,6 +113,15 @@ public:
 	void ra3ReturnToBase();
 	/// (81EB30, +1344) its landing there begins
 	void ra3LandsAt( ObjectID airfield ) { m_ra3LandedAt = airfield; }
+	/// (+1344) where it came down at last: its airfield, whoever made it (70A0B0)
+	ObjectID ra3LandedAt() const { return m_ra3LandedAt; }
+	/// the airfield 54 has it land at (81EE40: the goal of its machine); none yet, or a carrier's drone: what made it
+	ObjectID ra3FieldID() const;
+	static Bool ra3OwnFields();		///< GGC_RA3_JET_FIELD_OLD not 1
+	/// (6FDE10) parked, on its way down, or up from its place
+	Bool ra3AtField() const;
+	/// (7550B0, C4E268's +596) the airfield it would go back to by itself; nullptr: it is at one, or there is none
+	Object *ra3Home() const;
 	void ra3SetAttackAfterCreation( ObjectID victim, const Coord3D &pos, CommandSourceType cmdSource );
 	Bool ra3StepsAsBase() const;
 	virtual Bool ra3HoldsKeptOrder() const override;
@@ -153,6 +162,8 @@ public:
 	static State *ra3MakeLandAtPoint( StateMachine *machine );
 	/// a way of 1.12's own for the aircraft is on: a Red Alert 3 game, the switch given not 1
 	static Bool ra3Landing112( const char *old );
+	/// its orders are carried out as 787500 does (ra3CommandsOf112)
+	static Bool ra3TakesCommandsAs112() { return ra3CommandsOf112(); }
 	/// (81EA70, E1) how high its place on the ground there is: what it carries hangs under it, who gets in stands under it.
 	/// takesVehicle: one of them is a vehicle
 	Real ra3LandedHeight( const Coord3D &at, Bool *takesVehicle ) const;
@@ -231,11 +242,13 @@ protected:
 	void engineSound();
 	Bool ra3StaysDown( const AICommandParms *parms ) const;
 	static Bool ra3IsFight( AICommandType cmd );
+	static Bool ra3CommandsOf112();
 
 	// RA3JetAIUpdateOld.inl's
 	UpdateSleepTime updateOld();
 	UpdateSleepTime ra3OldStep();
 	void aiDoCommandOld( const AICommandParms *parms );
+	void ra3DoCommandOld( const AICommandParms *parms );
 	Object *ra3AirfieldOld();
 	void setLocomotorGoalNoneOld();
 	Bool getSneakyTargetingOffsetOld( Coord3D *offset ) const;
@@ -272,6 +285,7 @@ private:
 	ObjectID m_ra3ReturnTo = INVALID_ID;
 	Bool m_ra3Returning = FALSE;
 	ObjectID m_ra3LandedAt = INVALID_ID;	///< (+1344) the airfield it came down at last
+	ObjectID m_ra3Field = INVALID_ID;		///< the airfield its 54 goes to, or went to last
 	ObjectID m_ra3CalledBy = INVALID_ID;	///< the passenger whose call waits (the last command wins, as the kept ones)
 	CommandSourceType m_ra3CalledSource = CMD_FROM_AI;
 	Bool m_ra3AttackPending = FALSE;

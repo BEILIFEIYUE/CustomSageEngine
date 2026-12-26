@@ -505,9 +505,8 @@ struct AreaOf
 	Real heightVariation;
 	Real z;
 };
-struct Gathered
+struct GatheredFor
 {
-	Int depth = 0;			///< (Search objects alive)
 	Bool valid = FALSE;
 	const Player *player = nullptr;
 	Bool notHumans = FALSE;
@@ -515,6 +514,13 @@ struct Gathered
 	std::string type;		///< (not an AsciiString: this outlives the engine's memory pools)
 	Real tx = 0.0f;
 	std::vector<AreaOf> areas;
+};
+/// (one look at a place asks with the people's areas and without them, so more than one is kept)
+struct Gathered
+{
+	Int depth = 0;			///< (Search objects alive)
+	Int next = 0;
+	GatheredFor kept[4];
 };
 Gathered &gathered()
 {
@@ -554,10 +560,19 @@ Int uncovered(const ThingTemplate *what, const AsciiString &type, const Cells &c
 {
 	// (in a Search: from the areas gathered once; a cell is taken when any area takes it, as below)
 	static const bool gridLog2 = getenv("GGC_RA3_BUILDGRID_LOG") && getenv("GGC_RA3_BUILDGRID_LOG")[0] == '2';
-	Gathered &g = gathered();
-	if (g.depth > 0 && !gridLog2 && !cells.empty())
+	Gathered &all = gathered();
+	if (all.depth > 0 && !gridLog2 && !cells.empty())
 	{
-		if (!g.valid || g.player != player || g.notHumans != notHumans || g.what != what || g.tx != tx || g.type != type.str())
+		GatheredFor *known = std::find_if(std::begin(all.kept), std::end(all.kept), [&](const GatheredFor &k) {
+			return k.valid && k.player == player && k.notHumans == notHumans && k.what == what && k.tx == tx && k.type == type.str(); });
+		const Bool isNew = known == std::end(all.kept);
+		if (isNew)
+		{
+			known = &all.kept[all.next];
+			all.next = (all.next + 1) % (Int)ARRAY_SIZE(all.kept);
+		}
+		GatheredFor &g = *known;
+		if (isNew)
 		{
 			g.areas.clear();
 			g.player = player;
@@ -900,17 +915,19 @@ RA3BuildabilityGrid::Search::Search()
 {
 	RA3BuildGrid::Gathered &g = RA3BuildGrid::gathered();
 	if (g.depth++ == 0)
-		g.valid = FALSE;
+		for (RA3BuildGrid::GatheredFor &k : g.kept)
+			k.valid = FALSE;
 }
 
 RA3BuildabilityGrid::Search::~Search()
 {
 	RA3BuildGrid::Gathered &g = RA3BuildGrid::gathered();
 	if (--g.depth == 0)
-	{
-		g.valid = FALSE;
-		g.areas.clear();
-	}
+		for (RA3BuildGrid::GatheredFor &k : g.kept)
+		{
+			k.valid = FALSE;
+			k.areas.clear();
+		}
 }
 
 /// An area's filter: the ones it names or what is equivalent to one, or all but those (4E06D0 -> 4DFF50, E1). Its BuildPlacementTypes only say

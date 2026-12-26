@@ -42,17 +42,16 @@ every 1: within 30 60 report j1
 40: spawn w4 neutral AlliedWallPiece near j1 60 26
 40: spawn w5 neutral AlliedWallPiece near j1 60 52
 40: expect j1 shots >= 1   # (it has fired before the wall)
-50: ifr4new GGC_RA3_LOS_CACHE_OLD expect j1 shots = 4
-50: ifr4old GGC_RA3_LOS_CACHE_OLD expect j1 shots = 4
-90: ifr4new GGC_RA3_LOS_CACHE_OLD expect j1 shots = 4   # (none more through the wall after the cell is computed again)
-90: ifr4old GGC_RA3_LOS_CACHE_OLD expect j1 shots = 4
+# (172, 12-26) how many it has fired by then goes by its draws (8 to 11 frames a shot): counted anew from 50. None goes through the wall, both ways: what the
+# switch does is seen in los_prefire_cancel
+50: measure j1
+90: expect j1 shots = 0
 90: remove w1
 90: remove w2
 90: remove w3
 90: remove w4
 90: remove w5
-130: ifr4new GGC_RA3_LOS_CACHE_OLD expect j1 shots = 8
-130: ifr4old GGC_RA3_LOS_CACHE_OLD expect j1 shots = 8
+130: expect j1 shots >= 3
 # B. the control
 40: spawn w6 neutral AlliedWallPiece near p1 60 -52
 40: spawn w7 neutral AlliedWallPiece near p1 60 -26

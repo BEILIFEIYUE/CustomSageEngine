@@ -74,7 +74,14 @@ every 60: report m1 m2 m3
 1260: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 mining
 1260: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 notmining
 1160: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 moving   # (11-07: 1180 -> 1160: rules 4's m3 is at its mine by 1170)
-1160: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 still
+# (12-26) it stands, but it keeps the look of one that moves: the gun came out while its 86 still had status 157 (RESET_GOAL_POSITION, on from the leg before),
+# and then 86 leaves MOVING on (802FD0, E1); its machine has no state after that, and it keeps its way as its goal, so nothing takes it off (7D8120 -> 71BE50
+# does for one without a goal). The original's bug: t22d 1035, a Japanese miner whose gun came out on its way to the ore, stood at (5101, 761) with
+# MOVING for 55 frames (f4690 to f4745, till it was sent away; t22d_decode 3.2, E3). t22d-2 995 / 996 say that it stops, not how it looks
+1140: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance at 5701 1541 < 1
+1140: ifr4new GGC_RA3_STORED_ONESLOT_OLD ifr4new GGC_RA3_MOVEEXIT_LOOKS_OLD expect m3 moving
+1160: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance at 5701 1541 < 1
+1160: ifr4new GGC_RA3_STORED_ONESLOT_OLD ifr4old GGC_RA3_MOVEEXIT_LOOKS_OLD expect m3 still
 # (a trip later than it would have been: the gun cost it 250 frames; without it its third load would be at logic 540,
 # with it 665)
 1200: expect nj ore = 118   # (11-07: 1240 -> 1200: rules 4's third load is at 615)

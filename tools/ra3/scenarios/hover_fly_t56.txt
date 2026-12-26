@@ -557,20 +557,21 @@ original: C:\personal\GeneralsGameCode\tools\ra3\ref\t56_orders.txt
 1631: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep < 0.001
 1631: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0
 # 983: the take-off carry (the original rows 1786 d8.49 ...; ours a frame later: the take-off is in JetAIUpdate, SM-14)
-1786: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 8.44
-1786: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 8.56
-1787: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 9.44
-1787: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 9.56
-1788: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 10.44
-1788: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 10.56
-1789: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 11.44
-1789: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 11.56
-1790: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 12.44
-1790: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 12.56
-1791: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 13.44
-1791: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 13.56
-1792: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.44
-1792: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 14.56
+# (fly983.txt, E3: its rows 1786 to 1792 step 8.49, 9.49 ... 14.47; a line at t is the row t + 1, see above: these stood a frame late, as ours did)
+1785: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 8.44
+1785: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 8.56
+1786: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 9.44
+1786: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 9.56
+1787: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 10.44
+1787: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 10.56
+1788: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 11.44
+1788: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 11.56
+1789: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 12.44
+1789: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 12.56
+1790: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 13.44
+1790: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 13.56
+1791: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.44
+1791: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 14.56
 1793: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.94
 1793: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.06
 # (cal e191ca2) NOT CHECKED below (kept as the numbers of the original, each line behind "#X "): after its take-off our 983 goes

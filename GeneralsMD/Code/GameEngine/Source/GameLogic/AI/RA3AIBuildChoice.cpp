@@ -79,8 +79,7 @@ const ThingTemplate *standingOf( const ThingTemplate *t ) { return unpacksOf( t 
 
 UnsignedInt hashOf( const ThingTemplate *t )
 {
-	Sage::ScopedGame game( SageAssetManager::gameForEngineName( t->getName().str() ) );
-	return Sage::instanceHash( Sage::dataObjectName( t->getName().str() ).c_str() );
+	return RA3ConquerMetrics::numberOf( t );
 }
 
 Object *living( ObjectID id )
@@ -148,7 +147,8 @@ RA3AIBuild::Want RA3AIBuild::chooseFor( const Producer &p )
 	if (std::none_of( m_stateScores.begin(), m_stateScores.end(), []( Real s ) { return s > 0.0f; } ))
 		return best;
 	m_dice = GameLogicRandomValueReal( 0.0f, 1.0f );
-	std::vector<Want> sums, once;
+	m_mayMake.clear();
+	std::vector<Want> sums, once;		// (nothing that is worth nothing: it adds nothing)
 	for (size_t i = 0; i < states.size() && i < m_stateScores.size(); ++i)
 	{
 		if (m_stateScores[i] <= 0.0f)
@@ -158,6 +158,8 @@ RA3AIBuild::Want RA3AIBuild::chooseFor( const Producer &p )
 		{
 			const Real score = scoreOf( e, p );
 			auto it = std::find_if( once.begin(), once.end(), [&e]( const Want &w ) { return w.what == e.build && w.upgrade == e.upgrade; } );
+			if (it == once.end() && score == 0.0f)
+				continue;
 			if (it == once.end())
 				it = once.insert( once.end(), Want{ e.build, e.upgrade, 0.0f } );
 			it->score = score;
@@ -165,6 +167,8 @@ RA3AIBuild::Want RA3AIBuild::chooseFor( const Producer &p )
 		for (const Want &w : once)
 		{
 			auto it = std::find_if( sums.begin(), sums.end(), [&w]( const Want &s ) { return w.what == s.what && w.upgrade == s.upgrade; } );
+			if (it == sums.end() && w.score == 0.0f)
+				continue;
 			if (it == sums.end())
 				it = sums.insert( sums.end(), Want{ w.what, w.upgrade, 0.0f } );
 			it->score += w.score * m_stateScores[i];
@@ -209,13 +213,27 @@ Real RA3AIBuild::thingScore( const BuildEntry &e, const Producer &p )
 {
 	const ThingTemplate *t = e.build;
 	std::map<const void *, Real> &worth = m_worth[e.heuristic];
+	// (nothing this second: whatever the rest says, it stays nothing)
+	const auto nothing = worth.find( t );
+	if (nothing != worth.end() && nothing->second == 0.0f)
+		return 0.0f;
 	if (capped( t ))
 		return worth[t] = 0.0f;
 	Object *at = living( p.id );
 	if (at == nullptr)
 		return 0.0f;
-	const RA3ConstructionQueue *yard = RA3ProjectedBuildabilityInfo::of( t ) != nullptr ? RA3ConstructionQueue::of( at ) : nullptr;
-	if (yard != nullptr ? yard->whyNot( t ) != nullptr : TheBuildAssistant->canMakeUnit( at, t ) != CANMAKE_OK)
+	// (asked once a choice: more than one state has it)
+	const auto asked = m_mayMake.find( t );
+	Bool may;
+	if (asked != m_mayMake.end())
+		may = asked->second;
+	else
+	{
+		const RA3ConstructionQueue *yard = RA3ProjectedBuildabilityInfo::of( t ) != nullptr ? RA3ConstructionQueue::of( at ) : nullptr;
+		may = yard != nullptr ? yard->whyNot( t ) == nullptr : TheBuildAssistant->canMakeUnit( at, t ) == CANMAKE_OK;
+		m_mayMake[t] = may;
+	}
+	if (!may)
 		return 0.0f;
 	const Bool refinery = hasKind( at->getTemplate(), "REFINERY" );
 	if (refinery && !lacksHarvester( p.id ))

@@ -26,10 +26,13 @@ every 20: report dr t2
 280: expect t2 status UNDERGOING_REPAIR
 300: t2 move near start -480 300
 # following it (the new way: by its own flight; the old one: put on it)
-320: ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#3 distance t2 < 65
+# (7B1AC0, 77CC40, E1; test19, test18-1, E3) the drones come one after another, so another one of them is the first to look
+320: ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#1 distance t2 < 65
+320: ifr4old GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#3 distance t2 < 65
 320: ifr4old GGC_RA3_ATTACH_SCAN_OLD ifr4old GGC_RA3_ATTACH_MOVEGATE_OLD ifr4old GGC_RA3_DRONE_WANDER_OLD expect dr#3 distance t2 < 6
 # out of the factory's Range (3D less its radius 23.3, more than 200: r 224.3 at 324), whatever its health
-324: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t2 status UNDERGOING_REPAIR
+# (r 219.0 at 323; past 223.3 at 324: let go in that frame or in the next)
+323: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t2 status UNDERGOING_REPAIR
 325: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t2 nostatus UNDERGOING_REPAIR
 325: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t2 nostatus TARGETED_FOR_REPAIR
 340: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t2 health < 480

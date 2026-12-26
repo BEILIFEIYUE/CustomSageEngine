@@ -65,10 +65,13 @@ public:
 		CONTEXT_DOCK,
 		CONTEXT_CRATE,
 		CONTEXT_RALLY,
+		CONTEXT_REMEMBERED,				///< what is there is only remembered: orderRemembered gives it
 		CONTEXT_MOVE
 	};
 	/// draw: what is under the mouse, or nullptr; selects: the click (or the cursor) is also the one that selects
 	virtual ContextOrder contextOrder( const Drawable *draw, const Coord3D *pos, Bool selects ) const { return CONTEXT_NOT_SAID; }
+	/// (CONTEXT_REMEMBERED) the hint or the order itself
+	virtual GameMessage::Type orderRemembered( CommandTranslator::CommandEvaluateType type ) const { return GameMessage::MSG_INVALID; }
 	/// (CONTEXT_RALLY) the rally point of the selected one to pos; under: what is there, or nullptr
 	virtual void giveRallyPoint( const Coord3D *pos, const Object *under ) const { }
 	/// TRUE: his own units in what is selected, which is not his, take orders

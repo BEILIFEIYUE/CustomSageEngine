@@ -96,10 +96,8 @@ public:
 	NameKeyType nameToKey(const char* name);
 	NameKeyType nameToLowercaseKey(const char *name);
 
-	// given a key, return the name. this is almost never needed,
-	// except for a few rare cases like object serialization. also
-	// note that it's not particularly fast; it does a dumb linear
-	// search for the key.
+	// given a key, return the name (OpenCNC: from an index, not by a
+	// linear search through all the sockets).
 	AsciiString keyToName(NameKeyType key);
 
 	// Get a string out of the INI. Store it into a NameKeyType
@@ -124,7 +122,14 @@ private:
 
 	void freeSockets();
 
+	enum
+	{
+		KEYS_IN_PAGE = 4096,
+		PAGE_COUNT = NAMEKEY_MAX / KEYS_IN_PAGE
+	};
+
 	Bucket*				m_sockets[SOCKET_COUNT];			///< Catalog of all Buckets already generated
+	const Bucket	**m_pages[PAGE_COUNT];				///< OpenCNC: the Buckets by their keys; a page stays where it is once it is made
 	UnsignedInt		m_nextID;											///< Next available ID
 
 };

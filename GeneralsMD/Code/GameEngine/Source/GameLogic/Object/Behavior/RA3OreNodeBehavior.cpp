@@ -31,6 +31,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3ModuleCast.h"
 #include "GameLogic/Module/RA3OreMinerBehavior.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3QueueDockBehavior.h"
@@ -95,7 +96,7 @@ RA3OreNodeBehavior *RA3OreNodeBehavior::of( Object *obj )
 	if ( obj == nullptr )
 		return nullptr;
 	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
-		if ( RA3OreNodeBehavior *b = dynamic_cast<RA3OreNodeBehavior *>( *m ) )
+		if ( RA3OreNodeBehavior *b = ra3ModuleAs<RA3OreNodeBehavior>( *m ) )
 			return b;
 	return nullptr;
 }

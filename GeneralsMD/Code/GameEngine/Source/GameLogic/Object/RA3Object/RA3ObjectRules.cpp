@@ -240,6 +240,13 @@ Bool RA3ObjectExtension::warnsOnRadar(const DamageInfo *damageInfo) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (78E2F0, 78E360, E1) after the body: one that is dead now is heard of only if the hit pushes too (the record's +88, 778D00)
+Bool RA3ObjectExtension::isHeardOf(const DamageInfo *damageInfo) const
+{
+	return !m_object->isEffectivelyDead() || damageInfo->in.m_shockWaveAmount > 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::warnOfAttack(Object *victim, const DamageInfo *damageInfo)
 {
 	const RA3ObjectExtension *its = get( victim );
@@ -266,7 +273,7 @@ void RA3ObjectExtension::attemptDamage(DamageInfo *damageInfo)
 	const DamageType type = damageInfo->in.m_damageType;
 	if (isNew( GGC_LOGIC_ENV("GGC_RA3_RADAR_ALLY_OLD") ))
 	{
-		if (warnsOnRadar( damageInfo ))
+		if (isHeardOf( damageInfo ) && warnsOnRadar( damageInfo ))
 			TheRadar->tryUnderAttackEvent( m_object );
 	}
 	else if (damageInfo->out.m_actualDamageDealt > 0.0f && type != DAMAGE_PENALTY && type != DAMAGE_HEALING && !holdsRadarEvent(damageInfo) &&

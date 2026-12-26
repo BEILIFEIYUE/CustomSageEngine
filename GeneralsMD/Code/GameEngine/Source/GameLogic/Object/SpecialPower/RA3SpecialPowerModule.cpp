@@ -54,6 +54,7 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/Module/RA3ModuleCast.h"
 #include "GameLogic/Module/RA3MovementSpecialPower.h"
 #include "GameLogic/Module/RA3ReconstituteStateSpecialAbility.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
@@ -151,9 +152,9 @@ RA3SpecialPowerModule *RA3SpecialPowerModule::fromBehavior( BehaviorModule *bm )
 {
 	if (bm == nullptr)
 		return nullptr;
-	if (RA3SpecialPowerModule *spm = dynamic_cast<RA3SpecialPowerModule *>(bm))
+	if (RA3SpecialPowerModule *spm = ra3ModuleAs<RA3SpecialPowerModule>(bm))
 		return spm;
-	if (RA3MovementSpecialPower *mov = dynamic_cast<RA3MovementSpecialPower *>(bm))
+	if (RA3MovementSpecialPower *mov = ra3ModuleAs<RA3MovementSpecialPower>(bm))
 		return mov->getSpecialPowerHelper();
 	return nullptr;
 }
@@ -162,13 +163,7 @@ RA3SpecialPowerModule *RA3SpecialPowerModule::fromBehavior( BehaviorModule *bm )
 /// (as above)
 const RA3SpecialPowerModule *RA3SpecialPowerModule::fromBehavior( const BehaviorModule *bm )
 {
-	if (bm == nullptr)
-		return nullptr;
-	if (const RA3SpecialPowerModule *spm = dynamic_cast<const RA3SpecialPowerModule *>(bm))
-		return spm;
-	if (const RA3MovementSpecialPower *mov = dynamic_cast<const RA3MovementSpecialPower *>(bm))
-		return mov->getSpecialPowerHelper();
-	return nullptr;
+	return fromBehavior(const_cast<BehaviorModule *>(bm));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -188,13 +183,31 @@ RA3SpecialPowerModule::RA3SpecialPowerModule( Thing *thing, const ModuleData *mo
 	m_pausedOnFrame = 0;
 	m_pausedPercent = 0.0f;
 	m_chargeFrames = 0;
-	if( !ra3ChargeOn() )
-	{
-		constructOld();
-		return;
-	}
 	m_availableOnFrame = 0x7FFFFFFF;
-	if( !getObject()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+	if( !ownerComesLast() )
+		beginClock();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7C1C90, RA3ObjectExtension::makeModules) an object's modules are made before it has its owner. GGC_RA3_TEAM_FIRST_OLD=1, and Command & Conquer 3's: after
+Bool RA3SpecialPowerModule::ownerComesLast()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TEAM_FIRST_OLD" ) );
+}
+
+/** (737EA0; 737EE0 and 737EC0 for what is made whole) told that all its object's modules are there: it has its owner by now, whose clock may be the one that
+	* counts. Its own clock is his object's too: without him nothing began */
+void RA3SpecialPowerModule::onObjectCreated()
+{
+	if( ownerComesLast() )
+		beginClock();
+}
+
+void RA3SpecialPowerModule::beginClock()
+{
+	if( !ra3ChargeOn() )
+		constructOld();
+	else if( !getObject()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 		startCounting();
 }
 
@@ -1296,7 +1309,9 @@ static Bool ra3SPHeldWhileLeaving( Object *me, const RA3SpecialPowerTemplate *po
 	Real angle, UnsignedInt options )
 {
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SCRIPT_POWER_LEAVING_OLD" );
-	if( BitIsSet( options, COMMAND_FIRED_BY_SCRIPT ) && RA3SpecialPowerModule::ra3FireOn() && !( old != nullptr && old[0] == '1' ) )
+	const char *heldOld = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_HELD_OLD" );	// (RA3SpecialAbilityUpdate.cpp)
+	const Bool noOrder = RA3AIUpdateInterface::ra3AbilityStartsFirst() && !( heldOld != nullptr && heldOld[0] == '1' ) && !RA3Orders::givingPowerOrder();
+	if( ( noOrder || BitIsSet( options, COMMAND_FIRED_BY_SCRIPT ) ) && RA3SpecialPowerModule::ra3FireOn() && !( old != nullptr && old[0] == '1' ) )
 		return FALSE;
 	AIUpdateInterface *ai = me != nullptr ? me->getAI() : nullptr;
 	return ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3HoldWhileLeaving( power, target, pos, angle, options );

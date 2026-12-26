@@ -887,7 +887,8 @@ Bool RA3OpenContain::isValidContainerFor( const Object *obj, Bool checkCapacity 
 	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
 	if ( !d->m_passengerFilter.matches( obj, us ) )
 		return FALSE;
-	if ( RA3EncloseUpdate::encloses( obj ) != RA3EncloseUpdate::encloses( us ) ||
+	if ( RA3EncloseUpdate::goesByZone() ? RA3EncloseUpdate::inOtherZone( us, obj )		// (78CDE0 -> 6E24C0)
+		: RA3EncloseUpdate::encloses( obj ) != RA3EncloseUpdate::encloses( us ) ||
 		( RA3EncloseUpdate::encloses( obj ) && RA3EncloseUpdate::domeAt( *obj->getPosition() ) != RA3EncloseUpdate::domeAt( *us->getPosition() ) ) )
 		return FALSE;
 	return !checkCapacity || RA3WeaponStatuses::isOn( obj, "CAN_ENTER_ANYTHING" ) || ( passengerRelationshipAllowed( obj ) && hasSeatFor( obj ) );

@@ -53,7 +53,6 @@
 #include "GameLogic/RA3Formation.h"
 #include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "Common/GlobalData.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -207,8 +206,9 @@ void noteOrder( Object *obj, RA3AIUpdateInterface *ai, const Places &laid )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** 82B2E0: a harvester on a refinery's cells (547F20: a cell of type 4, its owner) goes by the dock's exit first, the refinery ignored
-	(command 9: 74ABE0). GGC_RA3_GROUPORDER_DOCKEXIT_OLD=1: straight off */
+/** 82B2E0: a harvester on the cells (547F20: a cell of type 4, its owner) of a building with a dock of Generals' kind (6DDD30: the modules' +0x78; 6F7A20)
+	goes by the dock's exit first, the building ignored (command 9: 74ABE0). A QueueDockBehavior, a refinery's and an ore node's, is none (8805C0): from
+	there it goes as any unit. GGC_RA3_GROUPORDER_DOCKEXIT_OLD=1: straight off always */
 //-------------------------------------------------------------------------------------------------
 Bool leavesDock( Object *obj, RA3AIUpdateInterface *ai, const Coord3D &to )
 {
@@ -224,14 +224,10 @@ Bool leavesDock( Object *obj, RA3AIUpdateInterface *ai, const Coord3D &to )
 	DockUpdateInterface *dock = nullptr;
 	for (BehaviorModule **m = building->getBehaviorModules(); *m != nullptr && dock == nullptr; ++m)
 		dock = (*m)->getDockUpdateInterface();
-	RA3QueueDockBehavior *queueDock = RA3QueueDockBehavior::isOld() ? nullptr : RA3QueueDockBehavior::of( building );
-	if (dock == nullptr && queueDock == nullptr)
+	if (dock == nullptr)
 		return FALSE;
 	std::vector<Coord3D> path( 1 );
-	if (queueDock != nullptr)
-		queueDock->getPlace( RA3QueueDockBehavior::PLACE_EXIT, path[0] );
-	else
-		dock->getExitPosition( obj, &path[0] );
+	dock->getExitPosition( obj, &path[0] );
 	path.push_back( to );
 	ai->aiFollowPath( &path, building, CMD_FROM_PLAYER );
 	return TRUE;
@@ -478,9 +474,11 @@ const Watch *watchOf( const Object *obj )
 //-------------------------------------------------------------------------------------------------
 // the one speed of a dragged move
 
+/// (82ADD0 -> 75C8C0, E1) as it is now: its share in reverse, no more than its target's (status 115), its part in a ring.
+/// GGC_RA3_GROUPSPEED_NOW_OLD=1: none of the three
 Real topSpeedOf( const Object *obj, const RA3Locomotor *how )
 {
-	return how->getRA3TopSpeed( obj->getBodyModule()->getDamageState() );
+	return isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPSPEED_NOW_OLD") ) ? how->getRA3TopSpeed( obj->getBodyModule()->getDamageState() ) : how->ra3TopSpeedNow( obj );
 }
 
 /// 6FAA50; not an aircraft that circles (7F2EE0, 81D2B0)
@@ -601,8 +599,7 @@ void RA3GroupOrders::order( const std::vector<ObjectID> &ids, const Coord3D &to,
 		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
 		if (ai == nullptr)
 			continue;
-		const std::map<ObjectID, Coord3D>::const_iterator p = laid.places->find( obj->getID() );
-		const Coord3D place = p != laid.places->end() ? p->second : to;		// (8272B0: one no cell took)
+		const Coord3D place = laid.places->insert( std::make_pair( obj->getID(), to ) ).first->second;		// (8272B0: one no cell took: the point, and kept)
 		if (leavesDock( obj, ai, place ))
 			continue;
 		// (82A3A0: command 71, state 64, AIExitAndMoveToState) one inside something: no unit's root but the plain one (816990) has 64, so
@@ -618,6 +615,8 @@ void RA3GroupOrders::order( const std::vector<ObjectID> &ids, const Coord3D &to,
 			tellToMove( ai, place, laid.order->facing, how == REVERSE_MOVE );
 		noteOrder( obj, ai, laid );
 	}
+	if (!ids.empty())
+		RA3OrderChain::noteSlots( ids.front(), *laid.places );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -657,6 +656,8 @@ void RA3GroupOrders::drag( const std::vector<ObjectID> &ids, const Coord3D &to, 
 		tellToMove( ai, p->second, facing, reverse && !attack, attack );
 		noteOrder( obj, ai, laid );
 	}
+	if (!ids.empty())
+		RA3OrderChain::noteSlots( ids.front(), *laid.places );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -792,7 +793,8 @@ Bool RA3GroupOrders::sendAsTheyStand( std::vector<Object *> &units, const Coord3
 //-------------------------------------------------------------------------------------------------
 void RA3GroupOrders::attack( const std::vector<ObjectID> &ids, Object *victim, Bool forced, const Player *by )
 {
-	// (74B630: a victim with a part of its own to attack, 6DE120's module interface +76, gives that; which module: not known)
+	// (82A740: 74B630, 72B220, 72B3E0, E1) not here: a victim that is a bridge's shell (BridgeBuilderBehavior alone answers 6DE120's +76, E2) gives the
+	// nearer of its end caps, to one who places charges of its gatehouses, to what swims under it its middle: ours are told a piece of the bridge
 	forgetEndedWatches();
 	const UnsignedInt number = numberOfOrder();
 	Watch &watch = s_watches[number];
@@ -968,8 +970,7 @@ static Bool mayLetOut( const Object *unit, const ContainModuleInterface *contain
 	const RA3OpenContain *open = RA3OpenContain::exitOn() ? dynamic_cast<const RA3OpenContain *>( contain ) : nullptr;
 	if (open == nullptr)
 		return TRUE;
-	const Bool shutIn = RA3EncloseUpdate::domeAt( *unit->getPosition() ) != nullptr && !RA3EncloseUpdate::encloses( unit );
-	return open->canLetOut() && !shutIn;
+	return open->canLetOut() && !RA3EncloseUpdate::isPlaceBarred( unit, *unit->getPosition() );
 }
 
 /// 82CFC0's four ways, one of the units at a time: a building without an AI, an aircraft, anything else with an AI, and no way at all
@@ -1014,13 +1015,15 @@ void RA3GroupOrders::noteTeam( const std::vector<Object *> &units )
 	for (size_t i = 0; i < units.size(); ++i)
 		s_teamSpeeds[units[i]->getID()] = together;
 
-	// (804A00) their middle: of those that can go, or, when none can, of all that nothing holds
+	// (804A00) their middle: of those that can go (717410: nothing disabled at all), or, when none can, of all that nothing holds.
+	// GGC_RA3_TEAM_WAY_MIDDLE_OLD=1: of those that nothing holds
+	const Bool middleOld = isOld( GGC_LOGIC_ENV("GGC_RA3_TEAM_WAY_MIDDLE_OLD") );
 	Coord2D middle = { 0.0f, 0.0f };
 	Int counted = 0;
 	for (Int pass = 0; pass < 2 && counted == 0; ++pass)
 		for (const Object *unit : units)
 		{
-			if (unit->isDisabledByType( DISABLED_HELD ) || ( pass == 0 && ( stays( unit ) || unit->getAI() == nullptr ) ))
+			if (unit->isDisabledByType( DISABLED_HELD ) || ( pass == 0 && ( ( middleOld ? stays( unit ) : !unit->isMobile() ) || unit->getAI() == nullptr ) ))
 				continue;
 			middle.x += unit->getPosition()->x;
 			middle.y += unit->getPosition()->y;

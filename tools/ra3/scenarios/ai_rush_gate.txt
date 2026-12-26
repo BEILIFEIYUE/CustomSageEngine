@@ -9,24 +9,27 @@
 # when follows the computer's own choices (any change to them may move it).
 # (t: the logic frame; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_11, 12-26) All of it stands 650 further north: east of the yard the ground is a hole (z 135, the ground round it 210) from where the soldiers did not get out any more,
+# so nobody ever came.
+# One warrior at a time, not all at once (8991F0, 8992C0, E1): k2 first, k1 seventy frames later. Run on u25. GGC_RA3_AI_ABILITY_USES_OLD=1: the old rule, at its own time.
 players: 2
 observe: on
 ai p2: hard 1JapanBalanced
 faction: Japan Allies
 0: find cy JapanConstructionYard at 1600 1200
-0: spawn k1 p2 JapanAntiInfantryInfantry near cy 350 -60
-0: spawn k2 p2 JapanAntiInfantryInfantry near cy 350 -20
-0: spawn k3 p2 JapanAntiInfantryInfantry near cy 350 20
-0: spawn k4 p2 JapanAntiInfantryInfantry near cy 350 60
-0: spawn k5 p2 JapanAntiInfantryInfantry near cy 390 -40
-0: spawn k6 p2 JapanAntiInfantryInfantry near cy 390 40
-0: squad pa p3 AlliedAntiInfantryInfantry 8 near cy 1100 0 spacing 30
-1000: pa attackmove near cy 300 0
-1800: expect k3 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1800: expect k4 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1860: ifr4new GGC_RA3_AI_RUSH_GATE_OLD expect k3 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1860: ifr4new GGC_RA3_AI_RUSH_GATE_OLD expect k4 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1860: ifr4old GGC_RA3_AI_RUSH_GATE_OLD expect k3 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1860: ifr4old GGC_RA3_AI_RUSH_GATE_OLD expect k4 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1960: expect k4 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1970: quit
+0: spawn k1 p2 JapanAntiInfantryInfantry near cy 350 590
+0: spawn k2 p2 JapanAntiInfantryInfantry near cy 350 630
+0: spawn k3 p2 JapanAntiInfantryInfantry near cy 350 670
+0: spawn k4 p2 JapanAntiInfantryInfantry near cy 350 710
+0: spawn k5 p2 JapanAntiInfantryInfantry near cy 390 610
+0: spawn k6 p2 JapanAntiInfantryInfantry near cy 390 690
+0: squad pa p3 AlliedAntiInfantryInfantry 8 near cy 1100 650 spacing 30
+1000: pa attackmove near cy 300 650
+1350: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k2 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1370: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k2 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1370: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1490: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1520: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1800: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1830: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect k1 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1840: quit

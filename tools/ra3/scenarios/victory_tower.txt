@@ -18,8 +18,10 @@ every 10: report emcv et
 10: expect et alive
 20: emcv kill
 30: ifr4new GGC_RA3_VICTORY_FILTER_OLD expect defeated enemy
-30: ifr4new GGC_RA3_VICTORY_FILTER_OLD expect et dead
+30: ifr4old GGC_RA3_VICTORY_RULES_OLD ifr4new GGC_RA3_VICTORY_FILTER_OLD expect et dead
+# (570B30, E1; 605980, E2) nobody is taken out of the game before its fifth second is over: what he has left dies then
+160: ifr4new GGC_RA3_VICTORY_RULES_OLD ifr4new GGC_RA3_VICTORY_FILTER_OLD expect et dead
 30: ifr4old GGC_RA3_VICTORY_FILTER_OLD expect notdefeated enemy
 30: ifr4old GGC_RA3_VICTORY_FILTER_OLD expect et alive
 30: expect notdefeated
-40: quit
+170: quit

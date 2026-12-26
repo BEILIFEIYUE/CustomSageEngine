@@ -26,8 +26,10 @@ faction: Allies Soviet
 100: ht stop
 100: spawn h2 enemy SovietAntiVehicleVehicleTech1 near ay 250 0 facing 180
 101: h2 attack ay
-200: expect evaasked StructureUnderAttack >= 1
-200: expect evaasked ConstructionYardUnderAttack >= 1
+# (174) the yard has BaseStructure's ownerDamaged and its own after it: the last of a type counts (5361B0, 840D40; E1), so it says its own only
+200: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked StructureUnderAttack = 0
+200: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked StructureUnderAttack >= 1
+200: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked ConstructionYardUnderAttack >= 1
 200: h2 stop
 210: g2 kill
 220: expect evaasked UnitLost >= 1

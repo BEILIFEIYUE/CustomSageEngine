@@ -17,7 +17,9 @@ timebase: 15
 0: spawn at me AlliedAntiStructureVehicle near start -420 -420 facing 90
 0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near at 0 -300 facing 90
 0: spawn a2 me AlliedAntiStructureVehicle near start 780 -420 facing 90
-0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near a2 -260 150 facing 90
+# (172, 12-26: 6FE3A0, 9903B0, 9907D0, E1) at -200 230, was -260 150: there it stood at the foot of the plateau (280 over 210), and what is seen only in part is not
+# taken: the cells up there are more than the 50 of the eyes' height above the Athena
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near a2 -200 230 facing 90
 0: everyone stance HOLD_FIRE
 2: all stop
 every 3: report at a2 t1 t2

@@ -20,7 +20,8 @@ messages: on
 0: spawn p2 me SovietPowerPlant near start -250 900 facing 270
 0: spawn c1 me SovietHeavyAntiVehicleInfantry near start -500 600 facing 0
 0: spawn y1 me JapanCommandoTech1 near start -300 -600 facing 0
-0: spawn i1 me SovietAntiInfantryInfantry near start -300 -800 facing 0
+# (174: at -300 -800 it stood on the bottom of the sea, from where no way leads anywhere; at 300 -500 in a pocket between a building and cliffs)
+0: spawn i1 me SovietAntiInfantryInfantry near start -420 0 facing 0
 5: expect power enough
 16: spawn ev enemy AlliedAntiVehicleVehicleTech1 near c1 110 0 facing 180
 16: ev stance HOLD_FIRE
@@ -33,16 +34,18 @@ every 5: report c1 ev y1 i1
 61: expect c1 attacking none   # (e221fk3: both ways: our infantry root's exit clears it too; new: the [ra3dead] "enters 13" line)
 # B. killed on the move
 10: y1 move near start 300 -600
-10: i1 move near start 300 -800
+10: i1 move near start -120 0
 every 1: within 38 44 report y1 i1
 39: expect y1 moving
+39: expect i1 moving
 40: y1 kill
 40: i1 kill
 41: expect y1 here
 41: expect i1 here
 41: measure y1
+41: measure i1
 42: expect y1 moved < 0.01   # (R50T-21: 0 after her death, both ways)
 100: expect y1 moved < 0.01
-55: expect i1 distance at 1157.2 1253.8 < 0.5
-70: expect i1 distance at 1157.2 1253.8 < 0.5
+55: expect i1 moved < 0.5
+70: expect i1 moved < 0.5
 101: quit

@@ -205,6 +205,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
@@ -6122,6 +6123,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				if (!wt || !target)
 				{
 					scn("t=%u line %d: fire: %s", t, c.line, !wt ? "no such weapon" : "no such unit");
+					continue;
+				}
+				// "force": with FORCE_ATTACKING on it, as an attack by force has (6FB7D0): neutrals too. It stays on. "straight": as a ram
+				// fires it (7C8940, 790F30), each nugget at the target anew (714170)
+				const std::string how = w.size() >= 5 ? w[4] : std::string();
+				if (how == "force")
+					RA3WeaponStatuses::set(o, "FORCE_ATTACKING", TRUE);
+				if (how == "straight")
+				{
+					Weapon *weapon = TheWeaponStore->allocateNewWeapon(wt, PRIMARY_WEAPON);
+					weapon->loadAmmoNow(o);
+					{
+						RA3StraightShot straight(target->getID());
+						RA3Weapon::orNone(weapon).ra3FireStraight(o, o->getID(), target->getID(), target->getPosition());
+					}
+					deleteInstance(weapon);
 					continue;
 				}
 				TheWeaponStore->createAndFireTempWeapon(wt, o, target);

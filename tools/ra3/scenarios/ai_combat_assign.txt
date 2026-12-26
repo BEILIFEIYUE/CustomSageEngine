@@ -13,22 +13,25 @@
 # (t: the logic frame, as RA3_AI_REPORT and report print it; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # RA3_AI_REPORT=<seconds>: the computer's operations and its teams' micromanager states; GGC_DIAG_AIMICRO=1: each team's update.
+# (162_11, 12-26) Its units stand 700 further north: at 1600 1200 they were at the foot of a cliff (z 135, the ground round it 210), from where there is no way out, and 1.12 takes
+# for a team only those that get there (8AFE80, E1). It meets them sooner now, for it finds its weapons' data (869010, E1; GGC_RA3_AI_WEAPON_DATA_OLD) and its attack is not given up
+# at the first look (8C9290). The state a team was in is asked with teamseen, which its tactic keeps. GGC_RA3_AI_TEAM_MICRO_OLD=1: the lines of the old rules, at their own times.
 players: 2
 observe: on
 ai p2: hard 1SovietBalanced
 faction: Soviet Allies
-0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1200
-0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1200
-0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1200
-0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1200
-0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1260
-0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1260
-0: spawn h7 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
-0: spawn h8 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
-0: spawn h9 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
-0: spawn h10 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
-0: spawn h11 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
-0: spawn h12 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1900
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1900
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1900
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1900
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1960
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1960
+0: spawn h7 p2 SovietAntiVehicleVehicleTech1 at 1720 1960
+0: spawn h8 p2 SovietAntiVehicleVehicleTech1 at 1780 1960
+0: spawn h9 p2 SovietAntiVehicleVehicleTech1 at 1600 2020
+0: spawn h10 p2 SovietAntiVehicleVehicleTech1 at 1660 2020
+0: spawn h11 p2 SovietAntiVehicleVehicleTech1 at 1720 2020
+0: spawn h12 p2 SovietAntiVehicleVehicleTech1 at 1780 2020
 0: spawn g1 p3 AlliedAntiVehicleVehicleTech1 at 3540 1480 facing 180
 0: spawn g2 p3 AlliedAntiVehicleVehicleTech1 at 3540 1540 facing 180
 0: spawn g3 p3 AlliedAntiVehicleVehicleTech1 at 3540 1600 facing 180
@@ -39,9 +42,16 @@ faction: Soviet Allies
 0: spawn k5 p3 AlliedAntiInfantryInfantry at 3400 1600 facing 180
 0: spawn k6 p3 AlliedAntiInfantryInfantry at 3400 1640 facing 180
 every 600: report h1 g1 g2 k2
-5100: ifr4new GGC_RA3_AI_MICRO_COMBAT_OLD ifr4new GGC_RA3_AI_MICRO_ADVANTAGE_OLD expect k2 healthpct = 100
-5100: ifr4old GGC_RA3_AI_MICRO_COMBAT_OLD ifr4new GGC_RA3_AI_MICRO_ADVANTAGE_OLD expect k2 healthpct < 50
-5300: expect h1 teamseen CLEANUP
-5300: ifr4new GGC_RA3_AI_MICRO_CLEANUP_OLD ifr4new GGC_RA3_AI_MICRO_COMBAT_OLD expect g1 dead
-5300: ifr4old GGC_RA3_AI_MICRO_CLEANUP_OLD ifr4new GGC_RA3_AI_MICRO_COMBAT_OLD expect g1 alive
-5310: quit
+3600: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamnotseen COMBAT
+3900: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate COMBAT
+3900: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamseen CLEANUP
+4300: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k4 gone
+4300: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect g2 gone
+4300: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect g1 healthpct = 100
+4460: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect g1 gone
+4900: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect h1 teamnotseen CLEANUP
+5080: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect h1 teamseen CLEANUP
+5380: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect g2 gone
+5380: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect g1 alive
+5540: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect g1 gone
+5550: quit

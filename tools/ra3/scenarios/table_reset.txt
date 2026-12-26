@@ -21,9 +21,13 @@ messages: on
 every 15: report m m2
 # called off half-way: the table stops where it got to, either way
 130: expect rf tableskew > 45
-# m2's turns: from the base (new), from the 54 (as before)
-300: ifr4new GGC_RA3_TABLE_RESET_OLD expect rf tableskew < 1
-300: ifr4old GGC_RA3_TABLE_RESET_OLD expect rf tableskew > 45
-450: ifr4new GGC_RA3_TABLE_RESET_OLD expect rf tableskew < 1
-450: ifr4old GGC_RA3_TABLE_RESET_OLD expect rf tableskew > 45
-451: quit
+# (the user, 12-26: the table does not go back as the miner drives off) nothing sets it while nobody unloads here: 7B1790 has two callers, the unloading
+# (7F3AD0) and an ore node's delivery, which has the node's own table (81F620), E1. m2 comes at 505: from the base again at its first step
+300: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect rf tableskew > 45
+450: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect rf tableskew > 45
+510: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect rf tableskew < 30
+600: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect rf tableskew < 1
+# the old dock: m2's turns from the base, or (TABLE_RESET_OLD) from the 54
+600: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_TABLE_RESET_OLD expect rf tableskew < 1
+600: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_TABLE_RESET_OLD expect rf tableskew > 45
+601: quit

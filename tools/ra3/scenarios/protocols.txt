@@ -72,7 +72,9 @@ faction: Soviet Japan
 701: expect threat = 12800
 # (R11.5 (6): it goes down once a second, on the game's whole seconds, not the scenario's: a little earlier here, before
 # the third time at 15 frames a second)
-760: expect threat = 12500
+# (846CC0, E1) once more than 15 frames have gone since the last time: every 16 frames, by a clock of its own (752, 768 ... here)
+760: ifr4new GGC_RA3_REDALERT_STEPS_OLD expect threat = 12650
+760: ifr4old GGC_RA3_REDALERT_STEPS_OLD expect threat = 12500
 760: expect threatlevel = 1
 800: expect threatlevel = 0
 800: expect threat = 12350
@@ -92,6 +94,9 @@ faction: Soviet Japan
 1205: et health 1
 1206: gt fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon et
 1215: expect et dead
-1215: expect threat = 750
-1215: expect threat enemy = 3000
+# (846CC0: one time of the decay, 50 in the yellow, falls between)
+1215: ifr4new GGC_RA3_REDALERT_STEPS_OLD expect threat = 700
+1215: ifr4new GGC_RA3_REDALERT_STEPS_OLD expect threat enemy = 2950
+1215: ifr4old GGC_RA3_REDALERT_STEPS_OLD expect threat = 750
+1215: ifr4old GGC_RA3_REDALERT_STEPS_OLD expect threat enemy = 3000
 1250: quit

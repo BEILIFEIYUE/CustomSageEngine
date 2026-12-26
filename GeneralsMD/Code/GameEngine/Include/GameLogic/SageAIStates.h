@@ -307,6 +307,38 @@ protected:
 EMPTY_DTOR(SageAIMoveAwayFromRepulsorsState)
 
 //-----------------------------------------------------------------------------------------------------------
+/// 19 AIMoveAwayPanicState (vtable C55BC0: enter 818160, update 808E00, cleanup 808DA0, compute path 7F0860): away from the machine's goal object
+class SageAIMoveAwayPanicState : public SageAIMoveAwayFromRepulsorsState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIMoveAwayPanicState, "SageAIMoveAwayPanicState")
+public:
+	SageAIMoveAwayPanicState( StateMachine *machine ) : SageAIMoveAwayFromRepulsorsState( machine ) { }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override { return updateAway112(); }
+	virtual void onExit( StateExitType status ) override;
+};
+EMPTY_DTOR(SageAIMoveAwayPanicState)
+
+//-----------------------------------------------------------------------------------------------------------
+/// 20 AIFearState (vtable C55CA8: enter 834C30, update 808EA0, cleanup 809020): a cell farther from it, then it stands and looks at it for a while
+class SageAIFearState : public SageAIMoveAwayFromRepulsorsState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SageAIFearState, "SageAIFearState")
+public:
+	SageAIFearState( StateMachine *machine ) : SageAIMoveAwayFromRepulsorsState( machine ) { }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+protected:
+	virtual void xfer( Xfer *xfer ) override;
+
+private:
+	Bool m_stands = FALSE;		///< (+88)
+	UnsignedInt m_until = 0;	///< (+92)
+};
+EMPTY_DTOR(SageAIFearState)
+
+//-----------------------------------------------------------------------------------------------------------
 /// 39 AIPickUpCrateState (vtable C56180: enter 7F09A0, update 81A070, cleanup 808C60, compute path 7F09E0)
 class SageAIPickUpCrateState : public SageAIInternalMoveToState
 {

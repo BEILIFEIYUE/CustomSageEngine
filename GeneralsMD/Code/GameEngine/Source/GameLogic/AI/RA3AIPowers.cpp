@@ -964,11 +964,12 @@ void RA3AIPlayer::ra3EnemyTable( Bool first )
 //--- the player's powers (AISpecialPowerManager, 8B8ED0, each second: 8C34E0)
 //-------------------------------------------------------------------------------------------------
 
-/// GGC_RA3_AI_PLAYER_POWERS_OLD=1, and the other games: RA3AIPowersOld.inl
+/// GGC_RA3_AI_PLAYER_POWERS_OLD=1, one of the switches that RA3AIPowersOld.inl alone still tells apart at 1, and the other games: that file's
 Bool RA3AIPlayer::playerPowersAsOriginal()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_PLAYER_POWERS_OLD");
-	return tacticsAsOriginal() && !(old != nullptr && old[0] == '1');
+	return tacticsAsOriginal() && !(old != nullptr && old[0] == '1') && magsatNew() && magsatSteerNew() && maxUpdatablesNew() && updatableLifeNew() &&
+		updatableBeatNew() && sweepPairNew() && pairShuffleNew() && pairOrderNew() && RA3Orders::aiSweepTwoPointOn();
 }
 
 /// (9946B0) how far off its edge is, on the map

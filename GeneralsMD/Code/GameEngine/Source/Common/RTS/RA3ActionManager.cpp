@@ -74,22 +74,16 @@ static Bool hasKind( const Object *obj, const char *kind )
 	return bit >= 0 && t.hasKindOf() && t.hasKindOfBit( bit );
 }
 
-/// the nano swarm hive an object belongs to: one its Filter takes (7A0900: men, vehicles, buildings, nothing in the air), where it stands
-static const Object *hiveOf( const Object *obj )
-{
-	return RA3EncloseUpdate::encloses( obj ) ? RA3EncloseUpdate::domeAt( *obj->getPosition() ) : nullptr;
-}
-
-/// 6E24C0: the two do not belong to the same one, or one to none
+/// 6E24C0: the two do not belong to the same nano swarm hive, or one to none
 static Bool inOtherHive( const Object *a, const Object *b )
 {
-	return hiveOf( a ) != hiveOf( b );
+	return RA3EncloseUpdate::inOtherZone( a, b );
 }
 
 /// 7D1670: the place (whatever is there, also what flies over it) is not in the one it belongs to
 static Bool isPlaceInOtherHive( const Object *obj, const Coord3D &place )
 {
-	return hiveOf( obj ) != RA3EncloseUpdate::domeAt( place );
+	return RA3EncloseUpdate::isPlaceBarred( obj, place );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -397,7 +391,8 @@ CanAttackResult RA3ActionManager::getCanRidersAttack( const Object *obj, const O
 	return answer;
 }
 
-/// (83AEE0, E1) one who is PARALYZED: not without force, whoever tells him. GGC_RA3_PARALYZED_FORCED_OLD=1: not when his player tells him
+/// (83AEE0, E1: its fourth argument 0, or 16 for one asked for what he is in) one who is PARALYZED: no new attack without force, whoever tells him; the
+/// one he is at goes on. GGC_RA3_PARALYZED_GOING_OLD=1: not that either. GGC_RA3_PARALYZED_FORCED_OLD=1: not when his player tells him
 static Bool isTooStiff( const Object *obj, CommandSourceType commandSource, AbleToAttackType attackType )
 {
 	if( !obj->isDisabledByType( DISABLED_PARALYZED ) )
@@ -405,7 +400,8 @@ static Bool isTooStiff( const Object *obj, CommandSourceType commandSource, Able
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PARALYZED_FORCED_OLD");
 	if( Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) )
 		return commandSource == CMD_FROM_PLAYER;
-	return attackType != ATTACK_NEW_TARGET_FORCED && attackType != ATTACK_CONTINUED_TARGET_FORCED;
+	const char *goingOld = GGC_LOGIC_ENV("GGC_RA3_PARALYZED_GOING_OLD");
+	return attackType == ATTACK_NEW_TARGET || (goingOld != nullptr && goingOld[0] == '1' && attackType != ATTACK_NEW_TARGET_FORCED && attackType != ATTACK_CONTINUED_TARGET_FORCED);
 }
 
 /// 83AEE0 (E1): neither dead, it may attack (746380); a PARALYZED one only by force; the target there. Those in it

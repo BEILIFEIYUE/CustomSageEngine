@@ -1047,6 +1047,8 @@
 { "SageAIMoveOutOfTheWayState", 600, 32 },
 { "SageAIMoveAndTightenState", 600, 32 },
 { "SageAIMoveAwayFromRepulsorsState", 600, 32 },
+{ "SageAIMoveAwayPanicState", 600, 32 },
+{ "SageAIFearState", 600, 32 },
 { "SageAIPickUpCrateState", 4096, 32 },
 { "SageAIAttackMoveToState", 600, 32 },
 { "SageAIFollowWaypointPathState", 1200, 32 },

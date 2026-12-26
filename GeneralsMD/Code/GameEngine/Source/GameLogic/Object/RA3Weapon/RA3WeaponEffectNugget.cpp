@@ -322,6 +322,11 @@ Bool RA3WeaponEffectNugget::landsOwn()
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
+Bool RA3WeaponEffectNugget::givesWordBack()
+{
+	return Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_VICTIM_WORD_OLD"));
+}
+
 Bool RA3WeaponEffectNugget::keepsWord()
 {
 	return landsOwn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REQUEST_VICTIM_OLD")) && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_WORD_OLD"));
@@ -1272,6 +1277,13 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 	}
 	// (7BE8D0) its query passes over who the request names, and the shooter without SELF, and a bridge's part without RadiusAffectsBridges
 	const ObjectID passedOver = primaryVictim == nullptr && hit.victimWord != nullptr ? *hit.victimWord : INVALID_ID;
+	struct GivenBack
+	{
+		ObjectID *word;
+		const ObjectID was;
+		~GivenBack() { if (word != nullptr) *word = was; }
+	};
+	const GivenBack givenBack = { RA3WeaponEffectNugget::givesWordBack() ? hit.victimWord : nullptr, hit.victimWord != nullptr ? *hit.victimWord : INVALID_ID };
 	const Object *const shooter = RA3WeaponEffectNugget::attackerOf(hit);
 	const Bool self = hit.weapon != nullptr && (hit.weapon->getAffectsMask() & WEAPON_AFFECTS_SELF) != 0;
 	const Real SEARCH_MARGIN = 100.0f;

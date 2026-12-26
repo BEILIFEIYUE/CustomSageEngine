@@ -12,6 +12,9 @@
 # computer's own choices (any change to them may move it).
 # (t: the logic frame; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_11, 12-26) Its units stand 700 further north: at 1600 1200 they were at the foot of a cliff (z 135, the ground round it 210), from where there is no way out, and 1.12 takes
+# for a team only those that get there (8AFE80, E1). It meets them sooner now, for it finds its weapons' data (869010, E1; GGC_RA3_AI_WEAPON_DATA_OLD) and its attack is not given up
+# at the first look (8C9290). It uses both on the soldiers in its next look after its attack has met them. GGC_RA3_AI_TEAM_MICRO_OLD=1: the old rules, at their own times.
 players: 2
 observe: on
 ai p2: hard 1SovietBalanced
@@ -27,38 +30,44 @@ faction: Soviet Allies
 9: protocol PlayerTech_Soviet_CrushPuppies enemy
 10: protocol PlayerTech_Soviet_IrradiateTarget enemy
 11: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1 enemy
-0: spawn s1 p2 SovietAntiInfantryVehicle at 1600 1200
-0: spawn s2 p2 SovietAntiInfantryVehicle at 1660 1200
-0: spawn s3 p2 SovietAntiInfantryVehicle at 1720 1200
-0: spawn s4 p2 SovietAntiInfantryVehicle at 1780 1200
-0: spawn s5 p2 SovietAntiInfantryVehicle at 1600 1260
-0: spawn s6 p2 SovietAntiInfantryVehicle at 1660 1260
-0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
-0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
-0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
-0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
-0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
-0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: spawn s1 p2 SovietAntiInfantryVehicle at 1600 1900
+0: spawn s2 p2 SovietAntiInfantryVehicle at 1660 1900
+0: spawn s3 p2 SovietAntiInfantryVehicle at 1720 1900
+0: spawn s4 p2 SovietAntiInfantryVehicle at 1780 1900
+0: spawn s5 p2 SovietAntiInfantryVehicle at 1600 1960
+0: spawn s6 p2 SovietAntiInfantryVehicle at 1660 1960
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1720 1960
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1780 1960
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1600 2020
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1660 2020
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1720 2020
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1780 2020
 0: squad ia p3 AlliedAntiInfantryInfantry 12 at 3800 1700 spacing 30
 0: squad ib p3 AlliedAntiInfantryInfantry 12 at 4300 1600 spacing 30
 0: squad ig p3 AlliedAntiVehicleVehicleTech1 4 at 4000 1400 spacing 40
-3300: expect enemyspellbook ready RA3_SpecialPower_ProductionKickbacks
-3600: ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook ready RA3_SpecialPower_ProductionKickbacks
-3600: ifr4old GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook notready RA3_SpecialPower_ProductionKickbacks
+3300: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect enemyspellbook ready RA3_SpecialPower_ProductionKickbacks
+3600: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook ready RA3_SpecialPower_ProductionKickbacks
+3600: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook notready RA3_SpecialPower_ProductionKickbacks
 # (E145 12-05, RY4: since the weapon package one's K-1 (vehicles thrown too) the fight comes sooner: both powers used at about t 2570-2580 (ready at 2550, not at 2580); the ifr4old lines: the values before, GGC_RA3_SHOCK_KINDS_OLD=1)
-5160: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
-5100: ifr4old GGC_RA3_AI_MICRO_ADVANTAGE_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
+5160: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
+5100: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_AI_MICRO_ADVANTAGE_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
 # (E152 12-05, package 8B: GGC_RA3_AI_MICRO_ADVANTAGE_OLD: the new advantage (3.8, the old worth no end) puts the team in COMBAT
 # sooner: both powers at t 2506 (2581 before); cal6 / cal7)
-5000: ifr4new GGC_RA3_AI_MICRO_ADVANTAGE_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
-5100: ifr4new GGC_RA3_AI_MICRO_ADVANTAGE_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
-5160: ifr4old GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
+5000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_MICRO_ADVANTAGE_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
+5100: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_MICRO_ADVANTAGE_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
+5160: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
 # (E145 12-04, YD21: the user 12-04, recalibrated for the yard's new timing (the yard package 27c6340eb: the computer's next main building once one has unpacked); the ifr4old lines: the values before, the switches set back): its army and its fighting come later; neither power used within t 7000 (calibration e145rc1)
-5300: ifr4old GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook notready RA3_SpecialPower_ProductionKickbacks
-5300: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook ready RA3_SpecialPower_ProductionKickbacks
-5300: ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook notready RA3_SpecialPower_ProductionKickbacks
-5300: ifr4old GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
-5300: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
-5300: ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
-5300: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+5300: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook notready RA3_SpecialPower_ProductionKickbacks
+5300: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook ready RA3_SpecialPower_ProductionKickbacks
+5300: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook notready RA3_SpecialPower_ProductionKickbacks
+5300: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
+5300: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
+5300: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
+5300: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+3300: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
+4100: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
+4130: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
+3300: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect enemyspellbook ready RA3_SpecialPower_ProductionKickbacks
+4100: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect enemyspellbook ready RA3_SpecialPower_ProductionKickbacks
+4130: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect enemyspellbook notready RA3_SpecialPower_ProductionKickbacks
 5310: quit

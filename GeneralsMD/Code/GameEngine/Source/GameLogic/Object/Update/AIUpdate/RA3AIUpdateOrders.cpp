@@ -582,7 +582,11 @@ void RA3AIUpdateInterface::ra3SearchDropped( PathfindServicesInterface *pathServ
 	Object *obj = getObject();
 	RA3Pathfinder *pf = RA3Pathfinder::get();
 	if (!m_ra3FromRequest || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_DROPPED_SEARCH_OLD") ) || !RA3Pathfinder::ra3E1R4( obj )
-		|| !pf->ra3Grid20On( obj, getLocomotorSetValidSurfaces(), TRUE ) || (m_ra3RequestedKind == RA3_ASKS_WAY && m_ra3RequestedHeldUp))
+		|| !pf->ra3Grid20On( obj, getLocomotorSetValidSurfaces(), TRUE ))
+		return;
+	// (786940, E1) held up with a path in hand it asked by 6B3360, which wants that path; held up with none, as any other.
+	// GGC_RA3_DROPPED_HELDUP_OLD=1: neither searched for
+	if (m_ra3RequestedKind == RA3_ASKS_WAY && m_ra3RequestedHeldUp && (m_ra3RequestedOnPath || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_DROPPED_HELDUP_OLD") )))
 		return;
 	const ObjectID wasMoving = pf->ra3LineMovingId();
 	const Weapon *weapon = m_ra3RequestedKind == RA3_ASKS_ATTACK ? ra3AttackWeapon() : nullptr;
@@ -1099,6 +1103,10 @@ void RA3AIUpdateInterface::friend_startingMove()
 {
 	m_ra3MoveEndKeep = FALSE;
 	m_ra3MoveEndDropped = FALSE;
+	// (76D470, E1) one that circles leaves its ring here. Its callers have their way already (8136B0); ours is called too before one that is waited for has
+	// come: then it circles on till 86 begins. GGC_RA3_RING_LEFT_AT_START_OLD=1: at its first step
+	if (m_ra3CurLocomotor != nullptr && m_path != nullptr && asRA3( GGC_LOGIC_ENV("GGC_RA3_RING_LEFT_AT_START_OLD") ))
+		m_ra3CurLocomotor->ra3HoldForget();
 	AIUpdateInterface::friend_startingMove();
 }
 
@@ -1264,7 +1272,10 @@ void RA3AIUpdateInterface::onStopOrder( CommandSourceType cmdSource )
 			}
 			RA3WeaponStatuses::set(me, "FORCE_ATTACKING", FALSE);
 			me->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_ATTACKING));
-			RA3ObjectExtension::clearWeaponFiringConditions(me);
+			// (717480 -> 6F8A20, E1: the targets, and whom a weapon aims at; a weapon's looks are its own machine's, 7C1C90) GGC_RA3_STOP_FIRE_LOOKS_OLD=1: the looks
+			// go at once, in the middle of a shot
+			if (!asRA3( GGC_LOGIC_ENV("GGC_RA3_STOP_FIRE_LOOKS_OLD") ) || !RA3Weapon::ra3MachineOn())
+				RA3ObjectExtension::clearWeaponFiringConditions(me);
 		}
 	}
 }
@@ -1292,8 +1303,8 @@ Bool RA3AIUpdateInterface::isMovingAwayFrom( Object *obj ) const
 	before AI+492); awake (+688); state 26, whose path has those in its way asked in turn (70CD00).
 	Not in this function: the original also makes the asker its goal object (vt+60).
 	GGC_RA3_WAY_INSIDE_OLD=1: what it is in is told, whatever that is. GGC_RA3_YIELD_OLD=1: ra3OldMoveAway.
-	(One that makes way for that asker already is not asked by the original: 68BCB0 takes an idle one alone, 697FE0 and 71C400 look at
-	6D9590. Ours looks here) */
+	One that makes way for that asker already begins again (E3, round 28's trace, frame 25607: five asks of one scan, all carried out): 697FE0, 71C400 and
+	the gate (77C090) look at 6D9590 themselves, 68BCB0 takes whoever is idle, and in 8 it is. GGC_RA3_WAIT_IDLE_OLD=1: it is refused here, as before */
 void RA3AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType cmdSource )
 {
 	if (unit == nullptr || isAiInDeadState() || !mayBeSent() || !isAllowedToMoveAwayFromUnit())
@@ -1302,7 +1313,7 @@ void RA3AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceT
 	if (ra3YieldOn())
 	{
 		const ObjectID askerId = unit->getID();
-		if (ra3GivingWayTo(askerId))
+		if (ra3GivingWayTo(askerId) && !asRA3(GGC_LOGIC_ENV("GGC_RA3_WAIT_IDLE_OLD")))
 			return;
 		if (getObject()->getFormationID() != NO_FORMATION_ID && m_stateMachine->aiStateTypeOf(m_stateMachine->getCurrentStateID()) == AI_IDLE)
 		{
@@ -1352,6 +1363,13 @@ void RA3AIUpdateInterface::chooseWeaponForPosition( CommandSourceType cmdSource 
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(banzaiOverrideOld != nullptr && banzaiOverrideOld[0] == '1'))
 	{
+		// (76EA80 chooses none; 7AD200 -> 79B8D0 -> 725530 as the weapon set runs, later in the frame, E1) its state asks for the reach of the one it had once
+		// more. GGC_RA3_PLACE_CHOICE_ROUND_OLD=1 (and where the slots do not run one by one): at once
+		if (asRA3( GGC_LOGIC_ENV("GGC_RA3_PLACE_CHOICE_ROUND_OLD") ) && ra3RunsSlotBySlot())
+		{
+			RA3WeaponSet::of( getObject() ).ra3ChooseForPlaceLater();
+			return;
+		}
 		getObject()->chooseBestWeaponForTarget(nullptr, PREFER_MOST_DAMAGE, cmdSource);
 	}
 
@@ -1359,11 +1377,19 @@ void RA3AIUpdateInterface::chooseWeaponForPosition( CommandSourceType cmdSource 
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (Uprising, ra3ep1_1.0.game 7FA6C4 -> 57AF80, E2) a command 0x1E as any other, a player's (source 0), remembered (its +88 is 1): refused by one that
+	* takes no orders, kept while it may not run, and what it aimed at is let go of first. GGC_RAU_LURE_ORDER_OLD=1: its state at once */
 Bool RA3AIUpdateInterface::rauGuardObject( Object *guarded )
 {
 	SageMachine *sage = dynamic_cast<SageMachine *>( getStateMachine() );
 	if ( guarded == nullptr || sage == nullptr || sage->rowFor( RA3States::GUARD_OBJECT ) == nullptr || !sage->isNative( RA3States::GUARD_OBJECT ) )
 		return FALSE;
+	if ( asRA3( GGC_LOGIC_ENV("GGC_RAU_LURE_ORDER_OLD") ) )
+	{
+		const RA3Orders::AsCommand asCommand;
+		aiGuardObject( guarded, GUARDMODE_NORMAL, CMD_FROM_PLAYER );
+		return TRUE;
+	}
 	sage->clear();
 	setLastCommandSource( CMD_FROM_PLAYER );	// (0x7FA6D8: source 0)
 	sage->setGoalObject( guarded );
@@ -1481,6 +1507,9 @@ void RA3AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSourc
 			return;
 		getStateMachine()->clear();
 		getStateMachine()->setGoalObject( obj );
+		// (796E70, E1: AI+400 and AI+1082 are 0) it is not blocked any more. GGC_RA3_ENTER_BLOCKED_OLD=1: as blocked as it was
+		if (asRA3( GGC_LOGIC_ENV("GGC_RA3_ENTER_BLOCKED_OLD") ))
+			clearBlocked();
 		setLastCommandSource( cmdSource );
 		startEntering();
 		RA3JetAIUpdate::ra3CallTransport( me, obj, cmdSource );

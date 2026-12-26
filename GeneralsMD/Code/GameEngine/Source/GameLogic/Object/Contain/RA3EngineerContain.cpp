@@ -101,6 +101,13 @@ Bool RA3EngineerContain::ra3EngineerContainExactOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7C5990, E1) EvaEventForCapture is asked for whatever the building itself says (7AEDB0). GGC_RA3_CAPTURE_EVA_OLD=1: only when it says nothing
+static Bool bothAnnounce()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CAPTURE_EVA_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** GGC_RA3_ENGINEER_OLD=1: he goes in first, and what he does comes a frame later, as before */
 Bool RA3EngineerContain::atOnceOn()
 {
@@ -197,6 +204,8 @@ void RA3EngineerContain::addToContain( Object *engineer )
 			if (RA3GarrisonContain *garrison = dynamic_cast<RA3GarrisonContain *>(contain))
 				garrison->setOriginalTeam(his);
 		tellOfCapture(engineer->getControllingPlayer(), was);
+		if (local && bothAnnounce())
+			RA3Eva::get()->playRA3(d->m_evaForCapture, engineer->getPosition());
 		SageFXList::doFXObj(d->m_fxForCapture, us, engineer);
 	}
 	TheGameLogic->destroyObject(engineer);
@@ -214,8 +223,7 @@ void RA3EngineerContain::repair( Object *engineer )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** EvaEventForCapture, to his player; (7AEDB0 -> 87C1D0 with 19, E1) voiceDefectingTowards of the building, which all data makes the same
-	* announcement: once. voiceDefectingAway (87C1D0 with 18) 7AEDB0 asks for only when there is a detection time, an engineer's has none: who else
+/** (7AEDB0 -> 87C1D0 with 19, E1) voiceDefectingTowards of the building ("hospital captured"), to his player. voiceDefectingAway (87C1D0 with 18) 7AEDB0 asks for only when there is a detection time, an engineer's has none: who else
 	* plays BuildingStolen was not found; it stays */
 void RA3EngineerContain::tellOfCapture( const Player *now, const Player *was )
 {
@@ -225,7 +233,7 @@ void RA3EngineerContain::tellOfCapture( const Player *now, const Player *was )
 		RA3Eva::get()->playRA3Of(us, "defectingAway", nullptr);
 	else if (local == now && RA3GameObjectTemplate::of(us).hasEva("defectingTowards"))
 		RA3Eva::get()->playRA3Of(us, "defectingTowards", nullptr);
-	else if (local == now)
+	else if (local == now && !bothAnnounce())
 		RA3Eva::get()->playRA3(getRA3EngineerContainModuleData()->m_evaForCapture);
 }
 

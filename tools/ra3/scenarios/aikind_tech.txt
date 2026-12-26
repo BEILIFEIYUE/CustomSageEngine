@@ -13,28 +13,32 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # RA3_AI_REPORT=<seconds>: the computer's operations and their targets.
 
+# (162_8, 12-26) The computer drew its personality, and the draws before it have changed: the one this was made with is set.
+# (162_11, 12-26) Its units stand 700 further north: at 1600 1200 they were at the foot of a cliff (z 135, the ground round it 210), from where there is no way out, and 1.12 takes
+# for a team only those that get there (8AFE80, E1). It meets them sooner now, for it finds its weapons' data (869010, E1; GGC_RA3_AI_WEAPON_DATA_OLD) and its attack is not given up
+# at the first look (8C9290). It goes for the yard and never for the derrick. Run on u25. GGC_RA3_AI_KINDOF_OLD=1 gives the same here now: this no longer tells that switch apart.
 players: 2
 observe: on
-ai p2: hard
+ai p2: hard 1SovietBalanced
 faction: Soviet Allies
-0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1200
-0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1200
-0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1200
-0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1200
-0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1260
-0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1260
-0: spawn h7 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
-0: spawn h8 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
-0: spawn h9 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
-0: spawn h10 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
-0: spawn h11 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
-0: spawn h12 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1900
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1900
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1900
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1900
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1960
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1960
+0: spawn h7 p2 SovietAntiVehicleVehicleTech1 at 1720 1960
+0: spawn h8 p2 SovietAntiVehicleVehicleTech1 at 1780 1960
+0: spawn h9 p2 SovietAntiVehicleVehicleTech1 at 1600 2020
+0: spawn h10 p2 SovietAntiVehicleVehicleTech1 at 1660 2020
+0: spawn h11 p2 SovietAntiVehicleVehicleTech1 at 1720 2020
+0: spawn h12 p2 SovietAntiVehicleVehicleTech1 at 1780 2020
 0: spawn tb p3 OilDerrick at 2500 600 facing 0
 0: find yd AlliedConstructionYard at 5484 1276
 every 300: report h12 tb yd
-6000: ifr4new GGC_RA3_AI_KINDOF_OLD expect yd healthpct < 100
-6000: ifr4old GGC_RA3_AI_KINDOF_OLD expect yd healthpct = 100
-7200: ifr4new GGC_RA3_AI_KINDOF_OLD expect yd dead
-7200: ifr4old GGC_RA3_AI_KINDOF_OLD expect yd alive
-7200: expect tb healthpct = 100
-7210: quit
+4800: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect yd healthpct = 100
+6000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect yd healthpct < 50
+6000: expect tb healthpct = 100
+5400: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect yd healthpct = 100
+6000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect yd healthpct < 80
+6010: quit

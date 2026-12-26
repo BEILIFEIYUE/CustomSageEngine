@@ -10,29 +10,45 @@
 # (t: the logic frame, as RA3_AI_REPORT and report print it; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # RA3_AI_REPORT=<seconds>: the computer's operations and its teams' micromanager states; GGC_DIAG_AIMICRO=1: each team's update.
+# (162_11, 12-26) Its units stand 700 further north: at 1600 1200 they were at the foot of a cliff (z 135, the ground round it 210), from where there is no way out, and 1.12 takes
+# for a team only those that get there (8AFE80, E1). It meets them sooner now, for it finds its weapons' data (869010, E1; GGC_RA3_AI_WEAPON_DATA_OLD) and its attack is not given up
+# at the first look (8C9290). The state a team was in is asked with teamseen, which its tactic keeps. GGC_RA3_AI_TEAM_MICRO_OLD=1: the lines of the old rules, at their own times.
+# GGC_RA3_AI_TEAM_MICRO_OLD=1: the old rules, from the old place, at their own times.
 players: 2
 observe: on
 ai p2: hard 1SovietBalanced
 faction: Soviet Allies
-0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1200
-0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1200
-0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1200
-0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1200
-0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1260
-0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1260
+0: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1900
+0: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1200
+0: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1900
+0: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1200
+0: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1900
+0: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1200
+0: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1900
+0: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1200
+0: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1960
+0: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1260
+0: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1960
+0: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1260
 0: spawn tc p3 OilDerrick at 3800 1700 facing 0
 1: tc damage 1050 UNRESISTABLE
 every 600: report h1 tc
-4980: ifr4new GGC_RA3_AI_MICRO_QUERY_OLD expect h3 teamseen OPEN_TARGET
-4980: ifr4old GGC_RA3_AI_MICRO_QUERY_OLD expect h3 teamnotseen OPEN_TARGET
+4980: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_MICRO_QUERY_OLD expect h3 teamseen OPEN_TARGET
+4980: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_AI_MICRO_QUERY_OLD expect h3 teamnotseen OPEN_TARGET
 # (E169 12-06, the start power package GGC_RA3_START_YARD_POWER_OLD; the coordinator 12-06 (ii)) the start construction yard's
 # power counted once, as the original (50, not 100): the computer builds its power plants at other times, its teams change. The
 # team that opens and strikes the derrick is h3's (open by t 2500, strike by t 2525, as before); h1's is another one, striking
 # by t 3150 now (=1: t 2975; e169cpw). The new way checks h3's team at t 3000; the start power's old way (=1) h1's as before.
-6000: ifr4old GGC_RA3_START_YARD_POWER_OLD ifr4new GGC_RA3_AI_MICRO_ALPHA_OLD expect h1 teamseen ALPHA_STRIKE
-6000: ifr4old GGC_RA3_START_YARD_POWER_OLD ifr4old GGC_RA3_AI_MICRO_ALPHA_OLD expect h1 teamnotseen ALPHA_STRIKE
-6000: ifr4old GGC_RA3_START_YARD_POWER_OLD expect h1 teamseen OPEN_TARGET
-6000: ifr4new GGC_RA3_START_YARD_POWER_OLD ifr4new GGC_RA3_AI_MICRO_ALPHA_OLD expect h3 teamseen ALPHA_STRIKE
-6000: ifr4new GGC_RA3_START_YARD_POWER_OLD ifr4old GGC_RA3_AI_MICRO_ALPHA_OLD expect h3 teamnotseen ALPHA_STRIKE
-6000: ifr4new GGC_RA3_START_YARD_POWER_OLD expect h3 teamseen OPEN_TARGET
+6000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_START_YARD_POWER_OLD ifr4new GGC_RA3_AI_MICRO_ALPHA_OLD expect h1 teamseen ALPHA_STRIKE
+6000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_START_YARD_POWER_OLD ifr4old GGC_RA3_AI_MICRO_ALPHA_OLD expect h1 teamnotseen ALPHA_STRIKE
+6000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_START_YARD_POWER_OLD expect h1 teamseen OPEN_TARGET
+6000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_START_YARD_POWER_OLD ifr4new GGC_RA3_AI_MICRO_ALPHA_OLD expect h3 teamseen ALPHA_STRIKE
+6000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_START_YARD_POWER_OLD ifr4old GGC_RA3_AI_MICRO_ALPHA_OLD expect h3 teamnotseen ALPHA_STRIKE
+6000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_START_YARD_POWER_OLD expect h3 teamseen OPEN_TARGET
+4100: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 teamnotseen OPEN_TARGET
+4290: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 teamseen OPEN_TARGET
+4290: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 teamnotseen ALPHA_STRIKE
+4400: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 teamseen ALPHA_STRIKE
+4400: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect tc healthpct < 30
+4500: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect tc gone
 6010: quit

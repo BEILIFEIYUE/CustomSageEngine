@@ -33,6 +33,16 @@ CommandXlatExtension::ContextOrder at( const Drawable *draw, const Coord3D *pos,
 
 void giveRallyPoint( const Coord3D *pos, const Object *under );
 
+/// the attack on the building under the mouse that is gone and still seen in the fog: its cursor's hint, or the order and the voice
+GameMessage::Type orderRemembered( CommandTranslator::CommandEvaluateType type );
+/// what the entering of it would be, for its cursor. FALSE: there is none under the mouse
+struct RememberedEntry
+{
+	Int effect = -1;			///< what all of the selected spies would do there (RA3InfiltratorContainModuleData's), or -1
+	Bool isContested = FALSE;	///< an enemy's GARRISON, and one selected that CAN_CONTEST_GARRISON
+};
+Bool rememberedEntry( RememberedEntry &entry );
+
 /// GGC_RA3_GUEST_ORDERS_OLD=1: FALSE. One of the local player's in an ally's GARRISON that is selected (A8D0D0)
 Bool commandsGuests();
 

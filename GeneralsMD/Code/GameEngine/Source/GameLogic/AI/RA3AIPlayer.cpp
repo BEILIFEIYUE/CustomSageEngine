@@ -459,6 +459,7 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 		m_buildStarted = FALSE;
 		m_useRepairs = FALSE;
 	}
+	forgetRates();		// (another game, or one loaded)
 	// (R8.8) the ones there are (RA3AI::noticePower tells them of the powers used)
 	livePlayers().push_back(this);
 }

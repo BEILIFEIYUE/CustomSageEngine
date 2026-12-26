@@ -20,6 +20,8 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameLogic/RA3Commands.h"
+#include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include "Common/BuildAssistant.h"
 #include "Common/LogicSwitch.h"
@@ -58,6 +60,7 @@ namespace
 {
 
 void (*g_log)(const char *text) = nullptr;
+UnsignedInt s_refusals = 0;
 Int g_sender = -1;   // (test9) setSender: the player index messages are posted for (-1: the local player)
 
 /// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 CANCEL_ABILITY_CMD; R51-18 = R51B-63 / -64, r51_result_B-cont2 18-2 (b): 510's
@@ -90,6 +93,7 @@ void ra3CancelForPress(Object *o)
 /// a command not carried out, and why
 void refused(const GameMessage *msg, const char *what, const char *why)
 {
+	++s_refusals;
 	char text[256];
 	snprintf(text, sizeof(text), "%s %s refused: %s", msg->getCommandAsString(), what, why);
 	DEBUG_LOG(("RA3Commands: %s", text));
@@ -160,6 +164,11 @@ Int upgradeKeyOf(const RA3UpgradeTemplate *u)
 void RA3Commands::setLog(void (*log)(const char *text))
 {
 	g_log = log;
+}
+
+UnsignedInt RA3Commands::refusals()
+{
+	return s_refusals;
 }
 
 void RA3Commands::setSender(Int playerIndex)
@@ -293,14 +302,14 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 				break;
 			}
 			// Retail RA3 1.12 IDA:
-			// - BuildButton::onLeftClick (0x00AB72A0 -> 0x00ABFCF0 -> 0x00ABBB10(this, 1) -> 0x00AB75D0 msg 517):
-			//   1) 0x00AB4BA0 checks if any entry of `t` is on hold; if so, calls 0x00AB75D0(this, 0) -> 0x00757C10 -> 0x00757AD0
-			//      (unholds paused entries and queues 0 extra units).
-			//   2) If t->isKindOf(KINDOF_STRUCTURE) ((+216 & 0x800000) != 0), forces batch flag a2 = 0 (count = 1).
-			//   3) ProductionUpdate::queueProduction (0x006DA800) loops up to QuantityModifier (+8 = 5) while canQueueCreateUnit
-			//      (0x00771E30) / BuildAssistant::canMakeUnit (MaxSimultaneousOfType, pad capacity, MaxQueueEntries) succeeds.
+			// - the button (0x00ABBB10, 0x00AB75D0, message 517): one of it on hold: not five; nor of a UNIQUE_UNIT (KindOf 215, +216 & 0x800000: the
+			//   commandos, the super weapons).
+			// - 4F23E0's 517: those on hold go on (0x00757C10 -> 0x00757AD0), and nothing is queued then; else 0x00723F50: may it be made (0x006F48F0: the
+			//   queue, the places, MaxSimultaneousOfType), once; then five or one, till the queue or the places are full.
+			//   (Asked for each here: only the UNIQUE_UNITs have a MaxSimultaneousOfType, so it comes to the same)
 			const char *shiftOldEnv = GGC_LOGIC_ENV("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD");
-			if ((shiftOldEnv != nullptr && shiftOldEnv[0] == '1') || t->isKindOf(KINDOF_STRUCTURE))
+			static const Int s_unique = RA3GameObjectTemplate::kindOfBit("UNIQUE_UNIT");
+			if ((shiftOldEnv != nullptr && shiftOldEnv[0] == '1') || t->isKindOf(KINDOF_STRUCTURE) || RA3GameObjectTemplate::of(t).hasKindOfBit(s_unique))
 			{
 				if (count > 1)
 					count = 1;
@@ -333,8 +342,9 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 		}
 		case GameMessage::MSG_RA3_CANCEL_PRODUCE:
 		{
-			// Retail RA3 1.12 BuildButton::onRightClick (0x00AB7310 -> 0x00ABBA00 -> 0x00AB7570(this, 1) -> 0x006DA780):
-			// Shift+Right-click cancels up to QuantityModifier (5) queued entries of `t` from the tail.
+			// (4F23E0's 518 -> 6DA800, 6DA780, E1) a right click with SHIFT (its flag, here a count above 1) is a right click first: all of them that go on
+			// are held, and nothing is taken off; none left to hold: all of them go, from the last (as many as MaxQueueEntries, the module data's +8, not
+			// five). GGC_RA3_SHIFT_CANCEL_ALL_OLD=1: up to that count at once
 			const ThingTemplate *t = templateArg(msg, 1);
 			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
 			Int count = msg->getArgumentCount() >= 3 ? msg->getArgument(2)->integer : 1;
@@ -346,6 +356,20 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			{
 				why = !pu ? "not a factory" : "no such object";
 				break;
+			}
+			const char *allOld = GGC_LOGIC_ENV("GGC_RA3_SHIFT_CANCEL_ALL_OLD");
+			if (count > 1 && Sage::isRedAlert3Family() && RA3ProductionUpdate::holdByType() && !(allOld != nullptr && allOld[0] == '1'))
+			{
+				Bool goesOn = FALSE;
+				for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
+					goesOn = goesOn || (e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject()->isEquivalentTo(t)
+						&& !RA3ProductionUpdate::isEntryOnHold(e) && e->getPercentComplete() < 100.0f);
+				if (goesOn)
+				{
+					why = RA3ProductionUpdate::hold(pu, t, nullptr, TRUE);
+					break;
+				}
+				count = 99;
 			}
 			Int cancelled = 0;
 			for (Int k = 0; k < count && k < 99; ++k)
@@ -407,7 +431,10 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 		{
 			RA3RepairUpdate *ru = RA3RepairUpdate::of(o);
 			what = nameOf(o->getTemplate());
-			why = !ru ? "it cannot repair itself" : ru->toggle(player);
+			// (4F23E0's 552 and 553, E1: 789CA0 only begins it, 758090 only ends it) what was meant when it was clicked: a second click that comes before
+			// the first is carried out does not undo it
+			const Bool ends = msg->getArgumentCount() > 1 && msg->getArgument(1)->boolean;
+			why = !ru ? "it cannot repair itself" : msg->getArgumentCount() > 1 && ends != ru->isRepairing() ? "it is so already" : ru->toggle(player);
 			break;
 		}
 		case GameMessage::MSG_RA3_POWER:
@@ -502,7 +529,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			Coord3D at = msg->getArgument(1)->location;
 			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
 			what = nameOf(o->getTemplate());
-			// (4F23E0's 514, 4D84C0) the order is on the building itself: it has no rally point any more
+			// (4F23E0's 514: 4F2C06 to 4F2C17, E2) the order is on the building itself
 			const Bool onItself = msg->getArgumentCount() > 2 && msg->getArgument(2)->objectID == o->getID();
 			if (msg->getArgumentCount() > 3 && msg->getArgument(3)->boolean)
 			{
@@ -512,10 +539,20 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 						other->getObjectExitInterface()->setRallyPoint(&at);
 				break;
 			}
+			// (4D84D0 to 4D84DC, E2) on itself only an AIRFIELD (its template's +196 bit 4: KindOf 36) forgets its place (6E3C70); any other building goes on
+			// with the one it has. GGC_RA3_RALLY_SELF_OLD=1: whoever sends out what it made one by one forgets it, an airfield does not
+			static const Int s_airfield = RA3GameObjectTemplate::kindOfBit("AIRFIELD");
+			const char *selfOld = GGC_LOGIC_ENV("GGC_RA3_RALLY_SELF_OLD");
+			const Bool selfNew = Sage::isRedAlert3Family() && !(selfOld != nullptr && selfOld[0] == '1');
 			if (!exit)
 				why = "it has no exit";
 			else if (!onItself)
 				exit->setRallyPoint(&at);
+			else if (selfNew)
+			{
+				if (RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(s_airfield) && dynamic_cast<RA3ParkingPlaceBehavior *>(exit) != nullptr)
+					exit->setRallyPoint(nullptr);
+			}
 			else if (dynamic_cast<RA3QueueProductionExitUpdate *>(exit) != nullptr)
 				exit->setRallyPoint(nullptr);
 			else
@@ -637,7 +674,14 @@ Bool RA3Commands::repairsAllies()
 void RA3Commands::postRepair(const Object *building)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_REPAIR))
+	{
 		m->appendObjectIDArgument(idOf(building));
+		// (A86080, E2: 553, not 552, for one that is being repaired) GGC_RA3_REPAIR_MEANT_OLD=1: the other way round, whatever it does by then
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_REPAIR_MEANT_OLD");
+		const RA3RepairUpdate *repair = building != nullptr ? RA3RepairUpdate::of(building) : nullptr;
+		if (repair != nullptr && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+			m->appendBooleanArgument(repair->isRepairing());
+	}
 }
 
 void RA3Commands::postStance(const std::vector<const Object *> &objects, Int stance)

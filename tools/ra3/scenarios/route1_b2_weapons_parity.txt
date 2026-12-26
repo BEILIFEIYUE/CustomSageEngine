@@ -16,6 +16,10 @@
 #     inform splash bystander ts_byst or ground-fire bystander ts_gnd in d (both informed in o via primaryDamageRadius stand-in), and
 #     flies cleanly over cliff slope to detonate with GroundHitFX and destroy ts_hit.
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+# (164, 12-26) The Tesla Nova is 5 s, not 3: UnpackTime 1 s, then what fires it freezes its unit for FreezeAfterTriggerDuration 2 s (7BBFD0: +128, disabled 8,
+# TEMPORARILY_BUSY), under which the ability's module is not updated (DisabledTypesToProcess, HELD by default: 6F61B0), then PackTime 2 s: t 2 to 75 instead of 47.
+# Only then may the turret look (7FE520: not while 73 is on): ev_sr is hit about 100, not 60. What is asked is as it was, later.
+# GGC_RA3_ABILITY_MACHINE_OLD=1: it packs up while it is frozen.
 timebase: 15
 messages: on
 0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
@@ -54,7 +58,7 @@ messages: on
 2: v4_a stop
 2: v4_g stop
 
-# Group 1a: Stingray triggers 3s Tesla Nova at f2 (15f unpack + 30f pack = f3..48); spawn ev_sr at f20 during PackTime (status 73 active)
+# Group 1a: Stingray triggers Tesla Nova at f2 (15f unpack + 30f pack = f3..48, and 2 s more in which it is disabled, 7BBFD0, E1: 5 s in all); spawn ev_sr at f20 during PackTime (status 73 active)
 2: sr_neg ability RA3_SpecialPower_TeslaNova
 12: ifr4new GGC_RA3_TURRET_ABILITY_ACTIVE_OLD expect sr_neg status SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING
 12: ifr4old GGC_RA3_TURRET_ABILITY_ACTIVE_OLD expect sr_neg nostatus SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING
@@ -62,7 +66,9 @@ messages: on
 20: ev_sr stance HOLD_FIRE
 32: expect sr_neg turret1target = 0
 32: expect ev_sr healthpct = 100
-68: expect ev_sr healthpct < 100
+68: ifr4old GGC_RA3_ABILITY_MACHINE_OLD expect ev_sr healthpct < 100
+90: ifr4new GGC_RA3_ABILITY_MACHINE_OLD expect ev_sr healthpct = 100
+97: expect ev_sr healthpct < 100
 # Group 1b: Aircraft Carrier triggers Blackout EMP at f15 (f16..46) and retains turret1target + launches >= 2 SkyKnight drones while status 73 is active
 15: cv ability RA3_SpecialPower_TriggerEMPCruiseMissle pp_cv2
 25: ifr4new GGC_RA3_TURRET_ABILITY_ACTIVE_OLD expect cv status SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING

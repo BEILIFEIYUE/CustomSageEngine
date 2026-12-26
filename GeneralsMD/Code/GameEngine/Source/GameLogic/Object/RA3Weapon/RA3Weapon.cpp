@@ -353,6 +353,11 @@ Object *RA3Weapon::ra3SlotVictim() const
 	return m_ra3SetKind == 1 ? TheGameLogic->findObjectByID(m_ra3SetID) : nullptr;
 }
 
+/*static*/ Bool RA3Weapon::ra3EachSlotNoted()
+{
+	return ra3ReacquireOrderOn() && ra3TargetLatchOn() && RA3WeaponSet::ra3EverySlotOn();
+}
+
 /*static*/ void RA3Weapon::ra3ReacquireStep( Object *owner )
 {
 	if (owner == nullptr || !ra3ReacquireOrderOn() || owner->isEffectivelyDead() || OpenCNCRules::ruleSetOf(owner) != OpenCNCRules::RULESET_RA3)

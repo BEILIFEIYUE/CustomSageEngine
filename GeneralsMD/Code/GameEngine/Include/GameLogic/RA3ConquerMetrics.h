@@ -68,6 +68,8 @@ public:
 	/// over the time mine take to destroy them. They cannot harm mine: above; mine cannot harm them: below
 	static Bool advantage(const Army &mine, const Army &theirs, Real value, Bool above);
 
+	/// the hash of its name in the data, by which the original orders the kinds
+	static UnsignedInt numberOf(const ThingTemplate *kind);
 	/// (7E3720) the surfaces of all the locomotors of all its locomotor sets
 	static UnsignedInt locomotorSurfaces(const ThingTemplate *kind);
 	/// (6F9680) a weapon's shots a second, by the means of its times

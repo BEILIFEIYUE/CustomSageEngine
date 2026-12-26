@@ -23,6 +23,7 @@
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameClient/RA3ContextOrders.h"
 #include "GameClient/RA3InGameUI.h"
 #include "GameClient/RA3MouseCursors.h"
 #include "GameClient/RA3TacticalUIData.h"
@@ -1770,6 +1771,20 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 			outCursor = cursorOf(cursor.first, cursor.second);
 			return true;
 		}
+	}
+
+	// (B10E60 of a picture in the fog whose building is gone)
+	RA3ContextOrders::RememberedEntry entry;
+	if (targetObj == nullptr && hintType == GameMessage::MSG_ENTER_HINT && orderCursorsAsOriginal() && RA3ContextOrders::rememberedEntry(entry))
+	{
+		const auto effect = g_ui.cmdEnter.infiltratorByEffect.find(entry.effect);
+		if (entry.effect != -1 && effect != g_ui.cmdEnter.infiltratorByEffect.end())
+			outCursor = cursorOf(effect->second, Mouse::ENTER_AGGRESSIVELY);
+		else if (entry.isContested)
+			outCursor = cursorOf(g_ui.cmdEnter.contestCursor, (Mouse::MouseCursor)RA3Cursor::CLEAR_GARRISON);
+		else
+			outCursor = cursorOf(g_ui.cmdEnter.defaultCursor, Mouse::ENTER_FRIENDLY);
+		return true;
 	}
 
 	// 1. Attack / ForceAttack family (0xB107E0)

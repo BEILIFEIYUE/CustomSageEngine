@@ -314,6 +314,8 @@ public:
 	/// (E222, R50-28 (2): the cache is the slot's, its weapons kept across the weapon sets) the cache read / put: WeaponSet::updateWeaponSet
 	/// carries it to the new weapons
 	void ra3GetSetCache( Int &kind, ObjectID &id, Coord3D &pos ) const { kind = m_ra3SetKind; id = m_ra3SetID; pos = m_ra3SetPos; }
+	Bool ra3HadTarget() const { return m_ra3SetKind != 0; }	///< (+0x5C, 75A070) at its weapon set's last update
+	static Bool ra3EachSlotNoted();													///< that is kept for every slot
 	void ra3PutSetCache( Int kind, ObjectID id, const Coord3D &pos ) { m_ra3SetKind = kind; m_ra3SetID = id; if (kind == 2) m_ra3SetPos = pos; }
 	/// (+64: 6FE7D0, 6E0280; E1) the last place it was given to shoot at; -1 -1 -1: never one
 	const Coord3D &ra3LastPlace() const { return m_ra3SetPos; }

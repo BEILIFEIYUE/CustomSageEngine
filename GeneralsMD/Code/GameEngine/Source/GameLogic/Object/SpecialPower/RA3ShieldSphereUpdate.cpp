@@ -577,15 +577,17 @@ Coord3D RA3ShieldSphereUpdate::ra3Middle() const
 
 //-------------------------------------------------------------------------------------------------
 /** (R44C-7: 7731D0, E1 + E2) the ones within its radius now (from its owner's position, 2D; its ObjectFilter; not a PROJECTILE): a new
-	one gets it as a protector (IN_SHIELD_SPHERE), one not seen this time is let go. STAND-IN: our partition's order */
+	one gets it as a protector (IN_SHIELD_SPHERE), one not seen this time is let go. In whatever order: each has its own list of protectors */
 //-------------------------------------------------------------------------------------------------
 void RA3ShieldSphereUpdate::ra3Scan()
 {
 	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
-	// (Uprising 0x785420, as 7731D0: round the place, its owner too. Red Alert 3's own shields here still leave the owner out)
-	SimpleObjectIterator *iter = isYurikoReflectShield()
+	// (7731D0, Uprising 0x785420; E1) round the place, and no one is left out: its owner too, whose shield takes what the shots it stops do to him
+	// (742A60, 73EAE0). GGC_RA3_SHIELD_BLAST_OLD=1: Red Alert 3's leaves its owner out, as before
+	const char *blastOld = GGC_LOGIC_ENV("GGC_RA3_SHIELD_BLAST_OLD");
+	SimpleObjectIterator *iter = isYurikoReflectShield() || !(blastOld != nullptr && blastOld[0] == '1')
 		? ThePartitionManager->iterateObjectsInRange(obj->getPosition(), getRadius(), FROM_CENTER_2D, nullptr)
 		: ThePartitionManager->iterateObjectsInRange(obj, getRadius(), FROM_CENTER_2D, nullptr);
 	MemoryPoolObjectHolder hold(iter);

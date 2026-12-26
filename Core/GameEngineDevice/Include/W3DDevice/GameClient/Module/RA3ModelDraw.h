@@ -254,6 +254,8 @@ public:
 	/// the drawable of a shown snapshot hit by the ray nearer than *t (start + t dir), and that t; null: none
 	static Drawable *pick(const Vector3 &start, const Vector3 &dir, Real &t, Bool (*pickable)(Drawable *, UnsignedInt),
 	                      UnsignedInt pickType);
+	/// the nearest shown one hit by the ray whose building is not there any more; FALSE: none
+	static Bool pickGone(const Vector3 &start, const Vector3 &dir, ObjectID &object, GhostClientInfo &seen);
 	static Bool anyShown() { return s_shown != nullptr; }
 
 	struct Piece;

@@ -18,7 +18,7 @@ faction: Allies Soviet
 20: pc charge RA3_SpecialPowerParticleCannon
 30: pc ability RA3_SpecialPowerParticleCannon near start 810 10
 80: expect objects ParticleCannonProjectile >= 5
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD find b0 ParticleCannonProjectile near start 860 10
+79: ifr4new GGC_RA3_FLING_PRIMARY_OLD find b0 ParticleCannonProjectile near start 860 10   # (164, 12-26: a frame sooner, at 80 it is down)
 80: ifr4new GGC_RA3_FLING_PRIMARY_OLD find b1 ParticleCannonProjectile near start 555.68 78.83
 80: ifr4new GGC_RA3_FLING_PRIMARY_OLD find b2 ParticleCannonProjectile near start 471.82 51.58
 80: ifr4new GGC_RA3_FLING_PRIMARY_OLD find b3 ParticleCannonProjectile near start 471.82 -36.58
@@ -27,7 +27,7 @@ faction: Allies Soviet
 80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b2 distance near start 471.82 51.58 < 1
 80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b3 distance near start 471.82 -36.58 < 1
 80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b4 distance near start 555.68 -63.83 < 1
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b0 flungto near start 860 10 < 0.5
+79: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b0 flungto near start 860 10 < 0.5
 80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b1 flungto near start 825.45 57.55 < 0.5
 80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b2 flungto near start 769.55 39.39 < 0.5
 80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b3 flungto near start 769.55 -19.39 < 0.5

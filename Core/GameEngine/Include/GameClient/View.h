@@ -45,6 +45,7 @@
 
 // FORWARD DECLARATIONS ///////////////////////////////////////////////////////////////////////////
 class Drawable;
+struct GhostClientInfo;
 class ViewLocation;
 class Thing;
 class Waypoint;
@@ -116,6 +117,9 @@ public:
 
 	/// pick drawable given the screen pixel coords.  If force attack, picks bridges as well.
 	virtual Drawable *pickDrawable( const ICoord2D *screen, Bool forceAttack, PickType pickType ) = 0;
+
+	/// the picture, still shown in the fog, of a building that is not there any more: which it was and what was seen of it
+	virtual Bool pickRemembered( const ICoord2D *screen, ObjectID &object, GhostClientInfo &seen ) { return FALSE; }
 
 	/// all drawables in the 2D screen region will call the 'callback'
 	virtual Int iterateDrawablesInRegion( IRegion2D *screenRegion,

@@ -416,7 +416,10 @@ static Bool crushVehicleFlag(const WeaponTemplate *weapon)
 	{
 		Sage::ScopedGame sg(mgr->game());
 		Sage::AssetDatabase &db = mgr->database();
-		const Sage::Asset *listed = mgr->find("WeaponTemplate", Sage::dataObjectName(name.c_str()).c_str());
+		// (a weapon has its game's prefix even where the objects have none). GGC_RA3_CRUSH_VEHICLE_FLAG_OLD=1: looked for with it, never found
+		const char *flagOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_VEHICLE_FLAG_OLD");
+		const std::string dataName = flagOld != nullptr && flagOld[0] == '1' ? Sage::dataObjectName(name.c_str()) : std::string(Sage::stripDefinitionPrefix(name.c_str()));
+		const Sage::Asset *listed = mgr->find("WeaponTemplate", dataName.c_str());
 		const Sage::Asset *own = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
 		if (own != nullptr && db.ensureData(own))
 			has = (Sage::TokenObject::root(*own).getFlags("Flags", 1)[0] >> CRUSH_VEHICLE) & 1;

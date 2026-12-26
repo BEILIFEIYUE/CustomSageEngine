@@ -52,9 +52,12 @@ static Bool ownSteps()
 	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
-/// the airfield it has a place on; nullptr: none any more
+/// (7550B0) the airfield it landed at last, or the nearest that takes it; nullptr: none, or it is at one. GGC_RA3_JET_FIELD_OLD=1: what made it
 static Object *homeOf( const Object *aircraft )
 {
+	const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( aircraft );
+	if( jet != nullptr && RA3JetAIUpdate::ra3OwnFields() )
+		return jet->ra3Home();
 	AIUpdateInterface *ai = const_cast<AIUpdateInterface *>( aircraft->getAI() );
 	const Bool flies = ai != nullptr && RA3AIUpdateInterface::fromAI( ai )->getRA3JetAIUpdate() != nullptr;
 	return flies ? TheGameLogic->findObjectByID( aircraft->getProducerID() ) : nullptr;

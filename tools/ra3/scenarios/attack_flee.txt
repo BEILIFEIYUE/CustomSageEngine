@@ -1,16 +1,21 @@
 # Rules 4, F3-1: firing on the move (IDA round 21 A items 5 / 7 / 10, E1): h1 attacks g1, a V4 (slower than h1), which is
 # in its gun's reach and then drives away (east). While g1 runs away (80DB80: facing away, faster than a quarter of its
-# top speed) and is in reach, h1's state 1 sets status 115 (MATCH_TARGETS_SPEED): 81C350 says "not in range" (h1 stays in
+# top speed) and is in reach where it is, h1's state 1 sets status 115 (MATCH_TARGETS_SPEED): 81C350 says "not in range" (h1 stays in
 # 1 and keeps following), its top speed is at most g1's (75C8C0), and it fires on the move (the weapon set's test, from
 # the root). Out of reach, 85 (82B930) takes the plain path to g1's point (no attack spot). Everyone holds fire, so only
 # the order shoots. GGC_RA3_ATTACK_FIREMOVE_OFF=1: 115 read by nobody (h1 stops and goes at the edge of its reach, 91 / 1,
 # and does no harm to g1 after it starts: the g1 expectations fail); GGC_RA3_ATTACK_OLD=1: Generals' AIAttackState.
-# Expectations: ours, set from F3-1's first native run (f3fl, 2026-11-05; no original recording of this): h1 follows g1
-# 190 behind at its speed and hits it on the move from 75 on; g1 (400) gone at 135.
+# The original (test16-7b, 6672 on, E3: the monitor window, frame by frame; a Stingray, CanFireWhileMoving, after a Hammer that drives off): once it is under
+# way and in reach it has MATCH_TARGETS_SPEED for 23 frames on end (6698 to 6720) and MOVING, goes as far each frame (3.4) but for the one in which it is
+# given a new path, starts its aim at the 9th of them and fires at the 20th, under way. On at 176.2 apart, off at 178.6: the target's own place, no
+# led one. It never stops and starts from frame to frame.
+# So here: MOVING in each frame from 75 to 135, 115 in each from 95 to 120, the gap the same from 75 on (193, our reach of this pair), and the shots go on. The numbers of hits and g1's end are
+# ours (GGC_RA3_MATCH_SPEED_GATE_OLD=1's run of 12-26, where 115 went by the target's own place too): the recording is of another pair.
 # (E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 / R48T-16 / R48T-17) the Hammer's interleaved slot asks no fire request while it
 # reloads: each shot a frame later than before (the original's 999); at 150 g1 has 15 left (3.75 %), h1 still chasing (e201ca3)
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor as attack_obj.txt); without graphics.
-# (E222 12-12, 10'-b: E203-TW1: a temporary weapon has no state machine, no draws, E1 + E2) under rules 4 the temporary shots draw nothing: g1 gone and h1 no longer matching its speed by 150 (e222dk3 d). GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1: as before.
+# (E222 12-12, 10'-b: E203-TW1: a temporary weapon has no state machine, no draws, E1 + E2) under rules 4 the temporary shots draw nothing: g1 gone by 150
+# (e222dk3 d). GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1: as before. That h1 no longer matches its speed is asked at 160: at 150 g1 may have died that very frame.
 timebase: 15
 messages: on
 0: anchor at 1520 1980
@@ -21,13 +26,18 @@ messages: on
 15: h1 attack g1
 45: g1 move at 2500 1980
 every 15: report h1 g1
-105: expect h1 status MATCH_TARGETS_SPEED
+# (12-26) every frame of it, as in the recording: a chaser that stops and starts is caught whatever its beat
+every 1: within 75 135 expect h1 condition MOVING
+every 1: within 95 120 expect h1 status MATCH_TARGETS_SPEED
+75: expect h1 distance near g1 0 0 < 200
+90: expect h1 distance near g1 0 0 < 200
+105: expect h1 distance near g1 0 0 < 200
 105: expect h1 moved > 100
-120: expect g1 healthpct < 50
-150: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 gone
+120: expect g1 healthpct < 20
 150: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 healthpct < 5
-150: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 gone
-150: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 nostatus MATCH_TARGETS_SPEED
 150: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 status MATCH_TARGETS_SPEED
-150: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 nostatus MATCH_TARGETS_SPEED
-151: quit
+150: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 gone
+150: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 gone
+160: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 nostatus MATCH_TARGETS_SPEED
+160: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 nostatus MATCH_TARGETS_SPEED
+161: quit

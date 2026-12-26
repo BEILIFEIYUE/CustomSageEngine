@@ -416,6 +416,7 @@ void RA3AIUpdateInterface::ra3NoteRequest( Bool now )
 	{
 		m_ra3RequestedFrom = *getObject()->getPosition();
 		m_ra3RequestedHeldUp = m_ra3Push.blockCount > 0;
+		m_ra3RequestedOnPath = m_path != nullptr;
 		if (m_isSafePath)
 			ra3AwayFrom( m_ra3RequestedAway, m_ra3RequestedRadius );
 		m_ra3RequestedKind = m_isSafePath ? RA3_ASKS_AWAY : m_isAttackPath ? RA3_ASKS_ATTACK : m_isApproachPath ? RA3_ASKS_APPROACH : RA3_ASKS_WAY;
@@ -454,7 +455,7 @@ void RA3AIUpdateInterface::ra3AwayFrom( Coord3D away[2], Real &radius ) const
 	away[1] = away[0];
 	if (const Object *before = TheGameLogic->findObjectByID( m_repulsor2 ))
 		away[1] = *before->getPosition();
-	radius = getObject()->getVisionRange() + TheAI->getAiData()->m_repulsedDistance;
+	radius = getObject()->getVisionRange() + TheAI->getAiData()->m_repulsedDistance + (Real)ra3FleeDistance();
 }
 
 /** (7A9510's case 1 -> 73A920 -> 6B3470 -> 70D310, E1) from where it was as it asked, away from where they were then; handed over as any path: rounded,

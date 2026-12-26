@@ -64,8 +64,8 @@ void RA3ActivateLaserNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 		m_hitGroundFX = TheSageFXListStore ? TheSageFXListStore->findFXList(spec.hitGroundFX.c_str()) : nullptr;
 }
 
-/** 7CF5E0 (E1): Lifetime in whole frames, the rest cut off, shorter by the shooter's RATE_OF_FIRE. GGC_RA3_LASER_TIME_OLD=1 (drawing only): rounded
-	* up, whatever his rate */
+/** 7CF5E0 (E1): Lifetime in whole frames, the rest cut off, shorter by the shooter's RATE_OF_FIRE; and the last of them counts (7C3A40, 7C3B30, E1: it is
+	* out once the frame is above the one it lasts to). GGC_RA3_LASER_TIME_OLD=1 (drawing only): rounded up, whatever his rate */
 UnsignedInt RA3ActivateLaserNugget::beamFrames(const Object *shooter) const
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_LASER_TIME_OLD");
@@ -74,7 +74,7 @@ UnsignedInt RA3ActivateLaserNugget::beamFrames(const Object *shooter) const
 	const Int frames = (Int)(LOGICFRAMES_PER_SECONDS_REAL * m_seconds);
 	Real rate = 1.0f;
 	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(shooter);
-	return pool != nullptr && pool->fold(SageAttributeModifierPool::RATE_OF_FIRE, rate) && rate > 0.0f ? (UnsignedInt)((Real)frames / rate) : frames;
+	return 1 + (UnsignedInt)(pool != nullptr && pool->fold(SageAttributeModifierPool::RATE_OF_FIRE, rate) && rate > 0.0f ? (Int)((Real)frames / rate) : frames);
 }
 
 /// a weapon with a projectile: its beam as it fires (the shot itself lands elsewhere, later)

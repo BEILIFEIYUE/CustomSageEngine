@@ -509,4 +509,5 @@ private:
 	ContainModuleInterface *getContainForOld(const Object *rider, Bool checkCapacity) const;
 	void applyMapUpgradesOld(Dict *properties);
 	Bool warnsOnRadar(const DamageInfo *damageInfo) const;		///< (538C50) under attack
+	Bool isHeardOf(const DamageInfo *damageInfo) const;			///< (78E2F0) the hit it has just had is announced
 };

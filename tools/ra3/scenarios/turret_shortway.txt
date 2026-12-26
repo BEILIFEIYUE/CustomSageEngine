@@ -23,12 +23,15 @@ every 1: within 36 140 report at
 60: expect at turret = -86
 60: expect at facing = 0
 70: at attack pb
-72: ifr4new GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = -110
-72: ifr4old GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = -62
-75: ifr4new GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 178
-75: ifr4old GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 10
-77: ifr4new GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 130
-77: ifr4old GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 58
+# (172, 12-26: 838150, E1) a turret that aims has the new target before its state's update (837E90, then 833900 / 833AA0), so it turns in the frame of the order; one
+# that idles begins a frame later (the first order's: 42). The angles are t52b's as before;
+# with the switch at 1 it begins as soon, the long way
+72: ifr4new GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = -134
+72: ifr4old GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = -38
+75: ifr4new GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 154
+75: ifr4old GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 34
+77: ifr4new GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 106
+77: ifr4old GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 82
 79: expect at turret = 101
 100: expect at turret = 101
 100: expect at facing = 0

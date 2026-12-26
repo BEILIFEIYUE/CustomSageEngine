@@ -80,6 +80,7 @@ public:
 	void ra3SetMaintainPos( const Coord3D &pos ) { m_maintainPos = pos; m_ra3HoldLeft = 0.0f; setFlag( MAINTAIN_POS_IS_VALID, TRUE ); }
 	void ra3HoldJoin( Object *obj );
 	void ra3HoldLeave();
+	void ra3HoldForget();
 	Real ra3HoldRadius( Real own ) const;
 	struct HoldPlaces { Int of[2]; Int count; };	///< places in the ring
 	enum HoldValue { HOLD_HEIGHT, HOLD_RADIUS, HOLD_SPEED_SHARE, HOLD_SPEED };

@@ -54,7 +54,12 @@ faction: Allies Soviet
 2: waf produce AlliedSupportAircraft
 
 # --- Check 4: Repair drones spawned at parent origin/facing (3 at wf1 + 3 at waf = 6; 3 SovietRepairDrones at ecr) ---
-15: expect objects AlliedWarFactoryRepairDrone = 6
+# (12-26) they come out one after the other, not three at once (7B1AC0, E1): each factory looks every half second, 7 frames, and lets one out: the first at 8, the
+# second at 15, all six at 22. (These factories are put down by the scenario. One that is built itself: 16 frames, E1; 13 to 14 in the recordings, open)
+12: ifr4old GGC_RA3_SPAWN_STEPS_OLD expect objects AlliedWarFactoryRepairDrone = 4
+12: ifr4new GGC_RA3_SPAWN_STEPS_OLD expect objects AlliedWarFactoryRepairDrone = 2
+15: ifr4old GGC_RA3_SPAWN_STEPS_OLD expect objects AlliedWarFactoryRepairDrone = 6
+15: ifr4new GGC_RA3_SPAWN_STEPS_OLD expect objects AlliedWarFactoryRepairDrone = 4
 15: expect objects SovietRepairDrone = 3
 15: find wrd1 AlliedWarFactoryRepairDrone near wf1 0 0
 15: expect wrd1 alive

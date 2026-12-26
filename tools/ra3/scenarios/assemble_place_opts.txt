@@ -21,7 +21,9 @@ faction: Soviet Allies
 3: hm stop
 every 10: report en hm e2
 5: en ability RA3_SpecialPower_ConstructSovietBunker near start -150 200
-5: e2 ability RA3_SpecialPower_ConstructSovietBunker near start -500 200
+# (174: at -500 200 the ground slopes, 202 to 207 over 20: the place is not one its user can go to (6EC330 -> 68B0B0, E1, on cells of 20), and this is about
+# another thing: 50 to the east it is flat)
+5: e2 ability RA3_SpecialPower_ConstructSovietBunker near start -450 200
 150: expect hm alive
 150: ifr4new GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD expect objects SovietBunker = 2
 150: ifr4old GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD expect objects SovietBunker = 1

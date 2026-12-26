@@ -6,6 +6,11 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position; Natasha on the plateau north of
 # it: 620 south of it is a lake, and since R5.6 what stands on its bottom is under the water); without graphics:
 #   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
+# (164, 12-26) One thrown while it gets up does not lie down anew: being stunned leaves what is left of its frames (757950), and at the end of its way a new time
+# to lie is drawn only when none is left (7CE130: +220 <= 0), so it goes on getting up. GGC_RA3_STUN_KEEPS_FRAMES_OLD=1: it lies again.
+# (164, 12-26) Where it is thrown to is a cell (THROW_LANDCELL: 771420, 6A75A0): for one of an odd footprint trunc(x / 20) (688400, 68CDD0), put down on that
+# cell's low corner (69D520). So from 1140 the second throw, 16.4 on, comes down on 1140 again: 40 from pk, where the shotgun's wave still reaches (79C240: not
+# above its radius).
 
 # (E226 12-11, L2 KNOCKDOWN_NODISABLE: R49-10, E1 + E2 + E3) under rules 4 the knock-down puts no disable, as the original's (its look
 # only: STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP on its own frames, knock_nodisable.txt). GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1:
@@ -60,7 +65,8 @@ every 20: k1 heal
 # 1.6 s in the air (gravity 64)
 60: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect k1 disabled PARALYZED
 60: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect k1 enabled
-60: expect k1 distance pk > 40
+60: ifr4old GGC_RA3_THROW_LANDCELL_OLD expect k1 distance pk > 40
+60: ifr4new GGC_RA3_THROW_LANDCELL_OLD expect k1 distance pk = 40
 # (test9, 11-01: the original throws one lying or getting up again (only STUNNED_FLAILING is forbidden): the second
 # shot, at about logic frame 31 while it gets up, throws it again (to 47 from pk); it lies to about 50 and is up at
 # about 72; the third (logic 54) no longer reaches it. GGC_RA3_SHOCK_RESTUN_OLD=1: up at 52, as before)
@@ -70,14 +76,22 @@ every 20: k1 heal
 22: expect k1 condition STUNNED_FLAILING
 40: expect k1 condition STUNNED
 40: expect k1 nocondition STUNNED_FLAILING
-64: expect k1 condition STUNNED_FLAILING
-64: expect k1 nocondition STUNNED_STANDING_UP
-80: expect k1 condition STUNNED
-80: expect k1 nocondition STUNNED_STANDING_UP
-104: expect k1 condition STUNNED_STANDING_UP
+# (174) the second shot (test9) throws it again whichever way the frames are kept: in the air at 60 and 62. After the third pk stops, and it gets up for good
+62: ifr4new GGC_RA3_THROW_LANDCELL_OLD expect k1 condition STUNNED_FLAILING
+112: pk stop
+64: ifr4old GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 nocondition STUNNED_STANDING_UP
+80: ifr4old GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 condition STUNNED
+80: ifr4new GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 nocondition STUNNED
+80: ifr4old GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 nocondition STUNNED_STANDING_UP
+80: ifr4new GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 condition STUNNED_STANDING_UP
+104: ifr4old GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 condition STUNNED_STANDING_UP
 104: expect k1 nocondition STUNNED
-150: expect k1 nocondition STUNNED_STANDING_UP
+# (with every switch at 1, THROW_LANDCELL too, the second throw is longer, 60 to 68, and the third shot does not reach it, as the numbers above say)
 150: report pk k1 na n1 n2
 150: expect n1 dead
 150: expect n2 dead
-155: quit
+190: expect k1 nocondition STUNNED_FLAILING
+190: expect k1 nocondition STUNNED
+190: expect k1 nocondition STUNNED_STANDING_UP
+190: expect k1 enabled
+195: quit

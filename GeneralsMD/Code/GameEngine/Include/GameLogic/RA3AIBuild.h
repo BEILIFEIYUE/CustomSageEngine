@@ -39,6 +39,7 @@
 
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <vector>
 
 class Object;
@@ -366,6 +367,7 @@ private:
 	UnsignedInt m_worthTill = 0;
 	Bool m_producersChanged = FALSE;
 	std::vector<Real> m_stateScores;						///< by the personality's build states
+	std::unordered_map<const ThingTemplate *, Bool> m_mayMake;	///< what the producer chosen for may make now (chooseFor alone; not saved)
 	Real m_dice = 0.0f;
 	std::vector<const ThingTemplate *> m_needed;
 

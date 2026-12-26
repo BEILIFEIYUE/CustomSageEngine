@@ -11,8 +11,8 @@
 # the original's same-frame 7DA0D9: no frame difference (R48T-15 holds; check only). The same for the beam off at t 70 (given t 71).
 # h1 (a Hammer, SovietAntiVehicleVehicleTech1) attacks the Guardian e1 (HOLD_FIRE), its leech beam on at 40 and off at 70;
 # j1 (a Javelin soldier, AlliedAntiVehicleInfantry) attacks the Hammer e2 (HOLD_FIRE), its laser lock (RA3_SpecialPower_RadarLock) on at
-# 40. Both ways the same (=1 is the HEAD's: no switch of this package here; d = o = ok = on CRC, e199ca1).
-# e199ca2: at t 40 h1 / j1 in 96 (7:96), remembered 0x10055 (the 85); at t 41 7:10>91, remembered 11, attacking (d = o).
+# 40. (174: no longer both ways the same: at t 40 h1, whose toggle is over at once, remembers nothing, GGC_RA3_ABILITY_KINDS_OLD=1 the 85 as below.)
+# e199ca2: at t 40 h1 / j1 in 96 (7:96), remembered 0x10055 (the 85); at t 41 7:10>91, remembered 11, attacking.
 # Logic frames (timebase 15; the stored log's frame = t + 2).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
@@ -36,7 +36,9 @@ every 5: report h1 j1 e1 e2
 40: h1 ability RA3_SpecialPower_ToggleLeechBeam
 40: j1 ability RA3_SpecialPower_RadarLock
 40: expect h1 fsm 7:96   # (the press: into 96 at once, as the original's 85 in its command segment)
-40: expect h1 remembered 65621   # (the 85 remembered: 0x10000 + 85, ra3DupNote85)
+# (174) the toggle is over in the frame of the press, and 773E10 -> 76D5D0 forgets the command remembered (AI+1188 = -1; E1)
+40: ifr4new GGC_RA3_ABILITY_KINDS_OLD expect h1 remembered -1
+40: ifr4old GGC_RA3_ABILITY_KINDS_OLD ifr4new GGC_RA3_DUPCMD_OLD expect h1 remembered 65621   # (the 85 remembered: 0x10000 + 85, ra3DupNote85)
 40: expect j1 fsm 7:96
 41: expect h1 attacking e1   # (given back at the first AI update after the press: the original's 16969 / 17052)
 41: expect h1 fsm 7:10   # (e199ca2: 7:10>91)

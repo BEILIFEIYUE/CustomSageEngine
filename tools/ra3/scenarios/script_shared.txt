@@ -77,14 +77,17 @@ faction: Allies Soviet
 120: expect asleep distance at 1400 2160 > 20
 130: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect inf inside bunker
 130: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect inf outside
-130: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect guard fsm 7:16
+# (7222D0, 609B20, E1: the state for that is 80, which only the machine 816990 has: a tank is left without a state and stands)
+130: ifr4new GGC_RA3_GUARD_OBJECT80_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect guard fsm 7:-
+130: ifr4old GGC_RA3_GUARD_OBJECT80_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect guard fsm 7:16
 # --- the enemy's team goes to the nearest infantryman, then to the nearest tank of mine
 131: campaign5 act TEAM_MOVE_TO_NEAREST_OBJECT_OF_KINDOF_OWNED_BY_PLAYER @enemyteam INFANTRY @me
 280: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect foe1 distance bunker < 250
 280: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect foe1 distance bunker > 250
 # --- off to where something is
 201: campaign5 act UNIT_ATTACK_MOVE_TOWARDS_NEAREST_OBJECT_TYPE Unit_B SovietBunker
-280: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect b distance bunker < 130
+# (813280, 7FE520, E1: attack moving it looks for targets, HOLD_FIRE or not, and stops to fight: foe1 stands by the bunker)
+280: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect b distance bunker < 200
 280: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect b distance bunker > 200
 # --- the team is gone
 290: campaign5 act TEAM_DELETE_LIVING @enemyteam

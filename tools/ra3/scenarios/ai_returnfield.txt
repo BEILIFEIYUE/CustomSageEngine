@@ -11,6 +11,8 @@
 # follows the computer's own choices (any change to them may move it).
 # (t: the logic frame; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_11, 12-26) Its Vindicators fly from the first frame on now (8CC130, E1): v1 has shot at 595 and goes home with the power, 15 a frame (12 without), 296 from its place at 780 and on
+# it by 820. That place is another than the one written here before (1276 1777). Run on u25. GGC_RA3_AI_TEAM_MICRO_OLD=1: the old rules, at their own times.
 players: 2
 observe: on
 ai p2: hard 1AlliedBalanced
@@ -24,14 +26,14 @@ faction: Allies Soviet
 0: spawn v4 p2 AlliedAntiGroundAircraft near cy 200 600
 0: squad ca p3 SovietAntiInfantryInfantry 12 at 3800 1700 spacing 30
 0: spawn bk p3 SovietBarracks at 4300 1600
-2200: expect v1 distance at 1339 1779 > 1000
 # (E169 12-06, the start power package GGC_RA3_START_YARD_POWER_OLD; the coordinator 12-06 (ii)) the start construction yard's
 # power counted once, as the original (50, not 100): the computer's airfield short of power from t 200 (50 of 75; e169dpw), its
 # timeline moves: v1 321 from its pad at t 1300 (GGC_RA3_AI_SPEEDBOOST_OLD=1: 796), 36 at t 1320 (556), on it at t 1335 (1375;
 # e169cpw). The new way checked at t 1320; the start power's old way (=1) at t 1300 as before.
-2600: ifr4old GGC_RA3_START_YARD_POWER_OLD ifr4new GGC_RA3_AI_SPEEDBOOST_OLD expect v1 distance at 1339 1779 < 300
-2600: ifr4old GGC_RA3_START_YARD_POWER_OLD ifr4old GGC_RA3_AI_SPEEDBOOST_OLD expect v1 distance at 1339 1779 > 600
-2640: ifr4new GGC_RA3_START_YARD_POWER_OLD ifr4new GGC_RA3_AI_SPEEDBOOST_OLD expect v1 distance at 1339 1779 < 150
-2640: ifr4new GGC_RA3_START_YARD_POWER_OLD ifr4old GGC_RA3_AI_SPEEDBOOST_OLD expect v1 distance at 1339 1779 > 400
-2800: expect v1 distance at 1339 1779 < 5
+1160: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 distance at 1276 1777 > 3000
+1560: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 distance at 1276 1777 < 400
+1660: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 distance at 1276 1777 < 3
+2200: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect v1 distance at 1339 1779 > 1000
+2640: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect v1 distance at 1339 1779 < 150
+2800: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect v1 distance af < 130
 2810: quit

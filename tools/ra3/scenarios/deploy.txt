@@ -27,7 +27,8 @@ faction: Allies Soviet
 5: mcv ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300
 5: ay ability RA3_SpecialPower_PackReplaceSelf
 5: sp ability RA3_SpecialPower_UnpackReplaceSelf near start 0 1600
-5: rk ability RA3_SpecialPower_UnpackReplaceSelf near start 0 510
+# (4F6940, 4EB070, E1: by the cells of the placement grid, not by outlines: at 0 510 the rocks, at 63 539, take none of its cells; right on them)
+5: rk ability RA3_SpecialPower_UnpackReplaceSelf near start 63 539 facing 315
 # the Allied yard is its MCV at once, held while it unpacks (2 s)
 10: expect ay gone
 10: find am AlliedMCV near start -150 450

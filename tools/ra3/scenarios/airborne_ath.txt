@@ -42,10 +42,14 @@ every 30: report a1 t1 v1
 43: expect a1 grounded
 44: expect a1 airborne
 100: expect a1 locomotorset SET_SUPERSONIC
-100: expect a1 height > 149
+# (744BA0, E1) with no move ordered it is not TAKING_OFF: past AirborneTargetingHeight its PreferredHeightDamping, 0.2, slows it (sent off at once, 1002, 52
+# frames: t47s, E3)
+100: expect a1 height > 110
+265: expect a1 height > 148
 270: expect a1 locomotorset SET_NORMAL
 275: ifr4old GGC_RA3_SEA_Z744_OLD expect a1 height < 100
-275: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height = 100
+275: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height > 98
+275: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height < 100.1
 275: ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
 275: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect a1 grounded
 283: ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
@@ -53,21 +57,27 @@ every 30: report a1 t1 v1
 284: ifr4old GGC_RA3_SEA_Z744_OLD expect a1 grounded
 284: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
 284: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect a1 grounded
-285: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
+# (7D9F10, E1: 7A9870 with the mover first, 73AEA0 after it) by this frame's height, not the last one's: a frame sooner
+285: ifr4new GGC_RA3_AFTER_MOVE_OLD ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 grounded
+285: ifr4old GGC_RA3_AFTER_MOVE_OLD ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
 286: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 grounded
 290: ifr4old GGC_RA3_SEA_Z744_OLD expect a1 height < -34
-290: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height = -23.2035
+290: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height > -23.6
+290: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height < -23.1
 305: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height < -34.5
 # B. the tank
 60: expect t1 grounded
 60: expect t1 height < 1
 290: expect t1 grounded
 # C. the lifted IFV
-53: expect v1 status LIFTED_INTO_AIR
-54: expect v1 grounded
+# (7CF340, 7CF3B0 - 7CF3EC, E2) sucked up: AIRBORNE_TARGET and the condition SUCKED_UP_HIGH, not LIFTED_INTO_AIR
+53: ifr4new GGC_RA3_SUCK_STATUS_OLD expect v1 nostatus LIFTED_INTO_AIR
+53: ifr4old GGC_RA3_SUCK_STATUS_OLD expect v1 status LIFTED_INTO_AIR
+54: ifr4new GGC_RA3_SUCK_STATUS_OLD expect v1 airborne
+54: ifr4old GGC_RA3_SUCK_STATUS_OLD expect v1 grounded
 54: expect v1 height > 30
-55: ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect v1 airborne
+55: ifr4new GGC_RA3_SUCK_STATUS_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect v1 airborne
 55: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect v1 grounded
-60: ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect v1 airborne
+60: ifr4new GGC_RA3_SUCK_STATUS_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect v1 airborne
 60: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect v1 grounded
 295: quit

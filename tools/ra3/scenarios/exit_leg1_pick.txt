@@ -31,7 +31,9 @@ every 10: within 340 700 report h2
 341: ifr4new GGC_RA3_LEAVING93_OLD expect h2 status IS_LEAVING_FACTORY
 600: expect h1 still
 600: expect h2 still
-600: expect h1 distance at 1600 1721 < 20
+# (6EF770, 69BBF0, 68BCB0, E1) the second has IS_MOVING_TO_RALLY_POINT (149), its priority 100 higher: its way goes through where the
+# first stands, and that one makes room, a footprint and no more. Before: it went round
+600: expect h1 distance at 1600 1721 < 45
 600: expect h2 distance at 1600 1721 < 60
 600: expect h2 distance h1 > 30
 600: ifr4new GGC_RA3_EXIT_LEG1_OLD expect h2 nostatus IS_LEAVING_FACTORY

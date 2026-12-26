@@ -60,10 +60,12 @@ every 3: report rw rc rs at a1 a3 sh pp
 140: expect rc shots > 0
 # C: the Athena's body turns till the plant is inside 120
 40: expect at facing = 180
-41: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = -156
-42: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = -132
-43: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = -108
-every 1: within 44 120 ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = -108
+# (172, 12-26: 7E3170, 6FD230, 7F4780, 7DB200, 78D1D0, E1) its facing is kept as +180, the turn asked for +180: the point 1000 off at 360 degrees lies a ten thousandth
+# to the left, so the way there is a hair less than half a turn the other way about: clockwise
+41: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 156
+42: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 132
+43: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 108
+every 1: within 44 120 ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 108
 200: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at shots > 0
 every 1: within 41 200 ifr4old GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 180
 200: ifr4old GGC_RA3_TURRET_ARC_AIM_OLD expect at shots = 0

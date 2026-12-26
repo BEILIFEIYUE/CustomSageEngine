@@ -61,6 +61,7 @@ class AIUpdateInterface;
 class GameMessage;
 class Object;
 class Player;
+class RA3SpecialPowerModule;
 class Xfer;
 
 namespace RA3OrderChain
@@ -95,6 +96,16 @@ GroupOrder *carryingGroupOrder();
 /// next. TRUE (after): the object has a chain, so its AI should not sleep
 Bool beforeAIUpdate(Object *obj, AIUpdateInterface *ai);
 Bool afterAIUpdate(Object *obj, AIUpdateInterface *ai);
+
+/// (7D9F10: 7DA0FF, E2) the chain is looked at twice in each update, both times before the machine runs: again once the command that waited has been given
+void secondLook(Object *obj, AIUpdateInterface *ai);
+
+/// (81D400, 832480, 8272B0, E1) where the units of the order now carried out (a kept one, else the first one's head) were sent: their places in the
+/// formation, not the ones they pick when they are taken
+void noteSlots(ObjectID first, const std::map<ObjectID, Coord3D> &places);
+
+/// (81D5E0) whether its unit may be told to use it now, or the order waits: it is charged, so is the one chained to it, and the unit takes orders
+Bool abilityMayBegin(const Object *unit, const RA3SpecialPowerModule *ability);
 
 /// (4E8AA0 with 3, E1) the object's kept orders are dropped, the planned ones too
 void drop(ObjectID id);

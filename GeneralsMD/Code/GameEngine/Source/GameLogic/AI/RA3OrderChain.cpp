@@ -37,6 +37,8 @@
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3CollectState.h"
+#include "GameLogic/RA3Commands.h"
+#include "GameLogic/RA3GameLogic.h"
 #include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Scripts.h"
@@ -60,7 +62,7 @@ struct Order
 	std::vector<ObjectID> participants;
 	Int refs = 0;	///< the chains that have it
 	// (IDA round 13, 13.4.1) when it is done
-	std::map<ObjectID, Coord3D> slots;	///< (a position order) where each participant was sent: its goal at its first check
+	std::map<ObjectID, Coord3D> slots;	///< (a position order, its +68) where each participant was sent (noteSlots; without it its goal at its first check)
 	UnsignedInt successes = 0;	///< (81D400's counter, shared by the participants) checks in a row that found an AI done
 	Bool allThere = FALSE;	///< (556, 832480) every participant was there once: done for all of them
 	// (IDA round 14, 14.6.1) a plain move's auto formation: each participant's place, laid out when first carried out
@@ -134,6 +136,20 @@ Bool headKept()
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
+/** GGC_RA3_ORDER_LOOKS_OLD=1: a chain is looked at once in a frame, and what an ability's order was told as it began does not count as a look */
+Bool looksTwice()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_LOOKS_OLD");
+	return headKept() && !doneOld() && !(old != nullptr && old[0] == '1');
+}
+
+/// GGC_RA3_ORDER_SLOT_OLD=1: a move is over near the place its unit picked, the dragged one without those who have left it
+Bool slotsKept()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_SLOT_OLD");
+	return headKept() && !(old != nullptr && old[0] == '1');
+}
+
 /** 4F23E0: which messages give their order to the order manager (CD8CC0): moves (532, 533, 534, 566: 4F1220), the drag (556: 4F1190), attacks
 	(525, 526: 4EC7D0), going in (528: 4EC830), abilities (510 .. 513), and a stance (558: 4EC8F0) while planning only: its order is one that
 	is carried out at once, whatever comes before it, in any other mode. Firing at the ground (527), docking (530), waypoints, guarding,
@@ -152,8 +168,8 @@ Bool isOrder(GameMessage::Type type, Int mode)
 		case GameMessage::MSG_ENTER:
 		case GameMessage::MSG_RA3_POWER:
 			return TRUE;
-		case GameMessage::MSG_DO_SALVAGE:		// (529: 4EC890, a crate; 4F1220, a move, when it is gone)
-			return RA3Collect::on();
+		case GameMessage::MSG_DO_SALVAGE:		// (529: 4EC890) with or without the state 55: keptCopyOf
+			return TRUE;
 		case GameMessage::MSG_RA3_STANCE:
 			return mode == 2;
 		default:
@@ -196,6 +212,7 @@ Bool isOrderOld(GameMessage::Type type)
 		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
 		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND:
 		case GameMessage::MSG_ENTER:
+		case GameMessage::MSG_DO_SALVAGE:
 		case GameMessage::MSG_DOCK:
 		case GameMessage::MSG_RA3_POWER:	// (S3-1) a unit's ability (IDA round 11, 11.4: some abilities go into the chain)
 			return TRUE;
@@ -241,7 +258,7 @@ Bool placeOf(const Order &o, Coord3D &at)
 			return target(0);
 		case GameMessage::MSG_ENTER:
 			return target(1);
-		case GameMessage::MSG_DO_SALVAGE:		// (81D020; one for a crate that is gone is a move)
+		case GameMessage::MSG_DO_SALVAGE:		// (81D020)
 			return target(1) || place(0);
 		case GameMessage::MSG_RA3_STANCE:
 			return FALSE;
@@ -327,6 +344,27 @@ GameMessage *copyOf(const GameMessage *m)
 		}
 	}
 	return c;
+}
+
+/** (4F23E0's 525, 526, 528 and 529, E1: 4D5A10, then the order of 532) what the order is for is gone, or was only remembered: a move from the start, which
+	* is over when they are there. GGC_RA3_ORDER_GONE_OLD=1: an order of its own kind, over at once; also for what nobody saw */
+Bool goneIsNoOrder()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_GONE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+GameMessage *keptCopyOf(GameMessage *m, const Player *player)
+{
+	const Coord3D *to = !goneIsNoOrder() ? nullptr : RA3GameLogic::goesThereInstead(m, player);
+	if (m->getType() == GameMessage::MSG_DO_SALVAGE && !RA3Collect::on())
+		to = &m->getArgument(0)->location;		// (sent for a crate is a walk to it without the state 55, and waits its turn as one)
+	if (to == nullptr)
+		return copyOf(m);
+	GameMessage *move = newInstance(GameMessage)(GameMessage::MSG_DO_MOVETO);
+	move->friend_setPlayerIndex(m->getPlayerIndex());
+	move->appendLocationArgument(*to);
+	return move;
 }
 
 void release(UnsignedInt orderId)
@@ -456,6 +494,36 @@ void carryOut(UnsignedInt orderId, const std::vector<ObjectID> &ids)
 	s_carryingOrder = wasOrder;
 }
 
+/// (81D5E0's end, E1) an ability's order whose unit was told to use it: over when it is not at it any more, nor at the one chained to it, and its AI was
+/// found idle twice in a row. One with WaypointModeTerminal is never done
+Bool abilityOver(Order &order, Object *obj, const RA3SpecialPowerModule *ability)
+{
+	const RA3SpecialPowerTemplate *power = ability->getSpecialPowerTemplate();
+	if ((power != nullptr && power->getWaypointModeTerminal()) || RA3SpecialAbilityUpdate::activeFor(obj, power != nullptr ? power->getID() : 0))
+		return FALSE;
+	const RA3SpecialPowerModule *chained = chainedWith(obj, ability);
+	if (chained != nullptr && RA3SpecialAbilityUpdate::activeFor(obj, chained->getSpecialPowerTemplate()->getID()))
+		return FALSE;
+	if (!obj->getAI()->isIdle())
+	{
+		order.successes = 0;
+		return FALSE;
+	}
+	return ++order.successes > 1;
+}
+
+/// (7ED850, E2: an ability's order begins with 81D5E0 itself) that look counts, its answer does not
+void firstLook(UnsignedInt orderId, const std::vector<ObjectID> &ids)
+{
+	const std::map<UnsignedInt, Order>::iterator o = s_orders.find(orderId);
+	if (!looksTwice() || o == s_orders.end() || o->second.msg->getType() != GameMessage::MSG_RA3_POWER || !o->second.sent || ids.empty())
+		return;
+	Object *unit = chained(ids[0]);
+	const RA3SpecialPowerModule *ability = unit != nullptr ? abilityOf(o->second, unit) : nullptr;
+	if (ability != nullptr)
+		abilityOver(o->second, unit, ability);
+}
+
 /// the head of this object's chain starts (4E73C0: the order's +16), with the other participants whose head it is now and have not started it
 void startHead(ObjectID id)
 {
@@ -483,6 +551,7 @@ void startHead(ObjectID id)
 		}
 	}
 	carryOut(orderId, ids);
+	firstLook(orderId, ids);
 }
 
 /// (4E58A0; each kind's +68: 837DC0, 832330, 833470) an order once more, the same new one for all who had it
@@ -576,7 +645,10 @@ void releasePlans(Int playerIndex)
 	}
 	say("player %d: planning released, %u orders start", playerIndex, (unsigned)toStart.size());
 	for (std::map<UnsignedInt, std::vector<ObjectID> >::const_iterator s = toStart.begin(); s != toStart.end(); ++s)
+	{
 		carryOut(s->first, s->second);
+		firstLook(s->first, s->second);
+	}
 }
 
 /// (S3-1) the plan dropped (the interface's planning("cancel"); our order mode 3, not the original's): the planned
@@ -634,6 +706,25 @@ Bool headDone(UnsignedInt orderId, Object *obj, AIUpdateInterface *ai)
 	{
 		if (order.allThere)
 			return TRUE;
+		if (slotsKept() && !order.slots.empty())
+		{
+			// (832480, E1) whoever got a place in it is waited for till he is there or idle, one who has other orders by now too (8277E0 does not take his
+			// place away: the original's own mistake, kept); who got none is done
+			if (order.slots.find(obj->getID()) == order.slots.end())
+				return TRUE;
+			for (const std::pair<const ObjectID, Coord3D> &slot : order.slots)
+			{
+				const Object *his = chained(slot.first);
+				if (his == nullptr)
+					continue;
+				const Real dx = slot.second.x - his->getPosition()->x, dy = slot.second.y - his->getPosition()->y;
+				if (dx * dx + dy * dy >= 400.0f && !his->getAI()->isIdle())
+					return FALSE;
+			}
+			order.allThere = TRUE;
+			say("order %u: every participant there", (unsigned)orderId);
+			return TRUE;
+		}
 		for (ObjectID p : order.participants)
 		{
 			Object *po = TheGameLogic->findObjectByID(p);
@@ -680,21 +771,14 @@ Bool headDone(UnsignedInt orderId, Object *obj, AIUpdateInterface *ai)
 		if (!order.sent)
 		{
 			const std::vector<ObjectID> one(1, obj->getID());
+			const UnsignedInt refused = RA3Commands::refusals();
 			carryOut(orderId, one);
-			return FALSE;
+			const std::map<UnsignedInt, Order>::iterator told = s_orders.find(orderId);
+			if (!looksTwice() || told == s_orders.end() || !told->second.sent)
+				return FALSE;
+			return RA3Commands::refusals() != refused || abilityOver(told->second, obj, ability);	// (838460, 838500, 838540: not to be used so: over)
 		}
-		const RA3SpecialPowerTemplate *power = ability->getSpecialPowerTemplate();
-		if ((power != nullptr && power->getWaypointModeTerminal()) || RA3SpecialAbilityUpdate::activeFor(obj, power != nullptr ? power->getID() : 0))
-			return FALSE;
-		const RA3SpecialPowerModule *chained = chainedWith(obj, ability);		// (nor while it is at the one chained to it)
-		if (chained != nullptr && RA3SpecialAbilityUpdate::activeFor(obj, chained->getSpecialPowerTemplate()->getID()))
-			return FALSE;
-		if (!ai->isIdle())
-		{
-			order.successes = 0;
-			return FALSE;
-		}
-		return ++order.successes > 1;
+		return abilityOver(order, obj, ability);
 	}
 	if (type == GameMessage::MSG_RA3_POWER)
 	{
@@ -765,6 +849,29 @@ Bool checkHead(Object *obj, AIUpdateInterface *ai)
 		if (!done)
 			break;
 		popHead(id);
+	}
+	return s_chains.find(id) != s_chains.end();
+}
+
+/// 4E73C0 (E1): is its head done: the next one begins. TRUE: it has a chain
+Bool lookOnce(Object *obj, AIUpdateInterface *ai)
+{
+	if (s_chains.empty() || !ai || !obj)
+		return FALSE;
+	const ObjectID id = obj->getID();
+	const std::map<ObjectID, Chain>::iterator c = s_chains.find(id);
+	if (c == s_chains.end())
+		return FALSE;
+	if (obj->isEffectivelyDead())
+	{
+		clearChain(id);
+		return FALSE;
+	}
+	if (c->second.headStarted && c->second.active() > 0)
+	{
+		const UnsignedInt head = c->second.orders[0];
+		if (head == 0 ? ai->isIdle() : headDone(head, obj, ai))
+			popHead(id);
 	}
 	return s_chains.find(id) != s_chains.end();
 }
@@ -929,6 +1036,8 @@ Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, const std::vec
 	const Int mode = orderMode(playerIndex);
 	if (!(headKept() ? isOrder(type, mode) : isOrderOld(type)) || ids.empty())
 		return FALSE;
+	if (headKept() && goneIsNoOrder() && RA3GameLogic::meansNothing(msg, player))
+		return FALSE;
 	if (headKept())
 	{
 		// (4EC460) normal: in the place of what was there; queueing: behind it (4E3BD0 with 1), planning: behind all of it and not before the mode
@@ -941,7 +1050,7 @@ Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, const std::vec
 			RA3Scripts::noteWaypointOrder(player);
 		const UnsignedInt number = s_nextOrder++;
 		Order &made = s_orders[number];
-		made.msg = copyOf(msg);
+		made.msg = keptCopyOf(msg, player);
 		made.participants = ids;
 		std::vector<ObjectID> first;
 		for (ObjectID id : ids)
@@ -980,6 +1089,7 @@ Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, const std::vec
 		if (type != GameMessage::MSG_RA3_POWER && (mode == 0 || first.size() == selected))
 			return FALSE;		// all that is selected: carried out as the message itself
 		carryOut(number, first);
+		firstLook(number, first);
 		return TRUE;
 	}
 	if (mode == 0)
@@ -1088,6 +1198,12 @@ std::vector<ObjectID> RA3OrderChain::keptUnits()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3OrderChain::abilityMayBegin(const Object *unit, const RA3SpecialPowerModule *ability)
+{
+	return abilityMayStart(unit, ability);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3OrderChain::drop(ObjectID id)
 {
 	clearChain(id);
@@ -1106,13 +1222,32 @@ void RA3OrderChain::fillGroup(AIGroup *group)
 Bool RA3OrderChain::beforeAIUpdate(Object *obj, AIUpdateInterface *ai)
 {
 	RA3GroupOrders::beforeAIUpdate(obj);
-	return checkHead(obj, ai);
+	return looksTwice() ? lookOnce(obj, ai) : checkHead(obj, ai);
+}
+
+void RA3OrderChain::secondLook(Object *obj, AIUpdateInterface *ai)
+{
+	if (looksTwice())
+		lookOnce(obj, ai);
+}
+
+void RA3OrderChain::noteSlots(ObjectID first, const std::map<ObjectID, Coord3D> &places)
+{
+	if (!slotsKept())
+		return;
+	UnsignedInt number = s_carrying != nullptr ? s_carryingOrder : 0;
+	const std::map<ObjectID, Chain>::const_iterator c = s_chains.find(first);
+	if (number == 0 && c != s_chains.end() && !c->second.orders.empty())
+		number = c->second.orders[0];
+	const std::map<UnsignedInt, Order>::iterator o = s_orders.find(number);
+	if (o != s_orders.end() && isMove(o->second.msg->getType()))
+		o->second.slots.insert(places.begin(), places.end());
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3OrderChain::afterAIUpdate(Object *obj, AIUpdateInterface *ai)
 {
-	const Bool chained = checkHead(obj, ai);
+	const Bool chained = looksTwice() ? obj != nullptr && s_chains.find(obj->getID()) != s_chains.end() : checkHead(obj, ai);
 	return chained || RA3GroupOrders::needsUpdates(obj);
 }
 

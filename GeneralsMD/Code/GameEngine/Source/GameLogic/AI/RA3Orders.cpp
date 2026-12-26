@@ -23,6 +23,7 @@
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3CollectState.h"
 #include "GameLogic/RA3GroupOrders.h"
+#include "GameLogic/RA3OrderChain.h"
 
 #include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
 #include "Common/Player.h"
@@ -53,6 +54,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <algorithm>
 #include <vector>
 
 namespace
@@ -147,6 +149,7 @@ struct AIOrder
 	const RA3UpgradeTemplate *upgrade = nullptr;	///< (S-C2) a research order's upgrade (its name key in arg)
 	std::vector<ObjectID> group;	///< a group order's units
 	std::vector<Coord3D> more;	///< (rules 4, E149 12-05) AIO_POWER_AT_LOCATION's places after the first (the computer's sweep: one 562)
+	Bool waits = FALSE;	///< a power order looked at before that may not begin yet (powerWaits)
 };
 std::vector<AIOrder> s_aiOrders;
 Int s_aiOrderNow = 0;	///< RA3Orders::AIOrderNow
@@ -245,6 +248,13 @@ Bool aiPowerValid(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *pos, c
 	return FALSE;
 }
 
+Int s_powerOrders = 0;	// RA3Orders::givingPowerOrder
+struct PowerOrder
+{
+	PowerOrder() { ++s_powerOrders; }
+	~PowerOrder() { --s_powerOrders; }
+};
+
 void doPowerAtPoints(RA3SpecialPowerModule *spm, const std::vector<Coord3D> &all, UnsignedInt options)
 {
 	if (all.empty() || !spm)
@@ -253,6 +263,42 @@ void doPowerAtPoints(RA3SpecialPowerModule *spm, const std::vector<Coord3D> &all
 		spm->doSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), options);
 	else
 		spm->doSpecialPowerAtLocation(&all[0], INVALID_ANGLE, options);
+}
+
+/** (81D5E0, E1) the computer's order to use a power waits at the head of its unit's chain as a player's does: till it is charged, the one chained to it too, and
+	the unit takes orders (77, 93, an emotion's). Nobody there, or without an AI: over. GGC_RA3_AI_POWER_WAITS_OLD=1: refused (aiPowerValid) */
+Bool powerWaits(const AIOrder &o)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_POWER_WAITS_OLD");
+	Object *obj = TheGameLogic->findObjectByID(o.unit);
+	if (!RA3SpecialPowerModule::ra3FireOn() || (old != nullptr && old[0] == '1') || obj == nullptr || obj->isEffectivelyDead() || obj->getAI() == nullptr || o.power == nullptr)
+		return FALSE;
+	const RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, o.power);
+	return spm != nullptr && !RA3OrderChain::abilityMayBegin(obj, spm);
+}
+
+/// (4F23E0) the orders that begin their units' chains anew, so that what waited there is gone (RA3OrderChain, isOrder); a stop clears them too
+Bool beginsChain(Int kind)
+{
+	switch (kind)
+	{
+	case AIO_IDLE: case AIO_MOVE: case AIO_MOVE_EVACUATE: case AIO_ATTACK: case AIO_ATTACK_MOVE: case AIO_ENTER:
+	case AIO_POWER: case AIO_POWER_AT_OBJECT: case AIO_POWER_AT_LOCATION:
+	case AIO_GROUP_MOVE: case AIO_GROUP_FORM: case AIO_GROUP_ENTER: case AIO_GROUP_REVERSE: case AIO_GROUP_STOP: case AIO_GROUP_ATTACK: case AIO_GROUP_COLLECT:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/// a power order that waited and another for its unit after it
+Bool isReplaced(const std::vector<AIOrder> &list, size_t at)
+{
+	const ObjectID unit = list[at].unit;
+	for (size_t k = at + 1; k < list.size(); ++k)
+		if (beginsChain(list[k].kind) && (list[k].unit == unit || std::find(list[k].group.begin(), list[k].group.end(), unit) != list[k].group.end()))
+			return TRUE;
+	return FALSE;
 }
 
 /// (item 2b) a kept power order, as the AI player gave it: its object or target gone, or the power not there: dropped
@@ -269,6 +315,7 @@ void runAIPower(const AIOrder &o)
 																			  !o.more.empty() && RA3SpecialPowerModule::ra3PointsUncheckedOn(), o.angle))
 			return;
 	}
+	const PowerOrder waits;
 	switch (o.kind)
 	{
 	case AIO_POWER:
@@ -279,7 +326,7 @@ void runAIPower(const AIOrder &o)
 			spm->doSpecialPowerAtObject(target, o.options);
 		break;
 	case AIO_POWER_AT_LOCATION:
-		// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) the AI player's: a path line at one place made as
+		// (rules 4, E133 12-01, SWP12) with GGC_RA3_AI_SWEEP_TWOPOINT_OLD=1 the AI player's: a path line at one place made as
 		// before (SpecialPowerModule::s_ra3FromAI)
 		// (rules 4, E149 12-05; GGC_RA3_AI_SWEEP_TWOPOINT_OLD) more places (the computer's sweep): all of them; its one place no longer
 		// made as before (SWP12's exception only while the computer sends one: aiSweepTwoPointOn false)
@@ -374,6 +421,9 @@ void runGroupOrder(const AIOrder &o)
 		}
 	if (units.empty())
 		return;
+	// (883210: 501 and 532, as a player's own; dispatched to 787500, E1) the repeated-command filter knows them, all but the collecting (beginMessage).
+	// GGC_RA3_AI_GROUP_REMEMBERED_OLD=1: not
+	const RA3AIUpdateInterface::Ra3DupOrderScope remembered(o.kind != AIO_GROUP_COLLECT && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_GROUP_REMEMBERED_OLD")));
 	Object *target = o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr;
 	if (o.kind == AIO_GROUP_COLLECT)
 	{
@@ -519,6 +569,11 @@ Bool givingModuleOrder()
 	return s_moduleOrders > 0;
 }
 
+Bool givingPowerOrder()
+{
+	return s_powerOrders > 0;
+}
+
 Bool givingSlaveOrder()
 {
 	return s_slaveOrders > 0;
@@ -612,6 +667,7 @@ void aiPlayerPower(Object *obj, RA3SpecialPowerModule *spm, UnsignedInt commandO
 		return;
 	if (!aiPowerValid(obj, spm, nullptr, nullptr))	// (rules 4, E114 11-30: the per-unit check)
 		return;
+	const PowerOrder waits;
 	spm->doSpecialPower(commandOptions);
 }
 
@@ -621,6 +677,7 @@ void aiPlayerPowerAtObject(Object *obj, RA3SpecialPowerModule *spm, Object *targ
 		return;
 	if (target != nullptr && !aiPowerValid(obj, spm, nullptr, target))	// (rules 4, E114 11-30: the per-unit check)
 		return;
+	const PowerOrder waits;
 	spm->doSpecialPowerAtObject(target, commandOptions);
 }
 
@@ -631,8 +688,9 @@ void aiPlayerPowerAtLocation(Object *obj, RA3SpecialPowerModule *spm, const Coor
 		return;
 	if (pos != nullptr && !aiPowerValid(obj, spm, pos, nullptr, FALSE, angle))	// (rules 4, E114 11-30: the per-unit check)
 		return;
-	// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) as runAIPower's
+	// (rules 4, E133 12-01, SWP12) as runAIPower's
 	RA3SpecialPowerModule::s_ra3FromAI = !aiSweepTwoPointOn();	// (rules 4, E149 12-05: SWP12's exception only while the computer sends one)
+	const PowerOrder waits;
 	spm->doSpecialPowerAtLocation(pos, angle, commandOptions);
 	RA3SpecialPowerModule::s_ra3FromAI = FALSE;
 }
@@ -649,6 +707,7 @@ void aiPlayerPowerAtLocations(Object *obj, RA3SpecialPowerModule *spm, const Coo
 	}
 	if (!aiPowerValid(obj, spm, &points[0], nullptr, count > 1 && RA3SpecialPowerModule::ra3PointsUncheckedOn()))
 		return;
+	const PowerOrder waits;
 	doPowerAtPoints(spm, std::vector<Coord3D>(points, points + count), commandOptions);
 }
 
@@ -892,11 +951,19 @@ void runAIPlayerOrders()
 		}
 		if (o.kind >= AIO_POWER)
 		{
+			if (o.waits && isReplaced(list, i))
+				continue;
+			if (powerWaits(o))
+			{
+				o.waits = TRUE;
+				s_aiOrders.push_back(o);	// (before what is given till the next run)
+				continue;
+			}
 			runAIPower(o);	// (item 2b) the module's call (the source: the ability's own)
 			continue;
 		}
 		if (!sourceOld)
-			o.source = CMD_FROM_PLAYER;	// (item 2) the player's source for every kind the list holds (STAND-IN for the kinds not seen)
+			o.source = CMD_FROM_PLAYER;	// (item 2) the player's source for every kind the list holds (4F23E0, E1: 0 in every case that tells units)
 		Object *unit = TheGameLogic->findObjectByID(o.unit);
 		AIUpdateInterface *ai = unit != nullptr ? unit->getAI() : nullptr;
 		if (ai == nullptr)

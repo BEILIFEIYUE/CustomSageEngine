@@ -70,6 +70,9 @@ public:
 	/// affect stays in it. GGC_RA3_SHOT_WORD_OLD=1 (and REQUEST_VICTIM's): as a weapon with a projectile fires each nugget has its target anew, and a refused
 	/// target is forgotten there and at a kept aim point
 	static Bool keepsWord();
+	/// Uprising mended it (7F77CB, 7F78AB to 7F78B8, E2): a blast gives the request's victim back, so the nuggets behind it act as if it had not been.
+	/// GGC_RAU_VICTIM_WORD_OLD=1: as Red Alert 3
+	static Bool givesWordBack();
 	/// (slot 7) on that object, which it takes: `victim` is the hit's own
 	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const { executeOnImpact(hit); }
 	/// (slot 8) at the hit's place, no object

@@ -289,6 +289,8 @@ void RA3ObjectExtension::createdModules()
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::created()
 {
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( m_object ))
+		ai->showLocomotorState();
 	if (TheGlobalData->m_ra3Only)
 	{
 		// (Red Alert 3, R10.10) the game's object scripts' OnCreated (what they do is drawn only: the drawable is made)
@@ -1583,7 +1585,10 @@ void RA3ObjectExtension::sayHurt(const DamageInfo *damageInfo) const
 void RA3ObjectExtension::damaged(const DamageInfo *damageInfo)
 {
 	if (isNew(GGC_LOGIC_ENV("GGC_RA3_HURT_SAYS_OLD")))
-		sayHurt(damageInfo);
+	{
+		if (isHeardOf(damageInfo))
+			sayHurt(damageInfo);
+	}
 	else
 		sayHurtOld(damageInfo);
 

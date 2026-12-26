@@ -109,6 +109,7 @@ public:
 	const RA3SpecialPowerTemplate *getSpecialPowerTemplate() const;
 	const RA3PlayerTech *getRequiredPlayerTech() const;
 	void onSpecialPowerCreation();
+	virtual void onObjectCreated() override;
 	void onPlayerTechUnlocked();
 	void setReadyFrame( UnsignedInt frame );
 	void setReadyNow();
@@ -176,6 +177,8 @@ public:
 protected:
 	virtual void onTriggerSpecialPower( const Coord3D *location ) { (void)location; }
 
+	static Bool ownerComesLast();
+	void beginClock();
 	void startCounting();
 	void startSharedClock( Player *player );
 	UnsignedInt reloadFrames() const;

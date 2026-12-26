@@ -92,7 +92,7 @@ static Bool isCalled( const Object *aircraft )
 	return RA3GameObjectTemplate::of( aircraft->getTemplate() ).hasKindOfBit( counted ) && !aircraft->isDisabled();
 }
 
-/** (784BE0, 70A0B0, 755010) the first so many of its player's aircraft that have their place on it, are not on it, landing or taking off, and that
+/** (784BE0, 70A0B0, 755010) the first so many of its player's aircraft that came down on it last, are not on it, landing or taking off, and that
 	* it takes: it works and is not being built, they are on its side */
 std::vector<Object *> RA3RecallUnitsSpecialPower::outside( Int most ) const
 {
@@ -106,9 +106,10 @@ std::vector<Object *> RA3RecallUnitsSpecialPower::outside( Int most ) const
 		player->iterateObjects( []( Object *obj, void *with )
 		{
 			Search &s = *static_cast<Search *>( with );
-			AIUpdateInterface *ai = obj->getAI();
-			if( ai != nullptr && obj->getProducerID() == s.field->getID() && !obj->isEffectivelyDead() && isCalled( obj ) &&
-				RA3AIUpdateInterface::fromAI( ai )->getRA3JetAIUpdate() != nullptr && !atField( obj ) && RA3JetAIUpdate::ra3FieldTakes( s.field, obj ) )
+			const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( obj );
+			// (70A0B0: AI+1344) GGC_RA3_JET_FIELD_OLD=1: what made it (which was then the one it went to last)
+			if( jet != nullptr && ( RA3JetAIUpdate::ra3OwnFields() ? jet->ra3LandedAt() : obj->getProducerID() ) == s.field->getID() && !obj->isEffectivelyDead() &&
+				isCalled( obj ) && !atField( obj ) && RA3JetAIUpdate::ra3FieldTakes( s.field, obj ) )
 				s.found.push_back( obj );
 		}, &search );
 	if( (Int)search.found.size() > ( most > 1 ? most : 1 ) )		// (its count goes down after the first)

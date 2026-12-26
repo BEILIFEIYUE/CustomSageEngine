@@ -23,11 +23,14 @@ timebase: 15
 12: u2 damage 500 FLAK
 12: u3 damage 245 CANNON
 13: report u u2 u3
-13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u alive
-13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u health > 0
+# (172, 12-26: 765190, E1) less than 0.0001 left is none
+13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD ifr4new GGC_RA3_HEALTH_DUST_OLD expect u dead
+13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD ifr4old GGC_RA3_HEALTH_DUST_OLD expect u alive
+13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD ifr4old GGC_RA3_HEALTH_DUST_OLD expect u health > 0
 13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u health < 0.0001
 13: ifr4old GGC_RA3_ARMOR_RAWPCT_OLD expect u dead
-13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u2 alive
+13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD ifr4new GGC_RA3_HEALTH_DUST_OLD expect u2 dead
+13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD ifr4old GGC_RA3_HEALTH_DUST_OLD expect u2 alive
 13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u2 health < 0.0001
 13: ifr4old GGC_RA3_ARMOR_RAWPCT_OLD expect u2 dead
 13: expect u3 alive

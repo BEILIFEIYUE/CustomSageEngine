@@ -271,16 +271,29 @@ static Bool evaLooksOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 5361B0 (E1) puts the EvaEventArray into a map by type, from its last entry to its first, and 840D40 keeps what is there already: of two of one type
+/// the last counts (a construction yard's own after BaseStructure's). Empty: it has none. GGC_RA3_EVA_LAST_ENTRY_OLD=1: the first, and playRA3Of says them all
+static AsciiString templatesAnnouncement(const ThingTemplate *tt, const char *type)
+{
+	const std::vector<std::pair<AsciiString, AsciiString> > &events = RA3GameObjectTemplate::of(tt).getEva();
+	const Bool last = RA3ObjectExtension::isNew(getenv("GGC_RA3_EVA_LAST_ENTRY_OLD"));
+	for (size_t i = 0; i < events.size(); ++i)
+	{
+		const std::pair<AsciiString, AsciiString> &e = events[last ? events.size() - 1 - i : i];
+		if (e.first.compareNoCase(type) == 0)
+			return e.second;
+	}
+	return AsciiString::TheEmptyString;
+}
+
+//-------------------------------------------------------------------------------------------------
 /// 533100 (E1): the announcement of a type an object has: one of its client modules', else its template's
 static AsciiString announcementOf(const Object *obj, const char *type)
 {
 	AsciiString event;
 	if (RA3SoundSelectorClientUpdate::findEva(obj, type, event))
 		return event;
-	for (const std::pair<AsciiString, AsciiString> &e : RA3GameObjectTemplate::of(obj->getTemplate()).getEva())
-		if (e.first.compareNoCase(type) == 0)
-			return e.second;
-	return AsciiString::TheEmptyString;
+	return templatesAnnouncement(obj->getTemplate(), type);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -436,13 +449,17 @@ void RA3Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *
 		return;
 	if (owner && owner != rts::getObservedOrLocalPlayer())
 		return;
-	// (533100, E1: one of a type, its template's EvaEventArray)
-	const std::vector<std::pair<AsciiString, AsciiString> > &events = RA3GameObjectTemplate::of(tt).getEva();
-	size_t i = 0;
-	while (i < events.size() && events[i].first.compareNoCase(type) != 0)
-		++i;
-	if (i < events.size())
-		playRA3(events[i].second, place);
+	// (every one of that type, as before)
+	if (!RA3ObjectExtension::isNew(getenv("GGC_RA3_EVA_LAST_ENTRY_OLD")))
+	{
+		for (const std::pair<AsciiString, AsciiString> &e : RA3GameObjectTemplate::of(tt).getEva())
+			if (e.first.compareNoCase(type) == 0)
+				playRA3(e.second, place);
+		return;
+	}
+	const AsciiString event = templatesAnnouncement(tt, type);
+	if (event.isNotEmpty())
+		playRA3(event, place);
 }
 
 void RA3Eva::playRA3Upgrade(const RA3UpgradeTemplate *upgrade, const char *type, const Player *owner)
@@ -565,10 +582,7 @@ static AsciiString evaNameOf(const Object *obj, const char *type)
 	AsciiString name;
 	if (RA3SoundSelectorClientUpdate::findEva(obj, type, name))
 		return name;
-	for (const std::pair<AsciiString, AsciiString> &event : RA3GameObjectTemplate::of(obj->getTemplate()).getEva())
-		if (event.first.compareNoCase(type) == 0)
-			return event.second;
-	return AsciiString::TheEmptyString;
+	return templatesAnnouncement(obj->getTemplate(), type);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -250,6 +250,8 @@ Bool rowNative( const StateDef &row );
 /// (F1) does this object's SageMachine run its root state of that number from a native row (GGC_FSM_ONLY counted).
 /// The guard of an old patch for a state a native row now has: it is per state, not per object
 Bool nativeRow( const Object *obj, StateID id );
+/// small things of 1.12's machines that ours left out, each at its place. GGC_RA3_FSM_REST_OLD=1, and Command & Conquer 3's games: as before
+Bool restOf112();
 /// (787500, E1) the AI's root machine is in its own update: an order that comes now waits
 Bool rootIsRunning( const AIUpdateInterface *ai );
 /// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the object's AI module changed (AIUpdateInterface::ra3BecomeObjectsAI): its machine (a
@@ -334,18 +336,11 @@ public:
 	/// have it (rules 2 / 3 and Generals have no SageMachine)
 	ObjectID getRA3OreNode() const { return m_ra3OreNode; }
 	void setRA3OreNode( ObjectID id ) { m_ra3OreNode = id; }
-	/// (rules 4, the dock package: 104's skip test) 85's last adjust of a point (the machine's point and where it went; 6114D0's
-	/// pick, which 7F4C20 tests); saved with the machine (version 2), not in the CRC
+	/// (rules 4, the dock package) the last point 83 or 85 picked a place for, and the place: only GGC_RA3_PICK_ALWAYS_OLD=1 reads it; saved with the machine
+	/// (version 2), not in the CRC
 	void setRA3LastAdjust( const Coord3D &from, const Coord3D &to ) { m_ra3AdjustFrom = from; m_ra3AdjustTo = to; m_ra3HasAdjust = TRUE; }
-	Bool getRA3LastAdjust( const Coord3D &from, Coord3D &to ) const
-	{
-		const Real dx = from.x - m_ra3AdjustFrom.x;
-		const Real dy = from.y - m_ra3AdjustFrom.y;
-		if ( !m_ra3HasAdjust || dx > 0.01f || dx < -0.01f || dy > 0.01f || dy < -0.01f )
-			return FALSE;
-		to = m_ra3AdjustTo;
-		return TRUE;
-	}
+	/// (the same) FALSE: none for this very point
+	Bool getRA3LastAdjust( const Coord3D &from, Coord3D &to ) const;
 
 protected:
 	// snapshot interface (crc: AIStateMachine's, nothing)
@@ -411,6 +406,8 @@ public:
 	const SageFsm::MachineDef *getDef() const { return m_def; }
 	/// the current state (nullptr: none)
 	State *getCurrent() const;
+	/// (609B20) it has gone to a number that is none of its rows and is in no state, till its next update fails (SageEmptyState)
+	Bool isBetweenStates() const { return getCurrentStateID() != INVALID_STATE_ID && getCurrent() == nullptr; }
 
 	/// (F2 part 2) the original's own fields of its path machines (8026D0 FollowPathStateMachine, 802830
 	/// FollowWaypointPathStateMachine): +128 the point's index or the waypoint (here its ID, -1: none), +136 / +140 the
@@ -475,11 +472,15 @@ public:
 	virtual StateReturnType update() override;				///< runs the child machine
 	virtual void onExit( StateExitType status ) override;	///< releases the child machine
 
-	/// (F5) also its child machine's current state's (the original's 7F10A0, IDA round 21 B: a state with a child machine
-	/// is idle as its child's state is: 16 in 0 GuardIdle)
+	/// 7F10A0 (E1): as its child machine's state is (16 in 0 GuardIdle), and idle when that is in none
 	virtual Bool isIdle() const override
 	{
-		return ( m_def->flags & SageFsm::SF_IDLE ) != 0 || ( m_child && m_child->getCurrent() && m_child->getCurrent()->isIdle() );
+		if ( ( m_def->flags & SageFsm::SF_IDLE ) != 0 )
+			return true;
+		if ( m_child == nullptr )
+			return false;
+		const State *state = m_child->getCurrent();
+		return state != nullptr ? state->isIdle() : m_child->isBetweenStates() && SageFsm::restOf112();
 	}
 	/// (F4) also while its child machine's current state is one (attack-move's / guard's 10: as Generals'
 	/// AIAttackMoveToState, whose isAttack is its attack machine's)

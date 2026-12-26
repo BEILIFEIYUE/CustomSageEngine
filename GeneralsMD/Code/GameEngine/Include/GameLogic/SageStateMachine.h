@@ -44,6 +44,7 @@ public:
 
 	static void halt( StateMachine &machine );
 	static Object *goalObject( const StateMachine &machine );
+	static ObjectID goalObjectID( const StateMachine &machine ) { return machine.m_goalObjectID; }		///< (its +40) also of one that is gone
 	static Bool isGoalObjectGone( const StateMachine &machine );
 	/// (an old save) without an exit or an enter
 	static void putInDefaultFor( StateMachine &machine, const State *gone )
@@ -52,6 +53,9 @@ public:
 			machine.m_currentState = find( machine, machine.m_defaultStateID );
 	}
 	static Bool isStarted( const StateMachine &machine ) { return machine.m_defaultStateInited; }		///< (machine+122)
+	/// (a save) StateMachine's own cannot write a machine that is in no state: its first one stands there while it does. No exit, no enter
+	static void standInFirst( StateMachine &machine ) { machine.m_currentState = find( machine, machine.m_defaultStateID ); }
+	static void beInNone( StateMachine &machine ) { machine.m_currentState = nullptr; }
 
 private:
 	enum { MOST_NESTED = 20 };		///< (6016A0, 601720) states that change in each other's enter

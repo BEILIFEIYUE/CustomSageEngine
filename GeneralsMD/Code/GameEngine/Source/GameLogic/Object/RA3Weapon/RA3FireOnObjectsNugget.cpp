@@ -86,7 +86,7 @@ void RA3FireOnObjectsNugget::strikePlace(const RA3WeaponHitContext &hit) const
 				!RA3WeaponStatuses::isOn(o, "UNDER_IRON_CURTAIN") &&
 				(m_radiusAffectsBridges || !RA3BridgeBuilderBehavior::splashSpares(o, INVALID_ID, INVALID_ID, FALSE)))
 			ids.push_back(o->getID());
-	if (hit.victimWord != nullptr && !ids.empty())
+	if (hit.victimWord != nullptr && !ids.empty() && !givesWordBack())
 		*hit.victimWord = ids.back();	// (7BEDC6)
 	for (ObjectID id : ids)
 	{

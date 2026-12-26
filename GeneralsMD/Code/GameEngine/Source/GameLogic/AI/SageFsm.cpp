@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
 
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/SageFsm.h"
 
 #include "Common/GameState.h"
@@ -347,6 +348,14 @@ Bool SageFsm::nativeRow( const Object *obj, StateID id )
 	std::map<const Object *, SageMachine *>::const_iterator it = s_machines.find( obj );
 	return it != s_machines.end() && it->second->isNative( id );
 }
+
+//-------------------------------------------------------------------------------------------------
+Bool SageFsm::restOf112()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FSM_REST_OLD");
+	return runsAs112() && !( old != nullptr && old[0] == '1' );
+}
+
 //-------------------------------------------------------------------------------------------------
 Bool SageFsm::rootIsRunning( const AIUpdateInterface *ai )
 {
@@ -664,6 +673,18 @@ Int SageMachine::getPath( StateID *ids, Int max ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Only GGC_RA3_PICK_ALWAYS_OLD=1's, and Command & Conquer 3's games: the place picked last, if it was for this very point (1.12 picks anew: pickPlace) */
+Bool SageMachine::getRA3LastAdjust( const Coord3D &from, Coord3D &to ) const
+{
+	const Real dx = from.x - m_ra3AdjustFrom.x;
+	const Real dy = from.y - m_ra3AdjustFrom.y;
+	if ( !m_ra3HasAdjust || dx > 0.01f || dx < -0.01f || dy > 0.01f || dy < -0.01f )
+		return FALSE;
+	to = m_ra3AdjustTo;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void SageMachine::describePath( char *buf, Int size ) const
 {
 	if ( buf == nullptr || size <= 0 )
@@ -762,9 +783,22 @@ const UnsignedInt TEMPORARY_FOREVER = 0xFFFFFFFF;				// (-1)
 const UnsignedInt TEMPORARY_TILL_ORDER = 0xFFFFFFFE;		// (-2)
 }
 
-/// (8233E0, 8234F0) the kept goal object and point the machine's again, the kept object none
+/// (8233E0, 8234F0) the kept goal object and point the machine's again, the kept object none; no angle with them (603A70's FLT_MAX), so a move that asks for
+/// the machine's as it ends (808370's) does not turn any more. A move of 803CB0's has its own since it began (609A70); ours is told it a little later, so
+/// here at the latest. GGC_RA3_TEMPORARY_FACING_OLD=1: the angle stays
 void SageMachine::giveGoalBack()
 {
+	const char *facingOld = GGC_LOGIC_ENV("GGC_RA3_TEMPORARY_FACING_OLD");
+	RA3AIUpdateInterface *ai = Sage::isRedAlert3Family() && !( facingOld != nullptr && facingOld[0] == '1' ) ? RA3AIUpdateInterface::of( getOwner() ) : nullptr;
+	Real facing = FLT_MAX;
+	if ( ai != nullptr && ai->getRA3FinalFacing( &facing ) )
+	{
+		const SageState *under = dynamic_cast<const SageState *>( stateOf( m_root, m_states, getCurrentStateID() ) );
+		SageChildMachine *move = under != nullptr && under->getDef().id == AI_MOVE_TO ? under->getChild() : nullptr;
+		if ( move != nullptr && move->getAngle() == FLT_MAX )
+			move->setAngle( facing );
+		ai->clearRA3FinalFacing();
+	}
 	setGoalObject( m_keptGoalObject != INVALID_ID ? TheGameLogic->findObjectByID( m_keptGoalObject ) : nullptr );
 	setGoalPosition( &m_keptGoalPosition );
 	m_keptGoalObject = INVALID_ID;
@@ -1026,6 +1060,7 @@ void SageMachine::halt()
 	* 1: Initial version
 	* 2: (the dock package W1) the remembered ore node (an old save: none); 85's last adjust (104's skip test)
 	* 3: the goal kept while a temporary state runs
+	* 7: (609B20) whether it is in no state at all
 	*/
 State *SageMachine::internalGetState( StateID id )
 {
@@ -1055,7 +1090,7 @@ State *SageMachine::internalGetState( StateID id )
 
 void SageMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : SageFsm::rowsAreDropped() ? 6 : 5;	// 6: rows dropped (droppedRow)
+	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : SageFsm::rowsAreDropped() ? 7 : 5;	// 6: rows dropped (droppedRow)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1097,7 +1132,15 @@ void SageMachine::xfer( Xfer *xfer )
 	m_readsOldRows = xfer->getXferMode() == XFER_LOAD && version < 4;
 	m_readsRowsOf4 = xfer->getXferMode() == XFER_LOAD && version < 5;
 	m_readsRowsOf5 = xfer->getXferMode() == XFER_LOAD && version < 6;
+	// (an order for a state it has none of leaves it in none till the next, 609B20: a save must not put it in its first one, StateMachine::xfer's way out)
+	Bool inNone = version >= 7 && getCurrentStateID() == INVALID_STATE_ID;
+	if ( version >= 7 )
+		xfer->xferBool( &inNone );
+	if ( inNone && xfer->getXferMode() != XFER_LOAD )
+		SageStateKernel::standInFirst( *this );
 	SageAIStateMachine::xfer( xfer );
+	if ( inNone )
+		SageStateKernel::beInNone( *this );
 	m_readsOldRows = FALSE;
 	m_readsRowsOf4 = FALSE;
 	m_readsRowsOf5 = FALSE;

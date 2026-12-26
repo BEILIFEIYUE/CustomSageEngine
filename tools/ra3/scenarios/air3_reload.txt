@@ -44,7 +44,8 @@ timebase: 15
 # (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: d1 comes to 126.7 of the airfield (71) before it turns, the last ones in 3 frames later (152 / 153); the ifr4old lines: the values before, GGC_RA3_REACQUIRE_OLD=1)
 72: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
 72: ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 125
-74: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+# (139.7: the curve it turns on is drawn, 6AD3A0, E1: 0.6 to 1.7 of 40)
+74: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 135
 76: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
 78: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
 80: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140

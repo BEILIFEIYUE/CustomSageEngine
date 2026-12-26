@@ -1197,6 +1197,7 @@ Bool RA3AIBuild::onRefinerySite( const Site &s, const Coord3D &at, Real angle ) 
 /// (8C2AD0) at the mine; else five directions, first the one it is to go, then to its sides; nearer the middle with every try
 Bool RA3AIBuild::findSite( Site &s )
 {
+	const RA3BuildabilityGrid::Search search;		// (nothing changes while it looks: the areas are gathered once, not for each place it tries)
 	const RA3AI::SkAIInfo &info = RA3AI::skaiOf( s.what );
 	const Bool nearNode = info.present && info.location == NEAR_RESOURCE_NODE;
 	if (nearNode && s.byNode && findNodeSite( s ))
@@ -1356,6 +1357,7 @@ static void sortCells( std::vector<FarCell> &cells )
 	* its areas do not matter */
 Bool RA3AIBuild::findAnySite( Site &s, Bool byChance )
 {
+	const RA3BuildabilityGrid::Search search;		// (nothing changes while it looks: the areas are gathered once, not for each place it tries)
 	const Real tx = RA3BuildabilityGrid::gridTranslation();
 	Coord3D zero, i1, j1;
 	RA3BuildabilityGrid::gridToWorld( 0.0f, 0.0f, tx, zero.x, zero.y );
@@ -1474,6 +1476,7 @@ Bool RA3AIBuild::fitsUnpacked( Site &s, Coord3D &at, Real &angle, Cells *cells )
 	* nearest to; a refinery at an ore mine first; when all of that fails, anywhere on the map. The campaign's rebuilding: only where one of that kind stood */
 Bool RA3AIBuild::placeToUnpack( Object *unit, const ThingTemplate *building, const RA3AI::TargetDef &def, Coord3D &at, Real &angle )
 {
+	const RA3BuildabilityGrid::Search search;		// (nothing changes while it looks: the areas are gathered once, not for each place it tries)
 	Site s;
 	s.what = building;
 	s.unit = unit;

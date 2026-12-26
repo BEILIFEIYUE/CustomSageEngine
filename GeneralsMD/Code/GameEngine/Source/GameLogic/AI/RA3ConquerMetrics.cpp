@@ -40,6 +40,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <unordered_map>
 #include <vector>
 
 const Real RA3ConquerMetrics::CANNOT_KILL = 10000.0f;
@@ -85,15 +86,23 @@ UnsignedInt antiBits(const Sage::TokenObject &o, const char *field)
 	return oneWord(o.getFlags(field, Sage::WeaponAntiWords));
 }
 
-const Sage::Asset *assetOf(const char *type, const char *engineName)
+const Sage::Asset *assetOf(const char *type, const char *dataName)
 {
 	SageAssetManager *mgr = SageAssetManager::active();
-	const Sage::Asset *a = mgr ? mgr->find(type, Sage::dataObjectName(engineName).c_str()) : nullptr;
+	const Sage::Asset *a = mgr ? mgr->find(type, dataName) : nullptr;
 	if (!a)
 		return nullptr;
 	// (the newest of its streams: a patch's)
 	const Sage::Asset *latest = mgr->database().find(a->typeId, a->instanceId);
 	return latest && mgr->database().ensureData(latest) && latest->data ? latest : nullptr;
+}
+
+/// the data's name of a weapon: a weapon has its game's prefix even where the objects have none (dataObjectName leaves it then).
+/// GGC_RA3_AI_WEAPON_DATA_OLD=1: with it, so that no weapon's data was found and none could hurt anything
+std::string dataWeaponName(const WeaponTemplate *weapon)
+{
+	const char *name = weapon->getName().str(), *old = GGC_LOGIC_ENV("GGC_RA3_AI_WEAPON_DATA_OLD");
+	return old != nullptr && old[0] == '1' ? Sage::dataObjectName(name) : std::string(Sage::stripDefinitionPrefix(name));
 }
 
 const Sage::Asset *referenced(const Sage::TokenObject &o, const char *field, const char *type)
@@ -237,10 +246,20 @@ private:
 
 struct RA3ConquerMetrics::Tables
 {
+	/// (found by their addresses, never gone through)
+	struct Pair
+	{
+		size_t operator()(const std::pair<const ThingTemplate *, const ThingTemplate *> &p) const
+		{
+			const std::hash<const void *> h;
+			return h(p.first) * 31 + h(p.second);
+		}
+	};
 	UnsignedInt generation = 0;
-	std::map<const WeaponTemplate *, WeaponData> weapons;
-	std::map<const ThingTemplate *, KindData> kinds;
-	std::map<std::pair<const ThingTemplate *, const ThingTemplate *>, Real> dps;	///< (+64)
+	std::unordered_map<const WeaponTemplate *, WeaponData> weapons;
+	std::unordered_map<const ThingTemplate *, KindData> kinds;
+	std::unordered_map<const ThingTemplate *, UnsignedInt> numbers;		///< the hash of a kind's name in the data
+	std::unordered_map<std::pair<const ThingTemplate *, const ThingTemplate *>, Real, Pair> dps;	///< (+64)
 };
 
 RA3ConquerMetrics::Tables &RA3ConquerMetrics::tables()
@@ -355,14 +374,14 @@ void RA3ConquerMetrics::KindData::readWeapons(const Sage::TokenObject &weaponSet
 //-------------------------------------------------------------------------------------------------
 const RA3ConquerMetrics::KindData &RA3ConquerMetrics::kindData(const ThingTemplate *kind)
 {
-	std::map<const ThingTemplate *, KindData> &kinds = tables().kinds;
+	std::unordered_map<const ThingTemplate *, KindData> &kinds = tables().kinds;
 	auto it = kinds.find(kind);
 	if (it != kinds.end())
 		return it->second;
 	Sage::ScopedGame game(SageAssetManager::gameForEngineName(kind->getName().str()));
 	KindData d;
 	d.kind = kind;
-	const Sage::Asset *a = assetOf("GameObject", kind->getName().str());
+	const Sage::Asset *a = assetOf("GameObject", Sage::dataObjectName(kind->getName().str()).c_str());
 	d.read(a ? Sage::TokenObject::root(*a) : Sage::TokenObject());
 	return kinds.emplace(kind, std::move(d)).first->second;
 }
@@ -370,14 +389,14 @@ const RA3ConquerMetrics::KindData &RA3ConquerMetrics::kindData(const ThingTempla
 //-------------------------------------------------------------------------------------------------
 const RA3ConquerMetrics::WeaponData &RA3ConquerMetrics::weaponData(const WeaponTemplate *weapon)
 {
-	std::map<const WeaponTemplate *, WeaponData> &weapons = tables().weapons;
+	std::unordered_map<const WeaponTemplate *, WeaponData> &weapons = tables().weapons;
 	auto it = weapons.find(weapon);
 	if (it != weapons.end())
 		return it->second;
 	WeaponData d;
 	d.weapon = RA3WeaponTemplate::cast(weapon);
 	Sage::ScopedGame game(SageAssetManager::gameForEngineName(weapon->getName().str()));
-	const Sage::Asset *a = assetOf("WeaponTemplate", weapon->getName().str());
+	const Sage::Asset *a = assetOf("WeaponTemplate", dataWeaponName(weapon).c_str());
 	if (d.weapon && a)
 	{
 		const Sage::TokenObject t = Sage::TokenObject::root(*a);
@@ -512,12 +531,22 @@ Real RA3ConquerMetrics::dps(const ThingTemplate *attacker, const ThingTemplate *
 }
 
 //-------------------------------------------------------------------------------------------------
+UnsignedInt RA3ConquerMetrics::numberOf(const ThingTemplate *kind)
+{
+	std::unordered_map<const ThingTemplate *, UnsignedInt> &numbers = tables().numbers;
+	const auto it = numbers.find(kind);
+	if (it != numbers.end())
+		return it->second;
+	Sage::ScopedGame game(SageAssetManager::gameForEngineName(kind->getName().str()));
+	return numbers[kind] = Sage::instanceHash(Sage::dataObjectName(kind->getName().str()).c_str());
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ConquerMetrics::Army::add(const ThingTemplate *kind, Int count)
 {
 	if (!kind)
 		return;
-	Sage::ScopedGame game(SageAssetManager::gameForEngineName(kind->getName().str()));
-	const Key key(Sage::instanceHash(Sage::dataObjectName(kind->getName().str()).c_str()), kind->getTemplateID());
+	const Key key(numberOf(kind), kind->getTemplateID());
 	std::pair<const ThingTemplate *, Int> &entry = m_kinds[key];
 	entry.first = kind;
 	entry.second += count;

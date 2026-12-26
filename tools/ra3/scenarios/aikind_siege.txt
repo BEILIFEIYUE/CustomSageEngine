@@ -12,24 +12,28 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # RA3_AI_REPORT=<seconds>: the computer's operations and how many units each takes.
 
+# (162_8, 12-26) The computer drew its personality, and the draws before it have changed: the one this was made with is set.
+# (162_11, 12-26) Its units stand 700 further north: at 1600 1200 they were at the foot of a cliff (z 135, the ground round it 210), from where there is no way out, and 1.12 takes
+# for a team only those that get there (8AFE80, E1). It meets them sooner now, for it finds its weapons' data (869010, E1; GGC_RA3_AI_WEAPON_DATA_OLD) and its attack is not given up
+# at the first look (8C9290). The derrick is taken as before, with an escort of Hammers; the V4s stay at home. Run on u25. GGC_RA3_AI_KINDOF_OLD=1 gives the same here now: this no longer tells that switch apart.
 players: 2
 observe: on
-ai p2: hard
+ai p2: hard 1SovietBalanced
 faction: Soviet Allies
-0: spawn v1 p2 SovietAntiStructureVehicle at 1600 1200
-0: spawn v2 p2 SovietAntiStructureVehicle at 1660 1200
-0: spawn v3 p2 SovietAntiStructureVehicle at 1720 1200
-0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
-0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
-0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
-0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: spawn v1 p2 SovietAntiStructureVehicle at 1600 1900
+0: spawn v2 p2 SovietAntiStructureVehicle at 1660 1900
+0: spawn v3 p2 SovietAntiStructureVehicle at 1720 1900
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 2020
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 2020
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 2020
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 2020
 0: find od OilDerrick at 3005 2926
 every 300: report v1 v2 v3 h1
-3300: expect h1 distance at 3005 2926 < 300
-3300: ifr4new GGC_RA3_AI_KINDOF_OLD expect v1 distance at 1600 1200 < 20
-3300: ifr4new GGC_RA3_AI_KINDOF_OLD expect v2 distance at 1660 1200 < 20
-3300: ifr4new GGC_RA3_AI_KINDOF_OLD expect v3 distance at 1720 1200 < 20
-3300: ifr4old GGC_RA3_AI_KINDOF_OLD expect v3 distance at 1720 1200 > 500
-4200: ifr4new GGC_RA3_AI_KINDOF_OLD expect v3 distance at 3005 2926 > 900
-4200: ifr4old GGC_RA3_AI_KINDOF_OLD expect v3 distance at 3005 2926 < 200
+2560: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 distance at 3005 2926 < 300
+2560: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 distance at 3005 2926 > 1500
+2560: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v2 distance at 3005 2926 > 1500
+2560: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v3 distance at 3005 2926 > 1500
+2560: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 distance at 1400 1900 < 600
+2560: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v2 distance at 1400 1900 < 600
+2560: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v3 distance at 1400 1900 < 600
 4210: quit

@@ -25,7 +25,9 @@ timebase: 15
 4: st_aft stop
 4: ac1 stop
 
-8: egg ability RA3_SpecialPower_UnpackReplaceSelf
+# (12-26, 186) at a place, as every order of it is (its TargetType is LOCATION_AND_ANGLE). Without one the original's core slides off to 0 0 (7DF70F to
+# 7DF731, 1.12's 7D9670, E1 + E2), and so does ours now; before it unpacked where it stood.
+8: egg ability RA3_SpecialPower_UnpackReplaceSelf at 2300 1500 facing 90
 
 62: find gf JapanFortressShip at 2300 1500
 62: gf stance HOLD_FIRE

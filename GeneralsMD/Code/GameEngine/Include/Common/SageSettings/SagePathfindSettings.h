@@ -3,7 +3,7 @@
 // pathfinder may look at. Counted in Red Alert 3's cells, 20 units wide: four of the engine's (ra3_1.12.game: CE3E2C).
 // Not held: MaxPathfindCellsPerPhase +8, MaxCellsAdjustToMeleeDestination +32, MaxCellsAdjustToNearestGroundCell +36,
 // MaxCellsPatchPath +44, MaxCellsToExamineTowardsGoal +48 (no reader in the original); MaxCellsFindMeleeEngagementLocation
-// +12 (6AEDB0), MaxCellsAdjustHordeMeleeDestination +20 (6B2F70: hordes), MaxCellsAdjustTargetDestination +24 (82B7D0) and
+// +12 (6AEDB0), MaxCellsAdjustHordeMeleeDestination +20 (6B2F70: hordes) and
 // MaxCellsAdjustToPossibleDestination +28 (6ACAF0; 6A75A0 is RA3Pathfinder::ra3ThrowLanding): what reads them is not made after the original here.
 // ---------------------------------------------------------------------------
 
@@ -24,6 +24,7 @@ public:
 
 	Int m_maxPathfindCellsPerFrame = 2000;				///< +4: 6B3C90, 6B4160, 6B45F0
 	Int m_maxCellsAdjustDestination = 400;				///< +16: 693A00
+	Int m_maxCellsAdjustTargetDestination = 400;		///< +24: 82B7D0 (spotRoundOwner)
 	Int m_maxCellsAdjustToPossibleDestination = 400;	///< +28: 6A75A0
 	Int m_maxCellsAdjustToNearestValidCell = 400;		///< +40: 690F20, 6940E0, 694200
 	Int m_maxExtraCollisionResponsePathsPerFrame = 5;	///< +52: 6B3C90

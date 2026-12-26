@@ -37,6 +37,7 @@ public:
 	virtual void setCameraLock(ObjectID id) override;
 	virtual void followAtHeight(Real height) override;
 	virtual void setFarClipScale(Real scale) override { m_farClipScale = scale; }
+	virtual Bool pickRemembered(const ICoord2D *screen, ObjectID &object, GhostClientInfo &seen) override;
 
 protected:
 	virtual Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize) const override;

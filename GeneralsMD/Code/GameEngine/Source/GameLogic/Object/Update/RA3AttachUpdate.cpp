@@ -889,8 +889,10 @@ UpdateSleepTime RA3AttachUpdate::update()
 			obj->setOrientation(parent->getOrientation());
 		}
 	}
-	// (the terror drone keeps at its parent)
-	if (ai && ai->isIdle() && obj->getWeaponInWeaponSlot(PRIMARY_WEAPON) &&
+	// (the terror drone keeps at its parent by the attack it came with; 7A9D30, 73B7F0 and 7980F0 give no attack, E1). GGC_RA3_ATTACH_ATTACK_OLD=1: told to
+	// attack it when it stands idle
+	const char *attackOld = GGC_LOGIC_ENV("GGC_RA3_ATTACH_ATTACK_OLD");
+	if ((!Sage::isRedAlert3Family() || (attackOld != nullptr && attackOld[0] == '1')) && ai && ai->isIdle() && obj->getWeaponInWeaponSlot(PRIMARY_WEAPON) &&
 	    !(d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH))
 		RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_ATTACH, parent, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 	// (rules 4, M-36; R39B-35, E3: t22b-1 983 lets go of 987 in the frame its last pulse made it whole) healed

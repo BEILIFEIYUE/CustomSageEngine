@@ -59,8 +59,9 @@ faction: Japan Allies
 0: spawn surf_dummy enemy AlliedAntiNavyShipTech1 at 520 1800 facing 270 onwater
 0: spawn yari_sub enemy JapanNavyScoutShip at 350 1300 facing 90 onwater
 0: spawn nag me JapanAntiVehicleShip at 220 1300 facing 0 onwater
-0: spawn shogun me JapanAntiStructureShip at 680 1250 facing 90 onwater
-0: spawn shogun_rear enemy AlliedAntiNavyShipTech1 at 680 880 facing 90 onwater
+# (172, 12-26) in the north of the bay: its bow guns must have nothing in their arc, or the hull goes by them (6FB750)
+0: spawn shogun me JapanAntiStructureShip at 420 3000 facing 90 onwater
+0: spawn shogun_rear enemy AlliedAntiNavyShipTech1 at 420 2630 facing 90 onwater
 
 0: everyone stance HOLD_FIRE
 2: all stop
@@ -118,18 +119,23 @@ faction: Japan Allies
 8: vx ability RA3_SpecialPower_JAAVT1_Transform
 8: sw ability RA3_SpecialPower_JAAS_Transform
 
-# E15: Striker-VX (vx3, ground AA-only) force-attacks out-of-range airborne vx_jet, then transforms ONCE to Chopper-VX (AG-only) -> aborts chase!
+# E15: Striker-VX (vx3, ground AA-only) force-attacks out-of-range airborne vx_jet, then transforms ONCE to Chopper-VX (AG-only) -> flies nearer, then stops (the user, 12-26)
 34: expect vx_jet airborne
 35: vx3 forceattack vx_jet
 42: vx3 ability RA3_SpecialPower_JAAVT1_Transform
+43: expect vx3 distance vx_jet > 350
 
 # E4 & E5: Yari attacks surf_dummy to surface, then stops and moves while SURFACED; Naginata moves straight over submerged yari_sub
 8: yari_surf attack surf_dummy
 8: measure nag
 10: nag move at 500 1300
 
-# E14: Shogun Battleship facing 90 (north) attacks shogun_rear at (680, 880) (due south = 270, rear 180-degree arc!)
+# E14: Shogun Battleship facing 90 (north) attacks shogun_rear at (420, 2630) (due south = 270, rear 180-degree arc!)
+# (172, 12-26) its rear guns are on it already when the order comes, as in the match and as t52b's were (f8748 to f8752, E3): the hull stays. One that has nothing makes
+# one step in the order's frame (7F4650, 6FB750, E1; t52a f43755, E3): shogun_order_hull
+5: shogun stance HOLD_POSITION
 10: measure shogun vs shogun_rear
+11: expect shogun attacking shogun_rear
 12: shogun attack shogun_rear
 
 # --- Mid-run Checks ---
@@ -175,9 +181,11 @@ faction: Japan Allies
 75: expect yk2 alive
 75: expect yk2 health = 350
 
-# E15: By frame 80 vx3 is airborne in Chopper-VX mode; start measuring vx3 to verify it does NOT fly toward vx_jet!
+# E15: By frame 80 vx3 is airborne in Chopper-VX mode; start measuring vx3: it is near by now
 80: expect vx3 airborne
 82: measure vx3
+82: ifr4new GGC_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet < 160
+82: ifr4old GGC_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet > 350
 
 # E2: egg_land unpacked at the SECOND target (north: near start -170 140), NOT the cancelled first target (south: near start -170 -300)!
 90: expect objects JapanPowerPlant >= 3
@@ -199,9 +207,21 @@ faction: Japan Allies
 95: expect tengu displacement > 120
 95: expect bd displacement > 100
 
-# E15: Chopper-VX (vx3) completely aborted chasing airborne vx_jet!
+# E15: Chopper-VX (vx3) stands and does not fire at the airborne vx_jet
+# (12-26, 181; 786C80, 747220, E1 + E2) The original gives the order back after the change, and the attack ends when the jet is within the new weapon's
+# range (150): there is no path then. Before (=1): at once.
+# The user looked in the original (12-26), a Striker-VX that chases an aircraft and is changed while out of range: "it first flies nearer, then stops, at about
+# 100 from the target" (by eye). So: it comes nearer (some 395 apart at 43, 140 at 82), then it stands, and it does not fire. Ours stops 130 from middle to
+# middle, 94 from nose to nose
+104: measure vx3 report
+104: ifr4old GGC_RA3_FORCE_CONDS_OLD expect vx3 moved < 5
+105: measure vx3
 130: measure vx3 report
 130: expect vx3 moved < 5
+130: expect vx3 shots = 0
+130: ifr4new GGC_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet < 160
+130: ifr4new GGC_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet > 60
+130: ifr4old GGC_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet > 350
 
 # E20: Sky-Wing fired its airborne weapon (JapanAntiAirShipGun) at sw_vic and damaged it!
 145: measure sw report

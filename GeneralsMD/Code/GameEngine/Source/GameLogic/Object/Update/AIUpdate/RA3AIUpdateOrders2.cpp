@@ -28,6 +28,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "Common/Team.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/GameLogic.h"
@@ -95,10 +96,18 @@ void RA3AIUpdateInterface::dropKeptCommands( Bool lastToo )
 	}
 }
 
-/// (6F7C60, else 6F7C10: the weapon in use, weapon+36) after the state is set: entering it sets them back
+/// (6F7C60, else 6F7C10, E1) the weapon an attack order means: the one in use, or the first slot's.
+/// GGC_RA3_ORD_WEAPON_OLD=1: the one in use alone
+static Weapon *weaponOfOrder( Object *obj )
+{
+	Weapon *weapon = obj->getCurrentWeapon();
+	return weapon != nullptr || !asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_WEAPON_OLD")) ? weapon : obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
+}
+
+/// (weapon+36) after the state is set: entering it sets them back
 void RA3AIUpdateInterface::setMaxShots( Int maxShotsToFire )
 {
-	if (Weapon *weapon = getObject()->getCurrentWeapon())
+	if (Weapon *weapon = weaponOfOrder(getObject()))
 		weapon->setMaxShotCount(maxShotsToFire);
 }
 
@@ -123,6 +132,19 @@ Bool RA3AIUpdateInterface::collect( Object *crate, CommandSourceType cmdSource )
 		clearBlocked();
 	setLastCommandSource( cmdSource );
 	root->enterGameState( RA3States::MOVE_TO_AND_COLLECT );
+	return TRUE;
+}
+
+/// command 42: 7220E0 (E1): may it be sent; the root cleared; whose order; what it runs from its goal; state 19. FALSE where the machine has no such state
+Bool RA3AIUpdateInterface::ra3PanicFrom( Object *from, CommandSourceType cmdSource )
+{
+	SageMachine *root = dynamic_cast<SageMachine *>( getStateMachine() );
+	if (from == nullptr || !mayBeSent() || isAiInDeadState() || root == nullptr || !root->isNative( RA3States::MOVE_AWAY_PANIC ))
+		return FALSE;
+	root->clear();
+	setLastCommandSource( cmdSource );
+	root->setGoalObject( from );
+	root->enterGameState( RA3States::MOVE_AWAY_PANIC );
 	return TRUE;
 }
 
@@ -368,7 +390,7 @@ void RA3AIUpdateInterface::privateAttackObject( Object *victim, Int maxShotsToFi
 	if (victim == nullptr || offMapForAttack())
 		return;
 	Object *obj = getObject();
-	Weapon *weapon = obj->getCurrentWeapon();
+	Weapon *weapon = weaponOfOrder(obj);
 	AIStateMachine *root = getStateMachine();
 	root->clear();
 	if ((cmdSource != CMD_FROM_AI || m_combineParent != INVALID_ID) && asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_TARGET_OLD")))
@@ -429,7 +451,7 @@ void RA3AIUpdateInterface::privateAttackPosition( const Coord3D *pos, Int maxSho
 		return;
 	Object *obj = getObject();
 	Coord3D at = *pos;
-	if (const Weapon *weapon = obj->getCurrentWeapon())
+	if (const Weapon *weapon = weaponOfOrder(obj))
 	{
 		const Real reach = weapon->getContinueAttackRange();
 		if (reach > 0.0f)
@@ -545,6 +567,8 @@ void RA3AIUpdateInterface::ra3Garrison( CommandSourceType cmdSource )
 	SageMachine *root = dynamic_cast<SageMachine *>( getStateMachine() );
 	if (root == nullptr || root->isLocked() || !root->isNative( RA3States::GARRISONED ) || getObject()->isEffectivelyDead())
 		return;
+	if (ra3KeepGarrison( cmdSource ))
+		return;
 	if (cmdSource != CMD_FROM_AI)
 	{
 		setCurrentVictim(nullptr);
@@ -587,9 +611,10 @@ void RA3AIUpdateInterface::privateEvacuate( Int exposeStealthUnits, CommandSourc
 		return;
 	// (54B0A0: command 5 with the same source) it stops first, whoever says so and whatever it does. Not inside its own update: the
 	// original's state 28 gives 0x1A while the root runs, so it is kept till 28 is over, and 108 (7EEB10) does not come here at
-	// all. Not an aircraft yet: our landing before it lets them out is no state of the original's.
+	// all. GGC_RA3_AIR_EVACUATE_STOPS_OLD=1: not an aircraft (one that flies is told command 3 and does not come here: RA3JetAIUpdate::aiDoCommand).
 	// GGC_RA3_ORD_EVACIDLE_OLD=1: the player's order stops an attack, nothing else
-	const Bool stops = !m_isInUpdate && getRA3JetAIUpdate() == nullptr && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_EVACIDLE_OLD"));
+	const Bool flier = getRA3JetAIUpdate() != nullptr && !( asRA3( GGC_LOGIC_ENV("GGC_RA3_AIR_EVACUATE_STOPS_OLD") ) && RA3JetAIUpdate::ra3TakesCommandsAs112() );
+	const Bool stops = !m_isInUpdate && !flier && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_EVACIDLE_OLD"));
 	if (!stops && cmdSource == CMD_FROM_PLAYER && isAttacking() && evacuationStopsAttack())
 		privateIdle(cmdSource);
 	ContainModuleInterface *contain = getObject()->getContain();

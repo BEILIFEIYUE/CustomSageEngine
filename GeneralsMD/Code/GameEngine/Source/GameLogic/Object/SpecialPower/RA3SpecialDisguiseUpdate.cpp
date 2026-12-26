@@ -460,10 +460,13 @@ void RA3SpecialDisguiseUpdate::takeOff()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (OpenCNC) 1.12 draws another template through the same drawable (737980); ours is a new drawable in the old one's place
+/// (OpenCNC) 1.12 draws another template through the same drawable (737980); ours is a new drawable in the old one's place. None for one that is
+/// destroyed: its machine leaves its state then (601870), at the program's end after TheFramePacer is gone
 void RA3SpecialDisguiseUpdate::lookLike( const ThingTemplate *tmpl, Color color )
 {
 	Object *self = getObject();
+	if ( self->isDestroyed() )
+		return;
 	Drawable *draw = self->getDrawable();
 	const Bool selected = draw->isSelected();
 	const ModelConditionFlags conditions = draw->getModelConditionFlags();

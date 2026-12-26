@@ -75,6 +75,7 @@ public:
 	const RA3SpecialPowerTemplate *getSpecialPowerTemplate() const { return m_spHelper->getSpecialPowerTemplate(); }
 	const RA3PlayerTech *getRequiredPlayerTech() const { return m_spHelper->getRequiredPlayerTech(); }
 	void onSpecialPowerCreation() { m_spHelper->onSpecialPowerCreation(); }
+	virtual void onObjectCreated() override { m_spHelper->onObjectCreated(); }
 	void setReadyFrame( UnsignedInt frame ) { m_spHelper->setReadyFrame(frame); }
 	void pauseCountdown( Bool pause ) { m_spHelper->pauseCountdown(pause); }
 	void doSpecialPower( UnsignedInt commandOptions ) { m_spHelper->doSpecialPower(commandOptions); }

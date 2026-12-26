@@ -424,8 +424,9 @@ void fall(Object *obj, RA3PhysicsBehavior *physics, Object *holder, Real speed, 
 }
 
 /** (7CD840, E1) one more hold of one it has: TimeIncrement longer, MaxTimeLifted at most. A new one: three draws for its turning (73D270); it
-	* flails; the holder shows what it took. One already in the air, and not by such a lift, is thrown down; the rest is LIFTED_INTO_AIR (nothing
-	* takes that away again). Neither moves nor acts till it is let go, all but a TIME_BOMB */
+	* flails; the holder shows what it took. One already in the air, and not by such a lift, is thrown down; the rest is LIFTED_INTO_AIR. (That goes by
+	* the AttributeModifier of SoftLandingWeapon, as that is over: 4E8D56. The weapon does not take one that is an AIRBORNE_TARGET, 78CDE0 to 711780: let go
+	* from above its AirborneTargetingHeight it keeps the status, for FREEFALL stops its AI, 7114B0.) Neither moves nor acts till it is let go, all but a TIME_BOMB */
 void RA3LiftObjectUpdate::hold( Object *victim )
 {
 	if (victim == nullptr)

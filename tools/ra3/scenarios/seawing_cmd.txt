@@ -32,7 +32,10 @@ every 5: report a1 m1 j1 ea en
 46: measure a1
 46: expect a1 condition USER_1
 46: expect m1 condition USER_1
-48: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect a1 fsm 4:0
+# (7F23C0, 80F710, E1; 173_6) the stance is the object's: HOLD_FIRE goes over to the other AI, from 0 to 95
+48: ifr4new GGC_RA3_SWITCH_STANCE_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect a1 fsm 4:95
+# (=1: on GUARD, the stance a new AI comes with, it goes up by itself)
+48: ifr4old GGC_RA3_SWITCH_STANCE_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect a1 fsm 4:16>1>1002
 48: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect m1 fsm 4:1>1002
 95: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect m1 fsm 4:1>1002
 100: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect m1 fsm 4:1>86

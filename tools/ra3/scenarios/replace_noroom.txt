@@ -17,11 +17,12 @@ timebase: 15
 messages: on
 0: money 10000
 0: spawn mc me AlliedMCV at 1370 2130 facing 90
-0: spawn pp me SovietPowerPlant at 1440 2280 facing 0
 0: everyone stance HOLD_FIRE
 5: mc stop
 every 5: report mc
 20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1370 2280 facing 0
+# (7204C0, 7539C0, 720120, 70A1D0, E1: with CHECK_BUILD_ASSISTANT an order to a place with no room is refused: there is room then, and none as it comes)
+25: spawn pp me SovietPowerPlant at 1440 2280 facing 0
 30: expect mc moving
 62: expect mc alive
 62: expect objects AlliedConstructionYard = 0

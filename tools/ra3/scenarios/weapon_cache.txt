@@ -26,16 +26,19 @@ every 5: report ifv pk e1
 6: expect ifv weapon RA3_AlliedAntiAirVehicleTech1MissileGroundLauncher
 19: measure ifv vs e1
 20: ifv attack e1
-30: pk enter ifv
+# (172, 12-26, run) its shots fall at 42, 46 and 50 now, its reload over in between: ordered in at 36 he is inside at 50, one round left of three
+36: pk enter ifv
 90: expect ifv weapon RA3_AAAVT1_ShotgunWeapon
 90: pk exit
 90: measure ifv report
 # back to the launcher: its own rounds (new) / a new full one (=1)
-90: ifr4new GGC_RA3_WEAPON_CACHE_OLD expect ifv ammo <= 3
+# (172, 12-26: 794D90, E1) the upgrade and CONTAINER_OCCUPIED go in one step: both launchers are back in this frame. ammo counts all slots: 6 of the one for the air
+90: ifr4new GGC_RA3_WEAPON_CACHE_OLD expect ifv ammo = 7
+90: ifr4old GGC_RA3_WEAPON_CACHE_OLD expect ifv ammo = 9
 300: expect ifv passengers = 0
 300: expect ifv weapon RA3_AlliedAntiAirVehicleTech1MissileGroundLauncher
 300: expect ifv noweapon RA3_AAAVT1_ShotgunWeapon
-300: ifr4new GGC_RA3_WEAPON_CACHE_OLD expect ifv shots = 38
-300: ifr4old GGC_RA3_WEAPON_CACHE_OLD expect ifv shots = 38
+300: ifr4new GGC_RA3_WEAPON_CACHE_OLD expect ifv shots = 39
+300: ifr4old GGC_RA3_WEAPON_CACHE_OLD expect ifv shots = 40
 300: expect e1 healthpct < 100
 301: quit

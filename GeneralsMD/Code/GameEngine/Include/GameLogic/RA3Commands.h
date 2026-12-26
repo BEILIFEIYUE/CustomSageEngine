@@ -57,6 +57,8 @@ namespace RA3Commands
 Bool execute(GameMessage *msg, Player *player);
 /// where refusals are told too (the scenarios' log); nullptr: the debug log only
 void setLog(void (*log)(const char *text));
+/// how many were refused so far (the order chain asks whether the one it just sent was)
+UnsignedInt refusals();
 /// (test9) the player the post* functions below speak for: his player index (-1, the default: the local player). Only
 /// the original replays (Common/RA3OriginalReplay.h) set it, for the other human of a two-player replay
 void setSender(Int playerIndex);

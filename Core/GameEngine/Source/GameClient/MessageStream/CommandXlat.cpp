@@ -1611,6 +1611,9 @@ Bool CommandTranslator::givesOwnOrder( Drawable *draw, const Coord3D *pos, Comma
 			else if( type == DO_COMMAND )
 				game.giveRallyPoint( pos, obj );
 			break;
+		case CommandXlatExtension::CONTEXT_REMEMBERED:
+			result = game.orderRemembered( type );
+			break;
 		case CommandXlatExtension::CONTEXT_MOVE:
 			if( draw == nullptr || !game.refusesGroundOrder( pos, type, result ) )
 				result = handleDefaultMoveCommand( nullptr, nullptr, pos, type );

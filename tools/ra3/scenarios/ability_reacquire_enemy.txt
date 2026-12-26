@@ -8,7 +8,7 @@
 #       the FIRING_A model condition on at 70;
 #  =1 (E256's, the HEAD's): its target let go at 96's end ("let go (the victim and the goal object)"), its weapon's firing ended; its
 #       own scan finds e1 again and a new PreFire begins (no FIRING_A 65 .. 79).
-# It attacks e1 at 80 and 400 either way (its own scan, a GUARD stance). e268xk1: held fire (HOLD_FIRE) the carrier attacks nothing
+# It attacks e1 at 80 and 250 either way (its own scan, a GUARD stance). e268xk1: held fire (HOLD_FIRE) the carrier attacks nothing
 # after its ability either way, the target kept or not (its idle does not attack on a kept target held fire: the original's 830470
 # asked of the stance or not: the IDA question E268-IDA-4).
 # The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] lines above.
@@ -19,7 +19,7 @@ messages: on
 faction: Allies Soviet
 0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
 0: spawn cv me AlliedAntiStructureShip at 360 1950 facing 0
-0: spawn e1 enemy AlliedAntiVehicleVehicleTech1 at 1080 1950 facing 90
+0: spawn e1 enemy SovietAntiVehicleVehicleTech3 at 1080 1950 facing 90   # (174: a Guardian does not last)
 0: e1 stance HOLD_FIRE
 1: cv charge RA3_SpecialPower_TriggerEMPCruiseMissle
 29: expect cv attacking e1
@@ -29,5 +29,7 @@ every 1: within 55 100 report cv
 70: ifr4new GGC_RA3_ABILITY_REACQUIRE_OLD expect cv condition FIRING_A
 70: ifr4old GGC_RA3_ABILITY_REACQUIRE_OLD expect cv nocondition FIRING_A
 80: expect cv attacking e1
-400: expect cv attacking e1
+# (174) its drones do hurt e1 now (their bombs have Damage in the data, E2; no recording shows a hit: test21_decode.md read their flight, not when they fire): an
+# Apocalypse lasts till about 380, so it is looked at again at 250, not at 400
+250: expect cv attacking e1
 401: quit

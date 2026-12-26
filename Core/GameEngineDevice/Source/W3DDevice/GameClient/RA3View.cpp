@@ -30,6 +30,8 @@
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
+#include "GameClient/GameWindow.h"
+#include "GameClient/GameWindowManager.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3ViewControls.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -578,6 +580,20 @@ void RA3View::renderScene()
 	RA3ModelDraw::renderOutlines( m_3DCamera );	// (R10.4) the outlines of what is selected / under the mouse
 	RA3ModelDraw::applyPostEffects();	// (R10.5) the post effects (bloom, resolve curve, lookup table)
 	RA3ModelDraw::endFrame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (as pickDrawable: nothing under a window)
+Bool RA3View::pickRemembered(const ICoord2D *screen, ObjectID &object, GhostClientInfo &seen)
+{
+	if (screen == nullptr || !RA3GhostSnapshot::anyShown())
+		return FALSE;
+	for (GameWindow *window = TheWindowManager ? TheWindowManager->getWindowUnderCursor(screen->x, screen->y) : nullptr; window; window = window->winGetParent())
+		if (!BitIsSet(window->winGetStatus(), WIN_STATUS_SEE_THRU))
+			return FALSE;
+	Vector3 start, end;
+	getPickRay(screen, &start, &end);
+	return RA3GhostSnapshot::pickGone(start, end - start, object, seen);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -194,6 +194,7 @@ void RA3GameLogic::reset()
 	Thing::setLeastHeight( 0.0f );
 	Thing::setPlacing( nullptr );
 	RA3Game::reset();
+	m_replaced.clear();		// (4F7B20)
 	RA3OrderChain::reset();	// OpenCNC (S3-1)
 	RA3Formation::reset();	// OpenCNC (IDA round 13)
 	RA3WeaponSet::ra3ListHandedShots( nullptr );

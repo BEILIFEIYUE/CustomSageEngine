@@ -121,7 +121,8 @@ void RA3RunOffMapBehavior::leaveNow( const Coord3D *to )
 
 void RA3RunOffMapBehavior::triggerRunOffMap()
 {
-	// (DieOnMap picks another order, 60, in the original: in no data, the old way stays for it)
+	// (DieOnMap picks another order, 60, in the original: no module of Red Alert 3's or Uprising's data has it, and each of their 16 waits to be told,
+	// RequiresSpecificTrigger: 6D5260, which sends the others off as they are made, never does)
 	if (ra3RunOffOnceOn() && !getRA3RunOffMapBehaviorModuleData()->m_dieOnMap)
 	{
 		leaveNow();

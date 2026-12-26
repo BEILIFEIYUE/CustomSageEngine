@@ -54,6 +54,7 @@
 #include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/RA3StateMachine.h"
 #include "GameLogic/SageAIStates.h"
+#include "GameLogic/SageFsm.h"
 #include "GameLogic/TerrainLogic.h"
 
 #include <float.h>
@@ -89,10 +90,13 @@ Bool mayNotMove( const Object *obj )
 	return obj->testStatus( OBJECT_STATUS_IMMOBILE ) || hasStatus( obj, "IMMOBILE" ) || hasStatus( obj, "IMMOBILE_ALLOW_ROTATE" );
 }
 
-/// 70D500: how far the locomotor's goal is; 200 while it is to follow a path it does not have yet
+/// 70D500 (E1): how far the locomotor's goal is; 200 while it is to follow a path it does not have yet, 0 without a goal.
+/// GGC_RA3_WAY_LEFT_OLD=1: 200 without a path, whatever its goal is
 Real wayLeft( AIUpdateInterface *ai )
 {
-	return ai->getPath() != nullptr ? ai->getLocomotorDistanceToGoal() : 200.0f;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WAY_LEFT_OLD");
+	const Bool byGoal = !(old != nullptr && old[0] == '1') && RA3AIUpdateInterface::rollsOnWaiting();
+	return ai->getPath() != nullptr || byGoal ? ai->getLocomotorDistanceToGoal() : 200.0f;
 }
 
 /// 6DCFF0: the locomotor's speed (+56)
@@ -263,7 +267,7 @@ StateReturnType SageAIInternalMoveToState::enter112()
 	m_waitingForPath = ai->isWaitingForPath();
 	if (mayNotMove( obj ))
 		return STATE_FAILURE;
-	const Real left = wayLeft( ai );
+	const Real left = SageFsm::restOf112() ? ai->getLocomotorDistanceToGoal() : wayLeft( ai );		// (70D500 as it stands: none without a goal)
 	RA3Locomotor *loco = ai->getRA3CurLocomotor();
 	if (loco != nullptr)
 	{
@@ -454,6 +458,8 @@ StateReturnType SageAIInternalMoveToState::arrival112()
 		ai->ra3DropExtend();		// (our path is made in pieces)
 	if (getAdjustsDestination())
 		ai->setLocomotorGoalNone();
+	if (SageFsm::restOf112())
+		ai->friend_forgetPathTime();		// (AI+380, whether it may move the locomotor's goal or not) the next way is not asked for too soon
 	Real facing;
 	if (ai->getRA3FinalFacing( &facing ))		// (the machine's +84)
 	{
@@ -654,6 +660,106 @@ void SageAIMoveAwayFromRepulsorsState::exitAway112()
 {
 	exit112();
 	getMachineOwner()->clearModelConditionState( MODELCONDITION_PANICKING );
+}
+
+//-------------------------------------------------------------------------------------------------
+// 19 AIMoveAwayPanicState (vtable C55BC0), 20 AIFearState (vtable C55CA8)
+//-------------------------------------------------------------------------------------------------
+/// 818160
+StateReturnType SageAIMoveAwayPanicState::onEnter()
+{
+	setAdjustsDestination( false );
+	Object *obj = getMachineOwner();
+	const Object *from = getMachineGoalObject();
+	AIUpdateInterface *ai = obj->getAI();
+	if (from == nullptr || ai == nullptr)
+		return STATE_FAILURE;
+	ai->chooseLocomotorSet( LOCOMOTORSET_PANIC );
+	obj->setModelConditionState( MODELCONDITION_PANICKING );
+	m_okToRepathTimes = 1;
+	m_checkForPath = true;
+	TheAI->pathfinder()->removeGoal( obj );
+	ai->requestSafePath( from->getID() );
+	return enter112();
+}
+
+/// 808DA0
+void SageAIMoveAwayPanicState::onExit( StateExitType status )
+{
+	exitAway112();
+	if (AIUpdateInterface *ai = getMachineOwner()->getAI())
+		ai->chooseLocomotorSet( LOCOMOTORSET_NORMAL );
+}
+
+/// 834C30: not from one that it stands high above
+StateReturnType SageAIFearState::onEnter()
+{
+	setAdjustsDestination( false );
+	Object *obj = getMachineOwner();
+	const Object *from = getMachineGoalObject();
+	AIUpdateInterface *ai = obj->getAI();
+	if (from == nullptr || ai == nullptr)
+		return STATE_FAILURE;
+	Coord3D to = *obj->getPosition(), way = to;
+	way.sub( *from->getPosition() );
+	if (way.z > from->getGeometryInfo().getMaxHeightAbovePosition())
+		return STATE_FAILURE;
+	ai->chooseLocomotorSet( LOCOMOTORSET_PANIC );
+	obj->setModelConditionState( MODELCONDITION_EMOTION_AFRAID );
+	m_okToRepathTimes = 1;
+	m_checkForPath = true;
+	m_stands = FALSE;
+	TheAI->pathfinder()->removeGoal( obj );
+	way.normalize();
+	way.scale( CELL );
+	to.add( way );
+	ai->requestPath( &to, FALSE );
+	return enter112();
+}
+
+/** 808EA0. There (or it cannot get there) it stands till a time between MinCowerTime and MaxCowerTime has gone: Red Alert 3's data have neither, both are 0,
+	so till the next frame */
+StateReturnType SageAIFearState::update()
+{
+	Object *obj = getMachineOwner();
+	AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr)
+		return STATE_FAILURE;
+	if (!m_stands)
+	{
+		if (updateAway112() == STATE_CONTINUE)
+			return STATE_CONTINUE;
+		m_stands = TRUE;
+		ai->setLocomotorGoalNone();
+		ai->friend_endingMove();		// (6D9320)
+		m_until = TheGameLogic->getFrame();
+		return STATE_CONTINUE;
+	}
+	const Object *from = getMachineGoalObject();
+	if (from == nullptr || from->isEffectivelyDead() || TheGameLogic->getFrame() > m_until)
+		return STATE_SUCCESS;
+	ai->setLocomotorGoalNone();
+	obj->clearModelConditionState( MODELCONDITION_MOVING );
+	obj->setOrientation( DETMATH_atan2f( from->getPosition()->y - obj->getPosition()->y, from->getPosition()->x - obj->getPosition()->x ) );
+	return STATE_CONTINUE;
+}
+
+/// 809020
+void SageAIFearState::onExit( StateExitType status )
+{
+	exit112();
+	getMachineOwner()->clearModelConditionState( MODELCONDITION_EMOTION_AFRAID );
+	if (AIUpdateInterface *ai = getMachineOwner()->getAI())
+		ai->chooseLocomotorSet( LOCOMOTORSET_NORMAL );
+}
+
+void SageAIFearState::xfer( Xfer *xfer )
+{
+	XferVersion version = 1;
+	xfer->xferVersion( &version, 1 );
+	SageAIMoveAwayFromRepulsorsState::xfer( xfer );
+	xfer->xferBool( &m_stands );
+	xfer->xferUnsignedInt( &m_until );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1627,9 +1733,9 @@ StateReturnType SageAIMoveToAndEnterState::onEnter()
 }
 
 /** 830BE0 (E1): it goes where the goal is, as long as that may take it; into a TRANSPORT turned as that is. There, it picks no fight of its own for
-	10 frames (76CC20) and is told to go in (command 0x16: 15), which the row's success does. Not here: another player's men in the goal
-	are sent out when the container says so (its vt+32), and it waits for that: all six kinds of Red Alert 3's containers answer no
-	(76C230, E2); a HORDE; a SHIP */
+	10 frames (76CC20) and is told to go in (command 0x16: 15), which the row's success does. Another player's goal with somebody inside (its contain's
+	vt+268, 708350, asked before the step) it only waits at, its way over or not. GGC_RA3_ENTER54_WAIT_OLD=1: it goes in, as before. Not here: that
+	player's men are sent out when the container says so (its vt+32): all seven kinds of Red Alert 3's containers answer no (76C230, E2); a HORDE; a SHIP */
 StateReturnType SageAIMoveToAndEnterState::update()
 {
 	Object *obj = getMachineOwner();
@@ -1637,10 +1743,16 @@ StateReturnType SageAIMoveToAndEnterState::update()
 	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
 	if (goal == nullptr || ai == nullptr || !TheActionManager->canEnterObject( obj, goal, ai->getLastCommandSource(), CHECK_CAPACITY ))
 		return STATE_FAILURE;
+	const ContainModuleInterface *contain = goal->getContain();
+	const char *waitOld = GGC_LOGIC_ENV("GGC_RA3_ENTER54_WAIT_OLD");
+	const Bool taken = contain != nullptr && contain->getContainCount() > 0 && goal->getControllingPlayer() != obj->getControllingPlayer() &&
+		!( waitOld != nullptr && waitOld[0] == '1' );
 	if (goal->isKindOf( KINDOF_TRANSPORT ))
 		ai->setRA3FinalFacing( goal->getOrientation() );
 	m_goalPosition = *goal->getPosition();		// (8089F0)
 	const StateReturnType moved = update112();
+	if (taken)
+		return STATE_CONTINUE;
 	if (moved == STATE_SUCCESS)
 		ai->ra3StatusFor( "NO_ATTACK", 10 * LOGICFRAMES_PER_SECOND / 15 );
 	return moved;

@@ -357,12 +357,38 @@ static const AudioEventRTS *ra3AttackVoice( const Object *obj, const Object *tar
 	return v ? v : ra3NamedVoice( obj, "VoiceAttack" );
 }
 
+/** 87C1D0 of a picture in the fog whose building is gone (E1). An attack (878E60): as on what it shows, by its kind and look; but nobody is asked whether he has to
+	* go there first. Going in (37): by its kind alone, no line of the building's own. (Not here: an engineer's or a spy's line for it, 714F90) */
+static const AudioEventRTS *ra3RememberedVoice( const Object *obj, GameMessage::Type msgType, const RA3PickAndPlayInfo &info )
+{
+	const ThingTemplate *kind = info.m_remembered;
+	const AudioEventRTS *v = nullptr;
+	if( msgType == GameMessage::MSG_ENTER )
+	{
+		v = ra3NamedVoice( obj, kind->isKindOf( KINDOF_HEAL_PAD ) ? "VoiceGetHealed" :
+			kind->isKindOf( KINDOF_STRUCTURE ) && RA3GameObjectTemplate::isNamedKindOf( kind, "GARRISON" ) ? "VoiceGarrison" : "VoiceEnter" );
+		return v ? v : ra3NamedVoice( obj, "VoiceMove" );
+	}
+	AsciiString name( "VoiceAttackUnit_" );
+	name.concat( kind->getName() );
+	v = ra3NamedVoice( obj, name );
+	if( v == nullptr && kind->isKindOf( KINDOF_STRUCTURE ) && info.m_rememberedGarrisoned )
+		v = ra3NamedVoice( obj, "VoiceAttackGarrisonedStructure" );
+	if( v == nullptr && kind->isKindOf( KINDOF_STRUCTURE ) )
+		v = ra3NamedVoice( obj, "VoiceAttackStructure" );
+	return v ? v : ra3NamedVoice( obj, "VoiceAttack" );
+}
+
 /** 87C1D0 (E1), which of its lines a unit says to an order; nullptr: it has none of them. (Not here: a container's own line for who goes in, its +312,
 	* and an aircraft's VoiceRetreat to a dock, its +88: neither was read) */
 static const AudioEventRTS *ra3VoiceAsOriginal( const Object *obj, GameMessage::Type msgType, const PickAndPlayInfo *info, const Object *target )
 {
 	const Coord3D *to = info != nullptr ? info->m_destination : nullptr;
 	const Bool isInAir = info != nullptr && info->m_air;
+	const RA3PickAndPlayInfo *ours = target == nullptr ? dynamic_cast<const RA3PickAndPlayInfo *>( info ) : nullptr;
+	if( ours != nullptr && ours->m_remembered != nullptr && ( msgType == GameMessage::MSG_ENTER || msgType == GameMessage::MSG_DO_ATTACK_OBJECT ||
+			msgType == GameMessage::MSG_DO_FORCE_ATTACK_OBJECT ) )
+		return ra3RememberedVoice( obj, msgType, *ours );
 	if( msgType >= GameMessage::MSG_SELECT_TEAM0 && msgType <= GameMessage::MSG_SELECT_TEAM9 )
 		return ra3SelectVoice( obj );
 	switch( msgType )
@@ -774,6 +800,7 @@ public:
 	{
 		return RA3ContextOrders::on() ? RA3ContextOrders::at( draw, pos, selects ) : CONTEXT_NOT_SAID;
 	}
+	virtual GameMessage::Type orderRemembered( CommandTranslator::CommandEvaluateType type ) const override { return RA3ContextOrders::orderRemembered( type ); }
 	virtual void giveRallyPoint( const Coord3D *pos, const Object *under ) const override { RA3ContextOrders::giveRallyPoint( pos, under ); }
 	virtual Bool commandsGuests() const override { return RA3ContextOrders::commandsGuests(); }
 	virtual Bool refusesSelection( const Drawable *draw ) const override { return RA3Selection::refuses( draw ); }

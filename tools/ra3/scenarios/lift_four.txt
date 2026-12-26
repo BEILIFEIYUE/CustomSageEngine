@@ -5,6 +5,8 @@
 # The frames are reckoned (cal); each of the four holds is renewed as long as she attacks (0.5 s more, 8 s at most).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
+# (164, 12-26) Each hit adds 0.5 s to what is left, 8 s at most (7CD840: TimeIncrement, MaxTimeLifted), and she hits more than twice a second: told to stop at
+# 120 she has up to 120 frames of it left, so they are let go by 241, not by 200.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn y1 me JapanCommandoTech1 near start -420 -500 facing 0
@@ -26,7 +28,7 @@ timebase: 15
 every 3: inf heal
 every 3: tank heal
 every 3: plant heal
-every 1: within 40 220 report inf tank heli plant
+every 1: within 40 300 report inf tank heli plant
 80: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect inf disabled PARALYZED   # (cal)
 80: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect tank disabled PARALYZED   # (cal)
 80: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect plant disabled PARALYZED   # (cal)
@@ -35,9 +37,11 @@ every 1: within 40 220 report inf tank heli plant
 80: expect tank height > 10   # (cal)
 120: all stop
 200: expect heli dead
-200: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect tank enabled PARALYZED
-200: expect tank height < 5
+245: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect tank enabled PARALYZED
+200: ifr4old GGC_RA3_LIFT_RECORDS_OLD expect tank height < 5
+300: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect tank height < 5
 200: expect tank alive
-200: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect plant enabled PARALYZED
-200: expect plant displacement < 0.1
-225: quit
+245: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect plant enabled PARALYZED
+200: ifr4old GGC_RA3_LIFT_RECORDS_OLD expect plant displacement < 0.1
+245: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect plant displacement < 0.1
+301: quit

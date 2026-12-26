@@ -52,6 +52,7 @@ timebase: 15
 # At frame 62: Riot Beam completed (1s unpack + 1s sweep + 1s pack); Neutron Scrambler spheres expanded (25 -> 180)
 62: measure ft1 report
 62: report ft1 pp1 hts ft2 ev1 ev2 ev3 pp2
+# (12-26, 186) the lines ask each one they hit about their scalars: Uprising mended what Red Alert 3 1.12 gets wrong (770D76, 7F1D7D, E2)
 62: expect ev1 dead
 62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ev2 dead
 62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ev3 dead

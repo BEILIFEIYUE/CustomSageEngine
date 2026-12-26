@@ -104,6 +104,8 @@ public:
 
 	void setRA3ArmorSetFlag(RA3ArmorSetType ast, Bool on = TRUE) { m_curArmorSetFlags.set((Int)ast, on ? 1 : 0); m_armorValid = FALSE; }	///< (71DE50, 71DE80)
 	Bool testRA3ArmorSetFlag(RA3ArmorSetType ast) const { return m_curArmorSetFlags.test((Int)ast); }
+	/// (vt+184) the armor it wears now
+	const RA3ArmorTemplate *getRA3ArmorNow() const { validateArmorAndDamageFX(); return m_curArmorSet != nullptr ? m_curArmorSet->getArmorTemplate() : nullptr; }
 
 	virtual void setInitialHealth(Int initialPercent) override;
 	virtual void setMaxHealth( Real maxHealth, MaxHealthChangeType healthChangeType = SAME_CURRENTHEALTH ) override;

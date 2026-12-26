@@ -16,7 +16,7 @@
 0: spawn st me JapanLightTransportVehicle near start -400 -480 facing 0
 0: spawn t1 me JapanAntiVehicleInfantry near st -80 -30 facing 0
 0: spawn t2 me JapanAntiVehicleInfantry near st -80 30 facing 0
-0: spawn hm enemy SovietAntiVehicleVehicleTech1 near st 200 0 facing 180
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near st 130 0 facing 180
 # (only the passengers fire)
 0: everyone stance HOLD_FIRE
 5: all stop
@@ -38,6 +38,8 @@ every 30: report rt st p1 p6 t1 hm
 150: expect p6 outside
 150: expect st passengers = 2
 150: measure st
+150: measure t1
+150: measure t2
 # inside, the Tankbusters take targets by themselves again
 151: t1 stance GUARD
 151: t2 stance GUARD
@@ -50,8 +52,20 @@ every 30: report rt st p1 p6 t1 hm
 420: expect p1 outside
 420: expect p1 distance rt < 120
 # the Hammer tank (550) is shot from the Sudden transport, which stays where it is
-300: expect hm health < 300
-420: expect hm dead
+# (7B4CD0, E1: the seats. The Sudden transport's, CHASSIS, is no bone of its model: the container's own place, but only the first time one is seated, and each
+# one that goes in seats them all anew: so the last to go in fires, the others have NO_ATTACK. The Hammer 130 off, in the Tankbusters' reach, 175 from edge to edge)
+200: ifr4new GGC_RA3_PASSENGER_SEATS_OLD expect t1 status NO_ATTACK
+200: ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect t1 nostatus NO_ATTACK
+200: expect t2 nostatus NO_ATTACK
+300: ifr4new GGC_RA3_PASSENGER_SEATS_OLD expect t1 shots = 0
+300: ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect t1 shots > 2
+300: expect t2 shots > 2
+300: ifr4new GGC_RA3_PASSENGER_SEATS_OLD expect hm health > 300
+300: ifr4new GGC_RA3_PASSENGER_SEATS_OLD expect hm health < 400
+300: ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect hm health < 300
+420: ifr4new GGC_RA3_PASSENGER_SEATS_OLD expect hm health > 100
+420: ifr4new GGC_RA3_PASSENGER_SEATS_OLD expect hm health < 200
+420: ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect hm dead
 420: expect st distance t1 < 5
 420: expect st moved < 1
 430: p1 enter rt

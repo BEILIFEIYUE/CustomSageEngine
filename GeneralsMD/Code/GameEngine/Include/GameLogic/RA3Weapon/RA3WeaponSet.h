@@ -195,6 +195,9 @@ public:
 	void ra3NoteInUse( Int group );
 	/// CHOICE_FIRST (7AD200: 79B8D0 after 75A070, before the machines; E1): what the slot takes for the target it has now, the slot in hand too
 	void ra3ChooseFirst( const Object *owner, Int group );
+	/// (RA3AIUpdateInterface::chooseWeaponForPosition) it was told to attack a place: the slot in hand is chosen as the weapon set runs next
+	void ra3ChooseForPlaceLater() { m_ra3PlaceDue = TRUE; }
+	Bool ra3TakePlaceDue() { const Bool due = m_ra3PlaceDue; m_ra3PlaceDue = FALSE; return due; }
 	/// CHOICE_NONE (712FE0): each slot (or that one) that has just been left without a target; TURRET_RETARGET (6DC060): one that has another object now, its turret
 	/// is told. After its weapons have looked (ra3ReacquireStep)
 	void ra3ChoiceWithout( const Object *owner, Int onlyGroup = -1 );
@@ -293,6 +296,7 @@ private:
 		UnsignedInt at = ~0u;		///< the update ra3ChooseFirst asked in: one draw in it
 	};
 	SlotChoice m_ra3SlotChoice[RA3_WEAPONSLOT_COUNT];
+	Bool m_ra3PlaceDue = FALSE;		///< (not saved: over within the frame; ra3ChooseFirst chooses for that place all the same)
 	UnsignedInt m_ra3HadTarget = 0;		///< the slots (a bit each) with a target at their last look (version 9)
 	ObjectID m_ra3LookedAt[RA3_WEAPONSLOT_COUNT] = {};		///< the object each had then (INVALID_ID: none or a place; version 9)
 	void ra3TellTurret( const Object *owner, Int group ) const;
@@ -314,7 +318,8 @@ public:
 	static Bool ra3AntiOld();
 	static Bool ra3ReachOld();
 	/// (747260, E1) the weapon can do something to that one: one of its classes, and an effect that takes it. Nothing of its state or its range
-	static Bool ra3CanHit( const RA3Weapon *weapon, const Object *source, const Object *victim );
+	/// forcedToo: 713950 is told when the source attacks that one by force (then whose it is does not matter)
+	static Bool ra3CanHit( const RA3Weapon *weapon, const Object *source, const Object *victim, Bool forcedToo = TRUE );
 	/// CARRIED_REACH (759420, E1): one inside something can attack what is out of its reach "after moving", as any that is not IMMOBILE itself.
 	/// Whoever would move it asks whether it may go (7454F0). GGC_RA3_CARRIED_REACH_OLD=1: it cannot
 	static Bool ra3CarriedReachOn();

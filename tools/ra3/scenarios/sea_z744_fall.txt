@@ -14,7 +14,8 @@
 timebase: 15
 0: anchor at 1520 1980
 0: spawn a1 me JapanAntiAirShip near start -1100 300 facing 90
-5: everyone stance HOLD_FIRE
+# (12-26: no HOLD_FIRE any more. The stance is the object's and goes over to the other AI, 7F23C0, 7AF220, E1: on HOLD_FIRE the jet goes to 95 and climbs by itself,
+# damped, 744BA0; on GUARD it takes off, 1002, and is at 350 by 100, where the recorded fall begins)
 35: a1 ability RA3_SpecialPower_JAAS_Transform
 44: expect a1 airborne
 100: expect a1 locomotorset SET_SUPERSONIC

@@ -35,7 +35,10 @@ every 20: report g1 v1
 # the IFV (no tier): lifted either way
 200: spellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
 205: spellbook ability RA3_SpecialPowerMagneticSatelliteLvl1 near start 900 900
-295: expect v1 status LIFTED_INTO_AIR
+# (174) what the satellite takes up is FREEFALL, AIRBORNE_TARGET and SUCKED_UP_HIGH (7CF340, 759360; E1); LIFTED_INTO_AIR is Yuriko's (7CD840)
+295: ifr4new GGC_RA3_SUCK_STATUS_OLD expect v1 disabled FREEFALL
+295: ifr4new GGC_RA3_SUCK_STATUS_OLD expect v1 nostatus LIFTED_INTO_AIR
+295: ifr4old GGC_RA3_SUCK_STATUS_OLD expect v1 status LIFTED_INTO_AIR
 295: expect v1 height > 50
 350: expect v1 gone
 360: quit

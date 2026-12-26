@@ -61,10 +61,11 @@ every 30: report p1 p2 jp yy
 309: ifr4old GGC_RA3_UNPACK_FULLHP_OLD expect money = 1300
 310: expect p2 dead
 # D. a Japanese power plant core unpacking where it stands
-0: spawn eg me JapanPowerPlantEgg near start 0 150 facing 270
-620: eg ability RA3_SpecialPower_UnpackReplaceSelf near start 0 150
+# (4F6940, 4EB070, E1: by the cells of the placement grid, not by outlines: at 0 150 one of them is the yard's, which stands askew to the grid)
+0: spawn eg me JapanPowerPlantEgg near start 0 100 facing 270
+620: eg ability RA3_SpecialPower_UnpackReplaceSelf near start 0 100
 628: expect eg gone
-628: find jp JapanPowerPlant near start 0 150
+628: find jp JapanPowerPlant near start 0 100
 628: expect jp status UNDER_CONSTRUCTION
 628: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect jp healthpct >= 99.9
 628: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect jp healthpct < 30

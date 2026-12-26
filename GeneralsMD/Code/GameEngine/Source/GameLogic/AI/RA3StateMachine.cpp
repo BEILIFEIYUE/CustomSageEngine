@@ -98,7 +98,7 @@ namespace
 		{ 4, "FollowWaypointPathAsTeamExact" }, { 5, "FollowWaypointPathExact" }, { 6, "FollowPath" },
 		{ 7, "FollowExitProductionPath" }, { 8, "Wait" }, { 9, "AttackPosition" }, { 10, "AttackObject" },
 		{ 11, "ForceAttackObject" }, { 12, "AttackAndFollowObject" }, { 13, "Dead" }, { 14, "Dock" }, { 15, "EnterGoal" },
-		{ 16, "GuardPosition" }, { 17, "Wander" }, { 18, "Panic" }, { 22, "AttackSquad" }, { 24, "TunnelNetworkGuard" },
+		{ 16, "GuardPosition" }, { 17, "Wander" }, { 18, "Panic" }, { 19, "MoveAwayPanic" }, { 20, "Fear" }, { 22, "AttackSquad" }, { 24, "TunnelNetworkGuard" },
 		{ 26, "MoveOutOfTheWay" }, { 27, "MoveAndTighten" }, { 28, "MoveToAndEvacuate" }, { 29, "MoveAndEvacuateAndExit" },
 		{ 30, "MoveToAndDelete" }, { 31, "AttackArea" }, { 33, "AttackMoveToGoal" }, { 34, "AttackMoveFollowWaypointPath" },
 		{ 35, "AttackMoveFollowWaypointPathAsTeam" }, { 36, "FaceObject" }, { 37, "RotateToAngle" }, { 38, "ExitGoal" },

@@ -15,7 +15,7 @@ every 10: report v1 v2 v3 v4
 40: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v1 height > 10
 65: expect v1 alive
 65: expect v3 alive
-145: expect objects VacuumBombEffect = 0
+148: expect objects VacuumBombEffect = 0   # (164, 12-26: 8 s of Lifetime from 10 on and a second of SlowDeath, DestructionDelay: 145 is its last frame)
 170: expect v1 dead
 170: expect v4 alive
 170: expect v4 enabled

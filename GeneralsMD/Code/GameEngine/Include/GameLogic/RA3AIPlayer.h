@@ -812,6 +812,8 @@ private:
 	static Bool togglesAsOriginal();
 	static Object *targetIn( const TeamMicro &ms, const Object *unit );
 	static Real damageRate( Object *unit, Object *target );		///< (86E880) a second
+	static Real damageRateNow( Object *unit, Object *target );	///< (86E5F0) reckoned, not kept
+	static void forgetRates();
 	static Real weaponRate( const Object *unit, const RA3Weapon *weapon, const Object *target );	///< (86D970) by that weapon
 	void weighTeam( const Operation &op, TeamMicro &ms, const RA3AI::MicroDef &micro, const std::vector<Object *> &members, const std::vector<Object *> &hostiles );
 	Bool powerLetsGo( size_t i, Team &team, const RA3AI::MicroDef &micro, const std::vector<Object *> &members, const std::vector<Object *> &hostiles,
@@ -886,6 +888,8 @@ private:
 		Bool there;
 	};
 	std::map<WayKey, Way> m_ways;			///< (8AFB70's; not saved: asked again)
+	std::map<std::pair<ObjectID, ObjectID>, Way> m_boards;	///< (8A89C0's: the carrier, the unit; not saved: asked again)
+	Bool keptMayBoard( const Object *unit, const Object *carrier );
 	// (AI +1804; SAVE, versions 15 and 16) its miners and refineries (8A3FF0, 8A4790)
 	std::map<ObjectID, Bool> m_minersMade;	///< (+1912) the miners without a refinery; TRUE: made for a team, or the refinery is gone
 	std::map<ObjectID, ObjectID> m_minerHome;		///< (+1848) the refinery of each other miner
@@ -904,6 +908,7 @@ private:
 	Bool breaksWalls( const Object *unit ) const;
 	Bool teamBreaksWalls( const std::vector<Object *> &units ) const;
 	Bool getsThere( const Operation &op, const Object *unit, const Coord3D &to, const Object *target, Bool inReach );
+	Bool staysOnWay( Int check, const Object *unit, const Coord3D &to, const Object *target, Bool wallsOpen ) const;
 	Bool hasWayTo( Int check, const Object *unit, const Object *carrier, const Coord3D &to, const Object *target, Bool wallsOpen, Bool siegeOpens = TRUE );
 	static Bool waitsAsOriginal();
 	Int weigh( Recruits &r, Object *unit );

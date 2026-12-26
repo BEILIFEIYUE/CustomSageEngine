@@ -61,7 +61,7 @@ namespace RA3AI		// RA3FsmTable.cpp
 Bool weaponsReachNow( const Object *obj, const Object *target );
 Bool weaponReachesNow( const Object *obj, const Weapon *weapon, const Object *target );
 }
-namespace RA3LosShot { Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon ); }	// RA3FsmTable.cpp
+namespace RA3LosShot { Bool sees( const Object *obj, const Object *target ); }	// 719630: RA3FsmTable.cpp
 
 namespace
 {
@@ -641,7 +641,7 @@ Bool RA3TargetRecord::stillGood( const Object *target, Use use, Bool notByView, 
 	{
 		m_viewOf[use] = target->getID();
 		m_viewAt[use] = now;
-		m_sees[use] = !RA3LosShot::blocks( me, target, me->getCurrentWeapon() );
+		m_sees[use] = RA3LosShot::sees( me, target );
 	}
 	return m_sees[use];
 }
@@ -805,7 +805,7 @@ void RA3TargetRecord::collect( Look look, std::vector<Object *> &found ) const
 			other->getShroudedStatus( player->getPlayerIndex() ) != OBJECTSHROUD_CLEAR ||
 			( !all && RA3Visibility::hiddenInScan( other, me ) ))
 			continue;
-		if (!mayAttack( me, other, CMD_FROM_AI, FALSE, follows ) || RA3LosShot::blocks( me, other, me->getCurrentWeapon() ))
+		if (!mayAttack( me, other, CMD_FROM_AI, FALSE, follows ) || !RA3LosShot::sees( me, other ))
 			continue;
 		if (( ground != nullptr ? isIn( ground, other ) : byWeapons ? reachesNow( me, m_turret, other ) : within( other, radius ) ) &&
 			isCandidate( other, look, sees ))

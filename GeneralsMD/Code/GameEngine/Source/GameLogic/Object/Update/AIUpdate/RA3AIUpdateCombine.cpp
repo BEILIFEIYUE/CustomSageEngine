@@ -17,7 +17,8 @@
 */
 
 // RA3AIUpdateCombine.cpp -- a unit that is one with another: who is with whom, and when it goes off to fight
-// (Command & Conquer 3 1.9: AI+4F4 the one it is with, AI+4F8 those with it; Red Alert 3 1.12: AI+510). The way there and
+// (Every address here but 7B78D0 is Command & Conquer 3 1.9's: AI+4F4 the one it is with, AI+4F8 those with it. Red Alert 3 1.12 has the same at AI+510
+// and in 77CC40 and 7562A0, and nothing in its data or Uprising's combines.) The way there and
 // being there: state 81 (RA3FsmTable.cpp, COMBINED_ROW).
 // (Not here: its place by CombinedInfoModule, 5C2915, and joining as it is made, SpawnBehavior's CombineOnCreate, 62B5BA:
 // the Planetary Assault Carrier's and the Buzzer Hive's.)

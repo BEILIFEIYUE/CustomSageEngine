@@ -128,6 +128,7 @@ public:
 	virtual Bool processCollision( PhysicsBehavior *physics, Object *other ) override;
 	virtual UpdateSleepTime update() override;
 	virtual void aiDoCommand(const AICommandParms *parms) override;
+	void ra3EngagedStep( UpdateSleepTime &subMachineSleep );		///< 7215B0
 
 	virtual SupplyTruckAIInterface *getSupplyTruckAIInterface() override;
 	virtual const SupplyTruckAIInterface *getSupplyTruckAIInterface() const override;
@@ -336,6 +337,7 @@ public:
 	Int ra3AimEnterSet();
 	void ra3AimExitSet( Int kept );
 	void applyRA3LocomotorState();
+	void showLocomotorState();
 	void setRA3ReverseMove(Bool on) { m_ra3ReverseMove = on; }
 	Bool isRA3ReverseMove() const { return m_ra3ReverseMove; }
 	void setRA3FinalFacing(Real angle) { m_ra3FinalFacing = angle; m_ra3HasFinalFacing = TRUE; }
@@ -350,6 +352,7 @@ public:
 	/// (AI+1156) whom it fights. None without a UnitAITargetChooserData (7B71A0), nor with GGC_RA3_CHOOSER_OLD=1, nor in Command & Conquer 3's
 	RA3TargetRecord *ra3TargetRecord() const;
 	void ra3GuardFrom( const Coord3D &place );
+	void ra3SetGuardPoint( const Coord3D &place ) { m_locationToGuard = place; }		///< (796840) that alone
 	void ra3OpenTargetRecords( Bool always, Bool attackMoving );	///< 7053A0
 	UnsignedInt ra3FirstUpdateFrame() const { return m_ra3ScanBase; }	///< (7B71A0) the frame after it was made
 	void ra3ForgetLastTarget();		///< 6FC7C0: its own chooser and each turret's
@@ -441,7 +444,7 @@ public:
 	Bool ra3YieldOn() const;
 	Bool ra3YieldCandidate( const Object *requester ) const;
 	static Bool ra3FootprintYieldOn();
-	Bool ra3FindMoveAwayPath();
+	Bool ra3FindMoveAwayPath( Object *asker = nullptr );
 	void ra3EndMoveOutOfTheWay();
 	Bool ra3GivingWayTo( ObjectID id ) const;
 	void ra3ForwardYield();
@@ -467,6 +470,7 @@ public:
 	void ra3RestoreStoredCommand();
 	void ra3HandOverCommand();
 	static Bool ra3FirstModuleOn();
+	void ra3GiveObjectsTimes( RA3AIUpdateInterface &to );
 	Bool ra3IsFirstAIModule() const;
 	void ra3SleepForGood();
 	void ra3SetAsleep(Bool asleep);		///< (0x722700, 0x722730: +0x258 = -2) asleep: it takes no orders and is not updated until something wakes it
@@ -725,6 +729,7 @@ protected:
 public:
 	void giveTarget( Object *victim );		///< (717480) to it and its turrets, no order
 	void ra3Garrison( CommandSourceType cmdSource );		///< command 0x52: it is inside something now, state 77
+	Bool ra3KeepGarrison( CommandSourceType cmdSource );		///< TRUE: that command may not run now and is kept
 	Bool canAttackFollowPath() const;		///< its root has 59, UnitAIAttackMoveFollowPathAsTeamState (command 36)
 	virtual void joinTeam() override;
 	virtual void doQuickExit( std::vector<Coord3D> *path ) override;
@@ -742,6 +747,8 @@ protected:
 	void startEntering();
 public:
 	Bool collect( Object *crate, CommandSourceType cmdSource );	///< (76DF00) fetch a crate: state 55
+	Bool ra3PanicFrom( Object *from, CommandSourceType cmdSource );	///< (7220E0) command 42, run away from it: state 19
+	virtual Int ra3FleeDistance() const { return 0; }			///< (vt+640: 8805C0; an animal's 7A8520) added to how far it runs from something
 	Bool ra3ComeDownByChute( CommandSourceType cmdSource );		///< (6F0050) state 107; FALSE: its machine has none
 	Bool ra3HasChuteState() const;
 	/// an order that waits in its slot (AI+784) till the next update gives it (7D9F10); one there already is written over
@@ -786,6 +793,7 @@ protected:
 	Coord3D m_ra3RequestedFrom = { 0.0f, 0.0f, 0.0f };	///< ra3PathFrom (saved, version 24)
 	Bool m_ra3FromRequest = FALSE;
 	Bool m_ra3RequestedHeldUp = FALSE;
+	Bool m_ra3RequestedOnPath = FALSE;	///< (786940) and with a path in hand: not saved, only for a request nobody waits for (ra3SearchDropped)
 	Bool m_ra3LineRefused = FALSE;	///< requestPath has asked whether it can go straight there, and it cannot
 	Coord3D m_ra3RequestedAway[2] = {};	///< (6B3470) from whom it was to run, and how far, as it asked. Not saved, as those above
 	Real m_ra3RequestedRadius = 0.0f;

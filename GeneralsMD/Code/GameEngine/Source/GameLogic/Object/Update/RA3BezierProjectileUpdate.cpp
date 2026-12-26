@@ -1157,7 +1157,8 @@ static Bool uprisingMiscOn()
 
 //-------------------------------------------------------------------------------------------------
 /// (776C30, 776FCB on) a weapon that throws its shooter to a place throws it to the nearest one where it may stand (690F20), and that is claimed for
-/// it. GGC_RA3_SELF_LAND_OLD=1: to the place itself
+/// it. GGC_RA3_SELF_LAND_OLD=1: to the place itself. Uprising (787A3A, E2: +138 ProjectileSelfUsesPathfinder): the nearest one only for a weapon that
+/// says so (the Reaper's leap does not: it comes down on who stands there), claimed all the same
 static Bool landsWhereItMayStand()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELF_LAND_OLD");
@@ -1188,9 +1189,13 @@ Bool RA3BezierProjectileUpdate::launch(const WeaponTemplate *weapon, const Objec
 	obj->setDisabled(DISABLED_HELD);
 	Coord3D place = pos;
 	const Bool lands = target == nullptr && obj->getAI() != nullptr && landsWhereItMayStand();
-	if (lands)	// (776C30: 691120)
+	const RA3WeaponTemplate &its = RA3WeaponTemplate::of(weapon);
+	if (lands && (!its.isRA3FromUprising() || its.isRA3ProjectileSelfUsesPathfinder()))	// (776C30: 691120)
 		RA3Pathfinder::get()->adjustGoalNearestRA3(obj, obj->getAI()->getPathfindLocoProps(), &place, FALSE);
-	const Bool finds = target != nullptr && RA3WeaponTemplate::of(weapon).isRA3ProjectileSelfUsesPathfinder() && !target->isKindOf(KINDOF_INFANTRY) &&
+	// (7874A3 to 7875D7, E2) at an object nobody asks for a place: +138 is read at 787A3A alone, and +150, once taken for it, is RevealShroudOnFire
+	// (786D72). GGC_RAU_SELF_VICTIM_OLD=1: to a place beside a vehicle or a building
+	const char *victimOld = GGC_LOGIC_ENV("GGC_RAU_SELF_VICTIM_OLD");
+	const Bool finds = victimOld != nullptr && victimOld[0] == '1' && target != nullptr && its.isRA3ProjectileSelfUsesPathfinder() && !target->isKindOf(KINDOF_INFANTRY) &&
 		!target->isAirborneTarget() && obj->getAI() != nullptr && uprisingMiscOn();
 	if (finds)
 		RA3Pathfinder::get()->adjustGoalNearestRA3(obj, obj->getAI()->getPathfindLocoProps(), &place, FALSE);

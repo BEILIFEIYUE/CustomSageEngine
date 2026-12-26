@@ -24,6 +24,8 @@
 #include <vector>
 #include "GameLogic/GameLogicExtension.h"
 
+#include <map>
+
 class RA3PlayerTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -38,6 +40,13 @@ public:
 	/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md) Red Alert 3's update order is on: runUpdates
 	/// runs the fire round after phase 2 (fireRound)
 	Bool fireRoundRuns() const { return m_updateOrder; }
+	/// (4EE210, 4DEBA0, E1) what a thing has become (a ReplaceSelf ability's, 7D8FA0); INVALID_ID: nothing
+	void noteReplaced( ObjectID was, ObjectID now ) { m_replaced[was] = now; }
+	ObjectID replacementOf( ObjectID was ) const
+	{
+		const std::map<ObjectID, ObjectID>::const_iterator it = m_replaced.find( was );
+		return it != m_replaced.end() ? it->second : INVALID_ID;
+	}
 	Int phaseNow() const { return m_phaseNow; }		///< (4F81F0) the phase whose updates run now, the AIs' is 0; -1: none, the commands
 	/// (FIRE_ROUND) an object whose AI update noted firing for this frame's round (RA3AIUpdateInterface::ra3RunFireRound)
 	void fireQueuePush( ObjectID id ) { m_fireQueue.push_back( id ); }
@@ -180,6 +189,12 @@ private:
 	// the commands that are for no unit (executeMessage)
 	void select( GameMessage *msg, Player *player );
 	void removeFromSelection( GameMessage *msg, Player *player );
+public:
+	/// (4F23E0's 525, 526, 528, 529, E1) what the order is for is gone, or was only remembered and is no enemy's: where they go instead; else nullptr
+	static const Coord3D *goesThereInstead( GameMessage *msg, const Player *player );
+	/// (the same, E1) it is gone and nobody saw it before: no order at all
+	static Bool meansNothing( GameMessage *msg, const Player *player );
+private:
 	void surrender( Player *player, Bool toAnAlly );
 	void placeSpellBook( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos );
 	void settleStartYard( Int slotNum, Object *yard );		///< before its construction completes
@@ -193,6 +208,7 @@ private:
 	Int m_phaseNow = -1;
 	std::vector<UpdateModulePtr> m_phase[4];
 	std::vector<UpdateModulePtr> m_forever;
+	std::map<ObjectID, ObjectID> m_replaced;		///< (its +104) not saved
 	std::vector<ObjectID> m_fireQueue;		///< (FIRE_ROUND) this frame's, filled in phase 0, emptied by the round (not saved: empty between frames)
 
 	// the map's start

@@ -12,7 +12,9 @@
 timebase: 15
 0: anchor at 1520 1980
 0: spawn h1 neutral HV_Hotel02 near start -400 -150 facing 0
-0: spawn h2 neutral HV_Hotel02 near h1 0 220 facing 0
+# (172, 12-26) north, not south, of the first: 220 south the Sickle stood in the sea (the map: 161 high, the water 200), on cells that no
+# vehicle passes (6891F0, 813540, E1)
+0: spawn h2 neutral HV_Hotel02 near h1 0 -220 facing 0
 0: spawn t1 enemy SovietAntiInfantryInfantry near h1 70 0 facing 180
 0: spawn t2 enemy SovietAntiInfantryInfantry near h2 70 0 facing 180
 0: spawn pk me AlliedAntiInfantryInfantry near h1 -180 0 facing 0

@@ -47,6 +47,7 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
+#include "GameLogic/Module/RA3ModuleCast.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
@@ -284,7 +285,7 @@ RA3ConstructionQueue *RA3ProductionUpdate::constructionQueueOf( const Object *ob
 	if ( obj == nullptr )
 		return nullptr;
 	for ( BehaviorModule **m = const_cast<Object *>( obj )->getBehaviorModules(); m && *m; ++m )
-		if ( const RA3ProductionUpdate *pu = dynamic_cast<const RA3ProductionUpdate *>( *m ) )
+		if ( const RA3ProductionUpdate *pu = ra3ModuleAs<RA3ProductionUpdate>( *m ) )
 			if ( pu->getConstructionQueue() != nullptr )
 				return pu->getConstructionQueue();
 	return nullptr;

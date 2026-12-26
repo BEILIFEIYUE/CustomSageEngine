@@ -24,7 +24,8 @@ timebase: 15
 5: t2 stop
 5: t3 stop
 5: t4 stop
-10: a setstatus AIRBORNE_TARGET
+# (172, 12-26: 7D9F10 -> 73AEA0, E1) each update of its AI takes the status off again as it stands on the ground: set in the frame of the hit
+60: a setstatus AIRBORNE_TARGET
 59: expect h airborne
 59: expect g grounded
 59: expect f grounded

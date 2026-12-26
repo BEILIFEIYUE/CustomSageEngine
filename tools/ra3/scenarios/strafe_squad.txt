@@ -25,6 +25,7 @@ timebase: 15
 10: everyone stance HOLD_FIRE
 20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
 21: expect objects JapanFinalSquadronAircraft = 5
+21: group fs JapanFinalSquadronAircraft
 every 1: report a1 a2 a3
 # the planes go one by one (new: the dives fired 105 / 107 / 109 / 110 / 116, gone 134 / 135 / 137 / 139 / 141, e259ak2 d) or near
 # together (=1: all fired at 100, gone 125 .. 128)
@@ -32,11 +33,6 @@ every 1: report a1 a2 a3
 130: ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft < 5
 140: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft > 0
 141: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
-242: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 5
-252: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft > 0
-253: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
-255: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect a2 health = 380
-255: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect a3 health = 380
 250: ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
 250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health > 371.10
 250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 371.30
@@ -49,10 +45,58 @@ every 1: report a1 a2 a3
 250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 health = 280
 250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 health = 380
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
-370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health > 371.10
-370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 371.30
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 health = 380
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 health = 380
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 gone
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 gone
+# (12-26: the five gone, one by one: 238, 243 three, 247; =1 of SELF_LAND: 238, 243 two, 244, 247; of STRAFE_FLIGHT too: the numbers of before, the last at 252 to 254)
+237: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 5
+238: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 4
+242: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 4
+243: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 1
+246: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 1
+247: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 0
+237: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 5
+238: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 4
+243: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 2
+244: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 1
+246: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 1
+247: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 0
+242: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 5
+251: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft > 0
+254: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 0
+# (12-26) where each comes down says which one it was given: on the point 20 k + 1 nearest its aim where it may stand (776C30, E2; 690F20, E1; t51e, E3: up to 33 off, 20 to 26
+# frames after it fires). GGC_RA3_SELF_LAND_OLD=1: at its aim itself, as before
+237: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect fs#5 distance at 2121 2281 < 0.6
+237: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect fs#5 distance at 2120 2280 < 0.6
+242: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect fs#3 distance at 2121 2341 < 0.6
+242: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect fs#3 distance at 2120 2340 < 0.6
+242: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect fs#4 distance at 2181 2281 < 0.6
+242: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect fs#4 distance at 2170 2280 < 0.6
+242: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect fs#1 distance at 2081 2281 < 0.6
+243: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect fs#1 distance at 2120 2280 < 0.6
+246: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect fs#2 distance at 2161 2341 < 0.6
+246: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect fs#2 distance at 2120 2340 < 0.6
+# (what that does to them: the tank in the middle of the cell beside, a soldier under the fourth; =1 of both, SELF_LAND and STRAFE_FLIGHT: near the numbers of before, a1 twice, a3 twice, a2 once.
+# The numbers of 12-13, a1 371.2, a2 and a3 380, hold no longer with any switch: which tank is given first goes by the draw at the first time it is asked)
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect a1 health > 310
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect a1 health < 320
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a1 health > 270
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a1 health < 280
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a1 health > 260
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a1 health < 270
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect a2 health > 365
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect a2 health < 374
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a2 health > 374.5
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a2 health < 380
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a2 health > 370
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a2 health < 381
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect a3 health > 374
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect a3 health < 379
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a3 health > 279
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a3 health < 281
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a3 health > 279
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect a3 health < 281
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect i1 health < 60
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_SELF_LAND_OLD expect i1 health = 150
 375: quit

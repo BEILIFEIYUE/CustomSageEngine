@@ -145,8 +145,8 @@ static Bool autoFormationMove( const Coord3D &dest, Bool reverse, AIGroupPtr &gr
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (S-B step 2 = SM-04 W-3a): a player's unit order, one of the original's 787500 commands (filtered by
   * AIUpdateInterface::ra3DupDrops): the order chain's kinds but an ability (RA3OrderChain; MSG_RA3_POWER not), and
-  * waypoints, guard, stop, evacuate, repair / heal (GameClient/RA3Plan's list). STAND-IN: the others (a stance, an
-  * ability, exit, scatter, Generals' own) not filtered, their way in the original not read */
+  * waypoints, guard, stop, evacuate, repair / heal (GameClient/RA3Plan's list), scattering (82C320 -> 571D90, E1; GGC_RA3_DUPCMD_SCATTER_OLD=1:
+  * not). Not: an exit (4DDBD0: its +88 is off, never remembered), a stance (7640F0 gives its stop itself), an ability (its module gives its orders) */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3DupOrderMessage( GameMessage::Type t )
 {
@@ -170,6 +170,11 @@ static Bool ra3DupOrderMessage( GameMessage::Type t )
 		case GameMessage::MSG_EVACUATE:
 		case GameMessage::MSG_DO_STOP:
 			return TRUE;
+		case GameMessage::MSG_DO_SCATTER:
+		{
+			const char *old = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_SCATTER_OLD");
+			return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+		}
 		default:
 			return FALSE;
 	}
@@ -403,6 +408,43 @@ static const Coord3D *rememberedPlace( GameMessage *msg, Int i )
 	return &msg->getArgument( i )->location;
 }
 
+/// (4F23E0's 529, 4D5A10; A81F30, E1) a crate that is gone: no order. Its message names the crate alone (882870, 8C5850, B0EA50, E2), never a picture of
+/// it, which alone would give a place. GGC_RA3_SALVAGE_GONE_OLD=1: a move to where it was
+static Bool goneCrateIsNothing()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SALVAGE_GONE_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+const Coord3D *RA3GameLogic::goesThereInstead( GameMessage *msg, const Player *player )
+{
+	const auto objectAt = [msg]( Int i ) { return msg->getArgumentCount() > i ? TheGameLogic->findObjectByID( msg->getArgument( i )->objectID ) : nullptr; };
+	switch (msg->getType())
+	{
+		case GameMessage::MSG_DO_ATTACK_OBJECT:
+		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
+		{
+			const Object *victim = objectAt( 0 );
+			return victim == nullptr || player->getRelationship( victim->getTeam() ) != ENEMIES ? rememberedPlace( msg, 1 ) : nullptr;
+		}
+		case GameMessage::MSG_ENTER:
+			return objectAt( 1 ) == nullptr ? rememberedPlace( msg, 2 ) : nullptr;
+		case GameMessage::MSG_DO_SALVAGE:
+			return !goneCrateIsNothing() && msg->getArgumentCount() > 1 && objectAt( 1 ) == nullptr ? &msg->getArgument( 0 )->location : nullptr;
+		default:
+			return nullptr;
+	}
+}
+
+Bool RA3GameLogic::meansNothing( GameMessage *msg, const Player *player )
+{
+	const Bool attack = msg->getType() == GameMessage::MSG_DO_ATTACK_OBJECT || msg->getType() == GameMessage::MSG_DO_FORCE_ATTACK_OBJECT;
+	const Bool crate = msg->getType() == GameMessage::MSG_DO_SALVAGE && goneCrateIsNothing();
+	const Int i = attack ? 0 : 1;
+	return (attack || crate || msg->getType() == GameMessage::MSG_ENTER) && msg->getArgumentCount() > i
+		&& TheGameLogic->findObjectByID( msg->getArgument( i )->objectID ) == nullptr && goesThereInstead( msg, player ) == nullptr;
+}
+
 //-------------------------------------------------------------------------------------------------
 /// 4F23E0: the orders of a selection that are no move (RA3GroupOrders). FALSE: Command & Conquer 3, or their switches: the shared cases
 static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std::vector<ObjectID> &ids, const Player *player )
@@ -443,12 +485,14 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std:
 			releaseTemporaryLocks( ids );
 			RA3GroupOrders::attackGround( ids, msg->getArgument( 0 )->location, player );
 			return TRUE;
-		// (4F23E0's 529) each goes and fetches the crate; it is gone: where it was, as a plain move
+		// (4F23E0's 529) each goes and fetches the crate; it is gone: nothing (goneCrateIsNothing)
 		case GameMessage::MSG_DO_SALVAGE:
 		{
 			Object *crate = RA3Collect::on() && msg->getArgumentCount() > 1 ? objectAt( 1 ) : nullptr;
 			if (!RA3Collect::on() || !RA3GroupOrders::on())
 				return FALSE;
+			if (crate == nullptr && msg->getArgumentCount() > 1 && goneCrateIsNothing())
+				return TRUE;
 			releaseTemporaryLocks( ids );
 			if (crate == nullptr)
 				RA3GroupOrders::order( ids, msg->getArgument( 0 )->location, RA3GroupOrders::MOVE );
@@ -729,8 +773,9 @@ static Bool joinsSelection( const Object *obj, const Player *player )
 }
 
 /** (4F23E0's 500, 4D54A0, E1) the first argument: a new selection, not added to the old one; then the objects, and once one was there the rest are
-	* added. (Not here: the original's second argument gives those selected before to the owner of the first object, an ally: 4E9D10, the GiftManager;
-	* that it tells the client who is selected, 86B500; and the modules, 7170A0, whose list was not found) */
+	* added. What was selected goes first, so a new selection of nothing there is none (GGC_RA3_SELECT_NONE_OLD=1: the old one stays). (Not here: the
+	* original's second argument gives those selected before to the owner of the first object, an ally: 4E9D10, the GiftManager; that it tells the client
+	* who is selected, 86B500; and the modules, 7170A0: only a HordeContain listens, their +256, E2) */
 void RA3GameLogic::select( GameMessage *msg, Player *player )
 {
 	Bool anew = msg->getArgument( 0 )->boolean;
@@ -749,6 +794,9 @@ void RA3GameLogic::select( GameMessage *msg, Player *player )
 		}
 		anew = FALSE;
 	}
+	const char *noneOld = GGC_LOGIC_ENV("GGC_RA3_SELECT_NONE_OLD");
+	if (anew && Sage::isRedAlert3Family() && RA3GroupOrders::withoutGroups() && !(noneOld != nullptr && noneOld[0] == '1'))
+		player->setCurrentlySelectedAIGroup( nullptr );
 }
 
 /// (4F23E0's 505, E1) each of them, whoever's it is

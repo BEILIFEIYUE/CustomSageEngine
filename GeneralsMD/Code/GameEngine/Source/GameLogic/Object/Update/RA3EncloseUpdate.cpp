@@ -294,6 +294,29 @@ Bool RA3EncloseUpdate::placeInOtherZone(const Object *obj, const Coord3D &place,
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3EncloseUpdate::goesByZone()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIVE_ZONE_OLD");
+	return zonesOn() && !(old != nullptr && old[0] == '1');
+}
+
+/// GGC_RA3_HIVE_ZONE_OLD=1: the one at its place, if it is in any
+static const Object *hiveByPlace(const Object *obj)
+{
+	return RA3EncloseUpdate::encloses(obj) ? RA3EncloseUpdate::domeAt(*obj->getPosition()) : nullptr;
+}
+
+Bool RA3EncloseUpdate::inOtherZone(const Object *a, const Object *b)
+{
+	return goesByZone() ? zoneOf(a) != zoneOf(b) && !standsApart(a) : hiveByPlace(a) != hiveByPlace(b);
+}
+
+Bool RA3EncloseUpdate::isPlaceBarred(const Object *obj, const Coord3D &place)
+{
+	return goesByZone() ? placeInOtherZone(obj, place) : hiveByPlace(obj) != domeAt(place);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3EncloseUpdate::onDelete()
 {
 	const ObjectID id = getObject()->getID();

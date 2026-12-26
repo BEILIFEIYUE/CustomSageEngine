@@ -34,7 +34,7 @@ faction: Allies Soviet
 0: spawn hive1 me NanoSwarmHiveEffect at 1350 2050 facing 0
 0: spawn bcn1 enemy AlliedPrecisionStrikeBeacon at 2350 2120 facing 0
 0: spawn eng1 me AlliedEngineer at 1480 2050 facing 0
-0: spawn eng2 me AlliedEngineer at 1480 2120 facing 0
+0: spawn eng2 me AlliedEngineer at 1100 1950 facing 0
 0: spawn gt1 me AlliedAntiVehicleVehicleTech1 at 1560 2050 facing 0
 0: spawn pp1 me AlliedPowerPlant at 1250 2200 facing 0
 0: spawn eeng enemy SovietEngineer at 2300 2050 facing 180
@@ -93,7 +93,8 @@ faction: Allies Soviet
 8: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect objects GenericCrateSpawner = 0
 
 # --- 7) EmotionTemplate + EmotionTrackerUpdate (idle vs busy cheer) ---
-9: eng2 move at 1850 2120
+# (174) (his move is only to make him busy; from 1480 2120 no way leads to 1850 2120 past the cliffs, on the cells of 20 (E1), and one who finds none stays idle)
+9: eng2 move at 1100 1700
 10: eng1 cheer
 10: eng2 cheer
 15: ifr4new GGC_RA3_EMOTION_TRACKER_OLD expect eng1 condition EMOTION_CELEBRATING

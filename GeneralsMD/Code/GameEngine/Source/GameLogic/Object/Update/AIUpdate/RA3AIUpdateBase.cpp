@@ -62,7 +62,10 @@ void RA3AIUpdateInterface::privateGuardObject( Object *objectToGuard, GuardMode 
 	setLastCommandSource( cmdSource );
 	SageMachine *root = dynamic_cast<SageMachine *>( getStateMachine() );
 	if (root != nullptr && root->isNative( RA3States::GUARD_OBJECT ))
+	{
+		root->setGoalObject( objectToGuard );	// (its child's goal: ours asks there, not AI+108)
 		root->enterGameState( RA3States::GUARD_OBJECT );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

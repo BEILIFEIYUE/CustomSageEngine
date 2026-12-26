@@ -2670,6 +2670,14 @@ StateReturnType SageAIAttackFireWeaponState::onEnter()
 }
 
 //----------------------------------------------------------------------------------------------------------
+/// (7FBE90, E1: the target's +132 bit 22, status 54) one that runs off the map is as good as gone. GGC_RA3_FLEE_NEXT_OLD=1: it is shot at, as before
+static Bool sageTargetLeaves( const Object *victim )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FLEE_NEXT_OLD");
+	return victim != nullptr && !(old != nullptr && old[0] == '1') && RA3WeaponStatuses::isOn( victim, "FLEE_OFF_MAP" );
+}
+
+//----------------------------------------------------------------------------------------------------------
 /**
  * Fire the owner's weapon once and exit.
  */
@@ -2690,6 +2698,12 @@ StateReturnType SageAIAttackFireWeaponState::update()
 		// if our target is dead, go ahead and stop.
 		if (!victim || victim->isEffectivelyDead())
 			return ra3AttackFail(getMachineOwner(), __LINE__);
+		// (its template's +314, FinishAttackOnceStarted, clear: 7FBE90) no goal any more, and this state is done
+		if (sageTargetLeaves( victim ) && obj->getCurrentWeapon() && !RA3WeaponTemplate::of(obj->getCurrentWeapon()->getTemplate()).isRA3FinishAttackOnceStarted())
+		{
+			getMachine()->setGoalObject( nullptr );
+			return ra3AttackDone(getMachineOwner(), __LINE__);
+		}
 	}
 	WeaponSlotType wslot;
 	Weapon* weapon = obj->getCurrentWeapon(&wslot);
@@ -2790,7 +2804,8 @@ StateReturnType SageAIAttackFireWeaponState::update()
 		if (
 			continueRange > 0.0f &&
 			victim &&
-			(victim->isDestroyed() || victim->isEffectivelyDead() || (victim->isKindOf(KINDOF_MINE) && victim->testStatus(OBJECT_STATUS_MASKED)))
+			(victim->isDestroyed() || victim->isEffectivelyDead() || sageTargetLeaves( victim ) ||
+				(victim->isKindOf(KINDOF_MINE) && victim->testStatus(OBJECT_STATUS_MASKED)))
 		)
 		{
 			const Coord3D* originalVictimPos = m_att ? m_att->getOriginalVictimPos() : nullptr;
@@ -6795,13 +6810,20 @@ AsciiString SageAIAttackSquadState::getName(  ) const
 }
 #endif
 
+/// (837380, 837460, E1) one without a weapon may be given somebody to attack (8361E0), but its attack ends as it begins and its first update gives up: every
+/// object of Red Alert 3's that has this state (mode 0)
+static Bool sageSquadUnarmed( const Object *obj )
+{
+	return SageFsm::restOf112() && obj->getCurrentWeapon() == nullptr;
+}
+
 //----------------------------------------------------------------------------------------------------------
 StateReturnType SageAIAttackSquadState::onEnter()
 {
 	// create new state machine for attack behavior
 	m_attackSquadMachine = newInstance(SageAIAttackThenIdleStateMachine)( getMachineOwner(), "AIAttackMachine"  );
 
-	Object *victim = chooseVictim();
+	Object *victim = sageSquadUnarmed( getMachineOwner() ) ? nullptr : chooseVictim();
 	// tell the attack machine who the victim of the attack is
 	m_attackSquadMachine->setGoalObject( victim );
 
@@ -6813,7 +6835,7 @@ StateReturnType SageAIAttackSquadState::onEnter()
 StateReturnType SageAIAttackSquadState::update()
 {
 
-	if( !m_attackSquadMachine )
+	if( !m_attackSquadMachine || sageSquadUnarmed( getMachineOwner() ) )
 	{
 		return STATE_FAILURE;
 	}

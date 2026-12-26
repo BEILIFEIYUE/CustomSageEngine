@@ -32,16 +32,22 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Team.h"
+#include "Common/ThingTemplate.h"
 
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Keyboard.h"
+#include "GameClient/Mouse.h"
+#include "GameClient/RA3PickAndPlayInfo.h"
+#include "GameClient/View.h"
 #include "GameClient/RA3InGameUI.h"
 #include "GameClient/SelectionXlat.h"
 
+#include "GameLogic/GhostObject.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/Module/RA3InfiltratorContain.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3OreMinerBehavior.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
@@ -52,6 +58,8 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 
 namespace
 {
@@ -125,8 +133,81 @@ Bool minesAt( const Object *unit, const Object *node )
 	if (miner == nullptr || ore == nullptr || RA3WeaponStatuses::isOn( unit, "CLONED" ) || miner->getNumberBoxes() >= miner->getMaxBoxes()
 		|| !ore->hasSupplies() || RA3WeaponStatuses::isOn( node, "NOT_IN_WORLD" ))
 		return FALSE;
-	const Object *home = RA3EncloseUpdate::encloses( unit ) ? RA3EncloseUpdate::domeAt( *unit->getPosition() ) : nullptr;
-	return home == ( RA3EncloseUpdate::encloses( node ) ? RA3EncloseUpdate::domeAt( *node->getPosition() ) : nullptr );
+	return !RA3EncloseUpdate::inOtherZone( unit, node );
+}
+
+/// the picture under the mouse of a building that is gone. GGC_RA3_FOG_PICK_OLD=1: none, the click is on the ground there
+Bool isRemembered( ObjectID &object, GhostClientInfo &seen )
+{
+	return RA3ObjectExtension::isNew( getenv("GGC_RA3_FOG_PICK_OLD") ) && RA3ObjectExtension::isNew( getenv("GGC_RA3_FOG_ORDER_OLD") ) && TheTacticalView != nullptr
+		&& TheMouse != nullptr && TheTacticalView->pickRemembered( &TheMouse->getMouseStatus()->pos, object, seen );
+}
+
+/** 83AEE0 of a picture (its +28: 79C7F0, E1): the player whose it was then has the unit for an enemy, the unit may attack and has a weapon that may be for such
+	* a one; and both are in the same hive, or in none (7D1670). (Not here: whether that weapon's effects would do anything to it, and whoever is in the unit) */
+Bool attacksRemembered( const Object *unit, const GhostClientInfo &seen, Bool force )
+{
+	const Player *owner = seen.owner >= 0 ? ThePlayerList->getNthPlayer( seen.owner ) : nullptr;
+	if (owner == nullptr || unit->getTeam() == nullptr || unit->isEffectivelyDead() || !unit->isAbleToAttack() || owner->getRelationship( unit->getTeam() ) != ENEMIES
+		|| (!force && unit->isDisabledByType( DISABLED_PARALYZED )))
+		return FALSE;
+	if (( RA3EncloseUpdate::encloses( unit ) ? RA3EncloseUpdate::domeAt( *unit->getPosition() ) : nullptr ) != RA3EncloseUpdate::domeAt( seen.place ))
+		return FALSE;
+	for (Int slot = 0; slot < unit->getWeaponSlotCount(); ++slot)
+	{
+		const Weapon *weapon = unit->getWeaponInWeaponSlot( static_cast<WeaponSlotType>(slot) );
+		const RA3WeaponTemplate *kind = weapon != nullptr ? RA3WeaponTemplate::cast( weapon->getTemplate() ) : nullptr;
+		if (kind == nullptr)
+			continue;
+		const Int anti = kind->getAntiMask(), forbidden = kind->getForbiddenAntiMask();
+		if (RA3WeaponSet::antiAllows( anti, forbidden, seen.antiMask[( ( anti | forbidden ) & WEAPON_ANTI_RA3_SURFACE ) != 0 ? 1 : 0] ))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// (6FA730, E1) the first infiltrator contain of what is seen there that takes him
+const RA3InfiltratorContainModuleData *infiltrates( const Object *unit, const GhostClientInfo &seen )
+{
+	if (seen.kind == nullptr)
+		return nullptr;
+	const Player *owner = seen.owner >= 0 ? ThePlayerList->getNthPlayer( seen.owner ) : nullptr;
+	const ModuleInfo &modules = seen.kind->getBehaviorModuleInfo();
+	for (Int i = 0; i < modules.getCount(); ++i)
+		if (const RA3InfiltratorContainModuleData *d = dynamic_cast<const RA3InfiltratorContainModuleData *>(modules.getNthData( i )))
+			if (!d->m_infiltratorFilter.isSet() || d->m_infiltratorFilter.matchesForPlayer( unit, owner ))
+				return d;
+	return nullptr;
+}
+
+/** 83AC60 of a picture (its +24: 714E60, E1): an INFANTRY man into a STRUCTURE that is no bridge or part of one: who CAN_CAPTURE, unless it is
+	* IMMUNE_TO_CAPTURE; into a GARRISON who is not NO_GARRISON, if its player then does not have him for an enemy or he CAN_CONTEST_GARRISON; an INFILTRATOR where
+	* one of its infiltrator contains takes him (6FA730). Whether he gets there is asked of a building only */
+Bool entersRemembered( const Object *unit, const GhostClientInfo &seen )
+{
+	const RA3GameObjectTemplate &his = RA3GameObjectTemplate::of( unit->getTemplate() );
+	const auto is = []( const RA3GameObjectTemplate &kind, const char *name ) { return kind.hasKindOfBit( RA3GameObjectTemplate::kindOfBit( name ) ); };
+	if (seen.kind == nullptr || !seen.open || unit->isEffectivelyDead())
+		return FALSE;
+	const RA3GameObjectTemplate &its = RA3GameObjectTemplate::of( seen.kind );
+	const Player *owner = seen.owner >= 0 ? ThePlayerList->getNthPlayer( seen.owner ) : nullptr;
+	if (!is( its, "STRUCTURE" ) || is( its, "BRIDGE" ) || is( its, "BRIDGE_SEGMENT" ) || is( its, "BRIDGE_ENDCAP" ) || is( its, "BRIDGE_GATEHOUSE" ) || !is( his, "INFANTRY" ))
+		return FALSE;
+	Bool takes = is( his, "CAN_CAPTURE" ) && !is( its, "IMMUNE_TO_CAPTURE" );
+	if (!takes && is( its, "GARRISON" ) && !is( his, "NO_GARRISON" ))
+		takes = owner == nullptr || unit->getTeam() == nullptr || owner->getRelationship( unit->getTeam() ) != ENEMIES || RA3WeaponStatuses::isOn( unit, "CAN_CONTEST_GARRISON" );
+	if (!takes && is( his, "INFILTRATOR" ))
+		takes = infiltrates( unit, seen ) != nullptr;
+	if (!takes || unit->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || RA3WeaponStatuses::isOn( unit, "CARRYING_FLAG" ) || RA3WeaponStatuses::isOn( unit, "CLONED" )
+		|| RA3WeaponStatuses::isOn( unit, "AIRBORNE_TARGET" ) || is( his, "IGNORED_IN_GUI" ) || is( his, "IMMOBILE" ) || is( its, "IGNORED_IN_GUI" ) || is( its, "NO_FREEWILL_ENTER" ))
+		return FALSE;
+	return ( RA3EncloseUpdate::encloses( unit ) ? RA3EncloseUpdate::domeAt( *unit->getPosition() ) : nullptr ) == RA3EncloseUpdate::domeAt( seen.place );
+}
+
+/// (B0FB50, A82640: his own only, and never by force) what is seen there is gone into
+Bool isEntered( const GhostClientInfo &seen, Bool force )
+{
+	return !force && any( [&seen]( const Object *unit ) { return isMine( unit ) && entersRemembered( unit, seen ); } );
 }
 
 /// A87170: one of them gets there
@@ -175,6 +256,13 @@ CommandXlatExtension::ContextOrder RA3ContextOrders::at( const Drawable *draw, c
 		{ return isMine( unit ) && TheActionManager->canEnterObject( unit, target, CMD_FROM_PLAYER, CHECK_CAPACITY ) && getsIn( unit, target ); } ))
 		return CommandXlatExtension::CONTEXT_ENTER;
 
+	// (B0FA80: a picture is asked as what it shows, 51B3D0)
+	ObjectID gone = INVALID_ID;
+	GhostClientInfo seen;
+	if (draw == nullptr && isRemembered( gone, seen ) && ( isEntered( seen, force ) || any( [&seen, force]( const Object *unit )
+		{ return ( isMine( unit ) || isMineInside( unit ) ) && attacksRemembered( unit, seen, force ); } ) ))
+		return CommandXlatExtension::CONTEXT_REMEMBERED;
+
 	// (B0FA80, A8DFC0, A8E030)
 	const AbleToAttackType how = force ? ATTACK_NEW_TARGET_FORCED : ATTACK_NEW_TARGET;
 	if (target != nullptr && any( [target, how]( const Object *unit )
@@ -190,8 +278,8 @@ CommandXlatExtension::ContextOrder RA3ContextOrders::at( const Drawable *draw, c
 		{ return isMine( unit ) && ( hasKind( target, "ORE_NODE" ) ? minesAt( unit, target ) : TheActionManager->canDockAt( unit, target, CMD_FROM_PLAYER ) ); } ))
 		return CommandXlatExtension::CONTEXT_DOCK;
 
-	// (B0FC10, A8CF20: one that gets there, and one that does not fly and is no double)
-	if (target != nullptr && RA3Collect::on() && hasKind( target, "CRATE" ) && RA3Collect::isCrate( target ) && reaches( target->getPosition() )
+	// (B0FC10, A8CF20: one that gets there, and one that does not fly and is no double. Without the state 55, RA3Collect::on, it is a walk to it)
+	if (target != nullptr && hasKind( target, "CRATE" ) && RA3Collect::isCrate( target ) && reaches( target->getPosition() )
 		&& any( []( const Object *unit )
 			{ return isMine( unit ) && !unit->isUsingAirborneLocomotor() && !RA3WeaponStatuses::isOn( unit, "CLONED" ); } ))
 		return CommandXlatExtension::CONTEXT_CRATE;
@@ -209,14 +297,76 @@ CommandXlatExtension::ContextOrder RA3ContextOrders::at( const Drawable *draw, c
 }
 
 //-------------------------------------------------------------------------------------------------
+/// A827B0 of a picture: 525, or by force 526, with its number (and, ours, its place: RA3CommandXlat::noteTarget); B107E0: the attack's cursors.
+/// A82720: 528, first (AB5180); B10E60: the entering's
+GameMessage::Type RA3ContextOrders::orderRemembered( CommandTranslator::CommandEvaluateType type )
+{
+	ObjectID gone = INVALID_ID;
+	GhostClientInfo seen;
+	if (!isRemembered( gone, seen ))
+		return GameMessage::MSG_INVALID;
+	const Bool force = TheInGameUI->isInForceAttackMode();
+	const Bool enters = isEntered( seen, force );
+	const GameMessage::Type order = enters ? GameMessage::MSG_ENTER : force ? GameMessage::MSG_DO_FORCE_ATTACK_OBJECT : GameMessage::MSG_DO_ATTACK_OBJECT;
+	if (type == CommandTranslator::DO_HINT)
+	{
+		const GameMessage::Type hint = enters ? GameMessage::MSG_ENTER_HINT : force ? GameMessage::MSG_DO_FORCE_ATTACK_OBJECT_HINT : GameMessage::MSG_DO_ATTACK_OBJECT_HINT;
+		TheMessageStream->appendMessage( hint )->appendObjectIDArgument( gone );
+		return hint;
+	}
+	if (type == CommandTranslator::DO_COMMAND)
+	{
+		RA3PickAndPlayInfo info;
+		info.m_destination = &seen.place;
+		info.m_remembered = seen.kind;
+		info.m_rememberedGarrisoned = seen.garrisoned;
+		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), order, &info );
+		GameMessage *msg = TheMessageStream->appendMessage( order );
+		if (enters)
+			msg->appendObjectIDArgument( INVALID_ID );		// (what is selected)
+		msg->appendObjectIDArgument( gone );
+		msg->appendLocationArgument( seen.place );
+	}
+	return order;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// B10E60 of a picture (E1): A872C0, A82690 with its +52 (714F70), the first one's, and the same for all; one of another player's ends the list; A8E240
+Bool RA3ContextOrders::rememberedEntry( RememberedEntry &entry )
+{
+	ObjectID gone = INVALID_ID;
+	GhostClientInfo seen;
+	if (!isRemembered( gone, seen ) || seen.kind == nullptr)
+		return FALSE;
+	entry = RememberedEntry();
+	for (const Drawable *draw : *TheInGameUI->getAllSelectedDrawables())
+	{
+		const Object *unit = draw != nullptr ? draw->getObject() : nullptr;
+		const RA3InfiltratorContainModuleData *his = unit != nullptr && unit->isLocallyControlled() ? infiltrates( unit, seen ) : nullptr;
+		const Int effect = his != nullptr ? his->m_effect : -1;
+		if (effect == -1 || ( entry.effect != -1 && entry.effect != effect ))
+		{
+			entry.effect = -1;
+			break;
+		}
+		entry.effect = effect;
+	}
+	const Player *me = ThePlayerList->getLocalPlayer(), *owner = seen.owner >= 0 ? ThePlayerList->getNthPlayer( seen.owner ) : nullptr;
+	entry.isContested = me != nullptr && owner != nullptr && me->getRelationship( owner->getDefaultTeam() ) == ENEMIES &&
+		RA3GameObjectTemplate::isNamedKindOf( seen.kind, "GARRISON" ) &&
+		any( []( const Object *unit ) { return unit->isLocallyControlled() && RA3WeaponStatuses::isOn( unit, "CAN_CONTEST_GARRISON" ); } );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3ContextOrders::commandsGuests()
 {
 	return on() && RA3ObjectExtension::isNew( getenv("GGC_RA3_GUEST_ORDERS_OLD") ) && any( isMineInside );
 }
 
 //-------------------------------------------------------------------------------------------------
-/// B0F6D0, A86000: 514 with what is under the mouse, which on the building itself is no rally point any more (4F23E0); with SHIFT for all his
-/// factories (4D8630; GGC_RA3_RALLY_ALL_OLD=1: for this one)
+/// B0F6D0, B0EF20, A86000: 514 with what is under the mouse (on the building itself: an airfield has no rally point any more, any other keeps its own:
+/// 4F2C06, 4D84C0, E2); with SHIFT for all his factories (4D8630; GGC_RA3_RALLY_ALL_OLD=1: for this one)
 void RA3ContextOrders::giveRallyPoint( const Coord3D *pos, const Object *under )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_RALLY_ALL_OLD");

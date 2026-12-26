@@ -257,7 +257,7 @@ public:
 	Bool ra3SurfacesReach( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore ) const;
 	Int ra3SurfacesCode( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore ) const;	///< the same, 6AF3A0's own answer
 	/// 6B2890: the same, to a place round there from which one fires, inner or else outer away
-	Int ra3FireCode( const Object *unit, UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore, Real inner, Real outer ) const;
+	Int ra3FireCode( const Object *unit, UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore, Real inner, Real outer, Bool byKind = FALSE ) const;
 	static Bool ra3IsSurfaceClass( UnsignedInt surfaces ) { return surfaces != 0 && ra3ZoneClassMask( surfaces ) != -1; }	///< 688D80
 	virtual void changeBridgeState( PathfindLayerEnum layer, Bool repaired ) override { }	///< (a bridge's cells are its layer's own, 694DE0)
 	/// 690C20: nobody else stands in the footprint or has its place there (the end of a partial path)

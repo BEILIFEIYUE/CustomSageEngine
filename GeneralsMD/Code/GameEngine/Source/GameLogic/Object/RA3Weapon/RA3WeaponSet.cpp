@@ -1976,9 +1976,9 @@ static Bool weaponTakes(const RA3Weapon *weapon, const Object *source, const Obj
 	return weapon->getTemplate()->ra3ChoiceStatusAllows(source) && weaponHits(weapon, source, victim, isForced);
 }
 
-Bool RA3WeaponSet::ra3CanHit( const RA3Weapon *weapon, const Object *source, const Object *victim )
+Bool RA3WeaponSet::ra3CanHit( const RA3Weapon *weapon, const Object *source, const Object *victim, Bool forcedToo )
 {
-	return weaponHits( weapon, source, victim, ra3IsTargetForceAttacked( source, victim ) );
+	return weaponHits( weapon, source, victim, forcedToo && ra3IsTargetForceAttacked( source, victim ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2026,6 +2026,12 @@ Int RA3WeaponSet::ra3SlotsChoice(Int group, const Object *source, const Object *
 		kept.place = *pos;
 	kept.slot = victim != nullptr ? ra3ChooseInGroup(group, source, victim, ra3IsTargetForceAttacked(source, victim) ? CMD_FROM_PLAYER : CMD_FROM_AI, found)
 		: ra3ChooseForPlace(group, source, pos);
+	// PLACE_FIRST (725530 begins with 0 and leaves it so, E1): none that takes what is on the ground: the slot's first all the same. Its request asks no more than
+	// whether it takes land or water at all (759DF0), so a torpedo's slot fires at a place too. GGC_RA3_PLACE_FIRST_OLD=1: such a slot has none
+	if (victim == nullptr && kept.slot < 0 && ra3PlaceChoiceOn() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_PLACE_FIRST_OLD") ))
+		for (Int i = 0; kept.slot < 0 && i < RA3_WEAPONSLOT_COUNT; ++i)
+			if (m_weapons[i] != nullptr && m_curWeaponTemplateSet->getRA3Group((WeaponSlotType)i) == group)
+				kept.slot = i;
 	return kept.slot;
 }
 
@@ -2374,17 +2380,17 @@ CanAttackResult RA3WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType at
 }
 
 //-------------------------------------------------------------------------------------------------
-namespace RA3LosShot { Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon ); }	// RA3FsmTable.cpp
+namespace RA3LosShot { Bool sees( const Object *obj, const Object *target ); }	// 719630: RA3FsmTable.cpp
 
 /** IMMOBILE_VIEW (7AE610, E1): whatever its weapons say, one that is IMMOBILE attacks nothing it does not see. 7F7990 asked without a weapon:
 	an armed one skips the terrain's line (6F7ED0) and is left with the cells' view (719630), that of a weapon which needs one: what
-	RA3LosShot::blocks tells of its current weapon. Before (=1): asked only as it fires */
+	RA3LosShot::sees tells of its current weapon. Before (=1): asked only as it fires */
 static Bool seesFromItsPlace(const Object *source, const Object *victim, AbleToAttackType attackType)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_IMMOBILE_VIEW_OLD");
 	if (!source->isKindOf(KINDOF_IMMOBILE) || victim == nullptr || attackType == ATTACK_TUNNEL_NETWORK_GUARD || (old != nullptr && old[0] == '1'))
 		return TRUE;
-	return source->getCurrentWeapon() == nullptr || !RA3LosShot::blocks(source, victim, source->getCurrentWeapon());
+	return source->getCurrentWeapon() == nullptr || RA3LosShot::sees(source, victim);
 }
 
 //-------------------------------------------------------------------------------------------------

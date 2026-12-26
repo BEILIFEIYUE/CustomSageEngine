@@ -8,10 +8,12 @@
 # made by the logic. The check: the CRC is the same both ways (the smoke's d / o of this scenario; the HEAD's exe has no
 # uimoveclient: its h the same CRC). FAR (1515 1634): calibrated (e161prb: the logic's uimove reaches it).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (162, 12-26) The computer is on C's side now: its attacks go through since it finds its weapons' data (869010, 8C9290, E1), and it shot C at about t 1550. It builds and moves all the same.
 timebase: 15
 players: 2
 ai: hard
 faction: Soviet Allies
+teams: 1 1
 0: spawn C me SovietAntiInfantryInfantry at 1110 1630 facing 45
 0: C stance HOLD_FIRE
 every 300: report C

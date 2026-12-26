@@ -32,6 +32,8 @@ every 20: report a1 a3 v1 v8
 40: expect a3 status SOLD
 60: expect a3 gone
 62: a1 produce AlliedAntiGroundAircraft
-64: ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
+# (7BA770, E1: with more planes than places, those being made too, the one it works on is given back: 9 of 8 when a3 is gone)
+64: ifr4new GGC_RA3_PRODUCTION_STEPS_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
+64: ifr4old GGC_RA3_PRODUCTION_STEPS_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
 64: ifr4old GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
 65: quit

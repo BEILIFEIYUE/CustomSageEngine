@@ -7,6 +7,7 @@
 # follows the computer's own choices (any change to them may move it).
 # (t: the logic frame; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_11, 12-26) The computer's units act from its first frame on (8CC130, E1), so the Cryocopter is told at 507 already to shrink the first Hammer that comes, and has done so by 520. Run on u25. The old rules: ready all along.
 players: 2
 observe: on
 ai p2: hard 1AlliedBalanced
@@ -20,7 +21,8 @@ faction: Allies Soviet
 400: ca attack cy
 400: hm1 attackmove near cy 350 0
 400: hm2 attackmove near cy 350 0
-3800: expect cc ready RA3_SpecialPower_ShrinkRay
-3900: ifr4new GGC_RA3_AI_MICRO_POWERS_OLD expect cc notready RA3_SpecialPower_ShrinkRay
-3900: ifr4old GGC_RA3_AI_MICRO_POWERS_OLD expect cc ready RA3_SpecialPower_ShrinkRay
-4000: quit
+1000: expect cc ready RA3_SpecialPower_ShrinkRay
+1050: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect cc notready RA3_SpecialPower_ShrinkRay
+1050: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect cc ready RA3_SpecialPower_ShrinkRay
+3900: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect cc ready RA3_SpecialPower_ShrinkRay
+3910: quit

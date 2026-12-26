@@ -48,6 +48,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/RA3GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, E147 RP11 (c)-2) RA3Mover::takePose
@@ -648,7 +649,20 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPo
 		return FALSE;
 	Object *obj = getObject();
 	AIUpdateInterface *ai = obj->getAI();
-	const Bool startsFirst = BitIsSet( options, COMMAND_FIRED_BY_SCRIPT ) && RA3AIUpdateInterface::ra3AbilityStartsFirst();
+	// (73F6E0, E1) it asks for none of 77, 93 and TEMPORARILY_BUSY, whatever starts it: only an order waits, before it comes here (81D5E0: RA3OrderChain;
+	// the computer's does here). GGC_RA3_ABILITY_HELD_OLD=1: what no script fires waits
+	const char *heldOld = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_HELD_OLD" );
+	const Bool heldNew = !( heldOld != nullptr && heldOld[0] == '1' ), byScript = BitIsSet( options, COMMAND_FIRED_BY_SCRIPT );
+	const Bool startsFirst = ( byScript || ( heldNew && !RA3Orders::givingPowerOrder() ) ) && RA3AIUpdateInterface::ra3AbilityStartsFirst();
+	// (7B5E70, 7B5ED0, 7B5F30: 70AB10, E1 + E2) but it does not come here at all for a unit that is TEMPORARILY_BUSY, for ours a time of its AI's and no
+	// disabled type: no power ignores that. One disabled by a type the power ignores as well gets through
+	if( heldNew && startsFirst && !byScript && ai != nullptr && s_ownCalls == 0 && RA3SpecialPowerModule::ra3DisabledGateOn() &&
+		!obj->getDisabledFlags().any() && RA3AIUpdateInterface::fromAI( ai )->ra3FrozenNow() )
+	{
+		const RA3SpecialPowerModule *module = powerModule();
+		if( module == nullptr || !module->ignoresTemporarilyBusy() )
+			return TRUE;
+	}
 	if( ai != nullptr && s_ownCalls == 0 && !startsFirst && keepsForLater( ai, power, targetObj, targetPos, options ) )
 		return TRUE;
 
@@ -1836,6 +1850,8 @@ void RA3SpecialAbilityUpdate::replaceSelfWith( const ThingTemplate *tt, Bool las
 	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0 -> 73B5E0, E1) its attachments with TRANSFER_ON_REPLACE_SELF (the
 	// chrono marker, the vision observer, the kickback helper) told to take the new object. GGC_RA3_ATTACH_FLAGS2_OLD=1: nothing
 	RA3AttachUpdate::ra3TransferOnReplace(obj, n);
+	if (RA3GameLogic *logic = RA3GameLogic::get())
+		logic->noteReplaced(obj->getID(), n->getID());		// (7D8FA0 -> 4EE210)
 	if (obj->getName().isNotEmpty() && TheScriptEngine)
 		RA3Scripts::transferObjectName(obj->getName(), n);
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())

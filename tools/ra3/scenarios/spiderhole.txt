@@ -8,7 +8,8 @@
 # stops: the spiral's first on a tie), not test16-1's west cell: see the lines after 46.
 
 0: anchor at 1520 1980
-0: spawn tb1 me JapanAntiVehicleInfantry near start -420 0 facing 0
+# (inside its cell of 20, 12 and 6 from its corner, as the original's 984 of test16-1 stood; on the very edge of it a tank stops 19 away)
+0: spawn tb1 me JapanAntiVehicleInfantry near start -408 6 facing 0
 0: spawn tb2 me JapanAntiVehicleInfantry near start -420 -250 facing 0
 0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near tb1 110 0 facing 180
 0: spawn g2 enemy AlliedAntiVehicleVehicleTech1 near tb2 110 0 facing 180

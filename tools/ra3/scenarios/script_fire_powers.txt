@@ -23,11 +23,23 @@ faction: Allies Japan
 60: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond TEAM_IS_ATTACKED_AND_CANNOT_RETALIATE_ANY @enemyteam = 1
 61: remove heli
 150: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond TEAM_IS_ATTACKED_AND_CANNOT_RETALIATE_ANY @enemyteam = 0
-300: expect near gone
+# (five planes, OCL_FinalSquadronL1, of 100 each, JapanFinalSquadronAircraftKamikazeWarhead, E2: half a power plant)
+# (GGC_RA3_CHOOSER_OLD=1, GGC_RA3_SLOT_BY_SLOT_OLD=1 or GGC_RA3_TURRET_RETARGET_OLD=1: more than the five hits, it is gone; run 12-26)
+300: ifr4new GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SLOT_BY_SLOT_OLD ifr4new GGC_RA3_TURRET_RETARGET_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect near healthpct = 50
+300: ifr4new GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SLOT_BY_SLOT_OLD ifr4new GGC_RA3_TURRET_RETARGET_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD expect near healthpct = 52
+300: ifr4old GGC_RA3_CHOOSER_OLD expect near gone
+300: ifr4old GGC_RA3_SLOT_BY_SLOT_OLD expect near gone
+300: ifr4old GGC_RA3_TURRET_RETARGET_OLD expect near gone
 300: expect far healthpct = 100
 301: campaign5 act SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST @enemy SpecialPowerFinalSquadron_L1
 302: report far
 # what is worth most together is by the power plant that is left
-600: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect far gone
+600: ifr4new GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SLOT_BY_SLOT_OLD ifr4new GGC_RA3_TURRET_RETARGET_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect far healthpct > 50
+600: ifr4new GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SLOT_BY_SLOT_OLD ifr4new GGC_RA3_TURRET_RETARGET_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect far healthpct < 52
+600: ifr4new GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SLOT_BY_SLOT_OLD ifr4new GGC_RA3_TURRET_RETARGET_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect far healthpct > 61
+600: ifr4new GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SLOT_BY_SLOT_OLD ifr4new GGC_RA3_TURRET_RETARGET_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect far healthpct < 63
+600: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect far healthpct < 15
+600: ifr4old GGC_RA3_SLOT_BY_SLOT_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect far healthpct < 15
+600: ifr4old GGC_RA3_TURRET_RETARGET_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect far healthpct < 15
 600: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect far healthpct = 100
 600: quit

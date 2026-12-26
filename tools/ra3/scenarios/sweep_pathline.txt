@@ -22,10 +22,18 @@ faction: Allies Soviet
 11: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 2 4462 < 0.05
 11: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw facing = -43.3
 11: ifr4old GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 1413.9 0 < 1
-165: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 3742.52 939.79 < 34
-206: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 4740.56 0 < 34
-207: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw gone
-207: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+# (740DF0, 7DCFD0, E1; the Final Squadron, with the same AccelerationSeconds: its speed 1 / 8 ... 8 / 8 in 8 steps, t51e, E3) it gathers
+# speed: 117 behind one at full speed from the first frame
+165: ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 3742.52 939.79 > 100
+165: ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 3742.52 939.79 < 151
+165: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 3742.52 939.79 < 34
+206: ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 4740.56 0 > 100
+206: ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 4740.56 0 < 151
+206: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 4740.56 0 < 34
+207: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw gone
+225: ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw gone
+207: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+225: ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
 230: spellbook charge RA3_SpecialPowerSatelliteSweep
 232: spellbook ability RA3_SpecialPowerSatelliteSweep at 3742.52 939.79
 240: expect spellbook notready RA3_SpecialPowerSatelliteSweep

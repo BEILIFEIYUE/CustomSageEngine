@@ -4,6 +4,8 @@
 timebase: 15
 faction: Japan Soviet
 
+# (12-26, 186) "start" is her player's first thing that has no name here: from 10 on that was one of the lure's markers, and she was sent somewhere else
+0: anchor near start 0 0
 0: spawn yu me JapanYurikoTech1 near start 150 0 facing 0
 0: spawn i1 enemy SovietAntiInfantryInfantry near yu 100 0 facing 180
 0: spawn i2 enemy SovietAntiInfantryInfantry near yu 110 20 facing 180
@@ -12,15 +14,24 @@ faction: Japan Soviet
 0: spawn v1 enemy SovietAntiVehicleVehicleTech1 near yu 130 30 facing 180
 0: everyone stance HOLD_FIRE
 5: all stop
+# (12-26, 186) her powers want their PlayerTechs (1.12's 70A610, E1; 71D00B on, E2): in a skirmish they are bought first, 9 points for rank 10
+2: rankpoints 3240
+3: protocol PlayerTech_Yuriko
+4: protocol PlayerTech_Yuriko_Lure_Rank1
+4: protocol PlayerTech_Yuriko_Slam_Rank1
 # the lure: three places, four in the circle: the first taken is let go for the fourth; vehicles none
 10: yu ability SpecialPower_ActivateYurikoLureRank1 near yu 110 0
 15: expect i1 owner me
-# (12-24) which of the four is let go is the first found: 1.12's own order of a search (994A20 on, E1) finds i3 first; GGC_RA3_PART_QUERY_OLD=1: i2, Generals' order
+# (12-24) which of the four is let go is the first found: 1.12's own order of a search (994A20 on, E1) finds i3 first; GGC_RA3_PART_QUERY_OLD=1: Generals' order, by
+# its cells: i2, as before, when the yard at the start stands where it did (GGC_RA3_START_YARD_OLD=1); where it stands now all is 9 farther south, and it is i4
 15: ifr4new GGC_RA3_PART_QUERY_OLD expect i3 owner enemy
-15: ifr4old GGC_RA3_PART_QUERY_OLD expect i2 owner enemy
+15: ifr4old GGC_RA3_PART_QUERY_OLD ifr4old GGC_RA3_START_YARD_OLD expect i2 owner enemy
+15: ifr4old GGC_RA3_PART_QUERY_OLD ifr4old GGC_RA3_START_YARD_OLD expect i4 owner me
+15: ifr4old GGC_RA3_PART_QUERY_OLD ifr4new GGC_RA3_START_YARD_OLD expect i4 owner enemy
+15: ifr4old GGC_RA3_PART_QUERY_OLD ifr4new GGC_RA3_START_YARD_OLD expect i2 owner me
 15: ifr4new GGC_RA3_PART_QUERY_OLD expect i2 owner me
 15: ifr4old GGC_RA3_PART_QUERY_OLD expect i3 owner me
-15: expect i4 owner me
+15: ifr4new GGC_RA3_PART_QUERY_OLD expect i4 owner me
 15: expect v1 owner enemy
 15: ifr4new GGC_RA3_PART_QUERY_OLD expect i2 status TEMPORARILY_DEFECTED
 15: ifr4old GGC_RA3_PART_QUERY_OLD expect i3 status TEMPORARILY_DEFECTED
@@ -64,6 +75,11 @@ faction: Japan Soviet
 301: remove SovietAntiVehicleVehicleTech1
 301: remove JapanYurikoTech1
 
+302: protocol PlayerTech_Yuriko_Shield_Rank1
+303: protocol PlayerTech_Yuriko_Upgrade_Speed01
+304: protocol PlayerTech_Yuriko_Shield_Rank2
+305: protocol PlayerTech_Yuriko_Upgrade_Speed02
+306: protocol PlayerTech_Yuriko_Shield_Rank3
 # the shield: what hits it whole goes back, none of it through
 310: spawn y3 me JapanYurikoTech1 near start 150 0 facing 0
 310: spawn g1 enemy SovietAntiInfantryInfantry near y3 80 0 facing 180
