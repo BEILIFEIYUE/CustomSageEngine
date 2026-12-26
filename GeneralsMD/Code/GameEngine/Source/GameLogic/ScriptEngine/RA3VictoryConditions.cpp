@@ -26,6 +26,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/RA3Game.h"
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Tutorial.h"
@@ -275,6 +276,11 @@ static Bool ra3HasSinglePlayerBeenDefeatedExact( Player *player )
 	return !ctx.keeps;
 }
 
+Bool RA3Player::hasNothingLeft() const
+{
+	return ra3HasSinglePlayerBeenDefeatedExact( const_cast<RA3Player *>( this ) );
+}
+
 //-------------------------------------------------------------------------------------------------
 /// GGC_RA3_VICTORY_SCRIPTS_OLD=1: on a map with scripts of its own nobody is out, and nothing a script decides is asked for; what comes after the
 /// end still counts for the statistics; an enemy's end is not announced after it
@@ -488,7 +494,16 @@ RA3VictoryConditions::EndLine RA3VictoryConditions::endLineOf(const Player *gone
 static void say(const char *event)
 {
 	if (TheEva)
-		RA3Eva::get()->playRA3Misc(event);
+		RA3Eva::get()->playRA3End(event);
+}
+
+/// (5586B0, 580F30, 56D8D0, E1) his own end, or the game's: the announcer has nothing more to say after it. A sound's switch only:
+/// GGC_RA3_EVA_AFTER_END_OLD=1: she goes on
+static void sayNoMore()
+{
+	static const char *const s_old = getenv("GGC_RA3_EVA_AFTER_END_OLD");
+	if (TheEva && ownRulesOn() && !(s_old != nullptr && s_old[0] == '1'))
+		RA3Eva::get()->quietAfterEnd();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -516,7 +531,7 @@ Bool RA3VictoryConditions::takeOut(Int slot)
 	const EndLine line = endLineOf(gone);
 	switch (line)
 	{
-		case END_SELF:			say("LocalPlayerDefeated");			break;
+		case END_SELF:			say("LocalPlayerDefeated");	sayNoMore();	break;
 		case END_OBSERVED:	say("ObservedPlayerDefeated");	break;
 		case END_ALLY:			say("AllyDefeated");						break;
 		default:																						break;
@@ -580,12 +595,14 @@ void RA3VictoryConditions::update()
 	{
 		m_endAnnounced = true;
 		say("LocalPlayerVictorious");
+		sayNoMore();
 	}
 	else if (!m_endAnnounced && hasBeenDefeated(who))
 	{
 		m_endAnnounced = true;
 		if (old == nullptr || old[0] != '1')
 			say("LocalPlayerDefeated");
+		sayNoMore();
 	}
 	else if (enemyGone)
 		say("EnemyDefeated");

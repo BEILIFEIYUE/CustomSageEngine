@@ -160,6 +160,7 @@ void RA3GameDependency::clear()
 	m_forbiddenModelConditions.clear();
 	m_requiredModelConditionsAny.clear();
 	m_hasForbiddenModelConditions = FALSE;
+	m_forbidsUnpacking = FALSE;
 	m_hasRequiredModelConditionsAny = FALSE;
 	m_impossibleRequiredModelCondition = FALSE;
 	m_requiredObjectStatusAny.clear();
@@ -185,8 +186,13 @@ void RA3GameDependency::addForbiddenModelConditionName(const char *mcName)
 {
 	if (!mcName || !*mcName)
 		return;
-	const char *mapped = mapSageModelConditionToEngine(mcName);
-	const Int bit = ModelConditionFlags::getSingleBitFromName(mapped);
+	if (strcmp(mcName, "STRUCTURE_UNPACKING") == 0)		// (which of ours it is: evaluateConditions)
+	{
+		m_forbidsUnpacking = TRUE;
+		m_hasForbiddenModelConditions = TRUE;
+		return;
+	}
+	const Int bit = ModelConditionFlags::getSingleBitFromName(mcName);
 	if (bit >= 0)
 	{
 		m_forbiddenModelConditions.set((ModelConditionFlagType)bit);
@@ -447,6 +453,11 @@ Bool RA3GameDependency::evaluateConditions(const Object *obj) const
 {
 	const Drawable *draw = obj != nullptr ? obj->getDrawable() : nullptr;
 	if (m_hasForbiddenModelConditions && draw != nullptr && draw->getModelConditionFlags().anyIntersectionWith(m_forbiddenModelConditions))
+		return FALSE;
+	// (758F70, 775270, E1: a building that unpacks shows STRUCTURE_UNPACKING, and nothing else.) GGC_RA3_DEP_UNPACKING_OLD=1: UNPACKING is looked for,
+	// which it never shows
+	if (m_forbidsUnpacking && draw != nullptr && draw->getModelConditionFlags().test(RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEP_UNPACKING_OLD"))
+		? MODELCONDITION_STRUCTURE_UNPACKING : MODELCONDITION_UNPACKING))
 		return FALSE;
 	if (m_impossibleRequiredModelCondition)		// (only such that our engine does not know)
 		return FALSE;

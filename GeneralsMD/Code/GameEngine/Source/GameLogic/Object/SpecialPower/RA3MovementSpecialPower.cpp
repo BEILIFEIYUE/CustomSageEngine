@@ -493,14 +493,19 @@ static Bool nearestContactPoint(const Object *target, const Coord3D &from, Coord
 	const Coord3D *pos = target->getPosition();
 	const Real c = Cos(target->getOrientation()), s = Sin(target->getOrientation());
 	Real nearest = FLT_MAX;
+	const Real top = target->getGeometryInfo().getMaxHeightAbovePosition();
+	const Bool only = points.size() == 1;		// (it is not measured: as it is)
 	for (const Coord3D &p : points)
 	{
-		const Coord3D there = { pos->x + p.x * c - p.y * s, pos->y + p.x * s + p.y * c, pos->z + p.z };
+		const Real high = only ? p.z : min( p.z, top );
+		const Coord3D there = { pos->x + p.x * c - p.y * s, pos->y + p.x * s + p.y * c, pos->z + high };
 		const Real dx = there.x - from.x, dy = there.y - from.y, dz = there.z - from.z, off = dx * dx + dy * dy + dz * dz;
 		if (off < nearest)
 		{
 			nearest = off;
 			at = there;
+			if (!only)
+				at.z = pos->z + max( high, top * 0.1f );
 		}
 	}
 	return !points.empty();

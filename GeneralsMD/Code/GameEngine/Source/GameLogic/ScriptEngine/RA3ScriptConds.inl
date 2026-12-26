@@ -183,13 +183,12 @@ Bool condNamedOwnedByPlayer(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
-/// 0x5940A0: its own model conditions, dead or not; those the engine has no bit for are kept by name
-Bool condUnitHasModelCondition(const RA3ScriptCondition *c)
+/// Its own model conditions, dead or not; those the engine has no bit for are kept by name
+Bool hasOwnModelCondition(const Object *u, const AsciiString &condition)
 {
-	const Object *u = unitOrRemains(paramStr(c, 0));
-	if (!u || paramStr(c, 1).isEmpty())
+	if (!u || condition.isEmpty())
 		return FALSE;
-	const std::string name = toLowerStr(paramStr(c, 1).str());
+	const std::string name = toLowerStr(condition.str());
 	const MapScriptState &st = state();
 	const auto kept = st.buildingStates.find(u->getID());
 	if (kept != st.buildingStates.end())
@@ -201,9 +200,15 @@ Bool condUnitHasModelCondition(const RA3ScriptCondition *c)
 	const auto own = st.customModelConditions.find(u->getID());
 	if (own != st.customModelConditions.end() && own->second.count(name) != 0)
 		return TRUE;
-	const int bit = ModelConditionFlags::getSingleBitFromName(paramStr(c, 1).str());
+	const int bit = ModelConditionFlags::getSingleBitFromName(condition.str());
 	const Drawable *d = bit >= 0 ? u->getDrawable() : nullptr;
 	return d && d->getModelConditionFlags().test(static_cast<ModelConditionFlagType>(bit));
+}
+
+/// 0x5940A0
+Bool condUnitHasModelCondition(const RA3ScriptCondition *c)
+{
+	return hasOwnModelCondition(unitOrRemains(paramStr(c, 0)), paramStr(c, 1));
 }
 
 /** 0x594350: never. The original compares the killer's template by the type and the name both (0x6FE0E0: ThingTemplate +4 is
@@ -682,6 +687,9 @@ Bool condTimerExpired(const RA3ScriptCondition *c)
 /// GGC_RA3_SCRIPT_WHO_OLD=1: only a token for one player is somebody in these, and the details that came with it (12-25)
 Bool whoOn() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_WHO_OLD")); }
 
+/// GGC_RA3_KILL_RULE_PLAYERS_OLD=1: a kill count is of one player on either side, and a name for several counts nothing
+Bool severalKillPlayers() { return whoOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_KILL_RULE_PLAYERS_OLD")); }
+
 /** 0x58A450: one of the players is one no computer plays for ("Human", written just so), or one whose computer has that personality (its AI's
 	* +2224, by the name of the asset, 0x880C20). A personality a test has set (RA3Scripts::setTestPersonality) is asked for as before */
 Bool condIsPersonality(const RA3ScriptCondition *c)
@@ -742,7 +750,10 @@ Bool condNamedKilledType(const RA3ScriptCondition *c)
 	if (unit == nullptr || unit->getControllingPlayer() == nullptr)
 		return FALSE;
 	const auto &all = state().killedTypesByNamedUnit;
-	auto its = all.find(normalizeScriptKey(unit->getName().isNotEmpty() ? unit->getName() : paramStr(c, 0)));
+	// (0x594DA0, 0x84DEC0) its own name, among the kills of the player it has now. GGC_RA3_NAMED_KILLS_OWNER_OLD=1: whoever had it, and by the
+	// name it is asked for when it has none
+	const Bool ofOwner = Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_NAMED_KILLS_OWNER_OLD"));
+	auto its = ofOwner ? all.find(killsOfNameKey(unit->getControllingPlayer(), unit->getName())) : all.find(normalizeScriptKey(unit->getName().isNotEmpty() ? unit->getName() : paramStr(c, 0)));
 	return compares<Int>(its != all.end() ? killsOf(its->second, paramStr(c, 3)) : 0, paramInt(c, 1, 0), paramInt(c, 2, 0));
 }
 
@@ -864,7 +875,11 @@ template <class F> Int countSelectable(const RA3ScriptCondition *c, const F &fit
 /// 0x5863C0
 Bool condNumWithModelCondition(const RA3ScriptCondition *c)
 {
-	const Int n = countSelectable(c, [&](const Object *obj) { return unitHasRA3ModelCondition(obj, paramStr(c, 3)); });
+	Int n = 0;
+	if (scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_COUNT_CONDITION_OLD")))		// (0x83B6C0)
+		forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj) { n += hasOwnModelCondition(obj, paramStr(c, 3)) ? 1 : 0; });
+	else
+		n = countSelectable(c, [&](const Object *obj) { return unitHasRA3ModelCondition(obj, paramStr(c, 3)); });
 	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
 }
 

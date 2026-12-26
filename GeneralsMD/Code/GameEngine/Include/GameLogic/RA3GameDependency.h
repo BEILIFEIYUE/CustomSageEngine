@@ -131,6 +131,7 @@ private:
 	ModelConditionFlags m_forbiddenModelConditions;
 	ModelConditionFlags m_requiredModelConditionsAny;
 	Bool m_hasForbiddenModelConditions;
+	Bool m_forbidsUnpacking = FALSE;			///< STRUCTURE_UNPACKING is one of them
 	Bool m_hasRequiredModelConditionsAny;
 	Bool m_impossibleRequiredModelCondition;
 

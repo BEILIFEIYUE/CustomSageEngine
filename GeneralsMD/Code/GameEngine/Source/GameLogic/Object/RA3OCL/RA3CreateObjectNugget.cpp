@@ -93,6 +93,28 @@ Bool ra3OclDrawsOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_DRAWS_OLD")
 Bool ra3OclLayerOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_LAYER_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclProducerOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_PRODUCER_OLD"); return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 
+/// not Uprising's (not read)
+Bool ra3OclAsksOwner( const char *old ) { return Sage::isRedAlert3Family() && !RA3Scripts::uprisingRules() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1'); }
+
+/// REQUIRES_LIVE_PLAYER (7C0650, E1): outside a mission one with nothing left that keeps him in the game gets nothing either, so his last
+/// building leaves no survivors. GGC_RA3_OCL_OWNER_OUT_OLD=1: he does till he is declared out
+Bool ownerIsOut( const Object *source )
+{
+	if (!ra3OclAsksOwner( GGC_LOGIC_ENV("GGC_RA3_OCL_OWNER_OUT_OLD") ) || !(TheGameLogic->isInMultiplayerGame() || TheGameLogic->isInSkirmishGame()))
+		return FALSE;
+	const RA3Player *owner = RA3Player::of( static_cast<const Player *>( source->getControllingPlayer() ) );
+	return owner != nullptr && owner->hasNothingLeft();
+}
+
+/// (7C0650, 844DF0, E1) the owner has all of these he may have (MaxSimultaneousOfType). GGC_RA3_OCL_LIMIT_OLD=1: not asked
+Bool ownerHasAll( const Object *source, const ThingTemplate *what )
+{
+	if (source == nullptr || !ra3OclAsksOwner( GGC_LOGIC_ENV("GGC_RA3_OCL_LIMIT_OLD") ))
+		return FALSE;
+	const RA3Player *owner = RA3Player::of( static_cast<const Player *>( source->getControllingPlayer() ) );
+	return owner != nullptr && owner->hasAllOfType( what );
+}
+
 const char *const kRA3DispositionNames[] =
 {
 	"LIKE_EXISTING",
@@ -821,6 +843,8 @@ Object *RA3CreateObjectNugget::reallyCreate(
 
 	if (m_requiresLivePlayer && (!sourceObj || !sourceObj->getControllingPlayer() || !sourceObj->getControllingPlayer()->isPlayerActive()))
 		return nullptr;
+	if (m_requiresLivePlayer && ownerIsOut(sourceObj))
+		return nullptr;
 
 	Team *ownerTeam = (ThePlayerList && ThePlayerList->getNeutralPlayer()) ? ThePlayerList->getNeutralPlayer()->getDefaultTeam() : nullptr;
 	if (sourceObj && sourceObj->getControllingPlayer())
@@ -877,6 +901,8 @@ Object *RA3CreateObjectNugget::reallyCreate(
 		DEBUG_ASSERTCRASH(tmpl, ("RA3CreateObjectNugget: Object %s not found", m_names[pick].str()));
 		if (!tmpl)
 			continue;
+		if (ownerHasAll(sourceObj, tmpl))		// (and none of the rest)
+			return firstObject;
 
 		Object *created = TheThingFactory->newObject(tmpl, ownerTeam);
 		if (!created)

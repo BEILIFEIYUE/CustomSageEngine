@@ -70,6 +70,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 
 //-------------------------------------------------------------------------------------------------
 /*static*/ Bool RA3ObjectExtension::ownRules()
@@ -697,6 +698,8 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 			parking->defectAllParkedUnits( newTeam, detectionTime );
 			break;
 		}
+	if (RA3AttachUpdate::ra3FollowsDefect())
+		RA3AttachUpdate::ra3OnParentDefected( obj, newTeam, detectionTime, evenInside, along, turnsOut );
 	if (!Sage::isRedAlert3Family())		// (Command & Conquer 3 has mines) those it laid
 		for (Object *mine = TheGameLogic->getFirstObject(); mine; mine = mine->getNextObject())
 			if (mine->isKindOf(KINDOF_MINE) && mine->getProducerID() == obj->getID())

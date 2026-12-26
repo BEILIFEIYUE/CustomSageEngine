@@ -75,6 +75,35 @@ UnsignedInt frameNow() { return TheGameLogic->getFrame(); }
 
 UnsignedInt framesOf( Real seconds ) { return (UnsignedInt)(seconds * LOGICFRAMES_PER_SECOND); }
 
+/// GGC_RA3_AI_LIST_POWER_OLD=1: one that waits is begun if there is power for it too, a power plant as well
+Bool listPowerOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_LIST_POWER_OLD");
+	return !( old != nullptr && old[0] == '1' );
+}
+
+/// GGC_RA3_AI_LIST_UPGRADE_OLD=1: the opening's upgrade waits for its price, and is ordered of a yard that is busy building
+Bool listUpgradeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_LIST_UPGRADE_OLD");
+	return !( old != nullptr && old[0] == '1' );
+}
+
+/// (78E430: the main queue's +272, 7CE7A0) something has put its production out of work
+Bool isStopped( const Object *o, const RA3ProductionUpdate *pu )
+{
+	DisabledMaskType stopping = o->getDisabledFlags();
+	stopping.clear( pu->getDisabledTypesToProcess() );
+	return stopping.any();
+}
+
+/// GGC_RA3_AI_QUEUE_HEAD_OLD=1: what is on hold is passed over when asked what is being made, and not passed over in a yard
+Bool queueHeadOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_QUEUE_HEAD_OLD");
+	return !( old != nullptr && old[0] == '1' );
+}
+
 Bool hasKind( const ThingTemplate *t, const char *kind ) { return RA3AIBuild::isKind( t, kind ); }
 
 Real healthPart( const Object *o )
@@ -150,16 +179,19 @@ void RA3AIBuild::restartOpening()
 	* building alone, or else the unit and the defense */
 void RA3AIBuild::update( Bool building )
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_UNSTARTED_OLD");
+	const Bool unstartedOld = old != nullptr && old[0] == '1';
 	updateMoney();
 	const UnsignedInt now = frameNow();
-	if (!building)
+	if (!building && unstartedOld)
 	{
 		// (8CC130, 8D7920: not started, it keeps its bases all the same)
 		keepBases();
 		return;
 	}
 	updateRefineries();
-	updateEmergencies();
+	if (building)			// (8D17F0: +2236)
+		updateEmergencies();
 	// (8D7974, 8D79FD, E2) counted down here, below 0 it is time; half the delay in whole seconds
 	if (m_delayLeft-- < 0)
 	{
@@ -168,7 +200,7 @@ void RA3AIBuild::update( Bool building )
 	}
 	updateItems();
 	updateRepairs();
-	if (now >= m_openingNext)
+	if (building && now >= m_openingNext)		// (8D8A10: +2236)
 	{
 		m_openingNext = now + std::max( framesOf( 0.2f ), 1u );
 		updateOpening();
@@ -433,15 +465,15 @@ Bool RA3AIBuild::makes( const Object *o, Int queue )
 				return TRUE;
 		return FALSE;
 	}
-	const RA3ProductionUpdate *pu = RA3ProductionUpdate::of( o );
-	return pu != nullptr && queueByName( pu->getQueueType().str() ) == queue;
+	const std::vector<RA3ProductionUpdate *> all = RA3ProductionUpdate::queuesOf( o );
+	return std::any_of( all.begin(), all.end(), [queue]( const RA3ProductionUpdate *pu ) { return queueByName( pu->getQueueType().str() ) == queue; } );
 }
 
-static Int queueOfEntry( const Object *o, const ProductionEntry *e )
+static Int queueOfEntry( const Object *o, const ProductionEntry *e, const RA3ProductionUpdate *pu )
 {
 	const Bool yard = RA3ConstructionQueue::of( o ) != nullptr;
 	if (!yard)
-		return RA3AIBuild::queueByName( RA3ProductionUpdate::of( o )->getQueueType().str() );
+		return RA3AIBuild::queueByName( pu->getQueueType().str() );
 	return e->getProductionType() == PRODUCTION_UNIT ? RA3AIBuild::queueOf( e->getProductionObject() ) : (Int)RA3AIBuild::Q_MAIN_STRUCTURE;
 }
 
@@ -453,12 +485,16 @@ const ThingTemplate *RA3AIBuild::headOf( const Object *o, Int queue, const RA3Up
 	if (const RA3ConstructionQueue *yard = RA3ConstructionQueue::of( o ))
 		for (Int i = 0; i < yard->queueCount(); ++i)
 			if (queueByName( yard->queueName( i ).str() ) == queue)
-				if (const ThingTemplate *what = yard->queueWhat( i, progress, nullptr, TRUE ))
+			{
+				Bool held = FALSE;
+				const ThingTemplate *what = yard->queueWhat( i, progress, &held, TRUE );
+				if (what != nullptr && !( held && queueHeadOn() ))
 					return what;
-	if (const RA3ProductionUpdate *pu = RA3ProductionUpdate::of( o ))
+			}
+	for (const RA3ProductionUpdate *pu : RA3ProductionUpdate::queuesOf( o ))
 		for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction( e ))
 		{
-			if (queueOfEntry( o, e ) != queue || RA3ProductionUpdate::isEntryOnHold( e ))
+			if (queueOfEntry( o, e, pu ) != queue || RA3ProductionUpdate::isEntryOnHold( e ))
 				continue;
 			if (progress != nullptr)
 				*progress = e->getPercentComplete() * 0.01f;
@@ -469,16 +505,33 @@ const ThingTemplate *RA3AIBuild::headOf( const Object *o, Int queue, const RA3Up
 	return nullptr;
 }
 
-/// (vt+140) nothing in that queue, nor on its way to it
+/// (vt+104, B65B60) the first of that queue, on hold or not; an upgrade there: none
+const ThingTemplate *RA3AIBuild::firstOf( const Object *o, Int queue )
+{
+	if (!queueHeadOn())
+		return headOf( o, queue );
+	if (const RA3ConstructionQueue *yard = RA3ConstructionQueue::of( o ))
+		for (Int i = 0; i < yard->queueCount(); ++i)
+			if (queueByName( yard->queueName( i ).str() ) == queue)
+				if (const ThingTemplate *what = yard->queueWhat( i, nullptr, nullptr, TRUE ))
+					return what;
+	for (const RA3ProductionUpdate *pu : RA3ProductionUpdate::queuesOf( o ))
+		for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction( e ))
+			if (queueOfEntry( o, e, pu ) == queue)
+				return e->getProductionType() == PRODUCTION_UNIT ? e->getProductionObject() : nullptr;
+	return nullptr;
+}
+
+/// (vt+140, 6DA710) nothing in that queue, nor on its way to it
 Bool RA3AIBuild::isIdle( const Object *o, Int queue )
 {
 	if (const RA3ConstructionQueue *yard = RA3ConstructionQueue::of( o ))
 		for (Int i = 0; i < yard->queueCount(); ++i)
 			if (queueByName( yard->queueName( i ).str() ) == queue && yard->queueWhat( i, nullptr, nullptr, TRUE ) != nullptr)
 				return FALSE;
-	if (const RA3ProductionUpdate *pu = RA3ProductionUpdate::of( o ))
+	for (const RA3ProductionUpdate *pu : RA3ProductionUpdate::queuesOf( o ))
 		for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction( e ))
-			if (queueOfEntry( o, e ) == queue)
+			if (queueOfEntry( o, e, pu ) == queue)
 				return FALSE;
 	Int things = 0;
 	for (Int k = 0; const ThingTemplate *t = RA3Orders::aiPendingThingAt( o, k ); ++k)
@@ -570,7 +623,7 @@ Bool RA3AIBuild::isMaking( const Int *kinds, size_t count ) const
 	for (const Producer &p : m_producers)
 	{
 		const Object *o = TheGameLogic->findObjectByID( p.id );
-		const ThingTemplate *t = o ? headOf( o, p.queue ) : nullptr;
+		const ThingTemplate *t = o ? firstOf( o, p.queue ) : nullptr;
 		for (size_t k = 0; t != nullptr && k < count; ++k)
 			if (RA3GameObjectTemplate::of( t ).hasKindOfBit( kinds[k] ))
 				return TRUE;
@@ -691,7 +744,7 @@ void RA3AIBuild::cancel( Item &item )
 		return;
 	if (RA3ProjectedBuildabilityInfo::of( item.what ) != nullptr)
 		RA3Orders::aiYardCancel( at, item.what );
-	else if (RA3ProductionUpdate *pu = RA3ProductionUpdate::of( at ))
+	else if (RA3ProductionUpdate *pu = RA3ProductionUpdate::queueFor( at, item.what ))
 		for (Int twice = 0; twice < 2; ++twice)		// (89F260: 518 twice, as in cancelUnneeded)
 			pu->hold( item.what, nullptr, TRUE );
 }
@@ -805,9 +858,9 @@ void RA3AIBuild::updateItems()
 				for (const UnsignedInt other : begun)
 					if (const Item *i = itemOf( other ))
 						waiting += i->producer == item->producer && i->queue == item->queue && i->state < ITEM_BUILT ? 1 : 0;
-				if (const RA3ProductionUpdate *pu = RA3ProductionUpdate::of( at ))
+				for (const RA3ProductionUpdate *pu : RA3ProductionUpdate::queuesOf( at ))
 					for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction( e ))
-						left += queueOfEntry( at, e ) == item->queue ? 1 : 0;
+						left += queueOfEntry( at, e, pu ) == item->queue ? 1 : 0;
 				for (Int k = 0; const ThingTemplate *t = RA3Orders::aiPendingThingAt( at, k ); ++k)
 					left += queueOf( t ) == item->queue ? 1 : 0;
 				if (waiting > left)
@@ -858,6 +911,24 @@ void RA3AIBuild::updateDelay()
 			return;
 		}
 	m_delay = 0.0f;
+}
+
+/** (8950E0, E2) what makes power is always begun; else he must not be short of it now, nor once all that was begun stands. What it takes itself is
+	* not counted: one is begun that leaves him short, the next is not */
+Bool RA3AIBuild::powerToBegin( const ThingTemplate *t ) const
+{
+	if (!listPowerOn())
+		return powerFor( t );
+	if (RA3GameObjectTemplate::of( t ).getEnergyProduction() >= 0)
+		return TRUE;
+	const Energy *energy = player()->getEnergy();
+	Int left = energy->getProduction() - energy->getConsumption();
+	if (left < 0)
+		return FALSE;
+	for (const Item &i : m_items)		// (88E5B0)
+		if (i.what != nullptr && std::find( m_begun.begin(), m_begun.end(), i.number ) != m_begun.end())
+			left += RA3GameObjectTemplate::of( i.what ).getEnergyProduction();
+	return left >= 0;
 }
 
 /// (89FAE0) the construction yard for it that no other order has and that is not busy; (881FF0) of several the nearest to where it goes, which is
@@ -915,8 +986,9 @@ Object *RA3AIBuild::researcherOf( const RA3UpgradeTemplate *u ) const
 	for (const ObjectID id : playerObjectSet( player()->getPlayerIndex(), SET_UNITS_AND_STRUCTURES ))
 	{
 		Object *o = TheGameLogic->findObjectByID( id );
-		RA3ProductionUpdate *pu = o && !o->isEffectivelyDead() ? RA3ProductionUpdate::of( o ) : nullptr;
-		if (pu != nullptr && pu->getProductionCount() == 0 && RA3Orders::aiPendingQueued( o ) == 0 && RA3ObjectExtension::canProduceUpgrade( o, u ) && u->allows( o ))
+		RA3ProductionUpdate *pu = o && !o->isEffectivelyDead() ? RA3ProductionUpdate::upgradeQueueOf( o ) : nullptr;
+		if (pu != nullptr && pu->getProductionCount() == 0 && RA3Orders::aiPendingQueued( o ) == 0 && RA3ObjectExtension::canProduceUpgrade( o, u ) && u->allows( o ) &&
+			( !listUpgradeOn() || ( !isStopped( o, pu ) && ( RA3ConstructionQueue::of( o ) == nullptr || isIdle( o, Q_MAIN_STRUCTURE ) ) ) ))		// (its main queue, -1: a yard's buildings are in it)
 			return o;
 	}
 	return nullptr;
@@ -926,6 +998,19 @@ Object *RA3AIBuild::researcherOf( const RA3UpgradeTemplate *u ) const
 Int RA3AIBuild::canBegin( Item &item )
 {
 	Object *at = TheGameLogic->findObjectByID( item.producer );
+	if (item.upgrade != nullptr && listUpgradeOn())
+	{
+		// (89ED20, E1) by the building found for it before (updateOpening). What it compares the money with, +64, nobody sets for one of the opening's: it is
+		// ordered without the price at hand, and paid for as it is made
+		const RA3ProductionUpdate *pu = at ? RA3ProductionUpdate::of( at ) : nullptr;
+		if (pu == nullptr || at->isEffectivelyDead() || at->getControllingPlayer() != player())
+			return 9;
+		if (!RA3ProductionUpdate::upgradePaysAsBuilt( at ) && (UnsignedInt)item.upgrade->calcCostToBuild( player() ) > player()->getMoney()->countMoney())
+			return 2;
+		if (pu->getProductionCount() != 0 || RA3Orders::aiPendingQueued( at ) != 0 || ( RA3ConstructionQueue::of( at ) != nullptr && !isIdle( at, Q_MAIN_STRUCTURE ) ))
+			return 4;
+		return !isStopped( at, pu ) && RA3ObjectExtension::canProduceUpgrade( at, item.upgrade ) && item.upgrade->allows( at ) ? 0 : 9;
+	}
 	if (item.upgrade != nullptr)
 	{
 		at = researcherOf( item.upgrade );
@@ -953,6 +1038,12 @@ Int RA3AIBuild::canBegin( Item &item )
 Bool RA3AIBuild::begin( Item &item )
 {
 	Object *at = TheGameLogic->findObjectByID( item.producer );
+	if (item.upgrade != nullptr && listUpgradeOn())		// (89F1E0) looked for once more
+		if (Object *other = researcherOf( item.upgrade ))
+		{
+			at = other;
+			item.producer = at->getID();
+		}
 	if (at == nullptr)
 		return FALSE;
 	if (item.upgrade != nullptr)
@@ -992,10 +1083,11 @@ void RA3AIBuild::runOpeningList()
 		const Int code = canBegin( item );
 		if (code != 0 && !(code == 8 && yards > 0))
 		{
-			item.producer = INVALID_ID;
+			if (item.what != nullptr || !listUpgradeOn())		// (only who was found just now is forgotten)
+				item.producer = INVALID_ID;
 			continue;
 		}
-		if (code == 0 && (opening || item.what == nullptr || powerFor( item.what )))
+		if (code == 0 && (opening || item.what == nullptr || powerToBegin( item.what )))
 		{
 			if (begin( item ))
 			{
@@ -1108,10 +1200,13 @@ void RA3AIBuild::updateOpening()
 	{
 		if (!i.fromOpening)
 			continue;
+		if (i.upgrade != nullptr && i.state == ITEM_NEW && listUpgradeOn())		// (8A9440 -> 88B2E0) who can make it now; none: who could before
+			if (const Object *who = researcherOf( i.upgrade ))
+				i.producer = who->getID();
 		if (i.upgrade != nullptr && i.state == ITEM_BEGUN)		// (8A9440)
 		{
 			const Object *at = TheGameLogic->findObjectByID( i.producer );
-			const RA3ProductionUpdate *pu = at ? RA3ProductionUpdate::of( at ) : nullptr;
+			const RA3ProductionUpdate *pu = at ? RA3ProductionUpdate::upgradeQueueOf( at ) : nullptr;
 			if (pu == nullptr || (!pu->isRA3UpgradeInQueue( i.upgrade ) && RA3Orders::aiPendingQueued( at ) == 0))
 				i.state = ITEM_DONE;
 		}
@@ -1149,6 +1244,9 @@ void RA3AIBuild::sendOpeningOrder( const RA3AI::OpeningOrder &o )
 		item.upgrade = o.build != nullptr ? nullptr : o.upgrade;
 		item.queue = queueOf( o.build );
 		item.fromOpening = TRUE;
+		if (item.upgrade != nullptr && listUpgradeOn())		// (8D1620)
+			if (const Object *who = researcherOf( item.upgrade ))
+				item.producer = who->getID();
 		item.priority = OPENING_PRIORITY + (Real)((Int)personality().openings[m_ai.m_opening].orders.size() - m_ai.m_openingStep);
 		m_items.push_back( item );
 		m_waiting.push_back( item.number );
@@ -1232,7 +1330,7 @@ void RA3AIBuild::cancelUnneeded()
 	for (const Producer &p : m_producers)
 	{
 		Object *o = TheGameLogic->findObjectByID( p.id );
-		RA3ProductionUpdate *pu = o ? RA3ProductionUpdate::of( o ) : nullptr;
+		RA3ProductionUpdate *pu = o ? RA3ProductionUpdate::upgradeQueueOf( o ) : nullptr;
 		const RA3UpgradeTemplate *upgrade = nullptr;
 		const ThingTemplate *what = o ? headOf( o, p.queue, &upgrade ) : nullptr;
 		if (upgrade != nullptr && pu != nullptr)
@@ -1241,7 +1339,7 @@ void RA3AIBuild::cancelUnneeded()
 		{
 			if (RA3ProjectedBuildabilityInfo::of( what ) != nullptr)
 				RA3Orders::aiYardCancel( o, what );
-			else if (pu != nullptr)
+			else if ((pu = RA3ProductionUpdate::queueFor( o, what )) != nullptr)
 				for (Int twice = 0; twice < 2; ++twice)		// (518, 6DA800) all of the kind are held; the second takes the last of them off
 					pu->hold( what, nullptr, TRUE );
 		}
@@ -1318,7 +1416,11 @@ void RA3AIBuild::raiseMoney( Int amount )
 		for (Object *o : *group)
 		{
 			amount -= (Int)RA3StructureSellUpdate::refundOf( o );		// (544D10; 83AFE0: counted, be it sold or not)
-			if (TheBuildAssistant->isSellable( o ))
+			// (8C0FB0, E1) the first three groups at once, by 54E400's own rule alone; only the later ones are asked whether they can be sold (83AFE0).
+			// GGC_RA3_AI_RAISE_DIRECT_OLD=1: all of them are
+			const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_RAISE_DIRECT_OLD");
+			const Bool atOnce = !(old != nullptr && old[0] == '1') && !Sage::tiberiumGame() && (group == &refineries || group == &power || group == &spare);
+			if (atOnce || TheBuildAssistant->isSellable( o ))
 				TheBuildAssistant->sellObject( o );
 			if (amount <= 0)
 				return;

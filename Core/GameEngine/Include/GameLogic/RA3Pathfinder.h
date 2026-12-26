@@ -513,6 +513,8 @@ public:
 	/// (GZ5 A) the nearest 20-unit cell around p (within radius) whose cell 69BAB0 lets these surfaces stand on (ignore 0): its
 	/// centre; FALSE when none. Ours, for GGC_RA3_AI_WAY_OLD=1's ra3AIReach; with radius 0 a test of p's own cell (rings out from p's cell, the nearest centre wins, the first found on a tie)
 	Bool ra3NearestStand20( LocomotorSurfaceTypeMask surfaces, UnsignedInt mask, const Coord3D &p, Real radius, Coord3D &out ) const;
+	/// (690AD0 with layer 1) the ground's cell there is open ground (type 0): no cliff, water, building or rubble
+	Bool ra3OpenGroundAt( const Coord3D &p ) const;
 	/// OpenCNC (e4_r28; IDA round 28 B 8.8) the running request's req+56 (its line tests look at moving friends too: 69BBF0's
 	/// ctx+17) for the unit id (INVALID_ID: none); AIUpdateInterface::computePath. GGC_RA3_LINE_MOVING_OLD=1: never
 	void ra3SetLineMoving( ObjectID id ) { m_ra3LineMovingId = id; }

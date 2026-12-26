@@ -941,7 +941,8 @@ float queueProgress(const Object *o, int queue, size_t types, bool hasUpgradeQue
 			return true;
 		};
 		const ProductionEntry *fallbackHeld = nullptr;
-		for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction(e))
+		for (const RA3ProductionUpdate *each : RA3ProductionUpdate::queuesOf(o))
+		for (const ProductionEntry *e = each->firstProduction(); e != nullptr; e = each->nextProduction(e))
 		{
 			if (!matchesRow(e))
 				continue;

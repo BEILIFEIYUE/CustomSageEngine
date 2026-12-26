@@ -222,6 +222,46 @@ const RA3ProductionUpdate *RA3ProductionUpdate::of( const Object *obj )
 	return obj != nullptr ? dynamic_cast<const RA3ProductionUpdate *>( const_cast<Object *>( obj )->getProductionUpdateInterface() ) : nullptr;
 }
 
+std::vector<RA3ProductionUpdate *> RA3ProductionUpdate::queuesOf( const Object *obj )
+{
+	std::vector<RA3ProductionUpdate *> all;
+	RA3ProductionUpdate *first = of( const_cast<Object *>( obj ) );
+	if ( first == nullptr )
+		return all;
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_QUEUE_BY_TYPE_OLD" );
+	if ( !Sage::isRedAlert3Family() || ( old != nullptr && old[0] == '1' ) )
+	{
+		all.push_back( first );
+		return all;
+	}
+	for ( BehaviorModule **m = const_cast<Object *>( obj )->getBehaviorModules(); *m; ++m )
+		if ( RA3ProductionUpdate *queue = dynamic_cast<RA3ProductionUpdate *>( *m ) )
+			all.push_back( queue );
+	return all;
+}
+
+RA3ProductionUpdate *RA3ProductionUpdate::queueFor( Object *obj, const ThingTemplate *what )
+{
+	const std::vector<RA3ProductionUpdate *> all = queuesOf( obj );
+	if ( what != nullptr && all.size() > 1 )
+	{
+		const AsciiString &type = RA3GameObjectTemplate::of( what ).getQueueType();
+		for ( RA3ProductionUpdate *queue : all )
+			if ( !type.isEmpty() && queue->getQueueType().compareNoCase( type.str() ) == 0 )
+				return queue;
+	}
+	return all.empty() ? nullptr : all.front();
+}
+
+RA3ProductionUpdate *RA3ProductionUpdate::upgradeQueueOf( const Object *obj )
+{
+	const std::vector<RA3ProductionUpdate *> all = queuesOf( obj );
+	for ( RA3ProductionUpdate *queue : all )
+		if ( all.size() > 1 && queue->getQueueType().compareNoCase( "UPGRADE" ) == 0 )
+			return queue;
+	return all.empty() ? nullptr : all.front();
+}
+
 Bool RA3ProductionUpdate::isEntryOnHold( const ProductionEntry *e )
 {
 	const RA3ProductionEntry *re = dynamic_cast<const RA3ProductionEntry *>( e );

@@ -87,8 +87,12 @@ faction: Allies Soviet
 # --- off to where something is
 201: campaign5 act UNIT_ATTACK_MOVE_TOWARDS_NEAREST_OBJECT_TYPE Unit_B SovietBunker
 # (813280, 7FE520, E1: attack moving it looks for targets, HOLD_FIRE or not, and stops to fight: foe1 stands by the bunker)
-280: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect b distance bunker < 200
-280: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect b distance bunker > 200
+# (12-26: so asked by the tank it stops for, not by the bunker: where foe1 comes to stand goes by the draws of its team's move, and these moved with
+# GGC_RA3_AI_UNSTARTED_OLD, the computer's builder, 8CC130, 8D7920, E1)
+280: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect b distance foe1 < 200
+280: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect b distance foe1 > 200
+280: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect b distance at 1500 1960 > 15
+280: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect b distance at 1500 1960 < 5
 # --- the team is gone
 290: campaign5 act TEAM_DELETE_LIVING @enemyteam
 292: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect foe1 gone

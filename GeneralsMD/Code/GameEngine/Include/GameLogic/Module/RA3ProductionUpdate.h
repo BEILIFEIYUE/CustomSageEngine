@@ -142,6 +142,12 @@ public:
 	// Static dispatch helpers so ZH ProductionUpdate.h & ProductionEntry carry zero RA3 fields
 	static RA3ProductionUpdate *of( Object *obj );
 	static const RA3ProductionUpdate *of( const Object *obj );
+	/// (717A60) the queue of it that makes such a thing: the one of the thing's type, else the first
+	static RA3ProductionUpdate *queueFor( Object *obj, const ThingTemplate *what );
+	/// (717A60 with 5, then with -1) the queue its upgrades go into
+	static RA3ProductionUpdate *upgradeQueueOf( const Object *obj );
+	/// all of its queues. GGC_RA3_QUEUE_BY_TYPE_OLD=1: the first alone
+	static std::vector<RA3ProductionUpdate *> queuesOf( const Object *obj );
 	static Bool isEntryOnHold( const ProductionEntry *e );
 	static Int getEntryUnpaid( const ProductionEntry *e );
 	static const RA3UpgradeTemplate *getEntryRA3Upgrade( const ProductionEntry *e );

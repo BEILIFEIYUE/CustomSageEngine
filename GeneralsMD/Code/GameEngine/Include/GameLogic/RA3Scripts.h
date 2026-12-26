@@ -183,6 +183,8 @@ Bool handingOver();
 Bool computerPowersPaused();
 /// the computer that takes this human player's orders (0x83B330); nullptr: he has none
 RA3AIPlayer *coopPartnerOf(const Player *human);
+/// the beacon he gave his partner an order with is gone (0x8A0940)
+void forgetBeacon(const Player *human);
 /// a line or a film of the scripts' is on: EVA waits for its end (0x539760)
 Bool speaking();
 

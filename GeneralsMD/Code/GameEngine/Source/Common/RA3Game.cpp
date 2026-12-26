@@ -3848,6 +3848,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	}
 	if (w[0] == "cratespawner")
 	{
+		if (TheGameInfo != nullptr)
+			TheGameInfo->setRandomCrates(TRUE);		// (the spawner asks for it as it is made: 7734D0)
+		else
+			scn("t=%u line %d: cratespawner: no match set up, no crates will fall", t, c.line);
 		RA3GlobalSettings1C::spawnRandomCrateSpawner();
 		return;
 	}
@@ -5471,7 +5475,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const RA3UpgradeTemplate *u = (tt || !TheRA3UpgradeCenter) ? nullptr : TheRA3UpgradeCenter->findUpgrade(w[3].c_str());
 			Real v = -1;
 			Bool held = FALSE;
-			for (const ProductionEntry *e = pu ? pu->firstProduction() : nullptr; e; e = pu->nextProduction(e))
+			for (const RA3ProductionUpdate *each : RA3ProductionUpdate::queuesOf(o))
+			for (const ProductionEntry *e = v < 0 ? each->firstProduction() : nullptr; e; e = each->nextProduction(e))
 				if ((tt && e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject()->isEquivalentTo(tt)) ||
 				    (u && e->getProductionType() == PRODUCTION_UPGRADE && RA3ProductionUpdate::getEntryRA3Upgrade(e) == u))
 				{
@@ -5523,7 +5528,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// (R6.3) what a factory has in its queue (being made and waiting)
 			const ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
-			const Real v = pu ? (Real)pu->getProductionCount() : -1;
+			Real v = pu ? 0.0f : -1.0f;
+			for (const RA3ProductionUpdate *each : RA3ProductionUpdate::queuesOf(o))
+				v += (Real)each->getProductionCount();
 			snprintf(text, sizeof(text), "%s queue %.0f %s %s%s", w[1].c_str(), v, w[3].c_str(), w[4].c_str(), pu ? "" : " (not a factory)");
 			expectResult(c, pu && compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;

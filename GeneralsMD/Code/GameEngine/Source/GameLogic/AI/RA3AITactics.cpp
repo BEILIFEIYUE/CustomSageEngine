@@ -344,10 +344,14 @@ Bool RA3AIPlayer::slotHolds( const TargetSlot &slot ) const
 	const Object *o = slot.object != INVALID_ID ? TheGameLogic->findObjectByID(slot.object) : nullptr;
 	if (o == nullptr)
 		return TRUE;		// (slotLost's matter)
-	if (isEnemyOf(m_player, o) && RA3Visibility::hiddenFrom(o, m_player))
+	// (718650 with 1) GGC_RA3_AI_SLOT_SEEN_OLD=1: hidden (7185B0) or not, whatever it is disguised as
+	const Bool seen = stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_SLOT_SEEN_OLD"));
+	const auto lost = [this, seen]( const Object *it ) { return isEnemyOf(m_player, it) &&
+		(seen ? !RA3Visibility::isSeenAsEnemy(it, m_player) : RA3Visibility::hiddenFrom(it, m_player)); };
+	if (lost(o))
 		return FALSE;
 	const Object *in = o->getContainedBy();
-	if (in != nullptr && isEnemyOf(m_player, in) && RA3Visibility::hiddenFrom(in, m_player))
+	if (in != nullptr && lost(in))
 		return FALSE;
 	const RA3AI::StateDef *state = slot.state >= 0 ? m_personality->strategicStates[slot.state] : nullptr;
 	return !slot.byStatuses || state == nullptr || slot.heuristic >= static_cast<Int>(state->targets.size()) ||
@@ -714,7 +718,8 @@ void RA3AIPlayer::fillSlot( TargetSlot &slot, const RA3AI::TargetDef &def, Bool 
 					continue;
 				const Real distance = flat2(*o->getPosition(), home);
 				if ((best != nullptr && least <= distance) || distance > def.searchRange * def.searchRange ||
-				    (def.minDistanceFromEnemy > 0.0f && nearestEnemy(*o->getPosition(), def.minDistanceFromEnemy, nullptr, TRUE) != nullptr))
+				    (def.minDistanceFromEnemy > 0.0f && nearestEnemy(*o->getPosition(), def.minDistanceFromEnemy, nullptr, TRUE,
+				     stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_TECH_SELF_OLD")) ? o : nullptr) != nullptr))
 					continue;
 				least = distance;
 				best = o;
@@ -962,8 +967,8 @@ Real RA3AIPlayer::threatAt( const Coord3D &at, Int sort ) const
 }
 
 /// (9942C0 with the filters of 8AE960 and 8BA820) the nearest enemy thing that is on the map and that the viewer sees (nullptr: the computer does).
-/// noWalls: 8A82D0's, without the kinds of walls
-Object *RA3AIPlayer::nearestEnemy( const Coord3D &at, Real within, const Object *viewer, Bool noWalls ) const
+/// noWalls: 8A82D0's, without the kinds of walls; but: not this one
+Object *RA3AIPlayer::nearestEnemy( const Coord3D &at, Real within, const Object *viewer, Bool noWalls, const Object *but ) const
 {
 	static const Int wall[] = {RA3GameObjectTemplate::kindOfBit("WALL_SEGMENT"), RA3GameObjectTemplate::kindOfBit("WALL_HUB"), RA3GameObjectTemplate::kindOfBit("WALL_PIECE")};
 	Object *best = nullptr;
@@ -971,7 +976,7 @@ Object *RA3AIPlayer::nearestEnemy( const Coord3D &at, Real within, const Object 
 	for (const Seen *s : m_foes)
 	{
 		Object *o = s->obj;
-		if (o->isEffectivelyDead() || o->isOffMap() || !RA3AI::isAbout(o) || (viewer ? RA3Visibility::hiddenInScan(o, viewer) : RA3Visibility::hiddenFrom(o, m_player)) ||
+		if (o == but || o->isEffectivelyDead() || o->isOffMap() || !RA3AI::isAbout(o) || (viewer ? RA3Visibility::hiddenInScan(o, viewer) : RA3Visibility::hiddenFrom(o, m_player)) ||
 		    (noWalls && (hasKind(o, wall[0]) || hasKind(o, wall[1]) || hasKind(o, wall[2]))))
 			continue;
 		const Real distance = toEdge(o, at);
@@ -1031,6 +1036,32 @@ Object *RA3AIPlayer::unpackerOf( const Operation &op ) const
 			if (RA3AI::unpacksOf(o->getTemplate()).building != nullptr)
 				return o;
 	return nullptr;
+}
+
+/// GGC_RA3_AI_EXPANSION_ESCORT_OLD=1: who goes with one that unpacks is told nothing, and it is given its orders whatever its team is at
+static Bool escortsFollow()
+{
+	return stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_EXPANSION_ESCORT_OLD"));
+}
+
+Bool RA3AIPlayer::expandersIdle( const Operation &op ) const
+{
+	for (size_t t = 0; t < op.teams.size() && t < 2; ++t)
+		if (op.teams[t].micro.state != 8)
+			return FALSE;
+	return TRUE;
+}
+
+/// (8AE090, E1) the others of the first two teams go where it is now: those more than 100 away, or all
+void RA3AIPlayer::escortUnpacker( const Operation &op, const Object *unit, Bool all ) const
+{
+	std::vector<ObjectID> ids;
+	for (size_t t = 0; t < op.teams.size() && t < 2; ++t)
+		for (const Object *o : livingOf(op.teams[t]))
+			if (o != unit && (all || flat2(*o->getPosition(), *unit->getPosition()) > 10000.0f))
+				ids.push_back(o->getID());
+	if (!ids.empty())
+		RA3Orders::aiGroupMove(ids, *unit->getPosition(), m_player);
 }
 
 Bool RA3AIPlayer::takeSlot( size_t i )
@@ -1612,8 +1643,15 @@ void RA3AIPlayer::beginTactic( size_t i )
 			if (m_build)
 			{
 				Object *unit = unpackerOf(op);
-				if (unit == nullptr || slot == nullptr || !m_build->tellToUnpack(unit))
+				const Bool idle = !escortsFollow() || expandersIdle(op);		// (else its first step tells them)
+				if (unit == nullptr || slot == nullptr || (idle && !m_build->tellToUnpack(unit)))
 					endTactic(i);
+				else if (escortsFollow())
+				{
+					op.next = idle ? TheGameLogic->getFrame() : 0;
+					if (idle)
+						escortUnpacker(op, unit, TRUE);
+				}
 			}
 			return;
 		default:
@@ -1683,8 +1721,23 @@ void RA3AIPlayer::stepTactic( size_t i )
 	if (m_build && tactic.kind == RA3AI::TK_EXACT_EXPANSION)
 	{
 		Object *unit = unpackerOf(op);
-		if (unit == nullptr || slot == nullptr || !m_build->goesOnUnpacking(unit))
+		const Bool escorted = escortsFollow() && unit != nullptr && slot != nullptr;
+		if (escorted && !expandersIdle(op))		// (8C84E0) no order while a team's micromanager is at something; all of them again after it
+		{
+			m_build->standsNoLonger(unit->getID());
+			op.next = 0;
+			return;
+		}
+		if (unit == nullptr || slot == nullptr || !m_build->goesOnUnpacking(unit, escorted && op.next == 0))
+		{
 			endTactic(i);
+			return;
+		}
+		if (escorted && now > op.next + 4)		// (+176; op.next 0: +184)
+		{
+			escortUnpacker(op, unit, op.next == 0);
+			op.next = now;
+		}
 		return;
 	}
 	if (m_build && tactic.kind == RA3AI::TK_SIMPLE_EXPANSION)
@@ -2556,8 +2609,11 @@ Bool RA3AIPlayer::strongEnough( Operation &op, const Team &team, const RA3AI::Te
 	{
 		slot->threatsAt = now;
 		slot->threats.clear();
+		// (Query_arg0: who is about) GGC_RA3_AI_THREAT_OUT_OLD=1: who is inside something too
+		const Bool about = stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_THREAT_OUT_OLD"));
 		for (const Seen &s : m_seen)
-			if (s.obj->isKindOf(KINDOF_CAN_ATTACK) && flat2(*s.obj->getPosition(), slot->firstAt) <= slot->radius * slot->radius)
+			if (s.obj->isKindOf(KINDOF_CAN_ATTACK) && (!about || RA3AI::isAbout(s.obj)) &&
+			    flat2(*s.obj->getPosition(), slot->firstAt) <= slot->radius * slot->radius)
 				slot->threats.push_back(s.obj->getID());
 	}
 	std::vector<Object *> theirs;

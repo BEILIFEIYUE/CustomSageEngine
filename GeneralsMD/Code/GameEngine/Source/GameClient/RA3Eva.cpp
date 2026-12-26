@@ -111,6 +111,8 @@ void RA3Eva::reset()
 	for (std::map<AsciiString, RA3EvaCheckInfo *>::iterator e = m_ra3Events.begin(); e != m_ra3Events.end(); ++e)
 		e->second->forget();
 	m_ra3Later.clear();
+	m_ra3EndLines.clear();
+	m_ra3QuietAfterEnd = FALSE;
 	m_ra3Asked = 0;
 	m_ra3ClockFrame = 0;
 
@@ -158,6 +160,13 @@ void RA3Eva::processPlayingMessages(UnsignedInt currentFrame)
 	if (!evaQueueOn())
 	{
 		processPlayingMessagesOld(currentFrame);
+		return;
+	}
+	if (m_ra3QuietAfterEnd && !m_evaSpeech.isCurrentlyPlaying() && !endLineWaits())
+	{
+		m_ra3QuietAfterEnd = FALSE;
+		setEvaEnabled(FALSE);
+		dropWaiting();		// (529CF0)
 		return;
 	}
 	if (!m_evaSpeech.isCurrentlyPlaying() && !RA3Scripts::speaking() && currentFrame > (UnsignedInt)LOGICFRAMES_PER_SECOND / 2)
@@ -659,6 +668,31 @@ void RA3Eva::playRA3(const AsciiString &name, const Coord3D *place)
 	else
 		later.place.zero();
 	m_ra3Later.insert(std::make_pair(TheGameLogic->getFrame() + (UnsignedInt)(event->m_wait * LOGICFRAMES_PER_SECOND), later));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_EVA_AFTER_END_OLD=1: she goes on when the game is over
+void RA3Eva::playRA3End(const char *event)
+{
+	const std::map<AsciiString, AsciiString>::const_iterator it = m_ra3Misc.find(AsciiString(event));
+	if (it != m_ra3Misc.end())
+		m_ra3EndLines.insert(it->second);
+	playRA3Misc(event);
+}
+
+/// one of them has not had its turn yet
+Bool RA3Eva::endLineWaits() const
+{
+	for (const std::pair<const UnsignedInt, Later> &later : m_ra3Later)
+		if (m_ra3EndLines.count(later.second.event->m_ra3Name) != 0)
+			return TRUE;
+	for (const AsciiString &name : m_ra3EndLines)
+	{
+		const std::map<AsciiString, RA3EvaCheckInfo *>::const_iterator event = m_ra3Events.find(name);
+		if (event != m_ra3Events.end() && event->second->m_waitsFor >= 0.0f)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 #include "RA3EvaOld.inl"

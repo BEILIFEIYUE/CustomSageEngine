@@ -119,6 +119,7 @@
 #include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3CollectState.h"
 #include "GameLogic/RA3PlayerTech.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3PlayerTemplate.h"
@@ -307,6 +308,14 @@ struct KillRecordRule
 	std::string killerTemplateNorm;
 	std::string victimTemplateNorm;
 	Int count = 0;
+	PlayerMaskType killers = 0, victims = 0;		///< (0x59AB90, E1) every player the names mean
+
+	/// (0x573E70, 0x56DD00, E1) of these types, and with a player in common on either side
+	Bool meets(const KillRecordRule &other) const
+	{
+		return (killers & other.killers) != 0 && (victims & other.victims) != 0 && killerTemplateNorm == other.killerTemplateNorm
+			&& victimTemplateNorm == other.victimTemplateNorm;
+	}
 };
 
 struct ActiveSeqRun
@@ -1051,6 +1060,12 @@ Object *findObjectByName(const char *wanted)
 	st.nameIndexCounter = TheGameLogic->getObjectIDCounter();
 	st.nameIndexFrame = TheGameLogic->getFrame();
 	return lookUp();
+}
+
+/// (0x857890, E1: the score's +1180) the kills under a name are kept with those of the player it was his then
+std::string killsOfNameKey(const Player *owner, const AsciiString &name)
+{
+	return std::to_string(owner->getPlayerIndex()) + '\n' + normalizeScriptKey(name);
 }
 
 /// (0x57F8E0, 0x58A9C0) a reference is one of a player's scripts', by the whole of its name
@@ -3770,7 +3785,10 @@ void creditKill(MapScriptState &st, const Object *victim, const Object *killer, 
 		return;
 	st.killedTypesByPlayer[owner->getPlayerIndex()][type] += 1;
 	if (killer->getName().isNotEmpty())
+	{
 		st.killedTypesByNamedUnit[normalizeScriptKey(killer->getName())][type] += 1;
+		st.killedTypesByNamedUnit[killsOfNameKey(owner, killer->getName())][type] += 1;
+	}
 }
 }	// namespace
 
@@ -3797,8 +3815,21 @@ void notifyObjectKilled(Object *victim, Object *killer)
 		const Int kilOwner = killer->getControllingPlayer() ? killer->getControllingPlayer()->getPlayerIndex() : -1;
 		// (0x5991C0, 0x573E70) just these two types and just these two players; who has no player is nobody's
 		const Bool exact = whoOn();
+		const Bool several = severalKillPlayers();
+		KillRecordRule now;
+		now.killerTemplateNorm = kilNorm;
+		now.victimTemplateNorm = vicNorm;
+		now.killers = killer->getControllingPlayer() ? killer->getControllingPlayer()->getPlayerMask() : 0;
+		now.victims = victim->getControllingPlayer() ? victim->getControllingPlayer()->getPlayerMask() : 0;
 		for (KillRecordRule &r : st.killRules)
 		{
+			if (several)
+			{
+				if (!r.meets(now))
+					continue;
+				++r.count;		// (0x596040) one rule takes it
+				break;
+			}
 			if (exact)
 			{
 				if (kilOwner >= 0 && vicOwner >= 0 && r.killerPlayerIndex == kilOwner && r.victimPlayerIndex == vicOwner
@@ -4354,6 +4385,11 @@ RA3AIPlayer *coopPartnerOf(const Player *human)
 	return partner ? RA3AIPlayer::of(partner) : nullptr;
 }
 
+void forgetBeacon(const Player *human)
+{
+	state().activeAIBeacons[human->getPlayerIndex()] = 0;
+}
+
 Bool killedForGood()
 {
 	return hasRA3Scripts() && opsOn();
@@ -4665,6 +4701,9 @@ void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3
 		beacon = RA3AIPlayer::BEACON_INVALID;
 	}
 	forwardToCoOpAI(dir, beacon, st.coopHasPos ? &st.coopOrderPos : targetPos, targetID);
+	// (4F531F after 4F527D, E1) the new beacon is there once the one before is gone; a call for help has none
+	if (Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_BEACON_GONE_OLD")))
+		st.activeAIBeacons[localIdx] = beacon != RA3AIPlayer::BEACON_INVALID ? 1 : 0;
 	if (beacon != RA3AIPlayer::BEACON_INVALID && st.coopHasPos)
 		tellOfBeacon(beacon, st.coopOrderPos);		// (the same message as a script's)
 
@@ -4843,10 +4882,25 @@ public:
 	void item(ScriptCounter &v) { item(v.value); item(v.running); item(v.seconds); item(v.duration); }
 	void item(NamedShroudReveal &v) { item(v.x); item(v.y); item(v.radius); m_xfer->xferPlayerMask(&v.playerMask); if (m_version >= 5) item(v.area); }
 	XferVersion m_version = 0;		///< of the block
+	static PlayerMaskType maskOfPlayer(Int index)
+	{
+		const Player *p = index >= 0 && index < ThePlayerList->getPlayerCount() ? ThePlayerList->getNthPlayer(index) : nullptr;
+		return p != nullptr ? p->getPlayerMask() : 0;
+	}
 	void item(KillRecordRule &v)
 	{
 		item(v.killerPlayerIndex);
 		item(v.victimPlayerIndex);
+		if (m_version >= 15)
+		{
+			m_xfer->xferPlayerMask(&v.killers);
+			m_xfer->xferPlayerMask(&v.victims);
+		}
+		else if (m_loading)		// (one player on either side then)
+		{
+			v.killers = maskOfPlayer(v.killerPlayerIndex);
+			v.victims = maskOfPlayer(v.victimPlayerIndex);
+		}
 		item(v.killerTemplateNorm);
 		item(v.victimTemplateNorm);
 		item(v.count);
@@ -4995,7 +5049,7 @@ protected:
 	virtual void xfer(Xfer *xfer) override
 	{
 		// 12: the scripts in the order the libraries are put in now; 13: the two sides' as they are put together now
-		const XferVersion currentVersion = 14;		// 14: LOCK_CAMERA
+		const XferVersion currentVersion = 15;		// 14: LOCK_CAMERA; 15: the players of a kill count
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();

@@ -305,6 +305,14 @@ Bool ra3AttachChecksOn()
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
+/** (73B5E0, 75AD30, 75AD70, 7A9D30, E1) the weapon's effect that attaches it tells it to do nothing: one that was attacking its parent goes on with that, by
+	* the weapon it has once ATTACHED. GGC_RA3_ATTACH_ORDERS_OLD=1: it is stopped then and told to attack its parent, as before */
+Bool ra3AttachOrders()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_ORDERS_OLD");
+	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
+}
+
 /// GGC_RA3_ATTACHED_CHOSEN_OLD=1: ATTACHED only once it is on its parent, as before
 Bool ra3AttachedWhenChosen()
 {
@@ -578,11 +586,19 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Red Alert 3's own way, unless its switch is 1. Not Command & Conquer 3's nor Kane's Wrath's
+static Bool attachAsOriginal( const char *old )
+{
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// (6F0AA0, E2: 6F0AC2) a status that lets it stay is its own, not the parent's. GGC_RA3_ATTACH_IGNORE_OWN_OLD=1: the parent's, as before
 Bool RA3AttachUpdate::parentHasForbiddenStatus( const Object *parent ) const
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	const Object *whose = attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_IGNORE_OWN_OLD") ) ? getObject() : parent;
 	for (const AsciiString &st : d->m_ignoreForbiddenParentStatus)
-		if (hasStatus(parent, st))
+		if (hasStatus(whose, st))
 			return FALSE;
 	for (const AsciiString &st : d->m_forbiddenParentStatus)
 		if (hasStatus(parent, st))
@@ -631,7 +647,7 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 	playAttachParentEva(parent, d->m_ra3ParentOwnerAttachEva, d->m_ra3ParentAllyAttachEva, d->m_ra3ParentEnemyAttachEva);
 	// one that fights its parent from inside (the terror drone: its weapon once ATTACHED)
 	// (rules 4, M-36; R39B-19 (5), E1 + E3: 7A9D30) a scanning one's attach gives no order (GGC_RA3_ATTACH_SCAN_OLD)
-	if (AIUpdateInterface *ai = ra3ScanOn() ? nullptr : obj->getAI())
+	if (AIUpdateInterface *ai = ra3ScanOn() || !ra3AttachOrders() ? nullptr : obj->getAI())
 	{
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ATTACH, CMD_FROM_AI);
 		if (obj->getWeaponInWeaponSlot(PRIMARY_WEAPON) && !(d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH))
@@ -677,6 +693,13 @@ void RA3AttachUpdate::detach( Object *parent )
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	Object *obj = getObject();
+	// (7A9BE0 -> 722760, E1) none of the modifiers it had of its parent stays. GGC_RA3_ATTACH_LEECH_KEPT_OLD=1: they do, as before
+	const char *kept = GGC_LOGIC_ENV("GGC_RA3_ATTACH_LEECH_KEPT_OLD");
+	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(kept != nullptr && kept[0] == '1'))
+		if (SageAttributeModifierPool *mine = SageAttributeModifierPool::of(obj))
+			for (const AsciiString &name : d->m_ra3LeechModifiers)
+				if (mine->hasModifier(name))
+					mine->remove(name);
 	ra3Unregister(parent);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 7A9BE0 -> 76F780, E1) off its parent's leech list
 	setAttached(parent && !parent->isDestroyed() ? parent : nullptr, FALSE);
 	m_parent = INVALID_ID;
@@ -1265,6 +1288,12 @@ UpdateSleepTime RA3AttachUpdate::ra3LetGo( Object *target )
 	return UPDATE_SLEEP(delay);
 }
 
+/// GGC_RA3_ATTACH_SAME_FRAME_OLD=1: the frame it attaches ends there, and one whose parent has died waits IdleScanDelay
+static Bool ra3AttachSameFrame()
+{
+	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_SAME_FRAME_OLD") );
+}
+
 //-------------------------------------------------------------------------------------------------
 /** (rules 4, M-36 / V-03; IDA round 39 B R39B-19 / R39B-33 / R39B-35, E1 + E3) without a parent attached, the original's
 	* way. None chosen: it looks every IdleScanDelay cut down (5 frames; t22b-1 983 f3160 / 3165, 982 f3161 / 3166; the first
@@ -1382,9 +1411,19 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 		distance2D(obj, target) - edge <= d->m_closeEnoughRange;
 	if (within)
 	{
-		if (attachTo(target))
-			return UPDATE_SLEEP_NONE;
-		return ra3LetGo(target);
+		if (!attachTo(target))
+			return ra3LetGo(target);
+		if (ra3AttachSameFrame())		// (7A9D30, E1) the rest of its step, with its parent
+		{
+			if (ra3GateOn())
+				ra3Follow(target);
+			if (ra3HealedDetach(target))
+			{
+				detach(target);
+				return ra3AfterDetach(1);
+			}
+		}
+		return UPDATE_SLEEP_NONE;
 	}
 	if (ra3GateOn())
 		ra3Follow(target);
@@ -1811,6 +1850,8 @@ void RA3AttachUpdate::ra3EachUpdate( Object *parent )
 			m_lastHitMine = d->m_ra3ParentDeath >= 0 && (Int)di->in.m_deathType == d->m_ra3ParentDeath;
 	Team *team = parent->getTeam();
 	const UnsignedInt id = team ? (UnsignedInt)team->getID() : 0;
+	if (ra3FollowsDefect())
+		m_ra3ParentTeam = id;
 	if (id == m_ra3ParentTeam)
 		return;
 	const Bool first = m_ra3ParentTeam == 0;
@@ -1965,6 +2006,8 @@ void RA3AttachUpdate::ra3OnParentDied( Object *parent, const DamageInfo *damageI
 					listened = d->m_ra3ParentDeath >= 0 && (Int)di->in.m_deathType == d->m_ra3ParentDeath;
 				attach->detach(parent);
 				attach->ra3AfterDetach(0, listened);
+				if (ra3AttachSameFrame())		// (73BBC0, E1: what its detach says is not looked at) it looks at its next update
+					attach->m_nextScan = TheGameLogic->getFrame();
 			}
 			else
 			{
@@ -1997,6 +2040,29 @@ void RA3AttachUpdate::ra3OnParentDied( Object *parent, const DamageInfo *damageI
 			}
 		}
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_ATTACH_DEFECT_ARGS_OLD=1: it goes along with every change of team, never undetected
+Bool RA3AttachUpdate::ra3FollowsDefect()
+{
+	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_DEFECT_ARGS_OLD") );
+}
+
+/// (7AEDB0's end, 7B7CA0, E2) its parent, or the one it goes to, defects: with DEFECT_WHEN_PARENT_DEFECTS it does too, in the same way
+void RA3AttachUpdate::ra3OnParentDefected( Object *parent, Team *newTeam, UnsignedInt detectionTime, Bool evenInside, Bool along, Bool turnsOut )
+{
+	std::vector<ObjectID> those;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		const RA3AttachUpdate *attach = o != parent && !o->isEffectivelyDead() ? of(o) : nullptr;
+		if (attach != nullptr && (attach->m_parent == parent->getID() || attach->m_goingTo == parent->getID()) &&
+			attach->getRA3AttachUpdateModuleData()->ra3Bit(RA3AttachUpdateModuleData::RA3_DEFECT_WHEN_PARENT_DEFECTS))
+			those.push_back(o->getID());
+	}
+	for (const ObjectID id : those)
+		if (Object *o = TheGameLogic->findObjectByID(id))
+			RA3ObjectExtension::defectWith(o, newTeam, detectionTime, evenInside, along, turnsOut);
 }
 
 //-------------------------------------------------------------------------------------------------

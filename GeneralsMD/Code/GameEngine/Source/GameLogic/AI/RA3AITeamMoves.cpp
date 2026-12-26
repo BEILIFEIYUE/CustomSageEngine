@@ -46,10 +46,12 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3ConquerMetrics.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PushGame.h"
+#include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/SageFsm.h"
 #include "WWMath/DetMath.h"	// the logic's transcendental functions
@@ -439,16 +441,19 @@ void RA3AIPlayer::enterBuildings( Team &team, const RA3AI::MicroDef &micro, cons
 }
 
 /** (8B7DD0, the last of COMBAT and SIEGE) with ReverseMove: a free member that can drive backwards and is nearer to what it fights than its weapon's range
-	* less 10 backs off to that far, but while a weapon with UseLongLockOnTimeCode takes aim */
+	* less 10 backs off to that far, but while a weapon with UseLongLockOnTimeCode takes aim. What it fights is its own target (6DDC10), not one that only a
+	* turret of its has picked. GGC_RA3_AI_KEEPDIST_OWN_OLD=1: that one too */
 void RA3AIPlayer::keepDistance( TeamMicro &ms )
 {
+	const Bool ownOnly = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_AI_KEEPDIST_OWN_OLD") );
 	const std::vector<ObjectID> free = ms.idle;
 	for (ObjectID id : free)
 	{
 		const Object *m = TheGameLogic->findObjectByID(id);
 		const RA3AIUpdateInterface *ai = m ? RA3AIUpdateInterface::fromAI(m->getAI()) : nullptr;
 		const RA3Locomotor *loco = ai ? ai->getRA3CurLocomotor() : nullptr;
-		const Object *victim = ai ? m->getAI()->getCurrentVictim() : nullptr;
+		const RA3TargetRecord *own = ownOnly && ai ? ai->ra3TargetRecord() : nullptr;
+		const Object *victim = own != nullptr ? own->current() : ai ? m->getAI()->getCurrentVictim() : nullptr;
 		const RA3Weapon *w = m ? dynamic_cast<const RA3Weapon *>(m->getCurrentWeapon()) : nullptr;
 		if (loco == nullptr || !loco->ra3CanReverseMove() || victim == nullptr || w == nullptr ||
 		    (RA3ConquerMetrics::locksOnLong(w->getTemplate()) && w->ra3MachineStateNow() == RA3Weapon::STATE_PREFIRE))

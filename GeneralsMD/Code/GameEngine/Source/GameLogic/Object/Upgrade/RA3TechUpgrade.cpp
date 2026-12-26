@@ -80,6 +80,25 @@ std::vector<Object *> RA3TechUpgrade::reach(const Object *from, const Player *of
 {
 	std::vector<Object *> in;
 	const Real ball = rectangular ? sqrtf(radius * radius + radius * radius) : radius;
+	// TECH_REACH (78B0C0, 79B450; 9946B0, E1): the living whose circle comes that near on the ground, however high they are, with their middle no
+	// farther than the radius along either axis: the map's, or its own when it is RECTANGULAR. Before (=1): by their middle, in a ball
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_REACH_OLD");
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+	{
+		SimpleObjectIterator *about = ThePartitionManager->iterateObjectsInRange(from->getPosition(), ball, FROM_BOUNDINGSPHERE_2D, nullptr, order);
+		MemoryPoolObjectHolder held(about);
+		for (Object *o = about->first(); o != nullptr; o = about->next())
+		{
+			if (o == from || o->isEffectivelyDead() || o->getControllingPlayer() != of || !isOneOf(o, things))
+				continue;
+			const Coord3D &at = *o->getPosition(), &middle = *from->getPosition();
+			const Real reaches = ball + o->getGeometryInfo().getBoundingCircleRadius();
+			const Bool near2 = sqr(at.x - middle.x) + sqr(at.y - middle.y) <= sqr(reaches);
+			if (near2 && (rectangular ? within(from, at, radius, TRUE) : fabs(at.x - middle.x) <= radius && fabs(at.y - middle.y) <= radius))
+				in.push_back(o);
+		}
+		return in;
+	}
 	SimpleObjectIterator *near3 = ThePartitionManager->iterateObjectsInRange(from->getPosition(), ball, FROM_CENTER_3D, nullptr, order);
 	MemoryPoolObjectHolder hold(near3);
 	for (Object *o = near3->first(); o != nullptr; o = near3->next())

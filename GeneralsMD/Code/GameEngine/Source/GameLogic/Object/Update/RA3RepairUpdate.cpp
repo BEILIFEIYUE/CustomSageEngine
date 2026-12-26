@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/Module/RA3RepairUpdate.h"
 #include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameClient/InGameUI.h"
@@ -264,6 +265,8 @@ UpdateSleepTime RA3RepairUpdate::update()
 		if (player->getMoney()->countMoney() < (UnsignedInt)pays)
 			return UPDATE_SLEEP_NONE;
 		RA3Player::pay(player, pays, FALSE);
+		if (RA3AIPlayer::yardPaysByAccount())		// (8878E0: neither 15 nor 21, the slush fund's, at once)
+			RA3AIPlayer::notePayment(player, nullptr, FALSE, (UnsignedInt)pays);
 	}
 	else if (heals > 0.0f && will != 1.0f)
 		return UPDATE_SLEEP_NONE;

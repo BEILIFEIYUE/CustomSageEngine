@@ -631,6 +631,22 @@ void opNothing(const RA3ScriptAction *)
 
 // ---- commands of the units
 
+/// GGC_RA3_SCRIPT_COMMANDS_OLD=1: a script's command to attack on the way or to fetch does nothing, and an upgrade is not asked about
+Bool scriptCommandsOn()
+{
+	return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COMMANDS_OLD"));
+}
+
+/// 0x78E430, E1: what its queue does not ask itself: a wall's upgrade not on a wreck; what it needs, but for a computer player without a skirmish AI
+Bool mayResearch(const Object *u, const RA3UpgradeTemplate *upgrade)
+{
+	const Player *player = u->getControllingPlayer();
+	const BodyModuleInterface *body = u->getBodyModule();
+	if (body != nullptr && body->getDamageState() == BODY_RUBBLE && objectMatchesKindOfName(u, "WALL_UPGRADE"))
+		return FALSE;
+	return player == nullptr || (player->getPlayerType() == PLAYER_COMPUTER && RA3AIPlayer::of(player) == nullptr) || upgrade->allows(u);
+}
+
 /// 0x7904E0: what a command does, given by a script
 void carryOutCommand(Object *u, const RA3UIData::Command &rc, Object *target, const Coord3D *place)
 {
@@ -663,13 +679,23 @@ void carryOutCommand(Object *u, const RA3UIData::Command &rc, Object *target, co
 		}
 		else if (ai)
 			ai->aiEvacuate(FALSE, CMD_FROM_SCRIPT);
-		else if (ContainModuleInterface *contain = u->getContain())
+		else if (ContainModuleInterface *contain = !scriptCommandsOn() || u->isKindOf(KINDOF_STRUCTURE) ? u->getContain() : nullptr)
 			contain->orderAllPassengersToExit(CMD_FROM_SCRIPT, FALSE);
 	}
 	else if (rc.type == "GARRISON_BUILDING" || rc.type == "CAPTURE_BUILDING")
 	{
 		if (ai && target)
 			ai->aiEnter(target, CMD_FROM_SCRIPT);
+	}
+	else if (rc.type == "ATTACK_MOVE")		// (5724D0: command 15)
+	{
+		if (ai && place && scriptCommandsOn())
+			ai->aiAttackMoveToPosition(place, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+	}
+	else if (rc.type == "COLLECT")		// (71B540: command 62)
+	{
+		if (ai && target && scriptCommandsOn())
+			RA3Collect::send(u, target, CMD_FROM_SCRIPT);
 	}
 	else if (rc.type == "STOP")
 	{
@@ -686,8 +712,8 @@ void carryOutCommand(Object *u, const RA3UIData::Command &rc, Object *target, co
 	else if (rc.type == "OBJECT_UPGRADE" || rc.type == "PLAYER_UPGRADE")
 	{
 		const RA3UpgradeTemplate *upgrade = resolveUpgradeTemplate(rc.upgrade.c_str());
-		RA3ProductionUpdate *production = RA3ProductionUpdate::of(u);
-		if (upgrade && production)
+		RA3ProductionUpdate *production = RA3ProductionUpdate::upgradeQueueOf(u);
+		if (upgrade && production && (!scriptCommandsOn() || mayResearch(u, upgrade)))
 			production->queueRA3Upgrade(upgrade);
 	}
 }
@@ -3116,7 +3142,7 @@ void opNoRedAlertBonus(const RA3ScriptAction *a)
 
 // ---- who kills whom
 
-/// what a script asks to be counted: the types, and whose they are
+/// (0x59AB90, 0x592830) what a script asks to be counted: the types, and whose they are: each of the players the names mean
 KillRecordRule killRuleOf(const RA3ScriptAction *a, Bool &known)
 {
 	const Player *killer = resolvePlayer(actStr(a, 1)), *victim = resolvePlayer(actStr(a, 3));
@@ -3125,12 +3151,23 @@ KillRecordRule killRuleOf(const RA3ScriptAction *a, Bool &known)
 	rule.victimTemplateNorm = RA3Tutorial::normalizeName(actStr(a, 2).str());
 	rule.killerPlayerIndex = killer != nullptr ? killer->getPlayerIndex() : -1;
 	rule.victimPlayerIndex = victim != nullptr ? victim->getPlayerIndex() : -1;
-	known = killer != nullptr && victim != nullptr;
+	for (const Player *p : playersOf(a, 1))
+		rule.killers |= p->getPlayerMask();
+	for (const Player *p : playersOf(a, 3))
+		rule.victims |= p->getPlayerMask();
+	known = severalKillPlayers() ? rule.killers != 0 && rule.victims != 0 : killer != nullptr && victim != nullptr;
 	return rule;
 }
 
 const KillRecordRule *sameKillRule(const KillRecordRule &rule)
 {
+	if (severalKillPlayers())
+	{
+		for (const KillRecordRule &has : state().killRules)
+			if (has.meets(rule))
+				return &has;
+		return nullptr;
+	}
 	for (const KillRecordRule &has : state().killRules)
 		if (has.killerPlayerIndex == rule.killerPlayerIndex && has.victimPlayerIndex == rule.victimPlayerIndex
 			&& has.killerTemplateNorm == rule.killerTemplateNorm && has.victimTemplateNorm == rule.victimTemplateNorm)
@@ -3557,6 +3594,13 @@ void opBasePower(const RA3ScriptAction *a)
 		Int &has = state().playerBasePower[p->getPlayerIndex()];
 		if (p->getEnergy() == nullptr || (namedOrdersOn() && has == wanted))
 			continue;
+		// (0x84C6D0, 0x8490B0, E1) what is new of it in one step: no moment without the old one. GGC_RA3_BASE_POWER_ONCE_OLD=1: off, then on
+		if (Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BASE_POWER_ONCE_OLD")))
+		{
+			p->getEnergy()->adjustPower(std::abs(wanted - has), wanted > has);
+			has = wanted;
+			continue;
+		}
 		if (has != 0)
 			p->getEnergy()->adjustPower(has, FALSE);
 		if (wanted != 0)
@@ -3565,7 +3609,26 @@ void opBasePower(const RA3ScriptAction *a)
 	}
 }
 
-/// 0x584FA0, 0x841D40, 0x84D670: a power is on one of the player's two lists, or on none. A word that is none of the three does nothing
+/** (0x871100, 0x6EC8C0, E2) every module of that power hears the word: not available holds its clock once more, available lets go once, one that
+	* starts held too. The original does not ask whose module it is, so those of the other players hear it as well */
+void tellPowerModules(const std::string &power, Bool held)
+{
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (obj->getControllingPlayer() == nullptr)
+			continue;
+		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		{
+			RA3SpecialPowerModule *module = RA3SpecialPowerModule::fromBehavior(*m);
+			const RA3SpecialPowerTemplate *of = module != nullptr ? module->getSpecialPowerTemplate() : nullptr;
+			if (of != nullptr && RA3Tutorial::normalizeName(of->getName().str()) == power)
+				module->pauseCountdown(held);
+		}
+	}
+}
+
+/// 0x584FA0, 0x841D40, 0x84D670: a power is on one of the player's two lists, or on none. A word that is none of the three does nothing.
+/// GGC_RA3_POWER_WORD_HOLD_OLD=1: its modules hear nothing of it
 void opPowerAvailability(const RA3ScriptAction *a)
 {
 	static const struct { const char *word; Int code; } s_words[] = {
@@ -3574,7 +3637,11 @@ void opPowerAvailability(const RA3ScriptAction *a)
 	for (const auto &known : s_words)
 		if (actStr(a, 2).compareNoCase(known.word) == 0 || (!namedOrdersOn() && known.code == POWER_AVAIL_AVAILABLE))
 			for (const Player *p : playersOf(a, 0))
+			{
 				state().specialPowerAvail[p->getPlayerIndex()][power] = known.code;
+				if (Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_POWER_WORD_HOLD_OLD")))
+					tellPowerModules(power, known.code != POWER_AVAIL_AVAILABLE);
+			}
 }
 
 /// 0x59AAE0, 0x5994B0, 0x779A70, 0x75DD90: a list is there from its first name on, and gone with its last

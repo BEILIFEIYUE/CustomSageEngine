@@ -108,6 +108,10 @@ class RA3Eva : public Eva
 			for (std::map<AsciiString, RA3EvaCheckInfo *>::iterator e = m_ra3Events.begin(); e != m_ra3Events.end(); ++e)
 				e->second->m_waitsFor = -1.0f;
 		}
+		/// (56DA00, E1) a line about who is out, who won or lost
+		void playRA3End(const char *event);
+		/// (5586B0, 580F30, 56D8D0: the victory conditions' +205) the last of those said or dropped, nothing more is said
+		void quietAfterEnd() { m_ra3QuietAfterEnd = TRUE; }
 		void comesInSight(const Drawable *draw);		///< 538540: what the fog or the shroud hid till now
 		void markRA3Sighted(ObjectID id) { m_ra3Sighted.insert(id); }
 
@@ -141,6 +145,9 @@ class RA3Eva : public Eva
 			Coord3D place;
 		};
 		std::multimap<UnsignedInt, Later> m_ra3Later;		///< asked for, with a TimeToWaitBeforePlaying: by the frame it is over
+		std::set<AsciiString> m_ra3EndLines;						///< (the victory conditions' +208) the lines about the end asked for
+		Bool m_ra3QuietAfterEnd = FALSE;
+		Bool endLineWaits() const;
 		UnsignedInt m_ra3Asked = 0;											///< how many were asked for
 		UnsignedInt m_ra3ClockFrame = 0;								///< the frame the clocks stand at
 		// OpenCNC (Red Alert 3, R6.10 (3)): what the local player has been told he sees and can build: the enemy objects he

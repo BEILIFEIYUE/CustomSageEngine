@@ -61,6 +61,7 @@
 #include "Common/RA3CampaignData5.h"
 #include "Common/Radar.h"
 #include "GameLogic/GhostObject.h"
+#include "GameLogic/RA3Bridge.h"
 #include "Common/Recorder.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -1208,7 +1209,7 @@ int gCommands(lua_State *L)
 			{
 				const AsciiString &qt = RA3GameObjectTemplate::of(t).getQueueType();
 				if (qt == "MAIN_STRUCTURE" || qt == "OTHER_STRUCTURE")
-					if (const ProductionUpdateInterface *pu = o->getProductionUpdateInterface())
+					for (const RA3ProductionUpdate *pu : RA3ProductionUpdate::queuesOf(o))
 						for (const ProductionEntry *pe = pu->firstProduction(); pe; pe = pu->nextProduction(pe))
 							if ((pe->getProductionType() == PRODUCTION_UNIT && pe->getProductionObject() && RA3GameObjectTemplate::of(pe->getProductionObject()).getQueueType() == qt) ||
 							    (pe->getProductionType() == PRODUCTION_UPGRADE && qt == "MAIN_STRUCTURE"))
@@ -1243,7 +1244,7 @@ int gCommands(lua_State *L)
 								break;
 							}
 					if (!why)
-						if (const ProductionUpdateInterface *pu = o->getProductionUpdateInterface())
+						for (const RA3ProductionUpdate *pu : RA3ProductionUpdate::queuesOf(o))
 							for (const ProductionEntry *pe = pu->firstProduction(); pe; pe = pu->nextProduction(pe))
 								if ((pe->getProductionType() == PRODUCTION_UNIT && pe->getProductionObject() && RA3GameObjectTemplate::of(pe->getProductionObject()).getQueueType() == qt) ||
 								    (pe->getProductionType() == PRODUCTION_UPGRADE && qt == "MAIN_STRUCTURE"))
@@ -1267,7 +1268,7 @@ int gCommands(lua_State *L)
 			// upgrade's only), and the button was grey for the rest of the game; and what it needs (allows: a
 			// refinery), grey before. GGC_RA3_UPGRADE_BUTTON_OLD=1: as before
 			static const bool buttonOld = getenv("GGC_RA3_UPGRADE_BUTTON_OLD") && getenv("GGC_RA3_UPGRADE_BUTTON_OLD")[0] == '1';
-			const RA3ProductionUpdate *ra3Pu = RA3ProductionUpdate::of(o);
+			const RA3ProductionUpdate *ra3Pu = RA3ProductionUpdate::upgradeQueueOf(o);
 			const Bool researching = buttonOld || u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER ? (owner && RA3Player::of(owner)->hasRA3UpgradeInProduction(u))
 			                                                                                     : (ra3Pu && ra3Pu->isRA3UpgradeInQueue(u));
 			why = had ? "already had" : !RA3ObjectExtension::canProduceUpgrade(o, u) ? "no button for it"
@@ -1409,7 +1410,8 @@ int gQueue(lua_State *L)
 	if (!pu)
 		return 1;
 	lua_Integer n = 0;
-	for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
+	for (const RA3ProductionUpdate *each : RA3ProductionUpdate::queuesOf(o))
+	for (const ProductionEntry *e = each->firstProduction(); e; e = each->nextProduction(e))
 	{
 		const bool unit = e->getProductionType() == PRODUCTION_UNIT;
 		const RA3UpgradeTemplate *ra3Upg = unit ? nullptr : RA3ProductionUpdate::getEntryRA3Upgrade(e);
@@ -4240,6 +4242,20 @@ Coord3D ground(lua_Number x, lua_Number y)
 	return c;
 }
 
+/// where an order goes to: on a bridge's deck, when one is over the place (the original's orders on a deck carry its height, t38d, E3). (Only the
+/// place on the map comes from the pointer: one that points at the ground under a deck gets the deck.) GGC_RA3_UI_DECK_OLD=1: always the ground
+Coord3D orderPlace(lua_Number x, lua_Number y)
+{
+	Coord3D c = ground(x, y);
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UI_DECK_OLD");
+	if (TheTerrainLogic == nullptr || Sage::tiberiumGame() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+		return c;
+	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext())
+		if (RA3Bridge::of(b) != nullptr && b->peekBridgeInfo()->curDamageState != BODY_RUBBLE && b->isPointOnBridge(&c))
+			c.z = std::max(c.z, b->getBridgeHeight(&c, nullptr));
+	return c;
+}
+
 
 int cPlace(lua_State *L)
 {
@@ -6066,7 +6082,7 @@ int cPower(lua_State *L)
 		return fail(L, "no such power");
 	if (lua_type(L, 3) == LUA_TNUMBER && lua_type(L, 4) == LUA_TNUMBER)
 	{
-		const Coord3D at = ground(lua_tonumber(L, 3), lua_tonumber(L, 4));
+		const Coord3D at = orderPlace(lua_tonumber(L, 3), lua_tonumber(L, 4));
 		const Real angle = lua_isnoneornil(L, 5) ? INVALID_ANGLE : static_cast<Real>(luaL_checknumber(L, 5) / DEGREES);
 		// OpenCNC (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14 / T24-9, E1 + E3: one command with every
 		// point) game.power(source, power, x, y, degrees | nil, { {x, y}, ... }): the places picked after the first
@@ -6082,7 +6098,7 @@ int cPower(lua_State *L)
 				}
 				lua_rawgeti(L, -1, 1);
 				lua_rawgeti(L, -2, 2);
-				more.push_back(ground(lua_tonumber(L, -2), lua_tonumber(L, -1)));
+				more.push_back(orderPlace(lua_tonumber(L, -2), lua_tonumber(L, -1)));
 				lua_pop(L, 3);
 			}
 		RA3Commands::postPower(source, sp, &at, nullptr, angle, more.empty() ? nullptr : &more);
@@ -6125,7 +6141,7 @@ int cCancelPower(lua_State *L)
 int cRally(lua_State *L)
 {
 	NEED_OBJECT(o, 1);
-	RA3Commands::postRallyPoint(o, ground(luaL_checknumber(L, 2), luaL_checknumber(L, 3)));
+	RA3Commands::postRallyPoint(o, orderPlace(luaL_checknumber(L, 2), luaL_checknumber(L, 3)));
 	return posted(L);
 }
 
@@ -6168,13 +6184,13 @@ int cSelect(lua_State *L)
 
 int cMove(lua_State *L)
 {
-	RA3Commands::postMoveTo(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	RA3Commands::postMoveTo(orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
 	return posted(L);
 }
 
 int cAttackMove(lua_State *L)
 {
-	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	const Coord3D dest = orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
 	RA3Commands::postAttackMoveTo(dest);
 	if (RA3InGameUI::cursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
 	{
@@ -6209,7 +6225,7 @@ int cForceAttack(lua_State *L)
 
 int cForceAttackGround(lua_State *L)
 {
-	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	const Coord3D dest = orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
 	RA3Commands::postForceAttackGround(dest);
 	if (RA3InGameUI::cursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
 		pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_FORCE_ATTACK_GROUND);
@@ -6218,7 +6234,7 @@ int cForceAttackGround(lua_State *L)
 
 int cForceMove(lua_State *L)
 {
-	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	const Coord3D dest = orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
 	RA3Commands::postForceMoveTo(dest);
 	if (RA3InGameUI::cursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
 	{
@@ -6231,13 +6247,13 @@ int cForceMove(lua_State *L)
 
 int cAddWaypoint(lua_State *L)
 {
-	RA3Commands::postAddWaypoint(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	RA3Commands::postAddWaypoint(orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
 	return posted(L);
 }
 
 int cReverseMove(lua_State *L)
 {
-	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	const Coord3D dest = orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
 	RA3Commands::postReverseMoveTo(dest);
 	if (RA3InGameUI::cursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
 	{

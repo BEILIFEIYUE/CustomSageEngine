@@ -718,6 +718,17 @@ static void countQueued( Object *obj, void *userData )
 		q->n += queuedAt( obj, q->what );
 }
 
+Bool RA3Player::hasAllOfType( const ThingTemplate *what ) const
+{
+	const Int most = maxSimultaneousOn() ? (Int)RA3GameObjectTemplate::of( what ).getMaxSimultaneousOfType() : 0;
+	if (most == 0)
+		return FALSE;
+	Int have = 0;
+	KindCounts k = { 1, &what, &have, livesAndIsNoClone };
+	forUnitsAndBuildings( countKinds, &k );
+	return have >= most;
+}
+
 //=============================================================================
 /** (549740, E1) MaxSimultaneousOfType (0: any number): those he has, the ones being built too, and when they are not enough yet, those
 	* in his production queues with them. Each template by itself; there is no key that joins several */

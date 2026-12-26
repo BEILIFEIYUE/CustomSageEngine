@@ -31,6 +31,7 @@
 #include "Common/MessageStream.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
+#include "Common/SageGame.h"
 #include "Common/Recorder.h"
 
 #include "GameClient/ControlBar.h"
@@ -568,6 +569,35 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std:
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (523 in 4F23E0; 708610, 71F710; E1) MSG_EXIT: who goes out, and of what (a message without that: of the one selected). His own, and only one who
+	* is in it. When he is not there any more, the first of those inside goes instead, told as
+	* by a script (source 1), stopped or not. No weapon lock is let go for it.
+	* GGC_RA3_EXIT_ONE_OLD=1: Zero Hour's onExit. TRUE: done here */
+static Bool letOneOut( const GameMessage &msg, const Player &player, const std::vector<ObjectID> &selected )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_EXIT_ONE_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || msg.getArgumentCount() < 1)
+		return FALSE;
+	const Bool named = msg.getArgumentCount() >= 2;
+	if (!named && selected.size() != 1)
+		return TRUE;
+	Object *holder = TheGameLogic->findObjectByID( named ? msg.getArgument( 1 )->objectID : selected.front() );
+	const ContainModuleInterface *contain = holder != nullptr ? holder->getContain() : nullptr;
+	const ContainedItemsList *inside = contain != nullptr ? contain->getContainedItemsList() : nullptr;
+	if (inside == nullptr || inside->empty())
+		return TRUE;
+	Object *leaver = TheGameLogic->findObjectByID( msg.getArgument( 0 )->objectID );
+	const Bool gone = leaver == nullptr;
+	if (gone)
+		leaver = inside->front();
+	else if (leaver->getControllingPlayer() != &player || std::find( inside->begin(), inside->end(), leaver ) == inside->end())
+		return TRUE;
+	if (AIUpdateInterface *ai = leaver->getAI())
+		ai->aiExit( holder, gone ? CMD_FROM_SCRIPT : CMD_FROM_PLAYER );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Player *player, AIGroupPtr &group )
 {
 	if (refusedPlace(type, msg, player))
@@ -598,6 +628,8 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 			RA3Commands::execute(msg, player);
 			break;
 		}
+		case GameMessage::MSG_EXIT:
+			return letOneOut( *msg, *player, ids );
 		case GameMessage::MSG_RA3_SIGNAL:
 		case GameMessage::MSG_RA3_SIGNAL_REMOVE:
 		case GameMessage::MSG_RA3_SIGNAL_TEXT:

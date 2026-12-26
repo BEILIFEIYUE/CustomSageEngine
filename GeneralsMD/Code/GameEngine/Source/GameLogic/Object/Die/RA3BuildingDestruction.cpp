@@ -19,6 +19,8 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3BuildingDestruction.h"
+#include "GameLogic/Module/RA3BuildingBehavior.h"
+#include <algorithm>
 #include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameClient/InGameUI.h"
 #include "Common/LogicSwitch.h"
@@ -433,6 +435,7 @@ void RA3BuildingDestruction::breakPiece( Int index )
 				RA3DrawableExtension::s_destructionVisual(draw, d->m_debrisDraw, d->m_fillerMesh.str(), FALSE, TRUE);
 		}
 	}
+	RA3BuildingBehavior::setLightsOut(obj, TRUE);		// (6E1C40 -> 6E1700, E1)
 	if (now < m_nextDebrisFrame)
 	{
 		if (logDestruction())
@@ -520,6 +523,8 @@ void RA3BuildingDestruction::onHealing( DamageInfo *damageInfo )
 		if (debris && !debris->isEffectivelyDead())
 			debris->kill();
 		p.debris = INVALID_ID;
+		if (std::none_of(m_pieces.begin(), m_pieces.end(), [this](const Piece &q) { return q.health < m_pieceHealth; }))
+			RA3BuildingBehavior::setLightsOut(getObject(), FALSE);		// (7A0810 -> 6D4250 -> 6E1C40, E1)
 		if (logDestruction())
 			fprintf(stderr, "[ra3destruction] f=%u %s id=%u piece %d full again (debris %u%s)\n", TheGameLogic->getFrame(),
 			        obj->getTemplate()->getName().str(), (unsigned)obj->getID(), i, (unsigned)had, debris ? " killed" : "");

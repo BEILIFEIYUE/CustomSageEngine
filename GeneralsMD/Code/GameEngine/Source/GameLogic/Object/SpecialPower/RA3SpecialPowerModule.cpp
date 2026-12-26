@@ -68,6 +68,7 @@
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3ShapeTest.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3Visibility.h"
@@ -935,6 +936,14 @@ Bool RA3SpecialPowerModule::ra3CanUse( const Coord3D *at ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (83FA00, E1) it has the power, it is ready, it may be used there (7204C0), and its own statuses let it (PreventConditions, RequiredConditions) */
+Bool RA3SpecialPowerModule::usableAt( const Object *user, const RA3SpecialPowerTemplate *sp, const Coord3D *at, Real angle )
+{
+	const RA3SpecialPowerModule *spm = user != nullptr && sp != nullptr ? RA3ObjectExtension::specialPowerModule( user, sp ) : nullptr;
+	return spm != nullptr && spm->isReady() && spm->ra3CanUse( at ) && spm->ra3UpdateAllows( at, angle ) && sp->ra3UserAllows( user );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (7176C0 with 83FA00) an order for one of its powers: a disabled one takes none; ready, what it needs, its object's statuses (PreventConditions,
 	* RequiredConditions), unless it is not to be asked. Then at the object, the place or nowhere */
 Bool RA3SpecialPowerModule::order( Object *user, const RA3SpecialPowerTemplate *sp, Object *target, const Coord3D *at, Real angle, UnsignedInt options, Bool unasked )
@@ -942,7 +951,7 @@ Bool RA3SpecialPowerModule::order( Object *user, const RA3SpecialPowerTemplate *
 	RA3SpecialPowerModule *spm = user != nullptr && sp != nullptr ? RA3ObjectExtension::specialPowerModule( user, sp ) : nullptr;
 	if( spm == nullptr || spm->ra3PausesFor( user->getDisabledFlags() ) )
 		return FALSE;
-	if( !unasked && !( spm->isReady() && spm->ra3CanUse( at ) && spm->ra3UpdateAllows( at, angle ) && sp->ra3UserAllows( user ) ) )
+	if( !unasked && !usableAt( user, sp, at, angle ) )
 		return FALSE;
 	if( target != nullptr )
 		spm->doSpecialPowerAtObject( target, options );
@@ -1058,6 +1067,8 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 	const Bool filterOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_OBJFILTER_OLD" ) );
 	const Bool castOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_CASTLIMIT_OLD" ) );
 	const Bool cmdOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_CMDCHECK_OLD" ) );
+	const Bool shapeOn = !Sage::tiberiumGame() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_FORBIDDEN_SHAPE_OLD" ) );
+	const Bool deckOn = !Sage::tiberiumGame() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_WATER_DECK_OLD" ) );
 	const Int tt = sp->getRA3TargetType();
 	const char *no = nullptr;
 	auto dependency = [&]() -> const char *
@@ -1158,8 +1169,20 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 			if( !found )
 				return refuse( "nothing there its ObjectFilter takes (NEEDS_OBJECT_FILTER; SPT-5)" );
 		}
-		if( terrainOn && !sp->ra3WaterOK() && TheTerrainLogic != nullptr &&
-			ra3AnyInCircle( *loc, r, r / 5.0f > 2.0f ? r / 5.0f : 2.0f, []( Real x, Real y ) -> Bool { return TheTerrainLogic->isUnderwater( x, y ); } ) )
+		// (6EBF70, 6904B0, E1) the cell on the layer each point is on: a bridge's deck is no water. GGC_RA3_SP_WATER_DECK_OLD=1: the ground's height alone
+		const RA3Pathfinder *waterGrid = deckOn ? RA3Pathfinder::get() : nullptr;
+		if( waterGrid != nullptr && !waterGrid->ra3Spot20Cells() )
+			waterGrid = nullptr;
+		const auto isWater = [&]( Real x, Real y ) -> Bool
+		{
+			if( waterGrid == nullptr )
+				return TheTerrainLogic->isUnderwater( x, y );
+			Coord3D c;
+			c.set( x, y, loc->z );
+			const Int type = waterGrid->ra3TypeAt( waterGrid->ra3LayerOfPoint( c ), c );
+			return type == 1 || type == 7;
+		};
+		if( terrainOn && !sp->ra3WaterOK() && TheTerrainLogic != nullptr && ra3AnyInCircle( *loc, r, r / 5.0f > 2.0f ? r / 5.0f : 2.0f, isWater ) )
 			return refuse( "water there (WATER_OK not set; SPT-3)" );
 		if( castOn && sp->ra3HasCastRange() )
 		{
@@ -1172,10 +1195,14 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 		}
 		if( forbiddenOn && sp->getRA3ForbiddenObjectFilter() != nullptr && ThePartitionManager != nullptr )
 		{
-			SimpleObjectIterator *it = ThePartitionManager->iterateObjectsInRange( loc, sp->getRA3ForbiddenObjectRange(), FROM_CENTER_2D );
+			// (6EC2A0, 9970F0's test 4, E1) any part of it within the range, not its middle, whoever it is. GGC_RA3_SP_FORBIDDEN_SHAPE_OLD=1: its middle, and
+			// not the user
+			const Real range = sp->getRA3ForbiddenObjectRange();
+			SimpleObjectIterator *it = ThePartitionManager->iterateObjectsInRange( loc, range, shapeOn ? FROM_BOUNDINGSPHERE_2D : FROM_CENTER_2D );
 			MemoryPoolObjectHolder hold( it );
 			for( Object *o = it->first(); o != nullptr; o = it->next() )
-				if( o != user && !o->isEffectivelyDead() && sp->getRA3ForbiddenObjectFilter()->matches( o, user ) )
+				if( ( shapeOn ? RA3ShapeTest::extentsTest( o, *loc, range ) : o != user ) && !o->isEffectivelyDead() &&
+					sp->getRA3ForbiddenObjectFilter()->matches( o, user ) )
 				{
 					snprintf( s_why, sizeof( s_why ), "a forbidden object there: %s %u (NO_FORBIDDEN_OBJECTS; SPT-4)", o->getTemplate()->getName().str(),
 							  (unsigned)o->getID() );
@@ -1270,6 +1297,8 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 			return refuse( "a forbidden object (NO_FORBIDDEN_OBJECTS; SPT-4)" );
 		if( filterOn && !modelStatesAllow( target ) )
 			return refuse( "in a model state not allowed (NO_FORBIDDEN_MODEL_STATES; SPT-5)" );
+		if( shapeOn && !sp->ra3TargetAllows( target ) )
+			return refuse( "not in the statuses asked of it (6EC6D0: TARGET_NEEDS_OBJECT_STATUS)" );
 		if( ( no = dependency() ) != nullptr || ( no = phase() ) != nullptr )
 			return refuse( no );
 		if( stateOn && RA3WeaponStatuses::isOn( target, "OUT_OF_PHASE" ) )

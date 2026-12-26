@@ -29,11 +29,13 @@
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Visibility.h"
 
@@ -70,9 +72,14 @@ Bool looksHarmless(const Object *obj, const Player *player)
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
-/// 6FB820 (E1): what hides does not matter to it, nor to its own looking for targets. Not here: its +0x380's +0x38 at 1 (not known)
+/// 6FB820 (E1): what hides does not matter to it, nor to its own looking for targets: among others to one in the AGGRESSIVE stance (its StancesBehavior,
+/// as 717540 asks it). GGC_RA3_AGGRESSIVE_SEES_OLD=1: the stance is not asked
 Bool RA3Visibility::ignoresStealth(const Object *obj)
 {
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	if (ai != nullptr && ai->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE && !Sage::tiberiumGame() &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AGGRESSIVE_SEES_OLD")))
+		return TRUE;
 	const Drawable *draw = obj->getDrawable();
 	return obj->testStatus(OBJECT_STATUS_IGNORING_STEALTH) || RA3WeaponStatuses::isOn(obj, "INSIDE_GARRISON") ||
 		RA3WeaponStatuses::isOn(obj, "CAN_ATTACK_WHILE_STEALTHED") ||

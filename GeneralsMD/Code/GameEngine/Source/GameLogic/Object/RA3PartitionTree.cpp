@@ -30,6 +30,7 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3PartitionTree.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 /// the cell of a place in cells from the edge, those outside in the cells at the edge
@@ -497,9 +498,11 @@ void heapSortFound( Found *first, Found *last, const Before &before )
 	}
 }
 
-/// 995A50
+/// 995A50 (E1): what is left too long when the depth is used up is sorted as a heap; what became short by the last step is not.
+/// GGC_RA3_SORT_DEEP_OLD=1: that too
 void quickSortFound( Found *first, Found *last, Int depth, const Before &before )
 {
+	const Int given = depth;
 	while( last - first > RUN && depth > 0 )
 	{
 		const Found &middle = first[(last - first) / 2], &end = last[-1];
@@ -535,7 +538,7 @@ void quickSortFound( Found *first, Found *last, Int depth, const Before &before 
 		quickSortFound( low, last, depth, before );
 		last = low;
 	}
-	if( depth == 0 )
+	if( depth == 0 && ( given == 0 || last - first > RUN || Sage::tiberiumGame() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SORT_DEEP_OLD") ) ) )
 		heapSortFound( first, last, before );
 }
 

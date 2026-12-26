@@ -260,7 +260,7 @@ public:
 	/// (6E8950, E1; a transport's: 708940) whether it lets anyone out where it is now
 	virtual Bool canLetOut() const;
 	static Bool exitOn();		///< GGC_RA3_CONTAIN_EXIT_OLD: who may go out, and by whose order
-	/// (7E2930, 6FEFC0) USER_PARALYZED: what a freeze or the player's own switch does to it
+	/// (7673A0, 6E84E0, 6E8CC0 each ask bit 1 of +620, BDF990: E1 + E2) USER_PARALYZED: what a freeze or the player's own switch does to it
 	static void placeAt( Object *obj, const Coord3D &at );
 	static Bool isParalyzed( const Object *obj );
 

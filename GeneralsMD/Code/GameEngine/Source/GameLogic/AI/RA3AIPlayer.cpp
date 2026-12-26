@@ -513,6 +513,12 @@ void RA3AIPlayer::onProductionLeft( Object *factory, const AsciiString &queueTyp
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::yardPaysByAccount()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_YARD_PAID_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
 void RA3AIPlayer::notePayment( Player *by, const ThingTemplate *what, Bool upgrade, UnsignedInt amount )
 {
 	if (RA3AIPlayer *ai = of(by))
@@ -2258,13 +2264,14 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* 16: its miners' refineries
 	* 15: its teams' transports
 	* 14: the target slots and the tactics as in 1.12 (RA3AITactics.cpp; only written with them)
+	* 18: the beams of its magnetic satellites
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
 	const Bool wantV9 = xfer->getXferMode() == XFER_LOAD ||
 		(RA3AI::campaignSkirmishAINew() && (m_campaignMode || m_ra3ScriptedEnemyOverride || !m_scriptedBases.empty() ||
 		                                    m_useRebuildSystem || m_strategicDirective != DIR_NORMAL || m_hasBeacon));
-	const XferVersion currentVersion = (XferVersion)(xfer->getXferMode() == XFER_LOAD || tacticsAsOriginal() ? 17 : m_build ? 13 : !m_captured.empty() ? 12 : !m_scriptedBaseOf.empty() ? 11 : !m_scriptHunts.empty() ? 10 : wantV9 ? 9 : (RA3Pathfinder::ra3Rules4Game() ? 8 : 7));
+	const XferVersion currentVersion = (XferVersion)(xfer->getXferMode() == XFER_LOAD || tacticsAsOriginal() ? 18 : m_build ? 13 : !m_captured.empty() ? 12 : !m_scriptedBaseOf.empty() ? 11 : !m_scriptHunts.empty() ? 10 : wantV9 ? 9 : (RA3Pathfinder::ra3Rules4Game() ? 8 : 7));
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -2561,6 +2568,10 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 			for (Team &t : op.teams)
 				xfer->xferBool(&t.asked);
 	}
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_updatables.clear();
+	if (version >= 18)
+		xferUpdatables(xfer);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2710,6 +2721,9 @@ Bool RA3AIPlayer::isUnitRecruitable( const Object *unit ) const
 {
 	if (!unit)
 		return FALSE;
+	// (8B0550, E1: no word of a mission in it) in a skirmish too only those of the AI's own team. GGC_RA3_AI_RECRUIT_TEAM_OLD=1: all
+	if (!m_campaignMode && m_player && Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_RECRUIT_TEAM_OLD")))
+		return unit->getTeam() == m_player->getDefaultTeam();
 	if (!m_campaignMode || !RA3AI::campaignSkirmishAINew())
 		return TRUE;
 	// (8B0550 with A81660: the unit's team has the mark at +36, E1; 84E7E4: a team is made without, 854FDC: the AI's own with, E2)
@@ -3551,10 +3565,19 @@ void RA3AIPlayer::updateMonitorStatus()
 		m_monitor = ON_GUARD;
 }
 
+/** 8A0940 (E1): the beacon of the order before (DIR_HELP has none) is taken from each human whose partner he is; he says what belongs to the
+	* new order's beginning, whichever it is (923A20 looks it up); what he is doing is looked at at once (+2300), and nothing else is hurried.
+	* GGC_RA3_COOP_BEACON_GONE_OLD=1: the scripts go on counting that beacon. GGC_RA3_COOP_NORMAL_SAID_OLD=1: nothing said for DIR_NORMAL.
+	* GGC_RA3_COOP_NO_HURRY_OLD=1: his states and his strategy are looked at at once instead */
 void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Coord3D *pos, ObjectID targetId )
 {
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
+	if (m_strategicDirective != DIR_NORMAL && m_strategicDirective != DIR_HELP && ThePlayerList &&
+	    RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_BEACON_GONE_OLD")))
+		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+			if (RA3Scripts::coopPartnerOf(ThePlayerList->getNthPlayer(i)) == this)
+				RA3Scripts::forgetBeacon(ThePlayerList->getNthPlayer(i));
 	if (directive <= DIR_NORMAL || directive > DIR_HELP)
 	{
 		m_strategicDirective = DIR_NORMAL;
@@ -3562,6 +3585,8 @@ void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Co
 		m_beaconType = BEACON_INVALID;
 		m_beaconTarget = INVALID_ID;
 		m_coopClearSince = 0;
+		if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_NORMAL_SAID_OLD")))
+			sayOfDirective(DIRECTIVE_BEGIN);
 	}
 	else
 	{
@@ -3580,6 +3605,11 @@ void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Co
 	if (TheGameLogic)
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
+		if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_NO_HURRY_OLD")))
+		{
+			m_nextMonitor = now;
+			return;
+		}
 		m_nextStates = now;
 		m_nextStrategy = now;
 	}

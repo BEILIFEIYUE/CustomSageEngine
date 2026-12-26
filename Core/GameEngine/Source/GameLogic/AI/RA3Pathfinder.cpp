@@ -2410,6 +2410,12 @@ Bool RA3Pathfinder::ra3AIReachNew() { return ra3Rules4Game() && !ra3PinchEnv( GG
 //-------------------------------------------------------------------------------------------------
 Bool RA3Pathfinder::ra3GZQuick2New() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_GZ_QUICK2_OLD") ); }
 
+Bool RA3Pathfinder::ra3OpenGroundAt( const Coord3D &p ) const
+{
+	const RA3Cell *cell = p.x < 0.0f || p.y < 0.0f ? nullptr : ra3Cell( ra3CellOf( p.x, TRUE ), ra3CellOf( p.y, TRUE ) );
+	return cell != nullptr && cell->type == 0;
+}
+
 Bool RA3Pathfinder::ra3NearestStand20( LocomotorSurfaceTypeMask surfaces, UnsignedInt mask, const Coord3D &p, Real radius,
 	Coord3D &out ) const
 {

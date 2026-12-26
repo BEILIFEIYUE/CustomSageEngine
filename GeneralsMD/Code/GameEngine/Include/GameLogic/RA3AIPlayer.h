@@ -146,6 +146,7 @@ public:
 	virtual void onProductionLeft( Object *factory, const AsciiString &queueType ) override;
 
 	// what its builder (RA3AIBuild) goes by, for whichever computer player it is about; nothing for the others
+	static Bool yardPaysByAccount();		///< GGC_RA3_AI_YARD_PAID_OLD unset
 	static void notePayment( Player *by, const ThingTemplate *what, Bool upgrade, UnsignedInt amount );	///< (8878E0) for what he is making
 	static void notePowerPayment( Player *by, UnsignedInt amount );
 	static void noteKill( const Object *killer, const Object *victim );			///< (857890, 84DF90) killer: nullptr when it is no one's kill
@@ -762,13 +763,15 @@ private:
 	Real threatAt( const Coord3D &at, Int sort ) const;
 	/// (89CC40) whom a threat of that sort is held against: its first aircraft; one of its ships and one that is submerged
 	void threatened( Int sort, Object *&first, Object *&second ) const;
-	Object *nearestEnemy( const Coord3D &at, Real within, const Object *viewer, Bool noWalls = FALSE ) const;
+	Object *nearestEnemy( const Coord3D &at, Real within, const Object *viewer, Bool noWalls = FALSE, const Object *but = nullptr ) const;
 	Int drawState();
 	void giveSlot( TargetSlot &slot, Int stateIndex, const Operation *by = nullptr );
 	/// (state +32) its targets are places for what its team unpacks: no slot is given to it, its tactic takes one when the team is there
 	Bool needsTeam( const RA3AI::StateDef &state ) const;
 	Bool takeSlot( size_t i );					///< (8BE330) the first stale one no tactic holds; FALSE: none, or there is no place
 	Object *unpackerOf( const Operation &op ) const;
+	Bool expandersIdle( const Operation &op ) const;		///< (8AE090) its first two teams' micromanagers are at nothing
+	void escortUnpacker( const Operation &op, const Object *unit, Bool all ) const;
 	std::vector<Int> m_drawnInVain;				///< (not saved) by strategic state: how often one that needsTeam was drawn for a slot
 	Bool stateOut( Int state ) const;
 	void startTactic( Int state, Int tactic, Int slot );
@@ -1097,6 +1100,7 @@ private:
 		ObjectID controlled;
 		Bool stays = FALSE;		///< (87FDD0) its time ran out to the very frame: it waits for ever
 	};
+	void xferUpdatables( Xfer *xfer );
 	std::vector<Updatable> m_updatables;
 	std::vector<std::pair<const RA3PlayerTech *, Real>> m_protocols;	///< (R8.8) its PowerChoices: the PlayerTechs, their weights (found again)
 	Bool m_protocolsFound;

@@ -1491,7 +1491,11 @@ namespace RA3BuildGrid
 static void collectAreas(Object *obj, void *userData)
 {
 	const RA3ProjectedBuildabilityInfo *info = RA3ProjectedBuildabilityInfo::of(obj->getTemplate());
-	if (info == nullptr || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+	if (info == nullptr)
+		return;
+	// (4E7950 reads the grid that 4F6490 and 4F6880 fill, E1) GGC_RA3_COUNT_ROOM_OLD=1: any building that lives and is finished
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COUNT_ROOM_OLD")) ? !givesRoom(obj)
+			: obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;
 	const Real tx = translation();
 	for (const RA3ProjectedBuildabilityInfo::Area &a : info->m_areas)

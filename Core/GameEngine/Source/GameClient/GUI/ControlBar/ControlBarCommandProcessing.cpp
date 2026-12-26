@@ -33,10 +33,12 @@
 
 #include "Common/BuildAssistant.h"
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Money.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Science.h"
+#include "Common/SageGame.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
@@ -714,6 +716,10 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 			// send message to exit
 			GameMessage *exitMsg = TheMessageStream->appendMessage( GameMessage::MSG_EXIT );
 			exitMsg->appendObjectIDArgument( objWantingExit->getID() ); // 0 is the thing inside coming out
+			// OpenCNC (Red Alert 3, 523): 1 is what it comes out of
+			const char *exitOld = GGC_LOGIC_ENV("GGC_RA3_EXIT_ONE_OLD");
+			if (Sage::isRedAlert3Family() && !(exitOld != nullptr && exitOld[0] == '1') && objWantingExit->getContainedBy() != nullptr)
+				exitMsg->appendObjectIDArgument( objWantingExit->getContainedBy()->getID() );
 
 			break;
 

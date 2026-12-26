@@ -164,6 +164,7 @@ public:
 	Bool ignoresRequirements() const { return m_ignoreRequirements; }
 
 	/// (7176C0) an order for the user's power; FALSE: not taken
+	static Bool usableAt( const Object *user, const RA3SpecialPowerTemplate *sp, const Coord3D *at, Real angle );	///< (83FA00)
 	static Bool order( Object *user, const RA3SpecialPowerTemplate *sp, Object *target, const Coord3D *at, Real angle, UnsignedInt options, Bool unasked = FALSE );
 	virtual Bool ra3CanUse( const Coord3D *at ) const;		///< (7204C0) ready or not
 	Bool ra3UpdateAllows( const Coord3D *at, Real angle ) const;		///< (7204C0's last question)

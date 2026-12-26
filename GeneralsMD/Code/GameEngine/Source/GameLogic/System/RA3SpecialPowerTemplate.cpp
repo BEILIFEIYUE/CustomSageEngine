@@ -614,7 +614,7 @@ const RA3SpecialPowerTemplate *RA3SpecialPowerStore::findSpecialPowerTemplate(co
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerStore::canUseSpecialPower(Object *obj, const RA3SpecialPowerTemplate *specialPowerTemplate) const
 {
-	// Retail IDA 0x0070A610
+	// (a part of 70A610 and of 83FA00: neither the clock, the money, the flag, the bridge nor the disabling is asked; ra3CanUse has those)
 	if (!obj || !specialPowerTemplate)
 		return FALSE;
 	const RA3SpecialPowerModule *module = RA3ObjectExtension::specialPowerModule(obj, specialPowerTemplate);

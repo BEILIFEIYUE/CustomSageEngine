@@ -42,7 +42,9 @@
 #include "Common/PlayerList.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
+#include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
@@ -1229,6 +1231,33 @@ Bool RA3AIPlayer::whatToSwap( const RA3AI::AbilityDef &a, Object *&first, Object
 	first = swims.front();
 	second = drives.front();
 	return TRUE;
+}
+
+/// (883160, E1) which power, since when, at what, and its beam. One whose power or beam the data has no more is gone
+void RA3AIPlayer::xferUpdatables( Xfer *xfer )
+{
+	const Bool loads = xfer->getXferMode() == XFER_LOAD;
+	UnsignedShort count = static_cast<UnsignedShort>(m_updatables.size());
+	xfer->xferUnsignedShort(&count);
+	if (loads)
+		m_updatables.assign(count, Updatable{nullptr, INVALID_ID, 0, nullptr, INVALID_ID, FALSE});
+	for (Updatable &e : m_updatables)
+	{
+		AsciiString power = e.power ? e.power->getName() : AsciiString::TheEmptyString, beam = e.updateObject ? e.updateObject->getName() : AsciiString::TheEmptyString;
+		xfer->xferAsciiString(&power);
+		xfer->xferObjectID(&e.target);
+		xfer->xferUnsignedInt(&e.made);
+		xfer->xferAsciiString(&beam);
+		xfer->xferObjectID(&e.controlled);
+		xfer->xferBool(&e.stays);
+		if (!loads)
+			continue;
+		e.power = power.isEmpty() ? nullptr : TheRA3SpecialPowerStore->findSpecialPowerTemplate(power);
+		e.updateObject = beam.isEmpty() ? nullptr : TheThingFactory->findTemplate(beam, FALSE);
+	}
+	if (loads)
+		m_updatables.erase(std::remove_if(m_updatables.begin(), m_updatables.end(), [](const Updatable &e) { return e.power == nullptr || e.updateObject == nullptr; }),
+			m_updatables.end());
 }
 
 /** (8AD9F0, 8A5B10, 8A5AA0) its magnetic satellites' beams, each second: a record finds the first that is its kind, or is given up after 90 frames

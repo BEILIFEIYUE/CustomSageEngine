@@ -164,6 +164,9 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 	// (4DB240, whose one caller is the frame's list, 4DE030) up by one: what that rank gives, and only that. (OpenCNC: down, or over several
 	// at once, all of them are looked at)
 	const Bool one = newRank - oldRank <= 1 && newRank >= oldRank && risesByRanks();
+	// (4DB240, E1) its look is the last thing of a rank gained. GGC_RA3_RANK_LOOK_OLD=1: before the effects
+	const Bool lookLast = newRank > oldRank && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RANK_LOOK_OLD"));
+	std::vector<const RA3ExperienceLevelTemplate *> looks;
 
 	if (levels && !levels->empty())
 	{
@@ -176,6 +179,9 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 			if (one && lt->getRank() != newRank)
 				continue;
 			const Bool active = (lt->getRank() <= newRank);
+			// (4D7990, E1) GGC_RA3_RANK_BACK_OLD=1: the ranks kept are given once more
+			if (newRank < oldRank && (active || lt->getRank() > oldRank) && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RANK_BACK_OLD")))
+				continue;
 			if (pool)
 			{
 				for (const AsciiString &modName : lt->getModifierNames())
@@ -200,7 +206,9 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 					}
 				}
 			}
-			if (active)
+			if (active && lookLast)
+				looks.push_back(lt);
+			else if (active)
 				applyTemplateModelConditions(obj, lt, TRUE);
 			else if (lt->getRank() <= oldRank)
 				applyTemplateModelConditions(obj, lt, FALSE);
@@ -251,6 +259,8 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 
 	if (RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(obj))
 		tracker->m_awardLevel = newRank - 1;
+	for (const RA3ExperienceLevelTemplate *lt : looks)
+		applyTemplateModelConditions(obj, lt, TRUE);
 }
 
 //-------------------------------------------------------------------------------------------------

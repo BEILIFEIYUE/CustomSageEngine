@@ -28,6 +28,7 @@
 #include "Common/MessageStream.h"
 #include "Common/Player.h"
 #include "Common/Recorder.h"
+#include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
@@ -176,6 +177,16 @@ void RA3Commands::setSender(Int playerIndex)
 	g_sender = playerIndex;
 }
 
+/// (7176C0, E1) a power's place goes on as the order has it: on a bridge's deck when that is what was pointed at.
+/// GGC_RA3_SP_WATER_DECK_OLD=1: the ground's height, as before
+static Real powerPlaceHeight(const Coord3D &at)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SP_WATER_DECK_OLD");
+	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return TheTerrainLogic->getGroundHeight(at.x, at.y);
+	return TheTerrainLogic->getLayerHeight(at.x, at.y, TheTerrainLogic->getLayerForDestination(&at));
+}
+
 //-------------------------------------------------------------------------------------------------
 Bool RA3Commands::execute(GameMessage *msg, Player *player)
 {
@@ -293,7 +304,9 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// as the unit's button: what its command set makes, the prerequisites, the money, the queue (asked for when
 			// it is full anyway: the factory says so)
 			const ThingTemplate *t = templateArg(msg, 1);
-			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			ProductionUpdateInterface *pu = RA3ProductionUpdate::queueFor(o, t);
+			if (!pu)
+				pu = o->getProductionUpdateInterface();
 			Int count = msg->getArgument(2)->integer;
 			what = nameOf(t);
 			if (!t || !pu)
@@ -346,7 +359,9 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// are held, and nothing is taken off; none left to hold: all of them go, from the last (as many as MaxQueueEntries, the module data's +8, not
 			// five). GGC_RA3_SHIFT_CANCEL_ALL_OLD=1: up to that count at once
 			const ThingTemplate *t = templateArg(msg, 1);
-			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			ProductionUpdateInterface *pu = RA3ProductionUpdate::queueFor(o, t);
+			if (!pu)
+				pu = o->getProductionUpdateInterface();
 			Int count = msg->getArgumentCount() >= 3 ? msg->getArgument(2)->integer : 1;
 			const char *shiftOldEnv = GGC_LOGIC_ENV("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD");
 			if (count < 1 || (shiftOldEnv != nullptr && shiftOldEnv[0] == '1'))
@@ -399,7 +414,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// as the upgrade's button: in its command set, the money, not had yet; a construction yard: its main queue
 			// free
 			const RA3UpgradeTemplate *u = upgradeArg(msg, 1);
-			RA3ProductionUpdate *pu = RA3ProductionUpdate::of(o);
+			RA3ProductionUpdate *pu = RA3ProductionUpdate::upgradeQueueOf(o);
 			const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 			what = u ? u->getUpgradeName().str() : "?";
 			// (rules 4, E83 11-29, UG-1) not the money when it is paid for as it is made (ProductionUpdate::ra3UpgradePaysAsBuilt;
@@ -413,7 +428,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 		case GameMessage::MSG_RA3_CANCEL_RESEARCH:
 		{
 			const RA3UpgradeTemplate *u = upgradeArg(msg, 1);
-			RA3ProductionUpdate *pu = RA3ProductionUpdate::of(o);
+			RA3ProductionUpdate *pu = RA3ProductionUpdate::upgradeQueueOf(o);
 			what = u ? u->getUpgradeName().str() : "?";
 			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : pu->cancelRA3Upgrade(u) ? nullptr : "not being researched";
 			break;
@@ -485,7 +500,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			{
 				Coord3D place = at;
 				if (mode == 1)
-					place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
+					place.z = powerPlaceHeight(place);
 				const char *invalid = nullptr;
 				const Bool original = RA3OriginalReplay::active();
 				if (!RA3SpecialPowerModule::ra3TargetValid(o, sp, mode == 1 ? &place : nullptr, mode == 2 ? target : nullptr, &invalid, unchecked, angle))
@@ -507,12 +522,12 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					std::vector<Coord3D> all(1, at);
 					all.insert(all.end(), more.begin(), more.end());
 					for (Coord3D &c : all)
-						c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
+						c.z = powerPlaceHeight(c);
 					spm->doSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), 0);
 				}
 				else if (mode == 1)
 				{
-					at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+					at.z = powerPlaceHeight(at);
 					spm->doSpecialPowerAtLocation(&at, angle, 0);
 				}
 				else if (mode == 2)

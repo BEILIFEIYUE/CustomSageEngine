@@ -173,14 +173,14 @@ RA3ToppleUpdate::~RA3ToppleUpdate()
 void RA3ToppleUpdate::applyTopplingForce(const Coord3D *toppleDirection, Real toppleSpeed, UnsignedInt options)
 {
 	Object *obj = getObject();
-	if (obj->isEffectivelyDead())
-		return;
 	const RA3ToppleUpdateModuleData *d = getRA3ToppleUpdateModuleData();
 	const Bool parity = ra3ToppleParityOn();
 	const Bool gridFirst = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_GRID_OLD"));
 	Pathfinder *grid = TheAI ? TheAI->pathfinder() : nullptr;
 	if (gridFirst && grid && !RA3BuildabilityGrid::keepsClassifiedWhenDead(obj))
 		grid->removeObjectFromPathfindMap(obj);
+	if (obj->isEffectivelyDead())		// (7AC320; off the grid it is by then, 7AE580)
+		return;
 	if (d->m_killWhenStartToppled)
 	{
 		setWakeFrame(obj, UPDATE_SLEEP_FOREVER);

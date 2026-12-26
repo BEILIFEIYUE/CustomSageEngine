@@ -116,7 +116,8 @@ public:
 	void unpackCores();										///< its nanocores and MCVs sent to where they unpack (GGC_RA3_AI_TACTICS_OLD=1)
 	Bool placeFor( Object *unit, const RA3AI::TargetDef &def, Coord3D &at );	///< (8D0590) a place found and kept for it
 	Bool tellToUnpack( Object *unit );						///< (8AE090) at the place kept for it; FALSE: there is none
-	Bool goesOnUnpacking( Object *unit );					///< (8C84E0) a step; FALSE: it gives up
+	Bool goesOnUnpacking( Object *unit, Bool anew = FALSE );	///< (8C84E0) a step; FALSE: it gives up. anew: told again whatever it does
+	void standsNoLonger( ObjectID unit ) { m_standing.erase( unit ); }	///< (8C84E0: +172 none) how long it stands counts from now
 	/// (8893F0) where one unpacks that has gone to its place by itself, and how it is turned
 	void whereToUnpack( Object *unit, const RA3SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &at, Real &angle ) const;
 	void noteExpander( const Object *unit );
@@ -180,6 +181,7 @@ private:
 	Producer *nextProducer();								///< (895020)
 	static Bool isIdle( const Object *o, Int queue );
 	static const ThingTemplate *headOf( const Object *o, Int queue, const RA3UpgradeTemplate **upgrade = nullptr, Real *progress = nullptr );
+	static const ThingTemplate *firstOf( const Object *o, Int queue );	///< (its queue's +104) the first of it, on hold or not
 	static Bool makes( const Object *o, Int queue );
 
 	// what is worth making (RA3AIBuildChoice.cpp)
@@ -199,10 +201,12 @@ private:
 	Real powerWorth( const RA3AI::BuildEntry &e );			///< (8A31A0)
 	Real refineryWorth( const RA3AI::BuildEntry &e );		///< (8B66A0)
 	Bool powerFor( const ThingTemplate *t ) const;			///< (887E20)
+	Bool powerToBegin( const ThingTemplate *t ) const;		///< (8950E0) for one of the list of what waits
 	Bool capped( const ThingTemplate *t );			///< (890C50)
 	Bool unitsCapped() const;								///< (8866D0)
 	Real blended( const ThingTemplate *t, const RA3AI::BuildEntry &e );
 	Real expected( const ThingTemplate *t );				///< (8AC6E0)
+	mutable std::map<const ThingTemplate *, Real> m_dearest;	///< (+60) dearestRate by the maker. Not saved
 	Real actual( const ThingTemplate *t, Real &sample ) const;	///< (88DD90)
 	Real bestOfFactories( const RA3AI::BuildEntry &e );		///< (8B5F50)
 	Real spendingRate() const;								///< (8CA850)
@@ -282,6 +286,7 @@ private:
 	};
 	void updateBases();										///< (8CCDC0)
 	void keepBases();
+	Bool waitsForStart() const;								///< (+2236 is 0) a campaign's, not started by its scripts yet
 	void addToBases( std::vector<ObjectID> &added );		///< (8CCB80)
 	void joinBases( std::vector<ObjectID> &added );			///< (8B4CA0)
 	void takeFromBases( ObjectID id );						///< (8CCC70, 8AC170)

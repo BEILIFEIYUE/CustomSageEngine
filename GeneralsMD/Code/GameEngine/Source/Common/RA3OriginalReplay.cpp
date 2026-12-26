@@ -55,6 +55,8 @@ static Int ra3FirstHeld(const Object *factory, const ThingTemplate *tt)
 	ProductionUpdateInterface *pu = factory != nullptr ? const_cast<Object *>(factory)->getProductionUpdateInterface() : nullptr;
 	if (pu == nullptr || tt == nullptr)
 		return -1;
+	if (RA3ProductionUpdate *queue = RA3ProductionUpdate::queueFor(const_cast<Object *>(factory), tt))
+		pu = queue;
 	for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction(e))
 		if (e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject() != nullptr && e->getProductionObject()->isEquivalentTo(tt))
 			return RA3ProductionUpdate::isEntryOnHold(e) ? 1 : 0;

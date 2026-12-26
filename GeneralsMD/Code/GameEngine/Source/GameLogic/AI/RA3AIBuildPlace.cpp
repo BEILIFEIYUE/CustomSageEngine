@@ -325,6 +325,12 @@ void RA3AIBuild::makeBaseOf( const Object *o, UnsignedInt flags )
 	settle( b );
 }
 
+/// old: the value of one's switch, 1: as before (and in the other games)
+static Bool newStep( const char *old )
+{
+	return !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
 /// (8B5770) the scripts' main base: the base that reaches there (a main one first, then the nearest) is moved there, about that point
 void RA3AIBuild::scriptedBase( const Coord3D &pos )
 {
@@ -351,7 +357,9 @@ void RA3AIBuild::scriptedBase( const Coord3D &pos )
 	}
 	if (best == nullptr)
 	{
-		makeBase( BASE_MAIN | BASE_POINT, pos );
+		// (8B4620, E1) no base is made at 0, 0, 0
+		if (!newStep( GGC_LOGIC_ENV("GGC_RA3_AI_BASE_AT_ZERO_OLD") ) || std::fabs( pos.x ) > FLT_EPSILON || std::fabs( pos.y ) > FLT_EPSILON || std::fabs( pos.z ) > FLT_EPSILON)
+			makeBase( BASE_MAIN | BASE_POINT, pos );
 		return;
 	}
 	best->at = pos;
@@ -564,6 +572,10 @@ void RA3AIBuild::watchBase( Base &b )
 		const Bool look = now >= b.enemiesNext;
 		if (look)
 			b.flags &= ~BASE_ENEMIES_IN;
+		// (6FE3A0, 6FBA90, E1) only what is out of its player's shroud. GGC_RA3_AI_BASE_FOG_OLD=1: whatever is there
+		const char *oldFog = GGC_LOGIC_ENV("GGC_RA3_AI_BASE_FOG_OLD");
+		const Bool fogged = !Sage::tiberiumGame() && !(oldFog != nullptr && oldFog[0] == '1');
+		const Int me = player()->getPlayerIndex();
 		Bool hit = FALSE;
 		for (const ObjectID id : b.buildings)
 		{
@@ -577,7 +589,8 @@ void RA3AIBuild::watchBase( Base &b )
 				MemoryPoolObjectHolder hold( iter );
 				for (const Object *e = iter->first(); e != nullptr; e = iter->next())
 					if (enemyOf( player(), e, o ) && (hasKind( e->getTemplate(), "INFANTRY" ) || hasKind( e->getTemplate(), "VEHICLE" ) || hasKind( e->getTemplate(), "AIRCRAFT" ) ||
-						hasKind( e->getTemplate(), "FS_BASE_DEFENSE" ) || hasKind( e->getTemplate(), "GARRISON" )))
+						hasKind( e->getTemplate(), "FS_BASE_DEFENSE" ) || hasKind( e->getTemplate(), "GARRISON" )) &&
+						(!fogged || e->getShroudedStatus( me ) == OBJECTSHROUD_CLEAR))
 					{
 						b.flags |= BASE_ENEMIES_IN;
 						break;
@@ -919,6 +932,26 @@ const Object *RA3AIBuild::hostFor( const Site &s, const Base &b, Real way, Int k
 		from.y += DETMATH_sinf( a ) * d;
 	}
 	const Real size = radiusOf( s.what );
+	// (89F480, E1) its query asks for his, a STRUCTURE and that radius, not whether it is alive: one that falls down counts.
+	// GGC_RA3_AI_HOST_DYING_OLD=1: it does not
+	if (newStep( GGC_LOGIC_ENV("GGC_RA3_AI_HOST_DYING_OLD") ))
+	{
+		const Object *best = nullptr;
+		Real least = 99999.0f;
+		for (const ObjectID id : playerObjectSet( player()->getPlayerIndex(), SET_STRUCTURES ))
+		{
+			const Object *o = TheGameLogic->findObjectByID( id );
+			if (o == nullptr || o->isDestroyed() || buildRadius( o->getTemplate() ) < radiusOf( o->getTemplate() ) + size)
+				continue;
+			const Real d = toCircle( from, o );
+			if (d < least)
+			{
+				least = d;
+				best = o;
+			}
+		}
+		return best;
+	}
 	return nearestOf( playerObjectSet( player()->getPlayerIndex(), SET_STRUCTURES ), from,
 		[size]( const Object *o ) { return buildRadius( o->getTemplate() ) >= radiusOf( o->getTemplate() ) + size; } );
 }
@@ -1621,7 +1654,7 @@ Bool RA3AIBuild::tellToUnpack( Object *unit )
 	return TRUE;
 }
 
-Bool RA3AIBuild::goesOnUnpacking( Object *unit )
+Bool RA3AIBuild::goesOnUnpacking( Object *unit, Bool anew )
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const auto it = m_unpacking.find( unit->getID() );
@@ -1637,7 +1670,7 @@ Bool RA3AIBuild::goesOnUnpacking( Object *unit )
 		if (ability == nullptr || !ability->canReplaceAt( u.at, u.angle ))
 			return FALSE;
 	}
-	return now <= u.toldAt + 4 || !unit->getAI()->isIdle() || tellToUnpack( unit );
+	return !anew && (now <= u.toldAt + 4 || !unit->getAI()->isIdle()) ? TRUE : tellToUnpack( unit );
 }
 
 /** (8C84E0) the units that unpack and no other team wants (JapanEggUnpacker: the nanocores, the MCVs), as many at a time as the state has MaxTargets: one. A step
@@ -1767,7 +1800,11 @@ void RA3AIBuild::whereToUnpack( Object *unit, const RA3SpecialPowerTemplate *pow
 				node = o;
 			}
 	const RA3SpecialAbilityUpdate *ability = RA3SpecialAbilityUpdate::replacingInto( unit, building );
-	if (node == nullptr || ability == nullptr || TheRA3SpecialPowerStore == nullptr || !TheRA3SpecialPowerStore->canUseSpecialPower( unit, power ))
+	// (8893F0 with 83FA00, E1) each side is asked for as an order there would be. GGC_RA3_AI_NODE_USABLE_OLD=1: once, and neither the clock, the money,
+	// what disables it nor what it carries
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_NODE_USABLE_OLD");
+	const Bool asOrder = !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+	if (node == nullptr || ability == nullptr || TheRA3SpecialPowerStore == nullptr || (!asOrder && !TheRA3SpecialPowerStore->canUseSpecialPower( unit, power )))
 		return;
 	Real best = FLT_MAX;
 	for (const Real side : {PI / 2, -PI / 2})
@@ -1778,7 +1815,7 @@ void RA3AIBuild::whereToUnpack( Object *unit, const RA3SpecialPowerTemplate *pow
 		c.y += DETMATH_sinf( a ) * d;
 		Real turned = unit->getOrientation();
 		RA3BuildabilityGrid::snapToGrid( unit->getTemplate(), c, turned );
-		if (ability->canReplaceAt( c, angle ) && square( c, from ) <= best)
+		if ((!asOrder || RA3SpecialPowerModule::usableAt( unit, power, &c, angle )) && ability->canReplaceAt( c, angle ) && square( c, from ) <= best)
 		{
 			best = square( c, from );
 			at = c;

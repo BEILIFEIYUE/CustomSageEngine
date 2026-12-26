@@ -18,6 +18,9 @@
 # RA3_AI_REPORT=<seconds>: the computer's operations and its teams' micromanager states.
 
 # (162_8, 12-26) Which tactic comes when is drawn (89D720, 8D0300, E1): the first attack that passes the derrick comes later now (hit by t 3600, dead by t 3900), the yard after this scenario's end.
+# (182, 12-26) A tech building does not stand in its own way when it is asked whether an enemy is near (8A82D0, 6DEB20, E1; GGC_RA3_AI_TECH_SELF_OLD), so the
+# computer has other targets to draw from and its attack passes the derrick sooner: hit from t 2650, gone after t 2800, the yard from t 3150 to t 3550. With
+# GGC_RA3_AI_MICRO_STATE_OLD=1 nobody touches either.
 players: 2
 observe: on
 # (E145 12-05, RY4: a fixed personality, the coordinator 12-04: the random package had moved the drawn one to AirMarshall)
@@ -48,8 +51,11 @@ every 600: report h12 tb tc yd
 6600: ifr4old GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect tc dead
 7600: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4old GGC_RA3_YARD_UNPACK_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect yd dead
 8200: ifr4old GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect yd dead
-7200: ifr4new GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD expect tc healthpct < 100
-7800: ifr4new GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD expect tc dead
+7200: ifr4old GGC_RA3_AI_TECH_SELF_OLD ifr4new GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD expect tc healthpct < 100
+7800: ifr4old GGC_RA3_AI_TECH_SELF_OLD ifr4new GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD expect tc dead
+5560: ifr4new GGC_RA3_AI_TECH_SELF_OLD ifr4new GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD expect tc healthpct < 100
+6200: ifr4new GGC_RA3_AI_TECH_SELF_OLD ifr4new GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD expect tc dead
+7600: ifr4new GGC_RA3_AI_TECH_SELF_OLD ifr4new GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD expect yd dead
 7600: ifr4old GGC_RA3_AI_MICRO_STATE_OLD expect tc healthpct = 100
 7600: ifr4old GGC_RA3_AI_MICRO_STATE_OLD expect yd healthpct = 100
 7600: ifr4old GGC_RA3_YARD_UNPACK_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect tb healthpct = 100

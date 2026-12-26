@@ -385,12 +385,14 @@ void runAIProduction(const AIOrder &o)
 	if (producer == nullptr || producer->isEffectivelyDead())
 		return;
 	ProductionUpdateInterface *pu = producer->getProductionUpdateInterface();
-	RA3ProductionUpdate *rpu = RA3ProductionUpdate::of(producer);
+	RA3ProductionUpdate *rpu = RA3ProductionUpdate::upgradeQueueOf(producer);
 	RA3ConstructionQueue *cq = RA3ConstructionQueue::of(producer);
 	const char *why = nullptr;
 	switch (o.kind)
 	{
 	case AIO_PRODUCE:
+		if (o.thing != nullptr && rpu != nullptr)
+			pu = RA3ProductionUpdate::queueFor(producer, o.thing);
 		why = pu != nullptr && o.thing != nullptr && pu->queueCreateUnit(o.thing, pu->requestUniqueUnitID()) ? nullptr : "not queued";
 		break;
 	case AIO_RESEARCH:
@@ -736,6 +738,8 @@ Bool aiQueueUnit(Object *factory, const ThingTemplate *t)
 	ProductionUpdateInterface *pu = factory != nullptr ? factory->getProductionUpdateInterface() : nullptr;
 	if (pu == nullptr || t == nullptr)
 		return FALSE;
+	if (RA3ProductionUpdate *queue = RA3ProductionUpdate::queueFor(factory, t))
+		pu = queue;
 	if (mayWait())
 	{
 		// (queueCreateUnit asks TheBuildAssistant first)
@@ -748,7 +752,7 @@ Bool aiQueueUnit(Object *factory, const ThingTemplate *t)
 
 Bool aiQueueUpgrade(Object *building, const RA3UpgradeTemplate *u)
 {
-	RA3ProductionUpdate *pu = RA3ProductionUpdate::of(building);
+	RA3ProductionUpdate *pu = RA3ProductionUpdate::upgradeQueueOf(building);
 	if (pu == nullptr || u == nullptr || !TheRA3UpgradeCenter)
 		return FALSE;
 	if (mayWait())

@@ -264,6 +264,8 @@ public:
 	/// them, +1208; what the data gives that flag, the chrono marker, the vision observer and the kickback helper, does the same either way)
 	static void ra3TransferOnReplace(Object *oldObj, Object *newObj);
 	/// OpenCNC (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 7AEDB0 -> 7B7CA0, E1 + E2) synchronous defection of attached/chosen DEFECT_WHEN_PARENT_DEFECTS children
+	static Bool ra3FollowsDefect();		///< only with its parent's defecting, not with every change of its team
+	static void ra3OnParentDefected( Object *parent, Team *newTeam, UnsignedInt detectionTime, Bool evenInside, Bool along, Bool turnsOut );
 	static void ra3OnParentTeamChanged(Object *parent, Team *newTeam);
 	/// OpenCNC (Route 1 Batch R1-3, GGC_RA3_ATTACH_DIE_SYNC_OLD: 79ECB0 -> 73BBC0 -> 7A9BE0(0), E1 + E2) synchronous parent-death detach/kill
 	static Bool ra3AttachDieSyncOn();

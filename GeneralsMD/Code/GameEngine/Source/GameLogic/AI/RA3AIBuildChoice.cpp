@@ -102,8 +102,11 @@ void eachMade( const ThingTemplate *maker, std::vector<const ThingTemplate *> &o
 }
 
 /// (8BF3A0) the most money a second it can spend on one of what it makes
-Real dearestRate( const ThingTemplate *maker, const Player *player )
+Real dearestRate( const ThingTemplate *maker, const Player *player, std::map<const ThingTemplate *, Real> &kept )
 {
+	const auto known = kept.find( maker );		// (8BF3A0)
+	if (known != kept.end())
+		return known->second;
 	std::vector<const ThingTemplate *> made;
 	eachMade( maker, made );
 	Real most = 0.0f;
@@ -114,7 +117,7 @@ Real dearestRate( const ThingTemplate *maker, const Player *player )
 		const Real seconds = (Real)price.calcSeconds( player, RA3ObjectResourceInfo::NO_PRODUCER );
 		most = std::max( most, seconds > 0.0f ? cost / seconds : cost );
 	}
-	return most;
+	return kept[maker] = most;
 }
 
 Real capped( Real ratio ) { return ratio < MOST_ADVANTAGE ? ratio : MOST_ADVANTAGE; }
@@ -274,7 +277,7 @@ Real RA3AIBuild::upgradeScore( const BuildEntry &e, const Producer &p )
 {
 	const RA3UpgradeTemplate *u = e.upgrade;
 	Object *at = living( p.id );
-	const RA3ProductionUpdate *pu = at ? RA3ProductionUpdate::of( at ) : nullptr;
+	const RA3ProductionUpdate *pu = at ? RA3ProductionUpdate::upgradeQueueOf( at ) : nullptr;
 	if (pu == nullptr || (RA3ConstructionQueue::of( at ) != nullptr && p.queue != Q_MAIN_STRUCTURE) || !RA3ObjectExtension::canProduceUpgrade( at, u ))
 		return 0.0f;
 	const Player *me = player();
@@ -337,7 +340,7 @@ Real RA3AIBuild::worthOf( const BuildEntry &e )
 		case RA3AI::B_FACTORY:
 			return t != nullptr ? factoryWorth( e ) : 0.0f;
 		case RA3AI::B_TECH:
-			return t != nullptr ? techWorth( e ) : 0.0f;
+			return t != nullptr && !waitsForStart() ? techWorth( e ) : 0.0f;		// (8B6170)
 		case RA3AI::B_POWER:
 			return t != nullptr ? powerWorth( e ) : 0.0f;
 		case RA3AI::B_REFINERY:
@@ -358,11 +361,13 @@ Real RA3AIBuild::worthOf( const BuildEntry &e )
 		case RA3AI::B_UPGRADE:
 			return 140.0f;
 		case RA3AI::B_UPGRADE_TECH:
-			return started() < e.minTime ? 0.0f : started() > e.forceTime ? 200.0f : worthTeching( e ) ? 140.0f : 0.0f;
+			return waitsForStart() || started() < e.minTime ? 0.0f : started() > e.forceTime ? 200.0f : worthTeching( e ) ? 140.0f : 0.0f;		// (8B6EB0)
 		default:
 			return 9999999.0f;
 	}
 }
+
+Bool RA3AIBuild::waitsForStart() const { return RA3AI::campaignSkirmishAINew() && m_ai.m_campaignMode && !m_ai.m_buildStarted; }
 
 Real RA3AIBuild::started() const
 {
@@ -436,13 +441,12 @@ Bool RA3AIBuild::enemyNearBase( Real radius, Int value, const RA3AI::ObjectFilte
 		if ((b.flags & BASE_CAPTURED) != 0)
 			continue;
 		const Coord3D at = middleOf( b );
-		const Object *seat = TheGameLogic->findObjectByID( b.seat );
 		Int worth = 0;
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( &at, radius, FROM_BOUNDINGSPHERE_2D );
 		MemoryPoolObjectHolder hold( iter );
 		for (const Object *o = iter->first(); o != nullptr; o = iter->next())
 		{
-			if (o->isEffectivelyDead() || o->isOffMap() || player()->getRelationship( o->getTeam() ) != ENEMIES || (seat != nullptr && RA3Visibility::hiddenInScan( o, seat )) ||
+			if (o->isEffectivelyDead() || o->isOffMap() || player()->getRelationship( o->getTeam() ) != ENEMIES || RA3Visibility::hiddenInScan( o, player() ) ||
 				(filter != nullptr && filter->isSet() && !filter->matches( o, player() )))
 				continue;
 			worth += RA3ObjectResourceInfo::of( o->getTemplate() ).getBuildCost();
@@ -490,11 +494,11 @@ Real RA3AIBuild::spendingRate() const
 					break;
 				}
 		if (room)
-			sum += dearestRate( o->getTemplate(), player() );
+			sum += dearestRate( o->getTemplate(), player(), m_dearest );
 	}
 	for (const Item &i : m_items)
 		if (i.state == ITEM_BEGUN && i.queue == Q_MAIN_STRUCTURE && i.what != nullptr && hasKind( i.what, "FS_FACTORY" ) && !hasKind( i.what, "CONSTRUCTION_YARD" ))
-			sum += dearestRate( i.what, player() );
+			sum += dearestRate( i.what, player(), m_dearest );
 	return sum;
 }
 

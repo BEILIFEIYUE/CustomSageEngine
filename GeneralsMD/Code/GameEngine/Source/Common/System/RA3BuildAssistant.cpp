@@ -587,7 +587,9 @@ CanMakeType RA3BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate
 	if( !isPossibleToMakeUnit( builder, whatToBuild ) )
 		return CANMAKE_NO_PREREQ;
 
-	ProductionUpdateInterface *queue = builder->getProductionUpdateInterface();
+	ProductionUpdateInterface *queue = RA3ProductionUpdate::queueFor( builder, whatToBuild );
+	if( queue == nullptr )
+		queue = builder->getProductionUpdateInterface();
 	const CanMakeType can = queue != nullptr ? queue->canQueueCreateUnit( whatToBuild ) : CANMAKE_OK;
 	if( can != CANMAKE_OK )
 		return can;

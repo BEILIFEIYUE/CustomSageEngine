@@ -354,7 +354,8 @@ void RA3ObjectExtension::askUpgradesAgain(const Team *oldTeam)
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::teamChanged(Team *newTeam)
 {
-	RA3AttachUpdate::ra3OnParentTeamChanged( m_object, newTeam );
+	if (!RA3AttachUpdate::ra3FollowsDefect())
+		RA3AttachUpdate::ra3OnParentTeamChanged( m_object, newTeam );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -508,9 +509,16 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (779470, E1 + E2) the upgrade's own conditions hold, and a module of its takes it, or something inside takes it, asked in the same way.
+	* A weapon slot's Upgrade alone does not count: 1.12's WeaponSetUpdate has no upgrade interface (C458E8 +48 is 8805C0, which gives none).
+	* GGC_RA3_UPGRADE_ALLOWED_OLD=1: the conditions are the caller's to ask. GGC_RA3_UPGRADE_SLOT_OLD=1: a weapon slot counts.
+	* GGC_RA3_UPGRADE_INSIDE_OLD=1: nothing inside is asked */
 /*static*/ Bool RA3ObjectExtension::affectedByUpgrade(const Object *obj, const RA3UpgradeTemplate *upgradeT)
 {
 	if (!upgradeT)
+		return FALSE;
+	const Bool original = Sage::isRedAlert3Family();
+	if (original && isNew(GGC_LOGIC_ENV("GGC_RA3_UPGRADE_ALLOWED_OLD")) && (obj->getControllingPlayer() == nullptr || !upgradeT->allows(obj)))
 		return FALSE;
 
 	RA3UpgradeMaskType maskToCheck;
@@ -528,7 +536,13 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 		if (upgrade->wouldUpgrade(maskToCheck))
 			return TRUE;
 	}
-	if (RA3WeaponSet::ra3NativeWeaponSlotsOn())
+	if (original && isNew(GGC_LOGIC_ENV("GGC_RA3_UPGRADE_INSIDE_OLD")))
+		if (const ContainModuleInterface *contain = obj->getContain())
+			if (const ContainedItemsList *inside = contain->getContainedItemsList())
+				for (const Object *one : *inside)
+					if (affectedByUpgrade(one, upgradeT))
+						return TRUE;
+	if (RA3WeaponSet::ra3NativeWeaponSlotsOn() && !(original && isNew(GGC_LOGIC_ENV("GGC_RA3_UPGRADE_SLOT_OLD"))))
 	{
 		const std::vector<RA3GameObjectTemplate::WeaponSlotSpec> &slots = RA3GameObjectTemplate::of(obj->getTemplate()).getWeaponSlots();
 		for (size_t s = 0; s < slots.size(); ++s)

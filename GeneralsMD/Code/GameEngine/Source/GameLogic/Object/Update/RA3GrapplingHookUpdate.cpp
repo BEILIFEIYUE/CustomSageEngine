@@ -530,7 +530,8 @@ UpdateSleepTime RA3GrapplingHookUpdate::update()
 		if (AIUpdateInterface *ai = obj->getAI())
 		{
 			const Object *curVictim = ai->getCurrentVictim();
-			const Object *goalObj = ai->getGoalObject();
+			// (7D5BD0: only whom it fights; the object it was ordered to does not count)
+			const Object *goalObj = stepsAsOriginal() ? nullptr : ai->getGoalObject();
 			if (curVictim != victim && goalObj != victim)
 			{
 				release(victim);

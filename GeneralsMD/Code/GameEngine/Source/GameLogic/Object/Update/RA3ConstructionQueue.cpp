@@ -877,6 +877,9 @@ Bool RA3ConstructionQueue::payFor(Slot &s, Real percent, Player *player)
 		return FALSE;
 	}
 	RA3Player::pay(player, part, FALSE);
+	// (70F440 -> 849220 with 15 -> 8878E0, E1) a computer's: out of the account it belongs to. GGC_RA3_AI_YARD_PAID_OLD=1: out of the slush fund
+	if (RA3AIPlayer::yardPaysByAccount())
+		RA3AIPlayer::notePayment(player, s.what, FALSE, part);
 	s.ra3Paid += part;
 	return TRUE;
 }

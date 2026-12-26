@@ -17,6 +17,7 @@
 */
 
 #include "PreRTS.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/Module/RA3InfiltratorContain.h"
@@ -281,7 +282,10 @@ void RA3InfiltratorContain::take( Object *spy )
 		{
 			const UnsignedInt amount = (UnsignedInt)d->m_amount;
 			RA3Player::gain(thief, amount);
-			RA3Player::pay(victim, std::min(amount, victim->getMoney()->countMoney()));
+			const UnsignedInt lost = std::min(amount, victim->getMoney()->countMoney());
+			RA3Player::pay(victim, lost);
+			if (RA3AIPlayer::yardPaysByAccount())
+				RA3AIPlayer::notePayment(victim, nullptr, FALSE, lost);
 			shows(us, "INFILTRATED_STEAL_MONEY", LOGICFRAMES_PER_SECOND);
 			break;
 		}
