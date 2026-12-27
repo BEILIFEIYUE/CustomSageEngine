@@ -148,6 +148,8 @@ const char *RA3LogicCommand::getCommandTypeName() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (4BC129, 493040, E1 + E2) 28 bytes: Type +4, Options +8, then a reference each (0: none), SpecialPower +12, Upgrade +16, Object +20, and
+/// AISpecialPowerInfo +24. The readers: 4D7190, 4D71B0, 4D8E90, 546680, 7904E0
 Bool RA3LogicCommand::initFromAsset(const Sage::Asset &asset, Sage::Game game, Bool secondaryRau)
 {
 	if (!asset.data || asset.size < 24)

@@ -1,0 +1,20 @@
+# newborn_phase (GGC_RA3_NEWBORN_PHASE_OLD): a Tesla coil made after a frame's updates (a scenario's spawn is). 1.12 (E1 + E2): its root is made
+# in 0 and stays there (6D9220; its stance is still 4, none: 71D3A0, 7F23C0); its StancesBehavior's first update is in the next frame's phase 2
+# (77D260, C37E4C: 880710 = 2) and gives it the first of OffensiveStructures, HOLD_POSITION: 7640F0 finds the root in 0 and orders an idle
+# (54B0A0: command 5, source 2, with its +88 on), which 787500 -> 6EFC50 remembers (AI+1188 = 5, 830220) and which takes the root to 94.
+# Only 6D94B0, 76D5D0, an AI update that gives a kept command back and the constructor forget it: none of them is met here, so it stays.
+# =1: the root goes on to 94 before those updates, the stance's update finds nothing to do and no idle is ever given: remembered none.
+# Not here: a unit's. 1.12 orders the same idle for it; ours remembers it for a structure only (RA3StancesBehavior::ra3PlacedFrame).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn p2 me SovietPowerPlant near start -250 900 facing 270
+10: expect power enough
+10: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+10: expect c1 remembered none   # (just made: nothing yet)
+11: expect c1 stance HOLD_POSITION
+11: expect c1 fsm 5:94
+11: expect c1 remembered idle   # (=1: none)
+30: expect c1 remembered idle   # (nothing forgets it)
+31: quit

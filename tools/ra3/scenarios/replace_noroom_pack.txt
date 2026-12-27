@@ -12,6 +12,8 @@
 # Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (replace_noroom's line); without graphics: -headless
 # -noFPSLimit.
 timebase: 15
+# (the sides named: a random one is an Ally's since GGC_RA3_FACTION_ORDER_OLD, whose own yard would count below)
+faction: Japan Japan
 messages: on
 0: money 10000
 0: spawn mc me AlliedMCV at 1370 2130 facing 90

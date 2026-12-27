@@ -92,6 +92,7 @@ RA3LogicCommandSet::RA3LogicCommandSet()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (4C6171, 435AB0, 43EC30, E1 + E2) 12 bytes: how many Cmd +4, their references +8, in the data's order (4D8FC0)
 Bool RA3LogicCommandSet::initFromAsset(const Sage::Asset &asset, Sage::Game game, Bool secondaryRau)
 {
 	if (!asset.data || asset.size < 12)

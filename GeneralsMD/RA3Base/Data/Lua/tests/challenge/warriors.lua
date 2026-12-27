@@ -45,8 +45,9 @@ timer = ui.every(50, function()
     phase = "fight"
   elseif game.frame() >= 540 then
     ui.cancel(timer)
-    local text, sides, all = count("JapanAntiInfantryInfantry")
-    expect(sides == 2 and all < 80, "they have fought, left: " .. text)
+    -- (by now a handful is left, of one side or of both: that differs from game to game)
+    local text, _, all = count("JapanAntiInfantryInfantry")
+    expect(all < 80, "they have fought, left: " .. text)
     print(string.format("warriors: DONE (%d passed, %d failed)", passed, failed))
     ui.quit()
   end

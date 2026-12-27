@@ -64,7 +64,8 @@
 //-------------------------------------------------------------------------------------------------
 namespace
 {
-/// (85AFE0, 85B280) the points of the height map's grid that a building's ground plan holds, column by column
+/// (85AFE0, 85B280, E1) the points of the height map's grid that a building's ground plan holds, column by column (the bounds x 0.1, cut off;
+/// in a round one: nearer than its radius)
 class GroundPlan
 {
 public:
@@ -72,6 +73,7 @@ public:
 	const std::vector<ICoord2D> &points() const { return m_points; }
 
 private:
+	/// (85ACD0, E1: the original asks its two halves, their edges in)
 	static Bool isLeftOf( const Coord2D &a, const Coord2D &b, Real x, Real y ) { return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) >= 0.0f; }
 
 	std::vector<ICoord2D> m_points;
@@ -175,6 +177,7 @@ void RA3GameLogic::onScriptsNewMap()
 	RA3Scripts::onNewMap();
 }
 
+/// (5AF510, E1, 4F83D9, E2) the sides' scripts and then their groups, in the first step of a frame, before the terrain and the commands
 Bool RA3GameLogic::runScripts()
 {
 	if (!RA3Scripts::ownsTeamScripts())
@@ -183,6 +186,7 @@ Bool RA3GameLogic::runScripts()
 	return TRUE;
 }
 
+/// (5AF510 -> 5AE550, E1) after the teams' states; the script events go then
 Bool RA3GameLogic::runSequentialScripts()
 {
 	if (!RA3Scripts::ownsTeamScripts())
@@ -209,7 +213,8 @@ void RA3GameLogic::setBreeze( BreezeInfo &breeze ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: 841250 leaves out 20 SCRIPTED_MONEY_ACTION, E2)
+/// OpenCNC (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: 841250 leaves out 20 SCRIPTED_MONEY_ACTION, 5848E0, E1 + E2). Generals' scripts
+/// only: Red Alert 3's have their own (RA3ScriptOps.inl, ScriptMoney)
 void RA3GameLogic::beginScriptedMoney()
 {
 	RA3Player::holdCheat( TRUE );
@@ -221,12 +226,16 @@ void RA3GameLogic::endScriptedMoney()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (5C60F0, 5C6290, E1) the border in use, or all of them; the second begins at 0 here, there with the least corner when that is below 0
 Bool RA3GameLogic::placeMapArea( Region3D &extent, Bool all ) const
 {
 	return RA3Scripts::placeMapArea(extent, all);
 }
 
 //-------------------------------------------------------------------------------------------------
+/// The original has none of these four: its script condition 67 (588970), its action 171 (584D10) and its search for a store (846F90, 8471D0)
+/// know only SupplyWarehouseDockUpdate and SupplyCenterDockUpdate (E1), which its data does not use. Asked by Generals' scripts and by
+/// GGC_RA3_LOCATENODE_OLD=1 / GGC_RA3_LOCATE_REFINERY_OLD=1; hasSupplies by nobody
 Int RA3GameLogic::getStoredSupplies( const Object *obj ) const
 {
 	const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj );
@@ -270,15 +279,19 @@ Bool RA3GameLogic::adjustsOwnDestination( Object *obj, AIUpdateInterface *ai ) c
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (82C320, E1) UnitAISettings' ScatterDistance (+136), whatever it is. GGC_RA3_SCATTER_ANY_OLD=1: Generals' when it is 0 or less, as before
 Real RA3GameLogic::getScatterDistance( Real distance ) const
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
-	if (!RA3Pathfinder::ra3Rules4Game() || (old && old[0] == '1') || SageUnitAISettings::get().m_scatterDistance <= 0.0f)
+	if (!RA3Pathfinder::ra3Rules4Game() || (old && old[0] == '1'))
+		return distance;
+	const char *anyOld = GGC_LOGIC_ENV("GGC_RA3_SCATTER_ANY_OLD");
+	if (anyOld != nullptr && anyOld[0] == '1' && SageUnitAISettings::get().m_scatterDistance <= 0.0f)
 		return distance;
 	return SageUnitAISettings::get().m_scatterDistance;
 }
 
-/// (4F3C7E, 805290, E1 + E2) it only looks so: SPECIAL_CHEERING, by the caller
+/// (4F3C7E, 805290, 7454D0, E1 + E2: three seconds) it only looks so: SPECIAL_CHEERING, by the caller
 Bool RA3GameLogic::cheers( Object *obj )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHEER_EMOTION_OLD");
@@ -291,7 +304,8 @@ Bool RA3GameLogic::cheers( Object *obj )
 //-------------------------------------------------------------------------------------------------
 /// OpenCNC (Red Alert 3, IDA round 15, 15.6.2): the guard turns back at once: the way back queued now, not held back
 /// because the chase's last path came within 3 frames (the Guardian of test9.1 drove on up to 2 frames more).
-/// GGC_RA3_GUARD_RETURN_OLD=1: held back, as before
+/// GGC_RA3_GUARD_RETURN_OLD=1: held back, as before. (786940, E1: the original holds no request back, nor do we unless
+/// GGC_RA3_REQPATH_WAIT_OLD=1; and this guard is GGC_RA3_GUARD_OLD=1's alone)
 static RA3AIUpdateInterface *returnsAtOnce( AIUpdateInterface *ai )
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GUARD_RETURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_GUARD_RETURN_OLD")[0] == '1';
@@ -313,23 +327,32 @@ void RA3GameLogic::endGuardReturn( AIUpdateInterface *ai )
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, e14_s56: S5; IDA round 31 A 31.1.3 (2), E2: 8214C0 / 821570 / 821700, the enters of the three moves
 	* inside a dock, C58450 / C584A8 / C58500) Red Alert 3's moves to the entry, the dock and the exit ignore the dock in
-	* their path whatever its passthrough (Generals': a passthrough dock only; its "do not adjust" stays so); its approach
-	* (C58390) sets none (ours clears it, as Generals: a stand-in, the original's C583F8 whose enter clears it is not
-	* placed). The exits of the last two clear it: dockBlocksAgain. GGC_RA3_DOCK_IGNORE_OLD=1: as before */
-Bool RA3GameLogic::ignoresDockItself() const
+	* their path; its approach (C58390) sets none (ours clears it, as Generals: a stand-in, the original's C583F8 whose enter
+	* clears it is not placed). The exits of the last two clear it: dockBlocksAgain. GGC_RA3_DOCK_IGNORE_OLD=1: as before */
+static Bool docksAsRA3()
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD")[0] == '1';
 	return !old && ( OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) );
 }
 
+/** (821543, 8215E6, 821774, E2) only a dock with AllowsPassthrough (its +72: 6D8B80), as Generals'. Red Alert 3's data has no DockUpdate, and its
+	* QueueDockBehavior is none (C32300 and the four after it are all there are). GGC_RA3_DOCK_IGNORE_ALL_OLD=1, the older queue docks and the
+	* other games: any dock, as before */
+Bool RA3GameLogic::ignoresDockItself() const
+{
+	const Bool passthroughOnly = Sage::isRedAlert3Family() && !RA3QueueDockBehavior::isOld()
+		&& RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_ALL_OLD"));
+	return docksAsRA3() && !passthroughOnly;
+}
+
 /// (814D80, 814E90, E1: the exits of the moves to the dock and out of it) GGC_RA3_DOCK_IGNORE_END_OLD=1: it goes on ignoring it
 Bool RA3GameLogic::dockBlocksAgain() const
 {
-	return ignoresDockItself() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_END_OLD"));
+	return docksAsRA3() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_END_OLD"));
 }
 
 /// OpenCNC (Red Alert 3, the miner module): a turntable dock's miner drives on from its entry at once (its path to the
-/// entry was just made, which would hold the next one back a second)
+/// entry was just made, which would hold the next one back a second). GGC_RA3_QUEUE_DOCK_OLD=1 only: else it is no DockUpdate
 Bool RA3GameLogic::drivesOnInDock( const Object *dock ) const
 {
 	AsciiString table;
@@ -502,6 +525,7 @@ void RA3GameLogic::onShotFired( Object *shooter, const Weapon *weapon )
 	RA3WeaponSounds::shotFired( shooter, weapon );
 }
 
+/// (Generals' HeightDieUpdate only: RA3HeightDieUpdate asks itself)
 /// (OpenCNC Phase 1B-3, 7AAAE0, E1 + E2: over water the water's surface unless GGC_RA3_HEIGHTDIE_WATER_OLD=1)
 Real RA3GameLogic::getSurfaceToDieAt( const Coord3D &pos, Real ground ) const
 {
@@ -512,6 +536,7 @@ Real RA3GameLogic::getSurfaceToDieAt( const Coord3D &pos, Real ground ) const
 	return ground;
 }
 
+/// (7AF7F0, E1) Generals' weapons only: RA3Weapon::positionProjectileForLaunch does so itself
 Bool RA3GameLogic::sinksExperience( Object *projectile, const Object *launcher ) const
 {
 	RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker( projectile );
