@@ -18,6 +18,17 @@
 
 ---
 
+## 2026-12-27：CC3 建筑倒塌与建造过程模块（分支 skirmishai-split）
+
+- **现象**：CC3 专属模块 `StructureCollapseUpdate`（15 处，含 `AlienWormHole`、`ControlPoint`、`BaseTiberiumShaft`、`TibTree01` 等）与 `GettingBuilt`（11 处，三阵营围墙节点、墙段与城墙 `GDIWallHub`、`GDIWallSegment`、`SiegeWall` 等）先前在导入器里整块跳过：虫洞和中立控制点被打毁后没有按阶段播坍塌特效、抛射碎片或下沉清场，围墙建造过程中缺少按建造进度涨血并在完工时脱掉建造状态与免疫护甲的逻辑。
+- **原因**：这两个模块不在红警 3 XSD 中，属于 CC3 独占的 SAGE 2.0 机制模块，导入器与二进制直绑器此前未接入对应类。
+- **修改**：
+  - 按 CC3 1.9 IDA 新增独立模块 `CC3StructureCollapseUpdate`（`0x6708EF`、`0x5D9AA5`、`0x628098`、`0x5D9BF4`、`0x61C245`、`0x64E4EE`、`0x64E677`），实现 `DieMuxData` 过滤、坍塌延迟抖动、按阻尼重力加速下沉、阶段性 `OCL` / `FXList` 突发与 `DestroyObjectWhenDone` 收尾销毁。
+  - 按 CC3 1.9 IDA 新增独立模块 `CC3GettingBuiltBehavior`（`0x66E105`、`0x6075FC`、`0x6655D5`、`0x613025`、`0x6132F9`、`0x5CF57E`、`0x65A8E0`、`0x5F6C97`、`0x665274`、`0x65ABB1`、`0x65AA82`、`0x5F71BB`），实现建造期 `UNDER_CONSTRUCTION` 状态与血量跟进、施工取消自毁、完工激活以及死后原地重建计时与阻挡过滤。
+  - 补齐 `SageObjectImport`、`SageBinaryBinder` 二进制直绑（0 `[SNIPPET_FALLBACK]`）、`ModuleFactory`、`GgcPoolTable.inl` / `GgcMemory.cpp` 与 `xmake/targets.lua` 登记。
+  - 开关：`GGC_CC3_STRUCTURECOLLAPSE_OLD`、`GGC_CC3_GETTINGBUILT_OLD`（已登记 `proposed.txt`，设 1 回到改动前行为）。
+- **验证**：将军 5 个回放 0 差；自建正反矩阵 `cc3_pkg2_matrix`（d 22/22、o 10/10）、`cc3_deploy`（d/o 16/16）、`cc3_capture`（d/o 13/13）、`cc3_stealth`（d 14/14）、`cc3_combat`（d 900 帧 CRC `238868C9`）与红警 3 `cannot_detect`（d 4/4）全过；661 个 CC3 `GameObject` 全量扫描新增模块 0 `[SNIPPET_FALLBACK]`、0 `skipped`。
+
 ## 2026-12-27：CC3 隐形、广播隐形与反隐探测模块（分支 skirmishai-split）
 
 - **现象**：CC3 的 `InvisibilityUpdate`（36 处）与 `StealthDetectorUpdate` 先前在导入器里折成将军 `StealthUpdate` 单槽替身或红警 3 探测模块：一个单位只能挂一条隐形条件（干扰塔盖在重伤隐形坦克上不能维持隐形、离开光环也不能独立恢复）、变种劫掠者靠近泰伯利亚矿脉显形的 `BROADCAST_INVERSE`（`TIBERIUM` / `TIBERIUM_FIELD`）失效、区域装甲兵扫描包的 `RequiredUpgrade` 与 `CanDetectWhileGarrisoned` / `CanDetectWhileContained` / `ExtraRequiredKindOf` / `ExtraForbiddenKindOf` 未按 CC3 1.9 执行。

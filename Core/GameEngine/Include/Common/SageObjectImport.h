@@ -2903,7 +2903,9 @@ struct BinaryCC3ModuleSpec
 		CC3_FIND_COVER,
 		CC3_SUPPRESSION,
 		CC3_TEMPORARY_OWNER,
-		CC3_INVISIBILITY_UPDATE
+		CC3_INVISIBILITY_UPDATE,
+		CC3_STRUCTURE_COLLAPSE,
+		CC3_GETTING_BUILT
 	};
 	SubKind subKind = CC3_CAPTURE;
 
@@ -3007,6 +3009,45 @@ struct BinaryCC3ModuleSpec
 	float invisCamouflageDetectorOverride = -1.0f;
 	std::string invisType;
 	std::vector<std::string> invisNuggetOptions;
+
+	// CC3StructureCollapseUpdate
+	struct SCPhaseListEntry
+	{
+		std::string phase;
+		std::vector<std::string> names;
+	};
+	uint32_t scMinCollapseDelay = 0;
+	uint32_t scMaxCollapseDelay = 0;
+	uint32_t scMinBurstDelay = 9999;
+	uint32_t scMaxBurstDelay = 0;
+	int scBigBurstFrequency = 0;
+	float scCollapseDamping = 0.0f;
+	float scMaxShudder = 0.0f;
+	float scCollapseHeight = 0.0f;
+	std::string scCrushingWeapon;
+	std::vector<SCPhaseListEntry> scOCLPhases;
+	std::vector<SCPhaseListEntry> scFXPhases;
+	bool scHasDieMux = false;
+	BinaryDieMuxSpec scDieMux;
+	bool scDestroyObjectWhenDone = false;
+
+	// CC3GettingBuiltBehavior
+	std::string gbWorkerTemplate;
+	std::string gbEvilWorkerTemplate;
+	float gbSpawnTimerSec = -1.0f;
+	std::string gbHealWeapon;
+	float gbRebuildTimeSec = 0.0f;
+	float gbDisallowRebuildRange = 0.0f;
+	bool gbHasRebuildCostPct = false;
+	float gbRebuildCostPct[4] = {0.5f, 0.5f, 0.5f, 0.5f};
+	std::string gbSelfBuildingLoop;
+	std::string gbSelfRepairFromDamageLoop;
+	std::string gbSelfRepairFromRubbleLoop;
+	bool gbHasDisallowRebuildFilter = false;
+	std::string gbDisallowRebuildFilter;
+	bool gbTestFaction = false;
+	bool gbRebuildWhenDead = false;
+	bool gbUseSpawnTimerWithoutWorker = false;
 };
 
 struct BinaryModuleSpec

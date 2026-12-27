@@ -218,6 +218,7 @@ const char *const MODULE_NAMES[] = {
 	"W3DDynamicsDraw", "DynamicsDraw", "HordeAIUpdate", "SpecialPowerAssistResponseBehavior",
 	"ReplaceDrawModuleBehavior", "RenderStoredThingTemplate", "ObjectSMCHelper", "ObjectDefectionHelper",
 	"DynamicsUpdate", "LUAEventList",
+	"StructureCollapseUpdate", "GettingBuilt",
 };
 
 /// a module container: a list of modules, or a single one
@@ -574,6 +575,16 @@ static bool cc3InvisibilityOn()
 {
 	return structuredGame(currentGame()) && invisibilityModulesOn();
 }
+static bool cc3StructureCollapseOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_STRUCTURECOLLAPSE_OLD");
+	return tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+static bool cc3GettingBuiltOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_GETTINGBUILT_OLD");
+	return tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
 
 /// (scanModule) GGC_CC3_SCANMAP_OLD=1, GGC_RA3_SCANMAP_OLD=1: not read, as before
 static bool scanMapOn()
@@ -861,6 +872,8 @@ private:
 	bool cloakModule(std::string &behaviors, const TokenObject &m);
 	void stealthDetectorModule(std::string &behaviors, const TokenObject &m);
 	bool invisibilityUpdateModule(std::string &behaviors, const std::string &objId, const TokenObject &m);
+	bool cc3StructureCollapseModule(std::string &behaviors, const TokenObject &m);
+	bool cc3GettingBuiltModule(std::string &behaviors, const TokenObject &m);
 	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
 	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
@@ -5369,6 +5382,134 @@ bool Importer::activateModule(std::string &behaviors, const TokenObject &t, cons
 	return true;
 }
 
+/// Command & Conquer 3's StructureCollapseUpdate (0x6707EC / 0x656A56 / 0x656B10). GGC_CC3_STRUCTURECOLLAPSE_OLD=1: skipped
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cc3StructureCollapseModule(std::string &behaviors, const TokenObject &m)
+{
+	if (!m.isType("StructureCollapseUpdate") || !cc3StructureCollapseOn())
+		return false;
+	int n = 1;
+	while (behaviors.find("ModuleTag_CC3StructureCollapse" + std::to_string(n) + "\n") != std::string::npos)
+		++n;
+	std::string s = "  Behavior = CC3StructureCollapseUpdate ModuleTag_CC3StructureCollapse" + std::to_string(n) + "\n";
+	s += "    MinCollapseDelay = " + std::to_string(m.getU32("MinCollapseDelay", 0)) + "\n";
+	s += "    MaxCollapseDelay = " + std::to_string(m.getU32("MaxCollapseDelay", 0)) + "\n";
+	s += "    MinBurstDelay = " + std::to_string(m.getU32("MinBurstDelay", 9999)) + "\n";
+	s += "    MaxBurstDelay = " + std::to_string(m.getU32("MaxBurstDelay", 0)) + "\n";
+	s += "    BigBurstFrequency = " + std::to_string(m.getInt("BigBurstFrequency", 0)) + "\n";
+	if (m.getFloat("CollapseDamping", 0.0f) != 0.0f)
+		s += "    CollapseDamping = " + num(m.getFloat("CollapseDamping", 0.0f)) + "\n";
+	if (m.getFloat("MaxShudder", 0.0f) != 0.0f)
+		s += "    MaxShudder = " + num(m.getFloat("MaxShudder", 0.0f)) + "\n";
+	if (m.getFloat("CollapseHeight", 0.0f) != 0.0f)
+		s += "    CollapseHeight = " + num(m.getFloat("CollapseHeight", 0.0f)) + "\n";
+	if (const Asset *cw = ref(m, "CrushingWeapon", "WeaponTemplate"))
+		s += "    CrushingWeapon = " + weapon(*cw) + "\n";
+	static const char *const PHASES[] = {"INITIAL", "DELAY", "BURST", "ALMOST_FINAL", "FINAL"};
+	for (const TokenObject &ph : m.list("FX"))
+	{
+		const int phase = ph.getInt("Type");
+		std::string names;
+		for (uint32_t off : ph.valueList("FX"))
+		{
+			const Asset *fx = ph.asset() ? ph.asset()->reference(off) : nullptr;
+			if (!fx && opt.find)
+				fx = opt.find("FXList", ph.u32At(off));
+			if (fx)
+				names += " " + fxList(*fx);
+		}
+		if (phase >= 0 && phase < 5 && !names.empty())
+			s += std::string("    CollapseFX = ") + PHASES[phase] + names + "\n";
+	}
+	for (const TokenObject &ph : m.list("OCL"))
+	{
+		const int phase = ph.getInt("Type");
+		std::string names;
+		for (uint32_t off : ph.valueList("OCL"))
+		{
+			const Asset *o = ph.asset() ? ph.asset()->reference(off) : nullptr;
+			if (!o && opt.find)
+				o = opt.find("ObjectCreationList", ph.u32At(off));
+			if (o)
+			{
+				bool atTarget = false;
+				const std::string one = ocl(*o, atTarget);
+				if (!one.empty())
+					names += " " + one;
+			}
+		}
+		if (phase >= 0 && phase < 5 && !names.empty())
+			s += std::string("    CollapseOCL = ") + PHASES[phase] + names + "\n";
+	}
+	const TokenObject dieObj = m.object("Die");
+	if (dieObj.valid())
+	{
+		s += "    HasDieMux = Yes\n";
+		const std::string mux = dieMux(dieObj);
+		s += mux.empty() ? std::string("    DeathTypes = NONE\n") : mux;
+	}
+	if (m.getBool("DestroyObjectWhenDone", false))
+		s += "    DestroyObjectWhenDone = Yes\n";
+	behaviors += s + "  End\n";
+	return true;
+}
+
+/// Command & Conquer 3's GettingBuilt (0x66E105 / 0x6075FC / 0x665274). GGC_CC3_GETTINGBUILT_OLD=1: skipped
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cc3GettingBuiltModule(std::string &behaviors, const TokenObject &m)
+{
+	if (!m.isType("GettingBuilt") || !cc3GettingBuiltOn())
+		return false;
+	int n = 1;
+	while (behaviors.find("ModuleTag_CC3GettingBuilt" + std::to_string(n) + "\n") != std::string::npos)
+		++n;
+	std::string s = "  Behavior = CC3GettingBuiltBehavior ModuleTag_CC3GettingBuilt" + std::to_string(n) + "\n";
+	const uint32_t wId = refId(m, "WorkerTemplate", "GameObject");
+	if (const Asset *wGo = wId && opt.find ? opt.find("GameObject", wId) : ref(m, "WorkerTemplate", "GameObject"))
+		s += "    WorkerTemplate = " + createdObject(*wGo) + "\n";
+	const uint32_t ewId = refId(m, "EvilWorkerTemplate", "GameObject");
+	if (const Asset *ewGo = ewId && opt.find ? opt.find("GameObject", ewId) : ref(m, "EvilWorkerTemplate", "GameObject"))
+		s += "    EvilWorkerTemplate = " + createdObject(*ewGo) + "\n";
+	if (m.getFloat("SpawnTimer", -1.0f) != -1.0f)
+		s += "    SpawnTimerSeconds = " + num(m.getFloat("SpawnTimer", -1.0f)) + "\n";
+	if (const Asset *hw = ref(m, "HealWeapon", "WeaponTemplate"))
+		s += "    HealWeapon = " + weapon(*hw) + "\n";
+	if (m.getFloat("RebuildTimeSeconds", 0.0f) != 0.0f)
+		s += "    RebuildTimeSeconds = " + num(m.getFloat("RebuildTimeSeconds", 0.0f)) + "\n";
+	if (m.getFloat("DisallowRebuildRange", 0.0f) != 0.0f)
+		s += "    DisallowRebuildRange = " + num(m.getFloat("DisallowRebuildRange", 0.0f)) + "\n";
+	const TokenObject cost = m.object("PercentOfBuildCostToRebuildInfo");
+	if (cost.valid())
+	{
+		s += "    RebuildCostPercent = " + num(cost.getFloat("Pristine", 0.5f)) + " " +
+		     num(cost.getFloat("Damaged", 0.5f)) + " " +
+		     num(cost.getFloat("ReallyDamaged", 0.5f)) + " " +
+		     num(cost.getFloat("Rubble", 0.5f)) + "\n";
+	}
+	const TokenObject sa = m.object("SelfAudio");
+	if (sa.valid())
+	{
+		for (const char *sndField : {"SelfBuildingLoop", "SelfRepairFromDamageLoop", "SelfRepairFromRubbleLoop"})
+			if (const Asset *snd = sa.getRef(sndField))
+				s += std::string("    ") + sndField + " = " + snd->instanceName() + "\n";
+	}
+	const TokenObject df = m.object("DisallowRebuildFilter");
+	if (df.valid())
+		s += "    DisallowRebuildFilter = " + objectFilter(df) + "\n";
+	if (m.getBool("TestFaction", false))
+		s += "    TestFaction = Yes\n";
+	if (m.getBool("RebuildWhenDead", false))
+		s += "    RebuildWhenDead = Yes\n";
+	if (m.getBool("UseSpawnTimerWithoutWorker", false))
+		s += "    UseSpawnTimerWithoutWorker = Yes\n";
+	behaviors += s + "  End\n";
+	return true;
+}
+
 /// Command & Conquer 3's Tiberium fields, their crystals and its refineries' docks (CC3TiberiumFieldBehavior,
 /// CC3TiberiumCrystalBehavior, CC3SupplyCenterDockUpdate): their fields as they are, times in seconds
 #if defined(_MSC_VER)
@@ -5381,7 +5522,7 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
 	if (cc3TeleportModule(behaviors, m) || scanModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
-	    replaceModule(behaviors, m) || cloakModule(behaviors, m))
+	    replaceModule(behaviors, m) || cloakModule(behaviors, m) || cc3StructureCollapseModule(behaviors, m) || cc3GettingBuiltModule(behaviors, m))
 		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
 		if (m.isType(k))
@@ -19683,6 +19824,8 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 	else if (ms.className == "CC3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
 	else if (ms.className == "RA3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
 	else if (ms.className == "RA3InvisibilityUpdate" || ms.className == "CC3InvisibilityUpdate") subKind = BinaryCC3ModuleSpec::CC3_INVISIBILITY_UPDATE;
+	else if (ms.className == "CC3StructureCollapseUpdate") subKind = BinaryCC3ModuleSpec::CC3_STRUCTURE_COLLAPSE;
+	else if (ms.className == "CC3GettingBuiltBehavior") subKind = BinaryCC3ModuleSpec::CC3_GETTING_BUILT;
 	else return false;
 
 	auto sp = std::make_shared<BinaryCC3ModuleSpec>();
@@ -19693,6 +19836,8 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 		if (toks.size() < 3 || toks[1] != "=")
 			return false;
 		if (isSPBase && parseSpecialPowerBaseKeyLine(toks, sp->spBase))
+			continue;
+		if (subKind == BinaryCC3ModuleSpec::CC3_STRUCTURE_COLLAPSE && parseDieMuxKeyLine(toks, sp->scDieMux))
 			continue;
 		const std::string &k = toks[0];
 		if (k == "GrantMoney") sp->grantMoney = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
@@ -19780,6 +19925,50 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 		else if (k == "CamouflageDetectorOverride") sp->invisCamouflageDetectorOverride = (float)atof(toks[2].c_str());
 		else if (k == "InvisibilityType") sp->invisType = toks[2];
 		else if (k == "NuggetOptions") sp->invisNuggetOptions.assign(toks.begin() + 2, toks.end());
+		else if (k == "MinCollapseDelay") sp->scMinCollapseDelay = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "MaxCollapseDelay") sp->scMaxCollapseDelay = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "MinBurstDelay") sp->scMinBurstDelay = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "MaxBurstDelay") sp->scMaxBurstDelay = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "BigBurstFrequency") sp->scBigBurstFrequency = atoi(toks[2].c_str());
+		else if (k == "CollapseDamping") sp->scCollapseDamping = (float)atof(toks[2].c_str());
+		else if (k == "MaxShudder") sp->scMaxShudder = (float)atof(toks[2].c_str());
+		else if (k == "CollapseHeight") sp->scCollapseHeight = (float)atof(toks[2].c_str());
+		else if (k == "CrushingWeapon") sp->scCrushingWeapon = toks[2];
+		else if (k == "CollapseOCL" && toks.size() >= 4)
+		{
+			BinaryCC3ModuleSpec::SCPhaseListEntry e;
+			e.phase = toks[2];
+			e.names.assign(toks.begin() + 3, toks.end());
+			sp->scOCLPhases.push_back(std::move(e));
+		}
+		else if (k == "CollapseFX" && toks.size() >= 4)
+		{
+			BinaryCC3ModuleSpec::SCPhaseListEntry e;
+			e.phase = toks[2];
+			e.names.assign(toks.begin() + 3, toks.end());
+			sp->scFXPhases.push_back(std::move(e));
+		}
+		else if (k == "HasDieMux") sp->scHasDieMux = parseYesNoBool(toks[2]);
+		else if (k == "DestroyObjectWhenDone") sp->scDestroyObjectWhenDone = parseYesNoBool(toks[2]);
+		else if (k == "WorkerTemplate") sp->gbWorkerTemplate = toks[2];
+		else if (k == "EvilWorkerTemplate") sp->gbEvilWorkerTemplate = toks[2];
+		else if (k == "SpawnTimerSeconds") sp->gbSpawnTimerSec = (float)atof(toks[2].c_str());
+		else if (k == "HealWeapon") sp->gbHealWeapon = toks[2];
+		else if (k == "RebuildTimeSeconds") sp->gbRebuildTimeSec = (float)atof(toks[2].c_str());
+		else if (k == "DisallowRebuildRange") sp->gbDisallowRebuildRange = (float)atof(toks[2].c_str());
+		else if (k == "RebuildCostPercent" && toks.size() >= 6)
+		{
+			sp->gbHasRebuildCostPct = true;
+			for (int i = 0; i < 4; ++i)
+				sp->gbRebuildCostPct[i] = (float)atof(toks[2 + i].c_str());
+		}
+		else if (k == "SelfBuildingLoop") sp->gbSelfBuildingLoop = toks[2];
+		else if (k == "SelfRepairFromDamageLoop") sp->gbSelfRepairFromDamageLoop = toks[2];
+		else if (k == "SelfRepairFromRubbleLoop") sp->gbSelfRepairFromRubbleLoop = toks[2];
+		else if (k == "DisallowRebuildFilter") { sp->gbHasDisallowRebuildFilter = true; sp->gbDisallowRebuildFilter = joinRestTokens(toks, 2); }
+		else if (k == "TestFaction") sp->gbTestFaction = parseYesNoBool(toks[2]);
+		else if (k == "RebuildWhenDead") sp->gbRebuildWhenDead = parseYesNoBool(toks[2]);
+		else if (k == "UseSpawnTimerWithoutWorker") sp->gbUseSpawnTimerWithoutWorker = parseYesNoBool(toks[2]);
 		else return false;
 	}
 	ms.kind = BinaryModuleSpec::MOD_CC3_FAMILY;

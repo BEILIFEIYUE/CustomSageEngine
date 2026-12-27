@@ -328,6 +328,8 @@
 #include "GameLogic/Module/CC3DestroyDie.h"
 #include "GameLogic/Module/CC3CrushDie.h"
 #include "GameLogic/Module/CC3CreateObjectDie.h"
+#include "GameLogic/Module/CC3StructureCollapseUpdate.h"
+#include "GameLogic/Module/CC3GettingBuiltBehavior.h"
 #include "GameLogic/Module/CC3LifetimeUpdate.h"
 #include "GameLogic/Module/CC3PhysicsBehavior.h"
 #include "GameLogic/Module/CC3SquishCollide.h"
@@ -1072,6 +1074,8 @@ void ModuleFactory::init()
 	addModule( CC3StealthDetectorUpdate );
 	addModule( RA3InvisibilityUpdate );
 	addModule( CC3InvisibilityUpdate );
+	addModule( CC3StructureCollapseUpdate );
+	addModule( CC3GettingBuiltBehavior );
 	addModule( RA3AutoDepositUpdate );
 	addModule( RA3SuppressionUpdate );
 	addModule( RA3CommandSetUpgrade );

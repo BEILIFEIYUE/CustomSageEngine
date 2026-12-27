@@ -104,6 +104,8 @@
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3TransportPowers.h"
 #include "GameLogic/Module/CC3TunnelContain.h"
+#include "GameLogic/Module/CC3StructureCollapseUpdate.h"
+#include "GameLogic/Module/CC3GettingBuiltBehavior.h"
 #include "GameLogic/Module/CommandSetUpgrade.h"
 #include "GameLogic/Module/CrateCollide.h"
 #include "GameLogic/Module/CreateObjectDie.h"
@@ -4151,6 +4153,83 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 				}
 			}
 		}
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_STRUCTURE_COLLAPSE:
+	{
+		CC3StructureCollapseUpdateModuleData *d = static_cast<CC3StructureCollapseUpdateModuleData *>(md);
+		d->m_minCollapseDelay = src.scMinCollapseDelay;
+		d->m_maxCollapseDelay = src.scMaxCollapseDelay;
+		d->m_minBurstDelay = src.scMinBurstDelay;
+		d->m_maxBurstDelay = src.scMaxBurstDelay;
+		d->m_bigBurstFrequency = src.scBigBurstFrequency;
+		d->m_collapseDamping = SageBinaryBinder::iniQuantizeNum(src.scCollapseDamping);
+		d->m_maxShudder = SageBinaryBinder::iniQuantizeNum(src.scMaxShudder);
+		d->m_collapseHeight = SageBinaryBinder::iniQuantizeNum(src.scCollapseHeight);
+		if (!src.scCrushingWeapon.empty() && TheWeaponStore)
+			d->m_crushingWeapon = TheWeaponStore->findWeaponTemplate(AsciiString(src.scCrushingWeapon.c_str()));
+		static const char *const kCC3SCPhases[] = { "INITIAL", "DELAY", "BURST", "ALMOST_FINAL", "FINAL", nullptr };
+		for (const auto &pe : src.scFXPhases)
+		{
+			const int ph = indexInList(pe.phase.c_str(), kCC3SCPhases);
+			if (ph >= 0 && ph < CC3_SC_PHASE_COUNT)
+			{
+				for (const std::string &nm : pe.names)
+					d->m_fxs[ph].push_back(TheSageFXListStore ? TheSageFXListStore->findFXList(nm.c_str()) : nullptr);
+			}
+		}
+		for (const auto &pe : src.scOCLPhases)
+		{
+			const int ph = indexInList(pe.phase.c_str(), kCC3SCPhases);
+			if (ph >= 0 && ph < CC3_SC_PHASE_COUNT)
+			{
+				for (const std::string &nm : pe.names)
+					d->m_ocls[ph].push_back(TheRA3ObjectCreationListStore ? TheRA3ObjectCreationListStore->findObjectCreationList(nm.c_str()) : nullptr);
+			}
+		}
+		if (src.scHasDieMux)
+		{
+			d->m_hasDieMux = TRUE;
+			bindRA3DieMuxData(src.scDieMux, d->m_dieMuxData);
+		}
+		d->m_destroyObjectWhenDone = src.scDestroyObjectWhenDone ? TRUE : FALSE;
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_GETTING_BUILT:
+	{
+		CC3GettingBuiltBehaviorModuleData *d = static_cast<CC3GettingBuiltBehaviorModuleData *>(md);
+		if (!src.gbWorkerTemplate.empty())
+			d->m_workerTemplate = src.gbWorkerTemplate.c_str();
+		if (!src.gbEvilWorkerTemplate.empty())
+			d->m_evilWorkerTemplate = src.gbEvilWorkerTemplate.c_str();
+		d->m_spawnTimerSeconds = SageBinaryBinder::iniQuantizeNum(src.gbSpawnTimerSec);
+		if (!src.gbHealWeapon.empty() && TheWeaponStore)
+			d->m_healWeapon = TheWeaponStore->findWeaponTemplate(AsciiString(src.gbHealWeapon.c_str()));
+		d->m_rebuildTimeSeconds = SageBinaryBinder::iniQuantizeNum(src.gbRebuildTimeSec);
+		d->m_disallowRebuildRange = SageBinaryBinder::iniQuantizeNum(src.gbDisallowRebuildRange);
+		if (src.gbHasRebuildCostPct)
+		{
+			for (int i = 0; i < BODYDAMAGETYPE_COUNT; ++i)
+				d->m_rebuildCostPercent[i] = SageBinaryBinder::iniQuantizeNum(src.gbRebuildCostPct[i]);
+		}
+		if (!src.gbSelfBuildingLoop.empty())
+			d->m_selfBuildingLoop = src.gbSelfBuildingLoop.c_str();
+		if (!src.gbSelfRepairFromDamageLoop.empty())
+			d->m_selfRepairFromDamageLoop = src.gbSelfRepairFromDamageLoop.c_str();
+		if (!src.gbSelfRepairFromRubbleLoop.empty())
+			d->m_selfRepairFromRubbleLoop = src.gbSelfRepairFromRubbleLoop.c_str();
+		if (src.gbHasDisallowRebuildFilter)
+		{
+			d->m_hasDisallowRebuildFilter = TRUE;
+			if (!src.gbDisallowRebuildFilter.empty())
+			{
+				d->m_disallowRebuildFilter.parseString(src.gbDisallowRebuildFilter.c_str());
+				d->m_disallowRebuildFilter.setGameKindsAlways();
+			}
+		}
+		d->m_testFaction = src.gbTestFaction ? TRUE : FALSE;
+		d->m_rebuildWhenDead = src.gbRebuildWhenDead ? TRUE : FALSE;
+		d->m_useSpawnTimerWithoutWorker = src.gbUseSpawnTimerWithoutWorker ? TRUE : FALSE;
 		break;
 	}
 	default:

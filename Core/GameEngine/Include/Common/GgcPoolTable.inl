@@ -1126,3 +1126,5 @@
 { "RA3InvisibilityUpdate", 64, 32 },
 { "CC3InvisibilityUpdate", 256, 128 },
 { "CC3StealthDetectorUpdate", 128, 64 },
+{ "CC3StructureCollapseUpdate", 64, 32 },
+{ "CC3GettingBuiltBehavior", 64, 32 },
