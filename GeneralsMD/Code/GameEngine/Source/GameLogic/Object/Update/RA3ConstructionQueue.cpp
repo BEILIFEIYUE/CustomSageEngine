@@ -18,7 +18,9 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3SlavedUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/CC3ConstructionQueue.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
@@ -476,6 +478,51 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 		RA3StructureUnpackUpdate::complete(obj, yard);
 	if (RA3WallPiece::wallBuilderConnectOn() && RA3WallPiece::of(obj))
 		RA3WallPiece::autoConnectPlacedHub(obj, yard);
+	if (RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(obj))
+	{
+		const RA3CompositeStructureInfoModuleData *cd = RA3CompositeStructureInfoModule::dataOf(what);
+		const ThingTemplate *childTmpl = (cd != nullptr && cd->m_count > 0 && !cd->m_thingTemplate.isEmpty() && TheThingFactory != nullptr)
+			? TheThingFactory->findTemplate(cd->m_thingTemplate) : nullptr;
+		if (childTmpl != nullptr)
+		{
+			const Real hubRadius = what->getTemplateGeometryInfo().getMajorRadius();
+			const Real childRadius = childTmpl->getTemplateGeometryInfo().getMajorRadius();
+			const Real minSep = hubRadius + childRadius + 15.0f;
+			const Real maxDist = cd->m_buildableDistance > minSep ? cd->m_buildableDistance : minSep;
+			const Real placeDist = std::min(maxDist * 0.65f, maxDist);
+			const Real dist = placeDist >= minSep ? placeDist : minSep;
+			for (UnsignedInt ci = 0; ci < cd->m_count; ++ci)
+			{
+				const Real childAngle = angle + (2.0f * PI * (Real)ci) / (Real)cd->m_count;
+				Coord3D childPos = ground;
+				childPos.x += dist * (Real)DetMath::cos(childAngle);
+				childPos.y += dist * (Real)DetMath::sin(childAngle);
+				childPos.z = TheTerrainLogic->getGroundHeight(childPos.x, childPos.y);
+				TheBuildAssistant->clearForConstruction(childTmpl, &childPos, childAngle, player);
+				Object *child = TheThingFactory->newObject(
+					childTmpl, RA3Player::factoryTeam(yard), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+				if (child == nullptr)
+					continue;
+				child->setProducer(yard);
+				child->setBuilder(yard);
+				child->setPosition(&childPos);
+				child->setOrientation(childAngle);
+				TheTerrainLogic->flattenTerrain(child);
+				childPos.z = TheTerrainLogic->getGroundHeight(childPos.x, childPos.y);
+				child->setPosition(&childPos);
+				TheAI->pathfinder()->addObjectToPathfindMap(child);
+				player->onStructureCreated(yard, child);
+				RA3Scripts::notifyObjectReady(child);
+				if (RA3StructureUnpackUpdate *cUnpack = RA3StructureUnpackUpdate::of(child))
+					cUnpack->begin(yard, 0, what->calcTimeToBuild(player) <= 0 ? RA3StructureUnpackUpdate::RA3_FULLHP_SOVIET : RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);
+				else
+					RA3StructureUnpackUpdate::complete(child, yard);
+				if (RA3SlavedUpdate *slaved = RA3SlavedUpdate::of(child))
+					slaved->onEnslave(obj);
+				comp->addChild(child->getID());
+			}
+		}
+	}
 	if (placed)
 		*placed = obj;
 	return nullptr;

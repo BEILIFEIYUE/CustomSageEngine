@@ -219,6 +219,7 @@ const char *const MODULE_NAMES[] = {
 	"ReplaceDrawModuleBehavior", "RenderStoredThingTemplate", "ObjectSMCHelper", "ObjectDefectionHelper",
 	"DynamicsUpdate", "LUAEventList",
 	"StructureCollapseUpdate", "GettingBuilt",
+	"KeepObjectDie", "InitiateRepairDie", "GatherSlavesUpdate", "CompositeStructureInfoModule", "RebuildHoleBehavior",
 };
 
 /// a module container: a list of modules, or a single one
@@ -585,6 +586,16 @@ static bool cc3GettingBuiltOn()
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_GETTINGBUILT_OLD");
 	return tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
+static bool compositeHuskModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_COMPOSITE_HUSK_OLD") : GGC_LOGIC_ENV("GGC_RA3_COMPOSITE_HUSK_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+static bool cc3RebuildHoleOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_REBUILD_HOLE_OLD");
+	return tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
 
 /// (scanModule) GGC_CC3_SCANMAP_OLD=1, GGC_RA3_SCANMAP_OLD=1: not read, as before
 static bool scanMapOn()
@@ -874,6 +885,8 @@ private:
 	bool invisibilityUpdateModule(std::string &behaviors, const std::string &objId, const TokenObject &m);
 	bool cc3StructureCollapseModule(std::string &behaviors, const TokenObject &m);
 	bool cc3GettingBuiltModule(std::string &behaviors, const TokenObject &m);
+	bool compositeHuskModule(std::string &behaviors, const TokenObject &m);
+	bool cc3RebuildHoleModule(std::string &behaviors, const TokenObject &m);
 	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
 	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
@@ -5510,6 +5523,123 @@ bool Importer::cc3GettingBuiltModule(std::string &behaviors, const TokenObject &
 	return true;
 }
 
+/// KeepObjectDie, InitiateRepairDie, GatherSlavesUpdate, CompositeStructureInfoModule (RA3 1.12 / CC3 1.9).
+/// GGC_CC3_COMPOSITE_HUSK_OLD=1, GGC_RA3_COMPOSITE_HUSK_OLD=1: skipped, as before.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::compositeHuskModule(std::string &behaviors, const TokenObject &m)
+{
+	if (!compositeHuskModulesOn())
+		return false;
+	if (m.isType("KeepObjectDie"))
+	{
+		int n = 1;
+		while (behaviors.find("ModuleTag_RA3KeepObjectDie" + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		std::string s = "  Behavior = RA3KeepObjectDie ModuleTag_RA3KeepObjectDie" + std::to_string(n) + "\n";
+		if (m.getFloat("CollapsingTime", 0.0f) != 0.0f)
+			s += "    CollapsingTimeSeconds = " + num(m.getFloat("CollapsingTime", 0.0f)) + "\n";
+		if (m.getBool("StayOnRadar", false))
+			s += "    StayOnRadar = Yes\n";
+		const TokenObject muxObj = m.object("DieMuxData");
+		if (muxObj.valid())
+		{
+			const std::string mux = dieMux(muxObj);
+			s += mux.empty() ? std::string("    DeathTypes = NONE\n") : mux;
+		}
+		behaviors += s + "  End\n";
+		return true;
+	}
+	if (m.isType("InitiateRepairDie"))
+	{
+		int n = 1;
+		while (behaviors.find("ModuleTag_RA3InitiateRepairDie" + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		std::string s = "  Behavior = RA3InitiateRepairDie ModuleTag_RA3InitiateRepairDie" + std::to_string(n) + "\n";
+		if (m.getFloat("DelayTime", 0.0f) != 0.0f)
+			s += "    DelayTimeSeconds = " + num(m.getFloat("DelayTime", 0.0f)) + "\n";
+		if (const Asset *fx = ref(m, "MasterDeadDieFX", "FXList"))
+			s += "    MasterDeadDieFX = " + fxList(*fx) + "\n";
+		if (m.flagNamed("Options", "REPAIR_INSTANT"))
+			s += "    RepairInstant = Yes\n";
+		if (const char *mc = enumName(ModelConditionNames, m.getInt("InstantRepairModelCondition", -1)))
+		{
+			if (strcmp(mc, "INVALID") != 0 && (!opt.knowsModelCondition || opt.knowsModelCondition(mc)))
+				s += std::string("    InstantRepairModelCondition = ") + mc + "\n";
+		}
+		if (m.getFloat("InstantRepairAnimDuration", 0.0f) != 0.0f)
+			s += "    InstantRepairAnimDurationSeconds = " + num(m.getFloat("InstantRepairAnimDuration", 0.0f)) + "\n";
+		const TokenObject dieObj = m.object("Die");
+		if (dieObj.valid())
+		{
+			s += "    HasDieMux = Yes\n";
+			const std::string mux = dieMux(dieObj);
+			s += mux.empty() ? std::string("    DeathTypes = NONE\n") : mux;
+		}
+		behaviors += s + "  End\n";
+		return true;
+	}
+	if (m.isType("GatherSlavesUpdate"))
+	{
+		int n = 1;
+		while (behaviors.find("ModuleTag_RA3GatherSlaves" + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		std::string s = "  Behavior = RA3GatherSlavesUpdate ModuleTag_RA3GatherSlaves" + std::to_string(n) + "\n";
+		const uint32_t stId = refId(m, "SlaveTemplate", "GameObject");
+		if (const Asset *stGo = stId && opt.find ? opt.find("GameObject", stId) : ref(m, "SlaveTemplate", "GameObject"))
+			s += "    SlaveTemplate = " + createdObject(*stGo) + "\n";
+		if (m.getFloat("Radius", 0.0f) != 0.0f)
+			s += "    Radius = " + num(m.getFloat("Radius", 0.0f)) + "\n";
+		if (m.getU32("Amount", 0) != 0)
+			s += "    Amount = " + std::to_string(m.getU32("Amount", 0)) + "\n";
+		behaviors += s + "  End\n";
+		return true;
+	}
+	if (m.isType("CompositeStructureInfoModule"))
+	{
+		int n = 1;
+		while (behaviors.find("ModuleTag_RA3CompositeInfo" + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		std::string s = "  Behavior = RA3CompositeStructureInfoModule ModuleTag_RA3CompositeInfo" + std::to_string(n) + "\n";
+		const uint32_t ttId = refId(m, "ThingTemplate", "GameObject");
+		if (const Asset *ttGo = ttId && opt.find ? opt.find("GameObject", ttId) : ref(m, "ThingTemplate", "GameObject"))
+			s += "    ThingTemplate = " + createdObject(*ttGo) + "\n";
+		if (m.getU32("Count", 0) != 0)
+			s += "    Count = " + std::to_string(m.getU32("Count", 0)) + "\n";
+		if (m.getFloat("BuildableDistance", 0.0f) != 0.0f)
+			s += "    BuildableDistance = " + num(m.getFloat("BuildableDistance", 0.0f)) + "\n";
+		if (m.object("ConnectionShadowInfo").valid())
+			s += "    HasConnectionShadow = Yes\n";
+		behaviors += s + "  End\n";
+		return true;
+	}
+	return false;
+}
+
+/// Command & Conquer 3's RebuildHoleBehavior (0x66ED65 / 0x5F7B93 / 0x65B8F2). GGC_CC3_REBUILD_HOLE_OLD=1: skipped.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cc3RebuildHoleModule(std::string &behaviors, const TokenObject &m)
+{
+	if (!m.isType("RebuildHoleBehavior") || !cc3RebuildHoleOn())
+		return false;
+	int n = 1;
+	while (behaviors.find("ModuleTag_CC3RebuildHole" + std::to_string(n) + "\n") != std::string::npos)
+		++n;
+	std::string s = "  Behavior = CC3RebuildHoleBehavior ModuleTag_CC3RebuildHole" + std::to_string(n) + "\n";
+	const uint32_t wId = refId(m, "WorkerTemplate", "GameObject");
+	if (const Asset *wGo = wId && opt.find ? opt.find("GameObject", wId) : ref(m, "WorkerTemplate", "GameObject"))
+		s += "    WorkerTemplate = " + createdObject(*wGo) + "\n";
+	if (m.getFloat("WorkerRespawnDelay", 0.0f) != 0.0f)
+		s += "    WorkerRespawnDelaySeconds = " + num(m.getFloat("WorkerRespawnDelay", 0.0f)) + "\n";
+	if (m.getFloat("HoleHealthRegenPercentPerSecond", 0.0f) != 0.0f)
+		s += "    HoleHealthRegenPercentPerSecond = " + num(m.getFloat("HoleHealthRegenPercentPerSecond", 0.0f) * 100.0f) + "%\n";
+	behaviors += s + "  End\n";
+	return true;
+}
+
 /// Command & Conquer 3's Tiberium fields, their crystals and its refineries' docks (CC3TiberiumFieldBehavior,
 /// CC3TiberiumCrystalBehavior, CC3SupplyCenterDockUpdate): their fields as they are, times in seconds
 #if defined(_MSC_VER)
@@ -5522,7 +5652,8 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
 	if (cc3TeleportModule(behaviors, m) || scanModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
-	    replaceModule(behaviors, m) || cloakModule(behaviors, m) || cc3StructureCollapseModule(behaviors, m) || cc3GettingBuiltModule(behaviors, m))
+	    replaceModule(behaviors, m) || cloakModule(behaviors, m) || cc3StructureCollapseModule(behaviors, m) || cc3GettingBuiltModule(behaviors, m) ||
+	    compositeHuskModule(behaviors, m) || cc3RebuildHoleModule(behaviors, m))
 		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
 		if (m.isType(k))
@@ -12425,7 +12556,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if ((structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) || activateModule(behaviors, t, m) :
 		         cc3TeleportModule(behaviors, m) || scanModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
-		         replaceModule(behaviors, m) || cloakModule(behaviors, m)))
+		         replaceModule(behaviors, m) || cloakModule(behaviors, m) || compositeHuskModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)
 		}
@@ -13100,7 +13231,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				percent += " " + num(roundf((cost.valid() ? cost.getFloat(st, 0.5f) : 0.5f) * 1000) / 10);
 			behaviors += "  Behavior = RA3RepairUpdate ModuleTag_RA3Repair\n    HealPerSecond = " +
 			             num(m.getNumber("HealAmountPerSecond", 10)) + "\n    CostPercent =" + percent +
-			             "\n    Toggleable = " + (m.getBool("Toggleable", true) ? "Yes" : "No") + "\n  End\n";
+			             "\n    Toggleable = " + (m.getBool("Toggleable", true) ? "Yes" : "No") +
+			             (compositeHuskModulesOn() && m.getBool("RepairableWhenDead", false) ? "\n    RepairableWhenDead = Yes" : "") +
+			             "\n  End\n";
 		}
 		else if (m.isType("ProductionUpdate"))
 		{
@@ -13762,7 +13895,24 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				if (m.getInt(field) > 0)
 					behaviors += std::string("    ") + field + " = " + std::to_string(m.getInt(field)) + "\n";
 			if (m.getBool("DieOnMastersDeath"))
+			{
 				behaviors += "    DieOnMastersDeath = Yes\n";
+				if (compositeHuskModulesOn())
+				{
+					if (m.has("DieOnMastersDeathDamageType"))
+					{
+						const char *dmg = damageType(m.getInt("DieOnMastersDeathDamageType"));
+						if (dmg && strcmp(dmg, "UNRESISTABLE") != 0)
+							behaviors += std::string("    DieOnMastersDeathDamageType = ") + dmg + "\n";
+					}
+					if (m.has("DieOnMastersDeathType"))
+					{
+						const char *dth = deathType(m.getInt("DieOnMastersDeathType"));
+						if (dth && strcmp(dth, "NORMAL") != 0)
+							behaviors += std::string("    DieOnMastersDeathType = ") + dth + "\n";
+					}
+				}
+			}
 			behaviors += "  End\n";
 		}
 		else if (m.isType("SlaveWatcherBehavior"))
@@ -19002,6 +19152,7 @@ static bool tryConvertSlowDeathAndStructSpec(BinaryModuleSpec &ms, const std::ve
 					sp->costPercent[i] = (float)atof(toks[2 + i].c_str());
 			}
 			else if (k == "Toggleable") sp->toggleable = parseYesNoBool(toks[2]);
+			else if (k == "RepairableWhenDead") sp->repairableWhenDead = parseYesNoBool(toks[2]);
 			else return false;
 			break;
 
@@ -19382,6 +19533,8 @@ static bool tryConvertRA3PowerDroneIntelSpec(BinaryModuleSpec &ms, const std::ve
 		else if (k == "GuardWanderRange") sp->guardWanderRange = (float)atof(toks[2].c_str());
 		else if (k == "AttackRange") sp->attackRange = (float)atof(toks[2].c_str());
 		else if (k == "DieOnMastersDeath") sp->dieOnMastersDeath = parseYesNoBool(toks[2]);
+		else if (k == "DieOnMastersDeathDamageType") sp->dieOnMastersDeathDamageType = toks[2];
+		else if (k == "DieOnMastersDeathType") sp->dieOnMastersDeathType = toks[2];
 		else if (k == "SpawnedSlave") sp->spawnedSlave = parseYesNoBool(toks[2]);
 		else if (k == "RemoveUpgrade") appendVec(toks, sp->removeUpgrades);
 		else if (k == "LetSlaveLive") sp->letSlaveLive = parseYesNoBool(toks[2]);
@@ -19826,6 +19979,11 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 	else if (ms.className == "RA3InvisibilityUpdate" || ms.className == "CC3InvisibilityUpdate") subKind = BinaryCC3ModuleSpec::CC3_INVISIBILITY_UPDATE;
 	else if (ms.className == "CC3StructureCollapseUpdate") subKind = BinaryCC3ModuleSpec::CC3_STRUCTURE_COLLAPSE;
 	else if (ms.className == "CC3GettingBuiltBehavior") subKind = BinaryCC3ModuleSpec::CC3_GETTING_BUILT;
+	else if (ms.className == "RA3KeepObjectDie" || ms.className == "CC3KeepObjectDie") subKind = BinaryCC3ModuleSpec::CC3_KEEP_OBJECT_DIE;
+	else if (ms.className == "RA3InitiateRepairDie" || ms.className == "CC3InitiateRepairDie") subKind = BinaryCC3ModuleSpec::CC3_INITIATE_REPAIR_DIE;
+	else if (ms.className == "RA3GatherSlavesUpdate" || ms.className == "CC3GatherSlavesUpdate") subKind = BinaryCC3ModuleSpec::CC3_GATHER_SLAVES_UPDATE;
+	else if (ms.className == "RA3CompositeStructureInfoModule" || ms.className == "CC3CompositeStructureInfoModule") subKind = BinaryCC3ModuleSpec::CC3_COMPOSITE_STRUCTURE_INFO;
+	else if (ms.className == "CC3RebuildHoleBehavior") subKind = BinaryCC3ModuleSpec::CC3_REBUILD_HOLE;
 	else return false;
 
 	auto sp = std::make_shared<BinaryCC3ModuleSpec>();
@@ -19838,6 +19996,10 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 		if (isSPBase && parseSpecialPowerBaseKeyLine(toks, sp->spBase))
 			continue;
 		if (subKind == BinaryCC3ModuleSpec::CC3_STRUCTURE_COLLAPSE && parseDieMuxKeyLine(toks, sp->scDieMux))
+			continue;
+		if (subKind == BinaryCC3ModuleSpec::CC3_KEEP_OBJECT_DIE && parseDieMuxKeyLine(toks, sp->kodDieMux))
+			continue;
+		if (subKind == BinaryCC3ModuleSpec::CC3_INITIATE_REPAIR_DIE && parseDieMuxKeyLine(toks, sp->irdDieMux))
 			continue;
 		const std::string &k = toks[0];
 		if (k == "GrantMoney") sp->grantMoney = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
@@ -19873,7 +20035,13 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 		else if (k == "CrystalBoxValue") sp->crystalBoxValue = atoi(toks[2].c_str());
 		else if (k == "CrystalStages") sp->crystalStages = atoi(toks[2].c_str());
 		else if (k == "StageTime") { sp->hasStageTime = true; sp->stageTimeMs = parseU32Ms(toks[2]); }
-		else if (k == "Radius") sp->radius = (float)atof(toks[2].c_str());
+		else if (k == "Radius")
+		{
+			if (subKind == BinaryCC3ModuleSpec::CC3_GATHER_SLAVES_UPDATE)
+				sp->gsuRadius = (float)atof(toks[2].c_str());
+			else
+				sp->radius = (float)atof(toks[2].c_str());
+		}
 		else if (k == "FieldResolution") sp->fieldResolution = (float)atof(toks[2].c_str());
 		else if (k == "SpawnOffset") sp->spawnOffset = (float)atof(toks[2].c_str());
 		else if (k == "StartingFieldMoney") sp->startingFieldMoney = atoi(toks[2].c_str());
@@ -19948,9 +20116,21 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 			e.names.assign(toks.begin() + 3, toks.end());
 			sp->scFXPhases.push_back(std::move(e));
 		}
-		else if (k == "HasDieMux") sp->scHasDieMux = parseYesNoBool(toks[2]);
+		else if (k == "HasDieMux")
+		{
+			if (subKind == BinaryCC3ModuleSpec::CC3_INITIATE_REPAIR_DIE)
+				sp->irdHasDieMux = parseYesNoBool(toks[2]);
+			else
+				sp->scHasDieMux = parseYesNoBool(toks[2]);
+		}
 		else if (k == "DestroyObjectWhenDone") sp->scDestroyObjectWhenDone = parseYesNoBool(toks[2]);
-		else if (k == "WorkerTemplate") sp->gbWorkerTemplate = toks[2];
+		else if (k == "WorkerTemplate")
+		{
+			if (subKind == BinaryCC3ModuleSpec::CC3_REBUILD_HOLE)
+				sp->rhWorkerTemplate = toks[2];
+			else
+				sp->gbWorkerTemplate = toks[2];
+		}
 		else if (k == "EvilWorkerTemplate") sp->gbEvilWorkerTemplate = toks[2];
 		else if (k == "SpawnTimerSeconds") sp->gbSpawnTimerSec = (float)atof(toks[2].c_str());
 		else if (k == "HealWeapon") sp->gbHealWeapon = toks[2];
@@ -19969,6 +20149,21 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 		else if (k == "TestFaction") sp->gbTestFaction = parseYesNoBool(toks[2]);
 		else if (k == "RebuildWhenDead") sp->gbRebuildWhenDead = parseYesNoBool(toks[2]);
 		else if (k == "UseSpawnTimerWithoutWorker") sp->gbUseSpawnTimerWithoutWorker = parseYesNoBool(toks[2]);
+		else if (k == "CollapsingTimeSeconds") sp->kodCollapsingTimeSec = (float)atof(toks[2].c_str());
+		else if (k == "StayOnRadar") sp->kodStayOnRadar = parseYesNoBool(toks[2]);
+		else if (k == "DelayTimeSeconds") sp->irdDelayTimeSec = (float)atof(toks[2].c_str());
+		else if (k == "MasterDeadDieFX") sp->irdMasterDeadDieFX = toks[2];
+		else if (k == "RepairInstant") sp->irdRepairInstant = parseYesNoBool(toks[2]);
+		else if (k == "InstantRepairModelCondition") sp->irdInstantRepairMC = toks[2];
+		else if (k == "InstantRepairAnimDurationSeconds") sp->irdInstantRepairAnimSec = (float)atof(toks[2].c_str());
+		else if (k == "SlaveTemplate") sp->gsuSlaveTemplate = toks[2];
+		else if (k == "Amount") sp->gsuAmount = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "ThingTemplate") sp->csiThingTemplate = toks[2];
+		else if (k == "Count") sp->csiCount = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "BuildableDistance") sp->csiBuildableDistance = (float)atof(toks[2].c_str());
+		else if (k == "HasConnectionShadow") sp->csiHasConnectionShadow = parseYesNoBool(toks[2]);
+		else if (k == "WorkerRespawnDelaySeconds") sp->rhWorkerRespawnDelaySec = (float)atof(toks[2].c_str());
+		else if (k == "HoleHealthRegenPercentPerSecond") { sp->rhHasHealthRegenPct = true; sp->rhHealthRegenPct = parseFloatStripPct(toks[2]); }
 		else return false;
 	}
 	ms.kind = BinaryModuleSpec::MOD_CC3_FAMILY;

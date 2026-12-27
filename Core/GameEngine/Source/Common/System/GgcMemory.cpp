@@ -107,7 +107,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 1144, "named pool table changed size");	// 1144: +CC3StructureCollapseUpdate +CC3GettingBuiltBehavior
+static_assert(kPoolSizeCount == 1153, "named pool table changed size");	// 1153: +KeepObjectDie +InitiateRepairDie +GatherSlavesUpdate +CompositeStructureInfoModule +CC3RebuildHoleBehavior
 
 static const DmaRow kDmaRows[] =
 {

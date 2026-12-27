@@ -252,6 +252,9 @@ public:
 	virtual RadarPriorityType radarPriority() const override;
 	virtual Bool isMobile() const override;
 	virtual void setDead(Bool dead) override;
+	/// Resurrects an isEffectivelyDead() husk (KeepObjectDie / InitiateRepairDie / RepairUpdate)
+	/// back into an active, targetable, firing unit at initialHealthPercent (or 1 HP if <= 0).
+	static void resurrectHusk(Object *obj, Int initialHealthPercent);
 	virtual void pauseAllPowers(Bool pause) override;
 	virtual void collide(Object *other, const Coord3D *at, const Coord3D *normal) override;
 	virtual Real heightAboveSurface() const override;

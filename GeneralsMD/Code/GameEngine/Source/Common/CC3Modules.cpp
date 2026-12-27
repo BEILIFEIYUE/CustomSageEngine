@@ -85,6 +85,10 @@ const ClassPair s_core[] =
 	{ "RA3UncombineSpecialPower", "CC3UncombineSpecialPowerModule" },
 	{ "CC3TemporaryOwnerSpecialPower", "CC3TemporaryOwnerSpecialPowerModule" },
 	{ "RA3InvisibilityUpdate", "CC3InvisibilityUpdate" },
+	{ "RA3KeepObjectDie", "CC3KeepObjectDie" },
+	{ "RA3InitiateRepairDie", "CC3InitiateRepairDie" },
+	{ "RA3GatherSlavesUpdate", "CC3GatherSlavesUpdate" },
+	{ "RA3CompositeStructureInfoModule", "CC3CompositeStructureInfoModule" },
 };
 
 }

@@ -64,6 +64,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
+#include "GameLogic/Module/RA3KeepObjectDie.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -335,7 +337,8 @@ void RA3ObjectExtension::die(DamageInfo *damageInfo)
 	diedModules( damageInfo );
 	diedInside();
 
-	if (obj->friend_getRadarData())
+	if (obj->friend_getRadarData() &&
+	    !(RA3CompositeStructureInfoModule::compositeHuskOn() && RA3KeepObjectDie::keepsOnRadar(obj, damageInfo)))
 		TheRadar->removeObject( obj );
 	if (Drawable *draw = obj->getDrawable())
 		draw->setTerrainDecalFadeTarget( 0.0f, -0.03f );

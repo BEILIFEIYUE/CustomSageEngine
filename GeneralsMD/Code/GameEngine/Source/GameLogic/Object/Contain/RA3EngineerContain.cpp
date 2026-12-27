@@ -36,6 +36,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/RA3GarrisonContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -49,6 +50,40 @@ Bool ra3EngineerContainerParalyzed(const Object *us)
 	if (us == nullptr)
 		return FALSE;
 	return RA3ObjectExtension::isUserParalyzed(us) || RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
+}
+
+/// 0x5C20CD (CC3 E2) / 0x750290 (RA3 E2)
+Bool compositeNeedsEngineerRepair(const Object *us)
+{
+	const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(us);
+	if (comp == nullptr || TheGameLogic == nullptr)
+		return FALSE;
+	for (ObjectID cid : comp->getChildren())
+	{
+		const Object *child = TheGameLogic->findObjectByID(cid);
+		const BodyModuleInterface *cb = child ? child->getBodyModule() : nullptr;
+		if (cb != nullptr && cb->getMaxHealth() > cb->getHealth())
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x5E5335 (CC3 E2) / 0x7A50F0 (RA3 E2)
+void healCompositeChildren(Object *us, Object *engineer)
+{
+	const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(us);
+	if (comp == nullptr || TheGameLogic == nullptr)
+		return;
+	for (ObjectID cid : comp->getChildren())
+	{
+		Object *child = TheGameLogic->findObjectByID(cid);
+		if (child == nullptr || child->getBodyModule() == nullptr)
+			continue;
+		if (child->isEffectivelyDead())
+			RA3ObjectExtension::resurrectHusk(child, 100);
+		else
+			child->attemptHealing(child->getBodyModule()->getMaxHealth(), engineer);
+	}
 }
 } // namespace
 
@@ -125,7 +160,9 @@ RA3EngineerContain::Work RA3EngineerContain::workFor( const Object *engineer ) c
 	if (!isFriendly(engineer))
 		return CAPTURE;
 	const BodyModuleInterface *body = us->getBodyModule();
-	return body != nullptr && body->getMaxHealth() > body->getHealth() ? REPAIR : NOTHING;
+	if (body != nullptr && body->getMaxHealth() > body->getHealth())
+		return REPAIR;
+	return compositeNeedsEngineerRepair(us) ? REPAIR : NOTHING;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -218,8 +255,12 @@ void RA3EngineerContain::repair( Object *engineer )
 	Object *us = getObject();
 	if (RA3BridgeBuilderBehavior *bridge = RA3BridgeBuilderBehavior::gateOf(us))
 		bridge->repair();
-	else if (us->getBodyModule() != nullptr)
-		us->attemptHealing(us->getBodyModule()->getMaxHealth(), engineer);
+	else
+	{
+		if (us->getBodyModule() != nullptr)
+			us->attemptHealing(us->getBodyModule()->getMaxHealth(), engineer);
+		healCompositeChildren(us, engineer);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -266,7 +307,7 @@ Bool RA3EngineerContain::isValidContainerForOld( const Object *obj, Bool checkCa
 	if (isFriendly(obj))
 	{
 		const BodyModuleInterface *body = us->getBodyModule();
-		return body && body->getHealth() < body->getMaxHealth();
+		return (body && body->getHealth() < body->getMaxHealth()) || compositeNeedsEngineerRepair(us);
 	}
 	return TRUE;
 }
@@ -309,6 +350,7 @@ void RA3EngineerContain::updateOld()
 					heal.in.m_amount = body->getMaxHealth();
 					body->attemptHealing(&heal);
 				}
+				healCompositeChildren(us, engineer);
 				SageFXList::doFXObj(d->m_fxForRepair, us);
 				if (TheEva && TheGlobalData->m_ra3Only && engineer->getControllingPlayer() == rts::getObservedOrLocalPlayer())
 					RA3Eva::get()->playRA3(d->m_evaForRepair);

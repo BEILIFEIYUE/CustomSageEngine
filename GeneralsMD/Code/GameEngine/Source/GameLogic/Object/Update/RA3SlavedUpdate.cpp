@@ -18,8 +18,11 @@
 
 #include "PreRTS.h"
 
+#define DEFINE_DEATH_NAMES
+#include "GameLogic/Damage.h"
 #include "GameLogic/Module/RA3SlavedUpdate.h"
 #include "GameLogic/Module/RA3SlaveWatcher.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "Common/NameKeyGenerator.h"
@@ -82,6 +85,8 @@ void RA3SlavedUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "GuardWanderRange", INI::parseReal, nullptr, offsetof(RA3SlavedUpdateModuleData, m_guardWanderRange) },
 		{ "AttackRange", INI::parseReal, nullptr, offsetof(RA3SlavedUpdateModuleData, m_attackRange) },
 		{ "DieOnMastersDeath", INI::parseBool, nullptr, offsetof(RA3SlavedUpdateModuleData, m_dieOnMastersDeath) },
+		{ "DieOnMastersDeathDamageType", DamageTypeFlags::parseSingleBitFromINI, nullptr, offsetof(RA3SlavedUpdateModuleData, m_dieOnMastersDeathDamageType) },
+		{ "DieOnMastersDeathType", INI::parseIndexList, TheDeathNames, offsetof(RA3SlavedUpdateModuleData, m_dieOnMastersDeathType) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -188,6 +193,20 @@ DisabledMaskType RA3SlavedUpdate::getDisabledTypesToProcess() const
 	return MAKE_DISABLED_MASK3( RA3ObjectExtension::userParalyzed(), DISABLED_EMP, DISABLED_UNDERPOWERED );
 }
 
+Bool RA3SlavedUpdate::isMasterDeadForHusk() const
+{
+	const RA3SlavedUpdateModuleData *d = getRA3SlavedUpdateModuleData();
+	if (!d->m_dieOnMastersDeath)
+		return FALSE;
+	if (m_master != INVALID_ID && TheGameLogic != nullptr)
+	{
+		if (const Object *master = TheGameLogic->findObjectByID(m_master))
+			if (!master->isEffectivelyDead())
+				return FALSE;
+	}
+	return TRUE;
+}
+
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SlavedUpdate::update()
 {
@@ -204,7 +223,12 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	if (master == nullptr || master->isEffectivelyDead())
 	{
 		if (d->m_dieOnMastersDeath)
-			me->kill();
+		{
+			if (RA3CompositeStructureInfoModule::compositeHuskOn())
+				me->kill(d->m_dieOnMastersDeathDamageType, d->m_dieOnMastersDeathType);
+			else
+				me->kill();
+		}
 		return UPDATE_SLEEP_FOREVER;
 	}
 	if (me->isDisabled())		// (7D6C00 -> 6DEFF0) nothing else meanwhile

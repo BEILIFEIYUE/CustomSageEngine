@@ -45,6 +45,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/Object.h"
@@ -244,6 +245,21 @@ Bool allowed(const Object *obj, const Record &r, const RA3InvisibilityTemplate &
 				if (const Object *m = TheGameLogic->findObjectByID(horde->getMember(i)))
 					if (!m->isEffectivelyDead() && forbids(t, m, FALSE))
 						test.forbidden = TRUE;
+			}
+		}
+		if (!test.forbidden)
+		{
+			if (const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(obj))
+			{
+				for (ObjectID cid : comp->getChildren())
+				{
+					if (const Object *child = TheGameLogic->findObjectByID(cid))
+						if (!child->isEffectivelyDead() && forbids(t, child, FALSE))
+						{
+							test.forbidden = TRUE;
+							break;
+						}
+				}
 			}
 		}
 	}

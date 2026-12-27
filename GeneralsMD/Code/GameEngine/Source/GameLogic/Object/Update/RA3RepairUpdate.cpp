@@ -19,6 +19,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/RA3RepairUpdate.h"
 #include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameClient/InGameUI.h"
@@ -54,6 +55,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"	// (the miner package 2, MR-12 / MR-12b: ra3WakeOnUnpack)
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include <cmath>
@@ -81,6 +83,7 @@ void RA3RepairUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "HealPerSecond", INI::parseReal, nullptr, offsetof(RA3RepairUpdateModuleData, m_healPerSecond) },
 		{ "CostPercent", RA3RepairUpdateModuleData::parseCostPercent, nullptr, offsetof(RA3RepairUpdateModuleData, m_costPercent) },
 		{ "Toggleable", INI::parseBool, nullptr, offsetof(RA3RepairUpdateModuleData, m_toggleable) },
+		{ "RepairableWhenDead", INI::parseBool, nullptr, offsetof(RA3RepairUpdateModuleData, m_repairableWhenDead) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -130,17 +133,105 @@ RA3RepairUpdate *RA3RepairUpdate::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 0x602246 + 0x5C8043 (CC3 E2)
+Bool RA3RepairUpdate::isRepairing() const
+{
+	if (m_active)
+		return TRUE;
+	if (!RA3CompositeStructureInfoModule::compositeHuskOn() || TheGameLogic == nullptr)
+		return FALSE;
+	if (const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(getObject()))
+	{
+		for (ObjectID cid : comp->getChildren())
+		{
+			const Object *child = TheGameLogic->findObjectByID(cid);
+			if (const RA3RepairUpdate *cr = child ? RA3RepairUpdate::of(child) : nullptr)
+				if (cr->m_active)
+					return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/// 0x622260 + 0x5DAF8F (CC3 E2) / 0x789CA0 + 0x6F5290 (RA3 E2)
+Bool RA3RepairUpdate::startFromHusk( Bool freeRepair, const Player *payer )
+{
+	Object *obj = getObject();
+	if (obj == nullptr)
+		return FALSE;
+
+	Bool anyStarted = FALSE;
+	if (RA3CompositeStructureInfoModule::compositeHuskOn() && TheGameLogic != nullptr)
+	{
+		if (const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(obj))
+		{
+			for (ObjectID cid : comp->getChildren())
+			{
+				Object *child = TheGameLogic->findObjectByID(cid);
+				if (child != nullptr && !child->isEffectivelyDead())
+				{
+					if (RA3RepairUpdate *cr = RA3RepairUpdate::of(child))
+						if (cr->startFromHusk(freeRepair, payer))
+							anyStarted = TRUE;
+				}
+			}
+		}
+	}
+
+	const RA3RepairUpdateModuleData *d = getRA3RepairUpdateModuleData();
+	BodyModuleInterface *body = obj->getBodyModule();
+	Player *player = obj->getControllingPlayer();
+	if (m_active || m_forbidden || body == nullptr || player == nullptr || soldStopsIt(obj) ||
+	    RA3WeaponStatuses::isOn(obj, "USER_PARALYZED") || stepOf(*body) <= 0.0f)
+		return anyStarted;
+
+	const Bool wasDead = obj->isEffectivelyDead();
+	if (wasDead && !(RA3CompositeStructureInfoModule::compositeHuskOn() && d->m_repairableWhenDead))
+		return anyStarted;
+	if (!wasDead && (body->getHealth() >= body->getMaxHealth() || (!ownStepsOn() && obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))))
+		return anyStarted;
+
+	const BodyDamageType state = body->getDamageState();
+	const Real pct = d->m_costPercent[state == BODY_PRISTINE ? 0 : state == BODY_DAMAGED ? 1 : state == BODY_REALLYDAMAGED ? 2 : 3] / 100.0f;
+	const Real buildCost = ownStepsOn() ? (Real)RA3ObjectResourceInfo::of(obj->getTemplate()).getBuildCost() : (Real)obj->getTemplate()->calcCostToBuild(player);
+	const Real curFrac = (!wasDead && body->getMaxHealth() > 0.0f) ? std::min(std::max(body->getHealth() / body->getMaxHealth(), 0.0f), 1.0f) : 0.0f;
+	m_cost = freeRepair ? 0 : (ownStepsOn() ? (Int)(pct * (1.0f - curFrac) * buildCost) : REAL_TO_INT_FLOOR(buildCost * pct));
+	m_owed = 0.0f;
+	m_pendingHeal = 0.0f;
+	m_payer = (!freeRepair && payer != nullptr && payer != player) ? payer->getPlayerIndex() : -1;
+	if (wasDead)
+		RA3ObjectExtension::resurrectHusk(obj, 0);
+	m_active = TRUE;
+	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDERGOING_REPAIR));
+	setWakeFrame(obj, UPDATE_SLEEP(1));
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /// The player's switch (orders 552 and 553)
 const char *RA3RepairUpdate::toggle( const Player *payer )
 {
-	if (m_active)
+	if (isRepairing())
 	{
-		if (!ownStepsOn())
+		if (!ownStepsOn() && !RA3CompositeStructureInfoModule::compositeHuskOn())
 			return toggleOld();
 		if (!getRA3RepairUpdateModuleData()->m_toggleable)
 			return "it cannot be stopped";
 		stop();
 		return nullptr;
+	}
+	if (RA3CompositeStructureInfoModule::compositeHuskOn())
+	{
+		const Object *obj = getObject();
+		if (RA3CompositeStructureInfoModule::of(obj) != nullptr ||
+		    (obj != nullptr && obj->isEffectivelyDead() && getRA3RepairUpdateModuleData()->m_repairableWhenDead))
+		{
+			if (!startFromHusk(FALSE, payer))
+				return "nothing to repair";
+			if (TheEva && obj->getControllingPlayer())
+				RA3Eva::get()->playRA3Of(obj->getTemplate(), "repairingOwner", obj->getControllingPlayer(), obj->getPosition());
+			return nullptr;
+		}
 	}
 	const char *refused = ownStepsOn() ? start() : toggleOld();
 	if (refused == nullptr)
@@ -148,14 +239,33 @@ const char *RA3RepairUpdate::toggle( const Player *payer )
 	return refused;
 }
 
-/// 73E6E0, 6F5290 (E1): what start would say, without starting
+/// 73E6E0, 6F5290 (E1) / 60219B, 5DAF8F (CC3 E2): what start would say, without starting
 Bool RA3RepairUpdate::canToggle() const
 {
-	if (m_active)
-		return getRA3RepairUpdateModuleData()->m_toggleable;
+	const RA3RepairUpdateModuleData *d = getRA3RepairUpdateModuleData();
+	if (isRepairing())
+		return d->m_toggleable;
 	const Object *obj = getObject();
+	if (RA3CompositeStructureInfoModule::compositeHuskOn() && TheGameLogic != nullptr)
+	{
+		if (const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(obj))
+		{
+			for (ObjectID cid : comp->getChildren())
+			{
+				const Object *child = TheGameLogic->findObjectByID(cid);
+				if (child == nullptr || child->isEffectivelyDead())
+					continue;
+				const RA3RepairUpdate *cr = RA3RepairUpdate::of(child);
+				const BodyModuleInterface *cb = child->getBodyModule();
+				if (cr != nullptr && !cr->m_forbidden && cb != nullptr && !soldStopsIt(child) &&
+				    cb->getHealth() < cb->getMaxHealth() && !RA3WeaponStatuses::isOn(child, "USER_PARALYZED"))
+					return TRUE;
+			}
+		}
+	}
 	const BodyModuleInterface *body = obj->getBodyModule();
-	if (m_forbidden || body == nullptr || obj->isEffectivelyDead() || soldStopsIt(obj) || body->getHealth() >= body->getMaxHealth())
+	const Bool allowDead = RA3CompositeStructureInfoModule::compositeHuskOn() && d->m_repairableWhenDead && d->m_toggleable;
+	if (m_forbidden || body == nullptr || (obj->isEffectivelyDead() && !allowDead) || soldStopsIt(obj) || body->getHealth() >= body->getMaxHealth())
 		return FALSE;
 	return ownStepsOn() ? stepOf(*body) > 0.0f && !RA3WeaponStatuses::isOn(obj, "USER_PARALYZED") : !obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
 }
@@ -206,7 +316,7 @@ Real RA3RepairUpdate::stepOf(const BodyModuleInterface &body) const
 /// 78DBB0 -> 86BCD0 -> 758150 (E1): it stops as it goes to another player
 void RA3RepairUpdate::onCapture(Player *oldOwner, Player *newOwner)
 {
-	if (m_active && ownStepsOn() && oldOwner != newOwner)
+	if (isRepairing() && (ownStepsOn() || RA3CompositeStructureInfoModule::compositeHuskOn()) && oldOwner != newOwner)
 		stop();
 }
 
@@ -228,6 +338,18 @@ void RA3RepairUpdate::stop()
 	m_owed = 0;
 	m_pendingHeal = 0.0f;
 	getObject()->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDERGOING_REPAIR));
+	if (RA3CompositeStructureInfoModule::compositeHuskOn() && TheGameLogic != nullptr)
+	{
+		if (const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(getObject()))
+		{
+			for (ObjectID cid : comp->getChildren())
+			{
+				Object *child = TheGameLogic->findObjectByID(cid);
+				if (RA3RepairUpdate *cr = child ? RA3RepairUpdate::of(child) : nullptr)
+					cr->stop();
+			}
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

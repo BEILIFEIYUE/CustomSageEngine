@@ -418,6 +418,15 @@
 #include "GameLogic/Module/CC3StealthDetectorUpdate.h"
 #include "GameLogic/Module/RA3InvisibilityUpdate.h"
 #include "GameLogic/Module/CC3InvisibilityUpdate.h"
+#include "GameLogic/Module/RA3KeepObjectDie.h"
+#include "GameLogic/Module/CC3KeepObjectDie.h"
+#include "GameLogic/Module/RA3InitiateRepairDie.h"
+#include "GameLogic/Module/CC3InitiateRepairDie.h"
+#include "GameLogic/Module/RA3GatherSlavesUpdate.h"
+#include "GameLogic/Module/CC3GatherSlavesUpdate.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
+#include "GameLogic/Module/CC3CompositeStructureInfoModule.h"
+#include "GameLogic/Module/CC3RebuildHoleBehavior.h"
 #include "GameLogic/Module/RA3AutoDepositUpdate.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/TransportAIUpdate.h"
@@ -1076,6 +1085,15 @@ void ModuleFactory::init()
 	addModule( CC3InvisibilityUpdate );
 	addModule( CC3StructureCollapseUpdate );
 	addModule( CC3GettingBuiltBehavior );
+	addModule( RA3KeepObjectDie );
+	addModule( CC3KeepObjectDie );
+	addModule( RA3InitiateRepairDie );
+	addModule( CC3InitiateRepairDie );
+	addModule( RA3GatherSlavesUpdate );
+	addModule( CC3GatherSlavesUpdate );
+	addModule( RA3CompositeStructureInfoModule );
+	addModule( CC3CompositeStructureInfoModule );
+	addModule( CC3RebuildHoleBehavior );
 	addModule( RA3AutoDepositUpdate );
 	addModule( RA3SuppressionUpdate );
 	addModule( RA3CommandSetUpgrade );

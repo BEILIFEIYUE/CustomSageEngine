@@ -18,6 +18,17 @@
 
 ---
 
+## 2026-12-27：CC3 Nod 复合防御枢纽、防御塔残骸自修链与坑洞重建模块（分支 skirmishai-split）
+
+- **现象**：CC3 的 `KeepObjectDie`（3 处）、`InitiateRepairDie`（3 处）、`GatherSlavesUpdate`（12 处）、`CompositeStructureInfoModule`（3 处）与 `RebuildHoleBehavior`（3 处）先前在导入器里整块跳过：Nod 激光炮、粉碎机炮塔与防空导弹塔的子塔被打掉后直接消失而非留下残骸并在 20 秒后满血原地复活，独立无主防御塔无法按无主判定清场，点击主枢纽维修或派破坏者进入主枢纽不会连带修好受损或阵亡的子塔，且 CC3 建造场因 `LogicCommandType` 比红警 3 多出 `11=SELL` 导致 `14=CONSTRUCTION_YARD_CONSTRUCT` 错位到 `HORDE_TOGGLE_FORMATION` 而无法建造建筑。
+- **原因**：前四个模块在红警 3 与 CC3 的 XSD 中同名（红警 3 原版数据未使用），需按共用模块双层继承规则先建 `RA3*` 基类再由 `CC3*` 继承，并打通 SAGE 2.0 残骸保留/复活、`SlavedUpdate` 主从殉爆死亡类型、`RepairUpdate` / `EngineerContain` / `InvisibilityManager` / 建造队列放置的复合子节点联动；`RebuildHoleBehavior` 为 CC3 专属模块；`RA3LogicCommand::initFromAsset` 先前直接按红警 3 枚举序号强转 CC3 二进制命令类型与标志位。
+- **修改**：
+  - 按红警 3 1.12 与 CC3 1.9 IDA 新增双层模块：`RA3KeepObjectDie` / `CC3KeepObjectDie`（RA3 `0x6E9D60`、`0x7523E0`；CC3 `0x5D39CE`、`0x609D71`）、`RA3InitiateRepairDie` / `CC3InitiateRepairDie`（RA3 `0x7E12A0`、`0x73CC60`、`0x798A10`；CC3 `0x67082B`、`0x6012AC`、`0x634454`、`0x5E9BF5`）、`RA3GatherSlavesUpdate` / `CC3GatherSlavesUpdate`（RA3 `0x7E1CE0`、`0x798830`；CC3 `0x67186F`、`0x6342EC`）、`RA3CompositeStructureInfoModule` / `CC3CompositeStructureInfoModule`（RA3 `0x709070`、`0x795040`、`0x75A4F0`；CC3 `0x671A0D`、`0x62F963`、`0x5D367A`），以及 CC3 专属 `CC3RebuildHoleBehavior`（CC3 `0x66ED65`、`0x5F7B93`、`0x5F7C19`、`0x65B8F2`、`0x5F7CFA`、`0x6023FA`）。
+  - 打通 SAGE 2.0 复合枢纽与残骸原语：`RA3ObjectExtension::resurrectHusk` / `setDead(FALSE)` 恢复雷达与分区维护、`RA3SlavedUpdate` 主死亡伤害与死亡类型（`SUICIDED`）及残骸无主判定（`0x602446`）、`RA3RepairUpdate`（`RepairableWhenDead` 与主枢纽开关同步子节点 `0x622260` / `0x5C7FD2`）、`RA3EngineerContain`（主枢纽进工程师修满或复活全部子塔 `0x609817` / `0x62E35B`）、`RA3Invisibility` / `CC3InvisibilityUpdate` 复合子节点隐形同步、`RA3ConstructionQueue` 放置复合枢纽时在 `BuildableDistance` 内生成并绑定 `Count` 座子塔，以及 `RA3LogicCommand` 按 CC3 枚举表名映射命令类型与 `OK_FOR_MULTI_EXECUTE` 位。
+  - 补齐 `SageObjectImport`、`SageBinaryBinder` 二进制直绑（0 `[SNIPPET_FALLBACK]`）、`ModuleFactory`、`CC3Modules`、`GgcPoolTable.inl` / `GgcMemory.cpp` 与 `xmake/targets.lua` 登记。
+  - 开关：`GGC_CC3_COMPOSITE_HUSK_OLD`、`GGC_RA3_COMPOSITE_HUSK_OLD`、`GGC_CC3_REBUILD_HOLE_OLD`、`GGC_CC3_LOGIC_CMD_ENUM_OLD`（均已登记 `proposed.txt`，设 1 回到改动前行为）。
+- **验证**：将军 5 个回放 0 差；自建正反矩阵 `cc3_pkg3_matrix`（d 33/33 两次运行 CRC `71140272` 完全一致、o 10/10）、`cc3_pkg2_matrix`（d 22/22）、`cc3_stealth`（d 14/14）、`cc3_capture`（d 13/13）、`cc3_deploy`（d 16/16）与红警 3 `cannot_detect`（d 4/4）全过；661 个 CC3 `GameObject` 全量扫描新增模块 0 `[SNIPPET_FALLBACK]`、0 `skipped`。
+
 ## 2026-12-27：CC3 建筑倒塌与建造过程模块（分支 skirmishai-split）
 
 - **现象**：CC3 专属模块 `StructureCollapseUpdate`（15 处，含 `AlienWormHole`、`ControlPoint`、`BaseTiberiumShaft`、`TibTree01` 等）与 `GettingBuilt`（11 处，三阵营围墙节点、墙段与城墙 `GDIWallHub`、`GDIWallSegment`、`SiegeWall` 等）先前在导入器里整块跳过：虫洞和中立控制点被打毁后没有按阶段播坍塌特效、抛射碎片或下沉清场，围墙建造过程中缺少按建造进度涨血并在完工时脱掉建造状态与免疫护甲的逻辑。

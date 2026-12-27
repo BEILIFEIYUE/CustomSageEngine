@@ -792,6 +792,32 @@ Bool RA3WeaponStatuses::setTimedStatus(Object *obj, Int index, UnsignedInt from,
 	return TRUE;
 }
 
+Bool RA3WeaponStatuses::addOrExtendTimedStatus(Object *obj, const char *status, UnsignedInt durationFrames)
+{
+	if (!obj || !status || durationFrames == 0 || !TheGameLogic)
+		return FALSE;
+	RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj);
+	if (!ws)
+		return FALSE;
+	const Int index = statusIndex(status);
+	if (index < 0 || index >= STATUS_WORDS * 32)
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt until = now + durationFrames;
+	for (TimedStatus &t : ws->m_timedStatuses)
+	{
+		if (t.index == index)
+		{
+			if (until > t.until)
+				t.until = until;
+			return TRUE;
+		}
+	}
+	if (has(obj, status))
+		return FALSE;
+	return setTimedStatus(obj, index, now, until);
+}
+
 void RA3WeaponStatuses::xfer(Xfer *xfer)
 {
 	XferVersion currentVersion = 4;	// 3: its InvisibilityManager's record; 4: the leeched hits' places

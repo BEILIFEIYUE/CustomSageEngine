@@ -34,6 +34,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3InvisibilityUpdate.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -349,6 +350,25 @@ UpdateSleepTime CC3InvisibilityUpdate::update()
 			}
 
 			RA3InvisibilityManager::addCC3(o, &d->m_nugget, period, d->m_opacityMin, d->m_opacityMax);
+			// 0x626198 (CC3 E2): cloaking a composite hub structure also grants stealth to its children
+			if (o->isKindOf(KINDOF_STRUCTURE))
+			{
+				if (const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(o))
+				{
+					for (ObjectID cid : comp->getChildren())
+					{
+						Object *child = TheGameLogic->findObjectByID(cid);
+						if (child == nullptr || child->isEffectivelyDead())
+							continue;
+						if (!child->testStatus(OBJECT_STATUS_CAN_STEALTH))
+						{
+							m_recipients.push_back(child->getID());
+							child->setStatus(MAKE_OBJECT_STATUS_MASK2(OBJECT_STATUS_CAN_STEALTH, OBJECT_STATUS_IGNORING_STEALTH), TRUE);
+						}
+						RA3InvisibilityManager::addCC3(child, &d->m_nugget, period, d->m_opacityMin, d->m_opacityMax);
+					}
+				}
+			}
 		}
 		return UPDATE_SLEEP(period);
 	}

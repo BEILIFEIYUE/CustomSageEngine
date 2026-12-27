@@ -25,6 +25,8 @@
 
 #include "GameLogic/RA3LogicCommand.h"
 
+#include "Common/LogicSwitch.h"
+#include "Common/SageEnums.h"
 #include "Common/SageTextCase.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageObjectImport.h"
@@ -88,12 +90,41 @@ const char *const kLogicCommandTypeNames[RA3_LOGIC_COMMAND_COUNT] =
 	"COLLECT"
 };
 
+bool cc3LogicCmdEnumOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_LOGIC_CMD_ENUM_OLD");
+	return Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+RA3LogicCommandType mapLogicCommandTypeByName(const char *typeName)
+{
+	if (!typeName || !*typeName)
+		return RA3_LOGIC_COMMAND_NONE;
+	for (Int i = 0; i < (Int)RA3_LOGIC_COMMAND_COUNT; ++i)
+	{
+		if (strcmp(typeName, kLogicCommandTypeNames[i]) == 0)
+			return (RA3LogicCommandType)i;
+	}
+	return RA3_LOGIC_COMMAND_NONE;
+}
+
 const char *stripCommandButtonPrefix(const char *name, Bool *outIsRau)
 {
 	if (outIsRau)
 		*outIsRau = FALSE;
 	if (!name)
 		return "";
+	if (cc3LogicCmdEnumOn())
+	{
+		if (_strnicmp(name, "CC3CB_", 6) == 0)
+			return name + 6;
+		if (_strnicmp(name, "KWCB_", 5) == 0)
+			return name + 5;
+		if (_strnicmp(name, "CC3_", 4) == 0)
+			return name + 4;
+		if (_strnicmp(name, "KW_", 3) == 0)
+			return name + 3;
+	}
 	if (_strnicmp(name, "RAUCB_", 6) == 0 || (Sage::isDualCC4Mode() && _strnicmp(name, "CC4CB_", 6) == 0))
 	{
 		if (outIsRau)
@@ -165,8 +196,18 @@ Bool RA3LogicCommand::initFromAsset(const Sage::Asset &asset, Sage::Game game, B
 	m_nameKey = TheNameKeyGenerator ? TheNameKeyGenerator->nameToKey(m_engineName) : NAMEKEY_INVALID;
 
 	const UnsignedInt rawType = asset.u32(4);
-	m_type = (rawType < (UnsignedInt)RA3_LOGIC_COMMAND_COUNT) ? (RA3LogicCommandType)rawType : RA3_LOGIC_COMMAND_NONE;
-	m_options = asset.u32(8);
+	const UnsignedInt rawOpts = asset.u32(8);
+	if (cc3LogicCmdEnumOn())
+	{
+		m_type = mapLogicCommandTypeByName(Sage::enumName(Sage::LogicCommandTypeNames, (int)rawType));
+		// CC3 LogicCommandOptionsBitFlags omits RA3 bit 9 (NEED_TARGET_ORIENTATION), so CC3 bit 9 is OK_FOR_MULTI_EXECUTE
+		m_options = (rawOpts & 0x1FFu) | ((rawOpts & (1u << 9)) ? RA3_LOGIC_CMD_OPT_OK_FOR_MULTI_EXECUTE : 0u);
+	}
+	else
+	{
+		m_type = (rawType < (UnsignedInt)RA3_LOGIC_COMMAND_COUNT) ? (RA3LogicCommandType)rawType : RA3_LOGIC_COMMAND_NONE;
+		m_options = rawOpts;
+	}
 
 	const Sage::Asset *spAsset = nullptr;
 	m_specialPowerId = resolvePtrRefSlotId(asset, 12, "SpecialPowerTemplate", &spAsset, mgr);

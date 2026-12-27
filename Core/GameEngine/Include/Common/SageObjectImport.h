@@ -2094,6 +2094,7 @@ struct BinarySlowDeathAndStructSpec
 	bool hasCostPercent = false;
 	float costPercent[4] = {};
 	bool toggleable = false;
+	bool repairableWhenDead = false;
 	std::vector<std::string> wallConnects;
 	bool hasMaxSegments = false;
 	int maxSegments = 5;
@@ -2440,6 +2441,8 @@ struct BinaryRA3PowerDroneIntelSpec
 	float guardWanderRange = 0.0f;
 	float attackRange = 0.0f;
 	bool dieOnMastersDeath = false;
+	std::string dieOnMastersDeathDamageType;
+	std::string dieOnMastersDeathType;
 	bool spawnedSlave = false;
 	std::vector<std::string> removeUpgrades;
 	bool letSlaveLive = false;
@@ -2905,7 +2908,12 @@ struct BinaryCC3ModuleSpec
 		CC3_TEMPORARY_OWNER,
 		CC3_INVISIBILITY_UPDATE,
 		CC3_STRUCTURE_COLLAPSE,
-		CC3_GETTING_BUILT
+		CC3_GETTING_BUILT,
+		CC3_KEEP_OBJECT_DIE,
+		CC3_INITIATE_REPAIR_DIE,
+		CC3_GATHER_SLAVES_UPDATE,
+		CC3_COMPOSITE_STRUCTURE_INFO,
+		CC3_REBUILD_HOLE
 	};
 	SubKind subKind = CC3_CAPTURE;
 
@@ -3048,6 +3056,37 @@ struct BinaryCC3ModuleSpec
 	bool gbTestFaction = false;
 	bool gbRebuildWhenDead = false;
 	bool gbUseSpawnTimerWithoutWorker = false;
+
+	// RA3KeepObjectDie & CC3KeepObjectDie
+	float kodCollapsingTimeSec = 0.0f;
+	bool kodStayOnRadar = false;
+	BinaryDieMuxSpec kodDieMux;
+
+	// RA3InitiateRepairDie & CC3InitiateRepairDie
+	bool irdHasDieMux = false;
+	BinaryDieMuxSpec irdDieMux;
+	float irdDelayTimeSec = 0.0f;
+	std::string irdMasterDeadDieFX;
+	bool irdRepairInstant = false;
+	std::string irdInstantRepairMC;
+	float irdInstantRepairAnimSec = 0.0f;
+
+	// RA3GatherSlavesUpdate & CC3GatherSlavesUpdate
+	std::string gsuSlaveTemplate;
+	float gsuRadius = 0.0f;
+	uint32_t gsuAmount = 0;
+
+	// RA3CompositeStructureInfoModule & CC3CompositeStructureInfoModule
+	std::string csiThingTemplate;
+	uint32_t csiCount = 0;
+	float csiBuildableDistance = 0.0f;
+	bool csiHasConnectionShadow = false;
+
+	// CC3RebuildHoleBehavior
+	std::string rhWorkerTemplate;
+	float rhWorkerRespawnDelaySec = 0.0f;
+	bool rhHasHealthRegenPct = false;
+	float rhHealthRegenPct = 0.0f;
 };
 
 struct BinaryModuleSpec

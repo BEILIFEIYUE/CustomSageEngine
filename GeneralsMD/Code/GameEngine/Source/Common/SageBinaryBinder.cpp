@@ -106,6 +106,11 @@
 #include "GameLogic/Module/CC3TunnelContain.h"
 #include "GameLogic/Module/CC3StructureCollapseUpdate.h"
 #include "GameLogic/Module/CC3GettingBuiltBehavior.h"
+#include "GameLogic/Module/CC3RebuildHoleBehavior.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
+#include "GameLogic/Module/RA3GatherSlavesUpdate.h"
+#include "GameLogic/Module/RA3InitiateRepairDie.h"
+#include "GameLogic/Module/RA3KeepObjectDie.h"
 #include "GameLogic/Module/CommandSetUpgrade.h"
 #include "GameLogic/Module/CrateCollide.h"
 #include "GameLogic/Module/CreateObjectDie.h"
@@ -2534,6 +2539,7 @@ void bindSlowDeathAndStructData(const Sage::BinarySlowDeathAndStructSpec &src, c
 				rp->m_costPercent[i] = SageBinaryBinder::iniQuantizeNum(src.costPercent[i]);
 		}
 		rp->m_toggleable = src.toggleable ? TRUE : FALSE;
+		rp->m_repairableWhenDead = src.repairableWhenDead ? TRUE : FALSE;
 		break;
 	}
 	case Sage::BinarySlowDeathAndStructSpec::SDS_WALL_PIECE:
@@ -3109,6 +3115,18 @@ void bindRA3PowerDroneIntelData(const Sage::BinaryRA3PowerDroneIntelSpec &src, M
 		d->m_guardWanderRange = SageBinaryBinder::iniQuantizeNum(src.guardWanderRange);
 		d->m_attackRange = SageBinaryBinder::iniQuantizeNum(src.attackRange);
 		d->m_dieOnMastersDeath = src.dieOnMastersDeath ? TRUE : FALSE;
+		if (!src.dieOnMastersDeathDamageType.empty())
+		{
+			const Int bit = DamageTypeFlags::getSingleBitFromName(src.dieOnMastersDeathDamageType.c_str());
+			if (bit >= 0)
+				d->m_dieOnMastersDeathDamageType = (DamageType)bit;
+		}
+		if (!src.dieOnMastersDeathType.empty())
+		{
+			const int dt = indexInList(src.dieOnMastersDeathType.c_str(), kBinderDeathNames);
+			if (dt >= 0)
+				d->m_dieOnMastersDeathType = (DeathType)dt;
+		}
 		break;
 	}
 	case Sage::BinaryRA3PowerDroneIntelSpec::PDI_SLAVE_WATCHER:
@@ -4230,6 +4248,63 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 		d->m_testFaction = src.gbTestFaction ? TRUE : FALSE;
 		d->m_rebuildWhenDead = src.gbRebuildWhenDead ? TRUE : FALSE;
 		d->m_useSpawnTimerWithoutWorker = src.gbUseSpawnTimerWithoutWorker ? TRUE : FALSE;
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_KEEP_OBJECT_DIE:
+	{
+		RA3KeepObjectDieModuleData *d = static_cast<RA3KeepObjectDieModuleData *>(md);
+		d->m_collapsingTimeSeconds = SageBinaryBinder::iniQuantizeNum(src.kodCollapsingTimeSec);
+		d->m_stayOnRadar = src.kodStayOnRadar ? TRUE : FALSE;
+		bindRA3DieMuxData(src.kodDieMux, d->m_dieMuxData);
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_INITIATE_REPAIR_DIE:
+	{
+		RA3InitiateRepairDieModuleData *d = static_cast<RA3InitiateRepairDieModuleData *>(md);
+		d->m_delayTimeSeconds = SageBinaryBinder::iniQuantizeNum(src.irdDelayTimeSec);
+		if (!src.irdMasterDeadDieFX.empty() && TheSageFXListStore)
+			d->m_masterDeadDieFX = TheSageFXListStore->findFXList(src.irdMasterDeadDieFX.c_str());
+		d->m_repairInstant = src.irdRepairInstant ? TRUE : FALSE;
+		if (!src.irdInstantRepairMC.empty() && _stricmp(src.irdInstantRepairMC.c_str(), "INVALID") != 0)
+		{
+			const Int bit = ModelConditionFlags::getSingleBitFromName(src.irdInstantRepairMC.c_str());
+			d->m_instantRepairModelCondition = bit >= 0 ? (ModelConditionFlagType)bit : MODELCONDITION_INVALID;
+		}
+		d->m_instantRepairAnimDurationSeconds = SageBinaryBinder::iniQuantizeNum(src.irdInstantRepairAnimSec);
+		if (src.irdHasDieMux)
+		{
+			d->m_hasDieMux = TRUE;
+			bindRA3DieMuxData(src.irdDieMux, d->m_dieMuxData);
+		}
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_GATHER_SLAVES_UPDATE:
+	{
+		RA3GatherSlavesUpdateModuleData *d = static_cast<RA3GatherSlavesUpdateModuleData *>(md);
+		if (!src.gsuSlaveTemplate.empty())
+			d->m_slaveTemplate = src.gsuSlaveTemplate.c_str();
+		d->m_radius = SageBinaryBinder::iniQuantizeNum(src.gsuRadius);
+		d->m_amount = src.gsuAmount;
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_COMPOSITE_STRUCTURE_INFO:
+	{
+		RA3CompositeStructureInfoModuleData *d = static_cast<RA3CompositeStructureInfoModuleData *>(md);
+		if (!src.csiThingTemplate.empty())
+			d->m_thingTemplate = src.csiThingTemplate.c_str();
+		d->m_count = src.csiCount;
+		d->m_buildableDistance = SageBinaryBinder::iniQuantizeNum(src.csiBuildableDistance);
+		d->m_hasConnectionShadow = src.csiHasConnectionShadow ? TRUE : FALSE;
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_REBUILD_HOLE:
+	{
+		CC3RebuildHoleBehaviorModuleData *d = static_cast<CC3RebuildHoleBehaviorModuleData *>(md);
+		if (!src.rhWorkerTemplate.empty())
+			d->m_workerTemplateName = src.rhWorkerTemplate.c_str();
+		d->m_workerRespawnDelaySeconds = SageBinaryBinder::iniQuantizeNum(src.rhWorkerRespawnDelaySec);
+		if (src.rhHasHealthRegenPct)
+			d->m_holeHealthRegenPercentPerSecond = SageBinaryBinder::iniQuantizeNum(src.rhHealthRegenPct) / 100.0f;
 		break;
 	}
 	default:
