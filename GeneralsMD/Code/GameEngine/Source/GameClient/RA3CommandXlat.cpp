@@ -804,6 +804,7 @@ public:
 	virtual void giveRallyPoint( const Coord3D *pos, const Object *under ) const override { RA3ContextOrders::giveRallyPoint( pos, under ); }
 	virtual Bool commandsGuests() const override { return RA3ContextOrders::commandsGuests(); }
 	virtual Bool refusesSelection( const Drawable *draw ) const override { return RA3Selection::refuses( draw ); }
+	virtual Bool windowsHideSelectable() const override { return RA3Selection::asksWindows(); }
 	virtual Bool refusesMove( GameMessage::Type msgType, const Coord3D *pos ) const override;
 	virtual Bool refusesGroundOrder( const Coord3D *pos, CommandTranslator::CommandEvaluateType type, GameMessage::Type &result ) const override;
 	virtual Bool ordersGroundOnly() const override
@@ -986,8 +987,15 @@ Bool RA3CommandXlat::specialPowerVoice( Object *obj, const PickAndPlayInfo *info
 		if( RA3SpecialPowerModule *module = RA3ObjectExtension::specialPowerModule( obj, ra3Info->m_ra3SpecialPowerTemplate ) )
 		{
 			sound = &module->getInitiateSound();
-			if( RA3SpecialPowerModule::ra3ClickVoiceOn() && sound->getEventName().isEmpty() )
-				sound = module->getNamedVoice( 0 );
+			// (87AFF0, E1) the unit's own line for the power, the one for being under attack first. The importer writes the ordinary one into the module as well:
+			// GGC_RA3_ABILITY_VOICE_HURRY_OLD=1: that one whenever there is one, so an Apollo called home under fire answered as at any time
+			if( RA3SpecialPowerModule::ra3ClickVoiceOn() )
+			{
+				const Bool none = sound->getEventName().isEmpty();
+				const AudioEventRTS *named = none || RA3SpecialPowerModule::ra3VoiceSwitch( GGC_LOGIC_ENV( "GGC_RA3_ABILITY_VOICE_HURRY_OLD" ) ) ? module->getNamedVoice( 0 ) : nullptr;
+				if( none || named != nullptr )
+					sound = named;
+			}
 		}
 		return TRUE;
 	}

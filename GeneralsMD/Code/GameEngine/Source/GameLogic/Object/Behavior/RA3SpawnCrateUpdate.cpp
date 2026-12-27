@@ -98,6 +98,12 @@ RA3SpawnCrateUpdate::RA3SpawnCrateUpdate(Thing *thing, const ModuleData *moduleD
 
 RA3SpawnCrateUpdate::~RA3SpawnCrateUpdate() {}
 
+/// (6F5E30, 758310, E1) the dying are in nobody's way, and a crate counts till it is gone. GGC_RA3_CRATE_LIVING_OLD=1: they are, and it does till it dies
+static Bool livingBlock()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_LIVING_OLD"));
+}
+
 /** (773890, 690AD0, 6F5DB0, 6F5E30, 7734D0; E1) whether a crate may fall there: the ground's cell is open ground; it is not nearer than
 	* BlockingStartPositionRange to one of the six players' starts, measured from height 0; and none of BlockingUnits reaches into BlockingUnitRange.
 	* With no BlockingUnits nobody is in the way */
@@ -125,7 +131,7 @@ static Bool mayFallAt( const RA3SpawnCrateUpdateModuleData *d, const Object *spa
 	SimpleObjectIterator *found = ThePartitionManager->iterateObjectsInRange( &at, d->m_blockingUnitRange, FROM_BOUNDINGSPHERE_2D );
 	MemoryPoolObjectHolder hold( found );
 	for (Object *one = found->first(); one != nullptr; one = found->next())
-		if (d->m_blockingFilter.matches( one, spawner ))
+		if (!(livingBlock() && one->isEffectivelyDead()) && d->m_blockingFilter.matches( one, spawner ))
 			return FALSE;
 	return TRUE;
 }
@@ -141,7 +147,7 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 	for (size_t i = 0; i < m_crates.size();)
 	{
 		Object *c = TheGameLogic->findObjectByID(m_crates[i].id);
-		if (!c || c->isEffectivelyDead())
+		if (!c || (!livingBlock() && c->isEffectivelyDead()))
 		{
 			m_crates.erase(m_crates.begin() + i);
 			continue;

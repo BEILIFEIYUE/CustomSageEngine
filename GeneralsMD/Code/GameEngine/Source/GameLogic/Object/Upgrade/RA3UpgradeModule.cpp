@@ -44,6 +44,15 @@ Bool RA3UpgradeMuxData::ownSteps()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6E8580, 7279C0; 7BDD40, 79AAF0, 79AB80, E1) a SubObjectsUpgrade is taken back like the others, and a modifier or a command set only if
+/// its module had given it. GGC_RA3_UPGRADE_TAKEBACK_OLD=1: the parts stay as they are, and what another gave goes too
+Bool RA3UpgradeMuxData::ownTakeBack()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_TAKEBACK_OLD");
+	return ownSteps() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /// (759CF0, E1) the model's condition of an upgrade, for its frames, or, without any, until it is undone (Flag_clear40)
 void RA3UpgradeMuxData::CustomAnim::show(Object *obj, Bool on) const
 {

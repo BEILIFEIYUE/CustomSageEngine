@@ -3578,6 +3578,10 @@ void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Co
 		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 			if (RA3Scripts::coopPartnerOf(ThePlayerList->getNthPlayer(i)) == this)
 				RA3Scripts::forgetBeacon(ThePlayerList->getNthPlayer(i));
+	// (8A0940) the beacon is an object there and the target of who was sent to it. GGC_RA3_COOP_BEACON_SLOT_OLD=1: they stay where it was for good
+	if (m_strategicDirective != DIR_NORMAL && m_strategicDirective != DIR_HELP &&
+	    RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_BEACON_SLOT_OLD")))
+		loseBeaconSlots();
 	if (directive <= DIR_NORMAL || directive > DIR_HELP)
 	{
 		m_strategicDirective = DIR_NORMAL;
@@ -3643,10 +3647,30 @@ Bool RA3AIPlayer::getBeaconTarget( Int beaconType, ObjectID &outTarget, Coord3D 
 	return TRUE;
 }
 
+/// 6DE610 over 8498C0 (E2): what its owner is to the player, and nothing else; the player's own things are his allies
+class HisEnemiesFilter : public PartitionFilter
+{
+public:
+	explicit HisEnemiesFilter( const Player *player ) : m_player(player) { }
+protected:
+	Bool allow( Object *other ) override
+	{
+		const Player *owner = other->getControllingPlayer();
+		return owner != nullptr && owner != m_player && m_player->getRelationship(owner->getDefaultTeam()) == ENEMIES;
+	}
+#if defined(RTS_DEBUG)
+	const char *debugGetName() override { return "HisEnemiesFilter"; }
+#endif
+private:
+	const Player *m_player;
+};
+
 /** 8A9A00 (E1), each update: the order ends, and he says so, when its beacon is gone (cancelled, the thing it follows dead: DIE_WHEN_DETACH_ALWAYS;
 	* or an order without one, DIR_HELP), when the thing it follows is no enemy of his (any beacon's: so a neutral one ends it at once), and an
 	* ASSAULT's or a HOLD_POSITION's when no enemy has been within its radius of it (996960 with 1: on the flat, to its bounding circle) for 30
-	* seconds. GGC_RA3_COOP_DONE_OLD=1: updateCoopMonitorOld */
+	* seconds. GGC_RA3_COOP_DONE_OLD=1: updateCoopMonitorOld.
+	* 6FB960 (E2): the thing's own side is asked what he is to it, not he what it is to him (a map's scripts may set the two apart).
+	* GGC_RA3_COOP_DONE_SIDES_OLD=1: he is asked, and his own units within the radius keep the order going */
 void RA3AIPlayer::updateCoopMonitor()
 {
 	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_DONE_OLD")))
@@ -3656,18 +3680,24 @@ void RA3AIPlayer::updateCoopMonitor()
 	}
 	if (m_strategicDirective == DIR_NORMAL || !m_personality)
 		return;
+	const Bool sidesNew = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_DONE_SIDES_OLD"));
 	const Object *followed = m_beaconTarget != INVALID_ID ? TheGameLogic->findObjectByID(m_beaconTarget) : nullptr;
 	Bool done = !m_hasBeacon || (m_beaconTarget != INVALID_ID && (followed == nullptr || followed->isEffectivelyDead()));
 	if (!done && followed != nullptr)
 	{
 		m_beaconPos = *followed->getPosition();
-		done = m_player->getRelationship(followed->getTeam()) != ENEMIES;
+		if (sidesNew)
+			done = followed->getTeam() == nullptr || followed->getTeam()->getRelationship(m_player->getDefaultTeam()) != ENEMIES;
+		else
+			done = m_player->getRelationship(followed->getTeam()) != ENEMIES;
 	}
 	if (!done && (m_beaconType == BEACON_ASSAULT || m_beaconType == BEACON_HOLD_POSITION))
 	{
 		const Real radius = m_beaconType == BEACON_ASSAULT ? m_personality->assaultBeaconRadius : m_personality->holdPositionBeaconRadius;
 		const UnsignedInt now = TheGameLogic->getFrame();
-		PartitionFilterPlayerAffiliation enemies(m_player, ALLOW_ENEMIES, TRUE);
+		PartitionFilterPlayerAffiliation enemiesOld(m_player, ALLOW_ENEMIES, TRUE);		// (takes the player's own things as well)
+		HisEnemiesFilter enemiesNew(m_player);
+		PartitionFilter &enemies = sidesNew ? static_cast<PartitionFilter &>(enemiesNew) : enemiesOld;
 		PartitionFilterAlive alive;		// (the original's dead are not in the partition)
 		PartitionFilter *filters[] = { &enemies, &alive, nullptr };
 		if (ThePartitionManager->getClosestObject(&m_beaconPos, radius, FROM_BOUNDINGSPHERE_2D, filters) != nullptr)

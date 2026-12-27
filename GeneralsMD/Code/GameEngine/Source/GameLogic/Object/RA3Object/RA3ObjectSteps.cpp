@@ -240,10 +240,13 @@ void RA3ObjectExtension::soundOfPower(DisabledType type, Bool on) const
 		return;
 	const Bool freeze = subduedIsFreeze();
 	static const DisabledType DEAD[] = { DISABLED_UNDERPOWERED, DISABLED_EMP, DISABLED_SUBDUED, DISABLED_HACKED };
+	// (7AE860, 745A50, E1) UNDERPOWERED (6) and EMP (2) alone: a building a spy has stopped (INFILTRATED, 11: our HACKED) goes off without a sound.
+	// GGC_RA3_SPIED_SOUND_OLD=1: with it
+	const Bool spiedIsSilent = isNew( GGC_LOGIC_ENV("GGC_RA3_SPIED_SOUND_OLD") );
 	Bool one = FALSE;
 	for (DisabledType t : DEAD)
 	{
-		if (t == DISABLED_SUBDUED && freeze)
+		if ((t == DISABLED_SUBDUED && freeze) || (t == DISABLED_HACKED && spiedIsSilent))
 			continue;
 		if (t == type)
 			one = TRUE;
@@ -766,6 +769,9 @@ Bool RA3ObjectExtension::bound(Drawable *draw)
 		if (TheGlobalData->m_forceModelsToFollowWeather && TheGlobalData->m_weather == WEATHER_SNOWY)
 			now.set( MODELCONDITION_SNOW );
 		draw->clearAndSetModelConditionFlags( none, now );
+		// (6FC230, E1: +332 bit 0) one without power is dark from the start. GGC_RA3_BIND_DARK_OLD=1: not till it goes off anew
+		if (obj->isDisabledByType( DISABLED_UNDERPOWERED ) && isNew( GGC_LOGIC_ENV("GGC_RA3_BIND_DARK_OLD") ))
+			draw->setTintStatus( TINT_STATUS_DISABLED );
 
 		const Bool off = obj->isDisabledByType( DISABLED_UNDERPOWERED ) || obj->isDisabledByType( DISABLED_EMP );
 		const Bool building = obj->isKindOf( KINDOF_STRUCTURE );

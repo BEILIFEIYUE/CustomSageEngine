@@ -150,7 +150,7 @@ Bool RA3ReplaceSelfSpecialAbility::replaceStep()
 	{
 		m_stageTurning = TRUE;
 		m_stageNow = normalizeAngle( obj->getOrientation() );
-		m_stageTo = m_angle != INVALID_ANGLE ? normalizeAngle( m_angle ) : m_stageNow;
+		m_stageTo = snappedAngle( m_angle != INVALID_ANGLE ? normalizeAngle( m_angle ) : m_stageNow );		// (544E30)
 		m_stageDelta = normalizeAngle( m_stageTo - m_stageNow );
 	}
 	if( fabsf( fabsf( m_stageNow ) - fabsf( m_stageTo ) ) >= 0.0001f )
@@ -159,7 +159,7 @@ Bool RA3ReplaceSelfSpecialAbility::replaceStep()
 		obj->setOrientation( m_stageNow );
 		return TRUE;
 	}
-	if( !ra3StageCanPlace( m_angle != INVALID_ANGLE ? m_stageNow : replaceAngle() ) )
+	if( !ra3StageCanPlace( m_angle != INVALID_ANGLE || snapsAsOriginal() ? m_stageNow : replaceAngle() ) )
 	{
 		noteFailed( 0 );
 		noRoom();

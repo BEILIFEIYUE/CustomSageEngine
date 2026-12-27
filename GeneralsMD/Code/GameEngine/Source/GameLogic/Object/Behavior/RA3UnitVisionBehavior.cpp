@@ -42,6 +42,7 @@
 #include "GameLogic/Module/RA3InfiltratorContain.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -72,7 +73,9 @@ void RA3UnitVisionBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3UnitVisionBehavior::RA3UnitVisionBehavior(Thing *thing, const ModuleData *moduleData)
 	: UpdateModule(thing, moduleData)
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	// (6E65C0, E1) no time set: in the frame it is made in. GGC_RA3_FIRST_UPDATE_OLD=1: the next
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FIRST_UPDATE_OLD")))
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 RA3UnitVisionBehavior::~RA3UnitVisionBehavior()

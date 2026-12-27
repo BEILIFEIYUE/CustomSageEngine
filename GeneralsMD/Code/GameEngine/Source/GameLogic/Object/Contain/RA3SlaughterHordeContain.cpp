@@ -30,6 +30,7 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
+#include "GameLogic/RA3ConquerMetrics.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/RA3ExperienceTracker.h"
@@ -106,7 +107,8 @@ Bool RA3SlaughterHordeContain::isVictim( const Object *obj ) const
 }
 
 /** (6E7F90, E1) not into one that is packing or disabled; what can drive on the ground, or into one over water what can swim; and the filter.
-	* (CanAlwaysEnterStatus: no data has it.) GGC_RA3_CONTAIN_WHO_OLD=1: any locomotor, and a dead one, one that is built or sold takes none */
+	* (CanAlwaysEnterStatus: no data has it.) GGC_RA3_CONTAIN_WHO_OLD=1: any locomotor, and a dead one, one that is built or sold takes none.
+	* (7E37A0, 7E37D0 -> 7E3720, E1) any locomotor of any set of its template counts. GGC_RA3_SLAUGHTER_SETS_OLD=1: of the set it uses now */
 Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool /*checkCapacity*/ ) const
 {
 	if (!isVictim(obj))
@@ -116,8 +118,14 @@ Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool /*ch
 		return FALSE;
 	if (!whoOn())
 		return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD);
+	const Bool atSea = RA3WeaponStatuses::isOn(us, "OVER_WATER");
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_SETS_OLD")))
+	{
+		const UnsignedInt GROUND = 1u << 0, SEA = (1u << 1) | (1u << 7);		// (the data's: WATER, DEEP_WATER)
+		return !RA3WeaponStatuses::isOn(us, "UNPACKING") && (RA3ConquerMetrics::locomotorSurfaces(obj->getTemplate()) & (atSea ? SEA : GROUND)) != 0;
+	}
 	const AIUpdateInterface *ai = obj->getAIUpdateInterface();
-	const LocomotorSurfaceTypeMask needed = RA3WeaponStatuses::isOn(us, "OVER_WATER") ? LOCOMOTORSURFACE_WATER : LOCOMOTORSURFACE_GROUND;
+	const LocomotorSurfaceTypeMask needed = atSea ? LOCOMOTORSURFACE_WATER : LOCOMOTORSURFACE_GROUND;
 	return !RA3WeaponStatuses::isOn(us, "UNPACKING") && ai != nullptr && (ai->getLocomotorSetValidSurfaces() & needed) != 0;
 }
 

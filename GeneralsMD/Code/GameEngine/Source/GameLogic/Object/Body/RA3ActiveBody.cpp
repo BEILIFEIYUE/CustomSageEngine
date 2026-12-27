@@ -42,6 +42,7 @@
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3FXList/SageFXList.h"
+#include "GameClient/RA3VisualSettings6.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/AI.h"
@@ -257,6 +258,7 @@ void RA3ActiveBody::applyStructureRubbleTransition(Object *obj)
 	RA3ExperienceTracker *learned = ra3RubbleResetOn() ? RA3ObjectExtension::experienceTracker(obj) : nullptr;
 	if (learned)
 		learned->resetToRankOne();
+	SageAttributeModifierPool::forgetAll(obj);		// (77DD90 -> 779840)
 	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
 }
 
@@ -512,8 +514,9 @@ void RA3ActiveBody::playHurtFX(UnsignedInt damageFX, Real dealt, const Object *a
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6F98D0 is told by RA3DamageNugget::showBlast) GroundDamageFX counts as a hit that dealt 1, at the hit's point, facing from the shooter to
-	* it, each time: it has no throttle. GGC_RA3_HURT_FX_OLD=1: by the nugget's Damage, turned back to the shooter, throttled */
+/** (6F98D0 is told by RA3DamageNugget::showBlast) the DamageFX that DamageFXSettings names (CE2F68, type 04878391, E2: VehicleDamageFX in Red Alert
+	* 3's data, GroundDamageFX in Uprising's) counts as a hit that dealt 1, at the hit's point, facing from the shooter to it, each time: it has no
+	* throttle. GGC_RA3_HURT_FX_OLD=1: by the nugget's Damage, turned back to the shooter, throttled */
 void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *source, const Coord3D &pos)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_GROUND_DAMAGE_FX_OLD");
@@ -533,7 +536,8 @@ void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *so
 	const Sage::XmlLayout *layout = Sage::structLayout();
 	if (!layout)
 		return;
-	const Sage::Asset *dfxAsset = mgr->find(Sage::hash("DamageFX"), Sage::hash("GroundDamageFX"));
+	const UnsignedInt named = own && RA3VisualSettings6::visualSettingsOn() ? RA3VisualSettings6::damageFXSettings().groundDamageFXId : 0;
+	const Sage::Asset *dfxAsset = mgr->find(Sage::hash("DamageFX"), named != 0 ? named : Sage::hash("GroundDamageFX"));
 	const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
 	if (!dfxAsset && !(hammerMgOld != nullptr && hammerMgOld[0] == '1'))
 		dfxAsset = mgr->find(Sage::hash("DamageFX"), Sage::hash("VehicleDamageFX"));
@@ -925,10 +929,11 @@ void RA3ActiveBody::ra3SettleHit(Real delta)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (7D2310, E1 and E2) a hit, in the original's order: the bridges' parts; the dead and the indestructible, which show the
-	* effect alone; healing; its armor; the fog around the attacker; the health; who did it; the modules; the state; the
-	* voice; the kill and the death; the effect; the attacker answered. FLAME's burning death (BurningDeathBehavior) and the
-	* two transition times have no data */
+/** (7D2310, E1 and E2) a hit, in the original's order: the bridges' parts; the indestructible, which show the effect alone; healing; its armor; the
+	* fog around the attacker; the health; who did it; the modules; the state; the voice; the kill and the death; the effect; the attacker answered.
+	* FLAME's burning death (BurningDeathBehavior) and the two transition times have no data. One that is dead is not hit at all: whoever deals a hit
+	* goes through 78E2F0 (or 78E360 for one kept), which asks its body only while it lives (E1; the callers of the body's +16 are those two, the
+	* bridge's 7D3170, which asks too, 756E70 and 6F36D0). GGC_RA3_DEAD_NO_BODY_OLD=1: a dead one shows the effect */
 void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 {
 	if (damageInfo == nullptr)
@@ -936,6 +941,12 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 	Object *obj = getObject();
 	const DamageType type = damageInfo->in.m_damageType;
 	const Bool kill = damageInfo->in.m_kill;
+	if (obj->isEffectivelyDead() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEAD_NO_BODY_OLD")))
+	{
+		damageInfo->out.m_actualDamageDealt = 0.0f;
+		damageInfo->out.m_actualDamageClipped = 0.0f;
+		return;
+	}
 	const Bool effectOnTheDead = type != DAMAGE_UNRESISTABLE && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEAD_HIT_FX_OLD"));
 
 	validateArmorAndDamageFX();
@@ -1053,7 +1064,8 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 
 //-------------------------------------------------------------------------------------------------
 /** (764E20, E1) health back, no armor in between: the frame it was healed, the damage modules, the damage over time that
-	* healing ends, a new state. Not written down as a hit, and without a hit effect. HealingBuffFX has no data */
+	* healing ends, a new state. Not written down as a hit, and without a hit effect. HealingBuffFX has no data. The hits on their way to it count no
+	* more (its +44, 74DAF0): it is shot at again. GGC_RA3_HEAL_HITS_OLD=1: they do */
 void RA3ActiveBody::attemptHealing(DamageInfo *damageInfo)
 {
 	validateArmorAndDamageFX();
@@ -1098,6 +1110,8 @@ void RA3ActiveBody::attemptHealing(DamageInfo *damageInfo)
 			// data has such a one (the original's own). GGC_RA3_DOT_HEAL_OLD=1: any healing does
 			if (TheRA3DOTManager && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOT_HEAL_OLD")))
 				TheRA3DOTManager->onHealed(obj);
+			if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_HITS_OLD")))
+				ra3ForgetAllHits();
 		}
 		if (m_curDamageState != oldState)
 			tellNewState(damageInfo, oldState);

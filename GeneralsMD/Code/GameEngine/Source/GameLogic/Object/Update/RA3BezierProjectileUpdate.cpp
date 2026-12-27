@@ -473,7 +473,7 @@ static Coord3D between(const Coord3D &from, const Coord3D &to, Real part)
 	* FIRE_STRAIGHT_THEN_CURVE does nothing: it asks a flag (+208) that is only ever cleared (74B390; its one other writer, 761196, asks it
 	* first), the original's bug, kept */
 //-------------------------------------------------------------------------------------------------
-void RA3BezierProjectileUpdate::buildPath(Bool fresh)
+void RA3BezierProjectileUpdate::buildPath(Bool fresh, Bool straight)
 {
 	m_domeStep = -1;
 	const RA3BezierProjectileUpdateModuleData *d = getRA3BezierProjectileUpdateModuleData();
@@ -521,7 +521,7 @@ void RA3BezierProjectileUpdate::buildPath(Bool fresh)
 		second.z = m_curveHeight[1];
 	}
 
-	if (d->m_sidewaysDrift != 0.0f)
+	if (d->m_sidewaysDrift != 0.0f && !straight)
 	{
 		if (fresh)
 		{
@@ -551,7 +551,7 @@ void RA3BezierProjectileUpdate::buildPath(Bool fresh)
 	if (m_flightPathSegments < 2)
 		m_flightPathSegments = 2;
 
-	if (d->m_sidewaysDrift == 0.0f && firstTop == 0.0f && secondTop == 0.0f)
+	if (straight || (d->m_sidewaysDrift == 0.0f && firstTop == 0.0f && secondTop == 0.0f))
 	{
 		const Real part = 1.0f / (Real)(m_flightPathSegments - 1);
 		const Coord3D step = { part * (to.x - from.x), (to.y - from.y) * part, (to.z - from.z) * part };
@@ -565,6 +565,19 @@ void RA3BezierProjectileUpdate::buildPath(Bool fresh)
 	}
 	else
 		curve.getSegmentPoints(m_flightPathSegments, &m_flightPath);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 761920 (E1): from where it is it goes straight to that place, its way begun anew. Who asks: 7CABF0, for a shot that comes back out of time */
+//-------------------------------------------------------------------------------------------------
+void RA3BezierProjectileUpdate::ra3ComesDown(const Coord3D &at)
+{
+	if (!ownFlight() || m_state != STATE_FLYING)
+		return;
+	m_flightPathEnd = at;
+	m_flightPathStart = *getObject()->getPosition();
+	m_currentFlightPathStep = 0;
+	buildPath(TRUE, TRUE);
 }
 
 //-------------------------------------------------------------------------------------------------

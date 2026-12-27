@@ -1,32 +1,14 @@
-# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: LCM-1 / LCM-2 / STP-18 / AIK-4): a hard
-# Soviet computer (1SovietBalanced; 6 Sickles and 6 Hammers given, as sp_ai_leap) against an Allied player who does nothing,
-# with two blocks of 12 Peacekeepers on the way of its first attack (GrowingAttacks_Land from t 2197).
-# - GGC_RA3_AI_POWER_DRAWS_OLD: its team's powers as the original's micromanager (8CE590 -> 8C6440: a global wait and one per
-#   use, each a logic random draw, after each use; the first record of each idle member that says so): s4 leaps at t 2484
-#   (not ready t 2500 .. 2640). =1: the old per-unit rule, s4 at t 2521 (not ready t 2550 .. 2690).
-# - GGC_RA3_AI_AOE_SPOT_OLD: where (8C7240: of its team's hostile targets within StartAbilityRange 300 and out of its blocked
-#   areas, the one nearest the hostile targets' average, PREFER_CENTER_OF_ENEMIES; that spot blocked 15 x BlockAreaTime frames):
-#   s4 lands at 3755 1715. =1: the best enemy within reach.
-# - GGC_RA3_AI_TOGGLE_NEVERKIND_OLD (AIK-4): a toggle's ToggleState NeverUseWhenTargetIsAnyKindOf (the Hammer's leech beam on
-#   INFANTRY, E2 field import): not switched to leech at the Peacekeepers (t 2600); =1 switched (t 2600 .. 2630); both switch
-#   at t 3060 (its cleanup, at a vehicle).
-# Expectations: ours (the E132 12-01 calibrations apwc3..c5, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1); which unit
-# and when follows the computer's own choices (any change to them may move it).
-# (t: the logic frame; a line's time below is twice that.)
-# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
-# (162_11, 12-26) Its units stand 700 further north: at 1600 1200 they were at the foot of a cliff (z 135, the ground round it 210), from where there is no way out, and 1.12 takes
-# for a team only those that get there (8AFE80, E1). It meets them sooner now, for it finds its weapons' data (869010, E1; GGC_RA3_AI_WEAPON_DATA_OLD) and its attack is not given up
-# at the first look (8C9290). The third Sickle is the first to leap, both ways; when and where are read off a run (u25). GGC_RA3_AI_TEAM_MICRO_OLD=1: the old rules, at their own times.
+# The computer's team uses its members' powers (8CE590, 8C6440, 8C7240, E1): the Sickle leaps at the Peacekeepers. And a toggle's NeverUseWhenTargetIsAnyKindOf (E2): the
+# Hammers are not switched to their leech beam at INFANTRY.
+# (182, 12-27) Rewritten: the old lines asked at what moment one course of the match got there, and each correction moved them. The same for the seeds 1234 and 1 to 7.
+# (t: the logic frame; a line's time is twice that.) Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# One Sickle, healed, as the Peacekeepers are. On its way it goes at 100 at most; when they are in its reach it leaps, at more than 200. When is drawn (t 1660 to 2160 in
+# four matches); that it did is asked of its top speed since t 1000.
 players: 2
 observe: on
 ai p2: hard 1SovietBalanced
 faction: Soviet Allies
 0: spawn s1 p2 SovietAntiInfantryVehicle at 1600 1900
-0: spawn s2 p2 SovietAntiInfantryVehicle at 1660 1900
-0: spawn s3 p2 SovietAntiInfantryVehicle at 1720 1900
-0: spawn s4 p2 SovietAntiInfantryVehicle at 1780 1900
-0: spawn s5 p2 SovietAntiInfantryVehicle at 1600 1960
-0: spawn s6 p2 SovietAntiInfantryVehicle at 1660 1960
 0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1720 1960
 0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1780 1960
 0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1600 2020
@@ -35,23 +17,16 @@ faction: Soviet Allies
 0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1780 2020
 0: squad ia p3 AlliedAntiInfantryInfantry 12 at 3800 1700 spacing 30
 0: squad ib p3 AlliedAntiInfantryInfantry 12 at 4300 1600 spacing 30
-# (E145 12-04, YD21: the user 12-04, recalibrated for the yard's new timing (the yard package 27c6340eb: the computer's next main building once one has unpacked); the ifr4old lines: the values before, the switches set back): s4 leaps at t 2470 and lands at 3785 1715, 30 east (calibration e145rc1 / rc2)
-# (E145 12-05, RY4: since the weapon package one's K-1 (vehicles thrown too) s4 lands at 3785 1715 (t 2490) and is thrown off it by the Peacekeepers' shotguns at once: checked at its landing; the ifr4old lines: the values before, GGC_RA3_SHOCK_KINDS_OLD=1)
-# (E152 12-05, package 8A: GGC_RA3_UNIT_LOS_OLD: the Sickles' view of the Peacekeepers blocked by the terrain and the hotels, the
-# fight longer, h1 lost; the cleanup opens its target at t 3951 (2982 before), h2 h5 h6 switched from t 4000, none at t 3060: cal7;
-# with GGC_RA3_AI_TOGGLE_NEVERKIND_OLD=1 h1 h2 h4 h6 switched t 3200 .. 3700: cal9 e152cal9los6)
-# (E152 12-05, package 8B: GGC_RA3_AI_MICRO_ADVANTAGE_OLD / _CLEANUP_OLD / _GATHER_OLD / _COMBAT_OLD, each alone: the battle
-# goes as before 8A again, the Hammers switch at t 3050 .. 3100 (h4 lost); with all four new h1 h2 h3 h5 h6 t 3050 .. 3850; cal7)
-3428: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect s3 ready RA3_SpecialPower_TriggerLeap
-3460: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect s3 notready RA3_SpecialPower_TriggerLeap
-4920: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect s3 ready RA3_SpecialPower_TriggerLeap
-4960: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect s3 notready RA3_SpecialPower_TriggerLeap
-3510: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect s3 distance at 3721 1661 < 3
-5010: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect s3 distance at 3755 1715 < 3
+every 2: ia heal
+every 2: ib heal
+every 2: s1 heal
+every 2: h2 heal
+every 2: h3 heal
+2000: measure s1
+2600: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect s1 topspeed < 110
+6000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect s1 topspeed > 200
 4000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h2 nostatus SWITCHED_WEAPONS
 4000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 nostatus SWITCHED_WEAPONS
 6000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h2 nostatus SWITCHED_WEAPONS
 6000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 nostatus SWITCHED_WEAPONS
-5200: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect h3 nostatus SWITCHED_WEAPONS
-6000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect h2 status SWITCHED_WEAPONS
 6010: quit

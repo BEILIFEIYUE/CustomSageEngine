@@ -284,6 +284,9 @@ Bool RA3EncloseUpdate::standsApart(const Object *obj)
 //-------------------------------------------------------------------------------------------------
 Bool RA3EncloseUpdate::placeInOtherZone(const Object *obj, const Coord3D &place, ObjectID *dome)
 {
+	if (goesByZone() && (RA3GlobalSettings1C::registeredObjSetOn() ? RA3GlobalSettings1C::globalObjectSet(RA3GlobalSettings1C::SET_ENCLOSURES).empty() :
+			s_domes.empty()))
+		return FALSE;		// (7D1670's first question: any dome at all; one put into a zone that was gone before it was looked at keeps its number)
 	const Object *there = domeAt(place);		// (none with no dome up)
 	const ObjectID zone = there != nullptr ? there->getID() : INVALID_ID;
 	if (zoneOf(obj) == zone || standsApart(obj))
@@ -306,9 +309,14 @@ static const Object *hiveByPlace(const Object *obj)
 	return RA3EncloseUpdate::encloses(obj) ? RA3EncloseUpdate::domeAt(*obj->getPosition()) : nullptr;
 }
 
+/// (6E24C0, E1) what stands apart is in another zone than any that does not. GGC_RA3_PROP_NEVER_HIT_OLD=1: by where it is, as before
 Bool RA3EncloseUpdate::inOtherZone(const Object *a, const Object *b)
 {
-	return goesByZone() ? zoneOf(a) != zoneOf(b) && !standsApart(a) : hiveByPlace(a) != hiveByPlace(b);
+	if (!goesByZone())
+		return hiveByPlace(a) != hiveByPlace(b);
+	if (standsApart(a))
+		return FALSE;
+	return zoneOf(a) != zoneOf(b) || (standsApart(b) && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_NEVER_HIT_OLD")));
 }
 
 Bool RA3EncloseUpdate::isPlaceBarred(const Object *obj, const Coord3D &place)

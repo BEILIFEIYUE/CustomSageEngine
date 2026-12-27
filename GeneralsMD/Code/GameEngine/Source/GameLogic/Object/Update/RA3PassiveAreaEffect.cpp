@@ -36,6 +36,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -143,17 +144,19 @@ RA3PassiveAreaEffect::~RA3PassiveAreaEffect()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (763BA0 -> 6EA2A0, E1) built, one of the RequiredStatus if there are any, none of the ForbiddenStatus
 Bool RA3PassiveAreaEffect::isOn() const
 {
 	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
 	const Object *obj = getObject();
 	const auto has = [obj]( const AsciiString &status ) { return RA3WeaponStatuses::isOn( obj, status.str() ) != FALSE; };
-	return !obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) && std::all_of( d->m_requiredStatus.begin(), d->m_requiredStatus.end(), has ) &&
+	return !obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) && ( d->m_requiredStatus.empty() || std::any_of( d->m_requiredStatus.begin(), d->m_requiredStatus.end(), has ) ) &&
 		std::none_of( d->m_forbiddenStatus.begin(), d->m_forbiddenStatus.end(), has );
 }
 
 /** (7A2080, 994740, E1 + E2) what it is attached to, when close enough, whatever the filter says of it; then, with a radius (between the middles, height too; below 0: the whole map), all the filter
-	* takes, itself too if so; with AffectContained those directly inside what the container filter takes. Each once. MaxBeneficiaries: the first so many */
+	* takes, but not itself, nor one that is IGNORED_IN_GUI (7A2289, 7A2292, E2); with AffectContained those directly inside what the container filter takes, whoever
+	* they are. Each once. MaxBeneficiaries: the first so many. GGC_RA3_PASSIVE_SELF_OLD=1: itself too: an engineer in his tent healed himself */
 void RA3PassiveAreaEffect::findPatients( std::vector<Object *> &patients ) const
 {
 	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
@@ -183,8 +186,12 @@ void RA3PassiveAreaEffect::findPatients( std::vector<Object *> &patients ) const
 				around.push_back( o );
 	}
 	const auto takes = [obj]( const WeaponObjectFilter &filter, const Object *o ) { return !filter.isSet() || filter.matches( o, obj ); };
+	const Bool notItself = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PASSIVE_SELF_OLD" ) );
+	static const Int s_ignored = RA3GameObjectTemplate::kindOfBit( "IGNORED_IN_GUI" );
 	for (Object *o : around)
 	{
+		if (notItself && ( o == obj || RA3GameObjectTemplate::of( o->getTemplate() ).hasKindOfBit( s_ignored ) ))
+			continue;
 		const BodyModuleInterface *body = o->getBodyModule();
 		const Bool whole = body == nullptr || body->getHealth() >= body->getMaxHealth();
 		if (!o->isEffectivelyDead() && !( d->m_woundedOnly && whole ) && takes( d->m_filter, o ))

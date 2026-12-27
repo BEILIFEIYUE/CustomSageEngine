@@ -209,8 +209,7 @@ void RA3AttributeModifierStore::loadFromAssetManager(SageAssetManager *mgr)
 		if (!a || !a->data)
 			continue;
 		const char *instName = a->instanceName();
-		char hashBuf[16];
-		snprintf(hashBuf, sizeof(hashBuf), "#%08X", (unsigned)a->instanceId);
+		const std::string hashBuf = Sage::hashName(a->instanceId);
 		const std::string primaryKey = isDualSecondary
 			? (std::string(Sage::dualTag()) + ":" + (instName && instName[0] ? instName : hashBuf))
 			: std::string(instName && instName[0] ? instName : hashBuf);
@@ -278,10 +277,8 @@ const RA3AttributeModifier *RA3AttributeModifierStore::findByInstanceId(Unsigned
 		if (it != m_byKey.end())
 			return &it->second;
 	}
-	char hashBuf[24];
+	std::string byHash = Sage::hashName(instanceId);
 	if (TheRauAssetManager != nullptr && game == TheRauAssetManager->game() && TheSageAssetManager && game != TheSageAssetManager->game())
-		snprintf(hashBuf, sizeof(hashBuf), "%s:#%08X", Sage::dualTag(), (unsigned)instanceId);
-	else
-		snprintf(hashBuf, sizeof(hashBuf), "#%08X", (unsigned)instanceId);
-	return findModifier(hashBuf);
+		byHash = std::string(Sage::dualTag()) + ":" + byHash;
+	return findModifier(byHash.c_str());
 }

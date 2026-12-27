@@ -1264,6 +1264,20 @@ void setObjectiveLink(const char *id, const MissionLink &link, bool on)
 		changeLink(*obj, link, on);
 }
 
+void replaceObjectiveObject(ObjectID was, ObjectID now)
+{
+	for (Objective &one : g_state.objectives)
+	{
+		const auto at = std::find_if(one.links.begin(), one.links.end(), [was](const MissionLink &link) { return link.objectId == was; });
+		if (at == one.links.end())
+			continue;
+		MissionLink link = *at;
+		changeLink(one, link, false);
+		link.objectId = now;
+		changeLink(one, link, true);
+	}
+}
+
 void setHotSpotLink(const char *id, const MissionLink &link, bool on)
 {
 	HotSpot *hs = findHotSpot(id);

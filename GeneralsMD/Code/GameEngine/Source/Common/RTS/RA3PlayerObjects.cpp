@@ -50,6 +50,7 @@
 #include "GameLogic/Module/RA3InfiltratorContain.h"
 #include "GameLogic/Module/RA3LureObjectsUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -488,7 +489,7 @@ void RA3Player::onStructureConstructionComplete( Object *builder, Object *struct
 	}
 	onObjectBuilt( structure, builder != nullptr );
 	structure->friend_adjustPowerForPlayer( TRUE );
-	if (m_ai)
+	if (m_ai && !RA3StructureUnpackUpdate::wasAssembled( structure ))
 		m_ai->onStructureProduced( builder, structure );
 	if (m_skirmishAI)
 		m_skirmishAI->onStructureProduced( builder, structure );

@@ -68,7 +68,11 @@ public:
 
 private:
 	Bool passesSelfValidation() const;
+	Bool aimsAt( const Object *victim ) const;
 	void onKill( const Object *victim );
+	void onKillOld( const Object *victim );
 	void onPassengerChanged( Object *rider, Bool entered, const ContainedItemsList &containList );
 	void onPassengerChangedOld( Object *rider, Bool entered, const ContainedItemsList &containList );
+
+	Bool m_hasTaken = FALSE;		///< (+20) a kill has given it something: no other will
 };

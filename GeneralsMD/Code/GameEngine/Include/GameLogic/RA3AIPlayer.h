@@ -749,6 +749,8 @@ private:
 	Bool slotLost( const TargetSlot &slot ) const;
 	Coord3D slotPlace( const TargetSlot &slot ) const;
 	Bool slotHolds( const TargetSlot &slot ) const;
+	Bool slotIsBeacon( const TargetSlot &slot ) const;
+	void loseBeaconSlots();
 	Bool slotStale( const TargetSlot &slot );
 	Bool isTargeted( const Object *object ) const;
 	void fillSlot( TargetSlot &slot, const RA3AI::TargetDef &def, Bool expansion );

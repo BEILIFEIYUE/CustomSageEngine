@@ -39,6 +39,6 @@ public:
 	RA3DieOnProducerDeath( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	virtual UpdateSleepTime update() override;
 };

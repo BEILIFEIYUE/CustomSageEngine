@@ -422,6 +422,9 @@ public:
 	Bool ra3StancesApply() const;
 	Bool ra3StanceRootNative() const;
 	static Bool ra3MachineCreating();
+	static void ra3BeginNewborn();		///< the root machines of those made since the last time go on
+	static void ra3ForgetNewborn();
+	static void ra3NoteNewborn( const Object *obj );
 
 	// Mover & push / yield
 	RA3Mover *getRA3Mover() const { return m_ra3Mover; }

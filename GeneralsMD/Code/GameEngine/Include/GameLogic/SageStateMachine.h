@@ -41,6 +41,7 @@ public:
 	static State *find( StateMachine &machine, StateID id );		///< nullptr: it has none of that number (609B20)
 
 	static StateReturnType start( StateMachine &machine );			///< into the default state, once
+	static void goOnFromStart( StateMachine &machine );			///< one still in its default state: what follows that one's enter, its conditions (609B20 -> 6016A0)
 	static StateReturnType update( StateMachine &machine );
 	static StateReturnType enter( StateMachine &machine, StateID id );		///< locked or not
 

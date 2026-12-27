@@ -389,7 +389,15 @@ void RA3EjectPassengersUpdate::throwOut( Object *passenger, const Coord3D &surfa
 {
 	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
 	if (AIUpdateInterface *ai = passenger->getAI())
-		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+	{
+		if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_EJECT_ORDER_OLD")))
+		{
+			const RA3Orders::AsCommand asCommand;	// (7D4076: AI +648, whom he had his last command from; 7D4084: 54B0A0 -> 787500)
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, ai->getLastCommandSource());
+		}
+		else
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+	}
 	const Bool own = throwsAsOriginal();
 	if (from != nullptr)
 	{
@@ -524,6 +532,10 @@ Bool RA3EjectPassengersUpdate::isPrepared()
 	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
+	// (7D3E92 with 6D7450 and 6D7460, E2: +0xC5, on as any kind of disabling comes on and off as one ends) nobody goes while it is disabled, though its
+	// ability goes on under HELD. GGC_RA3_EJECT_HELD_OLD=1: they go
+	if( obj->isDisabled() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_EJECT_HELD_OLD") ) )
+		return FALSE;
 	leaveMap();
 	if( now < m_nextEject )
 		return FALSE;

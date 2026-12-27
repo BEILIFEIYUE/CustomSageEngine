@@ -71,6 +71,11 @@ public:
 	void clearStored() { m_stored = INVALID_ID; m_hasPlace = FALSE; }
 	Bool storedPlace(Coord3D &place) const { place = m_place; return m_hasPlace; }
 
+	/// (795680; 769C20) whom a power of this kind takes round a place, the nearest first
+	static std::vector<Object *> takenRound( const Object *owner, const RA3SpecialPowerTemplate *power, const Coord3D &at, Real radius );
+	/// (6EBD40) given up, a power is ready at once
+	static void readyAgain( const Object *owner, RA3SpecialPowerModule *module );
+
 	/// 1.12's steps for both chrono powers. GGC_RA3_CHRONO_POWERS_OLD=1: the bodies ...Old
 	static Bool ownSteps();
 	static Bool ra3TimeOn();

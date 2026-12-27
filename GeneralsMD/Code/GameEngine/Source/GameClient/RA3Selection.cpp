@@ -317,6 +317,12 @@ Bool RA3Selection::all()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3Selection::asksWindows()
+{
+	return !RA3ObjectExtension::isNew( getenv("GGC_RA3_SELECT_WINDOW_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Selection::refuses( const Drawable *draw )
 {
 	const Object *obj = draw->getObject();

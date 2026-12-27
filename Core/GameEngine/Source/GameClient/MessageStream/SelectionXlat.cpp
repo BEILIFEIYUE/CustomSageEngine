@@ -148,7 +148,7 @@ Bool CanSelectDrawable( const Drawable *draw, Bool dragSelecting )
 
 	// ignore objects obscured by the GUI
 	GameWindow *window = nullptr;
-	if (TheWindowManager)
+	if (TheWindowManager && CommandXlatExtension::get().windowsHideSelectable())
 	{
 		const Coord3D *c = draw->getPosition();
 		ICoord2D c2;

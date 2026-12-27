@@ -31,6 +31,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AutoHealBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -44,6 +45,15 @@ Bool ra3AutoHealTruncOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUTOHEAL_TRUNC_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (760850 -> 6FC780, E1) in combat: it has somebody to shoot at, a target of its AI's or of one of its weapons. GGC_RA3_HEAL_TARGET_OLD=1: it IS_ATTACKING
+Bool inCombat(const Object *obj)
+{
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_TARGET_OLD")))
+		return obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING);
+	const AIUpdateInterface *ai = obj->getAI();
+	return ai != nullptr && ai->getCurrentVictim() != nullptr;
 }
 } // namespace
 
@@ -184,7 +194,7 @@ UpdateSleepTime RA3AutoHealBehavior::update()
 		return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_WAKE_OLD")) ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(interval > 0 ? interval : 1);
 
 	const Bool own = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_COMBAT_OLD"));
-	if (own && d->m_healOnlyIfNotInCombat && obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
+	if (own && d->m_healOnlyIfNotInCombat && inCombat(obj))
 	{
 		const UnsignedInt pause = effectiveStartHealingDelay();
 		return UPDATE_SLEEP(pause > 0 ? pause : LOGICFRAMES_PER_SECOND);

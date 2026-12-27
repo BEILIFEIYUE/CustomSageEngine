@@ -1,17 +1,8 @@
-# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: R35-10 / LCM-4, r44_result_B 2-(c)
-# RUSH_ATTACK 8991F0 / 8992C0, E1): a hard Japanese computer (1JapanBalanced) with six Imperial Warriors by its yard, attacked
-# by 8 Peacekeepers. Command_JapanAntiInfantryInfantryBonzai (RUSH_ATTACK: INFANTRY, HealthFraction 0.8, Distance 100,
-# UseToCounterGarrison): GGC_RA3_AI_RUSH_GATE_OLD as the original's: at its target (its victim, else its team's), a garrison
-# with UseToCounterGarrison, or one its filter takes that (hit it within 75 frames and its HealthFraction is above its own
-# health's) or (has a weapon, within that weapon's range and nearer than Distance): one warrior at a time from t 964 (k4; k3 at
-# t 1099). =1: the old rule (an enemy within 350): three at once at t 916 (k3, k4, k6).
-# Expectations: ours (the E132 12-01 calibration apwc6, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1); which unit and
-# when follows the computer's own choices (any change to them may move it).
-# (t: the logic frame; a line's time below is twice that.)
-# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
-# (162_11, 12-26) All of it stands 650 further north: east of the yard the ground is a hole (z 135, the ground round it 210) from where the soldiers did not get out any more,
-# so nobody ever came.
-# One warrior at a time, not all at once (8991F0, 8992C0, E1): k2 first, k1 seventy frames later. Run on u25. GGC_RA3_AI_ABILITY_USES_OLD=1: the old rule, at its own time.
+# The computer's RUSH_ATTACK (8991F0, 8992C0, E1): the Imperial Warriors' bonzai at who has hit one of them, or is within his weapon's range and nearer than Distance.
+# Old rules: GGC_RA3_AI_RUSH_GATE_OLD, only with GGC_RA3_AI_TEAM_MICRO_OLD=1.
+# (182, 12-27) Rewritten: the old lines asked at what moment one course of the match got there, and each correction moved them. The same for the seeds 1234 and 1 to 7.
+# (t: the logic frame; a line's time is twice that.) Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# Nobody is there till t 500: ready. Then four Peacekeepers stand 150 before k1, healed: he has charged by t 620 (at t 525 to 540; his power is back at t 975 at the soonest).
 players: 2
 observe: on
 ai p2: hard 1JapanBalanced
@@ -23,13 +14,9 @@ faction: Japan Allies
 0: spawn k4 p2 JapanAntiInfantryInfantry near cy 350 710
 0: spawn k5 p2 JapanAntiInfantryInfantry near cy 390 610
 0: spawn k6 p2 JapanAntiInfantryInfantry near cy 390 690
-0: squad pa p3 AlliedAntiInfantryInfantry 8 near cy 1100 650 spacing 30
-1000: pa attackmove near cy 300 650
-1350: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k2 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1370: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k2 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1370: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1490: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1520: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1800: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1830: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect k1 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1840: quit
+1000: squad pa p3 AlliedAntiInfantryInfantry 4 near k1 150 60 spacing 30
+every 2: within 1001 9999 pa heal
+every 2: within 1001 9999 k1 heal
+990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1240: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1250: quit

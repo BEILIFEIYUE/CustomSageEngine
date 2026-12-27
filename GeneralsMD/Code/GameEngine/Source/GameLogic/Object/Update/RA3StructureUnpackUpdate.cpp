@@ -361,7 +361,8 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 			s_activateAfterUnpack = RA3GameObjectTemplate::kindOfBit("ACTIVATE_AFTER_UNPACK");
 		}
 		// (7411C0: every one, by its player's power)
-		if (ownStepsOn() || RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(s_activateAfterUnpack))
+		if ((ownStepsOn() || RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(s_activateAfterUnpack)) &&
+			!(ra3FullHealth == RA3_FULLHP_ASSEMBLE && assembledUntold()))
 			ra3RecomputeForPower();
 		if (ownStepsOn())
 		{
@@ -700,6 +701,19 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 		xfer->xferBool( &m_ra3StatusCleared );
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_ra3StatusCleared = FALSE;
+}
+
+Bool RA3StructureUnpackUpdate::assembledUntold()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_TOLD_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (one that never had status 2, and whose builder is known: a ReplaceSelf's has none, a yard's keeps its status)
+Bool RA3StructureUnpackUpdate::wasAssembled(const Object *obj)
+{
+	const RA3StructureUnpackUpdate *unpack = of(obj);
+	return unpack != nullptr && unpack->m_ra3StatusCleared && unpack->m_builder != INVALID_ID && assembledUntold();
 }
 
 Bool RA3StructureUnpackUpdate::ra3UnderConstruction(const Object *obj)

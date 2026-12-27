@@ -304,6 +304,8 @@ public:
 	virtual StateReturnType setState( StateID newStateID ) override;
 	virtual StateReturnType resetToDefaultState() override;
 	virtual StateReturnType initDefaultState() override;
+	/// its object is where its maker put it: the conditions of its first state, which wait while it is made (RA3AIUpdateInterface::ra3MachineCreating)
+	void goOnFromBirth();
 	virtual StateReturnType setTemporaryState( StateID newStateID, Int frameLimit ) override;
 	virtual void clear() override;
 	virtual void halt() override;

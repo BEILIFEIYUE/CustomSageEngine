@@ -208,8 +208,28 @@ static Bool sitsInMiddle(const Object *obj, const Object *parent)
 		own.hasKindOfBit(charges) && !own.hasKindOfBit(sniper);
 }
 
+/// (ra3ep1 1.0, 736500 with 526210, 6D7B50; E2) with USE_BONE_POSITION at that bone of its parent's model, as the model stands at rest; a model without it, or
+/// one that is not drawn: as Red Alert 3's. GGC_RAU_ATTACH_BONE_OLD=1: always so
+static Bool atBone(const RA3AttachUpdateModuleData *d, const Object *parent, Coord3D &out)
+{
+	if (d == nullptr || !d->ra3Bit(RA3AttachUpdateModuleData::RAU_USE_BONE_POSITION) || d->m_rauAttachBone.isEmpty())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RAU_ATTACH_BONE_OLD");
+	const Drawable *draw = parent->getDrawable();
+	if (draw == nullptr || !Sage::isUprisingData() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	Coord3D at;
+	at.zero();
+	if (draw->getPristineBonePositions(d->m_rauAttachBone.str(), 0, &at, nullptr, 1) != 1)
+		return FALSE;
+	parent->convertBonePosToWorldPos(&at, nullptr, &out, nullptr);
+	return TRUE;
+}
+
 void ra3ComputeStickPos(const RA3AttachUpdateModuleData *d, const Object *obj, const Object *parent, Coord3D &out)
 {
+	if (atBone(d, parent, out))
+		return;
 	out = *parent->getPosition();
 	if (!ra3AttachGeometryTopOn())
 		return;
@@ -397,6 +417,7 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3BounceFrames", INI::parseUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3BounceFrames) },
 		{ "RA3BounceAmount", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3BounceAmount) },
 		{ "RA3SourceId", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3SourceId) },
+		{ "RAUAttachBone", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_rauAttachBone) },
 		{ "RA3ParentOwnerAttachEva", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentOwnerAttachEva) },
 		{ "RA3ParentAllyAttachEva", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentAllyAttachEva) },
 		{ "RA3ParentEnemyAttachEva", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentEnemyAttachEva) },
@@ -442,6 +463,30 @@ void RA3AttachUpdate::letGoToFly()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Red Alert 3's own way, unless its switch is 1. Not Command & Conquer 3's nor Kane's Wrath's
+static Bool attachAsOriginal( const char *old )
+{
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// (75AD30 -> 73B5E0, E1) its weapon's effect writes down whom it puts it on (+48), as an order to take one does. It stays there while it is on it, and
+/// 6DE1B0 lets such a one through where it asks whether the target is inside something (7FDA30, 7FE650, 7AC770). Only an order to go takes it off (820CB0,
+/// 776A20, 76F8F0). GGC_RA3_ATTACH_TOLD_KEPT_OLD=1: only an order writes it down
+static Bool keepsWhomTold()
+{
+	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_TOLD_KEPT_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::forceDetach()
+{
+	if (m_parent != INVALID_ID)
+		detach(TheGameLogic->findObjectByID(m_parent));
+	if (keepsWhomTold())
+		m_ra3Assigned = INVALID_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::placedAtOnce(Object *obj)
 {
 	if (obj == nullptr || Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PLACED_TELLS_OLD")))
@@ -466,6 +511,8 @@ void RA3AttachUpdate::goWithParent(Object *parent)
 	{
 		detach(parent);
 		setWakeFrame(obj, ra3AfterDetach(4, FALSE));
+		if (keepsWhomTold())
+			m_ra3Assigned = INVALID_ID;
 		return;
 	}
 	if (RA3WeaponStatuses::isOn(parent, "NOT_IN_WORLD"))
@@ -527,6 +574,16 @@ RA3AttachUpdate *RA3AttachUpdate::ofId(const Object *obj, const AsciiString &sou
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (73B690, 76F780, E1) what is on its host has what its data says and no more: it stays selected, A86A00 (who can be selected) asks for neither ENCLOSED nor
+/// UNATTACKABLE nor HIDDEN, and the box (AC3290 -> AB90A0) goes by its place alone. A click meets a model's boxes (5E5E60 -> 9AE2C0), and the model of
+/// HIDDEN has none: it takes the host. So the player tells it too (12-26). Who may not aim at it: UNATTACKABLE (7AC770, 7FE650). Its orders wait while it has
+/// IGNORE_AI_COMMAND (787500, 6EFEA0). GGC_RA3_ATTACH_SELECTED_OLD=1: MASKED, UNSELECTABLE and NO_COLLISIONS as well, and nobody's selection has it any more
+static Bool staysSelected()
+{
+	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_SELECTED_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** The statuses, conditions and the rest of being attached, on or off (on its parent too, while it lives) */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::setAttached( Object *parent, Bool on )
@@ -557,7 +614,7 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 	for (const AsciiString &st : d->m_attachedStatus)
 		if (st.compareNoCase("UNATTACKABLE") == 0 || st.compareNoCase("ENCLOSED") == 0)
 			untouchable = TRUE;
-	if (untouchable)
+	if (untouchable && !staysSelected())
 		obj->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), on);
 	// 73B690 / 7A9BE0: the state ATTACHED itself, whatever the data adds to it (the burst drone's hold)
 	if (RA3WeaponStatuses::setsReactionStates())
@@ -576,7 +633,7 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 	}
 	if (d->m_hidden)
 	{
-		if (on)
+		if (on && !staysSelected())
 			TheGameLogic->deselectObject(obj, PLAYERMASK_ALL, TRUE);
 		const Bool keepHiddenModelVisible = ra3AttachSparkEvaOn() && d->m_attachedConditions.test(MODELCONDITION_HIDDEN);
 		if (!keepHiddenModelVisible)
@@ -586,12 +643,6 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3's own way, unless its switch is 1. Not Command & Conquer 3's nor Kane's Wrath's
-static Bool attachAsOriginal( const char *old )
-{
-	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
-}
-
 /// (6F0AA0, E2: 6F0AC2) a status that lets it stay is its own, not the parent's. GGC_RA3_ATTACH_IGNORE_OWN_OLD=1: the parent's, as before
 Bool RA3AttachUpdate::parentHasForbiddenStatus( const Object *parent ) const
 {
@@ -625,6 +676,8 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 		return FALSE;
 	m_goingTo = INVALID_ID;
 	m_parent = parent->getID();
+	if (!chosen && keepsWhomTold())
+		m_ra3Assigned = m_parent;
 	m_lastHitMine = FALSE;
 	setAttached(parent, TRUE);
 	// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-2 3 / 7; 73B5E0 -> 7A9D30 at once -> 7980F0, then 73B7F0 -> 6F0860, E1) a parent it had not
@@ -684,6 +737,8 @@ void RA3AttachUpdate::ra3StartMove( Object *obj )
 		RA3ObjectExtension::setNoCollisionsUntil( parent, until );
 	attach->detach( parent );	// (7A9BE0 with 4)
 	attach->setWakeFrame( obj, attach->ra3AfterDetach( 4 ) );
+	if (keepsWhomTold())
+		attach->m_ra3Assigned = INVALID_ID;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -744,6 +799,30 @@ void RA3AttachUpdate::detach( Object *parent )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (73B5E0 -> 7A9D30: 7980F0, 73B730, 73B690, 73B7F0; E1) one that does not look for its parents itself, but was told whom to take, is on it in the same
+/// update. GGC_RA3_ATTACH_TOLD_TAKES_OLD=1: it only notes where it is going, and stays where it is
+static Bool takesWhenTold()
+{
+	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_TOLD_TAKES_OLD") );
+}
+
+void RA3AttachUpdate::takeWhomTold()
+{
+	Object *target = TheGameLogic->findObjectByID(m_goingTo);
+	if (attachTo(target))
+		return;
+	ra3LetGo(target);
+	m_ra3Assigned = INVALID_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (C282E8 and those of the modules made from it, slot 8: 702AC0 = 4, E2) it holds on, and lets go, while its object is under EMP. GGC_RA3_ATTACH_EMP_OLD=1: not
+DisabledMaskType RA3AttachUpdate::getDisabledTypesToProcess() const
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACH_EMP_OLD")) ? MAKE_DISABLED_MASK(DISABLED_EMP) : DISABLEDMASK_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3AttachUpdate::update()
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
@@ -761,6 +840,8 @@ UpdateSleepTime RA3AttachUpdate::update()
 	// (R48B-1 3 / 4; 7A9D30 -> 7980F0 first, E1) a parent it was told to take (ra3Assign: TRANSFER_ON_REPLACE_SELF): 797AF0's assigned way
 	if (m_ra3Assigned != INVALID_ID)
 		ra3PickAssigned();
+	if (m_parent == INVALID_ID && m_goingTo != INVALID_ID && !d->scans() && takesWhenTold())
+		takeWhomTold();
 	if (m_parent == INVALID_ID)
 	{
 		// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 3 / B-ASL-2; 7980F0 -> 797AF0, E1) told to take one at this update's start:
@@ -771,7 +852,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 			return UPDATE_SLEEP(d->m_ra3IdleScanFrames > 0 ? d->m_ra3IdleScanFrames : 1);
 		if (ra3ScanOn())	// (rules 4, M-36: the original's scan and approach; GGC_RA3_ATTACH_SCAN_OLD=1: as before)
 			return ra3Scan();
-		return d->scans() ? scan() : UPDATE_SLEEP_FOREVER;
+		return d->scans() ? scan() : afterDetach();
 	}
 	Object *parent = TheGameLogic->findObjectByID(m_parent);
 	if (obj->isEffectivelyDead())
@@ -935,11 +1016,28 @@ UpdateSleepTime RA3AttachUpdate::afterDetach()
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	if (!(d->m_flags & RA3AttachUpdateModuleData::SCAN_FOR_NEW_PARENT_WHEN_DETACHED))
-		return UPDATE_SLEEP_FOREVER;
+	{
+		// (7A9D30's end, 7980F0, E1) as long as one is written down it is asked for again each IdleScanDelay: gone, dead or forbidden, it is forgotten
+		return m_ra3Assigned != INVALID_ID && keepsWhomTold() ? UPDATE_SLEEP(d->m_ra3IdleScanFrames) : UPDATE_SLEEP_FOREVER;
+	}
 	// (rules 4, M-36; R39B-35, E3: t22b-1 983's next look 5 frames after) IdleScanDelay cut down (GGC_RA3_ATTACH_SCAN_OLD)
 	const UnsignedInt delay = ra3ScanOn() ? d->m_ra3IdleScanFrames : d->m_idleScanDelay;
 	m_nextScan = TheGameLogic->getFrame() + delay;
 	return UPDATE_SLEEP(delay);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7A9D30: 7A9EDB to 7A9EFB, 73BBC0; E2) let go for its master's range, or as the one it was going to died, it looks again in the next frame, not after
+/// IdleScanDelay. GGC_RA3_ATTACH_LOOK_SOON_OLD=1: after IdleScanDelay
+static Bool looksSoon()
+{
+	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_LOOK_SOON_OLD") );
+}
+
+UpdateSleepTime RA3AttachUpdate::lookNext()
+{
+	m_nextScan = TheGameLogic->getFrame() + 1;
+	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1400,6 +1498,11 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 	}
 	Object *target = TheGameLogic->findObjectByID(m_goingTo);
 	AIUpdateInterface *ai = obj->getAI();
+	if (target != nullptr && ra3OutOfSlaveRange(target) && looksSoon())
+	{
+		ra3LetGo(target);
+		return lookNext();
+	}
 	if (target == nullptr || target->isEffectivelyDead() || ra3OutOfSlaveRange(target) || parentHasForbiddenStatus(target) ||
 	    ((d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && target->isContained()) ||
 	    ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_IDLE) && ai && ai->isIdle()))
@@ -1701,7 +1804,7 @@ UpdateSleepTime RA3AttachUpdate::ra3AfterDetach( Int reason, Bool listened )
 			obj->getTemplate()->getName().str(), (int)reason, listened ? ", the death listened for" : "",
 			!dies ? "lives" : ra3NoDie() ? "dies later (NoDieIfStatusActive)" : "dies");
 	if (!dies)
-		return afterDetach();
+		return reason == 3 && ra3ScanOn() && looksSoon() ? lookNext() : afterDetach();
 	if (ra3NoDie())
 	{
 		m_ra3DieLater = TRUE;
@@ -2025,6 +2128,8 @@ void RA3AttachUpdate::ra3OnParentDied( Object *parent, const DamageInfo *damageI
 			attach->ra3Unregister(parent);
 			attach->m_goingTo = INVALID_ID;
 			attach->m_ra3HasOrder = FALSE;
+			if (looksSoon())
+				attach->m_nextScan = TheGameLogic->getFrame();
 			if (attach->ra3GateOn())
 				attach->ra3HeightBack();
 			if (attach->ra3Flags2On())
@@ -2101,6 +2206,10 @@ void RA3AttachUpdate::onDelete()
 	if (m_parent != INVALID_ID)
 		if (Object *parent = TheGameLogic->findObjectByID(m_parent))
 		{
+			// (788050 -> 76F780, E1) what is heard and seen as it lets go, also when it is shot off. GGC_RA3_ATTACH_GONE_FX_OLD=1: nothing then
+			if (d->m_detachFX != nullptr && !parent->isDestroyed() && !TheGameLogic->isClearingGameData() &&
+				attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_GONE_FX_OLD") ))
+				SageFXList::doFXObj(d->m_detachFX, getObject());
 			for (const AsciiString &st : d->m_parentStatus)
 				setStatus(parent, st, FALSE);
 			for (const AsciiString &st : d->m_parentStatusAttached)

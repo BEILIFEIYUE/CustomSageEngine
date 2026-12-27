@@ -262,8 +262,14 @@ Int RA3UpgradeTemplate::calcCostToBuild(const Player *player) const
 			return RA3ObjectResourceInfo::of(tt).calcCost(player, RA3ObjectResourceInfo::WITH_PRODUCER, m_buildCost);
 	}
 
+	// (547140 -> 83EF50, E1 + E2) else its own cost with the discounts of the player's table for a CostModifierUpgrade (+460, written by 859430
+	// and 857100), and no object of the data has that module. What a technology gives (83EFD0, his other lists) is asked by a factory for what
+	// it makes (7DF7E0), never here. GGC_RA3_UPGRADE_PRICE_OLD=1: an OBJECT upgrade has the technologies' discount too
+	const char *priceOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PRICE_OLD");
+	if (Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(priceOld != nullptr && priceOld[0] == '1'))
+		return m_buildCost;
+
 	Real scale = RA3Player::of(player)->getRA3ProductionCostScale();
-	// Retail IDA 0x00547140: OBJECT upgrade without NO_UPGRADE_DISCOUNT (& 2) receives player production cost bonus
 	if (m_type == RA3_UPGRADE_TYPE_OBJECT && (m_options & 2) == 0)
 	{
 		const Real bonus = RA3Player::of(player)->getRA3ProductionBonus(0);

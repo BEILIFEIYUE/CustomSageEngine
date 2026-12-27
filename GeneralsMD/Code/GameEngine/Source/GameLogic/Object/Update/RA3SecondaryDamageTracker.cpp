@@ -425,6 +425,20 @@ UnsignedInt RA3SecondaryDamageTracker::frozenFrames(const Object *obj)
 //-------------------------------------------------------------------------------------------------
 /** Every UpdateDuration while it has any: down by DissipateAmount */
 //-------------------------------------------------------------------------------------------------
+void RA3SecondaryDamageTracker::takeOver(const Object *was, Object *now)
+{
+	const RA3SecondaryDamageTracker *from = of(was);
+	RA3SecondaryDamageTracker *to = of(now);
+	if (from == nullptr || to == nullptr)
+		return;
+	const Real most = from->getRA3SecondaryDamageTrackerModuleData()->m_maxClamp * std::max(0.0f, from->fullHealth());
+	const Real part = most > 0.0f ? from->m_amount / most : 0.0f;
+	const Real its = std::max(0.0f, to->getRA3SecondaryDamageTrackerModuleData()->m_maxClamp * std::max(0.0f, to->fullHealth())) * part;
+	if (its > 0.0f)
+		to->setAmount((Int)its);
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SecondaryDamageTracker::update()
 {
 	const RA3SecondaryDamageTrackerModuleData *d = getRA3SecondaryDamageTrackerModuleData();

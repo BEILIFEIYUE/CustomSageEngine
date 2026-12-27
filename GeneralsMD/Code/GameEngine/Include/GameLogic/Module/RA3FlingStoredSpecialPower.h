@@ -62,6 +62,9 @@ class RA3FlingStoredSpecialPower : public RA3SpecialPowerModule
 public:
 	RA3FlingStoredSpecialPower(Thing *thing, const ModuleData *moduleData);
 
+	/// (7F8880 -> 7F89B0 with no place) the power goes off, and all fall where they are
+	void letFall();
+
 	Int getLiftLinkId() const { return getRA3FlingStoredSpecialPowerModuleData()->m_liftLinkId; }
 	Int getStoreLinkId() const { return getRA3FlingStoredSpecialPowerModuleData()->m_storeLinkId; }
 
@@ -71,5 +74,6 @@ public:
 private:
 	class RA3AddToLiftSpecialPower *storePower() const;
 	void flingAllTo(const Coord3D &targetPos);
+	void dropAll();
 };
 

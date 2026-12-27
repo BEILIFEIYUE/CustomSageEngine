@@ -57,6 +57,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/RA3Visibility.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
@@ -2280,6 +2281,22 @@ static Bool mayReachInside( const Object *source, const Object *victim )
 		( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CONTEST_FIRES_OLD") ) && RA3WeaponStatuses::isOn( source, "CONTESTING_BUILDING" ) );
 }
 
+/// (745030 -> +1138, 7AC770, E1) in something that makes those in it UNSELECTABLE, hidden there or not (ENCLOSED): a tank below a Twinblade too. No MINE.
+/// GGC_RA3_HELD_SHUT_OLD=1: only one that is hidden
+static Bool shutByItsHolder( const Object *victim )
+{
+	const Object *in = victim->getContainedBy();
+	if (in == nullptr || victim->isKindOf( KINDOF_MINE ) || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_HELD_SHUT_OLD") ))
+		return FALSE;
+	const RA3OpenContain *holder = dynamic_cast<const RA3OpenContain *>( in->findContainingModule( victim ) );
+	const std::vector<AsciiString> *statuses = holder != nullptr ? holder->getStatusOfContained() : nullptr;
+	if (statuses != nullptr)
+		for (const AsciiString &status : *statuses)
+			if (status.compare( "UNSELECTABLE" ) == 0)
+				return TRUE;
+	return FALSE;
+}
+
 /// (7AC770's first gates, E1) both alive and two, the victim
 /// one that can be shot at by that kind of order
 static Bool victimOpen( const Object *source, const Object *victim, CommandSourceType commandSource )
@@ -2291,7 +2308,8 @@ static Bool victimOpen( const Object *source, const Object *victim, CommandSourc
 			return FALSE;
 	// (7AC822, E2) hidden in what holds it
 	if (victim->isKindOf( KINDOF_UNATTACKABLE ) ||
-		( victim->testStatus( OBJECT_STATUS_MASKED ) && !( victim->getContainedBy() != nullptr && mayReachInside( source, victim ) ) ))
+		( ( victim->testStatus( OBJECT_STATUS_MASKED ) || shutByItsHolder( victim ) ) &&
+			!( victim->getContainedBy() != nullptr && mayReachInside( source, victim ) ) ))
 		return FALSE;
 	if (shutByStatus( source, victim ))
 		return FALSE;

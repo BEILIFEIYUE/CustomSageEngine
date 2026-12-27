@@ -120,8 +120,62 @@ static void ra3SyncSlaveUpgrades( const Object *master, Object *slave )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (77C980, 77CA90, E1) Red Alert 3's module knows one slave, the last, and looks at it every frame. What Uprising's has more (its fields of
+/// WatchingSpawnedSlave, ForceSameTeam, ObjectStatusValidation) goes the old way: 1.12 has none of them. GGC_RA3_SLAVE_WATCHER_STEPS_OLD=1:
+/// several, looked at every third frame, and one that has an upgrade its master has not loses it
+Bool RA3SlaveWatcher::ownSteps() const
+{
+	const RA3SlaveWatcherModuleData *d = getRA3SlaveWatcherModuleData();
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_WATCHER_STEPS_OLD");
+	return ra3SlaveWatcherOn() && Sage::isRedAlert3Family() && !d->m_watchingSpawnedSlave && !d->m_forceSameTeam && d->m_requiredStatus.empty() &&
+		d->m_forbiddenStatus.empty() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (77C980, E1) while its slave lives: with ShareUpgrades, whenever the object's own upgrades are others than before, the slave has them too
+/// (none is taken from it). It is gone: RemoveUpgrade off, GrantUpgrade on, the modules look again; nothing more to watch
+UpdateSleepTime RA3SlaveWatcher::watchOne()
+{
+	if (m_slaves.empty())
+		return UPDATE_SLEEP_FOREVER;
+	const RA3SlaveWatcherModuleData *d = getRA3SlaveWatcherModuleData();
+	Object *obj = getObject();
+	Object *slave = TheGameLogic->findObjectByID(m_slaves.back());
+	if (slave != nullptr && !slave->isEffectivelyDead())
+	{
+		const RA3UpgradeMaskType &own = RA3ObjectExtension::completedUpgrades(obj);
+		if (d->m_ra3ShareUpgrades && !(m_shared == own))
+		{
+			m_shared = own;
+			RA3ObjectExtension::giveUpgradesOf(slave, obj);
+		}
+		return UPDATE_SLEEP(1);
+	}
+	for (const AsciiString &name : d->m_removeUpgrades)
+		RA3ObjectExtension::removeUpgrade(obj, TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(name) : nullptr);
+	for (const AsciiString &name : d->m_ra3GrantUpgrades)
+		RA3ObjectExtension::giveUpgrade(obj, TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(name) : nullptr);
+	obj->updateUpgradeModules();
+	m_slaves.clear();
+	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3SlaveWatcher::addSlave( ObjectID slave )
 {
+	if (ownSteps())		// (77CA90) the one before is forgotten
+	{
+		m_slaves.assign(1, slave);
+		m_shared = RA3UpgradeMaskType();
+		Object *its = TheGameLogic->findObjectByID(slave);
+		if (getRA3SlaveWatcherModuleData()->m_ra3ShareUpgrades && its != nullptr)
+		{
+			m_shared = RA3ObjectExtension::completedUpgrades(getObject());
+			RA3ObjectExtension::giveUpgradesOf(its, getObject());
+		}
+		setWakeFrame(getObject(), UPDATE_SLEEP(1));
+		return;
+	}
 	if (std::find(m_slaves.begin(), m_slaves.end(), slave) == m_slaves.end())
 		m_slaves.push_back(slave);
 	const RA3SlaveWatcherModuleData *d = getRA3SlaveWatcherModuleData();
@@ -158,6 +212,8 @@ void RA3SlaveWatcher::onDelete( void )
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SlaveWatcher::update()
 {
+	if (ownSteps())
+		return watchOne();
 	const RA3SlaveWatcherModuleData *d = getRA3SlaveWatcherModuleData();
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())

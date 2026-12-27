@@ -2276,6 +2276,14 @@ static Bool hasHealthBar(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (53A8F0, E1: +200 bit 10) no bar, no number of its group, no rank over one with the model condition HIDDEN. GGC_RA3_HIDDEN_ICONS_OLD=1: as any other
+Bool RA3DrawableExtension::showsNothingOver() const
+{
+	static const Bool s_old = getenv("GGC_RA3_HIDDEN_ICONS_OLD") != nullptr && getenv("GGC_RA3_HIDDEN_ICONS_OLD")[0] == '1';
+	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && m_drawable->getModelConditionFlags().test(MODELCONDITION_HIDDEN);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool &show)
 {
 	if (!TheGlobalData->m_ra3Only)

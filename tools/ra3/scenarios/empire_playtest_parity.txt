@@ -25,7 +25,7 @@ faction: Japan Allies
 0: spawn jcy me JapanConstructionYard near start 200 300 facing 270
 0: spawn jpp_base me JapanPowerPlant near start 480 300 facing 270
 0: spawn egg_land me JapanPowerPlantEgg near start -170 0 facing 0
-0: spawn egg_wat me JapanPowerPlantEgg at 450 1550 facing 0 onwater
+0: spawn egg_wat me JapanPowerPlantEgg at 450 1550 facing 315 onwater
 
 # --- Imperial Warrior Banzai Ground Attack (E3) & Engineer Sprint Panting (E16) ---
 0: spawn iw me JapanAntiInfantryInfantry near start -350 200 facing 0
@@ -83,7 +83,9 @@ faction: Japan Allies
 16: egg_land uiability RA3_SpecialPower_UnpackReplaceSelf near start -170 140 facing 0
 
 # E17: Unpack egg_wat on water right where it floats
-6: egg_wat ability RA3_SpecialPower_UnpackReplaceSelf at 450 1550 facing 0
+# (196_3, 12-26) with a facing, as every order of it is (TargetType LOCATION_AND_ANGLE: 838540, 7178A0), one of 45 + 90 n degrees (544E30, E2), and it faces so already:
+# without one the original turns it to the nearest of them first, a quarter a frame (7D9670)
+6: egg_wat ability RA3_SpecialPower_UnpackReplaceSelf at 450 1550 facing 315
 10: find jpp_wat JapanPowerPlant at 450 1550
 11: expect jpp_wat status UNDER_CONSTRUCTION
 11: expect jpp_wat condition OVER_WATER

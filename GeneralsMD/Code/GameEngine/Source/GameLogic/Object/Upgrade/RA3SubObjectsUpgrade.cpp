@@ -179,7 +179,7 @@ Bool RA3SubObjectsUpgrade::attemptUpgrade( const RA3UpgradeMaskType &keyMask )
 	if (!wouldUpgrade(keyMask))
 		return FALSE;
 	m_upgrade = firstHeld();
-	forceRefreshUpgrade();
+	showNuggets();
 	getRA3SubObjectsUpgradeModuleData()->m_upgradeMuxData.m_customAnim.show(getObject(), TRUE);
 	m_executed = TRUE;
 	return TRUE;
@@ -212,13 +212,32 @@ void RA3SubObjectsUpgrade::undoUpgrade()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7BDC40, E1) its Nuggets, once more
+/// (6E8580, 7279C0 -> 7BDD40, E1) its Nuggets' part undone, its condition of the model off, and it may stand for one anew
+void RA3SubObjectsUpgrade::takeBack()
+{
+	if (!RA3UpgradeMuxData::ownTakeBack() || isPermanent())
+		return;
+	undoUpgrade();
+	getRA3SubObjectsUpgradeModuleData()->m_upgradeMuxData.m_customAnim.show(getObject(), FALSE);
+	m_executed = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6DBE10 -> 7BDC40, E1) done already: its Nuggets, once more
 void RA3SubObjectsUpgrade::forceRefreshUpgrade()
 {
 	if (!RA3UpgradeMuxData::ownSteps())
 		forceRefreshUpgradeOld();
-	else if (getObject()->getDrawable() != nullptr)
-		eachNuggetOf(m_upgrade, [this](const RA3SubObjectsUpgradeModuleData::Nugget &n) { show(n, TRUE); });
+	else if (m_executed || !RA3UpgradeMuxData::ownTakeBack())
+		showNuggets();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SubObjectsUpgrade::showNuggets()
+{
+	if (getObject()->getDrawable() == nullptr)
+		return;
+	eachNuggetOf(m_upgrade, [this](const RA3SubObjectsUpgradeModuleData::Nugget &n) { show(n, TRUE); });
 }
 
 //-------------------------------------------------------------------------------------------------

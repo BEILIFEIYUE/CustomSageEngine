@@ -103,6 +103,15 @@ Bool boardsAsOriginal()
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
+/// (89DA0D and 8BBA11, E2: its KindOf STRUCTURE) the way to a building goes to the cells round it (6AFAE0), so not through the buildings that shut it in.
+/// GGC_RA3_AI_REACH_BUILDING_OLD=1: to its middle, and whatever buildings stand side by side join the ground on both sides (6AF3A0, 68C8E0)
+Bool goesRound( const Object *target )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_REACH_BUILDING_OLD");
+	static const Int structure = RA3GameObjectTemplate::kindOfBit("STRUCTURE");
+	return target != nullptr && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && hasKind(target, structure);
+}
+
 /// (796A20: all of its locomotors; AI +528: those it can use now)
 UnsignedInt allSurfaces( const Object *o )
 {
@@ -205,7 +214,13 @@ Bool RA3AIPlayer::hasWayTo( Int check, const Object *unit, const Object *carrier
 	const Weapon *weapon = check == CHECK_ATTACK_PATH ? unit->getCurrentWeapon() : nullptr;
 	Int code;
 	// (one without a weapon: the plain way, 8AFC4E)
-	if (weapon == nullptr)
+	if (weapon == nullptr && goesRound(target))		// (89D8B0 -> 6AFF90)
+	{
+		static const Int underWay = RA3WeaponStatuses::statusIndex("IS_MOVING_TO_RALLY_POINT");
+		code = paths->ra3ObjectSurfacesCode(surfaces, RA3WeaponStatuses::isOn(unit, underWay) ? *SageStateKernel::point(*unit->getAI()->getRootStateMachine()) :
+			*unit->getPosition(), target, INVALID_ID, TRUE);
+	}
+	else if (weapon == nullptr)
 		code = paths->ra3SurfacesCode(surfaces, *unit->getPosition(), to, ignore);
 	else
 	{
@@ -247,7 +262,8 @@ Bool RA3AIPlayer::staysOnWay( Int check, const Object *unit, const Coord3D &to, 
 	const ObjectID ignore = target ? target->getID() : INVALID_ID;
 	const Weapon *weapon = check == CHECK_ATTACK_PATH ? unit->getCurrentWeapon() : nullptr;
 	const RA3AI::SkAIInfo &info = RA3AI::skaiOf(unit->getTemplate());
-	const Int code = weapon == nullptr ? paths->ra3SurfacesCode(surfaces, *unit->getPosition(), to, ignore)
+	const Int code = weapon == nullptr ? (goesRound(target) ? paths->ra3ObjectSurfacesCode(surfaces, *unit->getPosition(), target, ignore, FALSE)	// (8BBA37)
+			: paths->ra3SurfacesCode(surfaces, *unit->getPosition(), to, ignore))
 		: paths->ra3FireCode(unit, surfaces, *unit->getPosition(), to, ignore,
 			info.hasInnerDistance ? info.innerDistance : std::max(weapon->getTemplate()->getMinimumAttackRange() - 5.0f, 0.0f),
 			info.hasOuterDistance ? info.outerDistance : weapon->getAttackRange(unit), TRUE);

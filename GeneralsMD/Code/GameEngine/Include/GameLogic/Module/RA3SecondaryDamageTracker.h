@@ -86,6 +86,8 @@ public:
 	static RA3SecondaryDamageTracker *of(const Object *obj);
 	/// that much secondary damage into the object (nothing without a tracker)
 	static void add(Object *obj, Real amount);
+	/// (6DAD40, 7D6B60, E1) now has as much of its clamp as was has of its own; its tracker is not woken for it
+	static void takeOver(const Object *was, Object *now);
 	/// (rules 4 in use, S-11; test16-2 B1, E3) the frames the object has been frozen (its DISABLE effect on) since it was
 	/// made, one going on counted up to this frame; 0 without a tracker (JetAIUpdate's reload on the pad leaves them out)
 	static UnsignedInt frozenFrames(const Object *obj);

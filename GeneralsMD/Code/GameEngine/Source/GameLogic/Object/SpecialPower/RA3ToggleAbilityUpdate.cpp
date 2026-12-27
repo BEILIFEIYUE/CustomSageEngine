@@ -40,6 +40,7 @@
 #include "GameLogic/Module/RA3SwitchLocomotorUpdate.h"
 #include "GameLogic/Module/RA3LoseHealthUpdate.h"	// (rules 4, E153 12-05, package 9 Kirov: BHR-5) its Module list's wake
 #include "GameLogic/Module/BodyModule.h"	// (rules 4, E153 12-05, BHR-4) the health look
+#include "GameLogic/Module/RA3SpiderHoleUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -106,6 +107,8 @@ void parseState(INI *ini, void *, void *store, const void *)
 			st.activeGeometries.push_back(AsciiString(token + 9));
 		else if (stricmp(token, "WAKE:LOSEHEALTH") == 0)
 			st.ra3WakeLoseHealth = TRUE;	// (E153 12-05, package 9 Kirov: BHR-5)
+		else if (stricmp(token, "WAKE:SPIDERHOLE") == 0)
+			st.ra3WakeSpiderHole = TRUE;
 		else if (strnicmp(token, "LOCOMOTOR:", 10) == 0)
 		{
 			AsciiString set("SET_");
@@ -438,6 +441,8 @@ void RA3ToggleAbilityUpdate::ra3ListWake( Int state, Bool on )
 	Object *obj = getObject();
 	if (st.ra3WakeLoseHealth && RA3LoseHealthUpdate::ra3TickOn())
 		RA3LoseHealthUpdate::ra3ListWake(obj, on);
+	if (st.ra3WakeSpiderHole)
+		RA3SpiderHoleUpdate::ra3ListWake(obj, on);
 	for (const AsciiString &modId : st.ra3WakeSwitchLocoIds)
 		RA3SwitchLocomotorUpdate::ra3ListWake(obj, modId, on, st.locomotorSet >= 0 && !(ownMachine() && st.setByModule));
 }

@@ -75,11 +75,13 @@ public:
 	virtual Bool testUpgradeConditions( const RA3UpgradeMaskType &keyMask ) const override;
 	virtual Bool isPermanent() const override { return getRA3SubObjectsUpgradeModuleData()->m_upgradeMuxData.m_permanent; }
 	virtual void undoUpgrade() override;
+	virtual void takeBack() override;
 
 private:
 	const AsciiString &firstHeld() const;
 	template <class F> void eachNuggetOf(const AsciiString &upgrade, F f) const;
 	void show(const RA3SubObjectsUpgradeModuleData::Nugget &n, Bool on);
+	void showNuggets();
 
 	Bool m_executed = FALSE;
 	AsciiString m_upgrade;	///< the one it stands for

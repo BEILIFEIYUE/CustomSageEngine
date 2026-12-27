@@ -109,6 +109,8 @@ public:
 	static Bool ra3RamBounceOn();
 	static Bool ra3RamContactPairOn();
 	static void ra3SweepRams();
+	/// (7C8B60, by 6DD630 from 7AE860) obj is disabled by something new, whatever it is: a dash under way ends there and then
+	static void ra3NoteDisabled(Object *obj);
 
 private:
 	enum State { STATE_IDLE, STATE_MOVING, STATE_BUSY };

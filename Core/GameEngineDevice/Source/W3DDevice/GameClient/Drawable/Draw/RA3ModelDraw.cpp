@@ -606,10 +606,7 @@ std::string nameOrHash(const Sage::TokenObject &o, const char *field)
 	if (printable)
 		return s;
 	const uint32_t h = o.getU32(field);
-	char b[16] = "";
-	if (h)
-		snprintf(b, sizeof(b), "#%08X", h);
-	return b;
+	return h ? Sage::hashName(h) : std::string();
 }
 
 const Sage::Asset *reference(const Sage::TokenObject &o, const char *field, const char *type)
@@ -7689,9 +7686,7 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 	const RA3Render::Xform &bone = rp->pivots[pivots[specificBarrelToUse]];
 	{
 		// (rules 4, E148 12-04, DRW-1) GGC_RA3_PRISTINE_LOG=1
-		char hashed[16];
-		snprintf(hashed, sizeof(hashed), "#%08X", rp->names[pivots[specificBarrelToUse]]);
-		logPristine(*ds, st, ms, logicAnimConditions(getDrawable(), condition), hashed);
+		logPristine(*ds, st, ms, logicAnimConditions(getDrawable(), condition), Sage::hashName(rp->names[pivots[specificBarrelToUse]]).c_str());
 	}
 	if (launchPos)
 		*launchPos = toMatrix3D(bone);

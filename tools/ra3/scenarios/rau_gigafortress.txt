@@ -13,7 +13,7 @@ faction: Japan Soviet
 timebase: 15
 0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
 0: anchor at 2300 1500
-0: spawn egg me JapanFortressShipEgg at 2300 1500 facing 90 onwater
+0: spawn egg me JapanFortressShipEgg at 2318.4 1500 facing 135 onwater
 0: spawn st1 enemy SovietAntiNavyShipTech1 at 2300 1740 facing 270 onwater
 0: spawn st_aft enemy SovietAntiNavyShipTech1 at 2300 1260 facing 90 onwater
 0: spawn ac1 enemy AlliedSupportAircraft at 2440 1690 facing 270
@@ -27,7 +27,8 @@ timebase: 15
 
 # (12-26, 186) at a place, as every order of it is (its TargetType is LOCATION_AND_ANGLE). Without one the original's core slides off to 0 0 (7DF70F to
 # 7DF731, 1.12's 7D9670, E1 + E2), and so does ours now; before it unpacked where it stood.
-8: egg ability RA3_SpecialPower_UnpackReplaceSelf at 2300 1500 facing 90
+# (196_3, 12-26) and one of 45 + 90 n degrees, on the placement grid: no other order of it is there (Uprising's 7DF6E0 -> 54C520, E2)
+8: egg ability RA3_SpecialPower_UnpackReplaceSelf at 2318.4 1500 facing 135
 
 62: find gf JapanFortressShip at 2300 1500
 62: gf stance HOLD_FIRE
@@ -60,7 +61,7 @@ timebase: 15
 455: measure gf report
 455: report gf st1 st_aft ac1
 455: expect st1 dead
-455: ifr4new GGC_RAU_MULTITURRET_OLD expect gf facing = 90
+455: ifr4new GGC_RAU_MULTITURRET_OLD expect gf facing = 135
 455: ifr4new GGC_RAU_MULTITURRET_OLD expect st_aft dead
 458: gf attack ac1
 520: report gf ac1

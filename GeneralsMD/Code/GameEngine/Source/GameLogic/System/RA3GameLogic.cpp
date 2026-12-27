@@ -1314,6 +1314,7 @@ void RA3GameLogic::onObjectsLoaded()
 void RA3GameLogic::clearUpdates()
 {
 	forgetUpdateOrder();
+	RA3AIUpdateInterface::ra3ForgetNewborn();
 	m_fireQueue.clear();	// (rules 4, E192 12-07, FIRE_ROUND)
 	RA3WeaponStatuses::clearActive();
 	RA3InvisibilityManager::reset();
@@ -1784,10 +1785,12 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 		runFirstPaths();
 
 	const Int64 perfObjectsStart = PerfStats::g_enabled ? PerfStats::now() : 0;
+	RA3AIUpdateInterface::ra3BeginNewborn();
 	if (m_updateOrder)
 		runUpdates( now, logic.m_curUpdateModule );
 	else
 		runSleepyUpdates( logic, now );
+	RA3AIUpdateInterface::ra3BeginNewborn();
 	RA3WeaponSet::ra3RunHandedShots();
 	RA3ObjectExtension::lookAtWeapons( logic.m_objList );
 	RA3ObjectExtension::lookFromNewHeights( logic.m_objList );

@@ -294,6 +294,7 @@ protected:
 	void pruneDeadWanters();
 	Bool hasStatusOfContained( const char *name ) const;	///< (6E8CA0) it gives those in it this status
 	Bool hidesRider( const Object *rider ) const;
+	Bool hangsUnder( const Object *rider ) const;			///< (6E8B50) shown under its bone, not at it
 	void letGo( Object *rider );
 	void showInWorld( Object *rider, Bool show );
 	void setInPathfindMap( Object *rider, Bool in );

@@ -319,15 +319,21 @@ const AudioEventRTS *RA3SpecialPowerModule::getNamedVoice( Int firstSlot ) const
 		PartitionFilter *filters[] = { &enemies, &alive, nullptr };
 		underAttack = ThePartitionManager->getClosestObject( getObject(), RA3AudioSettings4::voiceEnemyRange(), FROM_BOUNDINGSPHERE_2D, filters ) != nullptr;
 	}
-	UnsignedInt vh = underAttack ? spt->getRA3VoiceHash(firstSlot + 2) : 0u;
-	if (!vh)
-		vh = spt->getRA3VoiceHash(firstSlot);
-	if (vh == 0u)
-		return nullptr;
-	char key[24];
-	snprintf(key, sizeof(key), "Named%08x", (unsigned)vh);
-	const AudioEventRTS *named = getObject()->getTemplate()->getPerUnitSound(AsciiString(key));
-	return named != nullptr && !named->getEventName().isEmpty() ? named : nullptr;
+	const auto its = [this]( UnsignedInt hash ) -> const AudioEventRTS *
+	{
+		if (hash == 0u)
+			return nullptr;
+		const AudioEventRTS *named = getObject()->getTemplate()->getPerUnitSound(AsciiString(Sage::namedSoundKey(hash).c_str()));
+		return named != nullptr && !named->getEventName().isEmpty() ? named : nullptr;
+	};
+	// (87AFF0, E1: 878D40, 878C10) a unit that has no such line has the ordinary one: the MiG called home. GGC_RA3_ABILITY_VOICE_FALLBACK_OLD=1: it says nothing
+	if (const UnsignedInt hurried = underAttack ? spt->getRA3VoiceHash(firstSlot + 2) : 0u)
+	{
+		const AudioEventRTS *line = its( hurried );
+		if (line != nullptr || !ra3VoiceSwitch( GGC_LOGIC_ENV("GGC_RA3_ABILITY_VOICE_FALLBACK_OLD") ))
+			return line;
+	}
+	return its( spt->getRA3VoiceHash(firstSlot) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -411,8 +417,9 @@ Bool RA3SpecialPowerModule::isModuleForPower( const RA3SpecialPowerTemplate *spe
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (70A580) nobody asks here whether its clock stands still: one that is held past its frame is ready, and yet cannot be used (7B5E70). Not one
-	* that a script has set off and that is not over, nor with its object still unpacking. (GameLogic's +165, off only while a game is made) */
+/** (70A580) not one that a script has set off and that is not over, nor with its object still unpacking. One with a clock of its own is not ready while that
+	* stands still (70A5EB, E2: +52 must be 0); a shared one's does not. (GameLogic's +165, off only while a game is made).
+	* GGC_RA3_SP_PAUSED_READY_OLD=1: a power held past its frame was ready, and could not be used */
 Bool RA3SpecialPowerModule::isReady() const
 {
 	if( !ra3ChargeOn() )
@@ -424,7 +431,7 @@ Bool RA3SpecialPowerModule::isReady() const
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Player *player = obj->getControllingPlayer();
 	if( player == nullptr || sp == nullptr || !sp->ra3SharedSync() )
-		return now >= m_availableOnFrame;
+		return now >= m_availableOnFrame && ( m_pausedCount == 0 || !ra3Is112( GGC_LOGIC_ENV( "GGC_RA3_SP_PAUSED_READY_OLD" ) ) );
 	// (83EC70) without a clock of his: never
 	RA3PlayerTechManager *clocks = RA3Player::techManagerOf( player );
 	return clocks != nullptr && clocks->hasSharedPowerTimer( sp ) && now >= clocks->getOrStartSpecialPowerReadyFrame( sp );
@@ -472,7 +479,9 @@ Real RA3SpecialPowerModule::getPercentReady() const
 		return m_pausedPercent;
 	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
 	const Drawable *look = obj->getDrawable();
-	if( sp == nullptr || ( look != nullptr && look->getModelConditionFlags().test( MODELCONDITION_UNPACKING ) ) )
+	// (6EBB54, E2: +160's bit 12 is STRUCTURE_UNPACKING, a building put down.) GGC_RA3_SP_UNPACK_PERCENT_OLD=1: UNPACKING, a unit that gets its ability out
+	const ModelConditionFlagType unpacks = ra3Is112( GGC_LOGIC_ENV( "GGC_RA3_SP_UNPACK_PERCENT_OLD" ) ) ? MODELCONDITION_STRUCTURE_UNPACKING : MODELCONDITION_UNPACKING;
+	if( sp == nullptr || ( look != nullptr && look->getModelConditionFlags().test( unpacks ) ) )
 		return 0.0f;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Player *player = obj->getControllingPlayer();
@@ -825,9 +834,10 @@ void RA3SpecialPowerModule::ra3Leech( const RA3PlayerTech *tech )
 		return;
 	const RA3SpecialPowerTemplate *from = TheRA3SpecialPowerStore->findSpecialPowerTemplate( md->m_leechFrom );
 	RA3SpecialPowerModule *low = from != nullptr ? RA3ObjectExtension::specialPowerModule(getObject(), from ) : nullptr;
-	// (6EC980: whether the lower one is ready is not asked: then this one is ready as well.) GGC_RA3_LEECH_READY_OLD=1: it charges on as it was
-	const char *readyOld = GGC_LOGIC_ENV( "GGC_RA3_LEECH_READY_OLD" );
-	const Bool readyToo = !Sage::tiberiumGame() && !( readyOld != nullptr && readyOld[0] == '1' );
+	// (70AAD0, E2: 6EC980 is not come to when the lower one is ready: this one charges on as it was.) GGC_RA3_LEECH_ASKS_READY_OLD=1: then this one was ready as
+	// well, but for GGC_RA3_LEECH_READY_OLD=1
+	const char *readyOld = GGC_LOGIC_ENV( "GGC_RA3_LEECH_READY_OLD" ), *asksOld = GGC_LOGIC_ENV( "GGC_RA3_LEECH_ASKS_READY_OLD" );
+	const Bool readyToo = !Sage::tiberiumGame() && !( readyOld != nullptr && readyOld[0] == '1' ) && asksOld != nullptr && asksOld[0] == '1';
 	if( low == nullptr || low == this || ( !readyToo && low->isReady() ) || low->getSpecialPowerTemplate()->ra3SharedSync() ||
 		low->getSpecialPowerTemplate()->isSharedNSync() )
 		return;
@@ -900,6 +910,29 @@ template <class F> Bool ra3AnyInCircle( const Coord3D &p, Real r, Real step, F f
 			if( dx * dx + dy * dy <= r * r && f( p.x + dx, p.y + dy ) )
 				return TRUE;
 	return FALSE;
+}
+
+/** the points of its circle that are asked, whole numbers, a fifth of its radius apart. (6EBF70, E1) for the water: at least 2, those nearer than the whole
+	* number of its radius, and its middle; (6EC330, E1) for cliffs and what is in the way: at least 1, those nearer than its radius or 1; without a radius its
+	* middle as a whole number. GGC_RA3_SP_CIRCLE_OLD=1: from its middle outwards, not on whole numbers */
+template <class F> Bool ra3AnyTried( const Coord3D &p, Real r, Bool water, F f )
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SP_CIRCLE_OLD" );
+	const Int whole = (Int)r, least = water ? 2 : 1;
+	if( Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) )
+		return ra3AnyInCircle( p, r, r / 5.0f > (Real)least ? r / 5.0f : (Real)least, f );
+	const Int step = whole / 5 >= least ? whole / 5 : least;
+	const Real reach = water ? (Real)whole : r, off = water ? (Real)( whole * whole ) : ( r * r >= 1.0f ? r * r : 1.0f );
+	const Int x0 = (Int)( p.x - reach ), x1 = (Int)( p.x + reach ), y1 = (Int)( p.y + reach );
+	if( !water || whole > 0 )
+		for( Int y = (Int)( p.y - reach ); y <= y1; y += step )
+			for( Int x = x0; x <= x1; x += step )
+			{
+				const Real dx = (Real)x - p.x, dy = (Real)y - p.y;
+				if( ( off > dx * dx + dy * dy || ( !water && r <= 1.0f ) ) && f( (Real)x, (Real)y ) )
+					return TRUE;
+			}
+	return water && f( p.x, p.y );
 }
 }
 
@@ -1182,7 +1215,7 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 			const Int type = waterGrid->ra3TypeAt( waterGrid->ra3LayerOfPoint( c ), c );
 			return type == 1 || type == 7;
 		};
-		if( terrainOn && !sp->ra3WaterOK() && TheTerrainLogic != nullptr && ra3AnyInCircle( *loc, r, r / 5.0f > 2.0f ? r / 5.0f : 2.0f, isWater ) )
+		if( terrainOn && !sp->ra3WaterOK() && TheTerrainLogic != nullptr && ra3AnyTried( *loc, r, TRUE, isWater ) )
 			return refuse( "water there (WATER_OK not set; SPT-3)" );
 		if( castOn && sp->ra3HasCastRange() )
 		{
@@ -1221,7 +1254,7 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 				return refuse( "not where its user can go (PATHABLE_ONLY; SPT-3)" );
 			const Bool cliff = sp->ra3NotCliffCell(), blocked = sp->ra3PathableOnly() || sp->ra3PathableOnlyNoLoco() || sp->ra3NotOnObstacles();
 			const char *bad = nullptr;
-			ra3AnyInCircle( *loc, r, r / 5.0f > 1.0f ? r / 5.0f : 1.0f, [&]( Real x, Real y ) -> Bool
+			ra3AnyTried( *loc, r, FALSE, [&]( Real x, Real y ) -> Bool
 			{
 				Coord3D c;
 				c.set( x, y, 0.0f );
@@ -1355,6 +1388,20 @@ static Bool ra3FiredByScript( UnsignedInt commandOptions )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7B5F30, 7B5FA0, E1) what is disabled, whatever by, is told of no place. In Uprising (7C5870, 7C58D0, 7C5930, all by 71D600, E2) it is asked as without one:
+/// not stopped by what its power ignores (pauses: ra3PausesFor). GGC_RAU_PLACE_DISABLED_OLD=1: as in Red Alert 3
+static Bool ra3PlaceRefused( const Object *obj, Bool pauses )
+{
+	if( Sage::isUprisingData() )
+	{
+		const char *old = GGC_LOGIC_ENV( "GGC_RAU_PLACE_DISABLED_OLD" );
+		if( !( old != nullptr && old[0] == '1' ) )
+			return pauses;
+	}
+	return obj->getDisabledFlags().any();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (7B6010) at more places than one: its update gets the first; it goes off nowhere. (Nothing of Red Alert 3's asks how many there are: 709EB0,
 	* the satellite sweep's, has its own way) */
 void RA3SpecialPowerModule::doSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions )
@@ -1364,7 +1411,8 @@ void RA3SpecialPowerModule::doSpecialPowerAtPoints( const Coord3D *points, Int c
 		doSpecialPowerAtPointsOld( points, count, commandOptions );
 		return;
 	}
-	if( points == nullptr || count <= 0 || ( !ra3FiredByScript( commandOptions ) && ( m_pausedCount > 0 || getObject()->getDisabledFlags().any() ) ) )
+	if( points == nullptr || count <= 0 || ( !ra3FiredByScript( commandOptions ) &&
+		( m_pausedCount > 0 || ra3PlaceRefused( getObject(), ra3PausesFor( getObject()->getDisabledFlags() ) ) ) ) )
 		return;
 	begin( nullptr, points, commandOptions );
 	if( !getRA3SpecialPowerModuleData()->m_updateModuleStartsAttack )
@@ -1412,7 +1460,7 @@ void RA3SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt com
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (7B5F30, with an angle 7B5FA0) at a place, one that is disabled in any way takes nothing, whatever it ignores */
+/** (7B5F30, with an angle 7B5FA0) at a place, one that is disabled in any way takes nothing, whatever it ignores (not so in Uprising: ra3PlaceRefused) */
 void RA3SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
 	if( !ra3FireOn() )
@@ -1421,7 +1469,8 @@ void RA3SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 		return;
 	}
 	const RA3SpecialPowerModuleData *d = getRA3SpecialPowerModuleData();
-	if( loc == nullptr || ( !ra3FiredByScript( commandOptions ) && ( m_pausedCount > 0 || getObject()->getDisabledFlags().any() ) ) )
+	if( loc == nullptr || ( !ra3FiredByScript( commandOptions ) &&
+		( m_pausedCount > 0 || ra3PlaceRefused( getObject(), ra3PausesFor( getObject()->getDisabledFlags() ) ) ) ) )
 		return;
 	if( ra3SPHeldWhileLeaving( getObject(), d->m_specialPowerTemplate, nullptr, loc, angle, commandOptions ) )
 		return;

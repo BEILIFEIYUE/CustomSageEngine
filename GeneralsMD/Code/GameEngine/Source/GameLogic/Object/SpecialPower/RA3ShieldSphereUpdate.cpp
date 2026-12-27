@@ -29,6 +29,7 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -118,6 +119,12 @@ Bool ra3LogShield()
 void parseFilter(INI *ini, void *, void *store, const void *)
 {
 	static_cast<RA3ObjectFilter *>(store)->parse(ini);
+}
+
+/// GGC_RA3_SHIELD_START_OLD=1: one that is up is not put up again; the unit's attack is ended as its shield goes up; TEMPORARILY_BUSY does not end it
+Bool startsAsOriginal()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIELD_START_OLD"));
 }
 
 RA3ShieldSphereUpdate *findActiveShieldOn(Object *owner)
@@ -301,8 +308,15 @@ Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowe
 {
 	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
 	Object *obj = getObject();
-	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || obj->isEffectivelyDead() || m_until != 0)
+	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || obj->isEffectivelyDead())
 		return FALSE;
+	const Bool asOriginal = startsAsOriginal();
+	if (m_until != 0)
+	{
+		if (!asOriginal)
+			return FALSE;
+		down();		// (78A050, E1: down first, then up anew; its power is ready a frame before it ends)
+	}
 	m_started = TheGameLogic->getFrame();
 	m_until = m_started + std::max<UnsignedInt>(d->m_duration, 1);
 	m_absorbed = 0.0f;
@@ -310,7 +324,9 @@ Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowe
 	// (V3 of the comparison with the original) the shield's order replaces what the Athena was doing: an attack stops (the
 	// original's test2: one beam at the ground, none once the shield was up; ours fired 7 more, one every 110 frames).
 	// GGC_RA3_SHIELDFIRE=1: as before
-	const Bool shieldFire = GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE") && GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE")[0] == '1';
+	// (78A050, 76B600; E1) not so: nothing there tells its AI anything (IdleWhenStartingPower is false in its data). It holds its fire because its weapon
+	// has ForbiddenObjectStatus GENERIC_TOGGLE_STATE, which the shield sets, and goes on with its order after it
+	const Bool shieldFire = asOriginal || (GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE") && GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE")[0] == '1');
 	if (AIUpdateInterface *ai = obj->getAI())
 		if (!shieldFire && ai->isAttacking())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
@@ -344,7 +360,9 @@ UpdateSleepTime RA3ShieldSphereUpdate::update()
 			down();
 			return UPDATE_SLEEP_FOREVER;
 		}
-		if (obj->isDisabled())
+		// (each of the 12 types; TEMPORARILY_BUSY is its AI's freeze)
+		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+		if (obj->isDisabled() || (ai != nullptr && ai->ra3FrozenNow() && startsAsOriginal()))
 			m_absorbed = top;
 		else
 			m_absorbed = ra3Rate() + m_absorbed;
@@ -686,7 +704,7 @@ Bool RA3ShieldSphereUpdate::ra3Absorb(const Object *victim, DamageInfo *damage, 
 		m_absorbed = top;
 	if (shotHitShield && ra3StopsShortOfOwner(TheGameLogic->findObjectByID(shot)))
 		over = 0.0f;
-	if (RA3ProjectileEnd::isRestLost())	// (73EAE0, the damage's +133)
+	if (RA3ProjectileEnd::isRestLost() && !damage->in.m_kill)	// (73EAE0, the damage's +133; 79EA50 leaves it 0)
 		over = 0.0f;
 	if (damage->in.m_amount > over)
 		damage->in.m_amount = over;
@@ -699,18 +717,19 @@ Bool RA3ShieldSphereUpdate::ra3Absorb(const Object *victim, DamageInfo *damage, 
 
 //-------------------------------------------------------------------------------------------------
 /** (R44C-7 / NBM-11: 7D2310's protector list, E1) each protector of the victim in order: its shield (73EAE0) takes it whole -> done; its
-	black hole armor (770CC0) negates it -> done (not when the victim protects itself). STAND-IN: a kill (our Object::kill, m_kill)
-	not offered (the original's 79EA50 goes through it too; our kills are not its) */
+	black hole armor (770CC0) negates it -> done (not when the victim protects itself). A kill (79EA50: its maximum health, UNRESISTABLE) is
+	a damage as any other here, from no projectile: a shield with room for that much takes it, and the victim lives (the original's error, kept).
+	GGC_RA3_SHIELD_KILL_OLD=1: a kill is not offered, as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3Protect(Object *victim, DamageInfo *damage)
 {
 	const Bool absorb = ra3AbsorbOn(), negate = RA3MagneticEffectUpdate::ra3PullOn();
-	if ((!absorb && !negate) || !victim || !damage || damage->in.m_kill)
+	if ((!absorb && !negate) || !victim || !damage || (damage->in.m_kill && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIELD_KILL_OLD"))))
 		return FALSE;
 	const std::vector<ObjectID> *list = RA3WeaponStatuses::protectors(victim);
 	if (!list || list->empty())
 		return FALSE;
-	const RA3ProjectileEnd *end = RA3ProjectileEnd::current();
+	const RA3ProjectileEnd *end = damage->in.m_kill ? nullptr : RA3ProjectileEnd::current();
 	const ObjectID shot = end ? end->m_ra3Shot : INVALID_ID;
 	const Bool hit = end ? end->m_ra3ShotHitShield : FALSE;
 	const std::vector<ObjectID> ids = *list;

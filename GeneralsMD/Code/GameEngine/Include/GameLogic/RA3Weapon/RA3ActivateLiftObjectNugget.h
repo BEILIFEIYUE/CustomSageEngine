@@ -33,6 +33,7 @@ public:
 	virtual void strikePlace(const RA3WeaponHitContext &hit) const override {}
 	
 	UnsignedInt m_lifetime = 30;	///< Lifetime, logic frames
+	Int m_linkId = 0;				///< (Uprising) LiftObjectLinkID: which of the shooter's modules; 0: its first
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;

@@ -107,6 +107,9 @@ private:
 	void landOn(const std::vector<ObjectID> &arrivals, const std::vector<ObjectID> &there);
 	Bool ra3FirstWake(Job &j, UnsignedInt now);
 	void ra3SecondWake(Job &j);
+	void ra3ComeBack(Job &j, RA3StoreObjectsSpecialPower *store, UnsignedInt frames);
+	void ra3CrushedByGround(Object *o) const;
+	static Bool arrivesInTurn();
 	static void ra3Vanish(Job &j, Object *o);
 	static void ra3Appear(Object *o, const Coord3D &to, UnsignedInt frames, Bool wasIndestructible);
 	RA3StoreObjectsSpecialPower *linkedStoreForUpdate() const;

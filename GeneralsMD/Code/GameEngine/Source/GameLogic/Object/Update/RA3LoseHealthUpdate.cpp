@@ -33,6 +33,7 @@
 #include "Common/Player.h"
 #include "GameLogic/RA3Pathfinder.h"	// (rules 4, E153 12-05) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/BodyModule.h"	// (rules 4, E153 12-05) HealthTrigger's ratio
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <algorithm>
 
 namespace
@@ -93,6 +94,13 @@ UpdateSleepTime RA3LoseHealthUpdate::update()
 	damage.in.m_amount = d->m_damagePerSecond * (Real)STEP_FRAMES / (Real)LOGICFRAMES_PER_SECOND;
 	obj->attemptDamage(&damage);
 	return UPDATE_SLEEP(STEP_FRAMES);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (C2AD28's slot 8: 7114B0, E1) under HELD too. GGC_RA3_LOSEHEALTH_HELD_OLD=1: under no disabling
+DisabledMaskType RA3LoseHealthUpdate::getDisabledTypesToProcess() const
+{
+	return ra3TickOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LOSEHEALTH_HELD_OLD")) ? MAKE_DISABLED_MASK(DISABLED_HELD) : DISABLEDMASK_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------

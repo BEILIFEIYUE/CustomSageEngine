@@ -59,6 +59,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
@@ -68,6 +69,8 @@
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3OCLMonitorUpdate.h"
+#include "GameLogic/Module/RA3GrapplingHookUpdate.h"
+#include "GameLogic/Module/RA3MovementSpecialPower.h"
 #include "GameLogic/Module/RA3OreMinerBehavior.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
@@ -347,12 +350,59 @@ AIStateMachine *RA3AIUpdateInterface::makeStateMachine()
 }
 
 //-------------------------------------------------------------------------------------------------
+static std::vector<ObjectID> s_newborn;		// (between two frames: those disabled since they were made, and those made after the updates)
+
+/** (77D260 -> 7640F0 -> 609B20 -> 6016A0, E1 + E2) an object is made without a stance, its root in 0 (7C1C90 -> 6D9220; 7F23C0 finds none). Its stance module's first update, in
+	* the same frame when it is made before the updates or in them (phase 2, the last), gives it the first one and its root goes 0 -> 16 or another stance's root, whose own
+	* first state is entered then: so its AI's first update, the next frame, already updates that one. A jet made in the air has its goal over it then (8006A0 ends with its
+	* update) and climbs in that update (test21 S2, E3: TAKING_OFF in the frame it is made in, 15 up in the next; t33c, E3: the refinery's miner). Ours: before the updates
+	* begin, and once more when they are over. One with an order by then has left its first state. While anything disables it (a container: HELD) the module does not work
+	* (6EAA50): it waits, without a stance (RA3StancesBehavior::hasStance). GGC_RA3_ROOT_AT_BIRTH_OLD=1: in its AI's first update, which does no more */
+void RA3AIUpdateInterface::ra3BeginNewborn()
+{
+	const Bool waits = !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STANCE_UNTOLD_OLD"));
+	std::vector<ObjectID> later;
+	for (size_t i = 0; i < s_newborn.size(); ++i)		// (one may make another)
+	{
+		Object *obj = TheGameLogic->findObjectByID(s_newborn[i]);
+		RA3AIUpdateInterface *ai = obj != nullptr && !obj->isDestroyed() ? RA3AIUpdateInterface::of(obj) : nullptr;
+		if (ai == nullptr)
+			continue;
+		if (waits && (obj->isDisabled() || ai->ra3FrozenNow()))
+		{
+			later.push_back(s_newborn[i]);
+			continue;
+		}
+		if (RA3StancesBehavior *stances = RA3StancesBehavior::of(obj))
+			stances->giveFirst();
+		if (SageMachine *root = dynamic_cast<SageMachine *>(ai->m_stateMachine))
+			root->goOnFromBirth();
+	}
+	s_newborn.swap(later);
+}
+
+void RA3AIUpdateInterface::ra3NoteNewborn( const Object *obj )
+{
+	s_newborn.push_back(obj->getID());
+}
+
+void RA3AIUpdateInterface::ra3ForgetNewborn()
+{
+	s_newborn.clear();
+}
+
 /** 6D9220 (E1) makes the root machine, once, and starts it. (The original in the object's constructor, ours when it is made: s_ra3MachineCreating's
 	note.) Its DefaultLocomotorSet is not taken here: only an aircraft's landing and take-off (8003C4, 800710) read that, its first set is 0 (7B71A0) */
 void RA3AIUpdateInterface::onObjectCreated()
 {
 	if (m_stateMachine == nullptr)
 	{
+		if (!TheGameLogic->isLoadingSave() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ROOT_AT_BIRTH_OLD")))
+		{
+			ra3NoteNewborn(getObject());
+			if (RA3StancesBehavior *stances = RA3StancesBehavior::of(getObject()))
+				stances->waitForFirst();
+		}
 		m_stateMachine = makeStateMachine();
 		static const Bool s_createOld = GGC_LOGIC_ENV("GGC_RA3_STANCE_ROOT_CREATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_STANCE_ROOT_CREATE_OLD")[0] == '1';
 		s_ra3MachineCreating = !s_createOld;
@@ -6036,12 +6086,26 @@ void RA3AIUpdateInterface::ra3FireRoundNeutralNote( const Object *obj, const cha
 //-------------------------------------------------------------------------------------------------
 /** 7AE860 for TEMPORARILY_BUSY (8), E1 + E2: nothing when that frame is not ahead; the cell it stands on claimed as its goal, each time; the
 	frame written over, sooner or later as it is; those inside with it (ra3FreezeRiders). (Type 8 has no sound, no look and no event) */
+/** (7AE860 -> 6DD630, E1 + E2) its modules hear of the type 8 when it is new on it, as of any other: a hook lets go (7CD790: all but HELD), what is
+	* called in is called off (771250: it goes on under HELD alone), a dash ends (7C8B60). Not a magnet (73D490: 1, 2 and 5). A lifter is told by who takes
+	* it (RA3GatherEjectUpdate::take); a field of invisibility looks for itself. GGC_RA3_BUSY_TELLS_OLD=1: they are not told */
+static void tellOfBusy( Object *obj )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BUSY_TELLS_OLD");
+	if (Sage::tiberiumGame() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+		return;
+	RA3GrapplingHookUpdate::ra3NoteDisabled(obj, DISABLED_COUNT);		// (none of the engine's types)
+	RA3OCLMonitorUpdate::ra3NoteBusy(obj);
+	RA3MovementSpecialPower::ra3NoteDisabled(obj);
+}
+
 void RA3AIUpdateInterface::ra3StartFreeze( UnsignedInt until )
 {
 	Object *me = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (until <= now)
 		return;
+	const Bool isNew = !ra3FrozenNow();
 	// a reload waiting to begin is its weapon set's step, which does not run from here on (7114B0): it does not cut this one short
 	if (ra3BusyStopsOn() && m_ra3FreezeAtFrom > now)
 		m_ra3FreezeAtFrom = m_ra3FreezeAtUntil = 0;
@@ -6051,6 +6115,8 @@ void RA3AIUpdateInterface::ra3StartFreeze( UnsignedInt until )
 		TheAI->pathfinder()->updateGoal(me, me->getPosition(), me->getLayer());
 	const Bool other = m_ra3FreezeUntil != until;
 	m_ra3FreezeUntil = until;
+	if (isNew)
+		tellOfBusy(me);
 	if (other)
 		ra3FreezeRiders(until);
 	setWakeFrame(me, UPDATE_SLEEP_NONE);

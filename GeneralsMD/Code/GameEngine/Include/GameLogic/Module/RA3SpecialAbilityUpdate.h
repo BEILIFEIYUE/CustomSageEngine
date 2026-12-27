@@ -171,7 +171,7 @@ public:
 	};
 	std::vector<Activated> m_activated;
 	UnsignedInt m_persistentPrepTime = 0;	///< frames; it gets ready and triggers again, m_persistentCount times in all
-	Int m_persistentCount = 0;
+	Int m_persistentCount = -1;	///< below 0: without end
 	UnsignedInt m_preTriggerUnstealth = 0;	///< frames before its unpacking is done
 	Real m_timeVariation = 0.0f;
 	Int m_packingVariation = 0;	///< 1 to 6: PACKING_TYPE_n
@@ -424,14 +424,18 @@ protected:
 	/// (R6.4; 7D8FA0) becomes it: every entry of the list is made, then it goes itself. Command & Conquer 3: the first
 	void replaceSelf();
 	void replaceSelfWith( const ThingTemplate *tt, Bool last );
-	/// (2026-10-30) the way what it becomes faces (the order's angle; else the building's PlacementViewAngle, or its own)
+	void replaceSelfWithOld( const ThingTemplate *tt, Bool last );
+	/// (544E30, 544E40) a building there, turned so: turned to 45 + 90 n degrees, on the grid
+	static void standingPlace( const ThingTemplate *what, Coord3D &at, Real &angle );
+	static Real snappedAngle( Real angle );
+	static Bool snapsAsOriginal();		///< not GGC_RA3_REPLACE_SNAP_OLD=1
+	/// the way what it becomes faces: the order's angle, else its own (GGC_RA3_REPLACE_SNAP_OLD=1: a building's PlacementViewAngle)
 	Real replaceAngle() const;
 	/// (e19_exp) replaceAngle's rule for an angle asked (INVALID_ANGLE: none)
 	Real replaceAngleFor( Real asked, const ThingTemplate *becomes = nullptr ) const;
 	/// (e19_exp) the build assistant's code for what it becomes at `at`, turned so (canReplaceHere's options)
 	Int replaceCode( const ThingTemplate *tt, Coord3D &at, Real standAngle ) const;
-	/// (2026-10-30) where a building it becomes stands: the order's place when it came with an angle (a placement), else
-	/// `pos` as it is
+	/// where what it becomes stands: the order's place (GGC_RA3_REPLACE_SNAP_OLD=1: when it came with an angle), else `pos` as it is
 	void replacePlace( Coord3D &pos ) const;
 	/// (R6.4 (3)) the building it puts up may stand at the place
 	Bool canAssembleThere() const;

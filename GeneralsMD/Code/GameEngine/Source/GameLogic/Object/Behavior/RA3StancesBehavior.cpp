@@ -22,6 +22,8 @@
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
+#include "Common/SageGame.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/LogicSwitch.h"	// (rules 4, E47: initialStance)
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
@@ -63,6 +65,15 @@ RA3StancesBehavior *RA3StancesBehavior::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3StancesBehavior::hasStance(const Object *obj)
+{
+	if (Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STANCE_UNTOLD_OLD")))
+		return TRUE;
+	const RA3StancesBehavior *module = of(obj);
+	return module != nullptr && !module->m_waits;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3StancesBehavior::allows(Int stance) const
 {
 	for (const AsciiString &s : getRA3StancesBehaviorModuleData()->m_stances)
@@ -99,6 +110,7 @@ Bool RA3StancesBehavior::setStance(Int s)
 	if (s < 0 || s >= RA3AIUpdateInterface::RA3_STANCE_COUNT || !allows(s))
 		return FALSE;
 	m_stance = s;
+	m_waits = FALSE;	// (7640F0: whatever it had)
 	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(getObject()))
 		ai->ra3OrderStance(s);
 	return TRUE;
@@ -154,14 +166,17 @@ void RA3StancesBehavior::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: the stance (AIUpdateInterface keeps it, unsaved) */
+	* 1: Initial version: the stance (AIUpdateInterface keeps it, unsaved)
+	* 2: whether it still waits for its first one */
 //-------------------------------------------------------------------------------------------------
 void RA3StancesBehavior::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
+	if (version >= 2)
+		xfer->xferBool( &m_waits );
 	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(getObject());
 	Int stance = currentStance();
 	xfer->xferInt( &stance );
@@ -177,4 +192,6 @@ void RA3StancesBehavior::xfer( Xfer *xfer )
 void RA3StancesBehavior::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+	if (m_waits)
+		RA3AIUpdateInterface::ra3NoteNewborn(getObject());
 }

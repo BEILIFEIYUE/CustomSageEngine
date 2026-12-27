@@ -210,6 +210,9 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
+#include "GameClient/RA3Selection.h"
+#include "GameClient/SelectionInfo.h"
+#include "GameClient/SelectionXlat.h"
 
 namespace
 {
@@ -617,6 +620,7 @@ void report(UnsignedInt frame)
 //                              above the ground there: the nuggets that UseTarget, the Tesla bolts)
 //   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit> | <where>     report <unit> [<unit> ...]
+//   uibox <unit> [<unit> ...]          (the local player draws a box that has their places in it, and nobody else's)
 //   uimove <unit> <where>              (P-F PF-10: the unit selected, the local player's click on the ground there as the
 //                                       interface takes it (CommandTranslator: a move; under rules 4 refused when nobody
 //                                       selected reaches it); "[ra3scenario] uimove ...: issued <message> | refused")
@@ -644,6 +648,7 @@ void report(UnsignedInt frame)
 //   expect <unit> owner me|enemy|neutral
 //   expect <unit> ready | notready <RA3_SpecialPower>    (its ability can be used now)
 //   expect <unit> status | nostatus <STATUS>            (Red Alert 3's name: for its weapons, or the engine's)
+//   expect <unit> selected | notselected                (by the local player, now)
 //   expect <unit> locomotorset <SET_NORMAL | SET_NORMAL_UPGRADED | ...>   (the set it moves with now)
 //   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
 //   expect <unit> uimove <where> issued | refused      (P-F PF-10: the unit selected, the interface's cursor for a move there:
@@ -3331,6 +3336,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u uimove %s at %.1f %.1f: %s %d", t, w[1].c_str(), at.x, at.y, m == GameMessage::MSG_INVALID ? "refused" : "issued", (int)m);
 		return;
 	}
+	// uibox <unit> [<unit> ...]: what a box round them takes (SelectionTranslator::onMouseLeftClick, without the view)
+	if (w[0] == "uibox" && w.size() >= 2)
+	{
+		DrawableList inside;
+		PickDrawableStruct pds;
+		pds.drawableListToFill = &inside;
+		for (size_t i = 1; i < w.size(); ++i)
+			if (Object *o = unitByName(w[i]))
+				if (o->getDrawable())
+				{
+					const Bool listed = addDrawableToList(o->getDrawable(), &pds);
+					scn("t=%u uibox %s: %s, %s, %s", t, w[i].c_str(), listed ? "listed" : "not listed",
+						CanSelectDrawable(o->getDrawable(), TRUE) ? "can be boxed" : "cannot be boxed", o->isLocallyControlled() ? "his own" : "not his");
+				}
+		RA3Selection::box(inside);
+		scn("t=%u uibox: %d of %d, %d selected", t, (int)inside.size(), (int)w.size() - 1, TheInGameUI ? (int)TheInGameUI->getSelectCount() : 0);
+		return;
+	}
 	// OpenCNC (E272 12-18, FRIEND_WEAPON_TARGET) uiclick <unit> <target>: the unit selected, a right-click on target through the interface
 	if (w[0] == "uiclick" && w.size() >= 3)
 	{
@@ -5174,6 +5197,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, w[3] == now, text);
 			return;
 		}
+		if (what == "selected" || what == "notselected")
+		{
+			const bool is = o->getDrawable() != nullptr && o->getDrawable()->isSelected();
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "selected" ? is : !is, text);
+			return;
+		}
 		if ((what == "status" || what == "nostatus") && w.size() >= 4)
 		{
 			// (R5.9) a status: for its weapons (RA3WeaponStatuses), or the engine's of that name
@@ -5316,6 +5346,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				expectResult(c, _stricmp(gotName, w[4].c_str()) == 0, text);
 				return;
 			}
+		}
+		if ((what == "canhit" || what == "cannothit") && w.size() >= 4)
+		{
+			// (171_10) whether it may take that one for a target by itself (7AE610)
+			const Object *victim = unitByName(w[3]);
+			const bool can = victim && o->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, victim, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE;
+			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
+			expectResult(c, victim && (what == "canhit" ? can : !can), text);
+			return;
 		}
 		if ((what == "canenter" || what == "cannotenter") && w.size() >= 4)
 		{
@@ -6284,6 +6323,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				// NAME off) now, as a module would put it (RA3WeaponStatuses::set): USER_POWERED_DOWN, IGNORING_POWER_DOWN ...
 				if (!RA3WeaponStatuses::set(o, w[2].c_str(), !(w.size() >= 4 && w[3] == "off")))
 					scn("t=%u line %d: %s: no status %s", t, c.line, w[0].c_str(), w[2].c_str());
+				continue;
+			}
+			if (w[1] == "mapbool" && w.size() >= 4)
+			{
+				// a yes or no property as a map gives it to what it places (78EC20): objectSleeping 1
+				Dict given;
+				given.setBool(NAMEKEY(w[2].c_str()), atoi(w[3].c_str()) != 0);
+				o->updateObjValuesFromMapProperties(&given);
 				continue;
 			}
 			if (w[1] == "addmodifier" && w.size() >= 3)

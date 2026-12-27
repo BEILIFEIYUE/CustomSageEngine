@@ -66,6 +66,7 @@ public:
 	const WeaponTemplate *m_softLandingWeapon = nullptr;   ///< OpenCNC (RAU +36 SoftLandingWeapon)
 	Real m_shakeIntensity = 0.0f;       ///< OpenCNC (RAU +48 ShakeIntensity)
 	Real m_shakeRadius = -1.0f;         ///< OpenCNC (RAU +52 ShakeRadius)
+	Real m_rotationSpeed = 1.0f;        ///< (Uprising +40 RotationSpeed) the most its draws for the turning come to
 	std::vector<ModelStateEntry> m_modelStates; ///< OpenCNC (RAU +64 ModelStateObjectFilters)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -116,13 +117,17 @@ private:
 		Real turn[3] = { 0, 0, 0 };	///< how much it turns about each axis of the world a frame, at the top
 		Coord3D at = { 0, 0, 0 };	///< where it was taken
 		Bool thrown = FALSE;		///< in the air when it was taken: thrown down at once
+		Bool stays = FALSE;			///< (Uprising) it is shaken where it stands
 	};
 	static Bool holdsMany();
 	void hold(Object *victim);
 	void throwDown(Object *victim);
 	Bool raise(Held &held, Object *victim);
 	Bool shake(Held &held, Object *victim);
-	void letDown(const Held &held, Object *victim);
+	void letDown(Held &held, Object *victim);
+	void showEntry(Int entry);
+	Bool takeHeld(ObjectID id, Bool drop);
+	Int m_shown = -1;			///< (Uprising +64) the entry of ModelStateObjectFilters its holder shows
 	void letAllDown();
 	void stepHeld();
 

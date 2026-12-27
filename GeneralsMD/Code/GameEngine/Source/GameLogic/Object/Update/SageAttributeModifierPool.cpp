@@ -136,6 +136,13 @@ static Bool ra3AttrModPart(const char *old)
 }
 
 Bool SageAttributeModifierPool::foldOn()      { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FOLD_OLD")); }
+/** (4ECC60, 4E5C10, 4E8C40, 4E8EA0, E1) the conditions, statuses and the armor set of a modifier go on once, as it comes, and off as its
+	* last layer goes, though another has the same ones. Nor is a POWER_BOOST (31) put into the player's power as it comes: 84C730 asks for it
+	* where the building is counted in (no data gives one to anything). GGC_RA3_ATTRMOD_DIRECT_OLD=1: what all of them together have */
+Bool SageAttributeModifierPool::directOn()
+{
+	return foldOn() && ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_DIRECT_OLD"));
+}
 Bool SageAttributeModifierPool::framesOn()    { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FRAMES_OLD")); }
 Bool SageAttributeModifierPool::zeroOn()      { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_ZERO_OLD")); }
 Bool SageAttributeModifierPool::armorStepOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_ARMORSTEP_OLD")); }
@@ -242,8 +249,12 @@ Bool SageAttributeModifierPool::addFold(const AsciiString &name, const RA3Attrib
 		playFX(d->getStartFX());
 		if (d->getStackingLimit() > 1)
 		{
+			const Bool healthFirst = directOn();		// (4ED0BA) HEALTH_MULT is asked for before this layer counts
+			if (healthFirst)
+				flatHealthLayer(d, TRUE);
 			++have->layers;
-			flatHealthLayer(d, TRUE);
+			if (!healthFirst)
+				flatHealthLayer(d, TRUE);
 			healthLayer(d, TRUE);
 		}
 	}
@@ -254,6 +265,17 @@ Bool SageAttributeModifierPool::addFold(const AsciiString &name, const RA3Attrib
 		a.data = d;
 		a.until = until;
 		a.layers = 1;
+		if (directOn())
+		{
+			putOwn(d, TRUE);
+			playFX(d->getStartFX());
+			flatHealthLayer(d, TRUE);
+			healthLayer(d, TRUE);
+			m_active.push_back(a);
+			apply();
+			setWakeFrame(getObject(), nextWake());
+			return TRUE;
+		}
 		m_active.push_back(a);
 		playFX(d->getStartFX());
 		flatHealthLayer(d, TRUE);
@@ -331,6 +353,11 @@ void SageAttributeModifierPool::remove(const AsciiString &name)
 		{
 			if (m_active[i].name == name)
 			{
+				if (directOn())
+				{
+					dropLayer(i);
+					break;
+				}
 				flatHealthLayer(m_active[i].data, FALSE);
 				healthLayer(m_active[i].data, FALSE);
 				if (m_active[i].layers > 1)
@@ -372,6 +399,50 @@ void SageAttributeModifierPool::remove(const AsciiString &name)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (4F1290 -> 4ECC60, E2) each with what is left of it, until less now, whatever that is: one that ends in this very frame has 0 left, which is for
+/// good there, and one that is over already but not yet taken off begins anew for its own Duration. The original's error, kept
+void SageAttributeModifierPool::takeFrom(const SageAttributeModifierPool &other)
+{
+	// (4F1290, E2: the list is emptied, 6DF730, and 4E5C10 is not called) what its own had put on, and the health they gave, stays
+	if (!directOn())
+		for (const Active &a : m_active)
+			for (UnsignedInt i = 0; i < a.layers; ++i)
+			{
+				flatHealthLayer(a.data, FALSE);
+				healthLayer(a.data, FALSE);
+			}
+	m_active.clear();
+	apply();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const std::vector<Active> theirs = other.m_active;
+	for (const Active &a : theirs)
+		add(a.name, a.until == 0 ? 0 : (Int)(a.until - now));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4E5C10, E1) a layer less. The last: out of the list and what it had put on off, though another may have it on too. Then the health
+	* it gave (HEALTH_MULT asked for without it), and, the last, its EndFX */
+Bool SageAttributeModifierPool::dropLayer(size_t i)
+{
+	const RA3AttributeModifier *d = m_active[i].data;
+	const Bool last = m_active[i].layers <= 1;
+	if (last)
+	{
+		m_active.erase(m_active.begin() + i);
+		putOwn(d, FALSE);
+	}
+	else
+	{
+		--m_active[i].layers;
+	}
+	flatHealthLayer(d, FALSE);
+	healthLayer(d, FALSE);
+	if (last && d)
+		playFX(d->getEndFX());
+	return last;
+}
+
+//-------------------------------------------------------------------------------------------------
 void SageAttributeModifierPool::playFX(const Sage::Asset *fx) const
 {
 	const Object *obj = getObject();
@@ -397,6 +468,20 @@ const Sage::Asset *SageAttributeModifierPool::shaderOverride() const
 		}
 	}
 	return best;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (77DD90 -> 779840, E1) they are gone from the list; what they had put on, and the health they gave, stays. GGC_RA3_ATTRMOD_RUBBLE_OLD=1:
+	* they stay */
+void SageAttributeModifierPool::forgetAll(Object *obj)
+{
+	SageAttributeModifierPool *its = of(obj);
+	if (its == nullptr || its->m_active.empty() || !directOn() || !Sage::isRedAlert3Family() ||
+			!ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_RUBBLE_OLD")))
+		return;
+	its->m_active.clear();
+	its->applyValues();
+	its->setWakeFrame(obj, its->nextWake());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -673,6 +758,13 @@ void SageAttributeModifierPool::endThoseOf(UnsignedInt ra3DisMask)
 		const RA3AttributeModifier *d = m_active[i].data;
 		if (d && (d->getRemoveWhenDisabledByTypes() & ra3DisMask) != 0)
 		{
+			if (directOn())
+			{
+				while (!dropLayer(i))
+					;
+				changed = TRUE;
+				continue;
+			}
 			const Active ended = m_active[i];
 			if (foldOn())
 			{
@@ -737,6 +829,13 @@ UpdateSleepTime SageAttributeModifierPool::update()
 	{
 		if (m_active[i].until && m_active[i].until <= now)
 		{
+			if (directOn())
+			{
+				while (!dropLayer(i))
+					;
+				changed = TRUE;
+				continue;
+			}
 			const Active ended = m_active[i];
 			if (foldOn())
 			{
@@ -764,8 +863,71 @@ UpdateSleepTime SageAttributeModifierPool::update()
 	return nextWake();
 }
 
+/// the names of the bits of a modifier's word list
+static std::vector<const char *> namesOf(const std::vector<UnsignedInt> &words, const Sage::EnumName *names)
+{
+	std::vector<const char *> found;
+	for (size_t w = 0; w < words.size(); ++w)
+		for (Int b = 0; words[w] != 0 && b < 32; ++b)
+			if ((words[w] >> b) & 1u)
+				if (const char *name = Sage::enumName(names, (Int)(w * 32 + b)))
+					found.push_back(name);
+	return found;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4ECC60: 6FB5C0 twice, 727530, 6DDA10; 4E5C10: 6FB5C0, 727530, 6DDA30; E1) coming: ModelConditionsSet on, ModelConditionsClear off,
+	* ObjectStatusToSet on, its armor set on. Going: the first, the statuses and the armor set off; what it had cleared stays off */
+void SageAttributeModifierPool::putOwn(const RA3AttributeModifier *d, Bool on)
+{
+	if (!d)
+		return;
+	Object *obj = getObject();
+	std::vector<const char *> sets, clears, statuses;
+	{
+		Sage::ScopedGame sg(d->getGame());		// (for the names alone: not for what the object makes of them)
+		sets = namesOf(d->getModelConditionsSet(), Sage::ModelConditionNames);
+		if (on)
+			clears = namesOf(d->getModelConditionsClear(), Sage::ModelConditionNames);
+		statuses = namesOf(d->getObjectStatusToSet(), Sage::ObjectStatusNames);
+	}
+	const auto condition = [obj](const char *name, Bool set)
+	{
+		const Int bit = ModelConditionFlags::getSingleBitFromName(name);
+		if (bit < 0)
+			return;
+		if (set)
+			obj->setModelConditionState((ModelConditionFlagType)bit);
+		else
+			obj->clearModelConditionState((ModelConditionFlagType)bit);
+	};
+	for (const char *name : sets)
+		condition(name, on);
+	for (const char *name : clears)
+		condition(name, FALSE);
+	for (const char *name : statuses)
+	{
+		const Int bit = ObjectStatusMaskType::getSingleBitFromName(name);
+		if (RA3WeaponStatuses::mirrorsToEngine(bit))
+			obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), on);
+		RA3WeaponStatuses::set(obj, name, on);
+	}
+	if (d->getArmorSetType() > RA3_ARMORSET_INVALID && d->getArmorSetType() < RA3_ARMORSET_COUNT)
+		RA3ArmorTemplateSet::setObjectFlag(obj, d->getArmorSetType(), on);
+}
+
 //-------------------------------------------------------------------------------------------------
 void SageAttributeModifierPool::apply()
+{
+	if (directOn())
+		applyValues();
+	else
+		applyAll();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_ATTRMOD_DIRECT_OLD=1, and the games without the rules
+void SageAttributeModifierPool::applyAll()
 {
 	Object *obj = getObject();
 
@@ -917,7 +1079,13 @@ void SageAttributeModifierPool::apply()
 			RA3ArmorTemplateSet::setObjectFlag(obj, (RA3ArmorSetType)i, on);
 	}
 	m_armorSetsSet = armor;
+	applyValues();
+}
 
+//-------------------------------------------------------------------------------------------------
+void SageAttributeModifierPool::applyValues()
+{
+	Object *obj = getObject();
 	// 5. Health, Vision, ShroudClearing, Speed, Geometry, PowerBoost
 	const Real health = multiplier(HEALTH_MULT);
 	if (health != m_healthMult && health > 0.0f && !foldOn())
@@ -941,7 +1109,7 @@ void SageAttributeModifierPool::apply()
 		m_shroudMult = shroud;
 	}
 
-	const Int wantedPowerBoost = (!obj->isDisabled() && !obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+	const Int wantedPowerBoost = !(directOn() && Sage::isRedAlert3Family()) && (!obj->isDisabled() && !obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		? (Int)additiveSum(POWER_BOOST)
 		: 0;
 	if (wantedPowerBoost != m_appliedPowerBoost)

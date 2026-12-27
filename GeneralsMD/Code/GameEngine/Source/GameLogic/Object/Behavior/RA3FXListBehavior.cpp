@@ -32,7 +32,9 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstdlib>
 
@@ -139,6 +141,23 @@ void RA3FXListBehavior::onDamage( DamageInfo *damageInfo )
 			SageFXList::doFXObj(ev.fx, obj, damageDealer);
 		else
 			SageFXList::doFXPos(ev.fx, obj->getPosition());
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6E2B50, 6E2B10, E1) worse off than before: the first event for the state it is in now. GGC_RA3_STATE_FX_OLD=1: nothing to see
+void RA3FXListBehavior::onBodyDamageStateChange( const DamageInfo *, BodyDamageType oldState, BodyDamageType newState )
+{
+	if (newState <= oldState || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STATE_FX_OLD")))
+		return;
+	const Int index = RA3FXListBehaviorModuleData::EVENT_ON_TRANSITION_TO_DAMAGED + (newState - BODY_DAMAGED);
+	for (const RA3FXListBehaviorModuleData::Event &ev : getRA3FXListBehaviorModuleData()->m_events)
+	{
+		if (ev.index != index)
+			continue;
+		if (ev.fx != nullptr)
+			playEvent(ev, getObject(), nullptr);
+		return;
 	}
 }
 

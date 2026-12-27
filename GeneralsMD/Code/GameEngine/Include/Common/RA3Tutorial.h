@@ -304,6 +304,8 @@ void linkHotSpotPosition(const char *id, const Coord3D &pos);
 void unlinkHotSpot(const char *id);
 /// one place more or less, the others stay; nothing for an id the map does not have (0x4DFC60, 0x4E7200)
 void setObjectiveLink(const char *id, const MissionLink &link, bool on);
+/// (4EA7D0, E1) each objective linked to that object is linked to this one now, the last of its places
+void replaceObjectiveObject(ObjectID was, ObjectID now);
 void setHotSpotLink(const char *id, const MissionLink &link, bool on);
 /// 0x4F5F50: seen or not, its activation stays
 void showHotSpot(const char *id, bool visible);

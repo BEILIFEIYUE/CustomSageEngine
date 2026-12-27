@@ -79,6 +79,7 @@ public:
 	virtual Bool drawHealing(const IRegion2D *healthBarRegion) = 0;
 	virtual Bool drawHealthBar(const IRegion2D *healthBarRegion, Bool &show) = 0;	///< show: whether the drawable's own is drawn
 	virtual void adjustHealthBarOutline(Color &color) const = 0;
+	virtual Bool showsNothingOver() const = 0;											///< TRUE: no bar and no icon
 	virtual Bool hidesConstructPercent() const = 0;
 
 protected:

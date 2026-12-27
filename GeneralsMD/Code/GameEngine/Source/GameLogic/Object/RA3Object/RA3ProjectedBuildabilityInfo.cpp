@@ -1077,16 +1077,35 @@ Real RA3BuildabilityGrid::gridTranslation()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** The template's +80 and +84, its geometry's +36 and +40: 987FE0 (E1) writes them each time a shape is changed, for a template at the end of 98C300, which
+	* 7EC920 calls with the data's Geometry: the farther side, from its middle, of the box around all its active shapes (987B70; ours has only the active ones).
+	* GGC_RA3_SNAP_BOX_OLD=1: the first shape's sides */
+static void sidesOfAll(const GeometryInfo &g, Real &major, Real &minor)
+{
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
+	if (shapes == nullptr || shapes->empty() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SNAP_BOX_OLD")))
+		return;
+	major = minor = 0.0f;
+	for (const RA3GeometryShape &s : *shapes)
+	{
+		major = std::max(major, (Real)fabsf(s.x) + s.majorRadius);
+		minor = std::max(minor, (Real)fabsf(s.y) + (s.type == GEOMETRY_BOX ? s.minorRadius : s.majorRadius));
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3BuildabilityGrid::snapToGrid(const ThingTemplate *what, Coord3D &pos, Real &angle)
 {
 	if (!what)
 		return;
-	// (4E0720) the sides: the PlacementShape's (a round one's twice its radius), else the geometry's
+	// (4E0720) the sides: the PlacementShape's (a round one's twice its radius), else the geometry's (sidesOfAll)
 	const RA3GeometryInfo::PlacementShape &own = RA3GeometryInfo::of(what).getPlacementShape();
 	const GeometryInfo &g = what->getTemplateGeometryInfo();
 	const Bool placed = own.shape != 0 && RA3BuildGrid::placeShapeOn();
-	const Real major = placed ? own.major : g.getMajorRadius();
-	const Real minor = placed ? (own.shape == 3 ? own.minor : own.major) : g.getMinorRadius();
+	Real major = placed ? own.major : g.getMajorRadius();
+	Real minor = placed ? (own.shape == 3 ? own.minor : own.major) : g.getMinorRadius();
+	if (!placed)
+		sidesOfAll(g, major, minor);
 	Coord3D middle = pos;
 	Real turned = angle;
 	snapToGrid(middle, turned);	// (for the angle)
@@ -1102,7 +1121,30 @@ void RA3BuildabilityGrid::snapToGrid(const ThingTemplate *what, Coord3D &pos, Re
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (4DC9E0, E1) the nearest crossing of the grid's lines; (544E30) the nearest of 45 + 90 n degrees */
+/** (4D6180, E1 + E2) less 45 degrees, into (-pi, pi], to 0 / 90 / -90 / 180 degrees by 45 / 135 / -45 / -135, 45 back. One right between two goes away
+	* from 0 there: 0 to -45, 90 to 135, -90 to -135, 180 to -135 degrees */
+static Real nearestStanding(Real angle)
+{
+	const Real eighth = PI / 4, quarter = PI / 2;
+	Real a = angle - eighth;
+	while (a > PI)
+		a -= 2 * PI;
+	while (a <= -PI)
+		a += 2 * PI;
+	if (a >= 0.0f)
+		a = a < eighth ? 0.0f : a < quarter + eighth ? quarter : PI;
+	else
+		a = a > -eighth ? 0.0f : a > -(quarter + eighth) ? -quarter : PI;
+	a += eighth;
+	while (a > PI)
+		a -= 2 * PI;
+	while (a <= -PI)
+		a += 2 * PI;
+	return a;
+}
+
+/** (4DC9E0, E1) the nearest crossing of the grid's lines; (544E30) the nearest of 45 + 90 n degrees. GGC_RA3_SNAP_TIE_OLD=1: 0 goes to 45 and
+	* -90 to -45 degrees */
 void RA3BuildabilityGrid::snapToGrid(Coord3D &pos, Real &angle)
 {
 	const bool snapOld = GGC_LOGIC_ENV("GGC_RA3_BUILDSNAP_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDSNAP_OLD")[0] == '1';
@@ -1114,6 +1156,11 @@ void RA3BuildabilityGrid::snapToGrid(Coord3D &pos, Real &angle)
 	qx = floorf(qx / 30.0f + 0.5f) * 30.0f;
 	qy = floorf(qy / 30.0f + 0.5f) * 30.0f;
 	RA3BuildGrid::toWorld(qx, qy, tx, pos.x, pos.y);
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SNAP_TIE_OLD")))
+	{
+		angle = nearestStanding(angle);
+		return;
+	}
 	// (45 + 90 n degrees: the nearest)
 	const Real quarter = PI / 2;
 	const Real n = floorf((angle - PI / 4) / quarter + 0.5f);

@@ -2919,6 +2919,8 @@ void Drawable::drawIconUI()
 		// we only draw icons drawables with objects, so one bail here -------------------------
 		if ( ! obj )
 			return;
+		if (m_extension && m_extension->showsNothingOver())
+			return;
 
 		//Icons that can be drawn on dead things
 		drawHealthBar( healthBarRegion );

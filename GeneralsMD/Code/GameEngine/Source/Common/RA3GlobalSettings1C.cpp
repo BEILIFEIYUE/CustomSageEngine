@@ -29,6 +29,8 @@
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
+#include "Common/Recorder.h"
+#include "Common/SageGame.h"
 #include "Common/RA3Game.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
@@ -640,6 +642,18 @@ const AsciiString &randomCrateSpawnerTemplateName()
 	return s_randomCrateSpawner;
 }
 
+/// (79DCC0, 7DF870: +328 of the GameLogic is 1, 4 or 2; 4DBCF0 names them: MLAN, MONL and SKRM, its CMPN are 5 to 8; E1 + E2) a handicap counts in a
+/// skirmish, on a LAN and online, not in a campaign or a tutorial. A replay has the mode of the game it is of (61C4C0).
+/// GGC_RA3_HANDICAP_MODES_OLD=1: in any game
+static Bool handicapCounts()
+{
+	if (!Sage::isRedAlert3Family() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HANDICAP_MODES_OLD")))
+		return TRUE;
+	const GameMode now = TheGameLogic->getGameMode();
+	const GameMode mode = now == GAME_REPLAY && TheRecorder != nullptr ? TheRecorder->getGameMode() : now;
+	return mode == GAME_SKIRMISH || mode == GAME_LAN || mode == GAME_INTERNET;
+}
+
 Int handicapBuildSpeedCount()
 {
 	return (Int)s_handicapBuildSpeeds.size();
@@ -651,7 +665,7 @@ Int handicapBuildSpeedCount()
 // idx 1..19 (-10%..-100%) scales buildTime by HandicapBuildSpeed[idx] (1.10..2.00).
 Int applyHandicapBuildSpeed(Int buildTime, const Player *player)
 {
-	if (!player || !globalSettings1COn())
+	if (!player || !globalSettings1COn() || !handicapCounts())
 		return buildTime;
 	const Int h = -RA3Player::of(player)->getRA3HandicapPercent();
 	if ((UnsignedInt)(h - 1) <= 99u && (h % 5) == 0)
@@ -668,7 +682,7 @@ Int applyHandicapBuildSpeed(Int buildTime, const Player *player)
 // on object creation when controlling player has negative handicapPercent (-5..-100 step 5).
 void applyObjectHandicapModifier(Object *obj)
 {
-	if (!obj || !globalSettings1COn())
+	if (!obj || !globalSettings1COn() || !handicapCounts())
 		return;
 	const Player *controller = obj->getControllingPlayer();
 	if (!controller)

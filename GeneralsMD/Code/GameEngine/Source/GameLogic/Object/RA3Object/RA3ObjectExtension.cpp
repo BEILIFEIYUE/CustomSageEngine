@@ -97,7 +97,9 @@
 #include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3FireWeaponCollide.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
+#include "GameLogic/Module/RA3LifetimeUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
+#include "GameLogic/Module/RA3MovementSpecialPower.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3PowerUpgrade.h"
 #include "GameLogic/Module/RA3ReplaceDrawModuleBehavior.h"
@@ -303,9 +305,29 @@ void RA3ObjectExtension::created()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (79DCC0, 716DA0, E1 + E2) a player's handicap is on his units and the buildings of a base, not on a wall, a civilian's house or a shot.
+/// GGC_RA3_HANDICAP_KINDS_OLD=1: on all he has
+static Bool takesHandicap(const Object *obj)
+{
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HANDICAP_KINDS_OLD")))
+		return TRUE;
+	static const Int KINDS[] = { RA3GameObjectTemplate::kindOfBit("FS_POWER"), RA3GameObjectTemplate::kindOfBit("FS_FACTORY"),
+		RA3GameObjectTemplate::kindOfBit("FS_BASE_DEFENSE"), RA3GameObjectTemplate::kindOfBit("FS_TECHNOLOGY"),
+		RA3GameObjectTemplate::kindOfBit("FS_CASH_PRODUCER"), RA3GameObjectTemplate::kindOfBit("FS_MONEY_STORAGE"),
+		RA3GameObjectTemplate::kindOfBit("INFANTRY"), RA3GameObjectTemplate::kindOfBit("VEHICLE"), RA3GameObjectTemplate::kindOfBit("CAVALRY"),
+		RA3GameObjectTemplate::kindOfBit("MONSTER"), RA3GameObjectTemplate::kindOfBit("MACHINE"), RA3GameObjectTemplate::kindOfBit("AIRCRAFT") };
+	const RA3GameObjectTemplate &its = RA3GameObjectTemplate::of(obj->getTemplate());
+	for (const Int kind : KINDS)
+		if (kind >= 0 && its.hasKindOfBit(kind))
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::initStarted()
 {
-	RA3GlobalSettings1C::applyObjectHandicapModifier(m_object);
+	if (takesHandicap(m_object))
+		RA3GlobalSettings1C::applyObjectHandicapModifier(m_object);
 	RA3GlobalSettings1C::onObjectAdded(m_object);
 }
 
@@ -451,10 +473,14 @@ void RA3ObjectExtension::applyMapRecruitable(Bool recruitable)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (78EC20, 79EB50, E1; the key at 0xCB0820 has no reader, E2) a map's objectGrantUpgrade0, 1... are not read, only its objectUpgradesList.
+/// GGC_RA3_MAP_GRANT_OLD=1: they are given
 Bool RA3ObjectExtension::applyMapUpgrade(const AsciiString &name)
 {
 	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
+	if (isNew(GGC_LOGIC_ENV("GGC_RA3_MAP_GRANT_OLD")))
+		return TRUE;
 	if (const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(name) : nullptr)
 		giveUpgrade(m_object, ut);
 	return TRUE;
@@ -582,7 +608,7 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 		return;
 	x->m_upgradesCompleted = RA3UpgradeMaskType();
 	for (BehaviorModule **module = obj->getBehaviorModules(); *module; ++module)
-		if (RA3UpgradeModule *upgrade = dynamic_cast<RA3UpgradeModule *>(*module))
+		if (RA3UpgradeMuxInterface *upgrade = dynamic_cast<RA3UpgradeMuxInterface *>(*module))
 			upgrade->takeBack();
 }
 
@@ -758,8 +784,12 @@ Bool RA3ObjectExtension::gainExperience(const Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (777350, 4D7990, E1) no step of its own: what a rank brought goes with the rank's upgrade, and a vehicle that repairs itself from the start
+/// goes on with it. GGC_RA3_NEW_CREW_OLD=1, and with GGC_RA3_UNMANNED_XP_OLD=1: its first AutoHealBehavior is as never upgraded
 void RA3ObjectExtension::undoAutoHeal()
 {
+	if (isNew(GGC_LOGIC_ENV("GGC_RA3_NEW_CREW_OLD")) && lostPilot())
+		return;
 	if (RA3AutoHealBehavior *autoHeal = RA3AutoHealBehavior::of(m_object))
 		autoHeal->undoUpgrade();
 }
@@ -1228,8 +1258,21 @@ static ModelConditionFlags allFireFlags(size_t slot)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 713310 alone touches a weapon's conditions, and only the weapon's own states call it (its nine callers, E2): the end of an attack leaves them as
+/// they are, so a reload is seen to its end. GGC_RA3_ATTACK_END_LOOKS_OLD=1: they go with the attack (and come back as the weapons are looked at)
+static Bool attackEndLeavesLooks()
+{
+	return ra3WeaponStateMcOn() && eachWeaponShows() && RA3Weapon::ra3MachineOn() &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACK_END_LOOKS_OLD")) &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STOP_FIRE_LOOKS_OLD")) &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WEAPON_CACHE_OLD"));		// (=1: the weapons themselves go)
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ void RA3ObjectExtension::clearWeaponFiringConditions(Object *obj)
 {
+	if (attackEndLeavesLooks())
+		return;
 	std::vector<Byte> &last = lastWeaponConditionOf(obj);
 	for (size_t i = 0; i < last.size(); ++i)
 	{
@@ -1637,7 +1680,7 @@ void RA3ObjectExtension::dying(const DamageInfo *damageInfo)
 	// (Command & Conquer 3, 61EB48 -> 60C1D1) one that is with another, or those with it, are not any more
 	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(m_object))
 		ai->uncombineAll();
-	// (0x0079ECB0) killed on the move: DYING_WASMOVING, for its death's look (AIDeadState takes MOVING off)
+	// (0x0079ECB0) killed on the move: DYING_WASMOVING, for its death's look (its dead state may take MOVING off before died comes to it)
 	if (const Drawable *draw = m_object->getDrawable())
 		if (draw->getModelConditionFlags().test(MODELCONDITION_MOVING))
 			m_object->setModelConditionState(MODELCONDITION_DYING_WASMOVING);
@@ -1678,15 +1721,29 @@ void RA3ObjectExtension::diedModules(const DamageInfo *damageInfo)
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::died(const DamageInfo *damageInfo)
 {
+	// (79ECB0, E1 + E2) after its modules, out of whatever held it: DYING, whether it has an AI or not (the balloons that fly off, a tent that falls
+	// in, a stadium), DYING_WASMOVING if it was moving, and it moves no more. GGC_RA3_DYING_LOOK_OLD=1: only what has an AI, by its dead state
+	const Drawable *draw = m_object->getDrawable();
+	if (draw != nullptr && isNew(GGC_LOGIC_ENV("GGC_RA3_DYING_LOOK_OLD")))
+	{
+		ModelConditionFlags off, on;
+		on.set(MODELCONDITION_DYING);
+		off.set(MODELCONDITION_MOVING);
+		if (draw->getModelConditionFlags().test(MODELCONDITION_MOVING))
+			on.set(MODELCONDITION_DYING_WASMOVING);
+		m_object->clearAndSetModelConditionFlags(off, on);
+	}
+
 	const Bool selfInflicted = damageInfo->in.m_sourceID == m_object->getID();
 	// (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, dev52 79ECB0 79ED48 / 79F1CC-79F29C, E2 + E1) announced iff all five hold:
-	// (1) killer != self (ours: != DEATH_SUICIDED too, which 79ECB0 does not ask; no building of the data has a dieOwner: sold/cancelled structures call kill(UNRESISTABLE, SUICIDED) with
-	//     sourceID == INVALID_ID), (2) deathType != DEATH_FADED (Precision Strike bomber fly-out), (3) not status 76 CLONED, (4) has a
+	// (1) killer != self (one that is sold or given up dies of nobody: no building of the data has a dieOwner), (2) deathType != DEATH_FADED (Precision Strike bomber fly-out), (3) not status 76 CLONED, (4) has a
 	//     drawable, (5) no killing weapon template or its ShouldPlayTargetDeadEvaEvent is true (false on Shinobi shuriken / sword)
 	if (ra3DeathEvaOn() && TheEva)
 	{
 		const WeaponTemplate *killWpn = RA3DamageWeaponScope::current();
-		if (!selfInflicted && damageInfo->in.m_deathType != DEATH_SUICIDED && damageInfo->in.m_deathType != DEATH_FADED &&
+		// (GGC_RA3_KILL_SHOOTER_OLD=1: one that kills itself dies of nobody, and is not announced either)
+		const Bool suicide = damageInfo->in.m_deathType == DEATH_SUICIDED && !isNew(GGC_LOGIC_ENV("GGC_RA3_KILL_SHOOTER_OLD"));
+		if (!selfInflicted && !suicide && damageInfo->in.m_deathType != DEATH_FADED &&
 		    !RA3WeaponStatuses::isOn(m_object, "CLONED") && m_object->getDrawable() != nullptr &&
 		    (killWpn == nullptr || RA3WeaponTemplate::of(killWpn).isRA3PlayTargetDeadEva()))
 		{
@@ -1881,8 +1938,7 @@ static Bool ra3KnockLog()
 	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(stunnedOld != nullptr && stunnedOld[0] == '1') && obj->getDrawable() != nullptr)
 	{
 		const ModelConditionFlags &now = obj->getDrawable()->getModelConditionFlags();
-		if (now.test(MODELCONDITION_STUNNED_FLAILING) || now.test(MODELCONDITION_STUNNED))
-			return TRUE;
+		return now.test(MODELCONDITION_STUNNED_FLAILING) || now.test(MODELCONDITION_STUNNED);
 	}
 	if (knockdownUntil(obj) == 0 || standUpFrame(obj) == 0 || !knockNoFireOn())
 		return FALSE;
@@ -2002,6 +2058,8 @@ void RA3ObjectExtension::disabledSet(DisabledType type, Bool was)
 {
 	if( !was && m_attributeModifiers && m_object->isDisabledByType( type ) )
 		m_attributeModifiers->disablingBegins( type );
+	if( !was && m_object->isDisabledByType( type ) )
+		RA3LifetimeUpdate::ra3NoteDisabled( m_object, type, TRUE );
 	// (rules 4, S-A3c; 741020 / 7410F0, E1) a building's unpack paused / resumed as the type comes on / goes off
 	if( was != m_object->isDisabledByType( type ) && TheGlobalData->m_ra3Only )
 		RA3StructureUnpackUpdate::ra3NoteDisabled( m_object, type, m_object->isDisabledByType( type ) );
@@ -2037,6 +2095,7 @@ void RA3ObjectExtension::disabledSet(DisabledType type, Bool was)
 		RA3SpecialDisguiseUpdate::ra3NoteDisabled( m_object, type );
 		RA3MagneticEffectUpdate::ra3NoteDisabled( m_object, type );
 		RA3GrapplingHookUpdate::ra3NoteDisabled( m_object, type );
+		RA3MovementSpecialPower::ra3NoteDisabled( m_object );
 	}
 }
 
@@ -2085,6 +2144,7 @@ void RA3ObjectExtension::enabled(DisabledType type)
 	// (rules 4, S-A3c; 7410F0, E1) the type gone: a building's unpack resumed
 	if( TheGlobalData->m_ra3Only )
 		RA3StructureUnpackUpdate::ra3NoteDisabled( m_object, type, FALSE );
+	RA3LifetimeUpdate::ra3NoteDisabled( m_object, type, FALSE );
 	// (rules 4, E91 11-29, GD-5; 7AD0D0, E1) a tech source well again: the receivers within its reach without the upgrade
 	// or with a broken source look again (RA3TechUpgrade::ra3NoteDisabled; GGC_RA3_DEP_TECH_SOURCE_OLD=1: nothing)
 	RA3TechUpgrade::ra3NoteDisabled( m_object, type, FALSE );
@@ -2271,9 +2331,15 @@ void RA3ObjectExtension::getHealthBoxTop(Coord3D &pos) const
 {
 	// (R10.2 / E273 12-18, HEALTHBOX_OFFSET: R52-31 = R52C-6, 5277A0 / 52EA60, E2): over the highest of its UsedForHealthBox shapes +
 	// HealthBoxHeightOffset (default 10; GGC_RA3_HEALTHBOX_OFFSET_OLD=1: +10 when no RA3HealthBoxHeight)
+	// (5277A0, 985D00, E1 + E2) by the object's own shapes as they are now (its scale, those that are switched off); the offset may be below 0 (the
+	// Statue of Liberty's -400). None in the data has UsedForHealthBox="false". GGC_RA3_BAR_PLACE_OLD=1: by the data's shapes, at least 0
+	static const Bool barPlaceSwitch = getenv("GGC_RA3_BAR_PLACE_OLD") != nullptr && getenv("GGC_RA3_BAR_PLACE_OLD")[0] == '1';
+	const Bool barPlaceOld = barPlaceSwitch || !Sage::isRedAlert3Family();
 	static const Bool hbOffsetOld = getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD") && getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD")[0] == '1';
 	const Bool hbOffsetNew = !hbOffsetOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
-	if (RA3GameObjectTemplate::of(m_object->getTemplate()).getHealthBoxHeight() >= 0.0f)
+	if (hbOffsetNew && !barPlaceOld)
+		pos.z += RA3GameObjectTemplate::of(m_object->getTemplate()).getHealthBoxOffset() + m_object->getGeometryInfo().getMaxHeightAbovePosition();
+	else if (RA3GameObjectTemplate::of(m_object->getTemplate()).getHealthBoxHeight() >= 0.0f)
 	{
 		if (hbOffsetNew)
 			pos.z += RA3GameObjectTemplate::of(m_object->getTemplate()).getHealthBoxHeight();
@@ -2295,9 +2361,13 @@ void RA3ObjectExtension::getHealthBoxSize(Real size, Real &healthBoxHeight, Real
 {
 	// (R10.2): Red Alert 3's are a little shorter (a construction yard's, 60 by 60: 197 pixels) and taller (a
 	// pixel of black around two of colour)
+	// (52EA60, E2) 5 high, from 2.5 above its place; its width is its HealthBarTemplate's (RA3UIData::healthBarWidth), this one only without any.
+	// GGC_RA3_BAR_PLACE_OLD=1: 4
+	static const Bool barPlaceSwitch = getenv("GGC_RA3_BAR_PLACE_OLD") != nullptr && getenv("GGC_RA3_BAR_PLACE_OLD")[0] == '1';
+	const Bool barPlaceOld = barPlaceSwitch || !Sage::isRedAlert3Family();
 	if (TheGlobalData->m_ra3Only)
 	{
-		healthBoxHeight = 4.0f;
+		healthBoxHeight = barPlaceOld ? 4.0f : 5.0f;
 		healthBoxWidth = MAX(20.0f, size * 1.64f);
 	}
 }

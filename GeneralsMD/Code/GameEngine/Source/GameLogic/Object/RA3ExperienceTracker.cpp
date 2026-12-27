@@ -706,12 +706,10 @@ void RA3ExperienceTracker::setExperienceAndRaiseLevel(Int experience)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (77DD90, 7437E0, E1) a building in ruins has learned nothing: its scalar 1, its experience its own again (no sink), the points of
-/// the first rank, and that rank granted if it had another. GGC_RA3_RUBBLE_SINK_OLD=1: the sink stays
-void RA3ExperienceTracker::resetToRankOne()
+/// (77DD90 and 777350 alike) its scalar 1, its experience its own again (no sink), the points of the first rank. GGC_RA3_RUBBLE_SINK_OLD=1:
+/// the sink stays
+void RA3ExperienceTracker::forgetAll()
 {
-	const VeterancyLevel before = m_currentLevel;
-	const Bool hadRisen = m_currentRank != 1;
 	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_SINK_OLD")))
 		m_experienceSink = INVALID_ID;
 	m_experienceScalar = 1.0f;
@@ -719,7 +717,23 @@ void RA3ExperienceTracker::resetToRankOne()
 	m_currentLevel = LEVEL_REGULAR;
 	m_currentExperienceFloat = floatXPOn() ? (Real)getRankOneStartExperience() : 0.0f;
 	m_currentExperience = (Int)m_currentExperienceFloat;
-	if (hadRisen && m_parent != nullptr)
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (77DD90 -> 7437E0 with 1, E2; its one caller is 77E269: a building in ruins) it has learned nothing, and the first rank is given it anew.
+	* What the higher ranks gave is not taken back: only 777350 puts them on that list (4E2A50). (Not to be seen: the
+	* frame's list passes over the dead, 4DE030, and no building of the data has a rank above the first.) GGC_RA3_RUBBLE_RANKS_OLD=1: they are taken back */
+void RA3ExperienceTracker::resetToRankOne()
+{
+	const VeterancyLevel before = m_currentLevel;
+	const Bool hadRisen = m_currentRank != 1;
+	forgetAll();
+	if (grantDeferOn() && Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_RANKS_OLD")))
+	{
+		if (levelOfRank(1) != nullptr)
+			queueGrant(m_parent, static_cast<VeterancyLevel>(LEVEL_REGULAR - 1), LEVEL_REGULAR, TRUE);
+	}
+	else if (hadRisen && m_parent != nullptr)
 		m_parent->onVeterancyLevelChanged(before, m_currentLevel, TRUE);
 }
 
@@ -730,8 +744,12 @@ void RA3ExperienceTracker::startOver()
 {
 	if (levelOfRank(m_currentRank) == nullptr)
 		return;
+	const VeterancyLevel before = m_currentLevel;
+	const Bool hadRisen = m_currentRank != 1;
 	m_experienceSink = INVALID_ID;
-	resetToRankOne();
+	forgetAll();
+	if (hadRisen && m_parent != nullptr)		// (4E2A50: what they gave goes)
+		m_parent->onVeterancyLevelChanged(before, m_currentLevel, TRUE);
 	if (grantDeferOn())
 		queueGrant(m_parent, static_cast<VeterancyLevel>(LEVEL_REGULAR - 1), LEVEL_REGULAR, TRUE);
 }

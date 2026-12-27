@@ -91,6 +91,12 @@ public:
 	/// (7D8FA0, E1) what a ReplaceSelf with NewObjectUnpackTime > 0 puts down loses status 2 UNDER_CONSTRUCTION at once (a construction
 	/// yard out of its MCV); ours keeps the engine's until it has unpacked, and says so here
 	void ra3NoteStatusCleared() { m_ra3StatusCleared = TRUE; }
+	/// (7C6690 -> 7694F0 -> 4D8420, E1 + E2) what an AssembleStructure ability puts up is made and unpacks, but none of 552920's rest is done for it:
+	/// its player and his AI are not told (84A0B0, 838AB0), and its time is not reckoned anew by his power (727270 -> 7411C0).
+	/// GGC_RA3_ASSEMBLE_TOLD_OLD=1: like one a yard puts down
+	static Bool assembledUntold();
+	/// obj is such a one
+	static Bool wasAssembled(const Object *obj);
 	/// whether the original's object would have UNDER_CONSTRUCTION now (the map scripts' counts, 83B280)
 	static Bool ra3UnderConstruction(const Object *obj);
 

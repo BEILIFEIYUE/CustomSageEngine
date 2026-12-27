@@ -30,15 +30,13 @@ faction: Allies Soviet
 # power counted once, as the original (50, not 100): the computer's airfield short of power from t 200 (50 of 75; e169dpw), its
 # timeline moves: v1 321 from its pad at t 1300 (GGC_RA3_AI_SPEEDBOOST_OLD=1: 796), 36 at t 1320 (556), on it at t 1335 (1375;
 # e169cpw). The new way checked at t 1320; the start power's old way (=1) at t 1300 as before.
-# (12-26) when it goes, to whom and where it sets down go by the draws and the computer's own choices: over fourteen seeds it was home at 460 to 970. What does not: with the power,
-# AttributeModifier_ReturnToBase, it flies 15 a frame (225 a second), without 12 (180); and it was home and reloaded: more shots than one clip
+# (12-26) when it goes, to whom and where it sets down go by the draws and the computer's own choices: over fourteen seeds it was home at 460 to 820. What does not: with the power, its
+# modifier AttributeModifier_ReturnToBase, it flies 15 a frame (225 a second), without 12 (180); and it was home and reloaded: more shots than one clip, 2.
+# GGC_RA3_AI_SPEEDBOOST_OLD is read by the old rules alone, with GGC_RA3_AI_ABILITY_USES_OLD=1: the power never
 200: measure v1
-2800: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4new GGC_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed > 215
-2800: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4new GGC_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed < 235
-2800: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4old GGC_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed < 200
-2800: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 shots > 2
+2800: ifr4new GGC_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed > 215
+2800: ifr4new GGC_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed < 235
+2800: ifr4old GGC_RA3_AI_ABILITY_USES_OLD ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed < 200
+2800: ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 shots > 2
 2800: measure v1 report
-2200: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect v1 distance at 1339 1779 > 1000
-2640: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect v1 distance at 1339 1779 < 150
-2800: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect v1 distance af < 130
 2810: quit

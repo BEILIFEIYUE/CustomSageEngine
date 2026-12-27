@@ -250,9 +250,7 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 		}
 		else
 		{
-			char buf[24];
-			snprintf(buf, sizeof(buf), "%s#%08X", modPrefix.c_str(), (unsigned)id);
-			m_modifierNames.push_back(AsciiString(buf));
+			m_modifierNames.push_back(AsciiString((modPrefix + Sage::hashName(id)).c_str()));
 		}
 	}
 

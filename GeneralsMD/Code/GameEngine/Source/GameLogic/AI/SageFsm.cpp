@@ -1001,6 +1001,17 @@ StateReturnType SageMachine::initDefaultState()
 }
 
 //-------------------------------------------------------------------------------------------------
+void SageMachine::goOnFromBirth()
+{
+	const Call call( *this );
+	if ( !runsAs112() || m_halted || m_temporaryState != nullptr )
+		return;
+	SageStateKernel::goOnFromStart( *this );
+	if ( s_log && !m_halted )
+		noteChange( "birth" );
+}
+
+//-------------------------------------------------------------------------------------------------
 void SageMachine::clear()
 {
 	const Call call( *this );

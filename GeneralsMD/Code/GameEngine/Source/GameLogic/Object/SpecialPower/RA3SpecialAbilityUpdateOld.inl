@@ -19,6 +19,186 @@
 // RA3SpecialAbilityUpdateOld.inl -- the abilities as they were before they had 1.12's own machine: GGC_RA3_ABILITY_MACHINE_OLD=1, Command &
 // Conquer 3's games, and what only Uprising's abilities do (a beam, a unit that flies itself there and is another where it lands)
 
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_REPLACE_SWAP_OLD=1, Command & Conquer 3's games, and Uprising's unit that flies itself there
+void RA3SpecialAbilityUpdate::replaceSelfWithOld( const ThingTemplate *tt, Bool last )
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	Object *obj = getObject();
+	Player *player = obj->getControllingPlayer();
+	if (!tt || !player || obj->isEffectivelyDead())
+		return;
+	const Bool structure = tt->isKindOf(KINDOF_STRUCTURE);
+	const RA3StructureUnpackUpdateModuleData *unitUnpackData = !structure ? RA3StructureUnpackUpdate::dataOf(tt) : nullptr;
+	const Bool hasUnitUnpack = unitUnpackData != nullptr;
+	const BodyModuleInterface *oldBody = obj->getBodyModule();
+	const Real oldHealthRatio = oldBody && oldBody->getMaxHealth() > 0.0f ? oldBody->getHealth() / oldBody->getMaxHealth() : 1.0f;
+	const VeterancyLevel oldVet = obj->getVeterancyLevel();
+	const Real oldPurchasePrice = RA3ObjectExtension::purchasePrice(obj);
+	const Bool rauSelfProj = rauProjReplaceOn() && d->m_weapon != nullptr && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf();
+	Coord3D pos = *obj->getPosition();
+	if ((structure || hasUnitUnpack) && !rauSelfProj)
+		replacePlace(pos);
+	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	Real waterZ = 0.0f;
+	const Bool waterSurfaceSpawn = !structure &&
+		(SageAssetManager::gameForEngineName(tt->getName().str()) == Sage::Game::Uprising || replaceSelfWaterVoiceOn()) &&
+		TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > pos.z &&
+		(!replaceSelfWaterVoiceOn() || obj->getPosition()->z >= waterZ - 2.0f);
+	if (waterSurfaceSpawn)
+		pos.z = waterZ + (unitUnpackData ? unitUnpackData->m_offsetHeightAboveWater : 0.0f);
+	const Real angle = replaceAngleFor(m_angle, tt);
+	// (its place cleared: shrubs gone, units told to move off)
+	if (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CLEAR_LOCATION)
+	{
+		// (E131 12-01, GGC_RA3_REPLACE_CLEAR_SELF_OLD above) nobody left out; the clearing's box at the replaced unit's height
+		// (the place is on the ground, under the water for a core on the sea: the box missed it there; the original's query,
+		// 551B90's radius from the place in 3D, reaches it, t44s E3. RA3BuildAssistant's)
+		Coord3D clearPos = pos;
+		if (replaceClearSelfOn())
+			clearPos.z = obj->getPosition()->z;
+		TheBuildAssistant->clearForConstruction(tt, &clearPos, angle, player, replaceClearSelfOn() ? nullptr : obj);
+	}
+	Object *n = TheThingFactory->newObject(tt, obj->getTeam(),
+	                                       (structure || hasUnitUnpack) ? MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION) : ObjectStatusMaskType());
+	// (7D8FA0 -> 8513A0 with -1, E1) in the tally the old one was never built, the new one is: a building as it is complete (RA3Player::
+	// onStructureConstructionComplete). GGC_RA3_SWAP_SCORED_OLD=1: both, but for a unit out of a building
+	if (Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SWAP_SCORED_OLD")))
+	{
+		player->getScoreKeeper()->removeObjectBuilt(obj);
+		if (!structure)
+			player->getScoreKeeper()->addObjectBuilt(n);
+	}
+	if (RA3ObjectExtension::purchasePriceOn())
+		RA3ObjectExtension::setPurchasePrice(n, oldPurchasePrice);
+	n->setProducer(obj);
+	RA3ProductionUpdateInfo::carry(obj, n);
+	n->setOrientation(angle);
+	n->setPosition(&pos);
+	if (waterSurfaceSpawn && replaceSelfWaterVoiceOn())
+	{
+		n->setModelConditionState(MODELCONDITION_OVER_WATER);
+		RA3WeaponStatuses::set(n, "OVER_WATER", TRUE);
+	}
+	if (replaceSelfWaterVoiceOn() && TheAudio && ThePlayerList && player == ThePlayerList->getLocalPlayer())
+	{
+		const AudioEventRTS *voice = n->getTemplate()->getVoiceCreated();
+		if (voice != nullptr && voice->getEventName().isNotEmpty())
+		{
+			AudioEventRTS ev = *voice;
+			ev.setObjectID(n->getID());
+			TheAudio->addAudioEvent(&ev);
+		}
+	}
+	if (hasUnitUnpack)
+	{
+		RA3BuildabilityGrid::settleOnWater(n);
+		if (unitUnpackData->m_offsetHeightAboveWater != 0.0f && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ))
+		{
+			Coord3D wp = *n->getPosition();
+			wp.z = waterZ + unitUnpackData->m_offsetHeightAboveWater;
+			n->setPosition(&wp);
+		}
+	}
+	if (structure)
+	{
+		TheTerrainLogic->flattenTerrain(n);
+		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+		n->setPosition(&pos);
+		const char *platOld = GGC_LOGIC_ENV("GGC_RA3_JAPAN_WATER_PLATFORM_OLD");
+		if (!(platOld != nullptr && platOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
+			RA3BuildabilityGrid::settleOnWater(n);
+		TheAI->pathfinder()->addObjectToPathfindMap(n);
+		player->onStructureCreated(obj, n);
+	}
+	// (its object upgrades go with it)
+	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_COPY_UPGRADES) && TheRA3UpgradeCenter)
+	{
+		for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())
+			if (u && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && RA3ObjectExtension::hasUpgrade(obj, u))
+				RA3ObjectExtension::giveUpgrade(n, u);
+	}
+	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_TRANSFER_EXPERIENCE) && RA3ObjectExtension::experienceTracker(n))
+	{
+		if (rauProjReplaceOn() && RA3ObjectExtension::experienceTracker(obj))
+			RA3ObjectExtension::experienceTracker(n)->transferExperienceFrom(RA3ObjectExtension::experienceTracker(obj), FALSE);
+		else if (oldVet > LEVEL_REGULAR)
+			RA3ObjectExtension::experienceTracker(n)->setVeterancyLevel(oldVet, FALSE);
+	}
+	if (rauProjReplaceOn() && d->m_weapon != nullptr && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf() && oldHealthRatio < 0.999f)
+		if (BodyModuleInterface *nb = n->getBodyModule())
+			nb->internalChangeHealth(nb->getMaxHealth() * oldHealthRatio - nb->getHealth());
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s: becomes %s (id %u)\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+			tt->getName().str(), (unsigned)n->getID());
+	// (rules 4, e22_reach; the coordinator 11-15) a yard packing up: what its queue holds (in the making, or ready to be put down)
+	// given back first, as when it is sold (RA3StructureSellUpdate: cancelAll); before, it went with the yard (ai2: a ready,
+	// paid refinery, 2000, when the AI packed its yard under fire: e21p). The original gives it back at the trigger (7DB8D0 ->
+	// 6DA9A0), and so does RA3ReplaceSelfSpecialAbility: nothing is left here then, but for the old ways. GGC_RA3_PACK_REFUND_OLD=1, or not rules 4: as before
+	{
+		const char *packOld = GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_OLD");
+		const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+		if (!(packOld != nullptr && packOld[0] == '1') && rules4)
+			if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
+				cq->cancelAll();
+	}
+	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0 -> 73B5E0, E1) its attachments with TRANSFER_ON_REPLACE_SELF (the
+	// chrono marker, the vision observer, the kickback helper) told to take the new object. GGC_RA3_ATTACH_FLAGS2_OLD=1: nothing
+	RA3AttachUpdate::ra3TransferOnReplace(obj, n);
+	if (RA3GameLogic *logic = RA3GameLogic::get())
+		logic->noteReplaced(obj->getID(), n->getID());		// (7D8FA0 -> 4EE210)
+	if (obj->getName().isNotEmpty() && TheScriptEngine)
+		RA3Scripts::transferObjectName(obj->getName(), n);
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
+		RA3Scripts::notifyObjectReplaced(obj, n);
+	if (rauProjReplaceOn() && d->m_projectileReplaceOCL != nullptr)
+		RA3ObjectCreationList::create(d->m_projectileReplaceOCL, obj, nullptr);
+	if (last)
+		TheGameLogic->destroyObject(obj);
+	const UnsignedInt unpackFrames = ra3ReplaceUnpackFramesOf(d);
+	if (structure || hasUnitUnpack)
+	{
+		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(n))
+		{
+			unpack->begin(nullptr, unpackFrames, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, RP11 12: GGC_RA3_UNPACK_FULLHP_ALL_OLD)
+			if (unpackFrames > 0)
+				unpack->ra3NoteStatusCleared();	// (7D8FA0, E1)
+		}
+		else
+			RA3StructureUnpackUpdate::complete(n, nullptr);
+	}
+	else
+	{
+		// (a unit: as if built; held while it "unpacks": the MCV out of its construction yard)
+		for (BehaviorModule **m = n->getBehaviorModules(); *m; ++m)
+			if (CreateModuleInterface *create = (*m)->getCreate())
+				create->onBuildComplete();
+		if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK) && unpackFrames > 0)
+		{
+			// OpenCNC (rules 4, result-A package 3 A; R40A-5 / R41B-3: pa30.c 7D8FA0, E1; ReplaceOptions bit 5 0x20 by the game's
+			// name table BDEC84-BDECB4, E2) the original's new object is TEMPORARILY_BUSY (8) for the unpack time, not HELD:
+			// frozen here (ra3StartFreeze, type 8's: its AI not updated, a command given meanwhile kept and run at the
+			// end; the MCV out of its construction yard, 30 frames). One without an AI, which no data becomes, is held.
+			// GGC_RA3_REPLACE_BUSY_OLD=1: HELD, as before
+			if (replaceBusyOn() && n->getAI() != nullptr)
+				RA3AIUpdateInterface::fromAI(n->getAI())->ra3StartFreeze(TheGameLogic->getFrame() + unpackFrames);
+			else
+				n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + unpackFrames);
+		}
+	}
+	// OpenCNC (rules 4, MC-1, R41A-17 + Route 1 R1-1 REPLACE_UNPACK_TRUNC; pa30.c 7D8FA0, E1 + E2: NewObjectUnpackTime > 0 sets timed
+	// model condition 201 for truncated frames and clears status 2 UNDER_CONSTRUCTION). GGC_RA3_REPLACE_UNPACK201_OLD=1: none
+	if (replaceUnpack201On() && unpackFrames > 0)
+	{
+		RA3WeaponStatuses::setTimedCondition(n, MODELCONDITION_UNPACKING, TheGameLogic->getFrame() + unpackFrames);
+		if (replaceUnpackTruncOn() && RA3StructureUnpackUpdate::of(n) == nullptr)
+		{
+			n->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+			RA3WeaponStatuses::set(n, "UNDER_CONSTRUCTION", FALSE);
+		}
+	}
+}
+
 // ---- the switches and helpers only these bodies ask
 // (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
 static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }

@@ -3582,6 +3582,26 @@ void setBuildingState(const Object *obj, const char *condition, UnsignedInt fram
 		state().buildingStates[obj->getID()][toLowerStr(condition)] = frames != 0 ? TheGameLogic->getFrame() + frames : 0;
 }
 
+void takeOverMarks(const Object *was, const Object *now)
+{
+	static const char *const SPIES[] = { "infiltrated_disable", "infiltrated_radar_freeze", "infiltrated_steal_money", "infiltrated_vision", "infiltrated_energy",
+		"infiltrated_reset", "infiltrated_vision_units" };
+	if (!hasRA3Scripts() || was == nullptr || now == nullptr)
+		return;
+	RA3Tutorial::replaceObjectiveObject(was->getID(), now->getID());
+	auto &states = state().buildingStates;
+	const auto had = states.find(was->getID());
+	if (had == states.end())
+		return;
+	const std::map<std::string, UnsignedInt> marks = had->second;
+	for (const char *name : SPIES)
+	{
+		const auto mark = marks.find(name);
+		if (mark != marks.end() && (mark->second == 0 || mark->second > TheGameLogic->getFrame()))
+			states[now->getID()][name] = mark->second;
+	}
+}
+
 void clearBuildingStates(const Object *obj)
 {
 	if (obj)

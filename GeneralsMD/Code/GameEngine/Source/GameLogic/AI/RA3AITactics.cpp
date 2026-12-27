@@ -338,12 +338,33 @@ Coord3D RA3AIPlayer::slotPlace( const TargetSlot &slot ) const
 	return o != nullptr ? *o->getPosition() : slot.at;
 }
 
+/// (89C530) its target is the beacon of the order he was given
+Bool RA3AIPlayer::slotIsBeacon( const TargetSlot &slot ) const
+{
+	const RA3AI::StateDef *state = slot.state >= 0 ? m_personality->strategicStates[slot.state] : nullptr;
+	return state != nullptr && slot.heuristic < static_cast<Int>(state->targets.size()) && state->targets[slot.heuristic].def->kind == RA3AI::T_BEACON;
+}
+
+/// (8A0940; 89C530, 89D1C0) the beacon is taken away: those who were at it have lost their target
+void RA3AIPlayer::loseBeaconSlots()
+{
+	for (TargetSlot &slot : m_slots)
+		if (slot.valid && slotIsBeacon(slot))
+		{
+			slot.valid = FALSE;
+			slot.object = INVALID_ID;
+		}
+}
+
 /// (8A87D0) an enemy's thing (and what it is inside) that it does not see any more, or whose statuses are not the heuristic's any more, is no target
 Bool RA3AIPlayer::slotHolds( const TargetSlot &slot ) const
 {
 	const Object *o = slot.object != INVALID_ID ? TheGameLogic->findObjectByID(slot.object) : nullptr;
 	if (o == nullptr)
 		return TRUE;		// (slotLost's matter)
+	// (89C530: the target is the beacon, a human ally's, and not what it stands on) GGC_RA3_COOP_BEACON_SLOT_OLD=1: that must be seen
+	if (slotIsBeacon(slot) && stepIsNew(GGC_LOGIC_ENV("GGC_RA3_COOP_BEACON_SLOT_OLD")))
+		return TRUE;
 	// (718650 with 1) GGC_RA3_AI_SLOT_SEEN_OLD=1: hidden (7185B0) or not, whatever it is disguised as
 	const Bool seen = stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_SLOT_SEEN_OLD"));
 	const auto lost = [this, seen]( const Object *it ) { return isEnemyOf(m_player, it) &&

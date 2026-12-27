@@ -57,10 +57,19 @@ void RA3InvisibilityBroadcastUpdateModuleData::buildFieldParse(MultiIniFieldPars
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (C2A390's slot 8: 6EAA50, what CDBC90 holds; nothing writes it, so 0: no kind of disabling; 4F8792, E2) the module does not run while its object is disabled
+/// in any way, HELD too. GGC_RA3_INVIS_FIELD_MASK_OLD=1: it runs under all of them and gives nothing but under HELD (6EAA50 read the wrong way round)
+static Bool standsStill()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INVIS_FIELD_MASK_OLD"));
+}
+
 RA3InvisibilityBroadcastUpdate::RA3InvisibilityBroadcastUpdate( Thing *thing, const ModuleData *moduleData )
 	: UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	// (6F24B0, E2) for the first time one UpdatePeriod after it is made
+	const RA3InvisibilityBroadcastUpdateModuleData *d = getRA3InvisibilityBroadcastUpdateModuleData();
+	setWakeFrame(getObject(), standsStill() && d->m_period > 0 ? UPDATE_SLEEP(d->m_period) : UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -73,7 +82,7 @@ RA3InvisibilityBroadcastUpdate::~RA3InvisibilityBroadcastUpdate()
 /// another is left.) GGC_RA3_INVIS_FIELD_HELD_OLD=1: it stands still under all of them
 static Bool goesOnHeld()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INVIS_FIELD_HELD_OLD"));
+	return !standsStill() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INVIS_FIELD_HELD_OLD"));
 }
 
 DisabledMaskType RA3InvisibilityBroadcastUpdate::getDisabledTypesToProcess() const

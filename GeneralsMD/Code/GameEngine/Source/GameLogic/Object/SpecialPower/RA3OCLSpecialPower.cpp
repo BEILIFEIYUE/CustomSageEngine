@@ -234,6 +234,13 @@ const RA3ObjectCreationList *RA3OCLSpecialPower::findOCL() const
 void RA3OCLSpecialPower::doSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions )
 {
 	const RA3OCLSpecialPowerModuleData *modData = getRA3OCLSpecialPowerModuleData();
+	if( modData->m_createLoc != RA3_OCL_CREATE_AT_EDGE_ALONG_PATH_LINE && ownSteps() )
+	{
+		// (709EB0, E1) used at each of them. (The data's only power with two, the satellite sweep's, is made along the line)
+		for( Int i = 0; points != nullptr && i < count; ++i )
+			doSpecialPowerAtLocation( &points[i], INVALID_ANGLE, commandOptions );
+		return;
+	}
 	if( modData->m_createLoc != RA3_OCL_CREATE_AT_EDGE_ALONG_PATH_LINE || !ra3PathLineOn() )
 	{
 		RA3SpecialPowerModule::doSpecialPowerAtPoints( points, count, commandOptions );

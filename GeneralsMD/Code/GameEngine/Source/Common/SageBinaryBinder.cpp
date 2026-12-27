@@ -1362,6 +1362,8 @@ void bindToggleStateLine(const std::string &line, RA3ToggleAbilityUpdateModuleDa
 				st.activeGeometries.push_back(AsciiString(token + 9));
 			else if (_stricmp(token, "WAKE:LOSEHEALTH") == 0)
 				st.ra3WakeLoseHealth = TRUE;
+			else if (_stricmp(token, "WAKE:SPIDERHOLE") == 0)
+				st.ra3WakeSpiderHole = TRUE;
 			else if (_strnicmp(token, "LOCOMOTOR:", 10) == 0)
 			{
 				const std::string setName = std::string("SET_") + (token + 10);
@@ -2816,7 +2818,7 @@ void bindPart5AndCrateData(const Sage::BinaryPart5AndCrateSpec &src, const std::
 			e.resetTimerWhenBlocked = tr.resetTimer ? TRUE : FALSE;
 			if (!tr.voice.empty()) e.voiceName = tr.voice.c_str();
 			if (!tr.sound.empty()) e.soundName = tr.sound.c_str();
-			if (!tr.sourceFilter.empty()) e.sourceFilter.parseString(tr.sourceFilter.c_str());
+			if (!tr.sourceFilter.empty() && tr.sourceFilter != "ALL") e.sourceFilter.parseString(tr.sourceFilter.c_str());	// (ALL: it has none)
 			d->m_triggers.push_back(std::move(e));
 		}
 		break;
@@ -3271,6 +3273,9 @@ void bindRA3PowerDroneIntelData(const Sage::BinaryRA3PowerDroneIntelSpec &src, M
 		d->m_ra3AntiCategory = src.ra3AntiCategory;
 		if (src.hasRA3RefreshSeconds) d->m_ra3RefreshSeconds = SageBinaryBinder::iniQuantizeNum(src.ra3RefreshSeconds);
 		d->m_ra3ShowDebugCircle = src.ra3ShowDebugCircle ? TRUE : FALSE;
+		d->m_startsActive = src.auraStartsActive ? TRUE : FALSE;
+		if (!src.auraStartsActive)
+			bindRA3UpgradeMuxData(src.auraMux, d->m_upgradeMuxData);
 		break;
 	}
 	case Sage::BinaryRA3PowerDroneIntelSpec::PDI_GATHER_EJECT:
@@ -3510,6 +3515,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		d->m_ra3BounceFrames = src.ra3BounceFrames;
 		d->m_ra3BounceAmount = SageBinaryBinder::iniQuantizeNum(src.ra3BounceAmount);
 		if (!src.ra3SourceId.empty()) d->m_ra3SourceId = src.ra3SourceId.c_str();
+		if (!src.attachBone.empty()) d->m_rauAttachBone = src.attachBone.c_str();
 		if (!src.ra3ParentOwnerAttachEva.empty()) d->m_ra3ParentOwnerAttachEva = src.ra3ParentOwnerAttachEva.c_str();
 		if (!src.ra3ParentAllyAttachEva.empty()) d->m_ra3ParentAllyAttachEva = src.ra3ParentAllyAttachEva.c_str();
 		if (!src.ra3ParentEnemyAttachEva.empty()) d->m_ra3ParentEnemyAttachEva = src.ra3ParentEnemyAttachEva.c_str();
@@ -3579,6 +3585,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		if (!src.secondWeaponName.empty() && TheWeaponStore) d->m_softLandingWeapon = TheWeaponStore->findWeaponTemplate(AsciiString(src.secondWeaponName.c_str()));
 		d->m_shakeIntensity = SageBinaryBinder::iniQuantizeNum(src.shakeIntensity);
 		if (src.hasShakeRadius) d->m_shakeRadius = SageBinaryBinder::iniQuantizeNum(src.shakeRadius);
+		if (src.hasRotationSpeed) d->m_rotationSpeed = SageBinaryBinder::iniQuantizeNum(src.rotationSpeed);
 		for (const auto &msf : src.modelStateFilters)
 		{
 			const Int bit = ModelConditionFlags::getSingleBitFromName(msf.first.c_str());

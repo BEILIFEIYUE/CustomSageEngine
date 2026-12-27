@@ -109,6 +109,8 @@ private:
 	Player *m_players[MAX_PLAYER_COUNT];
 	Int m_playerCount;							///< (its +188)
 	Int m_localSlotNum;
+	/// (558570, 5585C0, E1) nobody where he has no place: in the campaign and the lessons nobody is counted
+	Player *localOne() const { return m_localSlotNum >= 0 && m_localSlotNum < MAX_PLAYER_COUNT ? m_players[m_localSlotNum] : nullptr; }
 	UnsignedInt m_endFrame;
 	Bool m_isDefeated[MAX_PLAYER_COUNT];
 	Bool m_isVictorious[MAX_PLAYER_COUNT];
@@ -511,7 +513,7 @@ static void sayNoMore()
 	* everybody only */
 void RA3VictoryConditions::endForLocalPlayer(const Player *gone)
 {
-	if (m_isObserver || m_localPlayerDefeated || gone != m_players[m_localSlotNum])
+	if (m_isObserver || m_localPlayerDefeated || gone != localOne())
 		return;
 	m_localPlayerDefeated = true;
 	TheRadar->forceOn(gone->getPlayerIndex(), TRUE);
@@ -637,10 +639,13 @@ Bool RA3VictoryConditions::hasBeenDefeated(Player *player)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (558570, E1)
+/// (558570, E1) in a game of one team nobody has won, a script's word or not. GGC_RA3_ONE_TEAM_WINS_OLD=1: the script's word goes first
 Bool RA3VictoryConditions::isLocalAlliedVictory()
 {
-	return !m_isObserver && hasAchievedVictory(m_players[m_localSlotNum]);
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ONE_TEAM_WINS_OLD");
+	if (ownRulesOn() && !(old != nullptr && old[0] == '1') && localOne() != nullptr && allInOneTeam())
+		return false;
+	return !m_isObserver && hasAchievedVictory(localOne());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -650,7 +655,7 @@ Bool RA3VictoryConditions::isLocalAlliedDefeat()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_CALLS_OLD");
 	if (m_isObserver)
 		return m_singleAllianceRemaining && (m_anyoneDefeated || !ownRulesOn() || (old != nullptr && old[0] == '1'));
-	return hasBeenDefeated(m_players[m_localSlotNum]);
+	return hasBeenDefeated(localOne());
 }
 
 //-------------------------------------------------------------------------------------------------

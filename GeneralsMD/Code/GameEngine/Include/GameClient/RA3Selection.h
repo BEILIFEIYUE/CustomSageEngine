@@ -38,6 +38,9 @@ Bool groupKey( CommandXlatExtension::GroupKey key, Int group );
 /// (A86A00) a MOVE_ONLY; a BRIDGE while the first one selected is the player's own. GGC_RA3_SELECT_BRIDGE_OLD=1: FALSE
 Bool refuses( const Drawable *draw );
 
+/// (A86A00, AB90A0, E1) neither asks for a window. GGC_RA3_SELECT_WINDOW_OLD=1 (and Command & Conquer 3, Kane's Wrath): TRUE
+Bool asksWindows();
+
 /// GGC_RA3_SELECT_ALL_OLD=1 (and Command & Conquer 3, Kane's Wrath): FALSE
 Bool all();
 

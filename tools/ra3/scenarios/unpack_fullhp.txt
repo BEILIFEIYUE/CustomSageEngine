@@ -70,8 +70,10 @@ every 30: report p1 p2 jp yy
 628: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect jp healthpct >= 99.9
 628: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect jp healthpct < 30
 # E. an Allied MCV deployed where it stands
-0: spawn mc me AlliedMCV near start -150 -300 facing 270
-640: mc ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300
+0: spawn mc me AlliedMCV near start -150 -300 facing 315
+# (196_3, 12-26) with a facing, as every order of it is (TargetType LOCATION_AND_ANGLE: 838540, 7178A0), one of 45 + 90 n degrees (544E30, E2), and it faces so already:
+# without one the original turns it to the nearest of them first, a quarter a frame (7D9670)
+640: mc ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300 facing 315
 645: expect mc gone
 645: find yy AlliedConstructionYard near start -150 -300
 645: expect yy status UNDER_CONSTRUCTION

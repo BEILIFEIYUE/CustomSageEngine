@@ -75,13 +75,15 @@ faction: Allies Soviet
 440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b4 distance at 5402.72 1653.99 < 0.2
 # (12-26) the original's 15 (1021 to 1035, then 1036; t39b, 4D84B9, E3) are the ones MADE, in 23-frame volleys, the last at f4766 = 429, not the ones still lying there: a piece lives 10
 # to 30 s, drawn (BaseExplodingObject's LifetimeUpdate), and 10 s more, so the first, of 105, may be gone from 405 on. So: the fourteenth and the fifteenth by their numbers, at the places of
-# the original's 1034 and 1035, the last not made before its volley; and m1's number below
+# the original's 1034 and 1035, the last not made before its volley; and m1's number below (GGC_RA3_SHOCK_WAVE_OLD=1 or GGC_RA3_NUGGET_LAND_OLD=1: other pieces of the barracks, the volleys fall otherwise)
 427: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD name b0 id 1015
 428: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b0 gone
 431: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD name b5 id 1014
-431: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b5 distance at 5405.29 1641.08 < 0.2
+431: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b5 here
+431: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD ifr4new GGC_RA3_SHOCK_WAVE_OLD ifr4new GGC_RA3_NUGGET_LAND_OLD expect b5 distance at 5405.29 1641.08 < 0.2
 431: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD name b0 id 1015
-431: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b0 distance at 5377.10 1678.67 < 0.2
+431: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b0 here
+431: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD ifr4new GGC_RA3_SHOCK_WAVE_OLD ifr4new GGC_RA3_NUGGET_LAND_OLD expect b0 distance at 5377.10 1678.67 < 0.2
 # no Peacekeeper attacked anything but its order's building (the original's: none blocked, R47T3-5): the barracks whole till 377
 376: expect bk health = 1000
 # (E252 12-14, KNOCK_AI_FREEZE: R51-05, 7A9870 E2) the Peacekeepers a shotgun knocks down hold still till they are up: 15 debris by 440

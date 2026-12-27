@@ -69,6 +69,7 @@ public:
 		AsciiString luaEvent;      ///< (R10.10) the scripts' OnGenericEvent on entering it
 		std::vector<AsciiString> ra3WakeSwitchLocoIds; ///< SwitchLocomotorUpdate ModuleIds woken on entering, asleep on leaving
 		Bool ra3WakeLoseHealth = FALSE;   ///< its list names the LoseHealthUpdate
+		Bool ra3WakeSpiderHole = FALSE;   ///< its list names the SpiderHoleUpdate
 		AsciiString ra3AIModule;          ///< (rules 4, E168 12-06, FIRSTMODULE) AIMODULE:<tag>, its AI module (AIUpdateModuleId), empty none
 		std::vector<AsciiString> activeGeometries; ///< Uprising <ActiveGeometry> list (RU1-10: 0x6FEBF0): GEOMETRY:<shapeName>
 	};

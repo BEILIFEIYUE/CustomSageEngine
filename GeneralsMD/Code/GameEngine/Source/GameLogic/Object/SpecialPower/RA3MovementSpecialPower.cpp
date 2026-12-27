@@ -364,6 +364,10 @@ void RA3MovementSpecialPower::ra3Contact( Object *other )
 			return;
 		m_ra3ContactFrame = TheGameLogic->getFrame();
 	}
+	// (7C8940: 6DB500 with 1, E1 + E2) its next look, 7C8870, comes in the next frame, then every tenth of Duration from there: each contact takes one of
+	// the ten looks early, and the ram is over that much sooner. GGC_RA3_RAM_CONTACT_WAKE_OLD=1: the looks as they were
+	if (m_ticks > 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RAM_CONTACT_WAKE_OLD")))
+		setWakeFrame(obj, UPDATE_SLEEP(1));
 	if (m_ra3Fire)
 	{
 		m_ra3Fire = FALSE;
@@ -620,6 +624,25 @@ void RA3MovementSpecialPower::stopMoving()
 		const UnsignedInt until = TheGameLogic->getFrame() + d->m_busyOnExit;
 		obj->setDisabledUntil(DISABLED_PARALYZED, until);
 		RA3WeaponStatuses::setTimedCondition(obj, MODELCONDITION_PACKING_TYPE_1, until);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7C8B60 (E1 + E2: the module's +100 table C3C994, its second entry; 6DD630 calls it for each module as a type new on the object comes): as long as
+/// it dashes (+124), 7B58F0 and it is told to stop. GGC_RA3_DASH_DISABLED_OLD=1: it waits till it is itself again and dashes on
+/*static*/ void RA3MovementSpecialPower::ra3NoteDisabled(Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3MovementSpecialPower");
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		RA3MovementSpecialPower *dash = static_cast<RA3MovementSpecialPower *>(*m);
+		if (dash->m_ticks <= 0 || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DASH_DISABLED_OLD")))
+			continue;
+		dash->stopMoving();
+		if (AIUpdateInterface *ai = obj->getAI())
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	}
 }
 

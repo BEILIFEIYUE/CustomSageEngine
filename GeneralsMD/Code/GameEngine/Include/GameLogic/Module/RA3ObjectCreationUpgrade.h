@@ -25,6 +25,7 @@
 #pragma once
 
 #include "GameLogic/Module/RA3UpgradeModule.h"
+#include "GameLogic/Module/UpdateModule.h"
 
 class Thing;
 class RA3ObjectCreationList;
@@ -53,7 +54,11 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3ObjectCreationUpgrade : public RA3UpgradeModule
+/** (7123A0, C1F9C4, E2) an update and an upgrade in one: the upgrade only sets it going (6DBB00), its update makes the object once the Delay is over, the frame
+	* after at the soonest (78AA80). GGC_RA3_CREATION_UPDATE_OLD=1: it has no update, the upgrade makes it at once */
+class RA3ObjectCreationUpgrade : public UpdateModule,
+                                 public RA3UpgradeMux,
+                                 public RA3UpgradeUndoInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3ObjectCreationUpgrade, "RA3ObjectCreationUpgrade")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3ObjectCreationUpgrade, RA3ObjectCreationUpgradeModuleData)
@@ -62,9 +67,26 @@ public:
 	RA3ObjectCreationUpgrade(Thing *thing, const ModuleData *moduleData);
 	// virtual destructor prototype defined by MemoryPoolObject
 
-	virtual void onDelete() override;
+	virtual UpdateModuleInterface *getUpdate() override { return m_ownUpdate ? this : nullptr; }
+	virtual UpdateSleepTime update() override;
+
+	virtual Bool isPermanent() const override { return mux().m_permanent; }
+	virtual Bool resetUpgrade(const RA3UpgradeMaskType &keyMask) override;
+	virtual void takeBack() override;
+	virtual void undoUpgrade() override;
 
 protected:
 	virtual void upgradeImplementation() override;
-	virtual Bool isSubObjectsUpgrade() override { return FALSE; }
+	virtual void getUpgradeActivationMasks(RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting) const override { mux().getUpgradeActivationMasks(activation, conflicting); }
+	virtual void performUpgradeFX() override { mux().performUpgradeFX(getObject()); }
+	virtual void processUpgradeRemoval() override { mux().muxDataProcessUpgradeRemoval(getObject()); }
+	virtual Bool requiresAllActivationUpgrades() const override { return mux().m_requiresAllTriggers; }
+
+private:
+	const RA3UpgradeMuxData &mux() const { return getRA3ObjectCreationUpgradeModuleData()->m_upgradeMuxData; }
+	void make();
+
+	const Bool m_ownUpdate;
+	Bool m_going = FALSE;		///< (+48)
+	UnsignedInt m_due = 0;	///< (+44)
 };

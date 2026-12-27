@@ -47,6 +47,7 @@
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -229,7 +230,8 @@ void RA3ObjectExtension::giveUpBuilding()
 
 //-------------------------------------------------------------------------------------------------
 /** (7451D0, E1) destroyed: out of what holds it, its power back (6FC720), then each module may clean up. It sees until it is gone, later in
-	* the frame (6FC9D0: unmake). GGC_RA3_DESTROY_ORDER_OLD=1: the modules first, then its sight is taken, its power as it is gone */
+	* the frame (6FC9D0: unmake). GGC_RA3_DESTROY_ORDER_OLD=1: the modules first, then its sight is taken, its power as it is gone. The cells it goes
+	* to and stands on are free at once (69D5F0, 69D610). GGC_RA3_DESTROY_CLAIM_OLD=1: as it is gone */
 void RA3ObjectExtension::destroyed()
 {
 	Object *obj = m_object;
@@ -243,6 +245,11 @@ void RA3ObjectExtension::destroyed()
 	const Bool powerFirst = isNew( GGC_LOGIC_ENV("GGC_RA3_DESTROY_ORDER_OLD") );
 	if (powerFirst && obj->getControllingPlayer())
 		obj->friend_adjustPowerForPlayer( FALSE );
+	if (obj->getAIUpdateInterface() != nullptr && isNew( GGC_LOGIC_ENV("GGC_RA3_DESTROY_CLAIM_OLD") ))
+	{
+		TheAI->pathfinder()->removeGoal( obj );
+		TheAI->pathfinder()->removePos( obj );
+	}
 	for (BehaviorModule **m = obj->m_behaviors; *m; ++m)
 		(*m)->onDelete();
 	if (!powerFirst)
@@ -641,7 +648,8 @@ Bool RA3ObjectExtension::isMobile() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (79ECB0, 7191D0, E1) dead: off the radar, counted no more, its power gone (deadChanged) */
+/** (79ECB0, 7191D0, E1) dead: off the radar, counted no more, its power gone (deadChanged). Not here: 727890 also tells the scripts that the
+	* objects have changed (5571C0, GameLogic+412); Red Alert 3's conditions keep no count here, each is worked out when asked */
 void RA3ObjectExtension::setDead(Bool dead)
 {
 	Object *obj = m_object;
@@ -687,7 +695,10 @@ void RA3ObjectExtension::collide(Object *other, const Coord3D *at, const Coord3D
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (7DF6D0 asks it, E1) over the ground, or over its bridge; over the water where there is some (getSurfaceHeight) */
+/** (7E2A90, E1) over the ground, or over its bridge; over the water where there is some (getSurfaceHeight). 1.12 has the other height as well, over
+	* the ground alone, the sea's bed under a ship (7DF6D0 -> 6FC130 -> 5C6500). Of those who ask that one 7C4790 has it (RA3SlowDeathBehavior); 786C80
+	* and 727E90 come to it only for what flies (its locomotor's AIR: 786CE7, 786F22, E2), 83A470 only for an AIRCRAFT; no data limits a warhead by
+	* it (7146E0, 7262D0, 7BE800). OPEN: a crate on the sea (6E6D30), and one that goes into what is itself aboard something (830760, 830970) */
 Real RA3ObjectExtension::heightAboveSurface() const
 {
 	const Coord3D &at = *m_object->getPosition();
@@ -697,6 +708,17 @@ Real RA3ObjectExtension::heightAboveSurface() const
 //-------------------------------------------------------------------------------------------------
 /** (78E670, E1) at another whole foot: which areas of the map it has left and come into since. Not for a PROJECTILE nor an INERT one. What it
 	* entered or left in an earlier frame is forgotten first; it can be in getMostTriggerAreas at once, and no more are noted */
+void RA3ObjectExtension::takeTriggerAreas( const Object *was, Object *now )
+{
+	if (!isCountedByScripts( was ) || !isCountedByScripts( now ))
+		return;
+	std::copy( std::begin( was->m_triggerInfo ), std::end( was->m_triggerInfo ), std::begin( now->m_triggerInfo ) );
+	now->m_numTriggerAreasActive = was->m_numTriggerAreasActive;
+	now->m_enteredOrExitedFrame = was->m_enteredOrExitedFrame;
+	now->m_iPos = was->m_iPos;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::noteTriggerAreas()
 {
 	Object *obj = m_object;
@@ -783,14 +805,17 @@ void RA3ObjectExtension::fireInHand(Object *target, const Coord3D *at, Bool noRa
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (78EC20, E1) each property only when the map has it: its name, health, level, mood, stance, whether it may be recruited and selected, how near
-	* is near enough, the scripts' flags, how far it sees, its upgrades, then how it is drawn */
+/** (78EC20, E1) each property only when the map has it: its name, health, level, stance, whether it may be recruited and selected, how near is near
+	* enough, the scripts' flags, asleep, how far it sees, its upgrades, then how it is drawn. objectVeterancy, objectAggressiveness and
+	* objectGrantUpgrade are only names in 1.12 (CB07D8, CB07A0, CB0820: nothing refers to them, E2), and no map of its or Uprising's has one: the
+	* other games' */
 void RA3ObjectExtension::applyMapProperties(Dict *properties)
 {
 	Object *obj = m_object;
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 	BodyModuleInterface *body = obj->getBodyModule();
 	Bool has;
+	const Bool others = !Sage::isRedAlert3Family();
 
 	const AsciiString name = properties->getAsciiString( TheKey_objectName, &has );
 	if (has)
@@ -802,10 +827,10 @@ void RA3ObjectExtension::applyMapProperties(Dict *properties)
 	if (has && body)
 		body->setInitialHealth( health );
 	const Int level = properties->getInt( TheKey_objectVeterancy, &has );
-	if (has && obj->m_experienceTracker && obj->m_experienceTracker->isTrainable())
+	if (has && others && obj->m_experienceTracker && obj->m_experienceTracker->isTrainable())
 		obj->m_experienceTracker->setVeterancyLevel( (VeterancyLevel)level );
 	const Int mood = properties->getInt( TheKey_objectAggressiveness, &has );
-	if (has && ai)
+	if (has && others && ai)
 		ai->setAttitude( (AttitudeType)mood );
 	applyMapStance( properties );
 	const Bool recruitable = properties->getBool( TheKey_objectRecruitableAI, &has );
@@ -825,6 +850,12 @@ void RA3ObjectExtension::applyMapProperties(Dict *properties)
 	const Bool enabled = properties->getBool( TheKey_objectEnabled, &has );
 	if (has)
 		setScriptFlag( OBJECT_STATUS_SCRIPT_DISABLED, !enabled );
+	// (722700, E1) it takes no orders and does nothing till a script wakes it: six units of Uprising's campaign, eight of arctic_circle_redux.
+	// GGC_RA3_MAP_SLEEP_OLD=1: not read
+	const Bool asleep = properties->getBool( NAMEKEY( "objectSleeping" ), &has );
+	RA3AIUpdateInterface *const sleeper = has && asleep && ai ? RA3AIUpdateInterface::fromAI( ai ) : nullptr;
+	if (sleeper != nullptr && isNew( GGC_LOGIC_ENV("GGC_RA3_MAP_SLEEP_OLD") ))
+		sleeper->ra3SetAsleep( TRUE );
 	const Bool powered = properties->getBool( TheKey_objectPowered, &has );
 	if (has)
 		setScriptFlag( OBJECT_STATUS_SCRIPT_UNPOWERED, !powered );
@@ -849,7 +880,7 @@ void RA3ObjectExtension::applyMapProperties(Dict *properties)
 	if (has)
 		obj->m_shroudClearingRange = (Real)max( clears, 0 );
 
-	has = TRUE;
+	has = others;
 	for (Int i = 0; has; ++i)
 	{
 		AsciiString key;

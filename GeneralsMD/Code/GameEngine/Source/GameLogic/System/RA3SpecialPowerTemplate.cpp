@@ -242,19 +242,15 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 		{
 			if (!testBitInWords(badMc, e->value))
 				continue;
-			const char *mcName = (strcmp(e->name, "STRUCTURE_UNPACKING") == 0) ? "UNPACKING" : e->name;
-			if (ModelConditionFlags::getSingleBitFromName(mcName) >= 0)
-				m_disallowedTargetModelStates.push_back(AsciiString(mcName));
+			// (STRUCTURE_UNPACKING, 12, is a state of its own: 758F70. No data has it here)
+			if (ModelConditionFlags::getSingleBitFromName(e->name) >= 0)
+				m_disallowedTargetModelStates.push_back(AsciiString(e->name));
 		}
 	}
 
-	m_requiredTargetStatus.clear();
-	m_disallowedTargetStatus.clear();
-	if (targetNeedsObjectStatus())
-	{
-		collectStatusNamesFromToken(t, "RequiredTargetObjectStatus", m_requiredTargetStatus);
-		collectStatusNamesFromToken(t, "DisallowedTargetObjectStatus", m_disallowedTargetStatus);
-	}
+	// (6EC6D0 asks its flag TARGET_NEEDS_OBJECT_STATUS, 795680 does not)
+	collectStatusNamesFromToken(t, "RequiredTargetObjectStatus", m_requiredTargetStatus);
+	collectStatusNamesFromToken(t, "DisallowedTargetObjectStatus", m_disallowedTargetStatus);
 
 	m_maxCastRange = t.getFloat("MaxCastRange", 1000000.0f);
 	m_minCastRange = t.getFloat("MinCastRange", 0.0f);
@@ -299,8 +295,8 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 	}
 
 	// Inline value ObjectFilter & ForbiddenObjectFilter (eliminates heap leak and string round-trip)
+	// (its flag NEEDS_OBJECT_FILTER is asked where the filter is, getRA3ObjectFilter: the Chronosphere's and the rift's powers have the one without the other)
 	m_objectFilter.clear();
-	if (needsObjectFilter())
 	{
 		const Sage::TokenObject ofTok = t.object("ObjectFilter");
 		if (ofTok.valid())
@@ -431,8 +427,13 @@ Bool RA3SpecialPowerTemplate::ra3UserAllows(const Object *user) const
 /// (6EC6D0, with flag 11) all of the RequiredTargetObjectStatus (+172, 6DEE80), none of the DisallowedTargetObjectStatus (+200)
 Bool RA3SpecialPowerTemplate::ra3TargetAllows(const Object *target) const
 {
-	if (target == nullptr || !TheGlobalData  || !TheGlobalData->m_ra3Only  ||
-	    ra3ConditionsOld()  || !targetNeedsObjectStatus())
+	return !targetNeedsObjectStatus() || ra3StatusesAllow(target);
+}
+
+/// (6DEE80, and 795680 with C20728) the same without the flag
+Bool RA3SpecialPowerTemplate::ra3StatusesAllow(const Object *target) const
+{
+	if (target == nullptr || !TheGlobalData  || !TheGlobalData->m_ra3Only  || ra3ConditionsOld())
 		return TRUE;
 	for (size_t i = 0; i < m_requiredTargetStatus.size(); ++i)
 		if (!RA3WeaponStatuses::isOn(target, m_requiredTargetStatus[i].str()))
@@ -443,9 +444,14 @@ Bool RA3SpecialPowerTemplate::ra3TargetAllows(const Object *target) const
 	return TRUE;
 }
 
+/// (795680, E1) its filter (+312), its statuses (+172, +200), its model states (+112), none of its flags. GGC_RA3_AFFECTS_FILTER_OLD=1: a filter without the
+/// flag NEEDS_OBJECT_FILTER and statuses without TARGET_NEEDS_OBJECT_STATUS were left out: the Chronosphere and the rift took everything in their circle
 Bool RA3SpecialPowerTemplate::ra3Affects(const Object *target, const Object *user) const
 {
-	if (!ra3TargetAllows(target) || (m_objectFilter.isSet() && !m_objectFilter.matches(target, user)))
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AFFECTS_FILTER_OLD");
+	const Bool whatever = !(old != nullptr && old[0] == '1');
+	if (!(whatever ? ra3StatusesAllow(target) : ra3TargetAllows(target)) ||
+		((whatever || needsObjectFilter()) && m_objectFilter.isSet() && !m_objectFilter.matches(target, user)))
 		return FALSE;
 	if (const Drawable *look = target->getDrawable())
 		for (const AsciiString &state : m_disallowedTargetModelStates)

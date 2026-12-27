@@ -194,11 +194,16 @@ void RA3SuckUpObjectsUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool ra3SuckStepsOn();
+
 RA3SuckUpObjectsUpdate::RA3SuckUpObjectsUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
 	const RA3SuckUpObjectsUpdateModuleData *d = getRA3SuckUpObjectsUpdateModuleData();
 	m_start = TheGameLogic->getFrame() + d->m_initialDelay;
 	m_end = m_start + d->m_duration;
+	// (711190: +56 is this frame; 7D7450: Duration cut to whole seconds, counted from there, E1 + E2) it takes for InitialDelay less than Duration
+	if (ra3SuckStepsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SUCK_WINDOW_OLD")))
+		m_end = TheGameLogic->getFrame() + d->m_duration / LOGICFRAMES_PER_SECOND * LOGICFRAMES_PER_SECOND;
 	setWakeFrame(getObject(), d->m_initialDelay ? UPDATE_SLEEP(d->m_initialDelay) : UPDATE_SLEEP_NONE);
 }
 
@@ -305,7 +310,9 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::liftStep()
 	Object *obj = getObject();
 	if (TheGameLogic->getFrame() < m_end)
 	{
-		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_CENTER_2D);
+		// (7D753A: the nearest first)
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_CENTER_2D, nullptr,
+			RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SUCK_WINDOW_OLD")) ? ITER_SORTED_NEAR_TO_FAR : ITER_FASTEST);
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *close = iter->first(); close != nullptr; close = iter->next())
 			if (close != obj && !close->isEffectivelyDead() && close->isOffMap() == obj->isOffMap() && d->m_filter.matches(close, obj) &&

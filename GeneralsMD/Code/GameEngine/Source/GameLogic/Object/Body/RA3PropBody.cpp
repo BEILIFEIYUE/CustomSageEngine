@@ -143,7 +143,7 @@ Real RA3PropBody::estimateDamage(DamageInfoInput &damageInfo) const
 
 //-------------------------------------------------------------------------------------------------
 /** (7A32D0, E1) a kill, and only that, makes it die (79ECB0): no health lost by degrees, no module told, no effect, nobody's
-	* score */
+	* score. Nor can it be made indestructible (C24238's 38: 5B8550). GGC_RA3_PROP_KILL_ALWAYS_OLD=1: it can */
 void RA3PropBody::attemptDamage(DamageInfo *damageInfo)
 {
 	const Object *me = getObject();
@@ -157,7 +157,8 @@ void RA3PropBody::attemptDamage(DamageInfo *damageInfo)
 	damageInfo->out.m_actualDamageDealt = 0.0f;
 	damageInfo->out.m_actualDamageClipped = 0.0f;
 	damageInfo->out.m_noEffect = !damageInfo->in.m_kill;
-	if (!damageInfo->in.m_kill || m_indestructible || me->isEffectivelyDead())
+	const Bool spared = m_indestructible && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_KILL_ALWAYS_OLD"));
+	if (!damageInfo->in.m_kill || spared || me->isEffectivelyDead())
 		return;
 	internalChangeHealth(-m_currentHealth);	// (ours: the engine asks a body whether it is dead)
 	getObject()->onDie(damageInfo);

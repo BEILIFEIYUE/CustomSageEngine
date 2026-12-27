@@ -506,6 +506,8 @@ public:
 	/// 6AFAE0: can obj get to an object, whose own cells it may not stand on. 6AF3A0's codes, and 3 from one of those cells. (One that takes obj in is
 	/// asked for the place where, its contain's +324, 6E88A0: its own place, as here; a SHIP's the shore's, and none takes others in)
 	Int ra3ObjectFindChain( const Object *obj, const Object *target, ObjectID ignore = INVALID_ID ) const;
+	/// 6AFAE0 with the surfaces the asker gives, no player's; portals: asked for a unit (6AFF90), not for its kind (6B0000)
+	Int ra3ObjectSurfacesCode( UnsignedInt surfaces, const Coord3D &from, const Object *target, ObjectID ignore, Bool portals ) const;
 	/// 6AFFC0: that, then 68B050
 	Bool ra3ObjectReach( const Object *obj, const Object *target, ObjectID ignore = INVALID_ID ) const
 		{ return ra3FindChainReached( ra3ObjectFindChain( obj, target, ignore ), obj ); }
@@ -701,6 +703,8 @@ protected:
 	/// (GZ2) 6AF3A0's part after the object's tests (the same code; ra3PointFindChain's rest)
 	Int ra3ReachSurfaces( const Object *obj, const PathfindLocoProps *locoSet, LocomotorSurfaceTypeMask &surfaces, UnsignedInt &mask,
 		Int &cls, Bool &human ) const;		///< its first part: what obj goes on; not 0: the answer already
+	Int ra3ObjectFindChainCore( const Coord3D &from, const Object *target, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt mask, Int cls,
+		Bool human, Bool portals ) const;		///< 6AFAE0's part after the object's tests
 	Int ra3PointFindChainCore( const Coord3D &from, const Coord3D &to, ObjectID ignore, Int *detail, LocomotorSurfaceTypeMask surfaces,
 		UnsignedInt mask, Int cls, Bool human, Bool forObject = FALSE ) const;	///< forObject FALSE: asked for no object, the portals do not count
 

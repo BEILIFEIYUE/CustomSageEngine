@@ -1693,6 +1693,20 @@ Int RA3Pathfinder::ra3SurfacesCode( UnsignedInt surfaces, const Coord3D &from, c
 	return ra3PointFindChainCore( from, to, ignore, nullptr, ours, surfaces, cls, FALSE );
 }
 
+Int RA3Pathfinder::ra3ObjectSurfacesCode( UnsignedInt surfaces, const Coord3D &from, const Object *target, ObjectID ignore, Bool portals ) const
+{
+	if (m_ra3Cells.empty() || !m_ra3ZoneBuilt)
+		return 6;
+	if ((surfaces & 0x8Fu) == 0)
+		return 2;
+	const Int cls = ra3ZoneClassMask( surfaces );
+	if (cls == -1)
+		return 5;
+	const LocomotorSurfaceTypeMask ours = ((surfaces & 1u) != 0 ? LOCOMOTORSURFACE_GROUND : 0) | ((surfaces & 0x82u) != 0 ? LOCOMOTORSURFACE_WATER : 0) |
+		((surfaces & 4u) != 0 ? LOCOMOTORSURFACE_CLIFF : 0) | ((surfaces & 8u) != 0 ? LOCOMOTORSURFACE_AIR : 0);
+	return ra3ObjectFindChainCore( from, target, ignore, ours, surfaces, cls, FALSE, portals );
+}
+
 Bool RA3Pathfinder::ra3SurfacesReach( UnsignedInt surfaces, const Coord3D &from, const Coord3D &to, ObjectID ignore ) const
 {
 	switch (ra3SurfacesCode( surfaces, from, to, ignore ))
@@ -2653,8 +2667,6 @@ Bool RA3Pathfinder::ra3ObjectReachOn()
 	return ra3Rules4Game() && !Sage::tiberiumGame() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_OBJECT_REACH_OLD") );
 }
 
-/** Four lines from the target's middle out past its circle, to the corners: the first cell of each that is not the target's is one
-	* to get to it from (6ACA30, 68D520: a line that finds none keeps the last one's) */
 Int RA3Pathfinder::ra3ObjectFindChain( const Object *obj, const Object *target, ObjectID ignore ) const
 {
 	if (m_ra3Cells.empty() || !m_ra3ZoneBuilt)
@@ -2669,8 +2681,14 @@ Int RA3Pathfinder::ra3ObjectFindChain( const Object *obj, const Object *target, 
 	Bool human = FALSE;
 	if (const Int code = ra3ReachSurfaces( obj, nullptr, surfaces, mask, cls, human ))
 		return code;
+	return ra3ObjectFindChainCore( *obj->getPosition(), target, ignore, surfaces, mask, cls, human, TRUE );
+}
 
-	const Coord3D from = *obj->getPosition();
+/** Four lines from the target's middle out past its circle, to the corners: the first cell of each that is not the target's is one
+	* to get to it from (6ACA30, 68D520: a line that finds none keeps the last one's) */
+Int RA3Pathfinder::ra3ObjectFindChainCore( const Coord3D &from, const Object *target, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt mask,
+	Int cls, Bool human, Bool portals ) const
+{
 	Coord3D to = *target->getPosition();
 	const Int fromLayer = ra3LayersActive() ? ra3PointLayer( from ) : 1, toLayer = ra3LayersActive() ? ra3PointLayer( to ) : 1;
 	if (ra3G20GateC( ra3CellL( fromLayer, (Int)(from.x * 0.05f), (Int)(from.y * 0.05f) ), ignore, surfaces, mask ) != 0)
@@ -2692,7 +2710,7 @@ Int RA3Pathfinder::ra3ObjectFindChain( const Object *obj, const Object *target, 
 			goal = nearestCell( to, toLayer );
 		}
 		if (goal->type != 4)
-			return ra3PointFindChain( obj, from, to, nullptr, ignore );
+			return ra3PointFindChainCore( from, to, ignore, nullptr, surfaces, mask, cls, human, portals );
 	}
 	const ObjectID owner = goal->owner;
 	if (start->type == 4 && start->owner == owner)
@@ -2717,7 +2735,7 @@ Int RA3Pathfinder::ra3ObjectFindChain( const Object *obj, const Object *target, 
 				break;
 			}
 		}
-		if (zone != -1 && (joined( zone ) == startZone || ra3PortalsJoin( startZone, joined( zone ), cls, human )))		// (6ACA30)
+		if (zone != -1 && (joined( zone ) == startZone || (portals && ra3PortalsJoin( startZone, joined( zone ), cls, human ))))		// (6ACA30)
 			return 0;
 	}
 	return 1;

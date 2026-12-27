@@ -62,6 +62,7 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 	// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5 / R45C-6; 6F35F0 / 6F36D0 / 6F3820 / 6F3890 E1 + E2;
 	// claude_docs/pkg9_1205.md) GGC_RA3_LOSEHEALTH_TICK_OLD unset: asleep from birth; its toggle state's Module list wakes it the

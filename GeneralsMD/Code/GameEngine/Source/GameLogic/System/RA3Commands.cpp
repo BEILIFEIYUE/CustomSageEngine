@@ -42,6 +42,8 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
+#include "GameLogic/Module/RA3AddToLiftSpecialPower.h"
+#include "GameLogic/Module/RA3AddToLureSpecialPower.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
@@ -468,6 +470,10 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					why = !sp ? "no such power" : "it has not got it";
 				else if (RA3StoreObjectsSpecialPower *storeSp = dynamic_cast<RA3StoreObjectsSpecialPower *>(spm))
 					storeSp->ra3Refund();
+				else if (RA3AddToLiftSpecialPower *lift = RA3AddToLiftSpecialPower::ownSteps() ? dynamic_cast<RA3AddToLiftSpecialPower *>(spm) : nullptr)
+					lift->giveUp();		// (Uprising's 7F8880)
+				else if (RA3AddToLureSpecialPower *lure = RA3AddToLiftSpecialPower::ownSteps() ? dynamic_cast<RA3AddToLureSpecialPower *>(spm) : nullptr)
+					lure->giveUp();
 				break;
 			}
 			Coord3D at = msg->getArgument(3)->location;

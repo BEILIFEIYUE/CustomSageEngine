@@ -52,5 +52,6 @@ public:
 protected:
 	void setOverride(const AsciiString &commandSet);
 	virtual void upgradeImplementation() override;
+	virtual Bool undoneOnlyIfDone() const override { return RA3UpgradeMuxData::ownTakeBack(); }
 	virtual Bool isSubObjectsUpgrade() override { return FALSE; }
 };

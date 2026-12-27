@@ -45,6 +45,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"
 
@@ -57,6 +58,15 @@ const Real LANDED_HEIGHT = 0.0001f;	// (7C4E40)
 Bool isNew(const char *old) { return RA3ObjectExtension::isNew(old); }
 Bool landsAtRest() { return isNew(GGC_LOGIC_ENV("GGC_RA3_FLUNG_LAND_OLD")); }
 Bool fadesWhenAwake() { return isNew(GGC_LOGIC_ENV("GGC_RA3_FADE_WAKE_OLD")); }
+/// GGC_RA3_DEATH_STEPS_OLD=1: all sounds of a phase, the height over the water where it is thrown, the fade's time whatever the detail
+Bool stepsOf112() { return isNew(GGC_LOGIC_ENV("GGC_RA3_DEATH_STEPS_OLD")); }
+
+/// (7DF6D0, 6FC130, 5C6500, E1) over the ground, the sea's bed too, or over its bridge
+Real heightOverGround(const Object *obj)
+{
+	const Coord3D *at = obj->getPosition();
+	return at->z - TheTerrainLogic->getLayerHeight(at->x, at->y, obj->getLayer());
+}
 
 void parseRA3SlowDeathFX(INI *ini, void *instance, void *, const void *)
 {
@@ -248,7 +258,9 @@ void RA3SlowDeathBehavior::beginSlowDeath(const DamageInfo *)
 
 	// frames from now, all of them
 	const Bool cut = ra3SlowDeathTruncOn();
-	const UnsignedInt fadeDelay = cut && d->m_fadeDelayR4 != UINT_MAX ? d->m_fadeDelayR4 : d->m_fadeDelay;
+	UnsignedInt fadeDelay = cut && d->m_fadeDelayR4 != UINT_MAX ? d->m_fadeDelayR4 : d->m_fadeDelay;
+	if (scale != 1.0f && stepsOf112())
+		fadeDelay = scale * fadeDelay;
 	if (obj->isKindOf(KINDOF_HULK) && TheGameLogic->getHulkMaxLifetimeOverride() != -1)
 	{
 		m_sinkFrame = 1;
@@ -275,7 +287,7 @@ void RA3SlowDeathBehavior::beginSlowDeath(const DamageInfo *)
 		}
 		if (obj->getPhysics())
 		{
-			if (obj->getHeightAboveTerrain() < 1.0f)
+			if ((stepsOf112() ? heightOverGround(obj) : obj->getHeightAboveTerrain()) < 1.0f)
 			{
 				Coord3D up = *obj->getPosition();
 				up.z += 1.0f;
@@ -317,7 +329,8 @@ template <class List> static Int anyOf(const List &list)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6E51D0, 705220, 7A2A90, 6E5260, E1) a phase: one of its effects, one of its object lists, one of its weapons, its sounds */
+/** (6E51D0, 705220, 7A2A90, 6E5260, E1) a phase: one of its effects, one of its object lists, one of its weapons, one of its sounds ("NoSound" is
+	* none) */
 void RA3SlowDeathBehavior::doPhaseStuff(SlowDeathPhaseType sdphase)
 {
 	const RA3SlowDeathBehaviorModuleData *d = getRA3SlowDeathBehaviorModuleData();
@@ -334,8 +347,13 @@ void RA3SlowDeathBehavior::doPhaseStuff(SlowDeathPhaseType sdphase)
 		if (n >= 0 && d->m_weapons[sdphase][n])
 			TheWeaponStore->createAndFireTempWeapon(d->m_weapons[sdphase][n], obj, obj->getPosition());
 	}
-	for (const AsciiString &name : d->m_sounds[sdphase])
+	const std::vector<AsciiString> &sounds = d->m_sounds[sdphase];
+	const Int one = stepsOf112() ? anyOf(sounds) : -1;
+	for (Int i = max(one, 0); i < (one >= 0 ? one + 1 : (Int)sounds.size()); ++i)
 	{
+		const AsciiString &name = sounds[i];
+		if (one >= 0 && name.compareNoCase("NoSound") == 0)
+			break;
 		AudioEventRTS sound(name);
 		if (sdphase == SDPHASE_FINAL)	// (it is gone by then)
 			sound.setPosition(obj->getPosition());
@@ -435,6 +453,8 @@ UpdateSleepTime RA3SlowDeathBehavior::update()
 		m_acceleratedTimeScale = scale;
 		for (UnsignedInt *frame : { &m_sinkFrame, &m_midpointFrame, &m_destructionFrame })
 			*frame = (Real)*frame * scale;
+		if (stepsOf112())		// (it too, 7C4E40)
+			m_fadeStart = (Real)m_fadeStart * scale;
 	}
 
 	const UnsignedInt now = TheGameLogic->getFrame();

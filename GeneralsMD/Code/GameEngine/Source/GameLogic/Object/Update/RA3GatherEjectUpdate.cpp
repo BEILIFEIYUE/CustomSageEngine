@@ -45,6 +45,9 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/Module/RA3LiftObjectUpdate.h"
+#include "GameLogic/RA3Locomotor.h"
+#include "GameLogic/RA3Mover.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "WWMath/DetMath.h"
@@ -171,7 +174,21 @@ Real surfaceUnder(const Coord3D &pos)
 	return TheTerrainLogic->isUnderwater( pos.x, pos.y, &water ) ? water : TheTerrainLogic->getGroundHeight( pos.x, pos.y );
 }
 
-/// (70DFB0, 523A80: 144 to 231) all infantry stops showing as it gets to its place; it flails there
+/** (70DFB0, 523A80, E2: two states, 144 and 231) what infantry stops showing as it gets to its place; it flails there. GGC_RA3_GATHER_POSES_OLD=1: all
+	* from the one to the other */
+static const ModelConditionFlags &posesThatEnd112()
+{
+	static const ModelConditionFlags two = []
+	{
+		ModelConditionFlags flags;
+		flags.set( MODELCONDITION_DYING );
+		flags.set( MODELCONDITION_SPLATTED );
+		return flags;
+	}();
+	return two;
+}
+
+/// 144 to 231
 const ModelConditionFlags &posesThatEnd()
 {
 	static const ModelConditionFlags all = []
@@ -202,10 +219,18 @@ const ModelConditionFlags &posesThatEnd()
 const Real HALF_PI = 1.5707964f;
 } // namespace
 
-/// (Uprising has the module too; its own was not read.) GGC_RA3_GATHER_STEPS_OLD=1: as before
+/// GGC_RA3_GATHER_STEPS_OLD=1: as before. Uprising's eleven functions are the same, byte for byte but for the offsets in an object (E2: 7ED850,
+/// 7EE420, 7D9A50, 7D56C0, 781E30, 7035F0, 7209E0, 720940, 7EDC90, 781A80, 781D00). GGC_RAU_GATHER_STEPS_OLD=1: Uprising's as before
 /*static*/ Bool RA3GatherEjectUpdate::stepsAsOriginal()
 {
-	return Sage::currentGame() == Sage::Game::RedAlert3 && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GATHER_STEPS_OLD") );
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GATHER_STEPS_OLD") ) &&
+		(Sage::currentGame() == Sage::Game::RedAlert3 || RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RAU_GATHER_STEPS_OLD") ));
+}
+
+/// GGC_RA3_GATHER_REST_OLD=1: it takes what is off the map too, a lifter it takes goes on lifting, and what it crushes stands still for its pieces
+static Bool gathersAsOriginal()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GATHER_REST_OLD") );
 }
 
 /// (6F1D90)
@@ -273,6 +298,9 @@ void RA3GatherEjectUpdate::take( Cell &cell, Object *obj )
 	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
 		ai->ra3OnThrown();
 	setBusy( obj, TRUE );
+	if (gathersAsOriginal())
+		if (RA3LiftObjectUpdate *lifts = RA3LiftObjectUpdate::of( obj ))
+			lifts->onDisabledEdge( TRUE );		// (7AE860 -> 6DD630 -> 7DDB50: its modules are told; the AI's freeze tells none)
 	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_NO_COLLISIONS ) );
 	if (obj->getAI() != nullptr)
 		RA3Pathfinder::get()->removeGoal( obj );		// (69D5F0)
@@ -294,6 +322,8 @@ void RA3GatherEjectUpdate::scan()
 	{
 		if (obj == me || obj->isEffectivelyDead() || obj->testStatus( OBJECT_STATUS_MASKED ) || (d->m_filter.isSet() && !d->m_filter.matches( obj, me )) ||
 			RA3WeaponStatuses::isOn( obj, "DO_NOT_PICK_ME" ) || holds( obj ))
+			continue;
+		if (gathersAsOriginal() && obj->isOffMap() != me->isOffMap())		// (BE8FDC: 6DE850)
 			continue;
 		if (Cell *cell = freeCell())
 			take( *cell, obj );
@@ -318,7 +348,7 @@ Coord3D RA3GatherEjectUpdate::placeOf( Cell &cell, Object *obj, const Coord3D &t
 		{
 			ModelConditionFlags flails;
 			flails.set( MODELCONDITION_STUNNED_FLAILING );
-			obj->clearAndSetModelConditionFlags( posesThatEnd(), flails );
+			obj->clearAndSetModelConditionFlags( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GATHER_POSES_OLD") ) ? posesThatEnd112() : posesThatEnd(), flails );
 		}
 	}
 	Coord3D at = { cell.start.x + cell.part * way.x, cell.start.y + cell.part * way.y, cell.start.z + cell.part * way.z };
@@ -364,6 +394,19 @@ void RA3GatherEjectUpdate::letGo( Cell &cell, Object *obj )
 	drop( obj, FALSE );
 }
 
+/// (78D0E0, E1) its locomotor's speed one step nearer to that, no faster than it can go: what its pieces go on with
+static void speedToward( Object *obj, Real desired )
+{
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	const RA3Locomotor *loco = ai != nullptr ? ai->getRA3CurLocomotor() : nullptr;
+	RA3Mover *mover = loco != nullptr ? ai->getRA3Mover() : nullptr;
+	if (mover == nullptr)
+		return;
+	Real speed = mover->getLoco().speed;
+	speed = desired > speed ? std::min( speed + loco->ra3AccelPerStep( obj ), desired ) : desired;
+	mover->getLoco().speed = std::max( 0.0f, std::min( speed, loco->ra3PaceNow( obj ) ) );
+}
+
 /// (7B8C30's first half, E1) infantry counts as killed now and falls to its death; the rest bursts there
 void RA3GatherEjectUpdate::crush( Cell &cell, Object *obj )
 {
@@ -382,6 +425,9 @@ void RA3GatherEjectUpdate::crush( Cell &cell, Object *obj )
 		drop( obj, TRUE );
 		return;
 	}
+	const Real FLUNG = 20.0f;
+	if (gathersAsOriginal())
+		speedToward( obj, FLUNG );
 	setBusy( obj, FALSE );
 	DamageInfo fatal;
 	fatal.in.m_damageType = DAMAGE_UNRESISTABLE;

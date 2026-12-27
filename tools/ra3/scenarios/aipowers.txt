@@ -13,6 +13,7 @@
 # The imploder is used long before t 850 (15.5 % charged again then).
 # (162, 12-26) They still get out of the way: each goes 300 from the bomb (DodgeSafetyDistance 300, 8B8040, E1), half a second after its team saw it. Its team looks some ten frames later
 # than before, so at t 1925 they were only on their way. Asked at t 1960 now, all beyond 250 (the bomb reaches 150), and whole when it has gone off. Run on u29, with every switch at 1 as well.
+# (182, 12-27) Asked at t 1995, just before it goes off, and well outside its reach of 150, not how far of the 300 each has got: 257 to 320 with the seeds 1234 and 1 to 7.
 players: 2
 ai p2: hard
 faction: Allies Soviet
@@ -46,13 +47,13 @@ faction: Allies Soviet
 3700: expect s4 distance near cy 0 700 < 60
 3700: spellbook ability RA3_SpecialPowerTimeBombLvl1 near cy 0 700
 3830: expect s1 alive
-3920: expect s1 distance near cy 0 700 > 250
+3990: expect s1 distance near cy 0 700 > 200
 3830: expect s2 alive
-3920: expect s2 distance near cy 0 700 > 250
+3990: expect s2 distance near cy 0 700 > 200
 3830: expect s3 alive
-3920: expect s3 distance near cy 0 700 > 250
+3990: expect s3 distance near cy 0 700 > 200
 3830: expect s4 alive
-3920: expect s4 distance near cy 0 700 > 250
+3990: expect s4 distance near cy 0 700 > 200
 4030: expect s1 healthpct = 100
 4030: expect s2 healthpct = 100
 4030: expect s3 healthpct = 100

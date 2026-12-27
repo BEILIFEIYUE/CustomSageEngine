@@ -50,9 +50,12 @@ static Bool ra3HitWakeOn()
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
+/// when it is over: in its last frame, with the updates of phase 2 (703F20; C21DC8's +4: 880710, E2), after every AI's, phase 0, has shot: those find
+/// it reacting still. GGC_RA3_HITREACT_PHASE_OLD=1: a frame later
 static UnsignedInt ra3HitDue(UnsignedInt until)
 {
-	return until != 0 && ra3HitWakeOn() ? until + 1 : until;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HITREACT_PHASE_OLD");
+	return until != 0 && ra3HitWakeOn() && old != nullptr && old[0] == '1' ? until + 1 : until;
 }
 
 static Bool ra3HitLog()

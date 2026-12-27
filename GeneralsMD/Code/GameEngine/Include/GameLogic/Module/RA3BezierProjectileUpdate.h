@@ -167,6 +167,7 @@ public:
 
 	// ShieldSphereUpdate / MagneticEffectUpdate / FireWeaponWhenDeadBehavior hooks
 	void ra3Redirect(const Object *victim);
+	void ra3ComesDown(const Coord3D &at);		///< 761920
 	ObjectID getVictimID() const { return m_victimID; }
 	const Coord3D &getRA3Destination() const { return m_flightPathEnd; }
 	ObjectID getRA3StoredTarget() const { return m_ra3StoredTargetID; }
@@ -211,7 +212,7 @@ private:
 	void takeOff(const Object *victim, const Coord3D *place, const Object *launcher, const WeaponTemplate *weapon, Bool toThePlace = FALSE);	///< 7B0040
 	Real speedTo(const Coord3D &to) const;
 	void flyTo(const Coord3D &to);					///< 77B6C0
-	void buildPath(Bool fresh);						///< 760FB0
+	void buildPath(Bool fresh, Bool straight = FALSE);						///< 760FB0
 	void meetDome();											///< 7D0C10
 	UpdateSleepTime flightUpdate();				///< 7D8670
 	void followTarget();

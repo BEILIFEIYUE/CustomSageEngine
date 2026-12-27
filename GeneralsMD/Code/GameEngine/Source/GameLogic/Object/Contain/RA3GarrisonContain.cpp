@@ -437,7 +437,7 @@ void RA3GarrisonContain::recalcApparentControllingPlayer()
 		setOriginalTeam( nullptr );
 	m_hideGarrisonedStateFromNonallies = FALSE;		// (6D67A0)
 	for ( BehaviorModule **module = us->getBehaviorModules(); *module != nullptr; ++module )
-		if ( RA3UpgradeModule *upgrade = dynamic_cast<RA3UpgradeModule *>( *module ) )
+		if ( RA3UpgradeMuxInterface *upgrade = dynamic_cast<RA3UpgradeMuxInterface *>( *module ) )
 			upgrade->takeBack();
 }
 

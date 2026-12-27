@@ -180,6 +180,15 @@ static void sendBack( Object *me, AIUpdateInterface *ai, Object *master, Int ran
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6F5D60, BB5D30, E2: 0x46) frozen (type 1), EMP'd or without power it dies with its master all the same. GGC_RA3_SLAVE_DISABLED_OLD=1: once it is well again
+DisabledMaskType RA3SlavedUpdate::getDisabledTypesToProcess() const
+{
+	if (!Sage::isRedAlert3Family() || Sage::isUprisingData() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_DISABLED_OLD") ))
+		return UpdateModule::getDisabledTypesToProcess();
+	return MAKE_DISABLED_MASK3( RA3ObjectExtension::userParalyzed(), DISABLED_EMP, DISABLED_UNDERPOWERED );
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SlavedUpdate::update()
 {
 	const RA3SlavedUpdateModuleData *d = getRA3SlavedUpdateModuleData();
@@ -198,6 +207,8 @@ UpdateSleepTime RA3SlavedUpdate::update()
 			me->kill();
 		return UPDATE_SLEEP_FOREVER;
 	}
+	if (me->isDisabled())		// (7D6C00 -> 6DEFF0) nothing else meanwhile
+		return UPDATE_SLEEP(LOGICFRAMES_PER_SECOND >> 2);
 	if (!m_registered)
 	{
 		m_registered = TRUE;

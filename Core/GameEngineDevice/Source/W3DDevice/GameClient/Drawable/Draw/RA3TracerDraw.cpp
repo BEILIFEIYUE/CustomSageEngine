@@ -141,10 +141,7 @@ std::string nameOrHash(const Sage::TokenObject &o, const char *field)
 	if (printable)
 		return s;
 	const uint32_t h = o.getU32(field);
-	char b[16] = "";
-	if (h)
-		snprintf(b, sizeof(b), "#%08X", h);
-	return b;
+	return h ? Sage::hashName(h) : std::string();
 }
 
 /// whether a draw module's ObjectStatusValidation lets it draw (RequiredStatus all set, ForbiddenStatus none),

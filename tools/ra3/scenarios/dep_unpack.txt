@@ -22,8 +22,8 @@ timebase: 15
 0: spawn pp3 me JapanPowerPlant near start 1250 -450 facing 270
 0: spawn jb me JapanBarracks near start -700 -300 facing 270
 0: spawn rf me AlliedRefinery near start 700 300 facing 270
-0: spawn ay2 me AlliedConstructionYard near start -150 -300 facing 270
-0: spawn mcv me AlliedMCV near start -150 450 facing 270
+0: spawn ay2 me AlliedConstructionYard near start -150 -300 facing 315
+0: spawn mcv me AlliedMCV near start -150 450 facing 315
 every 30: report jb mcv ay ay2 am
 # A: the barracks with STRUCTURE_UNPACKING (the cheat: the model condition only): its tech level refused (old: queued)
 5: jb condition STRUCTURE_UNPACKING
@@ -57,7 +57,9 @@ every 30: report jb mcv ay ay2 am
 520: expect jb upgraded RA3_Upgrade_JapanBarracksTech2
 # C: the Allied MCV becomes its yard (at once, then 2 s unpacking): UNPACKING meanwhile (new), not packed up then (old:
 # its Advanced Clearance queued, then packed up at once)
-60: mcv ability RA3_SpecialPower_UnpackReplaceSelf near start -150 450
+# (196_3, 12-26) with a facing, as every order of it is (TargetType LOCATION_AND_ANGLE: 838540, 7178A0), one of 45 + 90 n degrees (544E30, E2), and it faces so already:
+# without one the original turns it to the nearest of them first, a quarter a frame (7D9670)
+60: mcv ability RA3_SpecialPower_UnpackReplaceSelf near start -150 450 facing 315
 64: find ay AlliedConstructionYard near start -150 450
 64: expect ay condition STRUCTURE_UNPACKING
 64: ifr4new GGC_RA3_REPLACE_UNPACK201_OLD expect ay condition UNPACKING
@@ -80,12 +82,12 @@ every 30: report jb mcv ay ay2 am
 153: ifr4new GGC_RA3_REPLACE_UNPACK201_OLD expect am condition UNPACKING
 153: ifr4old GGC_RA3_REPLACE_UNPACK201_OLD expect am nocondition UNPACKING
 153: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect am cannotuse RA3_SpecialPower_UnpackReplaceSelf
-155: am ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300
+155: am ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300 facing 315
 165: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect am here
 165: ifr4old GGC_RA3_DEP_FORBIDMC_OLD expect am gone
 220: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect am nocondition UNPACKING
 220: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect am canuse RA3_SpecialPower_UnpackReplaceSelf
-222: ifr4new GGC_RA3_DEP_FORBIDMC_OLD am ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300
+222: ifr4new GGC_RA3_DEP_FORBIDMC_OLD am ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300 facing 315
 240: expect am gone
 241: find ay3 AlliedConstructionYard near start -150 -300
 242: expect ay3 distance near start -150 -300 < 50

@@ -616,7 +616,8 @@ Bool RA3SpecialDisguiseUpdate::ownMachine() const
 //-------------------------------------------------------------------------------------------------
 /** (7CA0D0, E1) the ability's trigger; then it looks like its target, or, without one, like a prop. The original's error, kept: when its target went
 	* while it unpacked, and there is no prop for it (784E00 finds none: the Sudden Transport's data has none), it is DISGUISED, with the sound and
-	* DisguiseFX, but looks what it is, and is taken for its owner's (718500: whose it looks is -1) */
+	* DisguiseFX, but looks what it is, and is taken for its owner's (718500: whose it looks is -1). Uprising has it no longer (7D34D2, E2: DISGUISED goes
+	* again at once); GGC_RAU_DISGUISE_NO_PROP_OLD=1: it has */
 void RA3SpecialDisguiseUpdate::trigger()
 {
 	RA3SpecialAbilityUpdate::trigger();
@@ -625,7 +626,19 @@ void RA3SpecialDisguiseUpdate::trigger()
 	else if ( propToLookLike() != nullptr )
 		disguiseAsProp();
 	else
+	{
 		markDisguised( TRUE );
+		if (Sage::currentGame() == Sage::Game::Uprising && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RAU_DISGUISE_NO_PROP_OLD" ) ))
+		{
+			Object *self = getObject();
+			m_disguised = FALSE;
+			m_disguiseAsTemplate = nullptr;
+			m_disguiseAsPlayerIndex = -1;
+			self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
+			self->clearModelConditionState( MODELCONDITION_DISGUISED );
+			clearStealthed();
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

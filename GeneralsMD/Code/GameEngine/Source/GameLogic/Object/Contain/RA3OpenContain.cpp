@@ -431,8 +431,9 @@ UnsignedInt RA3OpenContain::getHeroUnitsContained() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (794D90, E1) one that is in it: the listener's upgrade first, then out; the last one takes the container's statuses with it. Whether it
-	* is seen on its way out (exposeStealthUnits) is asked by nothing in there */
+/** (794D90, E1 + E2) one that is in it: it may attack again (NO_ATTACK, 5, off: 794DAB; what 7B4CD0 put on it for want of a seat); the listener's
+	* upgrade, then out; the last one takes the container's statuses with it. Whether it is seen on its way out (exposeStealthUnits) is asked by
+	* nothing in there. (removeAllContained, 767A80, does not come here: the original's own.) GGC_RA3_OUT_NO_ATTACK_OLD=1: NO_ATTACK stays on it */
 void RA3OpenContain::removeFromContain( Object *rider, Bool exposeStealthUnits )
 {
 	if ( !stepsOn() )
@@ -442,6 +443,8 @@ void RA3OpenContain::removeFromContain( Object *rider, Bool exposeStealthUnits )
 	}
 	if ( rider == nullptr || !isContained( rider ) )
 		return;
+	if ( RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_OUT_NO_ATTACK_OLD" ) ) )
+		RA3WeaponStatuses::set( rider, "NO_ATTACK", FALSE );
 	RA3SecondaryObjectListenerModule::notifyPassengerChanged( getObject(), rider, FALSE, m_containList );
 	letGo( rider );
 	if ( getContainCount() == 0 )
@@ -606,6 +609,8 @@ void RA3OpenContain::onRemoving( Object *rider )
 	if ( rider == nullptr || rider->getDrawable() == nullptr )
 		return;
 	hear( rider->getTemplate()->getSoundFalling(), rider );
+	if ( hangsUnder( rider ) )
+		rider->getDrawable()->setInstanceMatrix( nullptr );		// (51B080: not on its bone any more)
 	m_boneOf.erase( rider->getID() );
 	m_seatOf.erase( rider->getID() );
 }
@@ -1086,12 +1091,23 @@ const AsciiString &RA3OpenContain::seatBoneFor( const Object *rider ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6E8B50 from 7A60B0, E1) PassengerData's SlingUnderBone, the first whose Filter takes it: it is shown hanging from its bone, its own height
+	* (985C70) lower. Only the picture: its place is the bone's. GGC_RA3_SLING_OFFSET_OLD=1: shown at the bone, in the helicopter */
+Bool RA3OpenContain::hangsUnder( const Object *rider ) const
+{
+	static const char *old = getenv( "GGC_RA3_SLING_OFFSET_OLD" );
+	return RA3ObjectExtension::isNew( old ) && isSlingRider( rider );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (7B4CD0, E1) where each of them sits, in the order they went in, a RIDER_IS_PILOT left as it is.
 	* - Its bone's name is NONE: no attack, enclosed, not seen, where the container is.
 	* - Its seat is kept as long as it is in there: the first of the prefix's bones (32 at most) nobody has. Without numbered bones: the bone of
 	*   that very name; without that either: the container's own place, but only the first time (the original's own: after that there is no
 	*   seat for it).
 	* - No seat left: as with NONE, till there is one. With one: attacks again, when those in it can and are seen.
+	* - Without the bones nobody attacks (the player, 12-26: nobody fires out of a transport; the Sudden Transport's data lets them, its CHASSIS is
+	*   not in the model). GGC_RA3_TRANSPORT_HOLD_OLD=1: the last one to get in does till it moves (7B4EEA to 7B4FF2, E2: seat 0 the first time)
 	* - Those that are seen take the bone's place and facing (ForceOrientationContainer: all data yes), the others its place.
 	* A bone's number has a 0 before it in the search, 010 too (the original's own) */
 void RA3OpenContain::seatRiders()
@@ -1099,6 +1115,7 @@ void RA3OpenContain::seatRiders()
 	Object *us = getObject();
 	const Bool hidden = hasStatusOfContained( "ENCLOSED" );
 	const Bool attack = hasStatusOfContained( "CAN_ATTACK" );
+	const Bool nobodyFires = attack && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSPORT_HOLD_OLD" ) );
 	enum { MOST_BONES = 32 };
 	Matrix3D bones[MOST_BONES];
 	AsciiString prefix;
@@ -1163,7 +1180,9 @@ void RA3OpenContain::seatRiders()
 		Matrix3D place = *us->getTransformMatrix();
 		if ( seated )
 		{
-			if ( attack && !hidden )
+			if ( count == 0 && nobodyFires )
+				RA3WeaponStatuses::set( rider, "NO_ATTACK", TRUE );
+			else if ( attack && !hidden )
 				RA3WeaponStatuses::set( rider, "NO_ATTACK", FALSE );
 			name = prefix;
 			if ( numbered )
@@ -1177,7 +1196,15 @@ void RA3OpenContain::seatRiders()
 			if ( getRA3OpenContainModuleData()->m_passengersInTurret )
 				us->getSingleLogicalBonePositionOnTurret( TURRET_MAIN, name.str(), nullptr, &place );
 			if ( Drawable *draw = rider->getDrawable() )
+			{
 				draw->setDrawableHidden( hidden );		// (7A60B0)
+				if ( !hidden && hangsUnder( rider ) )
+				{
+					Matrix3D down( TRUE );
+					down.Set_Z_Translation( -rider->getGeometryInfo().getMaxHeightAbovePosition() );
+					draw->setInstanceMatrix( &down );
+				}
+			}
 		}
 		else
 		{

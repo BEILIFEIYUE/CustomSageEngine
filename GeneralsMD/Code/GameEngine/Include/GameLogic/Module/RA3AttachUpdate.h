@@ -183,6 +183,7 @@ public:
 		RA3_ABSORB_ALL_DAMAGE = 22,
 		RA3_DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS = 23,
 		RA3_DEFECT_WHEN_PARENT_DEFECTS = 24,
+		RAU_USE_BONE_POSITION = 27,		///< (Uprising's)
 	};
 	UnsignedInt m_ra3Flags = 0;           ///< (E214) RA3Flags
 	Bool m_ra3HasFlags = FALSE;           ///< (E214) RA3Flags given (Red Alert 3 / Uprising, a switch of 9-2a unset at the import)
@@ -194,6 +195,7 @@ public:
 	std::vector<AsciiString> m_ra3NoDieIfStatus;    ///< (E214, FLAGS2: data +272) NoDieIfStatusActive
 	UnsignedInt m_ra3BounceFrames = 4;    ///< (E214, FLAGS2: data +308) trunc(BounceTimeout x 15) (the XSD's 0.33 s: 4)
 	Real m_ra3BounceAmount = 0.2f;        ///< (E214, FLAGS2: data +304) BounceAmount (the drawable's; not drawn)
+	AsciiString m_rauAttachBone;          ///< Uprising's AttachBoneName
 	AsciiString m_ra3SourceId;            ///< Original <AttachUpdate id="..."> tag or hash for AttachNugget.AttachModuleId
 	AsciiString m_ra3ParentOwnerAttachEva;
 	AsciiString m_ra3ParentAllyAttachEva;
@@ -230,7 +232,7 @@ public:
 	static void ra3StartMove(Object *obj);
 	static Bool ra3StartMoveOn();
 	/// Uprising SlavesAttackNugget: detach from current parent when retargeted
-	void forceDetach() { if (m_parent != INVALID_ID) detach(TheGameLogic->findObjectByID(m_parent)); }
+	void forceDetach();
 	/// (776A20) it flies itself as a projectile: with MOVE_ORDER_FORCES_DETACH (the burst drone) it lets go of its parent first
 	void letGoToFly();
 	/** (7457F0, the end of 745940 and 7AE770; E1) that object was put where it is now, at once: its trail starts anew there (LineSegmentDamageUpdate,
@@ -239,7 +241,7 @@ public:
 	/// (70D990) where it would stick on that one
 	void stickPlace(const Object *parent, Coord3D &out) const;
 	ObjectID getParentID() const { return m_parent; }
-	/// 6DE1B0: that is the one obj was told to attach to (+48). GGC_RA3_ASSIGNED_INSIDE_OLD=1: never
+	/// 6DE1B0: that is the one obj was told to attach to (+48), by an order or by its weapon. GGC_RA3_ASSIGNED_INSIDE_OLD=1: never
 	static Bool ra3ToldToTake(const Object *obj, const Object *target);
 	/// (R6.6 (3)) on its way to a parent it chose
 	Bool isGoingTo() const { return m_goingTo != INVALID_ID; }
@@ -282,6 +284,7 @@ public:
 	Bool ra3Flags2On() const;	///< (E214) RA3Flags given, a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_FLAGS2_OLD not 1
 
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	virtual void onDelete() override;
 
 protected:
@@ -297,6 +300,8 @@ private:
 	void claim(Object *target, Bool on);
 	UpdateSleepTime scan();
 	UpdateSleepTime afterDetach();
+	UpdateSleepTime lookNext();
+	void takeWhomTold();
 	// (rules 4, M-36) the original's scan and approach (GGC_RA3_ATTACH_SCAN_OLD), its follow (GGC_RA3_ATTACH_MOVEGATE_OLD)
 	Bool ra3ScanOn() const;
 	Bool ra3GateOn() const;

@@ -61,6 +61,7 @@ public:
 
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 private:
 	const Snapshot *ringBack( UnsignedInt framesBack ) const;

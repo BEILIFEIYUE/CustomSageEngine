@@ -58,6 +58,8 @@ public:
 	virtual Bool testUpgradeConditions(const RA3UpgradeMaskType &keyMask) const = 0;
 	/// (slot 24 of the original's, 779220) the object's upgrades were looked at, whether this one is done or not
 	virtual void lookAgain(const RA3UpgradeMaskType &) {}
+	/// (6E8580, 7279C0, E1) its object has none of its upgrades any more: what it gave is off again and it may give it anew, unless for good
+	virtual void takeBack() {}
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -115,6 +117,7 @@ public:
 	}
 
 	static Bool ownSteps();
+	static Bool ownTakeBack();
 	Bool allows(const RA3UpgradeMaskType &held) const;
 	Bool requiresAllActivationUpgrades() const { return m_requiresAllTriggers; }
 	void getUpgradeActivationMasks(RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting) const;
@@ -193,10 +196,9 @@ public:
 
 	virtual void undoUpgrade() override {}
 	virtual Bool resetUpgrade(const RA3UpgradeMaskType &keyMask) override;
-	/// (6E8580, E1) what it gave is off again and it may give it anew, unless it is for good
-	void takeBack()
+	virtual void takeBack() override
 	{
-		if (isPermanent())
+		if (isPermanent() || (undoneOnlyIfDone() && !isAlreadyUpgraded()))
 			return;
 		undoUpgrade();
 		setUpgradeExecuted( FALSE );
@@ -204,6 +206,8 @@ public:
 
 protected:
 	void xferPlain(Xfer *xfer);
+	/// (79AAF0, 79AB80, E1) whether its undoing asks first if it is done; the others' do not
+	virtual Bool undoneOnlyIfDone() const { return FALSE; }
 
 	virtual void processUpgradeRemoval() override
 	{

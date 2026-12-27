@@ -452,6 +452,7 @@ struct BinaryWeaponEffectSpec
 	bool notifyOnKill = false;
 	bool killShooter = false;
 	bool radiusAffectsBridges = false;
+	int liftLinkId = 0;				///< (Uprising) ActivateLiftObjectNugget's LiftObjectLinkID
 	bool forceFXPosition = false;
 	bool notifyPreDamagePos = false;
 	std::string underAttackEva;		///< UnderAttackOverrideEvaEvent
@@ -2548,6 +2549,8 @@ struct BinaryRA3PowerDroneIntelSpec
 	bool hasRA3RefreshSeconds = false;
 	float ra3RefreshSeconds = -1.0f;
 	bool ra3ShowDebugCircle = false;
+	bool auraStartsActive = true;		///< an aura's InitiallyActive; not: when one of auraMux's upgrades is there
+	BinaryUpgradeMuxSpec auraMux;
 
 	int slots = 5;
 	bool hasScanTime = false;
@@ -2706,6 +2709,7 @@ struct BinaryRA3CombatAbilitySpec
 	uint32_t ra3BounceFrames = 0;
 	float ra3BounceAmount = 0.0f;
 	std::string ra3SourceId;
+	std::string attachBone;		// (Uprising's AttachUpdate)
 	std::string invisibilityTemplate;	// (InvisibilityBroadcastUpdate)
 	std::string ra3ParentOwnerAttachEva;
 	std::string ra3ParentAllyAttachEva;
@@ -2744,6 +2748,8 @@ struct BinaryRA3CombatAbilitySpec
 	bool hasTimeIncrement = false;
 	float timeIncrementMs = 0.0f;
 	bool hasCrusherModifiesVelocity = false;
+	bool hasRotationSpeed = false;		///< (Uprising's LiftObjectUpdate)
+	float rotationSpeed = 1.0f;
 	bool crusherModifiesVelocity = true;
 	float maxStructureShakeVelocity = 0.0f;
 	float shakeIntensity = 0.0f;

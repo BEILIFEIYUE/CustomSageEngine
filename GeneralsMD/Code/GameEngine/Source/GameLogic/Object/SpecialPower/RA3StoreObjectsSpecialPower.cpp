@@ -35,6 +35,8 @@
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3Horde.h"
@@ -183,6 +185,34 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedI
 	showBeacon();
 }
 
+/** (795680, E1) a power with no target or a place: the living within the radius, by their middles, that the power's filter, statuses and model states
+	* let, not its own object, on its side of the map's edge; the nearest first. (E1) a SPELL_BOOK, the player's powers, asks not for the same side */
+std::vector<Object *> RA3StoreObjectsSpecialPower::takenRound( const Object *owner, const RA3SpecialPowerTemplate *power, const Coord3D &at, Real radius )
+{
+	std::vector<Object *> taken;
+	if (power == nullptr || (power->getRA3TargetType() != 0 && power->getRA3TargetType() != 1))
+		return taken;
+	static const Int BOOK = RA3GameObjectTemplate::kindOfBit("SPELL_BOOK");
+	const Bool book = BOOK >= 0 && RA3GameObjectTemplate::of(owner->getTemplate()).hasKindOfBit(BOOK) &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STORE_EDGE_OLD"));
+	SimpleObjectIterator *found = ThePartitionManager->iterateObjectsInRange(&at, radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+	MemoryPoolObjectHolder hold(found);
+	for (Object *o = found->first(); o != nullptr; o = found->next())
+		if (o != owner && !o->isEffectivelyDead() && !o->testStatus(OBJECT_STATUS_MASKED) && (book || o->isOffMap() == owner->isOffMap()) &&
+			power->ra3Affects(o, owner))
+			taken.push_back(o);
+	return taken;
+}
+
+/// (6EBD40, E1) not one that is held, nor one all of its kind share, nor while its owner unpacks, uses or packs up an ability
+void RA3StoreObjectsSpecialPower::readyAgain( const Object *owner, RA3SpecialPowerModule *module )
+{
+	const RA3SpecialPowerTemplate *power = module->getSpecialPowerTemplate();
+	if (power != nullptr && !module->isCountdownPaused() && !power->ra3SharedSync() && !power->isSharedNSync() &&
+		!RA3WeaponStatuses::isOn(owner, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING"))
+		module->setReadyFrame(TheGameLogic->getFrame());
+}
+
 /** (7B6110, 7B61A0, 795680) those of its power's kind within Radius are stored, by their middles; its own object is not. Its recharge begins
 	* here too, not when they are sent; given up (7B6240: ra3Refund), it is ready at once */
 void RA3StoreObjectsSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
@@ -197,16 +227,8 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, 
 	const Coord3D at = *loc;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation(&at, angle, commandOptions);
 	beginStore(at);
-	const RA3SpecialPowerTemplate *power = getSpecialPowerTemplate();
-	if (power->getRA3TargetType() == 0 || power->getRA3TargetType() == 1)
-	{
-		SimpleObjectIterator *found = ThePartitionManager->iterateObjectsInRange(&at, data()->m_radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
-		MemoryPoolObjectHolder hold(found);
-		for (Object *o = found->first(); o != nullptr; o = found->next())
-			if (o != getObject() && !o->isEffectivelyDead() && !o->testStatus(OBJECT_STATUS_MASKED) && o->isOffMap() == getObject()->isOffMap() &&
-				power->ra3Affects(o, getObject()))
-				ra3Store(o);
-	}
+	for (Object *o : takenRound(getObject(), getSpecialPowerTemplate(), at, data()->m_radius))
+		ra3Store(o);
 	showBeacon();
 }
 

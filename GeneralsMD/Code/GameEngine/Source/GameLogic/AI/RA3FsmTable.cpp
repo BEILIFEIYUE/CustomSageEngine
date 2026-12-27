@@ -7474,6 +7474,18 @@ Bool garrisonLosOld()
 	return old;
 }
 
+/// (7195A0, E1 + E2) one that has its hook in something (GRAPPLE_UPDATE_ACTIVE: the Apocalypse) sees whatever there is, through a house and a hill too, if it goes
+/// on the ground now (AI vt+628, 6EFC10), is IMMOBILE or has no AI: this is asked before its weapon's ATTACK_NEEDS_LINE_OF_SIGHT.
+/// GGC_RA3_GRAPPLE_SEES_OLD=1: as anybody else, so what comes between ends the attack, and moving off lets go of the hook
+static Bool hookedSeesAll( const Object *obj )
+{
+	static const Int grappling = ra3Status( "GRAPPLE_UPDATE_ACTIVE" );
+	if ( grappling < 0 || !RA3WeaponStatuses::isOn( obj, grappling ) || !stateOf112( GGC_LOGIC_ENV("GGC_RA3_GRAPPLE_SEES_OLD") ) )
+		return false;
+	const AIUpdateInterface *ai = obj->getAI();
+	return obj->isKindOf( KINDOF_IMMOBILE ) || ai == nullptr || ai->isDoingGroundMovement();
+}
+
 /// 7F7990 (IDA round 23 B 23.3.1.2, fa23.c E1; 81C350 calls it through 6DD370 without the cache): asked only for a
 /// weapon with ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4: ours RA3AttackNeedsLineOfSight, F3-3; the owner
 /// template's +218 bit 0 and the owner's +128 0x80 also ask it: not ours); a MeleeWeapon (+303) with the heights less
@@ -7485,7 +7497,7 @@ Bool lineOfSightClear( const Object *obj, const Object *target, const Weapon *we
 	// original's: asked for a weapon with the flag (its bit; the owner's CAN_SHOOT_OVER_WALLS or in the air ask it too, but 69FED0
 	// finds a weapon without the flag clear then); a MeleeWeapon or ContactWeapon with the heights less than 20 apart: clear; else
 	// 719630: an armed owner does not test the terrain there (6F7ED0), 6A3DB0 asks 69FED0 (attackViewBlocker: the terrain at
-	// 719D10's ends, the cells) from its position to the target's; 7195A0's skip never takes a weapon with the flag; 6DD370's cache
+	// 719D10's ends, the cells) from its position to the target's; 7195A0's skip takes a weapon with the flag only while hooked; 6DD370's cache
 	// (maxAge 0 here) not made. =1: the terrain only, as before
 	// (E249 12-13, the third cycle's group 2 no. 20 L9: E242-D7) since E242 (LOS_CACHE) the cache is made at the callers
 	// (lineOfSightCached: 759DF0 maxAge 4, 81C350 0; 81C350's 0 is the cache with maxAge 0, not "no cache": R49-19 = r49_result_B
@@ -7496,6 +7508,8 @@ Bool lineOfSightClear( const Object *obj, const Object *target, const Weapon *we
 			return true;
 		if ( ( RA3WeaponTemplate::of(weapon->getTemplate()).isRA3MeleeWeapon() || RA3WeaponTemplate::of(weapon->getTemplate()).isRA3ContactWeapon() )
 			&& fabs( obj->getPosition()->z - target->getPosition()->z ) < 20.0f )
+			return true;
+		if ( hookedSeesAll( obj ) )
 			return true;
 		ObjectID blocker = INVALID_ID;
 		return !attackViewBlocker( const_cast<Object *>( obj ), *obj->getPosition(), target, *target->getPosition(), &blocker );
@@ -10145,7 +10159,8 @@ Bool stanceIs( State *state, Int stance )
 	const AIUpdateInterface *ai = state->getMachineOwner()->getAI();
 	if ( aircraftOnGround( state ) )
 		return false;
-	return ai && RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() && RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == stance;
+	return ai && RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() && RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == stance &&
+		RA3StancesBehavior::hasStance( state->getMachineOwner() );
 }
 
 /// Idle's conditions, in the original's order (mode 7, 810BD0: the stance of argument 1 first)
@@ -11704,7 +11719,8 @@ Bool structStanceIs( State *state, Int stance )
 		return false;
 	const Object *obj = state->getMachineOwner();
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
-	return ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() && RA3StancesBehavior::of( obj ) != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == stance;
+	return ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() && RA3StancesBehavior::of( obj ) != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == stance &&
+		RA3StancesBehavior::hasStance( obj );
 }
 /// 81E1A0's 0 (C4FA30, E2): 7F23C0 with 1 -> 93, 0 -> 16, 2 -> 94, 3 -> 95
 const SageFsm::CondDef STRUCT_IDLE_CONDS[] =
@@ -14023,6 +14039,8 @@ Bool sees( const Object *obj, const Object *target )
 {
 	if ( !stateOf112( GGC_LOGIC_ENV("GGC_RA3_SCAN_VIEW_OLD") ) || !losShotNew() )
 		return !losShotBlocks( obj, target, obj->getCurrentWeapon() );
+	if ( hookedSeesAll( obj ) )
+		return true;
 	ObjectID blocker = INVALID_ID;
 	return !attackViewBlocker( const_cast<Object *>( obj ), *obj->getPosition(), target, *target->getPosition(), &blocker );
 }

@@ -54,6 +54,7 @@ public:
 	virtual Bool isSelfTasking() const override { return FALSE; }
 
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 protected:
 	ObjectID m_master;

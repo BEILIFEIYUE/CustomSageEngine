@@ -16,6 +16,8 @@
 #   -headless -noFPSLimit.
 # (162_11, 12-26) b1: that the drawn place is within 300 of it, not which (every change to the draws moves it). b3 goes south into the water now: 12 to the north ends in the next cell,
 # before anybody asks. The end of its path is refused in the water, and the sweep towards it finds the shore ("down"). The up sweep is no longer reached here. Run on u25.
+# (182, 12-26) b3: the end of its path is the same (1750 1410); the sweep's first place that is not refused is a sixth of the way farther now. The circle asked
+# for water is taken on whole numbers and only inside its radius (6EBF70, E1; GGC_RA3_SP_CIRCLE_OLD), so the place next to the shore passes, and they do get out there.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn b1 me SovietAntiAirShip near start -420 -100 facing 0
@@ -60,5 +62,6 @@ timebase: 15
 170: ifr4old GGC_RA3_AI_DEPLOY_SPOT_OLD expect b3 passengers = 3
 every 30: report b1 b2 b3
 46: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 deployspot random at 1100 1880 300
-65: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b3 deployspot down at 1726 1643.5 4
+65: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD ifr4new GGC_RA3_SP_CIRCLE_OLD expect b3 deployspot down at 1733.33 1566.67 4
+65: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD ifr4old GGC_RA3_SP_CIRCLE_OLD expect b3 deployspot down at 1725 1645 4
 180: quit

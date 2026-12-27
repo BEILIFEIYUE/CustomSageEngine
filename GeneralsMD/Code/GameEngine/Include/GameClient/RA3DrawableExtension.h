@@ -177,6 +177,7 @@ public:
 	virtual Bool drawHealing(const IRegion2D *healthBarRegion) override;
 	virtual Bool drawHealthBar(const IRegion2D *healthBarRegion, Bool &show) override;
 	virtual void adjustHealthBarOutline(Color &color) const override;
+	virtual Bool showsNothingOver() const override;
 	virtual Bool hidesConstructPercent() const override;
 
 private:

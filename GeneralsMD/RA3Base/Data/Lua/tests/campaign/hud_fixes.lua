@@ -111,13 +111,20 @@ steps[4] = function()
     end
     picture("assault")
   elseif wait == 16 then
-    -- one on an object: over it
-    for _, id in ipairs(game.objects { player = "local" }) do
+    -- one on an object: over it. An enemy's, the nearest building: the button takes no thing of the player's own
+    -- (AttachableObjectFilter), and an order on what is no enemy of the partner's ends at once (0x8A9A00)
+    local tut, least = game.tutorial(), nil
+    for _, id in ipairs(game.objects()) do
       local o = game.object(id)
-      if o and not o.structure and game.toScreen(o.x, o.y) then
-        steps.on = id
-        break
+      if o and not o.dead and o.structure and o.relationship == "enemies" then
+        local far = (o.x - tut.coopAITargetX) ^ 2 + (o.y - tut.coopAITargetY) ^ 2
+        if not least or far < least then
+          steps.on, least = id, far
+        end
       end
+    end
+    if steps.on then
+      game.lookAt(game.object(steps.on).x, game.object(steps.on).y)
     end
     if not steps.on then
       return true

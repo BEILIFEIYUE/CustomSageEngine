@@ -207,6 +207,9 @@ void notifyObjectKilled(Object *victim, Object *killer);
 void notifyObjectDamaged(Object *victim, Object *attacker);
 void notifyObjectBuilt(Player *builderPlayer, Object *createdObj);
 void notifyObjectReplaced(Object *oldObj, Object *newObj);
+/// (7D8FA0, E1) what a spy left on it (753AA0: the model conditions 431 to 437, for as long as they had left) is on what it becomes, and the mission
+/// objectives that point at it point at that (86B700 -> 4EA7D0)
+void takeOverMarks(const Object *was, const Object *now);
 /// (Uprising) what the event scripts of its maps wait for: an object was hit (0x7E1A60), is made and at its place (0x73B510:
 /// a building though it still unpacks), has died (0x7E4F40). Nothing for the maps of the other games
 void notifyObjectHit(Object *victim);

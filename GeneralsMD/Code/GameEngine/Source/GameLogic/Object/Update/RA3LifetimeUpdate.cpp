@@ -46,6 +46,14 @@ Bool ra3CountdownBackOn()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_COUNTDOWN_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
+
+/// (6F3370, 6F33A0, 7AAFB0, 723840, E1 + E2) what is disabled does not grow older. GGC_RA3_LIFETIME_PAUSE_OLD=1: its time runs on, and it
+/// dies as soon as it is well again
+Bool pausesDisabled()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_PAUSE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -238,10 +246,38 @@ UnsignedInt RA3LifetimeUpdate::scheduleNextCountdown(UnsignedInt now)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6DD630 -> 6F3370, 6DD670 -> 6F33A0, E2) any kind that comes on stops its time, any that goes lets it run on, though another may
+	* still be there */
+void RA3LifetimeUpdate::ra3NoteDisabled(Object *obj, DisabledType, Bool on)
+{
+	RA3LifetimeUpdate *its = pausesDisabled() ? of(obj) : nullptr;
+	if (its == nullptr)
+		return;
+	its->m_paused = on;
+	its->setWakeFrame(obj, on ? UPDATE_SLEEP(1) : its->m_dieFrame > TheGameLogic->getFrame() ? UPDATE_SLEEP(its->framesToNextEvent()) : UPDATE_SLEEP(1));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (723840, E2: 1 to 4 of its kinds) it is looked at while paralyzed, held or without power by an EMP; of the others its time stands still
+/// all the same, for want of an update, but what was to happen meanwhile happens when they end
+DisabledMaskType RA3LifetimeUpdate::getDisabledTypesToProcess() const
+{
+	return pausesDisabled() ? MAKE_DISABLED_MASK4(DISABLED_SUBDUED, DISABLED_EMP, DISABLED_HELD, DISABLED_PARALYZED) :
+		UpdateModule::getDisabledTypesToProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3LifetimeUpdate::update()
 {
 	const RA3LifetimeUpdateModuleData *ld = getRA3LifetimeUpdateModuleData();
 	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_paused)		// (7AAFB0) a frame later, both
+	{
+		++m_dieFrame;
+		if (m_nextCountdownFrame != 0)
+			++m_nextCountdownFrame;
+		return UPDATE_SLEEP(1);
+	}
 	if (ra3CountdownBackOn() && m_nextCountdownFrame != 0 && now >= m_nextCountdownFrame)
 	{
 		// (7AAFB0 E1) a warning while more than the lead is left, else the closing sound; then the next is planned
@@ -320,9 +356,9 @@ void RA3LifetimeUpdate::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3LifetimeUpdate::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
-	if (xfer->getXferMode() == XFER_LOAD)
-		currentVersion = 2;
+	XferVersion currentVersion = 1;		// 2: the sounds to come; 3: when it was made, and whether its time stands still
+	if (xfer->getXferMode() == XFER_LOAD || (xfer->getXferMode() == XFER_SAVE && pausesDisabled()))
+		currentVersion = 3;
 	else if (xfer->getXferMode() == XFER_SAVE && (m_countdownRemaining != 0 || m_nextCountdownFrame != 0))
 		currentVersion = 2;
 	XferVersion version = currentVersion;
@@ -334,6 +370,11 @@ void RA3LifetimeUpdate::xfer(Xfer *xfer)
 	{
 		xfer->xferInt(&m_countdownRemaining);
 		xfer->xferUnsignedInt(&m_nextCountdownFrame);
+	}
+	if (version >= 3)
+	{
+		xfer->xferUnsignedInt(&m_startFrame);
+		xfer->xferBool(&m_paused);
 	}
 }
 

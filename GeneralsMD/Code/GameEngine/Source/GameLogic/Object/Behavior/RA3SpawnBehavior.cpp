@@ -254,17 +254,14 @@ void RA3SpawnBehavior::onDie( const DamageInfo *damageInfo )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// the module's ObjectStatusValidation: every one of these on, none of those
+/// the module's ObjectStatusValidation (6EA2A0, E1): one of these on (the data never has two), none of those
 Bool RA3SpawnBehavior::statusAllows() const
 {
 	const RA3SpawnBehaviorModuleData *d = getRA3SpawnBehaviorModuleData();
-	for ( const AsciiString &status : d->m_requiredStatus )
-		if ( !RA3WeaponStatuses::isOn( getObject(), status.str() ) )
-			return FALSE;
-	for ( const AsciiString &status : d->m_forbiddenStatus )
-		if ( RA3WeaponStatuses::isOn( getObject(), status.str() ) )
-			return FALSE;
-	return TRUE;
+	const Object *us = getObject();
+	const auto on = [us]( const AsciiString &status ) { return RA3WeaponStatuses::isOn( us, status.str() ); };
+	return std::none_of( d->m_forbiddenStatus.begin(), d->m_forbiddenStatus.end(), on ) &&
+		( d->m_requiredStatus.empty() || std::any_of( d->m_requiredStatus.begin(), d->m_requiredStatus.end(), on ) );
 }
 
 /// 7B1AC0's first time: when each of its number is due. With an InitialBurst: now; for one that was itself made, as many as the burst 16 frames
@@ -292,15 +289,19 @@ UpdateSleepTime RA3SpawnBehavior::update()
 		return updateOld();
 	const RA3SpawnBehaviorModuleData *d = getRA3SpawnBehaviorModuleData();
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if ( getObject()->isDisabledByType( DISABLED_EMP ) || getObject()->isDisabledByType( DISABLED_UNDERPOWERED ) )
+	// (Uprising's KillSpawnsWhenObjectInvalid, its 1.0: 0x7F3320, E2: they die with its status; made as any others are.
+	// GGC_RAU_SPAWN_CADENCE_OLD=1: and made as soon as they are due)
+	const char *rauOld = GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" ), *streamOld = GGC_LOGIC_ENV( "GGC_RAU_STREAM_SLAVE_OLD" );
+	const Bool byStatus = d->m_killWhenInvalid && !( rauOld != nullptr && rauOld[0] == '1' ) && !( streamOld != nullptr && streamOld[0] == '1' );
+	const char *cadenceOld = GGC_LOGIC_ENV( "GGC_RAU_SPAWN_CADENCE_OLD" );
+	const Bool atOnce = byStatus && cadenceOld != nullptr && cadenceOld[0] == '1';
+	const Bool statusFirst = byStatus && !atOnce && !statusAllows();	// (0x7F333A)
+	if ( !statusFirst && ( getObject()->isDisabledByType( DISABLED_EMP ) || getObject()->isDisabledByType( DISABLED_UNDERPOWERED ) ) )
 	{
 		if ( d->m_killOnDisabled )
 			killSlaves( "EMPed or underpowered" );
 		return UPDATE_SLEEP_NONE;
 	}
-	// (Uprising's KillSpawnsWhenObjectInvalid: they are there while its status is, and at once)
-	const char *rauOld = GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" ), *streamOld = GGC_LOGIC_ENV( "GGC_RAU_STREAM_SLAVE_OLD" );
-	const Bool byStatus = d->m_killWhenInvalid && !( rauOld != nullptr && rauOld[0] == '1' ) && !( streamOld != nullptr && streamOld[0] == '1' );
 	if ( !statusAllows() )
 	{
 		if ( byStatus )
@@ -310,14 +311,14 @@ UpdateSleepTime RA3SpawnBehavior::update()
 
 	if ( !m_initialBurstTimesInited )
 		planFirstSpawns( now );
-	if ( !byStatus && --m_framesToWait > 0 )
+	if ( !atOnce && --m_framesToWait > 0 )
 		return UPDATE_SLEEP_NONE;
-	m_framesToWait = byStatus ? 1 : SPAWN_UPDATE_RATE;
+	m_framesToWait = atOnce ? 1 : SPAWN_UPDATE_RATE;
 	if ( !shouldTryToSpawn() )
 		return UPDATE_SLEEP_NONE;
 	for ( intListIterator due = m_replacementTimes.begin(); due != m_replacementTimes.end(); )
 	{
-		const Bool time = byStatus ? now >= (UnsignedInt)*due : now > (UnsignedInt)*due;
+		const Bool time = atOnce ? now >= (UnsignedInt)*due : now > (UnsignedInt)*due;
 		if ( time && createSpawn() )
 			due = m_replacementTimes.erase( due );
 		else

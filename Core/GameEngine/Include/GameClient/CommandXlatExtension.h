@@ -129,6 +129,7 @@ public:
 	virtual SelectAnswer selectsAlike( const ICoord2D &at ) const { return SELECT_NOT_SAID; }
 	/// TRUE: a click does not select it (asked last: everything else is for it)
 	virtual Bool refusesSelection( const Drawable *draw ) const { return FALSE; }
+	virtual Bool windowsHideSelectable() const { return TRUE; }		///< what is behind a window of the interface cannot be selected
 	/// a control group's key; FALSE: Zero Hour's way (SelectionTranslator)
 	enum GroupKey { GROUP_MAKE, GROUP_SELECT, GROUP_ADD, GROUP_VIEW };
 	virtual Bool takesGroupKey( GroupKey key, Int group ) const { return FALSE; }

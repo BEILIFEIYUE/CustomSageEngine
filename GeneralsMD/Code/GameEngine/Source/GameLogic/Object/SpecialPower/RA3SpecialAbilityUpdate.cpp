@@ -70,6 +70,7 @@
 #include "GameLogic/Module/RA3ProductionUpdateInfo.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -90,6 +91,7 @@
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
 
@@ -370,6 +372,20 @@ static Bool thrownHoldNow(const Object *obj, const RA3SpecialAbilityUpdateModule
 	       obj->getDrawable()->getModelConditionFlags().test(MODELCONDITION_THROWN_PROJECTILE);
 }
 static Int s_ownCalls = 0;	///< (S-A2, K) inside its own trigger (the chained power, a weapon's power): not kept
+/// what it becomes is put there and takes over what it had as 7D8FA0 has it. GGC_RA3_REPLACE_SWAP_OLD=1: replaceSelfWithOld
+static Bool replaceSwapOn() { return Sage::isRedAlert3Family() && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_SWAP_OLD")); }
+/// (7DB8D0, 7D9670, 7D8FA0, 7C6690, 70A1D0, 6EA8E0: 544E30, 544E40, E1 + E2) without an angle in the order a building stands the way its unit
+/// faces, not at its PlacementViewAngle (that is the interface's and the computer's to order); and whatever was ordered, turned to 45 + 90 n
+/// degrees and on the grid. GGC_RA3_REPLACE_SNAP_OLD=1: as before
+static Bool replaceSnapOn() { return Sage::isRedAlert3Family() && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_SNAP_OLD")); }
+/// (A81320: +148, E1) 96 as its unit leaves it ends an ability that is under way, not one that is only being ordered again after it was over
+/// (then it is still "packed", and unpacks). GGC_RA3_ABILITY_LEAVE_ACTIVE_OLD=1: that one too
+static Bool leaveEndsActiveOnly() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_LEAVE_ACTIVE_OLD")); }
+/// (7D9670: +200, set there and by the constructor alone, E2) the turn begins once in an object's life: one that found no room, and is sent again, has
+/// its first order's angle still (the original's error, kept). GGC_RA3_REPLACE_TURN_ONCE_OLD=1: with each order
+static Bool turnsOnce() { return Sage::isRedAlert3Family() && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_TURN_ONCE_OLD")); }
+/// (7694F0: no status given, E1) what an AssembleStructure puts up never has status 2. GGC_RA3_ASSEMBLE_STATUS_OLD=1: till it has unpacked
+static Bool assembleBuiltOn() { return Sage::isRedAlert3Family() && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_STATUS_OLD")); }
 
 
 //-------------------------------------------------------------------------------------------------
@@ -675,8 +691,10 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPo
 	m_stage = STAGE_PACKED;
 	m_animLeft = m_prepLeft = m_triggers = 0;
 	m_goesBack = FALSE;
-	m_timesLeft = d->m_persistentCount > 0 ? d->m_persistentCount - 1 : 0;
-	m_replacing = m_stageTurning = m_earlyCleared = FALSE;
+	m_timesLeft = d->m_persistentCount > 0 ? d->m_persistentCount - 1 : d->m_persistentCount;		// (-1, the default: without end)
+	m_replacing = m_earlyCleared = FALSE;
+	if( !turnsOnce() )
+		m_stageTurning = FALSE;
 	m_orderFrame = TheGameLogic->getFrame();
 	showNothing();
 
@@ -740,7 +758,7 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPo
 void RA3SpecialAbilityUpdate::takeUnit( AIUpdateInterface *ai, Object *target )
 {
 	const UnsignedInt power = getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate->getID();
-	if( SageFsm::waitsForPower( ai, power ) )
+	if( SageFsm::waitsForPower( ai, power ) && ( m_active || !leaveEndsActiveOnly() ) )
 		end( FALSE, TRUE );
 	RA3AIUpdateInterface::fromAI( ai )->ra3StoreCommand();
 	m_madeBusy = !RA3Orders::aiDoSpecialPower( ai, RA3Orders::ORIGIN_ABILITY, power, target, CMD_FROM_AI );
@@ -865,7 +883,8 @@ Bool RA3SpecialAbilityUpdate::step()
 //-------------------------------------------------------------------------------------------------
 
 /** (7745E0, 73FB70) from there, or from where it is once it has made its step of this frame: within StartAbilityRange of its target's edge, or of its
-	* place: over the ground, its own radius less with USE_OBJECT_GEOMETRY_FOR_WITHIN_RANGE_CHECK; with the status RIFT_OCCUPIED through the air.
+	* place: over the ground, its own radius less with USE_OBJECT_GEOMETRY_FOR_WITHIN_RANGE_CHECK; with the status MOVING_TO_DISMOUNT through the air
+	* (73FCFB: status 94, E2; nothing in Red Alert 3 comes down that way).
 	* Without a target always. Never while it flies itself; not when its target is gone. (Not here, for there is none: a target that is a
 	* CHUNK_VENDOR, measured to its box) */
 Bool RA3SpecialAbilityUpdate::inStartRange( const Coord3D *from ) const
@@ -884,8 +903,8 @@ Bool RA3SpecialAbilityUpdate::inStartRange( const Coord3D *from ) const
 	const Coord3D &to = target != nullptr ? *target->getPosition() : m_targetPos;
 	const Real dx = at.x - to.x, dy = at.y - to.y, dz = at.z - to.z;
 	Real off = dx * dx + dy * dy;
-	static const Int rift = RA3WeaponStatuses::statusIndex( "RIFT_OCCUPIED" );
-	if( target == nullptr && rift >= 0 && RA3WeaponStatuses::isOn( obj, rift ) )
+	static const Int comingDown = RA3WeaponStatuses::statusIndex( "MOVING_TO_DISMOUNT" );
+	if( target == nullptr && comingDown >= 0 && RA3WeaponStatuses::isOn( obj, comingDown ) )
 		off += dz * dz;
 	else if( target != nullptr || optBit( USE_OBJECT_GEOMETRY ) )
 	{
@@ -1040,9 +1059,10 @@ void RA3SpecialAbilityUpdate::stopPreparing()
 /// (6DB120, 6DB150: the time it sets, 7F4450 sets anew)
 Bool RA3SpecialAbilityUpdate::preparesAgain()
 {
-	if( m_timesLeft <= 0 || getRA3SpecialAbilityUpdateModuleData()->m_persistentPrepTime == 0 )
+	if( m_timesLeft == 0 || getRA3SpecialAbilityUpdateModuleData()->m_persistentPrepTime == 0 )
 		return FALSE;
-	--m_timesLeft;
+	if( m_timesLeft > 0 )
+		--m_timesLeft;
 	return TRUE;
 }
 
@@ -1265,6 +1285,8 @@ void RA3SpecialAbilityUpdate::callOffFor(Object *obj, UnsignedInt powerID, Bool 
 		if (RA3SpecialAbilityUpdate *a = of(*m))
 		{
 			const RA3SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+			if (a->ownMachine() && leaveEndsActiveOnly() && !a->m_active)
+				continue;
 			if (a->isActive() && power && power->getID() == powerID)
 			{
 				if (!a->ownMachine())
@@ -1432,7 +1454,9 @@ Bool RA3SpecialAbilityUpdate::canReplaceAt(const Coord3D &where, Real angle) con
 	if (!tt)
 		return FALSE;
 	Coord3D at = where;
-	return replaceCode(tt, at, replaceAngleFor(angle)) == LBC_OK;
+	Real turned = replaceAngleFor(angle);
+	standingPlace(tt, at, turned);
+	return replaceCode(tt, at, turned) == LBC_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1467,9 +1491,11 @@ Bool RA3SpecialAbilityUpdate::ra3CanUseAt( const Coord3D *at, Real angle ) const
 			if (tt == nullptr)
 				continue;
 			Coord3D there = *at;
+			Real turns = turned;
+			standingPlace(tt, there, turns);
 			there.z = TheTerrainLogic->getGroundHeight(there.x, there.y);
 			// (6688: the map's extent alone)
-			const Int code = replaces ? replaceCode(tt, there, turned) : (Int)TheBuildAssistant->isLocationLegalToBuild(&there, tt, turned,
+			const Int code = replaces ? replaceCode(tt, there, turns) : (Int)TheBuildAssistant->isLocationLegalToBuild(&there, tt, turns,
 				BuildAssistant::IGNORE_BUILDER, obj, obj->getControllingPlayer());
 			if (code != LBC_OK)
 				return FALSE;
@@ -1567,9 +1593,10 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere( const ThingTemplate *becomes ) con
 	// unit happens to face: the computer's Sputnik, told where without an angle, was checked turned the way it drove up
 	// and never fitted by the ore mine (ai2: 105 times at the same place). GGC_RA3_REPLACE_FACING_OLD=1: as before
 	const Bool facingOld = GGC_LOGIC_ENV("GGC_RA3_REPLACE_FACING_OLD") && GGC_LOGIC_ENV("GGC_RA3_REPLACE_FACING_OLD")[0] == '1';
-	const Real standAngle = facingOld && m_angle == INVALID_ANGLE ? obj->getOrientation() : replaceAngleFor(m_angle, becomes);
+	Real standAngle = facingOld && m_angle == INVALID_ANGLE ? obj->getOrientation() : replaceAngleFor(m_angle, becomes);
 	Coord3D at = *obj->getPosition();
 	replacePlace(at);
+	standingPlace(tt, at, standAngle);
 	const LegalBuildCode code = (LegalBuildCode)replaceCode(tt, at, standAngle);
 	if (logAbility() && code != LBC_OK)
 	{
@@ -1620,9 +1647,10 @@ Bool RA3SpecialAbilityUpdate::canAssembleThere() const
 	// OpenCNC (Soviet Playtest-20 S18: 0x007C6690 / 0x00AD4500 AssembleStructure placement angle):
 	// Use the player's placement ghost angle (m_angle, snapped to RA3's 45-deg map grid) or the building's
 	// PlacementViewAngle (225 deg for SovietBunker), NOT atan2(pos - engineerPos)!
-	const Real angle = gridAngle
+	Real angle = gridAngle
 		? (m_angle != INVALID_ANGLE ? m_angle : replaceAngleFor(INVALID_ANGLE))
 		: DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	standingPlace(tt, pos, angle);
 	// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 ASSEMBLE_PLACE_OPTS: R51-81 = R51E-63, 7C67CC push 1A20h -> 5535F0, E2 + E1) the
 	// original's options: neither the ground (bit 0) nor the overlap (bit 2): the map's extent only (isLocationLegalToBuild's own first test;
 	// KindOf CANNOT_BUILD_NEAR_SUPPLIES's distance after it: none of Red Alert 3's buildings), and a building not a STRUCTURE put up whatever
@@ -1661,9 +1689,11 @@ Object *RA3SpecialAbilityUpdate::assemble()
 		replacePlace(pos);
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	// (S18: map grid placement angle / PlacementViewAngle instead of engineer approach bearing)
-	const Real angle = gridAngle
+	Real angle = gridAngle
 		? (m_angle != INVALID_ANGLE ? m_angle : replaceAngleFor(INVALID_ANGLE))
 		: DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	standingPlace(tt, pos, angle);
+	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	// OpenCNC (rules 4, Route 1 R1-1 ASSEMBLE_NOCLEAR: 0x7C6690 -> 0x7694F0 spawns via Object_create without 0x54C820/0x85A650 clearForConstruction, E1 + E2)
 	if (!assembleNoClearOn())
 		TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
@@ -1676,9 +1706,15 @@ Object *RA3SpecialAbilityUpdate::assemble()
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	b->setPosition(&pos);
 	TheAI->pathfinder()->addObjectToPathfindMap(b);
-	player->onStructureCreated(obj, b);
+	// (7694F0 makes it and no more: not 84A0B0, so nothing that lasts on its player, a spy's paralysis or his red alert, falls on it, E1 + E2)
+	if (!RA3StructureUnpackUpdate::assembledUntold())
+		player->onStructureCreated(obj, b);
 	if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(b))
+	{
 		unpack->begin(obj, d->m_assemblyTime, RA3StructureUnpackUpdate::RA3_FULLHP_ASSEMBLE);	// (rules 4, E218 10'-c: GGC_RA3_ASSEMBLE_FULLHP_OLD)
+		if (assembleBuiltOn())
+			unpack->ra3NoteStatusCleared();
+	}
 	else
 		RA3StructureUnpackUpdate::complete(b, obj);
 	if (logAbility())
@@ -1694,11 +1730,26 @@ Real RA3SpecialAbilityUpdate::s_orderAngle = INVALID_ANGLE;
 /// (StartAbilityRange 2 short of it: the naval yard and a power plant ordered side by side then overlapped by 2 units)
 void RA3SpecialAbilityUpdate::replacePlace(Coord3D &pos) const
 {
-	if (m_atPos && m_angle != INVALID_ANGLE)
+	if (m_atPos && (m_angle != INVALID_ANGLE || replaceSnapOn()))
 	{
 		pos.x = m_targetPos.x;
 		pos.y = m_targetPos.y;
 	}
+}
+
+/// (544E30, 544E40) see replaceSnapOn
+void RA3SpecialAbilityUpdate::standingPlace( const ThingTemplate *what, Coord3D &at, Real &angle )
+{
+	if (replaceSnapOn() && isPlacedLikeStructure(what))
+		RA3BuildabilityGrid::snapToGrid(what, at, angle);
+}
+Bool RA3SpecialAbilityUpdate::snapsAsOriginal() { return replaceSnapOn(); }
+Real RA3SpecialAbilityUpdate::snappedAngle( Real angle )
+{
+	Coord3D none = { 0.0f, 0.0f, 0.0f };
+	if (replaceSnapOn())
+		RA3BuildabilityGrid::snapToGrid(none, angle);
+	return angle;
 }
 
 Real RA3SpecialAbilityUpdate::replaceAngle() const
@@ -1710,6 +1761,8 @@ Real RA3SpecialAbilityUpdate::replaceAngleFor(Real asked, const ThingTemplate *b
 {
 	if (asked != INVALID_ANGLE)
 		return asked;
+	if (replaceSnapOn())
+		return getObject()->getOrientation();
 	// (R10.10) a building stands at its PlacementViewAngle (the MCV's construction yard: 315 degrees), whichever way
 	// what it was faced; else as that
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
@@ -1732,182 +1785,178 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7D8FA0, E1 + E2; Uprising's 7F8A10 is the same function, with TRANSFER_EXPERIENCE besides) an entry of its list, there in its place. It is put
+	* there as any object is (552920): its place cleared first, whatever CLEAR_LOCATION says, a unit counted as made by the old one and told to its
+	* player. Then what the old one had is the new one's: its attribute modifiers for as long as they had left (4F1290), its upgrades, its name,
+	* what was paid for it, its part of the cold (7D6B60) and of its health (7375C0). It goes itself last of all. The areas it is in are
+	* the new one's (+1104), and so are a spy's marks (753AA0) and the mission objectives that point at it (86B700 -> 4EA7D0). (Not here: the hit of
+	* 0 it takes first, 78E2F0, which pushes nobody and announces nothing; how each player saw it last, 990510: its next look finds that anew, and
+	* whether he has ever seen it, +196, is not handed over; its sub-structures, 78AE20 and 764470, and COPY_TARGET_OBJECT: no data has them.) The original's error, kept: cold taken over does not go down until there is more of it, for only
+	* 7D69F0 wakes the tracker. GGC_RA3_REPLACE_SWAP_OLD=1: RA3SpecialAbilityUpdateOld.inl; the older switches of its parts
+	* (GGC_RA3_REPLACE_BUSY_OLD, _REPLACE_CLEAR_SELF_OLD, _REPLACE_UNPACK201_OLD, _REPLACE_UNPACK_TRUNC_OLD, _SWAP_SCORED_OLD,
+	* _REPLACESELF_WATER_VOICE_OLD, _JAPAN_WATER_PLATFORM_OLD) at 1: that part alone as before */
 void RA3SpecialAbilityUpdate::replaceSelfWith( const ThingTemplate *tt, Bool last )
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	const Bool itsShot = d->m_projectileReplaceOCL != nullptr || ( d->m_weapon != nullptr && RA3WeaponTemplate::of( d->m_weapon ).isRA3ProjectileSelf() );
+	if( itsShot || !replaceSwapOn() )		// (Uprising's ProjectileReplaceSelfSpecialAbility is a class of its own)
+	{
+		replaceSelfWithOld( tt, last );
+		return;
+	}
 	Object *obj = getObject();
 	Player *player = obj->getControllingPlayer();
-	if (!tt || !player || obj->isEffectivelyDead())
+	if( tt == nullptr || player == nullptr || obj->isEffectivelyDead() )
 		return;
-	const Bool structure = tt->isKindOf(KINDOF_STRUCTURE);
-	const RA3StructureUnpackUpdateModuleData *unitUnpackData = !structure ? RA3StructureUnpackUpdate::dataOf(tt) : nullptr;
-	const Bool hasUnitUnpack = unitUnpackData != nullptr;
-	const BodyModuleInterface *oldBody = obj->getBodyModule();
-	const Real oldHealthRatio = oldBody && oldBody->getMaxHealth() > 0.0f ? oldBody->getHealth() / oldBody->getMaxHealth() : 1.0f;
-	const VeterancyLevel oldVet = obj->getVeterancyLevel();
-	const Real oldPurchasePrice = RA3ObjectExtension::purchasePrice(obj);
-	const Bool rauSelfProj = rauProjReplaceOn() && d->m_weapon != nullptr && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf();
-	Coord3D pos = *obj->getPosition();
-	if ((structure || hasUnitUnpack) && !rauSelfProj)
-		replacePlace(pos);
-	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-	Real waterZ = 0.0f;
-	const Bool waterSurfaceSpawn = !structure &&
-		(SageAssetManager::gameForEngineName(tt->getName().str()) == Sage::Game::Uprising || replaceSelfWaterVoiceOn()) &&
-		TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > pos.z &&
-		(!replaceSelfWaterVoiceOn() || obj->getPosition()->z >= waterZ - 2.0f);
-	if (waterSurfaceSpawn)
-		pos.z = waterZ + (unitUnpackData ? unitUnpackData->m_offsetHeightAboveWater : 0.0f);
-	const Real angle = replaceAngleFor(m_angle, tt);
-	// (its place cleared: shrubs gone, units told to move off)
-	if (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CLEAR_LOCATION)
+	const Bool structure = tt->isKindOf( KINDOF_STRUCTURE );
+	const RA3StructureUnpackUpdateModuleData *unpackData = structure ? nullptr : RA3StructureUnpackUpdate::dataOf( tt );
+	const Bool unpacks = structure || unpackData != nullptr;
+	const Bool busyOld = !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_REPLACE_BUSY_OLD" ) );
+	const Bool clearSelfOld = !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_REPLACE_CLEAR_SELF_OLD" ) );
+	const Bool unpackingOld = !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_REPLACE_UNPACK201_OLD" ) );
+	const Bool statusOld = unpackingOld || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_REPLACE_UNPACK_TRUNC_OLD" ) );
+	const Bool scoredOld = !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SWAP_SCORED_OLD" ) );
+	const Bool waterOld = !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_REPLACESELF_WATER_VOICE_OLD" ) );
+	const Bool platformOld = !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_JAPAN_WATER_PLATFORM_OLD" ) );
+
+	// where, and which way: the order's place, else its own; it has been turned to the order's angle by now
+	Coord3D at = *obj->getPosition();
+	Real angle = replaceSnapOn() && ownMachine() ? obj->getOrientation() : replaceAngleFor( m_angle, tt );		// (the old machine does not always turn it)
+	if( unpacks || replaceSnapOn() )
+		replacePlace( at );
+	standingPlace( tt, at, angle );
+	Real ground = TheTerrainLogic->getGroundHeight( at.x, at.y ), water = 0.0f;
+	const Bool onWater = TheTerrainLogic->isUnderwater( at.x, at.y, &water ) && water > ground &&
+		( !waterOld || SageAssetManager::gameForEngineName( tt->getName().str() ) == Sage::Game::Uprising );
+	at.z = structure || !onWater ? ground : water + ( unpackData != nullptr ? unpackData->m_offsetHeightAboveWater : 0.0f );
+
+	// (552920: 54C820, 85A650, 551B90, nobody left out; the box at the old one's height: E3 t44s)
+	if( !RA3GameObjectTemplate::isNamedKindOf( tt, "NO_COLLIDE" ) && !RA3GameObjectTemplate::isNamedKindOf( tt, "DO_NOT_CLASSIFY" ) )
 	{
-		// (E131 12-01, GGC_RA3_REPLACE_CLEAR_SELF_OLD above) nobody left out; the clearing's box at the replaced unit's height
-		// (the place is on the ground, under the water for a core on the sea: the box missed it there; the original's query,
-		// 551B90's radius from the place in 3D, reaches it, t44s E3. RA3BuildAssistant's)
-		Coord3D clearPos = pos;
-		if (replaceClearSelfOn())
-			clearPos.z = obj->getPosition()->z;
-		TheBuildAssistant->clearForConstruction(tt, &clearPos, angle, player, replaceClearSelfOn() ? nullptr : obj);
+		Coord3D clear = at;
+		if( !clearSelfOld )
+			clear.z = obj->getPosition()->z;
+		TheBuildAssistant->clearForConstruction( tt, &clear, angle, player, clearSelfOld ? obj : nullptr );
 	}
-	Object *n = TheThingFactory->newObject(tt, obj->getTeam(),
-	                                       (structure || hasUnitUnpack) ? MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION) : ObjectStatusMaskType());
-	// (7D8FA0 -> 8513A0 with -1, E1) in the tally the old one was never built, the new one is: a building as it is complete (RA3Player::
-	// onStructureConstructionComplete). GGC_RA3_SWAP_SCORED_OLD=1: both, but for a unit out of a building
-	if (Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SWAP_SCORED_OLD")))
+	Team *team = obj->getTeam() != nullptr ? obj->getTeam() : RA3Player::givenTeam( player );
+	Object *n = TheThingFactory->newObject( tt, team, unpacks ? MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) : ObjectStatusMaskType() );
+	if( n == nullptr )
 	{
-		player->getScoreKeeper()->removeObjectBuilt(obj);
-		if (!structure)
-			player->getScoreKeeper()->addObjectBuilt(n);
+		if( last )
+			TheGameLogic->destroyObject( obj );
+		return;
 	}
-	if (RA3ObjectExtension::purchasePriceOn())
-		RA3ObjectExtension::setPurchasePrice(n, oldPurchasePrice);
-	n->setProducer(obj);
-	RA3ProductionUpdateInfo::carry(obj, n);
-	n->setOrientation(angle);
-	n->setPosition(&pos);
-	if (waterSurfaceSpawn && replaceSelfWaterVoiceOn())
+	if( last && !scoredOld )		// (8513A0 with -1) in the tally the old one was never made
+		player->getScoreKeeper()->removeObjectBuilt( obj );
+	n->setProducer( obj );
+	n->setOrientation( angle );
+	n->setPosition( &at );
+	if( onWater && !structure && !waterOld )
 	{
-		n->setModelConditionState(MODELCONDITION_OVER_WATER);
-		RA3WeaponStatuses::set(n, "OVER_WATER", TRUE);
+		n->setModelConditionState( MODELCONDITION_OVER_WATER );
+		RA3WeaponStatuses::set( n, "OVER_WATER", TRUE );
 	}
-	if (replaceSelfWaterVoiceOn() && TheAudio && ThePlayerList && player == ThePlayerList->getLocalPlayer())
+	if( structure )
 	{
-		const AudioEventRTS *voice = n->getTemplate()->getVoiceCreated();
-		if (voice != nullptr && voice->getEventName().isNotEmpty())
-		{
-			AudioEventRTS ev = *voice;
-			ev.setObjectID(n->getID());
-			TheAudio->addAudioEvent(&ev);
-		}
+		if( !RA3GameObjectTemplate::isNamedKindOf( tt, "WALL_PIECE" ) )
+			RA3WeaponStatuses::set( n, "PLACED_BY_PLAYER", TRUE );
+		TheTerrainLogic->flattenTerrain( n );
+		at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+		n->setPosition( &at );
+		if( !platformOld )
+			RA3BuildabilityGrid::settleOnWater( n );
+		TheAI->pathfinder()->addObjectToPathfindMap( n );
+		player->onStructureCreated( obj, n );
 	}
-	if (hasUnitUnpack)
-	{
-		RA3BuildabilityGrid::settleOnWater(n);
-		if (unitUnpackData->m_offsetHeightAboveWater != 0.0f && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ))
-		{
-			Coord3D wp = *n->getPosition();
-			wp.z = waterZ + unitUnpackData->m_offsetHeightAboveWater;
-			n->setPosition(&wp);
-		}
-	}
-	if (structure)
-	{
-		TheTerrainLogic->flattenTerrain(n);
-		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-		n->setPosition(&pos);
-		const char *platOld = GGC_LOGIC_ENV("GGC_RA3_JAPAN_WATER_PLATFORM_OLD");
-		if (!(platOld != nullptr && platOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
-			RA3BuildabilityGrid::settleOnWater(n);
-		TheAI->pathfinder()->addObjectToPathfindMap(n);
-		player->onStructureCreated(obj, n);
-	}
-	// (its object upgrades go with it)
-	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_COPY_UPGRADES) && TheRA3UpgradeCenter)
-	{
-		for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())
-			if (u && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && RA3ObjectExtension::hasUpgrade(obj, u))
-				RA3ObjectExtension::giveUpgrade(n, u);
-	}
-	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_TRANSFER_EXPERIENCE) && RA3ObjectExtension::experienceTracker(n))
-	{
-		if (rauProjReplaceOn() && RA3ObjectExtension::experienceTracker(obj))
-			RA3ObjectExtension::experienceTracker(n)->transferExperienceFrom(RA3ObjectExtension::experienceTracker(obj), FALSE);
-		else if (oldVet > LEVEL_REGULAR)
-			RA3ObjectExtension::experienceTracker(n)->setVeterancyLevel(oldVet, FALSE);
-	}
-	if (rauProjReplaceOn() && d->m_weapon != nullptr && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf() && oldHealthRatio < 0.999f)
-		if (BodyModuleInterface *nb = n->getBodyModule())
-			nb->internalChangeHealth(nb->getMaxHealth() * oldHealthRatio - nb->getHealth());
-	if (logAbility())
-		fprintf(stderr, "[ra3ability] frame %u %s: becomes %s (id %u)\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
-			tt->getName().str(), (unsigned)n->getID());
-	// (rules 4, e22_reach; the coordinator 11-15) a yard packing up: what its queue holds (in the making, or ready to be put down)
-	// given back first, as when it is sold (RA3StructureSellUpdate: cancelAll); before, it went with the yard (ai2: a ready,
-	// paid refinery, 2000, when the AI packed its yard under fire: e21p). The original gives it back at the trigger (7DB8D0 ->
-	// 6DA9A0), and so does RA3ReplaceSelfSpecialAbility: nothing is left here then, but for the old ways. GGC_RA3_PACK_REFUND_OLD=1, or not rules 4: as before
-	{
-		const char *packOld = GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_OLD");
-		const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
-		if (!(packOld != nullptr && packOld[0] == '1') && rules4)
-			if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
-				cq->cancelAll();
-	}
-	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0 -> 73B5E0, E1) its attachments with TRANSFER_ON_REPLACE_SELF (the
-	// chrono marker, the vision observer, the kickback helper) told to take the new object. GGC_RA3_ATTACH_FLAGS2_OLD=1: nothing
-	RA3AttachUpdate::ra3TransferOnReplace(obj, n);
-	if (RA3GameLogic *logic = RA3GameLogic::get())
-		logic->noteReplaced(obj->getID(), n->getID());		// (7D8FA0 -> 4EE210)
-	if (obj->getName().isNotEmpty() && TheScriptEngine)
-		RA3Scripts::transferObjectName(obj->getName(), n);
-	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
-		RA3Scripts::notifyObjectReplaced(obj, n);
-	if (rauProjReplaceOn() && d->m_projectileReplaceOCL != nullptr)
-		RA3ObjectCreationList::create(d->m_projectileReplaceOCL, obj, nullptr);
-	if (last)
-		TheGameLogic->destroyObject(obj);
-	const UnsignedInt unpackFrames = ra3ReplaceUnpackFramesOf(d);
-	if (structure || hasUnitUnpack)
-	{
-		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(n))
-		{
-			unpack->begin(nullptr, unpackFrames, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, RP11 12: GGC_RA3_UNPACK_FULLHP_ALL_OLD)
-			if (unpackFrames > 0)
-				unpack->ra3NoteStatusCleared();	// (7D8FA0, E1)
-		}
-		else
-			RA3StructureUnpackUpdate::complete(n, nullptr);
-	}
+	else if( unpacks )
+		RA3BuildabilityGrid::settleOnWater( n );
 	else
 	{
-		// (a unit: as if built; held while it "unpacks": the MCV out of its construction yard)
-		for (BehaviorModule **m = n->getBehaviorModules(); *m; ++m)
-			if (CreateModuleInterface *create = (*m)->getCreate())
-				create->onBuildComplete();
-		if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK) && unpackFrames > 0)
+		player->onUnitCreated( obj, n );		// (84D460)
+		if( scoredOld )
+			player->getScoreKeeper()->removeObjectBuilt( n );
+		const AudioEventRTS *voice = n->getTemplate()->getVoiceCreated();
+		if( !waterOld && voice != nullptr && voice->getEventName().isNotEmpty() && TheAudio != nullptr && player == ThePlayerList->getLocalPlayer() )
 		{
-			// OpenCNC (rules 4, result-A package 3 A; R40A-5 / R41B-3: pa30.c 7D8FA0, E1; ReplaceOptions bit 5 0x20 by the game's
-			// name table BDEC84-BDECB4, E2) the original's new object is TEMPORARILY_BUSY (8) for the unpack time, not HELD:
-			// frozen here (ra3StartFreeze, type 8's: its AI not updated, a command given meanwhile kept and run at the
-			// end; the MCV out of its construction yard, 30 frames). One without an AI, which no data becomes, is held.
-			// GGC_RA3_REPLACE_BUSY_OLD=1: HELD, as before
-			if (replaceBusyOn() && n->getAI() != nullptr)
-				RA3AIUpdateInterface::fromAI(n->getAI())->ra3StartFreeze(TheGameLogic->getFrame() + unpackFrames);
-			else
-				n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + unpackFrames);
+			AudioEventRTS said = *voice;
+			said.setObjectID( n->getID() );
+			TheAudio->addAudioEvent( &said );
 		}
 	}
-	// OpenCNC (rules 4, MC-1, R41A-17 + Route 1 R1-1 REPLACE_UNPACK_TRUNC; pa30.c 7D8FA0, E1 + E2: NewObjectUnpackTime > 0 sets timed
-	// model condition 201 for truncated frames and clears status 2 UNDER_CONSTRUCTION). GGC_RA3_REPLACE_UNPACK201_OLD=1: none
-	if (replaceUnpack201On() && unpackFrames > 0)
+	const UnsignedInt frames = ra3ReplaceUnpackFramesOf( d );
+	if( unpacks )
 	{
-		RA3WeaponStatuses::setTimedCondition(n, MODELCONDITION_UNPACKING, TheGameLogic->getFrame() + unpackFrames);
-		if (replaceUnpackTruncOn() && RA3StructureUnpackUpdate::of(n) == nullptr)
+		if( RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of( n ) )
 		{
-			n->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
-			RA3WeaponStatuses::set(n, "UNDER_CONSTRUCTION", FALSE);
+			unpack->begin( nullptr, frames, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER );
+			if( frames > 0 )
+				unpack->ra3NoteStatusCleared();
+		}
+		else
+			RA3StructureUnpackUpdate::complete( n, nullptr );
+	}
+	else
+		for( BehaviorModule **m = n->getBehaviorModules(); *m; ++m )
+			if( CreateModuleInterface *create = (*m)->getCreate() )
+				create->onBuildComplete();
+
+	if( RA3GameLogic *logic = RA3GameLogic::get() )
+		logic->noteReplaced( obj->getID(), n->getID() );		// (4EE210)
+	const SageAttributeModifierPool *hadModifiers = SageAttributeModifierPool::of( obj );
+	SageAttributeModifierPool *modifiers = SageAttributeModifierPool::of( n );
+	if( hadModifiers != nullptr && modifiers != nullptr )
+		modifiers->takeFrom( *hadModifiers );
+	RA3AttachUpdate::ra3TransferOnReplace( obj, n );
+	if( ( d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_COPY_UPGRADES ) && TheRA3UpgradeCenter != nullptr )
+		for( const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades() )
+			if( u != nullptr && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && RA3ObjectExtension::hasUpgrade( obj, u ) )
+				RA3ObjectExtension::giveUpgrade( n, u );
+	if( ( d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_TRANSFER_EXPERIENCE ) && RA3ObjectExtension::experienceTracker( n ) != nullptr &&
+		RA3ObjectExtension::experienceTracker( obj ) != nullptr )
+		RA3ObjectExtension::experienceTracker( n )->transferExperienceFrom( RA3ObjectExtension::experienceTracker( obj ), FALSE );		// (7F8DBC)
+	if( obj->getName().isNotEmpty() )
+		RA3Scripts::transferObjectName( obj->getName(), n );
+	if( RA3Scripts::hasRA3Scripts() )
+		RA3Scripts::notifyObjectReplaced( obj, n );
+	RA3Scripts::takeOverMarks( obj, n );
+	if( RA3ObjectExtension::purchasePriceOn() )
+		RA3ObjectExtension::setPurchasePrice( n, RA3ObjectExtension::purchasePrice( obj ) );
+	RA3ProductionUpdateInfo::carry( obj, n );
+	RA3ObjectExtension::takeTriggerAreas( obj, n );		// (no script hears it come into an area it was in)
+	RA3SecondaryDamageTracker::takeOver( obj, n );
+	const BodyModuleInterface *was = obj->getBodyModule();
+	BodyModuleInterface *body = n->getBodyModule();
+	if( was != nullptr && body != nullptr )
+	{
+		// (7375C0: Body vt+64, its health by its most health; vt+128, 6D5AC0: that part of its initial health)
+		const Real part = was->getMaxHealth() > 0.0f ? was->getHealth() / was->getMaxHealth() : 0.0f;
+		if( part != 1.0f )
+			body->internalChangeHealth( body->getInitialHealth() * part - body->getHealth() );
+	}
+	if( frames > 0 )
+	{
+		const UnsignedInt until = TheGameLogic->getFrame() + frames;
+		if( !unpackingOld )
+			RA3WeaponStatuses::setTimedCondition( n, MODELCONDITION_UNPACKING, until );
+		if( !statusOld && RA3StructureUnpackUpdate::of( n ) == nullptr )
+		{
+			n->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) );
+			RA3WeaponStatuses::set( n, "UNDER_CONSTRUCTION", FALSE );
+		}
+		if( !unpacks && ( d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK ) )
+		{
+			if( busyOld )
+				n->setDisabledUntil( DISABLED_HELD, until );
+			else if( n->getAI() != nullptr )
+				RA3AIUpdateInterface::fromAI( n->getAI() )->ra3StartFreeze( until );
 		}
 	}
+	if( logAbility() )
+		fprintf( stderr, "[ra3ability] frame %u %s: becomes %s (id %u) at %.1f %.1f facing %.3f, health %.3f\n", TheGameLogic->getFrame(),
+			obj->getTemplate()->getName().str(), tt->getName().str(), (unsigned)n->getID(), at.x, at.y, angle,
+			body != nullptr && body->getMaxHealth() > 0.0f ? body->getHealth() / body->getMaxHealth() : 0.0f );
+	if( last )
+		TheGameLogic->destroyObject( obj );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2081,6 +2130,7 @@ Bool RA3SpecialAbilityUpdate::ra3StageCanPlace( Real angle ) const
 		return FALSE;
 	Coord3D at = *getObject()->getPosition();
 	replacePlace(at);
+	standingPlace(tt, at, angle);
 	const Int code = replaceCode(tt, at, angle);
 	if (logAbility())
 		fprintf(stderr, "[ra3ability] %s: %s at %.1f %.1f turned %.4f: legal build code %d\n", getObject()->getTemplate()->getName().str(),

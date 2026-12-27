@@ -49,5 +49,6 @@ public:
 
 protected:
 	virtual void upgradeImplementation() override;
+	virtual Bool undoneOnlyIfDone() const override { return RA3UpgradeMuxData::ownTakeBack(); }
 	virtual Bool isSubObjectsUpgrade() override { return false; }
 };

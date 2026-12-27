@@ -256,6 +256,8 @@ public:
 	virtual void collide(Object *other, const Coord3D *at, const Coord3D *normal) override;
 	virtual Real heightAboveSurface() const override;
 	virtual void noteTriggerAreas() override;
+	/// (7D8FA0, 7BD650: +1104) the areas for scripts that was is in, and when it came into them, are now's
+	static void takeTriggerAreas( const Object *was, Object *now );
 	virtual void fireInHand(Object *target, const Coord3D *at, Bool noRange) override;
 	virtual void applyMapProperties(Dict *properties) override;
 	virtual Bool getHealthBox(Real &height, Real &width) const override;

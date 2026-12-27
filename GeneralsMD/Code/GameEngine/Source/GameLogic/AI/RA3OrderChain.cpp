@@ -305,19 +305,20 @@ const RA3SpecialPowerModule *chainedWith(const Object *unit, const RA3SpecialPow
 	return nullptr;
 }
 
-/// (81D5E0) it can be used now: it is charged, so is the one chained to it, and its unit takes commands (77 IGNORE_AI_COMMAND,
-/// 93 IS_LEAVING_FACTORY, and the AI's +1094, an emotion's PREVENT_PLAYER_COMMANDS)
+/// (81D5E0) its turn comes: it is charged, so is the one chained to it, and its unit takes commands (77 IGNORE_AI_COMMAND,
+/// 93 IS_LEAVING_FACTORY, and the AI's +1094, an emotion's PREVENT_PLAYER_COMMANDS). Charged is a percentage of 1 (81D694, 81D6E5, E2: +12, not +8): one
+/// that was full when its unit was stunned is, though it is not ready: its order does not wait till the unit comes round, it is refused and over
 Bool abilityMayStart(const Object *unit, const RA3SpecialPowerModule *ability)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_CHAINED_OLD");
 	if (!(old != nullptr && old[0] == '1') && RA3EmotionTrackerUpdate::ra3IsEmotionPreventingPlayerCommands(unit))
 		return FALSE;
 	const RA3SpecialPowerModule *chained = chainedWith(unit, ability);
-	if (chained != nullptr && !chained->isReady())
+	if (chained != nullptr && chained->getPercentReady() < 1.0f)
 		return FALSE;
 	static const Int s_ignores = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
 	static const Int s_leaves = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
-	return ability->isReady() && !(s_ignores >= 0 && RA3WeaponStatuses::isOn(unit, s_ignores)) && !(s_leaves >= 0 && RA3WeaponStatuses::isOn(unit, s_leaves));
+	return ability->getPercentReady() >= 1.0f && !(s_ignores >= 0 && RA3WeaponStatuses::isOn(unit, s_ignores)) && !(s_leaves >= 0 && RA3WeaponStatuses::isOn(unit, s_leaves));
 }
 
 GameMessage *copyOf(const GameMessage *m)

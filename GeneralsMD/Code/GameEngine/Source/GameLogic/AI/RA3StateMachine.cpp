@@ -218,6 +218,13 @@ StateReturnType SageStateKernel::start( StateMachine &machine )
 	return enter( machine, machine.m_defaultStateID );
 }
 
+void SageStateKernel::goOnFromStart( StateMachine &machine )
+{
+	State *state = machine.m_currentState;
+	if ( machine.m_defaultStateInited && state != nullptr && state == find( machine, machine.m_defaultStateID ) )
+		settle( machine, state, machine.m_sleepTill > TheGameLogic->getFrame() ? STATE_SLEEP( machine.m_sleepTill - TheGameLogic->getFrame() ) : STATE_CONTINUE );
+}
+
 /// (6039A0) asleep: only the conditions are asked
 StateReturnType SageStateKernel::update( StateMachine &machine )
 {

@@ -39,6 +39,7 @@ public:
 		EVENT_ON_DEATH = 0,
 		EVENT_ON_DAMAGED = 1,
 		EVENT_ON_CREATE = 2,
+		EVENT_ON_TRANSITION_TO_DAMAGED = 3,		///< and 4, 5: to REALLYDAMAGED, to RUBBLE
 		// (Command & Conquer 3, 5E349E..5E34F8: mind control)
 		EVENT_ON_BECOMING_TEMPORARY_SLAVE = 6,
 		EVENT_ON_BECOMING_TEMPORARY_OWNER = 7,
@@ -87,7 +88,7 @@ public:
 	// DamageModuleInterface
 	virtual void onDamage( DamageInfo *damageInfo ) override;
 	virtual void onHealing( DamageInfo * ) override {}
-	virtual void onBodyDamageStateChange( const DamageInfo *, BodyDamageType, BodyDamageType ) override {}
+	virtual void onBodyDamageStateChange( const DamageInfo *damageInfo, BodyDamageType oldState, BodyDamageType newState ) override;
 
 	/// Plays all onCreate (Index == 2) events across all RA3FXListBehavior modules on obj (called once after placement).
 	/// Returns 2 if any FX played, 1 otherwise.
