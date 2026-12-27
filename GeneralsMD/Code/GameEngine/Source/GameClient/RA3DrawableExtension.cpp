@@ -70,6 +70,7 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/CC3Stealth.h"
+#include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Object.h"
@@ -1117,6 +1118,8 @@ void RA3DrawableExtension::getFriendlyOpacity(Real &opacity) const
 	const Object *obj = m_drawable->getObject();
 	if( const RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of( obj ) )
 		opacity = disguise->getFriendlyOpacity();
+	else if( RA3InvisibilityManager::getCC3FriendlyOpacity( obj, opacity ) )
+		return;
 	else if( RA3WeaponStatuses::hasFieldInvisibilityGrant( obj ) )
 		opacity = RA3WeaponStatuses::getFieldInvisibilityFriendlyOpacity( obj );
 	else

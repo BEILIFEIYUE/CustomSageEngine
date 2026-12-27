@@ -44,8 +44,18 @@ namespace
 
 Bool testsOn()
 {
+	if (RA3InvisibilityManager::cc3On())
+		return TRUE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIDDEN_TEST_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+Bool hasCanAttackStealthed(const Object *obj)
+{
+	const RA3GameObjectTemplate &ext = RA3GameObjectTemplate::of(obj->getTemplate());
+	if (RA3InvisibilityManager::cc3On())
+		return ext.hasGameKindOfBit(RA3GameObjectTemplate::kindOfBit("CAN_ATTACK_STEALTHED"));
+	return ext.hasKindOfBit(227);
 }
 
 /// invisible (+200: 0x800 STEALTH, 0x1000 CAMOUFLAGE; a prop's disguise is one, 7CA0D0) or its status 17 on. The engine's
@@ -84,7 +94,7 @@ Bool RA3Visibility::ignoresStealth(const Object *obj)
 	return obj->testStatus(OBJECT_STATUS_IGNORING_STEALTH) || RA3WeaponStatuses::isOn(obj, "INSIDE_GARRISON") ||
 		RA3WeaponStatuses::isOn(obj, "CAN_ATTACK_WHILE_STEALTHED") ||
 		(draw != nullptr && draw->getModelConditionFlags().test(MODELCONDITION_ATTACK_MOVING)) ||
-		RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(227);	// (CAN_ATTACK_STEALTHED)
+		hasCanAttackStealthed(obj);	// (CAN_ATTACK_STEALTHED)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -92,7 +102,7 @@ Bool RA3Visibility::ignoresStealth(const Object *obj)
 Bool RA3Visibility::looksForTargets(const Object *obj)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_INVIS_NOSCAN_OLD");
-	if (!Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+	if ((!Sage::isRedAlert3Family() && !RA3InvisibilityManager::cc3On()) || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return TRUE;
 	return !isInvisible(obj) || ignoresStealth(obj);
 }

@@ -270,6 +270,9 @@
 #include "GameLogic/Module/RA3LifetimeUpdate.h"
 #include "GameLogic/Module/RA3ToppleUpdate.h"
 #include "GameLogic/Module/RA3StealthDetectorUpdate.h"
+#include "GameLogic/Module/CC3StealthDetectorUpdate.h"
+#include "GameLogic/Module/RA3InvisibilityUpdate.h"
+#include "GameLogic/Module/CC3InvisibilityUpdate.h"
 #include "GameLogic/Module/RA3AutoDepositUpdate.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/RA3UpgradeModule.h"
@@ -2649,9 +2652,11 @@ void bindSlowDeathAndStructData(const Sage::BinarySlowDeathAndStructSpec &src, c
 	}
 	case Sage::BinarySlowDeathAndStructSpec::SDS_STEALTH_DETECTOR:
 	{
-		if (className == "RA3StealthDetectorUpdate")
+		if (className == "RA3StealthDetectorUpdate" || className == "CC3StealthDetectorUpdate")
 		{
 			RA3StealthDetectorUpdateModuleData *sdu = static_cast<RA3StealthDetectorUpdateModuleData *>(md);
+			bindRA3UpgradeMuxData(src.detectorMux, sdu->m_upgradeMuxData);
+			if (!src.detectorRequiredUpgrade.empty()) sdu->m_requiredUpgrade = src.detectorRequiredUpgrade.c_str();
 			if (src.hasDetectionRate) sdu->m_updateRate = SageBinaryBinder::msToFramesDuration(src.detectionRateMs);
 			if (src.hasDetectionRange) sdu->m_detectionRange = SageBinaryBinder::iniQuantizeNum(src.detectionRange);
 			sdu->m_initiallyDisabled = src.detectorInitiallyDisabled ? TRUE : FALSE;
@@ -4039,6 +4044,113 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 		CC3TemporaryOwnerSpecialPowerModuleData *d = static_cast<CC3TemporaryOwnerSpecialPowerModuleData *>(md);
 		bindZHSpecialPowerBaseData(src.spBase, d);
 		if (!src.filter.empty()) d->m_filter.parseString(src.filter.c_str());
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_INVISIBILITY_UPDATE:
+	{
+		RA3InvisibilityUpdateModuleData *base = static_cast<RA3InvisibilityUpdateModuleData *>(md);
+		if (!src.invisTemplate.empty()) base->m_invisibilityTemplate = src.invisTemplate.c_str();
+		base->m_updatePeriodSeconds = SageBinaryBinder::iniQuantizeNum(src.invisUpdatePeriodSec);
+		base->m_inverseRange = SageBinaryBinder::iniQuantizeNum(src.invisInverseRange);
+		if (!src.filter.empty()) base->m_filter.parseString(src.filter.c_str());
+		if (Sage::tiberiumGame() || className == "CC3InvisibilityUpdate")
+		{
+			CC3InvisibilityUpdateModuleData *d = static_cast<CC3InvisibilityUpdateModuleData *>(md);
+			d->m_options = 0;
+			for (const std::string &opt : src.invisOptions)
+			{
+				if (_stricmp(opt.c_str(), "STARTS_ACTIVE") == 0)
+					d->m_options |= CC3InvisibilityUpdateModuleData::OPT_STARTS_ACTIVE;
+				else if (_stricmp(opt.c_str(), "BROADCAST") == 0)
+					d->m_options |= CC3InvisibilityUpdateModuleData::OPT_BROADCAST;
+				else if (_stricmp(opt.c_str(), "BROADCAST_INVERSE") == 0)
+					d->m_options |= CC3InvisibilityUpdateModuleData::OPT_BROADCAST_INVERSE;
+			}
+			d->m_broadcastRange = SageBinaryBinder::iniQuantizeNum(src.invisBroadcastRange);
+			if (src.hasInvisOpacityMin) d->m_opacityMin = SageBinaryBinder::iniQuantizeNum(src.invisOpacityMinPct) / 100.0f;
+			if (src.hasInvisOpacityMax) d->m_opacityMax = SageBinaryBinder::iniQuantizeNum(src.invisOpacityMaxPct) / 100.0f;
+			if (src.hasInvisBroadcastFilter)
+			{
+				d->m_hasBroadcastFilter = TRUE;
+				if (!src.invisBroadcastFilter.empty())
+				{
+					d->m_broadcastFilter.parseString(src.invisBroadcastFilter.c_str());
+					d->m_broadcastFilter.setGameKindsAlways();
+				}
+			}
+			for (const std::string &up : src.invisRequiresUpgrades)
+				d->m_requiresUpgrades.push_back(AsciiString(up.c_str()));
+			if (!src.invisNuggetName.empty())
+				d->m_nugget.m_name = src.invisNuggetName.c_str();
+			auto bindMC = [](const std::vector<std::string> &toks, ModelConditionFlags &dst)
+			{
+				dst.clear();
+				for (const std::string &t : toks)
+				{
+					if (_stricmp(t.c_str(), "NONE") == 0)
+						continue;
+					const Int bit = ModelConditionFlags::getSingleBitFromName(t.c_str());
+					if (bit >= 0)
+						dst.set(bit, 1);
+				}
+			};
+			if (src.hasInvisForbiddenConditions)
+				bindMC(src.invisForbiddenConditions, d->m_nugget.m_forbiddenConditions);
+			if (!src.invisForbiddenConditionExceptions.empty())
+				bindMC(src.invisForbiddenConditionExceptions, d->m_nugget.m_forbiddenConditionExceptions);
+			if (!src.invisForbiddenWeaponSets.empty())
+			{
+				d->m_nugget.m_forbiddenWeaponSets.clear();
+				for (const std::string &t : src.invisForbiddenWeaponSets)
+				{
+					if (_stricmp(t.c_str(), "NONE") == 0)
+						continue;
+					const Int bit = WeaponSetFlags::getSingleBitFromName(t.c_str());
+					if (bit >= 0)
+						d->m_nugget.m_forbiddenWeaponSets.set(bit, 1);
+				}
+			}
+			auto bindStatuses = [](const std::vector<std::string> &toks, std::vector<Int> &dst)
+			{
+				dst.clear();
+				for (const std::string &t : toks)
+				{
+					if (_stricmp(t.c_str(), "NONE") == 0)
+						continue;
+					const Int idx = RA3WeaponStatuses::statusIndex(t.c_str());
+					if (idx >= 0)
+						dst.push_back(idx);
+				}
+			};
+			if (src.hasInvisForbiddenStatus)
+				bindStatuses(src.invisForbiddenStatus, d->m_nugget.m_forbiddenStatus);
+			if (src.hasInvisHintDetectableStates)
+				bindStatuses(src.invisHintDetectableStates, d->m_nugget.m_hintDetectableStates);
+			if (!src.invisEnteringStealthFX.empty() && TheSageFXListStore)
+				d->m_nugget.m_enteringStealthFX = TheSageFXListStore->findFXList(src.invisEnteringStealthFX.c_str());
+			if (!src.invisLeavingStealthFX.empty() && TheSageFXListStore)
+				d->m_nugget.m_leavingStealthFX = TheSageFXListStore->findFXList(src.invisLeavingStealthFX.c_str());
+			d->m_nugget.m_noStealthForAttackWindow = SageBinaryBinder::iniQuantizeNum(src.invisNoStealthForAttackWindow);
+			if (src.invisCamouflageDetectorOverride > 0.0f)
+				d->m_nugget.m_camouflageDetectorOverride = SageBinaryBinder::iniQuantizeNum(src.invisCamouflageDetectorOverride);
+			if (!src.invisType.empty())
+				d->m_nugget.m_invisibilityType = (_stricmp(src.invisType.c_str(), "CAMOUFLAGE") == 0) ? 1 : 0;
+			if (!src.invisNuggetOptions.empty())
+			{
+				d->m_nugget.m_options = 0;
+				for (const std::string &opt : src.invisNuggetOptions)
+				{
+					if (_stricmp(opt.c_str(), "ALLOW_NEAR_TREES") == 0)
+						d->m_nugget.m_options |= RA3InvisibilityTemplate::OPT_ALLOW_NEAR_TREES;
+					else if (_stricmp(opt.c_str(), "DETECTED_BY_FRIENDLIES") == 0)
+						d->m_nugget.m_options |= RA3InvisibilityTemplate::OPT_DETECTED_BY_FRIENDLIES;
+					else if (_stricmp(opt.c_str(), "DISCONTINUE_WHEN_REVEALED") == 0)
+						d->m_nugget.m_options |= RA3InvisibilityTemplate::OPT_DISCONTINUE_WHEN_REVEALED;
+					else if (_stricmp(opt.c_str(), "UNTOGGLE_HIDDEN_WHEN_LEAVING_STEALTH") == 0)
+						d->m_nugget.m_options |= RA3InvisibilityTemplate::OPT_UNTOGGLE_HIDDEN_WHEN_LEAVING_STEALTH;
+				}
+			}
+		}
 		break;
 	}
 	default:

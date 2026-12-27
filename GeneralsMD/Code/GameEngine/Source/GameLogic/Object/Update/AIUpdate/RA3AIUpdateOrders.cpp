@@ -89,6 +89,8 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/CC3Stealth.h"
+#include "GameLogic/RA3Invisibility.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -1470,6 +1472,8 @@ void RA3AIUpdateInterface::resetNextMoodCheckTime()
 
 Bool RA3AIUpdateInterface::canAutoAcquireWhileStealthed() const
 {
+	if (RA3InvisibilityManager::cc3On())
+		return RA3Visibility::looksForTargets( getObject() ) || (getRA3AIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed) != 0;
 	if (RA3WeaponStatuses::hasFieldInvisibilityGrant( getObject() ))
 		return TRUE;
 	return CC3Stealth::isGranted( getObject() ) || (getRA3AIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed) != 0;

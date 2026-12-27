@@ -563,6 +563,18 @@ static bool cloakModulesOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+/// (invisibilityUpdateModule, stealthDetectorModule) GGC_CC3_INVISIBILITY_OLD=1: Generals' StealthUpdate /
+/// RA3InvisibilityBroadcastUpdate, as before; GGC_RA3_INVISUPDATE_OLD=1: not read, as before
+static bool invisibilityModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_INVISIBILITY_OLD") : GGC_LOGIC_ENV("GGC_RA3_INVISUPDATE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+static bool cc3InvisibilityOn()
+{
+	return structuredGame(currentGame()) && invisibilityModulesOn();
+}
+
 /// (scanModule) GGC_CC3_SCANMAP_OLD=1, GGC_RA3_SCANMAP_OLD=1: not read, as before
 static bool scanMapOn()
 {
@@ -847,6 +859,8 @@ private:
 	bool upgradeModule(std::string &behaviors, const TokenObject &m);
 	bool replaceModule(std::string &behaviors, const TokenObject &m);
 	bool cloakModule(std::string &behaviors, const TokenObject &m);
+	void stealthDetectorModule(std::string &behaviors, const TokenObject &m);
+	bool invisibilityUpdateModule(std::string &behaviors, const std::string &objId, const TokenObject &m);
 	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
 	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
@@ -4878,6 +4892,149 @@ bool Importer::cloakModule(std::string &behaviors, const TokenObject &m)
 		s += "    AcceptObjectFilter = " + (f.valid() ? objectFilter(f) : std::string("ALL")) + "\n";
 		s += "    UpgradeTemplate =" + names + "\n";
 	}
+	behaviors += s + "  End\n";
+	return true;
+}
+
+void ra3InvisibilityTemplateLine(std::string &out, const Asset *t);
+
+/// StealthDetectorUpdate (RA3StealthDetectorUpdate; CC3Modules: CC3StealthDetectorUpdate with UpgradeMux / RequiredUpgrade)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::stealthDetectorModule(std::string &behaviors, const TokenObject &m)
+{
+	std::string tag = "ModuleTag_RA3StealthDetector";
+	if (cc3InvisibilityOn() && behaviors.find(tag + "\n") != std::string::npos)
+	{
+		int n = 2;
+		while (behaviors.find("ModuleTag_RA3StealthDetector" + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		tag = "ModuleTag_RA3StealthDetector" + std::to_string(n);
+	}
+	behaviors += "  Behavior = RA3StealthDetectorUpdate " + tag + "\n";
+	if (cc3InvisibilityOn())
+	{
+		behaviors += upgradeMux(m);
+		if (const uint32_t req = refId(m, "RequiredUpgrade", "UpgradeTemplate"))
+			behaviors += "    RequiredUpgrade = " + upgrade(req) + "\n";
+	}
+	behaviors += "    DetectionRate = " + ra3TruncatedMs(m.getFloat("DetectionRate", 0.4f), 0) + "\n";
+	behaviors += "    DetectionRange = " + num(m.getFloat("DetectionRange", 0)) + "\n";
+	if (m.getBool("InitiallyDisabled"))
+		behaviors += "    InitiallyDisabled = Yes\n";
+	if (m.getBool("CanDetectWhileGarrisoned"))
+		behaviors += "    CanDetectWhileGarrisoned = Yes\n";
+	if (m.getBool("CanDetectWhileContained"))
+		behaviors += "    CanDetectWhileContained = Yes\n";
+	for (const char *field : {"ExtraRequiredKindOf", "ExtraForbiddenKindOf"})
+	{
+		const std::string k = flagNames(m.getFlags(field, KindOfWords), KindOfNames);
+		if (!k.empty())
+			behaviors += std::string("    ") + field + " = " + k + "\n";
+	}
+	behaviors += "  End\n";
+}
+
+/// InvisibilityUpdate (RA3InvisibilityUpdate; CC3Modules: CC3InvisibilityUpdate)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::invisibilityUpdateModule(std::string &behaviors, const std::string &objId, const TokenObject &m)
+{
+	if (!m.isType("InvisibilityUpdate") || !invisibilityModulesOn())
+		return false;
+	int n = 1;
+	while (behaviors.find("ModuleTag_RA3InvisibilityUpdate" + std::to_string(n) + "\n") != std::string::npos)
+		++n;
+	std::string s = "  Behavior = RA3InvisibilityUpdate ModuleTag_RA3InvisibilityUpdate" + std::to_string(n) + "\n";
+	s += "    UpdatePeriodSeconds = " + num(m.getFloat("UpdatePeriod", 1.0f)) + "\n";
+	if (!structuredGame(currentGame()))
+	{
+		ra3InvisibilityTemplateLine(s, ref(m, "InvisibilityTemplate", "InvisibilityTemplate"));
+		if (m.getFloat("InverseRange", 0.0f) != 0.0f)
+			s += "    InverseRange = " + num(m.getFloat("InverseRange", 0.0f)) + "\n";
+		const TokenObject f = m.object("ObjectFilter");
+		if (f.valid())
+			s += "    Filter = " + objectFilter(f) + "\n";
+		behaviors += s + "  End\n";
+		return true;
+	}
+
+	s += "    NuggetName = CC3Invis_" + objId + "_" + std::to_string(n) + "\n";
+	const std::vector<uint32_t> o = m.getFlags("Options", 1);
+	std::string opts;
+	if (flagSet(o, 0))
+		opts += " STARTS_ACTIVE";
+	if (flagSet(o, 1))
+		opts += " BROADCAST";
+	if (flagSet(o, 2))
+		opts += " BROADCAST_INVERSE";
+	if (!opts.empty())
+		s += "    Options =" + opts + "\n";
+	if (m.getFloat("BroadcastRange", 0.0f) != 0.0f)
+		s += "    BroadcastRange = " + num(m.getFloat("BroadcastRange", 0.0f)) + "\n";
+	s += "    OpacityMin = " + num(roundf(m.getFloat("OpacityMin", 0.4f) * 100.0f)) + "%\n";
+	s += "    OpacityMax = " + num(roundf(m.getFloat("OpacityMax", 1.0f) * 100.0f)) + "%\n";
+	const TokenObject bf = m.object("BroadcastObjectFilter");
+	if (bf.valid())
+		s += "    BroadcastFilter = " + objectFilter(bf) + "\n";
+
+	std::vector<uint32_t> reqs;
+	for (const uint32_t off : m.valueList("RequiresUpgrade"))
+		if (const uint32_t upId = refIdAt(m, off, "UpgradeTemplate"))
+			reqs.push_back(upId);
+	if (reqs.empty())
+		if (const uint32_t upId = refId(m, "RequiresUpgrade", "UpgradeTemplate"))
+			reqs.push_back(upId);
+	for (const uint32_t upId : reqs)
+		s += "    RequiresUpgrade = " + upgrade(upId) + "\n";
+
+	const TokenObject nug = m.object("InvisibilityNugget");
+	if (nug.valid())
+	{
+		const std::string fc = flagNames(nug.getFlags("ForbiddenConditions", ModelConditionWords), ModelConditionNames);
+		s += "    ForbiddenConditions = " + (fc.empty() ? std::string("NONE") : fc) + "\n";
+		const std::string fce = flagNames(nug.getFlags("ForbiddenConditionExceptions", ModelConditionWords), ModelConditionNames);
+		if (!fce.empty())
+			s += "    ForbiddenConditionExceptions = " + fce + "\n";
+		static const char *const WEAPON_SETS[] = {
+			"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "GARRISONED", "CONTESTING_BUILDING",
+			"RIDER1", "RIDER2", "RIDER3", "RIDER4", "RIDER5", "RIDER6", "RIDER7", "RIDER8",
+			"SPECIAL_ONE", "SPECIAL_TWO"
+		};
+		std::string fws;
+		for (const char *ws : WEAPON_SETS)
+			if (nug.flagNamed("ForbiddenWeaponSets", ws))
+				fws += std::string(" ") + ws;
+		if (!fws.empty())
+			s += "    ForbiddenWeaponSets =" + fws + "\n";
+		const std::string fs = flagNames(nug.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+		s += "    ForbiddenStatus = " + (fs.empty() ? std::string("NONE") : fs) + "\n";
+		const std::string hs = flagNames(nug.getFlags("HintDetectableStates", ObjectStatusWords), ObjectStatusNames);
+		s += "    HintDetectableStates = " + (hs.empty() ? std::string("NONE") : hs) + "\n";
+		if (const Asset *efx = ref(nug, "EnteringStealthFX", "FXList"))
+			s += "    EnteringStealthFX = " + fxList(*efx) + "\n";
+		if (const Asset *lfx = ref(nug, "LeavingStealthFX", "FXList"))
+			s += "    LeavingStealthFX = " + fxList(*lfx) + "\n";
+		if (nug.getFloat("NoStealthForAttackWindow", 0.0f) > 0.0f)
+			s += "    NoStealthForAttackWindow = " + num(nug.getFloat("NoStealthForAttackWindow", 0.0f)) + "\n";
+		if (nug.getFloat("CamouflageDetectorOverride", -1.0f) > 0.0f)
+			s += "    CamouflageDetectorOverride = " + num(nug.getFloat("CamouflageDetectorOverride", -1.0f)) + "\n";
+		if (nug.getInt("InvisibilityType", 0) == 1)
+			s += "    InvisibilityType = CAMOUFLAGE\n";
+		static const char *const NUG_OPTS[] = {
+			"ALLOW_NEAR_TREES", "DETECTED_BY_FRIENDLIES",
+			"DISCONTINUE_WHEN_REVEALED", "UNTOGGLE_HIDDEN_WHEN_LEAVING_STEALTH"
+		};
+		std::string nopts;
+		for (const char *optName : NUG_OPTS)
+			if (nug.flagNamed("Options", optName))
+				nopts += std::string(" ") + optName;
+		if (!nopts.empty())
+			s += "    NuggetOptions =" + nopts + "\n";
+	}
+
 	behaviors += s + "  End\n";
 	return true;
 }
@@ -13103,22 +13260,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("StealthDetectorUpdate"))
 		{
-			behaviors += std::string("  Behavior = ") + ("RA3StealthDetectorUpdate") + " ModuleTag_RA3StealthDetector\n";
-			behaviors += "    DetectionRate = " + ra3TruncatedMs(m.getFloat("DetectionRate", 0.4f)) + "\n";
-			behaviors += "    DetectionRange = " + num(m.getFloat("DetectionRange", 0)) + "\n";
-			if (m.getBool("InitiallyDisabled"))
-				behaviors += "    InitiallyDisabled = Yes\n";
-			if (m.getBool("CanDetectWhileGarrisoned"))
-				behaviors += "    CanDetectWhileGarrisoned = Yes\n";
-			if (m.getBool("CanDetectWhileContained"))
-				behaviors += "    CanDetectWhileContained = Yes\n";
-			for (const char *field : {"ExtraRequiredKindOf", "ExtraForbiddenKindOf"})
-			{
-				const std::string k = flagNames(m.getFlags(field, KindOfWords), KindOfNames);
-				if (!k.empty())
-					behaviors += std::string("    ") + field + " = " + k + "\n";
-			}
-			behaviors += "  End\n";
+			stealthDetectorModule(behaviors, m);
 		}
 		else if (m.isType("InvisibilityBroadcastUpdate"))
 		{
@@ -13239,6 +13381,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			if (!modifier.empty())
 				behaviors += "    AttributeModifierInCover = " + modifier + "\n";
 			behaviors += "  End\n";
+		}
+		else if (invisibilityUpdateModule(behaviors, id, m))
+		{
 		}
 		else if (m.isType("InvisibilityUpdate") && structuredGame(currentGame()))
 		{
@@ -15409,6 +15554,11 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			binOut->hasRA3ReinvisibilityDelay = true;
 			binOut->ra3ReinvisibilityDelay = t.getFloat("ReinvisibilityDelay", 0.5f);
 		}
+		else if (cc3InvisibilityOn())
+		{
+			binOut->hasRA3ReinvisibilityDelay = true;
+			binOut->ra3ReinvisibilityDelay = t.getFloat("ReinvisibilityDelay", 4.0f);
+		}
 		if (hordeMember)
 		{
 			BinaryModuleSpec hm;
@@ -15441,6 +15591,10 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	if ((vehicle || infantry) && !structuredGame(currentGame()))
 	{
 		s += "  RA3ReinvisibilityDelay = " + num(t.getFloat("ReinvisibilityDelay", 0.5f)) + "\n";
+	}
+	else if (cc3InvisibilityOn())
+	{
+		s += "  RA3ReinvisibilityDelay = " + num(t.getFloat("ReinvisibilityDelay", 4.0f)) + "\n";
 	}
 	// (1.3.1) a squad's member: CC3HordeMemberUpdate (its squad; it dies when its squad is gone)
 	if (hordeMember)
@@ -18782,7 +18936,9 @@ static bool tryConvertSlowDeathAndStructSpec(BinaryModuleSpec &ms, const std::ve
 			break;
 
 		case BinarySlowDeathAndStructSpec::SDS_STEALTH_DETECTOR:
-			if (k == "DetectionRate") { sp->hasDetectionRate = true; sp->detectionRateMs = parseU32Ms(toks[2]); }
+			if (parseUpgradeMuxKeyLine(toks, sp->detectorMux)) break;
+			if (k == "RequiredUpgrade") sp->detectorRequiredUpgrade = toks[2];
+			else if (k == "DetectionRate") { sp->hasDetectionRate = true; sp->detectionRateMs = parseU32Ms(toks[2]); }
 			else if (k == "DetectionRange") { sp->hasDetectionRange = true; sp->detectionRange = (float)atof(toks[2].c_str()); }
 			else if (k == "InitiallyDisabled") sp->detectorInitiallyDisabled = parseYesNoBool(toks[2]);
 			else if (k == "PingSound") sp->pingSound = toks[2];
@@ -19526,6 +19682,7 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 	else if (ms.className == "CC3SuppressionUpdate" || ms.className == "RA3SuppressionUpdate") subKind = BinaryCC3ModuleSpec::CC3_SUPPRESSION;
 	else if (ms.className == "CC3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
 	else if (ms.className == "RA3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
+	else if (ms.className == "RA3InvisibilityUpdate" || ms.className == "CC3InvisibilityUpdate") subKind = BinaryCC3ModuleSpec::CC3_INVISIBILITY_UPDATE;
 	else return false;
 
 	auto sp = std::make_shared<BinaryCC3ModuleSpec>();
@@ -19598,6 +19755,31 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 		else if (k == "RA3UpdateDelayR4") sp->ra3UpdateDelayR4 = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "RA3SuppressionDurationR4") sp->ra3SuppressionDurationR4 = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "RA3SuppressedModifier") sp->ra3SuppressedModifier = toks[2];
+		else if (k == "InvisibilityTemplate") sp->invisTemplate = toks[2];
+		else if (k == "UpdatePeriodSeconds") sp->invisUpdatePeriodSec = (float)atof(toks[2].c_str());
+		else if (k == "InverseRange") sp->invisInverseRange = (float)atof(toks[2].c_str());
+		else if (k == "Options") sp->invisOptions.assign(toks.begin() + 2, toks.end());
+		else if (k == "BroadcastRange") sp->invisBroadcastRange = (float)atof(toks[2].c_str());
+		else if (k == "OpacityMin") { sp->hasInvisOpacityMin = true; sp->invisOpacityMinPct = parseFloatStripPct(toks[2]); }
+		else if (k == "OpacityMax") { sp->hasInvisOpacityMax = true; sp->invisOpacityMaxPct = parseFloatStripPct(toks[2]); }
+		else if (k == "BroadcastFilter") { sp->hasInvisBroadcastFilter = true; sp->invisBroadcastFilter = joinRestTokens(toks, 2); }
+		else if (k == "RequiresUpgrade")
+		{
+			for (size_t i = 2; i < toks.size(); ++i)
+				sp->invisRequiresUpgrades.push_back(toks[i]);
+		}
+		else if (k == "NuggetName") sp->invisNuggetName = toks[2];
+		else if (k == "ForbiddenConditions") { sp->hasInvisForbiddenConditions = true; sp->invisForbiddenConditions.assign(toks.begin() + 2, toks.end()); }
+		else if (k == "ForbiddenConditionExceptions") sp->invisForbiddenConditionExceptions.assign(toks.begin() + 2, toks.end());
+		else if (k == "ForbiddenWeaponSets") sp->invisForbiddenWeaponSets.assign(toks.begin() + 2, toks.end());
+		else if (k == "ForbiddenStatus") { sp->hasInvisForbiddenStatus = true; sp->invisForbiddenStatus.assign(toks.begin() + 2, toks.end()); }
+		else if (k == "HintDetectableStates") { sp->hasInvisHintDetectableStates = true; sp->invisHintDetectableStates.assign(toks.begin() + 2, toks.end()); }
+		else if (k == "EnteringStealthFX") sp->invisEnteringStealthFX = toks[2];
+		else if (k == "LeavingStealthFX") sp->invisLeavingStealthFX = toks[2];
+		else if (k == "NoStealthForAttackWindow") sp->invisNoStealthForAttackWindow = (float)atof(toks[2].c_str());
+		else if (k == "CamouflageDetectorOverride") sp->invisCamouflageDetectorOverride = (float)atof(toks[2].c_str());
+		else if (k == "InvisibilityType") sp->invisType = toks[2];
+		else if (k == "NuggetOptions") sp->invisNuggetOptions.assign(toks.begin() + 2, toks.end());
 		else return false;
 	}
 	ms.kind = BinaryModuleSpec::MOD_CC3_FAMILY;

@@ -149,6 +149,7 @@ void RA3ObjectFilter::clear()
 	m_ra3Exclude.clear();
 	m_ra3KindsKnown = TRUE;
 	m_ra3KindsAlways = FALSE;
+	m_gameKindsAlways = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -338,7 +339,9 @@ void RA3ObjectFilter::parseString(const char *text)
 				const Int bit = KindOfMaskType::getSingleBitFromName(name);
 				if (bit >= 0)
 					(minus ? m_exclude : m_include).set(bit);
-				const Int ra3 = RA3GameObjectTemplate::kindOfBit(name);
+				Int ra3 = RA3GameObjectTemplate::kindOfBit(name);
+				if (ra3 < 0 && stricmp(name, "TECH_BUILDING") == 0)
+					ra3 = RA3GameObjectTemplate::kindOfBit("NEUTRAL_TECH");
 				if (ra3 >= 0)
 					(minus ? m_ra3Exclude : m_ra3Include).push_back(ra3);
 				else
@@ -500,6 +503,23 @@ Bool RA3ObjectFilter::ra3KindsPass(const ThingTemplate *vt, Bool old2) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3ObjectFilter::gameKindsPass(const ThingTemplate *vt, Bool old2) const
+{
+	for (Int bit : m_ra3Exclude)
+		if (RA3GameObjectTemplate::of(vt).hasGameKindOfBit(bit))
+			return FALSE;
+	if (m_rule == RULE_ALL)
+		return TRUE;
+	if (m_rule == RULE_UNPARSED || m_ra3Include.empty())
+		return FALSE;
+	const Bool every = m_rule == RULE_NONE && !old2;
+	for (Int bit : m_ra3Include)
+		if (RA3GameObjectTemplate::of(vt).hasGameKindOfBit(bit) != every)
+			return !every;
+	return every;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (4DFF50 with its last argument 0, E1) for a template, before there is an object: no statuses; a relationship needs both players */
 Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *victimPlayer, const Object *source, Bool ignoreRelationship) const
 {
@@ -537,6 +557,8 @@ Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *vic
 	const Bool ra3Kinds = m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew());
 	if (ra3Kinds)
 		return ra3KindsPass(vt, old2);
+	if (m_gameKindsAlways && m_ra3KindsKnown && RA3GameObjectTemplate::has(vt))
+		return gameKindsPass(vt, old2);
 	if (m_exclude.any() && vt->isAnyKindOf(m_exclude))
 		return FALSE;
 	switch (m_rule)
@@ -577,6 +599,11 @@ Bool RA3ObjectFilter::restAllows(const Object *victim) const
 		if (m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew()))
 		{
 			if (!ra3KindsPass(vt, old2))
+				return FALSE;
+		}
+		else if (m_gameKindsAlways && m_ra3KindsKnown && RA3GameObjectTemplate::has(vt))
+		{
+			if (!gameKindsPass(vt, old2))
 				return FALSE;
 		}
 		else

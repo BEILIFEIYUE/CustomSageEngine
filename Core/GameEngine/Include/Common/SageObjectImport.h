@@ -2207,6 +2207,8 @@ struct BinarySlowDeathAndStructSpec
 	std::vector<std::string> extraForbiddenKindOf;
 	bool canDetectWhileGarrisoned = false;
 	bool canDetectWhileContained = false;
+	BinaryUpgradeMuxSpec detectorMux;
+	std::string detectorRequiredUpgrade;
 
 	// RA3BridgeBuilderBehaviorModuleData
 	std::string endCap;
@@ -2900,7 +2902,8 @@ struct BinaryCC3ModuleSpec
 		CC3_DISTRIBUTED_MONEY,
 		CC3_FIND_COVER,
 		CC3_SUPPRESSION,
-		CC3_TEMPORARY_OWNER
+		CC3_TEMPORARY_OWNER,
+		CC3_INVISIBILITY_UPDATE
 	};
 	SubKind subKind = CC3_CAPTURE;
 
@@ -2975,6 +2978,35 @@ struct BinaryCC3ModuleSpec
 
 	// RA3TemporaryOwnerSpecialPower
 	std::vector<std::string> slaveStatus;
+
+	// RA3InvisibilityUpdate & CC3InvisibilityUpdate
+	std::string invisTemplate;
+	float invisUpdatePeriodSec = 1.0f;
+	float invisInverseRange = 0.0f;
+	std::vector<std::string> invisOptions;
+	float invisBroadcastRange = 0.0f;
+	bool hasInvisOpacityMin = false;
+	float invisOpacityMinPct = 40.0f;
+	bool hasInvisOpacityMax = false;
+	float invisOpacityMaxPct = 100.0f;
+	bool hasInvisBroadcastFilter = false;
+	std::string invisBroadcastFilter;
+	std::vector<std::string> invisRequiresUpgrades;
+	std::string invisNuggetName;
+	bool hasInvisForbiddenConditions = false;
+	std::vector<std::string> invisForbiddenConditions;
+	std::vector<std::string> invisForbiddenConditionExceptions;
+	std::vector<std::string> invisForbiddenWeaponSets;
+	bool hasInvisForbiddenStatus = false;
+	std::vector<std::string> invisForbiddenStatus;
+	bool hasInvisHintDetectableStates = false;
+	std::vector<std::string> invisHintDetectableStates;
+	std::string invisEnteringStealthFX;
+	std::string invisLeavingStealthFX;
+	float invisNoStealthForAttackWindow = 0.0f;
+	float invisCamouflageDetectorOverride = -1.0f;
+	std::string invisType;
+	std::vector<std::string> invisNuggetOptions;
 };
 
 struct BinaryModuleSpec

@@ -1123,3 +1123,6 @@
 { "RA3CollectState", 64, 32 },
 { "RA3AbilityApproachState", 64, 32 },
 { "RA3AbilityStepState", 512, 128 },
+{ "RA3InvisibilityUpdate", 64, 32 },
+{ "CC3InvisibilityUpdate", 256, 128 },
+{ "CC3StealthDetectorUpdate", 128, 64 },

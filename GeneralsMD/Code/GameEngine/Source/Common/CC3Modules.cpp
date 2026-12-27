@@ -23,6 +23,7 @@
 #include <cstring>
 #include <string>
 
+#include "Common/LogicSwitch.h"
 #include "Common/SageCC3Modules.h"
 
 namespace
@@ -83,6 +84,7 @@ const ClassPair s_core[] =
 	{ "RA3CombineSpecialPower", "CC3CombineSpecialPowerModule" },
 	{ "RA3UncombineSpecialPower", "CC3UncombineSpecialPowerModule" },
 	{ "CC3TemporaryOwnerSpecialPower", "CC3TemporaryOwnerSpecialPowerModule" },
+	{ "RA3InvisibilityUpdate", "CC3InvisibilityUpdate" },
 };
 
 }
@@ -92,6 +94,11 @@ const char *CC3Modules::engineClass(const char *className)
 {
 	if (className == nullptr || !cc3Game())
 		return className;
+	if (strcmp(className, "RA3StealthDetectorUpdate") == 0)
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_CC3_INVISIBILITY_OLD");
+		return (old != nullptr && old[0] == '1') ? className : "CC3StealthDetectorUpdate";
+	}
 	for (const ClassPair &p : s_core)
 		if (strcmp(p.ra3, className) == 0)
 			return p.cc3;

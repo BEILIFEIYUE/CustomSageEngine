@@ -18,6 +18,17 @@
 
 ---
 
+## 2026-12-27：CC3 隐形、广播隐形与反隐探测模块（分支 skirmishai-split）
+
+- **现象**：CC3 的 `InvisibilityUpdate`（36 处）与 `StealthDetectorUpdate` 先前在导入器里折成将军 `StealthUpdate` 单槽替身或红警 3 探测模块：一个单位只能挂一条隐形条件（干扰塔盖在重伤隐形坦克上不能维持隐形、离开光环也不能独立恢复）、变种劫掠者靠近泰伯利亚矿脉显形的 `BROADCAST_INVERSE`（`TIBERIUM` / `TIBERIUM_FIELD`）失效、区域装甲兵扫描包的 `RequiredUpgrade` 与 `CanDetectWhileGarrisoned` / `CanDetectWhileContained` / `ExtraRequiredKindOf` / `ExtraForbiddenKindOf` 未按 CC3 1.9 执行。
+- **原因**：`InvisibilityUpdate` 是红警 3 与 CC3 共用名字的模块，红警 3 1.12 走 `InvisibilityNugget` 登记到 `RA3InvisibilityManager`，CC3 1.9 在此基础上扩充了 `NORMAL` / `BROADCAST` / `BROADCAST_INVERSE` 三种更新变体、多原因并存仲裁与 `DO_NOT_STEALTH` / `CANNOT_STEALTH` 门控；且 `RA3ObjectFilter` 先前在 CC3 下回退到将军 `KindOfMaskType`，不认识 `TIBERIUM` 等 CC3 专属 `KindOf`。
+- **修改**：
+  - 按共用模块双层继承规则新增 `RA3InvisibilityUpdate`（RA3 1.12 `0x6F2850`、`0x6F2A90`、`0x7114B0`）与子类 `CC3InvisibilityUpdate`（CC3 1.9 `0x60141E`、`0x601526`、`0x6203F6`、`0x62044B`、`0x60CD94`、`0x60CE0D`、`0x6207F5`），接入 `RA3InvisibilityManager`（CC3 1.9 `0x4DFBF7`、`0x4EFA34`、`0x4B47A4`、`0x4E0113`、`0x4DC095`、`0x4B213C`）及 `RA3Visibility` / `RA3DrawableExtension` / `RA3AIUpdateOrders` 的 SAGE 2.0 隐形可见性路径。
+  - 新增 `CC3StealthDetectorUpdate : public RA3StealthDetectorUpdate`（CC3 1.9 `0x602AD6`、`0x62404B`），补齐 `UpgradeMux`（`RequiredUpgrade`）、驻军与容器内反隐门控及附加 `KindOf` 过滤；为 `RA3ObjectFilter` 增加按游戏专属 `KindOf` 位表匹配的开关供广播过滤器使用。
+  - 补齐 `SageObjectImport` 与 `SageBinaryBinder` 二进制直绑（0 `[SNIPPET_FALLBACK]`），`cc3_stealth.txt` 第 32 行按 `GGC_CC3_INVISIBILITY_OLD` 拆行并补拆塔后重伤显形校验。
+  - 开关：`GGC_CC3_INVISIBILITY_OLD`、`GGC_RA3_INVISUPDATE_OLD`（已登记 `proposed.txt`，设 1 回到改动前行为）。
+- **验证**：将军 5 个回放 0 差；`cc3_stealth`（d 14/14、o 13/13）、`cc3_cloakfield`（d/o 8/8）、自建正反矩阵 `cc3_invis_matrix`（d 25/25、o 4/4）、红警 3 `cannot_detect`（d/o 4/4，CRC 0 差）与 `attrmod_broadcast`（d/o 3/3，CRC 0 差）全过，`cc3_combine` d/o 逐帧 CRC 一致。
+
 ## 2026-12-26 晚：红警 3 和将军脱开（十二）：物体本身、技能和协议、容器（分支 work-c）
 
 **做了什么**：还没人核过的 1326 个函数，分十份名单，每个函数由作者读 1.12，再由没写过的人读第二遍。名单、每个函数的结论和地址在 `claude_docs/脱钩_1224/三块/`（191 到 200 是作者，162、164、165、171、172、174、186、187 是第二人）。

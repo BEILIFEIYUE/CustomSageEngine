@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include "GameLogic/Module/RA3UpgradeModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 class Thing;
@@ -32,6 +33,8 @@ class Thing;
 class RA3StealthDetectorUpdateModuleData : public UpdateModuleData
 {
 public:
+	RA3UpgradeMuxData m_upgradeMuxData;
+	AsciiString m_requiredUpgrade;
 	UnsignedInt m_updateRate;
 	Real m_detectionRange;
 	Bool m_initiallyDisabled;
@@ -66,7 +69,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3StealthDetectorUpdate : public UpdateModule
+class RA3StealthDetectorUpdate : public UpdateModule, public RA3UpgradeMux, public RA3UpgradeUndoInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3StealthDetectorUpdate, "RA3StealthDetectorUpdate")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3StealthDetectorUpdate, RA3StealthDetectorUpdateModuleData)
@@ -75,6 +78,8 @@ public:
 	RA3StealthDetectorUpdate(Thing *thing, const ModuleData *moduleData);
 	// virtual destructor prototype provided by memory pool declaration
 
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask(); }
+
 	static RA3StealthDetectorUpdate *of(Object *obj);
 
 	Bool isSDEnabled() const { return m_enabled; }
@@ -82,9 +87,38 @@ public:
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK(DISABLED_HELD); }
 
+	virtual Bool isPermanent() const override { return getRA3StealthDetectorUpdateModuleData()->m_upgradeMuxData.m_permanent; }
+	virtual void undoUpgrade() override { setSDEnabled(FALSE); }
+	virtual void takeBack() override
+	{
+		if (isPermanent())
+			return;
+		undoUpgrade();
+		setUpgradeExecuted(FALSE);
+	}
+
+protected:
+	virtual void upgradeImplementation() override { setSDEnabled(TRUE); }
+	virtual void getUpgradeActivationMasks(RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting) const override
+	{
+		getRA3StealthDetectorUpdateModuleData()->m_upgradeMuxData.getUpgradeActivationMasks(activation, conflicting);
+	}
+	virtual void performUpgradeFX() override
+	{
+		getRA3StealthDetectorUpdateModuleData()->m_upgradeMuxData.performUpgradeFX(getObject());
+	}
+	virtual Bool requiresAllActivationUpgrades() const override
+	{
+		return getRA3StealthDetectorUpdateModuleData()->m_upgradeMuxData.m_requiresAllTriggers;
+	}
+	virtual void processUpgradeRemoval() override
+	{
+		getRA3StealthDetectorUpdateModuleData()->m_upgradeMuxData.muxDataProcessUpgradeRemoval(getObject());
+	}
+
 private:
 	UpdateSleepTime updateOld();	///< Generals'
-	UpdateSleepTime scan();	///< Red Alert 3's (774B20)
+	UpdateSleepTime scan();	///< Red Alert 3's (774B20) / Command & Conquer 3's (62404B)
 
 	Bool m_enabled;
 	Bool m_drowsy = FALSE;	///< (+40) nothing found for a while: seldom, and twice as far
